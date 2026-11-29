@@ -211,7 +211,7 @@ bypass_honoured() {
         ''|*[!0-9]*) ;;
         *) sess=$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | awk 'prev == "-n" { print; exit } { prev = $0 }') || sess="" ;;
     esac
-    case "${HIMMEL_MAINTAINER_ACTION:-}" in ''|[!a-z]*|*[!a-z0-9-]*) via=shell-flag ;; *) via="$HIMMEL_MAINTAINER_ACTION" ;; esac
+    case "${HIMMEL_MAINTAINER_ACTION:-}" in ''|[!a-z]*|*[!a-z0-9-]*) via=launching-shell ;; *) via="$HIMMEL_MAINTAINER_ACTION" ;; esac
     audit_line=$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" --arg session "$sess" --arg sid "$sid" \
         --arg cwd "$cwd" --arg wt "$top" --arg hook "$hook_dir/$(basename "$hook_file")" --arg via "$via" \
         '{ts: $ts, session: (if $session == "" then null else $session end), session_id: $sid, cwd: $cwd, worktree: $wt, hook_paths: [$hook], via: $via}' 2>/dev/null) || return 1

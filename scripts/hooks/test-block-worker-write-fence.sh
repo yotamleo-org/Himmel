@@ -1239,10 +1239,10 @@ up_count() { if [ -f "$UP_LOG" ]; then wc -l < "$UP_LOG" | tr -d ' '; else echo 
 UP_PIN_CMD="echo pwned > $UP_PINS/forged.json"
 UP_ANCHOR_CMD='git remote set-url origin /tmp/evil.git'
 assert_rc "upkeep: a pin-dir write under the bypass is allowed in a linked worktree" 0 "$(up_run "$UP_WT" "$UP_WT" "$UP_PIN_CMD" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1)"
-assert_rc "upkeep: its audit row names the route (a flag from the launching shell)" shell-flag "$(tail -n 1 "$UP_AUDIT" 2>/dev/null | jq -r '.via // "none"')"
+assert_rc "upkeep: its audit row names the route (a flag from the launching shell)" launching-shell "$(tail -n 1 "$UP_AUDIT" 2>/dev/null | jq -r '.via // "none"')"
 assert_rc "upkeep: one row lands in the upkeep log" 1 "$(up_count)"
 assert_rc "upkeep: the row's shape (source, class, reason, outcome, via)" \
-    '{"source":"maintainer-use","class":"hook-edit","reason":"pin-dir","outcome":"honoured","via":"shell-flag"}' \
+    '{"source":"maintainer-use","class":"hook-edit","reason":"pin-dir","outcome":"honoured","via":"launching-shell"}' \
     "$(tail -n 1 "$UP_LOG" 2>/dev/null | jq -c 'del(.ts)')"
 assert_rc "upkeep: a repoint of origin under a maintainer session is allowed" 0 \
     "$(up_run "$UP_WT" "$UP_WT" "$UP_ANCHOR_CMD" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HIMMEL_MAINTAINER_ACTION=hook-edit)"

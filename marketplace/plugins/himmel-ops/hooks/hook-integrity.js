@@ -1050,7 +1050,7 @@ function appendBypassAudit(commonDir, line) {
 
 function bypassVia() {
   const action = process.env.HIMMEL_MAINTAINER_ACTION;
-  return typeof action === 'string' && /^[a-z][a-z0-9-]*$/.test(action) ? action : 'shell-flag';
+  return typeof action === 'string' && /^[a-z][a-z0-9-]*$/.test(action) ? action : 'launching-shell';
 }
 
 function appendUpkeepRow(via) {

@@ -181,12 +181,12 @@ else
 fi
 UPKEEP_LOG="$HOME/.himmel/state/upkeep-requests.jsonl"
 upkeep_count() { if [ -f "$UPKEEP_LOG" ]; then wc -l <"$UPKEEP_LOG" | tr -d ' '; else echo 0; fi; }
-if [ "$(tail -n 1 "$BYPASS_AUDIT" 2>/dev/null | jq -r '.via // "none"')" = "shell-flag" ]; then
-  ok "the honoured bypass's audit row names its route (via=shell-flag)"
+if [ "$(tail -n 1 "$BYPASS_AUDIT" 2>/dev/null | jq -r '.via // "none"')" = "launching-shell" ]; then
+  ok "the honoured bypass's audit row names its route (via=launching-shell)"
 else
-  bad "audit row via: expected shell-flag, got $(tail -n 1 "$BYPASS_AUDIT" 2>/dev/null)"
+  bad "audit row via: expected launching-shell, got $(tail -n 1 "$BYPASS_AUDIT" 2>/dev/null)"
 fi
-if [ "$(upkeep_count)" = "1" ] && [ "$(tail -n 1 "$UPKEEP_LOG" | jq -c 'del(.ts)')" = '{"source":"maintainer-use","class":"hook-edit","reason":"pinned-hook","outcome":"honoured","via":"shell-flag"}' ]; then
+if [ "$(upkeep_count)" = "1" ] && [ "$(tail -n 1 "$UPKEEP_LOG" | jq -c 'del(.ts)')" = '{"source":"maintainer-use","class":"hook-edit","reason":"pinned-hook","outcome":"honoured","via":"launching-shell"}' ]; then
   ok "the honoured bypass writes one upkeep row (source, class, reason, outcome, via)"
 else
   bad "upkeep row: expected 1 row of the fixed shape, got $(upkeep_count): $(cat "$UPKEEP_LOG" 2>/dev/null)"

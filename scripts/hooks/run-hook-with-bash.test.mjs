@@ -3217,6 +3217,7 @@ function bypassEnv(fx, projectDir) {
     CLAUDE_PROJECT_DIR: projectDir,
     HIMMEL_HOOK_INTEGRITY_DIR: fx.integrityDir,
     HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '1',
+    HOME: join(fx.root, 'home'),
   };
 }
 
