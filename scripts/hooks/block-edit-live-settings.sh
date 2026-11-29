@@ -1667,7 +1667,73 @@ _py_heredoc_body() {
 _PY_RXTRA='filehandler|zipfile|tarfile|sqlite3|shelve|dbm|fileinput|mmap|logging|tempfile|builtins|operator|functools|contextlib|globals|locals|vars|__dict__|__class__|__subclasses__|__getattribute__|__getitem__|modules|methodcaller|attrgetter|redirect_|shutil|fileio|gzip|bz2|lzma|urlretrieve|dump[[:space:]]*\(|stream[[:space:]]*=|std(out|err)[[:space:]]*=([^=]|$)'
 
 _PY_OKFN='print len sorted sum min max any all list dict set tuple str int float bool range enumerate zip reversed isinstance open abs round repr frozenset next iter path if elif while for in and or not is return yield lambda else assert del with as except try finally raise pass'
-_PY_OKATTR='load loads dumps get keys values items add append extend sort index count join split rsplit strip lstrip rstrip startswith endswith lower upper title format find rfind isdigit isalpha encode decode read read_text read_bytes readlines splitlines group groups groupdict search match fullmatch findall finditer sub subn compile path expanduser expandvars basename dirname exists isfile isdir isabs abspath relpath normpath splitext getsize getmtime sep glob iglob rglob iterdir listdir walk scandir stat getcwd environ getenv argv home cwd resolve parent parents name stem suffix suffixes joinpath is_file is_dir is_symlink st_size st_mtime st_mode counter defaultdict most_common chain groupby islice now today strftime strptime fromtimestamp timedelta total_seconds isoformat date datetime'
+_PY_OKATTR='load loads dumps get keys values items add append extend sort index count join split rsplit strip lstrip rstrip startswith endswith lower upper title format find rfind isdigit isalpha encode decode read read_text read_bytes readlines splitlines group groups groupdict search match fullmatch findall finditer sub subn compile path expanduser expandvars basename dirname exists isfile isdir isabs abspath relpath normpath splitext getsize getmtime sep glob iglob rglob iterdir listdir walk scandir stat getcwd getenv argv home cwd resolve parent parents name stem suffix suffixes joinpath is_file is_dir is_symlink st_size st_mtime st_mode counter defaultdict most_common chain groupby islice now today strftime strptime fromtimestamp timedelta total_seconds isoformat date datetime'
+
+_PY_OKNAME='import from break continue true false none json glob re os sys pathlib collections itertools datetime counter defaultdict chain groupby islice date timedelta'
+# shellcheck disable=SC2016 # awk program text, no shell expansion wanted
+_PY_IDAWK='
+BEGIN { nn = split(names, na, " "); for (q = 1; q <= nn; q++) ok[na[q]] = 1 }
+{ s = s $0 "\n" }
+END {
+  L = length(s); i = 1; depth = 0; n = 0; m = 0; segstart = 1; inlam = 0; infor = 0; asnext = 0; prev = ""; bad = 0
+  while (i <= L) {
+    c = substr(s, i, 1)
+    if (c ~ /[0-9]/) { while (i <= L && substr(s, i, 1) ~ /[a-z0-9_.]/) i++; prev = "0"; continue }
+    if (c ~ /[a-z_]/) {
+      j = i
+      while (j <= L && substr(s, j, 1) ~ /[a-z0-9_]/) j++
+      name = substr(s, i, j - i)
+      k = j
+      while (k <= L && substr(s, k, 1) ~ /[ \t]/) k++
+      n++; tok[n] = name; tpd[n] = (prev == "."); tnc[n] = substr(s, k, 1); tn2[n] = substr(s, k, 2); tdp[n] = depth
+      if (!tpd[n]) {
+        if (inlam) loc[name] = 1
+        else if (infor) { if (name == "in") infor = 0; else loc[name] = 1 }
+        else if (asnext) { loc[name] = 1; asnext = 0 }
+        if (name == "lambda") inlam = 1
+        else if (name == "for") infor = 1
+        else if (name == "as") asnext = 1
+      }
+      prev = "a"; i = j; continue
+    }
+    if (c == "(" || c == "[" || c == "{") { depth++; prev = c; i++; continue }
+    if (c == ")" || c == "]" || c == "}") { if (depth > 0) depth--; prev = c; i++; continue }
+    if (c == ":" && inlam) { inlam = 0; prev = c; i++; continue }
+    if (c == ":" && substr(s, i + 1, 1) == "=") { bad = 1; i += 2; continue }
+    if (c == "\n" || c == ";" || c == ":") {
+      if (depth == 0) segstart = n + 1
+      prev = c; i++; continue
+    }
+    if (c == "=") {
+      p = substr(s, i - 1, 1); nx = substr(s, i + 1, 1)
+      if (inlam) bad = 1
+      else if (nx == "=") { i += 2; prev = "="; continue }
+      else if (p == "<" || p == ">" || p == "!") { }
+      else if (depth == 0) {
+        for (t = segstart; t <= n; t++) {
+          if (tdp[t] == 0) {
+            if (tpd[t]) bad = 1
+            else if (tnc[t] == "[") { m++; sb[m] = tok[t] }
+            else if (tnc[t] != "(") ploc[tok[t]] = 1
+          }
+        }
+        segstart = n + 1
+      }
+      prev = "="; i++; continue
+    }
+    if (c != " " && c != "\t") prev = c
+    i++
+  }
+  for (t = 1; t <= m; t++) if (!(sb[t] in ploc)) bad = 1
+  for (t = 1; t <= n; t++) {
+    if (tpd[t]) continue
+    nm = tok[t]
+    if (tdp[t] > 0 && tnc[t] == "=" && tn2[t] != "==") continue
+    if (substr(nm, 1, 2) == "__") bad = 1
+    else if (!(nm in ok) && !(nm in loc) && !(nm in ploc)) bad = 1
+  }
+  exit bad
+}'
 
 _py_body_readonly() {
     local LC_ALL=C nl=$'\n' body=$1 mode=$2 ob bl b b2 lit words w ralias wp wm rfstr rcc
@@ -1736,7 +1802,8 @@ _py_body_readonly() {
     if [ "$mode" = 2 ]; then
         lit=$(printf '%s\n' "$b" | sed -E "s/'[^']*'|\"[^\"]*\"/0/g")
         [[ $lit =~ (^|[;[:space:]])import[[:space:]] ]] && return 1
-        lit=$(printf '%s\n' "$bl" | sed -E "s/'[^']*'|\"[^\"]*\"/0/g")
+        lit=$(printf '%s\n' "$bl" | sed -E -e "s/(^|[^a-z0-9_])(rb|br|r|b|u)(['\"])/\1\3/g" -e "s/'[^']*'|\"[^\"]*\"/0/g" -e 's/#.*$//')
+        case "$lit" in *\\*) return 1 ;; esac
         rcc='[])][[:space:]]*\('
         [[ $lit =~ $rcc ]] && return 1
         w=$lit
@@ -1751,6 +1818,7 @@ _py_body_readonly() {
             case " $_PY_OKFN " in *" $wp "*) ;; *) return 1 ;; esac
             w=${w#*"$wm"}
         done
+        printf '%s\n' "$lit" | awk -v names="$_PY_OKFN $_PY_OKNAME" "$_PY_IDAWK" || return 1
         return 0
     fi
     case "$b" in *\\* | *'#'* | *"'''"* | *'"""'* | *'`'*) return 1 ;; esac
@@ -2847,7 +2915,7 @@ _tok_lit_name() {
 # run|release|search` (never `repo`, which forwards git flags), sed only with inert
 # scripts, sort without --compress-program, printf without -v or %n.
 _tok_no_shell_ok() {
-    local k=0 s sg fk=-1 first='' sub='' w lw name pa=0 re='^[A-Za-z_][A-Za-z0-9_]*$'
+    local k=0 s sg fk=-1 first='' sub='' w lw name pa=0 rk=0 re='^[A-Za-z_][A-Za-z0-9_]*$'
     [ "$ST_SUBST" = 0 ] || return 1
     s=0
     while [ "$s" -lt "$ST_NSEG" ]; do
@@ -2859,7 +2927,7 @@ _tok_no_shell_ok() {
         sg=${ST_S[k]}
         if [ "$sg" != "$s" ]; then
             [ "$s" -lt 0 ] || _tok_ns_segment || return 1
-            s=$sg fk=-1 first='' sub='' _GGV=0 _GGD=0 pa=0
+            s=$sg fk=-1 first='' sub='' _GGV=0 _GGD=0 pa=0 rk=0
         fi
         w=${ST_W[k]}
         lw=${ST_LW[k]}
@@ -2877,6 +2945,11 @@ _tok_no_shell_ok() {
             [ "$pa" = 0 ] && [ "${ST_X[k]}" = 0 ] && [ "${ST_G[k]}" = 0 ] || return 1
             first=$lw fk=$k
         else
+            if [ "$first" = rtk ] && [ "$rk" = 0 ] && [ "$lw" = proxy ]; then
+                rk=1 first='' fk=-1
+                k=$((k + 1))
+                continue
+            fi
             case "$first:$lw" in
                 sort:--co*|printf:-v*) return 1 ;;
                 printf:*) ! _tok_printf_n "$lw" || return 1 ;;
