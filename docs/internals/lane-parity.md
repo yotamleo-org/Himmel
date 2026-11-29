@@ -320,11 +320,15 @@ carry it. The other rows are read by people.
 
 The check also asserts the marker side of the peer-taint gate as a pair per lane:
 a lane that wires `peer-taint-gate.sh` must run `peer-taint-mark.sh`,
-`phi-read-mark.sh` and `detect-token-in-output.sh` on PostToolUse, or the gate
-can never trip. On Antigravity the PostToolUse entries of `.agents/hooks.json`
-must match every tool (`*`) and the adapter's `run_post_markers` must name the
-three; the payload carries no output, so the adapter reads the result from the
-transcript record of that step and assumes a peer taint when it cannot.
+`phi-read-mark.sh` and `detect-token-in-output.sh` in its PostToolUse wiring, or
+the gate can never trip (the check does not compare matchers on Claude or Codex).
+On Antigravity the PostToolUse entries of `.agents/hooks.json` must match every
+tool (`*`) and run the adapter, and the adapter's `run_post_markers` must name the
+three. The payload carries no output, so the adapter reads the result from the
+finished (DONE or ERROR) transcript record of that step, bounded to the last
+512 KiB, and assumes a peer taint when it cannot. `edit_file` and `write_file`
+return no output: only the patient-data marker runs for them, and a missing
+record never taints them.
 
 <!-- BEGIN cli-lane-parity -->
 

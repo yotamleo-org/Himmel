@@ -179,17 +179,6 @@ run_chain_with_payload() {
     return 0
 }
 
-transcript_step_output() {
-    local tr="$1" step="$2"
-    [ -n "$tr" ] && [ -f "$tr" ] && [ -r "$tr" ] || return 1
-    case "$step" in '' | *[!0-9]*) return 1 ;; esac
-    # shellcheck disable=SC2016
-    tail -c 524288 -- "$tr" 2>/dev/null | jq -Rrne --argjson s "$step" '
-        [inputs | fromjson? | select(type == "object" and .step_index == $s and .content != null)
-         | .content | if type == "string" then . else tojson end]
-        | if length == 0 then null else join("\n") end' 2>/dev/null
-}
-
 assume_peer_taint() {
     local sid="$1" why="$2" s="${HOME:-}/.himmel/peer-bridge"
     [ -d "$s" ] && [ -f "${HOME:-}/.config/himmel/peer-bridge/hmac.key" ] || return 0
@@ -204,36 +193,39 @@ assume_peer_taint() {
 }
 
 run_post_markers() {
-    local tool="$1" mapped="" out="" why="" payload="" sid="" step="" tr=""
+    local tool="$1" mapped="" why="" payload="" built="" found="" compact="" sid="" tr=""
     mapped="$tool"
     [ "$tool" != "run_command" ] || mapped=Bash
     [ "$tool" != "read_file" ] || mapped=Read
-    sid="$(printf '%s' "$INPUT" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || sid=""
-    step="$(printf '%s' "$INPUT" | jq -r '.stepIdx // "" | tostring')" || step=""
-    tr="$(printf '%s' "$INPUT" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || tr=""
-    if out="$(transcript_step_output "$tr" "$step")"; then
-        why=""
-    else
-        out=""
-        why="no transcript record for step '$step' (file '$tr' missing, unreadable or without that step)"
-    fi
+    compact="$(printf '%s' "$INPUT" | jq -c .)" || return 0
+    sid="$(printf '%s' "$compact" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || sid=""
+    tr="$(printf '%s' "$compact" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || tr=""
     # shellcheck disable=SC2016
-    payload="$(printf '%s' "$INPUT" | jq -cn --arg mt "$mapped" --arg out "$out" '
-        input as $in
+    built="$({ printf '%s\n' "$compact"; if [ -f "$tr" ] && [ -r "$tr" ]; then tail -c 524288 -- "$tr" 2>/dev/null; fi; } | jq -Rc --arg mt "$mapped" '
+        fromjson as $in
+        | ($in.stepIdx | if type == "number" then . else null end) as $s
+        | [inputs | fromjson?
+           | select(type == "object" and $s != null and .step_index == $s and .content != null and (.status == "DONE" or .status == "ERROR"))
+           | .content | if type == "string" then . else tojson end] as $recs
         | ($in.toolCall.args // {}) as $a
         | (if $mt == "Bash" then {command: ($a.CommandLine // "")}
            elif $mt == "Read" then {file_path: ($a.Path // "")}
            else $a end) as $ti
-        | {
+        | {found: (($recs | length) > 0), payload: {
             hook_event_name: "PostToolUse",
             session_id: ($in.conversationId // ""),
             tool_use_id: ($in.toolCall.id // ""),
             tool_name: $mt,
             tool_input: $ti,
-            tool_response: {stdout: $out, error: ($in.error // "")},
+            tool_response: {stdout: ($recs | join("\n")), error: ($in.error // "")},
             cwd: ($in.cwd // ""),
             transcript_path: ($in.transcriptPath // "")
-          }')" || { printf 'antigravity-hook-adapter: failed to translate the PostToolUse payload\n' >&2; return 0; }
+          }}')" || { printf 'antigravity-hook-adapter: failed to translate the PostToolUse payload\n' >&2; return 0; }
+    found="$(printf '%s' "$built" | jq -r '.found')" || found=false
+    payload="$(printf '%s' "$built" | jq -c '.payload')" || { printf 'antigravity-hook-adapter: failed to read the PostToolUse payload\n' >&2; return 0; }
+    if [ "$found" != "true" ]; then
+        why="no finished transcript record for this step in '$tr' (file missing or unreadable, no record, or the record is still running)"
+    fi
     run_chain_with_payload post "$payload" phi-read-mark.sh
     case "$tool" in
         edit_file | write_file) return 0 ;;

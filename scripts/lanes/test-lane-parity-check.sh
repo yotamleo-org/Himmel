@@ -105,16 +105,25 @@ fi
 r="$(fresh_root j)"
 jq '(.[] | .PostToolUse[] | .matcher) = "run_command"' "$r/.agents/hooks.json" > "$r/x" && mv "$r/x" "$r/.agents/hooks.json"
 out="$(run "$r")"; rc=$?
-if [ "$rc" -eq 1 ] && grep -q 'antigravity' <<< "$out" && grep -q 'peer-taint-mark.sh' <<< "$out"; then
+if [ "$rc" -eq 1 ] && grep -qF 'marker pair [antigravity]: peer-taint-gate.sh is wired but peer-taint-mark.sh is not on its PostToolUse wiring' <<< "$out"; then
     pass "(j) an antigravity PostToolUse matcher narrower than * fails on the marker pair"
 else
     fail "(j) rc=$rc out=$out"
 fi
 
+r="$(fresh_root j2)"
+jq '(.[] | .PostToolUse[] | .hooks) = [{"type":"command","command":"true","timeout":30}]' "$r/.agents/hooks.json" > "$r/x" && mv "$r/x" "$r/.agents/hooks.json"
+out="$(run "$r")"; rc=$?
+if [ "$rc" -eq 1 ] && grep -qF 'marker pair [antigravity]: peer-taint-gate.sh is wired but phi-read-mark.sh is not on its PostToolUse wiring' <<< "$out"; then
+    pass "(j2) a * matcher whose command is not the adapter fails on the marker pair"
+else
+    fail "(j2) rc=$rc out=$out"
+fi
+
 r="$(fresh_root k)"
 grep -v 'phi-read-mark\.sh' "$r/scripts/hooks/antigravity-hook-adapter.sh" > "$r/x" && mv "$r/x" "$r/scripts/hooks/antigravity-hook-adapter.sh"
 out="$(run "$r")"; rc=$?
-if [ "$rc" -eq 1 ] && grep -q 'antigravity' <<< "$out" && grep -q 'phi-read-mark.sh' <<< "$out"; then
+if [ "$rc" -eq 1 ] && grep -qF 'marker pair [antigravity]: peer-taint-gate.sh is wired but phi-read-mark.sh is not on its PostToolUse wiring' <<< "$out"; then
     pass "(k) an adapter that never runs the patient-data marker fails on the marker pair"
 else
     fail "(k) rc=$rc out=$out"
@@ -123,7 +132,7 @@ fi
 r="$(fresh_root l)"
 jq '.hooks.PostToolUse |= map(select(([.hooks[].command] | join(" ") | contains("peer-taint-mark.sh")) | not))' "$r/.codex/hooks.json" > "$r/x" && mv "$r/x" "$r/.codex/hooks.json"
 out="$(run "$r")"; rc=$?
-if [ "$rc" -eq 1 ] && grep -q 'codex' <<< "$out" && grep -q 'peer-taint-mark.sh' <<< "$out"; then
+if [ "$rc" -eq 1 ] && grep -qF 'marker pair [codex]: peer-taint-gate.sh is wired but peer-taint-mark.sh is not on its PostToolUse wiring' <<< "$out"; then
     pass "(l) a codex lane with the gate and no peer marker fails on the marker pair"
 else
     fail "(l) rc=$rc out=$out"

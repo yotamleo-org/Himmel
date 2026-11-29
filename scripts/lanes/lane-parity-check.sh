@@ -60,7 +60,7 @@ for f in "${CLAUDE_SRC[@]}"; do
 done
 names_of < "$T/claude.post.raw" > "$T/claude.post.txt"
 jq -r '.hooks.PostToolUse[]?.hooks[]?.command // empty' "$CODEX_SRC" | sed 's/.*--sandbox//' | tr '+' '\n' | names_of > "$T/codex.post.txt"
-if jq -e '[.[]?.PostToolUse[]?.matcher] | length > 0 and all(. == "*")' "$AGY_HOOKS" >/dev/null 2>&1; then
+if jq -e '[.[]?.PostToolUse[]?] | length > 0 and all(.matcher == "*" and ([.hooks[]?.command] | length > 0 and all(contains("antigravity-hook-adapter.sh") and contains("--event PostToolUse"))))' "$AGY_HOOKS" >/dev/null 2>&1; then
     sed -n '/^run_post_markers() {/,/^}/p' "$ADAPTER" | sed -e 's/^[[:space:]]*#.*//' -e 's/[[:space:]]#.*//' | names_of > "$T/antigravity.post.txt"
 else
     : > "$T/antigravity.post.txt"
@@ -155,7 +155,7 @@ done < "$T/all.txt"
 for lane in $LANES; do
     grep -qxF peer-taint-gate.sh "$T/$lane.txt" || continue
     for m in peer-taint-mark.sh phi-read-mark.sh detect-token-in-output.sh; do
-        grep -qxF "$m" "$T/$lane.post.txt" || bad "marker pair [$lane]: peer-taint-gate.sh is wired but $m does not run on every PostToolUse, so the session is never marked"
+        grep -qxF "$m" "$T/$lane.post.txt" || bad "marker pair [$lane]: peer-taint-gate.sh is wired but $m is not on its PostToolUse wiring, so the session is never marked"
     done
 done
 

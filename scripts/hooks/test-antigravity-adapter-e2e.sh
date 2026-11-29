@@ -988,6 +988,18 @@ if has_phi_mark conv-h11; then bad "H11 an ordinary read leaves the patient-data
 mk_tr "$TR_DIR/t4.jsonl" 7 "export GH_TOKEN=$PLACEHOLDER_TOKEN"
 post_ok "H12 a result with a token exits 0 with {}" "$(make_post run_command "$(cmd_args 'printenv')" conv-h12 7 "$TR_DIR/t4.jsonl")" TOKEN_ALERT_DIR="$TMP/token-alerts"
 if grep -q 'TOKEN-IN-OUTPUT' "$TMP/last.err"; then ok "H12 the token detector reports on stderr"; else bad "H12 the token detector reports on stderr (<$(cat "$TMP/last.err")>)"; fi
+head -c 200000 /dev/zero | tr '\0' 'x' > "$TR_DIR/big-body.txt"
+printf '%s' "$FENCE_GOOD" >> "$TR_DIR/big-body.txt"
+jq -cn --rawfile c "$TR_DIR/big-body.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:$c}' > "$TR_DIR/t5.jsonl"
+post_ok "H14 a 200 KB read_file result ending in a signed fence exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h14 7 "$TR_DIR/t5.jsonl")"
+if has_peer_mark conv-h14; then ok "H14 a result larger than one argv string is still scanned and marks the session"; else bad "H14 a result larger than one argv string is still scanned and marks the session (<$(cat "$TMP/last.err")>)"; fi
+post_ok "H14 a 200 KB result under a salus root exits 0 with {}" "$(make_post read_file "$(jq -cn --arg p "$SALUS_VAULT/note.md" '{Path:$p}')" conv-h14b 7 "$TR_DIR/t5.jsonl" "$SALUS_VAULT")"
+if has_phi_mark conv-h14b; then ok "H14 a large result never skips the patient-data mark"; else bad "H14 a large result never skips the patient-data mark"; fi
+
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:7,content:"partial output"}' > "$TR_DIR/t6.jsonl"
+post_ok "H15 a record still RUNNING exits 0 with {}" "$(make_post run_command "$(cmd_args 'sleep 1')" conv-h15 7 "$TR_DIR/t6.jsonl")"
+if has_peer_mark conv-h15; then ok "H15 a RUNNING record is not the result, so taint is assumed"; else bad "H15 a RUNNING record is not the result, so taint is assumed"; fi
+
 post_ok "H13 a missing transcript on a shell tool exits 0 with {}" "$(make_post run_command "$(cmd_args 'printenv')" conv-h13 7 "$TR_DIR/absent.jsonl")"
 if grep -qi 'token' "$TMP/last.err"; then ok "H13 the missing record warns that the token scan did not run"; else bad "H13 the missing record warns that the token scan did not run (<$(cat "$TMP/last.err")>)"; fi
 
