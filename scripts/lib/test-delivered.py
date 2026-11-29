@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""delivered.py: the comment fold reader, the squash and cited-commit lookups, the coverage done line and changed_elsewhere."""
 import os
 import subprocess
 import tempfile
@@ -95,6 +94,12 @@ class Folds(unittest.TestCase):
         self.assertEqual(comment_delivery(body, ['HIMMEL-900'], DONE),
                          ('HIMMEL-901', '2026-11-22T10:00 — edited', 'delivered by himmel-901'))
 
+    def test_fr13_conditional_in_same_sentence_skips(self):
+        for text in ('If this is folded into HIMMEL-901, close it.', 'Close it unless it was superseded by HIMMEL-901.',
+                     'Check whether it was delivered by HIMMEL-901.'):
+            with self.subTest(text=text):
+                self.assertIsNone(comment_delivery(comments(('2026-11-20', text)), ['HIMMEL-900'], DONE))
+
     def test_fr12_no_comments_section(self):
         self.assertIsNone(comment_delivery('# HIMMEL-900\n\n## Description\n\nFolded into HIMMEL-901.\n', ['HIMMEL-900'], DONE))
 
@@ -111,6 +116,12 @@ class GitReaders(unittest.TestCase):
     def test_cc1_older_subject_citation_beats_newer_body_mention(self):
         cited = self.repo.commit('fix: [HIMMEL-901] the fix (#3)', ['a.md'])
         self.repo.commit('chore: later\n\nSee [HIMMEL-901] for context.', ['b.md'])
+        self.assertEqual(cited_commit(self.tmp.name, 'main', 'HIMMEL-901'), cited)
+
+    def test_cc3_fifty_newer_body_mentions_do_not_hide_the_citation(self):
+        cited = self.repo.commit('fix: [HIMMEL-901] the fix (#3)', ['a.md'])
+        for n in range(51):
+            self.repo.commit('chore: later %d\n\nSee [HIMMEL-901].' % n)
         self.assertEqual(cited_commit(self.tmp.name, 'main', 'HIMMEL-901'), cited)
 
     def test_cc2_no_subject_citation(self):

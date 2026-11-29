@@ -193,7 +193,7 @@ ignored with a warning. A delivered check that cannot run is no class, with a `d
 Exit: 0 ok; 1 a worker is invalid, a worktree or its token mint failed, brief-lint refused a brief (nothing kept for it), every
 worker was withheld (no worker left to brief), or a plan_task names no task; 2 usage.
 """
-import argparse, contextlib, fcntl, functools, glob, hashlib, importlib.util, json, os, re, secrets, shlex, subprocess, sys, tempfile
+import argparse, collections, contextlib, fcntl, functools, glob, hashlib, importlib.util, json, os, re, secrets, shlex, subprocess, sys, tempfile
 from datetime import date as _date, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from salus_marked import salus_marked, is_adapter  # noqa: E402
@@ -1930,7 +1930,6 @@ def _git_rc(gdir, *args):
 
 
 def checked_main_ok(sha, base, evidence, git_dir):
-    """None when sha is a commit in git_dir, an ancestor of base and a descendant of every evidence sha; else why not."""
     if _git_rc(git_dir, 'cat-file', '-e', sha + '^{commit}') != 0:
         return 'checked_main %s is not a commit in %s' % (sha[:7], git_dir)
     if _git_rc(git_dir, 'merge-base', '--is-ancestor', sha, base) != 0:
@@ -1941,8 +1940,11 @@ def checked_main_ok(sha, base, evidence, git_dir):
     return None
 
 
+class EvidenceMissing(LookupError):
+    pass
+
+
 def _evidence(cls, f, gdir, ref):
-    """The shas a checked_main must descend from, or why a due one is missing; OSError when a reader fails."""
     if cls == 'changed-elsewhere':
         return [hit[1] for hit in f['moved'][1]]
     if cls == 'delivered-elsewhere':
@@ -1952,33 +1954,35 @@ def _evidence(cls, f, gdir, ref):
     if not pr:
         return []
     got = _delivered().squash_commit(gdir, ref, pr)
-    return [got] if got else 'no single squash commit for PR #%s on %s' % (pr, ref)
+    if got is None:
+        raise EvidenceMissing('no single squash commit for PR #%s on %s' % (pr, ref))
+    return [got]
+
+
+CheckedMain = collections.namedtuple('CheckedMain', 'refused evidence unverified')
 
 
 def checked_main_verdict(sha, cls, f, base):
-    """(why, after, unverified) for a key of CHECKED_CLASSES: why is None when sha keeps it; after names the evidence;
-    unverified says why the git tests were skipped (the git dir cannot be read, or an evidence reader raised)."""
     gdir, ref = _git_where()
-    unverified = None
+    evidence, missing, unverified = [], None, None
     try:
         if _git_rc(gdir, 'rev-parse', '--git-dir') != 0:
             raise OSError('%s is not a readable git dir' % gdir)
         evidence = _evidence(cls, f, gdir, ref)
+    except EvidenceMissing as e:
+        missing = str(e)
     except OSError as e:
-        evidence, unverified = None, ' '.join(str(e).split())[:200]
-    after = ' '.join(x[:7] for x in evidence) if isinstance(evidence, list) else ''
+        unverified = ' '.join(str(e).split())[:200]
     if sha is None:
-        return 'no checked_main', after, None
+        return CheckedMain('no checked_main', evidence, None)
     if not isinstance(sha, str) or not SHA40_RE.fullmatch(sha):
-        return 'checked_main must be 40 lowercase hex characters', after, None
-    if evidence is None:
-        return None, after, unverified
-    if isinstance(evidence, str):
-        return evidence, after, None
+        return CheckedMain('checked_main must be 40 lowercase hex characters', evidence, None)
+    if missing or unverified:
+        return CheckedMain(missing, evidence, unverified)
     try:
-        return checked_main_ok(sha, base, evidence, gdir), after, None
+        return CheckedMain(checked_main_ok(sha, base, evidence, gdir), evidence, None)
     except OSError as e:
-        return None, after, ' '.join(str(e).split())[:200]
+        return CheckedMain(None, evidence, ' '.join(str(e).split())[:200])
 
 
 def build_gate(l, ctx):
@@ -2151,17 +2155,18 @@ def build_gate(l, ctx):
         anyway = l.get('brief_anyway', {}).get(k)
         if cls in CHECKED_CLASSES:
             checked_seen = True
-            why, after, unverified = checked_main_verdict(l.get('checked_main'), cls, f, ctx['base'])
-            if anyway is not None and why is None:
-                if unverified:
-                    print('gen-briefs: note: %s checked_main not verified (%s)' % (k, unverified), file=sys.stderr)
+            v = checked_main_verdict(l.get('checked_main'), cls, f, ctx['base'])
+            if anyway is not None and v.refused is None:
+                if v.unverified:
+                    print('gen-briefs: note: %s checked_main not verified (%s)' % (k, v.unverified), file=sys.stderr)
                 line = '> **Delivered check:** %s %s — checked main at %s: %s' % (k, word, l['checked_main'][:7], anyway)
                 lines.append(line)
                 print(line)
                 keep.append(k)
                 continue
+            after = ' '.join(x[:7] for x in v.evidence)
             hint = 'keep it with brief_anyway and checked_main: the full main sha you read' + (', after ' + after if after else '')
-            reason += ' (%s; %s)' % (why, hint) if why and (anyway is not None or 'checked_main' in l) else ' (%s)' % hint
+            reason += ' (%s; %s)' % (v.refused, hint) if v.refused and (anyway is not None or 'checked_main' in l) else ' (%s)' % hint
         elif anyway is not None:
             line = '> **Brief anyway:** %s %s — %s' % (k, word, anyway)
             lines.append(line)

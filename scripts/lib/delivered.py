@@ -5,7 +5,8 @@ It makes no network call; every git call is bounded at 60 s. An unreadable input
 changed_elsewhere answers None (unknown), and squash_commit and cited_commit raise OSError for the caller to note.
 
 - comment_delivery(body, own_keys, done_of): the newest mirror comment saying the ticket folds into, or was
-  delivered or superseded by, another key that done_of calls Done -> (key, stamp, phrase), else None.
+  delivered or superseded by, another key that done_of calls Done -> (key, stamp, phrase), else None. A not, never,
+  no longer, if, unless or whether earlier in the phrase's sentence skips it.
 - squash_commit(git_dir, ref, pr): the one commit on ref whose subject ends `(#<pr>)`, else None.
 - cited_commit(git_dir, ref, key): the newest commit on ref whose subject holds `[<key>]`, else None.
 - done_line(body, key): the body has a `## Ticket coverage` item naming key that ends `: done` and is no deferral or
@@ -21,7 +22,7 @@ import subprocess
 from pr_remainder import COVERAGE_HEAD_RE, DEFERRED_RE, HEADING_RE, LIST_RE, OWED_ANY_RE
 
 FOLD_RE = re.compile(r'\b(?:(?:folds?|folded)\s+into|(?:delivered|superseded)\s+by)\s+\[?([A-Z][A-Z0-9]*-\d+)\]?', re.I)
-NEG_RE = re.compile(r'\b(?:not|never|no longer)\b[^.;\n]*$', re.I)
+NEG_RE = re.compile(r'\b(?:not|never|no longer|if|unless|whether)\b[^.;\n]*$', re.I)
 MAX_PATHS = 8
 GIT_TIMEOUT = 60
 DONE_END_RE = re.compile(r':[ \t]*done[^A-Za-z0-9]*$')
@@ -63,7 +64,7 @@ def squash_commit(git_dir, ref, pr):
 
 
 def cited_commit(git_dir, ref, key):
-    out = _git(git_dir, 'log', ref, '-F', '--grep=[%s]' % key, '--max-count=50', '--format=%H%x09%s')
+    out = _git(git_dir, 'log', ref, '-F', '--grep=[%s]' % key, '--format=%H%x09%s')
     for sha, _, subject in (line.partition('\t') for line in out.splitlines()):
         if '[%s]' % key in subject:
             return sha
