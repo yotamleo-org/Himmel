@@ -166,13 +166,15 @@ record refuses (a worker or relay), the token is random and unrecorded.
 
 Exit: 0 ok; 1 a worker is invalid, a worktree or its token mint failed, or brief-lint refused a brief (nothing kept for it); 2 usage.
 """
-import argparse, contextlib, fcntl, hashlib, importlib.util, json, os, re, secrets, shlex, subprocess, sys, tempfile
+import argparse, contextlib, fcntl, functools, hashlib, importlib.util, json, os, re, secrets, shlex, subprocess, sys, tempfile
 from datetime import date as _date, datetime
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from salus_marked import salus_marked, is_adapter  # noqa: E402
 import holds  # noqa: E402  the one parser of a Writes line, and the one grant-path rule
 import minerva_siblings  # noqa: E402
 import proof_staging  # noqa: E402
+
+repo =os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..'))
 
 
 REQUIRED = ['label', 'keys', 'slug', 'branch', 'title', 'desc', 'why', 'prior', 'scope', 'scope_short', 'commit']
@@ -1089,6 +1091,28 @@ def core_log(path, rows):
         die('cannot write the core gate log %s (%s); a decision that cannot be recorded is not made' % (path, e), 2)
 
 
+def _core_paths(l, ctx):
+    """(core-check --paths, docs-only flag, leg kind) of the folded Writes; core_worker_gate and build_gate both read it."""
+    wp =write_paths(l['writes_folded']).split()
+    paths = [] if wp in ([], ['none', 'named']) else wp
+    # core-check refuses an absolute path: one under the handover root is a non-core Writes path, sent as a relative stand-in
+    # (a .md reads as docs); any other absolute token names no path and keeps the leg off the design bypass. Same mapping as brief-lint.sh.
+    hroot = os.path.realpath(ctx['hroot']) if ctx.get('hroot') else ''
+    stray_absolute = False
+    for tok in re.findall(r'[\w.+@/-]+', _writes_scope(l['writes_folded'])):
+        tok = tok.rstrip('.,;:)]')
+        if not tok.startswith('/'):
+            continue
+        if hroot and os.path.normpath(tok) == tok.rstrip('/') and os.path.commonpath((hroot, os.path.realpath(tok))) == hroot:
+            q = 'state/' + os.path.basename(tok.rstrip('/'))
+            if q not in paths:
+                paths.append(q)
+        else:
+            stray_absolute = True
+    design = docs_only(l['writes_folded']) and not stray_absolute
+    return paths, design, None if not paths else 'design' if design and all(p.startswith('state/') for p in paths) else 'build'
+
+
 def core_worker_gate(l, ctx):
     # The spec section 3 refusal for one worker; sets l['core_lines'] for the brief. The caller runs it for every build worker.
     label = l['label']
@@ -1115,24 +1139,7 @@ def core_worker_gate(l, ctx):
     groups = {}
     for k in keys:
         groups.setdefault(os.path.abspath(mirror_dir(k)), []).append(k)  # absolute: the CLI runs from its own checkout
-    wp = write_paths(l['writes_folded']).split()
-    paths = [] if wp in ([], ['none', 'named']) else wp
-    # core-check refuses an absolute path: one under the handover root is a non-core Writes path, sent as a relative stand-in
-    # (a .md reads as docs); any other absolute token names no path and keeps the leg off the design bypass. Same mapping as brief-lint.sh.
-    hroot = os.path.realpath(ctx['hroot']) if ctx.get('hroot') else ''
-    stray_absolute = False
-    for tok in re.findall(r'[\w.+@/-]+', _writes_scope(l['writes_folded'])):
-        tok = tok.rstrip('.,;:)]')
-        if not tok.startswith('/'):
-            continue
-        if hroot and os.path.normpath(tok) == tok.rstrip('/') and os.path.commonpath((hroot, os.path.realpath(tok))) == hroot:
-            q = 'state/' + os.path.basename(tok.rstrip('/'))
-            if q not in paths:
-                paths.append(q)
-        else:
-            stray_absolute = True
-    design = docs_only(l['writes_folded']) and not stray_absolute
-    l['leg_kind'] = None if not paths else 'design' if design and all(p.startswith('state/') for p in paths) else 'build'
+    paths, design, l['leg_kind'] = _core_paths(l, ctx)
     verdict = {}
     for mdir, ks in groups.items():
         r, why = run_jira(cli, ['release', 'core-check', '--paths', ','.join(paths)] + (['--docs-only'] if design else []) + ['--mirror', mdir, '--key'] + ks)
@@ -1487,13 +1494,20 @@ def render_rm_brief(l, ctx):
     return out + '\n'
 
 
-def partial_merge_prs(keys, unread=None):
-    """The PR numbers of every merged contract=no (partial) merge row of these keys, oldest first.
-    The rows are written by merge-on-green.sh; the funnel's own rows carry no contract and never match."""
+def _status_log():
     state = os.environ.get('TICKET_STATUS_STATE_DIR') or os.path.join(os.environ.get('HOME') or '/tmp', '.himmel', 'state')
-    prs, seen = [], set()
+    return os.path.join(state, 'status-events.jsonl')
+
+
+_MERGE_ROWS = {}
+
+
+def _merge_rows():
+    """(the effective status-events rows as dicts, None) once per run, or (None, 'missing') / (None, <OSError>)."""
+    log = _status_log()
+    if log in _MERGE_ROWS:
+        return _MERGE_ROWS[log]
     try:
-        log = os.path.join(state, 'status-events.jsonl')
         open(log).close()
         # the log without a pre-merge row whose PR did not merge
         try:  # the helper bounds its GitHub reads, not parsing a large log: a timeout reads as an unreadable log
@@ -1503,24 +1517,42 @@ def partial_merge_prs(keys, unread=None):
             raise OSError('merge-rows-effective timed out')
         if eff.returncode != 0:
             raise OSError(eff.stderr.strip() or 'merge-rows-effective failed')
+        rows = []
         for line in eff.stdout.splitlines():
             try:
                 r = json.loads(line)
             except ValueError:
                 continue
-            if not isinstance(r, dict) or r.get('event') != 'merge' or r.get('contract') != 'no' or r.get('key') not in keys:
-                continue
-            pr = str(r.get('pr', ''))
-            if pr.isdigit() and pr not in seen:
-                seen.add(pr)
-                prs.append(pr)
+            if isinstance(r, dict):
+                rows.append(r)
+        got = (rows, None)
     except FileNotFoundError:
+        got = (None, 'missing')
+    except OSError as e:
+        got = (None, e)
+    _MERGE_ROWS[log] = got
+    return got
+
+
+def partial_merge_prs(keys, unread=None):
+    """The PR numbers of every merged contract=no (partial) merge row of these keys, oldest first.
+    The rows are written by merge-on-green.sh; the funnel's own rows carry no contract and never match."""
+    prs, seen = [], set()
+    rows, err = _merge_rows()
+    if err == 'missing':
         if unread is not None:
             unread.append('status log missing')
-    except OSError as e:
-        print('gen-briefs: warn: %s is unreadable (%s): the brief cannot name merged partial PRs' % (os.path.join(state, 'status-events.jsonl'), e.strerror or e), file=sys.stderr)
+    elif err is not None:
+        print('gen-briefs: warn: %s is unreadable (%s): the brief cannot name merged partial PRs' % (_status_log(), err.strerror or err), file=sys.stderr)
         if unread is not None:
             unread.append('status log unreadable')
+    for r in rows or ():
+        if r.get('event') != 'merge' or r.get('contract') != 'no' or r.get('key') not in keys:
+            continue
+        pr = str(r.get('pr', ''))
+        if pr.isdigit() and pr not in seen:
+            seen.add(pr)
+            prs.append(pr)
     return prs
 
 
@@ -1540,13 +1572,76 @@ def quiet_gh_env():
 
 def pr_body(pr, repo):
     """PR <pr>'s body, None when it could not be read. GEN_BRIEFS_GH_CMD replaces `gh` (the test seam), called as
-    `$CMD pr view <pr> --json body -q .body`."""
+    `$CMD pr view <pr> --json body -q .body`. Each body is read once per run."""
+    if (pr, repo) in _BODIES:
+        return _BODIES[(pr, repo)]
     try:
         r = subprocess.run(gh_read_argv() + ['pr', 'view', pr, '--json', 'body', '-q', '.body'], cwd=repo, capture_output=True, text=True, timeout=30,
                            env=quiet_gh_env())
+        body = r.stdout if r.returncode == 0 else None
     except (OSError, subprocess.SubprocessError):
+        body = None
+    _BODIES[(pr, repo)] = body
+    return body
+
+
+_BODIES = {}
+
+
+def _mirror_ticket(key):
+    """(labels, the whole mirror text) of a key, the file proof_missing opens; None when it cannot be read."""
+    try:
+        txt = open(os.path.join(mirror_dir(key), key + '.md'), encoding='utf-8', errors='replace').read()
+    except OSError:
         return None
-    return r.stdout if r.returncode == 0 else None
+    m = re.match(r'---\n(.*?)\n---\n', txt, re.S)
+    got = re.search(r'^labels: (.*)$', m.group(1), re.M) if m else None
+    try:
+        labels = json.loads(got.group(1)) if got else []
+    except ValueError:
+        labels = []
+    return [x for x in labels if isinstance(x, str)] if isinstance(labels, list) else [], txt
+
+
+_GIT = {}
+
+
+def _git_reads():
+    """(squash_commit, changed_files, tracked): reads of GEN_BRIEFS_GIT_DIR (default the --repo checkout) at
+    GEN_BRIEFS_MAIN_REF (default origin/main), every GIT_* variable removed. None means the read failed."""
+    if 'reads' in _GIT:
+        return _GIT['reads']
+    gdir = os.environ.get('GEN_BRIEFS_GIT_DIR') or repo
+    ref = os.environ.get('GEN_BRIEFS_MAIN_REF') or 'origin/main'
+    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+
+    def git(*args):
+        try:
+            r = subprocess.run(['git', '-C', gdir] + list(args), capture_output=True, text=True, errors='replace', timeout=60, env=env)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return r.stdout if r.returncode == 0 else None
+
+    @functools.lru_cache(maxsize=None)
+    def squash_commit(pr):
+        """The one commit whose subject ends (#<pr>): a later body that quotes the number is no second match."""
+        out =git('log', ref, '--format=%H%x09%s', '-F', '--grep', '(#%s)' % pr)
+        hits = [ln.split('\t', 1)[0] for ln in (out or '').splitlines() if ln.endswith('(#%s)' % pr)]
+        return hits[0] if len(hits) == 1 else None
+
+    @functools.lru_cache(maxsize=None)
+    def changed_files(pr):
+        sha = squash_commit(pr)
+        out = git('show', '--name-only', '--format=', sha) if sha else None
+        return None if out is None else [p for p in out.splitlines() if p]
+
+    @functools.lru_cache(maxsize=None)
+    def tracked():
+        out = git('ls-tree', '-r', '-z', '--name-only', ref)
+        return None if out is None else [p for p in out.split('\0') if p]
+
+    _GIT['reads'] = (squash_commit, changed_files, tracked)
+    return _GIT['reads']
 
 
 def pr_remaining(pr, repo, own_keys=()):
@@ -1887,6 +1982,8 @@ def main():
     except SystemExit as e:
         sys.exit(2 if e.code else 0)
     a.repo = os.path.abspath(a.repo)  # the launcher runs from any cwd, so its worktree paths must be absolute
+    global repo
+    repo = a.repo
     if a.chief is None:
         ap.error('the following arguments are required: --chief')
 
