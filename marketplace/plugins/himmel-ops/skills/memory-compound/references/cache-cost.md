@@ -1,7 +1,5 @@
 # memory-compound — the prompt-cache cost of editing MEMORY.md (rail 6)
 
-Moved verbatim out of `SKILL.md`.
-
 **Cache cost is small, not a reason to defer:** `MEMORY.md` is read at session
 start and after compaction and lives in that session's message history, so an
 edit on disk does NOT invalidate a running session's prompt cache — measured over

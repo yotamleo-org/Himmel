@@ -72,20 +72,23 @@ path, so this works from any cwd):
 git rev-parse --path-format=absolute --git-common-dir
 ```
 
-Drop the trailing `/.git` from what it prints (or, if `HIMMEL_REPO` is set,
-`printenv HIMMEL_REPO`): that is `<himmel>`, the checkout's absolute path.
-Then confirm the snapshot script is there:
+Run `printenv HIMMEL_REPO` first; if it prints a path, that is `<himmel>`, the
+checkout's absolute path. Otherwise, inside a himmel checkout, run the line
+above and drop the trailing `/.git` from what it prints. Then confirm the
+snapshot script is there:
 
 ```bash
 ls <himmel>/scripts/memory/memory-snapshot.sh
 ```
 
-If it is missing, stop: a pass never runs without a verified snapshot.
+If it is missing, stop, and set `HIMMEL_REPO` to a himmel checkout: a pass never
+runs without a verified snapshot.
 
 **Command shape.** The guards accept a bare literal absolute path, not a shell
 variable or a chain. Type the absolute path wherever a command below shows
-`<himmel>` or `<snap>` (the step-5 snapshot directory): no `$VAR`, no `||` or
-`&&`, one command per tool call, each exit code read before the next call.
+`<himmel>`, `<memdir>` (the memory dir) or `<snap>` (the step-5 snapshot
+directory): no `$VAR`, no `||` or `&&`, one command per tool call; read each
+exit code.
 
 The auto-memory lives at `~/.claude/projects/<project-slug>/memory/`, where
 `<project-slug>` is the primary checkout's path with every character outside
@@ -93,28 +96,23 @@ The auto-memory lives at `~/.claude/projects/<project-slug>/memory/`, where
 session is the authoritative target — do not guess a different store. Three
 documented knobs relocate it: `autoMemoryDirectory` (settings),
 `CLAUDE_CODE_PROJECT_DIR_NAME` and `CLAUDE_CONFIG_DIR`. The scripts below
-follow only the last one; for a relocated store export `MEMDIR` yourself.
-Locate the directory:
+follow only the last one. Locate the directory:
 
 ```bash
-ls -1 "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/memory/MEMORY.md
+ls -1 <home>/.claude/projects/*/memory/MEMORY.md
 ```
+
+(`<home>` = `printenv HOME`, or the `CLAUDE_CONFIG_DIR` path when set.)
 
 If more than one matches, pick the store whose `MEMORY.md` matches the index
-loaded in this session (same entries). Export it for the steps below:
-
-```bash
-export MEMDIR="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/<project-slug>/memory"
-```
+loaded in this session (same entries); its directory is `<memdir>`. For a
+relocated store, prefix each script call with the literal `MEMDIR=<memdir>`
+(an export does not carry across tool calls).
 
 Claude Code loads only the first 200 lines or 25 KB of `MEMORY.md`, whichever
 comes first; himmel's routing rules add at most 60 pointer lines of at most 200
-characters, and topic files of at most 8192 bytes. Check where the store stands
-before doing work — a clean audit means there may be nothing to compound:
-
-```bash
-bash <himmel>/scripts/memory/audit-memory-capture.sh --structure
-```
+characters, and topic files of at most 8192 bytes. Run the step-1 audit before
+doing work — a clean one means there may be nothing to compound.
 
 Also inventory stale `*.bak` backups, orphaned sibling stores and remote
 stations in the same pass. **Read [references/inventory.md](references/inventory.md)**
@@ -143,7 +141,7 @@ corrects it against main, keeps the old fact as a line starting
 `Incident YYYY-MM-DD:` (the check skips its paragraph), and sets `verified:` in its
 front matter (docs/operator-conventions.md). The doctor shows the same count as
 `C105-memory-truth`. Then read
-`$MEMDIR/MEMORY.md` and list the topic files (`$MEMDIR/*.md`, excluding
+`<memdir>/MEMORY.md` and list the topic files (`<memdir>/*.md`, excluding
 `MEMORY.md`). Each topic file is one fact with frontmatter (`type:` =
 `user|feedback|project|reference`). Group the files by theme — environment
 traps, harness gotchas, operator conventions, project status, … — so each
@@ -188,8 +186,9 @@ topic file, so an over-cap file becomes a hub plus sub-files:
 - Each sub-file is at most about 5 KB (never over 8192 bytes), lives flat in the
   memory dir (no subdirectories), carries its own frontmatter, and is linked
   from the hub as `[title](file.md)`.
-- Do a **pure move first**: sections go to sub-files verbatim, and the audit
-  shows no lost line (`audit-memory-capture.sh --lost-lines <snapshot-dir>`).
+- Take the step-5 snapshot first. Do a **pure move first**: sections go to
+  sub-files verbatim, and the audit shows no lost line
+  (`bash <himmel>/scripts/memory/audit-memory-capture.sh --lost-lines <snap>`).
   Only then strip status chrome (PR numbers, dates, "merged") in a second step.
 - A section is a unit and moves whole; one over about 2 KB splits at paragraph
   or bullet boundaries.
@@ -200,23 +199,23 @@ script path is absolute, from the checkout resolved in step 0 (one command per
 tool call; the wrapper runs qmd under a deadline):
 
 ```bash
-bash <himmel>/scripts/lib/qmd-bounded.sh update
+bash <himmel>/scripts/lib/qmd-bounded.sh update -c <name>
 ```
 
 ```bash
 bash <himmel>/scripts/lib/qmd-bounded.sh embed
 ```
-(A run the wrapper's 300 s deadline kills is not a pass.)
+
+On exit 124 (the wrapper's 300 s deadline) run it again; only exit 0 passes.
 
 Then spot-check that each landed learning is retrievable — query the collection
 you wrote to (`luna` for vault notes, `himmel` for `docs/internals/`) for a
 phrase unique to the moved content and confirm it returns the new note. Use the
-qmd MCP `query` tool, or `bash <himmel>/scripts/lib/qmd-bounded.sh query -c <name> "<phrase>"`. A learning that does not surface is
+qmd MCP `query` tool, or `bash <himmel>/scripts/lib/qmd-bounded.sh query -c <name> --min-score 0.5 --intent "<what you seek>" "<phrase>"`. A learning that does not surface is
 **not** compounded — fix the note (or its frontmatter) and re-index before
 proceeding. No findability → no deletion.
 
-Query `-c luna` for vault notes and `-c himmel` for graduated docs. **The flag is
-`-c` / `--collection` (singular) — `--collections` is NOT a qmd flag and is
+**The flag is `-c` / `--collection` (singular) — `--collections` is NOT a qmd flag and is
 silently ignored**, so a gate run with it searches everything and "confirms" a
 false pass. qmd indexes the PRIMARY checkouts, not worktrees: content landed
 on a branch is findable only after the merges, so steps 5–6 of a fully-branched
@@ -224,13 +223,12 @@ pass run as a post-merge follow-up. **Read [references/qmd-gate.md](references/q
 for the collection scoping and the split gate.
 
 ### 5. Slim `MEMORY.md`
-Snapshot the whole store first, before the first write of the pass. Snapshot
-directories are `<date>-<key>` under `~/.himmel/state/memory-snapshots/` and are
-kept until the change they back is accepted.
-**Abort the slim if the snapshot did not write or does not verify** — same
-land-before-trim discipline: never edit the index without a recoverable copy.
+Snapshot the whole store before the first write of the pass; snapshots are kept
+until the change they back is accepted. **Abort the slim if the snapshot did not
+write or does not verify**: never edit the index without a recoverable copy.
 `<snap>` is `<home>/.himmel/state/memory-snapshots/<YYYY-MM-DD>-<key>`
-(`<home>` from `printenv HOME`); a non-zero exit from either command aborts the slim:
+(`<home>` from `printenv HOME`, `<key>` a short label for the pass, e.g. `slim`);
+a non-zero exit from either command aborts the slim:
 
 ```bash
 bash <himmel>/scripts/memory/memory-snapshot.sh take <snap>
@@ -249,7 +247,8 @@ own edits from another writer's:
 bash <himmel>/scripts/memory/memory-snapshot.sh restore <snap> --expect <snap>-cp<N>
 ```
 
-**Record each rewritten or dropped index line as you edit it**, one
+**Record every line you rewrite, trim or delete as you edit** (index lines,
+topic-file trims, body lines of deleted topic files), one
 `<the exact old line> :: <reason, where the fact now lives>` entry per line, in
 `<snap>-explained.txt` (Write tool); step 6 runs the gate with it. **Read
 [references/lost-line-gate.md](references/lost-line-gate.md)** for the format
@@ -278,9 +277,8 @@ Then, in the index — matching the shipped post-migration format (`- [Title](to
 - **Compound is NOT exempt from `guard-memory-capture.sh`** and
   must **not** be launched with its bypass (`MEMORY_CAPTURE_OK=1`) set — that
   would reduce it to prose-governed, the layer this design rejects. The snapshot
-  script writes through the shell, not the Write tool, so its restore needs no
-  bypass; only a hand restore through the Write tool does, and that is a
-  separate session launched for the purpose. If a legitimate multi-host fold exceeds the 400B growth cap
+  script's restore writes through the shell and needs no bypass; only a hand
+  restore through the Write tool does, in a separate session. If a legitimate multi-host fold exceeds the 400B growth cap
   in one write, use the narrow waiver (growth cap relaxed only when *every* line
   passes the 200-char rule), never a blanket bypass.
 
@@ -311,7 +309,7 @@ graduated to an adopter-generic himmel doc or resident directive** per the guard
 above, delete it:
 
 ```bash
-rm "$MEMDIR/<compounded-topic>.md"
+rm <memdir>/<compounded-topic>.md
 ```
 
 **Post-slim gate — no dangling links, nothing lost.** Same discipline as the
