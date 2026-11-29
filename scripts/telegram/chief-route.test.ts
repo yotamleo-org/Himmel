@@ -9295,7 +9295,7 @@ test("short answer: an older block file is refused as not newer", async () => {
   await refusedWith(critical(true, t.specs, "C1", 1442, "a1"), t.specs, "is not newer than the latest round");
 });
 
-import { routeReply, queueFile, kindChat, readKindGroupKeys, copyToAlerts, loadClassTable } from "./chief-route";
+import { routeReply, queueFile, kindChat, readKindGroupKeys, copyToAlerts, loadClassTable, owedSendReceipt } from "./chief-route";
 
 const KG_DM = 7;
 const KG_ALERTS = -1001111;
@@ -9400,6 +9400,98 @@ test("kind groups K8: owed sends, the ask record and send-file stay in the DM", 
   expect(chatRows(r, "__chat__").some((x) => x.document_path)).toBe(true);
   expect(chatRows(r, `group_${KG_ALERTS}`)).toHaveLength(0);
   expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+}));
+
+test("an owed Needs-you ask of kind chief-ask is queued to the needs-you group, not the DM; its ask row names the group and a yes typed there binds to it", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  const f = armInbox(r);
+  const res = await routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
+  expect(chatRows(r, "__chat__")).toHaveLength(0);
+  const sent = chatRows(r, `group_${KG_STATUS}`);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].request_id).toBeTruthy();
+  expect(res.owedChat).toBe(KG_STATUS);
+  expect(lines(join(r, "consoles", "asks.ndjson")).map((l) => JSON.parse(l))).toMatchObject([{ chat: KG_DM, group: KG_STATUS }]);
+  expect(await answer(r, f, "yes", { chat_id: KG_STATUS })).toContain("answers=1");
+}));
+
+test("an owed chief-ask with no needs-you group set goes to the DM as today, and chief-reply stays in the DM beside a group", async () => {
+  await kindGroups({}, async (r) => {
+    const res = await routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
+    expect(chatRows(r, "__chat__")).toHaveLength(1);
+    expect(res.owedChat).toBe(KG_DM);
+    expect(lines(join(r, "consoles", "asks.ndjson")).map((l) => JSON.parse(l).group)).toEqual([undefined]);
+  });
+  await kindGroups({ conf: KG_BOTH }, async (r) => {
+    await routeReply(r, KG_DM, ASK_TWO, { kind: "chief-reply", consoleName: NAME, dest: "operator", owedIdentity: "doc k2" });
+    expect(chatRows(r, "__chat__")).toHaveLength(1);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+  });
+});
+
+test("an owed chief-ask already queued to the DM stays there when a needs-you group is set before its retry", async () => {
+  const send = (r: string) => routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc k" });
+  let r = "";
+  await kindGroups({}, async (first) => { r = first; await send(r); });
+  await kindGroups({ conf: KG_BOTH }, async () => {
+    const res = await send(r);
+    expect(res.owedChat).toBe(KG_DM);
+    expect(chatRows(r, "__chat__")).toHaveLength(1);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+  });
+});
+
+test("an owed chief-ask whose expanded ticket title names salus stays in the DM", async () => {
+  const mirror = mkdtempSync(join(tmpdir(), "kg-mirror-")); mkdirSync(join(mirror, "HIMMEL"));
+  writeFileSync(join(mirror, "HIMMEL", `${KP}-9990.md`), `---\nkey: "${KP}-9990"\n---\n\n# ${KP}-9990: Salus export: the record bundle\n`);
+  await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, "HIMMEL") } }, async (r) => {
+    const res = await routeReply(r, KG_DM, `Needs you: approve ${KP}-9990. Blocks: the cut.`, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc s" });
+    expect(chatRows(r, "__chat__").map((x) => x.text).join(" ")).toMatch(/salus export/i);
+    expect(res.owedChat).toBe(KG_DM);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+  });
+});
+
+test("an owed chief-ask the needs-you group does not take reaches the DM with a prefix after three failed sends, and its receipt is found under the group chat", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  armInbox(r);
+  await routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc f" });
+  const outbox = join(r, "sessions", `group_${KG_STATUS}`, "outbox.jsonl");
+  const row = JSON.parse(lines(outbox)[0]);
+  const calls: Array<[number, string]> = [];
+  const send = async (chat: number, text: string) => { calls.push([chat, text]); return chat === KG_DM ? 5151 : undefined; };
+  await flushOutboxes(r, send);
+  expect(calls.map((c) => c[0])).toEqual([KG_STATUS]);
+  writeFileSync(`${outbox}.retry-${row.request_id}`, JSON.stringify({ attempts: 1, next: 0 }));
+  await flushOutboxes(r, send);
+  expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS]);
+  writeFileSync(`${outbox}.retry-${row.request_id}`, JSON.stringify({ attempts: 2, next: 0 }));
+  await flushOutboxes(r, send);
+  expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS, KG_STATUS, KG_DM]);
+  expect(calls[3][1]).toBe(`(the needs-you group did not take this) ${row.text}`);
+  expect(await owedSendReceipt(r, KG_STATUS, row.request_id, row.request_hash)).toBe(5151);
+}));
+
+test("a reply quoting the DM fallback copy of an ask, prefix and all, binds to the ask", async () => {
+  await kindGroups({}, async (r) => {
+    const f = armInbox(r);
+    await routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc p" });
+    const line = await answer(r, f, "yes", { reply_to_message_id: 5151, chat_id: KG_DM, reply_to_text: `(the needs-you group did not take this) ${ASK_ONE}` });
+    expect(line).toContain("answers=1");
+  });
+});
+
+test("reply --owed --kind chief-ask waits for its receipt in the needs-you group and writes DELIVERED with that chat", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  heartbeat(r);
+  const doc = join(r, "chief.md"); writeFileSync(doc, "# chief\n- 10:00 OWED ask-1 pick one\n");
+  const p = Bun.spawn(["bun", CLI, "reply", "--chief", NAME, "--owed", "ask-1", "--doc", doc, "--kind", "chief-ask", "operator", ASK_ONE], {
+    env: { ...process.env, BRIDGE_ROOT: r, CHIEF_ROUTE_RECEIPT_WAIT_SEC: "20" }, stdout: "pipe", stderr: "pipe",
+  });
+  const out = new Response(p.stdout).text();
+  const outbox = join(r, "sessions", `group_${KG_STATUS}`, "outbox.jsonl");
+  for (let i = 0; i < 100 && !(existsSync(outbox) && readFileSync(outbox, "utf8").trim()); i++) await new Promise((res) => setTimeout(res, 100));
+  await flushOutboxes(r, async () => 4242);
+  expect(await p.exited).toBe(0);
+  expect(await out).toContain("delivered msg=4242");
+  expect(readFileSync(doc, "utf8")).toMatch(new RegExp(`\\n- \\d\\d:\\d\\dZ DELIVERED ask-1 msg=4242 chat=${KG_STATUS}\\n$`));
 }));
 
 test("kind groups K9: a re-routed row keeps its chief binding and kind, so a reply in the group knows its chief", () => kindGroups({ conf: KG_BOTH }, async (r) => {

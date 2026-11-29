@@ -35,19 +35,20 @@ const SCHEMA = 'himmel.chains/1';
 const IN_FLIGHT = new Set(['In Progress', 'In Review', 'IN CI']);
 
 function usage() {
-    process.stderr.write('usage: chain-state.mjs --json --registry FILE [--mirror DIR] [--state DIR] [--version V] [--now ISO]\n');
+    process.stderr.write('usage: chain-state.mjs --json --registry FILE [--mirror DIR] [--state DIR] [--version V] [--now ISO] [--done-days N]\n');
     process.exit(2);
 }
 
-const opt = { json: false, registry: null, mirror: null, state: null, version: null, now: null };
+const opt = { json: false, registry: null, mirror: null, state: null, version: null, now: null, 'done-days': '30' };
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') opt.json = true;
-    else if (['--registry', '--mirror', '--state', '--version', '--now'].includes(a) && i + 1 < argv.length) opt[a.slice(2)] = argv[++i];
+    else if (['--registry', '--mirror', '--state', '--version', '--now', '--done-days'].includes(a) && i + 1 < argv.length) opt[a.slice(2)] = argv[++i];
     else usage();
 }
-if (!opt.json || !opt.registry) usage();
+if (!opt.json || !opt.registry || !/^\d+(\.\d+)?$/.test(opt['done-days'])) usage();
+const doneWindow = Number(opt['done-days']) * 86400000;
 
 const home = process.env.HOME || '/tmp';
 const stateDir = opt.state || process.env.TICKET_STATUS_STATE_DIR || join(home, '.himmel/state');
@@ -107,6 +108,10 @@ function readMirror(dir) {
         if (fm.key !== n.slice(0, -3)) continue;
         const arr = v => (Array.isArray(v) ? v.map(String) : []);
         const title = /^# [A-Z][A-Z0-9]*-\d+: (.*)$/m.exec(m[2]);
+        const linkSeen = new Map();
+        if (fm.link_seen && typeof fm.link_seen === 'object' && !Array.isArray(fm.link_seen)) {
+            for (const [on, at] of Object.entries(fm.link_seen)) if (typeof at === 'string' && ms(at) !== null) linkSeen.set(on, ms(at));
+        }
         out.set(fm.key, {
             key: fm.key, title: title ? title[1].trim() : '', type: fm.type, status: fm.status,
             known: typeof fm.status === 'string' && ['To Do', 'In Progress', 'Done'].includes(fm.statusCategory)
@@ -114,7 +119,7 @@ function readMirror(dir) {
             done: fm.statusCategory === 'Done', labels: arr(fm.labels), versions: arr(fm.fixVersions),
             epoch: typeof fm.statuscategorychangedate === 'string' ? ms(fm.statuscategorychangedate) : null,
             resolved: typeof fm.resolved === 'string' ? ms(fm.resolved) : null,
-            blockedBy: arr(fm.blocked_by).map(s => (/[A-Z][A-Z0-9]*-\d+/.exec(s) || [])[0]).filter(Boolean),
+            blockedBy: arr(fm.blocked_by).map(s => (/[A-Z][A-Z0-9]*-\d+/.exec(s) || [])[0]).filter(Boolean), linkSeen,
         });
     }
     return out;
@@ -203,7 +208,7 @@ for (const h of holds) {
 
 function linksAt(key, at) {
     const iss = issues.get(key);
-    const raw = (iss ? iss.blockedBy : []).map(on => ({ on, kind: 'jira-link', source: 'jira', added: null,
+    const raw = (iss ? iss.blockedBy : []).map(on => ({ on, kind: 'jira-link', source: 'jira', added: iss.linkSeen.get(on) ?? null,
         reason: null, owner: null, until: null, released: null }));
     for (const h of holds) if (h.key === key && h.added <= at) raw.push(h);
     return raw.map(l => {
@@ -230,6 +235,38 @@ for (const c of registry.chains) {
     const members = c.members.filter(k => !issues.get(k)?.known || inVersion(issues.get(k)));
     if (opt.version && !members.length) continue;
     chains.set(c.id, { id: c.id, name: c.goal.trim(), source: 'registry', members: new Set(members) });
+}
+
+const takesPart = key => {
+    const iss = issues.get(key);
+    return Boolean(iss?.known && inVersion(iss)) && (!isDone(key) || now - completeAt(key) <= doneWindow);
+};
+const inRegistryChain = k => [...chains.values()].some(c => c.members.has(k));
+const heldByRegistry = (a, b) => inRegistryChain(a) && inRegistryChain(b);
+const keyNo = key => Number(key.slice(key.lastIndexOf('-') + 1));
+const byKey = (a, b) => keyNo(a) - keyNo(b) || (a < b ? -1 : a > b ? 1 : 0);
+{
+    const parent = new Map();
+    const find = k => { while (parent.get(k) !== k) { parent.set(k, parent.get(parent.get(k))); k = parent.get(k); } return k; };
+    for (const key of issues.keys()) if (takesPart(key)) parent.set(key, key);
+    for (const key of parent.keys()) {
+        for (const on of issues.get(key).blockedBy) {
+            if (!parent.has(on) || heldByRegistry(key, on)) continue;
+            parent.set(find(key), find(on));
+        }
+    }
+    const groups = new Map();
+    for (const key of parent.keys()) {
+        const root = find(key);
+        if (!groups.has(root)) groups.set(root, new Set());
+        groups.get(root).add(key);
+    }
+    for (const members of groups.values()) {
+        if (members.size < 2) continue;
+        const lowest = [...members].sort(byKey)[0];
+        const id = `links-${lowest.toLowerCase()}`;
+        chains.set(id, { id, name: [...(issues.get(lowest).title || lowest)].slice(0, 90).join(''), source: 'links', members });
+    }
 }
 const chainsOf = key => [...chains.values()].filter(c => c.members.has(key)).map(c => c.id).sort();
 
@@ -305,6 +342,7 @@ const nSteps = id => Math.max(0, ...steps.get(id).values());
 
 function since(id) {
     const c = chains.get(id);
+    if (c.source === 'links') return null;
     const r = chainLog.find(x => x.chain === id || c.members.has(x.key) || c.members.has(x.on));
     return r ? ms(r.ts) : null;
 }
@@ -318,7 +356,9 @@ function orderCheck(key) {
     if (starts.every(s => s !== null && at < s)) return { result: 'not-checked', merge, links: [] };
     const links = linksAt(key, at);
     if (!links.length) return { result: 'nothing-to-check', merge, links };
-    return { result: links.some(l => l.status === 'open' || l.status === 'unknown') ? 'out-of-order' : 'order-held', merge, links };
+    const incomplete = links.filter(l => l.status === 'open' || l.status === 'unknown');
+    if (!incomplete.length) return { result: 'order-held', merge, links };
+    return { result: incomplete.some(l => l.added !== null && ms(l.added) <= at) ? 'out-of-order' : 'link-age-unknown', merge, links };
 }
 
 const outside = k => !issues.has(k) || !inVersion(issues.get(k));

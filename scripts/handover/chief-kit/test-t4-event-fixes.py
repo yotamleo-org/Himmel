@@ -645,7 +645,9 @@ class OperatorService(stream_tests.StreamFixture):
         bridge = self.root / 'bridge'
         (bridge / 'consoles').mkdir(parents=True)
         (bridge / 'consoles/chief.md').touch()
-        env = dict(BRIDGE_ROOT=str(bridge), TELEGRAM_ACCESS_PATH=str(access),
+        conf = self.root / 'conf'
+        conf.mkdir()
+        env = dict(BRIDGE_ROOT=str(bridge), TELEGRAM_ACCESS_PATH=str(access), HIMMEL_CONFIG_DIR=str(conf),
                    CHIEF_WAIT_OPERATOR_RETRY_SEC='1800', CHIEF_WAIT_OPERATOR_GRACE_SEC='30')
         env.update(HIMMEL_TEST_FIXTURE='0', CHIEF_WAIT_OWED_SEND='')
         def service(doc=None, chief='chief'):
@@ -717,7 +719,7 @@ echo queued
 ''')
         subprocess.run(['python3', '-I', str(HERE / 'owed-service.py'), '--inbox', str(self.inbox),
                         '--doc', str(self.doc), '--chief', 'chief'], env=self.env, capture_output=True, timeout=3)
-        self.assertIn('--kind chief-reply', (self.root / 'send-args').read_text())
+        self.assertIn('--kind chief-ask', (self.root / 'send-args').read_text())
 
     def test_bad_operator_retry_is_visible_and_does_not_block_later_owed_row(self):
         service, _, ledger, _, retry = self.operator_fixture()

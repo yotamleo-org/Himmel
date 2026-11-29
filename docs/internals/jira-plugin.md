@@ -325,8 +325,8 @@ Neither kind carries a commit prefix (`feat(x):`), a ticket id, or an internal n
 `Name:` opening that is not one of the Sector options is flagged. `create` checks this for a Task, Story or Bug and **warns** with the
 template on stderr (the MCP tool appends the warning to its reply); it never
 refuses, and an Epic or Subtask is not checked. The check is `titleVerdict` in
-`scripts/jira/src/plain-block.ts`. Existing titles are retitled in approved
-batches with `edit --title`, never in bulk without the operator's approval.
+`scripts/jira/src/plain-block.ts`. Existing titles are retitled in batches
+the chief approves, with `edit --title`, never in bulk without that approval.
 
 **Set priority at filing.** `create --priority <name>` sets the Jira
 priority field (a Highest Bug is also placed in the active version), and

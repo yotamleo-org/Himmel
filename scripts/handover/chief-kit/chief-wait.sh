@@ -1924,26 +1924,50 @@ stale_wake() {
     printf '%s\n' "$new"
 }
 
-refused_file="$inbox.wait.refused"
 refused_wake() {
-    local stem
+    local stem bucket seen sdir
     [ -n "$console_doc" ] || return 1
     stem="${console_doc##*/}"
     stem="${stem%.md}"
+    bucket="$(realpath -m -- "$inbox")"; bucket="${bucket%/consoles/*}"  # prim-ok: the inbox was fenced at start; realpath -m resolves the bucket directory the marker is keyed on # gnu-ok: Linux-only kit (PLATFORM GUARD)
+    sdir="${TICK_STATE_DIR:-${HOME:-}/.himmel/state}"
+    seen="$sdir/rm-refused-seen-$(drift_claim_key "$bucket")"
     # shellcheck disable=SC2016  # the python program is single-quoted on purpose
     python3 -I -c '
-import os, re, sys
-tsv, marker, today = sys.argv[1:4]
+import fcntl, os, re, sys
+tsv, marker, today, bucket = sys.argv[1:5]
 try:
     rows = [l.rstrip("\n").split("\t") for l in open(tsv) if l.strip()]
 except OSError:
     sys.exit(1)
+lock = open(marker + ".lock", "a")
+fcntl.flock(lock, fcntl.LOCK_EX)
+# a row is key, ruling, reason, asks_operator and, from a newer tick, ground and remedy; an older four-column row has neither
 rows = [r + ["", ""] if len(r) == 4 else r for r in rows if len(r) in (4, 6)]
 cl = lambda s: " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", s).split())
 try:
-    seen = set(l.strip() for l in open(marker))
+    held = [l.strip() for l in open(marker) if l.strip()]
 except OSError:
-    seen = set()
+    held = []
+    cdir = os.path.join(bucket, "consoles")
+    try:
+        names = sorted(os.listdir(cdir))
+    except OSError:
+        names = []
+    for n in names:
+        if not n.endswith(".wait.refused"):
+            continue
+        try:
+            held.extend(l.strip() for l in open(os.path.join(cdir, n)) if l.strip())
+        except OSError:
+            pass
+        try:
+            if open(os.path.join(cdir, n + ".day")).read().strip() == today:
+                with open(marker + ".day", "w") as f:
+                    f.write(today + "\n")
+        except OSError:
+            pass
+seen = set(held)
 try:
     day = open(marker + ".day").read().strip()
 except OSError:
@@ -1962,14 +1986,14 @@ if other and day != today:
     woke += other
     with open(marker + ".day", "w") as f:
         f.write(today + "\n")
-keep = [pair(r) for r in rows if pair(r) in seen or pair(r) in woke]
+keep = list(dict.fromkeys(held + woke))[-5000:]
 with open(marker + ".tmp", "w") as f:
     f.write("".join(p + "\n" for p in keep))
 os.replace(marker + ".tmp", marker)
 if not lines:
     sys.exit(1)
 print("\n".join(lines))
-' "${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/rm-refused-$stem.tsv" "$refused_file" "$(date -u +%Y-%m-%d)" 2>/dev/null
+' "$sdir/rm-refused-$stem.tsv" "$seen" "$(date -u +%Y-%m-%d)" "$bucket" 2>/dev/null
 }
 
 lists_file="$inbox.wait.lists"

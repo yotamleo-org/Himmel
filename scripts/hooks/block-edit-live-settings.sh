@@ -2309,7 +2309,7 @@ _tok_lit_name() {
 }
 
 _tok_no_shell_ok() {
-    local k=0 s sg fk=-1 first='' sub='' w lw name pa=0 re='^[A-Za-z_][A-Za-z0-9_]*$'
+    local k=0 s sg fk=-1 first='' sub='' w lw name pa=0 rk=0 re='^[A-Za-z_][A-Za-z0-9_]*$'
     [ "$ST_SUBST" = 0 ] || return 1
     s=0
     while [ "$s" -lt "$ST_NSEG" ]; do
@@ -2321,7 +2321,7 @@ _tok_no_shell_ok() {
         sg=${ST_S[k]}
         if [ "$sg" != "$s" ]; then
             [ "$s" -lt 0 ] || _tok_ns_segment || return 1
-            s=$sg fk=-1 first='' sub='' _GGV=0 _GGD=0 pa=0
+            s=$sg fk=-1 first='' sub='' _GGV=0 _GGD=0 pa=0 rk=0
         fi
         w=${ST_W[k]}
         lw=${ST_LW[k]}
@@ -2337,6 +2337,17 @@ _tok_no_shell_ok() {
             [ "$pa" = 0 ] && [ "${ST_X[k]}" = 0 ] && [ "${ST_G[k]}" = 0 ] || return 1
             first=$lw fk=$k
         else
+            if [ "$first" = rtk ] && [ "$rk" = 0 ]; then
+                case "$lw" in
+                    proxy)
+                        rk=1 first='' fk=-1
+                        k=$((k + 1))
+                        continue
+                        ;;
+                    -v | -vv | -vvv | --skip-env) ;;
+                    *) rk=2 ;;
+                esac
+            fi
             case "$first:$lw" in
                 sort:--co*|printf:-v*) return 1 ;;
                 printf:*) ! _tok_printf_n "$lw" || return 1 ;;
@@ -2918,6 +2929,31 @@ _dc_data_bodies() {
         [ "$s" = 1 ] || set +f
     fi
     _DCNB=$out _DCBD=$bd
+}
+
+_say_operand() {
+    local had_noglob=0 w i=0 n=0
+    local -a fw=() ow=()
+    case $- in *f*) had_noglob=1 ;; esac
+    set -f
+    for w in $cmd_lc; do fw[n]=$w; n=$((n + 1)); done
+    for w in $cmd_n; do ow[${#ow[@]}]=$w; done
+    while [ "$i" -lt "$n" ]; do
+        case "${fw[i]}" in
+            *settings.json* | *settings.local.json* | *.claude | *.claude[!a-z0-9_.-]*)
+                w=${fw[i]}
+                [ "${#ow[@]}" != "$n" ] || w=${ow[i]}
+                printf 'matched operand: %s\n' "${w:0:160}" >&2
+                break
+                ;;
+        esac
+        i=$((i + 1))
+    done
+    if [ "$i" -ge "$n" ] && [ -n "${tree_dest:-}" ]; then
+        printf 'matched operand: %s\n' "${tree_dest:0:160}" >&2
+    fi
+    if [ "$had_noglob" = 1 ]; then set -f; else set +f; fi
+    return 0
 }
 
 _dc_unquoted() {
@@ -3905,7 +3941,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         sd=$symlink_dest
         symlink_dest=0
         _check_one_operand "${_EH%/}/.claude/settings.json"
-        [ "$symlink_dest" = 0 ] || variant_dest=1
+        [ "$symlink_dest" = 0 ] || { variant_dest=1; tree_dest=$d; }
         symlink_dest=$sd
     }
     _check_tree_copy() {
@@ -4086,10 +4122,13 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         harness_deny_message "a $tool_name command" "$cmd"
     elif [ "$mentions_settings" = "0" ] && [ "$variant_dest" = "1" ]; then
         deny_message "a $tool_name command" "$cmd" "a word can spell a live settings.json/settings.local.json (a glob, brace or bracket leaf, a Windows alias such as a trailing dot, ::\$DATA or an 8.3 name, or a recursive cp/rsync of a tree carrying .claude/settings*.json into the directory above a live .claude)"
+        _say_operand
     elif [ "$mentions_settings" = "1" ]; then
         deny_message "a $tool_name command" "$cmd" "the command text names a live settings.json/settings.local.json (worktree-relative spellings of the worktree's OWN copy are exempt; this one resolves to the primary checkout or \$HOME)"
+        _say_operand
     else
         deny_message "a $tool_name command" "$cmd" "the command targets the primary checkout's .claude/ directory itself (cp/mv/install/rsync/ln/dd/tee/truncate/tar/gtar/bsdtar/unzip, git checkout/restore, or a -t/--target-directory destination)"
+        _say_operand
     fi
     exit 2
 fi

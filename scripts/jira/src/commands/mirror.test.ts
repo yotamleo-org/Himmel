@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatIssueLinks } from './link.js';
 import { Command } from 'commander';
-import { runMirror, renderIssue, qmdRefresh, mirrorAgeMinutes, scrubEmails, registerMirror } from './mirror.js';
+import { runMirror, renderIssue, readPriorLinks, qmdRefresh, mirrorAgeMinutes, scrubEmails, registerMirror } from './mirror.js';
 import type { MirrorIssue, Req } from './mirror.js';
 import { mirrorState } from '../mirror-cursor.js';
 
@@ -644,5 +644,116 @@ describe('renderIssue — Sector', () => {
   it('writes no sector line when no sector field is configured', () => {
     process.env.JIRA_SECTOR_FIELD = 'none';
     expect(renderIssue(issue(7, { customfield_10212: { value: 'Visibility' } } as never), [])).not.toContain('sector:');
+  });
+});
+
+describe('link_seen', () => {
+  const blockedBy = (n: number, by: number[], over: Partial<MirrorIssue['fields']> = {}): MirrorIssue =>
+    issue(n, {
+      issuelinks: by.map((b) => ({ type: { inward: 'is blocked by', outward: 'blocks' }, inwardIssue: { key: k(b) } })),
+      ...over,
+    });
+  const seenOf = (md: string): Record<string, string> => {
+    const m = /^ {2}link_seen: (\{.*\})$/m.exec(md);
+    expect(m).not.toBeNull();
+    return JSON.parse(m![1]) as Record<string, string>;
+  };
+  const strip = (md: string): string => md.replace(/^ {2}link_seen: .*\n/m, '');
+  const NOW = new Date('2026-11-29T10:00:00Z');
+  const NOW_ISO = '2026-11-29T10:00:00Z';
+  const OLD = '2026-11-01T00:00:00Z';
+
+  it('a link already in link_seen keeps its time', () => {
+    const md = renderIssue(blockedBy(1, [2]), [], { blockedBy: [k(2)], linkSeen: { [k(2)]: OLD } }, { now: NOW, lastSync: '2026-11-28T00:00:00Z' });
+    expect(seenOf(md)).toEqual({ [k(2)]: OLD });
+  });
+
+  it('a link in the old blocked_by with no time stays without one', () => {
+    const md = renderIssue(blockedBy(1, [2]), [], { blockedBy: [k(2)], linkSeen: {} }, { now: NOW, lastSync: '2026-11-28T00:00:00Z' });
+    expect(seenOf(md)).toEqual({});
+  });
+
+  it('a link in neither list gets the time of this run', () => {
+    const md = renderIssue(blockedBy(1, [2, 3]), [], { blockedBy: [k(2)], linkSeen: {} }, { now: NOW, lastSync: null });
+    expect(seenOf(md)).toEqual({ [k(3)]: NOW_ISO });
+  });
+
+  it('with no old file, a ticket created after lastSync gets this run time for its links', () => {
+    const md = renderIssue(blockedBy(1, [2]), [], null, { now: NOW, lastSync: '2026-08-01T00:00:00Z' });
+    expect(seenOf(md)).toEqual({ [k(2)]: NOW_ISO });
+  });
+
+  it('with no old file, a ticket created before lastSync gets no time', () => {
+    const md = renderIssue(blockedBy(1, [2]), [], null, { now: NOW, lastSync: '2026-10-01T00:00:00Z' });
+    expect(seenOf(md)).toEqual({});
+  });
+
+  it('a null lastSync gives no time', () => {
+    const md = renderIssue(blockedBy(1, [2]), [], null, { now: NOW, lastSync: null });
+    expect(seenOf(md)).toEqual({});
+  });
+
+  it('a removed link loses its entry', () => {
+    const md = renderIssue(blockedBy(1, [3]), [], { blockedBy: [k(2), k(3)], linkSeen: { [k(2)]: OLD, [k(3)]: OLD } }, { now: NOW, lastSync: null });
+    expect(seenOf(md)).toEqual({ [k(3)]: OLD });
+  });
+
+  it('writes one line, in the links block after blocked_by, and {} when no link has a time', () => {
+    const md = renderIssue(blockedBy(1, [2]), []);
+    expect(md.split('\n').filter((l) => /^ *link_seen: \{.*\}$/.test(l))).toEqual(['  link_seen: {}']);
+    const lines = md.split('\n');
+    expect(lines[lines.findIndex((l) => l.startsWith('  blocked_by:')) + 1]).toBe('  link_seen: {}');
+  });
+
+  it('a link_seen line in the body of an old file is not read as the old links', () => {
+    const text = `${strip(renderIssue(blockedBy(1, [2]), []))}\n  link_seen: {"${k(2)}":"2020-01-01T00:00:00Z"}\n`;
+    expect(readPriorLinks(text)).toEqual({ blockedBy: [k(2)], linkSeen: {} });
+  });
+
+  it('a new link is stamped when its ticket is written, not when the run started', async () => {
+    const stub: Stub = { issues: [issue(1), issue(2)], pageSize: 10, calls: [] };
+    await runMirror({ root, project: 'HIMMEL', now: () => new Date('2026-11-29T08:00:00Z') }, makeReq(stub));
+    stub.issues[0] = blockedBy(1, [2]);
+    const clock = ['2026-11-29T10:00:00Z', '2026-11-29T10:07:00Z'];
+    await runMirror({ root, project: 'HIMMEL', now: () => new Date(clock.length > 1 ? clock.shift()! : clock[0]) }, makeReq(stub));
+    expect(seenOf(readFileSync(join(root, `${k(1)}.md`), 'utf8'))).toEqual({ [k(2)]: '2026-11-29T10:07:00Z' });
+  });
+
+  it('round trip: a file the run wrote is read back as the next prior and every time is unchanged', async () => {
+    const stub: Stub = { issues: [issue(1), issue(2)], pageSize: 10, calls: [] };
+    await runMirror({ root, project: 'HIMMEL', now: () => new Date('2026-11-29T09:00:00Z') }, makeReq(stub));
+    stub.issues[0] = blockedBy(1, [2]);
+    await runMirror({ root, project: 'HIMMEL', now: () => NOW }, makeReq(stub));
+    expect(seenOf(readFileSync(join(root, `${k(1)}.md`), 'utf8'))).toEqual({ [k(2)]: NOW_ISO });
+    const r = await runMirror({ root, project: 'HIMMEL', now: () => new Date('2026-11-29T11:00:00Z') }, makeReq(stub));
+    expect(r.written).toBe(0);
+    expect(seenOf(readFileSync(join(root, `${k(1)}.md`), 'utf8'))).toEqual({ [k(2)]: NOW_ISO });
+  });
+
+  it('a file from before this change keeps its links without a time and a link added since gets this run time', async () => {
+    const before = strip(renderIssue(blockedBy(1, [2]), []));
+    expect(before).not.toContain('link_seen');
+    writeFileSync(join(root, `${k(1)}.md`), before);
+    const stub: Stub = { issues: [blockedBy(1, [2, 3]), issue(2), issue(3)], pageSize: 10, calls: [] };
+    await runMirror({ root, project: 'HIMMEL', now: () => NOW }, makeReq(stub));
+    expect(seenOf(readFileSync(join(root, `${k(1)}.md`), 'utf8'))).toEqual({ [k(3)]: NOW_ISO });
+  });
+
+  it('an aborted run repeated gives no link a newer time than the first run gave it', async () => {
+    const t1 = new Date('2026-11-29T10:00:00Z');
+    const t2 = new Date('2026-11-29T12:00:00Z');
+    writeFileSync(join(root, `${k(1)}.md`), strip(renderIssue(blockedBy(1, [5]), [])));
+    writeFileSync(join(root, `${k(2)}.md`), strip(renderIssue(blockedBy(2, [6]), [])));
+    const first: Stub = {
+      issues: [blockedBy(1, [5, 7]), blockedBy(2, [6], { comment: { comments: [], total: 1 } })], pageSize: 10, calls: [],
+    };
+    await expect(runMirror({ root, project: 'HIMMEL', concurrency: 1, now: () => t1 }, makeReq(first))).rejects.toThrow();
+    expect(existsSync(join(root, '.cursor.json'))).toBe(false);
+    expect(seenOf(readFileSync(join(root, `${k(1)}.md`), 'utf8'))).toEqual({ [k(7)]: NOW_ISO });
+    expect(readFileSync(join(root, `${k(2)}.md`), 'utf8')).not.toContain('link_seen');
+    const second: Stub = { issues: [blockedBy(1, [5, 7]), blockedBy(2, [6])], pageSize: 10, calls: [] };
+    await runMirror({ root, project: 'HIMMEL', concurrency: 1, now: () => t2 }, makeReq(second));
+    expect(seenOf(readFileSync(join(root, `${k(1)}.md`), 'utf8'))).toEqual({ [k(7)]: NOW_ISO });
+    expect(seenOf(readFileSync(join(root, `${k(2)}.md`), 'utf8'))).toEqual({});
   });
 });

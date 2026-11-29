@@ -736,6 +736,49 @@ cls_multi="$(cls_run "$(printf 'API call failed after 3 retries\nError code: 429
 check "multiline vendor error with a later 429 line -> rate-limit (finer class wins)" "$(printf '%s' "$cls_multi" | cut -d'|' -f1,2)" "1|rate-limit"
 check "multiline vendor error: vendor first line stays the last stderr line" "$(printf '%s' "$cls_multi" | cut -d'|' -f3-)" "critic-first-pass.sh: raw tail: API call failed after 3 retries"
 
+cat > "$tmp/stub_gw.py" <<'PY'
+import os,sys
+sys.stdout.write(open(os.environ["STUB_BODY"]).read())
+sys.exit(1)
+PY
+cat > "$tmp/py_gw.sh" <<SHEOF
+#!/usr/bin/env bash
+exec python3 "$tmp/stub_gw.py"
+SHEOF
+chmod +x "$tmp/py_gw.sh"
+gw_run() {
+    printf '%s\n' "$1" > "$tmp/stub-gw.txt"
+    printf '%s' "$DIFF" | STUB_BODY="$tmp/stub-gw.txt" HERMES_PY="$tmp/py_gw.sh" bash "$CFP" --model x/y --slug codex >"$tmp/gw.out" 2>"$tmp/gw.err"
+    _gw_rc=$?
+    echo "$_gw_rc|$(classify_failure "$_gw_rc" "$tmp/gw.out" "$tmp/gw.err")"
+}
+gw_expect() { printf 'critic-first-pass.sh: hermes gateway down (%s): codex did not run; do not start the unit, tell the chief' "$1"; }
+gw_real="$(gw_run 'Error: Gateway inaccessible: service_identity_unverified (the manager environment uses C escapes)')"
+check "gateway refusal prints the remedy line" \
+    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect service_identity_unverified)"
+check "gateway refusal exits 1 and classifies hermes-gateway-down" "$gw_real" "1|hermes-gateway-down"
+gw_plant="$(gw_run 'Error: Gateway inaccessible: start_failed (PLANTEDMARKER9 see the log)')"
+check "planted-detail gateway refusal exits 1 as hermes-gateway-down" "$gw_plant" "1|hermes-gateway-down"
+check "remedy line carries nothing from hermes' detail" \
+    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect start_failed)"
+check "remedy line: planted detail word absent from the remedy line" "$(tail -n 1 "$tmp/gw.err" | grep -c PLANTEDMARKER9)" "0"
+check "no stderr line tells the reader to start the unit" \
+    "$(grep -c -e 'systemctl --user start' -e 'hermes gateway start' "$tmp/gw.err")" "0"
+gw_code="$(gw_run 'Error: Gateway inaccessible: Bad-Code (detail)')"
+check "odd-code gateway refusal still exits 1 as hermes-gateway-down" "$gw_code" "1|hermes-gateway-down"
+check "a reason code outside [a-z_] is reported as unknown" \
+    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect unknown)"
+gw_blank="$(gw_run "$(printf 'Error: Gateway inaccessible: \nError: Gateway inaccessible: start_failed (detail)')")"
+check "the remedy code comes from the line that matched, not an earlier blank one" \
+    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect start_failed)"
+check "a blank-code line before a real refusal still classifies hermes-gateway-down" "$gw_blank" "1|hermes-gateway-down"
+gw_quote="$(gw_run 'The change adds a Gateway inaccessible: check that I could not finish reviewing.')"
+check "a reply that merely quotes the phrase prints no remedy line" "$(grep -c 'hermes gateway down' "$tmp/gw.err")" "0"
+check "a reply that merely quotes the phrase is not hermes-gateway-down" "$(printf '%s' "$gw_quote" | cut -d'|' -f2 | grep -c hermes-gateway-down)" "0"
+gw_auth="$(gw_run 'Error: 401 unauthorized: please log in again')"
+check "an auth failure still classifies auth" "$gw_auth" "1|auth"
+check "an auth failure prints no remedy line" "$(grep -c 'hermes gateway down' "$tmp/gw.err")" "0"
+
 h256(){ python3 -I -c 'import hashlib,sys;print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'; }
 BIG="$DIFF
 diff --git a/bar.sh b/bar.sh

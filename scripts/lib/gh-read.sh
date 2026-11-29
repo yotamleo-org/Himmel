@@ -27,6 +27,9 @@
 # Env (optional): GH_READ_ENV_ROOT — directory whose .env holds the token (default:
 # the primary checkout's .env, found from this file). When set, that .env is the
 # only source: the environment, a credentials dir and the keyring are skipped.
+#   GH_READ_ENV_KEYRING       read only under GH_READ_ENV_ROOT: on = the keyring step
+#                             runs against a dead session bus, so only a test's stub
+#                             wallet on PATH can answer; default off
 #   GH_READ_TIMEOUT           seconds one read may take (default 120, 0 = none), as
 #                             `timeout --foreground` so a caller's outer kill reaches it.
 #                             A timed-out read exits 124 and is not retried
@@ -50,6 +53,8 @@ _GHR_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _GHR_TOK=""
 _GHR_TOK2=""
 _GHR_LOADED=0
+_GHR_BAD1=""
+_GHR_PROGRAM=0
 _GHR_WARNED=0
 _GHR_WHY=""
 
@@ -60,36 +65,69 @@ _ghr_warn() {
     echo "gh-read: $1; using the main token for reads" >&2
 }
 
-_ghr_load() {
-    [ "$_GHR_LOADED" -eq 0 ] || return 0
-    _GHR_LOADED=1
-    local pair a="" b="" bad=""
-    pair=$(
+_ghr_fetch() {
+    (
         # shellcheck source=scripts/lib/load-dotenv.sh
         . "$_GHR_HERE/load-dotenv.sh" 2>/dev/null || exit 0
         root="${GH_READ_ENV_ROOT:-$(_load_dotenv_primary_for "$_GHR_HERE/../.." 2>/dev/null)}"
         if [ -n "${GH_READ_ENV_ROOT:-}" ]; then
             unset himmel_github_token_vm2 himmel_github_token_vm CREDENTIALS_DIRECTORY
-            export HIMMEL_SECRETS_KEYRING=off
+            export HIMMEL_SECRETS_KEYRING="${GH_READ_ENV_KEYRING:-off}"
+            [ "$HIMMEL_SECRETS_KEYRING" = off ] || export DBUS_SESSION_BUS_ADDRESS="unix:path=$GH_READ_ENV_ROOT/no-bus"
         fi
-        load_dotenv --root "$root" himmel_github_token_vm2 himmel_github_token_vm 2>/dev/null
-        printf '%s\n%s\nend' "${himmel_github_token_vm2:-}" "${himmel_github_token_vm:-}"
-    ) || pair=""
-    {
-        IFS= read -r a
-        IFS= read -r b
-    } <<EOF
-$pair
-EOF
+        load_dotenv --root "$root" "$@" 2>/dev/null
+        for _ghr_n in "$@"; do printf '%s\n' "${!_ghr_n:-}"; done
+        printf 'end'
+    )
+}
+
+_ghr_check_pair() {
+    local a="$1" b="$2" bad="$3"
+    _GHR_WHY=""
     case "$a" in *[!A-Za-z0-9_]*) a=""; bad=1 ;; esac
     case "$b" in *[!A-Za-z0-9_]*) b=""; bad=1 ;; esac
     [ "$b" != "$a" ] || b=""
     if [ -z "$a" ]; then a="$b"; b=""; fi
     _GHR_TOK="$a"
     _GHR_TOK2="$b"
+    _GHR_BAD1="$bad"
     if [ -z "$_GHR_TOK" ]; then
         if [ -n "$bad" ]; then _GHR_WHY="read token malformed"; else _GHR_WHY="read token missing or unreadable"; fi
     fi
+}
+
+_ghr_load_first() {
+    [ "$_GHR_LOADED" -eq 0 ] || return 0
+    _GHR_LOADED=1
+    local pair a=""
+    pair=$(_ghr_fetch himmel_github_token_vm2) || pair=""
+    IFS= read -r a <<EOF
+$pair
+EOF
+    _ghr_check_pair "$a" "" ""
+}
+
+_ghr_load() {
+    [ "$_GHR_LOADED" -ne 2 ] || return 0
+    local pair a="" b="" bad=""
+    if [ "$_GHR_LOADED" -eq 1 ]; then
+        _GHR_LOADED=2
+        a="$_GHR_TOK" bad="$_GHR_BAD1"
+        pair=$(_ghr_fetch himmel_github_token_vm) || pair=""
+        IFS= read -r b <<EOF
+$pair
+EOF
+    else
+        _GHR_LOADED=2
+        pair=$(_ghr_fetch himmel_github_token_vm2 himmel_github_token_vm) || pair=""
+        {
+            IFS= read -r a
+            IFS= read -r b
+        } <<EOF
+$pair
+EOF
+    fi
+    _ghr_check_pair "$a" "$b" "$bad"
 }
 
 gh_read_init() {
@@ -220,7 +258,12 @@ gh_read() {
         gh "$@"
         return $?
     fi
-    _ghr_load
+    if [ "$_GHR_PROGRAM" = 1 ]; then
+        _ghr_load_first
+        [ -n "$_GHR_TOK" ] || _ghr_load
+    else
+        _ghr_load
+    fi
     local errf outf rc tok=main
     [ -z "$_GHR_TOK" ] || tok="read"
     if [ "${GH_READ_OFF:-}" = 1 ]; then
@@ -245,7 +288,7 @@ gh_read() {
     local parked name stok rlseen="" last="" why="" skipped=""
     parked=$(_ghr_park_scan "$@")
     for name in read read2; do
-        if [ "$name" = read ]; then stok="$_GHR_TOK"; else stok="$_GHR_TOK2"; fi
+        if [ "$name" = read ]; then stok="$_GHR_TOK"; else _ghr_load; stok="$_GHR_TOK2"; fi
         [ -n "$stok" ] || continue
         case "$parked" in *$'\n'"$name"$'\t'*) why=rl; [ -n "$skipped" ] || skipped="$name"; [ "${GH_READ_NO_MAIN_FALLBACK:-}" != 1 ] || rlseen=1; continue ;; esac
         _ghr_used "$name" "$@"
@@ -327,6 +370,7 @@ gh_read_rates() {
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    _GHR_PROGRAM=1
     gh_read "$@"
     exit $?
 fi

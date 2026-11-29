@@ -135,9 +135,9 @@ chmod 755 "$FAKE_JQ"
 
 new_case() {
   CASE_DIR="$(mktemp -d "$SUITE_TMP/case.XXXXXX")" || { echo "FAIL: mktemp CASE_DIR ($1)" >&2; exit 1; } # prim-ok: moved verbatim from test-uninstall-provenance.sh
-  mkdir -p "$CASE_DIR/home/.claude" "$CASE_DIR/cwd" "$CASE_DIR/prov"
-  export HOME="$CASE_DIR/home"
-  export HIMMEL_PROVENANCE_DIR="$CASE_DIR/prov"
+  mkdir -p "$CASE_DIR/.claude" "$CASE_DIR/cwd" "$CASE_DIR/.himmel"
+  export HOME="$CASE_DIR"
+  export HIMMEL_PROVENANCE_DIR="$CASE_DIR/.himmel"
   unset CLAUDE_CONFIG_DIR
   CASE_SETTINGS="$HOME/.claude/settings.json"
   printf '{}\n' > "$CASE_SETTINGS"
@@ -146,14 +146,14 @@ new_case() {
   CASE_MARKETPLACES_JSON="$CASE_DIR/marketplaces.json"; printf '[]\n' > "$CASE_MARKETPLACES_JSON"
   unset CASE_QMD_FORK_DIR CASE_BUN_INSTALL CASE_QMD_ORDER_CHECK_FORK_DIR CASE_QMD_ORDER_CHECK_SYMLINK
   unset CASE_QMD_COLLECTION_PATH
-  unset CASE_CRONTAB_FILE
+  unset CASE_CRONTAB_FILE CASE_CACHE_DIR
 }
 
 run_uninstall() {
   ( cd "$CASE_DIR/cwd" && \
     HIMMEL_USER_SETTINGS="$CASE_SETTINGS" \
-    TELEGRAM_CHANNEL_DIR="$CASE_DIR/no-telegram" BRIDGE_ROOT="$CASE_DIR/no-bridge" \
-    HIMMELCTL_CACHE_DIR="$CASE_DIR/no-cache" \
+    TELEGRAM_CHANNEL_DIR="$HOME/.claude/channels/telegram" BRIDGE_ROOT="$HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="${CASE_CACHE_DIR:-$HOME/.claude/himmel}" \
     QMD_FORK_DIR="${CASE_QMD_FORK_DIR:-$CASE_DIR/no-qmd-fork}" \
     BUN_INSTALL="${CASE_BUN_INSTALL:-$CASE_DIR/no-bun}" \
     QMD_CALL_LOG="$CASE_DIR/qmd.log" \

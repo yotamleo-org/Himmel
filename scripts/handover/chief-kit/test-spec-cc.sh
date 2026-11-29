@@ -47,11 +47,13 @@ printf '<!doctype html><title>spec</title>\n' > "$PAGE"
 bash "$SUT" O-v1-0001 K-1 "$SPEC" "$SHA" "$PAGE" >/dev/null 2>&1; rc=$?
 check "(a) a page send-file accepts exits 0" "0" "$rc"
 check "(a) one document_path line is queued" "1" "$(queued_lines)"
-check "(a) and no text line is sent" "0" "$(sent)"
+check "(a) and one text line goes to the spec copy kind" "1:spec-cc" "$(sent):$(cat "$KIND_DIR/1")"
+contains "(a) the text says where the page is" "the page is in your direct chat" "$(last)"
+contains "(a) the text names the key and the record" "K-1 (O-v1-0001)" "$(last)"
 
 bash "$SUT" O-v1-0002 K-1 "$SPEC" "$SHA" "$WORK/absent.html" >/dev/null 2>&1; rc=$?
 check "(b) a refused page exits 0 through the text line" "0" "$rc"
-check "(b) one text line is sent" "1" "$(sent)"
+check "(b) one more text line is sent" "2" "$(sent)"
 contains "(b) the line names the spec path" "spec $SPEC" "$(last)"
 contains "(b) the line names the hash prefix" "sha256 ${SHA:0:12}" "$(last)"
 contains "(b) the line names why" "no page sent: " "$(last)"
@@ -60,7 +62,7 @@ check "(b) the refused page queued nothing more" "1" "$(queued_lines)"
 
 bash "$SUT" O-v1-0003 K-1 "$SPEC" "$SHA" - >/dev/null 2>&1; rc=$?
 check "(c) no page exits 0 through the text line" "0" "$rc"
-check "(c) a second text line is sent" "2" "$(sent)"
+check "(c) another text line is sent" "3" "$(sent)"
 contains "(c) the line names the key and the record" "K-1 (O-v1-0003)" "$(last)"
 check "(c) nothing was queued as a document" "1" "$(queued_lines)"
 
@@ -79,6 +81,18 @@ printf '<!doctype html><html><head><title>spec</title></head><body>\n<p>spec</p>
 before_sent="$(sent)"; before_queued="$(queued_lines)"
 bash "$SUT" O-v1-0007 K-1 "$SPEC" "$SHA" "$UNSEALED" >/dev/null 2>&1; rc=$?
 check "(g) an unsealed spec page is a signing send: it is refused, not sent marked DRAFT, and the text line goes" "0:$((before_sent + 1)):$before_queued" "$rc:$(sent):$(queued_lines)"
+contains "(g) the text names the refusal" "no page sent: " "$(last)"
+
+LONG="$WORK/specs/designs/$(printf 'long-directory-name-%.0s' 1 2 3 4 5 6 7 8 9 10)"
+mkdir -p "$LONG"
+KP=HIMMEL
+LONGPAGE="$LONG/${KP}-9722-design.html"
+printf '<!doctype html><html><head><title>spec</title></head><body>\n<p>spec</p>\n</body></html>\n' > "$LONGPAGE"
+before_sent="$(sent)"; before_queued="$(queued_lines)"
+bash "$SUT" O-v1-0008 K-1 "$SPEC" "$SHA" "$LONGPAGE" >/dev/null 2>&1; rc=$?
+check "(h) a refused page under a path over 200 characters exits 0, the text line goes and nothing is queued" "0:$((before_sent + 1)):$before_queued" "$rc:$(sent):$(queued_lines)"
+contains "(h) the reason is in plain words and not cut at the file name" "has no spec critic file (${KP}-9722-design.html.critic-spec-r<n>.md); run the spec critic first" "$(last)"
+case "$(last)" in *"specs/designs"*) fail "(h) the reason carries no absolute path" ;; *) pass "(h) the reason carries no absolute path" ;; esac
 
 bash "$SUT" O-v1-0006 K-1 "$SPEC" >/dev/null 2>&1; rc=$?
 check "(f) too few arguments exit 2" "2" "$rc"

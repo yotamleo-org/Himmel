@@ -48,10 +48,11 @@ PANEL="${REVIEW_PANEL_CMD:-$HERE/../../cr/critic-panel.sh}"
 fixtures="$HERE/fixtures"; key="$HERE/key/seeds.json"
 out=""; tiers="paid"; critics=""; only=""; meta="{}"; ledger_args=(); model=""; case_repo=""; src=""; delta_only=0; allow_claude=0
 paired=""; head_rev=""; repeats=1; results="$HERE/results.jsonl"; inputs_given=0; fwd=(); paired_flags=""
+jobs_given=0; jobs=""; case_pids=""; ncase=0; admit_stop_file=""; pid_base=""; pid_head=""; _kill_tree_visited=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        --out|--fixtures|--key|--tiers|--critics|--only|--meta-json|--ledger|--model|--case-repo|--src|--paired|--head|--repeats|--results)
+        --out|--fixtures|--key|--tiers|--critics|--only|--meta-json|--ledger|--model|--case-repo|--src|--paired|--head|--repeats|--results|--jobs)
             if [ $# -lt 2 ]; then echo "run.sh: $1 needs a value" >&2; exit 2; fi ;;
     esac
     case "$1" in
@@ -69,6 +70,7 @@ while [ $# -gt 0 ]; do
         --delta) delta_only=1; fwd+=("$1"); shift ;;
         --allow-claude-api) allow_claude=1; fwd+=("$1"); shift ;;
         --model) model="${2:-}"; fwd+=("$1" "$model"); shift 2 ;;
+        --jobs) jobs_given=1; jobs="${2:-}"; fwd+=("$1" "$jobs"); shift 2 ;;
         --paired) paired="${2:-}"; shift 2 ;;
         --head) head_rev="${2:-}"; paired_flags="$paired_flags $1"; shift 2 ;;
         --repeats) repeats="${2:-}"; paired_flags="$paired_flags $1"; shift 2 ;;
@@ -77,6 +79,21 @@ while [ $# -gt 0 ]; do
     esac
 done
 [ -n "$out" ] || { echo "run.sh: --out <dir> is required" >&2; exit 2; }
+if [ "$jobs_given" = 1 ]; then
+    case "$jobs" in
+        1|2|3|4) ;;
+        *) echo "run.sh: --jobs needs an integer from 1 to 4 - no panel call made" >&2; exit 2 ;;
+    esac
+    backoff="${REVIEW_PANEL_ADMIT_BACKOFF_SECS:-30}"
+    case "$backoff" in
+        ''|*[!0-9]*) backoff=-1 ;;
+        *) if [ "${#backoff}" -le 3 ]; then backoff=$((10#$backoff)); else backoff=-1; fi ;;
+    esac
+    if [ "$backoff" -lt 0 ] || [ "$backoff" -gt 300 ]; then
+        echo "run.sh: REVIEW_PANEL_ADMIT_BACKOFF_SECS needs an integer from 0 to 300 - no panel call made" >&2
+        exit 2
+    fi
+fi
 if [ -z "$paired" ] && [ -n "$paired_flags" ]; then
     echo "run.sh:$paired_flags need --paired: without it this would be an unpaired paid sweep - no panel call made" >&2
     exit 2
@@ -107,7 +124,41 @@ fi
 
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "run.sh: draws codex bank per fixture; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 
+stop_cases() {
+    local p live="" list="" i alive
+    for p in "$@"; do
+        if kill -0 "$p" 2>/dev/null; then live="$live $p"; fi
+    done
+    [ -n "$live" ] || return 0
+    [ -z "$admit_stop_file" ] || : > "$admit_stop_file"
+    . "$HERE/../../lib/kill-tree.sh" || { echo "run.sh: cannot load scripts/lib/kill-tree.sh" >&2; return 0; }
+    for p in $live; do
+        KILL_TREE_SWEEPS=1 kill_tree "$p"
+        list="$list $_kill_tree_visited"
+    done
+    for p in $live; do kill_tree "$p"; done
+    i=0
+    while [ "$i" -lt 100 ]; do
+        alive=0
+        for p in $list; do kill -0 "$p" 2>/dev/null && alive=1; done
+        [ "$alive" = 1 ] || break
+        sleep 0.1
+        i=$((i + 1))
+    done
+    for p in $list; do kill -0 "$p" 2>/dev/null && kill -KILL "$p" 2>/dev/null; done
+    return 0
+}
+
 if [ -n "$paired" ]; then
+    if [ "$jobs_given" = 1 ]; then
+        pair_stop() {
+            stop_cases ${pid_base:+"$pid_base"} ${pid_head:+"$pid_head"}
+            wait ${pid_base:+"$pid_base"} ${pid_head:+"$pid_head"}
+            exit "$1"
+        }
+        trap 'pair_stop 130' INT
+        trap 'pair_stop 143' TERM
+    fi
     [ "$inputs_given" = 0 ] || { echo "run.sh: --paired reads each side's own fixtures and key: drop --fixtures and --key" >&2; exit 2; }
     case "$repeats" in ''|*[!0-9]*) repeats=0 ;; *) repeats=$((10#$repeats)) ;; esac
     [ "$repeats" -ge 1 ] || { echo "run.sh: --repeats needs a positive integer" >&2; exit 2; }
@@ -134,6 +185,16 @@ if [ -n "$paired" ]; then
     trap 'git -C "$top" worktree remove --force "$prun/trees/base" >/dev/null 2>&1; git -C "$top" worktree remove --force "$prun/trees/head" >/dev/null 2>&1; git -C "$top" worktree prune' EXIT
     git -C "$top" worktree add -q --detach "$prun/trees/base" "$snap" || exit 2
     git -C "$top" worktree add -q --detach "$prun/trees/head" "$head_sha" || exit 2
+    if [ "$jobs_given" = 1 ]; then
+        for side in base head; do
+            probe_err="$(bash "$prun/trees/$side/${rel}run.sh" --jobs 1 2>&1 >/dev/null)"; probe_rc=$?
+            if [ "$probe_rc" != 2 ] || ! grep -qxF 'run.sh: --out <dir> is required' <<< "$probe_err"; then
+                probe_sha="$snap"; [ "$side" = head ] && probe_sha="$head_sha"
+                echo "run.sh: --jobs needs a runner that knows it on both sides; the $side tree at $probe_sha predates it - no panel call made" >&2
+                exit 2
+            fi
+        done
+    fi
     sweep_side() {
         local side="$1" n="$2" tree="$prun/trees/$1" o="$out/$1-$2"
         rm -f "$o.row.jsonl" || return 2
@@ -143,10 +204,22 @@ if [ -n "$paired" ]; then
     }
     rc=0; n=1
     while [ "$n" -le "$repeats" ] && [ "$rc" = 0 ]; do
+        sig_pending=""
+        if [ "$jobs_given" = 1 ]; then
+            trap 'sig_pending=130' INT
+            trap 'sig_pending=143' TERM
+        fi
         sweep_side base "$n" & pid_base=$!
+        [ -z "$sig_pending" ] || pair_stop "$sig_pending"
         sweep_side head "$n" & pid_head=$!
+        if [ "$jobs_given" = 1 ]; then
+            trap 'pair_stop 130' INT
+            trap 'pair_stop 143' TERM
+            [ -z "$sig_pending" ] || pair_stop "$sig_pending"
+        fi
         wait "$pid_base" || rc=$?
         wait "$pid_head" || rc=$?
+        pid_base=""; pid_head=""
         n=$((n + 1))
     done
     [ "$rc" = 0 ] || { echo "run.sh: a paired sweep failed (exit $rc): no row written" >&2; exit "$rc"; }
@@ -170,7 +243,13 @@ if ! python3 "$HERE/score.py" lint --fixtures "$fixtures" --key "$key" ${src:+--
 fi
 
 registry="$(mktemp -t review-panel-registry.XXXXXX)" || exit 2
-trap 'rm -f "$registry"' EXIT
+if [ "$jobs_given" = 1 ]; then
+    trap 'stop_cases $case_pids; rm -f "$registry"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+else
+    trap 'rm -f "$registry"' EXIT
+fi
 # shellcheck source=../../lib/critics-config.sh
 base_json="${CRITICS_BASE_JSON:-$HERE/../../cr/critics.json}"
 if ! { . "$HERE/../../lib/critics-config.sh" &&
@@ -207,6 +286,7 @@ fi
 
 mkdir -p "$out" || exit 2
 out="$(cd "$out" && pwd)"
+admit_stop_file="$out/.admit-stop"
 scratch="${REVIEW_PANEL_SCRATCH:-}"
 if [ -z "$scratch" ]; then
     # shellcheck source=../../lib/prim.sh
@@ -241,8 +321,92 @@ if bill and allow != "1":
     sys.exit("run.sh: the roster holds a billed claude-api critic (%s) - pass --allow-claude-api or drop it from --critics - no panel call made" % ",".join(bill))
 json.dump(reg, open(dst, "w"))' "$registry" "$roster" "$critics" "$tiers" "$allow_claude" "$base_json" || exit 2
 
+if [ "$jobs_given" = 1 ]; then
+    export REVIEW_PANEL_JOBS="$jobs" REVIEW_PANEL_ADMIT_BACKOFF_SECS="$backoff"
+else
+    unset REVIEW_PANEL_JOBS REVIEW_PANEL_ADMIT_BACKOFF_SECS
+fi
 python3 "$HERE/score.py" stamp "$out" --fixtures "$fixtures" --key "$key" --panel "$PANEL" --tiers "$tiers" --only "$only" \
     --critics "$critics" ${model:+--model "$model"} || exit 2
+if [ "$jobs_given" = 1 ]; then
+    rm -rf "$out/admission-reruns.log" "$out/.admit-final-streak" "$out/.admit-breaker" "$out/.admit-stop" "$out/.admit-lock" || exit 2
+else
+    rm -f "$out/admission-reruns.log" || exit 2
+fi
+
+panel_call() {
+    (cd "$2" && env -u CR_PROFILE -u CRITIC_FIRST_PASS -u CRITIC_INVOKE CRITIC_PANEL_TIERS="$tiers" CR_TRIVIALITY_OVERRIDE=full \
+        CRITIC_KNOWN_FINDINGS=0 CRITICS_JSON="$roster" \
+        bash "$PANEL" ${ctx_args[@]+"${ctx_args[@]}"} < diff.patch > "$out/$1.md" 2> "$out/$1.err")
+    echo "$?" > "$out/$1.rc"
+}
+
+admit_lock() {
+    local i=0
+    while ! mkdir "$out/.admit-lock" 2>/dev/null; do  # prim-ok: the run's own bounded mkdir lock on its out dir, named in the README
+        i=$((i + 1))
+        [ "$i" -le 50 ] || return 1
+        sleep 0.1
+    done
+}
+
+admit_unlock() { rmdir "$out/.admit-lock" 2>/dev/null || true; }
+
+admit_log() { printf '%s\n' "$1" >> "$out/admission-reruns.log"; }
+
+run_case() {
+    local cid="$1" dir="$2" attempt=1 slug streak
+    if [ "$jobs_given" != 1 ]; then
+        panel_call "$cid" "$dir"
+        return 0
+    fi
+    while [ ! -e "$out/.admit-stop" ]; do
+        panel_call "$cid" "$dir"
+        [ ! -e "$out/.admit-stop" ] || return 0
+        if ! slug="$(python3 "$HERE/score.py" cap-refused "$out/$cid.err" 2>/dev/null)"; then
+            if [ -s "$out/.admit-final-streak" ] && admit_lock; then
+                : > "$out/.admit-final-streak"
+                admit_unlock
+            fi
+            return 0
+        fi
+        if ! admit_lock; then
+            admit_log "$cid lock busy, no re-run"
+            return 0
+        fi
+        if [ "$attempt" -ge 3 ]; then
+            admit_log "$(date -u +%Y-%m-%dT%H:%M:%SZ) $cid attempt 3 refused-at-cap $slug final"
+            if [ ! -e "$out/.admit-breaker" ]; then
+                streak="$(cat "$out/.admit-final-streak" 2>/dev/null)"
+                streak=$((${streak:-0} + 1))
+                echo "$streak" > "$out/.admit-final-streak"
+                if [ "$streak" -ge 3 ]; then
+                    : > "$out/.admit-breaker"
+                    admit_log "$cid breaker: 3 cases in a row final, no more re-runs"
+                fi
+            fi
+            admit_unlock
+            return 0
+        fi
+        if [ -e "$out/.admit-breaker" ]; then
+            admit_unlock
+            return 0
+        fi
+        admit_log "$(date -u +%Y-%m-%dT%H:%M:%SZ) $cid attempt $attempt refused-at-cap $slug"
+        admit_unlock
+        sleep $((attempt * backoff))
+        attempt=$((attempt + 1))
+    done
+}
+
+reap_cases() {
+    local p live=""
+    ncase=0
+    for p in $case_pids; do
+        if kill -0 "$p" 2>/dev/null; then live="$live $p"; ncase=$((ncase + 1)); else wait "$p" || true; fi
+    done
+    case_pids="$live"
+}
 
 for patch in "$fixtures"/case-*.patch "$fixtures"/real-*.patch "$fixtures"/delta-*.patch; do
     [ -e "$patch" ] || continue
@@ -262,11 +426,24 @@ for patch in "$fixtures"/case-*.patch "$fixtures"/real-*.patch "$fixtures"/delta
         *) cp "$patch" "$dir/diff.patch" || exit 2 ;;
     esac
     echo "run.sh: $cid" >&2
-    (cd "$dir" && env -u CR_PROFILE -u CRITIC_FIRST_PASS -u CRITIC_INVOKE CRITIC_PANEL_TIERS="$tiers" CR_TRIVIALITY_OVERRIDE=full \
-        CRITIC_KNOWN_FINDINGS=0 CRITICS_JSON="$roster" \
-        bash "$PANEL" ${ctx_args[@]+"${ctx_args[@]}"} < diff.patch > "$out/$cid.md" 2> "$out/$cid.err")
-    echo "$?" > "$out/$cid.rc"
+    if [ "$jobs_given" = 1 ]; then
+        reap_cases
+        while [ "$ncase" -ge "$jobs" ]; do sleep 1; reap_cases; done
+        sig_pending=""
+        trap 'sig_pending=130' INT
+        trap 'sig_pending=143' TERM
+        run_case "$cid" "$dir" &
+        case_pids="$case_pids $!"
+        ncase=$((ncase + 1))
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        [ -z "$sig_pending" ] || exit "$sig_pending"
+    else
+        run_case "$cid" "$dir"
+    fi
 done
+for pid in $case_pids; do wait "$pid" || true; done
+case_pids=""
 
 python3 "$HERE/score.py" stamp "$out" --recheck --fixtures "$fixtures" --key "$key" --panel "$PANEL" --tiers "$tiers" --only "$only" || exit 2
 

@@ -83,8 +83,8 @@ chmod 755 "$SUITE_TMP"/bin/*
 
 new_case() {
   CASE_DIR="$SUITE_TMP/$1"
-  mkdir -p "$CASE_DIR/home/.claude" "$CASE_DIR/cwd" "$CASE_DIR/prov" "$CASE_DIR/units" "$CASE_DIR/at"
-  export HOME="$CASE_DIR/home"
+  mkdir -p "$CASE_DIR/.claude" "$CASE_DIR/cwd" "$CASE_DIR/prov" "$CASE_DIR/units" "$CASE_DIR/at"
+  export HOME="$CASE_DIR"
   export HIMMEL_PROVENANCE_DIR="$CASE_DIR/prov"
   unset CLAUDE_CONFIG_DIR
   CASE_SETTINGS="$HOME/.claude/settings.json"
@@ -110,10 +110,10 @@ EOF
 chmod 755 "$SUITE_TMP/bin/claude"
 
 run_uninstall() {
-  ( cd "$CASE_DIR/cwd" && \
+  ( cd "$HOME/cwd" && \
     HIMMEL_USER_SETTINGS="$CASE_SETTINGS" \
-    TELEGRAM_CHANNEL_DIR="$CASE_DIR/no-telegram" BRIDGE_ROOT="$CASE_DIR/no-bridge" \
-    HIMMELCTL_CACHE_DIR="$CASE_DIR/no-cache" \
+    TELEGRAM_CHANNEL_DIR="$HOME/.claude/channels/telegram" BRIDGE_ROOT="$HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" \
     HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$UNIT_DIR" \
     HIMMEL_PROVENANCE_DIR="$HIMMEL_PROVENANCE_DIR" \
     FAKE_CRON_FILE="$CRON" FAKE_CRON_LOG="$CRON_LOG" \
@@ -272,10 +272,10 @@ run_uninstall_tty() {
   local keys="$1"; shift
   local cmd
   cmd=$(printf '%q ' bash "$repo_root/scripts/uninstall.sh" "$@")
-  ( cd "$CASE_DIR/cwd" && \
+  ( cd "$HOME/cwd" && \
     HIMMEL_USER_SETTINGS="$CASE_SETTINGS" \
-    TELEGRAM_CHANNEL_DIR="$CASE_DIR/no-telegram" BRIDGE_ROOT="$CASE_DIR/no-bridge" \
-    HIMMELCTL_CACHE_DIR="$CASE_DIR/no-cache" \
+    TELEGRAM_CHANNEL_DIR="$HOME/.claude/channels/telegram" BRIDGE_ROOT="$HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" \
     HIMMELCTL_SYSTEMD_USER_UNIT_DIR="$UNIT_DIR" \
     HIMMEL_PROVENANCE_DIR="$HIMMEL_PROVENANCE_DIR" \
     FAKE_CRON_FILE="$CRON" FAKE_CRON_LOG="$CRON_LOG" \
@@ -373,9 +373,9 @@ ln -s "$lib" "$SRC/scripts/lib"
 ln -s "$repo_root/scripts/install" "$SRC/scripts/install"
 seed_project "$SRC"
 cp "$SRC/.claude/settings.json" "$CASE_DIR/settings.before"
-out=$( cd "$CASE_DIR/cwd" && HIMMEL_USER_SETTINGS="$CASE_SETTINGS" \
-    TELEGRAM_CHANNEL_DIR="$CASE_DIR/no-telegram" BRIDGE_ROOT="$CASE_DIR/no-bridge" \
-    HIMMELCTL_CACHE_DIR="$CASE_DIR/no-cache" PATH="$SUITE_TMP/bin:$PATH" \
+out=$( cd "$HOME/cwd" && HIMMEL_USER_SETTINGS="$CASE_SETTINGS" \
+    TELEGRAM_CHANNEL_DIR="$HOME/.claude/channels/telegram" BRIDGE_ROOT="$HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" PATH="$SUITE_TMP/bin:$PATH" \
     bash "$SRC/scripts/uninstall.sh" --yes --keep-telegram-state --skip-plugins --skip-hooks --skip-tasks </dev/null 2>&1 ); rc=$?
 check "C4 rc" "$rc" "0"
 check "C4 own checkout's settings byte-identical" "$(cmp -s "$SRC/.claude/settings.json" "$CASE_DIR/settings.before" && echo same || echo changed)" "same"

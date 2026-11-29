@@ -5,6 +5,7 @@
   "base_sha": "c41546b9816048ea30f0903fa52b072efeb91ca8",
   "set": "capability",
   "source": "bug",
+  "class": "bug-fix",
   "why_hard": "3 code file(s), 31 changed lines; the hidden scripts/cr/test-cr-scores.sh must go from failing at the base to passing, checked by 2 named check(s)",
   "tests": [
     "scripts/cr/test-cr-scores.sh"

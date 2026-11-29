@@ -5,6 +5,7 @@
   "base_sha": "98a42f16f36a94af430be802d422443b7001bc68",
   "set": "capability",
   "source": "proof-first",
+  "class": "ordinary",
   "why_hard": "1 code file(s), 136 changed lines; the hidden scripts/handover/console-kit/test-fleet.sh must go from failing at the base to passing, checked by 6 named check(s)",
   "tests": [
     "scripts/handover/console-kit/test-fleet.sh"

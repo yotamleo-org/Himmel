@@ -1,0 +1,20 @@
+{
+  "id": "real-6162",
+  "pr": 6162,
+  "merge_sha": "2f4bf9966da55f744a728d1bfdfcbeea13245eab",
+  "base_sha": "1f8e6f3ac1bf4ef4eaa639d5b6b0454621dbb81b",
+  "set": "capability",
+  "source": "escape",
+  "class": "spec-backed",
+  "why_hard": "1 code file(s), 132 changed lines; the hidden scripts/luna/test-post-merge-refresh.sh must go from failing at the base to passing, checked by 11 named check(s)",
+  "tests": [
+    "scripts/luna/test-post-merge-refresh.sh"
+  ],
+  "fixtures": [],
+  "exec": [
+    "scripts/luna/test-post-merge-refresh.sh"
+  ],
+  "scope": [
+    "scripts/luna/"
+  ]
+}

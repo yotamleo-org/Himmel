@@ -5,6 +5,7 @@
   "base_sha": "aee529f80d8b5fa5fe4aa0be6b40acc93257e7bb",
   "set": "capability",
   "source": "bug",
+  "class": "bug-fix",
   "why_hard": "1 code file(s), 50 changed lines; the hidden scripts/handover/test-friction-gate-docs.sh must go from failing at the base to passing, checked by 6 named check(s)",
   "tests": [
     "scripts/handover/test-friction-gate-docs.sh"

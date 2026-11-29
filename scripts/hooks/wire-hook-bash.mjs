@@ -67,6 +67,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'block-himmel-config-writes.sh',
   'guard-relay-writes.sh',
   'guard-bus-store.sh',
+  'guard-decision-number.sh',
   'check-write-hold.sh',
   'orchestrator-inline-guard.sh',
   'block-worker-askuserquestion.sh',

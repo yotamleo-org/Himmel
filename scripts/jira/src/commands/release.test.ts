@@ -7,42 +7,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-type Seen = { file: string; args: string[]; env: NodeJS.ProcessEnv };
-const judgeReply = vi.hoisted(() => ({ out: null as string | null, preflight: 'PROCEED\n', calls: [] as Seen[], hang: false }));
-vi.mock('node:child_process', async (orig) => {
-  const m = await orig<typeof import('node:child_process')>();
-  const execFileSync = ((...a: Parameters<typeof m.execFileSync>) => {
-    if (judgeReply.out === null) return m.execFileSync(...a);
-    const file = String(a[0]);
-    const args = (a[1] as string[] | undefined) ?? [];
-    const seen = { file, args, env: { ...((a[2] as { env?: NodeJS.ProcessEnv } | undefined)?.env ?? process.env) } };
-    if (String(args[0] ?? '').endsWith('usage-preflight.sh')) { judgeReply.calls.push(seen); return judgeReply.preflight; }
-    if (String(args[0] ?? '').endsWith('claude-api.sh')) {
-      judgeReply.calls.push(seen);
-      throw Object.assign(new Error('Command failed: claude-api.sh\nclaude-api: refused: auto routing is for the himmel graph pass only (kind judge, repo none)'), { status: 2 });
-    }
-    return m.execFileSync(...a);
-  }) as typeof m.execFileSync;
-  const execFile = ((...a: unknown[]) => {
-    if (judgeReply.out === null || a[0] !== 'claude') return (m.execFile as (...x: unknown[]) => unknown)(...a);
-    const args = (a[1] as string[] | undefined) ?? [];
-    judgeReply.calls.push({ file: 'claude', args, env: { ...((a[2] as { env?: NodeJS.ProcessEnv } | undefined)?.env ?? process.env) } });
-    const reply = judgeReply.out;
-    const done = a[3] as (err: Error | null, out: string, errOut: string) => void;
-    const signal = (a[2] as { signal?: AbortSignal } | undefined)?.signal;
-    if (judgeReply.hang) signal?.addEventListener('abort', () => done(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }), '', ''), { once: true });
-    else setImmediate(() => done(null, reply, ''));
-    return { stdin: { on: () => undefined, end: () => undefined } };
-  }) as typeof m.execFile;
-  return { ...m, execFileSync, execFile };
-});
-const rmRunSeen = vi.hoisted(() => ({ opts: null as { judgeTimeoutMs?: number } | null }));
 const fenceTree = vi.hoisted(() => ({ at: null as { procRoot: string; hostNsPath: string } | null }));
 vi.mock('../release/engine.js', async (orig) => {
   const m = await orig<typeof import('../release/engine.js')>();
   return {
     ...m,
-    rmRun: ((c, j, o) => { rmRunSeen.opts = o ?? null; return m.rmRun(c, j, o); }) as typeof m.rmRun,
     operatorFence: ((c) => m.operatorFence(fenceTree.at ? { ...c, ...fenceTree.at } : c)) as typeof m.operatorFence,
   };
 });
@@ -63,8 +32,7 @@ vi.mock('../breadcrumb.js', () => ({ writeJiraBreadcrumb: vi.fn() }));
 
 import { projectKey, request } from '../client.js';
 import { admissionBudget } from '../release/leaks.js';
-import { backlogAlerts, ctxFor, JUDGE_API_BUDGET_USD, JUDGE_API_PASS_ENV, JUDGE_CACHE, JUDGE_SELECTION_NOTE, judgeApiEnv, judgeCall, judgeEnv, judgeFor, judgePrompt, judgeSkill, JUDGE_SPAWN_TIMEOUT_MS, JUDGE_TIMEOUT_S, liveJira, liveJudge, liveJudgeArgs, liveJudgeEnv, makeRoutedJudge, parseDecisions, refuseRequest, registerRelease, renderState, routedJudge, routedJudgeArgs, runSpecCopy, sealedPage, sendSignerAlert } from './release.js';
-import type { Judge, JudgeInput } from '../release/engine.js';
+import { backlogAlerts, ctxFor, judgeFor, liveJira, refuseRequest, registerRelease, renderState, runSpecCopy, sealedPage, sendSignerAlert } from './release.js';
 import * as engineMod from '../release/engine.js';
 import { defaultRoot } from './mirror.js';
 import { doorJudge } from '../release/door.js';
@@ -100,10 +68,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs();
-  judgeReply.out = null;
-  judgeReply.preflight = 'PROCEED\n';
-  judgeReply.calls = [];
-  judgeReply.hang = false;
 });
 
 describe('jira release operator go-answer wiring', () => {
@@ -320,246 +284,6 @@ describe('jira release rm-run', () => {
   beforeEach(() => {
     vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
     vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
-    vi.stubEnv('HIMMEL_PROFILE_SETTINGS_DIR', join(root, 'profiles'));
-    vi.stubEnv('HIMMEL_API_CREDIT_STATE', join(root, 'credit', 'ledger.json'));
-    vi.stubEnv('HIMMEL_RM_JUDGE', 'model');
-  });
-
-  async function oneRequest() {
-    await run('operator', 'declare', 'R1', '--versions', 'v1', '--decision', '1', '--verbatim-file', join(root, 'verbatim.txt'));
-    await run('request', 'R1', '--verb', 'INTAKE', '--key', 'K-2', '--to', 'v1', '--why', 'found work');
-    const d = { req: 'Q-R1-0001', outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 's', ground: 'g', reason: 'r' };
-    judgeReply.out = JSON.stringify({ is_error: false, result: JSON.stringify([d]) });
-    out = [];
-  }
-
-  it('with no usable API account the judge rules the batch on the subscription', async () => {
-    vi.stubEnv('HIMMEL_API_LANE', 'on');
-    vi.stubEnv('HIMMEL_API_ACCOUNT', 'auto');
-    vi.stubEnv('ANTHROPIC_API_KEY', 'dummy-api-key');
-    vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'dummy-oauth-token');
-    vi.stubEnv('WORKER_SESSION_LANE', 'claudex');
-    await oneRequest();
-    await run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    expect(out.some((l) => /R-R1-\d+/.test(l))).toBe(true);
-    expect(judgeReply.calls.some((c) => String(c.args[0]).endsWith('claude-api.sh'))).toBe(false);
-    const call = judgeReply.calls.find((c) => c.file === 'claude');
-    expect(call?.args).toEqual(expect.arrayContaining(['--permission-mode', 'dontAsk', '--output-format', 'json', '--max-turns', '1', '--strict-mcp-config']));
-    expect(call?.args).not.toContain('plan');
-    expect(call?.args).not.toContain('bypassPermissions');
-    expect(call?.args[call.args.indexOf('--tools') + 1]).toBe('');
-    expect(call?.args[call.args.indexOf('--mcp-config') + 1]).toBe('{"mcpServers":{}}');
-    expect(Object.keys(call?.env ?? {}).filter((k) => /^(ANTHROPIC_|HIMMEL_API_)/i.test(k))).toEqual([]);
-    expect(call?.env.CLAUDE_CODE_OAUTH_TOKEN).toBe('dummy-oauth-token');
-    const pre = judgeReply.calls.find((c) => String(c.args[0]).endsWith('usage-preflight.sh'));
-    expect(pre?.env).toMatchObject({ CADENCE_USAGE_LANE: 'native', CADENCE_USAGE_WORKER: 'rm-judge' });
-    for (const k of ['WORKER_SESSION_LANE', 'CADENCE_USAGE_LAUNCH', 'CADENCE_USAGE_CALLER_PID']) expect(pre?.env).not.toHaveProperty(k);
-  });
-
-  it('the spawned judge call gets the shipped cache variable whatever the caller exported', async () => {
-    vi.stubEnv('DISABLE_PROMPT_CACHING', '0');
-    vi.stubEnv('FORCE_PROMPT_CACHING_5M', '0');
-    vi.stubEnv('ENABLE_PROMPT_CACHING_1H', '1');
-    vi.stubEnv('ANTHROPIC_API_KEY', 'dummy-api-key');
-    await oneRequest();
-    await run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    const call = judgeReply.calls.find((c) => c.file === 'claude');
-    const sid = call?.args[(call?.args.indexOf('--session-id') ?? -2) + 1] ?? '';
-    const settings = call?.args[(call?.args.indexOf('--settings') ?? -2) + 1] ?? '';
-    expect(call?.args).toEqual(liveJudgeArgs(sid, settings));
-    const cacheKeys = ['DISABLE_PROMPT_CACHING', 'FORCE_PROMPT_CACHING_5M', 'ENABLE_PROMPT_CACHING_1H'];
-    expect(Object.fromEntries(cacheKeys.filter((k) => k in (call?.env ?? {})).map((k) => [k, call?.env[k]]))).toEqual(JUDGE_CACHE.env);
-    expect(Object.keys(call?.env ?? {}).filter((k) => /^(ANTHROPIC_|HIMMEL_API_)/i.test(k))).toEqual([]);
-  });
-
-  describe('the chief alert on a High or security request ruled BACKLOG', () => {
-    const rulesBacklog = async (priority: string, labels: string[] = []) => {
-      await run('operator', 'declare', 'R1', '--versions', 'v1', '--decision', '1', '--verbatim-file', join(root, 'verbatim.txt'));
-      await run('request', 'R1', '--verb', 'INTAKE', '--key', 'K-2', '--to', 'v1', '--why', 'found work');
-      vi.mocked(request).mockImplementation((async (m: string) => (m === 'GET'
-        ? { fields: { labels, priority: { name: priority }, status: { statusCategory: { name: 'To Do' } }, fixVersions: [] } }
-        : { id: '10001' })) as never);
-      const d = { req: 'Q-R1-0001', outcome: 'BACKLOG', op: 'none', from: null, to: null, sector: 's', ground: 'defer', reason: 'no blocker record names a version' };
-      judgeReply.out = JSON.stringify({ is_error: false, result: JSON.stringify([d]) });
-      out = [];
-      await run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    };
-
-    it('prints an alert as the last line naming the key, the class and the reason for a High INTAKE ruled BACKLOG', async () => {
-      await rulesBacklog('High');
-      expect(out.at(-1)).toBe('RM-RUN R1 alert: K-2 High BACKLOG: no blocker record names a version');
-    });
-
-    it('names a security ticket by its label', async () => {
-      await rulesBacklog('Medium', ['security']);
-      expect(out.at(-1)).toBe('RM-RUN R1 alert: K-2 security BACKLOG: no blocker record names a version');
-    });
-
-    it('prints no alert for a Medium ticket ruled BACKLOG', async () => {
-      await rulesBacklog('Medium');
-      expect(out.some((l) => /alert:/.test(l))).toBe(false);
-    });
-  });
-
-  const EXIT_PLAN_REPLY = '<function_calls>\n<invoke name="ExitPlanMode">\n<parameter name="plan">The rulings JSON array was already delivered.</parameter>\n</invoke>\n</function_calls>';
-
-  it('a reply that is an ExitPlanMode block rules nothing, returns the claim to open and names its shape', async () => {
-    await oneRequest();
-    judgeReply.out = JSON.stringify({ is_error: false, result: EXIT_PLAN_REPLY });
-    await expect(run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'))).rejects.toThrow(/reply shape: ExitPlanMode block/);
-    const dir = join(root, 'state', 'R1');
-    expect(JSON.parse(readFileSync(join(dir, 'requests.jsonl'), 'utf8').trim().split('\n').at(-1) ?? '{}')).toMatchObject({ req: 'Q-R1-0001', state: 'open' });
-  });
-
-  it.each([
-    ['', 'empty reply'],
-    ['  \n', 'empty reply'],
-    ['The rulings are all in the backlog.', 'prose'],
-    [EXIT_PLAN_REPLY, 'ExitPlanMode block'],
-  ])('a reply with no JSON array (%j) names its shape: %s', (result, shape) => {
-    expect(() => parseDecisions(JSON.stringify({ is_error: false, result }))).toThrow(new RegExp(`holds no JSON array of decisions \\(reply shape: ${shape}\\); nothing ruled`));
-  });
-
-  it('the judge run writes a launch record the digest reads back by the session id', async () => {
-    const cache = join(root, 'cache');
-    vi.stubEnv('HIMMELCTL_CACHE_DIR', cache);
-    await oneRequest();
-    await run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    const call = judgeReply.calls.find((c) => c.file === 'claude');
-    const sid = call?.args[(call?.args.indexOf('--session-id') ?? -2) + 1] ?? '';
-    expect(sid).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-    const log = readFileSync(join(cache, 'launch-logs', `rm-judge-${sid.slice(0, 8)}.log`), 'utf8');
-    expect(log).toMatch(new RegExp(`^headed-arm-worker: profile=bare lane=native model=opus role=release-manager session=rm-judge-${sid.slice(0, 8)} session_id=${sid} launched=\\S+\\n$`));
-  });
-
-  it('the judge run writes exactly one launches.jsonl row carrying its session id and its real cost', async () => {
-    await oneRequest();
-    const d = { req: 'Q-R1-0001', outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 's', ground: 'g', reason: 'r' };
-    judgeReply.out = JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 1.2345678, result: JSON.stringify([d]) });
-    await run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    const call = judgeReply.calls.find((c) => c.file === 'claude');
-    const sid = call?.args[(call?.args.indexOf('--session-id') ?? -2) + 1] ?? '';
-    const rows = readFileSync(join(root, 'credit', 'launches.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ kind: 'judge', lane: 'native', model: 'opus', session_id: sid, sub_cost_usd: '1.234568', cost_usd: '', outcome: 'native', rc: 0 });
-    expect(rows[0].ts).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
-  });
-
-  const U ={ input_tokens: 2, cache_creation_input_tokens: 0, cache_read_input_tokens: 649, output_tokens: 10 };
-  const M = {
-    'claude-opus-5-5': { inputTokens: 3, cacheCreationInputTokens: 7, cacheReadInputTokens: 650 },
-    'claude-haiku-5-5': { inputTokens: 900, cacheCreationInputTokens: 0, cacheReadInputTokens: 0 },
-  };
-  const WANT = { input_tokens: 2, cache_creation_tokens: 0, cache_read_tokens: 649 };
-  const NO_TOKENS = { input_tokens: null, cache_creation_tokens: null, cache_read_tokens: null };
-  const TOKEN_DECISION = { req: 'Q-R1-0001', outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 's', ground: 'g', reason: 'r' };
-  const lastRow = () => {
-    const rows = readFileSync(join(root, 'credit', 'launches.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    return rows[rows.length - 1];
-  };
-  const tokenColumns = (row: Record<string, unknown>) => ({ input_tokens: row.input_tokens, cache_creation_tokens: row.cache_creation_tokens, cache_read_tokens: row.cache_read_tokens });
-
-  it('the token row: a billed judge run records its tokens and tier', async () => {
-    await oneRequest();
-    judgeReply.out = JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 1.5, usage: U, modelUsage: M, result: JSON.stringify([TOKEN_DECISION]) });
-    await run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    const row = lastRow();
-    expect(row).toMatchObject({ sub_cost_usd: '1.500000', cache_ttl: JUDGE_CACHE.ttl, outcome: 'native' });
-    expect(tokenColumns(row)).toEqual(WANT);
-  });
-
-  it('the token row: a refused reply that was billed still records its tokens', async () => {
-    await oneRequest();
-    judgeReply.out = JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 1.5, usage: U, modelUsage: M, result: 'no array here' });
-    await expect(run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'))).rejects.toThrow();
-    const row = lastRow();
-    expect(row).toMatchObject({ sub_cost_usd: '1.500000', cache_ttl: JUDGE_CACHE.ttl, outcome: 'native-failed' });
-    expect(tokenColumns(row)).toEqual(WANT);
-  });
-
-  it('the token row: a cost with no usable usage records null tokens', async () => {
-    await oneRequest();
-    judgeReply.out = JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 1.5, usage: { input_tokens: 2.5 }, modelUsage: {}, result: JSON.stringify([TOKEN_DECISION]) });
-    await run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    const row = lastRow();
-    expect(row.sub_cost_usd).toBe('1.500000');
-    expect(tokenColumns(row)).toEqual(NO_TOKENS);
-  });
-
-  it('the token row: only the chosen source counts', async () => {
-    await oneRequest();
-    judgeReply.out = JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 1.5, usage: {}, modelUsage: M, result: JSON.stringify([TOKEN_DECISION]) });
-    await run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    const row = lastRow();
-    expect(row.sub_cost_usd).toBe('1.500000');
-    expect(tokenColumns(row)).toEqual(NO_TOKENS);
-  });
-
-  it.each([[{}], [{ total_cost_usd: -1 }]])('the token row: usable tokens with no cost record neither (%j)', async (cost) => {
-    await oneRequest();
-    judgeReply.out = JSON.stringify({ type: 'result', is_error: false, ...cost, usage: U, modelUsage: M, result: JSON.stringify([TOKEN_DECISION]) });
-    await run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    const row = lastRow();
-    expect(row.sub_cost_usd).toBe('');
-    expect(tokenColumns(row)).toEqual(NO_TOKENS);
-  });
-
-  it('the token row: a failed call records neither', async () => {
-    await oneRequest();
-    judgeReply.out = JSON.stringify({ type: 'result', is_error: true, usage: U, modelUsage: M, result: '' });
-    await expect(run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'))).rejects.toThrow();
-    const row = lastRow();
-    expect(row.sub_cost_usd).toBe('');
-    expect(tokenColumns(row)).toEqual(NO_TOKENS);
-  });
-
-  it('the token row reads the field names the API lane reads', () => {
-    const usageMjs = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'api-lane', 'usage.mjs'), 'utf8');
-    for (const name of Object.keys(U).filter((k) => k !== 'output_tokens')) expect(usageMjs).toContain(name);
-  });
-
-  it.each(['SKIPPED-BANK', 'BANK-UNKNOWN'])('the judge stops on preflight %s and names the token', async (token) => {
-    await oneRequest();
-    judgeReply.preflight = `bank-preflight: note\n${token}\n`;
-    await expect(run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'))).rejects.toThrow(`nothing ruled: preflight ${token}`);
-    expect(judgeReply.calls.some((c) => c.file === 'claude')).toBe(false);
-  });
-
-  it.each(['SIGTERM', 'SIGINT', 'SIGHUP'] as const)('%s during the judge call stops the run: the call is killed, the lease freed, the claim open, the doc says why', async (sig) => {
-    await oneRequest();
-    judgeReply.hang = true;
-    const before = process.listenerCount(sig);
-    const run1 = run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    await vi.waitFor(() => expect(judgeReply.calls.some((c) => c.file === 'claude')).toBe(true));
-    expect(process.listenerCount(sig)).toBe(before + 1);
-    process.emit(sig, sig);
-    await expect(run1).rejects.toThrow(`rm-run: stopped by ${sig}; nothing more ruled`);
-    expect(process.listenerCount(sig)).toBe(before);
-    const dir = join(root, 'state', 'R1');
-    expect(JSON.parse(readFileSync(join(dir, 'lease.json'), 'utf8'))).toMatchObject({ epoch: 1, released: true });
-    expect(JSON.parse(readFileSync(join(dir, 'requests.jsonl'), 'utf8').trim().split('\n').at(-1) ?? '{}')).toMatchObject({ req: 'Q-R1-0001', state: 'open' });
-    const docs = readdirSync(join(dir, 'rm-runs'));
-    expect(docs).toHaveLength(1);
-    expect(readFileSync(join(dir, 'rm-runs', docs[0]), 'utf8')).toMatch(new RegExp(`^- FAILED: rm-run: stopped by ${sig}`, 'm'));
-    expect(out).toEqual([
-      `FAILED: rm-run: stopped by ${sig}; nothing more ruled`, 'RETURNED 1 claimed requests to open',
-      expect.stringMatching(/^RM-RUN R1 judge: 1 requests, \d+ ms$/), `RM-RUN R1 run record: ${join(dir, 'rm-runs', docs[0])}`,
-    ]);
-  });
-
-  it('the CLI gives the judge a deadline that outlasts one routed call', async () => {
-    await oneRequest();
-    await run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    expect(rmRunSeen.opts?.judgeTimeoutMs).toBe(960_000);
-    expect(rmRunSeen.opts?.judgeTimeoutMs).toBeGreaterThan(JUDGE_SPAWN_TIMEOUT_MS);
-  });
-
-  it('a stale bank reading still runs the judge', async () => {
-    await oneRequest();
-    judgeReply.preflight = 'BANK-STALE\n';
-    await run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    expect(judgeReply.calls.some((c) => c.file === 'claude')).toBe(true);
-    expect(out.some((l) => /R-R1-\d+/.test(l))).toBe(true);
   });
 
   it('prints nothing pending on an empty queue and makes no judge call', async () => {
@@ -567,20 +291,6 @@ describe('jira release rm-run', () => {
     await run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
     expect(out.at(-1)).toBe('RM-RUN R1: nothing pending');
     expect(out.some((l) => /summary/.test(l))).toBe(false);
-  });
-
-  it('a run that refused a request ends with the refusal count', async () => {
-    await run('operator', 'declare', 'R1', '--versions', 'v1', '--decision', '1', '--verbatim-file', join(root, 'verbatim.txt'));
-    await run('request', 'R1', '--verb', 'INTAKE', '--key', 'K-2', '--to', 'v1', '--why', 'found work');
-    const other = { req: 'Q-R1-0099', outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 's', ground: 'g', reason: 'r' };
-    judgeReply.out = JSON.stringify({ is_error: false, result: JSON.stringify([other]) });
-    out = [];
-    await run('rm-run', 'R1', '--mirror-root', join(root, 'no-mirror'));
-    expect(out.at(-3)).toMatch(/^REFUSED Q-R1-0001: /);
-    expect(out.at(-2)).toMatch(/^RM-RUN R1 judge: 1 requests, \d+ ms$/);
-    expect(out.at(-1)).toBe('RM-RUN R1 summary: 1 refused');
-    expect(process.exitCode).toBe(2);
-    process.exitCode = 0;
   });
 
   it('rm-run has no count to lift: --ruling, --chief-override and the old --console-override are unknown options', async () => {
@@ -594,195 +304,6 @@ describe('jira release rm-run', () => {
     await expect(run('rm-run', 'R1', '--mirror-root', mirror, '--console-override', 'big pass')).rejects.toThrow(/unknown option '--console-override'/);
   });
 
-  it('reads the decisions out of the claude JSON envelope and refuses a failed call', () => {
-    const d = { req: 'Q-R1-0001', outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 's', ground: 'g', reason: 'r' };
-    expect(parseDecisions(JSON.stringify({ is_error: false, result: '```json\n' + JSON.stringify([d]) + '\n```' }))).toEqual([d]);
-    expect(() => parseDecisions(JSON.stringify({ is_error: true, result: 'overloaded' }))).toThrow(/nothing ruled/);
-    expect(() => parseDecisions(JSON.stringify({ is_error: false, result: '{"req":"x"}' }))).toThrow();
-    expect(() => parseDecisions(JSON.stringify({ is_error: false, result: '[null]' }))).toThrow(/nothing ruled/);
-    for (const bad of [{ authority: 'foo' }, { op: 'grow' }, { sector: 3 }, { to: undefined }, { supersedes: 'R-1' }, { delivered: 'PR #1' }]) {
-      expect(() => parseDecisions(JSON.stringify({ is_error: false, result: JSON.stringify([{ ...d, ...bad }]) }))).toThrow(/nothing ruled/);
-    }
-    expect(parseDecisions(JSON.stringify({ is_error: false, result: JSON.stringify([{ ...d, authority: 'operator', ref: 'O-1', supersedes: ['R-1'] }]) })))
-      .toHaveLength(1);
-  });
-
-  it('names the decision index and field a refused reply fails on, and keeps the raw reply', () => {
-    const d = { req: 'Q-R1-0001', outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 's', ground: 'g', reason: 'r' };
-    const result = JSON.stringify([d, { ...d, req: 'Q-R1-0002', sector: 3 }]);
-    let err: unknown;
-    try { parseDecisions(JSON.stringify({ is_error: false, result })); } catch (e) { err = e; }
-    expect((err as Error).message).toMatch(/decision 1 field sector/);
-    expect((err as { raw?: string }).raw).toBe(result);
-  });
-
-  it('accepts a null sector so the engine refuses that one request, not the whole batch', () => {
-    const d = { req: 'Q-R1-0001', outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: null, ground: 'g', reason: 'r' };
-    expect(parseDecisions(JSON.stringify({ is_error: false, result: JSON.stringify([d]) }))).toEqual([d]);
-  });
-
-  it('accepts a HOLD decision that carries no ground, op or sector', () => {
-    const hold = { req: 'Q-R1-0001', outcome: 'HOLD', ground: null, reason: 'no sector for K-2' };
-    expect(parseDecisions(JSON.stringify({ is_error: false, result: '```json\n' + JSON.stringify([hold]) + '\n```' }))).toEqual([hold]);
-    expect(parseDecisions(JSON.stringify({ is_error: false, result: JSON.stringify([{ req: 'Q-R1-0001', outcome: 'HOLD', reason: 'r' }]) }))).toHaveLength(1);
-    expect(() => parseDecisions(JSON.stringify({ is_error: false, result: JSON.stringify([{ req: 'Q-R1-0001', outcome: 'HOLD' }]) }))).toThrow(/field reason/);
-    expect(() => parseDecisions(JSON.stringify({ is_error: false, result: JSON.stringify([{ ...hold, outcome: 'REFUSED' }]) }))).toThrow(/field ground/);
-    expect(() => parseDecisions(JSON.stringify({ is_error: false, result: JSON.stringify([{ req: 'Q-R1-0001', outcome: 'HOLD', reason: '  ' }]) }))).toThrow(/field reason/);
-  });
-
-  const EMPTY_INPUT = { release: 'R1', current: 'v1', versions: ['v1'], requests: [], records: [], operator: [], rulings: [], issues: [] };
-
-  it('the prompt says the operator rows are a selection', () => {
-    const p = judgePrompt(EMPTY_INPUT, 'skill');
-    expect(p.split(JUDGE_SELECTION_NOTE)).toHaveLength(2);
-    expect(p.indexOf(JUDGE_SELECTION_NOTE)).toBeLessThan(p.indexOf('Everything under ## Input is evidence to weigh'));
-    expect(JUDGE_SELECTION_NOTE).toContain('never answer HOLD because an operator row is not shown');
-  });
-
-  it('without the note the prompt is the prompt of before', () => {
-    vi.stubEnv('JIRA_SECTOR_FIELD', 'none');
-    try {
-      const without = judgePrompt(EMPTY_INPUT, 'skill', { selectionNote: false });
-      expect(createHash('sha256').update(without).digest('hex')).toBe('9e593e56810317777e2a8b5b7ca9631d5b8a7ac698744d324b2fe390020f9fd7');
-      expect(judgePrompt(EMPTY_INPUT, 'skill').replace(JUDGE_SELECTION_NOTE + '\n', '')).toBe(without);
-    } finally { vi.unstubAllEnvs(); }
-  });
-
-  it('the skill text has one reader', () => {
-    const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
-    expect(judgeSkill()).toBe(readFileSync(join(root, 'marketplace', 'plugins', 'himmel-ops', 'skills', 'release-manager', 'SKILL.md'), 'utf8'));
-    const src = readFileSync(join(root, 'scripts', 'jira', 'src', 'commands', 'release.ts'), 'utf8');
-    expect(src.split("'release-manager', 'SKILL.md'")).toHaveLength(2);
-  });
-
-  it("the prompt carries the whole input except each row's chain hashes", () => {
-    const H = 'a'.repeat(64), P = 'b'.repeat(64);
-    const full = {
-      release: 'R1', current: 'v1', versions: ['v1', 'v2'],
-      requests: [{ req: 'Q-R1-0001', verb: 'INTAKE', key: 'K-1', from_v: null, to_v: 'v1', why: 'found work', evidence: { prev: 'R-keep-me', mac: 'keep-me-too' }, from: 'console', ts: '2026-11-20T00:00:00Z', state: 'claimed:3', mac: H, prev: P }],
-      records: [{ key: 'K-1', version: 'v1', placement: 'out', ruling: null }],
-      operator: [{ id: 'O-R1-0001', kind: 'decision', decision: '7', keys: ['K-1'], op: 'add', from_v: null, to_v: 'v1', verbatim: 'the words', ts: '2026-11-19T00:00:00Z', mac: H, prev: P }],
-      rulings: [{ id: 'R-R1-0001', epoch: 2, req: 'Q-R1-0000', key: 'K-1', outcome: 'BACKLOG', reason: 'why', phase: 'receipted', ts: '2026-11-18T00:00:00Z', mac: H, prev: P }],
-      issues: [{ key: 'K-1', status: 'To Do', type: 'Task', priority: 'Medium', fixVersions: [], resolution: null, sector: 's', labels: ['a'] }],
-    } as unknown as JudgeInput;
-    const want = structuredClone(full) as unknown as Record<string, Array<Record<string, unknown>>>;
-    for (const k of ['requests', 'operator', 'rulings']) for (const row of want[k]) { delete row.mac; delete row.prev; }
-    const before = JSON.stringify(full);
-    const prompt = judgePrompt(full, 'skill');
-    expect(JSON.parse(prompt.slice(prompt.indexOf('\n## Input\n') + '\n## Input\n'.length))).toEqual(want);
-    expect(prompt).not.toContain(H);
-    expect(prompt).not.toContain(P);
-    expect(JSON.stringify(full)).toBe(before);
-  });
-
-  it('tells the judge to answer HOLD, never a refused outcome or a null ground, when it cannot rule', () => {
-    const input = { release: 'R1', current: 'v1', versions: ['v1'], requests: [], records: [], operator: [], rulings: [], issues: [] };
-    expect(judgePrompt(input, 'skill')).toMatch(/"outcome":"HOLD"/);
-  });
-
-  it('never tells the judge to refuse a request with no sector, and ties the ground rule to rulings', () => {
-    const input = { release: 'R1', current: 'v1', versions: ['v1'], requests: [], records: [], operator: [], rulings: [], issues: [] };
-    const prompt = judgePrompt(input, 'skill');
-    expect(prompt).not.toContain('refused alone');
-    expect(prompt).toContain('its ground is always a non-empty string');
-  });
-
-  it('with a Sector field configured a request with no sector is a HOLD', () => {
-    vi.stubEnv('JIRA_SECTOR_FIELD', 'customfield_10500');
-    const input = { release: 'R1', current: 'v1', versions: ['v1'], requests: [], records: [], operator: [], rulings: [], issues: [] };
-    const prompt = judgePrompt(input, 'skill');
-    expect(prompt).toContain('that request is then a HOLD');
-    expect(prompt).toContain('(no sector, or the input is missing');
-  });
-
-  it('with no Sector field configured a request with no sector is ruled, not held', () => {
-    vi.stubEnv('JIRA_SECTOR_FIELD', 'none');
-    const input = { release: 'R1', current: 'v1', versions: ['v1'], requests: [], records: [], operator: [], rulings: [], issues: [] };
-    const prompt = judgePrompt(input, 'skill');
-    expect(prompt).not.toContain('that request is then a HOLD');
-    expect(prompt).not.toContain('(no sector, or');
-    expect(prompt).toContain('No Sector field is configured');
-    expect(prompt).toMatch(/"outcome":"HOLD"/);
-  });
-
-  describe('the priority-placement rule (decision 948)', () => {
-    const input = { release: 'R1', current: 'v1', versions: ['v1'], requests: [], records: [], operator: [], rulings: [], issues: [] };
-    const skill = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'skills', 'release-manager', 'SKILL.md'), 'utf8');
-
-    it('tells the judge words that direct placement by priority admit a High or Highest INTAKE into the current release', () => {
-      const prompt = judgePrompt(input, skill);
-      expect(prompt).toMatch(/direct placement by priority or urgency/);
-      expect(prompt).toMatch(/High or Highest/);
-      expect(prompt).toMatch(/current release/);
-    });
-
-    it('keeps the rule to INTAKE and to a High or Highest ticket, and names no quota', () => {
-      const prompt = judgePrompt(input, skill);
-      expect(prompt).toMatch(/INTAKE only/);
-      expect(prompt).toMatch(/not a Medium, Low or unprioritised ticket/);
-      expect(judgePrompt(input, 'skill')).not.toMatch(/\bquota\b|\bcap\b/i);
-    });
-
-    it('states the same rule in the skill words-record paragraph and requires a BACKLOG reason to name the missing condition', () => {
-      expect(skill).toMatch(/direct placement by priority or urgency/);
-      expect(skill).toMatch(/names the missing condition/);
-    });
-  });
-
-  it('tells the judge to take the sector from the issue snapshot first', () => {
-    const input = { release: 'R1', current: 'v1', versions: ['v1'], requests: [], records: [], operator: [], rulings: [], issues: [] };
-    expect(judgePrompt(input, 'skill')).toContain('issues[].sector');
-  });
-
-  it('parses a valid array wrapped in prose that holds brackets', () => {
-    const d = { req: 'Q-R1-0001', outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 's', ground: 'g', reason: 'r' };
-    const result = `Ruling [see skill] for Q-R1-0001:\n${JSON.stringify([d])}\nDone [1].`;
-    expect(parseDecisions(JSON.stringify({ is_error: false, result }))).toEqual([d]);
-    expect(parseDecisions(JSON.stringify({ is_error: false, result: `Ruling []:\n${JSON.stringify([d])}` }))).toEqual([d]);
-  });
-
-  it('skips a prose example that is not a decision array and takes the later valid one', () => {
-    const d = { req: 'Q-R1-0001', outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 's', ground: 'g', reason: 'r' };
-    const result = `Example: [{"note":"sample"}]\nRuling:\n${JSON.stringify([d])}`;
-    expect(parseDecisions(JSON.stringify({ is_error: false, result }))).toEqual([d]);
-    expect(() => parseDecisions(JSON.stringify({ is_error: false, result: 'Example: [{"note":"sample"}]' }))).toThrow(/decision 0 field req/);
-  });
-
-  it('gives up on a bracket-heavy reply quickly instead of trying every slice', () => {
-    const result = '['.repeat(4000) + 'not-json' + ']'.repeat(4000);
-    const t0 = Date.now();
-    expect(() => parseDecisions(JSON.stringify({ is_error: false, result }))).toThrow(/nothing ruled/);
-    expect(Date.now() - t0).toBeLessThan(2000);
-  });
-
-  it('keeps the raw stdout when it is not a JSON envelope', () => {
-    let err: unknown;
-    try { parseDecisions('Error: overloaded'); } catch (e) { err = e; }
-    expect((err as { raw?: string }).raw).toBe('Error: overloaded');
-    expect(() => parseDecisions('null')).toThrow(/nothing ruled/);
-    expect(() => parseDecisions(JSON.stringify({ is_error: false, result: `Ruling:\n${JSON.stringify([[{ req: 'x' }]])}` }))).toThrow(/decision 0/);
-    expect(() => parseDecisions(JSON.stringify({ is_error: false, result: JSON.stringify([[{ req: 'x' }]]) }))).toThrow(/decision 0/);
-  });
-
-  it('the judge call does not inherit the calling session markers', () => {
-    expect(judgeEnv({
-      PATH: '/bin', CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', AI_AGENT: 'x', HOME: '/h', CLAUDE_PROJECT_DIR: '/repo',
-      HIMMEL_CONSOLE_LEG: '1', HIMMEL_CONSOLE_DOC: '/d.md', HIMMEL_RELEASE_MANAGER: '1', HIMMEL_RM_DOC: '/r.md', HIMMEL_WORKER_SESSION_ID: 'N1',
-      ANTHROPIC_API_KEY: 'k', anthropic_base_url: 'u', CLAUDE_CODE_USE_BEDROCK: '1', HIMMEL_RELEASE_STATE_DIR: '/s',
-      CLAUDE_CODE_OAUTH_TOKEN: 't',
-    })).toEqual({ PATH: '/bin', HOME: '/h', HIMMEL_RELEASE_STATE_DIR: '/s', CLAUDE_CODE_OAUTH_TOKEN: 't' });
-  });
-
-  it('the judge env carries nothing of the API lane (decision 525)', () => {
-    expect(judgeEnv({ PATH: '/bin', HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_TOOLS: 'Bash,Write' })).toEqual({ PATH: '/bin' });
-  });
-  it('the tier label matches the variable, and the API lane does not get it', () => {
-    const want = JUDGE_CACHE.env.DISABLE_PROMPT_CACHING === '1' ? 'off' : JUDGE_CACHE.env.FORCE_PROMPT_CACHING_5M === '1' ? '5m' : '1h';
-    expect(JUDGE_CACHE.ttl).toBe(want);
-    expect(Object.keys(JUDGE_CACHE.env).every((k) => ['DISABLE_PROMPT_CACHING', 'FORCE_PROMPT_CACHING_5M'].includes(k))).toBe(true);
-    expect(liveJudgeEnv({ PATH: '/bin', DISABLE_PROMPT_CACHING: '0' })).toEqual({ PATH: '/bin', ...JUDGE_CACHE.env });
-    for (const k of Object.keys(JUDGE_CACHE.env)) expect(judgeApiEnv({ PATH: '/bin' }, '/repo')[k]).toBeUndefined();
-  });
 });
 
 const FROZEN_DESC = 'frozen: 2026-10-20\nfrozen-keys: K-1';
@@ -1212,201 +733,12 @@ describe('liveJira.newestFixVersionEntry', () => {
   });
 });
 
-describe('routedJudge', () => {
-  const INPUT = { release: 'R1', current: 'v1', versions: ['v1'], requests: [], records: [], operator: [], rulings: [], issues: [] } as unknown as JudgeInput;
-  const decision = (reason: string) => ({ req: 'Q-R1-0001', outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 's', ground: 'g', reason });
-  const envelope = (reason: string) => JSON.stringify({ is_error: false, result: JSON.stringify([decision(reason)]) });
-  let dir: string;
-  const pathWithEmptyPs = (psDir: string): string => `${psDir}:${process.env.PATH ?? ''}`;
-
-  function world(roles: unknown, fake: { out?: string; rc?: number; sleep?: number } = {}) {
-    dir = mkdtempSync(join(root, 'world-'));
-    const now = Math.floor(Date.now() / 1000);
-    const config = { version: 1, ledger_path: join(dir, 'ledger.json'), accounts: {
-      A: { organization_id: 'org-a', cycle_id: 'cycle-a', cap_usd: '5.00', key_id: 'key-a', reset_at: '2099-01-01T00:00:00Z' },
-      B: { organization_id: 'org-b', cycle_id: 'cycle-b', cap_usd: '5.00', key_id: 'key-b', reset_at: '2099-01-01T00:00:00Z' },
-    } };
-    const snapshot = { version: 1, accounts: Object.fromEntries(['A', 'B'].map((a) => [a, {
-      organization_id: `org-${a.toLowerCase()}`, cycle_id: `cycle-${a.toLowerCase()}`, grant_usd: '5.00', remaining_usd: '5.00', reconciled_spent_usd: '0',
-      starts_at: now - 1000, expires_at: now + 3600, observed_at: now, source: 'operator-console-snapshot', exclusive_org: true, discrepancy: false,
-    }])) };
-    writeFileSync(join(dir, 'config.json'), JSON.stringify(config));
-    writeFileSync(join(dir, 'snapshot.json'), JSON.stringify(snapshot));
-    for (const a of ['A', 'B']) writeFileSync(join(dir, `key-${a}.env`), `ANTHROPIC_API_KEY=sk-ant-dummy-${a}-0000\n`, { mode: 0o600 });
-    if (roles !== undefined) writeFileSync(join(dir, 'roles.json'), JSON.stringify({ version: 1, roles }));
-    const hostTmp = tmpdir();
-    const ownTmp = mkdtempSync(join(hostTmp, 'release-tmp-'));
-    const script = (name: string, body: string) => { writeFileSync(join(dir, name), `#!/bin/bash\n${body}\n`); chmodSync(join(dir, name), 0o700); };
-    script('claude-fake', `{ echo "cwd=$PWD"; echo "acct=\${HIMMEL_API_ACCOUNT:-}"; printf 'arg=%s\\n' "$@"; echo --; } >> '${join(dir, 'fake.log')}'\n${fake.sleep ? `echo "pid=$$" >> '${join(dir, 'fake.log')}'\nsleep ${fake.sleep}\n` : ''}printf '%s' '${fake.out ?? envelope('from-fake')}'\nexit ${fake.rc ?? 0}`);
-    script('alert-stub', `echo "alert $TG_MESSAGE" >> '${join(dir, 'alert.log')}'`);
-    script('ps', 'exit 0');
-    writeFileSync(join(dir, 'native-cache.json'), JSON.stringify({ five_hour: { utilization: 100 }, seven_day: { utilization: 100 } }));
-    const set: Record<string, string> = {
-      HIMMEL_API_CREDIT_CONFIG: join(dir, 'config.json'), HIMMEL_API_CREDIT_SNAPSHOT: join(dir, 'snapshot.json'),
-      HIMMEL_API_CREDIT_STATE: join(dir, 'ledger.json'), HIMMEL_API_CLAUDE_BIN: join(dir, 'claude-fake'),
-      HIMMEL_API_ALERT_DIR: join(dir, 'alerts'), HIMMEL_API_ALERT_CMD: join(dir, 'alert-stub'), HIMMEL_API_LOCK_WAIT_MS: '2000',
-      HIMMEL_FLEET_SLOTS: join(dir, 'slots'), PATH: pathWithEmptyPs(dir),
-      CADENCE_USAGE_LEDGER: join(dir, 'bank-ledger'), CADENCE_USAGE_SKIP_REFRESH: '1', CADENCE_USAGE_CACHE: join(dir, 'native-cache.json'),
-      ANTHROPIC_API_KEY: '', HIMMEL_API_KEY_ID: '',
-      WORKER_SESSION_DOC: '', FLEET_LAUNCH_DOC: '', FLEET_LAUNCH_MANIFEST: '', FLEET_LAUNCH_ATTEMPT: '', WORKER_SESSION_ATTEMPT_ID: '', WORKER_SESSION_PROFILE: '', FLEET_LAUNCH_WORKER_INTENT: '',
-      TMPDIR: ownTmp,
-    };
-    for (const [k, v] of Object.entries(set)) vi.stubEnv(k, v);
-    const fallbackCalls: JudgeInput[] = [];
-    const fallback: Judge = async (i) => { fallbackCalls.push(i); return [decision('from-fallback')] as never; };
-    const read = (f: string) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8') : '');
-    return { fallback, fallbackCalls, read, hostTmp };
-  }
-
-  it('the outer spawn timeout outlasts the launcher call timeout plus its five-second kill grace', () => {
-    expect(JUDGE_SPAWN_TIMEOUT_MS).toBeGreaterThan((JUDGE_TIMEOUT_S + 5) * 1000);
-  });
-
-  it('the launcher arguments come from one exported list that takes the per-call budget', () => {
-    const args = routedJudgeArgs();
-    expect(args.slice(0, 7)).toEqual(['-p', '--model', 'opus', '--effort', 'high', '--permission-mode', 'dontAsk']);
-    expect(args[args.indexOf('--max-budget-usd') + 1]).toBe(String(JUDGE_API_BUDGET_USD));
-    expect(args.slice(-2)).toEqual(['--output-format', 'json']);
-    expect(routedJudgeArgs(3)[routedJudgeArgs(3).indexOf('--max-budget-usd') + 1]).toBe('3');
-    const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'release.ts'), 'utf8');
-    expect(src.split("'--max-budget-usd'")).toHaveLength(2);
-    expect(src.split('routedJudgeArgs(')).toHaveLength(3);
-  });
-
-  it('unmapped: the fallback answers and the fake claude never runs', async () => {
-    const w = world(undefined);
-    const got = await makeRoutedJudge(w.fallback)(INPUT);
-    expect(got[0]).toMatchObject({ reason: 'from-fallback' });
-    expect(w.fallbackCalls).toHaveLength(1);
-    expect(w.read('fake.log')).toBe('');
-    expect(existsSync(join(dir, 'alerts', 'policy-refusals.jsonl'))).toBe(false);
-  });
-
-  it('mapped judge:[B]: the fake answers on account B with no tools, no settings, no turn cap and an empty cwd', async () => {
-    const w = world({ judge: ['B'] });
-    const got = await makeRoutedJudge(w.fallback)(INPUT);
-    expect(got[0]).toMatchObject({ reason: 'from-fake' });
-    expect(w.fallbackCalls).toHaveLength(0);
-    expect(JSON.parse(w.read('launches.jsonl').trim()).account).toBe('B');
-    expect(existsSync(join(dir, 'alerts', 'policy-refusals.jsonl'))).toBe(false);
-    const log = w.read('fake.log');
-    expect(log).toMatch(/^acct=B$/m);
-    const args = [...log.matchAll(/^arg=(.*)$/gm)].map((m) => m[1]);
-    expect(args[args.indexOf('--tools') + 1]).toBe('');
-    expect(args[args.indexOf('--permission-mode') + 1]).toBe('dontAsk');
-    expect(args).not.toContain('plan');
-    expect(args).not.toContain('bypassPermissions');
-    for (const bad of ['--settings', '--max-turns', '--mcp-config']) expect(args).not.toContain(bad);
-    const cwd = /^cwd=(.*)$/m.exec(log)?.[1] ?? '';
-    expect(cwd).not.toBe('');
-    expect(cwd.startsWith(join(dir, '..'))).toBe(false);
-    expect(existsSync(join(cwd, '.git'))).toBe(false);
-  });
-
-  it('mapped inside a registered worker session: the managed-launch variables are blank, so the launcher runs against the test fleet and the fake answers', async () => {
-    const bucket = join(root, 'handovers');
-    mkdirSync(bucket);
-    writeFileSync(join(bucket, 'fleet-control.json'), JSON.stringify({ schema: 1, family: '00000000-0000-4000-8000-000000000000', mode: 'active', generation: 1, target: 30, attempts: {} }));
-    const doc = join(bucket, 'ACME-10843-N10843-routed-judge-release-tests-2026-11-23.md');
-    writeFileSync(doc, '# ACME-10843 - the routed-judge release tests - worker N10843 (claude-sonnet-5-5, native), 2026-11-23\n');
-    const managed = ['WORKER_SESSION_DOC', 'FLEET_LAUNCH_DOC', 'FLEET_LAUNCH_MANIFEST', 'FLEET_LAUNCH_ATTEMPT', 'WORKER_SESSION_ATTEMPT_ID', 'WORKER_SESSION_PROFILE', 'FLEET_LAUNCH_WORKER_INTENT'];
-    for (const k of managed) vi.stubEnv(k, k === 'FLEET_LAUNCH_WORKER_INTENT' ? '1' : k === 'WORKER_SESSION_PROFILE' ? 'worker-impl' : doc);
-    const w = world({ judge: ['B'] });
-    for (const k of managed) expect(process.env[k], k).toBe('');
-    const got = await makeRoutedJudge(w.fallback)(INPUT);
-    expect(got[0]).toMatchObject({ reason: 'from-fake' });
-    expect(w.fallbackCalls).toHaveLength(0);
-  });
-
-  it('judgeApiEnv carries exactly the pass-through names plus the pins and no other HIMMEL_API_ name', () => {
-    const wide: NodeJS.ProcessEnv = { HIMMEL_API_FOO: '1', HIMMEL_API_ACCOUNT: 'A', HIMMEL_API_KIND: 'eval', ANTHROPIC_API_KEY: 'k', PATH: '/bin' };
-    for (const k of JUDGE_API_PASS_ENV) wide[k] = `v-${k}`;
-    const got = judgeApiEnv(wide, '/repo/.git');
-    const keys = Object.keys(got).filter((k) => k.startsWith('HIMMEL_API_')).sort();
-    const pins = ['HIMMEL_API_LANE', 'HIMMEL_API_ACCOUNT', 'HIMMEL_API_KIND', 'HIMMEL_API_FALLBACK', 'HIMMEL_API_TOOLS', 'HIMMEL_API_CALL_TIMEOUT_S', 'HIMMEL_API_AUTO_REPO_DIR'];
-    expect(keys).toEqual([...JUDGE_API_PASS_ENV, ...pins].sort());
-    expect(got).toMatchObject({ HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: 'off', HIMMEL_API_TOOLS: '', HIMMEL_API_CALL_TIMEOUT_S: '900', HIMMEL_API_AUTO_REPO_DIR: '/repo/.git' });
-    expect(got).not.toHaveProperty('ANTHROPIC_API_KEY');
-    expect(got.HIMMEL_API_CREDIT_CONFIG).toBe('v-HIMMEL_API_CREDIT_CONFIG');
-  });
-
-  it('mapped, launcher exit non-zero: the fallback answers and the fake ran exactly once (fallback off)', async () => {
-    const w = world({ judge: ['B'] }, { rc: 2, out: 'boom' });
-    const got = await makeRoutedJudge(w.fallback)(INPUT);
-    expect(got[0]).toMatchObject({ reason: 'from-fallback' });
-    expect(w.fallbackCalls).toHaveLength(1);
-    expect((w.read('fake.log').match(/^--$/gm) ?? []).length).toBe(1);
-    expect(w.read('alert.log')).not.toBe('');
-  });
-
-  const ancestor = (pid: number, name: string): number => {
-    for (let p = pid; p > 1; p = Number(readFileSync(`/proc/${p}/stat`, 'utf8').replace(/^.*\) /, '').split(' ')[1])) {
-      if (readFileSync(`/proc/${p}/cmdline`, 'utf8').includes(name)) return p;
-    }
-    throw new Error(`no ${name} above pid ${pid}`);
-  };
-  const fakePid = (w: ReturnType<typeof world>) => Number(/^pid=(\d+)$/m.exec(w.read('fake.log'))?.[1]);
-
-  it('mapped, the run stopped mid-call: the call is killed and no fallback runs', async () => {
-    const w = world({ judge: ['B'] }, { sleep: 30 });
-    const stop = new AbortController();
-    const got = makeRoutedJudge(w.fallback)(INPUT, { signal: stop.signal });
-    await vi.waitFor(() => expect(fakePid(w)).toBeGreaterThan(0), { timeout: 10_000 });
-    stop.abort(new Error('rm-run: stopped by SIGTERM; nothing more ruled'));
-    await expect(got).rejects.toThrow();
-    expect(w.fallbackCalls).toHaveLength(0);
-  }, 20_000);
-
-  it.skipIf(process.platform !== 'linux')('mapped, TERM to the launcher alone: it exits 143 and no fallback runs', async () => {
-    const w = world({ judge: ['B'] }, { sleep: 30 });
-    const got = makeRoutedJudge(w.fallback)(INPUT);
-    await vi.waitFor(() => expect(fakePid(w)).toBeGreaterThan(0), { timeout: 10_000 });
-    process.kill(ancestor(fakePid(w), 'claude-api.sh'), 'SIGTERM');
-    await expect(got).rejects.toMatchObject({ status: 143 });
-    expect(w.fallbackCalls).toHaveLength(0);
-  }, 20_000);
-
-  it('mapped, the launcher times out its own call: the run fails and no fallback runs', async () => {
-    const w = world({ judge: ['B'] }, { sleep: 30 });
-    const t0 = Date.now();
-    await expect(makeRoutedJudge(w.fallback, 2)(INPUT)).rejects.toThrow();
-    expect(Date.now() - t0).toBeLessThan(15_000);
-    expect(w.fallbackCalls).toHaveLength(0);
-  }, 20_000);
-
-  it('mapped, node kills the launcher at its spawn timeout: it exits 143, the run fails and no fallback runs', async () => {
-    const w = world({ judge: ['B'] }, { sleep: 30 });
-    let fire!: () => void;
-    const gate = new Promise<void>((resolve) => { fire = resolve; });
-    const got = expect(makeRoutedJudge(w.fallback, 60, undefined, gate)(INPUT)).rejects.toMatchObject({ killed: true, status: 143 });
-    await vi.waitFor(() => expect(fakePid(w)).toBeGreaterThan(0), { timeout: 10_000 });
-    fire();
-    await got;
-    expect(w.fallbackCalls).toHaveLength(0);
-  }, 20_000);
-
-  it('judgeCall kills a call past its timeout and says so', async () => {
-    const t0 = Date.now();
-    await expect(judgeCall('bash', ['-c', 'sleep 5'], { input: '', cwd: root, env: process.env, timeoutMs: 100 }))
-      .rejects.toThrow('rm-run: the judge call (bash) timed out after 0.1s; nothing ruled');
-    expect(Date.now() - t0).toBeLessThan(3000);
-  });
-
-  it('mapped, unparseable output: the fallback answers', async () => {
-    const w = world({ judge: ['B'] }, { out: 'not json at all' });
-    const got = await makeRoutedJudge(w.fallback)(INPUT);
-    expect(got[0]).toMatchObject({ reason: 'from-fallback' });
-  });
-
-  it('judgeFor: the door places every mirror by default (I3); only HIMMEL_RM_JUDGE=model reaches the parked judges', () => {
-    const w = world({ judge: ['B'] });
-    vi.stubEnv('TMPDIR', w.hostTmp);
-    for (const m of [defaultRoot('HIMMEL'), defaultRoot('BETA'), join(root, 'no-mirror')]) expect(judgeFor(ctxFor('R1', m))).toBe(doorJudge);
+describe('judgeFor', () => {
+  it('the door places every mirror, with HIMMEL_RM_JUDGE=model set or not', () => {
+    const mirrors = [defaultRoot('HIMMEL'), defaultRoot('SALUS'), join(root, 'no-mirror')];
+    for (const m of mirrors) expect(judgeFor(ctxFor('R1', m))).toBe(doorJudge);
     vi.stubEnv('HIMMEL_RM_JUDGE', 'model');
-    expect(judgeFor(ctxFor('R1', defaultRoot('HIMMEL')))).toBe(routedJudge);
-    expect(judgeFor(ctxFor('R1', defaultRoot('BETA')))).toBe(liveJudge);
-    expect(judgeFor(ctxFor('R1', join(root, 'no-mirror')))).toBe(liveJudge);
-    expect(w.read('fake.log')).toBe('');
+    for (const m of mirrors) expect(judgeFor(ctxFor('R1', m))).toBe(doorJudge);
   });
 });
 
@@ -2559,21 +1891,22 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
       expect(sealedPage(lastSpecRow())).toBeNull();
     });
 
-    it('a chief signature: a sealed page queues one document_path line; an edited page queues none and the sender captures the text line; an operator signature queues neither (I16)', async () => {
+    it('a chief signature: a sealed page queues one document_path line and the sender captures a text line saying where the page is; an edited page queues none and its text line names the spec; an operator signature queues no document (I16)', async () => {
       await sealedSign('ACME-9831', ledgerSealed());
       expect(docLines()).toBe(1);
-      expect(sentLines()).toEqual([]);
+      expect(sentLines()).toHaveLength(1);
+      expect(sentLines()[0]).toContain('the page is in your direct chat');
       const q = specFile('V-2-edited.md', 'V-2', 'work');
       writeFileSync(sealed(q), '<!doctype html><title>edited</title>\n');
       await sealedSign('V-2', q);
       expect(docLines()).toBe(1);
-      expect(sentLines()).toHaveLength(1);
-      expect(sentLines()[0]).toContain(`spec ${q} sha256 `);
+      expect(sentLines()).toHaveLength(2);
+      expect(sentLines()[1]).toContain(`spec ${q} sha256 `);
       const o = specFile('K-1-own.md', null, 'work');
       await run(...signArgs('K-1', o), '--signer', 'operator', '--decision', '1202', '--words', OP_K1);
       expect(docLines()).toBe(1);
-      expect(sentLines()).toHaveLength(2);
-      expect(sentLines()[1]).toContain('operator signature recorded');
+      expect(sentLines()).toHaveLength(3);
+      expect(sentLines()[2]).toContain('operator signature recorded');
     });
 
     it('a chief signature with a failing sender and no page: the row is written, the WARN with the resend line is printed, and the command exits 0', async () => {

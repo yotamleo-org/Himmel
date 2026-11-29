@@ -524,6 +524,7 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-unexpanded-file-path.sh',
       'block-write-into-main-checkout.sh',
       'check-cr-marker-on-pr-create.sh',
+      'guard-decision-number.sh',
       'guard-judge-write-scope.sh',
       'guard-memory-capture.sh',
       'guard-pr-check-literal.sh',

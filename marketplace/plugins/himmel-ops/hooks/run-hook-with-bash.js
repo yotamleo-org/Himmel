@@ -330,6 +330,7 @@ const MUST_RUN_CHAIN_MEMBERS = new Set([
   'block-himmel-config-writes.sh',
   'block-subagent-release-operator.sh',
   'guard-judge-write-scope.sh',
+  'guard-decision-number.sh',
   'block-agy-salus-egress.sh',
   'block-unexpanded-file-path.sh',
   READINESS_GUARD,

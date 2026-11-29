@@ -168,7 +168,9 @@ PROXY_ALIASES = {"key_match_recall": "recall", "key_match_recall_gating": "recal
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 MANIFEST = "run-manifest.json"
 RECORDED_OVERRIDES = ("CRITIC_TIMEOUT_SECS", "CRITIC_PANEL_TOTAL_TIMEOUT_SECS", "CRITIC_KILL_GRACE_SECS",
-                      "CRITIC_PARALLEL", "CRITIC_FIRST_PASS_CAP_BYTES")
+                      "CRITIC_PARALLEL", "CRITIC_FIRST_PASS_CAP_BYTES", "REVIEW_PANEL_JOBS",
+                      "REVIEW_PANEL_ADMIT_BACKOFF_SECS")
+FLEET_GATE_REFUSAL = re.compile(r"api bank gate said SKIPPED-FLEET(?![A-Za-z0-9_-])")
 MANIFEST_CASE = re.compile(r"^(case|real|delta)-[A-Za-z0-9._-]+$")
 UNRECORDABLE_SETTING = re.compile(r"^(CRITIC_[A-Z0-9_]+|CR_TRIVIALITY_[A-Z0-9_]+"
                                   r"|HIMMEL_CRITIC_[A-Z0-9_]+|CR_CLAUDE_CRITIC_(EFFORT|MAX_USD)|CFP_CLAUDE_API_LAUNCHER"
@@ -989,10 +991,24 @@ def bundle_sha256_v2(outputs):
     for n in sorted(os.listdir(outputs)):
         if not os.path.isfile(os.path.join(outputs, n)):
             continue
-        if re.match(r"^(case|real|delta)-.+\.(md|err|rc)$", n) or n in ("critics.run.json", MANIFEST):
+        if re.match(r"^(case|real|delta)-.+\.(md|err|rc)$", n) or n in ("critics.run.json", MANIFEST,
+                                                                          "admission-reruns.log"):
             h.update(n.encode() + b"\0")
             h.update(_file_sha(os.path.join(outputs, n)).encode())
     return h.hexdigest()
+
+
+def cap_refused(path):
+    """The slug of the first critic a case's stderr says the API lane's fleet admission gate refused (any
+    SKIPPED-FLEET verdict, none of which makes a call), else None. Only a panel-availability line whose reason
+    token is exactly critic-skipped and whose detail holds the gate's exact refusal text counts."""
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for line in fh.read().splitlines():
+            m = AVAIL.match(line)
+            r = REASON.search(m.group(2)) if m else None
+            if r and r.group(1) == "critic-skipped" and FLEET_GATE_REFUSAL.search(m.group(2)[r.end():]):
+                return m.group(1)
+    return None
 
 
 def model_conflict(outputs, model, tiers=None):
@@ -1612,6 +1628,8 @@ def main(argv=None):
     pm.add_argument("--window", type=int, default=DEFAULT_WINDOW)
     pm.add_argument("--ledger", help="the eval-runs ledger the verified row is read from")
     pm.add_argument("--json")
+    pcr = sub.add_parser("cap-refused")
+    pcr.add_argument("errfile", help="a case's stderr file")
     for p in (pl, ps, pm):
         p.add_argument("--fixtures", default=os.path.join(HERE, "fixtures"))
         p.add_argument("--key", default=os.path.join(HERE, "key", "seeds.json"))
@@ -1675,6 +1693,16 @@ def main(argv=None):
             print("lint: %s" % p, file=sys.stderr)
         print("review-panel lint: %d seeded, %d clean, %d problem(s)" % (n_seeded, n_clean, len(problems)))
         return 1 if problems else 0
+    if a.cmd == "cap-refused":
+        try:
+            slug = cap_refused(a.errfile)
+        except OSError as e:
+            print("score.py cap-refused: %s" % e, file=sys.stderr)
+            return 2
+        if slug is None:
+            return 1
+        print(slug)
+        return 0
     if a.cmd == "scorer-identity":
         ident = running_scorer_identity()
         if a.json:

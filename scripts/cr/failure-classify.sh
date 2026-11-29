@@ -2,7 +2,7 @@
 # scripts/cr/failure-classify.sh — single-source CR critic failure classifier
 # Exposes classify_failure <rc> [out_file] [err_file], which
 # echoes exactly ONE reason class to stdout: timeout, quota-5h, quota-long,
-# rate-limit, auth, http-4xx, http-5xx, upstream-error, malformed-output, empty-response, or
+# rate-limit, auth, http-4xx, http-5xx, upstream-error, malformed-output, empty-response, hermes-gateway-down, or
 # generic-rc-N (N = the literal rc). Also owns is_quota_exhaustion — moved
 # here from critic-panel.sh's former _is_quota_exhaustion so the
 # quota-exhaustion signature table lives in exactly ONE place; critic-panel.sh
@@ -63,6 +63,8 @@ $(cat "$_cf_err" 2>/dev/null)"
 
     _cf_broke="$(printf '%s' "$_cf_blob" | grep '^critic-first-pass.sh: claude critic BROKE (')"
     if [ -n "$_cf_broke" ]; then echo critic-broke; return 0; fi
+
+    if _cf_has '(^|^critic-first-pass\.sh: raw tail: )Error: Gateway inaccessible: [^ ]'; then echo hermes-gateway-down; return 0; fi
 
     if is_quota_exhaustion "$_cf_out" "$_cf_err"; then echo quota-5h; return 0; fi
     if _cf_has 'past 5 hours'; then echo quota-5h; return 0; fi

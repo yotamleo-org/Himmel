@@ -30,7 +30,7 @@ reg() {
 reset() { rm -rf "$M" "$S"; mkdir -p "$M" "$S"; reg; }
 
 issue() {
-    local key="$1" status="$2" type=Task parent=null labels='[]' versions='["v1"]' bb='[]' resolved=null cat kv
+    local key="$1" status="$2" type=Task parent=null labels='[]' versions='["v1"]' bb='[]' seen='{}' title='' resolved=null cat kv
     shift 2
     for kv in "$@"; do
         case "$kv" in
@@ -39,12 +39,15 @@ issue() {
             labels=*) labels="${kv#*=}" ;;
             versions=*) versions="${kv#*=}" ;;
             bb=*) bb="${kv#*=}" ;;
+            seen=*) seen="${kv#*=}" ;;
+            title=*) title="${kv#*=}" ;;
             resolved=*) resolved="\"${kv#*=}\"" ;;
         esac
     done
+    [ -n "$title" ] || title="title of $key"
     case "$status" in Done) cat=Done ;; "To Do") cat="To Do" ;; *) cat="In Progress" ;; esac
-    printf -- '---\nkey: "%s"\ntype: "%s"\nstatus: "%s"\nstatusCategory: "%s"\nlabels: %s\nfixVersions: %s\nparent: %s\nresolved: %s\nlinks:\n  blocks: []\n  blocked_by: %s\n  relates: []\n---\n\n# %s: title of %s\n' \
-        "$key" "$type" "$status" "$cat" "$labels" "$versions" "$parent" "$resolved" "$bb" "$key" "$key" > "$M/$key.md"
+    printf -- '---\nkey: "%s"\ntype: "%s"\nstatus: "%s"\nstatusCategory: "%s"\nlabels: %s\nfixVersions: %s\nparent: %s\nresolved: %s\nlinks:\n  blocks: []\n  blocked_by: %s\n  link_seen: %s\n  relates: []\n---\n\n# %s: %s\n' \
+        "$key" "$type" "$status" "$cat" "$labels" "$versions" "$parent" "$resolved" "$bb" "$seen" "$key" "$title" > "$M/$key.md"
 }
 ev() { printf '%s\n' "$1" >> "$S/status-events.jsonl"; }
 cl() { printf '%s\n' "$1" >> "$S/chain-log.jsonl"; }
@@ -217,9 +220,9 @@ check "E33: the waiting chain lists the link across other work" \
 check "E33: the held-up chain lists the same link" \
     "$(q '.chains[] | select(.id == "chain-macos") | .across[] | select(.key == "'"$KP"'-6713") | .dir + " " + .on + " " + .kind')" \
     "holds-up ${KP}-7120 file-collision"
-check "E33: chains come only from the registry" "$(q '[.chains[] | .id + ":" + .source] | join(" ")')" "chain-6000:registry chain-macos:registry"
+check "E33: the registry's chains stay, and the link to the epic outside every registry chain makes a derived one" "$(q '[.chains[] | .id + ":" + .source] | join(" ")')" "chain-6000:registry chain-macos:registry links-himmel-6000:links"
 check "E33: a Jira link across chains shows too" "$(q '[.chains[] | select(.id == "chain-macos") | .across[] | select(.kind == "jira-link") | .on] | join(" ")')" "${KP}-6000"
-issue $KP-7101 "To Do" labels='["chain-macos"]'
+issue ${KP}-7101 "To Do" labels='["chain-macos"]'
 cs
 check "E33: removing it from Jira removes it from both chains" "$(q '[.chains[].across[] | select(.kind == "jira-link")] | length')" "0"
 
@@ -302,14 +305,73 @@ check "integrity: a link whose status cannot be read is listed with the ticket t
 free_state=$(tk $KP-1 .state)
 check "integrity: an unrelated ticket still can launch" "$free_state" "can launch"
 node "$SUT" --json --registry "$tmp/registry.json" --mirror "$M" --state "$S" --now "$NOW" > "$tmp/out" 2>"$tmp/err"
-check "integrity: with no --version the walk starts from the registry's members only" \
-    "$(q '.cycles | map(join(" ")) | join(",")') $(q '.unknown | length')" "${KP}-31 ${KP}-32 0"
+check "integrity: with no --version the walk starts from the members of every chain, derived ones included" \
+    "$(q '.cycles | map(join(" ")) | sort | join(",")') $(q '.unknown | length')" "${KP}-21 ${KP}-22,${KP}-31 ${KP}-32,${KP}-41 ${KP}-42 ${KP}-43,${KP}-51 ${KP}-52,${KP}-51 ${KP}-53 0"
 reset
 reg chain-x=1
 issue $KP-1 "To Do" labels='["chain-x"]'
 issue $KP-2 "To Do" labels='["standalone"]' bb='["'"$KP"'-1"]'
 cs
 check "integrity: a clean version lists no loop and no unreadable link" "$(q '.cycles | length') $(q '.unknown | length')" "0 0"
+
+reset
+issue "$KP"-101 "To Do"
+issue "$KP"-102 "To Do" bb="[\"$KP-101\"]" seen="{\"$KP-101\":\"2026-10-15T00:00:00Z\"}"
+cs; rc=$?
+check "P5: exits 0" "$rc" 0
+check "P5: two open linked tickets in no registry chain are one chain with source links and a lower-case id" \
+    "$(q '[.chains[] | .id + ":" + .source + ":" + (.members | join(","))] | join(" ")')" "links-himmel-101:links:$KP-101,$KP-102"
+check "P5: the derived chain is named by the title of its lowest-keyed ticket" "$(q '.chains[0].name')" "title of $KP-101"
+check "P5: a link's added is its link_seen time" "$(tk "$KP"-102 '.links[0].added')" "2026-10-15T00:00:00Z"
+issue "$KP"-103 "To Do" bb="[\"$KP-102\"]"
+cs
+check "P5: a link with no link_seen time has added null" "$(tk "$KP"-103 '.links[0].added')" "null"
+check "P5: a third ticket linked to one of them joins the chain" \
+    "$(q '[.chains[] | .id + ":" + (.members | join(","))] | join(" ")')" "links-himmel-101:$KP-101,$KP-102,$KP-103"
+issue "$KP"-104 Done bb="[\"$KP-103\"]" resolved=2026-10-26T00:00:00.000+0000
+issue "$KP"-105 Done bb="[\"$KP-103\"]" resolved=2026-09-26T00:00:00.000+0000
+cs
+check "P5: a ticket completed 10 days ago stays in the chain and one completed 40 days ago does not" \
+    "$(q '.chains[0].members | join(",")')" "$KP-101,$KP-102,$KP-103,$KP-104"
+node "$SUT" --json --registry "$tmp/registry.json" --mirror "$M" --state "$S" --version v1 --now "$NOW" --done-days 5 > "$tmp/out" 2>"$tmp/err"
+check "P5: --done-days narrows the window" "$(q '.chains[0].members | join(",")')" "$KP-101,$KP-102,$KP-103"
+reset
+issue "$KP"-401 "To Do" title="$(printf 'long %.0s' $(seq 1 30))"
+issue "$KP"-402 "To Do" bb="[\"$KP-401\"]"
+cs
+check "P5: the chain name is cut to 90 characters" "$(q '.chains[0].name | length')" "90"
+reset
+reg chain-a=201,202
+issue "$KP"-201 "To Do" labels='["chain-a"]'
+issue "$KP"-202 "To Do" labels='["chain-a"]' bb="[\"$KP-201\"]"
+cs
+check "P5: a pair already in a registry chain gets no second chain" "$(q '[.chains[] | .id + ":" + .source] | join(" ")')" "chain-a:registry"
+
+reset
+merge 2026-10-20T00:00:00Z "$KP"-311 311 yes
+merge 2026-10-20T00:00:00Z "$KP"-321 321 yes
+merge 2026-10-20T00:00:00Z "$KP"-331 331 yes
+merge 2026-10-20T00:00:00Z "$KP"-341 341 yes
+cl '{"ts":"2026-11-01T00:00:00Z","change":"hold","key":"'"$KP"'-310","kind":"operator","who":"chief","reason":"later row for another member"}'
+issue "$KP"-310 "To Do"
+issue "$KP"-311 Done bb="[\"$KP-310\"]" seen="{\"$KP-310\":\"2026-10-15T00:00:00Z\"}" resolved=2026-10-20T00:00:00.000+0000
+issue "$KP"-320 "To Do"
+issue "$KP"-321 Done bb="[\"$KP-320\"]" seen="{\"$KP-320\":\"2026-10-25T00:00:00Z\"}" resolved=2026-10-20T00:00:00.000+0000
+issue "$KP"-330 "To Do"
+issue "$KP"-331 Done bb="[\"$KP-330\"]" resolved=2026-10-20T00:00:00.000+0000
+issue "$KP"-340 Done resolved=2026-10-10T00:00:00.000+0000
+issue "$KP"-341 Done bb="[\"$KP-340\"]" seen="{\"$KP-340\":\"2026-10-25T00:00:00Z\"}" resolved=2026-10-20T00:00:00.000+0000
+cs; rc=$?
+check "P5 order: exits 0" "$rc" 0
+check "P5 order: a finished member is order-checked although a chain-log row for another member is newer than its merge" \
+    "$(tk "$KP"-311 .check.result)" "out-of-order"
+check "P5 order: out-of-order reads done, out of order" "$(tk "$KP"-311 .state)" "done · out of order"
+check "P5 order: a link first seen after the merge reads link-age-unknown" "$(tk "$KP"-321 .check.result)" "link-age-unknown"
+check "P5 order: link-age-unknown reads plain done" "$(tk "$KP"-321 .state)" "done"
+check "P5 order: a link with no time reads link-age-unknown" "$(tk "$KP"-331 .check.result)" "link-age-unknown"
+check "P5 order: all blockers complete at the merge reads order-held whatever the link time" "$(tk "$KP"-341 .check.result)" "order-held"
+check "P5 order: order-held reads done, order held" "$(tk "$KP"-341 .state)" "done · order held"
+check "P5 order: every derived chain has source links" "$(q '[.chains[].source] | unique | join(",")')" "links"
 
 KH="$tmp/key-home" KC="$tmp/key-conf" KCACHE="$tmp/key-cache" K2=$KP-2
 mkdir -p "$KH/.himmel/state/jira-mirror/CONFKEY" "$KC" "$KCACHE"

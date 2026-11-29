@@ -53,8 +53,8 @@ unset HIMMEL_UNINSTALL_REAL_HOME
 SUITE_HOME="$TMP/home"
 mkdir -p "$SUITE_HOME"
 export HOME="$SUITE_HOME"
-mkdir -p "$TMP/cwd"
-cd "$TMP/cwd" || exit 1
+mkdir -p "$SUITE_HOME/cwd"
+cd "$SUITE_HOME/cwd" || exit 1
 case "$REAL_HOME" in
     "$TMP"|"$TMP"/*)
         echo "FAIL the operator's real \$HOME resolved under this suite's \$TMP — refusing to proceed"
@@ -63,7 +63,7 @@ case "$REAL_HOME" in
     *) echo "PASS the operator's real \$HOME is not under this suite's \$TMP" ;;
 esac
 
-BUNDLE="$TMP/prov/uninstall"
+BUNDLE="$SUITE_HOME/.himmel/uninstall"
 
 build_bundle() {
     mkdir -p "$BUNDLE/scripts/lib" "$BUNDLE/scripts/install" "$BUNDLE/scripts/machine-setup" "$BUNDLE/docs/setup"
@@ -90,7 +90,7 @@ else
     echo "FAIL bundle fixture incomplete"; FAILED=$((FAILED + 1))
 fi
 
-PROV_DIR="$TMP/prov"
+PROV_DIR="$SUITE_HOME/.himmel"
 export HIMMEL_PROVENANCE_DIR="$PROV_DIR"
 HOME_CANON="$(cd "$SUITE_HOME" && pwd -P)"
 mkdir -p "$PROV_DIR"
@@ -107,7 +107,7 @@ out=$(run_bundle --dry-run --skip-plugins --skip-hooks --skip-tasks)
 assert_has "(a) footprint names the clone from the ledger" "/nonexistent/himmel (not present)" "$out"
 assert_not_has "(a) footprint does not name the bundle dir" "$BUNDLE — the himmel clone" "$out"
 
-BRIDGE_ROOT="$TMP/bridge"
+BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge"
 mkdir -p "$BRIDGE_ROOT"
 bash -c 'exec -a "bun supervisor.ts" sleep 300' &
 FAKE_SUP_PID=$!
@@ -134,7 +134,7 @@ for _i in 1 2 3 4 5; do
     [ -r "/proc/$UNRELATED_PID/cmdline" ] && break
     sleep 0.2
 done
-BRIDGE_ROOT2="$TMP/bridge2"
+BRIDGE_ROOT2="$BRIDGE_ROOT"
 mkdir -p "$BRIDGE_ROOT2"
 printf '%s\n' "$UNRELATED_PID" > "$BRIDGE_ROOT2/supervisor.pid"
 out=$(BRIDGE_ROOT="$BRIDGE_ROOT2" run_bundle --yes --skip-plugins --skip-hooks --skip-tasks --skip-settings)
@@ -187,16 +187,16 @@ assert_has "(e) reports it as kept, not himmel's" "kept: not himmel's" "$out"
 
 build_bundle
 
-mkdir -p "$TMP/cwd/.claude"
-echo '{}' > "$TMP/cwd/.claude/settings.json"
-git -C "$TMP/cwd" init -q
+mkdir -p "$SUITE_HOME/cwd/.claude"
+echo '{}' > "$SUITE_HOME/cwd/.claude/settings.json"
+git -C "$SUITE_HOME/cwd" init -q
 out=$(run_bundle --yes --skip-plugins --skip-hooks --skip-tasks)
 rc=$?
 assert_rc "(f) unrelated project under a git-less bundle proceeds" 0 "$rc"
 assert_has "(f) project settings unwired, not halted" "project settings: unwired" "$out"
-rm -rf "$TMP/cwd/.git" "$TMP/cwd/.claude/settings.json"
+rm -rf "$SUITE_HOME/cwd/.git" "$SUITE_HOME/cwd/.claude/settings.json"
 
-CLONE_DIR="$TMP/recorded-clone"
+CLONE_DIR="$SUITE_HOME/recorded-clone"
 mkdir -p "$CLONE_DIR/.claude"
 git init -q "$CLONE_DIR"
 echo '{}' > "$CLONE_DIR/.claude/settings.json"
@@ -212,7 +212,7 @@ assert_has "(g) recorded clone kept, not unwired" "himmel's own checkout" "$out"
 cmp -s "$TMP/clone-before.json" "$CLONE_DIR/.claude/settings.json"; rc=$?
 assert_rc "(g) recorded clone settings unchanged" 0 "$rc"
 
-BUNDLE_NOMARKER="$TMP/prov-nomarker/uninstall"
+BUNDLE_NOMARKER="$SUITE_HOME/prov-nomarker/uninstall"
 mkdir -p "$BUNDLE_NOMARKER/scripts/lib" "$BUNDLE_NOMARKER/scripts/install" "$BUNDLE_NOMARKER/scripts/machine-setup" "$BUNDLE_NOMARKER/docs/setup"
 cp "$SRC_SCRIPTS/uninstall.sh" "$BUNDLE_NOMARKER/scripts/uninstall.sh"
 cp "$SRC_SCRIPTS/install/uninstall-manifest.tsv" "$BUNDLE_NOMARKER/scripts/install/uninstall-manifest.tsv"
@@ -226,11 +226,11 @@ cp "$SRC_SCRIPTS/machine-setup/uninstall-plugins.sh" "$BUNDLE_NOMARKER/scripts/m
 cp "$SRC_ROOT/docs/setup/settings-template.json" "$BUNDLE_NOMARKER/docs/setup/settings-template.json"
 chmod +x "$BUNDLE_NOMARKER/scripts/uninstall.sh"
 echo '{}' > "$BUNDLE_NOMARKER/bundle.json"
-PROJECT_NOMARKER="$TMP/cwd-nomarker"
+PROJECT_NOMARKER="$SUITE_HOME/cwd-nomarker"
 mkdir -p "$PROJECT_NOMARKER/.claude"
 echo '{}' > "$PROJECT_NOMARKER/.claude/settings.json"
 git init -q "$PROJECT_NOMARKER"
-PROV_DIR_NOMARKER="$TMP/prov-nomarker"
+PROV_DIR_NOMARKER="$SUITE_HOME/prov-nomarker"
 out=$( (unset HIMMEL_UNINSTALL_REPO_ROOT; cd "$PROJECT_NOMARKER" && HIMMEL_PROVENANCE_DIR="$PROV_DIR_NOMARKER" \
     bash "$BUNDLE_NOMARKER/scripts/uninstall.sh" --yes --skip-plugins --skip-hooks --skip-tasks </dev/null 2>&1) )
 rc=$?
@@ -267,54 +267,54 @@ new_unrelated_project() {
     git init -q "$p"
 }
 
-V_BASE="$TMP/versioned-i/himmel"
+V_BASE="$SUITE_HOME/versioned-i/himmel"
 V_DIR="$V_BASE/0.3.0"
 build_versioned "$V_DIR"
 echo "0.3.0" > "$V_DIR/VERSION"
 ln -s "$V_DIR" "$V_BASE/current"
-PROJECT_I="$TMP/cwd-versioned-i"
+PROJECT_I="$SUITE_HOME/cwd-versioned-i"
 new_unrelated_project "$PROJECT_I"
-PROV_I="$TMP/prov-versioned-i"
+PROV_I="$SUITE_HOME/prov-versioned-i"
 out=$( (cd "$PROJECT_I" && run_versioned "$V_DIR" "$PROV_I" --yes --skip-plugins --skip-hooks --skip-tasks) )
 rc=$?
 assert_rc "(i) versioned layout with VERSION marker resolves, exits 0" 0 "$rc"
 assert_has "(i) project settings unwired, not halted" "project settings: unwired" "$out"
 
-V_BASE_J="$TMP/versioned-j/himmel"
+V_BASE_J="$SUITE_HOME/versioned-j/himmel"
 V_DIR_J="$V_BASE_J/0.3.0"
 build_versioned "$V_DIR_J"
 echo "0.3.0" > "$V_DIR_J/VERSION"
 ln -s "$V_BASE_J/9.9.9-missing" "$V_BASE_J/current"
-PROJECT_J="$TMP/cwd-versioned-j"
+PROJECT_J="$SUITE_HOME/cwd-versioned-j"
 new_unrelated_project "$PROJECT_J"
-PROV_J="$TMP/prov-versioned-j"
+PROV_J="$SUITE_HOME/prov-versioned-j"
 out=$( (cd "$PROJECT_J" && run_versioned "$V_DIR_J" "$PROV_J" --yes --skip-plugins --skip-hooks --skip-tasks) )
 rc=$?
 assert_rc "(j) dangling current symlink halts" 2 "$rc"
 assert_has "(j) checkout identity unresolved" "checkout identity unresolved" "$out"
 
-V_BASE_K="$TMP/versioned-k/himmel"
+V_BASE_K="$SUITE_HOME/versioned-k/himmel"
 V_DIR_K="$V_BASE_K/0.3.0"
 OTHER_VER_K="$V_BASE_K/0.2.0"
 build_versioned "$V_DIR_K"
 echo "0.3.0" > "$V_DIR_K/VERSION"
 mkdir -p "$OTHER_VER_K"
 ln -s "$OTHER_VER_K" "$V_BASE_K/current"
-PROJECT_K="$TMP/cwd-versioned-k"
+PROJECT_K="$SUITE_HOME/cwd-versioned-k"
 new_unrelated_project "$PROJECT_K"
-PROV_K="$TMP/prov-versioned-k"
+PROV_K="$SUITE_HOME/prov-versioned-k"
 out=$( (cd "$PROJECT_K" && run_versioned "$V_DIR_K" "$PROV_K" --yes --skip-plugins --skip-hooks --skip-tasks) )
 rc=$?
 assert_rc "(k) current pointing at a different version halts" 2 "$rc"
 assert_has "(k) checkout identity unresolved" "checkout identity unresolved" "$out"
 
-V_BASE_L="$TMP/versioned-l/himmel"
+V_BASE_L="$SUITE_HOME/versioned-l/himmel"
 V_DIR_L="$V_BASE_L/0.3.0"
 build_versioned "$V_DIR_L"
 ln -s "$V_DIR_L" "$V_BASE_L/current"
-PROJECT_L="$TMP/cwd-versioned-l"
+PROJECT_L="$SUITE_HOME/cwd-versioned-l"
 new_unrelated_project "$PROJECT_L"
-PROV_L="$TMP/prov-versioned-l"
+PROV_L="$SUITE_HOME/prov-versioned-l"
 out=$( (cd "$PROJECT_L" && run_versioned "$V_DIR_L" "$PROV_L" --yes --skip-plugins --skip-hooks --skip-tasks) )
 rc=$?
 assert_rc "(l) missing VERSION marker halts" 2 "$rc"
@@ -326,44 +326,44 @@ build_flat_aur() {
     echo "0.3.0" > "$dir/VERSION"
 }
 
-FLAT_M="$TMP/aur-flat-m/himmel"
+FLAT_M="$SUITE_HOME/aur-flat-m/himmel"
 build_flat_aur "$FLAT_M"
 echo "aur" > "$FLAT_M/.himmel-install-kind"
-PROJECT_M="$TMP/cwd-aur-flat-m"
+PROJECT_M="$SUITE_HOME/cwd-aur-flat-m"
 new_unrelated_project "$PROJECT_M"
-PROV_M="$TMP/prov-aur-flat-m"
+PROV_M="$SUITE_HOME/prov-aur-flat-m"
 out=$( (cd "$PROJECT_M" && run_versioned "$FLAT_M" "$PROV_M" --yes --skip-plugins --skip-hooks --skip-tasks) )
 rc=$?
 assert_rc "(m) aur flat layout with both markers resolves, exits 0" 0 "$rc"
 assert_has "(m) project settings unwired, not halted" "project settings: unwired" "$out"
 
-FLAT_N="$TMP/aur-flat-n/himmel"
+FLAT_N="$SUITE_HOME/aur-flat-n/himmel"
 build_flat_aur "$FLAT_N"
-PROJECT_N="$TMP/cwd-aur-flat-n"
+PROJECT_N="$SUITE_HOME/cwd-aur-flat-n"
 new_unrelated_project "$PROJECT_N"
-PROV_N="$TMP/prov-aur-flat-n"
+PROV_N="$SUITE_HOME/prov-aur-flat-n"
 out=$( (cd "$PROJECT_N" && run_versioned "$FLAT_N" "$PROV_N" --yes --skip-plugins --skip-hooks --skip-tasks) )
 rc=$?
 assert_rc "(n) missing install-kind marker halts" 2 "$rc"
 assert_has "(n) checkout identity unresolved" "checkout identity unresolved" "$out"
 
-FLAT_O="$TMP/aur-flat-o/himmel"
+FLAT_O="$SUITE_HOME/aur-flat-o/himmel"
 build_flat_aur "$FLAT_O"
 echo "bogus" > "$FLAT_O/.himmel-install-kind"
-PROJECT_O="$TMP/cwd-aur-flat-o"
+PROJECT_O="$SUITE_HOME/cwd-aur-flat-o"
 new_unrelated_project "$PROJECT_O"
-PROV_O="$TMP/prov-aur-flat-o"
+PROV_O="$SUITE_HOME/prov-aur-flat-o"
 out=$( (cd "$PROJECT_O" && run_versioned "$FLAT_O" "$PROV_O" --yes --skip-plugins --skip-hooks --skip-tasks) )
 rc=$?
 assert_rc "(o) wrong install-kind marker value halts" 2 "$rc"
 assert_has "(o) checkout identity unresolved" "checkout identity unresolved" "$out"
 
-FLAT_P="$TMP/aur-flat-p/himmel"
+FLAT_P="$SUITE_HOME/aur-flat-p/himmel"
 build_versioned "$FLAT_P"
 echo "aur" > "$FLAT_P/.himmel-install-kind"
-PROJECT_P="$TMP/cwd-aur-flat-p"
+PROJECT_P="$SUITE_HOME/cwd-aur-flat-p"
 new_unrelated_project "$PROJECT_P"
-PROV_P="$TMP/prov-aur-flat-p"
+PROV_P="$SUITE_HOME/prov-aur-flat-p"
 out=$( (cd "$PROJECT_P" && run_versioned "$FLAT_P" "$PROV_P" --yes --skip-plugins --skip-hooks --skip-tasks) )
 rc=$?
 assert_rc "(p) missing VERSION marker halts" 2 "$rc"

@@ -187,7 +187,7 @@ break-even.
 
 ### The release judge call (parked)
 
-The release judge is parked: the door places each request with no model call, so this section describes the call only under `HIMMEL_RM_JUDGE=model`.
+The model release judge is removed: the door places each request with no model call, so nothing makes this call any more. The rest of this section records the removed judge's call.
 
 `rm-run`'s judge is not a subagent: it is a one-turn `claude -p` call in a fresh session and a fresh temp directory,
 and nothing reads back what it caches. Its environment (`liveJudgeEnv` in `scripts/jira/src/commands/release.ts`)

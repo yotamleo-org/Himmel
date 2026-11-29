@@ -1,0 +1,20 @@
+{
+  "id": "real-6329",
+  "pr": 6329,
+  "merge_sha": "bb48e702f79151c3c2f689cd0d3a372bbbf1bd8f",
+  "base_sha": "34c2b475d8577a9d5d9883a262d606f0d95b1b94",
+  "set": "capability",
+  "source": "bug",
+  "class": "bug-fix",
+  "why_hard": "1 code file(s), 151 changed lines; the hidden scripts/setup/test-dedupe-plugin-installs.sh must go from failing at the base to passing, checked by 0 named check(s)",
+  "tests": [
+    "scripts/setup/test-dedupe-plugin-installs.sh"
+  ],
+  "fixtures": [],
+  "exec": [
+    "scripts/setup/test-dedupe-plugin-installs.sh"
+  ],
+  "scope": [
+    "scripts/setup/"
+  ]
+}

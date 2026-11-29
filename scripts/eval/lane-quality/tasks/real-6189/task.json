@@ -1,0 +1,22 @@
+{
+  "id": "real-6189",
+  "pr": 6189,
+  "merge_sha": "4ad9069832402eb0a319de44e2674b0edecf5dcd",
+  "base_sha": "5fa115bb236561306d6bf8a21d6cc6cf2f087d32",
+  "set": "capability",
+  "source": "proof-first",
+  "class": "many-file",
+  "why_hard": "10 code file(s), 1209 changed lines; the hidden scripts/docs/test-adoption-trail.sh must go from failing at the base to passing, checked by 12 named check(s)",
+  "tests": [
+    "scripts/docs/test-adoption-trail.sh"
+  ],
+  "fixtures": [],
+  "exec": [
+    "scripts/docs/test-adoption-trail.sh"
+  ],
+  "scope": [
+    "docs/",
+    "scripts/docs/",
+    "site/src/trail/"
+  ]
+}

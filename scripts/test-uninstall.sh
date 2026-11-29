@@ -310,6 +310,8 @@ else
     echo "FAIL state removed though bridge could not be stopped"; FAILED=$((FAILED + 1))
 fi
 
+rm -rf "$SUITE_HOME/.claude/channels" "$SUITE_HOME/.claude/handover"
+
 seed_settings() {
   cat > "$HIMMEL_USER_SETTINGS" <<'JSON'
 {
@@ -336,7 +338,7 @@ JSON
 }
 
 seed_settings
-out=$(TELEGRAM_CHANNEL_DIR="$TMP/none1" BRIDGE_ROOT="$TMP/none1b" PATH="$HBIN" \
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" PATH="$HBIN" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "[6/8] run exits 0" 0 "$rc"
 assert_has "[6/8] banner present" "[6/8] Unwiring" "$out"
@@ -356,7 +358,7 @@ assert_rc "MCP allow preserved"     "mcp__obsidian-vault__obsidian_simple_search
 
 seed_settings
 before=$(cat "$HIMMEL_USER_SETTINGS")
-out=$(TELEGRAM_CHANNEL_DIR="$TMP/none2" BRIDGE_ROOT="$TMP/none2b" PATH="$HBIN" \
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" PATH="$HBIN" \
     bash "$CLI" --purge-state --yes --skip-settings --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "--skip-settings run exits 0" 0 "$rc"
 assert_has "--skip-settings honored" "kept (--skip-settings)" "$out"
@@ -364,13 +366,13 @@ assert_rc "--skip-settings leaves file unchanged" "$before" "$(cat "$HIMMEL_USER
 
 seed_settings
 before=$(cat "$HIMMEL_USER_SETTINGS")
-out=$(TELEGRAM_CHANNEL_DIR="$TMP/none3" BRIDGE_ROOT="$TMP/none3b" PATH="$HBIN" \
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" PATH="$HBIN" \
     bash "$CLI" --purge-state --dry-run --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "dry-run [6/8] exits 0" 0 "$rc"
 assert_has "dry-run prints [6/8] DRY" "DRY: would keep (no ledger) statusLine" "$out"
 assert_rc "dry-run leaves settings unchanged" "$before" "$(cat "$HIMMEL_USER_SETTINGS")"
 
-PROJECT="$TMP/adopted project"
+PROJECT="$SUITE_HOME/adopted project"
 mkdir -p "$PROJECT/.claude"
 seed_settings
 cp "$HIMMEL_USER_SETTINGS" "$TMP/user-before.json"
@@ -381,7 +383,7 @@ jq '.hooks.PreToolUse = [range(0;10) | {matcher:"Bash",hooks:[{type:"command",co
     "$HIMMEL_USER_SETTINGS" > "$PROJECT/.claude/settings.json"
 cp "$PROJECT/.claude/settings.json" "$TMP/project-before.json"
 project_uninstall() {
-    (cd "$PROJECT" && TELEGRAM_CHANNEL_DIR="$TMP/none-project" BRIDGE_ROOT="$TMP/none-project-bridge" PATH="$TMP/project-bin:$HBIN" \
+    (cd "$PROJECT" && TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" PATH="$TMP/project-bin:$HBIN" \
         bash "$CLI" --purge-state --skip-tasks --skip-plugins --skip-hooks "$@" </dev/null 2>&1)
 }
 out=$(project_uninstall); rc=$?
@@ -428,7 +430,7 @@ for hv in '[]' '"x"' '1'; do
     assert_rc "SC6P-NO hooks=$hv project settings byte-identical" 0 "$rc"
 done
 REAL_CLI="$CLI"
-SOURCE_FIXTURE="$TMP/source-checkout"
+SOURCE_FIXTURE="$SUITE_HOME/source-checkout"
 mkdir -p "$SOURCE_FIXTURE/scripts" "$SOURCE_FIXTURE/.claude" "$TMP/project-bin"
 cp "$CLI" "$SOURCE_FIXTURE/scripts/uninstall.sh"
 ln -s "$(dirname "$REAL_CLI")/lib" "$SOURCE_FIXTURE/scripts/lib"
@@ -446,15 +448,15 @@ assert_rc "SC6P own source checkout exits 0" 0 "$rc"
 assert_has "SC6P own source checkout kept" "himmel's own checkout" "$out"
 cmp -s "$TMP/project-before.json" "$PROJECT/.claude/settings.json"; rc=$?
 assert_rc "SC6P own tracked settings unchanged" 0 "$rc"
-git -C "$SOURCE_FIXTURE" worktree add -q --detach "$TMP/source-linked" HEAD
-PROJECT="$TMP/source-linked"
+git -C "$SOURCE_FIXTURE" worktree add -q --detach "$SUITE_HOME/source-linked" HEAD
+PROJECT="$SUITE_HOME/source-linked"
 out=$(project_uninstall --yes); rc=$?
 assert_rc "SC6P linked source checkout exits 0" 0 "$rc"
 assert_has "SC6P linked source checkout kept" "himmel's own checkout" "$out"
 cmp -s "$TMP/project-before.json" "$PROJECT/.claude/settings.json"; rc=$?
 assert_rc "SC6P linked tracked settings unchanged" 0 "$rc"
 CLI="$REAL_CLI"
-PROJECT="$TMP/adopted project"
+PROJECT="$SUITE_HOME/adopted project"
 git init -q "$PROJECT"
 cp "$TMP/project-before.json" "$PROJECT/.claude/settings.json"
 git -C "$PROJECT" add .claude/settings.json
@@ -462,24 +464,25 @@ out=$(project_uninstall --yes); rc=$?
 assert_rc "SC6P tracked adopter unwire exits 0" 0 "$rc"
 assert_has "SC6P tracked adopter unwired" "project settings: unwired" "$out"
 rm "$PROJECT/.claude/settings.json"
-ln -s "$TMP/project-before.json" "$PROJECT/.claude/settings.json"
+cp "$TMP/project-before.json" "$SUITE_HOME/symlink-dest.json"
+ln -s "$SUITE_HOME/symlink-dest.json" "$PROJECT/.claude/settings.json"
 cp "$TMP/project-before.json" "$TMP/symlink-before.json"
 out=$(project_uninstall --yes); rc=$?
 assert_rc "SC6P symlink target refused" 2 "$rc"
-cmp -s "$TMP/symlink-before.json" "$TMP/project-before.json"; rc=$?
+cmp -s "$TMP/symlink-before.json" "$SUITE_HOME/symlink-dest.json"; rc=$?
 assert_rc "SC6P symlink destination unchanged" 0 "$rc"
 seed_settings
 
-H_BIN="$TMP/h-bin"
+H_BIN="$TMP/h-home/h-bin"
 mkdir -p "$H_BIN"
 link_hermetic_tool git "$H_BIN"
-H_CHECKOUT="$TMP/h-checkout"
+H_CHECKOUT="$TMP/h-home/h-checkout"
 mkdir -p "$H_CHECKOUT/scripts"
 cp "$CLI" "$H_CHECKOUT/scripts/uninstall.sh"
 ln -s "$(dirname "$CLI")/install" "$H_CHECKOUT/scripts/install"
 ln -s "$(dirname "$CLI")/lib" "$H_CHECKOUT/scripts/lib"
 git init -q "$H_CHECKOUT"
-H_PROJECT="$TMP/h-project"
+H_PROJECT="$TMP/h-home/h-project"
 mkdir -p "$H_PROJECT"
 git init -q "$H_PROJECT"
 mkdir -p "$H_PROJECT/.git/hooks"
@@ -495,9 +498,9 @@ mkdir -p "$TMP/h-home"
 mkdir -p "$H_PROJECT/.git/hooks/himmel-payload"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$H_PROJECT/.git/hooks/himmel-payload/pre-commit-hook.sh"
 chmod 755 "$H_PROJECT/.git/hooks/himmel-payload/pre-commit-hook.sh"
-out=$(cd "$H_PROJECT" && HOME="$TMP/h-home" PATH="$H_BIN:$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/h-none-channel" BRIDGE_ROOT="$TMP/h-none-bridge" \
-    HIMMELCTL_CACHE_DIR="$TMP/h-cache" \
+out=$(cd "$H_PROJECT" && HOME="$TMP/h-home" HIMMEL_USER_SETTINGS="$TMP/h-home/user-settings.json" PATH="$H_BIN:$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$TMP/h-home/.claude/channels/telegram" BRIDGE_ROOT="$TMP/h-home/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$TMP/h-home/.claude/himmel" \
     bash "$H_CHECKOUT/scripts/uninstall.sh" --yes --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "SC6H project native-gate removal exits 0" 0 "$rc"
 assert_has "SC6H completion reported" "Uninstall complete." "$out"
@@ -510,36 +513,36 @@ assert_has "SC6H removed native payload reported" "removed native payload: $H_PR
 if [ ! -e "$H_PROJECT/.git/hooks/himmel-payload" ]; then echo "PASS SC6H payload dir removed"
 else echo "FAIL SC6H payload dir survived"; FAILED=$((FAILED + 1)); fi
 
-H_PROJECT2="$TMP/h-project2"
+H_PROJECT2="$TMP/h-home/h-project2"
 mkdir -p "$H_PROJECT2"
 git init -q "$H_PROJECT2"
 mkdir -p "$H_PROJECT2/.git/hooks"
-out=$(cd "$H_PROJECT2" && HOME="$TMP/h-home" PATH="$H_BIN:$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/h-none-channel" BRIDGE_ROOT="$TMP/h-none-bridge" \
-    HIMMELCTL_CACHE_DIR="$TMP/h-cache" \
+out=$(cd "$H_PROJECT2" && HOME="$TMP/h-home" HIMMEL_USER_SETTINGS="$TMP/h-home/user-settings.json" PATH="$H_BIN:$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$TMP/h-home/.claude/channels/telegram" BRIDGE_ROOT="$TMP/h-home/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$TMP/h-home/.claude/himmel" \
     bash "$H_CHECKOUT/scripts/uninstall.sh" --yes --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "SC6I absent-payload run exits 0" 0 "$rc"
 assert_not_has "SC6I no payload line when absent" "native payload" "$out"
 
-H_PROJECT3="$TMP/h-project3"
+H_PROJECT3="$TMP/h-home/h-project3"
 mkdir -p "$H_PROJECT3"
 git init -q "$H_PROJECT3"
 mkdir -p "$H_PROJECT3/.git/hooks/himmel-payload"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$H_PROJECT3/.git/hooks/himmel-payload/pre-commit-hook.sh"
 chmod 755 "$H_PROJECT3/.git/hooks/himmel-payload/pre-commit-hook.sh"
-out=$(cd "$H_PROJECT3" && HOME="$TMP/h-home" PATH="$H_BIN:$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/h-none-channel" BRIDGE_ROOT="$TMP/h-none-bridge" \
-    HIMMELCTL_CACHE_DIR="$TMP/h-cache" \
+out=$(cd "$H_PROJECT3" && HOME="$TMP/h-home" HIMMEL_USER_SETTINGS="$TMP/h-home/user-settings.json" PATH="$H_BIN:$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$TMP/h-home/.claude/channels/telegram" BRIDGE_ROOT="$TMP/h-home/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$TMP/h-home/.claude/himmel" \
     bash "$H_CHECKOUT/scripts/uninstall.sh" --dry-run --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "SC6I dry-run exits 0" 0 "$rc"
 assert_has "SC6I dry-run previews payload removal" "DRY: would remove native payload: $H_PROJECT3/.git/hooks/himmel-payload" "$out"
 if [ -e "$H_PROJECT3/.git/hooks/himmel-payload" ]; then echo "PASS SC6I dry-run payload dir preserved"
 else echo "FAIL SC6I dry-run payload dir removed"; FAILED=$((FAILED + 1)); fi
 
-H_PROJECT4="$TMP/h-project4"
+H_PROJECT4="$TMP/h-home/h-project4"
 mkdir -p "$H_PROJECT4"
 git init -q "$H_PROJECT4"
-H_EXTHOOKS="$TMP/h-exthooks"
+H_EXTHOOKS="$TMP/h-home/h-exthooks"
 mkdir -p "$H_EXTHOOKS/himmel-payload"
 printf 'unrelated external data, not written by adopt.sh\n' > "$H_EXTHOOKS/himmel-payload/unrelated-file.txt"
 for hook in commit-msg pre-commit pre-push; do
@@ -548,14 +551,14 @@ for hook in commit-msg pre-commit pre-push; do
     chmod 755 "$H_EXTHOOKS/$hook"
 done
 git -C "$H_PROJECT4" config core.hooksPath "$H_EXTHOOKS"
-H_BIN4="$TMP/h-bin4"
+H_BIN4="$TMP/h-home/h-bin4"
 mkdir -p "$H_BIN4"
 link_hermetic_tool git "$H_BIN4"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$H_BIN4/pre-commit"
 chmod 755 "$H_BIN4/pre-commit"
-out=$(cd "$H_PROJECT4" && HOME="$TMP/h-home" PATH="$H_BIN4:$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/h-none-channel" BRIDGE_ROOT="$TMP/h-none-bridge" \
-    HIMMELCTL_CACHE_DIR="$TMP/h-cache" \
+out=$(cd "$H_PROJECT4" && HOME="$TMP/h-home" HIMMEL_USER_SETTINGS="$TMP/h-home/user-settings.json" PATH="$H_BIN4:$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$TMP/h-home/.claude/channels/telegram" BRIDGE_ROOT="$TMP/h-home/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$TMP/h-home/.claude/himmel" \
     bash "$H_CHECKOUT/scripts/uninstall.sh" --yes --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "SC6J configured-hooksPath run exits 0" 0 "$rc"
 for hook in commit-msg pre-commit pre-push; do
@@ -567,12 +570,12 @@ assert_not_has "SC6J no payload removal line under configured hooksPath" "native
 if [ -e "$H_EXTHOOKS/himmel-payload/unrelated-file.txt" ]; then echo "PASS SC6J unrelated himmel-payload survived"
 else echo "FAIL SC6J unrelated himmel-payload was removed"; FAILED=$((FAILED + 1)); fi
 
-H_BIN5="$TMP/h-bin5"
+H_BIN5="$TMP/h-home/h-bin5"
 mkdir -p "$H_BIN5"
 link_hermetic_tool git "$H_BIN5"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$H_BIN5/pre-commit"
 chmod 755 "$H_BIN5/pre-commit"
-H_NONGIT="$TMP/h-nongit"
+H_NONGIT="$TMP/h-home/h-nongit"
 mkdir -p "$H_NONGIT"
 _h_ambient=""; _h_d="$H_NONGIT"
 while [ "$_h_d" != "/" ] && [ "$_h_d" != "." ]; do
@@ -582,9 +585,9 @@ done
 if [ -n "$_h_ambient" ]; then
     fail "SC6K needs no .git above $H_NONGIT but found $_h_ambient (a stray, e.g. an empty /tmp/.git): rmdir it when no suite is running"
 else
-out=$(HOME="$TMP/h-home" PATH="$H_BIN5:$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/h-none-channel5" BRIDGE_ROOT="$TMP/h-none-bridge5" \
-    HIMMELCTL_CACHE_DIR="$TMP/h-cache5" HIMMEL_UNINSTALL_REPO_ROOT="$H_NONGIT" \
+out=$(mkdir -p "$TMP/h-home/cwd" && cd "$TMP/h-home/cwd" && HOME="$TMP/h-home" HIMMEL_USER_SETTINGS="$TMP/h-home/user-settings.json" PATH="$H_BIN5:$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$TMP/h-home/.claude/channels/telegram" BRIDGE_ROOT="$TMP/h-home/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$TMP/h-home/.claude/himmel" HIMMEL_UNINSTALL_REPO_ROOT="$H_NONGIT" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "SC6K non-git HOOKS_REPO_ROOT exits 0" 0 "$rc"
 assert_has "SC6K skip line names the non-git work tree" \
@@ -594,12 +597,12 @@ assert_has "SC6K step 6 still ran" "kept (--skip-settings)." "$out"
 assert_has "SC6K completion reported" "Uninstall complete." "$out"
 fi
 
-H_DUBIOUS="$TMP/h-dubious"
+H_DUBIOUS="$TMP/h-home/h-dubious"
 mkdir -p "$H_DUBIOUS"
 printf 'gitdir: %s/nonexistent-gitdir\n' "$TMP" > "$H_DUBIOUS/.git"
-out=$(HOME="$TMP/h-home" PATH="$H_BIN5:$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/h-none-channel6" BRIDGE_ROOT="$TMP/h-none-bridge6" \
-    HIMMELCTL_CACHE_DIR="$TMP/h-cache6" HIMMEL_UNINSTALL_REPO_ROOT="$H_DUBIOUS" \
+out=$(mkdir -p "$TMP/h-home/cwd" && cd "$TMP/h-home/cwd" && HOME="$TMP/h-home" HIMMEL_USER_SETTINGS="$TMP/h-home/user-settings.json" PATH="$H_BIN5:$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$TMP/h-home/.claude/channels/telegram" BRIDGE_ROOT="$TMP/h-home/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$TMP/h-home/.claude/himmel" HIMMEL_UNINSTALL_REPO_ROOT="$H_DUBIOUS" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "SC6L dubious-ownership HOOKS_REPO_ROOT exits 2" 2 "$rc"
 assert_has "SC6L error names the hooks-repo git status as unresolved" \
@@ -611,12 +614,12 @@ assert_not_has "SC6L does not take the non-git clean-skip line" \
 assert_has "SC6L later step 6 halted as a consequence" \
     "[6/8] settings unwire: skipped — halted after an earlier failure" "$out"
 
-H_CORRUPT="$TMP/h-corrupt"
+H_CORRUPT="$TMP/h-home/h-corrupt"
 mkdir -p "$H_CORRUPT/.git/hooks"
 printf '#!/bin/sh\n' > "$H_CORRUPT/.git/hooks/pre-commit"
-out=$(HOME="$TMP/h-home" PATH="$H_BIN5:$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/h-none-channel7" BRIDGE_ROOT="$TMP/h-none-bridge7" \
-    HIMMELCTL_CACHE_DIR="$TMP/h-cache7" HIMMEL_UNINSTALL_REPO_ROOT="$H_CORRUPT" \
+out=$(mkdir -p "$TMP/h-home/cwd" && cd "$TMP/h-home/cwd" && HOME="$TMP/h-home" HIMMEL_USER_SETTINGS="$TMP/h-home/user-settings.json" PATH="$H_BIN5:$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$TMP/h-home/.claude/channels/telegram" BRIDGE_ROOT="$TMP/h-home/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$TMP/h-home/.claude/himmel" HIMMEL_UNINSTALL_REPO_ROOT="$H_CORRUPT" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "SC6M corrupted-.git HOOKS_REPO_ROOT exits 2" 2 "$rc"
 assert_has "SC6M error names the hooks-repo git status as unresolved" \
@@ -626,12 +629,12 @@ assert_not_has "SC6M does not take the non-git clean-skip line" \
 assert_has "SC6M later step 6 halted as a consequence" \
     "[6/8] settings unwire: skipped — halted after an earlier failure" "$out"
 
-H_SUBDIR_PARENT="$TMP/h-subdir-parent"
+H_SUBDIR_PARENT="$TMP/h-home/h-subdir-parent"
 mkdir -p "$H_SUBDIR_PARENT/sub/dir"
 printf 'gitdir: %s/nonexistent-gitdir\n' "$TMP" > "$H_SUBDIR_PARENT/.git"
-out=$(HOME="$TMP/h-home" PATH="$H_BIN5:$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/h-none-channel8" BRIDGE_ROOT="$TMP/h-none-bridge8" \
-    HIMMELCTL_CACHE_DIR="$TMP/h-cache8" HIMMEL_UNINSTALL_REPO_ROOT="$H_SUBDIR_PARENT/sub/dir" \
+out=$(mkdir -p "$TMP/h-home/cwd" && cd "$TMP/h-home/cwd" && HOME="$TMP/h-home" HIMMEL_USER_SETTINGS="$TMP/h-home/user-settings.json" PATH="$H_BIN5:$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$TMP/h-home/.claude/channels/telegram" BRIDGE_ROOT="$TMP/h-home/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$TMP/h-home/.claude/himmel" HIMMEL_UNINSTALL_REPO_ROOT="$H_SUBDIR_PARENT/sub/dir" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "SC6N dubious-ownership subdirectory HOOKS_REPO_ROOT exits 2" 2 "$rc"
 assert_has "SC6N error names the hooks-repo git status as unresolved" \
@@ -641,12 +644,12 @@ assert_not_has "SC6N does not take the non-git clean-skip line" \
 assert_has "SC6N later step 6 halted as a consequence" \
     "[6/8] settings unwire: skipped — halted after an earlier failure" "$out"
 
-H_RELROOT="$TMP/h-relroot"
+H_RELROOT="$TMP/h-home/h-relroot"
 mkdir -p "$H_RELROOT/mid/leaf"
 printf 'gitdir: %s/nonexistent-gitdir\n' "$TMP" > "$H_RELROOT/.git"
-out=$(cd "$H_RELROOT/mid" && HOME="$TMP/h-home" PATH="$H_BIN5:$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/h-none-channel9" BRIDGE_ROOT="$TMP/h-none-bridge9" \
-    HIMMELCTL_CACHE_DIR="$TMP/h-cache9" HIMMEL_UNINSTALL_REPO_ROOT="leaf" \
+out=$(cd "$H_RELROOT/mid" && HOME="$TMP/h-home" HIMMEL_USER_SETTINGS="$TMP/h-home/user-settings.json" PATH="$H_BIN5:$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$TMP/h-home/.claude/channels/telegram" BRIDGE_ROOT="$TMP/h-home/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$TMP/h-home/.claude/himmel" HIMMEL_UNINSTALL_REPO_ROOT="leaf" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "SC6O relative HOOKS_REPO_ROOT refused up front" 3 "$rc"
 assert_has "SC6O refusal names the relative target" \
@@ -654,12 +657,12 @@ assert_has "SC6O refusal names the relative target" \
 assert_not_has "SC6O does not take the non-git clean-skip line (textual fixed point missed the real ancestor)" \
     "is not a git work tree — no repo-local hooks to remove" "$out"
 
-H_DANGLING="$TMP/h-dangling"
+H_DANGLING="$TMP/h-home/h-dangling"
 mkdir -p "$H_DANGLING"
 ln -s "$TMP/nonexistent-target" "$H_DANGLING/.git"
-out=$(HOME="$TMP/h-home" PATH="$H_BIN5:$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/h-none-channel11" BRIDGE_ROOT="$TMP/h-none-bridge11" \
-    HIMMELCTL_CACHE_DIR="$TMP/h-cache11" HIMMEL_UNINSTALL_REPO_ROOT="$H_DANGLING" \
+out=$(mkdir -p "$TMP/h-home/cwd" && cd "$TMP/h-home/cwd" && HOME="$TMP/h-home" HIMMEL_USER_SETTINGS="$TMP/h-home/user-settings.json" PATH="$H_BIN5:$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$TMP/h-home/.claude/channels/telegram" BRIDGE_ROOT="$TMP/h-home/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$TMP/h-home/.claude/himmel" HIMMEL_UNINSTALL_REPO_ROOT="$H_DANGLING" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "SC6Q dangling .git symlink refused up front" 3 "$rc"
 assert_has "SC6Q refusal names the dangling symlink" \
@@ -673,12 +676,12 @@ assert_not_has "SC6Q no step ran" "[2/8]" "$out"
 if [ "$(id -u)" -eq 0 ]; then
     echo "SKIP SC6R inaccessible ancestor: running as root, chmod cannot deny access"
 else
-    H_UNREAD_ROOT="$TMP/h-unread-root"
+    H_UNREAD_ROOT="$TMP/h-home/h-unread-root"
     mkdir -p "$H_UNREAD_ROOT/blocked/leaf"
     chmod 100 "$H_UNREAD_ROOT/blocked"
-    out=$(HOME="$TMP/h-home" PATH="$H_BIN5:$HBIN" \
-        TELEGRAM_CHANNEL_DIR="$TMP/h-none-channel12" BRIDGE_ROOT="$TMP/h-none-bridge12" \
-        HIMMELCTL_CACHE_DIR="$TMP/h-cache12" HIMMEL_UNINSTALL_REPO_ROOT="$H_UNREAD_ROOT/blocked/leaf" \
+    out=$(mkdir -p "$TMP/h-home/cwd" && cd "$TMP/h-home/cwd" && HOME="$TMP/h-home" HIMMEL_USER_SETTINGS="$TMP/h-home/user-settings.json" PATH="$H_BIN5:$HBIN" \
+        TELEGRAM_CHANNEL_DIR="$TMP/h-home/.claude/channels/telegram" BRIDGE_ROOT="$TMP/h-home/.claude/handover/bridge" \
+        HIMMELCTL_CACHE_DIR="$TMP/h-home/.claude/himmel" HIMMEL_UNINSTALL_REPO_ROOT="$H_UNREAD_ROOT/blocked/leaf" \
         bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1); rc=$?
     chmod 0755 "$H_UNREAD_ROOT/blocked"
     assert_rc "SC6R inaccessible ancestor exits 2" 2 "$rc"
@@ -703,9 +706,9 @@ SEED_HOME="$FAKE_HOME" seed_plugin_ledger "" ""
 EMPTY_HOME="$TMP/emptyhome"
 mkdir -p "$EMPTY_HOME"
 
-out=$(HOME="$FAKE_HOME" PATH="$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/none7" BRIDGE_ROOT="$TMP/none7b" \
-    HIMMELCTL_CACHE_DIR="$TMP/none7c" \
+out=$(mkdir -p "$FAKE_HOME/cwd" && cd "$FAKE_HOME/cwd" && HOME="$FAKE_HOME" HIMMEL_USER_SETTINGS="$FAKE_HOME/user-settings.json" PATH="$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$FAKE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$FAKE_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$FAKE_HOME/.claude/himmel" \
     bash "$CLI" --purge-state --dry-run --skip-tasks </dev/null 2>&1); rc=$?
 assert_rc "off-PATH tools resolved: exits 0" 0 "$rc"
 assert_not_has "claude not reported missing" "claude CLI not on PATH" "$out"
@@ -715,9 +718,9 @@ assert_has "step 5 runs the resolved pre-commit" \
     "DRY: $FAKE_HOME/.local/bin/pre-commit uninstall" "$out"
 assert_has "completion reported when nothing was skipped" "Uninstall complete." "$out"
 
-out=$(HOME="$EMPTY_HOME" PATH="$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/none8" BRIDGE_ROOT="$TMP/none8b" \
-    HIMMELCTL_CACHE_DIR="$TMP/none8c" \
+out=$(mkdir -p "$EMPTY_HOME/cwd" && cd "$EMPTY_HOME/cwd" && HOME="$EMPTY_HOME" HIMMEL_USER_SETTINGS="$EMPTY_HOME/user-settings.json" PATH="$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$EMPTY_HOME/.claude/channels/telegram" BRIDGE_ROOT="$EMPTY_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$EMPTY_HOME/.claude/himmel" \
     bash "$CLI" --purge-state --dry-run --skip-tasks </dev/null 2>&1); rc=$?
 assert_rc "unresolvable tools exit 2" 2 "$rc"
 assert_not_has "no false completion claim" "Uninstall complete." "$out"
@@ -727,9 +730,9 @@ assert_has "skipped hook step named" "[5/8] git hooks" "$out"
 assert_has "search locations printed" "looked in:" "$out"
 assert_has "a known install location is named" ".local/bin/claude" "$out"
 
-out=$(HOME="$EMPTY_HOME" PATH="$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/none9" BRIDGE_ROOT="$TMP/none9b" \
-    HIMMELCTL_CACHE_DIR="$TMP/none9c" \
+out=$(mkdir -p "$EMPTY_HOME/cwd" && cd "$EMPTY_HOME/cwd" && HOME="$EMPTY_HOME" HIMMEL_USER_SETTINGS="$EMPTY_HOME/user-settings.json" PATH="$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$EMPTY_HOME/.claude/channels/telegram" BRIDGE_ROOT="$EMPTY_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$EMPTY_HOME/.claude/himmel" \
     bash "$CLI" --purge-state --dry-run --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "explicit --skip-plugins/--skip-hooks exits 0" 0 "$rc"
 assert_has "explicit skip still completes" "Uninstall complete." "$out"
@@ -739,9 +742,9 @@ mkdir -p "$FAILHOME/.local/bin"
 printf '#!/usr/bin/env bash\necho "STUB claude (failing) $*"\nexit 1\n' > "$FAILHOME/.local/bin/claude"
 chmod +x "$FAILHOME/.local/bin/claude"
 SEED_HOME="$FAILHOME" seed_plugin_ledger "test-plugin@himmel" ""
-out=$(HOME="$FAILHOME" PATH="$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/none10" BRIDGE_ROOT="$TMP/none10b" \
-    HIMMELCTL_CACHE_DIR="$TMP/none10c" \
+out=$(mkdir -p "$FAILHOME/cwd" && cd "$FAILHOME/cwd" && HOME="$FAILHOME" HIMMEL_USER_SETTINGS="$FAILHOME/user-settings.json" PATH="$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$FAILHOME/.claude/channels/telegram" BRIDGE_ROOT="$FAILHOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$FAILHOME/.claude/himmel" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "failing claude stub exits 2" 2 "$rc"
 assert_not_has "no false completion claim (failing plugins)" "Uninstall complete." "$out"
@@ -753,9 +756,9 @@ FAILHOME2="$TMP/failhome2"
 mkdir -p "$FAILHOME2/.local/bin"
 printf '#!/usr/bin/env bash\necho "STUB pre-commit (failing) $*"\nexit 1\n' > "$FAILHOME2/.local/bin/pre-commit"
 chmod +x "$FAILHOME2/.local/bin/pre-commit"
-out=$(HOME="$FAILHOME2" PATH="$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/none11" BRIDGE_ROOT="$TMP/none11b" \
-    HIMMELCTL_CACHE_DIR="$TMP/none11c" \
+out=$(mkdir -p "$FAILHOME2/cwd" && cd "$FAILHOME2/cwd" && HOME="$FAILHOME2" HIMMEL_USER_SETTINGS="$FAILHOME2/user-settings.json" PATH="$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$FAILHOME2/.claude/channels/telegram" BRIDGE_ROOT="$FAILHOME2/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$FAILHOME2/.claude/himmel" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "failing pre-commit stub exits 2" 2 "$rc"
 assert_not_has "no false completion claim (failing hooks)" "Uninstall complete." "$out"
@@ -764,7 +767,7 @@ assert_has "step 5 named incomplete" "[5/8] git hooks" "$out"
 assert_has "pre-commit uninstall WARN still present" "pre-commit uninstall pre-commit (default) failed" "$out"
 
 mk_cache() {
-    CACHE="$TMP/himmel-cache"
+    CACHE="$SUITE_HOME/.claude/himmel"
     rm -rf "$CACHE"
     mkdir -p "$CACHE"
     printf '{"profile":"starter"}\n' > "$CACHE/install-profile.json"
@@ -772,7 +775,7 @@ mk_cache() {
 }
 
 mk_cache
-out=$(TELEGRAM_CHANNEL_DIR="$TMP/none10" BRIDGE_ROOT="$TMP/none10b" \
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$CACHE" PATH="$HBIN" \
     bash "$CLI" --purge-state --dry-run --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "cache dry-run exits 0" 0 "$rc"
@@ -785,7 +788,7 @@ else
 fi
 
 mk_cache
-out=$(TELEGRAM_CHANNEL_DIR="$TMP/none11" BRIDGE_ROOT="$TMP/none11b" \
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$CACHE" PATH="$HBIN" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "cache removal run exits 0" 0 "$rc"
@@ -811,7 +814,7 @@ for f in himmel-update-check-last himmel-update-check-first himmel-latest-releas
     if [ -f "$CACHE/$f" ]; then echo "PASS the update-check hook wrote $f into the himmelctl cache dir"
     else echo "FAIL the update-check hook did not write $f into \$HIMMELCTL_CACHE_DIR"; FAILED=$((FAILED + 1)); fi
 done
-out=$(TELEGRAM_CHANNEL_DIR="$TMP/none11c" BRIDGE_ROOT="$TMP/none11d" \
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$CACHE" PATH="$HBIN" \
     bash "$CLI" --purge-state --dry-run --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "update-check state dry-run exits 0" 0 "$rc"
@@ -820,7 +823,7 @@ assert_has "dry-run names the throttle stamp" "contains: $CACHE/himmel-update-ch
 assert_has "dry-run names the failure reason" "contains: $CACHE/himmel-latest-release.fail" "$out"
 if [ -f "$CACHE/himmel-update-check-first" ]; then echo "PASS dry-run left the update-check state in place"
 else echo "FAIL dry-run removed the update-check state"; FAILED=$((FAILED + 1)); fi
-out=$(TELEGRAM_CHANNEL_DIR="$TMP/none11e" BRIDGE_ROOT="$TMP/none11f" \
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$CACHE" PATH="$HBIN" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "update-check state removal run exits 0" 0 "$rc"
@@ -868,14 +871,14 @@ else echo "PASS a worker-session HEADED_ARM_REPO did not reach the launcher (no 
 rm -rf "$SUITE_HOME/.himmel"
 if [ -f "$CACHE/launch-logs/ACME-3270-u1.log" ]; then echo "PASS the launcher wrote its launch record into the himmelctl cache dir"
 else echo "FAIL the launcher did not write launch-logs/ACME-3270-u1.log into \$HIMMELCTL_CACHE_DIR"; FAILED=$((FAILED + 1)); fi
-out=$(TELEGRAM_CHANNEL_DIR="$TMP/none11g" BRIDGE_ROOT="$TMP/none11h" \
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$CACHE" PATH="$HBIN" \
     bash "$CLI" --purge-state --dry-run --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "launch-record dry-run exits 0" 0 "$rc"
 assert_has "dry-run names the launch-record dir with its count" "contains: $CACHE/launch-logs/ (1 launch record(s), *.log)" "$out"
 if [ -f "$CACHE/launch-logs/ACME-3270-u1.log" ]; then echo "PASS dry-run left the launch record in place"
 else echo "FAIL dry-run removed the launch record"; FAILED=$((FAILED + 1)); fi
-out=$(TELEGRAM_CHANNEL_DIR="$TMP/none11i" BRIDGE_ROOT="$TMP/none11j" \
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$CACHE" PATH="$HBIN" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "launch-record removal run exits 0" 0 "$rc"
@@ -885,13 +888,13 @@ else
     echo "PASS the launch record was removed with the cache"
 fi
 
-out=$(TELEGRAM_CHANNEL_DIR="$TMP/none12" BRIDGE_ROOT="$TMP/none12b" \
-    HIMMELCTL_CACHE_DIR="$TMP/no-such-cache" PATH="$HBIN" \
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$SUITE_HOME/.claude/himmel" PATH="$HBIN" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "absent cache exits 0" 0 "$rc"
-assert_has "absent cache reported, not removed" "absent, skipping: $TMP/no-such-cache" "$out"
+assert_has "absent cache reported, not removed" "absent, skipping: $SUITE_HOME/.claude/himmel" "$out"
 
-out=$(HOME="$FAKE_HOME" TELEGRAM_CHANNEL_DIR="$TMP/none13" BRIDGE_ROOT="$TMP/none13b" \
+out=$(mkdir -p "$FAKE_HOME/cwd" && cd "$FAKE_HOME/cwd" && HOME="$FAKE_HOME" HIMMEL_USER_SETTINGS="$FAKE_HOME/user-settings.json" TELEGRAM_CHANNEL_DIR="$FAKE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$FAKE_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$FAKE_HOME" PATH="$HBIN" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_has "suspicious cache path refused" "refusing to remove suspicious path" "$out"
@@ -901,7 +904,7 @@ else
     echo "FAIL suspicious cache path removed \$HOME contents"; FAILED=$((FAILED + 1))
 fi
 
-out=$(HOME="$FAKE_HOME" TELEGRAM_CHANNEL_DIR="$TMP/none14" BRIDGE_ROOT="$TMP/none14b" \
+out=$(mkdir -p "$FAKE_HOME/cwd" && cd "$FAKE_HOME/cwd" && HOME="$FAKE_HOME" HIMMEL_USER_SETTINGS="$FAKE_HOME/user-settings.json" TELEGRAM_CHANNEL_DIR="$FAKE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$FAKE_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$FAKE_HOME/." PATH="$HBIN" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_has "\$HOME/. alias refused" "is spelled with a . or .. segment" "$out"
@@ -916,7 +919,7 @@ assert_not_has "refused cache path claims no completion" "Uninstall complete." "
 _drive_n=0
 for _drive_spelling in 'C:/' "C:\\" 'D:/'; do
     _drive_n=$((_drive_n + 1))
-    out=$(TELEGRAM_CHANNEL_DIR="$TMP/nonedr${_drive_n}" BRIDGE_ROOT="$TMP/nonedr${_drive_n}b" \
+    out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
         HIMMELCTL_CACHE_DIR="$_drive_spelling" PATH="$HBIN" \
         bash "$CLI" --purge-state --dry-run --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
     assert_has "drive root '$_drive_spelling' refused as suspicious" "refusing to remove suspicious path" "$out"
@@ -928,7 +931,7 @@ if [ -d "/c" ]; then
     _drive_n=0
     for _drive_spelling in '/c' '/c/'; do
         _drive_n=$((_drive_n + 1))
-        out=$(TELEGRAM_CHANNEL_DIR="$TMP/nonedrr${_drive_n}" BRIDGE_ROOT="$TMP/nonedrr${_drive_n}b" \
+        out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
             HIMMELCTL_CACHE_DIR="$_drive_spelling" PATH="$HBIN" \
             bash "$CLI" --purge-state --dry-run --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
         assert_has "resolved drive root '$_drive_spelling' refused as suspicious" "refusing to remove suspicious path" "$out"
@@ -939,17 +942,18 @@ else
     echo "SKIP resolved drive-root cases (/c, /c/) — no /c mount on this platform"
 fi
 
-_deep_cache="$TMP/drive-control-cache"
+_deep_cache="$SUITE_HOME/.claude/himmel"
 mkdir -p "$_deep_cache"
-out=$(TELEGRAM_CHANNEL_DIR="$TMP/nonedc" BRIDGE_ROOT="$TMP/nonedcb" \
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$_deep_cache" PATH="$HBIN" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_not_has "deep cache path is NOT refused as suspicious" "refusing to remove suspicious path" "$out"
 assert_rc "deep cache path completes normally" 0 "$rc"
 
-CACHE_FILE="$TMP/himmel-cache-file"
+CACHE_FILE="$SUITE_HOME/.claude/himmel"
+mkdir -p "$SUITE_HOME/.claude"
 printf '{"profile":"starter"}\n' > "$CACHE_FILE"
-out=$(TELEGRAM_CHANNEL_DIR="$TMP/none15" BRIDGE_ROOT="$TMP/none15b" \
+out=$(TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$CACHE_FILE" PATH="$HBIN" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
 assert_rc "cache path that is a FILE exits 0" 0 "$rc"
@@ -960,24 +964,53 @@ else
     echo "PASS a file at the cache path is removed"
 fi
 
-CACHE_DANGLING="$TMP/himmel-cache-dangling"
-ln -sf "$TMP/himmel-cache-nonexistent-target" "$CACHE_DANGLING"
-out=$(TELEGRAM_CHANNEL_DIR="$TMP/none16" BRIDGE_ROOT="$TMP/none16b" \
+RH_REAL="$TMP/rh-real-home"
+mkdir -p "$RH_REAL"
+CACHE_DANGLING="$RH_REAL/himmel-cache-dangling"
+ln -sf "$RH_REAL/himmel-cache-nonexistent-target" "$CACHE_DANGLING"
+out=$(HIMMEL_UNINSTALL_TEST_REAL_HOME="$RH_REAL" \
+    TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$CACHE_DANGLING" PATH="$HBIN" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
-assert_rc "dangling symlink cache path exits 0" 0 "$rc"
-assert_not_has "a dangling symlink is not reported absent" "absent, skipping: $CACHE_DANGLING" "$out"
-assert_has "dangling symlink cache removal reported" "removed symlink (link only): $CACHE_DANGLING" "$out"
+assert_rc "dangling symlink cache path inside the real home, outside HOME: exits 3" 3 "$rc"
+assert_has "dangling symlink cache path refused by real-home check (c)" "real-home check (c)" "$out"
 if [ -L "$CACHE_DANGLING" ]; then
-    echo "FAIL dangling symlink at the cache path survived uninstall"; FAILED=$((FAILED + 1))
+    echo "PASS refused dangling symlink at the cache path is left in place"
 else
-    echo "PASS dangling symlink at the cache path is removed"
+    echo "FAIL refused dangling symlink at the cache path was removed"; FAILED=$((FAILED + 1))
+fi
+
+RH_CACHE="$RH_REAL/himmel-cache"
+mkdir -p "$RH_CACHE"
+printf '{"profile":"starter"}\n' > "$RH_CACHE/install-profile.json"
+out=$(HIMMEL_UNINSTALL_TEST_REAL_HOME="$RH_REAL" \
+    TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$RH_CACHE" PATH="$HBIN" \
+    bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
+assert_rc "check (c): cache inside the real home, outside HOME, exits 3" 3 "$rc"
+assert_has "check (c): cache inside the real home, outside HOME, is refused" "real-home check (c): himmelctl-cache target $RH_CACHE" "$out"
+if [ -f "$RH_CACHE/install-profile.json" ]; then
+    echo "PASS check (c) refusal removed nothing"
+else
+    echo "FAIL check (c) refusal still removed the cache"; FAILED=$((FAILED + 1))
+fi
+mk_cache
+out=$(HIMMEL_UNINSTALL_TEST_REAL_HOME="$RH_REAL" \
+    TELEGRAM_CHANNEL_DIR="$SUITE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SUITE_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$CACHE" PATH="$HBIN" \
+    bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1); rc=$?
+assert_rc "check (c) positive control: cache under HOME exits 0" 0 "$rc"
+assert_not_has "check (c) positive control is not refused" "real-home check (c)" "$out"
+if [ -e "$CACHE" ]; then
+    echo "FAIL check (c) positive control left the cache behind"; FAILED=$((FAILED + 1))
+else
+    echo "PASS check (c) positive control removed the cache under HOME"
 fi
 
 FENCE_HOME="$TMP/fencehome"
-FENCE_CHANNEL="$TMP/fence-channel"
-FENCE_BRIDGE="$TMP/fence-bridge"
-FENCE_CACHE="$TMP/fence-cache"
+FENCE_CHANNEL="$FENCE_HOME/.claude/channels/telegram"
+FENCE_BRIDGE="$FENCE_HOME/.claude/handover/bridge"
+FENCE_CACHE="$FENCE_HOME/.claude/himmel"
 mk_fence() {
     rm -rf "$FENCE_HOME" "$FENCE_CHANNEL" "$FENCE_BRIDGE" "$FENCE_CACHE"
     mkdir -p "$FENCE_HOME/.claude" "$FENCE_CHANNEL" "$FENCE_BRIDGE" "$FENCE_CACHE"
@@ -988,7 +1021,7 @@ mk_fence() {
 }
 
 mk_fence
-out=$(HOME="$FENCE_HOME" PATH="$HBIN" \
+out=$(mkdir -p "$FENCE_HOME/cwd" && cd "$FENCE_HOME/cwd" && HOME="$FENCE_HOME" HIMMEL_USER_SETTINGS="$FENCE_HOME/user-settings.json" PATH="$HBIN" \
     TELEGRAM_CHANNEL_DIR="$FENCE_CHANNEL" BRIDGE_ROOT="$FENCE_BRIDGE" \
     HIMMELCTL_CACHE_DIR="$FENCE_CACHE" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
@@ -1003,7 +1036,7 @@ else
     echo "FAIL fence run removed fixture state despite refusing"; FAILED=$((FAILED + 1))
 fi
 
-out=$(HOME="$FENCE_HOME" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
+out=$(mkdir -p "$FENCE_HOME/cwd" && cd "$FENCE_HOME/cwd" && HOME="$FENCE_HOME" HIMMEL_USER_SETTINGS="$FENCE_HOME/user-settings.json" PATH="$HBIN" HIMMEL_UNINSTALL_REAL_HOME=1 \
     TELEGRAM_CHANNEL_DIR="$FENCE_CHANNEL" BRIDGE_ROOT="$FENCE_BRIDGE" \
     HIMMELCTL_CACHE_DIR="$FENCE_CACHE" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
@@ -1015,7 +1048,7 @@ else
 fi
 
 mk_fence
-out=$(HOME="$FENCE_HOME" PATH="$HBIN" \
+out=$(mkdir -p "$FENCE_HOME/cwd" && cd "$FENCE_HOME/cwd" && HOME="$FENCE_HOME" HIMMEL_USER_SETTINGS="$FENCE_HOME/user-settings.json" PATH="$HBIN" \
     TELEGRAM_CHANNEL_DIR="$FENCE_CHANNEL" BRIDGE_ROOT="$FENCE_BRIDGE" \
     HIMMELCTL_CACHE_DIR="$FENCE_CACHE" \
     bash "$CLI" --purge-state --dry-run --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
@@ -1030,18 +1063,18 @@ fi
 FENCE_SSH_HOME="$TMP/fencehome-ssh"
 mkdir -p "$FENCE_SSH_HOME/.ssh"
 printf 'PRIVATE KEY\n' > "$FENCE_SSH_HOME/.ssh/id_ed25519"
-out=$(HOME="$FENCE_SSH_HOME" PATH="$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/fence-ssh-channel" BRIDGE_ROOT="$TMP/fence-ssh-bridge" \
-    HIMMELCTL_CACHE_DIR="$TMP/fence-ssh-cache" \
+out=$(mkdir -p "$FENCE_SSH_HOME/cwd" && cd "$FENCE_SSH_HOME/cwd" && HOME="$FENCE_SSH_HOME" HIMMEL_USER_SETTINGS="$FENCE_SSH_HOME/user-settings.json" PATH="$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$FENCE_SSH_HOME/.claude/channels/telegram" BRIDGE_ROOT="$FENCE_SSH_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$FENCE_SSH_HOME/.claude/himmel" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "an ssh private key alone fences a wet run" 3 "$rc"
 assert_has "fence names the ssh key marker" "id_ed25519" "$out"
 
 FENCE_CODEX_HOME="$TMP/fencehome-codex"
 mkdir -p "$FENCE_CODEX_HOME/.codex"
-out=$(HOME="$FENCE_CODEX_HOME" PATH="$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/fence-codex-channel" BRIDGE_ROOT="$TMP/fence-codex-bridge" \
-    HIMMELCTL_CACHE_DIR="$TMP/fence-codex-cache" \
+out=$(mkdir -p "$FENCE_CODEX_HOME/cwd" && cd "$FENCE_CODEX_HOME/cwd" && HOME="$FENCE_CODEX_HOME" HIMMEL_USER_SETTINGS="$FENCE_CODEX_HOME/user-settings.json" PATH="$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$FENCE_CODEX_HOME/.claude/channels/telegram" BRIDGE_ROOT="$FENCE_CODEX_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$FENCE_CODEX_HOME/.claude/himmel" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "a Codex-only profile (~/.codex alone) fences a wet run" 3 "$rc"
 assert_has "fence names the .codex marker" "refusing a wet uninstall — found $FENCE_CODEX_HOME/.codex" "$out"
@@ -1053,8 +1086,8 @@ printf '{"profile":"starter"}\n' > "$PHOME/.claude/himmel/install-profile.json"
 _pn=0
 for _ptarget in "$PHOME" "$PHOME/.claude" "/" "$PHOME/.ssh"; do
     _pn=$((_pn + 1))
-    out=$(HOME="$PHOME" PATH="$HBIN" \
-        TELEGRAM_CHANNEL_DIR="$TMP/protected-none${_pn}" BRIDGE_ROOT="$TMP/protected-none${_pn}b" \
+    out=$(mkdir -p "$PHOME/cwd" && cd "$PHOME/cwd" && HOME="$PHOME" HIMMEL_USER_SETTINGS="$PHOME/user-settings.json" PATH="$HBIN" \
+        TELEGRAM_CHANNEL_DIR="$PHOME/.claude/channels/telegram" BRIDGE_ROOT="$PHOME/.claude/handover/bridge" \
         HIMMELCTL_CACHE_DIR="$_ptarget" \
         bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
     if [ "$_ptarget" = "/" ]; then
@@ -1072,8 +1105,8 @@ for _ptarget in "$PHOME" "$PHOME/.claude" "/" "$PHOME/.ssh"; do
     fi
 done
 
-out=$(HOME="$PHOME" PATH="$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/protected-ctrl-channel" BRIDGE_ROOT="$TMP/protected-ctrl-bridge" \
+out=$(mkdir -p "$PHOME/cwd" && cd "$PHOME/cwd" && HOME="$PHOME" HIMMEL_USER_SETTINGS="$PHOME/user-settings.json" PATH="$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$PHOME/.claude/channels/telegram" BRIDGE_ROOT="$PHOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$PHOME/.claude/himmel" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "allowed cache target under \$HOME/.claude removed: exits 0" 0 "$rc"
@@ -1086,8 +1119,8 @@ fi
 FAKE_HOME="$PHOME"
 mkdir -p "$FAKE_HOME/.ssh/keys"
 printf 'PRIVATE KEY\n' > "$FAKE_HOME/.ssh/keys/id_ed25519"
-out=$(HOME="$FAKE_HOME" PATH="$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/protected-desc-channel" BRIDGE_ROOT="$TMP/protected-desc-bridge" \
+out=$(mkdir -p "$FAKE_HOME/cwd" && cd "$FAKE_HOME/cwd" && HOME="$FAKE_HOME" HIMMEL_USER_SETTINGS="$FAKE_HOME/user-settings.json" PATH="$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$FAKE_HOME/.claude/channels/telegram" BRIDGE_ROOT="$FAKE_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$FAKE_HOME/.ssh/keys" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "descendant of protected \$HOME/.ssh refused: exits 2" 2 "$rc"
@@ -1104,17 +1137,17 @@ if [ "$(id -u)" -eq 0 ]; then
 else
     HALT_HOME="$TMP/halthome"
     mkdir -p "$HALT_HOME"
-    HALT_PARENT="$HALT_HOME/channel-parent"
+    HALT_PARENT="$HALT_HOME/.claude/channels"
     mkdir -p "$HALT_PARENT/telegram"
     printf 'x\n' > "$HALT_PARENT/telegram/access.json"
-    HALT_BRIDGE="$TMP/halt-bridge"
+    HALT_BRIDGE="$HALT_HOME/.claude/handover/bridge"
     mkdir -p "$HALT_BRIDGE"
     printf 'x\n' > "$HALT_BRIDGE/supervisor-state.json"
-    HALT_CACHE="$TMP/halt-cache"
+    HALT_CACHE="$HALT_HOME/.claude/himmel"
     mkdir -p "$HALT_CACHE"
     printf '{"profile":"starter"}\n' > "$HALT_CACHE/install-profile.json"
     chmod 0555 "$HALT_PARENT"
-    out=$(HOME="$HALT_HOME" PATH="$HBIN" \
+    out=$(mkdir -p "$HALT_HOME/cwd" && cd "$HALT_HOME/cwd" && HOME="$HALT_HOME" HIMMEL_USER_SETTINGS="$HALT_HOME/user-settings.json" PATH="$HBIN" \
         TELEGRAM_CHANNEL_DIR="$HALT_PARENT/telegram" BRIDGE_ROOT="$HALT_BRIDGE" \
         HIMMELCTL_CACHE_DIR="$HALT_CACHE" \
         bash "$CLI" --purge-state --yes --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
@@ -1140,12 +1173,12 @@ fi
 
 SC12_HOME="$TMP/sc12home"
 mkdir -p "$SC12_HOME/.claude"
-SC12_REAL="$TMP/sc12-linktarget"
+SC12_REAL="$SC12_HOME/linktarget"
 mkdir -p "$SC12_REAL"
 printf '{"profile":"starter"}\n' > "$SC12_REAL/install-profile.json"
 ln -s "$SC12_REAL" "$SC12_HOME/.claude/himmel"
-out=$(HOME="$SC12_HOME" PATH="$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/sc12-channel" BRIDGE_ROOT="$TMP/sc12-bridge" \
+out=$(mkdir -p "$SC12_HOME/cwd" && cd "$SC12_HOME/cwd" && HOME="$SC12_HOME" HIMMEL_USER_SETTINGS="$SC12_HOME/user-settings.json" PATH="$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$SC12_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SC12_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$SC12_HOME/.claude/himmel" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "leaf-symlinked allowed target refused: exits 2" 2 "$rc"
@@ -1164,12 +1197,12 @@ fi
 
 SC12B_HOME="$TMP/sc12bhome"
 mkdir -p "$SC12B_HOME/.claude"
-SC12B_REAL="$TMP/sc12b-linktarget"
+SC12B_REAL="$SC12B_HOME/linktarget"
 mkdir -p "$SC12B_REAL"
 printf '{"profile":"starter"}\n' > "$SC12B_REAL/install-profile.json"
 ln -s "$SC12B_REAL" "$SC12B_HOME/.claude/himmel"
-out=$(HOME="$SC12B_HOME" PATH="$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$TMP/sc12b-channel" BRIDGE_ROOT="$TMP/sc12b-bridge" \
+out=$(mkdir -p "$SC12B_HOME/cwd" && cd "$SC12B_HOME/cwd" && HOME="$SC12B_HOME" HIMMEL_USER_SETTINGS="$SC12B_HOME/user-settings.json" PATH="$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$SC12B_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SC12B_HOME/.claude/handover/bridge" \
     HIMMELCTL_CACHE_DIR="$SC12B_HOME/.claude/himmel/" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "leaf-symlinked allowed target with trailing slash refused: exits 2" 2 "$rc"
@@ -1190,9 +1223,9 @@ SC13_HOME="$TMP/sc13-fakehome"
 mkdir -p "$SC13_HOME/.claude" "$SC13_HOME/Documents/telegram"
 printf 'x\n' > "$SC13_HOME/Documents/telegram/x"
 ln -s "$SC13_HOME/Documents" "$SC13_HOME/.claude/channels"
-out=$(HOME="$SC13_HOME" PATH="$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$SC13_HOME/.claude/channels/telegram" BRIDGE_ROOT="$TMP/sc13-bridge" \
-    HIMMELCTL_CACHE_DIR="$TMP/sc13-cache" \
+out=$(mkdir -p "$SC13_HOME/cwd" && cd "$SC13_HOME/cwd" && HOME="$SC13_HOME" HIMMEL_USER_SETTINGS="$SC13_HOME/user-settings.json" PATH="$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$SC13_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SC13_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$SC13_HOME/.claude/himmel" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "symlinked-parent telegram override refused: exits 2" 2 "$rc"
 assert_has "symlinked-parent override refused" "refusing to remove suspicious path" "$out"
@@ -1204,17 +1237,17 @@ else
 fi
 
 SC14_HOME="$TMP/sc14-fakehome"
-mkdir -p "$SC14_HOME/.claude" "$TMP/sc14-elsewhere/telegram"
-printf 'x\n' > "$TMP/sc14-elsewhere/telegram/x"
-ln -s "$TMP/sc14-elsewhere" "$SC14_HOME/.claude/channels"
-out=$(HOME="$SC14_HOME" PATH="$HBIN" \
-    TELEGRAM_CHANNEL_DIR="$SC14_HOME/.claude/channels/telegram" BRIDGE_ROOT="$TMP/sc14-bridge" \
-    HIMMELCTL_CACHE_DIR="$TMP/sc14-cache" \
+mkdir -p "$SC14_HOME/.claude" "$SC14_HOME/elsewhere/telegram"
+printf 'x\n' > "$SC14_HOME/elsewhere/telegram/x"
+ln -s "$SC14_HOME/elsewhere" "$SC14_HOME/.claude/channels"
+out=$(mkdir -p "$SC14_HOME/cwd" && cd "$SC14_HOME/cwd" && HOME="$SC14_HOME" HIMMEL_USER_SETTINGS="$SC14_HOME/user-settings.json" PATH="$HBIN" \
+    TELEGRAM_CHANNEL_DIR="$SC14_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SC14_HOME/.claude/handover/bridge" \
+    HIMMELCTL_CACHE_DIR="$SC14_HOME/.claude/himmel" \
     bash "$CLI" --purge-state --yes --skip-tasks --skip-plugins --skip-hooks --skip-settings </dev/null 2>&1); rc=$?
 assert_rc "symlinked-parent-outside-HOME telegram override refused: exits 2" 2 "$rc"
 assert_has "symlinked-parent-outside-HOME override refused" "refusing to remove suspicious path" "$out"
 assert_not_has "symlinked-parent-outside-HOME refusal claims no completion" "Uninstall complete." "$out"
-if [ -f "$TMP/sc14-elsewhere/telegram/x" ]; then
+if [ -f "$SC14_HOME/elsewhere/telegram/x" ]; then
     echo "PASS real sc14-elsewhere/telegram/x survives the symlinked-parent override"
 else
     echo "FAIL sc14-elsewhere/telegram/x was removed through the symlinked parent (!)"; FAILED=$((FAILED + 1))
@@ -1223,7 +1256,7 @@ fi
 scope_case() {
     local base="${4:-$TMP}"
     SC15_HOME=$(mktemp -d "$base/sc15-home.XXXXXX") || exit 1
-    SC15_CACHE="$base/sc15-$1-cache"
+    SC15_CACHE="$SC15_HOME/.claude/himmel"
     SC15_LOG="$base/sc15-$1-argv.log"
     mkdir -p "$SC15_HOME/.local/bin" "$SC15_CACHE"
     : > "$SC15_LOG"
@@ -1237,10 +1270,11 @@ scope_case() {
         printf '%s\n' "$2" > "$SC15_CACHE/install-profile.json"
     fi
     SEED_HOME="$SC15_HOME" seed_plugin_ledger "sc15-plugin@himmel:${3:-user}" ""
-    HOME="$SC15_HOME" PATH="$HBIN" \
-        TELEGRAM_CHANNEL_DIR="$TMP/sc15-$1-none" BRIDGE_ROOT="$TMP/sc15-$1-noneb" \
+    mkdir -p "$SC15_HOME/cwd"
+    (cd "$SC15_HOME/cwd" && HOME="$SC15_HOME" HIMMEL_USER_SETTINGS="$SC15_HOME/user-settings.json" PATH="$HBIN" \
+        TELEGRAM_CHANNEL_DIR="$SC15_HOME/.claude/channels/telegram" BRIDGE_ROOT="$SC15_HOME/.claude/handover/bridge" \
         HIMMELCTL_CACHE_DIR="$SC15_CACHE" \
-        bash "$CLI" --purge-state --yes --skip-tasks --skip-hooks --skip-settings </dev/null >/dev/null 2>&1
+        bash "$CLI" --purge-state --yes --skip-tasks --skip-hooks --skip-settings </dev/null >/dev/null 2>&1)
 }
 
 scope_case project '{"profile":"starter","scope":"project"}' project
@@ -1299,6 +1333,30 @@ assert_not_has "SC15d spaced path -> no call falls back to user scope" \
 
 u_suite_setup
 
+UG_OUT=$(mktemp -d "$(dirname "$TMP")/ug.XXXXXX") || exit 1
+ln -s "$UG_OUT" "$TMP/ug-link"
+for _ug in "$TMP" "$UG_OUT" "$TMP/ug-link"; do
+    out=$( (u_suite_setup "$_ug") 2>&1 ); rc=$?
+    assert_rc "UG u_suite_setup refuses a U_HOME that is not under the suite temp dir ($_ug)" 1 "$rc"
+    assert_has "UG the refusal names the containment rule ($_ug)" "FAIL U_HOME is not a strict descendant" "$out"
+done
+mkdir -p "$UG_OUT/keep"
+UG_SAVE="$U_HOME"; unset U_HOME
+out=$(u_fixture ugx 2>&1); rc=$?
+U_HOME="$UG_SAVE"
+assert_rc "UG u_fixture refuses an unset U_HOME" 1 "$rc"
+assert_has "UG u_fixture names its containment rule for an unset U_HOME" "FAIL u_fixture: U_HOME is empty or not under" "$out"
+U_HOME="$UG_OUT"
+out=$(u_fixture ugx 2>&1); rc=$?
+U_HOME="$UG_SAVE"
+assert_rc "UG u_fixture refuses a U_HOME outside the suite temp dir" 1 "$rc"
+assert_has "UG u_fixture names its containment rule for a U_HOME outside" "FAIL u_fixture: U_HOME is empty or not under" "$out"
+if [ -d "$UG_OUT/keep" ]; then echo "PASS UG u_fixture left the outside directory alone"
+else echo "FAIL UG u_fixture emptied a U_HOME outside the suite temp dir"; FAILED=$((FAILED + 1)); fi
+rm -rf "$UG_OUT"
+out=$( (u_suite_setup "$TMP/u-home-control") 2>&1 ); rc=$?
+assert_rc "UG u_suite_setup accepts a U_HOME under the suite temp dir" 0 "$rc"
+
 u_fixture u1
 STUB_FAIL_IDS='handover@himmel'
 u_run
@@ -1347,12 +1405,12 @@ assert_not_has 'U4 no marketplace removals' 'plugin marketplace remove' "$calls"
 
 u_fixture u4b
 U_CHECKOUT="$U_REPO"
-U_REPO="$TMP/u-worktree"
-mkdir -p "$U_REPO" "$TMP/u-gitdir/hooks"
+U_REPO="$U_HOME/u-worktree"
+mkdir -p "$U_REPO" "$U_HOME/u-gitdir/hooks"
 ln -s "$U_CHECKOUT/scripts" "$U_REPO/scripts"
 ln -s "$U_CHECKOUT/docs" "$U_REPO/docs"
-printf 'gitdir: %s/u-gitdir\n' "$TMP" > "$U_REPO/.git"
-framework_hook_text > "$TMP/u-gitdir/hooks/pre-commit"
+printf 'gitdir: %s/u-gitdir\n' "$U_HOME" > "$U_REPO/.git"
+framework_hook_text > "$U_HOME/u-gitdir/hooks/pre-commit"
 cat > "$U_BIN/git" <<'STUB_EOF'
 #!/usr/bin/env bash
 [ "$1" = '-C' ] || exit 1

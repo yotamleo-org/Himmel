@@ -630,6 +630,15 @@ _cfp_emit_raw_diag() {
     fi
 }
 
+_cfp_emit_gateway_remedy() {
+    _cgr_line="$(grep -m 1 '^Error: Gateway inaccessible: [^ ]' <<< "$1")" || return 0
+    _cgr_code="${_cgr_line#Error: Gateway inaccessible: }"
+    _cgr_code="${_cgr_code%%[ (]*}"
+    case "$_cgr_code" in ''|*[!a-z_]*) _cgr_code=unknown ;; esac
+    [ "${#_cgr_code}" -le 30 ] || _cgr_code=unknown
+    printf 'critic-first-pass.sh: hermes gateway down (%s): codex did not run; do not start the unit, tell the chief\n' "$_cgr_code" >&2
+}
+
 _cfp_record_score() {
     _crs_final="$1"
     _crs_head="${CR_TARGET_HEAD:-}"
@@ -700,6 +709,7 @@ if [ "$rc" -ne 0 ] || [ -z "$(printf '%s' "$raw" | tr -d '[:space:]')" ]; then
         echo "critic-first-pass.sh: invoke failed (rc=$rc) — fail-open, proceed claude-only. mktemp failed; raw output follows on stderr:" >&2
         printf '%s\n' "$raw" >&2
     fi
+    _cfp_emit_gateway_remedy "$raw"
     exit 1
 fi
 

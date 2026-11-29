@@ -3667,6 +3667,51 @@ done
 HOOK="$H11_SAVED_HOOK"
 git -C "$H11" worktree remove --force "$H11WT" 2>/dev/null || true
 
+msg_of() {
+    local cwd="$1" cmd="$2" out
+    shift 2
+    # shellcheck disable=SC2069 # stderr only, on purpose: stdout is dropped
+    out=$(jq -n --arg cmd "$cmd" --arg cwd "$cwd" \
+        '{tool_name: "Bash", tool_input: {command: $cmd, cwd: $cwd}}' \
+        | env "$@" bash "$HOOK" 2>&1 >/dev/null; printf 'rc=%s' "${PIPESTATUS[1]}")
+    printf '%s\n' "$out"
+}
+case "$(msg_of "$PRIMARY" "cp x .claude/")" in
+    *"matched operand: .claude/"*"rc=2") assert_rc "11804f a directory-destination refusal names its operand" 0 0 ;;
+    *) assert_rc "11804f a directory-destination refusal names its operand" 0 1 ;;
+esac
+case "$(msg_of "$PRIMARY" "cp x .claude/settings.json")" in
+    *"matched operand: .claude/settings.json"*"rc=2") assert_rc "11804g a settings-file refusal names its operand" 0 0 ;;
+    *) assert_rc "11804g a settings-file refusal names its operand" 0 1 ;;
+esac
+case "$(msg_of "$NESTED_WT" '/opt/t/plant x ~/.cl*/' HOME="$FAKEHOME")" in
+    *"matched operand: ~/.cl*/"*"rc=2") assert_rc "11804h a glob-spelled refusal names the spelling it read" 0 0 ;;
+    *) assert_rc "11804h a glob-spelled refusal names the spelling it read" 0 1 ;;
+esac
+case "$(msg_of "$WT2" "cp -r src2/. $PRIMARY")" in
+    *"matched operand: $PRIMARY"*"rc=2") assert_rc "11804i a recursive-copy refusal names the destination it read" 0 0 ;;
+    *) assert_rc "11804i a recursive-copy refusal names the destination it read" 0 1 ;;
+esac
+T11804_WT="$PRIMARY/.claude/worktrees/feat+x"
+T11804_SEDI='sed -i' # gnu-ok: command text fed to the hook, never run
+T11804_V="grep -c needle $SANDBOX/x/run.log; cp -p $SANDBOX/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh; $T11804_SEDI 's/aa/bb/' $T11804_WT/scripts/lib/gh-read.sh; git diff --no-index $SANDBOX/x/gh-read.sh $T11804_WT/scripts/lib/gh-read.sh | grep -c bb"
+assert_rc "11804v four ;-joined parts that edit a worktree file under .claude/worktrees allow from the primary" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11804_V" HOME="$FAKEHOME")"
+assert_rc "11804w the same four parts allow from inside that worktree" 0 \
+    "$(bash_rc_of "$T11804_WT" "$T11804_V" HOME="$FAKEHOME")"
+assert_rc "11804x an in-place edit of the live settings.json beside the same parts denies" 2 \
+    "$(bash_rc_of "$T11804_WT" "$T11804_V; $T11804_SEDI 's/aa/bb/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11804y an rtk proxy grep with a quoted pattern ending in a dollar over a worktree path allows from the primary" 0 \
+    "$(bash_rc_of "$PRIMARY" "rtk proxy grep -n '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
+assert_rc "11804z the same grep from inside that worktree allows" 0 \
+    "$(bash_rc_of "$T11804_WT" "rtk proxy grep -n '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
+assert_rc "11804za an rtk proxy in-place edit of the live settings.json denies" 2 \
+    "$(bash_rc_of "$T11804_WT" "rtk proxy $T11804_SEDI 's/a\$/b/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11804zd a proxy word after an rtk git alias is not rtk's own subcommand and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "rtk git -c 'alias.zz=!id' zz proxy cat '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
+assert_rc "11804ze a proxy word after an rtk err awk program is not rtk's own subcommand and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "rtk err awk 'BEGIN{system(\"id\")}' proxy cat '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
+
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/primary/.claude/worktrees/feat+x" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$WT2" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/prim" 2>/dev/null || true

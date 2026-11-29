@@ -986,10 +986,15 @@ rf_arm() {
     else wait "$pid"; rc=$?; fi
 }
 rf_wakes() { grep '^WAKE ' "$1" | paste -sd'|' -; }
+rf_seen() {
+    local b
+    b="$(cd "${1%/consoles/*}" && pwd -P)"
+    printf '%s/rm-refused-seen-%s-%s' "$TICK_STATE_DIR" "${b//[!A-Za-z0-9._-]/_}" "$(printf '%s' "$b" | cksum | cut -d' ' -f1)"
+}
 printf 'ABC-2\tR-1\tname the operator words for ABC-2\t1\nABC-5\tR-2\tthe ask needs decision 9\t1\nABC-6\tR-4\tother\t0\n' > "$rf_tsv"
 rf_line '3:ABC-2@R-1,ABC-5@R-2'
 I="$(new_inbox rf)"
-date -u +%Y-%m-%d > "$I.wait.refused.day"
+date -u +%Y-%m-%d > "$(rf_seen "$I").day"
 rf_arm "$I" "$WORK/rf1.out" 15
 check "(9853) one wake per new operator refused ask: one line per pair, naming key, ruling and fix" \
     "WAKE rm-refused ABC-2@R-1 — fix: name the operator words for ABC-2|WAKE rm-refused ABC-5@R-2 — fix: the ask needs decision 9" \
@@ -1004,11 +1009,11 @@ rf_line '4:ABC-2@R-1,ABC-5@R-2,ABC-7@R-3'
 rf_arm "$I" "$WORK/rf4.out" 15
 check "(9853) a new operator pair wakes once, naming only itself" "WAKE rm-refused ABC-7@R-3 — fix: new ask" "$(rf_wakes "$WORK/rf4.out")"
 printf 'ABC-8\tR-5\tunknown key\t?\n' >> "$rf_tsv"
-rm -f "$I.wait.refused.day"
+rm -f "$(rf_seen "$I").day"
 rf_line '5:ABC-2@R-1,ABC-5@R-2,ABC-7@R-3'
 rf_arm "$I" "$WORK/rf5.out" 15
 check "(9853) a pair whose operator status is unknown is neither woken nor digested" "WAKE rm-refused-digest 1 new: ABC-6@R-4" "$(rf_wakes "$WORK/rf5.out")"
-check "(9853) and stays out of the marker until its status is known" 0 "$(grep -c '^ABC-8@' "$I.wait.refused" 2>/dev/null)"
+check "(9853) and stays out of the marker until its status is known" 0 "$(grep -c '^ABC-8@' "$(rf_seen "$I")" 2>/dev/null)"
 
 I="$(new_inbox rfd)"
 : > "$rf_tsv"
@@ -1021,7 +1026,54 @@ printf 'ABC-126\tR-126\tother\t0\n' >> "$rf_tsv"
 rf_line '26:'
 rf_arm "$I" "$WORK/rfd2.out" 4
 check "(9853) a second run the same day sends no digest (rc 124)" 124 "$rc"
-check "(9853) the held-back pair stays out of the marker for the next day's digest" 0 "$(grep -c '^ABC-126@' "$I.wait.refused" 2>/dev/null)"
+check "(9853) the held-back pair stays out of the marker for the next day's digest" 0 "$(grep -c '^ABC-126@' "$(rf_seen "$I")" 2>/dev/null)"
+
+mkdir -p "$WORK/rfb/consoles" "$WORK/rfc/consoles"
+: > "$WORK/rfb/consoles/a.md"
+: > "$WORK/rfb/consoles/b.md"
+: > "$WORK/rfc/consoles/c.md"
+: > "$WORK/rfc/consoles/p.md"
+: > "$WORK/rfc/consoles/q.md"
+printf '# chief\n' > "$WORK/rf/chief-rf2.md"
+rf_tsv2="$TICK_STATE_DIR/rm-refused-chief-rf2.tsv"
+printf 'ABC-2\tR-1\tname the operator words for ABC-2\t1\nABC-6\tR-4\tother\t0\n' > "$rf_tsv"
+cp "$rf_tsv" "$rf_tsv2"
+rf_line '2:ABC-2@R-1'
+rf_arm "$WORK/rfb/consoles/a.md" "$WORK/rfs1.out" 15
+check "(11828) the first chief sees the operator pair and the digest" \
+    "WAKE rm-refused ABC-2@R-1 — fix: name the operator words for ABC-2|WAKE rm-refused-digest 1 new: ABC-6@R-4" "$(rf_wakes "$WORK/rfs1.out")"
+rm -f "$(rf_seen "$WORK/rfb/consoles/a.md").day"
+rf_doc="$WORK/rf/chief-rf2.md"
+rf_arm "$WORK/rfb/consoles/b.md" "$WORK/rfs2.out" 4
+check "(11828) a successor chief on the same bucket is not woken by what the first chief saw (rc 124)" 124 "$rc"
+printf 'ABC-9\tR-9\tnew operator ask\t1\nABC-10\tR-10\tnew other\t0\n' >> "$rf_tsv2"
+rf_line '3:ABC-2@R-1,ABC-9@R-9'
+rf_arm "$WORK/rfb/consoles/b.md" "$WORK/rfs3.out" 15
+check "(11828) a refusal new since the first chief still wakes the successor, naming only the new ones" \
+    "WAKE rm-refused ABC-9@R-9 — fix: new operator ask|WAKE rm-refused-digest 1 new: ABC-10@R-10" "$(rf_wakes "$WORK/rfs3.out")"
+rf_doc="$WORK/rf/chief-rf.md"
+rf_line '2:ABC-2@R-1'
+rf_arm "$WORK/rfb/consoles/a.md" "$WORK/rfs4.out" 4
+rf_doc="$WORK/rf/chief-rf2.md"
+rf_line '3:ABC-2@R-1,ABC-9@R-9'
+rf_arm "$WORK/rfb/consoles/b.md" "$WORK/rfs5.out" 4
+check "(11828) a run by one chief does not drop the pairs another chief on the bucket already reported (rc 124)" 124 "$rc"
+rf_doc="$WORK/rf/chief-rf.md"
+rf_line '2:ABC-2@R-1'
+printf 'ABC-2@R-1\n' > "$WORK/rfc/consoles/p.md.wait.refused"
+printf 'ABC-6@R-4\n' > "$WORK/rfc/consoles/q.md.wait.refused"
+date -u +%Y-%m-%d > "$WORK/rfc/consoles/q.md.wait.refused.day"
+rf_arm "$WORK/rfc/consoles/c.md" "$WORK/rfc1.out" 4
+check "(11828) the markers left beside the predecessors' inboxes are carried into the successor's bucket marker: nothing they listed wakes (rc 124)" 124 "$rc"
+check "(11828) the carried marker holds the pairs of both old markers" 2 "$(wc -l < "$(rf_seen "$WORK/rfc/consoles/c.md")" 2>/dev/null | tr -d ' ')"
+check "(11828) the day a digest went out, found beside any old marker, is carried too" "$(date -u +%Y-%m-%d)" "$(cat "$(rf_seen "$WORK/rfc/consoles/c.md").day" 2>/dev/null)"
+check "(11828) and the old markers are left as they were" "ABC-2@R-1 ABC-6@R-4" "$(cat "$WORK/rfc/consoles/p.md.wait.refused" "$WORK/rfc/consoles/q.md.wait.refused" | paste -sd' ' -)"
+: > "$WORK/rfc/consoles/p.md.wait.refused"
+: > "$WORK/rfc/consoles/q.md.wait.refused"
+printf 'ABC-11\tR-11\tmore\t1\nABC-12\tR-12\tnew other\t0\n' >> "$rf_tsv"
+rf_line '4:ABC-2@R-1,ABC-11@R-11'
+rf_arm "$WORK/rfc/consoles/c.md" "$WORK/rfc2.out" 15
+check "(11828) the carry happens once: an existing bucket marker is never overwritten by the old ones, and the carried day holds the digest back" "WAKE rm-refused ABC-11@R-11 — fix: more" "$(rf_wakes "$WORK/rfc2.out")"
 rl_tsv="$TICK_STATE_DIR/rm-lists-chief-rf.tsv"
 rl_line() { sed "s/capacity=UNDERFILLED:7/capacity=ok $1/" "$STUB/tick.line.orig" > "$STUB/tick.line"; }
 I="$(new_inbox rl)"
