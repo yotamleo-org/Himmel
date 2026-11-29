@@ -4174,7 +4174,7 @@ EOF
         while IFS=$'\t' read -r line f kind keys bk _; do
             [ "$line" = LOSS ] || continue
             [ "$keys" != - ] || keys=""
-            if [ -n "$keys" ]; then
+            if [ -n "$keys" ] && [ "$kind" = "lost keys" ]; then
                 kept=""
                 for k in ${keys//,/ }; do
                     case " $TELEGRAM_OLD_KEYS " in *" $k "*) ;; *) kept="${kept:+$kept,}$k" ;; esac
