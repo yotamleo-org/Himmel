@@ -1018,6 +1018,176 @@ assert_lacks "$out" 'review-round.sh defer --head' "11392 refusal gives no defer
 assert_eq "$(cksum < "$ledger")" "$before" "11392 refusal leaves the ledger unchanged"
 assert_eq "$(cat "$tmp/jira-notes")" "" "11392 refusal posts no Jira note"
 
+export REAL_NODE
+REAL_NODE="$(command -v node)"
+mkdir -p "$tmp/count-bin"
+cat > "$tmp/count-bin/node" <<'STUB'
+#!/usr/bin/env bash
+if [ -n "${NODE_LOG:-}" ] && [ "${1:-}" = -e ] && [ "${2:0:8}" = 'let s=""' ]; then
+    cat > "$NODE_LOG.doc"
+    "$REAL_NODE" -e 'try{const o=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const one=o!==null&&typeof o==="object"&&!Array.isArray(o);console.log(one&&"fu_class" in o&&"class_source" in o?"pending":one&&"action" in o&&"id" in o?"decision":"other")}catch(e){console.log("other")}' "$NODE_LOG.doc" >> "$NODE_LOG"
+    exec < "$NODE_LOG.doc"
+fi
+case "${2:-}" in
+    *'JSON.parse(s).pending) process.stdout.write(JSON.stringify(finding)'*)
+        if [ -n "${FB_DELETE:-}${FB_SETNUM:-}" ]; then
+            set -o pipefail
+            "$REAL_NODE" "$@" | "$REAL_NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const e=process.env,fs=require("fs");for(const l of s.split("\n")){if(!l)continue;const o=JSON.parse(l);if(e.FB_DELETE){delete o[e.FB_DELETE];fs.appendFileSync(e.FB_LOG,"deleted "+e.FB_DELETE+" from "+o.id+"\n")}if(e.FB_SETNUM){o[e.FB_SETNUM]=5;fs.appendFileSync(e.FB_LOG,"set "+e.FB_SETNUM+" to the number 5 on "+o.id+"\n")}process.stdout.write(JSON.stringify(o)+"\n")}})'
+            exit $?
+        fi ;;
+esac
+exec "$REAL_NODE" "$@"
+STUB
+chmod +x "$tmp/count-bin/node"
+cnt_log="$tmp/node.log"
+count_extract() { local n; n="$(grep -c "^$2\$" "$1")"; printf '%s' "${n:-0}"; }
+
+promote_count() {
+    local i=0
+    : > "$ledger"; shapes
+    while [ "$i" -lt "$2" ]; do i=$((i + 1)); real_row "$1" "$head_a" "cnt-$i" ""; done
+    cnt_log="$tmp/promote.$1.log"; : > "$cnt_log"
+    (cd "$repo" && PATH="$tmp/count-bin:$fixture_path" NODE_LOG="$cnt_log" bash "$RR" promote --check --branch "$1" --head "$head_b" >/dev/null 2>&1); rc=$?
+    cnt_n="$(count_extract "$cnt_log" decision)"
+}
+shapes
+promote_count rr-cnt1 1
+assert_eq "$rc" "3" "promote: one still-open-unadjudicated decision exits 3"
+promote_one="$cnt_n"
+promote_count rr-cnt2 2
+assert_eq "$rc" "3" "promote: two still-open-unadjudicated decisions exit 3"
+assert_eq "$((cnt_n - promote_one))" "1" "promote: one more decision adds exactly 1 field-read start (one $promote_one, two $cnt_n)"
+
+cat > "$fx/scripts/jira/dist/index.js" <<'STUB'
+const fs = require("fs");
+fs.appendFileSync(process.env.JIRA_CALLS, process.argv.slice(2).join(" ") + "\n");
+if (process.argv[2] !== "comment" || process.argv[3] !== "HIMMEL-11392") process.exit(1);
+fs.appendFileSync(process.env.JIRA_LOG, fs.readFileSync(process.argv[5]));
+STUB
+defer_count() {
+    out="$(cd "$repo" && PATH="$tmp/count-bin:$tmp/defer-bin:$fixture_path" GH="$tmp/defer-bin/gh" GH_CMD="$tmp/defer-bin/gh" \
+        CORE_TRUST="$fx/scripts/ci/ci-trust-paths-core.txt" PR_HEAD="$head_b" JIRA_LOG="$tmp/jira-notes" JIRA_CALLS="$tmp/jira-calls" \
+        NODE_LOG="$cnt_log" FB_DELETE="${FB_DELETE:-}" FB_SETNUM="${FB_SETNUM:-}" FB_LOG="$tmp/fb.log" \
+        TRACKER=jira JIRA_PROJECT_KEY=HIMMEL CR_DEFER_TO='' \
+        bash "$RR" defer --branch rr-earlier --head "${head_b:0:8}" "$@" 2>&1)"; rc=$?
+}
+pending_count_run() {
+    local i=0
+    : > "$ledger"; shapes
+    while [ "$i" -lt "$1" ]; do i=$((i + 1)); real_row rr-earlier "$head_b" "cnt-$i" ""; done
+    printf '2\n' > "$git_dir/cr-review-rounds/rr-earlier.round"
+    : > "$tmp/jira-notes"; : > "$tmp/jira-calls"; touch "$git_dir/cr-pending/rr-earlier"
+    cnt_log="$tmp/defer.$1.log"; : > "$cnt_log"
+    defer_count --defer-to HIMMEL-9001
+    cnt_n="$(count_extract "$cnt_log" pending)"
+}
+pending_count_run 1
+assert_eq "$rc" "0" "pending: one finding at the reviewed head is deferred ($out)"
+pending_one="$cnt_n"
+pending_count_run 2
+assert_eq "$rc" "0" "pending: two findings at the reviewed head are deferred ($out)"
+assert_eq "$((cnt_n - pending_one))" "1" "pending: one more finding adds exactly 1 field-read start (one $pending_one, two $cnt_n)"
+
+_ref_field() {
+    { ref_val="$(printf '%s' "$2" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",'"$1"')' 2>/dev/null)"; ref_rc=$?; } 2>/dev/null
+}
+_ref_decision_js() {
+    case "$1" in
+        action) ref_js='()=>process.stdout.write(JSON.parse(s).action)' ;;
+        id) ref_js='()=>process.stdout.write(JSON.parse(s).id)' ;;
+        row_head) ref_js='()=>process.stdout.write(JSON.parse(s).head)' ;;
+        row_branch) ref_js='()=>process.stdout.write(JSON.parse(s).branch)' ;;
+        row_artifact) ref_js='()=>process.stdout.write(JSON.parse(s).artifact)' ;;
+        row_perspective) ref_js='()=>process.stdout.write(JSON.parse(s).perspective)' ;;
+        row_verdict) ref_js='()=>process.stdout.write(JSON.parse(s).verdict)' ;;
+        row_polish) ref_js='()=>{if(JSON.parse(s).earlierPolish) process.stdout.write(" [earlier polish]")}' ;;
+    esac
+}
+_ref_pending_js() {
+    case "$1" in
+        finding_id) ref_js='()=>process.stdout.write(JSON.parse(s).id)' ;;
+        artifact) ref_js='()=>process.stdout.write(JSON.parse(s).artifact)' ;;
+        perspective) ref_js='()=>process.stdout.write(JSON.parse(s).perspective)' ;;
+        fu_class) ref_js='()=>process.stdout.write(JSON.parse(s).fu_class)' ;;
+        finding_reason) ref_js='()=>process.stdout.write(JSON.parse(s).reason||"")' ;;
+        finding_noted) ref_js='()=>process.stdout.write(JSON.parse(s).noted?"1":"0")' ;;
+        finding_head) ref_js='()=>process.stdout.write(JSON.parse(s).head)' ;;
+        fu_why) ref_js='()=>process.stdout.write(JSON.parse(s).fu_why||"")' ;;
+        finding_class) ref_js='()=>process.stdout.write(JSON.parse(s).class)' ;;
+        finding_text) ref_js='()=>process.stdout.write(JSON.parse(s).text||"")' ;;
+    esac
+}
+fields_equal() {
+    local label="$1" fn="$2" refjs="$3" names="$4" doc n v got seen want_seen bad i=0
+    shift 4
+    unset -f "$fn"
+    sed -n "/^$fn() {\$/,/^}\$/p" "$RR" > "$tmp/cr-fields-$fn.sh"
+    # shellcheck disable=SC1090
+    . "$tmp/cr-fields-$fn.sh"
+    if ! declare -F "$fn" >/dev/null; then fail "$label: no $fn function in review-round.sh (nothing to extract)"; return; fi
+    for doc in "$@"; do
+        i=$((i + 1)); bad=""
+        "$fn" <<<"$doc"
+        for n in $names; do
+            "$refjs" "$n"
+            _ref_field "$ref_js" "$doc"
+            v="F_$n"; got="${!v}"
+            v="F_${n}_seen"; seen="${!v}"
+            want_seen=""; [ "$ref_rc" -ne 0 ] || want_seen=1
+            if [ "$got" != "$ref_val" ] || [ "$seen" != "$want_seen" ]; then
+                bad="$bad $n(got '$got' seen '$seen', want '$ref_val' seen '$want_seen')"
+            fi
+        done
+        if [ -z "$bad" ]; then pass "$label: document $i equals the per-field snippets"; else fail "$label: document $i differs:$bad"; fi
+    done
+}
+fields_equal "byte equivalence, promote decision" _cr_fields_decision _ref_decision_js \
+    "action id row_head row_branch row_artifact row_perspective row_verdict row_polish" \
+    '{"action":"promote","id":"a=b","head":"-n","branch":" x ","artifact":"l1\nl2","perspective":"t\n\n","verdict":"v\u0000w","earlierPolish":true}' \
+    '{"action":"still-open-unadjudicated","id":0,"head":false,"branch":"","artifact":" lead","perspective":"trail ","earlierPolish":false}' \
+    '{"action":"skip-terminal","id":"x","head":"h","branch":"b","artifact":"a","perspective":"p","verdict":"fixed"}' \
+    '{"earlierPolish":"yes","action":"\n","id":"\n x \n"}' \
+    '{}' 'not json'
+fields_equal "byte equivalence, pending finding" _cr_fields_pending _ref_pending_js \
+    "finding_id artifact perspective fu_class finding_reason finding_noted finding_head fu_why finding_class finding_text" \
+    '{"id":"a=b","artifact":"-x","perspective":" p ","fu_class":"l1\nl2","reason":"r\n\n","noted":true,"head":"h\u0000i","fu_why":"","class":"c","text":"t"}' \
+    '{"id":0,"artifact":false,"perspective":"p","fu_class":"hardening","noted":0,"head":5,"fu_why":"no-check","class":"","text":5}' \
+    '{"id":"x","reason":5,"fu_why":false,"class":null,"text":" t \n"}' \
+    '{}' 'not json'
+
+amend_rows() { grep -c '"kind":"amend"' "$ledger"; }
+: > "$ledger"; shapes
+real_row rr-earlier "$head_a" fb-a ""
+printf '2\n' > "$git_dir/cr-review-rounds/rr-earlier.round"
+: > "$tmp/jira-notes"; : > "$tmp/jira-calls"; : > "$tmp/fb.log"; touch "$git_dir/cr-pending/rr-earlier"
+amends_before="$(amend_rows)"
+cnt_log="$tmp/fb-a.log"; : > "$cnt_log"
+FB_DELETE='head' defer_count --defer-to HIMMEL-9001
+assert_eq "$rc" "5" "failure branches (a): a noted finding with no head exits 5 ($out)"
+assert_has "$(cat "$tmp/fb.log")" "deleted head from fb-a" "failure branches (a): the wrapper deleted the head it was asked to"
+assert_lacks "$(cat "$tmp/jira-calls")" "create" "failure branches (a): no ticket was created"
+assert_eq "$(amend_rows)" "$amends_before" "failure branches (a): no deferred row was appended"
+: > "$ledger"; shapes
+TW_SEV=sug
+printf '{"kind":"finding","ts":"2026-11-02T17:20:47Z","branch":"rr-earlier","head":"%s","model":"%s","finding_id":"fb-b","severity":"%s","file":"f.txt","line":1,"verdict":"agreed","artifact":"diff","perspective":"off","fu_class":"hardening","fu_why":"no-check","text":"a hardening finding"}\n' \
+    "$head_b" "$TW_MODEL" "$TW_SEV" >> "$ledger"
+shapes
+printf '4\n' > "$git_dir/cr-review-rounds/rr-earlier.round"
+for fb_run in class text; do
+    : > "$tmp/jira-notes"; : > "$tmp/jira-calls"; : > "$tmp/fb.log"; touch "$git_dir/cr-pending/rr-earlier"
+    amends_before="$(amend_rows)"
+    cnt_log="$tmp/fb-b-$fb_run.log"; : > "$cnt_log"
+    if [ "$fb_run" = class ]; then FB_DELETE=class; else FB_SETNUM=text; fi
+    defer_count --fu-override decision-1
+    FB_DELETE="" FB_SETNUM=""
+    assert_eq "$rc" "5" "failure branches (b, $fb_run): exits 5 ($out)"
+    if [ "$fb_run" = class ]; then want_log="deleted class from fb-b"; else want_log="set text to the number 5 on fb-b"; fi
+    assert_has "$(cat "$tmp/fb.log")" "$want_log" "failure branches (b, $fb_run): the wrapper applied the rewrite it was asked to"
+    assert_lacks "$(cat "$tmp/jira-calls")" "create" "failure branches (b, $fb_run): no ticket was created"
+    assert_eq "$(amend_rows)" "$amends_before" "failure branches (b, $fb_run): no deferred row was appended"
+done
+printf '2\n' > "$git_dir/cr-review-rounds/rr-earlier.round"
+
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2
     exit 1

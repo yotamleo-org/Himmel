@@ -1254,25 +1254,55 @@ if [ -n "$check_sweeps" ]; then
     fi
     exit 0
 fi
-responders=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(String(JSON.parse(s).responders)))' 2>/dev/null)
-non_claude_responders=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(String(JSON.parse(s).nonClaudeResponders)))' 2>/dev/null)
-other_family_responders=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(String(JSON.parse(s).otherFamilyResponders)))' 2>/dev/null) # swallow-ok: a missing count reads as non-numeric and gate 3c refuses
-blocking=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).blocking.join(" ")))' 2>/dev/null)
-malformed=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(String(JSON.parse(s).malformed)))' 2>/dev/null)
-deferred=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log((JSON.parse(s).deferred||[]).join(" ")))' 2>/dev/null)
-fixed_under_go=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log((JSON.parse(s).fixedUnderGo||[]).join(" ")))' 2>/dev/null) # swallow-ok: an unreadable list only drops the audit note, the blocking gate above already decided
-applied_amends=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log((JSON.parse(s).applied||[]).join(" ")))' 2>/dev/null)
-unadjudicated_count=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(String((JSON.parse(s).unadjudicated||[]).length)))' 2>/dev/null)
+_cr_fields_verdict() {
+    local _rec _n
+    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes; do
+        printf -v "F_$_n" '%s' ''
+        printf -v "F_${_n}_seen" '%s' ''
+    done
+    while IFS= read -r -d '' _rec; do
+        printf -v "F_${_rec%%=*}" '%s' "${_rec#*=}"
+        printf -v "F_${_rec%%=*}_seen" '%s' 1
+    done < <(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch(e){return}
+const f={
+responders:()=>String(j.responders),
+non_claude_responders:()=>String(j.nonClaudeResponders),
+other_family_responders:()=>String(j.otherFamilyResponders),
+blocking:()=>j.blocking.join(" "),
+malformed:()=>String(j.malformed),
+deferred:()=>(j.deferred||[]).join(" "),
+fixed_under_go:()=>(j.fixedUnderGo||[]).join(" "),
+applied_amends:()=>(j.applied||[]).join(" "),
+unadjudicated_count:()=>String((j.unadjudicated||[]).length),
+missing_sweep:()=>{const m=j.missingSweep;return Array.isArray(m)?"ok "+m.join(" "):""},
+certify_refused:()=>{const c=JSON.parse(s).certifyRefused;return typeof c==="boolean"?(c?"1":"0"):""},
+floor_fallback_eligible:()=>String(j.floorFallbackEligible?1:0),
+exhausted_lanes:()=>(j.exhaustedLanes||[]).join(" ")};
+for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null) # swallow-ok: a field the document lacks leaves its variable empty, as the per-field reads did
+}
+# shellcheck disable=SC2154  # the F_ variables are set by _cr_fields_verdict through printf -v
+{
+_cr_fields_verdict <<<"$verdict"
+responders=$F_responders
+non_claude_responders=$F_non_claude_responders
+other_family_responders=$F_other_family_responders
+blocking=$F_blocking
+malformed=$F_malformed
+deferred=$F_deferred
+fixed_under_go=$F_fixed_under_go
+applied_amends=$F_applied_amends
+unadjudicated_count=$F_unadjudicated_count
 # gate 4d. No `||[]` fallback: a verdict without the key is a
 # broken pass, and the node throw leaves this EMPTY, which gate 4d refuses.
-missing_sweep=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const m=JSON.parse(s).missingSweep;if(Array.isArray(m))console.log("ok "+m.join(" "));})' 2>/dev/null)
+missing_sweep=$F_missing_sweep
 # A recorded panel certify refusal at this head.
 # Fail CLOSED like missing_sweep above. Only a boolean prints; a
 # node failure or a verdict without the key leaves this EMPTY, which gate 2b refuses.
-certify_refused=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const c=JSON.parse(s).certifyRefused;if(typeof c==="boolean")console.log(c?"1":"0");})' 2>/dev/null)
+certify_refused=$F_certify_refused
 # CR_FLOOR_FALLBACK=claude-only eligibility (see gate 3b below).
-floor_fallback_eligible=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(String(JSON.parse(s).floorFallbackEligible?1:0)))' 2>/dev/null)
-exhausted_lanes=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log((JSON.parse(s).exhaustedLanes||[]).join(" ")))' 2>/dev/null)
+floor_fallback_eligible=$F_floor_fallback_eligible
+exhausted_lanes=$F_exhausted_lanes
+}
 # Gate 4c, one reader for the merge and for the GO-time read: review-round.sh promote. <$1> is empty for the
 # merge (promote amends the ledger as it checks) or --check for the read (the same verdict, nothing written).
 # Exits 14 on a still-open finding or a promote error, returns on a pass.

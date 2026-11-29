@@ -4665,6 +4665,75 @@ run_clear "$tmp" 0 "13i5 and under the assumed GO -> exit 0" --check-findings --
 if [ "$(cksum < "$tmp/.git/cr-critic-scores.jsonl")" = "$before" ]; then pass; else fail "13i4: the check must leave the ledger byte-identical"; fi
 rm -rf "$tmp"
 
+make_repo || exit 1
+write_ledger "$tmp" "$(avail_ok "$sha")"
+_real_node="$(command -v node)"
+printf '#!/usr/bin/env bash\nprintf "start\\n" >> "%s/node.count"\nexec "%s" "$@"\n' "$tmp" "$_real_node" > "$tmp/bin/node"
+chmod +x "$tmp/bin/node"
+: > "$tmp/node.count"
+run_clear "$tmp" 0 "13k --check-findings on a tip this repository does not hold exits 0" --check-findings --tip 0000000000000000000000000000000000000001 feat/x
+_k_starts=$(wc -l < "$tmp/node.count")
+if [ "$((_k_starts + 0))" -eq 3 ]; then pass; else fail "13k: --check-findings must start node 3 times (panel read, ledger reader, one field read), got $_k_starts"; fi
+rm -rf "$tmp"
+
+_ref_verdict_js() {
+    case "$1" in
+        responders) _js='()=>console.log(String(JSON.parse(s).responders))' ;;
+        non_claude_responders) _js='()=>console.log(String(JSON.parse(s).nonClaudeResponders))' ;;
+        other_family_responders) _js='()=>console.log(String(JSON.parse(s).otherFamilyResponders))' ;;
+        blocking) _js='()=>console.log(JSON.parse(s).blocking.join(" "))' ;;
+        malformed) _js='()=>console.log(String(JSON.parse(s).malformed))' ;;
+        deferred) _js='()=>console.log((JSON.parse(s).deferred||[]).join(" "))' ;;
+        fixed_under_go) _js='()=>console.log((JSON.parse(s).fixedUnderGo||[]).join(" "))' ;;
+        applied_amends) _js='()=>console.log((JSON.parse(s).applied||[]).join(" "))' ;;
+        unadjudicated_count) _js='()=>console.log(String((JSON.parse(s).unadjudicated||[]).length))' ;;
+        missing_sweep) _js='()=>{const m=JSON.parse(s).missingSweep;if(Array.isArray(m))console.log("ok "+m.join(" "));}' ;;
+        certify_refused) _js='()=>{const c=JSON.parse(s).certifyRefused;if(typeof c==="boolean")console.log(c?"1":"0");}' ;;
+        floor_fallback_eligible) _js='()=>console.log(String(JSON.parse(s).floorFallbackEligible?1:0))' ;;
+        exhausted_lanes) _js='()=>console.log((JSON.parse(s).exhaustedLanes||[]).join(" "))' ;;
+    esac
+}
+_ref_field() {
+    { _ref_val="$(printf '%s' "$2" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",'"$1"')' 2>/dev/null)"; _ref_rc=$?; } 2>/dev/null
+}
+_13l_names="responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes"
+_13l_docs=(
+    '{"responders":0,"nonClaudeResponders":false,"otherFamilyResponders":"a=b","malformed":"-n","deferred":["x\ny","z\n\n"],"fixedUnderGo":["a\u0000b"],"applied":[" lead","trail "],"unadjudicated":[1,2],"missingSweep":"str","certifyRefused":5,"floorFallbackEligible":false,"exhaustedLanes":["--flag","a=b"]}'
+    '{"responders":" 3 ","nonClaudeResponders":"\n","otherFamilyResponders":2,"blocking":["-x","a=b"],"malformed":0,"deferred":[],"fixedUnderGo":["f\n"],"applied":[],"unadjudicated":[],"missingSweep":["m1\n","m2"],"certifyRefused":true,"floorFallbackEligible":1,"exhaustedLanes":[]}'
+    '{"blocking":[],"missingSweep":[],"certifyRefused":false,"floorFallbackEligible":null,"malformed":"  ","responders":"\n\n"}'
+    '{"blocking":"str","deferred":"str","unadjudicated":"str"}'
+    '{}'
+    'null'
+    'not json'
+)
+make_repo || exit 1
+unset -f _cr_fields_verdict
+sed -n '/^_cr_fields_verdict() {$/,/^}$/p' "$CLEAR" > "$tmp/cr-fields.sh"
+# shellcheck disable=SC1091
+. "$tmp/cr-fields.sh"
+if ! declare -F _cr_fields_verdict >/dev/null; then
+    fail "13l: no _cr_fields_verdict function in clear-review-marker.sh (nothing to extract)"
+else
+    _13l_i=0
+    for _13l_doc in "${_13l_docs[@]}"; do
+        _13l_i=$((_13l_i + 1))
+        _cr_fields_verdict <<<"$_13l_doc"
+        _13l_bad=""
+        for _13l_n in $_13l_names; do
+            _ref_verdict_js "$_13l_n"
+            _ref_field "$_js" "$_13l_doc"
+            _13l_v="F_$_13l_n"; _13l_got="${!_13l_v}"
+            _13l_v="F_${_13l_n}_seen"; _13l_seen="${!_13l_v}"
+            _13l_want_seen=""; [ "$_ref_rc" -ne 0 ] || _13l_want_seen=1
+            if [ "$_13l_got" != "$_ref_val" ] || [ "$_13l_seen" != "$_13l_want_seen" ]; then
+                _13l_bad="$_13l_bad $_13l_n(got '$_13l_got' seen '$_13l_seen', want '$_ref_val' seen '$_13l_want_seen')"
+            fi
+        done
+        if [ -z "$_13l_bad" ]; then pass; else fail "13l document $_13l_i: variables differ from the per-field snippets:$_13l_bad"; fi
+    done
+fi
+rm -rf "$tmp"
+
 mf_case() {
     make_repo || exit 1
     git -C "$tmp" commit -qm "scaffold" >/dev/null 2>&1
