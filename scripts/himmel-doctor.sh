@@ -6711,10 +6711,10 @@ check_c121_reviewer_effort() {
     command -v jq >/dev/null 2>&1 || { emit INFO C121-reviewer-effort "jq not on PATH -- reviewer effort not checked"; return 0; }
     local reg ledger common rows slug model effort last seen bad="" good=""
     if [ -n "${HIMMEL_DOCTOR_CRITICS_JSON:-}" ]; then
-        reg="$(cat "$HIMMEL_DOCTOR_CRITICS_JSON" 2>/dev/null)" || reg=""  # swallow-ok: an unreadable registry reads as no registry below
+        reg="$(cat "$HIMMEL_DOCTOR_CRITICS_JSON" 2>/dev/null)" || reg=""
     else
-        reg="$( . "$SELF_DIR/lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$REPO_ROOT/scripts/cr" 2>/dev/null )" || reg=""  # swallow-ok: falls back to the shipped file below
-        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/cr/critics.json" 2>/dev/null)" || reg=""  # swallow-ok: an unreadable registry reads as no registry below
+        reg="$( . "$SELF_DIR/lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$REPO_ROOT/scripts/cr" 2>/dev/null )" || reg=""
+        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/cr/critics.json" 2>/dev/null)" || reg=""
     fi
     rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [(.slug // "-"), (.model | if type == "string" and . != "" then . else "-" end), (.effort // "-")] | @tsv' 2>/dev/null)" || rows=""
     if [ -z "$rows" ]; then
