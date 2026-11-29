@@ -15,7 +15,9 @@ PASS=0; FAIL=0
 pass() { PASS=$((PASS + 1)); echo "  PASS: $1"; }
 fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; }
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/skillspector-source.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+TMPBASE="${TMPDIR:-$HOME/himmel_tmp}"
+mkdir -p "$TMPBASE" || { echo "cannot make $TMPBASE" >&2; exit 1; }
+T="$(mktemp -d "$TMPBASE/skillspector-source.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$T"' EXIT
 
 mkrepo() {
