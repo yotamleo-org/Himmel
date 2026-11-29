@@ -23,9 +23,9 @@ entries or wave prep your prompt asks for, and nothing else.
   or text-conversion program (`--ext-diff`, `--textconv`), and for `gh` no
   `--web`. Give `git diff`, `git log` and `git show` `--no-ext-diff` and
   `--no-textconv`, so a configured driver never runs, and `git log` and
-  `git show` `--no-show-signature`, and use no `%G` signature placeholder in a
-  `--format` or `--pretty` value, so a configured signature verifier never
-  runs.
+  `git show` `--no-show-signature` and
+  an explicit `--format` with no `%G` signature placeholder,
+  so no configured format applies and no signature verifier runs.
 - Never open or edit a PR, merge, push, commit, create a worktree, launch, or
   run `go.sh`, `merge-on-green.sh`, `arm-resume.sh` or `queue-lock.sh`. Every
   other `git` or `gh` write verb is refused too, `git commit`, `git push`,

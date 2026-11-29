@@ -542,7 +542,7 @@ bd_flags_ok() {
     local allow flag
     allow=$(bd_bullet "$1" "$BD_ALLOW_MARK")
     [ -n "$allow" ] || return 1
-    for flag in "no output-to-file flag (\`--output\`)" "no \`-c\` or \`--config-env\` config override" "no external diff or text-conversion program (\`--ext-diff\`, \`--textconv\`)" "for \`gh\` no \`--web\`" "\`--no-ext-diff\` and \`--no-textconv\`" "\`--no-show-signature\`" "no \`%G\` signature placeholder in a \`--format\` or \`--pretty\` value"; do
+    for flag in "no output-to-file flag (\`--output\`)" "no \`-c\` or \`--config-env\` config override" "no external diff or text-conversion program (\`--ext-diff\`, \`--textconv\`)" "for \`gh\` no \`--web\`" "\`--no-ext-diff\` and \`--no-textconv\`" "\`--no-show-signature\`" "an explicit \`--format\` with no \`%G\` signature placeholder"; do
         grepq "$allow" -F -- "$flag" || return 1
     done
 }
@@ -570,7 +570,7 @@ bd_scratch 's/--textconv/--textcnv/'
 bd_flags_ok "$BD_SCRATCH"; assert_rc "control: a missing barred form is caught" 1 "$?"
 bd_scratch 's/--no-show-signature/--no-show-sig/'
 bd_flags_ok "$BD_SCRATCH"; assert_rc "control: a missing no-driver flag is caught" 1 "$?"
-bd_scratch "s/no \`%G\` signature placeholder/no signature placeholder/"
+bd_scratch "s/an explicit \`--format\` with no \`%G\` signature placeholder/a format/"
 bd_flags_ok "$BD_SCRATCH"; assert_rc "control: a missing signature-placeholder bar is caught" 1 "$?"
 
 echo ""
