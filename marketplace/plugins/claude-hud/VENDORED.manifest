@@ -295,7 +295,7 @@ d3f35ee17eb74fb5c4b9dbd9b7f241ce13246664  tests/fixtures/expected/render-basic.t
 3971283e60bcd57aec8c6c0a681a3eb6cb55fb18  tests/fixtures/transcript-render.jsonl
 f71cbc522fc5ef20b8ba1823693453f40018ebb0  tests/fixtures/transcript-ultracode.jsonl
 75bc1764b0633ce695932e9e4be6f2855481bf5b  tests/format-reset-time.test.js
-a4cd23be01432a4e0ac22e88fbf73e6507681ca5  tests/git-cache.test.js
+4c6ebae1f8a804d85f87e861310a0b83bc46c0ab  tests/git-cache.test.js
 5b9ba9f32174717ed27269fb3fdbcb3a27e7a6e9  tests/git-runner.test.js
 a027371e1697670d58ca6baba892ff5d4ebcb6b5  tests/git.test.js
 00efe57f6bb639e059b58955b68498304edaebbd  tests/golden.test.js

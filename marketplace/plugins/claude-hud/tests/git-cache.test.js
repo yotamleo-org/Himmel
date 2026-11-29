@@ -10,6 +10,7 @@ import { getGitStatus } from '../dist/git.js';
 const posix = process.platform !== 'win32';
 const skip = posix ? false : 'needs a POSIX git wrapper';
 const REAL_GIT = posix ? execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim() : 'git';
+const BASH_BIN = posix ? execFileSync('sh', ['-c', 'command -v bash'], { encoding: 'utf8' }).trim() : 'bash';
 const IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@test.com', '-c', 'commit.gpgsign=false', '-c', 'tag.gpgsign=false'];
 const INHERITED_GIT_ENV = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES'];
 const DIST_GIT =fileURLToPath(new URL('../dist/git.js', import.meta.url));
@@ -297,7 +298,7 @@ test('CPU time of one redraw on a 7,000-file worktree, cold and warm (informatio
 
       const redraw = (call) => {
         const script = `${call ? `import { getGitStatus } from ${JSON.stringify(DIST_GIT)}; await getGitStatus(${JSON.stringify(dir)}, { lineDiffs: true });` : ''}`;
-        const run = spawnSync('bash', ['-c', 'TIMEFORMAT="%U %S"; time node --input-type=module -e "$0"', script], {
+        const run = spawnSync(BASH_BIN, ['-c', 'TIMEFORMAT="%U %S"; time node --input-type=module -e "$0"', script], {
           encoding: 'utf8',
           env: { ...process.env, LC_ALL: 'C', PATH: process.env.PATH.split(path.delimiter).slice(1).join(path.delimiter), XDG_CACHE_HOME: cache },
         });
