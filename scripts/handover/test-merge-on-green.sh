@@ -1240,7 +1240,7 @@ go_write() {
     shift
     for head in "$@"; do :; done
     (cd "$GO_READY_REPO" && HIMMEL_REPO="$GO_READY_REPO" READY_STUB_HEAD="$head" READY_STUB_NWO=owner/repo HANDOVER_DIR="$root" \
-        PATH="$GO_READY_REPO/.bin:$GO_WRITER_BIN:$PATH" bash "$GO_WRITER" "$@" >/dev/null 2>&1)
+        PATH="$GO_READY_REPO/.bin:$GO_WRITER_BIN:$PATH" bash "$GO_WRITER" --contract yes "$@" >/dev/null 2>&1)
 }
 no_merge_call() {
     if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 0 ]; then pass; else fail "$1 (expected zero merge calls)"; fi

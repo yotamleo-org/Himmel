@@ -1059,6 +1059,13 @@ fresh_snapshot; GH_REPO=ssh://git@host-a:2222/own/delta REQ_SET=a-check TICKET_S
 fresh_snapshot; out=$(GH_REPO=ssh://git@host-b:2222/own/delta REQ_SET=b-check TICKET_STATUS_REQSET_TTL=300 _ts_snap_required_set main)
 check "required set: two hosts behind the same ssh port read their own sets" "$out" "$(printf 'b-check\t')"
 
+out=$(ticket_keys_from_title 'feat(x): [ACME-11] and [OPS-7] together' 2>&1); rc=$?
+check "title keys: a two-key title gives both keys, in title order" "$rc:$out" "0:$(printf 'ACME-11\nOPS-7')"
+out=$(ticket_keys_from_title 'fix(y): [ACME-12] one thing' 2>&1); rc=$?
+check "title keys: a one-key title gives one line" "$rc:$out" "0:ACME-12"
+out=$(ticket_keys_from_title 'chore: no key here, ACME-13 unbracketed' 2>&1); rc=$?
+check "title keys: a keyless title gives rc 1 and no output" "$rc:$out" "1:"
+
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-ticket-status.sh"
 else
