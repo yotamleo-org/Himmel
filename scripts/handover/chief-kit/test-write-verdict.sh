@@ -1424,7 +1424,7 @@ CARRY35="census-reset-1@$SHA_A follow-up:HIMMEL-6352 attest:ci-green,no-data-los
 block35() { tr -d '\r' < "$1" | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p'; }
 refused35() {
     local lbl=$1 q=$2 e=$3; shift 3
-    rc=0; wv "$q" "${A35:-GO}" "$SHA_A" --evidence-file "$e" "$@" >/dev/null 2>"$tmp/35.err" || rc=$?
+    rc=0; wv "$q" GO "$SHA_A" --evidence-file "$e" "$@" >/dev/null 2>"$tmp/35.err" || rc=$?
     check "35: $lbl refused rc 2" "$rc" 2
     check "35: $lbl writes nothing" "$([ -n "$(ls -A "$scope_dir/$q" 2>/dev/null)" ] && echo yes || echo no)" no
 }
