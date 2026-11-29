@@ -631,6 +631,7 @@ _fail_count() {
 }
 
 _alert() { local f=(); [ "${1:-}" = --red ] && { f=(--red); shift; }; merge_watch_alert ${f[@]+"${f[@]}"} "${owner:-?}/${repo:-?}" "${num:-?}" "${head0:-}" "$@"; }
+_transient() { merge_block_transient "$1" "${owner:-?}/${repo:-?}" "${num:-?}" "${head0:-}"; }
 
 # shellcheck source=scripts/lib/required-checks.sh
 # shellcheck disable=SC1091  # sourced at runtime; checked standalone by pre-commit
@@ -738,6 +739,7 @@ required_gate() {
     local cf_at=-100000 cf_held=0 cf_rc=0 pr_rc
     max_tries=$(( GRACE / (POLL > 0 ? POLL : 1) + 1 ))
     local rs_rc=0 rt_start rt_tries=0 rt_nap rt_poll
+    _transient clear
     reqs=$(required_set) || rs_rc=$?
     if [ "$rs_rc" -eq 3 ] && [ "$wait_ok" -eq 1 ]; then
         echo "check-ci: the required-check list read failed transiently (rate limit, 5xx or network); deferring the required-check gate until after the watch (it retries then and refuses if still unreadable)" >&2
@@ -754,6 +756,7 @@ required_gate() {
     done
     if [ "$rs_rc" -eq 3 ]; then
         echo "check-ci: BLOCKED — required-set unreadable (transient): the read of the checks GitHub requires on this PR's base branch kept failing with a rate limit, 5xx or network error for ${GRACE}s. Refusing rather than treating it as an empty set; no operator alert, re-run once GitHub answers (exit 5)" >&2
+        _transient set
         _threads_at_exit 5
         exit 5
     fi
@@ -779,6 +782,7 @@ required_gate() {
             fi
             if [ "$pr_rc" -eq 3 ]; then
                 echo "check-ci: BLOCKED — required-check producers unreadable (transient): the read of which app reported each check kept failing with a rate limit or a quota pause. Refusing rather than matching by name alone; no operator alert, re-run once GitHub answers (exit 5)" >&2
+                _transient set
                 _threads_at_exit 5
                 exit 5
             fi

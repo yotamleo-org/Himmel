@@ -609,10 +609,26 @@ BR="$FAKE_REAL/bridge"
 mkdir -p "$BR/consoles"
 CHIEF_INBOX="$BR/consoles/chiefx.md"
 NODEPATH="${PATH#"$BIN":}"
-watch_env() { alert_env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" PATH="$NODEPATH" "$@"; }
+printf 'hb=%s pid=1 key=- tick=ok state=waiting\n' "$(date +%s)" >"$BR/consoles/chiefx.md.wait"
+mkdir -p "$TMP/cproc/41001"
+printf 'claude\0-n\0chiefx\0' >"$TMP/cproc/41001/cmdline"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\necho x >> "%s/census.calls"\n[ "${1:-}" = -x ] && echo 41001\nexit 0\n' "$TMP" >"$TMP/cpgrep"
+chmod +x "$TMP/cpgrep"
+watch_env() { alert_env HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=chiefx MERGE_WATCH_POST_GO=1 MERGE_WATCH_ALERT_BRIDGE_ROOT="$BR" CLAUDE_SESSIONS_PROC="$TMP/cproc" CLAUDE_SESSIONS_PGREP="$TMP/cpgrep" PATH="$NODEPATH" "$@"; }
+cat >"$TMP/route-run.sh" <<'EOF'
+#!/usr/bin/env bash
+# read-sink-ok: $1 is the lib under test, named by this suite and never outside input
+. "$1"
+_mba_route_chief o/r 2 chiefx "x"
+EOF
 : >"$CHIEF_INBOX"
+: >"$TMP/census.calls"
 watch_env bash "$TMP/watch-run.sh" "$MBA"
 eq "M6 a test's route to a real bridge appends nothing" "$(wc -c <"$CHIEF_INBOX" | tr -d ' ')" 0
+eq "M6 the test guard runs before the census" "$(wc -l <"$TMP/census.calls" | tr -d ' ')" 0
+watch_env bash "$TMP/route-run.sh" "$MBA"
+eq "M6b a test's direct route to a real bridge appends nothing" "$(wc -c <"$CHIEF_INBOX" | tr -d ' ')" 0
 watch_env "$CLAUDE_STUB" bash "$TMP/watch-run.sh" "$MBA"
 has "M7 a real route to the bridge appends" "$CHIEF_INBOX" "[merge-watch o/r#2]"
 mkdir -p "$TMP/sent-m8" "$TMP/sent-m8w"
