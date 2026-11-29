@@ -3604,7 +3604,7 @@ const ANTIGRAVITY_INSTALLER = join(REPO_ROOT, 'scripts', 'antigravity', 'install
 const ANTIGRAVITY_ADAPTER = join(REPO_ROOT, 'scripts', 'hooks', 'antigravity-hook-adapter.sh');
 
 const defaultTimeoutProblem = (timeout) => {
-  if (typeof timeout !== 'number' || !Number.isFinite(timeout)) return `timeout ${String(timeout)} is not a finite number`;
+  if (typeof timeout !== 'number' || !Number.isFinite(timeout)) return `timeout ${JSON.stringify(timeout)} is not a finite number`;
   return timeout * 1000 >= DEFAULT_ENTRY_TIMEOUT_MS ? null : `timeout ${timeout} is under the ${DEFAULT_ENTRY_TIMEOUT_MS / 1000} s launcher default`;
 };
 
@@ -3698,7 +3698,7 @@ test('R5 (I1 mutation 3): a spelling that is only the option after quote removal
 });
 
 test('R5: a chain with no declared ceiling needs a numeric timeout of at least the launcher default', () => {
-  for (const [timeout, reason] of [[30, /timeout 30 is under the 60 s launcher default/], ['60', /timeout 60 is not a finite number/], [undefined, /timeout undefined is not a finite number/]]) {
+  for (const [timeout, reason] of [[30, /timeout 30 is under the 60 s launcher default/], ['60', /timeout "60" is not a finite number/], [undefined, /timeout undefined is not a finite number/]]) {
     const settings = scratchSettings((hook) => {
       hook.command = hook.command.replaceAll('--entry-timeout-s=180 ', '');
       if (timeout === undefined) delete hook.timeout;
