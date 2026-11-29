@@ -74,9 +74,11 @@ printf '^scripts/x\\.sh$\tcd /tmp\treason\n' > "$R/scripts/lint-allow.tsv"
 mkdir -p "$R/scripts/lint"; mv "$R/scripts/lint-allow.tsv" "$R/scripts/lint/no-tmp-literal-allow.tsv"
 check; want "an edit to the allow list itself passes" 0
 mkrepo
-git -C "$R" config diff.noprefix true
+git -C "$R" config diff.noprefix true || fail "cannot set diff.noprefix in the fixture"
 printf 'echo "refusing rather than using /tmp" >&2\n' > "$R/scripts/quiet-run.sh"
-check; want "a diff.noprefix setting does not break the path match" 0
+printf 'd=/tmp/x\n' > "$R/scripts/other.sh"
+check
+if [ "$RC" -eq 1 ] && has "scripts/other.sh:1: literal tmp path: d=/tmp/x" && ! has "scripts/quiet-run.sh"; then pass "a diff.noprefix setting keeps the path match: the listed line passes, the unlisted one is named"; else fail "diff.noprefix -> rc=$RC: $OUT"; fi
 
 echo "== 3. the three paths and the fallback form are refused =="
 mkrepo; printf 'd=/var/tmp/x\n' >> "$R/scripts/old.sh"; check; want "/var/tmp refused" 1
@@ -84,6 +86,8 @@ mkrepo; printf 'd=/dev/shm/x\n' >> "$R/scripts/old.sh"; check; want "/dev/shm re
 mkrepo; printf 'd=${TMPDIR:-/tmp}\n' >> "$R/scripts/old.sh"; check; want "a /tmp fallback refused" 1
 mkrepo; printf 'cd /tmp\n' >> "$R/scripts/old.sh"; check; want "a bare /tmp at the end of the line refused" 1
 mkrepo; printf '"/tmp"\n' >> "$R/scripts/old.sh"; check; want "a quoted /tmp refused" 1
+mkrepo; printf 'd=//tmp/x\n' >> "$R/scripts/old.sh"; check; want "a doubled slash before tmp refused" 1
+mkrepo; printf 'd=/var//tmp/x\n' >> "$R/scripts/old.sh"; check; want "a doubled slash inside /var/tmp refused" 1
 
 echo "== 4. only added lines are judged =="
 mkrepo; printf 'another plain line\n' >> "$R/scripts/old.sh"; check; want "a line next to an old /tmp line passes" 0
@@ -126,6 +130,13 @@ gate; want "no arguments is rc 2" 2
 mkdir -p "$T/bare"; cp "$GATE" "$T/bare/"
 OUT="$(cd "$R" && bash "$T/bare/check-no-tmp-literal.sh" --range HEAD~1 2>&1)"; RC=$?
 want "a missing allow list is rc 2, not a pass" 2
+if [ "$(id -u)" -ne 0 ]; then
+    mkdir -p "$T/unreadable"; cp "$GATE" "$T/unreadable/"; cp "$SELF_DIR/no-tmp-literal-allow.tsv" "$T/unreadable/"
+    chmod 000 "$T/unreadable/no-tmp-literal-allow.tsv"
+    OUT="$(cd "$R" && bash "$T/unreadable/check-no-tmp-literal.sh" --range HEAD~1 2>&1)"; RC=$?
+    chmod 600 "$T/unreadable/no-tmp-literal-allow.tsv"
+    want "an unreadable allow list is rc 2, not a pass" 2
+fi
 
 echo
 echo "Results: $PASS passed, $FAIL failed"
