@@ -3,8 +3,8 @@
 # (test-block-write-into-main-checkout.sh) roots fixtures under the real home
 # because is_temp_or_devnull exempts the real temp roots. $HOME is not
 # always that home: home-canary.sh points it at a mktemp -d sandbox, and every
-# DENY row then allows for the wrong reason. So a temp-shaped $HOME, or one under
-# the passwd home's himmel_tmp, falls back to that passwd home, which no HOME override changes.
+# DENY row then allows for the wrong reason. So a temp-shaped $HOME falls back
+# to the account's passwd home, which no HOME override changes.
 #   fixture_root  -> prints a non-temp-shaped directory, or fails (rc 1)
 # shellcheck shell=bash
 # sourced-lib

@@ -144,8 +144,6 @@ new_fixture() {
   chmod 755 "$d/home/proj/.git/hooks/pre-commit" || return 1
 }
 
-# snapshot <X> <out>: type+mode+symlink target+path for everything under home/ (the project is home/proj),
-# plus sha256 of each file; home/proj/.git is limited to hooks/ and config.
 snapshot() {
   ( cd "$1" || exit 1
     find home -mindepth 1 \
