@@ -3603,8 +3603,10 @@ const ANTIGRAVITY_CONFIG = join(REPO_ROOT, '.agents', 'hooks.json');
 const ANTIGRAVITY_INSTALLER = join(REPO_ROOT, 'scripts', 'antigravity', 'install-antigravity-backstop.sh');
 const ANTIGRAVITY_ADAPTER = join(REPO_ROOT, 'scripts', 'hooks', 'antigravity-hook-adapter.sh');
 
+const shownTimeout = (timeout) => (typeof timeout === 'number' ? String(timeout) : JSON.stringify(timeout));
+
 const defaultTimeoutProblem = (timeout) => {
-  if (typeof timeout !== 'number' || !Number.isFinite(timeout)) return `timeout ${typeof timeout === 'number' ? String(timeout) : JSON.stringify(timeout)} is not a finite number`;
+  if (typeof timeout !== 'number' || !Number.isFinite(timeout)) return `timeout ${shownTimeout(timeout)} is not a finite number`;
   return timeout * 1000 >= DEFAULT_ENTRY_TIMEOUT_MS ? null : `timeout ${timeout} is under the ${DEFAULT_ENTRY_TIMEOUT_MS / 1000} s launcher default`;
 };
 
@@ -3616,7 +3618,7 @@ function chainCeilingProblems({ settings, agents, installer, adapter }) {
       for (const hook of group.hooks || []) {
         const command = hook.command;
         if (typeof command !== 'string' || !command.includes('run-hook-with-bash.js') || !command.includes('--chain') || command.includes('--chain --lifecycle')) continue;
-        const where = `settings PreToolUse chain (matcher ${group.matcher}, first member ${(command.match(/hooks\/([A-Za-z0-9._-]+\.sh)/) || [])[1]}, timeout ${hook.timeout})`;
+        const where = `settings PreToolUse chain (matcher ${group.matcher}, first member ${(command.match(/hooks\/([A-Za-z0-9._-]+\.sh)/) || [])[1]}, timeout ${shownTimeout(hook.timeout)})`;
         if (classifyCommand(command).kind !== 'owned') {
           problems.push(`${where}: not in the wirer's owned form`);
           continue;
@@ -3698,14 +3700,14 @@ test('R5 (I1 mutation 3): a spelling that is only the option after quote removal
 });
 
 test('R5: a chain with no declared ceiling needs a numeric timeout of at least the launcher default', () => {
-  for (const [timeout, reason] of [[30, /timeout 30 is under the 60 s launcher default/], ['60', /timeout "60" is not a finite number/], [undefined, /timeout undefined is not a finite number/]]) {
+  for (const [timeout, reason] of [[30, /timeout 30 is under the 60 s launcher default/], ['60', /timeout "60" is not a finite number/], [undefined, /timeout undefined is not a finite number/], [{ toString: null }, /timeout \{"toString":null\} is not a finite number/]]) {
     const settings = scratchSettings((hook) => {
       hook.command = hook.command.replaceAll('--entry-timeout-s=180 ', '');
       if (timeout === undefined) delete hook.timeout;
       else hook.timeout = timeout;
     });
     const problems = chainCeilingProblems({ settings });
-    assert.equal(problems.length, 4, `${timeout}: ${problems.join('\n')}`);
+    assert.equal(problems.length, 4, `${shownTimeout(timeout)}: ${problems.join('\n')}`);
     for (const problem of problems) assert.match(problem, reason);
   }
   assert.match(defaultTimeoutProblem(Infinity), /timeout Infinity is not a finite number/);
