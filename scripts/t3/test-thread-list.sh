@@ -82,5 +82,30 @@ T3_SEND_BIN="$T/missing" expect_rc "a missing t3 CLI exits 2" 2 bash "$LIST"
 T3_USERDATA="$T/none" expect_rc "no provider registry still lists the threads" 0 bash "$LIST"
 expect_jq "no provider registry owns no pids" '.owned' '[]'
 
+jq -c '.[0] += {latestRunId: "run:thread:t-run:ordinal:3", snoozed: true}' "$T/list.json" > "$T/runs.json"
+STUB_LIST="$T/runs.json" bash "$LIST" > "$T/with-procs.json" 2>/dev/null
+STUB_LIST="$T/runs.json" expect_rc "L1 --no-procs on a fixture that owns a process exits 0" 0 bash "$LIST" --no-procs
+expect_jq "L1 --no-procs has no owned processes and no pids" '[.owned, ([.threads[].pids] | unique)]' '[[],[[]]]'
+got="$(jq -c '[.threads[] | del(.pids)]' "$T/out")"; want="$(jq -c '[.threads[] | del(.pids)]' "$T/with-procs.json")"
+if [ "$got" = "$want" ]; then ok "L1 every other field equals the run without the flag"; else bad "L1 other fields differ under --no-procs"; fi
+
+STUB_LIST="$T/runs.json" expect_rc "L2 a list with run ids exits 0" 0 bash "$LIST"
+expect_jq "L2 latestRunId comes from the list, null when it has none" '[.threads[] | .latestRunId]' '["run:thread:t-run:ordinal:3",null,null,null,null]'
+expect_jq "L2 snoozed is true only for a snoozed entry" '[.threads[] | .snoozed]' '[true,false,false,false,false]'
+expect_jq "L2 existing fields keep their names and order" '.threads[0] | keys_unsorted | .[0:12]' '["threadId","title","state","waitingOn","provider","model","createdAt","updatedAt","pullRequests","backgroundTasks","pids","latestRunId"]'
+
+T3_SEND_BIN="$T/missing" expect_rc "L3 --no-procs with a CLI that is not executable exits 3" 3 bash "$LIST" --no-procs
+T3_SEND_BIN="$T/missing" expect_rc "L3 without a flag a missing CLI still exits 2" 2 bash "$LIST"
+mkdir -p "$T/pathbin"; cp "$T/t3" "$T/pathbin/t3named"
+PATH="$T/pathbin:$PATH" T3_SEND_BIN=t3named STUB_LIST="$T/runs.json" expect_rc "L3 --no-procs accepts a CLI named on PATH" 0 bash "$LIST" --no-procs
+
+printf '#!/usr/bin/env bash\ntouch "%s/sentinel-called"\nexit 1\n' "$T" > "$T/sentinel"
+chmod +x "$T/sentinel"
+T3_SEND_BIN="$T/sentinel" T3_SEND_PROJECT=/x/himmel expect_rc "L4 --project exits 0" 0 bash "$LIST" --project
+if [ "$(cat "$T/out")" = "/x/himmel" ]; then ok "L4 --project prints the project path"; else bad "L4 --project printed: $(cat "$T/out")"; fi
+if [ ! -e "$T/sentinel-called" ]; then ok "L4 --project never calls the CLI"; else bad "L4 --project called the CLI"; fi
+expect_rc "an unknown argument exits 2" 2 bash "$LIST" --nope
+if grep -q 'usage: thread-list.sh \[--no-procs|--project\]' "$T/err"; then ok "an unknown argument prints the usage line"; else bad "no usage line: $(cat "$T/err")"; fi
+
 echo "$PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
