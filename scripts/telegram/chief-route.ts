@@ -2494,7 +2494,7 @@ export async function queueFileRouted(root: string, chat: number, path: string, 
   const size = (await stat(send)).size;
   if (size > MAX_SEND_BYTES) { await rm(dir, { recursive: true, force: true }); throw tooBig(size); }
   const toGroup = sign && kind === "spec-cc";
-  const to = toGroup ? kindChat("spec-cc", chat, `${path}\n${caption ?? ""}`, { table: await loadClassTable(), access: await loadAccess(), routes: readRoutes() }) : null;
+  const to = toGroup ? kindChat("spec-cc", chat, `${path}\n${abs}\n${caption ?? ""}`, { table: await loadClassTable(), access: await loadAccess(), routes: readRoutes() }) : null;
   const { sendFileViaOutbox } = await import("./poller");
   await sendFileViaOutbox(root, to?.group ? to.chat : chat, send, caption, to?.group ? "spec-cc" : undefined);
   return { path: send, group: to?.group ?? null };

@@ -9953,6 +9953,16 @@ test("HIMMEL-11870 a plain --sign page with the spec-copy group set stays in the
   expect(rows[0].kind).toBeUndefined();
 }));
 
+test("HIMMEL-11870 a relative sign-copy path that resolves into a salus directory never reaches the group", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  const dir = join(r, "salus-export"); mkdirSync(dir); writeFileSync(join(dir, "page.txt"), "sealed page");
+  const before = process.cwd();
+  process.chdir(dir);
+  try { await queueFile(r, KG_DM, "page.txt", "cap", undefined, true, "spec-cc"); }
+  finally { process.chdir(before); }
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+}));
+
 test("HIMMEL-11870 sending straight to the spec-copy group chat id is refused, with or without salus in the caption", () => kindGroups({ config: signGroupConfig }, async (r) => {
   for (const caption of ["cap", "the salus design"]) {
     await expect(queueFile(r, SIGN_GROUP, signFile(r), caption, undefined, true, "spec-cc")).rejects.toThrow("group");
