@@ -127,7 +127,7 @@ _mba_live_chief() {
     inbox=$(_mba_chief_inbox_path "$root" "$L") || return 1
     while [ "$hops" -lt 1000 ]; do
         next=""
-        { IFS= read -r next < "$inbox.handover"; } 2>/dev/null || true
+        if [ -r "$inbox.handover" ]; then IFS= read -r next < "$inbox.handover" || true; fi
         next="${next#"${next%%[![:space:]]*}"}"; next="${next%"${next##*[![:space:]]}"}"
         [ -n "$next" ] || break
         nextin=$(_mba_chief_inbox_path "$root" "$next") || break
@@ -355,7 +355,9 @@ merge_watch_alert() {
         local _mba_operator_only=1
     elif chief_worker; then
         local key L
-        if L=$(_mba_live_chief "${HIMMEL_CONSOLE_NAME:-}") && [ -n "$L" ] \
+        L=$(_mba_live_chief "${HIMMEL_CONSOLE_NAME:-}") || L=""
+        [ -n "$L" ] || local _mba_operator_only=1
+        if [ -n "$L" ] \
             && mkdir -p "$(_mba_sentinel_dir)" 2>/dev/null && key=$(_mba_sentinel_path "$repo" "$pr" "$head" .watch); then
             if ( set -o noclobber; : > "$key" ) 2>/dev/null; then
                 if _mba_route_chief "$repo" "$pr" "$L" "MERGE-BLOCKED ${repo}#${pr} @${short}: ${rule}"; then

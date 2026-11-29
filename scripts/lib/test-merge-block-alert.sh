@@ -53,6 +53,7 @@ new_case() {
     : > "$CASE/alerts.log"; : > "$CASE/bun.log"; : > "$CASE/pgrep.pids"
     # shellcheck disable=SC2016  # the stub expands $0 when it runs
     printf '%s\n' '#!/usr/bin/env bash' \
+        'echo x >> "$(dirname "$0")/pgrep.calls"' \
         '[ "${1:-}" = -x ] && [ -s "$(dirname "$0")/pgrep.pids" ] || exit 1' \
         'cat "$(dirname "$0")/pgrep.pids"' > "$CASE/pgrep"
     chmod +x "$CASE/pgrep"
@@ -591,7 +592,7 @@ if command -v timeout >/dev/null 2>&1; then
     eq "R7: a live chief gets the block" 1 "$(chief_lines "$CASE")"
     eq "R7: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
     eq "R7: .chief holds the chief name" opsdesk "$(cat "$CASE/sentinels/octo_demo__42__$H.chief" 2>/dev/null)"
-    if grep -q 'No such file' "$CASE/err"; then fail "R7: a chief with no successor prints no file error"; else pass; fi
+    if [ -s "$CASE/err" ] && ! grep -qv '^MERGE-BLOCKED' "$CASE/err"; then pass; else fail "R7: a chief with no successor prints only the MERGE-BLOCKED line"; fi
 
     for v in mba mwa; do
         new_case "r8$v"; chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 301 waiting; chief_census "$CASE" opsdesk
@@ -608,6 +609,7 @@ if command -v timeout >/dev/null 2>&1; then
         as_chief via $v "$CASE" octo/demo 42 $H "$RV"
         eq "R9b $v: a fresh heartbeat the census does not list pages the operator" 1 "$(count "$CASE/alerts.log")"
         eq "R9b $v: and the chief gets nothing" 0 "$(chief_lines "$CASE")"
+        eq "R9b $v: the census runs once" 1 "$(count "$CASE/pgrep.calls")"
 
         new_case "r9c$v"; chief_inbox "$CASE" opsdesk; chief_wait "$CASE" opsdesk 0 exited wake-inbox
         as_chief via $v "$CASE" octo/demo 42 $H "$RV"
