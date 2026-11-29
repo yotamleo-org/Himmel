@@ -6,8 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -490,9 +490,10 @@ test('a failed call alerts once and falls back; a failing fallback returns its o
 });
 
 const BUDGET_CAP = JSON.stringify({ type: 'result', is_error: true, subtype: 'error_max_budget_usd', result: 'budget' });
-const underHome = (p) => { const h = realpathSync(homedir()); const r = realpathSync(p); return r === h || r.startsWith(`${h}/`); };
-const BRIDGES = mkdtempSync(join(underHome(tmpdir()) ? '/tmp' : tmpdir(), 'claude-api-bridges-'));
-process.on('exit', () => rmSync(BRIDGES, { recursive: true, force: true }));
+const BRIDGES_TOP = mkdtempSync(join(tmpdir(), 'claude-api-bridges-'));
+const BRIDGES = join(BRIDGES_TOP, '.claude', 'worktrees', 'bridges');
+mkdirSync(BRIDGES, { recursive: true });
+process.on('exit', () => rmSync(BRIDGES_TOP, { recursive: true, force: true }));
 const chiefBridge = (f, names, ageSecs = 5) => {
   const root = mkdtempSync(join(BRIDGES, 'bridge-'));
   mkdirSync(join(root, 'consoles'), { recursive: true });
