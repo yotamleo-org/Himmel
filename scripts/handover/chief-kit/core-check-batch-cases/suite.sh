@@ -175,7 +175,7 @@ for m in m15:15 m50:50; do
     scan "$name" --why --top 100
     check "P1 $name: exactly 1 core-check-batch" "$(count "$CCB_LOG" 'release core-check-batch')" 1
     check "P1 $name: no per-group core-check" "$(count "$CCB_LOG" 'release core-check')" 0
-    check "P1 $name: the pool really has $n groups" "$(printf '%s\n' "$OUT" | grep -c '^# why HIMMEL-')" "$n"
+    check "P1 $name: the pool really has $n groups" "$(printf '%s\n' "$OUT" | grep -c '^# why ACME-')" "$n"
 done
 scan m15 --why-ticket ACME-31000
 check "P1 --why-ticket: exactly 1 core-check-batch" "$(count "$CCB_LOG" 'release core-check-batch')" 1
