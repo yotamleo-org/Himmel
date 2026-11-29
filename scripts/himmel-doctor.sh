@@ -4433,7 +4433,7 @@ check_c81_hook_layers() {
         local l e s
         while IFS=$'\t' read -r l e s; do
             [ -n "$s" ] || continue
-            if grep -qxF '# c81: quiet when the project settings wire this hook' "$1/$s" 2>/dev/null \
+            if grep -qxF ': c81-quiet-when-project-wires-this-hook' "$1/$s" 2>/dev/null \
                 && grep -qxF "project"$'\t'"$e"$'\t'"$s" <<<"$rows"; then
                 continue
             fi
