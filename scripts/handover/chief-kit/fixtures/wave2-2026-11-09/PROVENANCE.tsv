@@ -11,4 +11,4 @@ make-repo.sh	builds the fixture git repo from files.tsv plus the named tracked p
 synthetic/HIMMEL-9556-path.md	synthetic: the PR #5010 body with its bare go.sh written as the full path scripts/handover/chief-kit/go.sh, the label override control (R6)	2026-11-29
 synthetic/	each other synthetic file says why it is synthetic in itself: a fixture_synthetic front-matter key (mirror copies), a _synthetic key (JSON and the first JSONL line), or a first-line HTML comment (plans)	2026-11-29
 (every file)	redacted for the leak gate: the home directory is written /home/fixture/, and the operator chat id 1000000000	2026-11-29
-(every file)	redacted for the no-tmp-literal lint: /tmp, /var/tmp and /dev/shm in quoted text are written TMP_DIR, VAR_TMP_DIR and DEV_SHM_DIR	2026-11-29
+(every file)	redacted for the no-tmp-literal lint: the system temp, var-temp and shared-memory directories in quoted text are written TMP_DIR, VAR_TMP_DIR and DEV_SHM_DIR	2026-11-29
