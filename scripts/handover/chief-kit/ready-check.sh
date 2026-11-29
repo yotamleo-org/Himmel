@@ -1486,7 +1486,7 @@ core_key() {
 if [ "$ONLY7" -eq 0 ]; then
     core_lib="$(cd "$SELF_DIR/../../lib" && pwd)"
     core_list="$(cd "$SELF_DIR/../.." && pwd)/ci/core-paths.txt"
-    core_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty')
+    core_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty') || core_title=""
     core_out=""; core_rc=0; core_keys=""
     if [ -z "$core_title" ]; then
         core_out="FAIL unread (cannot read the PR title)"
