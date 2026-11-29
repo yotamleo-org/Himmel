@@ -71,6 +71,7 @@ fake_intact() {
         && grep -q sentinel "$1/.claude/settings.json"
 }
 FAKE="$TMP/fakereal"
+case "$TMP" in "$REAL_HOME"/*) B_CHK=c ;; *) B_CHK=b ;; esac
 mk_fake "$FAKE"
 
 FLAGS=(--purge-state --yes --skip-tasks --skip-plugins --skip-hooks)
@@ -83,13 +84,13 @@ run_wet() {
         HIMMEL_UNINSTALL_TEST_REAL_HOME="$FAKE" "$@" \
         bash "$CLI" "${FLAGS[@]}" </dev/null 2>&1); rc=$?
 }
-expect_refused() {  # <label> <check-name[|check-name]> [fake real home, default $FAKE]
-    local _f="${3:-$FAKE}" _chk _named=0
+expect_refused() {  # <label> <check-name> [fake real home, default $FAKE]
+    local _f="${3:-$FAKE}"
     if [ "$rc" -eq 3 ]; then pass "$1: rc=3"; else fail "$1: expected rc=3, got $rc — $out"; fi
-    for _chk in ${2//|/ }; do
-        case "$out" in *"real-home check ($_chk)"*) _named=1 ;; esac
-    done
-    if [ "$_named" -eq 1 ]; then pass "$1: names check ($2)"; else fail "$1: stderr does not name check ($2) — $out"; fi
+    case "$out" in
+        *"real-home check ($2)"*) pass "$1: names check ($2)" ;;
+        *) fail "$1: stderr does not name check ($2) — $out" ;;
+    esac
     case "$out" in *"Uninstall complete."*) fail "$1: claimed completion" ;; esac
     if fake_intact "$_f"; then pass "$1: fake real home untouched"; else fail "$1: fake real home was modified"; mk_fake "$_f"; fi
 }
@@ -113,7 +114,7 @@ expect_refused "(a3) \$TMP/./fakereal spelling for HOME" a
 mkdir -p "$TMP/b/home"
 ln -s "$FAKE/.claude" "$TMP/b/home/.claude"
 HOME="$TMP/b/home" run_wet
-expect_refused "(b) nested .claude portal" "b|c"
+expect_refused "(b) nested .claude portal" "$B_CHK"
 
 # (c) an override target aimed into the real .claude with a scratch HOME.
 mkdir -p "$TMP/c/home"
@@ -144,7 +145,7 @@ ln -s "$TMP/ext3/.himmel" "$FAKE3/.himmel"
 mkdir -p "$TMP/b2/home"
 ln -s "$TMP/ext3/.claude" "$TMP/b2/home/.claude"
 HOME="$TMP/b2/home" run_wet HIMMEL_UNINSTALL_TEST_REAL_HOME="$FAKE3"
-expect_refused "(b2) scratch .claude links to the real .claude's physical dir" "b|c" "$FAKE3"
+expect_refused "(b2) scratch .claude links to the real .claude's physical dir" "$B_CHK" "$FAKE3"
 mkdir -p "$TMP/c5/home/.claude"
 ln -s "$TMP/ext3/.himmel" "$TMP/c5/home/.himmel"
 HOME="$TMP/c5/home" run_wet HIMMEL_UNINSTALL_TEST_REAL_HOME="$FAKE3"
