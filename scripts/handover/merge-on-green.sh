@@ -1631,77 +1631,77 @@ bump_refuse() {
     exit 23
 }
 _plugin_bump_gate() {
-    bp_rc=0
-    bp_files=$("$GH_READ_BIN" api "repos/$nwo/pulls/$pr_num/files" --paginate \
-        --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) || bp_rc=$?
-    [ "$bp_rc" -eq 0 ] || bump_refuse "cannot list PR #$pr_num's files (gh api exit $bp_rc), so it is unknown whether it changes a plugin" "phase=files rc=$bp_rc"
-    # Match in-shell, never `| grep -q` / `| grep -m1` under pipefail: an early
-    # exit SIGPIPEs the producer and a large list would read as "no plugin file".
-    # The files endpoint stops at 3000 entries even paginated, so a list that
-    # long may be truncated: run the check (it diffs the real range itself).
-    bp_hit=""
-    case $'\n'"$bp_files" in
-        *$'\n'marketplace/plugins/*) bp_hit=1 ;;
-    esac
-    bp_nlines=$(printf '%s\n' "$bp_files" | wc -l | tr -d ' ')
-    if [ -n "$bp_hit" ] || [ "${bp_nlines:-0}" -ge 3000 ]; then
-        # prim-ok: private scratch the gate removes itself; the gate sources only its own anchor libs, so prim.sh would add four globals to a trust path
-        bp_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-bump.XXXXXX" 2>/dev/null) || bp_tmp=""
-        { [ -n "$bp_tmp" ] && [ -d "$bp_tmp" ]; } || bump_refuse "cannot create a scratch directory for the recheck" "phase=scratch"
-        bp_fetch_rc=0
-        git -C "$himmel_repo" fetch --no-tags --quiet origin \
-            "+refs/heads/$default_branch:$bp_ns/base" "+refs/pull/$pr_num/head:$bp_ns/head" >/dev/null 2>"$bp_tmp/fetch.err" || bp_fetch_rc=$?
-        [ "$bp_fetch_rc" -eq 0 ] || bump_refuse "cannot fetch $default_branch and PR #$pr_num's head from the anchor's origin (exit $bp_fetch_rc)" "phase=fetch rc=$bp_fetch_rc"
-        bp_base=$(git -C "$himmel_repo" rev-parse --verify --quiet "$bp_ns/base^{commit}" 2>/dev/null) || bp_base=""
-        bp_head=$(git -C "$himmel_repo" rev-parse --verify --quiet "$bp_ns/head^{commit}" 2>/dev/null) || bp_head=""
-        { [ -n "$bp_base" ] && [ -n "$bp_head" ]; } || bump_refuse "the fetched base or PR head does not resolve to a commit" "phase=resolve"
-        [ "$bp_head" = "$sha" ] || bump_refuse "PR #$pr_num's head on origin is ${bp_head:0:12}, not the certified ${sha:0:12}, so the recheck would not judge the head being merged" "phase=head-moved fetched=$bp_head"
-        mkdir -p "$bp_tmp/checker/scripts/lib" "$bp_tmp/work" || bump_refuse "cannot lay out the scratch checker" "phase=scratch"
-        for bp_blob in scripts/check-plugin-drift.sh scripts/lib/vm-mode.sh; do
-            git -C "$himmel_repo" show "$bp_base:$bp_blob" > "$bp_tmp/checker/$bp_blob" 2>/dev/null \
-                || bump_refuse "cannot read $bp_blob at the base tip ${bp_base:0:12}" "phase=checker-blob blob=$bp_blob"
-            # An empty blob reads fine and an empty checker exits 0,
-            # which would pass the gate; an empty file is no checker at all.
-            [ -s "$bp_tmp/checker/$bp_blob" ] \
-                || bump_refuse "$bp_blob is empty at the base tip ${bp_base:0:12}, so the recheck has no checker to run" "phase=checker-blob blob=$bp_blob empty=1"
-        done
-        bp_gc=$(git -C "$himmel_repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || bp_gc=""
-        bp_ok=0
-        if [ -n "$bp_gc" ] && git -C "$bp_tmp/work" init -q >/dev/null 2>&1 \
-                && printf '%s\n' "$bp_gc/objects" > "$bp_tmp/work/.git/objects/info/alternates" \
-                && git -C "$bp_tmp/work" update-ref refs/heads/plugin-bump-base "$bp_base" \
-                && git -C "$bp_tmp/work" update-ref --no-deref HEAD "$bp_head"; then
-            bp_ok=1
-        fi
-        [ "$bp_ok" -eq 1 ] || bump_refuse "cannot build the scratch repo for the recheck" "phase=scratch-repo"
-        bp_out=""
-        bp_chk_rc=0
-        bp_out=$(cd "$bp_tmp/work" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
-            bash "$bp_tmp/checker/scripts/check-plugin-drift.sh" --bump-required refs/heads/plugin-bump-base 2>&1) || bp_chk_rc=$?
-        if [ "$bp_chk_rc" -ne 0 ]; then
-            bump_refuse "PR #$pr_num fails the plugin version check against the live $default_branch tip ${bp_base:0:12}: $bp_out" "phase=check rc=$bp_chk_rc base=$bp_base"
-        fi
-        # Exit 0 alone is no verdict (a newline-only or shebang-only
-        # blob exits 0 too). Require one of the checker's fixed success lines,
-        # whole-line, in its output; empty or unrelated output fails closed. The
-        # legacy "no plugin version changed outside a release cut" line stays so an
-        # older base-tip checker still reads as a verdict.
-        bp_pfx="check-plugin-drift --bump-required: "
-        case $'\n'"$bp_out"$'\n' in
-            *$'\n'"${bp_pfx}every changed plugin carries a version bump above the base"$'\n'* \
-            | *$'\n'"${bp_pfx}no plugin version changed outside a release cut"$'\n'* \
-            | *$'\n'"${bp_pfx}release cut: every changed plugin version is above the base"$'\n'* \
-            | *$'\n'"${bp_pfx}no plugin files changed"$'\n'*) ;;
-            *) bump_refuse "the base-tip checker exited 0 without its success line, so it gave no verdict on PR #$pr_num" "phase=checker-blob no-success-line=1 base=$bp_base" ;;
-        esac
-        bp_equal=""
-        while IFS=' ' read -r bp_w1 bp_w2 bp_p bp_v bp_w5 bp_w6 bp_w7 _; do
-            [ "$bp_w1 $bp_w2 $bp_w5 $bp_w6 $bp_w7" != "check-plugin-drift --bump-required: equals the base" ] \
-                || bp_equal="$bp_equal${bp_equal:+,}$bp_p@$bp_v"
-        done <<<"$bp_out"
-        bp_cleanup
-        audit "PLUGIN-BUMP ok repo=$nwo pr=#$pr_num sha=$sha base=$bp_base${bp_equal:+ equal=$bp_equal}"
+bp_rc=0
+bp_files=$("$GH_READ_BIN" api "repos/$nwo/pulls/$pr_num/files" --paginate \
+    --jq '.[] | .filename, (.previous_filename // empty)' 2>/dev/null) || bp_rc=$?
+[ "$bp_rc" -eq 0 ] || bump_refuse "cannot list PR #$pr_num's files (gh api exit $bp_rc), so it is unknown whether it changes a plugin" "phase=files rc=$bp_rc"
+# Match in-shell, never `| grep -q` / `| grep -m1` under pipefail: an early
+# exit SIGPIPEs the producer and a large list would read as "no plugin file".
+# The files endpoint stops at 3000 entries even paginated, so a list that
+# long may be truncated: run the check (it diffs the real range itself).
+bp_hit=""
+case $'\n'"$bp_files" in
+    *$'\n'marketplace/plugins/*) bp_hit=1 ;;
+esac
+bp_nlines=$(printf '%s\n' "$bp_files" | wc -l | tr -d ' ')
+if [ -n "$bp_hit" ] || [ "${bp_nlines:-0}" -ge 3000 ]; then
+    # prim-ok: private scratch the gate removes itself; the gate sources only its own anchor libs, so prim.sh would add four globals to a trust path
+    bp_tmp=$(mktemp -d "${TMPDIR:-/tmp}/mog-bump.XXXXXX" 2>/dev/null) || bp_tmp=""
+    { [ -n "$bp_tmp" ] && [ -d "$bp_tmp" ]; } || bump_refuse "cannot create a scratch directory for the recheck" "phase=scratch"
+    bp_fetch_rc=0
+    git -C "$himmel_repo" fetch --no-tags --quiet origin \
+        "+refs/heads/$default_branch:$bp_ns/base" "+refs/pull/$pr_num/head:$bp_ns/head" >/dev/null 2>"$bp_tmp/fetch.err" || bp_fetch_rc=$?
+    [ "$bp_fetch_rc" -eq 0 ] || bump_refuse "cannot fetch $default_branch and PR #$pr_num's head from the anchor's origin (exit $bp_fetch_rc)" "phase=fetch rc=$bp_fetch_rc"
+    bp_base=$(git -C "$himmel_repo" rev-parse --verify --quiet "$bp_ns/base^{commit}" 2>/dev/null) || bp_base=""
+    bp_head=$(git -C "$himmel_repo" rev-parse --verify --quiet "$bp_ns/head^{commit}" 2>/dev/null) || bp_head=""
+    { [ -n "$bp_base" ] && [ -n "$bp_head" ]; } || bump_refuse "the fetched base or PR head does not resolve to a commit" "phase=resolve"
+    [ "$bp_head" = "$sha" ] || bump_refuse "PR #$pr_num's head on origin is ${bp_head:0:12}, not the certified ${sha:0:12}, so the recheck would not judge the head being merged" "phase=head-moved fetched=$bp_head"
+    mkdir -p "$bp_tmp/checker/scripts/lib" "$bp_tmp/work" || bump_refuse "cannot lay out the scratch checker" "phase=scratch"
+    for bp_blob in scripts/check-plugin-drift.sh scripts/lib/vm-mode.sh; do
+        git -C "$himmel_repo" show "$bp_base:$bp_blob" > "$bp_tmp/checker/$bp_blob" 2>/dev/null \
+            || bump_refuse "cannot read $bp_blob at the base tip ${bp_base:0:12}" "phase=checker-blob blob=$bp_blob"
+        # An empty blob reads fine and an empty checker exits 0,
+        # which would pass the gate; an empty file is no checker at all.
+        [ -s "$bp_tmp/checker/$bp_blob" ] \
+            || bump_refuse "$bp_blob is empty at the base tip ${bp_base:0:12}, so the recheck has no checker to run" "phase=checker-blob blob=$bp_blob empty=1"
+    done
+    bp_gc=$(git -C "$himmel_repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || bp_gc=""
+    bp_ok=0
+    if [ -n "$bp_gc" ] && git -C "$bp_tmp/work" init -q >/dev/null 2>&1 \
+            && printf '%s\n' "$bp_gc/objects" > "$bp_tmp/work/.git/objects/info/alternates" \
+            && git -C "$bp_tmp/work" update-ref refs/heads/plugin-bump-base "$bp_base" \
+            && git -C "$bp_tmp/work" update-ref --no-deref HEAD "$bp_head"; then
+        bp_ok=1
     fi
+    [ "$bp_ok" -eq 1 ] || bump_refuse "cannot build the scratch repo for the recheck" "phase=scratch-repo"
+    bp_out=""
+    bp_chk_rc=0
+    bp_out=$(cd "$bp_tmp/work" && env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
+        bash "$bp_tmp/checker/scripts/check-plugin-drift.sh" --bump-required refs/heads/plugin-bump-base 2>&1) || bp_chk_rc=$?
+    if [ "$bp_chk_rc" -ne 0 ]; then
+        bump_refuse "PR #$pr_num fails the plugin version check against the live $default_branch tip ${bp_base:0:12}: $bp_out" "phase=check rc=$bp_chk_rc base=$bp_base"
+    fi
+    # Exit 0 alone is no verdict (a newline-only or shebang-only
+    # blob exits 0 too). Require one of the checker's fixed success lines,
+    # whole-line, in its output; empty or unrelated output fails closed. The
+    # legacy "no plugin version changed outside a release cut" line stays so an
+    # older base-tip checker still reads as a verdict.
+    bp_pfx="check-plugin-drift --bump-required: "
+    case $'\n'"$bp_out"$'\n' in
+        *$'\n'"${bp_pfx}every changed plugin carries a version bump above the base"$'\n'* \
+        | *$'\n'"${bp_pfx}no plugin version changed outside a release cut"$'\n'* \
+        | *$'\n'"${bp_pfx}release cut: every changed plugin version is above the base"$'\n'* \
+        | *$'\n'"${bp_pfx}no plugin files changed"$'\n'*) ;;
+        *) bump_refuse "the base-tip checker exited 0 without its success line, so it gave no verdict on PR #$pr_num" "phase=checker-blob no-success-line=1 base=$bp_base" ;;
+    esac
+    bp_equal=""
+    while IFS=' ' read -r bp_w1 bp_w2 bp_p bp_v bp_w5 bp_w6 bp_w7 _; do
+        [ "$bp_w1 $bp_w2 $bp_w5 $bp_w6 $bp_w7" != "check-plugin-drift --bump-required: equals the base" ] \
+            || bp_equal="$bp_equal${bp_equal:+,}$bp_p@$bp_v"
+    done <<<"$bp_out"
+    bp_cleanup
+    audit "PLUGIN-BUMP ok repo=$nwo pr=#$pr_num sha=$sha base=$bp_base${bp_equal:+ equal=$bp_equal}"
+fi
 }
 _plugin_bump_gate
 
