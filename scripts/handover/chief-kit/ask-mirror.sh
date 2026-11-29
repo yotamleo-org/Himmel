@@ -124,9 +124,9 @@ post() {
     [ "$t" -gt 90 ] && t=90
     [ "$t" -lt 1 ] && t=1
     if [ -n "${ASK_MIRROR_ROUTE:-}" ]; then
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_ROUTE" reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-reply operator "$2" >/dev/null </dev/null
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} "$ASK_MIRROR_ROUTE" reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-ask operator "$2" >/dev/null </dev/null
     else
-        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/chief-route.ts" reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-reply operator "$2" >/dev/null </dev/null
+        ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" "$t"} bun "$REPO/scripts/telegram/chief-route.ts" reply --chief "$chief" --owed "$1" --doc "$chief_doc" --kind chief-ask operator "$2" >/dev/null </dev/null
     fi
 }
 
