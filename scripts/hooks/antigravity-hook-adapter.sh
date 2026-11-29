@@ -718,6 +718,19 @@ case "$RAW_TOOL" in
         exit 0
         ;;
     invoke_subagent)
+        SUB_MODEL="$(printf '%s' "$INPUT" | jq -r '(.toolCall.args.Model // "") | if type == "string" then ascii_downcase | gsub("^\\s+|\\s+$"; "") else "" end')" || emit_deny "antigravity-hook-adapter: failed to parse invoke_subagent Model — fail closed"
+        SUB_TYPE="$(printf '%s' "$INPUT" | jq -r 'if .toolCall.args.TypeName == "research" then "research" else "other" end')" || emit_deny "antigravity-hook-adapter: failed to parse invoke_subagent TypeName — fail closed"
+        case "$SUB_MODEL" in
+            ""|inherit|inherited|parent|default)
+                emit_deny "antigravity-hook-adapter: invoke_subagent must name its model: an empty or inherited Model bills the parent's tier. Set Model to the cheapest model that fits the task"
+                ;;
+        esac
+        case "$SUB_TYPE" in
+            research) ;;
+            *)
+                emit_deny "antigravity-hook-adapter: invoke_subagent TypeName must be exactly research: any other type may write, and a subagent always works in the parent's folder (it takes no workspace argument), so it would break one writer per checkout. Use a research subagent, or start the writer as its own worker in its own worktree"
+                ;;
+        esac
         PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"
         run_chain_with_payload gate "$PAYLOAD" peer-taint-gate.sh
         exit 0

@@ -10,7 +10,9 @@
 #   <key>.ack         written by ack-denial.sh when the operator has looked
 #   <key>.<ts>.wack   written once by chief-wait.sh (by=waiter-progress) for the page of that
 #                     ts when every denial behind it was "Classifier unavailable" and the
-#                     worker committed after it; it never touches .ack
+#                     worker committed after it; it never touches .ack. The same record with
+#                     by=waiter-no-session retires a page whose worktree slug has no live
+#                     process holding it (the session is gone)
 # All are `name=value` lines: leg=, count=, class=, ts= (epoch seconds), [win= | by=].
 #
 # The records hold the worker label, count and class ONLY -- exactly what the
@@ -60,12 +62,12 @@ denial_record_write() {
 
 denial_rec_field() { printf '%s\n' "$1" | sed -n "s/^$2=//p" | head -n 1; }
 denial_waiter_ack() {
-    local d rec wk
+    local d rec wk by="${3:-waiter-progress}"
     d="$(denial_ack_dir)"; wk="$d/$1.$2.wack"
     rec="$(cat "$d/$1.page" 2>/dev/null)" || return 1
     [ "$(denial_rec_field "$rec" ts)" = "$2" ] || return 1
     [ "$(denial_field "$wk" ts)" != "$2" ] || return 0
-    denial_record_write "$wk" "$1" "$(denial_rec_field "$rec" count)" "$(denial_rec_field "$rec" class)" "$2" by=waiter-progress
+    denial_record_write "$wk" "$1" "$(denial_rec_field "$rec" count)" "$(denial_rec_field "$rec" class)" "$2" "by=$by"
 }
 
 denial_page_write() {

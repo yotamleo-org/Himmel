@@ -68,7 +68,7 @@ skip() {
 PRI="qwen3-coder-plus"
 FB="qwen/qwen3-next-80b-a3b-instruct:free"
 JSON="$tmp/critics-fb.json"
-printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_model":"%s","fallback_provider":"openrouter"}]}' \
+printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","effort":"medium","fallback_model":"%s","fallback_provider":"openrouter"}]}' \
     "$PRI" "$FB" > "$JSON"
 
 STUB="$tmp/stub-cfp.sh"
@@ -211,7 +211,7 @@ check "3: fallback model NEVER invoked on timeout" "$fb_calls3" "0"
 check_contains "3: reason=timeout appended" "$stderr3" "reason=timeout"
 
 JSON_NOFB="$tmp/critics-nofb.json"
-printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_models":[]}]}' "$PRI" > "$JSON_NOFB"
+printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","effort":"medium","fallback_models":[]}]}' "$PRI" > "$JSON_NOFB"
 run_case exhaust "$JSON_NOFB" "$tmp/out4" "$tmp/err4" "$tmp/cap4"
 stderr4="$(cat "$tmp/err4")"
 check_contains "4: no-fallback row -> plain unavailable on exhaustion" "$stderr4" \
@@ -250,7 +250,7 @@ check "7: fallback invoked exactly once on FreeTierOnly" \
 FB1="qwen-plus"
 FB2="qwen/qwen3-next-80b-a3b-instruct:free"
 CHAIN_JSON="$tmp/critics-chain.json"
-printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_models":["%s","%s"]}]}' \
+printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","effort":"medium","fallback_models":["%s","%s"]}]}' \
     "$PRI" "$FB1" "$FB2" > "$CHAIN_JSON"
 
 CHAIN_STUB="$tmp/stub-chain.sh"
@@ -464,7 +464,7 @@ check_not_contains "11e: detail is NOT the trailing support prose" \
     "$stderr11e" "reason=quota-5h: Contact support if this persists."
 
 JSON_ANY="$tmp/critics-any.json"
-printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_model":"%s","fallback_provider":"openrouter","fallback_trigger":"any"}]}' \
+printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","effort":"medium","fallback_model":"%s","fallback_provider":"openrouter","fallback_trigger":"any"}]}' \
     "$PRI" "$FB" > "$JSON_ANY"
 
 run_case generic "$JSON_ANY" "$tmp/out12" "$tmp/err12" "$tmp/cap12"
@@ -502,7 +502,7 @@ check "15: fallback attempted exactly once on exhausted timeout+any" "$(grep -cF
 if command -v timeout >/dev/null 2>&1; then
     FB2="openai/gpt-oss-20b:free"
     JSON_BUDGET="$tmp/critics-budget.json"
-    printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_models":["%s","%s"],"fallback_trigger":"any"}]}' \
+    printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","effort":"medium","fallback_models":["%s","%s"],"fallback_trigger":"any"}]}' \
         "$PRI" "$FB" "$FB2" > "$JSON_BUDGET"
     STUB_BUDGET="$tmp/stub-budget.sh"
     cat > "$STUB_BUDGET" <<STUBEOF
@@ -539,7 +539,7 @@ fi
 
 if command -v timeout >/dev/null 2>&1 && command -v ps >/dev/null 2>&1; then
     JSON_SHARE="$tmp/critics-share.json"
-    printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_models":["%s","%s"],"fallback_trigger":"any"}]}' \
+    printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","effort":"medium","fallback_models":["%s","%s"],"fallback_trigger":"any"}]}' \
         "$PRI" "$FB" "$FB2" > "$JSON_SHARE"
     STUB_SHARE="$tmp/stub-share.sh"
     cat > "$STUB_SHARE" <<STUBEOF
@@ -567,7 +567,7 @@ else
 fi
 
 JSON_RP="$tmp/critics-rp.json"
-printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"openrouter"}]}' \
+printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","effort":"medium","fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"openrouter"}]}' \
     "$PRI" "$FB" > "$JSON_RP"
 STUB_RP="$tmp/stub-rp.sh"
 cat > "$STUB_RP" <<STUBEOF
@@ -593,7 +593,7 @@ check_contains "17: fallback succeeded through the routed provider" "$(cat "$tmp
     "panel-availability: qwenor fallback($FB)"
 
 JSON_2P="$tmp/critics-2p.json"
-printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"openrouter"},{"slug":"other","model":"m2-ok","provider":"alibaba-coding-plan","route_provider":"alibaba-coding-plan","tier":"free","fallback_provider":"alibaba-coding-plan"}]}' \
+printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","effort":"medium","fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"openrouter"},{"slug":"other","model":"m2-ok","provider":"alibaba-coding-plan","route_provider":"alibaba-coding-plan","tier":"free","fallback_provider":"alibaba-coding-plan"}]}' \
     "$PRI" "$FB" > "$JSON_2P"
 STUB_2P="$tmp/stub-2p.sh"
 cat > "$STUB_2P" <<STUBEOF
@@ -620,7 +620,7 @@ check "18: parallel fallback never rides the residual row's provider" \
 check_contains "18: both members responded" "$(cat "$tmp/out18")" "(2/2 critics responded)"
 
 JSON_NR="$tmp/critics-nr.json"
-printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","fallback_models":["%s"],"fallback_trigger":"any"}]}'     "$PRI" "$FB" > "$JSON_NR"
+printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","effort":"medium","fallback_models":["%s"],"fallback_trigger":"any"}]}'     "$PRI" "$FB" > "$JSON_NR"
 STUB_NR="$tmp/stub-nr.sh"
 sed "s|cap17|cap19|" "$STUB_RP" > "$STUB_NR"
 chmod +x "$STUB_NR"
@@ -660,7 +660,7 @@ EOS
 chmod +x "$STUB_SELF"
 
 JSON_SELF="$tmp/critics-self.json"
-printf '{"panel":[{"slug":"glm","model":"%s","provider":"zai","route_provider":"glm","tier":"free","timeout_secs":%s,"fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"glm"}]}' \
+printf '{"panel":[{"slug":"glm","model":"%s","provider":"zai","route_provider":"glm","tier":"free","effort":"medium","timeout_secs":%s,"fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"glm"}]}' \
     "$PRI" "$SELF_TO" "$PRI" > "$JSON_SELF"
 
 if [ -n "$_TIMEOUT_BIN" ]; then
@@ -675,7 +675,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
         "$(cat "$tmp/err20")" "panel-availability: glm fallback($PRI)"
 
     JSON_NOTRIG="$tmp/critics-self-notrigger.json"
-    printf '{"panel":[{"slug":"glm","model":"%s","provider":"zai","route_provider":"glm","tier":"free","timeout_secs":%s,"fallback_models":["%s"],"fallback_provider":"glm"}]}' \
+    printf '{"panel":[{"slug":"glm","model":"%s","provider":"zai","route_provider":"glm","tier":"free","effort":"medium","timeout_secs":%s,"fallback_models":["%s"],"fallback_provider":"glm"}]}' \
         "$PRI" "$SELF_TO" "$PRI" > "$JSON_NOTRIG"
     : > "$tmp/selfcount21"
     printf '%s' "$DIFF" | SELF_COUNT="$tmp/selfcount21" CRITICS_JSON="$JSON_NOTRIG" \

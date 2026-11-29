@@ -152,6 +152,7 @@ Reviewer perspective (an analytical lens applied IN ADDITION to the rules above,
 $perspective_text"
 fi
 known_block=""
+_cfp_slug_arg="${slug:-}"
 if [ -z "$provider" ] && command -v node >/dev/null 2>&1; then
     _cfp_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _cfp_reg=""  # swallow-ok: falls back to the base file below
     _cfp_base_only=0
@@ -442,6 +443,62 @@ if [ "$print_prompt" -eq 1 ]; then
     exit 0
 fi
 
+_cfp_effort_lookup() {
+    command -v node >/dev/null 2>&1 || { printf 'missing\tnode is not installed, so the registry row cannot be read\n'; return 0; }
+    _el_reg="$( . "$SCRIPT_DIR/../lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$SCRIPT_DIR" 2>/dev/null )" || _el_reg=""  # swallow-ok: falls back to the base file below
+    if [ -z "$_el_reg" ]; then
+        # read-sink-ok: CRITICS_BASE_JSON is the test seam for the base registry; only a row's effort is read from it
+        _el_reg="$(cat "${CRITICS_BASE_JSON:-$SCRIPT_DIR/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable registry is reported below as no row
+    fi
+    # read-sink-ok: the registry this script ships in; only a row's effort is read from it
+    _el_ship="$(cat "${CFP_SHIPPED_REGISTRY:-$SCRIPT_DIR/critics.json}" 2>/dev/null || true)"  # swallow-ok: an unreadable shipped registry leaves the merged row alone
+    EL_REG="$_el_reg" EL_SHIP="$_el_ship" EL_SLUG="$_cfp_slug_arg" EL_MODEL="$model" node -e '
+      const levels = ["none","minimal","low","medium","high","xhigh","max","ultra"];
+      const eq = (a, b) => !!a && !!b && String(a).toLowerCase() === String(b).toLowerCase();
+      const parse = (txt) => { try { const p = JSON.parse(txt).panel; return Array.isArray(p) ? p : null; } catch (e) { return null; } };
+      const live = (r) => r && typeof r === "object" && !r.drop;
+      const ships = parse(process.env.EL_SHIP) || [];
+      const shipOf = (r) => {
+        const bySlug = ships.find(s => live(s) && r.slug && eq(s.slug, r.slug));
+        if (bySlug) return bySlug;
+        const byModel = ships.filter(s => live(s) && r.model && eq(s.model, r.model));
+        return new Set(byModel.map(s => levels.includes(s.effort) ? s.effort : null)).size === 1 ? byModel[0] : null;
+      };
+      const effective = (r) => {
+        if (levels.includes(r.effort)) return r.effort;
+        const s = r.effort === undefined ? shipOf(r) : null;
+        return s && levels.includes(s.effort) ? s.effort : null;
+      };
+      const find = (panel, slug, model) => {
+        const bySlug = panel.find(r => live(r) && slug && eq(r.slug, slug));
+        if (bySlug) return bySlug;
+        const byModel = panel.filter(r => live(r) && model && eq(r.model, model));
+        if (byModel.length > 1 && new Set(byModel.map(effective)).size > 1) return { ambiguous: true };
+        return byModel[0];
+      };
+      const reg = parse(process.env.EL_REG);
+      if (!reg) { process.stdout.write("missing\tthe registry could not be read as a panel"); process.exit(0); }
+      const row = find(reg, process.env.EL_SLUG, process.env.EL_MODEL);
+      if (!row) { process.stdout.write("unregistered"); process.exit(0); }
+      if (row.ambiguous) { process.stdout.write("missing\tshares its model with rows that name different efforts, so --slug must say which"); process.exit(0); }
+      const eff = effective(row);
+      if (eff) { process.stdout.write("ok\t" + eff); process.exit(0); }
+      process.stdout.write("missing\t" + (row.effort === undefined ? "has no effort" : "has effort \"" + String(row.effort) + "\", which is not a level"));' 2>/dev/null || printf 'missing\tthe registry could not be read\n'
+}
+_cfp_effort=""
+case "$provider" in
+    claude-api|claude-subscription|api|subscription) ;;
+    *)
+        _cfp_el="$(_cfp_effort_lookup)"
+        _cfp_el_tab=$'\t'
+        case "$_cfp_el" in
+            ok"$_cfp_el_tab"*) _cfp_effort="${_cfp_el#*"$_cfp_el_tab"}" ;;
+            missing"$_cfp_el_tab"*)
+                echo "critic-first-pass.sh: critics.json row '${_cfp_slug_arg:-$model}' ${_cfp_el#*"$_cfp_el_tab"}; every reviewer row must name one of none|minimal|low|medium|high|xhigh|max|ultra — refusing to run, the review depth would depend on the launch path" >&2
+                exit 2 ;;
+        esac ;;
+esac
+
 pf="$(mktemp "${TMPDIR:-/tmp}/cfp-prompt.XXXXXX")"
 printf '%s' "$role_prompt" > "$pf"
 
@@ -601,15 +658,15 @@ _cfp_invoke() {
 _cfp_hermes_invoke() {
     if [ -n "$_crit_profile" ] && [ "$_crit_profile" != "none" ]; then
         if [ -n "$provider" ]; then
-            bash "$INVOKE" --model "$model" --provider "$provider" --profile "$_crit_profile" --prompt-file "$pf"
+            bash "$INVOKE" ${_cfp_effort:+--reasoning "$_cfp_effort"} --model "$model" --provider "$provider" --profile "$_crit_profile" --prompt-file "$pf"
         else
-            bash "$INVOKE" --model "$model" --profile "$_crit_profile" --prompt-file "$pf"
+            bash "$INVOKE" ${_cfp_effort:+--reasoning "$_cfp_effort"} --model "$model" --profile "$_crit_profile" --prompt-file "$pf"
         fi
     else
         if [ -n "$provider" ]; then
-            bash "$INVOKE" --model "$model" --provider "$provider" --prompt-file "$pf"
+            bash "$INVOKE" ${_cfp_effort:+--reasoning "$_cfp_effort"} --model "$model" --provider "$provider" --prompt-file "$pf"
         else
-            bash "$INVOKE" --model "$model" --prompt-file "$pf"
+            bash "$INVOKE" ${_cfp_effort:+--reasoning "$_cfp_effort"} --model "$model" --prompt-file "$pf"
         fi
     fi
 }
@@ -670,11 +727,13 @@ _cfp_record_score() {
     _crs_i="$(_crs_n 'Important Issues' found)"
     _crs_s="$(_crs_n 'Suggestions' found)"
     _crs_d="$(_crs_n 'Dropped Citations' dropped)"
+    _crs_effort="$_cfp_effort"
+    case "$provider" in claude-api|claude-subscription) _crs_effort="$(_cfp_claude_effort)" ;; esac
     CR_LEDGER="$_crs_ledger" bash "$SCRIPT_DIR/ledger-append.sh" score \
         --branch "${CR_TARGET_BRANCH:-$(git branch --show-current 2>/dev/null || true)}" \
         --head "$_crs_head" --model "$slug" --responding-model "$model" \
         --critical "${_crs_c:-0}" --important "${_crs_i:-0}" --suggestions "${_crs_s:-0}" \
-        --dropped "${_crs_d:-0}" --raw-path "$_crs_path" >/dev/null 2>&1 \
+        --dropped "${_crs_d:-0}" ${_crs_effort:+--effort "$_crs_effort"} --raw-path "$_crs_path" >/dev/null 2>&1 \
         || echo "critic-first-pass.sh: score row append failed (raw kept at $_crs_path)" >&2
     return 0
 }

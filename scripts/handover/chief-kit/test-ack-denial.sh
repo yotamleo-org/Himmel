@@ -125,6 +125,9 @@ printf 'leg=feat+worker-n\ncount=3\nclass=PAUSE-RISK\nts=1795000001\nby=waiter-p
 check "(n) a waiter-ack record whose stored ts names another page is no ack" "PAUSE-RISK 3" "$(. "$HERE/denial-ack-lib.sh"; denial_unacked feat+worker-n)"
 (. "$HERE/denial-ack-lib.sh"; denial_page_write feat+worker-l 3 PAUSE-RISK win=45)
 check "(l) a page record carries the denial window it was classed in" "45:PAUSE-RISK" "$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-l.page" win):$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-l.page" class)"
+mkpage feat+worker-p 3 PAUSE-RISK 1795000000
+rc="$(. "$HERE/denial-ack-lib.sh"; denial_waiter_ack feat+worker-p 1795000000 waiter-no-session; echo $?)"
+check "(p) a waiter ack given a reason writes it as by=, and the page is acked" "0:waiter-no-session:" "$rc:$(field "$HIMMEL_DENIAL_ACK_DIR/feat+worker-p.1795000000.wack" by):$(. "$HERE/denial-ack-lib.sh"; denial_unacked feat+worker-p)"
 
 echo "----"
 if [ "$fails" -eq 0 ]; then echo "PASS - test-ack-denial.sh"; exit 0; fi

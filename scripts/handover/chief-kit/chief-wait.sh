@@ -1361,7 +1361,7 @@ case "$denials_window_secs" in ''|*[!0-9]*) denials_window_secs=30 ;; esac
 denials_window_secs=$(( 10#$denials_window_secs * 60 ))
 denials_skew_secs=300
 page_denials_stuck() {
-    local d pg key label pts now end ldoc ticket rc_name act cutover unav reach win cls cf chief_at woke=1
+    local d pg key label pts now end ldoc ticket rc_name act cutover unav reach win cls cf chief_at held woke=1
     declare -F denial_stuck_claim >/dev/null || return 1
     d="$(denial_ack_dir)"
     [ -d "$d" ] || return 1
@@ -1387,6 +1387,8 @@ page_denials_stuck() {
         [ -z "$cutover" ] || [ "$pts" -gt "$cutover" ] || continue
         [ $(( now - pts )) -ge "$stuck_secs" ] || continue
         denial_still_parked "$key" || continue
+        held=0; worker_holds_worktree "$label" || held=$?
+        if [ "$held" = 1 ] && denial_waiter_ack "$key" "$pts" waiter-no-session; then continue; fi
         cls="$(denial_field "$pg" class)"
         ldoc="$(worker_doc_of "$label")"
         ticket="$(ticket_of_doc "$ldoc")"
@@ -1414,6 +1416,25 @@ page_denials_stuck() {
         page_send "Worker $label on $ticket has been parked $(( (now - pts) / 60 )) min by a classifier denial ($cls) and the chief has not cleared it. Blocks: $ticket. Do: $act" "$end" denial-stuck
     done
     return "$woke"
+}
+
+worker_holds_worktree() {
+    local p cwd seen="" blind=""
+    case "$1" in [a-z]*+?*) ;; *) return 2 ;; esac
+    case "$1" in *[!A-Za-z0-9._+-]*) return 2 ;; esac
+    [ -d "${CHIEF_WAIT_PROC:-/proc}" ] || return 2
+    for p in "${CHIEF_WAIT_PROC:-/proc}"/[0-9]*; do
+        if ! cwd="$(readlink "$p/cwd" 2>/dev/null)"; then  # swallow-ok: a proc entry that exited or is not ours is skipped
+            if [ -O "$p" ] && [ -e "$p" ]; then
+                case "$(sed -n -e 's/^State:[[:space:]]*\(.\).*/\1/p' -e 's/^Threads:[[:space:]]*\([0-9]*\).*/T\1/p' "$p/status" 2>/dev/null | tr '\n' ' ')" in 'Z T1 '|'X T1 ') ;; *) blind=1 ;; esac  # swallow-ok: a state that cannot be read leaves liveness undecided
+            fi
+            continue
+        fi
+        seen=1
+        case "$cwd" in */worktrees/"$1"|*/worktrees/"$1"/*) return 0 ;; esac
+    done
+    [ -n "$seen" ] && [ -z "$blind" ] || return 2
+    return 1
 }
 
 rc_session_for() {

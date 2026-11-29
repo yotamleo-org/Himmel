@@ -81,7 +81,7 @@ esac
 branch="" caller_branch="" head="" model="" responding_model="" id="" severity="" file="" line="" verdict="" status="" artifact="diff" perspective="off"
 prompt_chars="" response_chars="" reason="" detail="" deferred_to="" fu_class="" fu_why="" set_pairs="" attempt_num="" duration_secs="" batch_file="" text=""
 round="" disposition_round="" hit_pairs=""
-crit_n="" imp_n="" sug_n="" dropped_n="" raw_path=""
+crit_n="" imp_n="" sug_n="" dropped_n="" raw_path="" effort=""
 target_head="" disposition="" source="" attest="" pr="" mac=""
 scope="" base_sha="" from_sha="" impacted_n="" unverdicted_n="" skip_n="" rc_n="" hard="-" critic_exit="" persp_sha="" report="" report_sha=""
 local_pass_file="" ruled_skip_file="" count_n="" rekey_mode=0
@@ -105,6 +105,7 @@ while [ $# -gt 0 ]; do case "$1" in
   --critical) crit_n="$2"; shift 2;; --important) imp_n="$2"; shift 2;;
   --suggestions) sug_n="$2"; shift 2;; --dropped) dropped_n="$2"; shift 2;;
   --raw-path) raw_path="$2"; shift 2;;
+  --effort) effort="$2"; shift 2;;
   --set) set_pairs="$set_pairs$2"$'\n'; shift 2;;
   --hit) hit_pairs="$hit_pairs$2"$'\n'; shift 2;;
   --attempt) attempt_num="$2"; shift 2;; --duration-secs) duration_secs="$2"; shift 2;;
@@ -503,6 +504,17 @@ if [ "$kind" = "attempt" ]; then
   fi
 fi
 
+if [ -n "$effort" ]; then
+  case "$kind" in
+    score|avail)
+      case "$effort" in
+        none|minimal|low|medium|high|xhigh|max|ultra) ;;
+        *) echo "ledger-append.sh: --effort '$effort' is not one of none|minimal|low|medium|high|xhigh|max|ultra" >&2; exit 2 ;;
+      esac ;;
+    *) echo "ledger-append.sh: --effort applies to score and avail rows only" >&2; exit 2 ;;
+  esac
+fi
+
 if [ "$kind" = "score" ]; then
   [ -n "$head" ]     || { echo "ledger-append.sh: score requires --head" >&2; exit 2; }
   [ -n "$model" ]    || { echo "ledger-append.sh: score requires --model" >&2; exit 2; }
@@ -563,7 +575,7 @@ KIND="$kind" BRANCH="$branch" CALLER_BRANCH="$caller_branch" HEAD_="$head" RAW_H
 FILE="$file" LINE="$line" VERDICT="$verdict" STATUS="$status" BATCH_FILE="$batch_file" \
 PROMPT_CHARS="$prompt_chars" RESPONSE_CHARS="$response_chars" TS="$ts" LEDGER="$ledger" ARTIFACT="$artifact" PERSPECTIVE="$perspective" \
 ATTEMPT_NUM="$attempt_num" DURATION_SECS="$duration_secs" ROUND="$round" DISPOSITION_ROUND="$disposition_round" \
-CRIT_N="$crit_n" IMP_N="$imp_n" SUG_N="$sug_n" DROPPED_N="$dropped_n" RAW_PATH="$raw_path" \
+CRIT_N="$crit_n" IMP_N="$imp_n" SUG_N="$sug_n" DROPPED_N="$dropped_n" RAW_PATH="$raw_path" EFFORT="$effort" \
 REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class" FU_WHY="$fu_why" TEXT="$text" RAW_TEXT="$raw_text" SET_PAIRS="$set_pairs" HIT_PAIRS="$hit_pairs" TARGET_HEAD="$target_head" DISPOSITION="$disposition" SOURCE="$source" ATTEST="$attest" PR="$pr" MAC="$mac" SCOPE="$scope" BASE_SHA="$base_sha" FROM_SHA="$from_sha" IMPACTED_N="$impacted_n" UNVERDICTED_N="$unverdicted_n" SKIP_N="$skip_n" RC_N="$rc_n" LOCAL_PASS_FILE="$local_pass_file" RULED_SKIP_FILE="$ruled_skip_file" SUITES_BLOB="$suites_blob" LIST_MB="$list_mb" LISTER_ID="$lister_id" HARD="$hard" CRITIC_EXIT="$critic_exit" PERSP_SHA="$persp_sha" REPORT="$report" REPORT_SHA="$report_sha" COUNT_N="$count_n" REKEY="$rekey_mode" KF_FILE="${KNOWN_FINDINGS_FILE:-$_kf_default}" AMEND_AUTH="${_kf_default%/*}/ledger-amend-auth.js" DISPROVAL_JS="$DISPROVAL_JS" node - <<'JS'
   const fs=require("fs"), cp=require("child_process"), crypto=require("crypto"), e=process.env;
   // The disproved-verdict bar's text test (see DISPROVAL_JS above).
@@ -1252,6 +1264,7 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
          raw_path:e.RAW_PATH};
     if(e.DROPPED_N!=="") rec.dropped=Number(e.DROPPED_N);
     if(e.RESPONDING_MODEL) rec.responding_model=e.RESPONDING_MODEL;
+    if(e.EFFORT) rec.effort=e.EFFORT;
     dup=false;
   } else if(e.KIND==="ci-red-unlock"){
     // One row per CI-red post-cap unlock. Never deduped.
@@ -1332,6 +1345,7 @@ REASON="$reason" DETAIL="$detail" DEFERRED_TO="$deferred_to" FU_CLASS="$fu_class
   } else {
     rec={kind:"avail",ts:e.TS,branch:e.BRANCH,head:e.HEAD_,model:e.MODEL,status:e.STATUS,artifact:e.ARTIFACT,perspective:e.PERSPECTIVE};
     if(e.RESPONDING_MODEL) rec.responding_model=e.RESPONDING_MODEL;
+    if(e.EFFORT) rec.effort=e.EFFORT;
     if(e.REASON) rec.reason=e.REASON;
     if(e.DETAIL) rec.detail=e.DETAIL;
     // Monotone supersede. The supersession identity is

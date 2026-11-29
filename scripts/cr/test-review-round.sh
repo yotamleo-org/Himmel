@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# review-round.sh promote over a finding row with a blank head.
+# review-round.sh promote over a finding row with a blank head, the give-back of a
+# round no external critic answered, and the one-off repair of the 11815 branch.
 # Scratch repo and scratch ledger only; the real ledger is never touched.
 # Bash 3.2-safe; no network.
 set -uo pipefail
+KP=HIMMEL
+kp=$(printf %s "$KP" | tr "[:upper:]" "[:lower:]")
+unset FB_DELETE FB_SETNUM
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=../lib/fixture-tempdir.sh
@@ -978,6 +982,832 @@ done
 assert_lacks "$out" 'review-round.sh defer --head' "11392 refusal gives no defer command for excluded rows"
 assert_eq "$(cksum < "$ledger")" "$before" "11392 refusal leaves the ledger unchanged"
 assert_eq "$(cat "$tmp/jira-notes")" "" "11392 refusal posts no Jira note"
+
+export REAL_NODE
+REAL_NODE="$(command -v node)"
+mkdir -p "$tmp/count-bin"
+cat > "$tmp/count-bin/node" <<'STUB'
+#!/usr/bin/env bash
+if [ -n "${NODE_LOG:-}" ] && [ "${1:-}" = -e ] && [ "${2:0:8}" = 'let s=""' ]; then
+    cat > "$NODE_LOG.doc"
+    "$REAL_NODE" -e 'try{const o=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const one=o!==null&&typeof o==="object"&&!Array.isArray(o);console.log(one&&"fu_class" in o&&"class_source" in o?"pending":one&&"action" in o&&"id" in o?"decision":"other")}catch(e){console.log("other")}' "$NODE_LOG.doc" >> "$NODE_LOG"
+    exec < "$NODE_LOG.doc"
+fi
+case "${2:-}" in
+    *'JSON.parse(s).pending) process.stdout.write(JSON.stringify(finding)'*)
+        if [ -n "${FB_DELETE:-}${FB_SETNUM:-}" ]; then
+            set -o pipefail
+            "$REAL_NODE" "$@" | "$REAL_NODE" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const e=process.env,fs=require("fs");for(const l of s.split("\n")){if(!l)continue;const o=JSON.parse(l);if(e.FB_DELETE){delete o[e.FB_DELETE];fs.appendFileSync(e.FB_LOG,"deleted "+e.FB_DELETE+" from "+o.id+"\n")}if(e.FB_SETNUM){o[e.FB_SETNUM]=5;fs.appendFileSync(e.FB_LOG,"set "+e.FB_SETNUM+" to the number 5 on "+o.id+"\n")}process.stdout.write(JSON.stringify(o)+"\n")}})'
+            exit $?
+        fi ;;
+esac
+exec "$REAL_NODE" "$@"
+STUB
+chmod +x "$tmp/count-bin/node"
+cnt_log="$tmp/node.log"
+count_extract() { local n; n="$(grep -c "^$2\$" "$1")"; printf '%s' "${n:-0}"; }
+
+promote_count() {
+    local i=0
+    : > "$ledger"; shapes
+    while [ "$i" -lt "$2" ]; do i=$((i + 1)); real_row "$1" "$head_a" "cnt-$i" ""; done
+    cnt_log="$tmp/promote.$1.log"; : > "$cnt_log"
+    (cd "$repo" && PATH="$tmp/count-bin:$fixture_path" NODE_LOG="$cnt_log" bash "$RR" promote --check --branch "$1" --head "$head_b" >/dev/null 2>&1); rc=$?
+    cnt_n="$(count_extract "$cnt_log" decision)"
+}
+shapes
+promote_count rr-cnt1 1
+assert_eq "$rc" "3" "promote: one still-open-unadjudicated decision exits 3"
+promote_one="$cnt_n"
+promote_count rr-cnt2 2
+assert_eq "$rc" "3" "promote: two still-open-unadjudicated decisions exit 3"
+assert_eq "$((cnt_n - promote_one))" "1" "promote: one more decision adds exactly 1 field-read start (one $promote_one, two $cnt_n)"
+
+cat > "$fx/scripts/jira/dist/index.js" <<'STUB'
+const fs = require("fs");
+fs.appendFileSync(process.env.JIRA_CALLS, process.argv.slice(2).join(" ") + "\n");
+if (process.argv[2] !== "comment" || process.argv[3] !== "ACME-11392") process.exit(1);
+fs.appendFileSync(process.env.JIRA_LOG, fs.readFileSync(process.argv[5]));
+STUB
+defer_count() {
+    out="$(cd "$repo" && PATH="$tmp/count-bin:$tmp/defer-bin:$fixture_path" GH="$tmp/defer-bin/gh" GH_CMD="$tmp/defer-bin/gh" \
+        CORE_TRUST="$fx/scripts/ci/ci-trust-paths-core.txt" PR_HEAD="$head_b" JIRA_LOG="$tmp/jira-notes" JIRA_CALLS="$tmp/jira-calls" \
+        NODE_LOG="$cnt_log" FB_DELETE="${FB_DELETE:-}" FB_SETNUM="${FB_SETNUM:-}" FB_LOG="$tmp/fb.log" \
+        TRACKER=jira JIRA_PROJECT_KEY=HIMMEL CR_DEFER_TO='' \
+        bash "$RR" defer --branch rr-earlier --head "${head_b:0:8}" "$@" 2>&1)"; rc=$?
+}
+pending_count_run() {
+    local i=0
+    : > "$ledger"; shapes
+    while [ "$i" -lt "$1" ]; do i=$((i + 1)); real_row rr-earlier "$head_b" "cnt-$i" ""; done
+    printf '2\n' > "$git_dir/cr-review-rounds/rr-earlier.round"
+    : > "$tmp/jira-notes"; : > "$tmp/jira-calls"; touch "$git_dir/cr-pending/rr-earlier"
+    cnt_log="$tmp/defer.$1.log"; : > "$cnt_log"
+    defer_count --defer-to ACME-9001
+    cnt_n="$(count_extract "$cnt_log" pending)"
+}
+pending_count_run 1
+assert_eq "$rc" "0" "pending: one finding at the reviewed head is deferred ($out)"
+pending_one="$cnt_n"
+pending_count_run 2
+assert_eq "$rc" "0" "pending: two findings at the reviewed head are deferred ($out)"
+assert_eq "$((cnt_n - pending_one))" "1" "pending: one more finding adds exactly 1 field-read start (one $pending_one, two $cnt_n)"
+
+_ref_field() {
+    { ref_val="$(printf '%s' "$2" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",'"$1"')' 2>/dev/null)"; ref_rc=$?; } 2>/dev/null
+}
+_ref_decision_js() {
+    case "$1" in
+        action) ref_js='()=>process.stdout.write(JSON.parse(s).action)' ;;
+        id) ref_js='()=>process.stdout.write(JSON.parse(s).id)' ;;
+        row_head) ref_js='()=>process.stdout.write(JSON.parse(s).head)' ;;
+        row_branch) ref_js='()=>process.stdout.write(JSON.parse(s).branch)' ;;
+        row_artifact) ref_js='()=>process.stdout.write(JSON.parse(s).artifact)' ;;
+        row_perspective) ref_js='()=>process.stdout.write(JSON.parse(s).perspective)' ;;
+        row_verdict) ref_js='()=>process.stdout.write(JSON.parse(s).verdict)' ;;
+        row_polish) ref_js='()=>{if(JSON.parse(s).earlierPolish) process.stdout.write(" [earlier polish]")}' ;;
+    esac
+}
+_ref_pending_js() {
+    case "$1" in
+        finding_id) ref_js='()=>process.stdout.write(JSON.parse(s).id)' ;;
+        artifact) ref_js='()=>process.stdout.write(JSON.parse(s).artifact)' ;;
+        perspective) ref_js='()=>process.stdout.write(JSON.parse(s).perspective)' ;;
+        fu_class) ref_js='()=>process.stdout.write(JSON.parse(s).fu_class)' ;;
+        finding_reason) ref_js='()=>process.stdout.write(JSON.parse(s).reason||"")' ;;
+        finding_noted) ref_js='()=>process.stdout.write(JSON.parse(s).noted?"1":"0")' ;;
+        finding_head) ref_js='()=>process.stdout.write(JSON.parse(s).head)' ;;
+        fu_why) ref_js='()=>process.stdout.write(JSON.parse(s).fu_why||"")' ;;
+        finding_class) ref_js='()=>process.stdout.write(JSON.parse(s).class)' ;;
+        finding_text) ref_js='()=>process.stdout.write(JSON.parse(s).text||"")' ;;
+    esac
+}
+fields_equal() {
+    local label="$1" fn="$2" refjs="$3" names="$4" doc n v got seen want_seen bad i=0
+    shift 4
+    unset -f "$fn"
+    sed -n "/^$fn() {\$/,/^}\$/p" "$RR" > "$tmp/cr-fields-$fn.sh"
+    # shellcheck disable=SC1090
+    . "$tmp/cr-fields-$fn.sh"
+    if ! declare -F "$fn" >/dev/null; then fail "$label: no $fn function in review-round.sh (nothing to extract)"; return; fi
+    for doc in "$@"; do
+        i=$((i + 1)); bad=""
+        "$fn" <<<"$doc"
+        for n in $names; do
+            "$refjs" "$n"
+            _ref_field "$ref_js" "$doc"
+            v="F_$n"; got="${!v}"
+            seen=""; want_seen=""
+            if [ "$fn" = _cr_fields_pending ]; then
+                v="F_${n}_seen"; seen="${!v}"
+                [ "$ref_rc" -ne 0 ] || want_seen=1
+            fi
+            if [ "$got" != "$ref_val" ] || [ "$seen" != "$want_seen" ]; then
+                bad="$bad $n(got '$got' seen '$seen', want '$ref_val' seen '$want_seen')"
+            fi
+        done
+        if [ -z "$bad" ]; then pass "$label: document $i equals the per-field snippets"; else fail "$label: document $i differs:$bad"; fi
+    done
+}
+fields_equal "byte equivalence, promote decision" _cr_fields_decision _ref_decision_js \
+    "action id row_head row_branch row_artifact row_perspective row_verdict row_polish" \
+    '{"action":"promote","id":"a=b","head":"-n","branch":" x ","artifact":"l1\nl2","perspective":"t\n\n","verdict":"v\u0000w","earlierPolish":true}' \
+    '{"action":"still-open-unadjudicated","id":0,"head":false,"branch":"","artifact":" lead","perspective":"trail ","earlierPolish":false}' \
+    '{"action":"skip-terminal","id":"x","head":"h","branch":"b","artifact":"a","perspective":"p","verdict":"fixed"}' \
+    '{"earlierPolish":"yes","action":"\n","id":"\n x \n"}' \
+    '{}' 'not json'
+fields_equal "byte equivalence, pending finding" _cr_fields_pending _ref_pending_js \
+    "finding_id artifact perspective fu_class finding_reason finding_noted finding_head fu_why finding_class finding_text" \
+    '{"id":"a=b","artifact":"-x","perspective":" p ","fu_class":"l1\nl2","reason":"r\n\n","noted":true,"head":"h\u0000i","fu_why":"","class":"c","text":"t"}' \
+    '{"id":0,"artifact":false,"perspective":"p","fu_class":"hardening","noted":0,"head":5,"fu_why":"no-check","class":"","text":5}' \
+    '{"id":"x","reason":5,"fu_why":false,"class":null,"text":" t \n"}' \
+    '{}' 'not json'
+
+amend_rows() { grep -c '"kind":"amend"' "$ledger"; }
+: > "$ledger"; shapes
+real_row rr-earlier "$head_a" fb-a ""
+printf '2\n' > "$git_dir/cr-review-rounds/rr-earlier.round"
+: > "$tmp/jira-notes"; : > "$tmp/jira-calls"; : > "$tmp/fb.log"; touch "$git_dir/cr-pending/rr-earlier"
+amends_before="$(amend_rows)"
+cnt_log="$tmp/fb-a.log"; : > "$cnt_log"
+FB_DELETE='head' defer_count --defer-to ACME-9001
+assert_eq "$rc" "5" "failure branches (a): a noted finding with no head exits 5 ($out)"
+assert_has "$(cat "$tmp/fb.log")" "deleted head from fb-a" "failure branches (a): the wrapper deleted the head it was asked to"
+assert_lacks "$(cat "$tmp/jira-calls")" "create" "failure branches (a): no ticket was created"
+assert_eq "$(amend_rows)" "$amends_before" "failure branches (a): no deferred row was appended"
+: > "$ledger"; shapes
+TW_SEV=sug
+printf '{"kind":"finding","ts":"2026-11-02T17:20:47Z","branch":"rr-earlier","head":"%s","model":"%s","finding_id":"fb-b","severity":"%s","file":"f.txt","line":1,"verdict":"agreed","artifact":"diff","perspective":"off","fu_class":"hardening","fu_why":"no-check","text":"a hardening finding"}\n' \
+    "$head_b" "$TW_MODEL" "$TW_SEV" >> "$ledger"
+shapes
+printf '4\n' > "$git_dir/cr-review-rounds/rr-earlier.round"
+for fb_run in class text; do
+    : > "$tmp/jira-notes"; : > "$tmp/jira-calls"; : > "$tmp/fb.log"; touch "$git_dir/cr-pending/rr-earlier"
+    amends_before="$(amend_rows)"
+    cnt_log="$tmp/fb-b-$fb_run.log"; : > "$cnt_log"
+    if [ "$fb_run" = class ]; then FB_DELETE=class; else FB_SETNUM=text; fi
+    defer_count --fu-override decision-1
+    FB_DELETE="" FB_SETNUM=""
+    assert_eq "$rc" "5" "failure branches (b, $fb_run): exits 5 ($out)"
+    if [ "$fb_run" = class ]; then want_log="deleted class from fb-b"; else want_log="set text to the number 5 on fb-b"; fi
+    assert_has "$(cat "$tmp/fb.log")" "$want_log" "failure branches (b, $fb_run): the wrapper applied the rewrite it was asked to"
+    assert_lacks "$(cat "$tmp/jira-calls")" "create" "failure branches (b, $fb_run): no ticket was created"
+    assert_eq "$(amend_rows)" "$amends_before" "failure branches (b, $fb_run): no deferred row was appended"
+done
+printf '2\n' > "$git_dir/cr-review-rounds/rr-earlier.round"
+
+gb_home="$PWD"
+gb_repo="$tmp/gbrepo"
+mkdir -p "$gb_repo"
+(
+    fixture_enter_git_init_dir "$gb_repo" || exit 1
+    git -c init.defaultBranch=main init -q
+    git config user.email t@t.test
+    git config user.name tester
+    git config commit.gpgsign false
+    printf 'base\n' > f.txt
+    git add f.txt
+    git commit -q -m base
+) || { printf 'FAIL - 11854 fixture setup\n' >&2; exit 1; }
+gb_base="$(git -C "$gb_repo" rev-parse main)"
+gb_h=()
+gb_gd="$(cd "$gb_repo" && cd "$(git rev-parse --git-common-dir)" && pwd)"
+gb_ledger="$gb_gd/cr-critic-scores.jsonl"
+gb_rounds="$gb_gd/cr-review-rounds"
+: > "$gb_ledger"
+for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30; do
+    printf '{"kind":"preflight","ts":"2026-11-29T00:00:00Z","branch":"gb-pad","head":"%s","n":%s,"pad":"%s"}\n' \
+        "$gb_base" "$n" "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789" >> "$gb_ledger"
+done
+GB_RR="$RR"
+GB_ENV=()
+gb_real_node="$(command -v node)"
+gb_shim="$tmp/gb-shim"
+mkdir -p "$gb_shim"
+cat > "$gb_shim/hook.js" <<'HOOKEOF'
+const fs = require("fs");
+const e = process.env;
+const fire = () => {
+  if (e.GB_FIRED && fs.existsSync(e.GB_FIRED)) return false;
+  if (e.GB_FIRED) fs.writeFileSync(e.GB_FIRED, "fired\n");
+  return true;
+};
+if (e.GB_FAULT_RENAME) {
+  const orig = fs.renameSync;
+  fs.renameSync = function (a, b) {
+    if (String(b).endsWith(e.GB_FAULT_RENAME) && fire()) throw new Error("injected rename fault");
+    return orig.apply(this, arguments);
+  };
+}
+if (e.GB_AFTER_LEDGER_READ) {
+  const orig = fs.readFileSync;
+  fs.readFileSync = function (p, opt) {
+    const out = orig.apply(this, arguments);
+    if (opt === undefined && typeof p === "string" && fs.existsSync(p) && fs.realpathSync(p) === fs.realpathSync(e.GB_LEDGER) && fire()) require("child_process").execSync(e.GB_AFTER_LEDGER_READ, { stdio: "ignore" });
+    return out;
+  };
+}
+HOOKEOF
+cat > "$gb_shim/node" <<NODEEOF
+#!/usr/bin/env bash
+exec "$gb_real_node" --require "$gb_shim/hook.js" "\$@"
+NODEEOF
+gb_real_mv="$(command -v mv)"
+cat > "$gb_shim/mv" <<MVEOF
+#!/usr/bin/env bash
+for a in "\$@"; do last="\$a"; done
+if [ -n "\${GB_FAULT_MV:-}" ]; then
+    case "\$last" in *"\$GB_FAULT_MV") if [ ! -e "\$GB_FIRED" ]; then echo fired > "\$GB_FIRED"; exit 1; fi ;; esac
+fi
+exec "$gb_real_mv" "\$@"
+MVEOF
+gb_real_rm="$(command -v rm)"
+cat > "$gb_shim/rm" <<RMEOF
+#!/usr/bin/env bash
+if [ -n "\${GB_FAULT_RM:-}" ]; then
+    for a in "\$@"; do
+        case "\$a" in *"\$GB_FAULT_RM") echo fired > "\$GB_FIRED"; exit 1 ;; esac
+    done
+fi
+exec "$gb_real_rm" "\$@"
+RMEOF
+chmod +x "$gb_shim/node" "$gb_shim/mv" "$gb_shim/rm"
+
+gb_rr() {
+    env ${GB_ENV[@]+"${GB_ENV[@]}"} bash "$GB_RR" "$@" >"$tmp/gb.out" 2>"$tmp/gb.err"; gb_rc=$?
+    gb_out="$(cat "$tmp/gb.out")"; gb_err="$(cat "$tmp/gb.err")"
+}
+gb_av() {
+    CR_LEDGER="$GB_LEDGER_FILE" bash "$LA" avail --branch "$1" --head "$2" --model "$3" --status "$4" ${5:+--reason "$5"} >/dev/null 2>&1 \
+        || fail "11854 fixture avail row $*"
+}
+gb_find() {
+    CR_LEDGER="$GB_LEDGER_FILE" bash "$LA" finding --branch "$1" --head "$2" --model codex --id "codex-$3" --severity imp \
+        --file "${4:-f.txt}" --line 1 --verdict "" >/dev/null 2>&1 || fail "11854 fixture finding row $*"
+}
+gb_miss() { gb_av "$1" "$2" codex unavailable generic-rc-1; gb_av "$1" "$2" claude ok; }
+gb_branch() {
+    local n
+    git checkout -q -B "$1" "$gb_base" || fail "11854 fixture: branch $1"
+    for n in 0 1 2 3 4 5 6; do
+        printf '%s w%s\n' "$1" "$n" >> f.txt
+        git commit -q -am "$1 work $n" || fail "11854 fixture: commit $n on $1"
+        gb_h[n]="$(git rev-parse HEAD)"
+    done
+}
+gb_files() {
+    local s f
+    for s in round free scope head head.prev delta cired verdicts; do
+        [ "${2:-}" != skip-head ] || [ "$s" != head ] || continue
+        f="$GB_ROUNDS_DIR/$1.$s"
+        if [ -e "$f" ]; then printf '%s %s\n' "$s" "$(cksum < "$f")"; else printf '%s absent\n' "$s"; fi  # read-sink-ok: f is a round file under this suite's own scratch git dir
+    done
+}
+gb_state() {
+    local s f
+    gb_files "$1"
+    for s in start.bak outage; do
+        f="$GB_ROUNDS_DIR/$1.$s"
+        if [ -e "$f" ]; then printf '%s %s\n' "$s" "$(cksum < "$f")"; else printf '%s absent\n' "$s"; fi  # read-sink-ok: f is a round file under this suite's own scratch git dir
+    done
+}
+gb_cat() { cat "$GB_ROUNDS_DIR/$1.$2" 2>/dev/null; }
+gb_lines() { if [ -f "$GB_ROUNDS_DIR/$1.outage" ]; then awk 'NF { n++ } END { print n + 0 }' "$GB_ROUNDS_DIR/$1.outage"; else echo 0; fi; }
+gb_sha() { node -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))' "$1"; }
+gb_seed() {
+    gb_branch "$1"
+    gb_rr start --branch "$1" --head "${gb_h[0]}"; gb_av "$1" "${gb_h[0]}" codex ok
+    gb_rr start --branch "$1" --head "${gb_h[1]}"; gb_av "$1" "${gb_h[1]}" codex ok
+    gb_pre="$(gb_files "$1" skip-head)"
+    gb_rr start --branch "$1" --head "${gb_h[2]}"
+    [ "$gb_rc" -eq 0 ] || fail "11854 fixture: the round 3 start on $1 (rc $gb_rc: $gb_err)"
+}
+gb_next() {
+    gb_rr start --branch "$1" --head "$2"
+    [ "$gb_rc" -eq 0 ] || fail "11854 fixture: the start at $2 on $1 (rc $gb_rc: $gb_err)"
+}
+gb_abort() { gb_rr abort --unanswered --branch "$1" --head "$2" --evidence "${3:-codex:generic-rc-1}"; }
+gb_refused() {
+    assert_eq "$gb_rc" 8 "$1: abort --unanswered refuses (exit 8)"
+    assert_eq "$(gb_state "$2")" "$3" "$1: the refusal writes nothing"
+}
+gb_given() {
+    assert_eq "$gb_rc" 0 "$1: the round is given back (err: $gb_err)"
+    assert_eq "$(gb_cat "$2" round)" "$3" "$1: .round is $3 again"
+    assert_eq "$(gb_cat "$2" head)" "$4" "$1: .head names the answered head"
+}
+GB_LEDGER_FILE="$gb_ledger"
+GB_ROUNDS_DIR="$gb_rounds"
+cd "$gb_repo" || exit 1
+
+gb_branch gb-keys
+gb_rr start --branch gb-keys --head "${gb_h[0]}"; gb_av gb-keys "${gb_h[0]}" codex ok
+CR_LEDGER="$gb_ledger" bash "$LA" finding --branch gb-keys --head "${gb_h[0]}" --model claude --id mb-1 --severity sug \
+    --file f.txt --line 1 --verdict "" --text "größe — ü ✓" >/dev/null 2>&1 || fail "11854 fixture multibyte row"
+assert_has "$(cat "$gb_ledger")" "größe" "H.snapshot-keys: the multibyte row is in the ledger"
+gb_n="$(wc -c < "$gb_ledger" | tr -d ' ')"
+gb_fp="$(gb_sha "$gb_ledger")"
+gb_rr start --branch gb-keys --head "${gb_h[1]}"
+gb_id1="$(sed -n 's/^id //p' "$gb_rounds/gb-keys.start.bak" 2>/dev/null)"
+if [[ "$gb_id1" =~ ^[0-9a-f]{32}$ ]]; then pass "H.snapshot-keys: the snapshot has a 32-hex id"; else fail "H.snapshot-keys: no 32-hex id line (got '$gb_id1')"; fi
+assert_eq "$(sed -n 's/^ledger //p' "$gb_rounds/gb-keys.start.bak" 2>/dev/null)" "$gb_n $gb_fp" "H.snapshot-keys: the ledger key is the byte length and the whole-prefix sha256"
+
+gb_t1="$(sed -n 's/^time //p' "$gb_rounds/gb-keys.start.bak" 2>/dev/null)"
+gb_rr abort --branch gb-keys --head "${gb_h[1]}"
+assert_eq "$gb_rc" 0 "H.unique-id: the abort before the panel gives the round back"
+gb_rr start --branch gb-keys --head "${gb_h[1]}"
+gb_id2="$(sed -n 's/^id //p' "$gb_rounds/gb-keys.start.bak" 2>/dev/null)"
+if [ -n "$gb_id1" ] && [ -n "$gb_id2" ] && [ "$gb_id1" != "$gb_id2" ]; then pass "H.unique-id: two starts at one head get different ids (times $gb_t1, $(sed -n 's/^time //p' "$gb_rounds/gb-keys.start.bak"))"; else fail "H.unique-id: ids '$gb_id1' and '$gb_id2'"; fi
+
+gb_branch gb-off
+gb_rr start --branch gb-off --head "${gb_h[0]}"; gb_av gb-off "${gb_h[0]}" codex ok
+gb_rr start --branch gb-off --head "${gb_h[1]}"; gb_av gb-off "${gb_h[1]}" codex ok
+CR_LEDGER="$gb_ledger" bash "$LA" finding --branch gb-off --head "${gb_h[1]}" --model claude --id mb-2 --severity sug \
+    --file f.txt --line 1 --verdict "" --text "ñandú — ü" >/dev/null 2>&1 || fail "11854 fixture multibyte row"
+gb_rr start --branch gb-off --head "${gb_h[2]}"
+gb_miss gb-off "${gb_h[2]}"
+gb_at="$(grep -b '"branch":"gb-off","head":"'"${gb_h[2]}"'","model":"codex"' "$gb_ledger" | head -n 1 | cut -d: -f1)"
+gb_saved="$(sed -n 's/^ledger \([0-9]*\) .*/\1/p' "$gb_rounds/gb-off.start.bak" 2>/dev/null)"
+assert_eq "$gb_at" "$gb_saved" "H.offset-exact: the codex row starts exactly at the saved byte offset"
+gb_abort gb-off "${gb_h[2]}"
+gb_given "H.offset-exact" gb-off 2 "${gb_h[1]}"
+
+gb_seed gb-rep
+node -e 'const fs=require("fs"),p=process.argv[1],b=fs.readFileSync(p);if(b.length<8192)process.exit(3);b[40]=b[40]===0x31?0x32:0x31;fs.writeFileSync(p,b);' "$gb_ledger" \
+    || fail "H.ledger-replaced: the fixture ledger is not past 8 KiB"
+gb_miss gb-rep "${gb_h[2]}"
+gb_before="$(gb_state gb-rep)"
+gb_abort gb-rep "${gb_h[2]}"
+gb_refused "H.ledger-replaced" gb-rep "$gb_before"
+assert_has "$gb_err" "the ledger changed" "H.ledger-replaced: the refusal names the ledger identity"
+
+gb_branch gb-anc
+gb_rr start --branch gb-anc --head "${gb_h[0]}"; gb_av gb-anc "${gb_h[0]}" codex ok
+gb_rr start --branch gb-anc --head "${gb_h[1]}"; gb_find gb-anc "${gb_h[1]}" 1
+gb_next gb-anc "${gb_h[2]}"
+gb_miss gb-anc "${gb_h[2]}"
+gb_abort gb-anc "${gb_h[2]}"
+gb_given "H.anchor-finding" gb-anc 2 "${gb_h[0]}"
+assert_eq "$gb_out" "2 ${gb_h[0]}" "H.anchor-finding: the finding-only head is never the target"
+gb_seed gb-anc2
+gb_find gb-anc2 "${gb_h[2]}" 2
+gb_miss gb-anc2 "${gb_h[2]}"
+gb_before="$(gb_state gb-anc2)"
+gb_abort gb-anc2 "${gb_h[2]}"
+gb_refused "H.anchor-finding (finding at the head)" gb-anc2 "$gb_before"
+assert_has "$gb_err" "answered" "H.anchor-finding: a finding at the head refuses as answered"
+
+for gb_kind in ok finding; do
+    gb_seed "gb-veto-$gb_kind"
+    gb_miss "gb-veto-$gb_kind" "${gb_h[2]}"
+    gb_abort "gb-veto-$gb_kind" "${gb_h[2]}"
+    assert_has "$gb_err" "outage 1 of 3" "H.veto-resets ($gb_kind): the first give-back is outage 1 of 3"
+    if [ "$gb_kind" = ok ]; then gb_av "gb-veto-$gb_kind" "${gb_h[1]}" gemini ok; else gb_find "gb-veto-$gb_kind" "${gb_h[1]}" 9 other.txt; fi
+    gb_next "gb-veto-$gb_kind" "${gb_h[3]}"
+    gb_miss "gb-veto-$gb_kind" "${gb_h[3]}"
+    gb_abort "gb-veto-$gb_kind" "${gb_h[3]}"
+    assert_eq "$gb_rc" 0 "H.veto-resets ($gb_kind): the next give-back is allowed"
+    assert_has "$gb_err" "outage 1 of 3" "H.veto-resets ($gb_kind): the $gb_kind row after the line starts a new outage"
+done
+
+gb_seed gb-ans
+gb_av gb-ans "${gb_h[2]}" codex ok
+gb_before="$(gb_state gb-ans)"
+gb_abort gb-ans "${gb_h[2]}"
+gb_refused "R.answered" gb-ans "$gb_before"
+
+gb_seed gb-noev
+gb_av gb-noev "${gb_h[2]}" claude ok
+gb_before="$(gb_state gb-noev)"
+gb_rr abort --unanswered --branch gb-noev --head "${gb_h[2]}"
+gb_refused "R.no-evidence" gb-noev "$gb_before"
+
+gb_seed gb-norow
+gb_before="$(gb_state gb-norow)"
+gb_abort gb-norow "${gb_h[2]}"
+gb_refused "R.no-row" gb-norow "$gb_before"
+
+gb_branch gb-stale
+gb_rr start --branch gb-stale --head "${gb_h[0]}"; gb_av gb-stale "${gb_h[0]}" codex ok
+gb_rr start --branch gb-stale --head "${gb_h[1]}"; gb_av gb-stale "${gb_h[1]}" codex ok
+gb_miss gb-stale "${gb_h[2]}"
+gb_next gb-stale "${gb_h[2]}"
+gb_before="$(gb_state gb-stale)"
+gb_abort gb-stale "${gb_h[2]}"
+gb_refused "R.stale-evidence" gb-stale "$gb_before"
+
+gb_branch gb-att
+gb_rr start --branch gb-att --head "${gb_h[0]}"; gb_av gb-att "${gb_h[0]}" codex ok
+gb_rr start --branch gb-att --head "${gb_h[1]}"; gb_av gb-att "${gb_h[1]}" codex ok
+gb_av gb-att "${gb_h[2]}" codex unavailable generic-rc-1
+gb_next gb-att "${gb_h[2]}"
+CR_LEDGER="$gb_ledger" bash "$LA" attempt --branch gb-att --head "${gb_h[2]}" --model codex --status error --attempt 1 --duration-secs 3 >/dev/null 2>&1 \
+    || fail "R.attempt-only: attempt row"
+gb_before="$(gb_state gb-att)"
+gb_abort gb-att "${gb_h[2]}"
+gb_refused "R.attempt-only" gb-att "$gb_before"
+
+gb_seed gb-gb
+gb_id="$(sed -n 's/^id //p' "$gb_rounds/gb-gb.start.bak" 2>/dev/null)"
+gb_miss gb-gb "${gb_h[2]}"
+gb_l0="$(wc -c < "$gb_ledger" | tr -d ' ')"
+gb_fp="$(gb_sha "$gb_ledger")"
+gb_abort gb-gb "${gb_h[2]}"
+gb_given "R.give-back" gb-gb 2 "${gb_h[1]}"
+assert_eq "$gb_out" "2 ${gb_h[1]}" "R.give-back: exit 0 prints the round and the reviewed head"
+assert_eq "$(gb_files gb-gb skip-head)" "$gb_pre" "R.give-back: every other round file is at its pre-start bytes"
+assert_eq "$(gb_cat gb-gb outage)" "$gb_l0 $gb_fp $gb_id 3 ${gb_h[2]} ${gb_h[1]}" "R.give-back: one charge line <L0> <fp> <id> 3 <H2> <H1>"
+if [ ! -e "$gb_rounds/gb-gb.start.bak" ]; then pass "R.give-back: the snapshot is removed"; else fail "R.give-back: the snapshot is left"; fi
+assert_has "$(cat "$gb_ledger")" '"branch":"gb-gb","head":"'"${gb_h[2]}"'","model":"claude","status":"ok"' "R.give-back: the floor's ok row stays"
+
+gb_seed gb-fnd
+gb_miss gb-fnd "${gb_h[2]}"
+gb_find gb-fnd "${gb_h[2]}" 3
+gb_before="$(gb_state gb-fnd)"
+gb_abort gb-fnd "${gb_h[2]}"
+gb_refused "R.finding" gb-fnd "$gb_before"
+
+gb_seed gb-oho
+gb_av gb-oho "${gb_h[2]}" codex unavailable generic-rc-1
+gb_abort gb-oho "${gb_h[2]}"
+gb_given "R.other-head-ok" gb-oho 2 "${gb_h[1]}"
+
+gb_seed gb-sup
+gb_miss gb-sup "${gb_h[2]}"
+gb_av gb-sup "${gb_h[2]}" codex ok
+gb_before="$(gb_state gb-sup)"
+gb_abort gb-sup "${gb_h[2]}"
+gb_refused "R.supersede" gb-sup "$gb_before"
+
+gb_seed gb-adv
+gb_av gb-adv "${gb_h[2]}" claude-floor ok; gb_av gb-adv "${gb_h[2]}" codex-adv ok
+gb_miss gb-adv "${gb_h[2]}"
+gb_abort gb-adv "${gb_h[2]}"
+gb_given "R.floor-adv (with codex down)" gb-adv 2 "${gb_h[1]}"
+gb_seed gb-adv2
+gb_av gb-adv2 "${gb_h[2]}" claude ok; gb_av gb-adv2 "${gb_h[2]}" claude-floor ok; gb_av gb-adv2 "${gb_h[2]}" codex-adv ok
+gb_before="$(gb_state gb-adv2)"
+gb_abort gb-adv2 "${gb_h[2]}" codex-adv:timeout
+gb_refused "R.floor-adv (no codex row)" gb-adv2 "$gb_before"
+
+gb_branch gb-free
+gb_rr start --branch gb-free --head "${gb_h[0]}"; gb_av gb-free "${gb_h[0]}" codex ok
+gb_rr start --branch gb-free --head "${gb_h[1]}"; gb_av gb-free "${gb_h[1]}" codex ok
+if ! { git checkout -q -B gb-free "${gb_h[1]}" && mkdir -p tests && printf 'echo t\n' > tests/t.sh && git add tests/t.sh && git commit -q -m tests-only; }; then
+    fail "R.free-start: the tests-only commit"
+fi
+gb_ht="$(git rev-parse HEAD)"
+gb_next gb-free "$gb_ht"
+assert_has "$(gb_cat gb-free free)" "tests" "R.free-start: the tests-only start is a free round"
+gb_miss gb-free "$gb_ht"
+gb_before="$(gb_state gb-free)"
+gb_abort gb-free "$gb_ht"
+gb_refused "R.free-start" gb-free "$gb_before"
+assert_has "$gb_err" "spent no round" "R.free-start: the refusal says the start spent no round"
+
+gb_seed gb-nolk
+awk '!/^ledger /' "$gb_rounds/gb-nolk.start.bak" > "$tmp/gb-nolk" && cat "$tmp/gb-nolk" > "$gb_rounds/gb-nolk.start.bak"
+gb_miss gb-nolk "${gb_h[2]}"
+gb_before="$(gb_state gb-nolk)"
+gb_abort gb-nolk "${gb_h[2]}"
+gb_refused "R.no-ledger-key" gb-nolk "$gb_before"
+
+gb_rr abort --unanswered --pr 1 --head 0123456789012345678901234567890123456789
+assert_eq "$gb_rc" 2 "R.pr: --unanswered --pr is a usage error"
+assert_has "$gb_err" "--unanswered" "R.pr: the usage text names --unanswered"
+
+gb_branch gb-tgt
+gb_rr start --branch gb-tgt --head "${gb_h[0]}"; gb_av gb-tgt "${gb_h[0]}" codex ok
+gb_rr start --branch gb-tgt --head "${gb_h[1]}"
+gb_rr settle --branch gb-tgt --head "${gb_h[1]}"
+gb_next gb-tgt "${gb_h[2]}"
+gb_miss gb-tgt "${gb_h[2]}"
+gb_abort gb-tgt "${gb_h[2]}"
+gb_given "R.target" gb-tgt 2 "${gb_h[0]}"
+
+gb_seed gb-bnd
+gb_miss gb-bnd "${gb_h[2]}"; gb_abort gb-bnd "${gb_h[2]}"; assert_eq "$gb_rc" 0 "R.bound: give-back 1"
+gb_next gb-bnd "${gb_h[3]}"; gb_miss gb-bnd "${gb_h[3]}"; gb_abort gb-bnd "${gb_h[3]}"; assert_eq "$gb_rc" 0 "R.bound: give-back 2"
+gb_next gb-bnd "${gb_h[4]}"; gb_miss gb-bnd "${gb_h[4]}"; gb_abort gb-bnd "${gb_h[4]}"; assert_eq "$gb_rc" 0 "R.bound: give-back 3"
+gb_next gb-bnd "${gb_h[5]}"; gb_miss gb-bnd "${gb_h[5]}"
+gb_before="$(gb_state gb-bnd)"
+gb_abort gb-bnd "${gb_h[5]}"
+gb_refused "R.bound" gb-bnd "$gb_before"
+assert_has "$gb_err" "outage bound (3 given-back rounds) is reached" "R.bound: the refusal names the bound"
+assert_eq "$(gb_cat gb-bnd round)" 3 "R.bound: the fourth round counts"
+
+gb_seed gb-bw
+gb_miss gb-bw "${gb_h[2]}"
+printf '999999999 %s fake 3 %s %s\n' 0000000000000000000000000000000000000000000000000000000000000000 "${gb_h[2]}" "${gb_h[1]}" > "$gb_rounds/gb-bw.outage"
+gb_before="$(gb_state gb-bw)"
+gb_abort gb-bw "${gb_h[2]}"
+gb_refused "R.bound-rewritten (L past the end)" gb-bw "$gb_before"
+assert_has "$gb_err" "outage bound" "R.bound-rewritten (L past the end): bound wording"
+gb_seed gb-bw2
+gb_miss gb-bw2 "${gb_h[2]}"
+printf '%s %s fake 3 %s %s\n' "$(wc -c < "$gb_ledger" | tr -d ' ')" 0000000000000000000000000000000000000000000000000000000000000000 "${gb_h[2]}" "${gb_h[1]}" > "$gb_rounds/gb-bw2.outage"
+gb_before="$(gb_state gb-bw2)"
+gb_abort gb-bw2 "${gb_h[2]}"
+gb_refused "R.bound-rewritten (wrong fp)" gb-bw2 "$gb_before"
+assert_has "$gb_err" "outage bound" "R.bound-rewritten (wrong fp): bound wording"
+
+gb_seed gb-aar
+gb_miss gb-aar "${gb_h[2]}"; gb_abort gb-aar "${gb_h[2]}"
+gb_next gb-aar "${gb_h[3]}"; gb_miss gb-aar "${gb_h[3]}"; gb_abort gb-aar "${gb_h[3]}"
+gb_next gb-aar "${gb_h[4]}"; gb_miss gb-aar "${gb_h[4]}"
+rm -f "$tmp/gb-aar.fired"
+GB_ENV=(PATH="$gb_shim:$fixture_path" GB_FIRED="$tmp/gb-aar.fired" GB_LEDGER="$gb_ledger" \
+    GB_AFTER_LEDGER_READ="CR_LEDGER='$gb_ledger' bash '$LA' avail --branch gb-aar --head ${gb_h[1]} --model gemini --status ok")
+gb_abort gb-aar "${gb_h[4]}"
+GB_ENV=()
+if [ -e "$tmp/gb-aar.fired" ]; then pass "R.answer-after-read: the read hook fired"; else fail "R.answer-after-read: the read hook never fired"; fi
+assert_eq "$gb_rc" 0 "R.answer-after-read: the charge decided on the view is given back"
+assert_has "$gb_err" "outage 3 of 3" "R.answer-after-read: the charge counts in the outage it was decided in"
+assert_has "$(cat "$gb_ledger")" '"branch":"gb-aar","head":"'"${gb_h[1]}"'","model":"gemini","status":"ok"' "R.answer-after-read: the hook's answer landed"
+gb_next gb-aar "${gb_h[5]}"; gb_miss gb-aar "${gb_h[5]}"; gb_abort gb-aar "${gb_h[5]}"
+assert_eq "$gb_rc" 0 "R.answer-after-read: the next outage starts with its full allowance"
+assert_has "$gb_err" "outage 1 of 3" "R.answer-after-read: the next give-back is outage 1 of 3"
+
+gb_seed gb-cfa
+gb_miss gb-cfa "${gb_h[2]}"
+gb_after="$(gb_files gb-cfa)"
+rm -f "$tmp/gb-cfa.fired"
+GB_ENV=(PATH="$gb_shim:$fixture_path" GB_FAULT_MV=.outage GB_FIRED="$tmp/gb-cfa.fired")
+gb_abort gb-cfa "${gb_h[2]}"
+GB_ENV=()
+if [ -e "$tmp/gb-cfa.fired" ]; then pass "R.crash-fwd-a: the mv shim fired"; else fail "R.crash-fwd-a: the mv shim never fired"; fi
+assert_eq "$gb_rc" 5 "R.crash-fwd-a: a failed charge exits 5"
+assert_eq "$(gb_files gb-cfa)" "$gb_after" "R.crash-fwd-a: every round file is at its after bytes"
+if [ -e "$gb_rounds/gb-cfa.start.bak" ] && [ ! -e "$gb_rounds/gb-cfa.outage" ]; then pass "R.crash-fwd-a: the snapshot stays and .outage is unchanged"; else fail "R.crash-fwd-a: snapshot or .outage moved"; fi
+gb_abort gb-cfa "${gb_h[2]}"
+gb_given "R.crash-fwd-a (re-run)" gb-cfa 2 "${gb_h[1]}"
+assert_eq "$(gb_lines gb-cfa)" 1 "R.crash-fwd-a: the re-run charges once"
+
+gb_seed gb-cfb
+gb_miss gb-cfb "${gb_h[2]}"
+rm -f "$tmp/gb-cfb.fired"
+GB_ENV=(PATH="$gb_shim:$fixture_path" GB_FAULT_RENAME=gb-cfb.head GB_FIRED="$tmp/gb-cfb.fired")
+gb_abort gb-cfb "${gb_h[2]}"
+GB_ENV=()
+if [ -e "$tmp/gb-cfb.fired" ]; then pass "R.crash-fwd-b: the node shim fired"; else fail "R.crash-fwd-b: the node shim never fired"; fi
+assert_eq "$gb_rc" 9 "R.crash-fwd-b: a charged, unfinished give-back exits 9"
+assert_eq "$(gb_cat gb-cfb round)" 2 "R.crash-fwd-b: .round was restored before the fault"
+gb_rr start --branch gb-cfb --head "${gb_h[3]}"
+assert_eq "$gb_rc" 5 "R.crash-fwd-b: start refuses while the give-back is unfinished"
+assert_has "$gb_err" "abort --unanswered --branch gb-cfb --head ${gb_h[2]}" "R.crash-fwd-b: start names the command that finishes it"
+gb_rr settle --branch gb-cfb --head "${gb_h[2]}"
+assert_eq "$gb_rc" 5 "R.crash-fwd-b: settle refuses while the give-back is unfinished"
+gb_abort gb-cfb "${gb_h[2]}"
+gb_given "R.crash-fwd-b (re-run)" gb-cfb 2 "${gb_h[1]}"
+assert_eq "$(gb_lines gb-cfb)" 1 "R.crash-fwd-b: the re-run charges once"
+assert_eq "$(gb_files gb-cfb skip-head)" "$gb_pre" "R.crash-fwd-b: every other round file is at its pre-start bytes"
+
+gb_seed gb-cfc
+gb_miss gb-cfc "${gb_h[2]}"
+rm -f "$tmp/gb-cfc.fired"
+GB_ENV=(PATH="$gb_shim:$fixture_path" GB_FAULT_RM=gb-cfc.start.bak GB_FIRED="$tmp/gb-cfc.fired")
+gb_abort gb-cfc "${gb_h[2]}"
+GB_ENV=()
+if [ -e "$tmp/gb-cfc.fired" ] && [ -e "$gb_rounds/gb-cfc.start.bak" ]; then pass "R.crash-fwd-c: the rm shim fired and the snapshot is still there"; else fail "R.crash-fwd-c: shim not fired or snapshot gone"; fi
+assert_eq "$gb_rc" 9 "R.crash-fwd-c: exit 9"
+gb_abort gb-cfc "${gb_h[2]}"
+gb_given "R.crash-fwd-c (re-run)" gb-cfc 2 "${gb_h[1]}"
+assert_eq "$(gb_lines gb-cfc)" 1 "R.crash-fwd-c: no second charge line"
+
+gb_seed gb-late
+gb_miss gb-late "${gb_h[2]}"
+rm -f "$tmp/gb-late.fired"
+GB_ENV=(PATH="$gb_shim:$fixture_path" GB_FAULT_RENAME=gb-late.head GB_FIRED="$tmp/gb-late.fired")
+gb_abort gb-late "${gb_h[2]}"
+GB_ENV=()
+assert_eq "$gb_rc" 9 "R.late-answer: the first run is charged and unfinished"
+gb_av gb-late "${gb_h[2]}" codex ok
+gb_abort gb-late "${gb_h[2]}"
+gb_given "R.late-answer (resume)" gb-late 2 "${gb_h[1]}"
+assert_eq "$(gb_lines gb-late)" 1 "R.late-answer: the resume adds no charge"
+
+gb_seed gb-roc
+gb_miss gb-roc "${gb_h[2]}"
+rm -f "$tmp/gb-roc.fired"
+GB_ENV=(PATH="$gb_shim:$fixture_path" GB_FAULT_RENAME=gb-roc.head GB_FIRED="$tmp/gb-roc.fired")
+gb_abort gb-roc "${gb_h[2]}"
+GB_ENV=()
+assert_eq "$gb_rc" 9 "R.resume-other-caller: the give-back is charged and unfinished"
+gb_setpid() { awk -v p="$1" '/^pid / { print "pid " p; next } { print }' "$gb_rounds/gb-roc.start.bak" > "$tmp/gb-roc.snap" && cat "$tmp/gb-roc.snap" > "$gb_rounds/gb-roc.start.bak"; }
+gb_other() { ( bash "$GB_RR" abort --unanswered --branch gb-roc --head "${gb_h[2]}" --evidence codex:generic-rc-1 >"$tmp/gb.out" 2>"$tmp/gb.err"; echo "$?" > "$tmp/gb.rc" ); gb_rc="$(cat "$tmp/gb.rc")"; gb_err="$(cat "$tmp/gb.err")"; gb_out="$(cat "$tmp/gb.out")"; }
+gb_setpid "$$"
+gb_before="$(gb_state gb-roc)"
+gb_other
+gb_refused "R.resume-other-caller (starter alive)" gb-roc "$gb_before"
+gb_setpid "$(bash -c 'echo $$')"
+gb_other
+gb_given "R.resume-other-caller (starter ended)" gb-roc 2 "${gb_h[1]}"
+
+gb_on="timeout quota-5h quota-long rate-limit auth http-4xx http-5xx upstream-error hermes-gateway-down empty-response malformed-output panel-deadline record-failed generic-rc-1"
+gb_off="usage-error critic-broke critic-skipped tier-excluded keep-one-skipped certify-refused"
+gb_known=" $gb_on $gb_off generic-rc-\${_cf_rc} "
+gb_src="$(sed -n '/^classify_failure()/,/^}/p' "$HERE/failure-classify.sh" | grep -oE 'echo "?[a-z][a-z0-9_{}$-]*' | sed 's/^echo "*//' | sort -u)"
+gb_lits="$(grep -oE '_queue_avail "[^"]*" unavailable "" [a-z][a-z0-9-]*|_apl_reason="[a-z][a-z0-9-]*"' "$HERE/critic-panel.sh" | sed -e 's/.* //' -e 's/^_apl_reason="//' -e 's/"$//' | sort -u)"
+if [ -n "$gb_src" ] && [ -n "$gb_lits" ]; then pass "R.reasons: the producer sites were read"; else fail "R.reasons: no producer site read"; fi
+for gb_r in $gb_src $gb_lits; do
+    case "$gb_known" in *" $gb_r "*) pass "R.reasons: the producer reason $gb_r is classified" ;; *) fail "R.reasons: the producer reason $gb_r is on neither list" ;; esac
+done
+gb_cls() {
+    printf '%s\n' "$2" > "$tmp/gb-cf.err"; : > "$tmp/gb-cf.out"
+    ( . "$HERE/failure-classify.sh"; classify_failure "$1" "$tmp/gb-cf.out" "$tmp/gb-cf.err" )
+}
+gb_cases="124|-|timeout
+2|-|usage-error
+5|-|critic-skipped
+1|critic-first-pass.sh: claude critic BROKE (bank preflight)|critic-broke
+1|Error: Gateway inaccessible: hermes|hermes-gateway-down
+1|Usage limit reached for the past 5 hours|quota-5h
+1|You have hit your usage limit, purchase more credits|quota-long
+1|HTTP 429 Too Many Requests|rate-limit
+1|401 Unauthorized|auth
+1|404 Not Found|http-4xx
+1|502 Bad Gateway|http-5xx
+1|upstream error from the provider|upstream-error
+1|malformed output from the model|malformed-output
+1||empty-response
+1|the critic said something odd|generic-rc-1"
+gb_i=0
+while IFS='|' read -r gb_crc gb_ctext gb_want; do
+    [ -n "$gb_crc" ] || continue
+    [ "$gb_ctext" != - ] || gb_ctext=""
+    assert_eq "$(gb_cls "$gb_crc" "$gb_ctext")" "$gb_want" "R.reasons: classify_failure rc=$gb_crc gives $gb_want"
+done <<EOF
+$gb_cases
+EOF
+for gb_r in $gb_on $gb_off never-seen-reason; do
+    gb_i=$((gb_i + 1))
+    gb_seed "gb-rs-$gb_i"
+    gb_av "gb-rs-$gb_i" "${gb_h[2]}" codex unavailable "$gb_r"
+    gb_av "gb-rs-$gb_i" "${gb_h[2]}" claude ok
+    gb_abort "gb-rs-$gb_i" "${gb_h[2]}" "codex:$gb_r"
+    case " $gb_on " in
+        *" $gb_r "*) assert_eq "$gb_rc" 0 "R.reasons: on-list $gb_r gives the round back" ;;
+        *) assert_eq "$gb_rc" 8 "R.reasons: off-list $gb_r keeps the round" ;;
+    esac
+done
+
+rp_b=fix/${kp}-11815-cr-one-node-start-per-document
+rp_repo="$tmp/rprepo"
+mkdir -p "$rp_repo"
+(
+    fixture_enter_git_init_dir "$rp_repo" || exit 1
+    git -c init.defaultBranch=main init -q
+    git config user.email t@t.test
+    git config user.name tester
+    git config commit.gpgsign false
+    printf 'base\n' > f.txt
+    git add f.txt
+    git commit -q -m base
+    for n in 0 1 2 3 4 5 6; do printf 'r%s\n' "$n" >> f.txt; git commit -q -am "r $n"; done
+    git checkout -q -b "$rp_b"
+) || { printf 'FAIL - 11854 repair fixture setup\n' >&2; exit 1; }
+rp_h=()
+for n in 0 1 2 3 4 5 6; do rp_h[n]="$(git -C "$rp_repo" rev-parse "main~$((6 - n))")"; done
+rp_gd="$(cd "$rp_repo" && cd "$(git rev-parse --git-common-dir)" && pwd)"
+rp_ledger="$rp_gd/cr-critic-scores.jsonl"
+rp_rounds="$rp_gd/cr-review-rounds"
+rp_dir="$rp_rounds/fix"
+mkdir -p "$rp_dir"
+: > "$rp_ledger"
+GB_LEDGER_FILE="$rp_ledger"
+GB_ROUNDS_DIR="$rp_rounds"
+for n in 0 1 2; do gb_av "$rp_b" "${rp_h[$n]}" codex ok; done
+gb_miss "$rp_b" "${rp_h[3]}"; gb_miss "$rp_b" "${rp_h[4]}"
+for n in 0 3 4; do
+    CR_LEDGER="$rp_ledger" bash "$LA" round-scope --branch "$rp_b" --head "${rp_h[$n]}" --base-sha "$(git -C "$rp_repo" rev-parse main~7)" \
+        --round 1 --source panel-first-pass --scope full >/dev/null 2>&1 || fail "R.repair fixture: round-scope row at H$n"
+done
+printf '3\n' > "$rp_dir/${kp}-11815-cr-one-node-start-per-document.round"
+printf '%s %s fix\n%s %s fix\n' "${rp_h[0]}" "${rp_h[1]}" "${rp_h[1]}" "${rp_h[2]}" > "$rp_dir/${kp}-11815-cr-one-node-start-per-document.free"
+printf '%s work 0\n' "${rp_h[4]}" > "$rp_dir/${kp}-11815-cr-one-node-start-per-document.scope"
+printf '%s\n' "${rp_h[4]}" > "$rp_dir/${kp}-11815-cr-one-node-start-per-document.head"
+printf '%s\n' "${rp_h[2]}" > "$rp_dir/${kp}-11815-cr-one-node-start-per-document.head.prev"
+rp_f() { printf '%s' "$rp_dir/${kp}-11815-cr-one-node-start-per-document.$1"; }
+rp_files=""
+for s in round:round free:free scope:scope head:head prev:head.prev delta:delta cired:cired verdicts:verdicts; do
+    if [ -e "$(rp_f "${s#*:}")" ]; then rp_files="$rp_files ${s%%:*}=$(gb_sha "$(rp_f "${s#*:}")")"; else rp_files="$rp_files ${s%%:*}=absent"; fi
+done
+rp_p="$(wc -c < "$rp_ledger" | tr -d ' ')"
+rp_pfp="$(gb_sha "$rp_ledger")"
+rp_fx="$tmp/rpfx"
+cp -R "$fx" "$rp_fx"
+awk -v b="$rp_b" -v h3="${rp_h[4]}" -v h2="${rp_h[3]}" -v h1="${rp_h[2]}" -v files="${rp_files# }" -v p="$rp_p" -v pfp="$rp_pfp" '
+    /^rp_branch=/ { print "rp_branch=" b; n++; next }
+    /^rp_h3=/ { print "rp_h3=" h3; n++; next }
+    /^rp_h2=/ { print "rp_h2=" h2; n++; next }
+    /^rp_h1=/ { print "rp_h1=" h1; n++; next }
+    /^rp_files=/ { print "rp_files=\"" files "\""; n++; next }
+    /^rp_p=/ { print "rp_p=" p; n++; next }
+    /^rp_pfp=/ { print "rp_pfp=" pfp; n++; next }
+    { print }
+    END { if (n != 7) exit 3 }' "$RR" > "$rp_fx/scripts/cr/review-round.sh" || fail "R.repair-11815: the table has its seven lines"
+assert_has "$(cat "$rp_fx/scripts/cr/review-round.sh")" "rp_p=$rp_p" "R.repair-11815: the fixture copy carries the scratch table"
+cd "$rp_repo" || exit 1
+GB_RR="$rp_fx/scripts/cr/review-round.sh"
+rp_save() { rm -rf "$tmp/rp-$1"; mkdir -p "$tmp/rp-$1"; cp -p "$rp_dir"/"${kp}"-11815-cr-one-node-start-per-document.* "$tmp/rp-$1/" 2>/dev/null; cp -p "$rp_ledger" "$tmp/rp-$1.ledger"; }
+rp_put() { rm -f "$rp_dir"/"${kp}"-11815-cr-one-node-start-per-document.*; cp -p "$tmp/rp-$1"/* "$rp_dir/" 2>/dev/null; cp -p "$tmp/rp-$1.ledger" "$rp_ledger"; }
+rp_state() { gb_state "$rp_b"; cksum < "$rp_ledger"; }
+rp_save pre
+
+rp_before="$(rp_state)"
+gb_rr repair-11815
+assert_eq "$gb_rc" 0 "R.repair-11815: the dry run exits 0 (err: $gb_err)"
+assert_eq "$gb_out" "would give back 3@${rp_h[4]:0:8}
+would give back 2@${rp_h[3]:0:8}
+round 3 to 1, head ${rp_h[2]:0:8}" "R.repair-11815: the dry run prints the three lines"
+assert_eq "$(rp_state)" "$rp_before" "R.repair-11815: the dry run writes nothing"
+gb_rr repair-11815 --apply
+assert_eq "$gb_rc" 0 "R.repair-11815: --apply exits 0 (err: $gb_err)"
+assert_has "$gb_out" "gave back 3@${rp_h[4]:0:8}" "R.repair-11815: --apply says what it gave back"
+assert_eq "$(gb_cat "$rp_b" round)" 1 "R.repair-11815: .round is 1"
+assert_eq "$(gb_cat "$rp_b" head)" "${rp_h[2]}" "R.repair-11815: .head is the answered head"
+assert_eq "$(awk '{ print $3 }' "$(rp_f outage)" 2>/dev/null | tr '\n' ' ')" "repair-11815:3 repair-11815:2 " "R.repair-11815: two charge lines, keys repair-11815:3 and repair-11815:2"
+rp_save a
+mkdir -p "$tmp/gb-ghstub"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/gb-ghstub/gh"
+chmod +x "$tmp/gb-ghstub/gh"
+GB_ENV=(PATH="$tmp/gb-ghstub:$fixture_path")
+gb_rr judge-go --branch "$rp_b" --head "${rp_h[5]}"
+GB_ENV=()
+assert_eq "$gb_rc" 1 "R.repair-11815 marker check (a): judge-go below the cap exits 1"
+assert_has "$gb_err" "a judge GO does not replace an available round" "R.repair-11815 marker check (a): it says a round is still available"
+assert_eq "$(rp_state)" "$(rp_put a; rp_state)" "R.repair-11815 marker check (a): judge-go wrote nothing"
+gb_rr start --branch "$rp_b" --head "${rp_h[5]}"
+assert_eq "$gb_rc" 0 "R.repair-11815: a start at a later head is admitted (err: $gb_err)"
+assert_eq "$gb_out" "2 increment ${rp_h[2]}" "R.repair-11815: it opens round 2 scoped from the answered head"
+
+rp_put a
+rp_before="$(rp_state)"
+gb_rr repair-11815 --apply
+assert_eq "$gb_rc" 0 "R.repair-again: exit 0"
+assert_eq "$gb_out" "already repaired" "R.repair-again: already repaired"
+assert_eq "$(rp_state)" "$rp_before" "R.repair-again: nothing changes"
+
+rp_mis() {
+    rp_before="$(rp_state)"
+    gb_rr repair-11815 --apply
+    assert_eq "$gb_rc" 8 "R.repair-mismatch ($1): refused"
+    assert_has "$gb_err" "$2" "R.repair-mismatch ($1): the refusal names it"
+    assert_eq "$(rp_state)" "$rp_before" "R.repair-mismatch ($1): nothing written"
+    rp_put pre
+}
+rp_put pre; printf 'x' >> "$(rp_f free)"; rp_mis "a round file byte" ".free"
+rp_put pre; printf '%s\n' "${rp_h[3]}" > "$(rp_f head)"; rp_mis ".head alone" ".head"
+rp_put pre; node -e 'const fs=require("fs"),p=process.argv[1],b=fs.readFileSync(p);b[20]=b[20]===0x31?0x32:0x31;fs.writeFileSync(p,b);' "$rp_ledger"; rp_mis "a ledger prefix byte" "ledger"
+rp_put pre; gb_av "$rp_b" "${rp_h[5]}" codex unavailable timeout; rp_mis "a newer round-bearing row" "newer"
+rp_put pre; printf 'start-snapshot 1\n' > "$(rp_f start.bak)"; rp_mis "a snapshot" ".start.bak"
+rp_put pre
+printf '{"kind":"delegation","ts":"2026-11-29T05:00:00Z","branch":"%s","head":"%s","reason":"r"}\n{"kind":"impacted","ts":"2026-11-29T05:01:00Z","branch":"%s","head":"%s"}\n' \
+    "$rp_b" "${rp_h[5]}" "$rp_b" "${rp_h[4]}" >> "$rp_ledger"
+gb_rr repair-11815
+assert_eq "$gb_rc" 0 "R.repair-mismatch: a delegation or impacted row after P does not refuse (err: $gb_err)"
+rp_put pre
+
+for rp_cut in head outage; do
+    rp_put pre
+    rm -f "$tmp/rp-crash.fired"
+    GB_ENV=(PATH="$gb_shim:$fixture_path" GB_FAULT_MV="document.$rp_cut" GB_FIRED="$tmp/rp-crash.fired")
+    gb_rr repair-11815 --apply
+    GB_ENV=()
+    if [ -e "$tmp/rp-crash.fired" ]; then pass "R.repair-crash ($rp_cut): the shim fired"; else fail "R.repair-crash ($rp_cut): the shim never fired"; fi
+    assert_eq "$gb_rc" 5 "R.repair-crash ($rp_cut): the failed write exits 5"
+    if [ ! -e "$(rp_f outage)" ]; then pass "R.repair-crash ($rp_cut): no charge line in the killed state"; else fail "R.repair-crash ($rp_cut): .outage exists"; fi
+    gb_rr repair-11815 --apply
+    assert_eq "$gb_rc" 0 "R.repair-crash ($rp_cut): the re-run finishes (err: $gb_err)"
+    rp_now="$(rp_state)"
+    rp_put a
+    assert_eq "$rp_now" "$(rp_state)" "R.repair-crash ($rp_cut): the final state equals check point A"
+    assert_eq "$(gb_lines "$rp_b")" 2 "R.repair-crash ($rp_cut): two charge lines, never four"
+done
+
+for rp_cut in head outage; do
+    rp_put pre
+    rm -f "$tmp/rp-sb.fired"
+    GB_ENV=(PATH="$gb_shim:$fixture_path" GB_FAULT_MV="document.$rp_cut" GB_FIRED="$tmp/rp-sb.fired")
+    gb_rr repair-11815 --apply
+    GB_ENV=()
+    gb_rr start --branch "$rp_b" --head "${rp_h[5]}"
+    assert_eq "$gb_out" "2 increment ${rp_h[2]}" "R.repair-start-between ($rp_cut): the start opens round 2 from the answered head (rc $gb_rc: $gb_err)"
+    rp_before="$(rp_state)"
+    gb_rr repair-11815 --apply
+    assert_eq "$gb_rc" 8 "R.repair-start-between ($rp_cut): the re-run refuses (moved on)"
+    assert_eq "$(rp_state)" "$rp_before" "R.repair-start-between ($rp_cut): nothing written"
+    if [ ! -e "$(rp_f outage)" ]; then pass "R.repair-start-between ($rp_cut): no .outage"; else fail "R.repair-start-between ($rp_cut): .outage exists"; fi
+done
+
+rp_put a
+gb_next "$rp_b" "${rp_h[5]}"; gb_miss "$rp_b" "${rp_h[5]}"; gb_abort "$rp_b" "${rp_h[5]}"
+assert_eq "$gb_rc" 0 "R.repair-shared-bound: the first forward give-back is allowed (err: $gb_err)"
+assert_eq "$(gb_lines "$rp_b")" 3 "R.repair-shared-bound: .outage has three lines"
+gb_next "$rp_b" "${rp_h[6]}"; gb_miss "$rp_b" "${rp_h[6]}"; gb_abort "$rp_b" "${rp_h[6]}"
+assert_eq "$gb_rc" 8 "R.repair-shared-bound: the second counts"
+assert_eq "$(gb_cat "$rp_b" round)" 2 "R.repair-shared-bound: .round rises to 2"
+cd "$gb_home" || exit 1
 
 if [ "$fails" -gt 0 ]; then
     printf 'FAIL test-review-round (%s failures)\n' "$fails" >&2

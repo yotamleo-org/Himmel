@@ -27,7 +27,6 @@ marketplace/plugins/himmel-ops/scripts/test-effort-assess.sh	local	behaviour sui
 marketplace/plugins/himmel-ops/scripts/test-himmel-update-cmd-resolution.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/himmel-ops/scripts/test-workers.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/himmel-ops/scripts/test-minerva-brainstorming-anchors.sh	local	behaviour suite, 0 catches in the 400-PR audit window
-marketplace/plugins/himmel-ops/scripts/test-minerva-scripts-resolution.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/himmel-ops/scripts/test-minerva-spec-gate.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/himmel-ops/scripts/test-minerva-trace-lint.sh	local	behaviour suite, 0 catches in the 400-PR audit window
 marketplace/plugins/himmel-ops/scripts/test-ticket-standard-check.sh	local	behaviour suite, 0 catches in the 400-PR audit window

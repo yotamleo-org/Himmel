@@ -6,6 +6,7 @@
 # shellcheck disable=SC2016  # single-quoted stub bodies expand at run time
 set -u
 KP=HIMMEL
+kp=$(printf %s "$KP" | tr "[:upper:]" "[:lower:]")
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WAIT="${CHIEF_WAIT:-$HERE/chief-wait.sh}"
 SWEEP="$HERE/chief-duty-sweep.sh"
@@ -556,7 +557,7 @@ hb_reset() {
     printf -- '---\nkey: "%s-9000"\npriority: "Medium"\n---\n' "$KP" > "$WORK/mirror/${KP}-9000.md"
     printf '## Results\n- 05:00 LIVE — building\n' > "$WORK/N11826-${KP}-11826-fix-2026-11-29.md"
     printf '{"workers":[{"label":"N11826","doc":"%s","lane":"native"}]}\n' "$WORK/N11826-${KP}-11826-fix-2026-11-29.md" > "$manifest"
-    printf '[{"number":6367,"headRefName":"fix/himmel-11826-uninstall-home","headRefOid":"%s"}]\n' "$HB_OLD" > "$WORK/prs.json"
+    printf '[{"number":6367,"headRefName":"fix/'"$kp"'-11826-uninstall-home","headRefOid":"%s"}]\n' "$HB_OLD" > "$WORK/prs.json"
     export CHIEF_WAIT_GH="$STUB_GH" HIMMEL_JIRA_MIRROR="$WORK/mirror" TICK_STATE_DIR="$WORK/state" CHIEF_WAIT_HELDBLK_SAMPLE_MIN=0 CHIEF_WAIT_HELDBLK_MIN=30
 }
 hb_verdict() {
@@ -578,7 +579,7 @@ fi
 
 if want HB2; then
     hb_reset HB2 "$HB_Q1"; hb_verdict FTj6367a NO-GO "$HB_OLD" 120
-    printf '[{"number":6367,"headRefName":"fix/himmel-11826-uninstall-home","headRefOid":"%s"}]\n' "$HB_NEW" > "$WORK/prs.json"
+    printf '[{"number":6367,"headRefName":"fix/'"$kp"'-11826-uninstall-home","headRefOid":"%s"}]\n' "$HB_NEW" > "$WORK/prs.json"
     lists ""
     after_sweep 1 'a push newer than the NO-GO'
     lacks 'HB2 a blocker pushed after its NO-GO wakes nothing' "$OUT" 'WAKE held-blocker-stuck'
@@ -602,7 +603,7 @@ fi
 
 if want HB5; then
     hb_reset HB5 "#7000 ${KP}-9000 HELD wake=pr:6368 resume=/h/N2-RESUME.md | $HB_Q1"
-    printf '[{"number":6367,"headRefName":"fix/himmel-11826-uninstall-home","headRefOid":"%s"},{"number":6368,"headRefName":"fix/himmel-9001-x","headRefOid":"%s"}]\n' "$HB_OLD" "$HB_NEW" > "$WORK/prs.json"
+    printf '[{"number":6367,"headRefName":"fix/'"$kp"'-11826-uninstall-home","headRefOid":"%s"},{"number":6368,"headRefName":"fix/'"$kp"'-9001-x","headRefOid":"%s"}]\n' "$HB_OLD" "$HB_NEW" > "$WORK/prs.json"
     hb_verdict FTj6367a NO-GO "$HB_OLD" 120
     mkdir -p "$WORK/verdicts/FTj6368a"
     printf '## Verdict\n\n**NO-GO** for head `%s`.\n\npr: 6368\n' "$HB_NEW" > "$WORK/verdicts/FTj6368a/judge.md"
@@ -642,7 +643,7 @@ fi
 
 if want HB9; then
     hb_reset HB9 "$HB_Q1"
-    printf '[{"number":6367,"headRefName":"fix/himmel-11826-a","headRefOid":"%s"},{"number":6370,"headRefName":"fix/himmel-11826-b","headRefOid":"%s"}]\n' "$HB_NEW" "$HB_OLD" > "$WORK/prs.json"
+    printf '[{"number":6367,"headRefName":"fix/'"$kp"'-11826-a","headRefOid":"%s"},{"number":6370,"headRefName":"fix/'"$kp"'-11826-b","headRefOid":"%s"}]\n' "$HB_NEW" "$HB_OLD" > "$WORK/prs.json"
     hb_verdict FTj6370a NO-GO "$HB_OLD" 120 6370
     lists ""
     woke 1 'a second open PR of the same ticket is the stuck one'

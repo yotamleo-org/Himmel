@@ -27,6 +27,7 @@ cat > "$stub" <<'EOF'
   echo "model:${HERMES_ONESHOT_MODEL:-}"
   echo "profile:${HERMES_ONESHOT_PROFILE:-}"
   echo "toolsets:${HERMES_ONESHOT_TOOLSETS:-}"
+  echo "reasoning:${HERMES_ONESHOT_REASONING:-}"
   echo "promptfile:${HERMES_PROMPT_FILE:-}"
   echo "state_dir:${PARITY_GUARD_STATE_DIR:-}"
   if [ -n "${HERMES_PROMPT_FILE:-}" ]; then
@@ -106,6 +107,20 @@ grep -q "^profile:$" "$STUB_CAPTURE" \
     || fail "profile-missing: expected empty profile env (fallback to default)"
 grep -q "not found" "$prof_err" \
     || fail "profile-missing: expected 'not found' warning on stderr"
+echo "  ok" >&2
+
+echo "test: --reasoning forwarded, absent by default, bad value refused" >&2
+export STUB_CAPTURE="$stub_dir/cap7c"
+bash "$INVOKE" --reasoning high "x" >/dev/null 2>&1 || fail "reasoning: non-zero exit"
+grep -q "^reasoning:high$" "$STUB_CAPTURE" || fail "reasoning: HERMES_ONESHOT_REASONING not set to high"
+bash "$INVOKE" "x" >/dev/null 2>&1 || fail "reasoning-default: non-zero exit"
+grep -q "^reasoning:$" "$STUB_CAPTURE" || fail "reasoning-default: expected an empty reasoning env when the flag is omitted"
+rm -f "$STUB_CAPTURE"
+bash "$INVOKE" --reasoning turbo "x" >/dev/null 2>"$stub_dir/cap7c.err"
+rc=$?
+[ "$rc" -eq 2 ] || fail "reasoning-bad: expected exit 2, got $rc"
+[ ! -f "$STUB_CAPTURE" ] || fail "reasoning-bad: interpreter was invoked"
+grep -q "reasoning" "$stub_dir/cap7c.err" || fail "reasoning-bad: stderr does not name the flag"
 echo "  ok" >&2
 
 echo "test: default HERMES_INVOKE_TIMEOUT matches lanes.json hermes-oneshot" >&2
@@ -283,6 +298,20 @@ RTEOF
     case "$out" in
         *"PM-MAIN bootstrapped=1"*"-z ping"*) echo "  ok: launcher interpreter + bootstrap + checkout on sys.path" >&2 ;;
         *) fail "PM layout: hermes_cli.main did not run bootstrapped (got: $out)" ;;
+    esac
+
+    echo "test: --reasoning lands in the hermes argv" >&2
+    out="$(HERMES_PY="" HERMES_HOME="$pm" bash "$INVOKE" --reasoning high "ping" 2>"$stub_dir/pm-r.err")" \
+        || fail "PM reasoning: non-zero exit ($(cat "$stub_dir/pm-r.err"))"
+    case "$out" in
+        *"--reasoning high"*"-z ping"*) echo "  ok: --reasoning high in the hermes argv" >&2 ;;
+        *) fail "PM reasoning: argv lacks --reasoning high (got: $out)" ;;
+    esac
+    out="$(HERMES_PY="" HERMES_HOME="$pm" bash "$INVOKE" "ping" 2>"$stub_dir/pm-r2.err")" \
+        || fail "PM no-reasoning: non-zero exit ($(cat "$stub_dir/pm-r2.err"))"
+    case "$out" in
+        *"--reasoning"*) fail "PM no-reasoning: argv carries --reasoning when none was given (got: $out)" ;;
+        *) echo "  ok: no --reasoning when omitted" >&2 ;;
     esac
 
     echo "test: modules planted in the caller cwd never load" >&2

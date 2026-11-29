@@ -2430,6 +2430,17 @@ if [ -n "$PROFILE" ]; then
         worker_env_drop_token HIMMEL_WORKER_RESTORE_DIR
         worker_propagate_env HIMMEL_WORKER_RESTORE_DIR "$WORKER_RESTORE_DIR"
         unset -v _restore_sha
+        worker_env_drop_token HIMMEL_WORKER_RESTORE_GATE
+        if [ "$CONSULT" -eq 0 ] && [ "$READONLY_ROLE" -eq 0 ] && [ "$RELAY" -eq 0 ] && [ -n "${HIMMEL_CONSOLE_NAME:-}" ]; then
+            _rg_repo="${HEADED_ARM_REPO:-$HERE/../../..}"
+            _rg_common="$(git_clean -C "$_rg_repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || _rg_common="" # swallow-ok: a repo git cannot read is not this checkout and gets no gate flag
+            _rg_self="$(git_clean -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || _rg_self="" # swallow-ok: an unreadable own checkout compares unequal
+            _rg_prefix="$(git_clean -C "$_rg_repo" rev-parse --show-prefix 2>/dev/null)" || _rg_prefix="." # swallow-ok: an unreadable prefix counts as below the root
+            if [ -n "$_rg_common" ] && [ "$_rg_common" = "$_rg_self" ] && [ -z "$_rg_prefix" ]; then
+                worker_propagate_env HIMMEL_WORKER_RESTORE_GATE 1
+            fi
+            unset -v _rg_repo _rg_common _rg_self _rg_prefix
+        fi
     fi
     _pf_anchor="${HIMMEL_REPO:-}"
     case "$_pf_anchor" in /*) ;; *)

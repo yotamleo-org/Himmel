@@ -14,7 +14,7 @@
 #     slug = basename(workspace) with [^A-Za-z0-9._-]+ -> '-'. Fallback state
 #     root when CLAUDE_PLUGIN_DATA is unset: <os.tmpdir>/codex-companion.
 #     On this box: ~/.claude/plugins/data/codex-openai-codex/state/
-#       himmel-380d03577bfc6dc9/state.json
+#       <workspace>-380d03577bfc6dc9/state.json
 #   state.json shape (lib/state.mjs): { version, config, jobs: [ {
 #       id, kind, kindLabel, title, workspaceRoot, jobClass, status,
 #       createdAt, updatedAt, startedAt, completedAt, pid, logFile, ... } ] }

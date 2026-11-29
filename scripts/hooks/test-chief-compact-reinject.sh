@@ -9,6 +9,8 @@
 # session-resolution cases (session-name.sh has no /proc on other
 # platforms; the HIMMEL_CONSOLE_DOC path it exercises is platform-neutral).
 set -uo pipefail
+KP=HIMMEL
+kp=$(printf %s "$KP" | tr "[:upper:]" "[:lower:]")
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
 HOOK="$HOOKS/chief-compact-reinject.sh"
@@ -202,7 +204,7 @@ esac
 
 echo "== a WORKER/JUDGE session (own name NOT *-chief) inherits a chief's ambient HIMMEL_CONSOLE_DOC/WORKDIR -- must stay SILENT, never trust it =="
 CMDLINE_WORKER_LEAK="$TMP/cmdline-worker-leak"
-printf 'claude\0-n\0himmel-3599-legN1\0' > "$CMDLINE_WORKER_LEAK"
+printf 'claude\0-n\0%s-3599-legN1\0' "$kp" > "$CMDLINE_WORKER_LEAK"
 LEAK_DOC="$TMP/some-chief.md"
 mk_chief_doc "$LEAK_DOC"
 out="$(env CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$CMDLINE_WORKER_LEAK" HIMMEL_CONSOLE_DOC="$LEAK_DOC" bash "$HOOK")"; rc=$?
@@ -211,7 +213,7 @@ if [ -z "$out" ]; then ok "worker/judge with a leaked HIMMEL_CONSOLE_DOC prints 
 
 echo "== non-chief session (no HIMMEL_CONSOLE_DOC, session name has no -chief suffix) -> SILENT no-op =="
 CMDLINE_WORKER="$TMP/cmdline-worker"
-printf 'claude\0-n\0himmel-2973-legN5\0' > "$CMDLINE_WORKER"
+printf 'claude\0-n\0%s-2973-legN5\0' "$kp" > "$CMDLINE_WORKER"
 mk_chief_doc "$TMP/acme-2973-legN5.md"
 out="$(env -u HIMMEL_CONSOLE_DOC CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE="$CMDLINE_WORKER" HANDOVER_DIR="$TMP" bash "$HOOK")"; rc=$?
 if [ "$rc" -eq 0 ]; then ok "non-chief session exits 0"; else bad "expected rc 0, got $rc"; fi

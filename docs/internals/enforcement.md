@@ -4843,6 +4843,17 @@ Bypass: `WORKER_SESSION_CONTEXT_HANDOFF_OK=1` (old name
 `.claude/settings.json` (PreToolUse and PreCompact) and `.codex/hooks.json`
 (PreToolUse only; Codex transcripts carry no claude-hud snapshot, so there it
 fails open).
+
+**The restore gate.** A worker launched with `HIMMEL_WORKER_RESTORE_GATE=1`
+(set by `headed-arm-worker.sh` for a brief worker in this checkout with a chief
+name) is gated after every compaction, before the mode check and whatever the
+mode: until the rows after the newest compaction boundary hold a non-refused
+`HIMMEL-RESTORE v1` hook row and error-free Reads covering every line of the
+two files it names, only the hand-off calls and a Read of those two files
+pass. It fails open, with a line in `<HIMMEL_WORKER_RESTORE_DIR>/gate.log`,
+only on a transcript it cannot open or no `jq`. Bypass:
+`WORKER_RESTORE_GATE_OK=1` in the launching shell. Reference:
+`docs/internals/worker-context-guard.md`, "The restore after a compaction".
 Suite: `scripts/hooks/test-guard-worker-context-handoff.sh`.
 
 ### `guard-agent-model.sh` — Fable model-override deny on Agent
@@ -5911,6 +5922,13 @@ only the tick's `denials=` field.
   It does so only while the page still carries that ts, and only when the tail
   starts 5 min or more before the page's own window (`win=` on the page record).
   It never writes `.ack`.
+- **No-session retire.** A page that is still un-acked 30 min on, whose label is a
+  worktree slug (`<type>+<name>`) that no process of this station holds (no process
+  has its cwd in `worktrees/<slug>`), gets the same `.wack` with `by=waiter-no-session`
+  before the chief wake and the operator page. Liveness fails open: a label that is
+  not a slug (`himmel#<hex>`, a worker label), a process table that cannot be read, and
+  a process of ours whose cwd or state cannot be read leave the page on the chief-first
+  path above.
 - **Records.** Before the send, the waiter writes `<key>.page` (worker, count, class,
   timestamp) to `${HIMMEL_DENIAL_ACK_DIR:-~/.himmel/state/denial-acks}` (dir 0700,
   files 0600; format in `denial-ack-lib.sh`). The key is the worker label reduced to

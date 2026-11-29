@@ -94,6 +94,10 @@ Usage: invoke.sh [--model <name>] [--profile <name>] [--toolsets <list>]
                      open: if the profile does not exist, warn and use the default
                      profile rather than error (hermes itself exits 1 on a missing
                      profile, which must never break a CR one-shot).
+  --reasoning <lvl>  Reasoning effort for this run (hermes --reasoning): none,
+                     minimal, low, medium, high, xhigh, max or ultra. Without
+                     it the effort falls to the hermes profile's own setting,
+                     which changes whenever that profile is edited.
   --toolsets <list>  Comma-separated hermes toolsets. Default: todo (minimal,
                      harmless — hermes one-shot auto-approves tool calls).
   --prompt-file <p>  Read the prompt from this file (large packs / diffs).
@@ -110,6 +114,7 @@ EOF
 model=""
 provider=""
 profile=""
+reasoning=""
 toolsets="todo"
 prompt_file=""
 log=""
@@ -127,6 +132,13 @@ while [ $# -gt 0 ]; do
         --profile)
             [ $# -ge 2 ] || { echo "invoke.sh: --profile requires a value" >&2; exit 2; }
             profile="$2"; shift 2 ;;
+        --reasoning)
+            [ $# -ge 2 ] || { echo "invoke.sh: --reasoning requires a value" >&2; exit 2; }
+            case "$2" in
+                none|minimal|low|medium|high|xhigh|max|ultra) reasoning="$2" ;;
+                *) echo "invoke.sh: --reasoning '$2' is not one of none|minimal|low|medium|high|xhigh|max|ultra" >&2; exit 2 ;;
+            esac
+            shift 2 ;;
         --toolsets)
             [ $# -ge 2 ] || { echo "invoke.sh: --toolsets requires a value" >&2; exit 2; }
             toolsets="$2"; shift 2 ;;
@@ -272,7 +284,7 @@ if [ -n "$profile" ]; then
 fi
 
 run_hermes() {
-    HERMES_PROMPT_FILE="$pf_native" HERMES_ONESHOT_MODEL="$model" HERMES_ONESHOT_PROVIDER="$provider" HERMES_ONESHOT_PROFILE="$profile_arg" HERMES_ONESHOT_TOOLSETS="$toolsets" HIMMEL_HERMES_SRC="$hermes_src" \
+    HERMES_PROMPT_FILE="$pf_native" HERMES_ONESHOT_MODEL="$model" HERMES_ONESHOT_PROVIDER="$provider" HERMES_ONESHOT_PROFILE="$profile_arg" HERMES_ONESHOT_TOOLSETS="$toolsets" HERMES_ONESHOT_REASONING="$reasoning" HIMMEL_HERMES_SRC="$hermes_src" \
     "$py" -I -c '
 import os, sys, io
 with io.open(os.environ["HERMES_PROMPT_FILE"], encoding="utf-8") as fh:
@@ -294,12 +306,15 @@ model = os.environ.get("HERMES_ONESHOT_MODEL", "")
 provider = os.environ.get("HERMES_ONESHOT_PROVIDER", "")
 profile = os.environ.get("HERMES_ONESHOT_PROFILE", "")
 toolsets = os.environ.get("HERMES_ONESHOT_TOOLSETS", "")
+reasoning = os.environ.get("HERMES_ONESHOT_REASONING", "")
 if profile:
     argv += ["-p", profile]
 if model:
     argv += ["-m", model]
 if provider:
     argv += ["--provider", provider]
+if reasoning:
+    argv += ["--reasoning", reasoning]
 if toolsets:
     argv += ["-t", toolsets]
 argv += ["-z", prompt]

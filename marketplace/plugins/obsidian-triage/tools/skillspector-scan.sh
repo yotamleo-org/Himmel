@@ -32,8 +32,8 @@
 #   that is unavailable (macOS, user namespaces disabled), the dependencies
 #   are checked against SkillSpector's small built-in list only, and the
 #   summary says deps=offline-fallback.
-#   This wrapper never installs anything; pip install belongs in a throwaway
-#   sandbox or the test VM.
+#   This wrapper never installs anything; an install belongs in a throwaway
+#   sandbox or the test VM, from the NVIDIA GitHub source only.
 
 set -u -o pipefail
 
@@ -71,7 +71,7 @@ esac
 
 bin="${SKILLSPECTOR_BIN:-skillspector}"
 if ! command -v "$bin" >/dev/null 2>&1; then
-    echo "skillspector-scan: unavailable: '$bin' not found (install only in a throwaway sandbox or the test VM)" >&2
+    echo "skillspector-scan: unavailable: '$bin' not found. Install only in a throwaway sandbox or the test VM, and only from the NVIDIA GitHub source at a pinned rev: uv tool install git+https://github.com/NVIDIA/skillspector.git@d501c0d5035c2ed6385740a384d942bb05651fda . The SkillSpector name on the public Python package index is a malicious clone (OSV MAL-2026-6561); never install it from there." >&2
     exit 3
 fi
 

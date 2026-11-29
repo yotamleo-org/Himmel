@@ -363,8 +363,10 @@ sweep
 hasnt "resume-unowned: wake=done:<KEY> on a key an open PR holds clears it" "resume-unowned" "$OUT"
 ru_live "pool-disposition: ${KP}-9301 hold until itself is done wake=done:${KP}-9301"
 sweep
-has "resume-unowned: a wake on the ticket's own key holds nothing" "wake=done:${KP}-9301 has no live owner" "$OUT"
-ru_live "pool-disposition: ${KP}-9301 wake=pr:555"
+has "resume-unowned: a wake on the ticket's own key still raises the duty" "DUTY resume-unowned $KP-9301 " "$OUT"
+has "resume-unowned: a self-wait is named stale with its fix" "wake=done:$KP-9301 is stale: it waits on its own ticket; name what it waits on, or use wake=chief:<what> when only the chief can act" "$OUT"
+hasnt "resume-unowned: a self-wait is not read as no live owner" "has no live owner" "$OUT"
+ru_live "pool-disposition: $KP-9301 wake=pr:555"
 sweep
 has "resume-unowned: a line with no disposition verb is not a wake" "has no slice|close|question|hold|park verb" "$OUT"
 ru_live "pool-disposition: ${KP}-9301 hold until the worker ends wake=done:N92002"
@@ -401,7 +403,30 @@ sweep
 hasnt "resume-unowned: wake=upstream:<what> owns the note" "DUTY resume-unowned" "$OUT"
 has "resume-unowned: wake=upstream:<what> prints its own non-blocking row" "NOTE resume-waits ${KP}-9301 $RN 3d :: " "$OUT"
 has "resume-unowned: the upstream row names the event" "waits on upstream:skillspector-release" "$OUT"
-ru_live "pool-disposition: ${KP}-9301 hold waits wake=date:2027-02-01,proof:${KP}-9301"
+ru_live "pool-disposition: $KP-9301 hold the chief must rule wake=chief:rule-the-slice"
+sweep
+hasnt "resume-unowned: wake=chief:<what> owns the note" "DUTY resume-unowned" "$OUT"
+has "resume-unowned: wake=chief:<what> prints its own non-blocking row" "NOTE resume-waits $KP-9301 $RN 3d :: " "$OUT"
+has "resume-unowned: the chief row names the chief action" "waits on chief:rule-the-slice" "$OUT"
+has "resume-unowned: the chief row says the chief acts" "the chief does it" "$OUT"
+check "resume-unowned: a chief wake prints one row" "1" "$(printf '%s\n' "$OUT" | grep -c '^NOTE resume-waits ')"
+ru_live "pool-disposition: $KP-9301 hold the chief must rule wake=chief:rule-the-slice"
+notes_rows "NOTE	$KP-9301	$RN	2027-01-12T08:00:00Z	status=To Do	orig=-"
+RO_OUT="$(CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" TICK_STATE_DIR="$WORK/w/state" bash "$SWEEP" --resume-only --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --notes "$WORK/w/notes.txt" 2>&1)"; RO_RC=$?
+check "resume-unowned: --resume-only with a chief wake exits 0" 0 "$RO_RC"
+check "resume-unowned: --resume-only with a chief wake leaves chief.sh's filter no row" "0" "$(printf '%s\n' "$RO_OUT" | awk '/^DUTY resume-unowned /' | grep -c .)"
+check "resume-unowned: --resume-only with a chief wake still prints the waits row" "1" "$(printf '%s\n' "$RO_OUT" | grep -c '^NOTE resume-waits .*waits on chief:rule-the-slice')"
+ru_live "pool-disposition: $KP-9301 hold waits on a release wake=upstream:chief:release"
+sweep
+hasnt "resume-unowned: an upstream word that contains chief: is not a chief action" "the chief does it" "$OUT"
+has "resume-unowned: and its row still names the upstream event" "waits on upstream:chief:release" "$OUT"
+ru_live "pool-disposition: $KP-9301 hold waits wake=chief:"
+sweep
+has "resume-unowned: an empty chief event still raises the duty" "DUTY resume-unowned $KP-9301 " "$OUT"
+ru_live "pool-disposition: $KP-9301 hold waits wake=chief"
+sweep
+has "resume-unowned: a bare chief event still raises the duty" "DUTY resume-unowned $KP-9301 " "$OUT"
+ru_live "pool-disposition: $KP-9301 hold waits wake=date:2027-02-01,proof:$KP-9301"
 sweep
 hasnt "resume-unowned: a proof event beside a date event owns the note" "DUTY resume-unowned" "$OUT"
 has "resume-unowned: the row names only the event that owns" "waits on proof:${KP}-9301 ::" "$OUT"

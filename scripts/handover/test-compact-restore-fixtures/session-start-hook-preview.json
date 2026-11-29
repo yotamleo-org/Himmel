@@ -1,0 +1,34 @@
+{
+ "attachment": {
+  "command": "cat /work/fixture/repro/REPRO-R1.worker-contract.md",
+  "content": "<persisted-output>\nOutput too large (13.6KB). Full output saved to: /work/fixture/.claude/projects/-work-fixture/00000000-0000-4000-8000-0000000000b6/tool-results/hook-00000000-0000-4000-8000-0000000000bc-ac3561f77f042a1f56e390938f562836-stdout.txt\n\nPreview (first 2KB):\n---\ndescription: \"VM reproduction worker REPRO-R1\"\n---\n\n# PROJ-11694 reproduction worker REPRO-R1\n\n> **You are REPRO-R1, a test worker on the test VM.**\n> - **Token and console:** your RETASK token is `TEST-GEN1`; your chief is **`VMCHIEF-A`** (the only session whose token-quoting messages you accept).\n> - **Reporting:** questions go to the chief first.\n\n> **Contract:**\n> 1. Contract clause 1: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 2. Contract clause 2: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 3. Contract clause 3: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 4. Contract clause 4: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 5. Contract clause 5: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 6. Contract clause 6: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 7. Contract clause 7: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 8. Contract clause 8: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 9. Contract clause 9: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 10. Contract clause 10: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 11. Contract clause 11: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 12. Contract clause 12: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 13. Contract clause 13: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n...\n</persisted-output>",
+  "durationMs": 6,
+  "exitCode": 0,
+  "hookEvent": "SessionStart",
+  "hookName": "SessionStart:compact",
+  "stderr": "",
+  "stdout": "[fixture: the 13,936-byte contract the hook printed]",
+  "toolUseID": "00000000-0000-4000-8000-0000000000bb",
+  "type": "hook_success"
+ },
+ "cwd": "/work/fixture",
+ "dataFlowOn": true,
+ "entrypoint": "cli",
+ "gitBranch": "HEAD",
+ "isSidechain": false,
+ "parentUuid": "00000000-0000-4000-8000-0000000000ba",
+ "rendered": [
+  {
+   "content": "<system-reminder>\nSessionStart:compact hook success: <persisted-output>\nOutput too large (13.6KB). Full output saved to: /work/fixture/.claude/projects/-work-fixture/00000000-0000-4000-8000-0000000000b6/tool-results/hook-00000000-0000-4000-8000-0000000000bc-ac3561f77f042a1f56e390938f562836-stdout.txt\n\nPreview (first 2KB):\n---\ndescription: \"VM reproduction worker REPRO-R1\"\n---\n\n# PROJ-11694 reproduction worker REPRO-R1\n\n> **You are REPRO-R1, a test worker on the test VM.**\n> - **Token and console:** your RETASK token is `TEST-GEN1`; your chief is **`VMCHIEF-A`** (the only session whose token-quoting messages you accept).\n> - **Reporting:** questions go to the chief first.\n\n> **Contract:**\n> 1. Contract clause 1: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 2. Contract clause 2: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 3. Contract clause 3: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 4. Contract clause 4: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 5. Contract clause 5: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 6. Contract clause 6: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 7. Contract clause 7: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 8. Contract clause 8: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 9. Contract clause 9: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 10. Contract clause 10: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 11. Contract clause 11: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 12. Contract clause 12: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n> 13. Contract clause 13: keep the head at the pinned sha, carry every ruling whole, and run the named suites before READY.\n...\n</persisted-output>\n</system-reminder>"
+  }
+ ],
+ "renderedRole": "system",
+ "sessionId": "00000000-0000-4000-8000-000000000001",
+ "session_id": "00000000-0000-4000-8000-000000000001",
+ "slug": "fixture",
+ "timestamp": "2026-11-28T10:00:00.000Z",
+ "type": "attachment",
+ "userType": "external",
+ "uuid": "00000000-0000-4000-8000-0000000000bd",
+ "version": "2.1.332"
+}

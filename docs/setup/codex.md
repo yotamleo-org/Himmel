@@ -81,6 +81,9 @@ wrappers that shell the same `scripts/` the Claude `.claude/commands/` use: `wor
 `handover-pr-open`, `handover-pr-merge`), and `cr-scores`, `retitle`, `quiet-run`,
 `pipeline-cadence`, `luna-backfill`, `skill-find`. Tier-A skills
 (minerva, handover, stuck-playbook, vm, himmel-update) load from the plugins.
+minerva needs `HIMMEL_REPO` set to the absolute path of your himmel clone in the
+shell that starts codex (`export HIMMEL_REPO=<path>`); without it, it stops at its
+first step with that hint.
 Claude `.claude/commands/*.md` do **not** auto-load; Codex has its own slash
 surface.
 

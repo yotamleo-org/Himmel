@@ -27,6 +27,10 @@ sets `opusContextGuard` is the second: every `worker-*` profile compacts, at the
 ceiling (operator decisions 843 and 844). Hand-off mode is opt-in, by
 `--context-guard handoff`. Fable, other lanes and a Sonnet `worker-docs` launch stay off.
 
+The restore gate is separate from the mode and is not off by default: every
+worker the launcher gives `HIMMEL_WORKER_RESTORE_GATE=1` is gated after each
+compaction, whatever its mode (see [The restore after a compaction](#the-restore-after-a-compaction)).
+
 ## Turning it on
 
 Pass the mode at launch:
@@ -305,3 +309,78 @@ VM worker is a planned follow-up.
   open there.
 - **Bypass.** Set `WORKER_SESSION_CONTEXT_HANDOFF_OK=1` in the launching shell. A per-call
   prefix does not reach the hook.
+
+## The restore after a compaction
+
+**The 10 KB cap.** Claude Code cuts the output of a SessionStart hook that is over
+10 KB down to a 2 KB preview and a pointer to a saved file. The old read-back
+printed the worker's whole contract (`cat <name>.worker-contract.md`), and most
+contracts are over 10 KB. So in 293 of 346 read-backs over 14 days to 2026-11-28
+the worker got only the first 2 KB of its brief back, and it was always told its
+launch chief, even after a succession.
+
+**The restore.** The launcher's SessionStart `compact` hook now runs
+`python3 -I scripts/handover/compact-restore.py --doc <worker doc>` (timeout 60
+seconds). It prints a header far under the cap (under 2,000 bytes) and writes
+two mode-600 files in `HIMMEL_WORKER_RESTORE_DIR`:
+
+- `contract-<n>.md`: the launch contract, copied only when its sha256 equals
+  `HIMMEL_WORKER_CONTRACT_SHA256`, under three banner lines naming the current
+  chief, token and generation;
+- `pack-<n>.md`: every chief and operator message the session received before
+  the compaction, whole and with every token scrubbed.
+
+`n` is the first unused ordinal in the directory, so a second compaction gets
+fresh names. Line 1 of the header is `HIMMEL-RESTORE v1 n=<n>`, with
+` unresolved` when the worker's own record names a chief that the proven
+relays never reached, and ` refused=<contract|pack|cap|deadline>` when the
+restore could not be built (it then appends one `BLOCKED` bullet). Where the
+header's chief and token come from: [`retask-channel.md`](retask-channel.md).
+
+**Who gets it.** The launcher sets the restore directory
+(`$XDG_RUNTIME_DIR/himmel-restore/<name>`, else `/tmp/himmel-restore-<uid>/<name>`,
+mode 700) and one `Read(//<that dir>/**)` permission rule.
+
+| Launch | Restore hook | Gate flag |
+|---|---|---|
+| A brief worker in this himmel checkout with a chief name | yes | yes |
+| A brief worker on an adopted repository, or with no chief name | yes | no |
+| A judge, consult or release-manager launch | yes | no |
+| A `--relay` launch | yes | no |
+| A readiness launch, the claudex lane | no | no |
+
+**The gate.** With `HIMMEL_WORKER_RESTORE_GATE=1`, the guard runs the gate
+after its scope check, the subagent exemption and the PreCompact skip, and
+before `WORKER_SESSION_CONTEXT_HANDOFF_OK` and the mode check, so it holds with
+the mode off. It finds the newest compaction boundary (a main-chain row of
+`type` `system` and `subtype` `compact_boundary`) and reads the rows after it.
+It opens when they hold:
+
+- the restore's SessionStart row, not refused;
+- for each of the two files the header names, Read results with no error that
+  together cover every line from 1 to the file's `totalLines`, all reporting the
+  same `totalLines`. A read stopped by the token limit (`truncatedByTokenCap`)
+  counts only up to its second-to-last line, since its last line may be cut; the
+  header tells the worker to read on with `offset` set to the last line number
+  it was given.
+
+Until then only the hand-off calls (the same list as past the threshold,
+`is_handoff_call`) and a Read of either file pass; a bare `bash <script>`
+self-check in handoff mode does not. The deny names the two files. With no
+restore row after the boundary (the hook did not run or timed out), it prints
+the exact `BLOCKED` command to report it; with a refused row it says the restore
+was refused. While the header says ` unresolved`, the gate's texts and the mode's
+texts name no chief and point to the header.
+
+**Fail-open.** Only a transcript the gate cannot open, or no `jq`, passes. Each
+writes one stderr line and one line in `<HIMMEL_WORKER_RESTORE_DIR>/gate.log`.
+The gate reads no context fill.
+
+**Cost.** Each gated call scans the whole transcript once with a fixed-string
+`grep` for boundary rows, then parses only the rows after the newest boundary
+that name the restore header or a restore file. That took 62 ms on a synthetic
+transcript the size of the largest stored worker transcript (59 MB), and 54 to
+115 ms on that real transcript, against a budget of 300 ms per call.
+
+**Bypass.** Set `WORKER_RESTORE_GATE_OK=1` in the launching shell. A per-call
+prefix does not reach the hook.

@@ -65,7 +65,9 @@
 #
 # Exit codes:
 #   0 - ran to completion (panel invoked, skipped, or failed open to
-#       claude-only). Findings, if any, are on stdout.
+#       claude-only). Findings, if any, are on stdout. A branch round whose panel
+#       exited 0 or 1 with no external critic answering is given back
+#       (review-round.sh abort --unanswered decides; a stderr line says so).
 #   2 - usage error: missing --branch, no --head and no step 0 head record (checked out),
 #       scripts/cr/pr-check-step0-head.sh cannot be loaded (checked out), or (--pr) a missing
 #       --head, a PR number or --head that is
@@ -439,6 +441,30 @@ else
         fi
         exit "$1"
     }
+    give_back_unanswered() {
+        gu_ev=()
+        while IFS= read -r gu_l; do
+            case "$gu_l" in "panel-availability: "*" unavailable "*"reason="*) ;; *) continue ;; esac
+            gu_slug="${gu_l#panel-availability: }"; gu_slug="${gu_slug%% *}"
+            gu_r="${gu_l#*reason=}"; gu_r="${gu_r%%[!A-Za-z0-9._-]*}"
+            [ -z "$gu_slug" ] || [ -z "$gu_r" ] || gu_ev+=(--evidence "$gu_slug:$gu_r")
+        done <<GUEOF
+$panel_avail_lines
+GUEOF
+        gu_n=0
+        while :; do
+            gu_rc=0
+            # swallow-ok: a refusal or error keeps the round counted and says nothing; the redirect sits outside $(...) so the abort's parent stays this script, the caller its start recorded
+            { gu_out="$(bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" abort --unanswered --branch "$BRANCH" --head "$HEAD_SHA" ${gu_ev[@]+"${gu_ev[@]}"})"; } 2>/dev/null || gu_rc=$?
+            gu_n=$((gu_n + 1))
+            [ "$gu_rc" -eq 9 ] && [ "$gu_n" -lt 2 ] || break
+        done
+        case "$gu_rc" in
+            0) echo "panel-first-pass: no external critic answered at $HEAD_SHA - the round was given back (round, reviewed head: $gu_out)" >&2 ;;
+            9) echo "panel-first-pass: the give-back at $HEAD_SHA is unfinished (review-round.sh abort rc=9) - run review-round.sh abort --unanswered --branch $BRANCH --head $HEAD_SHA before the next round" >&2 ;;
+        esac
+        return "$gu_rc"
+    }
     increment_context() {
         [ -z "$CONTEXT_FILE" ] || return 0
         ic_fail=""
@@ -562,8 +588,13 @@ PINABORTRETRY
             else
                 echo "critic panel unavailable (all critics failed) - claude-only review" >&2
             fi
-            if [ -z "$PR" ] && ! bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" settle --branch "$BRANCH" --head "$HEAD_SHA"; then
-                echo "panel-first-pass: review-round.sh settle failed (reason above); a start at another head may wait two hours for this round" >&2
+            if [ -z "$PR" ]; then
+                gu_rc=8
+                [ "$panel_rc" -ne 1 ] || { give_back_unanswered; gu_rc=$?; }
+                if [ "$gu_rc" -ne 0 ] && [ "$gu_rc" -ne 9 ] \
+                    && ! bash "$HIMMEL_ROOT/scripts/cr/review-round.sh" settle --branch "$BRANCH" --head "$HEAD_SHA"; then
+                    echo "panel-first-pass: review-round.sh settle failed (reason above); a start at another head may wait two hours for this round" >&2
+                fi
             fi
             panel_findings=""
         fi
@@ -585,6 +616,7 @@ write_round_scope() {
     fi
 }
 if [ -n "$PR" ]; then write_round_scope pr-diff "$PR"; else write_round_scope panel-first-pass ""; fi
+if [ -z "$PR" ] && [ "$panel_ran" -eq 1 ] && [ "${panel_rc:-1}" -eq 0 ]; then give_back_unanswered || :; fi
 
 tag_round=0
 case "${scope_kind:-}" in

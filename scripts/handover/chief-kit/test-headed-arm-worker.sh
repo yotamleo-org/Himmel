@@ -1436,6 +1436,46 @@ out17b4c="$(HEADED_ARM_WORKER_TARGET="$HEADED_ARM" HEADED_ARM_WORKER_PREFLIGHT="
 check "restore dir: a mode-755 restore directory refuses the launch (exit 2)" "$rc" "2"
 contains "restore dir: the refusal names the directory" "$out17b4c" "refusing the restore directory"
 
+himmel17g="$(cd "$HERE/../../.." && pwd)"
+role_launch() {
+  local d="$1" name="$2" repo="$3" model="$4"; shift 4
+  mk_launch_stubs "$d" "$name"; restore_konsole "$d"
+  rc=0
+  HIMMEL_REPO="$anchor7795" HEADED_ARM_WORKER_TARGET="$HEADED_ARM" HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+  XDG_RUNTIME_DIR="$xdg17b" KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" \
+  WORKER_SESSION_REPO="$repo" HEADED_ARM_LOCK_DIR="$d/locks" HEADED_ARM_PROC="$d/proc" \
+    env -u HIMMEL_CONSOLE_NAME ${ROLE_PRESET:+"HIMMEL_WORKER_RESTORE_GATE=1"} bash "$SCRIPT" "$@" "$name" "${ROLE_DOC:-$fixture12k}" "$d/signal-never" "$PAST" "$d/log" ${model:+"$model"} >/dev/null 2>&1 || rc=$?
+  wait_record "$d" || true
+}
+role_hook() {
+  node --input-type=module -e '
+import { readFileSync } from "node:fs";
+const s = JSON.parse(readFileSync(process.argv[1], "utf8"));
+const hit = (s.hooks?.SessionStart ?? []).find((e) => e.matcher === "compact");
+process.stdout.write(/compact-restore\.py --doc /.test(hit?.hooks?.[0]?.command ?? "") ? "restore" : "none");
+' "$1" 2>/dev/null || printf 'unreadable'
+}
+d17g1="$tmp/c17g1"; role_launch "$d17g1" "PROJ-9999-gate" "$himmel17g" claude-sonnet-5 --chief gate-chief --profile worker-impl
+check "restore roles: a brief worker in this checkout with a chief name: full launch exit 0" "$rc" "0"
+check "restore roles: ... gets the restore hook" "$(role_hook "$d17g1/PROJ-9999-gate.leg-settings.json")" "restore"
+contains "restore roles: ... and the gate flag" "$(cat "$d17g1/env-restore" 2>/dev/null)" "HIMMEL_WORKER_RESTORE_GATE=1"
+d17g2="$tmp/c17g2"; mkdir -p "$tmp/repo17g2"; ROLE_PRESET=1 role_launch "$d17g2" "PROJ-9999-adopt" "$tmp/repo17g2" claude-sonnet-5 --chief gate-chief --profile worker-impl
+check "restore roles: a brief worker on an adopted repository: full launch exit 0" "$rc" "0"
+check "restore roles: ... gets the restore hook" "$(role_hook "$d17g2/PROJ-9999-adopt.leg-settings.json")" "restore"
+not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g2/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
+d17g3="$tmp/c17g3"; ROLE_PRESET=1 role_launch "$d17g3" "PROJ-9999-nochief" "$himmel17g" claude-sonnet-5 --profile worker-impl
+check "restore roles: a brief worker with no chief name to propagate: full launch exit 0" "$rc" "0"
+check "restore roles: ... gets the restore hook" "$(role_hook "$d17g3/PROJ-9999-nochief.leg-settings.json")" "restore"
+not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g3/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
+d17g4="$tmp/c17g4"; ROLE_PRESET=1 ROLE_DOC="$doc_tier_judge" role_launch "$d17g4" "PROJ-9999-judge" "$himmel17g" "" --chief gate-chief --judge
+check "restore roles: a judge launch: full launch exit 0" "$rc" "0"
+check "restore roles: ... gets the restore hook" "$(role_hook "$d17g4/PROJ-9999-judge.leg-settings.json")" "restore"
+not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g4/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
+d17g5="$tmp/c17g5"; ROLE_PRESET=1 role_launch "$d17g5" "PROJ-9999-relayg" "$himmel17g" "" --chief gate-chief --relay
+check "restore roles: a --relay launch: full launch exit 0" "$rc" "0"
+check "restore roles: ... gets the restore hook" "$(role_hook "$d17g5/PROJ-9999-relayg.leg-settings.json")" "restore"
+not_contains "restore roles: ... and no gate flag, even with one preset by the caller" "$(cat "$d17g5/env-restore" 2>/dev/null || echo "HIMMEL_WORKER_RESTORE_GATE=no-capture")" "HIMMEL_WORKER_RESTORE_GATE"
+
 check "repo-map off by default: the preface starts with the worker-preface heading" \
   "$(head -1 "$preface17b" 2>/dev/null)" "$(head -1 "$HERE/../../../docs/handover/worker-preface.md")"
 d17b5="$tmp/c17b5"; mk_launch_stubs "$d17b5" "PROJ-9999-map"; git init -q "$tmp/repo17b5"
@@ -1806,6 +1846,8 @@ HEADED_ARM_WORKER_PROFILES="$composed/profiles.mjs" HEADED_ARM_WORKER_PREFLIGHT=
   bash "$SCRIPT" --lane claudex --profile worker-impl HIMMEL-composed "some/doc.md" "$composed/signal" "$PAST" "$composed/log" >/dev/null 2>&1 || rc=$?
 check "composition: real wrapper + shim reaches claudex" "$rc" "0"
 check "composition: lane env reaches the backend" "$(cat "$composed/lane-env" 2>/dev/null || true)" "$(printf '1\nhigh')"
+check "restore roles: a claudex launch gets no compact hook (control)" \
+  "$(jq -c '[(.hooks.SessionStart // [])[] | select(.matcher == "compact")] | length' "$composed/HIMMEL-composed.leg-settings.json" 2>/dev/null || echo unreadable)" "0"
 contains "launch identity: claudex prompt carries resolved effort and model" \
   "$(cat "$composed/HIMMEL-composed.worker-preface.md" 2>/dev/null || true)" \
   "Worker launch: effort=high model=gpt-6.1-sol"

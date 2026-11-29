@@ -7,10 +7,13 @@
 # systemctl that records its argv; nothing privileged runs on the host. The
 # private-procfs fixture uses disposable unprivileged user/mount/PID namespaces.
 set -uo pipefail
+KP=HIMMEL
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/lib/portable-timeout.sh
 . "$REPO_ROOT/scripts/lib/portable-timeout.sh"
+# shellcheck source=scripts/lib/redact.sh
+. "$REPO_ROOT/scripts/lib/redact.sh"
 LIB="$REPO_ROOT/scripts/lib/afk-sudo"
 HELPER="$LIB/afk_sudo.py"
 OP=4242
@@ -19,7 +22,7 @@ T0=1800000000
 PASS=0
 FAIL=0
 pass() { printf '  PASS  %s\n' "$1"; PASS=$((PASS+1)); }
-fail() { printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        got: %s\n' "$2"; FAIL=$((FAIL+1)); }
+fail() { printf '  FAIL  %s\n' "$1"; [ -n "${2:-}" ] && printf '        got: %s\n' "$(redact "$2")"; FAIL=$((FAIL+1)); }
 assert_contains() { case "$3" in *"$2"*) pass "$1" ;; *) fail "$1" "$3" ;; esac; }
 assert_absent() { case "$3" in *"$2"*) fail "$1" "$3" ;; *) pass "$1" ;; esac; }
 assert_eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1" "$3"; fi; }
@@ -277,6 +280,12 @@ ledger() { cat "$R/var/log/himmel/afk-sudo.jsonl" 2>/dev/null; }
 runs() { wc -l < "$R/ran.log" | tr -d ' '; }
 
 [ -f "$HELPER" ] || { echo "FAIL: $HELPER not found"; exit 1; }
+
+echo "== $KP-11897: a failing row never writes a token-shaped value into the log =="
+tokfx="ghp_$(printf 'q%.0s' $(seq 1 36))"
+got_line=$(fail "probe row" "$(GH_TOKEN="$tokfx" sh -c 'echo "GH_TOKEN=$GH_TOKEN"; echo "bare $GH_TOKEN"')")
+assert_absent "RED $KP-11897: a failure's got line never carries an environment token value" "$tokfx" "$got_line"
+assert_contains "the got line still names the variable" "GH_TOKEN=[REDACTED]" "$got_line"
 
 echo "== off by default: enabled:false refuses every request =="
 new_root disabled false

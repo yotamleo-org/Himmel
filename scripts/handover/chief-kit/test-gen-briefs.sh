@@ -2634,7 +2634,7 @@ G10_NEEDS="$(cat "$HERE/fixtures/proof-staging-expected.txt")"
 test_generator_mixed_proof_staging_and_selected_text() {
     local id=test_generator_mixed_proof_staging_and_selected_text k o rc t
     mkdir -p "$WORK/gm-state"; : > "$WORK/gm-state/status-events.jsonl"
-    for k in 9821 9822 9823 9824; do gmk "HIMMEL-$k" "- the row is green" "A RED row that fails before the change."; done
+    for k in 9821 9822 9823 9824; do gmk "$KP-$k" "- the row is green" "A RED row that fails before the change."; done
     for pair in 9821:7011 9821:7012 9823:7012 9823:7013 9822:7011 9824:7011 9824:7019; do
         printf '{"ts":"t","event":"merge","key":"HIMMEL-%s","pr":"%s","head":"h%s","contract":"no","result":"noop"}\n' "${pair%%:*}" "${pair##*:}" "${pair##*:}" >> "$WORK/gm-state/status-events.jsonl"
     done
@@ -2649,11 +2649,11 @@ esac
 EOF
     chmod +x "$WORK/gm-gh.sh"
     for k in 9821 9822 9823; do
-        pfmk "gm$k" "w['keys']=['HIMMEL-$k']"
+        pfmk "gm$k" "w['keys']=['$KP-$k']"
         o="$(TICKET_STATUS_STATE_DIR="$WORK/gm-state" GEN_BRIEFS_GH_CMD="$WORK/gm-gh.sh" cgrun "gm$k")"; rc=$?
-        [ "$rc" = 1 ] && pass "$id HIMMEL-$k unstaged proof worker is refused" || fail "$id HIMMEL-$k unstaged rc=$rc: $o"
-        has "$id HIMMEL-$k the refusal names guest-credential" "$o" "HIMMEL-$k guest-credential (operator,"
-        gnone "gm$k" && pass "$id HIMMEL-$k no brief is written" || fail "$id HIMMEL-$k a brief was written"
+        [ "$rc" = 1 ] && pass "$id $KP-$k unstaged proof worker is refused" || fail "$id $KP-$k unstaged rc=$rc: $o"
+        has "$id $KP-$k the refusal names guest-credential" "$o" "$KP-$k guest-credential (operator,"
+        gnone "gm$k" && pass "$id $KP-$k no brief is written" || fail "$id $KP-$k a brief was written"
     done
     pfmk gm9822s "w['keys']=['$KP-9822']; w['staged']=True"
     o="$(TICKET_STATUS_STATE_DIR="$WORK/gm-state" GEN_BRIEFS_GH_CMD="$WORK/gm-gh.sh" cgrun gm9822s)"; rc=$?
@@ -2882,7 +2882,7 @@ sq9="$(git -C "$P9/repo" log origin/main --format=%s 2>&1)"
 has "9722 T2: make-repo.sh writes the SQ commits" "$sq9" "z2 (#9002)"
 cp "$FX9"/mirror/$KP/*.md "$P9/mirror/"
 for k in 99101 99102 99103 99104 99105 99106 99107; do
-    sed "s/${KP}-99100/HIMMEL-$k/g" "$FX9/synthetic/${KP}-99100.md" > "$P9/mirror/HIMMEL-$k.md"
+    sed "s/${KP}-99100/$KP-$k/g" "$FX9/synthetic/${KP}-99100.md" > "$P9/mirror/$KP-$k.md"
 done
 cat "$FX9/status-events.jsonl" > "$P9/state/status-events.jsonl"; grep -v '"'"$KP"'-9559"' "$FX9/synthetic/merge-rows-extra.jsonl" >> "$P9/state/status-events.jsonl"
 mkdir -p "$P9/state/workers"
@@ -2966,7 +2966,7 @@ export STUB9_BASE="$GEN_BRIEFS_JIRA_CLI"
 w9() {
     local ks k1 wr=''
     ks="$(printf '%s' "$2" | sed -e 's/[^,][^,]*/"&"/g' -e 's/"\([0-9][0-9]*\)"/"HIMMEL-\1"/g')"
-    k1="${2%%,*}"; case "$k1" in *-*) ;; *) k1="HIMMEL-$k1" ;; esac
+    k1="${2%%,*}"; case "$k1" in *-*) ;; *) k1="$KP-$k1" ;; esac
     [ "$3" = - ] || wr="\"writes\":\"$3\","
     printf '{"label":"%s","keys":[%s],"slug":"s-%s","branch":"feat/s-%s","title":"t %s","desc":"d","why":"w","prior":"'"$KP"'-1 (prior)","scope":"the fixture row","scope_short":"row","commit":"feat(x): [%s] row","completes":"no","live_test":{"none":"fixture row"},%s"model":"claude-sonnet-5-5"%s}' \
         "$1" "$ks" "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" "$1" "$k1" "$wr" "${4:+,$4}"
@@ -2983,7 +2983,9 @@ g9() {
     rc9=$?
 }
 ba() { printf '"brief_anyway":{"HIMMEL-%s":"%s"}' "$1" "$2"; }
-K8020=${KP}-8020; K9648=${KP}-9648; K9475=${KP}-9475; D59=${KP}-9559; A16=99106; B16=99107
+cm() { printf ',"checked_main":"%s"' "$1"; }
+P9HEAD="$(git -C "$P9/repo" rev-parse origin/main 2>/dev/null)"
+K8020=$KP-8020; K9648=$KP-9648; K9475=$KP-9475; D59=$KP-9559; A16=99106; B16=99107
 brief9() { cat "$P9/$1"/b/HIMMEL-*-"$2"-*.md 2>/dev/null; }
 ok9() { if [ "$rc9" = 0 ] && [ -n "$(brief9 "$2" "$3")" ]; then pass "$1"; else fail "$1: rc $rc9, no brief for $3: $(printf '%s' "$o9" | tail -2)"; fi; }
 plan9() { cp "$FX9/synthetic/$2" "$P9/$1/b/specs/plans/$3-plan.md"; }
@@ -3291,7 +3293,7 @@ for verb in CORE BYPASS BYPASS-NEEDS-SPEC UNKNOWN; do
 done
 STUB9_CORE=noline M9="$P9/m-9559" g9 r3vn "$(w9 N7017 9559 "$CFG")"
 has "9722 R3v: a core-check with no line gives DESIGN-UNKNOWN" "$o9" "NO-BRIEF N7017 ${KP}-9559 DESIGN-UNKNOWN"
-mkdir -p "$P9/m-mixed"; for k in 99101 99102 99103; do sed 's/"phase:sliced"/"phase:design"/' "$P9/mirror/HIMMEL-$k.md" > "$P9/m-mixed/HIMMEL-$k.md"; done
+mkdir -p "$P9/m-mixed"; for k in 99101 99102 99103; do sed 's/"phase:sliced"/"phase:design"/' "$P9/mirror/$KP-$k.md" > "$P9/m-mixed/$KP-$k.md"; done
 STUB9_SPEC=mixed M9="$P9/m-mixed" S9="$P9/state-empty9" g9 r3m "$(w9 N7018 99101,99102,99103 "$CFG")"
 has "9722 R3 (spec F10): in one spec-check that exits 1, SPEC ok is briefed" "$(brief9 r3m N7018)" "${KP}-99101"
 has "9722 R3 (spec F10): NO-SPEC in the same call gives DESIGN-FIRST" "$o9" "${KP}-99102 DESIGN-FIRST"
@@ -3433,9 +3435,11 @@ for c in done-pending:${KP}-99106:mirror:state held:${KP}-8020:m-held:s-held1 la
 $c
 EOF
     wr="$CFG"; [ "$cls" = writes-miss ] && wr='scripts/config-ui/public/setup.js'
-    STUB9_SPEC='NO-SPEC KEY' M9="$P9/$md" S9="$P9/$sd" g9 "r7-$cls" "$(w9 N7048 "$key" "$wr" "\"brief_anyway\":{\"$key\":\"the chief reopened it\"}")"
-    has "9722 R7: brief_anyway keeps a $cls key, the run prints the Brief anyway line" "$o9" "> **Brief anyway:** $key "
-    has "9722 R7: the $cls brief carries the Brief anyway line" "$(brief9 "r7-$cls" N7048)" "> **Brief anyway:** $key "
+    ex=''; b9=''; want="> **Brief anyway:** $key "
+    [ "$cls" = last-step ] && { ex="$(cm "$P9HEAD")"; b9="$P9HEAD"; want="> **Delivered check:** $key LAST-STEP — checked main at ${P9HEAD:0:7}: the chief reopened it"; }
+    BASE9="$b9" STUB9_SPEC='NO-SPEC KEY' M9="$P9/$md" S9="$P9/$sd" g9 "r7-$cls" "$(w9 N7048 "$key" "$wr" "\"brief_anyway\":{\"$key\":\"the chief reopened it\"}$ex")"
+    has "9722 R7: brief_anyway keeps a $cls key (LAST-STEP with checked_main, 11235 Q-3), the run prints its line" "$o9" "$want"
+    has "9722 R7: the $cls brief carries that line" "$(brief9 "r7-$cls" N7048)" "$want"
 done
 for bad in "$(ba 1 x)" "$(ba 9662 ' ')" "$(ba 9662 "$(printf 'x%.0s' $(seq 1 201))")" "$(ba 9662 "a $(printf '\140')b$(printf '\140')")"; do
     g9 r7r "$(w9 N7049 9662 "$CFG" "$bad")"
@@ -3478,11 +3482,11 @@ gb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gb)
 print(sorted(gb.merge_state([json.loads(l) for l in open(sys.argv[2])])[0]))
 PYEOF
-r16a="$(TICKET_STATUS_STATE_DIR="$R16" NEXT_DISPATCH_MIRROR="$R16/m" NEXT_DISPATCH_GH_CMD="$P9/gh.sh" bash "$HERE/next-dispatchable.sh" --why-ticket "HIMMEL-$A16" --workers-dir "$R16/workers" 2>&1)"
-r16b="$(TICKET_STATUS_STATE_DIR="$R16" NEXT_DISPATCH_MIRROR="$R16/m" NEXT_DISPATCH_GH_CMD="$P9/gh.sh" bash "$HERE/next-dispatchable.sh" --why-ticket "HIMMEL-$B16" --workers-dir "$R16/workers" 2>&1)"
+r16a="$(TICKET_STATUS_STATE_DIR="$R16" NEXT_DISPATCH_MIRROR="$R16/m" NEXT_DISPATCH_GH_CMD="$P9/gh.sh" bash "$HERE/next-dispatchable.sh" --why-ticket "$KP-$A16" --workers-dir "$R16/workers" 2>&1)"
+r16b="$(TICKET_STATUS_STATE_DIR="$R16" NEXT_DISPATCH_MIRROR="$R16/m" NEXT_DISPATCH_GH_CMD="$P9/gh.sh" bash "$HERE/next-dispatchable.sh" --why-ticket "$KP-$B16" --workers-dir "$R16/workers" 2>&1)"
 has "9722 R16: merge_state's done-pending set is {A}" "$(python3 -I "$P9/r16.py" "$SUT" "$R16/status-events.jsonl" 2>&1)" "['${KP}-99106']"
 has "9722 R16: next-dispatchable --why-ticket drops A as done-pending" "$r16a" "done-pending"
-has "9722 R16: the B run reads B" "$r16b" "HIMMEL-$B16"
+has "9722 R16: the B run reads B" "$r16b" "$KP-$B16"
 lacks "9722 R16: and does not drop B, reopened by its newer partial" "$r16b" "done-pending"
 
 export HIMMEL_FLAG_STACKED_SERIES=1
@@ -3507,7 +3511,7 @@ g9 r9f '{"label":"N7062","kind":"proof","keys":["'"$KP"'-9662"],"slug":"proof-96
 lacks "9722 R9f: a kind proof worker on a last-step key is untouched by build_gate" "$o9" "NO-BRIEF"
 ok9 "9722 R9f: and N7062 is briefed" r9f N7062
 
-g9 sq1 "$(w9 N7063 9662,99103 scripts/config-ui/x.ts "$(ba 9662 'read its files')")"
+BASE9="$P9HEAD" g9 sq1 "$(w9 N7063 9662,99103 scripts/config-ui/x.ts "$(ba 9662 'read its files')$(cm "$P9HEAD")")"
 lacks "9722 SQ1: #5019's commit is found though a later body quotes (#5019)" "$o9" "changed files unreadable"
 ok9 "9722 SQ1: and N7063 is briefed" sq1 N7063
 mkdir -p "$P9/s-sq"
@@ -3578,7 +3582,7 @@ o9="$(cd "$P9" && STUB9_CORE=NOT-CORE STUB9_SPEC='no-only:'"$KP"'-9559' GEN_BRIE
     --chief HIMMEL-nextleg-2026-11-09WL-roadmap-chief --bucket "$D1/b" --date 2026-11-09 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$D1/w" --deadline 1791475000 --no-worktree 2>&1)"
 printf '%s\n' "$o9" > "$D1/transcript.txt"
 for kc in 9662:LAST-STEP 9558:LAST-STEP 9623:LAST-STEP 9423:LAST-STEP 8020:LAST-STEP 9487:WRITES-MISS 9559:DESIGN-FIRST; do
-    has "9722 D1: the dry run withholds HIMMEL-${kc%%:*} as ${kc#*:}" "$o9" "HIMMEL-${kc%%:*} ${kc#*:} "
+    has "9722 D1: the dry run withholds $KP-${kc%%:*} as ${kc#*:}" "$o9" "$KP-${kc%%:*} ${kc#*:} "
 done
 has "9722 D1: 9597 is briefed with its Plan check line" "$(cat "$D1"/b/*-9597-*.md 2>/dev/null)" "> **Plan check:** next undone task 1"
 lacks "9722 D1: no written brief's H1 names a withheld key" "$(grep -h '^# ' "$D1"/b/HIMMEL-*.md 2>/dev/null | grep -E 'HIMMEL-(9662|9558|9623|9423|8020|9487|9559)\b')" "HIMMEL"
@@ -3596,6 +3600,125 @@ ctl = {k for l in open(fx + '/briefed-control.txt') if l.strip() for k in l.spli
 print('disjoint' if ctl and not ctl & (eight | gated) else 'overlap: %s' % sorted(ctl & (eight | gated)))
 PYEOF
 has "9722 D1 (plan P2): briefed-control.txt is disjoint from the eight cases and every class-trigger key" "$(python3 -I "$P9/disjoint.py" "$FX9" 2>&1)" "disjoint"
+
+DG="$WORK/dg"; DGR="$DG/repo"; mkdir -p "$DG/m" "$DG/s" "$DG/home" "$DG/notrepo" "$DG/home1c/.himmel/state/jira-mirror/HIMMEL"
+dgit() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$DGR" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+dgc() {
+    local msg="$1" p; shift
+    for p in "$@"; do mkdir -p "$DGR/$(dirname "$p")"; printf '%s\n' "${msg%%$'\n'*}" >> "$DGR/$p"; dgit add "$p"; done
+    printf '%s\n' "$msg" | dgit commit -q --allow-empty -F -
+}
+DGK=$KP-920
+dgcov() { printf '## Ticket coverage\n\n- %s-920 paragraph of docs/a.md matches the\ncode%s\n' "$KP" "$1"; }
+git init -q -b main "$DGR"
+dgc 'chore: base' docs/a.md docs/b.md
+DG_C1="$(dgc "fix: [$KP-920] first half (#7001)" docs/a.md docs/b.md; dgit rev-parse HEAD)"
+DG_C2="$(dgc "fix: [$KP-930] the fix (#7011)" docs/c.md; dgit rev-parse HEAD)"
+DG_C3="$(dgc "fix: [$KP-901] the fold target (#7004)" docs/f.md; dgit rev-parse HEAD)"
+dgit branch dg11; dgit branch dg8
+DG_HEAD="$(dgc "fix: [OTHER-1] x (#7002)
+
+$(dgcov ': done')" docs/a.md; dgit rev-parse HEAD)"
+dgit checkout -q dg11; DG_11="$(dgc "chore: bump x (#7003)
+
+$(dgcov ': done')" docs/a.md; dgit rev-parse HEAD)"
+dgit checkout -q dg8
+dgc "fix: [OTHER-1] d1 (#7006)
+
+$(dgcov ": deferred -> $DGK: done")" docs/a.md
+dgc "fix: [OTHER-1] d2 (#7007)
+
+$(dgcov ': owed -> proof by 2026-12-01: done')" docs/a.md
+DG_8="$(dgc "fix: [OTHER-1] d3 (#7008)
+
+$(dgcov ': done' | sed 's/^## Ticket coverage$/## Not in scope/')" docs/a.md; dgit rev-parse HEAD)"
+dgit checkout -q -b dg6f main; DG_6F="$(dgc 'chore: y (#7005)' docs/z.md; dgit rev-parse HEAD)"
+dgit checkout -q -b dg6h main; DG_6H="$(dgc 'chore: again (#7011)' docs/y.md; dgit rev-parse HEAD)"
+dgit checkout -q main
+[ "$(dgit rev-parse main)" = "$DG_HEAD" ] && [ "$(dgit log -1 --format=%B "$DG_HEAD" | grep -c 'matches the$')" = 1 ] && pass "11235 DG: the temp main is built, its coverage item wrapped over two lines" || fail "11235 DG: the temp main was not built"
+for k in 900 901 920 930; do sed "s/$KP-99100/$KP-$k/g" "$FX9/synthetic/$KP-99100.md" > "$DG/m/$KP-$k.md"; done
+printf '\n## Comments\n\n### someone — 2026-11-23T10:00:00Z\n\nThis ticket is folded into %s-901; it has nothing of its own left.\n' "$KP" >> "$DG/m/$KP-900.md"
+cp "$DG/m/$KP-901.md" "$DG/home1c/.himmel/state/jira-mirror/HIMMEL/$KP-901.md"
+sed -e 's/^status: .*/status: "Done"/' -e 's/^statusCategory: .*/statusCategory: "Done"/' "$DG/home1c/.himmel/state/jira-mirror/HIMMEL/$KP-901.md" > "$DG/m/$KP-901.md"
+printf '{"ts":"2026-11-20T08:00:00Z","event":"merge","key":"%s-920","pr":"7001","contract":"no","result":"noop"}\n{"ts":"2026-11-20T08:00:00Z","event":"merge","key":"%s-930","pr":"7011","contract":"no","result":"noop"}\n' "$KP" "$KP" > "$DG/s/status-events.jsonl"
+printf '## Summary\n\nThe first half.\n\nRemaining: edit docs/a.md\n' > "$P9/override/7001.md"
+printf '## Summary\n\nThe fix.\n\n## Ticket coverage\n\n- two consecutive CI runs pass: owed -> proof by 2026-12-02\n' > "$P9/override/7011.md"
+dg() { HOLDS_MIRROR="${DGHM-${DGM:-$DG/m}}" HOME="${DGHOME:-$DG/home}" M9="${DGM:-$DG/m}" S9="$DG/s" GD9="${DGGD:-$DGR}" MR9="${DGMR:-main}" BASE9="${DGBASE:-$DG_HEAD}" g9 "$@"; }
+nob() { [ "$rc9" = 1 ] && [ -z "$(brief9 "$2" "$3")" ] && pass "$1" || fail "$1: rc $rc9 or a brief was written: $(printf '%s' "$o9" | tail -2)"; }
+pw() { printf '{"label":"%s","kind":"proof","keys":["%s-%s"],"slug":"proof-%s","branch":"chore/proof-%s","title":"proof","desc":"d","why":"w","prior":"%s-1 (prior)","scope":"proof","scope_short":"proof","writes":"%s/handovers/u/b/specs/audits/%s-%s-proof.md","model":"claude-sonnet-5-5"}' "$1" "$KP" "$2" "$2" "$2" "$KP" "$WORK" "$KP" "$2"; }
+
+dg dg1 "$(w9 N7101 900 docs/a.md)"
+has "11235 DG1: a fold comment naming a Done key gives DELIVERED-ELSEWHERE" "$o9" "NO-BRIEF N7101 $KP-900 DELIVERED-ELSEWHERE comment 2026-11-23T10:00:00Z says \"folded into $KP-901\"; $KP-901 is Done"
+nob "11235 DG1: and no brief is written" dg1 N7101
+DGHM='' DGHOME="$DG/home1c" dg dg1c "$(w9 N7102 900 docs/a.md)"
+has "11235 DG1c: HOLDS_MIRROR unset, a default mirror holding $KP-901 open: the fixture mirror still wins" "$o9" "NO-BRIEF N7102 $KP-900 DELIVERED-ELSEWHERE"
+dg dg3 "$(w9 N7103 920 docs/a.md)"
+has "11235 DG3: every remainder path changed by an [OTHER-1] commit marking the key done gives CHANGED-ELSEWHERE" "$o9" "NO-BRIEF N7103 $KP-920 CHANGED-ELSEWHERE docs/a.md changed by ${DG_HEAD:0:7} (#7002, \"fix: [OTHER-1] x (#7002)\") after PR #7001, whose coverage marks $KP-920 done"
+nob "11235 DG3: and no brief is written" dg3 N7103
+DGMR="$DG_C3" DGBASE="$DG_C3" dg dg4 "$(w9 N7104 920 docs/b.md)"
+has "11235 DG4 (control): Writes on the merged slice's file give 9722's WRITES-MISS" "$o9" "NO-BRIEF N7104 $KP-920 WRITES-MISS remainder of PR #7001: docs/a.md"
+dg dg5 "$(pw N7105 900)" "$(pw N7106 920)"
+lacks "11235 DG5 (control): a proof worker on a DELIVERED-ELSEWHERE or CHANGED-ELSEWHERE key is never withheld" "$o9" "NO-BRIEF"
+ok9 "11235 DG5: the proof worker on $KP-900 is briefed" dg5 N7105
+ok9 "11235 DG5: the proof worker on $KP-920 is briefed" dg5 N7106
+DGMR="$DG_C3" DGBASE="$DG_C3" dg dg7 "$(w9 N7107 920 docs/a.md)"
+ok9 "11235 DG7 (control): a remainder file no later commit changed is briefed" dg7 N7107
+lacks "11235 DG7: with no Delivered check line" "$(brief9 dg7 N7107)" "Delivered check"
+DGMR=dg8 DGBASE="$DG_8" dg dg8 "$(w9 N7108 920 docs/a.md)"
+ok9 "11235 DG8 (control): deferred, owed and not-in-scope lines ending : done give no class" dg8 N7108
+lacks "11235 DG8: no CHANGED-ELSEWHERE" "$o9" "CHANGED-ELSEWHERE"
+DGGD="$DG/notrepo" dg dg9 "$(w9 N7109 920 docs/a.md)"
+ok9 "11235 DG9: an unreadable git dir never withholds" dg9 N7109
+has "11235 DG9: it prints the delivered-check note" "$o9" "$KP-920 delivered check not run"
+lacks "11235 DG9: no CHANGED-ELSEWHERE" "$o9" "CHANGED-ELSEWHERE"
+mkdir -p "$DG/m9b"; cp "$DG"/m/*.md "$DG/m9b/"; chmod 000 "$DG/m9b/$KP-900.md"
+if [ -r "$DG/m9b/$KP-900.md" ]; then
+    echo "SKIP 11235 DG9b (a mode 000 file stays readable here)"
+else
+    DGM="$DG/m9b" dg dg9b "$(w9 N7110 900 docs/a.md)"
+    ok9 "11235 DG9b: an unreadable mirror file never withholds (9722 keeps it with a note)" dg9b N7110
+    has "11235 DG9b: it prints the delivered-check note" "$o9" "$KP-900 delivered check not run"
+    lacks "11235 DG9b: no DELIVERED-ELSEWHERE" "$o9" "DELIVERED-ELSEWHERE"
+fi
+chmod 600 "$DG/m9b/$KP-900.md"
+DGMR=dg11 DGBASE="$DG_11" dg dg11 "$(w9 N7111 920 docs/a.md)"
+has "11235 DG11: a keyless later subject counts" "$o9" "NO-BRIEF N7111 $KP-920 CHANGED-ELSEWHERE docs/a.md changed by ${DG_11:0:7} (#7003, "
+
+dg dg2 "$(w9 N7112 930 docs/c.md "$(ba 930 'read main: only the CI proof is left')")"
+has "11235 DG2: brief_anyway with no checked_main keeps a LAST-STEP key withheld" "$o9" "NO-BRIEF N7112 $KP-930 LAST-STEP"
+has "11235 DG2: the reason names checked_main and the evidence" "$(printf '%s' "$o9" | grep 'NO-BRIEF N7112')" "keep it with brief_anyway and checked_main: the full main sha you read, after ${DG_C2:0:7})"
+dg dg2v "$(w9 N7112 930 docs/c.md "$(ba 930 'read main: only the CI proof is left')$(cm "$DG_HEAD")")"
+ok9 "11235 DG2: with a valid checked_main it is briefed" dg2v N7112
+has "11235 DG2: the brief carries the Delivered check line" "$(brief9 dg2v N7112)" "> **Delivered check:** $KP-930 LAST-STEP — checked main at ${DG_HEAD:0:7}: read main: only the CI proof is left"
+lacks "11235 DG2: and no Brief anyway line" "$(brief9 dg2v N7112)" "Brief anyway"
+dg dg2b "$(w9 N7113 900 docs/a.md "$(ba 900 'read main: the fold landed in 901')$(cm "$DG_HEAD")")"
+has "11235 DG2b: a valid checked_main briefs a DELIVERED-ELSEWHERE key with its Delivered check line" "$(brief9 dg2b N7113)" "> **Delivered check:** $KP-900 DELIVERED-ELSEWHERE — checked main at ${DG_HEAD:0:7}: read main: the fold landed in 901"
+dg dg2c "$(w9 N7114 920 docs/a.md "$(ba 920 'read main: 7002 left the CLI half')$(cm "$DG_HEAD")")"
+has "11235 DG2c: a valid checked_main briefs a CHANGED-ELSEWHERE key with its Delivered check line" "$(brief9 dg2c N7114)" "> **Delivered check:** $KP-920 CHANGED-ELSEWHERE — checked main at ${DG_HEAD:0:7}: read main: 7002 left the CLI half"
+dg6() {
+    dg "$1" "$(w9 "$2" "$3" docs/c.md "$(ba "$3" 'read main')$(cm "$5")")"
+    has "11235 DG6 $1: $3 stays withheld as $4" "$o9" "NO-BRIEF $2 $KP-$3 $4"
+    has "11235 DG6 $1: the reason says why" "$(printf '%s' "$o9" | grep "NO-BRIEF $2")" "$6"
+    nob "11235 DG6 $1: and no brief is written" "$1" "$2"
+}
+dg6 dg6a N7115 920 CHANGED-ELSEWHERE "$DG_C1" "does not descend from ${DG_HEAD:0:7}"
+dg6 dg6b N7116 930 LAST-STEP "$DG_C1" "does not descend from ${DG_C2:0:7}"
+dg6 dg6c N7117 900 DELIVERED-ELSEWHERE "$DG_C2" "does not descend from ${DG_C3:0:7}"
+dg6 dg6d N7118 930 LAST-STEP "${DG_HEAD:0:12}" "must be 40 lowercase hex characters"
+dg6 dg6e N7119 930 LAST-STEP "$DG_8" "is not an ancestor of --base ${DG_HEAD:0:7}"
+DGMR=dg6f dg6 dg6f N7120 920 CHANGED-ELSEWHERE "$DG_6F" "is not an ancestor of --base ${DG_HEAD:0:7}"
+dg6 dg6g N7121 930 LAST-STEP deadbeefdeadbeefdeadbeefdeadbeefdeadbeef "is not a commit"
+DGMR=dg6h DGBASE="$DG_6H" dg6 dg6h N7122 930 LAST-STEP "$DG_6H" "no single squash commit for PR #7011"
+for bad in "$(ba 930 'a\nb')" "$(ba 930 "a $(printf '\140')b")" "$(ba 930 "$(printf 'x%.0s' $(seq 1 201))")"; do
+    dg dg6r "$(w9 N7123 930 docs/c.md "$bad$(cm "$DG_HEAD")")"
+    [ "$rc9" = 1 ] && [ -z "$(brief9 dg6r N7123)" ] && has "11235 DG6r (control): validate still refuses the brief_anyway reason ${bad:30:12}" "$o9" "brief_anyway" || fail "11235 DG6r: ${bad:30:12} rc $rc9"
+done
+DGMR="$DG_C3" DGBASE="$DG_C3" dg dg10 "$(w9 N7124 920 docs/a.md "\"checked_main\":\"$DG_C3\"")"
+ok9 "11235 DG10: checked_main on a worker with no withheld key is briefed" dg10 N7124
+[ "$(printf '%s\n' "$o9" | grep -c 'warn: .*checked_main')" = 1 ] && pass "11235 DG10: with one checked_main warning" || fail "11235 DG10: $(printf '%s\n' "$o9" | grep -c 'warn: .*checked_main') warnings"
+DGGD="$DG/notrepo" dg dg12 "$(w9 N7125 930 docs/c.md "$(ba 930 'read main')$(cm "$DG_HEAD")")"
+ok9 "11235 DG12: an unreadable git dir with brief_anyway and a 40-hex checked_main is briefed" dg12 N7125
+has "11235 DG12: with the not-verified note" "$o9" "$KP-930 checked_main not verified"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

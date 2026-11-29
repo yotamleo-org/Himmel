@@ -20,6 +20,7 @@ tmp="$(mktemp -d "${TMPDIR:-/tmp}/chain-state-test.XXXXXX")" || { echo "FAIL: mk
 trap 'rm -rf "$tmp"' EXIT
 fails=0
 KP=HIMMEL
+kp=$(printf %s "$KP" | tr "[:upper:]" "[:lower:]")
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] lacks [$3]"; fails=$((fails+1)) ;; esac; }
 
@@ -220,7 +221,7 @@ check "E33: the waiting chain lists the link across other work" \
 check "E33: the held-up chain lists the same link" \
     "$(q '.chains[] | select(.id == "chain-macos") | .across[] | select(.key == "'"$KP"'-6713") | .dir + " " + .on + " " + .kind')" \
     "holds-up ${KP}-7120 file-collision"
-check "E33: the registry's chains stay, and the link to the epic outside every registry chain makes a derived one" "$(q '[.chains[] | .id + ":" + .source] | join(" ")')" "chain-6000:registry chain-macos:registry links-himmel-6000:links"
+check "E33: the registry's chains stay, and the link to the epic outside every registry chain makes a derived one" "$(q '[.chains[] | .id + ":" + .source] | join(" ")')" "chain-6000:registry chain-macos:registry links-$kp-6000:links"
 check "E33: a Jira link across chains shows too" "$(q '[.chains[] | select(.id == "chain-macos") | .across[] | select(.kind == "jira-link") | .on] | join(" ")')" "${KP}-6000"
 issue ${KP}-7101 "To Do" labels='["chain-macos"]'
 cs
@@ -320,14 +321,14 @@ issue "$KP"-102 "To Do" bb="[\"$KP-101\"]" seen="{\"$KP-101\":\"2026-10-15T00:00
 cs; rc=$?
 check "P5: exits 0" "$rc" 0
 check "P5: two open linked tickets in no registry chain are one chain with source links and a lower-case id" \
-    "$(q '[.chains[] | .id + ":" + .source + ":" + (.members | join(","))] | join(" ")')" "links-himmel-101:links:$KP-101,$KP-102"
+    "$(q '[.chains[] | .id + ":" + .source + ":" + (.members | join(","))] | join(" ")')" "links-$kp-101:links:$KP-101,$KP-102"
 check "P5: the derived chain is named by the title of its lowest-keyed ticket" "$(q '.chains[0].name')" "title of $KP-101"
 check "P5: a link's added is its link_seen time" "$(tk "$KP"-102 '.links[0].added')" "2026-10-15T00:00:00Z"
 issue "$KP"-103 "To Do" bb="[\"$KP-102\"]"
 cs
 check "P5: a link with no link_seen time has added null" "$(tk "$KP"-103 '.links[0].added')" "null"
 check "P5: a third ticket linked to one of them joins the chain" \
-    "$(q '[.chains[] | .id + ":" + (.members | join(","))] | join(" ")')" "links-himmel-101:$KP-101,$KP-102,$KP-103"
+    "$(q '[.chains[] | .id + ":" + (.members | join(","))] | join(" ")')" "links-$kp-101:$KP-101,$KP-102,$KP-103"
 issue "$KP"-104 Done bb="[\"$KP-103\"]" resolved=2026-10-26T00:00:00.000+0000
 issue "$KP"-105 Done bb="[\"$KP-103\"]" resolved=2026-09-26T00:00:00.000+0000
 cs

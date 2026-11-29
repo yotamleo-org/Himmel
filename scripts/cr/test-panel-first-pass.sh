@@ -117,6 +117,24 @@ fi
 if [ -n "${PROBE_LEDGER:-}" ]; then
     if grep -qF '"kind":"preflight"' "$PROBE_LEDGER" 2>/dev/null; then echo yes; else echo no; fi > "$PROBE_OUT"
 fi
+if [ -n "${STUB_ROWS:-}" ]; then
+    _sb="" _sh="" _p=""
+    for _a in "$@"; do
+        case "$_p" in --branch) _sb="$_a" ;; --head) _sh="$_a" ;; esac
+        _p="$_a"
+    done
+    for _row in $STUB_ROWS; do
+        _m="${_row%%:*}" _rest="${_row#*:}"
+        _st="${_rest%%:*}" _rs=""
+        [ "$_rest" = "$_st" ] || _rs="${_rest#*:}"
+        CR_LEDGER="$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl" bash "$(dirname "$0")/ledger-append.sh" avail \
+            --branch "$_sb" --head "$_sh" --model "$_m" --status "$_st" ${_rs:+--reason "$_rs"} >/dev/null 2>&1
+        if [ -n "${STUB_QUIET:-}" ]; then :
+        elif [ "$_st" = ok ]; then echo "panel-availability: $_m ok" >&2
+        else echo "panel-availability: $_m unavailable (rc=1) reason=$_rs" >&2
+        fi
+    done
+fi
 [ -n "${FAKE_OUT:-}" ] && printf '%s\n' "$FAKE_OUT"
 [ -n "${FAKE_ERR:-}" ] && printf '%s\n' "$FAKE_ERR" >&2
 if [ -n "${FAKE_RC_RETRY:-}" ] && [ "$(wc -l < "$CALL_LOG")" -gt 1 ]; then exit "$FAKE_RC_RETRY"; fi
@@ -842,6 +860,197 @@ if [ "$(cat "$rfs/.git/cr-review-rounds/feature.round")" = 2 ]; then ok "10578 f
 rfs_h3="$(r5_commit "$rfs" g.txt third)"
 rfs_out="$(cd "$rfs" && bash "$fx/scripts/cr/review-round.sh" start --branch feature --head "$rfs_h3" 2>&1)"; rfs_rc=$?
 if [ "$rfs_rc" -eq 0 ]; then ok "10578 fallback-settles: a start at a new head is admitted at once"; else bad "10578 fallback-settles: the next start (rc $rfs_rc: $rfs_out)"; fi
+
+pfx="$tmp/fx-11854"
+cp -R "$fx" "$pfx"
+mv "$pfx/scripts/cr/review-round.sh" "$pfx/scripts/cr/review-round.real.sh"
+cat > "$pfx/scripts/cr/review-round.sh" <<'RRWRAP'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "${RR_CALL_LOG:-/dev/null}"
+case " $* " in
+    *" --unanswered "*)
+        [ -z "${RR_LEDGER_COPY:-}" ] || cp "$(git rev-parse --git-common-dir)/cr-critic-scores.jsonl" "$RR_LEDGER_COPY"
+        exec bash "$(dirname "$0")/review-round.real.sh" "$@" 2>>"${RR_ERR_LOG:-/dev/null}" ;;
+esac
+exec bash "$(dirname "$0")/review-round.real.sh" "$@"
+RRWRAP
+p_real_node="$(command -v node)"
+p_shim="$tmp/p-shim"
+mkdir -p "$p_shim"
+cat > "$p_shim/hook.js" <<'HOOKEOF'
+const fs = require("fs"), e = process.env;
+if (e.P_FAULT_RENAME) {
+  const orig = fs.renameSync;
+  fs.renameSync = function (a, b) {
+    if (String(b).endsWith(e.P_FAULT_RENAME) && (e.P_FAULT_ALWAYS || !fs.existsSync(e.P_FIRED))) {
+      fs.writeFileSync(e.P_FIRED, "fired\n");
+      throw new Error("injected rename fault");
+    }
+    return orig.apply(this, arguments);
+  };
+}
+HOOKEOF
+cat > "$p_shim/node" <<NODEEOF
+#!/usr/bin/env bash
+exec "$p_real_node" --require "$p_shim/hook.js" "\$@"
+NODEEOF
+chmod +x "$p_shim/node"
+P_ENV=()
+p_eq() { if [ "$1" = "$2" ]; then ok "$3"; else bad "$3 (got '$1', want '$2')"; fi; }
+p_run() {
+    rm -f "$tmp/p.err" "$CALL_LOG"
+    rm -f "$tmp/p-abort.err"
+    (cd "$1" && env ${P_ENV[@]+"${P_ENV[@]}"} RR_CALL_LOG="$tmp/p-calls.log" RR_ERR_LOG="$tmp/p-abort.err" bash "$pfx/scripts/cr/panel-first-pass.sh" --head "$2" --branch feature) >/dev/null 2>"$tmp/p.err"; p_rc=$?
+    p_err="$(cat "$tmp/p.err")"
+}
+p_f() { cat "$1/.git/cr-review-rounds/feature.$2" 2>/dev/null; }
+p_lines() { if [ -f "$1/.git/cr-review-rounds/feature.outage" ]; then awk 'NF { n++ } END { print n + 0 }' "$1/.git/cr-review-rounds/feature.outage"; else echo 0; fi; }
+p_files() { local s; for s in round free scope head.prev delta cired verdicts; do printf '%s %s\n' "$s" "$(cksum < "$1/.git/cr-review-rounds/feature.$s" 2>/dev/null || echo absent)"; done; }
+p_calls() { grep -c "^$1" "$tmp/p-calls.log" 2>/dev/null | tr -d ' '; }
+P_ANS="codex:ok"
+P_MISS="codex:unavailable:generic-rc-1 claude:ok"
+P_DOWN="codex:unavailable:generic-rc-1"
+p_seed() {
+    r5_new "$1"
+    p_h0="$(git -C "$1" rev-parse HEAD)"
+    P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$1" "$p_h0"
+    p_h1="$(r5_commit "$1" g.txt one)"; p_run "$1" "$p_h1"
+    p_eq "$(p_f "$1" round)" 2 "11854 fixture: two answered rounds on $(basename "$1")"
+    p_h2="$(r5_commit "$1" g.txt two)"
+    p_pre="$(p_files "$1")"
+    rm -f "$tmp/p-calls.log"
+}
+
+pa="$tmp/p-floor-rc0"; p_seed "$pa"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0); p_run "$pa" "$p_h2"
+p_eq "$p_rc" 0 "P.floor-rc0: the run exits 0"
+p_eq "$(p_f "$pa" round)" 2 "P.floor-rc0: .round stays 2 (abort: $(cat "$tmp/p-abort.err" 2>/dev/null))"
+p_eq "$(p_f "$pa" head)" "$p_h1" "P.floor-rc0: .head stays on the answered head"
+p_eq "$(p_lines "$pa")" 1 "P.floor-rc0: one .outage line"
+assert_has "$p_err" "no external critic answered at $p_h2 - the round was given back" "P.floor-rc0: stderr says the round was given back"
+
+pa="$tmp/p-answered"; p_seed "$pa"
+P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 3 "P.answered: .round 3"
+p_eq "$(p_f "$pa" head)" "$p_h2" "P.answered: .head on the answered head"
+p_eq "$(p_lines "$pa")" 0 "P.answered: no .outage"
+
+pa="$tmp/p-rc1"; p_seed "$pa"
+P_ENV=(STUB_ROWS="$P_DOWN" FAKE_RC=1); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 2 "P.rc1: .round stays 2"
+p_eq "$(p_files "$pa")" "$p_pre" "P.rc1: every round file but .head is at its pre-start bytes"
+if [ ! -e "$pa/.git/cr-review-rounds/feature.start.bak" ]; then ok "P.rc1: no snapshot left"; else bad "P.rc1: a snapshot is left"; fi
+p_eq "$(p_calls settle)" 0 "P.rc1: settle is not called"
+
+pa="$tmp/p-floor-row"; p_seed "$pa"
+rm -f "$tmp/p-ledger-copy"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0 RR_LEDGER_COPY="$tmp/p-ledger-copy"); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 2 "P.floor-row: the round was given back"
+if [ -f "$tmp/p-ledger-copy" ] && cmp -s "$tmp/p-ledger-copy" "$pa/.git/cr-critic-scores.jsonl"; then ok "P.floor-row: the ledger after the give-back equals the copy taken right before it"; else bad "P.floor-row: no copy, or the ledger changed across the give-back"; fi
+assert_has "$(cat "$pa/.git/cr-critic-scores.jsonl")" '"head":"'"$p_h2"'","model":"claude","status":"ok"' "P.floor-row: the floor's avail claude ok row stays"
+
+pa="$tmp/p-certify"; p_seed "$pa"
+P_ENV=(STUB_ROWS="critic-panel:unavailable:certify-refused" FAKE_RC=6); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 3 "P.certify: .round 3"
+
+pa="$tmp/p-rc1-norow"; p_seed "$pa"
+P_ENV=(FAKE_RC=1); p_run "$pa" "$p_h2"
+p_eq "$(p_calls settle)" 1 "P.rc1-norow: settle is called"
+p_eq "$(p_f "$pa" round)" 3 "P.rc1-norow: .round 3"
+if [ ! -e "$pa/.git/cr-review-rounds/feature.start.bak" ]; then ok "P.rc1-norow: no snapshot left"; else bad "P.rc1-norow: a snapshot is left"; fi
+
+pa="$tmp/p-rc5"; r5_new "$pa"
+p_h0="$(git -C "$pa" rev-parse HEAD)"
+P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$pa" "$p_h0"
+p_h1="$(r5_commit "$pa" g.txt one)"
+P_ENV=(FAKE_RC=5); p_run "$pa" "$p_h1"
+p_eq "$(p_f "$pa" round)" 2 "P.head-after-rc5: the exit-5 round is settled counted"
+p_h2="$(r5_commit "$pa" g.txt two)"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 2 "P.head-after-rc5: .round stays 2"
+p_eq "$(p_f "$pa" head)" "$p_h0" "P.head-after-rc5: .head goes to the answered head, never the unanswered one"
+
+pa="$tmp/p-rerun"; p_seed "$pa"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 2 "P.same-head-rerun: the first run gave the round back"
+p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 3 "P.same-head-rerun: the re-run counts"
+p_eq "$(p_lines "$pa")" 1 "P.same-head-rerun: .outage keeps one line"
+assert_lacks "$p_err" "given back" "P.same-head-rerun: the re-run does not say given back"
+
+for p_mode in floor rc1; do
+    pa="$tmp/p-x4-$p_mode"; p_seed "$pa"
+    if [ "$p_mode" = floor ]; then P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0); else P_ENV=(STUB_ROWS="$P_DOWN" FAKE_RC=1); fi
+    for n in 1 2 3; do
+        p_hn="$(r5_commit "$pa" g.txt "x4-$n")"; p_run "$pa" "$p_hn"
+        p_eq "$(p_f "$pa" round)" 2 "P.$p_mode-x4: run $n gives its round back"
+    done
+    p_eq "$(p_lines "$pa")" 3 "P.$p_mode-x4: three .outage lines"
+    p_hn="$(r5_commit "$pa" g.txt x4-4)"; p_run "$pa" "$p_hn"
+    p_eq "$(p_f "$pa" round)" 3 "P.$p_mode-x4: run 4 counts"
+    if [ "$p_mode" = floor ]; then
+        assert_has "$(cat "$pa/.git/cr-critic-scores.jsonl")" '"head":"'"$p_hn"'","model":"claude","status":"ok"' "P.floor-x4: the counted run's floor row stays"
+    else
+        p_eq "$(p_calls settle)" 1 "P.rc1-x4: the fourth settles"
+    fi
+done
+
+pa="$tmp/p-reset"; r5_new "$pa"
+p_h0="$(git -C "$pa" rev-parse HEAD)"
+P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$pa" "$p_h0"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0)
+for n in 1 2 3; do p_hn="$(r5_commit "$pa" g.txt "rs-$n")"; p_run "$pa" "$p_hn"; done
+p_eq "$(p_lines "$pa")" 3 "P.outage-reset: three give-backs in the first outage"
+p_hn="$(r5_commit "$pa" g.txt rs-ok)"
+P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$pa" "$p_hn"
+p_eq "$(p_f "$pa" round)" 2 "P.outage-reset: the answered run counts"
+p_hn="$(r5_commit "$pa" g.txt rs-4)"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0); p_run "$pa" "$p_hn"
+p_eq "$(p_f "$pa" round)" 2 "P.outage-reset: the next non-answer run is given back"
+assert_has "$p_err" "the round was given back" "P.outage-reset: it says so"
+
+for p_mode in 0 1; do
+    pa="$tmp/p-free-$p_mode"; p_seed "$pa"
+    p_ht="$(cd "$pa" && git reset -q --hard "$p_h1" && mkdir -p tests && echo t > tests/t.sh && git add tests/t.sh && git commit -q -m tests && git rev-parse HEAD)"
+    if [ "$p_mode" = 0 ]; then P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0); else P_ENV=(STUB_ROWS="$P_DOWN" FAKE_RC=1); fi
+    p_run "$pa" "$p_ht"
+    p_eq "$(p_f "$pa" round)" 2 "P.free-rc$p_mode: .round 2 as before"
+    assert_lacks "$p_err" "given back" "P.free-rc$p_mode: no given-back line"
+    p_eq "$(p_lines "$pa")" 0 "P.free-rc$p_mode: no .outage"
+    [ "$p_mode" = 0 ] || p_eq "$(p_calls settle)" 1 "P.free-rc1: it still settles"
+done
+pa="$tmp/p-free-ans"; p_seed "$pa"
+p_ht="$(cd "$pa" && git reset -q --hard "$p_h1" && mkdir -p tests && echo t > tests/t.sh && git add tests/t.sh && git commit -q -m tests && git rev-parse HEAD)"
+P_ENV=(STUB_ROWS="$P_ANS" FAKE_RC=0); p_run "$pa" "$p_ht"
+p_eq "$(p_f "$pa" round)" 2 "P.free-answered: .round 2, the free attempt stays free"
+p_eq "$(p_lines "$pa")" 0 "P.free-answered: no .outage"
+assert_lacks "$p_err" "given back" "P.free-answered: no given-back line"
+
+pa="$tmp/p-unfinished"; p_seed "$pa"
+rm -f "$tmp/p-unf.fired"
+P_ENV=(STUB_ROWS="$P_MISS" FAKE_RC=0 PATH="$p_shim:$PATH" P_FAULT_RENAME=feature.round P_FIRED="$tmp/p-unf.fired"); p_run "$pa" "$p_h2"
+if [ -e "$tmp/p-unf.fired" ]; then ok "P.unfinished: the node shim fired"; else bad "P.unfinished: the node shim never fired"; fi
+p_eq "$(p_calls 'abort --unanswered')" 2 "P.unfinished: exactly two abort --unanswered calls"
+p_eq "$(p_calls settle)" 0 "P.unfinished: no settle"
+p_eq "$(p_f "$pa" round)" 2 "P.unfinished: .round 2"
+p_eq "$(p_lines "$pa")" 1 "P.unfinished: one .outage line"
+
+pa="$tmp/p-unfinished-p"; p_seed "$pa"
+rm -f "$tmp/p-unfp.fired"
+P_ENV=(STUB_ROWS="$P_DOWN" FAKE_RC=1 PATH="$p_shim:$PATH" P_FAULT_RENAME=feature.round P_FAULT_ALWAYS=1 P_FIRED="$tmp/p-unfp.fired"); p_run "$pa" "$p_h2"
+p_eq "$(p_calls 'abort --unanswered')" 2 "P.unfinished-persistent: exactly two abort --unanswered calls"
+p_eq "$(p_calls settle)" 0 "P.unfinished-persistent: no settle"
+p_eq "$(p_lines "$pa")" 1 "P.unfinished-persistent: one .outage line"
+assert_has "$p_err" "the give-back at $p_h2 is unfinished" "P.unfinished-persistent: stderr names the unfinished give-back"
+if [ -e "$pa/.git/cr-review-rounds/feature.start.bak" ]; then ok "P.unfinished-persistent: the snapshot is kept"; else bad "P.unfinished-persistent: the snapshot is gone"; fi
+
+pa="$tmp/p-skipped"; p_seed "$pa"
+P_ENV=(STUB_ROWS="$P_MISS" STUB_QUIET=1 FAKE_RC=0 FAKE_ERR="panel-availability: codex unavailable (trivial-diff keep-one cap) reason=keep-one-skipped
+panel-availability: claude ok"); p_run "$pa" "$p_h2"
+p_eq "$(p_f "$pa" round)" 3 "P.skipped-beside-direct: the round counts"
+p_eq "$(p_lines "$pa")" 0 "P.skipped-beside-direct: no .outage"
+assert_lacks "$p_err" "given back" "P.skipped-beside-direct: no given-back line"
+P_ENV=()
 
 r6="$tmp/repo5g"; r5_new "$r6"
 r6_h1="$(git -C "$r6" rev-parse HEAD)"

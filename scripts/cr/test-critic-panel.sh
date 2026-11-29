@@ -136,7 +136,7 @@ printf '%s' "$DIFF" | CRITICS_JSON="$tmp/critics-all.json" CRITIC_FIRST_PASS="$S
 check "D: stdin shape + >=1 responds -> exit 0" "$?" "0"
 
 AD_JSON="$tmp/critics-all-dropped.json"
-printf '%s' '{"panel":[{"slug":"all-drop","model":"fake/reviewer","provider":"test","tier":"free"}]}' > "$AD_JSON"
+printf '%s' '{"panel":[{"slug":"all-drop","model":"fake/reviewer","provider":"test","tier":"free","effort":"medium"}]}' > "$AD_JSON"
 AD_STUB_PY="$tmp/all-dropped.py"
 cat > "$AD_STUB_PY" <<'PYEOF'
 print("## Critical Issues (1 found)")
@@ -479,7 +479,7 @@ PYEOF
 check "citation guard: binary-byte evidence blocks in the ledger" "$binb_guards" "1"
 
 SLASH_JSON="$tmp/critics-slash.json"
-printf '%s' '{"panel":[{"slug":"openai/gpt","model":"fake/reviewer","provider":"test","tier":"free"}]}' > "$SLASH_JSON"
+printf '%s' '{"panel":[{"slug":"openai/gpt","model":"fake/reviewer","provider":"test","tier":"free","effort":"medium"}]}' > "$SLASH_JSON"
 cat > "$AD_STUB_PY" <<'PYEOF'
 print("## Critical Issues (1 found)")
 print("- [CRITIC-1]: slash slug evidence [nope.sh:999]")
@@ -572,7 +572,7 @@ check "score rows: each refused run that got an answer records one score row" \
     "$(grep -c '"kind":"score"' "$DIGF_LEDGER" || true)" "2"
 
 FBD_JSON="$tmp/critics-fb-drop.json"
-printf '%s' '{"panel":[{"slug":"fbdrop","model":"fake/primary","provider":"test","tier":"free","fallback_models":["fake/fb1","fake/fb2"],"fallback_trigger":"any"}]}' > "$FBD_JSON"
+printf '%s' '{"panel":[{"slug":"fbdrop","model":"fake/primary","provider":"test","tier":"free","effort":"medium","fallback_models":["fake/fb1","fake/fb2"],"fallback_trigger":"any"}]}' > "$FBD_JSON"
 FBD_COUNT="$tmp/fbd-count"
 printf '0' > "$FBD_COUNT"
 FBD_DROP_PY="$tmp/fbd-drop.py"
@@ -626,7 +626,7 @@ check "citation guard: availability is truthful (ok via responding-model fb1)" "
 check "citation guard: rejected fallback bullets stay out of member accuracy" "$(printf '%s\n' "$fbd_ledger" | sed -n 's/^member-findings=//p')" "0"
 
 SK_JSON="$tmp/critics-skipped.json"
-printf '%s' '{"panel":[{"slug":"skipper","model":"fake/primary","provider":"test","tier":"free","fallback_models":["fake/fb1"],"fallback_trigger":"any"}]}' > "$SK_JSON"
+printf '%s' '{"panel":[{"slug":"skipper","model":"fake/primary","provider":"test","tier":"free","effort":"medium","fallback_models":["fake/fb1"],"fallback_trigger":"any"}]}' > "$SK_JSON"
 SK_COUNT="$tmp/sk-count"; printf '0' > "$SK_COUNT"
 SK_STUB="$tmp/sk-stub.sh"
 cat > "$SK_STUB" <<SHEOF
@@ -670,8 +670,8 @@ check "skip vs broke: a skipped primary with empty stderr still writes its attem
 R10_LINE="claude-api: fleet launch refused: stub reason"
 R10_STUB="$tmp/r10-stub.sh"
 printf '%s\n' '#!/usr/bin/env bash' "echo '$R10_LINE' >&2" 'exit 10' > "$R10_STUB"; chmod +x "$R10_STUB"
-printf '%s' '{"panel":[{"slug":"refuser","model":"fake/primary","provider":"test","tier":"free"}]}' > "$tmp/critics-r10-plain.json"
-printf '%s' '{"panel":[{"slug":"refuser","model":"fake/primary","provider":"test","tier":"free","fallback_models":["fake/fb1"],"fallback_trigger":"any"}]}' > "$tmp/critics-r10-chain.json"
+printf '%s' '{"panel":[{"slug":"refuser","model":"fake/primary","provider":"test","tier":"free","effort":"medium"}]}' > "$tmp/critics-r10-plain.json"
+printf '%s' '{"panel":[{"slug":"refuser","model":"fake/primary","provider":"test","tier":"free","effort":"medium","fallback_models":["fake/fb1"],"fallback_trigger":"any"}]}' > "$tmp/critics-r10-chain.json"
 for r10_case in plain chain; do
     R10_LEDGER="$tmp/r10-$r10_case-ledger.jsonl"; : > "$R10_LEDGER"
     CR_LEDGER="$R10_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
@@ -683,7 +683,7 @@ done
 BK_STUB="$tmp/bk-stub.sh"
 printf '%s\n' '#!/bin/bash' 'echo "critic-first-pass.sh: claude critic BROKE (api bank gate said BANK-UNKNOWN) — not a clean no-op" >&2' 'exit 1' > "$BK_STUB"; chmod +x "$BK_STUB"
 BK_JSON="$tmp/critics-broke.json"
-printf '%s' '{"panel":[{"slug":"broker","model":"fake/primary","provider":"test","tier":"free"}]}' > "$BK_JSON"
+printf '%s' '{"panel":[{"slug":"broker","model":"fake/primary","provider":"test","tier":"free","effort":"medium"}]}' > "$BK_JSON"
 BK_LEDGER="$tmp/bk-ledger.jsonl"; : > "$BK_LEDGER"
 CR_LEDGER="$BK_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
     CRITICS_JSON="$BK_JSON" CRITIC_FIRST_PASS="$BK_STUB" \
@@ -1458,7 +1458,7 @@ echo "## Suggestions (0 found)"
 EOS
 chmod +x "$NC_STUB"
 NC_JSON="$tmp/critics-nc.json"
-printf '%s' '{"panel":[{"slug":"nc","model":"fake/nc","provider":"test","tier":"free"}]}' > "$NC_JSON"
+printf '%s' '{"panel":[{"slug":"nc","model":"fake/nc","provider":"test","tier":"free","effort":"medium"}]}' > "$NC_JSON"
 NC_LEDGER="$tmp/nc-ledger.jsonl"
 : > "$NC_LEDGER"
 printf '%s' "$DIFF" | CR_LEDGER="$NC_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
@@ -1550,7 +1550,7 @@ printf '%s\n' 'sleep 999' >> "$STUB_HANG"
 chmod +x "$STUB_HANG"
 
 HANG_JSON="$tmp/critics-hang.json"
-printf '%s\n' '{"panel":[{"slug":"hang-critic","model":"fake/hang","provider":"test","tier":"free"}]}' > "$HANG_JSON"
+printf '%s\n' '{"panel":[{"slug":"hang-critic","model":"fake/hang","provider":"test","tier":"free","effort":"medium"}]}' > "$HANG_JSON"
 
 retry_once() {
     "$1" && return 0
@@ -1574,7 +1574,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     check "J1: all-hang -> exit 1" "$j_rc" "1"
 
     HANG_OVERRIDE_JSON="$tmp/critics-hang-override.json"
-    printf '%s\n' '{"panel":[{"slug":"hang-critic2","model":"fake/hang2","provider":"test","tier":"free","timeout_secs":1}]}' > "$HANG_OVERRIDE_JSON"
+    printf '%s\n' '{"panel":[{"slug":"hang-critic2","model":"fake/hang2","provider":"test","tier":"free","effort":"medium","timeout_secs":1}]}' > "$HANG_OVERRIDE_JSON"
 
     j2_case() {
         j2_rc=0
@@ -1591,7 +1591,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     check "J2: all-hang (override) -> exit 1" "$j2_rc" "1"
 
     HANG_BAD_JSON="$tmp/critics-hang-bad.json"
-    printf '%s\n' '{"panel":[{"slug":"hang-critic3","model":"fake/hang3","provider":"test","tier":"free","timeout_secs":"nope"}]}' > "$HANG_BAD_JSON"
+    printf '%s\n' '{"panel":[{"slug":"hang-critic3","model":"fake/hang3","provider":"test","tier":"free","effort":"medium","timeout_secs":"nope"}]}' > "$HANG_BAD_JSON"
 
     j3_case() {
         j3_rc=0
@@ -1676,8 +1676,8 @@ PYEOF
     chmod +x "$STUB_SLOW"
 
     DATA_2='{"panel":[
-  {"slug":"qwen3coder","model":"qwen/qwen3-coder-480b-a35b-instruct","provider":"test","tier":"free"},
-  {"slug":"gptoss","model":"openai/gpt-oss-120b","provider":"test","tier":"free"}
+  {"slug":"qwen3coder","model":"qwen/qwen3-coder-480b-a35b-instruct","provider":"test","tier":"free","effort":"medium"},
+  {"slug":"gptoss","model":"openai/gpt-oss-120b","provider":"test","tier":"free","effort":"medium"}
 ]}'
     printf '%s' "$DATA_2" > "$tmp/critics-2.json"
 
@@ -1718,8 +1718,8 @@ fi
 
 CRP_JSON="$tmp/critics-crprofile.json"
 printf '%s' '{"panel":[
-  {"slug":"qwen3coder","model":"qwen/qwen3-coder-480b-a35b-instruct","provider":"test","tier":"paid"},
-  {"slug":"gptoss","model":"openai/gpt-oss-120b","provider":"test","tier":"free"}
+  {"slug":"qwen3coder","model":"qwen/qwen3-coder-480b-a35b-instruct","provider":"test","tier":"paid","effort":"medium"},
+  {"slug":"gptoss","model":"openai/gpt-oss-120b","provider":"test","tier":"free","effort":"medium"}
 ]}' > "$CRP_JSON"
 
 out_l1="$(printf '%s' "$DIFF"    | CR_PROFILE=paid CRITICS_JSON="$CRP_JSON" CRITIC_FIRST_PASS="$STUB" bash "$PANEL" 2>/dev/null)"
@@ -1769,9 +1769,9 @@ chmod +x "$CHK_INVOKE"
 
 CHK_JSON="$tmp/critics-check.json"
 printf '%s' '{"panel":[
-  {"slug":"okrow","model":"vendor/okmodel","provider":"test","tier":"free"},
-  {"slug":"deadrow","model":"vendor/deadmodel","provider":"test","tier":"free"},
-  {"slug":"paidrow","model":"vendor/paidmodel","provider":"test","tier":"paid"}
+  {"slug":"okrow","model":"vendor/okmodel","provider":"test","tier":"free","effort":"medium"},
+  {"slug":"deadrow","model":"vendor/deadmodel","provider":"test","tier":"free","effort":"medium"},
+  {"slug":"paidrow","model":"vendor/paidmodel","provider":"test","tier":"paid","effort":"medium"}
 ]}' > "$CHK_JSON"
 
 if [ -n "$_TIMEOUT_BIN" ]; then
@@ -1783,7 +1783,7 @@ check_contains "M4: paidrow skipped (paid)" "$chk_out" "row paidrow: skipped (pa
 check "M5: dead row -> exit 1" "$chk_rc" "1"
 
 OK_JSON="$tmp/critics-check-ok.json"
-printf '%s' '{"panel":[{"slug":"okrow","model":"vendor/okmodel","provider":"test","tier":"free"}]}' > "$OK_JSON"
+printf '%s' '{"panel":[{"slug":"okrow","model":"vendor/okmodel","provider":"test","tier":"free","effort":"medium"}]}' > "$OK_JSON"
 CRITICS_JSON="$OK_JSON" CRITIC_INVOKE="$CHK_INVOKE" "$_TIMEOUT_BIN" 15 bash "$PANEL" --check </dev/null >/dev/null 2>&1
 check "M6: all-ok -> exit 0" "$?" "0"
 
@@ -1805,7 +1805,7 @@ echo "# s First-Pass Review"; echo ""; echo "## Critical Issues (0 found)"; echo
 EOS
     chmod +x "$PSTUB_P"
     PJSON="$tmp/critics-persp.json"
-    printf '%s' '{"panel":[{"slug":"skept","model":"vendor/m","provider":"test","tier":"free","perspective":"perspectives/skeptic.md"}]}' > "$PJSON"
+    printf '%s' '{"panel":[{"slug":"skept","model":"vendor/m","provider":"test","tier":"free","effort":"medium","perspective":"perspectives/skeptic.md"}]}' > "$PJSON"
     printf '%s' "$DIFF" | CRITICS_JSON="$PJSON" CRITIC_FIRST_PASS="$PSTUB_P" CRITIC_PARALLEL=1 timeout 20 bash "$PANEL" >/dev/null 2>&1
     check_contains "P4: parallel path threads --perspective-file" "$(cat "$CAP_P" 2>/dev/null)" "--perspective-file"
 else
@@ -1825,9 +1825,9 @@ EOS
 chmod +x "$CAPTURE_STUB"
 
 PERSPECTIVE_JSON="$tmp/critics-perspective.json"
-printf '%s' '{"panel":[{"slug":"skeptic","model":"fake/perspective","provider":"test","tier":"free","perspective":"perspectives/skeptic.md"}]}' > "$PERSPECTIVE_JSON"
+printf '%s' '{"panel":[{"slug":"skeptic","model":"fake/perspective","provider":"test","tier":"free","effort":"medium","perspective":"perspectives/skeptic.md"}]}' > "$PERSPECTIVE_JSON"
 PLAIN_JSON="$tmp/critics-plain.json"
-printf '%s' '{"panel":[{"slug":"plain","model":"fake/plain","provider":"test","tier":"free"}]}' > "$PLAIN_JSON"
+printf '%s' '{"panel":[{"slug":"plain","model":"fake/plain","provider":"test","tier":"free","effort":"medium"}]}' > "$PLAIN_JSON"
 
 : > "$CAPTURE_FILE"
 out_p1="$(printf '%s' "$DIFF" | CRITICS_JSON="$PERSPECTIVE_JSON" CRITIC_FIRST_PASS="$CAPTURE_STUB" bash "$PANEL" 2>/dev/null)"
@@ -1840,12 +1840,12 @@ printf '%s' "$DIFF" | CRITICS_JSON="$PLAIN_JSON" CRITIC_FIRST_PASS="$CAPTURE_STU
 check "P2: row without perspective omits flag" "$(grep -c -- '--perspective-file' "$CAPTURE_FILE")" "0"
 
 PROV_JSON="$tmp/critics-provider.json"
-printf '%s' '{"panel":[{"slug":"routed","model":"fake/newid:free","provider":"openrouter","route_provider":"openrouter","tier":"free"}]}' > "$PROV_JSON"
+printf '%s' '{"panel":[{"slug":"routed","model":"fake/newid:free","provider":"openrouter","route_provider":"openrouter","tier":"free","effort":"medium"}]}' > "$PROV_JSON"
 : > "$CAPTURE_FILE"
 printf '%s' "$DIFF" | CRITICS_JSON="$PROV_JSON" CRITIC_FIRST_PASS="$CAPTURE_STUB" bash "$PANEL" >/dev/null 2>&1
 check "PV1: --provider openrouter passed to first-pass" "$(grep -c -- '--provider openrouter' "$CAPTURE_FILE")" "1"
 PROVMETA_JSON="$tmp/critics-provider-meta.json"
-printf '%s' '{"panel":[{"slug":"meta","model":"fake/meta","provider":"openrouter","tier":"free"}]}' > "$PROVMETA_JSON"
+printf '%s' '{"panel":[{"slug":"meta","model":"fake/meta","provider":"openrouter","tier":"free","effort":"medium"}]}' > "$PROVMETA_JSON"
 : > "$CAPTURE_FILE"
 printf '%s' "$DIFF" | CRITICS_JSON="$PROVMETA_JSON" CRITIC_FIRST_PASS="$CAPTURE_STUB" bash "$PANEL" >/dev/null 2>&1
 check "PV2: provider metadata alone does NOT thread --provider <name>" "$(grep -c -- '--provider openrouter' "$CAPTURE_FILE")" "0"
@@ -1857,8 +1857,8 @@ mkdir -p "$tmp/panelcopy" "$tmp/lib"
 cp "$HERE/../lib/prim.sh" "$tmp/lib/prim.sh"
 cp "$HERE/../lib/critics-config.sh" "$tmp/lib/critics-config.sh"
 cp "$PANEL" "$tmp/panelcopy/critic-panel.sh"
-printf '%s' '{"panel":[{"slug":"repodefault","model":"fake/repo","provider":"test","tier":"free"}]}' > "$tmp/panelcopy/critics.json"
-printf '%s' '{"panel":[{"slug":"localoverlay","model":"fake/local","provider":"test","tier":"free"}]}' > "$tmp/panelcopy/critics.local.json"
+printf '%s' '{"panel":[{"slug":"repodefault","model":"fake/repo","provider":"test","tier":"free","effort":"medium"}]}' > "$tmp/panelcopy/critics.json"
+printf '%s' '{"panel":[{"slug":"localoverlay","model":"fake/local","provider":"test","tier":"free","effort":"medium"}]}' > "$tmp/panelcopy/critics.local.json"
 stderr_l="$(printf '%s' "$DIFF" | CRITIC_FIRST_PASS="$CAPTURE_STUB" bash "$tmp/panelcopy/critic-panel.sh" 2>&1 >/dev/null)"
 check "O1: local overlay used when present" "$(printf '%s\n' "$stderr_l" | grep -cF 'panel-availability: localoverlay')" "1"
 check "O1: base row also merged in" "$(printf '%s\n' "$stderr_l" | grep -cF 'panel-availability: repodefault')" "1"
@@ -1886,7 +1886,7 @@ echo "## Important Issues (0 found)"
 echo "## Suggestions (0 found)"
 SLOW
 chmod +x "$SLOW_STUB"
-printf '%s' '{"panel":[{"slug":"dl1","model":"fake/one","provider":"test","tier":"free"},{"slug":"dl2","model":"fake/two","provider":"test","tier":"free"}]}' > "$tmp/dl-critics.json"
+printf '%s' '{"panel":[{"slug":"dl1","model":"fake/one","provider":"test","tier":"free","effort":"medium"},{"slug":"dl2","model":"fake/two","provider":"test","tier":"free","effort":"medium"}]}' > "$tmp/dl-critics.json"
 dl_out="$(printf '%s' "$DIFF" | CRITICS_JSON="$tmp/dl-critics.json" CRITIC_PANEL_TOTAL_TIMEOUT_SECS=1 CRITIC_FIRST_PASS="$SLOW_STUB" bash "$tmp/panelcopy/critic-panel.sh" 2>&1 >/dev/null)"
 check_contains "W3: total deadline announces itself" "$dl_out" "TOTAL panel deadline"
 check_contains "W3: skipped member is reported unavailable, not silently dropped" "$dl_out" "reason=panel-deadline"
@@ -1984,7 +1984,7 @@ git -C "$P1065_CWX" config user.email t@e.invalid
 printf 'x\n' > "$P1065_CWX/README"; git -C "$P1065_CWX" add README; git -C "$P1065_CWX" commit -q -m init
 printf 'CLIPROXY_API_KEY=DECOY-cwd-value\n' > "$P1065_CWX/.env"
 P1065_JSON="$tmp/p1065-reg.json"
-printf '%s' '{"panel":[{"slug":"codex","model":"gpt-5.5","provider":"openai-codex","tier":"paid"}]}' > "$P1065_JSON"
+printf '%s' '{"panel":[{"slug":"codex","model":"gpt-5.5","provider":"openai-codex","tier":"paid","effort":"medium"}]}' > "$P1065_JSON"
 P1065_KEY="$tmp/p1065-key"
 P1065_STUB="$tmp/p1065-cfp.sh"
 cat > "$P1065_STUB" <<EOS
@@ -2011,7 +2011,7 @@ check "worktree fail-open: codex credential resolves from the primary .env (not 
 check "worktree fail-open: live process CLIPROXY_API_KEY wins over the .env value" "$(cat "$P1065_KEY" 2>/dev/null)" "process-key"
 
 P1065_ZJSON="$tmp/p1065-zero-reg.json"
-printf '%s' '{"panel":[{"slug":"codex","model":"gpt-5.5","provider":"openai-codex","tier":"paid"}]}' > "$P1065_ZJSON"
+printf '%s' '{"panel":[{"slug":"codex","model":"gpt-5.5","provider":"openai-codex","tier":"paid","effort":"medium"}]}' > "$P1065_ZJSON"
 P1065_FAIL_STUB="$tmp/p1065-fail.sh"
 cat > "$P1065_FAIL_STUB" <<'EOS'
 #!/usr/bin/env bash
@@ -2030,7 +2030,7 @@ check_contains "worktree fail-open: zero responders -> names the unavailable cri
 check_contains "worktree fail-open: zero responders -> header reports 0/1" "$P1065_ZOUT" "(0/1 critics responded)"
 
 P2052_JSON="$tmp/p2052-batch.json"
-printf '%s' '{"panel":[{"slug":"batchy","model":"fake/reviewer","provider":"test","tier":"free"},{"slug":"batchy2","model":"fake/reviewer2","provider":"test","tier":"free"}]}' > "$P2052_JSON"
+printf '%s' '{"panel":[{"slug":"batchy","model":"fake/reviewer","provider":"test","tier":"free","effort":"medium"},{"slug":"batchy2","model":"fake/reviewer2","provider":"test","tier":"free","effort":"medium"}]}' > "$P2052_JSON"
 P2052_STUB_PY="$tmp/p2052.py"
 cat > "$P2052_STUB_PY" <<'PYEOF'
 print("## Critical Issues (1 found)")
@@ -2157,7 +2157,7 @@ m5866_err="$(printf '%s' "$DIFF" | PATH="$m5866_bin:$PATH" CRITICS_JSON="$tmp/cr
 check "pass-through mktemp leaves the panel running (rc 0)" "$?" "0"
 
 H1505_JSON="$tmp/critics-1505.json"
-printf '%s' '{"panel":[{"slug":"a/b","model":"fake/one","provider":"test","tier":"free"},{"slug":"a_b","model":"fake/two","provider":"test","tier":"free"}]}' > "$H1505_JSON"
+printf '%s' '{"panel":[{"slug":"a/b","model":"fake/one","provider":"test","tier":"free","effort":"medium"},{"slug":"a_b","model":"fake/two","provider":"test","tier":"free","effort":"medium"}]}' > "$H1505_JSON"
 H1505_APPEND="$tmp/append-drain-stdin.sh"
 H1505_CALLS="$tmp/h1505-calls"; : > "$H1505_CALLS"
 cat > "$H1505_APPEND" <<EOSTUB
