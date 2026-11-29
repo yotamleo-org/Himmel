@@ -580,6 +580,13 @@ sed 's/`<[^`]*>`/`filled`/g' "$handoff11889b" > "$handoff11889b.tmp" && mv "$han
 check "11889 e2e: filling the HANDOFF starts the successor with no hand touch and no turn end" \
     "$(wait_11889 "$tmp/work/tester-armfill-${root_digest}/launch-${session11889}.log")" "started"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armfill/DEMO-nextleg-${today}A-chief.md" "$token11889b" >/dev/null 2>&1
+out11889c="$(chief new --bucket armgone)"
+token11889c="$(token_of "$out11889c")"
+check "11889 next --arm exits 0 on the removed-HANDOFF row" "$(arm_11889 armgone 4; echo "$?")" "0"
+rm -f "$root/tester/armgone/DEMO-nextleg-${today}A-chief-HANDOFF.md"
+check "11889 e2e: a HANDOFF removed mid-wait still starts the successor at the grace" \
+    "$(wait_11889 "$tmp/work/tester-armgone-${root_digest}/launch-${session11889}.log")" "started"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/armgone/DEMO-nextleg-${today}A-chief.md" "$token11889c" >/dev/null 2>&1
 
 # --- 8: no private-string leak -----------------------------------------
 # leak-pattern-allow: this line and the next NAME the banned words in order
@@ -614,7 +621,7 @@ leak_free() {
 # every such line must carry a token this run actually saw `new` print — an
 # unrelated
 # leak, or a line that merely LOOKS token-shaped, still fails loudly.
-known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$token7fa" "$token11889a" "$token11889b" "$tokenInbox" "$tokenOB")
+known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$token7fa" "$token11889a" "$token11889b" "$token11889c" "$tokenInbox" "$tokenOB")
 token_residual() {
     local token
     for token in "$@"; do
