@@ -46,8 +46,9 @@
 #   A rotation already pending to this successor is offered again the same way, with or
 #   without the flag, for a worker in Live state or only in the manifest.
 # What it never does: mint a token by hand, adopt one, write a worker's Live state entry,
-# or send LIVE. The successor sends LIVE on this run's RELAYED line; the quote-back tally
-# is informational.
+# or send LIVE. The outgoing chief sends this run's RELAYED line to its successor and then
+# wraps; a bus record a worker sends it afterwards lands with the live successor (`bus send`
+# follows the successor stamp). The quote-back tally is informational.
 # A worker with no manifest row has no doc to resolve: it is listed as
 # `SKIPPED <label> (no manifest row)` for a hand relay. A worker whose session is not
 # exactly one live `claude -n <name>` process (candidates: its full doc stem, then

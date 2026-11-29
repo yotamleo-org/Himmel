@@ -261,17 +261,20 @@ At **{{FILL_PERCENT}} % fill, 90 k input in one turn, or `WAKE handover-budget`*
    record prints `SENDMESSAGE` (successor, worker's token) for a Live-state
    worker, `NOT-IN-LIVE-STATE` for one not in it: relay each **yourself**.
    `FAILED-INBOX` and `UNRESOLVED` too; on `relay-failed`, any undelivered.
-   Never re-run it (it resends). It carries no fresh token: native and claudex
+   Quote only the token a row prints (the worker's token record), never one typed
+   from memory. Never re-run it (it resends). It carries no fresh token: native and claudex
    workers are not rotated; `--fresh` hands one. Then send the successor
-   `RELAYED <n> of <m>` naming any still unrelayed.
-5. **Re-arm the muted waiter once, read nothing, end your turn; the successor's
-   `LIVE` wakes you, then release your lock and stop**: it alone
-   confirms ACTION ZERO completed and names workers that did not quote back,
-   and why. Relay any worker it names as not relayed, then
-   wrap with **one** command (writes `WRAPPED`, releases the lock):
+   `RELAYED <n> of <m>` naming any still unrelayed. This is your last relay: the
+   successor confirms the succession and sends the token-chain form to any worker
+   still unrelayed once you are gone. The block's `AFTER RELAYED` line is older
+   than this list: this list wins.
+5. **Wrap at once** with **one** command (writes `WRAPPED`, releases the lock),
+   then stop and read nothing more:
    `bash scripts/handover/chief/chief.sh wrap "{{STATE_DIR}}/{{SESSION_NAME}}.md" <release-token> '<one line>'`.
-   It refuses (exit 4) while a subagent of yours
-   runs: wait, persist the verdict with `write-verdict.sh`, re-run.
+   It refuses (exit 4) while a subagent of yours runs: persist its verdict with
+   `write-verdict.sh` once it returns, then run the same command again. A bus
+   record a worker sends you after this lands with your live successor; your
+   successor's waiter then closes this window.
 
 Write every bullet below with
 `bash scripts/handover/chief-kit/append-results.sh <doc> '<text>'`. A bullet
