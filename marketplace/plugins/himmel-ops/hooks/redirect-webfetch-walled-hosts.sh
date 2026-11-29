@@ -47,7 +47,6 @@ set -uo pipefail
 [ "${HIMMEL_WEBFETCH_WALLED_OK:-0}" = "1" ] && exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
-: c81-quiet-when-project-wires-this-hook
 if [ "${BASH_SOURCE[0]}" = "$0" ] && [ -n "${CLAUDE_PROJECT_DIR:-}" ] \
     && [ -f "$CLAUDE_PROJECT_DIR/scripts/hooks/redirect-webfetch-walled-hosts.sh" ] \
     && [ -r "$CLAUDE_PROJECT_DIR/marketplace/plugins/himmel-ops/hooks/redirect-webfetch-walled-hosts.sh" ] \

@@ -4429,11 +4429,12 @@ check_c81_hook_layers() {
             | select((contains("guardrail-skip-in-himmel") or contains("CLAUDE_PROJECT_DIR/.claude/settings.json")) | not)
             | [scan("hooks/[A-Za-z0-9_-]+\\.sh") | ltrimstr("hooks/")] | unique[] | [$layer, $ev, .] | @tsv' "$2" 2>/dev/null
     }
+    local c81_quiet_plugin_hooks="redirect-webfetch-walled-hosts.sh"
     _c81_drop_quiet() {
         local l e s
         while IFS=$'\t' read -r l e s; do
             [ -n "$s" ] || continue
-            if grep -qxF ': c81-quiet-when-project-wires-this-hook' "$1/$s" 2>/dev/null \
+            if [[ " $c81_quiet_plugin_hooks " == *" $s "* ]] \
                 && grep -qxF "project"$'\t'"$e"$'\t'"$s" <<<"$rows"; then
                 continue
             fi
