@@ -1667,7 +1667,7 @@ _py_heredoc_body() {
 _PY_RXTRA='filehandler|zipfile|tarfile|sqlite3|shelve|dbm|fileinput|mmap|logging|tempfile|builtins|operator|functools|contextlib|globals|locals|vars|__dict__|__class__|__subclasses__|__getattribute__|__getitem__|modules|methodcaller|attrgetter|redirect_|shutil|fileio|gzip|bz2|lzma|urlretrieve|dump[[:space:]]*\(|stream[[:space:]]*=|std(out|err)[[:space:]]*=([^=]|$)'
 
 _py_body_readonly() {
-    local LC_ALL=C nl=$'\n' body=$1 mode=$2 ob bl b b2 lit words w ralias wp wm
+    local LC_ALL=C nl=$'\n' body=$1 mode=$2 ob bl b b2 lit words w ralias wp wm rfstr
     local rextra=$_PY_RXTRA \
         rfrom='(^|[;[:space:]])from[[:space:]]+[a-z0-9_.]+[[:space:]]+import' \
         rbareopen='(^|[^a-z0-9_])open($|[^a-z0-9_])' \
@@ -1704,6 +1704,11 @@ _py_body_readonly() {
     [[ $bl =~ $rextra ]] && return 1
     [[ $bl =~ $ralias ]] && return 1
     [[ $bl =~ $rdotopen ]] && return 1
+    if [ "$mode" = 2 ]; then
+        rfstr="(^|[^a-z0-9_])(rf|fr|f)['\"]"
+        [[ $bl =~ $rfstr ]] && return 1
+        case "$bl" in *\\\'* | *\\\"* | *"'''"* | *'"""'*) return 1 ;; esac
+    fi
     # A name list is defeated by an alias or an indirection, so the body may
     # use only the identifiers of a short read-only list (checked below).
     # Allowed imports are plain `import a, b` lines and a from-import over the
