@@ -1988,7 +1988,7 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
     f.verdicts = (['spec', 'plan'] as const).map(kind => f.all.filter(p => p.includes(`.critic-${kind}-r`)).at(-1) as string);
     return f;
   };
-  const v2Keys = (f: V2Fixture) => f.keys ?? [/(HIMMEL-\d+)/.exec(basename(f.spec))![1]];
+  const v2Keys = (f: V2Fixture) => f.keys ?? [/(ACME-\d+)/.exec(basename(f.spec))![1]];
   const v2Sign = (f: V2Fixture, extra: Record<string, unknown> = {}, c: Ctx = sctx()) => signSpec(c, {
     keys: v2Keys(f), spec: f.spec, plan: f.plan, verdicts: f.verdicts, decision: '387', verbatim: 'approve', ...extra,
   });

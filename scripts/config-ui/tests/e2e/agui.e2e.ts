@@ -11,7 +11,7 @@ import { CLOUD, FLEET, PRIOR_CHIEF } from "../agui-fleet-fixture";
 import { aguiBuilt, bootAgui, denseRun, J, play, type AguiHarness } from "./agui-fixtures";
 import { shortName } from "../../agui-web/src/fleet-model";
 import type { Page } from "@playwright/test";
-const KP = "HIMMEL";
+const KP = "ACME";
 
 const card = (page: Page, name: string) => page.locator(`[id="fleet-${name}"]`);
 const expand = (page: Page, name: string) => card(page, name).locator("> .fleet-line .fleet-chev").click();
