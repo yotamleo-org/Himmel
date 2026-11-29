@@ -148,6 +148,15 @@ stop_cases() {
 }
 
 if [ -n "$paired" ]; then
+    if [ "$jobs_given" = 1 ]; then
+        pair_stop() {
+            stop_cases ${pid_base:+"$pid_base"} ${pid_head:+"$pid_head"}
+            wait ${pid_base:+"$pid_base"} ${pid_head:+"$pid_head"}
+            exit "$1"
+        }
+        trap 'pair_stop 130' INT
+        trap 'pair_stop 143' TERM
+    fi
     [ "$inputs_given" = 0 ] || { echo "run.sh: --paired reads each side's own fixtures and key: drop --fixtures and --key" >&2; exit 2; }
     case "$repeats" in ''|*[!0-9]*) repeats=0 ;; *) repeats=$((10#$repeats)) ;; esac
     [ "$repeats" -ge 1 ] || { echo "run.sh: --repeats needs a positive integer" >&2; exit 2; }
@@ -175,13 +184,6 @@ if [ -n "$paired" ]; then
     git -C "$top" worktree add -q --detach "$prun/trees/base" "$snap" || exit 2
     git -C "$top" worktree add -q --detach "$prun/trees/head" "$head_sha" || exit 2
     if [ "$jobs_given" = 1 ]; then
-        pair_stop() {
-            stop_cases ${pid_base:+"$pid_base"} ${pid_head:+"$pid_head"}
-            wait ${pid_base:+"$pid_base"} ${pid_head:+"$pid_head"}
-            exit "$1"
-        }
-        trap 'pair_stop 130' INT
-        trap 'pair_stop 143' TERM
         for side in base head; do
             probe_err="$(bash "$prun/trees/$side/${rel}run.sh" --jobs 1 2>&1 >/dev/null)"; probe_rc=$?
             if [ "$probe_rc" != 2 ] || ! grep -qxF 'run.sh: --out <dir> is required' <<< "$probe_err"; then
@@ -206,6 +208,7 @@ if [ -n "$paired" ]; then
             trap 'sig_pending=143' TERM
         fi
         sweep_side base "$n" & pid_base=$!
+        [ -z "$sig_pending" ] || pair_stop "$sig_pending"
         sweep_side head "$n" & pid_head=$!
         if [ "$jobs_given" = 1 ]; then
             trap 'pair_stop 130' INT

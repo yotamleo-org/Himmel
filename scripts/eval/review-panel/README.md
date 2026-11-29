@@ -82,7 +82,8 @@ README quotes no value), so a paired sweep at K takes 2K slots.
   `REVIEW_PANEL_ADMIT_BACKOFF_SECS` the integer B from 0 to 300 (default 30).
 - **The log.** Each refusal that is re-run is one line in `admission-reruns.log` in
   the out dir (`<UTC time> <case> attempt <n> refused-at-cap <critic>`, with `final`
-  on the third); a refusal seen after the latch trips is not re-run and not logged.
+  on the third); a refusal seen after the latch trips is not re-run and not logged,
+  except that a case already on its third attempt still logs its `final`.
   The file is part of the bundle's v2 hash.
 - **The latch.** When 3 cases in a row end `final`, `.admit-breaker` is created and
   no case re-runs for the rest of the run; an unrefused case empties the streak but

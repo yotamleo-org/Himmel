@@ -678,7 +678,7 @@ jrun() {
   local n="$1"; shift
   mkdir -p "$JD/$n"
   JOBS_DIR="$JD/$n" JOBS_OUT="$JD/$n-out" REVIEW_PANEL_CMD="$JD/stub.sh" REVIEW_PANEL_SCRATCH="$JD/$n-scratch" \
-    REVIEW_PANEL_ADMIT_BACKOFF_SECS="${REVIEW_PANEL_ADMIT_BACKOFF_SECS-0}" \
+    REVIEW_PANEL_ADMIT_BACKOFF_SECS="${JB-0}" \
     bash "$RUN" --out "$JD/$n-out" --fixtures "$FIX" --key "$KEY" --no-ledger --critics codex,claude --allow-claude-api "$@" >"$JD/$n.log" 2>&1
 }
 peak() { sort -n "$JD/$1/counts" 2>/dev/null | tail -1; }
@@ -698,7 +698,7 @@ done
 jstate t3; jrun t3 --only case-01 --jobs; rc=$?
 eq "jobs T3: --jobs with no value exits 2 and makes no panel call" "$rc:$(grep -c -e '--jobs needs' "$JD/t3.log"):$([ -e "$JD/t3/order" ] && echo called || echo none)" "2:1:none"
 for badb in x 301 -1 1.5; do
-  jstate t3; rm -f "$JD/t3/order"; REVIEW_PANEL_ADMIT_BACKOFF_SECS="$badb" jrun t3 --only case-01 --jobs 2; rc=$?
+  jstate t3; rm -f "$JD/t3/order"; JB="$badb" jrun t3 --only case-01 --jobs 2; rc=$?
   eq "jobs T3: a back-off of '$badb' under --jobs exits 2 with the B message and no panel call" \
     "$rc:$(grep -c -e 'REVIEW_PANEL_ADMIT_BACKOFF_SECS needs an integer from 0 to 300' "$JD/t3.log"):$([ -e "$JD/t3/order" ] && echo called || echo none)" "2:1:none"
 done
@@ -1012,6 +1012,19 @@ STUB_PAR_LOG="$TMP/t12.calls" paired --paired "$PO" --head "$PN" --jobs 2 --out 
 eq "jobs T12: a snapshot runner that predates --jobs is refused, no panel call, no row" \
   "$rc:$([ -s "$TMP/t12.calls" ] && echo called || echo none):$([ -e "$TMP/pair-t12.jsonl" ] && echo row || echo none)" "2:none:none"
 has "jobs T12: the refusal names the base side" "$(cat "$TMP/pair-t12.txt")" "the base tree"
+for dly in 0.3 0.6 0.9 1.2; do
+  hd="$TMP/hang10b-$dly"; mkdir -p "$hd"; rm -f "$TMP/t10b.pid" "$TMP/t10b.pid.rc" "$TMP/pair-t10b.jsonl"
+  STUB_HANG_DIR="$hd" REVIEW_PANEL_ADMIT_BACKOFF_SECS=0 REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-t10b" \
+    python3 -I "$JD/spawn.py" "$TMP/t10b.pid" bash "$PRUN" --paired "$PS" --head "$PH" --jobs 2 --only case-01,case-02 --out "$TMP/pair-t10b" \
+    --results "$TMP/pair-t10b.jsonl" --no-ledger --critics codex >"$TMP/pair-t10b.txt" 2>&1 &
+  waitfile "$TMP/t10b.pid"
+  sleep "$dly"
+  kill -TERM "$(cat "$TMP/t10b.pid")"
+  waitfile "$TMP/t10b.pid.rc" 400
+  sleeps=(); for sf in "$hd"/sleep-*; do [ ! -s "$sf" ] || sleeps+=("$(cat "$sf")"); done
+  eq "jobs T10b: TERM $dly s after the paired parent starts leaves no critic sleep, no row and no worktree" \
+    "$(cat "$TMP/t10b.pid.rc" 2>/dev/null):$(gone ${sleeps[@]+"${sleeps[@]}"} && echo gone || echo alive):$([ -e "$TMP/pair-t10b.jsonl" ] && echo row || echo none):$(git -C "$RP" worktree list | wc -l | tr -d ' ')" "143:gone:none:1"
+done
 rp checkout -q "$PH"
 REVIEW_PANEL_ADMIT_BACKOFF_SECS=0 paired --paired "$PS" --head "$PH" --jobs 2 --out "$TMP/pair-j2" --results "$TMP/pair-j2.jsonl" >"$TMP/pair-j2.txt" 2>&1; rc=$?
 eq "jobs T12: a paired --jobs 2 sweep of two runners that know the flag writes two eligible rows" \
