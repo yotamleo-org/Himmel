@@ -1647,6 +1647,12 @@ check_both "11798 ctl eval time GIT_WORK_TREE=primary from the primary's parent 
     "$(_j11798 "eval time GIT_WORK_TREE=primary" "$FIX")"
 check_both "11798 ctl eval GIT_WORK_TREE=primary; export GIT_WORK_TREE; git --git-dir=<worktree> checkout -f from the primary's parent denies" block \
     "$(_j11798 "eval GIT_WORK_TREE=primary; export GIT_WORK_TREE; git --git-dir=$FIX/primary/.git/worktrees/wt checkout -f" "$FIX")"
+check_both "11798 ctl bash -c 'tar -xzf /outside/x.tgz' from the primary (the extract goes to the cwd) denies" block \
+    "$(_j11798 "bash -c 'tar -xzf /outside/x.tgz'" "$FIX/primary")"
+check_both "11798 ctl eval tar -xzf /outside/x.tgz from the primary denies" block \
+    "$(_j11798 "eval tar -xzf /outside/x.tgz" "$FIX/primary")"
+check_both "11798 ctl cd <primary>; bash -c 'cpio -id' from a worktree (the extract goes to the cwd) denies" block \
+    "$(_j11798 "cd $FIX/primary; bash -c 'cpio -id'" "$FIX/wt")"
 check_both "11798 ctl bash -c 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \
     "$(_j11798 "bash -c 'touch \\;x'" "$FIX/primary")"
 check_both "11798 ctl eval 'touch \\;x' from primary (a backslash joins the separator to the word) denies" block \
