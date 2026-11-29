@@ -6707,6 +6707,65 @@ check_c120_build_unsigned() {
         "read each ticket's sign claim, then get the design signed (SIGN-REQUEST to the live signing chief, else the main chief) or move the ticket back to phase:design"
 }
 
+check_c121_reviewer_effort() {
+    command -v jq >/dev/null 2>&1 || { emit INFO C121-reviewer-effort "jq not on PATH -- reviewer effort not checked"; return 0; }
+    local reg ledger common rows slug model effort last seen bad="" good=""
+    if [ -n "${HIMMEL_DOCTOR_CRITICS_JSON:-}" ]; then
+        reg="$(cat "$HIMMEL_DOCTOR_CRITICS_JSON" 2>/dev/null)" || reg=""  # read-sink-ok: operator-set override of the registry path; the file is only parsed by jq and never executed
+    else
+        reg="$( . "$SELF_DIR/lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$REPO_ROOT/scripts/cr" 2>/dev/null )" || reg=""
+        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/cr/critics.json" 2>/dev/null)" || reg=""
+    fi
+    rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [(.slug // "-"), (.model | if type == "string" and . != "" then . else "-" end), (if has("effort") then (.effort | if type == "string" then . else "?" end) else "-" end)] | @tsv' 2>/dev/null)" || rows=""
+    if [ -z "$rows" ]; then
+        emit INFO C121-reviewer-effort "no dispatched reviewer row could be read from the registry -- reviewer effort not checked"
+        return 0
+    fi
+    ledger="${HIMMEL_DOCTOR_CR_LEDGER:-}"
+    if [ -z "$ledger" ]; then
+        common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
+        [ -z "$common" ] || ledger="$common/cr-critic-scores.jsonl"
+    fi
+    while IFS=$'\t' read -r slug model effort; do
+        [ -n "$slug" ] || continue
+        if [ "$model" = "-" ]; then
+            bad="${bad:+$bad; }reviewer row '$slug' names no model in the registry"
+            continue
+        fi
+        case "$effort" in
+            none|minimal|low|medium|high|xhigh|max|ultra) ;;
+            *) bad="${bad:+$bad; }reviewer row '$slug' has no effort level in the registry (found '${effort/#-/nothing}')"; continue ;;
+        esac
+        last=""
+        seen=""
+        if [ -n "$ledger" ] && [ -f "$ledger" ]; then
+            seen="$(jq -Rrn --arg s "$slug" '[inputs | fromjson? | select(type == "object" and .kind == "score" and .model == $s) | (if has("effort") then (.effort | tostring | if test("^[a-z]+$") then . else "?" end) else "-" end)] | if length == 0 then "" else .[-1] + (if any(. as $e | ["none","minimal","low","medium","high","xhigh","max","ultra"] | index($e)) then " earlier" else "" end) end' "$ledger" 2>/dev/null)" || seen="!"
+            last="${seen%% *}"
+        fi
+        if [ "$seen" = "!" ]; then
+            bad="${bad:+$bad; }reviewer row '$slug': the score ledger exists but could not be read, so its last run was not checked"
+        elif [ -z "$last" ]; then
+            good="${good:+$good, }$slug $effort (no run has recorded an effort yet)"
+        elif [ "$seen" = "- earlier" ]; then
+            bad="${bad:+$bad; }reviewer row '$slug' says effort $effort but its last recorded run recorded none, though an earlier run did"
+        elif [ "$last" = "-" ]; then
+            good="${good:+$good, }$slug $effort (its last run recorded no effort)"
+        elif [ "$last" != "$effort" ]; then
+            bad="${bad:+$bad; }reviewer row '$slug' says effort $effort but its last recorded run used $last"
+        else
+            good="${good:+$good, }$slug $effort (last run matches)"
+        fi
+    done <<EOF
+$rows
+EOF
+    if [ -n "$bad" ]; then
+        emit WARN C121-reviewer-effort "$bad" \
+            "name the model and the effort in the row (scripts/cr/critics.json or the critics.local.json overlay); where the last run differs from the row, re-run the panel and read the new score row, and if it still differs a launch path is not passing the row's effort"
+        return 0
+    fi
+    emit OK C121-reviewer-effort "every dispatched reviewer row names an effort: $good"
+}
+
 # --- check dispatch: --only selector + bounded parallel heavy checks ---
 # Profile (OVERLORD8, 2026-10-14, full cold run 189 s): C42 67 s, C23 60 s, C40 27 s,
 # C7 19 s; the other ~60 checks 8 s together. C42/C23 delegate to scripts that fork
@@ -6886,6 +6945,7 @@ run_check C117 check_c117_telegram_old_keys
 run_check C118 check_c118_sudo_chat
 run_check C119 check_c119_unsigned_ready
 run_check C120 check_c120_build_unsigned
+run_check C121 check_c121_reviewer_effort
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

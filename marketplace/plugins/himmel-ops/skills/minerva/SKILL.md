@@ -26,24 +26,22 @@ it has no estimate record, so the Stage-2 gate would refuse it.
 
 Determine once, up front, whether to pause for the operator between stages.
 `CLAUDE_PLUGIN_ROOT` is set under Claude Code but **empty in a Codex skill
-shell**, so resolve the himmel-ops scripts dir with a fallback
-chain before invoking — the resolver below is reused verbatim in the Terminal
-section (keep both copies byte-identical):
+shell**, so the himmel checkout comes from `HIMMEL_REPO` and the himmel-ops
+scripts dir from `CLAUDE_PLUGIN_ROOT` or that checkout. One block sits at three
+sites (here, the critic seal and Terminal; keep the three copies byte-identical):
 
 ```bash
-# >>> himmel-ops scripts resolver (CLAUDE_PLUGIN_ROOT is empty in a Codex skill shell)
+# >>> himmel resolver (byte-identical at Mode, the critic seal and Terminal)
+R="${HIMMEL_REPO:-}"; R="${R%/}"
+[ "${R:0:1}" = / ] || R=""
+[ -n "$R" ] && [ -f "$R/scripts/lib/initiative-workers.sh" ] || { echo "minerva: HIMMEL_REPO is unset, empty, not an absolute path or not a himmel clone. Run bash <your himmel clone>/scripts/setup.sh, then start a new Claude Code session; under Codex, export HIMMEL_REPO=<absolute path of your himmel clone> in the shell that starts codex." >&2; exit 1; }
 S="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts}"
-if [ -z "${S:-}" ] || [ ! -f "$S/autonomy-mode.sh" ]; then
-  R="${HIMMEL_REPO:-}"; [ -f "$R/scripts/lib/initiative-workers.sh" ] || R="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-  [ -f "$R/scripts/lib/initiative-workers.sh" ] || R="$HOME/Documents/github/himmel"
-  S="$R/marketplace/plugins/himmel-ops/scripts"
-  [ -f "$S/autonomy-mode.sh" ] || for d in "$HOME"/.codex/plugins/cache/himmel/himmel-ops/*/scripts; do
-    [ -f "$d/autonomy-mode.sh" ] && { S="$d"; break; }
-  done
-fi
-# <<< himmel-ops scripts resolver
+[ -n "$S" ] && [ -f "$S/autonomy-mode.sh" ] || S="$R/marketplace/plugins/himmel-ops/scripts"
+# <<< himmel resolver
 bash "$S/autonomy-mode.sh" 2>/dev/null || echo interactive
 ```
+
+A non-zero exit: stop and report the hint it printed, as the adopter pr-check skill does.
 
 - Output `interactive` → after each critic-cleaned artifact, PAUSE for the
   operator to approve or redirect before advancing.
@@ -329,20 +327,22 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
 
 **Name what the critic reviews, before each dispatch.** Look over the spec's
 `## Fact ownership` first: a fix there later is a spec edit, which costs a round.
-Find the primary himmel checkout, never a worktree, since a worktree has no
-`scripts/jira/dist/`:
+The block takes the checkout from HIMMEL_REPO, which names the primary clone (a
+worktree has no `scripts/jira/dist/`):
 
 ```bash
-# >>> himmel checkout for the critic seal
-R="${HIMMEL_REPO:-}"; [ -f "$R/scripts/lib/initiative-workers.sh" ] || R="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"; R="${R%/.git}"
-[ -f "$R/scripts/lib/initiative-workers.sh" ] || R="$HOME/Documents/github/himmel"
-[ -f "$R/scripts/lib/initiative-workers.sh" ] && echo "$R"
-# <<< himmel checkout for the critic seal
+# >>> himmel resolver (byte-identical at Mode, the critic seal and Terminal)
+R="${HIMMEL_REPO:-}"; R="${R%/}"
+[ "${R:0:1}" = / ] || R=""
+[ -n "$R" ] && [ -f "$R/scripts/lib/initiative-workers.sh" ] || { echo "minerva: HIMMEL_REPO is unset, empty, not an absolute path or not a himmel clone. Run bash <your himmel clone>/scripts/setup.sh, then start a new Claude Code session; under Codex, export HIMMEL_REPO=<absolute path of your himmel clone> in the shell that starts codex." >&2; exit 1; }
+S="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts}"
+[ -n "$S" ] && [ -f "$S/autonomy-mode.sh" ] || S="$R/marketplace/plugins/himmel-ops/scripts"
+# <<< himmel resolver
+echo "$R"
 ```
 
-It printing nothing means no checkout on this machine: skip the page and the
-seals, and say so with the return. `send-file --sign` refuses that page, so nothing slips
-through. Otherwise `<himmel>` below is the path it printed. Ask whether the
+A non-zero exit: stop and report the hint it printed, as the adopter pr-check skill does.
+Otherwise `<himmel>` below is the path it printed. Ask whether the
 build is core with this one literal command, the build's paths comma-separated:
 
 ```bash
@@ -598,24 +598,22 @@ if `autonomous`, proceed.
 
 You now hold a critic-hardened, approved implementation plan. What happens next
 depends on the **`execute` step** of the initiative grammar. Read the
-active steps (transport wrapper → the shared resolver; fail-open). Re-resolve the
-scripts dir (this runs in a separate shell from the Mode section — same resolver,
+active steps (transport wrapper → the shared resolver). Re-resolve the
+scripts dir (this runs in a separate shell from the Mode section — the same block,
 byte-identical):
 
 ```bash
-# >>> himmel-ops scripts resolver (CLAUDE_PLUGIN_ROOT is empty in a Codex skill shell)
+# >>> himmel resolver (byte-identical at Mode, the critic seal and Terminal)
+R="${HIMMEL_REPO:-}"; R="${R%/}"
+[ "${R:0:1}" = / ] || R=""
+[ -n "$R" ] && [ -f "$R/scripts/lib/initiative-workers.sh" ] || { echo "minerva: HIMMEL_REPO is unset, empty, not an absolute path or not a himmel clone. Run bash <your himmel clone>/scripts/setup.sh, then start a new Claude Code session; under Codex, export HIMMEL_REPO=<absolute path of your himmel clone> in the shell that starts codex." >&2; exit 1; }
 S="${CLAUDE_PLUGIN_ROOT:+$CLAUDE_PLUGIN_ROOT/scripts}"
-if [ -z "${S:-}" ] || [ ! -f "$S/autonomy-mode.sh" ]; then
-  R="${HIMMEL_REPO:-}"; [ -f "$R/scripts/lib/initiative-workers.sh" ] || R="$(git rev-parse --show-toplevel 2>/dev/null || true)"
-  [ -f "$R/scripts/lib/initiative-workers.sh" ] || R="$HOME/Documents/github/himmel"
-  S="$R/marketplace/plugins/himmel-ops/scripts"
-  [ -f "$S/autonomy-mode.sh" ] || for d in "$HOME"/.codex/plugins/cache/himmel/himmel-ops/*/scripts; do
-    [ -f "$d/autonomy-mode.sh" ] && { S="$d"; break; }
-  done
-fi
-# <<< himmel-ops scripts resolver
+[ -n "$S" ] && [ -f "$S/autonomy-mode.sh" ] || S="$R/marketplace/plugins/himmel-ops/scripts"
+# <<< himmel resolver
 bash "$S/workers.sh" 2>/dev/null || true
 ```
+
+A non-zero exit: stop and report the hint it printed, as the adopter pr-check skill does.
 
 **Lint first.** Run `bash "$S/minerva-trace-lint.sh" <spec-file> <plan-file>`
 from the target repo before any hand-off. A non-zero exit names each gap:
