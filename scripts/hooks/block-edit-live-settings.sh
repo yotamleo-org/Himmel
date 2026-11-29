@@ -1028,6 +1028,72 @@ mentions_t3_dir_dest() {
     _text_names "$T3_DIRS" "$c" 0
 }
 
+_host_text_masked() {
+    local k s=-1 sg np j script base aw nm=0 out='' prev=-1
+    local -a pw=() mask=()
+    [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] || return 1
+    k=0
+    while [ "$k" -le "$ST_N" ]; do
+        sg=-2
+        [ "$k" -ge "$ST_N" ] || sg=${ST_S[k]}
+        if [ "$sg" != "$s" ]; then
+            np=${#pw[@]}
+            if [ "$np" -gt 0 ]; then
+                script=${ST_LW[pw[0]]} aw=1
+                case "$script" in bash | sh | node) if [ "$np" -gt 1 ]; then
+                    case "${ST_LW[pw[1]]}" in -*) script='' ;; *) script=${ST_LW[pw[1]]} aw=2 ;; esac
+                fi ;; esac
+                base=${script##*/}
+                case "$base" in
+                    guest-exec.sh)
+                        j=$aw
+                        while [ "$j" -lt "$np" ]; do
+                            if [ "${ST_LW[pw[j]]}" = -- ]; then
+                                j=$((j + 1))
+                                while [ "$j" -lt "$np" ]; do mask[pw[j]]=1 nm=$((nm + 1)); j=$((j + 1)); done
+                                break
+                            fi
+                            j=$((j + 1))
+                        done
+                        ;;
+                    append-results.sh)
+                        if [ "$np" -gt $((aw + 1)) ]; then mask[pw[aw + 1]]=1 nm=$((nm + 1)); fi
+                        ;;
+                    index.js)
+                        case "$script" in */jira/dist/index.js)
+                            j=$((aw + 1))
+                            while [ "$j" -lt "$np" ]; do
+                                case "${ST_LW[pw[j - 1]]}" in
+                                    --comment | --desc | --description | --summary | --title) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                                esac
+                                j=$((j + 1))
+                            done
+                            ;;
+                        esac
+                        ;;
+                esac
+            fi
+            pw=()
+            s=$sg
+        fi
+        if [ "$k" -lt "$ST_N" ] && [ -z "${ST_RO[k]}" ] && [ "${ST_A[k]}" != 1 ]; then pw[${#pw[@]}]=$k; fi
+        k=$((k + 1))
+    done
+    [ "$nm" -gt 0 ] || return 1
+    k=0
+    while [ "$k" -lt "$ST_N" ]; do
+        if [ -z "${mask[k]-}" ]; then
+            [ "${ST_S[k]}" = "$prev" ] || out="$out ; "
+            prev=${ST_S[k]}
+            [ -z "${ST_RO[k]}" ] || out="$out${ST_RO[k]} "
+            out="$out${ST_LW[k]} "
+        fi
+        k=$((k + 1))
+    done
+    HOST_LC=$out
+    return 0
+}
+
 mentions_claude_registry() {
     local c="$1"
     # shellcheck disable=SC2016 # literal $home, ${home} and backtick text, not expansion
@@ -5275,8 +5341,10 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     if [ "$t3_dest" = 0 ] && [ "$write_verb" = 1 ] && mentions_t3_dir_dest "$cmd_lc"; then
         t3_dest=1
     fi
-    if [ "$registry_dest" = 0 ] && mentions_claude_registry "$cmd_lc"; then
-        registry_dest=1
+    if [ "$registry_dest" = 0 ]; then
+        reg_lc=$cmd_lc
+        if _host_text_masked; then reg_lc=$HOST_LC; fi
+        if mentions_claude_registry "$reg_lc"; then registry_dest=1; fi
     fi
     if [ "$agy_dest" = 0 ] && mentions_agy_live_config "$cmd_lc"; then
         agy_dest=1

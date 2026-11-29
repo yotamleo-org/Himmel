@@ -4043,6 +4043,36 @@ case "$lsb_msg" in
     *) echo "FAIL 9959 user-scope settings refusal text: $lsb_msg"; FAILED=$((FAILED + 1)) ;;
 esac
 
+GX='bash scripts/vm/guest-exec.sh ubuntu_new --timeout 60 --'
+AR='bash /x/scripts/handover/chief-kit/append-results.sh /x/doc.md'
+assert_rc "11804-1 guest-exec reading the guest session folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$GX 'ls -la ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-2 guest-exec with a double-quoted guest command allows" 0 \
+    "$(bash_rc_of "$WT2" "$GX \"cat \$HOME/.claude/sessions/1.json\"" HOME="$T3H")"
+assert_rc "11804-3 append-results bullet naming the registry folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$AR \"BLOCKED — the guard refused ls ~/.claude/sessions\"" HOME="$T3H")"
+assert_rc "11804-4 control: host redirect into the registry on a guest-exec line denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls' > ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-5 control: host redirect on a guest-exec line that also names the guest folder denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls ~/.claude/sessions' > ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-6 control: a real cp into the registry after a guest-exec read denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls ~/.claude/sessions'; cp $PAY/reg.json ~/.claude/sessions/" HOME="$T3H")"
+assert_rc "11804-7 control: guest-exec without a -- keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "bash scripts/vm/guest-exec.sh ubuntu_new 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-8 control: a substitution before the -- is not guest text and denies" 2 \
+    "$(bash_rc_of "$WT2" "bash scripts/vm/guest-exec.sh ubuntu_new --timeout \$(cp $PAY/reg.json ~/.claude/sessions/) -- 'ls'" HOME="$T3H")"
+assert_rc "11804-9 control: append-results aimed at a registry file as the doc denies" 2 \
+    "$(bash_rc_of "$WT2" "bash /x/scripts/handover/chief-kit/append-results.sh ~/.claude/sessions/1.json \"LIVE x\"" HOME="$T3H")"
+assert_rc "11804-10 control: append-results with a host redirect into the registry denies" 2 \
+    "$(bash_rc_of "$WT2" "$AR \"LIVE x\" > ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-11 control: guest-exec chained to a second command naming the registry denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls' && tee ~/.claude/sessions/x" HOME="$T3H")"
+JC='node /x/scripts/jira/dist/index.js comment HIMMEL-1'
+assert_rc "11804-12 jira --comment text naming the registry folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$JC --comment \"the guard refused ls ~/.claude/sessions\"" HOME="$T3H")"
+assert_rc "11804-13 control: jira --comment-file naming a registry file denies" 2 \
+    "$(bash_rc_of "$WT2" "$JC --comment-file ~/.claude/sessions/1.json" HOME="$T3H")"
+
 T3TMP="$SANDBOX/t3tmphome"
 mkdir -p "$T3TMP/userdata" "$SANDBOX/ctla" "$SANDBOX/ctlb"
 printf '{}\n' > "$T3TMP/userdata/settings.json"
