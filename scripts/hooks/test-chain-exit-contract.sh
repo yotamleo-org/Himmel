@@ -40,7 +40,7 @@ why=""
 [ -e "$SANDBOX/after-ran" ] || why="${why}the member after the exit 1 did not run; "
 grep -q 'guard broke' "$SANDBOX/err" || why="${why}the member's stderr was not relayed; "
 grep -q 'non-zero exit blocks the action' "$RULES" && why="${why}scripts/hooks/CLAUDE.md still says any non-zero exit blocks; "
-grep -E '^ *\| *PreToolUse *\|.*Claude Code.*\|.*exit 1.*\|' "$RULES" | grep -q 'call runs' \
+grep -qE '^ *\| *PreToolUse *\|.*Claude Code.*\|.*exit 1[^|]*call runs' "$RULES" \
     || why="${why}scripts/hooks/CLAUDE.md has no PreToolUse Claude Code row saying exit 1 lets the call run; "
 if [ -z "$why" ]; then pass "$row"; else fail "$row: $why"; fi
 
