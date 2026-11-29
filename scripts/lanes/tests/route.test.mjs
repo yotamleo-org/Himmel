@@ -241,7 +241,8 @@ const ROUTE = join(HERE, '..', 'route.mjs');
 const FIXTURE_PATH = join(HERE, 'fixtures/route/table.json');
 const KIT = join(REPO, 'scripts', 'handover', 'chief-kit');
 const QUIET = { WORKER_SESSION_JIRA_STATUS: '0' };
-const cli = (args, env = {}) => spawnSync(process.execPath, [ROUTE, '--table', FIXTURE_PATH, ...args], { encoding: 'utf8', cwd: REPO, env: { ...process.env, ...env }, timeout: 30000 });
+const LEDGER = join(makeTmpDir('route-cli-ledger-'), 'route-ledger.jsonl');
+const cli = (args, env = {}) => spawnSync(process.execPath, [ROUTE, '--table', FIXTURE_PATH, ...args], { encoding: 'utf8', cwd: REPO, env: { ...process.env, HIMMEL_ROUTE_LEDGER: LEDGER, ...env }, timeout: 30000 });
 const out = (r) => JSON.parse(r.stdout);
 
 function shimBin(dir, body) {

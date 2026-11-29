@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
-# chief-load-row.sh - the one writer of <bucket>/chief-load.jsonl, one row per chief shift.
+# chief-load-row.sh - the one writer of <bucket>/chief-load.jsonl and <bucket>/chief-load-backfill.jsonl,
+# one row per chief shift in each.
 #
 #   chief-load-row.sh --bucket <dir> --shift <session> --next-shift <session>
 #                     --workers-end <n> --rulings <n> --spans-unknown <n>
 #                     [--reason <text>] [--fill-percent <p>] [--window <tokens>]
+#   chief-load-row.sh --bucket <dir> --backfill --transcript <path>
 #
-# The file is append-only JSON lines, one flat object per shift with a fixed key order, so it
-# imports as a table.
+# The files are append-only JSON lines, one flat object per shift with a fixed key order, so they
+# import as a table. The row is at schema 2; a schema 1 row (the keys up to transcript below, none of
+# the schema 2 keys) is still valid, and a reader takes a missing schema 2 key as null.
 #
 # Read from the outgoing chief's main-loop transcript, found by CLAUDE_CODE_SESSION_ID under
 # ${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects and used only when its custom title is --shift.
-# Only counts, timestamps, token usage and tool names are kept, never text.
+# Only counts, timestamps, token usage and tool names are kept, never text. A call is one assistant
+# message id of the main loop (the unit the cost audit counts); a sidechain call is never counted.
 #   hours            first to last timestamp of the transcript
 #   ctx_start        context (input + cache read + cache creation) at the first Bash call running chief-wait.sh
 #   ctx_end          the largest context of the shift
@@ -22,6 +26,37 @@
 #                    judge or judge-ro subagent; judge_wait_min the median minutes from a request
 #                    to the dispatch that follows it (first in, first out)
 #   hook_timeouts    tool results that report a hook timing out
+# Schema 2 adds, from the same read:
+#   wakes_by_kind    count per `WAKE <kind>` line, an object in first-seen order. A waiter wake
+#                    reaches the transcript as a task-notification that names no kind; the kind is
+#                    in the waiter's output file, so a `WAKE` line counts only where the transcript
+#                    holds it: in the result of a call that reads a `/tasks/<id>.output` file, or
+#                    in the <event> of a Monitor event turn. A line seen again from the same output
+#                    file counts once, however many turns later, and a line of a call that reads
+#                    several files counts once when any of them already gave it. Null exactly when
+#                    wakes_waiter is above 0 and wakes_read is 0 (unknown, not zero)
+#   wakes_read       the waiter-notification turns after which a WAKE or DUTY line was read before
+#                    the next turn: the coverage of wakes_by_kind and go_owed_lines, at most
+#                    wakes_waiter (which also counts other background tasks)
+#   boot_calls       calls from the session start to the first chief-wait.sh arm, the arm included;
+#                    null with no arm
+#   prev_tail_calls  calls in the predecessor's transcript after its own `chief.sh next` call. The
+#                    predecessor is the row whose next_shift is this shift (the key workers_start
+#                    uses), its transcript the one titled for that row's shift. Null with no such
+#                    row, transcript or call; never estimated.
+#   ready_to_go_min  median minutes from a PR's first READY to the chief's first GO for it: a
+#                    `go.sh ... <pr> <sha>` call, or a SendMessage starting `[<label> ]GO [PR ]<pr> [at ]<sha>`;
+#                    READY is a worker message starting `READY <pr>` or a `WAKE ready <pr>` /
+#                    `WAKE worker-ready <label> pr=<pr>` line seen as above
+#   go_to_merge_min  median minutes from that GO to a worker message starting `MERGED #<pr>` or a
+#                    `merged=<n> (#<pr>)` line of a waiter block seen as above; a PR with only one
+#                    end seen is left out; both are null when none pairs
+#   go_owed_lines    `DUTY go-owed` lines seen as the WAKE lines are, a repeat in a wake counting once;
+#                    null as wakes_by_kind is
+#   milestone_msgs   worker messages whose text starts with LIVE, FINDING, RESOLVED, READY, BLOCKED,
+#                    HALTED, WRAPPED, PARKED-USAGE, RESUMED, CHECKPOINT, MAIN-RED, ORPHAN or CONSULT
+#   judge_prep_calls median calls between a worker JUDGE-REQUEST and the judge dispatch that
+#                    follows it (first in, first out), null with no dispatch
 # From the arguments: workers_end (the live workers carried to the successor), rulings (operator
 # rulings quoted verbatim in the outgoing Results), spans_unknown (NONCE-UNKNOWN spans carried).
 # workers_start is the workers_end of the row whose next_shift is this shift; workers_mean is the
@@ -29,14 +64,23 @@
 # reason is --reason, else `fill` when ctx_end reached --fill-percent of --window, else `unstated`.
 # A field that cannot be read is null; the row is still written.
 #
+# --backfill reads the transcript at --transcript (read-only) and appends to chief-load-backfill.jsonl,
+# never to chief-load.jsonl, so the live one-row-per-shift dedupe is untouched. The shift is the
+# transcript's custom title. The row carries backfill: true and null for what a transcript cannot give:
+# next_shift, workers_*, ctx_window, rulings, spans_unknown, host_load, reason, prev_tail_calls. A shift
+# already in the backfill file appends nothing. A reader keys both files by shift; for a shift in both
+# it takes the live row and fills only its null fields from the backfill row (chief-load-report.py).
+#
 # Exit: 0 row appended, or the shift already has its row (nothing appended); 1 the row was not written whole; 2 usage; 3 the record is not a regular
 # file (a symlink, FIFO or other), refused.
 set -uo pipefail
 
-usage() { sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 bucket="" shift_name="" next_shift="" workers_end="" rulings="" spans_unknown="" reason="" fill_percent=45 window=1000000
+backfill=0 backfill_transcript=""
 while [ "$#" -gt 0 ]; do
+    if [ "$1" = "--backfill" ]; then backfill=1; shift; continue; fi
     [ "$#" -ge 2 ] || usage
     case "$1" in
         --bucket) bucket="$2" ;;
@@ -48,39 +92,70 @@ while [ "$#" -gt 0 ]; do
         --reason) reason="$2" ;;
         --fill-percent) fill_percent="$2" ;;
         --window) window="$2" ;;
+        --transcript) backfill_transcript="$2" ;;
         *) usage ;;
     esac
     shift 2
 done
-[ -n "$bucket" ] && [ -n "$shift_name" ] && [ -n "$next_shift" ] || usage
+[ -n "$bucket" ] || usage
+if [ "$backfill" -eq 1 ]; then
+    [ -n "$backfill_transcript" ] || usage
+    [ -z "$shift_name$next_shift$workers_end$rulings$spans_unknown$reason" ] || usage
+    [ -f "$backfill_transcript" ] || { echo "chief-load-row: no transcript at $backfill_transcript" >&2; exit 2; }
+    workers_end=0 rulings=0 spans_unknown=0
+else
+    [ -z "$backfill_transcript" ] || usage
+    [ -n "$shift_name" ] && [ -n "$next_shift" ] || usage
+fi
 for n in "$workers_end" "$rulings" "$spans_unknown" "$fill_percent" "$window"; do
     case "$n" in ''|*[!0-9]*) usage ;; esac
 done
 [ -d "$bucket" ] || { echo "chief-load-row: no bucket directory $bucket" >&2; exit 2; }
 
 transcript=""
-sid="${CLAUDE_CODE_SESSION_ID:-}"
-if [[ "$sid" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
-    for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$sid".jsonl; do
-        [ -f "$f" ] && grep -q -F "\"customTitle\":\"$shift_name\"" "$f" && { transcript="$f"; break; }
-    done
+if [ "$backfill" -eq 1 ]; then
+    transcript="$backfill_transcript"
+    record="$bucket/chief-load-backfill.jsonl"
+else
+    record="$bucket/chief-load.jsonl"
+    sid="${CLAUDE_CODE_SESSION_ID:-}"
+    if [[ "$sid" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+        for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$sid".jsonl; do
+            [ -f "$f" ] && grep -q -F "\"customTitle\":\"$shift_name\"" "$f" && { transcript="$f"; break; }
+        done
+    fi
 fi
 
-exec python3 -I - "$bucket/chief-load.jsonl" "$transcript" "$shift_name" "$next_shift" \
-    "$workers_end" "$rulings" "$spans_unknown" "$reason" "$fill_percent" "$window" <<'PY'
-import datetime, errno, json, os, re, shlex, stat, statistics, sys
+exec python3 -I - "$record" "$transcript" "$shift_name" "$next_shift" \
+    "$workers_end" "$rulings" "$spans_unknown" "$reason" "$fill_percent" "$window" "$backfill" \
+    "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" <<'PY'
+import collections, datetime, errno, glob, json, os, re, shlex, stat, statistics, sys
 
 path, transcript, shift, next_shift = sys.argv[1:5]
 workers_end, rulings, spans_unknown = (int(x) for x in sys.argv[5:8])
 reason, fill_percent, window = sys.argv[8], int(sys.argv[9]), int(sys.argv[10])
+backfill, config_dir = sys.argv[11] == "1", sys.argv[12]
 SEPARATOR_CHARS = ";&|(){}"
+MILESTONES = ("LIVE", "FINDING", "RESOLVED", "READY", "BLOCKED", "HALTED", "WRAPPED", "PARKED-USAGE",
+              "RESUMED", "CHECKPOINT", "MAIN-RED", "ORPHAN", "CONSULT")
+MILESTONE = re.compile(r"^[\s\-\u2014:]*(?:\d\d:\d\d[\s\-\u2014:]+)?(?:%s)\b" % "|".join(MILESTONES))
+PREFIX = r"^(?:[ \t]*\d+[:\t])?[ \t]*"
+WAKE_LINE = re.compile(PREFIX + r"(WAKE ([A-Za-z][\w-]*)\b(.*))$", re.M)
+DUTY_GO_OWED = re.compile(PREFIX + r"(DUTY go-owed\b.*)$", re.M)
+READY_MSG = re.compile(r"^\W*READY (\d+)\b")
+MERGED_MSG = re.compile(r"^\W*MERGED #(\d+)\b")
+GO_MSG = re.compile(r"^\s*(?:\S+\s+)?GO (?:PR )?(\d+)(?: at)? [0-9a-f]{7,40}\b")
+GO_SH = re.compile(r"(?<![\w.-])go\.sh\b[^;&|\n]*?\s(\d+)\s+[0-9a-f]{7,40}\b")
+WAITER_OUTPUT = re.compile(r"[^\s\"'\\]*/tasks/[\w-]+\.output(?![\w.-])")
+MERGED_LINE = re.compile(r"\bmerged=\d+ \(([^)]*)\)")
+PEER_BODY = re.compile(r"<(?:cross-session-message|teammate-message)[^>]*>\s*(.*?)\s*(?:</(?:cross-session-message|teammate-message)>|$)", re.S)
 
 
 def is_separator(tok):
     return tok != "" and set(tok) <= set(SEPARATOR_CHARS)
 
 
-def runs_waiter(cmd):
+def runs_script(cmd, name, sub=None):
     try:
         lexer = shlex.shlex(cmd, posix=False, punctuation_chars=SEPARATOR_CHARS)
         lexer.whitespace_split = True
@@ -88,8 +163,15 @@ def runs_waiter(cmd):
         toks = list(lexer)
     except ValueError:
         return False
-    return any(t == "bash" and (i == 0 or is_separator(toks[i - 1])) and i + 1 < len(toks)
-               and toks[i + 1].strip("\"'").endswith("chief-wait.sh") for i, t in enumerate(toks))
+    for i, t in enumerate(toks):
+        if t != "bash" or not (i == 0 or is_separator(toks[i - 1])) or i + 1 >= len(toks):
+            continue
+        script = toks[i + 1].strip("\"'")
+        if script != name and not script.endswith("/" + name):
+            continue
+        if sub is None or (i + 2 < len(toks) and toks[i + 2] == sub):
+            return True
+    return False
 
 
 HOOK_TIMEOUT = re.compile(r"hook[^\n]{0,80}timed out|timed out[^\n]{0,40}\bhook", re.I)
@@ -97,6 +179,10 @@ HOOK_TIMEOUT = re.compile(r"hook[^\n]{0,80}timed out|timed out[^\n]{0,40}\bhook"
 
 def ts(s):
     return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def iso(t):
+    return t.isoformat().replace("+00:00", "Z")
 
 
 def user_text(content):
@@ -119,26 +205,69 @@ def wake_kind(txt):
     return "operator"
 
 
-def result_texts(content):
-    if not isinstance(content, list):
-        return
-    for b in content:
-        if isinstance(b, dict) and b.get("type") == "tool_result":
-            c = b.get("content")
-            if isinstance(c, str):
-                yield c
-            elif isinstance(c, list):
-                for x in c:
-                    if isinstance(x, dict) and isinstance(x.get("text"), str):
-                        yield x["text"]
+def block_texts(block):
+    c = block.get("content")
+    if isinstance(c, str):
+        yield c
+    elif isinstance(c, list):
+        for x in c:
+            if isinstance(x, dict) and isinstance(x.get("text"), str):
+                yield x["text"]
 
 
-def measure(file):
+def minutes(a, b):
+    return [(b[k] - a[k]).total_seconds() / 60 for k in a if k in b and b[k] >= a[k]]
+
+
+def median_or_none(values):
+    if not values:
+        return None
+    v = round(statistics.median(values), 1)
+    return int(v) if v == int(v) else v
+
+
+def measure(file, expect):
     title, first, last = None, None, None
-    ctx, arm, requests, waits = {}, None, [], []
+    ctx, arm, requests, waits, preps = {}, None, [], [], []
+    order, index, next_mid = [], {}, None
     m = dict(waiter=0, worker=0, subagent=0, other=0, operator=0, operator_turns=0,
-             judge_requests=0, judge_dispatches=0, hook_timeouts=0)
+             judge_requests=0, judge_dispatches=0, hook_timeouts=0, milestones=0, go_owed=0)
+    kinds, seen, reads_output = collections.Counter(), set(), {}
+    read_episodes, waiter_episodes, credited = set(), set(), set()
+    ready, go, merged = {}, {}, {}
+    episode = 0
     trigger = None
+
+    def first_sight(kind, sources, line):
+        keys = [(kind, s, line) for s in sources]
+        if any(k in seen for k in keys):
+            return False
+        seen.update(keys)
+        return True
+
+    def scan(text, t, sources):
+        if WAKE_LINE.search(text) or DUTY_GO_OWED.search(text):
+            if all(s not in credited for s in sources):
+                read_episodes.add(episode)
+                credited.update(sources)
+        for w in WAKE_LINE.finditer(text):
+            if not first_sight("W", sources, w.group(1).strip()):
+                continue
+            kinds[w.group(2)] += 1
+            pr = None
+            if w.group(2) == "ready":
+                pr = re.match(r"\s*(\d+)\b", w.group(3))
+            elif w.group(2) == "worker-ready":
+                pr = re.search(r"\bpr=(\d+)\b", w.group(3))
+            if pr:
+                ready.setdefault(int(pr.group(1)), t)
+        for g in MERGED_LINE.finditer(text):
+            for pr in re.findall(r"#(\d+)", g.group(1)):
+                merged.setdefault(int(pr), t)
+        for g in DUTY_GO_OWED.finditer(text):
+            if first_sight("D", sources, g.group(1).strip()):
+                m["go_owed"] += 1
+
     fh = open(file, errors="replace")
     for line in fh:
         try:
@@ -158,47 +287,139 @@ def measure(file):
         msg = d.get("message") or {}
         if d.get("type") == "user":
             content = msg.get("content") or ""
-            m["hook_timeouts"] += sum(1 for x in result_texts(content) if HOOK_TIMEOUT.search(x))
+            if isinstance(content, list):
+                for b in content:
+                    if isinstance(b, dict) and b.get("type") == "tool_result":
+                        for x in block_texts(b):
+                            m["hook_timeouts"] += 1 if HOOK_TIMEOUT.search(x) else 0
+                            if reads_output.get(b.get("tool_use_id")):
+                                scan(x, t, reads_output[b.get("tool_use_id")])
             txt = user_text(content)
             if txt is None:
                 continue
+            episode += 1
             trigger = wake_kind(txt)
             m[trigger] += 1
-            if trigger == "worker" and "JUDGE-REQUEST" in txt:
-                m["judge_requests"] += 1
-                requests.append(t)
+            if trigger == "waiter":
+                waiter_episodes.add(episode)
+                for ev in re.findall(r"<event>(.*?)</event>", txt, re.S):
+                    scan(ev, t, (("event", episode),))
+            if trigger == "worker":
+                if "JUDGE-REQUEST" in txt:
+                    m["judge_requests"] += 1
+                    requests.append((t, len(order)))
+                body = PEER_BODY.search(txt)
+                body = body.group(1) if body else ""
+                if MILESTONE.match(body):
+                    m["milestones"] += 1
+                r = READY_MSG.match(body)
+                if r:
+                    ready.setdefault(int(r.group(1)), t)
+                r = MERGED_MSG.match(body)
+                if r:
+                    merged.setdefault(int(r.group(1)), t)
         elif d.get("type") == "assistant":
             mid = msg.get("id") or d.get("uuid")
             u = msg.get("usage") or {}
             size = sum(u.get(k) or 0 for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
             if mid not in ctx and trigger == "operator":
                 m["operator_turns"] += 1
+            if mid not in index:
+                index[mid] = len(order)
+                order.append(mid)
             ctx[mid] = max(ctx.get(mid, 0), size)
             for b in msg.get("content") or []:
                 if not isinstance(b, dict) or b.get("type") != "tool_use":
                     continue
                 inp = b.get("input") or {}
-                if arm is None and b.get("name") == "Bash" and runs_waiter(str(inp.get("command") or "")):
-                    arm = mid
+                reads_output[b.get("id")] = tuple(sorted(set(WAITER_OUTPUT.findall(json.dumps(inp))))) or None
+                cmd = str(inp.get("command") or "")
+                if b.get("name") == "Bash":
+                    if arm is None and runs_script(cmd, "chief-wait.sh"):
+                        arm = mid
+                    if runs_script(cmd, "chief.sh", "next"):
+                        next_mid = mid
+                    g = GO_SH.search(cmd) if runs_script(cmd, "go.sh") else None
+                    if g:
+                        go.setdefault(int(g.group(1)), t)
+                if b.get("name") == "SendMessage":
+                    g = GO_MSG.match(str(inp.get("message") or ""))
+                    if g:
+                        go.setdefault(int(g.group(1)), t)
                 if b.get("name") in ("Agent", "Task") and inp.get("subagent_type") in ("judge", "judge-ro"):
                     m["judge_dispatches"] += 1
                     if requests:
-                        waits.append((t - requests.pop(0)).total_seconds() / 60)
+                        asked, calls_then = requests.pop(0)
+                        waits.append((t - asked).total_seconds() / 60)
+                        preps.append(index[mid] - calls_then)
     fh.close()
-    if title != shift or first is None:
+    if first is None or title is None or (expect is not None and title != expect):
         return None
+    m["title"] = title
     m["hours"] = round((last - first).total_seconds() / 3600, 3)
-    m["started_at"] = first.isoformat().replace("+00:00", "Z")
+    m["started_at"] = iso(first)
+    m["ended_at"] = iso(last)
     m["ctx_start"] = ctx[arm] if arm is not None else None
     m["ctx_end"] = max(ctx.values()) if ctx else None
-    m["judge_wait_min"] = round(statistics.median(waits), 1) if waits else None
+    m["judge_wait_min"] = median_or_none(waits)
+    m["wakes_read"] = len(read_episodes & waiter_episodes)
+    unread = m["waiter"] > 0 and m["wakes_read"] == 0
+    m["wakes_by_kind"] = None if unread else dict(kinds)
+    m["go_owed"] = None if unread else m["go_owed"]
+    m["boot_calls"] = index[arm] + 1 if arm is not None else None
+    m["tail_calls"] = len(order) - 1 - index[next_mid] if next_mid is not None else None
+    m["ready_to_go_min"] = median_or_none(minutes(ready, go))
+    m["go_to_merge_min"] = median_or_none(minutes(go, merged))
+    m["judge_prep_calls"] = median_or_none(preps)
     return m
+
+
+def predecessor_tail_calls(prev_shift, own):
+    files = []
+    for f in glob.glob(os.path.join(config_dir, "projects", "*", "*.jsonl")):
+        try:
+            st = os.stat(f)
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            files.append((st.st_mtime, f))
+    needle = ('"customTitle":"%s"' % prev_shift).encode()
+    for _, f in sorted(files, reverse=True)[:400]:
+        if own and os.path.abspath(f) == os.path.abspath(own):
+            continue
+        try:
+            with open(f, "rb") as fh:
+                head = fh.read(65536)
+        except OSError:
+            continue
+        if needle not in head:
+            continue
+        try:
+            pm = measure(f, prev_shift)
+        except Exception:
+            pm = None
+        if pm is not None and pm["tail_calls"] is not None:
+            return pm["tail_calls"]
+    return None
 
 
 def refuse():
     print("chief-load-row: refusing %s, it is not a regular file" % path, file=sys.stderr)
     sys.exit(3)
 
+
+m = None
+if transcript:
+    try:
+        m = measure(transcript, None if backfill else shift)
+    except Exception:
+        m = None
+m = m or {}
+if backfill:
+    if not m:
+        print("chief-load-row: %s has no custom title or no timestamped turn, nothing appended" % transcript, file=sys.stderr)
+        sys.exit(1)
+    shift = m["title"]
 
 try:
     fd = os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
@@ -223,18 +444,20 @@ if any(r.get("shift") == shift for r in previous):
     print("chief-load-row: %s already has its row in %s, nothing appended" % (shift, path), file=sys.stderr)
     sys.exit(0)
 
-m = None
-if transcript:
-    try:
-        m = measure(transcript)
-    except Exception:
-        m = None
-m = m or {}
-
 workers_start = None
-for r in previous:
-    if r.get("next_shift") == shift and isinstance(r.get("workers_end"), int):
-        workers_start = r["workers_end"]
+prev_tail_calls = None
+if not backfill:
+    prev_shift = None
+    for r in previous:
+        if r.get("next_shift") == shift:
+            prev_shift = r.get("shift")
+            if isinstance(r.get("workers_end"), int):
+                workers_start = r["workers_end"]
+    if prev_shift:
+        try:
+            prev_tail_calls = predecessor_tail_calls(prev_shift, transcript)
+        except Exception:
+            prev_tail_calls = None
 ends = [x for x in (workers_start, workers_end) if x is not None]
 ctx_end = m.get("ctx_end")
 if not reason:
@@ -245,17 +468,17 @@ except OSError:
     load = None
 
 row = {
-    "schema": 1,
+    "schema": 2,
     "shift": shift,
-    "next_shift": next_shift,
+    "next_shift": None if backfill else next_shift,
     "started_at": m.get("started_at"),
-    "ended_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "ended_at": m.get("ended_at") if backfill else datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "hours": m.get("hours"),
     "workers_start": workers_start,
-    "workers_end": workers_end,
-    "workers_mean": sum(ends) / len(ends),
-    "workers_peak": max(ends),
-    "ctx_window": window,
+    "workers_end": None if backfill else workers_end,
+    "workers_mean": None if backfill else sum(ends) / len(ends),
+    "workers_peak": None if backfill else max(ends),
+    "ctx_window": None if backfill else window,
     "ctx_start": m.get("ctx_start"),
     "ctx_end": ctx_end,
     "wakes_waiter": m.get("waiter"),
@@ -267,13 +490,24 @@ row = {
     "judge_requests": m.get("judge_requests"),
     "judge_dispatches": m.get("judge_dispatches"),
     "judge_wait_min": m.get("judge_wait_min"),
-    "rulings": rulings,
-    "spans_unknown": spans_unknown,
+    "rulings": None if backfill else rulings,
+    "spans_unknown": None if backfill else spans_unknown,
     "hook_timeouts": m.get("hook_timeouts"),
-    "host_load": load,
-    "reason": reason,
+    "host_load": None if backfill else load,
+    "reason": None if backfill else reason,
     "transcript": "read" if m else "unavailable",
+    "wakes_by_kind": m.get("wakes_by_kind"),
+    "wakes_read": m.get("wakes_read"),
+    "boot_calls": m.get("boot_calls"),
+    "prev_tail_calls": prev_tail_calls,
+    "ready_to_go_min": m.get("ready_to_go_min"),
+    "go_to_merge_min": m.get("go_to_merge_min"),
+    "go_owed_lines": m.get("go_owed"),
+    "milestone_msgs": m.get("milestones"),
+    "judge_prep_calls": m.get("judge_prep_calls"),
 }
+if backfill:
+    row["backfill"] = True
 data = (json.dumps(row, separators=(",", ":")) + "\n").encode()
 if content and not content.endswith(b"\n"):
     data = b"\n" + data

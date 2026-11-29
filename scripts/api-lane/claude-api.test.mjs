@@ -490,8 +490,12 @@ test('a failed call alerts once and falls back; a failing fallback returns its o
 });
 
 const BUDGET_CAP = JSON.stringify({ type: 'result', is_error: true, subtype: 'error_max_budget_usd', result: 'budget' });
+const BRIDGES_TOP = mkdtempSync(join(tmpdir(), 'claude-api-bridges-'));
+const BRIDGES = join(BRIDGES_TOP, '.claude', 'worktrees', 'bridges');
+mkdirSync(BRIDGES, { recursive: true });
+process.on('exit', () => rmSync(BRIDGES_TOP, { recursive: true, force: true }));
 const chiefBridge = (f, names, ageSecs = 5) => {
-  const root = join(f.dir, 'bridge');
+  const root = mkdtempSync(join(BRIDGES, 'bridge-'));
   mkdirSync(join(root, 'consoles'), { recursive: true });
   for (const n of names) {
     writeFileSync(join(root, 'consoles', `${n}.md`), '');
