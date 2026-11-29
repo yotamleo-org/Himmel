@@ -7,6 +7,7 @@
 # The estate is unknowable: 321 local branches against 486 open tickets, and the
 # two obvious tools both LIE about squash merges. `git log main..B` and
 # `git cherry` each report a fully-landed branch as unlanded, because a squash
+# merge rewrites every patch-id.
 # Until a branch can be classified correctly, nothing can be pruned safely.
 #
 # ALGORITHM

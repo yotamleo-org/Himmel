@@ -1,6 +1,6 @@
 /**
- * Handwritten JSON-RPC client (no SDK object crosses a
- * major). The server runs as a non-owner session (no TELEGRAM_OWN_POLLER) with
+ * The telegram-himmel MCP server's stdio contract, through a handwritten JSON-RPC
+ * client (no SDK object crosses a major SDK version). The server runs as a non-owner session (no TELEGRAM_OWN_POLLER) with
  * a dummy token, an empty temp state dir and proxy env aimed at a closed port,
  * so nothing here can reach Telegram.
  */
