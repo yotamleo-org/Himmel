@@ -70,10 +70,6 @@ SANDBOX=$(cd -P "$SANDBOX" && pwd -P) || {
     echo "FATAL: cannot resolve $SANDBOX" >&2
     exit 1
 }
-SANDBOX_ON_DISK_ROOT=0
-if _dr=$(. "$(dirname "${BASH_SOURCE[0]}")/../lib/himmel-tmp.sh" && himmel_tmp_home_root); then
-    case "$SANDBOX" in "$_dr"/*) SANDBOX_ON_DISK_ROOT=1 ;; esac
-fi
 # Windows/Git-Bash: mktemp's /tmp/... is a compound MSYS mount (aliases into
 # AppData\Local\Temp), a different representation than the C:/... drive form
 # a real Windows-native caller (Claude Code's JSON) would send. The hook
@@ -4063,12 +4059,8 @@ case "$t3wt_msg" in
 esac
 assert_rc "9962 control: cp -r between two unrelated scratch directories with T3CODE_HOME set allows" 0 \
     "$(bash_rc_of "$WT2" "cp -r $SANDBOX/ctla/. $SANDBOX/ctlb/" HOME="$T3H" T3CODE_HOME="$T3TMP")"
-if [ "$SANDBOX_ON_DISK_ROOT" = 0 ]; then
-    assert_rc "9963 control: the scratch-copy exception still lets a settings.json reach an unrelated scratch dir" 0 \
-        "$(bash_rc_of "$WT2" "cp $PAY/userdata/settings.json $SANDBOX/ctlb/" HOME="$T3H" T3CODE_HOME="$T3TMP")"
-else
-    echo "SKIP 9963 (the scratch-copy exception accepts only the system temp dirs and this sandbox is on the disk temp root; the filed follow-up makes the guard accept the root's run.* and session.* dirs)"
-fi
+assert_rc "9963 control: the scratch-copy exception still lets a settings.json reach an unrelated scratch dir" 0 \
+    "$(bash_rc_of "$WT2" "cp $PAY/userdata/settings.json $SANDBOX/ctlb/" HOME="$T3H" T3CODE_HOME="$T3TMP")"
 
 T3GEN="$PRIMARY/scripts/t3/provider-instances.sh"
 assert_rc "9970 himmel-update.sh --only t3_providers by absolute path allows" 0 \
@@ -4411,12 +4403,8 @@ assert_rc "9256a3 python3 -I on a -claude- scratchpad script allows" 0 \
     "$(bash_rc_of "$WT2" "python3 -I $S9SP/x.py" HOME="$S9H")"
 assert_rc "9256a4 cd into a -claude- scratchpad and run git log allows" 0 \
     "$(bash_rc_of "$WT2" "cd $S9SP && git log -1" HOME="$S9H")"
-if [ "$SANDBOX_ON_DISK_ROOT" = 0 ]; then
-    assert_rc "9256b1 cp out of a transcript under ~/.claude/projects allows" 0 \
-        "$(bash_rc_of "$WT2" "cp $S9TR $S9SP/t.jsonl" HOME="$S9H")"
-else
-    echo "SKIP 9256b1 (the scratch-copy exception accepts only the system temp dirs and this sandbox is on the disk temp root; the filed follow-up makes the guard accept the root's run.* and session.* dirs)"
-fi
+assert_rc "9256b1 cp out of a transcript under ~/.claude/projects allows" 0 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $S9SP/t.jsonl" HOME="$S9H")"
 assert_rc "9256b2 grep of a transcript under ~/.claude/projects allows" 0 \
     "$(bash_rc_of "$WT2" "grep x $S9TR" HOME="$S9H")"
 assert_rc "9256b3 sed -n of a transcript under ~/.claude/projects allows" 0 \
@@ -4425,6 +4413,24 @@ assert_rc "9256b4 f= assignment then grep of a transcript allows" 0 \
     "$(bash_rc_of "$WT2" "f=$S9TR; grep x \"\$f\"" HOME="$S9H")"
 assert_rc "9256b5 cp into ~/.claude/projects from a scratchpad denies" 2 \
     "$(bash_rc_of "$WT2" "cp $S9SP/a.txt $S9H/.claude/projects/-home-u-Documents-github-himmel/" HOME="$S9H")"
+DR=$(. "$(dirname "${BASH_SOURCE[0]}")/../lib/himmel-tmp.sh" && himmel_tmp_home_root) || DR=''
+mkdir -p "$DR" 2>/dev/null || true
+DRRUN=$(mktemp -d "$DR/run.zzXXXXXX") || DRRUN="$DR/run.zz-missing" # prim-ok: the dir must sit under the passwd-home disk temp root, which TMPDIR does not choose
+DRSES=$(mktemp -d "$DR/session.zzXXXXXX") || DRSES="$DR/session.zz-missing" # prim-ok: as above
+DRSIB=$(mktemp -d "$DR/zzXXXXXX") || DRSIB="$DR/zz-missing" # prim-ok: as above
+assert_rc "11773a cp out of a transcript into a run.* dir of the disk temp root allows" 0 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRRUN/t.jsonl" HOME="$S9H")"
+assert_rc "11773b cp out of a transcript into a session.* dir of the disk temp root allows" 0 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRSES/t.jsonl" HOME="$S9H")"
+assert_rc "11773c cp out of a transcript into a sibling dir of the disk temp root denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRSIB/t.jsonl" HOME="$S9H")"
+assert_rc "11773d cp out of a transcript onto the disk temp root itself denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DR/" HOME="$S9H")"
+assert_rc "11773e cp out of a transcript into a .claude path under a run.* dir denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $S9TR $DRRUN/.claude/t.jsonl" HOME="$S9H")"
+assert_rc "11773f cp from a run.* dir onto the live settings.json denies" 2 \
+    "$(bash_rc_of "$WT2" "cp $DRRUN/t.jsonl $S9SET" HOME="$S9H")"
+rmdir "$DRRUN" "$DRSES" "$DRSIB" 2>/dev/null || true
 assert_rc "9256b6 cp of a transcript onto the ~/.claude directory itself denies" 2 \
     "$(bash_rc_of "$WT2" "cp $S9TR $S9H/.claude" HOME="$S9H")"
 assert_rc "9256b7 mv of a transcript out of ~/.claude/projects denies" 2 \

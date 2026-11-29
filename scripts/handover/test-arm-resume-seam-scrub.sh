@@ -21,13 +21,15 @@ ARM="$SCRIPT_DIR/arm-resume.sh"
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/arm-resume-seam-scrub.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
+mkdir "$TMP/session.suite" || exit 1
+export HIMMEL_TMP_ROOT="$TMP" TMPDIR="$TMP/session.suite"
 . "$SCRIPT_DIR/../lib/fleet-slots-shield.sh"
 fleet_slots_shield "$TMP" || exit 1
 export ARM_RESUME_LOG_DIR="$TMP/arm-logs"
 export CADENCE_USAGE_CACHE="$TMP/bank-cache.json" CLAUDE_USAGE_CACHE="$TMP/bank-cache.json"
 export SKILL_TELEMETRY_DIR="$TMP/telemetry"
 export WORKSPACE_TRUST_CONFIG="$TMP/claude-trust.json"
-export HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl"
+export HIMMEL_FLOW_RUNS_LEDGER="$TMPDIR/flow-runs.jsonl"
 unset HIMMEL_HEADROOM_PROXY HEADROOM_BIN ARMAUTOMERGE 2>/dev/null || true
 mkdir -p "$TMP/dotenv-empty"
 export ARM_RESUME_DOTENV_ROOT="$TMP/dotenv-empty"
@@ -238,7 +240,7 @@ fi
 B_RUN=$(dry_body 1 runner)
 mkdir -p "$TMP/arm-logs"
 env -i PATH="$STUB_BIN:$SCHED_STUB:/usr/bin:/bin" HOME="$TMP" CLAUDE_REC="$TMP/rec-runner" WATCH=HIMMEL_BRIDGE_SESSION \
-    ARM_RESUME_LOG_DIR="$TMP/arm-logs" HIMMEL_FLOW_RUNS_LEDGER="$TMP/flow-runs.jsonl" sh -c "$B_RUN" </dev/null >/dev/null 2>&1
+    ARM_RESUME_LOG_DIR="$TMP/arm-logs" HIMMEL_FLOW_RUNS_LEDGER="$HIMMEL_FLOW_RUNS_LEDGER" sh -c "$B_RUN" </dev/null >/dev/null 2>&1
 assert_eq "T18 the stub claude run from the crontab runner sees the marker" "HIMMEL_BRIDGE_SESSION=set" "$(cat "$TMP/rec-runner" 2>/dev/null)"
 
 maint_run() {
