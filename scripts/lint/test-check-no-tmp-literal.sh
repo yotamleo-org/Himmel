@@ -92,6 +92,8 @@ mkrepo; printf 'PATH=/usr/bin://tmp/bin\n' >> "$R/scripts/old.sh"; check; want "
 mkrepo; printf 'PATH=/opt/git://tmp/bin\n' >> "$R/scripts/old.sh"; check; want "a scheme-like name inside a path list refused" 1
 mkrepo; printf 'PATH=bin://tmp/bin\n' >> "$R/scripts/old.sh"; check; want "an unknown scheme-like name before a doubled slash refused" 1
 mkrepo; printf 'u=file:///tmp/cache\n' >> "$R/scripts/old.sh"; check; want "a file URL into /tmp refused" 1
+mkrepo; printf 'PATH=git://tmp/bin\n' >> "$R/scripts/old.sh"; check; want "a doubled slash after any scheme-like name refused" 1
+mkrepo; printf 'u=https://dev/shm/x\n' >> "$R/scripts/old.sh"; check; want "a URL whose host is named dev is refused too: an allow row is its route" 1
 
 echo "== 4. only added lines are judged =="
 mkrepo; printf 'another plain line\n' >> "$R/scripts/old.sh"; check; want "a line next to an old /tmp line passes" 0
@@ -115,9 +117,6 @@ mkrepo
     printf 'e=/tmp-reap\n'
     printf 'f="$root"/x/tmp/y\n'
     printf 'g=${d}/tmp\n'
-    printf 'h=https://dev/shm/x\n'
-    printf 'i=HTTPS://tmp.example/path\n'
-    printf 'j=s3://tmp/key\n'
 } >> "$R/scripts/old.sh"
 check; want "near misses pass" 0
 

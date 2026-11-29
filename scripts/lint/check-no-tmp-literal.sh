@@ -19,7 +19,6 @@ set -uo pipefail
 export LC_ALL=C
 
 PATH_RE='(^|[^A-Za-z0-9_./})])(/tmp|/var/tmp|/dev/shm)([^A-Za-z0-9_-]|$)'
-URL_RE='(^|[^A-Za-z0-9_./-])([Hh][Tt][Tt][Pp][Ss]?|[Ff][Tt][Pp]|[Ss][Ss][Hh]|[Gg][Ii][Tt]|[Ww][Ss][Ss]?|[Ss]3):///*'
 
 usage() { echo "usage: check-no-tmp-literal.sh --range <base> [--tip <ref>]" >&2; exit 2; }
 die() { echo "check-no-tmp-literal: $1, cannot evaluate" >&2; exit 2; }
@@ -57,7 +56,7 @@ esac
 
 git -c core.quotePath=false diff "$base" "$tip" --src-prefix=a/ --dst-prefix=b/ -U0 --text --no-color --no-ext-diff --diff-filter=ACMRT -- scripts > "$W/diff" || die "git diff failed"
 
-awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" -v urlre="$URL_RE" '
+awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" '
     BEGIN {
         while ((r = getline row < allowfile) > 0) {
             if (row ~ /^[ \t]*(#|$)/) continue
@@ -81,7 +80,7 @@ awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" -v urlre="$URL_RE" '
             add--
             if (path != "" && path !~ /\.md$/) {
                 t = substr($0, 2)
-                flat = t; gsub(urlre, "U:", flat); gsub(/\/\/+/, "/", flat)
+                flat = t; gsub(/\/\/+/, "/", flat)
                 if (flat ~ pathre && !allowed(path, t)) { s = t; sub(/^[ \t]+/, "", s); printf "%s:%d: literal tmp path: %s\n", path, ln, s; bad = 1 }
             }
             ln++
