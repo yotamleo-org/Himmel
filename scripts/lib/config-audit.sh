@@ -17,7 +17,9 @@
 #                                                    copy, keeping the manifest sha256 and digest true;
 #                                                    names only (migrate-env.sh, after a keyring move)
 #   config-audit.sh restore <id> [--script NAME]     put a backup's set back (audited, backed up)
-#   config-audit.sh watch                            alert on a deleted, truncated or key-losing file;
+#   config-audit.sh watch                            alert on a deleted, truncated or key-losing file, once a
+#                                                    re-read 2 s later agrees on the same loss (a read during
+#                                                    a writer's replace alerts nothing);
 #                                                    on a healthy read keep a value backup of the config files;
 #                                                    a key whose value now sits under a new name is a rename:
 #                                                    one information line on stderr, no alert
@@ -89,6 +91,7 @@
 #
 # Seams (tests): HIMMEL_CONFIG_DIR (the station dir), HIMMEL_CONFIG_AUDIT_DIR,
 # HIMMEL_CONFIG_AUDIT_ENV_FILE (the .env of the set), HIMMEL_CONFIG_BACKUPS_KEEP,
+# HIMMEL_CONFIG_AUDIT_REREAD_MS (the wait before the re-read; default 2000),
 # HIMMEL_CONFIG_ALERT_CMD (replaces both alert sinks; called as `$CMD <text>`),
 # BRIDGE_ROOT, TELEGRAM_ACCESS_PATH. Under HIMMEL_TEST_FIXTURE=1 the default
 # sinks refuse unless BRIDGE_ROOT names a sandbox.
@@ -525,6 +528,13 @@ function watch(readOnly) {
   let was = null;
   try { was = fs.readFileSync(path.join(STATE, "alerted"), "utf8").trim(); } catch {}
   if (was === fp) return [];
+  // A writer that replaces the file (truncate, then rewrite) can sit between this read and
+  // the first one: re-read once after a short delay and alert only when both reads agree.
+  // A disagreement alerts nothing and moves nothing; the next pass reads again.
+  const REREAD_MS = Math.max(0, parseInt(E.HIMMEL_CONFIG_AUDIT_REREAD_MS || "2000", 10) || 0);
+  if (REREAD_MS) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, REREAD_MS);
+  const sig = (l) => JSON.stringify(l.map((p) => [p.file, p.kind, p.lost]));
+  if (sig(problems(snap, snapshot()).filter(isLoss)) !== sig(ps)) return [];
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });
   console.log("ALERT\t" + fp + "\t" + text);
   return ps;
