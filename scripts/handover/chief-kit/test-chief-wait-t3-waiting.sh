@@ -12,7 +12,7 @@ check() {
     if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2' got '$3')"; fi
 }
 
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/chief-wait-t3-waiting.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
+WORK="$(mktemp -d "${TMPDIR:-.}/chief-wait-t3-waiting.XXXXXX")" || { echo "mktemp -d failed" >&2; exit 1; }
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$WORK"' EXIT
 
 STUB="$WORK/stub"
