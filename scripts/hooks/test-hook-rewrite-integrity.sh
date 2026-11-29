@@ -186,10 +186,15 @@ if [ "$(tail -n 1 "$BYPASS_AUDIT" 2>/dev/null | jq -r '.via // "none"')" = "laun
 else
   bad "audit row via: expected launching-shell, got $(tail -n 1 "$BYPASS_AUDIT" 2>/dev/null)"
 fi
-if [ "$(upkeep_count)" = "1" ] && [ "$(tail -n 1 "$UPKEEP_LOG" | jq -c 'del(.ts)')" = '{"source":"maintainer-use","class":"hook-edit","reason":"pinned-hook","outcome":"honoured","via":"launching-shell"}' ]; then
+if [ "$(upkeep_count)" = "1" ] && [ "$(tail -n 1 "$UPKEEP_LOG" | jq -c 'del(.ts, .host)')" = '{"v":1,"source":"maintainer-use","kind":"hook-bypass","class":"hook-edit","reason":"pinned-hook","outcome":"honoured","via":"launching-shell"}' ]; then
   ok "the honoured bypass writes one upkeep row (source, class, reason, outcome, via)"
 else
   bad "upkeep row: expected 1 row of the fixed shape, got $(upkeep_count): $(cat "$UPKEEP_LOG" 2>/dev/null)"
+fi
+if [ "$(tail -n 1 "$UPKEEP_LOG" | jq -r '(.host | type == "string" and length > 0) and (.ts | type == "string")')" = "true" ]; then
+  ok "the upkeep row carries the registry envelope's host and ts"
+else
+  bad "upkeep row lacks a host or ts: $(tail -n 1 "$UPKEEP_LOG")"
 fi
 cp "$BYPASS_AUDIT" "$T/audit.one"
 (cd "$WT" && printf '%s' "$PAYLOAD" | CLAUDE_PROJECT_DIR="$WT" HIMMEL_HOOK_INTEGRITY_DIR="$OUT_DIR" HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HIMMEL_MAINTAINER_ACTION=hook-edit \

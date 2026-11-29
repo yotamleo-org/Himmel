@@ -222,14 +222,15 @@ bypass_honoured() {
     return 0
 }
 bypass_upkeep() {
-    local via="$1" hook_file="$2" err="" rc=0 reason f row
+    local via="$1" hook_file="$2" err="" rc=0 reason f row host
     [ -n "${HOME:-}" ] || return 0
     err=$(printf '%s' "$input" | env -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK timeout "$bypass_secs" bash "$hook_file" 2>&1 >/dev/null) || rc=$?
     [ "$rc" = 2 ] || return 0
     case "$err" in *"repoint origin"*) reason=anchor ;; *) reason=pin-dir ;; esac
     f="$HOME/.himmel/state/upkeep-requests.jsonl"
-    row=$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" --arg reason "$reason" --arg via "$via" \
-        '{ts: $ts, source: "maintainer-use", class: "hook-edit", reason: $reason, outcome: "honoured", via: $via}' 2>/dev/null) || return 0
+    host=$(uname -n) || host=unknown
+    row=$(jq -cn --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" --arg host "$host" --arg reason "$reason" --arg via "$via" \
+        '{v: 1, ts: $ts, host: $host, source: "maintainer-use", kind: "hook-bypass", class: "hook-edit", reason: $reason, outcome: "honoured", via: $via}' 2>/dev/null) || return 0
     # shellcheck disable=SC2016  # $1 and $2 are the child shell's own arguments
     ( umask 077; mkdir -p "${f%/*}" && [ ! -L "$f" ] && { [ ! -e "$f" ] || [ -f "$f" ]; } && timeout "$bypass_secs" bash -c 'printf "%s\n" "$1" >> "$2"' _ "$row" "$f" ) 2>/dev/null || true
     return 0

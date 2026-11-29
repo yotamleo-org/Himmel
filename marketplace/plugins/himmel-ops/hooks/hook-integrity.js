@@ -1064,7 +1064,7 @@ function appendUpkeepRow(via) {
     try {
       if (!fs.fstatSync(fd).isFile()) return;
       fs.writeSync(fd, `${JSON.stringify({
-        ts: new Date().toISOString(), source: 'maintainer-use', class: 'hook-edit', reason: 'pinned-hook', outcome: 'honoured', via,
+        v: 1, ts: new Date().toISOString(), host: os.hostname(), source: 'maintainer-use', kind: 'hook-bypass', class: 'hook-edit', reason: 'pinned-hook', outcome: 'honoured', via,
       })}\n`);
     } finally {
       fs.closeSync(fd);
