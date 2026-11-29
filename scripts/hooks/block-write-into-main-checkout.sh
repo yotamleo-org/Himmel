@@ -4790,12 +4790,12 @@ _bwimc_is_shc_cflag() {
 }
 
 _bwimc_ib_note_quote() {
-    local v=$1
+    local v=$1 LC_ALL=C
     case "$v" in
         \'*\'|\"*\") v=${v#?}; v=${v%?} ;;
     esac
     case "$v" in
-        *[\'\"]*) _bwimc_ib_q=1 ;;
+        *[!A-Za-z0-9_./=:%+@,\ -]*) _bwimc_ib_q=1 ;;
     esac
 }
 
