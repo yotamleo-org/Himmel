@@ -130,9 +130,6 @@ fi
 if [ -n "${PROBE_LEDGER:-}" ]; then
     if grep -qF '"kind":"preflight"' "$PROBE_LEDGER" 2>/dev/null; then echo yes; else echo no; fi > "$PROBE_OUT"
 fi
-# STUB_ROWS "<model>:<status>[:<reason>] ...": avail rows written through the real
-# ledger-append.sh at this call's --branch and --head (so its dedupe is real), each with
-# the panel-availability line the real panel prints, unless STUB_QUIET is set.
 if [ -n "${STUB_ROWS:-}" ]; then
     _sb="" _sh="" _p=""
     for _a in "$@"; do

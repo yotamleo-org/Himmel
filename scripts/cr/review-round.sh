@@ -1045,8 +1045,6 @@ try {
   if (mode === "before") {
     const [out, head, pid, time, ledger, ...rest] = a;
     const s = { head, pid, time, continued: "0", id: crypto.randomBytes(16).toString("hex"), ledger: "", answer: null, files: [] };
-    // Where this attempt begins in the ledger: its byte length and whole-prefix sha256.
-    // An unreadable ledger leaves the key out, so the round can never be given back.
     let lb = null;
     try { lb = fs.readFileSync(ledger); } catch (err) { if (err.code === "ENOENT") lb = Buffer.alloc(0); }
     if (lb) s.ledger = lb.length + " " + crypto.createHash("sha256").update(lb).digest("hex");
@@ -1069,7 +1067,6 @@ try {
     const spent = r && r.af !== "-" && r.af !== r.b ? "1" : "0";
     process.stdout.write([s.head, s.pid, s.time, s.continued, s.answer === null ? "0" : "1", s.answer || "", s.id, s.ledger, spent].join("\n") + "\n");
   } else if (mode === "bytes") {
-    // bytes <snap> <name> <b|af>: the before or after bytes of one file; exit 4 when absent.
     const [snap, n, which] = a;
     const f = parse(snap).files.find((x) => x.n === n);
     if (!f || (which !== "b" && which !== "af")) process.exit(3);
@@ -1078,7 +1075,6 @@ try {
     if (v[0] !== "=") process.exit(3);
     process.stdout.write(Buffer.from(v.slice(1), "base64"));
   } else if (mode === "check-resume") {
-    // check-resume <snap> <T> <list>: every file at its after or before bytes, or .head at T.
     const [snap, t, ...rest] = a;
     const s = parse(snap), m = list(rest);
     const tb = t ? "=" + Buffer.from(t + "\n").toString("base64") : "absent";
@@ -1089,7 +1085,6 @@ try {
     }
     process.stdout.write(ok ? "ok" : "moved");
   } else if (mode === "refund") {
-    // refund <snap> <T> <list>: every file back to its before bytes, .head to T (or removed).
     const [snap, t, ...rest] = a;
     const s = parse(snap), m = list(rest);
     const tb = t ? "=" + Buffer.from(t + "\n").toString("base64") : "absent";
@@ -1189,8 +1184,6 @@ let buf, lines = [];
 try { buf = fs.readFileSync(e.LEDGER); } catch (err) { if (err.code !== "ENOENT") process.exit(2); buf = Buffer.alloc(0); }
 try { lines = fs.readFileSync(e.OUTAGE, "utf8").split("\n").filter(Boolean).map((l) => l.split(" ")); } catch (err) { if (err.code !== "ENOENT") process.exit(2); }
 const L0 = buf.length, K = Number(e.K);
-// A provider or transport failure (failure-classify.sh and critic-panel.sh produce
-// them); every other reason, a new one included, never gives a round back.
 const FAIL = new Set(["timeout", "quota-5h", "quota-long", "rate-limit", "auth", "http-4xx", "http-5xx", "upstream-error",
   "hermes-gateway-down", "empty-response", "malformed-output", "panel-deadline", "record-failed"]);
 const failing = (r) => FAIL.has(r) || /^generic-rc-[0-9]+$/.test(r);
@@ -1202,7 +1195,6 @@ const ev = new Set(String(e.EVIDENCE || "").split("\n").filter((x) => {
   const i = x.indexOf(":"); return i > 0 && critic(x.slice(0, i)) && failing(x.slice(i + 1)); }));
 const offset = /^[0-9]+$/.test(e.OFFSET || "") ? Number(e.OFFSET) : -1;
 let answered = 0, fresh = 0, E = 0, done = -1;
-// Only a line holding the branch name can be a row of the branch.
 const needle = Buffer.from(e.BRANCH);
 for (let i = buf.indexOf(needle); i >= 0; i = buf.indexOf(needle, i + 1)) {
   const s = buf.lastIndexOf(0x0a, i) + 1;
