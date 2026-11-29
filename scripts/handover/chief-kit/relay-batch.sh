@@ -439,8 +439,8 @@ if [ -f "$manifest" ]; then
 fi
 t3w_budget="${RELAY_BATCH_T3_BUDGET:-55}"; case "$t3w_budget" in ''|*[!0-9]*) t3w_budget=55 ;; esac
 t3w_cap="${RELAY_BATCH_T3_TIMEOUT:-15}"; case "$t3w_cap" in ''|*[!0-9]*) t3w_cap=15 ;; esac
-t3w_t=$(( t3w_budget - SECONDS ))
-[ "$t3w_t" -le "$t3w_cap" ] || t3w_t="$t3w_cap"
+t3w_t=$(( 10#$t3w_budget - SECONDS ))
+[ "$t3w_t" -le "$((10#$t3w_cap))" ] || t3w_t="$((10#$t3w_cap))"
 t3w_out=""; t3w_rc=124
 if [ "$t3w_t" -ge 2 ]; then
     t3w_out="$(timeout -k 2 "$t3w_t" bash "${RELAY_BATCH_T3_WAITING:-$HERE/../../t3/waiting-threads.sh}" --doc "$doc" </dev/null 2>/dev/null)"; t3w_rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the helper's exit code is read below, stderr carries no list text by design
