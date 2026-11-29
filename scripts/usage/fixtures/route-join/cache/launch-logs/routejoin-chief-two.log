@@ -1,0 +1,1 @@
+headed-arm-worker: profile=chief lane=native model=sonnet role=chief session=routejoin-chief-two session_id=88888888-8888-4888-8888-888888888888 launched=2026-11-04T09:29:00Z route_id=aaaaaaaaaaaa asked_effort=low
