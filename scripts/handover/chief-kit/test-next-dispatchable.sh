@@ -5973,6 +5973,76 @@ r44="$(s44 --why --top 100 --workers-dir "$WORK/st10944/workers" --workers-from 
 has "10944 N9: a basename in a merged PR's Remaining: text does not replace the ticket's scope" "$(printf '%s\n' "$r44" | grep -F "# scope $KP-4415 ")" "Writes: line: scripts/lib/rem44.sh"
 has "10944 N10: a basename in an owed next step is not read as its file" "$(note44 4416 "$r44")" "$KP-4416"
 
+S43="$WORK/git11430"; mkdir -p "$S43/scripts/lib" "$S43/scripts/ci"
+for f in lib/c2-cited.sh lib/c4-cited.sh lib/k1.sh lib/j1-b.sh ci/ci-trust-paths.txt; do : > "$S43/scripts/$f"; done
+git -C "$S43" init -q -b main && git -C "$S43" add -A && git -C "$S43" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m "init" \
+    || fail "11430: could not build the fixture tree"
+M43="$WORK/m11430/HIMMEL"; mkdir -p "$M43"
+printf 'v1.0.1\tfalse\t\n' > "$WORK/m11430/HIMMEL.versions.tsv"
+M="$M43"
+t43() { mk "$KP-$1" "To Do" Medium '[]' '["v1.0.1"]' '[]' "scope row $1" "$2"; }
+t43 4301 $'Edit scripts/lib/c1-own.sh.\nFollow-up of HIMMEL-1 (PR 5 carries scripts/lib/c1-cited.sh).'
+t43 4302 $'Edit scripts/lib/c2-own.sh.\nFollow-up of HIMMEL-1 (PR 5 carries c2-cited.sh).'
+t43 4303 'Files: scripts/lib/c3-own.sh; scripts/lib/c3-cited.sh reads the marker (no change expected there).'
+t43 4304 $'Files: gen-briefs and its suite; c4-cited.sh reads the marker (no change expected there).\nThe field that writes the marker c4-cited.sh reads.'
+t43 4305 'Edit scripts/lib/c5-own.sh. Trust path: scripts/lib/c5-own.sh is in scripts/ci/ci-trust-paths.txt, so this needs a trust judge.'
+t43 4306 'Edit scripts/lib/c6-own.sh. It is in ci-trust-paths.txt, so this needs a trust judge.'
+t43 4307 'Follow-up of HIMMEL-1 (PR 5 carries scripts/lib/c7.sh).'
+t43 4308 'Follow-up of HIMMEL-1, which was chief-run (PR 5 carries scripts/lib/c7b.sh).'
+t43 4309 $'Files: scripts/lib/c8-cited.sh (no change expected).\nEdit scripts/lib/c8-prose.sh.'
+t43 4310 $'Files: scripts/lib/c8b-a.sh\nWrites: scripts/lib/c8b-b.sh (no change expected)'
+t43 4311 $'Writes: specs/designs/x.md (a follow-up of HIMMEL-1).\nEdit scripts/lib/c8c.sh.'
+t43 4312 $'Make k1.sh install it.\n1. scripts/lib/k1.sh: install the exporter.\n- run k1.sh install'
+t43 4313 'Design-only ticket, no code. Writes: the state repo bucket specs/designs/x.md only. Read-only inputs: scripts/lib/j1-a.sh (read through gh; never clone), j1-b.sh. Suites: none.'
+t43 4314 'Design-only ticket, no code. Writes: the state repo bucket specs/designs/HIMMEL-<this>-x.md only. Read-only inputs: scripts/lib/j1-a.sh (read through gh; never clone), j1-b.sh. Suites: none.'
+t43 4315 'Writes: scripts/lib/j2-own.sh. Read-only inputs: scripts/lib/j2-in.sh.'
+t43 4316 'Follow-up of HIMMEL-1: fix scripts/lib/c1c.sh.'
+t43 4317 'scripts/lib/c3c.sh: no change to the API; refactor the parser in scripts/lib/c3c.sh.'
+t43 4318 'Follow-up of HIMMEL-1 (PR 5 carries scripts/lib/c9-old.sh) Files: scripts/lib/c9-own.sh'
+t43 4319 $'Edit scripts/lib/c10-own.sh.\nFollow-up to HIMMEL-1 (PR 5 carries scripts/lib/c10.sh). It still fails on a joined line.'
+t43 4320 $'Read-only inputs:\n- scripts/lib/c11.sh'
+t43 4321 'Writes: scripts/lib/jc.sh. Suites: scripts/lib/test-jc.sh.'
+t43 4322 'Run scripts/lib/g3-core.sh twice; scripts/lib/g3-other.sh needs no change.'
+t43 4323 $'- scripts/lib/k3.sh:12 -- the registry\n- run scripts/lib/k3.sh'
+t43 4325 'scripts/lib/c13.sh specifies the "aborted - no changes made" check and repeats it.'
+t43 4324 'Writes: scripts/lib/c12-a.sh scripts/lib/c12-b.sh Follow-up of HIMMEL-11798 (PR 6371). Trust path: needs a trust-reviewed GO.'
+M="$WORK/jira-mirror/HIMMEL"
+s43() { NEXT_DISPATCH_GIT_DIR="$S43" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$M43" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" "$@" 2>/dev/null; }
+w43() { s43 --why-ticket "$KP-$1"; }
+sc43() { w43 "$1" | grep -F "# scope $KP-$1 "; }
+has "11430 C1: a path a follow-up line only cites is no write" "$(sc43 4301)" "# scope $KP-4301 description: scripts/lib/c1-own.sh reads=-"
+has "11430 C2: a bare name a follow-up line only cites is no write" "$(sc43 4302)" "# scope $KP-4302 description: scripts/lib/c2-own.sh reads=-"
+has "11430 C3: a Files: value's no-change clause is no write" "$(sc43 4303)" "# scope $KP-4303 Files: line: scripts/lib/c3-own.sh reads=-"
+has "11430 C4: a Files: line that only cites leaves the ticket no-scope" "$(w43 4304)" "GATE $KP-4304 no-scope:"
+has "11430 C5: a path named as a trust-list reason is no write" "$(sc43 4305)" "# scope $KP-4305 description: scripts/lib/c5-own.sh reads=-"
+has "11430 C6: a trust-list file by bare name is no write" "$(sc43 4306)" "# scope $KP-4306 description: scripts/lib/c6-own.sh reads=-"
+has "11430 C7: a ticket that only cites prior work is no-scope" "$(w43 4307)" "GATE $KP-4307 no-scope:"
+has "11430 C7b: a no-write phrase inside the cite does not make it a no-write ticket" "$(w43 4308)" "GATE $KP-4308 no-scope:"
+has "11430 C8: a wholly cited Files: line never falls through to a prose path" "$(w43 4309)" "GATE $KP-4309 no-scope:"
+lacks "11430 C8: and no prose path is its file" "$(sc43 4309)" "c8-prose.sh"
+has "11430 C8b: one wholly cited marker line voids no other marker line" "$(sc43 4310)" "# scope $KP-4310 Files: line: scripts/lib/c8b-a.sh reads=-"
+has "11430 C8c: a state-repo verdict lost inside a cite leaves it no-scope" "$(w43 4311)" "GATE $KP-4311 no-scope:"
+lacks "11430 C8c: and no prose path is its file" "$(sc43 4311)" "c8c.sh"
+has "11430 K1: a file a step is headed by is a write, so a later run line does not make it a read" "$(sc43 4312)" "# scope $KP-4312 description: scripts/lib/k1.sh reads=-"
+has "11430 K3: a list item that points at path:line is no headed step, so a run line keeps the path a read" "$(sc43 4323)" "# scope $KP-4323 description: - reads=scripts/lib/k3.sh"
+has "11430 C13: a quoted 'no changes made' is no no-change remark, so the file named beside it stays held" "$(sc43 4325)" "# scope $KP-4325 description: scripts/lib/c13.sh reads=-"
+has "11430 C12:a follow-up cue after the paths of a Writes: value cites only what follows it" "$(sc43 4324)" "# scope $KP-4324 Writes: line: scripts/lib/c12-a.sh,scripts/lib/c12-b.sh reads=-"
+has "11430 J1: a joined Writes: line takes no read-only input as a write" "$(sc43 4313)" "# scope $KP-4313 Writes: line (state repo): - reads=-"
+has "11430 J1b: and a state-repo value with a name in it is a no-write Writes: line" "$(sc43 4314)" "# scope $KP-4314 Writes: line: - reads=-"
+has "11430 J2: a read-only clause after a Writes: path is no write" "$(sc43 4315)" "# scope $KP-4315 Writes: line: scripts/lib/j2-own.sh reads=-"
+has "11430 C1.ctl: an edit word beside the cue keeps the file" "$(sc43 4316)" "# scope $KP-4316 description: scripts/lib/c1c.sh reads=-"
+has "11430 C3.ctl: a no-change remark does not drop a file the next clause edits" "$(sc43 4317)" "# scope $KP-4317 description: scripts/lib/c3c.sh reads=-"
+has "11430 C9: a Files: marker after a follow-up cue keeps its value" "$(sc43 4318)" "# scope $KP-4318 Files: line: scripts/lib/c9-own.sh reads=-"
+has "11430 C10: an edit word in the clause after the cue keeps the cited file" "$(sc43 4319)" "# scope $KP-4319 description: scripts/lib/c10-own.sh,scripts/lib/c10.sh reads=-"
+has "11430 C11: a label alone on its line cites nothing on the next line" "$(sc43 4320)" "# scope $KP-4320 description: scripts/lib/c11.sh reads=-"
+has "11430 J1.ctl: a Suites: path after a Writes: path stays a write" "$(sc43 4321)" "# scope $KP-4321 Writes: line: scripts/lib/jc.sh,scripts/lib/test-jc.sh reads=-"
+g43() { : > "$CG/calls.log"; NEXT_DISPATCH_JIRA_CLI="$WORK/cg-stub/index.js" HIMMEL_CORE_CHECK_BATCH=off s43 --why-ticket "$KP-$1" >/dev/null; grep -F 'release core-check --paths' "$CG/calls.log"; }
+g1="$(g43 4301)"
+has "11430 G1: the core gate still gets the cited path" "$g1" "scripts/lib/c1-cited.sh"
+has "11430 G1: and the file the ticket edits" "$g1" "scripts/lib/c1-own.sh"
+has "11430 G2: a ticket that only cites still sends its cited path to the core gate" "$(g43 4307)" "scripts/lib/c7.sh"
+has "11430 G3: a path a blanked clause turned into a read still reaches the core gate" "$(g43 4322)" "scripts/lib/g3-core.sh"
+
 # a before/after compare of the live register fails when a real worker writes during the run. Every row this
 # suite writes names a doc or repo under $WORK, a path unique to this run: none may appear in the real register.
 real_hits="$(grep -rlF "$WORK" "$REAL_HOME/.himmel/state/holds" 2>/dev/null | grep -c . || true)"

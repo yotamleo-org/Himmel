@@ -94,6 +94,10 @@
 # after any space; a `Writes:` line naming only a specs/ path is a state-repo write), else the description's paths, comments left
 # out. A path is a repo path under a known root, or, outside `Remaining:` and owed-step text, a file name or partial path that
 # ends exactly one path on main.
+# A path a text only cites holds nothing: a clause of prior work (`Follow-up of`, `PR 5 carries`, `Prior art:`), a `no change`
+# remark, a `Read-only inputs:` clause or a trust-list reason (`is in ci-trust-paths.txt`), unless an edit or defect word sits in it or the
+# clause after it. The core gate still gets the paths the old reading held (core_paths), so a ticket that only cites a core file stays gated.
+# A list item headed by a path (`1. scripts/x.sh: install ...`) writes that path, so a later `run x.sh` line does not make it a read.
 # A path a text only runs (`run`, `bash <path>`) holds nothing, unless a line naming it edits it or reports it broken. A ticket with no path and no such statement prints `NEEDS-CHIEF-NOTE <KEY>: no readable scope` and
 # is not listed; those rows stop at --top, best ranked first, and --why prints them all. --why also prints `# scope <KEY> <source>: <paths> reads=<paths>`
 # and `(from <source>)` on an `# overlap` line. A ticket whose next step is stated to write nothing (a `Writes:` line with no path and
@@ -510,8 +514,78 @@ try:
 except Exception as e:
     load_failure('pr_remainder.py unreadable (%s)' % e)
 
-def split_reads(text, names=True):
-    # (paths it writes, paths it only runs)
+# A clause that only cites a path (prior work, "no change", a trust-list reason) holds nothing. The cue lists are closed:
+# a later ticket extends them with replay evidence.
+CITE_PRIOR_RE = re.compile(r'\bfollow-up (?:of|to)\b|\bsplit from\b|\bsee also\b|\bPR\s*#?\d+\s+(?:carries|carried|ships|shipped|added|landed|merged)\b', re.I)
+CITE_PHRASE_RE = re.compile(r'\bno (?:change|edit)s?(?=\s+(?:expected|needed|required|to|in|is|are|there|here|for)\b|\s*[).;,:]|\s*$)|\bnot (?:be )?(?:changed|edited|touched)\b|\bnot in scope\b|\bout of scope\b|' + CITE_PRIOR_RE.pattern, re.I)
+CITE_LABEL_RE = re.compile(r'^[\s>*]*(?:(?:[-*+]|\d+[.)])[ \t]+)?[\s>*]*(?:read-only(?: inputs?)?|reads|prior art(?:\s*\([^)\n]*\))?|prior work|related|exemplar|out of scope)\s*\**\s*:', re.I)
+CITE_LABEL_HINT_RE = re.compile(r'read-only|\breads\b|prior (?:art|work)|\brelated\b|exemplar', re.I)  # a cheap test before clauses are cut
+CITE_PRIOR_LABEL_RE = re.compile(r'prior|related|exemplar', re.I)
+TRUST_IN_RE = re.compile(r'\b(?:is|are)\s+(?:(?:listed|named)\s+)?in\s+((?:[\w.+@-]+/)*(?:ci-trust-paths-core\.txt|ci-trust-paths\.txt|core-paths\.txt))(?![\w/-])', re.I)
+CITE_POINTS_AT_CODE_RE = re.compile(r'\bfindings?\b|[\w./-]+\.\w+:\d+')
+
+def clauses(line):
+    # (start, end) of each clause: cut at `;`, or at `.`, `!`, `?` before whitespace or the line end, outside parentheses
+    out, start, depth = [], 0, 0
+    for n, ch in enumerate(line):
+        if ch == '(':
+            depth += 1
+        elif ch == ')':
+            depth = max(0, depth - 1)
+        elif depth == 0 and (ch == ';' or (ch in '.!?' and (n + 1 == len(line) or line[n + 1].isspace()))):
+            out.append((start, n + 1))
+            start = n + 1
+    return out + ([(start, len(line))] if start < len(line) else [])
+
+def mask(text, spans):
+    chars = list(text)
+    for a, b in spans:
+        chars[a:b] = ' ' * (b - a)
+    return ''.join(chars)
+
+def cue_spans(clause):
+    # (cue spans, whether one is prior work, where the cite starts): a label or a no-change remark cites the whole clause, a
+    # prior-work phrase outside parentheses only the words from it on, so a path named before it ("Writes: a.sh b.sh Follow-up of X") stays
+    spans, prior, cut = [], False, len(clause)
+    m = CITE_LABEL_RE.match(clause)
+    if m:
+        spans.append(m.span())
+        prior = bool(CITE_PRIOR_LABEL_RE.search(m.group(0)))
+        cut = 0
+    for m in CITE_PHRASE_RE.finditer(clause):
+        spans.append(m.span())
+        is_prior = bool(CITE_PRIOR_RE.match(m.group(0)))
+        prior = prior or is_prior
+        inside = clause.count('(', 0, m.start()) > clause.count(')', 0, m.start())
+        cut = min(cut, m.start() if is_prior and not inside else 0)
+    return spans, prior, cut
+
+def cites(text):
+    # text with each cited clause blanked to spaces, every newline and offset kept. An edit or defect word outside the cue,
+    # in the clause or the next one on the same line, keeps the clause: it is then an edit that cites a file
+    out = []
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip('\r\n')
+        if not (CITE_PHRASE_RE.search(body) or CITE_LABEL_HINT_RE.search(body) or TRUST_IN_RE.search(body)):
+            out.append(line)
+            continue
+        cl = clauses(body)
+        for n, (s, e) in enumerate(cl):
+            seg = body[s:e]
+            spans, prior, cut = cue_spans(seg)
+            trust = list(TRUST_IN_RE.finditer(seg))
+            if not (spans or trust):
+                continue
+            nxt = body[cl[n + 1][0]:cl[n + 1][1]] if n + 1 < len(cl) else ''
+            if WRITTEN_RE.search(mask(seg, spans + [m.span() for m in trust])) or WRITTEN_RE.search(mask(nxt, cue_spans(nxt)[0])) \
+                    or (prior and CITE_POINTS_AT_CODE_RE.search(seg)):
+                continue
+            body = mask(body, [(s + cut, e)] if spans else [(s + m.start(1), s + m.end(1)) for m in trust])
+        out.append(body + line[len(line.rstrip('\r\n')):])
+    return ''.join(out)
+
+def split_reads(text, names=True, headed=False):
+    # (paths it writes, paths it only runs); headed: a list item that opens with `path:` writes that path
     run, written = set(), set()
     for line in text.splitlines():
         for start, end, _ in path_tokens(line, names):
@@ -519,6 +593,10 @@ def split_reads(text, names=True):
                 run.update(files_in(line[start:end], names))
         if WRITTEN_RE.search(line):
             written.update(files_in(line, names))
+        item = _reader.MARK_RE.match(line) if headed else None
+        head = re.match(r'[`*]*([\w.+@/-]+)[`*]*:(?!\d)', line[item.end():]) if item else None
+        if head:
+            written.update(files_in(head.group(1), names))
     named = files_in(text, names)
     reads = [f for f in named if f in run and f not in written]
     return [f for f in named if f not in reads], reads
@@ -534,6 +612,36 @@ LONG_EXT_RE = re.compile(r'\.[A-Za-z][A-Za-z0-9]{1,7}$')
 
 def bare_name(value):
     return any(not t.startswith('specs/') and (LONG_EXT_RE.search(t) or t in suffix_index()) for t in PATH_TOKEN_RE.findall(value))
+
+def marker_scope(desc, cited):
+    # the scope a Writes:/Files: line gives, or None when no marker line gives one; cited: a marker's text after the marker is read with its cited clauses blanked
+    explicit, kinds, nowrite_line, state_line, named_line, writes_hit = [], set(), False, False, False, False
+    for line in desc.splitlines():
+        kind, value = marker(line) or ('', '')
+        if kind and cited:
+            head = line[:len(line) - len(value)]
+            value = cites(value)
+            line = head + value
+        hits = files_in(value) if kind else []
+        if hits:
+            explicit += [f for f in hits if f not in explicit]
+            kinds.add(kind)
+            writes_hit = writes_hit or kind == 'w'
+        elif kind == 'w':
+            state_line = state_line or bool(SPECS_RE.search(value))
+            named_line = named_line or bool(files_in(line)) or bare_name(line)
+            nowrite_line = nowrite_line or bool(NO_WRITE_RE.search(value))
+    state_line = state_line and not named_line
+    if (state_line or nowrite_line) and not writes_hit:
+        return {'files': [], 'src': 'Writes: line (state repo)' if state_line else 'Writes: line', 'reads': [], 'no_scope': False, 'nowrite': True}
+    if explicit:
+        return {'files': explicit, 'src': 'Writes: line' if 'w' in kinds else 'Files: line', 'reads': [], 'no_scope': False, 'nowrite': False}
+    return None
+
+def prose_scope(desc, cited):
+    text = cites(desc) if cited else desc
+    files, reads = split_reads(text, headed=cited)
+    return {'files': files, 'src': 'description', 'reads': reads, 'no_scope': not (files or reads or NO_WRITE_RE.search(text)), 'nowrite': False}
 
 def scope_of(body):
     # files, the source --why names, reads, and no_scope: nothing says what the ticket writes, not even that it writes nothing
@@ -559,25 +667,18 @@ def scope_of(body):
         nowrite = nowrite or (state and not named)
         if files or nowrite:
             return dict(files=files, reads=[], no_scope=False, nowrite=not files and nowrite, src='readiness comment ' + stamp)
-    explicit, kinds, nowrite_line, state_line, named_line, writes_hit = [], set(), False, False, False, False
-    for line in desc.splitlines():
-        kind, value = marker(line) or ('', '')
-        hits = files_in(value) if kind else []
-        if hits:
-            explicit += [f for f in hits if f not in explicit]
-            kinds.add(kind)
-            writes_hit = writes_hit or kind == 'w'
-        elif kind == 'w':
-            state_line = state_line or bool(SPECS_RE.search(value))
-            named_line = named_line or bool(files_in(line)) or bare_name(line)
-            nowrite_line = nowrite_line or bool(NO_WRITE_RE.search(value))
-    state_line = state_line and not named_line
-    if (state_line or nowrite_line) and not writes_hit:
-        return {'files': [], 'src': 'Writes: line (state repo)' if state_line else 'Writes: line', 'reads': [], 'no_scope': False, 'nowrite': True}
-    if explicit:
-        return {'files': explicit, 'src': 'Writes: line' if 'w' in kinds else 'Files: line', 'reads': [], 'no_scope': False, 'nowrite': False}
-    files, reads = split_reads(desc)
-    return {'files': files, 'src': 'description', 'reads': reads, 'no_scope': not (files or reads or NO_WRITE_RE.search(desc)), 'nowrite': False}
+    raw = marker_scope(desc, False)
+    marked = marker_scope(desc, True)
+    if marked:
+        scope = marked
+    elif raw:  # every verdict of the markers sat inside a cite: no scope, and never the prose paths the markers left out
+        scope = {'files': [], 'src': raw['src'], 'reads': [], 'no_scope': True, 'nowrite': False}
+    else:
+        scope = prose_scope(desc, True)
+    # the core gate reads the old reading too, so a cite never lifts a ticket out of it
+    old = (raw or prose_scope(desc, False))['files']
+    scope['core_paths'] = scope['files'] + [f for f in old if f not in scope['files']]
+    return scope
 
 MARKER_RE = re.compile(r'^- \d{1,2}:\d{2} (LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-BANK|PARKED-USAGE|RESUMED)\b')
 
@@ -1363,7 +1464,7 @@ def core_spec_pass(cs):
         return []
     groups = {}
     for i in cs:
-        groups.setdefault(tuple(i['files']), []).append(i['key'])
+        groups.setdefault(tuple(i.get('core_paths', i['files'])), []).append(i['key'])
     items = list(groups.items())
     texts = None  # one core-check answer per group, in order
     if os.environ.get('HIMMEL_CORE_CHECK_BATCH') != 'off':
@@ -1898,12 +1999,14 @@ def override_from_parts(i, parts):
     latest = [p for p in i['parts'] if p['kind'] == 'remaining'][-1:]
     proof_parts = [p for p in i['parts'] if p['kind'] == 'owed' and p['handed'][0] == 'proof']
     if proof_parts and not latest:
+        i.pop('core_paths', None)
         i.update(files=[], reads=[], src='remainder of PR #%s' % proof_parts[-1]['pr'], no_scope=False, nowrite=True,
                  proof_only=True, proof_due=proof_parts[-1]['handed'][1])
     if latest:
         files, reads = split_reads(latest[0]['text'], names=False)
         nowrite = not files and latest[0]['nowrite']
         if files or nowrite:
+            i.pop('core_paths', None)
             i.update(files=files, reads=reads, src='remainder of PR #%s' % latest[0]['pr'], no_scope=False, nowrite=nowrite)
 
 def apply_owed_scope(issues, actions, worker_keys, pr_keys):
@@ -1932,6 +2035,7 @@ def apply_owed_scope(issues, actions, worker_keys, pr_keys):
         steps = runnable
         code = [s for s in steps if s['actor'] == 'worker']
         files, reads = split_reads('; '.join(s['text'] for s in code), names=False) if code else ([], [])
+        i.pop('core_paths', None)
         i.update(files=files, reads=reads, src='owed next step ' + ','.join(s['id'] for s in steps),
                  no_scope=bool(code) and not files, nowrite=not code, owed_next=steps)
 
