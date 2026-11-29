@@ -958,8 +958,7 @@ check "odd-code gateway refusal still exits 1 as hermes-gateway-down" "$gw_code"
 # shellcheck disable=SC2059
 check "a reason code outside [a-z_] is reported as unknown" \
     "$(tail -n 1 "$tmp/gw.err")" "$(printf "$GW_TEMPLATE" unknown)"
-gw_blank="$(gw_run 'Error: Gateway inaccessible:
-Error: Gateway inaccessible: start_failed (detail)')"
+gw_blank="$(gw_run "$(printf 'Error: Gateway inaccessible: \nError: Gateway inaccessible: start_failed (detail)')")"
 # shellcheck disable=SC2059
 check "the remedy code comes from the line that matched, not an earlier blank one" \
     "$(tail -n 1 "$tmp/gw.err")" "$(printf "$GW_TEMPLATE" start_failed)"

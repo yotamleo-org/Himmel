@@ -93,7 +93,7 @@ $(cat "$_cf_err" 2>/dev/null)"
     _cf_broke="$(printf '%s' "$_cf_blob" | grep '^critic-first-pass.sh: claude critic BROKE (')"
     if [ -n "$_cf_broke" ]; then echo critic-broke; return 0; fi
 
-    if _cf_has '(^|^critic-first-pass.sh: raw tail: )Error: Gateway inaccessible: [^ ]'; then echo hermes-gateway-down; return 0; fi
+    if _cf_has '(^|^critic-first-pass\.sh: raw tail: )Error: Gateway inaccessible: [^ ]'; then echo hermes-gateway-down; return 0; fi
 
     # quota-5h: the existing exhaustion table, the 5-hour sentinel
     # ("Usage limit reached for the past 5 hours"), or a bare 429 paired with
