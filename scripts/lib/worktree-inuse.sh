@@ -164,12 +164,13 @@ worktree_in_use() {
             inuse_walk_pid="$inuse_ppid"
         done
 
-        local inuse_entry inuse_pid inuse_cwd inuse_comm inuse_found_cwd=0
-        for inuse_entry in /proc/[0-9]*; do
-            inuse_pid="${inuse_entry#/proc/}"
-            # Gated on /proc/self above, i.e. Linux only.
-            # prim-ok: runs once per /proc entry on a sourced lib; canon_path forks a subshell and sources a file per call, and cd's into a cwd link it may not be allowed to enter
-            inuse_cwd=$(readlink -f "$inuse_entry/cwd" 2>/dev/null) || continue  # gnu-ok: /proc is Linux-only, where readlink -f is coreutils' own and always present
+        local inuse_entry inuse_pid inuse_cwd inuse_comm inuse_found_cwd=0 inuse_proc="${WORKTREE_INUSE_PROC:-/proc}" inuse_tbl inuse_row
+        inuse_tbl="$({ cd / && find "$inuse_proc" -mindepth 2 -maxdepth 2 -type l -name cwd -printf '%P|%l\n' | LC_ALL=C sort; } 2>/dev/null || true)"  # gnu-ok: /proc is Linux-only, where GNU find's -printf is always present
+        while IFS= read -r inuse_row; do
+            case "$inuse_row" in [0-9]*/cwd\|?*) ;; *) continue ;; esac
+            inuse_pid="${inuse_row%%/cwd|*}"
+            inuse_cwd="${inuse_row#*/cwd|}"
+            inuse_entry="$inuse_proc/$inuse_pid"
             # A failed readlink on OTHER users' processes (permission denied)
             # is normal and expected -- tolerate it per-pid. It is only a
             # TOTAL failure to resolve anything, across every pid, that is
@@ -196,7 +197,7 @@ worktree_in_use() {
                     return 0
                     ;;
             esac
-        done
+        done <<< "$inuse_tbl"
         if [ "$inuse_found_cwd" -eq 0 ]; then
             # /proc is present and readable but not ONE pid's cwd resolved --
             # not what an ordinary permission-restricted scan looks like (this
