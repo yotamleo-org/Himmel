@@ -1972,7 +1972,7 @@ try:
             body = open(doc, errors="replace").read().split("## Results", 1)[-1]
             bl = [l for l in body.split("\n") if l.startswith("- ")]
             for b in reversed(bl):
-                m = re.match(r"- (?:[0-9]{1,2}:[0-9]{2}\s+)?(?:\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-[A-Z]+|RESUMED|MERGED)", b)
+                m = re.match(r"- (?:[0-9]{1,2}:[0-9]{2}\s+)?(?:\*\*)?(WRAPPED|READY|RESOLVED|BLOCKED|HALTED|FINDING|LIVE|PARKED-[A-Z]+|RESUMED|MERGED)(?![A-Za-z0-9_-])", b)
                 if m:
                     last = m.group(1)
                     break

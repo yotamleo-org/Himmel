@@ -657,5 +657,22 @@ if want HB10; then
     contains 'HB10 the reason is the missing owner' "$OUT" 'WAKE held-blocker-stuck #6336/HIMMEL-11773 #6367/HIMMEL-11826 no live owner'
 fi
 
+if want HB11; then
+    hb_reset HB11 "$HB_Q1"
+    printf '[{"name":"CI","event":"pull_request","head_sha":"%s","status":"completed","conclusion":"failure","created_at":"%s","updated_at":"%s"}]\n' "$HB_OLD" "$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)" "$(date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ)" > "$WORK/state/tick-ciguard-runs.json"
+    lists ""
+    after_sweep 1 'a CI run created long ago that failed a minute ago'
+    lacks 'HB11 a CI failure under 30 min old wakes nothing' "$OUT" 'WAKE held-blocker-stuck'
+fi
+
+if want HB12; then
+    hb_reset HB12 "$HB_Q1"
+    printf '## Results\n- 05:00 WRAPPED_UP the notes\n' > "$WORK/N11826-HIMMEL-11826-fix-2026-11-29.md"
+    printf '%s %s\n' "#6336/HIMMEL-11773|#6367/HIMMEL-11826|no live owner@$HB_OLD" "$(( $(date +%s) - 7200 ))" > "$inbox.wait.heldblk-seen"
+    lists ""
+    after_sweep 1 'a bullet that only starts with the letters WRAPPED'
+    lacks 'HB12 a longer word is no status marker, the worker stays live' "$OUT" 'WAKE held-blocker-stuck'
+fi
+
 if [ "$fails" -ne 0 ]; then printf '%s FAILED\n' "$fails"; exit 1; fi
 echo ALL PASS
