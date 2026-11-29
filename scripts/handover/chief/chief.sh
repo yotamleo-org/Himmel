@@ -131,7 +131,9 @@ while this session has a live in-process subagent. next and wrap refuse
 (exit 11) while a numbered item of the chief's -HANDOFF.md carries neither an
 owed-row id (o<N>, printed by owe.sh add) nor the mark (closed). next also refuses
 (exit 12) while the chief doc holds a SILENT-ACT <worker> live-silent bullet with no
-SILENT-ACTED <worker> unblocked|relaunched|closed bullet after it.
+SILENT-ACTED <worker> unblocked|relaunched|closed bullet after it, and (exit 13)
+while an open RESUME doc's ticket has no live worker, no open PR and no
+`pool-disposition: <KEY> ... wake=pr:<n>|done:<KEY>` line in the Live state.
 
 Supervisor sessions (consoles) default to 1m. --context overrides CHIEF_CONTEXT and the default;
 --context standard or CHIEF_CONTEXT=standard opts down to 200000.
@@ -2032,6 +2034,21 @@ check_silent_workers_acted() {
     return 1
 }
 
+check_resume_docs_woken() {
+    local rows
+    open_notes_read "$(dirname "$1")" "$(must_mirror)"
+    rows="$(printf '%s\n' "$OPEN_NOTES_OUT" | bash "$kit/chief-duty-sweep.sh" --resume-only --doc "$1" --workers-from "${1%.md}.fleet.json" --notes /dev/stdin 2>/dev/null)" || { err "warning: the resume-doc check could not run on $1: handover not gated on it"; return 0; }  # swallow-ok: said on stderr, and an unreadable check never refuses
+    if grep -q '^DUTY? ' <<< "$rows"; then
+        err "warning: the resume-doc check read only part of its inputs ($(printf '%s\n' "$rows" | sed -n 's/^DUTY? //p' | tr '\n' ' ')): handover not gated on them"
+    fi
+    rows="$(printf '%s\n' "$rows" | awk '/^DUTY resume-unowned /')"
+    [ -n "$rows" ] || return 0
+    err "refusing to hand over: an open RESUME doc has no live worker, no open PR and no wake in $1:"
+    printf '%s\n' "$rows" | sed 's/^/  /' >&2
+    err "  relaunch each, or give each key its own pool-disposition: <KEY> hold <what it waits on> wake=pr:<n>|done:<KEY> line in ## Live state, and retry"
+    return 1
+}
+
 check_owed_ledger() {
     local default_shift_secs=21600 rows shift_secs named
     shift_secs="${OWED_SHIFT_SECS:-$default_shift_secs}"
@@ -2768,18 +2785,33 @@ open_notes_age_text() {
     else printf '%s d' "$((secs / 86400))"; fi
 }
 
+must_mirror() {
+    local mirror="${NEXT_DISPATCH_MIRROR:-}"
+    [ -n "$mirror" ] || mirror="$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" bash -c '. "$1" && jira_mirror_dir' _ "$HERE/../../lib/jira-project.sh" 2>/dev/null)" || mirror=""  # swallow-ok: no mirror lists no operator-directed row
+    printf '%s' "$mirror"
+}
+
+OPEN_NOTES_KEY="" OPEN_NOTES_OUT=""
+open_notes_read() {
+    local tb
+    [ "$OPEN_NOTES_KEY" != "$1|$2" ] || return 0
+    if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${CHIEF_OPEN_NOTES:-}" ]; then
+        OPEN_NOTES_OUT="$(bash "$CHIEF_OPEN_NOTES" 2>/dev/null)" || :  # swallow-ok: a failed read is judged by its trailer
+    else
+        tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh" 2>/dev/null)" || tb=""  # swallow-ok: no timeout binary = an unbounded run
+        OPEN_NOTES_OUT="$(${tb:+"$tb" -k 3 90} bash "$kit/open-resume-notes.sh" --bucket "$1" --mirror "$2" 2>/dev/null)" || :  # swallow-ok: a failed read is judged by its trailer
+    fi
+    OPEN_NOTES_KEY="$1|$2"
+}
+
 # shellcheck disable=SC2016  # the backticks are literal markdown code spans
 must_open_notes_rows() {
-    local pdir="$1" mirror="$2" cap="$3" on_out="" last ntr nrows urows verdict="" reasons="" hidden=0 clause cmd tag key path at st orig rest label marker total=0 tab tb
+    local pdir="$1" mirror="$2" cap="$3" on_out="" last ntr nrows urows verdict="" reasons="" hidden=0 clause cmd tag key path at st orig rest label marker total=0 tab
     local trailer_re='^# open-notes: (complete|incomplete [^ ]+) n=([0-9]+) unverified=([0-9]+) merge_hidden=([0-9]+) mirror_cursor_age_min=([0-9]+|-)$'
     tab="$(printf '\t')"
     cmd="bash $(printf '%q' "$kit/open-resume-notes.sh") --bucket $(printf '%q' "$pdir") --mirror $(printf '%q' "$mirror")"
-    if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${CHIEF_OPEN_NOTES:-}" ]; then
-        on_out="$(bash "$CHIEF_OPEN_NOTES" 2>/dev/null)" || :  # swallow-ok: a failed read is judged by its trailer below
-    else
-        tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh" 2>/dev/null)" || tb=""  # swallow-ok: no timeout binary = an unbounded run
-        on_out="$(${tb:+"$tb" -k 3 90} bash "$kit/open-resume-notes.sh" --bucket "$pdir" --mirror "$mirror" 2>/dev/null)" || :  # swallow-ok: a failed read is judged by its trailer below
-    fi
+    open_notes_read "$pdir" "$mirror"
+    on_out="$OPEN_NOTES_OUT"
     last="${on_out##*$'\n'}"
     ntr="$(printf '%s\n' "$on_out" | grep -c '^# open-notes:')" || ntr=0  # swallow-ok: grep -c exits 1 on a count of 0
     nrows="$(printf '%s\n' "$on_out" | grep -c "^NOTE$tab")" || nrows=0  # swallow-ok: grep -c exits 1 on a count of 0
@@ -2827,8 +2859,7 @@ must_disposition_section() {
     local mirror f fm fv st created ver rest_ pstem pdate prio ttl fresh resume_rc
     printf '## Must disposition\n\n'
     printf 'Rule on each row (relaunch, GO, park or close) before dispatching.\n\n'
-    mirror="${NEXT_DISPATCH_MIRROR:-}"
-    [ -n "$mirror" ] || mirror="$(JIRA_PROJECT_KEY="${JIRA_PROJECT_KEY:-HIMMEL}" bash -c '. "$1" && jira_mirror_dir' _ "$HERE/../../lib/jira-project.sh" 2>/dev/null)" || mirror=""  # swallow-ok: no mirror lists no operator-directed row
+    mirror="$(must_mirror)"
     # shellcheck disable=SC2016  # the backticks are literal markdown code spans
     {
         must_open_notes_rows "$pdir" "$mirror" "$cap"
@@ -3128,6 +3159,7 @@ cmd_next() {
     check_no_orphan_pr "$predecessor_doc" || exit 8
     check_owed_ledger "$(dirname "$predecessor_doc")" || exit 9
     check_silent_workers_acted "$predecessor_doc" || exit 12
+    check_resume_docs_woken "$predecessor_doc" || exit 13
     check_handoff_items_owed "${predecessor_doc%.md}-HANDOFF.md" "$(dirname "$predecessor_doc")" || exit 11
     # The outgoing direction rides into the successor doc and the HANDOFF; the
     # successor's block starts as the predecessor's (a stale one is not detected).

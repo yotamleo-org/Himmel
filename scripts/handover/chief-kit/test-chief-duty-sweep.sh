@@ -64,6 +64,10 @@ world() {
     printf '[{"number":101,"headRefName":"feat/himmel-9100-thing","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H1" > "$WORK/w/prs.json"
     printf '[{"id":11,"name":"CI","event":"pull_request","status":"completed","conclusion":"success","created_at":"2026-11-25T09:00:00Z","head_sha":"%s","run_attempt":1}]\n' "$H1" > "$WORK/w/runs.json"
     printf '# source mirror_age_min=1\n' > "$WORK/w/dispositions.txt"
+    notes_rows
+}
+notes_rows() {
+    { [ "$#" -eq 0 ] || printf '%s\n' "$@"; printf '# open-notes: complete n=%s unverified=0 merge_hidden=0 mirror_cursor_age_min=0\n' "$#"; } > "$WORK/w/notes.txt"
 }
 set_tail() { printf '# HIMMEL-9100 — worker N1\n\n## Results (newest at the bottom)\n%s\n' "$1" > "$DOC1"; }
 set_lane() { printf '{"schema":1,"legs":[{"doc":"%s","label":"N1","lane":"%s"}]}\n' "$DOC1" "$1" > "$WORK/w/fleet.json"; }
@@ -73,7 +77,7 @@ sweep_env() {
     [ "$rlog" != default ] || rlog=""
     HIMMEL_GUARD_REFUSALS_LOG="$rlog" CHIEF_DUTY_STALL_SECS="${STALL_SECS:-3600}" CHIEF_DUTY_SWEEP_NOW="${SWEEP_AT:-$NOW}" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" CHIEF_DUTY_SWEEP_RUNS="$WORK/w/runs.json" \
         CHIEF_DUTY_SWEEP_GO_ROOT="$WORK/w/go" CHIEF_DUTY_SWEEP_MIRROR="$WORK/w/mirror" \
-        CHIEF_DUTY_SWEEP_DISPOSITIONS="$WORK/w/dispositions.txt" CHIEF_DUTY_SWEEP_GH="$STUB/seam-gh" \
+        CHIEF_DUTY_SWEEP_DISPOSITIONS="$WORK/w/dispositions.txt" CHIEF_DUTY_SWEEP_RESUME_NOTES="$WORK/w/notes.txt" CHIEF_DUTY_SWEEP_GH="$STUB/seam-gh" \
         CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="$WORK/w/pace" \
         bash "$SWEEP" --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --bucket "$B"
 }
@@ -326,6 +330,90 @@ hasnt "dispatch-owed: a stale copy lists no ticket" "dispatch-owed" "$OUT"
 touch -d '29 minutes ago' "$WORK/w/dispositions.txt"
 sweep
 has "dispatch-owed: a copy under 1800 s is judged" "DUTY dispatch-owed HIMMEL-9201 :: " "$OUT"
+
+ru_world() {
+    world
+    RN="$B/HIMMEL-9301-N9-thing-RESUME.md"; printf '# resume\n' > "$RN"
+    notes_rows "NOTE	HIMMEL-9301	$RN	2027-01-12T08:00:00Z	status=To Do	orig=-"
+}
+ru_live() { printf '# chief\n\n## Live state\n\n%s\n\n## Results\n' "$1" > "$CHIEF"; }
+ru_world
+sweep
+has "resume-unowned: a RESUME doc with no wake raises the duty, naming key, doc and age" "DUTY resume-unowned HIMMEL-9301 $RN 3d :: " "$OUT"
+has "resume-unowned: the row says no pool-disposition line carries a wake" "no pool-disposition line with a wake" "$OUT"
+ru_live "queue: HIMMEL-9301 HELD wake=pr:555 resume=$RN"
+sweep
+has "resume-unowned: a wake only in the free-text queue line is not read" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold waits on PR 555 wake=pr:555"
+sweep
+hasnt "resume-unowned: a pool-disposition line with wake=pr:<n> clears it" "resume-unowned" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold after HIMMEL-9400 wake=done:HIMMEL-9400"
+sweep
+has "resume-unowned: wake=done:<KEY> on a key with no live owner holds nothing" "wake=done:HIMMEL-9400 has no live owner" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold after HIMMEL-9100 wake=done:HIMMEL-9100"
+printf '[]\n' > "$WORK/w/prs.json"
+sweep
+hasnt "resume-unowned: wake=done:<KEY> on a key a live worker holds clears it" "resume-unowned" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold after HIMMEL-9302 wake=done:HIMMEL-9302"
+printf '[{"number":102,"headRefName":"fix/himmel-9302-x","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
+sweep
+hasnt "resume-unowned: wake=done:<KEY> on a key an open PR holds clears it" "resume-unowned" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold until itself is done wake=done:HIMMEL-9301"
+sweep
+has "resume-unowned: a wake on the ticket's own key holds nothing" "wake=done:HIMMEL-9301 has no live owner" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 wake=pr:555"
+sweep
+has "resume-unowned: a line with no disposition verb is not a wake" "has no slice|close|question|hold|park verb" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold until the worker ends wake=done:N92002"
+sweep
+has "resume-unowned: a wake on a worker in no manifest is reported stale" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
+has "resume-unowned: the stale wake is named" "wake=done:N92002 is stale: no worker N92002 in the fleet manifest" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 hold until N1 ends wake=done:N1"
+sweep
+has "resume-unowned: done: on a live worker label is not the grammar" "wake=done:N1 is not a wake: done: takes a ticket key" "$OUT"
+ru_live "pool-disposition: HIMMEL-9301 park until february wake=date:2027-02-01"
+sweep
+has "resume-unowned: a date wake holds nothing" "wake=date:2027-02-01 holds nothing" "$OUT"
+printf '# chief\n\n## Results\npool-disposition: HIMMEL-9301 hold waits on PR 555 wake=pr:555\n' > "$CHIEF"
+sweep
+has "resume-unowned: a pool-disposition line outside the Live state is not read" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
+ru_world
+notes_rows "NOTE	HIMMEL-9100	$RN	2027-01-15T06:00:00Z	status=To Do	orig=-"
+printf '[]\n' > "$WORK/w/prs.json"
+sweep
+hasnt "resume-unowned: a ticket with a live worker is not owed" "resume-unowned" "$OUT"
+ru_world
+printf '# worker\n\n## Results\n- 10:00 LIVE — working\n' > "$B/worker-with-no-key.md"
+printf '{"schema":1,"legs":[{"doc":"%s","label":"HIMMEL-9301","lane":"t3"}]}\n' "$B/worker-with-no-key.md" > "$WORK/w/fleet.json"
+sweep
+has "resume-unowned: a worker whose doc names no key owns nothing, whatever its label" "DUTY resume-unowned HIMMEL-9301 " "$OUT"
+ru_world
+notes_rows "NOTE	HIMMEL-9302	$RN	2027-01-15T06:00:00Z	status=To Do	orig=-"
+printf '[{"number":102,"headRefName":"fix/himmel-9302-x","headRefOid":"%s","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' "$H2" > "$WORK/w/prs.json"
+sweep
+hasnt "resume-unowned: a ticket with an open PR is not owed" "resume-unowned" "$OUT"
+ru_world
+notes_rows "NOTE	HIMMEL-9303	$RN	2027-01-15T06:00:00Z	status=To Do	orig=-"
+sweep
+has "resume-unowned: an age under two days reads in hours" "DUTY resume-unowned HIMMEL-9303 $RN 2h :: " "$OUT"
+ru_world
+printf 'NOTE\tHIMMEL-9301\t%s\t2027-01-12T08:00:00Z\tstatus=To Do\torig=-\n# open-notes: incomplete locks-unknown n=1 unverified=0 merge_hidden=0 mirror_cursor_age_min=0\n' "$RN" > "$WORK/w/notes.txt"
+sweep
+has "resume-unowned: an incomplete notes read is unread" "DUTY? resume-notes unread" "$OUT"
+hasnt "resume-unowned: and lists no ticket" "resume-unowned" "$OUT"
+ru_world
+touch -d '31 minutes ago' "$WORK/w/notes.txt"
+sweep
+has "resume-unowned: a notes copy older than 1800 s is unread" "DUTY? resume-notes unread" "$OUT"
+ru_world
+CHIEF="$B/no-such-chief.md"
+sweep
+has "resume-unowned: an unreadable chief doc is unread" "DUTY? chief-doc unread" "$OUT"
+hasnt "resume-unowned: and lists no ticket" "resume-unowned" "$OUT"
+ru_world
+RO_OUT="$(CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" TICK_STATE_DIR="$WORK/w/state" bash "$SWEEP" --resume-only --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --notes "$WORK/w/notes.txt" 2>&1)"; RO_RC=$?
+check "resume-unowned: --resume-only exits 0" 0 "$RO_RC"
+check "resume-unowned: --resume-only prints the row and nothing else" "1/1" "$(printf '%s\n' "$RO_OUT" | grep -c '^DUTY resume-unowned HIMMEL-9301 ')/$(printf '%s\n' "$RO_OUT" | grep -c .)"
 
 world
 id_old=$(OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "quote the live wake" --key HIMMEL-9100)

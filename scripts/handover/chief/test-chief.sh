@@ -85,7 +85,7 @@ export CHIEF_MUST_RESUME_ROWS="$tmp/must-resume-rows.sh" NEXT_DISPATCH_MIRROR="$
 # `next` refuses on an open PR with no live worker or queue hold (orphan-pr-check.sh):
 # an empty PR list for the whole suite keeps every case off the real gh; the orph8501 case sets its own.
 printf '[]\n' > "$tmp/orphan-prs-none.json"
-export ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-none.json" TICKET_STATUS_STATE_DIR="$tmp/ticket-status-state"
+export ORPHAN_PR_CHECK_PRS="$tmp/orphan-prs-none.json" CHIEF_DUTY_SWEEP_PRS="$tmp/orphan-prs-none.json" TICKET_STATUS_STATE_DIR="$tmp/ticket-status-state"
 printf '#!/usr/bin/env bash\necho "# open-notes: complete n=0 unverified=0 merge_hidden=0 mirror_cursor_age_min=0"\n' > "$tmp/open-notes-none.sh"
 export HIMMEL_TEST_FIXTURE=1 CHIEF_OPEN_NOTES="$tmp/open-notes-none.sh"
 # `next` pre-computes ACTION ZERO through action-zero.sh. A stub keeps every case
@@ -4162,6 +4162,20 @@ check "11528 a nudge or a relaunch is not a live-silent worker: next is not refu
 mkq own11528c "$q_new"; printf '%s\n' "$sx_live" '- 10:30 SILENT-ACTED N2 unblocked: another worker' >> "$(sx_doc own11528c)"; run91 own11528c
 check "11528 another worker's act leaves the refusal in place (exit 12)" "$rc91" "12"
 
+ru_notes="$tmp/open-notes-11794.sh"
+printf '#!/usr/bin/env bash\nprintf "NOTE\\tDEMO-9301\\t/x/DEMO-9301-N9-thing-RESUME.md\\t2026-11-20T08:00:00Z\\tstatus=To Do\\torig=-\\n# open-notes: complete n=1 unverified=0 merge_hidden=0 mirror_cursor_age_min=0\\n"\n' > "$ru_notes"
+mkq own11794a "$q_new"; printf '{"workers":[]}\n' > "$root/tester/own11794a/DEMO-nextleg-${today}B-chief.fleet.json"
+CHIEF_OPEN_NOTES="$ru_notes" run91 own11794a
+check "11794 an open RESUME doc with no wake refuses next (exit 13)" "$rc91" "13"
+check "11794 the refusal names the key and the resume doc" "$(printf '%s\n' "$out91" | grep -c 'resume-unowned DEMO-9301 /x/DEMO-9301-N9-thing-RESUME.md ')" "1"
+check "11794 the refusal writes no HANDOFF" "$([ -f "$(ow_handoff own11794a)" ] && echo yes || echo no)" "no"
+printf '%s\n' '- 10:40 pool-disposition: DEMO-9301 hold waits on PR 555 wake=pr:555' >> "$(sx_doc own11794a)"
+CHIEF_OPEN_NOTES="$ru_notes" run91 own11794a
+check "11794 a pool-disposition line outside the Live state leaves the refusal in place (exit 13)" "$rc91" "13"
+awk '{ print } $0 == "decisions: (46) other ruling" { print "pool-disposition: DEMO-9301 hold waits on PR 555 wake=pr:555" }' "$(sx_doc own11794a)" > "$tmp/own11794a.doc" && mv "$tmp/own11794a.doc" "$(sx_doc own11794a)"
+CHIEF_OPEN_NOTES="$ru_notes" run91 own11794a
+check "11794 a Live state pool-disposition wake for the key lets next through" "$rc91" "0"
+
 sr_template="$fixture_repo/docs/handover/standing-rules-template.md"
 sr_file="$root/tester/seedrules/specs/standing-rules.md"
 sr_docA="$root/tester/seedrules/DEMO-nextleg-${today}A-chief.md"
@@ -4300,7 +4314,8 @@ mk10877 m10877
 B10877="$root/tester/m10877dst/DEMO-nextleg-${today}B-chief.md"
 rc10877=0
 printf '#!/usr/bin/%s\nprintf "NOTE\\tDEMO-9\\t%s\\t2026-11-26T00:00:00Z\\tstatus=To Do\\torig=-\\n"\necho "# open-notes: complete n=1 unverified=0 merge_hidden=0 mirror_cursor_age_min=0"\n' env "$W10877/DEMO-9-N9-worker-RESUME.md" > "$tmp/notes10877.sh"
-CHIEF_OPEN_NOTES="$tmp/notes10877.sh" HANDOFF_FACTS_PRS="$tmp/prs10877.sh" chief next --bucket m10877dst --doc "$A10877" >"$tmp/m10877.out" 2>"$tmp/m10877.err" || rc10877=$?
+printf '[{"number":77,"headRefName":"fix/demo-9-thing","headRefOid":"%040d","isDraft":false,"isCrossRepository":false,"baseRefName":"main"},{"number":78,"headRefName":"fix/demo-1-thing","headRefOid":"%040d","isDraft":false,"isCrossRepository":false,"baseRefName":"main"}]\n' 7 8 > "$tmp/prs10877.json"
+CHIEF_DUTY_SWEEP_PRS="$tmp/prs10877.json" CHIEF_OPEN_NOTES="$tmp/notes10877.sh" HANDOFF_FACTS_PRS="$tmp/prs10877.sh" chief next --bucket m10877dst --doc "$A10877" >"$tmp/m10877.out" 2>"$tmp/m10877.err" || rc10877=$?
 check "10877 next with 2 of 7 workers on the line exits 0" "$rc10877" "0"
 live10877="$(awk '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f' "$B10877" 2>/dev/null)"
 for i in 1 2 3 4 5 6 7; do
