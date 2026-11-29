@@ -350,6 +350,19 @@ case "$(uname -s)" in
         esac
         t19_c="$(t19_n readlink)"
         if [ "$t19_c" -eq 0 ]; then pass "T19: the scan itself starts no readlink"; else fail "T19: readlink started $t19_c times"; fi
+        t19_nl="$t19_root/nl/a
+b"
+        mkdir -p "$t19_nl"
+        touch "$t19_nl/.git"
+        t19_table "$t19_root/pn" 3
+        mkdir -p "$t19_root/pn/101"
+        ln -s "$(cd "$t19_nl" && pwd -P)" "$t19_root/pn/101/cwd"
+        printf 'tail\0-f\0' > "$t19_root/pn/101/cmdline"
+        t19_h="$(t19_run "$t19_root/pn" "$t19_nl")"
+        case "$t19_h" in
+            "0|in-use-confirmed|Process 101 "*) pass "T19: a holder whose worktree path holds a newline is found" ;;
+            *) fail "T19: newline path holder missed: $t19_h" ;;
+        esac
         unset -f t19_table t19_run t19_n
 
         unset -f wait_cwd

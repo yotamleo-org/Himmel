@@ -1989,7 +1989,7 @@ _c29_table() {
         ppid=0
         if [ -r "$d/stat" ]; then
             stat=""
-            IFS= read -r stat < "$d/stat" 2>/dev/null
+            IFS= read -r -d '' stat < "$d/stat" 2>/dev/null
             read -r _ ppid _ <<< "${stat##*) }"
         fi
         printf '%s %s %s\n' "$pid" "${ppid:-0}" "$comm"

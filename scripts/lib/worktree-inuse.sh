@@ -164,9 +164,8 @@ worktree_in_use() {
             inuse_walk_pid="$inuse_ppid"
         done
 
-        local inuse_entry inuse_pid inuse_cwd inuse_comm inuse_found_cwd=0 inuse_proc="${WORKTREE_INUSE_PROC:-/proc}" inuse_tbl inuse_row
-        inuse_tbl="$({ cd / && find "$inuse_proc" -mindepth 2 -maxdepth 2 -type l -name cwd -printf '%P|%l\n' | LC_ALL=C sort; } 2>/dev/null || true)"  # gnu-ok: /proc is Linux-only, where GNU find's -printf is always present
-        while IFS= read -r inuse_row; do
+        local inuse_entry inuse_pid inuse_cwd inuse_comm inuse_found_cwd=0 inuse_proc="${WORKTREE_INUSE_PROC:-/proc}" inuse_row
+        while IFS= read -r -d '' inuse_row; do
             case "$inuse_row" in [0-9]*/cwd\|?*) ;; *) continue ;; esac
             inuse_pid="${inuse_row%%/cwd|*}"
             inuse_cwd="${inuse_row#*/cwd|}"
@@ -197,7 +196,7 @@ worktree_in_use() {
                     return 0
                     ;;
             esac
-        done <<< "$inuse_tbl"
+        done < <({ cd / && find "$inuse_proc" -mindepth 2 -maxdepth 2 -type l -name cwd -printf '%P|%l\0' | LC_ALL=C sort -z; } 2>/dev/null)  # gnu-ok: /proc is Linux-only, where GNU find's -printf is always present
         if [ "$inuse_found_cwd" -eq 0 ]; then
             # /proc is present and readable but not ONE pid's cwd resolved --
             # not what an ordinary permission-restricted scan looks like (this

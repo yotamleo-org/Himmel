@@ -2962,13 +2962,17 @@ PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p3"
 c3="$(c11819_n "$t/starts" cat)"; : > "$t/starts"
 PATH="$t/w:$PATH" RESOLVE_NODE_PROBE_DIRS="$FAKENODE" HIMMEL_DOCTOR_PROC="$t/p40" CLAUDE_DIR="$t/claude" HOME="$t/home" bash "$DOC" --no-color >/dev/null 2>&1
 c40="$(c11819_n "$t/starts" cat)"
-if [ "$c3" -eq "$c40" ]; then
+if [ "$c3" -gt 0 ] && [ "$c3" -eq "$c40" ]; then
     pass "11819 site 1: cat starts are $c3 for 3 processes and $c40 for 40"
 else
     fail "11819 site 1: cat starts grow with the process table: 3 processes $c3, 40 processes $c40"
 fi
 rm -rf "$t"
 
+if ! find /dev/null -maxdepth 0 -printf '' >/dev/null 2>&1; then
+    echo "  SKIP  11819 site 2: this find has no -printf (the C25 cwd add-on is Linux-only)"
+    if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi
+fi
 echo "== HIMMEL-11819 site 2: the C25 cwd add-on gives the same rows =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c25n.XXXXXX")" || { fail "11819 site 2: mktemp -d failed"; exit 1; }
 write_settings "$t/claude" "$WRAPPER"
