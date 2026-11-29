@@ -15,6 +15,7 @@
 #   rulings-in-force.sh ref-key <ref>
 #   rulings-in-force.sh next-id --bucket <dir>
 #   rulings-in-force.sh report --bucket <dir>
+#   rulings-in-force.sh workarounds --bucket <dir>
 #   rulings-in-force.sh renumber --bucket <dir> --id <N> --file <verbatim-decision-N-*.txt> --date <YYYY-MM-DD>
 #                                --line <one line> [--kind <rule|disposition>] [--tickets <KEY,KEY>]
 #   rulings-in-force.sh closed-keys --bucket <dir> [--mirror <dir>]
@@ -104,6 +105,16 @@
 # `cannot` or `n't` anywhere earlier in its clause (back to a `.;:!?` or a spaced dash) cancels
 # it, and `not only`, `not just` or `not merely` is no negation. The chief records the
 # replacement (`record --id <M> --replaces <n>` or `--status 'superseded-by <M>'` on n) if it is real.
+#
+# workarounds: read-only; lists each ruling in force (after the retire pass) whose line names a
+# workaround, one line each, `<id> FIX <KEY|field> <line>` or `<id> NOFIX <line>`, then
+# `workarounds: <k> flagged, <m> without a fix ticket`; nothing when none is flagged; exit 0.
+# A line is flagged when it holds workaround, for now, instead of fix(ing), stopgap, temporary,
+# band-aid, suspend(s/ed) ... a check, gate, guard or hook, turn(s) a check, gate, guard or hook
+# off, or until ... fix, fixed, fixes, repair or patch. A fix is linked by a ticket key in the line
+# (FIX <KEY>, the first one) or by a `fix:` field in it with text after it (FIX field: the recorded
+# reason, such as `fix: none, <why>`). report names a flagged ruling with no fix, dated in the 7 days
+# up to today, as WORKAROUND <id>; the chief files the code fix or records the `fix:` reason.
 #
 # One-ticket dispositions take no decision number. A ref is <KEY>-<YYYY-MM-DD>-<label>[-<k>] (the
 # one ticket, the UTC date, letters and digits, a counter from 2); ref-key prints a ref's key, or
@@ -251,7 +262,7 @@
 # Platform guard: bash 3.2+ and python3; same scope as chief.sh.
 set -uo pipefail
 
-usage() { sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 [ "$#" -ge 1 ] || usage
 verb="$1"; shift
@@ -291,7 +302,7 @@ while [ "$#" -gt 0 ]; do
 done
 [ "$verb" = ref-key ] || { [ -n "$bucket" ] && [ -d "$bucket" ]; } || { echo "rulings-in-force: --bucket <dir> must name an existing directory" >&2; exit 2; }
 case "$verb" in
-    record|render|check|next-id|report|renumber|closed-keys|dispose) ;;
+    record|render|check|next-id|report|renumber|closed-keys|dispose|workarounds) ;;
     kinds) { [ -n "$propose" ] && [ -z "$kapply" ]; } || { [ -z "$propose" ] && [ -r "$kapply" ] && [ -f "$kapply" ]; } || { echo "rulings-in-force: kinds takes --propose, or --apply <a readable table>" >&2; exit 2; } ;;
     find) { [ -n "$word" ] && [ -z "$ticket" ]; } || { [ -z "$word" ] && [ -n "$ticket" ]; } || usage ;;
     ref-key) [ -n "$word" ] || usage ;;
@@ -888,6 +899,30 @@ if verb == "kinds":
     print("kinds: appended %d rows (confirmed by %s)" % (len(out), who.group(1)))
     sys.exit(0)
 
+WORKAROUND = re.compile(r"\bwork-?arounds?\b|\bfor now\b|\binstead of fix\w*|\bstop-?gap\b|\btemporar(?:y|ily)\b|\bband-?aid\b"
+                        r"|\bsuspend\w*\b[^.;]{0,40}\b(?:check|gate|guard|hook)\b|\bturn\w* (?:the )?[\w-]+ (?:check|gate|guard|hook) off\b"
+                        r"|\buntil\b[^.;]{0,60}\b(?:fix|fixed|fixes|repair\w*|patch\w*)\b", re.I)
+
+def workarounds(rs):
+    out = []
+    for n in sorted(rs):
+        r = rs[n]
+        if r["status"] != "in-force" or not WORKAROUND.search(r["line"]):
+            continue
+        k = re.search(r"\b" + KEY + r"\b", r["line"])
+        out.append((n, k.group(0) if k else "field" if re.search(r"\bfix:\s*\S", r["line"], re.I) else None, r["line"]))
+    return out
+
+if verb == "workarounds":
+    rs = load()[0] or {}
+    retire(rs)
+    flagged = workarounds(rs)
+    for n, fix, l in flagged:
+        print("%d %s %s" % (n, "FIX " + fix if fix else "NOFIX", l))
+    if flagged:
+        print("workarounds: %d flagged, %d without a fix ticket" % (len(flagged), sum(1 for f in flagged if f[1] is None)))
+    sys.exit(0)
+
 def file_day(name):
     m = re.search(r"(?<![0-9])([0-9]{4})-([0-9]{2})-([0-9]{2})(?![0-9])", name)
     o = re.search(r"-(?:operator|chief)-([0-9]{2})-([0-9]{2})(?![0-9])", name)
@@ -930,6 +965,7 @@ if verb == "report":
     rs = {n: r for n, r in known.items() if not r.get("reserved")}
     retire(rs)
     out += ["NOMINATE %d by %d" % (n, m) for n, m in nominations(rs) if rs[n]["status"] == "in-force"]
+    out += ["WORKAROUND %d" % n for n, fix, l in workarounds(rs) if fix is None and since <= rs[n]["date"] <= today()]
     got, posted, dups = store()
     def waiting(f):
         text = open(os.path.join(decisions, f), encoding="utf-8", errors="replace").read()
