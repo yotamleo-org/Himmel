@@ -245,6 +245,19 @@
 #      or a go root or scope that cannot be resolved FAILs. With nothing to classify no
 #      library is loaded. Not part of `--only 7`.
 #
+# 23. Core on the real PR (runs after check 7): every path the PR touches, the new names from
+#      the files list checks 5 and 9 read plus the old names of renamed files from a call of its
+#      own, goes to the jira CLI's `release core-check --paths --key --core-paths --mirror` for
+#      every [KEY] of the title (ticket_keys_from_title), with scripts/ci/core-paths.txt of this
+#      script's tree and the project's mirror (jira_mirror_dir); a CORE answer then needs
+#      `release spec-check` to say `SPEC ok`. NOT-CORE, a signed spec and BYPASS pass; CORE with
+#      NO-SPEC or SPEC-STALE and BYPASS-NEEDS-SPEC FAIL naming the key and the first core path or
+#      `label core`; UNKNOWN FAILs as unread, naming `jira mirror`; an error, no output or any other
+#      word (or a path holding a comma) FAILs as unread, naming why. The worst key decides. A title with no
+#      key passes only for a Dependabot dependency-only PR (check 7's dep_pr_generated) and FAILs
+#      otherwise. No --change-class, no mirror sync, nothing written. Not part of `--only 7`;
+#      `--observe` does not demote it.
+#
 # Owner/repo are derived from `gh repo view --json owner,name`, never hard-
 # coded (so this runs the same in any clone/fork). It writes no CR ledger rows,
 # no GO files and no PR comments. Its writes are: `git fetch` into the repo it runs in
@@ -1433,6 +1446,91 @@ EOF
         echo "[FAIL] 7. ticket coverage:${cov_bad#;}"
         [ "$cov_shape" -eq 1 ] && cov_shape_help
         mark_fail
+    fi
+fi
+
+core_key() {
+    local key="$1" out rc last verb ckey rest sline
+    rc=0
+    out=$(jira_run release core-check --paths "$core_paths" --key "$key" --core-paths "$core_list" --mirror "$core_mirror") || rc=$?
+    last=$(printf '%s\n' "$out" | awk 'NF { l = $0 } END { print l }')
+    if [ "$rc" -ne 0 ] || [ -z "$last" ]; then
+        echo "FAIL unread (release core-check for $key exited $rc: ${last:-no output})"
+        return 0
+    fi
+    read -r verb ckey rest <<< "$last"
+    if [ "$ckey" != "$key" ]; then
+        echo "FAIL unread (release core-check for $key answered: $last)"
+        return 0
+    fi
+    case "$verb" in
+        NOT-CORE) echo "PASS NOT-CORE" ;;
+        BYPASS) echo "PASS BYPASS $key $rest" ;;
+        BYPASS-NEEDS-SPEC) echo "FAIL $key BYPASS-NEEDS-SPEC has no signed spec ($rest)" ;;
+        UNKNOWN) echo "FAIL unread ($key is not in the Jira mirror at $core_mirror: run jira mirror, then ready-check again)" ;;
+        CORE)
+            rc=0
+            out=$(jira_run release spec-check --mirror "$core_mirror" "$key") || rc=$?
+            sline=$(printf '%s\n' "$out" | grep -E "^(SPEC ok|SPEC-STALE|NO-SPEC|SPEC-NEEDS-OPERATOR|SPEC-SIGNER-UNKNOWN) $key( |\$)" | tail -n 1)
+            case "$sline" in
+                "SPEC ok $key"*)
+                    if [ "$rc" -eq 0 ]; then echo "PASS $key signed spec"
+                    else echo "FAIL unread (release spec-check for $key exited $rc: $sline)"; fi ;;
+                "NO-SPEC $key"*|"SPEC-STALE $key"*) echo "FAIL $key $rest has no signed spec (${sline%% *})" ;;
+                *) last=$(printf '%s\n' "$out" | awk 'NF { l = $0 } END { print l }')
+                   echo "FAIL unread (release spec-check for $key exited $rc: ${sline:-${last:-no output}})" ;;
+            esac ;;
+        *) echo "FAIL unread (release core-check for $key answered: $last)" ;;
+    esac
+}
+if [ "$ONLY7" -eq 0 ]; then
+    core_lib="$(cd "$SELF_DIR/../../lib" && pwd)"
+    core_list="$(cd "$SELF_DIR/../.." && pwd)/ci/core-paths.txt"
+    core_title=$(printf '%s' "$snapshot" | jq -r '.[0].title // empty') || core_title=""
+    core_out=""; core_rc=0; core_keys=""
+    if [ -z "$core_title" ]; then
+        core_out="FAIL unread (cannot read the PR title)"
+    elif [ ! -f "$core_lib/ticket-status.sh" ]; then
+        core_out="FAIL unread (no ticket-status.sh at $core_lib)"
+    else
+        core_keys=$(
+            # shellcheck source=/dev/null
+            . "$core_lib/ticket-status.sh" || exit 70
+            declare -F ticket_keys_from_title >/dev/null || exit 70
+            ticket_keys_from_title "$core_title"
+        ) || core_rc=$?
+        if [ "$core_rc" -eq 1 ] && dep_pr_generated; then
+            core_out="PASS skipped (dependency-only PR, no key)"
+        elif [ "$core_rc" -eq 1 ]; then
+            core_out="FAIL no ticket key in the title (put the ticket key in the PR title as [KEY])"
+        elif [ "$core_rc" -ne 0 ] || [ -z "$core_keys" ]; then
+            core_out="FAIL unread (cannot read the title's keys with $core_lib/ticket-status.sh)"
+        elif [ -z "${files_json:-}" ]; then
+            core_out="FAIL unread (cannot read the PR's files)"
+        elif ! core_prev=$("$GH" api --paginate "repos/$owner/$repo/pulls/$PR/files" --jq '.[] | .previous_filename // empty'); then
+            core_out="FAIL unread (cannot read the PR's renamed files)"
+        elif [ ! -f "$core_list" ]; then
+            core_out="FAIL unread (no core list at $core_list)"
+        elif core_comma=$(grep -m 1 ',' <<< "$files_json
+$core_prev"); then
+            core_out="FAIL unread (a PR path holds a comma, which --paths cannot carry: $core_comma)"
+        elif [ ! -f "$core_lib/jira-project.sh" ] || ! core_mirror=$(
+            # shellcheck source=/dev/null
+            . "$core_lib/jira-project.sh" && jira_mirror_dir) || [ -z "$core_mirror" ]; then
+            core_out="FAIL unread (cannot resolve the Jira mirror with $core_lib/jira-project.sh)"
+        else
+            core_paths=$(printf '%s\n%s\n' "$files_json" "$core_prev" | awk 'NF { printf "%s%s", s, $0; s = "," }')
+            for core_k in $core_keys; do
+                core_out="$core_out
+$(core_key "$core_k")"
+            done
+        fi
+    fi
+    if grep -q '^FAIL' <<< "$core_out"; then
+        printf '%s\n' "$core_out" | sed -n 's/^FAIL /[FAIL] 23. core: /p'
+        mark_fail
+    else
+        printf '%s\n' "$core_out" | awk '!seen[$0]++' | sed -n 's/^PASS /[PASS] 23. core: /p'
     fi
 fi
 
