@@ -37,8 +37,14 @@
 # or an unreadable answer therefore refuses every --base-sha round (exit 8).
 # A start at the head the last counted round ran on, below the cap, reuses that
 # round; bookkeeping-only heads get their ledger row from the `evidence` verb.
-# A panel whose critics were all unavailable falls back to the session's
-# claude-only floor review, the outcome that counts: that round is settled.
+# A started round counts unless a give-back rule applies. A round whose panel aborted
+# before it ran is given back (`abort`). A round whose panel exited 0 or 1 is given
+# back by panel-first-pass (`abort --unanswered`) when the round spent a counter step,
+# a non-Claude critic that this run's panel reported failed has an `unavailable` row
+# with a provider-failure reason written during the round, and no critic has an ok or
+# finding row at the head. At most three rounds are given back per outage; the fourth
+# counts. A same-head re-run that writes no fresh `unavailable` row counts. Panel exits
+# 2, 5 and 6 settle as before.
 # A start with --head first writes <branch>.start.bak, a snapshot of every round
 # file before and after it. A round whose panel aborted after start reviewed
 # nothing and spends nothing: `abort` restores the snapshot, so the count, the
@@ -46,6 +52,28 @@
 # round a dead session left with no panel row is continued by a start at its
 # head, or given back by a start at another head two hours after it began;
 # `settle` keeps such a round counted and drops its snapshot.
+# The snapshot also holds a random attempt id and the ledger's byte length and
+# whole-prefix sha256 at the start. `abort --unanswered` gives a round back only when
+# the --evidence a caller passes (each <slug>:<reason> its own panel printed) has a
+# ledger row at or after that length, and the first <length> bytes still hash the
+# same. Its commit point is one line in <branch>.outage, append-only:
+# "<L> <fp> <attempt id> <round> <head> <head .head went back to, or none>", L and fp
+# being the ledger view it decided on. The restore and the snapshot removal follow,
+# each one rename; while a charged line's snapshot remains, start and settle exit 5,
+# and a re-run by the starter (or after it ended) finishes it without re-deciding.
+# Exit 0 prints "<round> <head .head names, or none>"; 8 refused, nothing written; 5
+# an error before the charge; 9 charged but unfinished, or a round file moved after
+# the charge (re-run, or cr-reset.sh moves the snapshot aside); 1 --head is not .head.
+# `repair-11815 [--apply]` is the chief's one-off give-back of rounds 2 and 3 of the
+# 11815 branch, which ran while codex was down. The rp_* table below was captured
+# read-only on 2026-11-29: each round file's sha256 (or absent), and rp_p, the byte
+# offset just past the branch's newest round-bearing ledger row, with rp_pfp, the
+# sha256 of the ledger's bytes [0, rp_p). It changes state only on that state, on I1
+# (the counter at one) or on I2 (I1 with .head the answered head), with no .outage and no
+# snapshot; before its charge no avail, finding, round-scope, judge-go or attempt row
+# of the branch may start at or after rp_p. --apply writes .round, then .head, then
+# the two .outage lines; I2 with exactly those lines is "already repaired". Exit 0 done
+# or a dry run; 8 refused, naming the first mismatch; 5 a lock or write error.
 # defer exits 6 when automatic residual filing cannot resolve the parent from
 # the open PR title (or, before round four, the branch's commit subjects) or
 # cannot create a ticket; supply --defer-to to recover
@@ -117,6 +145,8 @@ usage() {
     echo "       review-round.sh judge-go --branch <name> --head <sha> [--open-threads-ok <reason>]   (after the cap: a signed judge GO at <sha> stands in for the review; refused while the PR has an unresolved review thread unless the chief names the override)" >&2
     echo "       review-round.sh evidence --branch <name> --head <sha>   (ledger ok row for a tests-only head after a reviewed head; spends no round)" >&2
     echo "       review-round.sh abort --branch <name> --head <sha>   (give back the round started at <sha> when its panel reviewed nothing)" >&2
+    echo "       review-round.sh abort --unanswered --branch <name> --head <sha> [--evidence <slug>:<reason>]...   (give back the round started at <sha> when no external critic answered there and one failed in this round; branch path only)" >&2
+    echo "       review-round.sh repair-11815 [--apply]   (one-off: give back rounds 2 and 3 of the 11815 branch; a dry run without --apply)" >&2
     echo "       review-round.sh settle --branch <name> --head <sha>   (the round started at <sha> stays counted; its snapshot is dropped, so no later start waits on it)" >&2
     echo "       review-round.sh trivial-descendant [--tests-only] <from-sha> <to-sha>   (exit 0 yes, 1 no)" >&2
     echo "       review-round.sh clean-merge-forward <base-sha> <from-sha> <to-sha>   (exit 0 when <to>'s tree is the merge of the base into <from> with no conflict marker left; 1 no)" >&2
@@ -124,6 +154,15 @@ usage() {
     echo "       review-round.sh abort --pr <n> --head <40-hex sha>   (give back that PR's round when its panel reviewed nothing)" >&2
     exit 2
 }
+
+rp_branch=fix/himmel-11815-cr-one-node-start-per-document
+rp_h3=746fb2c00b0565a5b1f80a694934e8405e817cd1
+rp_h2=06c1deeef3e298c21cf707b1d3eb64c57c5e7238
+rp_h1=0c1d562852c012e6edc68f3af91fdc67a627a4fd
+rp_files="round=1121cfccd5913f0a63fec40a6ffd44ea64f9dc135c66634ba001d10bcf4302a2 free=8e29feb58134349b40343e6083c1be574b6b874294b62db0a2904ec139bdfa7d scope=4aee8cdf6edb370c6da9a98132a115cf67abd3b7c2508abec2d4828cc67f770a head=0a7be01609c301ca4c499343e368f273aaa6edd822b09044df51654a622decf7 prev=67f485914d7b71cc7106f4d877def2ceb0262ccb2ae33f1932e8abb63d10be6d delta=absent cired=absent verdicts=absent"
+rp_p=60669857
+rp_pfp=6313bd277a6674f586ee61a744dfecbead99ddece660121e607a350ebfd85423
+UNANSWERED_GIVEBACK_MAX=3
 
 rr_phase_file=""
 rr_caller="$PPID"
@@ -672,10 +711,16 @@ fu_override_arg=""
 threads_ok=""
 check_only=0
 full_arg=0
+unanswered=0
+evidence_args=()
+apply_arg=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --check) check_only=1; shift ;;
         --full) full_arg=1; shift ;;
+        --unanswered) unanswered=1; shift ;;
+        --evidence) [ $# -ge 2 ] && [ -n "$2" ] || usage; evidence_args+=("$2"); shift 2 ;;
+        --apply) apply_arg=1; shift ;;
         --open-threads-ok) [ $# -ge 2 ] && [ -n "$2" ] || usage; threads_ok="$2"; shift 2 ;;
         --branch) [ $# -ge 2 ] || usage; branch="$2"; shift 2 ;;
         --pr) [ $# -ge 2 ] || usage; pr="$2"; shift 2 ;;
@@ -687,6 +732,13 @@ while [ $# -gt 0 ]; do
         *) usage ;;
     esac
 done
+[ "$unanswered" -eq 0 ] || { [ "$verb" = abort ] && [ -z "$pr" ]; } || usage
+[ "${#evidence_args[@]}" -eq 0 ] || [ "$unanswered" -eq 1 ] || usage
+[ "$apply_arg" -eq 0 ] || [ "$verb" = repair-11815 ] || usage
+if [ "$verb" = repair-11815 ]; then
+    [ -z "$branch$pr$head_sha$base_sha" ] && [ "$check_only$full_arg" = 00 ] || usage
+    branch="$rp_branch"
+fi
 # --pr keys the state on outside-<n>, so it never takes --branch, and only start, check
 # (read only) and abort accept it. Its head is a full sha, and the PR number a plain integer.
 if [ -n "$pr" ]; then
@@ -708,6 +760,7 @@ case "$verb" in
     evidence) [ -n "$head_sha" ] || usage ;;
     abort) [ -n "$head_sha" ] || usage ;;
     settle) [ -n "$head_sha" ] && [ -z "$base_sha" ] || usage ;;
+    repair-11815) ;;
     *) usage ;;
 esac
 
@@ -738,8 +791,7 @@ fi
 # detached HEAD has no branch and is refused too.
 current_branch="$(git branch --show-current 2>/dev/null)" || current_branch=""
 # promote --check writes nothing, so it may read a branch this directory does not hold.
-# --pr names no branch of ours: the PR's head lives in its own state key.
-if [ "$check_only" -eq 0 ] && [ -z "$pr" ] && { [ -z "$current_branch" ] || [ "$current_branch" != "$branch" ]; }; then
+if [ "$check_only" -eq 0 ] && [ -z "$pr" ] && [ "$verb" != repair-11815 ] && { [ -z "$current_branch" ] || [ "$current_branch" != "$branch" ]; }; then
     echo "review-round: --branch '$branch' is not the branch checked out in this directory ('${current_branch:-detached HEAD}') - run it from that branch's worktree" >&2
     exit 2
 fi
@@ -811,6 +863,8 @@ deferred_to_state="$git_dir/cr-review-rounds/$branch.deferred-to"
 free_state="$git_dir/cr-review-rounds/$branch.free"
 scope_state="$git_dir/cr-review-rounds/$branch.scope"
 snap_state="$git_dir/cr-review-rounds/$branch.start.bak"
+outage_state="$git_dir/cr-review-rounds/$branch.outage"
+ledger_file="$git_dir/cr-critic-scores.jsonl"
 snap_wait=7200
 state_dir="$(dirname "$state")"
 mkdir -p "$state_dir" || {
@@ -896,23 +950,35 @@ state_sha() {
 reviewed_head() {
     rr_phase reviewed-head
     _rh_head="$(state_sha "$head_state")" || return 1
-    if [ "$(ledger_query avail "$_rh_head")" = "ok" ]; then
-        printf '%s\n' "$_rh_head"
-        return 0
-    fi
-    _rh_from="" _rh_to=""
+    _rh_delta=""
     if [ -f "$delta_state" ] && [ ! -L "$delta_state" ]; then
-        read -r _rh_from _rh_to _ < "$delta_state" 2>/dev/null || _rh_from=""
+        IFS= read -r _rh_delta < "$delta_state" 2>/dev/null || _rh_delta=""
     fi
-    if [ -n "$_rh_from" ] && [ "$_rh_to" = "$_rh_head" ] \
-        && _rh_from="$(git rev-parse --verify --quiet "$_rh_from^{commit}")" \
-        && [ "$(ledger_query avail "$_rh_from")" = "ok" ]; then
-        printf '%s\n' "$_rh_from"
+    # swallow-ok: a missing or unreadable .head.prev is no candidate
+    _rh_prev="$(state_sha "$prev_state")" || _rh_prev=""
+    anchor_of "$_rh_head" "$_rh_delta" "$_rh_prev"
+}
+
+anchor_of() {
+    _ao_head="$1" _ao_delta="$2" _ao_prev="$3"
+    [ -n "$_ao_head" ] || return 1
+    if [ "$(ledger_query avail "$_ao_head")" = "ok" ]; then
+        printf '%s\n' "$_ao_head"
         return 0
     fi
-    _rh_prev="$(state_sha "$prev_state")" || return 1
-    [ "$(ledger_query avail "$_rh_prev")" = "ok" ] || return 1
-    printf '%s\n' "$_rh_prev"
+    _ao_from="" _ao_to=""
+    [ -z "$_ao_delta" ] || read -r _ao_from _ao_to _ <<EOF
+$_ao_delta
+EOF
+    if [ -n "$_ao_from" ] && [ "$_ao_to" = "$_ao_head" ] \
+        && _ao_from="$(git rev-parse --verify --quiet "$_ao_from^{commit}")" \
+        && [ "$(ledger_query avail "$_ao_from")" = "ok" ]; then
+        printf '%s\n' "$_ao_from"
+        return 0
+    fi
+    [ -n "$_ao_prev" ] || return 1
+    [ "$(ledger_query avail "$_ao_prev")" = "ok" ] || return 1
+    printf '%s\n' "$_ao_prev"
 }
 
 # counter_lock takes the review-counter lock start and abort write under and
@@ -946,13 +1012,13 @@ counter_lock() {
 snap_list=(round "$state" free "$free_state" scope "$scope_state" head "$head_state" prev "$prev_state" delta "$delta_state" cired "$cired_state" verdicts "$verdict_state")
 snap_node() {
     node -e '
-const fs = require("fs");
+const fs = require("fs"), crypto = require("crypto");
 const [mode, ...a] = process.argv.slice(1);
 const enc = (p) => { try { return "=" + fs.readFileSync(p).toString("base64"); } catch (err) { if (err.code === "ENOENT") return "absent"; throw err; } };
 const parse = (p) => {
   const lines = fs.readFileSync(p, "utf8").split("\n");
   if (lines[0] !== "start-snapshot 1") throw new Error("not a snapshot");
-  const s = { head: "", pid: "", time: "", continued: "0", answer: null, files: [] };
+  const s = { head: "", pid: "", time: "", continued: "0", id: "", ledger: "", answer: null, files: [] };
   for (const l of lines.slice(1)) {
     if (!l) continue;
     const sp = l.indexOf(" ");
@@ -965,9 +1031,11 @@ const parse = (p) => {
     else throw new Error("bad key");
   }
   if (!/^[0-9a-f]{40}([0-9a-f]{24})?$/.test(s.head) || !/^[0-9]+$/.test(s.time) || !/^[01]$/.test(s.continued) || !s.files.length) throw new Error("bad snapshot");
+  if ((s.id && !/^[0-9a-f]{32}$/.test(s.id)) || (s.ledger && !/^[0-9]+ [0-9a-f]{64}$/.test(s.ledger))) throw new Error("bad snapshot");
   return s;
 };
 const dump = (s) => ["start-snapshot 1", "head " + s.head, "pid " + s.pid, "time " + s.time, "continued " + s.continued]
+  .concat(s.id ? ["id " + s.id] : [], s.ledger ? ["ledger " + s.ledger] : [])
   .concat(s.answer === null ? [] : ["answer " + s.answer])
   .concat(s.files.map((f) => ["file", f.n, f.b, f.af].join(" "))).join("\n") + "\n";
 const list = (rest) => { const m = new Map(); for (let i = 0; i + 1 < rest.length; i += 2) m.set(rest[i], rest[i + 1]); return m; };
@@ -975,8 +1043,13 @@ const at = (m, n) => { if (!m.has(n)) throw new Error("unknown file " + n); retu
 const live = (fs_) => fs_.filter((f) => f.n !== "from");
 try {
   if (mode === "before") {
-    const [out, head, pid, time, ...rest] = a;
-    const s = { head, pid, time, continued: "0", answer: null, files: [] };
+    const [out, head, pid, time, ledger, ...rest] = a;
+    const s = { head, pid, time, continued: "0", id: crypto.randomBytes(16).toString("hex"), ledger: "", answer: null, files: [] };
+    // Where this attempt begins in the ledger: its byte length and whole-prefix sha256.
+    // An unreadable ledger leaves the key out, so the round can never be given back.
+    let lb = null;
+    try { lb = fs.readFileSync(ledger); } catch (err) { if (err.code === "ENOENT") lb = Buffer.alloc(0); }
+    if (lb) s.ledger = lb.length + " " + crypto.createHash("sha256").update(lb).digest("hex");
     for (const [n, p] of list(rest)) s.files.push({ n, b: enc(p), af: "-" });
     fs.writeFileSync(out, dump(s), { flag: "wx" });
   } else if (mode === "after") {
@@ -992,7 +1065,42 @@ try {
     fs.writeFileSync(out, dump(s), { flag: "wx" });
   } else if (mode === "read") {
     const s = parse(a[0]);
-    process.stdout.write([s.head, s.pid, s.time, s.continued, s.answer === null ? "0" : "1", s.answer || ""].join("\n") + "\n");
+    const r = s.files.find((f) => f.n === "round");
+    const spent = r && r.af !== "-" && r.af !== r.b ? "1" : "0";
+    process.stdout.write([s.head, s.pid, s.time, s.continued, s.answer === null ? "0" : "1", s.answer || "", s.id, s.ledger, spent].join("\n") + "\n");
+  } else if (mode === "bytes") {
+    // bytes <snap> <name> <b|af>: the before or after bytes of one file; exit 4 when absent.
+    const [snap, n, which] = a;
+    const f = parse(snap).files.find((x) => x.n === n);
+    if (!f || (which !== "b" && which !== "af")) process.exit(3);
+    const v = f[which];
+    if (v === "absent") process.exit(4);
+    if (v[0] !== "=") process.exit(3);
+    process.stdout.write(Buffer.from(v.slice(1), "base64"));
+  } else if (mode === "check-resume") {
+    // check-resume <snap> <T> <list>: every file at its after or before bytes, or .head at T.
+    const [snap, t, ...rest] = a;
+    const s = parse(snap), m = list(rest);
+    const tb = t ? "=" + Buffer.from(t + "\n").toString("base64") : "absent";
+    let ok = true;
+    for (const f of live(s.files)) {
+      const c = enc(at(m, f.n));
+      if (c !== f.af && c !== f.b && !(f.n === "head" && c === tb)) ok = false;
+    }
+    process.stdout.write(ok ? "ok" : "moved");
+  } else if (mode === "refund") {
+    // refund <snap> <T> <list>: every file back to its before bytes, .head to T (or removed).
+    const [snap, t, ...rest] = a;
+    const s = parse(snap), m = list(rest);
+    const tb = t ? "=" + Buffer.from(t + "\n").toString("base64") : "absent";
+    for (const f of live(s.files)) {
+      const p = at(m, f.n), want = f.n === "head" ? tb : f.b;
+      if (enc(p) === want) continue;
+      if (want === "absent") { fs.rmSync(p, { force: true }); continue; }
+      const tmp = p + ".tmp." + process.pid;
+      fs.writeFileSync(tmp, Buffer.from(want.slice(1), "base64"));
+      fs.renameSync(tmp, p);
+    }
   } else if (mode === "check") {
     const [snap, ...rest] = a;
     const s = parse(snap), m = list(rest);
@@ -1023,7 +1131,8 @@ snap_load() {
     { [ -e "$snap_state" ] || [ -L "$snap_state" ]; } || return 1
     { [ -f "$snap_state" ] && [ ! -L "$snap_state" ]; } || return 5
     _sl="$(snap_node read "$snap_state")" || return 5
-    { read -r snap_head; read -r snap_pid; read -r snap_time; read -r snap_continued; read -r snap_complete; read -r snap_answer; } <<EOF
+    { read -r snap_head; read -r snap_pid; read -r snap_time; read -r snap_continued; read -r snap_complete; read -r snap_answer
+      read -r snap_id; read -r snap_ledger; read -r snap_spent; } <<EOF
 $_sl
 EOF
     case "$snap_pid" in *[!0-9]*) snap_pid="" ;; esac
@@ -1070,6 +1179,129 @@ restore_snapshot() {
             return 1 ;;
     esac
     return 5
+}
+
+gb_view() {
+    LEDGER="$ledger_file" BRANCH="$branch" HEAD_="$1" OFFSET="$2" FP="$3" EVIDENCE="$4" \
+        OUTAGE="$outage_state" K="$UNANSWERED_GIVEBACK_MAX" node -e '
+const fs = require("fs"), crypto = require("crypto"), e = process.env;
+let buf, lines = [];
+try { buf = fs.readFileSync(e.LEDGER); } catch (err) { if (err.code !== "ENOENT") process.exit(2); buf = Buffer.alloc(0); }
+try { lines = fs.readFileSync(e.OUTAGE, "utf8").split("\n").filter(Boolean).map((l) => l.split(" ")); } catch (err) { if (err.code !== "ENOENT") process.exit(2); }
+const L0 = buf.length, K = Number(e.K);
+// A provider or transport failure (failure-classify.sh and critic-panel.sh produce
+// them); every other reason, a new one included, never gives a round back.
+const FAIL = new Set(["timeout", "quota-5h", "quota-long", "rate-limit", "auth", "http-4xx", "http-5xx", "upstream-error",
+  "hermes-gateway-down", "empty-response", "malformed-output", "panel-deadline", "record-failed"]);
+const failing = (r) => FAIL.has(r) || /^generic-rc-[0-9]+$/.test(r);
+const critic = (m) => !["claude", "claude-floor", "codex-adv", "critic-panel"].includes(m);
+const isAnswer = (o) => critic(o.model) && ((o.kind === "avail" && o.status === "ok") || o.kind === "finding");
+const head = String(e.HEAD_).toLowerCase();
+const at = (h) => { h = String(h || "").toLowerCase(); return h.length >= 7 && head.startsWith(h); };
+const ev = new Set(String(e.EVIDENCE || "").split("\n").filter((x) => {
+  const i = x.indexOf(":"); return i > 0 && critic(x.slice(0, i)) && failing(x.slice(i + 1)); }));
+const offset = /^[0-9]+$/.test(e.OFFSET || "") ? Number(e.OFFSET) : -1;
+let answered = 0, fresh = 0, E = 0, done = -1;
+// Only a line holding the branch name can be a row of the branch.
+const needle = Buffer.from(e.BRANCH);
+for (let i = buf.indexOf(needle); i >= 0; i = buf.indexOf(needle, i + 1)) {
+  const s = buf.lastIndexOf(0x0a, i) + 1;
+  if (s === done) continue;
+  done = s;
+  const n = buf.indexOf(0x0a, i), end = n < 0 ? L0 : n + 1;
+  let o = null;
+  try { o = JSON.parse(buf.subarray(s, n < 0 ? L0 : n).toString("utf8")); } catch (err) { continue; }
+  if (!o || o.branch !== e.BRANCH) continue;
+  if (isAnswer(o)) { E = end; if (at(o.head)) answered = 1; }
+  if (offset >= 0 && s >= offset && o.kind === "avail" && o.status === "unavailable" && at(o.head)
+      && critic(o.model) && failing(String(o.reason || "")) && ev.has(o.model + ":" + o.reason)) fresh = 1;
+  i = end - 1;
+}
+const need = new Set([L0]);
+if (offset >= 0 && offset <= L0) need.add(offset);
+for (const f of lines) if (/^[0-9]+$/.test(f[0] || "") && Number(f[0]) <= L0) need.add(Number(f[0]));
+const dig = new Map(), h = crypto.createHash("sha256");
+let pos = 0;
+for (const p of [...need].sort((x, y) => x - y)) { h.update(buf.subarray(pos, p)); pos = p; dig.set(p, h.copy().digest("hex")); }
+let count = 0;
+for (const f of lines) {
+  if (f.length !== 6 || !/^[0-9]+$/.test(f[0]) || Number(f[0]) > L0 || dig.get(Number(f[0])) !== f[1]) { count = K; break; }
+  if (Number(f[0]) >= E) count++;
+}
+const identity = offset >= 0 && offset <= L0 && dig.get(offset) === e.FP ? 1 : 0;
+process.stdout.write(["identity " + identity, "answered " + answered, "fresh " + fresh, "evidence " + (ev.size ? 1 : 0),
+  "outage " + count, "L0 " + L0, "fp " + dig.get(L0)].join("\n") + "\n");
+'
+}
+
+snap_before_sha() {
+    _sb="$(snap_node bytes "$snap_state" "$1" b)" || return 1
+    _sb="${_sb%%$'\n'*}"
+    case "$_sb" in *[!0-9a-f]*|'') return 1 ;; esac
+    { [ "${#_sb}" -eq 40 ] || [ "${#_sb}" -eq 64 ]; } || return 1
+    git rev-parse --verify --quiet "$_sb^{commit}" 2>/dev/null
+}
+
+give_back_check() {
+    gb_head="$1"
+    case "$snap_rc" in
+        1) gb_why="there is no round snapshot at $gb_head"; return 8 ;;
+        0) ;;
+        *) gb_why="cannot read the round snapshot $snap_state"; return 8 ;;
+    esac
+    [ "$snap_head" = "$gb_head" ] || { gb_why="the round snapshot is at $snap_head, not $gb_head"; return 8; }
+    [ "$snap_complete" = 1 ] || { gb_why="the round snapshot at $gb_head is incomplete"; return 8; }
+    { [ -n "$snap_id" ] && [ -n "$snap_ledger" ]; } || { gb_why="the round snapshot at $gb_head has no id or ledger key"; return 8; }
+    [ "$snap_spent" = 1 ] || { gb_why="the start at $gb_head spent no round"; return 8; }
+    case "$(snap_starter)" in
+        unknown) gb_why="no start caller is recorded for the round on $gb_head"; return 8 ;;
+        alive) gb_why="the round on $gb_head is still running (start by pid $snap_pid)"; return 8 ;;
+        caller) _gb_wait="$snap_continued" ;;
+        *) _gb_wait=1 ;;
+    esac
+    if [ "$_gb_wait" = 1 ] && snap_young; then gb_why="a dead round at $gb_head is younger than two hours ($snap_left min left)"; return 8; fi
+    # swallow-ok: an unreadable round file reads as moved, which refuses
+    _gb_files="$(snap_node check "$snap_state" "${snap_list[@]}")" || _gb_files=moved
+    [ "$_gb_files" != moved ] || { gb_why="a round file on $branch changed after the round at $gb_head started (a grant)"; return 8; }
+    { [ ! -e "$outage_state" ] && [ ! -L "$outage_state" ]; } || { [ -f "$outage_state" ] && [ ! -L "$outage_state" ] && [ -r "$outage_state" ]; } \
+        || { gb_why="cannot read $outage_state"; return 8; }
+    _gb_ev="$(printf '%s\n' ${evidence_args[@]+"${evidence_args[@]}"})"
+    _gb_view="$(gb_view "$gb_head" "${snap_ledger%% *}" "${snap_ledger#* }" "$_gb_ev")" \
+        || { gb_why="cannot read the panel ledger or $outage_state"; return 8; }
+    _gb_get() { printf '%s\n' "$_gb_view" | sed -n "s/^$1 //p"; }
+    gb_L0="$(_gb_get L0)" gb_fp="$(_gb_get fp)" gb_n="$(_gb_get outage)"
+    [ "$(_gb_get identity)" = 1 ] || { gb_why="the ledger changed since the round started (its first ${snap_ledger%% *} bytes differ), so no failure row can be shown to come from this round"; return 8; }
+    [ "$(_gb_get answered)" = 0 ] || { gb_why="a critic answered at $gb_head"; return 8; }
+    [ "$(_gb_get evidence)" = 1 ] || { gb_why="this run reported no external critic failure with a provider-failure reason"; return 8; }
+    [ "$(_gb_get fresh)" = 1 ] || { gb_why="no external critic failure row this run reported was written in this round"; return 8; }
+    [ "$gb_n" -lt "$UNANSWERED_GIVEBACK_MAX" ] || { gb_why="the outage bound ($UNANSWERED_GIVEBACK_MAX given-back rounds) is reached, so the round counts"; return 8; }
+    gb_R="$(snap_node bytes "$snap_state" round af)" || { gb_why="cannot read the round the start at $gb_head spent"; return 8; }
+    gb_R="${gb_R%%$'\n'*}"
+    # swallow-ok: a missing or unreadable before-file is no candidate for the target
+    _gb_h="$(snap_before_sha head)" || _gb_h=""
+    _gb_p="$(snap_before_sha prev)" || _gb_p=""
+    _gb_d="$(snap_node bytes "$snap_state" delta b)" || _gb_d=""
+    # swallow-ok: no answered head in the before-files removes .head
+    gb_T="$(anchor_of "$_gb_h" "${_gb_d%%$'\n'*}" "$_gb_p")" || gb_T=""
+    return 0
+}
+
+charged_line() {
+    gb_line=""
+    [ -n "${snap_id:-}" ] || return 0
+    { [ ! -e "$outage_state" ] && [ ! -L "$outage_state" ]; } && return 0
+    { [ -f "$outage_state" ] && [ ! -L "$outage_state" ]; } || return 5
+    gb_line="$(awk -v k="$snap_id" '$3 == k { print; exit }' "$outage_state")" || return 5
+    return 0
+}
+charged_refuse() {
+    if ! charged_line; then
+        echo "review-round: cannot read $outage_state, so a charged give-back cannot be ruled out - refusing $1" >&2
+        return 0
+    fi
+    [ -n "$gb_line" ] || return 1
+    echo "review-round: the give-back on $snap_head for $branch is charged but unfinished - re-run review-round.sh abort --unanswered --branch $branch --head $snap_head" >&2
+    return 0
 }
 
 # plugin-version-bump-required makes a plugin PR bump its
@@ -2182,7 +2414,8 @@ if [ "$verb" = "settle" ]; then
     st_rc=0
     snap_load || st_rc=$?
     case "$st_rc" in
-        0) if [ "$snap_head" = "$st_head" ] && ! rm -f "$snap_state"; then st_rc=5; fi ;;
+        0) if charged_refuse settle; then st_rc=5
+           elif [ "$snap_head" = "$st_head" ] && ! rm -f "$snap_state"; then st_rc=5; fi ;;
         1) st_rc=0 ;;
         *) echo "review-round: cannot read the round snapshot $snap_state" >&2; st_rc=5 ;;
     esac
@@ -2201,6 +2434,88 @@ fi
 # Exit 0 = given back (prints "<round> <head .head names, or none>"); 1 = --head
 # is not on .head; 8 = refused (rows, unreadable ledger or snapshot, a running or
 # unrecorded starter, under two hours, a file another writer changed); 5 = error.
+if [ "$verb" = "abort" ] && [ "$unanswered" -eq 1 ]; then
+    # swallow-ok: an unresolvable head is refused on the next line (exit 2)
+    if ! ab_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$ab_head" ]; then
+        echo "review-round: --head $head_sha does not resolve to a commit" >&2
+        exit 2
+    fi
+    counter_lock || exit 5
+    ua_rc=0
+    ua_fresh=0
+    ua_T=""
+    snap_rc=0
+    snap_load || snap_rc=$?
+    gb_line=""
+    if [ "$snap_rc" -eq 0 ] && ! charged_line; then
+        echo "review-round: cannot read $outage_state - the round on $ab_head is not given back" >&2
+        ua_rc=5
+    fi
+    ua_finish() {
+        if ! snap_node refund "$snap_state" "$ua_T" "${snap_list[@]}" || ! rm -f "$snap_state"; then
+            echo "review-round: the give-back on $ab_head for $branch is charged but unfinished - re-run review-round.sh abort --unanswered --branch $branch --head $ab_head" >&2
+            ua_rc=9
+        fi
+    }
+    if [ "$ua_rc" -ne 0 ]; then
+        :
+    elif [ -n "$gb_line" ]; then
+        read -r _ _ _ _ ua_H ua_T <<EOF
+$gb_line
+EOF
+        [ "$ua_T" != none ] || ua_T=""
+        if [ "$snap_head" != "$ua_H" ] || [ "$ua_H" != "$ab_head" ]; then
+            echo "review-round: the charged give-back is for ${ua_H:-?}, not $ab_head - nothing is given back" >&2
+            ua_rc=8
+        else
+            case "$(snap_starter)" in
+                caller|ended) ;;
+                *) echo "review-round: the round on $ab_head is still running (start by pid ${snap_pid:-unknown}) - its charged give-back is not finished by another caller" >&2; ua_rc=8 ;;
+            esac
+        fi
+        if [ "$ua_rc" -eq 0 ]; then
+            # swallow-ok: an unreadable round file reads as moved, which exits 9
+            ua_chk="$(snap_node check-resume "$snap_state" "$ua_T" "${snap_list[@]}")" || ua_chk=moved
+            if [ "$ua_chk" != ok ]; then
+                echo "review-round: a round file changed after the give-back on $ab_head was charged; cr-reset.sh moves the snapshot aside" >&2
+                ua_rc=9
+            fi
+        fi
+        [ "$ua_rc" -ne 0 ] || ua_finish
+    else
+        # swallow-ok: a missing or unreadable .head is "not --head" (exit 1)
+        ab_cur="$(state_sha "$head_state")" || ab_cur=""
+        if [ "$ab_cur" != "$ab_head" ]; then
+            echo "review-round: $ab_head is not the head the last counted round on $branch ran on (${ab_cur:-none}) - nothing to give back" >&2
+            ua_rc=1
+        elif ! give_back_check "$ab_head"; then
+            echo "review-round: the round on $ab_head is not given back - $gb_why" >&2
+            ua_rc=8
+        else
+            ua_T="$gb_T"
+            ua_tmp="$outage_state.tmp.$$"
+            if ! { cat "$outage_state" 2>/dev/null || [ ! -e "$outage_state" ]; } > "$ua_tmp" \
+                || ! printf '%s %s %s %s %s %s\n' "$gb_L0" "$gb_fp" "$snap_id" "$gb_R" "$ab_head" "${ua_T:-none}" >> "$ua_tmp" \
+                || ! mv "$ua_tmp" "$outage_state"; then  # prim-ok: tmp-then-mv under the counter lock; fixture copies of this script have no scripts/lib
+                rm -f "$ua_tmp"
+                echo "review-round: cannot record the give-back of round $gb_R on $ab_head in $outage_state - nothing was given back" >&2
+                ua_rc=5
+            else
+                ua_fresh=1
+                ua_finish
+            fi
+        fi
+    fi
+    SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
+        bash "$lock_lib" release-if-owner "." "$branch" "$lock_owner" >/dev/null 2>&1 || true
+    if [ "$ua_rc" -eq 0 ]; then
+        # swallow-ok: a counter file the restore removed reads as zero
+        ua_round="$(cat "$state" 2>/dev/null)" || ua_round=""
+        [ "$ua_fresh" -eq 0 ] || echo "review-round: gave back round $gb_R at $ab_head for $branch (outage $((gb_n + 1)) of $UNANSWERED_GIVEBACK_MAX)" >&2
+        printf '%s %s\n' "${ua_round:-0}" "${ua_T:-none}"
+    fi
+    exit "$ua_rc"
+fi
 if [ "$verb" = "abort" ]; then
     # swallow-ok: an unresolvable head is refused on the next line (exit 2)
     if ! ab_head="$(git rev-parse --verify --quiet "$head_sha^{commit}" 2>/dev/null)" || [ -z "$ab_head" ]; then
@@ -2294,6 +2609,101 @@ if [ "$verb" = "abort" ]; then
         bash "$lock_lib" release-if-owner "." "$branch" "$lock_owner" >/dev/null 2>&1 || true
     [ "$ab_rc" -ne 0 ] || printf '%s %s\n' "$ab_round" "${ab_back:-none}"
     exit "$ab_rc"
+fi
+
+if [ "$verb" = "repair-11815" ]; then
+    counter_lock || exit 5
+    rp_unlock() {
+        SHARED_BRANCH_LOCK_NS=himmel-cr-review-round \
+            bash "$lock_lib" release-if-owner "." "$branch" "$lock_owner" >/dev/null 2>&1 || true
+    }
+    rp_view="$(LEDGER="$ledger_file" BRANCH="$branch" P="$rp_p" PFP="$rp_pfp" FILES="$rp_files" \
+        H1="$rp_h1" H2="$rp_h2" H3="$rp_h3" OUTAGE="$outage_state" SNAP="$snap_state" node -e '
+const fs = require("fs"), crypto = require("crypto"), e = process.env;
+const sha = (b) => crypto.createHash("sha256").update(b).digest("hex");
+const out = (l) => { process.stdout.write(l.join("\n") + "\n"); process.exit(0); };
+let buf;
+try { buf = fs.readFileSync(e.LEDGER); } catch (err) { process.exit(2); }
+const P = Number(e.P), L0 = buf.length;
+if (!(P <= L0)) out(["mismatch the ledger is shorter than the captured " + P + " bytes"]);
+const hP = crypto.createHash("sha256").update(buf.subarray(0, P));
+if (hP.copy().digest("hex") !== e.PFP) out(["mismatch the first " + P + " bytes of the ledger differ from the capture"]);
+const fpL0 = hP.update(buf.subarray(P)).digest("hex");
+const names = ["round", "free", "scope", "head", "prev", "delta", "cired", "verdicts"];
+const want = {};
+for (const kv of e.FILES.split(" ")) { const i = kv.indexOf("="); want[kv.slice(0, i)] = kv.slice(i + 1); }
+const paths = process.argv.slice(1), have = {};
+names.forEach((n, i) => { try { have[n] = sha(fs.readFileSync(paths[i])); } catch (err) { if (err.code !== "ENOENT") process.exit(2); have[n] = "absent"; } });
+const show = { prev: "head.prev" };
+const one = sha("1\n"), h1 = sha(e.H1 + "\n");
+if (fs.existsSync(e.SNAP)) out(["mismatch .start.bak is present"]);
+for (const n of names) {
+  const ok = have[n] === want[n] || (n === "round" && have[n] === one) || (n === "head" && have[n] === h1 && have.round === one);
+  if (!ok) out(["mismatch ." + (show[n] || n) + " does not match the captured 11815 state"]);
+}
+const stage = have.round === want.round ? "pre" : have.head === h1 ? "I2" : "I1";
+let lines = null;
+try { lines = fs.readFileSync(e.OUTAGE, "utf8"); } catch (err) { if (err.code !== "ENOENT") process.exit(2); }
+if (lines !== null) {
+  const f = lines.split("\n").filter(Boolean).map((l) => l.split(" "));
+  const good = stage === "I2" && f.length === 2 && f.every((x) => x.length === 6) && f[0][0] === f[1][0] && f[0][1] === f[1][1]
+    && /^[0-9]+$/.test(f[0][0]) && Number(f[0][0]) >= P && Number(f[0][0]) <= L0
+    && sha(buf.subarray(0, Number(f[0][0]))) === f[0][1]
+    && f[0].slice(2).join(" ") === ["repair-11815:3", "3", e.H3, e.H1].join(" ")
+    && f[1].slice(2).join(" ") === ["repair-11815:2", "2", e.H2, e.H1].join(" ");
+  if (!good) out(["mismatch .outage does not hold exactly the two repair lines"]);
+  out(["state final"]);
+}
+const kinds = new Set(["avail", "finding", "round-scope", "judge-go", "attempt"]);
+for (let s = P; s < L0; ) {
+  const n = buf.indexOf(0x0a, s), end = n < 0 ? L0 : n + 1;
+  let o = null;
+  try { o = JSON.parse(buf.subarray(s, n < 0 ? L0 : n).toString("utf8")); } catch (err) {}
+  if (o && o.branch === e.BRANCH && kinds.has(o.kind)) out(["mismatch a newer round-bearing row of the branch (" + o.kind + ") at byte " + s]);
+  s = end;
+}
+out(["state " + stage, "L0 " + L0, "fp " + fpL0]);
+' "$state" "$free_state" "$scope_state" "$head_state" "$prev_state" "$delta_state" "$cired_state" "$verdict_state")" || {
+        rp_unlock
+        echo "review-round: cannot read the ledger or the round files of $branch" >&2
+        exit 5
+    }
+    rp_get() { printf '%s\n' "$rp_view" | sed -n "s/^$1 //p"; }
+    rp_stage="$(rp_get state)"
+    if [ -z "$rp_stage" ]; then
+        rp_unlock
+        echo "review-round: repair-11815 refused - $(rp_get mismatch); nothing was written" >&2
+        exit 8
+    fi
+    if [ "$rp_stage" = final ]; then
+        rp_unlock
+        echo "already repaired"
+        exit 0
+    fi
+    rp_verb="would give back"
+    [ "$apply_arg" -eq 0 ] || rp_verb="gave back"
+    rp_rc=0
+    if [ "$apply_arg" -eq 1 ]; then
+        rp_write() { # file content
+            { printf '%s' "$2" > "$1.tmp.$$" && mv "$1.tmp.$$" "$1"; } && return 0  # prim-ok: tmp-then-mv under the counter lock; fixture copies of this script have no scripts/lib
+            rm -f "$1.tmp.$$"
+            return 5
+        }
+        [ "$rp_stage" != pre ] || rp_write "$state" "1
+" || rp_rc=5
+        [ "$rp_rc" -ne 0 ] || [ "$rp_stage" = I2 ] || rp_write "$head_state" "$rp_h1
+" || rp_rc=5
+        [ "$rp_rc" -ne 0 ] || rp_write "$outage_state" "$(rp_get L0) $(rp_get fp) repair-11815:3 3 $rp_h3 $rp_h1
+$(rp_get L0) $(rp_get fp) repair-11815:2 2 $rp_h2 $rp_h1
+" || rp_rc=5
+    fi
+    rp_unlock
+    if [ "$rp_rc" -ne 0 ]; then
+        echo "review-round: repair-11815 could not write the round files of $branch - re-run review-round.sh repair-11815 --apply" >&2
+        exit 5
+    fi
+    printf '%s 3@%s\n%s 2@%s\nround 3 to 1, head %s\n' "$rp_verb" "${rp_h3:0:8}" "$rp_verb" "${rp_h2:0:8}" "${rp_h1:0:8}"
+    exit 0
 fi
 
 # start|check --pr <n> --head <H>: an outside PR reviewed from its diff, its
@@ -2391,6 +2801,10 @@ if [ "$verb" = "start" ]; then
     if [ "$snap_rc" -eq 5 ]; then
         start_unlock
         echo "review-round: cannot read the round snapshot $snap_state - refusing (cr-reset.sh moves it aside)" >&2
+        exit 5
+    fi
+    if [ "$snap_rc" -eq 0 ] && charged_refuse start; then
+        start_unlock
         exit 5
     fi
     if [ "$snap_rc" -eq 0 ]; then
@@ -2492,7 +2906,7 @@ if [ "$verb" = "start" ]; then
     snap_start() {
         [ -n "$start_head" ] || return 0
         rr_phase snapshot-write
-        if ! snap_write before "$start_head" "$rr_caller" "$(date +%s)" "${snap_list[@]}"; then
+        if ! snap_write before "$start_head" "$rr_caller" "$(date +%s)" "$ledger_file" "${snap_list[@]}"; then
             echo "review-round: cannot write the round snapshot $snap_state - no round is started" >&2
             return 5
         fi
