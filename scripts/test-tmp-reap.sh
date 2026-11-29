@@ -450,6 +450,7 @@ DK="$HIMMEL_TMP_ROOT"; rm -rf "$DK" "$ROOT"; mkdir -p "$ROOT" "$DK"
 for d in run.old run.new run.held run.argv other-old session.live session.idle session.cron session.at; do mkdir -p "$DK/$d"; done
 printf 'x\n' > "$DK/run.old/f"; printf 'x\n' > "$DK/run.new/f"; printf 'x\n' > "$DK/run.held/f"; printf 'x\n' > "$DK/run.argv/f"
 printf 'x\n' > "$DK/other-old/f"; printf 'log\n' > "$DK/quiet-run-suite-1.log"
+mkdir -p "$DK/locks/himmel-shell-suite-x.lock" "$DK/locks/himmel-shell-suite-x.lock.q"; printf '4242\n' > "$DK/locks/himmel-shell-suite-x.lock/owner"
 mkdir -p "$DK/session.live/fix-old" "$DK/session.live/fix-new" "$DK/session.idle/fix"
 printf 'x\n' > "$DK/session.live/fix-old/f"; printf 'x\n' > "$DK/session.live/fix-new/f"
 find "$DK" -mindepth 1 -exec touch -t "$OLD" {} +
@@ -486,8 +487,11 @@ contains "16. ... while with no crontab line the same dir is listed whole (contr
 rm -rf "$DK/run.aliasarg" "$DK/session.aliascron"
 bad="$(printf '%s\n' "$out" | grep -F -e "REAP temp-root $DK/run.held (" -e "REAP temp-root $DK/run.argv (" -e "REAP temp-root $DK/run.new (" -e "REAP temp-root $DK/other-old (" -e "REAP temp-root $DK/session.live (" -e "REAP temp-root $DK/session.cron (" -e "REAP temp-root $DK/session.at (")"; brc=$?
 check "16. dry-run lists no held, argv-named, young or foreign entry" "$brc:$bad" "1:"
+check "16. dry-run lists nothing under the suite lock dir, however old" "$(printf '%s\n' "$out" | grep -c "$DK/locks")" 0
 out="$(dreap --apply)"; rc=$?
 check "16. apply rc 0" "$rc" 0
+exists "16. an old suite lock under locks/ survives the reaper" "$DK/locks/himmel-shell-suite-x.lock/owner"
+exists "16. its waiter queue dir survives too" "$DK/locks/himmel-shell-suite-x.lock.q"
 absent "16. unused old run dir reaped" "$DK/run.old"
 absent "16. unused old quiet-run log reaped" "$DK/quiet-run-suite-1.log"
 absent "16. idle session dir reaped whole" "$DK/session.idle"

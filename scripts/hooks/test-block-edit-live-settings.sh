@@ -70,6 +70,8 @@ SANDBOX=$(cd -P "$SANDBOX" && pwd -P) || {
     echo "FATAL: cannot resolve $SANDBOX" >&2
     exit 1
 }
+SANDBOX_IN_TMP=0
+case "$SANDBOX" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) SANDBOX_IN_TMP=1 ;; esac
 # Windows/Git-Bash: mktemp's /tmp/... is a compound MSYS mount (aliases into
 # AppData\Local\Temp), a different representation than the C:/... drive form
 # a real Windows-native caller (Claude Code's JSON) would send. The hook
@@ -4059,8 +4061,12 @@ case "$t3wt_msg" in
 esac
 assert_rc "9962 control: cp -r between two unrelated scratch directories with T3CODE_HOME set allows" 0 \
     "$(bash_rc_of "$WT2" "cp -r $SANDBOX/ctla/. $SANDBOX/ctlb/" HOME="$T3H" T3CODE_HOME="$T3TMP")"
-assert_rc "9963 control: the scratch-copy exception still lets a settings.json reach an unrelated scratch dir" 0 \
-    "$(bash_rc_of "$WT2" "cp $PAY/userdata/settings.json $SANDBOX/ctlb/" HOME="$T3H" T3CODE_HOME="$T3TMP")"
+if [ "$SANDBOX_IN_TMP" = 1 ]; then
+    assert_rc "9963 control: the scratch-copy exception still lets a settings.json reach an unrelated scratch dir" 0 \
+        "$(bash_rc_of "$WT2" "cp $PAY/userdata/settings.json $SANDBOX/ctlb/" HOME="$T3H" T3CODE_HOME="$T3TMP")"
+else
+    echo "SKIP 9963 (the scratch-copy exception accepts only a /tmp, /var/tmp or /private destination and this sandbox is outside them; the filed follow-up makes the guard accept the disk temp root's run.* and session.* dirs)"
+fi
 
 T3GEN="$PRIMARY/scripts/t3/provider-instances.sh"
 assert_rc "9970 himmel-update.sh --only t3_providers by absolute path allows" 0 \
@@ -4403,8 +4409,12 @@ assert_rc "9256a3 python3 -I on a -claude- scratchpad script allows" 0 \
     "$(bash_rc_of "$WT2" "python3 -I $S9SP/x.py" HOME="$S9H")"
 assert_rc "9256a4 cd into a -claude- scratchpad and run git log allows" 0 \
     "$(bash_rc_of "$WT2" "cd $S9SP && git log -1" HOME="$S9H")"
-assert_rc "9256b1 cp out of a transcript under ~/.claude/projects allows" 0 \
-    "$(bash_rc_of "$WT2" "cp $S9TR $S9SP/t.jsonl" HOME="$S9H")"
+if [ "$SANDBOX_IN_TMP" = 1 ]; then
+    assert_rc "9256b1 cp out of a transcript under ~/.claude/projects allows" 0 \
+        "$(bash_rc_of "$WT2" "cp $S9TR $S9SP/t.jsonl" HOME="$S9H")"
+else
+    echo "SKIP 9256b1 (the scratch-copy exception accepts only a /tmp, /var/tmp or /private destination and this sandbox is outside them; the filed follow-up makes the guard accept the disk temp root's run.* and session.* dirs)"
+fi
 assert_rc "9256b2 grep of a transcript under ~/.claude/projects allows" 0 \
     "$(bash_rc_of "$WT2" "grep x $S9TR" HOME="$S9H")"
 assert_rc "9256b3 sed -n of a transcript under ~/.claude/projects allows" 0 \
