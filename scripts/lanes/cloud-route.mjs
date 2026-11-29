@@ -211,6 +211,12 @@ export function classifyTicket(t, ctx) {
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').split('-').slice(0, 6).join('-').slice(0, 40).replace(/-$/, '');
 
+function requireCompletes(key, completes) {
+  if (completes !== 'yes' && completes !== 'no') {
+    throw new Error(`${key}: no completes-ticket answer (got ${JSON.stringify(completes ?? null)}); the spec entry needs "completes": "yes" or "no", and no brief was written`);
+  }
+}
+
 // buildBrief(ticket, opts) -> string, following docs/handover/cloud-brief-template.md.
 export function buildBrief(t, o = {}) {
   const n = t.key.replace(/^HIMMEL-/, '');
@@ -223,7 +229,8 @@ export function buildBrief(t, o = {}) {
   const named = files.map((f) => `- \`${f}\`${exists(f) ? '' : ' (not on main: create it)'}`).join('\n');
   const asks = askLines(t.description);
   const coverage = asks.length ? asks.map((a) => `- ${a.replace(/^(?:\d+[.)]|[-*])\s*/, '')} — done`).join('\n') : `- ${t.title} — done`;
-  const completes = o.completes ?? 'yes';
+  const completes = o.completes;
+  requireCompletes(t.key, completes);
   const change = o.change ?? "Implement the ticket's asks above, in the named files only.";
   return `You are working in a cloud clone of the GitHub repo yotamleo/Himmel. This is a small, well-scoped task. Work only from this brief and the repo. You have no local state. Jira is reachable only through the Atlassian MCP connector (the local jira CLI is absent in the cloud), and that connector may not be enabled in your session. If the Atlassian MCP tools are listed in this session, use them; otherwise do not try a workaround, and list each skipped Jira step under a \`## Jira steps not done\` heading in the PR body so the local shepherd completes it. With the tools: read the ticket, comment, file follow-ups with the fixVersion this brief names. Either way, cite the ticket key in your commits and the PR. If the context7 MCP tools are listed in this session, use them for current library docs; otherwise WebFetch the library's own docs.
 
@@ -469,6 +476,7 @@ function main(argv) {
     let brief = null;
     if (!opt.classifyOnly) {
       if (v.class === 'CLOUD-OK') {
+        requireCompletes(key, s.completes);
         brief = join(resolve(opt.bucket), `cloud-brief-${key}.md`);
         const exists = (f) => existsSync(join(REPO, f));
         writeFileSync(brief, buildBrief({ ...t, files: v.files }, { consoleId: opt.console, date, exists, change: s.change, branchType: s.branchType, completes: s.completes }));

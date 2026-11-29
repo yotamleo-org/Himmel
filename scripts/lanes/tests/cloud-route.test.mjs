@@ -173,7 +173,7 @@ test('header-less bulleted asks count toward the 3-ask limit', () => {
 });
 
 test('bulleted asks coverage lines carry no stray bullet marker', () => {
-  const b = buildBrief(tk({ files: ['scripts/a.sh'], raw: 'x', description: 'Edit scripts/a.sh.\n- first\n* second' }), { date: '2026-10-13' });
+  const b = buildBrief(tk({ files: ['scripts/a.sh'], raw: 'x', description: 'Edit scripts/a.sh.\n- first\n* second' }), { date: '2026-10-13', completes: 'yes' });
   assert.match(b, /^- first — done$/m);
   assert.match(b, /^- second — done$/m);
 });
@@ -192,7 +192,7 @@ test('explicit files override text extraction', () => {
 });
 
 test('brief uses bounded repo-only search and the session checkout graph', () => {
-  const brief = buildBrief(tk({ files: ['docs/x.md'], raw: 'ticket' }), { date: '2026-10-07' });
+  const brief = buildBrief(tk({ files: ['docs/x.md'], raw: 'ticket' }), { date: '2026-10-07', completes: 'yes' });
   assert.match(brief, /bash scripts\/lib\/qmd-bounded\.sh search "<terms>" -c himmel/);
   assert.match(brief, /bash scripts\/cloud\/setup-env\.sh/);
   assert.match(brief, /Run `bash scripts\/cloud\/setup-env\.sh` from this worktree before any edit/, 'per-session setup is unconditional: the setup-time clone is throwaway');
@@ -212,7 +212,7 @@ test('parseJiraGet splits the header and keeps the body verbatim', () => {
 
 test('brief does not promise the context7 MCP (not enabled in a cloud session)', () => {
   const t = { ...parseJiraGet('HIMMEL-9001\tTask\tTo Do\tt\n\nFix versions: v1.0.1'), files: ['a.sh'] };
-  const b = buildBrief(t, { date: '2026-10-08' });
+  const b = buildBrief(t, { date: '2026-10-08', completes: 'yes' });
   assert.doesNotMatch(b, /Use the context7 MCP for current library docs\./);
   assert.match(b, /If the context7 MCP tools are listed in this session, use them for current library docs; otherwise WebFetch the library's own docs\./);
 });
@@ -292,9 +292,49 @@ exit 1`);
   return { dir, bucket, jira, gh };
 }
 
+function specFor(dir, entry) {
+  const p = join(dir, 'spec.json');
+  writeFileSync(p, JSON.stringify(entry ? { [tk().key]: entry } : {}));
+  return p;
+}
+
+test('buildBrief refuses a missing or unrecognised completes answer, naming the ticket key', () => {
+  const t = tk({ key: 'HIMMEL-9001', files: ['scripts/a.sh'], raw: 'x' });
+  assert.throws(() => buildBrief(t, { date: '2026-10-13' }), /HIMMEL-9001.*completes/s);
+  assert.throws(() => buildBrief(t, { date: '2026-10-13', completes: 'maybe' }), /HIMMEL-9001.*completes/s);
+});
+
+test('buildBrief builds completes yes and completes no as the brief line', () => {
+  const t = tk({ key: 'HIMMEL-9001', files: ['scripts/a.sh'], raw: 'x' });
+  assert.match(buildBrief(t, { date: '2026-10-13', completes: 'yes' }), /the line `completes-ticket: yes`/);
+  assert.match(buildBrief(t, { date: '2026-10-13', completes: 'no' }), /the line `completes-ticket: no`/);
+});
+
+test('CLI: a CLOUD-OK ticket whose spec entry has no completes is refused with its key and writes no brief', () => {
+  const { dir, bucket, jira, gh } = setup();
+  const env = { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh };
+  for (const spec of [undefined, specFor(dir), specFor(dir, { change: 'x' })]) {
+    const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', ...(spec ? ['--spec', spec] : []), 'HIMMEL-9001'], { encoding: 'utf8', env });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /HIMMEL-9001.*completes/);
+    assert.ok(!existsSync(join(bucket, 'cloud-brief-HIMMEL-9001.md')));
+  }
+  const dry = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', 'HIMMEL-9001'], { encoding: 'utf8', env });
+  assert.equal(dry.status, 0, dry.stderr);
+});
+
+test('CLI: a spec completes no writes completes-ticket: no into the brief', () => {
+  const { dir, bucket, jira, gh } = setup();
+  const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', '--spec', specFor(dir, { completes: 'no' }), 'HIMMEL-9001'], {
+    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(readFileSync(join(bucket, 'cloud-brief-HIMMEL-9001.md'), 'utf8'), /the line `completes-ticket: no`/);
+});
+
 test('CLI: routes four tickets, writes one brief, one launch line, one JSONL record each', () => {
-  const { bucket, jira, gh } = setup();
-  const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', 'HIMMEL-9001', 'HIMMEL-9002', 'HIMMEL-9003', 'HIMMEL-9004'], {
+  const { dir, bucket, jira, gh } = setup();
+  const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', '--spec', specFor(dir, { completes: 'yes' }), 'HIMMEL-9001', 'HIMMEL-9002', 'HIMMEL-9003', 'HIMMEL-9004'], {
     encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh },
   });
   assert.equal(r.status, 0, r.stderr);
@@ -315,8 +355,8 @@ test('CLI: routes four tickets, writes one brief, one launch line, one JSONL rec
 
 test('CLI: the old --console is refused even with HIMMEL_LEGACY_NAMES=1; only --chief names the chief', () => {
   const route = (flag) => {
-    const { bucket, jira, gh } = setup();
-    const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, flag, 'AD', 'HIMMEL-9001'], {
+    const { dir, bucket, jira, gh } = setup();
+    const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, flag, 'AD', '--spec', specFor(dir, { completes: 'yes' }), 'HIMMEL-9001'], {
       encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, HIMMEL_LEGACY_NAMES: '1' },
     });
     return { r, brief: join(bucket, 'cloud-brief-HIMMEL-9001.md') };
@@ -383,7 +423,7 @@ test('CLOUD-OK: repo paths that merely resemble handover state stay cloud', () =
 
 test('brief makes every Jira step conditional on the Atlassian tools, with a PR-body fallback', () => {
   const t = { ...parseJiraGet('HIMMEL-9001\tTask\tTo Do\tt\n\nFix versions: v1.0.1'), files: ['a.sh'] };
-  const b = buildBrief(t, { date: '2026-10-09' });
+  const b = buildBrief(t, { date: '2026-10-09', completes: 'yes' });
   assert.match(b, /If the Atlassian MCP tools are listed in this session, use them; otherwise do not try a workaround/);
   assert.match(b, /Jira steps not done/);
   assert.match(b, /if the Atlassian MCP tools are listed, transition HIMMEL-9001 to `In Progress`;/);
