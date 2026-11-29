@@ -3,6 +3,9 @@
 // (board v4 rulings L1 to L5). READ-ONLY: it prints one JSON document and writes nothing.
 //
 //   node chain-state.mjs --json --registry FILE [--mirror DIR] [--state DIR] [--version V] [--now ISO]
+//   node chain-state.mjs --holds KEY[,KEY...] [--mirror DIR] [--state DIR] [--now ISO]
+//     prints {"<KEY>": [{on, until, reason, owner, clears, status, added}]}: each key's hold entries of the fold below
+//     (never its Jira links), status open, released, cleared or unknown; no registry is read.
 //
 // Sources:
 //   --registry names every chain's goal and members (himmel.chain-registry/1).
@@ -35,19 +38,21 @@ const SCHEMA = 'himmel.chains/1';
 const IN_FLIGHT = new Set(['In Progress', 'In Review', 'IN CI']);
 
 function usage() {
-    process.stderr.write('usage: chain-state.mjs --json --registry FILE [--mirror DIR] [--state DIR] [--version V] [--now ISO] [--done-days N]\n');
+    process.stderr.write('usage: chain-state.mjs --json --registry FILE [--mirror DIR] [--state DIR] [--version V] [--now ISO] [--done-days N]\n'
+        + '       chain-state.mjs --holds KEY[,KEY...] [--mirror DIR] [--state DIR] [--now ISO]\n');
     process.exit(2);
 }
 
-const opt = { json: false, registry: null, mirror: null, state: null, version: null, now: null, 'done-days': '30' };
+const opt = { json: false, holds: null, registry: null, mirror: null, state: null, version: null, now: null, 'done-days': '30' };
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--json') opt.json = true;
-    else if (['--registry', '--mirror', '--state', '--version', '--now', '--done-days'].includes(a) && i + 1 < argv.length) opt[a.slice(2)] = argv[++i];
+    else if (['--holds', '--registry', '--mirror', '--state', '--version', '--now', '--done-days'].includes(a) && i + 1 < argv.length) opt[a.slice(2)] = argv[++i];
     else usage();
 }
-if (!opt.json || !opt.registry || !/^\d+(\.\d+)?$/.test(opt['done-days'])) usage();
+if (opt.holds !== null ? opt.json || opt.registry || !/^[A-Z][A-Z0-9]*-\d+(,[A-Z][A-Z0-9]*-\d+)*$/.test(opt.holds)
+    : !opt.json || !opt.registry || !/^\d+(\.\d+)?$/.test(opt['done-days'])) usage();
 const doneWindow = Number(opt['done-days']) * 86400000;
 
 const home = process.env.HOME || '/tmp';
@@ -69,13 +74,13 @@ const now = opt.now ? ms(opt.now) : Date.now();
 if (now === null) usage();
 const fail = message => { process.stderr.write(`chain-state: ${message}\n`); process.exit(2); };
 const warn = message => process.stderr.write(`WARN ${message}\n`);
-const registryPath = resolve(opt.registry);
-let registryBytes, registry;
-try {
+const registryPath = opt.holds === null ? resolve(opt.registry) : null;
+let registryBytes, registry = { chains: [] };
+if (opt.holds === null) try {
     registryBytes = readFileSync(registryPath);
     registry = JSON.parse(registryBytes.toString('utf8'));
 } catch (e) { fail(`registry ${registryPath}: ${e.message}`); }
-if (registry?.schema !== 'himmel.chain-registry/1' || !Array.isArray(registry.chains)) fail(`registry ${registryPath}: bad schema or chains`);
+if (opt.holds === null && registry?.schema !== 'himmel.chain-registry/1' || !Array.isArray(registry.chains)) fail(`registry ${registryPath}: bad schema or chains`);
 const ids = new Set();
 for (const c of registry.chains) {
     if (!c || typeof c.id !== 'string' || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(c.id) || ids.has(c.id)) fail(`registry ${registryPath}: bad or duplicate id`);
@@ -85,7 +90,7 @@ for (const c of registry.chains) {
     if (!Array.isArray(c.members) || !c.members.length || !c.members.every(k => typeof k === 'string' && /^HIMMEL-\d+$/.test(k))
         || new Set(c.members).size !== c.members.length) fail(`registry ${registryPath}: bad or duplicate member for ${c.id}`);
 }
-const provenance = { path: registryPath, sha256: createHash('sha256').update(registryBytes).digest('hex') };
+const provenance = opt.holds === null ? { path: registryPath, sha256: createHash('sha256').update(registryBytes).digest('hex') } : null;
 let sourceTime = null;
 
 // ---------------------------------------------------------------- reads
@@ -240,6 +245,16 @@ function linksAt(key, at) {
             status: ends.length ? ends[0][0] : l.on && !issues.get(l.on)?.known ? 'unknown' : 'open',
             at: ends.length ? iso(ends[0][1]) : null };
     });
+}
+
+if (opt.holds !== null) {
+    const out = {};
+    for (const key of opt.holds.split(',')) {
+        out[key] = linksAt(key, now).filter(l => l.source !== 'jira').map(l => ({ on: l.on, until: l.until, reason: l.reason,
+            owner: l.owner, clears: l.clears, status: l.status, added: l.added }));
+    }
+    process.stdout.write(`${JSON.stringify(out)}\n`);
+    process.exit(0);
 }
 
 // ---------------------------------------------------------------- chains
