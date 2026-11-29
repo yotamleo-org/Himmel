@@ -388,7 +388,7 @@ EOR
         if ! record_token "$ldoc" "$nonce"; then unreadable "$label"; continue; fi
     fi
     if [ "$unk" -eq 1 ]; then qtok="$held"; fi
-    if [ "$lane" = native ] && [ -n "${HIMMEL_BUS_NAME:-}" ] && [ -z "$ftok" ]; then
+    if [ "$lane" = native ] && [ -n "${HIMMEL_BUS_NAME:-}" ] && [ -z "$ftok" ] && [ "$unk" -eq 0 ]; then
         bus_queue="${bus_queue}relay $label $lsession ${qtok:--} $ldoc"$'\n'
     elif [ -z "$qtok" ]; then
         no_token "$label"
@@ -428,7 +428,8 @@ if [ -f "$manifest" ]; then
             fi
             if [ -n "${HIMMEL_BUS_NAME:-}" ] && [ "$mlane" = native ] && resolve_session "$mdoc" && [ "$hits" -eq 1 ]; then
                 if [ "$pending" -eq 2 ]; then unreadable "$mlabel"
-                elif held_unknown "$mdoc" && offer_fresh "$mlabel" "$mdoc" && [ -n "$ftok" ]; then
+                elif held_unknown "$mdoc"; then
+                    offer_fresh "$mlabel" "$mdoc"
                     if record_token "$mdoc" -; then qtok="$held"; quoted_send "$mlabel" "$mlane" "$lsession" "$mdoc"; else unreadable "$mlabel"; fi
                 else bus_queue="${bus_queue}offlive $mlabel $lsession - $mdoc"$'\n'; fi
             else
