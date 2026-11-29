@@ -137,7 +137,7 @@ if [ "$MODE" = lost ]; then
         awk '{ pos = 0; base = 0
                while ((q = index(substr($0, base + 1), " :: ")) > 0) { pos = base + q; base = pos }
                if (pos > 0 && substr($0, pos + 4) !~ /^[[:space:]]*$/) print substr($0, 1, pos - 1) }' \
-            < "$EXPLAINED" > "$TMP/exp" || lost_fail
+            < "$EXPLAINED" > "$TMP/exp" || lost_fail  # read-sink-ok: the operator-named explained-drops file is matched as data, its text never printed
         awk 'FILENAME == ARGV[1] { e[$0] = 1; next } !($0 in e)' "$TMP/exp" "$TMP/lost" > "$TMP/unexplained" || lost_fail
         n_all="$(awk 'END{print NR+0}' "$TMP/lost")"
         n_lost="$(awk 'END{print NR+0}' "$TMP/unexplained")"
