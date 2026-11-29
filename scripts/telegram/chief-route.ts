@@ -438,11 +438,14 @@ export async function rememberConsoleReply(root: string, chat: number, message: 
   if (!file || typeof name !== "string" || !consoleInboxPath(root, name)) return;
   await mkdir(dirname(file), { recursive: true });
   await atomicWrite(file, JSON.stringify({ name, ...(requestId ? { request_id: requestId, request_hash: requestHash } : {}) }));
-  if (requestId && /^[a-f0-9]{64}-[0-9]+$/.test(requestId)) {
-    const index = join(root, 'consoles', 'owed-receipts');
-    await mkdir(index, { recursive: true });
-    await atomicWrite(join(index, `${chat}_${requestId}.json`), JSON.stringify({ name, message, request_id: requestId, request_hash: requestHash }));
-  }
+  if (requestId) await indexOwedReceipt(root, chat, message, name, requestId, requestHash);
+}
+
+export async function indexOwedReceipt(root: string, chat: number, message: number, name: string, requestId: string, requestHash?: string): Promise<void> {
+  if (!/^[a-f0-9]{64}-[0-9]+$/.test(requestId)) return;
+  const index = join(root, 'consoles', 'owed-receipts');
+  await mkdir(index, { recursive: true });
+  await atomicWrite(join(index, `${chat}_${requestId}.json`), JSON.stringify({ name, message, request_id: requestId, request_hash: requestHash }));
 }
 
 export const SENT_LEDGER_MAX_RECORDS = 5000;
@@ -2575,7 +2578,11 @@ const OWED_GROUP_KINDS = new Set(["chief-ask"]);
 
 async function owedDestination(chatId: number, kind: string | undefined, text: string): Promise<number> {
   if (kind === undefined || !OWED_GROUP_KINDS.has(kind)) return chatId;
-  try { return kindChat(kind, chatId, text, { table: await loadClassTable(), access: await loadAccess(), routes: readRoutes() }).chat; }
+  try {
+    const table = await loadClassTable();
+    const sent = briefTextCounted(text, mirrorRoot(), resolveKind(table, kind)?.["ref-word"] ?? "PR").text;
+    return kindChat(kind, chatId, `${text}\n${sent}`, { table, access: await loadAccess(), routes: readRoutes() }).chat;
+  }
   catch (e) { console.error(`[chief-route] kind group not resolved, sending to the addressed chat: ${e instanceof Error ? e.message : e}`); return chatId; }
 }
 
@@ -2622,7 +2629,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     let parts = splitParts(sent);
     if (owed) {
       const base = await owedBase();
-      parts = await queueOwedRequest(root, owedTo, o.consoleName!, base, text, parts, o.receiptOnly ?? false);
+      parts = await queueOwedRequest(root, owedTo, o.consoleName!, base, text, parts, o.receiptOnly ?? false, owedTo !== chatId ? { chat: chatId, group: resolveKind(table, kind)?.group ?? "routed" } : undefined);
       requests.push(...parts.map((_, i) => `${base}-${i}`));
       if (owedTo !== chatId) { askGroup = owedTo; groupDest = `group:${resolveKind(table, kind)?.group}`; }
     }
@@ -2716,7 +2723,7 @@ export async function withOwedOutboxLock<T>(root: string, fn: () => Promise<T>):
 }
 
 let owedTurn: Promise<unknown> = Promise.resolve();
-function queueOwedRequest(root: string, chat: number, name: string, base: string, raw: string, proposed: string[], receiptOnly: boolean): Promise<string[]> {
+function queueOwedRequest(root: string, chat: number, name: string, base: string, raw: string, proposed: string[], receiptOnly: boolean, fallback?: { chat: number; group: string }): Promise<string[]> {
   const run = owedTurn.then(async () => {
     const { replyViaOutbox } = await import("./poller");
     return withOwedOutboxLock(root, async () => {
@@ -2744,7 +2751,7 @@ function queueOwedRequest(root: string, chat: number, name: string, base: string
         const row = queued.find(row => row?.request_id === requestId);
         if (row && row.request_hash !== requestHash) throw new Error("owed content changed; reconcile its original request");
         if (!row && await owedSendReceipt(root, chat, requestId, requestHash, () => (snapshot ??= owedReceiptSnapshot(root, chat))) === null) {
-          await replyViaOutbox(root, chat, text, name, undefined, undefined, requestId, requestHash, true);
+          await replyViaOutbox(root, chat, text, name, undefined, undefined, requestId, requestHash, true, fallback ? { ...fallback, console: name } : undefined);
         }
       }
       return plan.parts;

@@ -9381,7 +9381,7 @@ test("short answer: an older block file is refused as not newer", async () => {
   await refusedWith(critical(true, t.specs, "C1", 1442, "a1"), t.specs, "is not newer than the latest round");
 });
 
-import { routeReply, queueFile, kindChat, readKindGroupKeys, copyToAlerts, loadClassTable } from "./chief-route";
+import { routeReply, queueFile, kindChat, readKindGroupKeys, copyToAlerts, loadClassTable, owedSendReceipt } from "./chief-route";
 
 const KG_DM = 7;
 const KG_ALERTS = -1001111;
@@ -9525,6 +9525,33 @@ test("HIMMEL-11857 an owed chief-ask already queued to the DM stays there when a
     expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
   });
 });
+
+test("HIMMEL-11857 an owed chief-ask whose expanded ticket title names salus stays in the DM", async () => {
+  const mirror = mkdtempSync(join(tmpdir(), "kg-mirror-")); mkdirSync(join(mirror, "HIMMEL"));
+  writeFileSync(join(mirror, "HIMMEL", "HIMMEL-9990.md"), '---\nkey: "HIMMEL-9990"\n---\n\n# HIMMEL-9990: Salus export: the record bundle\n');
+  await kindGroups({ conf: KG_BOTH, env: { HIMMEL_JIRA_MIRROR: join(mirror, "HIMMEL") } }, async (r) => {
+    const res = await routeReply(r, KG_DM, "Needs you: approve HIMMEL-9990. Blocks: the cut.", { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc s" });
+    expect(chatRows(r, "__chat__").map((x) => x.text).join(" ")).toMatch(/salus export/i);
+    expect(res.owedChat).toBe(KG_DM);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+  });
+});
+
+test("HIMMEL-11857 an owed chief-ask the needs-you group does not take reaches the DM with a prefix after three failed sends, and its receipt is found under the group chat", () => kindGroups({ conf: KG_BOTH }, async (r) => {
+  armInbox(r);
+  await routeReply(r, KG_DM, ASK_ONE, { kind: "chief-ask", consoleName: NAME, dest: "operator", owedIdentity: "doc f" });
+  const outbox = join(r, "sessions", `group_${KG_STATUS}`, "outbox.jsonl");
+  const row = JSON.parse(lines(outbox)[0]);
+  const calls: Array<[number, string]> = [];
+  const send = async (chat: number, text: string) => { calls.push([chat, text]); return chat === KG_DM ? 5151 : undefined; };
+  await flushOutboxes(r, send);
+  expect(calls.map((c) => c[0])).toEqual([KG_STATUS]);
+  writeFileSync(`${outbox}.retry-${row.request_id}`, JSON.stringify({ attempts: 2, next: 0 }));
+  await flushOutboxes(r, send);
+  expect(calls.map((c) => c[0])).toEqual([KG_STATUS, KG_STATUS, KG_DM]);
+  expect(calls[2][1]).toBe(`(the needs-you group did not take this) ${row.text}`);
+  expect(await owedSendReceipt(r, KG_STATUS, row.request_id, row.request_hash)).toBe(5151);
+}));
 
 test("HIMMEL-11857 reply --owed --kind chief-ask waits for its receipt in the needs-you group and writes DELIVERED with that chat", () => kindGroups({ conf: KG_BOTH }, async (r) => {
   heartbeat(r);
