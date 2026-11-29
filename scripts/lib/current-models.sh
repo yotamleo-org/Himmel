@@ -117,7 +117,9 @@ current_models_ids() {
         raw="$raw
 $part"
     done
-    ids="$(printf '%s\n' "$raw" | CM_RE="$(current_models_family_regex)" awk -v mode=ids "$_CM_AWK" | sort -u)"
+    ids="$(printf '%s\n' "$raw" | CM_RE="$(current_models_family_regex)" awk -v mode=ids "$_CM_AWK")" \
+        || { echo 'current-models: the id scan failed' >&2; return 2; }
+    ids="$(printf '%s\n' "$ids" | sort -u)" || { echo 'current-models: sorting the ids failed' >&2; return 2; }
     [ -n "$ids" ] || { echo 'current-models: the registries yield no current id' >&2; return 2; }
     printf '%s\n' "$ids"
 }

@@ -73,7 +73,7 @@ has "the old pin is flagged after the re-pin" "$out" "$page	1	gpt-6.2-sol"
 lacks "the new pin is not flagged" "$out" "$page	2"
 
 echo "== a missing or empty registry is an error, never an empty pass"
-cp "$tmp/critics.json" "$tmp/critics.ok"
+cp "$tmp/critics.json" "$tmp/critics.ok" || bad "the critics fixture backup failed"
 export CURRENT_MODELS_CRITICS="$tmp/absent.json"
 current_models_ids > /dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "a missing registry file gives rc 2" || bad "a missing registry file gives rc 2 (got $rc)"
@@ -83,12 +83,12 @@ printf '{"panel":[]}\n' > "$tmp/critics.json"
 export CURRENT_MODELS_CRITICS="$tmp/critics.json"
 current_models_ids > /dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "one empty registry gives rc 2 though the others name ids" || bad "one empty registry gives rc 2 though the others name ids (got $rc)"
-cp "$tmp/critics.ok" "$tmp/critics.json"
-cp "$tmp/lanes.json" "$tmp/lanes.ok"
+cp "$tmp/critics.ok" "$tmp/critics.json" || bad "the critics fixture restore failed"
+cp "$tmp/lanes.json" "$tmp/lanes.ok" || bad "the lanes fixture backup failed"
 printf '{"lanes":[]}\n' > "$tmp/lanes.json"
 current_models_ids > /dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "an empty lanes registry gives rc 2 though the others name ids" || bad "an empty lanes registry gives rc 2 though the others name ids (got $rc)"
-cp "$tmp/lanes.ok" "$tmp/lanes.json"
+cp "$tmp/lanes.ok" "$tmp/lanes.json" || bad "the lanes fixture restore failed"
 printf '# none\n' > "$tmp/prices.tsv"
 current_models_ids > /dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && ok "an empty price table gives rc 2 though the others name ids" || bad "an empty price table gives rc 2 though the others name ids (got $rc)"
