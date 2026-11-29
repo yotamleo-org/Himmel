@@ -3832,8 +3832,8 @@ assert_audit_has "11523-nogo-during-wait: the wait ran" "RESTART-PROBE result=re
 assert_audit_lacks "11523-nogo-during-wait: no retry" "MERGE-RETRY"
 assert_err_has "11523-nogo-during-wait: stderr names the NO-GO" "verdict K holds a NO-GO for head ${GO_SHA:0:8}"
 if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 1 ]; then pass; else fail "11523-nogo-during-wait: expected exactly the one refused merge call"; fi
-assert_status_row "11523-nogo-during-wait: the restart row records nogo-refused" '.event == "merge-restart" and .result == "nogo-refused"'
-assert_status_row "11523-nogo-during-wait: the pending merge intent is retired" '.event == "merge" and .result == "not-merged" and .stage == "restart-nogo"'
+assert_status_row "11523-nogo-during-wait: the restart row records nogo-refused" '.event == "merge-restart" and .result == "nogo-refused" and .key == "HIMMEL-1" and .pr == "77" and .head == "'"$GO_SHA"'"'
+assert_status_row "11523-nogo-during-wait: the pending merge intent is retired" '.event == "merge" and .result == "not-merged" and .stage == "restart-nogo" and .key == "HIMMEL-1" and .pr == "77" and .head == "'"$GO_SHA"'"'
 
 # 7165-a — a valid GO file exists but the worker's merge line carries no --go:
 # refused before any merge call, so a merge command always shows its evidence.
