@@ -100,8 +100,8 @@ check "R1 rc 0" "$HRC" "0"
 check "R1 stdout empty" "$HOUT" ""
 wait_calls 1
 check "R1 one route call" "$(ncalls)" "1"
-check "R1 call is a chief-reply to operator with the ask" "$(head -1 "$CALLS" | cut -d'|' -f1 | sed -E 's/ask-[0-9a-f]{16}/ask-K/')" \
-    "reply --chief FIX-nextleg-chief --owed ask-K --doc $CHIEF_DOC --kind chief-reply operator Needs you: approve the restart. Reply yes."
+check "R1 call is a chief-ask to operator with the ask" "$(head -1 "$CALLS" | cut -d'|' -f1 | sed -E 's/ask-[0-9a-f]{16}/ask-K/')" \
+    "reply --chief FIX-nextleg-chief --owed ask-K --doc $CHIEF_DOC --kind chief-ask operator Needs you: approve the restart. Reply yes."
 check "R1 the job saw BRIDGE_ROOT and TELEGRAM_ACCESS_PATH" "$(head -1 "$CALLS" | cut -d'|' -f2-3)" \
     "bridge=$BRIDGE_ROOT|access=$TELEGRAM_ACCESS_PATH"
 wait_status 'worker: idle'; check "R1 the job finished" "$?" "0"

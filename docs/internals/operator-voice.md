@@ -41,7 +41,7 @@ The chief carries these rules as its reply style (`docs/handover/chief-adhd-brie
    chief writes each ask once, in the final text of its console reply (after any tool
    call), and never posts an ask to Telegram itself. The hook hands each finished reply that holds `Needs you:` to
    `scripts/handover/chief-kit/ask-mirror.sh` through the stop queue, which posts every
-   `Needs you:` block to the operator as an owed `chief-route.ts reply --kind chief-reply`
+   `Needs you:` block to the operator as an owed `chief-route.ts reply --kind chief-ask`
    send, once per distinct block, with a fenced code or command sent alone right after
    it. Worker and judge replies post nothing. A post with no Telegram
    delivery receipt becomes an `owe.sh` step row in the chief's bucket, so the tick shows it.

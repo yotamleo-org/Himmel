@@ -73,6 +73,13 @@
       "cap": "none"
     },
     {
+      "kind": "chief-ask",
+      "class": "escalate",
+      "group": "needs-you",
+      "sender": "scripts/handover/chief-kit/ask-mirror.sh",
+      "cap": "none"
+    },
+    {
       "kind": "hold-ask-chief",
       "class": "silent",
       "sender": "scripts/handover/chief-kit/chief-wait.sh",
