@@ -3616,11 +3616,12 @@ function chainCeilingProblems({ settings, agents, installer, adapter }) {
           problems.push(`${where}: not in the wirer's owned form`);
           continue;
         }
-        const declared = command.match(/--entry-timeout-s=(\S*)/);
-        if (declared === null) {
-          if (hook.timeout * 1000 < floorS * 1000) problems.push(`${where}: no declared ceiling and timeout is under the ${floorS} s launcher default`);
-        } else if (!CEILING_DIGITS.test(declared[1]) || Number(declared[1]) !== hook.timeout) {
-          problems.push(`${where}: declared --entry-timeout-s=${declared[1]} differs from its timeout`);
+        const declared = [...command.matchAll(/--entry-timeout-s=(\S*)/g)].map((m) => m[1]);
+        if (declared.length === 0 && !(hook.timeout * 1000 >= DEFAULT_ENTRY_TIMEOUT_MS)) {
+          problems.push(`${where}: no declared ceiling and timeout is under the ${floorS} s launcher default`);
+        }
+        for (const value of declared) {
+          if (!CEILING_DIGITS.test(value) || Number(value) !== hook.timeout) problems.push(`${where}: declared --entry-timeout-s=${value} differs from its timeout`);
         }
       }
     }
@@ -3628,7 +3629,7 @@ function chainCeilingProblems({ settings, agents, installer, adapter }) {
   if (agents && existsSync(agents)) {
     for (const group of JSON.parse(readFileSync(agents, 'utf8'))['himmel-antigravity']?.PreToolUse || []) {
       for (const hook of group.hooks || []) {
-        if (hook.timeout * 1000 < DEFAULT_ENTRY_TIMEOUT_MS) problems.push(`antigravity config PreToolUse timeout ${hook.timeout} is under the ${floorS} s launcher default`);
+        if (!(hook.timeout * 1000 >= DEFAULT_ENTRY_TIMEOUT_MS)) problems.push(`antigravity config PreToolUse timeout ${hook.timeout} is under the ${floorS} s launcher default`);
         if (String(hook.command).includes('--entry-timeout-s')) problems.push('antigravity config PreToolUse carries --entry-timeout-s');
       }
     }
@@ -3647,7 +3648,8 @@ function scratchSettings(mutate) {
   const settings = JSON.parse(readFileSync(SETTINGS_PATH, 'utf8'));
   for (const group of settings.hooks.PreToolUse) {
     for (const hook of group.hooks) {
-      if (hook.command.includes('run-hook-with-bash.js') && hook.command.includes('--chain') && !hook.command.includes('--chain --lifecycle')) mutate(hook, group);
+      const command = hook.command;
+      if (typeof command === 'string' && command.includes('run-hook-with-bash.js') && command.includes('--chain') && !command.includes('--chain --lifecycle')) mutate(hook, group);
     }
   }
   const file = join(dir, 'settings.json');
@@ -3674,7 +3676,7 @@ test('R5 (I1 mutation 2): a declared ceiling under the old timeout is refused, n
     hook.timeout = group.matcher === 'Bash' ? 63 : 60;
   });
   const problems = chainCeilingProblems({ settings });
-  assert.equal(problems.length, 4, problems.join('\n'));
+  assert.equal(problems.length, 8, problems.join('\n'));
   for (const problem of problems) assert.match(problem, /--entry-timeout-s=180 differs from its timeout/);
   assert.ok(problems.some((p) => /timeout 63\)/.test(p)) && problems.some((p) => /timeout 60\)/.test(p)));
 });
@@ -3690,6 +3692,16 @@ test('R5 (I1 mutation 3): a spelling that is only the option after quote removal
   assert.match(problems[0], /matcher Bash.*not in the wirer's owned form/);
 });
 
+test('R5: a ceiling that differs only in the direct node branch is refused', () => {
+  const settings = scratchSettings((hook) => {
+    const [launcherBranch, nodeBranch] = hook.command.split('; else ');
+    hook.command = `${launcherBranch}; else ${nodeBranch.replace('--entry-timeout-s=180', '--entry-timeout-s=181')}`;
+  });
+  const problems = chainCeilingProblems({ settings });
+  assert.equal(problems.length, 4, problems.join('\n'));
+  for (const problem of problems) assert.match(problem, /not in the wirer's owned form/);
+});
+
 test('R5: the Antigravity lane stays at its default under its 60 s host timeout', () => {
   const dir = makeTmpDir('chain-ceiling-agy-');
   const agents = join(dir, 'hooks.json');
@@ -3697,6 +3709,9 @@ test('R5: the Antigravity lane stays at its default under its 60 s host timeout'
   config['himmel-antigravity'].PreToolUse[0].hooks[0].timeout = 30;
   writeFileSync(agents, JSON.stringify(config));
   assert.match(chainCeilingProblems({ agents }).join('\n'), /antigravity config PreToolUse timeout 30 is under the 60 s/);
+  delete config['himmel-antigravity'].PreToolUse[0].hooks[0].timeout;
+  writeFileSync(agents, JSON.stringify(config));
+  assert.match(chainCeilingProblems({ agents }).join('\n'), /antigravity config PreToolUse timeout undefined is under the 60 s/);
   const installer = join(dir, 'install.sh');
   writeFileSync(installer, readFileSync(ANTIGRAVITY_INSTALLER, 'utf8').replace('--event PreToolUse"), "timeout": 60', '--event PreToolUse"), "timeout": 30'));
   assert.match(chainCeilingProblems({ installer }).join('\n'), /antigravity installer PreToolUse timeout 30/);
