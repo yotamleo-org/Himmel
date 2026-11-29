@@ -39,7 +39,6 @@ out="$(cd "$REPO" && env -u TICKET_ID_PATTERN -u JIRA_PROJECT_KEY \
     STUB_TRUST_LIST_FILE="$TRUST_LIST_FILE" \
     PATH="$PATH" GH_LOG="$GH_LOG" READY_CHECK_ANCHOR="$TP_ANCHOR" \
     bash "$own/scripts/handover/chief-kit/ready-check.sh" --observe "$PR" "$SHA")" || rc=$?
-# the copy has no timeout-bin.sh or ticket-status.sh, so checks 19 and 23 fail closed and are the only FAILs
 OWN_C23="[FAIL] 23. core: unread (no ticket-status.sh at $own/scripts/lib)"
 check "own-checkout .env: only checks 19 and 23 fail" "$(printf '%s\n' "$out" | grep '^\[FAIL\]' | grep -v '^\[FAIL\] 19\. suite evidence: no timeout binary')" "$OWN_C23"
 contains "own-checkout .env: check 19 fails closed without a timeout lib" "$out" "[FAIL] 19. suite evidence: no timeout binary"

@@ -275,9 +275,6 @@ chmod +x "$tmp/bin/gh"
 # "KEY<TAB>Status<TAB>Labels<TAB>Description<TAB>Type"; an absent key is the real CLI's HTTP 404, STUB_JIRA_DOWN=1 is an outage ────
 cat > "$tmp/bin/jira-stub" <<'STUB'
 #!/usr/bin/env bash
-# `release core-check` and `release spec-check` (item 23): STUB_CORE_LIST is the fixture's core list, one exact path
-# per line; STUB_CORE_ANSWERS / STUB_SPEC_ANSWERS lines "KEY|answer line" replace the answer for that key;
-# STUB_CORE_FAIL is the CLI's error message; every call is logged to STUB_CORE_LOG
 if [ "$1" = "release" ]; then
     printf '%s\n' "$*" >> "${STUB_CORE_LOG:-/dev/null}"
     verb="$2"; shift 2

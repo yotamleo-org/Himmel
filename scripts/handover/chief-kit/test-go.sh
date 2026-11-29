@@ -1208,7 +1208,6 @@ VPR=
 # --- 30. no GO for a PR the merge will refuse (partial-merge remainder, ready-check item 17) ---
 # merge-on-green.sh refuses a contract-no merge whose PR body records no remainder (exit 26). go.sh takes
 # --contract yes|no and passes ready-check --require-contract, so a keyed PR with no contract named is refused too.
-# The READY_STUB_* stubs serve the PR title and body: the default title is keyed, the default body lists only `done`.
 cd "$READY_REPO" || { echo "FAIL: cd $READY_REPO" >&2; exit 1; }
 ROOT30="$tmp/root30"; mkdir -p "$ROOT30"
 KEYED30='fix(x): [HIMMEL-1] a partial change'

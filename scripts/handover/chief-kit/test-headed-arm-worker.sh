@@ -91,6 +91,7 @@
 # Platform guard: POSIX bash 3.2+, same as headed-arm.sh
 # itself (konsole is Linux/KDE-only).
 set -uo pipefail
+unset WORKER_SESSION_REMOTE_CONTROL
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=tests/testlib-headed-arm-worker.sh
