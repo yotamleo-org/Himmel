@@ -1090,7 +1090,7 @@ got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$ROOT/cy12m/$SC12/verdicts
 [ "${got%%|*}" = 2 ] || fail "12n: a malformed signed supersedes: line on the hop root's GO is rc 2: $got"
 brgo12() {
     local v="$1" rf="$1/J/other.md"
-    printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head %s%s%s.\n\nbranch: other\n%s\n\n## Evidence checked\n\n%s\n' "$T3" '`' "$A12" '`' "$2" "${3:-e}" > "$rf"
+    printf '# VERDICT J - judge\n\nwriter-session: s\nwritten-at: %s\n\n## Verdict\n\n**GO** for head %s%s%s.\n\n%s\n%s\n\n## Evidence checked\n\n%s\n' "$T3" '`' "$A12" '`' "${4:-branch: other}" "$2" "${3:-e}" > "$rf"
     sign12 "$v" J other "$SC12"
 }
 carry12 "$ROOT/cy12p" "pr-note: none"
@@ -1103,6 +1103,11 @@ v12q="$ROOT/cy12q/$SC12/verdicts"
 brgo12 "$v12q" "pr-note: none"
 got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$v12q" J 93 "$NG" "$B12" "$ROOT/cy12q" "$NG")
 [ "$got" = "0|superseded K judge $A12 $T2" ] || fail "12n: a newer signed GO in the qid that names no pr: 93 does not displace PR 93's own GO naming the NO-GO: $got"
+carry12 "$ROOT/cy12s" "pr-note: none"
+v12s="$ROOT/cy12s/$SC12/verdicts"
+brgo12 "$v12s" "supersedes: K/judge:$(sha12 "$v12s/K/judge.md")" e "pr: 93"
+got=$(USER_SLUG=u HOME="$PINHOME" gg12 go_noop_carry "$v12s" J 93 "$NG" "$B12" "$ROOT/cy12s" "$NG")
+[ "$got" = "0|superseded K judge $A12 $T3" ] || fail "12n: a newer signed GO whose header names pr: 93 still names the NO-GO the carry passes: $got"
 carry12 "$ROOT/cy12r" "pr-note: none"
 v12r="$ROOT/cy12r/$SC12/verdicts"
 brgo12 "$v12r" "supersedes: K/judge:$(sha12 "$v12r/K/judge.md")" "pr: 93"
