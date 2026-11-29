@@ -123,7 +123,8 @@ if [ "$MODE" = lost ]; then
     body_lines() {
         local d="$1" n
         store_files "$d" | while IFS= read -r n; do
-            awk 'FNR==1 { fm = ($0 == "---") ? 1 : 0; if (fm) next }
+            awk '{ sub(/\r$/, "") }
+                 FNR==1 { fm = ($0 == "---") ? 1 : 0; if (fm) next }
                  fm == 1 { if ($0 == "---") fm = 2; next }
                  $0 !~ /^[[:space:]]*$/ { print }' "$d/$n" || exit 1
         done
