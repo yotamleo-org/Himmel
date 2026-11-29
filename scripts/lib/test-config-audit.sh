@@ -752,7 +752,7 @@ HIMMEL_CONFIG_AUDIT_REREAD_MS=3000 st watch 2>/dev/null; rc=$?
 wait "$wp"
 eq "15b the watch pass exits 0" 0 "$rc"
 eq "15b a half-written config.json at the first read and whole at the re-read raises no alert" 0 "$(wc -l < "$ALERTS" | tr -d ' ')"
-for bad in soon 9999999; do
+for bad in soon 9999999 000000; do
     new_station; put_station "$V1"
     st watch 2>/dev/null; rc=$?
     eq "15d baseline watch ($bad) exits 0" 0 "$rc"
