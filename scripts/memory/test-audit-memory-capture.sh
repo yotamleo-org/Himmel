@@ -302,11 +302,16 @@ assert_rc "E3 prints only the unexplained line" 0 "$([ "$LL_OUT" = "gone fact" ]
 printf '%s ::\n%s :: \n' "$OLDL" "gone fact" > "$EX"
 lx "$LV" "$SN" "$EX"
 assert_rc "E4 an entry with no reason explains nothing" 1 "$LL_RC"
-printf 'gone fact :: dropped on purpose :: status chrome\n%s :: rewritten\n' "$OLDL" > "$EX"
+assert_rc "E4 both lines are printed" 0 "$([ "$LL_OUT" = "$(printf '%s\ngone fact' "$OLDL")" ] && echo 0 || echo 1)"
+printf 'alpha :: beta\nalpha\n' >> "$SN/MEMORY.md"
+printf 'gone fact :: dropped on purpose\n%s :: rewritten\nalpha :: beta :: rewritten\n' "$OLDL" > "$EX"
 lx "$LV" "$SN" "$EX"
-assert_rc "E5 the reason may itself contain the separator" 0 "$LL_RC"
+assert_rc "E5 an entry never excuses its shorter prefix line" 1 "$LL_RC"
+assert_rc "E5 only the prefix line is printed" 0 "$([ "$LL_OUT" = "alpha" ] && echo 0 || echo 1)"
 lx "$LV" "$SN" "$SB/no-such-explained"
 assert_rc "E6 a missing explained file exits 2" 2 "$LL_RC"
+lx "$LV" "$SN" ""
+assert_rc "E8 an empty explained operand exits 2" 2 "$LL_RC"
 LL_OUT="$(MEMDIR="$LV" LUNA_VAULT_PATH="$VAULT" MEMORY_AUDIT_SKIP_QMD=1 bash "$AUDIT" --explained "$EX" 2>/dev/null)"; LL_RC=$?
 assert_rc "E7 --explained without --lost-lines exits 2" 2 "$LL_RC"
 

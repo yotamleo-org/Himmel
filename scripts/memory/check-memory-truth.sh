@@ -10,7 +10,7 @@
 #
 # A body line starting "Incident YYYY-MM-DD:" (optionally after "- " or "**")
 # records what once went wrong, not what to do, so it is not judged; nor is
-# any line of its paragraph, up to the next blank line.
+# any line of its paragraph, up to the next blank line or the next list item.
 # A note whose file name marks it sensitive (secret, token, credential,
 # password, keyring, private, keys, env) is never opened, only counted; a
 # symlink is never followed.
@@ -75,6 +75,7 @@ if [ "${#notes[@]}" -gt 0 ]; then
     FNR == 1 { fm = ($0 == "---"); inc = 0; name = FILENAME; sub(/.*\//, "", name); if (fm) next }
     fm { if ($0 == "---") fm = 0; next }
     $0 ~ /^[[:space:]]*$/ { inc = 0; next }
+    $0 ~ /^[[:space:]]*[-*][[:space:]]/ { inc = 0 }
     $0 ~ /^[[:space:]]*([-*][[:space:]]+)?(\*\*|_)?Incident [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]/ { inc = 1; next }
     inc { next }
     {

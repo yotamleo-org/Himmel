@@ -72,6 +72,13 @@ run
 assert_rc "T4b a path after the blank line is judged" 1 "$rc"
 ok "T4b only the later path is reported" has "$out" "dead-path wrap2.md:8 scripts/handover/console/console.sh"
 ok "T4b the wrapped path is not" lacks "$out" "mergeable.yml"
+fresh; note items.md '- Incident 2026-09-22: the merge gate failed and
+  docs/mergeable.yml was missing.
+- Read scripts/handover/console/console.sh before a hand-over.'
+run
+assert_rc "T4b the next list item is judged" 1 "$rc"
+ok "T4b only the later item is reported" has "$out" "dead-path items.md:7 scripts/handover/console/console.sh"
+ok "T4b the wrapped path of the incident item is not" lacks "$out" "mergeable.yml"
 
 echo "== T5 placeholders, globs, URLs, ignored files, prose and paths outside the repo are not repo paths"
 fresh; note shapes.md 'See `scripts/<name>.sh`, scripts/hooks/*.sh, https://example.com/scripts/nope.sh, ~/scripts/nope.sh and /opt/scripts/nope.sh; luna 30-Resources/Tech/x.md.

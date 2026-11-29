@@ -57,7 +57,7 @@ export LC_ALL=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { printf '%s\n' 'usage: audit-memory-capture.sh [--structure | --lost-lines <snapshot-dir> [--explained <file>]]' >&2; exit "${1:-2}"; }
 
-MODE=plain; SNAP=""; EXPLAINED=""
+MODE=plain; SNAP=""; unset EXPLAINED
 while [ $# -gt 0 ]; do
     case "$1" in
         --structure) MODE=structure; shift ;;
@@ -67,7 +67,7 @@ while [ $# -gt 0 ]; do
         *) usage 2 ;;
     esac
 done
-[ -z "$EXPLAINED" ] || [ "$MODE" = lost ] || usage 2
+[ -z "${EXPLAINED+x}" ] || [ "$MODE" = lost ] || usage 2
 
 # shellcheck source=../lib/memory-slug.sh
 # shellcheck source=../lib/prim.sh
@@ -117,7 +117,7 @@ store_files() {
 # prints once; a line that only moved to another file prints nothing). ----
 if [ "$MODE" = lost ]; then
     [ -d "$SNAP" ] || { printf 'memory-capture audit: snapshot dir not found: %s\n' "$SNAP" >&2; exit 2; }
-    [ -z "$EXPLAINED" ] || [ -f "$EXPLAINED" ] || { printf 'memory-capture audit: explained-drops file not found: %s\n' "$EXPLAINED" >&2; exit 2; }
+    [ -z "${EXPLAINED+x}" ] || [ -f "$EXPLAINED" ] || { printf 'memory-capture audit: explained-drops file not found: %s\n' "$EXPLAINED" >&2; exit 2; }
     TMP="$(tmpdir)" || exit 2
     trap 'rm -rf "$TMP"' EXIT
     body_lines() {
@@ -133,13 +133,11 @@ if [ "$MODE" = lost ]; then
     body_lines "$SNAP" | sort > "$TMP/snap" || lost_fail
     body_lines "$MEMDIR" | sort > "$TMP/cur" || lost_fail
     comm -23 "$TMP/snap" "$TMP/cur" > "$TMP/lost" || lost_fail
-    if [ -n "$EXPLAINED" ]; then
-        awk '{ base = 0
-               while ((q = index(substr($0, base + 1), " :: ")) > 0) {
-                   pos = base + q; base = pos
-                   if (substr($0, pos + 4) !~ /^[[:space:]]*$/) print substr($0, 1, pos - 1)
-               } }' \
-            "$EXPLAINED" > "$TMP/exp" || lost_fail
+    if [ -n "${EXPLAINED+x}" ]; then
+        awk '{ pos = 0; base = 0
+               while ((q = index(substr($0, base + 1), " :: ")) > 0) { pos = base + q; base = pos }
+               if (pos > 0 && substr($0, pos + 4) !~ /^[[:space:]]*$/) print substr($0, 1, pos - 1) }' \
+            < "$EXPLAINED" > "$TMP/exp" || lost_fail
         awk 'FILENAME == ARGV[1] { e[$0] = 1; next } !($0 in e)' "$TMP/exp" "$TMP/lost" > "$TMP/unexplained" || lost_fail
         n_all="$(awk 'END{print NR+0}' "$TMP/lost")"
         n_lost="$(awk 'END{print NR+0}' "$TMP/unexplained")"

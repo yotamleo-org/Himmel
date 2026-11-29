@@ -189,8 +189,7 @@ topic file, so an over-cap file becomes a hub plus sub-files:
   memory dir (no subdirectories), carries its own frontmatter, and is linked
   from the hub as `[title](file.md)`.
 - Do a **pure move first**: sections go to sub-files verbatim, and the audit
-  shows no lost line (`audit-memory-capture.sh --lost-lines <snapshot-dir>`; a
-  pure move loses none, so it needs no explained-drops file).
+  shows no lost line (`audit-memory-capture.sh --lost-lines <snapshot-dir>`).
   Only then strip status chrome (PR numbers, dates, "merged") in a second step.
 - A section is a unit and moves whole; one over about 2 KB splits at paragraph
   or bullet boundaries.
@@ -321,7 +320,8 @@ step-4 qmd gate: a check, not a hope. After the deletions, every
 every topic file must be reachable from `MEMORY.md` — a link to a just-deleted
 topic file is exactly the drift this guard catches. Run the audit
 and the lost-line check against the pre-pass snapshot with the explained-drops
-file from step 5 (one command per tool call):
+file from step 5 (one command per tool call; drop `--explained` and its file
+when the pass recorded no entry):
 
 ```bash
 bash <himmel>/scripts/memory/audit-memory-capture.sh --structure
