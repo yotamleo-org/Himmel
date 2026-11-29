@@ -17,11 +17,27 @@ ready_pass_bin() {
     READY_PASS_DIR="$1"
     export GH_READ_ENV_ROOT="$1/envroot" HIMMEL_QUOTA_DIR="$1/quota" READY_STUB_GATE_FILE="$1/owner-gate.mjs"
     printf "console.log('codeowner-review-gate: PASS — yotamleo has admin permission — not an outside PR');\n" > "$1/owner-gate.mjs"
+    [ -z "${JIRA_CMD:-}" ] || [ "$JIRA_CMD" = "$1/jira" ] || export READY_PASS_JIRA_NEXT="$JIRA_CMD"
+    cat > "$1/jira" <<'STUB'
+#!/usr/bin/env bash
+if [ "${1:-} ${2:-}" = "release core-check" ]; then
+    k=""
+    while [ "$#" -gt 0 ]; do [ "$1" != --key ] || k="${2:-}"; shift; done
+    echo "NOT-CORE $k"; exit 0
+fi
+[ -z "${READY_PASS_JIRA_NEXT:-}" ] || exec "$READY_PASS_JIRA_NEXT" "$@"
+echo "ready-pass jira: unanswered: $*" >&2
+exit 1
+STUB
+    chmod +x "$1/jira"
+    export JIRA_CMD="$1/jira"
     cat > "$1/gh" <<'STUB'
 #!/usr/bin/env bash
-# READY_STUB_BODY / READY_STUB_TITLE (set, even to empty) replace the PR body and title a suite's GO is written for;
-# the default title carries no [KEY], so a suite that does not care is not a partial merge (ready-check item 17).
+# READY_STUB_BODY / READY_STUB_TITLE (set, even to empty) replace the PR body and title a suite's GO is written for.
 DEFAULT_BODY='## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row failed before the change\n'
+[ -z "${READY_STUB_DEFAULT_BODY:-}" ] || DEFAULT_BODY="$READY_STUB_DEFAULT_BODY"
+k=HIMMEL
+DEFAULT_TITLE="fix(x): [$k-1] t (#1)"
 case "$*" in
     "repo view --json owner,name"*) printf '%s main\n' "${READY_STUB_NWO:-o/r}"; exit 0 ;;
     # cr-disposition.sh check (go.sh): the PR's head branch.
@@ -54,7 +70,7 @@ case "$*" in
         printf '%s\n' "$*" >> "${READY_STUB_SENTINEL_LOG:-/dev/null}"; echo "ready-pass gh: unanswered owner-review read: $*" >&2; exit 1 ;;
     'api repos/'*'/pulls/'*) printf '%s\n' "${READY_STUB_HEAD:-}"; exit 0 ;;
     *':pullRequest(number:'*)
-        jq -n --arg h "${READY_STUB_HEAD:-}" --arg args "$*" --arg b "${READY_STUB_GQL_BRANCH-${READY_STUB_BRANCH:-b}}" --arg t "${READY_STUB_TITLE-fix(x): t (#1)}" \
+        jq -n --arg h "${READY_STUB_HEAD:-}" --arg args "$*" --arg b "${READY_STUB_GQL_BRANCH-${READY_STUB_BRANCH:-b}}" --arg t "${READY_STUB_TITLE-$DEFAULT_TITLE}" \
             --arg body "$(printf '%b' "${READY_STUB_BODY-$DEFAULT_BODY}")" '
             ($args | capture("p(?<n>[0-9]+):pullRequest").n) as $n |
             {data:{repository:{("p"+$n):{number:($n|tonumber),headRefOid:$h,headRefName:$b,title:$t,mergeStateStatus:"CLEAN",reviewDecision:null,isCrossRepository:false,author:{__typename:"User",login:"yotamleo",id:"U_stub"},

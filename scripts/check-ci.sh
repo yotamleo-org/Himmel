@@ -764,6 +764,7 @@ _fail_count() {
 # nothing about the required set, which is why a required check that never
 # registers used to read as green (or wait out --max-wait twice).
 _alert() { local f=(); [ "${1:-}" = --red ] && { f=(--red); shift; }; merge_watch_alert ${f[@]+"${f[@]}"} "${owner:-?}/${repo:-?}" "${num:-?}" "${head0:-}" "$@"; }
+_transient() { merge_block_transient "$1" "${owner:-?}/${repo:-?}" "${num:-?}" "${head0:-}"; }
 
 # The pure classifier (_required_normalize, _has_producer_ids, _required_status,
 # _join_by_status) is shared with the Jira status derive.
@@ -916,6 +917,7 @@ required_gate() {
     # or a POLL of 0 must not turn the bounded wait into a spin.
     max_tries=$(( GRACE / (POLL > 0 ? POLL : 1) + 1 ))
     local rs_rc=0 rt_start rt_tries=0 rt_nap rt_poll
+    _transient clear
     reqs=$(required_set) || rs_rc=$?
     if [ "$rs_rc" -eq 3 ] && [ "$wait_ok" -eq 1 ]; then
         echo "check-ci: the required-check list read failed transiently (rate limit, 5xx or network); deferring the required-check gate until after the watch (it retries then and refuses if still unreadable)" >&2
@@ -932,6 +934,7 @@ required_gate() {
     done
     if [ "$rs_rc" -eq 3 ]; then
         echo "check-ci: BLOCKED — required-set unreadable (transient): the read of the checks GitHub requires on this PR's base branch kept failing with a rate limit, 5xx or network error for ${GRACE}s. Refusing rather than treating it as an empty set; no operator alert, re-run once GitHub answers (exit 5)" >&2
+        _transient set
         _threads_at_exit 5
         exit 5
     fi
@@ -959,6 +962,7 @@ required_gate() {
             fi
             if [ "$pr_rc" -eq 3 ]; then
                 echo "check-ci: BLOCKED — required-check producers unreadable (transient): the read of which app reported each check kept failing with a rate limit or a quota pause. Refusing rather than matching by name alone; no operator alert, re-run once GitHub answers (exit 5)" >&2
+                _transient set
                 _threads_at_exit 5
                 exit 5
             fi

@@ -716,6 +716,49 @@ assert_alerts 1  "3381-a: exactly one operator DM"
 assert_err_has   "3381-a: MERGE-BLOCKED line on stderr" "MERGE-BLOCKED owner/repo#77"
 if grep -q '^555|MERGE-BLOCKED owner/repo#77' "$LAST_ALERT_LOG"; then pass; else fail "3381-a: DM goes to the operator chat with the repo#pr"; fi
 
+mog_m1_setup() {
+    cat > "$1/scripts/check-ci.sh" <<'M1CI'
+#!/usr/bin/env bash
+d=$(dirname "$0")
+: > "$d/check-ci.ran"
+. "$d/lib/merge-block-alert.sh"
+merge_block_transient set owner/repo 77 "${STUB_SHA-abc123def456}"
+exit 5
+M1CI
+    chmod +x "$1/scripts/check-ci.sh"
+}
+MOG_ANCHOR_SETUP=mog_m1_setup run_mog 18 "10925-M1: a transient check-ci exit 5 → exit 18"
+assert_audit_has "10925-M1: the gate is still check-ci:5" "gate=check-ci:5"
+assert_alerts 0  "10925-M1: no operator DM for a transient read"
+assert_err_has   "10925-M1: the MERGE-BLOCKED line still prints" "MERGE-BLOCKED owner/repo#77"
+assert_err_has   "10925-M1: and says nothing was sent" "transient required-set read"
+
+mog_m3_setup() {
+    mkdir -p "$1/scripts/telegram" "$1/scripts/lanes/lib"
+    cp "$SCRIPT_DIR/../telegram/chief-census.sh" "$1/scripts/telegram/chief-census.sh"
+    cp "$SCRIPT_DIR/../lanes/lib/claude-sessions.sh" "$1/scripts/lanes/lib/claude-sessions.sh"
+}
+if command -v timeout >/dev/null 2>&1; then
+    M3_ROOT="$MOG_SUITE_TMP/m3"
+    mkdir -p "$M3_ROOT/bridge/consoles" "$M3_ROOT/proc/41001"
+    : > "$M3_ROOT/bridge/consoles/opsdesk.md"
+    printf 'hb=%s pid=%s key=- tick=ok state=waiting\n' "$(date +%s)" "$$" > "$M3_ROOT/bridge/consoles/opsdesk.md.wait"
+    printf 'claude\0-n\0opsdesk\0' > "$M3_ROOT/proc/41001/cmdline"
+    printf '%s\n' '#!/usr/bin/env bash' "[ \"\${1:-}\" = -x ] || exit 1" 'echo 41001' > "$M3_ROOT/pgrep"
+    chmod +x "$M3_ROOT/pgrep"
+    go_write "$GO_ROOT" 77 "$GO_SHA"
+    MERGE_WATCH_ALERT_BRIDGE_ROOT="$M3_ROOT/bridge" CLAUDE_SESSIONS_PROC="$M3_ROOT/proc" CLAUDE_SESSIONS_PGREP="$M3_ROOT/pgrep" \
+        MOG_ANCHOR_SETUP=mog_m3_setup MOG_ANCHOR_GIT=1 MOG_WRAP=_as_claude HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_NAME=opsdesk \
+        HANDOVER_DIR="$GO_ROOT" STUB_SHA="$GO_SHA" STUB_CI_RC=5 \
+        run_mog 18 "10925-M3: a chief worker's exit 5 → exit 18" -- --go "$GO_ROOT/.locks/go/77.$GO_SHA"
+    if [ -e "$LAST_TMP/scripts/check-ci.ran" ]; then pass; else fail "10925-M3: the stub check-ci ran"; fi
+    assert_alerts 0 "10925-M3: no operator DM when a live chief owns the PR"
+    eq_m3=$(grep -c '\[merge-watch owner/repo#77\]' "$M3_ROOT/bridge/consoles/opsdesk.md" 2>/dev/null || true)
+    if [ "$eq_m3" = 1 ]; then pass; else fail "10925-M3: exactly one merge-watch line in the chief's inbox (got ${eq_m3:-0})"; fi
+else
+    echo "  SKIP: 10925-M3 needs GNU timeout"
+fi
+
 # A red CI stays 14 and never alerts from here (check-ci names a failed required check itself).
 STUB_CI_RC=1 run_mog 14 "3381-b: check-ci exit 1 stays exit 14"
 assert_alerts 0 "3381-b: red CI sends no DM from merge-on-green"

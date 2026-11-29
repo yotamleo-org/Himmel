@@ -299,6 +299,7 @@ if [ "$cmd" = "api" ]; then
             fi
             case "${GH_STUB_PRODUCERS:-none}" in
                 fail) echo "HTTP 500: check-runs boom" >&2; exit 1 ;;
+                ratelimit) echo "gh: API rate limit exceeded for user ID 1. (HTTP 403)" >&2; exit 1 ;;
                 # real `gh api --jq` propagates a jq error() as gh's own
                 # non-zero exit — the stub must too, or a null-id fixture can never
                 # exercise the caller's producers-unreadable path.
@@ -3117,6 +3118,46 @@ assert_rc 5 "3385-e an unreadable producer read fails closed with exit 5"
 assert_err_has "producer" "3385-e the refusal says the producer read failed"
 if [ "$(alert_count)" = 1 ]; then pass "3385-e one alert for an unreadable producer read"; else fail "3385-e one alert for an unreadable producer read" "count=$(alert_count)"; fi
 
+C_MARK="$STUBDIR/alert-sentinels/octo_demo__42__sha1.transient"
+c_marker_count() { find "$STUBDIR/alert-sentinels" -name '*.transient' 2>/dev/null | wc -l | tr -d ' '; }
+RULES_OVERRIDE=fail; CHECKS_OVERRIDE="pass:unit-tests"
+run cr-completed --grace 0
+assert_rc 5 "10925-C1 a transient required-set read exits 5"
+if [ "$(alert_count)" = 0 ]; then pass "10925-C1 no alert"; else fail "10925-C1 no alert" "count=$(alert_count)"; fi
+if [ -f "$C_MARK" ] && grep -Eq '^ppid=[0-9]+ at=[0-9]+$' "$C_MARK" && [ "$(wc -l < "$C_MARK" | tr -d ' ')" = 1 ]; then pass "10925-C1 the marker is one ppid/at line named for the (repo, PR, head)"; else fail "10925-C1 the marker is one ppid/at line named for the (repo, PR, head)" "$(find "$STUBDIR/alert-sentinels" -type f 2>/dev/null | tr '\n' ' ')"; fi
+
+RULES_OVERRIDE=denied
+run cr-completed --grace 0
+assert_rc 5 "10925-C2 a permission-denied required-set read exits 5"
+if [ "$(alert_count)" = 1 ] && [ "$(c_marker_count)" = 0 ]; then pass "10925-C2 one alert and no marker"; else fail "10925-C2 one alert and no marker" "alerts=$(alert_count) markers=$(c_marker_count)"; fi
+
+mkdir -p "$STUBDIR/alert-sentinels"; : > "$STUBDIR/alerts.log"
+rm -rf "$STUBDIR/alert-sentinels"; mkdir -p "$STUBDIR/alert-sentinels"
+printf 'ppid=1 at=%s\n' "$(date +%s)" > "$C_MARK"
+KEEP_ALERT_STATE=1; RULES_OVERRIDE="req:codeowner-review-gate"; CHECKS_OVERRIDE="pass:unit-tests"
+run cr-completed --grace 0
+assert_rc 5 "10925-C3 a never-reported required check exits 5"
+if [ "$(alert_count)" = 1 ] && [ "$(c_marker_count)" = 0 ]; then pass "10925-C3 the gate cleared the planted marker; one alert"; else fail "10925-C3 the gate cleared the planted marker; one alert" "alerts=$(alert_count) markers=$(c_marker_count)"; fi
+
+RULES_OVERRIDE="json:$_rule_id"; CHECKS_OVERRIDE="$_both_checks"; PRODUCERS_OVERRIDE=ratelimit
+run cr-completed --grace 0
+assert_rc 5 "10925-C4 a transient producer read exits 5"
+if [ "$(alert_count)" = 0 ] && [ -f "$C_MARK" ]; then pass "10925-C4 no alert, marker written"; else fail "10925-C4 no alert, marker written" "alerts=$(alert_count) markers=$(c_marker_count)"; fi
+
+C5_WRAP="$STUBDIR/c5-parent.sh"
+printf '%s\n' '#!/usr/bin/env bash' \
+    "echo \$\$ > '$STUBDIR/c5.pidf'" \
+    "bash '$SCRIPT' \"\$@\" & echo \$! > '$STUBDIR/c5.ccpidf'; wait \$!; exit \$?" > "$C5_WRAP"
+RULES_OVERRIDE=fail; CHECKS_OVERRIDE="pass:unit-tests"
+_c5_real=$SCRIPT; SCRIPT=$C5_WRAP
+run cr-completed --grace 0
+SCRIPT=$_c5_real
+_c5_ppid=$(sed -n 's/^ppid=\([0-9]*\) .*/\1/p' "$C_MARK" 2>/dev/null)
+assert_rc 5 "10925-C5 the wrapped run exits 5"
+if [ -n "$_c5_ppid" ] && [ "$_c5_ppid" = "$(cat "$STUBDIR/c5.pidf")" ] && [ "$_c5_ppid" != "$(cat "$STUBDIR/c5.ccpidf")" ] && [ "$(alert_count)" = 0 ]; then pass "10925-C5 ppid is the starting process, not check-ci"; else fail "10925-C5 ppid is the starting process, not check-ci" "ppid=$_c5_ppid parent=$(cat "$STUBDIR/c5.pidf" 2>/dev/null) child=$(cat "$STUBDIR/c5.ccpidf" 2>/dev/null)"; fi
+rm -f "$C5_WRAP"
+RULES_OVERRIDE=none; PRODUCERS_OVERRIDE=none
+
 # 3385-f — classic protection carries the id as app_id; its deprecated `contexts`
 # list repeats the same name id-less and must not weaken it back to name-only.
 RULES_OVERRIDE=none; CLASSIC_OVERRIDE='json:{"contexts":["codeowner-review-gate"],"checks":[{"context":"codeowner-review-gate","app_id":15368}]}'
@@ -3800,5 +3841,5 @@ if [ "$(cat "$STUBDIR/producers-seq-count" 2>/dev/null)" = 2 ]; then pass "11274
 
 echo
 echo "ran $COUNT cases; PASS=$PASS FAIL=$FAIL"
-if [ "$COUNT" -ne 292 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 292"; exit 1; fi
+if [ "$COUNT" -ne 297 ]; then echo "CASE-COUNT MISMATCH: ran $COUNT want 297"; exit 1; fi
 [ "$FAIL" -eq 0 ] || exit 1
