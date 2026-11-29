@@ -27,7 +27,7 @@ TMP=$(mktemp -d "${TMPDIR:-/tmp}/uninstall-suite.XXXXXX") || { echo "FAIL could 
 . "$(dirname "$CLI")/tests/testlib-uninstall.sh"
 
 U_HOME=$(mktemp -d "$TMP/u-home.XXXXXX") || exit 1
-u_suite_setup
+u_suite_setup "$U_HOME"
 
 # U4f..U4l: the adopter's own hook that install displaced
 # to <hook>.himmel-backup. Foreign hook text deliberately names `pre-commit` (the
