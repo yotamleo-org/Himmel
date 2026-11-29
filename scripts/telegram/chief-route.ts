@@ -2749,10 +2749,12 @@ function queueOwedRequest(root: string, chat: number, name: string, base: string
       const planPath = join(plans, base + '.json');
       const requestHash = sha256(Buffer.from(raw));
       let plan: { raw_hash: string; parts: string[] };
+      let created = false;
       try { plan = JSON.parse(await readFile(planPath, 'utf8')); }
       catch (e) {
         if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
         if (receiptOnly) return [];
+        created = true;
         plan = { raw_hash: requestHash, parts: proposed };
         await mkdir(plans, { recursive: true });
         if (identity !== undefined) {
@@ -2762,7 +2764,11 @@ function queueOwedRequest(root: string, chat: number, name: string, base: string
           await atomicWrite(owedPinPath(root, identity), JSON.stringify({ chat }));
         }
         try { await atomicWrite(planPath, JSON.stringify(plan)); }
-        catch (e) { if (identity !== undefined) await rm(owedPinPath(root, identity), { force: true }); throw e; }
+        catch (e) { if (identity !== undefined) await rm(owedPinPath(root, identity), { force: true }).catch(() => {}); throw e; }
+      }
+      if (!created && !receiptOnly && identity !== undefined && await readOwedPin(root, identity) === null) {
+        await mkdir(dirname(owedPinPath(root, identity)), { recursive: true });
+        await atomicWrite(owedPinPath(root, identity), JSON.stringify({ chat }));
       }
       if (plan.raw_hash !== requestHash) throw new Error('owed content changed; reconcile its original request');
       if (!Array.isArray(plan.parts) || !plan.parts.length || !plan.parts.every(p => typeof p === 'string')) throw new Error('invalid owed parts plan; reconcile ' + planPath);

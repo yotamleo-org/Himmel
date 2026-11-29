@@ -9976,6 +9976,20 @@ test("HIMMEL-11870 a retry of an owed ask after the needs-you group changed stay
   });
 });
 
+test("HIMMEL-11870 a retry that finds a plan queued before pins existed pins its chat, so a later group change keeps the ask there", async () => {
+  let r = "";
+  await kindGroups({ conf: KG_BOTH }, async (first) => {
+    r = first; await askOnce(r);
+    rmSync(join(r, "consoles", "owed-routes"), { recursive: true });
+    await askOnce(r);
+  });
+  await kindGroups({ conf: `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\nTELEGRAM_STATUS_CHAT_ID=-1009999\n` }, async () => {
+    const res = await askOnce(r);
+    expect(res.owedChat).toBe(KG_STATUS);
+    expect(chatRows(r, "group_-1009999")).toHaveLength(0);
+  });
+});
+
 test("HIMMEL-11870 an owed ask whose first attempt queued nothing follows the group set at its retry", async () => {
   let r = "";
   await kindGroups({ conf: KG_BOTH }, async (first) => {
