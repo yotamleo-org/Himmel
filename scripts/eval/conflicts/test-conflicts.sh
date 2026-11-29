@@ -307,7 +307,7 @@ rm -f "$TMP_GH_RUNS"
 mkdir -p "$TMP/RB/bug-origin"
 printf -- '---\npr: 61\norigin: "%s"\nclass: "test-gap"\nreason: "x"\n---\nbody\n' "${SHA_P71:0:9}" > "$TMP/RB/bug-origin/61.md"
 one RB 71 "$SHA_P71"
-has "week: a sha-form bug-origin blames the PR with that merge commit" "$(oneweek RB)" "later bugs 1"
+has "week: a sha-form bug-origin is counted as a later bug of the PR with that merge commit""$(oneweek RB)" "later bugs 1"
 for cls in trigger:merge-skew trigger:conflict; do
   d="RC-${cls#trigger:}"
   mkdir -p "$TMP/$d/bug-origin"

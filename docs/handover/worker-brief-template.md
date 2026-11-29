@@ -273,8 +273,8 @@ template_version: 3
 >    A bug that two changes meeting caused (a hand-resolved merge conflict, or
 >    two merges each correct alone that break together) takes `trigger:conflict`
 >    or `trigger:merge-skew`, which put its PR on the weekly conflict line's
->    `harm:` list when the conflicts ledger holds a row for that PR; every other
->    class is only counted there.
+>    `harm:` list while the conflicts ledger holds a row for that PR inside the
+>    `--days` window; every other class is only counted there.
 >    A slice that does not itself fix the bug writes
 >    `bug-origin: unknown unknown — slice, origin on <KEY>`.
 >    **The PR body carries a `## Ticket coverage` section**: one list line per ask of each cited ticket, each ending
