@@ -9963,6 +9963,14 @@ test("HIMMEL-11870 a relative sign-copy path that resolves into a salus director
   expect(chatRows(r, "__chat__")).toHaveLength(1);
 }));
 
+test("HIMMEL-11870 a sign-copy path reached through a symlinked salus directory never reaches the group", () => kindGroups({ config: signGroupConfig }, async (r) => {
+  const real = join(r, "salus-export"); mkdirSync(real); writeFileSync(join(real, "page.txt"), "sealed page");
+  const link = join(r, "exports"); symlinkSync(real, link);
+  await queueFile(r, KG_DM, join(link, "page.txt"), "cap", undefined, true, "spec-cc");
+  expect(chatRows(r, `group_${SIGN_GROUP}`)).toEqual([]);
+  expect(chatRows(r, "__chat__")).toHaveLength(1);
+}));
+
 test("HIMMEL-11870 sending straight to the spec-copy group chat id is refused, with or without salus in the caption", () => kindGroups({ config: signGroupConfig }, async (r) => {
   for (const caption of ["cap", "the salus design"]) {
     await expect(queueFile(r, SIGN_GROUP, signFile(r), caption, undefined, true, "spec-cc")).rejects.toThrow("group");
