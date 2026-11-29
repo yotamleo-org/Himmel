@@ -571,9 +571,10 @@ token11889b="$(token_of "$out11889b")"
 check "11889 next --arm exits 0 on the HANDOFF-fill row" "$(arm_11889 armfill 600; echo "$?")" "0"
 handoff11889b="$root/tester/armfill/DEMO-nextleg-${today}A-chief-HANDOFF.md"
 sig11889b="$tmp/work/tester-armfill-${root_digest}/sig-${session11889}"
+for _w in $(seq 1 20); do pgrep -f "signal-fire $handoff11889b" >/dev/null && break; sleep 0.5; done
 sleep 3
 check "11889 a long grace holds the signal while the HANDOFF keeps its placeholders" \
-    "$([ -e "$sig11889b" ] && echo fired || echo held)" "held"
+    "$(pgrep -f "signal-fire $handoff11889b" >/dev/null && [ ! -e "$sig11889b" ] && echo held || echo fired)" "held"
 # shellcheck disable=SC2016
 sed 's/`<[^`]*>`/`filled`/g' "$handoff11889b" > "$handoff11889b.tmp" && mv "$handoff11889b.tmp" "$handoff11889b"
 check "11889 e2e: filling the HANDOFF starts the successor with no hand touch and no turn end" \
@@ -613,7 +614,7 @@ leak_free() {
 # every such line must carry a token this run actually saw `new` print — an
 # unrelated
 # leak, or a line that merely LOOKS token-shaped, still fails loudly.
-known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$token7fa" "$tokenInbox" "$tokenOB")
+known_tokens=("$token1" "$token4" "$token6a" "$token6ba" "$token6da" "$token7a" "$token7fa" "$token11889a" "$token11889b" "$tokenInbox" "$tokenOB")
 token_residual() {
     local token
     for token in "$@"; do
