@@ -435,8 +435,8 @@ protected: editing it without bumping the pin trips the guard.
   `brace-expansion` 5.0.6 → 5.0.7 (dev-only transitive, PR #1374 /
   `a386a624`); `brace-expansion` 5.0.7 → 5.0.9
   (dev-only transitive via minimatch `^5.0.2`, dependabot alert #26)
-  — **still carried** (resolves 5.0.12 after the v0.10.0
-  re-vendor): upstream `939eb66`, `d46bbd7` (v0.9.0) and `33b51db` (v0.10.0)
+  — **still carried** (a later re-vendor resolves it to 5.0.12):
+  upstream `939eb66`, `d46bbd7` (v0.9.0) and `33b51db` (v0.10.0)
   still pin `brace-expansion` 5.0.6, so the `ef5f1c8`, `939eb66` and `d46bbd7`
   re-vendors kept the 5.0.9 floor per the re-vendor rule below rather than taking upstream's
   lockfile. Dependabot does NOT run
