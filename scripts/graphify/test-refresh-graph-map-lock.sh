@@ -343,16 +343,15 @@ sleep 600 & T3C_PID=$!
 date -u +%s > "$T3C/graphify-out/.promote.lock/acquired"
 printf '%s\n' "$T3C_PID-321" > "$T3C/graphify-out/.promote.lock/owner"
 export T3C_CAPPED="$WS/t3c-capped"
-t3c_release_helper() { # <capped-file> <lock-dir> <max-tries>; non-zero when the file never appears
-  local tries=0
+t3c_release_helper() { # <ready-file> <lock-dir> <max-seconds> [<hold-seconds>=4]; the handshake: waits on the stub's ready file for up to <max-seconds> of wall-clock time (a loaded runner stretches sleeps, never the bound), non-zero when it never appears
+  local deadline=$((SECONDS + $3))
   until [ -e "$1" ]; do
-    tries=$((tries + 1))
-    [ "$tries" -le "$3" ] || return 1
-    sleep 0.2
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 0.1
   done
-  sleep 4; rm -rf "$2"
+  sleep "${4:-4}"; rm -rf "$2"
 }
-t3c_release_helper "$T3C_CAPPED" "$T3C/graphify-out/.promote.lock" 150 & T3C_HELPER=$!
+t3c_release_helper "$T3C_CAPPED" "$T3C/graphify-out/.promote.lock" 120 & T3C_HELPER=$!
 out_c=$( GRAPHIFY_MAP_BIN="$CBIN/graphify" PATH="$CBIN:$PATH" GRAPHIFY_MAX_CHUNKS_PER_RUN=1 \
   GRAPHIFY_PROMOTE_LOCK_TIMEOUT_SECONDS=1 GRAPHIFY_PROMOTE_LOCK_LIVE_WAIT_SECONDS=60 \
   bash "$SCRIPT" --name t3c --corpus-root "$T3C" --backend claude \
@@ -409,17 +408,26 @@ out_j=$( env -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_MAP_BIN="$T3J/bin/graphify" PA
 # capped file, the helper must give up on its own (non-zero) once its tries are
 # spent -- never run forever and hang the suite. ---
 echo "T3e: the T3c helper gives up when the capped file never appears"
-t3c_release_helper "$WS/t3e-never-written" "$WS/t3e-lock" 5 & T3E_PID=$!
+t3c_release_helper "$WS/t3e-never-written" "$WS/t3e-lock" 1 & T3E_PID=$!
 i=0
 while kill -0 "$T3E_PID" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
 if kill -0 "$T3E_PID" 2>/dev/null; then
   kill "$T3E_PID" 2>/dev/null; wait "$T3E_PID" 2>/dev/null
-  fail "T3e the helper is still alive 5s after its 5-try bound (1s) -- unbounded wait"
+  fail "T3e the helper is still alive 5s after its 1 s bound -- unbounded wait"
 else
   wait "$T3E_PID"; rc_e3=$?
   [ "$rc_e3" -ne 0 ] && pass "T3e the helper exited on its own and reported failure (rc $rc_e3)" \
     || fail "T3e the helper exited 0 although the capped file never appeared"
 fi
+
+echo "T3k: the T3c helper waits out a slow stub within its seconds bound and releases the lock"
+T3K_LOCK="$WS/t3k-lock"; mkdir -p "$T3K_LOCK"
+( sleep 2; : > "$WS/t3k-ready" ) & T3K_STUB=$!
+t3c_release_helper "$WS/t3k-ready" "$T3K_LOCK" 5 0; rc_k=$?
+wait "$T3K_STUB"
+{ [ "$rc_k" -eq 0 ] && [ ! -e "$T3K_LOCK" ]; } \
+  && pass "T3k the helper outlasted the slow stub and released the lock" \
+  || fail "T3k the helper should outlast a 2 s late ready file inside a 5 s bound and release the lock (rc $rc_k, lock present: $([ -e "$T3K_LOCK" ] && echo yes || echo no))"
 
 # --- T3f: GRAPHIFY_PROMOTE_LOCK_LIVE_WAIT_SECONDS=abc is not a number: the
 # script warns and uses the 2700 default instead of feeding it to the wait
