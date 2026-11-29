@@ -910,5 +910,98 @@ assert_pass "C9 edit_file of an ordinary worktree file allowed" \
     "$(make_pre edit_file "$(jq -cn --arg p "$WT_REPO/work.txt" '{Path:$p,Target:"ok",Replacement:"x"}')")"
 assert_deny "C10 ls .salus outside salus is self-protect" "self-protect" "$(make_pre run_command "$(cmd_args 'ls .salus')")"
 
+echo "== 8. PostToolUse sets the taint marks (peer text, patient data, token) for every tool =="
+HP="$(home_copy pt)"
+mkdir -p "$HP/.himmel/peer-bridge" "$HP/.config/himmel/peer-bridge"
+printf 'k3y-for-the-adapter-e2e-suite-0123456789abcdef' > "$HP/.config/himmel/peer-bridge/hmac.key"
+FENCE_GOOD="$(node --input-type=module -e "import { signFence } from '$REPO/marketplace/plugins/himmel-ops/hooks/peer-marker.mjs'; import { readFileSync } from 'node:fs'; process.stdout.write(signFence(readFileSync(process.argv[1]), process.argv[2]));" "$HP/.config/himmel/peer-bridge/hmac.key" 0123456789abcdef)"
+FENCE_BAD='<<<PEER-UNTRUSTED nonce=0123456789abcdef mac=00>>>'
+TR_DIR="$TMP/transcripts"; mkdir -p "$TR_DIR"
+PLACEHOLDER_TOKEN="ghp_$(printf 'a%.0s' $(seq 1 36))"
+
+make_post() {
+    local tool="$1" args_json="$2" conv="$3" step="$4" tr="$5" cwd="${6:-$WT_REPO}"
+    jq -cn --arg t "$tool" --argjson a "$args_json" --arg cwd "$cwd" --arg art "$ARTIFACT_DIR" --arg conv "$conv" --argjson step "$step" --arg tr "$tr" '{
+        hookEventName: "PostToolUse",
+        conversationId: $conv,
+        cwd: $cwd,
+        artifactDirectoryPath: $art,
+        transcriptPath: $tr,
+        stepIdx: $step,
+        error: "",
+        toolCall: { id: "call_1", name: $t, args: $a }
+    }'
+}
+mk_tr() {
+    local f="$1" step="$2" content="$3"
+    jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:1,content:"decoy"}' > "$f"
+    jq -cn --argjson s "$step" --arg c "$content" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:$s,content:$c}' >> "$f"
+}
+post_ok() {
+    local label="$1" json="$2" out rc
+    shift 2
+    out="$(run_adapter "$json" HOME="$HP" "$@")"; rc=$?
+    if [ "$rc" -eq 0 ] && [ "$out" = "{}" ]; then ok "$label"; else bad "$label (rc=$rc out=<$out> err=<$(cat "$TMP/last.err")>)"; fi
+}
+has_peer_mark() { [ -e "$HP/.himmel/peer-bridge/taint/$1" ]; }
+has_phi_mark() { [ -e "$HP/.himmel/phi-taint/$1" ]; }
+READ_ARGS="$(jq -cn --arg p "$WT_REPO/work.txt" '{Path:$p}')"
+
+mk_tr "$TR_DIR/t1.jsonl" 7 "digest: $FENCE_GOOD"
+post_ok "H1 read_file result carrying a signed peer fence exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h1 7 "$TR_DIR/t1.jsonl")"
+if has_peer_mark conv-h1; then ok "H1 the session carries the peer taint mark"; else bad "H1 the session carries the peer taint mark"; fi
+assert_deny "H1 the send gate then refuses the marked session" "peer text" "$(make_pre send_message '{}' | jq -c '.conversationId = "conv-h1"')" HOME="$HP"
+
+mk_tr "$TR_DIR/t2.jsonl" 7 "just an ordinary file body"
+post_ok "H2 an unmarked read_file result exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h2 7 "$TR_DIR/t2.jsonl")"
+if has_peer_mark conv-h2; then bad "H2 an ordinary result leaves the session unmarked"; else ok "H2 an ordinary result leaves the session unmarked"; fi
+assert_pass "H2 the send gate still passes the unmarked session" "$(make_pre send_message '{}' | jq -c '.conversationId = "conv-h2"')" HOME="$HP"
+
+mk_tr "$TR_DIR/t3.jsonl" 7 "digest: $FENCE_BAD"
+post_ok "H3 a fence with a bad mac exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h3 7 "$TR_DIR/t3.jsonl")"
+if has_peer_mark conv-h3; then bad "H3 an unverified fence taints nothing"; else ok "H3 an unverified fence taints nothing"; fi
+
+post_ok "H4 search_web result with a signed fence exits 0 with {}" "$(make_post search_web '{"query":"x"}' conv-h4 7 "$TR_DIR/t1.jsonl")"
+if has_peer_mark conv-h4; then ok "H4 a tool other than run_command also marks the session"; else bad "H4 a tool other than run_command also marks the session"; fi
+
+post_ok "H5 a missing transcript file exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h5 7 "$TR_DIR/absent.jsonl")"
+if has_peer_mark conv-h5; then ok "H5 a missing transcript assumes taint"; else bad "H5 a missing transcript assumes taint"; fi
+if grep -qi 'transcript' "$TMP/last.err"; then ok "H5 the reason is logged on stderr"; else bad "H5 the reason is logged on stderr (<$(cat "$TMP/last.err")>)"; fi
+
+mkdir -p "$TR_DIR/a-directory"
+post_ok "H6 an unreadable transcript path exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h6 7 "$TR_DIR/a-directory")"
+if has_peer_mark conv-h6; then ok "H6 an unreadable transcript assumes taint"; else bad "H6 an unreadable transcript assumes taint"; fi
+
+post_ok "H7 a record for another step exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h7 9 "$TR_DIR/t2.jsonl")"
+if has_peer_mark conv-h7; then ok "H7 no record for this step assumes taint"; else bad "H7 no record for this step assumes taint"; fi
+
+post_ok "H8 edit_file with no transcript exits 0 with {}" "$(make_post edit_file "$(jq -cn --arg p "$WT_REPO/work.txt" '{Path:$p}')" conv-h8 7 "$TR_DIR/absent.jsonl")"
+if has_peer_mark conv-h8; then bad "H8 a tool that carries no output is never assumed tainted"; else ok "H8 a tool that carries no output is never assumed tainted"; fi
+
+post_ok "H9 a read_file under a salus root exits 0 with {}" "$(make_post read_file "$(jq -cn --arg p "$SALUS_VAULT/note.md" '{Path:$p}')" conv-h9 7 "$TR_DIR/t2.jsonl" "$SALUS_VAULT")"
+if has_phi_mark conv-h9; then ok "H9 a read under a patient-data root sets the patient-data mark"; else bad "H9 a read under a patient-data root sets the patient-data mark"; fi
+post_ok "H10 a run_command naming a salus path exits 0 with {}" "$(make_post run_command "$(cmd_args "cat $SALUS_VAULT/note.md")" conv-h10 7 "$TR_DIR/t2.jsonl")"
+if has_phi_mark conv-h10; then ok "H10 a shell command on a patient-data path sets the patient-data mark"; else bad "H10 a shell command on a patient-data path sets the patient-data mark"; fi
+post_ok "H11 an ordinary read_file exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h11 7 "$TR_DIR/t2.jsonl")"
+if has_phi_mark conv-h11; then bad "H11 an ordinary read leaves the patient-data mark off"; else ok "H11 an ordinary read leaves the patient-data mark off"; fi
+
+mk_tr "$TR_DIR/t4.jsonl" 7 "export GH_TOKEN=$PLACEHOLDER_TOKEN"
+post_ok "H12 a result with a token exits 0 with {}" "$(make_post run_command "$(cmd_args 'printenv')" conv-h12 7 "$TR_DIR/t4.jsonl")" TOKEN_ALERT_DIR="$TMP/token-alerts"
+if grep -q 'TOKEN-IN-OUTPUT' "$TMP/last.err"; then ok "H12 the token detector reports on stderr"; else bad "H12 the token detector reports on stderr (<$(cat "$TMP/last.err")>)"; fi
+head -c 200000 /dev/zero | tr '\0' 'x' > "$TR_DIR/big-body.txt"
+printf '%s' "$FENCE_GOOD" >> "$TR_DIR/big-body.txt"
+jq -cn --rawfile c "$TR_DIR/big-body.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:$c}' > "$TR_DIR/t5.jsonl"
+post_ok "H14 a 200 KB read_file result ending in a signed fence exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h14 7 "$TR_DIR/t5.jsonl")"
+if has_peer_mark conv-h14; then ok "H14 a result larger than one argv string is still scanned and marks the session"; else bad "H14 a result larger than one argv string is still scanned and marks the session (<$(cat "$TMP/last.err")>)"; fi
+post_ok "H14 a 200 KB result under a salus root exits 0 with {}" "$(make_post read_file "$(jq -cn --arg p "$SALUS_VAULT/note.md" '{Path:$p}')" conv-h14b 7 "$TR_DIR/t5.jsonl" "$SALUS_VAULT")"
+if has_phi_mark conv-h14b; then ok "H14 a large result never skips the patient-data mark"; else bad "H14 a large result never skips the patient-data mark"; fi
+
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:7,content:"partial output"}' > "$TR_DIR/t6.jsonl"
+post_ok "H15 a record still RUNNING exits 0 with {}" "$(make_post run_command "$(cmd_args 'sleep 1')" conv-h15 7 "$TR_DIR/t6.jsonl")"
+if has_peer_mark conv-h15; then ok "H15 a RUNNING record is not the result, so taint is assumed"; else bad "H15 a RUNNING record is not the result, so taint is assumed"; fi
+
+post_ok "H13 a missing transcript on a shell tool exits 0 with {}" "$(make_post run_command "$(cmd_args 'printenv')" conv-h13 7 "$TR_DIR/absent.jsonl")"
+if grep -qi 'token' "$TMP/last.err"; then ok "H13 the missing record warns that the token scan did not run"; else bad "H13 the missing record warns that the token scan did not run (<$(cat "$TMP/last.err")>)"; fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

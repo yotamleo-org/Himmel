@@ -80,6 +80,12 @@ WT_HASH="$WT_T3/userdata/providers/antigravity/wt123"
 mkdir -p "$WT_HASH/config"
 T3CODE_HOME="$WT_T3" HIMMEL_PRIMARY_ROOT="$REPO" bash "$INSTALLER" >/dev/null
 CMD="$(jq -r '.["himmel-antigravity-backstop"].PreToolUse[0].hooks[0].command' "$WT_HASH/config/hooks.json")"
+POST_MATCHER="$(jq -r '.["himmel-antigravity-backstop"].PostToolUse[0].matcher' "$WT_HASH/config/hooks.json")"
+if [ "$POST_MATCHER" = "*" ]; then
+    ok "installed PostToolUse backstop fires for every tool, so the taint markers run"
+else
+    bad "installed PostToolUse matcher is '$POST_MATCHER', want *"
+fi
 PAYLOAD_ENV="$(jq -cn --arg c "$NON_HIMMEL" --arg p "$NON_HIMMEL/.env" '{
     hookEventName:"PreToolUse",conversationId:"bs-1",cwd:$c,
     toolCall:{id:"c1",name:"read_file",args:{Path:$p}}
