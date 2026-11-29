@@ -219,9 +219,12 @@ done
 mkpayload "$R1_T"; run_hook PATH="$NOJQ"
 expect_none "R10 jq off PATH"
 real="$(ofile r10real "WAKE telegram" "$BRIDGE_LINE")"
-ln -s "$real" "$OUTDIR/r10link.output"
-new_t r10link; u_notif "$OUTDIR/r10link.output" 10; r1_tail; mkpayload "$T"; run_hook
-expect_none "R10 an output file that is a symlink is not read"
+if ln -s "$real" "$OUTDIR/r10link.output" && [ -L "$OUTDIR/r10link.output" ]; then
+    new_t r10link; u_notif "$OUTDIR/r10link.output" 10; r1_tail; mkpayload "$T"; run_hook
+    expect_none "R10 an output file that is a symlink is not read"
+else
+    bad "R10 setup: the symlink fixture could not be made"
+fi
 
 pad_line="$(jq -cn --arg t "$(printf '%04096d' 0)" '{type:"assistant",message:{role:"assistant",content:[{type:"text",text:$t}]}}')"
 pad() { yes "$pad_line" | head -n "$1" >> "$T"; }
@@ -292,7 +295,8 @@ sync_n="$(grep -E '^[[:space:]]*const SYNC_DECISION_HOOKS = ' "$HOOKS/stop-queue
 if [ "$sync_n" = 1 ]; then ok "R13 SYNC_DECISION_HOOKS names the hook once"; else bad "R13 SYNC_DECISION_HOOKS count $sync_n (want 1)"; fi
 end_n="$(sed -n '/^CLAUDE_END_ONLY=(/,/^)/p' "$REPO/scripts/codex/test-codex-hook-parity.sh" | grep -cE "^[[:space:]]*$NAME([[:space:]]|$)")"
 if [ "$end_n" = 1 ]; then ok "R13 CLAUDE_END_ONLY names the hook once"; else bad "R13 CLAUDE_END_ONLY count $end_n (want 1)"; fi
-if grep -q "$NAME" "$HOOKS/wire-hook-bash.mjs"; then bad "R13 EXPECTED_SCRIPT_ORDER names the hook"
+if [ ! -r "$HOOKS/wire-hook-bash.mjs" ]; then bad "R13 wire-hook-bash.mjs is not readable"
+elif grep -q "$NAME" "$HOOKS/wire-hook-bash.mjs"; then bad "R13 EXPECTED_SCRIPT_ORDER names the hook"
 else ok "R13 EXPECTED_SCRIPT_ORDER does not name the hook"; fi
 if node "$HOOKS/wire-hook-bash.mjs" --check "$SETTINGS" >"$TMP/wire.out" 2>&1; then ok "R13 wire-hook-bash.mjs --check passes"
 else bad "R13 wire-hook-bash.mjs --check: $(head -c 300 "$TMP/wire.out")"; fi

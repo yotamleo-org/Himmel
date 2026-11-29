@@ -5738,7 +5738,8 @@ last `stop_hook_summary` entry; only when the window holds none does it start at
 delivered block is a `WAKE telegram` line and the lines under it, up to a blank line, the
 next `WAKE ` line or the end. Blocks come from the waiter output file each
 `<task-notification>` of the turn names (a `user` prompt or a `queued_command`
-attachment; read only when it is a regular file and not a symlink, first 64 KiB) and from
+attachment; read only when it is a regular file and not a symlink, first 64 KiB, and
+counted only when its first line is `WAKE telegram`) and from
 any `user` text of the turn. A block counts when it holds an operator line
 (`[telegram from=<id> chat=<id>`, `from=__chat__` or `[voice satellite=`). The hook blocks
 when a counted block has no `Bash` call to `chief-route.ts reply` or `send-file` after it;

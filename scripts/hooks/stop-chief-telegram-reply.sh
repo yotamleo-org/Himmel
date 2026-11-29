@@ -43,7 +43,7 @@ _bounded() {
     if command -v timeout >/dev/null 2>&1; then
         local remaining
         remaining=$(( DEADLINE_EPOCH - $(date +%s) ))
-        [ "$remaining" -ge 1 ] || remaining=1
+        [ "$remaining" -ge 1 ] || return 124
         timeout "$remaining" "$@"
     else
         "$@"
