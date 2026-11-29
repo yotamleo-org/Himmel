@@ -8,8 +8,8 @@ description: "Rule version intake, reversion, discharge; status, burn-down, READ
 > **Parked.** The model judge is parked. `jira release rm-run <R>`
 > places every request by the door's fixed rules (`scripts/jira/src/release/door.ts`),
 > with no model call. `release claim` and `release rule` refuse. The ruling
-> procedure below is the parked judge's: only `HIMMEL_RM_JUDGE=model` reaches it,
-> and nothing sets that by default. STATUS, BURN-DOWN and READY are unchanged.
+> procedure below is the removed judge's text: no code reads it, and no switch
+> brings the model judge back. STATUS, BURN-DOWN and READY are unchanged.
 >
 > An INTAKE is placed by the first rule that matches:
 >
@@ -23,7 +23,15 @@ description: "Rule version intake, reversion, discharge; status, burn-down, READ
 > | S | the required remainder of a parent | the parent's version (`door:rest-of:<P>`) |
 > | W | In Progress | current (`door:started`) |
 > | H | High or Highest | current (`door:serious:<prio>`) |
-> | M | anything else | the next version (`door:mild`), else the backlog (`door:mild-no-next`) |
+> | M | anything else | the backlog (`door:mild`) |
+>
+> A mild ticket stays in the backlog unless the promise needs it. Before it moves,
+> check it is truly below High: a High ticket is rule H and goes to current. A
+> ticket below High that the promise still needs goes to the next version only
+> when the chief places it with a written reason (`request --chief-reason`, rule
+> Ch). The operator's words (2026-11-28): "backlog unleess it is needed and than 1.
+> is it relly below high, if yes and still needed than next versison otherwise its
+> a nice to have/residual".
 >
 > A key never leaves a version it holds: only rules Ch to W move it nearer
 > current, and anything else keeps it where it is (`door:stays:<W>`). Rules R and

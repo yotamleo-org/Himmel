@@ -138,10 +138,6 @@ export const FU_WHY_CODES = ['unseen-failure', 'no-check', 'vacuous-check', 'no-
  * Decisions 746, 762: a named override is a judge verdict id (two capitals, j, number, number) or a chief decision number.
  */
 const FU_OVERRIDE_SHAPE = /^(decision-[0-9]+|[A-Z]{2}-j[0-9]+-[0-9]+)$/;
-const POLISH_REFUSAL =
-  'a polish residual is not filed (decisions 746, 762): it is noted with no ticket (on a Jira repo review-round.sh defer and file-deferred-issues.sh record it as a polish-noted comment on the PR ticket; ' +
-  'on a local or none repo note it in the PR body), or file it as a plain ticket (jira create without --residual-of) if someone will really work it, ' +
-  'then link it from the PR ticket with `jira link <PR ticket> <plain ticket>` so it can be named as a deferral';
 /** A hardening residual prints its named override into the ticket description. */
 export function appendFuOverride(fields: Record<string, unknown>, override: string | undefined): void {
   if (override === undefined) return;
@@ -228,13 +224,9 @@ export async function planResidual(project: string, o: ResidualOptions): Promise
   } else if (o.fuWhy !== undefined) {
     throw new Error('--fu-why applies only to --fu-class hardening');
   }
-  if (o.fuClass === 'polish') throw new Error(POLISH_REFUSAL);
   if (o.fuClass === 'hardening') {
-    if (o.fuOverride === undefined || !FU_OVERRIDE_SHAPE.test(o.fuOverride)) {
-      throw new Error(
-        'a hardening residual is filed only with a named override (decisions 746, 762): pass --fu-override <judge verdict id of the form XX-jNNNN-N | decision-N>; the id is printed into the ticket and is not verified ' +
-          `against the verdict or decision it names${o.fuOverride === undefined ? '' : `; got "${o.fuOverride}"`}; otherwise note it in the PR body`,
-      );
+    if (o.fuOverride !== undefined && !FU_OVERRIDE_SHAPE.test(o.fuOverride)) {
+      throw new Error(`--fu-override must be a judge verdict id of the form XX-jNNNN-N or decision-N (got "${o.fuOverride}")`);
     }
   } else if (o.fuOverride !== undefined) {
     throw new Error('--fu-override applies only to --fu-class hardening');
@@ -243,7 +235,8 @@ export async function planResidual(project: string, o: ResidualOptions): Promise
   const classLabel = o.class !== undefined ? `class-${labelSlug(o.class)}` : undefined;
   const labels = ['residual', `fu-${o.fuClass}`];
   if (o.gate !== undefined) labels.push(`gate-${o.gate.split(':')[0]}`);
-  if (o.fuClass === 'hardening') labels.push(`fu-why-${o.fuWhy}`, 'fu-override');
+  if (o.fuClass === 'hardening') labels.push(`fu-why-${o.fuWhy}`);
+  if (o.fuOverride !== undefined) labels.push('fu-override');
   if (classLabel) labels.push(classLabel);
   const area = o.area ? `area-${labelSlug(o.area)}` : undefined;
   if (area) labels.push(area);
@@ -1066,9 +1059,9 @@ export function registerCreate(program: Command): void {
       "With --follow-up-of: this ticket holds the parent's remainder (a deferred DoD row): it is labelled remainder, not residual, and with no version of its own follows the parent's version; an INTAKE says the parent cannot close without it",
     )
     .option('--new-reason <why>', 'Why a new ticket is needed although an open one repeats it (same --follow-up-of / --residual-of parent, a close title, or the same topic worded differently in the title and What section): without it the filing is refused and names the open ticket to extend with jira comment')
-    .option('--fu-class <class>', 'Residual class: escape or hardening (needs --fu-override); a residual of a declared project is placed by the door from its priority, and --gate means the current version; the class routes it only for a project no declared release names (docs/release/follow-up-triage.md). polish is refused: it is noted with no ticket. Applies only with --residual-of')
+    .option('--fu-class <class>', 'Residual class: polish, escape or hardening (filing is never limited); a residual of a declared project is placed by the door from its priority, and --gate means the current version; the class routes it only for a project no declared release names (docs/release/follow-up-triage.md). Applies only with --residual-of')
     .option('--fu-why <code>', 'Why a hardening residual is one (' + FU_WHY_CODES.join('|') + '); required with --fu-class hardening')
-    .option('--fu-override <id>', 'The named override a hardening residual needs: a judge verdict id (XX-jNNNN-N) or decision-N; printed into the ticket as an unverified label')
+    .option('--fu-override <id>', 'An optional named override for a hardening residual: a judge verdict id (XX-jNNNN-N) or decision-N; the fu-override label is added and the id is printed into the ticket description, unverified')
     .option('--class <id>', 'Residual class id, stamped as the class-<id> label')
     .option('--area <name>', 'Residual area; an open residual with the same class and area is commented on instead of filing a new one')
     .option('--not-chief-miss', 'Chief session only (HIMMEL_CONSOLE=1): this Bug is not about a miss of the chief\'s own, so it carries no chief-miss label')
