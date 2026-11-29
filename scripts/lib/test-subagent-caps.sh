@@ -46,7 +46,7 @@ sdir="${SUBAGENT_CAPS_ENV[2]#TMPDIR=}"
 check "helper: the session dir exists, mode 700" "$(stat -c %a "$sdir" 2>/dev/null || stat -f %Lp "$sdir" 2>/dev/null)" "700"
 got=$(TMPDIR="$sdir" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[2]}"' _ "$LIB")
 check "helper: a launch line that already set a session dir keeps it" "$got" "TMPDIR=$sdir"
-check "helper: that reuse makes no second session dir" "$(find "$TROOT" -mindepth 1 -maxdepth 1 -name 'session.*' | wc -l | tr -d ' ')" "1"
+check "helper: that reuse makes no second session dir" "$(find "$TMP/troot" -mindepth 1 -maxdepth 1 -name 'session.*' | wc -l | tr -d ' ')" "1"
 got=$(HIMMEL_TMP_ROOT="rel/root" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
 check "helper: an unusable temp root adds no TMPDIR pair" "$got" "$DEPTH $CONC"
 got=$(HIMMEL_TMP_ROOT="/" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")

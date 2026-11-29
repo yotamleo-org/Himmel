@@ -179,7 +179,9 @@ fi
 # --------------------------------------------------------------------------
 echo "== Case 1b: the default lock path is keyed by scan root =="
 sb1b=$(new_sandbox)
-mkdir -p "$sb1b/tmp" "$sb1b/a" "$sb1b/b"
+mkdir -p "$sb1b/tmp" "$sb1b/a" "$sb1b/b" "$sb1b/bin" "$sb1b/home"
+printf '#!/bin/sh\necho "u:x:1:1::%s/home:/bin/sh"\n' "$sb1b" > "$sb1b/bin/getent"
+chmod +x "$sb1b/bin/getent"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sb1b/a/test-pass.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$sb1b/b/test-pass.sh"
 
@@ -188,7 +190,7 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$sb1b/b/test-pass.sh"
 lock_path_for() {
   local s="${1#./}" key
   key=$(printf '%s' "$s" | sed 's#/#__#g' | tr -c 'A-Za-z0-9_-' '-')
-  printf '%s/himmel-shell-suite-%s.lock' "$sb1b/tmp" "$key"
+  printf '%s/home/himmel_tmp/locks/himmel-shell-suite-%s.lock' "$sb1b" "$key"
 }
 
 lock_a=$(lock_path_for "$sb1b/a")
@@ -204,7 +206,7 @@ printf 'pid=%s\nhost=%s\nstarted=%s\nscan=%s\n' \
 #
 # Same scan root as the held lock -> refused, which also proves the runner
 # derived the very path this test computed.
-out1b=$(env -u SUITE_LOCK_DIR TMPDIR="$sb1b/tmp" bash "$RUNNER" "$sb1b/a" 2>&1)
+out1b=$(env -u SUITE_LOCK_DIR PATH="$sb1b/bin:$PATH" TMPDIR="$sb1b/tmp" bash "$RUNNER" "$sb1b/a" 2>&1)
 rc1b=$?
 if [ "$rc1b" -eq 2 ]; then
   pass "derived lock path is used (same scan root -> rc 2)"
@@ -213,7 +215,7 @@ else
 fi
 
 # A DIFFERENT scan root -> different key -> runs now, not queued behind it.
-out1b2=$(env -u SUITE_LOCK_DIR TMPDIR="$sb1b/tmp" bash "$RUNNER" "$sb1b/b" 2>&1)
+out1b2=$(env -u SUITE_LOCK_DIR PATH="$sb1b/bin:$PATH" TMPDIR="$sb1b/tmp" bash "$RUNNER" "$sb1b/b" 2>&1)
 rc1b2=$?
 if [ "$rc1b2" -eq 0 ]; then
   pass "a different scan root takes a different lock (rc 0)"
@@ -230,7 +232,7 @@ fi
 fake1b="$sb1b/root"
 mkdir -p "$fake1b/scripts/ci" "$fake1b/scripts/lib"
 cp "$RUNNER" "$fake1b/scripts/ci/run-shell-tests.sh"
-for lib1b in proc-tree git-test-env runtime-preflight suite-semaphore chokepoint-seam-guard; do
+for lib1b in proc-tree git-test-env runtime-preflight suite-semaphore chokepoint-seam-guard himmel-tmp; do
   cp "$(dirname "$RUNNER")/../lib/$lib1b.sh" "$fake1b/scripts/lib/$lib1b.sh"
 done
 for tree1b in scripts templates marketplace packaging; do
@@ -241,7 +243,7 @@ lock_scripts=$(lock_path_for scripts)
 mkdir -p "$lock_scripts"
 printf 'pid=%s\nhost=%s\nstarted=%s\nscan=scripts\n' \
   "$$" "$(this_host)" "$(date +%s)" > "$lock_scripts/owner"
-out1b3=$(env -u SUITE_LOCK_DIR -u SUITE_TIER_MODE TMPDIR="$sb1b/tmp" bash "$fake1b/scripts/ci/run-shell-tests.sh" --scan-repo-of-script . 2>&1)
+out1b3=$(env -u SUITE_LOCK_DIR -u SUITE_TIER_MODE PATH="$sb1b/bin:$PATH" TMPDIR="$sb1b/tmp" bash "$fake1b/scripts/ci/run-shell-tests.sh" --scan-repo-of-script . 2>&1)
 rc1b3=$?
 if [ "$rc1b3" -eq 2 ]; then
   pass "scan root '.' shares the 'scripts' lock (held scripts lock -> rc 2)"
@@ -251,7 +253,7 @@ fi
 # Control: with the scripts lock released, the same fake-root `.` run proceeds
 # and covers all four trees — so the rc 2 above was the lock, not a broken root.
 rm -rf "$lock_scripts"
-out1b4=$(env -u SUITE_LOCK_DIR -u SUITE_TIER_MODE TMPDIR="$sb1b/tmp" bash "$fake1b/scripts/ci/run-shell-tests.sh" --scan-repo-of-script . 2>&1)
+out1b4=$(env -u SUITE_LOCK_DIR -u SUITE_TIER_MODE PATH="$sb1b/bin:$PATH" TMPDIR="$sb1b/tmp" bash "$fake1b/scripts/ci/run-shell-tests.sh" --scan-repo-of-script . 2>&1)
 rc1b4=$?
 if [ "$rc1b4" -eq 0 ] && [ "$(grep -c '^\[PASS\]' <<< "$out1b4")" -eq 4 ]; then
   pass "scan root '.' free of the lock runs all four trees (4 PASS, rc 0)"
