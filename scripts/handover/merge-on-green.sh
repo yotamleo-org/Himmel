@@ -243,7 +243,8 @@
 #       fetch, the checker blobs or the scratch repo cannot be read, a checker
 #       blob is empty, the checker exits 0 without its fixed
 #       success line (empty or unrelated output), or the fetched
-#       head is not the certified sha. After the main-red gate, before
+#       head is not the certified sha. Run again before the retry of a merge
+#       refused while a required check restarted. After the main-red gate, before
 #       any mutation, on --dry-run too.
 #   24  static re-check: the merge of the live base tip and the certified PR head
 #       (built in a throwaway repo) fails a static check the gate runs (the

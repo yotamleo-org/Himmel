@@ -814,8 +814,6 @@ assert_restart_row pending "11523-restart-still-pending"
 
 : > "$restart_root/sleeps.log"
 MOG_SLEEP_CMD="$restart_root/sleeper.sh" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=2 restart_run 0 "11523-restart-sleeps: the wait sleeps 5 s per poll and 10 s once"
-assert_restart_sleeps 2 5 "11523-restart-sleeps: two 5 s sleeps"
-assert_restart_sleeps 1 10 "11523-restart-sleeps: one 10 s settle pause"
 restart_seq=$(paste -sd, "$restart_root/sleeps.log")
 if [ "$restart_seq" = "5,5,10" ]; then pass; else fail "11523-restart-sleeps: expected exactly the sleeps 5,5,10, got ${restart_seq:-none}"; fi
 
@@ -2026,6 +2024,13 @@ bp_setup() {
     jq --arg v "${MOG_BUMP_SIB:-$BP_BASE_VER}" '.version=$v' "$a/$BP_MAN" > "$a/m.tmp" && mv "$a/m.tmp" "$a/$BP_MAN" || return 1
     [ "${MOG_BUMP_SIB:-$BP_BASE_VER}" = "$BP_BASE_VER" ] || [ "${MOG_BUMP_SIBCUT:-1}" = 0 ] || printf '1.0.1\n' > "$a/VERSION"
     $g -C "$a" add marketplace VERSION && $g -C "$a" commit -qm sibling && $g -C "$a" push -q origin HEAD:main || return 1
+    if [ "${MOG_BUMP_LATE:-0}" = 1 ]; then
+        $g -C "$a" checkout -q -b late "$b0" || return 1
+        printf 'late\n' > "$a/marketplace/plugins/himmel-ops/c.txt"
+        jq --arg v "$BP_V1" '.version=$v' "$a/$BP_MAN" > "$a/m.tmp" && mv "$a/m.tmp" "$a/$BP_MAN" || return 1
+        printf '1.0.1\n' > "$a/VERSION"
+        $g -C "$a" add marketplace VERSION && $g -C "$a" commit -qm late || return 1
+    fi
     return 0
 }
 BP_FILES='[{"filename":"marketplace/plugins/himmel-ops/a.txt"},{"filename":"marketplace/plugins/himmel-ops/.claude-plugin/plugin.json"}]'
@@ -2056,6 +2061,22 @@ no_merge_call "5188-a: no merge call"
 # 5188-b — the cut goes past the sibling's version: merged.
 MOG_BUMP_REL=1 MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V2" \
     bp_run 0 "5188-b: cut goes past the sibling → merged"
+bp_late_dir=$(mktemp -d -t mog-bp-late.XXXXXX) || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+cat > "$bp_late_dir/hook.sh" <<'BPLATE'
+#!/usr/bin/env bash
+cd "$1" || exit 1
+git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null push -q -f origin late:main
+BPLATE
+STUB_PR_TITLE='fix(x): [HIMMEL-1] restart' STUB_ON_CHECKS_CMD="$bp_late_dir/hook.sh" STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 \
+    MOG_BUMP_LATE=1 MOG_BUMP_REL=1 MOG_BUMP_PR="$BP_V1" \
+    bp_run 23 "11523-restart-bump-recheck: a sibling plugin cut landing during the restart wait refuses the retry → exit 23"
+assert_audit_has "11523-restart-bump-recheck: the first gate run passed" "PLUGIN-BUMP ok"
+assert_audit_has "11523-restart-bump-recheck: the retry's gate run refused" "REFUSED reason=plugin-bump"
+assert_audit_lacks "11523-restart-bump-recheck: no retry" "MERGE-RETRY"
+assert_gh_count 1 '^pr merge ' "11523-restart-bump-recheck: one merge call"
+assert_restart_row plugin-bump-refused "11523-restart-bump-recheck"
+assert_status_row "11523-restart-bump-recheck: the pending merge intent is retired" '.event == "merge" and .result == "not-merged" and .stage == "restart-plugin-bump"'
+rm -rf "$bp_late_dir"
 # 5188-c — the PR's own checker is permissive; the base tip's copy decides.
 MOG_BUMP_EVIL=1 MOG_BUMP_REL=1 MOG_BUMP_SIB="$BP_V1" MOG_BUMP_PR="$BP_V1" \
     bp_run 23 "5188-c: a PR-side permissive checker does not decide → exit 23"

@@ -825,9 +825,14 @@ case "$verb" in
         if [ "$json" != "name,bucket,completedAt" ] || [ -z "$jqexpr" ]; then
             echo "gh stub: 'pr checks' needs --json name,bucket,completedAt and --jq (got '$json')" >&2; exit 93
         fi
+        case " $all_args " in *" --repo "*" --repo "*) echo "gh stub: 'pr checks' with a repeated --repo: $all_args" >&2; exit 94 ;; esac
         case " $all_args " in *" pr checks ${STUB_NUM:-77} --repo $nwo "*) ;; *) echo "gh stub: 'pr checks' for the wrong PR or repo: $all_args" >&2; exit 94 ;; esac
         echo "GH_READ_TIMEOUT=${GH_READ_TIMEOUT:-unset} pr-checks" >> "$GH_LOG"
         [ -z "${STUB_LAND_FROM:-}" ] || [ "${STUB_LAND_ON_CHECKS:-0}" != "1" ] || { mkdir -p "$STUB_LAND_TO" && cp -R "$STUB_LAND_FROM"/. "$STUB_LAND_TO"/; } || exit 1
+        if [ -n "${STUB_ON_CHECKS_CMD:-}" ] && [ ! -e "$(dirname "$0")/on-checks.ran" ]; then
+            : > "$(dirname "$0")/on-checks.ran"
+            bash "$STUB_ON_CHECKS_CMD" "$(dirname "$0")/.." >/dev/null 2>&1 || exit 1
+        fi
         n=$(grep -c '^pr checks ' "$GH_LOG" 2>/dev/null || echo 1)
         if [ -n "${STUB_REQ_CHECKS_FAIL_AFTER:-}" ] && [ "${n:-1}" -gt "$STUB_REQ_CHECKS_FAIL_AFTER" ]; then
             echo "gh: checks query failed" >&2; exit 1
