@@ -390,7 +390,7 @@ record never taints them.
 | `guard:block-write-into-main-checkout.sh` | has | gap-ticketed: .codex/hooks.json: add block-write-into-main-checkout.sh to the Bash chain | has |
 | `guard:check-cr-marker-on-pr-create.sh` | has | has | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add check-cr-marker-on-pr-create.sh to the run_command chain |
 | `guard:check-write-hold.sh` | has | gap-ticketed: .codex/hooks.json: add check-write-hold.sh to the Bash chain | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add check-write-hold.sh to the run_command chain |
-| `guard:guard-agent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
+| `guard:guard-agent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the invoke_subagent arm does not refuse a blocked model or a tier override: add that check once every Antigravity model has a tier (the open Antigravity model-tier ticket) |
 | `guard:guard-bus-store.sh` | has | gap-ticketed: .codex/hooks.json: add guard-bus-store.sh to the Bash chain | has |
 | `guard:guard-chief-dispatch.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
 | `guard:guard-chief-foreground.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
@@ -405,7 +405,7 @@ record never taints them.
 | `guard:guard-readiness-tools.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
 | `guard:guard-relay-writes.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
 | `guard:guard-rm-writes.sh` | has | gap-ticketed: .codex/hooks.json: add guard-rm-writes.sh to the Bash chain | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add guard-rm-writes.sh to the run_command chain |
-| `guard:guard-subagent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: the adapter's invoke_subagent arm enforces both rules in its own code, not through this hook: it refuses an empty or inherited Model, and any TypeName but research, because a subagent works in the parent's folder and a writer there breaks one writer per checkout |
+| `guard:guard-subagent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the invoke_subagent arm enforces the named-model rule in its own code, not through this hook (it refuses an empty or inherited Model), and adds a one-writer rule (any TypeName but research is refused); this hook's Haiku-leaf rule is not enforced there: add it with the per-model tier policy (the open Antigravity model-tier ticket) |
 | `guard:guard-t3-thread-tools.sh` | has | has | has |
 | `guard:guard-worker-context-handoff.sh` | has | has | structural: keys on the headed-arm --autocompact ceiling, which an Antigravity T3 thread does not carry |
 | `guard:guard-worker-wakeup.sh` | has | structural: ScheduleWakeup is a Claude tool the other lanes do not have | structural: ScheduleWakeup is a Claude tool; the adapter denies an unlisted tool |
@@ -432,6 +432,10 @@ Reading the gaps:
 - **Antigravity** lacks `block-fork-sync-pr` and `check-cr-marker-on-pr-create`,
   which Claude Code and Codex both carry. The fix is one edit to the `run_command`
   chain in `scripts/hooks/antigravity-hook-adapter.sh`.
+- **Antigravity** also lacks the blocked-model and tier rule of `guard-agent-model` and
+  the Haiku-leaf rule of `guard-subagent-model`: its `invoke_subagent` arm names a model
+  and refuses a non-research subagent in its own code; the open Antigravity model-tier
+  ticket owns the rest.
 - **Both** lack `block-busy-loop`, `block-unresolved-cr-merge`,
   `block-worker-write-fence`, `check-write-hold` and `guard-rm-writes`, which only
   Claude Code wires today.
