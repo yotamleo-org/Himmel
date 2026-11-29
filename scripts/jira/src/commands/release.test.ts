@@ -2575,21 +2575,22 @@ describe('the spec signer: operator spec-signer, operator spec --signer and sign
       expect(sealedPage(lastSpecRow())).toBeNull();
     });
 
-    it('a chief signature: a sealed page queues one document_path line; an edited page queues none and the sender captures the text line; an operator signature queues neither (I16)', async () => {
+    it('a chief signature: a sealed page queues one document_path line and the sender captures a text line saying where the page is; an edited page queues none and its text line names the spec; an operator signature queues no document (I16)', async () => {
       await sealedSign('HIMMEL-9831', ledgerSealed());
       expect(docLines()).toBe(1);
-      expect(sentLines()).toEqual([]);
+      expect(sentLines()).toHaveLength(1);
+      expect(sentLines()[0]).toContain('the page is in your direct chat');
       const q = specFile('V-2-edited.md', 'V-2', 'work');
       writeFileSync(sealed(q), '<!doctype html><title>edited</title>\n');
       await sealedSign('V-2', q);
       expect(docLines()).toBe(1);
-      expect(sentLines()).toHaveLength(1);
-      expect(sentLines()[0]).toContain(`spec ${q} sha256 `);
+      expect(sentLines()).toHaveLength(2);
+      expect(sentLines()[1]).toContain(`spec ${q} sha256 `);
       const o = specFile('K-1-own.md', null, 'work');
       await run(...signArgs('K-1', o), '--signer', 'operator', '--decision', '1202', '--words', OP_K1);
       expect(docLines()).toBe(1);
-      expect(sentLines()).toHaveLength(2);
-      expect(sentLines()[1]).toContain('operator signature recorded');
+      expect(sentLines()).toHaveLength(3);
+      expect(sentLines()[2]).toContain('operator signature recorded');
     });
 
     it('a chief signature with a failing sender and no page: the row is written, the WARN with the resend line is printed, and the command exits 0', async () => {
