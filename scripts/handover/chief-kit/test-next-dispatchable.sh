@@ -6005,6 +6005,8 @@ t43 4321 'Writes: scripts/lib/jc.sh. Suites: scripts/lib/test-jc.sh.'
 t43 4322 'Run scripts/lib/g3-core.sh twice; scripts/lib/g3-other.sh needs no change.'
 t43 4323 $'- scripts/lib/k3.sh:12 -- the registry\n- run scripts/lib/k3.sh'
 t43 4325 'scripts/lib/c13.sh specifies the "aborted - no changes made" check and repeats it.'
+t43 4326 'Follow-up of HIMMEL-1 (the finding is at scripts/lib/c14.sh).'
+t43 4327 'Follow-up of HIMMEL-1 (the code is at scripts/lib/c14b.sh:42).'
 t43 4324 'Writes: scripts/lib/c12-a.sh scripts/lib/c12-b.sh Follow-up of HIMMEL-11798 (PR 6371). Trust path: needs a trust-reviewed GO.'
 M="$WORK/jira-mirror/HIMMEL"
 s43() { NEXT_DISPATCH_GIT_DIR="$S43" NEXT_DISPATCH_MAIN_REF=main NEXT_DISPATCH_MIRROR="$M43" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" "$@" 2>/dev/null; }
@@ -6026,7 +6028,9 @@ lacks "11430 C8c: and no prose path is its file" "$(sc43 4311)" "c8c.sh"
 has "11430 K1: a file a step is headed by is a write, so a later run line does not make it a read" "$(sc43 4312)" "# scope $KP-4312 description: scripts/lib/k1.sh reads=-"
 has "11430 K3: a list item that points at path:line is no headed step, so a run line keeps the path a read" "$(sc43 4323)" "# scope $KP-4323 description: - reads=scripts/lib/k3.sh"
 has "11430 C13: a quoted 'no changes made' is no no-change remark, so the file named beside it stays held" "$(sc43 4325)" "# scope $KP-4325 description: scripts/lib/c13.sh reads=-"
-has "11430 C12:a follow-up cue after the paths of a Writes: value cites only what follows it" "$(sc43 4324)" "# scope $KP-4324 Writes: line: scripts/lib/c12-a.sh,scripts/lib/c12-b.sh reads=-"
+has "11430 C14: a prior-work clause that names a finding stays a write" "$(sc43 4326)" "# scope $KP-4326 description: scripts/lib/c14.sh reads=-"
+has "11430 C14b: a prior-work clause that points at path:line stays a write" "$(sc43 4327)" "# scope $KP-4327 description: scripts/lib/c14b.sh reads=-"
+has "11430 C12: a follow-up cue after the paths of a Writes: value cites only what follows it" "$(sc43 4324)" "# scope $KP-4324 Writes: line: scripts/lib/c12-a.sh,scripts/lib/c12-b.sh reads=-"
 has "11430 J1: a joined Writes: line takes no read-only input as a write" "$(sc43 4313)" "# scope $KP-4313 Writes: line (state repo): - reads=-"
 has "11430 J1b: and a state-repo value with a name in it is a no-write Writes: line" "$(sc43 4314)" "# scope $KP-4314 Writes: line: - reads=-"
 has "11430 J2: a read-only clause after a Writes: path is no write" "$(sc43 4315)" "# scope $KP-4315 Writes: line: scripts/lib/j2-own.sh reads=-"

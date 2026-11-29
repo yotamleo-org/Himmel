@@ -514,18 +514,15 @@ try:
 except Exception as e:
     load_failure('pr_remainder.py unreadable (%s)' % e)
 
-# A clause that only cites a path (prior work, "no change", a trust-list reason) holds nothing. The cue lists are closed:
-# a later ticket extends them with replay evidence.
 CITE_PRIOR_RE = re.compile(r'\bfollow-up (?:of|to)\b|\bsplit from\b|\bsee also\b|\bPR\s*#?\d+\s+(?:carries|carried|ships|shipped|added|landed|merged)\b', re.I)
 CITE_PHRASE_RE = re.compile(r'\bno (?:change|edit)s?(?=\s+(?:expected|needed|required|to|in|is|are|there|here|for)\b|\s*[).;,:]|\s*$)|\bnot (?:be )?(?:changed|edited|touched)\b|\bnot in scope\b|\bout of scope\b|' + CITE_PRIOR_RE.pattern, re.I)
 CITE_LABEL_RE = re.compile(r'^[\s>*]*(?:(?:[-*+]|\d+[.)])[ \t]+)?[\s>*]*(?:read-only(?: inputs?)?|reads|prior art(?:\s*\([^)\n]*\))?|prior work|related|exemplar|out of scope)\s*\**\s*:', re.I)
-CITE_LABEL_HINT_RE = re.compile(r'read-only|\breads\b|prior (?:art|work)|\brelated\b|exemplar', re.I)  # a cheap test before clauses are cut
+CITE_LABEL_HINT_RE = re.compile(r'read-only|\breads\b|prior (?:art|work)|\brelated\b|exemplar', re.I)
 CITE_PRIOR_LABEL_RE = re.compile(r'prior|related|exemplar', re.I)
 TRUST_IN_RE = re.compile(r'\b(?:is|are)\s+(?:(?:listed|named)\s+)?in\s+((?:[\w.+@-]+/)*(?:ci-trust-paths-core\.txt|ci-trust-paths\.txt|core-paths\.txt))(?![\w/-])', re.I)
 CITE_POINTS_AT_CODE_RE = re.compile(r'\bfindings?\b|[\w./-]+\.\w+:\d+')
 
 def clauses(line):
-    # (start, end) of each clause: cut at `;`, or at `.`, `!`, `?` before whitespace or the line end, outside parentheses
     out, start, depth = [], 0, 0
     for n, ch in enumerate(line):
         if ch == '(':
@@ -544,8 +541,6 @@ def mask(text, spans):
     return ''.join(chars)
 
 def cue_spans(clause):
-    # (cue spans, whether one is prior work, where the cite starts): a label or a no-change remark cites the whole clause, a
-    # prior-work phrase outside parentheses only the words from it on, so a path named before it ("Writes: a.sh b.sh Follow-up of X") stays
     spans, prior, cut = [], False, len(clause)
     m = CITE_LABEL_RE.match(clause)
     if m:
@@ -561,8 +556,6 @@ def cue_spans(clause):
     return spans, prior, cut
 
 def cites(text):
-    # text with each cited clause blanked to spaces, every newline and offset kept. An edit or defect word outside the cue,
-    # in the clause or the next one on the same line, keeps the clause: it is then an edit that cites a file
     out = []
     for line in text.splitlines(keepends=True):
         body = line.rstrip('\r\n')
@@ -610,7 +603,6 @@ def bare_name(value):
     return any(not t.startswith('specs/') and (LONG_EXT_RE.search(t) or t in suffix_index()) for t in PATH_TOKEN_RE.findall(value))
 
 def marker_scope(desc, cited):
-    # the scope a Writes:/Files: line gives, or None when no marker line gives one; cited: a marker's text after the marker is read with its cited clauses blanked
     explicit, kinds, nowrite_line, state_line, named_line, writes_hit = [], set(), False, False, False, False
     for line in desc.splitlines():
         kind, value = marker(line) or ('', '')
@@ -635,7 +627,6 @@ def marker_scope(desc, cited):
     return None
 
 def headed_paths(text):
-    # the path each list item opens with (`1. scripts/x.sh: install ...`): that step edits it
     out = set()
     for line in text.splitlines():
         item = _reader.MARK_RE.match(line)
@@ -680,11 +671,10 @@ def scope_of(body):
     marked = marker_scope(desc, True)
     if marked:
         scope = marked
-    elif raw:  # every verdict of the markers sat inside a cite: no scope, and never the prose paths the markers left out
+    elif raw:
         scope = {'files': [], 'src': raw['src'], 'reads': [], 'no_scope': True, 'nowrite': False}
     else:
         scope = prose_scope(desc, True)
-    # the core gate reads the old reading too, so a cite never lifts a ticket out of it
     old = (raw or prose_scope(desc, False))['files']
     scope['core_paths'] = scope['files'] + [f for f in old if f not in scope['files']]
     return scope
