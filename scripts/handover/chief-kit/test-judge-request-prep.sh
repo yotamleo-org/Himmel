@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # selector: tree-scan
-# test-judge-request-prep.sh — judge-request-prep.sh turns a chief-path JUDGE-REQUEST <pr> <head>
-# into one block (the class, the brief path, the Agent input), refuses a moved head or a PR with no
-# request with one reason line, and writes nothing under the judge desk's directory. Every path is a
-# fixture: a fleet manifest and worker doc in a temp bucket, a gh shim on PATH, no network, no launch.
-#
 # Run: bash scripts/handover/chief-kit/test-judge-request-prep.sh
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
