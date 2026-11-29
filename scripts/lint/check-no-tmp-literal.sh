@@ -53,7 +53,7 @@ case $? in
     *) die "grep failed on the changed paths" ;;
 esac
 
-git -c core.quotePath=false diff "$base" "$tip" -U0 --text --no-color --no-ext-diff --diff-filter=ACMRT -- scripts > "$W/diff" || die "git diff failed"
+git -c core.quotePath=false diff "$base" "$tip" --src-prefix=a/ --dst-prefix=b/ -U0 --text --no-color --no-ext-diff --diff-filter=ACMRT -- scripts > "$W/diff" || die "git diff failed"
 
 awk -F'\t' -v allowfile="$allow" -v pathre="$PATH_RE" '
     BEGIN {

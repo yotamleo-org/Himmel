@@ -69,6 +69,15 @@ printf 'echo "refusing rather than using /tmp" >&2\nd=/tmp/new-scratch\n' > "$R/
 check
 if [ "$RC" -eq 1 ] && has "scripts/quiet-run.sh:2: literal tmp path: d=/tmp/new-scratch" && ! has "scripts/quiet-run.sh:1:"; then pass "a new /tmp line in a line-pattern file still fails, the allowed line does not"; else fail "line-pattern file -> rc=$RC: $OUT"; fi
 
+mkrepo
+printf '^scripts/x\\.sh$\tcd /tmp\treason\n' > "$R/scripts/lint-allow.tsv"
+mkdir -p "$R/scripts/lint"; mv "$R/scripts/lint-allow.tsv" "$R/scripts/lint/no-tmp-literal-allow.tsv"
+check; want "an edit to the allow list itself passes" 0
+mkrepo
+git -C "$R" config diff.noprefix true
+printf 'echo "refusing rather than using /tmp" >&2\n' > "$R/scripts/quiet-run.sh"
+check; want "a diff.noprefix setting does not break the path match" 0
+
 echo "== 3. the three paths and the fallback form are refused =="
 mkrepo; printf 'd=/var/tmp/x\n' >> "$R/scripts/old.sh"; check; want "/var/tmp refused" 1
 mkrepo; printf 'd=/dev/shm/x\n' >> "$R/scripts/old.sh"; check; want "/dev/shm refused" 1
