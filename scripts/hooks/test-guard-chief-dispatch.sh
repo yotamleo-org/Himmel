@@ -542,7 +542,7 @@ bd_flags_ok() {
     local allow flag
     allow=$(bd_bullet "$1" "$BD_ALLOW_MARK")
     [ -n "$allow" ] || return 1
-    for flag in '--output' "\`-c\`" '--ext-diff' '--textconv' '--web'; do
+    for flag in "no output-to-file flag (\`--output\`)" "no \`-c\` or \`--config-env\` config override" "no external diff or text-conversion program (\`--ext-diff\`, \`--textconv\`)" "for \`gh\` no \`--web\`"; do
         grepq "$allow" -F -- "$flag" || return 1
     done
 }
@@ -551,7 +551,7 @@ bd_cmds_ok "$BD_REAL"; assert_rc "the real brief-drafter.md names its six read-o
 bd_verbs_ok "$BD_REAL"; assert_rc "the real brief-drafter.md refuses the five write verbs and the allow-list names none" 0 "$?"
 bd_flags_ok "$BD_REAL"; assert_rc "the real brief-drafter.md bars the output, config, external-program and web forms" 0 "$?"
 assert_contains "the real brief-drafter.md keeps the PR-merge ban" 'merge-on-green.sh' "$(bd_bullet "$BD_REAL" "$BD_REFUSE_MARK")"
-assert_contains "the real brief-drafter.md tells a refused dispatch to say so in the reply" 'refused' "$(bd_bullet "$BD_REAL" "$BD_REFUSE_MARK")"
+assert_contains "the real brief-drafter.md tells a refused dispatch to say so in the reply" 'say so in your reply' "$(bd_bullet "$BD_REAL" "$BD_REFUSE_MARK")"
 BD_TOOLS=$(awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit } fm && /^tools:/' "$BD_REAL")
 [ "$BD_TOOLS" = 'tools: Read, Write, Edit, Bash, WebFetch, WebSearch' ]; assert_rc "the real brief-drafter.md keeps its one tools: line exactly pinned" 0 "$?"
 

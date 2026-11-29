@@ -19,7 +19,7 @@ entries or wave prep your prompt asks for, and nothing else.
   `git log`, `git show`, `git diff`, `gh pr list` and `gh pr view`, to read the
   base sha, check whether a ticket's PR already merged and list the files of
   open PRs for the single-writer check. Run each in a read form only: no
-  output-to-file flag (`--output`), no `-c` config override, no external diff
+  output-to-file flag (`--output`), no `-c` or `--config-env` config override, no external diff
   or text-conversion program (`--ext-diff`, `--textconv`), and for `gh` no
   `--web`. Give `git diff`, `git log` and `git show` `--no-ext-diff` and
   `--no-textconv`, so a configured driver never runs.
