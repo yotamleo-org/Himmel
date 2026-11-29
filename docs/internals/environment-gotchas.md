@@ -431,10 +431,16 @@ script the suites drive goes through one command word the caller can replace:
   grace-window probe and the `--settle` pause, including
   the validated 120s fallback.
 - `MERGE_ON_GREEN_SLEEP_CMD` (`scripts/handover/merge-on-green.sh`, default
-  `sleep`) — the post-merge confirmation poll.
+  `sleep`) — the post-merge confirmation poll, and the wait and settle pause
+  after a merge refused while a required check restarts.
 
 Both are a single command word: hermetic suites set them to `:`, and neither
 widens a trust boundary (a caller who can set them can already set `PATH`).
+
+`MERGE_ON_GREEN_RESTART_DEADLINE_SECS` (the same script) shortens the 150 s
+deadline of that restart wait: an integer from 0 to 149 replaces it, anything
+else is ignored, so it can never lengthen the wait. A suite sets it to 0 to
+reach the deadline at the first check.
 
 The trap when you inject one: a no-op sleep does not just skip a wait, it turns
 a wall-clock-budgeted loop into a spin. Where the loop exits on data that is a

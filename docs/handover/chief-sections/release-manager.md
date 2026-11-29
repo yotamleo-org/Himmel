@@ -11,11 +11,11 @@ release is declared (`jira release state <R>` prints a status other than
   prints `REQ <id>`; a duplicate of an open request returns the open one. Then
   `jira release rm-run <R>` rules every pending request and exits. It takes
   the lease, finishes any older ruling, claims, rules each request by the door's
-  fixed rules with no model call (the model judge is parked: only
-  `HIMMEL_RM_JUDGE=model` reaches it, and nothing sets that by default), applies
+  fixed rules, applies
   each request through the engine, releases the lease, and prints
   one line per request, then `RM-RUN <R> summary: N refused` when any request
-  was refused. An empty queue prints `RM-RUN <R>: nothing pending`
+  was refused. The release manager makes no model call: the model judge is
+  removed and the door places every request. An empty queue prints `RM-RUN <R>: nothing pending`
   and writes nothing. The release manager keeps STATUS, BURN-DOWN and READY.
 - **A request needs no words from you.** An INTAKE or REVERSION files for every
   filer with no `--decision`, an `operator-directed` or High ticket included, and
@@ -73,7 +73,12 @@ release is declared (`jira release state <R>` prints a status other than
   chief placement (`WAKE chief-placed <KEY> <reason>`) and once per new ask apart
   (`WAKE ask-apart <KEY> <version> parent <P> <parent version>`); a priority entry wakes
   nothing and waits for your next tick. What each list asks of you: for a priority entry,
-  check the ground fits the ticket and relay it to the operator only when it does not; for
+  check the ground fits the ticket and relay it to the operator only when it does not (a `door:mild` entry
+  stays in the backlog unless the promise needs it: check it is truly below High, a High ticket goes to
+  current, and a ticket below High that the promise still needs goes to the next version only when you
+  place it with a written reason, `request --chief-reason`; the operator, 2026-11-28: "backlog unleess it
+  is needed and than 1. is it relly below high, if yes and still needed than next versison otherwise its
+  a nice to have/residual"); for
   a chief placement, tell the operator the key and your reason; for an ask apart, tell the
   operator the ask and its version, the parent and its version, and the two choices: move
   the parent with `jira release operator decision`, or leave the parts split. Check or relay

@@ -124,7 +124,7 @@ ROLES = [
         "title": "The release manager",
         "claims": ["docs/handover/rm-preface.md"],
         "job": s("docs/handover/rm-preface.md", "Your job: you rule every placement"),
-        "tier": r("scripts/jira/src/commands/release.ts", r"'--model', '([a-z0-9-]+)'"),
+        "tier": s("docs/handover/chief-sections/release-manager.md", "The release manager makes no model call"),
         "may": [s("docs/handover/chief-sections/release-manager.md", "STATUS, BURN-DOWN and READY")],
         "never": [s("docs/handover/rm-preface.md", "You do not implement, open or push a PR")],
         "runs": [s("docs/handover/chief-sections/release-manager.md", "No release-manager session waits between batches")],

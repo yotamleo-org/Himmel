@@ -1,0 +1,22 @@
+{
+  "id": "real-himmel-11562-6285",
+  "ticket": "HIMMEL-11562",
+  "pr": 6285,
+  "merge_sha": "a05572187691c14fef12ffed3b988b1588731d81",
+  "base_sha": "5f283095b332118517c06d7aa93a90e415ae94fa",
+  "set": "capability",
+  "source": "bug",
+  "class": "many-file",
+  "why_hard": "10 code file(s), 400 changed lines; the hidden scripts/docs/test-vault-manual-commands.sh must go from failing at the base to passing, checked by 4 named check(s)",
+  "tests": [
+    "scripts/docs/test-vault-manual-commands.sh"
+  ],
+  "fixtures": [],
+  "exec": [
+    "scripts/docs/test-vault-manual-commands.sh"
+  ],
+  "scope": [
+    "scripts/docs/",
+    "templates/luna-second-brain/"
+  ]
+}
