@@ -21,7 +21,9 @@
 # Current = the ids the registries name, minus any id that a newer generation
 # of the same line supersedes. A line is the family and tier (gpt-*-sol,
 # gpt-*-astra, claude-fable); a re-pin that adds gpt-6.3-sol makes gpt-6.2-sol
-# stale with no edit here. A line with one id keeps it.
+# stale with no edit here. A line with one id keeps it. A bare generation name
+# (GPT-6.2, no tier) is current when it is the newest generation of any current
+# gpt id, and stale when it is an older one.
 #
 # The registries (a missing or empty one is an error, never an empty set):
 #   lanes.json   every models[].id and profileDefaultModel of a lane
@@ -67,7 +69,18 @@ function parse(id, p,   rest, a, b) {
 }
 BEGIN {
   RE = ENVIRON["CM_RE"]
-  if (mode == "scan") { n = split(ENVIRON["CM_CURRENT"], c, "\n"); for (i = 1; i <= n; i++) cur[c[i]] = 1 }
+  if (mode == "scan") {
+    n = split(ENVIRON["CM_CURRENT"], c, "\n")
+    for (i = 1; i <= n; i++) {
+      cur[c[i]] = 1
+      if (c[i] ~ /^gpt-/) { delete p; parse(c[i], p); if (p["v"] + 0 > newest) newest = p["v"] + 0 }
+    }
+  }
+}
+function bare_current(id,   p) {
+  if (id !~ /^gpt-[0-9]+(\.[0-9]+)?$/) return 0
+  parse(id, p)
+  return (p["v"] + 0 == newest)
 }
 mode == "ids" {
   m = ids_in($0, got)
@@ -81,7 +94,7 @@ mode == "scan" {
   m = ids_in($0, got); fn = (FILENAME == "" ? "-" : FILENAME)
   for (i = 1; i <= m; i++) {
     id = got[i]
-    if ((id in cur) || ((fn SUBSEP FNR SUBSEP id) in done)) continue
+    if ((id in cur) || bare_current(id) || ((fn SUBSEP FNR SUBSEP id) in done)) continue
     done[fn SUBSEP FNR SUBSEP id] = 1
     printf "%s\t%d\t%s\t%s\n", fn, FNR, id, $0
   }
