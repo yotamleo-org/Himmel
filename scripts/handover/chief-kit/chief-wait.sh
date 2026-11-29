@@ -1540,7 +1540,7 @@ worker_holds_worktree() {
     for p in "${CHIEF_WAIT_PROC:-/proc}"/[0-9]*; do
         if ! cwd="$(readlink "$p/cwd" 2>/dev/null)"; then  # swallow-ok: a proc entry that exited or is not ours is skipped
             if [ -O "$p" ] && [ -e "$p" ]; then
-                case "$(sed -n 's/^State:[[:space:]]*\(.\).*/\1/p' "$p/status" 2>/dev/null)" in Z|X) ;; *) blind=1 ;; esac  # swallow-ok: a state that cannot be read leaves liveness undecided
+                case "$(sed -n -e 's/^State:[[:space:]]*\(.\).*/\1/p' -e 's/^Threads:[[:space:]]*\([0-9]*\).*/T\1/p' "$p/status" 2>/dev/null | tr '\n' ' ')" in 'Z T1 '|'X T1 ') ;; *) blind=1 ;; esac  # swallow-ok: a state that cannot be read leaves liveness undecided
             fi
             continue
         fi

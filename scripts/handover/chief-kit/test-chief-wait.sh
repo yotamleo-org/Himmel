@@ -694,9 +694,9 @@ den_case() {
     mkdir -p "$dir/proc/1"; ln -s /srv/elsewhere "$dir/proc/1/cwd"
     if [ -n "${DEN_LIVE:-}" ]; then mkdir -p "$dir/proc/2"; ln -s "$dir/worktrees/$label/sub" "$dir/proc/2/cwd"; fi
     [ "${DEN_PROC:-}" != empty ] || rm -rf "$dir/proc/1"
-    [ -z "${DEN_BLIND:-}" ] || { mkdir -p "$dir/proc/3"; printf 'Name:\tclaude\nState:\tS (sleeping)\n' > "$dir/proc/3/status"; }
+    [ -z "${DEN_BLIND:-}" ] || { mkdir -p "$dir/proc/3"; printf 'Name:\tclaude\nState:\tS (sleeping)\nThreads:\t1\n' > "$dir/proc/3/status"; }
     [ -z "${DEN_NOSTATUS:-}" ] || rm -f "$dir/proc/3/status"
-    [ -z "${DEN_ZOMBIE:-}" ] || { mkdir -p "$dir/proc/4"; printf 'Name:\tclaude\nState:\tZ (zombie)\n' > "$dir/proc/4/status"; }
+    [ -z "${DEN_ZOMBIE:-}" ] || { mkdir -p "$dir/proc/4"; printf 'Name:\tclaude\nState:\tZ (zombie)\nThreads:\t%s\n' "$DEN_ZOMBIE" > "$dir/proc/4/status"; }
     printf '# chief\n\n## Results\n' > "$dir/chief.md"
     printf '# worker\n\n## Results\n' > "$dir/w/PROJ-9503-N1-a.md"
     if [ "$dm" = none ]; then touch -d "@$((P - 3600))" "$dir/w/PROJ-9503-N1-a.md"; else touch -d "@$((P + dm))" "$dir/w/PROJ-9503-N1-a.md"; fi  # gnu-ok: Linux-only kit
@@ -808,6 +808,8 @@ DEN_BLIND=1 DEN_NOSTATUS=1 den_case dn13s fix+himmel-9503-a none none 3660
 check "(11765) control: a process of ours whose state cannot be read leaves liveness undecided, so the park wakes the chief" "WAKE denial-stuck fix+himmel-9503-a PAUSE-RISK:" "$(den_wake dn13s):$(den_acked_by dn13s fix+himmel-9503-a)"
 DEN_ZOMBIE=1 den_case dn13z fix+himmel-9503-a none none 3660
 check "(11765) a zombie of ours has no cwd and holds nothing: the dead park is still retired, no wake, no page" "0::waiter-no-session" "$(pk_n):$(den_wake dn13z):$(den_acked_by dn13z fix+himmel-9503-a)"
+DEN_ZOMBIE=3 den_case dn13t fix+himmel-9503-a none none 3660
+check "(11765) control: a zombie leader whose other threads still run leaves liveness undecided, so the park wakes the chief" "WAKE denial-stuck fix+himmel-9503-a PAUSE-RISK:" "$(den_wake dn13t):$(den_acked_by dn13t fix+himmel-9503-a)"
 den_case dn13y fix+himmel-9503-a none none 600
 check "(11765) a 10-minute park whose session is gone is left alone until the 30-minute bound: not retired" "" "$(den_acked_by dn13y fix+himmel-9503-a)"
 
