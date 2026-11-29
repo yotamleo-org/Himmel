@@ -46,9 +46,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 
 const USAGE = 'usage: board.mjs --doc <chief doc> [--workers "<worker doc> ..."] [--repo <dir>] [--json <file>] [--changed]';
 const rawArgs = process.argv.slice(2);
-// --changed (Ask 1) is the one step that both writes the board
-// and says whether it moved: a boolean flag, pulled out before the
-// --opt pairs below so it never consumes the next pair's value.
 const changedFlag = rawArgs.includes('--changed');
 const args = rawArgs.filter((a) => a !== '--changed');
 if (args.includes('--out') || args.includes('--view')) {
@@ -751,14 +748,11 @@ const boardMirrorDir = () => {
             .map(([version, n]) => ({ version: redact(version), slots: n, over: n > CR_SOFT_CAP }));
     } catch { /* no readable mirror: residual fields stay n/a */ }
 })();
-// Versions past the soft cap, folded into --changed so a cap over-run moves the board as a CI
-// or fleet move does; not part of board-fp.
 const capSig = (trend.cr_loop.versions || []).filter((v) => v.over).map((v) => `${v.version}=${v.slots}`).join(',');
 
 // ICE-parked follow-ups: HIMMEL keys cited as follow-ups in the last 14 days of comments
 // that now live in the icebox, from ice-followups.sh over the Jira mirror (BOARD_MIRROR is
-// the seam; local files only, no network). count is null for an unreadable mirror and 0 for
-// none; never fatal; not part of the fingerprint.
+// the seam; local files only, no network).
 trend.ice_followups = { count: null, keys: [] };
 (() => {
     try {
@@ -773,8 +767,7 @@ trend.ice_followups = { count: null, keys: [] };
 
 // Classes overdue for escalation: the PROPOSE lines of `known-findings.sh --ladder`, read
 // as printed -- the ladder is never recomputed here. A `retire` proposal is not an escalation
-// and is left out. BOARD_KNOWN_FINDINGS overrides the script (test seam). An unreadable
-// ladder leaves the list empty; never fatal; not part of the fingerprint.
+// and is left out. BOARD_KNOWN_FINDINGS overrides the script (test seam).
 const KNOWN_FINDINGS_BIN = process.env.BOARD_KNOWN_FINDINGS || join(HERE, '..', '..', 'cr', 'known-findings.sh');
 trend.overdue_classes = [];
 (() => {

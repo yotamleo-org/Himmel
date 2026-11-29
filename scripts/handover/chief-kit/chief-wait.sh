@@ -1227,9 +1227,6 @@ key_field() {
     printf '%s\n' "$2" | tr '|' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
 
-# drop_class_ok: <changed csv> <new key> — a class: field's move TO ok (tracker, vault, cloud) is
-# never itself a wake (only a move to STALE/MISSING is); strip it from a changed=
-# list so a combined change still names its other real fields.
 drop_class_ok() {
     local extract targets value
     printf '%s\n' "$1" | tr ',' '\n' | while IFS= read -r f; do

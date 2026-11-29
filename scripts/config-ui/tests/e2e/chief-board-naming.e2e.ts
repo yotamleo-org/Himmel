@@ -1,4 +1,3 @@
-// Needs agui-web/dist (`cd scripts/config-ui/agui-web && bun install && bun run build`); skipped, loudly, when absent.
 import { test, expect } from "@playwright/test";
 import { aguiBuilt, bootAgui, type AguiHarness } from "./agui-fixtures";
 import { FLEET } from "../agui-fleet-fixture";
