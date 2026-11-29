@@ -9976,6 +9976,21 @@ test("HIMMEL-11870 a retry of an owed ask after the needs-you group changed stay
   });
 });
 
+test("HIMMEL-11870 an owed ask whose first attempt queued nothing follows the group set at its retry", async () => {
+  let r = "";
+  await kindGroups({ conf: KG_BOTH }, async (first) => {
+    r = first; mkdirSync(join(r, "consoles")); writeFileSync(join(r, "consoles", "owed-requests"), "not a directory");
+    await expect(askOnce(r)).rejects.toThrow();
+    rmSync(join(r, "consoles", "owed-requests"));
+  });
+  await kindGroups({ conf: `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\nTELEGRAM_STATUS_CHAT_ID=-1009999\n` }, async () => {
+    const res = await askOnce(r);
+    expect(res.owedChat).toBe(-1009999);
+    expect(chatRows(r, "group_-1009999")).toHaveLength(1);
+    expect(chatRows(r, `group_${KG_STATUS}`)).toHaveLength(0);
+  });
+});
+
 test("HIMMEL-11870 a retry of an owed ask whose title gained a salus marker stays in the chat it was queued to and queues nothing twice", async () => {
   const mirror = mkdtempSync(join(tmpdir(), "kg-mirror-")); mkdirSync(join(mirror, "HIMMEL"));
   const ask = "Needs you: approve HIMMEL-9991. Blocks: the cut.";

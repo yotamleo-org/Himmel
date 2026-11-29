@@ -2650,7 +2650,11 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     let parts = splitParts(sent);
     if (owed) {
       const base = await owedBase();
-      parts = await queueOwedRequest(root, owedTo, o.consoleName!, base, text, parts, o.receiptOnly ?? false, owedTo !== chatId ? { chat: chatId, group: resolveKind(table, kind)?.group ?? "routed" } : undefined);
+      try { parts = await queueOwedRequest(root, owedTo, o.consoleName!, base, text, parts, o.receiptOnly ?? false, owedTo !== chatId ? { chat: chatId, group: resolveKind(table, kind)?.group ?? "routed" } : undefined); }
+      catch (e) {
+        if (!await queuedAt(owedTo)) await rm(join(root, "consoles", "owed-routes", sha256(Buffer.from(o.owedIdentity!)) + ".json"), { force: true });
+        throw e;
+      }
       requests.push(...parts.map((_, i) => `${base}-${i}`));
       if (owedTo !== chatId) { askGroup = owedTo; groupDest = `group:${resolveKind(table, kind)?.group}`; }
     }
