@@ -1339,6 +1339,19 @@ CR_LEDGER="$SC" bash "$LA" score --head "$SC_HEAD" --model codex --critical x --
 check "score with a non-integer count is refused (rc 2)" "$?" "2"
 check "refused score writes nothing" "$(grep -c '"kind":"score"' "$SC")" "2"
 
+CR_LEDGER="$SC" bash "$LA" score --branch b --head "$SC_HEAD" --model codex --effort high --critical 0 --important 0 --suggestions 0 --raw-path /r/c.raw
+check "score --effort exits 0" "$?" "0"
+check "score --effort is recorded on the row" "$(L="$SC" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).filter(r=>r.kind==="score").pop();console.log(o.effort)')" "high"
+check "score without --effort has no effort field" "$(L="$SC" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).filter(r=>r.kind==="score")[0];console.log("effort" in o)')" "false"
+CR_LEDGER="$SC" bash "$LA" score --branch b --head "$SC_HEAD" --model codex --effort turbo --critical 0 --important 0 --suggestions 0 --raw-path /r/d.raw 2>/dev/null
+check "score with an unknown --effort is refused (rc 2)" "$?" "2"
+check "refused --effort writes nothing" "$(grep -c '"kind":"score"' "$SC")" "3"
+AE="$tmp/avail-effort.jsonl"
+CR_LEDGER="$AE" bash "$LA" avail --branch b --head EH1 --model codex --effort high --status ok
+check "avail --effort is recorded on the row" "$(L="$AE" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).find(r=>r.kind==="avail");console.log(o.effort)')" "high"
+CR_LEDGER="$AE" bash "$LA" avail --branch b --head EH2 --model codex --status ok
+check "avail without --effort has no effort field" "$(L="$AE" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).find(r=>r.kind==="avail"&&r.head==="EH2");console.log("effort" in o)')" "false"
+
 # ── the JS program must reach node on stdin, never as argv ──────
 # The writer's ~37 KB program used to be `node -e '<program>'`: on Windows a
 # command line is capped at 32,767 chars, so every ledger write died with

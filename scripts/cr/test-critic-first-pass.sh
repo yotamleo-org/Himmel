@@ -1053,4 +1053,57 @@ rm -f "$L10_COUNT"
 printf '%s' "$DIFF" | HIMMEL_API_LANE=on CFP_CLAUDE_API_LAUNCHER="$tmp/l1.sh" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api >/dev/null 2>&1 || true
 check "H10993 control: rc 1 with empty output is still retried 3 times" "$(grep -c run "$L10_COUNT")" "3"
 
+cat > "$tmp/py_eff.sh" <<PYEFF
+#!/usr/bin/env bash
+printf '%s' "\${HERMES_ONESHOT_REASONING:-<none>}" > "$tmp/eff.cap"
+exec python3 "$tmp/stub_reg.py"
+PYEFF
+chmod +x "$tmp/py_eff.sh"
+EFF_REG="$tmp/eff-critics.json"
+printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","effort":"high","mode":"hard"},{"slug":"noeff","model":"p/noeff","provider":"openai-codex","mode":"hard"},{"slug":"badeff","model":"p/badeff","provider":"openai-codex","effort":"turbo","mode":"hard"}]}' > "$EFF_REG"
+NOEFF_SHIPPED="$tmp/noeff-shipped.json"
+printf '%s' '{"panel":[{"slug":"noeff","model":"p/noeff","provider":"openai-codex","mode":"hard"},{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"hard"}]}' > "$NOEFF_SHIPPED"
+EFF_LEDGER="$tmp/eff-ledger.jsonl"
+eff_score() { L="$EFF_LEDGER" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).filter(r=>r.kind==="score").pop();console.log(o?("effort" in o?o.effort:"absent"):"norow")' 2>/dev/null; }
+
+rm -f "$tmp/eff.cap" "$EFF_LEDGER"
+eff_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" CR_LEDGER="$EFF_LEDGER" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1 || eff_rc=$?
+check "hermes path: the row's effort reaches hermes" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
+check "hermes path: the run still completes" "$eff_rc" "0"
+check "score row records the effort that ran" "$(eff_score)" "high"
+
+rm -f "$tmp/eff.cap"
+noeff_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$NOEFF_SHIPPED" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model p/noeff --slug noeff --provider openai-codex >/dev/null 2>"$tmp/noeff.err" || noeff_rc=$?
+check "a row with no effort fails closed (rc 2)" "$noeff_rc" "2"
+check "a row with no effort never reaches hermes" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
+check "the refusal names the row and the field" "$(grepq "$(cat "$tmp/noeff.err")" -F "'noeff'" && grepq "$(cat "$tmp/noeff.err")" -F 'effort' && echo yes || echo no)" "yes"
+
+rm -f "$tmp/eff.cap"
+badeff_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$NOEFF_SHIPPED" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model p/badeff --slug badeff --provider openai-codex >/dev/null 2>&1 || badeff_rc=$?
+check "a row whose effort is not a level fails closed (rc 2)" "$badeff_rc" "2"
+
+rm -f "$tmp/eff.cap"
+printf '%s' "$DIFF" | CRITICS_JSON="$NOEFF_SHIPPED" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1
+check "a merged row without effort falls to the shipped registry's effort" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
+
+rm -f "$tmp/eff.cap" "$EFF_LEDGER"
+printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" CR_LEDGER="$EFF_LEDGER" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model who/knows --slug whoknows --provider openai-codex >/dev/null 2>&1
+check "an unregistered model passes no effort" "$(cat "$tmp/eff.cap" 2>/dev/null)" "<none>"
+check "an unregistered model's score row has no effort" "$(eff_score)" "absent"
+
+lint_out="$(REG_FILE="$HERE/critics.json" node -e '
+  const j = JSON.parse(require("fs").readFileSync(process.env.REG_FILE, "utf8"));
+  const levels = ["none","minimal","low","medium","high","xhigh","max","ultra"];
+  const bad = [];
+  for (const r of j.panel || []) {
+    if (r.provider === "github-app") continue;
+    if (!r.model) bad.push((r.slug || "?") + ": no model");
+    if (!levels.includes(r.effort)) bad.push((r.slug || "?") + ": no valid effort");
+  }
+  const f = j.claude_floor;
+  if (f && (!f.model || !levels.includes(f.effort))) bad.push("claude_floor: model or effort missing");
+  process.stdout.write(bad.join("; "));')"
+check "critics.json: every dispatched row names a model and an effort level" "$lint_out" ""
+check "critics.json: the codex row runs at gpt-6.2-sol high" "$(REG_FILE="$HERE/critics.json" node -e 'const r=JSON.parse(require("fs").readFileSync(process.env.REG_FILE,"utf8")).panel.find(x=>x.slug==="codex");process.stdout.write(r.model+" "+r.effort)')" "gpt-6.2-sol high"
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

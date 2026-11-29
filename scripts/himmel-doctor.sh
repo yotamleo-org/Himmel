@@ -6707,6 +6707,53 @@ check_c120_build_unsigned() {
         "read each ticket's sign claim, then get the design signed (SIGN-REQUEST to the live signing chief, else the main chief) or move the ticket back to phase:design"
 }
 
+check_c121_reviewer_effort() {
+    command -v jq >/dev/null 2>&1 || { emit INFO C121-reviewer-effort "jq not on PATH -- reviewer effort not checked"; return 0; }
+    local reg ledger common rows slug effort last bad="" good="" row
+    if [ -n "${HIMMEL_DOCTOR_CRITICS_JSON:-}" ]; then
+        reg="$(cat "$HIMMEL_DOCTOR_CRITICS_JSON" 2>/dev/null)" || reg=""  # swallow-ok: an unreadable registry reads as no registry below
+    else
+        reg="$( . "$SELF_DIR/lib/critics-config.sh" 2>/dev/null && critics_config_resolve "$REPO_ROOT/scripts/cr" 2>/dev/null )" || reg=""  # swallow-ok: falls back to the shipped file below
+        [ -n "$reg" ] || reg="$(cat "$REPO_ROOT/scripts/cr/critics.json" 2>/dev/null)" || reg=""  # swallow-ok: an unreadable registry reads as no registry below
+    fi
+    rows="$(printf '%s' "$reg" | jq -r '.panel[]? | select(type == "object" and ((.drop // false) | not) and ((.model // "") != "") and ((.provider // "") | test("^(github-app|claude|api$|subscription$)") | not)) | [.slug, (.effort // "")] | @tsv' 2>/dev/null)" || rows=""
+    if [ -z "$rows" ]; then
+        emit INFO C121-reviewer-effort "no dispatched reviewer row could be read from the registry -- reviewer effort not checked"
+        return 0
+    fi
+    ledger="${HIMMEL_DOCTOR_CR_LEDGER:-}"
+    if [ -z "$ledger" ]; then
+        common="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common=""
+        [ -z "$common" ] || ledger="$common/cr-critic-scores.jsonl"
+    fi
+    while IFS=$'\t' read -r slug effort; do
+        [ -n "$slug" ] || continue
+        case "$effort" in
+            none|minimal|low|medium|high|xhigh|max|ultra) ;;
+            *) bad="${bad:+$bad; }reviewer row '$slug' has no effort level in the registry (found '${effort:-nothing}')"; continue ;;
+        esac
+        last=""
+        if [ -n "$ledger" ] && [ -f "$ledger" ]; then
+            last="$(jq -Rr --arg s "$slug" 'fromjson? | select(type == "object" and .kind == "score" and .model == $s and has("effort")) | .effort' "$ledger" 2>/dev/null | tail -n 1)" || last=""
+        fi
+        if [ -z "$last" ]; then
+            good="${good:+$good, }$slug $effort (no run has recorded an effort yet)"
+        elif [ "$last" != "$effort" ]; then
+            bad="${bad:+$bad; }reviewer row '$slug' says effort $effort but its last recorded run used $last"
+        else
+            good="${good:+$good, }$slug $effort (last run matches)"
+        fi
+    done <<EOF
+$rows
+EOF
+    if [ -n "$bad" ]; then
+        emit WARN C121-reviewer-effort "$bad" \
+            "set the row's effort in scripts/cr/critics.json (or the critics.local.json overlay) to the level the panel should run at; a mismatch with the last run means a run used another path, so re-run the panel and read the new score row"
+        return 0
+    fi
+    emit OK C121-reviewer-effort "every dispatched reviewer row names an effort: $good"
+}
+
 # --- check dispatch: --only selector + bounded parallel heavy checks ---
 # Profile (OVERLORD8, 2026-10-14, full cold run 189 s): C42 67 s, C23 60 s, C40 27 s,
 # C7 19 s; the other ~60 checks 8 s together. C42/C23 delegate to scripts that fork
@@ -6886,6 +6933,7 @@ run_check C117 check_c117_telegram_old_keys
 run_check C118 check_c118_sudo_chat
 run_check C119 check_c119_unsigned_ready
 run_check C120 check_c120_build_unsigned
+run_check C121 check_c121_reviewer_effort
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"
