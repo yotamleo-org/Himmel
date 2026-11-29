@@ -23,7 +23,8 @@
 # gpt-*-astra, claude-fable); a re-pin that adds gpt-6.3-sol makes gpt-6.2-sol
 # stale with no edit here. A line with one id keeps it. A bare generation name
 # (GPT-6.2, no tier) is current when it is the newest generation of any current
-# gpt id, and stale when it is an older one.
+# gpt id, and stale when it is an older one, also when a registry names it. The
+# rule needs a minor version: a bare "GPT-6" is not matched at all.
 #
 # The registries (a missing or empty one is an error, never an empty set):
 #   lanes.json   every models[].id and profileDefaultModel of a lane
@@ -100,7 +101,14 @@ mode == "scan" {
   }
 }
 END {
-  if (mode == "ids") for (id in seen) if (ver[id] == best[key[id]]) print id
+  if (mode == "ids") {
+    for (id in seen) if (id ~ /^gpt-/ && ver[id] > newest) newest = ver[id]
+    for (id in seen) {
+      if (ver[id] != best[key[id]]) continue
+      if (id ~ /^gpt-[0-9]+(\.[0-9]+)?$/ && ver[id] != newest) continue
+      print id
+    }
+  }
 }'
 
 current_models_family_regex() {

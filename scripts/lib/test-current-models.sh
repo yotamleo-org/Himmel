@@ -72,6 +72,12 @@ has "a superseded generation's bare name is stale" "$out" "$page	2	gpt-6.1"
 has "a bare id on one line is judged per id" "$out" "$page	3	gpt-6.1"
 lacks "the newest bare id on the same line is current" "$out" "$page	3	gpt-6.2"
 
+printf 'gpt-6.1\t2\t10\n' >> "$tmp/prices.tsv"
+lacks "a registry row for a bare older generation is not current" "$(current_models_ids)" "gpt-6.1
+"
+out="$(current_models_stale "$page")"
+has "a bare older generation named by a registry is still stale" "$out" "$page	2	gpt-6.1"
+
 echo "== a re-pinned registry makes the old id stale with no regex edit"
 printf 'critic on gpt-6.2-sol\ncritic on gpt-6.3-sol\n' > "$page"
 out="$(current_models_stale "$page")"
