@@ -1172,7 +1172,7 @@ gb_n="$(wc -c < "$gb_ledger" | tr -d ' ')"
 gb_fp="$(gb_sha "$gb_ledger")"
 gb_rr start --branch gb-keys --head "${gb_h[1]}"
 gb_id1="$(sed -n 's/^id //p' "$gb_rounds/gb-keys.start.bak" 2>/dev/null)"
-if printf '%s' "$gb_id1" | grep -Eq '^[0-9a-f]{32}$'; then pass "H.snapshot-keys: the snapshot has a 32-hex id"; else fail "H.snapshot-keys: no 32-hex id line (got '$gb_id1')"; fi
+if [[ "$gb_id1" =~ ^[0-9a-f]{32}$ ]]; then pass "H.snapshot-keys: the snapshot has a 32-hex id"; else fail "H.snapshot-keys: no 32-hex id line (got '$gb_id1')"; fi
 assert_eq "$(sed -n 's/^ledger //p' "$gb_rounds/gb-keys.start.bak" 2>/dev/null)" "$gb_n $gb_fp" "H.snapshot-keys: the ledger key is the byte length and the whole-prefix sha256"
 
 gb_t1="$(sed -n 's/^time //p' "$gb_rounds/gb-keys.start.bak" 2>/dev/null)"
