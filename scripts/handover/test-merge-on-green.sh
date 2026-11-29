@@ -18,7 +18,7 @@ KP=HIMMEL
 # retained; this is the startup defense-in-depth + the CR_MERGE_GATE_OK scrub
 # for the day a sourced lib reads it.)
 unset ARMAUTOMERGE CR_MERGE_GATE_OK
-unset STUB_LAND_FROM STUB_LAND_TO MOG_NOGO MOG_NOGO_LATE nogo_scope
+unset STUB_LAND_FROM STUB_LAND_TO STUB_LAND_ON_CHECKS MOG_NOGO MOG_NOGO_LATE nogo_scope
 # A chief-spawned worker's shell carries HIMMEL_CONSOLE_LEG=1, which
 # arms the chief-GO gate — ambient, it would refuse every merge case below.
 # Its own line: RC-2 below mutates the line above by exact match.
@@ -3825,13 +3825,15 @@ MOG_NOGO_LATE=1 MOG_NOGO="K,MAYBE,2026-11-02T00:00:00Z" mog_nogo_run 17 "11770-g
 assert_audit_has "11770-g: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
 assert_err_has "11770-g: stderr says nothing was judged" "could not be read, so nothing was judged"
 assert_err_lacks "11770-g: stderr asks for no new judge round" "for a new judge round"
-MOG_NOGO_LATE=1 STUB_LAND_ON_CHECKS=1 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" \
+STUB_PR_TITLE='fix(x): [HIMMEL-1] restart' MOG_NOGO_LATE=1 STUB_LAND_ON_CHECKS=1 STUB_MERGE_POLICY_REFUSED_TIMES=1 STUB_REQ_CHECKS_PENDING_TIMES=1 MOG_NOGO="K,NO-GO,2026-11-02T00:00:00Z" \
     mog_nogo_run 17 "11523-nogo-during-wait: a judge NO-GO landing while a restarted required check is awaited refuses the retry → exit 17"
 assert_audit_has "11523-nogo-during-wait: audited as a late refusal" "REFUSED reason=policy-refused phase=chief-go-nogo-late"
 assert_audit_has "11523-nogo-during-wait: the wait ran" "RESTART-PROBE result=restart"
 assert_audit_lacks "11523-nogo-during-wait: no retry" "MERGE-RETRY"
 assert_err_has "11523-nogo-during-wait: stderr names the NO-GO" "verdict K holds a NO-GO for head ${GO_SHA:0:8}"
 if [ "$(grep -c '^pr merge ' "$LAST_GH_LOG")" -eq 1 ]; then pass; else fail "11523-nogo-during-wait: expected exactly the one refused merge call"; fi
+assert_status_row "11523-nogo-during-wait: the restart row records nogo-refused" '.event == "merge-restart" and .result == "nogo-refused"'
+assert_status_row "11523-nogo-during-wait: the pending merge intent is retired" '.event == "merge" and .result == "not-merged" and .stage == "restart-nogo"'
 
 # 7165-a — a valid GO file exists but the worker's merge line carries no --go:
 # refused before any merge call, so a merge command always shows its evidence.
