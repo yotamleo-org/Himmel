@@ -7,11 +7,12 @@
 #   no-markers.sh --removed <base> --draft <tsv>   count the markers a branch removed
 #
 # The scan fails naming each tracked file that holds the marker token (any
-# case), skipping files under a whole-file row of scripts/lint/ticket-ref-allow.tsv
-# (ticket-refs.awk mode exempt) and the paths listed in
+# case), skipping files under a whole-file or `vendor` row of
+# scripts/lint/ticket-ref-allow.tsv (ticket-refs.awk mode comment-exempt, the files
+# the comment gate leaves out: a fixture's marker is test data) and the paths listed in
 # scripts/ledger/held-paths.txt (one path per line, `# PR <n>` beside it).
 # --removed counts the token on removed lines minus added lines of
-# `git diff -U0 <base>...HEAD`, skipping the same whole-file rows, and fails
+# `git diff -U0 <base>...HEAD`, skipping the whole-file rows only, and fails
 # unless that equals the draft's row count.
 # Exit: 0 clean; 1 a marker found or a count differs; 2 usage or cannot evaluate.
 set -u
@@ -23,7 +24,7 @@ TOK="pony""tail:"
 die() { echo "no-markers: $*" >&2; exit 2; }
 
 exempt() {
-    LC_ALL=C awk -f "$AWKF" -v allow="$LIST" -v mode=exempt
+    LC_ALL=C awk -f "$AWKF" -v allow="$LIST" -v mode="${1:-exempt}"
 }
 
 scan_repo() {
@@ -35,7 +36,7 @@ scan_repo() {
         1) echo "no-markers: PASS, no tracked file carries a marker"; return 0 ;;
         *) die "git grep failed, cannot evaluate" ;;
     esac
-    ex="$(printf '%s\n' "$files" | exempt)" || die "ticket-refs.awk exempt mode failed"
+    ex="$(printf '%s\n' "$files" | exempt comment-exempt)" || die "ticket-refs.awk exempt mode failed"
     held=""
     [ -f "$top/scripts/ledger/held-paths.txt" ] && held="$(sed -e 's/#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' "$top/scripts/ledger/held-paths.txt")"
     while IFS= read -r f; do
@@ -50,7 +51,7 @@ EOF
         echo "no-markers: FAIL, record each ceiling with scripts/ledger/ceiling-add.sh add and delete the marker" >&2
         return 1
     fi
-    echo "no-markers: PASS, only whole-file rows and held paths carry a marker"
+    echo "no-markers: PASS, only whole-file rows, vendor rows and held paths carry a marker"
 }
 
 count_removed() {
