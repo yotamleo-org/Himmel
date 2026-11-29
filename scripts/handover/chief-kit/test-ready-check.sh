@@ -1529,7 +1529,12 @@ notcontains "23 is not part of --only 7" "$out" "23. core"
 
 reset_stubs
 STUB_FILES="scripts/handover/chief-kit/go.sh"
-c23_tree() { (cd "$REPO" && git status --porcelain --untracked-files=all; find "$HIMMEL_JIRA_MIRROR" -print | sort; cksum < "$REPO_ROOT/scripts/ci/core-paths.txt"); }
+C23_CORE_FILE="$REPO_ROOT/scripts/ci/core-paths.txt"
+c23_tree() {
+    (cd "$REPO" && git status --porcelain --untracked-files=all)
+    find "$HIMMEL_JIRA_MIRROR" -print | sort
+    cksum < "$C23_CORE_FILE"
+}
 c23_before=$(c23_tree)
 out="$(c23)" || true
 contains "23 write-set control: the item ran" "$out" "[FAIL] 23. core:"
