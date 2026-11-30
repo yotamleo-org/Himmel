@@ -162,6 +162,7 @@ stop_cases() {
         list="$list $_kill_tree_visited"
     done
     for p in $live; do kill_tree "$p"; done
+    for p in $frozen_pids; do kill -TERM "$p" 2>/dev/null; done
     for p in $frozen_pids; do kill -CONT "$p" 2>/dev/null; done
     list="$list $frozen_pids"
     i=0
