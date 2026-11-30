@@ -2657,6 +2657,8 @@ check "120 T4 a second next on the successor exits 0" "$rc120c" "0"
 qc120="$(grep '^queue:' "$docC120")"
 check "120 T4 the second successor has exactly one overflow pointer" "$(printf '%s' "$qc120" | grep -o 'chief.sh next queue overflow:' | wc -l | tr -d ' ')" "1"
 check "120 T4 the second next re-shortens nothing" "$(printf '%s' "$qc120" | grep -o 'shortened [0-9]*, moved [0-9]*')" "shortened $nshort, moved $nmoved"
+check "120 T4 a pointer written for another bucket is kept as earlier:" "$( eval "$(sed -n '/^capq_awk() {/,/^CAPQ_AWK_END$/p' "$C"; echo '}')"; printf '%s\n' 'a HELD x || chief.sh next queue overflow: older 0, shortened 2, moved 1; list: chief.sh overflow --doc /old/bucket/DOC.md' | QSEG=160 QOTH=400 QOLDER=0 QDOC=/new/bucket/DOC2.md QHIST=/dev/null QCNT=/dev/null awk -f <(capq_awk) | grep -o 'earlier: chief.sh overflow --doc [^ ;]*' )" "earlier: chief.sh overflow --doc /old/bucket/DOC.md"
+check "120 T4 a pointer written for this bucket gets no earlier:" "$( eval "$(sed -n '/^capq_awk() {/,/^CAPQ_AWK_END$/p' "$C"; echo '}')"; printf '%s\n' 'a HELD x || chief.sh next queue overflow: older 0, shortened 2, moved 1; list: chief.sh overflow --doc /new/bucket/DOC.md' | QSEG=160 QOTH=400 QOLDER=0 QDOC=/new/bucket/DOC2.md QHIST=/dev/null QCNT=/dev/null awk -f <(capq_awk) | grep -c 'earlier:' )" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$docA120" "$(token_of "$out120")" >/dev/null 2>&1
 
 held_cols() { bash "$fixture_repo/scripts/handover/chief-kit/orphan-pr-check.sh" --held --doc "$1" | awk -F'\t' '{ print $1 "\t" $2 "\t" $3 "\t" $4 }'; }

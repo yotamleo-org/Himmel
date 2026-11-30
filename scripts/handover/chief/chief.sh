@@ -3112,6 +3112,14 @@ BEGIN {
         split(substr(v, RSTART, RLENGTH), nn, /[^0-9]+/)
         prev_a = nn[2] + 0; prev_m = nn[3] + 0; prev_k = nn[4] + 0
         had = 1
+        old = substr(v, RSTART)
+        if (match(old, /earlier: chief\.sh overflow --doc [^ ;]+/)) earlier = substr(old, RSTART + 33, RLENGTH - 33)
+        if (match(old, /list: chief\.sh overflow --doc [^ ;]+/)) {
+            oldlist = substr(old, RSTART + 30, RLENGTH - 30)
+            d_old = oldlist; sub(/\/[^\/]*$/, "", d_old)
+            d_new = ENVIRON["QDOC"]; sub(/\/[^\/]*$/, "", d_new)
+            if (d_old != d_new) earlier = oldlist
+        }
     }
     v = drop_clause(v, " || chief.sh next queue overflow:")
     if (index(v, " || older segments of this line:")) { had = 1; prev_a = prev_a + ENVIRON["QOLDER"] }
@@ -3149,7 +3157,7 @@ BEGIN {
         out = out (i == 1 ? "" : "|") keep
     }
     line = out tail
-    if (had || shorten_n + moved_n > 0) line = line " || chief.sh next queue overflow: older " (prev_a) ", shortened " (prev_m + shorten_n) ", moved " (prev_k + moved_n) "; list: chief.sh overflow --doc " ENVIRON["QDOC"]
+    if (had || shorten_n + moved_n > 0) line = line " || chief.sh next queue overflow: older " (prev_a) ", shortened " (prev_m + shorten_n) ", moved " (prev_k + moved_n) "; list: chief.sh overflow --doc " ENVIRON["QDOC"] (earlier == "" ? "" : "; earlier: chief.sh overflow --doc " earlier)
     printf "%s\n", line
     printf "%s", hist > ENVIRON["QHIST"]
     printf "%d %d\n", shorten_n, moved_n > ENVIRON["QCNT"]
@@ -3355,7 +3363,7 @@ doc_budget_report() {
                 inm && /^- doc over budget: / { next }
                 /^## Must disposition/ { inm = 1; print; next }
                 inm && /^Rule on each row/ { print; lead = 1; next }
-                inm && lead && /^$/ { print; put(); inm = 0; lead = 0; next }
+                inm && lead && /^$/ { print; put(); lead = 0; next }
                 /^## Current direction/ && !done && !inm { print "## Must disposition"; print ""; print "Rule on each row (relaunch, GO, park or close) before dispatching."; print ""; print ENVIRON["DB_ROW"]; print ""; done = 1 }
                 { print }' "$doc" > "$doc.db"; then
             rm -f "$doc.db"; err "warning: could not write the over-budget row into $doc"; break
