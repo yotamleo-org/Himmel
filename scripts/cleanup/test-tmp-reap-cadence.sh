@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # test-tmp-reap-cadence.sh - tmp-reap-cadence.sh: the hourly crontab line that runs
 # scripts/tmp-reap.sh --apply, armed once and never twice.
-# Hermetic: HOME, crontab, runner dir and the reaper are stubs inside a mktemp dir.
-# Never touches the real crontab and never reaps anything.
 # Exit: 0 = all pass, 1 = a case failed.
 # shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
 set -uo pipefail

@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # tmp-reap-cadence.sh — run the disk temp root reaper every hour.
 #
-# WHY: scripts/tmp-reap.sh removes unused run.*, quiet-run-*.log and stale session.*
-# entries under the disk temp root, but nothing ran it on a schedule, so leftovers
-# piled up on every himmel machine. himmel-update arms this cadence.
-#
 #   tmp-reap-cadence.sh run
 #   tmp-reap-cadence.sh arm [--force] [--dry-run] [--auto]
 #   tmp-reap-cadence.sh status
@@ -27,7 +23,6 @@
 # `run` exits with the reaper's own code: 0 ok, 1 a dir it could not reap, 2 it refused
 # --apply (no readable /proc census) or no checkout was found.
 #
-# Seams (tests): TMPREAP_CRONTAB, TMPREAP_RUNNER_DIR, TMPREAP_PROC_SELF.
 # Platform: cron on Linux. The reaper refuses --apply without a readable /proc, so a platform
 # without one (macOS) is never armed: `arm --auto` skips it quietly, a plain `arm` exits 2.
 set -uo pipefail
