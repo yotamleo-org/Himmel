@@ -19,19 +19,23 @@
 # the operator turned off. A plain `arm` clears the marker.
 #
 # Exit: 0 ok (arm --auto also 0 when already armed or operator-disarmed);
-# 1 usage; 2 no cron / no checkout; 3 arm: already armed (use --force);
-# 4 crontab or runner write failed; 77 test-run guard refusal.
+# 1 usage (status: the crontab could not be read); 2 no cron / no checkout / no /proc to arm on;
+# 3 arm: already armed (use --force); 4 crontab or runner write failed, or disarm could not
+# read the crontab; 77 test-run guard refusal.
 # `run` exits with the reaper's own code: 0 ok, 1 a dir it could not reap, 2 it refused
 # --apply (no readable /proc census) or no checkout was found.
 #
-# Seams (tests): TMPREAP_CRONTAB, TMPREAP_RUNNER_DIR.
-# Platform: cron (Linux, macOS).
+# Seams (tests): TMPREAP_CRONTAB, TMPREAP_RUNNER_DIR, TMPREAP_PROC_SELF.
+# Platform: cron on Linux. The reaper refuses --apply without a readable /proc, so a platform
+# without one (macOS) is never armed: `arm --auto` skips it quietly, a plain `arm` exits 2.
 set -uo pipefail
 
 TASK_NAME="HIMMEL-TmpReap"
+TAG_RE="[[:space:]]# ${TASK_NAME}\$"
 MINUTE=25
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CRONTAB_BIN="${TMPREAP_CRONTAB:-crontab}"
+PROC_SELF="${TMPREAP_PROC_SELF:-/proc/self/stat}"
 RUNNER_DIR="${TMPREAP_RUNNER_DIR:-${HOME:-}/.claude/tmp-reap-cadence}"
 # shellcheck source=../lib/git-clean.sh
 # shellcheck disable=SC1091
@@ -69,17 +73,21 @@ cron_read() {
         *) echo "ERR tmp-reap-cadence: cannot read the crontab: $err" >&2; return 1 ;;
     esac
 }
-cron_entry() { printf '%s\n' "$CRON_TAB" | grep -F "# $TASK_NAME" || true; }
+cron_entry() { printf '%s\n' "$CRON_TAB" | grep -v '^[[:space:]]*#' | grep -E "$TAG_RE" || true; }
 
 arm_edit() {
+    if [ "$auto" -eq 1 ] && [ -f "$RUNNER_DIR/.operator-disarmed" ]; then printf '%s\n' "$CRON_TAB"; return 0; fi
     if [ -n "$(cron_entry)" ] && [ "$auto" -eq 1 ]; then printf '%s\n' "$CRON_TAB"; return 0; fi
     if [ -n "$(cron_entry)" ] && [ "$force" -eq 0 ]; then
         echo "ERR tmp-reap-cadence: already armed: $TASK_NAME (use --force to replace)" >&2
         return 3
     fi
-    { printf '%s\n' "$CRON_TAB" | { grep -vF "# $TASK_NAME" || true; } | sed '/^$/d'; printf '%s\n' "$entry"; }
+    { printf '%s\n' "$CRON_TAB" | { grep -vE "$TAG_RE" || true; } | sed '/^$/d'; printf '%s\n' "$entry"; }
 }
-disarm_edit() { { printf '%s\n' "$CRON_TAB" | grep -vF "# $TASK_NAME" || true; }; }
+disarm_edit() {
+    : > "$RUNNER_DIR/.operator-disarmed" || { echo "ERR tmp-reap-cadence: cannot write the disarm marker in $RUNNER_DIR" >&2; return 4; }
+    { printf '%s\n' "$CRON_TAB" | grep -vE "$TAG_RE" || true; }
+}
 
 cmd_arm() {
     local force=0 dry=0 auto=0 root runner entry
@@ -91,6 +99,11 @@ cmd_arm() {
             *) echo "ERR tmp-reap-cadence: unknown arg: $1" >&2; return 1 ;;
         esac
     done
+    if [ ! -r "$PROC_SELF" ]; then
+        [ "$auto" -eq 1 ] && { echo "tmp-reap-cadence: skipped, the reaper needs /proc and this platform has none"; return 0; }
+        echo "ERR tmp-reap-cadence: the reaper needs a readable /proc and this platform has none; not armed" >&2
+        return 2
+    fi
     command -v "$CRONTAB_BIN" >/dev/null 2>&1 || { echo "ERR tmp-reap-cadence: '$CRONTAB_BIN' not on PATH" >&2; return 2; }
     root="$(resolve_primary)" || { echo "ERR tmp-reap-cadence: cannot resolve the primary checkout" >&2; return 2; }
     cron_read || return 4
@@ -110,7 +123,7 @@ cmd_arm() {
     fi
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" tmp-reap-cadence-arm "$RUNNER_DIR" || guard_rc=$?
-    [ "$guard_rc" -ne 77 ] || return 77
+    [ "$guard_rc" -eq 0 ] || return "$guard_rc"
     mkdir -p "$RUNNER_DIR" || return 4
     # shellcheck disable=SC2016  # the runner's own $log and $_rc must stay literal
     {
@@ -124,8 +137,8 @@ cmd_arm() {
         printf '_rc=$?\necho "[exit rc=$_rc]" >> "$log"\nexit "$_rc"\n'
     } > "$runner" || { echo "ERR tmp-reap-cadence: cannot write the runner $runner" >&2; return 4; }
     chmod 700 "$runner" || return 4
-    rm -f "$RUNNER_DIR/.operator-disarmed"
     crontab_locked_rmw "$CRONTAB_BIN" arm_edit || return $?
+    rm -f "$RUNNER_DIR/.operator-disarmed"
     echo "tmp-reap-cadence ARMED: hourly at :$MINUTE — $runner (status: bash scripts/cleanup/tmp-reap-cadence.sh status)"
 }
 
@@ -150,21 +163,26 @@ cmd_status() {
 
 cmd_disarm() {
     local dry=0
-    [ "${1:-}" = "--dry-run" ] && dry=1
+    case "${1:-}" in
+        '') ;;
+        --dry-run) dry=1 ;;
+        *) echo "ERR tmp-reap-cadence: unknown arg: $1" >&2; return 1 ;;
+    esac
+    [ $# -le 1 ] || { echo "ERR tmp-reap-cadence: unexpected arg: $2" >&2; return 1; }
     cron_read || return 4
     if [ "$dry" -eq 1 ]; then echo "DRY tmp-reap-cadence: would remove the $TASK_NAME crontab entry and keep it off"; return 0; fi
     local guard_rc=0
     bash "$SCRIPT_DIR/../lib/test-run-guard" check --tool "$CRONTAB_BIN" tmp-reap-cadence-disarm "$RUNNER_DIR" || guard_rc=$?
-    [ "$guard_rc" -ne 77 ] || return 77
+    [ "$guard_rc" -eq 0 ] || return "$guard_rc"
     if [ -z "$(cron_entry)" ]; then
         mkdir -p "$RUNNER_DIR" || return 4
         : > "$RUNNER_DIR/.operator-disarmed" || { echo "ERR tmp-reap-cadence: cannot write the disarm marker in $RUNNER_DIR" >&2; return 4; }
         echo "tmp-reap-cadence: nothing armed; it stays off until you run arm"
         return 0
     fi
+    mkdir -p "$RUNNER_DIR" || return 4
     crontab_locked_rmw "$CRONTAB_BIN" disarm_edit || return $?
     rm -f "$RUNNER_DIR/tmp-reap-cadence.sh"
-    : > "$RUNNER_DIR/.operator-disarmed" || { echo "ERR tmp-reap-cadence: disarmed, but cannot write the marker in $RUNNER_DIR; an update may re-arm it" >&2; return 4; }
     echo "tmp-reap-cadence: disarmed"
 }
 

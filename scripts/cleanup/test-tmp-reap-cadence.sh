@@ -42,13 +42,13 @@ printf '#!/usr/bin/env bash\nif [ "${1:-}" = "-l" ]; then cat "%s"; else cat > "
 chmod +x "$W/crontab"
 export TMPREAP_CRONTAB="$W/crontab"
 export TMPREAP_RUNNER_DIR="$W/runner"
-rows() { grep -c '# HIMMEL-TmpReap' "$TAB"; }
+rows() { grep -cE '^[^#].*[[:space:]]# HIMMEL-TmpReap$' "$TAB"; }
 
 printf '30 3 * * 1 /usr/bin/other-job\n' > "$TAB"
 bash "$CAD" arm --auto >"$W/arm1.out" 2>&1
 check "arm --auto exits 0" 0 $?
 check "arm --auto leaves one tagged row" 1 "$(rows)"
-grep -Eq '^[0-9]{1,2} \* \* \* \* "' <<< "$(grep '# HIMMEL-TmpReap' "$TAB")" && pass "the row fires every hour" || fail "row is not hourly: $(grep '# HIMMEL-TmpReap' "$TAB")"
+grep -Eq '^25 \* \* \* \* "' <<< "$(grep '# HIMMEL-TmpReap' "$TAB")" && pass "the row fires every hour at :25" || fail "row is not hourly: $(grep '# HIMMEL-TmpReap' "$TAB")"
 grep -qF '/usr/bin/other-job' "$TAB" && pass "the operator's other job is kept" || fail "other job dropped"
 [ -x "$W/runner/tmp-reap-cadence.sh" ] && pass "the runner is written executable" || fail "no executable runner"
 grep -qF 'himmel-cadence-runner-format:' "$W/runner/tmp-reap-cadence.sh" && pass "the runner carries the format stamp" || fail "runner has no format stamp"
@@ -101,6 +101,50 @@ grep -q '^ARMED  *HIMMEL-TmpReap' "$W/st.out" && pass "status reports ARMED" || 
 bash "$CAD" disarm >/dev/null 2>&1
 bash "$CAD" status >"$W/st2.out" 2>&1
 grep -q '^not armed  *HIMMEL-TmpReap' "$W/st2.out" && pass "status reports not armed" || fail "status: $(cat "$W/st2.out")"
+
+rm -f "$W/runner/.operator-disarmed"
+printf '#25 * * * * "/x/tmp-reap-cadence.sh" # HIMMEL-TmpReap\n0 1 * * * echo hi # HIMMEL-TmpReap in a note\n' > "$TAB"
+bash "$CAD" arm --auto >/dev/null 2>&1
+check "a commented-out row does not count as armed" 1 "$(rows)"
+grep -qF 'echo hi # HIMMEL-TmpReap in a note' "$TAB" && pass "a job that only mentions the tag in a note is kept by arm" || fail "arm dropped an unrelated job"
+bash "$CAD" disarm >/dev/null 2>&1
+grep -qF 'echo hi # HIMMEL-TmpReap in a note' "$TAB" && pass "a job that only mentions the tag in a note is kept by disarm" || fail "disarm dropped an unrelated job"
+
+cat > "$W/racecron" <<'SH'
+#!/usr/bin/env bash
+n=$(cat "$STUB_DIR/cnt" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "$STUB_DIR/cnt"
+if [ "${1:-}" = "-l" ]; then
+    [ "$n" -lt 2 ] || : > "$STUB_DIR/runner/.operator-disarmed"
+    cat "$STUB_DIR/tab"
+else cat > "$STUB_DIR/tab"; fi
+SH
+chmod +x "$W/racecron"
+rm -f "$W/runner/.operator-disarmed" "$W/cnt"; : > "$TAB"
+TMPREAP_CRONTAB="$W/racecron" bash "$CAD" arm --auto >/dev/null 2>&1
+check "arm --auto adds no row when a disarm lands while it waits for the lock" 0 "$(rows)"
+rm -f "$W/runner/.operator-disarmed" "$W/cnt"
+
+cp "$P/scripts/lib/test-run-guard" "$W/guard.bak"
+printf '#!/usr/bin/env bash\nexit 3\n' > "$P/scripts/lib/test-run-guard"
+: > "$TAB"
+bash "$CAD" arm >/dev/null 2>&1
+check "a crashed test-run guard stops arm with its code" 3 $?
+check "a crashed test-run guard leaves no row" 0 "$(rows)"
+cp "$W/guard.bak" "$P/scripts/lib/test-run-guard"
+
+bash "$CAD" arm >/dev/null 2>&1
+bash "$CAD" disarm --dryrun >/dev/null 2>&1
+check "disarm with a misspelled flag exits 1" 1 $?
+check "disarm with a misspelled flag leaves the row" 1 "$(rows)"
+[ ! -e "$W/runner/.operator-disarmed" ] && pass "disarm with a misspelled flag writes no marker" || fail "marker written by a refused disarm"
+bash "$CAD" disarm >/dev/null 2>&1
+
+TMPREAP_PROC_SELF="$W/no-proc" bash "$CAD" arm --auto >"$W/noproc-auto.out" 2>&1
+check "arm --auto on a platform with no /proc exits 0" 0 $?
+check "arm --auto on a platform with no /proc adds no row" 0 "$(rows)"
+TMPREAP_PROC_SELF="$W/no-proc" bash "$CAD" arm >"$W/noproc.out" 2>&1
+check "a plain arm on a platform with no /proc exits 2" 2 $?
+check "a plain arm on a platform with no /proc adds no row" 0 "$(rows)"
 
 bash "$CAD" bogus >/dev/null 2>&1
 check "an unknown subcommand exits 1" 1 $?
