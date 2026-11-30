@@ -1,4 +1,4 @@
-import { readFile, writeFile, rename, mkdir, readdir, unlink, stat, realpath, readlink, mkdtemp, copyFile, rm, open } from "node:fs/promises";
+import { readFile, writeFile, rename, mkdir, readdir, unlink, stat, realpath, readlink, mkdtemp, copyFile, rm, open, appendFile } from "node:fs/promises";
 import { existsSync, readFileSync, constants } from "node:fs";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -1154,15 +1154,40 @@ async function sendOwedPart(root: string, chat: number, out: OwedOut, retryPath:
   }
 }
 
+const groupNameOf = (out: { fallback_group?: unknown }): string =>
+  typeof out.fallback_group === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(out.fallback_group) ? out.fallback_group : "routed";
+
 async function queueGroupFallback(root: string, out: { text?: string; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown }, messageId: unknown): Promise<void> {
   const dm = out.fallback_chat;
   if (typeof messageId === "number" || typeof dm !== "number" || !Number.isSafeInteger(dm) || dm <= 0) return;
-  const group = typeof out.fallback_group === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(out.fallback_group) ? out.fallback_group : "routed";
-  const text = `(the ${group} group did not take this) ${out.text ?? ""}`;
+  const text = `(the ${groupNameOf(out)} group did not take this) ${out.text ?? ""}`;
   await replyViaOutbox(root, dm, text, typeof out.fallback_console === "string" ? out.fallback_console : undefined, undefined, undefined, undefined, undefined, true);
 }
 
-export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDocFn): Promise<void> {
+const GROUP_SEND_TRIES = 3;
+type GroupOut = { text?: string; kind?: unknown; console?: string; reply_to_message_id?: number; markup?: object; format?: boolean; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown };
+async function sendRerouted(root: string, chat: number, out: GroupOut, send: SendFn, sleep: (ms: number) => Promise<void>): Promise<void | number> {
+  const dm = out.fallback_chat;
+  if (typeof dm !== "number" || !Number.isSafeInteger(dm) || dm <= 0) return send(chat, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true);
+  let cause = "";
+  for (let attempt = 1; attempt <= GROUP_SEND_TRIES; attempt++) {
+    try {
+      const id = await send(chat, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true);
+      if (typeof id === "number") return id;
+      cause ||= "send returned no message id (delivery unconfirmed)";
+    } catch (e) { cause = e instanceof Error ? e.message : String(e); }
+    if (attempt < GROUP_SEND_TRIES) await sleep(1000 * 2 ** (attempt - 1));
+  }
+  const group = groupNameOf(out);
+  const why = cause.replace(/\s+/g, " ").slice(0, 200);
+  logRedacted(`[poller] group:${group} send failed after ${GROUP_SEND_TRIES} tries: ${why} (chat=${redactChatId(chat)})`);
+  const kind = typeof out.kind === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(out.kind) ? out.kind : "unclassified";
+  await appendFile(join(root, "route.log"), `${new Date().toISOString()} ${kind} undelivered group:${group} ${GROUP_SEND_TRIES} ${redactGroupIds(why)}\n`)
+    .catch((e) => logRedacted("[poller] route log not written: " + e));
+  return undefined;
+}
+
+export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDocFn, sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms)): Promise<void> {
   let names: string[] = [];
   try { names = await readdir(join(root, "sessions")); } catch { return; }
   for (const s of names) {
@@ -1232,7 +1257,7 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
               if (!ok) await send(meta.chat_id, `⚠️ couldn't send the file ${basename(out.document_path)} — it may be outside the send folder, missing, over 50 MB, changed since send-file queued it, sent from a group, or refused by Telegram.`);
             }
           } else if (out) {
-            const messageId = await send(meta.chat_id, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true); // send BEFORE committing
+            const messageId = await sendRerouted(root, meta.chat_id, out, send, sleep);
             if (typeof messageId === "number") await rememberSent(root, meta.chat_id, messageId, { console: out.console, kind: typeof out.kind === "string" ? out.kind : undefined, text: out.text ?? "" });
             await queueGroupFallback(root, out, messageId);
           }
