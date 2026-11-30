@@ -76,7 +76,8 @@ template_version: 1
 > line truncates it silently), the category tag is exact-lowercase, and the
 > free text after `: ` must be non-blank.
 
-> A native `--judge` defaults to `CLAUDE_CODE_EFFORT_LEVEL=high`. To dispatch a judge at a non-high effort, set
+> A native `--judge` defaults to `CLAUDE_CODE_EFFORT_LEVEL=medium`, and to `high` only when its brief carries an
+> Effort exception line (`gen-judge-brief.py` writes it for a trust-path, hooks or unreadable-diff PR). To dispatch a judge at another effort, set
 > `HIMMEL_CONSOLE_JUDGE_EFFORT=<level>` in the LAUNCHING shell before calling
 > `headed-arm-worker.sh --judge` — the channel meant for a chief's deliberate
 > override (`HIMMEL_CONSOLE_JUDGE_EFFORT` in `headed-arm-worker.sh`; a caller-preset

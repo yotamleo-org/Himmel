@@ -560,6 +560,9 @@ def render(s, a, template):
         tier_line = '> **Tier:** sonnet — delta re-judge: delta-class.sh printed finding for this push, so it runs on Sonnet'
     else:
         tier_line = '> **Tier:** %s — %s: %s' % (tier_gate(model), s['tier']['category'], s['tier']['reason'])
+    verified_light = s.get('pr') and s.get('head') and s.get('delta_class') in (None, 'none') and not pr_touches_trust(s['head'])
+    if s.get('delta_class') != 'finding' and not verified_light:
+        tier_line += '\n> **Effort exception:** high — trust-path, hooks or unreadable-diff judge'
     sub_para(paras, '> **You are the judge for', judge_para)
     sub_para(paras, '> **Tier:**', tier_line)
     carry_at = [i for i, p in enumerate(paras) if p.startswith('> **Critical/Important disposition')]

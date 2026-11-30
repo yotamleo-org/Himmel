@@ -558,7 +558,7 @@ contains "34g an unrecognised WORKER_SESSION_EFFORT falls through to the registr
 
 # 34g1. An omitted model resolves the registry effort for the default model headed-arm.sh launches.
 lanes_fixture_opus_high="$tmp/lanes-fixture-opus-high.json"
-printf '%s\n' '{"lanes":[{"id":"opus","class":"claude-tier","effort":"high"}]}' > "$lanes_fixture_opus_high"
+printf '%s\n' '{"lanes":[{"id":"sonnet","class":"claude-tier","effort":"high"}]}' > "$lanes_fixture_opus_high"
 rc34g1=0
 out34g1="$(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_opus_high" CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34g1 "$doc_tier_opus" /tmp/nosig 99999999999 "$tmp/leg34g1.log" 2>&1)" || rc34g1=$?
 check "34g1 dry run exits 0" "$rc34g1" "0"

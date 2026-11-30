@@ -672,8 +672,8 @@ The rules:
    (or a better reason) because high effort draws its own warning. Opus stays
    for the one hard call.
 
-A native worker launched with no model runs `claude-opus-5-5`, so
-`headed-arm-worker.sh` holds it to the same Tier line as a named Opus launch.
+A native worker launched with no model runs `claude-sonnet-5-5`; a named Opus launch needs its Tier line, and a
+release manager or `--judge` launch runs at `medium` unless `HIMMEL_RM_EFFORT` or the judge brief's Effort exception line says otherwise.
 
 Four pre-launch checks that each cost a chief a dead worker when skipped:
 
