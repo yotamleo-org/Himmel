@@ -675,8 +675,8 @@ rl_doc "$RL/n2/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN2="$RL/n2/log"
 STUB_JSON='[]' rl_run "$RL_KIT" "$LN2" "$RL/n2/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "N2 no open PR is refused with today's text and no read-failed clause" 3 1 "$LN2" 'no spec-review record' '!open-PR read failed'
 rl_argv "N2 the read was pinned to o/r" "$LN2" '-R o/r'
-for n3 in 96401 X9640; do
-    case "$n3" in 96401) t='fix: [HIMMEL-96401] x' ;; *) t='fix: [XHIMMEL-9640] x' ;; esac
+for n3 in 96401 X9640 lower suffix; do
+    case "$n3" in 96401) t='fix: [HIMMEL-96401] x' ;; X9640) t='fix: [XHIMMEL-9640] x' ;; lower) t='fix: [xHIMMEL-9640] x' ;; *) t='fix: [HIMMEL-9640suffix] x' ;; esac
     rl_doc "$RL/n3-$n3/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN3="$RL/n3-$n3/log"
     STUB_JSON="[{\"number\":5902,\"title\":\"$t\",\"state\":\"OPEN\"}]" rl_run "$RL_KIT" "$LN3" "$RL/n3-$n3/HIMMEL-9640-N1-x-2026-11-26.md"
     rl_check "N3 a PR titled '$t' does not name the key (refused)" 3 1 "$LN3" 'no spec-review record'

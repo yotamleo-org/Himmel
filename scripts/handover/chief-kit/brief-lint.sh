@@ -379,7 +379,7 @@ def open_prs(key):
         if not (isinstance(rows, list) and all(isinstance(r, dict) and isinstance(r.get('number'), int) and not isinstance(r.get('number'), bool)
                                                and isinstance(r.get('title'), str) and isinstance(r.get('state'), str) for r in rows)):
             return None, 'unparseable reply'
-        named = re.compile(r'(?<![A-Z0-9-])%s(?![0-9])' % re.escape(key))
+        named = re.compile(r'(?<![A-Za-z0-9-])%s(?![A-Za-z0-9])' % re.escape(key))
         return [r['number'] for r in rows if r['state'] == 'OPEN' and named.search(r['title'])], None
     except ValueError:
         return None, 'unparseable reply'
