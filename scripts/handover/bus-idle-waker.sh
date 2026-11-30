@@ -150,23 +150,26 @@ STAT_FAILED="bus-idle-waker: stat failed"
 unread() {
     local b i=0 off
     scan
+    BUS_STALE=0
     # An unreadable count means no wake: sending nothing is the safe side.
     if [ -n "$BUS_STAMP" ] && [ "$BUS_STAMP" = "$last_stamp" ] && [ -n "$last_b" ]; then
         b="$last_b"
     else
-        b="$("$BUS" unread "$NAME" 2>/dev/null)" # swallow-ok: unreadable count = 0, never wake on a guess
+        b="$("$BUS" unread "$NAME" 2>/dev/null)" || b="" # swallow-ok: an unreadable count keeps the last one read, never wakes on a guess
         if num "$b" && [ -n "$BUS_STAMP" ]; then last_stamp="$BUS_STAMP" last_b="$b"; else last_stamp="" last_b=""; fi
-        num "$b" || b=0
+        num "$b" || { b="$bus_seen"; [ "$b" -gt 0 ] && BUS_STALE=1; }
     fi
+    bus_seen="$b"
     if num "$INBOX_SIZE"; then
         off=""
         [ -f "$HANDOVER_ROOT_ONCE/inbox/.cursor/$NAME" ] && { slurp "$HANDOVER_ROOT_ONCE/inbox/.cursor/$NAME"; off="$READ_OUT"; }
         num "$off" || off=0
         [ "$INBOX_SIZE" -gt "$((10#$off))" ] && i="$(tail -c +"$((10#$off + 1))" "$HANDOVER_ROOT_ONCE/inbox/$NAME.md" | wc -l | tr -d ' ')"
     fi
+    [ "$i" -gt 0 ] && BUS_STALE=0
     UNREAD_N=$((b + i))
 }
-last_stamp="" last_b="" UNREAD_N=0
+last_stamp="" last_b="" UNREAD_N=0 bus_seen=0 BUS_STALE=0
 
 konsole() { # konsole <method> [args]: one Session call into $out; a failure ends the waker
     if ! out="$("$QDBUS" "$SERVICE" "$SESSION" "org.kde.konsole.Session.$1" "${@:2}" 2>&1)"; then
@@ -252,17 +255,24 @@ while :; do
         if [ "$n" != "$prev_n" ]; then wakes=0; clear_capped; fi
         prev_n="$n"
         # `bus unread` is a 0/1 presence flag, so a second bus message leaves n at 1: once capped, the newest bus record number tells a new message from the old set.
-        if [ "$wakes" -ge "$MAX_WAKES" ] && [ -n "$cap_tip" ]; then
+        if [ "$wakes" -ge "$MAX_WAKES" ]; then
             tip_now="$("$BUS" tip "$NAME" 2>/dev/null)" # swallow-ok: an unreadable tip keeps the set capped, never wakes on a guess
-            if num "$tip_now" && [ "$tip_now" -gt "$cap_tip" ]; then wakes=0; clear_capped; fi
+            if ! num "$tip_now" || [ "$tip_now" -eq 0 ]; then :
+            elif [ -z "$cap_tip" ]; then cap_tip="$tip_now"
+            elif [ "$tip_now" -gt "$cap_tip" ]; then wakes=0; clear_capped; fi
         fi
         [ "$since" = 0 ] && since="$now"
         waited="$(awk -v a="$now" -v b="$since" 'BEGIN{printf "%d", (a-b)*1000}')"
         gap="$(awk -v a="$now" -v b="$last" 'BEGIN{printf "%d", (a-b)*1000}')"
         if [ "$waited" -ge "$(awk -v g="$GRACE" 'BEGIN{printf "%d", g*1000}')" ] \
             && { [ "$last" = 0 ] || [ "$gap" -ge "$(awk -v g="$REWAKE" 'BEGIN{printf "%d", g*1000}')" ]; } \
-            && [ "$wakes" -lt "$MAX_WAKES" ] && at_prompt; then
+            && [ "$wakes" -lt "$MAX_WAKES" ] && [ "$BUS_STALE" -eq 0 ] && at_prompt; then
             named_target
+            tip_pre=""
+            if [ "$((wakes + 1))" -ge "$MAX_WAKES" ]; then
+                tip_pre="$("$BUS" tip "$NAME" 2>/dev/null)" # swallow-ok: an unreadable tip leaves no baseline, the next good read becomes it
+                { num "$tip_pre" && [ "$tip_pre" -gt 0 ]; } || tip_pre=""
+            fi
             # a dialog can open between the first read and the keystroke: read the screen again right before sending
             if at_prompt; then
                 # the TUI treats a \r glued to pasted text as part of the paste, so the Enter is its own call
@@ -272,8 +282,7 @@ while :; do
                 last="$now"
                 wakes=$((wakes + 1))
                 if [ "$wakes" -ge "$MAX_WAKES" ]; then
-                    cap_tip="$("$BUS" tip "$NAME" 2>/dev/null)" # swallow-ok: an unreadable tip leaves cap_tip empty, so only the count can end the set
-                    num "$cap_tip" || cap_tip=""
+                    cap_tip="$tip_pre"
                     echo "bus-idle-waker: rewake cap reached ($MAX_WAKES wakes for the same unread mail), no more wakes until a new message arrives or the unread count changes: $NAME" >&2
                     { mkdir -p "$STATE_DIR" && printf '%s\n' capped > "$STATE_DIR/$NAME"; } 2>/dev/null || true # swallow-ok: the state file is advisory, the stderr line above still reports
                 fi
