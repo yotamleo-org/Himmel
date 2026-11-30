@@ -64,11 +64,11 @@ check "no late-forked sleeper survives a stopped tree" "0" "$(sleepers)"
 mkdir "$W/fake" || exit 1
 cat > "$W/fake/ps" <<'EOF'
 #!/usr/bin/env bash
-n=$(( $(cat "$FAKE_N" 2>/dev/null || echo 0) + 1 ))
+n=$(( $(cat "$FAKE_N" 2>/dev/null || echo 0) + 1 )) # read-sink-ok: scratch folder this test made
 echo "$n" > "$FAKE_N"
 f="$FAKE_DIR/t$n"
 [ -f "$f" ] || f="$FAKE_DIR/t4"
-cat "$f"
+cat "$f" # read-sink-ok: scratch folder this test made
 EOF
 chmod +x "$W/fake/ps"
 sleep 600.$MARK & PID_R=$!
