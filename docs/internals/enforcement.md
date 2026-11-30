@@ -3418,13 +3418,9 @@ and narrowing parts), chief titles, `non-fresh-bound-interval` and
   maintainer instance, whatever its id. A refusal line prints a value only when
   it is a path, never inline JSON, a file's content or a flag's value.
 - **Harness registry.** `scripts/harnesses/<id>.json` describes one coding
-  harness each, loaded by `scripts/harnesses/registry.jq`. An id outside
-  `delegatedFrom` must resolve to a T3 driver (the settings entry's `driver`, or
-  the descriptor naming the id as a built-in) whose descriptor is complete:
-  `complete` is true and the hook config, event map, deny dialect, adapter,
-  egress provider, lane and quota source are set (`pending` counts). An unknown
-  driver or an incomplete descriptor denies; `grok` and `cursor` ship
-  incomplete. A malformed descriptor, or a missing one for a harness listed in
+  harness each, loaded by `scripts/harnesses/registry.jq`. The hook does not
+  judge a descriptor's completeness: a launch onto any driver, with a complete
+  descriptor, an incomplete one or none, is allowed. A malformed descriptor, or a missing one for a harness listed in
   `harness.schema.json`, denies every instance id. A launch that names no
   instance is not judged. A new harness joins by adding a descriptor and an
   adapter.

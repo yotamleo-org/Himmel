@@ -533,7 +533,7 @@ PY
     printf -- '---\nkey: "%s"\nstatus: "In Progress"\ntype: "Task"\npriority: "Medium"\nfixVersions: ["v1.1.3"]\n---\n' "$k" >"$TMP/mirror-leak/$k.md"
   done
   cp "$TMP/mirror-leak/K-1.md" "$TMP/mirror-none/K-1.md"
-  JIRA_ENV=(env JIRA_BASE_URL="http://127.0.0.1:$(cat "$TMP/port" 2>/dev/null)" JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl")
+  JIRA_ENV=(env JIRA_BASE_URL="http://127.0.0.1:$(cat "$TMP/port" 2>/dev/null)" JIRA_ALLOW_HOST="127.0.0.1:$(cat "$TMP/port" 2>/dev/null)" JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl")
   LEAKS=("${JIRA_ENV[@]}" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-leak")
   rc=0; "${LEAKS[@]}" --comment >"$TMP/j.out" 2>&1 || rc=$?
   has "J4 a test's leaks --comment is refused" "$TMP/j.out" "REFUSED"
@@ -541,6 +541,10 @@ PY
   rc=0; "${JIRA_ENV[@]}" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-none" >"$TMP/j.out" 2>&1 || rc=$?
   if grep -q 'REFUSED' "$TMP/j.out"; then fail "J5 leaks without --comment was refused"; else pass "J5 leaks without --comment is not refused"; fi
   if grep -q '^GET ' "$HTTPLOG" && ! grep -qv '^GET ' "$HTTPLOG"; then pass "J5 leaks without --comment reaches the recorder with reads only"; else fail "J5 leaks without --comment reaches the recorder with reads only ($(head -c 200 "$HTTPLOG"))"; fi
+  : >"$HTTPLOG"
+  as_session "${JIRA_ENV[@]}" JIRA_ALLOW_HOST= "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-none" >"$TMP/j.out" 2>&1 || true
+  has "J5c a plain http base URL with no allowed host is refused" "$TMP/j.out" "is not an https URL"
+  eq "J5c a refused plain http base URL reaches no Jira" "$(wc -l <"$HTTPLOG" | tr -d ' ')" 0
   : >"$HTTPLOG"
   as_session "${LEAKS[@]}" --comment >"$TMP/j.out" 2>&1
   if grep -q 'REFUSED' "$TMP/j.out"; then fail "J6 a real session's leaks --comment was refused"; else pass "J6 a real session's leaks --comment is not refused"; fi
@@ -562,7 +566,8 @@ PY
   J8=(env -u USER_SLUG -u HIMMEL_RELEASE_STATE_DIR JIRA_BASE_URL=http://jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-leak" --comment)
   j_post_refused "J8 a test's leaks --comment with no release root at all" "${J8[@]}"
   # J9: the production path. A real session posting to a non-loopback Jira is not refused and reaches the host lookup.
-  as_session "${J7[@]}" >"$TMP/j.out" 2>&1
+  J9=(env HIMMEL_RELEASE_STATE_DIR="$TMP/j7-queue" JIRA_BASE_URL=https://jira.invalid JIRA_ALLOW_HOST=jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token HIMMEL_ADMISSIONS_LEDGER="$TMP/ledger.jsonl" "$REAL_BUN" "$J" release leaks v1.1.3 --mirror-root "$TMP/mirror-leak" --comment)
+  as_session "${J9[@]}" >"$TMP/j.out" 2>&1
   if grep -q 'nothing was posted' "$TMP/j.out"; then fail "J9 a real session's leaks --comment to a non-loopback Jira was refused"; else pass "J9 a real session's leaks --comment to a non-loopback Jira is not refused"; fi
   has "J9 a real session's leaks --comment reaches the Jira host lookup" "$TMP/j.out" "ENOTFOUND"
 else
@@ -830,7 +835,8 @@ if [ -n "$REAL_BUN" ] && [ -d "$root/scripts/jira/node_modules/commander" ]; the
   v_refused "JP2 a test's release rm-run" "${VENV[@]}" "$REAL_BUN" "$J" release rm-run R8818
   v_open "JP3 a real session's release apply" "is UNKNOWN" as_session "${VENV[@]}" "$REAL_BUN" "$J" release apply R8818 RU-1
   v_refused "JP4 a test's jira create" "${VENV[@]}" "${V_CREATE[@]}"
-  v_open "JP5 a real session's jira create" "no release is declared" as_session "${VENV[@]}" "${V_CREATE[@]}"
+  VENV5=(env HIMMEL_RELEASE_STATE_DIR="$TMP/v-queue" JIRA_BASE_URL=https://jira.invalid JIRA_ALLOW_HOST=jira.invalid JIRA_EMAIL=t@example.invalid JIRA_API_TOKEN=not-a-token JIRA_PROJECT_KEY=HIMMEL)
+  v_open "JP5 a real session's jira create" "ENOTFOUND" as_session "${VENV5[@]}" "${V_CREATE[@]}"
 else
   echo "SKIP - JP rows: no bun or no scripts/jira/node_modules here; the node-suites vitest rows in release.test.ts and create.test.ts (post door from a test on the station) gate the same doors"
 fi

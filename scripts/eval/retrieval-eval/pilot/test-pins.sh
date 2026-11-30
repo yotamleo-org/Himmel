@@ -86,12 +86,30 @@ eq "lock: a changed export file refuses" 3 "$(rc_of python3 -I "$LOCK" check "$W
 eq "lock: a credential-named entry refuses at build" 3 "$(rc_of python3 -I "$LOCK" build --out "$W/bad.lock" --h0 "$H0" --l0 "$L0" --const openrouter_key=abc)"
 git -C "$H" archive "$H0" docs/zeta.md | tar -x -O > "$W/work/himmel/docs/zeta.md"
 
+mkdir -p "$W/wrap/bin" "$W/wrap/dist" "$W/wrap/node_modules/sqlite-vec-linux-x64" "$W/wrapperonly/bin" "$W/direct/bin" "$W/direct/dist"
+touch "$W/wrap/bin/qmd" "$W/wrap/dist/collections.js" "$W/wrap/node_modules/sqlite-vec-linux-x64/vec0.so" "$W/wrapperonly/bin/qmd" "$W/direct/bin/qmd" "$W/direct/dist/collections.js"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n# himmel-qmd-wrapper: v1\nFORK_BIN=%s\nexec "$FORK_BIN" "$@"\n' "$W/wrap/bin/qmd" > "$W/wrapper-complete"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\n# himmel-qmd-wrapper: v1\nFORK_BIN=%s\nexec "$FORK_BIN" "$@"\n' "$W/wrapperonly/bin/qmd" > "$W/wrapper-incomplete"
+eq "qmd-root: a himmel wrapper resolves to the fork root behind it" "$W/wrap" "$(python3 -I "$PINS" qmd-root "$W/wrapper-complete" --need-vec0 2>/dev/null)"
+eq "qmd-root: a wrapper-only fake install (no dist) refuses, so the real-qmd rows SKIP" 3 "$(rc_of python3 -I "$PINS" qmd-root "$W/wrapper-incomplete")"
+eq "qmd-root: a direct install without vec0.so refuses when vec0 is needed" 3 "$(rc_of python3 -I "$PINS" qmd-root "$W/direct/bin/qmd" --need-vec0)"
+eq "qmd-root: a direct install resolves when only dist is needed" "$W/direct" "$(python3 -I "$PINS" qmd-root "$W/direct/bin/qmd" 2>/dev/null)"
+mkdir -p "$W/newer/bin" "$W/newer/dist"
+touch "$W/newer/bin/qmd" "$W/newer/dist/collections.js"
+printf 'db.exec("CREATE TABLE IF NOT EXISTS processor_specs (id)");\n' > "$W/newer/dist/db.js"
+eq "qmd-root: an install whose schema is newer than the digest schema refuses with --check-schema" 3 "$(rc_of python3 -I "$PINS" qmd-root "$W/newer/bin/qmd" --check-schema)"
+has_reason="$(python3 -I "$PINS" qmd-root "$W/newer/bin/qmd" --check-schema 2>&1 >/dev/null)"
+case "$has_reason" in *processor_specs*qmd-corpus-digest/1*) pass "qmd-root: the refusal names the unknown table and the digest schema id" ;; *) fail "qmd-root: the refusal names the unknown table and the digest schema id (got '$has_reason')" ;; esac
+eq "qmd-root: the same install passes without --check-schema" "$W/newer" "$(python3 -I "$PINS" qmd-root "$W/newer/bin/qmd" 2>/dev/null)"
+
 QMD="${PILOT_QMD:-$(command -v qmd || true)}"
-if [ -z "$QMD" ] || ! command -v bwrap >/dev/null 2>&1 || ! bwrap --bind / / --unshare-net true 2>/dev/null; then
-  printf 'SKIP - real-qmd rows: qmd or an unprivileged bwrap network namespace is absent on this host\n'
+QPKG=""; [ -n "$QMD" ] && QPKG="$(python3 -I "$PINS" qmd-root "$QMD" --need-vec0 --check-schema 2>/dev/null)"
+if [ -z "$QPKG" ] || ! command -v bwrap >/dev/null 2>&1 || ! bwrap --bind / / --unshare-net true 2>/dev/null; then
+  printf 'SKIP - real-qmd rows: a complete pinned qmd install or an unprivileged bwrap network namespace is absent on this host (%s)\n' "$([ -n "$QMD" ] && python3 -I "$PINS" qmd-root "$QMD" --need-vec0 --check-schema 2>&1 >/dev/null)"
 else
   NETNS="$FX/netns-run.sh"
-  QPKG="$(cd "$(dirname "$(readlink -f "$QMD")")/.." && pwd)"  # gnu-ok: Linux-only suite (bwrap namespaces)
   VEC0="$QPKG/node_modules/sqlite-vec-linux-x64/vec0.so"
   printf '# Changed\nversion two\n' > "$H/docs/changed.md"
   printf '# Postpin\nwritten after the pin\n' > "$H/docs/postpin.md"
