@@ -194,27 +194,57 @@ assume_peer_taint() {
     fi
 }
 
+step_lines() {
+    local tr="$1" step="$2" art="$3" tailed="" f=""
+    tailed="$(tail -c 524288 -- "$tr" 2>/dev/null)" || tailed="" # swallow-ok: both callers tested the file readable; an empty tail finds no record and the step stays held
+    printf '%s\n' "$tailed"
+    # shellcheck disable=SC2016
+    if ! printf '%s\n' "$tailed" | jq -Rne --argjson s "$step" '[inputs | fromjson? | select(type == "object" and .step_index == $s)] | length > 0' >/dev/null 2>&1; then
+        # shellcheck disable=SC2016
+        jq -Rc --argjson s "$step" 'fromjson? | select(type == "object" and .step_index == $s)' < "$tr" 2>/dev/null
+    fi
+    case "$art" in
+        /*)
+            for f in "$art/.system_generated/tasks/task-$step.log" "$art/.system_generated/steps/$step/output.txt"; do
+                if [ -f "$f" ] && [ -r "$f" ]; then jq -Rsc '{__file: .}' < "$f" 2>/dev/null; fi
+            done
+            ;;
+    esac
+    return 0
+}
+
+# shellcheck disable=SC2016
+STEP_JQ='def txt: if . == null then "" elif type == "string" then . else tojson end;
+def collect($s):
+    [inputs | fromjson? | select(type == "object")] as $o
+    | [$o[] | select(.step_index == $s and (.status == "DONE" or .status == "ERROR"))] as $fin
+    | [$o[] | select(.step_index == $s and .status == "RUNNING")] as $run
+    | [$o[] | select(has("__file")) | .__file] as $files
+    | [$o[] | select(.type == "SYSTEM_MESSAGE" and .content != null) | .content | txt] as $sys
+    | if $s == null then {found: false}
+      elif ($fin | length) > 0 then {found: true, text: ([$fin[] | .content | txt] + $files + $sys | join("\n"))}
+      elif ($run | length) > 0 and ($files | length) > 0 then {found: true, text: ([$run[] | .content | txt] + $files + $sys | join("\n"))}
+      else {found: false} end;
+'
+
 resolve_deferred_taint() {
-    local s="${HOME:-}/.himmel/peer-bridge" sid="" tr="" f="" step="" payload="" captured=""
+    local s="${HOME:-}/.himmel/peer-bridge" sid="" tr="" f="" step="" payload="" captured="" art=""
     [ -d "$s/taint" ] || return 0
     sid="$(printf '%s' "$INPUT" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || return 0
     case "$sid" in '' | *[!A-Za-z0-9-]*) return 0 ;; esac
     [ "${#sid}" -le 64 ] || return 0
     tr="$(printf '%s' "$INPUT" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || return 0
-    [ -f "$tr" ] && [ -r "$tr" ] || return 0
+    [ -f "$tr" ] && [ -r "$tr" ] || return 0 # fail-open-ok: an unreadable transcript leaves the pending mark in place, so the session stays held
     for f in "$s/taint/$sid".pending.agy-*; do
         [ -e "$f" ] || continue
         step="${f##*.pending.agy-}"
         case "$step" in '' | *[!0-9]*) continue ;; esac
+        art="$(printf '%s' "$INPUT" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || art=""
         # shellcheck disable=SC2016
-        payload="$(tail -c 524288 -- "$tr" 2>/dev/null | jq -nRc --argjson s "$step" --arg sid "$sid" '
-            [inputs | fromjson?
-             | select(type == "object" and .step_index == $s and .content != null and (.status == "DONE" or .status == "ERROR" or .status == "RUNNING"))
-             | .content | if type == "string" then . else tojson end] as $recs
-            | if ($recs | length) > 0 then
-                {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
-                 tool_response: {stdout: ($recs | join("\n")), error: ""}}
-              else empty end')" || continue
+        payload="$(step_lines "$tr" "$step" "$art" | jq -nRc --argjson s "$step" --arg sid "$sid" "$STEP_JQ"'
+            collect($s) | select(.found)
+            | {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
+               tool_response: {stdout: .text, error: ""}}')" || continue
         [ -n "$payload" ] || continue
         [ -f "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" ] || continue
         captured="$( { printf '%s' "$payload" | run_node_launcher --chain "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
@@ -226,45 +256,44 @@ resolve_deferred_taint() {
 }
 
 run_post_markers() {
-    local tool="$1" mapped="" why="" payload="" built="" found="" compact="" sid="" tr="" step=""
+    local tool="$1" mapped="" why="" payload="" built="" found="" compact="" sid="" tr="" step="" art=""
     mapped="$tool"
     [ "$tool" != "run_command" ] || mapped=Bash
     [ "$tool" != "read_file" ] || mapped=Read
     compact="$(printf '%s' "$INPUT" | jq -c .)" || return 0
     sid="$(printf '%s' "$compact" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || sid=""
     tr="$(printf '%s' "$compact" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || tr=""
+    step="$(printf '%s' "$compact" | jq -r '.stepIdx | if type == "number" and . >= 0 and . == floor then tostring else "" end')" || step="" # swallow-ok: an unread step writes the hard taint, the fail-closed side
+    art="$(printf '%s' "$compact" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || art=""
     # shellcheck disable=SC2016
-    built="$({ printf '%s\n' "$compact"; if [ -f "$tr" ] && [ -r "$tr" ]; then tail -c 524288 -- "$tr" 2>/dev/null; fi; } | jq -Rc --arg mt "$mapped" '
+    built="$({ printf '%s\n' "$compact"; if [ -n "$step" ] && [ -f "$tr" ] && [ -r "$tr" ]; then step_lines "$tr" "$step" "$art"; fi; } | jq -Rc --arg mt "$mapped" "$STEP_JQ"'
         fromjson as $in
         | ($in.stepIdx | if type == "number" then . else null end) as $s
-        | [inputs | fromjson?
-           | select(type == "object" and $s != null and .step_index == $s and .content != null and (.status == "DONE" or .status == "ERROR"))
-           | .content | if type == "string" then . else tojson end] as $recs
+        | collect($s) as $c
         | ($in.toolCall.args // {}) as $a
         | (if $mt == "Bash" then {command: ($a.CommandLine // "")}
            elif $mt == "Read" then {file_path: ($a.Path // "")}
            else $a end) as $ti
-        | {found: (($recs | length) > 0), payload: {
+        | {found: $c.found, payload: {
             hook_event_name: "PostToolUse",
             session_id: ($in.conversationId // ""),
             tool_use_id: ($in.toolCall.id // ""),
             tool_name: $mt,
             tool_input: $ti,
-            tool_response: {stdout: ($recs | join("\n")), error: ($in.error // "")},
+            tool_response: {stdout: ($c.text // ""), error: ($in.error // "")},
             cwd: ($in.cwd // ""),
             transcript_path: ($in.transcriptPath // "")
           }}')" || { printf 'antigravity-hook-adapter: failed to translate the PostToolUse payload\n' >&2; return 0; }
     found="$(printf '%s' "$built" | jq -r '.found')" || found=false
     payload="$(printf '%s' "$built" | jq -c '.payload')" || { printf 'antigravity-hook-adapter: failed to read the PostToolUse payload\n' >&2; return 0; }
     if [ "$found" != "true" ]; then
-        why="no finished transcript record for this step in '$tr' (file missing or unreadable, no record, or the record is still running)"
+        why="no finished transcript record for this step in '$tr' (file missing or unreadable, no record, or the record is still running with no task log or output file to read)"
     fi
     run_chain_with_payload post "$payload" phi-read-mark.sh
     case "$tool" in
         edit_file | write_file) return 0 ;;
     esac
     if [ -n "$why" ]; then
-        step="$(printf '%s' "$compact" | jq -r '.stepIdx | if type == "number" and . >= 0 and . == floor then tostring else "" end')" || step="" # swallow-ok: an unread step writes the hard taint, the fail-closed side
         assume_peer_taint "$sid" "$why" "$step"
         printf 'antigravity-hook-adapter: %s; the token-in-output scan did not run\n' "$why" >&2
         return 0
