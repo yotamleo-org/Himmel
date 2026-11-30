@@ -241,6 +241,19 @@ has "RED HIMMEL-12009: a for loop names the loop body's program" "had \`npx vite
 lacks "RED HIMMEL-12009: a for loop is never named for" "had \`for" "$BOX"
 run Bash 'while true; do npx vitest run; done'
 has "RED HIMMEL-12009: a while loop names the loop body's program" "had \`npx vitest\` refused" "$BOX"
+run Bash 'for x in do SECRETWORD; do npx vitest run; done'
+has "RED HIMMEL-12009: a literal do in a loop header never ends the header" "had \`npx vitest\` refused" "$BOX"
+lacks "RED HIMMEL-12009: a loop header word never reaches the line" "SECRETWORD" "$BOX"
+run Bash 'for f in a b;do npx vitest run; done'
+has "RED HIMMEL-12009: a compact ;do ends the loop header" "had \`npx vitest\` refused" "$BOX"
+run Bash 'cd "my dir" && npx vitest run'
+has "RED HIMMEL-12009: a quoted cd directory is skipped to the program" "had \`npx vitest\` refused" "$BOX"
+run Bash 'cd -- dir && npx vitest run'
+has "RED HIMMEL-12009: a cd with an option is skipped to the program" "had \`npx vitest\` refused" "$BOX"
+run Bash 'cd x; npx vitest run'
+has "control HIMMEL-12009: a cd ended by a semicolon is not skipped past it" "had \`cd\` refused" "$BOX"
+run Bash 'time -p npx vitest run'
+has "RED HIMMEL-12009: time names itself, never its option" "had \`time\` refused" "$BOX"
 run Bash "FOO=1 npx vitest run"
 has "RED HIMMEL-12009: an env-assignment prefix is skipped to the program" "had \`npx vitest\` refused" "$BOX"
 run Bash "cd x && FOO=1 npx vitest run"

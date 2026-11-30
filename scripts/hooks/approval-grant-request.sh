@@ -81,19 +81,30 @@ current_chief() {
     printf '%s' "$c"
 }
 command_head() {
-    local w h='' n=0 i=0 skip='' words=()
+    local w h='' n=0 i=0 j p='' prev='' skip='' words=()
     read -r -a words <<<"${1#"${1%%[![:space:]]*}"}"
     while [ "$i" -lt "${#words[@]}" ]; do
-        w=${words[$i]}; i=$((i + 1))
+        w=${words[$i]}; i=$((i + 1)); p=$prev; prev=$w
         if [ -n "$skip" ]; then
-            case "$w" in do | then) skip='' ;; esac
+            case "$w" in
+                *\;do | *\;then) skip='' ;;
+                do | then) case "$p" in *\;) skip='' ;; esac ;;
+            esac
             continue
         fi
         if [ -z "$h" ]; then
             case "$w" in
                 for | select | while | until | if | elif) skip=1; continue ;;
-                do | then | else | '{' | '!' | time) continue ;;
-                cd) if [ "${words[$((i + 1))]:-}" = '&&' ]; then i=$((i + 2)); continue; fi ;;
+                do | then | else | '{' | '!') continue ;;
+                cd)
+                    j=$i
+                    while [ "$j" -lt "$((i + 4))" ] && [ "$j" -lt "${#words[@]}" ]; do
+                        case "${words[$j]}" in
+                            '&&') i=$((j + 1)); continue 2 ;;
+                            *[\;\|\&]*) break ;;
+                        esac
+                        j=$((j + 1))
+                    done ;;
             esac
         fi
         case "$w" in *=*) continue ;; esac
