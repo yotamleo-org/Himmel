@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
-# test-tick-cpu-caches.sh — the three answers a steady chief tick used to recompute on
-# every run are kept, and each is dropped the moment an input it reads changes.
-#   1. `jira release state` (rm-queue=): kept on the release ledgers', lease's and mirror's stat plus a TTL.
-#   2. the usage-preflight census read (fleet=): kept on the usage cache's stat plus a TTL; the gate every
-#      launch runs is a separate call and is never read from here.
-#   3. the transcript customTitle index: a transcript whose size and time match the last pass keeps its titles.
-# Every stub counts its own calls, so a kept answer shows as no new call and a dropped one as a new call.
-#
-# PLATFORM GUARD: The chief kit is Linux-only.
-# shellcheck disable=SC2015,SC2016,SC2034  # SC2034: the lifted tick_title_index function sets these; `[ cond ] && pass || fail`: pass() cannot fail; single-quoted stub bodies expand at run time
+# shellcheck disable=SC2015,SC2016,SC2034
 set -uo pipefail
 
 if [ "$(uname -s)" = Darwin ]; then
@@ -162,7 +153,6 @@ printf '%s\n' '{"x":1}' '{"customTitle":"beta"}' > "$W/titles/pr/b.jsonl"
 printf '%s\n' '{"x":1}' > "$W/titles/pr/c.jsonl"
 tick_title_idx_built=0; tick_title_idx=""; tick_tdirs=()
 HOME="$W/home" TICK_PROJECTS_DIR="$W/titles"
-# shellcheck disable=SC1090
 eval "$(sed -n '/^tick_title_index() {$/,/^}$/p' "$SUT")"
 run_index() { tick_title_idx_built=0; tick_title_idx=""; rm -f "$W/grep-calls" "$W/grep-files"; tick_title_index; }
 run_index
