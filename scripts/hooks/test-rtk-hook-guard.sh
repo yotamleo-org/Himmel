@@ -47,6 +47,10 @@
 #       segment at all) keep the rewrite. 3g: a mixed forward/backslash cwd
 #       whose worktree segment itself uses backslashes still drops (see the
 #       inline justification).
+#   15. The real block-read-secrets.sh, fed a `cat .env` text payload in a
+#       scrubbed environment, exits 2 with its own refusal message; a
+#       `cat README.md` control exits 0. rtk allows every rewrite, so this
+#       guard is the fence for secret reads; the row never runs rtk.
 
 set -euo pipefail
 
@@ -712,6 +716,27 @@ HOOK
     rm -rf "$repo14"
 else
     echo "  SKIP: no rtk installed on PATH -- stub rows in 3h stand"
+fi
+
+echo "Test 15: the real secrets guard still refuses cat .env (the fence behind rtk's blanket allow)"
+rs_hook="$repo_root/scripts/hooks/block-read-secrets.sh"
+run_rs_hook() {
+    rs_rc=0
+    rs_err=$(printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" \
+        | env -u READ_SECRETS_OK -u RS_AST_TOP_CMD -u GUARD_UNWRAP_DEPTH -u GUARD_EXPANSION_DEPTH -u RS_UNROLL_DEPTH \
+            bash "$rs_hook" 2>&1 >/dev/null) || rs_rc=$?
+}
+run_rs_hook 'cat .env'
+if [ "$rs_rc" -eq 2 ] && grepq "$rs_err" -F 'refusing Bash command that reads a secret file'; then
+    assert_pass "the secrets guard exits 2 with its own refusal for cat .env"
+else
+    assert_fail "expected exit 2 and the secret-read refusal for cat .env, got rc=$rs_rc: $rs_err"
+fi
+run_rs_hook 'cat README.md'
+if [ "$rs_rc" -eq 0 ]; then
+    assert_pass "control: the secrets guard allows cat README.md"
+else
+    assert_fail "control: expected exit 0 for cat README.md, got rc=$rs_rc: $rs_err"
 fi
 
 # ---------- summary ----------
