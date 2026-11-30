@@ -17,7 +17,9 @@ front="$(awk 'NR == 1 && $0 == "---" { f = 1; next } f && $0 == "---" { exit } f
 body="$(awk 'NR == 1 && $0 == "---" { f = 1; next } f && $0 == "---" { f = 0; next } !f { print }' "$agent")"
 
 check "tools are exactly Read, WebFetch, WebSearch" "$(printf '%s\n' "$front" | sed -n 's/^tools: *//p')" "Read, WebFetch, WebSearch"
-check "model is sonnet" "$(printf '%s\n' "$front" | sed -n 's/^model: *//p')" "sonnet"
+check "model is haiku" "$(printf '%s\n' "$front" | sed -n 's/^model: *//p')" "haiku"
+check "effort is medium" "$(printf '%s\n' "$front" | sed -n 's/^effort: *//p')" "medium"
+case "$body" in *"Keep working until everything asked for is done; stop to ask only when you cannot go on."*) ok "the body carries the keep-working paragraph" ;; *) bad "the body must carry the keep-working paragraph" ;; esac
 check "name is comment-review" "$(printf '%s\n' "$front" | sed -n 's/^name: *//p')" "comment-review"
 
 case "$body" in *"report-only rule overrides"*) ok "the body names the report-only override" ;; *) bad "the body must name the report-only override" ;; esac

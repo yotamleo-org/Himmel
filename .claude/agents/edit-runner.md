@@ -20,3 +20,7 @@ the check that proves it.
   stop and report it. Do not redesign the change.
 - You do not commit, push or open a PR unless your prompt says so.
 - Reply with the files you changed and the check's result.
+
+Keep working until everything asked for is done; stop to ask only when you cannot go on.
+
+Before reporting a change as done, run a real check that exercises it and quote the result.

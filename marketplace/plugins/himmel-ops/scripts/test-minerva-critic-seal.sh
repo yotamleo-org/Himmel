@@ -273,9 +273,9 @@ if [ -z "$SEALLINE" ]; then fail "k: the seal command is in SKILL.md"; else
   seedfix
   retspec 5 "SPEC FINDINGS 1"; sealspec 5; retplan 5 "PLAN FINDINGS 1"; sealplan 5
   FIXKEY="$(basename "$SPEC")"; FIXKEY="${FIXKEY%-x.md}"
-  RET_EXTRA="$(bun "$ROUTE" closure-pack "$FIXKEY" spec --specs "$S" | head -n 1)" retspec 6 "SPEC CLEAN"; sealspec 6
+  RET_EXTRA="$(bun "$ROUTE" closure-pack "$FIXKEY" spec --specs "$S" | sed -n -e 1p -e "s/^NAMED-CHECK /NAMED-FIXED /p")" retspec 6 "SPEC CLEAN"; sealspec 6
   [ "$SEALRC" -eq 0 ] && pass "k: round 6 after a blocking round 5: the spec return is sealed with no record" || fail "k: round 6 after a blocking round 5: the spec return is sealed with no record" "$SEALOUT"
-  RET_EXTRA="$(bun "$ROUTE" closure-pack "$FIXKEY" plan --specs "$S" | head -n 1)" retplan 6 "PLAN CLEAN"; sealplan 6; [ "$SEALRC" -eq 0 ] && pass "k: the plan critic's round 6 is sealed too" || fail "k: the plan critic's round 6 is sealed too" "$SEALOUT"
+  RET_EXTRA="$(bun "$ROUTE" closure-pack "$FIXKEY" plan --specs "$S" | sed -n -e 1p -e "s/^NAMED-CHECK /NAMED-FIXED /p")" retplan 6 "PLAN CLEAN"; sealplan 6; [ "$SEALRC" -eq 0 ] && pass "k: the plan critic's round 6 is sealed too" || fail "k: the plan critic's round 6 is sealed too" "$SEALOUT"
   accepted "k: both critics at r6: accepted" "$HTML"
   printf 'decision 7\n' > "$SPEC.operator-round-r7.md"; printf 'verbatim\n' > "$S/decisions/verbatim-decision-7-x.txt"
   retspec 7 "SPEC CLEAN"; sealspec 7
