@@ -820,6 +820,18 @@ fi
 # chokepoints.json), and here a resolved script (shebang) naming a refused flag
 # is refused before launch, as is any such flag in the argv finally passed.
 CODEX_RESOLVED="$(command -v "$CODEX" 2>/dev/null || true)"
+_is_codex_shim() {
+    local t
+    t="$(readlink "$1")" || return 1
+    [ "${t##*/}" = codex-exec-shim.sh ]
+}
+if [ -n "$CODEX_RESOLVED" ] && _is_codex_shim "$CODEX_RESOLVED"; then
+    while IFS= read -r _next_codex; do
+        _is_codex_shim "$_next_codex" && continue
+        CODEX_RESOLVED="$_next_codex"
+        break
+    done < <(type -ap "$CODEX")
+fi
 if [ -n "$CODEX_RESOLVED" ] && [ -f "$CODEX_RESOLVED" ] && [ "$(head -c 2 "$CODEX_RESOLVED" 2>/dev/null)" = "#!" ]; then
     if grep -qE -e '--dangerously-bypass-hook-trust|--dangerously-bypass-approvals-and-sandbox|--yolo|--ignore-rules' "$CODEX_RESOLVED" 2>/dev/null; then
         echo "dispatch-codex-exec.sh: refusing CODEX_BIN '$CODEX': the script names a refused trust/sandbox bypass flag (the lane's argv filter cannot see a wrapper's own flags)" >&2

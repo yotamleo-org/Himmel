@@ -224,6 +224,12 @@ run_hook Bash 'command -v codex exec'
 [ "$RC" -eq 0 ] && pass "command -v lookup of two names allowed" || fail "command -v codex exec blocked (rc=$RC)"
 run_hook Bash 'echo "command -v"; echo "hint; codex exec example"'
 [ "$RC" -eq 0 ] && pass "a quoted command -v does not unbalance the quote strip" || fail "quoted command -v text blocked (rc=$RC)"
+run_hook Bash 'command -v x $(codex exec y)'
+[ "$RC" -eq 2 ] && pass "substitution after command -v still blocked" || fail "command -v x \$(codex exec y) bypassed (rc=$RC)"
+run_hook Bash 'command -v x `codex exec y`'
+[ "$RC" -eq 2 ] && pass "backtick substitution after command -v still blocked" || fail "command -v x backtick codex exec bypassed (rc=$RC)"
+run_hook Bash 'command -v x >(codex exec y)'
+[ "$RC" -eq 2 ] && pass "process substitution after command -v still blocked" || fail "command -v x >(codex exec y) bypassed (rc=$RC)"
 run_hook Bash 'command -p -v codex exec'
 [ "$RC" -eq 0 ] && pass "command -p -v lookup allowed" || fail "command -p -v codex exec blocked (rc=$RC)"
 run_hook Bash "command -v $SD/rogue.sh"

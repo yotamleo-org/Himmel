@@ -106,7 +106,7 @@ _ENVPFX='(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|timeout|nohup|sudo|time|command|
 _CODEX_BASE='([^[:space:]|;&()`]*[/\\])?(codex|codex\.exe)'
 _VERB='([[:space:]]+[^|;&]*)?[[:space:]]exec([[:space:];&|<>()]|$)'
 _strip_lookup() {
-    printf '%s' "$1" | sed -E "s/(^|[^A-Za-z0-9_])command[[:space:]]+(-p[[:space:]]+)?-[vV][^;&|\"']*/\1/g"
+    printf '%s' "$1" | sed -E "s/(^|[^A-Za-z0-9_])command[[:space:]]+(-p[[:space:]]+)?-[vV][^;&|\"'\$()\`<>]*/\1/g"
 }
 _raw_in_text() {
     local text stripped

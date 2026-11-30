@@ -1221,6 +1221,19 @@ set -e
 assert_rc 2 "a CODEX_BIN wrapper carrying the hook-trust bypass is refused" "17g rc=$RC out=$OUT"
 if grep -q '^codex$' "$LOG" 2>/dev/null; then fail "17g wrapper was launched"; else pass "17g wrapper not launched"; fi
 
+mkdir -p "$TMP/shimlink" "$TMP/wrapbin"
+ln -sf "$SCRIPT_DIR/codex-exec-shim.sh" "$TMP/shimlink/codex"
+cp "$BYPASS_BIN" "$TMP/wrapbin/codex"
+: > "$LOG"
+set +e
+OUT="$(env -u CODEX_BIN "PATH=$TMP/shimlink:$TMP/wrapbin:$PATH" SBL_HELPER="$LOCK_LIB" \
+    CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER" \
+    bash "$DISPATCH" --worktree "$WT" do-it 2>&1)"
+RC=$?
+set -e
+assert_rc 2 "a wrapper named codex behind the shim is refused too" "17g2 rc=$RC out=$OUT"
+if grep -q '^codex$' "$LOG" 2>/dev/null; then fail "17g2 wrapper was launched"; else pass "17g2 wrapper not launched"; fi
+
 # 17h: CODEX_BIN and the trust-check override are registered chokepoint seams,
 # so an env-prefixed call of the dispatch is denied by block-chokepoint-env-prefix.
 if node -e '
