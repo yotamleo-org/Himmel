@@ -754,6 +754,7 @@ type LedgerRow = { row: string; [field: string]: any };
 const ANSWER_LINE = /^RESTORE-(HOLDS|BREAKS) ([A-Za-z][\w.-]*) decision (\d+) ([0-9a-f]{12})$/;
 const NAMED_LINE = /^NAMED-(FIXED|OPEN) ([A-Za-z][\w.-]*) ([0-9a-f]{12})(?: -> ([A-Za-z][\w.-]*))?$/;
 type NamedAnswer = { open: boolean; id: string; token: string; to?: string };
+const namedLinesOf = (text: string) => text.split("\n").filter(l => /^NAMED-(?:FIXED|OPEN)\b/.test(l));
 const namedAnswersOf = (text: string): NamedAnswer[] => text.split("\n").flatMap(l => { const m = NAMED_LINE.exec(l); return m ? [{ open: m[1] === "OPEN", id: m[2], token: m[3], ...(m[4] ? { to: m[4] } : {}) }] : []; });
 
 export { returnSha, keyOf } from "../jira/src/release/pinned.ts";
@@ -1200,15 +1201,13 @@ function capRefusal(key: string, rows: LedgerRow[], kind: Kind, round: number): 
     : `${key} writer round ${round} needs a round-critical record with the operator's words (--decision and --quote; under decision 1418 a chief decision file quotes them and gives its reason)`;
   const lags = round === kindRound(rows, kind) + 1 && kindRound(rows, kind) < writerRound(rows);
   const text = lags ? `${base} (${kind} lags the writer round: open it with round-critical --closure --round ${kind}:${round}${extensionOffer(rows, kind, round)})` : base;
-  return `${text}; if its bytes changed after the seal, open it with ${closureRoute(key, rows, routeKinds(rows, kind, round))}`;
+  return `${text}; if its bytes changed after the seal, open it with ${closureRoute(key, rows, kind, round)}`;
 }
-function routeKinds(rows: LedgerRow[], kind: Kind, round: number): Kind[] {
+function closureRoute(key: string, rows: LedgerRow[], kind: Kind, round: number): string {
   const targets = closureTargets(replayStateOf(rows as Rows), { spec: kindRound(rows, "spec"), plan: kindRound(rows, "plan") });
-  return targets.length && targets.every(t => t.round === round) ? targets.map(t => t.kind) : [kind];
-}
-function closureRoute(key: string, rows: LedgerRow[], kinds: Kind[]): string {
-  const list = allFindingsOf(latestOf(rows), kinds).map(qualified).join(",");
-  return `round-critical ${key} --closure${list ? ` --finding ${list}` : ""} --decision <d> --quote <q>`;
+  const split = !(targets.length && targets.every(t => t.round === round));
+  const list = allFindingsOf(latestOf(rows), split ? [kind] : targets.map(t => t.kind)).map(qualified).join(",");
+  return `round-critical ${key} --closure${list ? ` --finding ${list}` : ""}${split ? ` --round ${kind}:${round}` : ""} --decision <d> --quote <q>`;
 }
 function extensionOffer(rows: LedgerRow[], kind: Kind, round: number): string {
   const aim = extensionAim({ spec: kindRound(rows, "spec"), plan: kindRound(rows, "plan") }, { spec: latestReturns(rows, "spec"), plan: latestReturns(rows, "plan") });
@@ -1459,7 +1458,7 @@ async function admit(t: SealTarget, rows: Rows): Promise<Admission | null> {
     }
   }
   if (round <= CRITIC_ROUND_CAP) {
-    if (namedAnswersOf(t.text).length) throw new Error(`${t.key} ${t.kind} round ${round} is a full round: its return carries a NAMED-FIXED or NAMED-OPEN line, which answers a closure check only`);
+    if (namedLinesOf(t.text).length) throw new Error(`${t.key} ${t.kind} round ${round} is a full round: its return carries a NAMED-FIXED or NAMED-OPEN line, which answers a closure check only`);
     return { round, mode: "full" };
   }
   const { changed, baseline } = await closureCheck(t.specs, t.key, t.kind, round, rows, t.text, t.page, from);
@@ -1469,11 +1468,13 @@ async function admit(t: SealTarget, rows: Rows): Promise<Admission | null> {
 
 function namedGate(t: SealTarget, round: number, required: Named[], headings: Finding[]): void {
   const answers = namedAnswersOf(t.text); const where = `${t.key} ${t.kind} round ${round}`;
+  const malformed = namedLinesOf(t.text).find(l => !NAMED_LINE.test(l));
+  if (malformed !== undefined) throw new Error(`${where}: '${malformed}' is not NAMED-FIXED <id> <token> or NAMED-OPEN <id> <token> -> <new id>`);
   for (const f of required) {
-    const mine = answers.filter(a => a.id === f.id); const token = namedToken(f);
-    if (mine.length !== 1 || mine[0].token !== token) throw new Error(`${where} answers ${f.id} ${mine.length === 0 ? "nowhere" : mine.length > 1 ? "more than once" : `with token ${mine[0].token}`}: its return needs exactly one NAMED-FIXED or NAMED-OPEN line for ${f.id} with token ${token}; give the critic the closure-pack`);
+    const token = namedToken(f); const mine = answers.filter(a => a.id === f.id && a.token === token); const other = answers.find(a => a.id === f.id && a.token !== token);
+    if (mine.length !== 1) throw new Error(`${where} answers ${f.id} ${mine.length > 1 ? "more than once" : other ? `with token ${other.token}` : "nowhere"}: its return needs exactly one NAMED-FIXED or NAMED-OPEN line for ${f.id} with token ${token}; give the critic the closure-pack`);
   }
-  const extra = answers.find(a => !required.some(f => f.id === a.id));
+  const extra = answers.find(a => !required.some(f => f.id === a.id && namedToken(f) === a.token));
   if (extra) throw new Error(`${where} answers ${extra.id}, which is not a finding the round must answer`);
   const bad = answers.find(a => a.open ? !a.to || !headings.some(h => h.id === a.to) : a.to !== undefined);
   if (bad) throw new Error(bad.open ? `${where}: NAMED-OPEN ${bad.id} points at ${bad.to ?? "nothing"}, which is not a finding heading of this return` : `${where}: NAMED-FIXED ${bad.id} points at ${bad.to}; only NAMED-OPEN names a new finding`);
@@ -2135,7 +2136,7 @@ export async function roundExtension(specs: string, key: string, o: { findings: 
     if (!o.findings.length || !o.why.trim() || !o.chief.trim()) throw new Error("round-extension: --findings, --why and --chief are all required");
     const writer = writerRound(rows);
     const refused = writer === CRITIC_ROUND_CAP ? KINDS.find(k => kindRound(rows, k) === writer && capRefusal(key, rows, k, writer + 1)) : undefined;
-    if (refused) throw new Error(`round-extension: ${key} writer round ${writer + 1} opens only on a closure record: ${closureRoute(key, rows, routeKinds(rows, refused, writer + 1))}`);
+    if (refused) throw new Error(`round-extension: ${key} writer round ${writer + 1} opens only on a closure record: ${closureRoute(key, rows, refused, writer + 1)}`);
     if (writer < CRITIC_ROUND_CAP + 1) throw new Error(`round-extension: ${key} is at writer round ${writer}; rounds 1 to ${CRITIC_ROUND_CAP + 1} need no extension`);
     const latest = { spec: latestReturns(rows, "spec"), plan: latestReturns(rows, "plan") }; const open = openFindingsOf(latest);
     if (!open.length) throw new Error(`round-extension: ${key} has no open blocking finding in its latest returns; there is nothing to close`);

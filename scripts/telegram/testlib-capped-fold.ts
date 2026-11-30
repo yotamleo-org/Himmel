@@ -114,7 +114,8 @@ export async function buildRoundFixture(request: RoundFixtureRequest): Promise<R
     const seals = await Promise.all(reads.map(async path => ({ path, sha: sha(await readFile(path)), rel: relative(dirname(verdict), path) })));
     const quote = (s: { path: string; sha: string }) => r.quote === 'sha-path-two-space' ? `READ-SHA256 ${s.sha}  ${s.path}` : r.quote === 'legacy-path-sha' ? `READ-SHA256 ${s.path} ${s.sha}` : `READ-SHA256 ${s.sha} ${s.path}`;
     const prior = r.closure ? previous[r.kind]! : '';
-    const answered = r.named ?? (r.closure ? [...parseFindings(prior, r.kind, r.round - 1).findings.map(f => ({ id: f.id }))] : []);
+    const parsed = parseFindings(prior, r.kind, r.round - 1);
+    const answered = r.named ?? (r.closure ? [...parsed.findings.map(f => ({ id: f.id })), ...parsed.unrated_ids.map(id => ({ id }))] : []);
     const answers = answered.map(a => a.open ? `NAMED-OPEN ${a.id} ${returnSha(prior).slice(0, 12)} -> ${a.open}` : `NAMED-FIXED ${a.id} ${returnSha(prior).slice(0, 12)}`);
     const lines = [...(request.declarations === false ? [] : [`Key: ${request.key}`, `Reviewed: spec ${sha(await readFile(spec))}`]), `Fixture: ${r.kind} round ${r.round}`,
       ...seals.map(quote), ...(r.closure ? [closureMarker(request.key, r.kind, r.round, returnSha(prior))] : []), ...body, ...answers, ...seals.map(s => `CONTENT-SHA256 ${s.sha} ${s.rel}`), last!, ''];

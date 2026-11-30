@@ -9205,6 +9205,7 @@ test("HIMMEL-11321 7a refusal suffix", async () => {
   const a = await lagClosureTree(); const whyA = (await status(a.specs)).why;
   expect(whyA).toContain(`spec round 7: ${T5(7)} (${lagging("spec", 7)})`);
   expect(whyA).toContain(`plan round 10: ${T5(10)}${ROUTE('', true)}`);
+  expect(whyA).toContain(`(${lagging("spec", 7)})${ROUTE("", true)} --round spec:7 --decision <d> --quote <q>`);
   const b = await lag3Tree(); const whyB = (await status(b.specs)).why;
   expect(whyB).toContain(`spec round 8: ${T5(8)}${ROUTE("", true)}`); expect(whyB).toContain(`; plan round 7: ${T5(7)} (${lagging("plan", 7)} or round-extension)${ROUTE("", true)}`);
   const c = await lag3Tree(true); const whyC = (await status(c.specs)).why;
@@ -10456,6 +10457,7 @@ test("R14-R18: the seal refuses a return that misses, repeats or mis-tokens an a
   expect((await seal(`NAMED-FIXED F40 ${tok}`, `NAMED-FIXED F40 ${tok}`, `NAMED-FIXED F41 ${tok}`, `NAMED-FIXED F42 ${tok}`)).err).toContain("answers F40 more than once");
   expect((await seal(`NAMED-OPEN F40 ${tok} -> C1`, `NAMED-FIXED F41 ${tok}`, `NAMED-FIXED F42 ${tok}`)).err).toContain("NAMED-OPEN F40 points at C1, which is not a finding heading of this return");
   expect((await seal(`NAMED-FIXED F40 ${tok}`, `NAMED-FIXED F41 ${tok}`, `NAMED-FIXED F42 ${tok}`, `NAMED-FIXED P31 ${tok}`)).err).toContain("answers P31, which is not a finding the round must answer");
+  expect((await seal(`NAMED-FIXED F40 ${tok}`, `NAMED-FIXED F41 ${tok}`, `NAMED-FIXED F42 ${tok}`, "NAMED-FIXED F40 not-a-token")).err).toContain("'NAMED-FIXED F40 not-a-token' is not NAMED-FIXED <id> <token> or NAMED-OPEN <id> <token> -> <new id>");
   expect(rowsOf(t.specs, "round").filter((x) => x.round === 6)).toEqual([]);
   expect((await seal("- **C1** (minor) the placement fix leaves one wording gap", `NAMED-FIXED F40 ${tok}`, `NAMED-OPEN F41 ${tok} -> C1`, `NAMED-FIXED F42 ${tok}`)).err).toBe("");
   expect(rowsOf(t.specs, "round").find((x) => x.critic === "spec" && x.round === 6)).toMatchObject({ mode: "closure", named_fixed: [`F40@${tok}`, `F42@${tok}`], named_open: [`F41@${tok}->C1`] });
