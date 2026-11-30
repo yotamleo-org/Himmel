@@ -711,7 +711,7 @@ function lintParagraphs(row, byName, paragraphs) {
   if (!agent || !paragraphs) return gaps;
   const body = squash(agent.body);
   const removed = Array.isArray(agent.disallowedTools) ? agent.disallowedTools : [];
-  const edits = Array.isArray(agent.tools) ? agent.tools.some((t) => EDIT_TOOLS.includes(t)) : EDIT_TOOLS.some((t) => !removed.includes(t));
+  const edits = EDIT_TOOLS.some((t) => !removed.includes(t) && (!Array.isArray(agent.tools) || agent.tools.includes(t)));
   if (!paragraphs.keep || !body.includes(paragraphs.keep)) gaps.push(`${row.id} is a Haiku row but agent file ${agent.name} lacks the keep-working paragraph of scripts/lanes/haiku-paragraphs.md`);
   if (edits && (!paragraphs.check || !body.includes(paragraphs.check))) gaps.push(`${row.id} is a Haiku row and agent file ${agent.name} can edit, but it lacks the real-check paragraph of scripts/lanes/haiku-paragraphs.md`);
   return gaps;

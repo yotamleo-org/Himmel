@@ -828,6 +828,8 @@ test('table lint (I7): the real files carry the paragraphs, and removing one is 
   const inherits = (fixture, body) => lintOf((t) => { rowOf(t, 'H2').proposed.agent_type = 'fixture'; rowOf(t, 'H2').today.agent_type = 'fixture'; t.agent_types.fixture = 'edit-list'; }, { ...INPUTS, agents: [...INPUTS.agents, { ...fixtureAgent('disallowed-agent.md'), name: 'fixture', ...fixture, body }] });
   assert.match(inherits({}, PARAGRAPHS.keep)[0], /fixture.*real-check paragraph/, 'an omitted tools key inherits the editing tools');
   assert.deepEqual(inherits({ disallowedTools: ['Agent', 'Edit', 'Write', 'NotebookEdit', 'MultiEdit'] }, PARAGRAPHS.keep), [], 'a helper whose editing tools are all removed needs no real-check paragraph');
+  assert.deepEqual(inherits({ tools: ['Read', 'Edit'], disallowedTools: ['Agent', 'Edit'] }, PARAGRAPHS.keep), [], 'a listed tool that is also disallowed is not an editing tool');
+  assert.match(inherits({ tools: ['Read', 'Edit'], disallowedTools: ['Agent'] }, PARAGRAPHS.keep)[0], /fixture.*real-check paragraph/);
   assert.equal(stripFrontmatter('---\nname: x\n---\nbody\n'), 'body\n');
   assert.equal(stripFrontmatter('---\n---\nbody\n'), 'body\n', 'an empty frontmatter block is stripped');
   assert.equal(stripFrontmatter('---\nname: x\n---\n---\nrule above\n'), '---\nrule above\n', 'a body that opens with a horizontal rule keeps it');
