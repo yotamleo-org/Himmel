@@ -493,7 +493,6 @@ def validate_rm(worker, i):
         die('rm worker %s: model %r must be an opus model (the release manager runs at opus; the brief carries an opus Tier line)' % (label, worker['model']))
     if worker.get('effort') not in (None,) + EFFORTS:
         die('rm worker %s: effort %r must be one of %s' % (label, worker.get('effort'), '|'.join(EFFORTS)))
-    check_effort_reason(worker, 'rm worker %s' % label, 'opus')
 
 
 PROOF_CHECKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'scripts', 'ticket-standard-check.sh')

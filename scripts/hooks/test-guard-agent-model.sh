@@ -111,8 +111,8 @@ check "claude catch-all agent + opus, no TIER line -> deny" block "$(agent claud
 check "claude catch-all agent + opus + TIER reason -> allow" allow "$(agent claude opus "$TIERMARK")"
 check "general-purpose + opus + TIER reason -> allow" allow "$(agent general-purpose opus "$TIERMARK")"
 check "general-purpose + opus + ESCALATION reason -> allow" allow "$(agent general-purpose opus "$MARK")"
-silent "general-purpose + opus + TIER reason -> no output" "$(agent general-purpose opus "$TIERMARK")"
-silent "general-purpose + opus + ESCALATION reason -> no output" "$(agent general-purpose opus "$MARK")"
+silent "general-purpose + opus + TIER reason + effort medium -> no output" "$(agent general-purpose opus "$TIERMARK" | jq -c '.tool_input.effort = "medium"')"
+silent "general-purpose + opus + ESCALATION reason + effort medium -> no output" "$(agent general-purpose opus "$MARK" | jq -c '.tool_input.effort = "medium"')"
 tdeny="$(agent general-purpose opus 'x' | bash "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
 case "$tdeny" in
     *"model: sonnet"*"TIER: <reason>"*) ok "tier deny names sonnet and the TIER line" ;;
@@ -160,6 +160,12 @@ ewarn "judge + effort max (frontmatter says high) -> warn" "$(agent_e judge '' m
 ewarn "judge-ro + effort max (frontmatter says high) -> warn" "$(agent_e judge-ro '' max 'x')"
 ewarn "comment-sicko + effort high (frontmatter says medium) -> warn" "$(agent_e comment-sicko '' high 'x')"
 ewarn "path-shaped agent name + effort high -> warn (no frontmatter lookup)" "$(agent_e ../agents/judge '' high 'x')"
+ewarn "Opus + TIER rescue + no effort at all -> warn (it inherits the session effort)" "$(agent general-purpose opus "$TIERMARK")" "inherits"
+ewarn "Explore + Opus + no effort -> warn" "$(agent Explore opus 'x')" "inherits"
+silent "Opus + TIER rescue + effort medium -> no output" "$(agent_e general-purpose opus medium "$TIERMARK")"
+silent "Opus + TIER rescue + no effort + EFFORT reason -> no output" "$(agent general-purpose opus "$TIERMARK"$'\nEFFORT: cross-file trust-path verdict')"
+silent "Sonnet + no effort -> no output (only Opus warns on a missing effort)" "$(agent general-purpose sonnet 'x')"
+silent "brief-drafter + Opus + TIER rescue + no effort -> no output (its frontmatter effort is medium)" "$(agent brief-drafter opus "$TIERMARK")"
 silent "judge + effort high (its own frontmatter effort) -> no output" "$(agent_e judge '' high "$JBX")"
 silent "judge-ro + opus + effort high (its own frontmatter effort) -> no output" "$(agent_e judge-ro opus high "$JBX")"
 ewarn "effort high + placeholder EFFORT reason -> warn" "$(agent_e general-purpose sonnet high $'x\nEFFORT: n/a')"

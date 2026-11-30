@@ -623,22 +623,27 @@ Only the hard-call row of this table stays on `general-purpose`. A spec or plan 
 `guard-agent-model.sh` reads the dispatch's `model`, so a `model: fable` agent
 definition would skip the `ESCALATION:` check. Pass `model: fable` and the
 `ESCALATION:` line on each such dispatch.
-A dispatch that sets effort to `high`, `xhigh` or `max` with no
-`EFFORT: <reason>` line in its prompt draws a warning from
-`guard-agent-model.sh` (warn only, same reason test as `TIER:`). An effort equal
-to the named agent's own `effort:` frontmatter, such as `judge` at `high`, draws
-no warning.
+A non-judge dispatch on an Opus model that sets effort to `high`, `xhigh` or `max` with no
+`EFFORT: <reason>` (or `ESCALATION: <reason>`) line in its prompt is denied by
+`guard-agent-model.sh` (same reason test as `TIER:`); a `TIER:` line alone does not rescue it.
+A dispatch on any other model at those efforts with no `EFFORT:` line draws a warning only,
+and so does an Opus dispatch with no effort set at all (it inherits the session's effort): set
+`effort: medium` on the call. An effort equal to the named agent's own `effort:` frontmatter,
+such as `judge` at `high`, draws no warning.
 
 A `general-purpose`, `claude` (the catch-all) or untyped helper defaults to `sonnet` (Sonnet 5.5). Dispatched
 on an Opus model with no escalation line (`TIER: <reason>` or `ESCALATION: <reason>`
 in its prompt), `guard-agent-model.sh` denies it and names `model: sonnet`; the
 reason must pass the same length and placeholder test as `ESCALATION:`. The types
 under this default are the `default_sonnet_agent_types` list in
-`scripts/guardrails/agent-model-policy.json`. `ticket-auditor` and `page-reviewer`
-are not on it: they stay on Opus under the operator's audit and docs rule.
+`scripts/guardrails/agent-model-policy.json`; it names the helpers `brief-drafter`,
+`ticket-auditor`, `page-reviewer`, `comment-sicko`, `edit-runner` and `haiku-worker`
+too, so an Opus dispatch of any of them with no `TIER:` or `ESCALATION:` line is
+denied. The operator's audit and docs rulings below keep those classes on Opus
+through a usable `TIER:` line, not through a default.
 
-Any other helper (a named agent) dispatched on an Opus model with no `TIER: <reason>`
-line draws a warning from `guard-agent-model.sh` (warn only, never a deny).
+Any other helper type (`Explore`, `Plan` and the like) dispatched on an Opus model with no
+`TIER: <reason>` line draws a warning from `guard-agent-model.sh` (warn only, never a deny).
 Opus is for the one hard call: put the reason on that line.
 
 **Operator-ruled Opus classes.** The table is not the whole rule.

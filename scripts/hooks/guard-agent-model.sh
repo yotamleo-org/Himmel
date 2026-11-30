@@ -32,12 +32,20 @@
 # permissionDecision. It fires for any session, not only a chief: the payload
 # carries no role, and a worker's Opus helper is the same spend.
 #
-# EFFORT WARN (never a deny): any Agent dispatch whose `effort` is
+# OPUS HIGH DENY (operator decision 1777): a non-judge dispatch on an Opus model
+# whose `effort` is high, xhigh or max and whose prompt has no usable
+# `EFFORT: <reason>` or `ESCALATION: <reason>` line is denied, before the TIER
+# branch, so a `TIER:` line alone no longer keeps Opus at high.
+#
+# EFFORT WARN (never a deny): any other Agent dispatch whose `effort` is
 # high, xhigh or max and whose prompt has no `EFFORT: <reason>` line (same
 # reason-quality test) gets one additionalContext line; it joins the TIER warn
-# when both fire. A dispatch a deny, an ESCALATION rescue or a DELTA-JUDGE rescue
-# already handles gets no effort warn. A missing or non-string `effort` warns on nothing, and so does
-# an effort equal to the named agent's own `effort:` frontmatter (judge at high).
+# when both fire. An Opus dispatch with NO `effort` at all (it inherits the
+# session's) warns too, unless the named agent's own `effort:` frontmatter is
+# low or medium. A dispatch a deny, an ESCALATION rescue or a DELTA-JUDGE rescue
+# already handles gets no effort warn. A non-string `effort` on a non-Opus
+# dispatch warns on nothing, and so does an effort equal to the named agent's
+# own `effort:` frontmatter (judge at high).
 #
 # Allow prints NOTHING (no stdout, no stderr) unless a marker just rescued a
 # deny or a WARN above fired: zero context cost. A missing `model` is allowed here
@@ -136,7 +144,10 @@ verdict=$(printf '%s' "$input" | jq -r --slurpfile pol "$policy" --arg fe "$agen
     | [$ti.prompt | s | split("\n")[] | capture("^[ \\t]*EFFORT:[ \\t]*(?<r>.*)$")? | .r | clean
        | select(length >= $min and norm != "" and (norm as $n | $ph | any(. == $n) | not))] as $egood
     | ($tool == "Agent" and ($e | test("^(high|xhigh|max)$")) and ($egood | length) == 0
-       and $e != ($fe | ascii_downcase | clean)) as $ewarn
+       and $e != ($fe | ascii_downcase | clean)) as $ewarn_hi
+    | ($tool == "Agent" and (try ($wpats | any(. as $r | $m | test($r))) catch false) and ($isj | not) and $e == "" and ($egood | length) == 0
+       and (($fe | ascii_downcase | clean) | test("^(low|medium)$") | not)) as $enone
+    | ($ewarn_hi or $enone) as $ewarn
     | (if $tool != "Agent" then "allow"
        elif $iscrit then "critic"
        elif $m == "" then "allow"
@@ -176,7 +187,11 @@ if [ "$kind" = "warn" ] || [ "$kind" = "allow" ]; then
     warn_msg=""
     [ "$kind" = "warn" ] && warn_msg="agent-model-warn: a helper dispatch on '${model}' with no TIER: line. Name the cheapest tier that can do the job (CLAUDE.md: raise effort before tier): sonnet for workers.json drafting, wave prep, ticket audits and per-page docs reviews; haiku at medium effort for a specified edit list ending in a machine check. Opus only for the one hard call: re-dispatch on a cheaper model, or add a prompt line 'TIER: <reason>' with a real reason (docs/handover/running-a-chief.md, helper table)."
     [ "$jbflag" = "jb" ] && warn_msg="${warn_msg:+$warn_msg }$jb_msg"
-    [ "$eflag" = "effort" ] && warn_msg="${warn_msg:+$warn_msg }agent-model-effort-warn: a dispatch at effort '${effort}' with no EFFORT: line. Each helper kind has a default effort (docs/handover/running-a-chief.md, helper table): drop the effort override, or add a prompt line 'EFFORT: <reason>' with a real reason."
+    if [ "$eflag" = "effort" ] && [ "$effort" = "-" ]; then
+        warn_msg="${warn_msg:+$warn_msg }agent-model-effort-warn: an Opus dispatch with no effort set takes the effort it inherits, which can be high. Set effort to medium on the call (raise effort only for the one hard call), or add a prompt line 'EFFORT: <reason>' with a real reason (docs/handover/running-a-chief.md, helper table)."
+    elif [ "$eflag" = "effort" ]; then
+        warn_msg="${warn_msg:+$warn_msg }agent-model-effort-warn: a dispatch at effort '${effort}' with no EFFORT: line. Each helper kind has a default effort (docs/handover/running-a-chief.md, helper table): drop the effort override, or add a prompt line 'EFFORT: <reason>' with a real reason."
+    fi
     [ -n "$warn_msg" ] || exit 0
     jq -nc --arg ctx "$warn_msg" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$ctx}}' 2>/dev/null
     exit 0
