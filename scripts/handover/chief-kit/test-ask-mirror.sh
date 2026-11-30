@@ -294,6 +294,19 @@ check "R26 a continuation straight under a bang line stays in the command" "$(se
 run chief-sid $'Needs you: R27 indented here-document.\n\n    cat >README.md <<\'EOF\'\n    ```\n    hello\n    ```\n    EOF\n        ! deeper\n'
 check "R27 the fence-like lines and the deeper bang line stay in the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '````\ncat >README.md <<'"'"'EOF'"'"'\n```\nhello\n```\nEOF\n    ! deeper\n````'
 
+echo "R28: each bare code goes as its own message, also after a bang command and after a fence"
+run chief-sid $'Needs you: R28 type these codes.\n\nGO-R28-7731\n\nGO-R28-8842'
+check "R28 three posts" "$(ncalls)" "3"
+check "R28 second is the first code alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R28-7731\n```'
+check "R28 third is the second code alone" "$(sed -n 3p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R28-8842\n```'
+run chief-sid $'Needs you: R28 run, then type.\n\n! bash /home/u/r28.sh\n\nGO-R28-1111\n\nGO-R28-2222'
+check "R28 after a bang: four posts" "$(ncalls)" "4"
+check "R28 after a bang: the command stays alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r28.sh\n```'
+check "R28 after a bang: the last code goes alone" "$(sed -n 4p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R28-2222\n```'
+run chief-sid $'Needs you: R28 fence then code.\n\n```\nbash /home/u/r28b.sh\n```\n\nGO-R28-3333'
+check "R28 after a fence: three posts" "$(ncalls)" "3"
+check "R28 after a fence: the code goes alone" "$(sed -n 3p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R28-3333\n```'
+
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 echo "ask-mirror: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

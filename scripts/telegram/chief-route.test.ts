@@ -10344,6 +10344,23 @@ test("K19: a bang line indented deeper inside an indented block keeps its extra 
   expect(toTelegramHtml(parts[1])).toBe("<pre>cat &lt;&lt;EOF\n    ! keep this indentation\ngit log `date`\nEOF</pre>");
 });
 
+test("K20: a command holding a three-backtick line renders as one code block, with no line lost", async () => {
+  const parts = await askParts("chief-reply", `${ASK_LINE}\n\n    cat >README.md <<'EOF'\n    \`\`\`\n    hello\n    \`\`\`\n    EOF`);
+  expect(toTelegramHtml(parts[1])).toBe("<pre>cat &gt;README.md &lt;&lt;'EOF'\n```\nhello\n```\nEOF</pre>");
+});
+
+test("K21: a ticket key inside an indented command is not briefed, one in the ask is", async () => {
+  expect((await askParts("chief-reply", "Needs you: check HIMMEL-9478 first."))[0]).toContain("Deployment: test VMs");
+  const parts = await askParts("chief-reply", "Needs you: run the command below.\n\n    bash /a.sh HIMMEL-9478");
+  expect(parts[1]).toBe(FZ("bash /a.sh HIMMEL-9478"));
+});
+
+test("K22: each bare code goes as its own message, also after a bang command and after a fence", async () => {
+  expect(await askParts("chief-reply", "Needs you: type these codes.\n\nGO-7731\n\nGO-8842")).toEqual(["Needs you: type these codes.", FZ("GO-7731"), FZ("GO-8842")]);
+  expect(await askParts("chief-reply", "Needs you: run, then type.\n\n! bash /a.sh\n\nGO-7731\n\nGO-8842")).toEqual(["Needs you: run, then type.", FZ("! bash /a.sh"), FZ("GO-7731"), FZ("GO-8842")]);
+  expect(await askParts("chief-reply", "Needs you: run, then type.\n\n```\nbash /a.sh\n```\n\nGO-7731")).toEqual(["Needs you: run, then type.", FZ("bash /a.sh"), FZ("GO-7731")]);
+});
+
 test("K4: an ask with no command, a numbered list and a reply with a fence but no ask each stay as sent", async () => {
   const plain = "Needs you: say yes to start the build.";
   expect(await askParts("chief-reply", plain)).toEqual([plain]);

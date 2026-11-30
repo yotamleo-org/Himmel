@@ -2635,17 +2635,21 @@ function fenceEnd(lines: string[], open: number, ticks: number): number {
 function nextIsCode(lines: string[], from: number): boolean {
   let k = from;
   while (k < lines.length && lines[k].trim() === "") k++;
-  return k < lines.length && !ASK_LINE_RE.test(lines[k]) && (singleCode(lines[k], false) !== null || INDENT_RE.test(lines[k]) || FENCE_OPEN_RE.test(lines[k]));
+  return k < lines.length && !ASK_LINE_RE.test(lines[k]) && (singleCode(lines[k], false) !== null || INDENT_RE.test(lines[k]));
 }
+type AskSegment = { t: string; code: boolean };
 export function splitAskCode(text: string): string[] {
+  return splitAskSegments(text)?.map((s) => s.t) ?? [text];
+}
+function splitAskSegments(text: string): AskSegment[] | null {
   const lines = text.split("\n");
-  const out: string[] = []; let ask: string[] = []; let code: string[] = [];
+  const out: AskSegment[] = []; let ask: string[] = []; let code: string[] = [];
   let seenAsk = false; let inCode = false; let run = false; let prevBlank = false; let extracted = false;
-  const flushAsk = () => { const t = blankLead(ask.join("\n")); if (t) out.push(t); ask = []; };
+  const flushAsk = () => { const t = blankLead(ask.join("\n")); if (t) out.push({ t, code: false }); ask = []; };
   const openCode = () => { if (!inCode) { flushAsk(); inCode = true; } };
   const closeCode = () => {
     const t = inCode ? blankLead(code.join("\n")) : "";
-    if (t) { out.push(asFence(t)); extracted = true; }
+    if (t) { out.push({ t: asFence(t), code: true }); extracted = true; }
     code = []; inCode = false; run = false;
   };
   for (let i = 0; i < lines.length; i++) {
@@ -2656,7 +2660,7 @@ export function splitAskCode(text: string): string[] {
     if (fence) {
       const end = fenceEnd(lines, i, fence[1].length);
       if (!seenAsk) { ask.push(...lines.slice(i, end + 1)); }
-      else { openCode(); code.push(...lines.slice(i + 1, end)); run = false; }
+      else { closeCode(); openCode(); code.push(...lines.slice(i + 1, end)); closeCode(); }
       i = end; prevBlank = false;
       continue;
     }
@@ -2667,15 +2671,28 @@ export function splitAskCode(text: string): string[] {
     }
     const single = seenAsk && !cont ? singleCode(line, prevBlank) : null;
     const start = seenAsk && !isAsk && single === null && prevBlank && INDENT_RE.test(line) && !LIST_ITEM_RE.test(line);
-    if (cont || start || single !== null) { openCode(); code.push(single ?? line.replace(/^(?: {4}|\t)/, "")); run = true; prevBlank = false; continue; }
+    if (cont || start || single !== null) {
+      openCode(); code.push(single ?? line.replace(/^(?: {4}|\t)/, "")); run = true; prevBlank = false;
+      if (single !== null && !BANG_RE.test(line) && !SPAN_RE.test(line)) closeCode();
+      continue;
+    }
     closeCode(); ask.push(line); prevBlank = line.trim() === "";
   }
   closeCode(); flushAsk();
-  return extracted ? out : [text];
+  return extracted ? out : null;
 }
 
+const isAskKind = (kind: string | undefined) => kind === "chief-reply" || kind === "chief-ask";
+
 function replyParts(kind: string | undefined, text: string): string[] {
-  return (kind === "chief-reply" || kind === "chief-ask" ? splitAskCode(text) : [text]).flatMap((p) => splitParts(p));
+  return (isAskKind(kind) ? splitAskCode(text) : [text]).flatMap((p) => splitParts(p));
+}
+
+function briefReply(kind: string | undefined, text: string, refWord: string): ReturnType<typeof briefTextCounted> {
+  const segs = isAskKind(kind) ? splitAskSegments(text) : null;
+  if (!segs) return briefTextCounted(text, mirrorRoot(), refWord);
+  const done = segs.map((s) => s.code ? { text: s.t, keys: 0, unresolved: [] as string[] } : briefTextCounted(s.t, mirrorRoot(), refWord));
+  return { text: done.map((d) => d.text).join("\n\n"), keys: done.reduce((n, d) => n + d.keys, 0), unresolved: done.flatMap((d) => d.unresolved) };
 }
 
 export function splitParts(text: string, limit = TELEGRAM_PART_LIMIT): string[] {
@@ -2745,7 +2762,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     const row = resolveKind(table, kind);
     cls = row?.class ?? "escalate";
     if (cls !== "silent") {
-      const b = routed.briefed ?? briefTextCounted(text, mirrorRoot(), row?.["ref-word"] ?? "PR");
+      const b = routed.briefed ?? briefReply(kind, text, row?.["ref-word"] ?? "PR");
       sent = b.text; keys = b.keys; unresolved = b.unresolved;
     }
     if (cls === "monitor" && /salus/i.test(sent)) cls = "escalate";
