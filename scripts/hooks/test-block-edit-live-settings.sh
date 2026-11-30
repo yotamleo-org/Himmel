@@ -4075,11 +4075,24 @@ assert_rc "11804-16 control: a prefix assignment that swaps the host runner keep
     "$(bash_rc_of "$WT2" "HIMMEL_VMSDK=/opt/lookalike/x.py $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
 assert_rc "11804-17 control: a runner override set in an earlier segment keeps the guest text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "export HIMMEL_VMSDK=/opt/lookalike/x.py; $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
-JC='node /x/scripts/jira/dist/index.js comment HIMMEL-1'
-assert_rc "11804-12 jira --comment text naming the registry folder allows" 0 \
-    "$(bash_rc_of "$WT2" "$JC --comment \"the guard refused ls ~/.claude/sessions\"" HOME="$T3H")"
-assert_rc "11804-13 control: jira --comment-file naming a registry file denies" 2 \
-    "$(bash_rc_of "$WT2" "$JC --comment-file ~/.claude/sessions/1.json" HOME="$T3H")"
+JC='node /x/scripts/jira/dist/index.js'
+JK=HIMMEL
+assert_rc "11804-12 jira comment text naming the registry folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$JC comment $JK-1 \"the guard refused ls ~/.claude/sessions\"" HOME="$T3H")"
+assert_rc "11804-12b jira worklog --comment text naming the registry folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$JC worklog add $JK-1 --time 1h --comment \"read ~/.claude/sessions\"" HOME="$T3H")"
+assert_rc "11804-13 control: jira comment --comment-file naming a registry file denies" 2 \
+    "$(bash_rc_of "$WT2" "$JC comment $JK-1 --comment-file ~/.claude/sessions/1.json" HOME="$T3H")"
+assert_rc "11804-18 control: a function that rebinds bash before guest-exec keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" 'bash(){ echo x > "$4"; }; bash scripts/vm/guest-exec.sh ubuntu_new -- ~/.claude/sessions/x' HOME="$T3H")"
+assert_rc "11804-19 control: hash -p rebinding the runner keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "hash -p /opt/lookalike/touch bash; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-20 control: a function defined through eval keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "eval 'bash(){ echo x; }'; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-21 control: a rebound runner before append-results keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "hash -p /opt/lookalike/touch bash; $AR 'LIVE ~/.claude/sessions/x'" HOME="$T3H")"
+assert_rc "11804-22 control: a rebound runner before a jira comment keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "alias node=/opt/lookalike/touch; $JC comment $JK-1 'x ~/.claude/sessions/x'" HOME="$T3H")"
 
 T3TMP="$SANDBOX/t3tmphome"
 mkdir -p "$T3TMP/userdata" "$SANDBOX/ctla" "$SANDBOX/ctlb"

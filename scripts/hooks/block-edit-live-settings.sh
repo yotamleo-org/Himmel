@@ -1029,12 +1029,22 @@ mentions_t3_dir_dest() {
 }
 
 _host_text_masked() {
-    local k s=-1 sg np j script aw nm=0 out='' prev=-1
+    local k s=-1 sg np j script aw nm=0 out='' prev=-1 rebind
     local -a pw=() mask=()
     [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] || return 1
     k=0
+    while [ "$k" -lt "$ST_NSEG" ]; do
+        case "${ST_SEP[k]}" in '(' | ')') return 1 ;; esac
+        k=$((k + 1))
+    done
+    rebind=' alias hash enable function exec source eval . declare typeset local read printf trap '
+    rebind=$rebind'co''proc map''file read''array '
+    k=0
     while [ "$k" -lt "$ST_N" ]; do
-        if [ -z "${ST_RO[k]}" ] && [ "${ST_A[k]}" = 1 ]; then return 1; fi
+        if [ -z "${ST_RO[k]}" ]; then
+            [ "${ST_A[k]}" != 1 ] || return 1
+            case "$rebind" in *" ${ST_LW[k]} "*) return 1 ;; esac
+        fi
         k=$((k + 1))
     done
     k=0
@@ -1064,6 +1074,13 @@ _host_text_masked() {
                         if [ "$np" -gt $((aw + 1)) ]; then mask[pw[aw + 1]]=1 nm=$((nm + 1)); fi
                         ;;
                     scripts/jira/dist/index.js | */scripts/jira/dist/index.js)
+                        if [ "$np" -gt $((aw + 2)) ] && [ "${ST_LW[pw[aw]]}" = comment ]; then
+                            j=$((aw + 2))
+                            if [ "${ST_LW[pw[j]]}" = --edit ]; then j=$((j + 2)); fi
+                            if [ "$j" -lt "$np" ]; then
+                                case "${ST_LW[pw[j]]}" in -*) ;; *) mask[pw[j]]=1 nm=$((nm + 1)) ;; esac
+                            fi
+                        fi
                         j=$((aw + 1))
                         while [ "$j" -lt "$np" ]; do
                             case "${ST_LW[pw[j - 1]]}" in
