@@ -285,6 +285,18 @@ prune_one() {
     PRUNE_RESULT=failed
 }
 
+path_gone() {
+    local p="$1"
+    if [ -e "$p" ] || [ -L "$p" ]; then return 1; fi
+    p="$(dirname "$p")"
+    while [ "$p" != "/" ] && [ "$p" != "." ]; do
+        if [ -d "$p" ]; then [ -x "$p" ] && return 0; return 1; fi
+        if [ -L "$p" ]; then return 1; fi
+        p="$(dirname "$p")"
+    done
+    return 0
+}
+
 drop_plugin_entries() {
     local wt="$1" new_json ipjson="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}"
     [ -f "$ipjson" ] || return 0
@@ -324,7 +336,7 @@ phase_b() {
             fi
             wt="$wts"
             if [ ! -d "$wt" ]; then
-                drop_plugin_entries "$wt" || log "WARN cannot drop the plugin entries of $wt from installed_plugins.json"
+                ! path_gone "$wt" || drop_plugin_entries "$wt" || log "WARN cannot drop the plugin entries of $wt from installed_plugins.json"
                 finish "$rec" "done" prune gone; continue
             fi
             branch=$(cf_git "$wt" symbolic-ref --short -q HEAD)
@@ -373,7 +385,8 @@ phase_b() {
                     finish "$rec" "done" prune "$PRUNE_RESULT" ;;
                 *)
                     case "$PRUNE_RESULT" in
-                        pruned|gone) drop_plugin_entries "$wt" || log "WARN cannot drop the plugin entries of $wt from installed_plugins.json" ;;
+                        pruned) drop_plugin_entries "$wt" || log "WARN cannot drop the plugin entries of $wt from installed_plugins.json" ;;
+                        gone) ! path_gone "$wt" || drop_plugin_entries "$wt" || log "WARN cannot drop the plugin entries of $wt from installed_plugins.json" ;;
                     esac
                     finish "$rec" "done" prune "$PRUNE_RESULT" ;;
             esac

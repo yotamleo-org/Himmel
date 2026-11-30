@@ -878,6 +878,19 @@ reset_calls
 rc=0; out=$(cd "$HERE" && CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
 CWL_IPJSON="$IPJ" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
 check "plugin entries: a worktree already gone is recorded gone and its entry is dropped" "$(rec_field prune)/$(jq '.plugins["a@himmel"] | length' "$IPJ")" "gone/1"
+LR="$W/locked-repo"; mkdir -p "$LR/.claude/worktrees" || exit 2
+mkdoc "- 10:00 WRAPPED - done" "worktree: \`$LR/.claude/worktrees/hidden\`"
+printf '{"version":2,"plugins":{"a@himmel":[{"scope":"user","installPath":"/c/a"},{"scope":"project","projectPath":"%s","installPath":"/c/a"}]}}\n' "$LR/.claude/worktrees/hidden" > "$IPJ"
+chmod 000 "$LR/.claude/worktrees"
+if [ -x "$LR/.claude/worktrees" ]; then
+    echo "SKIP - plugin entries: this user can search a mode-000 folder, so the unreadable-parent case cannot be built"
+else
+    reset_calls
+    rc=0; out=$(cd "$HERE" && CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
+    CWL_IPJSON="$IPJ" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
+    check "plugin entries: a worktree behind a folder the sweep cannot search keeps its entry" "$(jq '.plugins["a@himmel"] | length' "$IPJ")" "2"
+fi
+chmod 700 "$LR/.claude/worktrees"
 
 MS_SID=4670c3a0-0000-4000-8000-0000000000c2
 MS_PROJ="$W/ms-projects"; mkdir -p "$MS_PROJ/-p"
