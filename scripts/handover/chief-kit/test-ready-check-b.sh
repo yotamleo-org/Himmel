@@ -899,7 +899,7 @@ for own_m in no yes only7; do
     check "C5 [$own_m]: that message once for two findings" "$(own_cnt "$OWN_V" "$OWN_MSG200")" "1"
     own7 C6 "$own_m" "$OWN_BODY_OWED" s_C6 FAIL "$OWN_MSG200" -
     own7 C7 "$own_m" "$OWN_BODY_OWED" s_C7 FAIL "$OWN_MSGWRAP" -
-    [ "$own_m" != only7 ] || own7 C8 "$own_m" "$OWN_BODY_OWED" s_C8 FAIL "$OWN_MSG100" -
+    [ "$own_m" != only7 ] || own7 C8 "$own_m" "$OWN_BODY_OWED" s_C8 FAIL "$OWN_MSG100|cannot read the PR head branch" -
 done
 
 echo "---"

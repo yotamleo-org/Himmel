@@ -1306,9 +1306,9 @@ else
     cov_bad=""; cov_shape=0; cov_body_keys=""; cov_wdues=""; cov_adm=""
     # A deferral must land on a residual-verb ticket or one that predates this PR's own.
     if [ "$ONLY7" -eq 1 ]; then
-        if ! cov_pr_branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName'); then cov_pr_branch=""; fi
+        if ! cov_pr_branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName'); then cov_pr_branch=""; cov_bad="$cov_bad; cannot read the PR head branch, so the CR ledger's carried deferrals cannot be compared"; fi
     else
-        if ! cov_pr_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty'); then cov_pr_branch=""; fi
+        if ! cov_pr_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty'); then cov_pr_branch=""; cov_bad="$cov_bad; cannot read the PR head branch, so the CR ledger's carried deferrals cannot be compared"; fi
     fi
     cov_pr_branch=${cov_pr_branch//$'\r'/}
     cov_own=$(cov_own_of "$cov_pr_branch")
