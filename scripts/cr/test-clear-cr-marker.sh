@@ -4545,6 +4545,16 @@ run_clear "$tmp" 0 "12g a judge-go row at the tip recorded first does not stop t
 if marker_exists "$tmp"; then fail "12g: marker must be cleared"; else pass; fi
 rm -rf "$tmp"
 
+make_repo || exit 1
+review_b "$tmp" f.txt "echo the fix"
+stub_judge_go "$tmp"
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"judge-go","ts":"2026-11-29T00:00:00Z","branch":"feat/x","head":"%s","status":"ok","source":"judge:jTEST/GO"}' "$B")"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 0 "12h a judge-go row at a non-test tip recorded first still clears through the signed judge GO -> exit 0"
+if marker_exists "$tmp"; then fail "12h: marker must be cleared"; else pass; fi
+if grep -F ' JUDGE-GO ' "$tmp/.git/clear-cr-marker.log" | grep -qF 'source=judge:jTEST/GO'; then pass; else fail "12h: the audit must carry the JUDGE-GO line"; fi
+rm -rf "$tmp"
+
 # 13a-13j. --check-findings --tip <sha> [--assume-go] <branch> is the GO-time read of
 # gates 4 and 4b. It runs the merge's own ledger verdict at the head the merge would gate on, and writes
 # nothing (no marker, no ledger row, no audit line). --assume-go reads the head the merge gates on once
