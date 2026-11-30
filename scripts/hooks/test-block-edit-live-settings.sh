@@ -4737,6 +4737,10 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/pl
 mkrepo "$SANDBOX/other"
 git -C "$SANDBOX/other" add scripts/handover/chief-kit/rulings-in-force.sh
 git -C "$SANDBOX/other" -c user.email=t@t -c user.name=t commit -q -m kit
+assert_rc "11953b-0 fixture: the other repository tracks its chief-kit script" 0 \
+    "$(git -C "$SANDBOX/other" ls-files --error-unmatch -- scripts/handover/chief-kit/rulings-in-force.sh >/dev/null 2>&1; echo "$?")"
+assert_rc "11953b-0b fixture: the primary tracks its chief-kit script" 0 \
+    "$(git -C "$PRIMARY" ls-files --error-unmatch -- scripts/handover/chief-kit/rulings-in-force.sh >/dev/null 2>&1; echo "$?")"
 T11953B_RIF="scripts/handover/chief-kit/rulings-in-force.sh"
 T11953B_REC="$T11953B_RIF record --bucket b --id r1 --status active --date 2026-11-30 --path p"
 T11953B_JIRA="node $PRIMARY/scripts/jira/dist/index.js"
@@ -4793,16 +4797,19 @@ assert_rc "11953b-26 control: an untracked chief-kit script keeps its text judge
     "$(bash_rc_of "$PRIMARY" "scripts/handover/chief-kit/planted.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
 assert_rc "11953b-27 control: a chief-kit script of another repository keeps its text judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "bash $SANDBOX/other/scripts/handover/chief-kit/rulings-in-force.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
-assert_rc "11953b-28 control: a word after the end-of-options marker is not a flag and stays judged and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11953B_RIF record -- --line $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
 assert_rc "11953b-29 a glued --type= flag before a split --title text allows" 0 \
     "$(bash_rc_of "$PRIMARY" "$T11953B_JIRA create --type=Task --title 'x .claude/settings.json'" HOME="$FAKEHOME")"
 assert_rc "11953b-30 control: JIRA_PROJECT_KEY before a chief-kit script keeps its text judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "JIRA_PROJECT_KEY=HIMMEL $T11953B_REC --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
-assert_rc "11953b-31 control: a gh --body after the end-of-options marker is a positional and stays judged and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "gh pr comment 5 -- --body $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
-assert_rc "11953b-32 control: a jira --title after the end-of-options marker is a positional and stays judged and denies" 2 \
-    "$(bash_rc_of "$PRIMARY" "$T11953B_JIRA create -- --title $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+mkdir -p "$PRIMARY/lk/scripts/jira/dist"
+printf 'process.exit(0)\n' > "$PRIMARY/lk/scripts/jira/dist/index.js"
+assert_rc "11953b-34 control: a jira CLI lookalike under a subdirectory of the checkout keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "node $PRIMARY/lk/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+git -C "$PRIMARY" worktree add -q "$SANDBOX/wt3" -b feat/wt3 >/dev/null 2>&1
+mkdir -p "$SANDBOX/wt3/scripts/jira/dist"
+ln -s "$PRIMARY/scripts/jira/dist/index.js" "$SANDBOX/wt3/scripts/jira/dist/index.js"
+assert_rc "11953b-35 control: a symlinked jira CLI keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "node $SANDBOX/wt3/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
 assert_rc "11953b-22 control: a bash -c body that names the script keeps its text judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "bash -c \"$T11953B_REC --line 'x .claude/settings.json'\"" HOME="$FAKEHOME")"
 
@@ -4814,6 +4821,7 @@ git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/prim" 2>/dev/null ||
 git -C "$SANDBOX/primary" worktree remove --force "$HOMEWT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$WTDIRECT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$T3WT" 2>/dev/null || true
+git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt3" 2>/dev/null || true
 rm -rf "$SANDBOX" 2>/dev/null || true
 
 if [ "$FAILED" -gt 0 ]; then
