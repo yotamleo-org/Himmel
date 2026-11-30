@@ -855,10 +855,11 @@ if want TK7; then
     kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
     hk=$(cat "$inbox.wait.housekeeping" 2>/dev/null)
     contains 'TK7 the digest holds the changed tick' "$hk" 'tick changed=prs'
-    contains 'TK7 the queued line is capped and keeps its pointer, on one line' "$hk" "tick: over the 4096-byte TICK cap, left out 400 closed workers; full line in $inbox.wait.tick-digest"
+    contains 'TK7 the queued line is capped, names what was left out, on one line' "$hk" ' | tick: over the 4096-byte TICK cap, left out 400 closed workers'
+    lacks 'TK7 the queued line carries no file pointer' "$hk" 'full line in'
     lacks 'TK7 the queued line carries no closed worker' "$hk" 'X1:WRAPPED'
-    check 'TK7 the digest file holds the full line' 1 "$(grep -c 'X400:MERGED#6400' "$inbox.wait.tick-digest" 2>/dev/null)"
-    check 'TK7 the wake file stays unwritten by the digest' absent "$([ -e "$inbox.wait.tick" ] && echo present || echo absent)"
+    check 'TK7 the queue is one line' 1 "$(printf '%s\n' "$hk" | grep -c .)"
+    check 'TK7 no snapshot file is written by the digest' absent "$([ -e "$inbox.wait.tick" ] || [ -e "$inbox.wait.tick-digest" ] && echo present || echo absent)"
 fi
 
 if [ "$fails" -ne 0 ]; then printf '%s FAILED\n' "$fails"; exit 1; fi

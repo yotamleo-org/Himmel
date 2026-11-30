@@ -1000,7 +1000,7 @@ duty_carry() {
     read -r rc since < "$duty_fail" || return 0
     printf 'chief-duty sweep failing rc=%s since %sZ\n' "$rc" "$(date -u -d "@$since" +%Y-%m-%dT%H:%M:%S)"  # gnu-ok: Linux-only kit
 }
-tick_shown_f="$inbox.wait.tick-shown"; tick_full_f="$inbox.wait.tick"; tick_digest_f="$inbox.wait.tick-digest"
+tick_shown_f="$inbox.wait.tick-shown"; tick_full_f="$inbox.wait.tick"
 tick_cap=$((wake_cap * 2 / 3))
 tick_out=""; tick_cut=0; tick_rendered=0; tick_shown_next=""
 tick_render() {
@@ -1080,12 +1080,8 @@ tick_render() {
 tick_flag="$hb_file.tickshown"
 tick_emit() { : > "$tick_flag"; printf '%s' "$tick_out"; }
 tick_hk() {
-    local out="$tick_out"
-    if [ "$tick_cut" = 1 ]; then
-        printf '%s\n' "$tick_line" | atomic_write "$tick_digest_f" 2>/dev/null || true  # swallow-ok: an unwritable pointer file leaves the pointer line dangling, the digest still queues
-        out="${out//"$tick_full_f"/$tick_digest_f}"
-    fi
-    printf '%s' "${out//$'\n'/ | }"
+    local out="${tick_out//$'\n'/ | }"
+    printf '%s' "${out%%; full line in *}"
 }
 tick_commit() {
     case "$exit_reason" in wake-*) ;; *) return 0 ;; esac
