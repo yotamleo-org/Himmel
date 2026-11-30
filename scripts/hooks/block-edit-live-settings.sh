@@ -1052,7 +1052,7 @@ _host_text_masked() {
             np=${#pw[@]}
             j=0
             while [ "$j" -lt "$np" ]; do
-                case "${ST_LW[pw[j]]}" in if | then | else | elif | do | while | until | '!' | '{' | time) j=$((j + 1)) ;; *) break ;; esac
+                case "${ST_LW[pw[j]]}" in if | then | else | elif | do | while | until | '!' | '{' | time | -*) j=$((j + 1)) ;; *) break ;; esac
             done
             if [ "$j" -lt "$np" ]; then
                 case "$rebind" in *" ${ST_LW[pw[j]]} "*) return 1 ;; esac

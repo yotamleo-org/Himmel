@@ -4103,6 +4103,8 @@ assert_rc "11804-25 control: hash -p inside an if keeps the text judged and deni
     "$(bash_rc_of "$WT2" "if true; then hash -p /opt/lookalike/touch bash; fi; $GX ~/.claude/sessions/x" HOME="$T3H")"
 assert_rc "11804-26 control: builtin hash keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "builtin hash -p /opt/lookalike/touch bash; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-29 control: time -p in front of hash -p keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "time -p hash -p /opt/lookalike/touch bash; $GX ~/.claude/sessions/x" HOME="$T3H")"
 assert_rc "11804-22 control: a rebound runner before a jira comment keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "alias node=/opt/lookalike/touch; $JC comment $JK-1 'x ~/.claude/sessions/x'" HOME="$T3H")"
 
