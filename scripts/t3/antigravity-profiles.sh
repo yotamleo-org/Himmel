@@ -277,8 +277,9 @@ EOF
         dir="$(cd -P "$dir" && pwd -P)" || die 2 "cannot resolve $dir"
         case "$dir" in "$REPO_ROOT"/*) ;; *) die 2 "profile '$p': localSkills path resolves outside the repo: $dir" ;; esac
         for name in $(printf '%s' "$names" | tr ',' ' '); do
-            case "$name" in ''|*[!A-Za-z0-9._-]*) die 2 "profile '$p': bad local skill name '$name'" ;; esac
+            case "$name" in ''|.|..|*[!A-Za-z0-9._-]*) die 2 "profile '$p': bad local skill name '$name'" ;; esac
             [ -f "$dir/$name/SKILL.md" ] || die 2 "profile '$p': local skill '$name' has no SKILL.md under $dir"
+            [ ! -L "$dir/$name" ] && [ ! -L "$dir/$name/SKILL.md" ] || die 2 "profile '$p': local skill '$name' must not be a symlink"
             printf '%s\t%s\n' "$dir" "$name" >> "$out"
         done
     done
