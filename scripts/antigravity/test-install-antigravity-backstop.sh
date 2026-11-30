@@ -116,5 +116,48 @@ else
     bad "followed symlinked hooks.json (rc=$rc_sym out=$out_sym)"
 fi
 
+echo "== 6. Both registrations present: one chain run and one mark write per call =="
+RUN_ROOT="$TMP/once-proj"
+RUN_T3="$TMP/once-t3home"
+RUN_HASH="$RUN_T3/userdata/providers/antigravity/once123"
+RUN_LOG="$TMP/once-runs.log"
+mkdir -p "$RUN_ROOT/.agents" "$RUN_ROOT/scripts/hooks" "$RUN_HASH/config"
+cat > "$RUN_ROOT/scripts/hooks/antigravity-hook-adapter.sh" <<'STUB'
+#!/usr/bin/env bash
+id="$(jq -r '.toolCall.id // empty')"
+printf 'chain %s\n' "$id" >> "$RUN_LOG"
+printf 'mark %s\n' "$id" >> "$RUN_LOG"
+STUB
+git -C "$RUN_ROOT" init -q -b main
+cp "$REPO/.agents/hooks.json" "$RUN_ROOT/.agents/hooks.json"
+T3CODE_HOME="$RUN_T3" HIMMEL_PRIMARY_ROOT="$RUN_ROOT" bash "$INSTALLER" >/dev/null 2>&1
+export RUN_LOG
+effective_pre_commands() {
+    jq -s 'reduce .[] as $f ({}; . * $f) | [.[] | .PreToolUse[]?.hooks[]?.command]' \
+        "$RUN_HASH/config/hooks.json" "$RUN_ROOT/.agents/hooks.json"
+}
+run_call() {
+    local id="$1" payload cmd
+    payload="$(jq -cn --arg id "$id" '{hookEventName:"PreToolUse",conversationId:"once-1",toolCall:{id:$id,name:"read_file",args:{}}}')"
+    while IFS= read -r cmd; do
+        (cd "$RUN_ROOT/.agents" && printf '%s' "$payload" | sh -c "$cmd" >/dev/null 2>&1)
+    done < <(effective_pre_commands | jq -r '.[]')
+}
+: > "$RUN_LOG"
+run_call c1
+chains="$(grep -c '^chain c1$' "$RUN_LOG")"; marks="$(grep -c '^mark c1$' "$RUN_LOG")"
+if [ "$chains" -eq 1 ] && [ "$marks" -eq 1 ]; then
+    ok "one tool call runs the guard chain once and writes its mark once"
+else
+    bad "one tool call ran the chain $chains time(s) and wrote the mark $marks time(s), want 1 and 1"
+fi
+run_call c2
+chains2="$(grep -c '^chain c2$' "$RUN_LOG")"
+if [ "$chains2" -eq 1 ] && [ "$(grep -c '^chain c1$' "$RUN_LOG")" -eq "$chains" ]; then
+    ok "a distinct tool call id still runs the chain, and the first call is not rerun"
+else
+    bad "a distinct tool call ran the chain $chains2 time(s), want 1"
+fi
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
