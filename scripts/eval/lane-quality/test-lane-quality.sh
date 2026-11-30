@@ -589,6 +589,9 @@ check "a qmd search command is a peek" '[ "$(jq -s ".[0].peeked" "$TMP/out-peek2
 LQ_FAKE_PEEKCMD='cd sub && graphify explain x' \
   bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --out "$TMP/out-peek3" >"$TMP/run-peek3.log" 2>&1
 check "a graphify command after && is a peek" '[ "$(jq -s ".[0].peeked" "$TMP/out-peek3/runs.jsonl")" = true ]'
+LQ_FAKE_PEEKCMD='timeout 30s qmd query x' \
+  bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --out "$TMP/out-peek4" >"$TMP/run-peek4.log" 2>&1
+check "a qmd command behind a timeout prefix is a peek" '[ "$(jq -s ".[0].peeked" "$TMP/out-peek4/runs.jsonl")" = true ]'
 
 : >"$TMP/fake.log.judge"
 LQ_FAKE_DRAIN="$TMP/drain" bash "$RUN" run --lane native --model m --tasks shell-red-green,finding-verify \
