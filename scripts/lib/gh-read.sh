@@ -47,10 +47,10 @@
 #                             writes are untouched
 #
 
+unset _GHR_TOK _GHR_TOK2
 _GHR_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$_GHR_HERE/timeout-bin.sh" 2>/dev/null
-unset _GHR_TOK _GHR_TOK2
 _GHR_TOK=""
 _GHR_TOK2=""
 _GHR_LOADED=0

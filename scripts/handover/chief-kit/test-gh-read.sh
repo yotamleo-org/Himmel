@@ -787,18 +787,18 @@ _GHR_LOAD_DOTENV="$W/g0evil.sh" run_gh_read "$W/g0root" pr view 12
 check "G0 the environment never chooses the file gh-read.sh sources (_GHR_LOAD_DOTENV is ignored)" "" "$(ls "$W/g0marker" 2>/dev/null)"
 
 SCAN_LOOP='for _n in $(compgen -e); do
-    case "$_n" in GH_TOKEN|WALLET_TOK_vm2|WALLET_TOK_vm) continue ;; esac
+    case "$_n" in WALLET_TOK_vm2|WALLET_TOK_vm) continue ;; esac
     case "${!_n}" in *"${WALLET_TOK_vm2:-@no-input@}"*|*"${WALLET_TOK_vm:-@no-input@}"*) printf "%s\n" "$_n" >> "$SCAN_SINK" ;; esac
 done'
 mkdir -p "$W/wallet" "$W/wallet-root"
 git init -q "$W/wallet-root" || fail "PH0 the wallet root is a git checkout"
-{ printf '%s\n' '#!/usr/bin/env bash' "SCAN_SINK=$W/wallet/wallet.leak" "$SCAN_LOOP"; cat <<'STUB'
+{ printf '%s\n' '#!/usr/bin/env bash' "SCAN_SINK='$W/wallet/wallet.leak'" "$SCAN_LOOP"; cat <<'STUB'
 printf 'busctl %s\n' "$*" >> "$WALLET_LOG"
 [ -z "${WALLET_BUS_LOG:-}" ] || printf '%s\n' "${DBUS_SESSION_BUS_ADDRESS-unset}" >> "$WALLET_BUS_LOG"
 if [ "${WALLET_LOCKED:-}" = 1 ]; then echo "b true"; else echo "b false"; fi
 STUB
 } > "$W/wallet/busctl"
-{ printf '%s\n' '#!/usr/bin/env bash' "SCAN_SINK=$W/wallet/wallet.leak" "$SCAN_LOOP"; cat <<'STUB'
+{ printf '%s\n' '#!/usr/bin/env bash' "SCAN_SINK='$W/wallet/wallet.leak'" "$SCAN_LOOP"; cat <<'STUB'
 printf 'secret-tool %s\n' "$*" >> "$WALLET_LOG"
 [ -z "${WALLET_BUS_LOG:-}" ] || printf '%s\n' "${DBUS_SESSION_BUS_ADDRESS-unset}" >> "$WALLET_BUS_LOG"
 v=""
@@ -810,7 +810,7 @@ esac
 printf '%s' "$v"
 STUB
 } > "$W/wallet/secret-tool"
-{ printf '%s\n' '#!/usr/bin/env bash' "SCAN_SINK=$W/wallet/later.leak" ': > "$SCAN_SINK"' "$SCAN_LOOP"; cat <<'STUB'
+{ printf '%s\n' '#!/usr/bin/env bash' "SCAN_SINK='$W/wallet/later.leak'" ': > "$SCAN_SINK"' "$SCAN_LOOP"; cat <<'STUB'
 printf '%s|%s|%s\n' "${_GHR_TOK+set}" "${_GHR_TOK2+set}" "$(sort -u "$SCAN_SINK" | tr '\n' ' ' | sed 's/ $//')"
 STUB
 } > "$W/wallet/later-child"

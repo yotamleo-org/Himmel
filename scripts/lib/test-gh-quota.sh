@@ -182,9 +182,13 @@ check "Q1a the read token's core probe still ran" "1" "$(q1_called read)"
 check "Q1b set -a, read2: the same for the second read token" "" "$(q1_leg 1 read2)"
 check "Q1c the second read token's core probe still ran" "1" "$(q1_called read2)"
 check "Q1d control, no set -a, read: the scan is empty" "" "$(q1_leg 0 read)"
+check "Q1d1 and the probe ran" "1" "$(q1_called read)"
 check "Q1e control, no set -a, read2: the scan is empty" "" "$(q1_leg 0 read2)"
+check "Q1e1 and the probe ran" "1" "$(q1_called read2)"
 check "Q1f control: an exported LEAK_PROBE holding the first fixture token is named by the scan" "LEAK_PROBE" "$(q1_leg 0 read "$READTOK")"
+check "Q1f1 and the probe ran" "1" "$(q1_called read)"
 check "Q1g control: and the second" "LEAK_PROBE" "$(q1_leg 0 read2 "$READTOK2")"
+check "Q1g1 and the probe ran" "1" "$(q1_called read2)"
 
 low_rows() {
     : > "$HIMMEL_QUOTA_DIR/quota.tsv"

@@ -78,6 +78,10 @@ if [ "${GHB_STUB_SCAN:-}" = 1 ]; then
         [ "$_n" != GH_TOKEN ] || continue
         case "${!_n}" in *ghp_GHBREADTOKEN*) printf '%s\n' "$_n" >> "$D/scan" ;; esac
     done
+    case "${GH_TOKEN:-}" in
+        ghp_GHBREADTOKEN) echo read >> "$D/seen" ;;
+        ghp_GHBREADTOKEN2) echo read2 >> "$D/seen" ;;
+    esac
 fi
 [ -z "${GHB_STUB_HANG:-}" ] || exec sleep "$GHB_STUB_HANG"
 # GHB_STUB_MAIN_SPENT=1 fails every call on any token but the fixture read token
@@ -360,15 +364,16 @@ else
             [ "$who" != read2 ] || unset himmel_github_token_vm
             GHB_STUB_REMAINING=4321 ghb_read "$who"; echo "$?:$GHB_REMAINING:$GHB_STATE" )
         LEG_SCAN=$(sort -u "$CASE_DIR/scan" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')
+        LEG_SEEN=$(sort -u "$CASE_DIR/seen" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')
     }
     leg_row() {
-        if [ "$LEG_GOT" = "0:4321:ok" ] && [ "$LEG_SCAN" = "$2" ]; then pass "$1"; else fail "$1" "got [$LEG_GOT] scan [$LEG_SCAN] want scan [$2]"; fi
+        if [ "$LEG_GOT" = "0:4321:ok" ] && [ "$LEG_SCAN" = "$2" ] && [ "$LEG_SEEN" = "$3" ]; then pass "$1"; else fail "$1" "got [$LEG_GOT] scan [$LEG_SCAN] seen [$LEG_SEEN] want scan [$2] seen [$3]"; fi
     }
-    scan_leg 1 "" read;   leg_row "7o set -a, read: the probe's gh child sees no token copy, the read still answers 0:4321:ok" ""
-    scan_leg 1 "" read2;  leg_row "7o2 set -a, read2: the same for the second read token" ""
-    scan_leg 0 "" read;   leg_row "7o3 control, no set -a, read: the scan is empty" ""
-    scan_leg 0 "" read2;  leg_row "7o4 control, no set -a, read2: the scan is empty" ""
-    scan_leg 0 ghp_GHBREADTOKEN read; leg_row "7o5 control: an exported LEAK_PROBE holding the fixture token is named by the scan" "LEAK_PROBE"
+    scan_leg 1 "" read;   leg_row "7o set -a, read: the probe's gh child sees no token copy, the read still answers 0:4321:ok on the first read token" "" read
+    scan_leg 1 "" read2;  leg_row "7o2 set -a, read2: the same on the second read token" "" read2
+    scan_leg 0 "" read;   leg_row "7o3 control, no set -a, read: the scan is empty" "" read
+    scan_leg 0 "" read2;  leg_row "7o4 control, no set -a, read2: the scan is empty" "" read2
+    scan_leg 0 ghp_GHBREADTOKEN read; leg_row "7o5 control: an exported LEAK_PROBE holding the fixture token is named by the scan" "LEAK_PROBE" read
 fi
 
 echo
