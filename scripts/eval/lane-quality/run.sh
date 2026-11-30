@@ -117,6 +117,9 @@
 # killed mid-call keeps its reservation). A refused sweep exits 64, a call refused at its reservation 77.
 # --on-timeout record (api lane only): a call killed at --timeout is a row with "status": "timeout" and
 # its cost is the budget it reserved, and the sweep exits 0; the default stops the sweep with exit 76.
+# A call the provider refused (is_error with a numeric api_error_status, e.g. 400 "Credit balance is too low") is a
+# row with "status": "api-error" (plus api_error_status and api_error_message), settled at its real cost, and the
+# sweep stops at once with exit 78; the call is not retried here (the launcher marks the account, a later call routes on).
 # The Opus-or-Sonnet eval drives this script through stage.sh (one task and cell per call, under a grant);
 # stage_verdict.py turns the output folder into its result table.
 # On the api lane LQ_LANE_BIN and LQ_REPO never pick the launcher (it is always the claude-api.sh beside
@@ -413,7 +416,7 @@ stem_of() { # $1 task, $2 repeat -> the file stem (the task alone for repeat 1)
 
 run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the task's cost
   local task="$1" rp="$2" stem wt fix start end bank0 bank1 met0 met1 acost outer res sid tr metrics acc_line acc_rc scope jres remaining tok judged=0
-  local real=0 base="$BASE_SHA" arc nojson=0 cli own plumbing jres_b=null judged_b=0 call_id st usd
+  local real=0 base="$BASE_SHA" arc nojson=0 cli own plumbing jres_b=null judged_b=0 call_id st usd refused=0 rowstatus=""
   stem="$(stem_of "$task" "$rp")"
   [ ! -f "$TASKS/$task/task.json" ] || { real=1; base="$(jq -r .base_sha "$TASKS/$task/task.json")"; }
   if [ "$real" -eq 1 ]; then
@@ -503,6 +506,10 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
     if $rc == 124 then "timeout" elif $nj == 1 then "no-json"
     elif (.subtype // "") | test("^error_max_(budget|turns)") then "truncated"
     elif .is_error == true then "api-error" else "" end' "$res")"
+  [ "$arc" -eq 124 ] && rowstatus=timeout
+  if [ "$plumbing" = api-error ] && jq -e '(.api_error_status | type) == "number"' "$res" >/dev/null 2>&1; then
+    refused=1; rowstatus=api-error
+  fi
   # acceptance runs agent-written code, so the API key and lane selectors are removed first.
   # strip-env runs outside timeout, so the direct parent of accept.sh never carried the key either.
   bash "$HERE/../../api-lane/strip-env.sh" -- timeout "$TIMEOUT" bash "$TASKS/$task/accept.sh" "$wt" "$fix" >"$OUT/$stem.accept.log" 2>&1; acc_rc=$?
@@ -521,7 +528,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
   fi
   remaining="$(awk -v m="$MAX_USD" -v s="$SPENT" -v c="$( [ "$acost" = null ] && echo 0 || echo "$acost" )" 'BEGIN{printf "%.2f", m - s - c}')"
   jres=null
-  if [ "$NO_JUDGE" -eq 0 ]; then
+  if [ "$NO_JUDGE" -eq 0 ] && [ "$refused" -eq 0 ]; then
     read -r tok _ <<<"$(bank_read)"
     if [ "$tok" != PROCEED ]; then
       echo "lane-quality: bank preflight said $tok; judge skipped" >"$OUT/$stem.judge.err"
@@ -550,7 +557,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
     --arg set "$(task_set "$task")" --arg cli "$cli" --arg je "$JUDGE_EFFORT" --argjson own "$own" --arg pl "$plumbing" \
     --argjson jb "$jres_b" \
     --arg variant "$VARIANT" --arg base "$base" --arg fix "$fix" --argjson wall "$((end - start))" --arg b0 "$bank0" --arg b1 "$bank1" --arg m0 "$met0" --arg m1 "$met1" --argjson ac "$acost" \
-    --arg acc "$acc_line" --argjson accrc "$acc_rc" --argjson scope "$scope" --argjson m "$metrics" --arg status "$( [ "$arc" -eq 124 ] && echo timeout )" \
+    --arg acc "$acc_line" --argjson accrc "$acc_rc" --argjson scope "$scope" --argjson m "$metrics" --arg status "$rowstatus" \
     --argjson j "$jres" --argjson nojudge "$NO_JUDGE" --arg jm "$JUDGE_MODEL" --arg wt "$( [ "$KEEP" -eq 1 ] && echo "$wt" )" --slurpfile r "$res" '
     $r[0] as $r
     | def flips: if $j == null or $jb == null then null
@@ -567,6 +574,8 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
         permission_denials: (($r.permission_denials // []) | length),
         is_error: (if $r | has("is_error") then $r.is_error else null end),
         subtype: ($r.subtype // null),
+        api_error_status: (if ($r.api_error_status | type) == "number" then $r.api_error_status else null end),
+        api_error_message: (if $status == "api-error" then (($r.result // "") | tostring | .[0:200]) else null end),
         accept_passed: (($acc | capture("(?<p>[0-9]+)/").p? | tonumber?) // 0),
         accept_total: (($acc | capture("/(?<t>[0-9]+)").t? | tonumber?) // 0),
         tokens: ([($r.modelUsage // {}) | to_entries[] | .value] | {input: (map(.inputTokens // 0) | add // 0), output: (map(.outputTokens // 0) | add // 0), cache_read: (map(.cacheReadInputTokens // 0) | add // 0), cache_create: (map(.cacheCreationInputTokens // 0) | add // 0)}),
@@ -574,6 +583,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
         judge: $j, judge_model: (if $nojudge == 1 then null else $jm end),
         judge_effort: (if $nojudge == 1 or $je == "" then null else $je end), judge_b: $jb, judge_flips: flips,
         kept_worktree: $wt } + $m' >>"$OUT/runs.jsonl" || die "$task: could not record its runs.jsonl row"
+  if [ "$refused" -eq 1 ]; then echo api-refused; return 0; fi
   # "unknown" when the agent, or a judge that was launched, left no cost
   # (killed by the timeout, or failed): the sweep stops.
   jq -nr --argjson ac "$acost" --argjson j "$jres" --argjson judged "$judged" --argjson jb "$jres_b" --argjson judgedb "$judged_b" '
@@ -878,7 +888,7 @@ cmd_run() {
     [ -f "$TASKS/$t/task.json" ] || git -C "$REPO" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || die "base sha $BASE_SHA not in $REPO"
   done
   if [ "$DRY_RUN" -eq 1 ]; then api_dry_run "$tasks"; return 0; fi
-  SPENT=0; STATUS=ok; UNKNOWN_COST=0; GRANT_REFUSED=0
+  SPENT=0; STATUS=ok; UNKNOWN_COST=0; GRANT_REFUSED=0; API_REFUSED=0
   echo "lane-quality: run $RUN_ID → $OUT"
   # Repeat by repeat, so a sweep cut short still covers every task evenly.
   for r in $(seq 1 "$REPS"); do
@@ -902,6 +912,10 @@ cmd_run() {
     if [ "$cost" = grant-refused ]; then
       echo "lane-quality: grant refused the call for '$t': its decision is no longer in force or its cap no longer fits what the grant leaves; stopping the sweep" >&2
       STATUS=partial; GRANT_REFUSED=1; break 2
+    fi
+    if [ "$cost" = api-refused ]; then
+      echo "lane-quality: the call for '$t' was refused by the provider (its row in $OUT/runs.jsonl carries the status and text); stopping the sweep" >&2
+      STATUS=partial; API_REFUSED=1; break 2
     fi
     if [ "$cost" = unknown ]; then
       echo "lane-quality: task '$t' left its cost unknown (agent or judge killed?); stopping the sweep, spend so far is a lower bound" >&2
@@ -929,6 +943,7 @@ cmd_run() {
   # a sweep cut short on unknown cost has an unbounded spend: not a success
   [ "$UNKNOWN_COST" -eq 0 ] || exit 76
   [ "$GRANT_REFUSED" -eq 0 ] || exit 77
+  [ "$API_REFUSED" -eq 0 ] || exit 78
 }
 
 cmd_table() {
