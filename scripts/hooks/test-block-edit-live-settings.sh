@@ -4725,6 +4725,18 @@ assert_rc "11953-22 a guest-exec word with an unquoted glob keeps the text judge
 assert_rc "11953-14 control: a gh text flag followed by a live dollar word keeps the text judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body 'see .claude/settings.json' \${BASH_COMMAND@P}" HOME="$FAKEHOME")"
 
+mkdir -p "$PRIMARY/scripts/handover/chief-kit" "$PRIMARY/scripts/jira/dist" "$SANDBOX/other/scripts/handover/chief-kit"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/rulings-in-force.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/modified.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$SANDBOX/other/scripts/handover/chief-kit/rulings-in-force.sh"
+printf 'process.exit(0)\n' > "$PRIMARY/scripts/jira/dist/index.js"
+git -C "$PRIMARY" add scripts/handover/chief-kit/rulings-in-force.sh scripts/handover/chief-kit/modified.sh
+git -C "$PRIMARY" -c user.email=t@t -c user.name=t commit -q -m kit
+printf 'echo changed\n' >> "$PRIMARY/scripts/handover/chief-kit/modified.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/planted.sh"
+mkrepo "$SANDBOX/other"
+git -C "$SANDBOX/other" add scripts/handover/chief-kit/rulings-in-force.sh
+git -C "$SANDBOX/other" -c user.email=t@t -c user.name=t commit -q -m kit
 T11953B_RIF="scripts/handover/chief-kit/rulings-in-force.sh"
 T11953B_REC="$T11953B_RIF record --bucket b --id r1 --status active --date 2026-11-30 --path p"
 T11953B_JIRA="node $PRIMARY/scripts/jira/dist/index.js"
@@ -4775,6 +4787,22 @@ assert_rc "11953b-23 control: a runner-override assignment before the node word 
     "$(bash_rc_of "$PRIMARY" "NODE_OPTIONS=--require=x $T11953B_CREATE --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
 assert_rc "11953b-24 control: JIRA_PROJECT_KEY before the node word does not hide a redirect into the live settings file" 2 \
     "$(bash_rc_of "$PRIMARY" "JIRA_PROJECT_KEY=HIMMEL $T11953B_CREATE --words 'x' > $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-25 control: a tracked chief-kit script with uncommitted edits keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "scripts/handover/chief-kit/modified.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-26 control: an untracked chief-kit script keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "scripts/handover/chief-kit/planted.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-27 control: a chief-kit script of another repository keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "bash $SANDBOX/other/scripts/handover/chief-kit/rulings-in-force.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-28 control: a word after the end-of-options marker is not a flag and stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_RIF record -- --line $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-29 a glued --type= flag before a split --title text allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_JIRA create --type=Task --title 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-30 control: JIRA_PROJECT_KEY before a chief-kit script keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "JIRA_PROJECT_KEY=HIMMEL $T11953B_REC --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-31 control: a gh --body after the end-of-options marker is a positional and stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr comment 5 -- --body $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-32 control: a jira --title after the end-of-options marker is a positional and stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_JIRA create -- --title $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
 assert_rc "11953b-22 control: a bash -c body that names the script keeps its text judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "bash -c \"$T11953B_REC --line 'x .claude/settings.json'\"" HOME="$FAKEHOME")"
 

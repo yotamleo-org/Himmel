@@ -1033,24 +1033,55 @@ _hf_is() {
     return 1
 }
 
+_host_script_vouched() {
+    local p=$1 root rel a b
+    case "$p" in /*) ;; *) p=$cwd/$p ;; esac
+    case "$p" in *..*) return 1 ;; esac
+    root=${p%%/scripts/*}
+    [ "$root" != "$p" ] && [ -f "$p" ] || return 1
+    rel=${p#"$root"/}
+    case "$rel" in
+        scripts/handover/chief-kit/*.sh)
+            git -C "$root" ls-files --error-unmatch -- "$rel" >/dev/null 2>&1 || return 1
+            git -C "$root" diff --quiet HEAD -- "$rel" 2>/dev/null || return 1
+            ;;
+        scripts/jira/dist/index.js) ;;
+        *) return 1 ;;
+    esac
+    a=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1 # swallow-ok: no answer means the script is not vouched
+    b=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1 # swallow-ok: no answer means the script is not vouched
+    [ -n "$a" ] && [ "$a" = "$b" ]
+}
+
+_hf_mark() {
+    if [ -z "$hf_vouch" ]; then
+        if _host_script_vouched "${ST_W[pw[aw - 1]]}"; then hf_vouch=1; else hf_vouch=0; fi
+    fi
+    [ "$hf_vouch" = 1 ] || return 0
+    mask[$1]=1 tmask[$1]=1 nm=$((nm + 1)) nt=$((nt + 1))
+}
+
 _host_flag_mask() {
     local flags=$1 from=$2 j cur prv pp
     j=$from
     while [ "$j" -lt "$np" ]; do
         cur=${ST_W[pw[j]]} prv=${ST_W[pw[j - 1]]} pp=${ST_W[pw[j - 2]]}
         case "$cur" in
+            --) break ;;
             --*=*)
                 case "$prv" in
-                    -*) ;;
-                    *) if _hf_is "${cur%%=*}" "$flags"; then mask[pw[j]]=1 tmask[pw[j]]=1 nm=$((nm + 1)) nt=$((nt + 1)); fi ;;
+                    --*=*) ;;
+                    -*) cur='' ;;
                 esac
+                if [ -n "$cur" ] && _hf_is "${cur%%=*}" "$flags"; then _hf_mark "${pw[j]}"; fi
                 ;;
             -*) ;;
             *)
                 case "$pp" in
-                    -*) ;;
-                    *) if _hf_is "$prv" "$flags"; then mask[pw[j]]=1 tmask[pw[j]]=1 nm=$((nm + 1)) nt=$((nt + 1)); fi ;;
+                    --*=*) ;;
+                    -*) cur='' ;;
                 esac
+                if [ -n "$cur" ] && _hf_is "$prv" "$flags"; then _hf_mark "${pw[j]}"; fi
                 ;;
         esac
         j=$((j + 1))
@@ -1059,7 +1090,7 @@ _host_flag_mask() {
 
 _host_text_masked() {
     local k j script aw np nm=0 nt=0 out='' tout='' cur prv pp
-    local hasasg=0
+    local hasasg=0 jpk=0 hf_vouch=''
     local -a pw=() mask=() tmask=()
     [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] && [ "$ST_NSEG" = 1 ] && [ -z "${ST_SEP[0]}" ] || return 1
     k=0
@@ -1068,6 +1099,7 @@ _host_text_masked() {
         if [ -z "${ST_RO[k]}" ]; then
             if [ "${ST_A[k]}" = 1 ]; then
                 if [ "${#pw[@]}" -eq 0 ] && [[ ${ST_W[k]} =~ ^JIRA_PROJECT_KEY=[A-Za-z0-9_]+$ ]]; then
+                    jpk=1
                     k=$((k + 1))
                     continue
                 fi
@@ -1085,6 +1117,9 @@ _host_text_masked() {
     case "$script" in bash | sh | node) if [ "$np" -gt 1 ]; then
         case "${ST_LW[pw[1]]}" in -*) script='' ;; *) script=${ST_LW[pw[1]]} aw=2 ;; esac
     fi ;; esac
+    if [ "$jpk" = 1 ]; then
+        case "$script" in scripts/jira/dist/index.js | */scripts/jira/dist/index.js) ;; *) return 1 ;; esac
+    fi
     case "$script" in
         scripts/vm/guest-exec.sh | */scripts/vm/guest-exec.sh)
             j=$aw
@@ -1110,6 +1145,7 @@ _host_text_masked() {
             fi
             j=$((aw + 1))
             while [ "$j" -lt "$np" ]; do
+                if [ "${ST_W[pw[j]]}" = -- ]; then break; fi
                 case "${ST_LW[pw[j - 1]]}" in
                     --comment | --desc | --description | --summary | --title) mask[pw[j]]=1 nm=$((nm + 1)) ;;
                 esac
@@ -1134,6 +1170,7 @@ _host_text_masked() {
             j=2
             while [ "$j" -lt "$np" ]; do
                 cur=${ST_W[pw[j]]} prv=${ST_W[pw[j - 1]]} pp=${ST_W[pw[j - 2]]}
+                if [ "$cur" = -- ]; then break; fi
                 case "$prv" in
                     -*) ;;
                     *)
