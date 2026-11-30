@@ -467,7 +467,7 @@ run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$ABS"; expect 
 run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "default list: a tainted session in another project is not restricted" 0 ""
 run_hook "$GATE" "$(jf s1 Read file_path "$S/goomal/inbox.jsonl")" CLAUDE_PROJECT_DIR="$OTHER"; expect "default list: another project's session has no path floor" 0 ""
 run_hook "$GATE" "$(jf s1 Read file_path "$S/goomal/inbox.jsonl")" CLAUDE_PROJECT_DIR="$ABS"; expect "default list: a himmel session keeps the path floor" 2
-run_hook "$GATE" "$(jcwd sT 'git status' /tmp)" CLAUDE_PROJECT_DIR="$H/wt"; expect "a Claude session in a himmel worktree that cd'd to /tmp stays in scope" 2
+run_hook "$GATE" "$(jcwd sT 'git status' "$OTHER")" CLAUDE_PROJECT_DIR="$H/wt"; expect "a Claude session in a himmel worktree that cd'd out of it stays in scope" 2
 run_hook "$GATE" "$(jcwd sT 'git status' "$OTHER")"; expect "no project dir (Codex plugin hooks): a cwd in another project is not restricted" 0 ""
 run_hook "$GATE" "$(jcwd sT 'git status' "$H/wt")"; expect "no project dir (Codex plugin hooks): a cwd in a himmel worktree is restricted" 2
 run_hook "$GATE" "$(jagy sT 'git status' "$OTHER")" CLAUDE_PROJECT_DIR="$ABS"; expect "Antigravity: the workspace decides, not the adapter's project dir (other project)" 0 ""
