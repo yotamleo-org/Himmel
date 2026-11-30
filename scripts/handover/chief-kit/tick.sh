@@ -779,7 +779,7 @@ POOL_TARGET_RE='\b[A-Z]+-\d+\b|\bPRs?\s*#?\d+|(?<![\w-])@[0-9a-f]{7,40}\b'
 
 pool_holds_file() {
     local stem="${1##*/}"
-    printf '%s/pool-holds-%s.json\n' "${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}" "${stem%.md}"
+    printf '%s/pool-holds-%s.json\n' "${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}" "${stem%.md}"
 }
 
 holds_ledger() {
@@ -820,7 +820,7 @@ holds_gh_paused() {
 
 pool_stale_file() {
     local doc="$1" mirror="$2"
-    printf '%s/tick-pool-stale-%s.out\n' "${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}" \
+    printf '%s/tick-pool-stale-%s.out\n' "${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}" \
         "$(printf '%s\n%s' "$(realpath -m "$doc")" "$(realpath -m "$mirror")" | cksum | cut -d' ' -f1)"  # prim-ok: the doc and the mirror need not exist, which canon_path refuses; gnu-ok: chief kit is Linux-only
 }
 
@@ -1866,7 +1866,7 @@ fi
 
 if [ "$holds_mode" -eq 1 ]; then
     if [ -n "$ph_seed" ]; then
-        pool_holds "" off "" "${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/pool-holds-.json" "" "" "" "" 1 "" "" "$ph_seed"
+        pool_holds "" off "" "${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/pool-holds-.json" "" "" "" "" 1 "" "" "$ph_seed"
         exit 0
     fi
     [ -n "$DOC" ] || { usage >&2; exit 2; }
@@ -1875,7 +1875,7 @@ if [ "$holds_mode" -eq 1 ]; then
     ph_noread=0
     if holds_gh_paused; then export GH_READ_OFF=1; ph_noread=1; fi
     export WORKERS
-    pool_holds "$DOC" "$(holds_ledger "$DOC")" "${ph_state:-${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/release-state-${ph_stem%.md}.json}" \
+    pool_holds "$DOC" "$(holds_ledger "$DOC")" "${ph_state:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/release-state-${ph_stem%.md}.json}" \
         "$(pool_holds_file "$DOC")" "$ph_prs" "$WORKERS_FROM" "$REPO" "${TICK_GH_CMD:-$GH_READ_BIN}" "$ph_noread" "$root" "${ph_mirror:-${NEXT_DISPATCH_MIRROR:-}}" ""
     exit 0
 fi
@@ -3484,7 +3484,7 @@ orphans_wip_age=""
 nd_mirror="${NEXT_DISPATCH_MIRROR:-$tick_mirror_default}"
 if [ -d "$nd_mirror" ] && command -v python3 >/dev/null 2>&1; then
     orphans_wip='?'
-    ow_base="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-resume-$(printf '%s\n%s' "$console_doc" "$nd_mirror" | cksum | cut -d' ' -f1)"
+    ow_base="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-resume-$(printf '%s\n%s' "$console_doc" "$nd_mirror" | cksum | cut -d' ' -f1)"
     ow_gap="${TICK_ORPHANS_MIN_SECS:-300}"; case "$ow_gap" in '' | *[!0-9]*) ow_gap=300 ;; esac
     ow_ttl="${TICK_ORPHANS_TTL:-1800}"; case "$ow_ttl" in '' | *[!0-9]*) ow_ttl=1800 ;; esac
     # shellcheck disable=SC2016  # the inner script expands its own positional arguments
@@ -3675,7 +3675,7 @@ rm_launch_run() {
     local -a rm_launcher
     rm_gap="${TICK_RMRUN_MIN_SECS:-600}"
     case "$rm_gap" in '' | *[!0-9]*) rm_gap=600 ;; esac
-    rm_dir="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}"
+    rm_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
     rm_stamp="$rm_dir/tick-rm-run-$(printf '%s' "$rm_rel $REPO" | cksum | cut -d' ' -f1)"
     rm_stamp_age=999999999
     if [ -e "$rm_stamp" ]; then
@@ -3801,7 +3801,7 @@ fi
 rm_refused=""
 rf_stem="${console_doc##*/}"
 rf_stem="${rf_stem%.md}"
-rf_dir="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}"
+rf_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
 if [ "$tick_fast" != 1 ] && [ -n "$rf_stem" ]; then
     if [ "${rm_status:-}" = OK ]; then
         # shellcheck disable=SC2016  # the python program is single-quoted on purpose
@@ -4088,7 +4088,7 @@ fi
 # Off, the field is absent.
 dbot_summary=""
 if [ "${DEPENDABOT_AUTOLAND:-off}" = on ] && [ -f "$REPO/scripts/cr/dependabot-go.sh" ]; then
-    dbot_dir="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}"
+    dbot_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
     dbot_base="$dbot_dir/tick-dbot-$(printf '%s' "$REPO" | cksum | cut -d' ' -f1)"
     dbot_summary="$(sed -n 's/^dependabot-go sweep: merged=\([0-9]*\) skipped=\([0-9]*\)$/\1\/\2/p' "$dbot_base.log" 2>/dev/null | tail -n 1)"  # swallow-ok: no log yet reads none
     [ -n "$dbot_summary" ] || dbot_summary=none
@@ -4227,14 +4227,14 @@ close_cand_lines=""
 if [ -n "$console_doc" ] && [ -f "$console_doc" ] && [ -d "$nd_mirror" ]; then
     pool_summary='?'
     held_hi='?'
-    pd_dir="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}"
+    pd_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
     pd_base="$pd_dir/tick-pool-$(printf '%s\n%s' "$console_doc" "$nd_mirror" | cksum | cut -d' ' -f1)"
     pd_age=999999999
     pd_m="$(stat -c %Y "$pd_base.rows" 2>/dev/null)" || pd_m=""  # gnu-ok: chief kit is Linux-only; swallow-ok: no snapshot reads old
     case "$pd_m" in '' | *[!0-9]*) ;; *) pd_age=$(( $(date +%s) - pd_m )) ;; esac
     pd_gap="${TICK_POOL_MIN_SECS:-600}"; case "$pd_gap" in '' | *[!0-9]*) pd_gap=600 ;; esac
     pd_skip_max="${TICK_POOL_MAX_SKIP_SECS:-1800}"; case "$pd_skip_max" in '' | *[!0-9]*) pd_skip_max=1800 ;; esac
-    pd_state="${TICKET_STATUS_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}"
+    pd_state="${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
     pd_ledger="${HIMMEL_ADMISSIONS_LEDGER:-$(handover_root 2>/dev/null)/admissions-ledger.jsonl}"  # swallow-ok: no handover root reads an absent ledger
     pd_stat="$(stat -c '%n %Y %s' "$console_doc" ${WORKERS_FROM:+"$WORKERS_FROM"} "${nd_mirror%/}.versions.tsv" "$pd_state/status-events.jsonl" "$pd_ledger" "$pd_state"/workers/* 2>/dev/null | cksum | cut -d' ' -f1)"  # gnu-ok: chief kit is Linux-only; swallow-ok: an absent input is simply missing from the sum
     pd_fp="$(sed -n 's/.*"lastSync" *: *"\([^"]*\)".*/\1/p' "$nd_mirror/.cursor.json" 2>/dev/null | head -n 1)|$pd_stat|$(printf '%s' "$owner_keys" | cksum | cut -d' ' -f1)"  # swallow-ok: an unreadable cursor reads empty and changes the fingerprint
@@ -4429,7 +4429,7 @@ owed_spool_bad=""
 owed_stale_secs="${OWED_STALE_SECS:-14400}"
 case "$owed_stale_secs" in ''|*[!0-9]*) owed_stale_secs=14400 ;; esac
 owed_stale_secs=$((10#$owed_stale_secs))
-owed_state="${TICKET_STATUS_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}"
+owed_state="${TICKET_STATUS_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
 owed_spool="$owed_state/owe-spool.jsonl"
 
 # Both clocks use the existing owed identity/ack contract. A reminder grants no
@@ -4524,7 +4524,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     pi_plan="$(sed -n 's/^tracker-plan:[[:space:]]*//p' "$console_doc" 2>/dev/null | head -n 1)"
     [ -n "$pi_plan" ] || pi_plan="$pi_dir/specs/plan/HIMMEL-3882"
     if [ -d "$pi_plan" ]; then
-        pi_out="${TICK_PLAN_INDEX_OUT:-${HOME:-/nonexistent}/.himmel/state/roadmap-plan}"
+        pi_out="${TICK_PLAN_INDEX_OUT:-${HOME:-/tmp}/.himmel/state/roadmap-plan}"
         pi_min="${TICK_PLAN_INDEX_MIN_SECS:-900}"
         case "$pi_min" in ''|*[!0-9]*) pi_min=900 ;; esac
         pi_args=(--plan-dir "$pi_plan" --out "$pi_out" --watch "${TICK_TRACKER_MIRROR_DIR:-$tick_mirror_default}")
@@ -4615,7 +4615,7 @@ if [ -f "$drift_holds" ] && [ -f "$HERE/drift-brief.py" ]; then
     drift_slug() { git -C "$HERE" remote get-url origin | sed -E 's#^.*[:/]([^/:]+/[^/]+)$#\1#; s#\.git$##'; }
     drift_repo="$(. "$HERE/../../lib/env-value.sh" && env_value HIMMEL_REPO drift_slug)" || drift_repo=""  # swallow-ok: an unresolved repo renders as drift=?
     drift_label="${DRIFT_ISSUE_LABEL:-fork-drift}"
-    drift_cache="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-drift-body-$(printf '%s %s' "$drift_repo" "$drift_label" | cksum | cut -d' ' -f1)"
+    drift_cache="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-drift-body-$(printf '%s %s' "$drift_repo" "$drift_label" | cksum | cut -d' ' -f1)"
     case "${TICK_DRIFT_TTL_MIN:-60}" in '' | *[!0-9]*) drift_ttl=60 ;; *) drift_ttl=$((10#${TICK_DRIFT_TTL_MIN:-60})) ;; esac
     drift_have=""
     if [ -n "$drift_repo" ] && [ -f "$drift_cache" ] && [ -n "$(find "$drift_cache" -mmin "-$drift_ttl" 2>/dev/null)" ]; then  # gnu-ok: console kit is Linux-only # swallow-ok: an unreadable cache reads as stale
@@ -4944,7 +4944,7 @@ fi
 # Himmel's own repo only: pr-stall.sh reads one.
 stall_tail=""
 stall_probe="${TICK_STALL_PROBE:-$HERE/pr-stall.sh}"
-stall_cache="${TICK_STALL_CACHE:-${HOME:-/nonexistent}/.himmel/state/tick-stall.cache}"
+stall_cache="${TICK_STALL_CACHE:-${HOME:-/tmp}/.himmel/state/tick-stall.cache}"
 case "${TICK_STALL_TTL_MIN:-5}" in ""|*[!0-9]*) stall_ttl=5 ;; *) stall_ttl=$((10#${TICK_STALL_TTL_MIN:-5})) ;; esac
 if [ "$prs" != none ] && { [ -n "${TICK_STALL_PROBE:-}" ] || [ "$pr_repo" = "$REPO" ]; } && [ -f "$stall_probe" ]; then
     stall_val="?"
@@ -4972,7 +4972,7 @@ fi
 # never "clean"): the waiter keeps its saved set on `?`.
 doctor_tail=""
 doctor_cmd="${TICK_DOCTOR_CMD:-$REPO/scripts/himmel-doctor.sh}"
-doctor_cache="${TICK_DOCTOR_CACHE:-${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-doctor.cache}"
+doctor_cache="${TICK_DOCTOR_CACHE:-${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-doctor.cache}"
 case "${TICK_DOCTOR_TTL_MIN:-30}" in ""|*[!0-9]*) doctor_ttl=30 ;; *) doctor_ttl=$((10#${TICK_DOCTOR_TTL_MIN:-30})) ;; esac
 if [ "$doctor_ttl" -gt 0 ] && [ -f "$doctor_cmd" ] && command -v jq >/dev/null 2>&1; then
     doctor_val="?"
@@ -5560,7 +5560,7 @@ ciguard_alerts=""
 ciguard_base=""
 ciguard_probe="${TICK_CIGUARD_PROBE:-$HERE/ci-guardrail.sh}"
 if [ -f "$ciguard_probe" ]; then
-    ciguard_base="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}/tick-ciguard-last"
+    ciguard_base="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-ciguard-last"
     ciguard_gap="${TICK_CIGUARD_MIN_SECS:-600}"; case "$ciguard_gap" in '' | *[!0-9]*) ciguard_gap=600 ;; esac
     ciguard_ttl="${TICK_CIGUARD_TTL:-1800}"; case "$ciguard_ttl" in '' | *[!0-9]*) ciguard_ttl=1800 ;; esac
     ciguard_bound="${TICK_CIGUARD_TIMEOUT:-300}"; case "$ciguard_bound" in '' | *[!0-9]*) ciguard_bound=300 ;; esac
@@ -5931,7 +5931,7 @@ else
     compact_field arrivals "$arrivals_summary"
     printf '%s\n' "$flakes_tail$ready_tail$parked_tail$closable_tail$wrapped_open_tail$deadwin_tail$unclosed_tail$holdout_tail$busedge_tail$wakerstate_tail$stall_tail$doctor_tail$crfirst_tail$station_tail$mon_tail$alertfail_tail$slotage_tail$tmp_tail$spare_tail$drift_tail"
     if [ -n "$drift_wake" ]; then
-        drift_dir="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}"
+        drift_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
         drift_claim="$drift_dir/tick-drift-wake-$(date -u +%F)"
         if mkdir -p "$drift_dir" 2>/dev/null && (set -C; : > "$drift_claim") 2>/dev/null; then  # swallow-ok: an unclaimable day prints no wake, never a repeated one
             printf 'WAKE drift-actionable %s\n' "$drift_wake"
@@ -5939,7 +5939,7 @@ else
         fi
     fi
     if [ -n "$arrivals_wake" ]; then
-        arr_sdir="${TICK_STATE_DIR:-${HOME:-/nonexistent}/.himmel/state}"
+        arr_sdir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
         arr_claim="$arr_sdir/tick-arrivals-wake-$(printf '%s' "$arr_dir" | cksum | cut -d' ' -f1)-$arr_now"
         if mkdir -p "$arr_sdir" 2>/dev/null && (set -C; : > "$arr_claim") 2>/dev/null; then  # swallow-ok: an unclaimable day prints no wake, never a repeated one
             printf 'WAKE arrivals-jump %s\n' "$arrivals_wake"
