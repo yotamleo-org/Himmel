@@ -26,8 +26,8 @@
 # each row whose worker is proven gone: its doc is not an attempt in the bucket's fleet-control.json, its queue lock is
 # free, no live claude session carries it as WORKER_SESSION_DOC, and the doc is gone or ends WRAPPED or HALTED and has
 # not changed for 1 h. A doc whose newest marker is anything else (or none) is also proven gone when it has not changed for
-# FLEET_RETIRE_STALE_DAYS days (default 3) and no open PR's head branch names its ticket key (the dry run prints that
-# evidence per row; FLEET_RETIRE_OPEN_PRS names a file of head branches for a test; unreadable PRs keep the row). Every other row is kept, with why. It prints one line per row, <verdict>\t<manifest>\t<label>\t<doc>\t<proof
+# FLEET_RETIRE_STALE_DAYS days (default 3) and no open PR in the bucket's registered repo has a head branch naming its ticket key (the dry run prints that
+# evidence per row; FLEET_RETIRE_OPEN_PRS holds the head branches, one per line, for a test; unreadable PRs keep the row). Every other row is kept, with why. It prints one line per row, <verdict>\t<manifest>\t<label>\t<doc>\t<proof
 # or why>: a dry run by default (would-retire | keep, nothing written); --apply takes each manifest's lock, re-reads each
 # candidate's proof under it and rewrites (retired | keep). A summary goes to stderr; rc 1 when a manifest is skipped.
 #
@@ -433,6 +433,7 @@ retire_verdict() {
         [ -n "$key" ] || { printf 'keep\tno ticket key in the doc name\n'; return 0; }
         retire_prs_load || { printf 'keep\topen PRs not ruled out\n'; return 0; }
         prs=$(tr '[:upper:]' '[:lower:]' < "$RETIRE_WORK/prs") || { printf 'keep\topen PRs not ruled out\n'; return 0; }
+        [ "$prs" != '!repo-unknown' ] || { printf 'keep\trepo unknown\n'; return 0; }
         [ "$prs" != '!unreadable' ] || { printf 'keep\topen PRs not ruled out\n'; return 0; }
         while IFS= read -r pr; do
             case "$pr" in *"$key"|*"$key"[!0-9]*) printf 'keep\topen PR names its ticket\n'; return 0 ;; esac
@@ -445,8 +446,9 @@ retire_verdict() {
 retire_prs_load() {
     local out n
     [ ! -e "$RETIRE_WORK/prs" ] || return 0
-    if [ -n "${FLEET_RETIRE_OPEN_PRS:-}" ]; then out=$(cat -- "$FLEET_RETIRE_OPEN_PRS" 2>"$RETIRE_WORK/prs.err") || out='!unreadable'
-    else out=$(cd "$HERE" && _ts_gh pr list --state open --limit 500 --json headRefName -q '.[].headRefName' 2>"$RETIRE_WORK/prs.err") || out='!unreadable'; fi
+    if [ -z "$RETIRE_REPO" ]; then out='!repo-unknown'
+    elif [ -n "${FLEET_RETIRE_OPEN_PRS+x}" ]; then out=$FLEET_RETIRE_OPEN_PRS
+    else out=$(cd "$RETIRE_REPO" && _ts_gh pr list --state open --limit 500 --json headRefName -q '.[].headRefName' 2>"$RETIRE_WORK/prs.err") || out='!unreadable'; fi
     n=$(printf '%s\n' "$out" | grep -c .)
     [ "$n" -lt 500 ] || out='!unreadable'
     printf '%s\n' "$out" > "$RETIRE_WORK/prs.new" && mv -f "$RETIRE_WORK/prs.new" "$RETIRE_WORK/prs"
@@ -497,6 +499,13 @@ fleet_retire() (
     work=$(tmpdir) || exit 1
     trap 'rm -rf "$work"' EXIT
     RETIRE_WORK=$work
+    RETIRE_REPO=""
+    if [ -f "$HOME/.claude/handover/registry.json" ]; then
+        bdir=$(cd -P -- "$dir" && pwd -P) || bdir=$dir
+        RETIRE_REPO=$(jq -r --arg b "${bdir##*/}" --arg u "$(basename -- "${bdir%/*}")" \
+            '[.repos | to_entries[] | select(.key == $b and .value.user == $u) | .value.path][0] // empty' "$HOME/.claude/handover/registry.json")
+        [ -d "$RETIRE_REPO" ] || RETIRE_REPO=""
+    fi
     : > "$work/manifests"; : > "$work/docs"; : > "$work/out"
     for m in "$dir"/*.fleet.json; do
         [ -f "$m" ] || continue
@@ -528,7 +537,7 @@ fleet_retire() (
             jq -e -s "$VALID" "$m" >/dev/null 2>&1 || { echo "fleet-manifest: refusing to rewrite an invalid manifest: $m" >&2; exit 1; }
             retire_managed "$dir/fleet-control.json" 9>&- || { echo "fleet-manifest: cannot read $dir/fleet-control.json" >&2; exit 1; }
             retire_sessions
-            rm -f "$work/prs" || exit 1
+            if [ -e "$work/prs" ] && [ -z "$(find "$work/prs" -mmin -1)" ]; then rm -f "$work/prs" || exit 1; fi
             listed=$'\n'"$(jq -r "$JQ_W"'W[].doc' "$m" 9>&-)"$'\n' || exit 1
             : > "$work/checked"
             while IFS=$'\t' read -r doc label; do

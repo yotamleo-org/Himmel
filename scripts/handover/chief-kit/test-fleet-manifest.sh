@@ -636,7 +636,9 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N86"}]}\n' "$link12" > "$m12
 out="$(TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m12g" 2>/dev/null)"
 check '12. a doc that is a symlink keeps its row, even to an old WRAPPED target' "keep	$m12g	N86	$link12	doc is a symlink" "$out"
 
-d13="$tmp/m13"; mkdir -p "$d13"
+d13="$tmp/yotamleo/reg13"; mkdir -p "$d13" "$tmp/home13/.claude/handover"
+printf '{"repos":{"reg13":{"path":"%s","user":"yotamleo"}}}\n' "$tmp" > "$tmp/home13/.claude/handover/registry.json"
+real_home="$HOME"; HOME="$tmp/home13"; export HOME
 m13="$d13/chief.fleet.json"
 mk13() { printf '# w\n\n## Results\n\n%s\n' "$2" > "$d13/$1.md"; touch -d "$3" "$d13/$1.md"; }
 mk13 TKT-31-N1301-blocked '- 10:00 LIVE — x
@@ -651,7 +653,7 @@ mk13 TKT-38-N1308-otherpr '- 11:00 LIVE — x' '9 days ago'
 lock13="$d13/queue-lock"
 # shellcheck disable=SC2016
 printf '#!/bin/bash\ncase "$2" in\n  */TKT-34-*) exit 11 ;;\nesac\nexit 0\n' > "$lock13"; chmod +x "$lock13"
-prs13="$d13/open-prs"; printf 'fix/TKT-32-some-fix\nfix/tkt-381-another\nmain-x\n' > "$prs13"
+prs13="$(printf 'fix/TKT-32-some-fix\nfix/tkt-381-another\nmain-x\n')"
 : > "$d13/workers"
 for n in blocked pr nomarker lock session succ fresh otherpr; do ls "$d13"/TKT-3?-N13??-"$n".md >> "$d13/workers"; done
 jq -R -s '{schema:1, workers: (split("\n") | map(select(. != "")) | map({doc: ., label: (split("/")[-1] | split("-")[2])}))}' "$d13/workers" > "$m13"
@@ -675,7 +677,7 @@ check '13. a longer FLEET_RETIRE_STALE_DAYS keeps the five-day-old rows' 0 "$(gr
 check '13. and names all eight rows as kept' 8 "$(grep -c '^keep' <<<"$dry")"
 dry="$(FLEET_RETIRE_OPEN_PRS="$prs13" FLEET_RETIRE_STALE_DAYS=010 TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
 check '13. a zero-padded FLEET_RETIRE_STALE_DAYS counts as decimal, not octal' 0 "$(grep -c '^would-retire' <<<"$dry")"
-dry="$(FLEET_RETIRE_OPEN_PRS="$d13/no-such-file" TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
+dry="$(FLEET_RETIRE_OPEN_PRS='!unreadable' TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
 check '13. open PRs that cannot be read keep every evidence-only row' 5 "$(grep -c "	open PRs not ruled out$" <<<"$dry")"
 out="$(FLEET_RETIRE_OPEN_PRS="$prs13" TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" --apply 2>/dev/null)"; rc=$?
 kill "$live13" 2>/dev/null; wait "$live13" 2>/dev/null
@@ -685,6 +687,17 @@ check '13. and only the live-evidence rows stay' "N1302
 N1304
 N1305
 N1307" "$(jq -r '.workers[].label' "$m13")"
+d14="$tmp/yotamleo/other14"; mkdir -p "$d14"
+m14="$d14/chief.fleet.json"
+printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$d14/TKT-41-N1401-pr.md"; touch -d '5 days ago' "$d14/TKT-41-N1401-pr.md"
+printf '# w\n\n## Results\n\n- 11:00 WRAPPED — done\n' > "$d14/TKT-42-N1402-wrapped.md"; touch -d '5 days ago' "$d14/TKT-42-N1402-wrapped.md"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N1401"},{"doc":"%s","label":"N1402"}]}\n' "$d14/TKT-41-N1401-pr.md" "$d14/TKT-42-N1402-wrapped.md" > "$m14"
+dry="$(FLEET_RETIRE_OPEN_PRS='' TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m14" 2>/dev/null)"
+check '14. a bucket with no registered repo keeps a row whose PRs cannot be checked' 1 "$(grep -c "^keep	$m14	N1401	$d14/TKT-41-N1401-pr.md	repo unknown$" <<<"$dry")"
+check '14. and a wrapped row there is still retired by its marker' 1 "$(grep -c "^would-retire	$m14	N1402	" <<<"$dry")"
+out="$(FLEET_RETIRE_OPEN_PRS='' TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m14" --apply 2>/dev/null)"
+check '14. the apply leaves the unchecked row in the manifest' "$d14/TKT-41-N1401-pr.md" "$(jq -r '.workers[].doc' "$m14")"
+HOME="$real_home"; export HOME
 
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-fleet-manifest.sh"
