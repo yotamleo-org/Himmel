@@ -5,7 +5,9 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO_REAL="$(cd "$HERE/../../.." && pwd)"
 
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/chief-next-seed.XXXXXX")" || { echo "test-chief-next-seed: mktemp -d failed" >&2; exit 1; }
+# shellcheck source=../../lib/himmel-tmp.sh
+. "$REPO_REAL/scripts/lib/himmel-tmp.sh"
+tmp="$(himmel_tmp_mkdir chief-next-seed)" || { echo "test-chief-next-seed: himmel_tmp_mkdir failed" >&2; exit 1; }
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"; mkdir -p "$HOME"
