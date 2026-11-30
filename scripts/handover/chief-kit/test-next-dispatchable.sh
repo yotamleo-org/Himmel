@@ -6088,7 +6088,7 @@ lacks "11836: a partial-merge ticket another contributor holds gets no RESUME ro
 has "11836: a partial-merge ticket the fleet holds keeps its RESUME row" "$(printf '%s\n' "$ho" | grep "$KP-9809	")" "partial=PR #5302 merged"
 has "11836: --why-ticket names the held-by-person gate" "$(ho_why --why-ticket "$KP-9801")" "GATE $KP-9801 held-by-person:"
 has "11836: --why-ticket names the gate for a RESUME ticket too" "$(ho_why --why-ticket "$KP-9804")" "GATE $KP-9804 held-by-person:"
-lacks "11836: --why-ticket on a fleet ticket prints no held-by-person gate" "$(ho_why --why-ticket "$KP-9802")" "held-by-person"
+has "11836: --why-ticket on a fleet ticket reads READY" "$(ho_why --why-ticket "$KP-9802")" "READY $KP-9802"
 
 # a before/after compare of the live register fails when a real worker writes during the run. Every row this
 # suite writes names a doc or repo under $WORK, a path unique to this run: none may appear in the real register.

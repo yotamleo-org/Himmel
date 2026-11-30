@@ -1380,7 +1380,7 @@ def refusals(i, role, first=False):
     if held_by_other(i):
         hit('held-by', 'held-by another contributor')
         if first: return out
-    open_b =[(b, blocker_state(b)) for b in i['blocked_by'] if blocker_state(b)]
+    open_b = [(b, blocker_state(b)) for b in i['blocked_by'] if blocker_state(b)]
     if open_b:
         known = ['%s (%s)' % bs for bs in open_b if bs[1] != UNREADABLE]
         unknown = [b for b, st in open_b if st == UNREADABLE]
