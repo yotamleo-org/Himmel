@@ -125,7 +125,7 @@ worker_description_field() {
 # worker_description <worker doc path> -- the line a surface prints next to the label.
 # Fallback, never empty: the description field; then the ticket's title (the tracker
 # seam, keyed by the doc stem's ticket); then the title of the PR the doc's Results
-# name (the forge seam, stripped by board-user.mjs's goalOf, the one copy); then the
+# name (the forge seam, stripped by redact.mjs's goalOf, the one copy); then the
 # brief's H1 scope
 # (`# <TICKET> — <scope> — worker N<k> (...)`, and the `# <TICKET>: <scope>. Worker
 # N<k> (...)` chiefs also write, give <scope>; an H1 not led by a ticket key
@@ -156,7 +156,7 @@ worker_description() {
                 const { goalOf } = await import(`file://${process.argv[1]}`);
                 let s = ""; process.stdin.on("data", (d) => { s += d; }).on("end", () => {
                     try { process.stdout.write(goalOf(JSON.parse(s).title)); } catch { /* no title */ }
-                });' "$_WI_LIB_DIR/../handover/chief-kit/board-user.mjs" 2>/dev/null)"
+                });' "$_WI_LIB_DIR/../handover/chief-kit/redact.mjs" 2>/dev/null)"
         fi
     fi
     if [ -z "$val" ] && [ -r "$doc" ]; then
