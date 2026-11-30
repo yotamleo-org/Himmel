@@ -27,7 +27,8 @@
 #                           (under HIMMEL_TEST_FIXTURE=1 the default read never reaches GitHub)
 #   MERGE_BLOCK_ALERT_HANDOVER_DIR  replaces the handover root (default handover_root) whose <chief>.fleet.json manifests name each
 #                           worker's doc; a doc's resume_cwd names the worktree of the branch (the
-#                           newest 30 manifests are read, the first match wins)
+#                           newest 30 manifests, found at most two directory levels below the root,
+#                           are read, the first match wins)
 #   MERGE_WATCH_ALERT_BRIDGE_ROOT, CLAUDE_SESSIONS_PROC, CLAUDE_SESSIONS_PGREP
 #                           the bridge root and census seams _mba_live_chief reads
 #
@@ -183,7 +184,7 @@ _mba_pr_branch() {
         out=$($tmo bash "$_MBA_LIB_DIR/gh-read.sh" pr view "$pr" -R "$repo" --json headRefName -q .headRefName 2>/dev/null </dev/null) || return 1
     fi
     out="${out%%$'\n'*}"
-    case "$out" in ''|*[!A-Za-z0-9._/+-]*) return 1 ;; esac
+    case "$out" in ''|*[!A-Za-z0-9._/+@-]*) return 1 ;; esac
     printf '%s\n' "$out"
 }
 

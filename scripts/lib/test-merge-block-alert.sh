@@ -795,8 +795,14 @@ if command -v timeout >/dev/null 2>&1; then
     fi
     eq "T9: with no seam and no HANDOVER_DIR, the manifests are read from the repo's inline handovers" 1 "$(chief_lines "$CASE" ownerchief)"
     eq "T9: and the newer chief is not told" 0 "$(chief_lines "$CASE" opsdesk)"
+
+    new_case t10
+    chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
+    t3_owner "$CASE" ownerchief N11927 fix/team@v2
+    MBA_STUB_BRANCH=fix/team@v2 run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T10: a branch name carrying an @ still reaches its owning chief" 1 "$(chief_lines "$CASE" ownerchief)"
 else
-    echo "  SKIP: R7-R13b, R17, T1-T9 need GNU timeout"
+    echo "  SKIP: R7-R13b, R17, T1-T10 need GNU timeout"
 fi
 
 echo
