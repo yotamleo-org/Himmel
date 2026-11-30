@@ -30,6 +30,12 @@ printf 'himmel_github_token_vm2=%s\n' "$READTOK" > "$W/root/.env"
 : > "$W/emptyroot/.env"
 cat > "$W/bin/gh" <<'STUB'
 #!/usr/bin/env bash
+if [ "${STUB_SCAN:-}" = 1 ]; then
+    for _n in $(compgen -e); do
+        [ "$_n" != GH_TOKEN ] || continue
+        case "${!_n}" in *ghp_QUOTAREAD0123456789*|*ghp_QUOTAREAD2_0123456789*) printf '%s\n' "$_n" >> "$STUB_SCAN_FILE" ;; esac
+    done
+fi
 if [ "${GH_TOKEN:-}" = ghp_QUOTAREAD0123456789 ]; then who=read; mode="${STUB_READ:-ok}"; elif [ "${GH_TOKEN:-}" = ghp_QUOTAREAD2_0123456789 ]; then who=read2; mode="${STUB_READ2:-ok}"; else who=main; mode="${STUB_MAIN:-ok}"; fi
 printf '%s %s\n' "$who" "$*" >> "$STUB_LOG"
 now=$(date +%s)
@@ -163,6 +169,22 @@ has "W4a the refusal says it will not wait" "not waiting" "$err"
 : > "$SLEEP_LOG"; : > "$STUB_LOG"
 GH_BUDGET_PREFLIGHT=0 STUB_MAIN=out ghq_wait_core 60 "$W/nosleep" 2>/dev/null
 check "W5 GH_BUDGET_PREFLIGHT=0 probes nothing" "0 0" "$? $(grep -c . "$STUB_LOG")"
+
+q1_leg() {
+    fresh "q1.$1.$2"; rm -f "$W/q1.scan"
+    env GH_READ_ENV_ROOT="$W/root2" STUB_SCAN=1 STUB_SCAN_FILE="$W/q1.scan" ${3:+LEAK_PROBE=$3} \
+        bash -c '[ "$1" != 1 ] || set -a; . "$2"; ghq_wait_core 60 "$3" "$4"' _ "$1" "$LIB" "$W/nosleep" "$2" 2>/dev/null
+    sort -u "$W/q1.scan" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'
+}
+q1_called() { grep -c "^$1 api -i user" "$STUB_LOG"; }
+check "Q1 set -a, read: the probe's gh child sees no token copy" "" "$(q1_leg 1 read)"
+check "Q1a the read token's core probe still ran" "1" "$(q1_called read)"
+check "Q1b set -a, read2: the same for the second read token" "" "$(q1_leg 1 read2)"
+check "Q1c the second read token's core probe still ran" "1" "$(q1_called read2)"
+check "Q1d control, no set -a, read: the scan is empty" "" "$(q1_leg 0 read)"
+check "Q1e control, no set -a, read2: the scan is empty" "" "$(q1_leg 0 read2)"
+check "Q1f control: an exported LEAK_PROBE holding the first fixture token is named by the scan" "LEAK_PROBE" "$(q1_leg 0 read "$READTOK")"
+check "Q1g control: and the second" "LEAK_PROBE" "$(q1_leg 0 read2 "$READTOK2")"
 
 low_rows() {
     : > "$HIMMEL_QUOTA_DIR/quota.tsv"

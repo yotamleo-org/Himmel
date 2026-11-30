@@ -786,16 +786,19 @@ rm -f "$W/g0marker"
 _GHR_LOAD_DOTENV="$W/g0evil.sh" run_gh_read "$W/g0root" pr view 12
 check "G0 the environment never chooses the file gh-read.sh sources (_GHR_LOAD_DOTENV is ignored)" "" "$(ls "$W/g0marker" 2>/dev/null)"
 
+SCAN_LOOP='for _n in $(compgen -e); do
+    case "$_n" in GH_TOKEN|WALLET_TOK_vm2|WALLET_TOK_vm) continue ;; esac
+    case "${!_n}" in *"${WALLET_TOK_vm2:-@no-input@}"*|*"${WALLET_TOK_vm:-@no-input@}"*) printf "%s\n" "$_n" >> "$SCAN_SINK" ;; esac
+done'
 mkdir -p "$W/wallet" "$W/wallet-root"
 git init -q "$W/wallet-root" || fail "PH0 the wallet root is a git checkout"
-cat > "$W/wallet/busctl" <<'STUB'
-#!/usr/bin/env bash
+{ printf '%s\n' '#!/usr/bin/env bash' "SCAN_SINK=$W/wallet/wallet.leak" "$SCAN_LOOP"; cat <<'STUB'
 printf 'busctl %s\n' "$*" >> "$WALLET_LOG"
 [ -z "${WALLET_BUS_LOG:-}" ] || printf '%s\n' "${DBUS_SESSION_BUS_ADDRESS-unset}" >> "$WALLET_BUS_LOG"
 if [ "${WALLET_LOCKED:-}" = 1 ]; then echo "b true"; else echo "b false"; fi
 STUB
-cat > "$W/wallet/secret-tool" <<'STUB'
-#!/usr/bin/env bash
+} > "$W/wallet/busctl"
+{ printf '%s\n' '#!/usr/bin/env bash' "SCAN_SINK=$W/wallet/wallet.leak" "$SCAN_LOOP"; cat <<'STUB'
 printf 'secret-tool %s\n' "$*" >> "$WALLET_LOG"
 [ -z "${WALLET_BUS_LOG:-}" ] || printf '%s\n' "${DBUS_SESSION_BUS_ADDRESS-unset}" >> "$WALLET_BUS_LOG"
 v=""
@@ -806,6 +809,11 @@ esac
 [ -n "$v" ] || exit 1
 printf '%s' "$v"
 STUB
+} > "$W/wallet/secret-tool"
+{ printf '%s\n' '#!/usr/bin/env bash' "SCAN_SINK=$W/wallet/later.leak" ': > "$SCAN_SINK"' "$SCAN_LOOP"; cat <<'STUB'
+printf '%s|%s|%s\n' "${_GHR_TOK+set}" "${_GHR_TOK2+set}" "$(sort -u "$SCAN_SINK" | tr '\n' ' ' | sed 's/ $//')"
+STUB
+} > "$W/wallet/later-child"
 cat > "$W/wallet/gh" <<STUB
 #!/usr/bin/env bash
 compgen -e >> "$W/wallet/gh.env"
@@ -816,10 +824,10 @@ done
 echo checked >> "$W/wallet/gh.checked"
 exec "$W/bin/gh" "\$@"
 STUB
-chmod +x "$W/wallet/busctl" "$W/wallet/secret-tool" "$W/wallet/gh"
+chmod +x "$W/wallet/busctl" "$W/wallet/secret-tool" "$W/wallet/gh" "$W/wallet/later-child"
 WGHLOG="$W/wallet-gh.log"
 in_wallet() {
-    : > "$W/wallet.log"; : > "$WGHLOG"; : > "$W/wallet/gh.env"; : > "$W/wallet/gh.leak"; : > "$W/wallet/gh.checked"; : > "$W/bus.log"
+    : > "$W/wallet.log"; : > "$WGHLOG"; : > "$W/wallet/gh.env"; : > "$W/wallet/gh.leak"; : > "$W/wallet/wallet.leak"; : > "$W/wallet/gh.checked"; : > "$W/bus.log"
     GHLOG="$WGHLOG" WALLET_LOG="$W/wallet.log" DBUS_SESSION_BUS_ADDRESS="unix:path=$W/no-bus" \
         GH_READ_ENV_ROOT="$W/wallet-root" GH_READ_ENV_KEYRING=on PATH="$W/wallet:$PATH" "$@" >"$W/out" 2>"$W/err"
     WRC=$?
@@ -928,6 +936,46 @@ WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 GHLOG="$WGHLOG" WALLET_LOG="$W/w
     bash "$W/copy/scripts/lib/gh-read.sh" run view 5 >"$W/out" 2>"$W/err"
 check "PH18 no fixture root, GH_READ_ENV_KEYRING=on, the keyring off: 0 wallet starts, the main token" \
     "0|tok=main argv=run view 5" "$(grep -c . "$W/wallet.log")|$(wglog)"
+
+leaks() { sort -u "$1" | tr '\n' ' ' | sed 's/ $//'; }
+outl() { tr '\n' ';' < "$W/out"; }
+LATER="$W/wallet/later-child"
+LOGBOTH="tok=$READTOK argv=run view 5|tok=$READTOK2 argv=run view 5"
+
+LEAK_PROBE=$READTOK WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c '. "$1"; "$2"; gh_read run view 5; "$2"' _ "$HELPER" "$LATER"
+check "X0 control: an exported LEAK_PROBE is named by the gh child's scan" "LEAK_PROBE" "$(leaks "$W/wallet/gh.leak")"
+check "X0a control: and by the loader's busctl and secret-tool scan" "LEAK_PROBE" "$(leaks "$W/wallet/wallet.leak")"
+check "X0b control: and by the later child, before and after the read" "||LEAK_PROBE;||LEAK_PROBE;" "$(outl)"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env _GHR_TOK= _GHR_TOK2= bash "$HELPER" run view 5
+check "X1 executed, both names exported empty on entry: the gh child's environment names no token copy" "" "$(leaks "$W/wallet/gh.leak")"
+check "X1a the read still ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env _GHR_TOK= _GHR_TOK2= bash -c '. "$1"; "$2"; gh_read run view 5; "$2"' _ "$HELPER" "$LATER"
+check "X2 sourced, both names exported empty on entry: a later child sees neither, before the first read and after it" "||;||;" "$(outl)"
+check "X2a the read ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
+check "X2b the gh child's environment names no token copy" "" "$(leaks "$W/wallet/gh.leak")"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c 'set -a; . "$1"; gh_read run view 5; "$2"' _ "$HELPER" "$LATER"
+check "X3 set -a before the source: the gh child's environment names no token copy" "" "$(leaks "$W/wallet/gh.leak")"
+check "X3a a later child sees none" "||;" "$(outl)"
+check "X3b the read ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
+
+GH_STUB_READFAIL=auth WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c 'set -a; . "$1"; gh_read run view 5; "$2"' _ "$HELPER" "$LATER"
+check "X4 set -a, first token refused: neither gh child's environment names a token copy" "" "$(leaks "$W/wallet/gh.leak")"
+check "X4a a later child sees none" "||;" "$(outl)"
+check "X4b the read went to the first token, then the second" "$LOGBOTH" "$(wglog)"
+
+GH_STUB_READFAIL=auth WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env SHELLOPTS=allexport bash "$HELPER" run view 5
+check "X5 allexport inherited, first token refused: neither gh child's environment names a token copy" "" "$(leaks "$W/wallet/gh.leak")"
+check "X5a the second load's own children (busctl, secret-tool) see no token copy" "" "$(leaks "$W/wallet/wallet.leak")"
+check "X5b the read went to the first token, then the second" "$LOGBOTH" "$(wglog)"
+
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c 'set -a; . "$1"; gh_read_rates; "$2"' _ "$HELPER" "$LATER"
+check "X6 set -a, gh_read_rates: no gh child's environment names a token copy" "" "$(leaks "$W/wallet/gh.leak")"
+check "X6a a later child sees none" "||" "$(tail -n 1 "$W/out")"
+has "X6b the rate_limit call rode the read token" "tok=$READTOK argv=api rate_limit" "$(cat "$WGHLOG")"
+has "X6c the read line shows the read token's count" "read: 4990/5000" "$(cat "$W/out")"
 
 printf '%s fail\n' "$fails"
 [ "$fails" -eq 0 ]

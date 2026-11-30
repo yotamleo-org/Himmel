@@ -50,6 +50,7 @@
 _GHR_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$_GHR_HERE/timeout-bin.sh" 2>/dev/null
+unset _GHR_TOK _GHR_TOK2
 _GHR_TOK=""
 _GHR_TOK2=""
 _GHR_LOADED=0
@@ -91,6 +92,7 @@ _ghr_check_pair() {
     if [ -z "$a" ]; then a="$b"; b=""; fi
     _GHR_TOK="$a"
     _GHR_TOK2="$b"
+    export -n _GHR_TOK _GHR_TOK2
     _GHR_BAD1="$bad"
     if [ -z "$_GHR_TOK" ]; then
         if [ -n "$bad" ]; then _GHR_WHY="read token malformed"; else _GHR_WHY="read token missing or unreadable"; fi
@@ -113,8 +115,8 @@ _ghr_load() {
     local pair a="" b="" bad=""
     if [ "$_GHR_LOADED" -eq 1 ]; then
         _GHR_LOADED=2
-        a="$_GHR_TOK" bad="$_GHR_BAD1"
         pair=$(_ghr_fetch himmel_github_token_vm) || pair=""
+        a="$_GHR_TOK" bad="$_GHR_BAD1"
         IFS= read -r b <<EOF
 $pair
 EOF
@@ -300,6 +302,7 @@ gh_read() {
     parked=$(_ghr_park_scan "$@")
     for name in read read2; do
         if [ "$name" = read ]; then stok="$_GHR_TOK"; else _ghr_load; stok="$_GHR_TOK2"; fi
+        export -n stok
         [ -n "$stok" ] || continue
         case "$parked" in *$'\n'"$name"$'\t'*) why=rl; [ -n "$skipped" ] || skipped="$name"; [ "${GH_READ_NO_MAIN_FALLBACK:-}" != 1 ] || rlseen=1; continue ;; esac
         _ghr_used "$name" "$@"
