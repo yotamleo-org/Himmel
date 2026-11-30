@@ -664,6 +664,84 @@ for doc in docs/handover/judge-brief-template.md docs/handover/chief-sections/ju
   check    "14 R13: $doc never asks for a judge-source row" "$(grep -c -e '--source judge:' <<< "$dtext")" "0"
 done
 
+BR15=t15; export READY_STUB_BRANCH="$BR15"
+CHECKCI="$HERE/../../check-ci.sh"
+RULED_FN="$(awk '/^_cr_drift_ruled\(\) \{$/{f=1} f{print} f&&/^\}$/&&last{exit} f&&/_cdr_out="[$]\{disp#drift:\} /{last=1}' "$CHECKCI")"
+RULED_OK=no
+[ "$(tail -n 1 <<< "$RULED_FN")" = "}" ] && [ "$(wc -l <<< "$RULED_FN" | tr -d ' ')" -lt 80 ] && RULED_OK=yes
+check "15: the lifted function ends at a closing brace within the function's size" "$RULED_OK" "yes"
+check "15: _cr_drift_ruled was found in check-ci.sh" "$(grep -c '^_cr_drift_ruled() {$' <<< "$RULED_FN")" "1"
+ruled() {
+  rc=0
+  [ "$RULED_OK" = yes ] || { rc=99; out="the lifted _cr_drift_ruled does not end at its closing brace"; return 0; }
+  out="$(cd "$REPO" && RBR="$BR15" bash -c "$RULED_FN"$'\n''pr_view() { printf "%s\n" "$RBR"; }
+_CR_LEDGER_AMEND_AUTH="$(dirname "$0")/cr/ledger-amend-auth.js"
+num=90; head0=$1; _cdr_body=$3
+_cr_drift_ruled "$2"; r=$?; printf "%s\n" "$_cdr_out"; exit $r' "$CHECKCI" "$1" "$2" "$3" 2>&1)" || rc=$?
+}
+drift() {
+  rc=0; out="$(bash "$DISP" drift 90 "$1" "$2" --body "$3" "${@:4}" 2>&1)" || rc=$?
+}
+ctree=$(git rev-parse "$SHA^{tree}")
+ct() { git -c user.name=t -c user.email=t@example.com commit-tree -p "$1" -m "$2" "$ctree"; }
+DP=$(ct "$SHA" drift-prior); DF=$(ct "$DP" drift-fix); DA=$(ct "$DF" drift-head-a); DB=$(ct "$DA" drift-head-b)
+DX=$(ct "$DP" drift-side)
+DC=$(ct "$DB" drift-head-c); DD=$(ct "$DC" drift-head-d)
+DRD=aaaaaaaaaaaa; DRE=bbbbbbbbbbbb
+nfind() { grep '"kind":"finding"' "$LEDGER" | grep -c "\"finding_id\":\"cr-drift-$1\""; }
+nrows() { wc -l < "$LEDGER" | tr -d ' '; }
+
+ruled "$DA" "$DP" "$DRD"
+check "15: before any drift record nothing is ruled at the head -> 1" "$rc" "1"
+drift "$DA" "$DP" "$DRD" --source chief --finding "fixed@$DF"
+check "15: the first drift on a fresh digest -> exit 0" "$rc" "0"
+check "15: the first drift wrote its finding row once" "$(nfind $DRD)" "1"
+ruled "$DA" "$DP" "$DRD"
+check "15: check-ci accepts the first drift at its head" "$rc" "0"
+ruled "$DB" "$DP" "$DRD"
+check "15: the ruling at the first head does not cover the later head -> 1" "$rc" "1"
+rc=0; CR_LEDGER="$LEDGER" bash "$LA" amend --branch "$BR15" --head "$DP" --id "cr-drift-$DRD" --set verdict=fixed \
+  --reason "promoted to fixed at marker clear" >/dev/null 2>&1 || rc=$?
+check "15: the finding row is promoted to fixed by amend" "$rc" "0"
+check "15: the ledger holds the promoting amend row" "$(grep '"kind":"amend"' "$LEDGER" | grep "\"target_head\":\"$DP\"" | grep "\"finding_id\":\"cr-drift-$DRD\"" | grep -c '"verdict":"fixed"')" "1"
+
+drift "$DB" "$DP" "$DRD" --source chief --finding "fixed@$DF"
+check    "15: the same drift at a later head after the promote -> exit 0" "$rc" "0"
+contains "15: it says what it recorded" "$out" "recorded drift:fixed@$DF for the drifted body $DRD at $DP"
+check    "15: the promoted finding row is not written a second time" "$(nfind $DRD)" "1"
+ruled "$DB" "$DP" "$DRD"
+check    "15: check-ci accepts the re-recorded drift at the later head" "$rc" "0"
+ruled "$DA" "$DP" "$DRD"
+check    "15: the ruling at the first head still stands" "$rc" "0"
+
+ruled "$DB" "$DP" "$DRE"
+check "15 control: a different digest has no ruling at the later head -> 1" "$rc" "1"
+drift "$DB" "$DP" "$DRE" --source chief --finding "fixed@$DF"
+check "15 control: a different digest records its own finding and ruling -> exit 0" "$rc" "0"
+check "15 control: the different digest has its own finding row" "$(nfind $DRE)" "1"
+check "15 control: the first digest's finding row count is unchanged" "$(nfind $DRD)" "1"
+ruled "$DB" "$DP" "$DRE"
+check "15 control: check-ci accepts the different digest at the later head" "$rc" "0"
+drift "$DD" "$DA" "$DRD" --source chief --finding "fixed@$DB"
+check "15 control: the same digest at another drifted head -> exit 0" "$rc" "0"
+check "15 control: that drifted head gets its own finding row" "$(nfind $DRD)" "2"
+
+n0=$(nrows)
+drift "$DB" "$DP" "$DRD" --source chief --finding "fixed@$DX"
+check    "15 control: a fixed sha not on the new head -> exit 2" "$rc" "2"
+contains "15 control: it says the sha is not on the head" "$out" "is not on head $DB"
+check    "15 control: a fixed sha not on the new head writes nothing" "$(nrows)" "$n0"
+drift "$DB" "$DP" "$DRD" --source chief --finding "fixed@$DP"
+check    "15 control: a fixed sha that is the drifted head -> exit 2" "$rc" "2"
+contains "15 control: it says the sha is not after the drifted head" "$out" "is not after the drifted head"
+check    "15 control: a fixed sha that is the drifted head writes nothing" "$(nrows)" "$n0"
+drift "$DB" "$DP" "$DRD" --source judge:q1 --finding "fixed@$DF"
+check    "15 control: a non-chief --source -> exit 2" "$rc" "2"
+contains "15 control: it says the drift is the chief's ruling" "$out" "the chief's ruling"
+check    "15 control: a non-chief --source writes nothing" "$(nrows)" "$n0"
+drift "$DB" "$DP" "$DRD" --source chief --finding "fixed@$DF"
+check    "15 control: a repeat of a recorded drift keeps working -> exit 0" "$rc" "0"
+
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-cr-disposition.sh"
