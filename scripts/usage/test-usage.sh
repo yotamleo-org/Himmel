@@ -1131,6 +1131,24 @@ m1run "$UR/store" "$UR/projects"
 check "unreadable-transcript: once the transcript is whole it is counted and the checkpoint clears" "0/1" \
   "$(jq -r '.unreadable_files' "$UR/store/build-checkpoint.json")/$(jq -s '[.[] | select((.ticket // "") | endswith("-9932"))] | length' "$UR/store/records.jsonl")"
 
+US="$M1/us"; mkdir -p "$US/projects/slug"
+UC=aaaaaaaa-6666-4666-8666-00000000000c; UD=aaaaaaaa-6666-4666-8666-00000000000d; UE=aaaaaaaa-6666-4666-8666-00000000000e
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-9933-N3-sub"}'; arow $UC 2026-11-04T10:00:00.000Z c1 $OP 10 1 100 0 0; } > "$US/projects/slug/$UC.jsonl"
+mkdir -p "$US/projects/slug/$UC/subagents"
+{ printf '%s\n' '{"type":"assistant","sessionId":"x","timesta'; arow $UC 2026-11-04T10:00:02.000Z c2 $OP 10 1 100 0 0; } > "$US/projects/slug/$UC/subagents/agent-cut.jsonl"
+echo '{"agentType":"general-purpose"}' > "$US/projects/slug/$UC/subagents/agent-cut.meta.json"
+m1touch "$US/projects"
+rc=0; m1run "$US/store" "$US/projects" || rc=$?
+check "unreadable-subagent: a run whose only bad file is a truncated subagent transcript exits 0" "0" "$rc"
+check "unreadable-subagent: the checkpoint names the session and the readable top-level transcript is counted" "1/$UC/1" \
+  "$(jq -r '"\(.unreadable_files)/\(.unreadable | join(","))"' "$US/store/build-checkpoint.json")/$(jq -s '[.[] | select((.ticket // "") | endswith("-9933"))] | length' "$US/store/records.jsonl")"
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-9934-N4-both"}'; printf '%s\n' '{"type":"assistant","sessionId":"x","timesta'; arow $UD 2026-11-04T10:00:01.000Z d1 $OP 10 1 100 0 0; } > "$US/projects/slug/$UD.jsonl"
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-9935-N5-ok"}'; arow $UE 2026-11-04T10:00:03.000Z e1 $OP 10 1 100 0 0; } > "$US/projects/slug/$UE.jsonl"
+m1touch "$US/projects"
+rc=0; m1run "$US/store" "$US/projects" || rc=$?
+check "unreadable-subagent: a window with a bad top-level and a bad subagent transcript lists both sessions and not the good one" "0/2/$UC,$UD" \
+  "$rc/$(jq -r '.unreadable_files' "$US/store/build-checkpoint.json")/$(jq -r '.unreadable | join(",")' "$US/store/build-checkpoint.json")"
+
 CL="$M1/cl"; mkdir -p "$CL/projects/slug"
 m1cls() { m1rows "$1" | jq -rs --arg s "$2" '[.[] | select(.session == $s) | "\(.class)/\(.phase)/\(.mark)/\(.calls)"] | sort | join(",")'; }
 CW=aaaaaaaa-7777-4777-8777-000000000001; CC1=aaaaaaaa-7777-4777-8777-000000000002; CC2=aaaaaaaa-7777-4777-8777-000000000003

@@ -587,8 +587,11 @@ build_window() {
     bash "$BANK" "${BA_ARGS[@]}" > "$WORK/wtable.md" 2> "$WORK/bank.err" || rc=$?
     cat "$WORK/bank.err" >&2
     if [ "$rc" = 2 ]; then
-      { grep -a 'skipped unreadable transcript' "$WORK/bank.err" || true; } | sed -n 's|.*/shim/u\([0-9][0-9]*\)-.*|\1|p' > "$WORK/unr.txt"
-      [ -s "$WORK/unr.txt" ] || die "bank-attribution skipped a transcript it did not name in window $day (incomplete totals refused)"
+      { grep -a '^bank-attribution: skipped unreadable' "$WORK/bank.err" || true; } > "$WORK/unr-lines.txt"
+      sed -n 's|.*/shim/u\([0-9][0-9]*\)-.*|\1|p' "$WORK/unr-lines.txt" > "$WORK/unr.txt"
+      if [ ! -s "$WORK/unr.txt" ] || [ "$(wc -l < "$WORK/unr-lines.txt" | tr -d ' ')" != "$(wc -l < "$WORK/unr.txt" | tr -d ' ')" ]; then
+        die "bank-attribution skipped a transcript it did not name in window $day (incomplete totals refused)"
+      fi
       jq -Rn --slurpfile wu "$WORK/wunits.json" '[inputs | tonumber | $wu[0][.].unit] | unique' "$WORK/unr.txt" > "$WORK/unreadable.json" \
         || die "cannot name the unreadable sessions in window $day"
       echo "usage-compute: note: $(jq 'length' "$WORK/unreadable.json") session(s) with an unreadable transcript in window $day: their ticket totals leave that transcript out, their phase-cost rows are kept" >&2
