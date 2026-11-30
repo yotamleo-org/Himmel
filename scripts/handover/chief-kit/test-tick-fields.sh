@@ -80,6 +80,30 @@ same 'fails= ignores the retired HIMMEL_LEG_FAILURES_LEDGER when the new name is
 f4670="$(TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
 contains 'fails= remains visible when OpenRouter is skipped' "$f4670" ' fails=1/1@error/Edit*1'
 contains 'vmrun= follows fails=' "$f4670" ' fails=1/1@error/Edit*1 vmrun=off'
+fc_dir="$W/fc-shim"
+mkdir -p "$fc_dir"
+printf '#!/bin/sh\ncase "$*" in *fromjson*) echo x >> "%s/calls" ;; esac\nexec "%s" "$@"\n' "$fc_dir" "$(command -v jq)" > "$fc_dir/jq"
+chmod +x "$fc_dir/jq"
+fc_run() { : > "$fc_dir/calls"; PATH="$fc_dir:$PATH" fails_of "$d4670"; }
+fc_calls() { wc -l < "$fc_dir/calls" | tr -d ' '; }
+frow 2026-10-07T03:06:00Z N8 error/Bash 1 >> "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"
+fc_one="$(fc_run)"; fc_n1="$(fc_calls)"
+fc_two="$(fc_run)"; fc_n2="$(fc_calls)"
+same 'an appended ledger row is read at once: fails= follows it' "$fc_one" '2/2@error/Bash*1'
+[ "$fc_n1" -gt 0 ] && pass 'control: a tick over a changed ledger reads the ledgers with jq' || fail "control: the first tick read no ledger (calls=$fc_n1)"
+same 'fails= reads the same on a second tick over unchanged ledgers' "$fc_two" "$fc_one"
+same 'a second tick over unchanged ledgers runs no jq read of them' "$fc_n2" 0
+frow 2026-10-07T03:05:00Z N7 error/Edit 1 > "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"
+same 'a rewritten ledger is read at once: fails= follows it back' "$(fc_run)" '1/1@error/Edit*1'
+cp "$HIMMEL_EVAL_RUNS_LEDGER" "$HIMMEL_EVAL_RUNS_LEDGER.keep"
+printf '%s\n' '{"ts":"2026-10-07T03:20:00Z","eval":"leg-trajectory","status":"inconclusive","meta":{"digest_error":"timeout"}}' > "$HIMMEL_EVAL_RUNS_LEDGER"
+fc_four="$(fc_run)"
+fc_five="$(fc_run)"; fc_n5="$(fc_calls)"
+same 'a failed wrap digest reads fails=?' "$fc_four" '?'
+same 'fails=? from a failed wrap digest reads the same on a second tick' "$fc_five" '?'
+same 'a second tick over an unchanged failed digest runs no jq read of the ledgers' "$fc_n5" 0
+mv "$HIMMEL_EVAL_RUNS_LEDGER.keep" "$HIMMEL_EVAL_RUNS_LEDGER"
+same 'a repaired digest is read at once: fails= follows it' "$(fc_run)" '1/1@error/Edit*1'
 case "$f4670" in *' vmrun='*' '*) fail "vmrun= is the last field when spare= is absent (out='$f4670')" ;; *) pass 'vmrun= is the last field when spare= is absent' ;; esac
 printf '#!/bin/sh\necho "garbage not a token"\n' > "$W/vmrun-probe-garbage.sh"
 vmrun_garbage="$(HIMMEL_VMRUN_PROBE="$W/vmrun-probe-garbage.sh" TOKEN='' bash "$SUT" --doc "$d4670" 2>/dev/null)"
@@ -1167,7 +1191,35 @@ mkdir -p "$fr_root/fr-unk"
 python3 -I "$fr_build" "$fr_root/fr-unk" 35 active "live1:live:$fr_live" "lost1:unknown:$fr_dead"
 contains 'an unknown attempt whose session is gone counts too: stale-attempts=1' "$(fr_tick "$fr_census" "$fr_root/fr-unk/chief.fleet.json")" 'stale-attempts=1'
 same 'a tick settles and edits no record: fleet-control.json and the manifest are byte-identical' "$(cksum "$fr_root/fr-stale/fleet-control.json" "$fr_root/fr-stale/chief.fleet.json" | tr -d '\n')" "$fr_before"
+mkdir -p "$fr_root/fr-cache" "$fr_root/fr-nocache"
+python3 -I "$fr_build" "$fr_root/fr-cache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
+contains 'cache: the first read finds the one gone session' "$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")" 'stale-attempts=1'
+python3 -I "$fr_build" "$fr_root/fr-cache" 35 active "live1:live:$fr_live"
+contains 'cache: a second tick inside the window keeps the cached stale-attempts=1' "$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")" 'stale-attempts=1'
+export TICK_FLEET_RT_TTL=0
+contains 'control: a zero window reads the records afresh, stale-attempts=0' "$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")" 'stale-attempts=0'
+unset TICK_FLEET_RT_TTL
+python3 -I "$fr_build" "$fr_root/fr-nocache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
+mv "$fr_root/fr-nocache/fleet-control.json" "$fr_root/fr-nocache/fleet-control.json.away"
+contains 'cache control: an unreadable control record reads stale-attempts=?' "$(fr_tick "$fr_census" "$fr_root/fr-nocache/chief.fleet.json")" 'stale-attempts=?'
+mv "$fr_root/fr-nocache/fleet-control.json.away" "$fr_root/fr-nocache/fleet-control.json"
+contains 'cache: a failed read is never cached, the next tick reads stale-attempts=1' "$(fr_tick "$fr_census" "$fr_root/fr-nocache/chief.fleet.json")" 'stale-attempts=1'
 kill "$fr_live" 2>/dev/null
+
+rs_dir="$W/rs-forks"
+rs_head=0123456789abcdef0123456789abcdef01234567
+mkdir -p "$rs_dir/docs" "$rs_dir/shim" "$W/repo/scripts/ci"
+printf '# trust paths\n^scripts/ci/\n' > "$W/repo/scripts/ci/ci-trust-paths.txt"
+for rs_i in 1 2 3; do
+    printf '# w%s (claude-sonnet-5-5, native)\n- 10:00 READY 70%s %s GREEN\n- 10:10 READY 71%s %s GREEN, docs-only\n' "$rs_i" "$rs_i" "$rs_head" "$rs_i" "$rs_head" > "$rs_dir/docs/w$rs_i.md"
+done
+printf '#!/bin/sh\ncase "$*" in *READY*) echo x >> "%s/calls" ;; esac\nexec "%s" "$@"\n' "$rs_dir" "$(command -v sed)" > "$rs_dir/shim/sed"
+chmod +x "$rs_dir/shim/sed"
+: > "$rs_dir/calls"
+rs_out="$(PATH="$rs_dir/shim:$PATH" TICK_GH_CMD=false bash "$SUT" --ready-mismatch --ready-dir "$rs_dir/docs" 2>/dev/null)"
+contains 'the READY scan reads all six READY lines of three docs' "$rs_out" "$(printf 'COUNT\t6\t0\t0\t0\t6')"
+contains 'the READY scan reads the model of each doc' "$rs_out" "$(printf 'MODEL\tclaude-sonnet-5-5\t0\t0')"
+same 'the READY scan runs no sed over a READY line' "$(wc -l < "$rs_dir/calls" | tr -d ' ')" 0
 
 un_dir="$W/un11376"
 mkdir -p "$un_dir"
