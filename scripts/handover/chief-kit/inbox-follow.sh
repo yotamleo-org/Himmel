@@ -3,7 +3,9 @@
 #
 #   inbox-follow.sh [--wake] [--once|--peek] <inbox-file>
 #
-# --wake emits a fixed JSON wake envelope per complete line, never inbox text
+# --wake emits a fixed JSON wake envelope per complete line, never inbox text;
+# a mixed `[telegram …]` line still records its read-back mark before the cursor
+# moves (the READ-BACK-OWED line stays off the wake stream)
 # On claudex, use only the worker's own inbox from handover_root()
 # plus its launch session name. This .md.cursor is independent of the hook's
 # .cursor/<session> delivery cursor: a wake is not authoritative delivery or
@@ -91,6 +93,9 @@ drain() {
     tail -c +$((cur + 1)) "$inbox" | while IFS= read -r line; do
         if [ "$wake" = 1 ]; then
             printf '%s\n' '{"event":"inbox-wake"}' || exit 1
+            case "$line" in
+                *'[telegram '*) bash "$HERE/reply-readback.sh" scan "$inbox" "$cur" "$line" > /dev/null || exit 1 ;;
+            esac
         else
             printf '%s\n' "$line" || exit 1
             case "$line" in
