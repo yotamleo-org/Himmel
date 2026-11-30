@@ -144,9 +144,9 @@ _ga_check_ceilings() {
         esac
     fi
     case "$out" in
-        "CEILINGS: "*" open rows "*) ;;
         "CEILINGS: none open "*|"CEILINGS: not read (no ledger for "*) return 0 ;;
         "CEILINGS: not read ("*) out="${out#CEILINGS: not read (}"; _ga_skip "ceilings (${out%)})"; return 0 ;;
+        "CEILINGS: "*" open rows "*) ;;
         *) _ga_skip "ceilings (unreadable output)"; return 0 ;;
     esac
     while IFS="$(printf '\t')" read -r id file anchor ticket; do
