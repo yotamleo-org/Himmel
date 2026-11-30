@@ -20,6 +20,8 @@
 # <out>/<class>/<task>/<model>_<effort>/ holds each call's runs.jsonl; <out>/stage.jsonl holds one event
 # per call and a last one for the end. The last line printed is `complete` (exit 0) or `partial <reason>`
 # (exit 3). Exit 64 is a refusal before any call.
+# A call the provider refused (run.sh's last row has status api-error, exit 78) ends the stage at once, the first
+# such call: `partial credit-exhausted ...` for "Credit balance is too low", else `partial api-error <status> ...`.
 #
 # Test seams (env): LQ_STAGE_RUN (the run.sh to call), LQ_STAGE_TASKS (the tasks directory).
 # shellcheck disable=SC2016
@@ -148,6 +150,14 @@ while read -r class task; do
       </dev/null >"$OUT/logs/$class--$task--$slug.log" 2>&1
     rc=$?
     row=""; [ ! -s "$dir/runs.jsonl" ] || row="$(tail -n 1 "$dir/runs.jsonl")"
+    if [ -n "$row" ] && [ "$(jq -r '.status // ""' <<<"$row" 2>/dev/null)" = api-error ]; then
+      est="$(jq -r '.api_error_status // "?"' <<<"$row")"; emsg="$(jq -r '.api_error_message // ""' <<<"$row")"
+      case "$emsg" in *[Cc]redit\ balance\ is\ too\ low*) why="credit-exhausted: the provider answered $est \"$emsg\" for $task on $cell" ;;
+        *) why="api-error $est: the provider refused $task on $cell: $emsg" ;; esac
+      record --arg c "$class" --arg t "$task" --arg cell "$cell" --argjson rc "$rc" --arg why "$why" --argjson row "$row" \
+        '{event: "run", class: $c, task: $t, cell: $cell, rc: $rc, status: "api-error", cost_usd: ($row.cost_usd // 0), accepted: false, reason: $why}'
+      finish partial "$why"
+    fi
     if [ "$rc" -ne 0 ] || [ -z "$row" ]; then
       cost="$cap"
       record --arg c "$class" --arg t "$task" --arg cell "$cell" --argjson rc "$rc" --argjson cost "$cost" \
