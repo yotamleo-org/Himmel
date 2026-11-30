@@ -572,7 +572,7 @@ for p in $SELECTED; do
     resolve_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
     resolve_locals "$p" "$WORK/$p.pairs"
     fence_pairs "$WORK/$p.pairs"
-    [ "$MODE" != resolve ] || { cat "$WORK/$p.pairs"; exit 0; }
+    [ "$MODE" != resolve ] || { cat "$WORK/$p.pairs" || die 2 "cannot print the resolved skills"; exit 0; }
     build_skills_json "$WORK/$p.pairs" > "$WORK/$p.skills.json" || die 2 "cannot build skills.json for '$p'"
     build_mcp_json "$p" "$WORK/$p.mcp.json"
 done

@@ -508,7 +508,7 @@ fresh_as
 cx_run CXSTUB_RC=0 >/dev/null
 expect_eq "X7 the built-in codex entry is not created" "$(jq -r '.providerInstances|has("codex")' "$AS")" false
 
-for flag in '--dangerously-bypass-approvals-and-sandbox' '--dangerously-bypass-hook-trust' '-c sandbox_mode=\"danger-full-access\"' '-c sandbox_mode=danger-full-access' '-c sandbox_mode = \"danger-full-access\"'; do
+for flag in '--dangerously-bypass-approvals-and-sandbox' '--dangerously-bypass-hook-trust' '-c sandbox_mode=\"danger-full-access\"' '-c sandbox_mode=danger-full-access' '-c sandbox_mode = \"danger-full-access\"' '-c sandbox_mode =              \"danger-full-access\"'; do
     fresh_as "{\"providerInstances\":{\"codex_mine\":{\"driver\":\"codex\",\"enabled\":true,\"config\":{\"launchArgs\":\"-c model=x $flag\"}}}}"
     before="$(cksum < "$AS")"
     baks="$(find "$(dirname "$AS")" -name 'settings.json.bak.*' | wc -l | tr -d ' ')"

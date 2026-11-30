@@ -242,10 +242,11 @@ resolve_pairs() {
 }
 
 strip_hooks() {
-    awk 'NR == 1 && $0 == "---" { fm = 1; print; next }
-         fm && $0 == "---" { fm = 0; skip = 0; print; next }
-         fm && /^hooks:/ { skip = 1; next }
-         fm && skip && /^[ \t]/ { next }
+    awk '{ line = $0; sub(/\r$/, "", line) }
+         NR == 1 && line == "---" { fm = 1; print; next }
+         fm && line == "---" { fm = 0; skip = 0; print; next }
+         fm && line ~ /^["\047]?hooks["\047]?[ \t]*:/ { skip = 1; next }
+         fm && skip && line ~ /^[ \t]/ { next }
          { skip = 0; print }' "$1" > "$1.new" && cat "$1.new" > "$1" && rm -f "$1.new"
 }
 
@@ -280,7 +281,10 @@ build_mcp() {
 }
 
 tree_digest() {
-    (cd "$1" && find . -type f ! -path ./.claude-plugin/plugin.json | LC_ALL=C sort | tr '\n' '\0' | xargs -0 cksum | cksum | cut -d' ' -f1)
+    (cd "$1" && {
+        find . -type f ! -path ./.claude-plugin/plugin.json | LC_ALL=C sort | tr '\n' '\0' | xargs -0 cksum
+        find . -type f -perm -u+x ! -path ./.claude-plugin/plugin.json | LC_ALL=C sort
+    } | cksum | cut -d' ' -f1)
 }
 
 build_profile() {
@@ -312,6 +316,7 @@ build_all() {
         if [ "$rc" = 3 ]; then cat "$WORK/$p.build.err" >&2; exit 3; fi
         if [ "$STRICT_BUILD" = 1 ]; then cat "$WORK/$p.build.err" >&2; fi
         if [ "$rc" != 0 ] && [ "$STRICT_BUILD" = 1 ]; then exit "$rc"; fi
+        [ "$rc" = 0 ] || rm -rf "$WORK/gen/plugins/himmel-$p"
     done
 }
 
@@ -330,29 +335,51 @@ skill_names() {
 
 gen_version() { jq -r .version "$WORK/gen/plugins/himmel-$1/.claude-plugin/plugin.json"; }
 
-codex_list_row() { "$CODEX" plugin list 2>/dev/null | awk -v s="$1" '$1 == s && !f { print; f = 1 }'; }
-market_registered() { "$CODEX" plugin marketplace list 2>/dev/null | awk -v n="$MARKET" '$1 == n { f = 1 } END { exit f ? 0 : 1 }'; }
+load_codex_state() {
+    CODEX_ERR=""
+    "$CODEX" plugin marketplace list > "$WORK/mkt.list" 2> "$WORK/mkt.err" || CODEX_ERR="codex plugin marketplace list failed: $(head -n 1 "$WORK/mkt.err")"
+    "$CODEX" plugin list > "$WORK/plug.list" 2> "$WORK/plug.err" || CODEX_ERR="${CODEX_ERR:-codex plugin list failed: $(head -n 1 "$WORK/plug.err")}"
+}
+market_registered() { awk -v n="$MARKET" '$1 == n { f = 1 } END { exit f ? 0 : 1 }' "$WORK/mkt.list"; }
+codex_list_row() { awk -v s="$1" '$1 == s && !f { print; f = 1 }' "$WORK/plug.list"; }
+row_installed() { printf '%s\n' "$1" | grep -Eq '(^|[[:space:]])installed([[:space:],]|$)'; }
+row_at() {
+    local re
+    re="$(printf '%s' "$2" | sed 's/\./\\./g')"
+    printf '%s\n' "$1" | grep -Eq "(^|[^0-9.])${re}([^0-9.]|\$)"
+}
+plugin_current() { [ -d "$1" ] && [ -z "$(find "$1" -type l | head -n 1)" ] && diff -r "$2" "$1" >/dev/null 2>&1; }
+
+mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; } # gnu-ok: BSD fallback on the same line
 
 plugin_state() {
     [ -f "$CFG" ] || return 1
     awk -v hdr="[plugins.\"$1\"]" '
-        index($0, hdr) == 1 && substr($0, length(hdr) + 1) ~ /^[ \t]*(#.*)?$/ { insec = 1; next }
-        /^\[/ { insec = 0 }
-        insec && /^[ \t]*enabled[ \t]*=[ \t]*false[ \t]*(#.*)?$/ { ok = 1 }
+        function ishdr(l,   n) { n = l; sub(/#.*$/, "", n); gsub(/[ \t\r]/, "", n); gsub(/\047/, "\"", n); return n == hdr }
+        ishdr($0) { insec = 1; next }
+        /^[ \t]*\[/ { insec = 0 }
+        insec && /^[ \t]*enabled[ \t]*=[ \t]*false[ \t\r]*(#.*)?$/ { ok = 1 }
         END { exit ok ? 0 : 1 }' "$CFG"
 }
 
 write_disabled() {
-    local sel="$1"
+    local sel="$1" mode
     mkdir -p "$(dirname "$CFG")" || die 2 "cannot create $(dirname "$CFG")"
     [ -f "$CFG" ] || : > "$CFG" || die 2 "cannot create $CFG"
     awk -v hdr="[plugins.\"$sel\"]" '
-        index($0, hdr) == 1 && substr($0, length(hdr) + 1) ~ /^[ \t]*(#.*)?$/ { insec = 1; seen = 1; print; next }
-        /^\[/ { if (insec && !done) { print "enabled = false"; done = 1 } insec = 0 }
+        function ishdr(l,   n) { n = l; sub(/#.*$/, "", n); gsub(/[ \t\r]/, "", n); gsub(/\047/, "\"", n); return n == hdr }
+        ishdr($0) { insec = 1; seen = 1; print; next }
+        /^[ \t]*\[/ { if (insec && !done) { print "enabled = false"; done = 1 } insec = 0 }
         insec && /^[ \t]*enabled[ \t]*=/ { if (!done) { print "enabled = false"; done = 1 } next }
         { print }
         END { if (insec && !done) print "enabled = false"; if (!seen) { if (NR > 0) print ""; print hdr; print "enabled = false" } }' "$CFG" > "$WORK/config.new" || die 2 "cannot edit $CFG"
-    cat "$WORK/config.new" > "$CFG" || die 2 "cannot write $CFG"
+    if [ -L "$CFG" ]; then
+        cat "$WORK/config.new" > "$CFG" || die 2 "cannot write $CFG"
+    else
+        mode="$(mode_of "$CFG")"
+        atomic_write "$CFG" < "$WORK/config.new" || die 2 "cannot write $CFG"
+        chmod "$mode" "$CFG" || die 2 "cannot restore the mode of $CFG"
+    fi
 }
 
 check_profile() {
@@ -361,7 +388,7 @@ check_profile() {
     sel="$(sel_of "$p")"; pd="$ROOT/plugins/himmel-$p"; gd="$WORK/gen/plugins/himmel-$p"
     if [ -L "$ROOT" ] || [ -L "$ROOT/plugins" ] || [ -L "$pd" ]; then WHY="$WHY; the profile root or plugin folder is a symlink"
     elif [ ! -d "$pd" ]; then WHY="$WHY; plugin missing"
-    elif ! diff -r "$gd" "$pd" >/dev/null 2>&1; then WHY="$WHY; plugin folder differs from what apply would generate"
+    elif ! plugin_current "$pd" "$gd"; then WHY="$WHY; plugin folder differs from what apply would generate, or holds a symlink"
     fi
     if ! jq -e --arg n "himmel-$p" '(.plugins // []) | map(.name) | index($n) != null' "$ROOT/.claude-plugin/marketplace.json" >/dev/null 2>&1; then
         WHY="$WHY; marketplace.json does not list himmel-$p"
@@ -369,15 +396,15 @@ check_profile() {
     if [ -z "$CODEX" ]; then
         WHY="$WHY; the codex CLI is not on PATH"
     else
-        if ! market_registered; then
+        load_codex_state
+        if [ -n "$CODEX_ERR" ]; then
+            WHY="$WHY; $CODEX_ERR"
+        elif ! market_registered; then
             WHY="$WHY; marketplace $MARKET is not registered"
         else
             row="$(codex_list_row "$sel")"
-            case "$row" in
-                '') WHY="$WHY; plugin $sel is not installed" ;;
-                *) printf '%s\n' "$row" | grep -Eq '(^|[[:space:]])installed([[:space:],]|$)' || WHY="$WHY; plugin $sel is not installed"
-                   printf '%s\n' "$row" | grep -qF -- "$(gen_version "$p")" || WHY="$WHY; plugin $sel is installed at another build" ;;
-            esac
+            if [ -z "$row" ] || ! row_installed "$row"; then WHY="$WHY; plugin $sel is not installed"
+            elif ! row_at "$row" "$(gen_version "$p")"; then WHY="$WHY; plugin $sel is installed at another build"; fi
         fi
     fi
     plugin_state "$sel" || WHY="$WHY; plugin $sel is not written disabled in $CFG"
@@ -396,7 +423,7 @@ smoke_line() {
 }
 
 run_smoke() {
-    local p id sel gd names n omitted missing base text flat prc auth payload out hrc dec t shadow
+    local p id sel gd names n omitted missing base text flat prc auth payload out hrc dec t shadow row
     SMOKE_RC=0
     # shellcheck source=../lib/timeout-bin.sh
     . "$HERE/../lib/timeout-bin.sh"
@@ -435,6 +462,8 @@ run_smoke() {
         auth="$shadow/auth.json"
         if [ ! -f "$ADAPTER" ]; then
             smoke_line FAIL hooks "the Codex hook adapter $ADAPTER is missing"
+        elif ! jq -e '[.hooks.PreToolUse[]? | select((.matcher // "") | test("Read")) | .hooks[]?.command] | any(contains("block-read-secrets.sh"))' "$REPO_ROOT/.codex/hooks.json" >/dev/null 2>&1; then
+            smoke_line FAIL hooks ".codex/hooks.json has no PreToolUse Read entry that runs block-read-secrets.sh, so the read fence does not fire in a Codex thread"
         else
             payload="$(jq -cn --arg p "$auth" '{hook_event_name: "PreToolUse", tool_name: "Read", tool_input: {file_path: $p}}')"
             out="$(printf '%s' "$payload" | CLAUDE_PROJECT_DIR="$REPO_ROOT" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 30} bash "$ADAPTER" block-read-secrets.sh 2>/dev/null)"; hrc=$?
@@ -443,7 +472,7 @@ run_smoke() {
             else smoke_line FAIL hooks "a control read of the shadow auth.json was not denied (decision: ${dec:-none}, rc $hrc)"; fi
         fi
         t="$T3_HOME/userdata/settings.json"
-        if [ -f "$t" ] && jq -e --arg i "$id" --arg a "$(launch_args_str "$p")" '(.providerInstances // {})[$i] | type == "object" and (.enabled != false) and ((.config.launchArgs // "") == $a)' "$t" >/dev/null 2>&1; then
+        if [ -f "$t" ] && jq -e --arg i "$id" --arg a "$(launch_args_str "$p")" '(.providerInstances // {})[$i] | type == "object" and .driver == "codex" and (.enabled != false) and ((.config.launchArgs // "") == $a)' "$t" >/dev/null 2>&1; then
             smoke_line PASS instance "$id is an enabled instance in T3's settings with this profile's launch arguments"
         else
             smoke_line FAIL instance "T3's settings has no enabled $id with this profile's launch arguments (run: bash scripts/t3/provider-instances.sh --apply --settings-file $t)"
@@ -453,6 +482,13 @@ run_smoke() {
             smoke_line PASS allowlist "$id is in .t3.instance_allowlist"
         else
             smoke_line FAIL allowlist "$id is not in .t3.instance_allowlist of ~/.himmel/config.json (paste the line provider-instances.sh printed)"
+        fi
+        if [ -n "$CODEX" ] && [ -z "${CODEX_ERR:-}" ]; then
+            for n in $(jq -r --arg p "$p" '.profiles[$p].enablePlugins // [] | .[]' "$REGISTRY"); do
+                row="$(codex_list_row "$n")"
+                if [ -n "$row" ] && row_installed "$row"; then smoke_line INFO plugin "$n is installed"
+                else smoke_line INFO plugin "$n is not an installed plugin in codex plugin list; its tools are missing until it is (it needs the ChatGPT sign-in)"; fi
+            done
         fi
         if [ -f "$auth" ] && [ ! -L "$auth" ]; then smoke_line INFO login "$id has its own sign-in (the file is not opened)"
         else smoke_line INFO login "$id has no sign-in yet: start a thread on it in T3 and sign in with ChatGPT; free Higgsfield generations need that sign-in"; fi
@@ -476,7 +512,7 @@ case "$MODE" in
             pd="$ROOT/plugins/himmel-$p"
             printf '== codex_%s\nplugin: %s\nfolder: %s (' "$p" "$(sel_of "$p")" "$pd"
             if [ ! -d "$pd" ]; then printf 'absent'
-            elif diff -r "$WORK/gen/plugins/himmel-$p" "$pd" >/dev/null 2>&1; then printf 'current'
+            elif plugin_current "$pd" "$WORK/gen/plugins/himmel-$p"; then printf 'current'
             else printf 'differs from what apply would generate'; fi
             names="$(skill_names "$WORK/gen/plugins/himmel-$p/skills")"
             printf ')\nlaunchArgs: %s\nskills (%s): %s\n' "$(launch_args_str "$p")" "$(printf '%s\n' "$names" | grep -c .)" "$(printf '%s' "$names" | tr '\n' ' ')"
@@ -500,12 +536,14 @@ case "$MODE" in
         ;;
     apply)
         [ -n "$CODEX" ] || die 2 "the codex CLI is not on PATH"
-        mkdir -p "$ROOT/plugins" "$ROOT/.claude-plugin" || die 2 "cannot create $ROOT"
         [ ! -L "$ROOT" ] && [ ! -L "$ROOT/plugins" ] && [ ! -L "$ROOT/.claude-plugin" ] || die 2 "$ROOT or a folder in it is a symlink; refusing"
+        load_codex_state
+        [ -z "$CODEX_ERR" ] || die 2 "$CODEX_ERR; nothing written"
+        mkdir -p "$ROOT/plugins" "$ROOT/.claude-plugin" || die 2 "cannot create $ROOT"
         for p in $SELECTED; do
             pd="$ROOT/plugins/himmel-$p"
             [ ! -L "$pd" ] || die 2 "$pd is a symlink; refusing"
-            if [ -d "$pd" ] && diff -r "$WORK/gen/plugins/himmel-$p" "$pd" >/dev/null 2>&1; then
+            if plugin_current "$pd" "$WORK/gen/plugins/himmel-$p"; then
                 echo "UNCHANGED $pd"
             else
                 rm -rf "$pd"
@@ -525,14 +563,16 @@ case "$MODE" in
         else
             "$CODEX" plugin marketplace add "$ROOT" > "$WORK/codex.out" 2>&1 || { cat "$WORK/codex.out" >&2; die 2 "codex plugin marketplace add failed"; }
             echo "REGISTERED marketplace $MARKET -> $ROOT"
+            load_codex_state
+            [ -z "$CODEX_ERR" ] || die 2 "$CODEX_ERR"
         fi
         for p in $SELECTED; do
             sel="$(sel_of "$p")"; ver="$(gen_version "$p")"
             row="$(codex_list_row "$sel")"
-            if [ -n "$row" ] && printf '%s\n' "$row" | grep -Eq '(^|[[:space:]])installed([[:space:],]|$)' && printf '%s\n' "$row" | grep -qF -- "$ver"; then
+            if [ -n "$row" ] && row_installed "$row" && row_at "$row" "$ver"; then
                 echo "UNCHANGED $sel is installed at $ver"
             else
-                if [ -n "$row" ] && printf '%s\n' "$row" | grep -Eq '(^|[[:space:]])installed([[:space:],]|$)'; then
+                if [ -n "$row" ] && row_installed "$row"; then
                     "$CODEX" plugin remove "$sel" > "$WORK/codex.out" 2>&1 || { cat "$WORK/codex.out" >&2; die 2 "codex plugin remove $sel failed"; }
                 fi
                 "$CODEX" plugin add "$sel" > "$WORK/codex.out" 2>&1 || { cat "$WORK/codex.out" >&2; die 2 "codex plugin add $sel failed"; }

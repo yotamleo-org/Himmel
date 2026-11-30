@@ -154,7 +154,7 @@ BYPASS_JQ='[ .providerInstances // {} | to_entries[] | .key as $id | .value as $
   | ( ( ($v.env, $v.environment, $c.env, $c.environment) | select(. != null)
         | (if type == "object" then keys[] elif type == "array" then .[] | (if type == "object" then (.name // .key // "") else (split("=")[0]) end) else empty end)
         | select(test("_OK$") or test("BYPASS"; "i")) )
-      , ( ($c.launchArgs // "") | select(test("dangerously-skip-permissions|bypassPermissions|dangerously-bypass-approvals-and-sandbox|dangerously-bypass-hook-trust|sandbox_mode[^a-z]{0,8}danger-full-access"; "i")) | "launchArgs" ) )
+      , ( ($c.launchArgs // "") | select(test("dangerously-skip-permissions|bypassPermissions|dangerously-bypass-approvals-and-sandbox|dangerously-bypass-hook-trust|sandbox_mode[^a-z]*danger-full-access"; "i")) | "launchArgs" ) )
   | "\($id): \(.)" ] | .[]'
 
 DENY_JSON="$(cd "$HERE/../.." && node --input-type=module -e "

@@ -20,7 +20,7 @@ exists() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
 export HOME="$T/home"
 export CODEX_HOME="$HOME/.codex"
 mkdir -p "$HOME/.himmel" "$CODEX_HOME" "$T/bin"
-unset CODEX_EXTERNAL_WRITES_OK T3_THREAD_TOOLS_OK T3CODE_UNWATCH_OK 2>/dev/null || true
+unset CODEX_EXTERNAL_WRITES_OK T3_THREAD_TOOLS_OK T3CODE_UNWATCH_OK AGY_STUB_RC STUB_ADD_FAIL STUB_BUDGET_OMIT STUB_DROP_SKILL STUB_PI_RC STUB_LIST_FAIL 2>/dev/null || true
 
 SRC="$T/src"
 mkskill() { mkdir -p "$1"; printf -- '---\nname: %s\ndescription: a skill\n---\nbody\n' "$(basename "$1")" > "$1/SKILL.md"; }
@@ -99,7 +99,10 @@ S="${CODEX_STUB_STATE:?}"
 printf '%s\n' "$*" >> "$S/calls.log"
 cfg="${CODEX_HOME:?}/config.toml"
 root_of() { awk -F'\t' -v n="$1" '$1 == n { print $2 }' "$S/marketplaces.txt" 2>/dev/null; }
-if [ "${1:-}" = plugin ] && [ "${2:-}" = marketplace ] && [ "${3:-}" = list ]; then
+if [ "${STUB_LIST_FAIL:-}" = 1 ] && [ "${1:-}" = plugin ] && { [ "${2:-}" = list ] || [ "${3:-}" = list ]; }; then
+    echo "stub: list failed" >&2
+    exit 1
+elif [ "${1:-}" = plugin ] && [ "${2:-}" = marketplace ] && [ "${3:-}" = list ]; then
     echo "MARKETPLACE  ROOT"
     [ ! -f "$S/marketplaces.txt" ] || awk -F'\t' '{ printf "%s  %s\n", $1, $2 }' "$S/marketplaces.txt"
     exit 0
@@ -256,6 +259,93 @@ expect_eq "A10 check exits 0 after that apply" "$rc" 0
 mkskill "$S1/alpha"; printf 'see .claude/skills/x and ~/.claude/y\n' >> "$S1/alpha/SKILL.md"
 
 fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+chmod +x "$S1/beta/references/r.md"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 a source file that gained its exec bit makes check exit 1" "$rc" 1
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+expect_ok "A10 apply carries the exec bit into the plugin" test -x "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design/skills/beta/references/r.md"
+chmod -x "$S1/beta/references/r.md"
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+awk '{ sub(/0\.1\.[0-9]+$/, "&9"); print }' FS='\t' OFS='\t' "$CODEX_STUB_STATE/plugins.txt" > "$CODEX_STUB_STATE/plugins.new"
+cat "$CODEX_STUB_STATE/plugins.new" > "$CODEX_STUB_STATE/plugins.txt"
+out="$(bash "$GEN" --check --profile design 2>&1)"; rc=$?
+expect_eq "A10 an installed build that merely starts with the generated version exits 1" "$rc" 1
+expect_ok "A10 the reason says another build" grep -q 'installed at another build' <<<"$out"
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+expect_eq "A10 apply reinstalls the plugin at the exact build" "$(calls_of "plugin add $SEL_D")" 2
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+D="$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design"
+rm "$D/skills/beta/references/r.md"
+ln -s "$S1/beta/references/r.md" "$D/skills/beta/references/r.md"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 a symlink planted in the plugin folder exits 1 even with the same contents" "$rc" 1
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+expect_eq "A10 apply replaces the planted symlink with a copy" "$(find "$HIMMEL_CODEX_PROFILE_ROOT" -type l | wc -l | tr -d ' ')" 0
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+chmod 000 "$S1/beta/references/r.md"
+if [ "$(id -u)" != 0 ]; then
+    out="$(bash "$GEN" --check --profile design 2>&1)"; rc=$?
+    expect_eq "A10 a skill that cannot be copied exits 1" "$rc" 1
+    expect_ok "A10 a failed copy is reported as a failed build, not a stale folder" grep -q 'cannot build the plugin' <<<"$out"
+fi
+chmod 644 "$S1/beta/references/r.md"
+
+fresh
+mkdir -p "$T/real-target"
+ln -s "$T/real-target" "$T/rootlink"
+HIMMEL_CODEX_PROFILE_ROOT="$T/rootlink" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 a symlinked root exits 2" "$rc" 2
+expect_eq "A10 and its target is left empty" "$(find "$T/real-target" -mindepth 1 | wc -l | tr -d ' ')" 0
+
+fresh
+mkdir -p "$T/crlf-src/skills/crlf"
+printf -- '---\r\nname: crlf\r\ndescription: d\r\n"hooks":\r\n  Stop:\r\n    - x\r\n---\r\nbody\r\n' > "$T/crlf-src/skills/crlf/SKILL.md"
+tsv "$T/agy/hooky.tsv" "$T/crlf-src/skills" crlf
+jq '.profiles.design.fromAgy = "hooky"' "$T/registry.json" > "$T/registry-hooky.json"
+env T3_CP_REGISTRY="$T/registry-hooky.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 a CRLF skill with a quoted hooks key applies" "$rc" 0
+expect_eq "A10 its hooks block is removed" "$(grep -c hooks "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design/skills/crlf/SKILL.md")" 0
+expect_eq "A10 its name line is kept" "$(grep -c '^name: crlf' "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design/skills/crlf/SKILL.md")" 1
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+printf "  [plugins.\047%s\047] # mine\n  enabled = true\n" "$SEL_D" > "$CODEX_HOME/config.toml"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 an indented single-quoted header left enabled exits 1" "$rc" 1
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+expect_eq "A10 apply edits that table in place instead of appending a second one" "$(grep -c 'plugins' "$CODEX_HOME/config.toml")" 1
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 and the plugin then reads as disabled" "$rc" 0
+
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+chmod 640 "$CODEX_HOME/config.toml"
+bash "$GEN" --apply --profile creative >/dev/null 2>&1
+expect_eq "A10 editing config.toml keeps its mode" "$(stat -c %a "$CODEX_HOME/config.toml" 2>/dev/null || stat -f %Lp "$CODEX_HOME/config.toml")" 640 # gnu-ok: BSD fallback on the same line
+fresh
+: > "$T/cfg-target.toml"
+rm -f "$CODEX_HOME/config.toml"
+ln -s "$T/cfg-target.toml" "$CODEX_HOME/config.toml"
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+expect_ok "A10 a symlinked config.toml stays a symlink" test -L "$CODEX_HOME/config.toml"
+expect_eq "A10 and its target holds the disabled plugin" "$(section_of "$T/cfg-target.toml" "$SEL_D")" "enabled = false"
+
+fresh
+out="$(STUB_LIST_FAIL=1 bash "$GEN" --check --profile design 2>&1)"; rc=$?
+expect_eq "A10 a failing codex list is a check reason: rc 1" "$rc" 1
+STUB_LIST_FAIL=1 bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 a failing codex list stops apply: rc 2" "$rc" 2
+expect_eq "A10 and nothing is written" "$(exists "$HIMMEL_CODEX_PROFILE_ROOT")" no
+expect_eq "A10 and no marketplace add ran" "$(calls_of "plugin marketplace add")" 0
+
+fresh
 STUB_ADD_FAIL=1 bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
 expect_eq "A11 a failed plugin add exits 2" "$rc" 2
 expect_eq "A11 a failed plugin add leaves no enabled-false line to mislead check" "$(grep -c 'enabled = false' "$CODEX_HOME/config.toml")" 0
@@ -407,6 +497,36 @@ fresh
 out="$(bash "$GEN" --smoke --profile creative 2>&1)"; rc=$?
 expect_eq "SM6 smoke before apply exits 1" "$rc" 1
 expect_ok "SM6 the plugin line fails" grep -q '^FAIL plugin' <<<"$out"
+fresh
+bash "$GEN" --apply --profile creative >/dev/null 2>&1
+smoke_ready
+out="$(bash "$GEN" --smoke --profile creative 2>&1)"
+expect_ok "SM1 an enabled plugin missing from codex plugin list is an INFO line" grep -q '^INFO plugin: app-1@openai-curated-remote is not an installed plugin' <<<"$out"
+printf 'app-1@openai-curated-remote\tinstalled, enabled\t1\n' >> "$CODEX_STUB_STATE/plugins.txt"
+out="$(bash "$GEN" --smoke --profile creative 2>&1)"
+expect_ok "SM1 an installed one says so" grep -q '^INFO plugin: app-1@openai-curated-remote is installed' <<<"$out"
+jq -n --arg a "$(bash "$GEN" --launch-args creative)" '{providerInstances: {codex_creative: {driver: "claudeAgent", enabled: true, config: {launchArgs: $a}}}}' > "$T3CODE_HOME/userdata/settings.json"
+out="$(bash "$GEN" --smoke --profile creative 2>&1)"; rc=$?
+expect_eq "SM8 an instance with another driver exits 1" "$rc" 1
+expect_ok "SM8 the instance line fails" grep -q '^FAIL instance' <<<"$out"
+
+FAKE="$T/fake"
+mkdir -p "$FAKE/scripts/codex" "$FAKE/.codex" "$FAKE/marketplace/plugins"
+cp "$GEN" "$FAKE/scripts/codex/codex-profiles.sh"
+ln -s "$REPO/scripts/lib" "$FAKE/scripts/lib"
+ln -s "$REPO/scripts/hooks" "$FAKE/scripts/hooks"
+ln -s "$REPO/scripts/chokepoints.json" "$FAKE/scripts/chokepoints.json"
+cp -R "$HERE/profile-skills" "$FAKE/scripts/codex/profile-skills"
+ln -s "$REPO/marketplace/plugins/himmel-ops" "$FAKE/marketplace/plugins/himmel-ops"
+cp "$REPO/.codex/codex-hook-adapter.sh" "$FAKE/.codex/codex-hook-adapter.sh"
+cp "$REPO/.codex/run-hook.sh" "$FAKE/.codex/run-hook.sh" 2>/dev/null || true
+printf '{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"true"}]}]}}\n' > "$FAKE/.codex/hooks.json"
+fresh
+bash "$FAKE/scripts/codex/codex-profiles.sh" --apply --profile creative >/dev/null 2>&1
+smoke_ready
+out="$(bash "$FAKE/scripts/codex/codex-profiles.sh" --smoke --profile creative 2>&1)"; rc=$?
+expect_eq "SM7 a checkout whose .codex/hooks.json does not run the read fence exits 1" "$rc" 1
+expect_ok "SM7 the hooks line fails and names hooks.json" grep -q '^FAIL hooks: .codex/hooks.json has no PreToolUse Read entry' <<<"$out"
 
 fresh
 bash "$GEN" --bogus >/dev/null 2>&1; rc=$?
@@ -436,6 +556,7 @@ for p in design creative; do
     expect_ok "G1 shipped $p reads an Antigravity profile that exists" jq -e --arg p "$p" --slurpfile a "$REAL_AGY" '.profiles[$p].fromAgy as $f | $a[0].profiles | has($f)' "$REAL"
     expect_eq "G1 shipped $p drops the Gemini guide and the paid Higgsfield CLI skills" "$(jq -r --arg p "$p" '.profiles[$p].dropSkills | sort | join(",")' "$REAL")" "gemini-prompting,higgsfield-faceless-video,higgsfield-generate"
     expect_eq "G1 shipped $p enables the Higgsfield app plugin" "$(jq -r --arg p "$p" '.profiles[$p].enablePlugins | join(",")' "$REAL")" "app-6a3293e129088191abf0875820e839da@openai-curated-remote"
+    expect_eq "G1 shipped $p gives playwright the short TMPDIR T3's long one breaks" "$(jq -r --arg p "$p" '.profiles[$p].optionalMcpServers.playwright.env.TMPDIR' "$REAL")" /tmp
     expect_eq "G1 shipped $p adds the GPT guide" "$(jq -r --arg p "$p" '.profiles[$p].localSkills[0].include | join(",")' "$REAL")" gpt-prompting
 done
 expect_ok "G2 the GPT guide exists" test -f "$HERE/profile-skills/skills/gpt-prompting/SKILL.md"

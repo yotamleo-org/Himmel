@@ -23,7 +23,8 @@
       "optionalMcpServers": {
         "playwright": {
           "command": "npx",
-          "args": ["-y", "@playwright/mcp@0.0.83", "--headless"]
+          "args": ["-y", "@playwright/mcp@0.0.83", "--headless"],
+          "env": {"TMPDIR": "/tmp"}
         }
       },
       "enablePlugins": ["app-6a3293e129088191abf0875820e839da@openai-curated-remote"]
@@ -50,7 +51,8 @@
       "optionalMcpServers": {
         "playwright": {
           "command": "npx",
-          "args": ["-y", "@playwright/mcp@0.0.83", "--headless"]
+          "args": ["-y", "@playwright/mcp@0.0.83", "--headless"],
+          "env": {"TMPDIR": "/tmp"}
         }
       },
       "enablePlugins": ["app-6a3293e129088191abf0875820e839da@openai-curated-remote"]
