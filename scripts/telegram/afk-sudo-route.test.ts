@@ -1232,6 +1232,43 @@ test("button: a tap on the card in a reply group asks for the code in the privat
   expect(other.sent).toEqual([]);
 });
 
+const sudoChatButtons = (sudoChat: number | null = SUDO) => {
+  const b = buttons();
+  const deps: AfkSudoCallbackDeps = { ...b.deps, operatorId: () => OP, prompt: async (chat, text) => { b.sent.push({ chat, text }); return 77; }, answer: async () => {}, sudoChat: () => sudoChat };
+  return { ...b, tap: makeAfkSudoCallback(deps, b.prompts), gate: makeAfkSudoGate(deps, b.prompts) };
+};
+
+test("button: a tap on the card in the sudo chat asks for the nonce in the sudo chat, and the operator's reply there denies", async () => {
+  const b = sudoChatButtons();
+  expect(b.tap(tapOf("afk:deny:abcdefgh", { chat_id: SUDO }))).toBe(true);
+  await settle();
+  expect(b.sent.map((s) => s.chat)).toEqual([SUDO]);
+  expect(b.prompts.get(SUDO, 77)?.id).toBe("abcdefgh");
+  expect(b.prompts.get(OP, 77)).toBeNull();
+  expect(b.gate(reply("K7QF", 77, { chat_id: SUDO }))).toBe(true);
+  await settle();
+  expect(b.calls).toEqual([{ args: ["deny", "abcdefgh", "--from", String(OP), "--chat", String(SUDO)], stdin: "K7QF\n" }]);
+});
+
+test("button: the same nonce reply in the sudo chat from a second account, a forward or a caption leaves the request pending", async () => {
+  for (const extra of [{ from: 999 }, { from: GROUP_ANONYMOUS_BOT_ID }, { forwarded: true }, { caption: true }, { sender_chat: SUDO }]) {
+    const b = sudoChatButtons();
+    b.tap(tapOf("afk:deny:abcdefgh", { chat_id: SUDO }));
+    await settle();
+    expect(b.gate(reply("K7QF", 77, { chat_id: SUDO, ...extra })), JSON.stringify(extra)).toBe(true);
+    await settle();
+    expect(b.calls, JSON.stringify(extra)).toEqual([]);
+    expect(b.prompts.get(SUDO, 77)?.used, JSON.stringify(extra)).toBe(false);
+  }
+});
+
+test("button: a tap in the sudo chat while no sudo chat is configured is refused", async () => {
+  const b = sudoChatButtons(null);
+  expect(b.tap(tapOf("afk:deny:abcdefgh", { chat_id: SUDO }))).toBe(true);
+  await settle();
+  expect(b.sent).toEqual([]);
+});
+
 test("noticeChatFromConfig reads only a JSON integer -[1-9][0-9]{0,15}; a string or anything else is unset", () => {
   const dir = mkdtempSync(join(tmpdir(), "afk-notice-"));
   const read = (body: string) => { const p = join(dir, "afk-sudo.json"); writeFileSync(p, body); return noticeChatFromConfig(p); };
