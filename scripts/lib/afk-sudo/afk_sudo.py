@@ -622,9 +622,6 @@ KILL_GLOSS = {"TERM": "(asks it to end) ", "KILL": "(ends it at once, no cleanup
 
 
 def gate(cmd):
-    """None when the line is one simple command with no expansion, operator, comment, redirection or glob; else the
-    first stop, named. Inside single quotes every character is literal; inside double quotes `$`, a backtick and a
-    backslash stop; an unquoted `=` that starts a word stops (zsh expands `=cmd`)."""
     quote, prev = None, "\n"
     for ch in cmd:
         if quote == "'":
@@ -648,7 +645,6 @@ def gate(cmd):
 
 
 def read_reply(words, operator_id):
-    """`bun .../chief-route.ts reply [flags] <chat> <text...>` as chief-route.ts reads it, or None."""
     if len(words) < 4 or os.path.basename(words[0]) != "bun" or os.path.basename(words[1]) != "chief-route.ts" or words[2] != "reply":
         return None
     rest, flags = words[3:], {}
@@ -692,7 +688,6 @@ def kill_target(operand):
 
 
 def read_kill(words):
-    """`kill [-s NAME | -n N | -N | -NAME] [--] pid...` as the shell builtin reads it, or None."""
     if os.path.basename(words[0]) != "kill":
         return None
     args, sig = words[1:], "TERM"
@@ -728,8 +723,6 @@ def fallback(words):
 
 
 def describe(cmd, words, operator_id):
-    """(reading, error): one plain line for what the command bytes do, never from session text or a model. error is
-    the class name of a reader that raised (the reading is then the fallback), else ''."""
     stop = gate(cmd)
     if stop:
         return f"no plain reading ({stop}); read the command", ""
@@ -958,8 +951,6 @@ def esc(s, keep=None):
 
 
 def esc_fit(s, n):
-    """The escaped text of at most n characters, ending `…` when it was cut; never cuts inside an \\u{...} sequence
-    or an HTML entity (each character is escaped whole before it is counted)."""
     parts = [esc(ch)[0] for ch in str(s)]
     if sum(map(len, parts)) <= n:
         return "".join(parts)
