@@ -2162,8 +2162,6 @@ export async function roundExtension(specs: string, key: string, o: { findings: 
 }
 
 const protocolFinding = (line: string): string | null => { const m = FINDING_LINE.exec(line); return m && ["major", "medium", "minor"].includes(m[2].split(";")[0].trim()) ? m[1] : null; };
-// The complete block of finding `id` in a sealed return: its heading line through the line before the next protocol finding,
-// a RESTORE-HOLDS, RESTORE-BREAKS, NAMED-FIXED or NAMED-OPEN answer line, a CONTENT-SHA256 or READ line, or the final verdict line. Finite Markdown protocol, nothing is shell-parsed.
 export function findingBlock(text: string, id: string): string | null {
   const lines = text.split("\n"); const start = lines.findIndex(l => protocolFinding(l) === id);
   if (start < 0) return null;
