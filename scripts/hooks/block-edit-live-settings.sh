@@ -1042,7 +1042,6 @@ _host_text_masked() {
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         if [ -z "${ST_RO[k]}" ] && [ "${ST_A[k]}" = 1 ]; then return 1; fi
-        case "${ST_LW[k]}" in *himmel_vmsdk* | *'+='*) return 1 ;; esac
         k=$((k + 1))
     done
     k=0
@@ -1106,6 +1105,7 @@ _host_text_masked() {
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         if [ -z "${mask[k]-}" ]; then
+            case "${ST_LW[k]}" in *himmel_vmsdk* | *'+='*) return 1 ;; esac
             [ "${ST_S[k]}" = "$prev" ] || out="$out ; "
             prev=${ST_S[k]}
             [ -z "${ST_RO[k]}" ] || out="$out${ST_RO[k]} "

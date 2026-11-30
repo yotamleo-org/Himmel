@@ -4115,6 +4115,12 @@ assert_rc "11804-33 control: the runner variable named anywhere on the line keep
     "$(bash_rc_of "$WT2" "echo HIMMEL_VMSDK; $GX ~/.claude/sessions/x" HOME="$T3H")"
 assert_rc "11804-34 control: readonly before the guest-exec keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "readonly HIMMEL_VMSDK; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-35 an append-results bullet naming the runner variable and the registry folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$AR 'LIVE the HIMMEL_VMSDK override read ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-36 a guest read whose text names the runner variable allows" 0 \
+    "$(bash_rc_of "$WT2" "$GX 'echo HIMMEL_VMSDK; ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-37 control: a += word alone keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "XVAR+=touch; $GX ~/.claude/sessions/x" HOME="$T3H")"
 assert_rc "11804-22 control: a rebound runner before a jira comment keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "alias node=/opt/lookalike/touch; $JC comment $JK-1 'x ~/.claude/sessions/x'" HOME="$T3H")"
 
