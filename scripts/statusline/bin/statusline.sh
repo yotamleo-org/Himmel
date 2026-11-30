@@ -468,6 +468,8 @@ if [ "$extra_enabled" = "true" ] && [ -n "$usage_data" ]; then
     rate_lines+="${white}extra${reset}   ${extra_bar} ${extra_pct_color}\$${extra_used}${dim}/${reset}${white}\$${extra_limit}${reset} ${dim}⟳${reset} ${white}${extra_reset}${reset}"
 fi
 
+MODEL_PRICES_TSV="${BASH_SOURCE[0]%/*}/../../lanes/lib/model-prices.tsv"
+
 # ── Cache metrics functions ──────────────────────────────
 # ── Dual-logging dedup, shared jq prelude ─────────────────────
 # Claude Code writes the same API response into the transcript 2-3 times, so a
@@ -549,28 +551,23 @@ format_usd() {
     }'
 }
 # Sets read_savings_rate and write_overhead_rate (USD per token, float) and
-# model_rate_known (1 = an explicit rate card matched; 0 = the *) fallback,
-# priced at Sonnet rates as a guess). The 0 flags the guess so a `?` is shown
-# on the net instead of the operator reading a guess as a fact.
+# model_rate_known (1 = a model-prices.tsv row matched; 0 = no row or no file,
+# both rates 0) so the net shows a `?` instead of a guessed price.
 get_model_savings_rate() {
-    local model_id="${1:-claude-sonnet}"
-    local input_price cache_read_price cache_write_price
-    model_rate_known=1
-    case "$model_id" in
-        claude-fable-5-2*)  input_price=8.00;  cache_read_price=0.20;  cache_write_price=16.00 ;;
-        claude-fable*)  input_price=10.00; cache_read_price=0.25;  cache_write_price=20.00 ;; # 1h; 5m=12.50
-        claude-mythos*) input_price=10.00; cache_read_price=1.00;  cache_write_price=20.00 ;; # 1h; 5m=12.50
-        claude-opus-5-5*)   input_price=4.00;  cache_read_price=0.20;  cache_write_price=8.00  ;;
-        claude-opus*)   input_price=5.00;  cache_read_price=0.50;  cache_write_price=10.00 ;; # 1h; 5m=6.25
-        claude-sonnet-5-5*) input_price=2.00;  cache_read_price=0.10;  cache_write_price=4.00  ;;
-        claude-haiku-5-5*)  input_price=0.10;  cache_read_price=0.01;  cache_write_price=0.20  ;;
-        claude-haiku*)  input_price=1.00; cache_read_price=0.10;  cache_write_price=2.00  ;; # 1h; 5m=1.25
-        claude-sonnet*) input_price=3.00;  cache_read_price=0.30;  cache_write_price=6.00  ;; # 1h; 5m=3.75
-        gpt-5*)         input_price=5.00;  cache_read_price=0.50;  cache_write_price=5.00  ;; # gpt-5.5 standard tier: no write premium, write_overhead 0
-        *)              input_price=3.00;  cache_read_price=0.30;  cache_write_price=6.00  ; model_rate_known=0 ;;
-    esac
-    read_savings_rate=$(awk  -v i="$input_price" -v r="$cache_read_price"  'BEGIN{printf "%.8f",(i-r)/1000000}')
-    write_overhead_rate=$(awk -v w="$cache_write_price" -v i="$input_price" 'BEGIN{printf "%.8f",(w-i)/1000000}')
+    local model_id="${1:-claude-sonnet}" prompt="${2:-${current:-0}}" rates=""
+    [[ "$prompt" =~ ^[0-9]+$ ]] || prompt=0
+    if [ -r "${MODEL_PRICES_TSV:-}" ]; then
+        rates=$(awk -F'\t' -v m="$model_id" -v p="$prompt" '
+            /^#/ || NF < 6 { next }
+            index(m, $1) == 1 && ($7 == "" || p + 0 <= $7 + 0) {
+                printf "%.8f %.8f", ($2 - $4) / 1000000, ($6 - $2) / 1000000; exit
+            }' "$MODEL_PRICES_TSV")
+    fi
+    if [ -n "$rates" ]; then
+        read_savings_rate="${rates% *}"; write_overhead_rate="${rates#* }"; model_rate_known=1
+    else
+        read_savings_rate="0.00000000"; write_overhead_rate="0.00000000"; model_rate_known=0
+    fi
 }
 # Sets cache_ttl_str (e.g. "47m12s", "expired", "") and cache_ttl_pct (0-100)
 # Args: $1=last_write_iso  $2=ttl_seconds (300 for 5m-cache, 3600 for 1h-cache)

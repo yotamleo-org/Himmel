@@ -129,54 +129,59 @@ assert_eq "usd 1234567" "$(format_usd 1234567)"  "1.2M"
 assert_eq "usd 2.5e9"   "$(format_usd 2500000000)" "2.5B"
 
 # ── get_model_savings_rate tests ───────────────────────────
-get_model_savings_rate "claude-sonnet-4-6"
-assert_eq "sonnet read_savings_rate"   "$read_savings_rate"   "0.00000270"
-assert_eq "sonnet write_overhead_rate" "$write_overhead_rate" "0.00000300"
-assert_eq "sonnet model_rate_known" "$model_rate_known" "1"
-
-get_model_savings_rate "claude-opus-4-7"
-assert_eq "opus read_savings_rate"     "$read_savings_rate"   "0.00000450"
-assert_eq "opus write_overhead_rate"   "$write_overhead_rate" "0.00000500"
-
-get_model_savings_rate "claude-haiku-4-5"
-assert_eq "haiku read_savings_rate"    "$read_savings_rate"   "0.00000090"
-assert_eq "haiku write_overhead_rate"  "$write_overhead_rate" "0.00000100"
-
-# Fable red-path: must NOT fall through to the sonnet default (0.00000270).
-get_model_savings_rate "claude-fable-5"
-assert_eq "fable read_savings_rate"    "$read_savings_rate"   "0.00000975"
-assert_eq "fable write_overhead_rate"  "$write_overhead_rate" "0.00001000"
+MODEL_PRICES_TSV="$SCRIPT_DIR/../../lanes/lib/model-prices.tsv"
 
 get_model_savings_rate "claude-fable-5-2"
 assert_eq "fable 5.2 read_savings_rate"   "$read_savings_rate"   "0.00000780"
 assert_eq "fable 5.2 write_overhead_rate" "$write_overhead_rate" "0.00000800"
 assert_eq "fable 5.2 model_rate_known"    "$model_rate_known"    "1"
 
+get_model_savings_rate "claude-fable-5-1"
+assert_eq "fable 5.1 read_savings_rate"   "$read_savings_rate"   "0.00000975"
+assert_eq "fable 5.1 write_overhead_rate" "$write_overhead_rate" "0.00001000"
+
 get_model_savings_rate "claude-opus-5-5"
 assert_eq "opus 5.5 read_savings_rate"   "$read_savings_rate"   "0.00000380"
 assert_eq "opus 5.5 write_overhead_rate" "$write_overhead_rate" "0.00000400"
+assert_eq "opus 5.5 model_rate_known"    "$model_rate_known"    "1"
 
 get_model_savings_rate "claude-sonnet-5-5"
 assert_eq "sonnet 5.5 read_savings_rate"   "$read_savings_rate"   "0.00000190"
 assert_eq "sonnet 5.5 write_overhead_rate" "$write_overhead_rate" "0.00000200"
 
+get_model_savings_rate "claude-haiku-5-5" 100000
+assert_eq "haiku 5.5 at 100000 read_savings_rate"   "$read_savings_rate"   "0.00000009"
+assert_eq "haiku 5.5 at 100000 write_overhead_rate" "$write_overhead_rate" "0.00000010"
+
+get_model_savings_rate "claude-haiku-5-5" 100001
+assert_eq "haiku 5.5 at 100001 read_savings_rate"   "$read_savings_rate"   "0.00000045"
+assert_eq "haiku 5.5 at 100001 write_overhead_rate" "$write_overhead_rate" "0.00000050"
+assert_eq "haiku 5.5 at 100001 model_rate_known"    "$model_rate_known"    "1"
+
+current=150000
 get_model_savings_rate "claude-haiku-5-5"
-assert_eq "haiku 5.5 read_savings_rate"   "$read_savings_rate"   "0.00000009"
-assert_eq "haiku 5.5 write_overhead_rate" "$write_overhead_rate" "0.00000010"
+assert_eq "haiku 5.5 tier follows the call's prompt size" "$read_savings_rate" "0.00000045"
+unset current
 
-get_model_savings_rate "claude-mythos-5"
-assert_eq "mythos read_savings_rate"   "$read_savings_rate"   "0.00000900"
-assert_eq "mythos write_overhead_rate" "$write_overhead_rate" "0.00001000"
+get_model_savings_rate "claude-sonnet-4-6"
+assert_eq "an old model has no row: model_rate_known" "$model_rate_known" "0"
+assert_eq "an old model has no row: read_savings_rate" "$read_savings_rate" "0.00000000"
+assert_eq "an old model has no row: write_overhead_rate" "$write_overhead_rate" "0.00000000"
 
-# gpt-5*: cache_write == input, so write_overhead must be exactly 0
-# (no-write-premium boundary). Guard the zero-diff case.
 get_model_savings_rate "gpt-5.5"
-assert_eq "gpt5 read_savings_rate"     "$read_savings_rate"   "0.00000450"
-assert_eq "gpt5 write_overhead_rate"   "$write_overhead_rate" "0.00000000"
+assert_eq "gpt-5 has no row: model_rate_known" "$model_rate_known" "0"
+assert_eq "gpt-5 has no row: read_savings_rate" "$read_savings_rate" "0.00000000"
 
 get_model_savings_rate "unknown-model"
-assert_eq "fallback read_savings_rate" "$read_savings_rate"   "0.00000270"
-assert_eq "fallback model_rate_known flags the guess" "$model_rate_known" "0"
+assert_eq "unknown model: model_rate_known flags the guess" "$model_rate_known" "0"
+assert_eq "unknown model: read_savings_rate is not a guessed price" "$read_savings_rate" "0.00000000"
+
+PRICES_REAL="$MODEL_PRICES_TSV"
+MODEL_PRICES_TSV="$SCRIPT_DIR/no-such-model-prices.tsv"
+get_model_savings_rate "claude-opus-5-5"
+assert_eq "missing tsv: model_rate_known" "$model_rate_known" "0"
+assert_eq "missing tsv: read_savings_rate" "$read_savings_rate" "0.00000000"
+MODEL_PRICES_TSV="$PRICES_REAL"
 
 # ── compute_cache_ttl tests ────────────────────────────────
 NOW=$(date +%s)
@@ -685,7 +690,11 @@ rm -rf "$TMPDIR_PF"
 # Guards the default path: my change must not alter a single byte of the `all`
 # render. The golden was captured from the PRE-EDIT script on this fixture.
 GOLDEN="$SCRIPT_DIR/golden-all-row.txt"
+PRICES_SONNET46=$(mktemp) || exit 1
+printf 'claude-sonnet-4-6\t3\t15\t0.30\t3.75\t6\n' > "$PRICES_SONNET46"
+PRICES_REAL="$MODEL_PRICES_TSV"
 if [ -f "$GOLDEN" ]; then
+    MODEL_PRICES_TSV="$PRICES_SONNET46"
     TMPDIR_G=$(mktemp -d)
     mkdir -p "$TMPDIR_G/.claude/projects/test"
     G_TX="$TMPDIR_G/sess.jsonl"
@@ -713,6 +722,7 @@ EOF
     assert_eq "period=all bottom rows match committed golden (byte-exact)" \
         "$GOT_RENDER" "$WANT_RENDER"
     rm -rf "$TMPDIR_G"
+    MODEL_PRICES_TSV="$PRICES_REAL"
 else
     echo "FAIL: golden fixture $GOLDEN missing"; FAIL=$(( FAIL + 1 ))
 fi
@@ -775,8 +785,11 @@ echo "$uk_sess" | grep -qE 'net [+-]\$[0-9.]+[?]' \
     && { echo "PASS: unknown model net carries ? marker: $uk_sess"; PASS=$(( PASS + 1 )); } \
     || { echo "FAIL: unknown model net missing ? marker: $uk_sess"; FAIL=$(( FAIL + 1 )); }
 # Recognised model, SAME fixture → the session-row net must NOT carry `?`.
+MODEL_PRICES_TSV="$PRICES_SONNET46"
 HOME="$TMPDIR_UK" HIMMEL_STATUSLINE_PERIOD=month HIMMEL_STATUSLINE_NOW="$UK_NOW" \
     build_cache_lines "$UK_TX" "claude-sonnet-4-6" ""
+MODEL_PRICES_TSV="$PRICES_REAL"
+rm -f "$PRICES_SONNET46"
 kn_sess=$(printf "%b" "$cache_lines" | sed 's/\x1b\[[0-9;]*m//g' | grep -E '^session ') || kn_sess=""
 echo "$kn_sess" | grep -qE 'net [+-]\$[0-9.]+[?]' \
     && { echo "FAIL: recognised model net should NOT carry ? marker: $kn_sess"; FAIL=$(( FAIL + 1 )); } \
