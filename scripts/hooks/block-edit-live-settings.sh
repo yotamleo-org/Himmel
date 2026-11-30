@@ -1092,10 +1092,12 @@ _host_text_masked() {
             j=2
             while [ "$j" -lt "$np" ]; do
                 case "${ST_W[pw[j]]}" in
-                    --raw-field=* | --body=* | --title=* | --message=*) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                    --body=* | --title=* | --message=*) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                    --raw-field=*) if [ "${ST_LW[pw[1]]}" = api ]; then mask[pw[j]]=1 nm=$((nm + 1)); fi ;;
                 esac
                 case "${ST_W[pw[j - 1]]}" in
-                    -f | --raw-field | -b | --body | -t | --title | --message) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                    -b | --body | -t | --title | --message) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                    -f | --raw-field) if [ "${ST_LW[pw[1]]}" = api ]; then mask[pw[j]]=1 nm=$((nm + 1)); fi ;;
                 esac
                 j=$((j + 1))
             done
@@ -1109,6 +1111,8 @@ _host_text_masked() {
         if [ -z "${mask[k]-}" ]; then
             [ -z "${ST_RO[k]}" ] || out="$out${ST_RO[k]} "
             out="$out${ST_LW[k]} "
+        elif [ "${ST_G[k]}" = 1 ]; then
+            return 1
         fi
         k=$((k + 1))
     done
