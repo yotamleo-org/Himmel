@@ -128,14 +128,14 @@ fi
 check "$got" "clean" "T2 ship-tail files stay model-free"
 
 judge_body() {
-    sed -n '/^export function judgeFor(/,/^}/p' -- "$1" | tr -d '\n'
+    sed -n '/^export function judgeFor(/,/^}/p' -- "$1" | tr '\n' '~'
 }
 launch_argv() {
     # shellcheck disable=SC2016
-    grep -F 'release rm-run "$rm_rel"' -- "$1"
+    sed -e ':a' -e 'N' -e '$!ba' -e 's/\\\n/ /g' -- "$1" | grep -F 'release rm-run "$rm_rel"'
 }
 judge_state() {
-    if [ "$(judge_body "$1")" = 'export function judgeFor(_ctx: Ctx): Judge {  return doorJudge;}' ]; then echo door; else echo other; fi
+    if [ "$(judge_body "$1")" = 'export function judgeFor(_ctx: Ctx): Judge {~  return doorJudge;~}~' ]; then echo door; else echo other; fi
 }
 launch_state() {
     local out n
@@ -152,11 +152,13 @@ check "$(launch_state "$TICK")" "clean" "T5 the tick's rm-run launches pass no m
 
 mut_judge="$tmp/release.ts"
 sed 's/^  return doorJudge;$/  return claudeJudge;/' "$REL_TS" >"$mut_judge"
+check "$(cmp -s "$REL_TS" "$mut_judge" && echo same || echo changed)" "changed" "T6a the judgeFor mutant differs from the original"
 check "$(judge_state "$mut_judge")" "other" "T6 a judgeFor that returns another judge is caught"
 
 mut_tick="$tmp/tick-mut.sh"
 # shellcheck disable=SC2016
 sed 's/release rm-run "\$rm_rel"/release rm-run "$rm_rel" --model opus/' "$TICK" >"$mut_tick"
+check "$(cmp -s "$TICK" "$mut_tick" && echo same || echo changed)" "changed" "T7a the launch mutant differs from the original"
 check "$(launch_state "$mut_tick")" "model-flag" "T7 a model flag on the tick's rm-run launch is caught"
 
 [ "$fail" -eq 0 ] && echo "PASS test-ship-tail-model-free ($pass/$((pass + fail)))"
