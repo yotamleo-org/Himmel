@@ -21,10 +21,7 @@
 # CLEAN_SH_BIN, TMP_REAP_BIN, WORKER_SESSION_DIGEST_STEP_BIN, END_SESSION_WIKI_BIN,
 # WORKTREE_SH_BIN (the `pr-cache` verb), CLOSE_SWEEP_PRUNE_RETRIES / _PRUNE_WAIT and
 # HIMMEL_INSTALLED_PLUGINS_JSON (the file the plugin entries are dropped from, default
-# ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json). Once a worktree is
-# pruned or already gone, its entries are removed by editing that file (never by the CLI's
-# project uninstall, which rewrites a checkout's settings); a worktree kept for a live
-# successor keeps them.
+# ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json).
 #
 # Platform guard: Linux bash 3.2+ (flock, /proc; git 2.38+ for the merged proof).
 set -u
