@@ -636,6 +636,53 @@ printf '{"schema":1,"workers":[{"doc":"%s","label":"N86"}]}\n' "$link12" > "$m12
 out="$(TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m12g" 2>/dev/null)"
 check '12. a doc that is a symlink keeps its row, even to an old WRAPPED target' "keep	$m12g	N86	$link12	doc is a symlink" "$out"
 
+d13="$tmp/m13"; mkdir -p "$d13"
+m13="$d13/chief.fleet.json"
+mk13() { printf '# w\n\n## Results\n\n%s\n' "$2" > "$d13/$1.md"; touch -d "$3" "$d13/$1.md"; }
+mk13 TKT-31-N1301-blocked '- 10:00 LIVE — x
+- 11:00 BLOCKED — waiting' '5 days ago'
+mk13 TKT-32-N1302-pr '- 11:00 BLOCKED — waiting' '5 days ago'
+mk13 TKT-33-N1303-nomarker '' '5 days ago'
+mk13 TKT-34-N1304-lock '- 11:00 BLOCKED — waiting' '5 days ago'
+mk13 TKT-35-N1305-session '- 11:00 BLOCKED — waiting' '5 days ago'
+mk13 TKT-36-N1306-succ '- 11:00 SUCCESSION accepted: a replaces b' '5 days ago'
+mk13 TKT-37-N1307-fresh '- 11:00 BLOCKED — waiting' '1 day ago'
+mk13 TKT-38-N1308-otherpr '- 11:00 LIVE — x' '5 days ago'
+lock13="$d13/queue-lock"
+# shellcheck disable=SC2016
+printf '#!/bin/bash\ncase "$2" in\n  */TKT-34-*) exit 11 ;;\nesac\nexit 0\n' > "$lock13"; chmod +x "$lock13"
+prs13="$d13/open-prs"; printf 'fix/tkt-32-some-fix\nfix/tkt-381-another\nmain-x\n' > "$prs13"
+: > "$d13/workers"
+for n in blocked pr nomarker lock session succ fresh otherpr; do ls "$d13"/TKT-3?-N13??-"$n".md >> "$d13/workers"; done
+jq -R -s '{schema:1, workers: (split("\n") | map(select(. != "")) | map({doc: ., label: (split("/")[-1] | split("-")[2])}))}' "$d13/workers" > "$m13"
+WORKER_SESSION_DOC="$d13/TKT-35-N1305-session.md" python3 -c 'import ctypes,time; ctypes.CDLL(None).prctl(15,b"claude",0,0,0); time.sleep(60)' & live13=$!
+sleep .2
+before13="$(cat "$m13")"
+dry="$(FLEET_RETIRE_OPEN_PRS="$prs13" TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"; rc=$?
+check '13. the dry run succeeds (rc 0)' 0 "$rc"
+check '13. the dry run rewrites nothing' "$before13" "$(cat "$m13")"
+why13='lock free, no live session, no open PR, doc unchanged 3 days'
+check '13. a BLOCKED doc untouched for days is retired with its evidence' 1 "$(grep -c "^would-retire	$m13	N1301	$d13/TKT-31-N1301-blocked.md	$why13, newest marker BLOCKED$" <<<"$dry")"
+check '13. a doc with no marker untouched for days is retired' 1 "$(grep -c "^would-retire	$m13	N1303	$d13/TKT-33-N1303-nomarker.md	$why13, no marker$" <<<"$dry")"
+check '13. a SUCCESSION doc untouched for days is retired' 1 "$(grep -c "^would-retire	$m13	N1306	$d13/TKT-36-N1306-succ.md	$why13, newest marker SUCCESSION$" <<<"$dry")"
+check '13. a row with an open PR on its ticket is kept' 1 "$(grep -c "^keep	$m13	N1302	$d13/TKT-32-N1302-pr.md	open PR names its ticket$" <<<"$dry")"
+check '13. a row whose lock is held is kept' 1 "$(grep -c "^keep	$m13	N1304	$d13/TKT-34-N1304-lock.md	lock held$" <<<"$dry")"
+check '13. a row a live claude session is on is kept' 1 "$(grep -c "^keep	$m13	N1305	$d13/TKT-35-N1305-session.md	live session$" <<<"$dry")"
+check '13. a BLOCKED doc changed under 3 days ago is kept' 1 "$(grep -c "^keep	$m13	N1307	$d13/TKT-37-N1307-fresh.md	newest marker BLOCKED, not wrapped$" <<<"$dry")"
+check '13. an open PR on a ticket sharing only a digit prefix does not keep the row' 1 "$(grep -c "^would-retire	$m13	N1308	" <<<"$dry")"
+dry="$(FLEET_RETIRE_OPEN_PRS="$prs13" FLEET_RETIRE_STALE_DAYS=10 TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
+check '13. a longer FLEET_RETIRE_STALE_DAYS keeps the five-day-old rows' 0 "$(grep -c '^would-retire' <<<"$dry")"
+dry="$(FLEET_RETIRE_OPEN_PRS="$d13/no-such-file" TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
+check '13. open PRs that cannot be read keep every evidence-only row' 5 "$(grep -c "	open PRs not ruled out$" <<<"$dry")"
+out="$(FLEET_RETIRE_OPEN_PRS="$prs13" TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" --apply 2>/dev/null)"; rc=$?
+kill "$live13" 2>/dev/null; wait "$live13" 2>/dev/null
+check '13. the apply succeeds (rc 0)' 0 "$rc"
+check '13. the apply retires the four gone rows' 4 "$(grep -c '^retired' <<<"$out")"
+check '13. and only the live-evidence rows stay' "N1302
+N1304
+N1305
+N1307" "$(jq -r '.workers[].label' "$m13")"
+
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-fleet-manifest.sh"
     exit 0
