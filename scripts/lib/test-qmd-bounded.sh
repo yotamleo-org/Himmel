@@ -52,7 +52,6 @@ EOF
 chmod +x "$TRAMP"
 
 alive() { kill -0 "$1" 2>/dev/null && echo alive || echo dead; }
-# Wait (at most 10 s) for a trampoline to record its grandchild's pid.
 pid_of() {
     local n=0
     while [ ! -s "$1" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
@@ -187,11 +186,9 @@ set +m
 gc=$(pid_of "$TMP/t2f.pid")
 kill -TERM -- "-$caller" 2>/dev/null
 wait "$caller" 2>/dev/null
-# The group signal kills `bash -c` at once; the qmd_bounded subshell reaps
-# through its grace period, so poll for it (at most 10 s) rather than sample once.
 n=0
 while [ "$(alive "$gc")" = alive ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
-assert_eq "T2f signalled caller: grandchild is reaped within the grace" "dead" "$(alive "$gc")"
+assert_eq "T2f signalled caller: grandchild is reaped" "dead" "$(alive "$gc")"
 
 # T2g: the launcher exits on its own (or is killed by someone else) before the
 # deadline and leaves a TERM-ignoring child: the group is reaped anyway.

@@ -71,8 +71,6 @@ build_case() {
 }
 
 # ---- run helper --------------------------------------------------------------
-# run_hook <off|empty|""> — drives child mode. A relaying mode polls (at most
-# 30 s) for the detached relay to log its call.
 run_hook() {
     local mode="$1"
     rm -f "$BUN_LOG" "$BUN_ARGS"
@@ -136,12 +134,7 @@ else
     fail "salus repo: TG_LAST_ASSISTANT never populated (got: $(cat "$BUN_ARGS" 2>/dev/null))"
 fi
 
-# 4. Full-body detach keeps the PARENT fast. TELEGRAM_SESSION_END_TEST_DELAY
-#    sleeps at the START of the detached child body, so the relay (stub bun)
-#    cannot fire until the delay elapses. The parent must return while the
-#    child is still sleeping (bun not yet called), and the child must still
-#    complete async afterwards. An un-detached body would return only after
-#    the relay fired. Skipped where GNU coreutils `timeout` is absent.
+# 4. Full-body detach: the parent returns before the delayed child relays.
 . "$HOOK_DIR/../lib/timeout-bin.sh"
 if [ -n "$_TIMEOUT_BIN" ]; then
     build_case "himmel"
