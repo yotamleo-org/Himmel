@@ -1248,6 +1248,20 @@ def cited_on_main(key, subject_only=False):
     except (OSError, subprocess.SubprocessError):
         return None
 
+cited_subject_keys = []
+
+def cited_subjects_on_main():
+    if not cited_subject_keys:
+        keys = set()
+        try:
+            out = subprocess.run(['git', '-C', os.environ['ND_GIT_DIR'], 'log', os.environ['ND_MAIN_REF'], '--format=%s'],
+                                 capture_output=True, text=True, errors='replace', timeout=60, check=True).stdout
+            keys = set(re.findall(r'\[([A-Z][A-Z0-9]*-\d+)\]', out))
+        except (OSError, subprocess.SubprocessError):
+            keys = set()
+        cited_subject_keys.append(keys)
+    return cited_subject_keys[0]
+
 def merged_on_main(key):
     # Unknown fails closed in THIS direction: it counts as merged, so a To Do ticket is withheld, never dispatched on a guess.
     return cited_on_main(key) is not False
@@ -1420,7 +1434,7 @@ for i in issues.values():
         if tag == 'status-unreadable': withheld_unreadable.append(i['key'])
         drop(i, reason)
         continue
-    if i['key'] not in done_pending and cited_on_main(i['key'], subject_only=True):  # a merged PR names the ticket: it needs a check or a proof, never a build
+    if os.environ.get('ND_RESUME_ONLY') != '1' and i['key'] not in done_pending and i['key'] in cited_subjects_on_main():  # a merged PR names the ticket: it needs a check or a proof, never a build
         drop(i, 'a merged PR on main cites [%s] in its subject' % i['key'])
         pool_named.append((i, ('pool-done-candidate', 'a merged PR on main cites [%s] in its subject and the ticket is still To Do: the chief closes it, or a proof or RESUME leg checks what remains' % i['key'])))
         continue

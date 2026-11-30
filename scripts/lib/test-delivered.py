@@ -149,8 +149,10 @@ class Folds(unittest.TestCase):
     def test_fr18_the_comments_heading_is_exact_and_ends_at_the_next_peer_heading(self):
         prefix = '# HIMMEL-900\n\n## Comments policy\n\n### someone — 2026-11-20\n\nFolded into HIMMEL-901.\n'
         self.assertIsNone(comment_delivery(prefix, ['HIMMEL-900'], DONE))
-        later = comments(('2026-11-20', 'Chatter.')) + '## Appendix\n\n### someone — 2026-11-21\n\nFolded into HIMMEL-901.\n'
-        self.assertIsNone(comment_delivery(later, ['HIMMEL-900'], DONE))
+        peer = '# HIMMEL-900\n\n## Comments\n\n## Appendix\n\n### someone — 2026-11-21\n\nFolded into HIMMEL-901.\n'
+        self.assertIsNone(comment_delivery(peer, ['HIMMEL-900'], DONE))
+        inside = comments(('2026-11-20', 'Notes.\n\n## Failure review\n\nStill open.'), ('2026-11-21', 'Folded into HIMMEL-901.'))
+        self.assertEqual(comment_delivery(inside, ['HIMMEL-900'], DONE)[0], 'HIMMEL-901')
         self.assertEqual(comment_delivery(comments(('2026-11-20', 'Folded into HIMMEL-901.')), ['HIMMEL-900'], DONE)[0], 'HIMMEL-901')
 
     def test_fr12_no_comments_section(self):

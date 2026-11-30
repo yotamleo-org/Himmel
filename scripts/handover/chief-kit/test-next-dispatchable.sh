@@ -6132,7 +6132,7 @@ printf '# chief\n\n## Live state\n\n' > "$DA/b/chief.md"
 printf '{"schema":1,"legs":[]}\n' > "$DA/b/fleet.json"
 bash "$HERE/owe.sh" add --bucket "$DA/b" --chief fixture --kind proof --key "$KP-9810" --text 'run the replay' >/dev/null || fail "dn: could not seed the owed proof of 9810"
 dn_run() { HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DA/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
-    NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" NEXT_DISPATCH_GIT_DIR="${DN_GIT:-$DA/git}" bash "$SUT" --top 40 --doc "$DA/b/chief.md" --workers-from "$DA/b/fleet.json" --workers-dir "$DA/st/workers" 2>/dev/null; }
+    NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" NEXT_DISPATCH_GIT_DIR="${DN_GIT:-$DA/git}" bash "$SUT" ${DN_RO:+--resume-only} --top 40 --doc "$DA/b/chief.md" --workers-from "$DA/b/fleet.json" --workers-dir "$DA/st/workers" 2>/dev/null; }
 dn_line() { printf '%s\n' "$2" | grep "^# pool-done-candidate $1 delivered:" || true; }
 dn_set() { printf '# chief\n\n## Live state\n\n' > "$DA/b/chief.md"; [ "$#" -gt 0 ] && printf 'pool-disposition: %s\n' "$@" >> "$DA/b/chief.md"; return 0; }
 dn0="$(dn_run)"
@@ -6217,6 +6217,22 @@ for dn_n in $(seq 1 20); do printf 'pool-disposition: %s hold %s\n' "$KP-97$(pri
 dn_held="$(HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DNC/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_GIT_DIR="$DNC/git" \
     bash "$SUT" --resume-only --top 40 --doc "$DNC/b/chief.md" --workers-from "$DNC/b/fleet.json" --workers-dir "$DNC/st/workers" 2>/dev/null)"
 check "11235 DN10b: twenty held partials spend none of the delivered-check budget" "1" "$(printf '%s\n' "$dn_held" | grep -c "^# pool-done-candidate $KP-9721 delivered:")"
+mkdir -p "$WORK/gitshim"
+cat > "$WORK/gitshim/git" <<'GITSHIM'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GIT_SHIM_LOG"
+exec "$GIT_SHIM_REAL" "$@"
+GITSHIM
+chmod +x "$WORK/gitshim/git"
+GIT_SHIM_REAL="$(command -v git)"
+export GIT_SHIM_REAL GIT_SHIM_LOG="$WORK/gitshim.log"
+: > "$GIT_SHIM_LOG"
+dn_perf="$(PATH="$WORK/gitshim:$PATH" dn_run)"
+check "11235 perf: the cited keys are read in one git log, never one grep per To Do key" "0" "$(grep -c -e "--grep=\[$KP-9820\]" -e "--grep=\[$KP-9821\]" "$GIT_SHIM_LOG")"
+check "11235 perf: the shim saw the run's git calls" "1" "$([ "$(grep -c '^-C ' "$GIT_SHIM_LOG")" -gt 0 ] && echo 1 || echo 0)"
+has "11235 perf: the one read still demotes a To Do ticket a merged PR names" "$dn_perf" "# pool-done-candidate $KP-9820 "
+dn_perf_ro="$(DN_RO=1 dn_run)"
+check "11235 perf: --resume-only prints no To Do done candidate and reads no cited keys" "0" "$(printf '%s\n' "$dn_perf_ro" | grep -c "^# pool-done-candidate $KP-9820 ")"
 
 # a before/after compare of the live register fails when a real worker writes during the run. Every row this
 # suite writes names a doc or repo under $WORK, a path unique to this run: none may appear in the real register.

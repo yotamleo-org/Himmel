@@ -9,7 +9,7 @@ changed_elsewhere answers None (unknown), and squash_commit and cited_commit rai
   no longer, if, unless or whether earlier in the phrase's sentence skips it, as does an if, unless, whether or
   once later in it; a sentence ends at . ; ! ? or a blank line, never at a soft line wrap. A phrase whose sentence is
   a question is no fold, and a newer not, never or no longer phrase for the same key retracts an older fold. Only
-  lines under the exact `## Comments` heading, up to the next `## ` heading, are read.
+  lines under the exact `## Comments` heading are read, up to a `## ` heading that comes before the first comment block.
 - squash_commit(git_dir, ref, pr): the one commit on ref's first-parent line whose subject ends `(#<pr>)`, else None.
 - cited_commit(git_dir, ref, key): the newest commit on ref whose subject holds `[<key>]`, else None.
 - done_line(body, key): the body has a `## Ticket coverage` item naming key that ends `: done` and is no deferral or
@@ -33,7 +33,7 @@ QUESTION_AFTER_RE = re.compile(r'^(?:(?!\n[ \t]*\n)[^.;!?])*\?')
 COMMENTS_HEAD_RE = re.compile(r'^## Comments[ \t]*$', re.M)
 PEER_HEAD_RE = re.compile(r'^## ', re.M)
 KEY_RE = re.compile(r'(?<![A-Z0-9-])[A-Z][A-Z0-9]*-\d+(?!\d)')
-COND_AFTER_RE =re.compile(r'^(?:(?!\n[ \t]*\n)[^.;!?])*?\b(?:if|unless|whether|once)\b', re.I)
+COND_AFTER_RE = re.compile(r'^(?:(?!\n[ \t]*\n)[^.;!?])*?\b(?:if|unless|whether|once)\b', re.I)
 MAX_PATHS = 8
 GIT_TIMEOUT = 60
 DONE_END_RE = re.compile(r':[ \t]*done[^A-Za-z0-9]*$')
@@ -44,8 +44,8 @@ def comment_delivery(body, own_keys, done_of):
     if head is None:
         return None
     section = body[head.end():]
-    peer = PEER_HEAD_RE.search(section)
-    if peer:
+    peer, first_block = PEER_HEAD_RE.search(section), re.search(r'^### ', section, re.M)
+    if peer and (first_block is None or peer.start() < first_block.start()):
         section = section[:peer.start()]
     own = {k.upper() for k in own_keys}
     found = None
