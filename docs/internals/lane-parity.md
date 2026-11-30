@@ -326,7 +326,11 @@ On Antigravity the PostToolUse entries of `.agents/hooks.json` must match every
 tool (`*`) and run the adapter, and the adapter's `run_post_markers` must name the
 three. The payload carries no output, so the adapter reads the result from the
 finished (DONE or ERROR) transcript record of that step, bounded to the last
-512 KiB, and assumes a peer taint when it cannot. `edit_file` and `write_file`
+512 KiB. Antigravity can write that record after the hook runs, so a missing
+record writes the provisional mark `taint/<sid>.pending.agy-<step>`, which the gate
+restricts on. The session's next hook call reads the step again: once the record is
+there, `peer-taint-mark.sh` decides it and the provisional mark goes; while it is
+missing the session stays restricted. `edit_file` and `write_file`
 return no output: only the patient-data marker runs for them, and a missing
 record never taints them.
 
