@@ -120,7 +120,7 @@ touch "$W/late/dist/collections.js"
 printf '#!/usr/bin/env bash\necho not-a-wrapper\n# himmel-qmd-wrapper: v1\nFORK_BIN=%s\n' "$W/wrap/bin/qmd" > "$W/late/bin/qmd"
 eq "qmd-root: a wrapper marker past the header is not followed" "$W/late" "$(python3 -I "$PINS" qmd-root "$W/late/bin/qmd" 2>/dev/null)"
 python3 -I - "$PINS" "$W" <<'EOF' > "$W/digest-compat.out"
-import importlib.util, os, shutil, sqlite3, subprocess, sys
+import importlib.util, os, shutil, sqlite3, sys
 spec = importlib.util.spec_from_file_location("pins", sys.argv[1]); p = importlib.util.module_from_spec(spec); spec.loader.exec_module(p)
 w = sys.argv[2]
 old = os.path.join(w, "pre-processor.sqlite")
@@ -138,9 +138,7 @@ empty = p.digest(new)
 c.execute("INSERT INTO processor_modes VALUES ('himmel')"); c.commit(); c.close()
 filled = p.digest(new)
 before = p.digest(old)
-p.CORPUS_TABLES -= {"processor_specs", "processor_modes", "processor_sources", "processor_outputs"}
-legacy_rules = p.digest(old)
-print(int(before == legacy_rules), int(empty != before), int(filled != empty), p.DIGEST_SCHEMA)
+print(int(before == "f99f66c7bc8bc1ae66c94ef9ae7ff9d5fa5abc1940633ec634fc735fbe175f27"), int(empty != before), int(filled != empty), p.DIGEST_SCHEMA)
 EOF
 eq "digest: a pre-processor index keeps the same digest, the processor tables only add to it, and the schema id is unchanged" "1 1 1 qmd-corpus-digest/1" "$(cat "$W/digest-compat.out")"
 sqlite3 "$W/with-processor.sqlite" 'create table processor_extra (x)'
