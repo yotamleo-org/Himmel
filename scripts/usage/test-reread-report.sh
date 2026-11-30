@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # scripts/usage/test-reread-report.sh -- fixture test for reread-report.sh.
-# Synthetic transcripts written under the test's own temp folder: no real
-# transcript, no network.
 # Platform guard: pure bash 3.2-safe + jq + node.
 set -uo pipefail
 

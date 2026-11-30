@@ -11,11 +11,7 @@
 # divided by the turns) and the session's role. A session's subagent turns are
 # folded into its row. Days and hours are local time (TZ is honoured).
 #
-# Reuse, not a second parser: a turn is counted once per message through
-# foldUsageCall and normalizeUsage (scripts/lanes/model-price.mjs); a role comes
-# from phase-call-state.mjs (the title mapping behind the phase-cost rows), run
-# on the session's title lines. A session with no title has role unknown.
-# A line that does not parse, a usage block the shared reader refuses and a turn
+# A session with no title has role unknown. A line that does not parse, a usage block the shared reader refuses and a turn
 # with no usable timestamp are skipped and counted in totals.skipped_malformed.
 #
 # Exit: 0 printed, 2 a bad argument.
@@ -50,7 +46,7 @@ NODE="$(resolve_node)" || die "node is required and was not found"
 renice -n 19 -p $$ >/dev/null 2>&1 || true
 if command -v ionice >/dev/null 2>&1; then ionice -c3 -p $$ >/dev/null 2>&1 || true; fi
 
-# shellcheck disable=SC2016  # the program is node source, not shell
+# shellcheck disable=SC2016
 PROGRAM='
 import { createReadStream, readdirSync, statSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";
