@@ -172,7 +172,8 @@ Proposals, in the order to try:
    machine changes the account (a login, a token refresh, an account lane switch).
 2. **Hold the `qmd` daemon still while sessions run.** Restart or replace it only at a
    session boundary; batch every daemon restart into one. Lower rank: the one session
-   read turn by turn kept its cache across the tool-list delta.
+   read turn by turn kept its cache on the turn after the delta, which is not shown to
+   carry the changed list.
 3. **Reconnect with the same tool list.** A reconnect that re-announces the identical
    tools should leave the prefix unchanged; test it before relying on it.
 4. **Keep the MCP tools out of the cached prefix.** Load them through the deferred route
