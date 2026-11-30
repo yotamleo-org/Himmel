@@ -1144,9 +1144,6 @@ build_cache_lines() {
     read_session_cache_stats "$transcript_path"
     get_model_savings_rate "$model_id"
 
-    # a trailing `?` on the net flags a model with no model-prices.tsv row, or
-    # no readable file, priced at 0, so the operator does not read it as a fact.
-    # Recognised models render unchanged — model_rate_known stays 1.
     # Fail-safe default so an unset flag never spuriously marks a recognised row.
     local net_q=""
     [ "${model_rate_known:-1}" -eq 0 ] && net_q="?"

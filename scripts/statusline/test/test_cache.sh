@@ -738,13 +738,6 @@ else
 fi
 
 # ── unknown-model net carries `?`; recognised does not ─────
-# PAIRED on purpose: "mark every net" would pass the unknown half but FAIL
-# the known half — that is the whole point of pairing them. Both calls share
-# the SAME fixture, so the only difference is the marker (an unknown model has
-# no tsv row and is priced at 0; the known one reads a one-row fixture).
-# period=month + a per-window cache touches neither the shared all-stats cache
-# nor spawns a rebuild; the session-row net depends only on the transcript + the
-# rate card, not the all-sessions cache.
 #
 # codex-1: read_all_sessions_cache_stats HARDCODES /tmp/claude (there is no
 # cache-dir seam — that is why this suite carries the R3-8 restore trap at all),
