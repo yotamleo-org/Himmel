@@ -614,7 +614,7 @@ helper kind.
 | Helper kind | Agent | Model | Effort |
 |---|---|---|---|
 | Worker-brief or `workers.json` drafting, wave prep | `brief-drafter` | `sonnet` | `medium` |
-| Ticket audit (still open, fixed or partial) | `ticket-auditor` | `sonnet` | `medium` |
+| Ticket audit (still open, fixed or partial) | `ticket-auditor` | `haiku` | `medium` |
 | Per-page docs review | `page-reviewer` | `sonnet` | `medium` |
 | A specified edit list ending in a machine check | `edit-runner` | `haiku` | `medium` |
 | Other bulk or mechanical Haiku work (a Haiku child never spawns) | `haiku-worker` | `haiku` | `medium` |
