@@ -325,7 +325,9 @@ jira_ok() {
 }
 
 sg_sign_ok() {
-    local dec file prefix name
+    local dec file prefix name doc_dir
+    doc_dir=$(resolve "$HIMMEL_SIGNER_DOC") || return 1
+    doc_dir="${doc_dir%/*}"
     [ "$#" -eq 17 ] || return 1
     [ "$1" = operator ] && [ "$2" = spec ] && [ "$3" = "$HIMMEL_SIGN_RELEASE" ] || return 1
     [ "$4" = --keys ] && [ "$5" = "$HIMMEL_SIGN_KEY" ] || return 1
@@ -336,12 +338,12 @@ sg_sign_ok() {
     [ "${14}" = --decision ] && [ "${16}" = --verbatim-file ] || return 1
     dec="${15}"; file="${17}"
     case "$dec" in "" | *[!0-9]*) return 1 ;; esac
-    prefix="${HIMMEL_SIGNER_DOC%/*}/specs/decisions/verbatim-decision-$dec-"
+    prefix="$doc_dir/specs/decisions/verbatim-decision-$dec-"
     case "$file" in "$prefix"?*.txt) ;; *) return 1 ;; esac
     name="${file#"$prefix"}"; name="${name%.txt}"
     case "$name" in "" | *[!A-Za-z0-9-]*) return 1 ;; esac
     [ ! -L "$file" ] || return 1
-    [ "$(resolve "${file%/*}")" = "$(resolve "${HIMMEL_SIGNER_DOC%/*}")/specs/decisions" ] || return 1
+    [ "$(resolve "${file%/*}")" = "$doc_dir/specs/decisions" ] || return 1
     return 0
 }
 
@@ -598,7 +600,9 @@ EOF
             sg_sid=$(printf '%s' "$input" | jq -r '.session_id | select(type == "string") // empty' 2>/dev/null) || sg_sid=""
             case "$sg_sid" in "" | . | .. | *[!A-Za-z0-9._-]*) sg_sid="" ;; esac
             # swallow-ok: no scratch dir means no scratch allowance.
-            tmpscratch=$(resolve "/tmp/claude-$(id -u 2>/dev/null)") || tmpscratch=""
+            sg_uid=$(id -u 2>/dev/null) || sg_uid=""
+            tmpscratch=""
+            [ -z "$sg_uid" ] || tmpscratch=$(resolve "/tmp/claude-$sg_uid") || tmpscratch=""
             if [ -n "$sg_sid" ] && [ -n "$tmpscratch" ]; then
                 case "$resolved" in
                     "$tmpscratch"/*)

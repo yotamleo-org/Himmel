@@ -213,7 +213,8 @@ for helper in "status" "append" "next-id"; do
     esac
     [ -n "$sv" ] && sg_with_rc="$_rc" || sg_without_rc="$_rc"
   done
-  check "signer helper $helper: the same rc with and without the marker" "$sg_with_rc" "$sg_without_rc"
+  check "signer helper $helper: exits 0 without the marker" "$sg_without_rc" "0"
+  check "signer helper $helper: exits 0 with the marker" "$sg_with_rc" "0"
 done
 rm -rf "$SGROOT"
 
