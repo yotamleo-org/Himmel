@@ -362,6 +362,10 @@ mkf scripts/kit/semi-hash-bus.sh $'lib=./other;# scripts/bin/bus\n. "$lib"'
 mkf scripts/test-semi-hash-bus-only.sh 'bash scripts/kit/semi-hash-bus.sh'
 mkf scripts/kit/guard-bus.sh $'bus="$kit/../bin/bus"\n. "${bus:?bus path required}"'
 mkf scripts/test-guard-bus-only.sh 'bash scripts/kit/guard-bus.sh'
+mkf scripts/kit/alt-bus.sh $'bus="$kit/../bin/bus"\n. "${bus:+./other}"'
+mkf scripts/test-alt-bus-only.sh 'bash scripts/kit/alt-bus.sh'
+mkf scripts/kit/plainguard-bus.sh $'bus="$kit/../bin/bus"\n. "${bus?bus path required}"'
+mkf scripts/test-plainguard-bus-only.sh 'bash scripts/kit/plainguard-bus.sh'
 mkf scripts/kit/src-bus.sh 'source "$d/bin/bus"'
 mkf scripts/test-src-bus-only.sh 'bash scripts/kit/src-bus.sh'
 mkf scripts/bin/pipeline
@@ -384,6 +388,8 @@ if grepq "$out" '^scripts/test-quoted-hash-bus-only\.sh$'; then pass "short name
 if ! grepq "$out" 'test-brace-bus-only\.sh'; then pass "short name: sourcing \${bus}.sh is not sourcing the path"; else fail "short-name braced suffix over-listed: $out"; fi
 if ! grepq "$out" 'test-semi-hash-bus-only\.sh'; then pass "short name: a comment started right after a semicolon is not an assignment"; else fail "short-name semicolon comment over-listed: $out"; fi
 if grepq "$out" '^scripts/test-guard-bus-only\.sh$'; then pass "short name: sourcing \${bus:?...} still counts as sourcing the variable"; else fail "short-name guarded operand under-listed: $out"; fi
+if ! grepq "$out" 'test-alt-bus-only\.sh'; then pass "short name: \${bus:+alt} sources the alternative, not the path"; else fail "short-name alternate-value operand over-listed: $out"; fi
+if grepq "$out" '^scripts/test-plainguard-bus-only\.sh$'; then pass "short name: sourcing \${bus?...} still counts as sourcing the variable"; else fail "short-name non-colon guard under-listed: $out"; fi
 if grepq "$out" '^scripts/test-own-bus-only\.sh$'; then pass "short name: a suite reaching bus through a script that assigns it and sources that variable stays listed"; else fail "short-name sourced variable under-listed: $out"; fi
 if grepq "$out" '^scripts/test-src-bus-only\.sh$'; then pass "short name: a suite reaching bus through an explicit source stays listed"; else fail "short-name source edge under-listed: $out"; fi
 if ! grepq "$out" 'uses-bus-client\.test\.ts'; then pass "short name: a suite importing a module that imports some other module named bus is not listed"; else fail "short-name import key over-listed: $out"; fi
