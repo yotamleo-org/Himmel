@@ -121,34 +121,42 @@ himmel_root() {
     printf '%s' "$r"
 }
 
-in_scope() {
-    local cfg="${HOME:-}/.himmel/config.json" sc='["himmel"]' pd="" g="" proj="" e=""
-    if [ -e "$cfg" ]; then
-        sc=$(jq -c '(.policy // {}) | .peer_taint_scope
-            | if . == null then ["himmel"] elif . == "off" or . == "all" then .
-              elif type == "array" and all(.[]; type == "string") then . else error("bad scope") end' "$cfg" 2>/dev/null) || return 0 # swallow-ok: an unreadable scope binds every session, the deny side
-    fi
-    case "$sc" in '"off"') return 1 ;; '"all"') return 0 ;; esac
-    if [ "$agy" = true ]; then pd="$pcwd"; else pd="${CLAUDE_PROJECT_DIR:-$pcwd}"; fi
-    [ -n "$pd" ] || return 0
-    e=$(canon_dir "$pd")
-    if under "$e" "$(canon_dir "$S")" || under "$e" "$(canon_dir "$C")"; then return 0; fi
+project_key() {
+    local g=""
     g=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE \
         -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX \
         -u GIT_IMPLICIT_WORK_TREE -u GIT_GRAFT_FILE \
         -u GIT_REPLACE_REF_BASE -u GIT_SHALLOW_FILE -u GIT_CONFIG \
-        -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT git -C "$pd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || g="" # swallow-ok: outside a checkout the dir is its own project
-    if [ -n "$g" ]; then proj=$(canon_dir "${g%/.git}"); else proj=$(canon_dir "$pd"); fi
+        -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || g="" # swallow-ok: outside a checkout the dir is its own project
+    if [ -n "$g" ]; then canon_dir "$g"; else canon_dir "$1"; fi
+}
+
+in_scope() {
+    local cfg="${HOME:-}/.himmel/config.json" sc='["himmel"]' pd="" proj="" e="" entries=""
+    if [ -e "$cfg" ]; then
+        sc=$(jq -cs 'if length != 1 then error("one value") else .[0] end
+            | (.policy // {}) | .peer_taint_scope
+            | if . == null then ["himmel"] elif . == "off" or . == "all" then .
+              elif type == "array" and all(.[]; type == "string" and (. == "himmel" or startswith("/"))) then .
+              else error("bad scope") end' "$cfg" 2>/dev/null) || return 0 # swallow-ok: an unreadable scope binds every session, the deny side
+    fi
+    case "$sc" in '"off"') return 1 ;; '['*) ;; *) return 0 ;; esac
+    if [ "$agy" = true ]; then pd="$pcwd"; else pd="${CLAUDE_PROJECT_DIR:-$pcwd}"; fi
+    [ -n "$pd" ] || return 0
+    e=$(canon_dir "$pd")
+    if under "$e" "$(canon_dir "$S")" || under "$e" "$(canon_dir "$C")"; then return 0; fi
+    proj=$(project_key "$pd")
     [ -n "$proj" ] || return 0
+    entries=$(printf '%s' "$sc" | jq -r '.[]') || return 0
     while IFS= read -r e; do
+        [ -n "$e" ] || continue
         if [ "$e" = himmel ]; then
             e=$(himmel_root)
             [ -n "$e" ] || return 0
         fi
-        e=$(canon_dir "$e")
-        if [ -n "$e" ] && [ "$e" = "$proj" ]; then return 0; fi
+        if [ "$(project_key "$e")" = "$proj" ]; then return 0; fi
     done <<EOF
-$(printf '%s' "$sc" | jq -r '.[]')
+$entries
 EOF
     return 1
 }

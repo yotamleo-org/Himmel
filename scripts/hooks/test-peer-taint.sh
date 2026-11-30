@@ -122,8 +122,8 @@ run_hook "$GATE" "$(jf sP Read file_path x)"; expect "a provisional mark restric
 
 echo "== the root comes from peers.json, never the project dir =="
 D="$tmp/desk-empty"; mkdir -p "$D"
-run_hook "$GATE" "$(jb sT Bash "$(read_cmd "$ABS")")" CLAUDE_PROJECT_DIR="$D"; expect "the read shape under himmelRoot runs" 0
 mkdir -p "$H/.himmel"; printf '%s\n' '{"policy":{"peer_taint_scope":"all"}}' > "$H/.himmel/config.json"
+run_hook "$GATE" "$(jb sT Bash "$(read_cmd "$ABS")")" CLAUDE_PROJECT_DIR="$D"; expect "the read shape under himmelRoot runs" 0
 run_hook "$GATE" "$(jb sT Bash "$(read_cmd "$D")")" CLAUDE_PROJECT_DIR="$D"; expect "the read shape under the desk dir is denied" 2
 rm -f "$H/.himmel/config.json"
 
@@ -488,6 +488,13 @@ set_scope '{"policy":{"peer_taint_scope":5}}'
 run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "a bad value binds every session" 2
 set_scope 'not json {'
 run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "an unparsable config binds every session" 2
+set_scope ' '
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "an empty config binds every session" 2
+set_scope '{"policy":{"peer_taint_scope":["relative/dir"]}}'
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "a relative list entry binds every session" 2
+git init -q --separate-git-dir "$H/sep.git" "$H/sepwt" || fail "scope: a checkout with a separate git dir"
+set_scope "$(jq -cn --arg o "$H/sepwt" '{policy:{peer_taint_scope:[$o]}}')"
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$H/sepwt"; expect "a listed checkout with a separate git dir is in scope" 2
 
 echo
 echo "peer-taint: $PASS passed, $FAIL failed"
