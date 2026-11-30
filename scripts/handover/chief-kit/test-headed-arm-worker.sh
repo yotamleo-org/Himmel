@@ -580,12 +580,21 @@ contains "dry-run --relay, explicit opus model: refusal is the tier gate" "$out"
 # existing tier gate, so this uses a fixture doc carrying a Tier line rather
 # than some/doc.md.
 
-rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
+rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "dry-run --judge: exit 0" "$rc" "0"
 contains "dry-run --judge: reports HIMMEL_CONSOLE_LEG=1" "$out" "HIMMEL_CONSOLE_LEG=1"
 contains "dry-run --judge: forces profile=console-judge" "$out" "profile=console-judge"
 contains "dry-run --judge: defaults the model to claude-opus-5-5" "$out" "claude-opus-5-5"
-contains "dry-run --judge: defaults the effort to high" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "dry-run --judge: defaults the effort to medium" "$out" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+not_contains "dry-run --judge: no Effort exception line, so no high" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
+doc_judge_exc="$tmp/tier-doc-judge-exc.md"
+fx_brief '# fixture brief' '> **Tier:** opus — design: judge adjudication' '> **Effort exception:** high — trust-path judge' > "$doc_judge_exc"
+rc=0; out_jx="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_judge_exc" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
+check "dry-run --judge, Effort exception line: exit 0" "$rc" "0"
+contains "dry-run --judge, Effort exception line: effort high" "$out_jx" "CLAUDE_CODE_EFFORT_LEVEL=high"
+rc=0; out_jh="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_CONSOLE_JUDGE_EFFORT=high bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
+check "dry-run --judge, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: exit 0" "$rc" "0"
+contains "dry-run --judge, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: the explicit high wins" "$out_jh" "CLAUDE_CODE_EFFORT_LEVEL=high"
 contains "dry-run --judge: withholds IMPL_GUARD_OK" "$out" "IMPL_GUARD_OK=<unset>"
 contains "dry-run --judge: withholds INLINE_IMPL_OK" "$out" "INLINE_IMPL_OK=<unset>"
 contains "dry-run --judge: raises the read-clamp line limit" "$out" "read-clamp-lines=4000"
@@ -668,7 +677,8 @@ contains "dry-run release-manager: READONLY_ROLE=1" "$out" "readonly-role=1"
 contains "dry-run release-manager: withholds IMPL_GUARD_OK" "$out" "IMPL_GUARD_OK=<unset>"
 contains "dry-run release-manager: withholds INLINE_IMPL_OK" "$out" "INLINE_IMPL_OK=<unset>"
 contains "dry-run release-manager: defaults the model to claude-opus-5-5" "$out" "claude-opus-5-5"
-contains "dry-run release-manager: defaults the effort to high" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "dry-run release-manager: defaults the effort to medium" "$out" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+not_contains "dry-run release-manager: no default high" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
 contains "dry-run release-manager: raises the read-clamp line limit" "$out" "read-clamp-lines=4000"
 contains "dry-run release-manager: preface source is rm-preface.md" "$out" "docs/handover/rm-preface.md"
 contains "dry-run release-manager: profile=release-manager" "$out" "profile=release-manager"
@@ -677,6 +687,9 @@ contains "dry-run release-manager: the marker rides the launcher env" "$out" "HI
 rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_RM_EFFORT=max bash "$SCRIPT" --dry-run --profile release-manager --rm-release v1.1.3 PROJ-9999-rm "$doc_tier_rm" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "dry-run release-manager, HIMMEL_RM_EFFORT=max: exit 0" "$rc" "0"
 contains "dry-run release-manager, HIMMEL_RM_EFFORT=max: overrides the effort" "$out" "CLAUDE_CODE_EFFORT_LEVEL=max"
+rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_RM_EFFORT=high bash "$SCRIPT" --dry-run --profile release-manager --rm-release v1.1.3 PROJ-9999-rm "$doc_tier_rm" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
+check "dry-run release-manager, HIMMEL_RM_EFFORT=high: exit 0" "$rc" "0"
+contains "dry-run release-manager, HIMMEL_RM_EFFORT=high: the explicit high wins" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
 
 # An ambient marker from a launching shell is never inherited by an ordinary worker.
 rc=0; out="$(HIMMEL_RELEASE_MANAGER=1 HIMMEL_RM_RELEASE=v1.1.3 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
@@ -2605,14 +2618,13 @@ check "tier gate (k): opus-5-5 without a Tier line is still refused with exit 2"
 contains "tier gate (k): missing-line refusal lists the four category tags" "$out" "design|unverified-finding|tier-return|operator-ruling"
 contains "tier gate (k): missing-line refusal names the operator-ruling reason" "$out" "a standing operator ruling on model choice"
 
-# A native launch that names no model runs the claude-opus-5-5
-# default, so the gate must see the resolved model, not the empty argument.
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
-check "tier gate (l): a native launch with no model and no Tier line is refused with exit 2" "$rc" "2"
-contains "tier gate (l): no-model refusal names the CLAUDE.md sentence" "$out" "raise effort before tier"
+check "tier gate (l): a native launch with no model and no Tier line runs Sonnet (dry-run exit 0)" "$rc" "0"
+contains "tier gate (l): the no-model launch names claude-sonnet-5-5" "$out" "claude-sonnet-5-5"
+not_contains "tier gate (l): the no-model launch is not Opus" "$out" "claude-opus-5-5"
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "tier gate (l): a native launch with no model and an opus Tier line proceeds (dry-run exit 0)" "$rc" "0"
-contains "tier gate (l): no-model dry-run report carries tier-category=design" "$out" "tier-category=design"
+not_contains "tier gate (l): a no-model launch with a Tier line is still not Opus" "$out" "claude-opus-5-5"
 
 # --- 24. FLEET_RESERVE_TTL is exported, derived from DEADLINE -
 # TTL_RECORD_PREFLIGHT stands in for usage-preflight.sh and records the TTL it
@@ -3001,7 +3013,7 @@ WORKER_SESSION_CLAUDE_BIN=/tmp/stale-claude-codex-bin \
 wait_record "$d28e" || true
 env28e="$(cat "$d28e/env-record" 2>/dev/null || true)"
 check "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: exit 0" "$rc" "0"
-contains "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: env-record was actually produced (judge still gets its high default)" "$env28e" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: env-record was actually produced (judge still gets its medium default)" "$env28e" "CLAUDE_CODE_EFFORT_LEVEL=medium"
 not_contains "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: does not reach the armed process env" "$env28e" "WORKER_SESSION_CLAUDE_BIN=/tmp/stale-claude-codex-bin"
 contains "full --judge launch exports HIMMEL_CONSOLE_JUDGE=1 (guard-judge-writes.sh marker)" "$env28e" "HIMMEL_CONSOLE_JUDGE=1"
 # the judge guard is bound to THIS judge's doc and qid. A doc
@@ -3050,7 +3062,7 @@ CLAUDE_CODE_EFFORT_LEVEL=low HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
 wait_record "$d28g" || true
 env28g="$(cat "$d28g/env-record" 2>/dev/null || true)"
 check "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: exit 0" "$rc" "0"
-contains "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: judge still gets high" "$env28g" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: judge still gets medium" "$env28g" "CLAUDE_CODE_EFFORT_LEVEL=medium"
 not_contains "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: ambient low never reaches the armed process" "$env28g" "CLAUDE_CODE_EFFORT_LEVEL=low"
 
 # Control: a chief's DELIBERATE override (HIMMEL_CONSOLE_JUDGE_EFFORT) still
@@ -3058,13 +3070,21 @@ not_contains "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: ambient
 # impossible, only the ambient/inherited kind.
 d28h="$tmp/c28h"; mk_launch_stubs "$d28h" "PROJ-3795-N4-effortoverride"; mkdir -p "$tmp/repo28h"
 rc=0
-HIMMEL_CONSOLE_JUDGE_EFFORT=medium \
+HIMMEL_CONSOLE_JUDGE_EFFORT=low \
   RUN_WORKER_ARGS='--judge' run_worker "$d28h" "$tmp/repo28h" "PROJ-3795-N4-effortoverride" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 wait_record "$d28h" || true
 env28h="$(cat "$d28h/env-record" 2>/dev/null || true)"
 check "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: exit 0" "$rc" "0"
-contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the override wins" "$env28h" "CLAUDE_CODE_EFFORT_LEVEL=medium"
-not_contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the high default is not also present" "$env28h" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the override wins" "$env28h" "CLAUDE_CODE_EFFORT_LEVEL=low"
+not_contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the medium default is not also present" "$env28h" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+d28hi="$tmp/c28hi"; mk_launch_stubs "$d28hi" "PROJ-3795-N4-effortoverridehigh"; mkdir -p "$tmp/repo28hi"
+rc=0
+HIMMEL_CONSOLE_JUDGE_EFFORT=high \
+  RUN_WORKER_ARGS='--judge' run_worker "$d28hi" "$tmp/repo28hi" "PROJ-3795-N4-effortoverridehigh" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+wait_record "$d28hi" || true
+env28hi="$(cat "$d28hi/env-record" 2>/dev/null || true)"
+check "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: exit 0" "$rc" "0"
+contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: the explicit high wins" "$env28hi" "CLAUDE_CODE_EFFORT_LEVEL=high"
 
 # The chief marker a chief session carries must never reach a worker it arms;
 # admission authority is the chief's alone.

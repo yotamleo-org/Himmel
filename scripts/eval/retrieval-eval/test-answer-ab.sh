@@ -343,7 +343,10 @@ rm -f "$W/ledger.jsonl"
 STUB_MULTI=1 python3 -I "$AB" run --repo "$R" --questions "$Q2" --out "$W/out-multi" --arms vanilla --model claude-sonnet-5-5 --pool 3 --n 3 > "$W/multi.txt" 2>&1
 want_multi="$(python3 -I - "$HERE/../../lanes/lib/model-prices.tsv" <<'PYEOF'
 import sys
-rows = {l.split("\t")[0]: [float(x) for x in l.rstrip("\n").split("\t")[1:]] for l in open(sys.argv[1]) if l.strip() and not l.startswith("#")}
+rows = {}
+for l in open(sys.argv[1]):
+    if l.strip() and not l.startswith("#"):
+        rows.setdefault(l.split("\t")[0], [float(x) for x in l.rstrip("\n").split("\t")[1:]])
 def cost(m, i, o, r, cc, s1h):
     p = rows[m]
     return (i * p[0] + o * p[1] + r * p[2] + cc * (1 - s1h) * p[3] + cc * s1h * p[4]) / 1e6

@@ -35,7 +35,7 @@
   "leaf_exclusions": { "classes": ["salus", "luna-personal", "luna-clippings"] },
   "reason_rules": {
     "blocked_model_patterns": ["^(claude-)?fable([^a-z0-9]|$)"],
-    "default_sonnet_agent_types": ["", "general-purpose", "claude"],
+    "default_sonnet_agent_types": ["", "general-purpose", "claude", "brief-drafter", "ticket-auditor", "page-reviewer", "comment-sicko", "edit-runner", "haiku-worker"],
     "warn_model_patterns": ["^(claude-)?opus(-[0-9][0-9a-z.-]*)?(\\[[^\\]]*\\])?$"],
     "min_reason_chars": 10,
     "placeholder_reasons": ["test", "testing", "na", "n a", "none", "tbd", "todo", "asdf", "xxx", "because", "reason", "placeholder", "no reason", "not applicable"]
