@@ -171,17 +171,22 @@ _mba_bridge_root() {
     printf '%s\n' "${MERGE_WATCH_ALERT_BRIDGE_ROOT:-${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}}"
 }
 
+_mba_bounded() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout -k 5 "${MERGE_BLOCK_ALERT_TIMEOUT_SECS:-30}" "$@"
+    else
+        "$@"
+    fi
+}
+
 _mba_pr_branch() {
-    local repo="$1" pr="$2" out tmo=""
-    command -v timeout >/dev/null 2>&1 && tmo="timeout -k 5 ${MERGE_BLOCK_ALERT_TIMEOUT_SECS:-30}"
+    local repo="$1" pr="$2" out
     if [ -n "${MERGE_BLOCK_ALERT_PR_BRANCH_CMD:-}" ]; then
-        # shellcheck disable=SC2086  # $tmo is deliberately word-split ("" or "timeout N")
-        out=$($tmo "$MERGE_BLOCK_ALERT_PR_BRANCH_CMD" "$repo" "$pr" 2>/dev/null </dev/null) || return 1
+        out=$(_mba_bounded "$MERGE_BLOCK_ALERT_PR_BRANCH_CMD" "$repo" "$pr" 2>/dev/null </dev/null) || return 1
     elif [ "${HIMMEL_TEST_FIXTURE:-}" = "1" ]; then
         return 1
     else
-        # shellcheck disable=SC2086
-        out=$($tmo bash "$_MBA_LIB_DIR/gh-read.sh" pr view "$pr" -R "$repo" --json headRefName -q .headRefName 2>/dev/null </dev/null) || return 1
+        out=$(_mba_bounded bash "$_MBA_LIB_DIR/gh-read.sh" pr view "$pr" -R "$repo" --json headRefName -q .headRefName 2>/dev/null </dev/null) || return 1
     fi
     out="${out%%$'\n'*}"
     [ -n "$out" ] || return 1
