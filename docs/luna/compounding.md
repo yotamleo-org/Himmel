@@ -22,7 +22,7 @@ kinds of knowledge into the same vault:
 ```
 Capture → Triage → Synthesize
    ↑                   |
-   └────────────── vault grows ─────────────┘
+   └──── vault grows ──┘
 ```
 
 Backfill (`/luna-backfill`) is not part of this loop. It writes past sessions
