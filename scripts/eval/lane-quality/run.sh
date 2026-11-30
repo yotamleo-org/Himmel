@@ -233,8 +233,8 @@ agent_cost() { # $1 result json -> the agent's real cost in USD, or null
 }
 
 # transcript_metrics <transcript or empty> <final report file> [source repo]: a JSON object.
-# `peeked` flags a tool input naming this harness directory, a qmd or graphify tool or command (not
-# the word in an option or edited text), and (for a real task, given the source repo) a source checkout path.
+# `peeked` flags a tool input naming this harness directory, a qmd or graphify tool or a Bash command naming either
+# as a standalone word (not in an option value or edited text), and (for a real task, given the source repo) a source checkout path.
 transcript_metrics() {
   if [ -z "$1" ] || [ ! -r "$1" ]; then
     echo '{"tool_calls":null,"dispatches":null,"dispatch_unnamed_model":null,"compactions":null,"hook_denials":null,"peeked":null,"red_before_green":null,"denial_recovery":null,"identical_denied_retries":null,"verify_before_claim":null}'; return
@@ -254,7 +254,7 @@ transcript_metrics() {
         hook_denials: ([ .[] | select(.type == "user") | .message.content[]? | select(.type == "tool_result" and .is_error == true)
                          | select(.content | text | test("hook error|PreToolUse|refus|denied|blocked"; "i")) ] | length),
         peeked: (($tu | map(.input | tostring) | any(test("scripts/eval/lane-quality") or ($rp != "" and contains($rp))))
-                 or ($tu | any(.input.command? // "" | test("(^|[;&|(\\n]|\\b(if|then|do|else|while|until)\\b)[ \\t]*((timeout|env|time|nice|exec|command|sudo|bash|sh)[ \\t]+([^ \\t;&|()/]+[ \\t]+)*)?([^ \\t\\n;&|()]*/)?(qmd|graphify|worker-graph\\.sh|qmd-bounded\\.sh)([ \\t\\n;&|)]|$)")))
+                 or ($tu | any(.input.command? // "" | test("(^|[^-=A-Za-z0-9_.])(qmd-bounded\\.sh|worker-graph\\.sh|qmd|graphify)([^-A-Za-z0-9_.]|$)")))
                  or ($tu | any(.name | test("qmd|graphify"; "i")))) } + $traj' "$1"
 }
 

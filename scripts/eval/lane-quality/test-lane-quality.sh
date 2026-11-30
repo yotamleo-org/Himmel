@@ -595,9 +595,9 @@ check "a qmd command behind a timeout prefix is a peek" '[ "$(jq -s ".[0].peeked
 LQ_FAKE_PEEKCMD='timeout 30s qmd; echo done' \
   bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --out "$TMP/out-peek5" >"$TMP/run-peek5.log" 2>&1
 check "a prefixed qmd command followed by a delimiter is a peek" '[ "$(jq -s ".[0].peeked" "$TMP/out-peek5/runs.jsonl")" = true ]'
-LQ_FAKE_PEEKCMD='grep -n qmd README.md' \
+LQ_FAKE_PEEKCMD='LC_ALL=C /usr/bin/timeout 30s qmd>/dev/null query x' \
   bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --out "$TMP/out-peek6" >"$TMP/run-peek6.log" 2>&1
-check "a qmd word as a grep argument is not a peek" '[ "$(jq -s ".[0].peeked" "$TMP/out-peek6/runs.jsonl")" = false ]'
+check "a qmd command behind an assignment, an absolute-path wrapper and a redirect is a peek" '[ "$(jq -s ".[0].peeked" "$TMP/out-peek6/runs.jsonl")" = true ]'
 
 : >"$TMP/fake.log.judge"
 LQ_FAKE_DRAIN="$TMP/drain" bash "$RUN" run --lane native --model m --tasks shell-red-green,finding-verify \
