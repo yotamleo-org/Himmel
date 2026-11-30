@@ -29,12 +29,6 @@
 # preflight/pins/registry/ledger/watchdog - and CODEX_EXEC_RAW_OK is the
 # documented bypass.
 #
-# SCRIPT FILES: a command that runs a script file (`bash f`, `sh -e f`,
-# `source f`, `. f`, `env bash f`, or a path in command position) is judged on
-# that file's text by the same rule (comment lines dropped), so a raw run hidden
-# in a script is refused like a typed one. That scan fails OPEN on its own
-# infrastructure (no jq, unparseable payload, unreadable/oversized/binary file).
-#
 # Bypass: CODEX_EXEC_RAW_OK=1 (set in the LAUNCHING shell).
 set -uo pipefail
 
@@ -124,14 +118,7 @@ _CODEX_BASE='([^[:space:]|;&()`]*[/\\])?(codex|codex\.exe)'
 _VERB='([[:space:]]+[^|;&]*)?[[:space:]]exec([[:space:];&|<>()]|$)'
 _raw_in_text() {
     local text="$1" stripped
-    # Strip quoted string DATA so tokens inside commit messages / grep patterns
-    # never put codex in command position. This also erases a quoted command
-    # NAME ('codex' ...), so the quoted-name arms run on the ORIGINAL text.
     stripped="$(printf '%s' "$text" | sed -e 's/"[^"]*"//g' -e "s/'[^']*'//g")"
-    # Three arms: a bare command name on the quote-stripped text, and a quoted
-    # command NAME on the ORIGINAL (a quoted string whose ENTIRE content is
-    # (path-)codex(.exe), which a quoted DATA string like "codex exec x" never
-    # matches - its close quote does not fall right after the basename).
     grep -Eiq "${_SEP}${_ENVPFX}${_CODEX_BASE}${_VERB}" <<<"$stripped" \
         || grep -Eiq "${_SEP}${_ENVPFX}'${_CODEX_BASE}'${_VERB}" <<<"$text" \
         || grep -Eiq "${_SEP}${_ENVPFX}\"${_CODEX_BASE}\"${_VERB}" <<<"$text"
