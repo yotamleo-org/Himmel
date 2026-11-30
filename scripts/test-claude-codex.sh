@@ -299,7 +299,7 @@ run_launcher "old SEED_VERSION forces a reseed"
 grep -qF 'Claudex lane model identity' "$seeded5" || { echo "FAIL: old SEED_VERSION did not force the stanza to land"; FAILS=$((FAILS + 1)); }
 
 # --- T5b: a machine seeded at the previous generation (v4, matching model)
-# reseeds once at v5 — the bump is what lets a pre-5792 seed pick up the
+# reseeds once at v6 — the bump is what lets a pre-5792 seed pick up the
 # fail-closed deny-rule refusal.
 setup
 MODEL="gpt-5.6-sol"
@@ -309,7 +309,7 @@ printf 'operator rules\n' > "$FAKEHOME/.claude-codex/CLAUDE.md"
 printf '4|gpt-5.6-sol\n' > "$FAKEHOME/.claude-codex/.seeded"
 run_launcher "v4 sentinel reseeds once"
 grep -qF 'Claudex lane model identity' "$FAKEHOME/.claude-codex/CLAUDE.md" || { echo "FAIL: v4 sentinel did not force a reseed"; FAILS=$((FAILS + 1)); }
-grep -q '^5|' "$FAKEHOME/.claude-codex/.seeded" || { echo "FAIL: v4 reseed did not stamp v5"; FAILS=$((FAILS + 1)); }
+grep -q '^6|' "$FAKEHOME/.claude-codex/.seeded" || { echo "FAIL: v4 reseed did not stamp v6"; FAILS=$((FAILS + 1)); }
 
 # --- T6: an EMPTY/legacy sentinel — the exact shape every currently-installed
 # machine has today, written by the old `: > "$CONFIG_DIR/.seeded"` — is also
