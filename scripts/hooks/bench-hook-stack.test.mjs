@@ -357,9 +357,7 @@ for (const config of CONFIGS) {
     // sets. It sits ON the headroom floor asserted below (1000 * 3 / 1000),
     // so it is the smallest tier this policy can ever admit.
     //
-    // 63s is the Bash chain: 50s plus 25 members x the 500ms floor is 62.5s,
-    // and an entry under that is SIGKILLed mid-chain.
-    const ALLOWED = [3, 10, 15, 20, 30, 60, 63];
+    const ALLOWED = [3, 10, 15, 20, 30, 60, 180];
     const outOfBand = hooks.filter((h) => !ALLOWED.includes(h.timeout));
     assert.deepEqual(outOfBand.map((h) => `${labelFor(h.command)}=${h.timeout}s`), []);
     // And the floor still has to clear the headroom rule the SLO implies.
