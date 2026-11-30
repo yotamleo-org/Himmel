@@ -444,11 +444,17 @@ retire_verdict() {
 }
 
 retire_prs_load() {
-    local out n
+    local out n top here
     [ ! -e "$RETIRE_WORK/prs" ] || return 0
     if [ -z "$RETIRE_REPO" ]; then out='!repo-unknown'
     elif [ -n "${FLEET_RETIRE_OPEN_PRS+x}" ]; then out=$FLEET_RETIRE_OPEN_PRS
-    else out=$(cd "$RETIRE_REPO" && unset GH_REPO && _ts_gh pr list --state open --limit 500 --json headRefName -q '.[].headRefName' 2>"$RETIRE_WORK/prs.err") || out='!unreadable'; fi
+    else
+        top=$(. "$HERE/../../lib/git-clean.sh" && git_env_scrub && git -C "$RETIRE_REPO" rev-parse --show-toplevel) || top=""
+        here=$(cd -P -- "$RETIRE_REPO" && pwd -P) || here=""
+        if [ -n "$top" ] && [ "$top" = "$here" ]; then
+            out=$(cd "$RETIRE_REPO" && . "$HERE/../../lib/git-clean.sh" && git_env_scrub && unset GH_REPO && _ts_gh pr list --state open --limit 500 --json headRefName -q '.[].headRefName' 2>"$RETIRE_WORK/prs.err") || out='!unreadable'
+        else out='!unreadable'; fi
+    fi
     n=$(printf '%s\n' "$out" | grep -c .)
     [ "$n" -lt 500 ] || out='!unreadable'
     printf '%s\n' "$out" > "$RETIRE_WORK/prs.new" && mv -f "$RETIRE_WORK/prs.new" "$RETIRE_WORK/prs"
