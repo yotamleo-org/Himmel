@@ -1350,8 +1350,9 @@ def handoff_block(key, s):
             if row.get('verdict_path'):
                 returns.append('%s round %s: %s' % (kind, rnd, row['verdict_path']))
             open_found.extend(_open_blocking(kind, dict(row, round=rnd)))
-            if row.get('read_path') and row.get('read_sha'):
-                sealed.append('sha256sum %s (sealed at %s)' % (shlex.quote(row['read_path']), row['read_sha']))
+            for seal in [row] if row.get('read_path') else row.get('seals') or []:
+                if isinstance(seal, dict) and seal.get('read_path') and seal.get('read_sha'):
+                    sealed.append('sha256sum %s (sealed at %s)' % (shlex.quote(seal['read_path']), seal['read_sha']))
     if not returns:
         return None
     return ('> **Round hand-off:** %s is at writer round %s (spec %s, plan %s), next round: %s. Start from this block instead of reading the ticket, spec and plan in full; read the ticket comments newer than the last return.\n'

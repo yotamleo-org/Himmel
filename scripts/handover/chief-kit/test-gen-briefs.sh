@@ -3894,6 +3894,17 @@ cgo="$(cgrun ho4)"; rc=$?
 HB="$(cat "$(cg_brief ho4)" 2>/dev/null)"
 [ "$rc" = 0 ] && has "W2 control: a build row keeps the read-everything line" "$HB" "$HO_READ" || fail "W2 ho4 rc=$rc: $cgo"
 lacks "W2 control: a build row carries no hand-off block" "$HB" "> **Round hand-off:**"
+cg_workers ho8 HIMMEL-9451 "$HO_SPEC scripts/x/" ''
+cgo="$(cgrun ho8)"; rc=$?
+HB="$(cat "$(cg_brief ho8)" 2>/dev/null)"
+[ "$rc" = 0 ] && has "W2 control: a build row naming a spec with returns keeps the read-everything line" "$HB" "$HO_READ" || fail "W2 ho8 rc=$rc: $cgo"
+lacks "W2 control: a build row naming a spec with returns carries no hand-off block" "$HB" "> **Round hand-off:**"
+cg_mirror HIMMEL-9457 Task Medium '[]'
+printf '{"key":"HIMMEL-9457","spec":2,"plan":0,"writer":2,"next":"full","why":"spec round 3: full","latest":{"spec":[{"verdict_path":"%s/designs/HIMMEL-9457-x.md.critic-spec-r2.md","return_sha":"b","seals":[{"read_path":"%s/designs/HIMMEL-9457-x.md","read_sha":"%s"}],"findings":[]}],"plan":null}}\n' "$WS" "$WS" "$HO_SHA" > "$ROUTE_STUB/HIMMEL-9457.json"
+cg_workers ho9 HIMMEL-9457 "$WS/designs/HIMMEL-9457-x.md" ''
+cgo="$(cgrun ho9)"; rc=$?
+HB="$(cat "$(cg_brief ho9)" 2>/dev/null)"
+[ "$rc" = 0 ] && has "W2: a seeded return gives the sealed sha from its seals" "$HB" "sha256sum $WS/designs/HIMMEL-9457-x.md (sealed at ${HO_SHA})" || fail "W2 ho9 rc=$rc: $cgo"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
