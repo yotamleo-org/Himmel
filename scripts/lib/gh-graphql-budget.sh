@@ -55,6 +55,7 @@ _GHB_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # caller's own outer kill reaches it.
 _ghb_bounded() {
     local t="$1" tok="$2"
+    export -n tok
     shift 2
     if [ -n "$tok" ]; then
         GH_TOKEN="$tok" ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" --foreground "$t"} "${GHQ_GH_CMD:-gh}" "$@"
@@ -107,6 +108,7 @@ _ghb_probe() {
     case "$who" in
         read|read2)
             if [ "$who" = read2 ]; then tok=$(_ghb_read_token2); else tok=$(_ghb_read_token); fi
+            export -n tok
             if [ -z "$tok" ]; then GHB_STATE=none; return 1; fi
             out=$(_ghb_bounded "$t" "$tok" "$@" 2>&1); rc=$? ;;
         main)

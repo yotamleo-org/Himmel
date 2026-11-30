@@ -12,7 +12,12 @@
 # in user scope, not project"), so --apply deletes it from installed_plugins.json
 # itself (a dry run lists it as "would remove (gone path)"): only entries of the chosen
 # plugin with scope local/project and a missing projectPath, after a timestamped backup
-# beside the file, written atomically (prim.sh atomic_write). This script never creates a
+# beside the file, written atomically (prim.sh atomic_write). The same direct edit removes
+# an entry for the primary checkout (its .git is a directory), for a path where git tracks
+# .claude/settings.json or .claude/settings.local.json, or for a path inside a checkout whose
+# git cannot be read (a dry run lists them as "would remove (primary checkout)", "(tracked
+# settings)" or "(git unreadable)"): the CLI's project uninstall rewrites those files, so it
+# is never run for them. This script never creates a
 # directory. With no installed_plugins.json to edit, such an entry is reported STALE and
 # skipped (exit 0). A path counts as gone only when nothing exists there and its nearest
 # existing ancestor can be searched: an entry under a directory this user cannot enter
@@ -30,7 +35,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --apply) APPLY=1 ;;
         --plugin) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --plugin needs an id" >&2; exit 2; }; PLUGIN="$2"; shift ;;
-        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
         *) echo "dedupe-plugin-installs: unknown argument '$1'" >&2; exit 2 ;;
     esac
     shift
@@ -41,6 +46,25 @@ command -v jq >/dev/null 2>&1 || { echo "dedupe-plugin-installs: jq is required"
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/prim.sh" || { echo "dedupe-plugin-installs: cannot load scripts/lib/prim.sh" >&2; exit 2; }
 BIN="${HIMMEL_CLAUDE_BIN:-claude}"
 IPJSON="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}"
+
+in_git_tree() {
+    local d
+    d="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
+    while [ "$d" != "/" ] && [ "$d" != "." ]; do
+        [ ! -e "$d/.git" ] || return 0
+        d="$(dirname "$d")"
+    done
+    return 1
+}
+
+edit_reason() {
+    local tracked rc
+    if [ -d "$1/.git" ]; then echo "primary checkout"; return 0; fi
+    tracked="$(git -C "$1" ls-files -- .claude/settings.json .claude/settings.local.json 2>/dev/null)"; rc=$?
+    if [ -n "$tracked" ]; then echo "tracked settings"; return 0; fi
+    if [ "$rc" -ne 0 ] && in_git_tree "$1"; then echo "git unreadable"; return 0; fi
+    return 1
+}
 
 path_gone() {
     local p="$1"
@@ -80,6 +104,12 @@ while IFS=$'\t' read -r scope ppath; do
             fi
         elif [ -n "$ppath" ] && [ ! -d "$ppath" ]; then
             printf 'would skip (unreachable)  %-7s %s\n' "$scope" "$ppath"
+        elif [ -n "$ppath" ] && reason="$(edit_reason "$ppath")"; then
+            if [ -f "$IPJSON" ]; then
+                printf 'would remove (%s)  %-7s %s\n' "$reason" "$scope" "$ppath"
+            else
+                printf 'would skip (stale)  %-7s %s\n' "$scope" "$ppath"; stale=$((stale + 1))
+            fi
         else
             printf 'would remove  %-7s %s\n' "$scope" "${ppath:-(no projectPath)}"
         fi
@@ -88,11 +118,11 @@ while IFS=$'\t' read -r scope ppath; do
     if [ -z "$ppath" ]; then
         printf 'SKIP  %-7s no projectPath on the entry\n' "$scope"; failed=$((failed + 1)); continue
     fi
-    if path_gone "$ppath"; then
+    if path_gone "$ppath" || edit_reason "$ppath" >/dev/null; then
         if [ -f "$IPJSON" ]; then
             gone_tsv="${gone_tsv}${scope}"$'\t'"${ppath}"$'\n'
         else
-            printf 'STALE  %-7s %s  (projectPath no longer exists and %s is absent: nothing to prune)\n' "$scope" "$ppath" "$IPJSON"
+            printf 'STALE  %-7s %s  (its entry can only be removed from %s, which is absent: nothing to prune)\n' "$scope" "$ppath" "$IPJSON"
             stale=$((stale + 1))
         fi
         continue

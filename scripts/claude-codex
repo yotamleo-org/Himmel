@@ -49,7 +49,7 @@ CONFIG_DIR="${HOME}/.claude-codex"
 # under ~/.claude, so the mtime-based staleness checks below never fire and an
 # already-seeded machine would silently keep the old seeded content forever. A
 # mismatch forces exactly one re-seed.
-SEED_VERSION="5"
+SEED_VERSION="6"
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # CLAUDE_CODEX_SRT_PROFILE=<impl|research> runs this whole launcher
@@ -482,8 +482,9 @@ if (j.permissions.deny!==undefined && !Array.isArray(j.permissions.deny)) { cons
 const dn=j.permissions.deny||[];
 for (const r of A) if (!dn.includes(r)) dn.push(r);
 j.permissions.deny=dn;
+require(process.argv[3]).sanitize(j, process.argv[4]);
 fs.writeFileSync(process.argv[2], JSON.stringify(j,null,2));
-' "$1" "$2"
+' "$1" "$2" "$HERE/lib/user-scope-filter.cjs" "$HERE/.."
 }
 
 seed_fail() { # $1 = failing-operation detail — abort seeding, never mark it seeded

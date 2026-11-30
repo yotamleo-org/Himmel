@@ -6781,6 +6781,35 @@ EOF
     emit OK C121-reviewer-effort "every dispatched reviewer row names an effort: $good"
 }
 
+check_c122_user_scope() {
+    command -v node >/dev/null 2>&1 || { emit INFO C122-user-scope "node not on PATH -- user scope not checked"; return 0; }
+    local filter="$REPO_ROOT/scripts/lib/user-scope-filter.cjs" home_r="${HOME:-}" bad="" out kind item where dir n=0
+    [ -f "$filter" ] && [ -f "$REPO_ROOT/scripts/lib/approved-user-scope.json" ] || { emit INFO C122-user-scope "approved user-scope list not in this checkout -- user scope not checked"; return 0; }
+    for dir in "$CLAUDE_DIR_R" "$home_r/.claude-codex" "$home_r/.claude-openrouter" "$home_r/.claude-deepseek" "$home_r/.claude-graphify"; do
+        [ -f "$dir/settings.json" ] || [ "$dir" = "$CLAUDE_DIR_R" ] || continue
+        if [ "$dir" = "$CLAUDE_DIR_R" ]; then
+            out="$(node "$filter" check "$dir/settings.json" "$REPO_ROOT" --skills "$dir/skills" 2>&1)" || { emit WARN C122-user-scope "$dir/settings.json could not be read: ${out%%$'\n'*}" "repair or remove the file"; return 0; }
+        else
+            out="$(node "$filter" check "$dir/settings.json" "$REPO_ROOT" --no-hooks 2>&1)" || { emit WARN C122-user-scope "$dir/settings.json could not be read: ${out%%$'\n'*}" "re-run the lane launcher to reseed the profile"; return 0; }
+        fi
+        where="${dir/#$home_r/\~}"
+        while IFS=$'\t' read -r kind item; do
+            [ -n "$kind" ] || continue
+            n=$((n + 1))
+            [ "$n" -gt 6 ] || bad="${bad:+$bad; }$where $kind '$item'"
+        done <<EOF
+$out
+EOF
+    done
+    if [ "$n" -gt 0 ]; then
+        [ "$n" -le 6 ] || bad="$bad; and $((n - 6)) more"
+        emit WARN C122-user-scope "$n user-scope item(s) are not on scripts/lib/approved-user-scope.json: $bad" \
+            "remove each item from that settings.json or skills dir (a lane profile heals on the next launch of its launcher), or add it to scripts/lib/approved-user-scope.json in a PR if it is meant to stay"
+        return 0
+    fi
+    emit OK C122-user-scope "user-scope hooks, allow rules, env and skills are all on scripts/lib/approved-user-scope.json"
+}
+
 # --- check dispatch: --only selector + bounded parallel heavy checks ---
 # Profile (OVERLORD8, 2026-10-14, full cold run 189 s): C42 67 s, C23 60 s, C40 27 s,
 # C7 19 s; the other ~60 checks 8 s together. C42/C23 delegate to scripts that fork
@@ -6961,6 +6990,7 @@ run_check C118 check_c118_sudo_chat
 run_check C119 check_c119_unsigned_ready
 run_check C120 check_c120_build_unsigned
 run_check C121 check_c121_reviewer_effort
+run_check C122 check_c122_user_scope
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

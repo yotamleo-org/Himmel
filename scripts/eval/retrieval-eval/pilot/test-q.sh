@@ -26,11 +26,11 @@ for k in sys.argv[2].split("."): v = v[int(k)] if k.isdigit() else v[k]
 print(json.dumps(v))' "$1" "$2"; }
 
 QMD="${PILOT_QMD:-$(command -v qmd || true)}"
-if [ -z "$QMD" ] || ! command -v node >/dev/null 2>&1 || ! command -v bwrap >/dev/null 2>&1 || ! bwrap --bind / / --unshare-net true 2>/dev/null; then
-  printf 'SKIP - every Q row: the pinned qmd, node or an unprivileged bwrap network namespace is absent on this host\n'
+QPKG=""; [ -n "$QMD" ] && QPKG="$(python3 -I "$HERE/pins.py" qmd-root "$QMD" --need-vec0 --check-schema 2>/dev/null)"
+if [ -z "$QPKG" ] || ! command -v node >/dev/null 2>&1 || ! command -v bwrap >/dev/null 2>&1 || ! bwrap --bind / / --unshare-net true 2>/dev/null; then
+  printf 'SKIP - every Q row: a complete pinned qmd install, node or an unprivileged bwrap network namespace is absent on this host (%s)\n' "$([ -n "$QMD" ] && python3 -I "$HERE/pins.py" qmd-root "$QMD" --need-vec0 --check-schema 2>&1 >/dev/null)"
   exit 0
 fi
-QPKG="$(cd "$(dirname "$(readlink -f "$QMD")")/.." && pwd)"  # gnu-ok: Linux-only suite
 QDIST="$QPKG/dist"; VEC0="$QPKG/node_modules/sqlite-vec-linux-x64/vec0.so"
 NETNS="$HERE/fixtures/pins/netns-run.sh"
 

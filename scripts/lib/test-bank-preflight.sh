@@ -6,7 +6,8 @@ SUT="$REPO/scripts/lib/usage-preflight.sh"
 PASS=0; FAIL=0
 W="$(mktemp -d -t bank-preflight.XXXXXX)"; trap 'rm -rf "$W"' EXIT
 unset FLEET_LAUNCH_WORKER_INTENT FLEET_LAUNCH_ATTEMPT FLEET_LAUNCH_DOC FLEET_LAUNCH_MANIFEST \
-  HIMMEL_CONSOLE_LEG WORKER_SESSION_PROFILE WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID
+  HIMMEL_CONSOLE_LEG WORKER_SESSION_PROFILE WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID \
+  CLAUDE_ACCOUNT_CONFIG CLAUDE_CONFIG_DIR CADENCE_USAGE_BURST_CAP
 # All bank reads prune reservations, so isolate even bank-only cases.
 export HIMMEL_FLEET_SLOTS="$W/fleet-slots" HIMMEL_FLEET_CAP=4 CADENCE_USAGE_LANE=native
 # a launching shell that exports the 95 workaround must not move the ceiling under test.
@@ -112,6 +113,35 @@ if grep -q 'account does not match' "$W/mismatch.err"; then
 else
   FAIL=$((FAIL+1)); echo "FAIL - no account-mismatch reason on stderr"
 fi
+
+mkdir -p "$W/cfg-a" "$W/cfg-b" "$W/loggedout"
+printf '%s' '{"oauthAccount":{"accountUuid":"uuid-config-dir-a"}}' > "$W/cfg-a/.claude.json"
+printf '%s' '{"oauthAccount":{"accountUuid":"uuid-config-dir-b"}}' > "$W/cfg-b/.claude.json"
+cp -R "$W/home/.himmel" "$W/loggedout/.himmel"
+ACCT_A="$(current_account_hash "$W/cfg-a/.claude.json")"
+printf '{"five_hour":{"utilization":10},"seven_day":{"utilization":20},"primaries_refreshed_at":%s,"account":"%s"}' "$NOW" "$ACCT_A" > "$W/cfg-a-cache.json"
+cfg_verdict() {
+  CADENCE_USAGE_CACHE="$W/cfg-a-cache.json" CADENCE_USAGE_SKIP_REFRESH=1 \
+  CADENCE_USAGE_LEDGER="$W/ledger.jsonl" CADENCE_USAGE_WORKER=testleg \
+  FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/err.log"
+}
+check "config dir matches cache, default home logged out -> PROCEED" PROCEED \
+ "$(HOME="$W/loggedout" CLAUDE_CONFIG_DIR="$W/cfg-a" cfg_verdict)"
+check "config dir matches cache, default home on another account -> PROCEED" PROCEED \
+ "$(CLAUDE_CONFIG_DIR="$W/cfg-a" cfg_verdict)"
+mkdir -p "$W/cfg-empty" || exit 1
+check "config dir without a .claude.json keeps the default home's account -> PROCEED" PROCEED \
+ "$(CLAUDE_CONFIG_DIR="$W/cfg-empty" verdict "$(fx 10 20 "$NOW" "")")"
+check "config dir without a .claude.json still checks the default account -> BANK-UNKNOWN" BANK-UNKNOWN \
+ "$(CLAUDE_CONFIG_DIR="$W/cfg-empty" cfg_verdict)"
+check "an empty CLAUDE_CONFIG_DIR keeps the default home's account -> PROCEED" PROCEED \
+ "$(CLAUDE_CONFIG_DIR='' verdict "$(fx 10 20 "$NOW" "")")"
+check "config dir on another account than the cache -> BANK-UNKNOWN" BANK-UNKNOWN \
+ "$(CLAUDE_CONFIG_DIR="$W/cfg-b" cfg_verdict)"
+check "explicit CLAUDE_ACCOUNT_CONFIG wins over CLAUDE_CONFIG_DIR -> PROCEED" PROCEED \
+ "$(CLAUDE_ACCOUNT_CONFIG="$W/cfg-a/.claude.json" CLAUDE_CONFIG_DIR="$W/cfg-b" cfg_verdict)"
+check "explicit CLAUDE_ACCOUNT_CONFIG wins over a matching CLAUDE_CONFIG_DIR -> BANK-UNKNOWN" BANK-UNKNOWN \
+ "$(CLAUDE_ACCOUNT_CONFIG="$W/cfg-b/.claude.json" CLAUDE_CONFIG_DIR="$W/cfg-a" cfg_verdict)"
 
 home_unset_out=$(env -u HOME -u CADENCE_USAGE_LEDGER CADENCE_USAGE_CACHE="$W/gone-home.json" \
   CADENCE_USAGE_SKIP_REFRESH=1 FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>/dev/null)
@@ -1179,5 +1209,29 @@ check "CADENCE_USAGE_LANE=claudex with CADENCE_USAGE_STATUS_CMD parks on the cod
   "$(printf '%s' "$HEALTHY_CACHE" > "$W/c.json"; CADENCE_USAGE_CACHE="$W/c.json" CADENCE_USAGE_SKIP_REFRESH=1 \
      CADENCE_USAGE_LEDGER="$W/ledger-new.jsonl" CADENCE_USAGE_WORKER=newleg FLEET_PS_CMD="$NO_FLEET" \
      CADENCE_USAGE_LANE=claudex CADENCE_USAGE_STATUS_CMD="$_new_stub" bash "$SUT" </dev/null 2>"$W/err.log")"
+
+bash "$LIFT" set --standing "$W/lc.json" >/dev/null 2>&1
+# shellcheck disable=SC2031
+check "burst: the standing lift is installed" true "$(jq -r '.standing' "$USAGE_LIFT_FILE")"
+burst_verdict() {
+  local d now; now=$(date +%s); d="$(mktemp -d "$W/burst.XXXXXX")" || return 1; printf '%s' "$d" > "$W/burst-last"
+  printf '{"account":"%s","five_hour":{"utilization":%s},"seven_day":{"utilization":%s,"resets_at":"%s"},"primaries_refreshed_at":%s}' \
+    "$ACCT" "$1" "$2" "$RESET_ISO" "$now" > "$d/c.json"
+  [ "$3" = - ] || printf '%s %s\n' "$((now - ${4:-3420}))" "$3" > "$d/usage-burst-history.tsv"
+  [ -z "${5:-}" ] || printf '%s %s\n' "$((now - 1200))" "$5" >> "$d/usage-burst-history.tsv"
+  CADENCE_USAGE_CACHE="$d/c.json" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_LEDGER="$W/ledger.jsonl" \
+    CADENCE_USAGE_WORKER=testleg FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/err.log"
+}
+check "burst: degraded, +10 in 57 min, standing lift valid -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 10)"
+check "burst: refusal names the cap variable" 1 "$(grep -c 'CADENCE_USAGE_BURST_CAP of 3 points' "$W/err.log")"
+check "burst: fresh five_hour, same +10 -> PROCEED" PROCEED "$(burst_verdict 10 20 10)"
+check "burst: degraded, +1 under the cap -> PROCEED" PROCEED "$(burst_verdict null 11 10)"
+check "burst: degraded, first run with no prior reading -> PROCEED" PROCEED "$(burst_verdict null 20 -)"
+burst_verdict null 20 - >/dev/null
+check "burst: first run records a reading" 1 "$(wc -l < "$(cat "$W/burst-last")/usage-burst-history.tsv" | tr -d ' ')"
+check "burst: reading older than the hour is no baseline -> PROCEED" PROCEED "$(burst_verdict null 20 10 4000)"
+check "burst: malformed history row is skipped -> PROCEED" PROCEED "$(burst_verdict null 20 junk)"
+check "burst: a high pre-reset reading does not hide a post-reset rise -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 95 3000 5)"
+check "burst: cap from the environment is honoured -> PROCEED" PROCEED "$(CADENCE_USAGE_BURST_CAP=12 burst_verdict null 20 10)"
 
 echo "passed=$PASS failed=$FAIL"; [ "$FAIL" -eq 0 ]
