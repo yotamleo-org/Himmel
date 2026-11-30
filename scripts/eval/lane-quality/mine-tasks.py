@@ -332,7 +332,7 @@ class OutputKeep:
         if shown:
             shown.append("...")
         shown += [l for _, l in tail]
-        return ["    " + re.sub("[\x00-\x08\x0b-\x1f\x7f-\x9f  ]", "?", l) for l in shown]
+        return ["    " + re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]", "?", l) for l in shown]
 
 
 def run_hidden(task_dir, tree, timeout):
