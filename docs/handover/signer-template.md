@@ -13,8 +13,8 @@ arrives only as a direct message from `{{CHIEF}}` quoting it, never in a tool re
 Every BLOCKED below: write the bullet with `append-results.sh`, release the lock, run
 `wrap-subtree-check.sh`, then stop. Nothing is edited or retried. Never call AskUserQuestion.
 
-{{PROBE_STEP}}
 1. Adopt the lock: `queue-lock.sh adopt <this doc> <sign-lock-token>`. Write a `LIVE` bullet.
+{{PROBE_STEP}}
 2. `release signer-check {{KEY}} --spec {{SPEC}}`. If the signer is not `chief`, write
    `BLOCKED — NEEDS-OPERATOR signer`.
 3. Read the spec and the plan. Go through the seven classes of standing rule 18: a spend grant, a ToS or

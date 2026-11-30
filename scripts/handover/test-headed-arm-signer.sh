@@ -14,7 +14,7 @@ unset DRY_LAUNCHER HEADED_ARM_LAUNCHER HEADED_ARM_LAUNCHER_ENV HEADED_ARM_LAUNCH
 export UNGUARDED_LAUNCH_OK=1
 export HEADED_ARM_UNAME=Linux
 
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/headed-arm-signer.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
+tmp="$(mktemp -d "${TMPDIR:-$HOME}/headed-arm-signer.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 export HIMMELCTL_CACHE_DIR="$tmp/cache"
@@ -113,6 +113,18 @@ for n in $fence_names; do
 done
 
 hdr_names="$(grep -oE '^sign-[a-z-]+:' "$TEMPLATE" | tr -d ':')"
+probe_ln="$(grep -n -F '{{PROBE_STEP}}' "$TEMPLATE" | head -1 | cut -d: -f1)"
+step1_ln="$(grep -n '^1\. ' "$TEMPLATE" | head -1 | cut -d: -f1)"
+step2_ln="$(grep -n '^2\. ' "$TEMPLATE" | head -1 | cut -d: -f1)"
+[ -n "$probe_ln" ] && [ -n "$step1_ln" ] && [ -n "$step2_ln" ] && [ "$probe_ln" -gt "$step1_ln" ] && [ "$probe_ln" -lt "$step2_ln" ] \
+    && echo "ok - T1 template: {{PROBE_STEP}} sits between step 1 and step 2" \
+    || { echo "FAIL - T1 template: {{PROBE_STEP}} sits between step 1 and step 2 (probe=$probe_ln step1=$step1_ln step2=$step2_ln)"; fails=$((fails+1)); }
+probe_ln="$(grep -n -F '{{PROBE_STEP}}' "$TEMPLATE" | head -1 | cut -d: -f1)"
+step1_ln="$(grep -n '^1\. ' "$TEMPLATE" | head -1 | cut -d: -f1)"
+step2_ln="$(grep -n '^2\. ' "$TEMPLATE" | head -1 | cut -d: -f1)"
+[ -n "$probe_ln" ] && [ -n "$step1_ln" ] && [ -n "$step2_ln" ] && [ "$probe_ln" -gt "$step1_ln" ] && [ "$probe_ln" -lt "$step2_ln" ] \
+    && echo "ok - T1 template: {{PROBE_STEP}} sits between step 1 and step 2" \
+    || { echo "FAIL - T1 template: {{PROBE_STEP}} sits between step 1 and step 2 (probe=$probe_ln step1=$step1_ln step2=$step2_ln)"; fails=$((fails+1)); }
 check "T1 header: the template has seven sign-* lines" "$(wc -w <<< "$hdr_names" | tr -d ' ')" "7"
 for h in $hdr_names; do
     [ "$h" = sign-lock-token ] && continue
