@@ -251,7 +251,7 @@ has "RED HIMMEL-12009: a quoted cd directory is skipped to the program" "had \`n
 run Bash 'cd -- dir && npx vitest run'
 has "RED HIMMEL-12009: a cd with an option is skipped to the program" "had \`npx vitest\` refused" "$BOX"
 run Bash 'for x in "a;do SECRETWORD b"; do npx vitest run; done'
-has "RED HIMMEL-12009: a quoted ;do in a loop header never ends the header" "had \`npx vitest\` refused" "$BOX"
+has "RED HIMMEL-12009: a loop header with a quote names no program" "had \`unknown\` refused" "$BOX"
 lacks "RED HIMMEL-12009: a quoted loop header word never reaches the line" "SECRETWORD" "$BOX"
 run Bash 'cd "a && b" && npx vitest run'
 has "RED HIMMEL-12009: a quoted && in a cd directory is not the operator" "had \`npx vitest\` refused" "$BOX"
@@ -262,12 +262,19 @@ has "RED HIMMEL-12009: a long quoted cd directory is skipped to the program" "ha
 run Bash 'cd "a\" && b" && npx vitest run'
 has "RED HIMMEL-12009: an escaped quote does not end a quoted cd directory" "had \`npx vitest\` refused" "$BOX"
 run Bash 'for x in "a b";do npx vitest run; done'
-has "RED HIMMEL-12009: a ;do after a closing quote ends the loop header" "had \`npx vitest\` refused" "$BOX"
+has "RED HIMMEL-12009: a quoted loop header followed by ;do names no program" "had \`unknown\` refused" "$BOX"
 run Bash 'for x in "a b"\;do SECRETWORD; do npx vitest run; done'
-has "RED HIMMEL-12009: an escaped semicolon before do does not end the loop header" "had \`npx vitest\` refused" "$BOX"
+has "RED HIMMEL-12009: a loop header with an escape names no program" "had \`unknown\` refused" "$BOX"
 lacks "RED HIMMEL-12009: an escaped-semicolon header word never reaches the line" "SECRETWORD" "$BOX"
 run Bash 'for x in a\\;do npx vitest run; done'
-has "RED HIMMEL-12009: an escaped backslash before ;do still ends the loop header" "had \`npx vitest\` refused" "$BOX"
+has "RED HIMMEL-12009: a loop header with a doubled backslash names no program" "had \`unknown\` refused" "$BOX"
+# shellcheck disable=SC2016 # literal loop text, nothing to expand
+run Bash 'for x in $(echo a;do SECRETWORD b); do npx vitest run; done'
+has "RED HIMMEL-12009: a ;do inside a command substitution names no program" "had \`unknown\` refused" "$BOX"
+lacks "RED HIMMEL-12009: a command-substitution header word never reaches the line" "SECRETWORD" "$BOX"
+run Bash 'for x in a #;do SECRETWORD b'
+has "RED HIMMEL-12009: a ;do inside a comment names no program" "had \`unknown\` refused" "$BOX"
+lacks "RED HIMMEL-12009: a comment header word never reaches the line" "SECRETWORD" "$BOX"
 run Bash 'time npx vitest run'
 has "control HIMMEL-12009: time names itself" "had \`time\` refused" "$BOX"
 run Bash 'cd x; npx vitest run'

@@ -97,21 +97,16 @@ scan_word() {
     done
 }
 command_head() {
-    local w h='' n=0 i=0 j q0 pre t bs p='' prev='' skip='' words=()
+    local w h='' n=0 i=0 j q0 p='' prev='' skip='' words=()
     _q='' _sep=''
     read -r -a words <<<"${1#"${1%%[![:space:]]*}"}"
     while [ "$i" -lt "${#words[@]}" ]; do
         w=${words[$i]}; i=$((i + 1)); p=$prev; prev=$w
         if [ -n "$skip" ]; then
-            q0=$_q; scan_word "$w"
             case "$w" in
-                *\;do | *\;then)
-                    pre=${w%\;do}; [ "$pre" != "$w" ] || pre=${w%\;then}
-                    _q=$q0; scan_word "$pre"
-                    bs=0; t=$pre
-                    while [ "${t%"\\"}" != "$t" ]; do t=${t%"\\"}; bs=$((bs + 1)); done
-                    if [ -z "$_q" ] && [ $((bs % 2)) -eq 0 ]; then skip=''; else _q=$q0; scan_word "$w"; fi ;;
-                do | then) if [ -z "$q0" ]; then case "$p" in *\;) skip='' ;; esac; fi ;;
+                *[\"\'\`\(\)\\#]*) break ;;
+                *\;do | *\;then) skip='' ;;
+                do | then) case "$p" in *\;) skip='' ;; esac ;;
             esac
             continue
         fi
