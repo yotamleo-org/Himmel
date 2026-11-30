@@ -5,6 +5,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # shellcheck source=../lib/fixture-tempdir.sh
 . "$SCRIPT_DIR/../lib/fixture-tempdir.sh"
+# shellcheck source=../lib/git-clean.sh
+. "$SCRIPT_DIR/../lib/git-clean.sh"
+git_env_scrub
 
 PASS=0
 FAIL=0
@@ -43,14 +46,24 @@ EOF
 lint_batch() {
     local dir="$1" out="$2"; shift 2
     ( cd "$dir" && git init -q . && git add -A && pre-commit run shellcheck --files "$@" ) >"$out" 2>&1
+    grep -Eq '^shellcheck\.+(Passed|Failed)' "$out"
+}
+
+copy_into() {
+    local dest="$1"; shift
+    local f
+    for f in "$@"; do
+        cp "$REPO_ROOT/$f" "$dest/$f" || { echo "FAIL: cannot copy $f into the fixture" >&2; exit 1; }
+    done
 }
 
 R1="$FIX/row1"
 new_repo "$R1"
-cp "$REPO_ROOT/$SUBJECT" "$R1/$SUBJECT"
+copy_into "$R1" "$SUBJECT"
 stand_in_library "$R1/$LIBRARY"
-lint_batch "$R1" "$FIX/row1.out" "$SUBJECT" "$LIBRARY"
-if grep -q 'SC2031' "$FIX/row1.out"; then
+if ! lint_batch "$R1" "$FIX/row1.out" "$SUBJECT" "$LIBRARY"; then
+    fail "row 1: the hook did not run over the batch" "$FIX/row1.out"
+elif grep -q 'SC2031' "$FIX/row1.out"; then
     fail "row 1: the script plus a library assigning a local branch reports SC2031" "$FIX/row1.out"
 else
     pass
@@ -58,9 +71,10 @@ fi
 
 R2="$FIX/row2"
 new_repo "$R2"
-for f in "$SUBJECT" "${CLOSURE[@]}"; do cp "$REPO_ROOT/$f" "$R2/$f"; done
-lint_batch "$R2" "$FIX/row2.out" "$SUBJECT" "${CLOSURE[@]}"
-if grep -q 'SC2031' "$FIX/row2.out"; then
+copy_into "$R2" "$SUBJECT" "${CLOSURE[@]}"
+if ! lint_batch "$R2" "$FIX/row2.out" "$SUBJECT" "${CLOSURE[@]}"; then
+    fail "row 2: the hook did not run over the batch" "$FIX/row2.out"
+elif grep -q 'SC2031' "$FIX/row2.out"; then
     fail "row 2: the script and its real sourced closure report SC2031" "$FIX/row2.out"
 else
     pass
@@ -71,11 +85,14 @@ new_repo "$R3"
 awk '!done && /^if \[ -z "\$branch" \]; then$/ { print "( branch=from-subshell )"; done=1 } { print }' \
     "$REPO_ROOT/$SUBJECT" > "$R3/$SUBJECT"
 stand_in_library "$R3/$LIBRARY"
-lint_batch "$R3" "$FIX/row3.out" "$SUBJECT" "$LIBRARY"
-if grep -q 'SC2031' "$FIX/row3.out"; then
+if ! grep -q 'branch=from-subshell' "$R3/$SUBJECT"; then
+    fail "row 3: the control insertion did not apply" /dev/null
+elif ! lint_batch "$R3" "$FIX/row3.out" "$SUBJECT" "$LIBRARY"; then
+    fail "row 3: the hook did not run over the batch" "$FIX/row3.out"
+elif grep -q 'SC2031' "$FIX/row3.out" && grep -qF "if [ -z \"\$branch\" ]" "$FIX/row3.out"; then
     pass
 else
-    fail "row 3: a real subshell assignment then a read must still report SC2031" "$FIX/row3.out"
+    fail "row 3: a real subshell assignment then a read must still report SC2031 at the read" "$FIX/row3.out"
 fi
 
 echo "test-clear-review-marker-shellcheck: $PASS passed, $FAIL failed"
