@@ -1506,7 +1506,10 @@ critic round (decisions 804 to 806).
   closed.
 - **What refuses it.** `gen-briefs.py` writes no brief, `brief-lint.sh` (so
   `headed-arm-worker.sh`) refuses the launch, and `next-dispatchable.sh` lists
-  the key as a `DESIGN` row. `ready-check.sh`, `go.sh` and
+  the key as a `DESIGN` row. One exception: `brief-lint.sh` passes a relaunch
+  of a doc that has run (or of a `-RESUME.md` successor whose one predecessor
+  has run) when an open PR on its own GitHub origin names the key, and logs a
+  `relaunch-exempt` row; a read that fails refuses. `ready-check.sh`, `go.sh` and
   `merge-on-green.sh` do not read core-check, so a PR already open still merges.
 - **Recording a reviewed spec.** The chief runs
   `jira release operator spec-review <release> --keys <K> --spec <spec> --plan <plan> --verdict <critic file>`.
