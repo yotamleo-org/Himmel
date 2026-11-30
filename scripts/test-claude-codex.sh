@@ -298,9 +298,7 @@ printf '0\n' > "$seeded_sentinel5"
 run_launcher "old SEED_VERSION forces a reseed"
 grep -qF 'Claudex lane model identity' "$seeded5" || { echo "FAIL: old SEED_VERSION did not force the stanza to land"; FAILS=$((FAILS + 1)); }
 
-# --- T5b: a machine seeded at the previous generation (v4, matching model)
-# reseeds once at v6 — the bump is what lets a pre-5792 seed pick up the
-# fail-closed deny-rule refusal.
+# --- T5b: a v4 sentinel with a matching model reseeds once
 setup
 MODEL="gpt-5.6-sol"
 printf 'operator rules\n' > "$FAKEHOME/.claude/CLAUDE.md"
