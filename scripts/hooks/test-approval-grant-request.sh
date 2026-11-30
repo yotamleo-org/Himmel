@@ -11,10 +11,13 @@ set -uo pipefail
 
 HOOK="$(cd "$(dirname "$0")" && pwd)/approval-grant-request.sh"
 FAILED=0
+LIVE_OUTBOX="$HOME/.claude/handover/bridge/monitor/outbox.jsonl"
+live_count() { if [ -f "$LIVE_OUTBOX" ]; then wc -l < "$LIVE_OUTBOX" | tr -d ' '; else echo 0; fi; }
+LIVE_BEFORE=$(live_count)
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/approval-grant-request.XXXXXX")" || { echo "FAIL mktemp"; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
-mkdir -p "$TMP/bin" "$TMP/marks" "$TMP/bridge/consoles"
+mkdir -p "$TMP/bin" "$TMP/marks" "$TMP/bridge/consoles" "$TMP/home"
 cat > "$TMP/bin/sudo" <<STUB
 #!/bin/sh
 case "\$3" in
@@ -32,6 +35,7 @@ cat > "$TMP/bin/curl" <<STUB
 cat > /dev/null
 [ -f "$TMP/slow" ] && sleep 5
 printf '%s\n' "\$*" >> "$TMP/curl"
+printf '%s\n' "\$HOME" >> "$TMP/curl.home"
 STUB
 cat > "$TMP/bin/outbox" <<STUB
 #!/bin/sh
@@ -58,11 +62,12 @@ run() {
     local tool=$1 command=$2 marks=${3:-$TMP/marks} reason=${4:-[Code from External] fetches a package}
     jq -n --arg t "$tool" --arg c "$command" --arg r "$reason" --arg d "${GDESC:-}" \
         '{tool_name:$t,tool_input:({command:$c}+(if $d == "" then {} else {description:$d} end)),session_id:"S1",cwd:"/w",reason:$r}' > "$TMP/payload.json"
-    : > "$TMP/argv"; : > "$TMP/curl"; : > "$TMP/outbox"; rm -f "$TMP/stdin"
+    : > "$TMP/argv"; : > "$TMP/curl"; : > "$TMP/curl.home"; : > "$TMP/outbox"; rm -f "$TMP/stdin"
     for f in "$TMP"/bridge/consoles/*.md; do : > "$f"; done
     printf 'claude\0-n\0%s\0' "$SESSION_N_NAME" > "$TMP/cmdline"
     OUT=$(env -u HIMMEL_CONSOLE_NAME -u CLAUDE_PID ${CHIEF_ENV:+HIMMEL_CONSOLE_NAME=$CHIEF_ENV} \
         ${SESSION_N_NAME:+CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE=$TMP/cmdline} \
+        HOME="$TMP/home" HIMMEL_CONFIG_DIR="$TMP/home/.himmel" TELEGRAM_ACCESS_PATH="$TMP/home/access.json" CLAUDE_CONFIG_DIR="$TMP/home/.claude" \
         PATH="$TMP/bin:$PATH" AFK_GRANT_DIR="$marks" BRIDGE_ROOT="$TMP/bridge" AFK_SUDO_CONFIG="$TMP/afk-sudo.json" \
         TELEGRAM_ENV="$TMP/bridge.env" AFK_SUDO_POLL_S=0.2 AFK_SUDO_WATCH_MARGIN_S="$MARGIN" \
         MERGE_BLOCK_ALERT_CMD="$TMP/bin/outbox" \
@@ -95,6 +100,7 @@ check "root gets the exact command bytes on stdin" "$(printf '%s' "$CMD" | sha25
 quiet "a pending grant"
 check "a pending grant: one bridge send" "1" "$(printf '%s\n' "$SENT" | grep -c 'chat_id=4242')"
 has "a pending grant: the card goes to the helper's operator chat" "chat_id=4242" "$SENT"
+check "RED HIMMEL-12009: a pending grant: the hook and its waiter run with a temp HOME, never the real one" "$TMP/home" "$(sort -u "$TMP/curl.home")"
 has "RED HIMMEL-10735: a pending grant: the card's line 1 is the exact reply" "text=AFK grant abcdefgh: approve abcdefgh <nonce> <code> → run once · deny abcdefgh <nonce> → refuse" "$SENT"
 has "a pending grant: the card names the session and chief" "session S1 · chief chief-A" "$SENT"
 has "RED HIMMEL-10735: a pending grant: the card shows the command, marked unverified" "Command (unverified): \$ $CMD" "$SENT"
@@ -227,6 +233,27 @@ run Bash "TOKEN=SECRET_VALUE env OTHER=SECRET_VALUE curl https://h/x"
 lacks "RED HIMMEL-10845: an assignment never reaches the line" "SECRET_VALUE" "$BOX"
 has "RED HIMMEL-10845: assignments are skipped to the program" "had \`env curl\`" "$BOX"
 has "RED HIMMEL-10845: a refused request: the chief's bridge inbox gets the same line" "[afk-grant-refused] AFK grant refused" "$(inbox chief-A)"
+run Bash "cd x && npx vitest run"
+has "RED HIMMEL-12009: a cd <dir> && prefix is skipped to the program" "had \`npx vitest\` refused" "$BOX"
+# shellcheck disable=SC2016 # literal loop text, nothing to expand
+run Bash 'for f in a b; do npx vitest "$f"; done'
+has "RED HIMMEL-12009: a for loop names the loop body's program" "had \`npx vitest\` refused" "$BOX"
+lacks "RED HIMMEL-12009: a for loop is never named for" "had \`for" "$BOX"
+run Bash 'while true; do npx vitest run; done'
+has "RED HIMMEL-12009: a while loop names the loop body's program" "had \`npx vitest\` refused" "$BOX"
+run Bash "FOO=1 npx vitest run"
+has "RED HIMMEL-12009: an env-assignment prefix is skipped to the program" "had \`npx vitest\` refused" "$BOX"
+run Bash "cd x && FOO=1 npx vitest run"
+has "RED HIMMEL-12009: a cd prefix then an assignment names the program" "had \`npx vitest\` refused" "$BOX"
+run Bash "npx vitest run"
+has "control HIMMEL-12009: a plain npx command still names npx" "had \`npx vitest\` refused" "$BOX"
+run Bash "curl https://h/x"
+has "control HIMMEL-12009: a keyword-free command is unchanged" "had \`curl\` refused" "$BOX"
+run Bash "for"
+has "RED HIMMEL-12009: a command that is only a keyword names no program" "had \`unknown\` refused" "$BOX"
+run Bash "for f in SECRET_VALUE"
+has "RED HIMMEL-12009: a loop header with no body names no program" "had \`unknown\` refused" "$BOX"
+lacks "RED HIMMEL-12009: a loop header never reaches the line" "SECRET_VALUE" "$BOX"
 
 printf 'result=notice-failed id=abcdefgh\n' > "$TMP/reply"
 run Bash "$CMD"
@@ -439,6 +466,8 @@ run Bash "$CMD"
 t1=$(date +%s)
 quiet "a slow bridge"
 if [ $((t1 - t0)) -lt 3 ]; then echo "PASS a slow bridge send does not delay the hook"; else echo "FAIL a slow bridge send delays the hook ($((t1 - t0)) s)"; FAILED=1; fi
+
+check "RED HIMMEL-12009: the live bridge outbox gained no line during the suite" "$LIVE_BEFORE" "$(live_count)"
 
 [ "$FAILED" -eq 0 ] && echo "ALL PASS" || echo "SOME FAILED"
 exit "$FAILED"

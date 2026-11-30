@@ -81,9 +81,21 @@ current_chief() {
     printf '%s' "$c"
 }
 command_head() {
-    local w h='' n=0 words=()
+    local w h='' n=0 i=0 skip='' words=()
     read -r -a words <<<"${1#"${1%%[![:space:]]*}"}"
-    for w in ${words[@]+"${words[@]}"}; do
+    while [ "$i" -lt "${#words[@]}" ]; do
+        w=${words[$i]}; i=$((i + 1))
+        if [ -n "$skip" ]; then
+            case "$w" in do | then) skip='' ;; esac
+            continue
+        fi
+        if [ -z "$h" ]; then
+            case "$w" in
+                for | select | while | until | if | elif) skip=1; continue ;;
+                do | then | else | '{' | '!' | time) continue ;;
+                cd) if [ "${words[$((i + 1))]:-}" = '&&' ]; then i=$((i + 2)); continue; fi ;;
+            esac
+        fi
         case "$w" in *=*) continue ;; esac
         case "$w" in *[\"\'\`\$\(\)\;\&\|\<\>]*) break ;; esac
         [ -z "$h" ] || case "$w" in -*) break ;; esac
