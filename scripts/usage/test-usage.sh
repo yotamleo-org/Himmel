@@ -1158,7 +1158,7 @@ done
 { echo '{"type":"custom-title","customTitle":"HIMMEL-9947-N7-ph"}'
   n=0
   while IFS=$'\t' read -r tn ti; do
-    n=$((n + 1)); arow $CPH "2026-11-04T10:00:$(printf '%02d' $n).000Z" "p$n" $OP 10 1 100 0 0 "$tn" "$ti" | jq -c --arg id "toolu_ph$n" '.message.content[0].id = $id'
+    n=$((n + 1)); arow $CPH "2026-11-04T10:00:$(printf '%02d' $n).000Z" "p$n" $OP 10 $n 100 0 0 "$tn" "$ti" | jq -c --arg id "toolu_ph$n" '.message.content[0].id = $id'
   done <<'PH'
 Bash	{"command":"gh pr checks 12"}
 Bash	{"command":"jira create --type Task"}
@@ -1174,7 +1174,7 @@ Agent	{"prompt":"x"}
 Bash	{"command":"git push"}
 Bash	{"command":"ls"}
 PH
-  arow $CPH 2026-11-04T10:00:30.000Z p99 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CPH.jsonl"
+  arow $CPH 2026-11-04T10:00:30.000Z p99 $OP 10 14 100 0 0; } > "$CL/projects/slug/$CPH.jsonl"
 { echo '{"type":"custom-title","customTitle":"HIMMEL-9948-N8-sy"}'
   arow $CSY 2026-11-04T10:00:00.000Z y1 $OP 10 1 100 0 0
   arow $CSY 2026-11-04T10:00:01.000Z y2 '<synthetic>' 0 0 0 0 0
@@ -1186,7 +1186,7 @@ cl_before="$(find "$CL/projects" -printf '%p %y %s %T@\n' | sort | cksum)"
 rc=0; m1run "$CL/store" "$CL/projects" || rc=$?
 check "classes: the run on the input root exits 0" "0" "$rc"
 check "input root: nothing under the input root was created, changed or removed" "$cl_before" "$(find "$CL/projects" -printf '%p %y %s %T@\n' | sort | cksum)"
-check "input root: every row and state the run wrote is under the store" "yes" \
+check "input root: the rows and the states the run wrote are in the store" "yes" \
   "$([ -s "$CL/store/records.jsonl" ] && [ -d "$CL/store/phase-cost-state" ] && echo yes || echo no)"
 check "classes: a judge-ro subagent is the judge phase, counted" "judge/judge/counted/1" "$(m1cls "$CL/store" agent-jr)"
 check "classes: a judge subagent is the judge phase, counted" "judge/judge/counted/1" "$(m1cls "$CL/store" agent-jd)"
@@ -1196,9 +1196,9 @@ check "compaction: the call after a compact summary is in the compaction phase" 
 check "ai-title: a session with only an ai title takes its class from it (worker, not other)" "worker/boot/derived/1" "$(m1cls "$CL/store" $CAI)"
 check "ai-title: a custom title wins over the ai title" "chief/chief-turns/counted/1" "$(m1cls "$CL/store" $CAC)"
 check "ai-title: a session with no title at all is class other" "other/boot/derived/1" "$(m1cls "$CL/store" $CNO)"
-check "phase words: each tool's phase word is taken by the next call (14 phases, one call each)" \
-  "agent,boot,build,ci,comms,retrieval,review,ship,skill,tests,ticket-filing,ticket-read,tool-load,vm" \
-  "$(m1rows "$CL/store" | jq -rs --arg s $CPH '[.[] | select(.session == $s and .calls == 1) | .phase] | sort | join(",")')"
+check "phase words: each tool's phase word is taken by the next call (phase:index of that call, 14 calls)" \
+  "agent:12,boot:1,build:14,ci:2,comms:6,retrieval:7,review:9,ship:13,skill:10,tests:5,ticket-filing:3,ticket-read:4,tool-load:11,vm:8" \
+  "$(m1rows "$CL/store" | jq -rs --arg s $CPH '[.[] | select(.session == $s and .calls == 1) | "\(.phase):\(.out)"] | sort | join(",")')"
 check "synthetic filter: a zero and a nonzero synthetic message are no call (one call, one row)" "worker/boot/derived/1" "$(m1cls "$CL/store" $CSY)"
 check "synthetic filter: the model that ran is the last real model, never <synthetic>" "claude-opus-5-5" \
   "$(jq -r --arg s $CSY 'select(.kind == "route-call" and .session == $s and .call == "session") | .effective_model' "$CL/store/records.jsonl")"

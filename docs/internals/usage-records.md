@@ -109,10 +109,10 @@ default `$HOME/.claude/projects`), and prices each call at list price, so every 
 the page is a list-price equivalent: not an invoice, not cash, and not all-provider spend.
 Native Codex and other provider stores are not collected: the default root is the Claude
 projects directory only, and a `gpt-*` call counts only where it sits in a Claude transcript.
-Two more things are not read, by design: a transcript deeper than
+One more thing is not read, by design: a transcript deeper than
 `<slug>/<session>/subagents/` (the workflow agents under `subagents/workflows/`; on the first
-station 85 files, 0.06 % of the bytes), and a model with no price row (an older model counts
-toward `calls` and tokens, with `mark` `unpriced` and no dollars; no rate is guessed).
+station 85 files, 0.06 % of the bytes). And a model with no price row is not priced: an older
+model counts toward `calls` and tokens, with `mark` `unpriced` and no dollars; no rate is guessed.
 The writer only reads its `--projects` root: every file it writes is under `--store`
 (and its scratch directory), so a full-root run can point `--projects` at the live
 directory. A call that is repeated with different usage counts once, at its final usage, on
@@ -156,8 +156,8 @@ runs in windows rather than all at once.
 - **An unreadable transcript** (a half-written line in the middle of a file, which a
   crashed session leaves for good) does not stop the run. `usage-attribution.sh` still prints
   the table for every readable transcript and exits 2, naming the skipped one. The window
-  goes on: the sessions with such a transcript are left out of their ticket totals (a ticket
-  that only has such a session gets no record, never a guessed one), their phase-cost rows
+  goes on: the unreadable transcript is left out of its session's ticket totals (a ticket
+  whose only transcript is unreadable gets no record, never a guessed one), the phase-cost rows
   are kept (the Node pass skips only the bad line), the run says
   `N session(s) with an unreadable transcript in window <day>`, and the checkpoint lists
   them in `unreadable` with the count in `unreadable_files`. A session whose transcript is
