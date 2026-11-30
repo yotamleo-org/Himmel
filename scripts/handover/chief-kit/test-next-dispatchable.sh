@@ -6201,6 +6201,7 @@ dn10="$(HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPA
     bash "$SUT" --resume-only --top 40 --doc "$DNC/b/chief.md" --workers-from "$DNC/b/fleet.json" --workers-dir "$DNC/st/workers" 2>/dev/null)"
 check "11235 DN10: the 21 rows print 20 delivered lines" "20" "$(printf '%s\n' "$dn10" | grep -c "^# pool-done-candidate .* delivered:")"
 check "11235 DN10: the 21st lists as a RESUME row" "1" "$(printf '%s\n' "$dn10" | grep -c "^RESUME${TAB}")"
+check "11235 DN10: the 21st key is the one the cap skipped" "0" "$(printf '%s\n' "$dn10" | grep -c "^# pool-done-candidate $KP-9721 ")"
 check "11235 DN10: one note line says the check was capped at 20 rows" "1" "$(printf '%s\n' "$dn10" | grep -c "^# note delivered check capped at 20 rows\$")"
 check "11235: delivered_elsewhere has one definition and one call site" "2" "$(grep -c "delivered_elsewhere(" "$SUT")"
 dn_commit "$DA/git" "fix(x): [$KP-9811] the slice (#7030)" "" docs/k11.md

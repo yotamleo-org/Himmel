@@ -187,7 +187,7 @@ template_version: 3
 >    contains `>`; write `→` or `to`. The LIVE bullet moves the
 >    ticket to In Progress and the PR open to In Review, by script
 >    (worker-preface.md); do not transition it by hand. Before any build step
->    run `gh pr list --state merged --base main --search "<KEY> in:title"`: a
+>    run `gh pr list --state merged --base main --limit 100 --search "<KEY> in:title"`: a
 >    merged PR that names this key and is not listed under Already merged is a
 >    `FINDING` to the chief, not a build.
 > 2. <the deliverables, one numbered item each, named by path>

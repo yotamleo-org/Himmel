@@ -317,6 +317,11 @@ class ChangedElsewhere(unittest.TestCase):
         self.repo.git('revert', '--no-edit', second)
         self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], 'HIMMEL-5'), [])
 
+    def test_ce8f_the_revert_of_a_merge_commit_reverts_its_target(self):
+        a = self.later('fix: [OTHER-1] a (#8)', 'docs/a.md')
+        self.repo.commit('Revert "fix: [OTHER-1] a (#8)" (#9)\n\nThis reverts commit %s, reversing\nchanges made to %s.' % (a, self.squash), ['docs/a.md'])
+        self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], 'HIMMEL-5'), [])
+
     def test_ce8d_a_quoted_revert_line_reverts_nothing(self):
         a = self.later('fix: [OTHER-1] a (#8)', 'docs/a.md')
         self.repo.commit('chore: note (#9)\n\nSee the line "This reverts commit %s." in the log.' % a, ['docs/b.md'])
