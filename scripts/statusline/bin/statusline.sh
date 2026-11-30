@@ -555,15 +555,18 @@ format_usd() {
 get_model_savings_rate() {
     local model_id="${1:-claude-sonnet}"
     local input_price cache_read_price cache_write_price
-    # Rates per 1M tokens. Cache convention: read = 0.1x input, write = 2x
-    # input (1h TTL; 5m write = 1.25x). Cache rows derived from the standard
-    # prompt-caching multipliers. Case ORDER matters: higher-priced /
-    # more-specific globs must precede gpt/default so they win.
+    # Rates per 1M tokens; the 5.x rows match scripts/lanes/lib/model-prices.tsv.
+    # Write = 2x input (1h TTL; 5m = 1.25x); read = 0.1x input except Fable
+    # (0.025x), Opus 5.5 and Sonnet 5.5 (0.05x). Case ORDER matters: a versioned
+    # row precedes its family glob, and specific globs precede gpt/default.
     model_rate_known=1
     case "$model_id" in
-        claude-fable*)  input_price=10.00; cache_read_price=1.00;  cache_write_price=20.00 ;; # 1h; 5m=12.50
+        claude-fable-5-2*)  input_price=8.00;  cache_read_price=0.20;  cache_write_price=16.00 ;;
+        claude-fable*)  input_price=10.00; cache_read_price=0.25;  cache_write_price=20.00 ;; # 1h; 5m=12.50
         claude-mythos*) input_price=10.00; cache_read_price=1.00;  cache_write_price=20.00 ;; # 1h; 5m=12.50
+        claude-opus-5-5*)   input_price=4.00;  cache_read_price=0.20;  cache_write_price=8.00  ;;
         claude-opus*)   input_price=5.00;  cache_read_price=0.50;  cache_write_price=10.00 ;; # 1h; 5m=6.25
+        claude-sonnet-5-5*) input_price=2.00;  cache_read_price=0.10;  cache_write_price=4.00  ;;
         claude-haiku*)  input_price=1.00;  cache_read_price=0.10;  cache_write_price=2.00  ;; # 1h; 5m=1.25
         claude-sonnet*) input_price=3.00;  cache_read_price=0.30;  cache_write_price=6.00  ;; # 1h; 5m=3.75
         gpt-5*)         input_price=5.00;  cache_read_price=0.50;  cache_write_price=5.00  ;; # gpt-5.5 standard tier: no write premium, write_overhead 0
