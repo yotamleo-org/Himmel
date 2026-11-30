@@ -19,23 +19,18 @@
 # (`agent-model-escalation: …`, exit 0) so the override is auditable; the reason
 # also stays in the dispatch prompt.
 #
-# SONNET DEFAULT (a deny): a general-purpose, untyped or named-helper dispatch (the types listed in
+# SONNET DEFAULT (a deny): a general-purpose or untyped dispatch (the types listed in
 # default_sonnet_agent_types) whose `model` matches warn_model_patterns (today: Opus)
 # is denied and steered to model: sonnet unless the prompt has a usable `TIER:` or
-# `ESCALATION:` line. Every named helper that defaults to Sonnet or Haiku is listed too;
-# an unlisted type (Explore, Plan) keeps the warn below.
+# `ESCALATION:` line.
 #
-# TIER WARN (never a deny): any other non-judge dispatch (an unlisted typed helper such as Explore, whose frontmatter a call's `model` overrides) whose
+# TIER WARN (never a deny): any other non-judge dispatch whose
 # `model` matches warn_model_patterns in the policy file (today: Opus) and whose
 # prompt has no `TIER: <reason>` line (same reason-quality test as ESCALATION)
 # gets one additionalContext line naming the cheaper tier per helper kind
 # (chief Opus general-purpose helpers rose from $14 to $41-eq/day). Exit 0, no
 # permissionDecision. It fires for any session, not only a chief: the payload
 # carries no role, and a worker's Opus helper is the same spend.
-#
-# OPUS HIGH (a deny): a non-judge dispatch whose `model` matches warn_model_patterns
-# (today: Opus) at effort high, xhigh or max and with no usable `EFFORT:` or `ESCALATION:` line is
-# denied and steered to effort medium, whatever the named agent's own frontmatter effort says.
 #
 # EFFORT WARN (never a deny): any Agent dispatch whose `effort` is
 # high, xhigh or max and whose prompt has no `EFFORT: <reason>` line (same
