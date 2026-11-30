@@ -793,7 +793,7 @@ _cfp_receipt_publish() {
         handed_provider: h.handed_provider, asked: h.asked, passed: pick("passed"), reported: pick("reported"),
         usage: pick("usage"), lane_job_id: e.CFP_R_JOB || null, rc: Number(e.CFP_R_RC) }));' 2>/dev/null)" || _rp_rec=""
     [ -n "$_rp_rec" ] || return 0
-    printf '%s' "$_rp_rec" | _cfp_receipt_put "$_cfp_rcpt_dir/$1.json" || true  # swallow-ok: the line is printed; a record never changes the review or the exit code
+    printf '%s' "$_rp_rec" | _cfp_receipt_put "$_cfp_rcpt_dir/$1.json"
 }
 
 _cfp_receipt_tool_version() {
@@ -816,7 +816,7 @@ _cfp_receipt_launch_done() {
       const l = JSON.parse(fs.readFileSync(e.CFP_R_LAUNCH, "utf8"));
       process.stdout.write(JSON.stringify({ v: l.v, tool_version: l.tool_version, tool_version_source: l.tool_version_source,
         passed: l.passed, spawned: JSON.parse(e.CFP_R_SPAWNED), reported: JSON.parse(e.CFP_R_REPORTED),
-        usage: JSON.parse(e.CFP_R_USAGE) }));' 2>/dev/null | _cfp_receipt_put "$_cfp_rcpt_dir/$1.launch.json" || true  # swallow-ok: the line is printed; a record never changes the review or the exit code
+        usage: JSON.parse(e.CFP_R_USAGE) }));' 2>/dev/null | _cfp_receipt_put "$_cfp_rcpt_dir/$1.launch.json"
 }
 
 _cfp_receipt_claude_parse() {
