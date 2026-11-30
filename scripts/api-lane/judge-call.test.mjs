@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'judge-call.sh');
 const T = mkdtempSync(join(tmpdir(), 'judge-call-'));
-mkdirSync(join(userInfo().homedir, 'himmel_tmp'), { recursive: true });
+mkdirSync(join(userInfo().homedir, 'himmel_tmp'), { recursive: true, mode: 0o700 });
 const DISK = mkdtempSync(join(userInfo().homedir, 'himmel_tmp', 'judge-call-test-'));
 const SCRATCH = join(DISK, `claude-${process.getuid()}`);
 const made = [];

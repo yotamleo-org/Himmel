@@ -522,7 +522,7 @@ fi
 chmod 755 "$DK/session.free/locked"
 DJ="$DK/claude-$(id -u)"; mkdir -p "$DJ/j9701" "$DJ/j9702" "$DJ/j9703"
 : > "$DJ/j9701/f"; printf '%s\n' "999999 5" > "$DJ/j9701/.holder"
-: > "$DJ/j9702/f"; sleep 300 & JH_D=$!; D_PIDS="$D_PIDS $JH_D"; printf '%s\n' "$JH_D $(pstart "$JH_D")" > "$DJ/j9702/.holder"
+: > "$DJ/j9702/f"; sleep 300 & JH_D=$!; D_PIDS="$D_PIDS $JH_D"; [ "$(pstart "$JH_D")" -gt 0 ] 2>/dev/null || { echo "FATAL: the live holder has no start time"; exit 1; }; printf '%s\n' "$JH_D $(pstart "$JH_D")" > "$DJ/j9702/.holder"
 : > "$DJ/j9703/f"; printf '%s\n' "999999 5" > "$DJ/j9703/.holder"
 old "$DJ/j9701" "$DJ/j9702"
 out="$(dreap --apply)"
