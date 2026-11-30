@@ -81,7 +81,7 @@ az_verdicts() {
     local cap="$1" manifest="${doc%.md}.fleet.json" stems="" mf=0 sec rows held items n nolock stem sess sessions load_avg
     if [ -f "$manifest" ]; then
         mf=1
-        jq -e '(.workers // .legs // []) | type == "array"' "$manifest" >/dev/null 2>&1 || mf=2
+        jq -e 'type == "object" and ((.workers // .legs // []) | type == "array")' "$manifest" >/dev/null 2>&1 || mf=2
         stems="$(jq -r '(.workers // .legs // [])[]? | objects | .doc // empty' "$manifest" 2>/dev/null | sed 's|.*/||; s|\.md$||' | grep -v -e '-nextleg-' || :)"  # swallow-ok: an unreadable manifest names no row
     fi
     if grep -q '^== LOCKS' "$cap"; then

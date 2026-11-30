@@ -318,6 +318,10 @@ check "--summary: --lock-only prints the lock line and no other section" "1/0" "
 check "--summary: an unwritable file prints the whole run and warns" "1/1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/no-such-dir/x.txt" 2>&1 | grep -c '^== LOCKS')/$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/no-such-dir/x.txt" 2>&1 | grep -c '^warning: could not write ')"
 printf '{"workers":42}' > "${GDOC%.md}.fleet.json"
 check "--summary: a manifest that cannot be read is not an empty roster" "1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/sum-bad.txt" 2>&1 | grep -c 'manifest unreadable')"
+printf 'null' > "${GDOC%.md}.fleet.json"
+check "--summary: a manifest that is not an object is not an empty roster" "1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/sum-null.txt" 2>&1 | grep -c 'manifest unreadable')"
+printf 'not json' > "${GDOC%.md}.fleet.json"
+check "--summary: a manifest that does not parse is not an empty roster" "1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/sum-bad.txt" 2>&1 | grep -c 'manifest unreadable')"
 rm -f "${GDOC%.md}.fleet.json"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
