@@ -133,7 +133,8 @@ run_hook Bash 'codex --version && echo codex exec'
 CODEX_EXEC_RAW_OK=1 run_hook Bash 'codex exec do it'
 [ "$RC" -eq 0 ] && pass "CODEX_EXEC_RAW_OK=1 bypasses the guard" || fail "bypass env ignored (rc=$RC)"
 
-SD="$(mktemp -d "${TMPDIR:-/tmp}/rogue-codex.XXXXXX")" || exit 1
+. "$SCRIPT_DIR/../lib/himmel-tmp.sh" || exit 1
+SD="$(himmel_tmp_mkdir rogue-codex)" || exit 1
 trap 'rm -f "$ERR"; rm -rf "$SD"' EXIT
 printf '%s\n' '#!/usr/bin/env bash' 'set -e' 'for i in 1 2; do' '  codex exec --sandbox workspace-write "do the thing"' 'done' > "$SD/rogue.sh"
 printf '%s\n' 'FOO=1 codex exec do it' > "$SD/rogue-env.sh"
