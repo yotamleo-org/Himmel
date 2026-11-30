@@ -29,16 +29,9 @@
 # independent of tree size — that bound is the property this ticket cares
 # about.
 #
-# Known limitation (not fixed here): sweeping
-# NARROWS the late-fork window, it does not CLOSE it. Signalling is
-# post-order, so an earlier sweep can already have killed an intermediate
-# parent by the time the next sweep re-snapshots; a child forked after that
-# parent died has reparented (typically to init) and is no longer reachable
-# by walking down from the root at all. Closing this needs freeze-then-reap
-# (SIGSTOP the tree, walk, then SIGTERM+SIGCONT) and a test built on a real
-# nested process tree — a synthetic `ps` table cannot reproduce reparenting.
-# Not a regression: the pre-fix inline version on main had the identical
-# exposure.
+# Freeze, then reap: sweeps only SIGSTOP (parent first, so it forks nothing
+# more); then TERM newest-found first and CONT. Not covered: a child a TERM
+# handler forks after the CONT.
 #
 # Bash 3.2 safe: no associative arrays, visited-set membership is a plain
 # space-delimited string tested with a `case` glob.
@@ -99,28 +92,38 @@ _kill_tree_seen() {
   esac
 }
 
-# Walks the given sweep's snapshot in-process (post-order: descendants
-# signalled before their parent). $1=pid $2=depth $3=snapshot.
-_kill_tree_walk() {
+_kill_tree_frozen=""
+_kill_tree_reversed=""
+
+# Pre-order SIGSTOP walk of one snapshot. $1=pid $2=depth $3=snapshot.
+_kill_tree_freeze() {
   local pid="$1" depth="$2" snapshot="$3"
   local cpid ppid
+  case " $_kill_tree_frozen " in
+    *" $pid "*) ;;
+    *)
+      if [ "$pid" != "$$" ]; then
+        kill -STOP "$pid" 2>/dev/null || true
+        _kill_tree_frozen="$_kill_tree_frozen $pid"
+      fi
+      ;;
+  esac
   if [ "$depth" -lt "$KILL_TREE_MAX_DEPTH" ]; then
     while IFS=' ' read -r cpid ppid; do
       [ -n "$cpid" ] || continue
       [ "$ppid" = "$pid" ] || continue
       _kill_tree_seen "$cpid" && continue
       _kill_tree_visited="$_kill_tree_visited $cpid"
-      _kill_tree_walk "$cpid" "$((depth + 1))" "$snapshot"
+      _kill_tree_freeze "$cpid" "$((depth + 1))" "$snapshot"
     done <<< "$snapshot"
   fi
-  kill -TERM "$pid" 2>/dev/null || true
 }
 
 # Terminates the process tree rooted at $1, over KILL_TREE_SWEEPS sweeps.
 # Refuses an implausible root (empty, non-numeric, or <= 1) without
 # consulting `ps` at all — never walk from pid 0 or init. Always returns 0.
 kill_tree() {
-  local root="$1" snapshot sweep ps_status
+  local root="$1" snapshot sweep ps_status pid
   case "$root" in
     ''|*[!0-9]*) return 0 ;;
   esac
@@ -135,6 +138,7 @@ kill_tree() {
   KILL_TREE_MAX_DEPTH="$(_kill_tree_validate_uint "KILL_TREE_MAX_DEPTH" "$KILL_TREE_MAX_DEPTH" 4096 32 0)"
   KILL_TREE_SWEEPS="$(_kill_tree_validate_uint "KILL_TREE_SWEEPS" "$KILL_TREE_SWEEPS" 16 2 1)"
 
+  _kill_tree_frozen=""
   sweep=0
   while [ "$sweep" -lt "$KILL_TREE_SWEEPS" ]; do
     snapshot="$(ps -eo pid=,ppid= 2>/dev/null)"
@@ -150,8 +154,19 @@ kill_tree() {
       echo "kill-tree.sh: ps snapshot failed for root pid $root, descendants may survive" >&2
     fi
     _kill_tree_visited="$root"
-    _kill_tree_walk "$root" 0 "$snapshot"
+    _kill_tree_freeze "$root" 0 "$snapshot"
     sweep=$((sweep + 1))
   done
+
+  for pid in $_kill_tree_frozen; do
+    _kill_tree_reversed="$pid $_kill_tree_reversed"
+  done
+  for pid in $_kill_tree_reversed; do
+    kill -TERM "$pid" 2>/dev/null || true
+  done
+  for pid in $_kill_tree_reversed; do
+    kill -CONT "$pid" 2>/dev/null || true
+  done
+  _kill_tree_reversed=""
   return 0
 }
