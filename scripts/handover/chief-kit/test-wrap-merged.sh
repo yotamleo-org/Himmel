@@ -120,8 +120,8 @@ run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "2: rc 0" "$rc" 0
 contains "2: gh asked about PR 777" "$calls" "pr view 777"
 contains "2: close called with --fleet and the worker doc" "$calls" "close --fleet $MANIFEST $WORKER"
-contains "2: primary fetched origin main" "$calls" "git -C $WM_PRIMARY fetch origin main"
-contains "2: primary fast-forwarded to the tracking ref" "$calls" "git -C $WM_PRIMARY merge --ff-only origin/main"
+contains "2: primary fetched origin main into its tracking ref" "$calls" "git -C $WM_PRIMARY fetch origin +refs/heads/main:refs/remotes/origin/main"
+contains "2: primary fast-forwarded to the tracking ref" "$calls" "git -C $WM_PRIMARY merge --ff-only refs/remotes/origin/main"
 lacks "2: never a pull (it reads FETCH_HEAD)" "$calls" " pull"
 contains "2: board re-rendered with --changed" "$calls" "board --doc $CHIEF --changed"
 check "2: close, fetch, merge and board each ran exactly once" "$(grep -c -e '^close ' -e '^git ' -e '^board ' "$WM_CALLS")" 4
@@ -638,6 +638,7 @@ chmod +x "$RACE/shim/git"
 pull_out="$(GIT_EXEC_PATH="$RACE/shim" "$REALGIT" -C "$RACE/p2" pull --ff-only 2>&1)"; pull_rc=$?
 check "30 control: the injected race makes a plain pull fail" "$pull_rc" 128
 contains "30 control: with the multiple-branches error" "$pull_out" "multiple branches"
+check "30 fixture: the primary starts behind origin" "$([ "$(git -C "$RACE/p" rev-parse HEAD)" != "$RACE_TIP" ] && echo behind)" "behind"
 fixture
 GIT_EXEC_PATH="$RACE/shim" WM_GIT="$REALGIT" WM_PRIMARY="$RACE/p" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "30: a wrap whose pull step overlaps another fetch: rc 0" "$rc" 0
