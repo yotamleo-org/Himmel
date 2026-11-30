@@ -47,7 +47,7 @@ lint_batch() {
     local dir="$1" out="$2"; shift 2
     ( cd "$dir" && git init -q . && git add -A && pre-commit run shellcheck --color never --files "$@" ) >"$out" 2>&1
     grep -Eq '^shellcheck\.+Passed' "$out" ||
-        { grep -Eq '^shellcheck\.+Failed' "$out" && grep -q 'exit code: 1' "$out" && grep -Eq '^In .* line [0-9]+:' "$out"; }
+        { grep -Eq '^shellcheck\.+Failed' "$out" && grep -qx -- '- exit code: 1' "$out" && grep -Eq '^In .* line [0-9]+:' "$out"; }
 }
 
 copy_into() {
@@ -90,7 +90,7 @@ if ! grep -q 'branch=from-subshell' "$R3/$SUBJECT"; then
     fail "row 3: the control insertion did not apply" /dev/null
 elif ! lint_batch "$R3" "$FIX/row3.out" "$SUBJECT" "$LIBRARY"; then
     fail "row 3: the hook did not run over the batch" "$FIX/row3.out"
-elif grep -A2 -F "if [ -z \"\$branch\" ]" "$FIX/row3.out" | grep -q 'SC2031'; then
+elif awk -v RS= 'index($0, "if [ -z \"$branch\" ]") && /SC2031/ { found = 1 } END { exit !found }' "$FIX/row3.out"; then
     pass
 else
     fail "row 3: a real subshell assignment then a read must still report SC2031 at the read" "$FIX/row3.out"
