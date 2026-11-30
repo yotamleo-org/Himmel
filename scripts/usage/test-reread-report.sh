@@ -62,7 +62,7 @@ chmod 000 "$PROJ/locked" || exit 1
 
 rep() { bash "$REPORT" --projects "$PROJ" "$@"; }
 
-J="$(rep --day 2026-11-04 --json)"
+J="$(rep --day 2026-11-04 --json)" || exit 1
 cell() { printf '%s' "$J" | jq -r --arg s "$1" --arg h "$2" ".rows[] | select(.session == \$s and .hour == \$h) | $3"; }
 
 check "the report script exists and prints JSON" "2026-11-04" "$(printf '%s' "$J" | jq -r '.day')"
@@ -86,19 +86,23 @@ check "rows run biggest cache-read first" "$W" "$(printf '%s' "$J" | jq -r '.row
 check "by_role names the worker share of the day" "88.2" "$(printf '%s' "$J" | jq -r '.by_role[] | select(.role == "worker") | .share')"
 check "by_role names the chief share of the day" "10.6" "$(printf '%s' "$J" | jq -r '.by_role[] | select(.role == "chief") | .share')"
 
-ALL="$(rep --json)"
+ALL="$(rep --json)" || exit 1
 check "no --day reads every day" "2026-11-05 10" "$(printf '%s' "$ALL" | jq -r '.rows[] | select(.cache_read == 7000) | .hour')"
 
-TXT="$(rep --day 2026-11-04)"
+TXT="$(rep --day 2026-11-04)" || exit 1
 check "the text table names the worker hour row" "1" "$(printf '%s\n' "$TXT" | grep -c "$(printf '%s' "$W" | cut -c1-8).*2026-11-04 10.*worker")"
 check "the text report names the top source line" "1" "$(printf '%s\n' "$TXT" | grep -c '^top sources')"
+check "the top sources are the worker, the chief and the untitled session" "$W,$C,$U" "$(printf '%s' "$J" | jq -r '[.top_sources[].session] | join(",")')"
+check "the top sources carry their cache-read totals" "7500,900,100" "$(printf '%s' "$J" | jq -r '[.top_sources[].cache_read] | join(",")')"
 
 check "an unknown flag is refused" "2" "$(rep --nope >/dev/null 2>&1 && echo 0 || echo $?)"
 check "a bad day is refused" "2" "$(rep --day tomorrow >/dev/null 2>&1 && echo 0 || echo $?)"
+check "an impossible calendar date is refused" "2" "$(rep --day 2026-02-31 >/dev/null 2>&1 && echo 0 || echo $?)"
+check "a leap day is accepted" "0" "$(rep --day 2028-02-29 >/dev/null 2>&1 && echo 0 || echo $?)"
 
 chmod 700 "$PROJ/locked"
 BEFORE="$(cd "$PROJ" && find . -type f -exec cksum {} + | sort)"
-rep --day 2026-11-04 --json >/dev/null
+rep --day 2026-11-04 --json >/dev/null || exit 1
 check "transcripts are unchanged by a run" "$BEFORE" "$(cd "$PROJ" && find . -type f -exec cksum {} + | sort)"
 
 if [ "$FAIL" -ne 0 ]; then echo "FAILED" >&2; exit 1; fi

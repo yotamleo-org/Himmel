@@ -11,8 +11,9 @@
 # divided by the turns) and the session's role. A session's subagent turns are
 # folded into its row. Days and hours are local time (TZ is honoured).
 #
-# A session with no title has role unknown. A line that does not parse, a usage block the shared reader refuses and a turn
-# with no usable timestamp are skipped and counted in totals.skipped_malformed.
+# A session with no title has role unknown. A turn or title line that does not
+# parse, a usage block the shared reader refuses and a turn with no usable
+# timestamp are skipped and counted in totals.skipped_malformed.
 #
 # Exit: 0 printed, 2 a bad argument.
 # Platform guard: bash 3.2-safe wrapper + node.
@@ -65,7 +66,12 @@ const hourOf = (ts) => {
   if (Number.isNaN(d.getTime())) return null;
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}`;
 };
-const dayStartMs = day ? new Date(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)).getTime() : 0;
+const dayStart = day ? new Date(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)) : null;
+if (dayStart && (dayStart.getFullYear() !== +day.slice(0, 4) || dayStart.getMonth() !== +day.slice(5, 7) - 1 || dayStart.getDate() !== +day.slice(8, 10))) {
+  process.stderr.write(`reread-report: --day is not a calendar date: ${day}\n`);
+  process.exit(2);
+}
+const dayStartMs = dayStart ? dayStart.getTime() : 0;
 
 const files = [];
 let unreadable = 0;
