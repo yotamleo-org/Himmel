@@ -151,11 +151,11 @@ out=$(under claude CLAUDECODE=1 -- --ids --range main...bigfeature); rc=$?
 eq "a 5002-file range with --ids: exit 0" "$rc" 0
 has "a 5002-file range with --ids prints the real rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
 mkdir -p "$work/noawk"
-printf '#!/bin/sh\ncat >/dev/null\nexit 1\n' > "$work/noawk/awk"
+printf '#!/bin/sh\nfor a in "$@"; do case "$a" in *past*) cat >/dev/null; exit 1 ;; esac; done\nexec "%s" "$@"\n' "$(command -v awk)" > "$work/noawk/awk"
 chmod +x "$work/noawk/awk"
 out=$(under claude CLAUDECODE=1 PATH="$work/noawk:$PATH" -- "${range[@]}"); rc=$?
-eq "a failed row selection: exit 1" "$rc" 1
-has "a failed row selection is not read, never none" "$out" "CEILINGS: not read ("
+eq "a selector that fails (the ledger read still works): exit 1" "$rc" 1
+eq "a selector that fails is not read, never none" "$out" "CEILINGS: not read (cannot select the open rows)"
 
 out=$(under claude CLAUDECODE=1 ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_MODEL=gpt-6.1-sol -- "${range[@]}")
 has "claudex env is withheld" "$out" "CEILINGS: withheld (non-Claude session:"

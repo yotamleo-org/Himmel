@@ -16,7 +16,7 @@
 # characters from row <n> on (--from, default 1), then `+<k> more: ... --from <next>`.
 # Exit 0 for rows, none, withheld and a repo with no ledger; exit 1 for any other
 # `not read`, so a caller never takes a failed read for "none". It informs review,
-# never blocks it: every caller prints the header whatever the exit code.
+# never blocks it: every caller reads the header whatever the exit code.
 #
 # Row text shows only in a Claude session (scripts/lib/session-lane.sh
 # session_lane_claude_only), checked before the ledger is read; a Codex build
