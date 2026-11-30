@@ -160,8 +160,11 @@ carry:'
 workers:'
 }
 if [ -n "$summary" ] && [ -z "${AZ_SUMMARY_INNER:-}" ]; then
-    cap="$(mktemp "${TMPDIR:-/tmp}/action-zero-capture.XXXXXX")" || { echo "action-zero: mktemp failed, --summary skipped" >&2; exit 2; }
-    trap 'rm -f "$cap"' EXIT
+    # shellcheck source=../../lib/himmel-tmp.sh
+    . "$HERE/../../lib/himmel-tmp.sh"
+    capdir="$(himmel_tmp_mkdir action-zero)" || { echo "action-zero: no scratch folder, --summary skipped" >&2; exit 2; }
+    cap="$capdir/capture"
+    trap 'rm -rf "$capdir"' EXIT
     AZ_SUMMARY_INNER=1 bash "${BASH_SOURCE[0]}" "${inner[@]}" > "$cap" 2>&1; irc=$?
     if cp "$cap" "$summary" 2>/dev/null; then
         az_verdicts "$cap"
