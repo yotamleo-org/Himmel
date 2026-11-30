@@ -67,11 +67,13 @@ What the rewrites have in common:
 - **A signed-in account or organization change precedes it (first candidate).** A
   session writes the system row "Remote Control disconnected — signed-in claude.ai
   account or organization changed on this machine". Over the 72 hours there are **42 such
-  rows in 42 sessions, all inside the three clusters (6 at A, 20 at B, 16 at C) and none
-  anywhere else**. Of the 35 of those sessions with a later turn, **31 rewrote on their
+  rows in 42 sessions, all inside the three clusters, counting the minute or two before
+  each onset (6 at A, 20 at B, 16 at C; C's start at 00:14, ahead of its 00:15:04 first
+  rewrite) and none anywhere else**. Of the 35 of those sessions with a later turn, **31 rewrote on their
   first turn after the row** (16 within 60 s, 15 later after an idle gap), 3 kept and 1
   was a TTL expiry. 23 of the 50 unexplained main-session rewrites have the row in the 90 s
-  before them; the same test on 20,000 sampled `normal` turns finds it before 22 (0.11 %).
+  before them; the same test on 20,000 sampled `normal` turns finds it before 22 (0.11 %); that
+  baseline is unmatched, since only Remote Control sessions can write the row.
   The row exists only in sessions that had Remote Control on, so the change may have hit
   more sessions than it shows. What changed the account or organization is not shown.
 - **A tool-list change also precedes some (second candidate).** In the cluster-B session
@@ -79,8 +81,10 @@ What the rewrites have in common:
   tools and an `mcp_instructions_delta` removed the `qmd` server at 06:36:32, and the next
   turn (06:36:36) **kept the cache**: it read 703,964 and created 1,138. The account row
   follows at 06:36:40, and the collapse (read 7,341, created 698,941) comes at 06:36:54,
-  after it. So the tool-list delta alone did not break that session's cache; it sits
-  between the account change and the collapse, and may be a consequence of the change.
+  after it. So the tool-list delta alone did not break that session's cache. The delta
+  precedes the account row by 8 s and the collapse follows both; the row is written when
+  the disconnect is noticed, so which change came first is not shown, and the delta may be
+  a consequence of the account change.
   Across the 72 hours, 23 of the 50 main-session rewrites have a tool-list delta in the
   240 s before them, 20 with removed tool names; the base rate of a delta before an
   ordinary turn is 14.9 % (a fixed-seed random sample of 20,000 `normal` turns of main
@@ -100,7 +104,8 @@ What the rewrites have in common:
   longer lags of the clusters.
 
 Conclusion for step 2: three real fleet-wide rewrite spikes in 72 hours, 19.9 M tokens
-in the clusters, **none matched to a `settings.json`, `CLAUDE.md` or memory edit**; the
+in the clusters, **none attributable to a `settings.json`, `CLAUDE.md` or memory edit** (cluster B follows
+the 06:00 memory burst by 5.7 minutes and is confounded with it); the
 best-matched **hypothesis** is a change of the signed-in account or organization on the
 machine, which is the only candidate present at all three onsets (42 rows, none outside
 the clusters) and is followed by a rewrite in 31 of 35 sessions; a tool-list change is
@@ -179,7 +184,7 @@ VM slice.
 
 Per edit kind, one session with a verified warm cache before the edit (a probe turn that
 reads the whole prefix) and the edit and the next turn inside the cache TTL, so an
-edit-induced miss cannot be told from an expired cache by luck; one edit, one turn, read
+expiry is ruled out as the explanation for a miss; one edit, one turn, read
 `cache_read_input_tokens` and `cache_creation_input_tokens` from that turn, and prove the
 session picked the edit up (a transcript event shows the reload, or a fresh marker in
 the edited text reaches the turn with no file-read tool in reach, so the model cannot
