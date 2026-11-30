@@ -1993,7 +1993,7 @@ assert_eq "RED HIMMEL-9945 T6: the Does line stays above the fallback" "1" "$(pr
 
 assert_contains "RED HIMMEL-9945 T8: markup in the reply text arrives escaped" 'asks chief-route.ts to send you: "&lt;b&gt;x&lt;/b&gt; &amp; "q""' "$(gdoes gd8 "$RC operator '<b>x</b> & \"q\"'")"
 
-assert_eq "RED HIMMEL-9945 T10: any other command gets the plain fallback" "Does: runs ls with 2 arguments; no plain reading for it" "$(gdoes gd10 'ls -la /tmp')"
+assert_eq "RED HIMMEL-9945 T10: any other command gets the plain fallback" "Does: runs ls with 2 arguments; no plain reading for it" "$(gdoes gd10 'ls -la /usr')"
 
 cat > "$tmp/t11.py" <<'T11PY'
 import io, sys
