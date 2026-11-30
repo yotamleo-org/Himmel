@@ -666,7 +666,8 @@ done
 
 BR15=t15; export READY_STUB_BRANCH="$BR15"
 CHECKCI="$HERE/../../check-ci.sh"
-RULED_FN=$(sed -n '/^_cr_drift_ruled() {$/,/^# _cbg_note/p' "$CHECKCI" | sed '$d')
+RULED_FN="$(sed -n '/^_cr_drift_ruled() {$/,/^    _cdr_out="[$]{disp#drift:} ([$]src)"$/p' "$CHECKCI")"$'\n}'
+check "15: the lifted function stops at its own last statement" "$(grep -c '^_cbg_note() {' <<< "$RULED_FN")" "0"
 check "15: _cr_drift_ruled was found in check-ci.sh" "$(grep -c '^_cr_drift_ruled() {$' <<< "$RULED_FN")" "1"
 ruled() {
   rc=0
@@ -699,6 +700,7 @@ check "15: the ruling at the first head does not cover the later head -> 1" "$rc
 rc=0; CR_LEDGER="$LEDGER" bash "$LA" amend --branch "$BR15" --head "$DP" --id "cr-drift-$DRD" --set verdict=fixed \
   --reason "promoted to fixed at marker clear" >/dev/null 2>&1 || rc=$?
 check "15: the finding row is promoted to fixed by amend" "$rc" "0"
+check "15: the ledger holds the promoting amend row" "$(grep '"kind":"amend"' "$LEDGER" | grep "\"finding_id\":\"cr-drift-$DRD\"" | grep -c '"verdict":"fixed"')" "1"
 
 drift "$DB" "$DP" "$DRD" --source chief --finding "fixed@$DF"
 check    "15: the same drift at a later head after the promote -> exit 0" "$rc" "0"
