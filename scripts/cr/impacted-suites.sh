@@ -109,7 +109,9 @@
 #   impacted-suites.sh --runner <path>
 #       Print the ONE command CI uses to run a JS/TS suite path,
 #       e.g. `node --test scripts/hooks/foo.test.mjs` or
-#       `cd scripts/jira && npx vitest run src/foo.test.ts`. The map is read
+#       `cd scripts/jira && node_modules/.bin/vitest run src/foo.test.ts`
+#       (the package's own installed binary: no command fetches code at run
+#       time, so the auto-mode classifier has nothing to refuse). The map is read
 #       off .github/workflows/ci.yml, never guessed — a path CI does not run
 #       (or a runner directory this script does not yet know) refuses non-zero
 #       naming the path, rather than defaulting to `bun test` (a
@@ -208,22 +210,22 @@ runner_for() {
             printf 'bun test %q --dots\n' "$path" ;;
         scripts/jira/*.test.ts|scripts/jira/*.test.mjs)
             rel="${path#scripts/jira/}"
-            printf 'cd scripts/jira && npx vitest run %q\n' "$rel" ;;
+            printf 'cd scripts/jira && node_modules/.bin/vitest run %q\n' "$rel" ;;
         plugins/himmel-gh/tests/*.test.mjs)
             rel="${path#plugins/himmel-gh/}"
-            printf 'cd plugins/himmel-gh && npx vitest run %q\n' "$rel" ;;
+            printf 'cd plugins/himmel-gh && node_modules/.bin/vitest run %q\n' "$rel" ;;
         plugins/himmel-jira/tests/*.test.mjs)
             rel="${path#plugins/himmel-jira/}"
-            printf 'cd plugins/himmel-jira && npx vitest run %q\n' "$rel" ;;
+            printf 'cd plugins/himmel-jira && node_modules/.bin/vitest run %q\n' "$rel" ;;
         scripts/bitbucket/*.test.ts)
             rel="${path#scripts/bitbucket/}"
-            printf 'cd scripts/bitbucket && npx vitest run %q\n' "$rel" ;;
+            printf 'cd scripts/bitbucket && node_modules/.bin/vitest run %q\n' "$rel" ;;
         scripts/himmel-run/*.test.ts)
             rel="${path#scripts/himmel-run/}"
-            printf 'cd scripts/himmel-run && npx vitest run %q\n' "$rel" ;;
+            printf 'cd scripts/himmel-run && node_modules/.bin/vitest run %q\n' "$rel" ;;
         scripts/ci-orchestrator/*.test.ts)
             rel="${path#scripts/ci-orchestrator/}"
-            printf 'cd scripts/ci-orchestrator && npx vitest run %q\n' "$rel" ;;
+            printf 'cd scripts/ci-orchestrator && node_modules/.bin/vitest run %q\n' "$rel" ;;
         scripts/luna-vitals/*.test.mjs|scripts/luna-vitals/*.test.js|scripts/luna-vitals/*.test.ts)
             rel="${path#scripts/luna-vitals/}"
             printf 'cd scripts/luna-vitals && bun test %q\n' "$rel" ;;
@@ -401,7 +403,7 @@ ensure_deps() {
 # test-*.sh. Propagates ensure_deps's exit 2 (never runs a suite whose deps
 # failed to install) and otherwise the suite's own exit code.
 run_suite() {
-    local path="$1" cmd
+    local path="$1" cmd d
     case "$path" in
         ./*) path="${path#./}" ;;
     esac
@@ -409,6 +411,14 @@ run_suite() {
     case "$path" in
         *.test.mjs|*.test.js|*.test.ts)
             cmd=$(runner_for "$path") || return 2
+            case "$cmd" in
+                "cd "*" && node_modules/.bin/vitest "*)
+                    d="${cmd#cd }"; d="${d%% && *}"
+                    if [ ! -x "$d/node_modules/.bin/vitest" ]; then
+                        echo "impacted-suites: $d/node_modules/.bin/vitest is missing after the dep install: install $d's dependencies; this never falls back to npx" >&2
+                        return 2
+                    fi ;;
+            esac
             eval "$cmd"
             return $? ;;
         *)
@@ -1668,7 +1678,7 @@ js_ci_refusal() {
             echo "CI skips it (bun reports its tests under the suites that import it, so CI writes no line for it): run it locally"; return 0 ;;
     esac
     case "$cmd" in
-        *"npx vitest"*)
+        *"node_modules/.bin/vitest"*)
             [ "$(node_suites_gate)" = true ] ||
                 echo "the node_suites gate is off for this diff, so CI does not run it: run it locally" ;;
     esac

@@ -677,6 +677,16 @@ git -C "$FX" commit -q -m "chore: add no-deps suite, drop root package.json"
 out="$( cd "$FX" && bash "$IS" --run scripts/test-no-deps.sh 2>&1 )"; rc=$?
 if [ "$rc" -eq 0 ] && grepq "$out" 'unaffected'; then pass "--run: a suite with no package.json ancestor runs unchanged"; else fail "--run no-deps suite: rc=$rc out=$out"; fi
 
+mkdir -p "$FX/scripts/jira/node_modules" "$FX/npx-stub"
+printf '{ "name": "fixture-jira", "version": "1.0.0" }\n' > "$FX/scripts/jira/package.json"
+printf 'x\n' > "$FX/scripts/jira/x.test.ts"
+printf '#!/bin/sh\necho npx-was-called > "%s/npx-called"\n' "$FX" > "$FX/npx-stub/npx"
+chmod +x "$FX/npx-stub/npx"
+out="$( cd "$FX" && PATH="$FX/npx-stub:$PATH" bash "$IS" --run scripts/jira/x.test.ts 2>&1 )"; rc=$?
+if [ "$rc" -eq 2 ] && grepq "$out" 'scripts/jira/node_modules/.bin/vitest is missing' && grepq "$out" 'never falls back to npx'; then pass "--run: a missing local vitest binary is rc 2 naming the path"; else fail "--run missing vitest binary: rc=$rc out=$out"; fi
+if [ ! -e "$FX/npx-called" ]; then pass "--run: a missing local vitest binary never falls back to npx"; else fail "--run called npx when the vitest binary was missing"; fi
+rm -rf "$FX/scripts/jira" "$FX/npx-stub" "$FX/npx-called"
+
 # --- 21. --check --from-file reads verdict lines from a
 # path instead of stdin. -------------------------------------------------
 change scripts/machine-setup/uninstall-plugins.sh
