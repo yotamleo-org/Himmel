@@ -82,19 +82,19 @@ az_verdicts() {
     if [ -f "$manifest" ]; then
         mf=1
         jq -e 'type == "object" and ((.workers // .legs // []) | type == "array")' "$manifest" >/dev/null 2>&1 || mf=2
-        stems="$(jq -r '(.workers // .legs // [])[]? | objects | .doc // empty' "$manifest" 2>/dev/null | sed 's|.*/||; s|\.md$||' | grep -v -e '-nextleg-' || :)"  # swallow-ok: an unreadable manifest names no row
+        [ "$mf" -ne 1 ] || stems="$(jq -r '(.workers // .legs // [])[]? | objects | .doc // empty' "$manifest" | sed 's|.*/||; s|\.md$||' | grep -v -e '-nextleg-')"
     fi
     if grep -q '^== LOCKS' "$cap"; then
         sec="$(az_section LOCKS "$cap")"
-        rows="$(printf '%s\n' "$sec" | grep '^slug=' || :)"  # swallow-ok: no row is the empty list
-        held="$(printf '%s' "$rows" | grep -c '^slug=' || :)"  # swallow-ok: grep -c exits 1 on a count of 0
+        rows="$(printf '%s\n' "$sec" | grep '^slug=')"
+        held="$(printf '%s' "$rows" | grep -c '^slug=')"
         items="$(printf '%s\n' "$rows" | awk 'NF { st = $0; sub(/.* status=/, "", st); sub(/ .*/, "", st); sl = $1; sub(/^slug=/, "", sl); if (st != "OK" && st != "INDETERMINATE") print st " " sl }')"
         nolock=""
         [ "$mf" -ne 2 ] || items="${items:+$items
 }manifest unreadable"
         for stem in $stems; do grep -qF -- "$stem" <<< "$rows" || nolock="$nolock$stem
 "; done
-        n="$(printf '%s\n%s' "$items" "$nolock" | grep -c . || :)"  # swallow-ok: grep -c exits 1 on a count of 0
+        n="$(printf '%s\n%s' "$items" "$nolock" | grep -c .)"
         if grep -q '^unavailable' <<< "$sec"; then echo "locks: unavailable"
         elif [ "$n" -eq 0 ]; then echo "locks: ok | $held held at the root"
         else
@@ -115,8 +115,8 @@ az_verdicts() {
     fi
     if grep -q '^== PROCS' "$cap"; then
         sec="$(az_section PROCS "$cap")"
-        sessions="$(printf '%s\n' "$sec" | awk '/^[0-9]+ / { print $3 }' | grep -v -e '-nextleg-' || :)"  # swallow-ok: no row is the empty list
-        n="$(printf '%s\n' "$sec" | grep -c '^[0-9][0-9]* ' || :)"  # swallow-ok: grep -c exits 1 on a count of 0
+        sessions="$(printf '%s\n' "$sec" | awk '/^[0-9]+ / { print $3 }' | grep -v -e '-nextleg-')"
+        n="$(printf '%s\n' "$sec" | grep -c '^[0-9][0-9]* ')"
         items=""
         [ "$mf" -ne 2 ] || items="manifest unreadable
 "
