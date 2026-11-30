@@ -293,10 +293,13 @@ expect_ok "A10 and the copied file is there" test -f "$D/skills/beta/references/
 fresh
 chmod +x "$S1/beta/references/r.md"
 bash "$GEN" --apply --profile design >/dev/null 2>&1
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 an applied plugin with an executable script is ready" "$rc" 0
 chmod -x "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design/skills/beta/references/r.md"
 bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
 expect_eq "A10 an installed script that lost its exec bit makes check exit 1" "$rc" 1
-bash "$GEN" --apply --profile design >/dev/null 2>&1
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 apply after that exits 0" "$rc" 0
 expect_ok "A10 apply makes it executable again" test -x "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design/skills/beta/references/r.md"
 chmod -x "$S1/beta/references/r.md"
 
@@ -337,15 +340,17 @@ expect_eq "A10 apply edits that table in place instead of appending a second one
 bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
 expect_eq "A10 and the plugin then reads as disabled" "$rc" 0
 
-if python3 -I -c 'import tomllib' >/dev/null 2>&1; then
+for body in 'args = [\n  ["x"],\n]\n' 'version = "1"\nenabled = true\n'; do
     fresh
     bash "$GEN" --apply --profile design >/dev/null 2>&1
-    printf '[plugins."%s"]\nargs = [\n  ["x"],\n]\n' "$SEL_D" > "$CODEX_HOME/config.toml"
+    # shellcheck disable=SC2059 # the body is a fixture format string with \n escapes
+    printf "[plugins.\"%s\"]\n$body" "$SEL_D" > "$CODEX_HOME/config.toml"
     cp "$CODEX_HOME/config.toml" "$T/config.tricky"
-    bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
-    expect_eq "A10 an edit that would not parse as TOML exits 2" "$rc" 2
+    out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
+    expect_eq "A10 a plugin table that holds more than enabled exits 2" "$rc" 2
+    expect_ok "A10 the refusal says the table is not edited" grep -q 'holds more than enabled' <<<"$out"
     expect_ok "A10 and config.toml is left as it was" cmp -s "$CODEX_HOME/config.toml" "$T/config.tricky"
-fi
+done
 
 fresh
 bash "$GEN" --apply --profile design >/dev/null 2>&1
@@ -550,10 +555,13 @@ smoke_ready
 out="$(bash "$FAKE/scripts/codex/codex-profiles.sh" --smoke --profile creative 2>&1)"; rc=$?
 expect_eq "SM7 a checkout whose .codex/hooks.json does not run the read fence exits 1" "$rc" 1
 expect_ok "SM7 the hooks line fails and names hooks.json" grep -q '^FAIL hooks: .codex/hooks.json has no PreToolUse Read entry' <<<"$out"
-printf '{"hooks":{"PreToolUse":[{"matcher":"^ReadOnly$","hooks":[{"type":"command","command":"x block-read-secrets.sh"}]}]}}\n' > "$FAKE/.codex/hooks.json"
-out="$(bash "$FAKE/scripts/codex/codex-profiles.sh" --smoke --profile creative 2>&1)"; rc=$?
-expect_eq "SM7 a matcher that merely contains Read does not count" "$rc" 1
-expect_ok "SM7 and the hooks line fails" grep -q '^FAIL hooks: .codex/hooks.json has no PreToolUse Read entry' <<<"$out"
+for matcher in '"^ReadOnly$"' 'false'; do
+    printf '{"hooks":{"PreToolUse":[{"matcher":%s,"hooks":[{"type":"command","command":"x block-read-secrets.sh"}]}]}}\n' "$matcher" > "$FAKE/.codex/hooks.json"
+    expect_eq "SM7 the fixture hooks.json for matcher $matcher is written" "$(jq -c '.hooks.PreToolUse[0].matcher' "$FAKE/.codex/hooks.json")" "$matcher"
+    out="$(bash "$FAKE/scripts/codex/codex-profiles.sh" --smoke --profile creative 2>&1)"; rc=$?
+    expect_eq "SM7 matcher $matcher does not count as a Read entry: rc 1" "$rc" 1
+    expect_ok "SM7 matcher $matcher: the hooks line fails" grep -q '^FAIL hooks: .codex/hooks.json has no PreToolUse Read entry' <<<"$out"
+done
 
 fresh
 bash "$GEN" --bogus >/dev/null 2>&1; rc=$?

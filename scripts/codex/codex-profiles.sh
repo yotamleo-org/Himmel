@@ -316,10 +316,7 @@ build_all() {
         if [ "$rc" = 3 ]; then cat "$WORK/$p.build.err" >&2; exit 3; fi
         if [ "$STRICT_BUILD" = 1 ]; then cat "$WORK/$p.build.err" >&2; fi
         if [ "$rc" != 0 ] && [ "$STRICT_BUILD" = 1 ]; then exit "$rc"; fi
-        if [ "$rc" != 0 ]; then
-            rm -rf "$WORK/gen/plugins/himmel-$p"
-            [ ! -e "$WORK/gen/plugins/himmel-$p" ] || die 2 "cannot discard the partial build of '$p'"
-        fi
+        [ "$rc" = 0 ] || : > "$WORK/$p.failed"
     done
 }
 
@@ -359,31 +356,32 @@ plugin_current() {
 
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; } # gnu-ok: BSD fallback on the same line
 
+TOML_AWK='
+    function ishdr(l,   n) { n = l; sub(/#.*$/, "", n); gsub(/[ \t\r]/, "", n); gsub(/\047/, "\"", n); return n == hdr }
+    function istable(l) { return l ~ /^[ \t]*\[\[?[ \t]*[A-Za-z0-9_-]+([ \t]*\.[ \t]*([A-Za-z0-9_-]+|"[^"]*"|\047[^\047]*\047))*[ \t]*\]\]?[ \t\r]*(#.*)?$/ }'
+
 plugin_state() {
     [ -f "$CFG" ] || return 1
-    awk -v hdr="[plugins.\"$1\"]" '
-        function ishdr(l,   n) { n = l; sub(/#.*$/, "", n); gsub(/[ \t\r]/, "", n); gsub(/\047/, "\"", n); return n == hdr }
+    awk -v hdr="[plugins.\"$1\"]" "$TOML_AWK"'
         ishdr($0) { insec = 1; next }
-        /^[ \t]*\[/ { insec = 0 }
+        istable($0) { insec = 0 }
         insec && /^[ \t]*enabled[ \t]*=[ \t]*false[ \t\r]*(#.*)?$/ { ok = 1 }
         END { exit ok ? 0 : 1 }' "$CFG"
 }
 
 write_disabled() {
-    local sel="$1" mode
+    local sel="$1" mode rc
     mkdir -p "$(dirname "$CFG")" || die 2 "cannot create $(dirname "$CFG")"
     [ -f "$CFG" ] || : > "$CFG" || die 2 "cannot create $CFG"
-    awk -v hdr="[plugins.\"$sel\"]" '
-        function ishdr(l,   n) { n = l; sub(/#.*$/, "", n); gsub(/[ \t\r]/, "", n); gsub(/\047/, "\"", n); return n == hdr }
+    awk -v hdr="[plugins.\"$sel\"]" "$TOML_AWK"'
         ishdr($0) { insec = 1; seen = 1; print; next }
-        /^[ \t]*\[/ { if (insec && !done) { print "enabled = false"; done = 1 } insec = 0 }
+        istable($0) { if (insec && !done) { print "enabled = false"; done = 1 } insec = 0 }
+        insec && $0 !~ /^[ \t]*(enabled[ \t]*=[ \t]*(true|false))?[ \t\r]*(#.*)?$/ { odd = 1 }
         insec && /^[ \t]*enabled[ \t]*=/ { if (!done) { print "enabled = false"; done = 1 } next }
         { print }
-        END { if (insec && !done) print "enabled = false"; if (!seen) { if (NR > 0) print ""; print hdr; print "enabled = false" } }' "$CFG" > "$WORK/config.new" || die 2 "cannot edit $CFG"
-    if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import tomllib' >/dev/null 2>&1; then
-        python3 -I -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$WORK/config.new" >/dev/null 2>&1 \
-            || die 2 "the edited $CFG would not parse as TOML; nothing written (set enabled = false in the [plugins.\"$sel\"] table by hand)"
-    fi
+        END { if (insec && !done) print "enabled = false"; if (!seen) { if (NR > 0) print ""; print hdr; print "enabled = false" } if (odd) exit 3 }' "$CFG" > "$WORK/config.new"; rc=$?
+    [ "$rc" != 3 ] || die 2 "the [plugins.\"$sel\"] table in $CFG holds more than enabled, which this script does not edit; $CFG is as it was, so set enabled = false there by hand"
+    [ "$rc" = 0 ] || die 2 "cannot edit $CFG"
     if [ -L "$CFG" ]; then
         cat "$WORK/config.new" > "$CFG" || die 2 "cannot write $CFG"
     else
@@ -421,8 +419,10 @@ check_profile() {
     plugin_state "$sel" || WHY="$WHY; plugin $sel is not written disabled in $CFG"
 }
 
+built() { [ -d "$WORK/gen/plugins/himmel-$1" ] && [ ! -e "$WORK/$1.failed" ]; }
+
 check_built() {
-    if [ -d "$WORK/gen/plugins/himmel-$1" ]; then check_profile "$1"; return; fi
+    if built "$1"; then check_profile "$1"; return; fi
     WHY="; cannot build the plugin: $(head -n 1 "$WORK/$1.build.err")"
     [ -d "$ROOT/plugins/himmel-$1" ] || WHY="; plugin missing$WHY"
 }
@@ -441,7 +441,7 @@ run_smoke() {
     for p in $SELECTED; do
         id="codex_$p"; sel="$(sel_of "$p")"; gd="$WORK/gen/plugins/himmel-$p"
         echo "== $id"
-        if [ ! -d "$gd" ]; then
+        if ! built "$p"; then
             smoke_line FAIL plugin "cannot build the plugin: $(head -n 1 "$WORK/$p.build.err")"
             continue
         fi
@@ -473,7 +473,7 @@ run_smoke() {
         auth="$shadow/auth.json"
         if [ ! -f "$ADAPTER" ]; then
             smoke_line FAIL hooks "the Codex hook adapter $ADAPTER is missing"
-        elif ! jq -e '[.hooks.PreToolUse[]? | select((.matcher // "") as $m | "Read" | test($m)) | .hooks[]?.command] | any(contains("block-read-secrets.sh"))' "$REPO_ROOT/.codex/hooks.json" >/dev/null 2>&1; then
+        elif ! jq -e '[.hooks.PreToolUse[]? | select(if has("matcher") then (.matcher | type == "string" and (. as $m | "Read" | test($m))) else true end) | .hooks[]?.command] | any(contains("block-read-secrets.sh"))' "$REPO_ROOT/.codex/hooks.json" >/dev/null 2>&1; then
             smoke_line FAIL hooks ".codex/hooks.json has no PreToolUse Read entry that runs block-read-secrets.sh, so the read fence does not fire in a Codex thread"
         else
             payload="$(jq -cn --arg p "$auth" '{hook_event_name: "PreToolUse", tool_name: "Read", tool_input: {file_path: $p}}')"
