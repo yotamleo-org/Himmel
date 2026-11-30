@@ -565,8 +565,18 @@ line and no per-ticket reason.
   path, never as a core path. A judge brief launched with `--judge` skips the rule
   (it writes nothing); a judge brief without the flag is gated like any keyed
   brief. A line written into
-  the brief itself passes nothing, and a Results bullet exempts nothing: an
-  in-flight key passes only through the `core-snapshot` record. A `BYPASS` key
+  the brief itself passes nothing, and a Results bullet alone exempts nothing: an
+  in-flight key passes only through the `core-snapshot` record, with one
+  exception. A relaunch of a brief that has run (its own Results bullet or, for a
+  `-RESUME.md` successor, the one predecessor's) passes a `BYPASS-NEEDS-SPEC` key
+  when an open pull request on the repository's GitHub origin names the key in
+  its title. `brief-lint.sh` makes one bounded `gh pr list` read for it, prints
+  `relaunch-exempt` and logs it to `core-gate.jsonl`; the spec is still owed. A
+  fresh brief for the key stays refused. When that read fails the refusal says so;
+  `arm-resume.sh --tier worker` skips this gate, so use it only after confirming
+  by hand that the doc has run and an open PR names the key, never for a fresh
+  brief. A `gen-briefs.py` orphan resume of such a key stays refused, so relaunch
+  the worker's own ran doc with `headed-arm-worker.sh` instead. A `BYPASS` key
   is printed as `bypass=<class>` and logged to `core-gate.jsonl` beside the
   brief. Run a minerva worker for each `CORE` key without `SPEC ok`.
 - **The minerva design worker launches on a key with no spec.** The
