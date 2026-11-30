@@ -1744,7 +1744,7 @@ scan_clause() {
     local interp_val=0      # the NEXT token is an interpreter option's value (-o x)
     local body_state=0      # 0 = no body yet, 1 = collecting, 2 = closed
     local body="" bodyq=""  # the body's text, and its outer quote char (' or ")
-    local tok dtok this_at_pos0 t ti=0 rest_lt=0 ipc
+    local tok dtok this_at_pos0 t ti=0 rest_lt=0 ipc ipdd=0
     local find_cmd=0 find_in=0 find_body="" fi_k
     local -a toks find_bodies
     if [ "$depth" -gt "$SCAN_MAX_DEPTH" ]; then block=1; return 0; fi
@@ -1910,12 +1910,14 @@ scan_clause() {
                 -?*) at_pos0=1 ;;
             esac
         fi
-        if is_inplace_token "$tok"; then
+        if [ "$tok" = -- ]; then ipdd=1; fi
+        if [ "$ipdd" = 0 ] && is_inplace_token "$tok"; then
             ipc="${cmdtok//[\'\"\\]/}"
-            case "${ipc##*/}:$tok" in
-                sed:-i|sed:--in-place|sed:-i.*) inplace=1 ;;
-                awk:inplace|gawk:inplace|mawk:inplace|nawk:inplace) inplace=1 ;;
-                awk:--in-place|gawk:--in-place|mawk:--in-place|nawk:--in-place) inplace=1 ;;
+            case "${ipc##*/}:$tok:$prev" in
+                sed:-i:*|sed:--in-place:*|sed:-i.*:*) inplace=1 ;;
+                awk:--in-place:*|gawk:--in-place:*|mawk:--in-place:*|nawk:--in-place:*) inplace=1 ;;
+                awk:inplace:-i|gawk:inplace:-i|mawk:inplace:-i|nawk:inplace:-i) inplace=1 ;;
+                awk:inplace:--include|gawk:inplace:--include|mawk:inplace:--include|nawk:inplace:--include) inplace=1 ;;
             esac
         fi
         # scan INSIDE a glued option token. Independent of the

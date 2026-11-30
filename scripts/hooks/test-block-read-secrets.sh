@@ -2277,7 +2277,9 @@ assert_rc "11913 grep -i TOKEN .env"                       2 "$(run_case "$(j_ba
 assert_rc "11913 /usr/bin/grep -i TOKEN .env"              2 "$(run_case "$(j_bash '/usr/bin/grep -i TOKEN .env')")"
 assert_rc "11913 rg -i TOKEN .env"                         2 "$(run_case "$(j_bash 'rg -i TOKEN .env')")"
 assert_rc "11913 awk -i foo (an include file) .env"        2 "$(run_case "$(j_bash "awk -i foo '{print}' .env")")"
-assert_rc "11913 gawk -i /dev/null .env"                   2 "$(run_case "$(j_bash "gawk -i /dev/null 1 .env")")"
+assert_rc "11913 awk 1 inplace .env (inplace is a file)"   2 "$(run_case "$(j_bash 'awk 1 inplace .env')")"
+assert_rc "11913 sed p -- -i .env (-i is a file)"          2 "$(run_case "$(j_bash 'sed p -- -i .env')")"
+assert_rc "11913 gawk -i /dev/null .env"                  2 "$(run_case "$(j_bash "gawk -i /dev/null 1 .env")")"
 assert_rc "11913 ctl sed -i keeps its in-place exemption" 0 "$(run_case "$(j_bash 'sed -i s/a/b/ .env')")" # gnu-ok: command text fed to the hook, never run
 assert_rc "11913 ctl /usr/bin/sed -i keeps its exemption"  0 "$(run_case "$(j_bash '/usr/bin/sed -i s/a/b/ .env')")" # gnu-ok: command text fed to the hook, never run
 assert_rc "11913 ctl awk -i inplace keeps its exemption"   0 "$(run_case "$(j_bash "awk -i inplace '{print}' .env")")"
