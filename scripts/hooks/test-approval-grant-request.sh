@@ -233,58 +233,58 @@ run Bash "TOKEN=SECRET_VALUE env OTHER=SECRET_VALUE curl https://h/x"
 lacks "RED HIMMEL-10845: an assignment never reaches the line" "SECRET_VALUE" "$BOX"
 has "RED HIMMEL-10845: assignments are skipped to the program" "had \`env curl\`" "$BOX"
 has "RED HIMMEL-10845: a refused request: the chief's bridge inbox gets the same line" "[afk-grant-refused] AFK grant refused" "$(inbox chief-A)"
-run Bash "cd x && npx vitest run"
-has "RED HIMMEL-12009: a cd <dir> && prefix is skipped to the program" "had \`npx vitest\` refused" "$BOX"
-run Bash "for f in a b; do npx vitest \"\$f\"; done"
-has "RED HIMMEL-12009: a for loop names the loop body's program" "had \`npx vitest\` refused" "$BOX"
+run Bash "cd x && npx cowsay run"
+has "RED HIMMEL-12009: a cd <dir> && prefix is skipped to the program" "had \`npx cowsay\` refused" "$BOX"
+run Bash "for f in a b; do npx cowsay \"\$f\"; done"
+has "RED HIMMEL-12009: a for loop names the loop body's program" "had \`npx cowsay\` refused" "$BOX"
 lacks "RED HIMMEL-12009: a for loop is never named for" "had \`for" "$BOX"
-run Bash 'while true; do npx vitest run; done'
-has "RED HIMMEL-12009: a while loop names the loop body's program" "had \`npx vitest\` refused" "$BOX"
-run Bash 'for x in do SECRETWORD; do npx vitest run; done'
-has "RED HIMMEL-12009: a literal do in a loop header never ends the header" "had \`npx vitest\` refused" "$BOX"
+run Bash 'while true; do npx cowsay run; done'
+has "RED HIMMEL-12009: a while loop names the loop body's program" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'for x in do SECRETWORD; do npx cowsay run; done'
+has "RED HIMMEL-12009: a literal do in a loop header never ends the header" "had \`npx cowsay\` refused" "$BOX"
 lacks "RED HIMMEL-12009: a loop header word never reaches the line" "SECRETWORD" "$BOX"
-run Bash 'for f in a b;do npx vitest run; done'
-has "RED HIMMEL-12009: a compact ;do ends the loop header" "had \`npx vitest\` refused" "$BOX"
-run Bash 'cd "my dir" && npx vitest run'
-has "RED HIMMEL-12009: a quoted cd directory is skipped to the program" "had \`npx vitest\` refused" "$BOX"
-run Bash 'cd -- dir && npx vitest run'
-has "RED HIMMEL-12009: a cd with an option is skipped to the program" "had \`npx vitest\` refused" "$BOX"
-run Bash 'for x in "a;do SECRETWORD b"; do npx vitest run; done'
+run Bash 'for f in a b;do npx cowsay run; done'
+has "RED HIMMEL-12009: a compact ;do ends the loop header" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'cd "my dir" && npx cowsay run'
+has "RED HIMMEL-12009: a quoted cd directory is skipped to the program" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'cd -- dir && npx cowsay run'
+has "RED HIMMEL-12009: a cd with an option is skipped to the program" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'for x in "a;do SECRETWORD b"; do npx cowsay run; done'
 has "RED HIMMEL-12009: a loop header with a quote names no program" "had \`unknown\` refused" "$BOX"
 lacks "RED HIMMEL-12009: a quoted loop header word never reaches the line" "SECRETWORD" "$BOX"
-run Bash 'cd "a && b" && npx vitest run'
-has "RED HIMMEL-12009: a quoted && in a cd directory is not the operator" "had \`npx vitest\` refused" "$BOX"
-run Bash "cd 'R&D' && npx vitest run"
-has "RED HIMMEL-12009: a quoted & in a cd directory is not a separator" "had \`npx vitest\` refused" "$BOX"
-run Bash 'cd "one two three four five" && npx vitest run'
-has "RED HIMMEL-12009: a long quoted cd directory is skipped to the program" "had \`npx vitest\` refused" "$BOX"
-run Bash 'cd "a\" && b" && npx vitest run'
-has "RED HIMMEL-12009: an escaped quote does not end a quoted cd directory" "had \`npx vitest\` refused" "$BOX"
-run Bash 'for x in "a b";do npx vitest run; done'
+run Bash 'cd "a && b" && npx cowsay run'
+has "RED HIMMEL-12009: a quoted && in a cd directory is not the operator" "had \`npx cowsay\` refused" "$BOX"
+run Bash "cd 'R&D' && npx cowsay run"
+has "RED HIMMEL-12009: a quoted & in a cd directory is not a separator" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'cd "one two three four five" && npx cowsay run'
+has "RED HIMMEL-12009: a long quoted cd directory is skipped to the program" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'cd "a\" && b" && npx cowsay run'
+has "RED HIMMEL-12009: an escaped quote does not end a quoted cd directory" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'for x in "a b";do npx cowsay run; done'
 has "RED HIMMEL-12009: a quoted loop header followed by ;do names no program" "had \`unknown\` refused" "$BOX"
-run Bash 'for x in "a b"\;do SECRETWORD; do npx vitest run; done'
+run Bash 'for x in "a b"\;do SECRETWORD; do npx cowsay run; done'
 has "RED HIMMEL-12009: a loop header with an escape names no program" "had \`unknown\` refused" "$BOX"
 lacks "RED HIMMEL-12009: an escaped-semicolon header word never reaches the line" "SECRETWORD" "$BOX"
-run Bash 'for x in a\\;do npx vitest run; done'
+run Bash 'for x in a\\;do npx cowsay run; done'
 has "RED HIMMEL-12009: a loop header with a doubled backslash names no program" "had \`unknown\` refused" "$BOX"
-run Bash "for x in \$(echo a;do SECRETWORD b); do npx vitest run; done"
+run Bash "for x in \$(echo a;do SECRETWORD b); do npx cowsay run; done"
 has "RED HIMMEL-12009: a ;do inside a command substitution names no program" "had \`unknown\` refused" "$BOX"
 lacks "RED HIMMEL-12009: a command-substitution header word never reaches the line" "SECRETWORD" "$BOX"
 run Bash 'for x in a #;do SECRETWORD b'
 has "RED HIMMEL-12009: a ;do inside a comment names no program" "had \`unknown\` refused" "$BOX"
 lacks "RED HIMMEL-12009: a comment header word never reaches the line" "SECRETWORD" "$BOX"
-run Bash 'time npx vitest run'
+run Bash 'time npx cowsay run'
 has "control HIMMEL-12009: time names itself" "had \`time\` refused" "$BOX"
-run Bash 'cd x; npx vitest run'
+run Bash 'cd x; npx cowsay run'
 has "control HIMMEL-12009: a cd ended by a semicolon is not skipped past it" "had \`cd\` refused" "$BOX"
-run Bash 'time -p npx vitest run'
+run Bash 'time -p npx cowsay run'
 has "RED HIMMEL-12009: time names itself, never its option" "had \`time\` refused" "$BOX"
-run Bash "FOO=1 npx vitest run"
-has "RED HIMMEL-12009: an env-assignment prefix is skipped to the program" "had \`npx vitest\` refused" "$BOX"
-run Bash "cd x && FOO=1 npx vitest run"
-has "RED HIMMEL-12009: a cd prefix then an assignment names the program" "had \`npx vitest\` refused" "$BOX"
-run Bash "npx vitest run"
-has "control HIMMEL-12009: a plain npx command still names npx" "had \`npx vitest\` refused" "$BOX"
+run Bash "FOO=1 npx cowsay run"
+has "RED HIMMEL-12009: an env-assignment prefix is skipped to the program" "had \`npx cowsay\` refused" "$BOX"
+run Bash "cd x && FOO=1 npx cowsay run"
+has "RED HIMMEL-12009: a cd prefix then an assignment names the program" "had \`npx cowsay\` refused" "$BOX"
+run Bash "npx cowsay run"
+has "control HIMMEL-12009: a plain npx command still names npx" "had \`npx cowsay\` refused" "$BOX"
 run Bash "curl https://h/x"
 has "control HIMMEL-12009: a keyword-free command is unchanged" "had \`curl\` refused" "$BOX"
 run Bash "for"
