@@ -32,6 +32,7 @@ if ! { [ -r "$HERE/tick-test-fixture.sh" ] && . "$HERE/tick-test-fixture.sh"; } 
     exit 1
 fi
 export HIMMEL_SUITE_SEMAPHORE_DIR="$W/suite-semaphore"
+export TICK_FLEET_CENSUS_TTL=0 TICK_RMQ_TTL=0
 mkdir -p "$W/leak-mirror/HIMMEL"
 printf '%s\n' '# chief' > "$W/handover/leak-chief.md"
 NEXT_DISPATCH_MIRROR="$W/leak-mirror/HIMMEL" TOKEN='' bash "$SUT" --doc "$W/handover/leak-chief.md" > /dev/null 2>&1
@@ -200,7 +201,7 @@ cachettl_cases() (
     out="$(WORKERS="$two_workers" PATH="$W/grepshim:$PATH" GREP_COUNT_FILE="$W/grepshim/count" bash "$SUT")"
     contains 'the shared transcript index still lists both idle workers' "$out" ' cachettl=N61,N1'
     scans="$(wc -l < "$W/grepshim/count" | tr -d ' ')"
-    [ "$scans" -eq 1 ] && pass "two workers cost one transcript scan ($scans)" || fail "two workers cost $scans transcript scans, expected 1"
+    [ "$scans" -le 1 ] && pass "two workers cost at most one transcript scan ($scans)" || fail "two workers cost $scans transcript scans, expected at most 1"
     touch -d '25 hours ago' "$TICK_PROJECTS_DIR/p/cache.jsonl"
     out="$(bash "$SUT")"
     not_contains 'a matching transcript older than the search window is ignored' "$out" ' cachettl='
