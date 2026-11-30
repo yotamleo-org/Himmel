@@ -1029,20 +1029,25 @@ mentions_t3_dir_dest() {
 }
 
 _host_text_masked() {
-    local k j script aw np nm=0 out=''
+    local k j script aw np nm=0 out='' cur prv pp
+    local hasasg=0
     local -a pw=() mask=()
     [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] && [ "$ST_NSEG" = 1 ] && [ -z "${ST_SEP[0]}" ] || return 1
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         [ "${ST_X[k]}" = 0 ] || return 1
         if [ -z "${ST_RO[k]}" ]; then
-            [ "${ST_A[k]}" != 1 ] || return 1
+            if [ "${ST_A[k]}" = 1 ]; then
+                [ "${#pw[@]}" -gt 0 ] || return 1
+                hasasg=1
+            fi
             pw[${#pw[@]}]=$k
         fi
         k=$((k + 1))
     done
     np=${#pw[@]}
     [ "$np" -gt 0 ] || return 1
+    HOST_GH=0
     script=${ST_LW[pw[0]]} aw=1
     case "$script" in bash | sh | node) if [ "$np" -gt 1 ]; then
         case "${ST_LW[pw[1]]}" in -*) script='' ;; *) script=${ST_LW[pw[1]]} aw=2 ;; esac
@@ -1078,13 +1083,57 @@ _host_text_masked() {
                 j=$((j + 1))
             done
             ;;
+        gh)
+            [ "$aw" = 1 ] && [ "${ST_W[pw[0]]}" = gh ] && [ "$np" -gt 2 ] || return 1
+            case "${ST_LW[pw[1]]} ${ST_LW[pw[2]]}" in
+                "api "* | "pr comment" | "pr review" | "pr create" | "pr edit" | "issue comment") ;;
+                *) return 1 ;;
+            esac
+            j=0
+            while [ "$j" -lt "$np" ]; do
+                [ "${ST_G[pw[j]]}" != 1 ] || return 1
+                j=$((j + 1))
+            done
+            j=2
+            while [ "$j" -lt "$np" ]; do
+                cur=${ST_W[pw[j]]} prv=${ST_W[pw[j - 1]]} pp=${ST_W[pw[j - 2]]}
+                case "$prv" in
+                    -*) ;;
+                    *)
+                        case "$cur" in
+                            --body=* | --title=* | --message=*) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                            --raw-field=*) if [ "${ST_LW[pw[1]]}" = api ]; then mask[pw[j]]=1 nm=$((nm + 1)); fi ;;
+                        esac
+                        ;;
+                esac
+                case "$cur" in
+                    -*) ;;
+                    *)
+                        case "$pp" in
+                            -*) ;;
+                            *)
+                                case "$prv" in
+                                    -b | --body | -t | --title | --message) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                                    -f | --raw-field) if [ "${ST_LW[pw[1]]}" = api ]; then mask[pw[j]]=1 nm=$((nm + 1)); fi ;;
+                                esac
+                                ;;
+                        esac
+                        ;;
+                esac
+                j=$((j + 1))
+            done
+            if [ "$nm" -gt 0 ]; then HOST_GH=1; fi
+            ;;
     esac
     [ "$nm" -gt 0 ] || return 1
+    if [ "$hasasg" = 1 ] && [ "$HOST_GH" != 1 ]; then return 1; fi
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         if [ -z "${mask[k]-}" ]; then
             [ -z "${ST_RO[k]}" ] || out="$out${ST_RO[k]} "
             out="$out${ST_LW[k]} "
+        elif [ "${ST_G[k]}" = 1 ]; then
+            return 1
         fi
         k=$((k + 1))
     done
@@ -4811,7 +4860,10 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     [ "$DC_ZFLIP" = 0 ] || cmd_lc=$cmd_lc$'\n'$dc_zf
 
     mentions_settings=0
-    case "$cmd_lc" in
+    set_lc=$cmd_lc
+    HOST_GH=0
+    if _host_text_masked && [ "$HOST_GH" = 1 ]; then set_lc=$HOST_LC; fi
+    case "$set_lc" in
         *settings.json*|*settings.local.json*) mentions_settings=1 ;;
     esac
 

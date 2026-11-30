@@ -1,0 +1,15 @@
+{
+  "lanes": [
+    { "id": "haiku", "class": "claude-tier", "provider": "anthropic", "models": [{ "id": "claude-haiku-5-5", "model_class": "leaf", "chains": ["helper", "impl"], "efforts": ["low", "medium"], "evidence": "fixture" }] },
+    { "id": "sonnet", "class": "claude-tier", "provider": "anthropic", "models": [{ "id": "claude-sonnet-5-5", "model_class": "standard", "chains": ["impl", "think", "chief", "helper", "api"], "efforts": ["low", "medium", "high", "xhigh"], "evidence": "fixture" }] },
+    { "id": "opus", "class": "claude-tier", "provider": "anthropic", "models": [{ "id": "claude-opus-5-5", "model_class": "deep", "chains": ["impl", "think", "chief", "helper", "api"], "efforts": ["low", "medium", "high", "xhigh"], "evidence": "fixture" }] },
+    { "id": "fable", "class": "claude-tier", "provider": "anthropic", "models": [{ "id": "claude-fable-5-2", "model_class": "top", "chains": ["impl", "think", "chief", "helper", "api"], "efforts": ["low", "medium", "high", "xhigh"], "evidence": "fixture" }] },
+    { "id": "claudex", "class": "impl", "provider": "fixture-codex", "models": [{ "id": "x1", "model_class": "none", "efforts": ["low", "medium", "high", "xhigh"], "measured_by": "FIX-1" }] },
+    { "id": "ext-a", "class": "t3-thread", "provider": "fixture-a", "effort_map": { "knob": "level", "values": { "low": "lo", "medium": "mid", "high": "hi", "xhigh": "max" } },
+      "models": [
+        { "id": "a1", "model_class": "standard", "chains": ["think", "two"], "efforts": ["low", "medium", "high"], "evidence": "fixture" },
+        { "id": "a2", "model_class": "deep", "chains": ["think", "two"], "efforts": ["low", "medium", "high"], "evidence": "fixture" }
+      ] },
+    { "id": "ext-b", "class": "t3-thread", "provider": "fixture-b", "models": [{ "id": "b1", "model_class": "standard", "chains": ["two"], "efforts": ["low", "medium", "high", "xhigh"], "evidence": "fixture" }] }
+  ]
+}
