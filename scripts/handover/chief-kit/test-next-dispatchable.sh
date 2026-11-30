@@ -6203,6 +6203,17 @@ check "11235 DN10: the 21 rows print 20 delivered lines" "20" "$(printf '%s\n' "
 check "11235 DN10: the 21st lists as a RESUME row" "1" "$(printf '%s\n' "$dn10" | grep -c "^RESUME${TAB}")"
 check "11235 DN10: one note line says the check was capped at 20 rows" "1" "$(printf '%s\n' "$dn10" | grep -c "^# note delivered check capped at 20 rows\$")"
 check "11235: delivered_elsewhere has one definition and one call site" "2" "$(grep -c "delivered_elsewhere(" "$SUT")"
+dn_commit "$DA/git" "fix(x): [$KP-9811] the slice (#7030)" "" docs/k11.md
+dn_set "$KP-9811 slice $KP-9890 left the CLI half"
+dn_sl="$(dn_run)"
+has "11235 DN3d: a slice line also clears the cited-on-main done candidate to a RESUME row" "$dn_sl" "RESUME${TAB}$KP-9811${TAB}"
+check "11235 DN3d: and prints no done candidate for it" "0" "$(printf '%s\n' "$dn_sl" | grep -c "^# pool-done-candidate $KP-9811 ")"
+( M="$DNC/m/HIMMEL"; mk "$KP-9898" "In Progress" Low '[]' '["v1.0.1"]' '[]' "an open ticket a hold waits on" "Edit scripts/lib/dn-c98.sh." )
+printf '# chief\n\n## Live state\n\n' > "$DNC/b/chief.md"
+for dn_n in $(seq 1 20); do printf 'pool-disposition: %s hold %s\n' "$KP-97$(printf '%02d' "$dn_n")" "$KP-9898" >> "$DNC/b/chief.md"; done
+dn_held="$(HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DNC/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_GIT_DIR="$DNC/git" \
+    bash "$SUT" --resume-only --top 40 --doc "$DNC/b/chief.md" --workers-from "$DNC/b/fleet.json" --workers-dir "$DNC/st/workers" 2>/dev/null)"
+check "11235 DN10b: twenty held partials spend none of the delivered-check budget" "1" "$(printf '%s\n' "$dn_held" | grep -c "^# pool-done-candidate $KP-9721 delivered:")"
 
 # a before/after compare of the live register fails when a real worker writes during the run. Every row this
 # suite writes names a doc or repo under $WORK, a path unique to this run: none may appear in the real register.

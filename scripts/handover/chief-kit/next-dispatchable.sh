@@ -2660,10 +2660,10 @@ def pool_class(i, parts):
         gate = disposition_gates.get(k) or readiness_gates().get(k)
         if gate:
             return ('pool-gated', gate)
-    hit = delivered_elsewhere(i, parts)
-    if hit and not (k in disposition_gates or k in readiness_gates()):
+    hit = None if k in disposition_gates or k in readiness_gates() else delivered_elsewhere(i, parts)
+    if hit:
         return ('pool-done-candidate', hit)
-    if in_work and bare and k not in partials and cited_on_main(k, subject_only=True):
+    if in_work and bare and k not in partials and k not in disposition_slices and cited_on_main(k, subject_only=True):
         return ('pool-done-candidate', 'a commit on main cites [%s] and no partial slice is recorded: the chief closes it or names what remains' % k)
     return None
 

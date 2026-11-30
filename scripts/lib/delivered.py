@@ -29,7 +29,9 @@ from pr_remainder import COVERAGE_HEAD_RE, DEFERRED_RE, HEADING_RE, LIST_RE, OWE
 FOLD_RE = re.compile(r'\b(?:(?:folds?|folded)\s+into|(?:delivered|superseded)\s+by)\s+\[?([A-Z][A-Z0-9]*-\d+)\]?', re.I)
 NEG_RE = re.compile(r'\b(?:not|never|no\s+longer|if|unless|whether)\b(?:(?!\n[ \t]*\n)[^.;!?])*$', re.I)
 RETRACT_RE = re.compile(r'\b(?:not|never|no\s+longer)\b(?:(?!\n[ \t]*\n)[^.;!?])*$', re.I)
-QUESTION_AFTER_RE = re.compile(r'^(?:(?!\n[ \t]*\n)[^.;!?])*\?')
+COND_BEFORE_RE = re.compile(r'\b(?:if|unless|whether)\b(?:(?!\n[ \t]*\n)[^.;!?])*$', re.I)
+REVERT_LINE_RE = re.compile(r'^This reverts commit ([0-9a-f]{40})\.?$', re.M)
+QUESTION_AFTER_RE =re.compile(r'^(?:(?!\n[ \t]*\n)[^.;!?])*\?')
 COMMENTS_HEAD_RE = re.compile(r'^## Comments[ \t]*$', re.M)
 PEER_HEAD_RE = re.compile(r'^## ', re.M)
 KEY_RE = re.compile(r'(?<![A-Z0-9-])[A-Z][A-Z0-9]*-\d+(?!\d)')
@@ -58,7 +60,7 @@ def comment_delivery(body, own_keys, done_of):
             if key in own or QUESTION_AFTER_RE.search(after):
                 continue
             if RETRACT_RE.search(before):
-                if found and found[0] == key:
+                if found and found[0] == key and not (COND_BEFORE_RE.search(before) or COND_AFTER_RE.search(after)):
                     found = None
                 continue
             if NEG_RE.search(before) or COND_AFTER_RE.search(after) or not done_of(key):
@@ -130,14 +132,17 @@ def changed_elsewhere(git_dir, ref, pr, paths, key):
         squash = squash_commit(git_dir, ref, pr)
         if squash is None:
             return None
-        out = _git(git_dir, 'log', '%s..%s' % (squash, ref), '-F', '--grep=This reverts commit', '--format=%H%x1f%B%x1e')
-        revert_of = {}
+        out = _git(git_dir, 'log', '%s..%s' % (squash, ref), '--first-parent', '-F', '--grep=This reverts commit', '--format=%H%x1f%B%x1e')
+        reverters = {}
         for record in out.split('\x1e'):
             sha, _, message = record.strip('\n').partition('\x1f')
-            target = re.search(r'This reverts commit ([0-9a-f]{40})', message)
+            target = REVERT_LINE_RE.search(message)
             if sha and target:
-                revert_of[sha] = target.group(1)
-        reverted = {target for sha, target in revert_of.items() if sha not in revert_of.values()}
+                reverters.setdefault(target.group(1), []).append(sha)
+
+        def undone(sha):
+            return any(not undone(r) for r in reverters.get(sha, ()))
+        reverted = {target for target in reverters if undone(target)}
         found = []
         for path in paths:
             out = _git(git_dir, 'log', '%s..%s' % (squash, ref), '-F', '--grep=%s' % key,

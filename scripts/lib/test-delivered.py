@@ -135,6 +135,12 @@ class Folds(unittest.TestCase):
         body = comments(('2026-11-20', 'Folded into HIMMEL-901.'), ('2026-11-21', 'Check whether it was delivered by HIMMEL-901.'))
         self.assertEqual(comment_delivery(body, ['HIMMEL-900'], DONE)[0], 'HIMMEL-901')
 
+    def test_fr16d_a_conditional_retraction_clears_nothing(self):
+        for text in ('If it was not folded into HIMMEL-901, investigate.', 'Not folded into HIMMEL-901 if CI fails.'):
+            with self.subTest(text=text):
+                body = comments(('2026-11-20', 'Folded into HIMMEL-901.'), ('2026-11-21', text))
+                self.assertEqual(comment_delivery(body, ['HIMMEL-900'], DONE)[0], 'HIMMEL-901')
+
     def test_fr17_a_question_is_not_a_fold(self):
         for text in ('Was it folded into HIMMEL-901? Not really.', 'Is this delivered by HIMMEL-901?'):
             with self.subTest(text=text):
@@ -299,6 +305,32 @@ class ChangedElsewhere(unittest.TestCase):
         self.repo.git('revert', '--no-edit', newer)
         self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], 'HIMMEL-5'),
                          [('docs/a.md', older, 'fix: [OTHER-1] a (#8)', '8')])
+
+    def test_ce8c_a_revert_chain_resolves_to_its_newest_link(self):
+        a = self.later('fix: [OTHER-1] a (#8)', 'docs/a.md')
+        self.repo.git('revert', '--no-edit', a)
+        first = self.repo.git('rev-parse', 'HEAD')
+        self.repo.git('revert', '--no-edit', first)
+        self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], 'HIMMEL-5'),
+                         [('docs/a.md', a, 'fix: [OTHER-1] a (#8)', '8')])
+        second = self.repo.git('rev-parse', 'HEAD')
+        self.repo.git('revert', '--no-edit', second)
+        self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], 'HIMMEL-5'), [])
+
+    def test_ce8d_a_quoted_revert_line_reverts_nothing(self):
+        a = self.later('fix: [OTHER-1] a (#8)', 'docs/a.md')
+        self.repo.commit('chore: note (#9)\n\nSee the line "This reverts commit %s." in the log.' % a, ['docs/b.md'])
+        self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], 'HIMMEL-5'),
+                         [('docs/a.md', a, 'fix: [OTHER-1] a (#8)', '8')])
+
+    def test_ce8e_a_revert_on_a_side_branch_an_ours_merge_dropped_reverts_nothing(self):
+        a = self.later('fix: [OTHER-1] a (#8)', 'docs/a.md')
+        self.repo.git('checkout', '-q', '-b', 'side')
+        self.repo.git('revert', '--no-edit', a)
+        self.repo.git('checkout', '-q', 'main')
+        self.repo.git('merge', '-s', 'ours', '-q', '-m', 'Merge side', 'side')
+        self.assertEqual(changed_elsewhere(self.tmp.name, 'main', '7', ['docs/a.md'], 'HIMMEL-5'),
+                         [('docs/a.md', a, 'fix: [OTHER-1] a (#8)', '8')])
 
     def test_ce5_nine_paths_unknown(self):
         self.assertIsNone(changed_elsewhere(self.tmp.name, 'main', '7', ['p%d' % n for n in range(9)], 'HIMMEL-5'))
