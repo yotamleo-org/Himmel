@@ -64,7 +64,29 @@ re-measure recipe:
 delegate work you'd finish in a handful of tool calls, and never spawn a
 subagent to verify your own work; both multiply cost without improving the
 result. (Reviewing a diff you did not author is independent review, not
-self-verification.) Brief every child fully — it inherits nothing.
+self-verification.) Brief every child fully: a fresh child inherits no conversation,
+and a `fork` shares the parent's (below).
+
+**Warm fork or fresh child.** Two kinds of child:
+
+| | Warm fork (`subagent_type: "fork"`) | Fresh child (any other type) |
+|---|---|---|
+| Inherits | the parent's conversation, prompt cache and model | no conversation; it still loads `CLAUDE.md`, plugins and its own window |
+| Model and effort | omit both (`guard-subagent-model.sh` exempts fork) | name the model; raise effort before tier |
+
+A skill's `context: fork` frontmatter is **not** a warm fork. Claude Code starts a
+new subagent of the skill's `agent:` type (default `general-purpose`) with the
+skill content as its prompt, and that subagent does not see the conversation
+history (code.claude.com/docs/en/skills, "Run skills in a subagent"). For these
+rules it is a fresh child.
+
+**The prompt markers.** `guard-agent-model.sh` reads lines of their own in the
+dispatch prompt, each with a real reason (not empty, not a placeholder such as
+`test` or `n/a`). A general-purpose or untyped helper on Opus is denied without
+`TIER: <reason>` or `ESCALATION: <reason>`; a Fable dispatch, and a judge whose
+model is overridden off Opus, are denied without `ESCALATION: <reason>`; an Opus
+dispatch at high effort or above is denied without `EFFORT: <reason>` or
+`ESCALATION: <reason>`. [enforced: guard-agent-model]
 
 **A subagent earns its place by isolation, parallelism or a fresh view** —
 nothing else pays for its context, tokens and lossy hand-off. Signal to
@@ -76,7 +98,7 @@ chief's judge give the fresh view, while a verifier the author briefs inherits
 the author's framing. A recurring subagent class is kept only while an eval
 says the folded version scores worse (`lane-calibration.md` § Fold or delegate).
 
-**Every dispatch names an explicit model** (an unnamed one burns the scarcer parent quota); raise *effort* before tier. Tier semantics, effort and cost: `docs/internals/lane-calibration.md`; live inventory: `/lanes`.
+**Every fresh-child dispatch names an explicit model; a `fork` names none** (an unnamed one on a fresh child burns the scarcer parent quota); raise *effort* before tier. Tier semantics, effort and cost: `docs/internals/lane-calibration.md`; live inventory: `/lanes`.
 A brief that is a specified edit list, comment or rename sweep, fixture regeneration or scoped extraction, ending in a named machine check (gate script, test, schema validator), names haiku at medium effort, not sonnet.
 
 **Escalation over top-down:** an Opus parent spawns a Fable child for the one
@@ -176,8 +198,10 @@ second hop (cross-repo, historic), via
 refused; `--collections` is NOT a qmd flag — silently ignored, searching
 everything while looking scoped); a qmd miss is NOT evidence a fact is absent.
 **graphify explains structure**
-(`bash scripts/graphify/worker-graph.sh query|explain|path "<x>"`; the bare
-`graphify` form fails in a worktree) — only code files, `name()` symbols, glossary terms and `/command`/plugin/skill/hook names
+(`bash scripts/graphify/worker-graph.sh explain|path "<symbol>"`; a query on a
+sentence is noise, and the bare `graphify` form fails in a worktree; root
+`CLAUDE.md` carries this routing in Retrieval routing, outside the installer-owned
+`## graphify` section, whose routing bullet agrees with it) — only code files, `name()` symbols, glossary terms and `/command`/plugin/skill/hook names
 merge across files; other same-name concepts, and code symbols defined in 2+ files, stay separate (pick one with `path::symbol`).
 An hourly or incremental refresh can leave a merge stale, so confirm a `graphify path` miss with grep.
 Luna's hot cache

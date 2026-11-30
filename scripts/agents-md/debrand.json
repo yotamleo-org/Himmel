@@ -5,6 +5,11 @@
     "note": "Escalation prose: a routing fact, neutralized so a non-Claude driver does not read a Claude-only dispatch as an instruction it can execute. LIVE: keep this string intact when editing the escalation paragraph."
   },
   {
+    "from": "An Opus helper needs `TIER: <reason>`",
+    "to": "A mid-tier helper needs `TIER: <reason>`",
+    "note": "Claude model name -> tier language. LIVE."
+  },
+  {
     "from": "names haiku at medium effort",
     "to": "names the smallest model tier at medium effort",
     "note": "Claude model name -> tier language. LIVE."
@@ -13,16 +18,6 @@
     "from": "haiku is a leaf and never",
     "to": "the smallest model tier is a leaf and never",
     "note": "Claude model name -> tier language. LIVE."
-  },
-  {
-    "from": "`CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` / `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`",
-    "to": "your harness's spawn-depth and concurrency caps",
-    "note": "Claude Code env names -> the behavior every harness has some equivalent of. LIVE."
-  },
-  {
-    "from": "`docs/internals/lane-calibration.md`, `/lanes`, ",
-    "to": "`docs/internals/lane-calibration.md`, ",
-    "note": "A Claude Code slash command with no equivalent elsewhere; the two docs carry the same information. LIVE."
   },
   {
     "from": "A live URL → `WebFetch` directly.",
