@@ -1654,6 +1654,53 @@ test('rotation never fires for a named account or a call granted Edit, Write or 
   }
 });
 
+const EVAL_GRANT = { HIMMEL_API_KIND: 'eval', HIMMEL_API_TOOLS: 'Read,Edit,Write,Glob,Grep,Bash' };
+const REFUSED_FIRST = JSON.stringify({ type: 'result', subtype: 'success', is_error: true, num_turns: 1, total_cost_usd: 0,
+  usage: { input_tokens: 0, output_tokens: 0 }, permission_denials: [], api_error_status: 400, api_error_type: 'invalid_request_error',
+  result: 'Credit balance is too low', duration_ms: 379 });
+const REFUSED_LATE = JSON.stringify({ type: 'result', subtype: 'success', is_error: true, num_turns: 3, total_cost_usd: 0.03,
+  usage: { input_tokens: 900, output_tokens: 80 }, permission_denials: [], api_error_status: 400, api_error_type: 'invalid_request_error',
+  result: 'Credit balance is too low', duration_ms: 9000 });
+function fourAccounts(f) {
+  const env = keyFiles(f);
+  ['C', 'D'].forEach((l, i) => {
+    const lower = l.toLowerCase();
+    f.config.accounts[l] = { organization_id: `org-${lower}`, cycle_id: `cycle-${lower}`, cap_usd: '2.00', key_id: `key-${lower}`, reset_at: '2099-01-01T00:00:00Z' };
+    f.snapshot.accounts[l] = { ...f.snapshot.accounts.A, organization_id: `org-${lower}`, cycle_id: `cycle-${lower}`, expires_at: f.now + 7200 + i * 3600 };
+    writeFileSync(join(f.dir, `key-${l}.env`), `ANTHROPIC_API_KEY=sk-ant-dummy-account-${lower}-key-${l.repeat(4)}\n`, { mode: 0o600 });
+  });
+  f.save();
+  return env;
+}
+
+test('a tool-granted auto call refused for credit at its first request rotates through A and B and runs on C', () => {
+  const f = fixture();
+  const r = launch(fourAccounts(f), { ...EVAL_GRANT, HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_JOB_ID: 'job-12067-walk',
+    STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: REFUSED_FIRST });
+  assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB', 'CCCC'], r.stderr);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /rotating this call to account B \(tried A\)/);
+  assert.match(r.stderr, /rotating this call to account C \(tried A,B\)/);
+});
+
+test('a tool-granted auto call refused by every account at its first request exits 6 after A, B, C and D, never on the subscription', () => {
+  const f = fixture();
+  const r = launch(fourAccounts(f), { ...EVAL_GRANT, ...FB_ON, HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_JOB_ID: 'job-12067-all',
+    STUB_DEAD_TAILS: 'AAAA,BBBB,CCCC,DDDD', STUB_DEAD_OUT: REFUSED_FIRST, STUB_FB_OUT: FB_OK });
+  assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB', 'CCCC', 'DDDD'], r.stderr);
+  assert.equal(r.status, 6, r.stderr);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('a tool-granted auto call refused for credit after it already ran several turns never rotates', () => {
+  const f = fixture();
+  const r = launch(fourAccounts(f), { ...EVAL_GRANT, HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_JOB_ID: 'job-12067-late',
+    STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: REFUSED_LATE });
+  assert.deepEqual(keysUsed(f), ['AAAA'], r.stderr);
+  assert.equal(r.status, 6, r.stderr);
+  assert.doesNotMatch(r.stderr, /rotating this call/);
+});
+
 test('a caller cannot widen the route through the tried list: a malformed list is ignored, a full one refuses', () => {
   const f = fixture();
   const all = launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KIND: 'graphify', HIMMEL_API_JOB_ID: 'job-tried-all', HIMMEL_API_ROTATE_TRIED: 'A,B' });
