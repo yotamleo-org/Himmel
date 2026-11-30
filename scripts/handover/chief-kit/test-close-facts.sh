@@ -96,6 +96,7 @@ check "merged proof ignores a poisoned repository-redirecting environment" "$(GI
 check "doc_ready_head names the head" "$(doc_ready_head "$W/d1.md" 41)" "$H"
 check "doc_ready_head for another PR is empty" "$(doc_ready_head "$W/d1.md" 40)" ""
 check "merged_commit_of finds the squash" "$(merged_commit_of "$R" 41)" "$SQ"
+check "merged_commit_of and delivered.squash_commit name the same commit" "$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import delivered; print(delivered.squash_commit(sys.argv[2], "refs/remotes/origin/main", "41"))' "$(cd "$(dirname "$0")/../../lib" && pwd)" "$R")" "$SQ"
 check "branch cache writer: header, scope, row, trailer" "$(write_branch_cache "$R" feat "${ROW41}${H}")" \
 "# nwo=owner/repo
 # scope=branch feat
