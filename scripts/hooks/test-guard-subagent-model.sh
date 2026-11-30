@@ -415,6 +415,48 @@ ln -s "$CAT_ABS" "$EMPTY_DIR/cat"
 RC11=$(run_hook no-jq "$(payload general-purpose '')" PATH="$EMPTY_DIR")
 assert_rc "missing jq allows (rc=0)" 0 "$RC11"
 
+echo "=== no model named: a repo agent file with a sonnet or haiku pin is allowed ==="
+PIN_DIR="$TMP/pin-proj/.claude/agents"
+mkdir -p "$PIN_DIR"
+printf -- '---\nname: pin-sonnet\ntools: Read, Bash\nmodel: sonnet\n---\n' > "$PIN_DIR/pin-sonnet.md"
+printf -- '---\nname: pin-haiku-leaf\nmodel: "haiku"\ndisallowedTools: Agent\n---\n' > "$PIN_DIR/pin-haiku-leaf.md"
+printf -- '---\nname: pin-haiku-spawn\nmodel: haiku\n---\n' > "$PIN_DIR/pin-haiku-spawn.md"
+printf -- '---\nname: pin-opus\nmodel: opus\n---\n' > "$PIN_DIR/pin-opus.md"
+printf -- '---\nname: pin-inherit\nmodel: inherit\n---\n' > "$PIN_DIR/pin-inherit.md"
+printf -- '---\nname: pin-none\ntools: Read\n---\n' > "$PIN_DIR/pin-none.md"
+printf -- '---\nname: general-purpose\nmodel: sonnet\n---\n' > "$PIN_DIR/general-purpose.md"
+PIN_DEFS=(CLAUDE_PROJECT_DIR="$TMP/pin-proj" HOME="$TMP/empty-home")
+mkdir -p "$TMP/empty-home"
+
+RC40=$(run_hook pin-sonnet "$(payload_no_model_field pin-sonnet)" "${PIN_DEFS[@]}")
+assert_rc "named agent with a sonnet pin and no model is allowed (rc=0)" 0 "$RC40"
+RC41=$(run_hook pin-sonnet-empty "$(payload pin-sonnet '')" "${PIN_DEFS[@]}")
+assert_rc "named agent with a sonnet pin and an empty model is allowed (rc=0)" 0 "$RC41"
+RC42=$(run_hook pin-haiku-leaf "$(payload_no_model_field pin-haiku-leaf)" "${PIN_DEFS[@]}")
+assert_rc "named agent with a haiku pin and Agent disallowed is allowed (rc=0)" 0 "$RC42"
+RC43=$(run_hook pin-haiku-spawn "$(payload_no_model_field pin-haiku-spawn)" "${PIN_DEFS[@]}")
+assert_rc "control: a haiku pin that keeps the Agent tool is DENIED (rc=2)" 2 "$RC43"
+RC44=$(run_hook pin-opus "$(payload_no_model_field pin-opus)" "${PIN_DEFS[@]}")
+assert_rc "control: an opus pin is DENIED (rc=2)" 2 "$RC44"
+RC45=$(run_hook pin-inherit "$(payload_no_model_field pin-inherit)" "${PIN_DEFS[@]}")
+assert_rc "control: an inherit pin is DENIED (rc=2)" 2 "$RC45"
+RC46=$(run_hook pin-none "$(payload_no_model_field pin-none)" "${PIN_DEFS[@]}")
+assert_rc "control: a file with no model key is DENIED (rc=2)" 2 "$RC46"
+RC47=$(run_hook pin-missing "$(payload_no_model_field pin-missing)" "${PIN_DEFS[@]}")
+assert_rc "control: a type with no agent file is DENIED (rc=2)" 2 "$RC47"
+RC48=$(run_hook gp-pinfile "$(payload_no_model_field general-purpose)" "${PIN_DEFS[@]}")
+assert_rc "control: general-purpose with no model stays DENIED even with a file (rc=2)" 2 "$RC48"
+RC49=$(run_hook explore-pinfile "$(payload Explore '')" "${PIN_DEFS[@]}")
+assert_rc "control: Explore with no model stays DENIED (rc=2)" 2 "$RC49"
+RC50=$(run_hook gp-haiku-pinfile "$(payload general-purpose haiku)" "${PIN_DEFS[@]}")
+assert_rc "control: general-purpose + haiku stays DENIED (rc=2)" 2 "$RC50"
+RC51=$(run_hook pin-traversal "$(payload_no_model_field '../pin-sonnet')" "${PIN_DEFS[@]}")
+assert_rc "control: a type with a path in it is DENIED (rc=2)" 2 "$RC51"
+RC52=$(run_hook repo-ticket-auditor "$(payload_no_model_field ticket-auditor)" "${REPO_DEFS[@]}")
+assert_rc "the repo ticket-auditor with no model is allowed (rc=0)" 0 "$RC52"
+RC53=$(run_hook repo-edit-runner "$(payload_no_model_field edit-runner)" "${REPO_DEFS[@]}")
+assert_rc "the repo edit-runner with no model is allowed (rc=0)" 0 "$RC53"
+
 echo ""
 echo "Results: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -91,8 +91,9 @@
 #
 # The api lane: the agent runs through scripts/api-lane/claude-api.sh
 # on the API credit of HIMMEL_API_ACCOUNT, never on subscription auth. It needs
-# HIMMEL_API_LANE=on, HIMMEL_API_ACCOUNT, HIMMEL_API_KEY_ID and ANTHROPIC_API_KEY
-# in the environment, --no-judge (the judge is native, so it would draw the
+# HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT (A, B, C, D or auto) in the environment; the key comes from
+# the caller's ANTHROPIC_API_KEY with its HIMMEL_API_KEY_ID, or else from the launcher's own key file for the
+# account (auto always: a caller key is dropped, and the launcher routes from the himmel repo), --no-judge (the judge is native, so it would draw the
 # subscription bank), and --max-usd of at most API_PILOT_CAP (default and ceiling
 # $1, enforced here; the launcher also reserves each call's budget in its ledger).
 # The native bank is read for the record but never gates an api run. --dry-run
@@ -459,8 +460,8 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
       # lane-quality api agent run, launcher bank check and ledger reservation, explicit permission mode, budget-capped
       # launch-profile-ok: the eval measures the lane's own default config, not a worker profile
       # the lane is tool-free unless named; the eval agent edits fixtures and runs their tests, so it opts in to the full set.
-      ANTHROPIC_API_KEY="$LQ_API_KEY" HIMMEL_API_LANE="$LQ_API_LANE" HIMMEL_API_ACCOUNT="$LQ_API_ACCOUNT" HIMMEL_API_KEY_ID="$LQ_API_KEY_ID" \
-        HIMMEL_API_TOOLS="Read,Edit,Write,Glob,Grep,Bash" HIMMEL_API_KIND=eval \
+      ANTHROPIC_API_KEY="$LQ_API_KEY" HIMMEL_API_LANE="$LQ_API_LANE" HIMMEL_API_ACCOUNT="$LQ_API_ACCOUNT" HIMMEL_API_KEY_ID="$LQ_API_KEY_ID" HIMMEL_API_FALLBACK=off \
+        HIMMEL_API_AUTO_REPO_DIR="$LQ_API_AUTO_REPO" HIMMEL_API_TOOLS="Read,Edit,Write,Glob,Grep,Bash" HIMMEL_API_KIND=eval \
         timeout "$TIMEOUT" "$AGENT_BIN" -p "$(cat "$(prompt_of "$task")")" --model "$MODEL" --permission-mode auto \
         --output-format json --max-budget-usd "$outer" ${EFFORT:+--effort "$EFFORT"}
       exit $?
@@ -488,7 +489,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
     if [ "$arc" -eq 124 ]; then st=timeout; usd="$outer"
     elif [ "$acost" = null ]; then st=unknown; usd="$outer"; fi
     with_lock "$SPEND_FILE.lock" grant_settle "$call_id" "$st" "$usd" \
-      || echo "lane-quality: WARNING could not settle $call_id on $SPEND_FILE; its reservation stands" >&2
+      || echo "lane-quality: WARNING could not settle $call_id on $SPEND_FILE; its reservation was not replaced by the real cost" >&2
   fi
   sid="$(jq -r '.session_id // ""' "$res")"
   tr=""
@@ -582,7 +583,24 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
 
 API_PILOT_CAP=1  # the most one api sweep may be given, in USD
 
+spend_floor_ok() {
+  local floor=0 have=0
+  [ ! -f "$SPEND_FILE.floor" ] || floor="$(tr -d ' \n' <"$SPEND_FILE.floor")"
+  case "$floor" in ''|*[!0-9]*) return 1 ;; esac
+  [ ! -f "$SPEND_FILE" ] || have="$(wc -l <"$SPEND_FILE" | tr -d ' ')"
+  [ "$have" -ge "$floor" ]
+}
+spend_floor_write() {
+  local have floor=0
+  have="$(wc -l <"$SPEND_FILE" | tr -d ' ')"
+  [ ! -f "$SPEND_FILE.floor" ] || floor="$(tr -d ' \n' <"$SPEND_FILE.floor")"
+  case "$floor" in ''|*[!0-9]*) floor=0 ;; esac
+  [ "$have" -gt "$floor" ] || return 0
+  printf '%s\n' "$have" >"$SPEND_FILE.floor.new" && mv -f "$SPEND_FILE.floor.new" "$SPEND_FILE.floor"
+}
+
 spent_sum() {
+  spend_floor_ok || { echo "lane-quality: the spend file '$SPEND_FILE' has fewer lines than the harness last wrote" >&2; return 1; }
   [ -s "$SPEND_FILE" ] || { echo 0; return 0; }
   jq -s 'if all(.[]; (.id | type == "string") and (.usd | type == "number" and . >= 0))
          then (reduce .[] as $r ({}; .[$r.id] = $r.usd) | add // 0) else error("a spend row has no id or no usd of zero or more") end' "$SPEND_FILE"
@@ -596,7 +614,7 @@ grant_authorised() {
     [ -n "$row" ] || continue
     row="${row% (verbatim *}"
     if printf '%s\n' "$row" | grep -qiE "(do not|don't|never|not grant|no spend|refus|denied|deny)"; then return 1; fi
-    cap="$(printf '%s\n' "$row" | awk '{ if (match($0, /([Cc]ap|[Uu]p to)[ ]+(of[ ]+)?[0-9]+(\.[0-9]+)?[ ]?USD/)) { s = substr($0, RSTART, RLENGTH); gsub(/[^0-9.]/, "", s); print s } }')"
+    cap="$(printf '%s\n' "$row" | awk '{ if (match($0, /(^|[^A-Za-z0-9.])([Cc]ap|[Uu]p to)[ ]+(of[ ]+)?[0-9]+(\.[0-9]+)?[ ]?USD([^A-Za-z0-9]|$)/)) { s = substr($0, RSTART, RLENGTH); gsub(/[^0-9.]/, "", s); print s } }')"
     [ -n "$cap" ] || return 1
     awk -v u="$GRANT_USD" -v c="$cap" 'BEGIN{exit !(u + 0 <= c + 0 + 0.000001)}'
     return $?
@@ -640,23 +658,22 @@ grant_reserve() {
   grant_authorised || return 1
   spent="$(spent_sum)" || return 2
   awk -v s="$spent" -v c="$2" -v u="$GRANT_USD" 'BEGIN{exit !(s + c <= u + 0.000001)}' || return 1
-  jq -nc --arg id "$1" --argjson usd "$2" '{id: $id, state: "reserved", usd: $usd}' >>"$SPEND_FILE"
+  jq -nc --arg id "$1" --argjson usd "$2" '{id: $id, state: "reserved", usd: $usd}' >>"$SPEND_FILE" && spend_floor_write
 }
 grant_settle() {
-  jq -nc --arg id "$1" --arg st "$2" --argjson usd "$3" '{id: $id, state: $st, usd: $usd}' >>"$SPEND_FILE"
+  jq -nc --arg id "$1" --arg st "$2" --argjson usd "$3" '{id: $id, state: $st, usd: $usd}' >>"$SPEND_FILE" && spend_floor_write
 }
 
 # api_dry_run <tasks>: every check an api sweep makes before it spends, plus the
 # plan and the exact command. Spends nothing, starts nothing, prints no key.
 api_dry_run() {
   [ "${LQ_API_LANE:-}" = on ] || die "api lane is OFF (set HIMMEL_API_LANE=on)"
-  case "${LQ_API_ACCOUNT:-}" in A|B) ;; *) die "HIMMEL_API_ACCOUNT must be A or B" ;; esac
-  [ -n "${LQ_API_KEY_ID:-}" ] || die "HIMMEL_API_KEY_ID is absent"
-  [ -n "${LQ_API_KEY:-}" ] || die "ANTHROPIC_API_KEY is absent"
+  # shellcheck source=../../lib/llm-backend.sh
+  [ "${LQ_API_ACCOUNT:-}" = auto ] || { . "$HERE/../../lib/llm-backend.sh" && llm_backend_api_account_ok "${LQ_API_ACCOUNT:-}"; } || die "HIMMEL_API_ACCOUNT must be A, B, C, D or auto"
   [ -x "$AGENT_BIN" ] || die "launcher '$AGENT_BIN' is not executable"
   local n; n="$(printf '%s' "$1" | tr ',' '\n' | grep -c .)"
   echo "lane-quality: api dry-run (nothing launched, nothing spent)"
-  echo "  account $LQ_API_ACCOUNT, key id $LQ_API_KEY_ID, model $MODEL${EFFORT:+, effort $EFFORT}"
+  echo "  account $LQ_API_ACCOUNT, key id ${LQ_API_KEY_ID:-from the launcher}, model $MODEL${EFFORT:+, effort $EFFORT}"
   echo "  tasks ($n x $REPS reps): $1 from $TASKS at $BASE_SHA"
   if [ -n "$GRANT_FILE" ]; then
     echo "  cap $MAX_USD USD for the sweep (grant $GRANT_USD USD, $GRANT_LEFT left); each call gets the remainder as --max-budget-usd"
@@ -756,6 +773,12 @@ cmd_run() {
       LQ_API_KEY="${ANTHROPIC_API_KEY:-}"; LQ_API_ACCOUNT="${HIMMEL_API_ACCOUNT:-}"
       LQ_API_KEY_ID="${HIMMEL_API_KEY_ID:-}"; LQ_API_LANE="${HIMMEL_API_LANE:-}"
       unset ANTHROPIC_API_KEY HIMMEL_API_LANE HIMMEL_API_ACCOUNT HIMMEL_API_KEY_ID
+      LQ_API_AUTO_REPO=""
+      if [ "$LQ_API_ACCOUNT" = auto ]; then
+        LQ_API_KEY=""; LQ_API_KEY_ID=""
+        LQ_API_AUTO_REPO="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || LQ_API_AUTO_REPO=""
+        [ -n "$LQ_API_AUTO_REPO" ] || die "auto routing needs the himmel repo, and the git common dir of $HERE did not resolve"
+      fi
       # the cap and the no-judge rule are code, not convention.
       [ "$NO_JUDGE" -eq 1 ] || die "--lane api needs --no-judge (the judge runs native and would draw the subscription bank)"
       if [ -n "$GRANT_FILE" ]; then
