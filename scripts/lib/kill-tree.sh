@@ -25,9 +25,8 @@
 # grandchild visible only in sweep 2's snapshot. Re-signalling an
 # already-dead pid is a harmless `kill -TERM ... || true` no-op, so no
 # separate "already signalled" set is needed. Total `ps` forks per
-# kill_tree() call is therefore exactly KILL_TREE_SWEEPS (default 2),
-# independent of tree size — that bound is the property this ticket cares
-# about.
+# kill_tree() call is therefore at most 16, or exactly KILL_TREE_SWEEPS when
+# set; unset, sweeps repeat until one adds no pid. Independent of tree size.
 #
 #
 # Bash 3.2 safe: no associative arrays, visited-set membership is a plain
@@ -39,7 +38,6 @@
 # real-world ceiling.
 
 KILL_TREE_MAX_DEPTH="${KILL_TREE_MAX_DEPTH:-32}"
-KILL_TREE_SWEEPS="${KILL_TREE_SWEEPS:-2}"
 
 _kill_tree_visited=""
 
@@ -119,7 +117,7 @@ _kill_tree_freeze() {
 # Refuses an implausible root (empty, non-numeric, or <= 1) without
 # consulting `ps` at all — never walk from pid 0 or init. Always returns 0.
 kill_tree() {
-  local root="$1" snapshot sweep ps_status pid
+  local root="$1" snapshot sweep ps_status pid limit fixed before
   local IFS=$' \t\n'
   case "$root" in
     ''|*[!0-9]*) return 0 ;;
@@ -133,11 +131,16 @@ kill_tree() {
   # Validated here (not just at source time) so a value exported AFTER
   # sourcing this file is still caught.
   KILL_TREE_MAX_DEPTH="$(_kill_tree_validate_uint "KILL_TREE_MAX_DEPTH" "$KILL_TREE_MAX_DEPTH" 4096 32 0)"
-  KILL_TREE_SWEEPS="$(_kill_tree_validate_uint "KILL_TREE_SWEEPS" "$KILL_TREE_SWEEPS" 16 2 1)"
+  limit=16 fixed=0
+  if [ -n "${KILL_TREE_SWEEPS:-}" ]; then
+    limit="$(_kill_tree_validate_uint "KILL_TREE_SWEEPS" "$KILL_TREE_SWEEPS" 16 2 1)"
+    fixed=1
+  fi
 
   _kill_tree_frozen=""
   sweep=0
-  while [ "$sweep" -lt "$KILL_TREE_SWEEPS" ]; do
+  while [ "$sweep" -lt "$limit" ]; do
+    before="$_kill_tree_frozen"
     snapshot="$(ps -eo pid=,ppid= 2>/dev/null)"
     ps_status=$?
     # A missing/failing `ps` (nonzero status) or an empty snapshot both mean
@@ -153,6 +156,7 @@ kill_tree() {
     _kill_tree_visited="$root"
     _kill_tree_freeze "$root" 0 "$snapshot"
     sweep=$((sweep + 1))
+    [ "$fixed" = 1 ] || [ "$_kill_tree_frozen" != "$before" ] || break
   done
 
   for pid in $_kill_tree_frozen; do

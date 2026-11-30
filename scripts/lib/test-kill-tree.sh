@@ -26,7 +26,13 @@ check() {
   fi
 }
 
-sleepers() { pgrep -f "sleep 600\.$MARK$" 2>/dev/null | wc -l | tr -d ' '; }
+sleepers() {
+  local out rc
+  out="$(pgrep -f "sleep 600\.$MARK$" 2>/dev/null)"
+  rc=$?
+  if [ "$rc" -gt 1 ]; then echo pgrep-error; return; fi
+  printf '%s' "$out" | grep -c .
+}
 
 cat > "$W/forker.sh" <<EOF
 #!/usr/bin/env bash
@@ -53,6 +59,29 @@ sleep 1
 check "kill_tree returns with the root dead" "dead" \
   "$(if kill -0 "$ROOT" 2>/dev/null; then echo alive; else echo dead; fi)"
 check "no late-forked sleeper survives a stopped tree" "0" "$(sleepers)"
+
+mkdir "$W/fake" || exit 1
+cat > "$W/fake/ps" <<'EOF'
+#!/usr/bin/env bash
+n=$(( $(cat "$FAKE_N" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$FAKE_N"
+f="$FAKE_DIR/t$n"
+[ -f "$f" ] || f="$FAKE_DIR/t4"
+cat "$f"
+EOF
+chmod +x "$W/fake/ps"
+sleep 600.$MARK & PID_R=$!
+sleep 600.$MARK & PID_A=$!
+sleep 600.$MARK & PID_B=$!
+printf '%s 1\n' "$PID_R" > "$W/fake/t1"
+printf '%s 1\n%s %s\n' "$PID_R" "$PID_A" "$PID_R" > "$W/fake/t2"
+printf '%s 1\n%s %s\n%s %s\n' "$PID_R" "$PID_A" "$PID_R" "$PID_B" "$PID_A" > "$W/fake/t3"
+cp "$W/fake/t3" "$W/fake/t4"
+( PATH="$W/fake:$PATH" FAKE_DIR="$W/fake" FAKE_N="$W/fake/n" kill_tree "$PID_R" )
+sleep 0.5
+check "a pid first seen in the third snapshot is still stopped and killed" "dead" \
+  "$(if kill -0 "$PID_B" 2>/dev/null; then echo alive; else echo dead; fi)"
+check "the fake ps was read until a pass found nothing new" "4" "$(cat "$W/fake/n")"
 
 echo "kill-tree rows: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
