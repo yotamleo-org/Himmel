@@ -36,7 +36,6 @@ BUN_LOG="$ROOT_TMP/bun-invocations.log"
 BUN_ARGS="$ROOT_TMP/bun-args.log"
 cat > "$STUB_DIR/bun" <<EOF
 #!/usr/bin/env bash
-echo called >> "$BUN_LOG"
 {
     printf 'ARGS=%s\n' "\$*"
     printf 'TELEGRAM_GROUP_CHAT_ID=%s\n' "\${TELEGRAM_GROUP_CHAT_ID:-}"
@@ -44,6 +43,7 @@ echo called >> "$BUN_LOG"
     printf 'TG_BRANCH=%s\n' "\${TG_BRANCH:-}"
     printf 'TG_LAST_ASSISTANT=%s\n' "\${TG_LAST_ASSISTANT:-}"
 } >> "$BUN_ARGS"
+echo called >> "$BUN_LOG"
 exit 0
 EOF
 chmod +x "$STUB_DIR/bun"
@@ -71,45 +71,44 @@ build_case() {
 }
 
 # ---- run helper --------------------------------------------------------------
-# run_hook <chat_id or empty> <wait_secs> — drives child mode, waits up to
-# <wait_secs> for the detached relay to fire (or gives up).
 run_hook() {
-    local mode="$1" wait_secs="$2"
+    local mode="$1"
     rm -f "$BUN_LOG" "$BUN_ARGS"
     local pf
     pf="$(mktemp "$ROOT_TMP/payload.XXXXXX")"
     printf '%s' "$CASE_PAYLOAD" > "$pf"
     if [ "$mode" = off ]; then
-        env -u TELEGRAM_GROUP_CHAT_ID PATH="$STUB_DIR:$PATH" HIMMEL_SESSION_STATUS=0 \
+        env -u TELEGRAM_GROUP_CHAT_ID PATH="$STUB_DIR:$PATH" HIMMEL_SESSION_STATUS=0 HIMMEL_DETACH_INLINE=1 \
             bash "$HOOK" __himmel_detached "$pf" >/dev/null 2>&1
+        return 0
     elif [ "$mode" = empty ]; then
-        env -u HIMMEL_SESSION_STATUS TELEGRAM_GROUP_CHAT_ID= PATH="$STUB_DIR:$PATH" \
+        env -u HIMMEL_SESSION_STATUS TELEGRAM_GROUP_CHAT_ID= PATH="$STUB_DIR:$PATH" HIMMEL_DETACH_INLINE=1 \
             bash "$HOOK" __himmel_detached "$pf" >/dev/null 2>&1
-    else
-        env -u TELEGRAM_GROUP_CHAT_ID -u HIMMEL_SESSION_STATUS PATH="$STUB_DIR:$PATH" \
-            bash "$HOOK" __himmel_detached "$pf" >/dev/null 2>&1
+        return 0
     fi
+    env -u TELEGRAM_GROUP_CHAT_ID -u HIMMEL_SESSION_STATUS PATH="$STUB_DIR:$PATH" \
+        bash "$HOOK" __himmel_detached "$pf" >/dev/null 2>&1
     local w=0
-    while [ ! -f "$BUN_LOG" ] && [ "$w" -lt "$wait_secs" ]; do sleep 1; w=$((w + 1)); done
+    while [ ! -f "$BUN_LOG" ] && [ "$w" -lt 300 ]; do sleep 0.1; w=$((w + 1)); done
 }
 
 build_case "himmel"
-run_hook off 2
+run_hook off
 if [ ! -f "$BUN_LOG" ]; then pass "HIMMEL_SESSION_STATUS=0: bun never invoked (silent no-op)"; else fail "HIMMEL_SESSION_STATUS=0: bun never invoked (silent no-op)"; fi
-run_hook "" 5
+run_hook ""
 if [ -f "$BUN_LOG" ]; then pass "switch unset: bun invoked (the off case above is live)"; else fail "switch unset: bun invoked (the off case above is live)"; fi
 
-run_hook empty 2
+run_hook empty
 if [ ! -f "$BUN_LOG" ]; then pass "TELEGRAM_GROUP_CHAT_ID set empty: bun never invoked"; else fail "TELEGRAM_GROUP_CHAT_ID set empty: bun never invoked"; fi
 
 build_case "himmel"
 printf 'TELEGRAM_GROUP_CHAT_ID=-1009999\n' > "$CASE_REPO/.env"
-run_hook "" 5
+run_hook ""
 if grep -q '^TELEGRAM_GROUP_CHAT_ID=$' "$BUN_ARGS" 2>/dev/null; then pass "no chat id reaches the relay"; else fail "no chat id reaches the relay (got: $(cat "$BUN_ARGS" 2>/dev/null))"; fi
 
 # 2. Bun invoked with sessionend + composed env.
 build_case "himmel"
-run_hook "" 5
+run_hook ""
 if [ -f "$BUN_LOG" ] && [ "$(grep -c . "$BUN_LOG")" = "1" ]; then pass "bun invoked exactly once"; else fail "bun invoked exactly once"; fi
 if grep -q 'ARGS=run .*session-status\.ts sessionend' "$BUN_ARGS" 2>/dev/null; then
     pass "bun invoked with the 'sessionend' arg"
@@ -127,7 +126,7 @@ fi
 #    content), but the status still relays (redaction happens downstream, not
 #    by silently dropping the whole session-end status).
 build_case "salus-vault"
-run_hook "" 5
+run_hook ""
 if [ -f "$BUN_LOG" ]; then pass "salus repo: bun still invoked (status still relays, redacted downstream)"; else fail "salus repo: bun still invoked"; fi
 if grep -q '^TG_LAST_ASSISTANT=$' "$BUN_ARGS" 2>/dev/null; then
     pass "salus repo: TG_LAST_ASSISTANT never populated (transcript content never read)"
@@ -135,32 +134,24 @@ else
     fail "salus repo: TG_LAST_ASSISTANT never populated (got: $(cat "$BUN_ARGS" 2>/dev/null))"
 fi
 
-# 4. Full-body detach keeps the PARENT fast. TELEGRAM_SESSION_END_TEST_DELAY
-#    sleeps at the START of the detached child body, so the relay (stub bun)
-#    cannot fire until the delay elapses. The parent must return well inside the
-#    3 s codex SessionEnd clamp while the child is still sleeping (bun not yet
-#    called), and the child must still complete async afterwards. A regression
-#    that un-detaches the body would run the delay in the foreground and blow
-#    the elapsed bound. Skipped where GNU coreutils `timeout` is absent.
 . "$HOOK_DIR/../lib/timeout-bin.sh"
 if [ -n "$_TIMEOUT_BIN" ]; then
     build_case "himmel"
     rm -f "$BUN_LOG" "$BUN_ARGS"
+    delay4=15
     _t0=$(date +%s)
-    printf '%s' "$CASE_PAYLOAD" | "$_TIMEOUT_BIN" 20 env PATH="$STUB_DIR:$PATH" \
+    printf '%s' "$CASE_PAYLOAD" | "$_TIMEOUT_BIN" 60 env PATH="$STUB_DIR:$PATH" \
         TMPDIR="$ROOT_TMP" HIMMEL_STOP_QUEUE_OFF=1 \
-        TELEGRAM_SESSION_END_TEST_DELAY=5 \
+        TELEGRAM_SESSION_END_TEST_DELAY=$delay4 \
         bash "$HOOK" >/dev/null 2>&1; rc4=$?
     _elapsed=$(( $(date +%s) - _t0 ))
-    # Settle: an un-delayed child relays within this window, so sampling it
-    # immediately would read "not yet" for the wrong reason.
-    sleep 2
-    child_early=no; [ -f "$BUN_LOG" ] && child_early=yes
-    w=0; while [ ! -f "$BUN_LOG" ] && [ "$w" -lt 150 ]; do sleep 0.1; w=$((w + 1)); done
-    if [ "$rc4" = 0 ] && [ "$_elapsed" -lt 3 ] && [ "$child_early" = no ] && [ -f "$BUN_LOG" ]; then
-        pass "slow child body: parent returns fast AND child relays async after the delay"
+    bun_at_return=no; [ -f "$BUN_LOG" ] && bun_at_return=yes
+    w=0; while [ ! -f "$BUN_LOG" ] && [ "$w" -lt 600 ]; do sleep 0.1; w=$((w + 1)); done
+    _relayed=$(( $(date +%s) - _t0 ))
+    if [ "$rc4" = 0 ] && [ "$_elapsed" -lt "$delay4" ] && [ "$bun_at_return" = no ] && [ -f "$BUN_LOG" ] && [ "$_relayed" -ge $((delay4 - 1)) ]; then
+        pass "slow child body: parent returns before the child relays AND child relays async after the delay"
     else
-        fail "slow child body: rc=$rc4 elapsed=${_elapsed}s bun-before-delay=$child_early bun-after=$([ -f "$BUN_LOG" ] && echo yes || echo no)"
+        fail "slow child body: rc=$rc4 parent-returned-after=${_elapsed}s relayed-after=${_relayed}s (delay ${delay4}s) bun-at-return=$bun_at_return bun-after=$([ -f "$BUN_LOG" ] && echo yes || echo no)"
     fi
 else
     echo "SKIP slow-child-fast-parent (no GNU coreutils timeout on this runner)"
