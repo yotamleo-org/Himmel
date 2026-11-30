@@ -3382,6 +3382,11 @@ if command -v flock >/dev/null 2>&1; then
   check 'live worker: the fleet rows pass under a simulated worker session environment' 0 "$rc"
   not_contains 'live worker: no fleet row fails under a simulated worker session environment' "$out" 'FAIL - fleet'
 fi
+prefacecontent55="$(cat "$preface17b" 2>/dev/null || true)"
+contains "55 R3 the composed preface says to search with Grep/Glob when the tools list them" "$prefacecontent55" \
+  "when your tools list them, else \`git grep\`/\`git ls-files\`"
+not_contains "55 R3 the composed preface no longer bans Grep/Glob" "$prefacecontent55" "no Grep/Glob"
+not_contains "55 R4 the composed preface no longer says to probe context fill" "$prefacecontent55" "Probe context fill"
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-headed-arm-worker.sh"
