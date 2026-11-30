@@ -6123,6 +6123,11 @@ for dn_pair in 9801:7001:docs/a.md 9802:7003:docs/c.md 9804:7004:docs/d.md 9805:
 done
 printf 'Slice one.\n\nRemaining: finish the CLI half\n' > "$PR_BODY_DIR/7012"
 printf 'Slice one.\n\nRemaining: edit docs/e.md\n\n## Ticket coverage\n\n- run the replay: owed -> proof by 2026-12-02\n' > "$PR_BODY_DIR/7009"
+dn_mk "$KP-9814" "To Do" High '[]' '["v1.0.1"]' '[]' "partial 9814" "Edit scripts/lib/dn-9814.sh."
+dn_commit "$DA/git" "fix(x): [$KP-9814] slice one (#7014)" "" docs/m14.md
+printf '{"ts":"t","event":"merge","key":"%s","pr":"7014","contract":"no","result":"noop"}\n' "$KP-9814" >> "$DA/st/status-events.jsonl"
+printf 'Slice one.\n\nRemaining: compare the numbers with k12.md\n' > "$PR_BODY_DIR/7014"
+dn_commit "$DA/git" "fix: [OTHER-6] an unrelated edit (#7106)" "$(dn_cov "$KP-9814 paragraph of docs/k12.md: done")" docs/k12.md
 dn_commit "$DA/git" "fix(x): [$KP-9820] the fix (#7020)" "" docs/k20.md
 dn_commit "$DA/git" "fix: [OTHER-1] a wide change (#7002)" "$(dn_cov "$KP-9801 paragraph of docs/a.md: done"; printf -- '- %s paragraph of docs/c.md: done\n- %s paragraph of docs/g.md: done\n- %s paragraph of docs/e.md: done\n- %s paragraph of docs/h.md: done\n' "$KP-9802" "$KP-9808" "$KP-9809" "$KP-9810")" docs/a.md docs/c.md docs/g.md docs/e.md docs/h.md
 dn_commit "$DA/git" "fix: [OTHER-2] later edit (#7101)" "$(dn_cov "$KP-9805 paragraph of docs/f5.md: deferred -> $KP-9805: done")" docs/f5.md
@@ -6147,6 +6152,7 @@ check "11235 DN4: and prints no delivered line" "" "$(dn_line "$KP-9804" "$dn0")
 for dn_k in 9805 9806 9807; do has "11235 DN5: $dn_k, whose later commit's line is a deferral, an owed step or out of scope, stays a RESUME row" "$dn0" "RESUME${TAB}$KP-$dn_k${TAB}"; done
 has "11235 DN8: a pathless Remaining never reads the description's file" "$dn0" "RESUME${TAB}$KP-9812${TAB}"
 has "11235 DN9: a remainder file nothing changed stays a RESUME row" "$dn0" "RESUME${TAB}$KP-9813${TAB}"
+has "11235 DN12: a bare file name in the remainder text is no write path, so the ticket stays a RESUME row" "$dn0" "RESUME${TAB}$KP-9814${TAB}"
 has "11235 DN7: an owed proof step in the PR coverage is named in the tail" "$(dn_line "$KP-9809" "$dn0")" "a proof is still owed (2026-12-02): route it to a proof leg, then close"
 has "11235 DN7b: an open owed proof row is named by its id" "$(dn_line "$KP-9810" "$dn0")" "a proof is still owed (o1): route it to a proof leg, then close"
 has "11235 DN1b: with no proof owed the tail names the chief's two ways out" "$(dn_line "$KP-9811" "$dn0")" ": the chief closes it, or records pool-disposition: $KP-9811 slice"
@@ -6229,10 +6235,12 @@ export GIT_SHIM_REAL GIT_SHIM_LOG="$WORK/gitshim.log"
 : > "$GIT_SHIM_LOG"
 dn_perf="$(PATH="$WORK/gitshim:$PATH" dn_run)"
 check "11235 perf: the cited keys are read in one git log, never one grep per To Do key" "0" "$(grep -c -e "--grep=\[$KP-9820\]" -e "--grep=\[$KP-9821\]" "$GIT_SHIM_LOG")"
-check "11235 perf: the shim saw the run's git calls" "1" "$([ "$(grep -c '^-C ' "$GIT_SHIM_LOG")" -gt 0 ] && echo 1 || echo 0)"
+check "11235 perf: one unfiltered subject read for the whole run" "1" "$(grep -c -e ' log main --format=%s$' "$GIT_SHIM_LOG")"
 has "11235 perf: the one read still demotes a To Do ticket a merged PR names" "$dn_perf" "# pool-done-candidate $KP-9820 "
-dn_perf_ro="$(DN_RO=1 dn_run)"
-check "11235 perf: --resume-only prints no To Do done candidate and reads no cited keys" "0" "$(printf '%s\n' "$dn_perf_ro" | grep -c "^# pool-done-candidate $KP-9820 ")"
+: > "$GIT_SHIM_LOG"
+dn_perf_ro="$(PATH="$WORK/gitshim:$PATH" DN_RO=1 dn_run)"
+check "11235 perf: --resume-only reads no unfiltered subjects" "0" "$(grep -c -e ' log main --format=%s$' "$GIT_SHIM_LOG")"
+check "11235 perf: --resume-only prints no To Do done candidate" "0" "$(printf '%s\n' "$dn_perf_ro" | grep -c "^# pool-done-candidate $KP-9820 ")"
 
 # a before/after compare of the live register fails when a real worker writes during the run. Every row this
 # suite writes names a doc or repo under $WORK, a path unique to this run: none may appear in the real register.
