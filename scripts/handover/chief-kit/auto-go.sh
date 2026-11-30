@@ -670,7 +670,7 @@ if [ -n "$CARRY_FROM" ]; then
         SCRATCH=$(himmel_judge_scratch_root) || SCRATCH=""
     fi
     EVD=""
-    { [ -z "$SCRATCH" ] || [ -d "$SCRATCH" ] || { mkdir -p "${SCRATCH%/*}" && { mkdir -m 700 "$SCRATCH" || [ -d "$SCRATCH" ]; }; } 2>/dev/null; } &&
+    { [ -z "$SCRATCH" ] || [ -d "$SCRATCH" ] || { (umask 077; mkdir -p "${SCRATCH%/*}") && { { mkdir -m 700 "$SCRATCH" && chmod g-s "$SCRATCH"; } || [ -d "$SCRATCH" ]; }; } 2>/dev/null; } &&
         { [ -z "$SCRATCH" ] || EVD=$(mktemp -d "$SCRATCH/auto-go.XXXXXX"); } # prim-ok: write-verdict.sh takes evidence only from the judge scratch root
     [ -n "$EVD" ] || fail 9 "cannot stage the no-op evidence under $SCRATCH"
     printf 'auto-go: delta-class.sh classifies %s..%s as none, so the GO of %s on %s carries to this head.\n' "$CARRY_FROM" "$SHA" "$GO_QID" "$CARRY_FROM" > "$EVD/evidence.md" \

@@ -120,7 +120,7 @@ done < "$PFILE"
 
 # one task id = one owned work dir; a live run on the same id is refused, a finished one is started clean
 WORK="$ROOT/bulk-$TASK"
-mkdir -p "$ROOT" 2>/dev/null
+(umask 077; mkdir -p "$ROOT") 2>/dev/null
 # checked before the chmod, which would follow a planted symlink and change its target
 [ -d "$ROOT" ] && [ ! -L "$ROOT" ] && [ -O "$ROOT" ] || usage "$ROOT must be a real directory owned by this user"
 chmod 700 "$ROOT" || usage "cannot restrict $ROOT to this user"

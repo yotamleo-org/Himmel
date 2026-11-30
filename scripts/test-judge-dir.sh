@@ -38,16 +38,25 @@ GUARD="$HERE/hooks/guard-judge-write-scope.sh"
 d="$(umask 022; jd HIMMEL_TMP_ROOT="$T/fresh" bash "$JDS" 9810 2>/dev/null)"
 check "5. a missing scratch root is made 0700 under umask 022" "$(stat -c %a "$T/fresh/claude-$UID_NOW" 2>/dev/null || stat -f %Lp "$T/fresh/claude-$UID_NOW")" "700"
 payload="$(jq -cn --arg p "$d/evidence.md" '{agent_type:"judge-ro",agent_id:"a1",tool_name:"Write",tool_input:{file_path:$p,content:"x"}}')"
+check "5. the guard payload was built" "$([ -n "$payload" ] && echo yes || echo no)" "yes"
 printf '%s' "$payload" | env HIMMEL_TMP_ROOT="$T/fresh" bash "$GUARD" >/dev/null 2>&1; rc=$?
 check "5. the write-scope guard accepts a judge dir on a root judge-dir.sh just made" "$rc" "0"
+printf '%s' "$payload" | env HIMMEL_TMP_ROOT="$T/elsewhere-root" bash "$GUARD" >/dev/null 2>&1; rc=$?
+check "5. the same payload under another root is refused (the guard reads the path)" "$rc" "2"
+
+mkdir -p "$T/setgid"; chmod g+s "$T/setgid"
+d="$(umask 022; jd HIMMEL_TMP_ROOT="$T/setgid" bash "$JDS" 9813 2>/dev/null)"
+check "5b. a root made under a setgid parent is still 0700" "$(stat -c %a "$T/setgid/claude-$UID_NOW" 2>/dev/null || stat -f %Lp "$T/setgid/claude-$UID_NOW")" "700"
 
 mkdir -p "$T/loose/claude-$UID_NOW"; chmod 755 "$T/loose/claude-$UID_NOW"
-out="$(jd HIMMEL_TMP_ROOT="$T/loose" bash "$JDS" 9811 2>/dev/null)"; rc=$?
+out="$(jd HIMMEL_TMP_ROOT="$T/loose" bash "$JDS" 9811 2>"$T/loose.err")"; rc=$?
 check "6. an existing scratch root that is not 0700 is refused" "$([ "$rc" -ne 0 ] && [ -z "$out" ] && echo yes || echo no)" "yes"
+check "6. the refusal names the root rule" "$(grep -q 'not a 0700 directory' "$T/loose.err" && echo yes || echo no)" "yes"
 
 mkdir -p "$T/linked" "$T/elsewhere"
-ln -s "$T/elsewhere" "$T/linked/claude-$UID_NOW"
-out="$(jd HIMMEL_TMP_ROOT="$T/linked" bash "$JDS" 9812 2>/dev/null)"; rc=$?
+ln -s "$T/elsewhere" "$T/linked/claude-$UID_NOW" || { echo "FATAL: cannot link the fixture root"; exit 1; }
+out="$(jd HIMMEL_TMP_ROOT="$T/linked" bash "$JDS" 9812 2>"$T/linked.err")"; rc=$?
 check "7. a symlinked scratch root is refused" "$([ "$rc" -ne 0 ] && [ -z "$out" ] && echo yes || echo no)" "yes"
+check "7. the refusal names the root rule" "$(grep -q 'not a 0700 directory' "$T/linked.err" && echo yes || echo no)" "yes"
 
 if [ "$fails" = 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

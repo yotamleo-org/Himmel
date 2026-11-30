@@ -63,7 +63,7 @@ start="$(pstart "$holder")" || start="-"
 [ -n "$start" ] || start="-"
 
 if [ ! -e "$SCRATCH_ROOT" ] && [ ! -L "$SCRATCH_ROOT" ]; then
-    { mkdir -p "${SCRATCH_ROOT%/*}" && { mkdir -m 700 "$SCRATCH_ROOT" || [ -d "$SCRATCH_ROOT" ]; }; } 2>/dev/null || die "cannot create $SCRATCH_ROOT"
+    { (umask 077; mkdir -p "${SCRATCH_ROOT%/*}") && { { mkdir -m 700 "$SCRATCH_ROOT" && chmod g-s "$SCRATCH_ROOT"; } || [ -d "$SCRATCH_ROOT" ]; }; } 2>/dev/null || die "cannot create $SCRATCH_ROOT"
 fi
 root_mode="$(stat -c %a "$SCRATCH_ROOT" 2>/dev/null || stat -f %Lp "$SCRATCH_ROOT" 2>/dev/null)" || root_mode=""  # swallow-ok: an unread mode is not 700, so the root is refused below
 [ -d "$SCRATCH_ROOT" ] && [ ! -L "$SCRATCH_ROOT" ] && [ -O "$SCRATCH_ROOT" ] && [ "$root_mode" = 700 ] || die "refusing $SCRATCH_ROOT: not a 0700 directory this uid owns"
