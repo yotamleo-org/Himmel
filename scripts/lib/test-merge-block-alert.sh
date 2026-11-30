@@ -788,8 +788,9 @@ if command -v timeout >/dev/null 2>&1; then
     new_case t9
     chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
     t3_owner "$CASE" ownerchief N11927 "$BR"
-    if ( unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; git -C "$CASE" init -q ); then
-        ( cd "$CASE" && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE && MBA_HANDOVER_ROOT='' HANDOVER_DIR='' MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV" )
+    clean_git_env() { local v; for v in $(git rev-parse --local-env-vars); do unset "$v"; done; }
+    if ( clean_git_env; git -C "$CASE" init -q ); then
+        ( cd "$CASE" && clean_git_env && MBA_HANDOVER_ROOT='' HANDOVER_DIR='' MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV" )
     else
         fail "T9: the fixture repo could not be created"
     fi
@@ -798,9 +799,9 @@ if command -v timeout >/dev/null 2>&1; then
 
     new_case t10
     chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
-    t3_owner "$CASE" ownerchief N11927 fix/team@v2
-    MBA_STUB_BRANCH=fix/team@v2 run_alert "$CASE" octo/demo 42 $H "$RV"
-    eq "T10: a branch name carrying an @ still reaches its owning chief" 1 "$(chief_lines "$CASE" ownerchief)"
+    t3_owner "$CASE" ownerchief N11927 'fix/team@v2%2'
+    MBA_STUB_BRANCH='fix/team@v2%2' run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T10: a branch name carrying an @ and a % still reaches its owning chief" 1 "$(chief_lines "$CASE" ownerchief)"
 else
     echo "  SKIP: R7-R13b, R17, T1-T10 need GNU timeout"
 fi
