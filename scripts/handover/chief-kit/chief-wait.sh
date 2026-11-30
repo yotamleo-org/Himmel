@@ -498,8 +498,14 @@
 #   chief-duty <n> as of <time>Z[ stale]:   (stale: a list older than 900 s)
 # A wake also carries `chief-duty sweep failing rc=<rc> since <time>Z` while the sweep fails, and
 # `chief-duty off: <reason>` when an input a named sweep needs is missing. The owed-stale lines are
-# folded into one `DUTY owed-stale x<n> (not listed; run the sweep by hand)`; every other line printed
-# is marked shown. A sample that no earlier rule woke on prints
+# folded into one `DUTY owed-stale x<n> (not listed; run the sweep by hand)`; every other line listed
+# is marked shown. Under the header a wake prints only the lines that are new or changed since the
+# last wake that showed them (keyed by kind and target; a token like 2d or 12m is an age, not a
+# change), then `chief-duty: <n> duty rows unchanged, see <inbox>.wait.duty` for the rest.
+# Wake cap: the carried lists of one wake (this one and the underfilled / pool-unresolved
+# candidate list) share CHIEF_WAIT_WAKE_CAP bytes (default 6144); the candidate list takes at most
+# half. Lines past the cap become `chief-duty: <n> more duty rows over the <cap>-byte wake cap, see
+# <inbox>.wait.duty` and count as shown. A sample that no earlier rule woke on prints
 #   WAKE chief-duty <n> new=<kind>:<id>[,...]
 # when an id in its list is not shown, was on an earlier fresh list in the same phase and is past its
 # kind's minimum age; guard-refusal, printed once, counts on its first list. An id that only leaves
@@ -518,7 +524,10 @@
 #   <inbox>.wait.duty        the last fresh duty list, verbatim.
 #   <inbox>.wait.duty-state  `<kind> <id> <phase> <first seen> <last seen> <shown 0|1>` per listed id
 #                        and unread source (kind ?).
-#   <inbox>.wait.duty-fail   `<rc> <first failure epoch>` while the sweep fails.
+#   <inbox>.wait.duty-seen  `<key><TAB><line signature>` of every line the last wake listed.
+#   <inbox>.wait.pool-block, <inbox>.wait.pool-shown  the last candidate list in full, and the
+#                        signature of the last one a wake printed (its rows and unresolved lines).
+#   <inbox>.wait.duty-fail  `<rc> <first failure epoch>` while the sweep fails.
 #   <inbox>.wait.duty-out, <inbox>.wait.duty-err  the last sweep's stdout and stderr.
 #   <inbox>.wait       heartbeat, rewritten every poll:
 #                      `hb=<epoch> pid=<pid> key=<sha16> tick=<ok|fail|-> state=waiting`,
@@ -752,7 +761,23 @@ case "$duty_timeout" in ''|*[!0-9]*|??????????*) duty_timeout=60 ;; esac
 duty_autorun=0
 [ "${CHIEF_WAIT_DUTY_AUTORUN:-}" != 1 ] || duty_autorun=1
 duty_file="$inbox.wait.duty"; duty_state="$inbox.wait.duty-state"; duty_fail="$inbox.wait.duty-fail"
+duty_seen="$inbox.wait.duty-seen"
 duty_t=""
+wake_cap="${CHIEF_WAIT_WAKE_CAP:-6144}"
+case "$wake_cap" in ''|*[!0-9]*|??????????*) wake_cap=6144 ;; esac
+wake_cap=$((10#$wake_cap)); [ "$wake_cap" -gt 0 ] || wake_cap=6144
+carry_left=$wake_cap
+cap_lines() {
+    LC_ALL=C awk -v b="$1" -v pre="$2" -v suf="$3" '
+        { line[++n] = $0; tot += length($0) + 1 }
+        END {
+            if (tot <= b) { for (i = 1; i <= n; i++) print line[i]; exit }
+            room = b - length(pre suf) - length(n "") - 1
+            for (i = 1; i <= n && used + length(line[i]) + 1 <= room; i++) { print line[i]; used += length(line[i]) + 1 }
+            print pre (n - i + 1) suf
+        }'
+}
+carry_spent() { carry_left=$((carry_left - $(printf '%s\n' "$1" | wc -c))); }
 
 # One waiter per inbox: a second would double every wake. flock is atomic and
 # the lock dies with the waiter; every child runs with fd 9 closed, so a killed
@@ -932,8 +957,9 @@ duty_carry() {
     [ -n "$duty_cmd" ] || return 0
     if [ -z "$console_doc" ]; then printf 'chief-duty off: no --doc\n'; return 0; fi
     if [ -z "$legs_from" ]; then printf 'chief-duty off: no --workers-from\n'; return 0; fi
-    local state="$duty_state" at stale="" body marked rc since
+    local state="$duty_state" at stale="" body marked rc since seen="$duty_seen" sorted hdr new unchanged sum="" rows=""
     [ -f "$state" ] || state=/dev/null
+    [ -f "$seen" ] || seen=/dev/null
     if [ -f "$duty_file" ] && awk '
         FILENAME == ARGV[1] { if ($1 == "?" && $5 - $4 >= 900) old[$2] = 1; next }
         $1 == "DUTY" || $1 == "DUTY-RAN" { found = 1 }
@@ -948,8 +974,21 @@ duty_carry() {
                 if (slot) out[slot] = "DUTY owed-stale x" n " (not listed; run the sweep by hand)"
                 for (i = 1; i <= m; i++) print out[i]
             }' "$duty_file")" || return 1
-        printf 'chief-duty %s as of %sZ%s:\n%s\n' "$(grep -c '^DUTY ' "$duty_file")" \
-            "$(date -u -d "@$at" +%Y-%m-%dT%H:%M:%S)" "$stale" "$body" || return 1  # gnu-ok: Linux-only kit
+        sorted="$(printf '%s\n' "$body" | LC_ALL=C awk "$duty_id_awk"'
+            function key() { if ($1 == "DUTY" && $2 == "owed-stale") return "DUTY owed-stale"; if ($1 == "DUTY") return "DUTY " $2 " " duty_id(); if ($1 == "DUTY-RAN") return $1 " " $2 " " $3; return $0 }
+            function sig(   i, s) { for (i = 1; i <= NF; i++) s = s " " ($i ~ /^[0-9]+[smhd]$/ ? "~" : $i); return s }
+            FILENAME == ARGV[1] { c = index($0, "\t"); if (c) was[substr($0, 1, c - 1)] = substr($0, c + 1); next }
+            { k = key(); s = sig(); print "S\t" k "\t" s; print ((k in was) && was[k] == s ? "U" : "N") "\t" $0 }' "$seen" -)" || return 1
+        new="$(printf '%s\n' "$sorted" | sed -n 's/^N\t//p')"
+        unchanged="$(printf '%s\n' "$sorted" | sed -n '/^U\t/p' | grep -c .)"  # swallow-ok: grep -c prints 0 and exits 1 when no line is unchanged
+        [ "$unchanged" = 0 ] || sum="chief-duty: $unchanged duty rows unchanged, see $duty_file"
+        hdr="$(printf 'chief-duty %s as of %sZ%s:' "$(grep -c '^DUTY ' "$duty_file")" \
+            "$(date -u -d "@$at" +%Y-%m-%dT%H:%M:%S)" "$stale")" || return 1  # gnu-ok: Linux-only kit
+        carry_spent "$hdr"; [ -z "$sum" ] || carry_spent "$sum"
+        [ -z "$new" ] || rows="$(printf '%s\n' "$new" | cap_lines "$carry_left" 'chief-duty: ' " more duty rows over the $wake_cap-byte wake cap, see $duty_file")" || return 1
+        [ -z "$rows" ] || carry_spent "$rows"
+        printf '%s\n' "$hdr" ${rows:+"$rows"} ${sum:+"$sum"} || return 1
+        printf '%s\n' "$sorted" | sed -n 's/^S\t//p' | atomic_write "$duty_seen" || return 1
         if [ -f "$duty_state" ]; then
             marked="$(awk "$duty_id_awk"'
                 FILENAME == ARGV[1] { if ($1 == "DUTY" && $2 != "owed-stale") printed[$2 " " duty_id()] = 1; next }
@@ -957,6 +996,8 @@ duty_carry() {
             printf '%s' "${marked:+$marked
 }" | atomic_write "$duty_state"
         fi
+    else
+        rm -f "$duty_seen"
     fi
     [ -f "$duty_fail" ] || return 0
     read -r rc since < "$duty_fail" || return 0
@@ -1708,7 +1749,25 @@ underfill_wake() {
         fi
         printf '%s\n' "$sum" > "$pool_sig_file" 2>/dev/null
     fi
-    printf '%s\n' "$blk"
+    pool_block_print "$blk"
+}
+pool_shown_file="$inbox.wait.pool-shown"; pool_block_file="$inbox.wait.pool-block"
+pool_block_print() {
+    local rest sig out
+    printf '%s\n' "$1" | sed -n '1,2p' || return 1
+    rest="$(printf '%s\n' "$1" | sed '1,2d')"
+    [ -n "$rest" ] || return 0
+    printf '%s\n' "$rest" | atomic_write "$pool_block_file" || { printf '%s\n' "$rest"; return; }
+    sig="$({ printf '%s\n' "$rest" | grep -v '^#'; printf '%s\n' "$pool_unresolved"; } | cksum)"
+    if [ "$sig" = "$(cat "$pool_shown_file" 2>/dev/null)" ]; then  # swallow-ok: no marker reads empty, so the first wake prints the list
+        out="# dispatch candidates unchanged since the last wake that showed them, see $pool_block_file"
+    else
+        [ "$(printf '%s\n' "$rest" | wc -c)" -le "$((carry_left / 2))" ] || rest="$(printf '%s\n' "$rest" | grep '^# pool-unresolved '; printf '%s\n' "$rest" | grep -v '^# pool-unresolved ')"  # swallow-ok: a grep with no match adds nothing
+        out="$(printf '%s\n' "$rest" | cap_lines "$((carry_left / 2))" '# dispatch candidates: ' " more lines over the $wake_cap-byte wake cap, see $pool_block_file")" || return 1
+        printf '%s\n' "$sig" > "$pool_shown_file" 2>/dev/null  # swallow-ok: a lost marker only prints the list once more
+    fi
+    printf '%s\n' "$out" || return 1
+    carry_spent "$out"
 }
 underfill_block() { # prints the WAKE block for the pool pool_probe just read; fail-open on the dispatchable list
     local back="" back_keys="" back_dispatch="" back_summary="" extra="" count="" dkeys="" intake_ver="" wake=underfilled short="" listed="" back_failed="" tail="" declared="" left="" ready_held="" ready_ver=""
