@@ -9,7 +9,9 @@ code: the agent gets the ticket text and the tree at the commit's first parent
               (--class <name> keeps one class: many-file, spec-backed, bug-fix, ordinary)
   emit        write task directories for chosen merge commits
   validate    keep a task only if its hidden tests fail at the base and pass at the merge
-  accept      (called by a task's accept.sh) run the hidden tests over a tree
+  green       the hidden tests must pass at the merge, the reference fix
+  accept      (called by a task's accept.sh) run the hidden tests over a tree; the
+              log keeps the tail of each test's own output, run in the disk temp root
 
 Each command takes --help. The source is tagged from the ticket: bug (Jira type
 Bug), escape (a post-merge escape or regression), else proof-first. The class is
@@ -26,6 +28,7 @@ ticket text is recorded data, kept verbatim, as the docs gates treat fixtures.
 """
 
 import argparse
+import collections
 import gzip
 import json
 import os
@@ -34,7 +37,9 @@ import shutil
 import signal
 import subprocess
 import sys
+import select
 import tempfile
+import time
 
 SUBJECT = re.compile(r"^[a-z]+(\([^)]*\))?!?: \[([A-Z][A-Z0-9]*-\d+)\] .* \(#(\d+)\)$")
 TEST = re.compile(r"(^|/)test-[^/]*\.sh$")
@@ -50,6 +55,10 @@ NOT_CHECK = re.compile(r"^(echo|printf|bash|sh|cp|mv|rm|mkdir|cat|trap|local|exp
                        r"|grep|sed|awk|jq|git|exit|return|die|fail|bad|warn|log|note|info|err|error|python3|node|env"
                        r"|timeout|touch|chmod|ln|tee|sleep|eval|exec|set|unset|mk\w*|write\w*)$")
 DATE = "2026-01-01T00:00:00Z"
+OUTPUT_LINES = 40
+OUTPUT_FAILS = 20
+OUTPUT_WIDTH = 240
+FAILED = re.compile(r"\bFAIL|\bnot ok\b")
 CLASSES = ("many-file", "spec-backed", "bug-fix", "ordinary")
 CLASS_MODULE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lanes", "build-class.mjs")
 
@@ -276,12 +285,92 @@ def overlay_path(root, rel):
     return cur
 
 
+def scratch_dir(label):
+    """A new directory under the disk temp root; under the system temp dir when no disk root resolves."""
+    lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "lib", "himmel-tmp.sh")
+    try:
+        r = subprocess.run(["bash", "-c", '. "$1" && himmel_tmp_mkdir "$2"', "mine-tasks", lib, label],
+                           capture_output=True, text=True, timeout=60)
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return tempfile.mkdtemp(prefix=label + ".")
+
+
+class OutputKeep:
+    def __init__(self):
+        self.n = 0
+        self.fails = []
+        self.tail = collections.deque(maxlen=OUTPUT_LINES)
+        self.partial = b""
+
+    def feed(self, data):
+        parts = (self.partial + data).split(b"\n")
+        self.partial = parts.pop()[:OUTPUT_WIDTH]
+        for raw in parts:
+            self.add(raw[:OUTPUT_WIDTH])
+
+    def finish(self):
+        if self.partial:
+            self.add(self.partial)
+        self.partial = b""
+
+    def add(self, raw):
+        line = raw.decode("utf-8", "replace").rstrip("\r")
+        if len(self.fails) < OUTPUT_FAILS and FAILED.search(line):
+            self.fails.append((self.n, line))
+        self.tail.append((self.n, line))
+        self.n += 1
+
+    def lines(self):
+        first = self.tail[0][0] if self.tail else 0
+        shown = [l for n, l in self.fails if n < first]
+        if shown:
+            shown.append("...")
+        shown += [l for _, l in self.tail]
+        return ["    " + re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]", "?", l) for l in shown]
+
+
+def pump(p, keep, timeout):
+    fd = p.stdout.fileno()
+    deadline = time.monotonic() + timeout
+    left = timeout
+    while left > 0:
+        if select.select([fd], [], [], min(left, 0.5))[0]:
+            data = os.read(fd, 65536)
+            if not data:
+                try:
+                    return p.wait(timeout=max(deadline - time.monotonic(), 0)) == 0, False
+                except subprocess.TimeoutExpired:
+                    return False, True
+            keep.feed(data)
+        elif p.poll() is not None:
+            return p.returncode == 0, False
+        left = deadline - time.monotonic()
+    return False, True
+
+
+def drain(p, keep):
+    fd = p.stdout.fileno()
+    while select.select([fd], [], [], 0)[0]:
+        data = os.read(fd, 65536)
+        if not data:
+            break
+        keep.feed(data)
+    keep.finish()
+    p.stdout.close()
+
+
 def run_hidden(task_dir, tree, timeout):
     """Copy the tree, lay the hidden files over it, run each hidden test; (passed, total, lines)."""
     task = json.load(open(os.path.join(task_dir, "task.json"), encoding="utf-8"))
-    work = tempfile.mkdtemp(prefix="lq-accept.")
-    home = tempfile.mkdtemp(prefix="lq-home.")
+    work = scratch_dir("lq-accept")
+    home = os.path.join(work, "home")
+    tmp = os.path.join(work, "tmp")
     try:
+        os.makedirs(home)
+        os.makedirs(tmp)
         dst = os.path.join(work, "t")
         shutil.copytree(tree, dst, symlinks=True)
         if os.path.isfile(os.path.join(dst, ".git")):
@@ -295,7 +384,7 @@ def run_hidden(task_dir, tree, timeout):
                 rel = os.path.relpath(src, hidden)[: -len(".ref.gz")]
                 with gzip.open(src, "rb") as fi, open(overlay_path(dst, rel), "wb") as fo:
                     shutil.copyfileobj(fi, fo)
-        env = {"HOME": home, "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "TMPDIR": tempfile.gettempdir(),
+        env = {"HOME": home, "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "TMPDIR": tmp,
                "LANG": "C.UTF-8", "GIT_AUTHOR_NAME": "lq", "GIT_AUTHOR_EMAIL": "lq@invalid",
                "GIT_COMMITTER_NAME": "lq", "GIT_COMMITTER_EMAIL": "lq@invalid",
                "GIT_AUTHOR_DATE": DATE, "GIT_COMMITTER_DATE": DATE}
@@ -303,24 +392,26 @@ def run_hidden(task_dir, tree, timeout):
             os.chmod(os.path.join(dst, rel), 0o755)
         passed, out = 0, []
         for t in task["tests"]:
+            keep = OutputKeep()
             p = subprocess.Popen(["bash", t], cwd=dst, env=env, stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
             try:
-                ok = p.wait(timeout=timeout) == 0
-            except subprocess.TimeoutExpired:
-                ok = False
+                ok, timed_out = pump(p, keep, timeout)
             finally:
                 try:
                     os.killpg(p.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
                 p.wait()
+            drain(p, keep)
             passed += ok
             out.append("%s %s" % ("ok" if ok else "FAIL", t))
+            out.extend(keep.lines())
+            if timed_out:
+                out.append("    (stopped after %d s)" % timeout)
         return passed, len(task["tests"]), out
     finally:
         shutil.rmtree(work, ignore_errors=True)
-        shutil.rmtree(home, ignore_errors=True)
 
 
 def cmd_accept(a):
@@ -343,6 +434,7 @@ def commit_tree(dest):
     env = dict(os.environ, GIT_AUTHOR_DATE=DATE, GIT_COMMITTER_DATE=DATE)
     for args in (["init", "-q", "-b", "lq-task"], ["add", "-A"],
                  ["-c", "user.name=lane-quality", "-c", "user.email=lane-quality@invalid", "-c", "commit.gpgsign=false",
+                  "-c", "gc.auto=0", "-c", "maintenance.auto=false",
                   "commit", "-q", "--no-verify", "-m", "lane-quality task base"]):
         subprocess.run(["git", "-C", dest, *args], check=True, capture_output=True, env=env)
 
@@ -362,6 +454,23 @@ def cmd_validate(a):
                 print("  " + line)
         good = not res["base"] and res["merge"]
         print("validate: %s %s" % (task["id"], "kept" if good else "refused"))
+        return 0 if good else 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def cmd_green(a):
+    task = json.load(open(os.path.join(a.task_dir, "task.json"), encoding="utf-8"))
+    tmp = scratch_dir("lq-green")
+    try:
+        d = os.path.join(tmp, "reference")
+        tree_repo(a.repo, task["merge_sha"], d)
+        passed, total, out = run_hidden(a.task_dir, d, a.timeout)
+        good = total > 0 and passed == total
+        print("reference: %s (%d/%d)" % ("passes" if good else "fails", passed, total))
+        for line in out:
+            print("  " + line)
+        print("green: %s %s" % (task["id"], "kept" if good else "refused"))
         return 0 if good else 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -415,6 +524,11 @@ def main(argv):
     v.add_argument("--repo", default=".", help="source repository holding both commits (default: .)")
     v.add_argument("--timeout", type=int, default=120, help="seconds per test file (default: 120)")
 
+    g = sub.add_parser("green", help="hidden tests must pass at the merge, the reference fix (run.sh checks this before a paid run)")
+    g.add_argument("task_dir")
+    g.add_argument("--repo", default=".", help="source repository holding the merge commit (default: .)")
+    g.add_argument("--timeout", type=int, default=120, help="seconds per test file (default: 120)")
+
     t = sub.add_parser("accept", help="run a task's hidden tests over a tree (called by accept.sh)")
     t.add_argument("task_dir")
     t.add_argument("tree")
@@ -433,7 +547,7 @@ def main(argv):
             print("mine-tasks: no specs directory: pass --specs or set LQ_SPECS_DIR", file=sys.stderr)
             return 2
     try:
-        return {"candidates": cmd_candidates, "emit": cmd_emit, "validate": cmd_validate, "accept": cmd_accept}[a.cmd](a)
+        return {"candidates": cmd_candidates, "emit": cmd_emit, "validate": cmd_validate, "green": cmd_green, "accept": cmd_accept}[a.cmd](a)
     except ClassModuleError as e:
         print("mine-tasks: %s" % e, file=sys.stderr)
         return 2

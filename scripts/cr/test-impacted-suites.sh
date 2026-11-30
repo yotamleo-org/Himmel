@@ -341,6 +341,74 @@ change $'scripts/q/ta\tb.sh'
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-q-tab\.sh$'; then pass "changed path with a tab selects its suite"; else fail "tab path selected nothing: $out"; fi
 
+mkf scripts/bin/bus
+mkf scripts/test-bus-path.sh 'bash "$ROOT/scripts/bin/bus"'
+mkf scripts/test-bus-var.sh 'BUS="$HERE/bus"'
+mkf scripts/kit/wire-bus.sh 'bus="$kit/../bin/bus"; . "$lib"'
+mkf scripts/test-wire-bus-only.sh 'bash scripts/kit/wire-bus.sh'
+mkf scripts/kit/own-bus.sh $'bus="$kit/../bin/bus"\n. "$bus"'
+mkf scripts/test-own-bus-only.sh 'bash scripts/kit/own-bus.sh'
+mkf scripts/kit/cmt-asg-bus.sh 'lib=./other; . "$lib" # scripts/bin/bus'
+mkf scripts/test-cmt-asg-bus-only.sh 'bash scripts/kit/cmt-asg-bus.sh'
+mkf scripts/kit/cmt-src-bus.sh $'bus="$kit/../bin/bus"\necho ready # source "$bus"'
+mkf scripts/test-cmt-src-bus-only.sh 'bash scripts/kit/cmt-src-bus.sh'
+mkf scripts/kit/suffix-bus.sh $'bus="$kit/../bin/bus"\n. "$bus.sh"'
+mkf scripts/test-suffix-bus-only.sh 'bash scripts/kit/suffix-bus.sh'
+mkf scripts/kit/quoted-hash-bus.sh $'bus="$kit/../bin/bus"\nprintf \'%s\' \' \x23 note\'; . "$bus"'
+mkf scripts/test-quoted-hash-bus-only.sh 'bash scripts/kit/quoted-hash-bus.sh'
+mkf scripts/kit/brace-bus.sh $'bus="$kit/../bin/bus"\n. "${bus}.sh"'
+mkf scripts/test-brace-bus-only.sh 'bash scripts/kit/brace-bus.sh'
+mkf scripts/kit/semi-hash-bus.sh $'lib=./other;# scripts/bin/bus\n. "$lib"'
+mkf scripts/test-semi-hash-bus-only.sh 'bash scripts/kit/semi-hash-bus.sh'
+mkf scripts/kit/guard-bus.sh $'bus="$kit/../bin/bus"\n. "${bus:?bus path required}"'
+mkf scripts/test-guard-bus-only.sh 'bash scripts/kit/guard-bus.sh'
+mkf scripts/kit/alt-bus.sh $'bus="$kit/../bin/bus"\n. "${bus:+./other}"'
+mkf scripts/test-alt-bus-only.sh 'bash scripts/kit/alt-bus.sh'
+mkf scripts/kit/plainguard-bus.sh $'bus="$kit/../bin/bus"\n. "${bus?bus path required}"'
+mkf scripts/test-plainguard-bus-only.sh 'bash scripts/kit/plainguard-bus.sh'
+mkf scripts/kit/src-bus.sh 'source "$d/bin/bus"'
+mkf scripts/test-src-bus-only.sh 'bash scripts/kit/src-bus.sh'
+mkf scripts/bin/pipeline
+mkf scripts/kit/wire-pipeline.sh 'p="$kit/../bin/pipeline"; . "$lib"'
+mkf scripts/test-wire-pipeline-only.sh 'bash scripts/kit/wire-pipeline.sh'
+mkf scripts/hub/bus-client.ts "import { x } from './bus';"
+mkf scripts/hub/uses-bus-client.test.ts "import { c } from './bus-client';"
+mkf scripts/hub/pipeline-client.ts "import { y } from './pipeline';"
+mkf scripts/hub/uses-pipeline-client.test.ts "import { c } from './pipeline-client';"
+git -C "$FX" add -A
+git -C "$FX" commit -q -m "chore: add the short-name fixtures"
+change scripts/bin/bus
+out="$(run_is "$range")"
+if ! grepq "$out" 'test-wire-bus-only\.sh'; then pass "short name: a suite reaching bus only through a script that assigns its path is not listed"; else fail "short-name assignment closure over-listed: $out"; fi
+if grepq "$out" '^scripts/test-bus-path\.sh$' && grepq "$out" '^scripts/test-bus-var\.sh$'; then pass "short name: a suite naming the path or \$HERE/bus stays listed"; else fail "short-name direct match under-listed: $out"; fi
+if ! grepq "$out" 'test-cmt-asg-bus-only\.sh'; then pass "short name: a path named only in a trailing comment is not an assignment"; else fail "short-name trailing-comment assignment over-listed: $out"; fi
+if ! grepq "$out" 'test-cmt-src-bus-only\.sh'; then pass "short name: a source named only in a trailing comment does not source the variable"; else fail "short-name trailing-comment source over-listed: $out"; fi
+if ! grepq "$out" 'test-suffix-bus-only\.sh'; then pass "short name: sourcing the variable with a suffix appended is not sourcing the path"; else fail "short-name suffixed source over-listed: $out"; fi
+if grepq "$out" '^scripts/test-quoted-hash-bus-only\.sh$'; then pass "short name: a hash inside quotes does not hide a real source of the variable"; else fail "short-name quoted-hash source under-listed: $out"; fi
+if ! grepq "$out" 'test-brace-bus-only\.sh'; then pass "short name: sourcing \${bus}.sh is not sourcing the path"; else fail "short-name braced suffix over-listed: $out"; fi
+if ! grepq "$out" 'test-semi-hash-bus-only\.sh'; then pass "short name: a comment started right after a semicolon is not an assignment"; else fail "short-name semicolon comment over-listed: $out"; fi
+if grepq "$out" '^scripts/test-guard-bus-only\.sh$'; then pass "short name: sourcing \${bus:?...} still counts as sourcing the variable"; else fail "short-name guarded operand under-listed: $out"; fi
+if ! grepq "$out" 'test-alt-bus-only\.sh'; then pass "short name: \${bus:+alt} sources the alternative, not the path"; else fail "short-name alternate-value operand over-listed: $out"; fi
+if grepq "$out" '^scripts/test-plainguard-bus-only\.sh$'; then pass "short name: sourcing \${bus?...} still counts as sourcing the variable"; else fail "short-name non-colon guard under-listed: $out"; fi
+if grepq "$out" '^scripts/test-own-bus-only\.sh$'; then pass "short name: a suite reaching bus through a script that assigns it and sources that variable stays listed"; else fail "short-name sourced variable under-listed: $out"; fi
+if grepq "$out" '^scripts/test-src-bus-only\.sh$'; then pass "short name: a suite reaching bus through an explicit source stays listed"; else fail "short-name source edge under-listed: $out"; fi
+if ! grepq "$out" 'uses-bus-client\.test\.ts'; then pass "short name: a suite importing a module that imports some other module named bus is not listed"; else fail "short-name import key over-listed: $out"; fi
+change scripts/bin/pipeline
+out="$(run_is "$range")"
+if grepq "$out" '^scripts/test-wire-pipeline-only\.sh$'; then pass "a 6+ character extensionless name keeps the assignment closure"; else fail "long-name assignment closure under-listed: $out"; fi
+if grepq "$out" '^scripts/hub/uses-pipeline-client\.test\.ts$'; then pass "a 6+ character extensionless name keeps the import key"; else fail "long-name import key under-listed: $out"; fi
+
+mkf scripts/plug/.claude-plugin/plugin.json '{}'
+mkf scripts/test-plugin-bare.sh 'grep -q plugin.json x'
+mkf scripts/test-plugin-parent.sh 'grep -q ".claude-plugin/plugin.json" x'
+mkf scripts/test-plugin-fullpath.sh 'grep -q scripts/plug/.claude-plugin/plugin.json x'
+git -C "$FX" add -A
+git -C "$FX" commit -q -m "chore: add the plugin.json fixtures"
+change scripts/plug/.claude-plugin/plugin.json
+out="$(run_is "$range")"
+if ! grepq "$out" 'test-plugin-bare\.sh'; then pass "plugin.json: a bare mention is not listed"; else fail "bare plugin.json suite over-listed: $out"; fi
+if grepq "$out" '^scripts/test-plugin-parent\.sh$' && grepq "$out" '^scripts/test-plugin-fullpath\.sh$'; then pass "plugin.json: a suite naming .claude-plugin/plugin.json or the full path stays listed"; else fail "path-naming plugin.json suite under-listed: $out"; fi
+
 # --- 12. the answer does not depend on the cwd it is run from ----------------
 # git ls-tree / git grep are cwd-scoped; from a subdirectory the suites one
 # level up would silently drop out and --check would pass on a partial set.
