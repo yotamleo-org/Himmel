@@ -85,6 +85,7 @@ scan_word() {
     _sep=''
     for ((k = 0; k < ${#w}; k++)); do
         c=${w:k:1}
+        if [ "$c" = "\\" ] && [ "$_q" != "'" ]; then k=$((k + 1)); continue; fi
         if [ -n "$_q" ]; then
             [ "$c" != "$_q" ] || _q=''
         else
@@ -96,19 +97,20 @@ scan_word() {
     done
 }
 command_head() {
-    local w h='' n=0 i=0 j q0 p='' prev='' skip='' words=()
+    local w h='' n=0 i=0 j q0 pre p='' prev='' skip='' words=()
     _q='' _sep=''
     read -r -a words <<<"${1#"${1%%[![:space:]]*}"}"
     while [ "$i" -lt "${#words[@]}" ]; do
         w=${words[$i]}; i=$((i + 1)); p=$prev; prev=$w
         if [ -n "$skip" ]; then
             q0=$_q; scan_word "$w"
-            if [ -z "$q0" ] && [ -z "$_q" ]; then
-                case "$w" in
-                    *\;do | *\;then) skip='' ;;
-                    do | then) case "$p" in *\;) skip='' ;; esac ;;
-                esac
-            fi
+            case "$w" in
+                *\;do | *\;then)
+                    pre=${w%\;do}; [ "$pre" != "$w" ] || pre=${w%\;then}
+                    _q=$q0; scan_word "$pre"
+                    if [ -z "$_q" ]; then skip=''; else _q=$q0; scan_word "$w"; fi ;;
+                do | then) if [ -z "$q0" ]; then case "$p" in *\;) skip='' ;; esac; fi ;;
+            esac
             continue
         fi
         if [ -z "$h" ]; then

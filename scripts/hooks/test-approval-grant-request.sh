@@ -259,6 +259,10 @@ run Bash "cd 'R&D' && npx vitest run"
 has "RED HIMMEL-12009: a quoted & in a cd directory is not a separator" "had \`npx vitest\` refused" "$BOX"
 run Bash 'cd "one two three four five" && npx vitest run'
 has "RED HIMMEL-12009: a long quoted cd directory is skipped to the program" "had \`npx vitest\` refused" "$BOX"
+run Bash 'cd "a\" && b" && npx vitest run'
+has "RED HIMMEL-12009: an escaped quote does not end a quoted cd directory" "had \`npx vitest\` refused" "$BOX"
+run Bash 'for x in "a b";do npx vitest run; done'
+has "RED HIMMEL-12009: a ;do after a closing quote ends the loop header" "had \`npx vitest\` refused" "$BOX"
 run Bash 'time npx vitest run'
 has "control HIMMEL-12009: time names itself" "had \`time\` refused" "$BOX"
 run Bash 'cd x; npx vitest run'
