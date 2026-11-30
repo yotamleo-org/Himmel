@@ -445,6 +445,28 @@ printf '## Ticket coverage\n- cutover: deferred -> HIMMEL-9002\n' > "$FX/pr-body
 fn "$K" --event live --doc "$DOC"
 check "D5d: a ticket whose worker is still live stays In Progress (D5)" "$(ntrans)/$(row rule)" 0/D5
 
+owed_merge() {
+    printf '{"ts":"t","event":"merge","key":"%s","pr":"11","repo":"octo/repo","contract":"no","result":"noop","remainder":"owed","owed":"%s","owed_due":"%s"}\n' "$K" "$1" "$2" >> "$LOG"
+}
+reset "In Progress"; owned WRAPPED 0; owed_merge proof 2026-12-10
+fn "$K" --event wrapped --doc "$DOC"
+check "11931 proof owed: WRAPPED after a completes-ticket-no merge leaves the ticket In Progress" "$(ntrans)" 0
+check "11931 proof owed: the row is a D5d noop naming the proof" "$(row result)/$(row rule)/$(row owner)" "noop/D5d/proof by 2026-12-10"
+fn "$K" --event sweep
+check "11931 proof owed: the next sweep keeps it In Progress too" "$(ntrans)" 0
+reset "In Progress"; owned WRAPPED 11; owed_merge proof 2026-12-10
+fn "$K" --event wrapped --doc "$DOC"
+check "11931 proof owed: a wrapped lock still held keeps it In Progress" "$(ntrans)" 0
+reset "To Do"; owned WRAPPED 0; owed_merge proof 2026-12-10
+fn "$K" --event sweep
+check "11931 proof owed: a ticket already in To Do is not moved forward" "$(ntrans)" 0
+reset "In Progress"; owned WRAPPED 0; owed_merge chief 2026-12-10
+fn "$K" --event wrapped --doc "$DOC"
+check "11931 chief owed: a chief-owed step still moves the ticket to To Do (D5d)" "$(moved)/$(row rule)" "transition $K To Do/D5d"
+reset "In Progress"; owned WRAPPED 0
+fn "$K" --event wrapped --doc "$DOC"
+check "11931 negative control: WRAPPED with no merged PR still moves the ticket to To Do (D6)" "$(moved)/$(row rule)" "transition $K To Do/D6"
+
 # --- D5 / D6 / D7 ------------------------------------------------------------------
 reset "To Do"; owned LIVE 11 0
 fn "$K" --event live --doc "$DOC"
