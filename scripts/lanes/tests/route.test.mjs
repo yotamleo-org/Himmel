@@ -820,8 +820,10 @@ test('table lint (I7): the real files carry the paragraphs, and removing one is 
   assert.deepEqual(lintTable(REAL, { ...INPUTS, agents: withoutParagraph('ticket-auditor', PARAGRAPHS.check) }), [], 'a read-only helper needs only the keep-working paragraph');
   const metaOnly = withoutParagraph('ticket-auditor', PARAGRAPHS.keep).map((a) => (a.name === 'ticket-auditor' ? { ...a, description: PARAGRAPHS.keep } : a));
   assert.match(lintTable(REAL, { ...INPUTS, agents: metaOnly })[0], /ticket-auditor.*keep-working paragraph/);
-  assert.ok(INPUTS.agents.every((a) => !a.body.startsWith('---')), 'agent bodies exclude the frontmatter');
+  assert.ok(INPUTS.agents.every((a) => !a.body.includes('description:')), 'agent bodies exclude the frontmatter');
   assert.equal(stripFrontmatter('---\nname: x\n---\nbody\n'), 'body\n');
+  assert.equal(stripFrontmatter('---\n---\nbody\n'), 'body\n', 'an empty frontmatter block is stripped');
+  assert.equal(stripFrontmatter('---\nname: x\n---\n---\nrule above\n'), '---\nrule above\n', 'a body that opens with a horizontal rule keeps it');
   assert.equal(stripFrontmatter('---\nname: x\n---notes: kept\n---\nbody\n'), 'body\n', 'a key glued to the dashes does not close the frontmatter');
 });
 

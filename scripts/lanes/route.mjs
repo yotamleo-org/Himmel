@@ -671,7 +671,7 @@ function verifyHelper(table, flags, deps) {
   return { ask, result: outcome(table, collect(ask, { lanes: false, deps }), ask, { model: flags.model, effort: flags.effort }) };
 }
 
-export const stripFrontmatter = (text) => text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '');
+export const stripFrontmatter = (text) => text.replace(/^---\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/, '');
 
 export function lintInputs() {
   const dir = join(REPO_ROOT, '.claude', 'agents');
