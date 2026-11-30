@@ -1990,12 +1990,10 @@ if grepq "$c75_home" -F 'INFO C75-secrets' && grepq "$c75_home" -F 'TELEGRAM_BOT
     && [ "$c75_away" = "$c75_home" ] && [ "$c75_out" = "$c75_home" ]; then pass "C75 from another repo's directory and from outside any repo reads the checkout .env, as from the checkout"; else fail "C75 away vs checkout -> checkout: $c75_home / away: $c75_away / outside: $c75_out"; fi
 rm -rf "$c75_t"
 
-# --- C76-duplicate-plugin-installs: a plugin kept installed for folders that are gone (WARN from 2, FAIL above 5) ---
 c76_t="$(mktemp -d "${TMPDIR:-/tmp}/c76.XXXXXX")" || { echo "FATAL: C76 setup mktemp failed" >&2; exit 1; }; mkdir -p "$c76_t/claude" "$c76_t/home"
 mkdir -p "$c76_t/live-1/.git" "$c76_t/live-2/.git" "$c76_t/live-3/.git" "$c76_t/live-4/.git" "$c76_t/live-5/.git" "$c76_t/live-6/.git" "$c76_t/live-7/.git" "$c76_t/stray"
 cat > "$c76_t/claude-stub" <<'EOF'
 #!/usr/bin/env bash
-# C76_GONE entries with a vanished path, C76_LIVE entries with a live checkout, C76_STRAY entries for a folder that is no checkout
 ATL=atlassian@claude-plugins-official
 {
     printf '[{"id":"%s","scope":"user"},{"id":"kept@himmel","scope":"user"}' "$ATL"

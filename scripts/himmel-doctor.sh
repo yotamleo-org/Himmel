@@ -4946,7 +4946,6 @@ check_c46_plugin_enabled_missing() {
     fi
 }
 
-# --- C76: plugin installs kept for folders that are gone ---
 c76_path_gone() {
     local p="$1"
     if [ -e "$p" ] || [ -L "$p" ]; then return 1; fi

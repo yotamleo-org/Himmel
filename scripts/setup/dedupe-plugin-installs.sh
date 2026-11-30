@@ -125,7 +125,7 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
     gone_file="$(mktemp "${TMPDIR:-/tmp}/dpi-gone.XXXXXX")" || { echo "dedupe-plugin-installs: cannot make a scratch file" >&2; exit 1; }
     if ! printf '%s' "$gone_tsv" | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {key: (.[0] + "\t" + .[1] + "\t" + .[2]), value: true}) | from_entries' > "$gone_file" || [ ! -s "$gone_file" ]; then
         rm -f "$gone_file"
-        echo "dedupe-plugin-installs: could not build the deletion list; nothing was written" >&2
+        echo "dedupe-plugin-installs: could not build the deletion list; the plugin record was not changed" >&2
         exit 1
     fi
     bak="$IPJSON.bak-$(date +%Y%m%d-%H%M%S)-$$"

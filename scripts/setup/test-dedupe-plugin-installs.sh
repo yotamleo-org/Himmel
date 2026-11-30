@@ -297,7 +297,7 @@ if [ "$rc" -eq 0 ] && [ "$(jq '.plugins["big@himmel"] | length' "$T/ip7.json")" 
 REALJQ="$(command -v jq)"
 # shellcheck disable=SC2016
 mkdir -p "$T/jqfail" && printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" != "-R" ] || exit 5; done\nexec "%s" "$@"\n' "$REALJQ" > "$T/jqfail/jq" && chmod +x "$T/jqfail/jq" || exit 2
-printf '%s\n' '{"version":2,"plugins":{"c@himmel":[{"scope":"project","projectPath":"/gone/c9","installPath":"x"}]}}' > "$T/ip9.json"; sum9="$(cksum < "$T/ip9.json")"
+jq -n --arg p "$T/gone/c9" '{version:2,plugins:{"c@himmel":[{scope:"project",projectPath:$p,installPath:"x"}]}}' > "$T/ip9.json"; sum9="$(cksum < "$T/ip9.json")"
 out="$(PATH="$T/jqfail:$PATH" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip9.json" bash "$DEDUPE" --prune-gone --apply 2>&1)"; rc=$?
 NAME="--prune-gone --apply stops with exit 1 and no write when the deletion list cannot be built"
 if [ "$rc" -eq 1 ] && [ "$(cksum < "$T/ip9.json")" = "$sum9" ] && [[ "$out" != *"applied:"* ]] && ! ls "$T"/ip9.json.bak-* >/dev/null 2>&1; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
