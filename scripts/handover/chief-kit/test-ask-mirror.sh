@@ -249,6 +249,16 @@ echo "R21: an indented list item under the ask stays in the ask"
 run chief-sid $'Needs you: R21 pick one.\n    - option A\n    - option B'
 check "R21 one post" "$(ncalls)" "1"
 
+echo "R22: a blank line and a list-looking line inside an indented command block stay in the command"
+run chief-sid $'Needs you: R22 paste the block below.\n\n    cat <<EOF\n    one\n\n    - two\n    EOF\n\nDone for now.'
+check "R22 two posts" "$(ncalls)" "2"
+check "R22 second is the whole block" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'cat <<EOF\none\n\n- two\nEOF'
+
+echo "R23: a longer fence holds a shorter one, and the first line keeps its indentation"
+run chief-sid $'Needs you: R23 paste the block below.\n\n````\n  indented first\n```\nrest\n````'
+check "R23 two posts" "$(ncalls)" "2"
+check "R23 second is the block" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '  indented first\n```\nrest'
+
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 echo "ask-mirror: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

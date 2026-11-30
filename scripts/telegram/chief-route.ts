@@ -2607,27 +2607,50 @@ function partEnd(s: string, budget: number): number {
 
 const ASK_LINE_RE = /^\s*(?:\(\d+\/\d+\)\s*)?(?:\d+[.)]\s*)?Needs you:/;
 const LIST_ITEM_RE = /^\s*(?:[-*•]|\d+[.)])\s/;
+const FENCE_OPEN_RE = /^\s*(`{3,})/;
+const BANG_RE = /^\s*!\s+\S/;
+const INDENT_RE = /^(?: {4}|\t)\s*\S/;
+const blankLead = (s: string) => s.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+function fenceEnd(lines: string[], open: number, ticks: number): number {
+  const close = new RegExp(`^\\s*\`{${ticks},}\\s*$`);
+  let j = open + 1;
+  while (j < lines.length && !close.test(lines[j])) j++;
+  return j;
+}
+function nextIsCode(lines: string[], from: number): boolean {
+  let k = from;
+  while (k < lines.length && lines[k].trim() === "") k++;
+  return k < lines.length && (BANG_RE.test(lines[k]) || INDENT_RE.test(lines[k]) || FENCE_OPEN_RE.test(lines[k]));
+}
 export function splitAskCode(text: string): string[] {
   const lines = text.split("\n");
-  const ask: string[] = []; const code: string[] = [];
-  let seenAsk = false; let prevBlank = false; let prevCode = false;
+  const out: string[] = []; let ask: string[] = []; let code: string[] = [];
+  let seenAsk = false; let inCode = false; let run = false; let prevBlank = false; let extracted = false;
+  const flushAsk = () => { const t = blankLead(ask.join("\n")); if (t) out.push(t); ask = []; };
+  const openCode = () => { if (!inCode) { flushAsk(); inCode = true; } };
+  const closeCode = () => { if (inCode) { out.push(blankLead(code.join("\n"))); code = []; inCode = false; extracted = true; } run = false; };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (ASK_LINE_RE.test(line)) seenAsk = true;
-    if (seenAsk && line.trimStart().startsWith("```")) {
-      i++;
-      while (i < lines.length && !lines[i].trimStart().startsWith("```")) code.push(lines[i++]);
-      prevBlank = false; prevCode = true;
+    const fence = FENCE_OPEN_RE.exec(line);
+    if (fence) {
+      const end = fenceEnd(lines, i, fence[1].length);
+      if (!seenAsk) { ask.push(...lines.slice(i, end + 1)); }
+      else { openCode(); code.push(...lines.slice(i + 1, end)); run = false; }
+      i = end; prevBlank = false;
       continue;
     }
-    const bang = seenAsk && /^\s*!\s+\S/.test(line);
-    const indented = seenAsk && /^(?: {4}|\t)\s*\S/.test(line) && !LIST_ITEM_RE.test(line) && (prevBlank || prevCode);
-    if (bang || indented) { code.push(bang ? line.trim() : line.replace(/^(?: {4}|\t)/, "")); prevBlank = false; prevCode = true; continue; }
-    ask.push(line);
-    prevBlank = line.trim() === ""; prevCode = false;
+    if (ASK_LINE_RE.test(line)) seenAsk = true;
+    if (inCode && line.trim() === "") {
+      if (nextIsCode(lines, i)) { if (run) code.push(""); prevBlank = true; continue; }
+      closeCode(); ask.push(line); prevBlank = true; continue;
+    }
+    const bang = seenAsk && BANG_RE.test(line);
+    const indented = seenAsk && INDENT_RE.test(line) && (run || (prevBlank && !LIST_ITEM_RE.test(line)));
+    if (bang || indented) { openCode(); code.push(bang ? line.trim() : line.replace(/^(?: {4}|\t)/, "")); run = true; prevBlank = false; continue; }
+    closeCode(); ask.push(line); prevBlank = line.trim() === "";
   }
-  const askText = ask.join("\n").trimEnd(); const codeText = code.join("\n").trim();
-  return askText && codeText ? [askText, codeText] : [text];
+  closeCode(); flushAsk();
+  return extracted ? out : [text];
 }
 
 function replyParts(kind: string | undefined, text: string): string[] {

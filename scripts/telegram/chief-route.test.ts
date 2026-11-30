@@ -10271,6 +10271,25 @@ test("K3: a Needs you ask followed by an indented command block goes out as the 
   expect(await askParts("chief-reply", `${ASK_LINE}\n\n    bash /home/u/fix.sh --apply\n    bash /home/u/other.sh`)).toEqual([ASK_LINE, "bash /home/u/fix.sh --apply\nbash /home/u/other.sh"]);
 });
 
+test("K5: two asks each with a command go out as ask, command, ask, command", async () => {
+  expect(await askParts("chief-reply", "1. Needs you: run the first.\n\n! bash /a.sh\n\n2. Needs you: run the second.\n\n! bash /b.sh"))
+    .toEqual(["1. Needs you: run the first.", "! bash /a.sh", "2. Needs you: run the second.", "! bash /b.sh"]);
+});
+
+test("K6: a blank line inside an indented command block stays in the command, and a list-looking line inside it too", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    cat <<EOF\n    one\n\n    - two\n    EOF`)).toEqual([ASK_LINE, "cat <<EOF\none\n\n- two\nEOF"]);
+});
+
+test("K7: a fence before the ask that holds the marker does not arm the split", async () => {
+  const text = "Example:\n\n```\nNeeds you: x\n```\n\nthen prose here.";
+  expect(await askParts("chief-reply", text)).toEqual([text]);
+});
+
+test("K8: a longer fence holds a shorter one, and the first line keeps its indentation", async () => {
+  const F3 = "```"; const F4 = "````";
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n${F4}\n  indented first\n${F3}\nrest\n${F4}`)).toEqual([ASK_LINE, `  indented first\n${F3}\nrest`]);
+});
+
 test("K4: an ask with no command, a numbered list and a reply with a fence but no ask each stay as sent", async () => {
   const plain = "Needs you: say yes to start the build.";
   expect(await askParts("chief-reply", plain)).toEqual([plain]);

@@ -69,8 +69,9 @@ lines = sys.stdin.read().split("\n")
 blocks, i, n = [], 0, len(lines)
 def fence(i):
     code = []
+    ticks = len(lines[i].strip()) - len(lines[i].strip().lstrip("`"))
     i += 1
-    while i < n and not lines[i].lstrip().startswith("```"):
+    while i < n and not (set(lines[i].strip()) == {"`"} and len(lines[i].strip()) >= ticks):
         code.append(lines[i]); i += 1
     return "\n".join(code), i + 1
 def squeeze(t):
@@ -80,10 +81,10 @@ def digest(*parts):
 mark = re.compile(r"^[ \t]*(?:(?:\d+[.)]|[-*•])[ \t]*)?Needs you:")
 bang = re.compile(r"^[ \t]*!\s+\S")
 item = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])\s")
-def cmd(l):
+def cmd(l, cont):
     if bang.match(l):
         return l.strip()
-    if re.match(r"^(?: {4}|\t)[ \t]*\S", l) and not item.match(l):
+    if re.match(r"^(?: {4}|\t)[ \t]*\S", l) and (cont or not item.match(l)):
         return re.sub(r"^(?: {4}|\t)", "", l).rstrip()
     return None
 while i < n:
@@ -109,15 +110,23 @@ while i < n:
         j += 1
     if j < n and lines[j].lstrip().startswith("```"):
         c, i = fence(j); codes.append(c)
-    elif j < n and cmd(lines[j]) is not None:
+    elif j < n and cmd(lines[j], False) is not None:
         run = []
-        while j < n and cmd(lines[j]) is not None:
-            run.append(cmd(lines[j])); j += 1
+        while j < n:
+            c = cmd(lines[j], True)
+            if c is not None:
+                run.append(c); j += 1; continue
+            k = j
+            while k < n and not lines[k].strip():
+                k += 1
+            if k > j and k < n and cmd(lines[k], True) is not None:
+                run.extend([""] * (k - j)); j = k; continue
+            break
         codes.append("\n".join(run)); i = j
     p = "\n".join([first_p] + more).strip()
     nf = "\n".join([first_n] + more).strip()
     nc = " ".join(nf.split())
-    c = "\n".join(codes).strip()
+    c = re.sub(r"\A(?:[ \t]*\n)+", "", "\n".join(codes)).rstrip()
     blocks.append({"key": digest(chief, nc, c), "askkey": digest(chief, nc),
                    "okey": "ask-" + digest(chief, nf, c)[:16], "ask": p, "code": c})
 for b in blocks:
