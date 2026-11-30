@@ -1009,7 +1009,7 @@ post_ok "H7 a record for another step exits 0 with {}" "$(make_post read_file "$
 if is_held conv-h7; then ok "H7 no record for this step assumes taint"; else bad "H7 no record for this step assumes taint"; fi
 
 post_ok "H8 edit_file with no transcript exits 0 with {}" "$(make_post edit_file "$(jq -cn --arg p "$WT_REPO/work.txt" '{Path:$p}')" conv-h8 7 "$TR_DIR/absent.jsonl")"
-if has_peer_mark conv-h8; then bad "H8 a tool that carries no output is never assumed tainted"; else ok "H8 a tool that carries no output is never assumed tainted"; fi
+if is_held conv-h8; then bad "H8 a tool that carries no output is never assumed tainted"; else ok "H8 a tool that carries no output is never assumed tainted"; fi
 
 post_ok "H9 a read_file under a salus root exits 0 with {}" "$(make_post read_file "$(jq -cn --arg p "$SALUS_VAULT/note.md" '{Path:$p}')" conv-h9 7 "$TR_DIR/t2.jsonl" "$SALUS_VAULT")"
 if has_phi_mark conv-h9; then ok "H9 a read under a patient-data root sets the patient-data mark"; else bad "H9 a read under a patient-data root sets the patient-data mark"; fi
@@ -1057,6 +1057,12 @@ printf '%s\n' "$DECOY_REC" > "$TR_DIR/t18.jsonl"
 post_ok "H18 a call whose record never lands exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h18 7 "$TR_DIR/t18.jsonl")"
 assert_deny "H18 while the record is still missing, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h18 "$TR_DIR/t18.jsonl")" HOME="$HP"
 if has_pending_mark conv-h18; then ok "H18 the provisional mark stays"; else bad "H18 the provisional mark stays"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t19.jsonl"
+post_ok "H19 a shell call whose record is not written yet exits 0 with {}" "$(make_post run_command "$(cmd_args 'printenv')" conv-h19 7 "$TR_DIR/t19.jsonl")"
+jq -cn --arg c "export GH_TOKEN=$PLACEHOLDER_TOKEN" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:$c}' >> "$TR_DIR/t19.jsonl"
+assert_pass "H19 once the record lands, the next call runs" "$(pre_in read_file "$READ_ARGS" conv-h19 "$TR_DIR/t19.jsonl")" HOME="$HP" TOKEN_ALERT_DIR="$TMP/token-alerts"
+if grep -q 'TOKEN-IN-OUTPUT' "$TMP/last.err"; then ok "H19 the late record gets the token scan"; else bad "H19 the late record gets the token scan (<$(cat "$TMP/last.err")>)"; fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

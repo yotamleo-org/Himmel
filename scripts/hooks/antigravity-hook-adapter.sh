@@ -180,15 +180,15 @@ run_chain_with_payload() {
 }
 
 assume_peer_taint() {
-    local sid="$1" why="$2" step="${3:-}" s="${HOME:-}/.himmel/peer-bridge" mark=""
+    local sid="$1" why="$2" step="${3:-}" s="${HOME:-}/.himmel/peer-bridge" mark="" until=""
     [ -d "$s" ] && [ -f "${HOME:-}/.config/himmel/peer-bridge/hmac.key" ] || return 0
     case "$sid" in '' | *[!A-Za-z0-9-]*) printf 'antigravity-hook-adapter: %s; cannot mark invalid session id\n' "$why" >&2; return 0 ;; esac
     [ "${#sid}" -le 64 ] || { printf 'antigravity-hook-adapter: %s; cannot mark invalid session id\n' "$why" >&2; return 0; }
     mark="$sid"
-    case "$step" in '' | *[!0-9]*) ;; *) mark="$sid.pending.agy-$step" ;; esac
+    case "$step" in '' | *[!0-9]*) ;; *) mark="$sid.pending.agy-$step"; until=" until the record is read" ;; esac
     { [ -d "$s/taint" ] || mkdir -m 700 "$s/taint"; } 2>/dev/null
     if : > "$s/taint/$mark" 2>/dev/null; then
-        printf 'antigravity-hook-adapter: %s; peer taint assumed for session %s until the record is read\n' "$why" "$sid" >&2
+        printf 'antigravity-hook-adapter: %s; peer taint assumed for session %s%s\n' "$why" "$sid" "$until" >&2
     else
         printf 'antigravity-hook-adapter: %s; cannot write the peer taint mark for session %s\n' "$why" "$sid" >&2
     fi
@@ -219,6 +219,7 @@ resolve_deferred_taint() {
         [ -f "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" ] || continue
         captured="$( { printf '%s' "$payload" | run_node_launcher --chain "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
         [ "${captured##*EXIT:}" = 0 ] && rm -f -- "$f"
+        run_chain_with_payload post "$payload" detect-token-in-output.sh
     done
     return 0
 }
