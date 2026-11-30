@@ -1038,7 +1038,7 @@ _host_script_vouched() {
     case "$p" in /*) ;; *) p=$cwd/$p ;; esac
     case "$p" in */../* | */..) return 1 ;; esac
     root=${p%%/scripts/*}
-    [ "$root" != "$p" ] && [ -f "$p" ] && [ ! -L "$p" ] || return 1
+    [ "$root" != "$p" ] && [ -f "$p" ] && [ "$(canon "$p")" = "$p" ] || return 1
     rel=${p#"$root"/}
     case "$rel" in
         scripts/handover/chief-kit/*.sh)
@@ -1048,7 +1048,7 @@ _host_script_vouched() {
         scripts/jira/dist/index.js) ;;
         *) return 1 ;;
     esac
-    [ -z "$(git -C "$root" rev-parse --show-cdup 2>/dev/null)" ] || return 1 # swallow-ok: no answer means the script is not vouched
+    [ "$(git -C "$root" rev-parse --show-toplevel 2>/dev/null)" = "$root" ] || return 1 # swallow-ok: no answer means the script is not vouched
     a=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1 # swallow-ok: no answer means the script is not vouched
     b=$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 1 # swallow-ok: no answer means the script is not vouched
     [ -n "$a" ] && [ "$a" = "$b" ]
@@ -1063,17 +1063,13 @@ _hf_mark() {
 }
 
 _host_flag_mask() {
-    local flags=$1 from=$2 j cur prv pp lim
-    lim=$np j=$from
-    while [ "$j" -lt "$np" ]; do
-        if [ "${ST_W[pw[j]]}" = -- ]; then lim=$j; break; fi
-        j=$((j + 1))
-    done
+    local flags=$1 from=$2 j cur prv pp
     j=$from
-    while [ "$j" -lt "$lim" ]; do
+    while [ "$j" -lt "$np" ]; do
         cur=${ST_W[pw[j]]} prv=${ST_W[pw[j - 1]]} pp=''
         if [ "$j" -gt 1 ]; then pp=${ST_W[pw[j - 2]]}; fi
         case "$cur" in
+            --) break ;;
             --*=*)
                 case "$prv" in
                     --*=*) ;;
