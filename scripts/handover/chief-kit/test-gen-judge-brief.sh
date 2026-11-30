@@ -663,7 +663,7 @@ printf 'x\n' > "$SROOT/$SSCOPE/verdicts/jn411a/aaa.md"; chmod 000 "$SROOT/$SSCOP
 vrec NO-GO jn411b judge "$HEAD40" 411
 if [ -r "$SROOT/$SSCOPE/verdicts/jn411a/aaa.md" ]; then pass "unreadable record: skipped, the fixture is readable here (root)"
 else
-    lspec u1 411 "$HEAD40" jn411c; lrefused "NO-GO at the head: an unreadable record beside a readable NO-GO still refuses" u1 "jn411a/judge" "jn411b/judge" "could not read jn411a/aaa"
+    lspec u1 411 "$HEAD40" jn411c; lrefused "NO-GO at the head: an unreadable record beside a readable NO-GO still refuses" u1 "jn411a/judge" "jn411b/judge" "could not read [^;]*jn411a/aaa"
     printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/412"
     vrec NO-GO jn412a judge "$HEAD40" 412
     chmod 000 "$SROOT/$SSCOPE/verdicts/jn412a/judge.md"
@@ -673,7 +673,7 @@ else
     vrec NO-GO jn413a judge "$HEAD40" 413
     chmod 600 "$SROOT/$SSCOPE/verdicts/jn413a"
     vrec NO-GO jn413b judge "$HEAD40" 413
-    lspec u3 413 "$HEAD40" jn413c; lrefused "NO-GO at the head: a qid folder that cannot be searched is named and a readable NO-GO elsewhere still refuses" u3 "jn413b/judge" "jn413a/judge"
+    lspec u3 413 "$HEAD40" jn413c; lrefused "NO-GO at the head: a qid folder that cannot be searched is named and a readable NO-GO elsewhere still refuses" u3 "jn413b/judge" "could not read [^;]*jn413a/judge"
     chmod 700 "$SROOT/$SSCOPE/verdicts/jn413a"
 fi
 vrec NO-GO jx301 judge "$HEAD40" 301
