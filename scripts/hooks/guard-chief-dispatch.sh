@@ -75,9 +75,7 @@
 #      user turn (not the raw file head) matters: a system prompt, a tool
 #      result, or an assistant turn merely MENTIONING such a path must not
 #      count, only the session's own actual launch turn. This
-#      is a best-effort, explicitly-unsupported transcript read (the
-#      orchestrator-inline-guard.sh keys on HIMMEL_CONSOLE or
-#      HIMMEL_ORCHESTRATOR_GUARD instead and reads none): a
+#      is a best-effort, explicitly-unsupported transcript read: a
 #      wrong read only ever costs a missed fire (fail-open), never a false
 #      deny, because it is one signal among an AND-of-two-conditions gate.
 #   3. Otherwise: NOT chief. A missing/unreadable/unparseable transcript,
