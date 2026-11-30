@@ -132,9 +132,9 @@ _raw_in_text() {
     # command NAME on the ORIGINAL (a quoted string whose ENTIRE content is
     # (path-)codex(.exe), which a quoted DATA string like "codex exec x" never
     # matches - its close quote does not fall right after the basename).
-    printf '%s' "$stripped" | grep -Eiq "${_SEP}${_ENVPFX}${_CODEX_BASE}${_VERB}" \
-        || printf '%s' "$text" | grep -Eiq "${_SEP}${_ENVPFX}'${_CODEX_BASE}'${_VERB}" \
-        || printf '%s' "$text" | grep -Eiq "${_SEP}${_ENVPFX}\"${_CODEX_BASE}\"${_VERB}"
+    grep -Eiq "${_SEP}${_ENVPFX}${_CODEX_BASE}${_VERB}" <<<"$stripped" \
+        || grep -Eiq "${_SEP}${_ENVPFX}'${_CODEX_BASE}'${_VERB}" <<<"$text" \
+        || grep -Eiq "${_SEP}${_ENVPFX}\"${_CODEX_BASE}\"${_VERB}" <<<"$text"
 }
 
 if [ "$HAVE_TOKENS" = "1" ] && _raw_in_text "$CMD"; then

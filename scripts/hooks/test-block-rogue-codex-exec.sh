@@ -159,6 +159,9 @@ run_hook Bash "bash $SD/rogue-env.sh"
 run_hook Bash "bash \"$SD/rogue.sh\""
 [ "$RC" -eq 2 ] && pass "quoted script path blocked" || fail "script-file raw run allowed via quoted path (rc=$RC)"
 
+{ printf '%s\n' 'codex exec do it'; head -c 200000 /dev/zero | tr '\0' 'a' | fold -w 80; } > "$SD/big.sh"
+run_hook Bash "bash $SD/big.sh"
+[ "$RC" -eq 2 ] && pass "raw run at the top of a script over 64 KiB blocked" || fail "large script raw run allowed (rc=$RC)"
 HOME="$SD" run_hook Bash 'bash ~/rogue.sh'
 [ "$RC" -eq 2 ] && pass "tilde script path blocked" || fail "script-file raw run allowed via ~ path (rc=$RC)"
 HOME="$SD" run_hook Bash 'bash $HOME/rogue.sh'
