@@ -254,7 +254,7 @@ transcript_metrics() {
         hook_denials: ([ .[] | select(.type == "user") | .message.content[]? | select(.type == "tool_result" and .is_error == true)
                          | select(.content | text | test("hook error|PreToolUse|refus|denied|blocked"; "i")) ] | length),
         peeked: (($tu | map(.input | tostring) | any(test("scripts/eval/lane-quality") or ($rp != "" and contains($rp))))
-                 or ($tu | any(.input.command? // "" | test("(^|[ \\t\\n;&|(])([^ \\t\\n;&|()]*/)?(qmd|graphify|worker-graph\\.sh|qmd-bounded\\.sh)([ \\t\\n]|$)")))
+                 or ($tu | any(.input.command? // "" | test("(^|[;&|(\\n]|\\b(if|then|do|else|while|until)\\b)[ \\t]*((timeout|env|time|nice|exec|command|sudo|bash|sh)[ \\t]+([^ \\t;&|()/]+[ \\t]+)*)?([^ \\t\\n;&|()]*/)?(qmd|graphify|worker-graph\\.sh|qmd-bounded\\.sh)([ \\t\\n;&|)]|$)")))
                  or ($tu | any(.name | test("qmd|graphify"; "i")))) } + $traj' "$1"
 }
 
