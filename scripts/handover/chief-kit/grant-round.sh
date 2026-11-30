@@ -52,7 +52,8 @@
 #       origin) must both equal <new-head>, read again under the lock; a mismatch
 #       is exit 15, as for a PR whose live head moved;
 #   (c) the branch has no open PR (listed with a GRANT_ROUND_NET_TIMEOUT bound, again
-#       under the lock): an open PR is exit 12, a failed lookup exit 13;
+#       under the lock): an open PR is exit 12, a failed lookup exit 13; the form
+#       needs GNU timeout or gtimeout for that bound and is exit 5 without one;
 #   (d) the audit line carries pr=none.
 #
 # Refused from a chief worker (HIMMEL_CONSOLE_LEG) and a chief relay
@@ -60,7 +61,7 @@
 # its own review rounds. The chief is not a worker, so it runs this itself.
 #
 # Exit: 0 granted / 1 bad input / 3 worker or relay caller, or the verdict scope is
-# unresolved / 4 no qualifying signed record / 5 lock or state error / 12 not
+# unresolved / 4 no qualifying signed record / 5 lock or state error (--branch: or no timeout binary) / 12 not
 # grantable (fork, not OPEN, below the cap, no .head state, or a --branch name that
 # is not a type/slug branch or has an open PR) / 13 gh failed / 14 qid already consumed / 15 NEW_HEAD
 # is not the live PR head (--branch form: not the local and pushed tip) / 16 policy: a
@@ -123,7 +124,8 @@ GH_READ_BIN="$LIB/gh-read.sh"
 GH="${GRANT_ROUND_GH:-$GH_READ_BIN}"
 REMOTE="${GRANT_ROUND_REMOTE:-origin}"
 NET_TIMEOUT="${GRANT_ROUND_NET_TIMEOUT:-20}"
-case "$NET_TIMEOUT" in ''|*[!0-9]*|0) NET_TIMEOUT=20 ;; esac
+case "$NET_TIMEOUT" in ''|*[!0-9]*) NET_TIMEOUT=20 ;; esac
+[ "$((10#$NET_TIMEOUT))" -gt 0 ] || NET_TIMEOUT=20
 # shellcheck source=scripts/lib/timeout-bin.sh
 # shellcheck disable=SC1091
 { [ -r "$LIB/timeout-bin.sh" ] && . "$LIB/timeout-bin.sh"; } 2>/dev/null || _TIMEOUT_BIN=""
@@ -134,16 +136,18 @@ pr_json() { (cd "$PRIMARY" && "$GH" pr view "$PR" ${VREPO:+--repo "$VREPO"} --js
 tip_ok() {
     local_tip="$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")"
     [ "$local_tip" = "$HEAD_SHA" ] || return 1
-    pushed_tip="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$NET_TIMEOUT"} git -C "$PRIMARY" ls-remote --heads "$REMOTE" "refs/heads/$branch" | awk -v ref="refs/heads/$branch" '$2 == ref {print $1}')"
+    lsr="$("$_TIMEOUT_BIN" -k 5 "$NET_TIMEOUT" git -C "$PRIMARY" ls-remote --heads "$REMOTE" "refs/heads/$branch")" || return 1
+    pushed_tip="$(printf '%s\n' "$lsr" | awk -v ref="refs/heads/$branch" '$2 == ref {print $1}')"
     local_tip="$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")"
     [ "$local_tip" = "$HEAD_SHA" ] && [ "$pushed_tip" = "$HEAD_SHA" ]
 }
 pr_exists() {
-    open_prs="$(cd "$PRIMARY" && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$NET_TIMEOUT"} "$GH" pr list --head "$branch" --state open --json number --jq length)" || return 2
+    open_prs="$(cd "$PRIMARY" && "$_TIMEOUT_BIN" -k 5 "$NET_TIMEOUT" "$GH" pr list --head "$branch" --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)] | length')" || return 2
     case "$open_prs" in ''|*[!0-9]*) return 2 ;; 0) return 1 ;; esac
     return 0
 }
 if [ "$BRANCH_FORM" = 1 ]; then
+    [ -n "$_TIMEOUT_BIN" ] || { echo "grant-round: the --branch form needs GNU timeout (or gtimeout) to bound its remote and PR reads; refusing" >&2; exit 5; }
     if ! [[ "$branch" =~ ^[a-z]+/[A-Za-z0-9._+-]+$ ]] || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
         echo "grant-round: '$branch' is not a type/slug branch" >&2
         exit 12
@@ -324,10 +328,10 @@ fi
 
 # (c) the head again, under the lock: do not mutate against an outdated PR head.
 if [ "$BRANCH_FORM" = 1 ]; then
-    tip_ok || fail 15 "$branch tip moved while the lock was taken"
     pr_exists; pr_rc=$?
     [ "$pr_rc" -ne 0 ] || fail 12 "$branch gained an open PR while the lock was taken; grant it with the PR form"
     [ "$pr_rc" -eq 1 ] || fail 13 "cannot list the open PRs of $branch"
+    tip_ok || fail 15 "$branch tip moved while the lock was taken"
 else
     view2="$(pr_json)" || fail 13 "gh pr view $PR failed"
     [ "$(printf '%s' "$view2" | jq -r '.headRefOid // empty')" = "$HEAD_SHA" ] \

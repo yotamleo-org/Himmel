@@ -75,6 +75,7 @@ if [ "${1:-} ${2:-}" = "pr list" ]; then
     [ -z "${GH_LIST_FAIL:-}" ] || { echo "gh: list failed" >&2; exit 1; }
     ln=0
     if [ -n "${GH_LIST_COUNT:-}" ]; then ln="$(cat "$GH_LIST_COUNT" 2>/dev/null || echo 0)"; ln=$((ln+1)); echo "$ln" > "$GH_LIST_COUNT"; fi
+    if [ -n "${GH_LIST_MOVE_REF:-}" ] && [ "$ln" -ge 2 ]; then git -C "$GH_LIST_MOVE_REPO" update-ref "$GH_LIST_MOVE_REF" "$GH_LIST_MOVE_TO"; fi
     if [ -n "${GH_LIST2:-}" ] && [ "$ln" -ge 2 ]; then echo "$GH_LIST2"; else echo "${GH_LIST:-0}"; fi
     exit 0
 fi
@@ -419,8 +420,15 @@ check "10578 grant-keeps-free: the grant exits 0" "$rc" 0
 check "10578 grant-keeps-free: the grant lowers .round to 2" "$(cat "$state/$BRANCH.round")" 2
 check "10578 grant-keeps-free: .free is as it was" "$(cat "$state/$BRANCH.free")" "$free_before"
 
-NB=feat/nopr
 . "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
+if [ -z "$_TIMEOUT_BIN" ]; then
+    echo "SKIP - 11 branch form: no GNU timeout on PATH, and the --branch form refuses without one"
+    echo "---"
+    if [ "$fails" -eq 0 ]; then echo "PASS"; exit 0; fi
+    echo "FAILED: $fails"
+    exit 1
+fi
+NB=feat/nopr
 (
     cd "$prim" || exit 1
     git checkout -q -b "$NB" || exit 1
@@ -502,14 +510,18 @@ rc=0; out=$(nbrun GH_LIST=0 GH_LIST2=1 GH_LIST_COUNT="$tmp/list.count" 2>&1) || 
 check "11 branch form: a PR opened while the lock is held refuses" "$rc" 12
 check "11 branch form: the PR list was read twice" "$(cat "$tmp/list.count" 2>/dev/null)" 2
 check "11 branch form: the open-PR refusals change nothing" "$(snap_state)" "$before_nb"
+rm -f "$tmp/list2.count"
+rc=0; out=$(nbrun GH_LIST_COUNT="$tmp/list2.count" GH_LIST_MOVE_REPO="$prim" GH_LIST_MOVE_REF="refs/heads/$NB" GH_LIST_MOVE_TO="$nb_prev" 2>&1) || rc=$?
+git -C "$prim" update-ref "refs/heads/$NB" "$nb_tip" || { echo "FAIL: section 11 restore the branch tip"; exit 1; }
+check "11 branch form: a tip that moves during the in-lock PR lookup refuses" "$rc" 15
+check "11 branch form: the moved-during-lookup refusal changes nothing" "$(snap_state)" "$before_nb"
 GR_ARGS=(--branch Notslug "$nb_tip" qbok)
 rc=0; out=$(nbrun 2>&1) || rc=$?
 check "11 branch form: a branch that is not type/slug refuses" "$rc" 12
 GR_ARGS=(--branch "$NB" "$nb_tip" qbok)
 if [ -n "$_TIMEOUT_BIN" ]; then
     mkfifo "$tmp/hang.fifo" || { echo "FAIL: section 11 fifo"; exit 1; }
-    printf '#!/usr/bin/env bash\nread -r -t 30 _ <> "%s"\nexec git-upload-pack "$@"\n' "$tmp/hang.fifo" > "$tmp/hang-upload-pack"
-    chmod +x "$tmp/hang-upload-pack"
+    printf '#!/usr/bin/env bash\nread -r -t 30 _ <> "%s"\nexec git-upload-pack "$@"\n' "$tmp/hang.fifo" > "$tmp/hang-upload-pack" && chmod +x "$tmp/hang-upload-pack" || { echo "FAIL: section 11 hang script"; exit 1; }
     git -C "$prim" remote add hanger "$rem" && git -C "$prim" config remote.hanger.uploadpack "$tmp/hang-upload-pack" || { echo "FAIL: section 11 hang remote"; exit 1; }
     rc=0; out=$(nbrun GRANT_ROUND_REMOTE=hanger GRANT_ROUND_NET_TIMEOUT=1 2>&1) || rc=$?
     check "11 branch form: a remote read that hangs is cut off and refuses" "$rc" 15
