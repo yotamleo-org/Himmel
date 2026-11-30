@@ -663,8 +663,10 @@ assert_absent "the sudo-asks group whose allowFrom leaves out the operator: no s
 assert_contains "the sudo-asks group whose allowFrom leaves out the operator: the card goes to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args")"
 printf '{"allowFrom": ["4242"], "groups": {"%s": {"mode": "reply"}, "%s": {"allowFrom": "14242"}}}\n' "$NY" "$SC" > "$tmp/sc-str-allow.json"
 : > "$tmp/curl.args"; : > "$tmp/curl.args.all"
-card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/sc-str-allow.json" card --card abcdefgh --operator 4242 --session S1)
+card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/sc-str-allow.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
+assert_eq "an allowFrom written as a string: --card still exits 0" 0 "$card_rc"
 assert_absent "an allowFrom written as a string that merely contains the operator id is not a list: no send to the sudo-asks group" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
+assert_contains "an allowFrom written as a string: the card goes to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args")"
 printf '{"operator_id": 4242, "notice_chat_id": "%s"}\n' "$SC" > "$tmp/sudo-str.json"
 : > "$tmp/curl.args"
 card_out=$(CARD_SUDO="$tmp/sudo-str.json" CARD_ACCESS="$tmp/sc-access.json" card --card abcdefgh --operator 4242 --session S1)
