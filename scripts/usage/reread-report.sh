@@ -64,14 +64,19 @@ const { foldUsageCall, UsageError } = await import(pathToFileURL(join(here, ".."
 
 const pad = (n) => String(n).padStart(2, "0");
 const hourOf = (ts) => {
+  if (typeof ts !== "string") return null;
   const d = new Date(ts);
-  if (typeof ts !== "string" || Number.isNaN(d.getTime())) return null;
+  if (Number.isNaN(d.getTime())) return null;
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}`;
 };
 const dayStartMs = day ? new Date(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)).getTime() : 0;
 
 const files = [];
-const dirs = (p) => { try { return readdirSync(p, { withFileTypes: true }); } catch { return []; } };
+let unreadable = 0;
+let roleErrors = 0;
+const dirs = (p) => {
+  try { return readdirSync(p, { withFileTypes: true }); } catch (e) { if (e.code !== "ENOENT") unreadable += 1; return []; }
+};
 for (const slug of dirs(root)) {
   if (!slug.isDirectory()) continue;
   for (const e of dirs(join(root, slug.name))) {
@@ -89,17 +94,25 @@ const sessions = new Map();
 let skipped = 0;
 const sess = (id) => { if (!sessions.has(id)) sessions.set(id, { tc: null, ac: null, name: null }); return sessions.get(id); };
 
+const recent = new Set();
 for (const f of files) {
-  let size;
-  try { const st = statSync(f.path); if (day && st.mtimeMs < dayStartMs) continue; size = st.size; } catch { continue; }
+  try { f.old = Boolean(day) && statSync(f.path).mtimeMs < dayStartMs; } catch { unreadable += 1; f.old = true; f.gone = true; }
+  if (!f.old) recent.add(f.session);
+}
+
+for (const f of files) {
+  if (f.gone) continue;
+  const titleOnly = f.old && !f.sub && recent.has(f.session);
+  if (f.old && !titleOnly) continue;
   const seen = new Map();
   const previous = { get: (k) => seen.get(k) ?? null };
   const s = sess(f.session);
   let off = 0;
   const rl = createInterface({ input: createReadStream(f.path), crlfDelay: Infinity });
+  try {
   for await (const line of rl) {
     const at = off; off += Buffer.byteLength(line) + 1;
-    const isTurn = line.includes("\"type\":\"assistant\"");
+    const isTurn = !titleOnly && line.includes("\"type\":\"assistant\"");
     const isTitle = !f.sub && (line.includes("\"type\":\"custom-title\"") || line.includes("\"type\":\"ai-title\""));
     if (!isTurn && !isTitle) continue;
     let r;
@@ -115,6 +128,11 @@ for (const f of files) {
     if (hour === null) { skipped += 1; continue; }
     const u = folded.next.usage;
     seen.set(folded.key, { ...folded.next, hour, ctx: u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h, cr: u.cacheRead });
+  }
+  } catch (e) {
+    if (typeof e.code !== "string" || !/^E[A-Z]+$/.test(e.code)) throw e;
+    unreadable += 1;
+    continue;
   }
   for (const t of seen.values()) {
     if (day && !t.hour.startsWith(day)) continue;
@@ -137,7 +155,7 @@ try {
     try {
       const st = JSON.parse(execFileSync(process.execPath, [join(here, "phase-call-state.mjs"), "--chunk", chunk, "--start-offset", "0", "--end-offset", String(Buffer.byteLength(text)), "--meta", meta], { encoding: "utf8" }));
       roleOf.set(id, st.tc_class ?? st.ac_class ?? "unknown");
-    } catch { roleOf.set(id, "unknown"); }
+    } catch { roleErrors += 1; roleOf.set(id, "unknown"); }
   }
 } finally { rmSync(scratch, { recursive: true, force: true }); }
 
@@ -158,8 +176,9 @@ const byRole = [...group((r) => r.role)].map(([role, g]) => ({ role, turns: g.tu
 const bySession = [...group((r) => r.session)].map(([session, g]) => ({ session, name: sessions.get(session)?.name ?? null, role: roleOf.get(session) ?? "unknown", turns: g.turns, cache_read: g.cache_read, share: share(g.cache_read) })).sort((a, b) => b.cache_read - a.cache_read);
 const report = {
   day: day || null, rows, by_role: byRole, top_sources: bySession.slice(0, 3),
-  totals: { sessions: bySession.length, turns, cache_read: total, skipped_malformed: skipped },
+  totals: { sessions: bySession.length, turns, cache_read: total, skipped_malformed: skipped, unreadable, role_errors: roleErrors },
 };
+if (unreadable > 0 || roleErrors > 0) process.stderr.write(`reread-report: ${unreadable} unreadable path(s), ${roleErrors} role lookup(s) failed: the report is incomplete\n`);
 
 if (jsonOut === "1") { process.stdout.write(JSON.stringify(report) + "\n"); }
 else {

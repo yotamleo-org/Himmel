@@ -12,7 +12,7 @@ export TZ=UTC
 BASE="${TMPDIR:-$HOME/himmel_tmp}"
 mkdir -p "$BASE" || exit 1
 ROOT="$(mktemp -d "$BASE/test-reread-report.XXXXXX")" || exit 1
-trap 'rm -rf "$ROOT"' EXIT
+trap 'chmod -R u+rwx "$ROOT" 2>/dev/null; rm -rf "$ROOT"' EXIT
 PROJ="$ROOT/projects"; SLUG="$PROJ/slug"; mkdir -p "$SLUG"
 FAIL=0
 check() {
@@ -51,6 +51,17 @@ arow $U 2026-11-04T10:40:00.000Z u1 1 100 0 > "$SLUG/$U.jsonl"
   arow $Z 2026-11-04T12:00:00.000Z z1 1 null 0
 } > "$SLUG/$Z.jsonl"
 
+P="eeeeeeee-0000-0000-0000-000000000005"
+{
+  echo '{"type":"custom-title","customTitle":"HIMMEL-9003-N9003-bg","sessionId":"'$P'"}'
+  arow $P 2026-11-01T09:00:00.000Z p0 1 10 0
+} > "$SLUG/$P.jsonl"
+touch -d 2026-11-01T09:00:00Z "$SLUG/$P.jsonl"
+mkdir -p "$SLUG/$P/subagents"
+arow $P 2026-11-04T13:00:00.000Z p1 1 0 0 > "$SLUG/$P/subagents/agent-1.jsonl"
+mkdir -p "$PROJ/locked/inner"
+chmod 000 "$PROJ/locked"
+
 rep() { bash "$REPORT" --projects "$PROJ" "$@"; }
 
 J="$(rep --day 2026-11-04 --json)"
@@ -68,6 +79,10 @@ check "a session with no cache-read line prints zero" "0" "$(cell $Z '2026-11-04
 check "a session with no cache-read line still counts its turn" "1" "$(cell $Z '2026-11-04 12' .turns)"
 check "--day leaves the next day out" "0" "$(printf '%s' "$J" | jq '[.rows[] | select(.hour | startswith("2026-11-05"))] | length')"
 check "a malformed line is skipped and counted" "1" "$(printf '%s' "$J" | jq -r '.totals.skipped_malformed')"
+check "a parent file older than the day still names the role of its recent subagent turn" "worker" "$(cell $P '2026-11-04 13' .role)"
+if [ "$(id -u)" != 0 ]; then
+  check "an unreadable project directory is counted, not silently empty" "1" "$(printf '%s' "$J" | jq -r '.totals.unreadable')"
+fi
 check "the day total of cache reads" "8500" "$(printf '%s' "$J" | jq -r '.totals.cache_read')"
 check "rows run biggest cache-read first" "$W" "$(printf '%s' "$J" | jq -r '.rows[0].session')"
 check "by_role names the worker share of the day" "88.2" "$(printf '%s' "$J" | jq -r '.by_role[] | select(.role == "worker") | .share')"
@@ -83,6 +98,7 @@ check "the text report names the top source line" "1" "$(printf '%s\n' "$TXT" | 
 check "an unknown flag is refused" "2" "$(rep --nope >/dev/null 2>&1 && echo 0 || echo $?)"
 check "a bad day is refused" "2" "$(rep --day tomorrow >/dev/null 2>&1 && echo 0 || echo $?)"
 
+chmod 700 "$PROJ/locked"
 BEFORE="$(cd "$PROJ" && find . -type f -exec cksum {} + | sort)"
 rep --day 2026-11-04 --json >/dev/null
 check "transcripts are unchanged by a run" "$BEFORE" "$(cd "$PROJ" && find . -type f -exec cksum {} + | sort)"
