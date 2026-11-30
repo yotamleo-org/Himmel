@@ -1410,10 +1410,11 @@ def writer_round_gate(l, ctx):
         if l.get('leg_kind') == 'design' and isinstance(s.get('writer'), int) and s['writer'] >= 1:
             block = handoff_block(key, s)
             if block:
-                handoffs.append(block)
+                handoffs.append((key, block))
                 handed.add(key)
                 continue
         bare.add(key)
+    handoffs = [b for k, b in handoffs if k not in bare]
     if handoffs:
         l['handoff_block'] = '\n\n'.join(handoffs) + '\n\n'
         l['handoff_covers_all'] = set(keys) <= handed - bare
