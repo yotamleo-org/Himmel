@@ -47,8 +47,11 @@ BIN="${HIMMEL_CLAUDE_BIN:-claude}"
 IPJSON="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}"
 
 edit_reason() {
+    local tracked rc
     if [ -d "$1/.git" ]; then echo "primary checkout"; return 0; fi
-    if git -C "$1" ls-files --error-unmatch -- .claude/settings.json >/dev/null 2>&1; then echo "tracked settings"; return 0; fi
+    tracked="$(git -C "$1" ls-files -- .claude/settings.json .claude/settings.local.json 2>/dev/null)"; rc=$?
+    if [ -n "$tracked" ]; then echo "tracked settings"; return 0; fi
+    if [ "$rc" -ne 0 ] && [ -e "$1/.git" ]; then echo "git unreadable"; return 0; fi
     return 1
 }
 

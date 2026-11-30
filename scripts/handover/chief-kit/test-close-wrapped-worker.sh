@@ -855,10 +855,6 @@ check "plugin entries: rc 0" "$rc" "0"
 check "plugin entries: the wrapped worktree's entries are gone, every plugin" "$(jq '[.plugins[][] | select(.projectPath // "" | endswith("/worktrees/demo"))] | length' "$IPJ")" "0"
 check "plugin entries: the user entry, another worktree's entry and the primary checkout's entry stay" "$(jq -r '[.plugins["a@himmel"][] | .projectPath // "user"] | join(",")' "$IPJ")" "user,$WT/.claude/worktrees/other,$WT"
 check "plugin entries: a plugin left with no entry stays as an empty list" "$(jq -c '.plugins["b@himmel"]' "$IPJ")" "[]"
-cat > "$IPJ" <<EOF
-{"version":2,"plugins":{"a@himmel":[{"scope":"project","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"}]}}
-EOF
-mkdoc "- 10:00 WRAPPED - done" "worktree: \`$WT/.claude/worktrees/demo\`"
 rc=0; out=$(CWL_IPJSON="$W/no-such.json" run "$DOC" 2>&1) || rc=$?
 check "plugin entries: no installed_plugins.json is not an error" "$rc" "0"
 check "plugin entries: and creates none" "$([ -e "$W/no-such.json" ] && echo yes || echo no)" "no"

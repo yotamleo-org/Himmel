@@ -203,6 +203,27 @@ if [ "$(cat "$T/log")" = "$T/plain|plugin uninstall $ATL --scope project --keep-
 NAME="--apply drops the primary, tracked-worktree and gone entries from the file and keeps the user entry"
 if [ "$(jq --arg id "$ATL" '[.plugins[$id][] | .projectPath // "user"] | sort | join(",")' "$T/ip4.json")" = "\"$T/plain,user\"" ]; then _pass "$NAME"; else _fail "$NAME" "file=[$(cat "$T/ip4.json")] out=[$out]"; fi
 
+mkdir -p "$T/nogit"
+"${G[@]}" worktree add -q "$T/wt-localtracked" -b wt-localtracked >/dev/null 2>&1 || exit 2
+git -C "$T/wt-localtracked" rm -q --cached -- .claude/settings.json && printf '{}\n' > "$T/wt-localtracked/.claude/settings.local.json" \
+    && git -C "$T/wt-localtracked" add -f .claude/settings.local.json || exit 2
+mkdir -p "$T/gitfail"; printf '#!/usr/bin/env bash\nexit 128\n' > "$T/gitfail/git"; chmod +x "$T/gitfail/git"
+cat > "$T/list5.json" <<EOF
+[
+ {"id":"$ATL","scope":"local","enabled":true,"projectPath":"$T/wt-localtracked"},
+ {"id":"$ATL","scope":"local","enabled":true,"projectPath":"$T/wt-tracked"},
+ {"id":"$ATL","scope":"local","enabled":true,"projectPath":"$T/nogit"}
+]
+EOF
+printf '{"version":2,"plugins":{"%s":[]}}\n' "$ATL" > "$T/ip5.json"
+out="$(PATH="$T/gitfail:$PATH" STUB_LIST="$T/list5.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip5.json" bash "$DEDUPE" 2>&1)"
+NAME="a git that cannot read a linked worktree fails closed (file edit), a folder with no .git still goes to the CLI"
+if [[ "$out" == *"would remove (git unreadable)  local   $T/wt-localtracked"* && "$out" == *"would remove (git unreadable)  local   $T/wt-tracked"* \
+   && "$out" == *"would remove  local   $T/nogit"* ]]; then _pass "$NAME"; else _fail "$NAME" "out=[$out]"; fi
+out="$(STUB_LIST="$T/list5.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip5.json" bash "$DEDUPE" 2>&1)"
+NAME="a worktree whose local settings file is tracked is edited in the file, not uninstalled"
+if [[ "$out" == *"would remove (tracked settings)  local   $T/wt-localtracked"* ]]; then _pass "$NAME"; else _fail "$NAME" "out=[$out]"; fi
+
 # A real uninstall failure still exits 1.
 cat > "$T/claude-fail" <<'EOF2'
 #!/usr/bin/env bash
