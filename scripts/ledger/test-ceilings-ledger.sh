@@ -132,9 +132,11 @@ bigblob=$(cd "$fx" && printf 'x\n' | git hash-object -w --stdin)
 (
     cd "$fx" || exit 1
     export GIT_INDEX_FILE="$bigidx"
-    git read-tree feature
-    seq 1 5000 | awk -v b="$bigblob" '{ printf "100644 %s\t0\tbig/a-path-long-enough-to-pass-the-env-string-limit-%05d.txt\n", b, $1 }' | git update-index --add --index-info
-    git update-ref refs/heads/bigfeature "$(git commit-tree "$(git write-tree)" -p feature -m big)"
+    git read-tree feature || exit 1
+    seq 1 5000 | awk -v b="$bigblob" '{ printf "100644 %s\t0\tbig/a-path-long-enough-to-pass-the-env-string-limit-%05d.txt\n", b, $1 }' | git update-index --add --index-info || exit 1
+    bigtree=$(git write-tree) || exit 1
+    bigcommit=$(git commit-tree "$bigtree" -p feature -m big) || exit 1
+    git update-ref refs/heads/bigfeature "$bigcommit"
 ) || bad "big-range fixture setup"
 bigcount=$(cd "$fx" && git diff --name-only --no-renames main...bigfeature | wc -l | tr -d ' ')
 eq "the big range touches 5002 files" "$bigcount" 5002
@@ -145,8 +147,15 @@ eq "a 5002-file range: exit 0" "$rc" 0
 has "a 5002-file range counts the touched files" "$out" "CEILINGS: 4 open rows for 2 of 5002 touched files"
 has "a 5002-file range prints the real rows" "$out" "C-0001 a.sh [do_a] ceiling: $SECRET"
 lacks "a 5002-file range is never reported as none" "$out" "none for"
-out=$(under claude CLAUDECODE=1 -- --ids --range main...bigfeature)
+out=$(under claude CLAUDECODE=1 -- --ids --range main...bigfeature); rc=$?
+eq "a 5002-file range with --ids: exit 0" "$rc" 0
 has "a 5002-file range with --ids prints the real rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
+mkdir -p "$work/nowc"
+printf '#!/bin/sh\nexit 1\n' > "$work/nowc/wc"
+chmod +x "$work/nowc/wc"
+out=$(under claude CLAUDECODE=1 PATH="$work/nowc:$PATH" -- "${range[@]}"); rc=$?
+eq "a failed line count: exit 1" "$rc" 1
+has "a failed line count is not read, never none" "$out" "CEILINGS: not read (cannot count the touched files)"
 
 out=$(under claude CLAUDECODE=1 ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_MODEL=gpt-6.1-sol -- "${range[@]}")
 has "claudex env is withheld" "$out" "CEILINGS: withheld (non-Claude session:"

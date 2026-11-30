@@ -98,6 +98,7 @@ cur=$(ledger_current "$LEDGER_PATH") || say "not read (${cur:-malformed ledger})
 
 ntlines=0
 [ -z "$TOUCHED" ] || ntlines=$(printf '%s\n' "$TOUCHED" | wc -l | tr -d ' ')
+case "$ntlines" in ''|*[!0-9]*) say "not read (cannot count the touched files)" ;; esac
 open_rows=$({ printf '%s\n' "$ntlines"; [ -z "$TOUCHED" ] || printf '%s\n' "$TOUCHED"; printf '%s\n' "$cur"; } | awk -F '\t' -v all="$ALL" '
     NR == 1 { nt = $0 + 0; next }
     NR <= nt + 1 { want[$0] = 1; next }
