@@ -844,5 +844,22 @@ $C2"; aged ci-masked 15@2345678 -
     contains 'TK6 the closed workers are still shown there' "$(tick_of)" ' workers=X1:WRAPPED,X2:WRAPPED,X3:WRAPPED,N1:FRESH '
 fi
 
+if want TK7; then
+    reset TK7; lists ""
+    tk_line 400 "$TK_L" "$TK_T" "$TK_A" > "$STUB/tick.line"
+    after_tick 1 'the first run saves the key'
+    tk_line 400 "$TK_L" "$TK_T" "$TK_A" | sed 's/ prs=#10 / prs=#10,#11 /' > "$STUB/tick.line"
+    start
+    i=0
+    while [ "$i" -lt 200 ] && ! { [ "$(count ticks)" -ge 3 ] && ! grep -q 'state=sampling' "$inbox.wait" 2>/dev/null; }; do sleep 0.1; i=$((i + 1)); done
+    kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
+    hk=$(cat "$inbox.wait.housekeeping" 2>/dev/null)
+    contains 'TK7 the digest holds the changed tick' "$hk" 'tick changed=prs'
+    contains 'TK7 the queued line is capped and keeps its pointer, on one line' "$hk" "tick: over the 4096-byte TICK cap, left out 400 closed workers; full line in $inbox.wait.tick-digest"
+    lacks 'TK7 the queued line carries no closed worker' "$hk" 'X1:WRAPPED'
+    check 'TK7 the digest file holds the full line' 1 "$(grep -c 'X400:MERGED#6400' "$inbox.wait.tick-digest" 2>/dev/null)"
+    check 'TK7 the wake file stays unwritten by the digest' absent "$([ -e "$inbox.wait.tick" ] && echo present || echo absent)"
+fi
+
 if [ "$fails" -ne 0 ]; then printf '%s FAILED\n' "$fails"; exit 1; fi
 echo ALL PASS
