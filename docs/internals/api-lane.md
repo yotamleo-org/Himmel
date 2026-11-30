@@ -68,7 +68,9 @@ On a credit-exhausted answer (exit 6) to an auto-routed call, the launcher marks
 and re-runs the same call on the next unmarked account the call may use, one pass over the
 accounts (`HIMMEL_API_ROTATE_TRIED` carries the tried letters to the re-run and only narrows
 the pool). Only a replayable call rotates: one with its prompt in argv or buffered from stdin
-and no `Edit`, `Write` or `Bash` grant. A named account never rotates. When no unmarked
+and no `Edit`, `Write` or `Bash` grant, unless the error envelope shows the provider refused the
+call's first request (one turn, zero tokens, zero cost: nothing ran, so no file was touched).
+A named account never rotates. When no unmarked
 account is left, the failure path below runs as usual.
 
 A crashed ledger transaction can leave the lock directory behind. A waiter reclaims it only
