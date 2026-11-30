@@ -498,22 +498,6 @@ absent "16. idle session dir reaped whole" "$DK/session.idle"
 absent "16. a live session's stale entry reaped" "$DK/session.live/fix-old"
 exists "16. a live session's young entry kept" "$DK/session.live/fix-new"
 exists "16. a run dir a live process holds open kept" "$DK/run.held"
-DJ="$DK/claude-$(id -u)"; mkdir -p "$DJ/j9701" "$DJ/j9702" "$DJ/j9703"
-: > "$DJ/j9701/f"; printf '%s\n' "999999 5" > "$DJ/j9701/.holder"
-: > "$DJ/j9702/f"; printf '%s\n' "$ARGV_D $(pstart "$ARGV_D")" > "$DJ/j9702/.holder"
-: > "$DJ/j9703/f"; printf '%s\n' "999999 5" > "$DJ/j9703/.holder"
-old "$DJ/j9701" "$DJ/j9702"
-out="$(dreap --apply)"
-absent "16. an old judge dir under the disk root whose holder is dead is reaped" "$DJ/j9701"
-exists "16. a judge dir under the disk root whose holder is live is kept" "$DJ/j9702"
-absent "16. a fresh judge dir under the disk root with a dead holder is reaped at once" "$DJ/j9703"
-mkdir -p "$ROOT/claude-$(id -u)/j9704"; : > "$ROOT/claude-$(id -u)/j9704/f"; printf '%s\n' "999999 5" > "$ROOT/claude-$(id -u)/j9704/.holder"
-dreap --apply >/dev/null
-absent "16. a legacy judge dir under the old /tmp root is still reaped (control)" "$ROOT/claude-$(id -u)/j9704"
-mkdir -p "$T/disk2" "$T/linkroot/j9705"; : > "$T/linkroot/j9705/f"; printf '%s\n' "999999 5" > "$T/linkroot/j9705/.holder"
-ln -s "$T/linkroot" "$T/disk2/claude-$(id -u)"
-HIMMEL_TMP_ROOT="$T/disk2" dreap --apply >/dev/null
-exists "16. a judge dir behind a symlinked claude-<uid> under the disk root is never reaped" "$T/linkroot/j9705"
 exists "16. a run dir a live process names in its argv kept" "$DK/run.argv"
 exists "16. a young run dir kept" "$DK/run.new"
 exists "16. an entry himmel did not make never touched" "$DK/other-old"
@@ -536,6 +520,24 @@ if [ -r "$DK/session.free/locked" ]; then echo "ok - 16. (unreadable dir still r
     contains "16. a session dir whose age walk fails is kept, never reaped whole" "$(dreap)" "KEEP temp-root $DK/session.free/locked"
 fi
 chmod 755 "$DK/session.free/locked"
+DJ="$DK/claude-$(id -u)"; mkdir -p "$DJ/j9701" "$DJ/j9702" "$DJ/j9703"
+: > "$DJ/j9701/f"; printf '%s\n' "999999 5" > "$DJ/j9701/.holder"
+: > "$DJ/j9702/f"; sleep 300 & JH_D=$!; D_PIDS="$D_PIDS $JH_D"; printf '%s\n' "$JH_D $(pstart "$JH_D")" > "$DJ/j9702/.holder"
+: > "$DJ/j9703/f"; printf '%s\n' "999999 5" > "$DJ/j9703/.holder"
+old "$DJ/j9701" "$DJ/j9702"
+out="$(dreap --apply)"
+absent "16. an old judge dir under the disk root whose holder is dead is reaped" "$DJ/j9701"
+exists "16. a judge dir under the disk root whose holder is live is kept" "$DJ/j9702"
+absent "16. a fresh judge dir under the disk root with a dead holder is reaped at once" "$DJ/j9703"
+mkdir -p "$ROOT/claude-$(id -u)/j9704"; : > "$ROOT/claude-$(id -u)/j9704/f"; printf '%s\n' "999999 5" > "$ROOT/claude-$(id -u)/j9704/.holder"
+dreap --apply >/dev/null
+absent "16. a legacy judge dir under the old /tmp root is still reaped (control)" "$ROOT/claude-$(id -u)/j9704"
+mkdir -p "$T/disk2" "$T/linkroot/j9705"; : > "$T/linkroot/j9705/f"; printf '%s\n' "999999 5" > "$T/linkroot/j9705/.holder"
+ln -s "$T/linkroot" "$T/disk2/claude-$(id -u)" || { echo "FATAL: cannot link the symlinked root fixture"; exit 1; }
+[ -d "$T/disk2/claude-$(id -u)/j9705" ] || { echo "FATAL: the symlinked root fixture does not reach j9705"; exit 1; }
+HIMMEL_TMP_ROOT="$T/disk2" dreap --apply >/dev/null; rc=$?
+check "16. the run over a symlinked claude-<uid> root exits 0" "$rc" 0
+exists "16. a judge dir behind a symlinked claude-<uid> under the disk root is never reaped" "$T/linkroot/j9705"
 for p in $D_PIDS; do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done; D_PIDS=""
 
 echo

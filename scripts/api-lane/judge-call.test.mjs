@@ -14,7 +14,8 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'judge-call.sh');
 const T = mkdtempSync(join(tmpdir(), 'judge-call-'));
-const DISK = join(userInfo().homedir, 'himmel_tmp', `judge-call-test-${process.pid}`);
+mkdirSync(join(userInfo().homedir, 'himmel_tmp'), { recursive: true });
+const DISK = mkdtempSync(join(userInfo().homedir, 'himmel_tmp', 'judge-call-test-'));
 const SCRATCH = join(DISK, `claude-${process.getuid()}`);
 const made = [];
 // write-verdict.sh wants the judge scratch root private; a runner that made it with umask 022 would refuse every record
