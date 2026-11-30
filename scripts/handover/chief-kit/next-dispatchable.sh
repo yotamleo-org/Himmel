@@ -77,6 +77,17 @@
 # `# pool-gated <KEY> <gate>` or `# pool-done-candidate <KEY> ...` in rank order instead of a RESUME row; when the source
 # clears the ticket is a RESUME row at the same rank. Nothing is closed or moved in Jira.
 #
+# Delivered elsewhere: a ticket that reaches the RESUME rows prints `# pool-done-candidate <KEY> delivered: <why>` instead of a RESUME
+# row when its ask is already on main. Either a mirror comment says it folds into, or was delivered or superseded by, a key that is
+# Done (`delivered: comment <stamp> says "<phrase>" and <KEY2> is Done`), or every write path of its newest remainder was changed on
+# main after that PR by a commit whose `## Ticket coverage` marks the key done (`delivered: <path> changed by <sha7> (#<n>), whose
+# coverage marks <KEY> done, after PR #<m>`). The tail names an owed proof (`; a proof is still owed (<row id or date>): route it to a
+# proof leg, then close`), else the chief's two ways out (close it, or record `pool-disposition: <KEY> slice <PR n|KEY|decision n>
+# <what remains>`, a line that clears the row to RESUME until a newer line of another verb replaces it). A chief hold or a live
+# readiness c or d row always wins: the key is never answered. At most 20 such checks run; `# note delivered check capped at 20
+# rows` says more were skipped. An unreadable mirror, git or PR body gives no line. A To Do ticket with no partial slice whose subject
+# a merged commit on main cites in `[KEY]` prints `# pool-done-candidate <KEY> a merged PR on main cites ...` instead of a To Do row.
+#
 # Partial-merge rows: a ticket with a merged contract=no PR reads that PR's remainder, a `Remaining:` line or the
 # `deferred -> <KEY>` lines under `## Ticket coverage` (scripts/lib/pr_remainder.py, the one reader merge-on-green.sh and
 # the brief generator share). A remainder kept on the ticket is a RESUME row (`partial=PR #n merged, Remaining: <text>`); one
@@ -511,6 +522,7 @@ try:
     _reader = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(_reader)
     NO_WRITE_RE, live_answers = _reader.NO_WRITE_RE, _reader.live_answers
+    import delivered
 except Exception as e:
     load_failure('pr_remainder.py unreadable (%s)' % e)
 
@@ -1397,6 +1409,7 @@ def refusals(i, role, first=False):
     return out
 
 cands = []
+pool_named = []  # (ticket, (line kind, detail)) of tickets printed as a # pool-* line instead of a row
 for i in issues.values():
     if role_of(i) != 'To Do':
         continue
@@ -1406,6 +1419,10 @@ for i in issues.values():
         if tag == 'platform': skipped_platform.append(i['key'])
         if tag == 'status-unreadable': withheld_unreadable.append(i['key'])
         drop(i, reason)
+        continue
+    if i['key'] not in done_pending and cited_on_main(i['key'], subject_only=True):  # a merged PR names the ticket: it needs a check or a proof, never a build
+        drop(i, 'a merged PR on main cites [%s] in its subject' % i['key'])
+        pool_named.append((i, ('pool-done-candidate', 'a merged PR on main cites [%s] in its subject and the ticket is still To Do: the chief closes it, or a proof or RESUME leg checks what remains' % i['key'])))
         continue
     cands.append(i)
 if withheld_unreadable:
@@ -2504,7 +2521,6 @@ needs_note = []  # (key, partial PR numbers that record no remainder) of in-work
 scope_questions = []  # keys of tickets nothing says the write scope of: a chief question, never silently free
 handed_off = []  # (key, tickets) of in-work tickets whose every partial PR hands its remainder to other tickets
 owed_rows = []  # (key, pr, who, date) of in-work tickets whose newest clear partial PR records a step owed to the chief or operator by a date
-pool_named = []
 
 GATE_VERBS = ('question', 'close', 'hold', 'park')
 open_proofs = {}
@@ -2545,6 +2561,8 @@ def drift_closing(doc):
     except OSError:
         return set()
 
+disposition_slices = set()  # keys whose newest pool-disposition line names the slice that remains (a key, PR or decision target)
+
 def read_disposition_gates(path):
     gates, newest = {}, {}
     try:
@@ -2563,6 +2581,8 @@ def read_disposition_gates(path):
     closing = drift_closing(path) if newest else set()
     for key, m in newest.items():
         lh = hashlib.sha256(m[0].encode()).hexdigest()[:12]
+        if m[2] == 'slice' and (key, lh) not in stale and re.match(r'(?:[A-Z]+-\d+\b|PRs?\s*#?\d+\b|[Dd]ecisions?\s*#?\d+\b)', m[3]):
+            disposition_slices.add(key)
         if m[2] not in GATE_VERBS or (key, lh) in stale:
             continue
         if key in closing and re.match(r'[A-Z]+-\d+ question [Dd]ecisions?\s*#?\d+\b', m[0]):
@@ -2593,18 +2613,57 @@ def readiness_gates():
             gates = {}
     return gates
 
-def pool_class(i, parts):
-    if i['status'] not in ('In Progress', 'In Review') or i.get('owed_next'):
+DELIVERED_CAP = 20
+delivered_calls = [0, False]  # git-bound checks made this run, and whether one was refused for the cap
+
+def delivered_elsewhere(i, parts):
+    # The ask is already on main without this key's own slice: a comment folds the ticket into a Done key, or the newest remainder's
+    # files were changed by a later commit whose coverage marks the key done. The detail text after `pool-done-candidate`, else None.
+    k = i['key']
+    if k in disposition_slices:
         return None
-    if any(p['kind'] == 'remaining' or (p['kind'] == 'owed' and p['handed'][0] == 'proof') for p in parts):
+    clauses = []
+    hit = delivered.comment_delivery('\n## Comments' + i['comments'], [k], done_key)
+    if hit:
+        clauses.append('comment %s says "%s" and %s is Done' % (hit[1], hit[2], hit[0]))
+    else:
+        newest = [p for p in parts if p['kind'] == 'remaining'][-1:]
+        paths = split_reads(newest[0]['text'])[0] if newest else []
+        if not paths:
+            return None
+        if delivered_calls[0] >= DELIVERED_CAP:
+            delivered_calls[1] = True
+            return None
+        delivered_calls[0] += 1
+        found = delivered.changed_elsewhere(os.environ['ND_GIT_DIR'], os.environ['ND_MAIN_REF'], newest[0]['pr'], paths, k)
+        if not found:
+            return None
+        clauses = ['%s changed by %s (#%s), whose coverage marks %s done, after PR #%s' % (path, sha[:7], number or '?', k, newest[0]['pr'])
+                   for path, sha, _, number in found]
+    proof = open_proofs.get(k)
+    due = [r['due'] for p in parts for r in p.get('owed_lines', []) if r['who'] == 'proof']
+    if proof or due:
+        tail = '; a proof is still owed (%s): route it to a proof leg, then close' % (proof.get('id', '?') if proof else due[0])
+    else:
+        tail = ': the chief closes it, or records pool-disposition: %s slice <PR n|KEY|decision n> <what remains> (the listing) and briefs it with brief_anyway and checked_main (the generator)' % k
+    return 'delivered: ' + '; '.join(clauses) + tail
+
+def pool_class(i, parts):
+    if i.get('owed_next'):
         return None
     k = i['key']
-    if k in open_proofs and (k in partials or cited_on_main(k, subject_only=True)):
-        return ('pool-owed', 'open owed proof %s: %s' % (open_proofs[k].get('id', '?'), open_proofs[k].get('text', '')))
-    gate = disposition_gates.get(k) or readiness_gates().get(k)
-    if gate:
-        return ('pool-gated', gate)
-    if k not in partials and cited_on_main(k, subject_only=True):
+    in_work = i['status'] in ('In Progress', 'In Review')
+    bare = not any(p['kind'] == 'remaining' or (p['kind'] == 'owed' and p['handed'][0] == 'proof') for p in parts)
+    if in_work and bare:
+        if k in open_proofs and (k in partials or cited_on_main(k, subject_only=True)):
+            return ('pool-owed', 'open owed proof %s: %s' % (open_proofs[k].get('id', '?'), open_proofs[k].get('text', '')))
+        gate = disposition_gates.get(k) or readiness_gates().get(k)
+        if gate:
+            return ('pool-gated', gate)
+    hit = delivered_elsewhere(i, parts)
+    if hit and not (k in disposition_gates or k in readiness_gates()):
+        return ('pool-done-candidate', hit)
+    if in_work and bare and k not in partials and cited_on_main(k, subject_only=True):
         return ('pool-done-candidate', 'a commit on main cites [%s] and no partial slice is recorded: the chief closes it or names what remains' % k)
     return None
 
@@ -2777,6 +2836,8 @@ for k, pr, who, due in owed_rows:
         staging_why(issues[k])
 for i, (cls_name, detail) in sorted(pool_named, key=lambda t: (ranked if pool_only else rank)(t[0])):
     print('# %s %s %s' % (cls_name, i['key'], detail))
+if delivered_calls[1]:
+    print('# note delivered check capped at %d rows' % DELIVERED_CAP)
 for sid, wdoc in series_orphans:
     print('SERIES-ORPHAN %s %s' % (sid, printable(wdoc)))
 

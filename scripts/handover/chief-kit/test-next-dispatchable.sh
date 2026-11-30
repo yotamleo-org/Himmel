@@ -460,7 +460,7 @@ lacks "no skipped line when nothing matched" "$pw0" "# skipped"
 
 # Fail closed: with the pattern file gone the script exits 2 rather than dispatching unfiltered.
 NF="$WORK/nopat"; mkdir -p "$NF/scripts/handover/chief-kit" "$NF/scripts/lib"
-for nf_lib in env_alias.py fleet_runtime.py gh-quota.sh gh-graphql-budget.sh prim.sh timeout-bin.sh canon-path.sh pr_remainder.py; do
+for nf_lib in env_alias.py fleet_runtime.py gh-quota.sh gh-graphql-budget.sh prim.sh timeout-bin.sh canon-path.sh pr_remainder.py delivered.py; do
     cp "$(dirname "$SUT")/../../lib/$nf_lib" "$NF/scripts/lib/$nf_lib"
 done
 cp "$SUT" "$NF/scripts/handover/chief-kit/next-dispatchable.sh"
@@ -6089,6 +6089,120 @@ has "11836: a partial-merge ticket the fleet holds keeps its RESUME row" "$(prin
 has "11836: --why-ticket names the held-by-person gate" "$(ho_why --why-ticket "$KP-9801")" "GATE $KP-9801 held-by-person:"
 has "11836: --why-ticket names the gate for a RESUME ticket too" "$(ho_why --why-ticket "$KP-9804")" "GATE $KP-9804 held-by-person:"
 has "11836: --why-ticket on a fleet ticket reads READY" "$(ho_why --why-ticket "$KP-9802")" "READY $KP-9802"
+
+DN="$WORK/dn"; DA="$DN/a"; mkdir -p "$DA/m/HIMMEL" "$DA/b" "$DA/st/workers" "$DA/git" "$DN/state" "$DN/rel"
+printf 'v1.0.1\tfalse\t\n' > "$DA/m/HIMMEL.versions.tsv"
+dn_git() { git -C "$1" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null "${@:2}"; }
+dn_commit() {
+    local repo="$1" subject="$2" body="$3"; shift 3
+    local p
+    for p in "$@"; do mkdir -p "$(dirname "$repo/$p")"; printf 'x\n' >> "$repo/$p"; git -C "$repo" add "$p"; done
+    if [ -n "$body" ]; then dn_git "$repo" commit -q -m "$subject" -m "$body"; else dn_git "$repo" commit -q -m "$subject"; fi \
+        || fail "dn: could not commit $subject"
+}
+dn_cov() { printf '## Ticket coverage\n\n- %s\n' "$1"; }
+dn_mk() { ( M="$DA/m/HIMMEL"; mk "$@" ); }
+dn_fold() { printf '\n## Comments\n\n### Someone — 2026-11-23T10:00:00.000+0100\n\n%s\n' "$2" >> "$DA/m/HIMMEL/$1.md"; }
+dn_git "$DA/git" init -q -b main
+dn_git "$DA/git" commit -q --allow-empty -m init
+dn_mk "$KP-9890" "Done" Medium '[]' '["v1.0.1"]' '[]' "the delivering ticket" "Edit scripts/lib/dn-9890.sh."
+dn_mk "$KP-9811" "In Progress" High '[]' '["v1.0.1"]' '[]' "folded into a Done ticket" "Edit scripts/lib/dn-9811.sh."
+dn_fold "$KP-9811" "folded into $KP-9890"
+for dn_k in 9801 9808 9809 9813; do dn_mk "$KP-$dn_k" "To Do" High '[]' '["v1.0.1"]' '[]' "partial $dn_k" "Edit scripts/lib/dn-$dn_k.sh."; done
+for dn_k in 9802 9804 9805 9806 9807 9810 9812; do dn_mk "$KP-$dn_k" "In Progress" High '[]' '["v1.0.1"]' '[]' "partial $dn_k" "Edit scripts/lib/dn-$dn_k.sh and docs/y.md."; done
+dn_mk "$KP-9820" "To Do" High '[]' '["v1.0.1"]' '[]' "a merged PR names it" "Edit scripts/lib/dn-9820.sh."
+dn_mk "$KP-9821" "To Do" High '[]' '["v1.0.1"]' '[]' "no merged PR" "Edit scripts/lib/dn-9821.sh."
+dn_mk "$KP-9898" "In Progress" Low '[]' '["v1.0.1"]' '[]' "an open ticket a hold waits on" "Edit scripts/lib/dn-9898.sh."
+dn_mk "$KP-9899" "Done" Low '[]' '["v1.0.1"]' '[]' "a closed ticket a hold waited on" "Edit scripts/lib/dn-9899.sh."
+for dn_pair in 9801:7001:docs/a.md 9802:7003:docs/c.md 9804:7004:docs/d.md 9805:7005:docs/f5.md 9806:7006:docs/f6.md 9807:7007:docs/f7.md \
+            9808:7008:docs/g.md 9809:7009:docs/e.md 9810:7010:docs/h.md 9812:7012:docs/y.md 9813:7013:docs/z.md; do
+    dn_k="${dn_pair%%:*}"; dn_rest="${dn_pair#*:}"; dn_pr="${dn_rest%%:*}"; dn_path="${dn_rest#*:}"
+    dn_commit "$DA/git" "fix(x): [$KP-$dn_k] slice one (#$dn_pr)" "" "$dn_path"
+    printf '{"ts":"t","event":"merge","key":"%s","pr":"%s","contract":"no","result":"noop"}\n' "$KP-$dn_k" "$dn_pr" >> "$DA/st/status-events.jsonl"
+    printf 'Slice one.\n\nRemaining: edit %s\n' "$dn_path" > "$PR_BODY_DIR/$dn_pr"
+done
+printf 'Slice one.\n\nRemaining: finish the CLI half\n' > "$PR_BODY_DIR/7012"
+printf 'Slice one.\n\nRemaining: edit docs/e.md\n\n## Ticket coverage\n\n- run the replay: owed -> proof by 2026-12-02\n' > "$PR_BODY_DIR/7009"
+dn_commit "$DA/git" "fix(x): [$KP-9820] the fix (#7020)" "" docs/k20.md
+dn_commit "$DA/git" "fix: [OTHER-1] a wide change (#7002)" "$(dn_cov "$KP-9801 paragraph of docs/a.md: done"; printf -- '- %s paragraph of docs/c.md: done\n- %s paragraph of docs/g.md: done\n- %s paragraph of docs/e.md: done\n- %s paragraph of docs/h.md: done\n' "$KP-9802" "$KP-9808" "$KP-9809" "$KP-9810")" docs/a.md docs/c.md docs/g.md docs/e.md docs/h.md
+dn_commit "$DA/git" "fix: [OTHER-2] later edit (#7101)" "$(dn_cov "$KP-9805 paragraph of docs/f5.md: deferred -> $KP-9805: done")" docs/f5.md
+dn_commit "$DA/git" "fix: [OTHER-3] later edit (#7102)" "$(dn_cov "$KP-9806 the run: owed -> proof by 2026-12-01: done")" docs/f6.md
+dn_commit "$DA/git" "fix: [OTHER-4] later edit (#7103)" "$(printf '## Not in scope\n\n- %s paragraph of docs/f7.md: done\n' "$KP-9807")" docs/f7.md
+printf '# chief\n\n## Live state\n\n' > "$DA/b/chief.md"
+printf '{"schema":1,"legs":[]}\n' > "$DA/b/fleet.json"
+bash "$HERE/owe.sh" add --bucket "$DA/b" --chief fixture --kind proof --key "$KP-9810" --text 'run the replay' >/dev/null || fail "dn: could not seed the owed proof of 9810"
+dn_run() { HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DA/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
+    NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" NEXT_DISPATCH_GIT_DIR="${DN_GIT:-$DA/git}" bash "$SUT" --top 40 --doc "$DA/b/chief.md" --workers-from "$DA/b/fleet.json" --workers-dir "$DA/st/workers" 2>/dev/null; }
+dn_line() { printf '%s\n' "$2" | grep "^# pool-done-candidate $1 delivered:" || true; }
+dn_set() { printf '# chief\n\n## Live state\n\n' > "$DA/b/chief.md"; [ "$#" -gt 0 ] && printf 'pool-disposition: %s\n' "$@" >> "$DA/b/chief.md"; return 0; }
+dn0="$(dn_run)"
+has "11235 DN1: a fold comment naming a Done key prints # pool-done-candidate delivered: comment" "$(dn_line "$KP-9811" "$dn0")" "delivered: comment 2026-11-23T10:00:00.000+0100 says \"folded into $KP-9890\" and $KP-9890 is Done"
+lacks "11235 DN1: and no RESUME row" "$dn0" "RESUME${TAB}$KP-9811${TAB}"
+has "11235 DN2: a To Do partial whose file a later commit changed and marked done prints delivered: docs/a.md" "$(dn_line "$KP-9801" "$dn0")" "delivered: docs/a.md changed by "
+lacks "11235 DN2: and no RESUME row" "$dn0" "RESUME${TAB}$KP-9801${TAB}"
+has "11235 DN2b: the same for an In Progress partial" "$(dn_line "$KP-9802" "$dn0")" "delivered: docs/c.md changed by "
+lacks "11235 DN2b: and no RESUME row" "$dn0" "RESUME${TAB}$KP-9802${TAB}"
+has "11235 DN4: a partial with no later commit stays a RESUME row" "$dn0" "RESUME${TAB}$KP-9804${TAB}"
+check "11235 DN4: and prints no delivered line" "" "$(dn_line "$KP-9804" "$dn0")"
+for dn_k in 9805 9806 9807; do has "11235 DN5: $dn_k, whose later commit's line is a deferral, an owed step or out of scope, stays a RESUME row" "$dn0" "RESUME${TAB}$KP-$dn_k${TAB}"; done
+has "11235 DN8: a pathless Remaining never reads the description's file" "$dn0" "RESUME${TAB}$KP-9812${TAB}"
+has "11235 DN9: a remainder file nothing changed stays a RESUME row" "$dn0" "RESUME${TAB}$KP-9813${TAB}"
+has "11235 DN7: an owed proof step in the PR coverage is named in the tail" "$(dn_line "$KP-9809" "$dn0")" "a proof is still owed (2026-12-02): route it to a proof leg, then close"
+has "11235 DN7b: an open owed proof row is named by its id" "$(dn_line "$KP-9810" "$dn0")" "a proof is still owed (o1): route it to a proof leg, then close"
+has "11235 DN1b: with no proof owed the tail names the chief's two ways out" "$(dn_line "$KP-9811" "$dn0")" ": the chief closes it, or records pool-disposition: $KP-9811 slice"
+has "11235 56615: a To Do ticket a merged PR names is a pool-done-candidate, not a build row" "$(printf '%s\n' "$dn0" | grep "^# pool-done-candidate $KP-9820 " || true)" "merged"
+lacks "11235 56615: and it has no LOCAL row" "$dn0" "LOCAL${TAB}$KP-9820"
+has "11235 56615.ctl: a To Do ticket no merged PR names is still offered" "$dn0" "LOCAL${TAB}$KP-9821"
+dn_set "$KP-9801 slice PR 7002 left the CLI half" "$KP-9811 slice $KP-9890 left the CLI half"
+dn3="$(dn_run)"
+has "11235 DN3: a slice line naming a PR clears the To Do partial to a RESUME row" "$dn3" "RESUME${TAB}$KP-9801${TAB}"
+has "11235 DN3: a slice line naming a key clears the folded ticket to a RESUME row" "$dn3" "RESUME${TAB}$KP-9811${TAB}"
+dn_set "$KP-9801 slice decision 1377 left the CLI half"
+has "11235 R3-H5: a slice line naming a decision clears it too" "$(dn_run)" "RESUME${TAB}$KP-9801${TAB}"
+dn_set "$KP-9801 slice PR 7002 left the CLI half" "$KP-9801 hold $KP-9899"
+check "11235 DN3b: a later hold on a Done ticket gates nothing and the delivered line returns" "1" "$(dn_run | grep -c "^# pool-done-candidate $KP-9801 delivered:")"
+dn_set "$KP-9801 slice the CLI half"
+check "11235 DN3c: a slice line with no key or PR target clears nothing" "1" "$(dn_run | grep -c "^# pool-done-candidate $KP-9801 delivered:")"
+dn_set "$KP-9811 slice $KP-9890 left it" "$KP-9811 question $KP-9898"
+has "11235 DN3: a newer question on an open ticket prints # pool-gated" "$(dn_run)" "# pool-gated $KP-9811 pool-disposition question $KP-9898"
+dn_set "$KP-9808 hold $KP-9898"
+dn6="$(dn_run)"
+check "11235 DN6: a To Do partial a chief hold gates prints no delivered line" "" "$(dn_line "$KP-9808" "$dn6")"
+has "11235 DN6: and stays a RESUME row" "$dn6" "RESUME${TAB}$KP-9808${TAB}"
+dn_set
+HIMMEL_RELEASE_STATE_DIR="$DN/rel" bash "$HERE/readiness.sh" append v1.0.1 "$KP-9802" c --evidence fixture --blocker "$KP-9898" --by fixture --mirror "$DA/m/HIMMEL" >/dev/null 2>&1 \
+    || fail "11235: could not seed the readiness c row"
+dn6b="$(dn_run)"
+check "11235 DN6b: an In Progress partial a live readiness c row gates prints no delivered line" "" "$(dn_line "$KP-9802" "$dn6b")"
+has "11235 DN6b: and stays a RESUME row" "$dn6b" "RESUME${TAB}$KP-9802${TAB}"
+dn11="$(DN_GIT="$WORK/not-a-repo" dn_run)"; dn11rc=$?
+check "11235 DN11: an unreadable git prints no delivered line for a partial" "" "$(dn_line "$KP-9801" "$dn11")"
+has "11235 DN11: the partial lists as a RESUME row" "$dn11" "RESUME${TAB}$KP-9801${TAB}"
+check "11235 DN11: rc 0" "0" "$dn11rc"
+DNC="$DN/c"; mkdir -p "$DNC/m/HIMMEL" "$DNC/b" "$DNC/st/workers" "$DNC/git"
+printf 'v1.0.1\tfalse\t\n' > "$DNC/m/HIMMEL.versions.tsv"
+printf '# chief\n\n## Live state\n\n' > "$DNC/b/chief.md"; printf '{"schema":1,"legs":[]}\n' > "$DNC/b/fleet.json"
+dn_git "$DNC/git" init -q -b main; dn_git "$DNC/git" commit -q --allow-empty -m init
+dn_body=""
+for dn_n in $(seq 1 21); do
+    dn_k="$KP-97$(printf '%02d' "$dn_n")"; dn_pr="78$(printf '%02d' "$dn_n")"
+    ( M="$DNC/m/HIMMEL"; mk "$dn_k" "In Progress" High '[]' '["v1.0.1"]' '[]' "capped $dn_n" "Edit scripts/lib/dn-c$dn_n.sh." )
+    dn_commit "$DNC/git" "fix(x): [$dn_k] slice one (#$dn_pr)" "" "docs/c$dn_n.md"
+    printf '{"ts":"t","event":"merge","key":"%s","pr":"%s","contract":"no","result":"noop"}\n' "$dn_k" "$dn_pr" >> "$DNC/st/status-events.jsonl"
+    printf 'Slice one.\n\nRemaining: edit docs/c%s.md\n' "$dn_n" > "$PR_BODY_DIR/$dn_pr"
+    dn_body="$dn_body- $dn_k paragraph of docs/c$dn_n.md: done
+"
+done
+# shellcheck disable=SC2046  # the word split is the point: one path argument per file
+dn_commit "$DNC/git" "fix: [OTHER-1] a wide change (#7900)" "## Ticket coverage
+
+$dn_body" $(for dn_n in $(seq 1 21); do printf 'docs/c%s.md ' "$dn_n"; done)
+dn10="$(HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DNC/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_GIT_DIR="$DNC/git" \
+    bash "$SUT" --resume-only --top 40 --doc "$DNC/b/chief.md" --workers-from "$DNC/b/fleet.json" --workers-dir "$DNC/st/workers" 2>/dev/null)"
+check "11235 DN10: the 21 rows print 20 delivered lines" "20" "$(printf '%s\n' "$dn10" | grep -c "^# pool-done-candidate .* delivered:")"
+check "11235 DN10: the 21st lists as a RESUME row" "1" "$(printf '%s\n' "$dn10" | grep -c "^RESUME${TAB}")"
+check "11235 DN10: one note line says the check was capped at 20 rows" "1" "$(printf '%s\n' "$dn10" | grep -c "^# note delivered check capped at 20 rows\$")"
+check "11235: delivered_elsewhere has one definition and one call site" "2" "$(grep -c "delivered_elsewhere(" "$SUT")"
 
 # a before/after compare of the live register fails when a real worker writes during the run. Every row this
 # suite writes names a doc or repo under $WORK, a path unique to this run: none may appear in the real register.
