@@ -3862,7 +3862,7 @@ cg_workers ho5 HIMMEL-9451 "$HO_SPEC $WS/designs/HIMMEL-9455-x.md" ',"keys":["HI
 cgo="$(cgrun ho5)"; rc=$?
 HB="$(cat "$(cg_brief ho5)" 2>/dev/null)"
 [ "$rc" = 0 ] && has "W2: a two-key leg gets the block of the key that has a return" "$HB" "> **Round hand-off:** HIMMEL-9451 is at writer round 3" || fail "W2 ho5 rc=$rc: $cgo"
-has "W2 control: a two-key leg with a first-round key keeps the read-everything line" "$HB" "$HO_READ"
+has "W2 control: a two-key leg with a key that has no recorded return keeps the read-everything line" "$HB" "$HO_READ"
 printf '{"key":"HIMMEL-9453","spec":0,"plan":0,"writer":0,"next":"full","why":"spec round 1: full; plan round 1: full"}\n' > "$ROUTE_STUB/HIMMEL-9453.json"
 cg_mirror HIMMEL-9453 Task Medium '[]'
 cg_workers ho3 HIMMEL-9453 "$WS/designs/HIMMEL-9453-x.md" ''

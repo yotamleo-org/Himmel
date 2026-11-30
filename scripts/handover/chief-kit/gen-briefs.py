@@ -1383,7 +1383,7 @@ def writer_round_gate(l, ctx):
             die("worker %s: a writer leg writes only its own keys' specs: %s is %s" % (label, tok, key))
         if (key, '/'.join(parts[:i + 1])) not in legs:
             legs.append((key, '/'.join(parts[:i + 1])))
-    lines, handoffs = [], {}
+    lines, handoffs, handed, bare = [], [], set(), set()
     for key, root in legs:
         out = run_route(label, ['round-status', key, '--specs', root, '--json'])
         try:
@@ -1410,10 +1410,13 @@ def writer_round_gate(l, ctx):
         if l.get('leg_kind') == 'design' and isinstance(s.get('writer'), int) and s['writer'] >= 1:
             block = handoff_block(key, s)
             if block:
-                handoffs[key] = block
+                handoffs.append(block)
+                handed.add(key)
+                continue
+        bare.add(key)
     if handoffs:
-        l['handoff_block'] = '\n\n'.join(handoffs.values()) + '\n\n'
-        l['handoff_covers_all'] = set(keys) <= set(handoffs)
+        l['handoff_block'] = '\n\n'.join(handoffs) + '\n\n'
+        l['handoff_covers_all'] = set(keys) <= handed - bare
     if lines:
         l['core_lines'] = (l.get('core_lines') or '\n') + '\n'.join(lines) + '\n'
 
