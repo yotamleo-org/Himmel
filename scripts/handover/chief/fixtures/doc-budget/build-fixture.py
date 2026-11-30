@@ -37,7 +37,6 @@ def put(rel, text, mode=None):
     return p
 
 
-# --- the queue: 43 segments, 26 held -------------------------------------------------------------
 resume_dir = os.path.join(seam, "resume")
 os.makedirs(resume_dir, exist_ok=True)
 segs = []
@@ -62,7 +61,6 @@ segs = segs[:43]
 queue = "(ZB 08:10Z; MERGED this shift none) " + " | ".join(segs)
 queue_tail = ""
 
-# --- priority: 403 keys, 120 of them Done in the mirror ------------------------------------------
 PRIO = "HIMMEL" + "-%d"
 keys = [PRIO % (11000 + i) for i in range(403)]
 groups = []
@@ -73,7 +71,6 @@ for g in range(50):
 priority = " | ".join(groups)
 done_keys = keys[::3][:120]
 
-# --- the mirror -----------------------------------------------------------------------------------
 mirror = os.path.join(seam, "mirror")
 os.makedirs(mirror, exist_ok=True)
 with open(os.path.join(mirror, ".cursor.json"), "w") as f:
@@ -92,14 +89,12 @@ with open(os.path.join(mirror, "DEMO-29999.md"), "w", encoding="utf-8") as f:
     f.write('---\nstatusCategory: "To Do"\nlabels: ["operator-directed"]\nfixVersions: ["v1.1.3"]\ncreated: "2099-01-01T00:00:00.000+0000"\npriority: "High"\n---\n# DEMO-29999: filed after the predecessor\n')
 op_keys.append("DEMO-29999")
 
-# --- the open PRs ---------------------------------------------------------------------------------
 prs = [{"number": 4101, "headRefName": "feat/fix-4102-a", "isCrossRepository": False, "author": {"login": "w"}},
        {"number": 4102, "headRefName": "feat/fix-4102-b", "isCrossRepository": False, "author": {"login": "w"}},
        {"number": 4103, "headRefName": "feat/fix-4103-c", "isCrossRepository": False, "author": {"login": "w"}}]
 put("prs.json", json.dumps(prs) + "\n")
 put("facts-prs.sh", "#!/usr/bin/env bash\n" + "".join("echo '#%d [FIX-%d] %s (feat/fix-%d-x)'\n" % (4101 + i, 4102 + (i == 2), words(i, 6), 4102 + (i == 2)) for i in range(3)), 0o755)
 
-# --- RESUME docs and rows ------------------------------------------------------------------------
 notes = []
 for i in range(15):
     p = os.path.join(seam, "resume", "note-%d-RESUME.md" % i)
@@ -110,7 +105,6 @@ rows = ["RESUME\tv1.1.3\tDEMO-%d In Progress, no worker: %s" % (9100 + i, words(
 rows.insert(0, "RESUME\tv1.1.3\tDEMO-9200 In Progress, no worker, unavailable: re-run: bash next-dispatchable.sh --resume-only check it: %s" % words(1, 40))
 put("resume-rows.sh", "#!/usr/bin/env bash\n" + "".join("printf '%s\\n' '" + r + "'\n" for r in rows), 0o755)
 
-# --- the ACTION ZERO stub -----------------------------------------------------------------------
 locks = "\n".join("slug=sl%02d session=s%02d host=h age=%ds status=%s" % (i, i, 100 + i, "STALE-DEAD" if i == 5 else "OK") for i in range(26))
 procs = "\n".join("%d claude N%d" % (3000 + i, 100 + i) for i in range(27))
 verdict = "locks: 1 not ok | 26 held at the root | STALE-DEAD sl05\\nhead: 4c508a62b0000000000000000000000000000000 https://example.invalid/r.git\\nbank: PROCEED | worker=unknown five_hour=9 seven_day=91\\nprocs: 1 not ok | 27 sessions match DEMO- | no manifest row: N126\\nload: 1.00, 1.00, 1.00\\nlock: free"
@@ -130,7 +124,6 @@ else
 fi
 '''.replace("__LOCKS__", locks).replace("__PROCS__", procs).replace("__VERDICT__", verdict), 0o755)
 
-# --- judges ---------------------------------------------------------------------------------------
 reg = os.path.join(seam, "cfg", "projects", "-fixture", sid, "subagents")
 os.makedirs(reg, exist_ok=True)
 open(os.path.join(seam, "cfg", "projects", "-fixture", sid + ".jsonl"), "w").close()
@@ -138,7 +131,6 @@ for i in range(9):
     with open(os.path.join(reg, "agent-a%02d.meta.json" % i), "w") as f:
         f.write(json.dumps({"agentType": "judge-ro", "description": "Judge j88%02da on DEMO-88%02d" % (i, i), "toolUseId": "toolu_%d" % i}) + "\n")
 
-# --- the direction: 11,320 bytes of OPERATOR lines ------------------------------------------------
 lines = ["Chain order: 0 CI blocker, then 1 audit tickets. In work: the fixture. Waits on the operator: the v1.1.3 tag."]
 n = 0
 while len("\n\n".join(lines)) < 11200:
@@ -149,7 +141,6 @@ direction = direction + "\n\n" + ("x" * (11320 - len(direction) - 2))
 direction = direction[:11320]
 put("expected-direction.txt", direction + "\n")
 
-# --- the never-capped Live state fields ------------------------------------------------------------
 live_fields = [
     ("epics", "DEMO-1 DEMO-2 DEMO-3"),
     ("decisions", "(46) other ruling"),
@@ -161,7 +152,6 @@ live_fields = [
 ]
 put("expected-live.txt", "".join("%s: %s\n" % kv for kv in live_fields))
 
-# --- rewrite the doc -----------------------------------------------------------------------------
 out, sec = [], None
 for ln in open(doc, encoding="utf-8").read().split("\n"):
     if ln.startswith("## "):
