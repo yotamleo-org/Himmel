@@ -143,7 +143,7 @@ cmd_arm() {
     crontab_locked_rmw "$CRONTAB_BIN" arm_edit || rmw_rc=$?
     case "$rmw_rc" in
         0) ;;
-        6) rm -f "$runner"; echo "tmp-reap-cadence: operator disarmed it; not re-arming"; return 0 ;;
+        6) echo "tmp-reap-cadence: operator disarmed it; not re-arming"; return 0 ;;
         7) echo "tmp-reap-cadence: already armed"; return 0 ;;
         *) return "$rmw_rc" ;;
     esac

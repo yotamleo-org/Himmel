@@ -126,12 +126,18 @@ TMPREAP_CRONTAB="$W/racecron" bash "$CAD" arm --auto >"$W/race.out" 2>&1
 check "arm --auto exits 0 when a disarm lands while it waits for the lock" 0 $?
 check "arm --auto adds no row when a disarm lands while it waits for the lock" 0 "$(rows)"
 [ -f "$W/runner/.operator-disarmed" ] && pass "the operator's disarm marker survives that arm" || fail "the arm deleted the marker"
+[ -x "$W/runner/tmp-reap-cadence.sh" ] && pass "the skipped arm leaves the runner file alone" || fail "the skipped arm deleted the runner"
 grep -q 'operator disarmed' "$W/race.out" && pass "that arm says the operator disarmed it" || fail "race output: $(cat "$W/race.out")"
 bash "$CAD" arm --auto >/dev/null 2>&1
+check "a later arm --auto exits 0" 0 $?
 check "a later arm --auto still adds no row" 0 "$(rows)"
 rm -f "$W/runner/.operator-disarmed" "$W/cnt"
 printf '  #25 * * * * "/x/tmp-reap-cadence.sh" # HIMMEL-TmpReap\n' > "$TAB"
-check "an indented commented-out row is not counted as armed" 0 "$(rows)"
+check "an indented commented-out row is not counted as armed by the test" 0 "$(rows)"
+bash "$CAD" status >"$W/st-indented.out" 2>&1
+grep -q '^not armed' "$W/st-indented.out" && pass "status ignores an indented commented-out row" || fail "status: $(cat "$W/st-indented.out")"
+bash "$CAD" arm --auto >/dev/null 2>&1
+check "arm --auto beside an indented commented-out row adds one active row" 1 "$(rows)"
 
 cp "$P/scripts/lib/test-run-guard" "$W/guard.bak"
 printf '#!/usr/bin/env bash\nexit 3\n' > "$P/scripts/lib/test-run-guard"

@@ -3026,7 +3026,7 @@ mkdir -p "$t/home" "$t/claude" "$t/runner"
 printf '#!/usr/bin/env bash\ncat "$TAB"\n' > "$t/crontab"; chmod +x "$t/crontab"
 TAB="$t/tab"; export TAB
 : > "$t/proc-self"
-c123() { RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" TMPREAP_CRONTAB="$t/crontab" TMPREAP_RUNNER_DIR="$t/runner" TMPREAP_PROC_SELF="${TMPREAP_PROC_SELF:-$t/proc-self}" \
+c123() { RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" TMPREAP_CRONTAB="$t/crontab" TMPREAP_RUNNER_DIR="$t/runner" TMPREAP_PROC_SELF="${C123_PROC:-$t/proc-self}" \
     bash "$DOC" --only C123 --no-color 2>&1; }
 : > "$TAB"
 out="$(c123)"
@@ -3037,13 +3037,13 @@ if grepq "$out" 'WARN C123-tmp-reap-cadence' && grepq "$out" 'runner'; then pass
 : > "$t/runner/tmp-reap-cadence.sh"
 out="$(c123)"
 if grepq "$out" 'WARN C123-tmp-reap-cadence' && grepq "$out" 'not executable'; then pass "C123: a runner that is not executable -> WARN"; else fail "C123 non-executable runner -> $out"; fi
-rm -f "$t/runner/tmp-reap-cadence.sh"; mkdir -p "$t/runner/tmp-reap-cadence.sh"
+rm -f "$t/runner/tmp-reap-cadence.sh"; mkdir "$t/runner/tmp-reap-cadence.sh" || fail "C123 fixture: cannot create the runner directory"
 out="$(c123)"
 if grepq "$out" 'WARN C123-tmp-reap-cadence' && grepq "$out" 'not executable'; then pass "C123: a directory in place of the runner -> WARN"; else fail "C123 directory runner -> $out"; fi
 rmdir "$t/runner/tmp-reap-cadence.sh"; : > "$t/runner/tmp-reap-cadence.sh"; chmod +x "$t/runner/tmp-reap-cadence.sh"
 out="$(c123)"
 if grepq "$out" 'OK   C123-tmp-reap-cadence'; then pass "C123: one row and its runner -> OK"; else fail "C123 armed -> $out"; fi
-out="$(TMPREAP_PROC_SELF="$t/no-proc" c123)"
+out="$(C123_PROC="$t/no-proc" c123)"
 if grepq "$out" 'INFO C123-tmp-reap-cadence' && grepq "$out" '/proc'; then pass "C123: a platform with no /proc -> INFO"; else fail "C123 no /proc -> $out"; fi
 printf '25 * * * * "%s/tmp-reap-cadence.sh" # HIMMEL-TmpReap\n40 * * * * "%s/tmp-reap-cadence.sh" # HIMMEL-TmpReap\n' "$t/runner" "$t/runner" > "$TAB"
 out="$(c123)"
