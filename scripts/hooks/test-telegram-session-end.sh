@@ -134,7 +134,6 @@ else
     fail "salus repo: TG_LAST_ASSISTANT never populated (got: $(cat "$BUN_ARGS" 2>/dev/null))"
 fi
 
-# 4. Full-body detach: the parent returns before the delayed child relays.
 . "$HOOK_DIR/../lib/timeout-bin.sh"
 if [ -n "$_TIMEOUT_BIN" ]; then
     build_case "himmel"
