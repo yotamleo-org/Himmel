@@ -752,6 +752,20 @@ short_bare_name() {
     case "$name" in *[-_.]*) return 1 ;; esac
     [ "${#name}" -lt "$short_name_min" ]
 }
+short_var_sourced_awk() {
+    cat <<'EOF'
+BEGIN { re = ENVIRON["SHORT_RE"] }
+{ L[NR] = $0 }
+$0 ~ re { v = $0; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); sub(/\+?=.*/, "", v); V[v] = 1 }
+END {
+    for (i = 1; i <= NR; i++) {
+        if (L[i] ~ /^[ \t]*#/) continue
+        for (v in V)
+            if (L[i] ~ ("(^|[ \t;&|({])(source|\\.)[ \t]+[\"\047]?\\$\\{?" v "([^A-Za-z0-9_]|$)")) { print 1; exit }
+    }
+}
+EOF
+}
 src_lead='(^[[:space:]]*[({]?|^[[:space:]]*[^#[:space:]].*[[:space:];&|({])'
 # bare_source_ere <path> for a nested single-word extensionless
 # file (the ones file_literal names `/<name>`), two EREs that match a reference
@@ -1347,6 +1361,8 @@ closure_grep() {
 while [ -s "$front" ]; do
     : > "$work/srcpats"
     : > "$work/asgpats"
+    : > "$work/asgshort"
+    : > "$work/hit.asgshort"
     : > "$work/dirpats"
     : > "$work/srclits"
     : > "$work/importkeys" || io_fail "resetting import keys"
@@ -1370,15 +1386,18 @@ while [ -s "$front" ]; do
             *) src_pre='([^#]*[^A-Za-z0-9_.-])?'; dir_pre='([^[:space:]]*/)?' ;;
         esac
         { printf '%s(source|\\.)[[:space:]]%s' "$src_lead" "$src_pre"; needle_tail_ere "$lit"; printf '\n'; } >> "$work/srcpats" || io_fail "writing a source-edge pattern"
-        if ! short_bare_name "$f"; then
-            { printf '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*\\+?=.*'; needle_ere "$lit"; printf '\n'; } >> "$work/asgpats" || io_fail "writing an assignment pattern"
-        fi
+        asg_dest="$work/asgpats"
+        if short_bare_name "$f"; then asg_dest="$work/asgshort"; fi
+        { printf '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*\\+?=.*'; needle_ere "$lit"; printf '\n'; } >> "$asg_dest" || io_fail "writing an assignment pattern"
         { printf 'shellcheck[[:space:]]+source=%s' "$dir_pre"; needle_tail_ere "$lit"; printf '\n'; } >> "$work/dirpats" || io_fail "writing a directive pattern"
         bare_source_ere "$f" "$work/srclits" >> "$work/srcpats" || io_fail "writing a bare source-edge pattern"
     done < "$front"
     closure_grep "$work/srcpats" "$work/hit.src" "walking the source closure"
     closure_grep "$work/dirpats" "$work/hit.dir" "reading shellcheck source directives"
     closure_grep "$work/asgpats" "$work/hit.asg" "reading variable assignments"
+    if [ -s "$work/asgshort" ]; then
+        closure_grep "$work/asgshort" "$work/hit.asgshort" "reading short-name assignments"
+    fi
     awk -F '|' 'NR == FNR { keys[$0] = 1; next } $1 in keys { sub(/^[^|]*\|/, ""); print }' \
         "$work/importkeys" "$work/import-edges" > "$work/hit.import" || io_fail "walking the import closure"
     grep_rc=0
@@ -1389,6 +1408,17 @@ while [ -s "$front" ]; do
         grep_rc=0
         grep -Fx -f "$varsrc" "$work/hit.asg" >> "$work/src.out" || grep_rc=$?
         [ "$grep_rc" -le 1 ] || io_fail "intersecting variable sourcers"
+    fi
+    if [ -s "$work/hit.asgshort" ]; then
+        short_re=$(tr '\n' '|' < "$work/asgshort") || io_fail "joining the short-name patterns"
+        short_re="${short_re%|}"
+        short_var_sourced_awk > "$work/short.awk" || io_fail "writing the short-name sourcer program"
+        while IFS= read -r hit; do
+            [ -n "$hit" ] || continue
+            git show "${head_sha}:${hit}" > "$work/short.src" || io_fail "reading ${hit} for a short-name assignment"
+            sourced=$(SHORT_RE="$short_re" awk -f "$work/short.awk" "$work/short.src") || io_fail "reading the short-name sourcers"
+            if [ -n "$sourced" ]; then printf '%s\n' "$hit" >> "$work/src.out" || io_fail "recording a short-name sourcer"; fi
+        done < "$work/hit.asgshort"
     fi
     : > "$work/next"
     while IFS= read -r hit; do
