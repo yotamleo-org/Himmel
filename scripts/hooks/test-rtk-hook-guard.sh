@@ -723,7 +723,7 @@ rs_hook="$repo_root/scripts/hooks/block-read-secrets.sh"
 run_rs_hook() {
     rs_rc=0
     rs_err=$(printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" \
-        | env -u READ_SECRETS_OK -u RS_AST_TOP_CMD -u GUARD_UNWRAP_DEPTH -u GUARD_EXPANSION_DEPTH -u RS_UNROLL_DEPTH \
+        | env -u BASH_ENV -u READ_SECRETS_OK -u RS_AST_TOP_CMD -u GUARD_UNWRAP_DEPTH -u GUARD_EXPANSION_DEPTH -u RS_UNROLL_DEPTH \
             bash "$rs_hook" 2>&1 >/dev/null) || rs_rc=$?
 }
 run_rs_hook 'cat .env'
