@@ -1,0 +1,59 @@
+{
+  "rewriteSkills": ["taste-skill", "diagram-design"],
+  "profiles": {
+    "design": {
+      "fromAgy": "design",
+      "dropSkills": ["gemini-prompting", "higgsfield-generate", "higgsfield-faceless-video"],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": ["gpt-prompting"]
+        }
+      ],
+      "mcpServers": {
+        "context7": {
+          "type": "http",
+          "url": "https://mcp.context7.com/mcp"
+        },
+        "shadcn": {
+          "command": "npx",
+          "args": ["-y", "shadcn@4.21.0", "mcp"]
+        }
+      },
+      "optionalMcpServers": {
+        "playwright": {
+          "command": "npx",
+          "args": ["-y", "@playwright/mcp@0.0.83", "--headless"]
+        }
+      },
+      "enablePlugins": ["app-6a3293e129088191abf0875820e839da@openai-curated-remote"]
+    },
+    "creative": {
+      "fromAgy": "creative",
+      "dropSkills": ["gemini-prompting", "higgsfield-generate", "higgsfield-faceless-video"],
+      "localSkills": [
+        {
+          "path": "scripts/codex/profile-skills/skills",
+          "include": ["gpt-prompting"]
+        }
+      ],
+      "mcpServers": {
+        "context7": {
+          "type": "http",
+          "url": "https://mcp.context7.com/mcp"
+        },
+        "shadcn": {
+          "command": "npx",
+          "args": ["-y", "shadcn@4.21.0", "mcp"]
+        }
+      },
+      "optionalMcpServers": {
+        "playwright": {
+          "command": "npx",
+          "args": ["-y", "@playwright/mcp@0.0.83", "--headless"]
+        }
+      },
+      "enablePlugins": ["app-6a3293e129088191abf0875820e839da@openai-curated-remote"]
+    }
+  }
+}

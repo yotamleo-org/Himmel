@@ -726,6 +726,53 @@ out="$(bash "$GEN" --check --profile design 2>/dev/null)"; rc=$?
 expect_eq "C1 check on a missing home exits 1" "$rc" 1
 expect_eq "C1 the first line's first reason is home missing" "$(printf '%s\n' "$out" | head -n 1 | cut -d';' -f1-2)" "NOT OK antigravity_design; home missing"
 
+fresh
+mkdir -p "$HIMMEL_AGY_SKILL_CACHE"
+git clone -q "$T/pinsrc.git" "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+out="$(bash "$GEN" --resolve --profile design 2>"$T/err-rs1")"; rc=$?
+expect_eq "RS1 resolve exits 0 with the pin cached" "$rc" 0
+expect_eq "RS1 every stdout line is one directory and one name, tab separated" "$(printf '%s\n' "$out" | awk -F'\t' 'NF != 2 || $1 !~ /^\// || $2 == ""' | wc -l | tr -d ' ')" 0
+expect_eq "RS1 the pairs are the skills the apply writes to skills.json" \
+    "$(printf '%s\n' "$out" | LC_ALL=C sort)" \
+    "$(bash "$GEN" --apply --profile design >/dev/null 2>&1; jq -r '.entries[] | .path as $d | .include_only[] | [$d, .] | @tsv' "$(home_of)/config/skills.json" | LC_ALL=C sort)"
+expect_ok "RS1 the pinned skill is in the pairs" grep -qxF "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN/skills	gemini-frontend-design" <<<"$out"
+
+fresh
+mkdir -p "$HIMMEL_AGY_SKILL_CACHE"
+git clone -q "$T/pinsrc.git" "$HIMMEL_AGY_SKILL_CACHE/pinsrc@$PIN"
+cache_before="$(cd "$HIMMEL_AGY_SKILL_CACHE" && find . | LC_ALL=C sort | cksum)"
+bash "$GEN" --resolve --profile design >/dev/null 2>&1
+expect_eq "RS2 resolve wrote no T3 tree" "$(test -e "$T3CODE_HOME" && echo yes || echo no)" no
+expect_eq "RS2 resolve left the skill cache as it was" "$(cd "$HIMMEL_AGY_SKILL_CACHE" && find . | LC_ALL=C sort | cksum)" "$cache_before"
+
+fresh
+out="$(bash "$GEN" --resolve --profile design 2>"$T/err-rs3")"; rc=$?
+expect_eq "RS3 a missing pinned cache exits 2" "$rc" 2
+expect_eq "RS3 a missing pinned cache prints nothing on stdout" "$out" ""
+expect_eq "RS3 a missing pinned cache is not fetched" "$(test -e "$HIMMEL_AGY_SKILL_CACHE" && echo yes || echo no)" no
+expect_ok "RS3 the error says the cache is missing" grep -q 'pinned skill cache missing' "$T/err-rs3"
+
+fresh
+mkdir -p "$T3CODE_HOME/userdata/providers/antigravity/x/skills/s1"
+printf '# skill\n' > "$T3CODE_HOME/userdata/providers/antigravity/x/skills/s1/SKILL.md"
+ln -s "$T3CODE_HOME/userdata/providers/antigravity/x" "$T/plug/evil"
+jq --arg p "$T/plug/evil" '.plugins["evil@mp"] = [{scope:"user",installPath:$p,version:"1"}]' "$T/installed.orig" > "$P/installed_plugins.json"
+write_registry "$PIN" '["design","evilp"]'
+out="$(bash "$GEN" --resolve --profile design 2>/dev/null)"; rc=$?
+expect_eq "RS4 a skill symlinked into providers/antigravity exits 3" "$rc" 3
+expect_eq "RS4 a refused resolve prints nothing on stdout" "$out" ""
+cp "$T/installed.orig" "$P/installed_plugins.json"
+rm -f "$T/plug/evil"
+write_registry "$PIN" '["design","design-imagegen"]'
+
+fresh
+bash "$GEN" --resolve >/dev/null 2>&1; rc=$?
+expect_eq "RS5 resolve without --profile exits 2" "$rc" 2
+bash "$GEN" --resolve --profile nosuch >/dev/null 2>&1; rc=$?
+expect_eq "RS5 resolve of an unknown profile exits 2" "$rc" 2
+bash "$GEN" --resolve --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "RS5 resolve with another mode exits 2" "$rc" 2
+
 CHOKEPOINTS="$HERE/../chokepoints.json"
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh

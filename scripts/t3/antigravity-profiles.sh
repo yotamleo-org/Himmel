@@ -3,7 +3,7 @@
 # profile (antigravity_<name>), with a private agy home that already has the himmel hooks and a
 # skills.json pointing at the profile's plugin skills.
 #
-# Usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list] [--profile <name>]...
+# Usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --smoke | --resolve | --flag-on] [--profile <name>]...
 #   --list     print the registry's profile names, one per line, and nothing else. rc 2 on a malformed
 #              registry or a profile named relay or ending _relay (a relay copy id would collide).
 #   --dry-run  (default) print, per profile, the instance id, home, whether the himmel backstop
@@ -23,6 +23,9 @@
 #              read of the login file must be denied), skills, MCP servers, the T3 instance and its
 #              .t3.instance_allowlist entry. rc 0 iff every line is PASS. Writes and fetches nothing, never
 #              opens the login file, and curls only an http(s) MCP server URL.
+#   --resolve  with exactly one --profile: print that profile's resolved skills as <directory><TAB><name> lines
+#              and nothing else on stdout (codex-profiles.sh reads them). The same fence checks as --dry-run.
+#              Writes and fetches nothing; a pinned skill cache that is missing exits 2 instead of being fetched.
 #   --flag-on  rc 0 when the agy_design_profile flag is on, 1 off, 2 on a bad value (himmel-update reads it here).
 #   --profile  limit to one registry profile (repeatable); default is every profile.
 # Home: ${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256 hex of the instance id>.
@@ -68,11 +71,11 @@ MODE=""
 SELECTED=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --dry-run|--apply|--check|--list|--flag-on|--smoke)
-            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --list, --smoke, --flag-on"
+        --dry-run|--apply|--check|--list|--flag-on|--smoke|--resolve)
+            [ -z "$MODE" ] || [ "$MODE" = "${1#--}" ] || die 2 "only one of --dry-run, --apply, --check, --list, --smoke, --resolve, --flag-on"
             MODE="${1#--}"; shift ;;
         --profile) [ $# -ge 2 ] || die 2 "--profile needs a name"; SELECTED="$SELECTED $2"; shift 2 ;;
-        *) die 2 "usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --smoke | --flag-on] [--profile <name>]... (got '$1')" ;;
+        *) die 2 "usage: antigravity-profiles.sh [--dry-run | --apply | --check | --list | --smoke | --resolve | --flag-on] [--profile <name>]... (got '$1')" ;;
     esac
 done
 MODE="${MODE:-dry-run}"
@@ -108,6 +111,9 @@ fi
 jq -e '(.profiles | type) == "object"' "$PLUGIN_PROFILES" >/dev/null 2>&1 || die 2 "plugin profiles is not a JSON object with an object .profiles: $PLUGIN_PROFILES"
 
 ALL="$(jq -r '.profiles | keys_unsorted[]' "$REGISTRY")" || die 2 "cannot list registry profiles"
+if [ "$MODE" = resolve ]; then
+    case "${SELECTED# }" in ''|*' '*) die 2 "--resolve needs exactly one --profile" ;; esac
+fi
 if [ -z "$SELECTED" ]; then
     SELECTED="$ALL"
 else
@@ -323,6 +329,8 @@ EOF
         if [ ! -d "$dir" ]; then
             if [ "$MODE" = apply ]; then
                 fetch_pin "$repo" "$commit" "$dir"
+            elif [ "$MODE" = resolve ]; then
+                die 2 "pinned skill cache missing: $dir (run --apply --profile $p, which fetches it)"
             else
                 printf 'would fetch %s@%s -> %s\n' "$repo" "$commit" "$dir" >> "$notes"
                 for name in $(printf '%s' "$names" | tr ',' ' '); do
@@ -564,6 +572,7 @@ for p in $SELECTED; do
     resolve_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
     resolve_locals "$p" "$WORK/$p.pairs"
     fence_pairs "$WORK/$p.pairs"
+    [ "$MODE" != resolve ] || { cat "$WORK/$p.pairs"; exit 0; }
     build_skills_json "$WORK/$p.pairs" > "$WORK/$p.skills.json" || die 2 "cannot build skills.json for '$p'"
     build_mcp_json "$p" "$WORK/$p.mcp.json"
 done
