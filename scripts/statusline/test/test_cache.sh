@@ -143,7 +143,6 @@ assert_eq "haiku read_savings_rate"    "$read_savings_rate"   "0.00000090"
 assert_eq "haiku write_overhead_rate"  "$write_overhead_rate" "0.00000100"
 
 # Fable red-path: must NOT fall through to the sonnet default (0.00000270).
-# (10 - 0.25) / 1e6 = 0.00000975 read; (20 - 10) / 1e6 = 0.00001000 write.
 get_model_savings_rate "claude-fable-5"
 assert_eq "fable read_savings_rate"    "$read_savings_rate"   "0.00000975"
 assert_eq "fable write_overhead_rate"  "$write_overhead_rate" "0.00001000"
@@ -161,7 +160,6 @@ get_model_savings_rate "claude-sonnet-5-5"
 assert_eq "sonnet 5.5 read_savings_rate"   "$read_savings_rate"   "0.00000190"
 assert_eq "sonnet 5.5 write_overhead_rate" "$write_overhead_rate" "0.00000200"
 
-# Mythos keeps its own row (cache read 1.00); assert the branch is not a silent fallthrough.
 get_model_savings_rate "claude-mythos-5"
 assert_eq "mythos read_savings_rate"   "$read_savings_rate"   "0.00000900"
 assert_eq "mythos write_overhead_rate" "$write_overhead_rate" "0.00001000"

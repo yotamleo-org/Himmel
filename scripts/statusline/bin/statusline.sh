@@ -555,10 +555,6 @@ format_usd() {
 get_model_savings_rate() {
     local model_id="${1:-claude-sonnet}"
     local input_price cache_read_price cache_write_price
-    # Rates per 1M tokens; the 5.x rows match scripts/lanes/lib/model-prices.tsv.
-    # Write = 2x input (1h TTL; 5m = 1.25x); read = 0.1x input except Fable
-    # (0.025x), Opus 5.5 and Sonnet 5.5 (0.05x). Case ORDER matters: a versioned
-    # row precedes its family glob, and specific globs precede gpt/default.
     model_rate_known=1
     case "$model_id" in
         claude-fable-5-2*)  input_price=8.00;  cache_read_price=0.20;  cache_write_price=16.00 ;;
