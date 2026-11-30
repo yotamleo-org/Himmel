@@ -302,6 +302,14 @@ out="$(PATH="$T/jqfail:$PATH" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip9.json" bash "
 NAME="--prune-gone --apply stops with exit 1 and no write when the deletion list cannot be built"
 if [ "$rc" -eq 1 ] && [ "$(cksum < "$T/ip9.json")" = "$sum9" ] && [[ "$out" != *"applied:"* ]] && ! ls "$T"/ip9.json.bak-* >/dev/null 2>&1; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
 
+REALCKSUM="$(command -v cksum)"
+# shellcheck disable=SC2016
+mkdir -p "$T/cksumshim" && printf '#!/usr/bin/env bash\nn=0; [ ! -f "%s/n" ] || n="$(cat "%s/n")"\necho $((n + 1)) > "%s/n"\nif [ "$n" -ge 1 ]; then echo "1 1"; else exec "%s" "$@"; fi\n' "$T/cksumshim" "$T/cksumshim" "$T/cksumshim" "$REALCKSUM" > "$T/cksumshim/cksum" && chmod +x "$T/cksumshim/cksum" || exit 2
+jq -n --arg p "$T/gone/c10" '{version:2,plugins:{"d@himmel":[{scope:"project",projectPath:$p,installPath:"x"}]}}' > "$T/ip10.json"; sum10="$(cksum < "$T/ip10.json")"
+out="$(PATH="$T/cksumshim:$PATH" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip10.json" bash "$DEDUPE" --prune-gone --apply 2>&1)"; rc=$?
+NAME="--prune-gone --apply exits 1 and leaves the record unchanged when it changed between the scan and the write"
+if [ "$rc" -eq 1 ] && [ "$(cksum < "$T/ip10.json")" = "$sum10" ] && [[ "$out" == *"may have changed while it was read"* && "$out" != *"applied:"* ]]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
+
 mkdir -p "$T/bs\\live" || exit 2
 jq -n --arg live "$T/bs\\live" --arg gone "$T/bs\\gone" '{version:2,plugins:{"bs@himmel":[{scope:"project",projectPath:$live,installPath:"x"},{scope:"project",projectPath:$gone,installPath:"x"}]}}' > "$T/ip8.json"
 out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip8.json" bash "$DEDUPE" --prune-gone 2>&1)"

@@ -68,7 +68,7 @@ done
 NAME="the worker launch, worktree setup and close scripts run no plugin install"
 if [ -z "$hits" ]; then _pass "$NAME"; else _fail "$NAME" "$hits"; fi
 
-T="${TMPDIR:-/tmp}"; T="${T%/}/test-nwpi-$$"
+T="$(mktemp -d -t nwpi.XXXXXX)" || exit 2
 mkdir -p "$T/scripts" || exit 2
 trap 'rm -rf "$T"' EXIT
 printf '#!/usr/bin/env bash\nclaude plugin install qmd@himmel --scope project\n' > "$T/scripts/new-launch.sh"
