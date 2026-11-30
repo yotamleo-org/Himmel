@@ -67,7 +67,7 @@ sudo_chat() {
     local id op=$1
     id=$(jq -r '.notice_chat_id | select(type == "number") | tostring' "${AFK_SUDO_CONFIG:-/etc/himmel/afk-sudo.json}" 2>/dev/null) || return 1
     [[ $id =~ ^-[1-9][0-9]{0,15}$ ]] || return 1
-    jq -e --arg g "$id" --arg op "$op" '.groups[$g] | type == "object" and ((.allowFrom // []) | length == 0 or index($op) != null)' "${TELEGRAM_ACCESS_PATH:-$HOME/.claude/channels/telegram/access.json}" >/dev/null 2>&1 || return 1
+    jq -e --arg g "$id" --arg op "$op" '.groups[$g] | type == "object" and ((.allowFrom // []) | type == "array" and (length == 0 or index($op) != null))' "${TELEGRAM_ACCESS_PATH:-$HOME/.claude/channels/telegram/access.json}" >/dev/null 2>&1 || return 1
     printf '%s' "$id"
 }
 
