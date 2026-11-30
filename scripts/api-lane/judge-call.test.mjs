@@ -302,6 +302,35 @@ test('a lane off by design sends no refused alert for the judge kind', () => {
   assert.ok(!existsSync(f.p.alertLog), 'a lane-off refusal raised an alert');
 });
 
+test('a chain naming sub never runs the judge on the subscription: the call is refused before any request', () => {
+  for (const value of ['sub', 'A,sub']) {
+    const f = fixture();
+    const r = f.run(f.args, { HIMMEL_API_CHAIN: value, HIMMEL_API_LANE: '', HIMMEL_API_ACCOUNT: '', HIMMEL_API_KEY_ID: '', ANTHROPIC_API_KEY: '' });
+    assert.equal(r.status, 3, `${value}: ${r.stderr}`);
+    assert.equal(r.art.status, 'REFUSED');
+    assert.match(r.art.reason, /HIMMEL_API_CHAIN names sub/);
+    assert.ok(!existsSync(f.p.log), `${value}: the subscription ran`);
+  }
+});
+
+test('a chain without sub never runs the judge on the subscription, even with HIMMEL_API_FALLBACK=on and a refused launch', () => {
+  const f = fixture();
+  const r = f.run(f.args, { HIMMEL_API_CHAIN: 'A,B', HIMMEL_API_FALLBACK: 'on', HIMMEL_API_ACCOUNT: 'auto' });
+  assert.equal(r.status, 3, r.stderr);
+  assert.equal(r.art.status, 'REFUSED');
+  assert.ok(!existsSync(f.p.log), 'the subscription ran');
+});
+
+test('a chain walks the accounts in its order: the call goes to B first and A is never reserved', () => {
+  const f = fixture();
+  for (const a of ['A', 'B']) writeFileSync(join(f.dir, `key-${a}.env`), `ANTHROPIC_API_KEY=sk-ant-dummy-account-${a.toLowerCase()}-key-${a}${a}${a}${a}\n`, { mode: 0o600 });
+  const r = f.run(f.args, { HIMMEL_API_CHAIN: 'B,A', HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_KEY_ID: '', ANTHROPIC_API_KEY: '' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.art.status, 'RECORDED');
+  assert.equal(Object.keys(f.ledger().accounts.B.jobs).length, 1);
+  assert.equal(Object.keys(f.ledger().accounts.A?.jobs ?? {}).length, 0);
+});
+
 test('a timed-out call is TIMEOUT and its reservation is settled in the ledger', () => {
   const f = fixture();
   writeFileSync(f.p.hold, '');
