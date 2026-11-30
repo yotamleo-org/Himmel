@@ -82,6 +82,7 @@ tick_cache_age() {
     m="$(stat -c %Y "$1" 2>/dev/null)" || return 0  # gnu-ok: chief kit is Linux-only; swallow-ok: no cache has no age
     printf '%s\n' "$(( $(date +%s) - m ))"
 }
+tick_wait_gap="${CHIEF_WAIT_INTERVAL:-180}"; case "$tick_wait_gap" in '' | *[!0-9]*) tick_wait_gap=180 ;; esac
 # handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR USER_SLUG 2>/dev/null || true; fi
@@ -3703,7 +3704,7 @@ if [ "$tick_fast" != 1 ] && [[ "$rm_rel" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; the
     if [ -n "${TICK_RMQ_PROBE:-}" ]; then
         rm_json="$(timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" bash "$TICK_RMQ_PROBE" "$rm_rel" --json 2>/dev/null)" || rm_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in rm_rc and read below
     elif [ -n "$rm_anchor" ] && [ -f "$rm_cli" ]; then
-        rm_cttl="${TICK_RMQ_TTL:-120}"; case "$rm_cttl" in '' | *[!0-9]*) rm_cttl=120 ;; esac
+        rm_cttl="${TICK_RMQ_TTL:-$((tick_wait_gap + 60))}"; case "$rm_cttl" in '' | *[!0-9]*) rm_cttl=$((tick_wait_gap + 60)) ;; esac
         rm_ckey="" rm_cfile="" rm_chit=0
         if [ "$rm_cttl" -gt 0 ] && [ -n "${rm_root:-}" ]; then
             rm_cdir="$rm_root/$rm_rel"
@@ -5257,10 +5258,10 @@ fi
 # (a second count here would be the drift this field exists to end). Run as a
 # plain read: CADENCE_USAGE_LAUNCH stays empty so it can never refuse anything,
 # and the ledger goes to /dev/null so a tick writes no cadence-ledger row.
-fleet_cttl="${TICK_FLEET_CENSUS_TTL:-90}"; case "$fleet_cttl" in '' | *[!0-9]*) fleet_cttl=90 ;; esac
+fleet_cttl="${TICK_FLEET_CENSUS_TTL:-$((tick_wait_gap + 60))}"; case "$fleet_cttl" in '' | *[!0-9]*) fleet_cttl=$((tick_wait_gap + 60)) ;; esac
 fleet_ckey="" fleet_cfile="" fleet_chit=0 fleet_out=""
 if [ "$fleet_cttl" -gt 0 ]; then
-    fleet_ckey="$(stat -L -c '%n %s %z' "${CADENCE_USAGE_CACHE:-${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}}" "$REPO/scripts/lib/usage-preflight.sh" 2>&1 | cksum | tr ' ' -)-$(printf '%s' "$REPO ${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-}} ${HIMMEL_FLEET_CAP:-} ${CADENCE_USAGE_CACHE:-} ${CLAUDE_USAGE_CACHE:-}" | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
+    fleet_ckey="$(stat -L -c '%n %s %z' "${CADENCE_USAGE_CACHE:-${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}}" "$REPO/scripts/lib/usage-preflight.sh" "${HOME:-/nonexistent}/.himmel/config.json" 2>&1 | cksum | tr ' ' -)-$(printf '%s' "$REPO ${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-}} ${CADENCE_USAGE_CACHE:-} ${CLAUDE_USAGE_CACHE:-}" | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
     fleet_cfile="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-fleet-census-$(printf '%s' "$REPO" | cksum | cut -d' ' -f1)"
     fleet_cage="$(tick_cache_age "$fleet_cfile")"
     if [ -n "$fleet_cage" ] && [ "$fleet_cage" -lt "$fleet_cttl" ]; then

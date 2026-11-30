@@ -135,6 +135,12 @@ check 'census: an answer with no FLEET line is never kept' '2' "$(calls "$W/cens
 printf '%s\n' 1/8 > "$W/census-total"; printf '%s\n' PROCEED > "$W/census-verdict"
 reset; state '[]'
 tick > /dev/null
+touch -d '200 seconds ago' "$W"/state/tick-rm-state-* "$W"/state/tick-fleet-census-*
+tick > /dev/null
+check 'state: a kept answer one wait interval old (180 s) is still served by default' '1' "$(calls "$W/state-calls")"
+check 'census: a kept answer one wait interval old (180 s) is still served by default' '1' "$(calls "$W/census-calls")"
+reset; state '[]'
+tick > /dev/null
 touch -d '10 minutes ago' "$W"/state/tick-rm-state-* "$W"/state/tick-fleet-census-*
 tick > /dev/null
 check 'state: a kept answer past its TTL with every input unchanged is read again' '2' "$(calls "$W/state-calls")"
