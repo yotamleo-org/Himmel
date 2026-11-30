@@ -550,9 +550,6 @@ format_usd() {
         else                      printf "%.4f", n;
     }'
 }
-# Sets read_savings_rate and write_overhead_rate (USD per token, float) and
-# model_rate_known (1 = a model-prices.tsv row matched; 0 = no row or no file,
-# both rates 0) so the net shows a `?` instead of a guessed price.
 get_model_savings_rate() {
     local model_id="${1:-claude-sonnet}" prompt="${2:-${current:-0}}" rates=""
     [[ "$prompt" =~ ^[0-9]+$ ]] || prompt=0
