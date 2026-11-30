@@ -397,8 +397,7 @@ the return into your own context to save it. Read the file only to fix findings
 `SPEC FINDINGS <count>`. Check it with `tail -n 1 <verdict-file>`: it must equal
 the verdict line the critic handed back. A missing file, or any other last line,
 is an unreliable return: ask the same critic to write the file again and check
-again, with the file's modified time later than before (`ls -l`); if it cannot,
-run the round again. Never append to or edit the critic's
+again; if it cannot, run the round again. Never append to or edit the critic's
 text. `jira release operator spec`
 signs the spec with the last round's file and hashes it. It refuses a last line
 in any other form. The normal `FINDINGS` path requires the spec's
@@ -434,8 +433,8 @@ A refused seal names its cause, and each has one next step:
   `hashes to` means `sha256sum` is missing: report it.
 - `does not quote`, `not a sha256`, `not found`: a typing slip. Read the return
   again and type it once more.
-- `last line`: ask the critic to write its file again, as above, then type it
-  once more.
+- `last line`: ask the critic to write its file again, as above, then type every
+  seal for that file once more, the earlier ones too.
 - `already seals`: that file is done; go on to the next.
 - `needs a blocking finding in round 5`: round 5 left no blockers; use the
   frozen nonblocking carry route below if eligible.
