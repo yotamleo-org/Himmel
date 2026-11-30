@@ -307,6 +307,7 @@ class OutputKeep:
         self.n = 0
         self.fails = []
         self.tail = collections.deque(maxlen=OUTPUT_LINES)
+        self.lock = threading.Lock()
 
     def read(self, stream):
         for raw in iter(lambda: stream.readline(OUTPUT_WIDTH), b""):
@@ -316,17 +317,21 @@ class OutputKeep:
                     if not rest or rest.endswith(b"\n"):
                         break
             line = raw.decode("utf-8", "replace").rstrip("\r\n")
-            if len(self.fails) < OUTPUT_FAILS and FAILED.search(line):
-                self.fails.append((self.n, line))
-            self.tail.append((self.n, line))
-            self.n += 1
+            with self.lock:
+                if len(self.fails) < OUTPUT_FAILS and FAILED.search(line):
+                    self.fails.append((self.n, line))
+                self.tail.append((self.n, line))
+                self.n += 1
 
     def lines(self):
-        first = self.tail[0][0] if self.tail else 0
-        shown = [l for n, l in self.fails if n < first]
+        with self.lock:
+            tail = list(self.tail)
+            fails = list(self.fails)
+        first = tail[0][0] if tail else 0
+        shown = [l for n, l in fails if n < first]
         if shown:
             shown.append("...")
-        shown += [l for _, l in self.tail]
+        shown += [l for _, l in tail]
         return ["    " + re.sub("[\x00-\x08\x0b-\x1f\x7f-\x9f  ]", "?", l) for l in shown]
 
 
