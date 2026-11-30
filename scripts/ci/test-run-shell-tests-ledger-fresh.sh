@@ -156,7 +156,9 @@ scripts/handover/chief-kit/test-worker-pretrust.sh	90
 scripts/handover/chief-kit/test-wrap-merged.sh	67
 scripts/handover/chief-kit/test-write-verdict.sh	43
 scripts/handover/chief/test-chief-handoff-roundtrip.sh	11
-scripts/handover/chief/test-chief.sh	249
+scripts/handover/chief/test-chief-b.sh	80
+scripts/handover/chief/test-chief-c.sh	125
+scripts/handover/chief/test-chief.sh	44
 scripts/handover/test-arm-resume-1879.sh	388
 scripts/handover/test-arm-resume-bus-rebind.sh	19
 scripts/handover/test-arm-resume-context.sh	27
