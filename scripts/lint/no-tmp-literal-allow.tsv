@@ -20,3 +20,7 @@
 ^scripts/hooks/block-edit-live-settings\.sh$	in /tmp/\* \| /var/tmp/\*	the scratch-copy exception names the system temp dirs it still accepts
 ^scripts/eval/guard-corpus/diff$	^TEMP_ROOTS = 	the temp roots the main-checkout guard exempts, so a scratch primary there is flagged
 ^scripts/eval/guard-corpus/test-guard-corpus\.sh$	/private/var/tmp/\*\)	the row that skips the deny controls when HOME sits under a temp root the guard exempts
+^scripts/hooks/guard-judge-writes\.sh$		the judge write guard still allows the old judge scratch root and refuses a RAM-backed disk root
+^scripts/hooks/test-guard-judge-write-scope\.sh$		the write-scope guard's rows build and refuse the old judge scratch root
+^scripts/judge-dir\.sh$	never /tmp	the header says judge scratch no longer goes there
+^scripts/test-judge-dir\.sh$		the judge-dir test proves nothing is made under the old scratch root and that a RAM root is refused
