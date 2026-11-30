@@ -1241,7 +1241,6 @@ def merged_on_main(key):
     return cited_on_main(key) is not False
 
 def held_by_other(i):
-    # the mirror's holder line: another contributor's account is the assignee, so the fleet neither hands the ticket out nor resumes it
     return i.get('holder') == 'other'
 
 def partial_resume(key):
