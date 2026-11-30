@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
 # orchestrator-inline-guard.sh — PreToolUse hook (matcher "Edit|Write|NotebookEdit"):
-# Denies inline implementation edits in a chief session (HIMMEL_CONSOLE=1 or
-# HIMMEL_ORCHESTRATOR_GUARD=1) after one exemption per branch (a same-session retry
-# of that path is allowed), and every such edit by a chief fork. A merge or rebase
-# in progress is allowed for both.
-# Bypass: INLINE_IMPL_OK=1 (audited), ORCH_GUARD_DISABLE=1.
 #
 # bash 3.2-compatible (no ${var,,}, no mapfile, no associative arrays).
 set -uo pipefail
