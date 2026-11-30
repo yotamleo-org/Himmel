@@ -618,6 +618,8 @@ git -C "$RACE/s" config user.email t@test.com; git -C "$RACE/s" config user.name
 git -C "$RACE/s" checkout -q -B main
 printf 'a\n' > "$RACE/s/f"; git -C "$RACE/s" add f; git -C "$RACE/s" commit -q -m a; git -C "$RACE/s" push -q origin main 2>/dev/null
 git clone -q "$RACE/o.git" "$RACE/p" 2>/dev/null; git clone -q "$RACE/o.git" "$RACE/p2" 2>/dev/null
+RACE_START="$(git -C "$RACE/p" rev-parse HEAD 2>/dev/null)"
+git -C "$RACE/p" config remote.origin.fetch '+refs/heads/feat:refs/remotes/origin/feat'
 printf 'b\n' > "$RACE/s/f"; git -C "$RACE/s" commit -q -a -m b; git -C "$RACE/s" branch feat
 git -C "$RACE/s" push -q origin main feat 2>/dev/null
 RACE_TIP="$(git -C "$RACE/s" rev-parse main)"
@@ -638,7 +640,7 @@ chmod +x "$RACE/shim/git"
 pull_out="$(GIT_EXEC_PATH="$RACE/shim" "$REALGIT" -C "$RACE/p2" pull --ff-only 2>&1)"; pull_rc=$?
 check "30 control: the injected race makes a plain pull fail" "$pull_rc" 128
 contains "30 control: with the multiple-branches error" "$pull_out" "multiple branches"
-check "30 fixture: the primary starts behind origin" "$([ "$(git -C "$RACE/p" rev-parse HEAD)" != "$RACE_TIP" ] && echo behind)" "behind"
+check "30 fixture: the primary sits at its clone commit, behind origin" "$([ -n "$RACE_START" ] && [ "$(git -C "$RACE/p" rev-parse HEAD)" = "$RACE_START" ] && [ "$RACE_START" != "$RACE_TIP" ] && echo behind)" "behind"
 fixture
 GIT_EXEC_PATH="$RACE/shim" WM_GIT="$REALGIT" WM_PRIMARY="$RACE/p" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "30: a wrap whose pull step overlaps another fetch: rc 0" "$rc" 0

@@ -147,7 +147,7 @@ fi
 
 # 3. pull
 { "$GIT" -C "$PRIMARY" fetch origin +refs/heads/main:refs/remotes/origin/main && "$GIT" -C "$PRIMARY" merge --ff-only refs/remotes/origin/main; } \
-    || fail pull "git -C $PRIMARY fetch origin main + merge --ff-only refs/remotes/origin/main" 5
+    || fail pull "git -C $PRIMARY fetch origin +refs/heads/main:refs/remotes/origin/main, then merge --ff-only refs/remotes/origin/main" 5
 
 # 4. log
 if grep -Fq "MERGED #$PR → $sha8" "$DOC"; then

@@ -237,8 +237,12 @@ fi
 exec "$REALGIT" "\$@"
 EOF
 chmod +x "$tmp/shim/git"
-check "4b fixture: the anchor starts behind origin" "$([ "$(git -C "$ANCHOR" rev-parse HEAD)" != "$NEWTIP" ] && echo behind)" "behind"
+ANCHOR_START=$(git -C "$ANCHOR" rev-parse HEAD 2>/dev/null)
+check "4b fixture: the anchor sits at a commit behind origin" "$([ -n "$ANCHOR_START" ] && [ "$ANCHOR_START" != "$NEWTIP" ] && echo behind)" "behind"
+git -C "$ANCHOR" config remote.origin.fetch '+refs/heads/feat:refs/remotes/origin/feat'
 OUT=$(GIT_EXEC_PATH="$tmp/shim" bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
+git -C "$ANCHOR" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+check "4b the batch finished" "$RC" "0"
 check "4b the anchor holds origin's tip though another fetch rewrote FETCH_HEAD" "$(git -C "$ANCHOR" rev-parse HEAD)" "$NEWTIP"
 check "4b it does not stop on the multiple-branches error" "$(printf '%s\n' "$OUT" | grep -c 'did not fast-forward')" "0"
 
