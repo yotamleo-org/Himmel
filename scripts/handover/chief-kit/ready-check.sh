@@ -1159,7 +1159,6 @@ cov_linked() {
     printf '%s\n' "$cov_links_out" | awk -F'\t' -v t="$2" '{ for (i = 1; i <= NF; i++) if ($i == "inward=" t || $i == "outward=" t) f = 1 } END { exit !f }'
 }
 
-# cov_ledger_keys <ledger> <head> <pr-branch>: the deferrals at <head>, one tab line each: KEY, class (polish = review-round.sh origSeverities and notedPolish, other-k, other-d), id, head, artifact, perspective.
 # Findings of a reviewed head count too when a trivial-descendant row of <pr-branch> for <head> names that reviewed head,
 # and so along a chain of such rows: each row names the reviewed head before it, up to 10 hops back from <head> (cycle-safe).
 # A finding recorded again later at a head of the chain is judged by that later row alone.
@@ -1252,11 +1251,16 @@ EOF
 }
 
 cov_own_of() {
-    printf '%s' "$1" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]' || true # swallow-ok: a branch with no key leaves the own key empty, so every key is judged as another ticket's
+    [[ $1 =~ [A-Za-z][A-Za-z0-9]*-[0-9]+ ]] || return 0
+    printf '%s' "${BASH_REMATCH[0]}" | tr '[:lower:]' '[:upper:]'
 }
 cov_is_own() {
+    local cov_a cov_b
     [ -n "$cov_own" ] || return 1
-    [ "${1%-*}" = "${cov_own%-*}" ] && [ $((10#${1##*-})) -eq $((10#${cov_own##*-})) ]
+    [ "${1%-*}" = "${cov_own%-*}" ] || return 1
+    cov_a=${1##*-}; cov_b=${cov_own##*-}
+    cov_a=${cov_a#"${cov_a%%[!0]*}"}; cov_b=${cov_b#"${cov_b%%[!0]*}"}
+    [ "$cov_a" = "$cov_b" ]
 }
 
 cov_shape_help() {
@@ -1302,9 +1306,9 @@ else
     cov_bad=""; cov_shape=0; cov_body_keys=""; cov_wdues=""; cov_adm=""
     # A deferral must land on a residual-verb ticket or one that predates this PR's own.
     if [ "$ONLY7" -eq 1 ]; then
-        cov_pr_branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName' 2>/dev/null | tr -d '\r') || cov_pr_branch="" # swallow-ok: an unreadable branch leaves cov_own empty and follows no trivial-descendant row, so only a residual label passes
+        cov_pr_branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName' | tr -d '\r')
     else
-        cov_pr_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || cov_pr_branch="" # swallow-ok: same fallback as above
+        cov_pr_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty')
     fi
     cov_own=$(cov_own_of "$cov_pr_branch")
     # an owed line is decided by the anchor's reader alone (the one grammar owner, as item 17 reads it): item 7 checks only its window
