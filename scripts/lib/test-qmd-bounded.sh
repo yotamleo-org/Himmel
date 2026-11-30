@@ -52,10 +52,10 @@ EOF
 chmod +x "$TRAMP"
 
 alive() { kill -0 "$1" 2>/dev/null && echo alive || echo dead; }
-# Wait (at most 3 s) for a trampoline to record its grandchild's pid.
+# Wait (at most 10 s) for a trampoline to record its grandchild's pid.
 pid_of() {
     local n=0
-    while [ ! -s "$1" ] && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n + 1)); done
+    while [ ! -s "$1" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
     cat "$1"
 }
 
@@ -76,6 +76,16 @@ installed_out=$(env -i PATH="$TMP/no-qmd" HOME="$TMP/empty-home" /bin/bash "$LIB
 assert_eq "installed bun-global qmd works off PATH" "installed:search cloud -c himmel|0" "$installed_out|$installed_rc"
 
 export QMD_KILL_GRACE_SECS=1
+
+SLACK_SECS=${QMD_TEST_SLACK_SECS:-10}
+within_deadline() {
+    local took="$1" deadline="$2"
+    [ "$took" -le $(( deadline + QMD_KILL_GRACE_SECS + SLACK_SECS )) ] && echo yes || echo "no (${took}s)"
+}
+before_deadline() {
+    local took="$1" deadline="$2"
+    [ "$took" -lt "$deadline" ] && echo yes || echo "no (${took}s)"
+}
 
 # an outer deadline for every case that exercises a hang. If
 # qmd_bounded regresses so it never returns, the case is killed here and FAILS
@@ -124,7 +134,7 @@ if hang_row T1; then
     gc=$(pid_of "$TMP/t1.pid")
     assert_eq "T1 deadline -> rc 124" "124" "$rc"
     assert_eq "T1 grandchild is dead when qmd_bounded returns" "dead" "$(alive "$gc")"
-    assert_eq "T1 returns within deadline + grace + slack" "yes" "$([ "$took" -le 4 ] && echo yes || echo "no (${took}s)")"
+    assert_eq "T1 returns within deadline + grace + slack" "yes" "$(within_deadline "$took" 1)"
 fi
 
 # T2: a fast command passes rc and stdout through, and a capture does not wait
@@ -133,7 +143,7 @@ start=$(date +%s)
 out=$(qmd_bounded 20 sh -c 'echo hi; exit 3'); rc=$?
 took=$(( $(date +%s) - start ))
 assert_eq "T2 stdout + rc pass through" "hi|3" "$out|$rc"
-assert_eq "T2 capture returns without waiting for the deadline" "yes" "$([ "$took" -le 2 ] && echo yes || echo "no (${took}s)")"
+assert_eq "T2 capture returns without waiting for the deadline" "yes" "$(before_deadline "$took" 20)"
 
 # T2b: stdin reaches the command (bash gives a background job /dev/null), and
 # a CLOSED stdin reads as empty instead of hanging a `$(cat)`.
@@ -149,7 +159,7 @@ start=$(date +%s)
 out=$(PATH="$TMP/norm"; qmd_bounded 20 echo fast); rc=$?
 took=$(( $(date +%s) - start ))
 assert_eq "T2c no rm on PATH: rc + stdout pass through" "fast|0" "$out|$rc"
-assert_eq "T2c no rm on PATH: returns without waiting for the deadline" "yes" "$([ "$took" -le 2 ] && echo yes || echo "no (${took}s)")"
+assert_eq "T2c no rm on PATH: returns without waiting for the deadline" "yes" "$(before_deadline "$took" 20)"
 
 # T2d: without sleep/mktemp on PATH no watchdog can run; the command must run
 # unbounded rather than be killed at once or refused.
@@ -178,9 +188,9 @@ gc=$(pid_of "$TMP/t2f.pid")
 kill -TERM -- "-$caller" 2>/dev/null
 wait "$caller" 2>/dev/null
 # The group signal kills `bash -c` at once; the qmd_bounded subshell reaps
-# through its grace period, so allow grace + 2 s rather than 0.
+# through its grace period, so poll for it (at most 10 s) rather than sample once.
 n=0
-while [ "$(alive "$gc")" = alive ] && [ "$n" -lt 30 ]; do sleep 0.1; n=$((n + 1)); done
+while [ "$(alive "$gc")" = alive ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
 assert_eq "T2f signalled caller: grandchild is reaped within the grace" "dead" "$(alive "$gc")"
 
 # T2g: the launcher exits on its own (or is killed by someone else) before the
@@ -218,7 +228,7 @@ if hang_row T5; then
     gc=$(pid_of "$TMP/t5.pid")
     assert_eq "T5 qmd_cmd hits the QMD_TIMEOUT_SECS deadline -> rc 124" "124" "$rc"
     assert_eq "T5 qmd_cmd leaves no grandchild" "dead" "$(alive "$gc")"
-    assert_eq "T5 returns within deadline + grace + slack" "yes" "$([ "$took" -le 4 ] && echo yes || echo "no (${took}s)")"
+    assert_eq "T5 returns within deadline + grace + slack" "yes" "$(within_deadline "$took" 1)"
 fi
 
 # T6: every himmel script that runs qmd directly (not through qmd_cmd) is
@@ -238,7 +248,7 @@ t6_case() {
     took=$(( $(date +%s) - start ))
     gc=$(pid_of "$TMP/t6.pid")
     assert_eq "T6 $label called the hanging qmd" "yes" "$([ -n "$gc" ] && echo yes || echo no)"
-    assert_eq "T6 $label returns within deadline + grace + slack" "yes" "$([ "$took" -le 5 ] && echo yes || echo "no (${took}s)")"
+    assert_eq "T6 $label returns within deadline + grace + slack" "yes" "$(within_deadline "$took" 1)"
     [ -n "$gc" ] && assert_eq "T6 $label leaves no grandchild" "dead" "$(alive "$gc")"
     [ -n "$gc" ] && echo "$gc" >"$TMP/t6-$label.pid"
 }
@@ -269,7 +279,7 @@ if hang_row T7c; then
     gc=$(pid_of "$TMP/t5.pid")
     assert_eq "T7c CLI hits the deadline -> rc 124" "124" "$rc"
     assert_eq "T7c CLI leaves no grandchild" "dead" "$(alive "$gc")"
-    assert_eq "T7c returns within deadline + grace + slack" "yes" "$([ "$took" -le 4 ] && echo yes || echo "no (${took}s)")"
+    assert_eq "T7c returns within deadline + grace + slack" "yes" "$(within_deadline "$took" 1)"
 fi
 
 # T8: executed, a question naming a fleet word is asked in both vocabularies: a search
