@@ -265,7 +265,7 @@ export type LedgerRow = {
 };
 export type RouteLine = {
   id: string; name: string; baseline: boolean; launches: number; asked: string; effective: string; drift: number; unknown: number;
-  calls: number; over: number; share: number | null; flag: boolean;
+  calls: number; over: number; share: number | null; haikuShare: number | null; flag: boolean;
 };
 export type RouteStep = { authority: string; steps: number; chiefs: number };
 export type RouteSection = {
@@ -322,7 +322,7 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
     const id = routed ? `rule:${ruleOf.get(r.route_id)}` : `${baseline ? "baseline" : "none"}:${who}`;
     const name = routed ? `Rule ${ruleOf.get(r.route_id)}` : baseline ? `Before the ledger: ${who}` : `No route: ${who}`;
     let g = groups.get(id);
-    if (!g) { g = { line: { id, name, baseline, launches: 0, asked: "", effective: "", drift: 0, unknown: 0, calls: 0, over: 0, share: null, flag: false }, asked: [], effective: [], haikuCalls: 0, haikuOver: 0 }; groups.set(id, g); }
+    if (!g) { g = { line: { id, name, baseline, launches: 0, asked: "", effective: "", drift: 0, unknown: 0, calls: 0, over: 0, share: null, haikuShare: null, flag: false }, asked: [], effective: [], haikuCalls: 0, haikuOver: 0 }; groups.set(id, g); }
     g.line.launches++;
     const calls = count(r.calls), over = Math.min(count(r.calls_over_100k), calls);
     g.line.calls += calls;
@@ -335,7 +335,8 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
   }
   const lines = [...groups.values()].map((g) => {
     const share = g.line.calls > 0 ? g.line.over / g.line.calls : null;
-    return { ...g.line, asked: seen(g.asked) || "not asked", effective: seen(g.effective), share, flag: g.haikuCalls > 0 && g.haikuOver / g.haikuCalls > OVER_STEP_FLAG };
+    const haikuShare = g.haikuCalls > 0 ? g.haikuOver / g.haikuCalls : null;
+    return { ...g.line, asked: seen(g.asked) || "not asked", effective: seen(g.effective), share, haikuShare, flag: haikuShare !== null && haikuShare > OVER_STEP_FLAG };
   })
     .sort((a, b) => b.launches - a.launches || a.id.localeCompare(b.id));
 

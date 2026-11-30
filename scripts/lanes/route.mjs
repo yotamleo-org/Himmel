@@ -671,12 +671,14 @@ function verifyHelper(table, flags, deps) {
   return { ask, result: outcome(table, collect(ask, { lanes: false, deps }), ask, { model: flags.model, effort: flags.effort }) };
 }
 
+export const stripFrontmatter = (text) => text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '');
+
 export function lintInputs() {
   const dir = join(REPO_ROOT, '.claude', 'agents');
   const read = (root, file, prefix = '') => {
     const path = join(root, file);
     const fm = parseFrontmatter(path);
-    const body = readFileSync(path, 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---/, '');
+    const body = stripFrontmatter(readFileSync(path, 'utf8'));
     return { file, ...fm, name: `${prefix}${fm.name ?? file.replace(/\.md$/, '')}`, body };
   };
   const plugin = join(REPO_ROOT, 'marketplace', 'plugins', 'himmel-ops', 'agents');

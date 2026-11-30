@@ -401,7 +401,9 @@ test("cost route: the flag reads only the Haiku launches of a rule, and a row's 
   const mixed = buildRouteSection([haiku({ tool_use_id: "a", calls: 10, calls_over_100k: 0 }), sonnet({ tool_use_id: "b", calls: 10, calls_over_100k: 10 })], ledger, DAY);
   expect(mixed.lines[0]).toMatchObject({ calls: 20, over: 10, flag: false });
   const masked = buildRouteSection([haiku({ tool_use_id: "a", calls: 10, calls_over_100k: 5 }), sonnet({ tool_use_id: "b", calls: 100, calls_over_100k: 0 })], ledger, DAY);
-  expect(masked.lines[0].flag).toBe(true);
+  expect(masked.lines[0]).toMatchObject({ flag: true, haikuShare: 0.5 });
+  expect(masked.lines[0].share).toBeCloseTo(5 / 110);
+  expect(mixed.lines[0].haikuShare).toBe(0);
   const odd = buildRouteSection([haiku({ tool_use_id: "a", calls: 2, calls_over_100k: 9 })], ledger, DAY);
   expect(odd.lines[0]).toMatchObject({ calls: 2, over: 2, share: 1 });
 });

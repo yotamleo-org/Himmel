@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
-import { decide as decideWith, collect, loadTable, lintInputs, lintTable, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
+import { decide as decideWith, collect, loadTable, lintInputs, lintTable, stripFrontmatter, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -821,6 +821,8 @@ test('table lint (I7): the real files carry the paragraphs, and removing one is 
   const metaOnly = withoutParagraph('ticket-auditor', PARAGRAPHS.keep).map((a) => (a.name === 'ticket-auditor' ? { ...a, description: PARAGRAPHS.keep } : a));
   assert.match(lintTable(REAL, { ...INPUTS, agents: metaOnly })[0], /ticket-auditor.*keep-working paragraph/);
   assert.ok(INPUTS.agents.every((a) => !a.body.startsWith('---')), 'agent bodies exclude the frontmatter');
+  assert.equal(stripFrontmatter('---\nname: x\n---\nbody\n'), 'body\n');
+  assert.equal(stripFrontmatter('---\nname: x\n---notes: kept\n---\nbody\n'), 'body\n', 'a key glued to the dashes does not close the frontmatter');
 });
 
 test('table lint: a kind named by the agent-type map with no row is reported', () => {
