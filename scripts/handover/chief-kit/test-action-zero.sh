@@ -315,8 +315,9 @@ check "--summary: a clean run reads ok on locks and procs" "2" "$(printf '%s\n' 
 sum_acq="$(bash "$AZ" --doc "$TDOC" --root "$SUMROOT" --acquire --lock-only --summary "$WORK/sum-acq.txt" 2>&1)"
 check "--summary: the release token is still printed on stdout" "1" "$(printf '%s\n' "$sum_acq" | grep -c '^release-token: ')"
 check "--summary: --lock-only prints the lock line and no other section" "1/0" "$(printf '%s\n' "$sum_acq" | grep -cE '^lock: ')/$(printf '%s\n' "$sum_acq" | grep -cE '^(locks|head|bank|procs|load): ')"
+: > "$WORK/sum-mode.txt"; chmod 644 "$WORK/sum-mode.txt"
 (umask 022; bash "$AZ" --doc "$TDOC" --root "$SUMROOT" --acquire --lock-only --summary "$WORK/sum-mode.txt" >/dev/null 2>&1)
-check "--summary: the summary file is private (mode 600) under a 022 umask" "1" "$(find "$WORK/sum-mode.txt" -perm 600 2>/dev/null | grep -c .)"
+check "--summary: the summary file is private (mode 600) even when it existed at mode 644, under a 022 umask" "1" "$(find "$WORK/sum-mode.txt" -perm 600 2>/dev/null | grep -c .)"
 check "--summary: an unwritable file prints the whole run and warns" "1/1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/no-such-dir/x.txt" 2>&1 | grep -c '^== LOCKS')/$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/no-such-dir/x.txt" 2>&1 | grep -c '^warning: could not write ')"
 printf '{"workers":42}' > "${GDOC%.md}.fleet.json"
 check "--summary: a manifest that cannot be read is not an empty roster" "1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/sum-bad.txt" 2>&1 | grep -c 'manifest unreadable')"

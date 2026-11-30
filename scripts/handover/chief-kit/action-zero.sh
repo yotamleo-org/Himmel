@@ -167,7 +167,7 @@ if [ -n "$summary" ] && [ -z "${AZ_SUMMARY_INNER:-}" ]; then
     trap 'rm -rf "$capdir"' EXIT
     if ! { : > "$capfile" && chmod 600 "$capfile"; }; then echo "action-zero: no private capture file, --summary skipped" >&2; exit 2; fi
     AZ_SUMMARY_INNER=1 bash "${BASH_SOURCE[0]}" "${inner[@]}" > "$capfile" 2>&1; irc=$?
-    if cp "$capfile" "$summary" 2>/dev/null; then
+    if { : > "$summary" && chmod 600 "$summary" && cat "$capfile" > "$summary"; } 2>/dev/null; then
         az_verdicts "$capfile"
         echo "full output: $summary"
     else
