@@ -4660,6 +4660,37 @@ assert_rc "11804zd a proxy word after an rtk git alias is not rtk's own subcomma
 assert_rc "11804ze a proxy word after an rtk err awk program is not rtk's own subcommand and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "rtk err awk 'BEGIN{system(\"id\")}' proxy cat '^    return 0\$' $T11804_WT/scripts/cr/review-round.sh" HOME="$FAKEHOME")"
 
+assert_rc "11953-1 a gh api graphql reply whose -f text names the settings file allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -f query='mutation { x }' -f b='the settings file at .claude/settings.json is tracked' -F id=1" HOME="$FAKEHOME")"
+assert_rc "11953-2 a gh pr comment --body naming the user settings file allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body 'see ~/.claude/settings.json and .claude/settings.local.json'" HOME="$FAKEHOME")"
+assert_rc "11953-3 a gh pr create --title and -b naming the settings file allow" 0 \
+    "$(bash_rc_of "$PRIMARY" "gh pr create --title 'fix .claude/settings.json' -b 'body about .claude/settings.local.json'" HOME="$FAKEHOME")"
+assert_rc "11953-4 a gh pr review with a glued --body= naming the settings file allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "gh pr review 5 --comment --body='the file .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953-4b a gh issue comment -b naming the settings file allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "gh issue comment 7 -b 'the file .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953-5 control: a redirect into the live settings file on the same gh line denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -f b='x .claude/settings.json' > $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-6 control: a tee into the live settings file after a gh line denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -f b='x .claude/settings.json' | tee $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-7 control: a command substitution inside the text value keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -f b=\"x \$(cp a $FAKEHOME/.claude/settings.json) .claude/settings.json\"" HOME="$FAKEHOME")"
+assert_rc "11953-8 control: an ANSI-C quoted text value keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -f b=\$'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953-9 control: gh api -F b=@ the live settings file stays judged as a path (as before)" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -F b=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-9b control: a masked -f text beside a -F file read of the live settings file still denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -f c='x .claude/settings.json' -F b=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-10 control: gh pr comment --body-file the live settings file stays judged as a path (as before)" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body-file $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-11 control: a gh api endpoint word naming the settings file stays judged (as before)" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api repos/o/r/contents/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-12 control: a gh subcommand outside the text-carrying set keeps its words judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr merge 5 --body 'see .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953-14 control: a gh text flag followed by a live dollar word keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body 'see .claude/settings.json' \${BASH_COMMAND@P}" HOME="$FAKEHOME")"
+
 # Clean up worktree registrations before removing the sandbox (avoids
 # dangling `git worktree` admin records under SANDBOX/primary).
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/primary/.claude/worktrees/feat+x" 2>/dev/null || true

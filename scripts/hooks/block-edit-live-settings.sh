@@ -1030,19 +1030,20 @@ mentions_t3_dir_dest() {
 
 _host_text_masked() {
     local k j script aw np nm=0 out=''
-    local -a pw=() mask=()
+    local -a pw=() mask=() asg=()
     [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] && [ "$ST_NSEG" = 1 ] && [ -z "${ST_SEP[0]}" ] || return 1
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         [ "${ST_X[k]}" = 0 ] || return 1
         if [ -z "${ST_RO[k]}" ]; then
-            [ "${ST_A[k]}" != 1 ] || return 1
+            [ "${ST_A[k]}" != 1 ] || { [ "${#pw[@]}" -gt 0 ] && asg[${#asg[@]}]=$k || return 1; }
             pw[${#pw[@]}]=$k
         fi
         k=$((k + 1))
     done
     np=${#pw[@]}
     [ "$np" -gt 0 ] || return 1
+    HOST_GH=0
     script=${ST_LW[pw[0]]} aw=1
     case "$script" in bash | sh | node) if [ "$np" -gt 1 ]; then
         case "${ST_LW[pw[1]]}" in -*) script='' ;; *) script=${ST_LW[pw[1]]} aw=2 ;; esac
@@ -1078,8 +1079,27 @@ _host_text_masked() {
                 j=$((j + 1))
             done
             ;;
+        gh | */gh)
+            [ "$aw" = 1 ] && [ "$np" -gt 2 ] || return 1
+            case "${ST_LW[pw[1]]} ${ST_LW[pw[2]]}" in
+                "api "* | "pr comment" | "pr review" | "pr create" | "pr edit" | "issue comment") ;;
+                *) return 1 ;;
+            esac
+            j=2
+            while [ "$j" -lt "$np" ]; do
+                case "${ST_W[pw[j]]}" in
+                    --raw-field=* | --body=* | --title=* | --message=*) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                esac
+                case "${ST_W[pw[j - 1]]}" in
+                    -f | --raw-field | -b | --body | -t | --title | --message) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                esac
+                j=$((j + 1))
+            done
+            [ "$nm" -gt 0 ] && HOST_GH=1
+            ;;
     esac
     [ "$nm" -gt 0 ] || return 1
+    if [ "${#asg[@]}" -gt 0 ] && [ "$HOST_GH" != 1 ]; then return 1; fi
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         if [ -z "${mask[k]-}" ]; then
@@ -4811,7 +4831,10 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     [ "$DC_ZFLIP" = 0 ] || cmd_lc=$cmd_lc$'\n'$dc_zf
 
     mentions_settings=0
-    case "$cmd_lc" in
+    set_lc=$cmd_lc
+    HOST_GH=0
+    if _host_text_masked && [ "$HOST_GH" = 1 ]; then set_lc=$HOST_LC; fi
+    case "$set_lc" in
         *settings.json*|*settings.local.json*) mentions_settings=1 ;;
     esac
 
