@@ -1006,15 +1006,29 @@ printf '2026-11-29T00:00:30Z case-01 attempt 2 refused-at-cap claude\n' >> "$B2/
 eq "jobs T11a: editing admission-reruns.log changes it again" "$([ "$(v2sha "$B2")" != "$V2_LOG" ] && echo moved)" "moved"
 # A full sweep from a committed copy of this eval, whose own critic-panel.sh is the stub, stamps clean;
 # the same sweep whose panel edits a CBS file mid-run is caught by run.sh's re-stamp after the loop.
-RR="$TMP/run-repo"
-mkdir -p "$RR/scripts/eval/review-panel/key" "$RR/scripts/eval/lib" "$RR/scripts/cr" "$RR/scripts/lib"
-cp "$RUN" "$SCORE" "$HERE/adjudication.py" "$HERE/cbs.txt" "$RR/scripts/eval/review-panel/"
-cp "$HERE/../../lib/critics-config.sh" "$HERE/../../lib/kill-tree.sh" "$RR/scripts/lib/"
-cp -r "$FIX" "$RR/scripts/eval/review-panel/fixtures"; cp "$KEY" "$RR/scripts/eval/review-panel/key/seeds.json"
-cp "$HERE/../lib/"*.py "$RR/scripts/eval/lib/"; cp "$HERE/../feedback-rules.json" "$RR/scripts/eval/"
-cp "$HERE/../../cr/critics.json" "$RR/scripts/cr/critics.json"
-printf '#!/bin/sh\n' > "$RR/scripts/cr/critic-x.sh"
-cat > "$RR/scripts/cr/critic-panel.sh" <<'EOF'
+BASE_REV=4a8c98b5aaee40fa3ae1420146595db3a672d220
+ROOT="$(cd "$HERE/../../.." && pwd)"
+BASE_TREE="$TMP/base-tree"; mkdir -p "$BASE_TREE"
+base_ok=no
+if env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$ROOT" cat-file -e "$BASE_REV^{commit}" 2>/dev/null; then
+  env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$ROOT" archive "$BASE_REV" -- scripts/eval scripts/cr/critics.json scripts/lib/critics-config.sh scripts/lib/kill-tree.sh | tar -x -C "$BASE_TREE" && base_ok=yes
+fi
+eq "fixture repos: this clone holds the base commit $BASE_REV" "$base_ok" "yes"
+fgit() { local d="$1"; shift; git -C "$d" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
+fixture_repo() {
+  local d="$1" s="$ROOT"
+  if [ "$2" = base ]; then s="$BASE_TREE"; fi
+  local e="$s/scripts/eval/review-panel"
+  mkdir -p "$d/scripts/eval/review-panel/key" "$d/scripts/eval/review-panel/fixtures" "$d/scripts/eval/lib" "$d/scripts/cr" "$d/scripts/lib"
+  cp "$e/run.sh" "$e/score.py" "$e/adjudication.py" "$e/cbs.txt" "$d/scripts/eval/review-panel/"
+  cp "$s/scripts/lib/critics-config.sh" "$s/scripts/lib/kill-tree.sh" "$d/scripts/lib/"
+  cp "$e/fixtures/"case-*.patch "$d/scripts/eval/review-panel/fixtures/"
+  python3 -c 'import json,sys; k=json.load(open(sys.argv[1])); k["cases"]={c: v for c, v in k["cases"].items() if c.startswith("case-")}; json.dump(k, open(sys.argv[2], "w"))' "$e/key/seeds.json" "$d/scripts/eval/review-panel/key/seeds.json"
+  cp "$s/scripts/eval/lib/"*.py "$d/scripts/eval/lib/"; cp "$s/scripts/eval/feedback-rules.json" "$d/scripts/eval/"
+  cp "$s/scripts/cr/critics.json" "$d/scripts/cr/critics.json"
+  printf '#!/bin/sh\n' > "$d/scripts/cr/critic-x.sh"
+  if [ "$3" = yes ]; then : > "$d/scripts/cr/stub-receipts"; fi
+  cat > "$d/scripts/cr/critic-panel.sh" <<'EOF'
 #!/usr/bin/env bash
 cmp -s - diff.patch || exit 9
 if [ -n "${STUB_PAR_LOG:-}" ]; then
@@ -1032,14 +1046,40 @@ if [ -n "${STUB_HANG_DIR:-}" ]; then
   echo "$sp" > "$STUB_HANG_DIR/sleep-$side-$cid"
   wait "$tp"
 fi
+if [ -n "${CRITIC_LAUNCH_RECEIPTS:-}" ] && [ -f "$(dirname "$0")/stub-receipts" ]; then
+  python3 - "$CRITICS_JSON" "$CRITIC_LAUNCH_RECEIPTS" "$$" "${STUB_RCPT_EFFORT:-}" <<'PY'
+import json, os, sys
+reg, d, pid, eff = sys.argv[1:5]
+rows = [r for r in json.load(open(reg))["panel"] if r["slug"] == "codex"]
+if not rows:
+    sys.exit(0)
+row, name = rows[0], "codex.%s.1" % pid
+prov = row.get("route_provider") or row.get("provider")
+head = {"v": 1, "slug": "codex", "attempt": name, "path": "hermes", "handed_provider": str(row.get("route_provider") or ""),
+        "asked": {"model": row.get("model"), "provider": prov, "profile": "default"}}
+launch = {"v": 1, "tool_version": "0.23.5", "tool_version_source": "checkout",
+          "passed": {"model": row.get("model"), "provider": prov, "effort": eff or row.get("effort"), "profile": "default"},
+          "spawned": True, "usage": None,
+          "reported": {"model": row.get("model"), "provider": prov, "effort": None, "model_usage_keys": None, "session_id": None}}
+receipt = dict(head, lane_job_id=None, rc=0, **launch)
+for suffix, body in ((".begin", head), (".launch.json", launch), (".json", receipt)):
+    with open(os.path.join(d, name + suffix), "w") as fh:
+        json.dump(body, fh)
+PY
+fi
 [ -z "${STUB_DIRTY:-}" ] || printf '# mid-sweep\n' >> "$(dirname "$0")/critic-x.sh"
 printf 'panel-availability: codex ok responding-model(gpt-6.1-sol)\n' >&2
 printf '# Critic Panel Review (1/1 critics responded)\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n'
 EOF
-stub_launcher "$RR/scripts/cr"
-printf '__pycache__/\n' > "$RR/.gitignore"
+  stub_launcher "$d/scripts/cr"
+  printf '__pycache__/\n' > "$d/.gitignore"
+  git init -q "$d" && fgit "$d" add -A && fgit "$d" commit -q -m base
+}
+RR="$TMP/run-repo"; RV1="$TMP/run-repo-v1"; RN="$TMP/run-repo-noreceipts"
+fixture_repo "$RR" worktree yes
+fixture_repo "$RV1" base yes
+fixture_repo "$RN" worktree no
 rr() { git -C "$RR" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
-git init -q "$RR" && rr add -A && rr commit -q -m base
 REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-rr" bash "$RR/scripts/eval/review-panel/run.sh" --out "$TMP/run-rr1" --no-ledger --critics codex >/dev/null 2>&1; rc=$?
 eq "run: a sweep of a clean tree through its own panel exits 0" "$rc" "0"
 eq "run: every panel call read its case's diff on stdin and exited 0" "$(cat "$TMP/run-rr1/"case-*.rc | sort -u | tr '\n' ' ')" "0 "
@@ -1072,8 +1112,237 @@ eq "provenance: a manifest with a malformed nested field is unreadable, not a cr
 printf '{"v": 1}\n' > "$RRM/run-manifest.json"
 python3 "$RR/scripts/eval/review-panel/score.py" score --outputs "$RRM" --critics codex --no-ledger --json "$TMP/rrm2.json" >"$TMP/rrm2.txt" 2>&1; rc=$?
 eq "provenance: a manifest missing its protocol is unreadable, not a crash" "$rc:$(jget "$TMP/rrm2.json" ineligibility_reasons | grep -c run-manifest-unreadable)" "0:1"
+I3E=medium; if [ "$CODEX_EFFORT" = medium ]; then I3E=low; fi
+rowget() { python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(eval(sys.argv[2]))' "$1" "$2" 2>&1; }
+STUB_RCPT_EFFORT="$I3E" REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-rr" bash "$RR/scripts/eval/review-panel/run.sh" --out "$TMP/run-i3" --no-ledger --critics codex >/dev/null 2>&1
+python3 "$RR/scripts/eval/review-panel/score.py" export-row "$TMP/run-i3" --repo "$RR" --results "$TMP/results-i3.jsonl" >/dev/null 2>&1
+eq "I3 Test: a receipt naming effort medium under a roster asking high scores decision_eligible false with config-mismatch:codex:effort" \
+  "$(rowget "$TMP/results-i3.jsonl" '(r["decision_eligible"], "config-mismatch:codex:effort" in r["ineligibility_reasons"])')" "(False, True)"
 STUB_DIRTY=1 REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-rr" bash "$RR/scripts/eval/review-panel/run.sh" --out "$TMP/run-rr2" --no-ledger --critics codex >/dev/null 2>&1
 eq "run: a CBS file edited during the sweep leaves the stamp unclean" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["clean"])' "$TMP/run-rr2/swept.json" 2>&1)" "False"
+RUSAGE="$HERE/testdata/receipts/hermes-usage.json"
+cat > "$TMP/att.py" <<'PY'
+import copy, json, os, sys
+fixture, lb, call, slug, n, kinds = sys.argv[1:7]
+pre, post = (sys.argv[7:] + ["", ""])[:2]
+f = json.load(open(fixture))
+U = {k: f[k] for k in ("input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "total_tokens")}
+U.update(total_including_auxiliary=f["total_including_auxiliary"]["total_tokens"], cost_usd=f["estimated_cost_usd"],
+         cost_status=f["cost_status"])
+m = json.load(open(os.path.join(lb, "run-manifest.json")))
+rows = {c["slug"]: c.get("requested") or {} for c in m["critics"]}
+q = rows.get(slug) or rows["codex"]
+name = "%s.4242.%s" % (slug, n)
+b = {"v": 1, "slug": slug, "attempt": name, "path": q.get("path") or "hermes", "handed_provider": q.get("handed_provider"),
+     "asked": {"model": q.get("model"), "provider": q.get("provider"), "profile": "default"}}
+l = {"v": 1, "tool_version": "0.23.5", "tool_version_source": "checkout",
+     "passed": {"model": q.get("model"), "provider": q.get("provider"), "effort": q.get("effort"), "profile": "default"},
+     "spawned": True, "usage": None,
+     "reported": {"model": q.get("model"), "provider": q.get("provider"), "effort": None, "model_usage_keys": None,
+                  "session_id": None}}
+exec(pre)
+r = dict(copy.deepcopy(b), **copy.deepcopy(l))
+r.update(lane_job_id=None, rc=0)
+exec(post)
+d = os.path.join(lb, "case-01.launches", call)
+os.makedirs(d, exist_ok=True)
+first = {k: l[k] for k in ("v", "tool_version", "tool_version_source", "passed")}
+for letter, suffix, body in (("b", ".begin", b), ("f", ".launch.json", first), ("l", ".launch.json", l), ("r", ".json", r)):
+    if letter in kinds:
+        with open(os.path.join(d, name + suffix), "w") as fh:
+            json.dump(body, fh)
+PY
+LB="$TMP/lb"
+att() { python3 "$TMP/att.py" "$RUSAGE" "$LB" "$@" 2>&1; }
+lman() { python3 -c 'import json,sys
+p=sys.argv[1] + "/run-manifest.json"; m=json.load(open(p)); exec(sys.argv[2]); json.dump(m, open(p, "w"))' "$LB" "$1" 2>&1; }
+lnew() {
+  rm -rf "$LB"; mkdir -p "$LB/case-01.launches/1"
+  cp "$TMP/run-rr1/run-manifest.json" "$TMP/run-rr1/critics.run.json" "$TMP/run-rr1/case-01.md" "$TMP/run-rr1/case-01.err" "$TMP/run-rr1/case-01.rc" "$LB/"
+  lman 'm["inputs"]={"case-01": m["inputs"]["case-01"]}'
+}
+lclaude() { lman 'm["critics"].append({"slug": "claude", "tier": "floor", "responding_models": [], "requested": {"model": "claude-opus-5-5", "effort": "high", "provider": "claude-subscription", "handed_provider": "", "path": None}})'; }
+lsilent() { printf 'panel-availability: codex unavailable reason=critic-skipped\n' > "$LB/case-01.err"; }
+LPRE='o=sys.argv[3]; m=score.complete_manifest(o, score.read_manifest(o)); L=m["cases"]["case-01"]["launches"]; a=[x for c in L for x in c["attempts"]]; u=[x["name"] for c in L for x in c["unreadable"]]'
+LCFG='c=score.run_config(m); R=c["reasons"]; k=c["critics"].get("codex") or {}; S=k.get("settings") or {}; F=k.get("facts") or {}; g=S.get("grade") or {}; G="%s %s" % (g.get("model"), g.get("effort"))'
+lfold() { pyscore "$LPRE; print(eval(sys.argv[4]))" "$LB" "$1"; }
+lcfg() { pyscore "$LPRE; $LCFG; print(eval(sys.argv[4]))" "$LB" "$1"; }
+NOLAUNCH='r.update(spawned=False, passed=None, reported=None, usage=None, tool_version=None)'
+MISSING="['launch-receipt-missing:codex']"
+eq "reasons: launch-receipt-missing:codex when the panel reports ok and the last call's directory has no spawned rc 0 receipt" \
+  "$(lnew; lcfg 'R')|$(lnew; att 1 codex 1 blr '' 'r["rc"]=1'; lcfg 'R')|$(lnew; att 1 codex 1 blr; mkdir "$LB/case-01.launches/2"; lcfg 'R')|$(lnew; att 1 codex 1 blr; lcfg 'R')" \
+  "$MISSING|$MISSING|$MISSING|[]"
+eq "reasons: no launch-receipt-missing for a critic the panel reports silent" "$(lnew; lsilent; lcfg 'R')" "[]"
+eq "reasons: a spawned-false receipt is not the answer" "$(lnew; att 1 codex 1 br '' "$NOLAUNCH"; lcfg 'R')" "$MISSING"
+eq "reasons: a spawned-null receipt is not the answer" "$(lnew; att 1 codex 1 blr 'l["spawned"]=None'; lcfg 'R')" "$MISSING"
+eq "facts: a finished attempt with spawned null counts in spawn_unknown and not in spawned, its critic has grade unobserved when it is the only attempt, and a passed effort on it that differs still fails the run" \
+  "$(lnew; att 1 codex 1 blr 'l["spawned"]=None; l["passed"]["effort"]="zz"; l["usage"]=dict(U)'; lcfg '(F["spawn_unknown"], F["spawned"], G, "config-mismatch:codex:effort" in R, F["usage"]["total_tokens"])')" \
+  "(1, 0, 'unobserved unobserved', True, {'sum': None, 'launches': 0})"
+lnew; lclaude; att 1 codex 1 blr >/dev/null
+att 1 claude 1 blr 'b["path"]="claude-cli"; l["tool_version_source"]="binary"; l["reported"]["model"]=None; l["reported"]["model_usage_keys"]=["claude-opus-5-5", "claude-haiku-5-5"]' >/dev/null
+att 1 claude 2 blr 'b["path"]="claude-cli"; l["tool_version_source"]="binary"; l["reported"]["model"]=None; l["reported"]["model_usage_keys"]=["claude-opus-5-5"]' >/dev/null
+eq "facts: model_usage_keys lists the distinct key lists of a Claude critic's receipts and adds no reason" \
+  "$(lcfg '(c["critics"]["claude"]["facts"]["model_usage_keys"], R)')" "([['claude-opus-5-5', 'claude-haiku-5-5'], ['claude-opus-5-5']], [])"
+eq "grade: a Claude critic whose receipts hold reported.model null has model grade passed" \
+  "$(lcfg 'c["critics"]["claude"]["settings"]["grade"]["model"]')" "passed"
+eq "grade: a Claude critic whose only attempt is a claude-api receipt with spawned null has model grade unobserved" \
+  "$(lnew; lclaude; att 1 codex 1 blr; att 1 claude 1 blr 'b["path"]="claude-api"; l["spawned"]=None; l["reported"]["model"]=None'; lcfg 'c["critics"]["claude"]["settings"]["grade"]["model"]')" "unobserved"
+eq "reasons: a skip inside the retry loop (one finished attempt, spawned false, critic not answered) gives grade unobserved and no launch-receipt-missing" \
+  "$(lnew; lsilent; att 1 codex 1 br '' "$NOLAUNCH"; lcfg '(F["finished"], G, R)')" "(1, 'unobserved unobserved', [])"
+LU="$TMP/lu"
+lu() {
+  rm -rf "$LU"; cp -r "$TMP/run-rr1" "$LU"
+  python3 -c 'import glob,json,sys
+p=sys.argv[1] + "/run-manifest.json"; m=json.load(open(p)); m["finished_at"]=None; json.dump(m, open(p, "w"))
+d=sys.argv[1] + "/case-01.launches/1"
+r=json.load(open([x for x in glob.glob(d + "/codex.*.1.json") if not x.endswith(".launch.json")][0])); r["attempt"]="codex.7.1"
+def w(name, body):
+    with open(d + "/" + name, "w") as fh: fh.write(body if isinstance(body, str) else json.dumps(body))
+exec(sys.argv[2])' "$LU" "$1" >/dev/null 2>&1
+  python3 "$RR/scripts/eval/review-panel/score.py" stamp "$LU" --recheck --repo "$RR" --fixtures "$RR/scripts/eval/review-panel/fixtures" \
+    --key "$RR/scripts/eval/review-panel/key/seeds.json" --critics codex >/dev/null 2>&1; local rc=$?
+  pyscore 'import os; o=sys.argv[3]; m=score.read_manifest(o); u=m["cases"]["case-01"]["launches"][0]["unreadable"]; print(sys.argv[4], [x["name"] for x in u], all(len(x["sha256"]) == 64 and x["sha256"] == score._file_sha(os.path.join(o, "case-01.launches", "1", x["name"])) for x in u), "launch-receipt-unreadable" in score.provenance_reasons(o))' "$LU" "$rc"
+}
+UNREAD="0 ['codex.7.1.json'] True True"
+eq "fold: a stray file is listed as unreadable with its sha256, giving launch-receipt-unreadable with stamp --recheck exit 0" \
+  "$(lu 'w("notes.txt", "hello")')" "0 ['notes.txt'] True True"
+eq "fold: a second well-formed receipt is folded, not listed as unreadable" "$(lu 'w("codex.7.1.json", r)')" "0 [] True False"
+eq "fold: a file with a receipt's name that is not JSON is listed as unreadable, gives launch-receipt-unreadable, and stamp --recheck exits 0" \
+  "$(lu 'w("codex.7.1.json", "not json")')" "$UNREAD"
+eq "fold: a receipt whose v is 2 is listed as unreadable, gives launch-receipt-unreadable, and stamp --recheck exits 0" \
+  "$(lu 'r["v"]=2; w("codex.7.1.json", r)')" "$UNREAD"
+eq "fold: a receipt with v 1 that lacks slug is listed as unreadable, gives launch-receipt-unreadable, and stamp --recheck exits 0" \
+  "$(lu 'del r["slug"]; w("codex.7.1.json", r)')" "$UNREAD"
+eq "fold: a receipt whose passed is a list is listed as unreadable, gives launch-receipt-unreadable, and stamp --recheck exits 0" \
+  "$(lu 'r["passed"]=[]; w("codex.7.1.json", r)')" "$UNREAD"
+eq "fold: a receipt whose usage.cost_usd is a string is listed as unreadable, gives launch-receipt-unreadable, and stamp --recheck exits 0" \
+  "$(lu 'r["usage"]={"cost_usd": "free"}; w("codex.7.1.json", r)')" "$UNREAD"
+eq "fold: a leftover .tmp file is ignored" \
+  "$(lnew; att 1 codex 1 blr; printf 'x' > "$LB/case-01.launches/1/codex.4242.1.json.tmp"; lfold '(len(a), u)')" "(1, [])"
+eq "fold: a receipt whose slug is not its file name's, and one whose spawned is the string yes, are each listed as unreadable" \
+  "$(lnew; att 1 codex 1 blr '' 'r["slug"]="other"'; lfold '(a[0]["state"], u)')|$(lnew; att 1 codex 1 blr '' 'r["spawned"]="yes"'; lfold '(a[0]["state"], u)')" \
+  "('started', ['codex.4242.1.json'])|('started', ['codex.4242.1.json'])"
+eq "fold: a begin mark with a first-write launch file and no receipt folds as started and is not unreadable, and a launch file holding spawned without usage is" \
+  "$(lnew; att 1 codex 1 bf; lfold '(a[0]["state"], u)')|$(lnew; att 1 codex 1 bl 'del l["usage"]'; lfold '(a[0]["state"], u)')" \
+  "('started', [])|('begun', ['codex.4242.1.launch.json'])"
+eq "fold: the files of a slug that holds a dot fold under that slug" \
+  "$(lnew; att 1 a.b 1 blr; lfold '([(x["attempt"], x["state"], x["receipt"]["slug"]) for x in a], u)')" "([('a.b.4242.1', 'finished', 'a.b')], [])"
+eq "fold: a receipt with no begin mark folds as a finished attempt with begin null" \
+  "$(lnew; att 1 codex 1 r; lfold '(a[0]["state"], a[0]["begin"], a[0]["launch"])')" "('finished', None, None)"
+eq "fold: a version 2 manifest holds no config key" \
+  "$(python3 -c 'import json,sys; m=json.load(open(sys.argv[1])); print(m["v"], "config" in m, [len(c["attempts"]) for c in m["cases"]["case-01"]["launches"]])' "$TMP/run-rr1/run-manifest.json" 2>&1)" "2 False [1]"
+eq "reasons: launch-unrequested:claude for a floor attempt" \
+  "$(lnew; att 1 codex 1 blr; att 1 claude 1 blr; lcfg '(R, sorted(c["critics"]))')" "(['launch-unrequested:claude'], ['codex'])"
+eq "reasons: effort-unrequested:<slug> for a critic with attempts and no effort on its row" \
+  "$(lnew; lman 'm["critics"][0]["requested"]["effort"]=None'; att 1 codex 1 blr 'l["passed"]["effort"]="high"'; lcfg 'R')" "['effort-unrequested:codex']"
+cm() { lnew; if [ -n "${2:-}" ]; then lman "$2"; fi; att 1 codex 1 blr "$1"; lcfg 'R'; }
+eq "reasons: config-mismatch on an asked model" "$(cm 'b["asked"]["model"]="zz"')" "['config-mismatch:codex:model']"
+eq "reasons: config-mismatch on a passed model" "$(cm 'l["passed"]["model"]="zz"')" "['config-mismatch:codex:model']"
+eq "reasons: config-mismatch on a reported model" "$(cm 'l["reported"]["model"]="zz"')" "['config-mismatch:codex:model']"
+eq "reasons: config-mismatch on a handed provider" "$(cm 'b["handed_provider"]="zz"')" "['config-mismatch:codex:provider']"
+eq "reasons: config-mismatch on an asked provider" "$(cm 'b["asked"]["provider"]="zz"')" "['config-mismatch:codex:provider']"
+eq "reasons: config-mismatch on a passed provider" "$(cm 'l["passed"]["provider"]="zz"')" "['config-mismatch:codex:provider']"
+eq "reasons: config-mismatch on a reported provider" "$(cm 'l["reported"]["provider"]="zz"')" "['config-mismatch:codex:provider']"
+eq "reasons: config-mismatch on profile" "$(cm 'l["passed"]["profile"]="zz"')" "['config-mismatch:codex:profile']"
+eq "reasons: config-mismatch on path only when --path was typed" \
+  "$(cm 'b["path"]="zz"')|$(cm 'b["path"]="zz"' 'm["critics"][0]["requested"]["path"]="hermes"')|$(cm '' 'm["critics"][0]["requested"]["path"]="hermes"')" \
+  "[]|['config-mismatch:codex:path']|[]"
+eq "reasons: an attempt handed the --check listing's value for a row whose two provider fields differ gives config-mismatch on provider" \
+  "$(cm 'b["handed_provider"]="listing-y"' 'q=m["critics"][0]["requested"]; q["handed_provider"]="route-x"; q["provider"]="route-x"')" "['config-mismatch:codex:provider']"
+eq "reasons: a fallback model under the codex slug gives config-mismatch:codex:model though its answer was unused" \
+  "$(lnew; att 1 codex 1 blr 'b["asked"]["model"]="fallback-m"; l["passed"]["model"]="fallback-m"; l["reported"]["model"]="fallback-m"' 'r["rc"]=1'; att 1 codex 2 blr; lcfg 'R')" "['config-mismatch:codex:model']"
+eq "reasons: a started attempt whose passed effort differs fails the run" \
+  "$(lnew; att 1 codex 1 blr; att 1 codex 2 bf 'l["passed"]["effort"]="zz"'; lcfg '(F["started"], R)')" "(1, ['config-mismatch:codex:effort'])"
+eq "reasons: a begun attempt is counted and does not fail the run" \
+  "$(lnew; att 1 codex 1 blr; att 1 codex 2 b; lcfg '(F["begun"], R)')" "(1, [])"
+eq "reasons: an attempt at another effort in call 1 fails the run though call 2 answered" \
+  "$(lnew; att 1 codex 1 blr 'l["passed"]["effort"]="zz"'; att 2 codex 1 blr; lcfg 'R')" "['config-mismatch:codex:effort']"
+eq "reasons: tool-version-mixed:codex" \
+  "$(lnew; att 1 codex 1 blr; att 1 codex 2 blr 'l["tool_version"]="9.9.9"'; lcfg '(S["tool_version"], R)')" "(['0.23.5', '9.9.9'], ['tool-version-mixed:codex'])"
+eq "reasons: tool-version-unknown:codex" "$(lnew; att 1 codex 1 blr 'l["tool_version"]=None'; lcfg 'R')" "['tool-version-unknown:codex']"
+eq "reasons: asked profile default against passed profile default is equal, and himmel_agent against default is config-mismatch on profile" \
+  "$(lnew; att 1 codex 1 blr; lcfg '(S["passed"]["profile"], R)')|$(cm 'b["asked"]["profile"]="himmel_agent"')" "(['default'], [])|['config-mismatch:codex:profile']"
+eq "same_model: gpt-6.2-sol against openai/gpt-6.2-sol is a mismatch in this build" \
+  "$(pyscore 'print(score.same_model("gpt-6.2-sol", "openai/gpt-6.2-sol"), score.same_model("gpt-6.2-sol", "gpt-6.2-sol"))')" "False True"
+eq "grade: reported, passed and unobserved each from a fixture" \
+  "$(lnew; att 1 codex 1 blr 'l["reported"]["effort"]=q["effort"]'; lcfg 'G')|$(lnew; att 1 codex 1 blr; lcfg 'G')|$(lnew; lsilent; att 1 codex 1 b; lcfg 'G')" \
+  "reported reported|reported passed|unobserved unobserved"
+eq "grade: a critic with one launch that reported the model and one that did not has grade passed" \
+  "$(lnew; att 1 codex 1 blr; att 1 codex 2 blr 'l["reported"]["model"]=None'; lcfg '(G, R)')" "('passed passed', [])"
+eq "facts: finished, started and begun are exclusive and spawned counts only finished attempts" \
+  "$(lnew; att 1 codex 1 blr; att 1 codex 2 bf; att 1 codex 3 b; att 1 codex 4 br '' "$NOLAUNCH"; lcfg '(F["finished"], F["started"], F["begun"], F["spawned"], F["spawn_unknown"])')" "(2, 1, 1, 1, 0)"
+UEXP="$(python3 -c 'import json,sys; f=json.load(open(sys.argv[1])); v=[f[k] for k in ("input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "total_tokens")] + [f["total_including_auxiliary"]["total_tokens"], f["estimated_cost_usd"]]; print(" ".join("%s/2" % (2 * x) for x in v))' "$RUSAGE" 2>&1)"
+USUM='(" ".join("%s/%s" % (F["usage"][k]["sum"], F["usage"][k]["launches"]) for k in ("input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "total_tokens", "total_including_auxiliary", "cost_usd")), F["usage"]["cost_status"])'
+eq "usage: the sums equal the task 1 fixture's numbers (three receipts, two with counts: total_tokens launches 2)" \
+  "$(lnew; att 1 codex 1 blr 'l["usage"]=dict(U)'; att 1 codex 2 blr 'l["usage"]=dict(U)'; att 1 codex 3 blr; lcfg "$USUM")" "('$UEXP', ['included'])"
+eq "usage: cost_usd.sum is null when every receipt is on the subscription" \
+  "$(lnew; att 1 codex 1 blr 'l["usage"]=dict(U, cost_usd=None)'; att 1 codex 2 blr 'l["usage"]=dict(U, cost_usd=None)'; lcfg '(F["usage"]["cost_usd"], F["usage"]["total_tokens"]["launches"])')" \
+  "({'sum': None, 'launches': 0}, 2)"
+eq "usage: facts.zero_reasoning counts the finished launches with reasoning_tokens 0" \
+  "$(lnew; att 1 codex 1 blr 'l["usage"]=dict(U, reasoning_tokens=0)'; att 1 codex 2 blr 'l["usage"]=dict(U, reasoning_tokens=0)'; att 1 codex 3 blr 'l["usage"]=dict(U, reasoning_tokens=5)'; att 1 codex 4 blr; lcfg 'F["zero_reasoning"]')" "2"
+eq "I2 Test: a receipt with reported.effort null gives grade passed and null in the manifest, and a roster asking high never appears under passed or reported unless a file says so" \
+  "$(lnew; att 1 codex 1 blr "l[\"passed\"][\"effort\"]=\"$I3E\""; lcfg '(g["effort"], a[0]["receipt"]["reported"]["effort"], S["passed"]["effort"], S["reported"]["effort"])')" "('passed', None, ['$I3E'], [])"
+I8="$TMP/run-i8"; cp -r "$TMP/run-rr1" "$I8"
+python3 "$RR/scripts/eval/review-panel/score.py" score --outputs "$I8" --critics codex --no-ledger --json "$TMP/i8a.json" >/dev/null 2>&1
+I8D="$(pyscore 'print(score.bundle_sha256_v2(sys.argv[3]))' "$I8")"
+for d in "$I8"/*.launches; do rm -rf "$d"; done
+python3 "$RR/scripts/eval/review-panel/score.py" score --outputs "$I8" --critics codex --no-ledger --json "$TMP/i8b.json" >/dev/null 2>&1
+I8E="$(pyscore 'print(score.bundle_sha256_v2(sys.argv[3]))' "$I8")"
+python3 -c 'import json,sys
+p=sys.argv[1] + "/run-manifest.json"; m=json.load(open(p)); m["cases"]["case-01"]["launches"][0]["attempts"][0]["receipt"]["rc"]=1
+json.dump(m, open(p, "w"), sort_keys=True, indent=1)' "$I8" >/dev/null 2>&1
+eq "I8 Test: the score of a stamped bundle is equal after its .launches directories are deleted, and changing one folded receipt in the manifest changes bundle_sha256_v2" \
+  "$(python3 -c 'import json,sys; a, b = (json.load(open(p)) for p in sys.argv[1:3]); print(a == b, a["decision_eligible"])' "$TMP/i8a.json" "$TMP/i8b.json" 2>&1):$([ "$I8D" = "$I8E" ] && echo same):$([ "$(pyscore 'print(score.bundle_sha256_v2(sys.argv[3]))' "$I8")" != "$I8D" ] && echo moved):$(jget "$TMP/i8a.json" ineligibility_reasons)" \
+  "True True:same:moved:[]"
+cp -r "$TMP/rq-zz" "$TMP/lb-zz"; LB="$TMP/lb-zz"
+eq "I4 Test: the scorer gives no config-mismatch for a path name and a level it has never held" \
+  "$(creq "$LB" codex requested path):$(att 1 codex 1 blr; lcfg '([x["receipt"]["path"] for x in a], S["passed"]["effort"], R)')|$(att 1 codex 1 blr 'l["passed"]["effort"]="zz-other"'; lcfg 'R')" \
+  "\"zz-path\":(['zz-path'], ['zz-level'], [])|['config-mismatch:codex:effort']"
+LB="$TMP/lb"
+env -u CRITIC_LAUNCH_RECEIPTS REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-rv1" bash "$RV1/scripts/eval/review-panel/run.sh" --out "$TMP/run-v1" --no-ledger --critics codex >/dev/null 2>&1; rc=$?
+python3 "$RV1/scripts/eval/review-panel/score.py" export-row "$TMP/run-v1" --repo "$RV1" --results "$TMP/results-v1-base.jsonl" >/dev/null 2>&1
+python3 "$RR/scripts/eval/review-panel/score.py" export-row "$TMP/run-v1" --repo "$RV1" --results "$TMP/results-v1-new.jsonl" >/dev/null 2>&1
+V1ROW='(r["provenance_status"], r["decision_eligible"], r["ineligibility_reasons"])'
+eq "I5 Test: a version 1 bundle swept by the base commit's runner scores with the same reasons and eligibility under the new scorer" \
+  "$rc:$(mget "$TMP/run-v1" v):$(rowget "$TMP/results-v1-base.jsonl" "$V1ROW"):$(rowget "$TMP/results-v1-new.jsonl" "$V1ROW"):$(pyscore 'print(score.run_config(score.read_manifest(sys.argv[3])))' "$TMP/run-v1")" \
+  "0:1:('recorded', True, []):('recorded', True, []):{'status': 'unrecorded', 'reasons': []}"
+REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-rn" bash "$RN/scripts/eval/review-panel/run.sh" --out "$TMP/run-n" --no-ledger --critics codex >/dev/null 2>&1; rc=$?
+python3 "$RN/scripts/eval/review-panel/score.py" export-row "$TMP/run-n" --repo "$RN" --results "$TMP/results-n.jsonl" >/dev/null 2>&1
+eq "I5 control: the new runner over \$RN, whose panel writes no attempt file, scores decision_eligible false with launch-receipt-missing:codex" \
+  "$rc:$(rowget "$TMP/results-n.jsonl" '(r["decision_eligible"], r["ineligibility_reasons"])')" "0:(False, ['launch-receipt-missing:codex'])"
+WF="$TMP/wf"; mkdir -p "$WF/home/hermes-agent/hermes_cli" "$WF/home/profiles/himmel_agent"
+WPY=no; if python3 -m venv --without-pip "$WF/venv" >/dev/null 2>&1; then WPY=yes; fi
+eq "writers to fold: a python3 that can make a venv is here (the row is never skipped)" "$WPY" "yes"
+cp "$RUSAGE" "$WF/usage.json"; printf '%s\n' "$ROOT/scripts/cr/critic-first-pass.sh" > "$WF/cfp"
+printf '__version__ = "9.8.7"\n' > "$WF/home/hermes-agent/hermes_cli/__init__.py"
+cat > "$WF/home/hermes-agent/hermes_cli/main.py" <<'PY'
+import os, shutil, sys
+def main():
+    if "--usage-file" in sys.argv:
+        shutil.copyfile(os.environ["WF_USAGE"], sys.argv[sys.argv.index("--usage-file") + 1])
+    sys.stdout.write("## Critical Issues (0 found)\n## Important Issues (0 found)\n## Suggestions (0 found)\n")
+PY
+cat > "$WF/critic-first-pass.sh" <<'EOF'
+#!/usr/bin/env bash
+d="$(dirname "$0")"
+HERMES_PY="$d/venv/bin/python" HERMES_HOME="$d/home" WF_USAGE="$d/usage.json" CR_LEDGER="$d/ledger.jsonl" \
+  HIMMEL_FLOW_RUNS_LEDGER="$d/flow-runs.jsonl" HIMMEL_CLAUDE_BIN="$d/no-claude" CFP_CLAUDE_API_LAUNCHER="$d/no-claude" \
+  CADENCE_USAGE_SKIP_REFRESH=1 exec bash "$(cat "$d/cfp")" "$@"
+EOF
+cat > "$WF/stub-panel.sh" <<'EOF'
+#!/usr/bin/env bash
+d="$(dirname "$0")"
+row() { python3 -c 'import json,sys; r=[x for x in json.load(open(sys.argv[1]))["panel"] if x["slug"] == "codex"][0]; print(r.get(sys.argv[2]) or "")' "$CRITICS_JSON" "$1"; }
+model="$(row model)"
+bash "$d/critic-first-pass.sh" --slug codex --model "$model" --provider "$(row route_provider)" > "$d/cfp.out" 2> "$d/cfp.err"
+echo "$?" > "$d/cfp.rc"
+printf 'panel-availability: codex ok responding-model(%s)\n' "$model" >&2
+printf '# Critic Panel Review (1/1 critics responded)\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n'
+EOF
+REVIEW_PANEL_CMD="$WF/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch-wf" bash "$RUN" --out "$TMP/run-wf" --fixtures "$FIX" --key "$KEY" --no-ledger --only case-01 --critics codex >"$TMP/run-wf.txt" 2>&1; rc=$?
+eq "writers to fold: a sweep whose stand-in panel runs the real critic-first-pass.sh and the real invoke.sh folds one finished attempt for codex and scores with no reason of this plan's list" \
+  "$rc:$(cat "$WF/cfp.rc" 2>&1):$(pyscore 'o=sys.argv[3]; m=score.read_manifest(o); a=[x for c in m["cases"]["case-01"]["launches"] for x in c["attempts"]]; r=a[0]["receipt"]; q=m["critics"][0]["requested"]; f=score.json.load(open(sys.argv[4])); print(len(a), a[0]["state"], r["spawned"], r["passed"]["effort"] == q["effort"], r["reported"]["model"] == f["model"], r["usage"]["total_tokens"] == f["total_tokens"], score.run_config(m)["reasons"])' "$TMP/run-wf" "$RUSAGE")" \
+  "0:0:1 finished True True True True []"
 
 RP="$TMP/paired-repo"
 git clone -q "$RR" "$RP"

@@ -918,6 +918,7 @@ def provenance_reasons(outputs):
         reasons.append("roster-reconstructed")
     if any(case_anomalies(outputs, cid) for cid in m.get("inputs", {})):
         reasons.append("execution-anomaly")
+    reasons.extend(run_config(m)["reasons"])
     return reasons
 
 
@@ -935,6 +936,199 @@ def _file_sha(path):
         return None
     with open(path, "rb") as fh:
         return _sha(fh.read())
+
+
+LAUNCH_KINDS = ((".begin", "begin"), (".launch.json", "launch"), (".json", "receipt"))
+LAUNCH_KEYS = {"begin": ("v", "slug", "attempt", "path", "handed_provider", "asked"),
+               "launch": ("v", "tool_version", "tool_version_source", "passed"),
+               "receipt": ("v", "slug", "attempt", "path", "spawned", "tool_version", "tool_version_source",
+                           "handed_provider", "asked", "passed", "reported", "usage", "lane_job_id", "rc")}
+LAUNCH_SECOND = ("spawned", "reported", "usage")
+USAGE_METRICS = ("input_tokens", "output_tokens", "reasoning_tokens", "cache_read_tokens", "total_tokens",
+                 "total_including_auxiliary", "cost_usd")
+ATTEMPT_NAME = re.compile(r"(.+)\.([0-9]+)\.([0-9]+)")
+
+
+def _launch_file(path, kind, slug, attempt):
+    """One attempt file's content when it is valid version 1 JSON of its kind, else None. A launch file is
+    written twice: its second shape adds spawned, reported and usage, all three or none."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            rec = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(rec, dict) or type(rec.get("v")) is not int or rec["v"] != 1:
+        return None
+    if any(k not in rec for k in LAUNCH_KEYS[kind]):
+        return None
+    if kind == "launch" and sum(k in rec for k in LAUNCH_SECOND) not in (0, len(LAUNCH_SECOND)):
+        return None
+    if kind != "launch" and (rec["slug"] != slug or rec["attempt"] != attempt):
+        return None
+    if rec.get("spawned") is not None and not isinstance(rec["spawned"], bool):
+        return None
+    if any(rec.get(k) is not None and not isinstance(rec[k], dict) for k in ("asked", "passed", "reported", "usage")):
+        return None
+    for k in USAGE_METRICS:
+        v = (rec.get("usage") or {}).get(k)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))
+                              or (isinstance(v, float) and not math.isfinite(v))):
+            return None
+    return rec
+
+
+def fold_launches(outputs, case):
+    """One entry per call directory of <outputs>/<case>.launches, in numeric order: {call, attempts, unreadable}.
+    An attempt is the files that share <slug>.<pid>.<n>, read from the right (the kind suffix, then <n>, then
+    <pid>; what is left is the slug); its state is finished with a receipt, started with a launch file and none,
+    begun otherwise. A file that is not valid version 1 JSON of its kind is listed in unreadable by name and
+    sha256; a leftover .tmp is ignored."""
+    root = os.path.join(outputs, case + ".launches")
+    calls = [n for n in os.listdir(root) if re.fullmatch("[0-9]+", n) and os.path.isdir(os.path.join(root, n))] \
+        if os.path.isdir(root) else []
+    folded = []
+    for n in sorted(calls, key=lambda c: (int(c), c)):
+        attempts, unreadable = {}, []
+        for name in sorted(os.listdir(os.path.join(root, n))):
+            if name.endswith(".tmp"):
+                continue
+            path = os.path.join(root, n, name)
+            kind, stem = next(((k, name[:-len(sfx)]) for sfx, k in LAUNCH_KINDS if name.endswith(sfx)), (None, name))
+            named = ATTEMPT_NAME.fullmatch(stem) if kind else None
+            rec = _launch_file(path, kind, named.group(1), stem) if named else None
+            if rec is None:
+                unreadable.append({"name": name, "sha256": _file_sha(path)})
+                continue
+            attempts.setdefault(stem, {"attempt": stem, "state": "begun", "begin": None, "launch": None,
+                                       "receipt": None})[kind] = rec
+        for a in attempts.values():
+            a["state"] = "finished" if a["receipt"] else "started" if a["launch"] else "begun"
+        folded.append({"call": int(n), "attempts": [attempts[k] for k in sorted(attempts)], "unreadable": unreadable})
+    return folded
+
+
+def same_model(requested, seen):
+    return requested == seen
+
+
+def _distinct(values):
+    return [json.loads(k) for k in sorted({json.dumps(v, sort_keys=True) for v in values if v is not None})]
+
+
+def usage_sums(receipts):
+    """{metric: {sum, launches}} over the receipts that carry that count, and the distinct cost_status values."""
+    sums = {}
+    for k in USAGE_METRICS:
+        vals = [r["usage"][k] for r in receipts if (r.get("usage") or {}).get(k) is not None]
+        sums[k] = {"sum": sum(vals) if vals else None, "launches": len(vals)}
+    sums["cost_status"] = _distinct((r.get("usage") or {}).get("cost_status") for r in receipts)
+    return sums
+
+
+def _critic_config(slug, req, attempts):
+    """(config block, reasons) of one requested critic: every attempt's handed provider, asked settings and path,
+    the passed settings of every attempt that has a launch file and the reported ones of every finished attempt,
+    each against the manifest's request. A null reported value is not a mismatch; a null passed effort is."""
+    reasons = set()
+    effort = req.get("effort")
+    if attempts and effort is None:
+        reasons.add("effort-unrequested:" + slug)
+    passed_seen, reported_seen, paths = [], [], []
+
+    def differs(field):
+        reasons.add("config-mismatch:%s:%s" % (slug, field))
+
+    for a in attempts:
+        head = a["receipt"] or a["begin"] or {}
+        asked = head.get("asked") or {}
+        passed = (a["receipt"] or a["launch"] or {}).get("passed")
+        reported = (a["receipt"] or {}).get("reported")
+        if head:
+            paths.append(head.get("path"))
+            if head.get("handed_provider") != req.get("handed_provider") or asked.get("provider") != req.get("provider"):
+                differs("provider")
+            if not same_model(req.get("model"), asked.get("model")):
+                differs("model")
+            if req.get("path") is not None and head.get("path") != req["path"]:
+                differs("path")
+        if passed is not None:
+            passed_seen.append(passed)
+            if not same_model(req.get("model"), passed.get("model")):
+                differs("model")
+            if passed.get("provider") != req.get("provider"):
+                differs("provider")
+            if effort is not None and passed.get("effort") != effort:
+                differs("effort")
+            if head and passed.get("profile") != asked.get("profile"):
+                differs("profile")
+        if reported is not None:
+            reported_seen.append(reported)
+            if reported.get("model") is not None and not same_model(req.get("model"), reported["model"]):
+                differs("model")
+            if reported.get("provider") is not None and reported["provider"] != req.get("provider"):
+                differs("provider")
+            if effort is not None and reported.get("effort") is not None and reported["effort"] != effort:
+                differs("effort")
+    finished = [a["receipt"] for a in attempts if a["state"] == "finished"]
+    spawned = [r for r in finished if r.get("spawned") is True]
+    versions = _distinct(r.get("tool_version") for r in spawned)
+    if len(versions) > 1:
+        reasons.add("tool-version-mixed:" + slug)
+    if any(r.get("tool_version") is None for r in spawned):
+        reasons.add("tool-version-unknown:" + slug)
+
+    def grade(k):
+        if not spawned:
+            return "unobserved"
+        return "reported" if all((r.get("reported") or {}).get(k) is not None for r in spawned) else "passed"
+
+    usage = [r.get("usage") or {} for r in spawned]
+    block = {"settings": {"passed": {k: _distinct(p.get(k) for p in passed_seen)
+                                     for k in ("model", "provider", "effort", "profile")},
+                          "path": _distinct(paths),
+                          "reported": {k: _distinct(r.get(k) for r in reported_seen)
+                                       for k in ("model", "provider", "effort")},
+                          "tool_version": versions, "grade": {"model": grade("model"), "effort": grade("effort")}},
+             "facts": {"finished": len(finished), "started": sum(a["state"] == "started" for a in attempts),
+                       "begun": sum(a["state"] == "begun" for a in attempts), "spawned": len(spawned),
+                       "spawn_unknown": sum(r.get("spawned") is None for r in finished),
+                       "zero_reasoning": sum(u.get("reasoning_tokens") == 0 for u in usage),
+                       "model_usage_keys": _distinct(r.get("model_usage_keys") for r in reported_seen),
+                       "usage": usage_sums(spawned)}}
+    return block, reasons
+
+
+def run_config(manifest):
+    """The recorded configuration of a version 2 run and the reasons it differs from its request: a pure function
+    of the manifest, never stored in it. {status: recorded, critics: {slug: {settings, facts}}, reasons}; a
+    version 1 or absent manifest gives {status: unrecorded, reasons: []}."""
+    if not isinstance(manifest, dict) or manifest.get("v") != 2:
+        return {"status": "unrecorded", "reasons": []}
+    rows = {c["slug"]: c.get("requested") or {} for c in manifest.get("critics", [])}
+    seen = {slug: [] for slug in rows}
+    reasons = set()
+    for cid in sorted(manifest.get("cases") or {}):
+        case = manifest["cases"][cid]
+        calls = case.get("launches") or []
+        if any(call["unreadable"] for call in calls):
+            reasons.add("launch-receipt-unreadable")
+        last = [a["receipt"] for a in calls[-1]["attempts"] if a["receipt"]] if calls else []
+        for slug in case.get("responding_models") or {}:
+            if not any(ATTEMPT_NAME.fullmatch(r["attempt"]).group(1) == slug and r.get("spawned") is True
+                       and r.get("rc") == 0 and not isinstance(r["rc"], bool) for r in last):
+                reasons.add("launch-receipt-missing:" + slug)
+        for call in calls:
+            for a in call["attempts"]:
+                slug = ATTEMPT_NAME.fullmatch(a["attempt"]).group(1)
+                if slug in seen:
+                    seen[slug].append(a)
+                else:
+                    reasons.add("launch-unrequested:" + slug)
+    critics = {}
+    for slug in sorted(rows):
+        critics[slug], why = _critic_config(slug, rows[slug], seen[slug])
+        reasons |= why
+    return {"status": "recorded", "critics": critics, "reasons": sorted(reasons)}
 
 
 def execution_manifest(outputs, repo, fixtures, key, roster, protocol, requests=None):
@@ -1007,6 +1201,8 @@ def complete_manifest(outputs, manifest):
             seen.setdefault(s, set()).add(mdl)
         rc = _read(os.path.join(outputs, cid + ".rc")).strip()
         cases[cid] = {"responding_models": models, "anomalies": case_anomalies(outputs, cid), "rc": rc or None}
+        if manifest.get("v") == 2:
+            cases[cid]["launches"] = fold_launches(outputs, cid)
     for c in manifest.get("critics", []):
         c["responding_models"] = sorted(seen.get(c["slug"], ()))
     return dict(manifest, finished_at=_now(), cases=cases)
