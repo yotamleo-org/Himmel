@@ -5,7 +5,7 @@ import { isAllowed, operatorChatId, type Access } from "./gate";
 import { consoleReplyTarget, routeApprove, routeToConsole, staleConsoleCommand, type ConsoleReplyFn, type ConsoleRouteGate } from "./chief-route";
 import { ROUTE_GROUPS, groupChat, type RouteGroup, type Routes } from "./routes";
 import { classify } from "./router";
-import { holdsSudoCode } from "./afk-sudo-route";
+import { CODE_PLACEHOLDER, screenSudoCode, type SudoCodeScreen } from "./afk-sudo-route";
 
 export type ReplyChatMsg = { from: number; chat_id: number; text: string; ts?: number; sender_chat?: number; reply_to_message_id?: number; reply_to_bot?: boolean; reply_to_text?: string; message_id?: number; forwarded?: boolean; caption?: boolean };
 
@@ -42,10 +42,17 @@ export async function dispatchReplyChat(d: ReplyChatDeps, msg: ReplyChatMsg, gro
   if (staleConsoleCommand(msg.ts)) { await say("⚠️ stale, resend — nothing was queued."); return; }
   const route = classify(msg.text);
   if (route.kind === "approve") { await routeApprove(msg, route, d.gate, { replyChat: true }); return; }
-  if (holdsSudoCode(msg.text)) { await say("⚠️ held: a line with a code in it never goes to a chief; nothing was sent. An afk-sudo approval goes in your private chat with the bot."); return; }
+  const screen = screenSudoCode(msg.text);
+  if (screen.hold) { await say("⚠️ held: a line with a code in it never goes to a chief; nothing was sent. An afk-sudo approval goes in your private chat with the bot."); return; }
   if (msg.text.trimStart().startsWith("/")) { await say("⚠️ a command does not run in a reply group; nothing was sent. Send it in your private chat with the bot."); return; }
-  await toRepliedOrDefault(d, msg, reply);
+  await toRepliedOrDefault(d, withScreenedText(msg, screen), reply);
+  await sayRedacted(say, screen);
 }
+
+const withScreenedText = (msg: ReplyChatMsg, screen: Extract<SudoCodeScreen, { hold: false }>): ReplyChatMsg => screen.masked.length === 0 ? msg : { ...msg, text: screen.text };
+const sayRedacted = async (say: (text: string) => Promise<void>, screen: Extract<SudoCodeScreen, { hold: false }>): Promise<void> => {
+  if (screen.masked.length > 0) await say(`⚠️ held ${screen.masked.join(", ")}: it could be a code, so it went to the chief as ${CODE_PLACEHOLDER}; the rest was delivered.`);
+};
 
 async function toRepliedOrDefault(d: ReplyChatDeps, msg: ReplyChatMsg, reply: ConsoleReplyFn): Promise<void> {
   const name = msg.reply_to_message_id != null ? await consoleReplyTarget(d.root, msg.chat_id, msg.reply_to_message_id) : null;
@@ -58,10 +65,13 @@ export async function dispatchChiefInbox(d: ReplyChatDeps, msg: ReplyChatMsg): P
   const reply: ConsoleReplyFn = (chat, text, name) => d.gate.reply(chat, text, name, msg.message_id);
   const say = async (text: string) => { try { await reply(msg.chat_id, text); } catch (e) { d.log(`[chief-inbox] notice not delivered: ${e}`); } };
   if (staleConsoleCommand(msg.ts)) { await say("⚠️ stale, resend — nothing was queued."); return; }
-  if (holdsSudoCode(msg.text)) { await say("⚠️ held: a line with a code in it never goes to a chief; nothing was sent."); return; }
-  const route = classify(msg.text);
-  if (route.kind === "console" || route.kind === "consoles") { await routeToConsole(d.root, msg, route, reply); return; }
-  await toRepliedOrDefault(d, msg, reply);
+  const screen = screenSudoCode(msg.text);
+  if (screen.hold) { await say("⚠️ held: a line with a code in it never goes to a chief; nothing was sent."); return; }
+  const sent = withScreenedText(msg, screen);
+  const route = classify(sent.text);
+  if (route.kind === "console" || route.kind === "consoles") await routeToConsole(d.root, sent, route, reply);
+  else await toRepliedOrDefault(d, sent, reply);
+  await sayRedacted(say, screen);
 }
 
 export type ClipMsg = ReplyChatMsg & { update_id?: number; image_path?: string; document_path?: string; document_name?: string };

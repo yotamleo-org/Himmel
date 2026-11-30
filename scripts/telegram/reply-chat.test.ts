@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleInbound, routeInbound, replyViaOutbox, flushOutboxes, type ChatRoutes } from "./poller";
 import { rememberSent, sentRecord, pruneSentLedger, sentLedgerPath, SENT_LEDGER_MAX_RECORDS, type ConsoleRouteGate } from "./chief-route";
-import { dispatchReplyChat, replyGroupOf } from "./reply-chat";
+import { dispatchChiefInbox, dispatchReplyChat, replyGroupOf } from "./reply-chat";
 import type { Access } from "./gate";
 import type { Routes } from "./routes";
 
@@ -102,6 +102,89 @@ test("a code-shaped line in a reply chat is held, never copied to a chief", asyn
   const r = bridge();
   await deliver(r, msg("ship it on 2026-12-01 after PR 6237"));
   expect(inbox(r, OTHER)).toContain("] ship it on 2026-12-01 after PR 6237\n");
+});
+
+async function viaChiefInbox(r: string, m: ReturnType<typeof msg>) {
+  const replies: string[] = [];
+  const gate: ConsoleRouteGate = { authorize: (from, chat) => from === OP && [OP, NEEDS, GO].includes(chat), reply: (chat, text, name, replyTo) => replyViaOutbox(r, chat, text, name, replyTo) };
+  await dispatchChiefInbox({ root: r, access: () => ACCESS, routes: () => ROUTES(), gate, locked: () => false, log: () => {} }, m);
+  await flushOutboxes(r, async (_chat, text) => { replies.push(text); return 777; });
+  return { replies };
+}
+
+async function bothPaths(text: string) {
+  const a = bridge();
+  const reply = await deliver(a, msg(text));
+  const b = bridge();
+  const inboxPath = await viaChiefInbox(b, msg(text));
+  return [
+    { path: "reply-chat", inbox: inbox(a, OTHER), replies: reply.replies.join("\n") },
+    { path: "chief-inbox", inbox: inbox(b, OTHER), replies: inboxPath.replies.join("\n") },
+  ];
+}
+
+const WORK_ORDER = "Wave order for today:\n1. HIMMEL-11998 and HIMMEL-12009 first, after PR 6431 lands\n2. kill the stuck worker, PID 414524\n3. file the audit tickets per decision 1375, then HIMMEL-11941";
+
+test("a work order with ticket keys, PR numbers, a labelled PID and a decision number reaches the chief whole", async () => {
+  for (const x of await bothPaths(WORK_ORDER)) {
+    expect(x.inbox, x.path).toContain("PID 414524");
+    expect(x.inbox, x.path).toContain("HIMMEL-11998 and HIMMEL-12009 first, after PR 6431 lands");
+    expect(x.inbox, x.path).toContain("decision 1375");
+    expect(x.replies, x.path).not.toContain("held");
+  }
+});
+
+test("a label word, a hash or a ticket key right before six digits marks them as a number, not a code", async () => {
+  for (const text of ["pid 414524 is stuck", "PR 414524 is open", "see #414524", "decision 414524 stands", "HIMMEL-414524 is open"]) {
+    for (const x of await bothPaths(text)) {
+      expect(x.inbox, `${x.path}: ${text}`).toContain(`] ${text}\n`);
+      expect(x.replies, `${x.path}: ${text}`).not.toContain("held");
+    }
+  }
+});
+
+test("an unlabelled six-digit run is redacted, the rest is delivered, and the notice shows only the last two digits", async () => {
+  for (const x of await bothPaths("kill 414524 then ship it, HIMMEL-11998 is next")) {
+    expect(x.inbox, x.path).toContain("] [number held] then ship it, HIMMEL-11998 is next\n");
+    expect(x.inbox, x.path).not.toContain("414524");
+    expect(x.replies, x.path).toContain("••••24");
+    expect(x.replies, x.path).not.toContain("4145");
+    expect(x.replies, x.path).not.toContain("414524");
+  }
+});
+
+test("a nonce and code pair inside a message is redacted, never delivered", async () => {
+  for (const x of await bothPaths("tell him K7QF 123 456 now")) {
+    expect(x.inbox, x.path).toContain("] tell him [number held] now\n");
+    expect(x.inbox.split("] ").slice(1).join("] "), x.path).not.toMatch(/123|456|K7QF/);
+    expect(x.replies, x.path).toContain("••••56");
+    expect(x.replies, x.path).not.toMatch(/K7QF|123/);
+  }
+});
+
+test("a code on a line of its own in a longer message is redacted and the other lines are delivered", async () => {
+  for (const x of await bothPaths("please confirm the grant\n123456\nthanks")) {
+    expect(x.inbox, x.path).toContain("please confirm the grant ⏎ [number held] ⏎ thanks");
+    expect(x.inbox, x.path).not.toContain("123456");
+  }
+});
+
+test("a message that is only a code, a pair or several codes is held whole, and the command shapes still are", async () => {
+  for (const text of ["123456", "123 456", "K7QF 123 456", "123456 654321", "approve abcdefgh K7QF 123456", "approve abcdefg K7QF 123456", "/afk-lockdown", "/op cron-entry action=set"]) {
+    for (const x of await bothPaths(text)) {
+      expect(x.inbox, `${x.path}: ${text}`).toBe("");
+      expect(x.replies, `${x.path}: ${text}`).toContain("held");
+    }
+  }
+});
+
+test("a fullwidth or Arabic-Indic six-digit run is redacted like an ASCII one", async () => {
+  for (const text of ["kill １２３４５６ now", "kill ١٢٣٤٥٦ now"]) {
+    for (const x of await bothPaths(text)) {
+      expect(x.inbox, `${x.path}: ${text}`).toContain("] [number held] now\n");
+      expect(x.replies, `${x.path}: ${text}`).toContain("••••56");
+    }
+  }
 });
 
 test("go-grants forwards nothing: bypass-launchd reads the go from the inbound journal", async () => {

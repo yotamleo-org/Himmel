@@ -272,8 +272,26 @@ function codeReply(deps: AfkSudoDeps, prompts: AfkSudoPrompts, msg: AfkSudoMsg, 
 const isOutsidePrApprove = (text: string): boolean => classify(text).kind === "approve";
 
 const CODE_WORD = /(?<![\p{L}\p{N}_-])\d{3}[\s-]?\d{3}(?![\p{L}\p{N}_-])/u;
-export const holdsSudoCode = (text: string): boolean =>
-  parseAfkSudo(text) !== null || LOCKDOWN.test(text) || OPCMD.test(text) || MALFORMED.test(text) || CODE_WORD.test(fold(text)) || PAIR_IN_TEXT.test(fold(text));
+const PAIR_GLOBAL = new RegExp(PAIR_IN_TEXT.source, "g");
+const CODE_WORD_GLOBAL = new RegExp(CODE_WORD.source, "gu");
+const NUMBER_LABEL = /(?:(?:^|[^\p{L}\p{N}_])(?:pid|pr|decision) ?|#)$/iu;
+export const CODE_PLACEHOLDER = "[number held]";
+
+export type SudoCodeScreen = { hold: true } | { hold: false; text: string; masked: string[] };
+
+export function screenSudoCode(text: string): SudoCodeScreen {
+  if (parseAfkSudo(text) !== null || LOCKDOWN.test(text) || OPCMD.test(text) || MALFORMED.test(text)) return { hold: true };
+  const masked: string[] = [];
+  const redact = (token: string): string => {
+    masked.push(`••••${token.replace(/\D/g, "").slice(-2)}`);
+    return CODE_PLACEHOLDER;
+  };
+  const paired = fold(text).replace(PAIR_GLOBAL, redact);
+  const out = paired.replace(CODE_WORD_GLOBAL, (token, at: number, whole: string) => NUMBER_LABEL.test(whole.slice(0, at)) ? token : redact(token));
+  if (masked.length === 0) return { hold: false, text, masked };
+  if (out.split(CODE_PLACEHOLDER).join("").replace(/[\s\p{P}\p{Z}\p{S}]/gu, "") === "") return { hold: true };
+  return { hold: false, text: out, masked };
+}
 
 // The gate poller.ts calls first in handleInbound: true = consumed.
 export function makeAfkSudoGate(deps: AfkSudoDeps, prompts?: AfkSudoPrompts): (msg: AfkSudoMsg) => boolean {
