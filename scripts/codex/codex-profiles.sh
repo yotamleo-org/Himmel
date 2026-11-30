@@ -316,7 +316,7 @@ build_all() {
         if [ "$rc" = 3 ]; then cat "$WORK/$p.build.err" >&2; exit 3; fi
         if [ "$STRICT_BUILD" = 1 ]; then cat "$WORK/$p.build.err" >&2; fi
         if [ "$rc" != 0 ] && [ "$STRICT_BUILD" = 1 ]; then exit "$rc"; fi
-        [ "$rc" = 0 ] || : > "$WORK/$p.failed"
+        [ "$rc" = 0 ] || : > "$WORK/$p.failed" || die 2 "cannot record the failed build of '$p' in $WORK"
     done
 }
 
@@ -357,14 +357,13 @@ plugin_current() {
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; } # gnu-ok: BSD fallback on the same line
 
 TOML_AWK='
-    function ishdr(l,   n) { n = l; sub(/#.*$/, "", n); gsub(/[ \t\r]/, "", n); gsub(/\047/, "\"", n); return n == hdr }
-    function istable(l) { return l ~ /^[ \t]*\[\[?[ \t]*[A-Za-z0-9_-]+([ \t]*\.[ \t]*([A-Za-z0-9_-]+|"[^"]*"|\047[^\047]*\047))*[ \t]*\]\]?[ \t\r]*(#.*)?$/ }'
+    function ishdr(l,   n) { n = l; sub(/#.*$/, "", n); sub(/[ \t\r]+$/, "", n); return n == hdr }'
 
 plugin_state() {
     [ -f "$CFG" ] || return 1
     awk -v hdr="[plugins.\"$1\"]" "$TOML_AWK"'
         ishdr($0) { insec = 1; next }
-        istable($0) { insec = 0 }
+        /^[ \t]*\[/ { insec = 0 }
         insec && /^[ \t]*enabled[ \t]*=[ \t]*false[ \t\r]*(#.*)?$/ { ok = 1 }
         END { exit ok ? 0 : 1 }' "$CFG"
 }
@@ -373,14 +372,15 @@ write_disabled() {
     local sel="$1" mode rc
     mkdir -p "$(dirname "$CFG")" || die 2 "cannot create $(dirname "$CFG")"
     [ -f "$CFG" ] || : > "$CFG" || die 2 "cannot create $CFG"
-    awk -v hdr="[plugins.\"$sel\"]" "$TOML_AWK"'
+    awk -v hdr="[plugins.\"$sel\"]" -v sel="$sel" -v subp="[plugins.\"$sel\"." "$TOML_AWK"'
         ishdr($0) { insec = 1; seen = 1; print; next }
-        istable($0) { if (insec && !done) { print "enabled = false"; done = 1 } insec = 0 }
+        /^[ \t]*\[/ { if (insec && !done) { print "enabled = false"; done = 1 } insec = 0; if (index($0, sel) && index($0, subp) != 1) mention = 1 }
         insec && $0 !~ /^[ \t]*(enabled[ \t]*=[ \t]*(true|false))?[ \t\r]*(#.*)?$/ { odd = 1 }
         insec && /^[ \t]*enabled[ \t]*=/ { if (!done) { print "enabled = false"; done = 1 } next }
         { print }
-        END { if (insec && !done) print "enabled = false"; if (!seen) { if (NR > 0) print ""; print hdr; print "enabled = false" } if (odd) exit 3 }' "$CFG" > "$WORK/config.new"; rc=$?
+        END { if (insec && !done) print "enabled = false"; if (!seen) { if (NR > 0) print ""; print hdr; print "enabled = false" } if (odd) exit 3; if (mention) exit 4 }' "$CFG" > "$WORK/config.new"; rc=$?
     [ "$rc" != 3 ] || die 2 "the [plugins.\"$sel\"] table in $CFG holds more than enabled, which this script does not edit; $CFG is as it was, so set enabled = false there by hand"
+    [ "$rc" != 4 ] || die 2 "$CFG names $sel in a table header other than [plugins.\"$sel\"], which this script does not edit; $CFG is as it was, so set enabled = false there by hand"
     [ "$rc" = 0 ] || die 2 "cannot edit $CFG"
     if [ -L "$CFG" ]; then
         cat "$WORK/config.new" > "$CFG" || die 2 "cannot write $CFG"

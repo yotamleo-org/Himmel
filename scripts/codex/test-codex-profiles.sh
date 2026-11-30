@@ -330,15 +330,29 @@ expect_eq "A10 a CRLF skill with a quoted hooks key applies" "$rc" 0
 expect_eq "A10 its hooks block is removed, blank and comment lines inside it too" "$(grep -c -E 'hooks|Stop|- x|comment' "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design/skills/crlf/SKILL.md")" 0
 expect_eq "A10 its name line is kept" "$(grep -c '^name: crlf' "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design/skills/crlf/SKILL.md")" 1
 
+SQ="'"
+for header in "  [plugins.$SQ$SEL_D$SQ] # mine" "[plugins.$SQ$SEL_D$SQ]" "[\"plugins\".\"$SEL_D\"]" "  [plugins.\"$SEL_D\"]"; do
+    fresh
+    bash "$GEN" --apply --profile design >/dev/null 2>&1
+    printf '%s\nenabled = true\n' "$header" > "$CODEX_HOME/config.toml"
+    cp "$CODEX_HOME/config.toml" "$T/config.tricky"
+    bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+    expect_eq "A10 the header $header left enabled exits 1" "$rc" 1
+    out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
+    expect_eq "A10 apply does not add a second table beside the header $header: rc 2" "$rc" 2
+    expect_ok "A10 the refusal names the table header" grep -q 'table header other than' <<<"$out"
+    expect_ok "A10 and config.toml is left as it was" cmp -s "$CODEX_HOME/config.toml" "$T/config.tricky"
+done
+
 fresh
 bash "$GEN" --apply --profile design >/dev/null 2>&1
-printf "  [plugins.\047%s\047] # mine\n  enabled = true\n" "$SEL_D" > "$CODEX_HOME/config.toml"
+printf '[plugins."%s"]\nenabled = true\n["other"]\nenabled = false\n' "$SEL_D" > "$CODEX_HOME/config.toml"
 bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
-expect_eq "A10 an indented single-quoted header left enabled exits 1" "$rc" 1
-bash "$GEN" --apply --profile design >/dev/null 2>&1
-expect_eq "A10 apply edits that table in place instead of appending a second one" "$(grep -c 'plugins' "$CODEX_HOME/config.toml")" 1
-bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
-expect_eq "A10 and the plugin then reads as disabled" "$rc" 0
+expect_eq "A10 a following quoted-key table's enabled = false is not the plugin's" "$rc" 1
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 apply sets the plugin's own table before it" "$rc" 0
+expect_eq "A10 and leaves the other table alone" "$(awk '$0 == "[\"other\"]" { f = 1; next } f' "$CODEX_HOME/config.toml")" "enabled = false"
+expect_eq "A10 and the plugin table now reads disabled" "$(section_of "$CODEX_HOME/config.toml" "$SEL_D" | head -n 1)" "enabled = false"
 
 for body in 'args = [\n  ["x"],\n]\n' 'version = "1"\nenabled = true\n'; do
     fresh
