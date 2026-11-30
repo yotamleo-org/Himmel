@@ -138,19 +138,19 @@ fi
 if [ -n "$_TIMEOUT_BIN" ]; then
     build_case "himmel"
     rm -f "$BUN_LOG" "$BUN_ARGS"
+    delay4=15
+    _t0=$(date +%s)
     printf '%s' "$CASE_PAYLOAD" | "$_TIMEOUT_BIN" 60 env PATH="$STUB_DIR:$PATH" \
         TMPDIR="$ROOT_TMP" HIMMEL_STOP_QUEUE_OFF=1 \
-        TELEGRAM_SESSION_END_TEST_DELAY=10 \
+        TELEGRAM_SESSION_END_TEST_DELAY=$delay4 \
         bash "$HOOK" >/dev/null 2>&1; rc4=$?
-    # Settle: an un-delayed child relays within this window, so sampling it
-    # immediately would read "not yet" for the wrong reason.
-    sleep 2
+    _elapsed=$(( $(date +%s) - _t0 ))
     child_early=no; [ -f "$BUN_LOG" ] && child_early=yes
     w=0; while [ ! -f "$BUN_LOG" ] && [ "$w" -lt 600 ]; do sleep 0.1; w=$((w + 1)); done
-    if [ "$rc4" = 0 ] && [ "$child_early" = no ] && [ -f "$BUN_LOG" ]; then
+    if [ "$rc4" = 0 ] && [ "$_elapsed" -lt "$delay4" ] && [ "$child_early" = no ] && [ -f "$BUN_LOG" ]; then
         pass "slow child body: parent returns before the child relays AND child relays async after the delay"
     else
-        fail "slow child body: rc=$rc4 bun-before-delay=$child_early bun-after=$([ -f "$BUN_LOG" ] && echo yes || echo no)"
+        fail "slow child body: rc=$rc4 elapsed=${_elapsed}s (delay ${delay4}s) bun-before-delay=$child_early bun-after=$([ -f "$BUN_LOG" ] && echo yes || echo no)"
     fi
 else
     echo "SKIP slow-child-fast-parent (no GNU coreutils timeout on this runner)"
