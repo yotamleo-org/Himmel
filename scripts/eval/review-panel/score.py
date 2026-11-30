@@ -887,9 +887,9 @@ def read_manifest(outputs):
     if not all(isinstance(c, dict) for c in m.get("critics", [])):
         raise ValueError("%s has a malformed critics entry" % path)
     if m["v"] == 2:
-        if not all(isinstance(c.get("slug"), str) and isinstance(c.get("requested") or {}, dict) for c in m["critics"]):
+        if not all(isinstance(c.get("slug"), str) and isinstance(c.get("requested", {}), dict) for c in m["critics"]):
             raise ValueError("%s has a malformed critics entry" % path)
-        if not all(isinstance(c, dict) and _launches_ok(c.get("launches") or []) for c in m["cases"].values()):
+        if not all(isinstance(c, dict) and _launches_ok(c.get("launches", [])) for c in m["cases"].values()):
             raise ValueError("%s has a malformed launches block" % path)
     for sect in ("inputs", "cases"):
         bad = [c for c in m[sect] if not MANIFEST_CASE.match(str(c))]
@@ -994,17 +994,20 @@ def _launches_ok(calls):
     if not isinstance(calls, list):
         return False
     for call in calls:
-        if not isinstance(call, dict) or not isinstance(call.get("unreadable"), list) \
-                or not isinstance(call.get("attempts"), list):
+        if not isinstance(call, dict) or type(call.get("call")) is not int \
+                or not isinstance(call.get("unreadable"), list) or not isinstance(call.get("attempts"), list):
+            return False
+        if not all(isinstance(u, dict) and isinstance(u.get("name"), str) for u in call["unreadable"]):
             return False
         for a in call["attempts"]:
             name = a.get("attempt") if isinstance(a, dict) else None
             named = ATTEMPT_NAME.fullmatch(name) if isinstance(name, str) else None
-            if not named or any(k not in a for k in ("state", "begin", "launch", "receipt")) \
-                    or (a["state"] == "finished") != (a["receipt"] is not None):
+            if not named or any(k not in a for k in ("state", "begin", "launch", "receipt")):
                 return False
             if any(a[k] is not None and not _launch_ok(a[k], k, named.group(1), name)
                    for k in ("begin", "launch", "receipt")):
+                return False
+            if a["state"] != ("finished" if a["receipt"] else "started" if a["launch"] else "begun"):
                 return False
     return True
 
