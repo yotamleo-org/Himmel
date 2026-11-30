@@ -289,7 +289,7 @@ function checkNoDuplicates(errors, ids, message) {
 // profile and of the chief; every other profile keeps the full tool set.
 function validateToolTrim(errors, name, spec) {
   if (spec.denyTools === undefined && spec.disableWorkflows === undefined) return;
-  if (name !== 'bare' && name !== 'chief' && !WORKER_SESSION_PROFILES.has(name)) {
+  if (name !== 'bare' && name !== 'chief' && name !== 'signer' && !WORKER_SESSION_PROFILES.has(name)) {
     if (spec.denyTools !== undefined) errors.push(`profile "${name}" denyTools is restricted to worker-shaped profiles and chief`);
     if (spec.disableWorkflows !== undefined) errors.push(`profile "${name}" disableWorkflows is restricted to worker-shaped profiles and chief`);
   }
