@@ -424,6 +424,8 @@ rem="$tmp/remote.git"; rem_old="$tmp/remote-old.git"; rem_none="$tmp/remote-none
 git init -q --bare "$rem" && git init -q --bare "$rem_old" && git init -q --bare "$rem_none" || { echo "FAIL: section 11 bare remotes"; exit 1; }
 git -C "$prim" push -q "$rem" "$NB" || { echo "FAIL: section 11 push"; exit 1; }
 git -C "$prim" push -q "$rem_old" "$nb_prev:refs/heads/$NB" || { echo "FAIL: section 11 old push"; exit 1; }
+rem_suffix="$tmp/remote-suffix.git"
+git init -q --bare "$rem_suffix" && git -C "$prim" push -q "$rem_suffix" "$nb_tip:refs/heads/zz/refs/heads/$NB" || { echo "FAIL: section 11 suffix push"; exit 1; }
 BRANCH=$NB
 nbrun() { run GRANT_ROUND_REMOTE="$rem" "$@"; }
 reset_state 3
@@ -463,6 +465,8 @@ rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_old" 2>&1) || rc=$?
 check "11 branch form: a pushed tip that is not the head refuses" "$rc" 15
 rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_none" 2>&1) || rc=$?
 check "11 branch form: a branch that is not pushed refuses" "$rc" 15
+rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_suffix" 2>&1) || rc=$?
+check "11 branch form: another ref that only ends in the branch's ref name refuses" "$rc" 15
 wvb qbtip "$nb_prev" operator
 GR_ARGS=(--branch "$NB" "$nb_prev" qbtip)
 rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_old" 2>&1) || rc=$?
@@ -491,7 +495,7 @@ contains "11 branch form: the qid is recorded where review-round scans" "$(cat "
 check "11 branch form: the .head seed is untouched" "$(cat "$state/$BRANCH.head")" "$SHA_B"
 check "11 branch form: the old counter is backed up" "$(ls "$state"/feat/nopr.round.bak-* 2>/dev/null | wc -l | tr -d ' ')" 1
 check "11 branch form: one audit line" "$(wc -l < "$state/grant-round.audit" | tr -d ' ')" 1
-contains "11 branch form: the audit names the branch and head" "$(cat "$state/grant-round.audit")" "branch=$NB head=$nb_tip"
+contains "11 branch form: the audit names the branch and head" "$(cat "$state/grant-round.audit")" "pr=none branch=$NB head=$nb_tip"
 contains "11 branch form: the audit names the record" "$(cat "$state/grant-round.audit")" "qbok/operator"
 printf '3\n' > "$state/$BRANCH.round"
 rc=0; out=$(nbrun 2>&1) || rc=$?

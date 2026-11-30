@@ -130,7 +130,7 @@ pr_json() { (cd "$PRIMARY" && "$GH" pr view "$PR" ${VREPO:+--repo "$VREPO"} --js
 tip_ok() {
     local_tip="$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")"
     [ "$local_tip" = "$HEAD_SHA" ] || return 1
-    pushed_tip="$(git -C "$PRIMARY" ls-remote --heads "$REMOTE" "refs/heads/$branch" | awk '{print $1}')"
+    pushed_tip="$(git -C "$PRIMARY" ls-remote --heads "$REMOTE" "refs/heads/$branch" | awk -v ref="refs/heads/$branch" '$2 == ref {print $1}')"
     [ "$pushed_tip" = "$HEAD_SHA" ]
 }
 if [ "$BRANCH_FORM" = 1 ]; then
@@ -199,7 +199,7 @@ EOF_SNAP
     [ "${word#* }" = "$HEAD_SHA" ] || continue
     go_verdict_mac_ok_text "$snap" "$SCOPE" "$QID" "$name" || continue
     if [ "$BRANCH_FORM" = 1 ]; then
-        [ "$l10" = "branch: $branch" ] || continue
+        [ "$l10" = "branch: $branch" ] && [ "${word%% *}" = GO ] || continue
     else
         [ "$l10" = "pr: $PR" ] || continue
         # an adopted repo's record carries a repo: line before the branch: line
