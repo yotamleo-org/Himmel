@@ -180,10 +180,12 @@ RECORDED_OVERRIDES = ("CRITIC_TIMEOUT_SECS", "CRITIC_PANEL_TOTAL_TIMEOUT_SECS", 
 FLEET_GATE_REFUSAL = re.compile(r"api bank gate said SKIPPED-FLEET(?![A-Za-z0-9_-])")
 MANIFEST_CASE = re.compile(r"^(case|real|delta)-[A-Za-z0-9._-]+$")  # a case id is a file stem inside the outputs dir
 UNRECORDABLE_SETTING = re.compile(r"^(CRITIC_[A-Z0-9_]+|CR_TRIVIALITY_[A-Z0-9_]+"
-                                  r"|HIMMEL_CRITIC_[A-Z0-9_]+|CR_CLAUDE_CRITIC_(EFFORT|MAX_USD)|CFP_CLAUDE_API_LAUNCHER"
+                                  r"|HIMMEL_CRITIC_[A-Z0-9_]+|CR_CLAUDE_CRITIC_(EFFORT|MAX_USD)|CR_CRITIC_PROFILE"
+                                  r"|CFP_CLAUDE_API_LAUNCHER"
                                   r"|HIMMEL_API_(CALL_TIMEOUT_S|FALLBACK|KEY_ID|CACHE_TTL|CLAUDE_BIN))$")
 API_ACCOUNT_NAME = re.compile(r"([ABCD]|auto)")
-RUN_SH_OWNED = ("CRITIC_PANEL_TIERS", "CR_TRIVIALITY_OVERRIDE", "CRITIC_FIRST_PASS", "CRITIC_INVOKE")
+RUN_SH_OWNED = ("CRITIC_PANEL_TIERS", "CR_TRIVIALITY_OVERRIDE", "CRITIC_FIRST_PASS", "CRITIC_INVOKE",
+                "CRITIC_LAUNCH_RECEIPTS")
 ANOMALY = re.compile(r"unbound variable|command not found|Traceback \(most recent call last\)|syntax error")
 
 
@@ -877,8 +879,8 @@ def read_manifest(outputs):
             m = json.load(fh)
     except (OSError, ValueError):
         raise ValueError("%s is unreadable" % path)
-    if not isinstance(m, dict) or m.get("v") != 1:
-        raise ValueError("%s is not a v1 run manifest" % path)
+    if not isinstance(m, dict) or isinstance(m.get("v"), bool) or m.get("v") not in (1, 2):
+        raise ValueError("%s is not a v1 or v2 run manifest" % path)
     for k, kind in (("protocol", dict), ("provenance", dict), ("cases", dict), ("inputs", dict), ("critics", list)):
         if not isinstance(m.get(k), kind):
             raise ValueError("%s has a missing or malformed %s" % (path, k))
@@ -935,10 +937,12 @@ def _file_sha(path):
         return _sha(fh.read())
 
 
-def execution_manifest(outputs, repo, fixtures, key, roster, protocol):
-    """The v1 run manifest of a sweep about to start: the code under test, corpus, requested and effective roster,
-    per-critic configuration, protocol and per-case input digests. roster is the requested slug list; the effective
-    rows are critics.run.json's. finished_at, the per-case receipts and anomalies are filled by complete_manifest."""
+def execution_manifest(outputs, repo, fixtures, key, roster, protocol, requests=None):
+    """The v2 run manifest of a sweep about to start: the code under test, corpus, requested and effective roster,
+    per-critic request, protocol and per-case input digests. roster is the requested slug list; the effective
+    rows are critics.run.json's. requests is run.sh's pre-flight record, {slug: {handed_provider, provider, path}};
+    a critic it does not name has those three as None. finished_at, the per-case receipts and anomalies are filled
+    by complete_manifest."""
     rows = run_roster_rows(outputs, protocol.get("tiers"))
     with open(key, encoding="utf-8") as fh:
         cases = json.load(fh)["cases"]
@@ -951,11 +955,14 @@ def execution_manifest(outputs, repo, fixtures, key, roster, protocol):
         h.update(cid.encode() + b"\0" + json.dumps(inputs[cid], sort_keys=True).encode() + b"\0")
     h.update(_sha(open(key, "rb").read()).encode())
     runner = tree_blob(repo, "HEAD", REL + "/run.sh")
-    critics = [{"slug": r["slug"], "provider": r.get("provider"), "requested_model": r.get("model"),
-                "resolved_model": r.get("model"), "requested_effort": r.get("effort"),
-                "resolved_effort": r.get("effort"), "responding_models": [], "cli_version": None}
+    asked = requests or {}
+    critics = [{"slug": r["slug"], "tier": r.get("tier"), "responding_models": [],
+                "requested": {"model": r.get("model"), "effort": r.get("effort"),
+                              "provider": asked.get(r["slug"], {}).get("provider"),
+                              "handed_provider": asked.get(r["slug"], {}).get("handed_provider"),
+                              "path": asked.get(r["slug"], {}).get("path")}}
                for r in (rows or [])]
-    return {"v": 1, "execution_id": uuid.uuid4().hex, "started_at": _now(), "finished_at": None,
+    return {"v": 2,"execution_id": uuid.uuid4().hex, "started_at": _now(), "finished_at": None,
             "code_under_test_sha": _git(repo, "rev-parse", "HEAD").decode().strip(),
             "cbs_hash": cbs_hash(repo, "HEAD"), "corpus_sha256": h.hexdigest(),
             "requested_roster": sorted(roster) if roster else None,
@@ -1144,7 +1151,7 @@ STAMP = "swept.json"
 
 
 def stamp(repo, outputs, fixtures, key, panel=None, tiers=ROSTER_TIER, only="", recheck=False, critics=None,
-          model=None):
+          model=None, requests=None):
     """Write <outputs>/swept.json: the hashes of the tree run.sh sweeps (HEAD). `clean` is false when the
     working tree differs from HEAD on any gate input (a CBS path, critics.json, or any file of this eval but
     results.jsonl, which export-row writes between sweeps), or the sweep reads other fixtures or another key, runs
@@ -1190,7 +1197,8 @@ def stamp(repo, outputs, fixtures, key, panel=None, tiers=ROSTER_TIER, only="", 
     else:
         manifest = execution_manifest(outputs, repo, fixtures, key, [c for c in (critics or "").split(",") if c],
                                       {"tiers": tiers, "only": only or None, "model_label": model or None,
-                                       "panel": "tree" if panel is None or same(panel, PANEL_REL) else "other"})
+                                       "panel": "tree" if panel is None or same(panel, PANEL_REL) else "other"},
+                                      requests)
     if manifest is not None:
         with open(os.path.join(outputs, MANIFEST), "w", encoding="utf-8") as fh:
             json.dump(manifest, fh, sort_keys=True, indent=1)
@@ -1683,6 +1691,8 @@ def main(argv=None):
     pst.add_argument("--recheck", action="store_true")
     pst.add_argument("--critics", default="", help="the requested roster, recorded in the run manifest")
     pst.add_argument("--model", default=None, help="the critic model label; refused unless the roster runs it")
+    pst.add_argument("--requests", default=None, type=json.loads,
+                     help="run.sh's pre-flight record as JSON: {slug: {handed_provider, provider, path}}")
     pe = sub.add_parser("export-row")
     pe.add_argument("outputs")
     pe.add_argument("--results", default=os.path.join(HERE, "results.jsonl"))
@@ -1842,7 +1852,8 @@ def tree_main(a):
     elif a.cmd == "confighash":
         print(confighash(repo, a.rev))
     elif a.cmd == "stamp":
-        rec = stamp(repo, a.outputs, a.fixtures, a.key, a.panel, a.tiers, a.only, a.recheck, a.critics, a.model)
+        rec = stamp(repo, a.outputs, a.fixtures, a.key, a.panel, a.tiers, a.only, a.recheck, a.critics, a.model,
+                    a.requests)
         if not rec["clean"]:
             print("score.py stamp: the working tree differs from HEAD on a gate input, or the sweep reads other "
                   "fixtures, panel or tiers, or a subset: export-row will refuse this sweep", file=sys.stderr)

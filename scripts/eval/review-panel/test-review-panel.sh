@@ -448,8 +448,28 @@ printf '%s %s\n' "${CR_TRIVIALITY_OVERRIDE:-}" "${CRITIC_KNOWN_FINDINGS:-}" > "$
 printf '%s\n' "${CRITICS_JSON:-}" > "$STUB_LOG_DIR/critics_json"
 printf '%s|%s\n' "${CRITIC_FIRST_PASS-unset}" "${CRITIC_INVOKE-unset}" > "$STUB_LOG_DIR/seams"
 printf '%s\n' "${CRITIC_PARALLEL-unset}" > "$STUB_LOG_DIR/parallel"
+printf '%s\n' "${CRITIC_LAUNCH_RECEIPTS-unset}" > "$STUB_LOG_DIR/receipts"
+echo call >> "$STUB_LOG_DIR/calls"
 printf '# Critic Panel Review (1/1 critics responded)\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n'
 EOF
+stub_launcher() {
+  cat > "$1/critic-first-pass.sh" <<'EOF'
+#!/usr/bin/env bash
+slug=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --slug) slug="$2"; shift 2 ;;
+    --model|--provider) shift 2 ;;
+    *) shift ;;
+  esac
+done
+python3 -c 'import json,sys
+row=[r for r in json.load(open(sys.argv[1]))["panel"] if r["slug"]==sys.argv[2]][0]
+print(json.dumps({"path": "hermes", "provider": row.get("route_provider") or row.get("provider"),
+                  "profile": "default", "effort": row.get("effort")}))' "$CRITICS_JSON" "$slug"
+EOF
+}
+stub_launcher "$TMP"
 mkdir -p "$TMP/stublog"
 STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch" \
   CRITIC_FIRST_PASS="$TMP/no-such-first-pass" CRITIC_INVOKE="$TMP/no-such-invoke" CRITIC_TIMEOUT_SECS=99 \
@@ -481,7 +501,7 @@ codexrow() { python3 -c 'import json,sys; print([r for r in json.load(open(sys.a
 eq "run: --critics codex hands the panel a roster of codex only" "$(slugs "$cj")" "codex"
 rowkeys() { python3 -c 'import json,sys; print([(r["slug"], r.get("model"), r.get("provider"), r.get("tier")) for r in json.load(open(sys.argv[1]))["panel"] if r["slug"]=="codex"])' "$1" 2>&1; }
 eq "run: the roster row is the swept tree's critics.json row" "$(rowkeys "$cj")" "$(rowkeys "$HERE/../../cr/critics.json")"
-python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"].append({"slug":"claude","model":"claude-opus-5-5","provider":"claude-api","route_provider":"claude-api","tier":"paid","mode":"advisory"}); json.dump(reg, open(sys.argv[2], "w"))' \
+python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"].append({"slug":"claude","model":"claude-opus-5-5","provider":"claude-api","route_provider":"claude-api","tier":"paid","mode":"advisory","effort":"medium"}); json.dump(reg, open(sys.argv[2], "w"))' \
   "$HERE/../../cr/critics.json" "$TMP/base-claude.json"
 # A sweep that would reach a claude-api critic with no opt-in refuses before any case.
 : > "$TMP/stublog/tiers"
@@ -490,7 +510,7 @@ CRITICS_BASE_JSON="$TMP/base-claude.json" STUB_LOG_DIR="$TMP/stublog" REVIEW_PAN
 eq "run: a default sweep (claude-api in the tier) refuses" "$rc" "2"
 has "run: the refusal names the claude critic and the flag" "$(cat "$TMP/run-nopt.txt")" "--allow-claude-api"
 eq "run: no panel call on a refused claude sweep" "$(cat "$TMP/stublog/tiers")" ""
-python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"].append({"slug":"claude","model":"claude-opus-5-5","provider":"api","route_provider":"api","tier":"paid"}); json.dump(reg, open(sys.argv[2], "w"))' \
+python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"].append({"slug":"claude","model":"claude-opus-5-5","provider":"api","route_provider":"api","tier":"paid","effort":"medium"}); json.dump(reg, open(sys.argv[2], "w"))' \
   "$HERE/../../cr/critics.json" "$TMP/base-claude-alias.json"
 CRITICS_BASE_JSON="$TMP/base-claude-alias.json" STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch" \
   bash "$RUN" --out "$TMP/run-nopt-alias" --fixtures "$FIX" --key "$KEY" --no-ledger >"$TMP/run-nopt-alias.txt" 2>&1; rc=$?
@@ -559,6 +579,120 @@ STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/stub-panel.sh" REVIEW_PANEL_S
   bash "$RUN" --out "$TMP/run4" --fixtures "$FIX" --key "$KEY" --no-ledger --critics codex --only "case-01,case-99" >/dev/null 2>&1; rc=$?
 eq "run: an --only id the key lacks refuses the sweep" "$rc" "2"
 eq "run: no panel call for a mixed valid/unknown --only" "$(cat "$TMP/stublog/tiers")" ""
+CODEX_EFFORT="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["panel"][0]["effort"])' "$OM/critics.run.json")"
+CODEX_PROVIDER="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["panel"][0]["route_provider"])' "$OM/critics.run.json")"
+creq() { python3 -c 'import json,sys
+v=[c for c in json.load(open(sys.argv[1] + "/run-manifest.json"))["critics"] if c["slug"] == sys.argv[2]][0]
+for k in sys.argv[3:]: v=v[k]
+print(json.dumps(v, sort_keys=True))' "$@" 2>&1; }
+pdir() { mkdir -p "$TMP/$1"; cp "$TMP/stub-panel.sh" "$TMP/$1/stub-panel.sh"; }
+fixed_launcher() {
+  pdir "$1"; printf '%s\n' "$2" > "$TMP/$1/answer"; printf '%s\n' "${3:-0}" > "$TMP/$1/rc"
+  cat > "$TMP/$1/critic-first-pass.sh" <<'EOF'
+#!/usr/bin/env bash
+d="$(dirname "$0")"
+cat "$d/answer"
+exit "$(cat "$d/rc")"
+EOF
+}
+prun() {
+  local d="$1" o="$2"; shift 2
+  : > "$TMP/stublog/tiers"
+  STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/$d/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch" \
+    bash "$RUN" --out "$TMP/$o" --fixtures "$FIX" --key "$KEY" --no-ledger --only case-01 "$@" >"$TMP/$o.txt" 2>&1
+}
+called() { if [ -s "$TMP/stublog/tiers" ]; then echo called; else echo never; fi; }
+regmod() { python3 -c 'import json,sys
+reg=json.load(open(sys.argv[1]))
+for r in reg["panel"]:
+    if r["slug"] == "codex": exec(sys.argv[3])
+json.dump(reg, open(sys.argv[2], "w"))' "$HERE/../../cr/critics.json" "$TMP/$1" "$2"; }
+eq "request: critics.run.json has no top-level claude_floor key, with a base registry that holds one" \
+  "$(python3 -c 'import json,sys; print("claude_floor" in json.load(open(sys.argv[1])), "claude_floor" in json.load(open(sys.argv[2])))' "$HERE/../../cr/critics.json" "$TMP/run1/critics.run.json" 2>&1)" "True False"
+eq "request: the manifest is version 2 and each critic has requested model, provider, handed_provider, effort and a null path" \
+  "$(mget "$TMP/run1" v):$(creq "$TMP/run1" codex requested)" \
+  "2:{\"effort\": \"$CODEX_EFFORT\", \"handed_provider\": \"$CODEX_PROVIDER\", \"model\": \"$CODEX_MODEL\", \"path\": null, \"provider\": \"$CODEX_PROVIDER\"}"
+eq "request: a version 2 critic row holds tier from the run roster and none of provider, requested_model, requested_effort, resolved_model, resolved_effort, cli_version" \
+  "$(python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["critics"][0]; print(sorted(c), c.get("tier"))' "$TMP/run1/run-manifest.json" 2>&1)" \
+  "['requested', 'responding_models', 'slug', 'tier'] paid"
+pdir nolaunch; prun nolaunch rq-nolaunch --critics codex; rc=$?
+eq "request: a stand-in panel with no critic-first-pass.sh beside it exits 2 naming the path looked for and the stub panel is never called" \
+  "$rc:$(grep -c -F "$TMP/nolaunch/critic-first-pass.sh" "$TMP/rq-nolaunch.txt"):$(called)" "2:1:never"
+fixed_launcher beside "{\"path\":\"hermes\",\"provider\":\"zz-provider\",\"profile\":\"default\",\"effort\":\"$CODEX_EFFORT\"}"
+CRITIC_FIRST_PASS="$TMP/no-such-first-pass" prun beside rq-beside --critics codex; rc=$?
+eq "request: the pre-flight asks the launcher beside the panel, not the runner's own" "$rc:$(creq "$TMP/rq-beside" codex requested provider)" '0:"zz-provider"'
+regmod base-listing.json 'r["provider"]="zz-listing"'
+CRITICS_BASE_JSON="$TMP/base-listing.json" prun . rq-listing --critics codex; rc=$?
+eq "request: for a roster row whose provider and route_provider differ, handed_provider is the route_provider and the --check listing's value appears nowhere in the manifest" \
+  "$rc:$(creq "$TMP/rq-listing" codex requested handed_provider):$(grep -c zz-listing "$TMP/rq-listing/run-manifest.json")" "0:\"$CODEX_PROVIDER\":0"
+regmod base-noroute.json 'r.pop("route_provider"); r["provider"]="zz-own"'
+CRITICS_BASE_JSON="$TMP/base-noroute.json" prun . rq-noroute --critics codex; rc=$?
+eq "request: for a row with no route_provider, handed_provider is empty and requested.provider is the row's provider" \
+  "$rc:$(creq "$TMP/rq-noroute" codex requested handed_provider):$(creq "$TMP/rq-noroute" codex requested provider)" '0:"":"zz-own"'
+pdir realcfp; printf '#!/usr/bin/env bash\nexec bash "%s" "$@"\n' "$HERE/../../cr/critic-first-pass.sh" > "$TMP/realcfp/critic-first-pass.sh"
+python3 -c 'import json,sys; reg=json.load(open(sys.argv[1])); reg["panel"].append({"slug":"claude","model":"claude-opus-5-5","provider":"claude-api","route_provider":"claude-api","tier":"paid","mode":"advisory","effort":"minimal"}); json.dump(reg, open(sys.argv[2], "w"))' \
+  "$HERE/../../cr/critics.json" "$TMP/base-claude-minimal.json"
+CRITICS_BASE_JSON="$TMP/base-claude-minimal.json" prun realcfp rq-coerce --allow-claude-api --critics claude; rc=$?
+eq "request: the pre-flight refuses, before the stub panel is called, a Claude row whose level the launcher would coerce" \
+  "$rc:$(grep -c -E 'claude.*minimal.*medium' "$TMP/rq-coerce.txt"):$(called)" "2:1:never"
+fixed_launcher ex5 '' 5; prun ex5 rq-ex5 --critics codex; rc=$?
+eq "request: a roster row the launcher answers with exit 5 is refused with exit 2 naming the slug and the exit code, and the stub panel is never called" \
+  "$rc:$(grep -c -E 'codex.*exit 5' "$TMP/rq-ex5.txt"):$(called)" "2:1:never"
+fixed_launcher notjson 'not json'; prun notjson rq-notjson --critics codex; rc=$?
+eq "request: a launcher that exits 0 with an answer that is not JSON is refused with exit 2 naming the slug, and the stub panel is never called" \
+  "$rc:$(grep -c 'answer for critic codex' "$TMP/rq-notjson.txt"):$(called)" "2:1:never"
+fixed_launcher nopath "{\"provider\":\"$CODEX_PROVIDER\",\"profile\":\"default\",\"effort\":\"$CODEX_EFFORT\"}"
+prun nopath rq-nopath --critics codex; rc=$?
+eq "request: a launcher whose answer holds the row's effort and no path is refused with exit 2 naming the slug, and the stub panel is never called" \
+  "$rc:$(grep -c 'answer for critic codex' "$TMP/rq-nopath.txt"):$(called)" "2:1:never"
+fixed_launcher nullprof "{\"path\":\"claude-cli\",\"provider\":\"$CODEX_PROVIDER\",\"profile\":null,\"effort\":\"$CODEX_EFFORT\"}"
+prun nullprof rq-nullprof --critics codex; rc=$?
+fixed_launcher emptyprof "{\"path\":\"hermes\",\"provider\":\"$CODEX_PROVIDER\",\"profile\":\"\",\"effort\":\"$CODEX_EFFORT\"}"
+prun emptyprof rq-emptyprof --critics codex; rc2=$?
+eq "request: an answer whose profile is null is accepted, and one whose profile is an empty string is refused before the stub panel is called" \
+  "$rc:$rc2:$(called)" "0:2:never"
+prun . rq-pathbad --critics codex --path codex=claude-cli; rc=$?
+eq "request: --path codex=claude-cli exits 2 naming both paths and the stub panel is never called" \
+  "$rc:$(grep -c -E 'claude-cli.*hermes' "$TMP/rq-pathbad.txt"):$(called)" "2:1:never"
+prun . rq-pathslug --critics codex --path zz-slug=hermes; rc=$?
+eq "request: --path for a slug outside the roster exits 2 and the stub panel is never called" \
+  "$rc:$(grep -c 'zz-slug' "$TMP/rq-pathslug.txt"):$(called)" "2:1:never"
+prun . rq-pathpaired --critics codex --path codex=hermes --paired HEAD; rc=$?
+eq "request: --path with --paired exits 2 with a message naming both flags and the stub panel is never called" \
+  "$rc:$(grep -c -E -- '--path.*--paired' "$TMP/rq-pathpaired.txt"):$(called)" "2:1:never"
+regmod base-noeffort.json 'r.pop("effort")'
+CRITICS_BASE_JSON="$TMP/base-noeffort.json" prun . rq-noeffort --critics codex; rc=$?
+eq "request: a roster row with no effort is refused with exit 2 naming the slug and the stub panel is never called" \
+  "$rc:$(grep -c 'critic codex has no effort' "$TMP/rq-noeffort.txt"):$(called)" "2:1:never"
+mkdir -p "$TMP/four/fixtures"
+FOUR="$(python3 -c 'import json,sys
+k=json.load(open(sys.argv[1])); pairs={}
+for c, v in k["cases"].items(): pairs.setdefault(v["pair"], []).append(c)
+cls=lambda p: {d["class"] for c in pairs[p] for d in k["cases"][c].get("defects", [])}
+half=lambda p, h: k["cases"][pairs[p][0]]["split"] == h
+a, b = [(a, b) for a in sorted(pairs) for b in sorted(pairs) if half(a, "open") and half(b, "sealed") and len(cls(a) | cls(b)) == 1][0]
+ids=sorted(pairs[a] + pairs[b]); k["cases"]={c: k["cases"][c] for c in ids}
+json.dump(k, open(sys.argv[2], "w")); print(" ".join(ids))' "$KEY" "$TMP/four/seeds.json")"
+for c in $FOUR; do cp "$FIX/$c.patch" "$TMP/four/fixtures/"; done
+F1="${FOUR%% *}"; rm -f "$TMP/stublog/calls"
+STUB_LOG_DIR="$TMP/stublog" REVIEW_PANEL_CMD="$TMP/stub-panel.sh" REVIEW_PANEL_SCRATCH="$TMP/scratch" \
+  bash "$RUN" --out "$TMP/rq-four" --fixtures "$TMP/four/fixtures" --key "$TMP/four/seeds.json" --no-ledger --critics codex --only "$F1" >/dev/null 2>&1; rc=$?
+eq "request: a four-file set swept with --critics codex and --only one case calls the stub panel once, leaves that case's .launches/1 and no other .launches directory, and its critics.run.json holds the codex row alone" \
+  "$rc:$(echo "$FOUR" | wc -w | tr -d ' '):$(wc -l < "$TMP/stublog/calls" | tr -d ' '):$(find "$TMP/rq-four" -name '*.launches' | sed 's|.*/||' | tr '\n' ' '):$(find "$TMP/rq-four/$F1.launches" ! -path "$TMP/rq-four/$F1.launches" | sed 's|.*/||' | tr '\n' ' '):$(slugs "$TMP/rq-four/critics.run.json")" \
+  "0:4:1:$F1.launches :1 :codex"
+CRITIC_LAUNCH_RECEIPTS="$TMP/elsewhere" prun . rq-inherit --critics codex; rc=$?
+eq "request: the stub panel sees CRITIC_LAUNCH_RECEIPTS under the outputs dir when the caller exported another value, and the stamp accepts the sweep" \
+  "$rc:$(cat "$TMP/stublog/receipts"):$([ -e "$TMP/elsewhere" ] && echo made || echo none)" "0:$TMP/rq-inherit/case-01.launches/1:none"
+CR_CRITIC_PROFILE=zz prun . rq-profile --critics codex; rc=$?; c1="$(called)"
+CR_CLAUDE_CRITIC_EFFORT=high prun . rq-cleffort --critics codex; rc2=$?
+eq "request: a sweep with CR_CRITIC_PROFILE set is refused by the stamp with the same message shape as one with CR_CLAUDE_CRITIC_EFFORT set" \
+  "$rc:$(grep -c 'the environment carries execution settings the run manifest cannot record: CR_CRITIC_PROFILE' "$TMP/rq-profile.txt"):$c1:$rc2:$(grep -c 'the environment carries execution settings the run manifest cannot record: CR_CLAUDE_CRITIC_EFFORT' "$TMP/rq-cleffort.txt"):$(called)" \
+  "2:1:never:2:1:never"
+regmod base-zz.json 'r["effort"]="zz-level"'
+fixed_launcher zz "{\"path\":\"zz-path\",\"provider\":\"$CODEX_PROVIDER\",\"profile\":\"default\",\"effort\":\"zz-level\"}"
+CRITICS_BASE_JSON="$TMP/base-zz.json" prun zz rq-zz --critics codex --path codex=zz-path; rc=$?
+eq "I4 Test: a path name and an effort level the repo has never held pass through run.sh" \
+  "$rc:$(called):$(creq "$TMP/rq-zz" codex requested effort):$(creq "$TMP/rq-zz" codex requested path)" '0:called:"zz-level":"zz-path"'
 # run.sh --delta: a delta case reaches the panel as diff = the fix delta, context = the round-1 diff then the delta.
 cat > "$TMP/stub-delta-panel.sh" <<'EOF'
 #!/usr/bin/env bash
@@ -613,7 +747,7 @@ STUB_LOG_DIR="$DL" REVIEW_PANEL_CMD="$TMP/stub-delta-panel.sh" REVIEW_PANEL_SCRA
   bash "$RUN" --out "$TMP/rund3" --fixtures "$TMP/syn/fixtures" --key "$TMP/syn/seeds.json" --delta --no-ledger --critics codex >/dev/null 2>&1; rc=$?
 eq "run --delta: a key with no delta case refuses the sweep" "$rc" "2"
 eq "run --delta: no panel call on either refusal" "$(find "$DL" -type f | wc -l | tr -d ' ')" "0"
-JD="$TMP/jobs"; mkdir -p "$JD"
+JD="$TMP/jobs"; mkdir -p "$JD"; stub_launcher "$JD"
 cat > "$JD/stub.sh" <<'EOF'
 #!/usr/bin/env bash
 cat > /dev/null
@@ -669,6 +803,7 @@ if [ -f "$d/http-$cid" ]; then
 else
   echo 'panel-availability: codex ok responding-model(gpt-6.2-sol)' >&2
 fi
+[ ! -e "$d/mark-launches" ] || echo "$n" > "$CRITIC_LAUNCH_RECEIPTS/mark"
 [ ! -f "$d/exit-$cid" ] || exit "$(cat "$d/exit-$cid")"
 printf '# Critic Panel Review (%s/2 critics responded)\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n' "$resp"
 EOF
@@ -730,6 +865,10 @@ jstate t5; jfile t5 refuse-case-01 1; jstate t5 http-case-02
 jrun t5 --only case-01,case-02 --jobs 2; rc=$?
 eq "jobs T5: the refused case ran twice and its final .err has no refusal, the http case ran once" \
   "$rc:$(calls t5 case-01):$(calls t5 case-02):$(grep -c SKIPPED-FLEET "$JD/t5-out/case-01.err")" "0:2:1:0"
+jstate tl mark-launches; jfile tl refuse-case-01 1
+jrun tl --only case-01 --jobs 1; rc=$?
+eq "request: a second panel call for a refused case writes into directory 2 and directory 1 keeps its files" \
+  "$rc:$(cat "$JD/tl-out/case-01.launches/1/mark" 2>/dev/null):$(cat "$JD/tl-out/case-01.launches/2/mark" 2>/dev/null):$([ -e "$JD/tl-out/case-01.launches/3" ] && echo extra || echo none)" "0:1:2:none"
 eq "jobs T5: the log holds one line, in the D2 shape" \
   "$(rlog t5 | wc -l | tr -d ' '):$(rlog t5 | grep -c -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z case-01 attempt 1 refused-at-cap claude$')" "1:1"
 jstate t7; jfile t7 refuse-case-01 99
@@ -897,6 +1036,7 @@ fi
 printf 'panel-availability: codex ok responding-model(gpt-6.1-sol)\n' >&2
 printf '# Critic Panel Review (1/1 critics responded)\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n'
 EOF
+stub_launcher "$RR/scripts/cr"
 printf '__pycache__/\n' > "$RR/.gitignore"
 rr() { git -C "$RR" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
 git init -q "$RR" && rr add -A && rr commit -q -m base
@@ -907,6 +1047,12 @@ eq "run: a sweep of a clean tree through its own panel is stamped clean" "$(pyth
 python3 "$RR/scripts/eval/review-panel/score.py" export-row "$TMP/run-rr1" --repo "$RR" --results "$TMP/results-rr.jsonl" >/dev/null 2>&1; rc=$?
 eq "provenance: a clean complete recorded sweep by a clean scorer is decision-eligible" \
   "$rc:$(python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r["provenance_status"], r["decision_eligible"], r["ineligibility_reasons"], r["code_under_test_sha"] == sys.argv[2])' "$TMP/results-rr.jsonl" "$(rr rev-parse HEAD)" 2>&1)" "0:recorded True [] True"
+eq "request: complete_manifest fills responding_models on a version 2 manifest" \
+  "$(mget "$TMP/run-rr1" v):$(creq "$TMP/run-rr1" codex responding_models)" '2:["gpt-6.1-sol"]'
+REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-rr" bash "$RR/scripts/eval/review-panel/run.sh" --out "$TMP/run-rrp" --no-ledger --critics codex --path codex=hermes >/dev/null 2>&1; rc=$?
+python3 "$RR/scripts/eval/review-panel/score.py" export-row "$TMP/run-rrp" --repo "$RR" --results "$TMP/results-rrp.jsonl" >/dev/null 2>&1; rc2=$?
+eq "request: --path codex=hermes that holds leaves requested.path hermes and the sweep exports as an ordinary row" \
+  "$rc:$rc2:$(creq "$TMP/run-rrp" codex requested path):$(python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); print(r["provenance_status"], r["decision_eligible"])' "$TMP/results-rrp.jsonl" 2>&1)" '0:0:"hermes":recorded True'
 pyscore() { python3 -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import score; exec(sys.argv[2])' "$HERE" "$@" 2>&1; }
 RRN="$TMP/run-rr1-noreceipt"; cp -r "$TMP/run-rr1" "$RRN"; for f in "$RRN"/case-*.err; do : > "$f"; done
 python3 "$RR/scripts/eval/review-panel/score.py" export-row "$RRN" --repo "$RR" --results "$TMP/results-rrn.jsonl" >/dev/null 2>&1
