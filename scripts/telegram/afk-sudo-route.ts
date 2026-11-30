@@ -274,7 +274,7 @@ const isOutsidePrApprove = (text: string): boolean => classify(text).kind === "a
 const CODE_WORD = /(?<![\p{L}\p{N}_-])\d{3}[\s-]?\d{3}(?![\p{L}\p{N}_-])/u;
 const PAIR_GLOBAL = new RegExp(PAIR_IN_TEXT.source, `${PAIR_IN_TEXT.flags}g`);
 const CODE_WORD_GLOBAL = new RegExp(CODE_WORD.source, `${CODE_WORD.flags}g`);
-const NUMBER_LABEL = /(?:(?:^|[^\p{L}\p{N}\p{M}_]|[︎️])(?:pid|pr|decision) ?|#)$/iu;
+const NUMBER_LABEL = /(?:(?:^|[^\p{L}\p{N}\p{M}_]|(?<=\p{S})[\uFE0E\uFE0F])(?:pid|pr|decision) ?|#)$/iu;
 export const CODE_PLACEHOLDER = "[number held]";
 
 export type SudoCodeScreen = { hold: true } | { hold: false; text: string; masked: string[] };
