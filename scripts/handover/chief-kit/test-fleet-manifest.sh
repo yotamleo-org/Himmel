@@ -639,7 +639,7 @@ check '12. a doc that is a symlink keeps its row, even to an old WRAPPED target'
 d13="$tmp/yotamleo/reg13"; mkdir -p "$d13" "$tmp/home13/.claude/handover" "$tmp/ghbin" "$tmp/gitrepo15/sub"
 env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git init -q "$tmp/gitrepo15"
 # shellcheck disable=SC2016
-printf '%s\n' '#!/bin/bash' 'case "$*" in *"pr list"*) ;; *) exit 0 ;; esac' 'echo "GH_REPO=${GH_REPO-unset} $(pwd -P)" >> "$GH_STUB_LOG"' 'n=$(cat "$GH_STUB_COUNT" 2>/dev/null || echo 0); echo $((n + 1)) > "$GH_STUB_COUNT"' '[ -z "${GH_STUB_FAIL:-}" ] || exit 1' 'if [ "$n" -ge 1 ] && [ -n "${GH_STUB_AFTER:-}" ]; then cat "$GH_STUB_AFTER"; else cat "$GH_STUB_LIST"; fi' > "$tmp/ghbin/gh"; chmod +x "$tmp/ghbin/gh"
+printf '%s\n' '#!/bin/bash' 'case "$*" in *"pr list"*) ;; *) exit 0 ;; esac' 'echo "GH_REPO=${GH_REPO-unset} $(pwd -P)" >> "$GH_STUB_LOG"' 'n=$(cat "$GH_STUB_COUNT" 2>/dev/null || echo 0); echo $((n + 1)) > "$GH_STUB_COUNT"' '[ -z "${GH_STUB_FAIL:-}" ] || exit 1' 'if [ "$n" -ge 1 ] && [ -n "${GH_STUB_AFTER:-}" ]; then cat "$GH_STUB_AFTER"; else cat "$GH_STUB_LIST"; fi' > "$tmp/ghbin/gh"; chmod +x "$tmp/ghbin/gh" # read-sink-ok: the stub reads only files this suite wrote under its own temp directory
 GH_STUB_LOG="$tmp/gh-calls"; GH_STUB_COUNT="$tmp/gh-count"; export GH_STUB_LOG GH_STUB_COUNT
 printf '{"repos":{"reg13":{"path":"%s","user":"yotamleo"}}}\n' "$tmp/gitrepo15" > "$tmp/home13/.claude/handover/registry.json"
 real_home="$HOME"; HOME="$tmp/home13"; export HOME
