@@ -1174,13 +1174,13 @@ async function sendRerouted(root: string, chat: number, out: GroupOut, send: Sen
     try {
       const id = await send(chat, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true);
       if (typeof id === "number") return id;
-      cause = "send returned no message id (Telegram did not take it)";
+      cause ||= "send returned no message id (delivery unconfirmed)";
     } catch (e) { cause = e instanceof Error ? e.message : String(e); }
     if (attempt < GROUP_SEND_TRIES) await sleep(1000 * 2 ** (attempt - 1));
   }
   const group = groupNameOf(out);
   const why = cause.replace(/\s+/g, " ").slice(0, 200);
-  logRedacted(`[poller] group:${group} send failed after ${GROUP_SEND_TRIES} tries, queued the DM copy: ${why} (chat=${redactChatId(chat)})`);
+  logRedacted(`[poller] group:${group} send failed after ${GROUP_SEND_TRIES} tries: ${why} (chat=${redactChatId(chat)})`);
   const kind = typeof out.kind === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(out.kind) ? out.kind : "unclassified";
   await appendFile(join(root, "route.log"), `${new Date().toISOString()} ${kind} undelivered group:${group} ${GROUP_SEND_TRIES} ${redactGroupIds(why)}\n`)
     .catch((e) => logRedacted("[poller] route log not written: " + e));

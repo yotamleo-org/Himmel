@@ -4512,7 +4512,9 @@ test("negative control: a group send that always fails is tried three times, the
   expect(n).toBe(3);
   expect(pauses).toEqual([1000, 2000]);
   expect(kgRows(r, "__chat__")).toEqual([{ text: "(the go-grants group did not take this) go C47JMT", format: true }]);
-  await flushOutboxes(r, send, undefined, async () => {});
+  const second: number[] = [];
+  await flushOutboxes(r, async (c: number) => { second.push(c); return undefined; }, undefined, async () => {});
+  expect(second).not.toContain(KG_ALERTS);
   expect(kgRows(r, "__chat__")).toHaveLength(1);
 });
 
@@ -4528,6 +4530,14 @@ test("re-routed group line: when the fallback fires the poller log and route.log
   const line = readFileSync(join(r, "route.log"), "utf8").trim().split("\n").pop()!;
   expect(line).toMatch(/^\S+ bypass-ask undelivered group:go-grants 3 .*ETIMEDOUT reaching api\.telegram\.org/);
   expect(kgRows(r, "__chat__")).toHaveLength(1);
+});
+
+test("re-routed group line: a thrown error is kept as the cause when a later try returns no id", async () => {
+  const r = root();
+  await retryRow(r);
+  let n = 0;
+  await flushOutboxes(r, async () => { if (++n === 1) throw new Error("ECONNRESET"); return undefined; }, undefined, async () => {});
+  expect(readFileSync(join(r, "route.log"), "utf8")).toMatch(/ECONNRESET/);
 });
 
 test("re-routed group line: a no-id send names that as the cause, and a row with no fallback is still sent once", async () => {
