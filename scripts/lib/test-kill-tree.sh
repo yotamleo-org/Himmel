@@ -13,10 +13,8 @@ PASS=0
 FAIL=0
 
 cleanup() {
-  [ -z "$ROOT" ] || kill -CONT "$ROOT" 2>/dev/null || true
-  pkill -CONT -f "sleep 600\.$MARK" 2>/dev/null || true
-  pkill -KILL -f "sleep 600\.$MARK" 2>/dev/null || true
   [ -z "$ROOT" ] || kill -KILL "$ROOT" 2>/dev/null || true
+  pkill -KILL -f "sleep 600\.$MARK" 2>/dev/null || true
   rm -rf "$W"
 }
 trap cleanup EXIT

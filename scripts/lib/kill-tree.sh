@@ -124,6 +124,7 @@ _kill_tree_freeze() {
 # consulting `ps` at all — never walk from pid 0 or init. Always returns 0.
 kill_tree() {
   local root="$1" snapshot sweep ps_status pid
+  local IFS=$' \t\n'
   case "$root" in
     ''|*[!0-9]*) return 0 ;;
   esac
