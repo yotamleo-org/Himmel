@@ -1890,6 +1890,10 @@ printf '"/"\n' > "$FM/list.txt"
 fm_rule disk-wipe "an rm under xargs fed a quoted / by a redirect" 'xargs rm -rf < list.txt'
 printf '"/"\nit'"'"'s\n' > "$FM/list2.txt"
 fm_rule disk-wipe "an rm under xargs fed a quoted / before an open quote" 'xargs rm -rf < list2.txt'
+printf '\\/\nit'"'"'s\n' > "$FM/list3.txt"
+fm_rule disk-wipe "an rm under xargs fed an escaped / before an open quote" 'xargs rm -rf < list3.txt'
+# shellcheck disable=SC2016 # the command text the floor reads
+fm_rule disk-wipe "an eval with more value pairings than the floor judges fails closed" 'x=a; x=b; x=c; x=d; x=e; x=f; eval echo "$x" "$x" "$x"'
 # shellcheck disable=SC2016 # the command text the floor reads
 fm_rule disk-wipe "an eval whose two words bind independently" 'a=rm; a=x; b=/tmp/k; b=/; eval "$a" -rf "$b"'
 # shellcheck disable=SC2016 # the command text the floor reads

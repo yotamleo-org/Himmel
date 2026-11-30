@@ -1038,7 +1038,11 @@ def _prog(p, args, cands, subs, env, ctx, depth, c, via):
     elif p in ("source", ".") and cands:
         _script(cands[0], cands[1:], env, ctx, depth, False)
     elif p == "eval":
-        for combo in itertools.islice(itertools.product(*[_expand(a[0], subs, env) for a in args]), 32):
+        vals = [_expand(a[0], subs, env) for a in args]
+        combos = list(itertools.islice(itertools.product(*vals), 33))
+        if len(combos) > 32:
+            ctx.hits.update(("disk-wipe", "guards-off"))
+        for combo in combos[:32]:
             _walk(" ".join(combo), env, ctx, depth + 1)
     elif p == "trap":
         for a in [a for a in args if not a[0].startswith("-")][:1]:
@@ -1071,8 +1075,8 @@ def _piped(c, subs, env, ctx):
 
 def _redirected(c, subs, env, ctx):
     """The (index, text) of every request file a `< file` redirect feeds the command."""
-    hits = [_find(t, env, ctx) for op, w in c["redirs"] if op in ("<", "<>") for t in _cands(w, subs, env)]
-    return list(dict.fromkeys(h for h in hits if h is not None))
+    return list(dict.fromkeys(h for op, w in c["redirs"] if op in ("<", "<>") for t in _cands(w, subs, env)
+                              for h in _find_all(t, env, ctx)))
 
 
 def _xargs_words(text):
@@ -1080,8 +1084,13 @@ def _xargs_words(text):
     try:
         return shlex.split(text)
     except ValueError:
-        words = text.split()
-        return words + [w.strip("\"'") for w in words]
+        out = []
+        for line in text.split("\n"):
+            try:
+                out += shlex.split(line)
+            except ValueError:
+                out += line.split() + [w.strip("\"'") for w in line.split()]
+        return out
 
 
 def _stdin_code(c, subs, env, ctx, depth, loose):
@@ -1161,22 +1170,28 @@ def _interp(p, args, cands, env, ctx, depth, c, subs):
 
 def _find(t, env, ctx):
     """The (index, text) of the request's file a path names, else None."""
+    return next(iter(_find_all(t, env, ctx)), None)
+
+
+def _find_all(t, env, ctx):
+    """Every (index, text) of the request's files a path can name: one, or past the directory cap every file whose
+    path ends in it."""
     if OPAQUE in t or TEMP in t:
-        return None
+        return []
     for base in _bases(t, env):
         for f in _tforms(t, base, env.home) or ():
             if f in ctx.files:
-                return ctx.files[f]
+                return [ctx.files[f]]
     if env.overflow and not t.startswith(("/", "~")):
         tail = "/" + os.path.normpath(t)
-        return next((h for f, h in ctx.files.items() if f.endswith(tail)), None)
-    return None
+        return [h for f, h in ctx.files.items() if f.endswith(tail)]
+    return []
 
 
 def _script(op, rest, env, ctx, depth, loose, quiet=False):
     """Judge a script file a program runs (a shell's, `source`'s, an interpreter's operand) with rest as its args. A
     script whose text the request does not carry fails closed on a guard path among its args."""
-    hits = list(dict.fromkeys(h for h in (_find(t, env, ctx) for t in op) if h is not None))
+    hits = list(dict.fromkeys(h for t in op for h in _find_all(t, env, ctx)))
     if not hits:
         if not quiet and any(_guard(t, env) for x in rest for t in x):
             ctx.hits.add("guards-off")
