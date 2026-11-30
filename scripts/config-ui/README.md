@@ -594,6 +594,8 @@ imports, so its suite runs in CI without an install.
 - Tool health shape e2e (`tool-health-shape.e2e.ts`, same opt-in suite): the overview cards, Station tiles and
   source names, Tool map (grid on a desktop, one card per source on a phone) and guard This week cards,
   read at 1280 and 390 px over the same stubbed responses, with a screenshot pair attached per view.
+- Chief board naming e2e (`chief-board-naming.e2e.ts`, same opt-in suite): with an orphan row on screen the
+  Fleet page text holds no "console", and its heading and the rail label read "Chief board".
 - Tracker sources e2e (`tracker-sources.e2e.ts`, same opt-in suite): `boot()`
   takes a `tracker` option (`jira` seeds a one-ticket mirror and is the
   default, `github` a stub `gh` answering fake issues, `local` and `none` neither).
@@ -654,7 +656,7 @@ imports, so its suite runs in CI without an install.
   policy would otherwise report as a `script-src` eval violation.
 - Shell consistency e2e (`shell-consistency.e2e.ts`, same opt-in suite, needs `agui-web/dist`): Shift, Morning report,
   Fleet, a Fleet chief page and Health draw the same rail entries and position and the same identity header (version
-  line, Build details, host and scope line); a chief page has a "Back to Fleet" link and browser Back does the same. A
+  line, Build details, host and scope line); a chief page has a "Back to Chief board" link and browser Back does the same. A
   failed report or one with no himmel identity still draws the rail and an unknown-version header, and the console and
   the AG-UI page opened together share one report probe. `E2E_SHOTS=<dir>` saves `shell-<page>.png`.
 

@@ -379,7 +379,11 @@ check "10194 the owner names who and the due date" "$TS_D5D_OWNER" 'chief by 202
 owed_merge operator 2026-11-29
 check "10194 an owed-to-operator partial: D5d with the operator named" "$TS_RULE/$TS_D5D_OWNER" 'D5d/operator by 2026-11-29'
 owed_merge proof 2026-11-29
-check "10220 an executable proof partial is To Do with the actual proof owner" "$TS_RULE/$TS_DERIVED/$TS_D5D_OWNER" 'D5d/To Do/proof by 2026-11-29'
+check "11931 an executable proof partial keeps In Progress, with the actual proof owner" "$TS_RULE/$TS_DERIVED/$TS_D5D_OWNER" 'D5d/In Progress/proof by 2026-11-29'
+printf 'HIMMEL-9001\tTask\tIn Review\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
+ts_derive HIMMEL-9001
+check "11931 control: a proof partial not In Progress still derives To Do" "$TS_RULE/$TS_DERIVED" 'D5d/To Do'
+printf 'HIMMEL-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
 TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" owed_merge chief not-a-date
 check "10194 an owed row with no valid due date stays D5c (no live lock: To Do, 10955)" "$TS_RULE/$TS_DERIVED" 'D5c/To Do'
 TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" owed_merge 'chief;x' 2026-11-22
