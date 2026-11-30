@@ -230,6 +230,54 @@ resolve_plugins() {
             add_skill_dirs "$out" "$spec" "$ip"
         done < "$WORK/specs"
     done
+    filter_skills "$p" "$out"
+}
+
+name_list() {
+    local p="$1" key="$2"
+    jq -e --arg p "$p" --arg k "$key" '.profiles[$p] | if has($k) then (.[$k] | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))) else true end' "$REGISTRY" >/dev/null 2>&1 \
+        || die 2 "profile '$p': $key must be a list of skill names made of letters, digits, . _ -"
+    jq -r --arg p "$p" --arg k "$key" '.profiles[$p][$k] // [] | .[]' "$REGISTRY"
+}
+
+filter_skills() {
+    local p="$1" out="$2" n
+    : > "$WORK/skill-names"
+    if jq -e --arg p "$p" '.profiles[$p] | has("skillAllow")' "$REGISTRY" >/dev/null 2>&1; then
+        name_list "$p" skillAllow > "$WORK/skill-names"
+        while IFS= read -r n; do
+            cut -f2 "$out" | grep -qxF -- "$n" || echo "antigravity-profiles: profile '$p': skillAllow name '$n' matched no skill" >&2
+        done < "$WORK/skill-names"  # read-sink-ok: the registry-validated names list under $WORK
+        awk -F'\t' 'FILENAME == ARGV[1] { keep[$0] = 1; next } ($2 in keep)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered"
+        cat "$WORK/skill-filtered" > "$out"
+    fi
+    name_list "$p" excludeSkills > "$WORK/skill-names"
+    awk -F'\t' 'FILENAME == ARGV[1] { drop[$0] = 1; next } !($2 in drop)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered"
+    cat "$WORK/skill-filtered" > "$out"
+}
+
+resolve_locals() {
+    local p="$1" out="$2" US row rpath names dir name n i=0
+    US="$(printf '\037')"
+    jq -e --arg p "$p" '.profiles[$p] | if has("localSkills") then (.localSkills | type == "array" and all(.[]; type == "object" and (.path | type == "string") and (.include | type == "array" and length > 0 and all(.[]; type == "string")))) else true end' "$REGISTRY" >/dev/null 2>&1 \
+        || die 2 "profile '$p': localSkills must be a list of {path, include:[names]}"
+    n="$(jq -r --arg p "$p" '(.profiles[$p].localSkills // []) | length' "$REGISTRY")" || die 2 "malformed localSkills for '$p'"
+    while [ "$i" -lt "$n" ]; do
+        row="$(jq -r --arg p "$p" --argjson i "$i" '.profiles[$p].localSkills[$i] | [.path, (.include | join(","))] | join("\u001f")' "$REGISTRY")" || die 2 "malformed localSkills[$i] for '$p'"
+        i=$((i+1))
+        IFS="$US" read -r rpath names <<EOF
+$row
+EOF
+        case "$rpath" in ''|/*|.|..|*/../*|../*|*/..) die 2 "profile '$p': localSkills path must be a relative path inside the repo without '..': $rpath" ;; esac
+        dir="$REPO_ROOT/$rpath"
+        [ -d "$dir" ] || die 2 "profile '$p': localSkills path is not a directory: $dir"
+        dir="$(cd -P "$dir" && pwd -P)" || die 2 "cannot resolve $dir"
+        for name in $(printf '%s' "$names" | tr ',' ' '); do
+            case "$name" in ''|*[!A-Za-z0-9._-]*) die 2 "profile '$p': bad local skill name '$name'" ;; esac
+            [ -f "$dir/$name/SKILL.md" ] || die 2 "profile '$p': local skill '$name' has no SKILL.md under $dir"
+            printf '%s\t%s\n' "$dir" "$name" >> "$out"
+        done
+    done
 }
 
 fetch_pin() {
@@ -509,6 +557,7 @@ for p in $SELECTED; do
     fence_pairs "$WORK/$p.pairs"
     : > "$WORK/$p.notes"
     resolve_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
+    resolve_locals "$p" "$WORK/$p.pairs"
     fence_pairs "$WORK/$p.pairs"
     build_skills_json "$WORK/$p.pairs" > "$WORK/$p.skills.json" || die 2 "cannot build skills.json for '$p'"
     build_mcp_json "$p" "$WORK/$p.mcp.json"

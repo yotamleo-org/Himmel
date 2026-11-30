@@ -279,7 +279,7 @@ expect_ok "18 the refusal says the state cannot be read" grep -q 'cannot read th
 out="$(bash "$GEN" --list 2>"$T/err-l1")"; rc=$?
 expect_eq "L1 --list exits 0" "$rc" 0
 expect_eq "L1 --list prints the registry's profile names" "$out" design
-expect_eq "L1 --list on the shipped registry prints design" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null)" design
+expect_eq "L1 --list on the shipped registry prints design and creative" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null | tr '\n' ' ')" "design creative "
 env T3_AP_REGISTRY="$T/badreg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list on a malformed registry exits 2" "$rc" 2
 env T3_AP_REGISTRY="$T/none.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
@@ -508,6 +508,49 @@ expect_eq "36 the other plugins stay (entry count 6)" "$(jq '.entries | length' 
 jq '.profiles.design.excludePlugins = "b@mp"' "$REG_ORIG" > "$T/registry-exbad.json"
 env T3_AP_REGISTRY="$T/registry-exbad.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
 expect_eq "36 a non-list excludePlugins exits 2" "$rc" 2
+
+names_of() { jq -r '[.entries[] | .include_only[]] | sort | join(",")' "$1"; }
+jq '.profiles.design.skillAllow = ["a1","b1","ghost-skill"]' "$REG_ORIG" > "$T/registry-allow.json"
+fresh
+out="$(env T3_AP_REGISTRY="$T/registry-allow.json" bash "$GEN" --apply --profile design 2>&1)"; rc=$?
+S="$(home_of)/config/skills.json"
+expect_eq "38 apply with skillAllow exits 0" "$rc" 0
+expect_eq "38 only the allowed plugin skills and the pin stay" "$(names_of "$S")" "a1,b1,gemini-frontend-design"
+expect_ok "38 an allowed name that matches no skill is noted" grep -q "skillAllow name 'ghost-skill' matched no skill" <<<"$out"
+jq '.profiles.design.excludeSkills = ["a2","g1"]' "$REG_ORIG" > "$T/registry-excl.json"
+fresh
+env T3_AP_REGISTRY="$T/registry-excl.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+S="$(home_of)/config/skills.json"
+expect_eq "38 apply with excludeSkills exits 0" "$rc" 0
+expect_eq "38 excluded names are gone, others and the pin stay" "$(names_of "$S")" "a1,b1,design-artifact,e-root,gemini-frontend-design,higgsfield-generate,higgsfield-soul-id,html"
+jq '.profiles.design.skillAllow = ["a1"] | .profiles.design.excludeSkills = ["a1"]' "$REG_ORIG" > "$T/registry-both.json"
+fresh
+env T3_AP_REGISTRY="$T/registry-both.json" bash "$GEN" --apply --profile design >/dev/null 2>&1
+expect_eq "38 a name in both lists is excluded (the pin stays)" "$(names_of "$(home_of)/config/skills.json")" "gemini-frontend-design"
+for bad in '"a1"' '[1]' '["a/b"]' '[""]'; do
+    jq --argjson v "$bad" '.profiles.design.skillAllow = $v' "$REG_ORIG" > "$T/registry-allowbad.json"
+    env T3_AP_REGISTRY="$T/registry-allowbad.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+    expect_eq "38 skillAllow $bad exits 2" "$rc" 2
+    jq --argjson v "$bad" '.profiles.design.excludeSkills = $v' "$REG_ORIG" > "$T/registry-exclbad.json"
+    env T3_AP_REGISTRY="$T/registry-exclbad.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+    expect_eq "38 excludeSkills $bad exits 2" "$rc" 2
+done
+
+jq '.profiles.design.localSkills = [{path:"scripts/t3/agy-skills",include:["gemini-prompting"]}]' "$REG_ORIG" > "$T/registry-local.json"
+fresh
+env T3_AP_REGISTRY="$T/registry-local.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+S="$(home_of)/config/skills.json"
+expect_eq "39 apply with localSkills exits 0" "$rc" 0
+expect_eq "39 the repo skill's directory is listed with its name" "$(entry_of "$S" "$(cd "$HERE/../.." && pwd -P)/scripts/t3/agy-skills")" '["gemini-prompting"]'
+jq '.profiles.design.localSkills = [{path:"scripts/t3/agy-skills",include:["no-such-skill"]}]' "$REG_ORIG" > "$T/registry-localbad.json"
+env T3_AP_REGISTRY="$T/registry-localbad.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+expect_eq "39 a local skill with no SKILL.md exits 2" "$rc" 2
+jq '.profiles.design.localSkills = [{path:"../outside",include:["x"]}]' "$REG_ORIG" > "$T/registry-localdots.json"
+env T3_AP_REGISTRY="$T/registry-localdots.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+expect_eq "39 a local skill path with .. exits 2" "$rc" 2
+jq '.profiles.design.localSkills = [{path:"/etc",include:["x"]}]' "$REG_ORIG" > "$T/registry-localabs.json"
+env T3_AP_REGISTRY="$T/registry-localabs.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+expect_eq "39 an absolute local skill path exits 2" "$rc" 2
 
 jq '.mcpCatalog = {playwright:{command:"sh",args:["-c","true"]},needsrepo:{command:"npm",args:["--prefix","${HIMMEL_REPO}/x"]}}' "$T/plugin-profiles.json" > "$T/plugin-profiles-mcp.json"
 jq '.profiles.design.mcpServers = {ctx:{command:"sh",args:["-c","true"]}} | .profiles.design.optionalMcpServers = ["playwright","ghost","needsrepo"]' "$REG_ORIG" > "$T/registry-mcp.json"

@@ -14,6 +14,15 @@ Optional registry fields per profile:
 
 - `excludePlugins`: plugin ids dropped from the profile's resolved plugin list (a list of strings,
   else rc 2), so a profile can inherit `fromProfiles` and leave one plugin out.
+- `skillAllow`: a list of skill names (letters, digits, `. _ -`, else rc 2). Only plugin skills with these
+  names stay; a name that matches nothing is noted on stderr. Pinned and local skills are not filtered.
+- `excludeSkills`: a list of skill names dropped from the plugin skills (applied after `skillAllow`, so a
+  name in both is dropped). Both exist because agy lists a limited number of skills per thread: the
+  manifest test `scripts/t3/test-antigravity-design-manifest.sh` holds every profile at 22 or fewer.
+- `localSkills`: `[{"path": "<repo-relative dir>", "include": ["<skill>", ...]}]`: skills that live in this
+  repo, resolved against the checkout that runs the script (no `..`, no absolute path; each skill needs a
+  `SKILL.md`, else rc 2). Re-run `--apply` from the primary checkout after a merge, because a skill path
+  written from a worktree goes stale when that worktree is removed.
 - `mcpServers`: a map of MCP server definitions written to the home's `config/mcp_config.json`
   (`{"mcpServers":{...}}`, mode 600), checked and rewritten like `skills.json`. Write each entry in
   the shape `agy mcp add` itself writes: `command` and `args` for a stdio server, `serverUrl` for an
@@ -31,6 +40,32 @@ Optional registry fields per profile:
   generated entry adds nothing; any other shape exits 2. The `design` profile sets `TMPDIR=/tmp` for
   `playwright`: T3's long `TMPDIR` pushes Chrome's `SingletonSocket` path past Linux's 108-byte socket
   limit, and Chrome aborts with `Socket path too long`.
+
+## Profiles
+
+| Profile | Instance | For | Skills |
+|---|---|---|---|
+| `design` | `antigravity_design` | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`; `banner-design`, `brand` and `slides` of `ui-ux-pro-max` are dropped to stay at 22 |
+| `creative` | `antigravity_creative` | art director: video, 3D, motion, slides, diagrams | a curated 22 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video, video-explainer; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`, `ffmpeg-skill`; local `gemini-prompting` |
+
+`gemini-prompting` is `scripts/t3/agy-skills/gemini-prompting/SKILL.md`: how to prompt Gemini in an agy thread
+(direct instructions, data first and the ask last, explicit plans) and the Higgsfield codec rule
+(`grok_video_v15` plays as H.264 in Linux Chromium; `seedance_2_5` is HEVC and needs
+`ffmpeg -c:v libx264 -pix_fmt yuv420p`).
+
+External pins on `creative`, each scanned with NVIDIA SkillSpector (static, `--no-llm`) before pinning:
+
+| Pin | Commit | Scan |
+|---|---|---|
+| `remotion-dev/skills` (`remotion-create`, `remotion-render`) | `10b5cd07` | LOW (10 and 12). `remotion-best-practices` and `remotion-markup` scored CRITICAL on lines that tell the agent to "load" a reference file and on "Mapbox access token" wording; they are not pinned. The repo has no license file; Remotion itself needs a company license above its free tier. |
+| `kajisho5/ffmpeg-skill` (`ffmpeg-skill`, MIT) | `6337b6e0` | `SKILL.md` alone: 25, MEDIUM. Its `scripts/` (what the skill runs): 100, CRITICAL, from 13 HIGH rows, none of them network code: the "data exfiltration" rows are `os.environ` copied into an ffmpeg subprocess, and `grep` finds no `urllib`, `requests` or `socket` in `scripts/`. Pinned on that reading; it runs ffmpeg locally. |
+
+Not pinned: `watch@claude-video`. Its scan is CRITICAL / DO_NOT_INSTALL: it runs scripts that read API keys and
+upload a video's frames and audio to a transcription API. A Gemini model reads video natively, and local frame
+extraction is `ffmpeg-skill`'s job.
+
+Start a creative thread the same way as a design one: `antigravity_creative` with `gemini-4-neon`. Provision
+with `bash scripts/t3/antigravity-profiles.sh --apply --profile creative`, then `--smoke --profile creative`.
 
 ## What it writes
 

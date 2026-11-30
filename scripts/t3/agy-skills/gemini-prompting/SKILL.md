@@ -1,0 +1,52 @@
+---
+name: gemini-prompting
+description: How to prompt and work as a Gemini model in an Antigravity (agy) thread: write short direct instructions, put long data first and the ask last, keep plans explicit, and pick a browser-safe video codec. Use before writing a long prompt, a brief for a sub-task, or a Higgsfield video for an HTML page.
+---
+
+# Gemini and Antigravity prompting
+
+Applies to every `antigravity_*` thread on a Gemini 4 model (Carbon, Neon, Hydrogen).
+
+## Writing a prompt
+
+- Be direct. One clear instruction beats a long persona and a list of tricks; extra
+  scaffolding makes Gemini over-analyse. State the goal, the constraints, the output shape.
+- One structure per prompt: either Markdown headers or XML-style tags, not both.
+- Show the shape you want with one or two short examples when the format matters.
+- Gemini answers briefly by default. Ask for more detail only when you need it, and say how much.
+- Name what to avoid as a positive instruction ("two font families, body 13px or larger")
+  rather than a list of bans.
+
+## Long context
+
+- Put the documents, logs or code first and the question last. Start the last paragraph
+  with an anchor such as "Based on the material above, ...".
+- Quote the lines you rely on before drawing a conclusion from a large input.
+- Do not paste what a file path can point to; read the file when you need it.
+
+## Planning and effort
+
+- For a task with more than three steps, write the plan as a numbered list first, then do it,
+  then check the result against the plan. For a small edit, just do it.
+- Match thinking effort to the task: raise effort before switching to a bigger model.
+  himmel maps `thought_level` low, medium and high to the same effort names.
+- A failed check is a finding, not something to rephrase: say what failed, then fix it.
+
+## Skills and rules
+
+- Skills are small and single-purpose. A thread lists only a limited number of skills, so a
+  profile carries the ones its role needs; do not ask for a skill that is not listed.
+- The always-on himmel rule is `.agents/rules/himmel-lane.md`. Read `AGENTS.md` for repository
+  policy; there is no `GEMINI.md`.
+
+## Video for a web page (Higgsfield)
+
+Linux Chromium cannot decode HEVC. A Higgsfield `seedance_2_5` clip is HEVC, so a `<video>` tag
+that points at it shows only its poster image.
+
+- For a clip that plays straight from its URL, generate with `grok_video_v15` (H.264).
+- For a `seedance_2_5` clip, transcode it first:
+  `ffmpeg -i raw.mp4 -c:v libx264 -pix_fmt yuv420p -an -movflags +faststart out.mp4`
+  (the `ffmpeg-skill` skill covers local cutting, looping and frame extraction).
+- In a slide deck, set `muted = true` and call `play()` on `canplay`, so a remote clip does not
+  stall on first view.
