@@ -2641,7 +2641,7 @@ def delivered_elsewhere(i, parts):
     else:
         newest = [p for p in parts if p['kind'] == 'remaining'][-1:]
         paths = split_reads(newest[0]['text'], names=False)[0] if newest else []
-        if not paths:
+        if not paths or set(paths) != set(split_reads(newest[0]['text'])[0]):
             return None
         if delivered_calls[0] >= DELIVERED_CAP:
             delivered_calls[1] = True
