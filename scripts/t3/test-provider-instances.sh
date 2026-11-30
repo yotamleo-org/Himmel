@@ -70,6 +70,10 @@ cat > "$L1" <<'JSON'
 JSON
 expect_ok "explicit usageLimits true: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$L1"
 expect_eq "an explicit operator usageLimits value is kept" "$(limits_of "$L1" claudeAgent_alpha)" true
+L3="$T/limits3.json"
+printf '{"providerInstances":{"alpha":{"driver":"claudeAgent","enabled":true,"config":{"launchArgs":"--settings /other/x.json"}}}}' > "$L3"
+expect_ok "unprefixed instance named like a profile: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$L3"
+expect_eq "an instance that merely shares a profile's name gets no limits switch" "$(limits_of "$L3" alpha)" null
 L2="$T/limits2.json"
 printf '{"providerInstances":{}}' > "$L2"
 expect_ok "deny-only profile instance: apply" env T3_PI_PROFILES=alpha,ghost bash "$GEN" --apply --settings-file "$L2"
