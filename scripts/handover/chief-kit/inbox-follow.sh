@@ -3,9 +3,7 @@
 #
 #   inbox-follow.sh [--wake] [--once|--peek] <inbox-file>
 #
-# --wake emits a fixed JSON wake envelope per complete line, never inbox text;
-# a mixed `[telegram …]` line still records its read-back mark before the cursor
-# moves (the READ-BACK-OWED line stays off the wake stream)
+# --wake emits a fixed JSON wake envelope per complete line, never inbox text
 # On claudex, use only the worker's own inbox from handover_root()
 # plus its launch session name. This .md.cursor is independent of the hook's
 # .cursor/<session> delivery cursor: a wake is not authoritative delivery or
