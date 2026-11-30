@@ -820,6 +820,18 @@ fi
 # chokepoints.json), and here a resolved script (shebang) naming a refused flag
 # is refused before launch, as is any such flag in the argv finally passed.
 CODEX_RESOLVED="$(command -v "$CODEX" 2>/dev/null || true)"
+_is_codex_shim() {
+    local t
+    t="$(readlink "$1")" || return 1
+    [ "${t##*/}" = codex-exec-shim.sh ]
+}
+if [ -n "$CODEX_RESOLVED" ] && _is_codex_shim "$CODEX_RESOLVED"; then
+    while IFS= read -r _next_codex; do
+        _is_codex_shim "$_next_codex" && continue
+        CODEX_RESOLVED="$_next_codex"
+        break
+    done < <(type -ap "$CODEX")
+fi
 if [ -n "$CODEX_RESOLVED" ] && [ -f "$CODEX_RESOLVED" ] && [ "$(head -c 2 "$CODEX_RESOLVED" 2>/dev/null)" = "#!" ]; then
     if grep -qE -e '--dangerously-bypass-hook-trust|--dangerously-bypass-approvals-and-sandbox|--yolo|--ignore-rules' "$CODEX_RESOLVED" 2>/dev/null; then
         echo "dispatch-codex-exec.sh: refusing CODEX_BIN '$CODEX': the script names a refused trust/sandbox bypass flag (the lane's argv filter cannot see a wrapper's own flags)" >&2
@@ -993,10 +1005,10 @@ exec 3> "$EVENT_FIFO"
 rm -f "$EVENT_FIFO"
 if [ "$STDIN_BRIEF" -eq 0 ]; then
     # shellcheck disable=SC2086,SC2090  # pin_args is a fixed, space-safe flag list built above; embedded quotes are intentional, single argv tokens once split
-    "$CODEX" exec $pin_args "$@" </dev/null >&3 3>&- &
+    HIMMEL_CODEX_DISPATCH=1 "$CODEX" exec $pin_args "$@" </dev/null >&3 3>&- &
 else
     # shellcheck disable=SC2086,SC2090  # see above
-    "$CODEX" exec $pin_args "$@" <&0 >&3 3>&- &
+    HIMMEL_CODEX_DISPATCH=1 "$CODEX" exec $pin_args "$@" <&0 >&3 3>&- &
 fi
 CODEX_CHILD_PID=$!
 exec 3>&-
