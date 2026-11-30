@@ -92,6 +92,7 @@ path_gone() {
 }
 
 if [ "$PRUNE_GONE" -eq 1 ]; then
+    if [ -n "$LIST_FILE" ] && [ "$LIST_FILE" -ef "$IPJSON" ]; then echo "dedupe-plugin-installs: --list-file is the plugin record itself" >&2; exit 2; fi
     if [ ! -f "$IPJSON" ]; then echo "dedupe-plugin-installs: no $IPJSON: nothing to prune"; exit 0; fi
     sum0="$(cksum < "$IPJSON")"
     all_tsv="$(jq -r '
@@ -102,6 +103,7 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
     gone_tsv=""
     while IFS=$'\t' read -r id scope ppath; do
         [ -n "$id" ] || continue
+        ppath="${ppath//\\\\/\\}"
         case "$ppath" in /*) ;; *) continue ;; esac
         path_gone "$ppath" && gone_tsv="${gone_tsv}${id}"$'\t'"${scope}"$'\t'"${ppath}"$'\n'
     done <<< "$all_tsv"
@@ -120,16 +122,19 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
         echo "dry-run: would prune $gone_n gone-path entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) of $total_n project/local entries; re-run with --apply (user-scope, live-path and primary-checkout entries stay)"
         exit 0
     fi
-    gone_json="$(printf '%s' "$gone_tsv" | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {key: (.[0] + "\t" + .[1] + "\t" + .[2]), value: true}) | from_entries')"
+    gone_file="$(mktemp "${TMPDIR:-/tmp}/dpi-gone.XXXXXX")" || { echo "dedupe-plugin-installs: cannot make a scratch file" >&2; exit 1; }
+    printf '%s' "$gone_tsv" | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {key: (.[0] + "\t" + .[1] + "\t" + .[2]), value: true}) | from_entries' > "$gone_file"
     bak="$IPJSON.bak-$(date +%Y%m%d-%H%M%S)-$$"
     if cp -p "$IPJSON" "$bak" \
-       && new_json="$(jq --argjson gone "$gone_json" '
+       && new_json="$(jq --slurpfile gone "$gone_file" '
             .plugins |= with_entries(.key as $id | .value |= map(select(
-                . as $e | ($gone[$id + "\t" + ($e.scope // "") + "\t" + ($e.projectPath // "")] // false) | not)))' "$IPJSON")" \
+                . as $e | ($gone[0][$id + "\t" + ($e.scope // "") + "\t" + ($e.projectPath // "")] // false) | not)))' "$IPJSON")" \
        && [ -n "$new_json" ] && [ "$(cksum < "$IPJSON")" = "$sum0" ] && printf '%s\n' "$new_json" | atomic_write "$IPJSON"; then
+        rm -f "$gone_file"
         echo "applied: pruned $gone_n gone-path entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) from $IPJSON (backup $bak)"
         exit 0
     fi
+    rm -f "$gone_file"
     echo "dedupe-plugin-installs: could not prune $IPJSON, which may have changed while it was read; nothing was written, re-run (backup $bak)" >&2
     exit 1
 fi

@@ -1990,7 +1990,7 @@ if grepq "$c75_home" -F 'INFO C75-secrets' && grepq "$c75_home" -F 'TELEGRAM_BOT
     && [ "$c75_away" = "$c75_home" ] && [ "$c75_out" = "$c75_home" ]; then pass "C75 from another repo's directory and from outside any repo reads the checkout .env, as from the checkout"; else fail "C75 away vs checkout -> checkout: $c75_home / away: $c75_away / outside: $c75_out"; fi
 rm -rf "$c75_t"
 
-# --- C76-duplicate-plugin-installs: one plugin installed more than 3 times ---
+# --- C76-duplicate-plugin-installs: a plugin kept installed for folders that are gone (WARN from 2, FAIL above 5) ---
 c76_t="$(mktemp -d "${TMPDIR:-/tmp}/c76.XXXXXX")" || { echo "FATAL: C76 setup mktemp failed" >&2; exit 1; }; mkdir -p "$c76_t/claude" "$c76_t/home"
 mkdir -p "$c76_t/live-1/.git" "$c76_t/live-2/.git" "$c76_t/live-3/.git" "$c76_t/live-4/.git" "$c76_t/live-5/.git" "$c76_t/live-6/.git" "$c76_t/live-7/.git" "$c76_t/stray"
 cat > "$c76_t/claude-stub" <<'EOF'
@@ -1999,7 +1999,8 @@ cat > "$c76_t/claude-stub" <<'EOF'
 ATL=atlassian@claude-plugins-official
 {
     printf '[{"id":"%s","scope":"user"},{"id":"kept@himmel","scope":"user"}' "$ATL"
-    for i in $(seq 1 "${C76_GONE:-0}"); do printf ',{"id":"%s","scope":"local","projectPath":"/c76-no-such-dir/%s"}' "$ATL" "$i"; done
+    for i in $(seq 1 "${C76_GONE:-0}"); do printf ',{"id":"%s","scope":"local","projectPath":"%s/gone/%s"}' "$ATL" "$C76_ROOT" "$i"; done
+    [ -z "${C76_NUM:-}" ] || printf ',{"id":"num@himmel","scope":"project","projectPath":5}'
     for i in $(seq 1 "${C76_LIVE:-0}"); do printf ',{"id":"kept@himmel","scope":"project","projectPath":"%s/live-%s"}' "$C76_ROOT" "$i"; done
     for i in $(seq 1 "${C76_STRAY:-0}"); do printf ',{"id":"%s","scope":"project","projectPath":"%s/stray"}' "$ATL" "$C76_ROOT"; done
     printf ']\n'
@@ -2026,6 +2027,9 @@ if grepq "$out" 'OK   C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassi
 echo "== C76: one gone-path entry (the 2-entry floor) -> OK =="
 out="$(C76_GONE=1 c76_run)"
 if grepq "$out" 'OK   C76-duplicate-plugin-installs'; then pass "C76 one stale entry -> OK"; else fail "C76 gone x1 -> $(printf '%s' "$out" | grep C76)"; fi
+echo "== C76: one entry with a non-string projectPath does not blind the scan =="
+out="$(C76_GONE=3 C76_NUM=1 c76_run)"
+if grepq "$out" 'WARN C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassian@claude-plugins-official x3'; then pass "C76 non-string path -> scan still runs"; else fail "C76 num path -> $(printf '%s' "$out" | grep C76)"; fi
 echo "== C76: no project entry at all -> OK =="
 out="$(c76_run)"
 if grepq "$out" 'OK   C76-duplicate-plugin-installs'; then pass "C76 no stale entry -> OK"; else fail "C76 clean -> $(printf '%s' "$out" | grep -A1 C76)"; fi

@@ -4972,19 +4972,20 @@ check_c76_duplicate_plugin_installs() {
     fi
     command -v jq >/dev/null 2>&1 || { emit INFO C76-duplicate-plugin-installs "jq not found -- duplicate plugin install scan skipped"; return; }
     local list_json rows
-    if ! list_json="$("$bin" plugin list --json 2>/dev/null)" || [ -z "$list_json" ] || ! rows="$(printf '%s' "$list_json" | jq -r 'if type == "array" then .[] | select((.scope == "project" or .scope == "local") and ((.projectPath // "") | startswith("/"))) | [.id, .projectPath] | @tsv else error("not an array") end' 2>/dev/null)"; then
+    if ! list_json="$("$bin" plugin list --json 2>/dev/null)" || [ -z "$list_json" ] || ! rows="$(printf '%s' "$list_json" | jq -r 'if type == "array" then .[] | select((.scope == "project" or .scope == "local") and ((.projectPath // "") | type == "string" and startswith("/"))) | [.id, .projectPath] | @tsv else error("not an array") end' 2>/dev/null)"; then
         emit INFO C76-duplicate-plugin-installs "'claude plugin list --json' failed or was not a JSON array -- scan skipped"
         return
     fi
     local id ppath gone_ids="" live_ids=""
     while IFS=$'\t' read -r id ppath; do
         [ -n "$id" ] || continue
+        ppath="${ppath//\\\\/\\}"
         if c76_path_gone "$ppath"; then gone_ids="${gone_ids}${id}"$'\n'; else live_ids="${live_ids}${id}"$'\n'; fi
     done <<< "$rows"
     local gone live worst sev=WARN
     gone="$(printf '%s' "$gone_ids" | sort | uniq -c | awk '$1 >= 2 { c = $1; $1 = ""; sub(/^ /, ""); printf "%s x%d\n", $0, c }')"
     live="$(printf '%s' "$live_ids" | sort | uniq -c | awk '{ c = $1; $1 = ""; sub(/^ /, ""); printf "%s x%d\n", $0, c }')"
-    [ -z "$live" ] || emit INFO C76-duplicate-plugin-installs "live entries: project/local entries for folders that exist, per plugin (live workers' own, not counted as stale):$(printf '%s' "$live" | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+    [ -z "$live" ] || emit INFO C76-duplicate-plugin-installs "project/local entries for folders that exist (not stale: live workers, or folders the prune cannot judge), per plugin: $(printf '%s' "$live" | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
     if [ -z "$gone" ]; then
         emit OK C76-duplicate-plugin-installs "no plugin has 2 or more project/local entries for a folder that is gone"
         return
