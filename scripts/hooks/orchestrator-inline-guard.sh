@@ -123,19 +123,6 @@ if [ "${INLINE_IMPL_OK:-0}" = "1" ]; then
     exit 0
 fi
 
-if [ "$is_fork" = "1" ]; then
-    fire_log deny-fork
-    fork_msg="You are a fork of the chief and this is implementation — DENIED: a fork carries the chief's whole context every turn at top-tier price.
-
-Dispatch it instead: a FRESH Sonnet or Haiku worker via the Agent tool with an explicit model (brief it fully, it inherits nothing), or edit-runner for a specified mechanical edit that ends in a machine check. See /lanes.
-
-Deliberate override (audited): relaunch with INLINE_IMPL_OK=1 in the launching shell."
-    reason=$(printf '%s' "$fork_msg" | jq -Rs . 2>/dev/null) || reason='"orchestrator-inline-guard: fork child may not implement — dispatch a fresh worker"'
-    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
-    printf '%s\n' "$fork_msg" >&2
-    exit 2
-fi
-
 # ---- Repo context for the per-branch budget ----
 # The budget is per PR, and the PR is the branch of the worktree that HOLDS
 # the edited file — NOT the session's cwd. A parent works from
@@ -192,6 +179,51 @@ if [ -z "$repo_dir" ]; then
     branch=$(git -C "$repo_dir" symbolic-ref -q --short HEAD 2>/dev/null || true)
 fi
 
+# ---- Merge/rebase carve-out: conflict resolution is genuinely
+# parent work — allow and do NOT consume the budget. MERGE_HEAD / REBASE_HEAD
+# (and the rebase-merge / rebase-apply dirs) live in the CURRENT worktree's
+# git dir; `rev-parse --git-path` resolves each against it and is made
+# absolute below if git emits a relative path.
+gitpath() {  # gitpath <name> — absolute path of a worktree git-dir entry, or empty
+    local p
+    p=$(git -C "$repo_dir" rev-parse --git-path "$1" 2>/dev/null) || return 1
+    case "$p" in
+        /*|[A-Za-z]:*) printf '%s\n' "$p" ;;
+        *) printf '%s/%s\n' "$repo_dir" "$p" ;;
+    esac
+}
+merge_head=$(gitpath MERGE_HEAD)
+rebase_head=$(gitpath REBASE_HEAD)
+rebase_merge=$(gitpath rebase-merge)
+rebase_apply=$(gitpath rebase-apply)
+# Evaluate each probe independently (CR r1 glm-3): the previous form gated
+# the whole carve-out on `[ -n "$merge_head" ]`, so a failure of JUST the
+# MERGE_HEAD probe silently disabled the REBASE_HEAD / rebase-merge /
+# rebase-apply carve-outs too — a rebase in progress would then consume the
+# budget (or be denied) because one rev-parse call failed. A probe that
+# fails to resolve contributes nothing; the others still speak for
+# themselves, and with no positive evidence from any probe the budget logic
+# below fail-opens as usual.
+in_merge_or_rebase=0
+[ -n "$merge_head" ] && [ -e "$merge_head" ] && in_merge_or_rebase=1
+[ -n "$rebase_head" ] && [ -e "$rebase_head" ] && in_merge_or_rebase=1
+[ -n "$rebase_merge" ] && [ -d "$rebase_merge" ] && in_merge_or_rebase=1
+[ -n "$rebase_apply" ] && [ -d "$rebase_apply" ] && in_merge_or_rebase=1
+[ "$in_merge_or_rebase" = "1" ] && exit 0
+
+if [ "$is_fork" = "1" ]; then
+    fire_log deny-fork
+    fork_msg="You are a fork of the chief and this is implementation — DENIED: a fork carries the chief's whole context every turn at top-tier price.
+
+Dispatch it instead: a FRESH Sonnet or Haiku worker via the Agent tool with an explicit model (brief it fully, it inherits nothing), or edit-runner for a specified mechanical edit that ends in a machine check. See /lanes.
+
+Deliberate override (audited): relaunch with INLINE_IMPL_OK=1 in the launching shell."
+    reason=$(printf '%s' "$fork_msg" | jq -Rs . 2>/dev/null) || reason='"orchestrator-inline-guard: fork child may not implement — dispatch a fresh worker"'
+    printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":%s}}\n' "$reason"
+    printf '%s\n' "$fork_msg" >&2
+    exit 2
+fi
+
 # The repo's default branch is never a PR — and an on-main edit is already
 # owned by block-edit-on-main.sh. Charging it would re-create the permanently
 # spent "main" record. origin/HEAD is AUTHORITATIVE where it resolves; the
@@ -227,38 +259,6 @@ case "$branch" in
         exit 0
         ;;
 esac
-
-# ---- Merge/rebase carve-out: conflict resolution is genuinely
-# parent work — allow and do NOT consume the budget. MERGE_HEAD / REBASE_HEAD
-# (and the rebase-merge / rebase-apply dirs) live in the CURRENT worktree's
-# git dir; `rev-parse --git-path` resolves each against it and is made
-# absolute below if git emits a relative path.
-gitpath() {  # gitpath <name> — absolute path of a worktree git-dir entry, or empty
-    local p
-    p=$(git -C "$repo_dir" rev-parse --git-path "$1" 2>/dev/null) || return 1
-    case "$p" in
-        /*|[A-Za-z]:*) printf '%s\n' "$p" ;;
-        *) printf '%s/%s\n' "$repo_dir" "$p" ;;
-    esac
-}
-merge_head=$(gitpath MERGE_HEAD)
-rebase_head=$(gitpath REBASE_HEAD)
-rebase_merge=$(gitpath rebase-merge)
-rebase_apply=$(gitpath rebase-apply)
-# Evaluate each probe independently (CR r1 glm-3): the previous form gated
-# the whole carve-out on `[ -n "$merge_head" ]`, so a failure of JUST the
-# MERGE_HEAD probe silently disabled the REBASE_HEAD / rebase-merge /
-# rebase-apply carve-outs too — a rebase in progress would then consume the
-# budget (or be denied) because one rev-parse call failed. A probe that
-# fails to resolve contributes nothing; the others still speak for
-# themselves, and with no positive evidence from any probe the budget logic
-# below fail-opens as usual.
-in_merge_or_rebase=0
-[ -n "$merge_head" ] && [ -e "$merge_head" ] && in_merge_or_rebase=1
-[ -n "$rebase_head" ] && [ -e "$rebase_head" ] && in_merge_or_rebase=1
-[ -n "$rebase_merge" ] && [ -d "$rebase_merge" ] && in_merge_or_rebase=1
-[ -n "$rebase_apply" ] && [ -d "$rebase_apply" ] && in_merge_or_rebase=1
-[ "$in_merge_or_rebase" = "1" ] && exit 0
 
 # ---- Per-branch budget state ----
 # Convention: cr-pending/<branch> + cr-prior-blocking/<branch> — branch-scoped

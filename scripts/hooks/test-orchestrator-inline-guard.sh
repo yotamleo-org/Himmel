@@ -188,7 +188,7 @@ assert_rc "no orchestrator role (opus transcript): still allow" 0 "$RC3"
 assert_rc "no orchestrator role: no additionalContext" 0 "$([ -z "$OUT3" ] && echo 0 || echo 1)"
 assert_file_missing "no orchestrator role: no fire-log written" "$LOG3"
 LOG3B="$TMP/fires3b.jsonl"
-OUT3B=$(env -u HIMMEL_CONSOLE HIMMEL_ORCHESTRATOR_GUARD=1 ORCH_GUARD_LOG="$LOG3B" ORCH_GUARD_STATE_DIR="$TMP/state-fires3b" bash "$HOOK" <<< "$PAYLOAD1")
+OUT3B=$(env -u HIMMEL_CONSOLE HIMMEL_ORCHESTRATOR_GUARD=1 ORCH_GUARD_LOG="$LOG3B" ORCH_GUARD_STATE_DIR="$TMP/state-fires3b" bash "$HOOK" <<< "$(printf '%s' "$PAYLOAD1" | jq -c 'del(.transcript_path)')")
 assert_contains "HIMMEL_ORCHESTRATOR_GUARD=1 alone also arms the guard" "$OUT3B" "dispatching parent"
 
 # --- Case 4: always allows regardless of trigger (jq missing -> fail-open) ---
@@ -656,6 +656,7 @@ for leaf in edit-runner haiku-worker general-purpose; do
     PL=$(printf '%s' "$PAYLOAD1" | jq -c --arg t "$leaf" '. + {agent_id:"agent-leaf",agent_type:$t}')
     run_hook "$PL" "$TMP/fires27-$leaf.jsonl" >/dev/null 2>&1; RCL=$?
     assert_rc "fresh leaf $leaf: exempt" 0 "$RCL"
+    assert_file_missing "fresh leaf $leaf: no fire-log row" "$TMP/fires27-$leaf.jsonl"
 done
 
 SA_REPO="$TMP/standalone-repo"
@@ -670,11 +671,17 @@ assert_file_missing "standalone: no budget recorded" "$(spent_state "$SA_REPO/.g
 CH_REPO="$TMP/chief-repo"
 mk_repo "$CH_REPO" feat/chief
 run_hook_realstate "$(budget_payload "$CH_REPO" scripts/a.sh)" "$TMP/fires29.jsonl" >/dev/null 2>&1
+assert_is_file "chief: first edit records the spend" "$(spent_state "$CH_REPO/.git" feat/chief)"
 run_hook_realstate "$(budget_payload "$CH_REPO" scripts/a.sh)" "$TMP/fires29r.jsonl" >/dev/null 2>&1; RC29R=$?
 assert_rc "chief: same-file retry is not a second edit" 0 "$RC29R"
 run_hook_realstate "$(budget_payload "$CH_REPO" scripts/b.sh)" "$TMP/fires29b.jsonl" >/dev/null 2>"$TMP/err29b"; RC29B=$?
 assert_rc "chief top-level: edit 2 on a different file DENIED" 2 "$RC29B"
 assert_contains "chief deny remedy names edit-runner" "$(cat "$TMP/err29b")" "edit-runner"
+touch "$CH_REPO/.git/MERGE_HEAD"
+P30=$(budget_payload "$CH_REPO" scripts/c.sh | jq -c '. + {agent_id:"agent-fork-2",agent_type:"fork"}')
+run_hook_realstate "$P30" "$TMP/fires30.jsonl" >/dev/null 2>&1; RC30=$?
+assert_rc "fork child during a merge: conflict resolution carved out" 0 "$RC30"
+rm -f "$CH_REPO/.git/MERGE_HEAD"
 
 echo ""
 echo "orchestrator-inline-guard: $pass passed, $fail failed"
