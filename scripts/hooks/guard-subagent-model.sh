@@ -20,8 +20,8 @@
 # DENY CONDITION 1, unnamed model (both must hold):
 #   1. tool_input.model is absent, null, empty, or whitespace-only
 # (explicit null counts as absent).
-#   2. tool_input.subagent_type is anything but "fork". A fork always inherits
-#      the parent model and ignores `model`, so a missing one says nothing.
+#   2. tool_input.subagent_type is anything but "fork" (a fork inherits the parent model) or
+#      a named agent whose own file pins sonnet, or haiku with Agent disallowed.
 #
 # DENY CONDITION 2, Haiku is a leaf (both must hold):
 #   1. tool_input.model names Haiku: the word haiku, bounded by a
@@ -120,6 +120,22 @@ agent_def_keeps_agent() {
     return 1
 }
 
+agent_pins_cheap_model() {
+    local root f m
+    case "$1" in ''|*[!a-z0-9-]*|general-purpose|claude|explore|fork) return 1 ;; esac
+    for root in "${CLAUDE_PROJECT_DIR:-}" "${HOME:-}"; do
+        f="$root/.claude/agents/$1.md"
+        [ -n "$root" ] && [ -f "$f" ] || continue
+        m=$(awk 'NR == 1 { if ($0 !~ /^---[[:space:]]*$/) exit; next } /^---[[:space:]]*$/ { exit } /^model:/ { v = $0; sub(/^model:/, "", v); sub(/[[:space:]]+#.*$/, "", v); gsub(/["\047[:space:]]/, "", v); print tolower(v); exit }' "$f")
+        case "$m" in
+            sonnet) return 0 ;;
+            haiku) agent_def_keeps_agent "$1" && return 1; return 0 ;;
+        esac
+        return 1
+    done
+    return 1
+}
+
 input=$(cat 2>/dev/null || true)
 
 if [ "${SUBAGENT_MODEL_OK:-0}" = "1" ]; then
@@ -184,6 +200,7 @@ if [ -n "$model_trimmed" ]; then
 else
     # fork inherits the parent model and ignores `model`.
     [ "$subagent_type" != "fork" ] || exit 0
+    ! agent_pins_cheap_model "$subagent_type" || exit 0
     shape="${subagent_type:-<no-subagent_type>}/<no-model>"
     deny_msg="guard-subagent-model: unnamed-model Agent dispatch DENIED ($shape) — an Agent dispatch with no model silently inherits the PARENT session's model, billing the scarcer parent tier for work that may not need it (root CLAUDE.md: \"Every dispatch names an explicit model\"). Pass an explicit model on this dispatch; /lanes lists the live tiers/lanes available on this machine. subagent_type \"fork\" is exempt (it inherits the parent model). Deliberate override: relaunch with SUBAGENT_MODEL_OK=1 in the launching shell."
     short_msg="guard-subagent-model: unnamed-model Agent dispatch DENIED — pass an explicit model (SUBAGENT_MODEL_OK=1 to override)"

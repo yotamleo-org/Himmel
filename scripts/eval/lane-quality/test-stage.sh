@@ -49,6 +49,13 @@ case "$v" in
   die) kill -9 $$ ;;
   hold) echo ready >"$FAKE_HOLD.ready"; read -r _ <"$FAKE_HOLD.go"; v="$FAKE_COST_SONNET" ;;
   timeout) status='"timeout"'; state=timeout; v="$cap" ;;
+  refuse|refuse-529)
+    if [ "$v" = refuse ]; then est=400; emsg="Credit balance is too low"; else est=529; emsg="Overloaded"; fi
+    mkdir -p "$out"
+    jq -nc --arg task "$task" --arg model "$model" --argjson est "$est" --arg emsg "$emsg" \
+      '{task: $task, model: $model, cost_usd: 0, status: "api-error", plumbing: "api-error", is_error: true, api_error_status: $est, api_error_message: $emsg, accept_ok: false}' >>"$out/runs.jsonl"
+    jq -nc --arg id "$id" '{id: $id, state: "settled", usd: 0}' >>"$spent"
+    exit 78 ;;
 esac
 mkdir -p "$out"
 jq -nc --arg task "$task" --arg model "$model" --arg effort "$effort" --argjson cost "$v" --argjson status "$status" \
@@ -209,6 +216,19 @@ echo "8. the remaining budget rounds down to the cent"
 new_stage 1000
 FAKE_COST_SONNET=1.494 FAKE_COST_OPUS=1 stage 1 0.4 3 >"$TMP/s8.out" 2>&1
 check "after a run that cost 1.494 of 3, the next call is given 1.50, not 1.51" '[ "$(caps_called | awk "{print \$1 \" \" \$2}")" = "2.00 1.50" ]'
+
+echo "9. a call the provider refused ends the stage at once"
+new_stage 1000
+printf 'many-1 claude-sonnet-5-5 refuse\n' >"$TMP/ov9"
+FAKE_OVERRIDE="$TMP/ov9" FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 100 >"$TMP/s9.out" 2>&1; rc=$?
+check "a refused Credit balance is too low call: the stage makes one call and ends partial credit-exhausted, exit 3" '[ "$rc" -eq 3 ] && [ "$(wc -l <"$LOG" | tr -d " ")" = 1 ] && last <"$TMP/s9.out" | grep -q "^partial credit-exhausted"'
+check "its run event is status api-error at cost 0, not accepted, with the reason" 'jq -s -e "map(select(.event == \"run\")) | length == 1 and .[0].status == \"api-error\" and .[0].accepted == false and .[0].cost_usd == 0 and (.[0].reason | test(\"Credit balance is too low\"))" "$OUT/stage.jsonl" >/dev/null'
+check "no run event of the stopped stage says ok, and the stage never ends complete" 'nogrep -q "\"status\":\"ok\"" "$OUT/stage.jsonl" && nogrep -qx complete "$TMP/s9.out"'
+check "the end event is partial with the reason credit-exhausted" 'jq -s -e "last | .event == \"end\" and .result == \"partial\" and (.reason | startswith(\"credit-exhausted\"))" "$OUT/stage.jsonl" >/dev/null'
+new_stage 1000
+printf 'many-1 claude-sonnet-5-5 refuse-529\n' >"$TMP/ov9b"
+FAKE_OVERRIDE="$TMP/ov9b" FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 100 >"$TMP/s9b.out" 2>&1; rc=$?
+check "any other provider refusal also stops the stage after one call, named api-error with its status" '[ "$rc" -eq 3 ] && [ "$(wc -l <"$LOG" | tr -d " ")" = 1 ] && last <"$TMP/s9b.out" | grep -q "^partial api-error 529" && jq -s -e "map(select(.event == \"run\")) | .[0].status == \"api-error\"" "$OUT/stage.jsonl" >/dev/null'
 
 echo "test-stage: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
