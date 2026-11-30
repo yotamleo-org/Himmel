@@ -11,7 +11,7 @@
 # green for head $READY_STUB_HEAD (export it before go.sh runs), and hands every
 # other call to the next gh on PATH, so a suite's own gh stub keeps working.
 # Prepend <dir> to PATH for the go.sh call only.
-KP=${JIRA_PROJECT_KEY:-HIMMEL}
+KP=${KP:-HIMMEL}
 ready_pass_bin() {
     export GH_PR_SNAPSHOT_CACHE_DIR="$1/snapshot-cache"
     mkdir -p "$1" "$1/envroot" "$1/quota" || return 1
