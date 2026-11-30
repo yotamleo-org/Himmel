@@ -82,7 +82,7 @@ A brief that is a specified edit list, comment or rename sweep, fixture regenera
 **Escalation over top-down:** an Opus parent spawns a Fable child for the one
 hard call; using the top-tier lane AS parent is an operator choice, and it then
 delegates every implementation chunk downward. Work above your tier? Return it. **Inline implementation on a
-top-tier parent is the anti-pattern** — exception and budget in the hook header. [enforced: orchestrator-inline-guard]
+top-tier parent is the anti-pattern** — exception and budget in [enforcement.md](enforcement.md#orchestrator-inline-guardsh--inline-implementation-by-a-chief). [enforced: orchestrator-inline-guard]
 
 Invariants (not model-tuned): spawn depth and concurrency are capped by
 `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` / `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`.

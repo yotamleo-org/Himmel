@@ -23,14 +23,14 @@
 # dispatched) call (code.claude.com/docs/en/hooks, "Common Input Fields":
 # "Present only when the hook fires inside a subagent call."). Present =>
 # subagent session; absent => main-thread/parent. This hook uses the SAME
-# extraction idiom as orchestrator-inline-guard.sh's WORKER EXEMPTION (see
-# that hook's header for the full derivation), at the INVERSE polarity:
+# extraction idiom as orchestrator-inline-guard.sh's worker exemption (see
+# docs/internals/enforcement.md, its section, for the derivation), at the INVERSE polarity:
 # there, `agent_id` present EXEMPTS a worker from a parent-only gate; here,
 # `agent_id` present is the PRECONDITION for firing at all.
 #
 # DO-NOT-RETRY, on the record: an earlier attempt at a similar worker/parent
-# split used a CLAUDE_CODE_SESSION_ID-style env var and was REVERTED (see
-# orchestrator-inline-guard.sh's "A first attempt ... FALSIFIED" note). In
+# split used a CLAUDE_CODE_SESSION_ID-style env var and was REVERTED (the
+# falsified-attempt note is in docs/internals/enforcement.md, orchestrator-inline-guard section). In
 # this harness an Agent-tool dispatch runs as a nested sub-invocation of the
 # SAME top-level session (same session id, same transcript file) — that env
 # var means "this CLI process was itself launched as a child of something"

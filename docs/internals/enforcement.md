@@ -696,6 +696,19 @@ implementing inline instead of dispatching a worker.
   (an append failure is ignored) per decision: `exempt-allow`, `exempt-allow-unrecorded`, `retry-allow`, `deny`,
   `deny-fork`, `override`, `allow-no-branch`, `allow-default-branch`.
 
+- **Subagent discriminator (settled, do not retry).** The documented signal is the
+  `agent_id` payload field, present only when the hook fires inside a subagent call. A
+  first attempt keyed the exemption on `CLAUDE_CODE_CHILD_SESSION=1` and was falsified:
+  the genuine top-level orchestrator session launched through the armed or scheduled
+  path carries it too, because an Agent-tool dispatch runs as a nested sub-invocation
+  of the same top-level session (same session id, same transcript file), so the
+  variable means this CLI process was itself launched as a child of something and
+  would silence the guard for the very parent it targets. `agent_id` or nothing.
+- **Payload fields** (PreToolUse, code.claude.com/docs/en/hooks): `session_id`,
+  `prompt_id`, `transcript_path`, `cwd`, `permission_mode`, `effort`, `tool_name`,
+  `tool_input`, `tool_use_id`, and `agent_id` and `agent_type` inside a subagent. There
+  is no `model` field, which is why the guard keys on the launching shell's switch.
+
 Every unresolvable input (no `jq`, no repo, no branch) allows, except that a fork is
 denied before the branch is resolved, so a fork is denied even in a detached
 worktree; a deny needs the recorded state file, or a fork, as positive evidence.
