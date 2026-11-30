@@ -316,7 +316,7 @@ sum_acq="$(bash "$AZ" --doc "$TDOC" --root "$SUMROOT" --acquire --lock-only --su
 check "--summary: the release token is still printed on stdout" "1" "$(printf '%s\n' "$sum_acq" | grep -c '^release-token: ')"
 check "--summary: --lock-only prints the lock line and no other section" "1/0" "$(printf '%s\n' "$sum_acq" | grep -cE '^lock: ')/$(printf '%s\n' "$sum_acq" | grep -cE '^(locks|head|bank|procs|load): ')"
 check "--summary: an unwritable file prints the whole run and warns" "1/1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/no-such-dir/x.txt" 2>&1 | grep -c '^== LOCKS')/$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/no-such-dir/x.txt" 2>&1 | grep -c '^warning: could not write ')"
-printf 'not json' > "${GDOC%.md}.fleet.json"
+printf '{"workers":42}' > "${GDOC%.md}.fleet.json"
 check "--summary: a manifest that cannot be read is not an empty roster" "1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/sum-bad.txt" 2>&1 | grep -c 'manifest unreadable')"
 rm -f "${GDOC%.md}.fleet.json"
 

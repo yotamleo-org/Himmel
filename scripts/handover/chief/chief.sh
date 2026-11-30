@@ -3113,12 +3113,16 @@ BEGIN {
         prev_a = nn[2] + 0; prev_m = nn[3] + 0; prev_k = nn[4] + 0
         had = 1
         old = substr(v, RSTART)
-        if (match(old, /earlier: chief\.sh overflow --doc [^ ;]+/)) earlier = substr(old, RSTART + 33, RLENGTH - 33)
+        rest = old
+        while (match(rest, /earlier: chief\.sh overflow --doc [^ ;]+/)) {
+            earl[++ne] = substr(rest, RSTART + 33, RLENGTH - 33)
+            rest = substr(rest, RSTART + RLENGTH)
+        }
         if (match(old, /list: chief\.sh overflow --doc [^ ;]+/)) {
             oldlist = substr(old, RSTART + 30, RLENGTH - 30)
             d_old = oldlist; sub(/\/[^\/]*$/, "", d_old)
             d_new = ENVIRON["QDOC"]; sub(/\/[^\/]*$/, "", d_new)
-            if (d_old != d_new) earlier = oldlist
+            if (d_old != d_new) earl[++ne] = oldlist
         }
     }
     v = drop_clause(v, " || chief.sh next queue overflow:")
@@ -3157,7 +3161,9 @@ BEGIN {
         out = out (i == 1 ? "" : "|") keep
     }
     line = out tail
-    if (had || shorten_n + moved_n > 0) line = line " || chief.sh next queue overflow: older " (prev_a) ", shortened " (prev_m + shorten_n) ", moved " (prev_k + moved_n) "; list: chief.sh overflow --doc " ENVIRON["QDOC"] (earlier == "" ? "" : "; earlier: chief.sh overflow --doc " earlier)
+    earlier_clauses = ""
+    for (i = 1; i <= ne; i++) earlier_clauses = earlier_clauses "; earlier: chief.sh overflow --doc " earl[i]
+    if (had || shorten_n + moved_n > 0) line = line " || chief.sh next queue overflow: older " (prev_a) ", shortened " (prev_m + shorten_n) ", moved " (prev_k + moved_n) "; list: chief.sh overflow --doc " ENVIRON["QDOC"] earlier_clauses
     printf "%s\n", line
     printf "%s", hist > ENVIRON["QHIST"]
     printf "%d %d\n", shorten_n, moved_n > ENVIRON["QCNT"]
