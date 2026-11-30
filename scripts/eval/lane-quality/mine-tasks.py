@@ -346,7 +346,10 @@ def pump(p, keep, timeout):
         if select.select([fd], [], [], min(left, 0.5))[0]:
             data = os.read(fd, 65536)
             if not data:
-                return p.wait() == 0, False
+                try:
+                    return p.wait(timeout=max(deadline - time.monotonic(), 0)) == 0, False
+                except subprocess.TimeoutExpired:
+                    return False, True
             keep.feed(data)
         elif p.poll() is not None:
             return p.returncode == 0, False
