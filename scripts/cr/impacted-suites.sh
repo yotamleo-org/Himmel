@@ -21,8 +21,9 @@
 #       skill, `/<name>`. A changed *.sh whose stem holds a `-` or `_` is also
 #       matched by its bare stem (`guard_rc block-foo`, no .sh).
 #       A nested extensionless name under 6 characters (`bus`, `diff`) is
-#       matched by `/<name>` and by an explicit source line, never by a variable
-#       assignment of it or by an import of another module of that name.
+#       matched by `/<name>` and by an explicit source line; a script that assigns
+#       it to a variable counts only when the same script sources that variable,
+#       and an import of another module of that name never counts.
 #       A changed suite lists itself. --shell keeps only
 #       test-*.sh (what run-shell-tests.sh can run); the *.test.mjs / .js / .ts
 #       suites are listed without it and are run by their own runner — see
@@ -755,13 +756,13 @@ short_bare_name() {
 short_var_sourced_awk() {
     cat <<'EOF'
 BEGIN { re = ENVIRON["SHORT_RE"] }
-{ L[NR] = $0 }
-$0 ~ re { v = $0; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); sub(/\+?=.*/, "", v); V[v] = 1 }
+{ t = $0; sub(/[ \t]#.*/, "", t); L[NR] = t }
+t ~ re { v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); sub(/\+?=.*/, "", v); V[v] = 1 }
 END {
     for (i = 1; i <= NR; i++) {
         if (L[i] ~ /^[ \t]*#/) continue
         for (v in V)
-            if (L[i] ~ ("(^|[ \t;&|({])(source|\\.)[ \t]+[\"\047]?\\$\\{?" v "([^A-Za-z0-9_]|$)")) { print 1; exit }
+            if (L[i] ~ ("(^|[ \t;&|({])(source|\\.)[ \t]+\"?\\$\\{?" v "([^A-Za-z0-9_.]|$)")) { print 1; exit }
     }
 }
 EOF
@@ -1361,8 +1362,8 @@ closure_grep() {
 while [ -s "$front" ]; do
     : > "$work/srcpats"
     : > "$work/asgpats"
-    : > "$work/asgshort"
-    : > "$work/hit.asgshort"
+    : > "$work/asgshort" || io_fail "resetting the short-name assignment patterns"
+    : > "$work/hit.asgshort" || io_fail "resetting the short-name assignment hits"
     : > "$work/dirpats"
     : > "$work/srclits"
     : > "$work/importkeys" || io_fail "resetting import keys"
