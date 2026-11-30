@@ -753,6 +753,14 @@ git -C "$RL_KIT" remote set-url origin 'https://example.com:8080/x' || exit 1
 rl_doc "$RL/n11h/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11H="$RL/n11h/log"
 rl_run "$RL_KIT" "$LN11H" "$RL/n11h/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "N11h a plain host and port is still named in the refusal" 3 0 "$LN11H" 'origin not a GitHub remote (example.com)'
+git -C "$RL_KIT" remote set-url origin 'https://T0KENR:123/partgit@example.com/repo' || exit 1
+rl_doc "$RL/n11i/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11I="$RL/n11i/log"
+rl_run "$RL_KIT" "$LN11I" "$RL/n11i/HIMMEL-9640-N1-x-2026-11-26.md"
+rl_check "N11i a git at sign inside the path does not stand in for the user of the URL" 3 0 "$LN11I" 'origin not a GitHub remote' '!T0KENR'
+git -C "$RL_KIT" remote set-url origin 'ssh://git@host.example/o/r' || exit 1
+rl_doc "$RL/n11j/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11J="$RL/n11j/log"
+rl_run "$RL_KIT" "$LN11J" "$RL/n11j/HIMMEL-9640-N1-x-2026-11-26.md"
+rl_check "N11j the git user form still names its host" 3 0 "$LN11J" 'origin not a GitHub remote (host.example)'
 git -C "$RL_KIT" remote set-url origin git@github.com:o/r.git || exit 1
 mk_raw n7 '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' '# HIMMEL-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)' '- 10:00 LIVE — started'
 mkdir -p "$RL/n7"; cp "$tmp/n7.md" "$RL/n7/HIMMEL-9411-N1-x-2026-11-26.md"; LN7="$RL/n7/log"
