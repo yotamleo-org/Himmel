@@ -81,8 +81,8 @@
 #   Write|Edit|MultiEdit|NotebookEdit — the path is relative, has a ".." segment,
 #     does not resolve, or resolves outside: $HIMMEL_SIGNER_DOC; one decision
 #     file <doc dir>/specs/decisions/verbatim-decision-<digits>-<name>.txt that does
-#     not exist yet; /tmp/claude-<uid>/<project dir>/<session_id>/scratchpad/**,
-#     with session_id read from the payload.
+#     not exist yet; <the uid's claude scratch root>/<project dir>/<session_id>/scratchpad/**
+#     (the mode 2 scratch root), with session_id read from the payload.
 #
 # DEFAULT ACTION: mode 1 fails OPEN on its own infrastructure (no jq, an
 # unparseable payload) so it can never brick an ordinary session. Modes 2 and 3
@@ -593,13 +593,15 @@ EOF
                         ;;
                 esac
             fi
+        fi
+
+        # swallow-ok: no scratch dir means no scratch allowance.
+        tmpscratch=$(resolve "/tmp/claude-$(id -u 2>/dev/null)") || tmpscratch=""
+        if [ "$SG" -eq 1 ]; then
             # swallow-ok: a payload without a string session_id gets no scratchpad allowance.
             sg_sid=$(printf '%s' "$input" | jq -r '.session_id | select(type == "string") // empty' 2>/dev/null) || sg_sid=""
             case "$sg_sid" in "" | . | .. | *[!A-Za-z0-9._-]*) sg_sid="" ;; esac
-            # swallow-ok: no scratch dir means no scratch allowance.
-            sg_uid=$(id -u 2>/dev/null) || sg_uid=""
-            tmpscratch=""
-            [ -z "$sg_uid" ] || tmpscratch=$(resolve "/tmp/claude-$sg_uid") || tmpscratch=""
+            id -u >/dev/null 2>&1 || tmpscratch=""
             if [ -n "$sg_sid" ] && [ -n "$tmpscratch" ]; then
                 case "$resolved" in
                     "$tmpscratch"/*)
@@ -613,9 +615,6 @@ EOF
             fi
             deny "write-outside" "$resolved"
         fi
-
-        # swallow-ok: no scratch dir means no scratch allowance.
-        tmpscratch=$(resolve "/tmp/claude-$(id -u 2>/dev/null)") || tmpscratch=""
         if [ -n "$tmpscratch" ]; then
             case "$resolved" in
                 "$tmpscratch"/*) exit 0 ;;
