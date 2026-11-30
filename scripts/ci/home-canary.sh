@@ -141,7 +141,8 @@ if [ "$(atime_of "$FAKE_HOME/.env")" != "$env_atime_before" ]; then
   echo "home-canary: FAIL honeytoken .env was read (access time moved) -- a suite opened \$HOME/.env" >&2
 fi
 cap_alerts="$(grep -E '^CAP-ALERT ' "$LOG" || true)" # swallow-ok: no alert line is the common case
-if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && grep -qx '== Summary ==' "$LOG" && grep -qx ' FAIL: 0' "$LOG"; then
+if { [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; } && grep -qx '== Summary ==' "$LOG" && grep -qx ' FAIL: 0' "$LOG" \
+   && [ -z "${SUITE_IMPACTED_FROM_BASE:-}" ]; then
   timeout_alert="CAP-ALERT home-canary: the runner was stopped by HOME_CANARY_TIMEOUT=${TIMEOUT_S}s (rc=$rc) after its Summary printed FAIL: 0; every suite ran, no FAIL row; not failing the run"
   echo "$timeout_alert"
   cap_alerts="${cap_alerts:+$cap_alerts
