@@ -16,11 +16,11 @@ A relay MAY keep a worker's token (a `{{LETTER}}-<worker>-<hex>` rotation is opt
 Ask `{{PREDECESSOR}}` (minus `.md`) to re-brief each worker from its own socket,
 naming you and quoting the worker's token (and your fresh one, if issued).
 Arm `chief-wait.sh --succession <your session name>` before you wait (ACTION
-ZERO step 9); a quote-back is the worker's `SUCCESSION accepted` bullet. On
-that session's `RELAYED <n> of <m>` send it **`{{LETTER}} LIVE`**, naming each
-worker it could not relay (`LIVE` before `RELAYED` strands every worker not yet
-re-briefed). The tally is informational: on `WAKE succession partial` name each
-worker that did not quote back, and why, in a Results bullet; never resend LIVE.
+ZERO step 9); a quote-back is the worker's `SUCCESSION accepted` bullet. That
+session wraps right after its `RELAYED <n> of <m>`: send it no LIVE. The message
+names each worker it could not relay; send each the token-chain form yourself.
+The tally is informational: on `WAKE succession partial` name each
+worker that did not quote back, and why, in a Results bullet.
 Then re-arm without `--succession`.
 
 If this note has a `## Start, plan and design in flight` section, read its
@@ -85,7 +85,7 @@ One Edit replaces this block.>
 
 **Head:** {{HEAD_LINE}}
 **Usage at write:** {{BANK_LINE}}
-**Start:** run ACTION ZERO from `{{SUCCESSOR_DOC}}`; the predecessor `{{PREDECESSOR}}` relays once (relay-on-live), you send `{{LETTER}} LIVE` on its `RELAYED <n> of <m>`.
+**Start:** run ACTION ZERO from `{{SUCCESSOR_DOC}}`; the predecessor `{{PREDECESSOR}}` relays once (relay-on-live) and wraps right after its `RELAYED <n> of <m>`; you send it no LIVE.
 **Workers** (a worker is yours only once it has quoted back):
 
 {{WORKER_SESSION_LIST}}

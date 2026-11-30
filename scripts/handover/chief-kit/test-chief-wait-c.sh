@@ -188,8 +188,9 @@ wait_exit "$WPID"
 check "(hr) the relay wake still names the successor" "WAKE relay-on-live successor=S2" "$(head -n1 "$WORK/hr.out")"
 check "(hr) control: the relay line is sent and RELAYED stays the last line" "RELAYED 1 of 1" "$(tail -n1 "$WORK/hr.out")"
 check "(hr) control: the wake is printed once" "1" "$(grep -c '^WAKE ' "$WORK/hr.out")"
-check "(hr) the block's second line says: re-arm once, read nothing, wrap on LIVE, stop" "1" "$(sed -n 2p "$WORK/hr.out" | grep -c '^AFTER RELAYED: re-arm this waiter once.*read nothing.*LIVE.*chief.sh wrap.*stop')"
-check "(hr) and it names the bounded resume" "1" "$(sed -n 2p "$WORK/hr.out" | grep -c 'resumes after CHIEF_WAIT_HANDOVER_MIN minutes')"
+check "(hr) the block's second line says: send each SENDMESSAGE line, then RELAYED, then wrap, stop" "1" "$(sed -n 2p "$WORK/hr.out" | grep -c '^AFTER RELAYED: send each SENDMESSAGE line, then RELAYED to the successor, then run chief\.sh wrap.*stop')"
+check "(hr) the block's second line has no re-arm and no wait for LIVE" "0" "$(sed -n 2p "$WORK/hr.out" | grep -ci 're-arm\|LIVE')"
+check "(hr) the block's second line ends at chief.sh wrap, then stop" "1" "$(sed -n 2p "$WORK/hr.out" | grep -c "^AFTER RELAYED: .*RELAYED to the successor.*chief\.sh wrap <your doc> <release-token> '<one line>', then stop\$")"
 
 reset_stub
 I="$(new_inbox hr2)"

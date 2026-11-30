@@ -70,9 +70,9 @@ Run these, in order, and write the result as the first bullet under
    by hand; the token chain always rotates).
    `worker-preface.md` (`worker-sections/succession.md`) is the authority.
    A worker's quote-back is its `SUCCESSION accepted` Results bullet. **Arm step 10's
-   waiter with `--succession {{SESSION_NAME}}` BEFORE you wait**. On the
-   predecessor's `RELAYED <n> of <m>` send it **`{{LETTER}} LIVE`**, naming workers
-   not relayed. `WAKE succession complete` or `WAKE succession partial` is
+   waiter with `--succession {{SESSION_NAME}}` BEFORE you wait**. The predecessor
+   wraps right after its `RELAYED <n> of <m>`: send it no LIVE. That message names
+   the workers it did not relay; send each the token-chain form yourself. `WAKE succession complete` or `WAKE succession partial` is
    informational: write fresh nonces into `## Live state`, re-arm **without `--succession`**.
    Then close its window, re-ask judges: `chief-sections/successor-start.md`.
 10. **Start the approved waiter mode now.** Stream mode stays paused until the parent accepts the native
