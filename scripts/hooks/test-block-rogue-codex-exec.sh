@@ -222,6 +222,12 @@ run_hook Bash 'for p in a b; do codex exec "$p"; done'
 [ "$RC" -eq 2 ] && pass "raw run in a for loop blocked" || fail "for-loop codex exec bypassed (rc=$RC)"
 run_hook Bash 'command -v codex exec'
 [ "$RC" -eq 0 ] && pass "command -v lookup of two names allowed" || fail "command -v codex exec blocked (rc=$RC)"
+run_hook Bash 'echo "command -v"; echo "hint; codex exec example"'
+[ "$RC" -eq 0 ] && pass "a quoted command -v does not unbalance the quote strip" || fail "quoted command -v text blocked (rc=$RC)"
+run_hook Bash 'command -p -v codex exec'
+[ "$RC" -eq 0 ] && pass "command -p -v lookup allowed" || fail "command -p -v codex exec blocked (rc=$RC)"
+run_hook Bash "command -v $SD/rogue.sh"
+[ "$RC" -eq 0 ] && pass "command -v of a script path is a lookup, not a run" || fail "command -v of a script blocked (rc=$RC)"
 run_hook Bash 'command codex exec do it'
 [ "$RC" -eq 2 ] && pass "command-prefixed raw run blocked" || fail "command codex exec bypassed (rc=$RC)"
 run_hook Bash "command bash $SD/rogue.sh"
@@ -251,6 +257,12 @@ run_shim codex e go on
 [ "$RC" -eq 2 ] && pass "shim refuses the e alias" || fail "shim let codex e through (rc=$RC)"
 run_shim codex --version
 [ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran --version marker=unset" ] && pass "shim passes a non-exec run to the real codex, through two shim dirs" || fail "shim pass-through broke (rc=$RC out=$OUT)"
+mkdir -p "$SD/badbin"
+printf '%s\n' '#!/usr/bin/env bash' 'exit 1' > "$SD/badbin/readlink"
+chmod +x "$SD/badbin/readlink"
+OUT="$(env -u HIMMEL_CODEX_DISPATCH -u CODEX_EXEC_RAW_OK "PATH=$SD/badbin:$SHIM_DIR:$SHIM_DIR_B:$SD/real:$PATH" codex --version 2>&1)"
+RC=$?
+[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran --version marker=unset" ] && pass "a shim that cannot read the other shim's link still reaches the real codex" || fail "readlink failure broke the shim (rc=$RC out=$OUT)"
 run_shim HIMMEL_CODEX_DISPATCH=1 codex exec go on
 [ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran exec go on marker=unset" ] && pass "shim lets the dispatcher's marked run through and strips the marker" || fail "marked run refused or marker leaked (rc=$RC out=$OUT)"
 run_shim codex -m model e go on

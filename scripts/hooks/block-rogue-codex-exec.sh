@@ -105,9 +105,12 @@ _ENVPFX='(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|timeout|nohup|sudo|time|command|
 # shellcheck disable=SC2016
 _CODEX_BASE='([^[:space:]|;&()`]*[/\\])?(codex|codex\.exe)'
 _VERB='([[:space:]]+[^|;&]*)?[[:space:]]exec([[:space:];&|<>()]|$)'
+_strip_lookup() {
+    printf '%s' "$1" | sed -E "s/(^|[^A-Za-z0-9_])command[[:space:]]+(-p[[:space:]]+)?-[vV][^;&|\"']*/\1/g"
+}
 _raw_in_text() {
     local text stripped
-    text="$(printf '%s' "$1" | sed -E 's/(^|[^A-Za-z0-9_])command[[:space:]]+-[vV][^;&|]*/\1/g')"
+    text="$(_strip_lookup "$1")" || text="$1"
     stripped="$(printf '%s' "$text" | sed -e 's/"[^"]*"//g' -e "s/'[^']*'//g")"
     grep -Eiq "${_SEP}${_ENVPFX}${_CODEX_BASE}${_VERB}" <<<"$stripped" \
         || grep -Eiq "${_SEP}${_ENVPFX}'${_CODEX_BASE}'${_VERB}" <<<"$text" \
@@ -148,7 +151,8 @@ _scan_script() {
     return 0
 }
 
-OPERANDS="$(printf '%s\n' "$CMD" | grep -Eio "${_SEP}${_ENVPFX}${_INTERP}${_OPERAND}"; printf '%s\n' "$CMD" | grep -Eio "${_SEP}${_ENVPFX}${_DIRECT}")"
+CMD_OPS="$(_strip_lookup "$CMD")" || CMD_OPS="$CMD"
+OPERANDS="$(printf '%s\n' "$CMD_OPS" | grep -Eio "${_SEP}${_ENVPFX}${_INTERP}${_OPERAND}"; printf '%s\n' "$CMD_OPS" | grep -Eio "${_SEP}${_ENVPFX}${_DIRECT}")"
 _n=0
 _t=0
 while IFS= read -r _m; do
