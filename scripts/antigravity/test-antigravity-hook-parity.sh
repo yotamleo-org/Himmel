@@ -96,7 +96,7 @@ const hooksJson = read(".agents/hooks.json");
 const specNames = Object.keys(hooksJson);
 if (specNames.length !== 1) lines.push("SPEC-COUNT " + specNames.length + " (" + specNames.join(",") + ")");
 const spec = hooksJson[specNames[0]] || {};
-const installerName = (fs.readFileSync("scripts/antigravity/install-antigravity-backstop.sh", "utf8").match(/^\s*"(himmel-antigravity[a-z-]*)": \{/m) || [])[1];
+const installerName = (fs.readFileSync("scripts/antigravity/install-antigravity-backstop.sh", "utf8").match(/^\s*"(himmel-antigravity[a-z-]*)":\s*\{/m) || [])[1];
 if (specNames[0] !== installerName) lines.push("SPEC-NAME " + specNames[0] + " vs installer " + installerName);
 
 for (const ev of ["SessionStart", "Stop"]) {
