@@ -683,6 +683,10 @@ rl_doc "$RL/r4b/HIMMEL-9640-N1-x-2026-11-26.md" 1 '' HIMMEL-9640—fix || exit 1
 rl_doc "$RL/r4b/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md" 0 || exit 1; L4B="$RL/r4b/log"
 LC_ALL=C rl_run "$RL_KIT" "$L4B" "$RL/r4b/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md"
 rl_check "R4b a predecessor naming the key directly before an em dash covers the RESUME doc's key" 0 1 "$L4B" 'relaunch-exempt'
+rl_doc "$RL/r4c/HIMMEL-9640-N1-x-2026-11-26.md" 1 '' 'Follow-up—HIMMEL-9640' || exit 1
+rl_doc "$RL/r4c/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md" 0 || exit 1; L4C="$RL/r4c/log"
+LC_ALL=C rl_run "$RL_KIT" "$L4C" "$RL/r4c/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "R4c a predecessor naming the key directly after an em dash covers the RESUME doc's key" 0 1 "$L4C" 'relaunch-exempt'
 rl_doc "$RL/n2/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN2="$RL/n2/log"
 STUB_JSON='[]' rl_run "$RL_KIT" "$LN2" "$RL/n2/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "N2 no open PR is refused with today's text and no read-failed clause" 3 1 "$LN2" 'no spec-review record' '!open-PR read failed'
@@ -737,6 +741,10 @@ git -C "$RL_KIT" remote set-url origin 'https://T0KENX:p4ssx#frag@example.com/re
 rl_doc "$RL/n11e/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11E="$RL/n11e/log"
 rl_run "$RL_KIT" "$LN11E" "$RL/n11e/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "N11e a userinfo holding a fragment mark is printed without the userinfo" 3 0 "$LN11E" 'origin not a GitHub remote' '!T0KENX' '!p4ssx'
+git -C "$RL_KIT" remote set-url origin 'https://T0KENZ:pa/ss@example.com/repo' || exit 1
+rl_doc "$RL/n11f/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11F="$RL/n11f/log"
+rl_run "$RL_KIT" "$LN11F" "$RL/n11f/HIMMEL-9640-N1-x-2026-11-26.md"
+rl_check "N11f a userinfo holding a slash is printed without the userinfo" 3 0 "$LN11F" 'origin not a GitHub remote' '!T0KENZ'
 git -C "$RL_KIT" remote set-url origin git@github.com:o/r.git || exit 1
 mk_raw n7 '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' '# HIMMEL-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)' '- 10:00 LIVE — started'
 mkdir -p "$RL/n7"; cp "$tmp/n7.md" "$RL/n7/HIMMEL-9411-N1-x-2026-11-26.md"; LN7="$RL/n7/log"
