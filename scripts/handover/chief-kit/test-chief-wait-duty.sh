@@ -736,5 +736,131 @@ if want HB12; then
     lacks 'HB12 a longer word is no status marker, the worker stays live' "$OUT" 'WAKE held-blocker-stuck'
 fi
 
+C2='DUTY ci-masked 15@2345678 :: CI run 10 failed at this head after an earlier green run :: next: x'
+C3='DUTY ci-masked 16@3456789 :: CI run 11 failed at this head after an earlier green run :: next: x'
+tk_line() {
+    local n="$1" w="" t="" a="" i=0
+    while [ "$i" -lt "$n" ]; do
+        i=$((i + 1)); w="${w}X$i:WRAPPED,"; t="${t}X$i:WRAPPED,"; a="${a}X$i:MERGED#$((6000 + i)),"
+    done
+    printf 'TICK 03:00 hb=1m workers=%s%s livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=%s%s acts=%s%s inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip\n' "$w" "$2" "$t" "$3" "$a" "$4"
+}
+tick_bytes() { printf '%s\n' "$OUT" | grep -E '^(TICK |tick: )' | wc -c; }
+tick_of() { printf '%s\n' "$OUT" | grep '^TICK ' | head -n 1; }
+TK_L='N1:FRESH'; TK_T='N1:LIVE'; TK_A='N1:READY#7'
+
+if want TK1; then
+    reset TK1; lists "$C" "$C"; aged ci-masked 14@1234567 -
+    tk_line 400 "$TK_L" "$TK_T" "$TK_A" > "$STUB/tick.line"
+    base_bytes=$(wc -c < "$STUB/tick.line")
+    woke 1 'a wake whose manifest holds 400 closed workers'
+    tb=$(tick_bytes)
+    if [ "$tb" -le 6144 ]; then pass "TK1 the TICK block is $tb bytes (the full line is $base_bytes), under 6 KB"; else fail "TK1 the TICK block is $tb bytes (the full line is $base_bytes), over 6144"; fi
+    tl=$(tick_of)
+    if [ "${#tl}" -le 4096 ]; then pass "TK1 the TICK line itself is ${#tl} bytes, within its 4096-byte cap"; else fail "TK1 the TICK line is ${#tl} bytes, over 4096"; fi
+    contains 'TK1 the live worker stays in workers=' "$(tick_of)" ' workers=N1:FRESH '
+    contains 'TK1 the live worker stays in tails=' "$(tick_of)" ' tails=N1:LIVE '
+    contains 'TK1 the live worker stays in acts=' "$(tick_of)" ' acts=N1:READY#7 '
+    lacks 'TK1 no closed worker is printed' "$OUT" 'X1:WRAPPED'
+    contains 'TK1 the pointer line names the cap, the count and the file' "$OUT" "tick: over the 4096-byte TICK cap, left out 400 closed workers; full line in $inbox.wait.tick"
+    check 'TK1 the pointer file holds the full line' 1 "$(grep -c 'X400:MERGED#6400' "$inbox.wait.tick" 2>/dev/null)"
+fi
+
+if want TK2; then
+    reset TK2; lists "$C" "$C
+$C2"; aged ci-masked 14@1234567 -; aged ci-masked 15@2345678 -
+    tk_line 400 "$TK_L" "$TK_T" "$TK_A" > "$STUB/tick.line"
+    woke 1 'the first wake'
+    contains 'TK2 the first wake carries the pointer' "$OUT" 'tick: over the 4096-byte TICK cap, left out 400 closed workers'
+    woke 2 'the second wake, the same TICK line'
+    lacks 'TK2 the second wake prints no closed worker' "$OUT" 'X1:WRAPPED'
+    lacks 'TK2 the second wake has no pointer line' "$OUT" 'left out'
+    contains 'TK2 the second wake still carries the live worker' "$(tick_of)" ' workers=N1:FRESH '
+    tb=$(tick_bytes)
+    if [ "$tb" -le 1024 ]; then pass "TK2 the repeat TICK block is $tb bytes"; else fail "TK2 the repeat TICK block is $tb bytes, over 1024"; fi
+fi
+
+if want TK3; then
+    reset TK3; lists "$C" "$C
+$C2" "$C
+$C2
+$C3"; aged ci-masked 14@1234567 -; aged ci-masked 15@2345678 -; aged ci-masked 16@3456789 -
+    tk_line 0 'N2:FRESH' 'N2:LIVE' 'N2:READY#7' > "$STUB/tick.line"
+    woke 1 'N2 is live'
+    contains 'TK3 N2 is live in workers=' "$(tick_of)" ' workers=N2:FRESH '
+    tk_line 0 'N2:WRAPPED' 'N2:WRAPPED' 'N2:MERGED#7' > "$STUB/tick.line"
+    woke 2 'N2 wrapped between wakes'
+    contains 'TK3 the wake that sees the wrap shows it once in workers=' "$(tick_of)" ' workers=N2:WRAPPED '
+    contains 'TK3 and once in tails=' "$(tick_of)" ' tails=N2:WRAPPED '
+    contains 'TK3 and once in acts=' "$(tick_of)" ' acts=N2:MERGED#7 '
+    woke 3 'N2 stays wrapped'
+    lacks 'TK3 a worker that closed leaves workers=' "$(tick_of)" 'N2:WRAPPED'
+    lacks 'TK3 and tails=' "$(tick_of)" 'N2:'
+    contains 'TK3 workers= reads none' "$(tick_of)" ' workers=none '
+    contains 'TK3 tails= reads none' "$(tick_of)" ' tails=none '
+    lacks 'TK3 acts= is dropped, as tick.sh drops acts=none' "$(tick_of)" ' acts='
+fi
+
+if want TK4; then
+    reset TK4; lists "$C" "$C
+$C2"; aged ci-masked 14@1234567 -; aged ci-masked 15@2345678 -
+    tk_line 3 "$TK_L" "$TK_T" "$TK_A" > "$STUB/tick.line"
+    woke 1 'three closed workers, under the cap'
+    contains 'TK4 a TICK under the cap is printed whole' "$(tick_of)" ' workers=X1:WRAPPED,X2:WRAPPED,X3:WRAPPED,N1:FRESH '
+    lacks 'TK4 no pointer under the cap' "$OUT" 'left out'
+    woke 2 'the same line again'
+    contains 'TK4 the live worker is in workers= (negative control)' "$(tick_of)" ' workers=N1:FRESH '
+    contains 'TK4 the live worker is in tails= (negative control)' "$(tick_of)" ' tails=N1:LIVE '
+    contains 'TK4 the live worker is in acts= (negative control)' "$(tick_of)" ' acts=N1:READY#7 '
+    lacks 'TK4 the closed ones, shown once, are gone' "$(tick_of)" 'X1:'
+fi
+
+if want TK5; then
+    reset TK5; lists "$C"; aged ci-masked 14@1234567 -
+    lw=""; lt=""; la=""; i=0
+    while [ "$i" -lt 300 ]; do
+        i=$((i + 1)); lw="${lw}L$i:FRESH,"; lt="${lt}L$i:LIVE,"; la="${la}L$i:READY#$i,"
+    done
+    tk_line 0 "${lw%,}" "${lt%,}" "${la%,}" > "$STUB/tick.line"
+    woke 1 'a line over the cap with 300 live workers and no closed one'
+    tb=$(tick_bytes)
+    if [ "$tb" -le 6144 ]; then pass "TK5 the TICK block is $tb bytes, under 6 KB"; else fail "TK5 the TICK block is $tb bytes, over 6144"; fi
+    tl=$(tick_of)
+    if [ "${#tl}" -le 4096 ]; then pass "TK5 the TICK line itself is ${#tl} bytes, within its 4096-byte cap"; else fail "TK5 the TICK line is ${#tl} bytes, over 4096"; fi
+    contains 'TK5 the pointer names the cut fields, largest first' "$OUT" "tick: over the 4096-byte TICK cap, left out fields acts,workers; full line in $inbox.wait.tick"
+    lacks 'TK5 no closed workers are claimed' "$OUT" 'closed workers'
+    contains 'TK5 a small field stays' "$(tick_of)" ' capacity=ok '
+    check 'TK5 the pointer file holds the live rows' 1 "$(grep -c 'L300:READY#300' "$inbox.wait.tick" 2>/dev/null)"
+fi
+
+if want TK6; then
+    reset TK6; lists "$C" "$C
+$C2"; aged ci-masked 15@2345678 -
+    tk_line 3 "$TK_L" "$TK_T" "$TK_A" > "$STUB/tick.line"
+    after_sweep 1 'a telegram wake that prints no TICK line'
+    lacks 'TK6 the telegram wake prints no TICK line' "$OUT" 'TICK 03:00'
+    check 'TK6 and marks no closed worker as shown' 0 "$(wc -c < "$inbox.wait.tick-shown" 2>/dev/null || echo 0)"
+    woke 2 'the next wake that prints the TICK line'
+    contains 'TK6 the closed workers are still shown there' "$(tick_of)" ' workers=X1:WRAPPED,X2:WRAPPED,X3:WRAPPED,N1:FRESH '
+fi
+
+if want TK7; then
+    reset TK7; lists ""
+    tk_line 400 "$TK_L" "$TK_T" "$TK_A" > "$STUB/tick.line"
+    after_tick 1 'the first run saves the key'
+    tk_line 400 "$TK_L" "$TK_T" "$TK_A" | sed 's/ prs=#10 / prs=#10,#11 /' > "$STUB/tick.line"
+    start
+    i=0
+    while [ "$i" -lt 200 ] && ! { [ "$(count ticks)" -ge 3 ] && ! grep -q 'state=sampling' "$inbox.wait" 2>/dev/null; }; do sleep 0.1; i=$((i + 1)); done
+    kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null
+    hk=$(cat "$inbox.wait.housekeeping" 2>/dev/null)
+    contains 'TK7 the digest holds the changed tick' "$hk" 'tick changed=prs'
+    contains 'TK7 the queued line is capped, names what was left out, on one line' "$hk" ' | tick: over the 4096-byte TICK cap, left out 400 closed workers'
+    lacks 'TK7 the queued line carries no file pointer' "$hk" 'full line in'
+    lacks 'TK7 the queued line carries no closed worker' "$hk" 'X1:WRAPPED'
+    check 'TK7 the queue is one line' 1 "$(printf '%s\n' "$hk" | grep -c .)"
+    check 'TK7 no snapshot file is written by the digest' absent "$([ -e "$inbox.wait.tick" ] || [ -e "$inbox.wait.tick-digest" ] && echo present || echo absent)"
+fi
+
 if [ "$fails" -ne 0 ]; then printf '%s FAILED\n' "$fails"; exit 1; fi
 echo ALL PASS

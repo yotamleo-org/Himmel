@@ -7,13 +7,15 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
-import { decide, collect, loadTable, lintInputs, lintTable, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
+import { decide as decideWith, collect, loadTable, lintInputs, lintTable, parseRouteLine, aliasOfModel as aliasOf, parseFrontmatter as frontmatter } from '../route.mjs';
 import { classifyTicket, loadTrust } from '../cloud-route.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, '..', '..', '..');
 const FIXTURE = JSON.parse(readFileSync(join(HERE, 'fixtures/route/table.json'), 'utf8'));
 const REGISTRY = JSON.parse(readFileSync(join(HERE, '..', 'lanes.json'), 'utf8'));
+const FIXTURE_LANES = JSON.parse(readFileSync(join(HERE, 'fixtures/route/lanes.json'), 'utf8'));
+const decide = (t, s, a, registry) => decideWith(t, s, a, registry ?? (String(t.version).startsWith('fixture') ? FIXTURE_LANES : REGISTRY));
 const CLAUDE_ONLY = { env: {}, pathHas: () => false, installed: {} };
 const WITH_AGY = { env: {}, pathHas: (c) => c === 'agy', installed: {} };
 const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -218,7 +220,8 @@ test('a repo of no known class keeps native Claude and leaves the Antigravity la
   assert.equal(unknown.lanes['antigravity-t3'].egress, 'deny');
   assert.equal(unknown.lanes.sonnet.egress, 'allow');
   assert.equal(unknown.lanes.sonnet.up, true);
-  const noProvider = collect({ kind: 'thinker', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY }) });
+  const bare = { lanes: REGISTRY.lanes.map((l) => (l.id === 'antigravity-t3' ? { ...l, provider: undefined } : l)) };
+  const noProvider = collect({ kind: 'thinker', class: 'himmel-code' }, { deps: deps({ registry: bare, ctx: WITH_AGY }) });
   assert.equal(noProvider.lanes['antigravity-t3'].egress, 'deny', 'a lane with no known provider counts as deny');
 });
 
@@ -579,8 +582,9 @@ function factsOf(row) {
 }
 
 function laneIds(t) {
-  const ids = ['parent', 'api', ...Object.values(t.class_table.native)];
-  return [...ids, ...Object.keys(t.class_table).filter((k) => k !== 'native')];
+  const ids = ['parent', 'api', ...REGISTRY.lanes.filter((l) => l.class === 'claude-tier').map((l) => l.id)];
+  for (const c of Object.values(t.chains)) for (const e of c.lanes) if (!['native', 'parent', 'api'].includes(e) && !ids.includes(e)) ids.push(e);
+  return ids;
 }
 
 function fullSnapshot(t, trust, spent = []) {
@@ -588,7 +592,8 @@ function fullSnapshot(t, trust, spent = []) {
   const lanes = {};
   for (const id of laneIds(t)) {
     lanes[id] = { up: true, bank: bank(id), egress: 'allow' };
-    if (t.class_table[id]) lanes[id].models = Object.fromEntries(Object.values(t.class_table[id]).flat().map((m) => [m, { bank: bank(id) }]));
+    const held = REGISTRY.lanes.find((l) => l.id === id);
+    if (held?.class !== 'claude-tier' && held?.models) lanes[id].models = Object.fromEntries(held.models.map((m) => [m.id, { bank: bank(id) }]));
   }
   return { trust, class: 'himmel-code', session_trust: 'no', lanes, openings: {} };
 }
@@ -730,7 +735,7 @@ const INVARIANTS = {
 };
 
 const BREAKERS = {
-  I2(t) { t.class_table.native.deep = 'opus-9'; },
+  I2(t) { t.alias.opus = 'opus-9'; },
   I3(t) { t.chains.impl.fallback = { native: 'native-spent' }; },
   I4(t) { t.ladder = t.ladder.filter((rung) => rung !== 'standard:medium'); },
   I5(t) { t.rows.find((r) => r.id === 'J1').proposed.class = 'leaf'; t.rows.find((r) => r.id === 'J1').today.class = 'leaf'; },
@@ -784,8 +789,7 @@ test('table lint: a kind named by the agent-type map with no row is reported', (
 });
 
 test('table lint: a lane or model that lanes.json does not hold is reported', () => {
-  assert.match(lintOf((t) => { t.class_table.native.deep = 'opus-9'; })[0], /opus-9/);
-  assert.match(lintOf((t) => { t.class_table['antigravity-t3'].deep = ['gemini-9-carbon']; })[0], /gemini-9-carbon/);
+  assert.match(lintOf((t) => { t.alias.opus = 'opus-9'; })[0], /opus-9/);
   assert.match(lintOf((t) => { t.chains.impl.lanes.push('no-such-lane'); })[0], /no-such-lane/);
   assert.match(lintOf((t) => { t.chains.impl.named_only = ['no-such-lane']; })[0], /no-such-lane/);
 });
@@ -876,8 +880,8 @@ test('verify --helper carries the ticket, leg and PR so an evidence step can ope
 test('a named lane needs the model the caller names', () => {
   const lanes = { ...snap().lanes, claudex: lane() };
   assert.equal(decide(FIXTURE, snap({ lanes }), { kind: 'build', named_lane: 'claudex' }).refusal, 'no-lane');
-  const r = decide(FIXTURE, snap({ lanes }), { kind: 'build', named_lane: 'claudex', caller_model: 'gpt-6.2-sol' });
-  assert.deepEqual([r.lane, r.model], ['claudex', 'gpt-6.2-sol']);
+  const r = decide(FIXTURE, snap({ lanes }), { kind: 'build', named_lane: 'claudex', caller_model: 'x1' });
+  assert.deepEqual([r.lane, r.model, r.ranked], ['claudex', 'x1', false]);
 });
 
 test('a launch model verifies only as the table model or a prefix of its id; a lookalike or another version is a difference', () => {
@@ -1008,14 +1012,15 @@ test('table lint compares an agent pin only with a field that is not pending', (
 
 test('an external lane with an unknown first model and a spent second model returns the spent one, never no-lane', () => {
   const two = clone(FIXTURE);
-  two.class_table['ext-b'].standard = ['b1', 'b2'];
+  const twoLanes = clone(FIXTURE_LANES);
+  twoLanes.lanes.find((l) => l.id === 'ext-b').models.push({ id: 'b2', model_class: 'standard', chains: ['two'], efforts: ['low'], evidence: 'fixture' });
   const lanes = { ...snap().lanes, 'ext-a': lane({ up: false }), 'ext-b': lane({ models: { b1: { bank: 'unknown' }, b2: { bank: 'spent' } } }) };
-  const r = decide(two, snap({ lanes }), { kind: 'twochain' });
+  const r = decide(two, snap({ lanes }), { kind: 'twochain' }, twoLanes);
   assert.deepEqual([r.lane, r.model, r.bank], ['ext-b', 'b2', 'spent']);
   const open = { ...lanes, 'ext-b': lane({ models: { b1: { bank: 'unknown' }, b2: { bank: 'open' } } }) };
-  assert.equal(decide(two, snap({ lanes: open }), { kind: 'twochain' }).model, 'b2');
+  assert.equal(decide(two, snap({ lanes: open }), { kind: 'twochain' }, twoLanes).model, 'b2');
   const unknownOnly = { ...lanes, 'ext-b': lane({ models: { b1: { bank: 'unknown' }, b2: { bank: 'unknown' } } }) };
-  assert.equal(decide(two, snap({ lanes: unknownOnly }), { kind: 'twochain' }).refusal, 'no-lane');
+  assert.equal(decide(two, snap({ lanes: unknownOnly }), { kind: 'twochain' }, twoLanes).refusal, 'no-lane');
 });
 
 test('a hard-call ROUTE line takes a +1 step before its authority-only form', () => {

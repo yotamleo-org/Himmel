@@ -98,6 +98,8 @@ export function unknownOverlayKeys(base, local) {
   return unknown;
 }
 
+const RANKING_KEYS = ['model_class', 'chains', 'evidence'];
+
 // mergeLocalOverlay(base, local) -> merged registry object. A
 // TRUE per-lane overlay, not a wholesale replace: each entry in
 // `local.lanes` is merged onto the base lane sharing its `id` (local fields
@@ -118,6 +120,14 @@ export function mergeLocalOverlay(base, local) {
     // set or clear it (a local `false` would un-constrain a wizard lane).
     const { profileManaged: _ignored, ...patch } = rawPatch;
     const existing = byId.get(patch.id);
+    if (Array.isArray(patch.models)) {
+      const shared = new Map((existing?.models ?? []).map((m) => [m.id, m]));
+      patch.models = patch.models.map((m) => {
+        const own = Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => !RANKING_KEYS.includes(k)));
+        const base = shared.get(m?.id);
+        return base ? { ...(base.efforts ? { efforts: base.efforts } : {}), ...own, ...Object.fromEntries(RANKING_KEYS.filter((k) => k in base).map((k) => [k, base[k]])) } : own;
+      });
+    }
     if (existing && existing.dispatch && patch.dispatch) {
       const dispatch = {
         ...existing.dispatch,
@@ -467,12 +477,33 @@ export function runBankStatus(repoRoot, env, registry, run = execFileSync) {
   }
 }
 
+export function classTable(registry, classes) {
+  const held = (registry.lanes ?? []).flatMap((lane) => (lane.models ?? []).map((m) => ({ lane, m })));
+  const ranked = held.filter(({ m }) => classes.includes(m.model_class));
+  const out = ['| Class | Provider | Lane | Model | Chains | Efforts | Evidence |', '|---|---|---|---|---|---|---|'];
+  for (const cls of classes) {
+    for (const { lane, m } of ranked.filter((r) => r.m.model_class === cls)) {
+      out.push(`| ${cls} | ${lane.provider ?? ''} | ${lane.id} | ${m.id} | ${(Array.isArray(m.chains) ? m.chains : []).join(', ')} | ${(m.efforts ?? []).join(', ')} | ${m.evidence ?? ''} |`);
+    }
+  }
+  const unranked = held.filter((r) => !classes.includes(r.m.model_class));
+  out.push('', 'Unranked models run only when a caller names their lane, and the route records them as unranked:', '',
+    '| Lane | Model | Measured by |', '|---|---|---|');
+  for (const { lane, m } of unranked) out.push(`| ${lane.id} | ${m.id} | ${m.measured_by ?? ''} |`);
+  return out.join('\n') + '\n';
+}
+
 // --- CLI (no --check here; the drift guard is Task 6's check.mjs + bash hook) ---
 const mode = process.argv[2];
 if (process.argv[1]?.endsWith('resolve.mjs')) {
   const routes = () => execFileSync(process.execPath, [join(SCRIPT_DIR, 'route.mjs'), 'routes'], { encoding: 'utf8' });
   if (mode === '--routes') {
     process.stdout.write(routes());
+    process.exit(0);
+  }
+  if (mode === '--class-table') {
+    const { classes } = JSON.parse(readFileSync(join(SCRIPT_DIR, 'routing-table.json'), 'utf8'));
+    process.stdout.write(classTable(loadRegistry(), classes));
     process.exit(0);
   }
   const registry = loadRegistry();
