@@ -66,7 +66,7 @@ check_contains "no-provider refusal tells the caller what to do" "--provider" "$
 
 : > "$HIMMEL_HERMES_EGRESS_LEDGER"
 gate "$BRIEF" openai-codex
-check "handover brief x openai-codex allowed (brief-scoped conditional)" 0 "$rc"
+check "handover brief x openai-codex allowed (matrix allow)" 0 "$rc"
 gate "$BRIEF" anthropic
 check "handover brief x anthropic allowed" 0 "$rc"
 gate "$BRIEF" ollama

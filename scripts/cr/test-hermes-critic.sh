@@ -273,9 +273,8 @@ rm -f "$work/lane-seen"
 HANDOVER_DIR="$repo" HIMMEL_CLAUDE_LANE=claudex LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
     bash "$mini/scripts/cr/hermes-critic.sh" --repo "$repo" --base "$base" --goal "test goal" --route claude >/dev/null 2>"$work/lane-err"
 rc=$?
-[ "$rc" -ne 0 ] || fail "handover-state repo under claudex: expected a refusal, got rc=0"
-[ ! -e "$work/lane-seen" ] || fail "handover-state repo under claudex: the launcher ran anyway"
-grep -q 'corpus "handover-state"' "$work/lane-err" || fail "handover-state repo under claudex: stderr did not name the corpus: $(head -c 300 "$work/lane-err")"
+[ "$rc" -eq 0 ] || fail "handover-state repo under claudex: expected the run to proceed, got rc=$rc: $(head -c 300 "$work/lane-err")"
+[ -e "$work/lane-seen" ] || fail "handover-state repo under claudex: the launcher did not run"
 rm -f "$work/lane-seen"
 HIMMEL_CLAUDE_LANE=claudex LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
     bash "$mini/scripts/cr/hermes-critic.sh" --repo "$repo" --base "$base" --goal "test goal" --route claude >/dev/null 2>"$work/lane-err"

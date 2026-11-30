@@ -57,8 +57,8 @@ r="$(egress openrouter "$W/phi")";   case "$r" in 3\|\|*salus*) r=ok;; esac
 check "openrouter + salus repo refused (names corpus)" ok "$r"
 r="$(egress openrouter "$W/vault")"; case "$r" in 3\|\|*luna-personal*) r=ok;; esac
 check "openrouter + vault (.obsidian) repo refused"    ok "$r"
-r="$(egress claudex "$W/hand/sub")"; case "$r" in 3\|\|*handover-state*) r=ok;; esac
-check "claudex + handover-state repo refused (conditional)" ok "$r"
+r="$(egress claudex "$W/hand/sub")"
+check "claudex + handover-state repo: allowed (parity with anthropic)" "0||" "$r"
 r="$(egress openrouter "$REPO")";    check "openrouter + himmel repo: allowed, launcher cwd = reviewed repo" "0|$REPO|" "$r"
 r="$(egress claudex "$REPO")";       check "claudex + himmel repo: allowed"     "0||" "$r"
 r="$(egress claudex "$W/plain")";    case "$r" in 3\|\|*"no known corpus"*) r=ok;; esac

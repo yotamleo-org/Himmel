@@ -264,7 +264,7 @@ for (const config of CONFIGS) {
     assert.ok(hooks.length > 0, 'expected at least one command hook');
     const untimed = hooks.filter((h) => h.timeout === null).map((h) => labelFor(h.command));
     assert.deepEqual(untimed, [], `left on Claude Code's 600s default: ${untimed.join(', ')}`);
-    const ALLOWED = [3, 10, 15, 20, 30, 60, 63];
+    const ALLOWED = [3, 10, 15, 20, 30, 60, 180];
     const outOfBand = hooks.filter((h) => !ALLOWED.includes(h.timeout));
     assert.deepEqual(outOfBand.map((h) => `${labelFor(h.command)}=${h.timeout}s`), []);
     assert.ok(Math.min(...ALLOWED) >= SLO_P95_MS * MIN_TIMEOUT_HEADROOM / 1000);

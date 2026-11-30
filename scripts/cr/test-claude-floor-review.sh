@@ -395,9 +395,8 @@ check "29 no provenance artifact" no "$([ -e "$R/.git/cr-floor/$HEAD_SHA.json" ]
 
 mk_repo 30; row codex unavailable quota
 HANDOVER_DIR="$R" HIMMEL_CLAUDE_LANE=claudex run_sut
-check "30 handover-state repo under claudex -> exit 3" 3 "$RC"
-check "30 claude never invoked" no "$([ -e "$REC/argv" ] && echo yes || echo no)"
-has "30 names the corpus" 'corpus "handover-state"' "$W/out"
+check "30 handover-state repo under claudex -> exit 0" 0 "$RC"
+check "30 claude invoked" yes "$([ -e "$REC/argv" ] && echo yes || echo no)"
 
 mk_repo 31; row codex unavailable quota
 PROMPT_REPO="$W/unreadable-prompt"
