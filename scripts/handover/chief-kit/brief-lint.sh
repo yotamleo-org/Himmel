@@ -134,7 +134,7 @@ resume_pred_ran() {
     [ "$count" -eq 1 ] || return 1
     ptitle="$(sed -n '/^# /{p;q;}' "$cand")"  # read-sink-ok: the candidate is a file beside the brief being linted
     while read -r k; do
-        printf '%s\n' "$ptitle" | grep -Eq "(^|[^[:alnum:]_-])${k}([^[:alnum:]_]|\$)" || return 1
+        printf '%s\n' "$ptitle" | grep -Eq "(^|[[:space:]([{<\"'/,:])${k}([[:space:]]|[]),.:;!?'\"/>}]|\$)" || return 1
     done < <(sed -n '/^# /{p;q;}' "$doc" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+')  # read-sink-ok: the brief being linted
     worker_doc_has_run "$cand"
 }
@@ -351,8 +351,9 @@ def open_prs(key):
         step = 'origin'
         m = NWO_RE.match(origin)
         if not m:
-            host = re.match(r'^(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^/@]*@)?([A-Za-z0-9.-]+)(?:[:/?#]|$)', origin)
-            return None, 'origin not a GitHub remote (%s)' % (host.group(1) if host else 'none')
+            auth = re.split(r'[/?#]', re.sub(r'^[A-Za-z][A-Za-z0-9+.-]*://', '', origin), 1)[0].rpartition('@')[2]
+            host = re.match(r'[A-Za-z0-9.-]+', auth)
+            return None, 'origin not a GitHub remote (%s)' % (host.group(0) if host else 'none')
         nwo = m.group(1)
         raw = os.environ.get('BRIEF_LINT_GH_TIMEOUT', '')
         limit = int(raw) if re.fullmatch(r'[0-9]+', raw) and int(raw) >= 1 else 20
