@@ -177,6 +177,39 @@ still alerts and the original exit code stands; the alert says which off it was:
 `fallback: off (HIMMEL_API_FALLBACK=<value> is not on)`. No caller sets `on`.
 When a caller does, the usage preflight remains the gate on the subscription bank.
 
+## The user's chain
+
+`HIMMEL_API_CHAIN` lets one user choose, for the judge, critic, eval and every other call they launch, which API
+accounts are tried and in what order, and whether the subscription is the last step. Unset (the default) changes
+nothing: `HIMMEL_API_ACCOUNT` and `HIMMEL_API_FALLBACK` behave as described above, the subscription stays off, and
+every existing user keeps working. Set it in the shell or settings that launch the call, as a comma list of account
+letters, optionally ending in `sub`:
+
+| Value | What the call does |
+|---|---|
+| `B,A` | tries B; a credit-exhausted or rejected-key answer moves it to A; no subscription |
+| `A,B,sub` | tries A, then B, then runs once on the subscription |
+| `sub` | no API call at all: needs no lane, account or key, so a user with no API still gets their answer |
+
+- **It owns the call's account and fallback.** `HIMMEL_API_ACCOUNT` and `HIMMEL_API_FALLBACK` are ignored for the
+  call. Without `sub` the subscription never runs, even with `HIMMEL_API_FALLBACK=on` (the alert says
+  `fallback: off (HIMMEL_API_CHAIN does not end in sub)`); with `sub` it runs whatever `HIMMEL_API_FALLBACK` says.
+- **Order is the list's order**, not the credit grant's expiry. An account marked exhausted or with no room for the
+  budget is passed over, and a marked one is taken only when no other account has room. A caller's `ANTHROPIC_API_KEY`
+  cannot follow the walk, as on auto, so each account reads its own key file.
+- **The walk stops at the first account that answers**, including with an error that is not about credit: the call
+  failed on its own account, not the account's credit, so the next account would fail the same way. Only the end of
+  the chain (every account out of credit or rejected, or a failed call) reaches `sub`.
+- **The gates of the failure path still hold.** A critic call never runs on the subscription, whatever the chain
+  says; a call granted `Edit`, `Write` or `Bash` never replays a run that started; the native usage preflight still
+  decides the `sub` step; a lane that is off refuses a chain that names an account (a chain of `sub` alone needs no
+  lane). A chain is explicit naming, so it skips the himmel-repo-only gate of auto routing and the role map.
+- **A chain of `sub` alone** raises no alert (it is the user's own choice); the launch row is the usual
+  `sub-fallback` row.
+- **A malformed chain** (an unknown or repeated letter, an empty entry, an entry after `sub`) is refused before any
+  call, with no fallback.
+- **`judge-call.sh` reads it through `claude-api.sh`**, so one value drives every kind.
+
 ## Records
 
 The fallback appends one row to the same `launches.jsonl` as the API call:

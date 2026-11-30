@@ -2537,3 +2537,89 @@ test('Uj5606a: a preflight that prints no known verdict refuses; a printed BANK-
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(g.called(), true);
 });
+
+const chain = (f, value, extra = {}) => launch(keyFiles(f), { HIMMEL_API_ACCOUNT: 'auto', HIMMEL_API_CHAIN: value,
+  HIMMEL_API_KIND: 'judge', HIMMEL_API_JOB_ID: 'job-chain', ...extra });
+const INVALID_KEY = JSON.stringify({ type: 'result', is_error: true, result: 'API Error: 401 Invalid API key' });
+
+test('a chain calls the accounts in the order it names, whatever the account in the environment says', () => {
+  for (const [value, first] of [['A,B', 'AAAA'], ['B,A', 'BBBB']]) {
+    const f = fixture();
+    const r = chain(f, value, { HIMMEL_API_ACCOUNT: 'A' });
+    assert.equal(r.status, 0, `${value}: ${r.stderr}`);
+    assert.deepEqual(keysUsed(f), [first], value);
+  }
+});
+
+test('a chain stops at the first account that answers and walks on past a credit-exhausted or rejected one', () => {
+  const answered = fixture();
+  assert.equal(chain(answered, 'A,B').status, 0);
+  assert.deepEqual(keysUsed(answered), ['AAAA']);
+  const dry = fixture();
+  const r = chain(dry, 'B,A', { STUB_DEAD_TAILS: 'BBBB', STUB_DEAD_OUT: DEAD });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(keysUsed(dry), ['BBBB', 'AAAA']);
+  assert.match(r.stdout, /"result":"hi"/);
+  const bad = fixture();
+  const k = chain(bad, 'A,B', { STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: INVALID_KEY });
+  assert.equal(k.status, 0, k.stderr);
+  assert.deepEqual(keysUsed(bad), ['AAAA', 'BBBB']);
+});
+
+test('a chain ending in sub runs the call on the subscription once its accounts are spent, whatever HIMMEL_API_FALLBACK says', () => {
+  const f = fixture();
+  native(f, 10);
+  const r = chain(f, 'A,B,sub', { HIMMEL_API_FALLBACK: 'off', STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
+  assert.equal(fbCalls(f), 1);
+  assert.match(r.stdout, /from-sub/);
+});
+
+test('a chain without sub never takes the subscription, even with HIMMEL_API_FALLBACK=on', () => {
+  const f = fixture();
+  native(f, 10);
+  const r = chain(f, 'A,B', { ...FB_ON, STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 6, r.stderr);
+  assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
+  assert.equal(fbCalls(f), 0);
+  assert.match(r.stderr, /fallback: off \(HIMMEL_API_CHAIN does not end in sub\)/);
+});
+
+test('a user with no API account and the chain sub gets the answer from the subscription, with the lane off and no key', () => {
+  const f = fixture();
+  native(f, 10);
+  const r = f.run(f.good, { HIMMEL_API_LANE: undefined, HIMMEL_API_ACCOUNT: undefined, HIMMEL_API_KEY_ID: undefined,
+    ANTHROPIC_API_KEY: undefined, HIMMEL_API_CHAIN: 'sub', HIMMEL_API_KIND: 'judge', STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(fbCalls(f), 1);
+  assert.equal(f.called(), false, 'an API call was made');
+  assert.match(r.stdout, /from-sub/);
+  assert.equal(alerts(f).length, 0, 'the chosen route raised an alert');
+});
+
+test('the chain sub replays a stdin prompt on the subscription, and a critic call never takes it', () => {
+  const f = fixture();
+  native(f, 10);
+  const r = spawnSync('bash', [LAUNCH, ...STDIN_ONLY], { env: { ...keyFiles(f), HIMMEL_API_CHAIN: 'sub', HIMMEL_API_KIND: 'judge',
+    STUB_STDIN: join(f.dir, 'stdin.seen'), STUB_FB_OUT: FB_OK }, input: PROMPT, encoding: 'utf8', cwd: HIMMEL_REPO });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(join(f.dir, 'stdin.seen.fb'), 'utf8'), PROMPT);
+  const c = fixture();
+  native(c, 10);
+  const k = chain(c, 'sub', { HIMMEL_API_KIND: 'critic', STUB_FB_OUT: FB_OK });
+  assert.equal(k.status, 2, k.stderr);
+  assert.equal(fbCalls(c), 0);
+});
+
+test('a malformed chain is refused before any call and never takes the subscription', () => {
+  for (const value of ['A,sub,B', 'sub,A', 'E', 'a', 'A,A', 'A,,B', ',A', 'A,', 'auto', 'A B']) {
+    const f = fixture();
+    native(f, 10);
+    const r = chain(f, value, { ...FB_ON, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, 2, `${value}: ${r.stderr}`);
+    assert.match(r.stderr, /refused: HIMMEL_API_CHAIN /, value);
+    assert.deepEqual(keysUsed(f), [], value);
+    assert.equal(fbCalls(f), 0, value);
+  }
+});

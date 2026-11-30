@@ -13,6 +13,8 @@
 #        status RECORDED (exit 0) | STALE | MISSING | DENIED | ERROR | UNRECORDED | REFUSED | TIMEOUT (exit 3);
 #        exit 2 = a usage refusal before any call. A refused or failed API call alerts inside claude-api.sh and
 #        never runs on the subscription: the fallback is off by default, and only HIMMEL_API_FALLBACK=on opts in.
+#        HIMMEL_API_CHAIN (claude-api.sh) is the user's own chain, read through it: the accounts named, in that order,
+#        then the subscription only when the chain ends in sub; a chain of sub alone needs no API account.
 set -u
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
