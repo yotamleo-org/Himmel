@@ -213,15 +213,17 @@ cat > "$T/list5.json" <<EOF
  {"id":"$ATL","scope":"local","enabled":true,"projectPath":"$T/wt-localtracked"},
  {"id":"$ATL","scope":"local","enabled":true,"projectPath":"$T/wt-tracked"},
  {"id":"$ATL","scope":"local","enabled":true,"projectPath":"$T/wt-tracked/sub"},
- {"id":"$ATL","scope":"local","enabled":true,"projectPath":"$T/nogit"}
+ {"id":"$ATL","scope":"local","enabled":true,"projectPath":"$T/nogit"},
+ {"id":"$ATL","scope":"local","enabled":true,"projectPath":"$T/sublink"}
 ]
 EOF
-mkdir -p "$T/wt-tracked/sub"
+mkdir -p "$T/wt-tracked/sub"; ln -s "$T/wt-tracked/sub" "$T/sublink" || exit 2
 printf '{"version":2,"plugins":{"%s":[]}}\n' "$ATL" > "$T/ip5.json"
 out="$(PATH="$T/gitfail:$PATH" STUB_LIST="$T/list5.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip5.json" bash "$DEDUPE" 2>&1)"; rc=$?
 NAME="a git that cannot read a linked worktree or a folder inside a checkout fails closed (file edit), a folder with no .git still goes to the CLI"
-if [ "$rc" -eq 0 ] && [[ "$out" == *"would remove (git unreadable)  local   $T/wt-localtracked"* && "$out" == *"would remove (git unreadable)  local   $T/wt-tracked"* \
-   && "$out" == *"would remove (git unreadable)  local   $T/wt-tracked/sub"* && "$out" == *"would remove  local   $T/nogit"* ]]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
+if [ "$rc" -eq 0 ] && [[ "$out" == *"would remove (git unreadable)  local   $T/wt-localtracked"* && "$out" == *"would remove (git unreadable)  local   $T/wt-tracked"$'\n'* \
+   && "$out" == *"would remove (git unreadable)  local   $T/wt-tracked/sub"* && "$out" == *"would remove (git unreadable)  local   $T/sublink"* \
+   && "$out" == *"would remove  local   $T/nogit"* ]]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
 : > "$T/log"
 out="$(PATH="$T/gitfail:$PATH" STUB_LIST="$T/list5.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip5.json" bash "$DEDUPE" --apply 2>&1)"; rc=$?
 NAME="--apply with a git that cannot be read runs the CLI uninstall only for the folder with no .git"

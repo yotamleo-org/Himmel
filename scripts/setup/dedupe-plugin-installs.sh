@@ -47,7 +47,8 @@ BIN="${HIMMEL_CLAUDE_BIN:-claude}"
 IPJSON="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}"
 
 in_git_tree() {
-    local d="$1"
+    local d
+    d="$(cd "$1" 2>/dev/null && pwd -P)" || return 1
     while [ "$d" != "/" ] && [ "$d" != "." ]; do
         [ ! -e "$d/.git" ] || return 0
         d="$(dirname "$d")"
