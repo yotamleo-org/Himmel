@@ -11,8 +11,9 @@ the earlier audit are in [`prompt-cache.md`](prompt-cache.md).
 
 - **Data.** Every session transcript under `~/.claude/projects` modified in the 72 hours
   to 2026-11-30 15:31 (UTC+1): 3,263 files, 180,690 assistant turns parsed (rows
-  deduplicated by message id). Files are picked by modification time, then only turns
-  stamped inside the 72 hours are counted: 178,650 of them have
+  deduplicated by message id). Files are picked by modification time at scan time (a file
+  last written after the scan is not read), then only turns stamped inside the 72 hours
+  are counted: 178,650 of them have
   `cache_creation_input_tokens > 0`, and those are the turns in the table below. Numbers are the
   `usage` fields as written; nothing is estimated. Nothing was edited and no session was
   run: the scan read transcripts only, at low I/O priority.
@@ -47,12 +48,12 @@ Hourly cache written on 11-30 runs 2.4 M to 16.1 M tokens, all `normal` growth (
 ## Result 1: fleet-wide spikes (the station-transcript check)
 
 The 59 rewriting turns sit in **three clusters** (8 + 36 + 15), each a burst of many sessions within about five
-minutes plus a few late wakes (times UTC+1); no five-minute bucket outside them holds more
+minutes (A and B also have late wakes; C has none; times UTC+1); no five-minute bucket outside them holds more
 than two.
 
 | Cluster | Onset | Rewriting turns | Tokens written | Edit-side event found |
 |---|---|---|---|---|
-| A | 11-27 23:21:57 to 23:23:00, and 2 late wakes at 23:30:35 and 23:33:05 | 6 in the burst plus the 2 late wakes (8 in all, 7 sessions) | 3.50 M | none found: no memory, `CLAUDE.md` or settings write; account skills/plugins sync folders last written 23:18:06 and 23:19:19 (about 2.5 min earlier) |
+| A | 11-27 23:21:57 to 23:23:00, and 2 late wakes at 23:30:35 and 23:33:05 | 6 in the burst plus the 2 late wakes (8 in all, 7 sessions) | 3.50 M | none found: no memory, `CLAUDE.md` or settings write; account skills/plugins sync folders last written 23:18:06 and 23:19:19 (3 min 51 s and 2 min 38 s before onset) |
 | B | 11-28 06:36:44 to 06:41:55, and 2 more late wakes at 06:56 and 07:13 | 34 in the burst (about 30 sessions, 7 of them subagents) plus the 2 late wakes (36 in all) | 10.90 M in the burst plus 1.03 M (11.93 M in all) | none found: last memory write 06:31:04; skills sync folder written 06:36:27 |
 | C | 11-29 00:15:04 to 00:19:27 | 15 | 4.47 M | none found: first memory write of that night 00:20; skills sync folder written 00:14:38 |
 
@@ -60,8 +61,9 @@ What the rewrites have in common:
 
 - **The static head mostly stayed warm.** Most rewriting turns still read a small head
   (7,341 to 29,693 tokens, one value per session profile; a few read 0) and wrote 35 k to
-  930 k. That is the signature of a break just after the built-in tools block, not of a
-  TTL or a new session.
+  930 k. That is consistent with a break early in the prefix (the tools block is the
+  likeliest place, but these totals do not locate it) and is not a TTL expiry of the whole
+  prefix or a new session; an expiry of a later part is not ruled out.
 - **A tool-list change precedes it.** In the cluster-B session read turn by turn, a
   `deferred_tools_delta` removed the five `qmd` MCP tools and an `mcp_instructions_delta`
   removed the `qmd` server at 06:36:32; the next turn (06:36:54) read 7,341 and wrote
@@ -78,13 +80,15 @@ What the rewrites have in common:
   begin 17 s and 26 s after the account sync wrote its manifest. The round written at
   2026-11-30 15:32:58 fell after the 15:31 cutoff: a separate scan of the last three
   hours (to 15:36) found 15 live sessions and **0** rewrites after it, over a window of
-  only about three minutes.
+  only about three minutes: that shows none in that interval, and does not settle the
+  longer lags of the clusters.
 
 Conclusion for step 2: three real fleet-wide rewrite spikes in 72 hours, 19.9 M tokens
-in the clusters, **none matched to a `settings.json`, `CLAUDE.md` or memory edit**; the
-best-matched cause is a change of the tool list (in the one session read turn by turn, a
-`qmd` MCP disconnect) landing on many live sessions at once. Cause is correlated, not
-yet reproduced.
+in the clusters, **none matched to a `settings.json`, `CLAUDE.md` or memory edit**; a
+change of the tool list is the best-matched **hypothesis**, not a fleet-level result: one
+session was read turn by turn (a `qmd` MCP disconnect), a tool-list delta precedes 23 of
+the 50 main-session rewrites, and 36 of the 59 rewriting turns are unattributed or were
+not joined. Correlated, not yet reproduced.
 
 ## Result 2: the table of edit kinds
 
@@ -114,12 +118,12 @@ session with a turn in the window (an upper bound on the sessions that loaded th
 previous turn's, more created than read, a previous read of at least 20,000): a partial
 invalidation that keeps at least half of the previous read, or a collapse the criteria
 exclude, is not flagged (see Limits). Each memory row's window
-runs from its first edit to 15 to 35 minutes after its last, cut at the onset of a
-cluster where one begins sooner (the 06:00 row); the hook-script row is one
+runs from its first edit to 15 to 35 minutes after its last, cut at 06:36:00 for the
+06:00 row (44 s before cluster B began); the hook-script row is one
 all-day aggregate (03:58 to 15:31), not a per-edit window.
 
-The memory rows are the strongest: four bursts (about 800 file writes, up to 36 sessions
-live) with no rewrite in any window. The 06:00 burst is **confounded**, because cluster B
+The memory rows are the strongest: four events (about 800 file
+writes, two of them single-file edits, up to 42 sessions live) with no rewrite in any window. The 06:00 burst is **confounded**, because cluster B
 starts 5.7 minutes after its last write, and counts as no evidence either way. The rows resting on 2 or 3 sessions say
 only that nothing was seen.
 
@@ -148,14 +152,18 @@ VM slice.
 
 ## What the VM slice must confirm
 
-Per edit kind, one session with a stable context, one edit, one turn, read
+Per edit kind, one session with a verified warm cache before the edit (a probe turn that
+reads the whole prefix) and the edit and the next turn inside the cache TTL, so an
+edit-induced miss cannot be told from an expired cache by luck; one edit, one turn, read
 `cache_read_input_tokens` and `cache_creation_input_tokens` from that turn, and prove the
 session picked the edit up (a transcript event shows the reload, or a fresh marker in
 the edited text reaches the turn with no file-read tool in reach, so the model cannot
 have read the file itself); a turn that never loaded the edit proves nothing. Each kind at
 least twice with a no-edit control between: user, project and local settings, the remote
 managed-settings sync, root and
-nested `CLAUDE.md`, memory index and file, a hook script. Plus the two mechanisms found
+nested `CLAUDE.md`, memory index and file, a hook script (for a hook, prove out of band
+that the edited hook ran; a marker put in the prompt would change the input the trial
+holds constant). Plus the two mechanisms found
 here: (a) disconnect and reconnect an MCP server mid-session, once with the same tool list
 and once with fewer tools; (b) rewrite the synced skills manifest. `cache-probe.sh
 invalidation --event` is the reader.
