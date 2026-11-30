@@ -1084,7 +1084,7 @@ _host_text_masked() {
             done
             ;;
         gh)
-            [ "$aw" = 1 ] && [ "$np" -gt 2 ] || return 1
+            [ "$aw" = 1 ] && [ "${ST_W[pw[0]]}" = gh ] && [ "$np" -gt 2 ] || return 1
             case "${ST_LW[pw[1]]} ${ST_LW[pw[2]]}" in
                 "api "* | "pr comment" | "pr review" | "pr create" | "pr edit" | "issue comment") ;;
                 *) return 1 ;;
