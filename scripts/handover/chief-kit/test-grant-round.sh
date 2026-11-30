@@ -74,7 +74,7 @@ if [ -n "${GH_ARGS_LOG:-}" ]; then echo "$*" >> "$GH_ARGS_LOG"; fi
 if [ "${1:-} ${2:-}" = "pr list" ]; then
     [ -z "${GH_LIST_FAIL:-}" ] || { echo "gh: list failed" >&2; exit 1; }
     ln=0
-    if [ -n "${GH_LIST_COUNT:-}" ]; then ln="$(cat "$GH_LIST_COUNT" 2>/dev/null || echo 0)"; ln=$((ln+1)); echo "$ln" > "$GH_LIST_COUNT"; fi
+    if [ -n "${GH_LIST_COUNT:-}" ]; then ln="$(cat "$GH_LIST_COUNT" 2>/dev/null || echo 0)"; ln=$((ln+1)); echo "$ln" > "$GH_LIST_COUNT"; fi  # read-sink-ok: the stub reads its own counter under the suite temp dir
     if [ -n "${GH_LIST_MOVE_REF:-}" ] && [ "$ln" -ge 2 ]; then git -C "$GH_LIST_MOVE_REPO" update-ref "$GH_LIST_MOVE_REF" "$GH_LIST_MOVE_TO"; fi
     if [ -n "${GH_LIST2:-}" ] && [ "$ln" -ge 2 ]; then echo "$GH_LIST2"; else echo "${GH_LIST:-0}"; fi
     exit 0
