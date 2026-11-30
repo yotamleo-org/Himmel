@@ -445,8 +445,8 @@ retire_verdict() {
 retire_prs_load() {
     local out n
     [ ! -e "$RETIRE_WORK/prs" ] || return 0
-    if [ -n "${FLEET_RETIRE_OPEN_PRS:-}" ]; then out=$(cat -- "$FLEET_RETIRE_OPEN_PRS" 2>/dev/null) || out='!unreadable' # swallow-ok: a failed read becomes !unreadable, which keeps the row
-    else out=$(cd "$HERE" && _ts_gh pr list --state open --limit 500 --json headRefName -q '.[].headRefName' 2>/dev/null) || out='!unreadable'; fi # swallow-ok: a failed read becomes !unreadable, which keeps the row
+    if [ -n "${FLEET_RETIRE_OPEN_PRS:-}" ]; then out=$(cat -- "$FLEET_RETIRE_OPEN_PRS" 2>"$RETIRE_WORK/prs.err") || out='!unreadable'
+    else out=$(cd "$HERE" && _ts_gh pr list --state open --limit 500 --json headRefName -q '.[].headRefName' 2>"$RETIRE_WORK/prs.err") || out='!unreadable'; fi
     n=$(printf '%s\n' "$out" | grep -c .)
     [ "$n" -lt 500 ] || out='!unreadable'
     printf '%s\n' "$out" > "$RETIRE_WORK/prs.new" && mv -f "$RETIRE_WORK/prs.new" "$RETIRE_WORK/prs"
