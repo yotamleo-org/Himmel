@@ -1,34 +1,8 @@
 #!/usr/bin/env bash
 # orchestrator-inline-guard.sh — PreToolUse hook (matcher "Edit|Write|NotebookEdit"):
-# per-PR budget gate on inline implementation by an ORCHESTRATOR (chief) session
-# (CLAUDE.md "Subagent policy": inline implementation on a top-tier parent is the
-# anti-pattern; the one exception is one trivial CR-fix per PR).
-#
-# WHO IS FENCED: only an explicit orchestrator session —
-# HIMMEL_CONSOLE=1 or HIMMEL_ORCHESTRATOR_GUARD=1 in the launching shell. No
-# transcript or model sniffing: a standalone session is never gated. A payload
-# with agent_id is exempt (fresh leaf or worker) EXCEPT a conversation fork
-# (agent_type "fork"), which is denied every implementation edit: it carries the
-# chief's context at top-tier price.
-#
-# BUDGET: the first qualifying edit per branch is allowed and recorded under
-# <git-common-dir>/inline-impl-spent/<percent-encoded branch> (the branch of the
-# worktree HOLDING the edited file, never the default branch). A later edit of the
-# SAME path in the SAME session is a retry and is allowed; any other edit is
-# DENIED (permissionDecision deny + exit 2). Every unresolvable input fails OPEN;
-# a deny needs the recorded state file as positive evidence.
-#
-# CARVE-OUTS (never denied, never spend): merge/rebase in progress; handovers/,
-# docs/, scratchpad/, .git/, *ledger*, *.jsonl, and prose .md (except under
-# .claude/commands/, where .md is the implementation format). Implementation
-# surface = scripts/**, marketplace/plugins/*/src/**, .claude/commands/**; test
-# files are implementation.
-#
-# Escape hatches (launching shell; a per-call prefix does not reach a hook):
-#   INLINE_IMPL_OK=1       loud, audited override (fire-log row decision:override)
-#   ORCH_GUARD_DISABLE=1   silent kill switch
-# Test seams: ORCH_GUARD_LOG (fire log, default ~/.claude/orchestrator-inline-guard/
-# fires.jsonl), ORCH_GUARD_STATE_DIR (budget base dir).
+# Denies inline implementation edits by a chief session (HIMMEL_CONSOLE=1 or
+# HIMMEL_ORCHESTRATOR_GUARD=1) after one per-branch exemption, and by any chief fork.
+# Bypass: INLINE_IMPL_OK=1 (audited), ORCH_GUARD_DISABLE=1.
 #
 # bash 3.2-compatible (no ${var,,}, no mapfile, no associative arrays).
 set -uo pipefail
@@ -179,12 +153,7 @@ if [ -z "$repo_dir" ]; then
     branch=$(git -C "$repo_dir" symbolic-ref -q --short HEAD 2>/dev/null || true)
 fi
 
-# ---- Merge/rebase carve-out: conflict resolution is genuinely
-# parent work — allow and do NOT consume the budget. MERGE_HEAD / REBASE_HEAD
-# (and the rebase-merge / rebase-apply dirs) live in the CURRENT worktree's
-# git dir; `rev-parse --git-path` resolves each against it and is made
-# absolute below if git emits a relative path.
-gitpath() {  # gitpath <name> — absolute path of a worktree git-dir entry, or empty
+gitpath() {
     local p
     p=$(git -C "$repo_dir" rev-parse --git-path "$1" 2>/dev/null) || return 1
     case "$p" in
@@ -196,14 +165,6 @@ merge_head=$(gitpath MERGE_HEAD)
 rebase_head=$(gitpath REBASE_HEAD)
 rebase_merge=$(gitpath rebase-merge)
 rebase_apply=$(gitpath rebase-apply)
-# Evaluate each probe independently (CR r1 glm-3): the previous form gated
-# the whole carve-out on `[ -n "$merge_head" ]`, so a failure of JUST the
-# MERGE_HEAD probe silently disabled the REBASE_HEAD / rebase-merge /
-# rebase-apply carve-outs too — a rebase in progress would then consume the
-# budget (or be denied) because one rev-parse call failed. A probe that
-# fails to resolve contributes nothing; the others still speak for
-# themselves, and with no positive evidence from any probe the budget logic
-# below fail-opens as usual.
 in_merge_or_rebase=0
 [ -n "$merge_head" ] && [ -e "$merge_head" ] && in_merge_or_rebase=1
 [ -n "$rebase_head" ] && [ -e "$rebase_head" ] && in_merge_or_rebase=1
