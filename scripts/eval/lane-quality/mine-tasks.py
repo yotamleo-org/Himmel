@@ -37,8 +37,9 @@ import shutil
 import signal
 import subprocess
 import sys
+import select
 import tempfile
-import threading
+import time
 
 SUBJECT = re.compile(r"^[a-z]+(\([^)]*\))?!?: \[([A-Z][A-Z0-9]*-\d+)\] .* \(#(\d+)\)$")
 TEST = re.compile(r"(^|/)test-[^/]*\.sh$")
@@ -307,32 +308,61 @@ class OutputKeep:
         self.n = 0
         self.fails = []
         self.tail = collections.deque(maxlen=OUTPUT_LINES)
-        self.lock = threading.Lock()
+        self.partial = b""
 
-    def read(self, stream):
-        for raw in iter(lambda: stream.readline(OUTPUT_WIDTH), b""):
-            if not raw.endswith(b"\n"):
-                while True:
-                    rest = stream.readline(OUTPUT_WIDTH)
-                    if not rest or rest.endswith(b"\n"):
-                        break
-            line = raw.decode("utf-8", "replace").rstrip("\r\n")
-            with self.lock:
-                if len(self.fails) < OUTPUT_FAILS and FAILED.search(line):
-                    self.fails.append((self.n, line))
-                self.tail.append((self.n, line))
-                self.n += 1
+    def feed(self, data):
+        parts = (self.partial + data).split(b"\n")
+        self.partial = parts.pop()[:OUTPUT_WIDTH]
+        for raw in parts:
+            self.add(raw[:OUTPUT_WIDTH])
+
+    def finish(self):
+        if self.partial:
+            self.add(self.partial)
+        self.partial = b""
+
+    def add(self, raw):
+        line = raw.decode("utf-8", "replace").rstrip("\r")
+        if len(self.fails) < OUTPUT_FAILS and FAILED.search(line):
+            self.fails.append((self.n, line))
+        self.tail.append((self.n, line))
+        self.n += 1
 
     def lines(self):
-        with self.lock:
-            tail = list(self.tail)
-            fails = list(self.fails)
-        first = tail[0][0] if tail else 0
-        shown = [l for n, l in fails if n < first]
+        first = self.tail[0][0] if self.tail else 0
+        shown = [l for n, l in self.fails if n < first]
         if shown:
             shown.append("...")
-        shown += [l for _, l in tail]
+        shown += [l for _, l in self.tail]
         return ["    " + re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]", "?", l) for l in shown]
+
+
+def pump(p, keep, timeout):
+    """Feed p's output to keep until p ends or timeout seconds pass; (ok, timed_out)."""
+    fd = p.stdout.fileno()
+    deadline = time.monotonic() + timeout
+    left = timeout
+    while left > 0:
+        if select.select([fd], [], [], min(left, 0.5))[0]:
+            data = os.read(fd, 65536)
+            if not data:
+                return p.wait() == 0, False
+            keep.feed(data)
+        elif p.poll() is not None:
+            return p.returncode == 0, False
+        left = deadline - time.monotonic()
+    return False, True
+
+
+def drain(p, keep):
+    fd = p.stdout.fileno()
+    while select.select([fd], [], [], 0)[0]:
+        data = os.read(fd, 65536)
+        if not data:
+            break
+        keep.feed(data)
+    keep.finish()
+    p.stdout.close()
 
 
 def run_hidden(task_dir, tree, timeout):
@@ -368,25 +398,17 @@ def run_hidden(task_dir, tree, timeout):
         passed, out = 0, []
         for t in task["tests"]:
             keep = OutputKeep()
-            timed_out = False
             p = subprocess.Popen(["bash", t], cwd=dst, env=env, stdin=subprocess.DEVNULL,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
-            reader = threading.Thread(target=keep.read, args=(p.stdout,), daemon=True)
-            reader.start()
             try:
-                ok = p.wait(timeout=timeout) == 0
-            except subprocess.TimeoutExpired:
-                ok = False
-                timed_out = True
+                ok, timed_out = pump(p, keep, timeout)
             finally:
                 try:
                     os.killpg(p.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
                 p.wait()
-            reader.join(5)
-            if not reader.is_alive():
-                p.stdout.close()
+            drain(p, keep)
             passed += ok
             out.append("%s %s" % ("ok" if ok else "FAIL", t))
             out.extend(keep.lines())
