@@ -330,8 +330,8 @@
 #                               back; the block carries succession-tracker.sh's table
 #                               and the printed append-results.sh line for the LIVE
 #                               bullet. Once, and it prints only: nothing is sent.
-#                               An informational tally: LIVE follows the predecessor's
-#                               `RELAYED <n> of <m>`, not this wake.
+#                               An informational tally: no LIVE goes to the predecessor,
+#                               which wraps right after its `RELAYED <n> of <m>`.
 #   WAKE succession partial <k/n> silent <T> min   the tally stayed short for
 #   <tracker output>            --silent-min T minutes (default 20); the table names
 #                               the workers still out. Once. CHIEF_WAIT_SUCCESSION_SEC

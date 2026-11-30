@@ -3674,7 +3674,7 @@ cmd_next() {
         do_arm "$session" "$doc" "$fill_signal" "$log" "$predecessor_handoff"
         # The whole tail of the outgoing chief, said once and last, and only for an armed
         # successor: a refused arm exits above, and an unarmed one never reports LIVE.
-        echo "after-next: fill the HANDOFF (the successor's signal fires itself), relay (WAKE relay-on-live, else relay-batch.sh once), send RELAYED, re-arm the muted waiter once, read nothing and end your turn; on the successor's LIVE relay any worker it names as not relayed, then run chief.sh wrap and stop"
+        echo "after-next: fill the HANDOFF (the successor's signal fires itself), relay (WAKE relay-on-live, else relay-batch.sh once), send RELAYED, then run chief.sh wrap and stop"
     fi
 }
 

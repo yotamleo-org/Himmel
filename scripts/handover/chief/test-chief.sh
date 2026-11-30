@@ -375,8 +375,10 @@ check "7 arm log carries armed/signal/deadline/session" \
     "$(grep -cE "armed: name=${session7B} doc=.* signal=.*sig-${session7B} deadline=[0-9]+" "$log7B" 2>/dev/null)" "1"
 check "7945 next --arm exports the predecessor's session name to the arm" \
     "$(grep -c "^predecessor=DEMO-nextleg-${today}A-chief\$" "$log7B")" "1"
-check "7 next --arm tells the outgoing chief to relay, re-arm the muted waiter once, read nothing, wrap on LIVE and stop" \
-    "$(printf '%s\n' "$out7b" | grep -c '^after-next: .*re-arm the muted waiter once.*read nothing.*chief.sh wrap.*stop')" "1"
+check "7 next --arm tells the outgoing chief to relay, send RELAYED, then wrap and stop" \
+    "$(printf '%s\n' "$out7b" | grep -c '^after-next: .*relay.*send RELAYED, then run chief.sh wrap and stop$')" "1"
+check "7 next --arm's after-next line has no re-arm and no wait for LIVE" \
+    "$(printf '%s\n' "$out7b" | grep '^after-next:' | grep -c 're-arm\|LIVE')" "0"
 check "7 next --arm prints the after-next line once, after the armed: line" \
     "$(printf '%s\n' "$out7b" | grep -n '^\(armed\|after-next\):' | cut -d: -f2 | tr '\n' ' ')" "armed after-next "
 HANDOVER_DIR="$root" bash "$QL" release "$doc7A" "$token7a" >/dev/null 2>&1

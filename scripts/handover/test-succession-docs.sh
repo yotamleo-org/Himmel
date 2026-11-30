@@ -164,7 +164,8 @@ contains 'S8 quotes: no token at all' "$(cell_of S8 4)" 'no token'
 step9="$(awk '/^9\. \*\*/ { f = 1 } /^10\. \*\*/ { f = 0 } f' "$CHIEF")"
 contains 'ACTION ZERO step 9 has the predecessor re-brief each inherited worker' "$step9" 're-brief'
 contains 'ACTION ZERO step 9 requires each worker quote-back' "$step9" 'quote-back'
-before 'ACTION ZERO step 9: LIVE is sent only after the predecessor RELAYED line' "$step9" 'RELAYED' '{{LETTER}} LIVE'
+contains 'ACTION ZERO step 9: the predecessor wraps right after RELAYED and is sent no LIVE' "$step9" 'send it no LIVE'
+if ! printf '%s\n' "$step9" | grep -qF -- '{{LETTER}} LIVE'; then pass 'ACTION ZERO step 9: no LIVE is sent to the predecessor'; else fail 'ACTION ZERO step 9: no LIVE is sent to the predecessor (stale text present)'; fi
 
 handing="$(section "$CHIEF" '^## Handing over')"
 contains 'template Handing over: the outgoing chief re-briefs the workers' "$handing" 're-brief'
@@ -193,7 +194,8 @@ before 'running-a-chief Handing over: RELAYED goes to the successor BEFORE the l
 # --- 4. handoff template: the successor's start order -------------------------
 starts="$(section "$HANDOFF" '^## How .* starts')"
 contains 'handoff "How starts": asks the predecessor to re-brief' "$starts" 're-brief'
-before 'handoff "How starts": LIVE is sent only after the predecessor RELAYED line' "$starts" 'RELAYED' '{{LETTER}} LIVE'
+contains 'handoff "How starts": the predecessor wraps right after RELAYED and is sent no LIVE' "$starts" 'send it no LIVE'
+if ! printf '%s\n' "$starts" | grep -qF -- '{{LETTER}} LIVE'; then pass 'handoff "How starts": no LIVE is sent to the predecessor'; else fail 'handoff "How starts": no LIVE is sent to the predecessor (stale text present)'; fi
 contains 'handoff "How starts": LIVE may name the workers that did not quote back (matches ACTION ZERO step 9)' "$starts" 'did not quote back'
 
 # --- 5. threat model ------------------------------------------------------------
@@ -392,7 +394,7 @@ absent 'chief template no longer says Four monitors' "$(cat "$CHIEF")" 'Four, an
 step10="$(awk '/^10\. \*\*/ { f = 1 } /^11\. \*\*/ { f = 0 } f' "$CHIEF")"
 waiter_doc="$(cat "$DOCS/handover/chief-sections/waiter.md")"
 contains 'ACTION ZERO step 9 starts the waiter with --succession' "$step9" '--succession'
-before 'ACTION ZERO step 9: --succession is armed BEFORE LIVE is sent' "$step9" '--succession' '{{LETTER}} LIVE'
+before 'ACTION ZERO step 9: --succession is armed BEFORE the predecessor wraps' "$step9" '--succession' 'send it no LIVE'
 contains 'ACTION ZERO step 9 acts on the complete wake' "$step9" 'WAKE succession complete'
 contains 'ACTION ZERO step 9 acts on the partial wake' "$step9" 'WAKE succession partial'
 contains 'ACTION ZERO step 9: the worker Results bullet is the quote-back' "$(flat "$step9")" 'Results bullet'
@@ -435,7 +437,8 @@ contains 'waiter section: on relay-failed every worker with no delivery line get
 contains 'running-a-chief Handing over: on relay-failed every worker with no delivery line gets a hand relay' "$(flat "$running")" 'On `relay-failed`, relay by hand every worker with no `BUS-RELAY <label> ok` or `SENT-INBOX` line'
 # shellcheck disable=SC2016  # literal backticks in the needle, nothing to expand
 contains 'running-a-chief Handing over: a FAILED-INBOX line needs a hand relay' "$(flat "$running")" 'So does a `FAILED-INBOX` line'
-before 'running-a-chief Handing over: workers LIVE names as not relayed are relayed before the wrap' "$(flat "$running")" 'Relay each worker it names as not relayed' 'Wrap only with no subagent'
+contains 'running-a-chief Handing over: the successor relays a worker RELAYED names as not relayed' "$(flat "$running")" 'the successor sends a worker you named as not relayed the token-chain form itself'
+contains 'running-a-chief Handing over: the outgoing chief waits for no LIVE' "$(flat "$running")" 'You wait for no LIVE'
 
 # relay on live is the default: `next` always leaves the marker, --no-relay-on-live opts out
 contains 'Handing over step 4: ListAgents confirms the successor before the relay' "$step4" 'ListAgents'
