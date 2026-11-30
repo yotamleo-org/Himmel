@@ -1028,6 +1028,70 @@ mentions_t3_dir_dest() {
     _text_names "$T3_DIRS" "$c" 0
 }
 
+_host_text_masked() {
+    local k j script aw np nm=0 out=''
+    local -a pw=() mask=()
+    [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] && [ "$ST_NSEG" = 1 ] && [ -z "${ST_SEP[0]}" ] || return 1
+    k=0
+    while [ "$k" -lt "$ST_N" ]; do
+        [ "${ST_X[k]}" = 0 ] || return 1
+        if [ -z "${ST_RO[k]}" ]; then
+            [ "${ST_A[k]}" != 1 ] || return 1
+            pw[${#pw[@]}]=$k
+        fi
+        k=$((k + 1))
+    done
+    np=${#pw[@]}
+    [ "$np" -gt 0 ] || return 1
+    script=${ST_LW[pw[0]]} aw=1
+    case "$script" in bash | sh | node) if [ "$np" -gt 1 ]; then
+        case "${ST_LW[pw[1]]}" in -*) script='' ;; *) script=${ST_LW[pw[1]]} aw=2 ;; esac
+    fi ;; esac
+    case "$script" in
+        scripts/vm/guest-exec.sh | */scripts/vm/guest-exec.sh)
+            j=$aw
+            while [ "$j" -lt "$np" ]; do
+                if [ "${ST_LW[pw[j]]}" = -- ]; then
+                    j=$((j + 1))
+                    while [ "$j" -lt "$np" ]; do mask[pw[j]]=1 nm=$((nm + 1)); j=$((j + 1)); done
+                    break
+                fi
+                j=$((j + 1))
+            done
+            ;;
+        scripts/handover/chief-kit/append-results.sh | */scripts/handover/chief-kit/append-results.sh)
+            if [ "$np" -gt $((aw + 1)) ]; then mask[pw[aw + 1]]=1 nm=$((nm + 1)); fi
+            ;;
+        scripts/jira/dist/index.js | */scripts/jira/dist/index.js)
+            if [ "$np" -gt $((aw + 2)) ] && [ "${ST_LW[pw[aw]]}" = comment ]; then
+                j=$((aw + 2))
+                if [ "${ST_LW[pw[j]]}" = --edit ]; then j=$((j + 2)); fi
+                if [ "$j" -lt "$np" ]; then
+                    case "${ST_LW[pw[j]]}" in -*) ;; *) mask[pw[j]]=1 nm=$((nm + 1)) ;; esac
+                fi
+            fi
+            j=$((aw + 1))
+            while [ "$j" -lt "$np" ]; do
+                case "${ST_LW[pw[j - 1]]}" in
+                    --comment | --desc | --description | --summary | --title) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                esac
+                j=$((j + 1))
+            done
+            ;;
+    esac
+    [ "$nm" -gt 0 ] || return 1
+    k=0
+    while [ "$k" -lt "$ST_N" ]; do
+        if [ -z "${mask[k]-}" ]; then
+            [ -z "${ST_RO[k]}" ] || out="$out${ST_RO[k]} "
+            out="$out${ST_LW[k]} "
+        fi
+        k=$((k + 1))
+    done
+    HOST_LC=$out
+    return 0
+}
+
 mentions_claude_registry() {
     local c="$1"
     # shellcheck disable=SC2016 # literal $home, ${home} and backtick text, not expansion
@@ -5275,8 +5339,10 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     if [ "$t3_dest" = 0 ] && [ "$write_verb" = 1 ] && mentions_t3_dir_dest "$cmd_lc"; then
         t3_dest=1
     fi
-    if [ "$registry_dest" = 0 ] && mentions_claude_registry "$cmd_lc"; then
-        registry_dest=1
+    if [ "$registry_dest" = 0 ]; then
+        reg_lc=$cmd_lc
+        if _host_text_masked; then reg_lc=$HOST_LC; fi
+        if mentions_claude_registry "$reg_lc"; then registry_dest=1; fi
     fi
     if [ "$agy_dest" = 0 ] && mentions_agy_live_config "$cmd_lc"; then
         agy_dest=1

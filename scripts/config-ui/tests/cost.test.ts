@@ -2,11 +2,11 @@
 // phase row opening to the parts it is made of. A part no record splits says "not countable yet"; it never gets a number.
 import { test, expect, afterEach } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { buildCostModel, buildRouteSection, readCost, readPhaseCostRows, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
+import { buildCostModel, buildRouteSection, readCost, readCostAsync, readPhaseCostRows, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
 
 const cleanups: (() => void)[] = [];
@@ -441,4 +441,55 @@ test("cost route: readCost carries the route table read from records.jsonl and t
   expect(m.route).toMatchObject({ state: "ok", launches: 2, drift: 1 });
   expect(m.route!.lines[0].id).toBe("rule:F-J1");
   expect(readCost({ HIMMEL_USAGE_STORE: join(dir, "absent"), PATH: process.env.PATH }).route).toMatchObject({ state: "nostore" });
+});
+
+function seedStore(rows: object[]) {
+  const dir = mkdtempSync(join(tmpdir(), "cost-once-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const store = join(dir, "usage");
+  mkdirSync(store);
+  writeFileSync(join(store, "records.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  return { store, env: { HIMMEL_USAGE_STORE: store, PATH: process.env.PATH, HOME: join(dir, "h") } };
+}
+
+test("cost once: one call reads the store once, the same day again reads nothing, a changed store is read again", () => {
+  const { store, env } = seedStore(ROWS);
+  const before = storeScans();
+  const first = readCost(env, DAY);
+  expect(storeScans() - before).toBe(1);
+  expect(readCost(env, DAY)).toEqual(first);
+  expect(readCost(env, "2026-11-03").day).toBe("2026-11-03");
+  expect(storeScans() - before).toBe(1);
+  appendFileSync(join(store, "records.jsonl"), JSON.stringify(row({ session: "w9", phase: "build", usd: 1 })) + "\n");
+  expect(readCost(env, DAY).usd).toBe(54);
+  expect(storeScans() - before).toBe(2);
+});
+
+test("cost once: the model is the one the usage-read rows build, and the async read gives the same answer", async () => {
+  const { env } = seedStore([...ROWS, row({ session: "w1", phase: "build", usd: 12 })]);
+  const viaReader = buildCostModel(readPhaseCostRows(env));
+  const m = readCost(env);
+  expect({ ...m, t3: undefined, route: undefined }).toEqual({ ...viaReader, t3: undefined, route: undefined });
+  expect(await readCostAsync(env)).toEqual(m);
+});
+
+test.skipIf(!process.env.CI)("cost once: a 50 MiB fixture store is read once, the second call is near instant", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cost-big-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const store = join(dir, "usage");
+  mkdirSync(store);
+  const line = JSON.stringify(row({ session: "w1", phase: "build", usd: 1 })) + "\n";
+  const pad = JSON.stringify({ kind: "tool-call", pad: "x".repeat(900) }) + "\n";
+  const big = Buffer.from(line + pad.repeat(Math.ceil((50 * 1024 * 1024) / pad.length)));
+  writeFileSync(join(store, "records.jsonl"), big);
+  const env = { HIMMEL_USAGE_STORE: store, PATH: process.env.PATH, HOME: join(dir, "h") };
+  const t0 = performance.now();
+  expect(readCost(env, DAY).state).toBe("ok");
+  const first = performance.now() - t0;
+  const t1 = performance.now();
+  readCost(env, DAY);
+  const second = performance.now() - t1;
+  console.log(`cost once timing: first ${first.toFixed(0)} ms, second ${second.toFixed(0)} ms on ${(big.length / 1048576).toFixed(0)} MiB`);
+  expect(first).toBeLessThan(15_000);
+  expect(second).toBeLessThan(250);
 });
