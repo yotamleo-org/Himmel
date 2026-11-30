@@ -105,6 +105,7 @@ arm_edit() {
 }
 disarm_edit() {
     : > "$RUNNER_DIR/.operator-disarmed" || { echo "ERR tmp-reap-cadence: cannot write the disarm marker in $RUNNER_DIR" >&2; return 4; }
+    rm -f "$RUNNER_DIR/tmp-reap-cadence.sh"
     { printf '%s\n' "$CRON_TAB" | grep -vE "$TAG_RE" || true; }
 }
 
@@ -195,7 +196,6 @@ cmd_disarm() {
     fi
     mkdir -p "$RUNNER_DIR" || return 4
     crontab_locked_rmw "$CRONTAB_BIN" disarm_edit || return $?
-    rm -f "$RUNNER_DIR/tmp-reap-cadence.sh"
     echo "tmp-reap-cadence: disarmed"
 }
 

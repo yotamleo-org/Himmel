@@ -142,10 +142,25 @@ grep -q '^not armed' "$W/st-indented.out" && pass "status ignores an indented co
 bash "$CAD" arm --auto >/dev/null 2>&1
 check "arm --auto beside an indented commented-out row adds one active row" 1 "$(rows)"
 
-rm -f "$W/runner/tmp-reap-cadence.sh"; mkdir "$W/runner/tmp-reap-cadence.sh"
-: > "$TAB"
+cat > "$W/delcron" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = "-l" ]; then cat "$STUB_DIR/tab"
+else
+    if [ -e "$STUB_DIR/runner/tmp-reap-cadence.sh" ]; then echo present > "$STUB_DIR/at-write"; else echo absent > "$STUB_DIR/at-write"; fi
+    cat > "$STUB_DIR/tab"
+fi
+SH
+chmod +x "$W/delcron"
 bash "$CAD" arm >/dev/null 2>&1
+TMPREAP_CRONTAB="$W/delcron" bash "$CAD" disarm >/dev/null 2>&1
+check "disarm removes the runner inside the lock, before the crontab write" absent "$(cat "$W/at-write" 2>/dev/null)"
+rm -f "$W/runner/.operator-disarmed"
+
+rm -f "$W/runner/tmp-reap-cadence.sh"; mkdir "$W/runner/tmp-reap-cadence.sh" || fail "fixture: cannot create the runner directory"
+: > "$TAB"
+bash "$CAD" arm >"$W/dirrunner.out" 2>&1
 check "arm refuses a directory at the runner path with exit 4" 4 $?
+grep -q 'is a directory' "$W/dirrunner.out" && pass "arm names the directory at the runner path" || fail "directory refusal: $(cat "$W/dirrunner.out")"
 check "arm refuses a directory at the runner path and adds no row" 0 "$(rows)"
 rm -rf "$W/runner/tmp-reap-cadence.sh"
 
