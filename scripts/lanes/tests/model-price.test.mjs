@@ -45,6 +45,38 @@ test('(c) a codex-lane sol call is not costed at the Opus figure; an unknown mod
   assert.notEqual(unknown.usd, asOpus.usd);
 });
 
+const LISTED = [
+  ['gpt-6.1-terra', 1, 5, 0.05, 1.25, 2.50],
+  ['gpt-6-sol', 2, 10, 0.20, 2.50, 5],
+  ['gpt-6-astra', 10, 50, 1, 12.50, 25],
+  ['gpt-6-luna', 0.10, 0.50, 0.01, 0.125, 0.25],
+  ['gpt-5.6-sol', 4, 20, 0.40, 5, 10],
+  ['gpt-5.6-terra', 2, 12, 0.20, 2.50, 5],
+  ['gpt-5.6-luna', 0.20, 1.20, 0.02, 0.25, 0.50],
+  ['gemini-4-neon', 3, 15, 0.15, 3, 3],
+  ['gemini-4-carbon', 4, 20, 0.20, 4, 4],
+  ['gemini-4-argon', 4, 20, 0.20, 4, 4],
+  ['gemini-4-hydrogen', 1.50, 7.50, 0.075, 1.50, 1.50],
+  ['gemini-3.8-flash', 0.75, 3.75, 0.075, 0.75, 0.75],
+];
+
+for (const [model, input, output, read, w5, w1h] of LISTED) {
+  test(`${model} has a row with the rates its provider page lists, and a call costs them`, () => {
+    const row = priceFor(model, rows);
+    assert.deepEqual([row.input, row.output, row.cacheRead, row.cacheWrite5m, row.cacheWrite1h], [input, output, read, w5, w1h]);
+    const usage = { input_tokens: M, output_tokens: 100_000, cache_read_input_tokens: 200_000 };
+    const r = priceCall({ model, usage }, rows);
+    assert.ok(Math.abs(r.usd - (input + output * 0.1 + read * 0.2)) < 1e-9, `${model} ${r.usd}`);
+  });
+}
+
+test('every model the codex and Antigravity lanes name has a price row', () => {
+  const registry = JSON.parse(readFileSync(fileURLToPath(new URL('../lanes.json', import.meta.url)), 'utf8'));
+  const named = registry.lanes.filter((l) => ['openai-codex', 'google-antigravity'].includes(l.provider)).flatMap((l) => (l.models ?? []).map((m) => m.id));
+  assert.ok(named.length >= 15, `only ${named.length} models named`);
+  assert.deepEqual(named.filter((id) => !priceFor(id, rows)), []);
+});
+
 test('(d) control: an Opus call still costs the Opus rate to the cent', () => {
   const r = priceCall({ model: 'claude-opus-5-5', usage: FIXTURE_USAGE }, rows);
   assert.equal(r.usd.toFixed(2), '6.00');
@@ -112,7 +144,7 @@ test('transcripts mode sums per model, counts a repeated message once and report
     writeTranscript(join(root, 'proj'), 's1.jsonl', [
       rec(1, 'gpt-6.1-sol', FIXTURE_USAGE),
       rec(1, 'gpt-6.1-sol', FIXTURE_USAGE),
-      rec(2, 'gpt-6.1-terra', FIXTURE_USAGE),
+      rec(2, 'gpt-9-imaginary', FIXTURE_USAGE),
       rec(3, 'claude-opus-5-5', FIXTURE_USAGE),
       rec(4, 'gpt-6.1-sol', FIXTURE_USAGE, '2026-10-01T10:00:00.000Z'),
       { type: 'user', message: { content: 'hi' } },
@@ -121,11 +153,11 @@ test('transcripts mode sums per model, counts a repeated message once and report
     assert.equal(res.perModel['gpt-6.1-sol'].calls, 1);
     assert.ok(Math.abs(res.perModel['gpt-6.1-sol'].usd - priceCall({ model: 'gpt-6.1-sol', usage: FIXTURE_USAGE }, rows).usd) < 1e-9);
     assert.equal(res.perModel['claude-opus-5-5'].usd.toFixed(2), '6.00');
-    assert.deepEqual(res.unpriced, { 'gpt-6.1-terra': 1 });
+    assert.deepEqual(res.unpriced, { 'gpt-9-imaginary': 1 });
 
     const cli = spawnSync('node', [CLI, 'transcripts', root, '--since', '2026-11-01'], { encoding: 'utf8' });
     assert.equal(cli.status, 0, cli.stderr);
-    assert.match(cli.stdout, /^unpriced model=gpt-6\.1-terra calls=1$/m);
+    assert.match(cli.stdout, /^unpriced model=gpt-9-imaginary calls=1$/m);
     assert.match(cli.stdout, /^gpt-6\.1-sol calls=1 /m);
   } finally {
     rmSync(root, { recursive: true, force: true });

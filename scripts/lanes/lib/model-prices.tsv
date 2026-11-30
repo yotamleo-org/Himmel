@@ -15,6 +15,19 @@
 #   Sonnet 5.5, 0.025x on Fable 5.1, 0.1x on Haiku 5.5). Opus 5.5 equals the $4/$20/$0.20/$5/$8 the
 #   the cost plan used. Haiku 5.5 is tiered by prompt size: the first row (7th column 100000) prices a call whose
 #   input + cache read + cache write is 100K or fewer ($0.10/$0.50); the second row prices a larger one.
+# gpt-6.1-terra, gpt-6-sol, gpt-6-astra, gpt-6-luna, gpt-5.6-sol, gpt-5.6-terra, gpt-5.6-luna: the same OpenAI pricing
+#   page, read 2026-11-30, "Flagship models", Standard speed, short context (272K input tokens or fewer); the page columns
+#   are stored as for gpt-6.1-sol above (30m write under 5m, 12h write under 1h), and the long-context rates stay out of
+#   the table for the reason given there. The page footnote says the gpt-5.6-sol promotional price runs until
+#   2026-11-30 and does not say whether the listed row is the promotional one; re-read it before relying on that row.
+# gemini-4-neon, gemini-4-carbon, gemini-4-hydrogen, gemini-4-argon, gemini-3.8-flash: Google pricing page
+#   https://aistudio.google.com/docs/pricing (the Gemini API page https://ai.google.dev/gemini-api/docs/pricing redirects
+#   there), read 2026-11-30, paid Standard tier. None has a prompt-size tier. Implicit caching has no write charge, so
+#   both cache write columns hold the input rate. Gemini 4 Carbon and Gemini 4 Argon were $2/$10/$0.10 through
+#   2026-11-30 and are $4/$20/$0.20 from 2026-12-01; the table holds the 2026-12-01 rate. Gemini 3.8 Flash is $0.75/$3.75/
+#   $0.075 through 2026-12-31 and $1.50/$7.50/$0.15 from 2027-01-01; the table holds the rate in force today and it
+#   needs the later one from 2027-01-01. Gemini 3.8 Flash also bills $0.50 per million tokens per hour of explicit cache
+#   storage through 2026-12-31 ($1.00 after), which no column holds.
 claude-opus-5-5	4	20	0.20	5	8
 claude-sonnet-5-5	2	10	0.10	2.50	4
 claude-fable-5-2	8	40	0.20	10	16
@@ -24,3 +37,15 @@ claude-haiku-5-5	0.50	2.50	0.05	0.625	1
 gpt-6.1-sol	2	10	0.10	2.50	5
 gpt-6.2-sol	2	10	0.10	2.50	5
 gpt-6.2-astra	8	40	0.40	10	20
+gpt-6.1-terra	1	5	0.05	1.25	2.50
+gpt-6-sol	2	10	0.20	2.50	5
+gpt-6-astra	10	50	1	12.50	25
+gpt-6-luna	0.10	0.50	0.01	0.125	0.25
+gpt-5.6-sol	4	20	0.40	5	10
+gpt-5.6-terra	2	12	0.20	2.50	5
+gpt-5.6-luna	0.20	1.20	0.02	0.25	0.50
+gemini-4-neon	3	15	0.15	3	3
+gemini-4-carbon	4	20	0.20	4	4
+gemini-4-argon	4	20	0.20	4	4
+gemini-4-hydrogen	1.50	7.50	0.075	1.50	1.50
+gemini-3.8-flash	0.75	3.75	0.075	0.75	0.75
