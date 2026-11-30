@@ -56,7 +56,7 @@ Semantics.)*
   - `luna-personal × zai-glm × inference` stayed **deny** — extraction only,
     and it still denies by *default* (the GLM de-listing added explicit deny rows only
     for the four cells that were open, it did not invent new rows).
-  - `salus × * × *` stays **deny, hard** — no override can flip it. The six inference carve-outs ahead of it are `salus × openai-codex × inference` (operator ruling 2026-10-08), `salus × google-antigravity × inference` (operator ruling 2026-11-23, Decision 1259; interactive Antigravity/agy via Google trusted route, distinct from hard-denied API-key `google-gemini`) and, from decision 1375 R2 (operator ruling 2026-11-26: gemini, cursor, x, copilot, anthropic, openai), `salus × anthropic × inference`, `salus × cursor × inference`, `salus × grok-harness × inference` and `salus × copilot-cli × inference`. The Grok harness id is `grok-harness`, not `grok`, because hermes resolves `--provider grok` to its xai provider; `xai-grokbot` stays hard-denied. These rows open the egress fence only: the Cursor, Grok and Copilot lane descriptors still refuse a launch.
+  - `salus × * × *` stays **deny, hard** — no override can flip it. The six inference carve-outs ahead of it are `salus × openai-codex × inference` (operator ruling 2026-10-08), `salus × google-antigravity × inference` (operator ruling 2026-11-23, Decision 1259; interactive Antigravity/agy via Google trusted route, distinct from hard-denied API-key `google-gemini`) and, from decision 1375 R2 (operator ruling 2026-11-26: gemini, cursor, x, copilot, anthropic, openai), `salus × anthropic × inference`, `salus × cursor × inference`, `salus × grok-harness × inference` and `salus × copilot-cli × inference`. The Grok harness id is `grok-harness`, not `grok`, because hermes resolves `--provider grok` to its xai provider; `xai-grokbot` stays hard-denied. These rows open the egress fence only.
   - **Not a default.** `refresh-graph-map.sh` keeps `BACKEND=claude-cli`
     (the claude-only adopter story). GLM is a per-run opt-in for an
     operator who has a Coding Plan; an adopter without one is never expected to
@@ -89,8 +89,7 @@ Semantics.)*
   `luna-mcp-read` rows. `adopter-repo × extraction` is **deferred**: `anthropic` is
   conditional there (decision 780 A1), the five stay `deny`, and the parity row in
   the suite exempts exactly that cell until a reviewer confirms. The parity row
-  asserts every other corpus and purpose equal to `anthropic`'s verdict. The
-  Cursor, Grok and Copilot lane descriptors still refuse a launch; these rows open
+  asserts every other corpus and purpose equal to `anthropic`'s verdict. These rows open
   the egress fence only.
 - **Provider policy — DeepSeek + Alibaba de-listed (2026-07-22).**
   The sanctioned provider set for vault/handover egress is **GLM (zai-glm) +

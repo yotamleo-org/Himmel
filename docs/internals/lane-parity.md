@@ -205,7 +205,8 @@ Notes on the cells:
 ## Web read per lane
 
 Whether a lane can read a live page, and the fence on it. The walled-host
-redirect and the peer-taint gate stay in force wherever a himmel hook runs.
+redirect stays in force wherever a himmel hook runs; the peer-taint gate does too,
+for the sessions its `peer_taint_scope` binds (docs/configuration.md).
 
 | Lane | Web read today | Note |
 |---|---|---|
