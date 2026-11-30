@@ -257,11 +257,16 @@ const NOT_RECORDED = ["design and docs routes with kind drift"];
 export type RouteCallRow = {
   kind: "route-call"; day: string; session: string; tool_use_id: string; call: "session" | "helper"; agent_type?: string; ask_source: string; route_id: string;
   rule?: string; asked_model?: string; asked_effort?: string; effective_model: string; effective_effort: string; drift: string;
+  calls?: number; calls_over_100k?: number;
 };
+export const OVER_STEP_FLAG = 0.2;
 export type LedgerRow = {
   event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>; ranked?: boolean;
 };
-export type RouteLine = { id: string; name: string; baseline: boolean; launches: number; asked: string; effective: string; drift: number; unknown: number };
+export type RouteLine = {
+  id: string; name: string; baseline: boolean; launches: number; asked: string; effective: string; drift: number; unknown: number;
+  calls: number; over: number; share: number | null; flag: boolean;
+};
 export type RouteStep = { authority: string; steps: number; chiefs: number };
 export type RouteSection = {
   state: "ok" | "nodata" | "nostore"; day: string | null; launches: number; noRoute: number; drift: number; unknown: number; unranked: number;
@@ -306,7 +311,7 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
   for (const l of ledger) if ((l.event === "ask" || l.event === "step") && l.route_id && l.rule) ruleOf.set(l.route_id, l.rule);
   const unrankedRoutes = new Set(ledger.filter((l) => l.event === "ask" && l.ranked === false && l.route_id).map((l) => l.route_id));
   const firstDay = [...ledgerDays].sort()[0] ?? null;
-  type Group = { line: RouteLine; asked: string[]; effective: string[] };
+  type Group = { line: RouteLine; asked: string[]; effective: string[]; haiku: boolean };
   const groups = new Map<string, Group>();
   let noRoute = 0;
   for (const r of mine) {
@@ -317,14 +322,20 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
     const id = routed ? `rule:${ruleOf.get(r.route_id)}` : `${baseline ? "baseline" : "none"}:${who}`;
     const name = routed ? `Rule ${ruleOf.get(r.route_id)}` : baseline ? `Before the ledger: ${who}` : `No route: ${who}`;
     let g = groups.get(id);
-    if (!g) { g = { line: { id, name, baseline, launches: 0, asked: "", effective: "", drift: 0, unknown: 0 }, asked: [], effective: [] }; groups.set(id, g); }
+    if (!g) { g = { line: { id, name, baseline, launches: 0, asked: "", effective: "", drift: 0, unknown: 0, calls: 0, over: 0, share: null, flag: false }, asked: [], effective: [], haiku: false }; groups.set(id, g); }
     g.line.launches++;
+    g.line.calls += count(r.calls);
+    g.line.over += count(r.calls_over_100k);
+    if (/haiku/i.test(r.effective_model)) g.haiku = true;
     if (["model", "effort", "both"].includes(r.drift)) g.line.drift++;
     if (r.drift === "unknown") g.line.unknown++;
     if (r.asked_model || r.asked_effort) g.asked.push(`${plain(r.asked_model ?? "") || "-"}/${r.asked_effort ?? "-"}`);
     g.effective.push(`${plain(r.effective_model) || "unknown"}/${r.effective_effort || "unknown"}`);
   }
-  const lines = [...groups.values()].map((g) => ({ ...g.line, asked: seen(g.asked) || "not asked", effective: seen(g.effective) }))
+  const lines = [...groups.values()].map((g) => {
+    const share = g.line.calls > 0 ? g.line.over / g.line.calls : null;
+    return { ...g.line, asked: seen(g.asked) || "not asked", effective: seen(g.effective), share, flag: g.haiku && share !== null && share > OVER_STEP_FLAG };
+  })
     .sort((a, b) => b.launches - a.launches || a.id.localeCompare(b.id));
 
   const stepRows = ledger.filter((l) => l.event === "step" && dayOf(l) === picked && l.authority);

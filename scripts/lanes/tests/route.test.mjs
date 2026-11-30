@@ -468,6 +468,8 @@ const STANDING = [
   ['audit routes to Opus at high', { kind: 'audit' }, ['H5', 'opus', 'high']],
   ['critic-plan routes to Sonnet at high', { kind: 'critic-plan' }, ['H8', 'sonnet', 'high']],
   ['edit-list routes to Haiku at medium', { kind: 'edit-list' }, ['H2', 'haiku', 'medium']],
+  ['comment-review routes to Haiku at medium', { kind: 'comment-review' }, ['H10', 'haiku', 'medium']],
+  ['ticket-audit routes to Haiku at medium', { kind: 'ticket-audit' }, ['H11', 'haiku', 'medium']],
   ['a spec routes to Opus at high', { kind: 'spec' }, ['W5', 'opus', 'high']],
   ['a design routes to Opus at high', { kind: 'design' }, ['W5', 'opus', 'high']],
   ['release-manager routes to Opus at high', { kind: 'release-manager' }, ['W8', 'opus', 'high']],
@@ -784,6 +786,38 @@ test('table lint: an agent pin that differs from its row is reported, naming the
   assert.match(lintTable(REAL, { ...INPUTS, agents: model })[0], /judge.*model/);
 });
 
+const realCli = (args) => spawnSync(process.execPath, [ROUTE, ...args], { encoding: 'utf8', cwd: REPO, env: { ...process.env, HIMMEL_ROUTE_LEDGER: LEDGER }, timeout: 30000 });
+const HAIKU_ROWS =[['H10', 'himmel-ops:comment-review', 'comment-review'], ['H11', 'ticket-auditor', 'ticket-audit']];
+for (const [id, type, kind] of HAIKU_ROWS) {
+  test(`${id}: ${type} is a Haiku helper; verify --helper allows Haiku and refuses the same call on Sonnet`, () => {
+    assert.equal(REAL.agent_types[type], kind);
+    assert.equal(realCli(['verify', '--helper', '--agent-type', type, '--model', 'haiku', '--effort', 'medium']).status, 0);
+    const sonnet = realCli(['verify', '--helper', '--agent-type', type, '--model', 'sonnet', '--effort', 'medium']);
+    assert.equal(sonnet.status, 1);
+    assert.deepEqual(out(sonnet).differences.map((d) => [d.field, d.route, d.given]), [['model', 'haiku', 'sonnet']]);
+    const trusted = realCli(['verify', '--helper', '--agent-type', type, '--model', 'haiku', '--effort', 'medium', '--session-trust', 'yes']);
+    assert.equal(trusted.status, 1);
+    assert.equal(out(trusted).differences[0].field, 'refusal');
+  });
+}
+
+const PARAGRAPHS = INPUTS.paragraphs;
+const withoutParagraph = (name, paragraph) => INPUTS.agents.map((a) => (a.name === name ? { ...a, body: a.body.replace(paragraph, '') } : a));
+
+test('table lint (I7): the real files carry the paragraphs, and removing one is reported naming the file', () => {
+  assert.deepEqual(lintTable(REAL, INPUTS), []);
+  assert.ok(PARAGRAPHS.keep.length > 20 && PARAGRAPHS.check.length > 20);
+  for (const name of ['himmel-ops:comment-review', 'ticket-auditor', 'edit-runner']) {
+    const gaps = lintTable(REAL, { ...INPUTS, agents: withoutParagraph(name, PARAGRAPHS.keep) });
+    assert.equal(gaps.length, 1, name);
+    assert.match(gaps[0], new RegExp(`${name}.*keep-working paragraph`));
+  }
+  const edit = lintTable(REAL, { ...INPUTS, agents: withoutParagraph('edit-runner', PARAGRAPHS.check) });
+  assert.equal(edit.length, 1);
+  assert.match(edit[0], /edit-runner.*real-check paragraph/);
+  assert.deepEqual(lintTable(REAL, { ...INPUTS, agents: withoutParagraph('ticket-auditor', PARAGRAPHS.check) }), [], 'a read-only helper needs only the keep-working paragraph');
+});
+
 test('table lint: a kind named by the agent-type map with no row is reported', () => {
   assert.match(lintOf((t) => { t.agent_types.Explore = 'no-such-kind'; })[0], /no-such-kind.*no row/);
 });
@@ -809,7 +843,7 @@ test('table lint: a changed field naming no ruling is reported', () => {
 });
 
 test('table lint: a leaf row whose agent file can spawn is reported; a file that disallows the Agent tool passes', () => {
-  const withAgent = (file) => lintOf((t) => { rowOf(t, 'H2').proposed.agent_type = 'fixture'; rowOf(t, 'H2').today.agent_type = 'fixture'; t.agent_types.fixture = 'edit-list'; }, { ...INPUTS, agents: [...INPUTS.agents, { ...fixtureAgent(file), name: 'fixture' }] });
+  const withAgent = (file) => lintOf((t) => { rowOf(t, 'H2').proposed.agent_type = 'fixture'; rowOf(t, 'H2').today.agent_type = 'fixture'; t.agent_types.fixture = 'edit-list'; }, { ...INPUTS, agents: [...INPUTS.agents, { ...fixtureAgent(file), name: 'fixture', body: `${INPUTS.paragraphs.keep} ${INPUTS.paragraphs.check}` }] });
   assert.match(withAgent('no-tools.md')[0], /H2.*fixture.*spawn/);
   assert.match(withAgent('tools-task.md')[0], /H2.*fixture.*spawn/);
   assert.deepEqual(withAgent('disallowed-agent.md'), []);
