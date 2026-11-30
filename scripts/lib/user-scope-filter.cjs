@@ -41,7 +41,11 @@ function invokesApproved(command, repoRoot) {
   const words = (command.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^["']|["']$/g, ""));
   let scripts = 0;
   for (const w of words) {
-    if (/^[A-Za-z_]\w*=/.test(w) || w.startsWith("-")) continue;
+    if (w.startsWith("-")) {
+      if (!/^(--[a-z][a-z0-9-]*|-[A-Za-z]{1,3})$/.test(w)) return false;
+      continue;
+    }
+    if (/^[A-Za-z_]\w*=/.test(w)) continue;
     if (INTERPRETERS.has(path.basename(w)) && (!w.includes("/") || SYSTEM_BIN.has(path.dirname(w)))) continue;
     const underRoot = path.isAbsolute(w) && !w.split("/").includes("..") && roots.some((r) => w.startsWith(r + "/"));
     if (!underRoot || !LIST.hookScripts.includes(path.basename(w))) return false;
@@ -55,8 +59,8 @@ function redact(text) {
     .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1***@")
     .replace(/\b(Bearer|Basic)\s+[^\s"')]+/gi, "$1 ***")
-    .replace(/(\b[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"')]+)/gi, "$1***")
-    .replace(/(--?[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key)[\w-]*\s+)("[^"]*"|'[^']*'|[^\s-]\S*)/gi, "$1***")
+    .replace(/(\b[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]*["']?\s*[=:]\s*)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s"')]+)/gi, "$1***")
+    .replace(/(--?[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key)[\w-]*\s+)("(?:[^"\\]|\\.)*"?|'[^']*'?|[^\s-]\S*)/gi, "$1***")
     .replace(/\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{12,}/g, "***");
 }
 

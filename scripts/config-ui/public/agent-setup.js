@@ -30,7 +30,7 @@ export function renderAgentSetup(model) {
   if (model.state === "error") return head + `<p class="sub">The scan could not read the machine's setup just now.</p>`;
   const harnesses = [...new Set(model.rows.map((r) => r.harness))];
   const tables = harnesses.map((h) => table(h, model.rows.filter((r) => r.harness === h))).join("");
-  const none = model.rows.length ? "" : `<p class="sub">${esc(model.reason || "Nothing was found in the user scope.")}</p>`;
+  const none = model.rows.length ? "" : `<p class="sub">${esc(model.reason || (model.sources.some((s) => s.state === "error") ? "Nothing could be read from a source that failed; see What was read below." : "Nothing was found in the user scope."))}</p>`;
   const bad = model.rows.filter((r) => r.verdict === "unapproved").length;
   const sum = model.rows.length ? `<p class="sub" id="agent-setup-sum">${bad ? `${bad} unapproved item${bad === 1 ? "" : "s"}` : model.sources.some((s) => s.state === "error") ? "No unapproved items among what could be read" : "No unapproved items"} across ${harnesses.length} harness${harnesses.length === 1 ? "" : "es"}.</p>` : "";
   return head + sum + none + tables +
