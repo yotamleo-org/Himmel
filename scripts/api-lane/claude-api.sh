@@ -446,7 +446,7 @@ case "${HIMMEL_API_JOB_ID:-x}" in *[!A-Za-z0-9._:-]*) BAD_REQ=1 ;; esac
 
 CHAIN_ERR=""
 if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
-  case "$HIMMEL_API_CHAIN" in ,*|*,|*,,*) CHAIN_ERR="has an empty entry" ;; esac
+  case "$HIMMEL_API_CHAIN" in *[!A-Za-z,]*) CHAIN_ERR="may hold only letters and commas" ;; ,*|*,|*,,*) CHAIN_ERR="has an empty entry" ;; esac
   IFS=, read -ra _chain_parts <<< "$HIMMEL_API_CHAIN"
   for _t in ${_chain_parts[@]+"${_chain_parts[@]}"}; do
     [ -z "$CHAIN_ERR" ] || break

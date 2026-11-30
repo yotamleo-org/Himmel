@@ -2564,6 +2564,10 @@ test('a chain stops at the first account that answers and walks on past a credit
   const k = chain(bad, 'A,B', { STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: INVALID_KEY });
   assert.equal(k.status, 0, k.stderr);
   assert.deepEqual(keysUsed(bad), ['AAAA', 'BBBB']);
+  const failed = fixture();
+  const x = chain(failed, 'A,B', { STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: CALL_FAIL, STUB_RC: '1' });
+  assert.equal(x.status, 1, x.stderr);
+  assert.deepEqual(keysUsed(failed), ['AAAA']);
 });
 
 test('a chain ending in sub runs the call on the subscription once its accounts are spent, whatever HIMMEL_API_FALLBACK says', () => {
@@ -2613,7 +2617,7 @@ test('the chain sub replays a stdin prompt on the subscription, and a critic cal
 });
 
 test('a malformed chain is refused before any call and never takes the subscription', () => {
-  for (const value of ['A,sub,B', 'sub,A', 'E', 'a', 'A,A', 'A,,B', ',A', 'A,', 'auto', 'A B']) {
+  for (const value of ['A,sub,B', 'sub,A', 'E', 'a', 'A,A', 'A,,B', ',A', 'A,', 'auto', 'A B', 'sub\nA', 'A\nsub']) {
     const f = fixture();
     native(f, 10);
     const r = chain(f, value, { ...FB_ON, STUB_FB_OUT: FB_OK });
