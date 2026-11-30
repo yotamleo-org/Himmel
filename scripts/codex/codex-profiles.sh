@@ -41,8 +41,9 @@
 # Fence: a skill, or the root, that resolves under <T3 home>/userdata/providers/codex or under the Codex
 # home is refused with rc 3 and nothing is written (the himmel read fence guards those paths).
 # Codex home: ${CODEX_HOME:-$HOME/.codex}. T3 home: ${T3CODE_HOME:-$HOME/.t3}. Root: ~/.himmel/codex-profiles.
-# rc 0 ok; rc 1 --check or --smoke not satisfied, --exec refused; rc 2 usage / missing jq or codex /
-# malformed registry or skill / resolver or codex command failure; rc 3 fence refusal (nothing written);
+# rc 0 ok; rc 1 --check or --smoke not satisfied, --exec refused (a ready --exec replaces this process, so
+# its rc is codex's own); rc 2 usage / missing jq or codex / malformed registry or skill / resolver or
+# codex command failure; rc 3 fence refusal, including one the Antigravity resolver reports (nothing written);
 # rc 96 seam guard refusal, in every mode (a registered seam differs from the session's launch
 # environment on the anchor copy, or the guard lib is missing; nothing run).
 # Env seams (tests): T3_CP_REGISTRY (registry; default codex-profiles.json beside this script),
@@ -322,7 +323,10 @@ marketplace_json() {
     done | jq -s -S --arg m "$MARKET" '{name: $m, owner: {name: "himmel"}, plugins: (sort_by(.name))}'
 }
 
-skill_names() { find "$1" -mindepth 1 -maxdepth 1 -type d | sed 's#.*/##' | LC_ALL=C sort; }
+skill_names() {
+    local d
+    for d in "$1"/*/; do [ -d "$d" ] && basename "$d"; done | LC_ALL=C sort
+}
 
 gen_version() { jq -r .version "$WORK/gen/plugins/himmel-$1/.claude-plugin/plugin.json"; }
 

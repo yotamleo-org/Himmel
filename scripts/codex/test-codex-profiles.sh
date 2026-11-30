@@ -169,7 +169,10 @@ fresh() {
     ls "$REPO/marketplace/plugins/himmel-ops/skills" > "$CODEX_STUB_STATE/base-skills.txt"
 }
 calls_of() { grep -cF -- "$1" "$CODEX_STUB_STATE/calls.log" 2>/dev/null || true; }
-skills_of() { find "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-$1/skills" -mindepth 1 -maxdepth 1 | sed 's#.*/##' | LC_ALL=C sort | tr '\n' ' '; }
+skills_of() {
+    local d
+    for d in "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-$1/skills"/*/; do [ -d "$d" ] && basename "$d"; done | LC_ALL=C sort | tr '\n' ' '
+}
 SEL_D='himmel-design@himmel-codex-profiles'
 SEL_C='himmel-creative@himmel-codex-profiles'
 section_of() { awk -v h="[plugins.\"$2\"]" '$0 == h { f = 1; next } /^\[/ { f = 0 } f' "$1"; }
