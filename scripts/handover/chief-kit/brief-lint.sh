@@ -64,9 +64,9 @@ flat="$(printf '%s' "$field" | tr '\n' ' ' | sed -E 's/[[:space:]]+/ /g; s/^ //;
 fail() { echo "brief-lint: $doc: $1" >&2; exit 1; }
 
 # The core gate: every brief whose title names ticket keys is checked, whatever its shape and
-# whether or not it has run. `release core-check` answers per key from the CLI and the operator records
+# whether or not it has run, but a BYPASS-NEEDS-SPEC relaunch of a doc that has run (or a -RESUME.md whose one predecessor has) with an open PR naming the key. `release core-check` answers per key from the CLI and the operator records
 # alone: NOT-CORE and BYPASS pass, UNKNOWN refuses, CORE needs `release spec-check` to answer SPEC ok.
-# No line the brief writes itself can pass a key. BRIEF_LINT_JIRA_CLI and BRIEF_LINT_MIRROR are test seams.
+# No line the brief writes itself can pass a key. BRIEF_LINT_JIRA_CLI, BRIEF_LINT_MIRROR, BRIEF_LINT_GH and BRIEF_LINT_GH_TIMEOUT are test seams.
 resolve_cli() {
     local cli common
     cli="${BRIEF_LINT_JIRA_CLI:-}"
