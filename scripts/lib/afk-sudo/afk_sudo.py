@@ -33,7 +33,7 @@ code writes a root-only grant plus a root-owned hash-only marker. scripts/hooks/
 last PreToolUse Bash member, spends it on the byte-identical retry in the same session and cwd and returns
 allow only on `result=granted`; every other hook still runs, and a deny from any of them wins.
 A grant the never-remote floor names (decision 1755) is still filed: its notice leads with the rule and a REAL RISK
-line, `result=pending … rule=R` says so, and the spend passes only while the floor names that same rule. A secret
+line, `result=pending … rule=R` says so, and the spend refuses only if the floor now names a different rule. A secret
 read and an oversize request stay refused (HARD_RULES), as does a named request whose files cannot be bound.
 
 The run kind (`run-request`) is mode-switched by the station config: `"mode": "allowlist"`
@@ -1326,7 +1326,7 @@ def grant_request(broker, config, args):
     rule = nr.check(words, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], paths=paths, line=cmd)
     if rule in HARD_RULES or (rule and unbound):
         refuse_row(meta, "never-remote", rule=rule)
-        print(f"result=never-remote rule={rule}")
+        print(f"result=never-remote rule={rule}" + (" unbound=yes" if rule not in HARD_RULES else ""))
         return 5
     if unbound:
         print("result=bad-file")

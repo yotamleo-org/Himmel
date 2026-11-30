@@ -295,7 +295,7 @@ def _guards_off(ws, home):
     return any(fnmatch.fnmatchcase(w, "telegram-bridge*") for w in ws) and bool({"stop", "disable", "mask", "kill"} & ws)
 
 
-RULES = (("disk-wipe", _disk_wipe), ("secret-read", _secret_read), ("main-history", _main_history),
+RULES = (("secret-read", _secret_read), ("disk-wipe", _disk_wipe), ("main-history", _main_history),
          ("approval-system", _approval_system), ("guards-off", _guards_off))
 
 SHELLS = frozenset(("sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "yash"))
@@ -938,14 +938,17 @@ def _bind(c, subs, env):
                 env.binds.setdefault(w[0], []).extend(here)
     elif prog == "set" and any(w[0] == "--" for w in rest):
         i = [w[0] for w in rest].index("--")
-        env.pos = [_cands(w, subs, env) for w in rest[i + 1:]]
+        new = [_cands(w, subs, env) for w in rest[i + 1:]]
+        env.pos = [list(dict.fromkeys((env.pos[k] if k < len(env.pos) else []) + (new[k] if k < len(new) else [])))
+                   for k in range(max(len(env.pos), len(new)))]
     elif prog in ("cd", "pushd"):
         ops = [w for w in rest if not w[0].startswith("-")]
         for t in (_cands(ops[0], subs, env) if ops else [env.home]):
             if OPAQUE not in t and TEMP not in t:
-                for f in _tforms(t, env.cwd, env.home) or ():
-                    if f not in env.bases:
-                        env.bases.append(f)
+                for base in list(env.bases):
+                    for f in _tforms(t, base, env.home) or ():
+                        if f not in env.bases and len(env.bases) < 32:
+                            env.bases.append(f)
 
 
 def _command(c, subs, env, ctx, depth):
@@ -1046,6 +1049,7 @@ def _piped(c, subs, env, ctx):
     """The words a command reads on its stdin: the command before a `|`, a here-doc or here-string, else the request's
     stdin."""
     out = [t for h in c["here"] for t in _cands(h, subs, env)] + [t for d in c["docs"] for t in d["body"].split()]
+    out += [t for f in _redirected(c, subs, env, ctx) for t in f[1].split()]
     if c["prev"] is not None:
         out += [t for w in c["prev"]["words"][1:] for t in _cands(w, subs, env)]
     elif not out and ctx.stdin is not None:
@@ -1053,9 +1057,18 @@ def _piped(c, subs, env, ctx):
     return out
 
 
+def _redirected(c, subs, env, ctx):
+    """The (index, text) of every request file a `< file` redirect feeds the command."""
+    hits = [_find(t, env, ctx) for op, w in c["redirs"] if op in ("<", "<>") for t in _cands(w, subs, env)]
+    return list(dict.fromkeys(h for h in hits if h is not None))
+
+
 def _stdin_code(c, subs, env, ctx, depth, loose):
     """Judge the code a program reads on its stdin."""
     sources = [h[0] for h in c["here"]] + [d["body"] for d in c["docs"]]
+    for f in _redirected(c, subs, env, ctx):
+        ctx.code.add(f[0])
+        sources.append(f[1])
     if c["prev"] is not None:
         prev = c["prev"]["words"]
         sources.append(" ".join(t for w in prev[1:] for t in _cands(w, subs, env)[:1]))
@@ -1139,16 +1152,17 @@ def _find(t, env, ctx):
 def _script(op, rest, env, ctx, depth, loose, quiet=False):
     """Judge a script file a program runs (a shell's, `source`'s, an interpreter's operand) with rest as its args. A
     script whose text the request does not carry fails closed on a guard path among its args."""
-    hit = next((h for h in (_find(t, env, ctx) for t in op) if h is not None), None)
-    if hit is None:
+    hits = list(dict.fromkeys(h for h in (_find(t, env, ctx) for t in op) if h is not None))
+    if not hits:
         if not quiet and any(_guard(t, env) for x in rest for t in x):
             ctx.hits.add("guards-off")
         return
-    ctx.code.add(hit[0])
-    key = (hit[0], loose, tuple(x[0] if x else "" for x in rest))
-    if key not in ctx.seen:
-        ctx.seen.add(key)
-        _walk(hit[1], env.child(rest), ctx, depth + 1, loose)
+    for hit in hits:
+        ctx.code.add(hit[0])
+        key = (hit[0], loose, tuple(x[0] if x else "" for x in rest))
+        if key not in ctx.seen:
+            ctx.seen.add(key)
+            _walk(hit[1], env.child(rest), ctx, depth + 1, loose)
 
 
 def _run_path(t, args, cands, env, ctx, depth):

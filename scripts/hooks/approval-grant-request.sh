@@ -160,8 +160,9 @@ case "$result" in
         [ -f "$CONSOLES/$chief.md" ] || told="its chief has no bridge inbox, so it is not told"
         case "$result" in
             never-remote)
-                case "${rule:-unknown}" in
-                    secret-read | oversize) why="the station's never-remote rule $rule covers it, so it can never be approved from the phone: the worker must take another route; $told" ;;
+                case "${rule:-unknown}:$(printf '%s\n' "$reply" | sed -n 's/^result=never-remote.* unbound=\(yes\).*/\1/p' | head -1)" in
+                    *:yes) why="the station's never-remote rule $rule covers it and the files it names cannot be bound, so no ask was sent: the worker must take another route; $told" ;;
+                    secret-read:* | oversize:*) why="the station's never-remote rule $rule covers it, so it can never be approved from the phone: the worker must take another route; $told" ;;
                     *) why="the station's never-remote rule ${rule:-unknown} covers it and the installed approval helper predates decision 1755, so it still ends here: re-install the helper to have it asked on the phone; $told" ;;
                 esac ;;
             notice-failed) why="the approval helper could not send the ask to the phone (notice-failed)" ;;
