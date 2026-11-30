@@ -993,10 +993,10 @@ exec 3> "$EVENT_FIFO"
 rm -f "$EVENT_FIFO"
 if [ "$STDIN_BRIEF" -eq 0 ]; then
     # shellcheck disable=SC2086,SC2090  # pin_args is a fixed, space-safe flag list built above; embedded quotes are intentional, single argv tokens once split
-    "$CODEX" exec $pin_args "$@" </dev/null >&3 3>&- &
+    HIMMEL_CODEX_DISPATCH=1 "$CODEX" exec $pin_args "$@" </dev/null >&3 3>&- &
 else
     # shellcheck disable=SC2086,SC2090  # see above
-    "$CODEX" exec $pin_args "$@" <&0 >&3 3>&- &
+    HIMMEL_CODEX_DISPATCH=1 "$CODEX" exec $pin_args "$@" <&0 >&3 3>&- &
 fi
 CODEX_CHILD_PID=$!
 exec 3>&-

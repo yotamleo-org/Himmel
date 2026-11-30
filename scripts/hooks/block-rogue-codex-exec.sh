@@ -11,23 +11,23 @@
 # Fail posture (sized for a Bash|PowerShell-wide matcher - a missing dep
 # must never brick every shell call):
 #   1. Raw-substring prefilter, NO jq needed: stdin JSON without both
-#      "codex"+"exec" -> exit 0 (the ~100% fast path).
+#      "codex"+"exec" skips the typed-command check; it still reaches the
+#      script-file scan below, which needs jq and fails OPEN without it.
 #   2. Tokens present + jq -> precise parse of tool_input.command:
 #      codex/codex.exe in COMMAND POSITION + an `exec` verb -> exit 2.
 #      Tokens inside quoted string data (commit messages, grep patterns) do
 #      NOT block.
 #   3. Tokens present + jq missing/parse failure -> fail CLOSED (exit 2).
 #
-# SCOPE: the same TEXTUAL command-position heuristic as the WSL sibling, with
-# its limits (tracks shell-aware tokenization for both). It DOES
-# catch a bare `VAR=value ... codex exec` env-assignment prefix and an `exec`
-# verb terminated by a shell metacharacter (`codex exec;`, `codex exec|cat`,
-# `codex exec>out`). It does NOT close deliberate evasions a textual matcher
-# fundamentally cannot (command-prefix wrappers `command/env/sudo codex`,
-# `env -S` spellings, a quoted verb, arbitrary obfuscation). The ENFORCED
-# boundary is the chokepoint - a raw dispatch that never reaches it gets no
-# preflight/pins/registry/ledger/watchdog - and CODEX_EXEC_RAW_OK is the
-# documented bypass.
+# SCOPE: this hook is the TEXT backstop. The structural refusal is the codex
+# shim (scripts/codex/shim/codex, first on a worker's PATH): `codex exec` fails
+# there unless the dispatcher set HIMMEL_CODEX_DISPATCH, whoever started it.
+# The same TEXTUAL command-position heuristic runs on the typed command and on
+# the text of a script file a command runs (`bash f`, `source f`, a path),
+# one level deep. It catches `VAR=value`, timeout/nohup/sudo/time/if/! prefixes
+# and an `exec` verb ended by a shell metacharacter; it does NOT close
+# `env -S` spellings, a quoted verb or obfuscation, and its parse limits are
+# ceilings in the ledger. CODEX_EXEC_RAW_OK is the documented bypass.
 #
 # Bypass: CODEX_EXEC_RAW_OK=1 (set in the LAUNCHING shell).
 set -uo pipefail
@@ -112,7 +112,7 @@ CMD="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)"
 # shellcheck disable=SC2016 # regex fragment: the ` and $ are ERE metachars, not shell expansion.
 _SEP='(^[[:space:]]*|[|;&(`][[:space:]]*)'
 # shellcheck disable=SC2016
-_ENVPFX='([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
+_ENVPFX='(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|timeout|nohup|sudo|time|command|exec|nice|if|then|do|while|until|!|-[A-Za-z0-9=,._/-]+|[0-9]+[smhd]?)[[:space:]]+)*'
 # shellcheck disable=SC2016
 _CODEX_BASE='([^[:space:]|;&()`]*[/\\])?(codex|codex\.exe)'
 _VERB='([[:space:]]+[^|;&]*)?[[:space:]]exec([[:space:];&|<>()]|$)'

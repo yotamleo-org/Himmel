@@ -252,6 +252,18 @@ if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
     exit 2
 fi
 subagent_caps_export
+if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" != 1 ]; then
+    case "${CLAUDE_BIN##*/}" in
+        claude-*) ;;
+        *)
+            _codex_shim_dir="${BASH_SOURCE[0]%/*}/../codex/shim"
+            if [ -x "$_codex_shim_dir/codex" ] && _codex_shim_dir="$(cd "$_codex_shim_dir" && pwd -P)"; then
+                PATH="$_codex_shim_dir:$PATH"
+                export PATH
+            fi
+            unset -v _codex_shim_dir ;;
+    esac
+fi
 PRE=()
 if [ "$_readiness" = 0 ]; then
     subagent_caps_haiku_args "$@"

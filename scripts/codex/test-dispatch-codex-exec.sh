@@ -47,6 +47,7 @@ echo "codex" >> "$LOG"
 printf '%s\n' "\$*" > "$TMP/codex.args"
 pwd > "$TMP/codex.cwd"
 printf '%s\n' "\${CODEX_CONTEXT_WINDOW-unset}" > "$TMP/codex.ctx"
+printf '%s\n' "\${HIMMEL_CODEX_DISPATCH-unset}" > "$TMP/codex.marker"
 exit 0
 EOF
 chmod +x "$CODEX_STUB"
@@ -538,6 +539,7 @@ done
 : > "$LOG"
 run_dispatch --worktree "$WT" --context-tier=353k do-it
 if [ "$(cat "$TMP/codex.ctx")" = "353000" ]; then pass "--context-tier=353k equals form"; else fail "ctx-eq env: $(cat "$TMP/codex.ctx")"; fi
+if [ "$(cat "$TMP/codex.marker")" = "1" ]; then pass "the dispatcher sets its marker for the codex child"; else fail "dispatch marker: $(cat "$TMP/codex.marker")"; fi
 : > "$LOG"
 run_dispatch --worktree "$WT" --context-tier 1m do-it
 assert_rc 2 "--context-tier 1m refused" "ctx-bad rc=$RC out=$OUT"

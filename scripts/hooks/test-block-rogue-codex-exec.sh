@@ -194,6 +194,61 @@ run_hook Bash "bash $SD/missing.sh"
 CODEX_EXEC_RAW_OK=1 run_hook Bash "bash $SD/rogue.sh"
 [ "$RC" -eq 0 ] && pass "CODEX_EXEC_RAW_OK=1 bypasses the script scan" || fail "bypass env ignored for a script (rc=$RC)"
 
+run_hook Bash 'timeout 600 codex exec do it'
+[ "$RC" -eq 2 ] && pass "timeout-wrapped raw run blocked" || fail "timeout 600 codex exec bypassed (rc=$RC)"
+run_hook Bash 'nohup codex exec do it &'
+[ "$RC" -eq 2 ] && pass "nohup-wrapped raw run blocked" || fail "nohup codex exec bypassed (rc=$RC)"
+run_hook Bash 'sudo -n codex exec do it'
+[ "$RC" -eq 2 ] && pass "sudo-wrapped raw run blocked" || fail "sudo codex exec bypassed (rc=$RC)"
+run_hook Bash 'if codex exec do it; then echo ok; fi'
+[ "$RC" -eq 2 ] && pass "raw run after if blocked" || fail "if codex exec bypassed (rc=$RC)"
+run_hook Bash '! codex exec do it'
+[ "$RC" -eq 2 ] && pass "negated raw run blocked" || fail "! codex exec bypassed (rc=$RC)"
+run_hook Bash "timeout 600 bash $SD/rogue.sh"
+[ "$RC" -eq 2 ] && pass "timeout-wrapped script run blocked" || fail "timeout bash script bypassed (rc=$RC)"
+run_hook Bash "nohup bash $SD/rogue.sh &"
+[ "$RC" -eq 2 ] && pass "nohup-wrapped script run blocked" || fail "nohup bash script bypassed (rc=$RC)"
+run_hook Bash "sudo bash $SD/rogue.sh"
+[ "$RC" -eq 2 ] && pass "sudo-wrapped script run blocked" || fail "sudo bash script bypassed (rc=$RC)"
+run_hook Bash "if bash $SD/rogue.sh; then echo ok; fi"
+[ "$RC" -eq 2 ] && pass "script run after if blocked" || fail "if bash script bypassed (rc=$RC)"
+run_hook Bash "! bash $SD/rogue.sh"
+[ "$RC" -eq 2 ] && pass "negated script run blocked" || fail "! bash script bypassed (rc=$RC)"
+run_hook Bash 'timeout 600 codex --version'
+[ "$RC" -eq 0 ] && pass "wrapped codex without exec allowed" || fail "wrapped codex --version blocked (rc=$RC)"
+
+SHIM_DIR="$(cd "$SCRIPT_DIR/../codex/shim" && pwd -P)" || exit 1
+mkdir -p "$SD/real"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "real-codex-ran $*"' > "$SD/real/codex"
+chmod +x "$SD/real/codex"
+run_shim() {
+  OUT="$(env "PATH=$SHIM_DIR:$SD/real:$PATH" "$@" 2>&1)"
+  RC=$?
+}
+
+run_shim codex exec go on
+[ "$RC" -eq 2 ] && pass "shim refuses codex exec" || fail "shim let codex exec through (rc=$RC)"
+case "$OUT" in *dispatch-codex-exec.sh*CODEX_EXEC_RAW_OK=1*) pass "shim refusal names the chokepoint and the bypass" ;; *) fail "shim refusal text: $OUT" ;; esac
+run_shim codex e go on
+[ "$RC" -eq 2 ] && pass "shim refuses the e alias" || fail "shim let codex e through (rc=$RC)"
+run_shim codex --version
+[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran --version" ] && pass "shim passes a non-exec run to the real codex" || fail "shim pass-through broke (rc=$RC out=$OUT)"
+run_shim HIMMEL_CODEX_DISPATCH=1 codex exec go on
+[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran exec go on" ] && pass "shim lets the dispatcher's marked run through" || fail "marked run refused (rc=$RC out=$OUT)"
+run_shim CODEX_EXEC_RAW_OK=1 codex exec go on
+[ "$RC" -eq 0 ] && pass "CODEX_EXEC_RAW_OK=1 bypasses the shim" || fail "bypass ignored by the shim (rc=$RC)"
+run_shim bash "$SD/rogue.sh"
+[ "$RC" -ne 0 ] && case "$OUT" in *refused*) true ;; *) false ;; esac && pass "a script-file codex exec exits non-zero with the refusal text" || fail "script-file run not refused at exec (rc=$RC out=$OUT)"
+
+mkdir -p "$SD/native"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "$PATH"' > "$SD/native/claude"
+cp "$SD/native/claude" "$SD/claude-lane-stub"
+chmod +x "$SD/native/claude" "$SD/claude-lane-stub"
+LAUNCH_OUT="$(WORKER_SESSION_CLAUDE_BIN="$SD/native/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
+case "$LAUNCH_OUT" in "$SHIM_DIR":*) pass "the worker launcher puts the codex shim first on PATH" ;; *) fail "launcher PATH: $LAUNCH_OUT" ;; esac
+LAUNCH_OUT="$(WORKER_SESSION_CLAUDE_BIN="$SD/claude-lane-stub" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
+case "$LAUNCH_OUT" in "$SHIM_DIR":*) fail "a lane launcher got the shim: $LAUNCH_OUT" ;; *) pass "a lane launcher keeps its PATH" ;; esac
+
 # A non-Bash tool payload with no .tool_input.command is a no-op, not a block.
 printf '{"tool_name":"Read","tool_input":{"file_path":"scripts/codex/dispatch-codex-exec.sh"}}' | bash "$HOOK" >/dev/null 2>"$ERR"
 [ "$?" -eq 0 ] && pass "payload without a command field allowed" || fail "command-less payload blocked"
