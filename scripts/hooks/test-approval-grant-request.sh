@@ -235,8 +235,7 @@ has "RED HIMMEL-10845: assignments are skipped to the program" "had \`env curl\`
 has "RED HIMMEL-10845: a refused request: the chief's bridge inbox gets the same line" "[afk-grant-refused] AFK grant refused" "$(inbox chief-A)"
 run Bash "cd x && npx vitest run"
 has "RED HIMMEL-12009: a cd <dir> && prefix is skipped to the program" "had \`npx vitest\` refused" "$BOX"
-# shellcheck disable=SC2016 # literal loop text, nothing to expand
-run Bash 'for f in a b; do npx vitest "$f"; done'
+run Bash "for f in a b; do npx vitest \"\$f\"; done"
 has "RED HIMMEL-12009: a for loop names the loop body's program" "had \`npx vitest\` refused" "$BOX"
 lacks "RED HIMMEL-12009: a for loop is never named for" "had \`for" "$BOX"
 run Bash 'while true; do npx vitest run; done'
@@ -268,8 +267,7 @@ has "RED HIMMEL-12009: a loop header with an escape names no program" "had \`unk
 lacks "RED HIMMEL-12009: an escaped-semicolon header word never reaches the line" "SECRETWORD" "$BOX"
 run Bash 'for x in a\\;do npx vitest run; done'
 has "RED HIMMEL-12009: a loop header with a doubled backslash names no program" "had \`unknown\` refused" "$BOX"
-# shellcheck disable=SC2016 # literal loop text, nothing to expand
-run Bash 'for x in $(echo a;do SECRETWORD b); do npx vitest run; done'
+run Bash "for x in \$(echo a;do SECRETWORD b); do npx vitest run; done"
 has "RED HIMMEL-12009: a ;do inside a command substitution names no program" "had \`unknown\` refused" "$BOX"
 lacks "RED HIMMEL-12009: a command-substitution header word never reaches the line" "SECRETWORD" "$BOX"
 run Bash 'for x in a #;do SECRETWORD b'
