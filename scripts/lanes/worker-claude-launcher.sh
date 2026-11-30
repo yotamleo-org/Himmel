@@ -254,7 +254,7 @@ fi
 subagent_caps_export
 if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" != 1 ]; then
     case "${CLAUDE_BIN##*/}" in
-        claude-*) ;;
+        claude-codex|claude-openrouter|claude-deepseek) ;;
         *)
             _shim_src="${BASH_SOURCE[0]%/*}/../codex/codex-exec-shim.sh"
             _shim_tmp_lib="${BASH_SOURCE[0]%/*}/../lib/himmel-tmp.sh"

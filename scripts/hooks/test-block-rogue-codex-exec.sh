@@ -214,6 +214,14 @@ run_hook Bash "if bash $SD/rogue.sh; then echo ok; fi"
 [ "$RC" -eq 2 ] && pass "script run after if blocked" || fail "if bash script bypassed (rc=$RC)"
 run_hook Bash "! bash $SD/rogue.sh"
 [ "$RC" -eq 2 ] && pass "negated script run blocked" || fail "! bash script bypassed (rc=$RC)"
+run_hook Bash 'timeout 1.5 codex exec do it'
+[ "$RC" -eq 2 ] && pass "fractional timeout wrapper blocked" || fail "timeout 1.5 codex exec bypassed (rc=$RC)"
+run_hook Bash 'sudo -u root codex exec do it'
+[ "$RC" -eq 2 ] && pass "sudo -u user wrapper blocked" || fail "sudo -u root codex exec bypassed (rc=$RC)"
+run_hook Bash 'for p in a b; do codex exec "$p"; done'
+[ "$RC" -eq 2 ] && pass "raw run in a for loop blocked" || fail "for-loop codex exec bypassed (rc=$RC)"
+run_hook Bash 'command -v codex exec'
+[ "$RC" -eq 0 ] && pass "command -v lookup of two names allowed" || fail "command -v codex exec blocked (rc=$RC)"
 run_hook Bash 'timeout 600 codex --version'
 [ "$RC" -eq 0 ] && pass "wrapped codex without exec allowed" || fail "wrapped codex --version blocked (rc=$RC)"
 
@@ -221,10 +229,13 @@ SHIM_DIR="$SD/shimbin"
 mkdir -p "$SHIM_DIR"
 ln -s "$SCRIPT_DIR/../codex/codex-exec-shim.sh" "$SHIM_DIR/codex"
 mkdir -p "$SD/real"
-printf '%s\n' '#!/usr/bin/env bash' 'echo "real-codex-ran $*"' > "$SD/real/codex"
+printf '%s\n' '#!/usr/bin/env bash' 'echo "real-codex-ran $* marker=${HIMMEL_CODEX_DISPATCH-unset}"' > "$SD/real/codex"
 chmod +x "$SD/real/codex"
+SHIM_DIR_B="$SD/shimbin-b"
+mkdir -p "$SHIM_DIR_B"
+ln -s "$SCRIPT_DIR/../codex/codex-exec-shim.sh" "$SHIM_DIR_B/codex"
 run_shim() {
-  OUT="$(env "PATH=$SHIM_DIR:$SD/real:$PATH" "$@" 2>&1)"
+  OUT="$(env -u HIMMEL_CODEX_DISPATCH -u CODEX_EXEC_RAW_OK "PATH=$SHIM_DIR:$SHIM_DIR_B:$SD/real:$PATH" "$@" 2>&1)"
   RC=$?
 }
 
@@ -234,9 +245,11 @@ case "$OUT" in *dispatch-codex-exec.sh*CODEX_EXEC_RAW_OK=1*) pass "shim refusal 
 run_shim codex e go on
 [ "$RC" -eq 2 ] && pass "shim refuses the e alias" || fail "shim let codex e through (rc=$RC)"
 run_shim codex --version
-[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran --version" ] && pass "shim passes a non-exec run to the real codex" || fail "shim pass-through broke (rc=$RC out=$OUT)"
+[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran --version marker=unset" ] && pass "shim passes a non-exec run to the real codex, through two shim dirs" || fail "shim pass-through broke (rc=$RC out=$OUT)"
 run_shim HIMMEL_CODEX_DISPATCH=1 codex exec go on
-[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran exec go on" ] && pass "shim lets the dispatcher's marked run through" || fail "marked run refused (rc=$RC out=$OUT)"
+[ "$RC" -eq 0 ] && [ "$OUT" = "real-codex-ran exec go on marker=unset" ] && pass "shim lets the dispatcher's marked run through and strips the marker" || fail "marked run refused or marker leaked (rc=$RC out=$OUT)"
+run_shim codex -m model e go on
+[ "$RC" -eq 2 ] && pass "shim refuses the e alias after an option value" || fail "shim let codex -m model e through (rc=$RC)"
 run_shim CODEX_EXEC_RAW_OK=1 codex exec go on
 [ "$RC" -eq 0 ] && pass "CODEX_EXEC_RAW_OK=1 bypasses the shim" || fail "bypass ignored by the shim (rc=$RC)"
 run_shim bash "$SD/rogue.sh"
@@ -244,13 +257,15 @@ run_shim bash "$SD/rogue.sh"
 
 mkdir -p "$SD/native"
 printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "$PATH"' > "$SD/native/claude"
-cp "$SD/native/claude" "$SD/claude-lane-stub"
-chmod +x "$SD/native/claude" "$SD/claude-lane-stub"
-LAUNCH_OUT="$(HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/native/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
+mkdir -p "$SD/lane"
+cp "$SD/native/claude" "$SD/lane/claude-codex"
+chmod +x "$SD/native/claude" "$SD/lane/claude-codex"
+LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/native/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
 LAUNCH_FIRST="${LAUNCH_OUT%%:*}"
 case "$LAUNCH_FIRST" in "$SD/shimroot/codex-shim-"*) [ -L "$LAUNCH_FIRST/codex" ] && pass "the worker launcher puts a codex shim dir first on PATH" || fail "no codex link in $LAUNCH_FIRST" ;; *) fail "launcher PATH: $LAUNCH_OUT" ;; esac
-LAUNCH_OUT="$(HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/claude-lane-stub" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
-case "$LAUNCH_OUT" in "$SD/shimroot/"*) fail "a lane launcher got the shim: $LAUNCH_OUT" ;; *) pass "a lane launcher keeps its PATH" ;; esac
+LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/lane/claude-codex" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
+LAUNCH_RC=$?
+[ "$LAUNCH_RC" -eq 0 ] && [ "$LAUNCH_OUT" = "$PATH" ] && pass "a lane launcher keeps its PATH" || fail "lane launcher PATH changed or failed (rc=$LAUNCH_RC): $LAUNCH_OUT"
 
 # A non-Bash tool payload with no .tool_input.command is a no-op, not a block.
 printf '{"tool_name":"Read","tool_input":{"file_path":"scripts/codex/dispatch-codex-exec.sh"}}' | bash "$HOOK" >/dev/null 2>"$ERR"

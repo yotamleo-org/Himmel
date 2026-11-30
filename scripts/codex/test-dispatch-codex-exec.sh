@@ -71,6 +71,7 @@ chmod +x "$REAP_STUB"
 LEDGER="$TMP/flow-runs.jsonl"
 
 run_dispatch() {  # run_dispatch <args...> ; sets $RC and $OUT
+  rm -f "$TMP/codex.marker"
   set +e
   OUT="$(CODEX_BIN="$CODEX_STUB" SBL_HELPER="$LOCK_LIB" \
       CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" \
@@ -389,6 +390,7 @@ echo "codex" >> "$LOG"
 printf '%s\n' "\$*" > "$TMP/codex.args"
 pwd > "$TMP/codex.cwd"
 printf '%s\n' "\${CODEX_CONTEXT_WINDOW-unset}" > "$TMP/codex.ctx"
+printf '%s\n' "\${HIMMEL_CODEX_DISPATCH-unset}" > "$TMP/codex.marker"
 exit 0
 EOF
 

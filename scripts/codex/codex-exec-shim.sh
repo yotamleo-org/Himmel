@@ -1,18 +1,14 @@
 #!/usr/bin/env bash
 # Platform guard (posix-bash): POSIX bash 3.2+.
 set -u
+set -f
 
 _self_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 127
 
 _is_exec=0
-_seen_word=0
 for _a in "$@"; do
     case "$_a" in
-        exec) _is_exec=1; break ;;
-        -*) ;;
-        *)
-            if [ "$_seen_word" = 0 ] && [ "$_a" = e ]; then _is_exec=1; break; fi
-            _seen_word=1 ;;
+        exec|e) _is_exec=1; break ;;
     esac
 done
 
@@ -28,10 +24,13 @@ for _d in $PATH; do
     [ -n "$_d" ] || _d=.
     _p="$(cd "$_d" 2>/dev/null && pwd -P)" || continue
     [ "$_p" != "$_self_dir" ] || continue
-    if [ -f "$_p/codex" ] && [ -x "$_p/codex" ]; then
-        _real="$_p/codex"
-        break
+    [ -f "$_p/codex" ] && [ -x "$_p/codex" ] || continue
+    if [ -L "$_p/codex" ]; then
+        _link="$(readlink "$_p/codex" 2>/dev/null)" || _link=""
+        [ "${_link##*/}" != "codex-exec-shim.sh" ] || continue
     fi
+    _real="$_p/codex"
+    break
 done
 IFS="$_old_ifs"
 
@@ -39,4 +38,5 @@ if [ -z "$_real" ]; then
     echo "codex shim: no codex on PATH beyond the shim" >&2
     exit 127
 fi
+unset HIMMEL_CODEX_DISPATCH
 exec "$_real" "$@"
