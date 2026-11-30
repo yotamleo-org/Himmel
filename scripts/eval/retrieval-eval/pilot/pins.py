@@ -121,8 +121,8 @@ def snapshot(src, dest):
     os.chmod(dest, 0o600)
 
 
-def qmd_root(qmd, need_vec0=False, check_schema=False):
-    """The pinned qmd install root. A himmel wrapper (FORK_BIN=...) is followed to the fork's bin/qmd."""
+def qmd_exe(qmd):
+    """The real qmd executable. A himmel wrapper (FORK_BIN=...) is followed to the fork's bin/qmd."""
     real = os.path.realpath(qmd)
     try:
         with open(real, "r", errors="replace") as f:
@@ -133,6 +133,13 @@ def qmd_root(qmd, need_vec0=False, check_schema=False):
         m = re.search(r"^FORK_BIN=(\S+)", head, re.M)
         if m:
             real = os.path.realpath(m.group(1).strip("'\""))
+    return real
+
+
+def qmd_root(qmd, need_vec0=False, check_schema=False):
+    real = qmd_exe(qmd)
+    if not os.path.isfile(real):
+        raise Refuse("pinned qmd executable %s does not exist" % real)
     root = os.path.normpath(os.path.join(os.path.dirname(real), ".."))
     if not os.path.isfile(os.path.join(root, "dist", "collections.js")):
         raise Refuse("pinned qmd has no dist/collections.js under %s" % root)
@@ -145,7 +152,7 @@ def qmd_root(qmd, need_vec0=False, check_schema=False):
             for fn in fs:
                 if fn.endswith(".js"):
                     with open(os.path.join(dp, fn), "r", errors="replace") as f:
-                        unknown |= set(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", f.read())) - known
+                        unknown |= set(re.findall(r"CREATE TABLE IF NOT EXISTS\s+[\"'`]?(\w+)", f.read(), re.I)) - known
         if unknown:
             raise Refuse("pinned qmd creates table %s unknown to %s (the install's schema is newer than the digest schema)"
                          % (", ".join(sorted(unknown)), DIGEST_SCHEMA))
@@ -154,7 +161,7 @@ def qmd_root(qmd, need_vec0=False, check_schema=False):
 
 def qmd_paths(qmd):
     root = qmd_root(qmd)
-    return os.path.join(root, "bin", "qmd"), os.path.join(root, "dist")
+    return qmd_exe(qmd), os.path.join(root, "dist")
 
 
 LOADER_JS = r"""
