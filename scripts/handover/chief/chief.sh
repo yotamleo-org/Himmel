@@ -61,7 +61,15 @@
 #
 # Platform guard: POSIX bash 3.2+; --arm launches through
 # konsole via headed-arm.sh (Linux/KDE), or the konsole-macos.sh shim on macOS.
-set -euo pipefail
+set -Eeuo pipefail
+CHIEF_LAST_ERR=""; NEXT_STUB_DOC=""; NEXT_STUB_STAGED=""
+trap 'CHIEF_LAST_ERR="line $LINENO (exit $?): $BASH_COMMAND"' ERR
+_chief_exit() {
+    local rc=$? f
+    for f in "${NEXT_STUB_DOC:-}" "${NEXT_STUB_STAGED:-}"; do [ -z "$f" ] || rm -f "$f"; done
+    [ "$rc" -eq 0 ] || [ -z "${CHIEF_LAST_ERR:-}" ] || printf 'chief.sh: failed at %s\n' "$CHIEF_LAST_ERR" >&2
+}
+trap _chief_exit EXIT
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/worker-tail-status.sh
@@ -169,7 +177,7 @@ with WORKER_SESSION_REPO=<path>.
 USAGE
 }
 
-err() { echo "console: $*" >&2; }
+err() { CHIEF_LAST_ERR=""; echo "console: $*" >&2; }
 
 # slugify <value> -- lowercase, non-alnum runs -> '-', trim leading/trailing
 # '-'. Mirrors user-slug.sh's _user_slug_slugify (bucket-name convention).
@@ -2457,8 +2465,8 @@ carried_residual_must() {
 # a blank, `word:`, list-marker, `>` or `#` line). Absent field -> empty.
 seeded_live_field() {
     printf '%s\n' "$1" | awk -v k="$2:" -v block="$({ [ "$2" = legs ] || [ "$2" = workers ]; } && echo 1)" '
-        !f && index($0, k) == 1 { f = 1; sub(/^[^:]*:[[:space:]]*/, ""); print; if (!block) exit; next }
-        f && (/^[[:space:]]*$/ || /^[A-Za-z][A-Za-z ]*:/ || /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ || /^[[:space:]]*[>#]/) { exit }
+        !f && !done && index($0, k) == 1 { f = 1; sub(/^[^:]*:[[:space:]]*/, ""); print; if (!block) { f = 0; done = 1 } next }
+        f && (/^[[:space:]]*$/ || /^[A-Za-z][A-Za-z ]*:/ || /^[[:space:]]*([-*+]|[0-9]+[.)])[[:space:]]/ || /^[[:space:]]*[>#]/) { f = 0; done = 1; next }
         f { print }
     '
 }
@@ -3308,7 +3316,7 @@ cmd_next() {
     # This invocation owns the exclusively claimed stub. Any abort before
     # both renders finish (including render_template's exit) must remove it
     # so a repaired template or directory can be retried without hand cleanup.
-    trap 'rm -f "$doc"' EXIT
+    NEXT_STUB_DOC="$doc"
 
     # `next` never acquires a lock itself (the successor takes its own at
     # ACTION ZERO) — so, unlike `new`, there is no real token to carry here.
@@ -3323,7 +3331,7 @@ cmd_next() {
     if [ -f "$predecessor_manifest" ]; then
         local carried carried_at
         carried_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        trap 'rm -f "$doc" "$staged_manifest"' EXIT
+        NEXT_STUB_STAGED="$staged_manifest"
         cp "$predecessor_manifest" "$staged_manifest" || { err "could not copy fleet manifest $predecessor_manifest to $staged_manifest"; exit 1; }
         carried_docs="$(jq -r "$JQ_W"'W[]? | objects | .doc // empty' "$staged_manifest")" || { err "cannot read the rows of $predecessor_manifest"; exit 1; }
         local kept_from=""
@@ -3360,7 +3368,7 @@ cmd_next() {
     fi
     if [ "$predecessor_dir" != "$state_dir" ]; then
         local companion
-        for companion in $(printf '%s\n' "$predecessor_direction" | grep -m 1 '^Full original text' | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'); do
+        for companion in $(printf '%s\n' "$predecessor_direction" | grep '^Full original text' | sed -n 1p | grep -o 'specs/decisions/chief-direction-[A-Za-z0-9._-]*\.md'); do
             [ -f "$predecessor_dir/$companion" ] || continue
             if [ -e "$state_dir/$companion" ]; then
                 cmp -s "$predecessor_dir/$companion" "$state_dir/$companion" || { err "the successor bucket holds a different $companion than the predecessor's; move one aside and retry"; exit 1; }
@@ -3619,7 +3627,7 @@ cmd_next() {
     if [ -f "$staged_manifest" ]; then
         with_lock "$predecessor_manifest.next.lock" move_manifest_rows "$predecessor_manifest" "$staged_manifest" "$successor_manifest" "$carried_docs" || exit 1
     fi
-    trap - EXIT
+    NEXT_STUB_DOC=""; NEXT_STUB_STAGED=""
     local load_window=1000000 load_mode="$CHIEF_CONTEXT_RESOLVED_MODE" load_record
     load_record="${HIMMELCTL_CACHE_DIR:-$HOME/.claude/himmel}/launch-logs/$predecessor_stem.log"
     if [ -f "$load_record" ] && [ -r "$load_record" ]; then
