@@ -25,7 +25,9 @@
 # `retire` sweeps every *.fleet.json in the manifest's directory (the rows the fleet's doctor C100 reads) and retires
 # each row whose worker is proven gone: its doc is not an attempt in the bucket's fleet-control.json, its queue lock is
 # free, no live claude session carries it as WORKER_SESSION_DOC, and the doc is gone or ends WRAPPED or HALTED and has
-# not changed for 1 h. Every other row is kept, with why. It prints one line per row, <verdict>\t<manifest>\t<label>\t<doc>\t<proof
+# not changed for 1 h. A doc whose newest marker is anything else (or none) is also proven gone when it has not changed for
+# FLEET_RETIRE_STALE_DAYS days (default 3) and no open PR in the bucket's registered repo has a head branch naming its ticket key (the dry run prints that
+# evidence per row; unreadable PRs keep the row). Every other row is kept, with why. It prints one line per row, <verdict>\t<manifest>\t<label>\t<doc>\t<proof
 # or why>: a dry run by default (would-retire | keep, nothing written); --apply takes each manifest's lock, re-reads each
 # candidate's proof under it and rewrites (retired | keep). A summary goes to stderr; rc 1 when a manifest is skipped.
 #
@@ -385,17 +387,28 @@ fleet_t3() (
 )
 
 retire_verdict() {
-    local doc=$1 lrc marker mrc young rd=$1
+    local doc=$1 lrc marker mrc young rd=$1 evidence="" days=${FLEET_RETIRE_STALE_DAYS:-3}
+    case "$days" in ''|*[!0-9]*) days=3 ;; esac
+    days=$((10#$days))
+    [ "$days" -gt 0 ] || days=3
     case "$RETIRE_MANAGED" in *$'\n'"$doc"$'\n'*) printf 'keep\tmanaged attempt\n'; return 0 ;; esac
     [ ! -L "$doc" ] || { printf 'keep\tdoc is a symlink\n'; return 0; }
     marker=$(ts_marker_newest "$doc"); mrc=$?
     case "$mrc:$marker" in
         2:*|0:WRAPPED|0:HALTED) ;;
-        0:) printf 'keep\tno marker, not wrapped\n'; return 0 ;;
-        0:*) printf 'keep\tnewest marker %s, not wrapped\n' "$marker"; return 0 ;;
+        0:*)
+            young=$(find "$doc" -prune -mmin -$((days * 1440))) || { printf 'keep\tdoc age unread\n'; return 0; }
+            if [ -n "$young" ]; then
+                case "$marker" in
+                    '') printf 'keep\tno marker, not wrapped\n' ;;
+                    *) printf 'keep\tnewest marker %s, not wrapped\n' "$marker" ;;
+                esac
+                return 0
+            fi
+            case "$marker" in '') evidence="no marker" ;; *) evidence="newest marker $marker" ;; esac ;;
         *) printf 'keep\tdoc unreadable\n'; return 0 ;;
     esac
-    if [ "$mrc" = 0 ]; then
+    if [ "$mrc" = 0 ] && [ -z "$evidence" ]; then
         young=$(find "$doc" -prune -mmin -60) || { printf 'keep\tdoc age unread\n'; return 0; }
         [ -z "$young" ] || { printf 'keep\tdoc changed under 1 h ago\n'; return 0; }
     fi
@@ -414,8 +427,36 @@ retire_verdict() {
         unreadable) printf 'keep\tlive session not ruled out\n'; return 0 ;;
         *$'\n'"$doc"$'\n'*|*$'\n'"$rd"$'\n'*) printf 'keep\tlive session\n'; return 0 ;;
     esac
-    if [ "$mrc" = 2 ]; then printf 'retire\tlock free, no live session, doc gone\n'
+    if [ -n "$evidence" ]; then
+        local key prs pr
+        key=$(printf '%s' "${doc##*/}" | grep -o '^[A-Za-z][A-Za-z]*-[0-9][0-9]*' | tr '[:upper:]' '[:lower:]') || key=""
+        [ -n "$key" ] || { printf 'keep\tno ticket key in the doc name\n'; return 0; }
+        retire_prs_load || { printf 'keep\topen PRs not ruled out\n'; return 0; }
+        prs=$(tr '[:upper:]' '[:lower:]' < "$RETIRE_WORK/prs") || { printf 'keep\topen PRs not ruled out\n'; return 0; }
+        [ "$prs" != '!repo-unknown' ] || { printf 'keep\trepo unknown\n'; return 0; }
+        [ "$prs" != '!unreadable' ] || { printf 'keep\topen PRs not ruled out\n'; return 0; }
+        while IFS= read -r pr; do
+            case "$pr" in *"$key"|*"$key"[!0-9]*) printf 'keep\topen PR names its ticket\n'; return 0 ;; esac
+        done <<<"$prs"
+        printf 'retire\tlock free, no live session, no open PR, doc unchanged %s days, %s\n' "$days" "$evidence"
+    elif [ "$mrc" = 2 ]; then printf 'retire\tlock free, no live session, doc gone\n'
     else printf 'retire\tlock free, no live session, newest marker %s\n' "$marker"; fi
+}
+
+retire_prs_load() {
+    local out n top here
+    [ ! -e "$RETIRE_WORK/prs" ] || return 0
+    if [ -z "$RETIRE_REPO" ]; then out='!repo-unknown'
+    else
+        top=$(. "$HERE/../../lib/git-clean.sh" && git_env_scrub && git -C "$RETIRE_REPO" rev-parse --show-toplevel) || top=""
+        here=$(cd -P -- "$RETIRE_REPO" && pwd -P) || here=""
+        if [ -n "$top" ] && [ "$top" = "$here" ]; then
+            out=$(cd -P -- "$RETIRE_REPO" && . "$HERE/../../lib/git-clean.sh" && git_env_scrub && unset GH_REPO && _ts_gh pr list --state open --limit 500 --json headRefName -q '.[].headRefName' 2>"$RETIRE_WORK/prs.err") || out='!unreadable'
+        else out='!unreadable'; fi
+    fi
+    n=$(printf '%s\n' "$out" | grep -c .)
+    [ "$n" -lt 500 ] || out='!unreadable'
+    printf '%s\n' "$out" > "$RETIRE_WORK/prs.new" && mv -f "$RETIRE_WORK/prs.new" "$RETIRE_WORK/prs"
 }
 
 retire_sessions() {
@@ -462,6 +503,14 @@ fleet_retire() (
     retire_sessions
     work=$(tmpdir) || exit 1
     trap 'rm -rf "$work"' EXIT
+    RETIRE_WORK=$work
+    RETIRE_REPO=""
+    if [ -f "$HOME/.claude/handover/registry.json" ]; then
+        bdir=$(cd -P -- "$dir" && pwd -P) || bdir=$dir
+        RETIRE_REPO=$(jq -r --arg b "${bdir##*/}" --arg u "$(basename -- "${bdir%/*}")" \
+            '[.repos | to_entries[] | select(.key == $b and .value.user == $u) | .value.path][0] // empty' "$HOME/.claude/handover/registry.json") || RETIRE_REPO=""
+        [ -d "$RETIRE_REPO" ] || RETIRE_REPO=""
+    fi
     : > "$work/manifests"; : > "$work/docs"; : > "$work/out"
     for m in "$dir"/*.fleet.json; do
         [ -f "$m" ] || continue
@@ -493,6 +542,7 @@ fleet_retire() (
             jq -e -s "$VALID" "$m" >/dev/null 2>&1 || { echo "fleet-manifest: refusing to rewrite an invalid manifest: $m" >&2; exit 1; }
             retire_managed "$dir/fleet-control.json" 9>&- || { echo "fleet-manifest: cannot read $dir/fleet-control.json" >&2; exit 1; }
             retire_sessions
+            rm -f "$work/prs" || exit 1
             listed=$'\n'"$(jq -r "$JQ_W"'W[].doc' "$m" 9>&-)"$'\n' || exit 1
             : > "$work/checked"
             while IFS=$'\t' read -r doc label; do
