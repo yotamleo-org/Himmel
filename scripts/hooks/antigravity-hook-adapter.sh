@@ -180,14 +180,14 @@ run_chain_with_payload() {
 }
 
 assume_peer_taint() {
-    local sid="$1" why="$2" step="${3:-}" s="${HOME:-}/.himmel/peer-bridge" mark="" until=""
+    local sid="$1" why="$2" step="${3:-}" tool="${4:-}" s="${HOME:-}/.himmel/peer-bridge" mark="" until=""
     [ -d "$s" ] && [ -f "${HOME:-}/.config/himmel/peer-bridge/hmac.key" ] || return 0
     case "$sid" in '' | *[!A-Za-z0-9-]*) printf 'antigravity-hook-adapter: %s; cannot mark invalid session id\n' "$why" >&2; return 0 ;; esac
     [ "${#sid}" -le 64 ] || { printf 'antigravity-hook-adapter: %s; cannot mark invalid session id\n' "$why" >&2; return 0; }
     mark="$sid"
     case "$step" in '' | *[!0-9]*) ;; *) mark="$sid.pending.agy-$step"; until=" until the record is read" ;; esac
     { [ -d "$s/taint" ] || mkdir -m 700 "$s/taint"; } 2>/dev/null
-    if : > "$s/taint/$mark" 2>/dev/null; then
+    if printf '%s' "$tool" > "$s/taint/$mark" 2>/dev/null; then
         printf 'antigravity-hook-adapter: %s; peer taint assumed for session %s%s\n' "$why" "$sid" "$until" >&2
     else
         printf 'antigravity-hook-adapter: %s; cannot write the peer taint mark for session %s\n' "$why" "$sid" >&2
@@ -232,7 +232,7 @@ def collect($s; $nok; $k):
 '
 
 resolve_deferred_taint() {
-    local s="${HOME:-}/.himmel/peer-bridge" sid="" tr="" f="" step="" payload="" captured="" art=""
+    local s="${HOME:-}/.himmel/peer-bridge" sid="" tr="" f="" step="" payload="" captured="" art="" nok=false
     [ -d "$s/taint" ] || return 0
     sid="$(printf '%s' "$INPUT" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || return 0
     case "$sid" in '' | *[!A-Za-z0-9-]*) return 0 ;; esac
@@ -244,9 +244,11 @@ resolve_deferred_taint() {
         step="${f##*.pending.agy-}"
         case "$step" in '' | *[!0-9]*) continue ;; esac
         art="$(printf '%s' "$INPUT" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || art=""
+        nok=false
+        case "$(cat -- "$f" 2>/dev/null)" in update_steps | exit_plan_mode | ask_question | send_message) nok=true ;; esac # swallow-ok: an unreadable mark reads as no tool, which keeps the null-content hold
         # shellcheck disable=SC2016
-        payload="$(step_lines "$tr" "$step" "$art" false | jq -nRc --argjson s "$step" --arg sid "$sid" --arg k "$STEP_NONCE" "$STEP_JQ"'
-            collect($s; false; $k) | select(.found)
+        payload="$(step_lines "$tr" "$step" "$art" "$nok" | jq -nRc --argjson s "$step" --arg sid "$sid" --arg k "$STEP_NONCE" --argjson nok "$nok" "$STEP_JQ"'
+            collect($s; $nok; $k) | select(.found)
             | {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
                tool_response: {stdout: .text, error: ""}}')" || continue
         [ -n "$payload" ] || continue
@@ -261,49 +263,78 @@ resolve_deferred_taint() {
 
 sweep_new_rows() {
     local LC_ALL=C
-    local s="${HOME:-}/.himmel/peer-bridge" sid="" tr="" st="" off=0 size=0 chunk="" complete="" used=0 payload="" captured=""
+    local s="${HOME:-}/.himmel/peer-bridge" sid="" tr="" st="" cur="" off=0 size=0 len=0 chunk="" complete="" used=0 payload="" captured="" saved=0
     [ -d "$s" ] && [ -f "${HOME:-}/.config/himmel/peer-bridge/hmac.key" ] || return 0
     sid="$(printf '%s' "$INPUT" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || return 0
     case "$sid" in '' | *[!A-Za-z0-9-]*) return 0 ;; esac
     [ "${#sid}" -le 64 ] || return 0
     tr="$(printf '%s' "$INPUT" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || return 0
-    [ -f "$tr" ] && [ -r "$tr" ] || return 0 # fail-open-ok: no readable transcript means no rows to sweep; the step's own mark covers its record
+    [ -n "$tr" ] || return 0
+    [ -e "$tr" ] || return 0 # fail-open-ok: a transcript not yet written holds no rows, and the step's own mark covers its record
+    if ! { [ -f "$tr" ] && [ -r "$tr" ]; }; then
+        assume_peer_taint "$sid" "the transcript '$tr' exists but cannot be read for a scan" ""
+        return 0
+    fi
     st="$s/scanned/$sid"
-    if [ -f "$st" ]; then off="$(cat -- "$st" 2>/dev/null)" || off=0; fi # swallow-ok: an unreadable mark restarts the sweep at the file head, the scanning side
+    if [ -f "$st" ]; then cur="$(cat -- "$st")" || cur=""; fi # fail-open-ok: an unreadable position restarts the sweep at the file head, the scanning side
+    off=0
+    if [ "${cur#* }" = "$tr" ]; then off="${cur%% *}"; fi
     case "$off" in '' | *[!0-9]*) off=0 ;; esac
     # read-sink-ok: the payload's own transcriptPath, sized only after the readable-file test above
-    size="$(wc -c < "$tr")" || return 0 # fail-open-ok: the transcript was just tested readable; a failed size read leaves the rows for the next call, whose sweep starts at the same position
+    size="$(wc -c < "$tr")" || { assume_peer_taint "$sid" "the size of the transcript '$tr' could not be read for a scan" ""; return 0; }
     size="${size//[!0-9]/}"
     [ -n "$size" ] || return 0
     [ "$off" -le "$size" ] || off=0
-    [ "$off" -lt "$size" ] || return 0
-    if [ $((size - off)) -gt 8388608 ]; then off=$((size - 8388608)); fi
-    # read-sink-ok: the payload's own transcriptPath, read only after the readable-file test above
-    chunk="$(tail -c +$((off + 1)) -- "$tr" | head -c $((size - off)); printf x)"
-    chunk="${chunk%x}"
-    case "$chunk" in *$'\n'*) ;; *) return 0 ;; esac
-    complete="${chunk%$'\n'*}"
-    used=$((${#complete} + 1))
-    # shellcheck disable=SC2016
-    payload="$(printf '%s\n' "$complete" | jq -nRc --arg sid "$sid" '
-        [inputs | fromjson? | select(type == "object" and .content != null and .type != "USER_INPUT" and .type != "PLANNER_RESPONSE")
-         | .content | if type == "string" then . else tojson end] as $t
-        | if ($t | length) > 0 then
-            {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
-             tool_response: {stdout: ($t | join("\n")), error: ""}}
-          else empty end')" || { assume_peer_taint "$sid" "the transcript rows after byte $off could not be read for a scan" ""; return 0; }
-    if [ -n "$payload" ]; then
-        [ -f "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" ] || return 0
-        captured="$( { printf '%s' "$payload" | run_node_launcher --chain "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
-        if [ -n "${captured%EXIT:*}" ]; then printf '%s\n' "${captured%EXIT:*}" >&2; fi
-        if [ "${captured##*EXIT:}" != 0 ]; then
-            assume_peer_taint "$sid" "the peer-text marker failed on the transcript rows after byte $off" ""
-            return 0
+    saved="$off"
+    while [ "$off" -lt "$size" ]; do
+        len=$((size - off))
+        if [ "$len" -gt 8388608 ]; then len=8388608; fi
+        # read-sink-ok: the payload's own transcriptPath, read only after the readable-file test above
+        chunk="$(tail -c +$((off + 1)) -- "$tr" | head -c "$len"; printf x)"
+        chunk="${chunk%x}"
+        case "$chunk" in
+            *$'\n'*) ;;
+            *)
+                if [ "$len" -lt $((size - off)) ]; then
+                    # read-sink-ok: the payload's own transcriptPath, read only after the readable-file test above
+                    chunk="$(tail -c +$((off + 1)) -- "$tr" | head -c $((size - off)); printf x)"
+                    chunk="${chunk%x}"
+                fi
+                ;;
+        esac
+        case "$chunk" in *$'\n'*) ;; *) break ;; esac
+        complete="${chunk%$'\n'*}"
+        used=$((${#complete} + 1))
+        # shellcheck disable=SC2016
+        payload="$(printf '%s\n' "$complete" | jq -nRc --arg sid "$sid" '
+            [inputs | fromjson? | select(type == "object" and .content != null and .type != "USER_INPUT" and .type != "PLANNER_RESPONSE")
+             | .content | if type == "string" then . else tojson end] as $t
+            | if ($t | length) > 0 then
+                {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
+                 tool_response: {stdout: ($t | join("\n")), error: ""}}
+              else empty end')" || { assume_peer_taint "$sid" "the transcript rows after byte $off could not be read for a scan" ""; return 0; }
+        if [ -n "$payload" ]; then
+            [ -f "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" ] || return 0
+            captured="$( { printf '%s' "$payload" | run_node_launcher --chain "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
+            if [ -n "${captured%EXIT:*}" ]; then printf '%s\n' "${captured%EXIT:*}" >&2; fi
+            if [ "${captured##*EXIT:}" != 0 ]; then
+                assume_peer_taint "$sid" "the peer-text marker failed on the transcript rows after byte $off" ""
+                return 0
+            fi
+            run_chain_with_payload post "$payload" detect-token-in-output.sh
         fi
-        run_chain_with_payload post "$payload" detect-token-in-output.sh
-    fi
+        off=$((off + used))
+    done
+    [ "$off" -gt "$saved" ] || return 0
     { [ -d "$s/scanned" ] || mkdir -m 700 "$s/scanned"; } 2>/dev/null
-    printf '%s' "$((off + used))" > "$st" 2>/dev/null || printf 'antigravity-hook-adapter: could not record the sweep position for session %s\n' "$sid" >&2
+    cur=""
+    saved=0
+    if [ -f "$st" ]; then cur="$(cat -- "$st")" || cur=""; fi # fail-open-ok: an unreadable position is overwritten by the newer one
+    if [ "${cur#* }" = "$tr" ]; then saved="${cur%% *}"; fi
+    case "$saved" in '' | *[!0-9]*) saved=0 ;; esac
+    if [ "$off" -gt "$saved" ]; then
+        printf '%s %s' "$off" "$tr" > "$st.$$" 2>/dev/null && mv -f -- "$st.$$" "$st" 2>/dev/null || printf 'antigravity-hook-adapter: could not record the sweep position for session %s\n' "$sid" >&2
+    fi
     return 0
 }
 
@@ -347,7 +378,7 @@ run_post_markers() {
         edit_file | write_file) return 0 ;;
     esac
     if [ -n "$why" ]; then
-        assume_peer_taint "$sid" "$why" "$step"
+        assume_peer_taint "$sid" "$why" "$step" "$tool"
         printf 'antigravity-hook-adapter: %s; the token-in-output scan did not run\n' "$why" >&2
         return 0
     fi
