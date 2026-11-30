@@ -883,9 +883,6 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
       // its record (fail closed).
       const sh = String(o.head || "").toLowerCase();
       const isDocRow = (o.artifact === "spec" || o.artifact === "plan") && !isHex(sh);
-      // Also skipped: the drift row cr-disposition.sh drift writes (id
-      // cr-drift-<12 hex>, file exactly "(review body)"). It names no file, so no
-      // sweep record can name it; the id alone or the file alone is not enough.
       const isDriftRow = /^cr-drift-[0-9a-f]{12}$/.test(String(o.finding_id || "")) && o.file === "(review body)";
       if (o.kind === "finding" && e.BRANCH && o.branch === e.BRANCH && !isDocRow && !isDriftRow) {
           const rest = [o.finding_id || "?", o.artifact || "diff", o.perspective || "off"].join(SEP);
