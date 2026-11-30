@@ -197,17 +197,14 @@ assume_peer_taint() {
 STEP_NONCE="agy$$x${RANDOM}${RANDOM}"
 
 step_lines() {
-    local tr="$1" step="$2" art="$3" tailed="" f=""
+    local tr="$1" step="$2" art="$3" nok="$4" tailed="" f=""
+    # read-sink-ok: the transcript path is the Antigravity hook payload's own transcriptPath, the file this hook has always tailed
     tailed="$(tail -c 524288 -- "$tr" 2>/dev/null)" || tailed="" # swallow-ok: both callers tested the file readable; an empty tail finds no record and the step stays held
     printf '%s\n' "$tailed"
     # shellcheck disable=SC2016
-    if ! printf '%s\n' "$tailed" | jq -Rne --argjson s "$step" '[inputs | fromjson? | select(type == "object" and .step_index == $s and (.status == "DONE" or .status == "ERROR") and has("content"))] | length > 0' >/dev/null 2>&1; then
+    if ! printf '%s\n' "$tailed" | jq -Rne --argjson s "$step" --argjson nok "$nok" '[inputs | fromjson? | select(type == "object" and .step_index == $s and (.status == "DONE" or .status == "ERROR") and has("content") and (.content != null or $nok))] | length > 0' >/dev/null 2>&1; then
         # shellcheck disable=SC2016
-        jq -Rcn --argjson s "$step" 'reduce (inputs | fromjson? | select(type == "object" and (.step_index | type) == "number")) as $r ({prev: -1, sys: [], rows: []};
-            if $r.step_index == $s then .rows += [$r]
-            elif $r.type == "SYSTEM_MESSAGE" then (if $r.step_index < $s and $r.step_index > .prev then .sys += [$r] else . end)
-            elif $r.step_index < $s and $r.step_index > .prev then .prev = $r.step_index | .sys |= map(select(.step_index > $r.step_index))
-            else . end) | .rows[], .sys[], {type: "PREV", step_index: .prev}' < "$tr" 2>/dev/null
+        jq -Rc --argjson s "$step" 'fromjson? | select(type == "object" and .step_index == $s)' < "$tr" 2>/dev/null
     fi
     case "$art" in
         /*)
@@ -222,17 +219,15 @@ step_lines() {
 
 # shellcheck disable=SC2016
 STEP_JQ='def txt: if . == null then "" elif type == "string" then . else tojson end;
-def collect($s; $withsys; $k):
+def collect($s; $nok; $k):
     [inputs | fromjson? | select(type == "object")] as $o
-    | [$o[] | select(.step_index == $s and (.status == "DONE" or .status == "ERROR") and has("content"))] as $fin
+    | [$o[] | select(.step_index == $s and (.status == "DONE" or .status == "ERROR") and has("content") and (.content != null or $nok))] as $fin
     | [$o[] | select(.step_index == $s and .status == "RUNNING")] as $run
     | [$o[] | select(keys == [$k]) | .[$k] | select(type == "string")] as $files
     | any($o[]; keys == [$k + "-unread"]) as $unread
-    | ([$o[] | select(.type != "SYSTEM_MESSAGE" and (.step_index | type) == "number" and .step_index < $s) | .step_index] | max // -1) as $prev
-    | [$o[] | select($withsys and .type == "SYSTEM_MESSAGE" and .content != null and (.step_index | type) == "number" and .step_index > $prev and .step_index < $s) | .content | txt] as $sys
     | if $s == null or $unread then {found: false}
-      elif ($fin | length) > 0 then {found: true, text: ([$fin[] | .content | txt] + [$run[] | .content | txt] + $files + $sys | join("\n"))}
-      elif ($run | length) > 0 and ($files | length) > 0 then {found: true, text: ([$run[] | .content | txt] + $files + $sys | join("\n"))}
+      elif ($fin | length) > 0 then {found: true, text: ([$fin[] | .content | txt] + [$run[] | .content | txt] + $files | join("\n"))}
+      elif ($run | length) > 0 and ($files | length) > 0 then {found: true, text: ([$run[] | .content | txt] + $files | join("\n"))}
       else {found: false} end;
 '
 
@@ -250,8 +245,8 @@ resolve_deferred_taint() {
         case "$step" in '' | *[!0-9]*) continue ;; esac
         art="$(printf '%s' "$INPUT" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || art=""
         # shellcheck disable=SC2016
-        payload="$(step_lines "$tr" "$step" "$art" | jq -nRc --argjson s "$step" --arg sid "$sid" --arg k "$STEP_NONCE" "$STEP_JQ"'
-            collect($s; true; $k) | select(.found)
+        payload="$(step_lines "$tr" "$step" "$art" false | jq -nRc --argjson s "$step" --arg sid "$sid" --arg k "$STEP_NONCE" "$STEP_JQ"'
+            collect($s; false; $k) | select(.found)
             | {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
                tool_response: {stdout: .text, error: ""}}')" || continue
         [ -n "$payload" ] || continue
@@ -264,9 +259,58 @@ resolve_deferred_taint() {
     return 0
 }
 
+sweep_new_rows() {
+    local LC_ALL=C
+    local s="${HOME:-}/.himmel/peer-bridge" sid="" tr="" st="" off=0 size=0 chunk="" complete="" used=0 payload="" captured=""
+    [ -d "$s" ] && [ -f "${HOME:-}/.config/himmel/peer-bridge/hmac.key" ] || return 0
+    sid="$(printf '%s' "$INPUT" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || return 0
+    case "$sid" in '' | *[!A-Za-z0-9-]*) return 0 ;; esac
+    [ "${#sid}" -le 64 ] || return 0
+    tr="$(printf '%s' "$INPUT" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || return 0
+    [ -f "$tr" ] && [ -r "$tr" ] || return 0 # fail-open-ok: no readable transcript means no rows to sweep; the step's own mark covers its record
+    st="$s/scanned/$sid"
+    if [ -f "$st" ]; then off="$(cat -- "$st" 2>/dev/null)" || off=0; fi # swallow-ok: an unreadable mark restarts the sweep at the file head, the scanning side
+    case "$off" in '' | *[!0-9]*) off=0 ;; esac
+    # read-sink-ok: the payload's own transcriptPath, sized only after the readable-file test above
+    size="$(wc -c < "$tr")" || return 0 # fail-open-ok: the transcript was just tested readable; a failed size read leaves the rows for the next call, whose sweep starts at the same position
+    size="${size//[!0-9]/}"
+    [ -n "$size" ] || return 0
+    [ "$off" -le "$size" ] || off=0
+    [ "$off" -lt "$size" ] || return 0
+    if [ $((size - off)) -gt 8388608 ]; then off=$((size - 8388608)); fi
+    # read-sink-ok: the payload's own transcriptPath, read only after the readable-file test above
+    chunk="$(tail -c +$((off + 1)) -- "$tr" | head -c $((size - off)); printf x)"
+    chunk="${chunk%x}"
+    case "$chunk" in *$'\n'*) ;; *) return 0 ;; esac
+    complete="${chunk%$'\n'*}"
+    used=$((${#complete} + 1))
+    # shellcheck disable=SC2016
+    payload="$(printf '%s\n' "$complete" | jq -nRc --arg sid "$sid" '
+        [inputs | fromjson? | select(type == "object" and .content != null and .type != "USER_INPUT" and .type != "PLANNER_RESPONSE")
+         | .content | if type == "string" then . else tojson end] as $t
+        | if ($t | length) > 0 then
+            {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
+             tool_response: {stdout: ($t | join("\n")), error: ""}}
+          else empty end')" || { assume_peer_taint "$sid" "the transcript rows after byte $off could not be read for a scan" ""; return 0; }
+    if [ -n "$payload" ]; then
+        [ -f "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" ] || return 0
+        captured="$( { printf '%s' "$payload" | run_node_launcher --chain "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
+        if [ -n "${captured%EXIT:*}" ]; then printf '%s\n' "${captured%EXIT:*}" >&2; fi
+        if [ "${captured##*EXIT:}" != 0 ]; then
+            assume_peer_taint "$sid" "the peer-text marker failed on the transcript rows after byte $off" ""
+            return 0
+        fi
+        run_chain_with_payload post "$payload" detect-token-in-output.sh
+    fi
+    { [ -d "$s/scanned" ] || mkdir -m 700 "$s/scanned"; } 2>/dev/null
+    printf '%s' "$((off + used))" > "$st" 2>/dev/null || printf 'antigravity-hook-adapter: could not record the sweep position for session %s\n' "$sid" >&2
+    return 0
+}
+
 run_post_markers() {
-    local tool="$1" mapped="" why="" payload="" built="" found="" compact="" sid="" tr="" step="" art=""
+    local tool="$1" mapped="" why="" payload="" built="" found="" compact="" sid="" tr="" step="" art="" nok=false
     mapped="$tool"
+    case "$tool" in update_steps | exit_plan_mode | ask_question | send_message) nok=true ;; esac
     [ "$tool" != "run_command" ] || mapped=Bash
     [ "$tool" != "read_file" ] || mapped=Read
     compact="$(printf '%s' "$INPUT" | jq -c .)" || return 0
@@ -275,10 +319,10 @@ run_post_markers() {
     step="$(printf '%s' "$compact" | jq -r '.stepIdx | if type == "number" and . >= 0 and . == floor then tostring else "" end')" || step="" # swallow-ok: an unread step writes the hard taint, the fail-closed side
     art="$(printf '%s' "$compact" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || art=""
     # shellcheck disable=SC2016
-    built="$({ printf '%s\n' "$compact"; if [ -n "$step" ] && [ -f "$tr" ] && [ -r "$tr" ]; then step_lines "$tr" "$step" "$art"; fi; } | jq -Rc --arg mt "$mapped" --arg k "$STEP_NONCE" "$STEP_JQ"'
+    built="$({ printf '%s\n' "$compact"; if [ -n "$step" ] && [ -f "$tr" ] && [ -r "$tr" ]; then step_lines "$tr" "$step" "$art" "$nok"; fi; } | jq -Rc --arg mt "$mapped" --arg k "$STEP_NONCE" --argjson nok "$nok" "$STEP_JQ"'
         fromjson as $in
         | ($in.stepIdx | if type == "number" then . else null end) as $s
-        | collect($s; true; $k) as $c
+        | collect($s; $nok; $k) as $c
         | ($in.toolCall.args // {}) as $a
         | (if $mt == "Bash" then {command: ($a.CommandLine // "")}
            elif $mt == "Read" then {file_path: ($a.Path // "")}
@@ -355,6 +399,7 @@ case "$HOOK_EVENT" in
         ;;
     PreToolUse)
         resolve_deferred_taint
+        sweep_new_rows
         ;;
     *)
         emit_deny "antigravity-hook-adapter: unsupported hookEventName '$HOOK_EVENT' — fail closed"
