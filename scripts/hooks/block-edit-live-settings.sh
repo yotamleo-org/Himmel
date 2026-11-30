@@ -1092,7 +1092,7 @@ _host_text_masked() {
             j=2
             while [ "$j" -lt "$np" ]; do
                 case "${ST_W[pw[j - 1]]}" in
-                    -F | --field) ;;
+                    -F | --field | -[!-]*F) ;;
                     *)
                         case "${ST_W[pw[j]]}" in
                             --body=* | --title=* | --message=*) mask[pw[j]]=1 nm=$((nm + 1)) ;;

@@ -4706,6 +4706,8 @@ assert_rc "11953-20 a -F field keyed like a glued --raw-field= that reads the li
     "$(bash_rc_of "$PRIMARY" "gh api graphql -F --raw-field=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
 assert_rc "11953-21 a --field key spelled like a glued --body= that reads the live settings file stays judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh api graphql --field --body=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-23 a short-option cluster ending in F before a key spelled like --raw-field= that reads the live settings file denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -iF --raw-field=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
 assert_rc "11953-22 a guest-exec word with an unquoted glob keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "$GX ~/.claude/sessions/*" HOME="$T3H")"
 assert_rc "11953-14 control: a gh text flag followed by a live dollar word keeps the text judged and denies" 2 \
