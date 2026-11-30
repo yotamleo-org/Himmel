@@ -259,15 +259,15 @@ export type RouteCallRow = {
   rule?: string; asked_model?: string; asked_effort?: string; effective_model: string; effective_effort: string; drift: string;
 };
 export type LedgerRow = {
-  event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>;
+  event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>; ranked?: boolean;
 };
 export type RouteLine = { id: string; name: string; baseline: boolean; launches: number; asked: string; effective: string; drift: number; unknown: number };
 export type RouteStep = { authority: string; steps: number; chiefs: number };
 export type RouteSection = {
-  state: "ok" | "nodata" | "nostore"; day: string | null; launches: number; noRoute: number; drift: number; unknown: number;
+  state: "ok" | "nodata" | "nostore"; day: string | null; launches: number; noRoute: number; drift: number; unknown: number; unranked: number;
   lines: RouteLine[]; steps: RouteStep[]; buildsNoEstimate: number; notRecorded: string[]; basis: string;
 };
-const ROUTE_EMPTY = { launches: 0, noRoute: 0, drift: 0, unknown: 0, lines: [], steps: [], buildsNoEstimate: 0, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS };
+const ROUTE_EMPTY = { launches: 0, noRoute: 0, drift: 0, unknown: 0, unranked: 0, lines: [], steps: [], buildsNoEstimate: 0, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS };
 
 const jsonLines = (file: string, keep: (line: string) => boolean): unknown[] => {
   let text: string;
@@ -304,6 +304,7 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
 
   const ruleOf = new Map<string, string>();
   for (const l of ledger) if ((l.event === "ask" || l.event === "step") && l.route_id && l.rule) ruleOf.set(l.route_id, l.rule);
+  const unrankedRoutes = new Set(ledger.filter((l) => l.event === "ask" && l.ranked === false && l.route_id).map((l) => l.route_id));
   const firstDay = [...ledgerDays].sort()[0] ?? null;
   type Group = { line: RouteLine; asked: string[]; effective: string[] };
   const groups = new Map<string, Group>();
@@ -338,7 +339,7 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
   const buildsNoEstimate = ledger.filter((l) => l.event === "ask" && dayOf(l) === picked && l.asked?.kind === "build" && !l.asked.estimate).length;
   return {
     state: "ok", day: picked, launches: mine.length, noRoute, drift: lines.reduce((a, l) => a + l.drift, 0), unknown: lines.reduce((a, l) => a + l.unknown, 0),
-    lines, steps, buildsNoEstimate, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS,
+    unranked: mine.filter((r) => unrankedRoutes.has(r.route_id)).length, lines, steps, buildsNoEstimate, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS,
   };
 }
 

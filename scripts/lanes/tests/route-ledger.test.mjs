@@ -72,6 +72,14 @@ test('a plain ask leaves a row only with --record', () => {
   assert.deepEqual([got[0].event, got[0].route_id, got[0].rule, got[0].table_version], ['ask', JSON.parse(r.stdout).route_id, 'F-H3', 'fixture-1']);
 });
 
+test('an ask row records the class, provider, effort sent and whether the model was ranked', () => {
+  const ledger = fresh();
+  assert.equal(run(ledger, ['ask', '--no-lanes', '--kind', 'research', '--record']).status, 0);
+  const [row] = rows(ledger);
+  assert.deepEqual([row.class, row.provider, row.ranked, row.clamped], ['standard', 'anthropic', true, false]);
+  assert.ok(row.effort_sent);
+});
+
 test('a bypass row comes from record --bypass', () => {
   const ledger = fresh();
   const r = run(ledger, ['record', '--bypass', '--kind', 'research', '--caller', 'headed-arm-worker']);
@@ -183,7 +191,7 @@ test('a forged row opens nothing', () => {
   assert.equal(other.status, 1);
 });
 
-const KEYS = new Set(['event', 'route_id', 'rule', 'table_version', 'asked', 'authority', 'pointer', 'model', 'effort', 'session', 'tool_use_id', 'key', 'time', 'refusal', 'differs', 'caller', 'recorded']);
+const KEYS = new Set(['event', 'route_id', 'rule', 'table_version', 'asked', 'authority', 'pointer', 'model', 'effort', 'session', 'tool_use_id', 'key', 'time', 'refusal', 'differs', 'caller', 'recorded', 'class', 'provider', 'effort_sent', 'clamped', 'ranked']);
 const ASKED = new Set(['kind', 'ticket', 'leg', 'repo', 'phase', 'delta_class', 'head', 'model', 'effort', 'lane', 'step', 'estimate', 'agent_type']);
 
 test('no row holds prompt text: every field is one the ledger names, and a Tier line keeps only its word', () => {
