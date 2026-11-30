@@ -20,3 +20,4 @@
 ^scripts/hooks/block-edit-live-settings\.sh$	in /tmp/\* \| /var/tmp/\*	the scratch-copy exception names the system temp dirs it still accepts
 ^scripts/eval/guard-corpus/diff$	^TEMP_ROOTS = 	the temp roots the main-checkout guard exempts, so a scratch primary there is flagged
 ^scripts/eval/guard-corpus/test-guard-corpus\.sh$	/private/var/tmp/\*\)	the row that skips the deny controls when HOME sits under a temp root the guard exempts
+^scripts/t3/antigravity-profiles\.json$	"TMPDIR": "/tmp"	a short TMPDIR handed to the playwright MCP server so Chrome's SingletonSocket path fits the 108-byte socket limit; no script writes scratch there
