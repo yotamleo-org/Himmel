@@ -426,10 +426,10 @@ assert_deny "a non-string Workspace refused" "Workspace" \
     "$(make_pre invoke_subagent '{"Prompt":"p","Role":"r","TypeName":"research","Workspace":["branch"]}')"
 PLAIN_DIR="$TMP/plain-dir"
 mkdir -p "$PLAIN_DIR"
-if git -C "$PLAIN_DIR" rev-parse --show-toplevel >/dev/null 2>&1; then
-    bad "6c precondition: the plain directory is not inside a git checkout"
+if [ ! -d "$PLAIN_DIR" ] || git -C "$PLAIN_DIR" rev-parse --show-toplevel >/dev/null 2>&1; then
+    bad "6c precondition: the plain directory exists and is not inside a git checkout"
 else
-    ok "6c precondition: the plain directory is not inside a git checkout"
+    ok "6c precondition: the plain directory exists and is not inside a git checkout"
 fi
 assert_deny "Workspace branch refused when the session folder is not a git checkout" "guarded" \
     "$(make_pre invoke_subagent "$(ws_args general branch)" "$PLAIN_DIR")"
@@ -439,6 +439,12 @@ assert_pass "Workspace branch passes when every workspace path is inside the ses
     "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$WT_REPO/.agents" '[$a,$b]')")"
 assert_deny "Workspace branch refused when a workspace path sits outside the session checkout" "guarded" \
     "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")"
+for badws in '"/x"' 'false' '{"a":"/x"}' '["/x",""]' "[$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '$a + "\n" + $b')]"; do
+    assert_deny "Workspace branch refused for a malformed workspacePaths ($(printf '%s' "$badws" | cut -c1-24 | tr '\n' '~'))" "workspacePaths" \
+        "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$badws")"
+done
+assert_pass "Workspace branch passes when workspacePaths is an empty array" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" '[]')"
 assert_pass "control: research Workspace share still passes with a workspace path outside the session checkout" \
     "$(make_pre invoke_subagent "$(ws_args research share)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")"
 assert_deny "invoke_subagent refused when the session is peer-tainted, whatever the Workspace" "peer-taint-gate" \
