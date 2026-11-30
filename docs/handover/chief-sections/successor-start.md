@@ -30,7 +30,7 @@ the relays below follow in the very next turn.
    n counts only the batch's own deliveries, so n below m names nobody: the
    workers the predecessor's `RELAYED` message names as still unrelayed are yours to relay;
    a `RELAYED` line may also end in `t3-waiting=…`, a snapshot at the hand-over: a named thread wakes you only if it is still eligible once past the idle floor.
-   Send each unrelayed worker the token-chain form yourself.
+   The predecessor has already wrapped, so send each the token-chain form yourself.
    Take the current token from `worker-token.sh current <doc>` and the fresh one from
    `worker-token.sh rotate <doc> --to <itself>` (your own session name); the only other
    source of a fresh token is `relay-batch.sh --fresh <label>`. Only for a worker with no record (`gen` reads `state=none`, or `keymismatch` after a key change)
