@@ -185,8 +185,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     `--succession <your session> [--silent-min T]`), `WAKE succession complete
     <k/n>` plus the printed LIVE bullet command when every inherited worker's `SUCCESSION
     accepted` bullet is in, or `WAKE succession partial <k/n> silent <T> min`
-    naming the workers still out. Both are informational (LIVE went on the
-    predecessor's `RELAYED` line). Each fires once; **re-arm without `--succession`**
+    naming the workers still out. Both are informational. Each fires once; **re-arm without `--succession`**
     (a re-arm that keeps it after a complete wake stays quiet). An outgoing
     chief using `chief.sh next` (relay-on-live by default unless
     `--no-relay-on-live`, and it needs `--doc`) gets `WAKE relay-on-live
@@ -218,11 +217,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     wake, and a run leaving the set does not), `owed=` (the `ACTION owed-stale=<n>:<ids>` count of keyless
     ticket rows of the owed ledger past 4 h and keyed steps past their due date until the step-due wake is delivered: the wake is `WAKE tick changed=owed` when that count rises;
     the age, an open row that is not stale and a row closed with a key never wake, and `owed=?` keeps
-    the saved count; see `owed.md`), `board=` (its class — the STALE age alone does not wake, and a
-    move TO `ok` never wakes on its own either, since that's just the chief's
-    own render; the key still saves, so a later move to STALE/MISSING wakes
-    again) and the
-    `usage-preflight.sh` verdict word. Heartbeat, procs, fill, fleet, gql and
+    the saved count; see `owed.md`), and the
+    `usage-preflight.sh` verdict word. `board=` is in no key: it never wakes a chief. Heartbeat, procs, fill, fleet, gql and
     orphans never wake (`capacity=` wakes only through `WAKE underfilled`). An idle chief therefore takes **zero** turns.
 
     **`WAKE doctor <new ids>`**: the tick runs `himmel-doctor.sh`
@@ -375,11 +371,10 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     `HIMMEL-nextleg-<date><gen>-`) that carried it; another lineage never resets it, and stems unseen for
     14 days are pruned. `age_days` is the time since its first-seen stamp. `tick.sh --pool-holds --seed-age
     <list of docs in order>` seeds the file from old docs, stamped with each doc's filename date. Blocked on
-    you (the board and the tracker) shows every unhandled line with its age, every line held on authority
+    you (the Chief board page and the tracker) shows every unhandled line with its age, every line held on authority
     with the operator's words, and a `pr:` or `done:` hold once `age_days` reaches 7.
 
-    **Housekeeping digest.** Board class changes and `board-stale`,
-    `status-sweep`, and informational `tails=`/`acts=` changes to LIVE, ACK,
+    **Housekeeping digest.** `status-sweep`, and informational `tails=`/`acts=` changes to LIVE, ACK,
     WRAPPED or MERGED wait in `<inbox>.wait.housekeeping`. The first buffered
     event starts a `HOUSEKEEPING_DIGEST_SECS` window (default **900 seconds**).
     When it ends, one `WAKE housekeeping kinds=<sorted kinds>` block carries
@@ -838,4 +833,4 @@ An input the sweep cannot read prints `DUTY? <source> unread` and the kinds that
 
 Two acts are done by the sweep itself, each reserved in a file before it happens so a kill never repeats one. (1) A cancelled first-attempt `CI` run that masks a green run at the same head gets one `gh run rerun <id> --failed` and prints `DUTY-RAN ci-masked <pr>@<head7> rerun <id> rc=<rc>`; never for a failure, an attempt 2 or more (listed `cancelled x<n>`), a run already tried, within 60 min of a `cancel-runs.sh` stamp, more than 2 per sweep or 10 per hour. `CHIEF_DUTY_AUTORUN=0` turns it off, and the waiter's own sweep runs that way unless `CHIEF_WAIT_DUTY_AUTORUN=1`, so it sends no rerun by default: the item reads `held: autorun off` and the chief runs its `gh run rerun` command. (2) For an owed judge it writes `<state>/chief-duty-judge/<pr>-<head7>.json` once, a spec `gen-judge-brief.py` accepts in its dispatch mode; the chief runs `touch <spec>.dispatched` and launches the judge. The sweep never writes a GO, a verdict, a message or a Jira row.
 
-A waiter armed with `--doc` and `--workers-from` runs the sweep after each successful sample, bounded by `CHIEF_WAIT_DUTY_TIMEOUT` (default 60 s); a sweep that hangs or fails never fails the sample, and each wake then says `chief-duty sweep failing rc=<rc> since <time>`. A wake ends with the last list as a `chief-duty <n> as of <time>` block when the list holds a `DUTY` or `DUTY-RAN` line or a source unread for 15 minutes, with the `owed-stale` lines folded into one count line (the tick already wakes on stale owed rows), and `chief-duty off: <reason>` when one of those two arguments is missing. `WAKE chief-duty <n> new=<kind>:<id>` fires when no other rule woke and an item you have not seen stayed listed on two samples and is past its kind's age (`go-owed` 30 min, `answer-owed` 20 min, others at once; `guard-refusal`, printed once, on its first sample). `dispatch-owed`, `judge-running`, `owed-stale`, an unread source, a `ci-masked` rerun already sent and one held for a drain never wake; an item that only leaves never wakes. The rules are in the `chief-wait.sh` header and the `chief-duty` row of `wake-rules.tsv`.
+A waiter armed with `--doc` and `--workers-from` runs the sweep after each successful sample, bounded by `CHIEF_WAIT_DUTY_TIMEOUT` (default 60 s); a sweep that hangs or fails never fails the sample, and each wake then says `chief-duty sweep failing rc=<rc> since <time>`. A wake ends with the last list as a `chief-duty <n> as of <time>` block when the list holds a `DUTY` or `DUTY-RAN` line or a source unread for 15 minutes, with the `owed-stale` lines folded into one count line (the tick already wakes on stale owed rows), and `chief-duty off: <reason>` when one of those two arguments is missing. The block prints only the rows that are new or changed since the last wake that showed them (an age such as `2d` is no change) and one `chief-duty: <n> duty rows unchanged, see <file>` line for the rest. An underfilled or pool-unresolved wake prints its candidate list on first sight and on a change only, else one pointer line. The two lists share a per-wake cap of `CHIEF_WAIT_WAKE_CAP` bytes (default 6144, at most half for the candidate list); rows past it become one pointer line to the full file. `WAKE chief-duty <n> new=<kind>:<id>` fires when no other rule woke and an item you have not seen stayed listed on two samples and is past its kind's age (`go-owed` 30 min, `answer-owed` 20 min, others at once; `guard-refusal`, printed once, on its first sample). `dispatch-owed`, `judge-running`, `owed-stale`, an unread source, a `ci-masked` rerun already sent and one held for a drain never wake; an item that only leaves never wakes. The rules are in the `chief-wait.sh` header and the `chief-duty` row of `wake-rules.tsv`.

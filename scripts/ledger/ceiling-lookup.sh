@@ -14,7 +14,9 @@
 # `CEILINGS: withheld (non-Claude session: <check>)`, or
 # `CEILINGS: not read (<reason>)`. At most 20 row lines, each under 400
 # characters from row <n> on (--from, default 1), then `+<k> more: ... --from <next>`.
-# Exit 0 always: it informs review, never blocks it.
+# Exit 0 for rows, none, withheld and a repo with no ledger; exit 1 for any other
+# `not read`, so a caller never takes a failed read for "none". It informs review,
+# never blocks it: every caller reads the header whatever the exit code.
 #
 # Row text shows only in a Claude session (scripts/lib/session-lane.sh
 # session_lane_claude_only), checked before the ledger is read; a Codex build
@@ -25,7 +27,14 @@
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-say() { printf 'CEILINGS: %s\n' "$1"; exit 0; }
+say() {
+    printf 'CEILINGS: %s\n' "$1"
+    case "$1" in
+        "not read (no ledger for "*) exit 0 ;;
+        "not read"*) exit 1 ;;
+    esac
+    exit 0
+}
 
 codex_build_lane() {
     [ "$(session_lane_signal)" = "CODEX_THREAD_ID set" ] || return 1
@@ -87,10 +96,12 @@ ledger_resolve "$REPO" || say "not read ($LEDGER_WHY)"
 [ -f "$LEDGER_PATH" ] && [ -r "$LEDGER_PATH" ] || say "not read (ledger unreadable: $LEDGER_PATH)"
 cur=$(ledger_current "$LEDGER_PATH") || say "not read (${cur:-malformed ledger})"
 
-rows=$(printf '%s\n' "$cur" | TOUCHED="$TOUCHED" awk -F '\t' -v all="$ALL" '
-    BEGIN { n = split(ENVIRON["TOUCHED"], t, "\n"); for (i = 1; i <= n; i++) if (t[i] != "") want[t[i]] = 1 }
+open_rows=$({ [ -z "$TOUCHED" ] || printf '%s\n' "$TOUCHED"; printf '\001\n'; printf '%s\n' "$cur"; } | awk -F '\t' -v all="$ALL" '
+    !past { if ($0 == "\001") past = 1; else want[$0] = 1; next }
     $7 == "open" && (all == 1 || ($2 in want)) { print }
-' | LC_ALL=C sort -t "$(printf '\t')" -k2,2 -s)
+    END { if (!past) exit 3 }
+') || say "not read (cannot select the open rows)"
+rows=$(printf '%s\n' "$open_rows" | LC_ALL=C sort -t "$(printf '\t')" -k2,2 -s) || say "not read (cannot sort the open rows)"
 nrows=0
 [ -z "$rows" ] || nrows=$(printf '%s\n' "$rows" | wc -l | tr -d ' ')
 

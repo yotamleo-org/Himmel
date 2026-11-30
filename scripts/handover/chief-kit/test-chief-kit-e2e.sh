@@ -157,10 +157,11 @@ tick_field() {
     printf '%s\n' "$out" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
 render_board() {
-    rm -f "$W/board.html"    # a failed render must not leave a prior page to read
-    node "$CK/board.mjs" --doc "$C" --workers "$WORKERS" --out "$W/board.html" --repo "$REPO" >/dev/null 2>&1
-    cat "$W/board.html" 2>/dev/null
+    rm -f "$W/board.json"
+    node "$CK/board.mjs" --doc "$C" --workers "$WORKERS" --json "$W/board.json" --repo "$REPO" >/dev/null 2>&1
+    cat "$W/board.json" 2>/dev/null
 }
+need_verbs() { printf '%s' "$1" | jq -r '[.needs_you[]? | "\(.leg):\(.verb)"] | join(",")' 2>/dev/null; }
 
 mkdir -p "$TICKET_STATUS_STATE_DIR"
 spool_key="$(bash -c '. "$1" && jira_project_key' _ "$REPO/scripts/lib/jira-project.sh" 2>/dev/null)-374"
@@ -176,12 +177,12 @@ check "the tick drains the row planted in its temp TICKET_STATUS_STATE_DIR spool
 rm -f "$B/owed.jsonl" "$TICKET_STATUS_STATE_DIR/owe-spool.jsonl"
 check "tails: FINDING persists across a second tick" "$(tick_field tails)" "N1:LIVE,N2:FINDING,N3:LIVE"
 check "workers: every held worker is FRESH" "$(tick_field workers)" "N1:FRESH,N2:FRESH,N3:FRESH"
-contains "board: FINDING asks for a ruling" "$(render_board)" "FINDING — needs a ruling"
+contains "board: FINDING asks for a ruling" "$(need_verbs "$(render_board)")" "N2:decide"
 bash "$AR" "$L2" "RESOLVED — ruling received, see chief message" >/dev/null
 check "tails: RESOLVED retires the FINDING" "$(tick_field tails)" "N1:LIVE,N2:RESOLVED,N3:LIVE"
 board_after="$(render_board)"
-contains "board: the re-render produced a page" "$board_after" "</html>"
-lacks "board: no ruling ask after RESOLVED" "$board_after" "FINDING — needs a ruling"
+check "board: the re-render produced the board json" "$(printf '%s' "$board_after" | jq -r .schema 2>/dev/null)" "himmel.board/1"
+lacks "board: no ruling ask after RESOLVED" "$(need_verbs "$board_after")" "N2:decide"
 
 # ---- 2. succession: relay, token kept ---------------------------------------
 check "nonces: a previous chief's letter reads UNCONFIRMED" "$(tick_field nonces)" "UNCONFIRMED:N3"

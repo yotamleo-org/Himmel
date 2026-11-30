@@ -2895,7 +2895,7 @@ changed_since="${SUITE_CHANGED_SINCE:-}"
 # unset at once so no nested suite (the runner's own self-tests included)
 # inherits a selection or a manifest path meant for THIS run:
 #   SUITE_IMPACTED_FROM_BASE=<pr base sha>  run only the suites the BASE-sourced
-#     scripts/ci/impacted-selection.sh picks (it may decide `full`).
+#     scripts/ci/impacted-selection.sh picks (may be `full`); a cap overrun twice of a changed or impacted suite fails (rc 1); impacted-suites.sh failing exits 2.
 #   SUITE_MANIFEST=<path>  record the selection header, this shard, and every
 #     suite's fate there, for scripts/ci/shard-manifest-verify.sh.
 impacted_from_base="${SUITE_IMPACTED_FROM_BASE:-}"
@@ -3265,6 +3265,16 @@ ${_sel_list}
       ;;
   esac
   printf '%s\n' "$manifest_hdr" | sed -n '1,2s/^/selection: /p'
+fi
+pr_cap_set=""
+if [ -n "$impacted_from_base" ]; then
+  if ! pr_cap_set=$(bash "$REPO_ROOT/scripts/cr/impacted-suites.sh" "${impacted_from_base}..HEAD" --shell); then
+    echo "run-shell-tests.sh: impacted-suites.sh could not list the suites impacted since ${impacted_from_base} — refusing to guess which cap overruns fail the run" >&2
+    exit 2
+  fi
+  pr_cap_set="
+${pr_cap_set}
+"
 fi
 if [ -n "$manifest_path" ]; then
   mkdir -p "$(dirname "$manifest_path")"
@@ -4837,6 +4847,15 @@ _suite_account() {
        && { [ "$_final_capped" -eq 1 ] || [ "$_t2" -gt 0 ]; } \
        && { [ "${first_capped:-0}" -eq 1 ] || [ "$_t1" -gt 0 ]; }; then
       _cap_alert=1
+      case "$pr_cap_set" in
+        *"
+${suite_key#"$manifest_root"/}
+"*)
+          _cap_alert=0
+          printf 'CAP-FAIL %s (ran %ss, cap %ss, rc=%s) — a pull-request run fails on a suite its diff changes or impacts that hits its cap twice\n' \
+            "$suite" "$dur" "$suite_timeout" "$rc"
+          ;;
+      esac
     fi
   fi
   _mf_rc=$rc

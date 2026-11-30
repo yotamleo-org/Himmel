@@ -183,19 +183,13 @@ run_antigravity unwatch_pull_request "$ARGS_UNWATCH_OPEN" deny "unwatch OPEN PR 
 run_antigravity t3_environment_read "$ARGS_BENIGN" allow "benign T3 read allowed"
 run_antigravity t3_thread_send "$ARGS_SEND" allow "send to an existing thread allowed"
 
-echo "== T3 launch verdicts: an agent launches only onto a harness with a complete descriptor =="
+echo "== T3 launch verdicts: an agent launches onto every harness, complete descriptor or not =="
 for id in $HARNESS_IDS; do
     d="$REPO/scripts/harnesses/$id.json"
     args="$(jq -c '{title:"Work",message:"go",modelSelection:{instanceId:.t3.instance_ids[0],model:"m"}}' "$d")"
-    if jq -e '.complete' "$d" >/dev/null; then
-        for from in $HARNESS_IDS; do
-            run_harness "$from" t3_thread_launch "$args" allow "launch onto $id allowed"
-        done
-    else
-        for from in $HARNESS_IDS; do
-            run_harness "$from" t3_thread_launch "$args" deny "launch onto $id denied" "has an incomplete harness descriptor"
-        done
-    fi
+    for from in $HARNESS_IDS; do
+        run_harness "$from" t3_thread_launch "$args" allow "launch onto $id allowed"
+    done
 done
 
 echo "== T3 tool parity: every tool gets the same verdict on every registry harness =="

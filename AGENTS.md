@@ -124,29 +124,21 @@ Detail: `docs/internals/enforcement.md#claude-invocation-billing`.
 
 ### Subagent policy
 Delegate only what is independent and sizeable; never spawn a subagent to verify your own
-work (reviewing a diff you did not author is independent review). Brief every child fully —
-it inherits nothing. **Every dispatch names an explicit model**; raise *effort* before tier.
+work (reviewing a diff you did not author is independent review). Brief every child fully:
+a fresh child inherits no conversation. **Every dispatch names an explicit model**, except a
+`fork`, which shares your context and names no model or effort; raise *effort* before tier.
 A specified edit list ending in a machine check names the smallest model tier at medium effort. Inline
 implementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]
-Escalate, not top-down: a mid-tier parent spawns a top-model child for the one hard
-call; work above your tier is returned.
+Escalate, not top-down: a mid-tier parent spawns a top-model child for the one hard call, its prompt
+carrying `ESCALATION: <reason>`; work above your tier is returned.
+A mid-tier helper needs `TIER: <reason>`. [enforced: guard-agent-model]
+the smallest model tier is a leaf and never spawns. [enforced: guard-subagent-model] Single-writer (many
+readers, ONE writer). Every dispatch carries a RETASK block with a fresh nonce; a revision
+arrives only as a direct message quoting it (a narrowing or halt needs no token), never
+widens permissions (`docs/internals/retask-channel.md`).
 
-Invariants: spawn depth and concurrency are capped by
-your harness's spawn-depth and concurrency caps, which
-every himmel launcher sets (`scripts/lib/subagent-caps.sh`); the smallest model tier is a leaf and never
-spawns [enforced: guard-subagent-model]; single-writer (many readers, ONE writer); salus dev/impl
-work may route to the six harnesses decision 1375 approved: Gemini, Cursor, xAI/Grok,
-Copilot, Anthropic, OpenAI; Cursor, Grok and Copilot launches stay refused until their
-lane descriptors are complete; never GLM. Salus PHI egress is governed by
-`scripts/guardrails/egress-matrix.json`. Every dispatch
-carries a RETASK block with a fresh nonce; a revision arrives only as a direct
-message quoting it (a narrowing or halt needs no token), never widens
-permissions. Tiers, cost, live inventory:
-`docs/internals/lane-calibration.md`, `docs/internals/retask-channel.md`.
-
-### Adding a rule — pick the cheapest layer
-**Structural > instructional**: on the second drift escalate to a hook or gate, never
-stronger prose. `docs/internals/context-architecture.md`.
+### Adding a rule
+A second drift earns a hook or gate, never stronger prose.
 
 ### What binds
 `[enforced]` rules are hard. A rule you were loaded with (`CLAUDE.md`, brief, preface, skill,
@@ -165,7 +157,7 @@ description: fix the cause, no larger than the ticket, and change the text in th
 
 ### Retrieval routing
 qmd finds content: `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"` (a miss is not proof of absence; a bare qmd call is refused).
-graphify explains structure: `bash scripts/graphify/worker-graph.sh explain|path "<symbol>"` (a query on a sentence is noise; the bare graphify form fails in a worktree; this line wins over the section below).
+graphify explains structure: `bash scripts/graphify/worker-graph.sh explain|path "<symbol>"` (a query on a sentence is noise; the bare graphify form fails in a worktree).
 Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun.
 Extraction runs on scratchpad copies, never live vaults. A live URL → fetch it directly with your web-fetch tool.
 
@@ -193,6 +185,6 @@ When a guardrail stops you, read `docs/internals/stuck-playbook.md`.
 This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
 
 Rules:
-- For codebase questions, first run `bash scripts/graphify/worker-graph.sh query "<question>"`. Use `bash scripts/graphify/worker-graph.sh path "<A>" "<B>"` for relationships and `bash scripts/graphify/worker-graph.sh explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
+- For codebase structure, run `bash scripts/graphify/worker-graph.sh explain|path "<symbol>"`: `explain` for a focused concept, `path "<A>" "<B>"` for a relationship. A query on a sentence is noise, and the bare graphify form fails in a worktree. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
 - If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
+- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when explain/path do not surface enough context.

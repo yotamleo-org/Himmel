@@ -541,6 +541,68 @@ if want D37; then
     quiet 3 'both lines are gone'
 fi
 
+DSP='DUTY dispatch-owed HIMMEL-1 :: x :: next: x'
+if want D38; then
+    reset D38; lists "$C
+$DSP"
+    if after_sweep 1 'first wake'; then
+        contains 'D38 the first wake prints the row' "$OUT" "$C"
+        contains 'D38 the first wake prints the other row' "$OUT" "$DSP"
+    fi
+    if after_sweep 2 'a repeat wake, no change'; then
+        lacks 'D38 the repeat wake prints no row' "$OUT" "$C"
+        lacks 'D38 the repeat wake prints no other row' "$OUT" "$DSP"
+        contains 'D38 the repeat wake prints the summary line' "$OUT" "chief-duty: 2 duty rows unchanged, see $inbox.wait.duty"
+    fi
+fi
+
+if want D39; then
+    reset D39; c2=$(c_why 'CI run 9 failed, now another why text')
+    lists "$C
+$DSP" "$c2
+$DSP"
+    after_sweep 1 'first wake'
+    if after_sweep 2 'a changed row'; then
+        contains 'D39 the changed row is printed' "$OUT" "$c2"
+        lacks 'D39 the unchanged row is not' "$OUT" "$DSP"
+        contains 'D39 the unchanged row is counted' "$OUT" 'chief-duty: 1 duty rows unchanged, see '
+    fi
+fi
+
+if want D40; then
+    reset D40
+    lists 'DUTY resume-unowned HIMMEL-7 /h/N7-RESUME.md 2d :: x :: next: x' 'DUTY resume-unowned HIMMEL-7 /h/N7-RESUME.md 3d :: x :: next: x'
+    after_sweep 1 'first wake'
+    if after_sweep 2 'only the age moved'; then
+        lacks 'D40 an age-only change is not a change' "$OUT" 'DUTY resume-unowned HIMMEL-7'
+        contains 'D40 the row is counted unchanged' "$OUT" 'chief-duty: 1 duty rows unchanged, see '
+    fi
+fi
+
+if want D41; then
+    reset D41
+    many=""; i=0
+    while [ "$i" -lt 40 ]; do
+        i=$((i + 1))
+        many="${many}DUTY dispatch-owed HIMMEL-$((100 + i)) :: operator-directed To Do ticket, the dispatcher says listed LOCAL :: next: x
+"
+    done
+    lists "${many%?}"
+    export CHIEF_WAIT_WAKE_CAP=2048
+    if after_sweep 1 'a wake over the cap'; then
+        contains 'D41 the pointer line names the file and the cap' "$OUT" "more duty rows over the 2048-byte wake cap, see $inbox.wait.duty"
+        carried=$(printf '%s\n' "$OUT" | sed -n '/^chief-duty [0-9]* as of /,/^chief-duty: /p' | wc -c)
+        if [ "$carried" -le 2048 ]; then pass "D41 the carried block stays under the cap ($carried bytes)"; else fail "D41 the carried block is $carried bytes, over 2048"; fi
+        contains 'D41 the first row still prints' "$OUT" 'DUTY dispatch-owed HIMMEL-101 '
+        lacks 'D41 the last row is behind the pointer' "$OUT" 'DUTY dispatch-owed HIMMEL-140 '
+    fi
+    if after_sweep 2 'the next wake'; then
+        contains 'D41 rows behind the pointer count as shown' "$OUT" 'chief-duty: 40 duty rows unchanged, see '
+        lacks 'D41 no pointer on the next wake' "$OUT" 'over the 2048-byte wake cap'
+    fi
+    unset CHIEF_WAIT_WAKE_CAP
+fi
+
 HB_OLD='0985760999270180a28128fdadce8bf4cdebe88f'
 HB_NEW='b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6'
 STUB_GH="$STUB/gh.sh"

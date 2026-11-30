@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # redact.sh — redact(): the secret shapes a hook must never write to disk or send off the host.
-# Sourced by scripts/hooks/log-classifier-denial.sh (before a denial is logged) and
-# scripts/hooks/afk-denied-to-request.sh (a command that matches any shape files nothing).
+# Sourced by scripts/hooks/log-classifier-denial.sh (before a denial is logged),
+# scripts/hooks/afk-denied-to-request.sh (a command that matches any shape files nothing) and
+# scripts/hooks/approval-grant-request.sh (the Bash call's description, before it reaches the sudo argv or the card).
 # scripts/lib/afk-sudo/afk_sudo.py ports the same shapes line by line; test-afk-sudo.sh holds
 # the two to the same output.
 # redact_check: reads stdin, returns 0 when no shape matches, else 10+i for the first

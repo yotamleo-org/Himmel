@@ -53,6 +53,7 @@ run_case "bus register row with the retired role value" 1 docs/himmel-bus.md "$B
 case "$LAST_OUT" in *docs/himmel-bus.md:1:*"role 'console'"*) pass "finding names the file, line and the role value" ;; *) fail "finding names the role value: $LAST_OUT" ;; esac
 run_case "retired tick flag" 1 docs/a.md 'run `bash scripts/handover/chief-kit/tick.sh --legs "a b"` first' # old-term-ok: the retired flag
 run_case "unknown board flag in a fence" 1 docs/a.md 'node scripts/handover/chief-kit/board.mjs --doc d.md --nope x'
+run_case "retired board flag --out in a fence" 1 docs/a.md 'node scripts/handover/chief-kit/board.mjs --doc d.md --out b.html'
 run_case "refused launcher flag" 1 docs/a.md 'headed-arm-worker.sh --console me' # old-term-ok: the refused flag
 run_case "bus send with an unknown flag" 1 docs/a.md 'bus send chief body.md --urgent'
 run_case "--role=value form is checked too" 1 docs/a.md 'bus register x --role=wizard'

@@ -10,7 +10,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { setTimeout as sleep } from "node:timers/promises";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { killTree, SPAWN_OWN_GROUP } from "../../lib/kill-tree.mjs";
 
 // alive(pid) -- signal 0 probes existence without delivering anything. A
@@ -18,8 +19,33 @@ import { killTree, SPAWN_OWN_GROUP } from "../../lib/kill-tree.mjs";
 // let the grandchild be reparented to init (its parent shell is gone, so
 // nothing of ours holds a zombie entry for it).
 function alive(pid) {
-  try { process.kill(pid, 0); return true; } catch (e) { return e?.code === "EPERM"; }
+  try { process.kill(pid, 0); } catch (e) { return e?.code === "EPERM"; }
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    return stat.slice(stat.lastIndexOf(")") + 2, stat.lastIndexOf(")") + 3) !== "Z";
+  } catch { return true; }
 }
+
+const CEILING_MS = 20_000;
+
+async function untilEvent(child, event, done, why) {
+  if (done()) return;
+  try {
+    await once(child, event, { signal: AbortSignal.timeout(CEILING_MS) });
+  } catch (e) {
+    if (e?.name !== "AbortError") throw e;
+    assert.fail(`${why} (no "${event}" within ${CEILING_MS} ms)`);
+  }
+}
+async function untilGone(pid, why) {
+  const end = Date.now() + CEILING_MS;
+  while (alive(pid)) {
+    if (Date.now() > end) assert.fail(`${why} (pid ${pid} still alive after ${CEILING_MS} ms)`);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+}
+const hasExited = (child) => child.exitCode !== null || child.signalCode !== null;
+const hasClosed = (child) => hasExited(child) && child.stdout.destroyed;
 
 // spawnFixture -- a child shell that prints the pid of a background grandchild.
 // The grandchild outlives its parent, which is the shape every caller of this
@@ -71,8 +97,9 @@ test("POSIX: the whole group dies, grandchild included (the defect this ticket e
     assert.equal(alive(fx.grandchild), true, "fixture grandchild should be alive before the stop");
     const r = killTree(fx.child.pid, (s) => fx.child.kill(s));
     assert.equal(r.ok, true, `expected a clean stop, got ${r.detail}`);
-    await sleep(1500);
-    assert.equal(alive(fx.grandchild), false, "the GRANDCHILD survived -- signalling the direct pid only is the bug");
+    await untilEvent(fx.child, "close", () => hasClosed(fx.child),
+      "the GRANDCHILD still holds the output pipe -- signalling the direct pid only is the bug");
+    await untilGone(fx.grandchild, "the GRANDCHILD survived -- signalling the direct pid only is the bug");
     assert.equal(alive(fx.child.pid), false, "the direct child survived");
   } finally {
     hardCleanup(fx);
@@ -87,7 +114,7 @@ test("POSIX: a child spawned WITHOUT its own group still gets the direct signal 
     // (this is the pre-1956 behaviour, deliberately preserved).
     const r = killTree(fx.child.pid, (s) => fx.child.kill(s));
     assert.equal(r.ok, true, `ESRCH on a groupless child must not be reported as a failure: ${r.detail}`);
-    await sleep(1000);
+    await untilEvent(fx.child, "exit", () => hasExited(fx.child), "the direct child must die even with no group");
     assert.equal(alive(fx.child.pid), false, "the direct child must die even with no group");
   } finally {
     hardCleanup(fx);
@@ -102,13 +129,14 @@ test("POSIX: descendants are reaped even after the direct child has already exit
   // precisely aimed here, never at a recycled pid.
   const fx = await spawnFixture({ parentTail: "exit 0" });
   try {
-    await new Promise((r) => fx.child.on("exit", r));
+    await untilEvent(fx.child, "exit", () => hasExited(fx.child), "fixture child should have exited on its own");
     assert.notEqual(fx.child.exitCode, null, "fixture child should have exited on its own");
     assert.equal(alive(fx.grandchild), true, "the grandchild should outlive its parent shell");
     const r = killTree(fx.child.pid, (s) => fx.child.kill(s), { exited: true });
     assert.equal(r.ok, true, `expected a clean stop, got ${r.detail}`);
-    await sleep(1500);
-    assert.equal(alive(fx.grandchild), false, "an already-exited child must not skip reaping its descendants");
+    await untilEvent(fx.child, "close", () => hasClosed(fx.child),
+      "an already-exited child must not skip reaping its descendants");
+    await untilGone(fx.grandchild, "an already-exited child must not skip reaping its descendants");
   } finally {
     hardCleanup(fx);
   }

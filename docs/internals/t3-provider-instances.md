@@ -110,8 +110,9 @@ beside `.t3.instance_allowlist`:
 ## Limits readout: exemption
 
 T3 shows "Could not read limits." for every `claudeAgent_<profile>` instance. The
-exemption is pending: himmel will turn the readout off for these instances and keep the
-feature, once T3 has the switch (below). Until then the readout stays as it is.
+exemption: the writer sets `config.usageLimits: false` on each of these instances and
+keeps the feature. It takes effect only once T3 Code reads that key (below); until then
+the readout stays as it is.
 
 - **Cause (read from the T3 source; the probe was not re-run):** T3 reads a Claude
   instance's limits with one `claude` process per instance (`ClaudeProvider.ts`,
@@ -121,14 +122,17 @@ feature, once T3 has the switch (below). Until then the readout stays as it is.
   an instance's `homePath` (as `CLAUDE_CONFIG_DIR`) and `binaryPath`, and these instances
   set neither, so all of them probe the same default Claude account at once. The likely
   cause is that load against the 4 s limit; it is unconfirmed.
-- **Switch:** T3 has none today. `enabled: false` turns the whole provider off, and no
-  `config` key turns the probe off. The change is drafted, to be offered upstream by the
-  chief: an instance `config.usageLimits: false` that leaves the readout out. Until it
-  ships and the station's T3 includes it, the readout stays as it is and this script
-  writes nothing for it.
-- **Turning it back on:** the feature code is not touched. With the switch shipped, the
-  exemption is one `config.usageLimits` value per instance; removing it, or setting it
-  `true`, restores the readout.
+- **Switch:** T3 has no `config` key that turns the probe off today (`enabled: false`
+  turns the whole provider off). The change is drafted, to be offered upstream by the
+  chief: an instance `config.usageLimits: false` that leaves the readout out. The writer
+  already sets that key on every `claudeAgent_<profile>` instance (new, or one that
+  already covers a profile) that carries none; an explicit value is kept, a relay
+  copy inherits its base's, and the built-in `claudeAgent` instance gets none. A T3
+  Code that does not read the key ignores it, so the readout is not off until the
+  upstream switch ships and the station's T3 includes it.
+- **Turning it back on:** the feature code is not touched. Once T3 reads the key, set
+  `config.usageLimits` to `true` on an instance to restore its readout; the writer keeps
+  an explicit value on later runs.
 - A change to the station's live T3 settings reaches the station only through
   `himmel-update` after a merge, never hot.
 
@@ -142,7 +146,7 @@ bash scripts/t3/provider-instances.sh --apply --settings-file ~/.t3/userdata/set
 The default `--dry-run` prints a diff and the ids to add to
 `.t3.instance_allowlist` in `~/.himmel/config.json` (the script never writes that
 file; `guard-t3-thread-tools.sh` no longer reads that key: it refuses bypass instances, ids off the optional
-`.t3.instance_narrow`, a launch onto a driver with no complete `scripts/harnesses` descriptor, and every id when its config,
+`.t3.instance_narrow`, and every id when its config,
 T3's settings or the harness registry cannot be read; see `docs/internals/enforcement.md`).
 `--apply` first copies the file to `<file>.bak.<UTC stamp>`, then replaces it
 atomically. The live T3 settings file is fenced by `block-edit-live-settings`, so

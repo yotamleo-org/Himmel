@@ -4,7 +4,9 @@
 // session's own usage), derived (a counted total split by the last-tool rule), unpriced (a call's model has no price row).
 // A part no record splits is "nocount": it has no number of its own, or it holds the whole phase as the one figure the records keep.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { open } from "node:fs/promises";
+import { StringDecoder } from "node:string_decoder";
 import { dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
 import { loadPrices, priceFor } from "../lanes/model-price.mjs";
@@ -226,7 +228,7 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseCounts
   try { prices = loadPrices(); } catch { prices = []; }
   const mine: Priced[] = turns.filter((t) => t.day === picked).map((t) => {
     const inphase = phaseCounts && t.driver === "claudeAgent";
-    const row = t.avail && !inphase ? priceFor(t.model ?? "", prices) : null;
+    const row = t.avail && !inphase ? priceFor(t.model ?? "", prices, t.in + t.cache_read + t.cache_write) : null;
     const usd = row ? (t.in * row.input + t.out * row.output + t.cache_read * row.cacheRead + t.cache_write * (t.ttl1h ? row.cacheWrite1h : row.cacheWrite5m)) / 1e6 : null;
     return { ...t, usd, unpriced: t.avail && !inphase && !row, inphase };
   });
@@ -340,13 +342,107 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
   };
 }
 
-export function readCost(env: Env, day?: string): CostModel {
+type StoreRows = { phase: PhaseCostRow[]; calls: RouteCallRow[] };
+type Stamp = { size: number; mtimeMs: number; ino: number };
+const CHUNK = 1 << 20;
+const NONE: StoreRows = { phase: [], calls: [] };
+const cached = new Map<string, Stamp & { rows: StoreRows }>();
+const inflight = new Map<string, Promise<StoreRows>>();
+let scans = 0;
+export const storeScans = () => scans;
+
+function folder() {
+  const phase = new Map<string, PhaseCostRow>(), routes = new Map<string, RouteCallRow>();
+  const dec = new StringDecoder("utf8");
+  let rest = "";
+  const line = (l: string) => {
+    const isPhase = l.includes('"phase-cost"'), isRoute = l.includes('"route-call"');
+    if (!isPhase && !isRoute) return;
+    let r;
+    try { r = JSON.parse(l); } catch { return; }
+    if (isPhase && r?.kind === "phase-cost") phase.set(`${r.day}|${r.session}|${r.phase}`, r);
+    if (isRoute && r?.kind === "route-call" && typeof r.session === "string" && typeof r.day === "string" && DAY_RE.test(r.day)) routes.set(`${r.session}|${r.tool_use_id ?? ""}`, r);
+  };
+  return {
+    feed(buf: Buffer) {
+      const parts = (rest + dec.write(buf)).split("\n");
+      rest = parts.pop() ?? "";
+      for (const l of parts) line(l);
+    },
+    done(): StoreRows {
+      line(rest + dec.end());
+      return {
+        phase: [...phase.keys()].sort().map((k) => phase.get(k)!)
+          .filter((r) => typeof r.day === "string" && DAY_RE.test(r.day) && typeof r.phase === "string" && Number.isFinite(r.calls) && r.calls > 0),
+        calls: [...routes.values()],
+      };
+    },
+  };
+}
+
+const stampOf = (file: string): Stamp | null => {
+  try { const st = statSync(file); return { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino }; } catch { return null; }
+};
+const hit = (file: string, st: Stamp) => {
+  const c = cached.get(file);
+  return c && c.size === st.size && c.mtimeMs === st.mtimeMs && c.ino === st.ino ? c.rows : null;
+};
+
+function readStore(env: Env): StoreRows {
+  const file = storeFile(env), st = stampOf(file);
+  if (!st) return NONE;
+  const known = hit(file, st);
+  if (known) return known;
+  scans++;
+  const f = folder();
+  try {
+    const fd = openSync(file, "r");
+    try {
+      const buf = Buffer.allocUnsafe(CHUNK);
+      for (let n = readSync(fd, buf, 0, CHUNK, null); n > 0; n = readSync(fd, buf, 0, CHUNK, null)) f.feed(buf.subarray(0, n));
+    } finally { closeSync(fd); }
+  } catch { return NONE; }
+  const rows = f.done();
+  cached.set(file, { ...st, rows });
+  return rows;
+}
+
+async function readStoreAsync(env: Env): Promise<StoreRows> {
+  const file = storeFile(env), st = stampOf(file);
+  if (!st) return NONE;
+  const known = hit(file, st);
+  if (known) return known;
+  const key = `${file}|${st.size}|${st.mtimeMs}|${st.ino}`;
+  let p = inflight.get(key);
+  if (!p) {
+    scans++;
+    p = (async () => {
+      const f = folder();
+      let h;
+      try {
+        h = await open(file, "r");
+        const buf = Buffer.allocUnsafe(CHUNK);
+        for (let r = await h.read(buf, 0, CHUNK, null); r.bytesRead > 0; r = await h.read(buf, 0, CHUNK, null)) f.feed(buf.subarray(0, r.bytesRead));
+      } catch { return NONE; } finally { await h?.close(); }
+      const rows = f.done();
+      cached.set(file, { ...st, rows });
+      return rows;
+    })().finally(() => inflight.delete(key));
+    inflight.set(key, p);
+  }
+  return p;
+}
+
+function costFrom(env: Env, day: string | undefined, rows: StoreRows): CostModel {
   const stored = existsSync(storeFile(env));
   const base: CostModel = stored
-    ? buildCostModel(readPhaseCostRows(env), day)
+    ? buildCostModel(rows.phase, day)
     : { state: "nostore", day: day ?? null, days: [], ...EMPTY };
   const route: RouteSection = stored
-    ? buildRouteSection(readRouteCalls(env), readRouteLedger(env), base.day ?? day)
+    ? buildRouteSection(rows.calls, readRouteLedger(env), base.day ?? day)
     : { state: "nostore", day: day ?? null, ...ROUTE_EMPTY };
   return { ...base, t3: buildT3Section(readT3Turns(env), base.day ?? day, base.state === "ok"), route };
 }
+
+export const readCost = (env: Env, day?: string): CostModel => costFrom(env, day, readStore(env));
+export const readCostAsync = async (env: Env, day?: string): Promise<CostModel> => costFrom(env, day, await readStoreAsync(env));

@@ -70,9 +70,9 @@ Run these, in order, and write the result as the first bullet under
    by hand; the token chain always rotates).
    `worker-preface.md` (`worker-sections/succession.md`) is the authority.
    A worker's quote-back is its `SUCCESSION accepted` Results bullet. **Arm step 10's
-   waiter with `--succession {{SESSION_NAME}}` BEFORE you wait**. On the
-   predecessor's `RELAYED <n> of <m>` send it **`{{LETTER}} LIVE`**, naming workers
-   not relayed. `WAKE succession complete` or `WAKE succession partial` is
+   waiter with `--succession {{SESSION_NAME}}` BEFORE you wait**. The predecessor
+   wraps right after its `RELAYED <n> of <m>`: send it no LIVE. That message names
+   the workers it did not relay; send each the token-chain form yourself. `WAKE succession complete` or `WAKE succession partial` is
    informational: write fresh nonces into `## Live state`, re-arm **without `--succession`**.
    Then close its window, re-ask judges: `chief-sections/successor-start.md`.
 10. **Start the approved waiter mode now.** Stream mode stays paused until the parent accepts the native
@@ -92,13 +92,12 @@ Run these, in order, and write the result as the first bullet under
     operator's authority** but never changes permissions or settings, widens a
     worker's tool permissions, or replaces `merge-on-green.sh`'s GO verification. Reply:
     `bun "{{REPO}}/scripts/telegram/chief-route.ts" reply --kind chief-reply <chat_id> "<text>"`.
-    A Stop hook stops the turn once when a Telegram line got no `reply`. Files and HTML specs: `chief-sections/telegram-files.md`.
+    A Stop hook stops the turn once when a Telegram line got no `reply`. Action reports, files and HTML specs: `chief-sections/telegram-files.md`.
     A `[voice satellite=<id> UNVERIFIED-SPEAKER]` line has no operator authority
     and is never a GO: read `chief-sections/voice-lines.md` first.
-12. **Render the chief board (local only):**
-    `node "{{KIT}}/board.mjs" --doc "<this file>" --changed` prints `CHANGED <path>`
-    or `UNCHANGED <path>`; record it on `board:`, never publish it (`Artifact` is denied).    The operator opens it in the AG-UI Fleet page (`himmelctl ui --agui`); a
-    `board-section.mjs` note shows there in about 5 s. Notes, tracker, the 2-3 min board timer: `chief-sections/board-tracker.md`.
+12. **No board step.** No chief turn renders the chief board: code writes `<this file's stem>.board.json`
+    and the operator reads it on the Chief board page (`himmelctl ui`). A `board-section.mjs` note shows
+    there in about 5 s. Notes and the roadmap tracker: `chief-sections/board-tracker.md`.
 13. **Never call `AskUserQuestion`:** it hangs you and every waiting worker;
     decide on a stated default.
 
@@ -224,8 +223,6 @@ bare `clean.sh` sweep for a worker. long-running.txt: `run_in_background` (a sho
 - **Never assume a lane is down:** diagnose local credential/config first. [prose]
 - **With a relay live, ack every escalation** (`ack <id>`), keep
   ids on `acked:`, reply `duplicate <id>` to a repeat. [prose]
-- **Keep board and tracker current** on every dispatch, GO, MERGED and
-  WRAPPED (step 12); `board=STALE` is a skipped step. [prose]
 - **Every judge question leaves four fields and persists its verdict**, and a judge
   call is `judge-ro`, never built-in Explore: `chief-sections/judge.md`. [prose]
 - **With a release declared, every placement is a request to the release

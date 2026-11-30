@@ -238,9 +238,23 @@ if [ "$VERB" = drift ]; then
     SRC=$(chief_source); DISP="drift:$FINDINGS"
     MAC=$(disp_mac "$DRIFT_ID" "$PH" "$DISP" "$SRC" "") || {
         echo "cr-disposition: cannot sign the row (GO key at $(go_key_file) unreadable)" >&2; exit 2; }
-    CR_LEDGER="$LEDGER" bash "$ANCHOR/scripts/cr/ledger-append.sh" finding --branch "$BRANCH" --head "$PH" \
-        --model coderabbit-outside --id "$DRIFT_ID" --severity sug --file "(review body)" --line 0 \
-        --text "CodeRabbit's review body at $PH shows format drift; the chief read it by hand" --verdict agreed >/dev/null || exit 2
+    HAVE_FINDING=0
+    if [ -f "$LEDGER" ]; then
+        HAVE_FINDING=$(LEDGER="$LEDGER" BRANCH="$BRANCH" PH="$PH" ID="$DRIFT_ID" node -e '
+const fs=require("fs"),e=process.env;
+let n=0;
+for(const l of fs.readFileSync(e.LEDGER,"utf8").split("\n")){
+  try{ const r=JSON.parse(l); if(r.kind==="finding"&&r.branch===e.BRANCH&&r.head===e.PH&&r.finding_id===e.ID) n++; }catch{}
+}
+console.log(n);
+' 2>/dev/null) || HAVE_FINDING=0  # swallow-ok: an unreadable ledger reads as no finding, and the finding write below then refuses what it cannot read
+    fi
+    case "$HAVE_FINDING" in ''|*[!0-9]*) HAVE_FINDING=0 ;; esac
+    if [ "$HAVE_FINDING" -eq 0 ]; then
+        CR_LEDGER="$LEDGER" bash "$ANCHOR/scripts/cr/ledger-append.sh" finding --branch "$BRANCH" --head "$PH" \
+            --model coderabbit-outside --id "$DRIFT_ID" --severity sug --file "(review body)" --line 0 \
+            --text "CodeRabbit's review body at $PH shows format drift; the chief read it by hand" --verdict agreed >/dev/null || exit 2
+    fi
     CR_LEDGER="$LEDGER" bash "$ANCHOR/scripts/cr/ledger-append.sh" disposition --branch "$BRANCH" --head "$SHA" \
         --id "$DRIFT_ID" --target-head "$PH" --disposition "$DISP" --source "$SRC" --attest "" \
         --pr "$PR" --mac "$MAC" || exit 2

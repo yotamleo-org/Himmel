@@ -180,41 +180,77 @@ run_chain_with_payload() {
 }
 
 assume_peer_taint() {
-    local sid="$1" why="$2" step="${3:-}" s="${HOME:-}/.himmel/peer-bridge" mark="" until=""
+    local sid="$1" why="$2" step="${3:-}" tool="${4:-}" s="${HOME:-}/.himmel/peer-bridge" mark="" until=""
     [ -d "$s" ] && [ -f "${HOME:-}/.config/himmel/peer-bridge/hmac.key" ] || return 0
     case "$sid" in '' | *[!A-Za-z0-9-]*) printf 'antigravity-hook-adapter: %s; cannot mark invalid session id\n' "$why" >&2; return 0 ;; esac
     [ "${#sid}" -le 64 ] || { printf 'antigravity-hook-adapter: %s; cannot mark invalid session id\n' "$why" >&2; return 0; }
     mark="$sid"
     case "$step" in '' | *[!0-9]*) ;; *) mark="$sid.pending.agy-$step"; until=" until the record is read" ;; esac
     { [ -d "$s/taint" ] || mkdir -m 700 "$s/taint"; } 2>/dev/null
-    if : > "$s/taint/$mark" 2>/dev/null; then
+    if printf '%s' "$tool" > "$s/taint/$mark" 2>/dev/null; then
         printf 'antigravity-hook-adapter: %s; peer taint assumed for session %s%s\n' "$why" "$sid" "$until" >&2
     else
         printf 'antigravity-hook-adapter: %s; cannot write the peer taint mark for session %s\n' "$why" "$sid" >&2
     fi
 }
 
+STEP_NONCE="agy$$x${RANDOM}${RANDOM}"
+
+step_lines() {
+    local tr="$1" step="$2" art="$3" nok="$4" tailed="" f=""
+    # read-sink-ok: the transcript path is the Antigravity hook payload's own transcriptPath, the file this hook has always tailed
+    tailed="$(tail -c 524288 -- "$tr" 2>/dev/null)" || tailed="" # swallow-ok: both callers tested the file readable; an empty tail finds no record and the step stays held
+    printf '%s\n' "$tailed"
+    # shellcheck disable=SC2016
+    if ! printf '%s\n' "$tailed" | jq -Rne --argjson s "$step" --argjson nok "$nok" '[inputs | fromjson? | select(type == "object" and .step_index == $s and (.status == "DONE" or .status == "ERROR") and has("content") and (.content != null or $nok))] | length > 0' >/dev/null 2>&1; then
+        # shellcheck disable=SC2016
+        jq -Rc --argjson s "$step" 'fromjson? | select(type == "object" and .step_index == $s)' < "$tr" 2>/dev/null
+    fi
+    case "$art" in
+        /*)
+            for f in "$art/.system_generated/tasks/task-$step.log" "$art/.system_generated/steps/$step/output.txt"; do
+                [ -e "$f" ] || continue
+                if [ -f "$f" ] && [ -r "$f" ] && jq -Rsc --arg k "$STEP_NONCE" '{($k): .}' < "$f" 2>/dev/null; then :; else printf '{"%s-unread":true}\n' "$STEP_NONCE"; fi
+            done
+            ;;
+    esac
+    return 0
+}
+
+# shellcheck disable=SC2016
+STEP_JQ='def txt: if . == null then "" elif type == "string" then . else tojson end;
+def collect($s; $nok; $k):
+    [inputs | fromjson? | select(type == "object")] as $o
+    | [$o[] | select(.step_index == $s and (.status == "DONE" or .status == "ERROR") and has("content") and (.content != null or $nok))] as $fin
+    | [$o[] | select(.step_index == $s and .status == "RUNNING")] as $run
+    | [$o[] | select(keys == [$k]) | .[$k] | select(type == "string")] as $files
+    | any($o[]; keys == [$k + "-unread"]) as $unread
+    | if $s == null or $unread then {found: false}
+      elif ($fin | length) > 0 then {found: true, text: ([$fin[] | .content | txt] + [$run[] | .content | txt] + $files | join("\n"))}
+      elif ($run | length) > 0 and ($files | length) > 0 then {found: true, text: ([$run[] | .content | txt] + $files | join("\n"))}
+      else {found: false} end;
+'
+
 resolve_deferred_taint() {
-    local s="${HOME:-}/.himmel/peer-bridge" sid="" tr="" f="" step="" payload="" captured=""
+    local s="${HOME:-}/.himmel/peer-bridge" sid="" tr="" f="" step="" payload="" captured="" art="" nok=false
     [ -d "$s/taint" ] || return 0
     sid="$(printf '%s' "$INPUT" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || return 0
     case "$sid" in '' | *[!A-Za-z0-9-]*) return 0 ;; esac
     [ "${#sid}" -le 64 ] || return 0
     tr="$(printf '%s' "$INPUT" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || return 0
-    [ -f "$tr" ] && [ -r "$tr" ] || return 0
+    [ -f "$tr" ] && [ -r "$tr" ] || return 0 # fail-open-ok: an unreadable transcript leaves the pending mark in place, so the session stays held
     for f in "$s/taint/$sid".pending.agy-*; do
         [ -e "$f" ] || continue
         step="${f##*.pending.agy-}"
         case "$step" in '' | *[!0-9]*) continue ;; esac
+        art="$(printf '%s' "$INPUT" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || art=""
+        nok=false
+        case "$(cat -- "$f" 2>/dev/null)" in update_steps | exit_plan_mode | ask_question | send_message) nok=true ;; esac # swallow-ok: an unreadable mark reads as no tool, which keeps the null-content hold
         # shellcheck disable=SC2016
-        payload="$(tail -c 524288 -- "$tr" 2>/dev/null | jq -nRc --argjson s "$step" --arg sid "$sid" '
-            [inputs | fromjson?
-             | select(type == "object" and .step_index == $s and .content != null and (.status == "DONE" or .status == "ERROR"))
-             | .content | if type == "string" then . else tojson end] as $recs
-            | if ($recs | length) > 0 then
-                {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
-                 tool_response: {stdout: ($recs | join("\n")), error: ""}}
-              else empty end')" || continue
+        payload="$(step_lines "$tr" "$step" "$art" "$nok" | jq -nRc --argjson s "$step" --arg sid "$sid" --arg k "$STEP_NONCE" --argjson nok "$nok" "$STEP_JQ"'
+            collect($s; $nok; $k) | select(.found)
+            | {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
+               tool_response: {stdout: .text, error: ""}}')" || continue
         [ -n "$payload" ] || continue
         [ -f "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" ] || continue
         captured="$( { printf '%s' "$payload" | run_node_launcher --chain "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
@@ -225,47 +261,124 @@ resolve_deferred_taint() {
     return 0
 }
 
+sweep_new_rows() {
+    local LC_ALL=C
+    local s="${HOME:-}/.himmel/peer-bridge" sid="" tr="" st="" cur="" off=0 size=0 len=0 chunk="" complete="" used=0 payload="" captured="" saved=0
+    [ -d "$s" ] && [ -f "${HOME:-}/.config/himmel/peer-bridge/hmac.key" ] || return 0
+    sid="$(printf '%s' "$INPUT" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || return 0
+    case "$sid" in '' | *[!A-Za-z0-9-]*) return 0 ;; esac
+    [ "${#sid}" -le 64 ] || return 0
+    tr="$(printf '%s' "$INPUT" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || return 0
+    [ -n "$tr" ] || return 0
+    [ -e "$tr" ] || return 0 # fail-open-ok: a transcript not yet written holds no rows, and the step's own mark covers its record
+    if ! { [ -f "$tr" ] && [ -r "$tr" ]; }; then
+        assume_peer_taint "$sid" "the transcript '$tr' exists but cannot be read for a scan" ""
+        return 0
+    fi
+    st="$s/scanned/$sid"
+    if [ -f "$st" ]; then cur="$(cat -- "$st")" || cur=""; fi # fail-open-ok: an unreadable position restarts the sweep at the file head, the scanning side
+    off=0
+    if [ "${cur#* }" = "$tr" ]; then off="${cur%% *}"; fi
+    case "$off" in '' | *[!0-9]*) off=0 ;; esac
+    # read-sink-ok: the payload's own transcriptPath, sized only after the readable-file test above
+    size="$(wc -c < "$tr")" || { assume_peer_taint "$sid" "the size of the transcript '$tr' could not be read for a scan" ""; return 0; }
+    size="${size//[!0-9]/}"
+    [ -n "$size" ] || return 0
+    [ "$off" -le "$size" ] || off=0
+    saved="$off"
+    while [ "$off" -lt "$size" ]; do
+        len=$((size - off))
+        if [ "$len" -gt 8388608 ]; then len=8388608; fi
+        # read-sink-ok: the payload's own transcriptPath, read only after the readable-file test above
+        chunk="$(tail -c +$((off + 1)) -- "$tr" | head -c "$len"; printf x)"
+        chunk="${chunk%x}"
+        case "$chunk" in
+            *$'\n'*) ;;
+            *)
+                if [ "$len" -lt $((size - off)) ]; then
+                    # read-sink-ok: the payload's own transcriptPath, read only after the readable-file test above
+                    chunk="$(tail -c +$((off + 1)) -- "$tr" | head -c $((size - off)); printf x)"
+                    chunk="${chunk%x}"
+                fi
+                ;;
+        esac
+        case "$chunk" in *$'\n'*) ;; *) break ;; esac
+        complete="${chunk%$'\n'*}"
+        used=$((${#complete} + 1))
+        # shellcheck disable=SC2016
+        payload="$(printf '%s\n' "$complete" | jq -nRc --arg sid "$sid" '
+            [inputs | fromjson? | select(type == "object" and .content != null and .type != "USER_INPUT" and .type != "PLANNER_RESPONSE")
+             | .content | if type == "string" then . else tojson end] as $t
+            | if ($t | length) > 0 then
+                {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
+                 tool_response: {stdout: ($t | join("\n")), error: ""}}
+              else empty end')" || { assume_peer_taint "$sid" "the transcript rows after byte $off could not be read for a scan" ""; return 0; }
+        if [ -n "$payload" ]; then
+            [ -f "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" ] || return 0
+            captured="$( { printf '%s' "$payload" | run_node_launcher --chain "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
+            if [ -n "${captured%EXIT:*}" ]; then printf '%s\n' "${captured%EXIT:*}" >&2; fi
+            if [ "${captured##*EXIT:}" != 0 ]; then
+                assume_peer_taint "$sid" "the peer-text marker failed on the transcript rows after byte $off" ""
+                return 0
+            fi
+            run_chain_with_payload post "$payload" detect-token-in-output.sh
+        fi
+        off=$((off + used))
+    done
+    [ "$off" -gt "$saved" ] || return 0
+    { [ -d "$s/scanned" ] || mkdir -m 700 "$s/scanned"; } 2>/dev/null
+    cur=""
+    saved=0
+    if [ -f "$st" ]; then cur="$(cat -- "$st")" || cur=""; fi # fail-open-ok: an unreadable position is overwritten by the newer one
+    if [ "${cur#* }" = "$tr" ]; then saved="${cur%% *}"; fi
+    case "$saved" in '' | *[!0-9]*) saved=0 ;; esac
+    if [ "$off" -gt "$saved" ]; then
+        printf '%s %s' "$off" "$tr" > "$st.$$" 2>/dev/null && mv -f -- "$st.$$" "$st" 2>/dev/null || printf 'antigravity-hook-adapter: could not record the sweep position for session %s\n' "$sid" >&2
+    fi
+    return 0
+}
+
 run_post_markers() {
-    local tool="$1" mapped="" why="" payload="" built="" found="" compact="" sid="" tr="" step=""
+    local tool="$1" mapped="" why="" payload="" built="" found="" compact="" sid="" tr="" step="" art="" nok=false
     mapped="$tool"
+    case "$tool" in update_steps | exit_plan_mode | ask_question | send_message) nok=true ;; esac
     [ "$tool" != "run_command" ] || mapped=Bash
     [ "$tool" != "read_file" ] || mapped=Read
     compact="$(printf '%s' "$INPUT" | jq -c .)" || return 0
     sid="$(printf '%s' "$compact" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || sid=""
     tr="$(printf '%s' "$compact" | jq -r '.transcriptPath // "" | if type == "string" then . else "" end')" || tr=""
+    step="$(printf '%s' "$compact" | jq -r '.stepIdx | if type == "number" and . >= 0 and . == floor then tostring else "" end')" || step="" # swallow-ok: an unread step writes the hard taint, the fail-closed side
+    art="$(printf '%s' "$compact" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || art=""
     # shellcheck disable=SC2016
-    built="$({ printf '%s\n' "$compact"; if [ -f "$tr" ] && [ -r "$tr" ]; then tail -c 524288 -- "$tr" 2>/dev/null; fi; } | jq -Rc --arg mt "$mapped" '
+    built="$({ printf '%s\n' "$compact"; if [ -n "$step" ] && [ -f "$tr" ] && [ -r "$tr" ]; then step_lines "$tr" "$step" "$art" "$nok"; fi; } | jq -Rc --arg mt "$mapped" --arg k "$STEP_NONCE" --argjson nok "$nok" "$STEP_JQ"'
         fromjson as $in
         | ($in.stepIdx | if type == "number" then . else null end) as $s
-        | [inputs | fromjson?
-           | select(type == "object" and $s != null and .step_index == $s and .content != null and (.status == "DONE" or .status == "ERROR"))
-           | .content | if type == "string" then . else tojson end] as $recs
+        | collect($s; $nok; $k) as $c
         | ($in.toolCall.args // {}) as $a
         | (if $mt == "Bash" then {command: ($a.CommandLine // "")}
            elif $mt == "Read" then {file_path: ($a.Path // "")}
            else $a end) as $ti
-        | {found: (($recs | length) > 0), payload: {
+        | {found: $c.found, payload: {
             hook_event_name: "PostToolUse",
             session_id: ($in.conversationId // ""),
             tool_use_id: ($in.toolCall.id // ""),
             tool_name: $mt,
             tool_input: $ti,
-            tool_response: {stdout: ($recs | join("\n")), error: ($in.error // "")},
+            tool_response: {stdout: ($c.text // ""), error: ($in.error // "")},
             cwd: ($in.cwd // ""),
             transcript_path: ($in.transcriptPath // "")
           }}')" || { printf 'antigravity-hook-adapter: failed to translate the PostToolUse payload\n' >&2; return 0; }
     found="$(printf '%s' "$built" | jq -r '.found')" || found=false
     payload="$(printf '%s' "$built" | jq -c '.payload')" || { printf 'antigravity-hook-adapter: failed to read the PostToolUse payload\n' >&2; return 0; }
     if [ "$found" != "true" ]; then
-        why="no finished transcript record for this step in '$tr' (file missing or unreadable, no record, or the record is still running)"
+        why="no finished transcript record for this step in '$tr' (file missing or unreadable, no record, or the record is still running with no task log or output file to read)"
     fi
     run_chain_with_payload post "$payload" phi-read-mark.sh
     case "$tool" in
         edit_file | write_file) return 0 ;;
     esac
     if [ -n "$why" ]; then
-        step="$(printf '%s' "$compact" | jq -r '.stepIdx | if type == "number" and . >= 0 and . == floor then tostring else "" end')" || step="" # swallow-ok: an unread step writes the hard taint, the fail-closed side
-        assume_peer_taint "$sid" "$why" "$step"
+        assume_peer_taint "$sid" "$why" "$step" "$tool"
         printf 'antigravity-hook-adapter: %s; the token-in-output scan did not run\n' "$why" >&2
         return 0
     fi
@@ -317,6 +430,7 @@ case "$HOOK_EVENT" in
         ;;
     PreToolUse)
         resolve_deferred_taint
+        sweep_new_rows
         ;;
     *)
         emit_deny "antigravity-hook-adapter: unsupported hookEventName '$HOOK_EVENT' — fail closed"
@@ -669,7 +783,16 @@ case "$RAW_TOOL" in
         emit_deny "antigravity-hook-adapter: '$RAW_TOOL' is denied on the Antigravity lane (mutating the subagent registry is disallowed)"
         ;;
     manage_task)
-        emit_deny "antigravity-hook-adapter: 'manage_task' is denied on the Antigravity lane"
+        MT_ACTION="$(printf '%s' "$INPUT" | jq -r '.toolCall.args | if type == "object" and (.Action | type == "string") and (.Action | IN("list", "status", "kill")) then .Action else "other" end')" || emit_deny "antigravity-hook-adapter: failed to parse manage_task Action — fail closed"
+        case "$MT_ACTION" in
+            list|status|kill) ;;
+            *)
+                emit_deny "antigravity-hook-adapter: manage_task Action must be exactly list, status or kill; any other Action is denied on the Antigravity lane"
+                ;;
+        esac
+        PAYLOAD="$(build_claude_payload manage_task raw)" || emit_deny "antigravity-hook-adapter: failed to translate manage_task payload"
+        run_chain_with_payload gate "$PAYLOAD" peer-taint-gate.sh
+        exit 0
         ;;
     run_command)
         CMD_LINE="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.CommandLine // empty')" || emit_deny "antigravity-hook-adapter: failed to parse CommandLine — fail closed"
@@ -754,17 +877,41 @@ case "$RAW_TOOL" in
         exit 0
         ;;
     invoke_subagent)
-        SUB_MODEL="$(printf '%s' "$INPUT" | jq -r '(.toolCall.args.Model // "") | if type == "string" then ascii_downcase | gsub("^\\s+|\\s+$"; "") else "" end')" || emit_deny "antigravity-hook-adapter: failed to parse invoke_subagent Model — fail closed"
-        SUB_TYPE="$(printf '%s' "$INPUT" | jq -r 'if .toolCall.args.TypeName == "research" then "research" else "other" end')" || emit_deny "antigravity-hook-adapter: failed to parse invoke_subagent TypeName — fail closed"
-        case "$SUB_MODEL" in
-            ""|inherit|inherited|parent|default)
-                emit_deny "antigravity-hook-adapter: invoke_subagent must name its model: an empty or inherited Model bills the parent's tier. Set Model to the cheapest model that fits the task"
-                ;;
-        esac
-        case "$SUB_TYPE" in
-            research) ;;
+        # shellcheck disable=SC2016
+        SUB_META="$(printf '%s' "$INPUT" | jq -r '
+            .toolCall.args as $a
+            | if ($a | type) != "object" then error("shape") else . end
+            | ($a.TypeName | if . == "research" or . == "image-generator" then . else "other" end) as $t
+            | ($a.Workspace | if . == null or . == "" then "default" elif type == "string" and IN("share", "branch", "inherit") then . else "unknown" end) as $w
+            | @sh "SUB_TYPE=\($t) SUB_WS=\($w)"
+        ' 2>/dev/null)" || emit_deny "antigravity-hook-adapter: malformed invoke_subagent args (want an object) — fail closed"
+        SUB_TYPE="" SUB_WS=""
+        eval "$SUB_META"
+        [ "$SUB_WS" != unknown ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace must be exactly share, branch or inherit when given"
+        if [ "$SUB_WS" = branch ]; then
+            case "$AGENT_CWD" in
+                /*) ;;
+                *) emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch needs an absolute session folder to stay inside the guarded tree" ;;
+            esac
+            SUB_TOP="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || SUB_TOP="" # swallow-ok: a non-git session folder is refused just below
+            [ -n "$SUB_TOP" ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: the session folder is not a git checkout, so its copy is outside the guarded tree"
+            SUB_TOP="$(canon_path "$SUB_TOP")" || emit_deny "antigravity-hook-adapter: cannot canonicalize the session checkout — fail closed"
+            # shellcheck disable=SC2016
+            SUB_WSP="$(printf '%s' "$INPUT" | jq -r 'if has("workspacePaths") and .workspacePaths != null then (.workspacePaths | if type == "array" and all(.[]; type == "string" and length > 0 and (explode | any(. < 32) | not)) then .[] else error("shape") end) else empty end')" || emit_deny "antigravity-hook-adapter: malformed workspacePaths — fail closed"
+            while IFS= read -r SUB_P; do
+                [ -n "$SUB_P" ] || continue
+                case "$SUB_P" in
+                    /*) ;;
+                    *) emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: relative workspace path '$SUB_P' is outside the guarded tree" ;;
+                esac
+                SUB_P="$(canon_path "$SUB_P")" || emit_deny "antigravity-hook-adapter: cannot canonicalize a workspace path — fail closed"
+                is_under_dir "$SUB_P" "$SUB_TOP" || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: workspace path $SUB_P is outside the guarded tree $SUB_TOP"
+            done <<<"$SUB_WSP"
+        fi
+        case "$SUB_TYPE:$SUB_WS" in
+            research:*|image-generator:*|other:branch) ;;
             *)
-                emit_deny "antigravity-hook-adapter: invoke_subagent TypeName must be exactly research: any other type may write, and a subagent always works in the parent's folder (it takes no workspace argument), so it would break one writer per checkout. Use a research subagent, or start the writer as its own worker in its own worktree"
+                emit_deny "antigravity-hook-adapter: invoke_subagent TypeName must be research or image-generator unless Workspace is branch: any other type may write, and without Workspace branch the subagent works in the parent's folder, so it would break one writer per checkout. Use a research subagent, Workspace branch (its own copy of the checkout), or start the writer as its own worker in its own worktree"
                 ;;
         esac
         PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"

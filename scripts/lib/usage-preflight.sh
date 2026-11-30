@@ -1452,6 +1452,9 @@ _id_lib="$REPO/scripts/lib/usage-cache-identity.sh"
 # shellcheck source=usage-cache-identity.sh
 # shellcheck disable=SC1090,SC1091
 { [ -r "$_id_lib" ] && . "$_id_lib"; } 2>/dev/null || usage_cache_account_mismatch() { return 0; }
+if [ -z "${CLAUDE_ACCOUNT_CONFIG:-}" ] && [ -n "${CLAUDE_CONFIG_DIR:-}" ] && [ -r "$CLAUDE_CONFIG_DIR/.claude.json" ]; then
+  CLAUDE_ACCOUNT_CONFIG="$CLAUDE_CONFIG_DIR/.claude.json"
+fi
 usage_cache_account_mismatch "$CACHE" && { echo "bank-preflight: usage cache account does not match the current session" >&2; emit BANK-UNKNOWN; }
 
 # Staleness keys on primaries_refreshed_at, NOT file mtime. The producer only
@@ -1537,5 +1540,24 @@ fi
 if [ "$over_fh" = true ] || [ "$over_sd" = true ]; then
   echo "bank-preflight: at/over ${MAX_PCT}% — skipping worker=$WORKER" >&2
   emit SKIPPED-BANK
+fi
+
+if is_num "$sd"; then
+  _burst_file="$(dirname -- "$CACHE")/usage-burst-history.tsv"
+  _burst_cap="${CADENCE_USAGE_BURST_CAP:-3}"
+  is_num "$_burst_cap" || _burst_cap=3
+  _burst_now=$(date +%s)
+  _burst_base="$(awk -v lo="$((_burst_now - 3600))" -v hi="$_burst_now" \
+    '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+(\.[0-9]+)?$/ && $1 >= lo && $1 <= hi { if (m == "" || $2 + 0 < m + 0) m = $2 } END { print m }' "$_burst_file" 2>/dev/null)"
+  {
+    awk -v lo="$((_burst_now - 3600))" -v hi="$_burst_now" \
+      '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+(\.[0-9]+)?$/ && $1 >= lo && $1 <= hi' "$_burst_file" 2>/dev/null
+    printf '%s %s\n' "$_burst_now" "$sd"
+  } | { . "$REPO/scripts/lib/prim.sh" && atomic_write "$_burst_file"; } 2>/dev/null || true
+  if ! is_num "$fh" && [ -n "$_burst_base" ] &&
+     awk -v a="$sd" -v b="$_burst_base" -v c="$_burst_cap" 'BEGIN{exit !(a-b>c)}'; then
+    echo "bank-preflight: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — skipping worker=$WORKER" >&2
+    emit SKIPPED-BANK
+  fi
 fi
 emit PROCEED

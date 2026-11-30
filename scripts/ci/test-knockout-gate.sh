@@ -175,10 +175,11 @@ mkdir -p "$T/stubs"
 w "$T/stubs/npm" '#!/usr/bin/env bash
 case " $* " in *" ci "*"--ignore-scripts"*) ;; *) exit 97 ;; esac
 [ -z "${KO_NPM_FAIL:-}" ] || exit 1
-mkdir -p node_modules'
+mkdir -p node_modules/.bin
+printf "#!/usr/bin/env bash\n[ \"\$(cat ../../value.txt)\" = fixed ]\n" > node_modules/.bin/vitest
+chmod +x node_modules/.bin/vitest'
 w "$T/stubs/npx" '#!/usr/bin/env bash
-[ -d node_modules ] || { echo "bare npx: no installed deps" >&2; exit 99; }
-[ "$(cat ../../value.txt)" = fixed ]'
+echo "bare npx: the suite must run the installed binary" >&2; exit 99'
 chmod +x "$T/stubs/npm" "$T/stubs/npx"
 
 new_repo

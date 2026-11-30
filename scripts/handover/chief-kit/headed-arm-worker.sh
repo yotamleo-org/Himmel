@@ -1361,17 +1361,17 @@ if [ "$CONSULT" -eq 1 ] && [ "$LANE" = "native" ]; then
 fi
 if [ "$JUDGE" -eq 1 ] && [ "$LANE" = "native" ]; then
     [ -z "$MODEL" ] && MODEL=claude-opus-5-5
-    CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-high}"
+    JUDGE_DEFAULT_EFFORT=medium
+    grep -Eq '^> \*\*Effort exception:\*\* (high|xhigh) ' "$DOC" 2>/dev/null && JUDGE_DEFAULT_EFFORT=high
+    CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-$JUDGE_DEFAULT_EFFORT}"
 fi
 # the release manager takes the judge's explicit-effort path under its own
 # override name, HIMMEL_RM_EFFORT.
 if [ "$RM" -eq 1 ]; then
     [ -z "$MODEL" ] && MODEL=claude-opus-5-5
-    CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_RM_EFFORT:-high}"
+    CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_RM_EFFORT:-medium}"
 fi
-# headed-arm.sh defaults an omitted native model to this. Resolved here, before
-# the tier gate below, so a launch that names no model still meets the Opus gate.
-[ "$LANE" != "native" ] || MODEL="${MODEL:-claude-opus-5-5}"
+[ "$LANE" != "native" ] || MODEL="${MODEL:-claude-sonnet-5-5}"
 # The model the chief asked for, defaults applied; the check before the exec
 # refuses a native launch whose --model to claude has drifted from it.
 ASKED_MODEL="$MODEL"

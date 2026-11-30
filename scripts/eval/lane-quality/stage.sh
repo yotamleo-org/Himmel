@@ -11,12 +11,17 @@
 #   - a call's cap is twice the dearest quote, never above what is left, where what is left is the smaller
 #     of --cap less this stage's spend and the grant's amount less its spend file (which run.sh keeps:
 #     a reservation before each call, the real cost or the reserved budget after);
-#   - before each task the stage stops if what is left is under twice the dearest run so far, or under
-#     twice the dearest quote before any run, so a stop leaves whole tasks;
+#   - before each task the stage stops if what is left is under twice the dearest run so far (twice the
+#     dearest quote before any run), or under twice the dearest quote plus every cell's quote less the cheapest (any one cell
+#     timing out at its cap and the others run at their quotes), so a stop leaves whole tasks;
+#   - a spend file with fewer lines than <grant>.spent.jsonl.floor records (run.sh writes it after each
+#     append) stops the stage: a deleted or cut spend file never resets the count;
 #   - after the third task, six runs, it stops when the mean cost of a cell is above 1.2 times its quote.
 # <out>/<class>/<task>/<model>_<effort>/ holds each call's runs.jsonl; <out>/stage.jsonl holds one event
 # per call and a last one for the end. The last line printed is `complete` (exit 0) or `partial <reason>`
 # (exit 3). Exit 64 is a refusal before any call.
+# A call the provider refused (run.sh's last row has status api-error, exit 78) ends the stage at once, the first
+# such call: `partial credit-exhausted ...` for "Credit balance is too low", else `partial api-error <status> ...`.
 #
 # Test seams (env): LQ_STAGE_RUN (the run.sh to call), LQ_STAGE_TASKS (the tasks directory).
 # shellcheck disable=SC2016
@@ -58,6 +63,8 @@ SPEND="$GRANT.spent.jsonl"
 
 IFS=, read -r -a CELL <<<"$CELLS"
 MAXQUOTE=0
+SUMQUOTE=0
+MINQUOTE=""
 SLUGS=""
 slug_of() { printf '%s_%s' "${1%%:*}" "${1#*:}" | tr -c 'A-Za-z0-9._\n-' '_'; }
 for c in "${CELL[@]}"; do
@@ -67,6 +74,8 @@ for c in "${CELL[@]}"; do
   q="$(kv_get "$QUOTES" "$c")"
   isnum "$q" || die "cell $c needs a quote: --quote $c=<usd>"
   MAXQUOTE="$(awk -v a="$MAXQUOTE" -v b="$q" 'BEGIN{print (b + 0 > a + 0) ? b : a}')"
+  SUMQUOTE="$(awk -v a="$SUMQUOTE" -v b="$q" 'BEGIN{print a + b}')"
+  MINQUOTE="$(awk -v a="$MINQUOTE" -v b="$q" 'BEGIN{print (a == "" || b + 0 < a + 0) ? b : a}')"
 done
 
 list_tasks() {
@@ -94,6 +103,11 @@ mkdir "$OUT/logs" || die "cannot create $OUT/logs"
 EVENTS="$OUT/stage.jsonl"; : >"$EVENTS" || die "cannot create $EVENTS"
 
 spent_sum() {
+  local floor=0 have=0
+  [ ! -f "$SPEND.floor" ] || floor="$(tr -d ' \n' <"$SPEND.floor")"
+  [ ! -f "$SPEND" ] || have="$(wc -l <"$SPEND" | tr -d ' ')"
+  case "$floor" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$have" -ge "$floor" ] || return 1
   [ -s "$SPEND" ] || { echo 0; return 0; }
   jq -s 'if all(.[]; (.id | type == "string") and (.usd | type == "number" and . >= 0))
          then (reduce .[] as $r ({}; .[$r.id] = $r.usd) | add // 0) else error("a spend row has no id or no usd of zero or more") end' "$SPEND"
@@ -118,8 +132,9 @@ while read -r class task; do
   rem="$(remaining)" || finish partial "the spend file is unreadable"
   dearest="$(dearest_run)" || finish partial "the events file is unreadable"
   [ "$dearest" != 0 ] || dearest="$MAXQUOTE"
-  if awk -v r="$rem" -v d="$dearest" 'BEGIN{exit !(r + 0 < 2 * d)}'; then
-    finish partial "budget: $rem USD left under the stage cap and the grant, under twice the dearest run ($dearest USD), before $task"
+  need="$(awk -v d="$dearest" -v m="$MAXQUOTE" -v s="$SUMQUOTE" -v n="$MINQUOTE" 'BEGIN{a = 2 * d; b = 2 * m + s - n; printf "%.2f", (a > b) ? a : b}')"
+  if awk -v r="$rem" -v n="$need" 'BEGIN{exit !(r + 0 < n + 0)}'; then
+    finish partial "budget: $rem USD left under the stage cap and the grant, under the $need USD a task needs (twice the dearest run, $dearest USD, or any one cell at its cap, twice the dearest quote, and every other cell at its quote), before $task"
   fi
   tmo="$(kv_get "$TIMEOUTS" "$class")"
   for cell in "${CELL[@]}"; do
@@ -135,6 +150,14 @@ while read -r class task; do
       </dev/null >"$OUT/logs/$class--$task--$slug.log" 2>&1
     rc=$?
     row=""; [ ! -s "$dir/runs.jsonl" ] || row="$(tail -n 1 "$dir/runs.jsonl")"
+    if [ -n "$row" ] && [ "$(jq -r '.status // ""' <<<"$row" 2>/dev/null)" = api-error ]; then
+      est="$(jq -r '.api_error_status // "?"' <<<"$row")"; emsg="$(jq -r '.api_error_message // ""' <<<"$row")"
+      case "$emsg" in *[Cc]redit\ balance\ is\ too\ low*) why="credit-exhausted: the provider answered $est \"$emsg\" for $task on $cell" ;;
+        *) why="api-error $est: the provider refused $task on $cell: $emsg" ;; esac
+      record --arg c "$class" --arg t "$task" --arg cell "$cell" --argjson rc "$rc" --arg why "$why" --argjson row "$row" \
+        '{event: "run", class: $c, task: $t, cell: $cell, rc: $rc, status: "api-error", cost_usd: ($row.cost_usd // 0), accepted: false, reason: $why}'
+      finish partial "$why"
+    fi
     if [ "$rc" -ne 0 ] || [ -z "$row" ]; then
       cost="$cap"
       record --arg c "$class" --arg t "$task" --arg cell "$cell" --argjson rc "$rc" --argjson cost "$cost" \

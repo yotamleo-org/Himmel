@@ -314,8 +314,7 @@ audit() {
 # suppress or redirect the alert, never the verdict.
 floor_clear_alert() (
     _fca_lib="$SCRIPT_DIR/../lib/merge-block-alert.sh"
-    # shellcheck source=scripts/lib/merge-block-alert.sh
-    # shellcheck disable=SC1091
+    # shellcheck source=/dev/null
     if ! { [ -r "$_fca_lib" ] && . "$_fca_lib"; } 2>/dev/null; then
         audit "FLOOR-ALERT-FAILED branch=$branch sha=$tip reason=alert-lib-missing"
         return 0
@@ -636,7 +635,7 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
     esac
     if { [ "${#_rr_head}" -eq 40 ] || [ "${#_rr_head}" -eq 64 ]; } && [ "$_rr_head" != "$tip" ] \
         && git cat-file -e "$_rr_head^{commit}" 2>/dev/null \
-        && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -vE "\"kind\":\"(evidence|impacted|round-scope|security-audit|$_merge_only_kinds)\"|\"kind\":\"avail\".*\"detail\":\"trivial-descendant of reviewed head [0-9a-f]+ \\(carried by clear-cr-marker\\)\"" "$ledger" 2>/dev/null) 2>/dev/null; then
+        && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -vE "\"kind\":\"(evidence|impacted|round-scope|security-audit|judge-go|$_merge_only_kinds)\"|\"kind\":\"avail\".*\"detail\":\"trivial-descendant of reviewed head [0-9a-f]+ \\(carried by clear-cr-marker\\)\"" "$ledger" 2>/dev/null) 2>/dev/null; then
         if ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -E "\"kind\":\"($_merge_only_kinds)\"" "$ledger" 2>/dev/null) 2>/dev/null \
             && bash "$SCRIPT_DIR/review-round.sh" trivial-descendant --tests-only "$_rr_head" "$tip" >/dev/null 2>&1; then
             review_head="$_rr_head"
@@ -875,15 +874,16 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
       // RESOLVE (to a commit, unambiguously) and to the SAME commit.
       // The verdict is compared lowercase, so a raw row spelled
       // Agreed or Fixed still needs its record.
-      // Skipped: a row whose artifact is exactly spec or plan AND whose head is
-      // not a commit hex. Such a finding (written by the design skill, head = a
-      // spec id) edits a document outside the tree, has no code class to sweep, and its
-      // head can never match SWEEP_RE. Every other row is collected, so a row with
-      // no artifact, a misspelled one, or a spec row at a real commit still needs
-      // its record (fail closed).
+      // Skipped: (1) a row whose artifact is exactly spec or plan AND whose head is
+      // not a commit hex (design-skill finding, head = a spec id: no code class to
+      // sweep, head can never match SWEEP_RE); (2) the cr-disposition.sh drift row
+      // (id cr-drift-<12 hex> AND file exactly "(review body)": it names no file).
+      // Every other row is collected, so a row with no artifact, a misspelled one,
+      // or a spec row at a real commit still needs its record (fail closed).
       const sh = String(o.head || "").toLowerCase();
       const isDocRow = (o.artifact === "spec" || o.artifact === "plan") && !isHex(sh);
-      if (o.kind === "finding" && e.BRANCH && o.branch === e.BRANCH && !isDocRow) {
+      const isDriftRow = /^cr-drift-[0-9a-f]{12}$/.test(String(o.finding_id || "")) && o.file === "(review body)";
+      if (o.kind === "finding" && e.BRANCH && o.branch === e.BRANCH && !isDocRow && !isDriftRow) {
           const rest = [o.finding_id || "?", o.artifact || "diff", o.perspective || "off"].join(SEP);
           if (isHex(sh)) {
               for (const [k, w] of sweptByKey) {

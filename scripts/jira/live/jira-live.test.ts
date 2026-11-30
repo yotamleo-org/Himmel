@@ -2,7 +2,7 @@
 // real Jira project, reads each change back and asserts the field really
 // changed (the silent-no-op class). Never part of default CI:
 //
-//   npm run build && JIRA_LIVE_TEST=1 JIRA_LIVE_PROJECT=HTEST npx vitest run live/
+//   npm run build && JIRA_LIVE_TEST=1 JIRA_LIVE_PROJECT=HTEST node_modules/.bin/vitest run live/
 //
 // Every issue and version the run creates is tracked and torn down in afterAll, also
 // after a failed assertion: versions are archived, issues moved to Done (the CLI

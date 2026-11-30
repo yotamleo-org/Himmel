@@ -80,10 +80,50 @@ current_chief() {
     done
     printf '%s' "$c"
 }
+scan_word() {
+    local w=$1 k c
+    _sep=''
+    for ((k = 0; k < ${#w}; k++)); do
+        c=${w:k:1}
+        if [ "$c" = "\\" ] && [ "$_q" != "'" ]; then k=$((k + 1)); continue; fi
+        if [ -n "$_q" ]; then
+            [ "$c" != "$_q" ] || _q=''
+        else
+            case "$c" in
+                '"' | "'") _q=$c ;;
+                ';' | '|' | '&') _sep=1 ;;
+            esac
+        fi
+    done
+}
 command_head() {
-    local w h='' n=0 words=()
+    local w h='' n=0 i=0 j q0 p='' prev='' skip='' words=()
+    _q='' _sep=''
     read -r -a words <<<"${1#"${1%%[![:space:]]*}"}"
-    for w in ${words[@]+"${words[@]}"}; do
+    while [ "$i" -lt "${#words[@]}" ]; do
+        w=${words[$i]}; i=$((i + 1)); p=$prev; prev=$w
+        if [ -n "$skip" ]; then
+            case "$w" in
+                *[\"\'\`\(\)\\#]*) break ;;
+                *\;do | *\;then) skip='' ;;
+                do | then) case "$p" in *\;) skip='' ;; esac ;;
+            esac
+            continue
+        fi
+        if [ -z "$h" ]; then
+            case "$w" in
+                for | select | while | until | if | elif) skip=1; _q=''; continue ;;
+                do | then | else | '{' | '!') continue ;;
+                cd)
+                    j=$i; _q=''
+                    while [ "$j" -lt "$((i + 16))" ] && [ "$j" -lt "${#words[@]}" ]; do
+                        q0=$_q; scan_word "${words[$j]}"
+                        if [ -z "$q0" ] && [ "${words[$j]}" = '&&' ]; then i=$((j + 1)); continue 2; fi
+                        [ -z "$_sep" ] || break
+                        j=$((j + 1))
+                    done ;;
+            esac
+        fi
         case "$w" in *=*) continue ;; esac
         case "$w" in *[\"\'\`\$\(\)\;\&\|\<\>]*) break ;; esac
         [ -z "$h" ] || case "$w" in -*) break ;; esac
@@ -128,7 +168,15 @@ fi
 export HIMMEL_CONSOLE_NAME="$chief"
 
 drop_invisible='s/[\p{Cc}\p{Cf}\x{2028}\x{2029}]//g'
-desc=$(jq -r '.tool_input.description // "" | tostring' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null | cut -c1-200 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)  # swallow-ok: a missing description reads as empty and the card omits the line
+redact_lib="$HERE/../lib/redact.sh"
+unset -f redact 2>/dev/null  # swallow-ok: nothing to unset is the normal case
+# shellcheck source=scripts/lib/redact.sh
+{ [ -r "$redact_lib" ] && . "$redact_lib"; } 2>/dev/null || true  # swallow-ok: no library means an empty description, never an unredacted one
+line=$(jq -r '.tool_input.description // "" | tostring' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null)  # swallow-ok: a missing description reads as empty and the card omits the line
+desc=''
+if [ -n "$line" ] && [ "$(type -t redact)" = function ]; then
+    red=$(redact "$line") && [ -n "$red" ] && desc=$(printf '%s' "$red" | cut -c1-200 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)  # swallow-ok: a failed redaction leaves the description empty, never unredacted
+fi
 cmd1=$(jq -r '.tool_input.command' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null | cut -c1-300 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)  # swallow-ok: a missing command line reads as empty and the card omits the line
 
 reply=$(jq -j '.tool_input.command' <<<"$input" 2>/dev/null |

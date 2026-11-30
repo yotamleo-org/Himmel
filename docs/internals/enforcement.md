@@ -668,6 +668,51 @@ Alternative: comment the hook stanza in `.claude/settings.json`.
 (`auto-approve-safe-bash` has no bypass — it only ever grants; to disable
 it, comment its stanza.)
 
+### `orchestrator-inline-guard.sh` — inline implementation by a chief
+
+A PreToolUse hook on `Edit|Write|NotebookEdit` that stops a chief session
+implementing inline instead of dispatching a worker.
+
+- **On-switch.** It acts only when the launching shell sets `HIMMEL_CONSOLE=1` or
+  `HIMMEL_ORCHESTRATOR_GUARD=1`. It reads no transcript and does not guess the
+  model: either switch arms a top-level session whatever its model tier, and a
+  session with neither is never gated.
+- **Scope.** The edited path must be an implementation surface: `scripts/**`,
+  `marketplace/plugins/*/src/**` or `.claude/commands/**` (any file there; elsewhere
+  a markdown file is prose and never gated). Docs, handovers, scratchpad, `.git`, ledgers and `*.jsonl` are never gated, and
+  neither is an edit during a merge or rebase.
+- **Budget.** The first implementation edit on a branch is allowed and recorded under
+  `<git-common-dir>/inline-impl-spent/` (the default branch is never charged, and if the
+  record cannot be written the edit is still allowed and the spend is not recorded). A later edit of that same path in the same
+  session is a retry and is allowed; any other edit is denied (exit 2 and a JSON deny)
+  and names the Agent tool, `edit-runner` and the Fable tier as the way out.
+- **Fork child.** A payload with `agent_id` is exempt (fresh leaf or worker) unless its
+  `agent_type` is `fork`: a fork of a chief is denied every implementation edit, with
+  no exemption, and is steered to a fresh Sonnet or Haiku worker or `edit-runner`.
+- **Knobs** (set in the launching shell): `INLINE_IMPL_OK=1` is an audited override,
+  `ORCH_GUARD_DISABLE=1` is a silent kill switch, `ORCH_GUARD_LOG` and
+  `ORCH_GUARD_STATE_DIR` redirect the fire log and the budget directory (test seams).
+- **Fire log.** `~/.claude/orchestrator-inline-guard/fires.jsonl` gets a best-effort row
+  (an append failure is ignored) per decision: `exempt-allow`, `exempt-allow-unrecorded`, `retry-allow`, `deny`,
+  `deny-fork`, `override`, `allow-no-branch`, `allow-default-branch`.
+
+- **Subagent discriminator (settled, do not retry).** The documented signal is the
+  `agent_id` payload field, present only when the hook fires inside a subagent call. A
+  first attempt keyed the exemption on `CLAUDE_CODE_CHILD_SESSION=1` and was falsified:
+  the genuine top-level orchestrator session launched through the armed or scheduled
+  path carries it too, because an Agent-tool dispatch runs as a nested sub-invocation
+  of the same top-level session (same session id, same transcript file), so the
+  variable means this CLI process was itself launched as a child of something and
+  would silence the guard for the very parent it targets. `agent_id` or nothing.
+- **Payload fields** (PreToolUse, code.claude.com/docs/en/hooks): `session_id`,
+  `prompt_id`, `transcript_path`, `cwd`, `permission_mode`, `effort`, `tool_name`,
+  `tool_input`, `tool_use_id`, and `agent_id` and `agent_type` inside a subagent. There
+  is no `model` field, which is why the guard keys on the launching shell's switch.
+
+Every unresolvable input (no `jq`, no repo, no branch) allows, except that a fork is
+denied before the branch is resolved, so a fork is denied even in a detached
+worktree; a deny needs the recorded state file, or a fork, as positive evidence.
+
 ### Hook timeout policy + latency SLO
 
 **Every command hook in `.claude/settings.json` and in the himmel-ops plugin
@@ -3373,13 +3418,9 @@ and narrowing parts), chief titles, `non-fresh-bound-interval` and
   maintainer instance, whatever its id. A refusal line prints a value only when
   it is a path, never inline JSON, a file's content or a flag's value.
 - **Harness registry.** `scripts/harnesses/<id>.json` describes one coding
-  harness each, loaded by `scripts/harnesses/registry.jq`. An id outside
-  `delegatedFrom` must resolve to a T3 driver (the settings entry's `driver`, or
-  the descriptor naming the id as a built-in) whose descriptor is complete:
-  `complete` is true and the hook config, event map, deny dialect, adapter,
-  egress provider, lane and quota source are set (`pending` counts). An unknown
-  driver or an incomplete descriptor denies; `grok` and `cursor` ship
-  incomplete. A malformed descriptor, or a missing one for a harness listed in
+  harness each, loaded by `scripts/harnesses/registry.jq`. The hook does not
+  judge a descriptor's completeness: a launch onto any driver, with a complete
+  descriptor, an incomplete one or none, is allowed. A malformed descriptor, or a missing one for a harness listed in
   `harness.schema.json`, denies every instance id. A launch that names no
   instance is not judged. A new harness joins by adding a descriptor and an
   adapter.
