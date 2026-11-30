@@ -31,20 +31,41 @@ function hookCommands(settings) {
   return out;
 }
 
-function findings(settings, repoRoot, opts) {
+const INTERPRETERS = new Set(["bash", "sh", "zsh", "node", "env", "python", "python3", "bun"]);
+
+function invokesApproved(command) {
+  if (/[;&|<>`\n\r]|\$\(/.test(command)) return false;
+  const words = command.trim().split(/\s+/).map((w) => w.replace(/^["']+|["']+$/g, ""));
+  let i = 0;
+  while (i < words.length && (/^[A-Za-z_]\w*=/.test(words[i]) || INTERPRETERS.has(path.basename(words[i])))) i++;
+  return i < words.length && LIST.hookScripts.includes(path.basename(words[i]));
+}
+
+function redact(text) {
+  return String(text)
+    .replace(/[\u0000-\u001f\u007f-\u009f]/g, " ")
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1***@")
+    .replace(/\b(Bearer|Basic)\s+[^\s"')]+/gi, "$1 ***")
+    .replace(/(\b[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"')]+)/gi, "$1***")
+    .replace(/(--?[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key)[\w-]*\s+)([^\s-]\S*)/gi, "$1***")
+    .replace(/\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{12,}/g, "***");
+}
+
+function scan(settings, repoRoot, opts) {
   const o = opts || {};
-  const found = [];
+  const items = [];
   const ok = approvedAllow(repoRoot);
   const allow = settings && settings.permissions && Array.isArray(settings.permissions.allow) ? settings.permissions.allow : [];
-  for (const rule of allow) if (!ok.has(rule)) found.push(["allow", String(rule)]);
+  for (const rule of allow) items.push(["allow", String(rule), ok.has(rule)]);
   const env = settings && settings.env && typeof settings.env === "object" ? settings.env : {};
-  for (const key of Object.keys(env)) if (LIST.forbiddenEnv.includes(key.toUpperCase())) found.push(["env", key]);
-  if (!o.noHooks) for (const h of hookCommands(settings)) {
-    if (h.label) found.push(["hook", h.label]);
-    else if (!LIST.hookScripts.some((name) => h.command.includes(name))) found.push(["hook", h.command]);
-  }
-  if (o.skillsDir && fs.existsSync(o.skillsDir)) for (const name of fs.readdirSync(o.skillsDir).sort()) if (!LIST.skills.includes(name)) found.push(["skill", name]);
-  return found;
+  for (const key of Object.keys(env)) items.push(["env", key, !LIST.forbiddenEnv.includes(key.toUpperCase())]);
+  if (!o.noHooks) for (const h of hookCommands(settings)) items.push(h.label ? ["hook", h.label, false] : ["hook", h.command, invokesApproved(h.command)]);
+  if (o.skillsDir && fs.existsSync(o.skillsDir)) for (const name of fs.readdirSync(o.skillsDir).sort()) items.push(["skill", name, LIST.skills.includes(name)]);
+  return items;
+}
+
+function findings(settings, repoRoot, opts) {
+  return scan(settings, repoRoot, opts).filter((i) => !i[2]).map((i) => [i[0], i[1]]);
 }
 
 function sanitize(settings, repoRoot, opts) {
@@ -57,7 +78,7 @@ function sanitize(settings, repoRoot, opts) {
   return settings;
 }
 
-module.exports = { findings, sanitize };
+module.exports = { findings, scan, sanitize, redact };
 
 if (require.main === module) {
   const [mode, file, repoRoot, ...rest] = process.argv.slice(2);
@@ -67,5 +88,5 @@ if (require.main === module) {
     try { settings = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { console.error("not valid JSON: " + file); process.exit(3); }
   }
   const i = rest.indexOf("--skills");
-  for (const [kind, item] of findings(settings, repoRoot, { noHooks: rest.includes("--no-hooks"), skillsDir: i >= 0 ? rest[i + 1] : "" })) console.log(kind + "\t" + item.replace(/[\u0000-\u001f\u007f-\u009f]/g, " "));
+  for (const [kind, item] of findings(settings, repoRoot, { noHooks: rest.includes("--no-hooks"), skillsDir: i >= 0 ? rest[i + 1] : "" })) console.log(kind + "\t" + redact(item));
 }
