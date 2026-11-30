@@ -3574,8 +3574,8 @@ fi
 # rm-queue=<n>,<oldest age>m[,run]: open placement requests of the chief doc's `release:` release,
 # from one `jira release state <R> --json` read; the age is the oldest open request's. When the oldest is
 # TICK_RMRUN_MIN minutes old (default 2), the lease is free and no run was launched inside TICK_RMRUN_MIN_SECS
-# (default 600), the tick launches ONE detached `jira release rm-run <R>` (it runs a model call, far past this
-# tick's budget; its lines go to $TICK_STATE_DIR/tick-rm-run.log) and appends `,run`. rm-run takes the lease itself,
+# (default 600), the tick launches ONE detached `jira release rm-run <R>` (rule-based, no model call, no model option;
+# its lines go to $TICK_STATE_DIR/tick-rm-run.log) and appends `,run`. rm-run takes the lease itself,
 # so a run in flight blocks a second one. 0 = nothing open, off = unusable wiring/state,
 # skip = no declaration or explicit release: none, ? = the tick's deadline cut the state read (exit 124 or
 # 137): unknown, not off; the next tick reads it again.
