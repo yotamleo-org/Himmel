@@ -209,6 +209,7 @@ if [ -n "${LQ_FAKE_FSMON:-}" ]; then # an agent-written core.fsmonitor: git runs
   git config core.fsmonitor "$LQ_FAKE_FSMON.sh"
 fi
 [ -z "${LQ_FAKE_API_REFUSE:-}" ] || { echo "claude-api: refused: fake refusal" >&2; exit 2; }
+[ -z "${LQ_FAKE_API_400:-}" ] || { jq -cn '{type:"result",subtype:"success",is_error:true,api_error_status:400,api_error_type:"invalid_request_error",result:"Credit balance is too low",total_cost_usd:0,duration_ms:379}'; echo "claude-api: account B credit exhausted; auto routing rotates to another account" >&2; exit 6; }
 [ -z "${LQ_FAKE_SEEN:-}" ] || cp "$LQ_FAKE_SPENT" "$LQ_FAKE_SEEN"
 if [ -n "${LQ_FAKE_BUMP:-}" ] && [ ! -e "$LQ_FAKE_SPENT.bumped" ]; then
   : >"$LQ_FAKE_SPENT.bumped"; printf '{"id":"other","state":"settled","usd":%s}\n' "$LQ_FAKE_BUMP" >>"$LQ_FAKE_SPENT"
@@ -257,6 +258,10 @@ rm -f "$APIENV"
 LQ_FAKE_API_REFUSE=1 api_run "$TMP/out-api6" --no-judge --tasks cr-fix,class-sweep >"$TMP/api6.log" 2>&1
 rc=$?
 check "a launcher refusal is recorded as an error and stops the sweep" '[ "$(wc -l <"$TMP/out-api6/runs.jsonl" | tr -d " ")" = 1 ] && [ "$(jq -s ".[0].is_error" "$TMP/out-api6/runs.jsonl")" = true ] && grep -q "unknown" "$TMP/api6.log"'
+LQ_FAKE_API_400=1 api_run "$TMP/out-api7" --no-judge --tasks cr-fix,class-sweep >"$TMP/api7.log" 2>&1
+rc=$?
+check "a provider refusal (is_error with api_error_status 400) stops the sweep with exit 78 and one row" '[ "$rc" -eq 78 ] && [ "$(wc -l <"$TMP/out-api7/runs.jsonl" | tr -d " ")" = 1 ] && grep -q "refused by the provider" "$TMP/api7.log"'
+check "the refused row is status api-error with the provider status and text, never a finished run" 'jq -e ".status == \"api-error\" and .plumbing == \"api-error\" and .api_error_status == 400 and (.api_error_message | test(\"Credit balance is too low\"))" "$TMP/out-api7/runs.jsonl" >/dev/null'
 
 echo "api accounts: A to D and auto, the key from the lane's own resolver"
 acct_run() { local out="$1" acct="$2"; shift 2; HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT="$acct" LQ_FAKE_APIENV="$APIENV" bash "$RUN_API" run --lane api --model claude-sonnet-5-5 --no-judge --out "$out" "$@"; }
@@ -369,6 +374,10 @@ fresh
 LQ_FAKE_NOJSON=1 grant_run "$TMP/out-g5b" --max-usd 1 --tasks cr-fix,class-sweep >"$TMP/g5b.log" 2>&1; rc=$?
 check "without --on-timeout a timeout still stops the sweep with exit 76" '[ "$rc" -eq 76 ] && [ "$(wc -l <"$TMP/out-g5b/runs.jsonl" | tr -d " ")" = 1 ]'
 check "a stopped timeout still counts its reserved budget against the grant" 'jq -s -e "(reduce .[] as \$r ({}; .[\$r.id] = \$r.usd) | add) == 1" "$SF" >/dev/null'
+fresh
+LQ_FAKE_API_400=1 grant_run "$TMP/out-g5c" --on-timeout record --max-usd 1 --tasks cr-fix,class-sweep >"$TMP/g5c.log" 2>&1; rc=$?
+check "under a grant, a provider refusal stops the sweep with exit 78 and one row, even with --on-timeout record" '[ "$rc" -eq 78 ] && [ "$(wc -l <"$TMP/out-g5c/runs.jsonl" | tr -d " ")" = 1 ] && jq -e ".status == \"api-error\"" "$TMP/out-g5c/runs.jsonl" >/dev/null'
+check "the refused call settles at its real cost, 0, on the spend file" 'jq -s -e "last | .state == \"settled\" and .usd == 0" "$SF" >/dev/null && jq -s -e "(reduce .[] as \$r ({}; .[\$r.id] = \$r.usd) | add) == 0" "$SF" >/dev/null'
 fresh; rm -f "$TMP/run.pid"
 api_run_pid "$TMP/run.pid" "$TMP/out-g6" --max-usd 1 --tasks cr-fix >"$TMP/g6.log" 2>&1; rc=$?
 check "a sweep killed mid-call leaves its reservation on the spend file" '[ "$rc" -eq 137 ] && [ "$(jq -s "map(select(.state == \"reserved\")) | length" "$SF")" = 1 ] && [ "$(jq -s "map(select(.state != \"reserved\")) | length" "$SF")" = 0 ]'

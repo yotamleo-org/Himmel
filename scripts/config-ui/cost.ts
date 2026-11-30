@@ -228,7 +228,7 @@ export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseCounts
   try { prices = loadPrices(); } catch { prices = []; }
   const mine: Priced[] = turns.filter((t) => t.day === picked).map((t) => {
     const inphase = phaseCounts && t.driver === "claudeAgent";
-    const row = t.avail && !inphase ? priceFor(t.model ?? "", prices) : null;
+    const row = t.avail && !inphase ? priceFor(t.model ?? "", prices, t.in + t.cache_read + t.cache_write) : null;
     const usd = row ? (t.in * row.input + t.out * row.output + t.cache_read * row.cacheRead + t.cache_write * (t.ttl1h ? row.cacheWrite1h : row.cacheWrite5m)) / 1e6 : null;
     return { ...t, usd, unpriced: t.avail && !inphase && !row, inphase };
   });

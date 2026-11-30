@@ -545,7 +545,7 @@
         "sightings": [
           "scripts/hooks/block-subagent-park.sh — `.agent_id // empty` read a payload carrying \"agent_id\": false as ABSENT, so the guard silently did not fire: fail-open and invisible (PR #2071, CodeRabbit round 1). Fixed to (.agent_id | type) == \"string\".",
           "scripts/machine-setup/test-machine-setup-hermetic.sh — an autoupdate_true helper would have reported a seeded autoUpdate: false as absent, mis-grading a parity case.",
-          "scripts/hooks/orchestrator-inline-guard.sh:186 — live `.agent_id // empty`, documented as fail-SAFE there (an unrecognised value merely declines to exempt a worker): a sighting to document, NOT a defect to patch."
+          "scripts/hooks/orchestrator-inline-guard.sh:19 — live `.agent_id // empty`, documented as fail-SAFE there (an unrecognised value merely declines to exempt a worker): a sighting to document, NOT a defect to patch."
         ]
       }
     },
