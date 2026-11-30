@@ -128,8 +128,8 @@ TMPREAP_CRONTAB="$W/racecron" bash "$CAD" arm --auto >"$W/race.out" 2>&1
 check "arm --auto exits 0 when a disarm lands while it waits for the lock" 0 $?
 check "arm --auto adds no row when a disarm lands while it waits for the lock" 0 "$(rows)"
 [ -f "$W/runner/.operator-disarmed" ] && pass "the operator's disarm marker survives that arm" || fail "the arm deleted the marker"
-cmp -s "$W/runner/tmp-reap-cadence.sh" "$W/runner-seed.sh" && pass "the skipped arm leaves the existing runner untouched" || fail "the skipped arm changed or deleted the runner"
-if compgen -G "$W/runner/*.new.*" >/dev/null; then fail "staged runner left behind"; else pass "the skipped arm leaves no staged runner behind"; fi
+cmp -s "$W/runner/tmp-reap-cadence.sh" "$W/runner-seed.sh" && [ -x "$W/runner/tmp-reap-cadence.sh" ] && pass "the skipped arm leaves the existing runner untouched" || fail "the skipped arm changed or deleted the runner"
+if compgen -G "$W/runner/.prim-write.*" >/dev/null; then fail "staged runner left behind"; else pass "the skipped arm leaves no staged runner behind"; fi
 grep -q 'operator disarmed' "$W/race.out" && pass "that arm says the operator disarmed it" || fail "race output: $(cat "$W/race.out")"
 bash "$CAD" arm --auto >/dev/null 2>&1
 check "a later arm --auto exits 0" 0 $?
@@ -141,6 +141,13 @@ bash "$CAD" status >"$W/st-indented.out" 2>&1
 grep -q '^not armed' "$W/st-indented.out" && pass "status ignores an indented commented-out row" || fail "status: $(cat "$W/st-indented.out")"
 bash "$CAD" arm --auto >/dev/null 2>&1
 check "arm --auto beside an indented commented-out row adds one active row" 1 "$(rows)"
+
+rm -f "$W/runner/tmp-reap-cadence.sh"; mkdir "$W/runner/tmp-reap-cadence.sh"
+: > "$TAB"
+bash "$CAD" arm >/dev/null 2>&1
+check "arm refuses a directory at the runner path with exit 4" 4 $?
+check "arm refuses a directory at the runner path and adds no row" 0 "$(rows)"
+rm -rf "$W/runner/tmp-reap-cadence.sh"
 
 cp "$P/scripts/lib/test-run-guard" "$W/guard.bak"
 printf '#!/usr/bin/env bash\nexit 3\n' > "$P/scripts/lib/test-run-guard"
