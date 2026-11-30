@@ -131,7 +131,7 @@ fi
 # shellcheck disable=SC2016
 _OPERAND='("[^"[:space:]]+"|'"'"'[^'"'"'[:space:]]+'"'"'|[^[:space:]|;&()<>"'"'"'`]+)'
 # shellcheck disable=SC2016
-_INTERP='((([^[:space:]|;&()`]*/)?env[[:space:]]+)?([^[:space:]|;&()`]*/)?(bash|sh|zsh|dash|ksh)|source|\.)([[:space:]]+([-+][oO][[:space:]]+[^[:space:]|;&()<>-][^[:space:]|;&()<>]*|-[^[:space:]|;&()<>]+))*[[:space:]]+'
+_INTERP='((([^[:space:]|;&()`]*/)?env[[:space:]]+)?([^[:space:]|;&()`]*/)?(bash|sh|zsh|dash|ksh)|source|\.)([[:space:]]+([-+][oO][[:space:]]+[^[:space:]|;&()<>-][^[:space:]|;&()<>]*|-[^[:space:]|;&()<>]+|[0-9]*[<>]+&?[^[:space:]|;&()<>]*))*[[:space:]]+'
 # shellcheck disable=SC2016
 _DIRECT='[^[:space:]|;&()<>"'"'"'`]*/[^[:space:]|;&()<>"'"'"'`]+'
 _scan_script() {
