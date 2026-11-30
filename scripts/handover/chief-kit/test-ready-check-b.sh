@@ -880,7 +880,7 @@ for own_m in no yes only7; do
     check "D14 [$own_m]: the K clause prints once" "$(own_cnt "$OWN_V" "ledger-append.sh amend")" "1"
     check "D14 [$own_m]: the D clause prints once" "$(own_cnt "$OWN_V" "judge record a new disposition")" "1"
     own7 D14b "$own_m" "$OWN_BODY_IMP200" s_D14b PASS - -
-    own7 D15 "$own_m" "$OWN_BODY_OWED" s_D15 FAIL "codex-9|--head cafebabe" -
+    own7 D15 "$own_m" "$OWN_BODY_OWED" s_D15 FAIL "codex-9|(head $REVHEAD" -
     own7 C1 "$own_m" "$OWN_BODY_OWED" s_C1 FAIL "$OWN_MSG200" -
     own7 C2 "$own_m" "$GREEN_BODY" s_C2 PASS - -; check "C2 [$own_m]: the PASS line is today's" "$OWN_V" "$OWN_PASS"
     own7 C3 "$own_m" "$OWN_BODY_200" s_C3 PASS - -

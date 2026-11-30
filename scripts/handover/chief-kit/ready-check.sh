@@ -86,6 +86,8 @@
 #      deferred key that does not exist or is already Done/Closed/Resolved/
 #      Won't Do, or is neither residual-labelled, older than the PR's own
 #      ticket, nor linked (either direction, any type) from it.
+#      A polish Suggestion or nit the CR ledger defers to the PR's own ticket needs no line
+#      (an indented line names it); any other own-ticket deferral fails, naming the finding.
 #      A Jira error reads UNKNOWN and fails — never a PASS.
 #   9. A PR that changes a plugin bumps that plugin's version (same
 #      rule as check-plugin-drift.sh --bump-required): the manifest version must
@@ -1157,7 +1159,7 @@ cov_linked() {
     printf '%s\n' "$cov_links_out" | awk -F'\t' -v t="$2" '{ for (i = 1; i <= NF; i++) if ($i == "inward=" t || $i == "outward=" t) f = 1 } END { exit !f }'
 }
 
-# cov_ledger_keys <ledger> <head> <pr-branch>: the tickets the CR ledger defers findings to at <head>, one upper-case key per line.
+# cov_ledger_keys <ledger> <head> <pr-branch>: the deferrals at <head>, one tab line each: KEY, class (polish = review-round.sh origSeverities and notedPolish, other-k, other-d), id, head, artifact, perspective.
 # Findings of a reviewed head count too when a trivial-descendant row of <pr-branch> for <head> names that reviewed head,
 # and so along a chain of such rows: each row names the reviewed head before it, up to 10 hops back from <head> (cycle-safe).
 # A finding recorded again later at a head of the chain is judged by that later row alone.
@@ -1219,13 +1221,16 @@ cov_ledger_keys() {
                 | select(any($rows[]; .kind == "finding" and .branch == $pb and fk(.) == fk($d) and .head == $d.target_head and (replaced(.) | not)
                     and (. as $f | (reduce (($amends[ak($f; $f.head)] // [])[] | select(._ln > $f._ln and hm(.target_head; $f.head) and (.branch == null or .branch == $f.branch))) as $a ($f; . + $a.set))
                         | ((.severity // "") | tostring | ascii_downcase | IN("crit", "critical", "imp", "important")) and .verdict == "deferred"))))) as $cands
+        | (reduce ($rows[] | select(.kind == "finding" and (.head | type == "string") and (.head | length >= 7))) as $f ({};
+            if has(ak($f; $f.head)) then . else .[ak($f; $f.head)] = (($f.severity // "") | tostring) end)) as $orig
         | ((reduce ($rows[] | select(.kind == "finding" and (.head | type == "string") and (.head | length >= 7))) as $f ({};
             (reduce (($amends[ak($f; $f.head)] // [])[] | select(._ln > $f._ln and hm(.target_head; $f.head) and (hm($f.head; $h) or .branch == null or .branch == $f.branch))) as $a ($f; . + $a.set)) as $e
-            | .[ak($f; $f.head)] = (if at_head($f; $e) then vd($e) else {} end))
-        | [.[] | select(.verdict == "deferred" and (.deferred_to | keyok)) | .deferred_to | ascii_upcase] | map(["K", .] | @tsv))
+            | .[ak($f; $f.head)] = (if at_head($f; $e) then vd($e) + {id: ($f.finding_id // "?" | tostring), hd: $e.head, ar: ($f.artifact // "diff"), pp: ($f.perspective // "off"),
+                pc: ((($orig[ak($f; $f.head)] // "") | IN("sug", "nit")) and (($e.severity // "" | tostring) | IN("sug", "nit")) and (($e.fu_class // "" | tostring) == "polish"))} else {} end))
+        | [.[] | select(.verdict == "deferred" and (.deferred_to | keyok)) | ["K", (.deferred_to | ascii_upcase), (if .pc then "polish" else "other-k" end), .id, .hd, .ar, .pp] | @tsv])
             + ($cands | map(["D", .finding_id, .target_head, .set.disposition, ((.source // "-") | tostring | if . == "" then "-" else . end),
                 ((.attest // []) | if type == "array" then map(tostring) | join(",") else "-" end | if . == "" then "-" else . end), ((.mac // "-") | tostring | if . == "" then "-" else . end)] | @tsv)))[]' "$1") || return 1
-    cov_led_keys_out=$(printf '%s\n' "$cov_led_out" | awk -F'\t' '$1 == "K" { print $2 }')
+    cov_led_keys_out=$(printf '%s\n' "$cov_led_out" | awk -F'\t' '$1 == "K" { print $2 "\t" $3 "\t" $4 "\t" $5 "\t" $6 "\t" $7 }')
     cov_disp_rows=$(printf '%s\n' "$cov_led_out" | awk -F'\t' '$1 == "D"')
     if [ -n "$cov_disp_rows" ]; then
         # The mac is the one cr-disposition.sh disp_mac builds, from the same go_msg_mac, so a row passes here only if it passes there.
@@ -1237,13 +1242,21 @@ cov_ledger_keys() {
                 cov_want=$(go_msg_mac himmel-disposition-v1 "$PR|$2|${3:-}|$cov_fid|$cov_fh|$cov_dp|$cov_src|$cov_att") || cov_want="" # swallow-ok: an unsignable row yields no key, so the body deferral fails below
                 [ -n "$cov_want" ] && [ "$cov_want" = "$cov_mac" ] || continue
                 cov_led_keys_out="$cov_led_keys_out
-$(printf '%s' "${cov_dp#follow-up:}" | tr '[:lower:]' '[:upper:]')"
+$(printf '%s\tother-d\t%s\t%s\tdiff\toff' "$(printf '%s' "${cov_dp#follow-up:}" | tr '[:lower:]' '[:upper:]')" "$cov_fid" "$cov_fh")"
             done <<EOF
 $cov_disp_rows
 EOF
         fi
     fi
     printf '%s\n' "$cov_led_keys_out" | sed '/^$/d' | sort -u
+}
+
+cov_own_of() {
+    printf '%s' "$1" | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]' || true # swallow-ok: a branch with no key leaves the own key empty, so every key is judged as another ticket's
+}
+cov_is_own() {
+    [ -n "$cov_own" ] || return 1
+    [ "${1%-*}" = "${cov_own%-*}" ] && [ $((10#${1##*-})) -eq $((10#${cov_own##*-})) ]
 }
 
 cov_shape_help() {
@@ -1288,13 +1301,15 @@ elif [ -z "$cov_lines" ]; then
 else
     cov_bad=""; cov_shape=0; cov_body_keys=""; cov_wdues=""; cov_adm=""
     # A deferral must land on a residual-verb ticket or one that predates this PR's own.
-    cov_own=""
+    if [ "$ONLY7" -eq 1 ]; then
+        cov_pr_branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName' 2>/dev/null | tr -d '\r') || cov_pr_branch="" # swallow-ok: an unreadable branch leaves cov_own empty and follows no trivial-descendant row, so only a residual label passes
+    else
+        cov_pr_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || cov_pr_branch="" # swallow-ok: same fallback as above
+    fi
+    cov_own=$(cov_own_of "$cov_pr_branch")
     # an owed line is decided by the anchor's reader alone (the one grammar owner, as item 17 reads it): item 7 checks only its window
     cov_reader="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}/scripts/lib/pr_remainder.py"
     cov_owed_re='(^|[^[:alnum:]])owed[[:space:]]*(→|->)'
-    if printf '%s\n' "$cov_lines" | grep -qiE "deferred|$cov_owed_re"; then
-        cov_own=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName' 2>/dev/null | grep -oE '[A-Za-z][A-Za-z0-9]*-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]' || true) # swallow-ok: an unreadable branch leaves cov_own empty, so only a residual label passes
-    fi
     # the window: today to today + 14 days, UTC, a fixed 14 (no TICKET_STATUS_AWAIT_* variable); now is the TICKET_STATUS_NOW seam when digits
     cov_window_check() { # <date> <line>
         local cov_now cov_hi_e cov_lo cov_hi
@@ -1331,8 +1346,8 @@ else
                     cov_bad="$cov_bad; $cov_key UNKNOWN (jira returned no status)"
                 elif printf '%s\n' "$cov_status" | grep -qiE '^(done|closed|resolved|won.?t do)$'; then
                     cov_bad="$cov_bad; $cov_key already $cov_status"
-                elif [ "$cov_key" = "$cov_own" ]; then
-                    cov_bad="$cov_bad; $cov_key is the PR's own ticket and cannot be its own deferral target"
+                elif cov_is_own "$cov_key"; then
+                    cov_bad="$cov_bad; $cov_key is the PR's own ticket and cannot be its own deferral target: a polish finding the review deferred to it needs no coverage line (drop the line); work that stays on $cov_key after a partial merge is a Remaining: line"
                 elif ! printf '%s\n' "$cov_out" | jq -e '(.fields.labels // []) | any(. == "residual")' >/dev/null 2>&1 \
                     && ! { [ -n "$cov_own" ] && [ "${cov_key%-*}" = "${cov_own%-*}" ] && [ "${cov_key##*-}" -lt "${cov_own##*-}" ]; } \
                     && ! { cov_linked "$cov_own" "$cov_key" && cov_rc=0 || cov_rc=$?; [ "$cov_rc" -eq 0 ]; }; then
@@ -1410,14 +1425,31 @@ EOF
     else
         cov_common=$(git rev-parse --git-common-dir 2>/dev/null) || cov_common="" # swallow-ok: no repo reads as no ledger, so a body deferral fails below
         cov_h12=$(printf '%.12s' "$cov_head")
-        if [ "$ONLY7" -eq 1 ]; then
-            cov_pr_branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName' 2>/dev/null | tr -d '\r') || cov_pr_branch="" # swallow-ok: an unreadable branch follows no trivial-descendant row, so a reviewed-head deferral fails below
-        else
-            cov_pr_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty' 2>/dev/null) || cov_pr_branch="" # swallow-ok: same fallback as above
-        fi
         if cov_led_out=$(cov_ledger_keys "$cov_common/cr-critic-scores.jsonl" "$cov_head" "$cov_pr_branch"); then
-            cov_led_keys=$(printf '%s\n' "$cov_led_out" | tr '\n' ' ')
+            cov_led_keys=$(printf '%s\n' "$cov_led_out" | cut -f1 | sort -u | tr '\n' ' ')
+            cov_ownpolish=""; cov_ownbad_k=""; cov_ownbad_d=""
+            while IFS=$'\t' read -r cov_lk cov_lc cov_lid cov_lhd cov_lar cov_lpp; do
+                [ -n "$cov_lk" ] || continue
+                cov_is_own "$cov_lk" || continue
+                case "$cov_lc" in
+                    polish) cov_ownpolish="${cov_ownpolish:+$cov_ownpolish, }$cov_lid" ;;
+                    other-k)
+                        cov_lx="head $cov_lhd"
+                        [ "$cov_lar/$cov_lpp" = diff/off ] || cov_lx="$cov_lx, $cov_lar/$cov_lpp"
+                        cov_ownbad_k="${cov_ownbad_k:+$cov_ownbad_k, }$cov_lid ($cov_lx)" ;;
+                    *) cov_ownbad_d="${cov_ownbad_d:+$cov_ownbad_d, }$cov_lid" ;;
+                esac
+            done <<EOF
+$cov_led_out
+EOF
+            if [ -n "$cov_ownbad_k" ]; then
+                cov_bad="$cov_bad; $cov_own is the PR's own ticket, and the CR ledger defers $cov_ownbad_k to it at $cov_h12: only a polish Suggestion or nit stays on its own ticket - fix it, disprove it, or defer it to another open ticket that is residual-labelled, older than $cov_own or linked from it: jira link $cov_own <KEY>, then for each finding ledger-append.sh amend --branch <b> --head <its head> --id <id> [--artifact <a> --perspective <p>] --set verdict=deferred --set deferred_to=<KEY> and either --set fu_class=hardening --set fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot> or --set fu_class=escape, with --reason <why>, then a coverage line deferring to <KEY>"
+            fi
+            if [ -n "$cov_ownbad_d" ]; then
+                cov_bad="$cov_bad; $cov_own is the PR's own ticket, and the CR ledger defers $cov_ownbad_d to it by a signed disposition at $cov_h12: only a polish Suggestion or nit stays on its own ticket - fix it, disprove it, or have the judge record a new disposition follow-up:<KEY> naming another open ticket (cr-disposition.sh record), then a coverage line deferring to <KEY>"
+            fi
             for cov_k in $cov_led_keys; do
+                cov_is_own "$cov_k" && continue
                 case " $cov_body_keys " in
                     *" $cov_k "*) ;;
                     *) cov_bad="$cov_bad; $cov_k is deferred in the CR ledger for $cov_h12 but no coverage line defers to it" ;;
@@ -1444,6 +1476,9 @@ EOF
         echo "[PASS] 7. ticket coverage: every ask is done or deferred to an open ticket"
     else
         echo "[FAIL] 7. ticket coverage:${cov_bad#;}"
+    fi
+    [ -z "${cov_ownpolish:-}" ] || echo "       own-ticket polish, treated as noted (no ticket, decisions 746, 762): $cov_own $cov_ownpolish"
+    if [ -n "$cov_bad" ]; then
         [ "$cov_shape" -eq 1 ] && cov_shape_help
         mark_fail
     fi
