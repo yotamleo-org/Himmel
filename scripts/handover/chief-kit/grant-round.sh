@@ -45,13 +45,15 @@
 #       `operator`: the name is a recorded claim, not an authenticated one.
 #
 # The --branch form grants a capped branch that has no PR yet. It differs from the
-# PR form in three places:
+# PR form in four places:
 #   (a) the record is a signed GO written with --branch and no --pr (no `pr:` line;
 #       its `branch:` line must name <branch>);
 #   (b) the branch's local tip and its pushed tip (GRANT_ROUND_REMOTE, default
 #       origin) must both equal <new-head>, read again under the lock; a mismatch
 #       is exit 15, as for a PR whose live head moved;
-#   (c) the audit line carries pr=none.
+#   (c) the branch has no open PR (listed with a GRANT_ROUND_NET_TIMEOUT bound, again
+#       under the lock): an open PR is exit 12, a failed lookup exit 13;
+#   (d) the audit line carries pr=none.
 #
 # Refused from a chief worker (HIMMEL_CONSOLE_LEG) and a chief relay
 # (HIMMEL_CONSOLE_RELAY), as write-verdict.sh refuses them: a worker must not buy
@@ -60,7 +62,7 @@
 # Exit: 0 granted / 1 bad input / 3 worker or relay caller, or the verdict scope is
 # unresolved / 4 no qualifying signed record / 5 lock or state error / 12 not
 # grantable (fork, not OPEN, below the cap, no .head state, or a --branch name that
-# is not a type/slug branch) / 13 gh failed / 14 qid already consumed / 15 NEW_HEAD
+# is not a type/slug branch or has an open PR) / 13 gh failed / 14 qid already consumed / 15 NEW_HEAD
 # is not the live PR head (--branch form: not the local and pushed tip) / 16 policy: a
 # judge GO record with no standing Critical/Important finding on the previous head.
 # Seams: GRANT_ROUND_GH (gh), GRANT_ROUND_REMOTE (the remote the pushed tip is read from), GRANT_ROUND_PRIMARY (the checkout whose git common
@@ -120,14 +122,26 @@ GH_READ_BIN="$LIB/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 GH="${GRANT_ROUND_GH:-$GH_READ_BIN}"
 REMOTE="${GRANT_ROUND_REMOTE:-origin}"
+NET_TIMEOUT="${GRANT_ROUND_NET_TIMEOUT:-20}"
+case "$NET_TIMEOUT" in ''|*[!0-9]*|0) NET_TIMEOUT=20 ;; esac
+# shellcheck source=scripts/lib/timeout-bin.sh
+# shellcheck disable=SC1091
+{ [ -r "$LIB/timeout-bin.sh" ] && . "$LIB/timeout-bin.sh"; } 2>/dev/null || _TIMEOUT_BIN=""
 LOCK_LIB="${GRANT_ROUND_LOCK_LIB:-$LIB/shared-branch-lock.sh}"
 
 # --- the PR ----------------------------------------------------------------
 pr_json() { (cd "$PRIMARY" && "$GH" pr view "$PR" ${VREPO:+--repo "$VREPO"} --json headRefName,headRefOid,isCrossRepository,state 2>/dev/null); }
 tip_ok() {
-    pushed_tip="$(git -C "$PRIMARY" ls-remote --heads "$REMOTE" "refs/heads/$branch" | awk -v ref="refs/heads/$branch" '$2 == ref {print $1}')"
+    local_tip="$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")"
+    [ "$local_tip" = "$HEAD_SHA" ] || return 1
+    pushed_tip="$(${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$NET_TIMEOUT"} git -C "$PRIMARY" ls-remote --heads "$REMOTE" "refs/heads/$branch" | awk -v ref="refs/heads/$branch" '$2 == ref {print $1}')"
     local_tip="$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")"
     [ "$local_tip" = "$HEAD_SHA" ] && [ "$pushed_tip" = "$HEAD_SHA" ]
+}
+pr_exists() {
+    open_prs="$(cd "$PRIMARY" && ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" -k 5 "$NET_TIMEOUT"} "$GH" pr list --head "$branch" --state open --json number --jq length)" || return 2
+    case "$open_prs" in ''|*[!0-9]*) return 2 ;; 0) return 1 ;; esac
+    return 0
 }
 if [ "$BRANCH_FORM" = 1 ]; then
     if ! [[ "$branch" =~ ^[a-z]+/[A-Za-z0-9._+-]+$ ]] || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
@@ -135,6 +149,9 @@ if [ "$BRANCH_FORM" = 1 ]; then
         exit 12
     fi
     tip_ok || { echo "grant-round: $HEAD_SHA is not the local and pushed tip of $branch (local ${local_tip:-none}, pushed ${pushed_tip:-none}); a record for another head grants nothing" >&2; exit 15; }
+    pr_exists; pr_rc=$?
+    [ "$pr_rc" -ne 0 ] || { echo "grant-round: $branch already has an open PR; grant it with the PR form" >&2; exit 12; }
+    [ "$pr_rc" -eq 1 ] || { echo "grant-round: cannot list the open PRs of $branch; refusing" >&2; exit 13; }
 else
     view="$(pr_json)" || { echo "grant-round: gh pr view $PR failed" >&2; exit 13; }
     branch="$(printf '%s' "$view" | jq -r '.headRefName // empty')"
@@ -308,6 +325,9 @@ fi
 # (c) the head again, under the lock: do not mutate against an outdated PR head.
 if [ "$BRANCH_FORM" = 1 ]; then
     tip_ok || fail 15 "$branch tip moved while the lock was taken"
+    pr_exists; pr_rc=$?
+    [ "$pr_rc" -ne 0 ] || fail 12 "$branch gained an open PR while the lock was taken; grant it with the PR form"
+    [ "$pr_rc" -eq 1 ] || fail 13 "cannot list the open PRs of $branch"
 else
     view2="$(pr_json)" || fail 13 "gh pr view $PR failed"
     [ "$(printf '%s' "$view2" | jq -r '.headRefOid // empty')" = "$HEAD_SHA" ] \

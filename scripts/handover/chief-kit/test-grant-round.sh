@@ -71,6 +71,13 @@ cat > "$tmp/gh" <<'EOF'
 #!/usr/bin/env bash
 n=0
 if [ -n "${GH_ARGS_LOG:-}" ]; then echo "$*" >> "$GH_ARGS_LOG"; fi
+if [ "${1:-} ${2:-}" = "pr list" ]; then
+    [ -z "${GH_LIST_FAIL:-}" ] || { echo "gh: list failed" >&2; exit 1; }
+    ln=0
+    if [ -n "${GH_LIST_COUNT:-}" ]; then ln="$(cat "$GH_LIST_COUNT" 2>/dev/null || echo 0)"; ln=$((ln+1)); echo "$ln" > "$GH_LIST_COUNT"; fi
+    if [ -n "${GH_LIST2:-}" ] && [ "$ln" -ge 2 ]; then echo "$GH_LIST2"; else echo "${GH_LIST:-0}"; fi
+    exit 0
+fi
 if [ -n "${GH_COUNT:-}" ]; then n="$(cat "$GH_COUNT" 2>/dev/null || echo 0)"; n=$((n+1)); echo "$n" > "$GH_COUNT"; fi
 # A waiter reclaiming a lock while this (in-lock) read stalls: swap the holder record.
 if [ -n "${GH_STEAL_OWNER:-}" ] && [ "$n" -ge 2 ]; then printf '{"pid":1,"lane":"thief"}\n' > "$GH_STEAL_OWNER"; fi
@@ -413,6 +420,7 @@ check "10578 grant-keeps-free: the grant lowers .round to 2" "$(cat "$state/$BRA
 check "10578 grant-keeps-free: .free is as it was" "$(cat "$state/$BRANCH.free")" "$free_before"
 
 NB=feat/nopr
+. "$REPO/scripts/lib/timeout-bin.sh" 2>/dev/null || _TIMEOUT_BIN=""
 (
     cd "$prim" || exit 1
     git checkout -q -b "$NB" || exit 1
@@ -473,6 +481,42 @@ rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_old" 2>&1) || rc=$?
 check "11 branch form: a local tip that is not the head refuses" "$rc" 15
 GR_ARGS=(--branch "$NB" "$nb_tip" qbok)
 check "11 branch form: refusals change nothing" "$(snap_state)" "$before_nb"
+rem_race="$tmp/remote-race.git"
+git init -q --bare "$rem_race" && git -C "$prim" push -q "$rem_race" "$NB" || { echo "FAIL: section 11 race remote"; exit 1; }
+# shellcheck disable=SC2016  # the generated script's own expansions
+printf '#!/usr/bin/env bash\nn=$(cat "%s/race.count" 2>/dev/null || echo 0); n=$((n+1)); echo "$n" > "%s/race.count"\n[ "$n" -ge 2 ] && git -C "%s" update-ref "refs/heads/%s" "%s"\nexec git-upload-pack "$@"\n' "$tmp" "$tmp" "$rem_race" "$NB" "$nb_prev" > "$tmp/race-upload-pack"
+chmod +x "$tmp/race-upload-pack"
+git -C "$prim" remote add racer "$rem_race" && git -C "$prim" config remote.racer.uploadpack "$tmp/race-upload-pack" || { echo "FAIL: section 11 race remote config"; exit 1; }
+rm -f "$tmp/race.count"
+rc=0; out=$(nbrun GRANT_ROUND_REMOTE=racer 2>&1) || rc=$?
+check "11 branch form: a pushed tip that moves while the lock is held refuses" "$rc" 15
+check "11 branch form: the race read the remote twice" "$(cat "$tmp/race.count" 2>/dev/null)" 2
+check "11 branch form: a moved tip changes nothing" "$(snap_state)" "$before_nb"
+rc=0; out=$(nbrun GH_LIST=1 2>&1) || rc=$?
+check "11 branch form: a branch with an open PR refuses" "$rc" 12
+contains "11 branch form: the open-PR refusal names the PR form" "$out" "PR form"
+rc=0; out=$(nbrun GH_LIST_FAIL=1 2>&1) || rc=$?
+check "11 branch form: a failed open-PR lookup refuses" "$rc" 13
+rm -f "$tmp/list.count"
+rc=0; out=$(nbrun GH_LIST=0 GH_LIST2=1 GH_LIST_COUNT="$tmp/list.count" 2>&1) || rc=$?
+check "11 branch form: a PR opened while the lock is held refuses" "$rc" 12
+check "11 branch form: the PR list was read twice" "$(cat "$tmp/list.count" 2>/dev/null)" 2
+check "11 branch form: the open-PR refusals change nothing" "$(snap_state)" "$before_nb"
+GR_ARGS=(--branch Notslug "$nb_tip" qbok)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "11 branch form: a branch that is not type/slug refuses" "$rc" 12
+GR_ARGS=(--branch "$NB" "$nb_tip" qbok)
+if [ -n "$_TIMEOUT_BIN" ]; then
+    mkfifo "$tmp/hang.fifo" || { echo "FAIL: section 11 fifo"; exit 1; }
+    printf '#!/usr/bin/env bash\nread -r -t 30 _ <> "%s"\nexec git-upload-pack "$@"\n' "$tmp/hang.fifo" > "$tmp/hang-upload-pack"
+    chmod +x "$tmp/hang-upload-pack"
+    git -C "$prim" remote add hanger "$rem" && git -C "$prim" config remote.hanger.uploadpack "$tmp/hang-upload-pack" || { echo "FAIL: section 11 hang remote"; exit 1; }
+    rc=0; out=$(nbrun GRANT_ROUND_REMOTE=hanger GRANT_ROUND_NET_TIMEOUT=1 2>&1) || rc=$?
+    check "11 branch form: a remote read that hangs is cut off and refuses" "$rc" 15
+    check "11 branch form: the hung read changes nothing" "$(snap_state)" "$before_nb"
+else
+    echo "SKIP - 11 branch form: no GNU timeout on PATH, the hung-remote row is not run"
+fi
 reset_state 2
 rc=0; out=$(nbrun 2>&1) || rc=$?
 check "11 branch form: a branch below the cap refuses" "$rc" 12
