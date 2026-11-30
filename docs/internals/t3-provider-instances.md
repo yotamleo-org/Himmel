@@ -117,13 +117,15 @@ feature, once T3 has the switch (below). Until then the readout stays as it is.
   instance's limits with one `claude` process per instance (`ClaudeProvider.ts`,
   `probeClaudeCapabilities`), and gives the usage call 4 s (`DEFAULT_TIMEOUT_MS`).
   A failure or timeout is reported as "Could not read limits." The probe never reads an
-  instance's `launchArgs`, so the profile settings are not the cause. Every instance
-  here carries only `launchArgs`, so all of them probe the same default Claude account
-  at once. The likely cause is that load against the 4 s limit; it is unconfirmed.
+  instance's `launchArgs`, so the profile settings are not the cause. The probe does read
+  an instance's `homePath` (as `CLAUDE_CONFIG_DIR`) and `binaryPath`, and these instances
+  set neither, so all of them probe the same default Claude account at once. The likely
+  cause is that load against the 4 s limit; it is unconfirmed.
 - **Switch:** T3 has none today. `enabled: false` turns the whole provider off, and no
-  other `config` key reaches the probe. The change is offered upstream: an instance
-  `config.usageLimits: false` that leaves the readout out. Until it ships and the
-  station's T3 includes it, the readout stays as it is and this script writes nothing for it.
+  `config` key turns the probe off. The change is drafted, to be offered upstream by the
+  chief: an instance `config.usageLimits: false` that leaves the readout out. Until it
+  ships and the station's T3 includes it, the readout stays as it is and this script
+  writes nothing for it.
 - **Turning it back on:** the feature code is not touched. With the switch shipped, the
   exemption is one `config.usageLimits` value per instance; removing it, or setting it
   `true`, restores the readout.
