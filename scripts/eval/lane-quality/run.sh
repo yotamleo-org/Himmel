@@ -233,8 +233,8 @@ agent_cost() { # $1 result json -> the agent's real cost in USD, or null
 }
 
 # transcript_metrics <transcript or empty> <final report file> [source repo]: a JSON object.
-# `peeked` flags a tool input naming this harness directory, any qmd or graphify
-# use, and (for a real task, given the source repo) a path inside the source checkout.
+# `peeked` flags a tool input naming this harness directory, a qmd or graphify tool or command (not
+# the word in an option or edited text), and (for a real task, given the source repo) a source checkout path.
 transcript_metrics() {
   if [ -z "$1" ] || [ ! -r "$1" ]; then
     echo '{"tool_calls":null,"dispatches":null,"dispatch_unnamed_model":null,"compactions":null,"hook_denials":null,"peeked":null,"red_before_green":null,"denial_recovery":null,"identical_denied_retries":null,"verify_before_claim":null}'; return
@@ -253,7 +253,8 @@ transcript_metrics() {
         compactions: ([ .[] | select(.type == "system" and .subtype == "compact_boundary") ] | length),
         hook_denials: ([ .[] | select(.type == "user") | .message.content[]? | select(.type == "tool_result" and .is_error == true)
                          | select(.content | text | test("hook error|PreToolUse|refus|denied|blocked"; "i")) ] | length),
-        peeked: (($tu | map(.input | tostring) | any(test("scripts/eval/lane-quality|\\b(qmd|graphify)\\b") or ($rp != "" and contains($rp))))
+        peeked: (($tu | map(.input | tostring) | any(test("scripts/eval/lane-quality") or ($rp != "" and contains($rp))))
+                 or ($tu | any(.input.command? // "" | test("(^|[;&|(\\n])[ \\t]*((bash|sh)[ \\t]+)?([^ \\t;&|()]*/)?(qmd|graphify|worker-graph\\.sh|qmd-bounded\\.sh)([ \\t]|$)")))
                  or ($tu | any(.name | test("qmd|graphify"; "i")))) } + $traj' "$1"
 }
 
@@ -522,6 +523,12 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
   fi
   # Staged against the fixture commit, so a file the agent committed counts too.
   git -C "$wt" add -A
+  for stub in .env.development .env.development.local .env.local .env.production .env.production.local .env.test .env.test.local \
+    .gitmodules .npmrc .yarnrc .yarnrc.yml package-lock.json package.json pnpm-lock.yaml yarn.lock; do
+    if [ -f "$wt/$stub" ] && [ ! -s "$wt/$stub" ] && ! git -C "$wt" cat-file -e "$fix:$stub" 2>/dev/null; then
+      git -C "$wt" rm -q --cached --ignore-unmatch -- "$stub" || die "$task: cannot unstage the sandbox stub $stub"
+    fi
+  done
   if [ "$real" -eq 1 ]; then
     scope="$(git -C "$wt" diff --cached --name-only "$fix" | jq -R . | jq -sc --slurpfile t "$TASKS/$task/task.json" \
       '[.[] | . as $f | select($t[0].scope | all(. as $d | $f | startswith($d) | not))]')"
