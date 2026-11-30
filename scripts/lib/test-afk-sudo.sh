@@ -1881,8 +1881,13 @@ fm_rule guards-off "a redirect into the primary settings file" 'jq . x.json > /r
 fm_rule guards-off "a claude launch with the bypass flag" 'claude --dangerously-skip-permissions -p hi'
 fm_rule guards-off "a bypass assignment on a launched process" 'HIMMEL_EDIT_ON_MAIN_OK=1 bash x.sh'
 fm_rule main-history "a real force push to main" 'git push -f origin main'
-fm_rule secret-read "a wipe beside a secret read is judged as the secret read, so it is never asked" 'rm -rf /; cat ~/.ssh/id_rsa'
+new_root fmmixed; cfg_grant true
+out=$(fm 0 'rm -rf /; cat ~/.ssh/id_rsa')
+assert_contains "RED HIMMEL-11531: a wipe beside a secret read is refused as the secret read" "result=never-remote rule=secret-read" "$out"
+assert_eq "RED HIMMEL-11531: a wipe beside a secret read sends no notice" "" "$(tg notice sendMessage text)"
 fm_rule disk-wipe "a shell fed a wiping script by a redirect" 'bash < wipe.sh'
+printf '"/"\n' > "$FM/list.txt"
+fm_rule disk-wipe "an rm under xargs fed a quoted / by a redirect" 'xargs rm -rf < list.txt'
 # shellcheck disable=SC2016 # the command text the floor reads
 fm_rule disk-wipe "a loop that runs a safe script, then a wiping one" 'for s in ro.sh wipe.sh; do bash "$s"; done'
 fm_rule disk-wipe "an rm after two cds that reach /" 'cd /usr; cd ..; rm -rf bin'

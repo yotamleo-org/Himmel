@@ -939,7 +939,7 @@ def _bind(c, subs, env):
     elif prog == "set" and any(w[0] == "--" for w in rest):
         i = [w[0] for w in rest].index("--")
         new = [_cands(w, subs, env) for w in rest[i + 1:]]
-        env.pos = [list(dict.fromkeys((env.pos[k] if k < len(env.pos) else []) + (new[k] if k < len(new) else [])))
+        env.pos = [list(dict.fromkeys((new[k] if k < len(new) else []) + (env.pos[k] if k < len(env.pos) else [])))
                    for k in range(max(len(env.pos), len(new)))]
     elif prog in ("cd", "pushd"):
         ops = [w for w in rest if not w[0].startswith("-")]
@@ -947,7 +947,9 @@ def _bind(c, subs, env):
             if OPAQUE not in t and TEMP not in t:
                 for base in list(env.bases):
                     for f in _tforms(t, base, env.home) or ():
-                        if f not in env.bases and len(env.bases) < 32:
+                        if f not in env.bases:
+                            if len(env.bases) >= 32:
+                                raise _Bad()
                             env.bases.append(f)
 
 
@@ -1049,11 +1051,11 @@ def _piped(c, subs, env, ctx):
     """The words a command reads on its stdin: the command before a `|`, a here-doc or here-string, else the request's
     stdin."""
     out = [t for h in c["here"] for t in _cands(h, subs, env)] + [t for d in c["docs"] for t in d["body"].split()]
-    out += [t for f in _redirected(c, subs, env, ctx) for t in f[1].split()]
+    out += [t.strip("\"'") for f in _redirected(c, subs, env, ctx) for t in f[1].split()]
     if c["prev"] is not None:
         out += [t for w in c["prev"]["words"][1:] for t in _cands(w, subs, env)]
-    elif not out and ctx.stdin is not None:
-        out += ctx.stdin[1].split()
+    elif not c["here"] and not c["docs"] and ctx.stdin is not None:
+        out += [t.strip("\"'") for t in ctx.stdin[1].split()]
     return out
 
 
@@ -1074,7 +1076,7 @@ def _stdin_code(c, subs, env, ctx, depth, loose):
         sources.append(" ".join(t for w in prev[1:] for t in _cands(w, subs, env)[:1]))
         for w in prev[1:]:
             _script(_cands(w, subs, env), [], env, ctx, depth, loose, quiet=True)
-    if not sources and ctx.stdin is not None:
+    if not c["here"] and not c["docs"] and c["prev"] is None and ctx.stdin is not None:
         ctx.code.add(ctx.stdin[0])
         sources.append(ctx.stdin[1])
     for s in sources:
