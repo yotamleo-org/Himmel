@@ -238,7 +238,7 @@ printf '%s\n' '# worker' '## Results' '- 10:00 READY 77 bbbb GREEN' '- 10:05 WRA
 printf '{"schema":1,"legs":[{"label":"N9","doc":"%s"},{"label":"N8","doc":"%s"}]}\n' "$root/tester/nextrepo/DEMO-1-N9-wrapped.md" "$root/tester/nextrepo/DEMO-2-N8-closed.md" > "$root/tester/nextrepo/DEMO-nextleg-${today}A-chief.fleet.json"
 out6next="$(chief next --bucket nextrepo)"
 check "6 next writes successor stub" "$([ -f "$doc6B" ] && echo yes)" "yes"
-# The outgoing chief is told, once, what its tail is: relay, wait for LIVE with no waiter, wrap, stop.
+# The outgoing chief is told, once, what its tail is: relay, send RELAYED, wrap, stop.
 check "6 next without --arm prints no after-next line: an unarmed successor never reports LIVE" \
     "$(printf '%s\n' "$out6next" | grep -c '^after-next:')" "0"
 check "6 next still arms the relay and the handover mode (control)" \
@@ -375,8 +375,10 @@ check "7 arm log carries armed/signal/deadline/session" \
     "$(grep -cE "armed: name=${session7B} doc=.* signal=.*sig-${session7B} deadline=[0-9]+" "$log7B" 2>/dev/null)" "1"
 check "7945 next --arm exports the predecessor's session name to the arm" \
     "$(grep -c "^predecessor=DEMO-nextleg-${today}A-chief\$" "$log7B")" "1"
-check "7 next --arm tells the outgoing chief to relay, re-arm the muted waiter once, read nothing, wrap on LIVE and stop" \
-    "$(printf '%s\n' "$out7b" | grep -c '^after-next: .*re-arm the muted waiter once.*read nothing.*chief.sh wrap.*stop')" "1"
+check "7 next --arm tells the outgoing chief to relay, send RELAYED, then wrap and stop" \
+    "$(printf '%s\n' "$out7b" | grep -c '^after-next: .*relay.*send RELAYED naming any worker not relayed, then run chief\.sh wrap and stop$')" "1"
+check "7 next --arm's after-next line has no re-arm and no wait for LIVE" \
+    "$(printf '%s\n' "$out7b" | grep '^after-next:' | grep -c 're-arm\|LIVE')" "0"
 check "7 next --arm prints the after-next line once, after the armed: line" \
     "$(printf '%s\n' "$out7b" | grep -n '^\(armed\|after-next\):' | cut -d: -f2 | tr '\n' ' ')" "armed after-next "
 HANDOVER_DIR="$root" bash "$QL" release "$doc7A" "$token7a" >/dev/null 2>&1

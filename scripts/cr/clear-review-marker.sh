@@ -314,8 +314,7 @@ audit() {
 # suppress or redirect the alert, never the verdict.
 floor_clear_alert() (
     _fca_lib="$SCRIPT_DIR/../lib/merge-block-alert.sh"
-    # shellcheck source=scripts/lib/merge-block-alert.sh
-    # shellcheck disable=SC1091
+    # shellcheck source=/dev/null
     if ! { [ -r "$_fca_lib" ] && . "$_fca_lib"; } 2>/dev/null; then
         audit "FLOOR-ALERT-FAILED branch=$branch sha=$tip reason=alert-lib-missing"
         return 0

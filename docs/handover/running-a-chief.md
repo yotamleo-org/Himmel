@@ -224,7 +224,7 @@ bucket sweep reports a false "no held locks"), the primary's head and remote,
 `usage-preflight.sh`, the live worker processes, host load, and the kit path. Then
 it records the lock token `new` printed (confirming with `queue-lock.sh
 status` that the lock is held, and acquiring one only if it reports `free`)
-and tells its predecessor it is live.
+and writes its own `LIVE` bullet (the predecessor is sent no LIVE).
 
 It also opens a **Telegram inbox**: it creates
 `<bridge root>/consoles/<session>.md` and watches it with its one event waiter,
@@ -1272,12 +1272,13 @@ worker's token, is valid) or the worker has rotated.
 
 Relay cost eval (`scripts/eval/relay-cost/README.md`, a partial proof on synthetic fixtures): a scripted delivery (`relay-batch.sh` for a succession relay, your own verbatim send for a GO or ruling) was no worse than a one-shot Sonnet call at delivering the text and needs no relay model call; it is not shown cheaper end to end, and the real bus send is not yet exercised. A file path costs the receiver an extra Read turn (about 16,700 cost-eq), so it is not the cheaper handoff.
 
-**Release your lock only after the successor reports `LIVE`.** It sends that
-once your `RELAYED` line arrives (naming the workers you could not relay, and
-why: ACTION ZERO step 9), and it is the only evidence the arm actually fired
-and the successor completed ACTION ZERO; releasing on the `touch` alone leaves
-an unattended fleet if the launch failed. Relay each worker it names as not relayed by
-hand before you wrap. A relay delivered is enough: a worker
+**Release your lock right after you send `RELAYED`.** The waiter's `AFTER RELAYED`
+line is the whole tail: send each `SENDMESSAGE` line, then `RELAYED` to the successor
+(naming the workers you could not relay, and why: ACTION ZERO step 9), then run
+`chief.sh wrap`. The relay wake fires only once the successor's lock is held fresh, so
+the arm has fired. You wait for no LIVE and relay nothing by hand after `RELAYED`: the
+successor sends a worker you named as not relayed the token-chain form itself, and the
+himmel-bus redirect delivers a late record to the live successor. A relay delivered is enough: a worker
 drains it at its next tool round whether you are live or gone (S1), so you wrap
 without waiting for the quote-backs; workers that did not quote back are named
 on the successor's informational `WAKE succession partial`.
