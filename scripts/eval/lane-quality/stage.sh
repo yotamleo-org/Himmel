@@ -12,8 +12,8 @@
 #     of --cap less this stage's spend and the grant's amount less its spend file (which run.sh keeps:
 #     a reservation before each call, the real cost or the reserved budget after);
 #   - before each task the stage stops if what is left is under twice the dearest run so far (twice the
-#     dearest quote before any run), or under the dearest quote plus every cell's quote (one cell timing out
-#     at its cap and the other run at its quote), so a stop leaves whole tasks;
+#     dearest quote before any run), or under twice the dearest quote plus every cell's quote less the cheapest (any one cell
+#     timing out at its cap and the others run at their quotes), so a stop leaves whole tasks;
 #   - a spend file with fewer lines than <grant>.spent.jsonl.floor records (run.sh writes it after each
 #     append) stops the stage: a deleted or cut spend file never resets the count;
 #   - after the third task, six runs, it stops when the mean cost of a cell is above 1.2 times its quote.
@@ -62,6 +62,7 @@ SPEND="$GRANT.spent.jsonl"
 IFS=, read -r -a CELL <<<"$CELLS"
 MAXQUOTE=0
 SUMQUOTE=0
+MINQUOTE=""
 SLUGS=""
 slug_of() { printf '%s_%s' "${1%%:*}" "${1#*:}" | tr -c 'A-Za-z0-9._\n-' '_'; }
 for c in "${CELL[@]}"; do
@@ -72,6 +73,7 @@ for c in "${CELL[@]}"; do
   isnum "$q" || die "cell $c needs a quote: --quote $c=<usd>"
   MAXQUOTE="$(awk -v a="$MAXQUOTE" -v b="$q" 'BEGIN{print (b + 0 > a + 0) ? b : a}')"
   SUMQUOTE="$(awk -v a="$SUMQUOTE" -v b="$q" 'BEGIN{print a + b}')"
+  MINQUOTE="$(awk -v a="$MINQUOTE" -v b="$q" 'BEGIN{print (a == "" || b + 0 < a + 0) ? b : a}')"
 done
 
 list_tasks() {
@@ -128,9 +130,9 @@ while read -r class task; do
   rem="$(remaining)" || finish partial "the spend file is unreadable"
   dearest="$(dearest_run)" || finish partial "the events file is unreadable"
   [ "$dearest" != 0 ] || dearest="$MAXQUOTE"
-  need="$(awk -v d="$dearest" -v m="$MAXQUOTE" -v s="$SUMQUOTE" 'BEGIN{a = 2 * d; b = m + s; printf "%.2f", (a > b) ? a : b}')"
+  need="$(awk -v d="$dearest" -v m="$MAXQUOTE" -v s="$SUMQUOTE" -v n="$MINQUOTE" 'BEGIN{a = 2 * d; b = 2 * m + s - n; printf "%.2f", (a > b) ? a : b}')"
   if awk -v r="$rem" -v n="$need" 'BEGIN{exit !(r + 0 < n + 0)}'; then
-    finish partial "budget: $rem USD left under the stage cap and the grant, under the $need USD a task needs (twice the dearest run, $dearest USD, or one cell at its cap and the other at its quote), before $task"
+    finish partial "budget: $rem USD left under the stage cap and the grant, under the $need USD a task needs (twice the dearest run, $dearest USD, or any one cell at its cap, twice the dearest quote, and every other cell at its quote), before $task"
   fi
   tmo="$(kv_get "$TIMEOUTS" "$class")"
   for cell in "${CELL[@]}"; do

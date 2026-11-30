@@ -460,7 +460,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
       # lane-quality api agent run, launcher bank check and ledger reservation, explicit permission mode, budget-capped
       # launch-profile-ok: the eval measures the lane's own default config, not a worker profile
       # the lane is tool-free unless named; the eval agent edits fixtures and runs their tests, so it opts in to the full set.
-      ANTHROPIC_API_KEY="$LQ_API_KEY" HIMMEL_API_LANE="$LQ_API_LANE" HIMMEL_API_ACCOUNT="$LQ_API_ACCOUNT" HIMMEL_API_KEY_ID="$LQ_API_KEY_ID" \
+      ANTHROPIC_API_KEY="$LQ_API_KEY" HIMMEL_API_LANE="$LQ_API_LANE" HIMMEL_API_ACCOUNT="$LQ_API_ACCOUNT" HIMMEL_API_KEY_ID="$LQ_API_KEY_ID" HIMMEL_API_FALLBACK=off \
         HIMMEL_API_AUTO_REPO_DIR="$LQ_API_AUTO_REPO" HIMMEL_API_TOOLS="Read,Edit,Write,Glob,Grep,Bash" HIMMEL_API_KIND=eval \
         timeout "$TIMEOUT" "$AGENT_BIN" -p "$(cat "$(prompt_of "$task")")" --model "$MODEL" --permission-mode auto \
         --output-format json --max-budget-usd "$outer" ${EFFORT:+--effort "$EFFORT"}
@@ -489,7 +489,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
     if [ "$arc" -eq 124 ]; then st=timeout; usd="$outer"
     elif [ "$acost" = null ]; then st=unknown; usd="$outer"; fi
     with_lock "$SPEND_FILE.lock" grant_settle "$call_id" "$st" "$usd" \
-      || echo "lane-quality: WARNING could not settle $call_id on $SPEND_FILE; its reservation stands" >&2
+      || echo "lane-quality: WARNING could not settle $call_id on $SPEND_FILE; its reservation was not replaced by the real cost" >&2
   fi
   sid="$(jq -r '.session_id // ""' "$res")"
   tr=""

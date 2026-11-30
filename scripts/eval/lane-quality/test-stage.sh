@@ -121,11 +121,11 @@ check "the spend file counts the timed-out call at its reserved budget" 'jq -s -
 
 echo "5. each call's cap is twice the dearest quote, never above what is left"
 new_stage 1000
-FAKE_COST_SONNET=1 FAKE_COST_OPUS=3 stage 1 3 7 >"$TMP/s5.out" 2>&1; rc=$?
-check "the fake launcher reserves the cap it was given: twice the dearest quote (6), not the whole remainder (7)" 'jq -s -e "[.[] | select(.state == \"reserved\") | .usd][0] == 6" "$SPEND" >/dev/null && [ "$(caps_called | awk "{print \$1 + 0}")" = 6 ]'
+FAKE_COST_SONNET=1 FAKE_COST_OPUS=3 stage 1 3 9 >"$TMP/s5.out" 2>&1; rc=$?
+check "the fake launcher reserves the cap it was given: twice the dearest quote (6), not the whole remainder (9)" 'jq -s -e "[.[] | select(.state == \"reserved\") | .usd][0] == 6" "$SPEND" >/dev/null && [ "$(caps_called | awk "{print \$1 + 0}")" = 6 ]'
 new_stage 1000
-FAKE_COST_SONNET=2 FAKE_COST_OPUS=3 stage 1 3 7 >"$TMP/s5b.out" 2>&1; rc=$?
-check "a call is never given more than what is left: 6, then 5 after a run that cost 2" 'jq -s -e "[.[] | select(.state == \"reserved\") | .usd] == [6, 5]" "$SPEND" >/dev/null'
+FAKE_COST_SONNET=4 FAKE_COST_OPUS=3 stage 1 3 9 >"$TMP/s5b.out" 2>&1; rc=$?
+check "a call is never given more than what is left: 6, then 5 after a run that cost 4" 'jq -s -e "[.[] | select(.state == \"reserved\") | .usd] == [6, 5]" "$SPEND" >/dev/null'
 check "a stage whose remainder is under twice the dearest quote stops before the next task" '[ "$rc" -eq 3 ] && [ "$(wc -l <"$LOG" | tr -d " ")" = 2 ]'
 new_stage 1000
 printf 'ord-1 claude-sonnet-5-5 timeout\n' >"$TMP/ov5"
@@ -136,6 +136,10 @@ new_stage 1000
 printf 'spec-1 claude-sonnet-5-5 timeout\n' >"$TMP/ov5d"
 FAKE_OVERRIDE="$TMP/ov5d" FAKE_COST_SONNET=1 FAKE_COST_OPUS=1 stage 1 1 4 >"$TMP/s5d.out" 2>&1; rc=$?
 check "a task is admitted only when its first cell timing out at its cap still leaves the second cell its quote: the stage stops before it" '[ "$rc" -eq 3 ] && [ "$(wc -l <"$LOG" | tr -d " ")" = 2 ] && last <"$TMP/s5d.out" | grep -q "^partial budget"'
+new_stage 1000
+printf 'many-1 claude-sonnet-5-5 timeout\n' >"$TMP/ov5e"
+FAKE_OVERRIDE="$TMP/ov5e" FAKE_COST_SONNET=1 FAKE_COST_OPUS=3 stage 1 3 8 >"$TMP/s5e.out" 2>&1; rc=$?
+check "with unequal quotes a task is admitted only when the cheaper first cell timing out at twice the dearest quote still leaves the dearer cell its quote: the stage makes no call" '[ "$rc" -eq 3 ] && [ ! -s "$LOG" ] && last <"$TMP/s5e.out" | grep -q "^partial budget"'
 
 echo "6. the grant's spend file bounds every stage under it"
 new_stage 10 7
@@ -150,15 +154,15 @@ OUT1="$OUT"; GRANT1="$GRANT"
 LOG="$TMP/calls-after-kill.log"; : >"$LOG"; OUT="$TMP/out-after-kill"
 FAKE_COST_SONNET=3 FAKE_COST_OPUS=3 stage 3 3 100 >"$TMP/s6c.out" 2>&1; rc=$?
 check "the killed call's reservation still counts: a second stage is refused, no call made, when nothing is left" '[ "$rc" -eq 3 ] && [ ! -s "$LOG" ] && last <"$TMP/s6c.out" | grep -q "^partial budget"'
-new_stage 7
+new_stage 9
 mkfifo "$TMP/hold.ready" "$TMP/hold.go"
 printf 'many-1 claude-sonnet-5-5 hold\n' >"$TMP/ov6d"
 FIRST_LOG="$LOG"; FIRST_OUT="$OUT"
-( FAKE_HOLD="$TMP/hold" FAKE_OVERRIDE="$TMP/ov6d" FAKE_COST_SONNET=1 FAKE_COST_OPUS=3 stage 1 3 7 >"$TMP/s6d.out" 2>&1 ) &
+( FAKE_HOLD="$TMP/hold" FAKE_OVERRIDE="$TMP/ov6d" FAKE_COST_SONNET=1 FAKE_COST_OPUS=3 stage 1 3 9 >"$TMP/s6d.out" 2>&1 ) &
 first=$!
 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 20} cat "$TMP/hold.ready" >/dev/null
 LOG="$TMP/calls-second.log"; : >"$LOG"; OUT="$TMP/out-second"
-FAKE_COST_SONNET=1 FAKE_COST_OPUS=3 stage 1 3 7 >"$TMP/s6e.out" 2>&1; rc2=$?
+FAKE_COST_SONNET=1 FAKE_COST_OPUS=3 stage 1 3 9 >"$TMP/s6e.out" 2>&1; rc2=$?
 ${_TIMEOUT_BIN:+"$_TIMEOUT_BIN" 10} bash -c 'printf "go\n" >"$1"' _ "$TMP/hold.go"
 wait "$first"; rc1=$?
 check "a second stage started while the first holds its reservation is refused, no call made" '[ "$rc2" -eq 3 ] && [ ! -s "$LOG" ] && last <"$TMP/s6e.out" | grep -q "^partial budget"'
@@ -203,8 +207,8 @@ check "a spend file with a negative amount stops the stage partial before any ca
 
 echo "8. the remaining budget rounds down to the cent"
 new_stage 1000
-FAKE_COST_SONNET=0.994 FAKE_COST_OPUS=1 stage 1 0.4 2.5 >"$TMP/s8.out" 2>&1
-check "after a run that cost 0.994 of 2.5, the next call is given 1.50, not 1.51" '[ "$(caps_called | awk "{print \$1 \" \" \$2}")" = "2.00 1.50" ]'
+FAKE_COST_SONNET=1.494 FAKE_COST_OPUS=1 stage 1 0.4 3 >"$TMP/s8.out" 2>&1
+check "after a run that cost 1.494 of 3, the next call is given 1.50, not 1.51" '[ "$(caps_called | awk "{print \$1 \" \" \$2}")" = "2.00 1.50" ]'
 
 echo "test-stage: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

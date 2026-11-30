@@ -202,7 +202,7 @@ cp "$(dirname "$RUN")/../../api-lane/strip-env.sh" "$TREE/scripts/api-lane/strip
 RUN_API="$TREE/scripts/eval/lane-quality/run.sh"
 cat >"$TREE/scripts/api-lane/claude-api.sh" <<'FAKE'
 #!/usr/bin/env bash
-{ echo "key=${ANTHROPIC_API_KEY:-}"; echo "sel=${HIMMEL_API_LANE:-}/${HIMMEL_API_ACCOUNT:-}/${HIMMEL_API_KEY_ID:-}"; echo "oauth=${CLAUDE_CODE_OAUTH_TOKEN:-}"; echo "job=${HIMMEL_API_JOB_ID:-}"; echo "autorepo=${HIMMEL_API_AUTO_REPO_DIR:-}"; echo "args=$*"; } >>"$LQ_FAKE_APIENV"
+{ echo "key=${ANTHROPIC_API_KEY:-}"; echo "sel=${HIMMEL_API_LANE:-}/${HIMMEL_API_ACCOUNT:-}/${HIMMEL_API_KEY_ID:-}"; echo "oauth=${CLAUDE_CODE_OAUTH_TOKEN:-}"; echo "job=${HIMMEL_API_JOB_ID:-}"; echo "autorepo=${HIMMEL_API_AUTO_REPO_DIR:-}"; echo "fallback=${HIMMEL_API_FALLBACK:-unset}";echo "args=$*"; } >>"$LQ_FAKE_APIENV"
 if [ -n "${LQ_FAKE_FSMON:-}" ]; then # an agent-written core.fsmonitor: git runs it on the harness's next index refresh
   printf '#!/usr/bin/env bash\nenv >>"%s"\n' "$LQ_FAKE_FSMON" >"$LQ_FAKE_FSMON.sh"; chmod +x "$LQ_FAKE_FSMON.sh"
   git config core.fsmonitor "$LQ_FAKE_FSMON.sh"
@@ -272,6 +272,9 @@ check "an auto run reaches the launcher with no key, the account word auto, and 
 rm -f "$APIENV"
 acct_run "$TMP/out-acc" C --tasks cr-fix >"$TMP/acc.log" 2>&1; rc=$?
 check "a named account with no caller key reaches the launcher with no key, which reads the account's own key file" '[ "$rc" -eq 0 ] && grep -q "^key=$" "$APIENV" && grep -q "^sel=on/C/$" "$APIENV" && grep -qx "autorepo=" "$APIENV"'
+rm -f "$APIENV"
+HIMMEL_API_FALLBACK=on acct_run "$TMP/out-acf" C --tasks cr-fix >"$TMP/acf.log" 2>&1; rc=$?
+check "a caller asking for the subscription fallback is overridden: the launcher is called with the fallback off" '[ "$rc" -eq 0 ] && grep -qx "fallback=off" "$APIENV"'
 
 echo "api grant: the granted amount bounds everything run under it"
 GF="$TMP/grant.json"; GB="$TMP/bucket"; SF="$GF.spent.jsonl"; mkdir -p "$GB"
