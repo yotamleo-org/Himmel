@@ -26,7 +26,7 @@ function hookCommands(settings) {
   const hooks = settings && settings.hooks && typeof settings.hooks === "object" ? settings.hooks : {};
   for (const groups of Object.values(hooks)) {
     if (!Array.isArray(groups)) continue;
-    for (const group of groups) for (const h of (group && Array.isArray(group.hooks) ? group.hooks : [])) if (h) out.push(typeof h.command === "string" ? h.command : JSON.stringify(h));
+    for (const group of groups) for (const h of (group && Array.isArray(group.hooks) ? group.hooks : [])) if (h) out.push(typeof h.command === "string" ? { command: h.command } : { label: "non-command hook of type " + String(h.type) });
   }
   return out;
 }
@@ -39,7 +39,10 @@ function findings(settings, repoRoot, opts) {
   for (const rule of allow) if (!ok.has(rule)) found.push(["allow", String(rule)]);
   const env = settings && settings.env && typeof settings.env === "object" ? settings.env : {};
   for (const key of Object.keys(env)) if (LIST.forbiddenEnv.includes(key.toUpperCase())) found.push(["env", key]);
-  if (!o.noHooks) for (const cmd of hookCommands(settings)) if (!LIST.hookScripts.some((name) => cmd.includes(name))) found.push(["hook", cmd]);
+  if (!o.noHooks) for (const h of hookCommands(settings)) {
+    if (h.label) found.push(["hook", h.label]);
+    else if (!LIST.hookScripts.some((name) => h.command.includes(name))) found.push(["hook", h.command]);
+  }
   if (o.skillsDir && fs.existsSync(o.skillsDir)) for (const name of fs.readdirSync(o.skillsDir).sort()) if (!LIST.skills.includes(name)) found.push(["skill", name]);
   return found;
 }
@@ -64,5 +67,5 @@ if (require.main === module) {
     try { settings = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { console.error("not valid JSON: " + file); process.exit(3); }
   }
   const i = rest.indexOf("--skills");
-  for (const [kind, item] of findings(settings, repoRoot, { noHooks: rest.includes("--no-hooks"), skillsDir: i >= 0 ? rest[i + 1] : "" })) console.log(kind + "\t" + item.replace(/[\u0000-\u001f\u007f]/g, " "));
+  for (const [kind, item] of findings(settings, repoRoot, { noHooks: rest.includes("--no-hooks"), skillsDir: i >= 0 ? rest[i + 1] : "" })) console.log(kind + "\t" + item.replace(/[\u0000-\u001f\u007f-\u009f]/g, " "));
 }
