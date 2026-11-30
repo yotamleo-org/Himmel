@@ -26,6 +26,10 @@ SUBJECT=scripts/cr/clear-review-marker.sh
 LIBRARY=scripts/lib/merge-block-alert.sh
 CLOSURE=(scripts/cr/anchor-handoff.sh scripts/lib/chokepoint-seam-guard.sh scripts/lib/timeout-bin.sh "$LIBRARY" scripts/lib/review-default-base.sh scripts/lib/gh-graphql-budget.sh scripts/lib/load-dotenv.sh)
 
+must() {
+    "$@" || { echo "FAIL: setup step failed: $*" >&2; exit 1; }
+}
+
 new_repo() {
     mkdir -p "$1/scripts/cr" "$1/scripts/lib"
     cp "$REPO_ROOT/.pre-commit-config.yaml" "$1/"
@@ -59,9 +63,9 @@ copy_into() {
 }
 
 R1="$FIX/row1"
-new_repo "$R1"
+must new_repo "$R1"
 copy_into "$R1" "$SUBJECT"
-stand_in_library "$R1/$LIBRARY"
+must stand_in_library "$R1/$LIBRARY"
 if ! lint_batch "$R1" "$FIX/row1.out" "$SUBJECT" "$LIBRARY"; then
     fail "row 1: the hook did not run over the batch" "$FIX/row1.out"
 elif grep -q 'SC2031' "$FIX/row1.out"; then
@@ -71,7 +75,7 @@ else
 fi
 
 R2="$FIX/row2"
-new_repo "$R2"
+must new_repo "$R2"
 copy_into "$R2" "$SUBJECT" "${CLOSURE[@]}"
 if ! lint_batch "$R2" "$FIX/row2.out" "$SUBJECT" "${CLOSURE[@]}"; then
     fail "row 2: the hook did not run over the batch" "$FIX/row2.out"
@@ -82,10 +86,10 @@ else
 fi
 
 R3="$FIX/row3"
-new_repo "$R3"
+must new_repo "$R3"
 awk '!done && /^if \[ -z "\$branch" \]; then$/ { print "( branch=from-subshell )"; done=1 } { print }' \
-    "$REPO_ROOT/$SUBJECT" > "$R3/$SUBJECT"
-stand_in_library "$R3/$LIBRARY"
+    "$REPO_ROOT/$SUBJECT" > "$R3/$SUBJECT" || { echo "FAIL: setup step failed: control insertion" >&2; exit 1; }
+must stand_in_library "$R3/$LIBRARY"
 if ! grep -q 'branch=from-subshell' "$R3/$SUBJECT"; then
     fail "row 3: the control insertion did not apply" /dev/null
 elif ! lint_batch "$R3" "$FIX/row3.out" "$SUBJECT" "$LIBRARY"; then
