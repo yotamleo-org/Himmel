@@ -330,8 +330,8 @@
 #                               back; the block carries succession-tracker.sh's table
 #                               and the printed append-results.sh line for the LIVE
 #                               bullet. Once, and it prints only: nothing is sent.
-#                               An informational tally: LIVE follows the predecessor's
-#                               `RELAYED <n> of <m>`, not this wake.
+#                               An informational tally: no LIVE goes to the predecessor,
+#                               which wraps right after its `RELAYED <n> of <m>`.
 #   WAKE succession partial <k/n> silent <T> min   the tally stayed short for
 #   <tracker output>            --silent-min T minutes (default 20); the table names
 #                               the workers still out. Once. CHIEF_WAIT_SUCCESSION_SEC
@@ -582,11 +582,11 @@
 #                        is held fresh the waiter prints one `WAKE relay-on-live
 #                        successor=<s>` block (relay-batch.sh's output, ending with
 #                        `RELAYED <n> of <m>`: n counts the SENDMESSAGE lines, so the
-#                        chief sends those first, then RELAYED to the successor,
-#                        whose LIVE follows it), removes the marker and exits 0. Line 2 of the block
-#                        is `AFTER RELAYED: re-arm this waiter once, read nothing, ...`: the chief
-#                        re-arms once (muted, resumes after the marker's age bound), ends its turn,
-#                        the successor's LIVE message wakes it, one `chief.sh wrap` ends it. It works in handover mode. Seams:
+#                        chief sends those first, then RELAYED to the successor),
+#                        removes the marker and exits 0. Line 2 of the block
+#                        is `AFTER RELAYED: send each SENDMESSAGE line, then RELAYED to the successor, ...`:
+#                        the chief then runs one `chief.sh wrap` and stops, with no re-arm
+#                        and no wait for the successor's LIVE. It works in handover mode. Seams:
 #                        CHIEF_WAIT_LOCK_STATUS, CHIEF_WAIT_RELAY (tests).
 #
 # Exit: 0 = a WAKE block was printed; 1 = the inbox could not be drained;
@@ -4190,10 +4190,7 @@ while :; do
                 # relay-batch may deliver a claudex worker by inbox-send (never re-run it: a retry
                 # would resend), so a failure still wakes, carrying its rc and output for the chief.
                 rol_out="$(timeout -k 2 60 bash "${CHIEF_WAIT_RELAY:-$HERE/relay-batch.sh}" "$console_doc" --successor "$rol_succ" </dev/null 2>&1 9>&-)"; rol_brc=$?  # gnu-ok: Linux-only kit
-                # The second line is the whole tail: one muted re-arm (bounded by the handover marker's age,
-                # so a successor that dies before LIVE cannot leave this chief unmonitored), then the successor's
-                # LIVE message wakes the chief and the wrap is one command.
-                rol_tail="AFTER RELAYED: re-arm this waiter once with no --succession (handover mode keeps it silent; it resumes after CHIEF_WAIT_HANDOVER_MIN minutes if the successor never goes live), read nothing and end your turn; on the successor's LIVE relay any worker it names as not relayed, then run chief.sh wrap <your doc> <release-token> '<one line>', then stop"
+                rol_tail="AFTER RELAYED: send each SENDMESSAGE line, then RELAYED to the successor, then run chief.sh wrap <your doc> <release-token> '<one line>', then stop"
                 if [ "$rol_brc" -eq 0 ]; then
                     printf 'WAKE relay-on-live successor=%s\n%s\n%s\n' "$rol_succ" "$rol_tail" "$rol_out"
                 else
@@ -4207,7 +4204,7 @@ while :; do
     fi
     # <inbox>.handover (written by `chief.sh next` once the
     # successor validated) puts this waiter in handover mode: no tick, bank or
-    # page work (an outgoing chief only waits for LIVE; a tick wake costs it
+    # page work (an outgoing chief has only its relay and wrap left; a tick wake costs it
     # a full-context turn), while the Telegram check above still wakes it.
     # The marker only counts while fresh (CHIEF_WAIT_HANDOVER_MIN, default 60):
     # a launch that failed or never ran must not leave this chief unmonitored.

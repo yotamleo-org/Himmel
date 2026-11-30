@@ -80,10 +80,50 @@ current_chief() {
     done
     printf '%s' "$c"
 }
+scan_word() {
+    local w=$1 k c
+    _sep=''
+    for ((k = 0; k < ${#w}; k++)); do
+        c=${w:k:1}
+        if [ "$c" = "\\" ] && [ "$_q" != "'" ]; then k=$((k + 1)); continue; fi
+        if [ -n "$_q" ]; then
+            [ "$c" != "$_q" ] || _q=''
+        else
+            case "$c" in
+                '"' | "'") _q=$c ;;
+                ';' | '|' | '&') _sep=1 ;;
+            esac
+        fi
+    done
+}
 command_head() {
-    local w h='' n=0 words=()
+    local w h='' n=0 i=0 j q0 p='' prev='' skip='' words=()
+    _q='' _sep=''
     read -r -a words <<<"${1#"${1%%[![:space:]]*}"}"
-    for w in ${words[@]+"${words[@]}"}; do
+    while [ "$i" -lt "${#words[@]}" ]; do
+        w=${words[$i]}; i=$((i + 1)); p=$prev; prev=$w
+        if [ -n "$skip" ]; then
+            case "$w" in
+                *[\"\'\`\(\)\\#]*) break ;;
+                *\;do | *\;then) skip='' ;;
+                do | then) case "$p" in *\;) skip='' ;; esac ;;
+            esac
+            continue
+        fi
+        if [ -z "$h" ]; then
+            case "$w" in
+                for | select | while | until | if | elif) skip=1; _q=''; continue ;;
+                do | then | else | '{' | '!') continue ;;
+                cd)
+                    j=$i; _q=''
+                    while [ "$j" -lt "$((i + 16))" ] && [ "$j" -lt "${#words[@]}" ]; do
+                        q0=$_q; scan_word "${words[$j]}"
+                        if [ -z "$q0" ] && [ "${words[$j]}" = '&&' ]; then i=$((j + 1)); continue 2; fi
+                        [ -z "$_sep" ] || break
+                        j=$((j + 1))
+                    done ;;
+            esac
+        fi
         case "$w" in *=*) continue ;; esac
         case "$w" in *[\"\'\`\$\(\)\;\&\|\<\>]*) break ;; esac
         [ -z "$h" ] || case "$w" in -*) break ;; esac
