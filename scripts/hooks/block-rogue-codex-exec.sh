@@ -131,7 +131,7 @@ fi
 # shellcheck disable=SC2016
 _OPERAND='("[^"[:space:]]+"|'"'"'[^'"'"'[:space:]]+'"'"'|[^[:space:]|;&()<>"'"'"'`]+)'
 # shellcheck disable=SC2016
-_INTERP='((([^[:space:]|;&()`]*/)?env[[:space:]]+)?([^[:space:]|;&()`]*/)?(bash|sh|zsh|dash|ksh)|source|\.)([[:space:]]+([-+][oO][[:space:]]+[^[:space:]]+|-[^[:space:]]+))*[[:space:]]+'
+_INTERP='((([^[:space:]|;&()`]*/)?env[[:space:]]+)?([^[:space:]|;&()`]*/)?(bash|sh|zsh|dash|ksh)|source|\.)([[:space:]]+([-+][oO][[:space:]]+[^[:space:]|;&()<>"'"'"'`-][^[:space:]|;&()<>"'"'"'`]*|-[^[:space:]]+))*[[:space:]]+'
 # shellcheck disable=SC2016
 _DIRECT='[^[:space:]|;&()<>"'"'"'`]*/[^[:space:]|;&()<>"'"'"'`]+'
 _scan_script() {
@@ -160,11 +160,14 @@ _scan_script() {
 
 OPERANDS="$(printf '%s\n' "$CMD" | grep -Eio "${_SEP}${_ENVPFX}${_INTERP}${_OPERAND}"; printf '%s\n' "$CMD" | grep -Eio "${_SEP}${_ENVPFX}${_DIRECT}")"
 _n=0
+_t=0
 while IFS= read -r _m; do
     [ -n "$_m" ] || continue
+    _t=$((_t + 1))
+    [ "$_t" -le 64 ] || break
+    [ "$_n" -lt 8 ] || break
     if _scan_script "${_m##*[[:space:]]}"; then
         _n=$((_n + 1))
-        [ "$_n" -le 8 ] || break
     fi
 done <<EOF_OPERANDS
 $OPERANDS
