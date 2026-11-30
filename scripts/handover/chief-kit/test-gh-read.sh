@@ -958,12 +958,12 @@ check "X2 sourced, both names exported empty on entry: a later child sees neithe
 check "X2a the read ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
 check "X2b the gh child's environment names no token copy" "" "$(leaks "$W/wallet/gh.leak")"
 
-WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c 'set -a; . "$1"; gh_read run view 5; "$2"' _ "$HELPER" "$LATER"  # read-sink-ok: the repo's own gh-read.sh
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -a -c '. "$1"; gh_read run view 5; "$2"' _ "$HELPER" "$LATER"
 check "X3 set -a before the source: the gh child's environment names no token copy" "" "$(leaks "$W/wallet/gh.leak")"
 check "X3a a later child sees none" "||;" "$(outl)"
 check "X3b the read ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
 
-GH_STUB_READFAIL=auth WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c 'set -a; . "$1"; gh_read run view 5; "$2"' _ "$HELPER" "$LATER"  # read-sink-ok: the repo's own gh-read.sh
+GH_STUB_READFAIL=auth WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -a -c '. "$1"; gh_read run view 5; "$2"' _ "$HELPER" "$LATER"
 check "X4 set -a, first token refused: neither gh child's environment names a token copy" "" "$(leaks "$W/wallet/gh.leak")"
 check "X4a a later child sees none" "||;" "$(outl)"
 check "X4b the read went to the first token, then the second" "$LOGBOTH" "$(wglog)"
@@ -973,7 +973,7 @@ check "X5 allexport inherited, first token refused: neither gh child's environme
 check "X5a the second load's own children (busctl, secret-tool) see no token copy" "" "$(leaks "$W/wallet/wallet.leak")"
 check "X5b the read went to the first token, then the second" "$LOGBOTH" "$(wglog)"
 
-WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -c 'set -a; . "$1"; gh_read_rates; "$2"' _ "$HELPER" "$LATER"  # read-sink-ok: the repo's own gh-read.sh
+WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet bash -a -c '. "$1"; gh_read_rates; "$2"' _ "$HELPER" "$LATER"
 check "X6 set -a, gh_read_rates: no gh child's environment names a token copy" "" "$(leaks "$W/wallet/gh.leak")"
 check "X6a a later child sees none" "||" "$(tail -n 1 "$W/out")"
 has "X6b the rate_limit call rode the read token" "tok=$READTOK argv=api rate_limit" "$(cat "$WGHLOG")"
