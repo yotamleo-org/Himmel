@@ -95,6 +95,13 @@ same 'fails= reads the same on a second tick over unchanged ledgers' "$fc_two" "
 same 'a second tick over unchanged ledgers runs no jq read of them' "$fc_n2" 0
 frow 2026-10-07T03:05:00Z N7 error/Edit 1 > "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"
 same 'a rewritten ledger is read at once: fails= follows it back' "$(fc_run)" '1/1@error/Edit*1'
+mv "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER" "$W/fl-real.jsonl"
+ln -s "$W/fl-real.jsonl" "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"
+same 'a symlinked ledger reads like the file it names' "$(fc_run)" '1/1@error/Edit*1'
+frow 2026-10-07T03:06:00Z N8 error/Bash 1 >> "$W/fl-real.jsonl"
+same 'an append to the file behind a ledger symlink is read at once' "$(fc_run)" '2/2@error/Bash*1'
+rm -f "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER" "$W/fl-real.jsonl"
+frow 2026-10-07T03:05:00Z N7 error/Edit 1 > "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER"
 cp "$HIMMEL_EVAL_RUNS_LEDGER" "$HIMMEL_EVAL_RUNS_LEDGER.keep"
 printf '%s\n' '{"ts":"2026-10-07T03:20:00Z","eval":"leg-trajectory","status":"inconclusive","meta":{"digest_error":"timeout"}}' > "$HIMMEL_EVAL_RUNS_LEDGER"
 fc_four="$(fc_run)"
@@ -1191,6 +1198,7 @@ mkdir -p "$fr_root/fr-unk"
 python3 -I "$fr_build" "$fr_root/fr-unk" 35 active "live1:live:$fr_live" "lost1:unknown:$fr_dead"
 contains 'an unknown attempt whose session is gone counts too: stale-attempts=1' "$(fr_tick "$fr_census" "$fr_root/fr-unk/chief.fleet.json")" 'stale-attempts=1'
 same 'a tick settles and edits no record: fleet-control.json and the manifest are byte-identical' "$(cksum "$fr_root/fr-stale/fleet-control.json" "$fr_root/fr-stale/chief.fleet.json" | tr -d '\n')" "$fr_before"
+unset TICK_FLEET_RT_TTL
 mkdir -p "$fr_root/fr-cache" "$fr_root/fr-nocache"
 python3 -I "$fr_build" "$fr_root/fr-cache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
 contains 'cache: the first read finds the one gone session' "$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")" 'stale-attempts=1'
@@ -1213,6 +1221,7 @@ printf '# trust paths\n^scripts/ci/\n' > "$W/repo/scripts/ci/ci-trust-paths.txt"
 for rs_i in 1 2 3; do
     printf '# w%s (claude-sonnet-5-5, native)\n- 10:00 READY 70%s %s GREEN\n- 10:10 READY 71%s %s GREEN, docs-only\n' "$rs_i" "$rs_i" "$rs_head" "$rs_i" "$rs_head" > "$rs_dir/docs/w$rs_i.md"
 done
+ln -s "$rs_dir/no-such-doc.md" "$rs_dir/docs/w0.md"
 printf '#!/bin/sh\ncase "$*" in *READY*) echo x >> "%s/calls" ;; esac\nexec "%s" "$@"\n' "$rs_dir" "$(command -v sed)" > "$rs_dir/shim/sed"
 chmod +x "$rs_dir/shim/sed"
 : > "$rs_dir/calls"

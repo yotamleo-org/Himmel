@@ -2007,7 +2007,7 @@ ready_mismatch_scan() {
     re_none='no (ci[- ])?trust[- ]paths?|trust[- ]paths?: (none|no)\b|not a trust path|docs[- ]only|touch(es)? no trust|trust[- ]paths?:? (not touched|untouched)|not touch(es)? (a |any )?(ci[- ])?trust'
     vtext="$(<"$vidx")"
     # shellcheck disable=SC2016  # the awk program is single-quoted on purpose
-    while IFS="$us" read -r doc model line; do
+    while IFS="$us" read -r model line; do
         [ -n "$model" ] || model=unknown
         if [[ $line =~ $re_ready ]]; then pr="${BASH_REMATCH[1]}"; head="${BASH_REMATCH[2]}"; else pr=""; head=""; fi
         if [ -z "$pr" ] || [ -z "$head" ]; then
@@ -2061,14 +2061,16 @@ ready_mismatch_scan() {
         elif [[ $'\n'"$vtext"$'\n' == *$'\n'"$pr $head GO"$'\n'* ]]; then jv=GO; fi
         printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pr" "$head" "$model" "$claim" "$hit" "$jv" >> "$rec"
         seen="$seen$pr-$head "
-    done < <(find "$dir" -maxdepth 1 -name '*.md' -mmin "-$window_min" 2>/dev/null | sort | tr '\n' '\0' | xargs -0 -r awk -v us="$us" '
-        function flush(   i) { for (i = 1; i <= n; i++) print cur us mdl us ln[i]; n = 0 }
-        FNR == 1 { flush(); cur = FILENAME; mdl = ""; got = 0 }
-        !got && /^# .*\(claude-[A-Za-z0-9.-]+[,)]/ {
-            got = 1; s = $0
-            while (match(s, /\(claude-[A-Za-z0-9.-]+[,)]/)) { mdl = substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + 1) } }
-        /^- ([0-9][0-9]?:[0-9][0-9][[:space:]]+)?(\*\*)?READY[^A-Za-z0-9_]/ { ln[++n] = $0 }
-        END { flush() }' 2>/dev/null)
+    done < <(find "$dir" -maxdepth 1 -name '*.md' -mmin "-$window_min" 2>/dev/null | sort | awk -v us="$us" '
+        { f = $0; mdl = ""; got = 0; n = 0
+          while ((getline l < f) > 0) {
+              if (!got && l ~ /^# .*\(claude-[A-Za-z0-9.-]+[,)]/) {
+                  got = 1; s = l
+                  while (match(s, /\(claude-[A-Za-z0-9.-]+[,)]/)) { mdl = substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + 1) } }
+              if (l ~ /^- ([0-9][0-9]?:[0-9][0-9][[:space:]]+)?(\*\*)?READY[^A-Za-z0-9_]/) ln[++n] = l
+          }
+          close(f)
+          for (i = 1; i <= n; i++) print mdl us ln[i] }' 2>/dev/null)
     awk -F'\t' '
         { r++; m[$3]++; if ($5 == "?") unc++
           if ($6 != "none") { j++; mj[$3]++ }
@@ -4735,7 +4737,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     if [ -n "$fails_start" ] && command -v jq >/dev/null 2>&1 \
        && fl_ok "$fl_ledger" && fl_ok "$fl_evals" && fl_ok "$fl_routes"; then
         fl_skips_log="${WORKER_SESSION_DIGEST_STATE_DIR:-$HOME/.himmel/state/leg-digest}/skips.jsonl"
-        fl_key="$({ stat -c '%n %s %z %A' "$fl_ledger" "$fl_evals" "$fl_routes" "$fl_skips_log" 2>&1; printf '%s\n' "$fails_start"; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
+        fl_key="$({ stat -L -c '%n %s %z %A' "$fl_ledger" "$fl_evals" "$fl_routes" "$fl_skips_log" 2>&1; printf '%s\n' "$fails_start"; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
         fl_stem="${console_doc##*/}"
         fl_cache="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-fails-${fl_stem%.md}"
         fl_hit=""
