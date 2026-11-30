@@ -136,7 +136,7 @@ _ga_check_ceilings() {
         . "$GAP_AUDIT_ROOT_DEFAULT/scripts/lib/jira-project.sh" && mirror="$(jira_mirror_dir)" || mirror=""
     fi
     [ -f "$root/scripts/ledger/ceiling-lookup.sh" ] || return 0
-    out="$(cd "$root" && bash "$root/scripts/ledger/ceiling-lookup.sh" --ids --all 2>/dev/null)" || lk_rc=$?  # swallow-ok: a failed lookup is reported below, by its not-read header or as failed
+    out="$(cd "$root" && bash "$root/scripts/ledger/ceiling-lookup.sh" --ids --all 2>/dev/null)" || lk_rc=$?
     if [ "$lk_rc" -ne 0 ]; then
         case "$out" in
             "CEILINGS: not read ("*) ;;
