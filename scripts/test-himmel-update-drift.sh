@@ -289,7 +289,7 @@ mr_update drift
 echo "tmp-reap cadence: one hourly row, armed once, never twice, never over an operator disarm"
 mkdir -p "$CLONE/scripts/cleanup" "$TMP/tr-runner" || exit 1
 cp "$src_scripts/cleanup/tmp-reap-cadence.sh" "$CLONE/scripts/cleanup/tmp-reap-cadence.sh"
-TRTAB="$TMP/tr-tab"; : > "$TRTAB"
+TRTAB="$TMP/tr-tab"; : > "$TRTAB"; : > "$TMP/tr-proc"
 # shellcheck disable=SC2016  # the stub's own ${1:-} stays literal
 printf '#!/usr/bin/env bash\nif [ "${1:-}" = "-l" ]; then cat "%s"; else cat > "%s"; fi\n' "$TRTAB" "$TRTAB" > "$TMP/tr-crontab"
 chmod +x "$TMP/tr-crontab"
@@ -297,7 +297,7 @@ tr_update() {
     reset_fix; : > "$FIX/hooks/pre-commit"; : > "$FIX/no-cred"
     RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="/usr/bin:/bin:$PATH" HANDOVER_DIR="$TMP/mr-ho" \
         MORNINGREPORT_CRONTAB="$TMP/mr-crontab" MORNINGREPORT_RUNNER_DIR="$TMP/mr-runner" \
-        TMPREAP_CRONTAB="$TMP/tr-crontab" TMPREAP_RUNNER_DIR="$TMP/tr-runner" \
+        TMPREAP_CRONTAB="$TMP/tr-crontab" TMPREAP_RUNNER_DIR="$TMP/tr-runner" TMPREAP_PROC_SELF="$TMP/tr-proc" \
         bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
 }
 tr_rows() { grep -c '# HIMMEL-TmpReap' "$TRTAB"; }

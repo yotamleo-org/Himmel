@@ -42,7 +42,9 @@ printf '#!/usr/bin/env bash\nif [ "${1:-}" = "-l" ]; then cat "%s"; else cat > "
 chmod +x "$W/crontab"
 export TMPREAP_CRONTAB="$W/crontab"
 export TMPREAP_RUNNER_DIR="$W/runner"
-rows() { grep -cE '^[^#].*[[:space:]]# HIMMEL-TmpReap$' "$TAB"; }
+: > "$W/proc-self"
+export TMPREAP_PROC_SELF="$W/proc-self"
+rows() { grep -cE '^[[:space:]]*[^[:space:]#].*[[:space:]]# HIMMEL-TmpReap$' "$TAB"; }
 
 printf '30 3 * * 1 /usr/bin/other-job\n' > "$TAB"
 bash "$CAD" arm --auto >"$W/arm1.out" 2>&1
@@ -120,9 +122,16 @@ else cat > "$STUB_DIR/tab"; fi
 SH
 chmod +x "$W/racecron"
 rm -f "$W/runner/.operator-disarmed" "$W/cnt"; : > "$TAB"
-TMPREAP_CRONTAB="$W/racecron" bash "$CAD" arm --auto >/dev/null 2>&1
+TMPREAP_CRONTAB="$W/racecron" bash "$CAD" arm --auto >"$W/race.out" 2>&1
+check "arm --auto exits 0 when a disarm lands while it waits for the lock" 0 $?
 check "arm --auto adds no row when a disarm lands while it waits for the lock" 0 "$(rows)"
+[ -f "$W/runner/.operator-disarmed" ] && pass "the operator's disarm marker survives that arm" || fail "the arm deleted the marker"
+grep -q 'operator disarmed' "$W/race.out" && pass "that arm says the operator disarmed it" || fail "race output: $(cat "$W/race.out")"
+bash "$CAD" arm --auto >/dev/null 2>&1
+check "a later arm --auto still adds no row" 0 "$(rows)"
 rm -f "$W/runner/.operator-disarmed" "$W/cnt"
+printf '  #25 * * * * "/x/tmp-reap-cadence.sh" # HIMMEL-TmpReap\n' > "$TAB"
+check "an indented commented-out row is not counted as armed" 0 "$(rows)"
 
 cp "$P/scripts/lib/test-run-guard" "$W/guard.bak"
 printf '#!/usr/bin/env bash\nexit 3\n' > "$P/scripts/lib/test-run-guard"
@@ -133,6 +142,9 @@ check "a crashed test-run guard leaves no row" 0 "$(rows)"
 cp "$W/guard.bak" "$P/scripts/lib/test-run-guard"
 
 bash "$CAD" arm >/dev/null 2>&1
+bash "$CAD" disarm "" >/dev/null 2>&1
+check "disarm with an empty argument exits 1" 1 $?
+check "disarm with an empty argument leaves the row" 1 "$(rows)"
 bash "$CAD" disarm --dryrun >/dev/null 2>&1
 check "disarm with a misspelled flag exits 1" 1 $?
 check "disarm with a misspelled flag leaves the row" 1 "$(rows)"

@@ -6814,7 +6814,7 @@ check_c123_tmp_reap_cadence() {
     local cron_bin="${TMPREAP_CRONTAB:-crontab}" rdir="${TMPREAP_RUNNER_DIR:-$HOME/.claude/tmp-reap-cadence}" tab err n
     local arm="bash scripts/cleanup/tmp-reap-cadence.sh arm"
     if [ ! -r "${TMPREAP_PROC_SELF:-/proc/self/stat}" ]; then
-        emit INFO C123-tmp-reap-cadence "this platform has no readable /proc, which the temp root reaper needs, so its cadence is not armed here"
+        emit INFO C123-tmp-reap-cadence "this platform has no readable /proc, which the temp root reaper needs, so the cadence is never armed here and is not checked"
         return 0
     fi
     if ! command -v "$cron_bin" >/dev/null 2>&1; then
@@ -6828,7 +6828,7 @@ check_c123_tmp_reap_cadence() {
             *) emit INFO C123-tmp-reap-cadence "the crontab cannot be read (${err%%$'\n'*}) -- the temp root reaper cadence is not checked"; return 0 ;;
         esac
     fi
-    n="$(grep -cE '^[^#].*[[:space:]]# HIMMEL-TmpReap$' <<< "$tab" || true)"
+    n="$(grep -cE '^[[:space:]]*[^[:space:]#].*[[:space:]]# HIMMEL-TmpReap$' <<< "$tab" || true)"
     if [ "$n" -eq 0 ]; then
         if [ -f "$rdir/.operator-disarmed" ]; then
             emit INFO C123-tmp-reap-cadence "the temp root reaper cadence is turned off (disarmed by the operator); temp files are not reaped on a schedule" "$arm"
@@ -6842,7 +6842,7 @@ check_c123_tmp_reap_cadence() {
         emit WARN C123-tmp-reap-cadence "$n duplicate temp root reaper rows (# HIMMEL-TmpReap) in the crontab" "$arm --force"
         return 0
     fi
-    if [ ! -x "$rdir/tmp-reap-cadence.sh" ]; then
+    if [ ! -f "$rdir/tmp-reap-cadence.sh" ] || [ ! -x "$rdir/tmp-reap-cadence.sh" ]; then
         emit WARN C123-tmp-reap-cadence "the temp root reaper row is armed but its runner is missing or not executable ($rdir/tmp-reap-cadence.sh), so nothing runs" "$arm --force"
         return 0
     fi
