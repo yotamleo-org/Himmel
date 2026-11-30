@@ -1351,14 +1351,16 @@ def handoff_block(key, s):
                 returns.append('%s round %s: %s' % (kind, rnd, row['verdict_path']))
             open_found.extend(_open_blocking(kind, dict(row, round=rnd)))
             if row.get('read_path') and row.get('read_sha'):
-                sealed.append('sha256sum %s (sealed at %s)' % (row['read_path'], row['read_sha']))
+                sealed.append('sha256sum %s (sealed at %s)' % (shlex.quote(row['read_path']), row['read_sha']))
+    if not returns:
+        return None
     return ('> **Round hand-off:** %s is at writer round %s (spec %s, plan %s), next round: %s. Start from this block instead of reading the ticket, spec and plan in full; read the ticket comments newer than the last return.\n'
             '> - Last returns: %s\n'
             '> - Open blocking findings: %s\n'
             '> - Diff since the last seal: a file whose sha256 differs from the sealed one changed after its seal: %s\n'
             '> The critic still reads the whole file in every full round; this block shortens your start, not the critic\'s read.'
             % (key, s.get('writer'), s.get('spec'), s.get('plan'), s.get('next'),
-               '; '.join(returns) or 'none recorded', '; '.join(open_found) or 'none', '; '.join(sealed) or 'none recorded'))
+               '; '.join(returns), '; '.join(open_found) or 'none', '; '.join(sealed) or 'none recorded'))
 
 
 def writer_round_gate(l, ctx):
@@ -1381,7 +1383,7 @@ def writer_round_gate(l, ctx):
             die("worker %s: a writer leg writes only its own keys' specs: %s is %s" % (label, tok, key))
         if (key, '/'.join(parts[:i + 1])) not in legs:
             legs.append((key, '/'.join(parts[:i + 1])))
-    lines, handoffs = [], []
+    lines, handoffs = [], {}
     for key, root in legs:
         out = run_route(label, ['round-status', key, '--specs', root, '--json'])
         try:
@@ -1406,9 +1408,12 @@ def writer_round_gate(l, ctx):
         elif nxt != 'full':
             die('worker %s: chief-route.ts round-status %s gave next=%r, not full, closure or none' % (label, key, nxt))
         if l.get('leg_kind') == 'design' and isinstance(s.get('writer'), int) and s['writer'] >= 1:
-            handoffs.append(handoff_block(key, s))
+            block = handoff_block(key, s)
+            if block:
+                handoffs[key] = block
     if handoffs:
-        l['handoff_block'] = '\n\n'.join(handoffs) + '\n\n'
+        l['handoff_block'] = '\n\n'.join(handoffs.values()) + '\n\n'
+        l['handoff_covers_all'] = set(keys) <= set(handoffs)
     if lines:
         l['core_lines'] = (l.get('core_lines') or '\n') + '\n'.join(lines) + '\n'
 
@@ -2584,7 +2589,7 @@ template_version: 3
 {foldblock}## Results (newest at the bottom)
 """]
     kw = dict(foldblock=l.get('fold_block', ''), handoffblock=l.get('handoff_block', ''),
-           whyhead='start from the round hand-off below, then the ticket(s) comments newer than the last return' if l.get('handoff_block') else 'read the ticket(s) first, including comments',
+           whyhead='start from the round hand-off below, then the ticket(s) comments newer than the last return' if l.get('handoff_covers_all') else 'read the ticket(s) first, including comments',
            wt=l['wt'], desc=fm_scalar(l['desc']), keystr=' + '.join(keys), title=l['title'], n=n, model=l['model'], lane=l.get('lane', 'native'), date=ctx['date'],
            branch=l['branch'], cutline=('resumes at `%s` (%s)' % l['resumed']) if l.get('resumed') else 'cut from `%s`' % ctx['base'], nonce=l['nonce'], chief=ctx['chief'], hroot=ctx['hroot'], doc=shlex.quote(os.path.join(ctx['bucket'], l['stem'] + '.md')),
            hookline=HOOK_LINE if l['hook'] else PLAIN_LINE, gets=gets, why=l['why'], prior=l['prior'], search=search_directive(l, ctx),
