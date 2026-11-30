@@ -14,7 +14,7 @@ FAIL=0
 
 cleanup() {
   [ -z "$ROOT" ] || kill -KILL "$ROOT" 2>/dev/null || true
-  pkill -KILL -f "sleep 600\.$MARK" 2>/dev/null || true
+  pkill -KILL -f "sleep 600\.$MARK$" 2>/dev/null || true
   rm -rf "$W"
 }
 trap cleanup EXIT
@@ -27,7 +27,7 @@ check() {
   fi
 }
 
-sleepers() { pgrep -f "sleep 600\.$MARK" 2>/dev/null | wc -l | tr -d ' '; }
+sleepers() { pgrep -f "sleep 600\.$MARK$" 2>/dev/null | wc -l | tr -d ' '; }
 
 cat > "$W/forker.sh" <<EOF
 #!/usr/bin/env bash
