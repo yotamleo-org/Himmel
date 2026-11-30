@@ -89,10 +89,10 @@ az_verdicts() {
         held="$(printf '%s' "$rows" | grep -c '^slug=' || :)"  # swallow-ok: grep -c exits 1 on a count of 0
         items="$(printf '%s\n' "$rows" | awk 'NF { st = $0; sub(/.* status=/, "", st); sub(/ .*/, "", st); sl = $1; sub(/^slug=/, "", sl); if (st != "OK" && st != "INDETERMINATE") print st " " sl }')"
         nolock=""
-        for stem in $stems; do printf '%s\n' "$rows" | grep -qF -- "$stem" || nolock="$nolock$stem
+        for stem in $stems; do grep -qF -- "$stem" <<< "$rows" || nolock="$nolock$stem
 "; done
         n="$(printf '%s%s' "$items" "$nolock" | grep -c . || :)"  # swallow-ok: grep -c exits 1 on a count of 0
-        if printf '%s\n' "$sec" | grep -q '^unavailable'; then echo "locks: unavailable"
+        if grep -q '^unavailable' <<< "$sec"; then echo "locks: unavailable"
         elif [ "$n" -eq 0 ]; then echo "locks: ok | $held held at the root"
         else
             printf 'locks: %s not ok | %s held at the root%s' "$n" "$held" "$(printf '%s\n' "$items" | az_cap)"
@@ -106,7 +106,7 @@ az_verdicts() {
     fi
     if grep -q '^== BANK' "$cap"; then
         sec="$(az_section BANK "$cap")"
-        if printf '%s\n' "$sec" | grep -q -e '^unavailable' -e '^TIMEOUT'; then echo "bank: unavailable"
+        if grep -q -e '^unavailable' -e '^TIMEOUT' <<< "$sec"; then echo "bank: unavailable"
         else printf '%s\n' "$sec" | awk 'NF { last = $0 } /^bank-preflight: worker=/ { s = $0; sub(/^bank-preflight: /, "", s) } END { printf "bank: %s%s\n", (last == "" ? "unavailable" : last), (s == "" ? "" : " | " s) }'
         fi
     fi

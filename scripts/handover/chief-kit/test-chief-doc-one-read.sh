@@ -392,7 +392,7 @@ run_fixture() { # <name> <queue segments> <ruling groups>
     q="$(live_line "$docB" queue)"
     check "$b: the queue line holds the newest segment only (no earlier chief's marker left)" "$(printf '%s' "$q" | grep -c ' || ([A-Z][A-Z]) ')" "0"
     hist="specs/decisions/$(basename "$(find "$root/tester/$b/specs/decisions" -name 'chief-history-*.md' | head -n 1)")"
-    check "$b: the queue line carries the overflow pointer, and the dated history file exists" "$(printf '%s' "$q" | grep -q 'chief.sh next queue overflow: older [1-9][0-9]*, ' && [ -f "$root/tester/$b/$hist" ] && echo yes || echo no)" yes
+    check "$b: the queue line carries the overflow pointer, and the dated history file exists" "$(grep -q 'chief.sh next queue overflow: older [1-9][0-9]*, ' <<< "$q" && [ -f "$root/tester/$b/$hist" ] && echo yes || echo no)" yes
     oldq="$(live_line "$src.src" queue | sed 's/^queue: //')"
     check "$b: the history file holds the older queue segments byte for byte" "$(grep -cF -- "${oldq#*|| }" "$root/tester/$b/$hist" 2>/dev/null)" 1
     check "$b: the last GO line is the last GO only" "$(live_line "$docB" 'last GO' | grep -o '; `' | wc -l | tr -d ' ')" "0"
