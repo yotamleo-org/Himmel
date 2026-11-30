@@ -667,10 +667,13 @@ done
 BR15=t15; export READY_STUB_BRANCH="$BR15"
 CHECKCI="$HERE/../../check-ci.sh"
 RULED_FN="$(awk '/^_cr_drift_ruled\(\) \{$/{f=1} f{print} f&&/^\}$/&&last{exit} f&&/_cdr_out="[$]\{disp#drift:\} /{last=1}' "$CHECKCI")"
-check "15: the lifted function stops at its own last statement" "$(grep -c '^_cbg_note() {' <<< "$RULED_FN")" "0"
+RULED_OK=no
+[ "$(tail -n 1 <<< "$RULED_FN")" = "}" ] && [ "$(wc -l <<< "$RULED_FN" | tr -d ' ')" -lt 80 ] && RULED_OK=yes
+check "15: the lifted function ends at a closing brace within the function's size" "$RULED_OK" "yes"
 check "15: _cr_drift_ruled was found in check-ci.sh" "$(grep -c '^_cr_drift_ruled() {$' <<< "$RULED_FN")" "1"
 ruled() {
   rc=0
+  [ "$RULED_OK" = yes ] || { rc=99; out="the lifted _cr_drift_ruled does not end at its closing brace"; return 0; }
   out="$(cd "$REPO" && RBR="$BR15" bash -c "$RULED_FN"$'\n''pr_view() { printf "%s\n" "$RBR"; }
 _CR_LEDGER_AMEND_AUTH="$(dirname "$0")/cr/ledger-amend-auth.js"
 num=90; head0=$1; _cdr_body=$3
