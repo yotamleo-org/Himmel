@@ -523,6 +523,13 @@ mkdir -p "$H/dang"
 ln -s "$H/nowhere" "$H/dang/.git"
 set_scope "$(jq -cn --arg o "$OTHER" '{policy:{peer_taint_scope:[$o]}}')"
 run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$H/dang"; expect "a dangling .git symlink binds" 2
+rm -f "$H/.himmel/config.json"
+cp "$C/peers.json" "$tmp/peers.json.keep"
+printf '{"himmelRoot":"%s"}\n' "$H/gone" > "$C/peers.json"
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$ABS"; expect "default list: a himmelRoot that no longer exists binds" 2
+cp "$tmp/peers.json.keep" "$C/peers.json"
+set_scope "$(jq -cn --arg o "$H/gone" '{policy:{peer_taint_scope:[$o]}}')"
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "a listed project that no longer exists binds" 2
 
 echo
 echo "peer-taint: $PASS passed, $FAIL failed"

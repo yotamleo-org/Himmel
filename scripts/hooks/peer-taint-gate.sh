@@ -163,6 +163,7 @@ in_scope() {
             [ -n "$e" ] || return 0
         fi
         e=$(project_key "$e") || return 0
+        [ -n "$e" ] || return 0
         if [ "$e" = "$proj" ]; then return 0; fi
     done <<EOF
 $entries
