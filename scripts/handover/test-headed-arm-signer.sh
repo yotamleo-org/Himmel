@@ -1,14 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015  # A && B || C is intentional in check()/contains(), as in test-headed-arm.sh
-# scripts/handover/test-headed-arm-signer.sh - suite for `headed-arm.sh --role signer` (slice SG1 of the signing addendum).
-#
-#   T1  the dry-run argv and env, the nine-name scrub (three channels for each of the four I1 markers), the
-#       FENCE_MARKERS parse, the tab row, the header-mapping row, and the no-holds row (S3).
-#   T2  profile resolution, and the refusals: a lagging or unwired plugin, a missing header line (sign-release
-#       included), a non-native launcher.
-#   T3  the shipped walk() (the primary checkout's built dist) allows the signer env and refuses the worker control.
-#
-# Seams: SIGNER_PLUGIN_ROOT names the installed himmel-ops root (a fixture here, never the station's own plugin);
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"; SCRIPT="$HERE/headed-arm.sh"
