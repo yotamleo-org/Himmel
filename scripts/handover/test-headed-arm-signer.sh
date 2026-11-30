@@ -113,13 +113,7 @@ for n in $fence_names; do
 done
 
 hdr_names="$(grep -oE '^sign-[a-z-]+:' "$TEMPLATE" | tr -d ':')"
-probe_ln="$(grep -n -F '{{PROBE_STEP}}' "$TEMPLATE" | head -1 | cut -d: -f1)"
-step1_ln="$(grep -n '^1\. ' "$TEMPLATE" | head -1 | cut -d: -f1)"
-step2_ln="$(grep -n '^2\. ' "$TEMPLATE" | head -1 | cut -d: -f1)"
-[ -n "$probe_ln" ] && [ -n "$step1_ln" ] && [ -n "$step2_ln" ] && [ "$probe_ln" -gt "$step1_ln" ] && [ "$probe_ln" -lt "$step2_ln" ] \
-    && echo "ok - T1 template: {{PROBE_STEP}} sits between step 1 and step 2" \
-    || { echo "FAIL - T1 template: {{PROBE_STEP}} sits between step 1 and step 2 (probe=$probe_ln step1=$step1_ln step2=$step2_ln)"; fails=$((fails+1)); }
-probe_ln="$(grep -n -F '{{PROBE_STEP}}' "$TEMPLATE" | head -1 | cut -d: -f1)"
+probe_ln="$(grep -n -F '{{PROBE_STEP}}' "$TEMPLATE" | cut -d: -f1)"
 step1_ln="$(grep -n '^1\. ' "$TEMPLATE" | head -1 | cut -d: -f1)"
 step2_ln="$(grep -n '^2\. ' "$TEMPLATE" | head -1 | cut -d: -f1)"
 [ -n "$probe_ln" ] && [ -n "$step1_ln" ] && [ -n "$step2_ln" ] && [ "$probe_ln" -gt "$step1_ln" ] && [ "$probe_ln" -lt "$step2_ln" ] \
