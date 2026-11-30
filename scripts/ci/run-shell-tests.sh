@@ -2895,7 +2895,7 @@ changed_since="${SUITE_CHANGED_SINCE:-}"
 # unset at once so no nested suite (the runner's own self-tests included)
 # inherits a selection or a manifest path meant for THIS run:
 #   SUITE_IMPACTED_FROM_BASE=<pr base sha>  run only the suites the BASE-sourced
-#     scripts/ci/impacted-selection.sh picks (may be `full`); a cap overrun twice of a changed or impacted suite fails (rc 1); no list is rc 2.
+#     scripts/ci/impacted-selection.sh picks (may be `full`); a cap overrun twice of a changed or impacted suite fails (rc 1); a listing failure exits 2.
 #   SUITE_MANIFEST=<path>  record the selection header, this shard, and every
 #     suite's fate there, for scripts/ci/shard-manifest-verify.sh.
 impacted_from_base="${SUITE_IMPACTED_FROM_BASE:-}"
