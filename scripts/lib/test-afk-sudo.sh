@@ -1893,6 +1893,8 @@ fm_rule disk-wipe "a loop that runs a safe script, then a wiping one" 'for s in 
 fm_rule disk-wipe "an rm after two cds that reach /" 'cd /usr; cd ..; rm -rf bin'
 # shellcheck disable=SC2016 # the command text the floor reads
 fm_rule disk-wipe "an rm of a positional a later set -- replaces" 'set -- /; rm -rf "$1"; set -- x'
+# shellcheck disable=SC2016 # the command text the floor reads
+fm_rule disk-wipe "an eval of a positional a later set -- replaces" 'set -- /; eval rm -rf "$1"; set -- x'
 
 new_root fmask; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 out=$(fm 0 'rm -rf /'); id=$(rid "$out")

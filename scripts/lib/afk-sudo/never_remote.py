@@ -20,6 +20,7 @@ import fnmatch
 import itertools
 import os
 import re
+import shlex
 import stat
 
 TRIM = "\"'`;&|(){}<>,"
@@ -659,9 +660,12 @@ class _Env:
         self.binds = {k: list(v) for k, v in (binds or {}).items()}
         self.pos = list(pos)
         self.bases = list(bases or [cwd])
+        self.overflow = False
 
     def child(self, pos=None):
-        return _Env(self.home, self.cwd, self.binds, self.pos if pos is None else pos, self.bases)
+        env = _Env(self.home, self.cwd, self.binds, self.pos if pos is None else pos, self.bases)
+        env.overflow = self.overflow
+        return env
 
 
 def _expand(val, subs, env, depth=0):
@@ -744,6 +748,8 @@ def _real_top(w, home):
 def _top_target(t, env):
     if not t or OPAQUE in t or TEMP in t:
         return False
+    if env.overflow and not t.startswith(("/", "~", "$HOME")):
+        return True
     if _real_top(t, env.home):
         return True
     for base in _bases(t, env):
@@ -778,6 +784,8 @@ def _guard(t, env, extra=()):
     if OPAQUE in t:
         return "/.claude/worktrees/" not in t and (_any({t}, GUARD_FILES) or t.endswith("/hooks.json"))
     v = t.split("=", 1)[1] if t.startswith("-") and "=" in t else t
+    if env.overflow and not v.startswith(("/", "~", "$HOME")):
+        return True
     for base in _bases(v, env, extra):
         forms = _tforms(v, base, env.home)
         if forms is None:
@@ -949,8 +957,9 @@ def _bind(c, subs, env):
                     for f in _tforms(t, base, env.home) or ():
                         if f not in env.bases:
                             if len(env.bases) >= 32:
-                                raise _Bad()
-                            env.bases.append(f)
+                                env.overflow = True
+                            else:
+                                env.bases.append(f)
 
 
 def _command(c, subs, env, ctx, depth):
@@ -1029,7 +1038,9 @@ def _prog(p, args, cands, subs, env, ctx, depth, c, via):
     elif p in ("source", ".") and cands:
         _script(cands[0], cands[1:], env, ctx, depth, False)
     elif p == "eval":
-        _walk(" ".join(_expand(a[0], subs, env)[0] for a in args), env, ctx, depth + 1)
+        vals = [_expand(a[0], subs, env) for a in args]
+        for i in range(min(8, max((len(v) for v in vals), default=1))):
+            _walk(" ".join(v[min(i, len(v) - 1)] for v in vals), env, ctx, depth + 1)
     elif p == "trap":
         for a in [a for a in args if not a[0].startswith("-")][:1]:
             for t in _expand(a[0], subs, env):
@@ -1051,11 +1062,11 @@ def _piped(c, subs, env, ctx):
     """The words a command reads on its stdin: the command before a `|`, a here-doc or here-string, else the request's
     stdin."""
     out = [t for h in c["here"] for t in _cands(h, subs, env)] + [t for d in c["docs"] for t in d["body"].split()]
-    out += [t.strip("\"'") for f in _redirected(c, subs, env, ctx) for t in f[1].split()]
+    out += [t for f in _redirected(c, subs, env, ctx) for t in _xargs_words(f[1])]
     if c["prev"] is not None:
         out += [t for w in c["prev"]["words"][1:] for t in _cands(w, subs, env)]
     elif not c["here"] and not c["docs"] and ctx.stdin is not None:
-        out += [t.strip("\"'") for t in ctx.stdin[1].split()]
+        out += _xargs_words(ctx.stdin[1])
     return out
 
 
@@ -1063,6 +1074,14 @@ def _redirected(c, subs, env, ctx):
     """The (index, text) of every request file a `< file` redirect feeds the command."""
     hits = [_find(t, env, ctx) for op, w in c["redirs"] if op in ("<", "<>") for t in _cands(w, subs, env)]
     return list(dict.fromkeys(h for h in hits if h is not None))
+
+
+def _xargs_words(text):
+    """The operands xargs reads from text: its quotes removed, as shlex reads them (plain words on an open quote)."""
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return text.split()
 
 
 def _stdin_code(c, subs, env, ctx, depth, loose):
