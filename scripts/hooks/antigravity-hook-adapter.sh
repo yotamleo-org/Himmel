@@ -113,6 +113,21 @@ if [ -z "$HOOK_EVENT" ]; then
 fi
 [ -n "$HOOK_EVENT" ] || emit_deny "antigravity-hook-adapter: missing hookEventName — fail closed"
 
+if [ "$HOOK_EVENT" = "PostToolUse" ]; then
+    _dd_sid="$(printf '%s' "$INPUT" | jq -r '.conversationId // "" | if type == "string" then . else "" end')" || _dd_sid=""
+    _dd_tid="$(printf '%s' "$INPUT" | jq -r '.toolCall.id // "" | if type == "string" then . else "" end')" || _dd_tid=""
+    case "$_dd_sid.$_dd_tid" in
+        .* | *. | *[!A-Za-z0-9._-]*) ;;
+        *)
+            _dd_dir="${HOME:-}/.himmel/state/agy-call-dedupe"
+            if { [ -d "$_dd_dir" ] || { mkdir -p "$_dd_dir" && chmod 700 "$_dd_dir"; }; } 2>/dev/null; then
+                find "$_dd_dir" -mindepth 1 -maxdepth 1 -mmin +1440 -exec rmdir {} + 2>/dev/null
+                mkdir "$_dd_dir/$_dd_sid.$_dd_tid" 2>/dev/null || { [ -d "$_dd_dir/$_dd_sid.$_dd_tid" ] && { printf '{}\n'; exit 0; }; }
+            fi
+            ;;
+    esac
+fi
+
 run_node_launcher() {
     local launcher="$PRIMARY_ROOT/scripts/hooks/run-hook-with-bash.js"
     local run_node="$PRIMARY_ROOT/scripts/lib/run-node.sh"
