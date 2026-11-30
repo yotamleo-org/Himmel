@@ -27,7 +27,7 @@
 # free, no live claude session carries it as WORKER_SESSION_DOC, and the doc is gone or ends WRAPPED or HALTED and has
 # not changed for 1 h. A doc whose newest marker is anything else (or none) is also proven gone when it has not changed for
 # FLEET_RETIRE_STALE_DAYS days (default 3) and no open PR in the bucket's registered repo has a head branch naming its ticket key (the dry run prints that
-# evidence per row; FLEET_RETIRE_OPEN_PRS holds the head branches, one per line, for a test; unreadable PRs keep the row). Every other row is kept, with why. It prints one line per row, <verdict>\t<manifest>\t<label>\t<doc>\t<proof
+# evidence per row; unreadable PRs keep the row). Every other row is kept, with why. It prints one line per row, <verdict>\t<manifest>\t<label>\t<doc>\t<proof
 # or why>: a dry run by default (would-retire | keep, nothing written); --apply takes each manifest's lock, re-reads each
 # candidate's proof under it and rewrites (retired | keep). A summary goes to stderr; rc 1 when a manifest is skipped.
 #
@@ -447,7 +447,6 @@ retire_prs_load() {
     local out n top here
     [ ! -e "$RETIRE_WORK/prs" ] || return 0
     if [ -z "$RETIRE_REPO" ]; then out='!repo-unknown'
-    elif [ -n "${FLEET_RETIRE_OPEN_PRS+x}" ]; then out=$FLEET_RETIRE_OPEN_PRS
     else
         top=$(. "$HERE/../../lib/git-clean.sh" && git_env_scrub && git -C "$RETIRE_REPO" rev-parse --show-toplevel) || top=""
         here=$(cd -P -- "$RETIRE_REPO" && pwd -P) || here=""
