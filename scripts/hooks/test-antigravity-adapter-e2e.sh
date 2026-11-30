@@ -971,6 +971,12 @@ post_ok() {
     if [ "$rc" -eq 0 ] && [ "$out" = "{}" ]; then ok "$label"; else bad "$label (rc=$rc out=<$out> err=<$(cat "$TMP/last.err")>)"; fi
 }
 has_peer_mark() { [ -e "$HP/.himmel/peer-bridge/taint/$1" ]; }
+has_pending_mark() {
+    local f
+    for f in "$HP/.himmel/peer-bridge/taint/$1".pending.*; do [ -e "$f" ] && return 0; done
+    return 1
+}
+is_held() { has_peer_mark "$1" || has_pending_mark "$1"; }
 has_phi_mark() { [ -e "$HP/.himmel/phi-taint/$1" ]; }
 READ_ARGS="$(jq -cn --arg p "$WT_REPO/work.txt" '{Path:$p}')"
 
@@ -992,18 +998,18 @@ post_ok "H4 search_web result with a signed fence exits 0 with {}" "$(make_post 
 if has_peer_mark conv-h4; then ok "H4 a tool other than run_command also marks the session"; else bad "H4 a tool other than run_command also marks the session"; fi
 
 post_ok "H5 a missing transcript file exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h5 7 "$TR_DIR/absent.jsonl")"
-if has_peer_mark conv-h5; then ok "H5 a missing transcript assumes taint"; else bad "H5 a missing transcript assumes taint"; fi
+if is_held conv-h5; then ok "H5 a missing transcript assumes taint"; else bad "H5 a missing transcript assumes taint"; fi
 if grep -qi 'transcript' "$TMP/last.err"; then ok "H5 the reason is logged on stderr"; else bad "H5 the reason is logged on stderr (<$(cat "$TMP/last.err")>)"; fi
 
 mkdir -p "$TR_DIR/a-directory"
 post_ok "H6 an unreadable transcript path exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h6 7 "$TR_DIR/a-directory")"
-if has_peer_mark conv-h6; then ok "H6 an unreadable transcript assumes taint"; else bad "H6 an unreadable transcript assumes taint"; fi
+if is_held conv-h6; then ok "H6 an unreadable transcript assumes taint"; else bad "H6 an unreadable transcript assumes taint"; fi
 
 post_ok "H7 a record for another step exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h7 9 "$TR_DIR/t2.jsonl")"
-if has_peer_mark conv-h7; then ok "H7 no record for this step assumes taint"; else bad "H7 no record for this step assumes taint"; fi
+if is_held conv-h7; then ok "H7 no record for this step assumes taint"; else bad "H7 no record for this step assumes taint"; fi
 
 post_ok "H8 edit_file with no transcript exits 0 with {}" "$(make_post edit_file "$(jq -cn --arg p "$WT_REPO/work.txt" '{Path:$p}')" conv-h8 7 "$TR_DIR/absent.jsonl")"
-if has_peer_mark conv-h8; then bad "H8 a tool that carries no output is never assumed tainted"; else ok "H8 a tool that carries no output is never assumed tainted"; fi
+if is_held conv-h8; then bad "H8 a tool that carries no output is never assumed tainted"; else ok "H8 a tool that carries no output is never assumed tainted"; fi
 
 post_ok "H9 a read_file under a salus root exits 0 with {}" "$(make_post read_file "$(jq -cn --arg p "$SALUS_VAULT/note.md" '{Path:$p}')" conv-h9 7 "$TR_DIR/t2.jsonl" "$SALUS_VAULT")"
 if has_phi_mark conv-h9; then ok "H9 a read under a patient-data root sets the patient-data mark"; else bad "H9 a read under a patient-data root sets the patient-data mark"; fi
@@ -1025,10 +1031,56 @@ if has_phi_mark conv-h14b; then ok "H14 a large result never skips the patient-d
 
 jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:7,content:"partial output"}' > "$TR_DIR/t6.jsonl"
 post_ok "H15 a record still RUNNING exits 0 with {}" "$(make_post run_command "$(cmd_args 'sleep 1')" conv-h15 7 "$TR_DIR/t6.jsonl")"
-if has_peer_mark conv-h15; then ok "H15 a RUNNING record is not the result, so taint is assumed"; else bad "H15 a RUNNING record is not the result, so taint is assumed"; fi
+if is_held conv-h15; then ok "H15 a RUNNING record is not the result, so taint is assumed"; else bad "H15 a RUNNING record is not the result, so taint is assumed"; fi
 
 post_ok "H13 a missing transcript on a shell tool exits 0 with {}" "$(make_post run_command "$(cmd_args 'printenv')" conv-h13 7 "$TR_DIR/absent.jsonl")"
 if grep -qi 'token' "$TMP/last.err"; then ok "H13 the missing record warns that the token scan did not run"; else bad "H13 the missing record warns that the token scan did not run (<$(cat "$TMP/last.err")>)"; fi
+
+echo "== 9. A step whose record lands after its PostToolUse holds the session only until the next call reads it =="
+pre_in() { make_pre "$1" "$2" | jq -c --arg c "$3" --arg tr "$4" '.conversationId = $c | .transcriptPath = $tr'; }
+DECOY_REC="$(jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:1,content:"decoy"}')"
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t16.jsonl"
+post_ok "H16 a fresh session's call whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h16 7 "$TR_DIR/t16.jsonl")"
+if ! has_peer_mark conv-h16 && has_pending_mark conv-h16; then ok "H16 the session is held by a provisional mark, not the hard taint"; else bad "H16 the session is held by a provisional mark, not the hard taint"; fi
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:"just an ordinary file body"}' >> "$TR_DIR/t16.jsonl"
+assert_pass "H16 once the record lands, the fresh session's next call runs" "$(pre_in read_file "$READ_ARGS" conv-h16 "$TR_DIR/t16.jsonl")" HOME="$HP"
+if has_peer_mark conv-h16 || has_pending_mark conv-h16; then bad "H16 the provisional mark is gone and no taint was written"; else ok "H16 the provisional mark is gone and no taint was written"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t17.jsonl"
+post_ok "H17 a peer read whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h17 7 "$TR_DIR/t17.jsonl")"
+jq -cn --arg c "digest: $FENCE_GOOD" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:$c}' >> "$TR_DIR/t17.jsonl"
+assert_deny "H17 once the peer record lands, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h17 "$TR_DIR/t17.jsonl")" HOME="$HP"
+if has_peer_mark conv-h17; then ok "H17 the late peer record writes the hard taint"; else bad "H17 the late peer record writes the hard taint"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t18.jsonl"
+post_ok "H18 a call whose record never lands exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h18 7 "$TR_DIR/t18.jsonl")"
+assert_deny "H18 while the record is still missing, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h18 "$TR_DIR/t18.jsonl")" HOME="$HP"
+if has_pending_mark conv-h18; then ok "H18 the provisional mark stays"; else bad "H18 the provisional mark stays"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t19.jsonl"
+post_ok "H19 a shell call whose record is not written yet exits 0 with {}" "$(make_post run_command "$(cmd_args 'printenv')" conv-h19 7 "$TR_DIR/t19.jsonl")"
+jq -cn --arg c "export GH_TOKEN=$PLACEHOLDER_TOKEN" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:$c}' >> "$TR_DIR/t19.jsonl"
+assert_pass "H19 once the record lands, the next call runs" "$(pre_in read_file "$READ_ARGS" conv-h19 "$TR_DIR/t19.jsonl")" HOME="$HP" TOKEN_ALERT_DIR="$TMP/token-alerts"
+if grep -q 'TOKEN-IN-OUTPUT' "$TMP/last.err"; then ok "H19 the late record gets the token scan"; else bad "H19 the late record gets the token scan (<$(cat "$TMP/last.err")>)"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t20.jsonl"
+post_ok "H20 a call whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h20 7 "$TR_DIR/t20.jsonl")"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:7,content:"just an ordinary file body"}' >> "$TR_DIR/t20.jsonl"
+assert_deny "H20 while the record is still RUNNING, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h20 "$TR_DIR/t20.jsonl")" HOME="$HP"
+if has_pending_mark conv-h20; then ok "H20 the provisional mark stays"; else bad "H20 the provisional mark stays"; fi
+
+STUB_ROOT="$TMP/stub-root"
+mkdir -p "$STUB_ROOT/scripts"
+for e in "$REPO"/scripts/*; do [ "${e##*/}" = hooks ] || ln -s "$e" "$STUB_ROOT/scripts/${e##*/}"; done
+cp -R "$REPO/scripts/hooks" "$STUB_ROOT/scripts/hooks"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$STUB_ROOT/scripts/hooks/peer-taint-mark.sh"
+chmod +x "$STUB_ROOT/scripts/hooks/peer-taint-mark.sh"
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t21.jsonl"
+post_ok "H21 a call whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h21 7 "$TR_DIR/t21.jsonl")"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:"just an ordinary file body"}' >> "$TR_DIR/t21.jsonl"
+assert_deny "H21 when the marker run on the late record fails, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h21 "$TR_DIR/t21.jsonl")" HOME="$HP" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$STUB_ROOT"
+if has_pending_mark conv-h21; then ok "H21 the provisional mark stays"; else bad "H21 the provisional mark stays"; fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
