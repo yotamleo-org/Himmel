@@ -10,11 +10,14 @@ the earlier audit are in [`prompt-cache.md`](prompt-cache.md).
 ## Method
 
 - **Data.** Every session transcript under `~/.claude/projects` modified in the 72 hours
-  to 2026-11-30 15:31 (UTC+1): 3,263 files, 180,690 assistant turns (rows deduplicated by
-  message id), 178,650 with `cache_creation_input_tokens > 0`. Numbers are the
+  to 2026-11-30 15:31 (UTC+1): 3,263 files, 180,690 assistant turns parsed (rows
+  deduplicated by message id). Files are picked by modification time, then only turns
+  stamped inside the 72 hours are counted: 178,650 of them have
+  `cache_creation_input_tokens > 0`, and those are the turns in the table below. Numbers are the
   `usage` fields as written; nothing is estimated. Nothing was edited and no session was
   run: the scan read transcripts only, at low I/O priority.
-- **Classes** (same thresholds as `scripts/eval/cache-probe.sh`). A turn is a *rewrite*
+- **Classes** (the thresholds of `scripts/eval/cache-probe.sh`, plus a 20,000-token
+  floor on the previous read). A turn is a *rewrite*
   when its `cache_read` is under half the previous turn's, it created more than it read,
   and the previous read was at least 20,000, **and** it is not explained by a compaction
   (a `compact_boundary` row between the two turns, or the context shrank over 25 %) or by
@@ -25,6 +28,8 @@ the earlier audit are in [`prompt-cache.md`](prompt-cache.md).
   with a turn inside the window; it is **not** proof the session loaded the edited file.
 
 ## Fleet totals, 72 hours
+
+Turns in the window with `cache_creation_input_tokens > 0` (178,650):
 
 | Class | Turns | cache_creation tokens |
 |---|---|---|
@@ -61,8 +66,8 @@ What the rewrites have in common:
   removed the `qmd` server at 06:36:32; the next turn (06:36:54) read 7,341 and wrote
   698,941. Across the whole 72 hours, **23 of the 50 unexplained main-session rewrites
   had such a delta in the 240 s before them, 20 of them with removed tool names**; the
-  sampled base rate of a delta before an ordinary turn is 14.9 % (almost all of them
-  additions). The other 27 left no delta row, so the cause is open for them.
+  base rate of a delta before an ordinary turn is 14.9 % (a fixed-seed random sample of
+  20,000 `normal` turns of main sessions, almost all of the deltas additions). The other 27 left no delta row, so the cause is open for them.
 - **Not sufficient on its own.** Of 83 removal deltas whose next turn could be judged, 70
   were followed by a kept cache and 13 by a rewrite; a removal that drops a tool the
   session never loaded is invisible to the prefix.
@@ -70,12 +75,15 @@ What the rewrites have in common:
   linked since 11-25).
 - **The synced skills/plugins rounds line up but are not sufficient.** Clusters B and C
   begin 17 s and 26 s after the account sync wrote its manifest. The round written at
-  2026-11-30 15:32:58 had 15 live sessions and **0** rewrites.
+  2026-11-30 15:32:58 fell after the 15:31 cutoff: a separate scan of the last three
+  hours (to 15:36) found 15 live sessions and **0** rewrites after it, over a window of
+  only about three minutes.
 
 Conclusion for step 2: three real fleet-wide rewrite spikes in 72 hours, 19.9 M tokens
 in the clusters, **none matched to a `settings.json`, `CLAUDE.md` or memory edit**; the
-best-matched cause is a change of the MCP tool list (a `qmd` disconnect) landing on every
-live session at once. Cause is correlated, not yet reproduced.
+best-matched cause is a change of the tool list (in the one session read turn by turn, a
+`qmd` MCP disconnect) landing on many live sessions at once. Cause is correlated, not
+yet reproduced.
 
 ## Result 2: the table of edit kinds
 
@@ -85,21 +93,24 @@ session with a turn in the window (an upper bound on the sessions that loaded th
 
 | Edit kind | Edit observed | Live sessions after | Rewrites | Reading |
 |---|---|---|---|---|
-| memory file (not the index) | 11-28 01:14:21, one file | 41 | 0 | keeps |
-| memory file | 11-28 03:13:48, one file | 42 | 0 | keeps |
-| memory files | 11-28 06:00 to 06:31, 13 files | 65 | 0 | keeps |
-| memory files | 11-29 00:35 to 00:45, 151 files | 23 | 0 | keeps |
-| memory files | 11-29 01:25 to 01:35, about 650 files | 36 | 0 | keeps |
-| memory index `MEMORY.md` | 11-29 06:18:13 | 24 | 0 | keeps |
-| user `CLAUDE.md` | 11-28 04:29:49 | 58 | 0 | keeps |
-| user `settings.json` | 11-30 14:41:39 | 16 | 0 | keeps |
-| remote (managed) settings sync | 11-30 10:59:58 | 20 | 0 | keeps |
-| root `CLAUDE.md` in the primary checkout | pulls 11-30 06:54:34 and 10:50:56 | 3 and 2 (cwd = primary) | 0 | keeps, thin |
-| project `.claude/settings.json` in the primary | pulls after commits 11-29 21:48 and 11-30 01:36 | 2 and 2 (cwd = primary) | 0 | keeps, thin |
-| hook scripts | at least 60 primary pulls 11-30 03:58 to 15:24 | 166 across the day | 0 | keeps (indirect: hook text never enters the prompt) |
+| memory file (not the index) | 11-28 01:14:21, one file | 41 | 0 | no rewrite seen |
+| memory file | 11-28 03:13:48, one file | 42 | 0 | no rewrite seen |
+| memory files | 11-28 06:00 to 06:31, 13 files | 65 | 0 | no rewrite seen |
+| memory files | 11-29 00:35 to 00:45, 151 files | 23 | 0 | no rewrite seen |
+| memory files | 11-29 01:25 to 01:35, about 650 files | 36 | 0 | no rewrite seen |
+| memory index `MEMORY.md` | 11-29 06:18:13 | 24 | 0 | no rewrite seen |
+| user `CLAUDE.md` | 11-28 04:29:49 | 58 | 0 | no rewrite seen |
+| user `settings.json` | 11-30 14:41:39 | 16 | 0 | no rewrite seen |
+| remote (managed) settings sync | 11-30 10:59:58 | 20 | 0 | no rewrite seen |
+| root `CLAUDE.md` in the primary checkout | pulls 11-30 06:54:34 and 10:50:56 | 3 and 2 (cwd = primary) | 0 | no rewrite seen, thin |
+| project `.claude/settings.json` in the primary | pulls after commits 11-29 21:48 and 11-30 01:36 | 2 and 2 (cwd = primary) | 0 | no rewrite seen, thin |
+| hook scripts | at least 60 primary pulls 11-30 03:58 to 15:24 | 166 across the day | 0 | no rewrite seen (indirect: hook text never enters the prompt) |
 | nested `CLAUDE.md` | commit 11-29 20:21 (hooks folder) | no session shown to load it | n/a | **unmeasured** |
 | local settings (`settings.local.json`) | no edit seen | n/a | n/a | **unmeasured** |
-| MCP server drops tools mid-session (`qmd`) | clusters A, B, C | 7 to 34 per cluster | 59 turns | **breaks**, see Result 1 |
+| a tool-list change mid-session (for example an MCP server dropping its tools) | clusters A, B, C | 7 to 34 per cluster | 59 rewriting turns in the three clusters; a tool-list change precedes 23 of the 50 main-session ones | **breaks (associated, not reproduced)**, see Result 1 |
+
+"No rewrite seen" means no full-prefix rewrite: a partial invalidation that keeps at
+least half of the previous read is not flagged (see Limits).
 
 The memory rows are the strongest: about 820 file writes over five bursts with up to 65
 sessions live, and no rewrite in any window. The rows resting on 2 or 3 sessions say
@@ -122,7 +133,8 @@ Only one kind breaks the cache in these data. Proposals, in the order to try:
    only for roles that use them, so a server dropping does not move the block every
    session carries.
 
-Edits to settings, `CLAUDE.md` and memory need no cache-safe form on this evidence.
+For the edit kinds with a row above, no rewrite was seen, so no cache-safe form is
+proposed yet; nested `CLAUDE.md` and local settings stay open until the VM slice.
 
 ## What the VM slice must confirm
 
@@ -139,6 +151,9 @@ invalidation --event` is the reader.
 - Transcripts hold the sessions that happened to be live; edit times are not controlled
   and the load of an edited file by a given session is not shown.
 - Clusters are matched to a tool-list change in 23 of 50 rewrites; 27 are unattributed.
+- The detector flags full-prefix rewrites only (a read under half the previous turn's); a
+  partial invalidation that retains more than half of the read, even with a large new
+  write, reads as kept, as in `prompt-cache.md` Limits.
 - The scan covers 72 hours; account-sync rounds before that left no timestamp (a folder
   keeps only its last write).
 - Subagent transcripts are counted; their short names can collide in the session count.
