@@ -652,7 +652,8 @@ fixture
 RACE_SIDE="$SIDE_P" WM_GIT="$RACE/shim/git" WM_PRIMARY="$RACE/p" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "30: a wrap whose pull step overlaps another fetch: rc 0" "$rc" 0
 check "30: the primary holds origin's tip" "$(git -C "$RACE/p" rev-parse HEAD)" "$RACE_TIP"
-check "30: the shim wrote the side commit as a second for-merge line after the script's own fetch" "$(grep -c -F "$(printf '%s\t\tbranch feat of other' "$SIDE_P")" "$RACE/p/.git/FETCH_HEAD")" 1
+check "30: FETCH_HEAD holds the script's own record then the side record" "$(wc -l < "$RACE/p/.git/FETCH_HEAD" | tr -d ' ')" 2
+check "30: the last FETCH_HEAD line is exactly the side record" "$(tail -n 1 "$RACE/p/.git/FETCH_HEAD")" "$(printf '%s\t\tbranch feat of other' "$SIDE_P")"
 contains "30: the bullet is logged" "$(tail -n 1 "$CHIEF")" "MERGED #777"
 git -C "$RACE/p2" -c user.name=t -c user.email=t@t commit -q --allow-empty -m local-only
 printf 'c\n' > "$RACE/s/f"; git -C "$RACE/s" commit -q -a -m c; git -C "$RACE/s" push -q origin main 2>/dev/null
