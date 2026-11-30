@@ -4,7 +4,7 @@
 export const PAGES = [
   { id: "shift", label: "Shift" },
   { id: "report", label: "Morning report" },
-  { id: "fleet", label: "Fleet" },
+  { id: "fleet", label: "Chief board" },
   { id: "health", label: "Health" },
   { id: "toolhealth", label: "Tool health" },
   { id: "config", label: "Configure" },

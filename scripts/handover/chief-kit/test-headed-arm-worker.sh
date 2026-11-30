@@ -91,7 +91,7 @@
 # Platform guard: POSIX bash 3.2+, same as headed-arm.sh
 # itself (konsole is Linux/KDE-only).
 set -uo pipefail
-unset WORKER_SESSION_REMOTE_CONTROL
+unset WORKER_SESSION_REMOTE_CONTROL WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=tests/testlib-headed-arm-worker.sh
@@ -106,8 +106,11 @@ fleet_manifest="$tmp/fleet-fixture/fleet.json"
 fx_brief '# fleet fixture' > "$fleet_doc"
 # FLEET_TEST_LIB names the tree's lib: the stub target runs the real usage-preflight.sh, a chokepoint, with the markers this
 # launcher exports and this suite's seams, which the guard refuses on a primary checkout.
+fleet_empty_census="$tmp/fleet-fixture/empty-census"
+printf '%s\n' '#!/bin/bash' 'exit 0' > "$fleet_empty_census"
+chmod 755 "$fleet_empty_census"
 fleet_launch() {
-  FLEET_TEST_MANIFEST="$fleet_manifest" FLEET_TEST_LIB="$LAUNCH_TREE/scripts/lib" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$tmp/no-native-cache" HEADED_ARM_WORKER_TARGET="$fleet_target" \
+  FLEET_PS_CMD="$fleet_empty_census" FLEET_TEST_MANIFEST="$fleet_manifest" FLEET_TEST_LIB="$LAUNCH_TREE/scripts/lib" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$tmp/no-native-cache" HEADED_ARM_WORKER_TARGET="$fleet_target" \
     HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" bash "$SCRIPT" \
     --no-profile --fleet "$fleet_manifest" "$@" \
     PROJ-3748-N7-fleet "$fleet_doc" "$tmp/fleet-signal" "$PAST" "$tmp/fleet-log" claude-sonnet-5-5
@@ -194,6 +197,10 @@ if command -v flock >/dev/null 2>&1; then
   fx_brief '# fleet fixture' > "$fleet_doc"
 else
   echo "SKIP - fleet: A/B arm rows (fleet-manifest.sh needs util-linux flock, absent here)"
+fi
+if [ "${1:-}" = --fleet-rows-only ]; then
+  [ "$fails" -eq 0 ] && { echo "PASS - fleet rows"; exit 0; }
+  echo "FAIL - fleet rows ($fails failure(s))"; exit 1
 fi
 
 # The launch preflight reads CADENCE_USAGE_* first, so an inherited new-name
@@ -3345,6 +3352,16 @@ rc=0; out="$(mt_dry "$mt_plain_doc")" || rc=$?
 check "54d a plain worker-impl brief: exit 0" "$rc" "0"
 not_contains "54d ... prints no maintainer line" "$out" "maintainer: action="
 
+if command -v flock >/dev/null 2>&1; then
+  live_census="$tmp/live-worker-census"
+  printf '%s\n' '#!/bin/bash' > "$live_census"
+  for n in 1 2 3 4 5 6; do printf 'echo "%s claude -n HIMMEL-sim-N%s --autocompact 200000"\n' "$((4194290 + n))" "$n" >> "$live_census"; done
+  chmod 755 "$live_census"
+  rc=0; out="$(WORKER_SESSION_REMOTE_CONTROL=HIMMEL-sim-N1 WORKER_SESSION_DOC="$tmp/live-worker-doc.md" \
+    WORKER_SESSION_ATTEMPT_ID=20261130T000000Z-1-1 HIMMEL_CONSOLE_LEG=1 FLEET_PS_CMD="$live_census" bash "$HERE/test-headed-arm-worker.sh" --fleet-rows-only 2>&1)" || rc=$?
+  check 'live worker: the fleet rows pass under a simulated worker session environment' 0 "$rc"
+  not_contains 'live worker: no fleet row fails under a simulated worker session environment' "$out" 'FAIL - fleet'
+fi
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-headed-arm-worker.sh"

@@ -9,7 +9,6 @@ acts	whole	change	0	key	absent
 holds	names	enter	0	key	absent
 hreg	whole-retain-unknown	change	0	key	absent
 workerset	whole!	change	0	key	required
-board	class:!ok!	enter	10	key	ok;one-stale-reminder
 tracker	class:!ok	enter	30	key	ok;one-stale-reminder
 vault	class:STALL,PUSH-LAG	enter	0	key	other-class
 cloud	class:STALL	enter	0	key	other-class

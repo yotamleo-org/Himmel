@@ -3596,7 +3596,6 @@
         "tick-usage": "the status check refused a flag the arm line carries: the chief fixes the arm line and re-arms, operational",
         "budget-recovered": "the usage verdict came back to PROCEED and live workers on the manifest were nudged: the chief confirms they resumed, operational",
         "tracker-stale": "tracker housekeeping: operational",
-        "board-stale": "board housekeeping: operational, immediate in zero-batching mode",
         "housekeeping": "due digest of buffered board, status-sweep and informational marker changes: operational",
         "predecessor-open": "succession housekeeping: operational",
         "succession partial": "succession progress report: operational",
