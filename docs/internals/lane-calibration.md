@@ -184,6 +184,16 @@ can inherit into the child.
 | Opus 5.5 | multi-step reasoning; default parent | medium default (≈ Opus 5 `high`); `low` for scoped impl; `high` for heavy parenting; `xhigh`/`max` only where a gain was measured — see [Effort calibration](#effort-calibration) |
 | Fable 5.2 | judgment, taste — hardest calls; escalation target; major refactors, migrations, architecture, long unattended runs | scale to the item (operator 2026-07-08, un-capped): medium default; high for substantial judgment work — not just the hardest; xhigh for the hardest. Anthropic starts Fable 5.2 at `high`; the lane stays `medium` until our own re-sweep — see [Fable 5.2](#fable-52) |
 
+#### No Opus high by default (operator decision 1777)
+
+No worker, judge or helper runs on Opus at `high` or above unless the launch names an exception.
+
+- **Workers.** An implementation worker with no `model` key is Sonnet 5.5; with no `effort` key it runs at its lane's `medium`. A worker on an Opus or Fable model needs a `tier` (it names the model) and, at `high` or `xhigh`, an `effort_reason` (it names the effort): `gen-briefs.py` refuses the worker otherwise and writes the reason as the brief's `> **Effort exception:**` line.
+- **Judges.** A first judge, or a declared `none` delta, of a PR that touches no trust path and no `hooks/` file runs at `medium`. A judge of a trust-path or hooks PR, and a trust delta, keep the `judge-ro` frontmatter effort (`high`). A finding delta is Sonnet.
+- **Subagents.** `guard-agent-model.sh` denies an Opus dispatch of an untyped, `general-purpose` or `claude` helper, and of the named helpers (`brief-drafter`, `ticket-auditor`, `page-reviewer`, `comment-sicko`, `edit-runner`, `haiku-worker`), unless the prompt has a `TIER:` or `ESCALATION:` line. It also denies any non-judge Opus dispatch at `high`, `xhigh` or `max` without an `EFFORT:` or `ESCALATION:` line. An unnamed helper is Sonnet at `medium`; mechanical, leaf and review-fix work is Haiku at `medium`.
+- **Kept at their current tier.** `judge` and `judge-ro` (Opus, `high`: the trust-path and hooks judge tier) and the release manager (Opus). The closure critic stays Sonnet at `high` (decision 1606).
+- **Not yet done.** Defaulting a `bulk: mechanical` worker to Haiku, and the full model, effort and lane router.
+
 Beyond the Claude tiers the fleet includes machine-specific impl/critic/bulk
 lanes (paid/optional — they exist only where the operator configured them). See
 [Non-Claude lane calibration](#non-claude-lane-calibration) below.

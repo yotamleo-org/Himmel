@@ -59,7 +59,7 @@ finding delta is a Sonnet judge: the brief names claude-sonnet-5-5 and carries t
 head, takes no tier (the Tier gate is for opus and fable), and refuses a model other than Sonnet.
 The last stdout field is `model=<id>`.
 
-Effort: with --dispatch-json, an Opus first judge (no delta_class) of a PR whose whole diff from its
+Effort: with --dispatch-json, an Opus first judge (no delta_class, or a declared none) of a PR whose whole diff from its
 merge base with origin/main touches no path of origin/main's scripts/ci/ci-trust-paths.txt (the
 grep -E match delta-class.sh uses) and no file under a hooks/ directory runs at effort medium: the Agent object carries "effort":
 "medium" and the write-verdict.sh line names it. Every other judge keeps the judge-ro frontmatter
@@ -645,7 +645,7 @@ def main():
         spec['_brief_nonce'] = secrets.token_hex(8)
         spec['_completion'] = completion_of(spec)
         spec['_effort'] = judge_effort()
-        if alias == 'opus' and spec.get('delta_class') is None and spec.get('pr') and not pr_touches_trust(spec['head']):
+        if alias == 'opus' and spec.get('delta_class') in (None, 'none') and spec.get('pr') and not pr_touches_trust(spec['head']):
             spec['_effort'] = 'medium'
         desc = 'Judge %s on %s' % (spec['qid'], spec['ticket'])
         call = {'description': desc, 'subagent_type': 'judge-ro', 'model': alias,

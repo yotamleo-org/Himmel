@@ -40,7 +40,9 @@ with a sonnetAutocompact ceiling gives a native claude-sonnet-5 launch 850000, s
 there (worker-docs)),
 model (default claude-sonnet-5-5; a non-native lane with no model key takes its LANE_MODELS default and
 the launcher passes no model argument, so headed-arm-worker.sh's lane default applies; an opus or fable model is
-refused on a non-native lane), effort (low|medium|high|xhigh: the launcher exports WORKER_SESSION_EFFORT),
+refused on a non-native lane), effort (low|medium|high|xhigh: the launcher exports WORKER_SESSION_EFFORT; an opus or
+fable model at high or xhigh also needs effort_reason, a non-blank one-line reason: the brief gets `> **Effort exception:** <effort> — <reason>`
+and nothing is written without it, so no worker runs Opus high by default),
 tier ({category, reason}; REQUIRED when model is an
 opus or fable model, because headed-arm-worker.sh refuses such a launch without a
 `> **Tier:** <opus|fable> — <category>: <reason>` line; category is one of
@@ -247,6 +249,7 @@ LANE_MODELS = {'claudex': 'gpt-6.1-sol'}
 # Lanes whose workers can read the handover root (see check_lane_reads).
 READS_HANDOVER_ROOT = ('native', 'claudex')
 EFFORTS = ('low', 'medium', 'high', 'xhigh')
+HIGH_EFFORTS = ('high', 'xhigh')
 COMPLETES_RE = re.compile(r'completes-ticket:\s*(yes|no)\b', re.I)
 COMPLETES_ANY_RE = re.compile(r'completes-ticket:\s*([^\s,.;)]*)', re.I)
 DESC_COMPLETES_RE = re.compile(r'completes[- ]ticket:\s*(\w*)', re.I)
@@ -448,6 +451,14 @@ def refuse_git_bucket(bucket, hroot):
         die('--bucket %s is inside a git checkout (%s) outside the handover root; pass a bucket under %s' % (bucket, r.stdout.strip(), root))
 
 
+def check_effort_reason(worker, who, gate):
+    reason = worker.get('effort_reason')
+    if reason is not None and (not isinstance(reason, str) or not reason.strip() or GRANT_FIELD_BAD_CHAR_RE.search(reason)):
+        die('%s: effort_reason must be a non-blank one-line reason with no backtick or control character' % who)
+    if gate and worker.get('effort') in HIGH_EFFORTS and reason is None:
+        die('%s: an %s model at effort %s needs an effort_reason (the exception line for an Opus high launch; no default runs there, so name why medium is not enough)' % (who, gate, worker['effort']))
+
+
 def validate_rm(worker, i):
     label = worker.get('label', '?')
     missing = [k for k in RM_REQUIRED if not worker.get(k)]
@@ -482,6 +493,7 @@ def validate_rm(worker, i):
         die('rm worker %s: model %r must be an opus model (the release manager runs at opus; the brief carries an opus Tier line)' % (label, worker['model']))
     if worker.get('effort') not in (None,) + EFFORTS:
         die('rm worker %s: effort %r must be one of %s' % (label, worker.get('effort'), '|'.join(EFFORTS)))
+    check_effort_reason(worker, 'rm worker %s' % label, 'opus')
 
 
 PROOF_CHECKER = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'marketplace', 'plugins', 'himmel-ops', 'scripts', 'ticket-standard-check.sh')
@@ -650,6 +662,7 @@ def validate(worker, i, repo):
             die('worker %s: live_test %r must be "jira" or {"none": "<non-blank one-line reason>"}' % (worker['label'], lt))
     tier = worker.get('tier')
     gate = tier_gate(worker.get('model') or DEFAULT_MODEL)
+    check_effort_reason(worker, 'worker %s' % worker['label'], gate)
     if tier is None:
         if gate:
             die('worker %s: model %s needs a tier {category, reason}; headed-arm-worker.sh refuses an %s launch without a Tier line' % (worker['label'], worker.get('model'), gate))
@@ -2535,7 +2548,9 @@ template_version: 3
            minervaline=('\n' + MINERVA_FILES_LINE.format(rounds=minerva_siblings.ROUNDS)) if l.get('design_writes') else '',
            overlaps=overlaps_line(l, ctx), others=others, also=also,
            tierline=('\n> **Tier:** %s — %s: %s\n' % (tier_gate(l['model']), l['tier']['category'], l['tier']['reason'].strip())
-                     if l.get('tier') and tier_gate(l['model']) else ''),
+                     if l.get('tier') and tier_gate(l['model']) else '') +
+                     (('\n> **Effort exception:** %s — %s\n' % (l['effort'], l['effort_reason'].strip()))
+                      if tier_gate(l['model']) and l.get('effort') in HIGH_EFFORTS and l.get('effort_reason') else ''),
            legline=('\n> **Leg kind:** %s\n' % l['leg_kind']) if l.get('leg_kind') else '',
            liveline=('\n%s\n' % l['live_line']) if l.get('live_line') else '',
            shipct=ship_completes(l, l.get('lane', 'native'))[0], shipmerge=ship_completes(l, l.get('lane', 'native'))[1],

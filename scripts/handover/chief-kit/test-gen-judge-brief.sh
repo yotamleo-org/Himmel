@@ -500,6 +500,7 @@ if [ "$dj_rc" = 1 ] && grep -q 'delta_class finding refused' "$WORK/dj.err"; the
 dspec r6 106 "$NDOC" none 1;   drun r6
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "opus" ] && pass "delta: a declared none over a none delta dispatches opus" || fail "declared none rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
 lacks "delta: a declared none delta carries no DELTA-JUDGE line" "$(jf prompt)" "DELTA-JUDGE:"
+[ "$(jf effort)" = "medium" ] && has "effort: a declared none delta of a PR touching no trust path runs at medium" "$(jf prompt)" "--effort medium" || fail "effort declared none docs-only effort=$(jf effort)"
 dspec r7 107 "$NSRC" none 1;   drun r7
 if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'delta_class none refused' "$WORK/dj.err"; then pass "delta: a declared none over a finding delta is refused"; else fail "declared none vs finding rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
 dspec r8 108 "$NDOC" - 1;      drun r8

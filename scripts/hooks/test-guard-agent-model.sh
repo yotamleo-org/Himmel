@@ -80,7 +80,8 @@ else
 fi
 
 echo "== other tiers / no model -> allow, zero output =="
-check "model opus on a named helper -> allow (warn only)" allow "$(agent ticket-auditor opus 'x')"
+check "model opus on a named Sonnet helper, no TIER line -> deny" block "$(agent ticket-auditor opus 'x')"
+check "model opus on Explore, no TIER line -> allow (warn only)" allow "$(agent Explore opus 'x')"
 check "model sonnet -> allow" allow "$(agent general-purpose sonnet 'x')"
 check "model haiku -> allow" allow "$(agent general-purpose haiku 'x')"
 check "no model -> allow" allow "$(agent general-purpose '' 'x')"
@@ -120,10 +121,11 @@ esac
 silent "general-purpose + sonnet -> no output" "$(agent general-purpose sonnet 'x')"
 silent "general-purpose + haiku -> no output" "$(agent general-purpose haiku 'x')"
 warn "Explore + opus -> warn (any non-judge agent type)" "$(agent Explore opus 'x')"
-warn "brief-drafter + opus -> warn" "$(agent brief-drafter opus 'x')"
-warn "ticket-auditor + opus -> warn" "$(agent ticket-auditor opus 'x')"
-warn "page-reviewer + claude-opus-5-5 -> warn" "$(agent page-reviewer claude-opus-5-5 'x')"
-warn "edit-runner + opus -> warn" "$(agent edit-runner opus 'x')"
+for h in brief-drafter ticket-auditor page-reviewer comment-sicko edit-runner haiku-worker; do
+    check "$h + opus, no TIER line -> deny" block "$(agent $h opus 'x')"
+    check "$h + claude-opus-5-5, placeholder TIER -> deny" block "$(agent $h claude-opus-5-5 $'x\nTIER: n/a')"
+    check "$h + opus + TIER reason -> allow" allow "$(agent $h opus "$TIERMARK")"
+done
 silent "brief-drafter + opus + TIER reason -> no output" "$(agent brief-drafter opus "$TIERMARK")"
 silent "brief-drafter + sonnet -> no output" "$(agent brief-drafter sonnet 'x')"
 silent "judge + opus + JUDGE-BRIEF -> no output (its own tier)" "$(agent judge opus "$JBX")"
@@ -162,10 +164,24 @@ silent "judge + effort high (its own frontmatter effort) -> no output" "$(agent_
 silent "judge-ro + opus + effort high (its own frontmatter effort) -> no output" "$(agent_e judge-ro opus high "$JBX")"
 ewarn "effort high + placeholder EFFORT reason -> warn" "$(agent_e general-purpose sonnet high $'x\nEFFORT: n/a')"
 ewarn "effort high + TIER line only (not an EFFORT line) -> warn" "$(agent_e general-purpose sonnet high "$TIERMARK")"
-ewarn "opus brief-drafter + effort high, no lines -> both warnings" "$(agent_e brief-drafter opus high 'x')" "TIER: <reason>"
-warn "opus brief-drafter + effort high + EFFORT reason -> TIER warn still fires" "$(agent_e brief-drafter opus high "$EFFMARK")"
+check "opus brief-drafter + effort high, no lines -> deny" block "$(agent_e brief-drafter opus high 'x')"
+check "opus brief-drafter + effort high + EFFORT reason, no TIER -> deny" block "$(agent_e brief-drafter opus high "$EFFMARK")"
 check "opus general-purpose + effort high, no TIER line -> deny" block "$(agent_e general-purpose opus high 'x')"
-check "opus ticket-auditor + effort high + EFFORT reason, no TIER line -> still warn only" allow "$(agent_e ticket-auditor opus high "$EFFMARK")"
+check "opus ticket-auditor + effort high + EFFORT reason, no TIER line -> deny" block "$(agent_e ticket-auditor opus high "$EFFMARK")"
+TIEREFF=$'do the audit\nTIER: one verdict-grade call, needs Opus\nEFFORT: cross-file trust-path verdict'
+check "opus Explore + TIER + effort high, no EFFORT line -> deny" block "$(agent_e Explore opus high "$TIERMARK")"
+check "opus general-purpose + TIER + effort xhigh, no EFFORT line -> deny" block "$(agent_e general-purpose opus xhigh "$TIERMARK")"
+check "opus general-purpose + TIER + effort max, no EFFORT line -> deny" block "$(agent_e general-purpose claude-opus-5-5 max "$TIERMARK")"
+check "opus Explore + TIER + effort high + placeholder EFFORT -> deny" block "$(agent_e Explore opus high $'x\nTIER: one verdict-grade call\nEFFORT: n/a')"
+check "opus Explore + TIER + effort high + EFFORT reason -> allow" allow "$(agent_e Explore opus high "$TIEREFF")"
+check "opus Explore + TIER + effort medium -> allow" allow "$(agent_e Explore opus medium "$TIERMARK")"
+check "opus Explore + effort high + ESCALATION reason -> allow" allow "$(agent_e Explore opus high "$MARK")"
+check "sonnet Explore + effort high, no EFFORT line -> allow (warn only)" allow "$(agent_e Explore sonnet high 'x')"
+dh="$(agent_e Explore opus high "$TIERMARK" | bash "$HOOK" 2>/dev/null | jq -r '.hookSpecificOutput.permissionDecisionReason // empty' 2>/dev/null)"
+case "$dh" in
+    *"medium"*"EFFORT: <reason>"*) ok "opus-high deny names the EFFORT line and medium" ;;
+    *) bad "opus-high deny does not name the EFFORT line and medium - got: $dh" ;;
+esac
 silent "effort high + EFFORT reason -> no output" "$(agent_e general-purpose sonnet high "$EFFMARK")"
 silent "effort medium -> no output" "$(agent_e general-purpose sonnet medium 'x')"
 silent "effort low -> no output" "$(agent_e general-purpose haiku low 'x')"
