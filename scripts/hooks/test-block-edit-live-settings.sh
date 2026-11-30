@@ -4831,6 +4831,8 @@ assert_rc "11953b-35d a regular jira CLI file in a linked worktree of the checko
     "$(bash_rc_of "$PRIMARY" "node $SANDBOX/wt5/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
 assert_rc "11953b-35e a chief-kit script spelled with a leading ./ allows the same text" 0 \
     "$(bash_rc_of "$PRIMARY" "./$T11953B_REC --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-35f regression for the .// strip: a script word spelled with a doubled slash is not vouched as the absolute path left after the strip and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" ".//$T11953B_REC --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
 assert_rc "11953b-22 control: a bash -c body that names the script keeps its text judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "bash -c \"$T11953B_REC --line 'x .claude/settings.json'\"" HOME="$FAKEHOME")"
 
