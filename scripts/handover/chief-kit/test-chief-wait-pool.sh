@@ -433,6 +433,34 @@ sed 's/ capacity=[^ ]*/ capacity=UNDERFILLED:7/' "$STUB/tick.line" > "$STUB/tick
 arm "$I" "$WORK/rpok2.out" 6
 check "(rp-ok) a new streak after capacity=ok wakes at once (rc 0)" "0" "$rc"
 
+printf 'LOCAL\tHIMMEL-9101\tMedium\tv1\tfirst\tfiles=a.sh\nLOCAL\tHIMMEL-9102\tMedium\tv1\tsecond\tfiles=b.sh\n' > "$STUB/pool.rows"
+I="$(new_inbox dedup)"
+arm "$I" "$WORK/dd1.out" 6
+check "(11942) the first wake prints the candidate rows" "0:2" "$rc:$(grep -c "^LOCAL.$KP-910[12]" "$WORK/dd1.out")"
+sed 's/ capacity=[^ ]*/ capacity=ok/' "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"
+arm "$I" "$WORK/dd2.out" 3
+sed 's/ capacity=[^ ]*/ capacity=UNDERFILLED:7/' "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"
+arm "$I" "$WORK/dd3.out" 6
+check "(11942) a later wake with the same candidates prints no row" "0:0" "$rc:$(grep -c '^LOCAL' "$WORK/dd3.out")"
+check "(11942) and one line pointing at the full block" "1" "$(grep -cF "# dispatch candidates unchanged since the last wake that showed them, see $I.wait.pool-block" "$WORK/dd3.out")"
+printf 'LOCAL\tHIMMEL-9101\tMedium\tv1\tfirst\tfiles=a.sh\nLOCAL\tHIMMEL-9103\tMedium\tv1\tthird\tfiles=c.sh\n' > "$STUB/pool.rows"
+arm "$I" "$WORK/dd4.out" 6
+check "(11942) a changed candidate set prints the block again" "0:2" "$rc:$(grep -c "^LOCAL.$KP-910[13]" "$WORK/dd4.out")"
+: > "$STUB/pool.rows"
+for n in $(seq 100 299); do printf 'LOCAL\tHIMMEL-9%s\tMedium\tv1\trow %s\tfiles=r%s.sh\n' "$n" "$n" "$n" >> "$STUB/pool.rows"; done
+I="$(new_inbox ddcap)"
+CHIEF_WAIT_WAKE_CAP=2048 arm "$I" "$WORK/ddcap.out" 8
+carried="$(sed '1,2d' "$WORK/ddcap.out" | wc -c)"
+check "(11942) an over-cap block stays under the wake cap" "0:yes" "$rc:$([ "$carried" -le 2048 ] && echo yes)"
+check "(11942) and ends on a pointer line naming the cap and the full block" "1" "$(grep -c "^# dispatch candidates: [0-9]* more lines over the 2048-byte wake cap, see $I.wait.pool-block\$" "$WORK/ddcap.out")"
+check "(11942) the full block keeps every row" "200" "$(grep -c '^LOCAL' "$I.wait.pool-block" 2>/dev/null)"
+I="$(new_inbox ddwf)"
+mkdir -p "$I.wait.pool-block"
+CHIEF_WAIT_WAKE_CAP=2048 arm "$I" "$WORK/ddwf.out" 8
+carried="$(sed '1,2d' "$WORK/ddwf.out" | wc -c)"
+check "(11942) an unwritable block file still leaves the wake under the cap" "0:yes" "$rc:$([ "$carried" -le 2048 ] && echo yes)"
+rm -f "$STUB/pool.rows"
+
 # Replay 10-25: 52 To Do, 34 dropped (15 collision, 10 BLOCKED, 3 residual,
 # 2 blocker, 2 label, 1 platform, 1 type), plus four in-flight tickets.
 # A drop reason alone must not silence a ticket that needs the chief's decision.

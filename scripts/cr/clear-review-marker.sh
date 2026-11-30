@@ -875,15 +875,16 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
       // RESOLVE (to a commit, unambiguously) and to the SAME commit.
       // The verdict is compared lowercase, so a raw row spelled
       // Agreed or Fixed still needs its record.
-      // Skipped: a row whose artifact is exactly spec or plan AND whose head is
-      // not a commit hex. Such a finding (written by the design skill, head = a
-      // spec id) edits a document outside the tree, has no code class to sweep, and its
-      // head can never match SWEEP_RE. Every other row is collected, so a row with
-      // no artifact, a misspelled one, or a spec row at a real commit still needs
-      // its record (fail closed).
+      // Skipped: (1) a row whose artifact is exactly spec or plan AND whose head is
+      // not a commit hex (design-skill finding, head = a spec id: no code class to
+      // sweep, head can never match SWEEP_RE); (2) the cr-disposition.sh drift row
+      // (id cr-drift-<12 hex> AND file exactly "(review body)": it names no file).
+      // Every other row is collected, so a row with no artifact, a misspelled one,
+      // or a spec row at a real commit still needs its record (fail closed).
       const sh = String(o.head || "").toLowerCase();
       const isDocRow = (o.artifact === "spec" || o.artifact === "plan") && !isHex(sh);
-      if (o.kind === "finding" && e.BRANCH && o.branch === e.BRANCH && !isDocRow) {
+      const isDriftRow = /^cr-drift-[0-9a-f]{12}$/.test(String(o.finding_id || "")) && o.file === "(review body)";
+      if (o.kind === "finding" && e.BRANCH && o.branch === e.BRANCH && !isDocRow && !isDriftRow) {
           const rest = [o.finding_id || "?", o.artifact || "diff", o.perspective || "off"].join(SEP);
           if (isHex(sh)) {
               for (const [k, w] of sweptByKey) {

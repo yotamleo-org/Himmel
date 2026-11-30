@@ -90,6 +90,12 @@ The step vocabulary and the AFK step set: **Initiative & autonomy** in
 
 More tracker and forge keys: [Tracker and forge](#tracker-and-forge).
 
+### Peer-taint gate scope
+
+| Setting | Scope · store | Takes effect | Verify | Reverse | Read by |
+|---|---|---|---|---|---|
+| Which sessions the peer-taint gate binds | machine · `"peer_taint_scope"` under `"policy"` in `~/.himmel/config.json`: `"off"`, `"all"`, or a list of projects, each the absolute path of a primary checkout or `"himmel"` (the `himmelRoot` in `peers.json`); absent means `["himmel"]`. A session's project is the primary checkout of `CLAUDE_PROJECT_DIR` where the harness sets it (Claude, Codex project hooks), else of the hook payload's `cwd` (Codex plugin hooks), and of the workspace `cwd` on Antigravity, so a `cd` does not move it. Two dirs are one project when they share a git common dir, so every worktree counts as its repository. Under a list (`[]` lists none) or `"all"`, a project dir inside a peer-bridge dir, a session with no project dir and a checkout git cannot read bind; an unreadable or empty config file, a malformed value (`null`, or a list entry that is neither absolute nor `"himmel"`), and a list entry that resolves to no dir (a missing path, or a `himmelRoot` that no longer exists) bind every session. `"off"` binds no session but a peer desk: a peer desk (`PEER_DESK`) is restricted under every value. Outside the scope the gate does nothing, the path floor on the bridge dirs included | the next tool call | a tainted session in an unlisted project runs `git status` | remove the key | `scripts/hooks/peer-taint-gate.sh` (and its plugin copy) |
+
 ### Session switches
 
 These are read by a hook, so they must be set in the shell that **launches**
@@ -457,7 +463,7 @@ plugin is installed. Scripts live under `scripts/hooks/`, or under
 | `guard-rm-writes` *(plugin)* | a raw write to a release state directory's authority files or to `~/.config/himmel/release/` | HARD | none: the Jira CLI's `release` op is the writer |
 | `block-busy-loop` *(plugin)* | a sleepless `while`/`until … do :; done` loop, a python or node spin loop, `taskset`/`numactl`/`stress`/`stress-ng`, `yes` or `dd` into `/dev/null`, or an untracked script file the command runs that holds one of them | auth-gated | `BUSY_LOOP_BYPASS=1` |
 | `block-vault-sweep` *(plugin)* | opt-in (`HIMMEL_VAULT_SWEEP_DENY=1`): the first hand sweep of the notes in a session | auth-gated | `HIMMEL_VAULT_SWEEP_BYPASS=1` |
-| `peer-taint-gate` *(plugin)* | a session that read peer text or runs as a peer desk: every call but the two peer-bridge shapes; any session: a call naming the bridge state or key dir | HARD | none |
+| `peer-taint-gate` *(plugin)* | a session in its scope (`peer_taint_scope`, default himmel only; a peer desk always) that read peer text or runs as a peer desk: every call but the two peer-bridge shapes; any session in its scope: a call naming the bridge state or key dir | HARD | none |
 | `inject-minerva-critic` *(plugin)* | a brainstorming, writing-plans or grilling Skill call made without `/minerva` | warn-only (injects context) | `MINERVA_HOOK_DISABLE=1` |
 
 ### 3.3 Merge & publish gates

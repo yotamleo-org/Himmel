@@ -5,7 +5,7 @@
 # (each guard line carries a `# guard:<name>` tag) and expect that row to turn red.
 # Usage: bash scripts/hooks/test-peer-taint.sh
 set -uo pipefail
-unset PEER_DESK CLAUDECODE CLAUDE_CODE_SESSION_ID
+unset PEER_DESK CLAUDECODE CLAUDE_CODE_SESSION_ID CLAUDE_PROJECT_DIR
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 PLUG="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks"
@@ -119,11 +119,34 @@ run_hook "$GATE" "$(jb sT Monitor 'ls')"; expect "tainted: Monitor running ls" 2
 run_hook "$GATE" "$(jb sT Bash 'git status')"; expect "tainted: git status" 2
 : > "$S/taint/sP.pending.123-abc"
 run_hook "$GATE" "$(jf sP Read file_path x)"; expect "a provisional mark restricts the session" 2
+OLD_DENY="peer-taint-gate: this session has read peer text or is a peer desk: only read.ts and one-line send.ts commands run (a human clears it with scripts/peer-bridge/untaint.sh)"
+if [ "$ERR" = "$OLD_DENY" ]; then pass "control: a mark-hook provisional mark (Claude and Codex lanes) keeps today's deny text"; else fail "control: a mark-hook provisional mark (Claude and Codex lanes) keeps today's deny text" "$ERR"; fi
+run_hook "$GATE" "$(jf sT Read file_path x)"
+if [ "$RC" = 2 ] && [ "$ERR" = "$OLD_DENY" ]; then pass "control: a hard taint keeps today's deny text"; else fail "control: a hard taint keeps today's deny text" "rc=$RC err=$ERR"; fi
+: > "$S/taint/sA.pending.agy-24"
+run_hook "$GATE" "$(jf sA Read file_path x)"
+case "$RC:$ERR" in
+    2:*"step 24 of this Antigravity session"*"untaint.sh sA"*) pass "an Antigravity provisional mark's deny names its step and the untaint line" ;;
+    *) fail "an Antigravity provisional mark's deny names its step and the untaint line" "rc=$RC err=$ERR" ;;
+esac
+: > "$S/taint/sB.pending.agy-24"; : > "$S/taint/sB.pending.agy-zz"
+run_hook "$GATE" "$(jf sB Read file_path x)"
+case "$RC:$ERR" in
+    2:*"step 24 of this Antigravity session"*) pass "a malformed Antigravity mark after a valid one keeps the step in the deny" ;;
+    *) fail "a malformed Antigravity mark after a valid one keeps the step in the deny" "rc=$RC err=$ERR" ;;
+esac
+: > "$S/taint/sA"
+run_hook "$GATE" "$(jf sA Read file_path x)"
+if [ "$RC" = 2 ] && [ "$ERR" = "$OLD_DENY" ]; then pass "a hard taint beside an Antigravity mark keeps today's deny text"; else fail "a hard taint beside an Antigravity mark keeps today's deny text" "rc=$RC err=$ERR"; fi
+run_hook "$GATE" "$(jb sD Bash 'git status')" PEER_DESK=goomal
+if [ "$RC" = 2 ] && [ "$ERR" = "$OLD_DENY" ]; then pass "control: a desk keeps today's deny text"; else fail "control: a desk keeps today's deny text" "rc=$RC err=$ERR"; fi
 
 echo "== the root comes from peers.json, never the project dir =="
 D="$tmp/desk-empty"; mkdir -p "$D"
+mkdir -p "$H/.himmel"; printf '%s\n' '{"policy":{"peer_taint_scope":"all"}}' > "$H/.himmel/config.json"
 run_hook "$GATE" "$(jb sT Bash "$(read_cmd "$ABS")")" CLAUDE_PROJECT_DIR="$D"; expect "the read shape under himmelRoot runs" 0
 run_hook "$GATE" "$(jb sT Bash "$(read_cmd "$D")")" CLAUDE_PROJECT_DIR="$D"; expect "the read shape under the desk dir is denied" 2
+rm -f "$H/.himmel/config.json"
 
 echo "== path floor, untainted =="
 new_home
@@ -449,6 +472,85 @@ untaint pty yes sU; if [ "$RC" = 0 ] && [ ! -e "$S/taint/sU" ] && grep -q '"sid"
 untaint pty yes sP
 run_hook "$GATE" "$(jf sP Read file_path x)"
 if [ "$(pending_count sP)" = 0 ] && grep -q '"sid":"sP"' "$S/taint/cleared.log" && [ "$RC" = 0 ]; then pass "leftover provisional marks are cleared and the gate no longer restricts"; else fail "leftover provisional marks are cleared and the gate no longer restricts" "gate=$RC pending=$(pending_count sP)"; fi
+
+echo "== scope: policy.peer_taint_scope decides which sessions the gate binds =="
+set_scope() { mkdir -p "$H/.himmel"; printf '%s\n' "$1" > "$H/.himmel/config.json"; }
+jcwd() { jq -cn --arg s "$1" --arg c "$2" --arg d "$3" '{session_id:$s,tool_name:"Bash",tool_input:{command:$c},cwd:$d}'; }
+jagy() { jq -cn --arg s "$1" --arg c "$2" --arg d "$3" '{session_id:$s,tool_name:"Bash",tool_input:{command:$c},cwd:$d,workspace_paths:[$d]}'; }
+new_home
+: > "$S/taint/sT"
+OTHER="$H/other"
+mkdir -p "$OTHER"
+if ! { git -C "$ABS" init -q && git -C "$ABS" -c user.email=t@example.invalid -c user.name=t commit -q --allow-empty -m init && git -C "$ABS" worktree add -q "$H/wt"; }; then
+    fail "scope: a himmel checkout with a worktree"
+fi
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$ABS"; expect "default list: a tainted himmel session is restricted" 2
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "default list: a tainted session in another project is not restricted" 0 ""
+run_hook "$GATE" "$(jf s1 Read file_path "$S/goomal/inbox.jsonl")" CLAUDE_PROJECT_DIR="$OTHER"; expect "default list: another project's session has no path floor" 0 ""
+run_hook "$GATE" "$(jf s1 Read file_path "$S/goomal/inbox.jsonl")" CLAUDE_PROJECT_DIR="$ABS"; expect "default list: a himmel session keeps the path floor" 2
+run_hook "$GATE" "$(jcwd sT 'git status' "$OTHER")" CLAUDE_PROJECT_DIR="$H/wt"; expect "a Claude session in a himmel worktree that cd'd out of it stays in scope" 2
+run_hook "$GATE" "$(jcwd sT 'git status' "$OTHER")"; expect "no project dir (Codex plugin hooks): a cwd in another project is not restricted" 0 ""
+run_hook "$GATE" "$(jcwd sT 'git status' "$H/wt")"; expect "no project dir (Codex plugin hooks): a cwd in a himmel worktree is restricted" 2
+run_hook "$GATE" "$(jagy sT 'git status' "$OTHER")" CLAUDE_PROJECT_DIR="$ABS"; expect "Antigravity: the workspace decides, not the adapter's project dir (other project)" 0 ""
+run_hook "$GATE" "$(jagy sT 'git status' "$ABS")" CLAUDE_PROJECT_DIR="$ABS"; expect "Antigravity: a himmel workspace is restricted" 2
+mkdir -p "$S/desk/goomal"
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$S/desk/goomal"; expect "a project dir inside the bridge state dir stays in scope" 2
+set_scope '{"policy":{"peer_taint_scope":"off"}}'
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$ABS"; expect "off: a tainted himmel session is not restricted" 0 ""
+run_hook "$GATE" "$(jf s1 Read file_path "$S/goomal/inbox.jsonl")" CLAUDE_PROJECT_DIR="$ABS"; expect "off: no path floor" 0 ""
+run_hook "$GATE" "$(jf sD Read file_path x)" PEER_DESK=goomal; expect "off: a desk stays restricted" 2
+set_scope '{"policy":{"peer_taint_scope":"all"}}'
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "all: a tainted session in another project is restricted" 2
+run_hook "$GATE" "$(jf s1 Read file_path "$S/goomal/inbox.jsonl")" CLAUDE_PROJECT_DIR="$OTHER"; expect "all: another project's session keeps the path floor" 2
+set_scope "$(jq -cn --arg o "$OTHER" '{policy:{peer_taint_scope:[$o]}}')"
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "a listed project: its tainted session is restricted" 2
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$ABS"; expect "a listed project: an unlisted himmel session is not restricted" 0 ""
+set_scope '{"policy":{"peer_taint_scope":5}}'
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "a bad value binds every session" 2
+set_scope 'not json {'
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "an unparsable config binds every session" 2
+set_scope ' '
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "an empty config binds every session" 2
+set_scope '{"policy":{"peer_taint_scope":["relative/dir"]}}'
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "a relative list entry binds every session" 2
+if ! { git init -q --separate-git-dir "$H/sep.git" "$H/sepwt" && git -C "$H/sepwt" -c user.email=t@example.invalid -c user.name=t commit -q --allow-empty -m init && git -C "$H/sepwt" worktree add -q "$H/sepwt2"; }; then
+    fail "scope: a checkout with a separate git dir and a linked worktree"
+fi
+set_scope "$(jq -cn --arg o "$H/sepwt" '{policy:{peer_taint_scope:[$o]}}')"
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$H/sepwt2"; expect "a worktree of a listed checkout with a separate git dir is in scope" 2
+set_scope "$(jq -cn --arg o "$OTHER" '{policy:{peer_taint_scope:[$o]}}')"
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$H/sepwt2"; expect "control: that worktree resolves, so an unlisted one is not restricted" 0 ""
+set_scope '{"policy":{"peer_taint_scope":null}}'
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "an explicit null binds every session" 2
+if [ "$(id -u)" = 0 ]; then
+    echo "  SKIP: root reads an unreadable git dir"
+else
+    mkdir -p "$H/wt/sub"
+    set_scope "$(jq -cn --arg o "$ABS" '{policy:{peer_taint_scope:[$o]}}')"
+    run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "control: a readable listed checkout leaves an unlisted session unrestricted" 0 ""
+    chmod 000 "$ABS/.git"
+    if git -C "$ABS" rev-parse --git-common-dir >/dev/null 2>&1; then fail "scope: chmod 000 made the git dir unreadable"; fi
+    run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"
+    chmod 700 "$ABS/.git"
+    expect "a listed checkout git cannot read binds every session" 2
+    set_scope "$(jq -cn --arg o "$OTHER" '{policy:{peer_taint_scope:[$o]}}')"
+    run_hook "$GATE" "$(jcwd sT 'git status' "$H/wt/sub")"; expect "control: a readable worktree subdir outside the list is not restricted" 0 ""
+    chmod 000 "$ABS/.git"
+    run_hook "$GATE" "$(jcwd sT 'git status' "$H/wt/sub")"
+    chmod 700 "$ABS/.git"
+    expect "a subdir of a worktree git cannot read binds" 2
+fi
+mkdir -p "$H/dang"
+ln -s "$H/nowhere" "$H/dang/.git"
+set_scope "$(jq -cn --arg o "$OTHER" '{policy:{peer_taint_scope:[$o]}}')"
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$H/dang"; expect "a dangling .git symlink binds" 2
+rm -f "$H/.himmel/config.json"
+cp "$C/peers.json" "$tmp/peers.json.keep"
+printf '{"himmelRoot":"%s"}\n' "$H/gone" > "$C/peers.json"
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$ABS"; expect "default list: a himmelRoot that no longer exists binds" 2
+cp "$tmp/peers.json.keep" "$C/peers.json"
+set_scope "$(jq -cn --arg o "$H/gone" '{policy:{peer_taint_scope:[$o]}}')"
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "a listed project that no longer exists binds" 2
 
 echo
 echo "peer-taint: $PASS passed, $FAIL failed"

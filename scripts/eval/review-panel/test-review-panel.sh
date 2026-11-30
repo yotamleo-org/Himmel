@@ -881,6 +881,10 @@ cmp -s - diff.patch || exit 9
 if [ -n "${STUB_PAR_LOG:-}" ]; then
   side="${0#*/trees/}"; printf '%s %s\n' "${side%%/*}" "${CRITIC_PARALLEL-unset}" >> "$STUB_PAR_LOG"
 fi
+if [ -n "${STUB_STORM_DIR:-}" ]; then
+  side="${0#*/trees/}"; side="${side%%/*}"; cid="$(basename "$(pwd)")"
+  while :; do bash -c 'sleep 60; :' & tp=$!; echo "$tp" >> "$STUB_STORM_DIR/pids-$side-$cid"; sleep 0.02; pgrep -P "$tp" >> "$STUB_STORM_DIR/pids-$side-$cid"; done
+fi
 if [ -n "${STUB_HANG_DIR:-}" ]; then
   side="${0#*/trees/}"; side="${side%%/*}"; cid="$(basename "$(pwd)")"
   timeout 60 sleep 60 & tp=$!  # gnu-ok: the stub reproduces the critics' own timeout process group
@@ -1025,6 +1029,22 @@ for dly in 0.3 0.6 0.9 1.2; do
   eq "jobs T10b: TERM $dly s after the paired parent starts leaves no critic sleep, no row and no worktree" \
     "$(cat "$TMP/t10b.pid.rc" 2>/dev/null):$(gone ${sleeps[@]+"${sleeps[@]}"} && echo gone || echo alive):$([ -e "$TMP/pair-t10b.jsonl" ] && echo row || echo none):$(git -C "$RP" worktree list | wc -l | tr -d ' ')" "143:gone:none:1"
 done
+sd="$TMP/storm10b"; mkdir -p "$sd"; rm -f "$TMP/t10s.pid" "$TMP/t10s.pid.rc" "$TMP/pair-t10s.jsonl"
+STUB_STORM_DIR="$sd" REVIEW_PANEL_ADMIT_BACKOFF_SECS=0 REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-t10s" \
+  python3 -I "$JD/spawn.py" "$TMP/t10s.pid" bash "$PRUN" --paired "$PS" --head "$PH" --jobs 2 --only case-01,case-02 --out "$TMP/pair-t10s" \
+  --results "$TMP/pair-t10s.jsonl" --no-ledger --critics codex >"$TMP/pair-t10s.txt" 2>&1 &
+for sf in base-case-01 base-case-02 head-case-01 head-case-02; do waitfile "$sd/pids-$sf"; done
+waitfile "$TMP/t10s.pid"
+sleep 0.3
+kill -TERM "$(cat "$TMP/t10s.pid")"
+waitfile "$TMP/t10s.pid.rc" 400
+storm=(); for sf in "$sd"/pids-*; do while read -r sp; do [ -z "$sp" ] || storm+=("$sp"); done < "$sf"; done
+eq "jobs T10b: a critic that keeps starting timeout groups leaves none of them behind when the paired parent is TERMed" \
+  "$(cat "$TMP/t10s.pid.rc" 2>/dev/null):$(gone ${storm[@]+"${storm[@]}"} && echo gone || echo alive):$([ -e "$TMP/pair-t10s.jsonl" ] && echo row || echo none):$(git -C "$RP" worktree list | wc -l | tr -d ' ')" "143:gone:none:1"
+for sp in ${storm[@]+"${storm[@]}"}; do kill -KILL "$sp" 2>/dev/null; done
+sleep 60 & leftover=$!
+eq "jobs T10b: the check reports alive when a critic child is left running" "$(gone "$leftover" && echo gone || echo alive)" "alive"
+kill -KILL "$leftover" 2>/dev/null
 rp checkout -q "$PH"
 REVIEW_PANEL_ADMIT_BACKOFF_SECS=0 paired --paired "$PS" --head "$PH" --jobs 2 --out "$TMP/pair-j2" --results "$TMP/pair-j2.jsonl" >"$TMP/pair-j2.txt" 2>&1; rc=$?
 eq "jobs T12: a paired --jobs 2 sweep of two runners that know the flag writes two eligible rows" \

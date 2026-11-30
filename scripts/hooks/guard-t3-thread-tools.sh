@@ -37,9 +37,8 @@
 # Narrowing: .t3.instance_narrow in $HOME/.himmel/config.json, an array of
 # strings; an absent file or key narrows nothing. .t3.instance_allowlist is not read.
 #
-# Harness registry (scripts/harnesses): an instance outside delegatedFrom must
-# resolve to a T3 driver with a complete descriptor. The driver is the settings
-# entry's .driver, or the descriptor that names the id as a built-in.
+# Harness registry (scripts/harnesses): an incomplete or missing descriptor does
+# not refuse a launch; only an unreadable registry does.
 #
 # Security fence, fail-closed: missing jq, a payload that does not parse, an
 # unreadable or malformed T3 settings file, bypass registry or harness registry,
@@ -280,7 +279,6 @@ note_id() {
 while IFS= read -r line; do
     case "$line" in
         instance$'\t'* | source$'\t'*)
-            role=${line%%$'\t'*}
             val=${line#*$'\t'}
             case "$val" in
                 'non-string '*) bad_instances="$bad_instances  ${val}: not a string instance id"$'\n'; note_rule non-string-instance; note_id "${val#non-string }"; continue ;;
@@ -341,22 +339,6 @@ while IFS= read -r line; do
             elif [ -n "$harness_err" ]; then
                 bad_instances="$bad_instances  ${val}: $harness_err"$'\n'
                 note_rule harness-registry-unreadable; note_id "$val"
-            elif [ "$role" = instance ]; then
-                if ! why=$(jq -rn --argjson reg "$harnesses" --argjson drv "$drivers" --argjson v "$val" '
-                    (if ($drv | has($v)) then $drv[$v]
-                     else [$reg[] | select(any(.t3.instance_ids[]; . == $v)) | .t3.driver] | first end) as $d
-                    | if ($d | type) != "string" then "no T3 driver is known for it"
-                      else ([$reg[] | select(.t3.driver == $d)] | first) as $h
-                        | if $h == null then "its driver \($d) has no harness descriptor"
-                          elif $h.launchable then ""
-                          else "its driver \($d) has an incomplete harness descriptor (\($h.id).json)" end
-                      end' 2>&1); then
-                    why="its harness descriptor lookup failed: ${why%%$'\n'*}"
-                fi
-                if [ -n "$why" ]; then
-                    bad_instances="$bad_instances  ${val}: $why"$'\n'
-                    note_rule no-complete-descriptor; note_id "$val"
-                fi
             fi
             ;;
         title$'\t'*)
@@ -372,8 +354,7 @@ if [ -n "$bad_instances" ]; then
 ${bad_instances}A bypass instance (a T3 instance whose environment or launchArgs carry a himmel bypass flag) is never
 picked by an agent: a hook bypass is granted per session, by the operator choosing that instance in the T3 UI,
 never to every thread T3 starts. A Claude instance whose launch line carries settings that are not a resolved profile file
-is refused the same way, and the operator still picks it in the T3 UI. An agent launches only onto a T3 driver that has a complete descriptor in
-himmel's scripts/harnesses. Every other instance is allowed, from any provider to any provider, unless
+is refused the same way, and the operator still picks it in the T3 UI. Every other instance is allowed, from any provider to any provider, unless
 the operator narrows the list with .t3.instance_narrow in \$HOME/.himmel/config.json, an operator-owned file.
 Omit the instance id to keep the thread's instance, or name an instance without a bypass flag." \
         "$(printf '%s' "$bad_rules" | sort -u | tr '\n' ',' | sed 's/,$//')" "$bad_ids"
