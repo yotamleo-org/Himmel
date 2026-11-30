@@ -132,7 +132,7 @@ judge_body() {
 }
 launch_argv() {
     # shellcheck disable=SC2016
-    sed -e ':a' -e 'N' -e '$!ba' -e 's/\\\n/ /g' -- "$1" | grep -F 'release rm-run "$rm_rel"'
+    sed -e ':a' -e 'N' -e '$!ba' -e 's/\\\n//g' -- "$1" | grep -F 'release rm-run "$rm_rel"'
 }
 judge_state() {
     if [ "$(judge_body "$1")" = 'export function judgeFor(_ctx: Ctx): Judge {~  return doorJudge;~}~' ]; then echo door; else echo other; fi
@@ -145,6 +145,11 @@ launch_state() {
     if grep -Eiq -- '(--[a-z-]*(model|judge)|[A-Z_]*(MODEL|JUDGE)[A-Z_]*=)' <<<"$out"; then echo model-flag; else echo clean; fi
 }
 
+differs() {
+    cmp -s -- "$1" "$2"
+    case $? in 0) echo same ;; 1) echo changed ;; *) echo cmp-error ;; esac
+}
+
 REL_TS="$REPO/scripts/jira/src/commands/release.ts"
 TICK="$REPO/scripts/handover/chief-kit/tick.sh"
 check "$(judge_state "$REL_TS")" "door" "T4 judgeFor returns doorJudge"
@@ -152,13 +157,15 @@ check "$(launch_state "$TICK")" "clean" "T5 the tick's rm-run launches pass no m
 
 mut_judge="$tmp/release.ts"
 sed 's/^  return doorJudge;$/  return claudeJudge;/' "$REL_TS" >"$mut_judge"
-check "$(cmp -s "$REL_TS" "$mut_judge" && echo same || echo changed)" "changed" "T6a the judgeFor mutant differs from the original"
+check "$(differs "$REL_TS" "$mut_judge")" "changed" "T6a the judgeFor mutant differs from the original"
 check "$(judge_state "$mut_judge")" "other" "T6 a judgeFor that returns another judge is caught"
 
 mut_tick="$tmp/tick-mut.sh"
+bs="$(printf '\134')"
 # shellcheck disable=SC2016
-sed 's/release rm-run "\$rm_rel"/release rm-run "$rm_rel" --model opus/' "$TICK" >"$mut_tick"
-check "$(cmp -s "$TICK" "$mut_tick" && echo same || echo changed)" "changed" "T7a the launch mutant differs from the original"
+printf '%s\n' 's/release rm-run "\$rm_rel"/release rm-run "$rm_rel" '"$bs$bs$bs" '--model opus/' >"$tmp/mut.sed"
+sed -f "$tmp/mut.sed" "$TICK" >"$mut_tick"
+check "$(differs "$TICK" "$mut_tick")" "changed" "T7a the launch mutant differs from the original"
 check "$(launch_state "$mut_tick")" "model-flag" "T7 a model flag on the tick's rm-run launch is caught"
 
 [ "$fail" -eq 0 ] && echo "PASS test-ship-tail-model-free ($pass/$((pass + fail)))"
