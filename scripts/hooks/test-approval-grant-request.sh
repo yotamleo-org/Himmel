@@ -164,12 +164,15 @@ redact() { printf 'LEAKED'; }
 export -f redact
 HOOK_RUN="$H8/hooks/approval-grant-request.sh" run Bash "$CMD"
 unset -f redact
+check "RED HIMMEL-9945 H8: with an inherited redact function the request is filed once" "1" "$(lines "$CALLS")"
+check "RED HIMMEL-9945 H8: and its description is exactly empty" "--desc=" "$(printf '%s\n' "$CALLS" | grep -o -e '--desc=.*')"
 lacks "RED HIMMEL-9945 H8: an inherited redact function never stands in for the library" "LEAKED" "$CALLS"
 printf '#!/bin/sh\nprintf LEAKED\n' > "$TMP/bin/redact"; chmod 0755 "$TMP/bin/redact"
 HOOK_RUN="$H8/hooks/approval-grant-request.sh" run Bash "$CMD"
 rm -f "$TMP/bin/redact"
 lacks "RED HIMMEL-9945 H8: a redact executable on PATH never stands in for the library" "LEAKED" "$CALLS"
-has "RED HIMMEL-9945 H8: the request is still filed with an empty description" "--desc=" "$CALLS"
+check "RED HIMMEL-9945 H8: with a redact executable on PATH the request is filed once" "1" "$(lines "$CALLS")"
+check "RED HIMMEL-9945 H8: and its description is exactly empty" "--desc=" "$(printf '%s\n' "$CALLS" | grep -o -e '--desc=.*')"
 GDESC=''
 touch "$TMP/oldhelper"
 GDESC='Prints a thing'

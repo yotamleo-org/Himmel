@@ -2023,9 +2023,9 @@ route = open(sys.argv[2]).read()
 if len(sys.argv) > 4 and sys.argv[4] == "mutate":
     route = route.replace('args[0] === "--doc"', 'args[0] === "--doc" || args[0] === "--new"')
 line = [l for l in route.splitlines() if 'verb === "reply" || verb === "receipt"' in l and "while" in l][0]
-a = set(re.findall(r'args\[0\] === "(--[a-z0-9-]+)"', line))
+a = set(re.findall(r'args\[0\] === "(--[A-Za-z0-9_-]+)"', line))
 lint = open(sys.argv[3]).read()
-b = set(re.findall(r'"(--[a-z0-9-]+)"', re.search(r"FLAGS = \{([^}]*)\}", lint).group(1)))
+b = set(re.findall(r'"(--[A-Za-z0-9_-]+)"', re.search(r"FLAGS = \{([^}]*)\}", lint).group(1)))
 c = set(getattr(s, "R1_FLAGS", ()))
 print("equal" if a == b == c and a else "differ")
 T12PY
