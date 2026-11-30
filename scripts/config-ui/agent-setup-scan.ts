@@ -1,7 +1,3 @@
-// agent-setup-scan.ts — the read-only scan behind GET /api/agent-setup: how the machine's user-scope agent setup differs from
-// scripts/lib/approved-user-scope.json. Claude Code settings and skills (and the lane profiles) are judged by the shared scanner
-// (scripts/lib/user-scope-filter.cjs, the one the doctor's C122 runs); the other harnesses are listed with no verdict because
-// himmel has no approved list for them. Nothing here writes, and every printed text goes through the shared redact().
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";

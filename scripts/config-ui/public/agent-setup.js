@@ -1,5 +1,3 @@
-// the Agent setup page. Pure rendering: renderAgentSetup(model) → HTML. model = GET /api/agent-setup (agent-setup-scan.ts), null while
-// loading. It shows how the machine's user-scope agent setup differs from what himmel approves, and changes nothing: no control here writes.
 import { esc } from "./render.js";
 
 const VERDICT = {

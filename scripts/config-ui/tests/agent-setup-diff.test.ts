@@ -1,5 +1,3 @@
-// The agent-setup page: a read-only scan of the machine's user scope against scripts/lib/approved-user-scope.json.
-// Each item carries a verdict and a suggested fix; a scan changes nothing on disk; no credential reaches the output.
 import { test, expect, afterEach } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
