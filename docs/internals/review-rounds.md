@@ -49,7 +49,7 @@ It takes no `--repo`: the branch is this checkout's. The grant lowers `.round`
 to 2, records the qid as consumed in `<branch>.verdicts`, and leaves `.head` and
 `.free` alone.
 
-Exit codes are the script header's: 3 worker or relay caller, or an unresolved
+The branch form's exit codes, a subset of the script header's (which also lists 1 bad input and 5 lock or state error): 3 worker or relay caller, or an unresolved
 verdict scope; 4 no qualifying signed record; 12 not grantable (below the cap, no
 `.head` state, a branch name that is not type/slug); 14 qid consumed; 15 head is
 not the tip; 16 policy.

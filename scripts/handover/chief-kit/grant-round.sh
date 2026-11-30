@@ -125,10 +125,9 @@ LOCK_LIB="${GRANT_ROUND_LOCK_LIB:-$LIB/shared-branch-lock.sh}"
 # --- the PR ----------------------------------------------------------------
 pr_json() { (cd "$PRIMARY" && "$GH" pr view "$PR" ${VREPO:+--repo "$VREPO"} --json headRefName,headRefOid,isCrossRepository,state 2>/dev/null); }
 tip_ok() {
-    local_tip="$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")"
-    [ "$local_tip" = "$HEAD_SHA" ] || return 1
     pushed_tip="$(git -C "$PRIMARY" ls-remote --heads "$REMOTE" "refs/heads/$branch" | awk -v ref="refs/heads/$branch" '$2 == ref {print $1}')"
-    [ "$pushed_tip" = "$HEAD_SHA" ]
+    local_tip="$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")"
+    [ "$local_tip" = "$HEAD_SHA" ] && [ "$pushed_tip" = "$HEAD_SHA" ]
 }
 if [ "$BRANCH_FORM" = 1 ]; then
     if ! [[ "$branch" =~ ^[a-z]+/[A-Za-z0-9._+-]+$ ]] || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then

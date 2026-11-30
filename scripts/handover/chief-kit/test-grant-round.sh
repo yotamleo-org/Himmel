@@ -451,7 +451,7 @@ rc=0; out=$(nbrun 2>&1) || rc=$?
 check "11 branch form: a PR record refuses" "$rc" 4
 mkdir -p "$vdir/qbhand"
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-printf '# VERDICT qbhand - operator\n\nwriter-session: x\nwritten-at: 2026-10-09T00:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: %s\n' "$nb_tip" "$NB" > "$vdir/qbhand/operator.md"
+printf '# VERDICT qbhand - operator\n\nwriter-session: x\nwritten-at: 2026-10-09T00:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: %s\n' "$nb_tip" "$NB" > "$vdir/qbhand/operator.md" || { echo "FAIL: cannot write qbhand"; fails=$((fails+1)); }
 GR_ARGS=(--branch "$NB" "$nb_tip" qbhand)
 rc=0; out=$(nbrun 2>&1) || rc=$?
 check "11 branch form: an unsigned record refuses" "$rc" 4
