@@ -638,9 +638,16 @@ check '12. a doc that is a symlink keeps its row, even to an old WRAPPED target'
 
 d13="$tmp/yotamleo/reg13"; mkdir -p "$d13" "$tmp/home13/.claude/handover" "$tmp/ghbin" "$tmp/gitrepo15/sub"
 env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git init -q "$tmp/gitrepo15"
-# shellcheck disable=SC2016
-printf '%s\n' '#!/bin/bash' 'case "$*" in *"pr list"*) ;; *) exit 0 ;; esac' 'echo "GH_REPO=${GH_REPO-unset} $(pwd -P)" >> "$GH_STUB_LOG"' 'n=$(cat "$GH_STUB_COUNT" 2>/dev/null || echo 0); echo $((n + 1)) > "$GH_STUB_COUNT"' '[ -z "${GH_STUB_FAIL:-}" ] || exit 1' 'if [ "$n" -ge 1 ] && [ -n "${GH_STUB_AFTER:-}" ]; then cat "$GH_STUB_AFTER"; else cat "$GH_STUB_LIST"; fi' > "$tmp/ghbin/gh"; chmod +x "$tmp/ghbin/gh" # read-sink-ok: the stub reads only files this suite wrote under its own temp directory
-GH_STUB_LOG="$tmp/gh-calls"; GH_STUB_COUNT="$tmp/gh-count"; export GH_STUB_LOG GH_STUB_COUNT
+cat > "$tmp/ghbin/gh" <<'STUB'
+#!/bin/bash
+case "$*" in *"pr list"*) ;; *) exit 0 ;; esac
+d=${0%/*}
+echo "GH_REPO=${GH_REPO-unset} $(pwd -P)" >> "$d/calls"
+n=$(cat "$d/count" 2>/dev/null || echo 0); echo $((n + 1)) > "$d/count"
+[ ! -e "$d/fail" ] || exit 1
+if [ "$n" -ge 1 ] && [ -e "$d/after" ]; then cat "$d/after"; else cat "$d/list"; fi
+STUB
+chmod +x "$tmp/ghbin/gh"
 printf '{"repos":{"reg13":{"path":"%s","user":"yotamleo"}}}\n' "$tmp/gitrepo15" > "$tmp/home13/.claude/handover/registry.json"
 real_home="$HOME"; HOME="$tmp/home13"; export HOME
 real_path="$PATH"; PATH="$tmp/ghbin:$PATH"; export PATH
@@ -658,14 +665,14 @@ mk13 TKT-38-N1308-otherpr '- 11:00 LIVE — x' '9 days ago'
 lock13="$d13/queue-lock"
 # shellcheck disable=SC2016
 printf '#!/bin/bash\ncase "$2" in\n  */TKT-34-*) exit 11 ;;\nesac\nexit 0\n' > "$lock13"; chmod +x "$lock13"
-prs13="$tmp/prs13"; printf 'fix/TKT-32-some-fix\nfix/tkt-381-another\nmain-x\n' > "$prs13"
+prs13="$tmp/ghbin/list"; printf 'fix/TKT-32-some-fix\nfix/tkt-381-another\nmain-x\n' > "$prs13"
 : > "$d13/workers"
 for n in blocked pr nomarker lock session succ fresh otherpr; do ls "$d13"/TKT-3?-N13??-"$n".md >> "$d13/workers"; done
 jq -R -s '{schema:1, workers: (split("\n") | map(select(. != "")) | map({doc: ., label: (split("/")[-1] | split("-")[2])}))}' "$d13/workers" > "$m13"
 WORKER_SESSION_DOC="$d13/TKT-35-N1305-session.md" python3 -c 'import ctypes,time; ctypes.CDLL(None).prctl(15,b"claude",0,0,0); time.sleep(60)' & live13=$!
 sleep .2
 before13="$(cat "$m13")"
-dry="$(GH_STUB_LIST="$prs13" TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"; rc=$?
+dry="$(TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"; rc=$?
 check '13. the dry run succeeds (rc 0)' 0 "$rc"
 check '13. the dry run rewrites nothing' "$before13" "$(cat "$m13")"
 why13='lock free, no live session, no open PR, doc unchanged 3 days'
@@ -677,14 +684,16 @@ check '13. a row whose lock is held is kept' 1 "$(grep -c "^keep	$m13	N1304	$d13
 check '13. a row a live claude session is on is kept' 1 "$(grep -c "^keep	$m13	N1305	$d13/TKT-35-N1305-session.md	live session$" <<<"$dry")"
 check '13. a BLOCKED doc changed under 3 days ago is kept' 1 "$(grep -c "^keep	$m13	N1307	$d13/TKT-37-N1307-fresh.md	newest marker BLOCKED, not wrapped$" <<<"$dry")"
 check '13. an open PR on a ticket sharing only a digit prefix does not keep the row' 1 "$(grep -c "^would-retire	$m13	N1308	" <<<"$dry")"
-dry="$(GH_STUB_LIST="$prs13" FLEET_RETIRE_STALE_DAYS=10 TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
+dry="$(FLEET_RETIRE_STALE_DAYS=10 TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
 check '13. a longer FLEET_RETIRE_STALE_DAYS keeps the five-day-old rows' 0 "$(grep -c '^would-retire' <<<"$dry")"
 check '13. and names all eight rows as kept' 8 "$(grep -c '^keep' <<<"$dry")"
-dry="$(GH_STUB_LIST="$prs13" FLEET_RETIRE_STALE_DAYS=010 TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
+dry="$(FLEET_RETIRE_STALE_DAYS=010 TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
 check '13. a zero-padded FLEET_RETIRE_STALE_DAYS counts as decimal, not octal' 0 "$(grep -c '^would-retire' <<<"$dry")"
-dry="$(GH_STUB_FAIL=1 TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
+: > "$tmp/ghbin/fail"
+dry="$(TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
+rm -f "$tmp/ghbin/fail"
 check '13. open PRs that cannot be read keep every evidence-only row' 5 "$(grep -c "	open PRs not ruled out$" <<<"$dry")"
-out="$(GH_STUB_LIST="$prs13" TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" --apply 2>/dev/null)"; rc=$?
+out="$(TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" --apply 2>/dev/null)"; rc=$?
 kill "$live13" 2>/dev/null; wait "$live13" 2>/dev/null
 check '13. the apply succeeds (rc 0)' 0 "$rc"
 check '13. the apply retires the four gone rows' 4 "$(grep -c '^retired' <<<"$out")"
@@ -705,31 +714,31 @@ check '14. the apply leaves the unchecked row in the manifest' "$d14/TKT-41-N140
 HOME="$real_home"; export HOME
 mkdir -p "$tmp/home15/.claude/handover" "$tmp/yotamleo/reg15a" "$tmp/yotamleo/reg15b" "$tmp/yotamleo/reg16"
 printf '{"repos":{"reg15a":{"path":"%s","user":"yotamleo"},"reg15b":{"path":"%s","user":"yotamleo"},"reg16":{"path":"%s","user":"yotamleo"}}}\n' "$tmp/gitrepo15/sub" "$tmp/gitrepo15" "$tmp/gitrepo15" > "$tmp/home15/.claude/handover/registry.json"
-printf 'fix/tkt-51-something\n' > "$tmp/prs15"
-rm -f "$tmp/gh-calls" "$tmp/gh-count"
+printf 'fix/tkt-51-something\n' > "$tmp/ghbin/list"
+rm -f "$tmp/ghbin/calls" "$tmp/ghbin/count"
 for b in reg15a reg15b; do
     for k in 51:pr 52:gone; do
         printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$tmp/yotamleo/$b/TKT-${k%%:*}-N15${k%%:*}-${k##*:}.md"; touch -d '5 days ago' "$tmp/yotamleo/$b/TKT-${k%%:*}-N15${k%%:*}-${k##*:}.md"
     done
     printf '{"schema":1,"workers":[{"doc":"%s/TKT-51-N1551-pr.md","label":"N1551"},{"doc":"%s/TKT-52-N1552-gone.md","label":"N1552"}]}\n' "$tmp/yotamleo/$b" "$tmp/yotamleo/$b" > "$tmp/yotamleo/$b/chief.fleet.json"
 done
-dry="$(GH_STUB_LIST="$tmp/prs15" GH_REPO=other/repo HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$tmp/yotamleo/reg15a/chief.fleet.json" 2>/dev/null)"
+dry="$(GH_REPO=other/repo HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$tmp/yotamleo/reg15a/chief.fleet.json" 2>/dev/null)"
 check '15. a registered path inside another checkout keeps its rows' 2 "$(grep -c "	open PRs not ruled out$" <<<"$dry")"
-check '15. and asks gh nothing' no "$([ -e "$tmp/gh-calls" ] && echo yes || echo no)"
-dry="$(GH_STUB_LIST="$tmp/prs15" GH_REPO=other/repo HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$tmp/yotamleo/reg15b/chief.fleet.json" 2>/dev/null)"
+check '15. and asks gh nothing' no "$([ -e "$tmp/ghbin/calls" ] && echo yes || echo no)"
+dry="$(GH_REPO=other/repo HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$tmp/yotamleo/reg15b/chief.fleet.json" 2>/dev/null)"
 check '15. a registered repo root is asked, and an open PR on the ticket keeps the row' 1 "$(grep -c "^keep	.*N1551.*open PR names its ticket$" <<<"$dry")"
 check '15. a ticket with no open PR there is retired' 1 "$(grep -c "^would-retire	.*N1552" <<<"$dry")"
-check '15. gh never sees the inherited GH_REPO' 0 "$(grep -c -v '^GH_REPO=unset ' "$tmp/gh-calls")"
-check '15. gh runs in the registered repo root' 0 "$(grep -c -v "^GH_REPO=unset $(cd -P "$tmp/gitrepo15" && pwd -P)\$" "$tmp/gh-calls")"
+check '15. gh never sees the inherited GH_REPO' 0 "$(grep -c -v '^GH_REPO=unset ' "$tmp/ghbin/calls")"
+check '15. gh runs in the registered repo root' 0 "$(grep -c -v "^GH_REPO=unset $(cd -P "$tmp/gitrepo15" && pwd -P)\$" "$tmp/ghbin/calls")"
 d16="$tmp/yotamleo/reg16"; m16="$d16/chief.fleet.json"
 printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$d16/TKT-61-N1661-late.md"; touch -d '5 days ago' "$d16/TKT-61-N1661-late.md"
 printf '{"schema":1,"workers":[{"doc":"%s/TKT-61-N1661-late.md","label":"N1661"}]}\n' "$d16" > "$m16"
-printf 'main-x\n' > "$tmp/prs16-first"; printf 'fix/tkt-61-opened-late\n' > "$tmp/prs16-after"
-rm -f "$tmp/gh-count"
-out="$(GH_STUB_LIST="$tmp/prs16-first" GH_STUB_AFTER="$tmp/prs16-after" HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m16" --apply 2>/dev/null)"
+printf 'main-x\n' > "$tmp/ghbin/list"; printf 'fix/tkt-61-opened-late\n' > "$tmp/ghbin/after"
+rm -f "$tmp/ghbin/count"
+out="$(HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m16" --apply 2>/dev/null)"
 check '16. a PR opened after the first read and before the rewrite keeps the row' "keep	$m16	N1661	$d16/TKT-61-N1661-late.md	open PR names its ticket" "$out"
 check '16. and the row stays in the manifest' "$d16/TKT-61-N1661-late.md" "$(jq -r '.workers[].doc' "$m16")"
-check '16. the open-PR list was read twice' 2 "$(cat "$tmp/gh-count")"
+check '16. the open-PR list was read twice' 2 "$(cat "$tmp/ghbin/count")"
 PATH="$real_path"; export PATH
 
 if [ "$fails" -eq 0 ]; then
