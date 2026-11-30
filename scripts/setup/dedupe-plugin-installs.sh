@@ -12,7 +12,11 @@
 # in user scope, not project"), so --apply deletes it from installed_plugins.json
 # itself (a dry run lists it as "would remove (gone path)"): only entries of the chosen
 # plugin with scope local/project and a missing projectPath, after a timestamped backup
-# beside the file, written atomically (prim.sh atomic_write). This script never creates a
+# beside the file, written atomically (prim.sh atomic_write). The same direct edit removes
+# an entry for the primary checkout (its .git is a directory) or for a path whose checked-in
+# Claude settings file git tracks (a dry run lists them as "would remove (primary
+# checkout)" / "would remove (tracked settings)"): the CLI's project uninstall rewrites
+# that file, so it is never run for them. This script never creates a
 # directory. With no installed_plugins.json to edit, such an entry is reported STALE and
 # skipped (exit 0). A path counts as gone only when nothing exists there and its nearest
 # existing ancestor can be searched: an entry under a directory this user cannot enter
@@ -41,6 +45,12 @@ command -v jq >/dev/null 2>&1 || { echo "dedupe-plugin-installs: jq is required"
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/prim.sh" || { echo "dedupe-plugin-installs: cannot load scripts/lib/prim.sh" >&2; exit 2; }
 BIN="${HIMMEL_CLAUDE_BIN:-claude}"
 IPJSON="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}"
+
+edit_reason() {
+    if [ -d "$1/.git" ]; then echo "primary checkout"; return 0; fi
+    if git -C "$1" ls-files --error-unmatch -- .claude/settings.json >/dev/null 2>&1; then echo "tracked settings"; return 0; fi
+    return 1
+}
 
 path_gone() {
     local p="$1"
@@ -80,6 +90,12 @@ while IFS=$'\t' read -r scope ppath; do
             fi
         elif [ -n "$ppath" ] && [ ! -d "$ppath" ]; then
             printf 'would skip (unreachable)  %-7s %s\n' "$scope" "$ppath"
+        elif [ -n "$ppath" ] && reason="$(edit_reason "$ppath")"; then
+            if [ -f "$IPJSON" ]; then
+                printf 'would remove (%s)  %-7s %s\n' "$reason" "$scope" "$ppath"
+            else
+                printf 'would skip (stale)  %-7s %s\n' "$scope" "$ppath"; stale=$((stale + 1))
+            fi
         else
             printf 'would remove  %-7s %s\n' "$scope" "${ppath:-(no projectPath)}"
         fi
@@ -88,11 +104,11 @@ while IFS=$'\t' read -r scope ppath; do
     if [ -z "$ppath" ]; then
         printf 'SKIP  %-7s no projectPath on the entry\n' "$scope"; failed=$((failed + 1)); continue
     fi
-    if path_gone "$ppath"; then
+    if path_gone "$ppath" || edit_reason "$ppath" >/dev/null; then
         if [ -f "$IPJSON" ]; then
             gone_tsv="${gone_tsv}${scope}"$'\t'"${ppath}"$'\n'
         else
-            printf 'STALE  %-7s %s  (projectPath no longer exists and %s is absent: nothing to prune)\n' "$scope" "$ppath" "$IPJSON"
+            printf 'STALE  %-7s %s  (its entry can only be removed from %s, which is absent: nothing to prune)\n' "$scope" "$ppath" "$IPJSON"
             stale=$((stale + 1))
         fi
         continue

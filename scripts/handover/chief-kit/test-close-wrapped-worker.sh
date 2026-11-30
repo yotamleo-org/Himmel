@@ -279,6 +279,7 @@ run() { # run <doc> - runs the script under test with every stub wired
         CLOSE_WRAPPED_WORKER_PROJECTS_DIR="${CWL_PROJECTS_DIR-$W/no-such-projects-dir}" \
         LIVE_SUBAGENTS_BIN="${CWL_LIVE_SUBAGENTS_BIN:-$LSA_STUB}" \
         CLOSE_SWEEP_BIN="${CWL_SWEEP_BIN-$SWEEP_STUB}" CLOSE_SWEEP_STATE_DIR="${CWL_SWEEP_STATE-$SWEEP_STATE}" \
+        HIMMEL_INSTALLED_PLUGINS_JSON="${CWL_IPJSON-$W/no-such-installed_plugins.json}" \
         bash "${CWL_SCRIPT:-$SCRIPT}" "$@"
 }
 reset_calls() { : > "$CALLS"; : > "$CALLS.reap"; : > "$CALLS.sweep"; : > "$CALLS.lsa"; : > "$CALLS.wt"; rm -rf "$SWEEP_STATE"; }
@@ -836,6 +837,31 @@ contains "record write is atomic: the WARN" "$out" "WARN cannot queue the close 
 check "record write is atomic: no .json file in pending/" "$(find "$SWEEP_STATE/pending" -name '*.json' 2>/dev/null | wc -l | tr -d ' ')" "0"
 check "record write is atomic: no partial file left in pending/.tmp" "$(find "$SWEEP_STATE/pending/.tmp" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 not_contains "record write is atomic: no sweep=queued line" "$out" "sweep=queued"
+
+IPJ="$W/installed_plugins.json"
+cat > "$IPJ" <<EOF
+{"version":2,"plugins":{
+ "a@himmel":[{"scope":"user","installPath":"/c/a"},
+  {"scope":"project","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"},
+  {"scope":"local","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"},
+  {"scope":"project","projectPath":"$WT/.claude/worktrees/other","installPath":"/c/a"},
+  {"scope":"project","projectPath":"$WT","installPath":"/c/a"}],
+ "b@himmel":[{"scope":"project","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/b"}]}}
+EOF
+mkdoc "- 10:00 WRAPPED - done" "worktree: \`$WT/.claude/worktrees/demo\`"
+reset_calls
+rc=0; out=$(CWL_IPJSON="$IPJ" run "$DOC" 2>&1) || rc=$?
+check "plugin entries: rc 0" "$rc" "0"
+check "plugin entries: the wrapped worktree's entries are gone, every plugin" "$(jq '[.plugins[][] | select(.projectPath // "" | endswith("/worktrees/demo"))] | length' "$IPJ")" "0"
+check "plugin entries: the user entry, another worktree's entry and the primary checkout's entry stay" "$(jq -r '[.plugins["a@himmel"][] | .projectPath // "user"] | join(",")' "$IPJ")" "user,$WT/.claude/worktrees/other,$WT"
+check "plugin entries: a plugin left with no entry stays as an empty list" "$(jq -c '.plugins["b@himmel"]' "$IPJ")" "[]"
+cat > "$IPJ" <<EOF
+{"version":2,"plugins":{"a@himmel":[{"scope":"project","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"}]}}
+EOF
+mkdoc "- 10:00 WRAPPED - done" "worktree: \`$WT/.claude/worktrees/demo\`"
+rc=0; out=$(CWL_IPJSON="$W/no-such.json" run "$DOC" 2>&1) || rc=$?
+check "plugin entries: no installed_plugins.json is not an error" "$rc" "0"
+check "plugin entries: and creates none" "$([ -e "$W/no-such.json" ] && echo yes || echo no)" "no"
 
 RR="$W/adopter-git"; mkdir -p "$RR"
 git -C "$RR" init -q -b main

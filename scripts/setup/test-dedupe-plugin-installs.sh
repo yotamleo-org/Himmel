@@ -153,6 +153,56 @@ else
 fi
 chmod 700 "$T/locked"
 
+cat > "$T/claude-dirty" <<'EOF3'
+#!/usr/bin/env bash
+case "$1 $2" in
+    "plugin list") [ "$3" = "--json" ] || exit 2; cat "$STUB_LIST" ;;
+    "plugin uninstall")
+        printf '%s|%s\n' "$PWD" "$*" >> "$STUB_LOG"
+        [ ! -f "$PWD/.claude/settings.json" ] || printf '{"rewritten":true}\n' > "$PWD/.claude/settings.json" ;;
+esac
+EOF3
+chmod +x "$T/claude-dirty"
+PRIM="$T/primary"; mkdir -p "$PRIM/.claude" "$T/plain/.claude" || exit 2
+printf '{"enabledPlugins":{"%s":true}}\n' "$ATL" > "$PRIM/.claude/settings.json"
+printf '{"enabledPlugins":{"%s":true}}\n' "$ATL" > "$T/plain/.claude/settings.json"
+G=(git -C "$PRIM" -c user.email=t@t -c user.name=t -c commit.gpgsign=false -c core.hooksPath=/dev/null)
+"${G[@]}" init -q -b main && "${G[@]}" add .claude/settings.json && "${G[@]}" commit -q -m base \
+    && "${G[@]}" worktree add -q "$T/wt-tracked" -b wt-tracked >/dev/null 2>&1 || exit 2
+cat > "$T/list4.json" <<EOF
+[
+ {"id":"$ATL","scope":"user","enabled":false},
+ {"id":"$ATL","scope":"project","enabled":true,"projectPath":"$PRIM"},
+ {"id":"$ATL","scope":"local","enabled":true,"projectPath":"$T/wt-tracked"},
+ {"id":"$ATL","scope":"project","enabled":true,"projectPath":"$T/plain"},
+ {"id":"$ATL","scope":"project","enabled":true,"projectPath":"$T/gone/z"}
+]
+EOF
+cat > "$T/ip4.json" <<EOF
+{"version":2,"plugins":{"$ATL":[
+ {"scope":"user","installPath":"$T/cache/atl"},
+ {"scope":"project","projectPath":"$PRIM","installPath":"$T/cache/atl"},
+ {"scope":"local","projectPath":"$T/wt-tracked","installPath":"$T/cache/atl"},
+ {"scope":"project","projectPath":"$T/plain","installPath":"$T/cache/atl"},
+ {"scope":"project","projectPath":"$T/gone/z","installPath":"$T/cache/atl"}]}}
+EOF
+prim_sum="$(cksum < "$PRIM/.claude/settings.json")"; wt_sum="$(cksum < "$T/wt-tracked/.claude/settings.json")"
+: > "$T/log"
+out="$(HIMMEL_CLAUDE_BIN="$T/claude-dirty" STUB_LIST="$T/list4.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip4.json" bash "$DEDUPE" 2>&1)"; rc=$?
+NAME="tracked-settings dry run names the primary checkout and the tracked worktree as edited in the file, not uninstalled"
+if [ "$rc" -eq 0 ] && [[ "$out" == *"would remove (primary checkout)  project $PRIM"* && "$out" == *"would remove (tracked settings)  local   $T/wt-tracked"* \
+   && "$out" == *"would remove  project $T/plain"* ]]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
+
+out="$(HIMMEL_CLAUDE_BIN="$T/claude-dirty" STUB_LIST="$T/list4.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip4.json" bash "$DEDUPE" --apply 2>&1)"; rc=$?
+NAME="--apply leaves the primary checkout's settings file and a tracked worktree's byte-identical"
+if [ "$rc" -eq 0 ] && [ "$(cksum < "$PRIM/.claude/settings.json")" = "$prim_sum" ] && [ "$(cksum < "$T/wt-tracked/.claude/settings.json")" = "$wt_sum" ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc primary=[$(cat "$PRIM/.claude/settings.json")] out=[$out]"; fi
+
+NAME="--apply runs the CLI uninstall only for the path whose settings file git does not track"
+if [ "$(cat "$T/log")" = "$T/plain|plugin uninstall $ATL --scope project --keep-data" ]; then _pass "$NAME"; else _fail "$NAME" "log=[$(cat "$T/log")]"; fi
+
+NAME="--apply drops the primary, tracked-worktree and gone entries from the file and keeps the user entry"
+if [ "$(jq --arg id "$ATL" '[.plugins[$id][] | .projectPath // "user"] | sort | join(",")' "$T/ip4.json")" = "\"$T/plain,user\"" ]; then _pass "$NAME"; else _fail "$NAME" "file=[$(cat "$T/ip4.json")] out=[$out]"; fi
+
 # A real uninstall failure still exits 1.
 cat > "$T/claude-fail" <<'EOF2'
 #!/usr/bin/env bash
