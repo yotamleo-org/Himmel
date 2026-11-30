@@ -412,6 +412,96 @@ check "10578 grant-keeps-free: the grant exits 0" "$rc" 0
 check "10578 grant-keeps-free: the grant lowers .round to 2" "$(cat "$state/$BRANCH.round")" 2
 check "10578 grant-keeps-free: .free is as it was" "$(cat "$state/$BRANCH.free")" "$free_before"
 
+NB=feat/nopr
+(
+    cd "$prim" || exit 1
+    git checkout -q -b "$NB" || exit 1
+    echo nopr > g.txt && git add g.txt && git commit -q -m nopr1 || exit 1
+    echo nopr2 >> g.txt && git commit -q -am nopr2 || exit 1
+) || { echo "FAIL: section 11 fixture commits"; exit 1; }
+nb_tip="$(git -C "$prim" rev-parse HEAD)"; nb_prev="$(git -C "$prim" rev-parse HEAD~1)"
+rem="$tmp/remote.git"; rem_old="$tmp/remote-old.git"; rem_none="$tmp/remote-none.git"
+git init -q --bare "$rem" && git init -q --bare "$rem_old" && git init -q --bare "$rem_none" || { echo "FAIL: section 11 bare remotes"; exit 1; }
+git -C "$prim" push -q "$rem" "$NB" || { echo "FAIL: section 11 push"; exit 1; }
+git -C "$prim" push -q "$rem_old" "$nb_prev:refs/heads/$NB" || { echo "FAIL: section 11 old push"; exit 1; }
+BRANCH=$NB
+nbrun() { run GRANT_ROUND_REMOTE="$rem" "$@"; }
+reset_state 3
+before_nb="$(snap_state)"
+wvb() {
+    local q="$1" h="$2" j="$3"; shift 3
+    wv "$q" GO "$h" --branch "$NB" --judge "$j" --evidence-file "$evd/ev.md" "$@" >/dev/null 2>&1 || { echo "FAIL: cannot write $q"; fails=$((fails+1)); }
+}
+GR_ARGS=(--branch "$NB" "$nb_tip" qbnone)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "11 branch form: no record refuses" "$rc" 4
+wvb qbhead "$SHA_A" operator
+GR_ARGS=(--branch "$NB" "$nb_tip" qbhead)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "11 branch form: a record for another head refuses" "$rc" 4
+wv qbbr GO "$nb_tip" --branch other/branch --judge operator --evidence-file "$evd/ev.md" >/dev/null 2>&1 || { echo "FAIL: cannot write qbbr"; fails=$((fails+1)); }
+GR_ARGS=(--branch "$NB" "$nb_tip" qbbr)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "11 branch form: a record naming another branch refuses" "$rc" 4
+wvb qbpr "$nb_tip" operator --pr 501
+GR_ARGS=(--branch "$NB" "$nb_tip" qbpr)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "11 branch form: a PR record refuses" "$rc" 4
+mkdir -p "$vdir/qbhand"
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+printf '# VERDICT qbhand - operator\n\nwriter-session: x\nwritten-at: 2026-10-09T00:00:00Z\n\n## Verdict\n\n**GO** for head `%s`.\n\nbranch: %s\n' "$nb_tip" "$NB" > "$vdir/qbhand/operator.md"
+GR_ARGS=(--branch "$NB" "$nb_tip" qbhand)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "11 branch form: an unsigned record refuses" "$rc" 4
+wvb qbok "$nb_tip" operator
+GR_ARGS=(--branch "$NB" "$nb_tip" qbok)
+rc=0; out=$(nbrun HIMMEL_CONSOLE_LEG=1 2>&1) || rc=$?
+check "11 branch form: a worker caller refuses" "$rc" 3
+rc=0; out=$(nbrun HIMMEL_CONSOLE_RELAY=1 2>&1) || rc=$?
+check "11 branch form: a relay caller refuses" "$rc" 3
+rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_old" 2>&1) || rc=$?
+check "11 branch form: a pushed tip that is not the head refuses" "$rc" 15
+rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_none" 2>&1) || rc=$?
+check "11 branch form: a branch that is not pushed refuses" "$rc" 15
+wvb qbtip "$nb_prev" operator
+GR_ARGS=(--branch "$NB" "$nb_prev" qbtip)
+rc=0; out=$(run GRANT_ROUND_REMOTE="$rem_old" 2>&1) || rc=$?
+check "11 branch form: a local tip that is not the head refuses" "$rc" 15
+GR_ARGS=(--branch "$NB" "$nb_tip" qbok)
+check "11 branch form: refusals change nothing" "$(snap_state)" "$before_nb"
+reset_state 2
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "11 branch form: a branch below the cap refuses" "$rc" 12
+check "11 branch form: the below-cap refusal changes nothing" "$(cat "$state/$BRANCH.round")" 2
+reset_state 3
+rm -f "$state/$BRANCH.head"
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "11 branch form: a missing .head refuses" "$rc" 12
+reset_state 3
+wvb qbjudge "$nb_tip" judge
+GR_ARGS=(--branch "$NB" "$nb_tip" qbjudge)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "11 branch form: a judge GO with no standing finding refuses (policy)" "$rc" 16
+GR_ARGS=(--branch "$NB" "$nb_tip" qbok)
+check "11 branch form: the policy refusal changes nothing" "$(snap_state)" "$before_nb"
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "11 branch form: an operator record grants rc 0" "$rc" 0
+check "11 branch form: the round drops to 2" "$(cat "$state/$BRANCH.round")" 2
+contains "11 branch form: the qid is recorded where review-round scans" "$(cat "$state/$BRANCH.verdicts")" " qbok/operator"
+check "11 branch form: the .head seed is untouched" "$(cat "$state/$BRANCH.head")" "$SHA_B"
+check "11 branch form: the old counter is backed up" "$(ls "$state"/feat/nopr.round.bak-* 2>/dev/null | wc -l | tr -d ' ')" 1
+check "11 branch form: one audit line" "$(wc -l < "$state/grant-round.audit" | tr -d ' ')" 1
+contains "11 branch form: the audit names the branch and head" "$(cat "$state/grant-round.audit")" "branch=$NB head=$nb_tip"
+contains "11 branch form: the audit names the record" "$(cat "$state/grant-round.audit")" "qbok/operator"
+printf '3\n' > "$state/$BRANCH.round"
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "11 branch form: the same qid a second time refuses" "$rc" 14
+check "11 branch form: the consumed qid leaves the counter alone" "$(cat "$state/$BRANCH.round")" 3
+check "11 branch form: no second consumption line" "$(wc -l < "$state/$BRANCH.verdicts" | tr -d ' ')" 1
+GR_ARGS=(--branch "$NB" "$nb_tip" qbok --repo o/r)
+rc=0; out=$(nbrun 2>&1) || rc=$?
+check "11 branch form: --repo is refused" "$rc" 1
+
 echo "---"
 if [ "$fails" -eq 0 ]; then echo "PASS"; exit 0; fi
 echo "FAILED: $fails"

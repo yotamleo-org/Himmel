@@ -5,6 +5,7 @@
 # operator no longer hand-pastes `printf '2\n' > .git/cr-review-rounds/<b>.round`.
 #
 # Usage: grant-round.sh <pr> <new-head> <qid> [--repo <owner/repo>]
+#        grant-round.sh --branch <branch> <new-head> <qid>
 # --repo reads the signed record from that adopted repo's bucket (where
 # write-verdict.sh --repo writes it); without it, the harness bucket.
 #
@@ -43,6 +44,18 @@
 #       also means the chief, or any write-verdict caller, can name a record
 #       `operator`: the name is a recorded claim, not an authenticated one.
 #
+# The --branch form is the same grant for a capped branch that has no PR yet (the
+# round grant would otherwise need the PR that the pending-review marker keeps the
+# worker from opening). It differs from the PR form in three places only:
+#   (a) the record is a signed GO written with --branch and no --pr (no `pr:` line;
+#       its `branch:` line must name <branch>);
+#   (b) the branch's local tip and its pushed tip (GRANT_ROUND_REMOTE, default
+#       origin) must both equal <new-head>, read again under the lock; a mismatch
+#       is exit 15, as for a PR whose live head moved;
+#   (c) the audit line carries pr=none.
+# The cap, .head, consumed-qid, round-past-3 policy, lock, backup and audit steps
+# are the PR form's. It takes no --repo (the branch is this checkout's).
+#
 # Refused from a chief worker (HIMMEL_CONSOLE_LEG) and a chief relay
 # (HIMMEL_CONSOLE_RELAY), as write-verdict.sh refuses them: a worker must not buy
 # its own review rounds. The chief is not a worker, so it runs this itself.
@@ -52,7 +65,7 @@
 # grantable (fork, not OPEN, below the cap, no .head state) / 13 gh failed /
 # 14 qid already consumed / 15 NEW_HEAD is not the live PR head / 16 policy: a
 # judge GO record with no standing Critical/Important finding on the previous head.
-# Seams: GRANT_ROUND_GH (gh), GRANT_ROUND_PRIMARY (the checkout whose git common
+# Seams: GRANT_ROUND_GH (gh), GRANT_ROUND_REMOTE (the remote the pushed tip is read from), GRANT_ROUND_PRIMARY (the checkout whose git common
 # dir holds the state; default this script's own repo), GRANT_ROUND_LOCK_LIB.
 # Platform guard: POSIX bash 3.2+.
 set -uo pipefail
@@ -62,11 +75,20 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 
 usage() {
     echo "usage: grant-round.sh <pr> <new-head> <qid> [--repo <owner/repo>]" >&2
+    echo "       grant-round.sh --branch <branch> <new-head> <qid>   (a capped branch with no PR yet; no --repo)" >&2
     exit 1
 }
-[ "$#" -eq 3 ] || { [ "$#" -eq 5 ] && [ "$4" = --repo ] && [ -n "$5" ]; } || usage
-PR=$1 HEAD_SHA=$2 QID=$3 VREPO="${5:-}"
-case "$PR" in ''|0*|*[!0-9]*) echo "grant-round: <pr> must be a PR number without a leading zero (got '$PR')" >&2; exit 1 ;; esac
+BRANCH_FORM=0
+if [ "${1:-}" = --branch ]; then
+    [ "$#" -eq 4 ] && [ -n "$2" ] || usage
+    BRANCH_FORM=1 PR="" branch=$2 HEAD_SHA=$3 QID=$4 VREPO=""
+    WHAT="branch $branch"
+else
+    [ "$#" -eq 3 ] || { [ "$#" -eq 5 ] && [ "$4" = --repo ] && [ -n "$5" ]; } || usage
+    PR=$1 HEAD_SHA=$2 QID=$3 VREPO="${5:-}"
+    case "$PR" in ''|0*|*[!0-9]*) echo "grant-round: <pr> must be a PR number without a leading zero (got '$PR')" >&2; exit 1 ;; esac
+    WHAT="PR $PR"
+fi
 case "$HEAD_SHA" in *[!0123456789abcdef]*) echo "grant-round: <new-head> must be the full 40-char lowercase hex sha" >&2; exit 1 ;; esac
 [ "${#HEAD_SHA}" -eq 40 ] || { echo "grant-round: <new-head> must be the full 40-char lowercase hex sha" >&2; exit 1; }
 case "$QID" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) echo "grant-round: qid '$QID' is not a path segment ([A-Za-z0-9][A-Za-z0-9._-]*)" >&2; exit 1 ;; esac
@@ -99,22 +121,37 @@ PRIMARY="${GRANT_ROUND_PRIMARY:-$ANCHOR}"
 GH_READ_BIN="$LIB/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 GH="${GRANT_ROUND_GH:-$GH_READ_BIN}"
+REMOTE="${GRANT_ROUND_REMOTE:-origin}"
 LOCK_LIB="${GRANT_ROUND_LOCK_LIB:-$LIB/shared-branch-lock.sh}"
 
 # --- the PR ----------------------------------------------------------------
 pr_json() { (cd "$PRIMARY" && "$GH" pr view "$PR" ${VREPO:+--repo "$VREPO"} --json headRefName,headRefOid,isCrossRepository,state 2>/dev/null); }
-view="$(pr_json)" || { echo "grant-round: gh pr view $PR failed" >&2; exit 13; }
-branch="$(printf '%s' "$view" | jq -r '.headRefName // empty')"
-live_head="$(printf '%s' "$view" | jq -r '.headRefOid // empty')"
-[ "$(printf '%s' "$view" | jq -r '.isCrossRepository')" = "false" ] || { echo "grant-round: PR $PR is from a fork; refusing" >&2; exit 12; }
-[ "$(printf '%s' "$view" | jq -r '.state // empty')" = "OPEN" ] || { echo "grant-round: PR $PR is not OPEN" >&2; exit 12; }
-if ! [[ "$branch" =~ ^[a-z]+/[A-Za-z0-9._+-]+$ ]] || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
-    echo "grant-round: PR $PR head branch '$branch' is not a type/slug branch" >&2
-    exit 12
-fi
-if [ "$live_head" != "$HEAD_SHA" ]; then
-    echo "grant-round: $HEAD_SHA is not PR $PR's live head ($live_head); a record for an older head grants nothing" >&2
-    exit 15
+tip_ok() {
+    local_tip="$(git -C "$PRIMARY" rev-parse --verify -q "refs/heads/$branch^{commit}")"
+    [ "$local_tip" = "$HEAD_SHA" ] || return 1
+    pushed_tip="$(git -C "$PRIMARY" ls-remote --heads "$REMOTE" "refs/heads/$branch" | awk '{print $1}')"
+    [ "$pushed_tip" = "$HEAD_SHA" ]
+}
+if [ "$BRANCH_FORM" = 1 ]; then
+    if ! [[ "$branch" =~ ^[a-z]+/[A-Za-z0-9._+-]+$ ]] || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
+        echo "grant-round: '$branch' is not a type/slug branch" >&2
+        exit 12
+    fi
+    tip_ok || { echo "grant-round: $HEAD_SHA is not the local and pushed tip of $branch (local ${local_tip:-none}, pushed ${pushed_tip:-none}); a record for another head grants nothing" >&2; exit 15; }
+else
+    view="$(pr_json)" || { echo "grant-round: gh pr view $PR failed" >&2; exit 13; }
+    branch="$(printf '%s' "$view" | jq -r '.headRefName // empty')"
+    live_head="$(printf '%s' "$view" | jq -r '.headRefOid // empty')"
+    [ "$(printf '%s' "$view" | jq -r '.isCrossRepository')" = "false" ] || { echo "grant-round: PR $PR is from a fork; refusing" >&2; exit 12; }
+    [ "$(printf '%s' "$view" | jq -r '.state // empty')" = "OPEN" ] || { echo "grant-round: PR $PR is not OPEN" >&2; exit 12; }
+    if ! [[ "$branch" =~ ^[a-z]+/[A-Za-z0-9._+-]+$ ]] || ! git check-ref-format --branch "$branch" >/dev/null 2>&1; then
+        echo "grant-round: PR $PR head branch '$branch' is not a type/slug branch" >&2
+        exit 12
+    fi
+    if [ "$live_head" != "$HEAD_SHA" ]; then
+        echo "grant-round: $HEAD_SHA is not PR $PR's live head ($live_head); a record for an older head grants nothing" >&2
+        exit 15
+    fi
 fi
 
 # --- (a) the signed record ---------------------------------------------------
@@ -160,16 +197,20 @@ EOF_SNAP
     [ -z "$record" ] || continue
     [ "${word#* }" = "$HEAD_SHA" ] || continue
     go_verdict_mac_ok_text "$snap" "$SCOPE" "$QID" "$name" || continue
-    [ "$l10" = "pr: $PR" ] || continue
-    # an adopted repo's record carries a repo: line before the branch: line
-    lbr=$l11
-    case "$l11" in 'repo: '*) lbr=$l12 ;; esac
-    case "$lbr" in 'branch: '*) [ "${lbr#branch: }" = "$branch" ] || continue ;; esac
+    if [ "$BRANCH_FORM" = 1 ]; then
+        [ "$l10" = "branch: $branch" ] || continue
+    else
+        [ "$l10" = "pr: $PR" ] || continue
+        # an adopted repo's record carries a repo: line before the branch: line
+        lbr=$l11
+        case "$l11" in 'repo: '*) lbr=$l12 ;; esac
+        case "$lbr" in 'branch: '*) [ "${lbr#branch: }" = "$branch" ] || continue ;; esac
+    fi
     record="$QID/$name"
     rword="${word%% *}"
 done
 if [ -z "$record" ]; then
-    echo "grant-round: no signed write-verdict.sh record in $QID names head $HEAD_SHA for PR $PR (branch $branch)" >&2
+    echo "grant-round: no signed write-verdict.sh record in $QID names head $HEAD_SHA for $WHAT${PR:+ (branch $branch)}" >&2
     exit 4
 fi
 
@@ -268,13 +309,17 @@ if ([...sev].some(([k, s]) => big.has(s) && verdict.get(k) !== "deferred" && ver
 fi
 
 # (c) the head again, under the lock: do not mutate against an outdated PR head.
-view2="$(pr_json)" || fail 13 "gh pr view $PR failed"
-[ "$(printf '%s' "$view2" | jq -r '.headRefOid // empty')" = "$HEAD_SHA" ] \
-    && [ "$(printf '%s' "$view2" | jq -r '.headRefName // empty')" = "$branch" ] \
-    || fail 15 "PR $PR head moved while the lock was taken"
-[ "$(printf '%s' "$view2" | jq -r '.state // empty')" = "OPEN" ] \
-    && [ "$(printf '%s' "$view2" | jq -r '.isCrossRepository')" = "false" ] \
-    || fail 12 "PR $PR is no longer an open same-repo PR"
+if [ "$BRANCH_FORM" = 1 ]; then
+    tip_ok || fail 15 "$branch tip moved while the lock was taken"
+else
+    view2="$(pr_json)" || fail 13 "gh pr view $PR failed"
+    [ "$(printf '%s' "$view2" | jq -r '.headRefOid // empty')" = "$HEAD_SHA" ] \
+        && [ "$(printf '%s' "$view2" | jq -r '.headRefName // empty')" = "$branch" ] \
+        || fail 15 "PR $PR head moved while the lock was taken"
+    [ "$(printf '%s' "$view2" | jq -r '.state // empty')" = "OPEN" ] \
+        && [ "$(printf '%s' "$view2" | jq -r '.isCrossRepository')" = "false" ] \
+        || fail 12 "PR $PR is no longer an open same-repo PR"
+fi
 
 ts="$(date +%Y%m%dT%H%M%S)-$$"
 cp -p "$round_f" "$round_f.bak-$ts" || fail 5 "could not back up $round_f"
@@ -292,7 +337,7 @@ if ! { cat "$verd_f" 2>/dev/null || [ ! -e "$verd_f" ]; } > "$tmp_verd" \
     fail 5 "cannot stage the grant for $branch"
 fi
 # The audit line goes in before either rename: a failed append then changes nothing.
-audit_tail="pr=$PR branch=$branch head=$HEAD_SHA record=$record"
+audit_tail="pr=${PR:-none} branch=$branch head=$HEAD_SHA record=$record"
 if ! printf '%s %s round=%s->2 by=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$audit_tail" "$round" \
         "${CLAUDE_CODE_SESSION_ID:-unknown}" >> "$audit_f"; then
     rm -f "$tmp_verd" "$tmp_round" "$pre_verd"
@@ -333,5 +378,5 @@ fi
 trap - INT TERM HUP
 rm -f "$pre_verd"
 release
-echo "granted one review round on $branch (PR $PR): round $round -> 2, $record consumed, backup .round.bak-$ts"
+echo "granted one review round on $branch ($WHAT): round $round -> 2, $record consumed, backup .round.bak-$ts"
 exit 0
