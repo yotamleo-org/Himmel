@@ -4032,7 +4032,8 @@ test("R13-fold, R13b-fold: fold-list keeps round 5's minors after a closure roun
   const before = await fold(t.a);
   expect(before.err).toBe("");
   expect(before.out.trim().split("\n")).toEqual([`- m-a (minor) spec r5 ${r5}`, `- m-b (medium) spec r5 ${r5}`, `- M-c (major) spec r5 ${r5}`]);
-  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **c1** (minor) a note on unchanged text")).err).toBe("");
+  const tk = namedTokenOf(t.specs, "spec", 5);
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **c1** (minor) a note on unchanged text", `NAMED-OPEN m-a ${tk} -> c1`, `NAMED-OPEN m-b ${tk} -> c1`, `NAMED-FIXED M-c ${tk}`)).err).toBe("");
   const key2 = "HIMMEL-9712"; const y = join(t.dir, `${key2}-y.md`); writeFileSync(y, front(key2, "# Y\n"));
   expect((await sealOn(`${y}.critic-spec-r1.md`, [y], "SPEC FINDINGS 1", "- **m-z** (minor) elsewhere")).err).toBe("");
   expect((await fold(t.a)).out.trim().split("\n")).toEqual([`- m-a (minor) spec r5 ${r5}`, `- m-b (medium) spec r5 ${r5}`, `- c1 (minor; out-of-closure) spec r6 ${r6}`]);
@@ -4041,7 +4042,8 @@ test("R13-fold, R13b-fold: fold-list keeps round 5's minors after a closure roun
 
 test("fold-list kind scoped collisions preserve first-added provenance within each kind", async () => {
   const t = await roundTree(["- **F1** (minor) original spec note", "- **M1** (major) close this"], ["- **F1** (medium) plan note"]);
-  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 2", "- **F1** (medium) repeated note", "- **F2** (minor) later note")).err).toBe("");
+  const tk = namedTokenOf(t.specs, "spec", 5);
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 2", "- **F1** (medium) repeated note", "- **F2** (minor) later note", `NAMED-OPEN F1 ${tk} -> F1`, `NAMED-FIXED M1 ${tk}`)).err).toBe("");
   const folded = await verb(false, "fold-list", "--spec", t.a, "--specs", t.specs);
   expect(folded.code).toBe(0);
   expect(folded.out.trim().split("\n")).toEqual([
@@ -10461,6 +10463,9 @@ test("R14-R18: the seal refuses a return that misses, repeats or mis-tokens an a
   expect(rowsOf(t.specs, "round").filter((x) => x.round === 6)).toEqual([]);
   expect((await seal("- **C1** (minor) the placement fix leaves one wording gap", `NAMED-FIXED F40 ${tok}`, `NAMED-OPEN F41 ${tok} -> C1`, `NAMED-FIXED F42 ${tok}`)).err).toBe("");
   expect(rowsOf(t.specs, "round").find((x) => x.critic === "spec" && x.round === 6)).toMatchObject({ mode: "closure", named_fixed: [`F40@${tok}`, `F42@${tok}`], named_open: [`F41@${tok}->C1`] });
+  const fold = (await routeCli("fold-list", "--spec", t.a, "--specs", t.specs)).out;
+  for (const id of ["F41", "C1", "P31", "P32"]) expect(fold).toContain(`- ${id} (`);
+  for (const id of ["F40", "F42"]) expect(fold).not.toContain(`- ${id} (`);
 });
 });
 

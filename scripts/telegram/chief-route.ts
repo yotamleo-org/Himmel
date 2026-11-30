@@ -2229,11 +2229,13 @@ export async function foldList(specArg: string, specsArg?: string): Promise<stri
   for (const kind of KINDS) {
     const rounds = [...seededReturns(rows, kind).map(s => ({ ...s, round: Number(seedOf(rows)?.[kind]) || 0 })), ...roundRows(rows, kind).map(r => ({ ...r, round: Number(r.round), verdict_path: String(r.verdict_path), findings: r.findings as Finding[], unrated_ids: r.unrated_ids as string[], mode: String(r.mode) }))]
       .sort((a, b) => a.round - b.round);
+    const answeredFixed = new Set(rounds.flatMap(r => ((r as { named_fixed?: unknown }).named_fixed as string[] | undefined) ?? []));
+    const open = (r: { return_sha: unknown }, id: string) => !answeredFixed.has(`${id}@${String(r.return_sha).slice(0, 12)}`);
     const full = rounds.filter(r => r.mode !== "closure").at(-1);
-    for (const f of full?.findings ?? []) if (!isBlocking(f)) add({ ...f, tag: tagOf(f) }, kind, full!.round, full!.verdict_path);
+    for (const f of full?.findings ?? []) if (!isBlocking(f) && open(full!, f.id)) add({ ...f, tag: tagOf(f) }, kind, full!.round, full!.verdict_path);
     for (const c of rounds.filter(r => r.mode === "closure" && (!full || r.round > full.round))) {
-      for (const f of c.findings ?? []) add({ ...f, tag: tagOf(f) }, kind, c.round, c.verdict_path);
-      for (const id of c.unrated_ids ?? []) add({ id, severity: "unrated" }, kind, c.round, c.verdict_path);
+      for (const f of c.findings ?? []) if (open(c, f.id)) add({ ...f, tag: tagOf(f) }, kind, c.round, c.verdict_path);
+      for (const id of c.unrated_ids ?? []) if (open(c, id)) add({ id, severity: "unrated" }, kind, c.round, c.verdict_path);
     }
     const last = rounds.at(-1);
     if (last) for (const b of blockingOf(last)) { const f = (last.findings ?? []).find(x => x.id === b.id); add({ id: b.id, severity: b.severity, tag: f ? tagOf(f) : "" }, kind, last.round, last.verdict_path); }
