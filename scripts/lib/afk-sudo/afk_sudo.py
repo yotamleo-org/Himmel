@@ -32,6 +32,9 @@ refused command's exact bytes; root freezes them with every file they name and s
 code writes a root-only grant plus a root-owned hash-only marker. scripts/hooks/approval-grant-check.sh, the
 last PreToolUse Bash member, spends it on the byte-identical retry in the same session and cwd and returns
 allow only on `result=granted`; every other hook still runs, and a deny from any of them wins.
+A grant the never-remote floor names (decision 1755) is still filed: its notice leads with the rule and a REAL RISK
+line, `result=pending … rule=R` says so, and the spend passes only while the floor names that same rule. A secret
+read and an oversize request stay refused (HARD_RULES), as does a named request whose files cannot be bound.
 
 The run kind (`run-request`) is mode-switched by the station config: `"mode": "allowlist"`
 (the default, also any other or absent value) runs only an argv a class names, as the class's
@@ -537,6 +540,7 @@ def execute_run(payload, config):
         if run_block(config).get("enabled") is not True:
             return {"result": "run-disabled"}
         texts = [read_copy(rid, f"f{i}") for i, f in enumerate(rec["files"]) if f["shown"]]
+        paths = [f["path"] for f in rec["files"] if f["shown"]]
         if rec["stdin"]["copy"]:
             texts.append(read_copy(rid, "stdin"))
         run_pw = user_pw(rec["run_as"])
@@ -544,7 +548,7 @@ def execute_run(payload, config):
         if run_pw is None or op_pw is None or run_pw.pw_uid != rec["uid"]:
             return {"result": "bad-user"}
         extra = config.get("never_remote_extra")
-        rule = nr.check(rec["argv"], texts, rec["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [])
+        rule = nr.check(rec["argv"], texts, rec["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [], paths=paths)
         if rule:
             return {"result": "never-remote", "rule": rule}
         if rec["run_as"] not in ("root", config.get("operator_user")):
@@ -626,6 +630,8 @@ def make_grant_builder(spec):
                "files": [e for e, _ in spec["files"]], "targets": spec["targets"], "cwd": spec["cwd"],
                "cwd_dev_ino": spec["cwd_dev_ino"], "session": spec["session"], "ticket": spec["ticket"],
                "blocked_by": spec["why"], "desc": spec["desc"], "created": created, "expires": expires}
+        if spec["rule"]:
+            rec["rule"] = spec["rule"]
         digest = rec_hash(rec)
         for d in (RECORDS, FILES, os.path.join(FILES, rid)):
             private_dir(d)
@@ -649,7 +655,8 @@ def execute_grant(payload, config):
         if not grant_enabled(config):
             return {"result": "grant-disabled"}
         t = int(now())
-        grant = {k: rec[k] for k in ("id", "cmd", "cmd_sha256", "words", "files", "targets", "cwd", "cwd_dev_ino", "session", "ticket")}
+        grant = {k: rec[k] for k in ("id", "cmd", "cmd_sha256", "words", "files", "targets", "cwd", "cwd_dev_ino", "session", "ticket",
+                                     "rule") if k in rec}
         grant.update(granted=t, expires=t + grant_ttl(config))
         private_dir(GRANTS)
         write_private(os.path.join(GRANTS, rid + ".json"), json.dumps(grant, sort_keys=True).encode())
@@ -690,9 +697,11 @@ def verify_grant(g, config):
     except (OSError, BadFile, KeyError, TypeError):
         return "changed"
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [g["cmd"]]
+    paths = [e["path"] for e, b in files if b is not None] + [None]
     extra = config.get("never_remote_extra")
-    rule = nr.check(g["words"], texts, g["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [])
-    return f"never-remote rule={rule}" if rule else "granted"
+    rule = nr.check(g["words"], texts, g["cwd"], op_pw.pw_dir, extra if isinstance(extra, list) else [], paths=paths,
+                    line=g["cmd"])
+    return f"never-remote rule={rule}" if rule and rule != g.get("rule") else "granted"
 
 
 def execute(payload, config):
@@ -720,6 +729,11 @@ EL_CAP, EL_KEEP = 120, 100
 ARGS_SHOWN = 10
 SCRIPT_LINES, LINE_KEEP = 10, 100
 HEAD_DESC, HEAD_REASON, HEAD_CMD = 75, 56, 85
+HARD_RULES = ("secret-read", "oversize")
+RULE_RISK = {"disk-wipe": "this command can wipe a disk or a top-level directory",
+             "guards-off": "this command can switch a guard off (a guard file, live settings or a bypass flag)",
+             "main-history": "this command can force-push or delete main",
+             "approval-system": "this command touches the approval system itself"}
 
 
 def notice_token():
@@ -963,7 +977,8 @@ def plain_reason(why):
 
 def grant_facts(rec, nonce, ttl, digest):
     """The grant notice (HTML, at most MSG_CAP) and whether anything was cut (the full request is then attached).
-    Built from root's frozen record only, never from the classifier-denial log. The head is five lines, six when the
+    Built from root's frozen record only, never from the classifier-denial log. A request filed on a never-remote rule
+    leads with one marked line naming the rule and its risk. The head is five lines, six when the
     command has more than one: the exact reply, what the agent says the command does (its claim), the refusal reason
     in plain words, the first line of the raw command (unverified: the agent's text), `…(+n lines)` for the rest of
     it, and the chief's view. A file the command runs shows its path and
@@ -975,7 +990,10 @@ def grant_facts(rec, nonce, ttl, digest):
     desc, dcut = word_cut(rec.get("desc") or "", HEAD_DESC)
     first, fcut = word_cut(lines[0], HEAD_CMD)
     reason = plain_reason(rec.get("blocked_by"))
-    head = [f"approve {rid} <b>{nonce}</b> &lt;code&gt; → run once · deny {rid} {nonce} → refuse",
+    rule = rec.get("rule")
+    head = ([f"⚠️ <b>NEVER-REMOTE {esc(rule)[0]} — REAL RISK</b>: {RULE_RISK.get(rule, 'the station floor names this command')}"]
+            if rule else [])
+    head += [f"approve {rid} <b>{nonce}</b> &lt;code&gt; → run once · deny {rid} {nonce} → refuse",
             "The agent says: " + (esc(desc)[0] + ("…" if dcut else "") if desc else "(no description given)"),
             "The classifier says: " + (reason or "(no reason given)"),
             f"Command (unverified): $ {esc(first)[0]}" + ("…" if fcut else "")]
@@ -1214,8 +1232,9 @@ def run_request(broker, config, args):
     except BadFile:
         files, targets, unbound = [], [], True  # the floor still reads the argv, so a wipe of /dev/x stays never-remote
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [stdin.decode("utf-8", "replace")]
+    paths = [e["path"] for e, b in files if b is not None] + [None]
     extra = config.get("never_remote_extra")
-    rule = nr.check(argv, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [])
+    rule = nr.check(argv, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], paths=paths)
     if rule:
         refuse_row(meta, "never-remote", rule=rule)
         print(f"result=never-remote rule={rule}")
@@ -1302,9 +1321,10 @@ def grant_request(broker, config, args):
     except BadFile:
         files, targets, unbound = [], [], True  # the floor still reads the words
     texts = [b.decode("utf-8", "replace") for _, b in files if b is not None] + [cmd]
+    paths = [e["path"] for e, b in files if b is not None] + [None]
     extra = config.get("never_remote_extra")
-    rule = nr.check(words, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [])
-    if rule:
+    rule = nr.check(words, texts, cwd, op_pw.pw_dir, extra if isinstance(extra, list) else [], paths=paths, line=cmd)
+    if rule in HARD_RULES or (rule and unbound):
         refuse_row(meta, "never-remote", rule=rule)
         print(f"result=never-remote rule={rule}")
         return 5
@@ -1318,7 +1338,7 @@ def grant_request(broker, config, args):
     st = os.stat(cwd)
     spec = {"cmd": cmd, "raw": raw, "sha": sha, "words": words, "files": files, "targets": targets, "cwd": cwd,
             "cwd_dev_ino": [st.st_dev, st.st_ino], "session": meta["session"], "ticket": meta["ticket"], "why": clean(args.why, 300),
-            "desc": clean((args.desc.strip().splitlines() or [""])[0], 200)}
+            "desc": clean((args.desc.strip().splitlines() or [""])[0], 200), "rule": rule}
     ttl = grant_ttl(config)
     broker.retain = prune
     rid, expires, nonce = broker.request("grant", f"grant {sha[:12]}", make_grant_builder(spec),
@@ -1334,7 +1354,7 @@ def grant_request(broker, config, args):
     if not ok:
         print(f"result=notice-failed id={rid}")
         return 5
-    print(f"result=pending id={rid} expires={expires} operator={int(config['operator_id'])}")
+    print(f"result=pending id={rid} expires={expires} operator={int(config['operator_id'])}" + (f" rule={rule}" if rule else ""))
     return 0
 
 
@@ -1587,7 +1607,8 @@ def execute_op(payload, config):
             return {"result": "bad-user"}
         argv = op_argv(script, rid, op_pw.pw_name, schema, rec["params"], rec.get("session"))
         extra = config.get("never_remote_extra")
-        rule = nr.check(op_floor_argv(rec["name"], schema, rec["params"]), [], "/", op_pw.pw_dir, extra if isinstance(extra, list) else [])
+        rule = nr.check(op_floor_argv(rec["name"], schema, rec["params"]), [], "/", op_pw.pw_dir, extra if isinstance(extra, list) else [],
+                        loose=True)
         if rule:
             return {"result": "never-remote", "rule": rule}
         rc, st, streams, ms = run_op(argv, schema, op_pw)
@@ -1649,7 +1670,7 @@ def op_request(broker, config, args):
         return 5
     argv = op_argv(script, "check", op_pw.pw_name, schema, params, meta["session"])
     extra = config.get("never_remote_extra")
-    rule = nr.check(op_floor_argv(name, schema, params), [], "/", op_pw.pw_dir, extra if isinstance(extra, list) else [])
+    rule = nr.check(op_floor_argv(name, schema, params), [], "/", op_pw.pw_dir, extra if isinstance(extra, list) else [], loose=True)
     if rule:
         refuse_row(dict(meta, kind="op"), "never-remote", rule=rule)
         print(f"result=never-remote rule={rule}")

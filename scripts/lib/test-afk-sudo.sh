@@ -1840,6 +1840,60 @@ out=$(greq 0 'cat ~/.ssh/id_rsa')
 assert_contains "the floor refuses a secret read before any notice" "result=never-remote rule=secret-read" "$out"
 assert_eq "no notice was sent for it" "" "$(tg notice sendMessage text)"
 
+echo "== HIMMEL-11531: the floor matches only what a command really runs, and a hit asks the operator =="
+FM="$tmp/floor-work"; mkdir -p "$FM/.claude"
+printf '{"permissions": {"defaultMode": "bypassPermissions"}, "env": {"HIMMEL_EDIT_ON_MAIN_OK": "1"},\n "hooks": "/repo/scripts/hooks/guard.sh --dangerously-skip-permissions"}\n' > "$FM/.claude/settings.json"
+# shellcheck disable=SC2016 # script bodies, expanded by the script, not here
+printf 'tmp=$(mktemp -d)\ntrap '"'"'rm -rf "$tmp"'"'"' EXIT\ngrep -c bypassPermissions /repo/scripts/hooks/guard.sh /repo/.claude/settings.json\necho "rm -rf / is never run here"\n' > "$FM/ro.sh"
+# shellcheck disable=SC2016
+printf 'printf "%%s\\n" "$2" >> "$1"\n' > "$FM/ar.sh"
+printf -- '- 10:00 LIVE — the RED test removed /root and ran rm -rf / in a fake root\n' > "$FM/doc.md"
+printf 'Never run git push --force origin main from a worker.\n' > "$FM/brief.md"
+# shellcheck disable=SC2016
+printf 'X=/\nrm -rf "$X"\n' > "$FM/wipe.sh"
+FMN=0
+fm() { printf '%s' "$2" | AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" grant-request --session=S1 --ticket=HIMMEL-11531 --cwd="$FM" --why='[Code from External]' 2>&1; }
+fm_none() { local out; FMN=$((FMN + 1)); new_root "fmnone$FMN"; cfg_grant true; out=$(fm 0 "$2"); if [ "${out#*result=pending}" != "$out" ] && [ "${out#*rule=}" = "$out" ]; then pass "RED HIMMEL-11531: no floor rule: $1"; else fail "RED HIMMEL-11531: no floor rule: $1" "$out"; fi; }
+fm_rule() { local out; FMN=$((FMN + 1)); new_root "fmrule$FMN"; cfg_grant true; out=$(fm 0 "$3"); assert_contains "floor $1 still matches: $2" "rule=$1" "$out"; }
+fm_none "a cd into the home, then a list and an echo naming rm" 'cd ~ && ls; echo "rm the old tmp"'
+fm_none "a cd into a primary hooks directory, then a git log" 'cd /repo/scripts/hooks && git log --oneline -3'
+fm_none "a grep naming a guard path and a bypass flag" 'grep -n -- --dangerously-skip-permissions /repo/scripts/hooks/guard.sh'
+fm_none "a sed read of the primary settings file" 'sed -n 1,20p /repo/.claude/settings.json'
+fm_none "a cat of settings text that names a bypass mode, a flag and a guard path" 'cat .claude/settings.json'
+fm_none "a timeout wrapper of a read-only script whose text names rm, / and guard paths" 'timeout 60 bash ro.sh'
+fm_none "a bash wrapper of a read-only script" 'bash ro.sh | head -5'
+fm_none "a writer whose bullet text and doc name rm and /" 'bash ar.sh doc.md "LIVE — the RED test removed /root; rm -rf / was refused"'
+fm_none "a sed read of a brief that names a force push to main" 'sed -n 1,40p brief.md'
+fm_none "an echo of a bypass assignment" 'echo "set HIMMEL_EDIT_ON_MAIN_OK=1 to bypass"'
+fm_none "an lsblk next to an echo naming a disk tool" 'lsblk -o NAME,FSTYPE; echo "never run mkfs here"'
+fm_rule disk-wipe "rm -rf /" 'rm -rf /'
+fm_rule disk-wipe "a dd to a disk device" 'dd if=/dev/zero of=/dev/nvme0n1 bs=1M'
+fm_rule disk-wipe "a script that removes a variable bound to /" 'bash wipe.sh'
+fm_rule disk-wipe "an rm under xargs fed /" 'echo / | xargs rm -rf'
+fm_rule disk-wipe "an rm after a cd to /" 'cd / && rm -rf usr'
+fm_rule disk-wipe "a redirect to a disk device" 'cat img > /dev/sda'
+fm_rule guards-off "a sed -i of the primary settings file" 'sed -i s/a/b/ /repo/.claude/settings.json' # gnu-ok: a fixture command for the floor, never run
+fm_rule guards-off "a sed -i of settings after a cd" 'cd /repo/.claude && sed -i s/a/b/ settings.json' # gnu-ok: a fixture command for the floor, never run
+fm_rule guards-off "a redirect into the primary settings file" 'jq . x.json > /repo/.claude/settings.json'
+fm_rule guards-off "a claude launch with the bypass flag" 'claude --dangerously-skip-permissions -p hi'
+fm_rule guards-off "a bypass assignment on a launched process" 'HIMMEL_EDIT_ON_MAIN_OK=1 bash x.sh'
+fm_rule main-history "a real force push to main" 'git push -f origin main'
+
+new_root fmask; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
+out=$(fm 0 'rm -rf /'); id=$(rid "$out")
+assert_contains "RED HIMMEL-11531: a never-remote hit files a pending grant" "result=pending id=" "$out"
+assert_contains "RED HIMMEL-11531: the helper names the rule on the pending line" "rule=disk-wipe" "$out"
+text=$(tg notice sendMessage text)
+assert_contains "RED HIMMEL-11531: the notice's first line names the rule and says it is a real risk" "NEVER-REMOTE disk-wipe — REAL RISK" "$(printf '%s\n' "$text" | sed -n 1p)"
+assert_contains "RED HIMMEL-11531: the reply line still follows" "approve $id <b>$(state_nonce "$id")</b>" "$(printf '%s\n' "$text" | sed -n 2p)"
+assert_contains "RED HIMMEL-11531: the notice shows the exact command" "rm -rf /" "$text"
+approve 3 "$id" "$(code 3)" >/dev/null
+assert_contains "RED HIMMEL-11531: the approved grant spends while the floor names the same rule" "result=granted id=$id" "$(GC=$FM gspend 10 'rm -rf /')"
+new_root fmsecret; cfg_grant true
+out=$(fm 0 'cat ~/.ssh/id_rsa')
+assert_contains "RED HIMMEL-11531: secret-read still files nothing" "result=never-remote rule=secret-read" "$out"
+assert_eq "RED HIMMEL-11531: secret-read sends no notice" "" "$(tg notice sendMessage text)"
+
 echo "== HIMMEL-10735: the grant notice leads with the reply, the plain claim, the reason, the command =="
 gpl() { printf '%s' "$2" | AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) python3 -I "$HELPER" grant-request --session=S1 --ticket=HIMMEL-10735 --cwd="$GW" --why="$4" --desc="$3" 2>&1; }
 new_root gplain; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"

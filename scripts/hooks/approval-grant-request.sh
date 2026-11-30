@@ -142,14 +142,16 @@ fi
 field() { printf '%s\n' "$reply" | sed -n "s/^result=pending.* $1=\([^ ]*\).*/\1/p" | head -1; }
 case "$result" in
     pending)
-        id=$(field id) expires=$(field expires) op=$(field operator)
-        detach_run bash "$REQ" --card "$id" --operator "$op" --session "$who" --desc "$desc" --cmd "$cmd1"
-        detach_run bash "$REQ" --watch "$id" --expires "$expires" --operator "$op" --session "$who" --for "\`$head\` [$category]"
+        id=$(field id) expires=$(field expires) op=$(field operator) rule=$(field rule)
+        case "$rule" in *[!a-z-]*) rule=unknown ;; esac
+        risk=${rule:+"⚠️ never-remote $rule: real risk"}
+        detach_run bash "$REQ" --card "$id" --operator "$op" --session "$who" --desc "$risk${risk:+${desc:+ · }}$desc" --cmd "$cmd1"
+        detach_run bash "$REQ" --watch "$id" --expires "$expires" --operator "$op" --session "$who" --for "\`$head\` [$category]${rule:+ never-remote $rule}"
         until=$(date -d "@$expires" +%H:%M 2>/dev/null || date -r "$expires" +%H:%M 2>/dev/null)  # swallow-ok: GNU date, then BSD date; no time reads as empty
         # shellcheck disable=SC2016
         name_ok "$chief" && detach_run bash -c '. "$1" || exit 0; _mba_append_if_exists "$2" "- $(date +%H:%M) [afk-grant-request] $3"' \
             afk-grant-request "$MBA" "$CONSOLES/$chief.md" \
-            "AFK grant $id asked on the phone: session $who had \`$head\` refused by the classifier as [$category]; approve or deny it there before ${until:-its expiry}, or it expires and nothing runs"
+            "AFK grant $id asked on the phone: session $who had \`$head\` refused by the classifier as [$category]${rule:+, and the station never-remote rule $rule marks it a real risk}; approve or deny it there before ${until:-its expiry}, or it expires and nothing runs"
         ;;
     grant-disabled | disabled) ;;
     *)
@@ -157,7 +159,11 @@ case "$result" in
         told="its chief is told"
         [ -f "$CONSOLES/$chief.md" ] || told="its chief has no bridge inbox, so it is not told"
         case "$result" in
-            never-remote) why="the station's never-remote rule ${rule:-unknown} covers it, so it can never be approved from the phone: the worker must take another route; $told" ;;
+            never-remote)
+                case "${rule:-unknown}" in
+                    secret-read | oversize) why="the station's never-remote rule $rule covers it, so it can never be approved from the phone: the worker must take another route; $told" ;;
+                    *) why="the station's never-remote rule ${rule:-unknown} covers it and the installed approval helper predates decision 1755, so it still ends here: re-install the helper to have it asked on the phone; $told" ;;
+                esac ;;
             notice-failed) why="the approval helper could not send the ask to the phone (notice-failed)" ;;
             '') why="the approval helper did not answer" ;;
             *) why="the approval helper refused it ($result)" ;;
