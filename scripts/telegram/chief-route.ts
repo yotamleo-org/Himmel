@@ -5,6 +5,9 @@ import { selectDecisionNames, pinnedRead, boundedDirectoryNames, reviewedSpecHas
   type CappedFoldProof, type CappedLedgerProof, type EvidencePin, type EvidenceFilePin, type HistoryPin, type MemberAbsencePin, type ReturnPin } from "../jira/src/release/pinned.ts";
 import { isShort, namesKeyToken, normText, parseQuestion, shortAnswer } from "../jira/src/release/verbatim.ts";
 import { estimateLine, planOf, traceLint, type Lint } from "../jira/src/release/sign-lint.ts";
+import { readOperatorRecords, readSignerState, type ReleaseRecord } from "../jira/src/release/engine-core.ts";
+import { specCheck } from "../jira/src/release/spec-sign.ts";
+import type { SignerState } from "../jira/src/release/signer.ts";
 import { join, dirname, basename, resolve, isAbsolute } from "node:path";
 import { randomUUID, createHash } from "node:crypto";
 import { hostname, homedir } from "node:os";
@@ -915,6 +918,11 @@ export type RoundState = {
   critical_open: { id: string; class: string; kind: Kind; round: number; verdict_path: string; restore?: "broken" }[];
   restore_owed: { id: string; class: string; kind: Kind; round: number; decision: string; quote: string; opens: number }[];
 };
+export type RoundStatus = Omit<RoundState, "next"> & {
+  next: RoundState["next"] | "signed" | "edited";
+  signed?: { id: string; decision: string | null; release: string; spec_path: string; plan_path: string | null };
+  edited?: string[];
+};
 const KINDS = ["spec", "plan"] as const;
 type Restore = { row: LedgerRow; state: "owed" | "held" | "broken"; token: string; kind: Kind; round: number };
 type Checked = { epoch: number; override: LedgerRow | null; criticals: LedgerRow[]; extensions: LedgerRow[]; openers: Opener[]; restores: Restore[]; invalid: string[] };
@@ -1200,6 +1208,32 @@ function stateOf(key: string, rows: Rows): RoundState {
 // The round state of `key` from its ledger alone; throws when the ledger cannot be trusted (T10, T11, T12).
 export async function roundState(specsRoot: string, key: string): Promise<RoundState> {
   return stateOf(key, await loadLedger(specsRoot, key));
+}
+type Signatures = { records: ReleaseRecord[]; signer: SignerState };
+function readSignatures(): Signatures | null {
+  try { return { records: readOperatorRecords("spec", process.env), signer: readSignerState(process.env, null) }; } catch { return null; }
+}
+
+async function editedSinceSeal(rows: Rows): Promise<string[]> {
+  const out: string[] = [];
+  for (const kind of KINDS) for (const s of roundBefore(rows, kind, kindRound(rows, kind) + 1).sealed) {
+    const bytes = await readFile(s.read_path).catch(() => null);
+    if (bytes !== null && sha256(bytes) !== s.read_sha) out.push(s.read_path);
+  }
+  return [...new Set(out)];
+}
+
+export async function roundStatus(specsRoot: string, key: string, sig: Signatures | null = readSignatures()): Promise<RoundStatus> {
+  const rows = await loadLedger(specsRoot, key); const s = stateOf(key, rows);
+  const line = sig ? specCheck(process.env, [key], null, { records: sig.records, signer: sig.signer, issues: null }).lines[0] : "";
+  const rec = line.startsWith(`SPEC ok ${key} `) ? sig!.records.find(r => r.id === line.split(" ").at(-1)) : undefined;
+  if (rec) {
+    const signed = { id: rec.id, decision: rec.decision ?? null, release: rec.release, spec_path: String(rec.spec_path), plan_path: rec.plan_path ?? null };
+    return { ...s, next: "signed", why: `signed by ${rec.id}${rec.decision ? `, decision ${rec.decision}` : ""}: the spec${rec.plan_path ? " and plan" : ""} on disk are the signed bytes; ledger: ${s.why}`, signed };
+  }
+  const edited = s.next === "closure" ? await editedSinceSeal(rows) : [];
+  if (edited.length) return { ...s, next: "edited", why: `${edited.map(p => basename(p)).join(", ")} changed after its seal; ledger: ${s.why}`, edited };
+  return s;
 }
 const restoreCheckBlocks = async (specsRoot: string, key: string) => owedOf(await loadLedger(specsRoot, key)).map(restoreCheckBlock);
 
@@ -2964,11 +2998,11 @@ if (import.meta.main) {
       if (a.key === null) {
         const manifest = await readManifest(specs);
         const keys = new Set([...Object.keys(manifest.keys), ...(await listDir(ledgerDirOf(specs))).flatMap(n => { const key = ledgerKeyOfFile(n); return key !== null ? [key] : []; })]);
-        const out: Record<string, RoundState | { key: string; error: string }> = {};
-        for (const key of [...keys].sort()) out[key] = await roundState(specs, key).catch((e: Error) => ({ key, error: e.message }));
+        const out: Record<string, RoundStatus | { key: string; error: string }> = {}; const sig = readSignatures();
+        for (const key of [...keys].sort()) out[key] = await roundStatus(specs, key, sig).catch((e: Error) => ({ key, error: e.message }));
         console.log(JSON.stringify({ cap: CRITIC_ROUND_CAP, classes: OPERATOR_CRITICAL_CLASSES, keys: out }));
       } else {
-        const s = await roundState(specs, a.key); const { unsealed, unread } = await unsealedRounds(specs, a.key);
+        const s = await roundStatus(specs, a.key); const { unsealed, unread } = await unsealedRounds(specs, a.key);
         const head = `${s.key} spec=${s.spec} plan=${s.plan} writer=${s.writer} next=${s.next} cap=${s.cap}: ${s.why}${s.invalid.length ? `; invalid: ${s.invalid.join(", ")}` : ""}`;
         console.log(a.json ? JSON.stringify({ ...s, unsealed, unread }) : [head, ...unsealed.map(u => `unsealed: ${u.file}; seal it: ${u.command}`), ...unread.map(u => `unsealed-unread: ${u}`), ...await restoreCheckBlocks(specs, a.key)].join("\n"));
       }
