@@ -2264,7 +2264,6 @@ assert_rc "11798 r5 ctl cat .env refuses"                2 "$(run_case "$(j_bash
 assert_rc "11798 r5 ctl cat <(cat .env) refuses"         2 "$(run_case "$(j_bash 'cat <(cat .env)')")"
 }
 
-# --- 11913: a reader or find named by its full or relative path is judged by its program ---
 {
 assert_rc "11913 /bin/cat .env"                        2 "$(run_case "$(j_bash '/bin/cat .env')")"
 assert_rc "11913 ./cat .env"                               2 "$(run_case "$(j_bash './cat .env')")"
