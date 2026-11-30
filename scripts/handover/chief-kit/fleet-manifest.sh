@@ -452,7 +452,7 @@ retire_prs_load() {
         top=$(. "$HERE/../../lib/git-clean.sh" && git_env_scrub && git -C "$RETIRE_REPO" rev-parse --show-toplevel) || top=""
         here=$(cd -P -- "$RETIRE_REPO" && pwd -P) || here=""
         if [ -n "$top" ] && [ "$top" = "$here" ]; then
-            out=$(cd "$RETIRE_REPO" && . "$HERE/../../lib/git-clean.sh" && git_env_scrub && unset GH_REPO && _ts_gh pr list --state open --limit 500 --json headRefName -q '.[].headRefName' 2>"$RETIRE_WORK/prs.err") || out='!unreadable'
+            out=$(cd -P -- "$RETIRE_REPO" && . "$HERE/../../lib/git-clean.sh" && git_env_scrub && unset GH_REPO && _ts_gh pr list --state open --limit 500 --json headRefName -q '.[].headRefName' 2>"$RETIRE_WORK/prs.err") || out='!unreadable'
         else out='!unreadable'; fi
     fi
     n=$(printf '%s\n' "$out" | grep -c .)

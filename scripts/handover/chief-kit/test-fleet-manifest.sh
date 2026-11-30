@@ -699,23 +699,24 @@ out="$(FLEET_RETIRE_STALE_DAYS=3 FLEET_RETIRE_OPEN_PRS='' TICKET_STATUS_QUEUE_LO
 check '14. the apply leaves the unchecked row in the manifest' "$d14/TKT-41-N1401-pr.md" "$(jq -r '.workers[].doc' "$m14")"
 HOME="$real_home"; export HOME
 mkdir -p "$tmp/home15/.claude/handover" "$tmp/gitrepo15/sub" "$tmp/ghbin" "$tmp/yotamleo/reg15a" "$tmp/yotamleo/reg15b"
-git init -q "$tmp/gitrepo15"
+env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git init -q "$tmp/gitrepo15"
 printf '{"repos":{"reg15a":{"path":"%s","user":"yotamleo"},"reg15b":{"path":"%s","user":"yotamleo"}}}\n' "$tmp/gitrepo15/sub" "$tmp/gitrepo15" > "$tmp/home15/.claude/handover/registry.json"
 # shellcheck disable=SC2016
-printf '#!/bin/bash\necho "GH_REPO=${GH_REPO-unset}" >> "%s/gh-calls"\necho fix/tkt-51-something\n' "$tmp" > "$tmp/ghbin/gh"; chmod +x "$tmp/ghbin/gh"
+printf '#!/bin/bash\necho "GH_REPO=${GH_REPO-unset} $(pwd -P)" >> "%s/gh-calls"\necho fix/tkt-51-something\n' "$tmp" > "$tmp/ghbin/gh"; chmod +x "$tmp/ghbin/gh"
 for b in reg15a reg15b; do
     for k in 51:pr 52:gone; do
         printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$tmp/yotamleo/$b/TKT-${k%%:*}-N15${k%%:*}-${k##*:}.md"; touch -d '5 days ago' "$tmp/yotamleo/$b/TKT-${k%%:*}-N15${k%%:*}-${k##*:}.md"
     done
     printf '{"schema":1,"workers":[{"doc":"%s/TKT-51-N1551-pr.md","label":"N1551"},{"doc":"%s/TKT-52-N1552-gone.md","label":"N1552"}]}\n' "$tmp/yotamleo/$b" "$tmp/yotamleo/$b" > "$tmp/yotamleo/$b/chief.fleet.json"
 done
-dry="$(GH_REPO=other/repo PATH="$tmp/ghbin:$PATH" HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$tmp/yotamleo/reg15a/chief.fleet.json" 2>/dev/null)"
+dry="$(env -u FLEET_RETIRE_OPEN_PRS GH_REPO=other/repo PATH="$tmp/ghbin:$PATH" HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$tmp/yotamleo/reg15a/chief.fleet.json" 2>/dev/null)"
 check '15. a registered path inside another checkout keeps its rows' 2 "$(grep -c "	open PRs not ruled out$" <<<"$dry")"
 check '15. and asks gh nothing' no "$([ -e "$tmp/gh-calls" ] && echo yes || echo no)"
-dry="$(GH_REPO=other/repo PATH="$tmp/ghbin:$PATH" HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$tmp/yotamleo/reg15b/chief.fleet.json" 2>/dev/null)"
+dry="$(env -u FLEET_RETIRE_OPEN_PRS GH_REPO=other/repo PATH="$tmp/ghbin:$PATH" HOME="$tmp/home15" FLEET_RETIRE_STALE_DAYS=3 TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$tmp/yotamleo/reg15b/chief.fleet.json" 2>/dev/null)"
 check '15. a registered repo root is asked, and an open PR on the ticket keeps the row' 1 "$(grep -c "^keep	.*N1551.*open PR names its ticket$" <<<"$dry")"
 check '15. a ticket with no open PR there is retired' 1 "$(grep -c "^would-retire	.*N1552" <<<"$dry")"
-check '15. gh never sees the inherited GH_REPO' 0 "$(grep -c -v 'GH_REPO=unset' "$tmp/gh-calls")"
+check '15. gh never sees the inherited GH_REPO' 0 "$(grep -c -v '^GH_REPO=unset ' "$tmp/gh-calls")"
+check '15. gh runs in the registered repo root' 0 "$(grep -c -v "^GH_REPO=unset $(cd -P "$tmp/gitrepo15" && pwd -P)\$" "$tmp/gh-calls")"
 
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-fleet-manifest.sh"
