@@ -108,8 +108,18 @@ disarm_edit() {
     { printf '%s\n' "$CRON_TAB" | grep -vE "$TAG_RE" || true; }
 }
 cleanup_edit() {
-    [ -n "$(cron_entry)" ] || rm -f "$RUNNER_DIR/tmp-reap-cadence.sh"
+    if [ -n "$(cron_entry)" ]; then return 8; fi
+    rm -f "$RUNNER_DIR/tmp-reap-cadence.sh" || return 4
     printf '%s\n' "$CRON_TAB"
+}
+cleanup_runner() {
+    local rc=0
+    crontab_locked_rmw "$CRONTAB_BIN" cleanup_edit || rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        8) echo "tmp-reap-cadence: a new row was armed meanwhile; left armed"; return 0 ;;
+        *) return "$rc" ;;
+    esac
 }
 
 cmd_arm() {
@@ -194,12 +204,13 @@ cmd_disarm() {
     if [ -z "$(cron_entry)" ]; then
         mkdir -p "$RUNNER_DIR" || return 4
         : > "$RUNNER_DIR/.operator-disarmed" || { echo "ERR tmp-reap-cadence: cannot write the disarm marker in $RUNNER_DIR" >&2; return 4; }
+        if command -v "$CRONTAB_BIN" >/dev/null 2>&1; then cleanup_runner || return $?; fi
         echo "tmp-reap-cadence: nothing armed; it stays off until you run arm"
         return 0
     fi
     mkdir -p "$RUNNER_DIR" || return 4
     crontab_locked_rmw "$CRONTAB_BIN" disarm_edit || return $?
-    crontab_locked_rmw "$CRONTAB_BIN" cleanup_edit || return $?
+    cleanup_runner || return $?
     echo "tmp-reap-cadence: disarmed"
 }
 

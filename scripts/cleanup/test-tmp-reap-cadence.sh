@@ -163,9 +163,29 @@ check "setup arm for the disarm failure rows" 1 "$(rows)"
 TMPREAP_CRONTAB="$W/failcron" bash "$CAD" disarm >/dev/null 2>&1
 check "disarm exits 4 when the crontab write fails" 4 $?
 [ -x "$W/runner/tmp-reap-cadence.sh" ] && pass "a failed crontab write leaves the runner the row names" || fail "disarm deleted the runner although the row stays"
+cat > "$W/cleanfail" <<'SH'
+#!/usr/bin/env bash
+n=$(cat "$STUB_DIR/cfcnt" 2>/dev/null || echo 0)
+if [ "${1:-}" = "-l" ]; then
+    n=$((n+1)); echo "$n" > "$STUB_DIR/cfcnt"
+    [ "$n" -lt 3 ] || { echo "boom" >&2; exit 1; }
+    cat "$STUB_DIR/tab"
+else cat > "$STUB_DIR/tab"; fi
+SH
+chmod +x "$W/cleanfail"
+rm -f "$W/cfcnt"
+if TMPREAP_CRONTAB="$W/cleanfail" bash "$CAD" disarm >/dev/null 2>&1; then fail "disarm reported success though cleanup failed"; else pass "disarm fails when the cleanup step cannot read the crontab"; fi
+check "that failed disarm already removed the row" 0 "$(rows)"
+[ -x "$W/runner/tmp-reap-cadence.sh" ] && pass "that failed disarm left the runner for a retry" || fail "runner gone after a failed cleanup"
+bash "$CAD" disarm >/dev/null 2>&1
+check "the retry exits 0" 0 $?
+[ ! -e "$W/runner/tmp-reap-cadence.sh" ] && pass "the retry of disarm removes the runner a failed cleanup left" || fail "runner still there after the retry"
+rm -f "$W/runner/.operator-disarmed"; : > "$TAB"
+bash "$CAD" arm >/dev/null 2>&1
 rm -f "$W/rowcnt"
-TMPREAP_CRONTAB="$W/rowcron" bash "$CAD" disarm >/dev/null 2>&1
+TMPREAP_CRONTAB="$W/rowcron" bash "$CAD" disarm >"$W/rowcron.out" 2>&1
 check "disarm exits 0 when a row came back after its write" 0 $?
+grep -q 'left armed' "$W/rowcron.out" && pass "disarm says a new row was left armed" || fail "rowcron output: $(cat "$W/rowcron.out")"
 [ -x "$W/runner/tmp-reap-cadence.sh" ] && pass "disarm keeps the runner when an active row is back under the lock" || fail "disarm deleted the runner of a row that came back"
 bash "$CAD" disarm >/dev/null 2>&1
 check "a plain disarm removes the row" 0 "$(rows)"
