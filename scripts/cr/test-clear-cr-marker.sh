@@ -4846,6 +4846,12 @@ write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)" \
 run_clear "$tmp" 14 "14h-control a verdict amend at a merge-forward tip is not a disposition row and blocks the carry -> exit 14"
 rm -rf "$tmp"
 
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)" \
+    "$(printf '{"kind":"amend","ts":"2026-12-01T10:31:00Z","branch":"feat/x","target_head":"%s","finding_id":"f1","set":{"disposition":"fix-here","verdict":"fixed"},"reason":"x","head":"%s"}' "$sha" "$B")"
+run_clear "$tmp" 14 "14i-control an amend setting a disposition and a verdict is not a pure disposition row and blocks the carry -> exit 14"
+rm -rf "$tmp"
+
 mfc_case() {
     make_repo || exit 1
     git -C "$tmp" commit -qm "scaffold" >/dev/null 2>&1
