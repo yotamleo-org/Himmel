@@ -3191,7 +3191,8 @@ cap_queue_line() {
         f && /^## / { f = 0 }
         f && !d && index($0, "queue:") == 1 { print ENVIRON["CQ_NEW"]; d = 1; next }
         { print }' "$doc" > "$tmp"; then
-        mv "$tmp" "$doc" || { rm -f "$tmp"; err "warning: could not write the bounded queue: line into $doc"; return 0; }  # prim-ok: the temp file sits beside the doc, one rename, and the doc is this next's own unwritten successor
+        atomic_write "$doc" < "$tmp" || err "warning: could not write the bounded queue: line into $doc"
+        rm -f "$tmp"
     else
         rm -f "$tmp"; err "warning: could not write the bounded queue: line into $doc"
     fi
@@ -3709,13 +3710,15 @@ cmd_next() {
     CHIEF_MUST_CAP=1000000 must_disposition_section "$predecessor_doc" "$(dirname "$predecessor_doc")" "$LIVE_WORKER_ROWS" "$dead_rows" "$successor_manifest" "$read_manifest" > "$doc.must"
     if grep -q '^- ' "$doc.must"; then
         if awk -v p="${must_txt##*/}" '/^Rule on each row/ && !d { print $0 " Every row, uncut, beside this doc: " p; d = 1; next } { print }' "$doc.must" > "$doc.mustfull" && cp "$doc.mustfull" "$must_txt"; then
-            prune_count="$(bash "$kit/priority-prune.sh" --doc "$doc" ${NEXT_DISPATCH_MIRROR:+--mirror "$NEXT_DISPATCH_MIRROR"} --count 2>/dev/null)" || prune_count=""  # swallow-ok: no count adds no row
+            if ! prune_count="$(bash "$kit/priority-prune.sh" --doc "$doc" ${NEXT_DISPATCH_MIRROR:+--mirror "$NEXT_DISPATCH_MIRROR"} --count)"; then
+                err "warning: priority-prune.sh could not count the closed priority keys; the Must disposition has no prune row"
+                prune_count=""
+            fi
             prune_closed="${prune_count%/*}"; prune_total="${prune_count#*/}"
             case "$prune_closed" in ''|*[!0-9]*|0) ;; *) must_added="- priority: $prune_closed/$prune_total keys closed; prune with an operator OK: bash $kit/priority-prune.sh --doc \"<this file>\" --apply" ;; esac
             must_cap_cut "${CHIEF_MUST_CAP:-3}" "${CHIEF_MUST_CUT:-1}" "$must_added" < "$doc.mustfull" > "$doc.must"
         else
             err "warning: could not write $must_txt; the Must disposition section carries every row"
-            cp "$doc.must" "$doc.mustfull" 2>/dev/null || :  # swallow-ok: the section below is the whole render
         fi
         printed_keys="$(sed -n 's/^- operator-directed \([A-Za-z][A-Za-z0-9]*-[0-9][0-9]*\) .*/\1/p' "$doc.must" | tr '\n' ' ')"
         OPERATOR_DIRECTED_KEYS="$(printf '%s %s\n' "$OPERATOR_DIRECTED_KEYS" "$printed_keys" | tr -s ' ' '\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ')"
