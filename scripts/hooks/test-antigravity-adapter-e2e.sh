@@ -1217,6 +1217,26 @@ printf '%s\n' "$DECOY_REC" > "$TR_DIR/t41.jsonl"
 post_ok "H41 a 600 KiB step after a SYSTEM_MESSAGE exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h41 48 "$TR_DIR/t41.jsonl")"
 if has_peer_mark conv-h41; then ok "H41 the SYSTEM_MESSAGE before a step past the tail window is scanned"; else bad "H41 the SYSTEM_MESSAGE before a step past the tail window is scanned"; fi
 
+{
+    jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:1,content:"decoy"}'
+    jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:46,content:"clean"}'
+    jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:47,content:$c}'
+    jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:49,content:"later"}'
+    jq -cn --rawfile c "$TR_DIR/big-pad.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:48,content:$c}'
+} > "$TR_DIR/t42.jsonl"
+post_ok "H42 a late-landing 600 KiB step behind a later step's row exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h42 48 "$TR_DIR/t42.jsonl")"
+if has_peer_mark conv-h42; then ok "H42 the step-index boundary, not file order, picks the SYSTEM_MESSAGE run"; else bad "H42 the step-index boundary, not file order, picks the SYSTEM_MESSAGE run"; fi
+
+{
+    jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:1,content:"decoy"}'
+    jq -cn --arg c "old output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}'
+    jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:29,content:"clean"}'
+    jq -cn --rawfile c "$TR_DIR/big-pad.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:30,content:$c}'
+    jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:31,content:"later"}'
+} > "$TR_DIR/t43.jsonl"
+post_ok "H43 a 600 KiB step after an old SYSTEM_MESSAGE and a clean step exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h43 30 "$TR_DIR/t43.jsonl")"
+if has_peer_mark conv-h43; then bad "H43 an old SYSTEM_MESSAGE behind a clean step is not rescanned on the whole-file path"; else ok "H43 an old SYSTEM_MESSAGE behind a clean step is not rescanned on the whole-file path"; fi
+
 STUB_ROOT="$TMP/stub-root"
 mkdir -p "$STUB_ROOT/scripts"
 for e in "$REPO"/scripts/*; do [ "${e##*/}" = hooks ] || ln -s "$e" "$STUB_ROOT/scripts/${e##*/}"; done

@@ -203,10 +203,11 @@ step_lines() {
     # shellcheck disable=SC2016
     if ! printf '%s\n' "$tailed" | jq -Rne --argjson s "$step" '[inputs | fromjson? | select(type == "object" and .step_index == $s and (.status == "DONE" or .status == "ERROR") and has("content"))] | length > 0' >/dev/null 2>&1; then
         # shellcheck disable=SC2016
-        jq -Rcn --argjson s "$step" 'foreach (inputs | fromjson? | select(type == "object")) as $r ({pend: [], out: []};
-            if $r.type == "SYSTEM_MESSAGE" then .pend += [$r] | .out = []
-            elif $r.step_index == $s then .out = (.pend + [$r]) | .pend = []
-            else .pend = [] | .out = [] end; .out[])' < "$tr" 2>/dev/null
+        jq -Rcn --argjson s "$step" 'reduce (inputs | fromjson? | select(type == "object" and (.step_index | type) == "number")) as $r ({prev: -1, sys: [], rows: []};
+            if $r.step_index == $s then .rows += [$r]
+            elif $r.type == "SYSTEM_MESSAGE" then (if $r.step_index < $s and $r.step_index > .prev then .sys += [$r] else . end)
+            elif $r.step_index < $s and $r.step_index > .prev then .prev = $r.step_index | .sys |= map(select(.step_index > $r.step_index))
+            else . end) | .rows[], .sys[], {type: "PREV", step_index: .prev}' < "$tr" 2>/dev/null
     fi
     case "$art" in
         /*)
