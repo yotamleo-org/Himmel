@@ -22,7 +22,7 @@ the earlier audit are in [`prompt-cache.md`](prompt-cache.md).
   when its `cache_read` is under half the previous turn's, it created more than it read,
   and the previous read was at least 20,000, **and** it is not explained by a compaction
   (a `compact_boundary` row between the two turns, or the context shrank over 25 %) or by
-  the idle gap reaching the session's TTL (3600 s once the session wrote a 1-hour entry,
+  the idle gap reaching the session's TTL (3600 s from the session's first 1-hour write on, with earlier gaps judged at 300 s,
   else 300 s). Other classes: `first` (a session's first turn), `normal` (append growth).
 - **Edit times** come from file mtimes (memory folder, user and project files), the
   primary checkout's pull log, and git commit times. A "live session" is any transcript
@@ -43,7 +43,8 @@ Turns in the window with `cache_creation_input_tokens > 0` (178,650):
 Unexplained rewrites are 4.2 % of all cache written, and **none falls on 2026-11-30**.
 Hourly cache written on 11-30 runs 2.4 M to 16.1 M tokens, all `normal` growth (the
 16.1 M hour at 02:00 is 35 sessions appending, no rewrite). The 11-30 weekly-bank rise
-(42 to 46 percent in one hour) is not a cache-rewrite burst in these transcripts.
+(42 to 46 percent in one hour) has no rewrite the detector flags in these transcripts (it can miss a partial
+invalidation or a collapse that created no tokens; see Limits).
 
 ## Result 1: fleet-wide spikes (the station-transcript check)
 
@@ -93,8 +94,9 @@ What the rewrites have in common:
   12 the account row only, 12 the tool delta only (9 with removals, 3 additions only), and
   15 neither.
 - **Not sufficient on its own.** Of 83 removal deltas whose next turn could be judged, 70
-  were followed by a kept cache and 13 by a rewrite; a removal that drops a tool the
-  session never loaded is invisible to the prefix.
+  were followed by a kept cache and 13 by a rewrite, so a recorded removal delta does not
+  by itself predict a rewrite; a removal of a tool the session never loaded may not reach
+  the prefix at all.
 - **Not the binary.** The Claude Code binary did not change in the window (2.1.332
   linked since 11-25).
 - **The synced skills/plugins rounds line up but are not sufficient.** Clusters B and C
@@ -126,7 +128,7 @@ session with a turn in the window (an upper bound on the sessions that loaded th
 |---|---|---|---|---|
 | memory file (not the index) | 11-28 01:14:21, one file | 41 | 0 | no rewrite seen |
 | memory file | 11-28 03:13:48, one file | 42 | 0 | no rewrite seen |
-| memory files | 11-28 06:00 to 06:31, 13 files | 65, counted only to 06:36:00 | 0 until 06:36:00; cluster B starts at 06:36:44, 5.7 min after the last write | **not cleared** for the last 5.7 min: its tool-list change precedes cluster B, see Result 1 |
+| memory files | 11-28 06:00 to 06:31, 13 files | 65, counted only to 06:36:00 | 0 until 06:36:00; cluster B starts at 06:36:44, 5.7 min after the last write | **not cleared** for the last 5.7 min: a tool-list change precedes cluster B (not shown to come from the writes), see Result 1 |
 | memory files | 11-29 00:35 to 00:45, 151 files | 23 | 0 | no rewrite seen |
 | memory files | 11-29 01:25 to 01:35, about 650 files | 36 | 0 | no rewrite seen |
 | memory index `MEMORY.md` | 11-29 06:18:13 | 24 | 0 | no rewrite seen |
@@ -174,7 +176,9 @@ Proposals, in the order to try:
    tools should leave the prefix unchanged; test it before relying on it.
 4. **Keep the MCP tools out of the cached prefix.** Load them through the deferred route
    only for roles that use them, so a server dropping does not move the block every
-   session carries.
+   session carries. First verify that deferral keeps both the tool definitions and the
+   MCP instructions out of the shared prefix; the worked example already holds a
+   `deferred_tools_delta`.
 
 For the edit kinds where no rewrite was seen (every row above except the two events,
 the 06:00 memory burst, nested `CLAUDE.md` and local settings), no cache-safe
@@ -198,7 +202,8 @@ holds constant). Plus the mechanisms found
 here, in this order: (a) a signed-in account or organization change mid-session (sign in
 to a different account on the guest, with a warm session across it; needs two logins);
 (b) disconnect and reconnect an MCP server mid-session, once with the same tool list and
-once with fewer tools, holding the MCP instructions constant in the first case; (c) rewrite the synced skills manifest. `cache-probe.sh
+once with fewer tools, changing the tool list alone in both cases and, as a third trial,
+the MCP instructions alone, so a miss is credited to the right change; (c) rewrite the synced skills manifest. `cache-probe.sh
 invalidation --event` is the reader.
 
 ## Limits
@@ -206,7 +211,9 @@ invalidation --event` is the reader.
 - Transcripts hold the sessions that happened to be live; edit times are not controlled
   and the load of an edited file by a given session is not shown.
 - Of the 50 main-session rewrites, 23 have the account row and 23 a tool-list delta,
-  35 either one and 15 neither; the 9 subagent rewrites were not joined. The account
+  35 either one and 15 neither (the row counted within 90 s before the turn, the delta
+  within 240 s, so "neither" means none in those windows, not that no event occurred);
+  the 9 subagent rewrites were not joined. The account
   rows are the 42 transcript lines that start "Remote Control disconnected"; two other
   lines that merely quote the phrase (a subagent hand-back, a relayed message) were
   dropped.
