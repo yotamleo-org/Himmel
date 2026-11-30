@@ -280,7 +280,7 @@ def live_head(pr):
     return out if r.returncode == 0 and re.fullmatch(r'[0-9a-f]{40}', out) else None
 
 
-def nogo_at_head(vdir, pr, head, skip):
+def nogo_at_head(vdir, pr, head, skip, unread):
     found = []
     for qid in sorted(os.listdir(vdir)):
         d = os.path.join(vdir, qid)
@@ -289,6 +289,7 @@ def nogo_at_head(vdir, pr, head, skip):
         try:
             names = sorted(os.listdir(d))
         except OSError:
+            unread.append(qid)
             continue
         for name in names:
             p = os.path.join(d, name)
@@ -298,6 +299,7 @@ def nogo_at_head(vdir, pr, head, skip):
                 with open(p, encoding='utf-8', errors='replace') as f:
                     lines = f.read(8192).replace('\r', '').split('\n')
             except OSError:
+                unread.append('%s/%s' % (qid, name[:-3]))
                 continue
             if 'pr: %s' % pr not in lines or '## Verdict' not in lines:
                 continue
@@ -319,14 +321,18 @@ def head_gate(s):
     elif live != s['head']:
         die('head %s is not the live head of PR %s: the live head is %s. A judge sent to a moved head repeats an '
             'earlier verdict; judge the live head' % (s['head'], s['pr'], live))
+    unread = []
     try:
         vdir = verdicts_dir()
-        found = nogo_at_head(vdir, str(s['pr']), s['head'], {s['qid']} | set(s.get('supersedes') or [])) \
+        found = nogo_at_head(vdir, str(s['pr']), s['head'], {s['qid']} | set(s.get('supersedes') or []), unread) \
             if vdir and os.path.isdir(vdir) else []
     except (OSError, subprocess.SubprocessError, UnicodeError) as e:
         print('gen-judge-brief: NO-GO check: verdict records unreadable (%s); not checked' % e.__class__.__name__,
               file=sys.stderr)
         return
+    if unread:
+        print('gen-judge-brief: NO-GO check: could not read %s; those records are not checked' % ', '.join(unread),
+              file=sys.stderr)
     if not found:
         return
     if s.get('rejudge_reason'):

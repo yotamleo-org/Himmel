@@ -663,7 +663,12 @@ printf 'x\n' > "$SROOT/$SSCOPE/verdicts/jn411a/aaa.md"; chmod 000 "$SROOT/$SSCOP
 vrec NO-GO jn411b judge "$HEAD40" 411
 if [ -r "$SROOT/$SSCOPE/verdicts/jn411a/aaa.md" ]; then pass "unreadable record: skipped, the fixture is readable here (root)"
 else
-    lspec u1 411 "$HEAD40" jn411c; lrefused "NO-GO at the head: an unreadable record beside a readable NO-GO still refuses" u1 "jn411a/judge" "jn411b/judge"
+    lspec u1 411 "$HEAD40" jn411c; lrefused "NO-GO at the head: an unreadable record beside a readable NO-GO still refuses" u1 "jn411a/judge" "jn411b/judge" "could not read jn411a/aaa"
+    printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/412"
+    vrec NO-GO jn412a judge "$HEAD40" 412
+    chmod 000 "$SROOT/$SSCOPE/verdicts/jn412a/judge.md"
+    lspec u2 412 "$HEAD40" jn412b; lok "NO-GO at the head: a lone unreadable record dispatches and says it was not checked" u2
+    has "NO-GO at the head: the unreadable record is named on stderr" "$(cat "$WORK/s.err")" "jn412a/judge"
 fi
 vrec NO-GO jx301 judge "$HEAD40" 301
 sspec s11 '["jk301"]'; srun s11
