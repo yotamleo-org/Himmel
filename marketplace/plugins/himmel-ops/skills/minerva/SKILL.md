@@ -164,11 +164,13 @@ growing your own context: Agent tool, `subagent_type: general-purpose`,
 returns a table`. Batch every pending lookup into one call. Its prompt lists
 the items, one per line, each with the question and where to look. It returns
 only a cite table, one row per item: `item | found, differs or missing |
-path:line | one quoted line`, and for a Fact ownership row the grep pattern it
-ran. No prose and no file dumps, and it writes nothing: you stay the one writer
-and copy the rows into the spec. Open a file yourself only for a `differs` or
-`missing` row, or where a design choice turns on the text. A row you cannot
-trace to a path and a line does not go into the spec.
+source | one quoted line`. The source is `path:line`, or for a ticket or a
+decision its key or number and the field read. A search that finds nothing
+returns `none (grep: <pattern>)` and the paths searched, which is the Fact
+ownership row's own form. No prose and no file dumps, and it writes nothing:
+you stay the one writer and copy the rows into the spec. Open a file yourself
+only for a `differs` or `missing` row, or where a design choice turns on the
+text. A row with no source of either kind does not go into the spec.
 
 **Choose the written-design size yourself.** At its brainstorming step "Size
 the Work", pick brainstorming step "A project" (the full written design) and say so;
