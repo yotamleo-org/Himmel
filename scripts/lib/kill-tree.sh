@@ -25,8 +25,8 @@
 # grandchild visible only in sweep 2's snapshot. Re-signalling an
 # already-dead pid is a harmless `kill -TERM ... || true` no-op, so no
 # separate "already signalled" set is needed. Total `ps` forks per
-# kill_tree() call is therefore at most 16, or exactly the number KILL_TREE_SWEEPS
-# holds when it is nonempty; otherwise 2 to 16, until a sweep adds no pid.
+# kill_tree() call is therefore at most 16, or exactly the validated count of a
+# nonempty KILL_TREE_SWEEPS; otherwise 2 to 16, until a sweep adds no pid.
 #
 #
 # Bash 3.2 safe: no associative arrays, visited-set membership is a plain
