@@ -179,8 +179,8 @@ When a caller does, the usage preflight remains the gate on the subscription ban
 
 ## The user's chain
 
-`HIMMEL_API_CHAIN` lets one user choose, for the judge, critic, eval and every other call they launch, which API
-accounts are tried and in what order, and whether the subscription is the last step. Unset (the default) changes
+`HIMMEL_API_CHAIN` lets one user choose, for the calls they launch, which API accounts are tried and in what order,
+and whether the subscription is the last step (not for a judge, critic or eval call: see below). Unset (the default) changes
 nothing: `HIMMEL_API_ACCOUNT` and `HIMMEL_API_FALLBACK` behave as described above, the subscription stays off, and
 every existing user keeps working. Set it in the shell or settings that launch the call, as a comma list of account
 letters, optionally ending in `sub`:
@@ -191,12 +191,21 @@ letters, optionally ending in `sub`:
 | `A,B,sub` | tries A, then B, then runs once on the subscription |
 | `sub` | no API call at all: needs no lane, account or key, so a user with no API still gets their answer |
 
-- **It owns the call's account and fallback.** `HIMMEL_API_ACCOUNT` and `HIMMEL_API_FALLBACK` are ignored for the
-  call. Without `sub` the subscription never runs, even with `HIMMEL_API_FALLBACK=on` (the alert says
-  `fallback: off (HIMMEL_API_CHAIN does not end in sub)`); with `sub` it runs whatever `HIMMEL_API_FALLBACK` says.
+- **`sub` is refused for a judge, critic or eval call.** Standing rule 28 says those API calls never fall back to
+  the subscription, and it has not been reconciled with decision 1110 (the user's own choice). Until it is, a chain
+  that names `sub` for kind `judge`, `critic` or `eval` is refused before any request
+  (`refused: HIMMEL_API_CHAIN names sub, which a <kind> call never takes`); such a call may still use a chain of
+  account letters. Any other kind (bulk, graphify, other, ...) may end its chain in `sub`.
+- **It owns the call's account.** `HIMMEL_API_ACCOUNT` is ignored for the call. Without `sub` the subscription never
+  runs, even with `HIMMEL_API_FALLBACK=on` (the alert says `fallback: off (HIMMEL_API_CHAIN allows no subscription
+  step)`). With `sub` it runs when `HIMMEL_API_FALLBACK` is unset or any value but `off`.
+- **An explicit `HIMMEL_API_FALLBACK=off` wins over a chain.** A caller that pins it (the graph refresh and the
+  lane-quality run do) never gets the subscription from an ambient chain: `sub` is dropped from the chain, and a
+  chain of `sub` alone is refused.
 - **Order is the list's order**, not the credit grant's expiry. An account marked exhausted or with no room for the
-  budget is passed over, and a marked one is taken only when no other account has room. A caller's `ANTHROPIC_API_KEY`
-  cannot follow the walk, as on auto, so each account reads its own key file.
+  budget is passed over, and a marked one is taken only when no other account has room. Each account reads its own
+  key file: a caller's `ANTHROPIC_API_KEY` cannot follow the walk, so with a chain set it is refused before any
+  request, and the subscription does not run for that refusal.
 - **The walk stops at the first account that answers**, including with an error that is not about credit: the call
   failed on its own account, not the account's credit, so the next account would fail the same way. Only the end of
   the chain (every account out of credit or rejected, or a failed call) reaches `sub`.
@@ -206,8 +215,8 @@ letters, optionally ending in `sub`:
   lane). A chain is explicit naming, so it skips the himmel-repo-only gate of auto routing and the role map.
 - **A chain of `sub` alone** raises no alert (it is the user's own choice); the launch row is the usual
   `sub-fallback` row.
-- **A malformed chain** (an unknown or repeated letter, an empty entry, an entry after `sub`) is refused before any
-  call, with no fallback.
+- **A malformed chain** (an unknown or repeated letter, an empty entry, an entry after `sub`, any character but
+  letters and commas) is refused before any call, with no fallback.
 - **`judge-call.sh` reads it through `claude-api.sh`**, so one value drives every kind.
 
 ## Records

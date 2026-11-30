@@ -22,8 +22,9 @@
 #        [HIMMEL_API_FALLBACK=on] opts this caller into the subscription fallback below; unset or any other value is off (default off)
 #        [HIMMEL_API_CHAIN=<letters>[,sub]] the user's own chain: the accounts named, tried in that order (a credit-exhausted or
 #        rejected account moves the call to the next one), then the subscription only when the chain ends in sub. It replaces
-#        HIMMEL_API_ACCOUNT and HIMMEL_API_FALLBACK for the call, so it names no repo gate; a chain of sub alone needs no API lane,
-#        account or key. A critic call never runs on the subscription, whatever the chain says. Unset = the behaviour above.
+#        HIMMEL_API_ACCOUNT for the call, so it names no repo gate; a chain of sub alone needs no API lane, account or key. An
+#        explicit HIMMEL_API_FALLBACK=off wins over sub, and a judge, critic or eval call is refused a chain naming sub.
+#        Unset = the behaviour above.
 #        [HIMMEL_API_ALERT_CMD=<path>] test seam: the alert sender, run with TG_* in its env (default the Telegram
 #        notification sender, scripts/telegram/session-status.ts)  [HIMMEL_API_ALERT_DIR=<dir>] rate-limit stamps
 #        [HIMMEL_API_ALERT_ENV_ROOT=<dir>] test seam: the directory whose .env the alert reads its chat ids from
@@ -316,7 +317,7 @@ fail_over() {
     decision="off (HIMMEL_API_FALLBACK unset: default off)"
   elif [ "$HIMMEL_API_FALLBACK" = off ]; then
     decision="off (HIMMEL_API_FALLBACK=off)"
-    [ "$CHAIN_ON" != 1 ] || decision="off (HIMMEL_API_CHAIN does not end in sub)"
+    [ "$CHAIN_ON" != 1 ] || decision="off (HIMMEL_API_CHAIN allows no subscription step)"
   elif [ "$HIMMEL_API_FALLBACK" != on ]; then
     decision="off (HIMMEL_API_FALLBACK=$HIMMEL_API_FALLBACK is not on)"
   elif [ "$KIND_SAFE" = critic ]; then
@@ -457,7 +458,14 @@ if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
     fi
   done
   if [ -n "$CHAIN_ERR" ]; then NO_FB="the request itself was refused"; refuse "HIMMEL_API_CHAIN $CHAIN_ERR"; fi
+  if [ "$CHAIN_SUB" = 1 ]; then
+    case "$KIND_SAFE" in judge|critic|eval) NO_FB="the request itself was refused"; refuse "HIMMEL_API_CHAIN names sub, which a $KIND_SAFE call never takes" ;; esac
+  fi
   CHAIN_ON=1
+  if [ "${HIMMEL_API_FALLBACK:-}" = off ]; then
+    [ -n "$CHAIN_ACCTS" ] || { NO_FB="the request itself was refused"; refuse "HIMMEL_API_FALLBACK=off forbids the subscription, which HIMMEL_API_CHAIN names alone"; }
+    CHAIN_SUB=0
+  fi
   if [ "$CHAIN_SUB" = 1 ]; then HIMMEL_API_FALLBACK=on; else HIMMEL_API_FALLBACK=off; fi
   [ -n "$CHAIN_ACCTS" ] || CHAIN_SUB_ONLY=1
   HIMMEL_API_ACCOUNT=auto
@@ -487,7 +495,7 @@ chain_pick() {
 llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = auto ] ||
   refuse "HIMMEL_API_ACCOUNT must be $LLM_API_ACCOUNTS_TEXT (or auto)"
 [ "$HIMMEL_API_ACCOUNT" != auto ] || [ -z "${ANTHROPIC_API_KEY:-}" ] ||
-  refuse "auto routing reads the per-account key files; a caller ANTHROPIC_API_KEY cannot follow the pick"
+  { [ "$CHAIN_ON" != 1 ] || NO_FB="a caller key cannot follow a chain"; refuse "auto routing reads the per-account key files; a caller ANTHROPIC_API_KEY cannot follow the pick"; }
 
 # --- conflicting providers outrank the key or bill elsewhere: refuse, never guess ---
 for v in CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY; do

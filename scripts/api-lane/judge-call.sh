@@ -12,9 +12,9 @@
 # Out:   stdout = the artifact path (JSON, mode 600, under the judge dir <disk temp root>/claude-<uid>/j<PR>[a-z]).
 #        status RECORDED (exit 0) | STALE | MISSING | DENIED | ERROR | UNRECORDED | REFUSED | TIMEOUT (exit 3);
 #        exit 2 = a usage refusal before any call. A refused or failed API call alerts inside claude-api.sh and
-#        never runs on the subscription: the fallback is off by default, and only HIMMEL_API_FALLBACK=on or a
-#        HIMMEL_API_CHAIN ending in sub opts in. The chain (read by claude-api.sh) names the accounts to try in order;
-#        a chain of sub alone needs no API account.
+#        never runs on the subscription: the fallback is off by default, and only HIMMEL_API_FALLBACK=on opts in.
+#        HIMMEL_API_CHAIN (read by claude-api.sh) names the accounts to try in order; a chain naming sub is refused
+#        for this kind.
 set -u
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

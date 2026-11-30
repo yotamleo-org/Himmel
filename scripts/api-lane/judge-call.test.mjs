@@ -302,15 +302,15 @@ test('a lane off by design sends no refused alert for the judge kind', () => {
   assert.ok(!existsSync(f.p.alertLog), 'a lane-off refusal raised an alert');
 });
 
-test('with the chain sub, a user with no API account and no key still gets a recorded judge verdict from the subscription', () => {
-  const f = fixture();
-  const r = f.run(f.args, { HIMMEL_API_CHAIN: 'sub', HIMMEL_API_LANE: '', HIMMEL_API_ACCOUNT: '', HIMMEL_API_KEY_ID: '', ANTHROPIC_API_KEY: '' });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.art.status, 'RECORDED');
-  assert.equal(r.art.verdict, 'GO');
-  assert.equal(readFileSync(f.p.log, 'utf8'), 'called\n');
-  assert.match(readFileSync(f.p.env, 'utf8'), /^key_present=0$/m);
-  assert.ok(!existsSync(f.p.alertLog), 'the chosen route raised an alert');
+test('a chain naming sub never runs the judge on the subscription: the call is refused before any request', () => {
+  for (const value of ['sub', 'A,sub']) {
+    const f = fixture();
+    const r = f.run(f.args, { HIMMEL_API_CHAIN: value, HIMMEL_API_LANE: '', HIMMEL_API_ACCOUNT: '', HIMMEL_API_KEY_ID: '', ANTHROPIC_API_KEY: '' });
+    assert.equal(r.status, 3, `${value}: ${r.stderr}`);
+    assert.equal(r.art.status, 'REFUSED');
+    assert.match(r.art.reason, /HIMMEL_API_CHAIN names sub/);
+    assert.ok(!existsSync(f.p.log), `${value}: the subscription ran`);
+  }
 });
 
 test('a chain without sub never runs the judge on the subscription, even with HIMMEL_API_FALLBACK=on and a refused launch', () => {
