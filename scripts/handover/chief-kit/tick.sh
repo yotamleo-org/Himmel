@@ -2225,7 +2225,7 @@ tick_title_index() {
             [ -z "$tti" ] || tlines[$tk]+="$tf:$tti"$'\n'
         done < "$tcache"
     fi
-    tlist="$(find "${live[@]}" -maxdepth 2 -name '*.jsonl' -mmin "-${TICK_FORK_WINDOW_MIN:-1440}" -printf '%p\t%s\t%T@\n' 2>/dev/null)" || true  # gnu-ok: Linux-only kit; swallow-ok: an unreadable root leaves the index empty, so no transcript is found
+    tlist="$(find "${live[@]}" -maxdepth 2 -name '*.jsonl' -mmin "-${TICK_FORK_WINDOW_MIN:-1440}" -printf '%p\t%s\t%T@:%C@\n' 2>/dev/null)" || true  # gnu-ok: Linux-only kit; swallow-ok: an unreadable root leaves the index empty, so no transcript is found
     while IFS=$'\t' read -r tf tsz tmt; do
         [ -n "$tf" ] || continue
         tk="$tf"$'\t'"$tsz"$'\t'"$tmt"
@@ -2248,7 +2248,7 @@ tick_title_index() {
         for tf in "${tfiles[@]}"; do
             tk="${tfk[$tf]}"
             if [ -z "${tfnew[$tf]:-}" ]; then
-                newc+="$tk"$'\t\n'
+                [ ! -r "$tf" ] || newc+="$tk"$'\t\n'
             else
                 while IFS= read -r tti; do
                     [ -z "$tti" ] || newc+="$tk"$'\t'"$tti"$'\n'
@@ -3707,7 +3707,7 @@ if [ "$tick_fast" != 1 ] && [[ "$rm_rel" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; the
         rm_ckey="" rm_cfile="" rm_chit=0
         if [ "$rm_cttl" -gt 0 ] && [ -n "${rm_root:-}" ]; then
             rm_cdir="$rm_root/$rm_rel"
-            rm_ckey="$({ stat -L -c '%n %s %z' "$rm_cdir/events.jsonl" "$rm_cdir/operator.jsonl" "$rm_cdir/requests.jsonl" "$rm_cdir/rulings.jsonl" "$rm_cdir/lease.json" "$rm_cdir/release.json" "${HIMMEL_RELEASE_KEY_DIR:-${HOME:-/nonexistent}/.config/himmel/release}/$rm_rel.key" "${HOME:-/nonexistent}/.himmel/state/jira-mirror/$rm_pk" "${HOME:-/nonexistent}/.himmel/state/jira-mirror/$rm_pk.versions.tsv" 2>&1; printf '%s %s %s %s' "$rm_cli" "$rm_pk" "$rm_rel" "${HIMMEL_RELEASE_STATE_DIR:-}"; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
+            rm_ckey="$({ stat -L -c '%n %s %z' "$rm_cdir/events.jsonl" "$rm_cdir/operator.jsonl" "$rm_cdir/requests.jsonl" "$rm_cdir/rulings.jsonl" "$rm_cdir/lease.json" "$rm_cdir/release.json" "$rm_cli" "${HIMMEL_RELEASE_KEY_DIR:-${HOME:-/nonexistent}/.config/himmel/release}/$rm_rel.key" "${HOME:-/nonexistent}/.himmel/state/jira-mirror/$rm_pk" "${HOME:-/nonexistent}/.himmel/state/jira-mirror/$rm_pk.versions.tsv" 2>&1; printf '%s %s %s %s' "$rm_cli" "$rm_pk" "$rm_rel" "${HIMMEL_RELEASE_STATE_DIR:-}"; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
             rm_cfile="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-rm-state-$(printf '%s' "$rm_rel $rm_cli" | cksum | cut -d' ' -f1)"
             rm_cage="$(tick_cache_age "$rm_cfile")"
             if [ -n "$rm_cage" ] && [ "$rm_cage" -lt "$rm_cttl" ]; then

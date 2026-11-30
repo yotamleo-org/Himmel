@@ -73,6 +73,7 @@ export TICK_LAUNCH_DIR="$W/chief-work" TICK_PROJECTS_DIR="$W/projects"
 export TOKEN=t WORKERS=''
 export HIMMEL_RELEASE_STATE_DIR="$W/releases" USER_SLUG=tester TICK_RMQ_CLI="$W/index.js"
 export CADENCE_USAGE_CACHE="$W/usage.json"
+unset TICK_RMQ_PROBE TICK_RMQ_TTL TICK_FLEET_CENSUS_TTL TICK_FORK_WINDOW_MIN
 mkdir -p "$W/releases/R1" "$W/home/.himmel/state/jira-mirror/HIMMEL" "$W/home/.config/himmel/release"
 for f in events.jsonl operator.jsonl requests.jsonl rulings.jsonl lease.json release.json; do printf '%s\n' "$f" > "$W/releases/R1/$f"; done
 printf '%s\n' key > "$W/home/.config/himmel/release/R1.key"
@@ -141,12 +142,19 @@ reset; printf '%s\n' none > "$W/census-total"
 tick > /dev/null; tick > /dev/null
 check 'census: an answer with no FLEET line is never kept' '2' "$(calls "$W/census-calls")"
 printf '%s\n' 1/8 > "$W/census-total"; printf '%s\n' PROCEED > "$W/census-verdict"
+reset; state '[]'
+tick > /dev/null
+touch -d '10 minutes ago' "$W"/state/tick-rm-state-* "$W"/state/tick-fleet-census-*
+tick > /dev/null
+check 'state: a kept answer past its TTL with every input unchanged is read again' '2' "$(calls "$W/state-calls")"
+check 'census: a kept answer past its TTL with every input unchanged is read again' '2' "$(calls "$W/census-calls")"
 
 mkdir -p "$W/titles/pr"
+REAL_GREP="$(command -v grep)"; export REAL_GREP
 cat > "$W/bin/grep" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in *customTitle*) echo x >> "$CACHE_TEST_W/grep-calls"; for a in "$@"; do case "$a" in /*) echo "$a" >> "$CACHE_TEST_W/grep-files" ;; esac; done ;; esac
-exec /usr/bin/grep "$@"
+exec "$REAL_GREP" "$@"
 STUB
 chmod +x "$W/bin/grep"
 printf '%s\n' '{"customTitle":"alpha"}' > "$W/titles/pr/a.jsonl"
@@ -178,6 +186,12 @@ $W/titles/pr/c.jsonl:\"customTitle\":\"gamma\"" "$tick_title_idx"
 printf '%s\n' '{"customTitle":"delta"}' '{"x":1}' '{"customTitle":"delta"}' > "$W/titles/pr/d.jsonl"
 run_index
 check 'titles: a title a transcript repeats is listed and kept once' '1' "$(grep -c "$W/titles/pr/d.jsonl" "$W"/state/tick-title-index-*)"
+printf '%s\n' '{"customTitle":"eps"}' > "$W/titles/pr/e.jsonl"
+chmod 000 "$W/titles/pr/e.jsonl"
+run_index
+if [ ! -r "$W/titles/pr/e.jsonl" ]; then
+    check 'titles: a transcript that could not be read is not kept as untitled' '0' "$(grep -c "$W/titles/pr/e.jsonl" "$W"/state/tick-title-index-*)"
+fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS: all tick CPU cache checks"; exit 0; fi
