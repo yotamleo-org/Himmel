@@ -576,7 +576,6 @@ printf '%s\n' "$@" > "$CURL_ARGS"
 cat > "$CURL_STDIN"
 # CURL_HTTP_ERR: Telegram answers 400; only curl's --fail turns that into a non-zero exit.
 for a in "$@"; do [ -n "${CURL_HTTP_ERR:-}" ] && [ "$a" = -fsS ] && exit 22; done
-# CURL_ERR_CHAT: the bot is not a member of that one chat, so only a send to it fails.
 for a in "$@"; do [ -n "${CURL_ERR_CHAT:-}" ] && [ "$a" = "chat_id=$CURL_ERR_CHAT" ] && exit 22; done
 exit 0
 FAKECURL
