@@ -1,0 +1,33 @@
+{
+  "laneMcpServers": ["t3-code", "graphify"],
+  "profiles": {
+    "design": {
+      "fromProfiles": ["design", "design-imagegen"],
+      "excludePlugins": ["builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel"],
+      "mcpServers": {
+        "context7": {
+          "serverUrl": "https://mcp.context7.com/mcp"
+        },
+        "shadcn": {
+          "command": "npx",
+          "args": ["-y", "shadcn@4.21.0", "mcp"]
+        }
+      },
+      "optionalMcpServers": ["playwright"],
+      "mcpEnv": {
+        "playwright": {
+          "TMPDIR": "/tmp"
+        }
+      },
+      "pinnedSkills": [
+        {
+          "repo": "https://github.com/google-gemini/demolab.git",
+          "commit": "cd0c1f8540c0186ec9592af972a0700fa20909d4",
+          "path": "skills",
+          "include": ["gemini-frontend-design"],
+          "license": "Apache-2.0"
+        }
+      ]
+    }
+  }
+}

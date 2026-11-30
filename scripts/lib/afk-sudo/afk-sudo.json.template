@@ -1,6 +1,7 @@
 {
   "enabled": false,
   "operator_id": 0,
+  "notice_chat_id": 0,
   "window_s": 120,
   "mode": "allowlist",
   "operator_user": "",

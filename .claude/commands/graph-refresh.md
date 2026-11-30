@@ -1,6 +1,7 @@
 ---
 description: Rebuild the luna or himmel graphify graph.
-argument-hint: [luna|himmel|both] [--vault <path>] [--dry-run]
+disable-model-invocation: true
+argument-hint: "[luna|himmel|both] [--vault <path>] [--dry-run]"
 ---
 
 Operator one-shot graphify refresh for the **luna** and/or **himmel** corpora.
@@ -10,6 +11,13 @@ himmel), with the SAME per-corpus argument sets the daily cadence
 luna-vs-himmel corpus-root asymmetry (luna extracts the vault, himmel extracts
 the repo, BOTH publish their curated MOC into the vault's `60-Maps/`), and the
 fixed `claude-cli` backend.
+
+This is the **full-corpus** path: it extracts every file of the corpus, capped per
+run by its chunk and spend cap, so a large corpus can stop partway and a later run
+continues. `semantic-update.sh` (the cadence's `--semantic` step) is the
+**change-gated** path: it extracts only the files whose content hash changed since
+the last stamp. Use `/graph-refresh` to rebuild from scratch, and let the cadence
+keep a built graph current.
 
 This is the on-demand path the cadence is the scheduled path for. It owns NO
 safety itself — the runner (`refresh-graph-map.sh`) owns the fence (scratchpad
@@ -23,7 +31,7 @@ Run:
 bash scripts/graphify/graph-refresh.sh $ARGUMENTS
 ```
 
-`$ARGUMENTS` stays UNQUOTED by design — this is the established repo convention: every `bash scripts/*.sh $ARGUMENTS` invocation in `.claude/commands/` is unquoted, and `handover-commit.md` records the identical rationale ("forwarded UNQUOTED so trailing flags are parsed as flags, not appended"). Claude Code's slash-command PREPROCESSOR substitutes `$ARGUMENTS` with the literal text the operator typed (it is a preprocessor placeholder, not a shell variable — per `luna-upgrade.md`), so the operator's own quotes (`--vault "C:/my path"`) pass through verbatim and are honored by bash; the argument string therefore reaches graph-refresh.sh byte-intact, split into exactly the tokens the operator delimited. Quoting it (`"$ARGUMENTS"`) would instead collapse the whole list into ONE token and break flag parsing for the common `/graph-refresh both --dry-run` form (the wrapper would receive the single positional arg `both --dry-run` and reject it). Forward the operator arguments exactly as typed.
+`$ARGUMENTS` stays UNQUOTED by design — this is the established repo convention: every `bash scripts/*.sh $ARGUMENTS` invocation in `.claude/commands/` is unquoted, and `handover-commit.md` records the identical rationale ("forwarded UNQUOTED so trailing flags are parsed as flags, not appended"). Claude Code's slash-command PREPROCESSOR substitutes `$ARGUMENTS` with the literal text the operator typed (it is a preprocessor placeholder, not a shell variable — per the `obsidian-triage:luna-upgrade` skill), so the operator's own quotes (`--vault "C:/my path"`) pass through verbatim and are honored by bash; the argument string therefore reaches graph-refresh.sh byte-intact, split into exactly the tokens the operator delimited. Quoting it (`"$ARGUMENTS"`) would instead collapse the whole list into ONE token and break flag parsing for the common `/graph-refresh both --dry-run` form (the wrapper would receive the single positional arg `both --dry-run` and reject it). Forward the operator arguments exactly as typed.
 
 Common invocations:
 - `/graph-refresh` — refresh BOTH graphs (luna then himmel).
@@ -44,9 +52,9 @@ log path.
 After the refresh runs, the command prints `graphmap-cadence.sh status` so
 cadence drift is visible alongside the ad-hoc refresh (advisory — a cadence
 query failure never fails this command). On a successful **himmel** run it
-prints a next-step hint to run `/graph-publish` to ship the
-refreshed tracked `graphify-out/` — it does NOT auto-run it (that commit + push
-+ PR stays an explicit operator action).
+prints a next-step hint to run `/graph-publish`, which publishes the live graph to
+the graph-data branch (graph-cadence.sh does it on its own fires too, with no model
+call, when the live graph is newer than the branch) — it does NOT auto-run it.
 
 **Recovering an orphaned extraction.** When an extraction finished
 but its promote never ran (the runner was killed mid-flight), re-promote it

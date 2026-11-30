@@ -69,9 +69,6 @@
 # that is not an authority file is not screened. The authority files carry
 # signed, chained rows (design §5.2), so a raw write is detected by every
 # reader even when it passes here.
-# ponytail: those shell shapes pass, the worker OS sandbox (HIMMEL-6180) closes them.
-# Over-matching is the safe direction: in mode 2 a read that names
-# scripts/jira/ (cat, git grep) is checked as a Jira call and denies.
 #
 # BYPASS: mode 1 has no in-session bypass — the release CLI is the writer, and
 # an operator's own terminal is not hooked. Mode 2: launch the session without
@@ -385,9 +382,9 @@ EOF
 
         case "$bare" in
             *HIMMEL_RELEASE_MANAGER*) deny "marker-override" "command names HIMMEL_RELEASE_MANAGER" ;;
-            *leg-pr-open* | *worker-pr-open*) deny "pr-open" "worker-pr-open" ;;
+            *worker-pr-open*) deny "pr-open" "worker-pr-open" ;;
             *merge-on-green*) deny "merge" "merge-on-green" ;;
-            *console-kit/go.sh* | *chief-kit/go.sh*) deny "go" "chief-kit/go.sh" ;;
+            *chief-kit/go.sh*) deny "go" "chief-kit/go.sh" ;;
             *inbox-send*) deny "inbox-send" "inbox-send" ;;
             *worker-jira-status*) deny "jira-write" "worker-jira-status" ;;
         esac

@@ -5,6 +5,7 @@
 # fallback + discoverability warning). Uses --dry-run throughout so no
 # real scheduler jobs are created.
 set -uo pipefail
+KP=HIMMEL
 
 # grepq <text> [grep-args...] — a `grep -q` test against <text> with NO
 # pipeline. printf/echo-into-`grep -q` is a trap under this file's
@@ -121,7 +122,8 @@ T-awkfail|T-awkfail
 1640|1640 HIMMEL-1640
 1719|1719 HIMMEL-1719
 1674|1674 HIMMEL-1674
-1879|1879 HIMMEL-1879 1999 HIMMEL-1999
+1879|1879 HIMMEL-1879
+1879-lapse|1879-lapse 1999 HIMMEL-1999
 1879-1365|1879-1365 1998 HIMMEL-1998
 812|812 HIMMEL-812
 2973|2973 HIMMEL-2973
@@ -1434,7 +1436,7 @@ mkdir -p "$FAILOPEN/handover" "$FAILOPEN/lib"
 # as "the fail-open contract is broken". Copying the directories
 # wholesale means the next fail-closed sibling does not repeat this.
 cp "$(dirname "$ARM")"/*.sh "$FAILOPEN/handover/" 2>/dev/null || true
-cp "$(dirname "$ARM")/../lib"/*.sh "$(dirname "$ARM")/../lib"/*.mjs "$FAILOPEN/lib/" 2>/dev/null || true
+cp "$(dirname "$ARM")/../lib"/*.sh "$(dirname "$ARM")/../lib"/*.mjs "$(dirname "$ARM")/../lib"/*.py "$FAILOPEN/lib/" 2>/dev/null || true
 # arm-resume resolves its plugin profile through ../lanes (fail-closed).
 mkdir -p "$FAILOPEN/lanes"
 cp "$(dirname "$ARM")/../lanes"/* "$FAILOPEN/lanes/" 2>/dev/null || true
@@ -2004,6 +2006,534 @@ esac
 fi
 
 # ---------------------------------------------------------------------------
+# T32 (pty): atd runs a job with stdin=/dev/null and no tty, and a claude
+#      launched that way exits at the first idle cross-session message, so the
+#      at body runs claude under a pty (scripts/lib/pty-run.sh). A managed doc's
+#      body hands the launch to `fleet_runtime.py run ... -- bash -c`, a new
+#      shell that inherits no shell function, so the pty has to be set up
+#      inside that bash -c, where claude is called. Each body comes from a
+#      --dry-run arm and runs through sh with stdin=/dev/null, as atd runs it;
+#      a stub claude records whether its stdin is a tty.
+# ---------------------------------------------------------------------------
+if _sec_selected "T32"; then
+T32_PTY_LIB="$(dirname "$ARM")/../lib/pty-run.sh"
+T32_FM="$(dirname "$ARM")/chief-kit/fleet-manifest.sh"
+T32_REC="$TMP/t32-rec"
+T32_BIN="$TMP/t32-bin"
+mkdir -p "$T32_BIN"
+cat > "$T32_BIN/claude" <<'EOF'
+#!/bin/sh
+if [ -t 0 ]; then echo stdin=tty; else echo stdin=notty; fi > "$T32_REC"
+exit 0
+EOF
+chmod +x "$T32_BIN/claude"
+# t32_blind <text>: <text> as a dash older than 0.5.13 reads it. That dash has no $'...' form, so
+# each $' is a literal dollar followed by a single-quoted string; a station whose dash is newer
+# (or whose sh is bash) still gets that reading here.
+t32_blind() {
+    local dq='$'"'" lit='\$'"'"
+    printf '%s' "${1//$dq/$lit}"
+}
+# t32_other_shells: the POSIX shells besides sh that the T32 rows also run a body under.
+T32_SHELLS="dash bash ash mksh ksh yash posh busybox blind"
+# t32_shell_cmd <name>: the command that runs <name> -c; empty when the shell is absent.
+t32_shell_cmd() {
+    case "$1" in
+        blind) echo sh ;;
+        busybox) command -v busybox >/dev/null 2>&1 && echo "busybox sh" ;;
+        *) command -v "$1" >/dev/null 2>&1 && echo "$1" ;;
+    esac
+}
+# A host that cannot hand a command a pty (BSD script(1) wants a real tty on its
+# stdin) cannot tell tty from no tty, so the rows below need the stub to see one here.
+rm -f "$T32_REC"
+# shellcheck source=../lib/pty-run.sh
+( . "$T32_PTY_LIB" && PATH="$T32_BIN:$PATH" T32_REC="$T32_REC" _himmel_pty_run claude ) </dev/null >/dev/null 2>&1
+if grep -q 'stdin=tty' "$T32_REC" 2>/dev/null; then
+    # t32_body <handover doc>: the at job body a dry-run arm of the doc prints.
+    t32_body() {
+        PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$1" --dry-run 2>&1 \
+            | awk '/^DRY arm-resume: would at -t/ { on = 1; next } /^    CMD$/ { on = 0 } on { sub(/^    /, ""); print }'
+    }
+    t32_expect_tty() {
+        local rec shell="${3:-sh}" body="$2"
+        [ "$shell" = blind ] && body=$(t32_blind "$body")
+        [ "$shell" = sh ] || shell=$(t32_shell_cmd "$shell")
+        rm -f "$T32_REC"
+        # shellcheck disable=SC2086
+        env PATH="${4:+$4:}$T32_BIN:$PATH" T32_REC="$T32_REC" HOME="$POLICY_EMPTY_HOME" CADENCE_USAGE_LEDGER="$TMP/t32-cadence.jsonl" \
+            $shell -c "$body" </dev/null >"$TMP/t32-run.out" 2>&1
+        rec=$(cat "$T32_REC" 2>/dev/null)
+        assert_contains "$1" "stdin=tty" "$rec"
+        case "$rec" in
+            *stdin=tty*) ;;
+            *) echo "     claude recorded: ${rec:-nothing}"; head -n 8 "$TMP/t32-run.out" | sed 's/^/     run output: /' ;;
+        esac
+    }
+    t32_expect_tty_all() {
+        local s cmd
+        t32_expect_tty "$1" "$2" sh "${3:-}"
+        for s in $T32_SHELLS; do
+            cmd=$(t32_shell_cmd "$s")
+            if [ -z "$cmd" ]; then echo "SKIP $1 under $s: not on this host"; continue; fi
+            t32_expect_tty "$1 [$s]" "$2" "$s" "${3:-}"
+        done
+    }
+
+    T32_BUCKET="$TMP/t32-fleet"
+    mkdir -p "$T32_BUCKET"
+    T32_DOC="$T32_BUCKET/TEST-1-N1-worker-$$.md"
+    printf -- '---\nsession_kind: test\nresume_cwd: %s\n---\n> **Prior art:** none found (offline fixture)\n\n# worker\n' "$WORK_REPO" > "$T32_DOC"
+    HOME="$POLICY_EMPTY_HOME" bash "$T32_FM" control init "$T32_BUCKET/x.fleet.json" --target 1 >/dev/null 2>&1
+    HOME="$POLICY_EMPTY_HOME" bash "$T32_FM" add "$T32_BUCKET/x.fleet.json" "$T32_DOC" --lane native --pending >/dev/null 2>&1
+    HOME="$POLICY_EMPTY_HOME" bash "$T32_FM" control set "$T32_BUCKET/x.fleet.json" --mode active --expect-gen 1 >/dev/null 2>&1
+
+    T32_MANAGED=$(t32_body "$T32_DOC")
+    T32_PLAIN=$(t32_body "$(make_handover "$WORK_REPO")")
+    assert_contains "T32 managed fixture: the body hands the launch to the fleet runtime" "fleet_runtime.py run" "$T32_MANAGED"
+    assert_not_contains "T32 unmanaged control: the body carries no fleet runtime" "fleet_runtime.py run" "$T32_PLAIN"
+    t32_expect_tty_all "T32 unmanaged at body: claude's stdin is a tty" "$T32_PLAIN"
+    T32_SHIM="$TMP/t32-shim"
+    mkdir -p "$T32_SHIM"
+    cat > "$T32_SHIM/python3" <<EOF
+#!/bin/sh
+HIMMEL_POLICY_FOLLOWS_HOME=1 FLEET_PS_CMD=$FLEET_PS_STUB exec $(command -v python3) "\$@"
+EOF
+    chmod +x "$T32_SHIM/python3"
+    t32_expect_tty_all "T32 managed at body: claude's stdin is a tty (the pty is set up inside the runtime's bash -c)" "$T32_MANAGED" "$T32_SHIM"
+
+    t32_fire() {
+        rm -f "$T32_REC"
+        env PATH="$T32_BIN:$PATH" T32_REC="$T32_REC" HOME="$POLICY_EMPTY_HOME" CADENCE_USAGE_LEDGER="$TMP/t32-cadence.jsonl" \
+            sh -c "$1" </dev/null >"$TMP/t32-run.out" 2>&1
+        T32_RC=$?
+    }
+    t32_launched() {
+        local got=no
+        [ -e "$T32_REC" ] && got=yes
+        if [ "$got" = "$2" ]; then
+            echo "PASS $1"
+        else
+            echo "FAIL $1 — claude launched: $got, expected: $2"
+            FAILED=$((FAILED + 1))
+            head -n 8 "$TMP/t32-run.out" | sed 's/^/     run output: /'
+        fi
+    }
+    t32_doc() {
+        printf -- '---\nsession_kind: test\nresume_cwd: %s\n---\n> **Prior art:** none found (offline fixture)\n\n# worker\n' "$WORK_REPO" > "$1"
+    }
+    T32P_BUCKET="$TMP/t32p-fleet"
+    mkdir -p "$T32P_BUCKET"
+    T32P_DOC="$T32P_BUCKET/TEST-2-N1-worker.md"
+    t32_doc "$T32P_DOC"
+    T32P_BODY=$(t32_body "$T32P_DOC")
+    assert_not_contains "T32 pause: a doc outside every family is armed with the bare launch" "fleet_runtime.py run" "$T32P_BODY"
+    t32_fire "$T32P_BODY"
+    assert_rc "T32 pause control: a doc unmanaged at arm and at fire time exits 0" 0 "$T32_RC"
+    t32_launched "T32 pause control: a doc unmanaged at arm and at fire time still launches claude" yes
+    HOME="$POLICY_EMPTY_HOME" bash "$T32_FM" control init "$T32P_BUCKET/x.fleet.json" --target 1 >/dev/null 2>&1
+    HOME="$POLICY_EMPTY_HOME" bash "$T32_FM" add "$T32P_BUCKET/x.fleet.json" "$T32P_DOC" --lane native --pending >/dev/null 2>&1
+    t32_fire "$T32P_BODY"
+    assert_rc "T32 pause: a body armed unmanaged and fired after its doc joined a paused family exits 24" 24 "$T32_RC"
+    t32_launched "T32 pause: that body does not launch claude" no
+    assert_contains "T32 pause: that body's refusal names the pause" "pause" "$(cat "$TMP/t32-run.out")"
+    T32P_ATTEMPTS=$(jq -r '(.attempts // {}) | length' "$T32P_BUCKET/fleet-control.json" 2>/dev/null)
+    case "$T32P_ATTEMPTS" in
+        0) echo "PASS T32 pause: that body leaves no attempt in the family" ;;
+        *) echo "FAIL T32 pause: that body leaves no attempt in the family — it holds '${T32P_ATTEMPTS}'"; FAILED=$((FAILED + 1)) ;;
+    esac
+    T32P_DOC2="$T32P_BUCKET/TEST-2-N2-worker.md"
+    t32_doc "$T32P_DOC2"
+    HOME="$POLICY_EMPTY_HOME" bash "$T32_FM" add "$T32P_BUCKET/x.fleet.json" "$T32P_DOC2" --lane native --pending >/dev/null 2>&1
+    T32P_BODY2=$(t32_body "$T32P_DOC2")
+    assert_contains "T32 pause control: a doc registered before the arm gets the runtime wrapper" "fleet_runtime.py run" "$T32P_BODY2"
+    t32_fire "$T32P_BODY2"
+    assert_rc "T32 pause control: a doc managed at arm time in a paused family exits 10" 10 "$T32_RC"
+    t32_launched "T32 pause control: a doc managed at arm time in a paused family does not launch claude" no
+    T32P_BAD="$TMP/t32p-bad"
+    mkdir -p "$T32P_BAD"
+    T32P_DOC3="$T32P_BAD/TEST-3-N1-worker.md"
+    t32_doc "$T32P_DOC3"
+    T32P_BODY3=$(t32_body "$T32P_DOC3")
+    t32_fire "$T32P_BODY3"
+    assert_rc "T32 pause control: a doc in an empty bucket exits 0" 0 "$T32_RC"
+    printf '{' > "$T32P_BAD/broken.fleet.json"
+    t32_fire "$T32P_BODY3"
+    assert_rc "T32 pause: a body whose fire-time registration read fails exits 24" 24 "$T32_RC"
+    t32_launched "T32 pause: a body whose fire-time registration read fails does not launch claude" no
+else
+    echo "SKIP T32 pty rows: this host cannot hand a command a pty"
+fi
+fi
+
+# ---------------------------------------------------------------------------
+# T32 (runtime): a managed launch's runtime line comes from
+#      fleet_launch_runtime_line (scripts/lib/fleet-launch.sh) and is the same
+#      text in the at body and in the crontab runner; the two short
+#      `fleet_runtime.py resolve` calls run under the python armor. A python3 stub
+#      answers `resolve` with a managed scope, hangs (T20's wedged shape) or
+#      records its launch variables, and runs the real python3 for every other
+#      call. A resolve that hangs past the armor's bound refuses the arm (the
+#      fleet preflight) or reads as managed (the body builder), so an arm never
+#      goes on as unmanaged because its resolve hung. The scheduler stubs record
+#      any `at` call.
+# ---------------------------------------------------------------------------
+if _sec_selected "T32"; then
+T32R_PY="$TMP/t32r-py"
+T32R_BIN="$TMP/t32r-bin"
+T32R_AT_LOG="$TMP/t32r-at.log"
+T32R_AT_DIR="$TMP/t32r-at.dir"
+T32R_ENV_LOG="$TMP/t32r-env.log"
+T32R_REAL_PY=$(command -v python3)
+T32R_MANIFEST="$TMP/t32r-bucket/x.fleet.json"
+mkdir -p "$T32R_PY" "$T32R_BIN"
+cat > "$T32R_PY/python3" <<'EOF'
+#!/usr/bin/env bash
+case " $* " in
+    *fleet_runtime.py*" resolve "*)
+        case "${T32R_MODE:-}" in
+            managed) printf '{"managed":true,"manifest":"%s"}\n' "$T32R_MANIFEST"; exit 0 ;;
+            managed-slots) printf '{"managed":true,"manifest":"%s","slots":"%s"}\n' "$T32R_MANIFEST" "${HIMMEL_FLEET_SLOTS:-/nonexistent}"; exit 0 ;;
+            hang) trap '' TERM; sleep 30; exit 0 ;;
+            record) printf 'attempt=[%s] manifest=[%s]\n' "${FLEET_LAUNCH_ATTEMPT-unset}" "${FLEET_LAUNCH_MANIFEST-unset}" >> "$T32R_ENV_LOG" ;;
+        esac ;;
+    *fleet_runtime.py*" run "*)
+        case "${T32R_MODE:-}" in
+            seams) for n in $T32R_SEAM_NAMES T32S_KEEP; do if [ -n "${!n+x}" ]; then echo "$n=set"; else echo "$n=unset"; fi; done > "$T32R_SEAM_LOG"; exit 0 ;;
+        esac ;;
+esac
+exec "$T32R_REAL_PY" "$@"
+EOF
+printf '#!/bin/sh\nexit 1\n' > "$T32R_BIN/crontab"
+# The at stub logs each call and keeps the jobs it was given, in its own directory, so an arm
+# through it leaves nothing in the scheduler stub the later sections count.
+cat > "$T32R_BIN/at" <<'EOF'
+#!/bin/sh
+echo "at $*" >> "$T32R_AT_LOG"
+d="$T32R_AT_DIR"; mkdir -p "$d"
+case "${1:-}" in
+    -c) cat "$d/job-${2:-}" 2>/dev/null; exit 0 ;;
+    -t) n=$(cat "$d/.counter" 2>/dev/null || echo 0); n=$((n + 1)); printf '%s' "$n" > "$d/.counter"; cat > "$d/job-$n"; exit 0 ;;
+    *) cat > /dev/null 2>&1 || true; exit 0 ;;
+esac
+EOF
+cat > "$T32R_BIN/atq" <<'EOF'
+#!/bin/sh
+d="$T32R_AT_DIR"; [ -d "$d" ] || exit 0
+for f in "$d"/job-*; do
+    [ -f "$f" ] || continue
+    printf '%s\tThu Jun 11 09:00:00 2026 a user\n' "${f##*/job-}"
+done
+exit 0
+EOF
+chmod +x "$T32R_PY/python3" "$T32R_BIN/atq" "$T32R_BIN/crontab" "$T32R_BIN/at"
+# t32r_arm <VAR=value ...> <command>: runs the command with the stubs first on PATH.
+t32r_arm() {
+    env PATH="$T32R_PY:$T32R_BIN:$PATH" T32R_REAL_PY="$T32R_REAL_PY" T32R_AT_LOG="$T32R_AT_LOG" T32R_AT_DIR="$T32R_AT_DIR" T32R_ENV_LOG="$T32R_ENV_LOG" T32R_MANIFEST="$T32R_MANIFEST" "$@"
+}
+t32r_body() {
+    awk '/^DRY arm-resume: would at -t/ { on = 1; next } /^    CMD$/ { on = 0 } on { sub(/^    /, ""); print }'
+}
+
+T32R_DOC=$(make_handover "$WORK_REPO")
+T32R_RTQ=$(printf '%q' "$(dirname "$ARM")/../lib/fleet_runtime.py")
+T32R_DOCQ=$(printf '%q' "$T32R_DOC")
+T32R_MFQ=$(printf '%q' "$T32R_MANIFEST")
+out=$(t32r_arm T32R_MODE=managed bash "$ARM" --time "$(future_time)" --handover "$T32R_DOC" --dry-run 2>&1)
+T32R_BODY=$(printf '%s\n' "$out" | t32r_body)
+assert_contains "T32 managed at body: the runtime line starts python3 -I <runtime> run --doc <doc> --name" "python3 -I $T32R_RTQ run --doc $T32R_DOCQ --name " "$T32R_BODY"
+assert_contains "T32 managed at body: the runtime line goes on --manifest <manifest> -- bash -c" " --manifest $T32R_MFQ -- bash -c " "$T32R_BODY"
+out=$(t32r_arm T32R_MODE=managed OSTYPE=darwin23 ARM_TERMINAL_APP=none bash "$ARM" --time "$(future_time)" --handover "$T32R_DOC" --dry-run 2>&1)
+assert_contains "T32 managed crontab runner: the same runtime line start" "python3 -I $T32R_RTQ run --doc $T32R_DOCQ --name " "$out"
+assert_contains "T32 managed crontab runner: the same runtime line end" " --manifest $T32R_MFQ -- bash -c " "$out"
+# The at job runs under /bin/sh, and a dash older than 0.5.13 has no $'...' form: a body with a
+# newline must reach the runtime's bash -c quoted in a form every POSIX sh reads.
+assert_not_contains "T32 managed at body: no ANSI-C quoting opener (this holds whatever /bin/sh is)" "\$'" "$T32R_BODY"
+
+T32Q_BIN="$TMP/t32q-bin"
+T32Q_GOT="$TMP/t32q-got"
+mkdir -p "$T32Q_BIN"
+cat > "$T32Q_BIN/python3" <<'EOF'
+#!/bin/sh
+for a in "$@"; do last=$a; done
+printf '%s' "$last" > "$T32Q_GOT"
+EOF
+chmod +x "$T32Q_BIN/python3"
+T32Q_LIB="$(dirname "$ARM")/../lib/fleet-launch.sh"
+# t32q_line <body>: the runtime line for <body>.
+t32q_line() {
+    # shellcheck source=../lib/fleet-launch.sh
+    ( . "$T32Q_LIB" && fleet_launch_runtime_line /opt/rt/fleet_runtime.py "/tmp/a b.md" "TEST-1 w" /tmp/m.json "$1" )
+}
+# t32q_got <shell name> <line>: runs <line> under the shell with a python3 stub that records the
+# last argument (the text the runtime's bash -c receives), and prints it plus a closing x.
+t32q_got() {
+    local shell="$1" line="$2"
+    [ "$shell" = blind ] && line=$(t32_blind "$line")
+    [ "$shell" = sh ] || shell=$(t32_shell_cmd "$shell")
+    rm -f "$T32Q_GOT"
+    # shellcheck disable=SC2086
+    env PATH="$T32Q_BIN:$PATH" T32Q_GOT="$T32Q_GOT" $shell -c "$line" </dev/null >/dev/null 2>&1
+    cat "$T32Q_GOT" 2>/dev/null # read-sink-ok: the python3 stub above wrote it
+    printf x
+}
+T32Q_NL=$'x=\'a b\'\necho "$x" `y` \\z\ttab\r\nlast $HOME'
+# shellcheck disable=SC2016
+T32Q_FLAT='echo "a b" '"'"'$HOME'"'"' ; x=1'
+assert_not_contains "T32 runtime line: a body with a newline and a single quote is quoted without the ANSI-C form" "\$'" "$(t32q_line "$T32Q_NL")"
+T32Q_WANT="python3 -I $(printf '%q' /opt/rt/fleet_runtime.py) run --doc $(printf '%q' "/tmp/a b.md") --name $(printf '%q' "TEST-1 w") --manifest $(printf '%q' /tmp/m.json) -- bash -c $(printf '%q' "$T32Q_FLAT")"
+if [ "$(t32q_line "$T32Q_FLAT")" = "$T32Q_WANT" ]; then
+    echo "PASS T32 runtime line: a body without a newline is quoted exactly as printf %q quotes it"
+else
+    echo "FAIL T32 runtime line: a body without a newline changed: $(t32q_line "$T32Q_FLAT")"
+    FAILED=$((FAILED + 1))
+fi
+for T32Q_S in sh $T32_SHELLS; do
+    if [ -z "$(t32_shell_cmd "$T32Q_S")" ] && [ "$T32Q_S" != sh ]; then
+        echo "SKIP T32 runtime line rows under $T32Q_S: not on this host"
+        continue
+    fi
+    if [ "$(t32q_got "$T32Q_S" "$(t32q_line "$T32Q_NL")")" = "${T32Q_NL}x" ]; then
+        echo "PASS T32 runtime line [$T32Q_S]: a body with a newline, a single quote and control bytes reaches bash -c byte for byte"
+    else
+        echo "FAIL T32 runtime line [$T32Q_S]: the body changed on its way to bash -c"
+        FAILED=$((FAILED + 1))
+    fi
+    if [ "$(t32q_got "$T32Q_S" "$(t32q_line "$T32Q_FLAT")")" = "${T32Q_FLAT}x" ]; then
+        echo "PASS T32 runtime line [$T32Q_S]: a body without a newline reaches bash -c byte for byte"
+    else
+        echo "FAIL T32 runtime line [$T32Q_S]: a body without a newline changed on its way to bash -c"
+        FAILED=$((FAILED + 1))
+    fi
+done
+
+# The fleet preflight clears the two launch variables for its own resolve call: an arm made with them set
+# still hands the runtime empty ones (the first resolve call of a real arm is the preflight's).
+: > "$T32R_ENV_LOG"
+T32R_HO_ENV=$(make_handover "$WORK_REPO")
+out=$(t32r_arm T32R_MODE=record FLEET_LAUNCH_ATTEMPT=ambient-attempt FLEET_LAUNCH_MANIFEST=ambient-manifest \
+    bash "$ARM" --time "$(future_time)" --handover "$T32R_HO_ENV" 2>&1)
+rc=$?
+assert_rc "T32 fleet preflight: an arm made with FLEET_LAUNCH_ATTEMPT and FLEET_LAUNCH_MANIFEST set still arms" 0 "$rc"
+assert_contains "T32 fleet preflight: the runtime's resolve sees both variables empty" "attempt=[] manifest=[]" "$(head -n 1 "$T32R_ENV_LOG")"
+
+if timeout --version 2>/dev/null | grep -qi coreutils; then
+    # The stub sleeps 30 s, so a call that is not bounded by the armor takes that long.
+    T32R_HO_HANG=$(make_handover "$WORK_REPO")
+    start=$(date +%s)
+    out=$(t32r_arm T32R_MODE=hang PY_ARMOR_TIMEOUT=3 PY_ARMOR_KILL_AFTER=1 bash "$ARM" --time "$(future_time)" --handover "$T32R_HO_HANG" --dry-run 2>&1)
+    rc=$?
+    elapsed=$(( $(date +%s) - start ))
+    T32R_BODY=$(printf '%s\n' "$out" | t32r_body)
+    assert_rc "T32 body builder: a resolve that hangs past the bound still ends the dry-run arm (rc 0)" 0 "$rc"
+    assert_contains "T32 body builder: a resolve that hangs reads as managed (the body carries the runtime line)" "fleet_runtime.py run" "$T32R_BODY"
+    assert_contains "T32 body builder: the managed default carries no manifest" " --manifest '' -- bash -c " "$T32R_BODY"
+    if [ "$elapsed" -lt 20 ]; then
+        echo "PASS T32 body builder: the hanging resolve is bounded (${elapsed}s)"
+    else
+        echo "FAIL T32 body builder: the hanging resolve took ${elapsed}s"
+        FAILED=$((FAILED + 1))
+    fi
+
+    T32R_HO_REAL=$(make_handover "$WORK_REPO")
+    : > "$T32R_AT_LOG"
+    start=$(date +%s)
+    out=$(t32r_arm T32R_MODE=hang PY_ARMOR_TIMEOUT=3 PY_ARMOR_KILL_AFTER=1 bash "$ARM" --time "$(future_time)" --handover "$T32R_HO_REAL" 2>&1)
+    rc=$?
+    elapsed=$(( $(date +%s) - start ))
+    assert_rc "T32 fleet preflight: a resolve that hangs past the bound refuses the arm (rc 22)" 22 "$rc"
+    if [ ! -s "$T32R_AT_LOG" ]; then
+        echo "PASS T32 fleet preflight: the refused arm scheduled nothing"
+    else
+        echo "FAIL T32 fleet preflight: the refused arm called at: $(cat "$T32R_AT_LOG")"
+        FAILED=$((FAILED + 1))
+    fi
+    if [ "$elapsed" -lt 20 ]; then
+        echo "PASS T32 fleet preflight: the hanging resolve is bounded (${elapsed}s)"
+    else
+        echo "FAIL T32 fleet preflight: the hanging resolve took ${elapsed}s"
+        FAILED=$((FAILED + 1))
+    fi
+else
+    echo "SKIP T32 resolve-hang rows (no GNU coreutils timeout on this runner)"
+fi
+
+T32S_GUARD="$(dirname "$ARM")/../lib/chokepoint-seam-guard.sh"
+T32S_REGISTRY="$(dirname "$ARM")/../chokepoints.json"
+# shellcheck source=../lib/chokepoint-seam-guard.sh
+T32S_NAMES=$(. "$T32S_GUARD" && _csg_registry_seams "$T32S_REGISTRY" scripts/lib/usage-preflight.sh) || T32S_NAMES=""
+T32S_COUNT=0
+T32S_ASSIGN=""
+for n in $T32S_NAMES; do T32S_COUNT=$((T32S_COUNT + 1)); T32S_ASSIGN="$T32S_ASSIGN $n=1"; done
+if [ "$T32S_COUNT" -gt 0 ]; then
+    echo "PASS T32 seams: the registry names $T32S_COUNT seams for usage-preflight.sh"
+else
+    echo "FAIL T32 seams: the registry names no seam for usage-preflight.sh — the rows below would be vacuous"
+    FAILED=$((FAILED + 1))
+fi
+T32R_SEAM_LOG="$TMP/t32r-seams.log"
+T32S_CBIN="$TMP/t32s-cbin"
+mkdir -p "$T32S_CBIN"
+cat > "$T32S_CBIN/crontab" <<'EOF'
+#!/bin/sh
+case "${1:-}" in -l) exit 0 ;; *) cat > /dev/null; exit 0 ;; esac
+EOF
+chmod +x "$T32S_CBIN/crontab"
+t32s_check() {
+    local seen bad got
+    : > "$T32R_SEAM_LOG"
+    mkdir -p "$ARM_RESUME_LOG_DIR"
+    # shellcheck disable=SC2086
+    env PATH="$T32R_PY:$T32S_CBIN:$T32R_BIN:$PATH" T32R_REAL_PY="$T32R_REAL_PY" T32R_MODE=seams T32R_SEAM_NAMES="$T32S_NAMES" \
+        T32R_SEAM_LOG="$T32R_SEAM_LOG" HOME="$POLICY_EMPTY_HOME" CADENCE_USAGE_LEDGER="$TMP/t32s-cadence.jsonl" \
+        CLAUDECODE=1 T32S_KEEP=1 $T32S_ASSIGN sh -c "$2" </dev/null >"$TMP/t32s-run.out" 2>&1
+    seen=$(grep -v '^T32S_KEEP=' "$T32R_SEAM_LOG")
+    bad=$(printf '%s\n' "$seen" | grep '=set$' | tr '\n' ' ')
+    got=$(printf '%s\n' "$seen" | grep -c '=unset$')
+    if [ -z "$bad" ] && [ "$got" -eq "$T32S_COUNT" ]; then
+        echo "PASS $1: the runtime process sees none of the $T32S_COUNT registered seams"
+    else
+        echo "FAIL $1: seams still set for the runtime: ${bad:-none}; cleared: $got of $T32S_COUNT"
+        FAILED=$((FAILED + 1))
+    fi
+    assert_contains "$1 (control): a variable that is no registered seam stays" "T32S_KEEP=set" "$(cat "$T32R_SEAM_LOG")"
+}
+T32S_DOC=$(make_handover "$WORK_REPO")
+out=$(t32r_arm T32R_MODE=managed bash "$ARM" --time "$(future_time)" --handover "$T32S_DOC" --dry-run 2>&1)
+T32S_BODY=$(printf '%s\n' "$out" | t32r_body)
+assert_contains "T32 seams: the at body carries the runtime line" "fleet_runtime.py run" "$T32S_BODY"
+t32s_check "T32 seams: a managed at body" "$T32S_BODY"
+out=$(t32r_arm PATH="$T32R_PY:$T32S_CBIN:$PATH" T32R_MODE=managed OSTYPE=darwin23 ARM_TERMINAL_APP=none bash "$ARM" --time "$(future_time)" --handover "$T32S_DOC" --dry-run 2>&1)
+T32S_RUNNER=$(printf '%s\n' "$out" | awk '/^DRY arm-resume: runner/ { on = 1; next } /^DRY arm-resume: NOTE/ { on = 0 } on { sub(/^    /, ""); print }')
+assert_contains "T32 seams: the crontab runner carries the runtime line" "fleet_runtime.py run" "$T32S_RUNNER"
+t32s_check "T32 seams: a managed crontab runner" "$T32S_RUNNER"
+
+T32S_TREE="$TMP/t32s-tree"
+mkdir -p "$T32S_TREE/handover" "$T32S_TREE/lib" "$T32S_TREE/lanes"
+cp "$(dirname "$ARM")"/*.sh "$T32S_TREE/handover/" 2>/dev/null || true
+cp "$(dirname "$ARM")/../lib"/*.sh "$(dirname "$ARM")/../lib"/*.mjs "$(dirname "$ARM")/../lib"/*.py "$T32S_TREE/lib/" 2>/dev/null || true
+cp "$(dirname "$ARM")/../lanes"/* "$T32S_TREE/lanes/" 2>/dev/null || true
+T32S_REG="$T32S_TREE/chokepoints.json"
+t32s_arm() {
+    : > "$T32R_AT_LOG"
+    t32r_arm T32R_MODE="$1" bash "$T32S_TREE/handover/arm-resume.sh" --time "$(future_time)" --handover "$2" 2>&1
+}
+t32s_refused() {
+    local out rc scheduled
+    out=$(t32s_arm managed-slots "$(make_handover "$WORK_REPO")")
+    rc=$?
+    scheduled=$(grep -c '^at -t' "$T32R_AT_LOG")
+    assert_rc "$1: the arm refuses" 22 "$rc"
+    assert_contains "$1: the refusal names the registry" "chokepoints.json" "$out"
+    assert_contains "$1: the refusal says the job's seams could not be determined" "seams of the scheduled job could not be determined" "$out"
+    assert_contains "$1: the refusal says nothing was scheduled" "nothing was scheduled" "$out"
+    case "$scheduled" in
+        0) echo "PASS $1: the scheduler stub was not asked to schedule" ;;
+        *) echo "FAIL $1: the scheduler stub was asked to schedule $scheduled time(s)"; FAILED=$((FAILED + 1)) ;;
+    esac
+}
+rm -f "$T32S_REG"
+t32s_refused "T32 seams: a registry that is missing"
+printf 'not json at all\n' > "$T32S_REG"
+t32s_refused "T32 seams: a registry that is not JSON"
+printf '{}\n' > "$T32S_REG"
+t32s_refused "T32 seams: a registry without an entry for usage-preflight.sh"
+printf '[]\n' > "$T32S_REG"
+t32s_refused "T32 seams: a registry that is not an object"
+printf '{"scripts/lib/usage-preflight.sh": {"seam_env_vars": "FLEET_CAP_OK"}}\n' > "$T32S_REG"
+t32s_refused "T32 seams: a registry whose seam list is not a list"
+printf '{}\n' > "$T32S_REG"
+chmod 000 "$T32S_REG"
+if [ -r "$T32S_REG" ]; then
+    echo "SKIP T32 seams: unreadable registry (this user reads a mode 000 file)"
+else
+    t32s_refused "T32 seams: a registry that cannot be read"
+fi
+chmod 644 "$T32S_REG"
+rm -f "$T32S_REG"
+out=$(t32s_arm record "$(make_handover "$WORK_REPO")")
+rc=$?
+assert_rc "T32 seams (control): an unmanaged doc arms with no registry" 0 "$rc"
+cp "$T32S_REGISTRY" "$T32S_REG"
+out=$(t32s_arm managed-slots "$(make_handover "$WORK_REPO")")
+rc=$?
+assert_rc "T32 seams (control): a healthy registry schedules the managed arm" 0 "$rc"
+T32S_SCHEDULED=$(grep -c '^at -t' "$T32R_AT_LOG")
+T32S_JOB=$(cat "$T32R_AT_DIR/job-$(cat "$T32R_AT_DIR/.counter" 2>/dev/null)" 2>/dev/null)
+case "$T32S_SCHEDULED" in
+    1) echo "PASS T32 seams (control): a healthy registry asks the scheduler once" ;;
+    *) echo "FAIL T32 seams (control): a healthy registry asked the scheduler $T32S_SCHEDULED time(s)"; FAILED=$((FAILED + 1)) ;;
+esac
+assert_contains "T32 seams (control): the scheduled job clears the registry's seams" "{ unset ${T32S_NAMES%% *} " "$T32S_JOB"
+
+T32P_CBIN="$TMP/t32p-cbin"
+T32P_CREC="$TMP/t32p-cron-launches"
+mkdir -p "$T32P_CBIN"
+cat > "$T32P_CBIN/claude" <<'EOF'
+#!/bin/sh
+echo "claude $*" >> "$T32P_CREC"
+exit 0
+EOF
+cat > "$T32P_CBIN/crontab" <<'EOF'
+#!/bin/sh
+case "${1:-}" in -l) exit 0 ;; *) cat > /dev/null; exit 0 ;; esac
+EOF
+chmod +x "$T32P_CBIN/claude" "$T32P_CBIN/crontab"
+t32p_runner() {
+    env PATH="$T32P_CBIN:$PATH" OSTYPE=darwin23 ARM_TERMINAL_APP=none bash "$ARM" --time "$(future_time)" --handover "$1" --dry-run 2>&1 \
+        | awk '/^DRY arm-resume: runner/ { on = 1; next } /^DRY arm-resume: NOTE/ { on = 0 } on { sub(/^    /, ""); print }'
+}
+t32p_cfire() {
+    mkdir -p "$ARM_RESUME_LOG_DIR"
+    rm -f "$T32P_CREC" "$ARM_RESUME_LOG_DIR"/*.log
+    env PATH="$T32P_CBIN:$PATH" T32P_CREC="$T32P_CREC" HOME="$POLICY_EMPTY_HOME" CADENCE_USAGE_LEDGER="$TMP/t32p-cadence.jsonl" \
+        sh -c "$1" </dev/null >"$TMP/t32p-cron.out" 2>&1
+    T32P_CRC=$?
+    T32P_CLOG=$(cat "$ARM_RESUME_LOG_DIR"/*.log 2>/dev/null)
+}
+t32p_cl() {
+    local got=no
+    [ -e "$T32P_CREC" ] && got=yes
+    if [ "$got" = "$2" ]; then
+        echo "PASS $1"
+    else
+        echo "FAIL $1 — claude launched: $got, expected: $2"
+        FAILED=$((FAILED + 1))
+        printf '%s\n' "$T32P_CLOG" | head -n 8 | sed 's/^/     arm log: /'
+    fi
+}
+T32P_CBUCKET="$TMP/t32p-cron-fleet"
+mkdir -p "$T32P_CBUCKET"
+T32P_CDOC="$T32P_CBUCKET/TEST-4-N1-worker.md"
+printf -- '---\nsession_kind: test\nresume_cwd: %s\n---\n> **Prior art:** none found (offline fixture)\n\n# worker\n' "$WORK_REPO" > "$T32P_CDOC"
+T32P_RUNNER=$(t32p_runner "$T32P_CDOC")
+assert_not_contains "T32 pause (crontab): a doc outside every family gets the bare launch" "fleet_runtime.py run" "$T32P_RUNNER"
+t32p_cfire "$T32P_RUNNER"
+assert_rc "T32 pause (crontab) control: a doc unmanaged at arm and at fire time exits 0" 0 "$T32P_CRC"
+t32p_cl "T32 pause (crontab) control: a doc unmanaged at arm and at fire time still launches claude" yes
+HOME="$POLICY_EMPTY_HOME" bash "$(dirname "$ARM")/chief-kit/fleet-manifest.sh" control init "$T32P_CBUCKET/x.fleet.json" --target 1 >/dev/null 2>&1
+HOME="$POLICY_EMPTY_HOME" bash "$(dirname "$ARM")/chief-kit/fleet-manifest.sh" add "$T32P_CBUCKET/x.fleet.json" "$T32P_CDOC" --lane native --pending >/dev/null 2>&1
+t32p_cfire "$T32P_RUNNER"
+assert_rc "T32 pause (crontab): a runner armed unmanaged and fired after its doc joined a paused family exits 24" 24 "$T32P_CRC"
+t32p_cl "T32 pause (crontab): that runner does not launch claude" no
+assert_contains "T32 pause (crontab): that runner's refusal names the pause" "pause" "$T32P_CLOG"
+T32P_ATCHECK=$(printf '%s\n' "$T32P_BODY" | sed -n 's/.*\(if _arm_fire_scope=[^;]*; then\).*/\1/p' | head -n 1)
+T32P_CRCHECK=$(printf '%s\n' "$T32P_RUNNER" | sed -n 's/.*\(if _arm_fire_scope=[^;]*; then\).*/\1/p' | head -n 1)
+case "$T32P_ATCHECK" in
+    '') echo "SKIP T32 pause: no at-body check line to compare (the pty rows did not run on this host)" ;;
+    *) T32P_ATCHECK=${T32P_ATCHECK//$T32P_DOC/DOC}; T32P_CRCHECK=${T32P_CRCHECK//$T32P_CDOC/DOC}
+       if [ "$T32P_ATCHECK" = "$T32P_CRCHECK" ]; then
+           echo "PASS T32 pause: the at body and the crontab runner carry the same check line"
+       else
+           echo "FAIL T32 pause: the check line differs between the at body and the crontab runner"
+           FAILED=$((FAILED + 1))
+           echo "     at:   $T32P_ATCHECK"
+           echo "     cron: $T32P_CRCHECK"
+       fi ;;
+esac
+fi
+
+# ---------------------------------------------------------------------------
 # T33: --automerge wires ARMAUTOMERGE=1 + CR_MERGE_GATE_OK=1 into
 #      the relaunched session's environment BEFORE invoking claude — opt-in
 #      only. Fix round: every generated launch body ALWAYS clears both vars
@@ -2189,13 +2719,13 @@ _w9_ho() { # <file-name> <resume_cwd> [extra frontmatter line]
     printf '%s' "$f"
 }
 _w9_run() { PATH="$SCHED_STUB_T17:$PATH" ARM_ISOLATION_ROOT="$W9_ROOT" bash "$ARM" --time "$(future_time)" --handover "$1" --dry-run "${@:2}" 2>&1; echo "arm-rc=$?"; }
-out=$(_w9_run "$(_w9_ho HIMMEL-1332-w9.md "$W9_ROOT")")
+out=$(_w9_run "$(_w9_ho "$KP"-1332-w9.md "$W9_ROOT")")
 assert_contains "W9 himmel code arm defaults to a worktree" "would create worktree 'fix/himmel-1332-arm'" "$out"
-out=$(_w9_run "$(_w9_ho HIMMEL-1332-w10.md "$W9_ROOT" "resume_isolation: primary")")
+out=$(_w9_run "$(_w9_ho "$KP"-1332-w10.md "$W9_ROOT" "resume_isolation: primary")")
 assert_not_contains "W10 resume_isolation: primary opts out" "would create worktree" "$out"
 assert_contains "W10 exits 0" "arm-rc=0" "$out"
 assert_contains "W10 opt-out is logged loudly" "resume_isolation: primary honoured" "$out"
-out=$(_w9_run "$(_w9_ho HIMMEL-1332-w11.md "$TMP/w9-other")")
+out=$(_w9_run "$(_w9_ho "$KP"-1332-w11.md "$TMP/w9-other")")
 assert_not_contains "W11 a non-himmel resume_cwd (vault arm) is untouched" "would create worktree" "$out"
 assert_contains "W11 exits 0" "arm-rc=0" "$out"
 out=$(_w9_run "$(_w9_ho luna-note-w12.md "$W9_ROOT")")
@@ -2203,7 +2733,7 @@ assert_not_contains "W12 no HIMMEL ticket in the handover name is untouched" "wo
 assert_contains "W12 exits 0" "arm-rc=0" "$out"
 assert_contains "W12 the primary-without-isolation decline names its reason" "WARN arm-resume: himmel code arm resolves to the primary checkout WITHOUT worktree isolation: no HIMMEL ticket" "$out"
 # W13: --cwd resolving to the primary (the hop.sh path) isolates too.
-out=$(_w9_run "$(_w9_ho HIMMEL-1332-w13.md "$TMP/w9-other")" --cwd "$W9_ROOT")
+out=$(_w9_run "$(_w9_ho "$KP"-1332-w13.md "$TMP/w9-other")" --cwd "$W9_ROOT")
 assert_contains "W13 --cwd naming the primary checkout defaults to a worktree" "would create worktree 'fix/himmel-1332-arm'" "$out"
 assert_contains "W13 exits 0" "arm-rc=0" "$out"
 # W14: no resume_cwd: and no ticket in the file name, ticket: in the frontmatter.
@@ -2213,19 +2743,19 @@ out=$(_w9_run "$W14_HO")
 assert_contains "W14 missing resume_cwd plus a frontmatter ticket isolates" "would create worktree 'fix/himmel-1332-arm'" "$out"
 assert_contains "W14 exits 0" "arm-rc=0" "$out"
 # W15: a failed create under the default is a hard exit 4, not a silent primary arm.
-W15_HO="$(_w9_ho HIMMEL-9915-w15.md "$W9_ROOT")"
+W15_HO="$(_w9_ho "$KP"-9915-w15.md "$W9_ROOT")"
 out=$(PATH="$SCHED_STUB_T17:$PATH" ARM_ISOLATION_ROOT="$W9_ROOT" ARM_WORKTREE_CMD="bash $WT_FAIL_STUB" bash "$ARM" --time "$(future_time)" --handover "$W15_HO" 2>&1)
 rc=$?
 assert_rc "W15 failed default worktree create exits 4" 4 "$rc"
 assert_contains "W15 names the failed branch" "worktree create failed for branch 'fix/himmel-9915-arm'" "$out"
 # W16: a chief doc is excluded from the default.
-out=$(_w9_run "$(_w9_ho HIMMEL-1332-w16-chief.md "$W9_ROOT")")
+out=$(_w9_run "$(_w9_ho "$KP"-1332-w16-chief.md "$W9_ROOT")")
 assert_not_contains "W16 a chief doc is untouched" "would create worktree" "$out"
 assert_not_contains "W16 a chief doc prints no isolation WARN" "WITHOUT worktree isolation" "$out"
 # W17: no seam, the script may sit in a linked worktree; the primary comes from the git common dir.
 W17_PRIMARY=$(git -C "$(dirname "$ARM")" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
 W17_PRIMARY="${W17_PRIMARY%/.git}"
-out=$(env -u ARM_ISOLATION_ROOT PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$(_w9_ho HIMMEL-1332-w17.md "$TMP/w9-other")" --cwd "$W17_PRIMARY" --dry-run 2>&1)
+out=$(env -u ARM_ISOLATION_ROOT PATH="$SCHED_STUB_T17:$PATH" bash "$ARM" --time "$(future_time)" --handover "$(_w9_ho "$KP"-1332-w17.md "$TMP/w9-other")" --cwd "$W17_PRIMARY" --dry-run 2>&1)
 assert_contains "W17 primary resolved via the git common dir isolates from a linked worktree" "would create worktree 'fix/himmel-1332-arm'" "$out"
 rm -rf "$W9_ROOT" "$TMP/w9-other" "$W14_HO"
 fi
@@ -2384,7 +2914,7 @@ assert_rc "N4 ticketless arm exits 0" 0 "$rc"
 assert_contains "N4 name keeps the HIMMEL-Resume- prefix" "HIMMEL-Resume-" "$out"
 assert_not_contains "N4 no ticket segment for a ticketless handover" "HIMMEL-Resume-HIMMEL-" "$out"
 
-# N5: body-mention-not-title — H1 has no key, a body line mentions LUNA-9. The
+# N5: body-mention-not-title — H1 has no key, a body line mentions one. The
 # H1-only scan must NOT pick up the body key (a stray reference can't be welded
 # into the scheduler name). Falls back to the path-only name.
 HO=$(make_handover_titled "No ticket title" "" "see LUNA-9 for context")
@@ -3074,7 +3604,7 @@ if (args[0] === 'get') {
 EOF
     # Chain file whose H1 is a worker header, NOT a ticket reference -- no
     # frontmatter ticket, generic (non-ticket-prefixed) epic dir so src-4
-    # cannot supply a key either. LUNA-64 here stands in for the incident's
+    # cannot supply a key either. The H1's key stands in for an
     # unrelated Done ticket that happens to share the worker number.
     mkdir -p "$R2113C/epic-notes"
     HO_2113C="$R2113C/epic-notes/next-session-64.md"
@@ -4004,16 +4534,110 @@ fi
 # its assertions) with case c; the elapsed-aware floor in a/b is what actually
 # prevents it.
 # ---------------------------------------------------------------------------
-if _sec_selected "1879" "HIMMEL-1879" "1999" "HIMMEL-1999"; then
+if _sec_selected "1879" "HIMMEL-1879" "1879-lapse" "1999" "HIMMEL-1999"; then
+S1879="$TMP/s1879-stub-bin"
+make_stateful_sched "$S1879"
+DB_1879="$TMP/s1879.tasks"; DBD_1879="$TMP/s1879.atdir"
+mkdir -p "$DBD_1879"
+FR_LIB="$(dirname "$ARM")/../lib/flow-run-ledger.sh"
+# A create can outlive its explicit target. Use the stateful at backend, with
+# the real clock crossing the target while at -t is blocked (no fake date).
+make_lapse_stub() { # <dir> <deadline> [<fire-delay>] [keep-snapshot]
+    local dir="$1" deadline="$2" delay="${3:-}" keep="${4:-0}"
+    make_stateful_sched "$dir"
+    mv "$dir/at" "$dir/at-stateful"
+    cat > "$dir/at" <<EOF
+#!/usr/bin/env bash
+bash "$dir/at-stateful" "\$@" || exit
+[ "\${1:-}" = -t ] || exit 0
+while [ "\$(date +%s)" -le $deadline ]; do sleep 1; done
+[ "$keep" = 1 ] || rm -f "\$SCHED_DB_DIR"/job-*
+if [ -n "$delay" ]; then
+    # The runner self-deletes first; its ledger write can lag behind at's return.
+    ( sleep "${delay:-0}"; HIMMEL_FLOW_RUNS_LEDGER="\$HIMMEL_FLOW_RUNS_LEDGER" \\
+        bash "$FR_LIB" --append-start armed-resume '' testhost claude '' \\
+        "$TASK_1879F" '' 4247 >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 &
+fi
+exit 0
+EOF
+    chmod +x "$dir/at"
+}
+lapse_hhmm() {
+    python3 -c 'import datetime; n=datetime.datetime.now(); print((n+datetime.timedelta(minutes=1 if n.second < 45 else 2)).strftime("%H:%M"))'
+}
+lapse_epoch() {
+    python3 -c 'import datetime,sys; h,m=map(int,sys.argv[1].split(":")); n=datetime.datetime.now().astimezone(); t=n.replace(hour=h,minute=m,second=0,microsecond=0); print(int((t if t>n else t+datetime.timedelta(days=1)).timestamp()))' "$1"
+}
+lapse_scenarios() {
+if [ -z "${TASK_1879F:-}" ]; then
+: > "$DB_1879"; rm -f "$DBD_1879"/job-*
+HO_1879F="$(make_handover "$WORK_REPO")"
+out=$(TMPDIR="$TMP" HIMMEL_FLOW_RUNS_LEDGER="$TMP/1879f-seed.jsonl" \
+    SCHED_DB="$DB_1879" SCHED_DB_DIR="$DBD_1879" posix_env "$S1879" \
+    bash "$ARM" --time "$(future_time)" --handover "$HO_1879F" 2>&1)
+rc=$?
+assert_rc "1879f seed arm succeeds" 0 "$rc"
+TASK_1879F=$(printf '%s\n' "$out" | sed -n 's/^ *Task name: //p' | head -1 | tr -d '\r')
+assert_contains "1879f seed reports a real task identity" "HIMMEL-Resume-" "$TASK_1879F"
+LEDGER_1879F="$TMP/1879f.jsonl"
+fi
+
+for scenario in "$@"; do
+    : > "$DB_1879"; rm -f "$DBD_1879"/job-*; : > "$LEDGER_1879F"
+    LAPSE_HHMM=$(lapse_hhmm); LAPSE_EPOCH=$(lapse_epoch "$LAPSE_HHMM")
+    delay=""; keep=0
+    case "$scenario" in
+        1879f-fired|1879j) delay=0 ;;
+        1999a) delay=1 ;;
+    esac
+    [ "$scenario" != 1879j ] || keep=1
+    case "$scenario" in
+        1879h|1999b)
+            stamp=2020-01-01T00:00:00Z
+            if [ "$scenario" = 1999b ]; then
+                stamp=$(python3 -c 'import datetime,sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1]),datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$LAPSE_EPOCH")
+            fi
+            prior=$(HIMMEL_FLOW_RUNS_LEDGER="$LEDGER_1879F" bash "$FR_LIB" \
+                --append-start armed-resume "$stamp" testhost claude '' "$TASK_1879F" '' 4245)
+            HIMMEL_FLOW_RUNS_LEDGER="$LEDGER_1879F" bash "$FR_LIB" \
+                --append-end armed-resume "$prior" '' 0 complete '' 'prior run finished' >/dev/null ;;
+    esac
+    LAPSE_STUB="$TMP/$scenario-stub"
+    make_lapse_stub "$LAPSE_STUB" "$((LAPSE_EPOCH + 3))" "$delay" "$keep"
+    find "$TMP" -name arms.jsonl -delete 2>/dev/null || true
+    out=$(TMPDIR="$TMP" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER_1879F" \
+        SCHED_DB="$DB_1879" SCHED_DB_DIR="$DBD_1879" posix_env "$LAPSE_STUB" \
+        bash "$ARM" --time "$LAPSE_HHMM" --handover "$HO_1879F" 2>&1)
+    rc=$?
+    case "$scenario" in
+        1879f-empty|1879h|1999b)
+            assert_rc "$scenario no evidence of this arm's fire refuses" 2 "$rc"
+            assert_contains "$scenario names the failed create" "REGISTERED NOTHING" "$out"
+            assert_not_contains "$scenario never claims consumed" "RESUME CONSUMED" "$out" ;;
+        *)
+            assert_rc "$scenario this arm's own start row proves consumption" 0 "$rc"
+            assert_contains "$scenario reports consumed" "RESUME CONSUMED" "$out"
+            assert_not_contains "$scenario never calls a fired arm a failed create" "REGISTERED NOTHING" "$out"
+            REG_1879F=$(find "$TMP" -name arms.jsonl -exec grep -lF "$TASK_1879F" {} + 2>/dev/null || true)
+            if [ -z "$REG_1879F" ]; then rc=0; else rc=1; fi
+            assert_rc "$scenario consumed arm publishes no arms-registry record" 0 "$rc" ;;
+    esac
+    assert_not_contains "$scenario never claims armed" "RESUME ARMED" "$out"
+    if [ "$scenario" = 1879j ]; then
+        if [ -f "$DBD_1879/job-$(cat "$DBD_1879/.counter")" ]; then rc=0; else rc=1; fi
+        assert_rc "1879j consumed snapshot is not reaped" 0 "$rc"
+    fi
+done
+}
+fi
+
+if _sec_selected "1879" "HIMMEL-1879"; then
 echo "--- 1879 ---"
 
 # --- 1879a/b: elapsed-aware lead floor on a SENTINEL slot -------------------
 # The bank-free fixture resolves --time smart to ASAP = now + 4 min (240s).
 # ARM_MIN_LEAD_SEC=900 > 240 forces the bump deterministically without having to
 # make the arm genuinely slow; =60 < 240 proves a comfortable lead is untouched.
-S1879="$TMP/s1879-stub-bin"
-make_stateful_sched "$S1879"
-DB_1879="$TMP/s1879.tasks"; DBD_1879="$TMP/s1879.atdir"
 SLOT_FREE_1879="$TMP/usage-free-1879.json"
 printf '{"five_hour":{"utilization":0.0,"resets_at":"%s"},"seven_day":{"utilization":5.0,"resets_at":"%s"},"account":"%s"}' \
     "$(python3 -c 'import datetime; print((datetime.datetime.now(datetime.timezone.utc)+datetime.timedelta(hours=2)).isoformat())')" \
@@ -4162,7 +4786,6 @@ rc=$?
 assert_rc "1879d seed: first arm of the completed-run fixture (rc=0)" 0 "$rc"
 TASK_1879B=$(printf '%s\n' "$out" | sed -n 's/^ *Task name: //p' | head -1 | tr -d '\r')
 : > "$DB_1879"; rm -f "$DBD_1879"/job-*
-FR_LIB="$(dirname "$ARM")/../lib/flow-run-ledger.sh"
 RUN_1879B=$(HIMMEL_FLOW_RUNS_LEDGER="$LEDGER_1879B" bash "$FR_LIB" \
     --append-start "armed-resume" "" "testhost" "claude" "" "$TASK_1879B" "" 4243)
 HIMMEL_FLOW_RUNS_LEDGER="$LEDGER_1879B" bash "$FR_LIB" \
@@ -4368,91 +4991,12 @@ rc=$?
 assert_rc "1879e an at queue that swallowed the job -> FAILURE (rc=2)" 2 "$rc"
 assert_contains "1879e the POSIX ERR names the missing entry" "post-arm verify found NO scheduler entry" "$out"
 
-# A create can outlive its explicit target. Use the stateful at backend, with
-# the real clock crossing the target while at -t is blocked (no fake date).
-make_lapse_stub() { # <dir> <deadline> [<fire-delay>] [keep-snapshot]
-    local dir="$1" deadline="$2" delay="${3:-}" keep="${4:-0}"
-    make_stateful_sched "$dir"
-    mv "$dir/at" "$dir/at-stateful"
-    cat > "$dir/at" <<EOF
-#!/usr/bin/env bash
-bash "$dir/at-stateful" "\$@" || exit
-[ "\${1:-}" = -t ] || exit 0
-while [ "\$(date +%s)" -le $deadline ]; do sleep 1; done
-[ "$keep" = 1 ] || rm -f "\$SCHED_DB_DIR"/job-*
-if [ -n "$delay" ]; then
-    # The runner self-deletes first; its ledger write can lag behind at's return.
-    ( sleep "${delay:-0}"; HIMMEL_FLOW_RUNS_LEDGER="\$HIMMEL_FLOW_RUNS_LEDGER" \\
-        bash "$FR_LIB" --append-start armed-resume '' testhost claude '' \\
-        "$TASK_1879F" '' 4247 >/dev/null 2>&1 ) </dev/null >/dev/null 2>&1 &
+lapse_scenarios 1879f-empty 1879f-fired 1879h
 fi
-exit 0
-EOF
-    chmod +x "$dir/at"
-}
-lapse_hhmm() {
-    python3 -c 'import datetime; n=datetime.datetime.now(); print((n+datetime.timedelta(minutes=1 if n.second < 45 else 2)).strftime("%H:%M"))'
-}
-lapse_epoch() {
-    python3 -c 'import datetime,sys; h,m=map(int,sys.argv[1].split(":")); n=datetime.datetime.now().astimezone(); t=n.replace(hour=h,minute=m,second=0,microsecond=0); print(int((t if t>n else t+datetime.timedelta(days=1)).timestamp()))' "$1"
-}
-: > "$DB_1879"; rm -f "$DBD_1879"/job-*
-HO_1879F="$(make_handover "$WORK_REPO")"
-out=$(TMPDIR="$TMP" HIMMEL_FLOW_RUNS_LEDGER="$TMP/1879f-seed.jsonl" \
-    SCHED_DB="$DB_1879" SCHED_DB_DIR="$DBD_1879" posix_env "$S1879" \
-    bash "$ARM" --time "$(future_time)" --handover "$HO_1879F" 2>&1)
-rc=$?
-assert_rc "1879f seed arm succeeds" 0 "$rc"
-TASK_1879F=$(printf '%s\n' "$out" | sed -n 's/^ *Task name: //p' | head -1 | tr -d '\r')
-assert_contains "1879f seed reports a real task identity" "HIMMEL-Resume-" "$TASK_1879F"
-LEDGER_1879F="$TMP/1879f.jsonl"
 
-for scenario in 1879f-empty 1879f-fired 1879h 1879j 1999a 1999b; do
-    : > "$DB_1879"; rm -f "$DBD_1879"/job-*; : > "$LEDGER_1879F"
-    LAPSE_HHMM=$(lapse_hhmm); LAPSE_EPOCH=$(lapse_epoch "$LAPSE_HHMM")
-    delay=""; keep=0
-    case "$scenario" in
-        1879f-fired|1879j) delay=0 ;;
-        1999a) delay=1 ;;
-    esac
-    [ "$scenario" != 1879j ] || keep=1
-    case "$scenario" in
-        1879h|1999b)
-            stamp=2020-01-01T00:00:00Z
-            if [ "$scenario" = 1999b ]; then
-                stamp=$(python3 -c 'import datetime,sys; print(datetime.datetime.fromtimestamp(int(sys.argv[1]),datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$LAPSE_EPOCH")
-            fi
-            prior=$(HIMMEL_FLOW_RUNS_LEDGER="$LEDGER_1879F" bash "$FR_LIB" \
-                --append-start armed-resume "$stamp" testhost claude '' "$TASK_1879F" '' 4245)
-            HIMMEL_FLOW_RUNS_LEDGER="$LEDGER_1879F" bash "$FR_LIB" \
-                --append-end armed-resume "$prior" '' 0 complete '' 'prior run finished' >/dev/null ;;
-    esac
-    LAPSE_STUB="$TMP/$scenario-stub"
-    make_lapse_stub "$LAPSE_STUB" "$((LAPSE_EPOCH + 3))" "$delay" "$keep"
-    find "$TMP" -name arms.jsonl -delete 2>/dev/null || true
-    out=$(TMPDIR="$TMP" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER_1879F" \
-        SCHED_DB="$DB_1879" SCHED_DB_DIR="$DBD_1879" posix_env "$LAPSE_STUB" \
-        bash "$ARM" --time "$LAPSE_HHMM" --handover "$HO_1879F" 2>&1)
-    rc=$?
-    case "$scenario" in
-        1879f-empty|1879h|1999b)
-            assert_rc "$scenario no evidence of this arm's fire refuses" 2 "$rc"
-            assert_contains "$scenario names the failed create" "REGISTERED NOTHING" "$out"
-            assert_not_contains "$scenario never claims consumed" "RESUME CONSUMED" "$out" ;;
-        *)
-            assert_rc "$scenario this arm's own start row proves consumption" 0 "$rc"
-            assert_contains "$scenario reports consumed" "RESUME CONSUMED" "$out"
-            assert_not_contains "$scenario never calls a fired arm a failed create" "REGISTERED NOTHING" "$out"
-            REG_1879F=$(find "$TMP" -name arms.jsonl -exec grep -lF "$TASK_1879F" {} + 2>/dev/null || true)
-            if [ -z "$REG_1879F" ]; then rc=0; else rc=1; fi
-            assert_rc "$scenario consumed arm publishes no arms-registry record" 0 "$rc" ;;
-    esac
-    assert_not_contains "$scenario never claims armed" "RESUME ARMED" "$out"
-    if [ "$scenario" = 1879j ]; then
-        if [ -f "$DBD_1879/job-$(cat "$DBD_1879/.counter")" ]; then rc=0; else rc=1; fi
-        assert_rc "1879j consumed snapshot is not reaped" 0 "$rc"
-    fi
-done
+if _sec_selected "1879-lapse" "1999" "HIMMEL-1999"; then
+echo "--- 1879-lapse ---"
+lapse_scenarios 1879j 1999a 1999b
 fi
 
 # ---------------------------------------------------------------------------
@@ -4974,7 +5518,7 @@ if _sec_selected "2545" "HIMMEL-2545"; then
 # not leave either backend's shared scheduler populated.
 : > "$TMP/sched-stub-t17.tasks"
 rm -f "$TMP/sched-stub-t17.atdir"/job-*
-_2545_UNSET='unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN'
+_2545_UNSET='unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR'
 _2545_EXPORT='export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1'
 
 # (a) the default POSIX backend (`at` on Linux).
@@ -5228,7 +5772,7 @@ rm -f "$TMP/armed-stub.atdir"/job-*
 # The generated runner clears the opt-out and the WARN marker, so the resumed session never inherits them.
 out=$(UNGUARDED_LAUNCH_OK=1 GH_CMD=/nonexistent/gh TMPDIR="$TMP" PATH="$ARMED_STUB:$PATH" \
     bash "$ARM" --time "$(future_time)" --handover "$HO_9026" --cwd "$G9026/scratch" --dry-run 2>&1)
-assert_contains "guard_optout_not_in_runner runner unsets both names" "CLAUDE_CODE_MESSAGING_TOKEN UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED" "$out"
+assert_contains "guard_optout_not_in_runner runner unsets both names" "CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED" "$out"
 fi
 
 CRONTAB_SNAPSHOT_AFTER=$(PATH="$SCHED_REAL_PATH" crontab -l 2>/dev/null || true)

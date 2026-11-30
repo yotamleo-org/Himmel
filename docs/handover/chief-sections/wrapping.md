@@ -51,6 +51,7 @@ never a chain or a `VAR=` prefix:
 | closing wrapped windows one by one | `! bash scripts/handover/chief-kit/close-wrapped-workers.sh` |
 | `HANDOVER_DIR=… JIRA_PROJECT_KEY=… node …/dist/index.js <op> …` | `! node <primary>/scripts/jira/dist/index.js <op> …`, run from any himmel checkout: the CLI resolves both keys itself from the primary checkout's config (its `.env` today) |
 | `for id in …; do gh run cancel $id; done` | `! bash scripts/handover/chief-kit/cancel-runs.sh --keep-pr <n> --live` (or `--all --live`; a dry run without `--live`) |
+| `pkill -f <path>` or a `kill` loop over a runaway worker's scratchpad processes | `! bash scripts/handover/chief-kit/stop-worker-processes.sh <scratchpad dir> --live` (one literal `<root>/claude-<uid>/<project>/<session>/scratchpad` path; a dry run without `--live` lists the processes first) |
 | `cd <worktree> && bash scripts/<x>.sh …` | `! bash <worktree>/scripts/<x>.sh …` (the script finds its own checkout) |
 | a scratchpad prune script for merged worktrees | `! bash scripts/clean.sh` |
 
@@ -92,4 +93,4 @@ digested afterwards with `bash scripts/handover/chief-kit/worker-digest-step.sh
 `traj=` fields are recorded only — `rbg` and `vbc` are unreliable,
 never act on them.
 
-Start the graph pass with `bash scripts/handover/chief-kit/graph-pass-detached.sh start`, never with `run_in_background`: it survives your window, and the next chief reads `bash scripts/handover/chief-kit/graph-pass-detached.sh status` (running, finished or none) instead of re-running the pass. Read the log it prints as `pass_log=` (`~/.claude/graphmap-cadence/graphmap-himmel.log`): the pass writes its promote line there, and the launcher log named `log=` stays nearly empty.
+Start the graph pass with `bash scripts/handover/chief-kit/graph-pass-detached.sh start`, never with `run_in_background`: it survives your window, and the next chief reads `bash scripts/handover/chief-kit/graph-pass-detached.sh status` (running, finished or none) instead of re-running the pass. A pass that stops at the chunk cap (exit 4) is a capped, resumable stop, not a failure: the series resumes it until it promotes, continues across the hand-over, and the next chief reads `status` (`resumable, continuing`) and starts nothing while it reads `running` or `resumable, continuing`, and starts a new series only on `none` or `finished` (`promoted`, `exhausted` or `failed rc=<n>`) when the graph is stale again. Read the log it prints as `pass_log=` (`~/.claude/graphmap-cadence/graphmap-himmel.log`): the pass writes its promote line there, and the launcher log named `log=` stays nearly empty.

@@ -3,7 +3,7 @@
 # tools that the drift guard reads BEHIND.
 #
 # Before this ticket the updater never called apply-tool-upgrade.sh, so an
-# operator running /himmel-update got "everything current" while the drift guard
+# operator running /himmel-ops:himmel-update got "everything current" while the drift guard
 # still showed rtk BEHIND until the nightly cadence ran.
 #
 # Hermetic: the mock clone gets a STUB check-plugin-drift.sh (reads the stub
@@ -49,6 +49,8 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/lib/load-dotenv.sh"       "$CLONE/scripts/lib/load-dotenv.sh" \
     && cp "$src_scripts/lib/resolve-bun.sh"        "$CLONE/scripts/lib/resolve-bun.sh" \
     && cp "$src_scripts/lib/claude-version.sh"        "$CLONE/scripts/lib/claude-version.sh" \
+    && cp "$src_scripts/lib/update-channel.sh"        "$CLONE/scripts/lib/update-channel.sh" \
+    && cp "$src_scripts/lib/plugin-cache-drift.sh"        "$CLONE/scripts/lib/plugin-cache-drift.sh" \
     && cp "$src_scripts/upstreams/apply-tool-upgrade.sh" "$CLONE/scripts/upstreams/apply-tool-upgrade.sh" \
     && git init --quiet "$CLONE"; }; then
     echo "FAIL: mock clone setup" >&2

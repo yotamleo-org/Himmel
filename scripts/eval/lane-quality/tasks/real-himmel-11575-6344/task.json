@@ -1,0 +1,25 @@
+{
+  "id": "real-himmel-11575-6344",
+  "ticket": "HIMMEL-11575",
+  "pr": 6344,
+  "merge_sha": "e6b599b109934bba847f3307be48f1fe00e6eb93",
+  "base_sha": "a7df46a5a5cd1437ead6e3c1abc0aceb573a9f61",
+  "set": "capability",
+  "source": "proof-first",
+  "class": "many-file",
+  "why_hard": "10 code file(s), 179 changed lines; the hidden scripts/lint/test-skill-lint.sh must go from failing at the base to passing, checked by 7 named check(s)",
+  "tests": [
+    "scripts/lint/test-skill-lint.sh"
+  ],
+  "fixtures": [],
+  "exec": [
+    "scripts/lint/test-skill-lint.sh"
+  ],
+  "scope": [
+    "marketplace/plugins/handover/.claude-plugin/",
+    "marketplace/plugins/handover/skills/handover/references/",
+    "marketplace/plugins/himmel-ops/.claude-plugin/",
+    "marketplace/plugins/himmel-ops/skills/vm/references/",
+    "scripts/lint/"
+  ]
+}

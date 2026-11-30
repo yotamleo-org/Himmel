@@ -3,12 +3,13 @@
 // Nothing is computed in the browser and nothing is written. Every figure carries how it was got: counted (a ledger or the
 // session's own usage), derived (a counted total split by the last-tool rule), unpriced (a call's model has no price row).
 // A part no record splits is "nocount": it has no number of its own, or it holds the whole phase as the one figure the records keep.
-// ponytail: a synchronous spawn of usage-read.sh per read, one day at a time, no week window; behind GET /api/cost a read that waits
-// on the usage store lock (usage-read.sh waits up to 60 s) holds the whole server for that long;
-// upgrade path: an async read behind the route, and a week table once the records carry parts per phase for it.
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { open } from "node:fs/promises";
+import { StringDecoder } from "node:string_decoder";
+import { dirname, join } from "node:path";
+import { Database } from "bun:sqlite";
+import { loadPrices, priceFor } from "../lanes/model-price.mjs";
 
 type Env = Record<string, string | undefined>;
 export type PhaseCostRow = {
@@ -16,12 +17,12 @@ export type PhaseCostRow = {
   phase: string; phase_rule: string; calls: number; in: number; out: number; cache_read: number; cc_5m: number; cc_1h: number;
   usd: number | null; mark: string;
 };
-export type Mark = "counted" | "derived" | "unpriced" | "nocount";
+export type Mark = "counted" | "derived" | "unpriced" | "nocount" | "inphase";
 export type CostPart = { id: string; name: string; note: string; usd: number | null; share: number | null; mark: Mark };
 export type CostPhase = { id: string; name: string; usd: number | null; share: number | null; mark: Mark; made: string; parts: CostPart[] };
 export type CostModel = {
   state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; calls: number;
-  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string;
+  models: { model: string; usd: number | null }[]; phases: CostPhase[]; basis: string; coverageNote: string; t3?: T3Section; route?: RouteSection;
 };
 
 export const BASIS = "Claude transcript usage at list prices; not invoices. Native Codex and other provider stores are not included.";
@@ -146,7 +147,302 @@ export function buildCostModel(all: PhaseCostRow[], day?: string): CostModel {
 
 const storeFile = (env: Env) => join(env.HIMMEL_USAGE_STORE || join(env.HOME ?? "", ".himmel", "state", "usage"), "records.jsonl");
 
-export const readCost = (env: Env, day?: string): CostModel =>
-  existsSync(storeFile(env))
-    ? buildCostModel(readPhaseCostRows(env), day)
+export const T3_BASIS = "T3 Code's own stored turn usage, read-only, at list prices from scripts/lanes/lib/model-prices.tsv; not invoices. " +
+  "A turn with no model, or a model with no price row, has tokens and no dollars; a provider that reports no usage has neither. " +
+  "Usage T3 Code keeps for subagents apart is not added. T3's Claude sessions write the transcripts the phase table already counts, " +
+  "so the Claude line shows tokens only and no dollars are added twice. Days are UTC.";
+const T3_LABEL: Record<string, string> = { claudeAgent: "Claude", codex: "Codex", antigravity: "Antigravity", cursor: "Cursor", grok: "Grok", acpRegistry: "ACP registry" };
+const T3_THREAD_CAP = 30;
+
+export type T3Turn = { day: string; thread: string; title: string; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean };
+export type T3Line = { id: string; name: string; note: string; turns: number; in: number; out: number; cache_read: number; cache_write: number; usd: number | null; share: number | null; mark: Mark };
+export type T3Section = {
+  state: "ok" | "nodata" | "nostore"; day: string | null; days: string[]; usd: number | null; mark: Mark; turns: number;
+  providers: T3Line[]; threads: T3Line[]; moreThreads: number; basis: string;
+};
+const T3_EMPTY = { usd: null, mark: "nocount" as Mark, turns: 0, providers: [], threads: [], moreThreads: 0, basis: T3_BASIS };
+
+const t3File = (env: Env) => {
+  const home = env.T3CODE_HOME || (env.HOME ? join(env.HOME, ".t3") : "");
+  return home ? join(home, "userdata", "statev2.sqlite") : "";
+};
+const count = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
+
+export function readT3Turns(env: Env): T3Turn[] | null {
+  const file = t3File(env);
+  if (!file || !existsSync(file)) return null;
+  let db: Database | undefined;
+  try {
+    db = new Database(file, { readonly: true });
+    db.exec("PRAGMA busy_timeout = 3000");
+    const rows = db.query(
+      `SELECT t.thread_id AS thread, th.title AS title, json_extract(t.payload_json, '$.nativeTurnRef.driver') AS driver, t.completed_at AS at,
+        coalesce(json_extract(t.payload_json, '$.model'),
+          CASE WHEN json_array_length(t.payload_json, '$.turnTokenUsage.models') = 1 THEN json_extract(t.payload_json, '$.turnTokenUsage.models[0]') END,
+          s.model) AS model,
+        json_extract(t.payload_json, '$.turnTokenUsage') AS usage, json_extract(t.payload_json, '$.tokenUsage.promptCacheTtlMs') AS ttl
+       FROM orchestration_v2_projection_provider_turns t
+       LEFT JOIN orchestration_v2_projection_threads th ON th.thread_id = t.thread_id
+       LEFT JOIN orchestration_v2_projection_provider_threads pt ON pt.provider_thread_id = t.provider_thread_id
+       LEFT JOIN orchestration_v2_projection_provider_sessions s ON s.provider_session_id = pt.provider_session_id
+       WHERE t.completed_at IS NOT NULL`,
+    ).all() as { thread: string; title: string | null; driver: string | null; at: string; model: string | null; usage: string | null; ttl: number | null }[];
+    const turns: T3Turn[] = [];
+    for (const r of rows) {
+      const day = String(r.at).slice(0, 10);
+      if (!DAY_RE.test(day) || typeof r.driver !== "string" || !r.driver) continue;
+      let u: Record<string, unknown> | null = null;
+      try { u = r.usage ? JSON.parse(r.usage) : null; } catch { u = null; }
+      const avail = !!u && u.usageStatus === "complete";
+      const input = avail ? count(u!.inputTokens) : 0, cached = avail ? count(u!.cachedInputTokens) : 0, written = avail ? count(u!.cacheCreationTokens) : 0;
+      turns.push({
+        day, thread: r.thread, title: r.title ?? "", driver: r.driver, model: r.model || null, avail,
+        in: Math.max(0, input - cached - written), out: avail ? count(u!.outputTokens) : 0, cache_read: cached, cache_write: written, ttl1h: (r.ttl ?? 0) >= 3_600_000,
+      });
+    }
+    return turns;
+  } catch { return null; } finally { db?.close(); }
+}
+
+type Priced = T3Turn & { usd: number | null; unpriced: boolean; inphase: boolean };
+const T3_RANK: Record<Mark, number> = { counted: 0, derived: 0, inphase: 1, unpriced: 1, nocount: 2 };
+
+function t3Line(id: string, name: string, ts: Priced[], total: number | null, extra: string[]): T3Line {
+  const usd = ts.some((t) => t.usd != null) ? round(ts.reduce((a, t) => a + (t.usd ?? 0), 0), 4) : null;
+  const none = ts.filter((t) => !t.avail).length;
+  const mark: Mark = none === ts.length ? "nocount" : ts.every((t) => t.inphase) ? "inphase" : ts.some((t) => t.unpriced) ? "unpriced" : "counted";
+  const models = [...new Set(ts.map((t) => t.model).filter(Boolean).map((m) => plain(m!)).filter(Boolean))].sort();
+  const counted = ts.some((t) => t.inphase) ? "Claude dollars are in the phase table" : "";
+  const note = [...extra, models.join(", "), counted, none ? `${none} of ${ts.length} turns carry no usage` : ""].filter(Boolean).join(" · ");
+  const sumOf = (k: "in" | "out" | "cache_read" | "cache_write") => ts.reduce((a, t) => a + t[k], 0);
+  return { id, name, note, turns: ts.length, in: sumOf("in"), out: sumOf("out"), cache_read: sumOf("cache_read"), cache_write: sumOf("cache_write"), usd, share: pct(usd, total), mark };
+}
+const byBiggest = (a: T3Line, b: T3Line) => (b.usd ?? -1) - (a.usd ?? -1) || T3_RANK[a.mark] - T3_RANK[b.mark] || a.name.localeCompare(b.name);
+
+export function buildT3Section(turns: T3Turn[] | null, day?: string, phaseCounts = true): T3Section {
+  if (!turns) return { state: "nostore", day: day ?? null, days: [], ...T3_EMPTY };
+  const days = [...new Set(turns.map((t) => t.day))].sort().reverse();
+  const picked = day ?? days[0];
+  if (!picked || !days.includes(picked)) return { state: "nodata", day: picked ?? null, days, ...T3_EMPTY };
+  let prices: ReturnType<typeof loadPrices> = [];
+  try { prices = loadPrices(); } catch { prices = []; }
+  const mine: Priced[] = turns.filter((t) => t.day === picked).map((t) => {
+    const inphase = phaseCounts && t.driver === "claudeAgent";
+    const row = t.avail && !inphase ? priceFor(t.model ?? "", prices) : null;
+    const usd = row ? (t.in * row.input + t.out * row.output + t.cache_read * row.cacheRead + t.cache_write * (t.ttl1h ? row.cacheWrite1h : row.cacheWrite5m)) / 1e6 : null;
+    return { ...t, usd, unpriced: t.avail && !inphase && !row, inphase };
+  });
+  const total = mine.some((t) => t.usd != null) ? round(mine.reduce((a, t) => a + (t.usd ?? 0), 0), 4) : null;
+  const group = (key: (t: Priced) => string) => {
+    const m = new Map<string, Priced[]>();
+    for (const t of mine) {
+      const list = m.get(key(t));
+      if (list) list.push(t); else m.set(key(t), [t]);
+    }
+    return m;
+  };
+  const providers = [...group((t) => t.driver)].map(([id, ts]) => t3Line(id, T3_LABEL[id] ?? plain(id), ts, total, [])).sort(byBiggest);
+  const threads = [...group((t) => t.thread)].map(([id, ts]) =>
+    t3Line(id, plain(ts[0].title) || "untitled thread", ts, total, [...new Set(ts.map((t) => T3_LABEL[t.driver] ?? plain(t.driver)))].sort())).sort(byBiggest);
+  return {
+    state: "ok", day: picked, days, usd: total, mark: mine.some((t) => t.unpriced) ? "unpriced" : mine.every((t) => !t.avail) ? "nocount" : total == null ? "inphase" : "counted",
+    turns: mine.length, providers, threads: threads.slice(0, T3_THREAD_CAP), moreThreads: Math.max(0, threads.length - T3_THREAD_CAP), basis: T3_BASIS,
+  };
+}
+
+export const ROUTE_BASIS = "What was asked is the route ledger's ask row, else the call's own model and effort, else the agent definition's pin; what ran is read from the transcripts. " +
+  "A launch whose route id has no ledger row counts as no route. Launches before the ledger's first row are baseline and show the pin against what ran. A call that cannot be joined to its transcript is unknown, never no drift.";
+const NOT_RECORDED = ["design and docs routes with kind drift"];
+
+export type RouteCallRow = {
+  kind: "route-call"; day: string; session: string; tool_use_id: string; call: "session" | "helper"; agent_type?: string; ask_source: string; route_id: string;
+  rule?: string; asked_model?: string; asked_effort?: string; effective_model: string; effective_effort: string; drift: string;
+};
+export type LedgerRow = {
+  event: string; route_id?: string; rule?: string; authority?: string; pointer?: string; session?: string; time?: string; refusal?: string; asked?: Record<string, string>;
+};
+export type RouteLine = { id: string; name: string; baseline: boolean; launches: number; asked: string; effective: string; drift: number; unknown: number };
+export type RouteStep = { authority: string; steps: number; chiefs: number };
+export type RouteSection = {
+  state: "ok" | "nodata" | "nostore"; day: string | null; launches: number; noRoute: number; drift: number; unknown: number;
+  lines: RouteLine[]; steps: RouteStep[]; buildsNoEstimate: number; notRecorded: string[]; basis: string;
+};
+const ROUTE_EMPTY = { launches: 0, noRoute: 0, drift: 0, unknown: 0, lines: [], steps: [], buildsNoEstimate: 0, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS };
+
+const jsonLines = (file: string, keep: (line: string) => boolean): unknown[] => {
+  let text: string;
+  try { text = readFileSync(file, "utf8"); } catch { return []; }
+  const out: unknown[] = [];
+  for (const line of text.split("\n")) {
+    if (!line || !keep(line)) continue;
+    try { out.push(JSON.parse(line)); } catch { continue; }
+  }
+  return out;
+};
+
+export function readRouteCalls(env: Env): RouteCallRow[] {
+  const latest = new Map<string, RouteCallRow>();
+  for (const r of jsonLines(storeFile(env), (l) => l.includes('"route-call"')) as RouteCallRow[])
+    if (r?.kind === "route-call" && typeof r.session === "string" && typeof r.day === "string" && DAY_RE.test(r.day)) latest.set(`${r.session}|${r.tool_use_id ?? ""}`, r);
+  return [...latest.values()];
+}
+export const ledgerFile = (env: Env) => env.HIMMEL_ROUTE_LEDGER || join(dirname(storeFile(env)), "route-ledger.jsonl");
+export const readRouteLedger = (env: Env): LedgerRow[] => (jsonLines(ledgerFile(env), () => true) as LedgerRow[]).filter((r) => r && typeof r.event === "string");
+
+const seen = (values: string[]) => {
+  const uniq = [...new Set(values)].sort();
+  return uniq.length > 3 ? `${uniq.slice(0, 3).join(", ")} +${uniq.length - 3} more` : uniq.join(", ");
+};
+
+export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], day?: string): RouteSection {
+  const dayOf = (l: LedgerRow) => (typeof l.time === "string" ? l.time.slice(0, 10) : "");
+  const ledgerDays = ledger.map(dayOf).filter((d) => DAY_RE.test(d));
+  const days = [...new Set([...calls.map((r) => r.day), ...ledgerDays])].sort().reverse();
+  const picked = day ?? days[0] ?? null;
+  const mine = picked ? calls.filter((r) => r.day === picked) : [];
+  if (!picked || !days.includes(picked)) return { state: "nodata", day: picked, ...ROUTE_EMPTY };
+
+  const ruleOf = new Map<string, string>();
+  for (const l of ledger) if ((l.event === "ask" || l.event === "step") && l.route_id && l.rule) ruleOf.set(l.route_id, l.rule);
+  const firstDay = [...ledgerDays].sort()[0] ?? null;
+  type Group = { line: RouteLine; asked: string[]; effective: string[] };
+  const groups = new Map<string, Group>();
+  let noRoute = 0;
+  for (const r of mine) {
+    const routed = r.route_id !== "none" && ruleOf.has(r.route_id);
+    const who = plain(r.agent_type || r.call) || r.call;
+    if (!routed) noRoute++;
+    const baseline = !routed && (firstDay == null || r.day < firstDay);
+    const id = routed ? `rule:${ruleOf.get(r.route_id)}` : `${baseline ? "baseline" : "none"}:${who}`;
+    const name = routed ? `Rule ${ruleOf.get(r.route_id)}` : baseline ? `Before the ledger: ${who}` : `No route: ${who}`;
+    let g = groups.get(id);
+    if (!g) { g = { line: { id, name, baseline, launches: 0, asked: "", effective: "", drift: 0, unknown: 0 }, asked: [], effective: [] }; groups.set(id, g); }
+    g.line.launches++;
+    if (["model", "effort", "both"].includes(r.drift)) g.line.drift++;
+    if (r.drift === "unknown") g.line.unknown++;
+    if (r.asked_model || r.asked_effort) g.asked.push(`${plain(r.asked_model ?? "") || "-"}/${r.asked_effort ?? "-"}`);
+    g.effective.push(`${plain(r.effective_model) || "unknown"}/${r.effective_effort || "unknown"}`);
+  }
+  const lines = [...groups.values()].map((g) => ({ ...g.line, asked: seen(g.asked) || "not asked", effective: seen(g.effective) }))
+    .sort((a, b) => b.launches - a.launches || a.id.localeCompare(b.id));
+
+  const stepRows = ledger.filter((l) => l.event === "step" && dayOf(l) === picked && l.authority);
+  const byAuthority = new Map<string, { steps: number; chiefs: Set<string> }>();
+  for (const l of stepRows) {
+    const a = byAuthority.get(l.authority!) ?? { steps: 0, chiefs: new Set<string>() };
+    a.steps++;
+    if (l.session) a.chiefs.add(l.session);
+    byAuthority.set(l.authority!, a);
+  }
+  const steps = [...byAuthority].map(([authority, a]) => ({ authority, steps: a.steps, chiefs: a.chiefs.size })).sort((a, b) => b.steps - a.steps || a.authority.localeCompare(b.authority));
+  const buildsNoEstimate = ledger.filter((l) => l.event === "ask" && dayOf(l) === picked && l.asked?.kind === "build" && !l.asked.estimate).length;
+  return {
+    state: "ok", day: picked, launches: mine.length, noRoute, drift: lines.reduce((a, l) => a + l.drift, 0), unknown: lines.reduce((a, l) => a + l.unknown, 0),
+    lines, steps, buildsNoEstimate, notRecorded: NOT_RECORDED, basis: ROUTE_BASIS,
+  };
+}
+
+type StoreRows = { phase: PhaseCostRow[]; calls: RouteCallRow[] };
+type Stamp = { size: number; mtimeMs: number; ino: number };
+const CHUNK = 1 << 20;
+const NONE: StoreRows = { phase: [], calls: [] };
+const cached = new Map<string, Stamp & { rows: StoreRows }>();
+const inflight = new Map<string, Promise<StoreRows>>();
+let scans = 0;
+export const storeScans = () => scans;
+
+function folder() {
+  const phase = new Map<string, PhaseCostRow>(), routes = new Map<string, RouteCallRow>();
+  const dec = new StringDecoder("utf8");
+  let rest = "";
+  const line = (l: string) => {
+    const isPhase = l.includes('"phase-cost"'), isRoute = l.includes('"route-call"');
+    if (!isPhase && !isRoute) return;
+    let r;
+    try { r = JSON.parse(l); } catch { return; }
+    if (isPhase && r?.kind === "phase-cost") phase.set(`${r.day}|${r.session}|${r.phase}`, r);
+    if (isRoute && r?.kind === "route-call" && typeof r.session === "string" && typeof r.day === "string" && DAY_RE.test(r.day)) routes.set(`${r.session}|${r.tool_use_id ?? ""}`, r);
+  };
+  return {
+    feed(buf: Buffer) {
+      const parts = (rest + dec.write(buf)).split("\n");
+      rest = parts.pop() ?? "";
+      for (const l of parts) line(l);
+    },
+    done(): StoreRows {
+      line(rest + dec.end());
+      return {
+        phase: [...phase.keys()].sort().map((k) => phase.get(k)!)
+          .filter((r) => typeof r.day === "string" && DAY_RE.test(r.day) && typeof r.phase === "string" && Number.isFinite(r.calls) && r.calls > 0),
+        calls: [...routes.values()],
+      };
+    },
+  };
+}
+
+const stampOf = (file: string): Stamp | null => {
+  try { const st = statSync(file); return { size: st.size, mtimeMs: st.mtimeMs, ino: st.ino }; } catch { return null; }
+};
+const hit = (file: string, st: Stamp) => {
+  const c = cached.get(file);
+  return c && c.size === st.size && c.mtimeMs === st.mtimeMs && c.ino === st.ino ? c.rows : null;
+};
+
+function readStore(env: Env): StoreRows {
+  const file = storeFile(env), st = stampOf(file);
+  if (!st) return NONE;
+  const known = hit(file, st);
+  if (known) return known;
+  scans++;
+  const f = folder();
+  try {
+    const fd = openSync(file, "r");
+    try {
+      const buf = Buffer.allocUnsafe(CHUNK);
+      for (let n = readSync(fd, buf, 0, CHUNK, null); n > 0; n = readSync(fd, buf, 0, CHUNK, null)) f.feed(buf.subarray(0, n));
+    } finally { closeSync(fd); }
+  } catch { return NONE; }
+  const rows = f.done();
+  cached.set(file, { ...st, rows });
+  return rows;
+}
+
+async function readStoreAsync(env: Env): Promise<StoreRows> {
+  const file = storeFile(env), st = stampOf(file);
+  if (!st) return NONE;
+  const known = hit(file, st);
+  if (known) return known;
+  const key = `${file}|${st.size}|${st.mtimeMs}|${st.ino}`;
+  let p = inflight.get(key);
+  if (!p) {
+    scans++;
+    p = (async () => {
+      const f = folder();
+      let h;
+      try {
+        h = await open(file, "r");
+        const buf = Buffer.allocUnsafe(CHUNK);
+        for (let r = await h.read(buf, 0, CHUNK, null); r.bytesRead > 0; r = await h.read(buf, 0, CHUNK, null)) f.feed(buf.subarray(0, r.bytesRead));
+      } catch { return NONE; } finally { await h?.close(); }
+      const rows = f.done();
+      cached.set(file, { ...st, rows });
+      return rows;
+    })().finally(() => inflight.delete(key));
+    inflight.set(key, p);
+  }
+  return p;
+}
+
+function costFrom(env: Env, day: string | undefined, rows: StoreRows): CostModel {
+  const stored = existsSync(storeFile(env));
+  const base: CostModel = stored
+    ? buildCostModel(rows.phase, day)
     : { state: "nostore", day: day ?? null, days: [], ...EMPTY };
+  const route: RouteSection = stored
+    ? buildRouteSection(rows.calls, readRouteLedger(env), base.day ?? day)
+    : { state: "nostore", day: day ?? null, ...ROUTE_EMPTY };
+  return { ...base, t3: buildT3Section(readT3Turns(env), base.day ?? day, base.state === "ok"), route };
+}
+
+export const readCost = (env: Env, day?: string): CostModel => costFrom(env, day, readStore(env));
+export const readCostAsync = async (env: Env, day?: string): Promise<CostModel> => costFrom(env, day, await readStoreAsync(env));

@@ -1,0 +1,48 @@
+{
+ "compactMetadata": {
+  "cumulativeDroppedTokens": 36571,
+  "durationMs": 10999,
+  "postTokens": 12744,
+  "preCompactOrganizations": [
+   "00000000-0000-4000-8000-0000000000b3"
+  ],
+  "preCompactOrganizationsCoverStart": true,
+  "preTokens": 49315,
+  "preservedMessages": {
+   "allUuids": [
+    "00000000-0000-4000-8000-0000000000b0",
+    "00000000-0000-4000-8000-0000000000b2",
+    "00000000-0000-4000-8000-0000000000af"
+   ],
+   "anchorUuid": "00000000-0000-4000-8000-0000000000b1",
+   "uuids": [
+    "00000000-0000-4000-8000-0000000000b0",
+    "00000000-0000-4000-8000-0000000000b2",
+    "00000000-0000-4000-8000-0000000000af"
+   ]
+  },
+  "preservedSegment": {
+   "anchorUuid": "00000000-0000-4000-8000-0000000000b1",
+   "headUuid": "00000000-0000-4000-8000-0000000000b0",
+   "tailUuid": "00000000-0000-4000-8000-0000000000af"
+  },
+  "trigger": "manual"
+ },
+ "content": "Conversation compacted",
+ "cwd": "/work/fixture",
+ "dataFlowOn": true,
+ "entrypoint": "cli",
+ "gitBranch": "HEAD",
+ "isSidechain": false,
+ "level": "info",
+ "logicalParentUuid": "00000000-0000-4000-8000-0000000000af",
+ "parentUuid": null,
+ "sessionId": "00000000-0000-4000-8000-000000000001",
+ "slug": "fixture",
+ "subtype": "compact_boundary",
+ "timestamp": "2026-11-28T10:00:00.000Z",
+ "type": "system",
+ "userType": "external",
+ "uuid": "00000000-0000-4000-8000-0000000000b4",
+ "version": "2.1.332"
+}

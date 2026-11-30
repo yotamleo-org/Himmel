@@ -35,6 +35,7 @@
 
 # Updates
 # HIMMEL_UPDATE_AUTOSTASH=1
+# LUNA_VAULT_AUTOCOMMIT=1
 
 # Non-secret Jira and service identifiers (tokens stay in .env)
 # JIRA_EMAIL=dummy@example.invalid
@@ -52,6 +53,7 @@
 # ANTHROPIC_API_ORG_ID_A=dummy-org-a
 # ANTHROPIC_API_ORG_ID_B=dummy-org-b
 # ANTHROPIC_API_ORG_ID_C=dummy-org-c
+# ANTHROPIC_API_ORG_ID_D=dummy-org-d
 
 # Plain behaviour settings
 # HIMMEL_REPO=/path/to/your/himmel
@@ -71,6 +73,9 @@
 # Plain settings that once rode along in .env
 # TELEGRAM_CHAT_ID=0
 # TELEGRAM_GROUP_CHAT_ID=0
+# A negative Telegram group id for each; anything else goes to your DM. Never add the group to the bridge access list.
+# TELEGRAM_ALERTS_CHAT_ID=0
+# TELEGRAM_STATUS_CHAT_ID=0
 # Jira sends credentials to this trusted station URL. Process env, .local and the
 # selected profile outrank this default; .env is a one-release fallback.
 # Agent writes to station config and profiles are guarded; project.conf cannot set this URL.

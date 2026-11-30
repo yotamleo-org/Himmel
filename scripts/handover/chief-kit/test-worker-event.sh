@@ -50,7 +50,7 @@ echo "live $*" >> "$LE_LIVE_CALLS"
 exit "${LE_LIVE_RC:-0}"
 EOF2
 chmod +x "$W/wrap" "$W/list" "$W/live"
-export LE_STATION_LOG="$W/station.log" LE_WRAP="$W/wrap" LE_LIST="$W/list" LE_STATION="$W/station" LE_CALLS="$W/calls" LE_LIVE="$W/live" LE_LIVE_CALLS="$W/live-calls"
+export LE_STATION_LOG="$W/station.log" LE_WRAP="$W/wrap" LE_LIST="$W/list" LE_STATION="$W/station" LE_CALLS="$W/calls" LE_LIVE="$W/live" LE_LIVE_CALLS="$W/live-calls" LE_STATION_STATE="$W/no-state"
 : > "$W/doc"
 run() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(bash "$SCRIPT" --doc "$W/doc" --fleet "$W/fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; calls="$(cat "$LE_CALLS")"; }
 
@@ -95,6 +95,24 @@ check "6b wrap not run" "$calls" ""
 
 run "WRAPPED N2078 (N2078 again)"
 check "6c same label twice rc" "$rc" 0
+
+run "WRAPPED N2078. RESUME brief /h/HIMMEL-1-N2078b-foo-2026-10-15-RESUME.md"
+check "6e 11192 label plus resume path rc" "$rc" 0
+contains "6e 11192 HANDLED" "$out" "HANDLED wrap-merged N2078"
+contains "6e 11192 wrap gets the listed worker" "$calls" "/h/HIMMEL-1-N2078-foo-2026-10-14.md"
+run "WRAPPED N2078 after N2088 merged, RESUME /h/HIMMEL-1-N2078b-foo-RESUME.md"
+check "6f two listed labels plus a path rc" "$rc" 10
+contains "6f two listed labels reason" "$out" "ambiguous-label"
+check "6f wrap not run" "$calls" ""
+cat > "$W/list-succ-and-listed" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' /h/HIMMEL-1-N2078-foo-2026-10-14.md /h/HIMMEL-8-N4304b-resumed-2026-10-31-RESUME.md
+EOF
+chmod +x "$W/list-succ-and-listed"
+LE_LIST="$W/list-succ-and-listed" run "WRAPPED N4304 after N2078 merged"
+check "6g a listed label plus a label listed only through its successor rc" "$rc" 10
+contains "6g reason" "$out" "ambiguous-label"
+check "6g wrap not run" "$calls" ""
 
 # a MERGED/WRAPPED from N4304 finds the resumed manifest entry N4304b
 cat > "$W/list-resume" <<'EOF'
@@ -683,7 +701,7 @@ unset HIMMEL_FLAG_AUTO_GO HIMMEL_FLAGS_TSV HIMMEL_CONFIG_DIR LE_AUTOGO
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY CHIEF_SESSION_NAME
 AG="$W/ag"; mkdir -p "$AG/scripts/handover/chief-kit" "$AG/scripts/guardrails"
 ln -s "$HERE/../../lib" "$AG/scripts/lib"; ln -s "$HERE/../../cr" "$AG/scripts/cr"
-cp "$HERE/auto-go.sh" "$AG/scripts/handover/chief-kit/auto-go.sh"
+cp "$HERE/auto-go.sh" "$HERE/go-deliver.sh" "$HERE/close-facts.sh" "$AG/scripts/handover/chief-kit/"
 printf '[]\n' > "$AG/scripts/guardrails/himmel-adapters.json"; printf '[]\n' > "$AG/scripts/guardrails/himmel-adopted.json"
 printf '#!/usr/bin/env bash\nprintf "TRUST: hit scripts/ci/x.sh\\nREADY-GO PASS\\n"\n' > "$AG/scripts/handover/chief-kit/ready-go.sh"
 git init -q "$AG"
@@ -691,8 +709,8 @@ cat > "$W/gh19" <<'EOF19'
 #!/usr/bin/env bash
 case "$*" in
     "repo view --json nameWithOwner"*) echo o/r ;;
-    "repo view --json defaultBranchRef"*) echo main ;;
-    "pr view "*"--json state,headRefOid,baseRefName"*) printf '{"state":"OPEN","headRefOid":"%s","baseRefName":"main"}\n' "$LE_HEAD19" ;;
+    "repo view "*"--json defaultBranchRef"*) echo main ;;
+    "pr view "*"--json state,headRefOid,baseRefName"*) printf '{"state":"OPEN","headRefOid":"%s","baseRefName":"main","title":"fix(x): [HIMMEL-1] t (#1)"}\n' "$LE_HEAD19" ;;
     "pr view "*"--json title"*) echo "fix(x): [HIMMEL-1] t (#1)" ;;
     "api repos/"*"/files"*) printf 'scripts/ci/x.sh\t\n' ;;
     *) exit 1 ;;
@@ -719,5 +737,313 @@ check "19 the audit row: checks 1-4 pass, 5 fails" "$(printf '%s' "$row19" | jq 
 check "19 the audit row: outcome escalate for the suffixed worker" "$(printf '%s' "$row19" | jq -r '"\(.worker) \(.outcome)"' 2>/dev/null)" "N5765f escalate"
 check "19 no GO file is written" "$(find "$W/root19" -iname '*go*' -not -name 'auto-go.jsonl' -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 unset HIMMEL_FLAG_AUTO_GO HIMMEL_FLAGS_TSV HIMMEL_CONFIG_DIR AUTO_GO_ANCHOR GH_CMD JIRA_CMD LE_HEAD19
+
+# The actual event route must persist before even a stub close.
+PKEY=HIMMEL-9848
+PDOC="$W/$PKEY-N42-proof.md"
+printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s verdict=CLOSE evidence=%s\n' "$PKEY" "$W/absent.md" > "$PDOC"
+printf '#!/bin/bash\nprintf "%%s\\n" "%s"\n' "$PDOC" > "$W/proof-list"
+cat > "$W/proof-close" <<'EOF'
+#!/usr/bin/env bash
+jq -e 'select(.action == "validate-proof" and .validation == "pending")' "$PROOF_TEST_BUCKET/owed.jsonl" >/dev/null || exit 77
+echo close-after-proof >> "$LE_CALLS"
+EOF
+chmod +x "$W/proof-list" "$W/proof-close"
+export PROOF_TEST_BUCKET="$W" PROOF_MIRROR_DIR="$W/no-mirror"
+LE_LIST="$W/proof-list" LE_CLOSE="$W/proof-close" run "WRAPPED — proof $PKEY verdict=CLOSE evidence=$W/absent.md N42"
+check "9848 proof event rc" "$rc" 0
+contains "9848 close observes persisted pending obligation" "$calls" close-after-proof
+before_proof="$(cat "$W/owed.jsonl" 2>/dev/null)"
+LE_LIST="$W/proof-list" LE_CLOSE="$W/proof-close" run "WRAPPED — proof $PKEY verdict=CLOSE evidence=$W/absent.md N42"
+check "9848 event replay appends nothing" "$(cat "$W/owed.jsonl" 2>/dev/null)" "$before_proof"
+PROOF_OWE_BIN=/bin/false LE_LIST="$W/proof-list" LE_CLOSE="$W/proof-close" run "WRAPPED — proof $PKEY verdict=CLOSE evidence=$W/absent.md N42"
+check "9848 writer failure event escalates" "$rc" 10
+check "9848 writer failure never invokes close" "$calls" ""
+printf '#!/bin/bash\nexit 0\n' > "$W/proof-list"
+LE_LIST="$W/proof-list" LE_CLOSE="$W/proof-close" run "WRAPPED — proof $PKEY verdict=CLOSE evidence=$W/absent.md N42"
+check "9848 vanished manifest replay succeeds" "$rc" 0
+check "9848 vanished manifest replay retains one obligation" "$(wc -l < "$W/owed.jsonl" 2>/dev/null | tr -d ' ')" 1
+unset PROOF_TEST_BUCKET PROOF_MIRROR_DIR
+
+D16="$W/d16"; mkdir -p "$D16"
+W16="$D16/HIMMEL-16-N6016-closed-2026-10-14.md"
+printf '%s\n' '## Results' '- 10:00 LIVE — x' '- 10:30 WRAPPED — done' > "$W16"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s\n' "$W16" > "$W/list16"
+# shellcheck disable=SC2016
+printf '#!/usr/bin/env bash\nsleep 10\necho slow-wrap >> "$LE_CALLS"\n' > "$W/slowwrap"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$W/lockfree"
+printf '#!/usr/bin/env bash\nexit 3\n' > "$W/lockheld"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$W/nosessions"
+printf '#!/usr/bin/env bash\nprintf "4242\\tHIMMEL-16-N6016-closed-2026-10-14\\tm\\t1\\n"\n' > "$W/livesession"
+chmod +x "$W/list16" "$W/slowwrap" "$W/lockfree" "$W/lockheld" "$W/nosessions" "$W/livesession"
+printf '%s\n' '- 10:40 MERGED #77 (N6016). N6016 WRAPPED, window closed.' > "$W/doc"
+t0=$SECONDS
+LE_LIST="$W/list16" LE_WRAP="$W/slowwrap" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6016"
+check "16 closed worker rc" "$rc" 0
+contains "16 closed worker is done, not escalated" "$out" "HANDLED closed-already N6016"
+lacks "16 no ESCALATE" "$out" "ESCALATE"
+check "16 returns within 5 s" "$([ $((SECONDS - t0)) -lt 5 ] && echo fast || echo slow)" fast
+check "16 nothing ran" "$calls" ""
+LE_LIST="$W/list16" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/livesession" run "WRAPPED N6016"
+contains "16 live session: the normal path still runs" "$calls" "close --fleet"
+LE_LIST="$W/list16" LE_LOCK="$W/lockheld" LE_SESSIONS="$W/nosessions" run "WRAPPED N6016"
+contains "16 held lock: the normal path still runs" "$calls" "close --fleet"
+: > "$W/doc"
+LE_LIST="$W/list16" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6016"
+contains "16 not yet closed by the chief: the normal path still runs" "$calls" "close --fleet"
+
+cat > "$W/gh" <<'EOF4'
+#!/usr/bin/env bash
+echo "gh $*" >> "$LE_CALLS"
+[ "${LE_GH_RC:-0}" -eq 0 ] || exit "$LE_GH_RC"
+echo "${LE_GH_STATE:-OPEN} ${LE_GH_HEAD:-0780b95dcad44fe293c7798066626cd52bb2dce0}"
+EOF4
+chmod +x "$W/gh"
+export LE_GH="$W/gh" HIMMEL_FLAGS_TSV="$W/flags.tsv" HIMMEL_CONFIG_DIR="$W/no-conf" LE_AUTOGO="$W/autogo" HIMMEL_FLAG_AUTO_GO=1
+printf '# chief\n\n## Results\n' > "$W/doc"
+STALE="ESCALATE auto-go 2 PR 2553 is MERGED, not OPEN"
+LE_AUTOGO_RC=10 LE_AUTOGO_OUT="$STALE" LE_GH_STATE=MERGED run "READY 2553 $H40 GREEN N2088"
+check "17a a stale READY for a MERGED PR: rc" "$rc" 0
+contains "17a a stale READY for a MERGED PR is handled" "$out" "HANDLED stale-ready N2088"
+lacks "17a no ESCALATE" "$out" "ESCALATE"
+contains "17a the PR state is read through gh" "$calls" "gh pr view 2553 --json state"
+check "17a the chief doc names the worker as closed, not escalated" "$(lastb)" "STALE-READY PR 2553 0780b95d MERGED, N2088 closed, not escalated"
+LE_AUTOGO_RC=10 LE_AUTOGO_OUT="ESCALATE auto-go 2 PR 2553 is CLOSED, not OPEN" LE_GH_STATE=CLOSED run "READY 2553 $H40 GREEN N2088"
+check "17a2 a CLOSED PR never landed its work, so it still escalates: rc" "$rc" 10
+contains "17a2 a CLOSED PR still escalates" "$out" "ESCALATE auto-go 2 PR 2553 is CLOSED, not OPEN"
+lacks "17a2 a CLOSED PR is not handled" "$out" "HANDLED"
+LE_AUTOGO_RC=10 LE_AUTOGO_OUT="$STALE" LE_GH_STATE=MERGED LE_GH_HEAD=1111111111111111111111111111111111111111 run "READY 2553 $H40 GREEN N2088"
+check "17a3 a MERGED PR at another head (a fix pushed after the merge) still escalates: rc" "$rc" 10
+contains "17a3 a MERGED PR at another head still escalates" "$out" "ESCALATE auto-go 2 PR 2553 is MERGED, not OPEN"
+lacks "17a3 a MERGED PR at another head is not handled" "$out" "HANDLED"
+LE_AUTOGO_RC=10 LE_AUTOGO_OUT="$STALE" LE_GH_STATE=OPEN run "READY 2553 $H40 GREEN N2088"
+check "17b the refusal text for a PR that is OPEN still escalates: rc" "$rc" 10
+contains "17b the refusal text for a PR that is OPEN still escalates" "$out" "ESCALATE auto-go 2 PR 2553 is MERGED, not OPEN"
+LE_AUTOGO_RC=10 LE_AUTOGO_OUT="$STALE" LE_GH_RC=1 run "READY 2553 $H40 GREEN N2088"
+check "17b2 a PR state that cannot be read still escalates: rc" "$rc" 10
+lacks "17b2 a PR state that cannot be read is not handled" "$out" "HANDLED"
+LE_AUTOGO_RC=10 LE_AUTOGO_OUT="ESCALATE auto-go 2 PR 2553's head is now abc, not $H40" LE_GH_STATE=MERGED run "READY 2553 $H40 GREEN N2088"
+contains "17c a head mismatch still escalates" "$out" "ESCALATE auto-go 2 PR 2553's head is now abc"
+LE_AUTOGO_RC=10 LE_AUTOGO_OUT="ESCALATE auto-go 2 PR 9999 is MERGED, not OPEN" LE_GH_STATE=MERGED run "READY 2553 $H40 GREEN N2088"
+contains "17c a refusal for another PR still escalates" "$out" "ESCALATE auto-go 2 PR 9999 is MERGED"
+LE_AUTOGO_RC=3 LE_AUTOGO_OUT="auto-go: refusing - chief relay" LE_GH_STATE=MERGED run "READY 2553 $H40 GREEN N2088"
+contains "17d an auto-go failure with no such text still escalates auto-go-error" "$out" "ESCALATE auto-go-error rc=3"
+unset LE_GH HIMMEL_FLAG_AUTO_GO HIMMEL_FLAGS_TSV HIMMEL_CONFIG_DIR LE_AUTOGO
+: > "$W/doc"
+
+export LE_STATION_STATE="$W/station.state"
+printf '%s\n' "BEHIND:plugins,hermes" > "$LE_STATION_STATE"
+run "WRAPPED N2078"
+await "$LE_CALLS" "station --heal --bucket $W --chief doc"; check "18 a wake while BEHIND starts the heal" "$?" 0
+check "18 the wake itself is still handled" "$rc" 0
+printf '%s\n' "BEHIND:codex" > "$LE_STATION_STATE"
+run "FINDING N2088 (token x): q"
+await "$LE_CALLS" "station --heal"; check "18 an escalated wake heals too" "$?" 0
+check "18 and keeps its escalation rc" "$rc" 10
+printf '%s\n' "ok" > "$LE_STATION_STATE"
+run "WRAPPED N2078"; sleep 0.4
+lacks "18 an ok station is not healed" "$(cat "$LE_CALLS")" "--heal"
+printf '%s\n' "BEHIND:pending" > "$LE_STATION_STATE"
+run "WRAPPED N2078"; sleep 0.4
+lacks "18 a sync in flight is not healed" "$(cat "$LE_CALLS")" "--heal"
+rm -f "$LE_STATION_STATE"
+run "WRAPPED N2078"; sleep 0.4
+lacks "18 no state file is not healed" "$(cat "$LE_CALLS")" "--heal"
+printf '%s\n' "BEHIND:plugins" > "$LE_STATION_STATE"
+run "MERGED #77 N2088"
+await "$LE_CALLS" "station --pr 77"; check "18 a MERGED wake starts its own sync" "$?" 0
+sleep 0.4
+lacks "18 and no second, heal run beside it" "$(cat "$LE_CALLS")" "--heal"
+
+mkdir -p "$W/hhome/vault"
+export LE_HOME="$W/hhome" LE_VERS="$W/vers" LE_UCALLS="$W/ucalls" LE_UPDATE="$W/update-w" LE_SS="$HERE/station-sync.sh"
+cat > "$W/vers" <<'EOF2'
+==> himmel ecosystem versions
+    component      state    installed   available   note
+    himmel         current  v1          v1
+    plugins        behind   1/2         2 declared  version drift: a
+    jira_cli       behind   built       source
+    2 behind, 0 undetermined.
+EOF2
+cat > "$W/update-w" <<'EOF2'
+#!/usr/bin/env bash
+echo "update $*" >> "$LE_UCALLS"
+case "$1" in
+    --only) c="$2"; [ "$c" != marketplace ] || c=plugins
+        sed "s/^\\(    $c  *\\)behind/\\1current/" "$LE_VERS" > "$LE_VERS.n" && mv "$LE_VERS.n" "$LE_VERS"; exit 0 ;;
+    --versions) cat "$LE_VERS"; ! grep -qw behind "$LE_VERS"; exit ;;
+esac
+exit 0
+EOF2
+cat > "$W/station-real" <<'EOF2'
+#!/usr/bin/env bash
+echo "station $*" >> "$LE_CALLS"
+export HOME="$LE_HOME" SS_UPDATE="$LE_UPDATE" SS_STATE="$LE_STATION_STATE" SS_PRIMARY="$LE_HOME" SS_QMD_CLONE="$LE_HOME/none" SS_VAULT="$LE_HOME/vault"
+exec bash "$LE_SS" "$@"
+EOF2
+chmod +x "$W/update-w" "$W/station-real"
+: > "$LE_UCALLS"; printf '%s\n' "BEHIND:plugins,jira_cli" > "$LE_STATION_STATE"
+LE_STATION="$W/station-real" run "WRAPPED N2078"
+LE_STATION="$W/station-real" run "WRAPPED N2078"
+LE_STATION="$W/station-real" run "WRAPPED N2078"
+await "$LE_STATION_STATE" "ok"; check "18f the three wakes leave the station ok" "$?" 0
+sleep 0.5
+check "18f the marketplace step ran once" "$(grep -c 'update --only marketplace' "$LE_UCALLS")" 1
+check "18f the jira_cli step ran once" "$(grep -c 'update --only jira_cli' "$LE_UCALLS")" 1
+check "18f --versions then shows none behind" "$(grep -cE '^ +(plugins|jira_cli) +behind' "$LE_VERS")" 0
+
+HDOC="$W/HIMMEL-5-N5555-halt-2026-11-26.md"
+cat > "$W/list-halt" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$LE_HDOC"
+EOF
+cat > "$W/lock-halt" <<'EOF'
+#!/usr/bin/env bash
+[ "${LE_LOCK_HELD:-0}" != 1 ]
+EOF
+chmod +x "$W/list-halt" "$W/lock-halt"
+export LE_HDOC="$HDOC"
+printf '# t\n\n## Results\n\n- 09:00 LIVE - go\n- 10:00 WRAPPED - done\n- 10:30 HALTED - fleet pause\n' > "$HDOC"
+: > "$W/doc"
+LE_LIST="$W/list-halt" LE_LOCK="$W/lock-halt" run "HALTED N5555 fleet pause"
+check "19a HALTED tail, lock free: rc" "$rc" 10
+check "19a HALTED tail, lock free: one wake naming the worker and its doc" "$out" "ESCALATE halted-closable N5555 doc=$HDOC"
+check "19a nothing was wrapped or closed" "$calls" ""
+LE_LIST="$W/list-halt" LE_LOCK="$W/lock-halt" LE_LOCK_HELD=1 run "HALTED N5555 fleet pause"
+check "19b HALTED tail, lock held: rc" "$rc" 10
+check "19b HALTED tail, lock held: not closable" "$out" "ESCALATE marker-HALTED"
+printf '# t\n\n## Results\n\n- 10:30 HALTED - fleet pause\n- 10:45 LIVE - resumed\n' > "$HDOC"
+LE_LIST="$W/list-halt" LE_LOCK="$W/lock-halt" run "HALTED N5555 fleet pause"
+check "19c HALTED message but the doc resumed: not closable" "$out" "ESCALATE marker-HALTED"
+printf '# t\n\n## Results\n\n- 10:30 HALTED - fleet pause\n' > "$HDOC"
+LE_LIST="$W/list-halt" LE_LOCK="$W/lock-halt" run "HALTED fleet pause, no label"
+check "19d HALTED with no worker named: the old escalation" "$out" "ESCALATE marker-HALTED"
+printf '# t\n\n## Results\n\n- 09:00 LIVE - go\n\n## Chief Rulings\n\n- 10:30 HALTED - fleet pause\n' > "$HDOC"
+LE_LIST="$W/list-halt" LE_LOCK="$W/lock-halt" run "HALTED N5555 fleet pause"
+check "19f a HALTED bullet below a Chief Rulings section is the tail: one wake" "$out" "ESCALATE halted-closable N5555 doc=$HDOC"
+printf '# t\n\n## Results\n\n- 10:30 HALTED - fleet pause\n\n## Chief Rulings\n\n- 10:45 LIVE - resumed\n' > "$HDOC"
+LE_LIST="$W/list-halt" LE_LOCK="$W/lock-halt" run "HALTED N5555 fleet pause"
+check "19g a LIVE below the rulings section after the halt: not closable" "$out" "ESCALATE marker-HALTED"
+LE_LIST="$W/list-halt" LE_LOCK="$W/lock-halt" run "HALTED N9999 fleet pause"
+check "19e HALTED for a worker not in the manifest: the old escalation" "$out" "ESCALATE marker-HALTED"
+printf '%s\n' '- 10:00 N9999 WRAPPED, window closed.' > "$W/doc"
+LE_LIST="$W/list-halt" LE_LOCK="$W/lock-halt" run "HALTED N9999 fleet pause"
+check "19h HALTED for a worker already closed and gone from the manifest: noop" "$out" "HANDLED noop N9999"
+: > "$W/doc"
+
+D20="$W/d20"; mkdir -p "$D20"
+W20="$D20/HIMMEL-20-N6020-closed-by-hand-2026-10-14.md"
+printf '%s\n' '## Results' '- 10:00 LIVE — x' '- 10:20 READY #77 abc' '- 10:30 WRAPPED — done' > "$W20"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s\n' "$W20" > "$W/list20"
+chmod +x "$W/list20"
+printf '# chief\n\n## Results\n' > "$W/doc"
+t0=$SECONDS
+LE_STEP_BOUND=1 LE_LIST="$W/list20" LE_WRAP="$W/slowwrap" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6020"
+check "20a a closed worker whose wrap outlives its bound: rc" "$rc" 0
+contains "20a it is done, not escalated" "$out" "HANDLED closed-already N6020"
+lacks "20a no ESCALATE" "$out" "ESCALATE"
+check "20a returns within 5 s" "$([ $((SECONDS - t0)) -lt 5 ] && echo fast || echo slow)" fast
+check "20a the chief doc names the worker as closed, not escalated" "$(lastb)" "CLOSED-ALREADY N6020 WRAPPED, window closed, relay step outlived 1s, not escalated"
+printf '# chief\n\n## Results\n' > "$W/doc"
+printf '#!/usr/bin/env bash\nprintf "4242\\tHIMMEL-20-N6020-closed-by-hand-2026-10-14\\tm\\t1\\n"\n' > "$W/livesession20"
+chmod +x "$W/livesession20"
+LE_STEP_BOUND=1 LE_LIST="$W/list20" LE_WRAP="$W/slowwrap" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/livesession20" run "WRAPPED N6020"
+check "20b a live session: rc" "$rc" 10
+check "20b a live session escalates relay-timeout" "$out" "ESCALATE relay-timeout N6020 rc=124 limit=1s"
+LE_STEP_BOUND=1 LE_LIST="$W/list20" LE_WRAP="$W/slowwrap" LE_LOCK="$W/lockheld" LE_SESSIONS="$W/nosessions" run "WRAPPED N6020"
+check "20c a held queue lock escalates relay-timeout" "$out" "ESCALATE relay-timeout N6020 rc=124 limit=1s"
+printf '%s\n' '## Results' '- 10:00 LIVE — x' '- 10:20 READY #77 abc' > "$W20"
+LE_STEP_BOUND=1 LE_LIST="$W/list20" LE_WRAP="$W/slowwrap" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6020"
+check "20d a worker whose doc is not terminal escalates relay-timeout" "$out" "ESCALATE relay-timeout N6020 rc=124 limit=1s"
+printf '%s\n' '## Results' '- 10:00 LIVE — x' '- 10:20 READY #77 abc' '- 10:30 WRAPPED — done' > "$W20"
+printf '#!/usr/bin/env bash\nsleep 3\necho "wrap-merged: step pr-state failed: PR #77 is '"'"'OPEN'"'"'" >&2\nexit 3\n' > "$W/slowopen"
+printf '#!/usr/bin/env bash\nsleep 20\n' > "$W/slowclose"
+chmod +x "$W/slowopen" "$W/slowclose"
+printf '# chief\n\n## Results\n' > "$W/doc"
+t0=$SECONDS
+LE_STEP_BOUND=4 LE_LIST="$W/list20" LE_WRAP="$W/slowopen" LE_CLOSE="$W/slowclose" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6020"
+contains "20e a slow wrap then a slow close share one bound: closed, not escalated" "$out" "HANDLED closed-already N6020"
+check "20e both steps together stay under one bound" "$([ $((SECONDS - t0)) -lt 6 ] && echo fast || echo slow)" fast
+printf '%s\n' '# chief' '' '## Results' '- 22:56 LIVE — wrapped worker HIMMEL-20-N6020-closed-by-hand-2026-10-14 was WRAPPED and lock-free; the waiter closed its window' > "$W/doc"
+LE_LIST="$W/list20" LE_LOCK="$W/lockfree" LE_SESSIONS="$W/nosessions" run "WRAPPED N6020"
+contains "20f a sweep close bullet naming the stem still runs wrap-merged: the merge record and retirement are not skipped" "$calls" "wrap --doc"
+contains "20f it is handled by wrap-merged" "$out" "HANDLED wrap-merged N6020"
+: > "$W/doc"
+
+D21="$W/d21"; mkdir -p "$D21"
+chief21="$D21/chief-ZZ.md"
+w21="$D21/HIMMEL-21-N6021-next-step-2026-11-27.md"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s\n' "$w21" > "$W/list21"
+chmod +x "$W/list21"
+doc21() {
+    local flag=$1; shift
+    rm -f "$D21/owed.jsonl"
+    printf '# chief\n\n## Results\n' > "$chief21"
+    { printf '# worker\n\n> **Completes ticket:** %s\n\n## Results (newest at the bottom)\n' "$flag"; printf '%s\n' "$@"; } > "$w21"
+}
+run21() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(LE_LIST="$W/list21" bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; }
+owed21() {
+    if [ -f "$D21/owed.jsonl" ]; then jq -rs "[.[] | select(.op == \"add\")] | $1" "$D21/owed.jsonl"; else echo none; fi
+}
+step21='map(select(.kind == "step")) | .[0]'
+
+doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: spec rev 2 sha256 260e1fdf724eae75e28fbf75b472c0f4 and a plan' '- 10:10 WRAPPED — design leg, no PR'
+run21 "WRAPPED N6021"
+check "21a design wrap: still handled" "$rc/${out%% *}" "0/HANDLED"
+check "21a design wrap: one owed step row for the ticket, a chief sign" "$(owed21 "$step21 | .key + \"/\" + .actor + \"/\" + .chief")" "HIMMEL-21/chief/chief-ZZ"
+contains "21a the row names the sign step and the spec" "$(owed21 "$step21 | .text")" "sign the design (last spec hash named: 260e1fdf724e) if it is not signed yet"
+check "21a the row carries a due date" "$(owed21 "$step21 | .due | test(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}\$\")")" true
+check "21a one chief notification row points at it (the wake)" "$(owed21 'map(select(.kind == "ruling")) | length')/$(owed21 'map(select(.kind == "ruling")) | .[0] | .action + "/" + .event + "/" + .source_id')" "1/notify/step-due/o1"
+run21 "WRAPPED N6021"
+check "21b a replayed wrap adds no second row" "$(owed21 'length')" 2
+
+doc21 no '- 10:00 LIVE — READY 77 abc' '- 10:10 WRAPPED — PR #77 partial merge, ticket stays open'
+run21 "WRAPPED N6021"
+contains "21c partial merge wrap: the owed row names the next slice" "$(owed21 "$step21 | .text")" "launch the next slice"
+lacks "21c and asks for no signature" "$(owed21 "$step21 | .text")" "sign the design"
+
+doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: spec sha256 abcdef0123456789, the operator signs this one' '- 10:10 WRAPPED — design leg'
+run21 "WRAPPED N6021"
+check "21d an operator-signed design: the row is the operator's" "$(owed21 "$step21 | .actor")" operator
+contains "21d and names the operator ask" "$(owed21 "$step21 | .text")" "ask the operator to sign the design (last spec hash named: abcdef012345)"
+
+conditional='if it is not signed yet, then dispatch the build'
+doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: spec sha256 abcdef0123456789' '- 10:10 WRAPPED — design signed by chief DY; build legs in order'
+run21 "WRAPPED N6021"
+contains "21e a wrap that records a signature still owes the build, and asks to sign only if unsigned" "$(owed21 "$step21 | .text")" "$conditional"
+
+doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: spec rev 1 sha256 1111111111111111' '- 10:02 LIVE — design signed by chief DY' '- 10:05 LIVE — READY-TO-SIGN sent: spec rev 2 sha256 2222222222222222' '- 10:10 WRAPPED — lock released'
+run21 "WRAPPED N6021"
+contains "21e2 an earlier revision's signature never drops the sign step, and the last hash named wins" "$(owed21 "$step21 | .text")" "sign the design (last spec hash named: 222222222222) $conditional"
+
+doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: the design is up' '- 10:10 WRAPPED — lock released'
+run21 "WRAPPED N6021"
+contains "21e3 a request with no hash names none" "$(owed21 "$step21 | .text")" "sign the design $conditional"
+
+doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: rev 1, the operator signs this one' '- 10:05 LIVE — READY-TO-SIGN sent: rev 2, the chief signs this one' '- 10:10 WRAPPED — READY-TO-SIGN sent, ticket left open'
+run21 "WRAPPED N6021"
+check "21e5 the last request that names a signer wins" "$(owed21 "$step21 | .actor")" chief
+
+doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: the operator signs this one; no chief sign-off needed' '- 10:10 WRAPPED — lock released'
+run21 "WRAPPED N6021"
+check "21e6 within the deciding line the operator wins over a later chief phrase" "$(owed21 "$step21 | .actor")" operator
+
+doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: no operator sign-off needed; the chief signs this one' '- 10:10 WRAPPED — lock released'
+run21 "WRAPPED N6021"
+check "21e7 a negated operator sign-off is not an operator request" "$(owed21 "$step21 | .actor")" chief
+
+doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
+run21 "WRAPPED N6021 READY-TO-SIGN sent: spec sha256 3333333333333333"
+contains "21e4 a request only in the event message is a sign step" "$(owed21 "$step21 | .text")" "sign the design (last spec hash named: 333333333333)"
+
+doc21 yes '- 10:00 LIVE — x' '- 10:10 WRAPPED — done'
+run21 "WRAPPED N6021"
+check "21f control: Completes ticket yes writes no owed row" "$(owed21 'length')" none
+
+doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — design leg'
+printf 'not json\n' > "$D21/owed.jsonl"
+run21 "WRAPPED N6021"
+check "21g an owed row that cannot be written refuses the cleanup" "$rc/$(cat "$LE_CALLS")" "10/"
+contains "21g and says why" "$out" "ESCALATE next-step-owe-failed"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

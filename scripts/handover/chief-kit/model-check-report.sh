@@ -12,11 +12,22 @@ usage() {
 error() { printf 'model-check-report: %s\n' "$*" >&2; exit 2; }
 # Bind both gh lookups and the git source read to this checkout, not caller scratch.
 cd "$REPO" || error 'cannot enter repository'
-# prim-ok: canon_path handles directories, not existing file leaves or Java symlinks.
-existing_file() { realpath -e "$1"; }
+existing_file() {
+    local p="$1" t d
+    [ -e "$p" ] || return 1
+    while [ -L "$p" ]; do
+        t="$(readlink "$p")" || return 1
+        case "$t" in /*) p="$t" ;; *) case "$p" in */*) p="${p%/*}/$t" ;; *) p="$t" ;; esac ;; esac
+    done
+    case "$p" in */*) d="${p%/*}"; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
+    d="$(canon_path "$d")" || return 1
+    printf '%s/%s\n' "${d%/}" "${p##*/}"
+}
 # shellcheck source=../../lib/prim.sh
 [ -r "$HERE/../../lib/prim.sh" ] || error 'missing primitives'
 . "$HERE/../../lib/prim.sh" || error 'cannot load primitives'
+# shellcheck source=../../lib/sha256-bin.sh
+. "$HERE/../../lib/sha256-bin.sh" || error 'cannot load sha256-bin'
 # shellcheck source=../../lib/git-clean.sh
 [ -r "$HERE/../../lib/git-clean.sh" ] || error 'missing git environment scrubber'
 . "$HERE/../../lib/git-clean.sh" || error 'cannot load git environment scrubber'
@@ -41,14 +52,14 @@ work="$(tmpdir)" || error 'cannot create private tool directory'
 trap 'rm -rf "$work"' EXIT
 cp "$jar" "$work/tla2tools.jar" || error 'cannot snapshot TLC jar'
 sha=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
-actual="$(sha256sum "$work/tla2tools.jar")" || error 'cannot hash TLC jar'
+actual="$(sha256_hex "$work/tla2tools.jar")" || error 'cannot hash TLC jar'
 [ "${actual%% *}" = "$sha" ] || error 'tla2tools.jar sha256 mismatch; expected v1.7.4, nothing executed'
-runner="$(existing_file "${STATECHART:-}")" || error 'set STATECHART to the pinned statechart executable (cursor/plugins 4dd1d058)'
+runner="$(existing_file "${STATECHART:-}")" || error 'set STATECHART to the pinned statechart executable (cursor/plugins bf0c7cd8)'
 [ -x "$runner" ] || error 'STATECHART is not executable'
 case "$runner" in
     */marketplace/plugins/pstack/skills/statechart/scripts/statechart)
-        approved_tree=b9b92cc42e188b446641e7c7a4aeb8fe33d4519b28def3d790a4699c94f71a5c ;;
-    *) approved_tree=569c34baed9a2b1e56029556aa04d6e4b2b2ca3c7211f5ac4ab8049d1319eb13 ;;
+        approved_tree=101703b74b084c2bbc497ca54900cf91da85507abff3d16c50c36cd31e5cb3c2 ;;
+    *) approved_tree=bdaaae64c31c8a71f50d76f2168379d728ea6744007b70453e6f8865791b13d6 ;;
 esac
 # Pin every reachable compiler file, not just the launcher; execute the checked private snapshot.
 cp -R "$(dirname "$runner")" "$work/statechart" || error 'cannot snapshot statechart tree'
@@ -159,7 +170,7 @@ else:
     sentence = 'Model checking is incomplete; no bug or shortest path can be ruled out.'
 header = (f'{sentence}\n\nPR: #{pr}\nHead: {head}\nTarget: `{target}`\n'
           f'Statechart tree SHA-256: {runner_sha}\n'
-          'Evidence only: a clean report never replaces the judge (HIMMEL-8273).\n'
+          'Evidence only: a clean report never replaces the judge.\n'
           'Limits: 512 MiB heap, 60 seconds per JVM, 300 seconds total; '
           'model constants and fidelity require judge review.\n\n')
 config = next((p / 'inputs').glob('*.cfg')).read_text()

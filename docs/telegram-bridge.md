@@ -3,6 +3,10 @@
 Control Claude Code from your phone over Telegram: DM the bot, an always-on
 bridge spawns a bounded Claude run per message and relays the reply back.
 
+On this page the **operator** is you, the Telegram user listed in
+`access.json`'s `allowFrom`, and the **station** is the machine the bridge
+runs on (the bridge's own replies use that word).
+
 ## What it is
 
 An always-on **bun** process (`scripts/telegram/supervisor.ts` +
@@ -19,6 +23,9 @@ is the front door.
 
 ## Required config
 
+To set up the token, the pairing and the bridge with one command and no ids to type, follow
+[setup/remote-setup.md](setup/remote-setup.md#part-1). The manual files are:
+
 - `~/.claude/channels/telegram/.env` with `TELEGRAM_BOT_TOKEN=<your bot token>`
 - `~/.claude/channels/telegram/access.json` with `{"allowFrom":["<your-telegram-user-id>"]}`
 
@@ -32,7 +39,7 @@ cd scripts/telegram && bun supervisor.ts
 
 The supervisor keeps `bun poller.ts` alive (restart-on-exit with backoff).
 
-**Stop (cross-platform):**
+**Stop:**
 
 ```bash
 cd scripts/telegram && bun supervisor.ts --kill
@@ -47,13 +54,11 @@ DM the bot once it's running:
 - `status` / `sessions` / `stop <TICKET-KEY>`: control commands.
 - Anything else: ordinary chat with the current session.
 
-The bot also answers three Telegram slash commands, **in a DM only** (it stays
-silent in groups so pairing codes never leak to other members):
-
-- `/start`: pairing instructions.
-- `/help`: what the bot does and the two commands below.
-- `/status`: your pairing state: paired (and as whom), a pending code to
-  approve with `/telegram:access pair <code>` in Claude Code, or not paired.
+The bun bridge has no `/start`, `/help` or `/status` reply. Those three
+pairing commands are answered, in a DM only, by the official Telegram
+plugin's own server, which runs only in a `claude --channels` session; stop
+the bridge before you launch one (see
+[the one-poller-per-token trap](#the-one-poller-per-token-trap)).
 
 Privileged actions (arming a resume, restarting the bridge, and other
 operator-only ops) are gated behind an explicit auto-command syntax and an
@@ -68,15 +73,18 @@ trigger one of these commands.
 
 `/chief <text>` delivers to the **one live chief**, without needing its
 session name. Live means its waiter heartbeat is `waiting` or `sampling` and
-less than five minutes old. With none live, nothing is queued; with several,
-the bridge lists them and asks you to choose `/chief <session-name> <text>`.
+less than five minutes old. With none live, nothing is queued. With several
+of one lineage (the same prefix and name), the newest gets it; with several
+lineages, the bridge lists them and asks you to choose
+`/chief <session-name> <text>`. `/chief chief:<project> <text>` reaches the
+newest live chief of that project.
 The first word names a chief only when that inbox already exists; otherwise
 it is part of the bare text. `/chiefs` lists live names, heartbeat timestamps,
 and bucket/project (older chiefs without launch metadata show `unknown`).
 The first word also selects a chief by a unique fragment of its name, and a
 message to an armed chief that is busy is queued rather than dropped. `/chief`, the fleet verbs and `/lockdown` accept any letter
 case and the `/verb@botname` form; the auto ops stay
-strict. The older `/console` and `/consoles` aliases were removed; they are now ordinary chat.
+strict. `/console` and `/consoles` are not bridge verbs; they reach the session as ordinary chat.
 These bridge verbs are separate from Claude Code's commands, where `/chief` is the only name.
 
 Each chief's first waiter arm queues a DM: “Chief <name> is live — just
@@ -125,11 +133,12 @@ These **slash forms only** carry the same authority as free `/chief` text:
 | `/push <worker>` | request a push through the chief's normal gates |
 | `/halt [<worker>]` | request a halt of that worker, or the batch |
 
+Fleet verbs accept any letter case; worker labels stay case-exact.
 Worker labels are 1–64 ASCII letters, digits, underscores, dots or hyphens; `..`,
 path separators and controls refuse the command shape. A reserved verb
 (`/go`, `/push`, `/halt`, `/fleet`, `/workers`) with any other shape (bad,
 oversized or traversal label, control characters, extra arguments, a missing
-label, wrong case) is a **terminal refusal** ("malformed fleet command —
+label) is a **terminal refusal** ("malformed fleet command —
 nothing was queued"), never agent chat; a nonoperator's malformed shape is
 dropped silently. Bare `fleet`, `workers`,
 `go`, `push` and `halt` (no slash) remain chat; existing `status` still reports bridge
@@ -212,6 +221,18 @@ Full table: [`scripts/telegram/README.md`](../scripts/telegram/README.md#break-g
 
 After deploying an updated bridge, restart it **at the station** on Linux:
 `bash scripts/telegram/restart-bridge.sh` (do not start a second poller).
+
+## Routing lines to their own chats
+
+Every chat is optional; a line whose chat is unset goes to your DM.
+
+1. Create the groups you want (needs you, errors, go grants, sign in requests, spec copy, front desk, direct chief, clippings), add the bridge bot and post anything in each.
+2. Run `bun scripts/telegram/routes.ts discover`. It prints the `telegram` section for `~/.himmel/config.json`, the access.json `groups` lines, the monitor env line and the root sudo line. Paste them yourself; the example with every key is [`docs/setup/telegram.example.json`](setup/telegram.example.json).
+3. Restart the bridge, then `bun scripts/telegram/routes.ts show` and `routes.ts ping`.
+
+In a **reply** chat (needs you, errors, go grants, sign in) your typed reply to a chief's line goes to that chief word for word, and any other line to `default_chief`. No command or run starts there, and a line with a code in it is held. `go CODE` in go grants answers the bypass ask. In **front desk** a narrow run answers from recorded state and passes anything for a chief on in your own words; **direct chief** sends what you type to a chief with no model; **clippings** saves each message as a clip and answers `saved: <title>`. The DM keeps web search and its tools. Detail: [reply chats](internals/telegram-bridge.md#reply-chats), [profiles](internals/telegram-bridge.md#profiles).
+
+The afk-sudo facts card goes to the sudo asks group once `notice_chat_id` is set in `/etc/himmel/afk-sudo.json` (`sudoedit`, then re-install afk-sudo as root). Keep only you and the sudo bot in that group; the bridge bot stays out ([sudo asks](internals/telegram-bridge.md#sudo-asks)).
 
 ## The one-poller-per-token trap
 

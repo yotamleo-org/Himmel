@@ -36,18 +36,16 @@
 #       reviewed head (.head) has a standing Critical or Important critic finding
 #       in cr-critic-scores.jsonl (a non-deferred, non-disproved row
 #       from a critic model). A judge GO record on a clean, suggestions-only or
-#       unknown head refuses (16). The clean-merge-forward admission past the cap
-#       (D3c) is review-round.sh's, not this script's. The same-uid ceiling below
+#       unknown head refuses (16). A carried clean merge and the free rounds
+#       (.free) are review-round.sh's, not this script's; a grant leaves .free
+#       as it was. A free round moves .head to its own head, so (e) then reads
+#       the findings there. The same-uid ceiling below
 #       also means the chief, or any write-verdict caller, can name a record
 #       `operator`: the name is a recorded claim, not an authenticated one.
 #
 # Refused from a chief worker (HIMMEL_CONSOLE_LEG) and a chief relay
 # (HIMMEL_CONSOLE_RELAY), as write-verdict.sh refuses them: a worker must not buy
 # its own review rounds. The chief is not a worker, so it runs this itself.
-# ponytail: same-uid ceiling - the record mac key is readable by the same uid
-# and the worker marker is an environment variable; the upgrade path
-# is a separate-uid verdict store. This does not cover a NO-GO on a
-# test- or comment-only descendant: that needs review-round.sh itself.
 #
 # Exit: 0 granted / 1 bad input / 3 worker or relay caller, or the verdict scope is
 # unresolved / 4 no qualifying signed record / 5 lock or state error / 12 not
@@ -246,7 +244,6 @@ case "$round" in ''|*[!0-9]*) fail 5 "invalid counter state in $round_f - refusi
 # (e) the round-past-3 policy: a recorded operator ruling (a record named `operator`),
 # or an automatic condition - a judge NO-GO, or a standing Critical/Important critic
 # finding on the previous reviewed head (.head). Never after a clean or suggestions-only head.
-# ponytail: any judge NO-GO buys a past-cap round; same-class refusal is HIMMEL-6344
 if [ "${record#*/}" != operator ] && [ "$rword" != NO-GO ]; then
     prev="$(cat "$head_f")"
     standing="$(LEDGER="$common/cr-critic-scores.jsonl" BRANCH="$branch" PREV="$prev" node -e '

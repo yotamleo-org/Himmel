@@ -9,6 +9,7 @@
 #
 # Run: bash scripts/handover/chief-kit/test-succession-tracker.sh
 set -u
+KP=HIMMEL
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="${SUCCESSION_TRACKER:-$HERE/succession-tracker.sh}"
 
@@ -74,6 +75,15 @@ one() { # <label> -> prints the tracker output for a chief holding just that wor
     run "${@:2}"
 }
 has "a bullet without backticks or a time stamp is accepted" "$(one N3)" "N3 quoted-back"
+
+MUT="$WORK/mut/scripts"; mkdir -p "$MUT/handover/chief-kit"
+cp -R "$HERE/../../lib" "$MUT/lib"
+cp "$HERE/../queue-lock.sh" "$MUT/handover/"
+cp "$HERE/succession-tracker.sh" "$MUT/handover/chief-kit/"
+one N3 >/dev/null
+has "ST1c setup: the copied tracker reads the quote-back" "$(bash "$MUT/handover/chief-kit/succession-tracker.sh" "$CDOC" --successor "$SUCC" 2>&1)" "N3 quoted-back"
+printf ':\n' > "$MUT/lib/succession-bullet.sh"
+lacks "ST1c: with the lib's parser removed the quote-back is not read" "$(bash "$MUT/handover/chief-kit/succession-tracker.sh" "$CDOC" --successor "$SUCC" 2>&1)" "N3 quoted-back"
 has "the LATEST bullet decides: a later bullet naming another chief reads missing" "$(one N4)" "N4 missing"
 has "a prose line mentioning SUCCESSION accepted is not a bullet" "$(one N5)" "N5 missing"
 has "an ambiguous bullet (trailing text) is missing, never accepted" "$(one N6)" "N6 missing"
@@ -293,7 +303,7 @@ printf '# successor\n\n## Results\n\n- 10:01 LIVE - working\n' > "$LC"
 # shellcheck disable=SC2016
 printf '# chief\n\n## Live state\nworkers: `N1:Y-N1-aa:lockA:11` `N84b:Y-N84b-dd:lockD:14`\n' > "$CDOC"
 printf '{"schema":1,"workers":[{"doc":"%s/N1.md","label":"N1","lane":"native"},{"doc":"%s","label":"N84b","lane":"claudex"}]}\n' "$WORK" "$LD" > "$MAN"
-acq_out="$(bash "$QL" acquire "$LD" "HIMMEL-9-N84d-demo-2026-01-01" 2>&1)"
+acq_out="$(bash "$QL" acquire "$LD" "$KP-9-N84d-demo-2026-01-01" 2>&1)"
 # shellcheck disable=SC2016  # literal token delimiters
 token="$(printf '%s' "$acq_out" | sed -n 's/.*release-token: `\([^`]*\)`.*/\1/p')"
 eq "setup: the N84d session holds the doc lock" "$(bash "$QL" status "$LD" >/dev/null 2>&1 && echo free || echo held)" "held"
@@ -514,6 +524,85 @@ has "the same worker with a live lock under its token reads missing" "$out" "N9 
 out="$(HANDOVER_DIR=/proc/nope/x run)"; rc=$?
 has "a failed lock sweep keeps a no-row worker missing, not closed" "$out" "N9 missing"
 eq "and the set stays incomplete (rc 1)" "$rc" 1
+
+# shellcheck disable=SC2016  # the backticks are literal markers in the Live state
+printf '# chief\n\n## Live state\nlegs: `N1:Y-N1-aa:lockA:11` `N2:Y-N2-bb:lockB:12`\n\n## Results\n' > "$CDOC"
+printf '{"schema":1,"workers":[]}\n' > "$MAN"
+printf '{"schema":1,"workers":[{"doc":"%s/N1.md","label":"N1","lane":"native"},{"doc":"%s/N2.md","label":"N2","lane":"native"}]}\n' "$WORK" "$WORK" > "${MAN%.json}.moved.json"
+out="$(run)"
+has "a moved row still resolves its worker doc (quoted-back)" "$out" "N1 quoted-back"
+has "a moved row with no quote-back is missing, not closed" "$out" "N2 missing"
+lacks "the missing worker is not also classified closed" "$out" "N2 closed"
+lacks "the quoted-back worker is not also classified closed" "$out" "N1 closed"
+lacks "the missing worker is not also classified quoted-back" "$out" "N2 quoted-back"
+lacks "the quoted-back worker is not also classified missing" "$out" "N1 missing"
+rm -f "${MAN%.json}.moved.json"
+
+L_OLD="$WORK/11592-N91-old.md"; L_NEW="$WORK/11592-N91-relaunch.md"
+mk11592() {
+    local f="$1"; shift
+    { printf '# worker\n\n## Results (newest at the bottom)\n\n'; for b in "$@"; do printf '%s\n' "$b"; done; } > "$f"
+}
+rows11592() {
+    local first=1 d
+    { printf '{"schema":1,"workers":['; for d in "$@"; do [ "$first" -eq 1 ] || printf ','; first=0; printf '{"doc":"%s","label":"N91","lane":"native"}' "$d"; done; printf ']}\n'; } > "$MAN"
+}
+# shellcheck disable=SC2016
+printf '# chief\n\n## Live state\nworkers: `N91:Y-N91-aa:lock91:11`\n' > "$CDOC"
+mk11592 "$L_OLD" "- 03:00 LIVE — started" "$(q "$SUCC" "$PRED")" "- 04:00 WRAPPED — relaunched as N91b"
+mk11592 "$L_NEW" "- 04:05 LIVE — relaunched"
+rows11592 "$L_OLD" "$L_NEW"
+out="$(run)"; rc=$?
+has "an acknowledged old row then an unacknowledged relaunch is INCOMPLETE" "$out" "INCOMPLETE 0/1 (waiting on: N91)"
+has "and names the relaunched worker as missing" "$out" "N91 missing"
+lacks "and never counts the old session's acknowledgement" "$out" "N91 quoted-back"
+lacks "and prints no LIVE line" "$out" "append-results.sh"
+eq "and exits 1" "$rc" 1
+rows11592 "$L_NEW" "$L_OLD"
+out="$(run)"
+has "the order of the rows does not matter: the unacknowledged live row is still missing" "$out" "N91 missing"
+mk11592 "$L_NEW" "- 04:05 LIVE — relaunched" "$(q "$SUCC" "$PRED")"
+out="$(run)"; rc=$?
+has "control: once the relaunch acknowledges, the label is quoted-back" "$out" "N91 quoted-back"
+eq "and the set reads complete (rc 0)" "$rc" 0
+mk11592 "$L_OLD" "- 03:00 LIVE — started" "$(q "$SUCC" "$PRED")" "- 04:00 LIVE — still working"
+mk11592 "$L_NEW" "- 04:05 LIVE — relaunched" "$(q "$SUCC" "$PRED")"
+rows11592 "$L_OLD" "$L_NEW"
+out="$(run)"; rc=$?
+has "two live rows for one label are reported ambiguous, naming the label" "$out" "N91 ambiguous"
+has "and the set is INCOMPLETE waiting on that label" "$out" "INCOMPLETE 0/1 (waiting on: N91)"
+lacks "and neither row's acknowledgement is counted" "$out" "N91 quoted-back"
+eq "and exits 1" "$rc" 1
+R_OLD="$WORK/11592-N92-old.md"; R_NEW="$WORK/11592-N92-old-RESUME.md"
+# shellcheck disable=SC2016
+printf '# chief\n\n## Live state\nworkers: `N92:Y-N92-aa:lock92:12`\n' > "$CDOC"
+mk11592 "$R_OLD" "- 03:00 LIVE — started" "$(q "$SUCC" "$PRED")" "- 04:00 WRAPPED — continues from the RESUME doc"
+mk11592 "$R_NEW" "- 04:05 LIVE — resumed"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N92","lane":"native"}]}\n' "$R_OLD" > "$MAN"
+out="$(run)"; rc=$?
+has "an acknowledged doc whose RESUME doc is running unacknowledged is missing" "$out" "N92 missing"
+eq "and the set is INCOMPLETE (rc 1)" "$rc" 1
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N92","lane":"native"},{"doc":"%s","label":"N92","lane":"native"}]}\n' "$R_OLD" "$R_NEW" > "$MAN"
+out="$(run)"
+has "a doc and its RESUME doc on two rows are one session, not ambiguous" "$out" "N92 missing"
+lacks "and never ambiguous" "$out" "N92 ambiguous"
+mk11592 "$R_NEW" "- 04:05 LIVE — resumed" "$(q "$SUCC" "$PRED")"
+out="$(run)"
+has "control: the RESUME doc acknowledging makes the label quoted-back" "$out" "N92 quoted-back"
+
+G_OLD="$WORK/11592-N93-old.md"; G_GONE="$WORK/11592-N93-gone.md"
+# shellcheck disable=SC2016
+printf '# chief\n\n## Live state\nworkers: `N93:Y-N93-aa:lock-N93:13`\n' > "$CDOC"
+mk11592 "$G_OLD" "- 03:00 LIVE — started" "$(q "$SUCC" "$PRED")" "- 04:00 WRAPPED — relaunched as N93b"
+printf '{"schema":1,"workers":[{"doc":"%s","label":"N93","lane":"native"},{"doc":"%s","label":"N93","lane":"native"}]}\n' "$G_OLD" "$G_GONE" > "$MAN"
+out="$(run)"
+has "a relaunch row whose doc is gone and holds no lock is no live session: the old acknowledgement stands" "$out" "N93 quoted-back"
+printf '# held\n' > "$WORK/11592-N93-lock.md"
+hold "$WORK/11592-N93-lock.md" "lock-N93"
+out="$(run)"; rc=$?
+has "a relaunch row whose doc is gone but whose lock token is held is live and unacknowledged: missing" "$out" "N93 missing"
+eq "and the set is INCOMPLETE (rc 1)" "$rc" 1
+[ -z "$HELD_TOKEN" ] || bash "$QL" release "$WORK/11592-N93-lock.md" "$HELD_TOKEN" >/dev/null 2>&1
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

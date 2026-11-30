@@ -4,22 +4,23 @@
 # ALPHA opt-in - cadence pull wrapper for the Google Health connector.
 # Scheduled-pull entry point; inert until the operator arms it.
 #
-# Runs `bun google-health.ts pull` for a yesterday-to-today window and
+# Runs `bun google-health.ts pull` for the window 3 to 2 days ago and
 # stops at the artifact file. The operator reviews the artifact and runs
 # `luna-vitals write` separately. This wrapper does NOT call write.
 #
 # Exit codes:
 #   0  - success; artifact path printed to stdout.
 #   75 - re-consent needed (OAuth token expired/revoked); see stderr.
+#  127 - a needed tool (bun) is missing; one alert names it (cadence-alert.sh).
 #   *  - connector error; original message already on stderr.
 #
 # Environment:
 #   FROM                     Override pull window start (YYYY-MM-DD).
-#                            Default: yesterday (UTC).
+#                            Default: 3 days ago (UTC).
 #   TO                       Override pull window end (YYYY-MM-DD).
-#                            Default: today (UTC).
+#                            Default: 2 days ago (UTC).
 #   LUNA_VITALS_ARTIFACT_DIR Artifact output directory.
-#                            Default: .gh-vitals/ sibling to this script.
+#                            Default: ~/.claude/gh-vitals (outside the repo).
 #   PULL_CMD                 TEST SEAM: if set, passed to `bash -c` instead
 #                            of the real connector. Example: PULL_CMD='exit 75'
 #
@@ -486,17 +487,16 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 # -- date window --------------------------------------------------------------
 
 if [ -z "${TO:-}" ]; then
-    TO="$(TZ=UTC date +%Y-%m-%d)"
+    TO="$(TZ=UTC date -v-2d +%Y-%m-%d 2>/dev/null || TZ=UTC date -u -d '2 days ago' +%Y-%m-%d)"
 fi
 
 if [ -z "${FROM:-}" ]; then
-    # Try BSD date (-v-1d), fall back to GNU date (-d '1 day ago').
-    FROM="$(TZ=UTC date -v-1d +%Y-%m-%d 2>/dev/null || TZ=UTC date -u -d '1 day ago' +%Y-%m-%d)"
+    FROM="$(TZ=UTC date -v-3d +%Y-%m-%d 2>/dev/null || TZ=UTC date -u -d '3 days ago' +%Y-%m-%d)"
 fi
 
 # -- artifact output ----------------------------------------------------------
 
-artifact_dir="${LUNA_VITALS_ARTIFACT_DIR:-$SCRIPT_DIR/../.gh-vitals}"
+artifact_dir="${LUNA_VITALS_ARTIFACT_DIR:-$HOME/.claude/gh-vitals}"
 mkdir -p "$artifact_dir"
 artifact="$artifact_dir/gh-${TO}.json"
 
@@ -518,10 +518,27 @@ if [ -n "${PULL_CMD:-}" ]; then
 else
     # cd to repo root so bun auto-loads .env from <repo>/.env (bun reads .env from CWD).
     cd "$REPO_ROOT"
-    bun "$SCRIPT_DIR/google-health.ts" pull --from "$FROM" --to "$TO" --out "$artifact"
+    BUN_BIN=""
+    if [ -n "${HOME:-}" ] && [ -f "$REPO_ROOT/scripts/lib/resolve-bun.sh" ]; then
+        # shellcheck source=../../lib/resolve-bun.sh
+        . "$REPO_ROOT/scripts/lib/resolve-bun.sh"
+        BUN_BIN="$(resolve_bun 2>/dev/null)" || BUN_BIN=""
+    else
+        BUN_BIN="$(command -v bun 2>/dev/null)" || BUN_BIN=""
+    fi
+    if [ -n "$BUN_BIN" ]; then
+        "$BUN_BIN" "$SCRIPT_DIR/google-health.ts" pull --from "$FROM" --to "$TO" --out "$artifact"
+    else
+        MISSING_CMD=bun
+        echo "[pull-cadence] bun: command not found (not at ~/.bun/bin/bun, not on PATH=$PATH)" >&2
+        (exit 127)
+    fi
 fi
 pull_rc=$?
 set -e
+
+ALERT_LIB="$REPO_ROOT/scripts/luna/cadence-alert.sh"
+ALERT_LOG="${PULLCADENCE_BAT_DIR:-${HOME:-/tmp}/.claude/pull-cadence}/pull-cadence.log"
 
 FLOW_RUN_OUTCOME=$(bash "$FLOW_RUN_LEDGER" --classify "$pull_rc" "" 2>/dev/null) || FLOW_RUN_OUTCOME=complete
 [ -n "$FLOW_RUN_OUTCOME" ] || FLOW_RUN_OUTCOME=complete
@@ -540,10 +557,18 @@ if [ "$pull_rc" -eq "$RECONSENT_EXIT" ]; then
     exit "$RECONSENT_EXIT"
 fi
 
+if [ "$pull_rc" -eq 127 ]; then
+    bash "$ALERT_LIB" fail luna-vitals-pull "rc-127" "$ALERT_LOG" \
+        "${MISSING_CMD:-a command the pull runs}: command not found" \
+        "install it or fix PATH, then run the pull runner by hand" || true
+fi
+
 if [ "$pull_rc" -ne 0 ]; then
     echo "[pull-cadence] error: connector pull exited with code $pull_rc" >&2
     exit "$pull_rc"
 fi
+
+bash "$ALERT_LIB" clear luna-vitals-pull || true
 
 # -- success ------------------------------------------------------------------
 

@@ -31,6 +31,7 @@ git init -q "$P"
 cp "$DIR/steering-cull-cadence.sh" "$P/scripts/cleanup/" 2>/dev/null || true
 cp "$REAL_ROOT/scripts/luna/cadence-alert.sh" "$P/scripts/luna/"
 cp "$REAL_ROOT/scripts/lib/llm-backend.sh" "$P/scripts/lib/"
+cp "$REAL_ROOT/scripts/lib/cadence-format.sh" "$P/scripts/lib/"
 printf '# project rules\n' > "$P/CLAUDE.md"
 git -C "$P" add -A
 git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
@@ -43,7 +44,7 @@ printf '# rtk\n' > "$HOME/.claude/RTK.md"
 cat > "$W/claude.sh" <<'SH'
 #!/usr/bin/env bash
 { printf 'cwd=%s\n' "$PWD"; printf 'arg=%s\n' "$@"; } >> "$STUB_DIR/argv"
-printf 'key=%s auth=%s orga=%s orgb=%s orgc=%s lq=%s\n' "${ANTHROPIC_API_KEY:-unset}" "${ANTHROPIC_AUTH_TOKEN:-unset}" "${ANTHROPIC_ORG_A_KEY:-unset}" "${ANTHROPIC_ORG_B_KEY:-unset}" "${ANTHROPIC_ORG_C_KEY:-unset}" "${LQ_API_KEY:-unset}" >> "$STUB_DIR/cred"
+printf 'key=%s auth=%s orga=%s orgb=%s orgc=%s orgd=%s lq=%s\n' "${ANTHROPIC_API_KEY:-unset}" "${ANTHROPIC_AUTH_TOKEN:-unset}" "${ANTHROPIC_ORG_A_KEY:-unset}" "${ANTHROPIC_ORG_B_KEY:-unset}" "${ANTHROPIC_ORG_C_KEY:-unset}" "${ANTHROPIC_ORG_D_KEY:-unset}" "${LQ_API_KEY:-unset}" >> "$STUB_DIR/cred"
 cat "$STUB_DIR/claude.json"
 exit "$(cat "$STUB_DIR/claude.rc" 2>/dev/null || echo 0)"
 SH
@@ -212,9 +213,9 @@ printf 'slug=u__himmel__new-chief session=s host=h age=40s status=OK\n' > "$W/sw
 
 # no backend env at all: the default is claude-cli, so the run needs no API lane
 rm -f "$W/cred"
-env -u STEERING_CULL_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT ANTHROPIC_API_KEY=dummy-not-a-key ANTHROPIC_AUTH_TOKEN=dummy-not-a-token ANTHROPIC_ORG_A_KEY=dummy-not-a-key ANTHROPIC_ORG_B_KEY=dummy-not-a-key ANTHROPIC_ORG_C_KEY=dummy-not-a-key LQ_API_KEY=dummy-not-a-key bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run8d.out" 2>&1
+env -u STEERING_CULL_BACKEND -u HIMMEL_API_LANE -u HIMMEL_API_ACCOUNT ANTHROPIC_API_KEY=dummy-not-a-key ANTHROPIC_AUTH_TOKEN=dummy-not-a-token ANTHROPIC_ORG_A_KEY=dummy-not-a-key ANTHROPIC_ORG_B_KEY=dummy-not-a-key ANTHROPIC_ORG_C_KEY=dummy-not-a-key ANTHROPIC_ORG_D_KEY=dummy-not-a-key LQ_API_KEY=dummy-not-a-key bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run8d.out" 2>&1
 check "default backend with the lane off exits 0" 0 $?
-[ "$(cat "$W/cred" 2>/dev/null)" = "key=unset auth=unset orga=unset orgb=unset orgc=unset lq=unset" ] && pass "the claude-cli launch drops an exported API key, auth token, all three org keys and LQ key" || fail "the claude-cli launch inherited an API credential: $(cat "$W/cred" 2>/dev/null)"
+[ "$(cat "$W/cred" 2>/dev/null)" = "key=unset auth=unset orga=unset orgb=unset orgc=unset orgd=unset lq=unset" ] && pass "the claude-cli launch drops an exported API key, auth token, all four org keys and LQ key" || fail "the claude-cli launch inherited an API credential: $(cat "$W/cred" 2>/dev/null)"
 hasnt "the default backend never refuses on the API lane" "HIMMEL_API_LANE=on" "$W/run8d.out"
 [ -e "$W/argv" ] && [ ! -e "$W/lane-argv" ] && pass "default backend runs the subscription claude, not the API lane" || fail "default backend did not run on the subscription"
 _argv_flat="$(tr '\n' ' ' < "$W/argv" 2>/dev/null)"
@@ -251,14 +252,27 @@ hasnt "lane argv never carries bypassPermissions" "bypassPermissions" "$W/lane-a
 hasnt "lane argv never carries --tools (the lane adds its own)" "arg=--tools" "$W/lane-argv"
 [ ! -e "$W/argv" ] && pass "api backend never runs the subscription claude" || fail "subscription claude ran on the api backend"
 has "api run still delivers to the chief" "[steering-cull]" "$INB_B"
+rm -f "$W/lane-argv"
+HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=D STEERING_CULL_BACKEND=api bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run8dd.out" 2>&1
+check "api backend on account D exits 0" 0 $?
+has "lane runs on account D" "acct=D" "$W/lane-argv"
+rm -f "$W/lane-argv"
+HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=E STEERING_CULL_BACKEND=api bash "$CAD" run --repo "$P" --proposal-dir "$PROP" >"$W/run8ee.out" 2>&1
+check "api backend on account E exits 1" 1 $?
+[ ! -e "$W/lane-argv" ] && pass "account E calls no model" || fail "the lane ran on account E"
 
 bash "$CAD" arm --force --chief test-chief --proposal-dir "$PROP" --backend claude-api >"$W/arm8a.out" 2>&1
 check "arm --backend claude-api without an account is refused" 1 $?
 bash "$CAD" arm --force --chief test-chief --proposal-dir "$PROP" --backend claude-api --api-account auto >"$W/arm8auto.out" 2>&1
 check "arm --backend claude-api --api-account auto is refused (decision 525)" 1 $?
-has "the auto refusal names the accepted accounts" "A|B|C" "$W/arm8auto.out"
+has "the auto refusal names the accepted accounts" "A, B, C or D" "$W/arm8auto.out"
 bash "$CAD" arm --force --chief test-chief --proposal-dir "$PROP" --backend claude-api --api-account C --dry-run >"$W/arm8c.out" 2>&1
 check "arm --backend claude-api --api-account C is accepted" 0 $?
+bash "$CAD" arm --force --chief test-chief --proposal-dir "$PROP" --backend claude-api --api-account D --dry-run >"$W/arm8dd.out" 2>&1
+check "arm --backend claude-api --api-account D is accepted" 0 $?
+bash "$CAD" arm --force --chief test-chief --proposal-dir "$PROP" --backend claude-api --api-account E --dry-run >"$W/arm8ee.out" 2>&1
+check "arm --backend claude-api --api-account E is refused" 1 $?
+has "the E refusal names the accepted accounts" "A, B, C or D" "$W/arm8ee.out"
 bash "$CAD" arm --force --chief test-chief --proposal-dir "$PROP" --backend claude-api --api-account B >"$W/arm8b.out" 2>&1
 check "arm --backend claude-api --api-account B exits 0" 0 $?
 has "runner bakes the backend" "STEERING_CULL_BACKEND=claude-api" "$W/runner/steering-cull-cadence.sh"
@@ -274,6 +288,51 @@ check "a default arm with --api-account is refused" 1 $?
 bash "$CAD" arm --force --chief test-chief --proposal-dir "$PROP" --backend claude-cli >"$W/arm8d.out" 2>&1
 check "arm --backend claude-cli exits 0" 0 $?
 has "an explicit claude-cli arm pins the backend against an inherited env" "STEERING_CULL_BACKEND=claude-cli" "$W/runner/steering-cull-cadence.sh"
+has "a claude-cli runner loads the OAuth token file" "export CLAUDE_CODE_OAUTH_TOKEN" "$W/runner/steering-cull-cadence.sh"
+has "a claude-cli runner names the default token path" "$HOME/.himmel/secrets/claude-oauth-token" "$W/runner/steering-cull-cadence.sh"
+bash "$CAD" arm --force --chief test-chief --proposal-dir "$PROP" --backend claude-api --api-account B >"$W/arm8f.out" 2>&1
+check "arm --backend claude-api exits 0 again" 0 $?
+hasnt "a claude-api runner never loads the OAuth token file" "CLAUDE_CODE_OAUTH_TOKEN" "$W/runner/steering-cull-cadence.sh"
+# shellcheck source=../lib/cadence-format.sh
+. "$REAL_ROOT/scripts/lib/cadence-format.sh"
+check "a claude-api runner carries the current format stamp" "$CADENCE_RUNNER_FORMAT_VERSION" "$(cadence_runner_stamp "$W/runner")"
+
+bash "$CAD" arm --force --chief test-chief --proposal-dir "$PROP" --backend claude-cli >"$W/arm9.out" 2>&1
+check "a claude-cli runner carries the current format stamp" "$CADENCE_RUNNER_FORMAT_VERSION" "$(cadence_runner_stamp "$W/runner")"
+TOK="fixture-token-not-a-secret-7"
+tok_block() { awk '/^# cron cannot read the macOS Keychain login/ { p = 1 } p { print } p && /^fi$/ { exit }' "$W/runner/steering-cull-cadence.sh"; }
+tok_block >"$W/tokblock.sh"
+# shellcheck disable=SC2016  # the child script's own expansion must stay literal
+printf '%s' 'printf %s "${CLAUDE_CODE_OAUTH_TOKEN-UNSET}"' >"$W/tokchild.sh"
+check "the emitted token block was found" 1 "$([ -s "$W/tokblock.sh" ] && echo 1 || echo 0)"
+# shellcheck disable=SC2030,SC2031  # each run sets its own env inside a subshell on purpose
+tok_run() {
+    ( unset CLAUDE_CODE_OAUTH_TOKEN HIMMEL_CLAUDE_TOKEN_FILE
+      [ "$1" = - ] || export HIMMEL_CLAUDE_TOKEN_FILE="$1"
+      [ "$2" = - ] || export CLAUDE_CODE_OAUTH_TOKEN="$2"
+      sh -c '. "$1"; sh "$2"' tokblock "$W/tokblock.sh" "$W/tokchild.sh" )
+}
+# shellcheck disable=SC2030,SC2031
+tok_noise() {
+    ( unset CLAUDE_CODE_OAUTH_TOKEN HIMMEL_CLAUDE_TOKEN_FILE
+      [ "$1" = - ] || export HIMMEL_CLAUDE_TOKEN_FILE="$1"
+      sh -c '. "$1"' tokblock "$W/tokblock.sh" 2>&1 )
+}
+printf '%s\n' "$TOK" >"$W/tokfile"
+check "the token block exports the fixture token when the variable is unset" "$TOK" "$(tok_run "$W/tokfile" -)"
+check "the token block prints nothing, so the token is never echoed" "" "$(tok_noise "$W/tokfile")"
+check "a missing token file changes nothing" "UNSET" "$(tok_run "$W/no-such-token-file" -)"
+check "a missing token file prints nothing" "" "$(tok_noise "$W/no-such-token-file")"
+printf '  %s \r\n' "$TOK" >"$W/tokfile-ws"
+check "surrounding whitespace and CR are stripped" "$TOK" "$(tok_run "$W/tokfile-ws" -)"
+printf '\n' >"$W/tokfile-blank"
+check "a blank token file exports nothing" "UNSET" "$(tok_run "$W/tokfile-blank" -)"
+check "a token already in the environment is kept, the file is not read" "preset-value" "$(tok_run "$W/tokfile" preset-value)"
+mkdir -p "$HOME/.himmel/secrets"; printf '%s\n' "$TOK" >"$HOME/.himmel/secrets/claude-oauth-token"
+check "with no override the default path under the arming home is read" "$TOK" "$(tok_run - -)"
+bash "$CAD" arm --force --chief test-chief --proposal-dir "$PROP" --backend claude-cli >"$W/arm10.out" 2>&1
+check "re-arming with the token file in place exits 0" 0 $?
+hasnt "the runner file never holds the token value" "$TOK" "$W/runner/steering-cull-cadence.sh"
 bash "$CAD" disarm >/dev/null 2>&1
 
 echo "steering-cull-cadence: $PASSED passed, $FAILED failed"

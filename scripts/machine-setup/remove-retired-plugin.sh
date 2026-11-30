@@ -5,7 +5,7 @@
 # WHY: new installs no longer get it (it is out of full-plugin-enable.json and
 # settings-template.json), but machines provisioned before still
 # carry it — a dead upstream whose vendored skills trip Hermes's skill scanner
-# on every gateway start. `/himmel-update` is the one thing that
+# on every gateway start. `/himmel-ops:himmel-update` is the one thing that
 # already runs on those machines, so the offer lives here and is called from it.
 #
 # Contract:
@@ -13,7 +13,7 @@
 #   - present + TTY     -> prompt "Remove now? [Y/n]", DEFAULT = remove.
 #   - present + "n"     -> one-line notice, removes nothing.
 #   - present + no TTY  -> advisory only. NEVER hangs, NEVER removes silently.
-#   - --advisory-only   -> same as no-TTY (used by `/himmel-update --check`).
+#   - --advisory-only   -> same as no-TTY (used by `/himmel-ops:himmel-update --check`).
 #   - EOF at the prompt -> keeps. A failed read is the ABSENCE of an answer,
 #                          never the bare-Enter default.
 #   - `plugin list` errored -> refuses to remove anything: whether the plugin

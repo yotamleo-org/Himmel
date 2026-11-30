@@ -441,17 +441,6 @@
       "offboard": "advise"
     },
     {
-      "id": "guardrail-block-global",
-      "kind": "wiring",
-      "scopes": ["user"],
-      "profiles": ["core", "all"],
-      "deps": [],
-      "probe": { "type": "cmd:guardrail_block_status", "script": "scripts/hooks/guardrail-block.mjs" },
-      "install": { "type": "wire", "target": "guardrail-block-global" },
-      "removable": "full-offboard-only",
-      "provenance": { "kinds": ["json-elem"] }
-    },
-    {
       "id": "cadence-armed",
       "kind": "scheduler",
       "scopes": ["user"],
@@ -477,7 +466,7 @@
       "scopes": ["user"],
       "profiles": ["luna", "all"],
       "deps": [],
-      "probe": {"type": "cadence-runs", "script": "scripts/luna/qmd-cadence.sh", "tasks": [{"task": "HIMMEL-Qmd-Reindex", "intervalHours": 2}]},
+      "probe": {"type": "cadence-runs", "script": "scripts/luna/qmd-cadence.sh", "tasks": [{"task": "HIMMEL-Qmd-Reindex", "intervalHours": 2, "okRcs": [0, 75]}]},
       "removable": "full-offboard-only",
       "offboard": "advise"
     },
@@ -622,6 +611,26 @@
       "profiles": ["core", "all"],
       "deps": ["telegram-bridge"],
       "probe": { "type": "bridge-persistence" },
+      "removable": "full-offboard-only",
+      "offboard": "advise"
+    },
+    {
+      "id": "distinct-tokens",
+      "kind": "lane",
+      "scopes": ["user"],
+      "profiles": ["core", "all"],
+      "deps": ["telegram-bridge"],
+      "probe": { "type": "distinct-tokens", "envFileA": ".claude/channels/telegram/.env", "tokenKeyA": "TELEGRAM_BOT_TOKEN", "envFileB": ".env", "tokenKeyB": "TELEGRAM_BOT_TOKEN" },
+      "removable": "full-offboard-only",
+      "offboard": "advise"
+    },
+    {
+      "id": "remote-peer",
+      "kind": "lane",
+      "scopes": ["user"],
+      "profiles": ["core", "luna", "all"],
+      "deps": [],
+      "probe": { "type": "remote-peer" },
       "removable": "full-offboard-only",
       "offboard": "advise"
     },

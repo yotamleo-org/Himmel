@@ -218,13 +218,13 @@ config loud and recoverable:
   bridge's process, never in a session: the guard refuses the restore, accept
   and enroll verbs from a Claude session.
 
-ponytail: the seed, backups and audit log are owned by the same uid as every
+Limit: the seed, backups and audit log are owned by the same uid as every
 session, so a session can read the seed or plant a backup. The TOTP defends
 against a forged or hijacked Telegram sender, not against a hostile same-uid
 session. Upgrade path: a root-owned store with the restore as an afk-sudo kind
 (after the afk-sudo root helper).
 
-ponytail: a planted newest backup becomes the watcher's "newest good backup"
+Limit: a planted newest backup becomes the watcher's "newest good backup"
 suggestion, and `list` names a changed key only as "values differ", so the
 operator cannot tell a planted value from a real one before restoring. Upgrade
 path: the same root-owned store, whose backups a session cannot write.
@@ -352,7 +352,7 @@ add a new one to `stationSecrets` first. Then:
 ## The .env split: what moves, what stays, and a mismatch
 
 Behaviour config (`himmel.conf`): `HANDOVER_DIR`, `USER_SLUG`,
-`LUNA_VAULT_PATH`, `HIMMEL_DOC_FRESHNESS`, `HIMMEL_INITIATIVE`,
+`LUNA_VAULT_PATH`, `LUNA_VAULT_AUTOCOMMIT`, `HIMMEL_DOC_FRESHNESS`, `HIMMEL_INITIATIVE`,
 `HIMMEL_AFK`, `HIMMEL_INITIATIVE_AFK`, `HIMMEL_WHERE_ARE_WE`,
 `HIMMEL_WHERE_ARE_WE_STALE_HOURS`, `HIMMEL_WORKTREE_NUDGE`,
 `HIMMEL_UPDATE_AUTOSTASH`, `CR_PROFILE`, `CR_CLAUDE_AGENTS`,
@@ -367,7 +367,7 @@ Non-secret Jira and service identifiers also belong in `himmel.conf`:
 `JIRA_EMAIL`, `JIRA_PROJECTS`, `JIRA_PROJECT_KEY`, `JIRA_CLOUD_ID`,
 `GCP_CI_PROJECT_ID`, `SNYK_ORG_ID`,
 `SNYK_ORG_SLUG`, `VERCEL_TEAM_ID`, `VERCEL_USER_ID`, `ANTHROPIC_API_ORG_ID_A`,
-`ANTHROPIC_API_ORG_ID_B`. Their meanings and defaults are unchanged;
+`ANTHROPIC_API_ORG_ID_B`, `ANTHROPIC_API_ORG_ID_C`, `ANTHROPIC_API_ORG_ID_D`. Their meanings and defaults are unchanged;
 `.env.example` documents them. The Jira CLI reads its identifiers through
 these same config layers; API tokens still come only from the process env
 or legacy `.env`, never from `himmel.conf` or its local override.
@@ -536,9 +536,9 @@ Rules, enforced by `scripts/ci/check-flags.sh` on every CI event:
 - **Registered and read.** A flag the code reads must be in the registry, and a
   registered flag must have a reader.
 
-The registry is empty today: the four `chain_*` flags came out when the push trial-merge landed,
-and soft edges, the chain render, the merge plan and the push check run
-always. `check-flags.sh` passes on an empty registry (`OK (0 flag(s) registered)`).
+The registry holds `stacked_series`, `auto_go` and `agy_design_profile`; each row's `expires`
+date applies. Soft edges, the chain render, the merge plan and the push check carry no flag
+and run always.
 
 ## Why this route
 

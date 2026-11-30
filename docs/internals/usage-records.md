@@ -33,13 +33,13 @@ outside the tree.
 
 - **Ticket** is the key. A session joins by its custom title starting `KEY-n`;
   an automated review ledger row joins by the `KEY-n` inside its branch name.
-- A session whose title contains `console` is kind `console`; `judge` is kind
+- A session whose title contains `console` or `chief` is kind `console`; `judge` is kind
   `judge`; everything else is `leg`.
 - A chief spans many tickets, so its title does not name one. Chief
   sessions with no `KEY-n` prefix go to the pseudo-ticket `_chief` as a pool,
   **with no allocation to tickets** (an allocation rule would change every
-  ticket's record whenever the range changes). Sessions with no key and no
-  `console` go to `_unattributed`. A chief titled with a ticket key stays
+  ticket's record whenever the range changes). Sessions with no key whose title
+  holds neither `console` nor `chief` go to `_unattributed`. A chief titled with a ticket key stays
   under that ticket, in `totals.console`.
 
 ## Record (one JSON object per line, keys sorted)
@@ -48,7 +48,7 @@ outside the tree.
 |---|---|
 | `schema` | `1` |
 | `ticket` | `KEY-n`, `_chief` or `_unattributed` |
-| `workers[]` | per session: `name`, `kind`, `turns`, `input`, `cache_read`, `cache_create`, `output`, `sub_*` (same five for its subagents) |
+| `legs[]` | per session: `name`, `kind`, `turns`, `input`, `cache_read`, `cache_create`, `output`, `sub_*` (same five for its subagents) |
 | `totals.leg`, `totals.console`, `totals.judge` | the same ten counters summed per kind, as separate fields |
 | `cr` | `rounds` (distinct reviewed heads), `findings` (count by final verdict after amends; `open` when none), `est_tokens` (the ledger's estimated critic tokens) |
 | `digest` | sha256 of the record without this field |
@@ -72,7 +72,7 @@ want ticket records skip rows without one (`usage-read.sh` does).
 | `model` | the models of the row's calls, sorted, comma-joined |
 | `phase` | see below |
 | `phase_rule` | `v1`: the rule set of the cost-page audit |
-| `role_rule` | `legacy-v1`: the class comes from the existing title classification and the first prompt, as before |
+| `role_rule` | `launch-shape-v2`: the class comes from the title's launch shape and the first prompt (see "Title classes"); `legacy-v1` on a row written before it |
 | `usage_rule` | `final-v2`: each call counts once at its final usage (see "Call state, corrected usage and old states") |
 | `calls`, `in`, `out`, `cache_read`, `cc_5m`, `cc_1h` | API calls (a call is one message id, else one request id, else one line, per transcript) and their tokens at each call's final usage |
 | `usd` | the calls priced per model from `scripts/lanes/lib/model-prices.tsv`; `null` when no call was priced |
@@ -207,6 +207,27 @@ a rebuild of the corpus. If a unit's emitted rows name a transcript that is gone
 parent or a subagent was rotated away), the unit is pending: its states, rows and
 checkpoint entry stay as they were, the run goes on with every other unit, and the
 checkpoint lists it in `pending_legacy` and counts it in `pending_legacy_files`.
+
+**Title classes (`role_rule`).** A session title is classed in this order: a worker id
+(`-N<digits>[a-z]?-`) makes it `worker`; else `console` anywhere, or a `-chief` suffix (the
+chief launcher's shape, `<KEY>-nextleg-<date><letters>-<name>-chief` or `<KEY>-<n>-chief`), makes it `chief`; else a
+leading `HIMMEL-<n>` makes it `worker`; anything else, free text with "Chief" in it included, is
+`other`. The per-ticket `kind` in `usage-compute.sh` (`console`, `judge` or `leg`) tests the worker id
+first for `console`, so a `...-chief-duty-sweep` worker is a leg of its ticket, not `totals.console`
+(a title that also holds `judge` is still `judge`, as before).
+
+**A store written under `legacy-v1`.** The earlier rule classed any title holding
+`chief` or `console` as `chief`, so those rows count workers and design sessions as chief
+turns (181.82 USD, 22.2 % of the chief turns of 2026-11-24 to 2026-11-25). A state keeps the
+class word it computed (`tc_class`, `ac_class`), and a transcript is read from its saved offset only, so
+until a state is rebuilt (its file under `phase-cost-state/` removed, then the transcript is read
+from byte 0) its session keeps the `legacy-v1` class. Rows already written keep `role_rule: legacy-v1`;
+a row the collector writes after the change carries `launch-shape-v2` **whatever class the state holds**,
+because the field names the collector's rule at write time, not how the class was computed. So
+`role_rule` does not separate a rebuilt session from a resumed legacy one: only a rebuilt state is
+certain to carry the new class, and the cumulative emitter then closes the old `chief-turns` row with
+a zero row. A chief share read across the change mixes the two rules for the same days until the
+states of those days are rebuilt.
 
 **Reverting this change.** Rows written under it carry `usage_rule` and `role_rule`. The
 earlier collector keys `seen` by bare message id and reads `tc`/`ac`, which a schema 2
@@ -358,7 +379,7 @@ budget much above that delays the Cost page while a build runs.
 that transcript is refused, and every later run stops at that window until the file is
 readable again. Table parsing assumes session
 titles contain no ` | `. Sessions are keyed by title, so distinct sessions
-sharing a title merge into one `workers[]` entry. Judge subagents are counted as
+sharing a title merge into one `legs[]` entry. Judge subagents are counted as
 `judge`-titled sessions only. An explicit `--projects` or `--ledger` that is
 missing or unreadable exits non-zero before anything is written; the default
 projects dir and default ledger may be absent (a note on stderr, treated as

@@ -10,7 +10,7 @@
 #   A. --dry-run -> prints the derived plan (bash .../scripts/himmel-update.sh)
 #      without executing anything (the stub's call log stays absent).
 #   B. no --dry-run -> the derived command IS invoked verbatim, no confirm
-#      prompt (unlike uninstall: update has none, matching /himmel-update's
+#      prompt (unlike uninstall: update has none, matching /himmel-ops:himmel-update's
 #      own established no-confirm behavior), its exit code propagates, and
 #      it is invoked with EXACTLY the expected args (none: deriveUpdateCommand
 #      passes only [<bash>, script], nothing extra).

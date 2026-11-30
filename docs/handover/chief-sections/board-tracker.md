@@ -1,31 +1,16 @@
-# Chief section — board and roadmap tracker (ACTION ZERO step 12)
+# Chief section — board notes and roadmap tracker (ACTION ZERO step 12)
 
-Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step 7. Moved verbatim from the template.
+Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step 7.
 
-12. **Render the chief board (local only)**. The board is a
-    generated HTML page — fleet N/cap with idle slots, every worker's phase
-    (LIVE → READY-TO-OPEN → PR open → READY → MERGED → WRAPPED, plus its own
-    `WRAPPED, window still open` when a WRAPPED worker's claude window is still
-    alive — derived from an independent process census, since tick.sh's `procs=`
-    only counts HELD workers), what needs you, epic merged/total, the operator's
-    open decisions — so the operator sees progress and convergence without
-    asking. The page shows live work only: WRAPPED and MERGED workers
-    and the merged PRs are written to `chief-board-archive.html` beside it
-    (local, never published, one item per line — `grep` it for a ticket key,
-    PR or last bullet), so a successor re-renders a small page. Render it with `node "<kit>/board.mjs" --doc "<this file>" --changed`: `--changed` re-renders and prints `CHANGED <path>` or
-    `UNCHANGED <path>` instead of the bare path, so you know from one line
-    whether the render moved after a dispatch, verdict, GO, MERGED or WRAPPED
-    (nonces and lock tokens are redacted from the file either way). Rendering
-    never publishes, and the board stays LOCAL (operator ruling 10-29): the
-    chief profile denies the `Artifact` tool. Record the local
-    file's path on the `board:` line of `## Live state`; `chief.sh next`
-    carries it to your successor, who re-renders the same file.
-    The tick's `board=` field is your reminder:
-    `board=MISSING` (never rendered) or `board=STALE:<age>` (the state moved
-    since the last render) means re-run it now; `board=ok` means the LOCAL
-    file matches the current state.
+12. **The chief board is not a chief duty.** No chief turn renders it, and no wake or housekeeping row
+    asks for it. `board.mjs` writes only `<chief doc stem>.board.json` (schema `himmel.board/1`) beside
+    the chief doc, from code: the waiter's sample tick (`TICK_BOARD_RENDER=1`) starts it detached when
+    the tick's `board=` field reads `MISSING` or `STALE:<age>`, at most once per 120 s and one at a time.
+    `board=` stays a tick field for you to read; it never wakes you. The operator reads the board on the
+    Chief board page of `himmelctl ui` (the config UI Fleet page). `board.mjs` refuses the old
+    page and view options with exit 2: there is no HTML page and no archive page.
 
-    **Board sections.** Write a note onto the chief's AG-UI board with
+    **Board sections.** Write a note onto the chief's Chief board page with
     `node "<kit>/board-section.mjs" --doc "<this file>" set <id> --title <t> [--tone info|warn|ok] [--order <n>] [--expect-rev <n>] (--body <text> | --body-file <path>)`;
     `rm <id>` removes one and `list` prints them. The sections live in
     `<doc stem>.sections.json` beside your doc (`himmel.board-sections/1`: id `^[a-z0-9][a-z0-9-]{0,40}$`,
@@ -34,28 +19,30 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
     the redactor and `set` prints `redacted: <n>`. Exit 0 ok, 2 invalid input or a symlinked
     sidecar, 3 `--expect-rev` no longer matches the file's `rev` (nothing written; without the flag the
     last writer wins). Plain text only.
-    The operator sees them as the Chief notes strip above the worker list on the AG-UI Fleet page
-    (`himmelctl ui --agui`, then the Fleet page). The page polls every 5 s, so a `set` or `rm` reaches
+    The operator sees them as the Chief notes strip above the worker list on the Fleet page
+    (`himmelctl ui --agui`, then the Chief board page). The page polls every 5 s, so a `set` or `rm` reaches
     an open page within about 5 s with no reload (`scripts/config-ui/tests/e2e/board-sections.e2e.ts`
-    proves it). Record no AG-UI URL on the `board:` line: it carries a launch token and an ephemeral port.
+    proves it). Record no AG-UI URL anywhere: it carries a launch token and an ephemeral port.
 
-    The live page stays under 15 KB at 25 live workers: one line per worker card,
-    finished judges (last bullet `WRAPPED` or `VERDICT`) go to the archive with
-    the other done work, and the exploration and failures tables show their top
-    5 rows (the full tables are in the archive).
-
-    **`--json <path>`** also writes the board model as JSON (schema
-    `himmel.board/1`) for a richer UI (the Fleet page of the always-on UI) to render. It holds:
+    **The board json.** `board.mjs --doc <chief doc> [--workers "<worker doc> ..."] [--repo <dir>]` writes
+    `<doc stem>.board.json`; `--json <path>` writes it elsewhere and `--changed` prints `CHANGED <path>` or
+    `UNCHANGED <path>` (the callers `verdict-go.sh` and `wrap-merged.sh` use it). Its timer: `board.mjs` asks
+    tick.sh for its fast mode (`TICK_FAST=1`, which skips the worktree sweep, queue latency, the rm queue,
+    leaks, versionless-done and vmismatch, and changes no board-fp input). It holds:
     - `needs_you`: each item has a verb (`go`, `unblock`, `decide` or `act`); a
       `go` item carries the `go.sh` command.
     - The worker list, under the key `board.mjs` writes for it: each worker's
       stage, state, PR, ticket and brief links, and a timeline of its marker
       bullets.
-    - `ci`, `bank`, and `milestones` (Jira fixVersion done/total).
+    - `ci`, `bank`, and `milestones` (Jira fixVersion: `open` is the version's
+      size and `residual` the open tickets labelled residual, both equal to the
+      tick's `open=` and residual fields; `done` and `total` stay for older
+      readers). The Fleet page and the tracker's version row show `open N`
+      and `residual M`; `version-counts-check.sh --board-json <f>
+      --tracker-html <f>` fails when either differs from the tick's.
     - `red_main`: `{ days: 30, merges }`, the `red-main:` count of
       `scripts/insights/self-review.sh` over the last 30 days (`merges` is null
-      when the script fails; the key is null in a checkout without it). The
-      page shows the same count in its "Red main" panel.
+      when the script fails; the key is null in a checkout without it).
     - `trends`:
       - `worker_time` and `cost`;
       - `chief_cost`: the chief's own Opus-eq spend, deduplicated by
@@ -88,7 +75,7 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
     the paths the tick reads, because with `--plan-dir` the render also writes
     `<out>.fp`, the value `--emit-fp` prints, so the tick then reports `tracker=ok`).
     Render a later version the same way to its own file, without `--plan-dir`.
-    The tracker stays local like the board: open each rendered file, never
+    The tracker stays local: open each rendered file, never
     publish it. Delete a leftover `<out>.published` stamp from the old publish
     flow: with it, every render reads `tracker=REPUBLISH:<age>`; without it the
     tick reads plain `ok`.
@@ -116,8 +103,8 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
     label and state. `Waiting on you` is derived, never hand-kept: the open tickets of the version
     carrying an operator label (`operator-decision`, `operator`, `operator-present`,
     `operator-gated`), plus the operator-owed records (`--owed-dir <handover bucket>`, `--chief-doc <chief doc>`; `focus-refresh.sh` passes
-    both): a spec of an open ticket whose latest critic verdict is `SPEC CLEAN` or past the third round with no `spec` row in
-    `release/<version>/operator.jsonl`; a `queue:` segment or `pool-disposition:` line of the chief doc's `## Live state` that names the
+    both): a spec of an open ticket whose latest critic verdict is `SPEC CLEAN` or past the fifth round with no `spec` row in
+    `release/<version>/operator.jsonl`, when that spec is operator-critical or `release signer-check` names the operator for its key (any other such unsigned spec is chief-owed; the signer routing is in [running-a-chief.md](../running-a-chief.md)); a `queue:` segment or `pool-disposition:` line of the chief doc's `## Live state` that names the
     operator; and the lines of the newest `*HANDOFF.md`'s `## Open operator items`. With no readable record the header says
     `no operator-owed source read` beside the count. A hand dependency chain named `Waiting on you` is not printed. The header names
     the age of `focus-chains.json`, of the chain registry its rows came from and of the priority line when each is older than the newest
@@ -146,20 +133,23 @@ Read on demand from `chief-template.md` step 12. `<kit>` is the kit path in step
     `wrap-merged.sh` runs `bash "<kit>/focus-refresh.sh" --doc <chief doc>` after
     every merge (it also reads `focus-plan:` and `<doc dir>/focus-chains.json`).
     It stages the mirror, versions, status sweep, open PRs, the page and
-    `status-drift.sh` output. Only on full success does it publish `focus-drift.txt` and
-    replace `roadmap-tracker.html` (and only when the page fingerprint moved); `focus-state`
-    records every run, `FAILED:<stage>` included. The wrap prints
-    `focus=ok|busy|FAILED:<stage>|skip` and never fails on it. `focus-refresh.sh --doc <doc> --status` prints the same state
+    `status-drift.sh` output. A good run publishes `focus-drift.txt` and replaces
+    `roadmap-tracker.html` (only when the page fingerprint moved). A failed chains or drift
+    stage is a warning, not a failure: the page is still published and the run ends
+    `focus=WARN:chains <why>` or `focus=WARN:drift <why>`; a drift pass that printed no report
+    keeps the last `focus-drift.txt`. `focus-state` records every run, `FAILED:<stage>` included.
+    The wrap prints `focus=ok|busy|WARN:<warn>|FAILED:<stage>|skip` and never fails on it. `focus-refresh.sh --doc <doc> --status` prints the same state
     (`chief-wait.sh` wakes on `FAILED` or `DIRTY` for 10 min or more). The page stays
     local, as above. Each card also shows its worker (owner, PR, state).
     `status-drift.sh` is the report-only drift check (last line `sdrift=<n>:<sig8>`); its
     `VERSION-DRIFT` row lists a Done or started ticket held only in a later unreleased version than
     the current one, with the INTAKE request that folds it in (the wrap prints it as `drift:`);
     `ticket-hold.sh <KEY> --reason <r> --owner <o>` (or `--release`) sets and clears the `held` label.
+    `ticket-hold.sh <KEY> --release --cloud-session <session_id> --reason <r> --owner <o>` frees a ticket a cloud session holds when that session will never end on its own: it writes one `cloud-takeover` row, makes no Jira call, and nothing calls it automatically.
 
-    The bucket `render-focus.py` and the split focus, Done and future pages
-    (`--out-done`, `--out-future`, `tracker-done:`, `tracker-future:`) are retired;
-    drop those URLs from `## Live state` at the next handover.
+    The chief workflow publishes no split focus, Done or future pages (`tracker.py`
+    still accepts `--out-done` and `--out-future`); drop any `tracker-done:` or
+    `tracker-future:` URL from `## Live state` at the next handover.
 
 - **Version-status audit:** `bash scripts/handover/chief-kit/version-status-audit.sh --workers-from <fleet manifest>`
   lists started tickets outside the active version, open tickets in a released

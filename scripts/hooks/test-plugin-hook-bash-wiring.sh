@@ -41,6 +41,7 @@ cp "$PLUGIN_RUN_NODE" "$T/plugin/hooks/run-node.sh"
 cp "$PLUGIN_RESOLVE_NODE" "$T/plugin/hooks/resolve-node.sh"
 # The sandboxed launcher requires ./hook-integrity.js from its own directory.
 cp "$PLUGIN_HOOK_INTEGRITY" "$T/plugin/hooks/hook-integrity.js"
+cp -R "$PLUGIN_ROOT/hooks/lib" "$T/plugin/hooks/lib"
 
 pass=0
 fail=0
@@ -71,6 +72,16 @@ else
     bad "plugin hook-integrity.js drifted from scripts/hooks/hook-integrity.js"
 fi
 
+runner_libs="$(node -e 'process.stdout.write(require(process.argv[1]).RUNNER_LIBS.join("\n"))' "$CANONICAL_HOOK_INTEGRITY")"
+[ -n "$runner_libs" ] || bad "RUNNER_LIBS could not be read from $CANONICAL_HOOK_INTEGRITY"
+for f in $runner_libs; do
+    if cmp -s "$HOOKS_DIR/$f" "$PLUGIN_ROOT/hooks/$f"; then
+        ok "plugin $f is byte-identical to scripts/hooks/$f"
+    else
+        bad "plugin $f drifted from scripts/hooks/$f"
+    fi
+done
+
 # The judge write guard ships in the plugin (a judge's cwd is
 # outside any checkout) but is authored and tested in scripts/hooks.
 if cmp -s "$HOOKS_DIR/guard-judge-writes.sh" "$PLUGIN_ROOT/hooks/guard-judge-writes.sh"; then
@@ -89,13 +100,22 @@ fi
 
 # The peer taint hooks ship in the plugin (a peer desk's cwd is outside any
 # checkout); the scripts/hooks copies are what the Codex lane wires.
-for peer_hook in peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh; do
+for peer_hook in peer-taint-gate.sh peer-taint-mark.sh peer-taint-resume.sh phi-read-mark.sh; do
     if cmp -s "$HOOKS_DIR/$peer_hook" "$PLUGIN_ROOT/hooks/$peer_hook"; then
         ok "plugin $peer_hook is byte-identical to scripts/hooks/$peer_hook"
     else
         bad "plugin $peer_hook drifted from scripts/hooks/$peer_hook"
     fi
 done
+
+# shellcheck disable=SC2016 # $1 is the inner shell's argument
+lib_fns() { env -i bash -c '. "$1" >/dev/null 2>&1 && declare -f' lib-fns "$1"; }
+canon_fns="$(lib_fns "$REPO_ROOT/scripts/guardrails/phi-egress-lib.sh")"
+if [ -n "$canon_fns" ] && [ "$canon_fns" = "$(lib_fns "$PLUGIN_ROOT/hooks/phi-egress-lib.sh")" ]; then
+    ok "plugin phi-egress-lib.sh defines the same functions as scripts/guardrails/phi-egress-lib.sh"
+else
+    bad "plugin phi-egress-lib.sh drifted from scripts/guardrails/phi-egress-lib.sh"
+fi
 
 # No hardcoded inventory count here — wire-plugin-hook-bash.mjs's
 # own EXPECTED_HOOKS/EXPECTED_COUNTS (exercised by

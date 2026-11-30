@@ -119,7 +119,7 @@ run() {  # state-dir, then installer args
   CODEX_BIN="$STUB" CODEX_STUB_STATE="$s" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" "$@"
 }
 
-DEFAULT_SET="himmel-ops handover obsidian-triage telegram-himmel"
+DEFAULT_SET="himmel-ops handover obsidian-triage"
 
 echo "== scenario A: fresh machine (no himmel marketplace, no plugins) =="
 S="$TMP/A"; mk_state "$S"
@@ -128,24 +128,25 @@ printf 'openai-bundled\n' > "$S/marketplaces.txt"
 printf 'browser@openai-bundled\tinstalled, enabled\n' > "$S/plugins.txt"
 run "$S" >/dev/null
 assert_log_has  "$S/calls.log" "marketplace add"           "registers himmel marketplace when absent"
-assert_count    "$S/calls.log" "plugin add"              "4" "adds all 4 default plugins"
+assert_count    "$S/calls.log" "plugin add"              "3" "adds all 3 default plugins"
 for p in $DEFAULT_SET; do assert_log_has "$S/calls.log" "plugin add $p@himmel" "adds $p"; done
+assert_log_lacks "$S/calls.log" "plugin add telegram-himmel@himmel" "fresh install skips Telegram"
 
 echo "== scenario B: idempotent (marketplace present, all targets installed+enabled) =="
 S="$TMP/B"; mk_state "$S"
 printf 'openai-bundled\nhimmel\n' > "$S/marketplaces.txt"
 { for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done; } > "$S/plugins.txt"
+printf 'telegram-himmel@himmel\tinstalled, disabled\n' >> "$S/plugins.txt"
 run "$S" >/dev/null
 assert_log_lacks "$S/calls.log" "marketplace add" "no re-register when himmel marketplace present"
-assert_log_lacks "$S/calls.log" "plugin add"      "no re-add when all targets enabled (idempotent)"
+assert_log_lacks "$S/calls.log" "plugin add"      "re-provision leaves Telegram disabled"
 
 echo "== scenario C: one target not installed (others enabled) =="
 S="$TMP/C"; mk_state "$S"
 printf 'himmel\n' > "$S/marketplaces.txt"
 { printf 'himmel-ops@himmel\tnot installed\n';
   printf 'handover@himmel\tinstalled, enabled\n';
-  printf 'obsidian-triage@himmel\tinstalled, enabled\n';
-  printf 'telegram-himmel@himmel\tinstalled, enabled\n'; } > "$S/plugins.txt"
+  printf 'obsidian-triage@himmel\tinstalled, enabled\n'; } > "$S/plugins.txt"
 run "$S" >/dev/null
 assert_count    "$S/calls.log" "plugin add" "1" "adds exactly the one missing plugin"
 assert_log_has  "$S/calls.log" "plugin add himmel-ops@himmel" "adds the not-installed himmel-ops"
@@ -286,6 +287,31 @@ printf 'himmel\n' > "$S/marketplaces.txt"
 out="$(env -u QMD_HTTP_TOKEN -u QMD_HTTP_AUTH_FILE -u QMD_HTTP_TOKEN_FILE XDG_CONFIG_HOME="/x/my cfg" CODEX_BIN="$STUB" CODEX_STUB_STATE="$S" CODEX_HOME="$TMP/codex-home" bash "$INSTALLER" --plugins=himmel-ops)"
 # shellcheck disable=SC2016  # the literal $(cat ...) is the expected WARN text
 if grepq "$out" -F 'export QMD_HTTP_TOKEN="$(cat /x/my\ cfg/qmd/http-token)"'; then pass "M9 export line shell-quotes the token path"; else fail "M9 export line leaves the token path unquoted"; fi
+
+echo "== scenario N: the claude-obsidian-marketplace entry Codex can no longer update (HIMMEL-11349) =="
+OBS="claude-obsidian-marketplace"
+S="$TMP/N1"; mk_state "$S"
+printf 'himmel\n%s\n' "$OBS" > "$S/marketplaces.txt"
+{ for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done; } > "$S/plugins.txt"
+QMD_HTTP_TOKEN=x run "$S" >/dev/null
+assert_log_has   "$S/calls.log" "marketplace remove $OBS" "N1 removes the stale claude-obsidian marketplace"
+assert_log_lacks "$S/calls.log" "marketplace remove himmel" "N1 never touches the himmel marketplace"
+S="$TMP/N2"; mk_state "$S"
+printf 'himmel\n%s\n' "$OBS" > "$S/marketplaces.txt"
+{ for p in $DEFAULT_SET; do printf '%s@himmel\tinstalled, enabled\n' "$p"; done; printf 'claude-obsidian@%s\tinstalled, enabled\n' "$OBS"; } > "$S/plugins.txt"
+out="$(QMD_HTTP_TOKEN=x run "$S")"
+assert_log_lacks "$S/calls.log" "marketplace remove $OBS" "N2 keeps the marketplace while a plugin comes from it"
+assert_log_lacks "$S/calls.log" "plugin remove claude-obsidian" "N2 never removes the operator's plugin"
+if grepq "$out" -F "codex plugin remove claude-obsidian@$OBS && codex plugin marketplace remove $OBS"; then pass "N2 WARN names the remove commands"; else fail "N2 WARN lacks the remove commands"; fi
+S="$TMP/N3"; mk_state "$S"
+printf 'himmel\n%s\n' "$OBS" > "$S/marketplaces.txt"
+out="$(QMD_HTTP_TOKEN=x run "$S" --dry-run --plugins=himmel-ops)"
+assert_log_lacks "$S/calls.log" "remove" "N3 --dry-run removes nothing"
+if grepq "$out" "WOULD REMOVE: marketplace '$OBS'"; then pass "N3 --dry-run reports the removal"; else fail "N3 --dry-run did not report the removal"; fi
+S="$TMP/N4"; mk_state "$S"
+printf 'himmel\n%s-x\n' "$OBS" > "$S/marketplaces.txt"
+QMD_HTTP_TOKEN=x run "$S" --plugins=himmel-ops >/dev/null
+assert_log_lacks "$S/calls.log" "marketplace remove" "N4 leaves a near-miss marketplace name alone"
 
 echo ""
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED" >&2; exit 1; fi

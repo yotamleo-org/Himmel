@@ -261,18 +261,18 @@ esac
 
 echo "== L5: sentinels that cannot be set up abort the run before any suite =="
 mkdir -p "$sb/mkfail" "$sb/scripts5"
-printf '#!/usr/bin/env bash\ncase "$*" in *himmel-live-sentinel*) exit 1 ;; esac\nexec %q "$@"\n' "$(command -v "mktemp")" > "$sb/mkfail/mktemp"
+printf '#!/usr/bin/env bash\ncase "$*" in *%s/run.*) [ -e %q ] || { : > %q; exit 1; } ;; esac\nexec %q "$@"\n' "$sb/tmproot5" "$sb/mkfail.once" "$sb/mkfail.once" "$(command -v "mktemp")" > "$sb/mkfail/mktemp"
 chmod +x "$sb/mkfail/mktemp"
 printf '#!/usr/bin/env bash\n: > %q\nexit 0\n' "$sb/ran5" > "$sb/scripts5/test-ran.sh"
 chmod +x "$sb/scripts5/test-ran.sh"
-out5=$(PATH="$sb/mkfail:$PATH" SUITE_TIMEOUT=60 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts5" 2>&1)
+out5=$(PATH="$sb/mkfail:$PATH" HIMMEL_TMP_ROOT="$sb/tmproot5" SUITE_TIMEOUT=60 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts5" 2>&1)
 rc5=$?
 if [ "$rc5" -eq 2 ]; then pass "L5: run exits 2"; else fail "L5: expected rc=2, got $rc5; out: $out5"; fi
 if [ ! -e "$sb/ran5" ]; then pass "L5: no suite ran"; else fail "L5: a suite ran without sentinels; out: $out5"; fi
 mkdir -p "$sb/chmodfail"
-printf '#!/usr/bin/env bash\ncase "$*" in *himmel-live-sentinel*) exit 1 ;; esac\nexec %q "$@"\n' "$(command -v chmod)" > "$sb/chmodfail/chmod"
+printf '#!/usr/bin/env bash\ncase "$*" in *%s/run.*) exit 1 ;; esac\nexec %q "$@"\n' "$sb/tmproot5b" "$(command -v chmod)" > "$sb/chmodfail/chmod"
 chmod +x "$sb/chmodfail/chmod"
-out5b=$(PATH="$sb/chmodfail:$PATH" SUITE_TIMEOUT=60 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts5" 2>&1)
+out5b=$(PATH="$sb/chmodfail:$PATH" HIMMEL_TMP_ROOT="$sb/tmproot5b" SUITE_TIMEOUT=60 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/scripts5" 2>&1)
 rc5b=$?
 if [ "$rc5b" -eq 2 ]; then pass "L5: a shim that cannot be made executable exits 2"; else fail "L5: shim chmod failure: expected rc=2, got $rc5b; out: $out5b"; fi
 if [ ! -e "$sb/ran5" ]; then pass "L5: no suite ran without its shims"; else fail "L5: a suite ran without its shims; out: $out5b"; fi
@@ -366,13 +366,7 @@ for v in CLAUDE_CONFIG_DIR CODEX_HOME HANDOVER_DIR HIMMEL_CONSOLE_WORKDIR HIMMEL
 done
 exit 0
 SHEOF
-cat > "$sb/root10b/scripts/test-sees-sentinel.sh" <<'SHEOF'
-#!/usr/bin/env bash
-for v in HANDOVER_DIR CLAUDE_CONFIG_DIR; do
-  case "${!v-}" in */himmel-live-sentinel.*/state/"$v") ;; *) echo "$v=${!v-unset} is not the sentinel"; exit 1 ;; esac
-done
-exit 0
-SHEOF
+printf '#!/usr/bin/env bash\nfor v in HANDOVER_DIR CLAUDE_CONFIG_DIR; do\n  case "${!v-}" in %q/run.*/state/"$v") ;; *) echo "$v=${!v-unset} is not the sentinel"; exit 1 ;; esac\ndone\nexit 0\n' "$sb/tmproot10" > "$sb/root10b/scripts/test-sees-sentinel.sh"
 chmod +x "$sb/root10/scripts/test-home-fixture.sh" "$sb/root10b/scripts/test-sees-sentinel.sh"
 out10=$(env -u HANDOVER_DIR -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u HIMMEL_CONSOLE_WORKDIR -u HIMMEL_CONSOLE_RUNDIR -u CLAUDE_USER_SETTINGS -u SUITE_TIER_MODE SUITE_TIMEOUT=60 bash "$RUNNER" "$sb/root10" 2>&1)
 if grepq "$out10" -E '\[PASS\] .*test-home-fixture\.sh'; then
@@ -380,7 +374,7 @@ if grepq "$out10" -E '\[PASS\] .*test-home-fixture\.sh'; then
 else
   fail "L10: test-home-fixture.sh did not read its HOME fixture; out: $out10"
 fi
-out10b=$(HANDOVER_DIR="$sb/live/handovers" CLAUDE_CONFIG_DIR="$sb/live/claude" SUITE_TIMEOUT=60 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/root10b" 2>&1)
+out10b=$(HANDOVER_DIR="$sb/live/handovers" CLAUDE_CONFIG_DIR="$sb/live/claude" HIMMEL_TMP_ROOT="$sb/tmproot10" SUITE_TIMEOUT=60 env -u SUITE_TIER_MODE bash "$RUNNER" "$sb/root10b" 2>&1)
 if grepq "$out10b" -E '\[PASS\] .*test-sees-sentinel\.sh'; then
   pass "L10: with a caller value the suite sees the sentinel, never the live value"
 else
@@ -533,8 +527,8 @@ printf '#!/usr/bin/env bash\nexit 0\n' > "$sb/w-l16c/scripts/test-k-l16c.sh"
 chmod +x "$sb/w-l16c/scripts/test-k-l16c.sh"
 : > "$sb/find.log"
 out16c=$(env PATH="$sb/findbin:$PATH" HOME="$sb/home-l16c" HIMMEL_CANARY_HOME="$sb/home-l16c" SUITE_LIVE_EXEMPT="$sb/exempt.txt" \
-  SUITE_TIMEOUT=60 SUITE_LIVE_HARD='*' bash "$RUNNER" "$sb/w-l16c/scripts" 2>&1)
-n16c=$(grep -c 'himmel-live-sentinel' "$sb/find.log")
+  HIMMEL_TMP_ROOT="$sb/tmproot16" SUITE_TIMEOUT=60 SUITE_LIVE_HARD='*' bash "$RUNNER" "$sb/w-l16c/scripts" 2>&1)
+n16c=$(grep -cF "$sb/tmproot16/run." "$sb/find.log")
 if [ "$n16c" = 0 ] && grepq "$out16c" -E '^live-witness: on, '; then
   pass "L16: a clean suite leaves no find call naming the decoy"
 else
@@ -542,8 +536,8 @@ else
 fi
 : > "$sb/find.log"
 out16=$(env PATH="$sb/findbin:$PATH" HOME="$sb/home-l12" HIMMEL_CANARY_HOME="$sb/home-l12" SUITE_LIVE_EXEMPT="$sb/exempt.txt" \
-  SUITE_TIMEOUT=60 SUITE_LIVE_HARD='*' bash "$RUNNER" "$sb/w-l12/scripts" 2>&1)
-n16=$(grep -c 'himmel-live-sentinel' "$sb/find.log")
+  HIMMEL_TMP_ROOT="$sb/tmproot16" SUITE_TIMEOUT=60 SUITE_LIVE_HARD='*' bash "$RUNNER" "$sb/w-l12/scripts" 2>&1)
+n16=$(grep -cF "$sb/tmproot16/run." "$sb/find.log")
 if [ "$n16" = 1 ] && grepq "$out16" -E '^live-witness: on, '; then
   pass "L16: the one-root dirty suite leaves exactly one find call"
 else

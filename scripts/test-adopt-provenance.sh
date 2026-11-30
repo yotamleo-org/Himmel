@@ -114,8 +114,9 @@ p4bk="$(jq -r '.pre.backup' <<< "$row")"
 row="$(prov_row "$p4led/provenance.jsonl" /scripts/hooks/block-edit-on-main.sh)"
 [ "$(jq -r '[.op,.pre.state,.class]|join(",")' <<< "$row")" = "create,absent,code" ] \
   || fail "HIMMEL-3332 S4: a copy into a clean target must be a create row: $row"
-[ "$(jq -sr '[.[]|select(.kind=="file" and .manifest_row=="adopter-scripts")]|length' "$p4led/provenance.jsonl")" = "99" ] \
-  || fail "S4: expected 99 file rows (98 portable entries plus the trust policy seed)"
+p4rows=109; command -v codex >/dev/null 2>&1 && p4rows=108
+[ "$(jq -sr '[.[]|select(.kind=="file" and .manifest_row=="adopter-scripts")]|length' "$p4led/provenance.jsonl")" = "$p4rows" ] \
+  || fail "S4: expected $p4rows file rows (107 portable entries, the trust policy seed, and the Claude-only overlay seed when no codex CLI is on PATH)"
 echo "ok: HIMMEL-3332 S4 copy_portable records create + replace rows; the user's bytes and mode are backed up"
 
 # a re-run finds our own bytes already there: noop rows, and NO new backups
@@ -252,9 +253,11 @@ echo "ok: HIMMEL-3332 S4 a preserved HANDOVER_DIR is recorded as noop preexisted
 # sessionend_profile_luna_wired: a luna-profile install wires the session end hook, once, over a re-run.
 pse="$work/p4-se"; mkdir -p "$pse"
 for _run in 1 2; do HOME="$p4home" HIMMEL_PROVENANCE_DIR="$p4led" bash "$adopt" --profile luna --target "$pse" >/dev/null; done
-se_n="$(jq '[.hooks.SessionEnd[]?.hooks[]? | select((.command // "") | test("scripts/hooks/end-session-wiki[.]sh"))] | length' "$pse/.claude/settings.json")"
-[ "$se_n" = "1" ] || fail "sessionend_profile_luna_wired: want one SessionEnd entry after two luna installs, got $se_n"
-[ "$(jq -r '.hooks.SessionEnd[0].hooks[0].timeout' "$pse/.claude/settings.json")" = "30" ] \
+se_n="$(jq '[.hooks.SessionEnd[]?.hooks[]? | select((.command // "") | test("scripts/hooks/end-session-wiki[.]sh"))] | length' "$pse/.claude/settings.local.json")"
+[ "$se_n" = "1" ] || fail "sessionend_profile_luna_wired: want one SessionEnd entry in the local file after two luna installs, got $se_n"
+[ "$(jq '[.hooks.SessionEnd[]?.hooks[]? | select((.command // "") | test("end-session-wiki"))] | length' "$pse/.claude/settings.json")" = "0" ] \
+  || fail "sessionend_profile_luna_wired: the clone-path SessionEnd hook must stay out of the shared file"
+[ "$(jq -r '.hooks.SessionEnd[0].hooks[0].timeout' "$pse/.claude/settings.local.json")" = "30" ] \
   || fail "sessionend_profile_luna_wired: the entry must carry timeout 30"
 echo "ok: sessionend_profile_luna_wired"
 

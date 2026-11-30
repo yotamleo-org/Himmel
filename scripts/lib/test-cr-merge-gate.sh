@@ -14,6 +14,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"; mkdir -p "$HOME"
+export GH_READ_ENV_ROOT="$HOME" GH_READ_QUIET=1
 
 # ── stub gh ──────────────────────────────────────────────────────────────────
 mkdir -p "$TMP/bin"
@@ -736,7 +737,11 @@ CRITICS_JSON="$TMP/m10.json" GH_STUB_MODE=clean rg M10-finding-without-avail-row
 # Advisory findings stay visible without holding; precision at the floor restores hard mode.
 led "$CRIT_OK" '{"kind":"finding","head":"abc123","model":"claude","finding_id":"claude-advisory-critical","severity":"crit","verdict":""}'
 GH_STUB_MODE=clean t advisory-hard-claude-control-blocks 2
-CRITICS_JSON="$SCRIPT_DIR/../cr/critics.json" GH_STUB_MODE=clean t advisory-shipped-claude-finding-note 0
+has_no_claude_row="$(jq '[.panel[] | select(.slug == "claude")] | length' "$SCRIPT_DIR/../cr/critics.json")"
+if [ "$has_no_claude_row" = 0 ]; then pass=$((pass+1)); echo "ok   the shipped critics.json has no claude panel row"
+else fail=$((fail+1)); echo "FAIL the shipped critics.json has no claude panel row (got $has_no_claude_row)"; fi
+cfg "$TMP/advisory-old-shipped.json" '{"advisory_precision_floor":0.60,"coderabbit_outside_precision":0.55,"panel":[{"slug":"codex","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","mode":"hard","required":true},{"slug":"claude","provider":"claude-api","route_provider":"claude-api","tier":"paid","mode":"advisory","precision":0.482,"required":false},{"slug":"coderabbit","provider":"github-app","mode":"best-effort"}]}'
+CRITICS_JSON="$TMP/advisory-old-shipped.json" GH_STUB_MODE=clean t advisory-shipped-claude-finding-note 0
 has "$TMP/out-advisory-shipped-claude-finding-note" '^NOTE: .*claude.*claude-advisory-critical' "advisory Critical finding is surfaced"
 has "$TMP/err-advisory-shipped-claude-finding-note" '^NOTE: .*claude.*claude-advisory-critical' "advisory Critical finding survives hook stdout capture"
 has "$LEDGER" '"finding_id":"claude-advisory-critical","severity":"crit"' "advisory Critical finding stays recorded"
@@ -886,14 +891,14 @@ else fail=$((fail+1)); echo "FAIL base-critics-json-anchored-to-main (got [$anc_
 # A trivial-descendant carry row reads the reviewed head's critic states. As
 # clear-review-marker.sh writes it (#3311): ONE row, model claude, for the whole
 # head; codex has no row of its own at the tip.
-led "$(av abc123 claude ok '' 'trivial-descendant of reviewed head 3b73550718cda10fd83ff5bf4191d9dc78225e71 (HIMMEL-5856)')" \
+led "$(av abc123 claude ok '' 'trivial-descendant of reviewed head 3b73550718cda10fd83ff5bf4191d9dc78225e71 (carried by clear-cr-marker)')" \
     "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 codex ok)" \
     "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 claude unavailable critic-skipped "$ABSENT_DETAIL")"
 GH_STUB_MODE=clean rg carry-reads-reviewed-head 0
 has "$TMP/err-carry-reads-reviewed-head" 'claude hard absent\(api lane is OFF\)' "carry reads the reviewed head's rows"
 has "$TMP/err-carry-reads-reviewed-head" 'codex hard pass' "carry is head-wide: codex reads the reviewed head"
 # ...but a finding posted at the tip itself still holds.
-led "$(av abc123 claude ok '' 'trivial-descendant of reviewed head 3b73550718cda10fd83ff5bf4191d9dc78225e71 (HIMMEL-5856)')" \
+led "$(av abc123 claude ok '' 'trivial-descendant of reviewed head 3b73550718cda10fd83ff5bf4191d9dc78225e71 (carried by clear-cr-marker)')" \
     "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 codex ok)" \
     "$(av 3b73550718cda10fd83ff5bf4191d9dc78225e71 claude unavailable critic-skipped "$ABSENT_DETAIL")" \
     '{"kind":"finding","head":"abc123","model":"codex","finding_id":"codex-9","severity":"imp","verdict":""}'
@@ -902,7 +907,7 @@ has "$TMP/out-carry-tip-finding-holds" '^HOLD: .*codex.*codex-9' "carry: the tip
 # An abbreviated reviewed head in the carry row still finds the full-SHA rows.
 git -C "$TMP/repo" -c core.hooksPath=/dev/null -c user.name=t -c user.email=t@t commit --quiet --allow-empty -m carry >/dev/null 2>&1
 carry_full=$(git -C "$TMP/repo" rev-parse HEAD)
-led "$(av abc123 claude ok '' "trivial-descendant of reviewed head ${carry_full:0:7} (HIMMEL-5856)")" \
+led "$(av abc123 claude ok '' "trivial-descendant of reviewed head ${carry_full:0:7} (carried by clear-cr-marker)")" \
     "$(av "$carry_full" codex ok)" \
     "$(av "$carry_full" claude unavailable critic-skipped "$ABSENT_DETAIL")"
 GH_STUB_MODE=clean rg carry-short-sha-reads-reviewed-head 0
@@ -933,9 +938,9 @@ done
 if [ -z "$h16_bad" ]; then pass=$((pass+1)); echo "ok   H16 merge GO implies release GO"; else fail=$((fail+1)); echo "FAIL H16 merge GO but release not GO:$h16_bad"; fi
 led "$CRIT_OK"
 
-# G1-G3 — `--release` changes exactly one cell: a best-effort CodeRabbit row in
-# state in-progress (status pending) holds at release; the merge gate keeps it
-# relaxed (H11).
+# G1-G3 — CodeRabbit reads the same at release as at merge (decision 1066): a
+# best-effort row in state in-progress (status pending) relaxes with the NOTE,
+# and a posted, unresolved CodeRabbit thread holds in both modes.
 rgr() { # rgr <name> <expected-rc> — like rg, with --release
   local name="$1" want="$2" rc=0
   export GH_STUB_LOG="$TMP/calls-$name.log"; : > "$GH_STUB_LOG"
@@ -943,14 +948,17 @@ rgr() { # rgr <name> <expected-rc> — like rg, with --release
   if [ "$rc" = "$want" ]; then pass=$((pass+1)); echo "ok   $name"
   else fail=$((fail+1)); echo "FAIL $name (rc=$rc want=$want)"; sed 's/^/  out: /' "$TMP/out-$name"; sed 's/^/  err: /' "$TMP/err-$name"; fi
 }
-GH_STUB_MODE=inflight rgr G1-release-coderabbit-in-progress-holds 1
-has "$TMP/out-G1-release-coderabbit-in-progress-holds" '^HOLD: CodeRabbit .*in progress' "G1 HOLD names the in-progress review"
+GH_STUB_MODE=inflight rgr G1-release-coderabbit-in-progress-relaxed 0
+has "$TMP/out-G1-release-coderabbit-in-progress-relaxed" '^NOTE: CodeRabbit pending' "G1 release mode relaxes the in-progress review with the NOTE"
+hasnt "$TMP/out-G1-release-coderabbit-in-progress-relaxed" '^HOLD:' "G1 release mode: no HOLD line"
+GH_STUB_MODE=unresolved rgr G1b-release-posted-finding-holds 1
+has "$TMP/out-G1b-release-posted-finding-holds" '^HOLD: [0-9]+ unresolved CodeRabbit review thread' "G1b release mode: a posted CodeRabbit finding still holds"
 GH_STUB_MODE=inflight rg G2-merge-mode-in-progress-relaxed 0
 has "$TMP/out-G2-merge-mode-in-progress-relaxed" '^NOTE: CodeRabbit pending' "G2 merge mode keeps the NOTE"
 GH_STUB_MODE=cr-ratelimited rgr G3-release-rate-limited-relaxed 0
 GH_STUB_MODE=clean rgr G3b-release-clean-go 0
 GH_STUB_MODE=cr-absent rgr G3c-release-absent-relaxed 0
-# J1-J6 — `--release` changes a second cell: a judge-go row (status ok, exact
+# J1-J6 — `--release` changes one cell: a judge-go row (status ok, exact
 # head, bound to the PR's branch) stands in for each hard reviewer that is not
 # pass, so a PR past the round cap releases ci:go without the carry row (which
 # only green CI writes). The merge gate never reads it. JG_ROW is a judge-go
@@ -1066,6 +1074,12 @@ led "$CRIT_OK"
 if [ "${_CRG_RELEASE:-unset}" = unset ]; then pass=$((pass+1)); echo "ok   G4 a full --release call leaves no flag behind"; else fail=$((fail+1)); echo "FAIL G4 _CRG_RELEASE=$_CRG_RELEASE survives a --release call"; fi
 cr_reviewer_gate "" "" "" --release >/dev/null 2>&1 || true
 if [ "${_CRG_RELEASE:-unset}" = unset ]; then pass=$((pass+1)); echo "ok   G4b an early --release return leaves no flag behind"; else fail=$((fail+1)); echo "FAIL G4b _CRG_RELEASE=$_CRG_RELEASE survives an early --release return"; fi
+
+for _lib in review-merge-gate.sh coderabbit-signal.sh; do
+    _bare=$(grep -vE '^[[:space:]]*#' "$SCRIPT_DIR/$_lib" | grep -cE '(\$\(|! |^[[:space:]]*)gh (api|pr|run|repo|issue)|\$\{GH_CMD:-gh\}')
+    if [ "$_bare" = 0 ]; then pass=$((pass+1)); echo "ok   gh-read-routed-$_lib no bare gh call"
+    else fail=$((fail+1)); echo "FAIL gh-read-routed-$_lib has $_bare bare gh call(s)"; fi
+done
 
 # hermeticity guard — prove the startup scrub holds. Re-run this
 # whole suite in a subprocess EXPORTING the exact armed bypass env an

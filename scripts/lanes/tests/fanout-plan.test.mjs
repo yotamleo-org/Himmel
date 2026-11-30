@@ -4,8 +4,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildFanoutPlan } from '../fanout-plan.mjs';
 
-// The claudex row comes from the real registry, so the roster carries
-// exactly the dormancy (none) that lanes.json declares for it.
 const REG = JSON.parse(readFileSync(new URL('../lanes.json', import.meta.url), 'utf8'));
 const CLAUDEX = REG.lanes.find((l) => l.id === 'claudex');
 
@@ -17,16 +15,14 @@ const LIVE = [
   { id: CLAUDEX.id, label: CLAUDEX.label, class: CLAUDEX.class, ...(CLAUDEX.dormant ? { dormant: CLAUDEX.dormant } : {}) },
   { id: 'hermes-oneshot', label: 'hermes one-shot', class: 'impl', dormant: { reason: 'impl routes to native Claude subagents only (operator ruling 2026-08-19, HIMMEL-1967); opt in per-dispatch', optInEnv: 'HERMES_ONESHOT_LANE_OK' } },
   { id: 'hermes-critics', label: 'hermes critics', class: 'critic' },
-  // An ACTIVE (non-dormant) impl lane: the class check must refuse this
-  // independently of dormancy: an impl-class lane id is
-  // not a value the Agent tool's model param accepts, so /fanout must never
-  // route implementation work there regardless of availability.
   { id: 'hypothetical-impl', label: 'hypothetical impl lane', class: 'impl' },
 ];
 
+const WHY = 'tier-line:design: a destructive cleanup is a judgement call';
+
 test('happy path — one item per type resolves to the invariant tier with an explicit model', () => {
   const items = [
-    { id: 'A', type: 'judgement' },
+    { id: 'A', type: 'judgement', authority: WHY },
     { id: 'B', type: 'reasoning' },
     { id: 'C', type: 'research' },
     { id: 'D', type: 'bulk' },
@@ -34,14 +30,9 @@ test('happy path — one item per type resolves to the invariant tier with an ex
   ];
   const { plan, errors } = buildFanoutPlan(items, LIVE);
   assert.deepEqual(errors, []);
-  // implementation defaults to Sonnet — /fanout routes implementation to
-  // native Claude subagents only, never to a class:"impl" lane.
   assert.deepEqual(plan.map((p) => p.lane), ['fable', 'opus', 'sonnet', 'haiku', 'sonnet']);
   for (const p of plan) {
     assert.ok(p.model, `${p.id} must name an explicit model`);
-    // `model` must be the dispatchable lane id (what the Agent tool's model
-    // param accepts), not the human-readable label — a prior draft emitted
-    // the label here, which the Agent tool would reject verbatim.
     assert.equal(p.model, p.lane, `${p.id}: model must equal the dispatchable lane id, not the label`);
     assert.ok(p.label, `${p.id} must also carry a human-readable label`);
   }
@@ -58,9 +49,33 @@ test('destructive item routed below judgement is REFUSED, not downgraded', () =>
 });
 
 test('destructive + judgement is allowed (the correct route)', () => {
-  const { plan, errors } = buildFanoutPlan([{ id: 'cleanup', type: 'judgement', destructive: true }], LIVE);
+  const { plan, errors } = buildFanoutPlan([{ id: 'cleanup', type: 'judgement', destructive: true, authority: WHY }], LIVE);
   assert.deepEqual(errors, []);
   assert.equal(plan[0].lane, 'fable');
+});
+
+test('a judgement item with no authority the router can open is refused, not sent to Fable', () => {
+  const none = buildFanoutPlan([{ id: 'cleanup', type: 'judgement', destructive: true }], LIVE);
+  assert.deepEqual(none.plan, []);
+  assert.match(none.errors[0], /no-authority/);
+  const word = buildFanoutPlan([{ id: 'cleanup', type: 'judgement', authority: 'tier-line:because: i said so' }], LIVE);
+  assert.deepEqual(word.plan, []);
+});
+
+test('the fan-out plan names the router rule per item', () => {
+  const items = [
+    { id: 'A', type: 'judgement', authority: WHY },
+    { id: 'B', type: 'reasoning' },
+    { id: 'C', type: 'research' },
+    { id: 'D', type: 'bulk' },
+    { id: 'E', type: 'implementation' },
+    { id: 'F', type: 'implementation', mechanical: true },
+  ];
+  const { plan, errors } = buildFanoutPlan(items, LIVE);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(plan.map((p) => p.rule), ['H9', 'H5', 'H3', 'H1', 'W2', 'H2']);
+  assert.deepEqual(plan.map((p) => p.effort), ['high', 'high', 'medium', 'medium', 'high', 'medium'], 'an item with no effort takes the router effort');
+  assert.equal(buildFanoutPlan([{ id: 'G', type: 'research', effort: 'low' }], LIVE).plan[0].effort, 'low', 'a stated effort is kept');
 });
 
 test('unknown type is refused, not silently inherited', () => {
@@ -72,7 +87,7 @@ test('unknown type is refused, not silently inherited', () => {
 test('lane not in the live roster is refused (never a hardcoded lane list)', () => {
   const { plan, errors } = buildFanoutPlan(
     [{ id: 'x', type: 'implementation', lane: 'codex-exec' }],
-    LIVE, // codex-exec deliberately absent — simulates it being unavailable on this machine
+    LIVE,
   );
   assert.deepEqual(plan, []);
   assert.match(errors[0], /not in the LIVE roster/);
@@ -139,4 +154,12 @@ test('mechanical never overrides a caller-named lane, and Haiku mechanical items
   const spawn = buildFanoutPlan([{ id: 'm', type: 'implementation', mechanical: true, spawnsChildren: true }], LIVE);
   assert.deepEqual(spawn.plan, []);
   assert.match(spawn.errors[0], /Haiku does NOT spawn/);
+});
+
+test('a caller-named implementation lane is recorded as an override of the routed lane', () => {
+  const named = buildFanoutPlan([{ id: 'hard', type: 'implementation', lane: 'opus' }], LIVE);
+  assert.deepEqual(named.errors, []);
+  assert.deepEqual([named.plan[0].lane, named.plan[0].routed_lane, named.plan[0].rule], ['opus', 'sonnet', 'W2']);
+  const plain = buildFanoutPlan([{ id: 'plain', type: 'implementation' }], LIVE);
+  assert.equal('routed_lane' in plain.plan[0], false);
 });

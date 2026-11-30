@@ -37,6 +37,8 @@ export interface GitRepoIdentity {
 export interface GitStatusOptions {
     lineDiffs?: boolean;
     repo?: GitRepoIdentity | null;
+    /** How long a cached status is served when HEAD and the index are unchanged. 0 turns the cache off. */
+    refreshMs?: number;
 }
 export declare function getGitStatus(cwd?: string, options?: GitStatusOptions): Promise<GitStatus | null>;
 interface ParsedStatus {

@@ -57,7 +57,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -o Acquire::Retries=3
 apt-get install -y --no-install-recommends ca-certificates curl git jq unzip rsync \
     nftables at 'ffmpeg=7:6.1.*' python3-venv \
-    bubblewrap socat nodejs npm python-is-python3
+    bubblewrap socat nodejs npm python-is-python3 zsh fish
 systemctl enable atd
 # ubuntu 24.04 refuses unprivileged user namespaces (AppArmor); the hosted
 # shard flips it with sudo, which `runner` lacks, so it is set at boot here.
@@ -109,11 +109,6 @@ cat > /usr/local/sbin/himmel-ci-run-job <<'EOF'
 # handed to the runner through its ACTIONS_RUNNER_INPUT_JITCONFIG environment
 # variable (the runner reads every ACTIONS_RUNNER_INPUT_<arg> as that arg), so
 # it never sits in a process listing the way an argv does.
-# ponytail: the runner only reads this from its environment, so the config stays
-# readable at /proc/PID/environ by the same uid (the job); it is single-use and
-# expires, so the exposure is the job's own runner; no same-uid-safe channel
-# exists.
-# ponytail: the runner is launched under the same uid as the job, upgrade path: launch it under a different uid.
 set -eu
 max="${1:?max seconds}"
 case "$max" in ''|*[!0-9]*|0*) echo "himmel-ci-run-job: bad max '$max'" >&2; exit 2 ;; esac

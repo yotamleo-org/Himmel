@@ -1,0 +1,168 @@
+# T3 provider instances for every launch profile
+
+`scripts/t3/provider-instances.sh` makes each himmel launch profile (the names
+`node scripts/lanes/plugin-profiles.mjs --list` prints) a T3 Code provider
+instance, so the profile can be picked in T3 without the settings GUI.
+
+## What it writes
+
+One `providerInstances.claudeAgent_<profile>` entry per profile:
+
+```json
+{ "driver": "claudeAgent", "displayName": "Claude (<profile>)", "enabled": true,
+  "config": { "launchArgs": "--settings <stable profile file> [--mcp-config <file> --strict-mcp-config]" } }
+```
+
+- The paths come from `scripts/lanes/profile-settings.sh`: content-addressed, so a
+  path stays valid after the registry changes. Re-run the script after a registry
+  change; it updates `launchArgs` of the `claudeAgent_<profile>` ids it owns.
+- A change to a Claude instance's launch settings that changes its tool set (a deny entry, plugins, an MCP config) costs each live thread on that instance one full prompt-cache rewrite at its first turn after its next idle release, about 300k to 450k tokens per thread (figures: the T3 restart prompt-cache audit in the state repo's `specs/audits/`).
+- `operator` resolves to no settings file, so its `claudeAgent_operator` instance gets a
+  settings file holding only the resolver's default for a profile that sets nothing: the
+  Artifact tool denied. The built-in default instance, `providerInstances.claudeAgent`
+  (created when absent, its other `config` kept), gets the same file, so a T3 thread on
+  either writes local HTML like a terminal session. A `launchArgs` the user set on
+  `claudeAgent` is left alone with a warning (only a `--settings .../<12 hex>/artifact-deny.json`
+  of the shape the script writes is refreshed), and that entry never counts as covering a profile. A profile
+  with `artifact: true` (`user`, the design family) keeps the tool through its own file.
+- A profile already reachable through another instance (same `<profile>.json` in
+  its `--settings`, e.g. the hand-made `claudeAgent_claude_chief`) gets no new id.
+  Existing instances are never removed, and none is edited except a
+  `claudeAgent_<profile>` whose stable path moved (its `launchArgs` is refreshed) and the
+  default `claudeAgent` (its `launchArgs` only when empty or a deny file the script wrote).
+- A resolved path containing whitespace is refused (rc 2): `launchArgs` would split it.
+  If the settings file changes while the profiles resolve, `--apply` writes nothing (rc 2).
+- A final settings document in which any `env` / `environment` entry is named
+  `*_OK` or `*BYPASS*` is refused (rc 3), nothing written. T3 keeps an instance's
+  `environment` list on the instance itself, beside `config` (checked in T3 0.1.10's
+  schema); the scan reads that and the `config` copies. An instance whose `launchArgs`
+  carry `--dangerously-skip-permissions` or `bypassPermissions` is refused the same way.
+  Separately, `scripts/hooks/guard-t3-thread-tools.sh` refuses agents any Claude instance
+  whose `launchArgs` are neither empty nor exactly this script's resolved-profile line (see
+  `docs/internals/enforcement.md`, "Own settings").
+- A malformed settings file is refused (rc 2) and left untouched.
+
+## Antigravity profile instances
+
+One `providerInstances.antigravity_<profile>` entry per profile that
+`scripts/t3/antigravity-profiles.sh --list` names (see `docs/internals/t3-antigravity-profiles.md`),
+only when that profile's home is ready:
+
+```json
+{ "driver": "antigravity", "displayName": "Antigravity (<profile>)", "enabled": true }
+```
+
+The script never reads the Antigravity registry; it calls `--list`, then runs
+`T3CODE_HOME=<X> antigravity-profiles.sh --check --profile <p>` for each name. `<X>` is the T3 home the
+settings file belongs to: a `--settings-file` of the form `<X>/userdata/<file>` (made absolute first),
+not the ambient `T3CODE_HOME`. Any other shape warns, and no Antigravity entry is added or checked;
+the Claude entries go ahead.
+
+| check outcome | entry absent | entry present |
+|---|---|---|
+| rc 0 and stdout `OK antigravity_<p>` | add the entry above | kept as is |
+| rc 1 and stdout `NOT OK antigravity_<p>...` | no entry; says `skipped, home not ready (run: bash scripts/t3/antigravity-profiles.sh --apply --profile <p>)` (only when `agy` is on PATH or `<X>/userdata/providers/antigravity` exists, else `not provisioned`) | kept as is; says `home is stale, run --apply` |
+| anything else (rc 2, 3, 96, 126, 127, a signal, rc 1 without the `NOT OK` line, an `OK` line naming another id), or `--list` fails | nothing written, the check's output shown, rc 2 | same |
+
+- **Blast radius, intended:** an Antigravity fault also holds back that run's `claudeAgent_*` sync (rc 2,
+  nothing written), and `himmel-update` shows `failed`. A run makes one consistent write or none; a Claude
+  profile change waits until the operator fixes the Antigravity cause the report names.
+- An existing `antigravity_<p>` and the bare `antigravity` instance are never edited or removed.
+- No `_relay` copy is made of any `antigravity_*` id, even one whose profile left the registry (the relay
+  rule below): its `<id>_relay` home would be one no check ever passed. Each is skipped with a warning.
+- Seam: `T3_PI_AGY_PROFILES` replaces the `antigravity-profiles.sh` path (tests).
+- The test seams are registered in scripts/chokepoints.json: `T3_PI_RESOLVER`, `T3_PI_PROFILES`,
+  `T3_PI_EMPTY_OK`, `T3_PI_AGY_PROFILES`, `HIMMEL_PROFILE_SETTINGS_DIR`, and the unregistered children's
+  `HIMMEL_PROFILE_REPO` (`profile-settings.sh`), `PLUGIN_PROFILES_REGISTRY` and `PLUGIN_PROFILES_ADAPTERS`
+  (`plugin-profiles.mjs`). The script sources `scripts/lib/chokepoint-seam-guard.sh` first: on the anchor
+  checkout, in a session with a Claude ancestor, one that differs from the session's launch environment
+  exits 96. `T3CODE_HOME` (set here per call for `antigravity-profiles.sh`) and the operator opt-in
+  `T3_PI_BUILTIN_RELAY` are not registered; the threat model and the accepted ceiling are in
+  `docs/internals/t3-antigravity-profiles.md` ("The seams are fenced").
+- Run `antigravity-profiles.sh --apply` first: T3 starts an instance the moment it is in its settings, and
+  a home that `--check` has not passed has no himmel hooks. The operator runs it, on the live home.
+
+## Relay copies (`.t3.relay_instances`)
+
+A relay-marked instance is the one-click switch for a thread to reach the chief.
+The operator lists base instance ids in `~/.himmel/config.json`,
+beside `.t3.instance_allowlist`:
+
+```json
+{ "t3": { "relay_instances": ["claudeAgent_worker-impl", "antigravity"] } }
+```
+
+- For each listed id the script adds `<id>_relay`: the base entry as regenerated in the
+  same run (same driver and `config`), `enabled: true`, named `<base displayName> + chief relay`.
+  A hand-edited copy is regenerated from its base; picking the copy in T3 is the click.
+- A `*_relay` key never marks a profile covered, so the base still refreshes.
+- An `antigravity_*` id gets no `_relay` copy (see "Antigravity profile instances"); the bare
+  `antigravity` id still does.
+- Off by default: an absent field, `[]` or no config file generates nothing. The file is
+  read only from `$HOME/.himmel/config.json`; no env variable moves it.
+- An id that names no instance warns and is skipped (rc 0). The bypass-flag refusal
+  (rc 3) covers the copies. The printed allowlist block lists the `_relay` ids; adding
+  them to `.t3.instance_allowlist` is the operator's.
+- `codex` is a built-in with no entry. A driver-only `codex_relay` is written only with
+  `T3_PI_BUILTIN_RELAY=1`; the default is off, with a warning, until a read-only
+  check shows T3 lists such an entry.
+
+## Limits readout: exemption
+
+T3 shows "Could not read limits." for every `claudeAgent_<profile>` instance. The
+exemption: the writer sets `config.usageLimits: false` on each of these instances and
+keeps the feature. It takes effect only once T3 Code reads that key (below); until then
+the readout stays as it is.
+
+- **Cause (read from the T3 source; the probe was not re-run):** T3 reads a Claude
+  instance's limits with one `claude` process per instance (`ClaudeProvider.ts`,
+  `probeClaudeCapabilities`), and gives the usage call 4 s (`DEFAULT_TIMEOUT_MS`).
+  A failure or timeout is reported as "Could not read limits." The probe never reads an
+  instance's `launchArgs`, so the profile settings are not the cause. The probe does read
+  an instance's `homePath` (as `CLAUDE_CONFIG_DIR`) and `binaryPath`, and these instances
+  set neither, so all of them probe the same default Claude account at once. The likely
+  cause is that load against the 4 s limit; it is unconfirmed.
+- **Switch:** T3 has no `config` key that turns the probe off today (`enabled: false`
+  turns the whole provider off). The change is drafted, to be offered upstream by the
+  chief: an instance `config.usageLimits: false` that leaves the readout out. The writer
+  already sets that key on every `claudeAgent_<profile>` instance (new, or one that
+  already covers a profile) that carries none; an explicit value is kept, a relay
+  copy inherits its base's, and the built-in `claudeAgent` instance gets none. A T3
+  Code that does not read the key ignores it, so the readout is not off until the
+  upstream switch ships and the station's T3 includes it.
+- **Turning it back on:** the feature code is not touched. Once T3 reads the key, set
+  `config.usageLimits` to `true` on an instance to restore its readout; the writer keeps
+  an explicit value on later runs.
+- A change to the station's live T3 settings reaches the station only through
+  `himmel-update` after a merge, never hot.
+
+## Dry run, then apply
+
+```bash
+bash scripts/t3/provider-instances.sh --settings-file ~/.t3/userdata/settings.json
+bash scripts/t3/provider-instances.sh --apply --settings-file ~/.t3/userdata/settings.json
+```
+
+The default `--dry-run` prints a diff and the ids to add to
+`.t3.instance_allowlist` in `~/.himmel/config.json` (the script never writes that
+file; `guard-t3-thread-tools.sh` no longer reads that key: it refuses bypass instances, ids off the optional
+`.t3.instance_narrow`, and every id when its config,
+T3's settings or the harness registry cannot be read; see `docs/internals/enforcement.md`).
+`--apply` first copies the file to `<file>.bak.<UTC stamp>`, then replaces it
+atomically. The live T3 settings file is fenced by `block-edit-live-settings`, so
+an agent applies it only through the update step:
+
+```bash
+bash scripts/himmel-update.sh --only t3_providers
+```
+
+That step runs `--apply` on `${T3CODE_HOME:-$HOME/.t3}/userdata/settings.json`, is
+idempotent, and also runs at the end of every full `himmel-update.sh`.
+
+## Test
+
+`bash scripts/t3/test-provider-instances.sh` (fixture copies only).
+
+The chief-thread scripts (`t3-send.sh`, `keepalive.sh`, `chief-threads-check.sh`) are
+described in `docs/handover/running-a-chief.md`, "Chief threads in T3 Code"; their tests
+are `scripts/t3/test-t3-send.sh`, `test-keepalive.sh` and `test-chief-threads-check.sh`.

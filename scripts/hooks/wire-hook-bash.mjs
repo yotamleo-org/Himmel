@@ -97,6 +97,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   // Denies an in-process subagent any Bash command naming both release and
   // operator, so a subagent never writes an operator-chain row; fails closed.
   'block-subagent-release-operator.sh',
+  'block-station-load-test.sh',
   // re-checks /pr-check step 0's three bare-literal conditions
   // (himmel lane, worktree root, no scripts/cr/ or lib.sh diff) when the
   // allow-listed `bash scripts/cr/pr-check-context.sh` is typed; no-op on any
@@ -122,9 +123,11 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   // chain it appears in.
   'block-edit-live-settings.sh',
   // PreToolUse `Read|Grep`.
+  'block-unexpanded-file-path.sh',
   'block-read-secrets.sh',
   'read-clamp.sh',
   // PreToolUse `Edit|Write|MultiEdit|NotebookEdit` chain.
+  'block-unexpanded-file-path.sh',
   'guard-judge-write-scope.sh',
   'block-edit-on-main.sh',
   // Denies writes to a LIVE settings.json/settings.local.json
@@ -144,6 +147,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   'guard-relay-writes.sh',
   // The file-tool twin of the Bash entry above (bus store guard).
   'guard-bus-store.sh',
+  'guard-decision-number.sh',
   // The single-writer barrier's write hook. LAST in this chain, because it
   // publishes a row: the chain's first deny short-circuits, so an earlier deny
   // leaves no row.
@@ -165,6 +169,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   // `ESCALATION: <reason>` line — the Opus judge default, made
   // structural. Sits beside the Agent-matcher observability hook, un-chained.
   'guard-agent-model.sh',
+  'record-subagent-state.sh',
   // PreToolUse `WebFetch` — its own matcher: denies WebFetch on a
   // login-walled host (x.com / instagram.com, scripts/web/walled-hosts.conf)
   // and names `bash scripts/web/fetch-url.sh '<url>'`. Fails open.
@@ -172,6 +177,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   // PreToolUse `mcp__t3-code__unwatch_pull_request` — its own matcher: denies
   // the unwatch while the PR is OPEN; fails open when the PR cannot be read.
   'block-t3code-unwatch-open-pr.sh',
+  'guard-t3-thread-tools.sh',
   // PreToolUse, one entry each.
   'block-backend-tier.sh',
   'mcp-policy.sh',
@@ -190,6 +196,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   // side-effecting, and chaining would make the push trigger reachable only
   // when the PR-create trigger does not deny first.
   'auto-arm-on-subagent-cap.sh',
+  'record-subagent-state.sh',
   'trigger-cr-on-pr-create.sh',
   'trigger-cr-on-push.sh',
   // PostToolUse `Bash` — third sibling: reports, promptly, when
@@ -244,6 +251,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   // Its own group, not the --chain above, because it fires only on
   // "compact", not on every SessionStart source.
   'chief-compact-reinject.sh',
+  'record-subagent-state.sh',
   // PostToolUseFailure `*`: the failure-side twin of the PostToolUse token
   // detector (it sat there hand-wired before this event was owned). The
   // trust ledger's own postfail entry ahead of it stays foreign.
@@ -251,6 +259,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   // PostToolUseFailure `Read`, a group of its own: drops read-clamp.sh's pending
   // record for a failed Read and names a smaller native Read on an oversize error.
   'read-clamp-failure.sh',
+  'record-subagent-state.sh',
   // PermissionRequest, one group after the trust ledger's own (its permreq entry is foreign).
   // gate-shapes allows an exact gate shape in a worker worktree; the AFK hook denies a
   // Bash prompt with the afk-run line only while the root helper reports the run kind on, and leaves
@@ -301,6 +310,9 @@ function hookEntries(settings) {
         const c = classifyCommand(hook && hook.command);
         if (c.kind === 'impostor') {
           fail(`${entryPath} invokes unrecognised hook script: ${c.script}`);
+        }
+        if (c.kind === 'malformed-ceiling') {
+          fail(`${entryPath} carries --entry-timeout-s outside its one form: --chain --entry-timeout-s=<61..600> right before the members`);
         }
         if (c.kind === 'owned') {
           entries.push({ path: entryPath, hook, classified: c });
@@ -394,14 +406,14 @@ function wrapWithFallback(argsSuffix) {
   return `if [ -f "${RUN_NODE}" ]; then command -p sh "${RUN_NODE}" "${target}"${argsSuffix}; else node "${target}"${argsSuffix}; fi`;
 }
 
-// The suffix after a recognised launcher prefix: either one script, or a
-// `--chain` (optionally `--lifecycle`) member list. Returns the
-// owned scripts, or null if the suffix matches neither shape.
 function launcherSuffixScripts(rest) {
   let m = rest.match(/^"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)"$/);
-  if (m) return [m[1]];
-  m = rest.match(/^--chain (?:--lifecycle )?((?:"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh" )*"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh")$/);
-  if (m) return [...m[1].matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)].map((x) => x[1]);
+  if (m) return { scripts: [m[1]], declaredS: null };
+  m = rest.match(/^--chain (?:--lifecycle |--entry-timeout-s=([1-9][0-9]*) )?((?:"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh" )*"\$CLAUDE_PROJECT_DIR\/scripts\/hooks\/[A-Za-z0-9._-]+\.sh")$/);
+  if (m) {
+    const scripts = [...m[2].matchAll(/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)/g)].map((x) => x[1]);
+    return { scripts, declaredS: m[1] === undefined ? null : Number(m[1]) };
+  }
   return null;
 }
 
@@ -439,7 +451,7 @@ const LEGACY_WIRED_RE = new RegExp(
   + 'else node "\\$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash\\.js"\\1; fi$'
 );
 
-function classifyCommand(command) {
+export function classifyCommand(command) {
   if (typeof command !== 'string') return { kind: 'foreign' };
 
   let match = command.match(/^bash \$CLAUDE_PROJECT_DIR\/scripts\/hooks\/([A-Za-z0-9._-]+\.sh)$/);
@@ -468,11 +480,13 @@ function classifyCommand(command) {
     argsSuffix = ` ${command.slice(LEGACY_LAUNCHER.length + 1)}`;
   }
   if (argsSuffix !== null) {
-    const scripts = launcherSuffixScripts(argsSuffix.slice(1));
-    if (scripts) {
+    const parsed = launcherSuffixScripts(argsSuffix.slice(1));
+    if (parsed) {
+      const { scripts, declaredS } = parsed;
       const unknown = scripts.find((s) => !KNOWN_HOOK_SCRIPTS.has(s));
-      return unknown ? { kind: 'impostor', script: unknown } : { kind: 'owned', scripts, wired };
+      return unknown ? { kind: 'impostor', script: unknown } : { kind: 'owned', scripts, wired, declaredS };
     }
+    if (argsSuffix.includes('--entry-timeout')) return { kind: 'malformed-ceiling' };
   }
 
   return { kind: 'foreign' };
@@ -708,9 +722,20 @@ export function assertOnlyHookCommandsChanged(before, after, insertedScripts = [
   }
 }
 
+function assertDeclaredCeilings(entries) {
+  for (const { path: where, hook, classified } of entries) {
+    const declared = classified.declaredS;
+    if (!declared) continue;
+    if (declared < 61 || declared > 600 || hook.timeout !== declared) {
+      fail(`${where}: --entry-timeout-s=${declared} must equal its timeout ${hook.timeout}, from 61 to 600`);
+    }
+  }
+}
+
 export function rewriteSettingsText(text) {
   const originalBefore = parseJson(text, 'settings input');
   const originalEntries = hookEntries(originalBefore);
+  assertDeclaredCeilings(originalEntries);
 
   // The owned scripts, in the document order they appear, must reconcile
   // EXACTLY to this tool's inventory: every FOUND entry plus every MISSING

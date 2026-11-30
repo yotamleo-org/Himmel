@@ -26,7 +26,7 @@ can still draw on extra usage if your plan has it turned on.
 
 - **Before it launches.** Every scheduled or armed run, and every worker the
   chief starts, first runs `scripts/lib/usage-preflight.sh`. It refuses to start
-  when either window is at or over the ceiling (`CADENCE_USAGE_MAX_PCT`, 85 % by
+  when either window is at or over the ceiling (`CADENCE_USAGE_MAX_PCT`, 100 % by
   default). Armed runs and workers the chief starts are also refused when
   `HIMMEL_FLEET_CAP` sessions are already running; other scheduled runs check
   only usage. When it cannot read fresh figures it lets the run go ahead and
@@ -47,8 +47,10 @@ worker launch is, so compare that count with the cap yourself.
 
 ## For maintainers
 
-The full policy: which optimizer owns which token boundary, its invariants,
-decision records and measured deltas.
+Everything below is himmel's internal policy for its own development: which
+optimizer owns which token boundary, its invariants, decision records and
+measured deltas. You do not need it to use himmel. Here the **operator** is
+the person who runs the himmel checkout and reads its `/morning-report`.
 
 > Operative reference (load-on-trigger instead of a CLAUDE.md rule, by
 > layer selection). Single source of truth for **who owns which token
@@ -73,13 +75,13 @@ same one (then pick the stronger and disable the loser).
 | Whole task (routing) | **lane selection** ([`lane-calibration.md`](internals/lane-calibration.md)); this doc only states the policy: trivial→cheap is the biggest lever | seam: this doc = policy + measurement bar; lane selection = mechanism (lane table, model defaults, fallback chains) |
 | Downgraded bulk output (validation) | **the sampling rule** (below) | every downgraded task class names its validation sampling rule: rate, judge, escalation trigger (sampled failure ⇒ batch escalates to the frontier lane). Proposed as an acceptance criterion on the bulk-downgrade routing work; cheap routing that silently degrades outcome-per-session is the named failure |
 
-### Prompt-cache responder path (owner: operator)
+### Prompt-cache responder path (owner: chief)
 
-Once the cache-monitor follow-up establishes a himmel-measured baseline: investigate when
-read-ratio trends **materially below that baseline sustained over ≥3 days**
-(single-day dips after idle/fresh sessions are known false positives).
-Responder action = file a context-hygiene investigation ticket
-(context-bloat shaped). Until then this boundary is explicitly unmonitored.
+`scripts/eval/cache-health-cadence.sh` watches this boundary against its 7-day
+baseline. Investigate when read-ratio trends **materially below that baseline
+sustained over ≥3 days** (single-day dips after idle/fresh sessions are known
+false positives). Responder action = file a context-hygiene investigation ticket
+(context-bloat shaped).
 
 ### Downgrade-safety
 
@@ -162,7 +164,8 @@ After-figures are for a **canonical install** (a primary checkout, whose
 absolute runbook path is 74 B on the reference machine), computed as
 `fixed content + 74`, where *fixed content* is the emitted bytes minus the
 emitted path. That path is the only variable term. It is absolute because the
-hook is wired at user scope and reads the himmel clone's `.env`, so a session
+hook is wired at user scope and reads `~/.himmel/himmel.conf`, then the himmel
+clone's `.env`, so a session
 started in another repo can be initiative-active and a repo-relative path would
 not resolve there; a worktree under `.claude/worktrees/<branch-slug>/` then pays
 ~62 B more for byte-identical pointer content, which is a property of where the
@@ -303,7 +306,10 @@ section teaches the bare `graphify` command, which failed 35 of 58 times from a
 worktree; the verbatim claim stays true because the section is not
 edited. The fix is the Retrieval routing rule above it, which names
 `bash scripts/graphify/worker-graph.sh`, and `scripts/ci/check-taught-search-forms.sh`
-keeps every other taught file on a working form. The budget gate
+keeps every other taught file on a working form. Likewise
+`scripts/ci/check-no-absent-search-tools.sh` fails when an agent `tools:` line
+or a hook refusal names the Grep or Glob tool, which sessions here do not load.
+The budget gate
 (`scripts/ci/check-claude-md-budget.sh`) counts ONLY himmel's bytes (it
 excludes the section using the installer's own boundary rule) and asserts
 exactly one section (zero = anchor deleted, hint to reinstall; duplicates never

@@ -149,10 +149,6 @@ async function reclaim(root, name, peer, proc) {
   });
 }
 
-// ponytail: trusts the self-declared predecessor chain without adopt's hop
-// checks. Ceiling: no more than an unauthenticated `register --chief` grants
-// already, and the holder must be gone, re-checked under the lock in reclaim.
-// Upgrade path: require each hop to be stamped (`succeed`) as adopt does.
 async function succeeds(root, next, old) {
   if (!next || !old) return false;
   try { await chainTo(root, next, old); return true; } catch { return false; }
@@ -256,6 +252,18 @@ export async function succeed(root, name, next) {
     if (peer.successor) throw new Error(`${name} already stamped ${peer.successor}`);
     return { ...peer, successor: next };
   });
+}
+
+export async function deliveryTarget(root, peers, from, to, { proc = '/proc' } = {}) {
+  if (canonRole(peers[from]?.role) === 'chief' || canonRole(peers[to]?.role) !== 'chief') return to;
+  let target = to;
+  const seen = new Set([to]);
+  for (let at = peers[to].successor; at && !seen.has(at) && seen.size <= MAX_HOPS; at = peers[at]?.successor) {
+    seen.add(at);
+    if (canonRole(peers[at]?.role) !== 'chief') break;
+    if (await status(root, at, { proc }) === 'live') target = at;
+  }
+  return target;
 }
 
 // Console succession (spec §8.6): `name` follows `next` only if its old console

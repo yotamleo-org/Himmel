@@ -5,7 +5,10 @@ the operator approves it with a TOTP code. Slice 1a
 adds a second kind, `run`, which freezes one argv, shows it to the operator and
 runs exactly that once. Slice 1b adds root's notice bot and a nonce bound to each request
 and turns the run kind on. The helper is Linux-only: safe file
-validation needs `O_PATH`, `/proc/self/fd` and `fstatfs`.
+validation needs `O_PATH`, `/proc/self/fd` and `fstatfs`. On macOS only the sudo `request` kind installs and
+runs (`install.sh` names the group `wheel`, a Homebrew or system python in the helper's shebang, and checks that
+`/etc/sudoers` includes the drop-in directory); `run-request`, `grant-request`, `op-request` and `grant-spend`
+answer `result=unsupported-platform`.
 
 Files: `afk_sudo.py` (the helper, installed as `/usr/local/libexec/himmel/afk-sudo`),
 `approval_broker.py` (the pending slot, TOTP, ledger), `never_remote.py` (the floor),
@@ -86,11 +89,17 @@ The bridge bot sends only the id and the Approve / Deny buttons: `afk-sudo-reque
 messages sit in a different Telegram chat from the bridge chat where the chief's messages
 and the Approve prompts are, even though both use `operator_id` as the chat id. An ask
 whose only message comes from the notice bot cannot be approved from the chief's chat. `afk-sudo-request --card ID --operator OP --session S` sends that bridge card
-for a request root has already filed: `AFK grant <id>: read the notice-bot message, then
-approve · session <S> · chief <HIMMEL_CONSOLE_NAME or none>` with the buttons. It exits 0
-once the card is sent, 5 when there is no bridge token or the send fails, and 2 for an id
-that is not 8 base32 characters. The sudo kind's card carries the same session and chief
-words. An Approve tap asks for the nonce and the
+for a request root has already filed, with the buttons. The grant card is up to four lines:
+`AFK grant <id>: approve <id> <nonce> <code> → run once · deny <id> <nonce> → refuse`, then
+`The agent says: <description>` (the Bash call's own description, one line, cut at a word
+boundary at 80 characters), then `Command (unverified): $ <first command line>` (cut at a
+word boundary at 100), then `session <S> · chief <HIMMEL_CONSOLE_NAME or none> · nonce:
+notice-bot chat`. `--desc` and `--cmd` carry the two agent-supplied lines; without them
+the card has line 1 and the session line only. The bridge bot is same-uid, so both lines
+are the agent's words, marked so; root's notice holds the verified command and the nonce.
+It exits 0 once the card is sent, 5 when there is no bridge token or the send fails, and 2
+for an id that is not 8 base32 characters. The sudo kind's card keeps `read the
+notice-bot message, then approve` with the same session and chief words. An Approve tap asks for the nonce and the
 code; a typed or replied `NONCE CODE` pair is held like a bare code, never forwarded to a
 session (a session can call the helper's `approve` itself).
 
@@ -251,15 +260,40 @@ same walk as the binding above), is refused as `rule=oversize`:
 |---|---|
 | `disk-wipe` | mkfs/wipefs/blkdiscard/partitioners, block devices, `rm` of `/`, a top-level directory or home (or a `/*` glob of one), btrfs subvolume delete of `/` |
 | `secret-read` | `/etc/shadow`, ssh and gpg keys, the Claude credentials and channel `.env`, `.env`, `totp.seed`, secret-tool/gh token/himmel-secrets reads |
-| `main-history` | a force push or delete naming main/master (`--force*`, `--delete`, a `+` or `:` refspec, or a short-flag cluster carrying `f` or `d`: `-f`, `-d`, `-fu`, `-df`), deleting `refs/heads/main`, `gh repo delete` |
+| `main-history` | a force push or delete naming main/master (`--force*`, `--delete`, a `+` or `:` refspec, or a short-flag cluster carrying `f` or `d`: `-f`, `-d`, `-fu`, `-df`), deleting `refs/heads/main`, `gh repo delete`; each in one command that runs `git` or `gh` (below) |
 | `approval-system` | `/etc/himmel`, the libexec dir, state and ledger dirs, sudoers, visudo, this installer |
 | `guards-off` | settings files and `scripts/hooks` outside a worktree, `hooks.json`, `--dangerously-skip-permissions`, `HIMMEL_*_OK=1` and `*_BYPASS*=1`, stopping the telegram bridge |
+
+`main-history` judges one command at a time, not the whole word set: the argv is one
+command, and each line of a file copy or the stdin is one, read both as written and with
+each backslash and newline dropped (a heuristic for the shell, which keeps them in a comment
+or single quotes). The command must also hold a word naming `git` (or `gh` for the two
+delete forms), with quotes and backslashes dropped and cut at punctuation (`g'i't`,
+`/usr/bin/git`, `$(git`, `os.system("git`), or, in shell text (a file line, or an argv
+element of several words), a `$` or backtick word, which may name any program. A line that
+expands a `$` word also holds the argv words and every line of the file that binds a value
+(a `key=value` word, whose quoted or array value spans words, or a `for`, `select`, `set`
+or `read` line), so `git push "$@"` and `B=main` then `git push -f origin "$B"` still
+match. The argv command also holds the force, main and main-ref words of every file copy
+and the stdin (never their program or push words), so `xargs git push --force origin` with
+`main` on stdin still matches. A read-only lint whose arguments or brief lines name push, a
+force word and main apart is not refused, nor is a lone `$x` argument, which no shell expands. The cost: a git
+wrapper, alias or shell function under another name; a value bound away from the push line
+by any other means (a variable in a non-shell file such as Python, `printf -v`, `mapfile`, a
+binding after `;`, `then` or `{`, a binding in another file copy, a value a loop reads from a
+file or a pipe); a program in argv whose push or delete verb comes from stdin or a file copy
+(`xargs git` with `push --force origin main` on stdin, `xargs -I{} git {} --force origin main`
+with `push` on stdin, `xargs gh repo` with `delete o/r` on stdin, `xargs gh api -X` with
+`DELETE repos/o/r/git/refs/heads/main` on stdin; the whole-request word set before this
+change refused each of these); or a push whose words a
+quote, heredoc or open bracket carries across lines. Each misses the floor and reaches the
+operator's phone ask instead.
 
 Config `never_remote_extra` only adds fnmatch patterns. A match answers
 `result=never-remote rule=<name>` (exit 5), is ledgered, and gives the operator no
 notice. It runs at request time and again at exec time.
 
-It is word-set membership, not a semantic policy (`ponytail:` in the module): blind to
+It is word-set membership, not a semantic policy: blind to
 computed paths, text a command fetches or assembles, a word split across quotes, and files
 over 64 KiB. Co-occurrence over-blocks (an unrelated `main` beside `git push -f`, `rm` of a
 top-level glob such as `/tmp/*`); that cost is accepted.
@@ -318,33 +352,68 @@ approval, and the worker's retry passes the classifier for that one call.
 
 1. The classifier refuses a Bash call. `scripts/hooks/approval-grant-request.sh`
    (`PermissionDenied`, matcher `Bash`) pipes the command's exact bytes to
-   `sudo -n afk-sudo grant-request --session S --cwd D --why <reason>`. It prints nothing
+   `sudo -n afk-sudo grant-request --session S --cwd D --why <reason> --desc <description>`,
+   where the description is the Bash call's own `description` field, first line only, at
+   most 200 characters, with every control (Cc), format and bidi (Cf) character and U+2028
+   and U+2029 dropped, so no line separator can draw a forged line on the card (empty when
+   the call has none, or when `perl` is missing). An empty reply from the helper, as an
+   older helper that does not know `--desc` gives, makes the hook ask once more without
+   `--desc`, so a grant never fails closed on version skew. It prints nothing
    and exits 0 on every path. It files only a reason with a bracketed classifier category
    (`[Unauthorized Persistence]`): a no-verdict denial, "Classifier unavailable" or a
    credential, secret, token or exfiltration category files nothing.
-   The hook then tells the operator's bridge chat, the chat the chief's messages and
-   Approve prompts are in (chat id = the helper's `operator_id`), through
-   `scripts/lib/afk-sudo-request`, every send detached so nothing delays the hook:
-   - `result=pending`: the card (`--card`: id, session, chief, Approve / Deny), and one
-     detached waiter (`--watch`) that polls `afk-sudo status <id>` and posts
-     `grant <id> from session <S> (chief <C>) expired, nothing ran` if the request
-     expires. The waiter gives up at the expiry plus 130 s.
+   The hook then sends one line or card per result, every send detached so nothing
+   delays the hook. The card goes to the operator's bridge chat, the chat the chief's
+   messages and Approve prompts are in (chat id = the helper's `operator_id`); the other
+   lines go through the bridge outbox, whose class table routes each kind (a refusal, an
+   approval or a denial to the monitoring chat, an expiry to the operator's chat). The chief `<C>` is the current
+   one: `HIMMEL_CONSOLE_NAME` names the launching chief, and each
+   `consoles/<chief>.md.handover` marker chief.sh writes at a succession is followed while
+   the successor's inbox exists. A name that is not a plain session name (a `/`, `..` or
+   any character outside `[A-Za-z0-9._-]`) is no chief and is never followed.
+   - `result=pending`: the card (`afk-sudo-request --card`: id, session, chief, Approve /
+     Deny); one line appended to the chief's bridge inbox, which wakes its waiter:
+     "[afk-grant-request] AFK grant <id> asked on the phone: session <S> had <head>
+     refused by the classifier as [<category>]; approve or deny it there before
+     <HH:MM>, or it expires and nothing runs"; and one detached waiter (`--watch`) that
+     polls `afk-sudo status <id>` until the request ends and posts one outcome line,
+     `grant <id> for <head> [<category>] from session <S> (chief <C>) <outcome>`, both
+     through the bridge outbox and into the current chief's bridge inbox:
+     `approved: that session's next identical call runs once` (kind
+     `afk-grant-approved`), `denied, nothing ran` or `approved but refused by the
+     helper (<result>), nothing ran` (kind `afk-grant-denied`), `expired, nothing ran`
+     (kind `afk-grant-expired`). The waiter gives up at the expiry plus 130 s.
    - any other result (busy, rate-limited, `notice-failed`, `no-notice-bot`, a floor
-     refusal): one line, `AFK grant from session <S> (chief <C>) refused: <result>,
-     nothing ran`.
+     refusal): one line through the bridge outbox as kind `afk-grant-refused`, also
+     appended to the chief's bridge inbox: "AFK grant refused, no ask was sent and
+     nothing ran: session <S> (chief <C>) had <head> refused by the classifier as
+     [<category>]; <why>", the head in backticks. `<head>` is the program's basename
+     (plus the next word's for a runner such as bash or npx, unless that word is a flag
+     or carries a quote), never an argument. A never-remote result says its rule and
+     that the call can never be approved from the phone, so the worker must take another
+     route.
    - no chief: with `HIMMEL_CONSOLE_NAME` unset, a session whose own console inbox
      `~/.claude/handover/bridge/consoles/<its -n name>.md` exists is a chief and routes
-     its own ask. Any other session files nothing; it gets one line naming it and the
-     denied tool only when `afk-sudo mode` reports `enabled=true` and
-     `grant_enabled=true`.
+     its own ask. Any other session files nothing; it gets one `afk-grant-refused` line
+     saying no ask was sent, naming it, the command head and the category, only when
+     `afk-sudo mode` reports `enabled=true` and `grant_enabled=true`.
    - grants off (`grant-disabled`, `disabled`, or a `mode` that does not report both
      flags true): it sends nothing in any branch; `afk-denied-to-request.sh` owns that
      refusal.
 2. Root refuses a secret read or another never-remote shape before any notice is sent.
    Otherwise it binds every file the command names (sha256 and dev/inode, as in the run
-   kind), freezes the record and sends the operator the full command, the cwd, the bound
-   files and the classifier's reason, labelled as a claim. The notice is built from root's
-   record, never from the classifier-denial log.
+   kind), freezes the record and sends the operator a notice built from root's record,
+   never from the classifier-denial log. Its head is five lines (six when the command has
+   more than one line), at most 400 characters:
+   `approve <id> <nonce> <code> → run once · deny <id> <nonce> → refuse`; `The agent says:
+   <description>` (the agent's claim, cut at a word boundary at 75); `The classifier says:
+   <classifier category> — <reason>` (cut at 56); `Command (unverified): $ <first
+   line>` (cut at a word boundary at 85, then `…(+n lines)` on its own line); `Chief: no view`
+   (the permission hook files the ask, so no chief has a view). A cut ask adds
+   `TRUNCATED, full request attached` under the head, never above it. Below the head: the
+   session, ticket and expiry, the cwd, the full command (up to ten lines, each cut at a
+   word boundary at 300) and each bound file's path and sha256. A file's text is never on
+   the notice; the attached request holds it.
 3. The operator replies `NONCE CODE`. Root writes the grant
    `/var/lib/himmel/afk-sudo/grants/<id>.json` (root, 0600), with an expiry of now plus
    `grant.ttl_s`, and an empty marker `/var/lib/himmel/afk-grants/<sha256>.<id>` (root,
@@ -362,7 +431,7 @@ answers `unsafe-perms`. The guards in the chain still run: a deny from any of th
 over the allow, and an ask from any of them still asks. `guard-identical-denied-retry.sh`
 does not refuse a repeat while a marker exists for those bytes.
 
-Residuals (ponytail: the grant binds the bytes and the files the command names, not what
+Residuals (the grant binds the bytes and the files the command names, not what
 it loads at run time, such as a package an `npx` call downloads; the upgrade path is the
 run kind's frozen argv for anything that needs more):
 
@@ -472,13 +541,9 @@ OPS-2 adds three more, each `<op>.sh` plus `<op>.json`:
 | `autologin` (`autologin.sh`; `action=enable\|disable`, `session` with enable) | root | Turns the display manager's automatic login for the operator user on or off; enable names an installed desktop session (LightDM's own default is a distro session that may be missing). It follows `/etc/systemd/system/display-manager.service` to SDDM (`/etc/sddm.conf.d/himmel-autologin.conf`), LightDM (`/etc/lightdm/lightdm.conf.d/50-himmel-autologin.conf`) or GDM (the two `[daemon]` keys in `custom.conf`); any other display manager, or none, is refused. Its detail ends `keyring=present-locked-at-autologin` (an automatic login never types the login password, so an existing login keyring stays locked) or `keyring=none`. |
 | `reboot-recover` (`action=arm\|disarm`, `doc`, `repo`) | root | `arm` writes the root-owned marker `/var/lib/himmel/reboot-recover.json` and the user unit `/etc/systemd/user/himmel-recover.service` (enabled through `default.target.wants`, `ConditionPathExists` on the marker). At the next login `scripts/station-ops/recover.sh` runs as the operator, once per arming: it checks the services, verifies the bridge, re-arms the chief from `doc` with `arm-resume.sh --handover` and sends a status through the bridge bot. With no marker it does nothing. |
 | `chief-restart` (`chief-restart.sh`; `chief`, `doc`, `repo`) | operator user | Stops the operator's running session named `chief` (SIGTERM, SIGKILL after 15 s) and re-arms it from `doc`; its stale queue lock passes to the re-armed session. A chief cannot restart itself. |
-| `size-approval` (`size-approval.sh`; `key`, `label`, `files` of 1 to 3 digits, `scope` of 32 hex, `reason` one word of `A-Za-z0-9,.:_-`, all required) | root | The operator keeps one oversized brief whole: writes `/var/lib/himmel/size-approvals/<key>.<label>.<files>.<scope>` (root, 0644, in a root 0755 directory), one line `SIZE-APPROVAL <expires> <key> <label> <files> <scope> <id> <reason>`. `<expires>` is the run plus 7 days, and every run renews it (`changed`). `scripts/handover/chief-kit/size-override.sh check` accepts it for a trust-path brief of 21 to 300 files when the key, label, file count and file-list digest match, it is unexpired, and the file, its directory and that directory's parent are root-owned and not group/other-writable. `scope` is the digest gen-briefs prints with the paste-ready line. |
+| `size-approval` (`size-approval.sh`; `key`, `label`, `files` of 1 to 3 digits, `scope` of 32 hex, `reason` one word of `A-Za-z0-9,.:_-`, all required) | root | The operator keeps one oversized brief whole: writes `/var/lib/himmel/size-approvals/<key>.<label>.<files>.<scope>` (root, 0644, in a root 0755 directory), one line `SIZE-APPROVAL <expires> <key> <label> <files> <scope> <id> <reason>`. `<expires>` is the run plus 7 days, and every run renews it (`changed`). Nothing reads the file now: `size-override.sh` has no operator route and the chief decides every size case, so this op is unused. |
 | `helper-update` (`helper-update.sh`; `commit` of 40 hex) | root | Re-installs the helper, broker, floor and ops by running the commit's own `install.sh` from a root stage, after the approval. The commit must be on GitHub's main (by main's sha) with a successful `ci.yml` run at that sha, not older than the installed commit (`/var/lib/himmel/afk-sudo/helper-commit`), and the checkout named in `helper_update.checkout` must hold the same files. At the request it fetches metadata only and runs nothing from GitHub; the notice names the PR, its merger and approvers, a compare link from the installed commit and a `WARN` for `install.sh`, `ci.yml` or `never_remote.py`. A changed `never_remote.py` or sudoers file needs a terminal. It snapshots libexec, the sudoers files and the config, restores them on any failure or after an interrupted run, and is off until `helper_update.enabled`. It checks only honest changes: a merged helper that skips the floor installs like any other. |
-
-`size-override.sh operator <KEY> <label> --files <n> --scope <hex> --reason <word>` files the `size-approval` op from a
-terminal (`--session terminal-<pid>`) and, on a terminal, runs `himmelctl approve <id>` for the nonce and code; without
-one it prints the id to approve in a plain terminal or on the Telegram notice. Telegram files it with the same
-`/op size-approval key=… label=… files=… scope=… reason=…` line.
+| `docker` (`docker.sh`; `action=start\|stop`) | root | Starts or stops `containerd.service`, `docker.socket` and `docker.service` for the current boot (start in that order; stop the socket first, then the service and containerd, so a client cannot re-activate the service while it stops). It runs only `systemctl is-active`, `start` and `stop`: it never enables or disables a unit, so a Docker that is off at boot stays off at boot. With every unit already in the target state it reports `unchanged`; `--check` names the units it would change. A failing `systemctl`, a state it cannot read, or a unit not in the target state when the run ends is `failed`. |
 
 An op whose schema says `"run_as": "operator-user"` runs as `operator_user` under `setpriv` (uid, gid and groups
 dropped, no new privileges, no capabilities, a fixed environment with that user's `HOME`) and its notice says "Run as: the
@@ -502,7 +567,7 @@ fixed environment. Each op is idempotent, prints one last line
 helper ledgers it as `op`, `version`, `op_result`, `detail` on the `run` row (the request, code-check and
 run rows are the broker's). `cron-entry` `command` is one absolute path with no arguments under
 `/usr/local/bin/`, an executable that is root-owned and not group/other-writable, checked at `--check` and
-at run (`ponytail`: any such executable passes, not only a message-session opener; pin it to the installed
+at run (a limit: any such executable passes, not only a message-session opener; pin it to the installed
 opener once one ships). `cron-system` is root only (an operator-user job goes through `cron-entry`), and its `command` is one
 path with no arguments under `/usr/bin` or `/usr/sbin`, reached through no symlink, an executable whose
 directories all the way up are root-owned and not group/other-writable. The never-remote floor reads the op name and its parameters, not the installed

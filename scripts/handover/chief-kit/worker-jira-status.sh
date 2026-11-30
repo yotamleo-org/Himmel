@@ -22,6 +22,10 @@
 # change re-derives once; a second change defers), transitions, reads the
 # status back, updates the worker record and appends one outcome row to
 # status-events.jsonl (moved | noop | skip | deferred | miss | disabled).
+# A move of an In Progress ticket to To Do by rule D5c or D6n (its owner wrapped with work left)
+# also prints `worker-jira-status: SLIPPED <KEY> In Progress with no live worker (<rule>) → To Do`.
+# A wrapped worker's key stays put while another worker doc in the bucket that names it holds its queue
+# lock, recorded or not; the noop row carries sibling=<doc> and the run prints `HELD <KEY> <status>: <doc> holds a live lock`.
 #
 # Best-effort by design: every failure prints a WARN on stderr and exits 0, so
 # a Jira or GitHub problem never blocks a worker; the whole run is bounded by
@@ -182,14 +186,10 @@ miss() { row result=miss rule="${TS_RULE:-}" stage="$1" from="${TS_J_STATUS:-}";
 
 lockdir="$(ts_state_dir)/status-locks"
 mkdir -p "$lockdir" 2>/dev/null || warn "cannot create $lockdir"
-# ponytail: no flock binary (stock macOS) takes a mkdir lease for the key; it
-# expires after 300s even for a live owner; upgrade path = a heartbeat.
 # lease is script-level, not local: the EXIT trap runs after take_key_lease has returned.
 lease="$lockdir/$KEY.lease.d"
 take_key_lease() {
     local limit="${TICKET_STATUS_LOCK_WAIT:-10}" waited=0 stamp got=0 reclaim="$lockdir/$KEY.reclaim.d"
-    # ponytail: the reclaim mutex is a mkdir held for microseconds; a process killed inside it leaves
-    # it behind for good. upgrade path = the owner-token lease of pr-stall.sh.
     while [ "$got" = 0 ]; do
         if mkdir "$lease" 2>/dev/null; then got=1; break; fi # prim-ok: this no-flock lease spans the whole event, not one with_lock command
         # Reclaim under a mutex: check, rmdir and re-take happen as one step, so a second reclaimer
@@ -371,8 +371,6 @@ mark_focus_dirty() {
 # unarchived by date) gets one INTAKE request into the current version, so it folds in by the
 # release manager's ruling and not by hand. A stamp per key keeps a later LIVE bullet from
 # asking again; the request itself is deduplicated by the CLI. Best-effort, never blocks.
-# ponytail: the release is named after the version, upgrade path = a release lookup in the CLI
-# once a release declares several versions.
 intake_to_current() {
     local json vers cur from out stamp="$lockdir/$KEY.intake"
     [ ! -e "$stamp" ] || return 0
@@ -425,7 +423,8 @@ while :; do
     if [ "$TS_RULE" = D5d ]; then mnr_stage=$TS_STAGE mnr_pr=$TS_MERGED_PR; fi
     if [ "$TS_DERIVED" = "$TS_J_STATUS" ]; then
         update_record "$TS_J_STATUS"
-        row result=noop rule="$TS_RULE" from="$TS_J_STATUS" ${mnr_stage:+stage="$mnr_stage"} ${mnr_pr:+merged_pr="$mnr_pr"} ${TS_D5D_OWNER:+owner="$TS_D5D_OWNER"}
+        row result=noop rule="$TS_RULE" from="$TS_J_STATUS" ${mnr_stage:+stage="$mnr_stage"} ${mnr_pr:+merged_pr="$mnr_pr"} ${TS_D5D_OWNER:+owner="$TS_D5D_OWNER"} ${TS_OWNER_DOC:+sibling="${TS_OWNER_DOC##*/}"}
+        [ -z "$TS_OWNER_DOC" ] || echo "worker-jira-status: HELD $KEY $TS_J_STATUS: ${TS_OWNER_DOC##*/} holds a live lock"
         finish
     fi
     seen_j="$TS_J_STATUS" seen_heads="$TS_HEADS"
@@ -453,5 +452,8 @@ fi
 update_record "$to" "$from -> $to"
 row result=moved rule="$TS_RULE" from="$from" to="$to" dir="$dir" ${mnr_stage:+stage="$mnr_stage"} ${mnr_pr:+merged_pr="$mnr_pr"} ${TS_D5D_OWNER:+owner="$TS_D5D_OWNER"}
 mark_focus_dirty
+case "$from|$to|$TS_RULE" in
+    "In Progress|To Do|D5c"|"In Progress|To Do|D6n") echo "worker-jira-status: SLIPPED $KEY In Progress with no live worker ($TS_RULE) → To Do" ;;
+esac
 echo "worker-jira-status: $KEY $from -> $to ($TS_RULE)"
 finish

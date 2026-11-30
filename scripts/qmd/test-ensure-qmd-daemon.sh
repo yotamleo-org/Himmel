@@ -68,7 +68,6 @@ mkdir -p "$bin"
 # The script under test degrades to an UNBOUNDED daemon start when timeout(1)
 # is absent, so (e) could never pass there. Provide a minimal
 # GNU-shaped stub in $bin: `timeout [-k N] SECS cmd...`, rc 124 on a kill.
-# ponytail: the stub ignores -k's KILL grace (TERM only), so a TERM-ignoring child would hang; upgrade path is providing coreutils timeout on the macOS runner.
 if ! command -v timeout >/dev/null 2>&1; then
   cat > "$bin/timeout" <<'TOEOF'
 #!/usr/bin/env bash
@@ -113,7 +112,9 @@ mock_curl="$bin/curl"
 cat > "$mock_curl" <<'EOF'
 #!/usr/bin/env bash
 qmd_reply='{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"qmd","version":"2.5.2"},"instructions":"QMD is your local search engine."}}'
-case "${QMD_MOCK_CURL_MODE:-dead}" in
+mode="${QMD_MOCK_CURL_MODE:-dead}"
+[ "$mode" = sentinel ] && [ "${QMD_MOCK_SENTINEL_AUTH:-0}" = 1 ] && [ -f "$QMD_MOCK_STATE/alive" ] && mode=auth401
+case "$mode" in
   alive)   printf '%s' "$qmd_reply"; exit 0 ;;
   foreign) printf '%s' '{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"other-server"}}}'; exit 0 ;;
   sneaky)  printf '%s' '{"jsonrpc":"2.0","id":1,"result":{"capabilities":{"tools":[{"name":"qmd"}]},"serverInfo":{"name":"other-server","version":"1.0"}}}'; exit 0 ;;
@@ -145,6 +146,7 @@ cat > "$mock_qmd" <<'EOF'
 echo "$*" >> "$QMD_MOCK_STATE/qmd-argv.log"
 if [ "$*" = "mcp --http --daemon" ]; then
   pwd -P >> "$QMD_MOCK_STATE/qmd-cwd.log"
+  cat "$HOME/.cache/qmd/starting" > "$QMD_MOCK_STATE/marker-at-start" 2>/dev/null || echo none > "$QMD_MOCK_STATE/marker-at-start"
   if [ "${QMD_MOCK_HANG:-0}" = "1" ]; then
     exec sleep 60
   fi
@@ -208,6 +210,15 @@ grep -qx 'mcp --http --daemon' "$state/qmd-argv.log" || \
   fail "(b) dead->alive: qmd not called with 'mcp --http --daemon' (got: $(cat "$state/qmd-argv.log"))"
 echo "ok (b): dead endpoint starts daemon (qmd mcp --http --daemon) then goes alive"
 
+rm -f "$state/alive" "$state/marker-at-start"
+run_ensure sentinel "$bin:$safe"
+[ "$rc" -eq 0 ] || fail "(b3) start marker: expected rc 0, got $rc ($out)"
+marker_at="$(cat "$state/marker-at-start" 2>/dev/null)"
+case "$marker_at" in ''|none|*[!0-9]*) fail "(b3) start marker: no epoch marker existed when qmd launched (got '$marker_at')" ;; esac
+[ $(( $(date +%s) - marker_at )) -lt 60 ] || fail "(b3) start marker: marker epoch $marker_at is not current"
+[ ! -e "$home/.cache/qmd/starting" ] || fail "(b3) start marker: marker still present after the daemon came alive"
+echo "ok (b3): start marker written before the launch, removed once alive"
+
 # ---- (b2) daemon cwd is $HOME, never the caller's cwd ----------
 # The daemon outlives the session that started it; inheriting a worktree cwd
 # pinned that worktree ("in use") long after its PR merged.
@@ -261,7 +272,8 @@ printf '%s' "$out" | grep -q "timed out" || \
   fail "(e) hang: missing 'timed out' message (got: $out)"
 printf '%s' "$out" | grep -q "mcp.log" || \
   fail "(e) hang: missing 'mcp.log' pointer (got: $out)"
-echo "ok (e): hung daemon start bounded (${dur}s) with clear timeout message"
+[ ! -e "$home/.cache/qmd/starting" ] || fail "(e) hang: the killed start left its start marker behind"
+echo "ok (e): hung daemon start bounded (${dur}s) with clear timeout message, start marker removed"
 
 # ---- (f) start "succeeds" but the probe never comes alive --------------------
 # curl stays dead the whole time; the fast mock qmd exits 0 as if it started.
@@ -920,5 +932,645 @@ rm -f "$state/alive"
 QMD_MOCK_HEALTH_BODY='OK' run_ensure auth401 "$bin:$safe"
 [ "$rc" -ne 0 ] || fail "(y3) auth401+foreign health: expected nonzero rc"
 echo "ok (y3): MCP route 401 with a non-qmd /health body -> not reported alive"
+
+fake_daemon="$work/fake-daemon.sh"
+bin2="$work/bin2"
+mkdir -p "$bin2"
+cp "$bin/timeout" "$bin2/timeout" 2>/dev/null || true
+cat > "$bin2/ps" <<'EOF'
+#!/usr/bin/env bash
+pid="${!#}"
+kill -0 "$pid" 2>/dev/null || exit 1
+args="${QMD_MOCK_PS_ARGS:-bun /x/dist/cli/qmd.js mcp --http --port 8181}"
+[ "$(cat "$QMD_MOCK_STATE/ps-flip" 2>/dev/null)" != "$pid" ] || args="vim notes.txt"
+printf ' %s %s\n' "${QMD_MOCK_PS_ETIME:-10:00:00}" "$args"
+EOF
+chmod +x "$bin2/ps"
+cat > "$bin2/qmd" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$QMD_MOCK_STATE/qmd-argv.log"
+sd() { if command -v setsid >/dev/null 2>&1; then exec setsid "$@"; else exec python3 -c 'import os,sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$@"; fi; }
+[ "${QMD_MOCK_STEAL_LOCK:-0}" != 1 ] || echo 999999 > "$XDG_CACHE_HOME/qmd/recycle.lock/owner"
+if [ "$*" = "mcp --http --daemon" ] && [ "${QMD_MOCK_NOSTART:-0}" != 1 ]; then
+  if [ "${QMD_MOCK_NOANSWER:-0}" = 1 ]; then
+    sd sleep 300 </dev/null >/dev/null 2>&1 &
+  else
+    UNWIND=0 QMD_MOCK_STATE="$QMD_MOCK_STATE" sd bash "$QMD_MOCK_FAKE" </dev/null >/dev/null 2>&1 &
+  fi
+  echo $! > "$XDG_CACHE_HOME/qmd/mcp.pid"
+  disown
+  i=0
+  while [ ! -f "$QMD_MOCK_STATE/alive" ] && [ "$i" -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
+fi
+exit 0
+EOF
+chmod +x "$bin2/qmd"
+
+epoch_fmt() { date -d "@$1" +%Y%m%d%H%M.%S 2>/dev/null || date -r "$1" +%Y%m%d%H%M.%S; }
+touch_ago() { touch -t "$(epoch_fmt $(( $(date +%s) - $2 )))" "$1"; }
+stale_stamp="$work/build-stamp"
+stale_pf="$xdg/qmd/mcp.pid"
+
+stale_case() {
+  rm -f "$state/alive" "$state/qmd-argv.log" "$state/ps-flip" "$xdg/qmd/recycle.stamp" "$xdg/qmd/recycle.log"
+  rm -rf "$xdg/qmd/recycle.lock"
+  start_fake_daemon "$1"
+  old_pid="$fake_pid"
+  : > "$stale_stamp"
+  touch_ago "$stale_pf" 18000
+  touch_ago "$stale_stamp" 3600
+}
+run_stale() {
+  set +e
+  out="$(env QMD_CURL="$mock_curl" QMD_MOCK_CURL_MODE=sentinel QMD_MOCK_STATE="$state" \
+    QMD_MOCK_FAKE="$fake_daemon" QMD_PS="$bin2/ps" XDG_CACHE_HOME="$xdg" \
+    QMD_MCP_URL="$test_url" HOME="$home" PATH="$bin2:$safe" "$@" \
+    bash "$script" --recycle-if-stale "$stale_stamp" 2>&1)"
+  rc=$?
+  set -e
+}
+reap_new() {
+  local p
+  p="$(cat "$stale_pf" 2>/dev/null)" || p=
+  case "$p" in ''|*[!0-9]*) ;; *) STUB_PIDS+=("$p"); kill "$p" 2>/dev/null || true ;; esac
+  kill -KILL "$old_pid" 2>/dev/null || true
+  wait "$old_pid" 2>/dev/null || true
+  return 0
+}
+
+stale_case 0
+run_stale
+[ "$rc" -eq 0 ] || fail "(z1) stale: expected rc 0, got $rc ($out)"
+kill -0 "$old_pid" 2>/dev/null && fail "(z1) stale: the old server is still alive"
+grep -qx 'mcp --http --daemon' "$state/qmd-argv.log" || fail "(z1) stale: no restart ($(cat "$state/qmd-argv.log" 2>/dev/null))"
+[ "$stale_pf" -nt "$stale_stamp" ] || fail "(z1) stale: the new pidfile is not newer than the stamp"
+[ "$(cat "$stale_pf")" != "$old_pid" ] || fail "(z1) stale: the pidfile still names the old pid"
+[ ! -d "$xdg/qmd/recycle.lock" ] || fail "(z1) stale: the recycle lock was left behind"
+reap_new
+echo "ok (z1): a server older than the build is recycled in the foreground; the new pidfile is newer"
+
+stale_case 0
+touch_ago "$stale_pf" 60
+run_stale
+[ "$rc" -eq 0 ] || fail "(z2) fresh: expected rc 0, got $rc ($out)"
+kill -0 "$old_pid" 2>/dev/null || fail "(z2) fresh: a current server was stopped"
+[ ! -f "$state/qmd-argv.log" ] || fail "(z2) fresh: qmd was invoked"
+reap_new
+stale_case 0
+touch_ago "$stale_pf" 60
+run_stale QMD_MOCK_PS_ARGS="vim notes.txt"
+[ "$rc" -ne 0 ] || fail "(z2) fresh pidfile, foreign pid: expected a non-zero rc, got 0 ($out)"
+kill -0 "$old_pid" 2>/dev/null || fail "(z2) fresh pidfile, foreign pid: a process was stopped"
+reap_new
+echo "ok (z2): a server newer than the build is left alone; a fresh pidfile naming another program is 'cannot verify'"
+
+stale_case 0
+run_stale QMD_MOCK_PS_ARGS="bun /x/dist/cli/qmd.js mcp"
+[ "$rc" -ne 0 ] || fail "(z3) stdio argv: expected a non-zero rc, got 0 ($out)"
+kill -0 "$old_pid" 2>/dev/null || fail "(z3) stdio argv: a per-session stdio server was stopped"
+reap_new
+stale_case 0
+run_stale QMD_MOCK_PS_ARGS="vim notes.txt"
+[ "$rc" -ne 0 ] || fail "(z3) foreign argv: expected a non-zero rc, got 0 ($out)"
+kill -0 "$old_pid" 2>/dev/null || fail "(z3) foreign argv: a foreign program was stopped"
+reap_new
+echo "ok (z3): a stdio-shaped or foreign pid is never signalled, and the rc is non-zero"
+
+stale_case 0
+run_stale QMD_MOCK_PS_ETIME="00:05"
+[ "$rc" -ne 0 ] || fail "(z4) reused pid: expected a non-zero rc, got 0 ($out)"
+kill -0 "$old_pid" 2>/dev/null || fail "(z4) reused pid: a process younger than the pidfile was stopped"
+reap_new
+echo "ok (z4): a pid reused after the pidfile was written is never signalled"
+
+stale_case 0
+rm -f "$stale_pf"
+run_stale
+[ "$rc" -ne 0 ] || fail "(z5) no pidfile: expected a non-zero rc, got 0 ($out)"
+kill -0 "$old_pid" 2>/dev/null || fail "(z5) no pidfile: a process was stopped without a pidfile"
+[ ! -f "$state/qmd-argv.log" ] || fail "(z5) no pidfile: qmd was invoked"
+echo "banana" > "$stale_pf"; touch_ago "$stale_pf" 18000
+run_stale
+[ "$rc" -ne 0 ] || fail "(z5) garbage pidfile: expected a non-zero rc, got 0 ($out)"
+kill -0 "$old_pid" 2>/dev/null || fail "(z5) garbage pidfile: a process was stopped"
+rm -f "$stale_pf"; reap_new
+echo "ok (z5): a missing or garbage pidfile is 'cannot verify': non-zero, nothing signalled, no process-list scan"
+
+stale_case 0
+mkdir "$xdg/qmd/recycle.lock"
+date +%s > "$xdg/qmd/recycle.lock/at"
+run_stale QMD_STALE_LOCK_WAIT=2
+[ "$rc" -ne 0 ] || fail "(z6) lock held: expected a non-zero rc, got 0 ($out)"
+kill -0 "$old_pid" 2>/dev/null || fail "(z6) lock held: the server was stopped under another recycler"
+[ -d "$xdg/qmd/recycle.lock" ] || fail "(z6) lock held: another recycler's lock was removed"
+rm -rf "$xdg/qmd/recycle.lock"; reap_new
+echo "ok (z6): a lock held by a live recycler -> no action within the bound, non-zero"
+
+stale_case 0
+mkdir "$xdg/qmd/recycle.lock"
+echo $(( $(date +%s) - 300 )) > "$xdg/qmd/recycle.lock/at"
+run_stale QMD_STALE_LOCK_WAIT=5
+[ "$rc" -ne 0 ] || fail "(z7) stale lock: expected a non-zero rc, got 0 ($out)"
+kill -0 "$old_pid" 2>/dev/null || fail "(z7) stale lock: the server was stopped after clearing a stale lock"
+[ ! -d "$xdg/qmd/recycle.lock" ] || fail "(z7) stale lock: left behind"
+[ ! -f "$state/qmd-argv.log" ] || fail "(z7) stale lock: qmd was invoked"
+case "$out" in *"cleared a stale recycle lock"*) ;; *) fail "(z7) stale lock: no cleared-lock message ($out)" ;; esac
+reap_new
+echo "ok (z7): a stale recycle lock is cleared and the run stops non-zero without signalling"
+
+stale_case 0
+run_stale QMD_MOCK_STEAL_LOCK=1
+[ -d "$xdg/qmd/recycle.lock" ] || fail "(z7b) foreign owner: our trap removed a lock another pid owns ($out)"
+[ "$(cat "$xdg/qmd/recycle.lock/owner" 2>/dev/null)" = 999999 ] || fail "(z7b) foreign owner: the owner file changed"
+rm -rf "$xdg/qmd/recycle.lock"; reap_new
+echo "ok (z7b): the exit trap removes the lock only while it still names our pid"
+
+stale_case 0
+date +%s > "$xdg/qmd/recycle.stamp"
+run_stale
+[ "$rc" -eq 0 ] || fail "(z8) cooldown active: expected rc 0, got $rc ($out)"
+kill -0 "$old_pid" 2>/dev/null && fail "(z8) cooldown active: the stale server was not recycled"
+reap_new
+echo "ok (z8): a fresh RSS-recycle stamp does not block a staleness recycle"
+
+stale_case 0
+run_stale QMD_MOCK_NOSTART=1
+[ "$rc" -ne 0 ] || fail "(z9) failed restart: expected a non-zero rc, got 0 ($out)"
+[ ! -d "$xdg/qmd/recycle.lock" ] || fail "(z9) failed restart: the lock was left behind"
+reap_new
+echo "ok (z9): a restart that brings nothing up exits non-zero and frees the lock"
+
+stale_case 0
+run_stale QMD_MOCK_NOANSWER=1
+[ "$rc" -ne 0 ] || fail "(z9b) live but silent replacement: expected a non-zero rc, got 0 ($out)"
+case "$out" in *"no qmd server newer than"*) ;; *) fail "(z9b) live but silent replacement: no not-serving message ($out)" ;; esac
+[ ! -d "$xdg/qmd/recycle.lock" ] || fail "(z9b) live but silent replacement: the lock was left behind"
+reap_new
+echo "ok (z9b): a replacement that is alive with a fresh pidfile but answers no MCP initialize is not reported as serving"
+
+stale_case 0
+rm -f "$state/alive"
+touch_ago "$stale_pf" 60
+run_stale
+[ "$rc" -ne 0 ] || fail "(z9c) fresh pidfile, silent server: expected a non-zero rc, got 0 ($out)"
+case "$out" in *"answers no MCP initialize"*) ;; *) fail "(z9c) fresh pidfile, silent server: no silent-server reason ($out)" ;; esac
+kill -0 "$old_pid" 2>/dev/null || fail "(z9c) fresh pidfile, silent server: a process was stopped"
+reap_new
+echo "ok (z9c): a fresh pidfile naming a live but silent server is not reported as serving"
+
+stale_case 0
+touch_ago "$stale_pf" 60
+run_stale QMD_MOCK_SENTINEL_AUTH=1
+[ "$rc" -ne 0 ] || fail "(z9d) fresh pidfile, 401 server: expected a non-zero rc, got 0 ($out)"
+case "$out" in *"rejected the MCP token"*) ;; *) fail "(z9d) fresh pidfile, 401 server: no rejected-token reason ($out)" ;; esac
+reap_new
+echo "ok (z9d): a fresh pidfile whose server answers 401 is not reported as serving"
+
+stale_case 0
+run_stale QMD_MOCK_SENTINEL_AUTH=1
+[ "$rc" -ne 0 ] || fail "(z9e) replacement answers 401: expected a non-zero rc, got 0 ($out)"
+case "$out" in *"rejected the MCP token"*) ;; *) fail "(z9e) replacement answers 401: no rejected-token reason ($out)" ;; esac
+[ ! -d "$xdg/qmd/recycle.lock" ] || fail "(z9e) replacement answers 401: the lock was left behind"
+reap_new
+echo "ok (z9e): a replacement that answers 401 is not reported as serving the new build"
+
+stale_case 0
+run_stale
+[ "$rc" -eq 0 ] || fail "(z9f) replacement answers 200: expected rc 0, got $rc ($out)"
+case "$out" in *"rejected the MCP token"*|*"answers no MCP initialize"*) fail "(z9f) replacement answers 200: a failure reason was printed ($out)" ;; esac
+reap_new
+echo "ok (z9f): a replacement that accepts the MCP initialize is reported as serving"
+
+stale_case 0
+cat > "$work/stubborn.sh" <<'EOF'
+#!/usr/bin/env bash
+trap '[ ! -e "$QMD_MOCK_STATE/term-seen" ] || exit 0; touch "$QMD_MOCK_STATE/term-seen"; rm -f "$QMD_MOCK_STATE/alive"' TERM
+touch "$QMD_MOCK_STATE/alive"
+while :; do sleep 1; done
+EOF
+kill "$old_pid" 2>/dev/null || true; wait "$old_pid" 2>/dev/null || true
+rm -f "$state/term-seen" "$state/alive"
+QMD_MOCK_STATE="$state" bash "$work/stubborn.sh" &
+old_pid=$!
+STUB_PIDS+=("$old_pid")
+echo "$old_pid" > "$stale_pf"; touch_ago "$stale_pf" 18000
+i=0; while [ ! -f "$state/alive" ] && [ "$i" -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
+run_stale QMD_STALE_TERM_WAIT=2
+[ "$rc" -eq 0 ] || fail "(z10) stubborn: expected rc 0, got $rc ($out)"
+[ -f "$state/term-seen" ] || fail "(z10) stubborn: SIGTERM was never sent first"
+kill -0 "$old_pid" 2>/dev/null && fail "(z10) stubborn: a server that ignores SIGTERM survived"
+reap_new
+rm -f "$state/term-seen" "$state/alive" "$state/ps-flip" "$state/qmd-argv.log"
+cat > "$work/handoff.sh" <<'EOF'
+#!/usr/bin/env bash
+trap '[ ! -e "$QMD_MOCK_STATE/ps-flip" ] || exit 0; echo $$ > "$QMD_MOCK_STATE/ps-flip"; rm -f "$QMD_MOCK_STATE/alive"' TERM
+touch "$QMD_MOCK_STATE/alive"
+while :; do sleep 1; done
+EOF
+QMD_MOCK_STATE="$state" bash "$work/handoff.sh" &
+old_pid=$!
+STUB_PIDS+=("$old_pid")
+echo "$old_pid" > "$stale_pf"; touch_ago "$stale_pf" 18000
+i=0; while [ ! -f "$state/alive" ] && [ "$i" -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
+run_stale QMD_STALE_TERM_WAIT=2
+kill -0 "$old_pid" 2>/dev/null || fail "(z10) handed-off pid: SIGKILL went to a pid that no longer passes the identity check"
+[ "$rc" -eq 0 ] || fail "(z10) handed-off pid: expected the restart to succeed, got rc $rc ($out)"
+[ "$(cat "$stale_pf")" != "$old_pid" ] || fail "(z10) handed-off pid: the pidfile still names the old pid"
+reap_new
+echo "ok (z10): SIGTERM first, SIGKILL only while the pid still passes the identity check"
+
+stale_case 0
+run_stale QMD_DAEMON_DISABLED=1
+[ "$rc" -eq 10 ] || fail "(z11) opted out: expected rc 10, got $rc ($out)"
+kill -0 "$old_pid" 2>/dev/null || fail "(z11) opted out: the server was signalled"
+reap_new
+echo "ok (z11): an opted-out --recycle-if-stale exits 10 and recycles nothing"
+
+units="$work/units"
+cat > "$bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$QMD_MOCK_STATE/systemctl.log"
+if [ "${1:-}" = --user ] && [ "${2:-}" = show ]; then
+  f="$QMD_MOCK_STATE/show-${4:-}-${6:-}"
+  [ -f "$f" ] && cat "$f"  # read-sink-ok: the stub reads only its own fixture directory
+  exit 0
+fi
+exit 0
+EOF
+chmod +x "$bin/systemctl"
+run_boot() {
+  set +e
+  out="$(QMD_SYSTEMCTL="$bin/systemctl" QMD_UNIT_DIR="$units" QMD_MOCK_STATE="$state" \
+    HOME="$home" PATH="$bin:$safe" bash "$script" "$@" 2>&1)"
+  rc=$?
+  set -e
+}
+set_show() { printf '%s\n' "$3" > "$state/show-$1-$2"; }
+
+rm -f "$state/systemctl.log"
+run_boot --install-boot-unit
+[ "$rc" -eq 0 ] || fail "(z12) install: expected rc 0, got $rc ($out)"
+unit="$units/qmd-daemon.service"
+[ -f "$unit" ] || fail "(z12) install: $unit was not written ($out)"
+grep -qxF 'Before=himmel-recover.service' "$unit" || fail "(z12) install: the unit does not order before the chief launcher: $(cat "$unit")"
+grep -qxF 'WantedBy=default.target' "$unit" || fail "(z12) install: the unit is not wanted at boot: $(cat "$unit")"
+grep -qxF 'Type=oneshot' "$unit" || fail "(z12) install: the unit is not a oneshot: $(cat "$unit")"
+grep -qxF "ExecStart=/usr/bin/env bash \"$script\"" "$unit" || fail "(z12) install: the unit does not run the ensure script: $(cat "$unit")"
+grep -qxF 'Environment=PATH=%h/.bun/bin:/usr/local/bin:/usr/bin:/bin' "$unit" || fail "(z12) install: the unit PATH does not reach bun: $(cat "$unit")"
+grep -qxF -- '--user daemon-reload' "$state/systemctl.log" || fail "(z12) install: no daemon-reload ($(cat "$state/systemctl.log"))"
+grep -qxF -- '--user enable qmd-daemon.service' "$state/systemctl.log" || fail "(z12) install: unit not enabled ($(cat "$state/systemctl.log"))"
+first="$(cat "$unit")"
+run_boot --install-boot-unit
+[ "$rc" -eq 0 ] && [ "$(cat "$unit")" = "$first" ] || fail "(z12) install: a second run changed the unit or failed (rc $rc)"
+echo "ok (z12): --install-boot-unit writes an enabled oneshot unit ordered before the chief launcher"
+
+U=qmd-daemon.service; C=himmel-recover.service
+set_show Before "$U" "$C"
+set_show ActiveEnterTimestampMonotonic "$U" 5000000
+set_show ExecMainStartTimestampMonotonic "$C" 9000000
+run_boot --boot-order-check
+[ "$rc" -eq 0 ] || fail "(z13a) qmd first: expected rc 0, got $rc ($out)"
+case "$out" in *"$U started before $C"*) ;; *) fail "(z13a) qmd first: no ordering line ($out)" ;; esac
+
+set_show ActiveEnterTimestampMonotonic "$U" 9000000
+set_show ExecMainStartTimestampMonotonic "$C" 5000000
+run_boot --boot-order-check
+[ "$rc" -eq 1 ] || fail "(z13b) qmd after the chief: expected rc 1, got $rc ($out)"
+case "$out" in *"$U started AFTER $C"*) ;; *) fail "(z13b) qmd after the chief: no AFTER line ($out)" ;; esac
+
+set_show ActiveEnterTimestampMonotonic "$U" 0
+run_boot --boot-order-check
+[ "$rc" -eq 1 ] || fail "(z13c) qmd never started: expected rc 1, got $rc ($out)"
+case "$out" in *"$U did not start this boot"*) ;; *) fail "(z13c) qmd never started: no did-not-start line ($out)" ;; esac
+
+set_show ActiveEnterTimestampMonotonic "$U" 5000000
+set_show ExecMainStartTimestampMonotonic "$C" 0
+run_boot --boot-order-check
+[ "$rc" -eq 0 ] || fail "(z13d) chief launcher idle: expected rc 0, got $rc ($out)"
+case "$out" in *"$C did not start this boot"*) ;; *) fail "(z13d) chief launcher idle: no idle line ($out)" ;; esac
+
+set_show Before "$U" ""
+set_show ExecMainStartTimestampMonotonic "$C" 9000000
+run_boot --boot-order-check
+[ "$rc" -eq 1 ] || fail "(z13e) order not declared: expected rc 1, got $rc ($out)"
+case "$out" in *"does not order before $C"*) ;; *) fail "(z13e) order not declared: no refusal line ($out)" ;; esac
+set_show Before "$U" "$C"
+set_show ActiveEnterTimestampMonotonic "$U" 5000000
+rm -f "$state/show-ExecMainStartTimestampMonotonic-$C"
+run_boot --boot-order-check
+[ "$rc" -eq 1 ] || fail "(z13f) unreadable chief start time: expected rc 1, got $rc ($out)"
+case "$out" in *"cannot read the start time of $C"*) ;; *) fail "(z13f) unreadable chief start time: no refusal line ($out)" ;; esac
+
+set_show ActiveEnterTimestampMonotonic "$U" 9000000
+set_show ActiveEnterTimestampMonotonic "$C" 0
+set_show ExecMainStartTimestampMonotonic "$C" 5000000
+run_boot --boot-order-check
+[ "$rc" -eq 1 ] || fail "(z13g) a oneshot chief launcher has ActiveEnter 0 but ran first: expected rc 1, got $rc ($out)"
+case "$out" in *"$U started AFTER $C"*) ;; *) fail "(z13g) a oneshot chief launcher has ActiveEnter 0 but ran first: no AFTER line ($out)" ;; esac
+echo "ok (z13): --boot-order-check proves qmd started before the chief launcher, and fails on the other orders"
+
+ps3="$work/ps3"
+mkdir -p "$ps3"
+cat > "$ps3/ps" <<'EOF'
+#!/usr/bin/env bash
+pid="${!#}"
+kill -0 "$pid" 2>/dev/null || exit 1
+echo "$pid" >> "$QMD_MOCK_STATE/ps3-pids.log"
+case "$*" in *rss=*) printf '%s ' "$(cat "$QMD_MOCK_STATE/ps3-rss-$pid")" ;; esac
+printf '%s %s\n' "${QMD_PS3_ETIME:-10:00:00}" "$(cat "$QMD_MOCK_STATE/ps3-args-$pid")"
+EOF
+chmod +x "$ps3/ps"
+xdg3="$work/xdg3"
+mkdir -p "$xdg3/qmd"
+default_argv="bun /x/dist/cli/qmd.js mcp --http --port 8181"
+gmail_argv="bun /x/dist/cli/qmd.js --index gmail --port $test_port mcp --http --daemon"
+set_proc() { echo "$2" > "$state/ps3-rss-$1"; echo "$3" > "$state/ps3-args-$1"; }
+two_procs() {
+  rm -f "$xdg3/qmd/"* "$state/ps3-pids.log"
+  sleep 300 & dflt_pid=$!
+  sleep 300 & gm_pid=$!
+  STUB_PIDS+=("$dflt_pid" "$gm_pid")
+  echo "$dflt_pid" > "$xdg3/qmd/mcp.pid"
+  echo "$gm_pid" > "$xdg3/qmd/mcp-gmail.pid"
+  set_proc "$dflt_pid" "$2" "$1"
+  set_proc "$gm_pid" "$4" "$3"
+}
+run_idx() {
+  local -a envs=() margs=()
+  while [ "$#" -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done
+  [ "$#" -eq 0 ] || shift
+  margs=("$@")
+  set +e
+  out="$(env QMD_CURL="$mock_curl" QMD_MOCK_CURL_MODE=alive QMD_MOCK_STATE="$state" QMD_PS="$ps3/ps" \
+    XDG_CACHE_HOME="$xdg3" QMD_RSS_CEILING_MB=4096 QMD_MCP_URL="$test_url" HOME="$home" PATH="$bin:$safe" ${envs[@]+"${envs[@]}"} \
+    bash "$script" ${margs[@]+"${margs[@]}"} 2>&1)"
+  rc=$?
+  set -e
+}
+reap_two() { kill "$dflt_pid" "$gm_pid" 2>/dev/null || true; wait "$dflt_pid" "$gm_pid" 2>/dev/null || true; }
+
+two_procs "$default_argv" 7340032 "$gmail_argv" 1048576
+run_idx QMD_INDEX_NAME=gmail
+[ "$rc" -eq 0 ] || fail "(z14) named healthy: expected rc 0, got $rc ($out)"
+grep -qx "$gm_pid" "$state/ps3-pids.log" || fail "(z14) named healthy: mcp-gmail.pid was never read"
+grep -qx "$dflt_pid" "$state/ps3-pids.log" && fail "(z14) named healthy: the default index's mcp.pid was read"
+case "$out" in *recycling*) fail "(z14) named healthy: a recycle started ($out)" ;; esac
+for f in "$xdg3/qmd"/recycle*; do [ ! -e "$f" ] || fail "(z14) named healthy: recycle state was written ($f)"; done
+kill -0 "$dflt_pid" 2>/dev/null || fail "(z14) named healthy: the default index's server was stopped"
+reap_two
+echo "ok (z14): a healthy named index reads its own pidfile and leaves the default index's over-ceiling server alone"
+
+two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
+kill -KILL "$gm_pid" 2>/dev/null; wait "$gm_pid" 2>/dev/null || true
+rm -f "$state/alive" "$state/qmd-argv.log"
+UNWIND=0 QMD_MOCK_STATE="$state" bash "$fake_daemon" &
+gm_pid=$!
+STUB_PIDS+=("$gm_pid")
+echo "$gm_pid" > "$xdg3/qmd/mcp-gmail.pid"
+set_proc "$gm_pid" 7340032 "$gmail_argv"
+i=0; while [ ! -f "$state/alive" ] && [ "$i" -lt 50 ]; do i=$((i + 1)); sleep 0.1; done
+mkdir -p "$ps3/bin5"
+cat > "$ps3/bin5/qmd" <<'EOF'
+#!/usr/bin/env bash
+echo "$*" >> "$QMD_MOCK_STATE/qmd-argv.log"
+case " $* " in
+  *" --index gmail "*)
+    UNWIND=0 QMD_MOCK_STATE="$QMD_MOCK_STATE" bash "$QMD_MOCK_FAKE" </dev/null >/dev/null 2>&1 &
+    p=$!
+    echo "$p" > "$XDG_CACHE_HOME/qmd/mcp-gmail.pid"
+    echo 1048576 > "$QMD_MOCK_STATE/ps3-rss-$p"
+    echo "bun /x/dist/cli/qmd.js $*" > "$QMD_MOCK_STATE/ps3-args-$p"
+    disown
+    i=0; while [ ! -f "$QMD_MOCK_STATE/alive" ] && [ "$i" -lt 50 ]; do i=$((i + 1)); sleep 0.1; done ;;
+esac
+exit 0
+EOF
+chmod +x "$ps3/bin5/qmd"
+run_idx QMD_INDEX_NAME=gmail QMD_MOCK_CURL_MODE=sentinel QMD_MOCK_FAKE="$fake_daemon" PATH="$ps3/bin5:$bin:$safe"
+[ "$rc" -eq 0 ] || fail "(z14b) named over ceiling: expected rc 0, got $rc ($out)"
+case "$out" in *"log: $xdg3/qmd/recycle-gmail.log"*) ;; *) fail "(z14b) named over ceiling: no recycle-gmail.log line ($out)" ;; esac
+[ -f "$xdg3/qmd/recycle-gmail.stamp" ] || fail "(z14b) named over ceiling: no recycle-gmail.stamp"
+[ ! -e "$xdg3/qmd/recycle.stamp" ] || fail "(z14b) named over ceiling: the default recycle stamp was written"
+i=0
+while [ "$i" -lt 60 ] && ! grep -q 'recycle: restart rc=' "$xdg3/qmd/recycle-gmail.log" 2>/dev/null; do i=$((i + 1)); sleep 0.5; done
+grep -q 'recycle: restart rc=0' "$xdg3/qmd/recycle-gmail.log" 2>/dev/null || fail "(z14b) named over ceiling: the detached restart did not succeed ($(cat "$xdg3/qmd/recycle-gmail.log" 2>/dev/null))"
+grep -qx -- "--index gmail --port $test_port mcp --http --daemon" "$state/qmd-argv.log" || fail "(z14b) named over ceiling: the restart did not start the gmail index ($(cat "$state/qmd-argv.log" 2>/dev/null))"
+kill -0 "$gm_pid" 2>/dev/null && fail "(z14b) named over ceiling: its own server was not stopped"
+kill -0 "$dflt_pid" 2>/dev/null || fail "(z14b) named over ceiling: the default index's server was stopped"
+kill "$(cat "$xdg3/qmd/mcp-gmail.pid")" 2>/dev/null || true
+reap_two
+echo "ok (z14b): a named recycle uses its own lock, stamp and log, stops only its own server, and restarts it"
+
+two_procs "$gmail_argv" 7340032 "$default_argv" 7340032
+run_idx QMD_INDEX_NAME=gmail
+[ "$rc" -eq 1 ] || fail "(z15) named run, default argv: expected rc 1, got $rc ($out)"
+grep -qx "$gm_pid" "$state/ps3-pids.log" || fail "(z15) named run, default argv: mcp-gmail.pid's pid was never inspected"
+case "$out" in *recycling*) fail "(z15) named run, default argv: a recycle started on a pid that is not the gmail server ($out)" ;; esac
+kill -0 "$gm_pid" 2>/dev/null || fail "(z15) named run, default argv: a process was stopped"
+rm -f "$state/ps3-pids.log"
+run_idx
+[ "$rc" -eq 0 ] || fail "(z15) default run, gmail argv: expected rc 0, got $rc ($out)"
+grep -qx "$dflt_pid" "$state/ps3-pids.log" || fail "(z15) default run, gmail argv: mcp.pid's pid was never inspected"
+case "$out" in *recycling*) fail "(z15) default run, gmail argv: a recycle started on a pid that is not the default server ($out)" ;; esac
+kill -0 "$dflt_pid" 2>/dev/null || fail "(z15) default run, gmail argv: a process was stopped"
+reap_two
+echo "ok (z15): a pid whose argv names the other index is never recycled, in either direction"
+
+idx_stamp="$work/build-stamp-idx"
+: > "$idx_stamp"
+touch_ago "$idx_stamp" 3600
+two_procs "$default_argv" 1048576 "$default_argv" 1048576
+touch_ago "$xdg3/qmd/mcp-gmail.pid" 60
+run_idx QMD_INDEX_NAME=gmail -- --recycle-if-stale "$idx_stamp"
+[ "$rc" -eq 1 ] || fail "(z16) named stale check on a default-argv pid: expected rc 1, got $rc ($out)"
+case "$out" in *"not the qmd HTTP server that wrote it"*) ;; *) fail "(z16) named stale check on a default-argv pid: no identity refusal ($out)" ;; esac
+grep -qx "$gm_pid" "$state/ps3-pids.log" || fail "(z16) named stale check on a default-argv pid: its own pid was never inspected"
+kill -0 "$gm_pid" 2>/dev/null || fail "(z16) named stale check on a default-argv pid: it was stopped"
+reap_two
+two_procs "$gmail_argv" 1048576 "$gmail_argv" 1048576
+touch_ago "$xdg3/qmd/mcp.pid" 60
+run_idx -- --recycle-if-stale "$idx_stamp"
+[ "$rc" -eq 1 ] || fail "(z16) default stale check on a gmail-argv pid: expected rc 1, got $rc ($out)"
+case "$out" in *"not the qmd HTTP server that wrote it"*) ;; *) fail "(z16) default stale check on a gmail-argv pid: no identity refusal ($out)" ;; esac
+grep -qx "$dflt_pid" "$state/ps3-pids.log" || fail "(z16) default stale check on a gmail-argv pid: its own pid was never inspected"
+kill -0 "$dflt_pid" 2>/dev/null || fail "(z16) default stale check on a gmail-argv pid: it was stopped"
+reap_two
+two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
+touch_ago "$xdg3/qmd/mcp-gmail.pid" 60
+run_idx QMD_INDEX_NAME=gmail -- --recycle-if-stale "$idx_stamp"
+[ "$rc" -eq 0 ] || fail "(z16) named stale check on its own server: expected rc 0, got $rc ($out)"
+reap_two
+two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
+touch_ago "$xdg3/qmd/mcp-gmail.pid" 60
+run_idx QMD_INDEX_NAME=gmail QMD_MCP_URL=http://localhost:9/mcp -- --recycle-if-stale "$idx_stamp"
+[ "$rc" -ne 0 ] || fail "(z16b) a named stale check whose URL is answered on another port than the pidfile's must not succeed ($out)"
+kill -0 "$gm_pid" 2>/dev/null || fail "(z16b) the gmail server was stopped"
+reap_two
+echo "ok (z16): --recycle-if-stale names the pidfile and the argv of its own index"
+
+run_idx QMD_INDEX_NAME=../x
+[ "$rc" -eq 1 ] || fail "(z17) bad index name on a healthy server: expected rc 1, got $rc ($out)"
+case "$out" in *"QMD_INDEX_NAME must match"*) ;; *) fail "(z17) bad index name: no refusal line ($out)" ;; esac
+echo "ok (z17): the index name is validated before any state path is built, even when the server is healthy"
+
+cat > "$bin/curl-count" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *'%{http_code}'*) exit 7 ;; esac
+n=$(( $(cat "$QMD_MOCK_STATE/probe-count" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$QMD_MOCK_STATE/probe-count"
+if [ "$n" -ge "${QMD_PROBE_ANSWER_AT:-1}" ]; then
+  printf '%s' '{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"qmd","version":"2.5.2"}}}'
+  exit 0
+fi
+exit 7
+EOF
+chmod +x "$bin/curl-count"
+wait_run() {
+  local answer_at="$1" lock_idx="${WAIT_LOCK_INDEX:-}" lock="$home/.cache/qmd/embed-swap.lock" holder="" releaser=""
+  shift
+  rm -f "$state/qmd-argv.log" "$state/probe-count"
+  export XDG_CACHE_HOME="$home/.cache"
+  mkdir -p "$home/.cache/qmd"
+  rm -rf "$lock"
+  sleep 300 & wait_srv=$!
+  STUB_PIDS+=("$wait_srv")
+  set_proc "$wait_srv" 1048576 "$gmail_argv"
+  echo "$wait_srv" > "$home/.cache/qmd/mcp-gmail.pid"
+  if [ -n "$lock_idx" ]; then
+    sleep 300 & holder=$!
+    STUB_PIDS+=("$holder")
+    mkdir "$lock"
+    echo "$lock_idx" > "$lock/index"
+    echo ensure > "$lock/role"
+    echo "$holder" > "$lock/pid"
+    if [ -z "${WAIT_LOCK_KEEP:-}" ]; then ( sleep 2; rm -rf "$lock" ) & releaser=$!; fi
+  fi
+  set +e
+  out="$(env QMD_CURL="$bin/curl-count" QMD_PROBE_ANSWER_AT="$answer_at" QMD_MOCK_STATE="$state" QMD_MCP_URL="$test_url" \
+    QMD_INDEX_NAME=gmail QMD_PS="$ps3/ps" HOME="$home" PATH="$bin:$safe" "$@" bash "$script" 2>&1)"
+  rc=$?
+  set -e
+  [ -z "$releaser" ] || wait "$releaser"
+  kill "$wait_srv" ${holder:+"$holder"} 2>/dev/null || true
+  rm -rf "$lock"
+  unset XDG_CACHE_HOME
+}
+wait_run 7 QMD_WAIT_TRIES=abc
+[ "$rc" -eq 1 ] || fail "(z18) a non-numeric QMD_WAIT_TRIES must fall back to 5 probes: expected rc 1, got $rc ($out)"
+case "$out" in *"nothing came alive"*) ;; *) fail "(z18) no 'nothing came alive' line ($out)" ;; esac
+case "$out" in *"mcp-gmail.log"*) ;; *) fail "(z18) the failure does not point at mcp-gmail.log ($out)" ;; esac
+grep -qx -- "--index gmail --port $test_port mcp --http --daemon" "$state/qmd-argv.log" || fail "(z18) the named start did not run qmd --index gmail on the URL's port ($(cat "$state/qmd-argv.log"))"
+[ -f "$home/.cache/qmd/starting-gmail" ] || fail "(z18) the named start marker is not starting-gmail"
+wait_run 6 QMD_WAIT_TRIES=abc
+[ "$rc" -eq 0 ] || fail "(z18) the default is exactly 5 probes after the start: a server answering on the 5th must be seen, got rc $rc ($out)"
+wait_run 7 QMD_WAIT_TRIES=12
+[ "$rc" -eq 0 ] || fail "(z18) QMD_WAIT_TRIES=12 must wait for the late server: expected rc 0, got $rc ($out)"
+[ ! -e "$home/.cache/qmd/starting-gmail" ] || fail "(z18) the start marker was left behind after a successful start"
+echo "ok (z18): QMD_WAIT_TRIES is honoured (digits only, default 5) and a named start logs to its own mcp-<name>.log"
+
+WAIT_LOCK_INDEX=index wait_run 2
+[ "$rc" -eq 0 ] || fail "(z23) a gmail start behind a default-index start must wait and then run: got rc $rc ($out)"
+grep -qx -- "--index gmail --port $test_port mcp --http --daemon" "$state/qmd-argv.log" || fail "(z23) the gmail start exited without starting gmail ($(cat "$state/qmd-argv.log" 2>/dev/null))"
+WAIT_LOCK_INDEX=gmail wait_run 2
+[ "$rc" -eq 0 ] || fail "(z23) a concurrent start of the same index must exit 0: got rc $rc ($out)"
+[ ! -e "$state/qmd-argv.log" ] || fail "(z23) a concurrent start of the same index started a second server"
+WAIT_LOCK_INDEX=index WAIT_LOCK_KEEP=1 wait_run 2 QMD_SWAP_WAIT=2
+[ "$rc" -eq 1 ] || fail "(z23) a lock that never frees must end in an error, not a silent exit 0: got rc $rc ($out)"
+case "$out" in *"another index"*) ;; *) fail "(z23) no refusal line naming the other index's start ($out)" ;; esac
+[ ! -e "$state/qmd-argv.log" ] || fail "(z23) qmd was started without the lock"
+echo "ok (z23): a start for another index waits for the shared lock and runs; the same index's concurrent start exits quietly; a stuck lock is an error"
+
+run_unit() {
+  set +e
+  out="$(env QMD_SYSTEMCTL="$bin/systemctl" QMD_UNIT_DIR="$units" QMD_MOCK_STATE="$state" HOME="$home" PATH="$bin:$safe" "$@" \
+    bash "$script" --install-boot-unit 2>&1)"
+  rc=$?
+  set -e
+}
+rm -f "$state/systemctl.log" "$units/qmd-daemon-gmail.service"
+before_default="$(cat "$units/qmd-daemon.service")"
+run_unit QMD_INDEX_NAME=gmail QMD_MCP_URL=http://localhost:8183/mcp QMD_HTTP_TOKEN_FILE=/tok/http-token-gmail \
+  QMD_HTTP_AUTH_FILE=/tok/http-token-gmail QMD_WAIT_TRIES=40
+[ "$rc" -eq 0 ] || fail "(z19) named install: expected rc 0, got $rc ($out)"
+gunit="$units/qmd-daemon-gmail.service"
+[ -f "$gunit" ] || fail "(z19) named install: $gunit was not written ($out)"
+for line in 'Environment="QMD_INDEX_NAME=gmail"' 'Environment="QMD_MCP_URL=http://localhost:8183/mcp"' \
+  'Environment="QMD_HTTP_TOKEN_FILE=/tok/http-token-gmail"' 'Environment="QMD_HTTP_AUTH_FILE=/tok/http-token-gmail"' \
+  'Environment="QMD_WAIT_TRIES=40"' 'WantedBy=default.target' 'Type=oneshot'; do
+  grep -qxF -- "$line" "$gunit" || fail "(z19) named install: missing $line in $(cat "$gunit")"
+done
+grep -q '^Before=' "$gunit" && fail "(z19) named install: a named unit needs no ordering ($(cat "$gunit"))"
+grep -qxF -- '--user enable qmd-daemon-gmail.service' "$state/systemctl.log" || fail "(z19) named install: the named unit was not enabled ($(cat "$state/systemctl.log"))"
+[ "$(cat "$units/qmd-daemon.service")" = "$before_default" ] || fail "(z19) named install: the default unit was changed"
+run_unit
+[ "$(cat "$units/qmd-daemon.service")" = "$before_default" ] || fail "(z19) the default unit changed with no environment set"
+grep -q '^Environment="' "$units/qmd-daemon.service" && fail "(z19) the default unit gained Environment lines with nothing set"
+run_unit QMD_INDEX_NAME=gmail QMD_MCP_URL=http://localhost:8183/mcp QMD_HTTP_TOKEN_FILE=/tok/50%/tok
+grep -qxF -- 'Environment="QMD_HTTP_TOKEN_FILE=/tok/50%%/tok"' "$gunit" || fail "(z19) a % in a value was not escaped: $(cat "$gunit")"
+rm -f "$gunit"
+for bad in "QMD_HTTP_TOKEN_FILE=relative/tok" "QMD_WAIT_TRIES=4x" "QMD_MCP_URL=$(printf 'http://x\nExecStart=/bin/evil')" "QMD_INDEX_NAME=a/b"; do
+  run_unit QMD_INDEX_NAME=gmail QMD_MCP_URL=http://localhost:8183/mcp "$bad"
+  [ "$rc" -ne 0 ] || fail "(z19) a bad value was baked into the unit: $bad ($out)"
+  [ ! -e "$gunit" ] || fail "(z19) a unit was written for a bad value: $bad"
+done
+echo "ok (z19): a named --install-boot-unit writes qmd-daemon-<name>.service with the settings baked in, escaped, and refuses bad values"
+
+set +e
+out="$(env -u QMD_MCP_URL QMD_CURL="$mock_curl" QMD_MOCK_CURL_MODE=alive QMD_MOCK_STATE="$state" QMD_INDEX_NAME=gmail \
+  HOME="$home" PATH="$bin:$safe" bash "$script" 2>&1)"
+rc=$?
+set -e
+[ "$rc" -eq 1 ] || fail "(z20) a named index with no QMD_MCP_URL must be refused, not reported healthy through the shared server: got rc $rc ($out)"
+case "$out" in *"needs its own QMD_MCP_URL"*) ;; *) fail "(z20) no refusal line naming QMD_MCP_URL ($out)" ;; esac
+rm -f "$units/qmd-daemon-gmail.service"
+set +e
+out="$(env -u QMD_MCP_URL QMD_SYSTEMCTL="$bin/systemctl" QMD_UNIT_DIR="$units" QMD_MOCK_STATE="$state" QMD_INDEX_NAME=gmail \
+  HOME="$home" PATH="$bin:$safe" bash "$script" --install-boot-unit 2>&1)"
+rc=$?
+set -e
+[ "$rc" -eq 1 ] || fail "(z20) --install-boot-unit for a named index with no QMD_MCP_URL must be refused: got rc $rc ($out)"
+[ ! -e "$units/qmd-daemon-gmail.service" ] || fail "(z20) a unit was written without the index's own URL"
+echo "ok (z20): a named index without its own QMD_MCP_URL is refused on start and on install"
+
+for url in http://localhost:9/mcp "http://localhost:9?probe=1" "http://localhost:0009/mcp"; do
+  for shape in none default gmail; do
+    two_procs "$default_argv" 1048576 "$default_argv" 1048576
+    [ "$shape" != none ] || rm -f "$xdg3/qmd/mcp-gmail.pid"
+    [ "$shape" != gmail ] || set_proc "$gm_pid" 1048576 "$gmail_argv"
+    rm -f "$state/qmd-argv.log"
+    run_idx QMD_INDEX_NAME=gmail QMD_MCP_URL="$url"
+    [ "$rc" -eq 1 ] || fail "(z21) $url, pidfile $shape: a probe answered on another port must exit 1, got $rc ($out)"
+    case "$out" in *"not the 'gmail' index's server"*) ;; *) fail "(z21) $url, pidfile $shape: no refusal line ($out)" ;; esac
+    [ ! -e "$state/qmd-argv.log" ] || fail "(z21) $url, pidfile $shape: qmd was started"
+    reap_two
+  done
+done
+two_procs "$default_argv" 1048576 "$gmail_argv" 1048576
+run_idx QMD_INDEX_NAME=gmail QMD_MCP_URL="$test_url?probe=1"
+[ "$rc" -eq 0 ] || fail "(z21) a pidfile naming --index gmail --port $test_port is healthy on that port: got rc $rc ($out)"
+run_idx QMD_INDEX_NAME=gmail QMD_MCP_URL="http://localhost:$(printf '%08d' "$test_port")/mcp"
+[ "$rc" -eq 0 ] || fail "(z21) a zero-padded spelling of the matching port is the same port: got rc $rc ($out)"
+reap_two
+echo "ok (z21): a named index counts as served only when its own pidfile names a live --index <name> --port <the URL's port> server"
+
+for url in http://localhost:8181/mcp http://localhost:0000008181/mcp "http://localhost:8181?probe=1" http://localhost:08181/mcp "http://user@localhost:8181#x" "http://[::1]:8181/mcp"; do
+  run_idx QMD_INDEX_NAME=gmail QMD_MCP_URL="$url"
+  [ "$rc" -eq 1 ] || fail "(z22) a named index on the shared port must be refused ($url): got rc $rc ($out)"
+  case "$out" in *"cannot use port 8181"*) ;; *) fail "(z22) $url: no shared-port refusal ($out)" ;; esac
+  rm -f "$units/qmd-daemon-gmail.service"
+  set +e
+  out="$(env QMD_SYSTEMCTL="$bin/systemctl" QMD_UNIT_DIR="$units" QMD_MOCK_STATE="$state" QMD_INDEX_NAME=gmail QMD_MCP_URL="$url" \
+    HOME="$home" PATH="$bin:$safe" bash "$script" --install-boot-unit 2>&1)"
+  rc=$?
+  set -e
+  [ "$rc" -eq 1 ] || fail "(z22) --install-boot-unit on the shared port must be refused ($url): got rc $rc ($out)"
+  [ ! -e "$units/qmd-daemon-gmail.service" ] || fail "(z22) a unit was written for the shared port ($url)"
+done
+for url in http://localhost/mcp http://localhost:abc/mcp http://localhost:0/mcp http://localhost:65536/mcp "http://localhost:8183x/mcp"; do
+  run_idx QMD_INDEX_NAME=gmail QMD_MCP_URL="$url"
+  [ "$rc" -eq 1 ] || fail "(z22) a named index needs a numeric port 1-65535 ($url): got rc $rc ($out)"
+  case "$out" in *"numeric port"*) ;; *) fail "(z22) $url: no numeric-port refusal ($out)" ;; esac
+done
+echo "ok (z22): a named index is refused on the shared port, in any spelling, and without a numeric port"
 
 echo "PASS: all ensure-qmd-daemon cases"

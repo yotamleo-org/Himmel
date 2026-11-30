@@ -16,7 +16,7 @@ command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 
 T="$(mktemp -d "${TMPDIR:-/tmp}/himmel-config-hook.XXXXXX")" || exit 1
 trap 'rm -rf "$T"' EXIT
-export HOME="$T/home"
+export HOME="$T/HoMe"
 mkdir -p "$HOME/.himmel"
 printf '{}\n' > "$HOME/.himmel/config.json"
 ln -s "$HOME/.himmel/config.json" "$T/alias.json"
@@ -49,6 +49,30 @@ file_case ".. segment resolving to the config -> block" block Write "$HOME/.himm
 file_case "another file in ~/.himmel -> allow" allow Write "$HOME/.himmel/notes.txt"
 file_case "a config.json elsewhere -> allow" allow Write "$T/other/config.json"
 
+echo "== HIMMEL-7888: lexical .. form and Darwin case-folding =="
+{ mkdir -p "$T/elsewhere" && ln -s "$T/elsewhere" "$HOME/.himmel/L"; } || { echo "FAIL: cannot build the 7888 fixtures" >&2; exit 1; }
+file_case "7888 .himmel/L/../config.json (L symlinked elsewhere) -> block" block Write "$HOME/.himmel/L/../config.json"
+file_case "7888 the same through Edit -> block" block Edit "$HOME/.himmel/L/../config.json"
+file_case "7888 relative .himmel/L/../config.json -> block" block Write ".himmel/L/../config.json"
+file_case "7888 .himmel/L/../project.conf -> block" block Write "$HOME/.himmel/L/../project.conf"
+file_case "7888 .himmel/L/../outside-contributors.json -> block" block Write "$HOME/.himmel/L/../outside-contributors.json"
+file_case "7888 dot and double-slash spellings of the lexical form -> block" block Write "$HOME/.himmel/L/..//./config.json"
+file_case "7888 relative path that climbs out and back in -> block" block Write "x/../../.himmel/L/../config.json"
+file_case "7888 control: .himmel/L/../../notes.txt -> allow" allow Write "$HOME/.himmel/L/../../notes.txt"
+file_case "7888 control: .himmel/L/../notes.txt -> allow" allow Write "$HOME/.himmel/L/../notes.txt"
+file_case "7888 control: a lexical path that ends outside the config dir -> allow" allow Write "$HOME/.himmel/x/../../other/config.json"
+file_case "7888 control: .himmel/notes.txt -> allow" allow Write "$HOME/.himmel/notes.txt"
+case "${OSTYPE:-}" in darwin*) ;; *) [ -e /System/Library/CoreServices/SystemVersion.plist ] || file_case "7888 control (case-sensitive host): ~/.HIMMEL/config.json is a different file -> allow" allow Write "$HOME/.HIMMEL/config.json" ;; esac
+export HIMMEL_GUARD_FORCE_DARWIN=1
+file_case "7888 Darwin: ~/.HIMMEL/config.json -> block" block Write "$HOME/.HIMMEL/config.json"
+file_case "7888 Darwin: ~/.himmel/Config.JSON -> block" block Write "$HOME/.himmel/Config.JSON"
+file_case "7888 Darwin: .HIMMEL/PROJECT.CONF -> block" block Write ".HIMMEL/PROJECT.CONF"
+file_case "7888 Darwin: ~/.HIMMEL/himmel.conf (station config) -> block" block Write "$HOME/.HIMMEL/himmel.conf"
+file_case "7888 Darwin: ~/.HIMMEL/L/../config.json (both gaps) -> block" block Write "$HOME/.HIMMEL/L/../config.json"
+file_case "7888 Darwin control: ~/.HIMMEL/notes.txt -> allow" allow Write "$HOME/.HIMMEL/notes.txt"
+file_case "7888 Darwin control: a config.json elsewhere -> allow" allow Write "$T/other/Config.json"
+unset HIMMEL_GUARD_FORCE_DARWIN
+
 echo "== apply_patch (Codex's only edit tool, j2409d) =="
 patch_case() { run "$1" "$2" "$(jq -nc --arg c "$3" '{tool_name:"apply_patch",tool_input:{command:$c}}')"; }
 NL=$'\n'
@@ -60,7 +84,101 @@ patch_case "apply_patch symlink alias of the config -> block" block "*** Begin P
 patch_case "apply_patch .. segment resolving to the config -> block" block "*** Begin Patch${NL}*** Add File: $HOME/.himmel/x/../config.json${NL}+{}${NL}*** End Patch"
 patch_case "apply_patch CRLF header on the config -> block" block "$(printf '*** Begin Patch\r\n*** Add File: %s\r\n+{}\r\n*** End Patch' "$CFG")"
 patch_case "apply_patch benign file -> allow" allow "*** Begin Patch${NL}*** Add File: $T/notes.txt${NL}+hi${NL}*** End Patch"
-patch_case "apply_patch benign file mentioning the config in its body -> block (whole-patch rule, over-deny accepted)" block "*** Begin Patch${NL}*** Add File: $T/notes.txt${NL}+see $CFG${NL}*** End Patch"
+# A canonical Add File report whose + BODY merely names a guarded
+# file cannot mutate that file (every body line is prefixed with +, and only the
+# target headers name a path), so it is allowed; every other shape keeps the
+# whole-patch rule. The target is a fresh physical scratch path - checked here,
+# not assumed - and the paired denials below use real protected targets.
+REPORT_DIR="$(cd "$T" && pwd -P)"
+REPORT="$REPORT_DIR/report.txt"
+mkdir -p "$REPORT_DIR/sub"
+ln -s "$HOME/.himmel" "$T/rptlink"
+if [ ! -e "$REPORT" ] && [ ! -L "$REPORT" ] && [ ! -e "$REPORT_DIR/sub/rel.txt" ] \
+    && [ "$REPORT_DIR" != "$(cd "$HOME/.himmel" && pwd -P)" ] && [ ! -L "$REPORT_DIR" ]; then
+    ok "report targets are fresh physical scratch paths outside the config directory"
+else
+    bad "report target ground truth failed"
+    exit 1
+fi
+BODY="+see $CFG"
+cwd_case() { run "$1" "$2" "$(jq -nc --arg c "$4" --argjson d "$3" '{tool_name:"apply_patch",cwd:$d,tool_input:{command:$c}}')"; }
+echo "-- 8139 allow: canonical Add File report, protected name only in the + body --"
+patch_case "8139 canonical scratch report mentioning the config in its body -> allow" allow "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** End Patch"
+patch_case "8139 + prefixed header text is report content -> allow" allow "*** Begin Patch${NL}*** Add File: $REPORT${NL}+*** Update File: $CFG${NL}*** End Patch"
+patch_case "8139 two canonical scratch reports, one body mention -> allow" allow "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** Add File: $REPORT_DIR/second.txt${NL}+data${NL}*** End Patch"
+patch_case "8139 uppercase protected name in the body only -> allow" allow "*** Begin Patch${NL}*** Add File: $REPORT${NL}+see $HOME/.HIMMEL/CONFIG.JSON and PROJECT.CONF${NL}*** End Patch"
+cwd_case "8139 absolute scratch target with a string cwd -> allow" allow "$(jq -nc --arg d "$REPORT_DIR" '$d')" "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** End Patch"
+cwd_case "8139 relative scratch target with an absolute string cwd -> allow" allow "$(jq -nc --arg d "$REPORT_DIR/sub" '$d')" "*** Begin Patch${NL}*** Add File: rel.txt${NL}$BODY${NL}*** End Patch"
+cwd_case "8139 null cwd with an absolute scratch target -> allow" allow null "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** End Patch"
+echo "-- 8139 deny controls: the exception never reaches a protected or unsupported shape --"
+patch_case "8139 config target after a scratch report -> block" block "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** Add File: $CFG${NL}+{}${NL}*** End Patch"
+patch_case "8139 symlink alias target after a scratch report -> block" block "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** Add File: $T/alias.json${NL}+{}${NL}*** End Patch"
+patch_case "8139 symlinked directory target (no .himmel in the header) with a body mention -> block" block "*** Begin Patch${NL}*** Add File: $T/rptlink/config.json${NL}$BODY${NL}*** End Patch"
+patch_case "8139 .. segment target with a body mention -> block" block "*** Begin Patch${NL}*** Add File: $HOME/x/../.himmel/config.json${NL}$BODY${NL}*** End Patch"
+patch_case "8139 move destination after a scratch report -> block" block "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** Update File: $T/x.json${NL}*** Move to: $CFG${NL}@@${NL}-a${NL}+b${NL}*** End Patch"
+patch_case "8139 protected move source -> block" block "*** Begin Patch${NL}*** Update File: $CFG${NL}*** Move to: $REPORT${NL}@@${NL}-a${NL}+b${NL}*** End Patch"
+patch_case "8139 Update File report with a body mention (unsupported form) -> block" block "*** Begin Patch${NL}*** Update File: $REPORT${NL}@@${NL}-old${NL}+see $CFG${NL}*** End Patch"
+patch_case "8139 Delete File report with a body mention (unsupported form) -> block" block "*** Begin Patch${NL}*** Delete File: $REPORT${NL}$BODY${NL}*** End Patch"
+patch_case "8139 unprefixed body mention -> block" block "*** Begin Patch${NL}*** Add File: $REPORT${NL}see $CFG${NL}*** End Patch"
+patch_case "8139 missing End Patch -> block" block "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY"
+patch_case "8139 missing Begin Patch -> block" block "*** Add File: $REPORT${NL}$BODY${NL}*** End Patch"
+patch_case "8139 payload after End Patch -> block" block "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** End Patch${NL}*** Add File: $CFG${NL}+{}"
+patch_case "8139 padded deceptive header after a report -> block" block "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}   *** Add File: $CFG${NL}+{}${NL}*** End Patch"
+patch_case "8139 trailing-space report header with a body mention -> block" block "*** Begin Patch${NL}*** Add File: $REPORT   ${NL}$BODY${NL}*** End Patch"
+patch_case "8139 NBSP-trailing report header with a body mention -> block" block "$(printf '*** Begin Patch\n*** Add File: %s\xc2\xa0\n+see %s\n*** End Patch' "$REPORT" "$CFG")"
+patch_case "8139 CRLF report with a body mention -> block" block "$(printf '*** Begin Patch\r\n*** Add File: %s\r\n+see %s\r\n*** End Patch' "$REPORT" "$CFG")"
+patch_case "8139 empty Add File path with a body mention -> block" block "*** Begin Patch${NL}*** Add File: ${NL}$BODY${NL}*** End Patch"
+patch_case "8139 empty patch followed by a stray body mention -> block" block "*** Begin Patch${NL}*** End Patch${NL}$BODY"
+run "8139 array payload with a harmless target and a body mention -> block" block "$(jq -nc --arg c "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** End Patch" '{tool_name:"apply_patch",tool_input:{command:["apply_patch",$c]}}')"
+run "8139 competing payload field naming the config -> block" block "$(jq -nc --arg c "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** End Patch" --arg p "$CFG" '{tool_name:"apply_patch",tool_input:{command:$c,patch:$p}}')"
+run "8139 non-string command with a body mention -> block" block "$(jq -nc --arg p "$CFG" '{tool_name:"apply_patch",tool_input:{command:{x:$p}}}')"
+run "8139 guarded name in payload metadata -> block" block "$(jq -nc --arg c "*** Begin Patch${NL}*** Add File: $REPORT${NL}+hi${NL}*** End Patch" --arg s "$CFG" '{tool_name:"apply_patch",session_id:$s,tool_input:{command:$c}}')"
+echo "-- 8139 boundary: case-folded guarded spellings keep the textual refusal --"
+patch_case "8139 uppercase config name in the report header -> block" block "*** Begin Patch${NL}*** Add File: $HOME/.himmel/CONFIG.JSON${NL}$BODY${NL}*** End Patch"
+patch_case "8139 uppercase directory and project name in the header -> block" block "*** Begin Patch${NL}*** Add File: $HOME/.HIMMEL/Project.Conf${NL}$BODY${NL}*** End Patch"
+patch_case "8139 uppercase station config name in the header -> block" block "*** Begin Patch${NL}*** Add File: $HOME/.himmel/Himmel.Conf${NL}$BODY${NL}*** End Patch"
+patch_case "8139 uppercase outside-review store name in the header -> block" block "*** Begin Patch${NL}*** Add File: $HOME/.himmel/Outside-Contributors.JSON${NL}$BODY${NL}*** End Patch"
+cwd_case "8139 relative uppercase target resolved through a .himmel cwd -> block" block "$(jq -nc --arg d "$HOME/.himmel" '$d')" "*** Begin Patch${NL}*** Add File: CONFIG.JSON${NL}$BODY${NL}*** End Patch"
+echo "-- 8139 boundary: unknown or non-string cwd is never trusted --"
+patch_case "8139 relative target with no cwd -> block" block "*** Begin Patch${NL}*** Add File: rel.txt${NL}$BODY${NL}*** End Patch"
+cwd_case "8139 relative target with an empty cwd -> block" block '""' "*** Begin Patch${NL}*** Add File: rel.txt${NL}$BODY${NL}*** End Patch"
+cwd_case "8139 relative target with a relative cwd -> block" block '"sub"' "*** Begin Patch${NL}*** Add File: rel.txt${NL}$BODY${NL}*** End Patch"
+cwd_case "8139 absolute target with a numeric cwd -> block" block 5 "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** End Patch"
+cwd_case "8139 absolute target with an array cwd -> block" block "$(jq -nc --arg d "$REPORT_DIR" '[$d]')" "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** End Patch"
+cwd_case "8139 absolute target with an object cwd -> block" block "$(jq -nc --arg d "$REPORT_DIR" '{d:$d}')" "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** End Patch"
+cwd_case "8139 absolute target with a boolean cwd -> block" block true "*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY${NL}*** End Patch"
+cwd_case "8139 relative target with a newline-bearing cwd -> block" block "$(jq -nc --arg d "$REPORT_DIR/sub
+x" '$d')" "*** Begin Patch${NL}*** Add File: rel.txt${NL}$BODY${NL}*** End Patch"
+echo "-- 8139 bounds: the existing caps still deny the exception path --"
+many="*** Begin Patch"
+i=0
+while [ "$i" -lt 1001 ]; do many="$many${NL}*** Add File: $REPORT_DIR/m$i.txt${NL}+x"; i=$((i + 1)); done
+patch_case "8139 1001 report headers with a body mention -> block (header cap)" block "$many${NL}$BODY${NL}*** End Patch"
+longname="$(printf 'a%.0s' $(seq 1 4100))"
+patch_case "8139 over-long report header with a body mention -> block (line cap)" block "*** Begin Patch${NL}*** Add File: $REPORT_DIR/$longname${NL}$BODY${NL}*** End Patch"
+big="$(printf 'b%.0s' $(seq 1 1000))"
+bigpatch="*** Begin Patch${NL}*** Add File: $REPORT${NL}$BODY"
+i=0
+while [ "$i" -lt 540 ]; do bigpatch="$bigpatch${NL}+$big"; i=$((i + 1)); done
+bigjson="$(printf '%s' "$bigpatch${NL}*** End Patch" | jq -Rsc '{tool_name:"apply_patch",tool_input:{command:.}}')"
+if [ "${#bigjson}" -gt 524288 ]; then
+    run "8139 patch over the byte cap with a body mention -> block (size cap)" block "$bigjson"
+else
+    bad "8139 over-cap payload was not built (${#bigjson} bytes)"
+fi
+pad="$(printf 'c%.0s' $(seq 1 380))"
+near="*** Begin Patch"
+i=0
+while [ "$i" -lt 999 ]; do near="$near${NL}*** Add File: $REPORT_DIR/n$i.txt${NL}+$pad"; i=$((i + 1)); done
+neardoc="$(printf '%s' "$near${NL}$BODY${NL}*** End Patch" | jq -Rsc '{tool_name:"apply_patch",tool_input:{command:.}}')"
+if [ "${#neardoc}" -gt 400000 ] && [ "${#neardoc}" -lt 524288 ]; then
+    nearstart=$SECONDS
+    run "8139 near-cap canonical patch (999 reports + body mention) -> allow inside the hook budget" allow "$neardoc"
+    printf '  note near-cap canonical row took ~%ss (budget 10s row timeout)\n' "$((SECONDS - nearstart))"
+else
+    bad "8139 near-cap payload was not built (${#neardoc} bytes)"
+fi
+if [ ! -e "$REPORT" ] && [ ! -e "$REPORT_DIR/sub/rel.txt" ]; then ok "8139 no row created a report target (the hook only classifies)"; else bad "8139 a report target exists after the rows"; fi
 patch_case "apply_patch no parseable header naming the config -> block (fail closed)" block "bogus patch for $CFG"
 patch_case "apply_patch no header, unrelated text -> allow" allow "bogus patch for $T/notes.txt"
 run "apply_patch command as an array naming the config -> block" block "$(jq -nc --arg p "$CFG" '{tool_name:"apply_patch",tool_input:{command:["apply_patch", ("*** Begin Patch\n*** Add File: " + $p + "\n+{}\n*** End Patch")]}}')"
@@ -119,6 +237,11 @@ bsd_patch_case "7120 no readlink -m: apply_patch .. segment to the config -> blo
 { mkdir -p "$T/loop" "$T/loophome" && ln -s l2 "$T/loop/l1" && ln -s l1 "$T/loop/l2" && ln -s "$T/loop/l1" "$T/loophome/.himmel"; } || { echo "FAIL: cannot build the symlink-loop fixtures" >&2; exit 1; }
 bsd_file_case "7120 symlink loop in the target path -> block (fail-closed)" block "$T/loop/l1/x"
 bsd_patch_case "7120 symlink loop in an apply_patch path -> block (fail-closed)" block "*** Begin Patch${NL}*** Add File: $T/loop/l1/x${NL}+{}${NL}*** End Patch"
+bsd_bash_case() { bsd_case "$1" "$2" "$(jq -nc --arg c "$3" '{tool_name:"Bash",tool_input:{command:$c}}')"; }
+bsd_bash_case "10332 no readlink -m: a copy onto a destination that cannot be resolved -> block (fail-closed)" block "cp -r x $T/loop/l1/"
+bsd_bash_case "10322 no readlink -m: a path operand that cannot be resolved -> block (fail-closed)" block "ls $T/loop/l1/x"
+bsd_bash_case "10322 no readlink -m: control, resolvable operands -> allow" allow "ls $T/other/notes.txt"
+bsd_bash_case "10332 no readlink -m: control, a copy into an unrelated directory -> allow" allow "cp -r x $T/backup/"
 BSD_HOME="$T/loophome"
 bsd_file_case "7120 unresolvable config path (loop under HOME) -> block (fail-closed)" block "$T/other.txt"
 bsd_patch_case "7120 unresolvable config path, apply_patch -> block (fail-closed)" block "*** Begin Patch${NL}*** Add File: $T/notes.txt${NL}+hi${NL}*** End Patch"
@@ -146,6 +269,34 @@ bash_case "tee into outside-PR approvals -> block" block "echo x | tee $STORE_A"
 bash_case "starred outside-review store name -> block" block "cat $HOME/.himmel/outside-*"
 bash_case "cat outside-PR approvals -> allow" allow "cat $STORE_A"
 bash_case "jq read of outside-contributors -> allow" allow "jq . $STORE_C"
+
+echo "== API role map (HIMMEL-9201) =="
+ROLES="$HOME/.himmel/state/api-credit/roles.json"
+mkdir -p "$HOME/.himmel/state/api-credit"
+ln -s "$ROLES" "$T/alias-roles.json"
+file_case "Write to the API role map -> block" block Write "$ROLES"
+file_case "Edit of the API role map -> block" block Edit "$ROLES"
+file_case "relative .himmel/state/api-credit/roles.json -> block" block Write ".himmel/state/api-credit/roles.json"
+file_case "symlink resolving to the API role map -> block" block Write "$T/alias-roles.json"
+file_case "a roles.json elsewhere -> allow" allow Write "$T/other/roles.json"
+patch_case "apply_patch Add File on the API role map -> block" block "*** Begin Patch${NL}*** Add File: $ROLES${NL}+{}${NL}*** End Patch"
+patch_case "apply_patch symlinked header to the API role map -> block" block "*** Begin Patch${NL}*** Update File: $T/alias-roles.json${NL}@@${NL}*** End Patch"
+bash_case "redirect into the API role map -> block" block "echo '{}' > $ROLES"
+bash_case "tee into the API role map -> block" block "echo x | tee $ROLES"
+bash_case "cp onto the API role map -> block" block "cp $T/x $ROLES"
+bash_case "cat the API role map -> allow" allow "cat $ROLES"
+bash_case "jq read of the API role map -> allow" allow "jq . $ROLES"
+export HIMMEL_API_CREDIT_CONFIG="$T/credit/config.json"
+mkdir -p "$T/credit"
+file_case "Write to the role map beside HIMMEL_API_CREDIT_CONFIG -> block" block Write "$T/credit/roles.json"
+bash_case "redirect into the role map beside HIMMEL_API_CREDIT_CONFIG -> block" block "echo '{}' > $T/credit/roles.json"
+bash_case "cat the role map beside HIMMEL_API_CREDIT_CONFIG -> allow" allow "cat $T/credit/roles.json"
+unset HIMMEL_API_CREDIT_CONFIG
+bash_case "api-roles.mjs write -> block" block "node scripts/lib/api-roles.mjs write"
+bash_case "api-roles.mjs write with a path prefix -> block" block "node /x/scripts/lib/api-roles.mjs write --stdin"
+bash_case "api-roles.mjs check -> allow" allow "node scripts/lib/api-roles.mjs check"
+bash_case "api-roles.mjs accounts -> allow" allow "node scripts/lib/api-roles.mjs accounts judge"
+bash_case "a grep for write in api-roles.mjs -> allow" allow "git grep -n write -- scripts/lib/api-roles.mjs"
 
 echo "== Bash writes =="
 bash_case "redirect into the config -> block" block "echo '{\"graphify\":{\"salus_ollama_cloud_ok\":true}}' > $CFG"
@@ -306,6 +457,9 @@ big_patch 1000 > "$T/p1000.txt"
 # bash 3.2 on the macOS runner took 7.3 s here (macos-cadence run 40745067827); the 60 s hook budget is what matters.
 CAP_BOUND_MS=3000; [ "$(uname -s)" = Darwin ] && CAP_BOUND_MS=20000 # prim-ok: Darwin timing budget
 big_case "1000 benign headers (at the cap) -> allow inside the time bound" allow "$T/p1000.txt" "$CAP_BOUND_MS"
+sed 's|src/dir/file|Src/DiR/FiLe|' "$T/p1000.txt" > "$T/p1000m.txt"
+FOLD_BOUND_MS=12000; [ "$(uname -s)" = Darwin ] && FOLD_BOUND_MS=24000
+HIMMEL_GUARD_FORCE_DARWIN=1 big_case "7888 Darwin seam: 1000 benign mixed-case headers (at the cap) -> allow inside the time bound" allow "$T/p1000m.txt" "$FOLD_BOUND_MS"
 big_patch 1001 > "$T/p1001.txt"
 big_case "1001 benign headers (over the cap) -> block" block "$T/p1001.txt"
 big_patch 999 "*** Update File: $CFG" > "$T/pcfg.txt"
@@ -497,6 +651,171 @@ export HIMMEL_CONFIG_AUDIT_ENV_FILE="$T/loop/l1/x"
 bsd_file_case "a .env write when the station .env cannot be resolved -> block (fail-closed)" block "$T/other/.env"
 bsd_file_case "a non-.env write when the station .env cannot be resolved -> allow" allow "$T/other/notes.txt"
 unset HIMMEL_CONFIG_AUDIT_ENV_FILE
+
+echo "== HIMMEL-7888 round 2: Darwin folds on the resolved forms, and the lexical form resolved =="
+mkdir -p "$T/StAtIoN-Env" "$T/CoNf" "$T/CrEdIt"
+: > "$T/StAtIoN-Env/.env"
+ln -s "$HOME/.HIMMEL/config.json" "$T/AlCfg.json"
+ln -s "$HOME/.HIMMEL/state/api-credit/roles.json" "$T/AlRoles.json"
+ln -s "$HOME/.HIMMEL/outside-contributors.json" "$T/AlStore.json"
+ln -s "$HOME/.HIMMEL/project.conf" "$T/AlProj.conf"
+ln -s "$HOME/.HIMMEL/notes.txt" "$T/AlNotes.txt"
+ln -s "$T/elsewhere/himmel.conf" "$T/CoNf/himmel.conf"
+export HIMMEL_GUARD_FORCE_DARWIN=1
+export HIMMEL_CONFIG_AUDIT_ENV_FILE="$T/StAtIoN-Env/.env"
+file_case "7888 Darwin: Write to the station .ENV -> block" block Write "$T/StAtIoN-Env/.ENV"
+patch_case "7888 Darwin: apply_patch on the station .ENV -> block" block "*** Begin Patch${NL}*** Update File: $T/StAtIoN-Env/.ENV${NL}@@${NL}-a${NL}+b${NL}*** End Patch"
+file_case "7888 Darwin control: another project's .ENV -> allow" allow Write "$T/other/.ENV"
+unset HIMMEL_CONFIG_AUDIT_ENV_FILE
+file_case "7888 Darwin: alias to ~/.HIMMEL/config.json -> block" block Write "$T/AlCfg.json"
+file_case "7888 Darwin: alias to the role map in another case -> block" block Write "$T/AlRoles.json"
+file_case "7888 Darwin: alias to outside-contributors.json in another case -> block" block Write "$T/AlStore.json"
+file_case "7888 Darwin control: alias to ~/.HIMMEL/notes.txt -> allow" allow Write "$T/AlNotes.txt"
+patch_case "7888 Darwin: apply_patch header through an alias to the config -> block" block "*** Begin Patch${NL}*** Update File: $T/AlCfg.json${NL}@@${NL}*** End Patch"
+patch_case "7888 Darwin: apply_patch header through an alias to project.conf -> block" block "*** Begin Patch${NL}*** Update File: $T/AlProj.conf${NL}@@${NL}*** End Patch"
+patch_case "7888 Darwin: apply_patch header through an alias to outside-contributors.json -> block" block "*** Begin Patch${NL}*** Update File: $T/AlStore.json${NL}@@${NL}*** End Patch"
+patch_case "7888 Darwin control: apply_patch header through an alias to notes.txt -> allow" allow "*** Begin Patch${NL}*** Update File: $T/AlNotes.txt${NL}@@${NL}*** End Patch"
+export HIMMEL_CONFIG_DIR="$T/CoNf"
+file_case "7888 Darwin: HIMMEL_CONFIG_DIR written to in another case -> block" block Write "$T/CONF/himmel.conf"
+file_case "7888 Darwin control: HIMMEL_CONFIG_DIR, another file -> allow" allow Write "$T/CONF/notes.txt"
+bash_case "7888 Darwin: a Bash redirect onto HIMMEL_CONFIG_DIR's himmel.conf in another case -> block" block "echo x > $T/CONF/himmel.conf"
+bash_case "7888 Darwin: a Bash tee onto a HIMMEL_CONFIG_DIR profile in another case -> block" block "tee $T/CONF/profiles/lab.conf"
+bash_case "7888 Darwin control: a Bash redirect onto another file in HIMMEL_CONFIG_DIR in another case -> allow" allow "echo x > $T/CONF/notes.txt"
+unset HIMMEL_CONFIG_DIR
+export HIMMEL_API_CREDIT_CONFIG="$T/CrEdIt/config.json"
+file_case "7888 Darwin: HIMMEL_API_CREDIT_CONFIG role map written to in another case -> block" block Write "$T/CREDIT/roles.json"
+file_case "7888 Darwin control: HIMMEL_API_CREDIT_CONFIG, another file -> allow" allow Write "$T/CREDIT/config.json"
+bash_case "7888 Darwin: a Bash redirect onto the HIMMEL_API_CREDIT_CONFIG role map in another case -> block" block "echo x > $T/CREDIT/roles.json"
+bash_case "7888 Darwin control: a Bash redirect onto another file beside the role map in another case -> allow" allow "echo x > $T/CREDIT/config.json"
+unset HIMMEL_API_CREDIT_CONFIG
+unset HIMMEL_GUARD_FORCE_DARWIN
+ln -s "$HOME/.himmel" "$T/S"
+file_case "7888 lexical form resolved: S/L/../config.json (S is ~/.himmel, L is elsewhere) -> block" block Write "$T/S/L/../config.json"
+file_case "7888 control: S/L/../notes.txt -> allow" allow Write "$T/S/L/../notes.txt"
+
+echo "== HIMMEL-7888 / HIMMEL-10322: a Bash path operand is judged by its physical location =="
+bash_case "10322 redirect through a symlinked directory to himmel.conf -> block" block "echo x > $T/station-alias/himmel.conf"
+bash_case "10322 cp through a symlinked directory onto himmel.conf -> block" block "cp $T/x $T/station-alias/himmel.conf"
+bash_case "10322 tee through a symlinked directory onto a profile -> block" block "tee $T/station-alias/profiles/lab.conf"
+bash_case "10322 sed -i through a symlinked directory on himmel.conf -> block" block "sed -i s/a/b/ $T/station-alias/himmel.conf" # gnu-ok: fixture payload, never executed
+run "10322 a relative symlinked path to himmel.conf (payload cwd) -> block" block "$(jq -nc --arg c "cp x station-alias/himmel.conf" --arg d "$T" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')"
+bash_case "10322 a symlink to the config file written by redirect -> block" block "echo x > $T/alias.json"
+run "10322 a bare file name that is a symlink to the config (payload cwd) -> block" block "$(jq -nc --arg c "cp x alias.json" --arg d "$T" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')"
+run "10322 a bare file name that is a symlink to himmel.conf (payload cwd) -> block" block "$(jq -nc --arg c "echo x > himmel.conf" --arg d "$T/station-alias" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')"
+run "10322 control: a bare unrelated file name (payload cwd) -> allow" allow "$(jq -nc --arg c "cp x notes.txt" --arg d "$T" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')"
+filler=""; for _i in $(seq 1 150); do filler="$filler w$_i"; done
+bash_case "10322 plain words before the operand do not use up its budget -> block" block "echo$filler; cp x $T/alias.json"
+bash_case "10322 control: many plain words and an unrelated operand -> allow" allow "echo$filler; cp x $T/notes.txt"
+run "10322 malformed payload naming himmel.conf through a symlinked directory -> block" block "{not json $T/station-alias/himmel.conf"
+run "10322 malformed payload naming a profile through a symlinked directory -> block" block "{not json $T/station-alias/profiles/lab.conf"
+run "10322 unparseable JSON with the station path as a string value -> block" block "{\"tool_input\":{\"file_path\":\"$T/station-alias/himmel.conf\""
+ln -s "$T/station" "$T/a,b" || { echo "FAIL: cannot build the comma fixture" >&2; exit 1; }
+run "10322 malformed payload with a literal comma in a symlinked station path -> block" block "{not json $T/a,b/himmel.conf"
+{ mkdir -p "$T/nojq-bin" && for _t in bash cat tr readlink dirname; do ln -sf "$(command -v "$_t")" "$T/nojq-bin/$_t"; done; } || { echo "FAIL: cannot build the jq-less PATH" >&2; exit 1; }
+nojq_case() {
+    local rc got
+    printf '%s' "$3" | PATH="$T/nojq-bin" "$T/nojq-bin/bash" "$HOOK" >/dev/null 2>&1
+    rc=$?
+    case "$rc" in 0) got=allow ;; 2) got=block ;; *) got="?(rc=$rc)" ;; esac
+    if [ "$got" = "$2" ]; then ok "$1"; else bad "$1 - expected $2 got $got"; fi
+}
+nojq_case "10322 no jq: a JSON payload with a station path through a symlinked directory -> block" block "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$T/station-alias/himmel.conf\"}}"
+nojq_case "10322 no jq: control, an unrelated path through a symlinked directory -> allow" allow "{\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$T/station-alias/notes.txt\"}}"
+run "10322 unparseable JSON with a literal comma in the station path string -> block" block "{\"tool_input\":{\"file_path\":\"$T/a,b/himmel.conf\""
+run "10322 control: unparseable JSON with an unrelated string value -> allow" allow "{\"tool_input\":{\"file_path\":\"$T/station-alias/notes.txt\""
+{ mkdir -p "$T/cfgreal/profiles" && ln -s "$T/cfgreal" "$T/cfglink" && ln -s "$T/elsewhere/himmel.conf" "$T/cfgreal/himmel.conf"; } || { echo "FAIL: cannot build the config-dir fixtures" >&2; exit 1; }
+HIMMEL_CONFIG_DIR="$T/cfglink"; export HIMMEL_CONFIG_DIR
+bash_case "10322 a profile spelled by the physical config directory when HIMMEL_CONFIG_DIR is a symlink and himmel.conf links elsewhere -> block" block "tee $T/cfgreal/profiles/lab.conf"
+bash_case "10322 a local override spelled by the physical config directory when HIMMEL_CONFIG_DIR is a symlink -> block" block "echo x > $T/cfgreal/himmel.conf.local"
+bash_case "10322 control: another file in the physical config directory -> allow" allow "echo x > $T/cfgreal/notes.txt"
+unset HIMMEL_CONFIG_DIR
+run "10322 control: malformed payload naming an unrelated file through a symlinked directory -> allow" allow "{not json $T/station-alias/notes.txt"
+bash_case "10322 control: cat through a symlinked directory -> allow" allow "cat $T/station-alias/himmel.conf"
+bash_case "10322 control: cp through a symlinked directory onto an unrelated file -> allow" allow "cp $T/x $T/station-alias/notes.txt"
+bash_case "10322 control: redirect to a symlink of an unrelated file -> allow" allow "echo x > $T/AlNotes.txt"
+
+echo "== HIMMEL-7888 / HIMMEL-10332: a copy or move onto the config directory =="
+mkdir -p "$T/payload" "$T/backup"
+bash_case "10332 cp -r onto ~/.himmel/ -> block" block "cp -r $T/payload/. $HOME/.himmel/"
+bash_case "10332 cp -r onto ~/.himmel (no slash) -> block" block "cp -r $T/payload/. $HOME/.himmel"
+bash_case "10332 cp -r onto the tilde spelling -> block" block "cp -r $T/payload/. ~/.himmel/"
+bash_case "10332 cp -r onto the \$HOME spelling -> block" block "cp -r $T/payload/. \$HOME/.himmel/"
+bash_case "10332 cp -r onto a quoted destination -> block" block "cp -r $T/payload/. \"$HOME/.himmel/\""
+bash_case "10332 cp -t onto the directory -> block" block "cp -r -t $HOME/.himmel/ $T/payload/x"
+bash_case "10332 cp --target-directory= onto the directory -> block" block "cp -r --target-directory=$HOME/.himmel $T/payload/x"
+bash_case "10332 rsync onto ~/.himmel/ -> block" block "rsync -a $T/payload/ $HOME/.himmel/"
+bash_case "10332 mv onto ~/.himmel/ -> block" block "mv $T/payload $HOME/.himmel/"
+bash_case "10332 mv of a directory's contents onto the directory glob -> block" block "mv $T/payload/* $HOME/.himmel/*"
+bash_case "10332 cp -r onto a relative .himmel/ -> block" block "cp -r $T/payload/. .himmel/"
+bash_case "10332 cp -r onto the directory after a chained command -> block" block "echo hi; cp -r $T/payload/. $HOME/.himmel/"
+bash_case "10332 cp -r onto a symlinked spelling of the directory -> block" block "cp -r $T/payload/. $T/S/"
+bash_case "10332 cp -r onto the directory inside an if block -> block" block "if true; then cp -r $T/payload/. $HOME/.himmel/; fi"
+bash_case "10332 cp -r onto the directory inside a for loop -> block" block "for f in a; do cp -r $T/payload/. $HOME/.himmel/; done"
+bash_case "10332 cp -r onto the directory inside a brace group -> block" block "{ cp -r $T/payload/. $HOME/.himmel/; }"
+bash_case "10332 control: cp -r into an unrelated directory inside an if block -> allow" allow "if true; then cp -r $T/payload/. $T/backup/; fi"
+bash_case "10332 control: cp -r into an unrelated directory -> allow" allow "cp -r $T/payload/. $T/backup/"
+bash_case "10332 control: rsync into an unrelated directory -> allow" allow "rsync -a $T/payload/ $T/backup/"
+bash_case "10332 control: mv into an unrelated directory -> allow" allow "mv $T/payload $T/backup/"
+bash_case "10332 control: copying OUT of the config directory -> allow" allow "cp -r $HOME/.himmel/. $T/backup/"
+bash_case "10332 control: reading the config file -> allow" allow "cat $HOME/.himmel/config.json"
+bash_case "10332 control: ls of the config directory -> allow" allow "ls $HOME/.himmel/"
+bash_case "10332 control: cp onto a name that only ends like it -> allow" allow "cp -r $T/payload/. $T/not.himmelx/"
+export HIMMEL_GUARD_FORCE_DARWIN=1
+bash_case "10332 Darwin: cp -r onto ~/.HIMMEL/ -> block" block "cp -r $T/payload/. $HOME/.HIMMEL/"
+bash_case "10332 Darwin control: cp -r into an unrelated directory -> allow" allow "cp -r $T/payload/. $T/backup/"
+unset HIMMEL_GUARD_FORCE_DARWIN
+
+echo "== a file path over the CLI's 4096 limit =="
+bytes_of() { printf '%s' "$1" | wc -c | tr -d ' '; }
+need_bytes() {
+    local n
+    n="$(bytes_of "$2")"
+    case "$n" in '' | *[!0-9]*) echo "FAIL: fixture $1 could not be measured" >&2; exit 1 ;; esac
+    if [ "$n" -lt "$3" ] || [ "$n" -gt "$4" ]; then echo "FAIL: fixture $1 is $n bytes, not $3 to $4" >&2; exit 1; fi
+}
+mkpath() {
+    local p="$1/" seg n
+    seg="$(printf 'a%.0s' $(seq 1 99))/"
+    n="$(bytes_of "$p")"
+    while [ $((n + 100)) -lt "$2" ]; do p="$p$seg"; n=$((n + 100)); done
+    while [ "$n" -lt "$2" ]; do p="${p}b"; n=$((n + 1)); done
+    printf '%s' "$p"
+}
+SP_PAD="$(printf ' %.0s' $(seq 1 4100))"
+NL_PAD="$(printf '\n%.0s' $(seq 1 4100); printf x)"; NL_PAD="${NL_PAD%x}"
+P4096="$(mkpath "$T/long" 4096)"
+P4097="${P4096}b"
+U4="$(printf '\360\237\230\200')"
+SEG4=""; for _i in $(seq 1 50); do SEG4="$SEG4$U4"; done
+PU="$T/wide"; for _i in $(seq 1 22); do PU="$PU/$SEG4"; done
+P_NL="$T/notes.txt$NL_PAD"
+need_bytes "the 4096-byte path" "$P4096" 4096 4096
+need_bytes "the 4097-byte path" "$P4097" 4097 4097
+need_bytes "the non-ASCII path" "$PU" 4097 1000000
+P_NL_BYTES=$(($(bytes_of "$T/notes.txt") + 4100))
+need_bytes "the newline-padded path" "$P_NL" "$P_NL_BYTES" "$P_NL_BYTES"
+P_SP_BYTES=$(($(bytes_of "$CFG") + 4100))
+need_bytes "the space-padded config path" "$CFG$SP_PAD" "$P_SP_BYTES" "$P_SP_BYTES"
+file_case "Write to the config, padded past the CLI's 4096 limit -> block" block Write "$CFG$SP_PAD"
+file_case "symlink resolving to the config, padded past the CLI's 4096 limit -> block" block Write "$T/alias.json$SP_PAD"
+file_case "control: a benign path of exactly 4096 bytes -> allow" allow Write "$P4096"
+file_case "a benign path of 4097 bytes -> block" block Write "$P4097"
+file_case "a benign non-ASCII path over 4096 bytes -> block" block Write "$PU"
+file_case "a benign short path followed by 4100 newlines -> block" block Write "$P_NL"
+mkshim() {
+    mkdir -p "$1" || return 1
+    printf '#!/bin/sh\ncase "$*" in *utf8bytelength*) cat >/dev/null; [ %s = junk ] && { echo x; exit 0; }; exit 1 ;; esac\nexec "%s" "$@"\n' "$2" "$(command -v jq)" > "$1/jq" && chmod +x "$1/jq"
+}
+{ mkshim "$T/shim-fail" fail && mkshim "$T/shim-junk" junk; } || { echo "FAIL: cannot build the jq shims" >&2; exit 1; }
+PATH="$T/shim-fail:$PATH" file_case "the path-length read fails -> block" block Write "$T/notes.txt"
+PATH="$T/shim-junk:$PATH" file_case "the path-length read prints no integer -> block" block Write "$T/notes.txt"
+run "NotebookEdit with a notebook_path of 4097 bytes -> block" block "$(jq -nc --arg p "$P4097" '{tool_name:"NotebookEdit",tool_input:{notebook_path:$p}}')"
+LONG_ERR="$(jq -nc --arg p "$P4097" '{tool_name:"Write",tool_input:{file_path:$p}}' | $TO bash "$HOOK" 2>&1 >/dev/null)"
+case "$LONG_ERR" in
+    *salus*) bad "the over-limit refusal asks for a shorter path, not the config remedy - got the config remedy" ;;
+    *"shorter path"*) ok "the over-limit refusal asks for a shorter path, not the config remedy" ;;
+    *) bad "the over-limit refusal asks for a shorter path, not the config remedy - got: $LONG_ERR" ;;
+esac
 
 echo "== malformed payloads =="
 run "malformed JSON naming the config -> block" block "{not json $CFG"

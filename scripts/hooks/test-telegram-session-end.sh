@@ -3,9 +3,9 @@
 #
 # Builds a throwaway git repo + transcript, drives the hook in CHILD MODE
 # (`__himmel_detached <payload-file>`, same seam test-jira-nudge-on-end.sh
-# uses) with a stub `bun` on PATH, and asserts: (1) TELEGRAM_GROUP_CHAT_ID
-# unset -> silent no-op, bun never invoked; (2) TELEGRAM_GROUP_CHAT_ID set ->
-# bun invoked with the "sessionend" arg + the composed TG_* env, including the
+# uses) with a stub `bun` on PATH, and asserts: (1) HIMMEL_SESSION_STATUS=0
+# -> silent no-op, bun never invoked, and no chat id from a repo .env reaches
+# the relay; (2) bun invoked with the "sessionend" arg + the composed TG_* env, including the
 # transcript-extracted last-assistant text; (3) a salus-named repo still
 # relays a status but NEVER forwards transcript content (TG_LAST_ASSISTANT
 # stays empty — the guard trips before extraction, not after).
@@ -39,6 +39,7 @@ cat > "$STUB_DIR/bun" <<EOF
 echo called >> "$BUN_LOG"
 {
     printf 'ARGS=%s\n' "\$*"
+    printf 'TELEGRAM_GROUP_CHAT_ID=%s\n' "\${TELEGRAM_GROUP_CHAT_ID:-}"
     printf 'TG_REPO_NAME=%s\n' "\${TG_REPO_NAME:-}"
     printf 'TG_BRANCH=%s\n' "\${TG_BRANCH:-}"
     printf 'TG_LAST_ASSISTANT=%s\n' "\${TG_LAST_ASSISTANT:-}"
@@ -73,47 +74,43 @@ build_case() {
 # run_hook <chat_id or empty> <wait_secs> — drives child mode, waits up to
 # <wait_secs> for the detached relay to fire (or gives up).
 run_hook() {
-    local chat_id="$1" wait_secs="$2"
+    local mode="$1" wait_secs="$2"
     rm -f "$BUN_LOG" "$BUN_ARGS"
     local pf
     pf="$(mktemp "$ROOT_TMP/payload.XXXXXX")"
     printf '%s' "$CASE_PAYLOAD" > "$pf"
-    if [ "$chat_id" = "__EMPTY__" ]; then
-        # exported-but-EMPTY: distinct from unset — must suppress.
-        env PATH="$STUB_DIR:$PATH" TELEGRAM_GROUP_CHAT_ID="" \
+    if [ "$mode" = off ]; then
+        env -u TELEGRAM_GROUP_CHAT_ID PATH="$STUB_DIR:$PATH" HIMMEL_SESSION_STATUS=0 \
             bash "$HOOK" __himmel_detached "$pf" >/dev/null 2>&1
-    elif [ -n "$chat_id" ]; then
-        env PATH="$STUB_DIR:$PATH" TELEGRAM_GROUP_CHAT_ID="$chat_id" \
+    elif [ "$mode" = empty ]; then
+        env -u HIMMEL_SESSION_STATUS TELEGRAM_GROUP_CHAT_ID= PATH="$STUB_DIR:$PATH" \
             bash "$HOOK" __himmel_detached "$pf" >/dev/null 2>&1
     else
-        env -u TELEGRAM_GROUP_CHAT_ID PATH="$STUB_DIR:$PATH" \
+        env -u TELEGRAM_GROUP_CHAT_ID -u HIMMEL_SESSION_STATUS PATH="$STUB_DIR:$PATH" \
             bash "$HOOK" __himmel_detached "$pf" >/dev/null 2>&1
     fi
     local w=0
     while [ ! -f "$BUN_LOG" ] && [ "$w" -lt "$wait_secs" ]; do sleep 1; w=$((w + 1)); done
 }
 
-# 1. Unset TELEGRAM_GROUP_CHAT_ID -> silent no-op, bun never invoked.
 build_case "himmel"
-run_hook "" 2
-if [ ! -f "$BUN_LOG" ]; then pass "unset chat id: bun never invoked (silent no-op)"; else fail "unset chat id: bun never invoked (silent no-op)"; fi
+run_hook off 2
+if [ ! -f "$BUN_LOG" ]; then pass "HIMMEL_SESSION_STATUS=0: bun never invoked (silent no-op)"; else fail "HIMMEL_SESSION_STATUS=0: bun never invoked (silent no-op)"; fi
+run_hook "" 5
+if [ -f "$BUN_LOG" ]; then pass "switch unset: bun invoked (the off case above is live)"; else fail "switch unset: bun invoked (the off case above is live)"; fi
 
-# 1b. Exported EMPTY TELEGRAM_GROUP_CHAT_ID while the repo .env HOLDS a chat id
-# : an explicit empty override is deliberate suppression — the
-#     hook must exit before load_dotenv can fill the id from .env. The unset
-#     twin on the same fixture proves .env is live (bun IS invoked), so the
-#     suppression assertion is not vacuous.
+run_hook empty 2
+if [ ! -f "$BUN_LOG" ]; then pass "TELEGRAM_GROUP_CHAT_ID set empty: bun never invoked"; else fail "TELEGRAM_GROUP_CHAT_ID set empty: bun never invoked"; fi
+
 build_case "himmel"
 printf 'TELEGRAM_GROUP_CHAT_ID=-1009999\n' > "$CASE_REPO/.env"
-run_hook "__EMPTY__" 2
-if [ ! -f "$BUN_LOG" ]; then pass "exported-empty chat id + .env id: bun never invoked (explicit empty suppresses)"; else fail "exported-empty chat id + .env id: bun never invoked (explicit empty suppresses)"; fi
 run_hook "" 5
-if [ -f "$BUN_LOG" ]; then pass "unset chat id + .env id: bun invoked (.env fixture is live)"; else fail "unset chat id + .env id: bun invoked (.env fixture is live)"; fi
+if grep -q '^TELEGRAM_GROUP_CHAT_ID=$' "$BUN_ARGS" 2>/dev/null; then pass "no chat id reaches the relay"; else fail "no chat id reaches the relay (got: $(cat "$BUN_ARGS" 2>/dev/null))"; fi
 
-# 2. Set TELEGRAM_GROUP_CHAT_ID -> bun invoked with sessionend + composed env.
+# 2. Bun invoked with sessionend + composed env.
 build_case "himmel"
-run_hook "-1001234" 5
-if [ -f "$BUN_LOG" ] && [ "$(grep -c . "$BUN_LOG")" = "1" ]; then pass "set chat id: bun invoked exactly once"; else fail "set chat id: bun invoked exactly once"; fi
+run_hook "" 5
+if [ -f "$BUN_LOG" ] && [ "$(grep -c . "$BUN_LOG")" = "1" ]; then pass "bun invoked exactly once"; else fail "bun invoked exactly once"; fi
 if grep -q 'ARGS=run .*session-status\.ts sessionend' "$BUN_ARGS" 2>/dev/null; then
     pass "bun invoked with the 'sessionend' arg"
 else
@@ -130,7 +127,7 @@ fi
 #    content), but the status still relays (redaction happens downstream, not
 #    by silently dropping the whole session-end status).
 build_case "salus-vault"
-run_hook "-1001234" 5
+run_hook "" 5
 if [ -f "$BUN_LOG" ]; then pass "salus repo: bun still invoked (status still relays, redacted downstream)"; else fail "salus repo: bun still invoked"; fi
 if grep -q '^TG_LAST_ASSISTANT=$' "$BUN_ARGS" 2>/dev/null; then
     pass "salus repo: TG_LAST_ASSISTANT never populated (transcript content never read)"
@@ -152,7 +149,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     _t0=$(date +%s)
     printf '%s' "$CASE_PAYLOAD" | "$_TIMEOUT_BIN" 20 env PATH="$STUB_DIR:$PATH" \
         TMPDIR="$ROOT_TMP" HIMMEL_STOP_QUEUE_OFF=1 \
-        TELEGRAM_GROUP_CHAT_ID="-1001234" TELEGRAM_SESSION_END_TEST_DELAY=5 \
+        TELEGRAM_SESSION_END_TEST_DELAY=5 \
         bash "$HOOK" >/dev/null 2>&1; rc4=$?
     _elapsed=$(( $(date +%s) - _t0 ))
     # Settle: an un-delayed child relays within this window, so sampling it

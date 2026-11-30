@@ -3,16 +3,24 @@
 # Route, threat model and why the classifier refuses the flag: docs/internals/bypass-launch-route.md.
 #
 #   bypass-launchd.sh --bucket <handover bucket> --until <YYYY-MM-DD>
+#   bypass-launchd.sh --check --bucket <handover bucket> [--request <file>]
 #
 # The operator starts it once from their own shell, never from a Claude session (it refuses CLAUDECODE):
-#   setsid nohup bash <repo>/scripts/station-ops/bypass-launchd.sh --bucket <bucket> --until <date> >/dev/null 2>&1 &
-# It stops at --until 00:00Z (at most 7 days ahead) or when <bucket>/bypass-queue/stop exists.
+#   nohup bash <repo>/scripts/station-ops/bypass-launchd.sh --bucket <bucket> --until <date> >/dev/null 2>&1 &
+# (on Linux, put setsid before nohup.) Or `himmelctl bypass on` installs the service unit (systemd user unit, macOS LaunchAgent)
+# that starts it as /bin/bash -p ... --until forever; docs/internals/bypass-launch-route.md, "Run it as a service".
+# It stops at --until 00:00Z (at most 7 days ahead) or when <bucket>/bypass-queue/stop exists. `--until forever` is accepted only
+# under the unit (docs/internals/bypass-launch-route.md).
 #
 # A chief requests a launch by writing <bucket>/bypass-queue/<anything>.req holding these lines:
 #   brief=<absolute brief path directly in the bucket>   model=<allowlisted model id>   chief=<chief session name>
 #   flags=<comma list, at most 5, each in the flag registry>   (optional; default HIMMEL_HOOK_INTEGRITY_BYPASS_OK)
 #   effort=<low|medium|high|xhigh>                 (optional)
 #   decision=<operator decision number>            (required when a flag is decision tier, HIMMEL_BILLED_OK included)
+#   api_account=<A, B, C, D or auto>               (optional, absent by default; launches with WORKER_SESSION_API_LANE=on and
+#                                                   WORKER_SESSION_API_ACCOUNT=<name>, named in the ask and the GRANT log line)
+#   blocks=<#n tokens, single spaces>              (optional; the pull requests the work blocks, named in the ask)
+#   recommend=<go | no | no:<reason, at most 60 characters>>   (required; the chief's word, shown in the ask)
 # Which flag a go code may grant: the registry scripts/himmelctl/lib/bypass-flags.json is the list of hook flags and
 # scripts/station-ops/bypass-flag-tiers.tsv gives each a tier: grant, decision (needs decision=), floor (never granted;
 # launch it from your own shell) or none (not a switch). Both are read once at start from HEAD of this checkout with the
@@ -20,50 +28,126 @@
 # registry has uncommitted changes, so a new flag needs a commit, an update and a restart. Every git call in it ignores
 # refs/replace and a configured fsmonitor, so neither can change what is read or run.
 # A launch clears every name the registry or the tier file holds and every inherited *_OK or *_BYPASS* name, then sets only
-# the granted flags. The ask names each granted flag with its registry text.
+# the granted flags. The ask names each granted flag and the hook its registry text says it skips.
 # The operator id is allowFrom[0] of the bridge access.json (TELEGRAM_ACCESS_PATH); the inbound journal is
 # BRIDGE_ROOT/inbound.jsonl. Test seams: BYPASSD_SEND (a program given the message), BYPASSD_LAUNCHER (run in
-# place of headed-arm-worker.sh with its arguments), BYPASSD_POLL, BYPASSD_SETTLE.
-# Exit 0 stopped or expired; 1 already running; 2 refused to start.
+# place of headed-arm-worker.sh with its arguments), BYPASSD_POLL, BYPASSD_SETTLE, BYPASSD_TTL (seconds a go is valid, default 21600).
+# --check runs the start checks (not the Claude-session refusal, the lock, --until or the operator id) and, with
+# --request, the request check the loop runs. It prints accepted or refused: <reason>, then daemon: none, daemon: live
+# pid=<p> or daemon: live pid=<p>, holding (<cause>). It takes no lock and sends nothing. Exit 0 accepted, 1 refused,
+# 2 a start check failed.
+# Exit 0 stopped or expired; 3 already running (the only code the unit does not restart); 2 refused to start; 1 any other failure.
 set -uo pipefail
+
+die() { echo "bypass-launchd: $*" >&2; exit 2; }
+SERVICE='' MANAGED='' PW_HOME=''
+[ "${BYPASSD_SERVICE:-}" = 1 ] && SERVICE=1
+if [ -n "$SERVICE" ]; then
+    if [ "$(uname -s)" = Darwin ]; then [ "${XPC_SERVICE_NAME:-}" = com.himmel.bypass-launchd ] && MANAGED=1
+    else [ -n "${INVOCATION_ID:-}" ] && MANAGED=1; fi
+fi
+watch_main() {
+    local main=$1 f=$2 secs=$3 tick=$4 args mt now
+    while :; do
+        sleep "$tick"
+        kill -0 "$main" 2>/dev/null || return 0
+        args=$(ps -p "$main" -o args= 2>/dev/null)
+        case $args in *bypass-launchd.sh*) ;; *) return 0 ;; esac
+        mt=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null) || mt=0
+        now=$(date +%s)
+        if [ $((now - mt)) -gt "$secs" ]; then kill -9 "$main" 2>/dev/null; return 0; fi
+    done
+}
+if [ "${1:-}" = --watch ]; then
+    [ -z "${CLAUDECODE:-}" ] || die "refusing to start from inside a Claude session; the operator starts it from their own shell"
+    [ $# -eq 5 ] || die "usage: --watch <pid> <file> <secs> <tick>"
+    watch_main "$2" "$3" "$4" "$5"; exit 0
+fi
+if [ -n "$MANAGED" ]; then
+    case $- in *p*) ;; *) die "refusing to start without bash -p (the unit starts it as /bin/bash -p, so BASH_ENV, SHELLOPTS and BASHOPTS from the manager are ignored)" ;; esac
+    if [ "$(uname -s)" = Darwin ]; then PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin; else PATH=/usr/local/bin:/usr/bin:/bin; fi
+    export PATH LC_ALL=C TZ=UTC
+    unset POSIXLY_CORRECT TMOUT LOCPATH GCONV_PATH BYPASSD_LAUNCHER BYPASSD_SEND BYPASSD_POLL BYPASSD_SETTLE BYPASSD_TTL BYPASSD_CALL_TIMEOUT \
+        BYPASSD_WATCHDOG_SECS BYPASSD_WATCHDOG_TICK BYPASSD_CHILD_PASS TELEGRAM_ACCESS_PATH BRIDGE_ROOT HANDOVER_DIR HIMMEL_CONFIG_DIR
+    set +o posix
+    if [ "$(uname -s)" = Darwin ]; then unset XDG_RUNTIME_DIR; else XDG_RUNTIME_DIR="/run/user/$(id -u)"; export XDG_RUNTIME_DIR; fi
+fi
+if [ -n "$SERVICE" ]; then
+    if [ "$(uname -s)" = Darwin ]; then PW_HOME=$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory 2>/dev/null | sed -n 's/^NFSHomeDirectory: //p')
+    else PW_HOME=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6); fi
+    [ -n "$PW_HOME" ] || die "cannot read the passwd home of uid $(id -u)"
+    [ -z "$MANAGED" ] || [ "${HOME:-}" = "$PW_HOME" ] || die "HOME (${HOME:-unset}) differs from the passwd home ($PW_HOME); the unit pins HOME, so the manager's environment was changed"
+fi
+HOMEDIR="${PW_HOME:-$HOME}"
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 KIT="$REPO/scripts/handover/chief-kit"
+[ -z "$SERVICE" ] || . "$REPO/scripts/lib/portable-timeout.sh"
 LAUNCHER="${BYPASSD_LAUNCHER:-$KIT/headed-arm-worker.sh}"
-INBOUND="${BRIDGE_ROOT:-$HOME/.claude/handover/bridge}/inbound.jsonl"
-ACCESS="${TELEGRAM_ACCESS_PATH:-$HOME/.claude/channels/telegram/access.json}"
+INBOUND="${BRIDGE_ROOT:-$HOMEDIR/.claude/handover/bridge}/inbound.jsonl"
+ACCESS="${TELEGRAM_ACCESS_PATH:-$HOMEDIR/.claude/channels/telegram/access.json}"
 POLL="${BYPASSD_POLL:-5}"
-TTL=21600
-
-die() { echo "bypass-launchd: $*" >&2; exit 2; }
-[ -z "${CLAUDECODE:-}" ] || die "refusing to start from inside a Claude session; the operator starts it from their own shell"
-BUCKET='' until=''
+TTL="${BYPASSD_TTL:-21600}"
+CALLT="${BYPASSD_CALL_TIMEOUT:-60}"
+WSECS="${BYPASSD_WATCHDOG_SECS:-300}"
+WTICK="${BYPASSD_WATCHDOG_TICK:-30}"
+BUCKET='' until='' CHECK='' REQ_FILE=''
 while [ $# -gt 0 ]; do
+    [ "$1" = --check ] && { CHECK=1; shift; continue; }
     [ $# -ge 2 ] || die "missing value for $1"
-    case $1 in --bucket) BUCKET=$2 ;; --until) until=$2 ;; *) die "unknown argument $1" ;; esac
+    case $1 in --bucket) BUCKET=$2 ;; --until) until=$2 ;; --request) REQ_FILE=$2 ;; *) die "unknown argument $1" ;; esac
     shift 2
 done
+[ -n "$CHECK" ] || [ -z "$REQ_FILE" ] || die "--request needs --check"
+[ -n "$CHECK" ] || [ -z "${CLAUDECODE:-}" ] || die "refusing to start from inside a Claude session; the operator starts it from their own shell"
 [ -n "$BUCKET" ] && [ -d "$BUCKET" ] && [ -d "$BUCKET/bypass-queue" ] || die "usage: bypass-launchd.sh --bucket <dir holding bypass-queue/> --until <YYYY-MM-DD>"
 BUCKET="$(cd "$BUCKET" && pwd -P)"
 Q="$BUCKET/bypass-queue"
+service_bound() {
+    local unit_pid
+    if [ "$(uname -s)" = Darwin ]; then
+        unit_pid=$(launchctl print "gui/$(id -u)/com.himmel.bypass-launchd" 2>/dev/null | sed -n 's/^[[:space:]]*pid = //p' | head -n 1)
+    else
+        unit_pid=$(systemctl --user show -p MainPID --value himmel-bypass-launchd.service 2>/dev/null)
+    fi
+    [ -n "$unit_pid" ] && [ "$unit_pid" = "$$" ]
+}
+if [ -z "$CHECK" ] && [ "$until" = forever ]; then
+    if [ -z "$SERVICE" ] || ! service_bound; then die "--until forever is only for the service unit (BYPASSD_SERVICE=1, and this process is the service manager's own main process)"; fi
+    EXPIRES=9999999999
+    OP="$(jq -r '.allowFrom[0] // empty' "$ACCESS" 2>/dev/null)" && [[ "$OP" =~ ^[1-9][0-9]*$ ]] || die "no operator id (allowFrom[0]) in $ACCESS"
+elif [ -z "$CHECK" ]; then
 [[ "$until" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "--until wants YYYY-MM-DD"
-EXPIRES="$(date -u -d "$until" +%s 2>/dev/null)" || die "--until $until is not a date"
+# BSD date (macOS) has no -d; probe for its -j -f form once, so GNU date keeps the form it always used.
+if date -j -f %Y-%m-%d 2000-01-01 +%s >/dev/null 2>&1; then
+    EXPIRES="$(date -u -j -f '%Y-%m-%d %H:%M:%S' "$until 00:00:00" +%s 2>/dev/null)" || die "--until $until is not a date"
+else
+    EXPIRES="$(date -u -d "$until" +%s 2>/dev/null)" || die "--until $until is not a date"
+fi
 now="$(date +%s)"
 [ "$EXPIRES" -gt "$now" ] && [ "$EXPIRES" -le $((now + 7 * 86400)) ] || die "--until must be after now and at most 7 days ahead"
 OP="$(jq -r '.allowFrom[0] // empty' "$ACCESS" 2>/dev/null)" && [[ "$OP" =~ ^[1-9][0-9]*$ ]] || die "no operator id (allowFrom[0]) in $ACCESS"
+fi
 LOG="$Q/daemon.log" # t13b-ok: the queue log file name the bucket and chief docs already read; operator-started, bounded by --until
+GG=$(jq -r '.telegram.chats["go-grants"] // empty | select(.state == "reply") | .id | tostring' "${HIMMEL_CONFIG_DIR:-$HOMEDIR/.himmel}/config.json" 2>/dev/null)
+[[ "$GG" =~ ^-[1-9][0-9]{0,15}$ ]] && [ "$(jq -r --arg g "$GG" '.groups[$g].mode // empty' "$ACCESS" 2>/dev/null)" = reply ] || GG=''
 
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+[ -z "$SERVICE" ] || unset GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_EXEC_PATH
 SELF_REL=scripts/station-ops/bypass-launchd.sh TIER_REL=scripts/station-ops/bypass-flag-tiers.tsv REG_REL=scripts/himmelctl/lib/bypass-flags.json
 gitd() { git --no-replace-objects -c core.fsmonitor=false -C "$REPO" "$@"; }
 for p in "$SELF_REL" "$TIER_REL" "$REG_REL"; do
     gitd diff --quiet --no-ext-diff --no-textconv HEAD -- "$p" || die "$p has uncommitted changes in $REPO: commit or restore it, then start again"
 done
 HEAD_SHA=$(gitd rev-parse HEAD 2>/dev/null) || die "cannot read HEAD of $REPO"
-REG_JSON=$(gitd show "$HEAD_SHA:$REG_REL" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
+L_SELF=$(gitd rev-parse --verify -q "$HEAD_SHA:$SELF_REL" 2>/dev/null) || die "cannot read $SELF_REL at HEAD"
+L_TIERS=$(gitd rev-parse --verify -q "$HEAD_SHA:$TIER_REL" 2>/dev/null) || die "cannot read $TIER_REL at HEAD"
+L_REG=$(gitd rev-parse --verify -q "$HEAD_SHA:$REG_REL" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
+LOADED="${L_SELF:0:12}/${L_TIERS:0:12}/${L_REG:0:12}"
+REG_JSON=$(gitd cat-file blob "$L_REG" 2>/dev/null) || die "cannot read $REG_REL at HEAD"
 REG_NAMES=$(jq -r '.flags[].name' <<<"$REG_JSON" 2>/dev/null)
 [ -n "$REG_NAMES" ] || die "cannot read $REG_REL at HEAD: no flags"
-TIER_ROWS=$(gitd show "$HEAD_SHA:$TIER_REL" 2>/dev/null | grep -v -e '^#' -e '^$')
+TIER_ROWS=$(gitd cat-file blob "$L_TIERS" 2>/dev/null | grep -v -e '^#' -e '^$')
 [ -n "$TIER_ROWS" ] || die "cannot read $TIER_REL at HEAD: no rows"
 while IFS=$'\t' read -r n t s _; do
     [[ "$n" =~ ^[A-Z][A-Z0-9_]*$ && "$t" =~ ^(grant|decision|floor|none)$ && -n "$s" ]] || die "cannot read $TIER_REL at HEAD: bad row for '$n'"
@@ -72,108 +156,449 @@ GRANTABLE=$(awk -F'\t' 'NR == FNR { r[$1] = 1; next } ($2 == "grant" || $2 == "d
 grantable=$(printf '%s\n' "$GRANTABLE" | grep -c .)
 strip=()
 while IFS= read -r n; do strip+=(-u "$n"); done < <({ printf '%s\n' "$REG_NAMES"; printf '%s\n' "$TIER_ROWS" | cut -f1; compgen -e | grep -E '_OK$|_BYPASS'; } | sort -u)
-W="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/himmel-chief/gen-briefs"
+# macOS has no /run/user (and a read-only /run): its default is the per-user TMPDIR.
+if [ "$(uname -s)" = Darwin ]; then
+    if [ -n "$MANAGED" ]; then run_dir_default="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)"; else run_dir_default="${TMPDIR:-/tmp}"; fi
+    run_dir_default="${run_dir_default%/}"
+else run_dir_default="/run/user/$(id -u)"; fi
+W="${XDG_RUNTIME_DIR:-$run_dir_default}/himmel-chief/gen-briefs"
+sha256_of() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1" 2>/dev/null; } | cut -d" " -f1; }
+# setsid is util-linux; stock macOS has perl, whose POSIX::setsid does the same before exec.
+if command -v setsid >/dev/null 2>&1; then DETACH=(setsid nohup)
+elif command -v perl >/dev/null 2>&1; then DETACH=(perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' nohup)
+else DETACH=(nohup); fi
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >>"$LOG"; }
-send() {
-    if [ -n "${BYPASSD_SEND:-}" ]; then "$BYPASSD_SEND" "$1" || log "send failed"; return 0; fi
-    bun "$REPO/scripts/telegram/chief-route.ts" reply operator "$1" >/dev/null 2>&1 || log "send failed"
+heartbeat() {
+    [ -n "$SERVICE" ] || return 0
+    : >"$Q/.heartbeat" 2>/dev/null
+    [ -z "${NOTIFY_SOCKET:-}" ] || systemd-notify WATCHDOG=1 >/dev/null 2>&1 || true
 }
-field() { sed -n "s/^$1=//p" "$2" | head -n 1; }
-refuse() { log "REFUSED $2 $1"; mv "$1" "$1.refused"; send "bypass-launchd refused $(basename "$1"): $2"; }
+CHILD_BASE=() SESS=()
+if [ -n "$SERVICE" ]; then
+    child_path=""
+    IFS=: read -ra path_parts <<<"$PATH"
+    for path_part in "${path_parts[@]}"; do
+        [ "$path_part" = "$REPO/scripts/lib/shims" ] || child_path+="${child_path:+:}$path_part"
+    done
+    CHILD_BASE=(HOME="$HOMEDIR" USER="$(id -un)" LOGNAME="$(id -un)" PATH="$child_path:$HOMEDIR/.local/bin:$HOMEDIR/.bun/bin")
+    [[ "${LANG:-}" =~ ^[A-Za-z]{2,3}(_[A-Za-z]{2})?(\.[A-Za-z0-9-]+)?$ ]] && CHILD_BASE+=(LANG="$LANG")
+    if [ "$(uname -s)" = Darwin ]; then
+        mac_tmp="$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null)"; [ -z "$mac_tmp" ] || CHILD_BASE+=(TMPDIR="${mac_tmp%/}")
+    elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then CHILD_BASE+=(XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"); fi
+    pinned_handover=$(sed -n 's/^handover_dir=//p' "$HOMEDIR/.himmel/state/bypass-service/config" 2>/dev/null | head -n 1)
+    [[ "$pinned_handover" =~ ^/[A-Za-z0-9._/@+-]+$ ]] && CHILD_BASE+=(HANDOVER_DIR="$pinned_handover")
+    [ "$(sed -n 's/^worker_tabs=//p' "$HOMEDIR/.himmel/state/bypass-service/config" 2>/dev/null | head -n 1)" = 1 ] && CHILD_BASE+=(HIMMEL_WORKER_SESSION_TABS=1)
+    CHILD_BASE+=(TELEGRAM_ACCESS_PATH="$ACCESS" BRIDGE_ROOT="${INBOUND%/inbound.jsonl}")
+    if [ -z "$MANAGED" ]; then
+        for pass_n in ${BYPASSD_CHILD_PASS:-}; do
+            [[ "$pass_n" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && CHILD_BASE+=("$pass_n=${!pass_n:-}")
+        done
+    fi
+fi
+BUN="bun"; [ -z "$SERVICE" ] || BUN="$HOMEDIR/.bun/bin/bun"
+child() {
+    local t=$1; shift
+    if [ -n "$SERVICE" ]; then timeout -k 2 "$t" env -i "${CHILD_BASE[@]}" ${SESS[@]+"${SESS[@]}"} "$@"; else "$@"; fi
+}
+send() {
+    heartbeat
+    if [ -n "${BYPASSD_SEND:-}" ]; then
+        child "$CALLT" "$BYPASSD_SEND" "$2" "$1" || log "send failed"
+    else
+        [ -z "$SERVICE" ] || [ -x "$BUN" ] || { log "send failed"; return 0; }
+        child "$CALLT" "$BUN" "$REPO/scripts/telegram/chief-route.ts" reply --kind "$1" operator "$2" >/dev/null 2>&1 || log "send failed"
+    fi
+    heartbeat
+    return 0
+}
+sha256_text() { printf '%s' "$1" | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -d" " -f1; }
+field() { printf '%s\n' "$REQ_TEXT" | sed -n "s/^$1=//p" | head -n 1; }
+req_load() {
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    REQ_TEXT=$(cat "$1" 2>/dev/null && printf x) || return 1 # read-sink-ok: the queue loop names queue files; --check --request names the operator's own file and prints only accepted or a refusal reason
+    REQ_TEXT=${REQ_TEXT%x}
+}
+refuse() { mv "$1" "$1.refused"; log "REFUSED $2 $1"; send bypass-result "bypass-launchd refused $(basename "$1"): $2"; }
 live() { [ ! -e "$Q/stop" ] && [ "$(date +%s)" -lt "$EXPIRES" ]; }
+deadline() { if [ "$until" = forever ]; then echo $(( $(date +%s) + TTL )); else echo "$EXPIRES"; fi; }
+launch_env() {
+    local tmo=() kid_env=() tabs_join=() b
+    if [ -n "$SERVICE" ]; then
+        [ -z "${LE_TIMEOUT:-}" ] || tmo=(timeout -k 2 "$LE_TIMEOUT")
+        for b in "${CHILD_BASE[@]}"; do
+            [ "$b" != HIMMEL_WORKER_SESSION_TABS=1 ] || [ -z "${names:-}" ] || b=HIMMEL_WORKER_SESSION_TABS=join
+            kid_env+=("$b")
+        done
+        ${tmo[@]+"${tmo[@]}"} env -i "${kid_env[@]}" ${SESS[@]+"${SESS[@]}"} "${envs[@]}" "$@"
+        return
+    fi
+    [ -z "${names:-}" ] || [ "${HIMMEL_WORKER_SESSION_TABS:-}" != 1 ] || tabs_join=(HIMMEL_WORKER_SESSION_TABS=join)
+    env "${strip[@]}" -u WORKER_SESSION_EFFORT -u CLAUDE_CODE_EFFORT_LEVEL -u WORKER_SESSION_API_LANE -u WORKER_SESSION_API_ACCOUNT \
+        -u HEADED_ARM_LAUNCHER_ENV -u HEADED_ARM_LAUNCHER_ENV_LINES ${tabs_join[@]+"${tabs_join[@]}"} "${envs[@]}" "$@"
+}
+session_env() {
+    local raw="" d w x t c id ld xrd="${XDG_RUNTIME_DIR:-}"
+    SESS=(); SESS_WHY=""
+    if [ "$(uname -s)" = Darwin ]; then return 0; fi
+    raw=$(systemctl --user show-environment 2>/dev/null)
+    sess_get() { printf '%s\n' "$raw" | sed -n "s/^$1=//p" | head -n 1; }
+    d=$(sess_get DISPLAY); w=$(sess_get WAYLAND_DISPLAY); x=$(sess_get XAUTHORITY); t=$(sess_get XDG_SESSION_TYPE); c=$(sess_get XDG_CURRENT_DESKTOP)
+    if [ -z "$d" ] && [ -z "$w" ]; then SESS_WHY="no graphical session"; return 1; fi
+    if [ -n "$d" ]; then
+        [[ "$d" =~ ^:[0-9]+(\.[0-9]+)?$ ]] || { SESS_WHY="session env: DISPLAY failed its check"; return 1; }
+        if [ "$(uname -s)" != Darwin ]; then
+            id=$(loginctl show-user "$(id -u)" -p Display --value 2>/dev/null)
+            ld=$(loginctl show-session "$id" -p Display --value 2>/dev/null)
+            if [ -n "$ld" ]; then [ "$d" = "$ld" ] || { SESS_WHY="session env: DISPLAY failed its check"; return 1; }
+            else [[ "$w" =~ ^wayland-[0-9]+$ ]] && [ -S "$xrd/$w" ] || { SESS_WHY="session env: DISPLAY failed its check"; return 1; }; fi
+        fi
+        SESS+=(DISPLAY="$d")
+    fi
+    if [ -n "$w" ]; then
+        [[ "$w" =~ ^wayland-[0-9]+$ ]] && [ -S "$xrd/$w" ] || { SESS_WHY="session env: WAYLAND_DISPLAY failed its check"; return 1; }
+        SESS+=(WAYLAND_DISPLAY="$w")
+    fi
+    if [ -n "$x" ]; then
+        [[ "$x" =~ ^/[A-Za-z0-9._/@+-]+$ ]] && [ -f "$x" ] && [ -O "$x" ] || { SESS_WHY="session env: XAUTHORITY failed its check"; return 1; }
+        SESS+=(XAUTHORITY="$x")
+    fi
+    if [ -n "$t" ]; then
+        [[ "$t" =~ ^(x11|wayland|tty|mir)$ ]] || { SESS_WHY="session env: XDG_SESSION_TYPE failed its check"; return 1; }
+        SESS+=(XDG_SESSION_TYPE="$t")
+    fi
+    if [ -n "$c" ]; then
+        [[ "$c" =~ ^[A-Za-z0-9:_-]{1,40}$ ]] || { SESS_WHY="session env: XDG_CURRENT_DESKTOP failed its check"; return 1; }
+        SESS+=(XDG_CURRENT_DESKTOP="$c")
+    fi
+    [ -z "$xrd" ] || [ "$(uname -s)" = Darwin ] || [ ! -S "$xrd/bus" ] || SESS+=(DBUS_SESSION_BUS_ADDRESS="unix:path=$xrd/bus")
+    return 0
+}
+tell_chief() {
+    local f="${INBOUND%/*}/consoles/$1.md"
+    [ -f "$f" ] || return 0
+    printf -- '- %s %s\n' "$(date +%H:%M)" "$2" >>"$f" 2>/dev/null
+    return 0
+}
+preflight() {
+    local out rc line fl=()
+    mkdir -p "$W"
+    heartbeat
+    if [ -n "$SERVICE" ] && ! session_env; then PF_REASON="$SESS_WHY"; return 1; fi
+    [ -f "$BUCKET/$chief.fleet.json" ] && fl=(--fleet "$BUCKET/$chief.fleet.json")
+    out=$(LE_TIMEOUT=$((CALLT * 2)) launch_env bash "$LAUNCHER" --dry-run --profile worker-impl ${fl[@]+"${fl[@]}"} --chief "$chief" "$base" "$brief" "$W/sig-$base" "$(deadline)" "$W/$base.log" "$model" 2>&1)
+    rc=$?
+    heartbeat
+    [ "$rc" -ne 0 ] || return 0
+    if [ "$rc" -eq 124 ] && [ -n "$SERVICE" ]; then PF_REASON="preflight timed out"; return 1; fi
+    line=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -n 1 | LC_ALL=C tr -d '\000-\037' | cut -c1-200)
+    PF_REASON="rc=$rc ${line:-refused}"
+    return 1
+}
 
-exec 9>"$Q/.lock"
-flock -n 9 || { echo "bypass-launchd: already running"; exit 1; } # prim-ok: the lock is held on fd 9 for the whole run; Linux-only
-log "start pid=$$ until=$until head=${HEAD_SHA:0:12} registry=$(gitd rev-parse "$HEAD_SHA:$REG_REL" | cut -c1-12) tiers=$(gitd rev-parse "$HEAD_SHA:$TIER_REL" | cut -c1-12) grantable=$grantable"
+check_request() {
+    local f row in_reg text tier src why="" fl=()
+    REASON=""
+    brief=$(field brief); model=$(field model); chief=$(field chief)
+    flags=$(field flags); effort=$(field effort); decision=$(field decision)
+    api_account=$(field api_account); blocks=$(field blocks); recommend=$(field recommend)
+    [ -n "$flags" ] || flags=HIMMEL_HOOK_INTEGRITY_BYPASS_OK
+    base=$(basename "$brief" .md)
+    [[ "$brief" == "$BUCKET/$base.md" && ! -L "$brief" && -f "$brief" ]] || why+="${why:+, }brief-path"
+    [[ "$base" =~ ^[A-Z][A-Z0-9]+-[0-9]+-[A-Z]{1,2}[0-9]+[a-z]?-[A-Za-z0-9.-]+$ ]] || why+="${why:+, }brief-name"
+    [[ "$model" =~ ^claude-(opus|sonnet|haiku)-5-5$ ]] || why+="${why:+, }model"
+    [[ "$chief" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]] || why+="${why:+, }chief"
+    [[ -z "$effort" || "$effort" =~ ^(low|medium|high|xhigh)$ ]] || why+="${why:+, }effort"
+    [[ -z "$api_account" || "$api_account" =~ ^([ABCD]|auto)$ ]] || why+="${why:+, }api_account"
+    [[ -z "$blocks" || "$blocks" =~ ^#[0-9]+([ ]#[0-9]+)*$ ]] || why+="${why:+, }blocks"
+    [[ "$recommend" =~ ^(go|no)$ || "$recommend" =~ ^no:[[:print:]]{1,60}$ ]] || why+="${why:+, }recommend"
+    if [ -n "$why" ]; then REASON="malformed: $why"; return 1; fi
+    envs=(); bad=""; names=""; skips=""; paid=""; undecided=""
+    IFS=, read -ra fl <<<"$flags"
+    [ "${#fl[@]}" -le 5 ] || bad="more than 5 flags"
+    for f in "${fl[@]}"; do
+        [ -z "$bad" ] || break
+        row=""; in_reg=0; text=""
+        if [[ "$f" =~ ^[A-Z][A-Z0-9_]*$ ]]; then
+            row=$(printf '%s\n' "$TIER_ROWS" | awk -F'\t' -v n="$f" '$1 == n { print; exit }')
+            grep -qxF -- "$f" <<<"$REG_NAMES" && in_reg=1
+            text=$(jq -r --arg n "$f" '[.flags[] | select(.name == $n) | .bypasses][0] // empty' <<<"$REG_JSON")
+        fi
+        tier=$(printf '%s' "$row" | cut -f2); src=$(printf '%s' "$row" | cut -f3)
+        if [ "$in_reg" = 0 ] && [ "$src" != eval ]; then bad="flag $f is not in bypass-flags.json"
+        elif [ -z "$tier" ]; then bad="flag $f has no tier row"
+        elif [ "$tier" = none ]; then bad="flag $f is not a switch"
+        elif [ "$tier" = floor ]; then bad="flag $f is floor: launch it from your own shell"
+        else
+            envs+=("$f=1"); names+="${names:+, }$f"; skips+="${skips:+, }$f"
+            [[ "$text" =~ hooks/([A-Za-z0-9_-]+)\.sh ]] && skips+=" (skips ${BASH_REMATCH[1]})"
+            if [ "$tier" = decision ]; then
+                [ -n "$undecided" ] || undecided=$f
+                [ "$f" != HIMMEL_BILLED_OK ] || paid=1
+            fi
+        fi
+    done
+    [ -z "$bad" ] || { REASON=$bad; return 1; }
+    tags=""
+    if [ -n "$undecided" ]; then
+        [[ "$decision" =~ ^[0-9]+$ ]] || { REASON="$undecided needs decision=<operator decision number>"; return 1; }
+        tags="DECISION $decision"
+        [ -z "$paid" ] || tags+=" · PAID RUN"
+    fi
+    [ -z "$effort" ] || envs+=("WORKER_SESSION_EFFORT=$effort")
+    [ -z "$api_account" ] || { envs+=("WORKER_SESSION_API_LANE=on" "WORKER_SESSION_API_ACCOUNT=$api_account"); tags+="${tags:+ · }API account $api_account"; }
+    [ -z "$blocks" ] || tags+="${tags:+ · }Blocks PRs: $blocks"
+    flag_line="flag"; [ "${#fl[@]}" -eq 1 ] || flag_line="flags"
+    if [ "${#skips}" -le $(( 199 - ${#flag_line} )) ]; then flag_line+=" $skips"; else flag_line+=" $names"; fi
+    case $recommend in go) word="Chief: GO" ;; no) word="Chief: NO" ;; *) word="Chief: NO — ${recommend#no:}" ;; esac
+    return 0
+}
 
-while :; do
-    [ -e "$Q/stop" ] && { log "stop file"; exit 0; }
-    [ "$(date +%s)" -ge "$EXPIRES" ] && { log "expired $until"; exit 0; }
+stale_now() {
+    local h s t r c=""
+    STALE_CAUSE="" CURRENT=unreadable
+    if ! h=$(gitd rev-parse --verify -q HEAD 2>/dev/null) || ! s=$(gitd rev-parse --verify -q "$h:$SELF_REL" 2>/dev/null) \
+        || ! t=$(gitd rev-parse --verify -q "$h:$TIER_REL" 2>/dev/null) || ! r=$(gitd rev-parse --verify -q "$h:$REG_REL" 2>/dev/null); then
+        STALE_CAUSE="cannot read HEAD"; return 0
+    fi
+    CURRENT="${s:0:12}/${t:0:12}/${r:0:12}"
+    [ "$s" = "$L_SELF" ] || c+="${c:+, }bypass-launchd.sh"
+    [ "$t" = "$L_TIERS" ] || c+="${c:+, }bypass-flag-tiers.tsv"
+    [ "$r" = "$L_REG" ] || c+="${c:+, }bypass-flags.json"
+    [ -n "$c" ] || return 1
+    STALE_CAUSE="$c changed"
+}
+HOLDING='' TOLD=''
+hold() {
+    HOLDING=1
+    printf 'cause=%s\nsince=%s\nloaded=%s\ncheckout=%s\n' "$STALE_CAUSE" "$(date -u +%FT%TZ)" "$LOADED" "$CURRENT" >"$Q/.hold"
+    log "STALE hold loaded=$LOADED checkout=$CURRENT ($STALE_CAUSE)"
+    if [ -n "$SERVICE" ]; then
+        send bypass-failed "bypass-launchd runs older code than its checkout ($STALE_CAUSE). It reads no request until it restarts: run \`himmelctl bypass restart\` (himmel-update restarts it too)." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
+    else
+    send bypass-failed "bypass-launchd runs older code than its checkout ($STALE_CAUSE). It reads no request until you restart it: touch $Q/stop, wait for \`stop file\` in daemon.log, remove stop, start it again." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
+    fi
+}
+tell_held() {
+    local req n
     for req in "$Q"/*.req; do
         [ -e "$req" ] || continue
-        brief=$(field brief "$req"); model=$(field model "$req"); chief=$(field chief "$req")
-        flags=$(field flags "$req"); effort=$(field effort "$req"); decision=$(field decision "$req")
-        [ -n "$flags" ] || flags=HIMMEL_HOOK_INTEGRITY_BYPASS_OK
-        base=$(basename "$brief" .md)
-        if ! [[ "$brief" == "$BUCKET/$base.md" && ! -L "$brief" && -f "$brief" ]] ||
-           ! [[ "$base" =~ ^[A-Z][A-Z0-9]+-[0-9]+-N[0-9]+[a-z]?-[A-Za-z0-9.-]+$ ]] ||
-           ! [[ "$model" =~ ^claude-(opus|sonnet|haiku)-5-5$ ]] || ! [[ "$chief" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]] ||
-           ! [[ -z "$effort" || "$effort" =~ ^(low|medium|high|xhigh)$ ]]; then
-            refuse "$req" malformed; continue
+        n=$(basename "$req")
+        ! grep -qxF -- "$n" <<<"$TOLD" || continue
+        TOLD+="$n"$'\n'
+        send bypass-failed "bypass request $n waits: the daemon needs a restart" # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
+    done
+}
+
+LOCK="$Q/.lock.pid"
+lock_owner_alive() {
+    local args re='(^|[ /])bypass-launchd\.sh'
+    [ -n "$1" ] && kill -0 "$1" 2>/dev/null && args=$(ps -p "$1" -o args= 2>/dev/null) && [[ $args =~ $re ]]
+}
+refuse_dead_reclaim_link() {
+    echo "bypass-launchd: $1 was left by a starter that died; remove it and start again" >&2
+    return 2
+}
+reclaim_stale_lock() {
+    local seen=$1 cur rc=1 rl="$LOCK.reclaim"
+    if ! ln -s "$$" "$rl" 2>/dev/null; then
+        lock_owner_alive "$(readlink "$rl" 2>/dev/null)" && return 1
+        refuse_dead_reclaim_link "$rl"
+        return
+    fi
+    cur=$(readlink "$LOCK" 2>/dev/null)
+    if [ "$cur" = "$seen" ] || [ -z "$cur" ]; then
+        [ -z "$cur" ] || rm -f "$LOCK"
+        ln -s "$$" "$LOCK" 2>/dev/null && rc=0
+    fi
+    rm -f "$rl"
+    return $rc
+}
+take_lock() {
+    local seen
+    ln -s "$$" "$LOCK" 2>/dev/null && return 0
+    seen=$(readlink "$LOCK" 2>/dev/null)
+    ! lock_owner_alive "$seen" || return 1
+    reclaim_stale_lock "$seen"
+}
+release_lock() { [ "$(readlink "$LOCK" 2>/dev/null)" = "$$" ] && rm -f "$LOCK"; }
+
+if [ -n "$CHECK" ]; then
+    rc=0
+    if [ -n "$REQ_FILE" ]; then
+        [ -f "$REQ_FILE" ] || die "--request $REQ_FILE is not a file"
+        if req_load "$REQ_FILE" && check_request; then echo accepted; else echo "refused: ${REASON:-request unreadable}"; rc=1; fi
+    fi
+    owner=$(readlink "$LOCK" 2>/dev/null)
+    if lock_owner_alive "$owner"; then
+        cause=""; [ -f "$Q/.hold" ] && cause=$(sed -n 's/^cause=//p' "$Q/.hold" | head -n 1)
+        echo "daemon: live pid=$owner${cause:+, holding ($cause)}" # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
+    else
+        echo "daemon: none" # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
+    fi
+    exit "$rc"
+fi
+
+take_lock; lock_rc=$?
+[ "$lock_rc" -ne 2 ] || exit 2
+[ "$lock_rc" -eq 0 ] || { echo "bypass-launchd: already running"; exit 3; }
+trap release_lock EXIT
+rm -f "$Q/.hold"
+if [ -n "$SERVICE" ]; then
+    printf '%s/%s/%s\n' "$L_SELF" "$L_TIERS" "$L_REG" >"$Q/.loaded"
+    [ -z "${NOTIFY_SOCKET:-}" ] || systemd-notify --ready >/dev/null 2>&1 || true
+    heartbeat
+fi
+log "start pid=$$ until=$until head=${HEAD_SHA:0:12} self=${L_SELF:0:12} registry=${L_REG:0:12} tiers=${L_TIERS:0:12} grantable=$grantable${SERVICE:+ access=$ACCESS bridge=${INBOUND%/inbound.jsonl} home=$HOMEDIR}"
+if [ -n "$SERVICE" ] && { [ -z "${NOTIFY_SOCKET:-}" ] || [ "$(uname -s)" = Darwin ]; }; then
+    wp=(); case $- in *p*) wp=(-p) ;; esac
+    "$BASH" ${wp[@]+"${wp[@]}"} "$0" --watch "$$" "$Q/.heartbeat" "$WSECS" "$WTICK" >/dev/null 2>&1 &
+    log "watchdog pid=$!"
+fi
+for held in "$Q"/*.req.held; do
+    [ -e "$held" ] || continue
+    req=${held%.held}; rm -f "$held"
+    [ ! -f "$req.pending" ] || mv "$req.pending" "$req"
+    log "REQUEUE ${req##*/} (a held go does not survive a restart)"
+done
+
+for pend in "$Q"/*.req.pending; do
+    [ -e "$pend" ] || continue
+    req=${pend%.pending}
+    if [ -L "$pend" ] || [ ! -f "$pend" ]; then
+        mv "$pend" "$req.refused"; log "REFUSED ${req##*/} (the pending entry is not a regular file)"
+        continue
+    fi
+    if grep -q '^granted_at=' "$pend" 2>/dev/null; then
+        mv "$pend" "$req.failed"; log "INTERRUPTED ${req##*/} (a go was granted before the restart and the launch may have run; file a new request)"
+        send bypass-failed "bypass request ${req##*/}: the daemon restarted after your go, the launch may have run. It was not re-run; check the fleet and file a new request if needed." # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+    else
+        mv "$pend" "$req"; log "REQUEUE ${req##*/} (an ask in flight does not survive a restart)"
+    fi
+done
+
+US=$'\037' HELD=()
+after_go() {
+    local req=$1 code=$2 sha=$3 rsha=$4 asked=$5 fleet=() lp lrc
+    if ! live || [ -L "$brief" ] || [ "$(sha256_of "$brief")" != "$sha" ]; then
+        mv "$req.pending" "$req.refused"; log "REFUSED after go $base (stop, expiry, or brief changed since the ask)"
+        send bypass-result "bypass launch $base: refused after your go, the brief changed or the queue stopped. Nothing ran."; return 0
+    fi
+    if stale_now; then
+        mv "$req.pending" "$req"; log "STALE after go $base: go not used, re-queued"
+        send bypass-result "bypass launch $base: your go was not used, the daemon runs older code than its checkout ($STALE_CAUSE). Nothing ran; the request waits for a restart and will be asked again." # t13b-ok: operator-facing text naming the existing bypass daemon, no process is started
+        hold; return 3
+    fi
+    if ! preflight; then
+        HELD+=("$req$US$code$US$sha$US$rsha$US$base$US$asked"); : >"$req.held"
+        log "REFUSED-PREFLIGHT after go $base $PF_REASON (go kept, touch $req.pending to retry)"
+        tell_chief "$chief" "REFUSED-PREFLIGHT after go $base $PF_REASON — the operator's go is kept, nothing ran; fix the cause, then touch $req.pending to retry"
+        return 0
+    fi
+    printf 'granted_at=%s\ngo=%s\nsha=%s\n' "$(date -u +%FT%TZ)" "$code" "$sha" >>"$req.pending" || {
+        mv "$req.pending" "$req.failed"; log "GRANT-NOT-RECORDED $base"
+        send bypass-failed "bypass launch $base: your go was not recorded (the request file cannot be written), so nothing ran. File a new request."
+        return 0
+    }
+    log "GRANT $base env=${envs[*]} decision=${decision:-none} go=$code"
+    mkdir -p "$W"
+    heartbeat
+    [ -f "$BUCKET/$chief.fleet.json" ] && child "$CALLT" bash "$KIT/fleet-manifest.sh" add "$BUCKET/$chief.fleet.json" "$brief" --lane native --pending >>"$LOG" 2>&1 \
+        && fleet=(--fleet "$BUCKET/$chief.fleet.json")
+    heartbeat
+    launch_env "${DETACH[@]}" bash "$LAUNCHER" \
+        --profile worker-impl ${fleet[@]+"${fleet[@]}"} --chief "$chief" "$base" "$brief" "$W/sig-$base" "$(deadline)" "$W/$base.log" "$model" \
+        >"$W/$base.launch.out" 2>&1 &
+    lp=$!; sleep "${BYPASSD_SETTLE:-12}"; heartbeat; touch "$W/sig-$base"
+    if ! kill -0 "$lp" 2>/dev/null; then
+        wait "$lp"; lrc=$?
+        if [ "$lrc" -ne 0 ]; then
+            mv "$req.pending" "$req.failed"; log "LAUNCH-FAILED $base rc=$lrc"
+            send bypass-failed "bypass launch $base: FAILED (rc $lrc), see $W/$base.launch.out"; return 0
         fi
-        envs=(); bad=""; grant_text=""; paid=""; others=""; undecided=""
-        IFS=, read -ra fl <<<"$flags"
-        [ "${#fl[@]}" -le 5 ] || bad="more than 5 flags"
-        for f in "${fl[@]}"; do
-            [ -z "$bad" ] || break
-            row=""; in_reg=0; text=""
-            if [[ "$f" =~ ^[A-Z][A-Z0-9_]*$ ]]; then
-                row=$(printf '%s\n' "$TIER_ROWS" | awk -F'\t' -v n="$f" '$1 == n { print; exit }')
-                grep -qxF -- "$f" <<<"$REG_NAMES" && in_reg=1
-                text=$(jq -r --arg n "$f" '[.flags[] | select(.name == $n) | .bypasses][0] // empty' <<<"$REG_JSON")
-            fi
-            tier=$(printf '%s' "$row" | cut -f2); src=$(printf '%s' "$row" | cut -f3)
-            if [ "$in_reg" = 0 ] && [ "$src" != eval ]; then bad="flag $f is not in bypass-flags.json"
-            elif [ -z "$tier" ]; then bad="flag $f has no tier row"
-            elif [ "$tier" = none ]; then bad="flag $f is not a switch"
-            elif [ "$tier" = floor ]; then bad="flag $f is floor: launch it from your own shell"
-            else
-                envs+=("$f=1"); grant_text+="${grant_text:+, }$f=1${text:+ ($text)}"
-                if [ "$tier" = decision ]; then
-                    [ -n "$undecided" ] || undecided=$f
-                    if [ "$f" = HIMMEL_BILLED_OK ]; then paid=1; else others=1; fi
-                fi
-            fi
+    fi
+    mv "$req.pending" "$req.done"; log "LAUNCHED $base"
+    send bypass-result "bypass launch $base: launched with ${envs[*]} (approved by your go code). Launch log $W/$base.launch.out"
+    return 0
+}
+
+while :; do
+    heartbeat
+    [ -e "$Q/stop" ] && { log "stop file"; exit 0; }
+    [ "$(date +%s)" -ge "$EXPIRES" ] && { log "expired $until"; exit 0; }
+    [ -n "$HOLDING" ] || ! stale_now || hold
+    if [ -n "$HOLDING" ]; then tell_held; sleep "$POLL"; continue; fi
+    for held in "$Q"/*.req.held; do
+        [ -e "$held" ] || continue
+        req=${held%.held}
+        hi=-1 hn=${#HELD[@]} hj=0
+        while [ "$hj" -lt "$hn" ]; do
+            [ "${HELD[$hj]%%"$US"*}" != "$req" ] || { hi=$hj; break; }
+            hj=$((hj + 1))
         done
-        [ -n "$bad" ] && { refuse "$req" "$bad"; continue; }
-        billed=""
-        if [ -n "$undecided" ]; then
-            [[ "$decision" =~ ^[0-9]+$ ]] || { refuse "$req" "$undecided needs decision=<operator decision number>"; continue; }
-            [ -z "$paid" ] || billed=" PAID RUN (decision $decision)."
-            [ -z "$others" ] || billed+=" OPERATOR DECISION $decision."
+        if [ "$hi" -lt 0 ]; then
+            rm -f "$held"; [ ! -f "$req.pending" ] || mv "$req.pending" "$req.refused"
+            log "REFUSED held go not recorded in memory ${req##*/}"; continue
         fi
-        [ -n "$effort" ] && envs+=("WORKER_SESSION_EFFORT=$effort")
+        [ -e "$req.pending" ] || [ -L "$req.pending" ] || { rm -f "$held"; HELD[hi]=''; continue; }
+        if [ -L "$req.pending" ] || [ ! -f "$req.pending" ]; then
+            IFS=$US read -r _ _ _ _ name _ <<<"${HELD[$hi]}"; HELD[hi]=''; rm -f "$held"
+            mv "$req.pending" "$req.refused"; log "REFUSED after go $name (the request changed since the ask)"
+            send bypass-result "bypass launch $name: refused after your go, the request changed since you were asked. Nothing ran."; continue
+        fi
+        [ "$req.pending" -nt "$held" ] || continue
+        IFS=$US read -r _ code sha rsha name asked <<<"${HELD[$hi]}"; HELD[hi]=''; rm -f "$held"
+        age=$(( $(date +%s) - asked ))
+        if [ "$age" -lt 0 ] || [ "$age" -ge "$TTL" ]; then
+            mv "$req.pending" "$req.expired"; log "REFUSED after go $name (the go expired)"
+            send bypass-result "bypass launch $name: your go expired after 6 h. Nothing ran."; continue
+        fi
+        if ! req_load "$req.pending" || [ "$(sha256_text "$REQ_TEXT")" != "$rsha" ]; then
+            mv "$req.pending" "$req.refused"; log "REFUSED after go $name (the request changed since the ask)"
+            send bypass-result "bypass launch $name: refused after your go, the request changed since you were asked. Nothing ran."; continue
+        fi
+        check_request || { mv "$req.pending" "$req.refused"; log "REFUSED $REASON $req"; continue; }
+        log "RETRY $base: the request was touched since its go was held"
+        after_go "$req" "$code" "$sha" "$rsha" "$asked" || [ $? -ne 3 ] || break
+    done
+    [ -z "$HOLDING" ] || continue
+    for req in "$Q"/*.req; do
+        [ -e "$req" ] || continue
+        if stale_now; then hold; break; fi
+        case ${req##*/} in *[[:cntrl:]]*) mv "$req" "$req.refused"; log "REFUSED request name has a control character"; continue ;; esac
+        req_load "$req" || { refuse "$req" "request unreadable"; continue; }
+        rsha=$(sha256_text "$REQ_TEXT")
+        check_request || { refuse "$req" "$REASON"; continue; }
+        if ! preflight; then
+            mv "$req" "$req.refused"; log "REFUSED-PREFLIGHT $base $PF_REASON"
+            tell_chief "$chief" "REFUSED-PREFLIGHT $base $PF_REASON — the operator was not asked; fix the cause and file a new request"
+            continue
+        fi
         code=$(LC_ALL=C tr -dc 'A-Z2-9' </dev/urandom | head -c 6)
-        off=$(stat -c %s "$INBOUND" 2>/dev/null || echo 0) # gnu-ok: Linux-only (setsid, /run/user, the Telegram bridge)
-        desc=$(sed -n 's/^description: *//p' "$brief" | head -n 1)
-        sha=$(sha256sum "$brief" | cut -d" " -f1); [ ${#sha} -eq 64 ] || { refuse "$req" "brief unreadable"; continue; }
+        off=$(wc -c 2>/dev/null <"$INBOUND") || off=0; off=${off//[[:space:]]/}
+        sha=$(sha256_of "$brief"); [ ${#sha} -eq 64 ] || { refuse "$req" "brief unreadable"; continue; }
         mv "$req" "$req.pending"
         log "ASK $base model=$model chief=$chief flags=$flags effort=${effort:-default} decision=${decision:-none} sha=${sha:0:12}"
-        send "Bypass worker launch asked by $chief: $base on $model, effort ${effort:-default}, grants $grant_text.$billed What it does: $desc (brief sha ${sha:0:12}). Reply: go $code to launch, or no $code to refuse. Expires in 6 h."
+        IFS=- read -r k1 k2 worker _ <<<"$base"
+        send bypass-ask "go $code → launch · no $code → refuse
+$k1-$k2 $worker on ${model#claude-}${effort:+ $effort}
+$flag_line
+${tags:+$tags
+}$word
+Expires 6 h · brief sha ${sha:0:12}"
         t0=$(date +%s); verdict=expired
         while [ $(( $(date +%s) - t0 )) -lt "$TTL" ] && live; do
-            hit=$(tail -c +"$((off + 1))" "$INBOUND" 2>/dev/null | jq -r --argjson op "$OP" --arg c "$code" \
-                'select(.from == $op and .chat_id == $op and .forwarded != true) | (.text // "") | ascii_downcase | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ") |
+            heartbeat
+            hit=$(tail -c +"$((off + 1))" "$INBOUND" 2>/dev/null | jq -r --argjson op "$OP" --arg c "$code" --arg gg "$GG" \
+                'select(.from == $op and (.chat_id == $op or ($gg != "" and (.chat_id | tostring) == $gg)) and .forwarded != true and .sender_chat == null) | (.text // "") | ascii_downcase | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ") |
                  select(. == ("go " + ($c|ascii_downcase)) or . == ("no " + ($c|ascii_downcase)))' 2>/dev/null | tail -n 1)
             case "$hit" in go\ *) verdict=go; break ;; no\ *) verdict=no; break ;; esac
             sleep "$POLL"
         done
         if [ "$verdict" != go ]; then
-            log "$verdict $base"; mv "$req.pending" "$req.$verdict"; send "bypass launch $base: $verdict, nothing ran."; continue
+            mv "$req.pending" "$req.$verdict"; log "$verdict $base"; send bypass-result "bypass launch $base: $verdict, nothing ran."; continue
         fi
-        if ! live || [ -L "$brief" ] || [ "$(sha256sum "$brief" 2>/dev/null | cut -d" " -f1)" != "$sha" ]; then
-            log "REFUSED after go $base (stop, expiry, or brief changed since the ask)"; mv "$req.pending" "$req.refused"
-            send "bypass launch $base: refused after your go, the brief changed or the queue stopped. Nothing ran."; continue
-        fi
-        printf 'granted_at=%s\ngo=%s\nsha=%s\n' "$(date -u +%FT%TZ)" "$code" "$sha" >>"$req.pending"
-        log "GRANT $base env=${envs[*]} decision=${decision:-none} go=$code"
-        mkdir -p "$W"
-        [ -f "$BUCKET/$chief.fleet.json" ] && bash "$KIT/fleet-manifest.sh" add "$BUCKET/$chief.fleet.json" "$brief" --lane native >>"$LOG" 2>&1
-        env "${strip[@]}" -u WORKER_SESSION_EFFORT -u CLAUDE_CODE_EFFORT_LEVEL \
-            -u HEADED_ARM_LAUNCHER_ENV -u HEADED_ARM_LAUNCHER_ENV_LINES "${envs[@]}" setsid nohup bash "$LAUNCHER" \
-            --profile worker-impl --chief "$chief" "$base" "$brief" "$W/sig-$base" "$EXPIRES" "$W/$base.log" "$model" \
-            >"$W/$base.launch.out" 2>&1 9>&- &
-        lp=$!; sleep "${BYPASSD_SETTLE:-12}"; touch "$W/sig-$base"
-        if ! kill -0 "$lp" 2>/dev/null; then
-            wait "$lp"; lrc=$?
-            if [ "$lrc" -ne 0 ]; then
-                log "LAUNCH-FAILED $base rc=$lrc"; mv "$req.pending" "$req.failed"
-                send "bypass launch $base: FAILED (rc $lrc), see $W/$base.launch.out"; continue
-            fi
-        fi
-        log "LAUNCHED $base"; mv "$req.pending" "$req.done"
-        send "bypass launch $base: launched with ${envs[*]} (approved by your go code). Launch log $W/$base.launch.out"
+        after_go "$req" "$code" "$sha" "$rsha" "$t0" || [ $? -ne 3 ] || break
     done
     sleep "$POLL"
 done

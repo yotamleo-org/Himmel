@@ -75,7 +75,9 @@
 #      (reason=missing-blast-radius).
 #   4g. A lane=full marker whose diff adds a code comment needs a `comments`
 #      row (/pr-check step 3.7) stamped with this branch at the clearing head,
-#      or at an earlier head with no comment added since; an `off` row audits as
+#      or at an earlier head with no comment added since (counted from that head
+#      merged with the base point the tip merged, so a merge-forward's lines from
+#      the base are not the branch's); an `off` row audits as
 #      comments=off. The comments are counted by the HIMMEL_REPO anchor's
 #      scripts/lint/check-history-comments.sh, never the copy beside this script
 #      (an absolute-path run is the branch's own copy), so a branch cannot edit
@@ -335,7 +337,7 @@ floor_clear_alert() (
     fi
     _fca_msg="CLAUDE-ONLY-CLEAR ${_fca_repo} ${pr_num:+PR #$pr_num }branch ${branch} @${tip:0:12}: the review marker cleared on the same-model Claude floor, NOT cross-model review. Exhausted reviewers: ${exhausted_lanes:-none}"
     _fca_rc=0
-    _mba_send "$_fca_chat" "$_fca_msg" || _fca_rc=$?
+    _mba_send "$_fca_chat" "$_fca_msg" claude-only-clear || _fca_rc=$?
     if [ "$_fca_rc" != 0 ]; then
         rm -f "$_fca_dir/$_fca_key" 2>/dev/null
         audit "FLOOR-ALERT-FAILED branch=$branch sha=$tip reason=send-rc-$_fca_rc"
@@ -611,7 +613,7 @@ command -v node >/dev/null 2>&1 || {
 ledger="$git_dir/cr-critic-scores.jsonl"
 # A pre-PR commit after the last allowed review round has no round
 # of its own to buy (a judge NO-GO binds only to an open PR, and gh pr create
-# waits on this marker), so it deadlocked. When the tip has NO ledger row at all
+# waits on this marker), so it deadlocked. When the tip has no review row
 # and is a trivial descendant of the head the last counted round ran on, in
 # --tests-only mode (every changed path is a test path; the comment-only branch
 # of the tip check is NOT used here, because this clears with no critic review of the
@@ -619,11 +621,10 @@ ledger="$git_dir/cr-critic-scores.jsonl"
 # ledger gate below is evaluated at that reviewed head instead. A tip a panel ran
 # on is judged on its own rows, and any other unreviewed delta keeps the
 # no-responders refusal.
-# ponytail: the substitute head is read from <branch>.head, written by
-# review-round.sh start --head and writable by the same uid; what
-# it can buy is the clearance of a tests-paths-only delta over a head a critic
-# did review, never of a head with non-test changes. Upgrade path: sign the file.
+_merge_only_kinds='delegation|preflight|blast|comments'
 review_head="$tip"
+carry_merge_forward=0
+carry_row_written=0
 # Set only by the judge-go branch below: a `fixed` crit|imp at the reviewed head
 # is the delta the signed GO at the tip rules on, so gate 4 does not block on it.
 jg_fixed_ok=0
@@ -635,11 +636,18 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
     esac
     if { [ "${#_rr_head}" -eq 40 ] || [ "${#_rr_head}" -eq 64 ]; } && [ "$_rr_head" != "$tip" ] \
         && git cat-file -e "$_rr_head^{commit}" 2>/dev/null \
-        && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -vF '"kind":"evidence"' "$ledger" 2>/dev/null) 2>/dev/null \
-        && bash "$SCRIPT_DIR/review-round.sh" trivial-descendant --tests-only "$_rr_head" "$tip" >/dev/null 2>&1; then
-        review_head="$_rr_head"
-        echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only changes test paths since the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
-        audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head"
+        && ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -vE "\"kind\":\"(evidence|impacted|round-scope|security-audit|judge-go|$_merge_only_kinds)\"|\"kind\":\"avail\".*\"detail\":\"trivial-descendant of reviewed head [0-9a-f]+ \\(carried by clear-cr-marker\\)\"" "$ledger" 2>/dev/null) 2>/dev/null; then
+        if ! grep -qE "\"(target_)?head\"[[:space:]]*:[[:space:]]*\"${tip:0:7}" <(grep -E "\"kind\":\"($_merge_only_kinds)\"" "$ledger" 2>/dev/null) 2>/dev/null \
+            && bash "$SCRIPT_DIR/review-round.sh" trivial-descendant --tests-only "$_rr_head" "$tip" >/dev/null 2>&1; then
+            review_head="$_rr_head"
+            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only changes test paths since the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
+            audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head"
+        elif [ -n "${marker_base:-}" ] && bash "$SCRIPT_DIR/review-round.sh" clean-merge-forward "$marker_base" "$_rr_head" "$tip" >/dev/null 2>&1; then
+            review_head="$_rr_head"
+            carry_merge_forward=1
+            echo "clear-cr-marker: ${tip:0:8} has no review round of its own and only merges ${marker_base:0:8} cleanly into the reviewed head ${review_head:0:8} - gating on the reviewed head." >&2
+            audit "TRIVIAL-DESCENDANT branch=$branch sha=$tip reviewed_head=$review_head via=clean-merge-forward"
+        fi
     fi
     # A signed judge GO at the tip stands in for the panel on a post-cap delta
     # review-round.sh judge-go re-verifies the record, the cap and
@@ -737,9 +745,9 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
   // CR_FLOOR_FALLBACK=claude-only eligibility tracking. claudeOk
   // is a PRESENT-model check, mirroring the nonClaudeResponders normalisation
   // just below (trim+lowercase, model must actually equal "claude") - it is
-  // MONOTONIC ("Claude was ever ok at this head"), never cleared by a later
-  // row, consistent with how responders/nonClaudeResponders are counted, not
-  // reset, elsewhere in this same pass. availByModel holds the LAST avail row
+  // monotonic ("Claude was ever ok at this head"), cleared only by a later
+  // record-failed row for that model, which also subtracts that model from
+  // responders/nonClaudeResponders, elsewhere in this same pass. availByModel holds the LAST avail row
   // seen per non-claude model, ANY status - not just ok - so an exhausted
   // (unavailable) lane is visible even when it never recovered. Plain
   // last-write-wins (each line just overwrites the Map entry, in file order)
@@ -760,6 +768,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
   // "claude" self-review row no longer does.
   let claudeOk = false, floorOk = false, certifyRefused = false;
   const availByModel = new Map();
+  const okTally = new Map();
   // ANY finding at this head with no EFFECTIVE verdict (null,
   // undefined or empty string, after amends are applied) — not just
   // crit|imp. Gate 4 below only ever blocks on crit|imp, so a sug-severity
@@ -898,6 +907,7 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
             perspective: o.perspective || "off",
             verdict: typeof o.verdict === "string" ? o.verdict.trim() : o.verdict });
       }
+      if (o.kind === "avail" && /^trivial-descendant of reviewed head [0-9a-f]+ \(carried by clear-cr-marker\)$/.test(String(o.detail || ""))) continue;
       if (o.kind === "avail") {
           // critic-panel.sh records avail unavailable
           // reason=certify-refused before exiting 6 (it refused to certify
@@ -916,6 +926,16 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
           // one at this head wins - not just the "ok" rows gate 3 counts -
           // so a lane that stayed unavailable is visible to the floor-fallback
           // eligibility check below.
+          if (o.status === "unavailable" && typeof o.reason === "string" &&
+              o.reason.trim().toLowerCase() === "record-failed") {
+              const t = okTally.get(model);
+              if (t) {
+                  responders -= t.n; nonClaudeResponders -= t.nc; otherFamilyResponders -= t.of;
+                  okTally.delete(model);
+                  if (model === "claude") claudeOk = false;
+                  if (model === "claude-floor") floorOk = false;
+              }
+          }
           if (model && model !== "claude" && model !== "claude-floor" && model !== "codex-adv") {
               availByModel.set(model, {
                   status: (typeof o.status === "string" ? o.status : "").trim().toLowerCase(),
@@ -924,6 +944,8 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
           }
           if (o.status === "ok") {
               responders++;
+              const tally = okTally.get(model) || { n: 0, nc: 0, of: 0 };
+              tally.n++; okTally.set(model, tally);
               // The Claude self-review floor writes model
               // "claude"; every external critic (codex/glm/coderabbit/...) is
               // non-claude. Gate 3b uses this to enforce cross-model coverage
@@ -933,9 +955,9 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
               // "codex-adv" is a RETIRED lane (the adversarial pass
               // was removed); a legacy row of that name is not cross-model
               // evidence and not an exhaustion-tracked lane.
-              if (model && model !== "claude" && model !== "claude-floor" && model !== "codex-adv") nonClaudeResponders++;
+              if (model && model !== "claude" && model !== "claude-floor" && model !== "codex-adv") { nonClaudeResponders++; tally.nc++; }
               // Family = first token of the model slug (claude-floor is claude).
-              if (e.IMPL_FAMILY && model && model !== "codex-adv" && model.split(/[-:\/]/)[0] !== e.IMPL_FAMILY) otherFamilyResponders++;
+              if (e.IMPL_FAMILY && model && model !== "codex-adv" && model.split(/[-:\/]/)[0] !== e.IMPL_FAMILY) { otherFamilyResponders++; tally.of++; }
               if (model === "claude") claudeOk = true;
               if (model === "claude-floor") floorOk = true;
           }
@@ -1007,12 +1029,6 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
   //    least two text files (a search scoped to the finding file alone cannot
   //    find a sibling), and its hits may only be the finding file (or one file
   //    at most when the finding names none).
-  // ponytail: (HIMMEL-5364) residual forgeability - a search with zero hits still passes, and
-  // a sites list may name real files nobody opened; the gate proves the record
-  // is consistent with the tree, not that a sweep happened. Zero hits is kept
-  // on purpose: a sweep of a FIXED class legitimately finds
-  // nothing, so requiring one hit would refuse the honest record. Upgrade
-  // path: a second writer countersigning sweeps.
   const SQ = String.fromCharCode(39), DQ = String.fromCharCode(34);
   const BS = String.fromCharCode(92), BQ = String.fromCharCode(96);
   const META = ";|&$()<>" + BQ + String.fromCharCode(10, 13, 0);
@@ -1073,9 +1089,6 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
   // level. Its cost is bounded: a -P pattern over GREP_P_MAX chars is refused up
   // front, and each search gets GREP_MS (below the 20 s default) and fails
   // CLOSED as search-timeout.
-  // ponytail: the cap is a pattern length, not a regex complexity measure, so a
-  // short catastrophic -P pattern is bounded only by GREP_MS; upgrade path: a
-  // complexity check if one is ever seen to burn the budget.
   const GREP_P_MAX = 200, GREP_MS = 5000;
   let top;
   try { top = gitRun(["rev-parse", "--show-toplevel"]).trim() || undefined; } catch { top = undefined; }
@@ -1241,30 +1254,58 @@ if [ -n "$check_sweeps" ]; then
     fi
     exit 0
 fi
-responders=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(String(JSON.parse(s).responders)))' 2>/dev/null)
-non_claude_responders=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(String(JSON.parse(s).nonClaudeResponders)))' 2>/dev/null)
-other_family_responders=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(String(JSON.parse(s).otherFamilyResponders)))' 2>/dev/null) # swallow-ok: a missing count reads as non-numeric and gate 3c refuses
-blocking=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).blocking.join(" ")))' 2>/dev/null)
-malformed=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(String(JSON.parse(s).malformed)))' 2>/dev/null)
-deferred=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log((JSON.parse(s).deferred||[]).join(" ")))' 2>/dev/null)
-fixed_under_go=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log((JSON.parse(s).fixedUnderGo||[]).join(" ")))' 2>/dev/null) # swallow-ok: an unreadable list only drops the audit note, the blocking gate above already decided
-applied_amends=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log((JSON.parse(s).applied||[]).join(" ")))' 2>/dev/null)
-unadjudicated_count=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(String((JSON.parse(s).unadjudicated||[]).length)))' 2>/dev/null)
+_cr_fields_verdict() {
+    local _rec _n
+    for _n in responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes; do
+        printf -v "F_$_n" '%s' ''
+    done
+    while IFS= read -r -d '' _rec; do
+        printf -v "F_${_rec%%=*}" '%s' "${_rec#*=}"
+    done < <(node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let j;try{j=JSON.parse(s)}catch(e){return}
+const f={
+responders:()=>String(j.responders),
+non_claude_responders:()=>String(j.nonClaudeResponders),
+other_family_responders:()=>String(j.otherFamilyResponders),
+blocking:()=>j.blocking.join(" "),
+malformed:()=>String(j.malformed),
+deferred:()=>(j.deferred||[]).join(" "),
+fixed_under_go:()=>(j.fixedUnderGo||[]).join(" "),
+applied_amends:()=>(j.applied||[]).join(" "),
+unadjudicated_count:()=>String((j.unadjudicated||[]).length),
+missing_sweep:()=>{const m=j.missingSweep;return Array.isArray(m)?"ok "+m.join(" "):""},
+certify_refused:()=>{const c=JSON.parse(s).certifyRefused;return typeof c==="boolean"?(c?"1":"0"):""},
+floor_fallback_eligible:()=>String(j.floorFallbackEligible?1:0),
+exhausted_lanes:()=>(j.exhaustedLanes||[]).join(" ")};
+for(const k in f){try{process.stdout.write(k+"="+f[k]().replace(/\u0000/g,"").replace(/\n+$/,"")+"\u0000")}catch(e){}}})' 2>/dev/null)
+}
+# shellcheck disable=SC2154
+{
+_cr_fields_verdict <<<"$verdict"
+responders=$F_responders
+non_claude_responders=$F_non_claude_responders
+other_family_responders=$F_other_family_responders
+blocking=$F_blocking
+malformed=$F_malformed
+deferred=$F_deferred
+fixed_under_go=$F_fixed_under_go
+applied_amends=$F_applied_amends
+unadjudicated_count=$F_unadjudicated_count
 # gate 4d. No `||[]` fallback: a verdict without the key is a
 # broken pass, and the node throw leaves this EMPTY, which gate 4d refuses.
-missing_sweep=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const m=JSON.parse(s).missingSweep;if(Array.isArray(m))console.log("ok "+m.join(" "));})' 2>/dev/null)
+missing_sweep=$F_missing_sweep
 # A recorded panel certify refusal at this head.
 # Fail CLOSED like missing_sweep above. Only a boolean prints; a
 # node failure or a verdict without the key leaves this EMPTY, which gate 2b refuses.
-certify_refused=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const c=JSON.parse(s).certifyRefused;if(typeof c==="boolean")console.log(c?"1":"0");})' 2>/dev/null)
+certify_refused=$F_certify_refused
 # CR_FLOOR_FALLBACK=claude-only eligibility (see gate 3b below).
-floor_fallback_eligible=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(String(JSON.parse(s).floorFallbackEligible?1:0)))' 2>/dev/null)
-exhausted_lanes=$(printf '%s' "$verdict" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log((JSON.parse(s).exhaustedLanes||[]).join(" ")))' 2>/dev/null)
+floor_fallback_eligible=$F_floor_fallback_eligible
+exhausted_lanes=$F_exhausted_lanes
+}
 # Gate 4c, one reader for the merge and for the GO-time read: review-round.sh promote. <$1> is empty for the
 # merge (promote amends the ledger as it checks) or --check for the read (the same verdict, nothing written).
 # Exits 14 on a still-open finding or a promote error, returns on a pass.
 gate_4c_promote() {
-    local _promote_out _promote_rc _stillopen_count _pline
+    local _promote_out _promote_rc _stillopen_count _pline _needs_decision
     # --check only: a tip this repository does not hold cannot be compared with the branch's rounds; it is
     # read in the ledger by name, as gates 4 and 4b do, and promote has no commit to resolve.
     if [ -n "$1" ] && ! git cat-file -e "$tip^{commit}" 2>/dev/null; then
@@ -1280,18 +1321,27 @@ gate_4c_promote() {
     if [ "$_promote_rc" -eq 3 ]; then
         echo "clear-cr-marker: review-round.sh promote found still-open finding(s) at an earlier round head on $branch — refusing. Every round's ledger rows must carry a decision before the branch can clear, not just the tip's." >&2
         _stillopen_count=0
+        _needs_decision=0
         if [ -n "$_promote_out" ] && [ -f "$_promote_out" ]; then
             while IFS= read -r _pline; do
                 case "$_pline" in
                     "still-open "*)
                         echo "  $_pline" >&2
                         _stillopen_count=$((_stillopen_count + 1))
+                        case "$_pline" in
+                            *" (unadjudicated) [earlier polish]")
+                                printf '    scripts/cr/review-round.sh defer --head %q --branch %q\n' "$tip" "$branch" >&2
+                                ;;
+                            *) _needs_decision=1 ;;
+                        esac
                         ;;
                 esac
             done < "$_promote_out"
         fi
-        echo "  Record a decision for each row above at its OWN head with the amend verb:" >&2
-        echo "    scripts/cr/ledger-append.sh amend --head <head-from-above> --id <finding-id> --artifact <artifact> --perspective <perspective> --set verdict=<agreed-or-disproved> --reason \"<one line>\"" >&2
+        if [ "$_needs_decision" -eq 1 ]; then
+            echo "  For each row without a defer command, resolve the finding and record its actual verdict at its own head:" >&2
+            printf '    scripts/cr/ledger-append.sh amend --head <finding-head> --branch %q --id <finding-id> --artifact <artifact> --perspective <perspective> --set verdict=<actual-verdict> --reason "<evidence>"\n' "$branch" >&2
+        fi
         rm -f "$_promote_out"
         audit "REFUSED reason=unadjudicated-earlier-round branch=$branch sha=$tip count=$_stillopen_count"
         exit 14
@@ -1335,16 +1385,6 @@ fi
 # other diff never unlocks the floor - AND its ed25519 stamp verifies against
 # the floor signing PUBLIC key (claude-floor.mjs verify), so a
 # hand-written artifact (correct hash, invented session id) is refused.
-# ponytail: the signer runs as the authoring worker's uid, so any same-uid process
-# can still sign a forgery: run `claude-floor.mjs sign` with a registry row it
-# wrote itself, read the private key (~/.himmel/cr-floor-key/signing.key), or
-# swap the key pair. Even the headless reviewer is kept from the key only by
-# Claude Code's cwd permission model (no grant outside its snapshot under
-# acceptEdits), not by OS isolation, and that is unproven without a live
-# run. The stamp stops the hand-written
-# artifact, not a determined same-uid forger; the real fix is a signer on a
-# separate uid workers cannot become (verification here is public-key only, so
-# that move needs no gate change). Trust boundary: scripts/cr/claude-floor.mjs.
 floor_provenance_ok() {
     local _art="$git_dir/cr-floor/$tip.json" _fields _base _want _got
     [ -s "$_art" ] || { floor_provenance_why="no floor artifact at $_art"; return 1; }
@@ -1662,8 +1702,6 @@ esac
 # panel row (head not a commit hex) and a row at the base or off the branch did
 # not review this branch's code. A merge-base or a commit-shaped head that
 # cannot be read never reports ok. Read-only, so it runs under --dry-run too.
-# ponytail: the cutoff is a constant, not a ledger-recorded ship date. Upgrade
-# path: drop it once no in-flight branch predates it.
 if [ "$marker_lane" = "full" ]; then
     preflight_verdict=$(LEDGER="$ledger" BRANCH="$branch" BASE="$marker_base" TIP="$tip" PREFLIGHT_GATE_SINCE="2026-10-22T00:00:00Z" node -e '
       const fs = require("fs"), cp = require("child_process"), e = process.env;
@@ -1727,9 +1765,6 @@ fi
 # and, as in 4e, so is a branch whose first `score` row predates it (or
 # carries no ts); a branch with no `score` row at all (a Claude-floor-only
 # review) is not. Read-only, so it runs under --dry-run too.
-# ponytail: the row is self-attested, the same trust as `preflight`. Upgrade
-# path: run the pass as a context-free headless reviewer with a provenance
-# artifact, as claude-floor-review.sh does.
 if [ "$marker_lane" = "full" ]; then
     blast_verdict="error"
     _blastdiff="$(mktemp "${TMPDIR:-/tmp}/blast-diff.XXXXXX" 2>/dev/null || true)" # swallow-ok: an empty path keeps blast_verdict=error and gate 4f refuses (fail-closed)
@@ -1774,15 +1809,17 @@ if [ "$marker_lane" = "full" ]; then
     esac
 fi
 
-# ponytail: the row is self-attested, the same trust as `blast`. Upgrade path:
-# run the review as a context-free headless reviewer with a provenance artifact,
-# as claude-floor-review.sh does.
 cmt_count() {
     local _n _anchor="${HIMMEL_REPO:-}"
     case "$_anchor" in /*) ;; *) return 1 ;; esac
     _n=$(bash "$_anchor/scripts/lint/check-history-comments.sh" --range "$1" --tip "$tip" --count-comments) || return 1
     case "$_n" in ''|*[!0-9]*) return 1 ;; esac
     printf '%s' "$_n"
+}
+cmt_count_past_base() {
+    local _from
+    _from=$(git merge-tree --write-tree "$1" "$2") || _from="$1"
+    cmt_count "${_from:-$1}"
 }
 if [ "$marker_lane" = "full" ]; then
     comments_verdict="error"
@@ -1833,7 +1870,7 @@ if [ "$marker_lane" = "full" ]; then
                         comments_verdict="error"
                         _cm_full=$(git rev-parse --verify --quiet "$_ch^{commit}") || continue
                         git merge-base --is-ancestor "$_cm_full" "$tip" 2>/dev/null || continue
-                        if _cm_n=$(cmt_count "$_cm_full"); then
+                        if _cm_n=$(cmt_count_past_base "$_cm_full" "$_cm_mb"); then
                             if [ "$_cm_n" -eq 0 ]; then
                                 comments_verdict="ok"
                                 case "$_cs" in
@@ -1925,8 +1962,6 @@ pr_rc=0
 # rather than let the lookup fail into `pr-lookup-failed`. A reset beyond the
 # bound refuses with the SAME exit 16 an unreadable PR state already gets, so
 # no exit code changes meaning.
-# ponytail: a missing helper file skips this ADVISORY wait (fail-open on the
-# preflight only); the lookup and check-ci below still fail closed on their own.
 GHB_LIB="$SCRIPT_DIR/../lib/gh-graphql-budget.sh"
 if [ -f "$GHB_LIB" ]; then
     # shellcheck source=scripts/lib/gh-graphql-budget.sh
@@ -1980,6 +2015,14 @@ if [ -n "$pr_num" ]; then
         echo "clear-cr-marker: PR #$pr_num exists but check-ci.sh is missing at $CHECK_CI — cannot certify CI. Refusing." >&2
         audit "REFUSED reason=no-check-ci branch=$branch pr=#$pr_num"
         exit 16
+    fi
+    if [ "$carry_merge_forward" -eq 1 ] && [ "$DRY_RUN" -ne 1 ]; then
+        if bash "$SCRIPT_DIR/ledger-append.sh" avail --branch "$branch" --head "$tip" --model claude --status ok \
+            --detail "trivial-descendant of reviewed head $review_head (carried by clear-cr-marker)" >/dev/null 2>&1; then
+            carry_row_written=1
+        else
+            echo "clear-cr-marker: WARNING: could not record the carry row for ${tip:0:8} before check-ci; its CR-FIRST check may hold." >&2
+        fi
     fi
     ci_rc=0
     ci_capture=$(mktemp 2>/dev/null || true)
@@ -2278,14 +2321,9 @@ if ! rm -f "$marker_claim"; then
 fi
 # Deleted for real — disarm the restore.
 marker_claim=""
-# A tip cleared through the trivial-descendant shortcut has no ledger row of its
-# own, and ready-check item 4 wants a status=ok row at the READY head. Record one
-# through the normal writer, after the delete so a refused run leaves no row that
-# a rerun would read as the tip's own review. Model "claude" is neither
-# cross-model nor floor evidence; the detail names the head it inherits from.
-if [ "$review_head" != "$tip" ]; then
+if [ "$review_head" != "$tip" ] && [ "$carry_row_written" -ne 1 ]; then
     bash "$SCRIPT_DIR/ledger-append.sh" avail --branch "$branch" --head "$tip" --model claude --status ok \
-        --detail "trivial-descendant of reviewed head $review_head (HIMMEL-5856)" >/dev/null 2>&1 \
+        --detail "trivial-descendant of reviewed head $review_head (carried by clear-cr-marker)" >/dev/null 2>&1 \
         || echo "clear-cr-marker: WARNING: could not record the status=ok ledger row for ${tip:0:8}; ready-check item 4 will read it as missing." >&2
 fi
 if [ "$stale_marker" -eq 1 ]; then

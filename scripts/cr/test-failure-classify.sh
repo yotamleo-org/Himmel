@@ -3,6 +3,7 @@
 # Bash 3.2 safe.
 # shellcheck disable=SC2015  # A && B || C intentional in the final assert
 set -uo pipefail
+_TK='HIMMEL-'
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 FC="$HERE/failure-classify.sh"
@@ -213,7 +214,7 @@ check "31: no signature anywhere -> empty" "$(fsl 'model prose with no failure t
 check "32: cfp's own Raw output: path line is never a signal (random mktemp suffix)" \
     "$(fsl 'critic-first-pass.sh: malformed output — fail-open. Raw output: /tmp/cfp-raw.a429bc')" ""
 check "33: a ticket ID is not a status-code signal" \
-    "$(fsl 'adapted to the model FAMILY (HIMMEL-473)')" ""
+    "$(fsl "adapted to the model FAMILY (${_TK}473)")" ""
 _fsl_long="$(fsl "HTTP 429 $(printf 'x%.0s' $(seq 1 400))")"
 check "34: signal line is bounded to 300 chars" "${#_fsl_long}" "300"
 _fsl_missing="$(
@@ -279,5 +280,36 @@ check "47: upstream error marker + 401 line -> auth (finer class wins)" \
     "$(classify 1 '' 'critic-first-pass.sh: upstream error — the critic provider returned an error, not a review; fail-open.
 critic-first-pass.sh: raw tail: 401 unauthorized')" \
     "auth"
+
+check "48: a BROKE line before an empty raw tail is the signal line" \
+    "$(fsl 'critic-first-pass.sh: claude critic BROKE (policy refusal (a caller asked for account auto): auto routing is for the himmel graph pass only (kind critic, repo none); name HIMMEL_API_ACCOUNT=A, B or C) — not a clean no-op
+critic-first-pass.sh: invoke failed (rc=1) — fail-open, proceed claude-only. Raw output: /tmp/cfp-raw.x41b2c
+critic-first-pass.sh: raw tail: ')" \
+    "critic-first-pass.sh: claude critic BROKE (policy refusal (a caller asked for account auto): auto routing is for the himmel graph pass only (kind critic, repo none); name HIMMEL_API_ACCOUNT=A, B or C) — not a clean no-op"
+check "49: BROKE wording inside a line is not the signal line" \
+    "$(fsl 'provider echoed critic-first-pass.sh: claude critic BROKE (x)')" ""
+check "50: the same BROKE line still classifies critic-broke" \
+    "$(classify 1 '' 'critic-first-pass.sh: claude critic BROKE (policy refusal (a caller asked for account auto): x) — not a clean no-op
+critic-first-pass.sh: raw tail: ')" "critic-broke"
+
+check "51: hermes gateway refusal classifies hermes-gateway-down" \
+    "$(classify 1 '' 'critic-first-pass.sh: raw tail: Error: Gateway inaccessible: service_identity_unverified (the manager environment uses C escapes)')" \
+    "hermes-gateway-down"
+check "52: gateway refusal with a 4xx-shaped detail is still hermes-gateway-down" \
+    "$(classify 1 '' 'critic-first-pass.sh: raw tail: Error: Gateway inaccessible: start_failed (gateway start exited 404: no unit)')" \
+    "hermes-gateway-down"
+
+check "53: a failure that merely quotes the phrase mid-line is not hermes-gateway-down" \
+    "$(classify 1 '' 'critic-first-pass.sh: raw tail: The diff adds a Gateway inaccessible: check but I could not finish the review')" \
+    "generic-rc-1"
+check "54: a quoted gateway line beside a real 401 keeps the finer class" \
+    "$(classify 1 '' 'the review mentions the line Gateway inaccessible: service_identity_unverified
+HTTP 401 unauthorized')" \
+    "auth"
+
+check "55: the full signature quoted mid-line after another prefix is not hermes-gateway-down" \
+    "$(classify 1 '' 'review excerpt: Error: Gateway inaccessible: start_failed')" "generic-rc-1"
+check "56: a tail: prefix that is not the cfp raw-tail prefix is not hermes-gateway-down" \
+    "$(classify 1 '' 'the tail: Error: Gateway inaccessible: start_failed')" "generic-rc-1"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

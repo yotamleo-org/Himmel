@@ -25,6 +25,7 @@ function secretRow(s, msg, cfg) {
       <input type="${TEXT_FIELDS.has(s.name) ? "text" : "password"}" data-secret="${esc(s.name)}" autocomplete="${TEXT_FIELDS.has(s.name) ? "off" : "new-password"}" spellcheck="false" aria-label="${esc(s.name)} value"${cfg && s.example ? ` placeholder="e.g. ${esc(s.example)}"` : ""}>
       ${cfg ? `<span class="acts">${TEXT_FIELDS.has(s.name) ? "" : revealButton(s.name)}<button class="btn primary" type="submit">save</button>${remove}</span>` : `${TEXT_FIELDS.has(s.name) ? "" : revealButton(s.name)}<button class="btn primary" type="submit">save</button>${remove}`}</form>
     ${s.example && !cfg ? `<span class="ro">e.g. ${esc(s.example)}</span>` : ""}
+    ${s.name === "TELEGRAM_BOT_TOKEN" ? `<span class="ro">Easier: one command in a Terminal sets up the bot, pairing and the bridge: bash scripts/remote-setup/remote-setup.sh bot. Steps: docs/setup/remote-setup.md, Part 1.</span>` : ""}
     ${msg ? `<span class="ro" role="status">${esc(msg)}</span>` : ""}</div>`;
 }
 
@@ -208,7 +209,6 @@ export const SETUP_CHECKS = [
   { id: "C16", reason: "himmelctl status finds no install or wiring problem." },
   { id: "C17", reason: "Every enabled skill has the API key it declares, and no ready toolkit is marked disabled in a doc." },
   { id: "C20", reason: "The running Node major matches the one .nvmrc pins; the hooks, the Jira tool and the test suites run on it." },
-  { id: "C28", reason: "The guardrail hook is wired into your global settings, or you declined it on record; otherwise nothing enforces it." },
   { id: "C32", reason: "The hook that refuses a commit or push straight to main is installed, executable and has its target script." },
   { id: "C39", reason: "On macOS a working timeout or gtimeout is on PATH; graph refresh runs unbounded without it." },
   { id: "C43", reason: "The user settings carry no bare rtk hook, which bypasses the rtk hook guard." },
@@ -258,7 +258,7 @@ const setupFailed = (setup) => (setup ? `<div class="nodata" role="alert">${esc(
 
 // ---- Multi accounts: which API account may serve each kind of run on auto. The data is GET /api/api-roles:
 // the role map's state and live roles, ROLES, one row per account and the account letters. The page holds no role list.
-const ROLE_NOTE = { graphify: "every configured account (this station's own himmel graph pass only; the graph choices for your repos are on Project scope)", judge: "the subscription, no API account" };
+const ROLE_NOTE = { graphify: "every configured account (this station's own himmel graph pass only; the graph choices for your repos are on Project scope)", judge: "the subscription, no API account", critic: "the PR critic on API credit: auto picks among the accounts set here, and with none auto is refused" };
 const BANK_STYLE = { "not configured": "off", unknown: "warn", "marked exhausted": "fail", "no room": "fail", "last resort": "warn", "no reading": "warn", "stale reading": "warn", room: "ok" };
 const ROLES_FILE = "~/.himmel/state/api-credit/roles.json";
 
@@ -310,9 +310,10 @@ function accountRows(d) {
       : map.state === "absent" && r.configured ? `<span class="det">graph pass (default)</span>` : "—";
     const tag = `<span class="st ${BANK_STYLE[r.tag] || "warn"}">${esc(r.tag)}${r.reason ? ` (${esc(r.reason)})` : ""}</span>`;
     const cap = r.cap_usd == null ? "—" : `$${esc(String(Number(r.cap_usd)))} cap`;
-    return `<tr data-account-row="${esc(r.account)}"><th scope="row">${esc(r.account)}</th><td>${r.configured == null ? "unknown" : r.configured ? "configured" : "not configured"}</td><td>${cap}</td><td>${tag}</td><td>${roles}</td></tr>`;
+    const key = typeof r.key === "string" ? `<code>${esc(r.key)}</code>` : "—";
+    return `<tr data-account-row="${esc(r.account)}"><th scope="row">${esc(r.account)}</th><td>${r.configured == null ? "unknown" : r.configured ? "configured" : "not configured"}</td><td>${cap}</td><td>${key}</td><td>${tag}</td><td>${roles}</td></tr>`;
   }).join("");
-  return `<div class="scroll"><table class="roles-table"><thead><tr><th>Account</th><th>Configured</th><th>Cap</th><th>Bank</th><th>Roles</th></tr></thead><tbody>${body}</tbody></table></div>`;
+  return `<div class="scroll"><table class="roles-table"><thead><tr><th>Account</th><th>Configured</th><th>Cap</th><th>Key</th><th>Bank</th><th>Roles</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 function roleEditor(d, ar) {
@@ -343,9 +344,10 @@ function multiAccounts({ state }) {
   if (!ar || (!ar.data && !ar.error)) return `${head}${loading("the role map")}`;
   if (!ar.data) return `${head}<div class="nodata" role="alert">${esc(ar.error)}</div>`;
   const d = ar.data, map = d.roleMap;
-  const intro = `<p class="sub">Which API account may serve each kind of run when a caller asks for <code>auto</code>. A run that names its account (A, B or C) is not affected. Roles never widen auto beyond the himmel repo.</p>`;
+  const ls = (d.letters || []).map(esc), named = ls.length > 1 ? `${ls.slice(0, -1).join(", ")} or ${ls[ls.length - 1]}` : ls.join("");
+  const intro = `<p class="sub">Which API account may serve each kind of run when a caller asks for <code>auto</code>. A run that names its account (${named}) is not affected. Roles never widen auto beyond the himmel repo.</p>`;
   let card = "";
-  if (map.state === "absent") card = `<div class="card role-card"><h3>No roles set: the defaults apply</h3><p class="sub">Only the himmel graph pass uses auto, on any configured account. The judge runs on the subscription. A run that names A, B or C is not affected. To let an account serve a role, use Edit roles.</p></div>`;
+  if (map.state === "absent") card = `<div class="card role-card"><h3>No roles set: the defaults apply</h3><p class="sub">Only the himmel graph pass uses auto, on any configured account. The judge runs on the subscription. A run that names ${named} is not affected. To let an account serve a role, use Edit roles.</p></div>`;
   else if (map.state === "partial" || map.state === "invalid") {
     const n = map.errors.length;
     card = `<div class="card crit role-card" role="alert"><h3>${map.state === "partial" ? `Role map: ${n} error${n === 1 ? "" : "s"}; the other entries still apply` : "Role map: the whole file is ignored, the defaults apply"}</h3>

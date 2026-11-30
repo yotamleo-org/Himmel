@@ -115,10 +115,9 @@ CAL_B="[$(grader grader1 opus native anthropic),$(grader grader2 google/gemini-x
 } > "$E"
 
 # ── Fixture panel ───────────────────────────────────────────────────────────
-# beta is the required reviewer, delta:m9 runs where present but has no findings yet, coderabbit is best effort;
 # alpha is in the ledger but not the panel, so it is history.
 K="$TMP/critics.json"
-printf '{"panel":[{"slug":"beta","mode":"hard","required":true},{"slug":"delta","model":"m9","mode":"hard","required":false},{"slug":"coderabbit","provider":"github-app","mode":"best-effort"}]}\n' > "$K"
+printf '{"panel":[{"slug":"beta","mode":"hard","required":true},{"slug":"delta","model":"m9","mode":"hard","required":false},{"slug":"epsilon","model":"m7","mode":"advisory","required":false},{"slug":"coderabbit","provider":"github-app","mode":"best-effort"}]}\n' > "$K"
 
 OUT="$TMP/data.json"
 python3 -I "$GEN" data --ledger "$L" --eval-runs "$E" --critics "$K" --cache-probe "$C" --as-of 2026-10-25 --out "$OUT" > "$TMP/data.out" 2> "$TMP/data.err"; rc=$?
@@ -192,13 +191,19 @@ eq "render: exit 0" "$rc" "0"
 lacks "render: no draft marker" "$(head -5 "$R")" "draft:"
 eq "render: bottom line first, then the current setup, then history" \
   "$(grep -E '^## ' "$R" | head -4 | tr '\n' '|')" "## Bottom line|## Current setup|## History and what we learned|## Proof-first share and test-first adherence|"
-has "render: bottom line gives the planted-bug catch" "$(cat "$R")" "**75.0%**: \`beta\` caught 9 of 12 planted bugs"
+PROW=$(grep -F '| Does the review panel catch bugs? |' "$R")
+has "render: bottom line gives the planted-bug catch as a key-match proxy" "$PROW" "**75.0%**: \`beta\` matched 9 of 12 planted defects on a strict key-match proxy"
+has "render: the planted-bug row says CodeRabbit is not in the eval" "$PROW" "CodeRabbit is not in this eval"
+has "render: the planted-bug row says the set is hard by design" "$PROW" "most are real review escapes, bugs earlier reviews already missed, so the set is hard by design"
+has "render: the planted-bug row says a fresh sweep replaces the figure" "$PROW" "an approved fresh sweep will replace this figure"
+has "render: the planted-bug range is a 95% range" "$PROW" "| 95% range "
 has "render: planted-bug sample" "$(cat "$R")" "as of 2026-10-24, n = 12 planted bugs in 24 test changes"
 has "render: the planted-bug row says the set holds real escapes" "$(grep -F '| **Planted-bug catch** |' "$R")" "The set also holds real review escapes, each with a clean twin."
 has "render: bottom line gives the required reviewer's precision" "$(cat "$R")" "| **90.0%** of \`beta\` findings ruled right (recorded dispositions) |"
 has "render: bottom line says the pooled figure is not the headline" "$(cat "$R")" "not the all-reviewers pooled figure"
 has "render: current setup row with its role" "$(cat "$R")" "| \`beta\` | required: must pass before every merge | **90.0%** | 78.6 to 95.7 |"
 has "render: a panel reviewer with no findings yet" "$(cat "$R")" "| \`delta:m9\` | must pass where it runs; skipped on a machine without it | no ruled findings yet |"
+has "render: an advisory reviewer never reads as must pass" "$(cat "$R")" "| \`epsilon:m7\` | advisory: its findings print a note and hold no merge until its precision reaches the floor in critics.json | no ruled findings yet |"
 has "render: current setup links the options" "$(cat "$R")" "(../configuration.md#review-by-a-second-model)"
 has "render: pooled figure under history" "$(grep -F '| All reviewers pooled |' "$R")" "**88.3%**"
 has "render: a retired reviewer under the floor is counted out" "$(cat "$R")" "One reviewer with fewer than 30 ruled findings is left out"
@@ -406,6 +411,31 @@ lacks "sources: the pooled page names no internal script" "$(cat "$TMP/page-v3.m
 eq "page: committed README is the render of the committed data file" \
   "$(python3 -I "$GEN" render --data "$DATA" --out "$TMP/committed.md" > /dev/null 2>&1; cmp -s "$TMP/committed.md" "$PAGE" && echo same || echo differ)" "same"
 eq "page: no bare percentage" "$(bare_pct "$PAGE")" ""
+eq "cost: the data file holds both measurement dates" "$(python3 -I -c 'import json,sys
+c=json.load(open(sys.argv[1])).get("cost") or {}
+print(" ".join("%s:%s..%s:%s" % (m["as_of"], m["window"]["from"], m["window"]["to"], m["per_pr_usd"]) for m in c.get("runs", [])))' "$DATA")" \
+  "2026-11-06:2026-10-29..2026-11-05:18.09 2026-11-26:2026-11-18..2026-11-25:35.36"
+COST_ROW="$(grep -F '| What does one merged pull request cost? |' "$PAGE")"
+has "cost: the bottom line gives both per-PR figures" "$COST_ROW" "**\$35.36** all in (\$22.44 without the T3 Code lane), against \$18.09"
+has "cost: the bottom line is dated by both measurements" "$COST_ROW" "as of 2026-11-06, n = 565 merged PRs; as of 2026-11-26, n = 445 merged PRs"
+has "cost: the page has its own section" "$(cat "$PAGE")" "## What a merged pull request costs"
+has "cost: the worker share sits beside its first value" "$(grep -F '| Worker share |' "$PAGE")" "| 46.7% | 30.2% (47.5% without T3 Code) |"
+has "cost: the chief share sits beside its first value" "$(grep -F '| Chief share |' "$PAGE")" "| 28.8% | 17.8% (28.0% without T3 Code) |"
+has "cost: the judge share sits beside its first value" "$(grep -F '| Judge share |' "$PAGE")" "| 13.2% | 6.2% (9.8% without T3 Code) |"
+has "cost: the reconciliation with cost-state, both measurements" "$(grep -F '| Reconciliation with cost-state |' "$PAGE")" "| 98.2% over 2,561 sessions | 98.77% over 2,768 sessions |"
+has "cost: the reconciliation row is sampled in sessions" "$(grep -F '| Reconciliation with cost-state |' "$PAGE")" "| as of 2026-11-06, n = 2,561 sessions; as of 2026-11-26, n = 2,768 sessions |"
+has "cost: the window total behind the per-PR figure sits apart from the whole-session total" "$(cat "$PAGE")" "The per-PR figure divides the window total, \$15,735.87. The reconciliation counts those sessions whole, so its totals differ"
+has "cost: the page states the list-price basis" "$(cat "$PAGE")" "All money is list price"
+has "cost: the page notes the usage store's missing day" "$(cat "$PAGE")" "The usage store misses 2026-11-22"
+cp "$DATA" "$TMP/refresh.json"
+python3 -I "$GEN" data --ledger "$L" --eval-runs "$E" --critics "$K" --cache-probe "$C" --as-of 2026-10-25 --out "$TMP/refresh.json" > /dev/null 2>&1; rc=$?
+eq "cost: a data refresh exits 0" "$rc" "0"
+eq "cost: a data refresh keeps the cost section" "$(jget "$TMP/refresh.json" cost)" "$(jget "$DATA" cost)"
+eq "cost: a refresh still rewrites the ledger sections" "$(jget "$TMP/refresh.json" review/pooled/n)" "60"
+eq "cost: a data file without a cost section renders no cost section" "$(grep -c 'merged pull request cost' "$R")" "0"
+printf 'not json\n' > "$TMP/broken.json"
+python3 -I "$GEN" data --ledger "$L" --eval-runs "$E" --critics "$K" --cache-probe "$C" --as-of 2026-10-25 --out "$TMP/broken.json" > /dev/null 2>&1; rc=$?
+eq "cost: an unreadable output file is refused, not overwritten" "$rc:$(cat "$TMP/broken.json")" "2:not json"
 eq "page: this suite runs in PR CI, so a hand edit of the page fails the PR" \
   "$(awk -F'\t' '$1 == "scripts/cr/test-evals-page-gen.sh" { print $2 " " $3 }' "$ROOT/scripts/ci/suite-tiers.tsv")" "pr static-gate"
 lacks "page: no draft marker" "$(head -5 "$PAGE")" "draft:"

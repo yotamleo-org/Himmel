@@ -98,10 +98,11 @@ sealed scope and reports).
 
 **The sealed scope is not a write fence.** A worker's write onto a file another
 live worker or open PR holds is denied, and the deny says how to ask the chief. A
-write onto a free file outside the brief's `Writes` passes: it is claimed, recorded
+write onto a free file outside the brief's `Writes` passes, a trust path excepted in a
+repo with `scripts/ci/ci-trust-paths.txt` (its first write waits for a grant): it is claimed, recorded
 and named on the PR's `outside-writes:` line, so scope creep is refused by review
 and `## Ticket coverage`, not at the write. A `holds.py grant` lets one worker write
-one held file and widens nothing else; only a token-bearing revision widens the scope.
+one held file or free trust path and widens nothing else; only a token-bearing revision widens the scope.
 
 **Completion condition (required alongside the block):** every
 brief this token protects must also state its own completion condition
@@ -154,7 +155,7 @@ field on the inbox record it writes, so a session's poller-delivered inbox
 can distinguish a programmatically-sent (potential chief) message from
 a directly Telegram-relayed one.
 
-**Claudex file inbox:** a claudex worker (gpt-6.1-sol via
+**Claudex file inbox:** a claudex worker (a GPT model via
 `scripts/claude-codex`) cannot `ListAgents`/`SendMessage` a native session, so
 it has no A→B bus to receive a RETASK revision on. The file inbox
 (`<handover root>/inbox/<session-name>.md`, written by
@@ -273,6 +274,35 @@ icebox project included, for RETASK plaintext token), the recorded disposition
 of the panel finding that raised it (`deferred`, not `disproved` — the finding
 is correct).
 
+**Where a worker's current token lives.** For a worker whose brief `gen-briefs.py` or `drift-brief.py`
+wrote, `chief-kit/worker-token.sh` is the one owner. Its record (`worker-tokens.jsonl` in the worker
+doc's bucket) holds generations only, never a token or a digest of one: each token is derived from the
+chief's GO key per worker doc and generation, so the GO key is the secret to guard. A rotation becomes
+current only through the worker's own `SUCCESSION accepted` bullet naming its chief, or the chief's
+`set` after a quote-back it saw. `relay-batch.sh`, `go-batch.sh` and `auto-go.sh` ask
+`worker-token.sh current` first and fall back to the `## Live state` span and the brief only when the
+worker has no usable record. For a live worker with a usable record, `chief.sh next` writes `@record`
+(no token) in place of a missing span or a well-formed `NONCE-UNKNOWN` span. `worker-token.sh`
+refuses inside a chief-spawned worker or relay. A same-uid process that can read the GO key can derive
+any generation, the same class as forging a GO mac (a ceilings-ledger row).
+
+**After a compaction.** The worker's chief and token come from the restore header
+(`scripts/handover/compact-restore.py`, the SessionStart `compact` hook), never from the
+contract the worker was launched with. The header starts from the chief that launched the
+session (`HIMMEL_CONSOLE_NAME`, else the brief's chief clause) and the brief's token at
+generation 1, then walks the worker's own transcript (`succession_walk` in
+`scripts/lib/transcript_deliveries.py`). Only a relay sentence of `relay-batch.sh` moves it: in
+a bus record with a trusted head, or a cross-session row whose structured `origin` proves a
+verified local peer of that name, sent by the current chief. A `Your fresh token` in that relay
+raises the generation. It never mints a token, and it never asks `worker-token.sh`. The
+worker's own `SUCCESSION accepted` bullets only lower trust: when they name a chief that the
+proven relays never reached (a hand-worded succession, or the token chain of (2), which the
+walk does not follow), the header marks the chief **unresolved** and names both. The worker
+then follows the stranded-worker rule of `docs/handover/worker-sections/succession.md`: it keeps
+its sealed scope, obeys a halt or a narrowing, declines every expansion and redirect, writes
+`FINDING succession-unverified: restore <n>`, and asks its chief to relaunch it. A relaunch
+binds the chief again at launch.
+
 **Unchanged:** the EXPANSION/REDIRECT/narrowing semantics
 themselves, and every rule in §1–§3; this adds a succession path, it does not
 renegotiate the threat model.
@@ -310,12 +340,11 @@ peer message. This pins what counts as a ruling on the bus.
   widens a tool-permission envelope. A halt or narrowing still needs no token.
 - **Succession (§3a) on the bus.** A claudex worker cannot call `ListAgents`, so
   "the named chief is gone" maps to `bus status <name>`: `live` iff the bound
-  pid exists with the bound start time. Pending:
-  `chief.sh next` does not yet register the successor or create the
-  `--predecessor` chief-to-chief edge; today only a manual `bus register
-  --predecessor` does. Once the edge exists, the outgoing chief's relay (S1)
-  arrives as `from` because it is still the worker's registered chief, and the
-  worker then runs `bus adopt <new chief>`. The chain path (S3) keeps its
+  pid exists with the bound start time. `chief.sh next` registers the
+  successor with `--predecessor <outgoing chief>` and stamps it as that
+  chief's successor, so the outgoing chief's relay (S1) arrives as `from`
+  (it is still the worker's registered chief), and the worker then runs
+  `bus adopt <new chief>`. The chain path (S3) keeps its
   existing semantics and its stated weakness.
 
 ## 4. What this does NOT do (residual risk, priced)
@@ -375,8 +404,8 @@ the bus server, the hook and the store as one uid, so anything the uid can do a
 compromised session's Bash can do. The bus API cannot forge, replay or escalate;
 direct store writes are another matter.
 
-- **T1, forged sender:** the sender is stamped from the bound pid (bound by hand
-  with `bus bind` today; the launcher does not yet bind), so the API cannot
+- **T1, forged sender:** the sender is stamped from the bound pid (the launcher
+  binds the session name to its pid at launch), so the API cannot
   forge it. A same-uid process can still rewrite
   `peers/*.json` or append to a log directly (T6).
 - **T4, a tool result or peer impersonating a ruling:** prevented through the

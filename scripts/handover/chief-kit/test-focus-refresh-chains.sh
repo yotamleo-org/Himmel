@@ -13,6 +13,7 @@ FOCUS="$HERE/focus-refresh.sh"
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/focus-refresh-chains-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$tmp"' EXIT
 fails=0
+touch_ago() { local s="$1"; shift; touch "$@" && python3 -c 'import os,sys,time; t=time.time()-int(sys.argv[1]); [os.utime(f,(t,t)) for f in sys.argv[2:]]' "$s" "$@"; }
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails + 1)); }; }
 contains() { case "$2" in *"$3"*) echo "ok - $1" ;; *) echo "FAIL - $1: [$2] lacks [$3]"; fails=$((fails + 1)) ;; esac; }
 lacks()    { case "$2" in *"$3"*) echo "FAIL - $1: [$2] has [$3]"; fails=$((fails + 1)) ;; *) echo "ok - $1" ;; esac; }
@@ -22,6 +23,7 @@ unset GH_REPO HIMMEL_CONSOLE_DOC HANDOVER_DIR HIMMEL_CONFIG_DIR
 export HOME="$tmp/home"; mkdir -p "$HOME"   # no row reads the operator's own config
 export FX="$tmp/fx" TICKET_STATUS_STATE_DIR="$tmp/state" JIRA_PROJECT_KEY=HIMMEL USER_SLUG=fxuser
 export HANDOVER_DIR="$tmp/handover"
+export HIMMEL_CORE_CHECK_BATCH=off
 export FOCUS_REFRESH_BUDGET=60
 mkdir -p "$tmp/bin" "$FX" "$tmp/state"
 
@@ -198,6 +200,16 @@ for pause in '# quota-pause QUOTA-PAUSE github graphql token=main remaining=0 fl
     rm -f "$FX/dispo.pause"
 done
 
+reset
+refresh
+cp "$CH" "$tmp/good.json"
+{ printf '# gh-stall GH-STALL github read timed out after 80s token=main caller=next-dispatchable nothing-was-judged\n# stale-gh rows=1 skipped=open-prs,merged-prs,merge-rows,classify,resume,live-blockers prs=none\n'
+    printf 'LOCAL?\tHIMMEL-1\tMedium\tv1\tstale\tfiles=a.sh\tstale-gh\n'; } > "$FX/dispo.pause"
+refresh
+check "stale-focus: stale rows leave the last good focus-chains.json byte for byte" "$(cmp -s "$CH" "$tmp/good.json" && echo same)" same
+contains "stale-focus: stderr names the pause" "$(cat "$tmp/err")" "gh-stall GH-STALL"
+rm -f "$FX/dispo.pause"
+
 # --- focus-plan set: the priority line comes from a hand-kept plan, not the registry
 reset
 printf 'focus-plan: %s/plan.md\n' "$tmp/doc" >> "$DOC"
@@ -295,7 +307,7 @@ check "and no stage folder is left (SIGTERM runs the EXIT trap)" "$(stages_left)
 # a run killed outright (SIGKILL, OOM, a closed session) cannot run its trap: the next run sweeps what it left
 reset
 mkdir -p "$tmp/doc/.focus-stage.dead" "$tmp/doc/.focus-stage.live"
-touch -d '2 hours ago' "$tmp/doc/.focus-stage.dead"
+touch_ago 7200 "$tmp/doc/.focus-stage.dead"
 refresh
 check "a refresh sweeps a stage folder left by a killed run" "$([ -e "$tmp/doc/.focus-stage.dead" ] && echo left || echo gone)" gone
 check "and leaves a recent stage folder alone (it may belong to a live run)" "$([ -e "$tmp/doc/.focus-stage.live" ] && echo kept || echo gone)" kept

@@ -13,7 +13,7 @@
 #   steering-cull-cadence.sh run  --proposal-dir <dir> [--chief <session>] [--repo <path>]
 #   steering-cull-cadence.sh arm  --proposal-dir <dir> [--chief <session>]
 #                                 [--day 0-6] [--time HH:MM] [--backend claude-api|claude-cli]
-#                                 [--api-account A|B|C] [--force] [--dry-run]
+#                                 [--api-account <letter>] [--force] [--dry-run]
 #   steering-cull-cadence.sh status
 #   steering-cull-cadence.sh disarm [--dry-run]
 #
@@ -28,8 +28,6 @@
 # sessions are renamed on every succession and a general user has none. No live
 # chief, or no inbox for it, alerts via cadence-alert.sh instead.
 #
-# ponytail: LOW repo cuts are listed in the proposal doc but not auto-opened as a PR, upgrade path: follow-up ticket for an apply pass in a worktree.
-# ponytail: a cut whose path the model mis-spells is escalated rather than counted low (fails safe), upgrade path: none needed unless the escalation volume grows.
 #
 # OFF by default: only `arm` installs it; arming on a station is an operator
 # step after a VM proof. Unattended claude -p draws the same subscription
@@ -39,10 +37,10 @@
 # Backend (STEERING_CULL_BACKEND, resolved by scripts/lib/llm-backend.sh): claude-cli
 # is the default, the bank-preflight path above; `arm` with no --backend
 # arms the cron runner on it. claude-api is the explicit opt-in: set
-# STEERING_CULL_BACKEND=claude-api, or `arm --backend claude-api --api-account A|B|C` (auto is not accepted).
+# STEERING_CULL_BACKEND=claude-api, or `arm --backend claude-api --api-account <letter>` (auto is not accepted).
 # It sends the call through scripts/api-lane/claude-api.sh (API credit, Read tool only,
 # plan mode, a per-call budget STEERING_CULL_API_BUDGET_USD, default 0.50) and skips
-# bank-preflight here; it needs HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=A|B|C (else the run
+# bank-preflight here; it needs HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=<letter> (else the run
 # refuses, rc 1). A refused or failed call inside claude-api.sh alerts and re-runs once
 # on the subscription behind its own usage preflight (docs/internals/api-lane.md).
 #
@@ -57,6 +55,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ALERT="$SCRIPT_DIR/../luna/cadence-alert.sh"
 # shellcheck source=../lib/llm-backend.sh
 . "$SCRIPT_DIR/../lib/llm-backend.sh"
+# shellcheck source=../lib/cadence-format.sh
+. "$SCRIPT_DIR/../lib/cadence-format.sh"
 STATE_DIR="${STEERING_CULL_STATE_DIR:-${HOME:-}/.himmel/state/steering-cull}"
 CRONTAB_BIN="${STEERING_CULL_CRONTAB:-crontab}"
 RUNNER_DIR="${STEERING_CULL_RUNNER_DIR:-${HOME:-}/.claude/steering-cull-cadence}"
@@ -129,7 +129,7 @@ cmd_run() {
             ;;
         claude-api)
             llm_backend_api_ready || {
-                echo "ERR steering-cull: STEERING_CULL_BACKEND=claude-api needs HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=A|B|C in the launching environment: refusing, no claude-cli fallback" >&2; return 1; }
+                echo "ERR steering-cull: STEERING_CULL_BACKEND=claude-api needs HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=$LLM_API_ACCOUNTS_TEXT in the launching environment: refusing, no claude-cli fallback" >&2; return 1; }
             claude="${STEERING_CULL_API_LANE:-$SCRIPT_DIR/../api-lane/claude-api.sh}"
             [ -f "$claude" ] || { echo "ERR steering-cull: api lane launcher missing: $claude" >&2; bash "$ALERT" fail steering-cull no-api-lane ""; return 1; }
             ;;
@@ -153,7 +153,7 @@ Output ONLY a proposal. One line per cut, exactly: - [LOW|MEDIUM] <path>:<lines>
             --model sonnet --output-format json --permission-mode plan --max-budget-usd "${STEERING_CULL_API_BUDGET_USD:-0.50}" ) > "$out" 2> "$STATE_DIR/last-run.err"
     else
         # claude -p bills an exported API key outside the API lane's accounting
-        ( cd "$repo" && env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN -u ANTHROPIC_ORG_A_KEY -u ANTHROPIC_ORG_B_KEY -u ANTHROPIC_ORG_C_KEY -u LQ_API_KEY \
+        ( cd "$repo" && env -u ANTHROPIC_API_KEY -u ANTHROPIC_AUTH_TOKEN "${LLM_API_ORG_KEY_UNSET[@]}" -u LQ_API_KEY \
             "$claude" -p "$prompt" \
             --model sonnet --output-format json --permission-mode plan --tools Read --allowedTools Read ) > "$out" 2> "$STATE_DIR/last-run.err"
     fi
@@ -255,7 +255,7 @@ cmd_arm() {
     fi
     [ -n "$backend" ] || backend="claude-cli"
     if [ "$backend" = "claude-api" ]; then
-        llm_backend_api_account_ok "$acct" || { echo "ERR steering-cull: --backend claude-api needs --api-account A|B|C (auto is not accepted)" >&2; return 1; }
+        llm_backend_api_account_ok "$acct" || { echo "ERR steering-cull: --backend claude-api needs --api-account $LLM_API_ACCOUNTS_TEXT (auto is not accepted)" >&2; return 1; }
     elif [ -n "$acct" ]; then
         echo "ERR steering-cull: --api-account only applies to --backend claude-api" >&2; return 1
     fi
@@ -283,11 +283,14 @@ cmd_arm() {
     # shellcheck disable=SC2016  # the runner's own $log must stay literal
     {
         printf '#!/usr/bin/env bash\n# steering-cull-cadence runner — generated by steering-cull-cadence.sh arm\n'
+        printf '# %s %s\n' "$CADENCE_FORMAT_MARKER" "$CADENCE_RUNNER_FORMAT_VERSION"
         printf 'PATH=%q\nexport PATH\n' "$PATH"
         if [ "$backend" = "claude-api" ]; then
             printf 'export STEERING_CULL_BACKEND=claude-api HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=%q\n' "$acct"
         elif [ "$backend" = "claude-cli" ]; then
             printf 'export STEERING_CULL_BACKEND=claude-cli\n'
+            # cron cannot read the macOS Keychain login: the claude-cli runner loads the token file.
+            cadence_oauth_token_lines
         fi
         printf 'log=%q\n' "$RUNNER_DIR/steering-cull-cadence.log"
         printf '[ -f "$log" ] && mv -f "$log" "$log.prev"\n'

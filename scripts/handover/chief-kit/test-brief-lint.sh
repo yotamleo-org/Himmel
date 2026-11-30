@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015  # A && B || C is intentional in the ok/bad reporting lines, as in test-headed-arm-worker.sh
+# shellcheck disable=SC2015,SC2016  # A && B || C is intentional in the ok/bad reporting lines, as in test-headed-arm-worker.sh; section 15's hook commands are literal text
 # scripts/handover/chief-kit/test-brief-lint.sh - suite for brief-lint.sh
 # the arming-time check that a worker or judge brief carries a
 # filled `> **Prior art:**` line, plus the headed-arm-worker.sh call site that
@@ -26,7 +26,9 @@
 #      classifier crash refuses too; worktrees, plain directories and .single-writer repos pass; the lint agrees with
 #      the guard's main_checkout_verdict on a tracked file at the directory's top.
 set -u
-export UNGUARDED_LAUNCH_OK=1  # HIMMEL-9026: scratch fixtures; guard rows drop it
+export JIRA_PROJECTS=HIMMEL,QQQ,ZZZ JIRA_PROJECT_KEY=HIMMEL
+export UNGUARDED_LAUNCH_OK=1
+unset BRIEF_LINT_TEST_ENVLOG
 unset CLAUDE_GLM_CONFIG_DIR  # the classifier reads it for its claude-glm lists: an inherited one would redirect every row
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LINT="$HERE/brief-lint.sh"
@@ -132,7 +134,7 @@ rc=0; out="$(run_worker "$tmp/tmpl_ok.md" --profile worker-impl)" || rc=$?
 [ "$rc" -eq 0 ] && ok "4d filled template brief passes" || bad "4d filled template brief (rc=$rc): $out"
 rc=0; out="$(run_worker "$tmp/fixture_plain.md" --profile worker-impl)" || rc=$?
 { [ "$rc" -ne 0 ] && printf '%s' "$out" | grep -q -- '--no-prior-art-check'; } \
-    && ok "4e a brief with no Contract/Completion field and no Prior art is refused (HIMMEL-4619)" || bad "4e field-less brief is refused (rc=$rc): $out"
+    && ok "4e a brief with no Contract/Completion field and no Prior art is refused" || bad "4e field-less brief is refused (rc=$rc): $out"
 rc=0; out="$(run_worker "$tmp/fixture_plain.md" --profile worker-impl --no-prior-art-check)" || rc=$?
 [ "$rc" -eq 0 ] && ok "4e2 --no-prior-art-check lets a field-less brief through" || bad "4e2 field-less brief with the flag (rc=$rc): $out"
 rc=0; out="$(run_worker "$tmp/fixture_plain_ok.md" --profile worker-impl)" || rc=$?
@@ -175,8 +177,13 @@ fill_template "$DOCS/judge-brief-template.md" "$tmp/filled_judge.md"
 grep -Eq '^> \*\*(Contract|Completion condition):\*\*' "$tmp/filled_worker.md" \
     && grep -Eq '^> \*\*(Contract|Completion condition):\*\*' "$tmp/filled_judge.md" \
     && ok "6a both filled templates are template-shaped (gated)" || bad "6a a filled template is not gate-shaped"
-rc=0; out="$(run_worker "$tmp/filled_worker.md" --profile worker-impl)" || rc=$?
-[ "$rc" -eq 0 ] && ok "6b a filled worker-brief-template launches" || bad "6b filled worker-brief-template refused (rc=$rc): $out"
+mkdir -p "$tmp/b6"; cp "$tmp/filled_worker.md" "$tmp/b6/filled_worker.md"
+{ bash "$HERE/fleet-manifest.sh" control init "$tmp/b6/chief.fleet.json" --target 4 \
+    && bash "$HERE/fleet-manifest.sh" control set "$tmp/b6/chief.fleet.json" --mode active --expect-gen 1 \
+    && bash "$HERE/fleet-manifest.sh" add "$tmp/b6/chief.fleet.json" "$tmp/b6/filled_worker.md" --lane native --pending; } >/dev/null \
+    || bad "6b fixture: the chief manifest for the filled worker brief could not be built"
+rc=0; out="$(run_worker "$tmp/b6/filled_worker.md" --profile worker-impl --fleet "$tmp/b6/chief.fleet.json")" || rc=$?
+[ "$rc" -eq 0 ] && ok "6b a filled worker-brief-template launches from the chief's manifest" || bad "6b filled worker-brief-template refused (rc=$rc): $out"
 rc=0; out="$(run_worker "$tmp/filled_judge.md" --judge)" || rc=$?
 [ "$rc" -eq 0 ] && ok "6c a filled judge-brief-template launches" || bad "6c filled judge-brief-template refused (rc=$rc): $out"
 # 6b and 6c pass whether or not the placeholder is quoted: put `a: b` inside its quotes and parse the line.
@@ -267,6 +274,7 @@ const ticket = (k) => {
   return { type: f('type'), labels: f('labels') };
 };
 if (a[0] === 'release' && a[1] === 'core-check') {
+  if (process.env.BRIEF_LINT_TEST_ENVLOG) fs.appendFileSync(process.env.BRIEF_LINT_TEST_ENVLOG, 'JIRA_PROJECTS=' + (process.env.JIRA_PROJECTS || '') + ' JIRA_PROJECT_KEY=' + (process.env.JIRA_PROJECT_KEY || '') + '\n');
   const paths = (opt('--paths') || '').split(',').filter(Boolean);
   const abs = paths.find((p) => p.startsWith('/'));
   if (abs) { console.error('release core-check: --paths takes repository-relative paths; ' + abs + ' is absolute'); process.exit(1); }
@@ -284,6 +292,13 @@ if (a[0] === 'release' && a[1] === 'core-check') {
 } else if (a[0] === 'release' && a[1] === 'spec-check') {
   let missing = 0;
   for (const k of a.slice(a.indexOf('--mirror') + 2)) {
+    const sl = (process.env.BRIEF_LINT_TEST_SPECLINE || '/nonexistent') + '/' + k;
+    if (fs.existsSync(sl)) {
+      const l = fs.readFileSync(sl, 'utf8').replace(/\n$/, '');
+      console.log(l);
+      if (!l.startsWith('SPEC ok ')) missing = 1;
+      continue;
+    }
     let r = '';
     try { r = fs.readFileSync(process.env.BRIEF_LINT_TEST_SIGNED + '/' + k, 'utf8').trim(); } catch (e) { missing = 1; }
     console.log(r ? 'SPEC ok ' + k + ' ' + r : 'NO-SPEC ' + k);
@@ -320,6 +335,47 @@ grep -Fq 'core brief HIMMEL-9411 is core' <<< "$err" && grep -Fq 'no signed mine
     && ok "8a2 the refusal names the key and the missing spec" || bad "8a2 refusal text: $err"
 ! grep -Eq 'Spec:|Core gate|bypass=' <<< "$err" && ok "8a3 the refusal names no line that would make it pass" || bad "8a3 refusal names a passing line: $err"
 expect_rc "8b a core brief whose key spec-check answers SPEC ok passes" 0 "$tmp/core_signed.md"
+mk core_gpt '# HIMMEL-9413 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+expect_rc "8x1 a model version in the title is not read as a key of an unlisted project" 0 "$tmp/core_gpt.md"
+mk core_gpt_unknown '# HIMMEL-9499 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+rc=0; err="$(bash "$LINT" "$tmp/core_gpt_unknown.md" 2>&1 >/dev/null)" || rc=$?
+{ [ "$rc" -eq 3 ] && grep -Fq 'core brief HIMMEL-9499 is not in the Jira mirror' <<< "$err"; } \
+    && ok "8x3 an unknown key of a configured project is still refused" || bad "8x3 rc=$rc: $err"
+git init -q "$tmp/fb-home" || exit 1; mkdir -p "$tmp/fb-home/no-config" "$tmp/fb-home/.himmel"
+fb_lint() {
+    local a=(); while [ "$1" != -- ]; do a+=("$1"); shift; done; shift
+    rc=0; err="$(cd "$tmp/fb-home" && env -u HIMMEL_PROFILE "${a[@]}" HOME="$tmp/fb-home" HIMMEL_CONFIG_DIR="$tmp/fb-home/no-config" HIMMELCTL_CACHE_DIR="$tmp/fb-home/no-cache" bash "$LINT" "$@" 2>&1 >/dev/null)" || rc=$?
+}
+fb_gpt6() { [ "$rc" -eq 3 ] && grep -Fq 'core brief GPT-6 is not in the Jira mirror' <<< "$err"; }
+fb_unleaked() { local g=0; [ -s "$1" ] || return 1; grep -Fvxq 'JIRA_PROJECTS= JIRA_PROJECT_KEY=' "$1" || g=$?; [ "$g" -eq 1 ]; }
+fb_lint -u JIRA_PROJECTS -u JIRA_PROJECT_KEY -- "$tmp/core_gpt.md"
+fb_gpt6 && ok "8x4 with no configured project any prefix is still read" || bad "8x4 rc=$rc: $err"
+: > "$tmp/fb-home/README"
+fb_lint -u JIRA_PROJECT_KEY 'JIRA_PROJECTS=*' -- "$tmp/core_gpt.md"
+fb_gpt6 && ok "8x4b only malformed entries fall back to any prefix and nothing is globbed" || bad "8x4b rc=$rc: $err"
+fb_lint -u JIRA_PROJECT_KEY 'JIRA_PROJECTS=HIMMEL LUNA' -- "$tmp/core_gpt.md"
+fb_gpt6 && ok "8x4c a space-separated list is malformed and falls back to any prefix" || bad "8x4c rc=$rc: $err"
+mk core_mixed '# HIMMEL-9499 + QQQ-9999 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+fb_lint -u JIRA_PROJECT_KEY 'JIRA_PROJECTS=HIMMEL LUNA,QQQ' -- "$tmp/core_mixed.md"
+{ [ "$rc" -eq 3 ] && grep -Fq 'core brief QQQ-9999 is not in the Jira mirror' <<< "$err" && ! grep -Eq 'core brief (HIMMEL-9499|GPT-6) ' <<< "$err"; } \
+    && ok "8x4d a malformed entry is dropped and only the valid one beside it is read" || bad "8x4d rc=$rc: $err"
+fb_lint -u JIRA_PROJECTS JIRA_PROJECT_KEY=HIMMEL -- "$tmp/core_gpt.md"
+[ "$rc" -eq 0 ] && ok "8x5 the default project alone is a configured prefix" || bad "8x5 rc=$rc: $err"
+fb_lint -u JIRA_PROJECT_KEY 'JIRA_PROJECTS= himmel , ' -- "$tmp/core_gpt.md"
+[ "$rc" -eq 0 ] && ok "8x6 padded lower-case entries are normalised" || bad "8x6 rc=$rc: $err"
+fb_lint -u JIRA_PROJECT_KEY 'JIRA_PROJECTS="HIMMEL"' -- "$tmp/core_gpt.md"
+[ "$rc" -eq 0 ] && ok "8x6b a quoted value loses its quotes" || bad "8x6b rc=$rc: $err"
+printf 'JIRA_PROJECTS=HIMMEL\n' > "$tmp/fb-home/no-config/himmel.conf"
+fb_lint -u JIRA_PROJECTS -u JIRA_PROJECT_KEY BRIEF_LINT_TEST_ENVLOG="$tmp/fb-envlog" -- "$tmp/core_gpt.md"
+{ [ "$rc" -eq 0 ] && fb_unleaked "$tmp/fb-envlog"; } \
+    && ok "8x7 the prefixes come from himmel.conf and the CLI is handed neither key" || bad "8x7 rc=$rc envlog=$(cat "$tmp/fb-envlog" 2>&1): $err"  # read-sink-ok: this row's own scratch log
+fb_lint -u JIRA_PROJECTS -u JIRA_PROJECT_KEY BRIEF_LINT_TEST_ENVLOG="$tmp/fb-envlog-s" -- --skip-bucket "$tmp/core_gpt.md"
+{ [ "$rc" -eq 0 ] && fb_unleaked "$tmp/fb-envlog-s"; } \
+    && ok "8x7s the same holds on the generator's --skip-bucket lint" || bad "8x7s rc=$rc envlog=$(cat "$tmp/fb-envlog-s" 2>&1): $err"  # read-sink-ok: this row's own scratch log
+printf 'JIRA_PROJECTS=ZZZ\nJIRA_PROJECT_KEY=ZZZ\n' > "$tmp/fb-home/.himmel/project.conf"
+fb_lint -u JIRA_PROJECTS -u JIRA_PROJECT_KEY -- "$tmp/core_gpt_unknown.md"
+[ "$rc" -eq 0 ] && ok "8x8 the cwd repo's project.conf decides before himmel.conf" || bad "8x8 rc=$rc: $err"
+rm -f "$tmp/fb-home/no-config/himmel.conf" "$tmp/fb-home/.himmel/project.conf"
 expect_rc "8c a self-written Core gate: bypass= line passes nothing" 3 "$tmp/core_self_gate.md"
 expect_rc "8d a self-written Spec: line passes nothing when spec-check says NO-SPEC" 3 "$tmp/core_self_spec.md"
 expect_rc "8e a non-core brief (docs-only Writes) passes" 0 "$tmp/core_docs.md"
@@ -425,6 +481,23 @@ dl_refused "8q8 --core-only: the marker on a specs/ path with a .. segment is re
 dl_refused "8q9 --core-only: the marker on a specs/ path with a . segment is refused" "$tmp/dl_dot.md" 'specs/./HIMMEL-9419-x.md' --core-only
 dl_refused "8q10 the marker on a specs/ path with an empty segment is refused" "$tmp/dl_empty.md" 'specs//HIMMEL-9419-x.md'
 HANDOVER_DIR="$tmp/state" dl_refused "8q11 the marker on an absolute bucket .md outside specs/ is refused" "$tmp/dl_absout.md" "$tmp/state/u/r/HIMMEL-9419-x.md"
+MSD="$tmp/state/specs/designs"; mkdir -p "$MSD" "$tmp/outside-l"; : > "$tmp/outside-l/real.json"
+ln -s "$tmp/outside-l/real.json" "$MSD/HIMMEL-9415-sym.estimate.json"
+MSX='## Results (newest at the bottom)'
+mk l1_ok '# HIMMEL-9415 — a design leg naming its spec, estimate and page' "$PA" '> **Contract:** y' "> **Writes:** $MSD/HIMMEL-9415-x.md $MSD/HIMMEL-9415-x.estimate.json $MSD/HIMMEL-9415-x.html" "$MSX"
+mk l1_tick '# HIMMEL-9415 — the same names in backticks' "$PA" '> **Contract:** y' "> **Writes:** \`$MSD/HIMMEL-9415-x.md\` \`$MSD/HIMMEL-9415-x.estimate.json\` \`$MSD/HIMMEL-9415-x.html\`" "$MSX"
+mk l1_data '# HIMMEL-9415 — a .json that is no sibling of the spec' "$PA" '> **Contract:** y' "> **Writes:** $MSD/HIMMEL-9415-x.md $MSD/HIMMEL-9415-data.json" "$MSX"
+mk l1_sym '# HIMMEL-9415 — an estimate that is a symlink out of the root' "$PA" '> **Contract:** y' "> **Writes:** $MSD/HIMMEL-9415-sym.md $MSD/HIMMEL-9415-sym.estimate.json" "$MSX"
+mk l1_out '# HIMMEL-9415 — a spec and estimate outside the root' "$PA" '> **Contract:** y' "> **Writes:** $tmp/outside-l/specs/designs/HIMMEL-9415-x.md $tmp/outside-l/specs/designs/HIMMEL-9415-x.estimate.json" "$MSX"
+HANDOVER_DIR="$tmp/state" expect_rc "L1 a core-labelled design leg naming its spec, estimate and page passes" 0 "$tmp/l1_ok.md"
+HANDOVER_DIR="$tmp/state" expect_rc "L1 the same names in backticks pass" 0 "$tmp/l1_tick.md"
+HANDOVER_DIR="$tmp/state" expect_rc "L1 control: a .json that is no sibling of the spec is refused" 3 "$tmp/l1_data.md"
+HANDOVER_DIR="$tmp/state" expect_rc "L1 control: an estimate that is a symlink out of the root is refused (rc 1: the Writes validation)" 1 "$tmp/l1_sym.md"
+HANDOVER_DIR="$tmp/state" expect_rc "L1 control: a spec and estimate outside the root are refused (rc 1: the Writes validation)" 1 "$tmp/l1_out.md"
+mk l2_ok '# HIMMEL-9415 — a minerva design leg naming its spec, estimate and page' "$PA" '> **Contract:** y' "$DL" "> **Writes:** $MSD/HIMMEL-9415-x.md $MSD/HIMMEL-9415-x.estimate.json $MSD/HIMMEL-9415-x.html" "$MSX"
+mk l2_data '# HIMMEL-9415 — the marker beside a .json that is no sibling' "$PA" '> **Contract:** y' "$DL" "> **Writes:** $MSD/HIMMEL-9415-x.md $MSD/HIMMEL-9415-data.json" "$MSX"
+HANDOVER_DIR="$tmp/state" expect_rc "L2 the marker brief naming its spec, estimate and page passes" 0 "$tmp/l2_ok.md"
+HANDOVER_DIR="$tmp/state" dl_refused "L2 control: the marker beside a .json that is no sibling is refused, naming it" "$tmp/l2_data.md" "$MSD/HIMMEL-9415-data.json"
 # a relative token is a path only when it reads as a repo file: n/a and and/or name nothing
 mk na '# HIMMEL-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** n/a' '## Results (newest at the bottom)'
 mk andor '# HIMMEL-9416 — core by its own body' "$PA" '> **Contract:** y' '> **Writes:** and/or' '## Results (newest at the bottom)'
@@ -490,6 +563,44 @@ rm -f "$BRIEF_LINT_TEST_SPECS/"*
 rc_without=0; err_without="$(BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" bash "$LINT" "$tmp/bnsp.md" 2>&1 >/dev/null)" || rc_without=$?
 { [ "$rc_with" -eq "$rc_without" ] && [ "$err_with" = "$err_without" ] && [ "$rc_with" -eq 3 ]; } && ok "8s3 brief-lint answers the same with the fixture specs removed" || bad "8s3 specs changed the answer: rc $rc_with vs $rc_without: [$err_with] vs [$err_without]"
 rm -f "$NEEDS/HIMMEL-9640"; unset BRIEF_LINT_TEST_NEEDS BRIEF_LINT_TEST_GOLDEN BRIEF_LINT_TEST_SPECS
+SPECLINE="$tmp/cg-specline"; mkdir -p "$SPECLINE"
+cg_ticket HIMMEL-9477 Task Medium
+mk sl_core '# HIMMEL-9477 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+SL_CORE='core brief HIMMEL-9477 is core (scripts/handover/chief-kit/next-dispatchable.sh)'
+sl_run() {
+    printf '%s\n' "$1" > "$SPECLINE/HIMMEL-9477"
+    sl_rc=0; sl_err="$(BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" BRIEF_LINT_TEST_SPECLINE="$SPECLINE" bash "$LINT" "$tmp/sl_core.md" 2>&1 >/dev/null)" || sl_rc=$?
+}
+sl_run 'SPEC-NEEDS-OPERATOR HIMMEL-9477 /state/specs/HIMMEL-9477-spec.md C-R1-9477 O-M1-9477'
+{ [ "$sl_rc" -eq 3 ] && grep -Fq "$SL_CORE and needs the operator's own signature (O-M1-9477): the chief's signature C-R1-9477 does not count; see jira release signer-check HIMMEL-9477, then the operator signs it (jira release operator spec <release> ... --signer operator --supersedes C-R1-9477)" <<< "$sl_err"; } \
+    && ok "8t1 SPEC-NEEDS-OPERATOR refuses the core brief, exit 3, naming the governing record" || bad "8t1 SPEC-NEEDS-OPERATOR (rc=$sl_rc want 3): $sl_err"
+sl_run 'SPEC-SIGNER-UNKNOWN HIMMEL-9477 C-R1-9477 release v1.1.3 chain unreadable'
+{ [ "$sl_rc" -eq 3 ] && grep -Fq "$SL_CORE and its chief signature C-R1-9477 cannot be checked: signer records unreadable: release v1.1.3 chain unreadable; repair the release named, then re-run" <<< "$sl_err" \
+    && ! grep -Fqi 'minerva' <<< "$sl_err"; } \
+    && ok "8t2 SPEC-SIGNER-UNKNOWN refuses naming the why and never says run minerva" || bad "8t2 SPEC-SIGNER-UNKNOWN (rc=$sl_rc want 3): $sl_err"
+sl_run 'SPEC ok HIMMEL-9477 /state/specs/HIMMEL-9477-spec.md C-R1-9477'
+[ "$sl_rc" -eq 0 ] && ok "8t3 R1 twin: a chief-signed SPEC ok passes" || bad "8t3 chief-signed SPEC ok (rc=$sl_rc want 0): $sl_err"
+sl_run 'SPEC ok HIMMEL-9477 /state/specs/HIMMEL-9477-spec.md O-R1-9477'
+[ "$sl_rc" -eq 0 ] && ok "8t4 R3 twin: an operator-signed SPEC ok passes" || bad "8t4 operator-signed SPEC ok (rc=$sl_rc want 0): $sl_err"
+n=0
+while IFS=$'\t' read -r want line; do
+    n=$((n + 1)); sl_run "$line"; erc=3
+    case "$want" in
+        none) exp='CORE-CHECK-FAILED: build the jira CLI' ;;
+        'SPEC ok '*) exp=''; erc=0 ;;
+        SPEC-STALE\ *|NO-SPEC\ *) exp="$SL_CORE and has no signed minerva spec: $line;" ;;
+        SPEC-NEEDS-OPERATOR\ *) sig="${want#* sig=}"; sig="${sig%% *}"
+            exp="$SL_CORE and needs the operator's own signature (${want#* governing=}): the chief's signature $sig does not count;" ;;
+        SPEC-SIGNER-UNKNOWN\ *) sig="${want#* sig=}"; sig="${sig%% *}"
+            exp="$SL_CORE and its chief signature $sig cannot be checked: signer records unreadable: ${want#* why=};" ;;
+        *) exp="no such answer: $want" ;;
+    esac
+    { [ "$sl_rc" -eq "$erc" ] && { [ -z "$exp" ] || grep -Fq -- "$exp" <<< "$sl_err"; }; } \
+        && ok "8t5.$n fixture line parses to its answer: $want" || bad "8t5.$n fixture [$line] want [$want] (rc=$sl_rc want $erc): $sl_err"
+done < "$HERE/fixtures/spec-check-lines.txt"
+[ "$n" -ge 11 ] && ok "8t5 every line of fixtures/spec-check-lines.txt parses to its expected answer, the spaced path included; a cut line is no answer ($n lines)" \
+    || bad "8t5 the fixture held $n lines, want at least 11"
+rm -f "$SPECLINE/HIMMEL-9477"
 BRIEF_LINT_JIRA_CLI="$tmp/no-dist/index.js" expect_rc "8l a brief with no ticket key in its title never asks the CLI" 0 "$tmp/tmpl_ok.md"
 
 BK="$tmp/bk"; BKLOG="$tmp/bk-argv.log"; mkdir -p "$BK"
@@ -509,6 +620,7 @@ bk_lint bash "$LINT" "$tmp/bk_out.md"
     && ok "8r2 the refusal names the key, its version, current and the open count" || bad "8r2 OUTSIDE fields: $err"
 in_order "$err" 'out-of-version' 'release request' 'parallel work' 'At 0 open' 'releases it in Jira' \
     && ok "8r3 the refusal text holds its clauses in order, the 0-open clause beside the Jira release" || bad "8r3 refusal text order: $err"
+grep -Fq 'the door places it' <<< "$err" && ok "8r3a S4: a next-version ticket is refused with 'the door places it'" || bad "8r3a S4: refusal does not say the door places it: $err"
 ! grep -Fq 'VERSION_GATE_OK' <<< "$err" && ok "8r3b the refusal names no off switch (decision 855)" || bad "8r3b refusal names VERSION_GATE_OK: $err"
 rc=0; err="$(VERSION_GATE_OK=1 bash "$LINT" "$tmp/bk_out.md" 2>&1 >/dev/null)" || rc=$?
 { [ "$rc" -eq 3 ] && [ ! -e "$tmp/version-gate.jsonl" ]; } && ok "8r4 VERSION_GATE_OK=1 passes nothing and logs no row (decision 855)" || bad "8r4 VERSION_GATE_OK rc=$rc want 3, row written=$([ -e "$tmp/version-gate.jsonl" ] && echo yes || echo no): $err"
@@ -518,6 +630,10 @@ bk_lint bash "$LINT" "$tmp/bk_out.md"
 bk_set HIMMEL-9421 'IN HIMMEL-9421 current=v1.1.3 via=mirror'
 bk_lint bash "$LINT" "$tmp/bk_out.md"
 [ "$rc" -eq 0 ] && ok "8r6 a ticket in the current version passes" || bad "8r6 IN rc=$rc want 0: $err"
+mk bk_filed '# HIMMEL-9439 — a ticket create filed into current by the rules' "$PA" '> **Contract:** y' "$RES0"
+bk_set HIMMEL-9439 'IN HIMMEL-9439 current=v1.1.3 via=mirror'
+bk_lint bash "$LINT" "$tmp/bk_filed.md"
+[ "$rc" -eq 0 ] && ok "8r6b a key create filed into v1.1.3 with no ruling passes the bucket check (R19, guard)" || bad "8r6b filed key rc=$rc want 0: $err"
 bk_set HIMMEL-9421 'OUTSIDE HIMMEL-9421 v1.1.4 current=v1.1.3 open=0'
 bk_lint bash "$LINT" --core-only "$tmp/bk_out.md"
 [ "$rc" -eq 3 ] && ok "8r7 --core-only cannot skip the bucket rule on an outside key" || bad "8r7 --core-only outside rc=$rc want 3: $err"
@@ -578,6 +694,9 @@ bk_lint bash "$LINT" "$tmp/bkd/HIMMEL-9429-x.md"
 { [ "$rc" -eq 3 ] && grep -Fq 'HIMMEL-9429' <<< "$err"; } && ok "8r21 a keyless title on a keyed doc name is asked, and refused for an outside key" || bad "8r21 doc-name key rc=$rc: $err"
 bk_lint bash "$LINT" --core-only "$tmp/bkd/HIMMEL-9429-x.md"
 [ "$rc" -eq 3 ] && ok "8r21b --core-only reads the doc name's key too" || bad "8r21b --core-only doc name rc=$rc: $err"
+mk bk_gpt '# HIMMEL-9432 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y' "$RES0"
+bk_lint bash "$LINT" "$tmp/bk_gpt.md"
+{ [ "$rc" -eq 0 ] && grep -Fq 'HIMMEL-9432' "$BKLOG" && ! grep -Fq 'GPT-6' "$BKLOG"; } && ok "8x2 the bucket rule asks for the real key only" || bad "8x2 rc=$rc: $(cat "$BKLOG") $err"  # read-sink-ok: BKLOG is this suite's own scratch log under its mktemp dir
 mk bk_pair '# HIMMEL-9430 + HIMMEL-9431 — a pair' "$PA" '> **Contract:** y' "$RES0"
 bk_set HIMMEL-9431 'OUTSIDE HIMMEL-9431 v1.1.4 current=v1.1.3 open=2'
 bk_lint bash "$LINT" "$tmp/bk_pair.md"
@@ -589,6 +708,231 @@ mk bk_zzz '# ZZZ-1 — another project' "$PA" '> **Contract:** y' "$RES0"
 bk_lint -u BRIEF_LINT_MIRROR HOME="$tmp/bkhome" bash "$LINT" --core-only "$tmp/bk_zzz.md"
 { [ "$rc" -eq 0 ] && grep -Fq -- "--mirror $tmp/bkhome/.himmel/state/jira-mirror/ZZZ" "$BKLOG"; } && ok "8r24 the --mirror argument is the key's own project" || bad "8r24 mirror argument rc=$rc: $(cat "$BKLOG") $err"  # read-sink-ok: BKLOG is this suite's own scratch log under its mktemp dir
 unset BRIEF_LINT_MIRROR BRIEF_LINT_JIRA_CLI BRIEF_LINT_TEST_SIGNED BRIEF_LINT_TEST_BUCKET BRIEF_LINT_TEST_LOG
+
+HL="$tmp/heal"; mkdir -p "$HL/stub"
+cat > "$HL/stub/index.js" <<'STUBEOF'
+const fs = require('fs');
+const cp = require('child_process');
+const a = process.argv.slice(2);
+const opt = (n) => { const i = a.indexOf(n); return i < 0 ? null : a[i + 1]; };
+const log = (s) => { if (process.env.BRIEF_LINT_TEST_LOG) fs.appendFileSync(process.env.BRIEF_LINT_TEST_LOG, s + '\n'); };
+const readCur = (root) => { try { return JSON.parse(fs.readFileSync(root + '/.cursor.json', 'utf8')); } catch (e) { return null; } };
+const state = (root, project) => {
+  const c = readCur(root);
+  if (!c) return { complete: 'none', repair: null, lastSync: null, project: null, next: 'full', repairable: false };
+  const complete = c.complete === undefined ? 'yes' : 'no';
+  const repair = complete === 'yes' ? null : (c.repair === 'full' ? 'full' : 'incremental');
+  const other = project && c.project && c.project !== project;
+  const next = (other || repair === 'full') ? 'full' : 'incremental';
+  return { complete, repair, lastSync: c.lastSync, project: c.project || null, next, repairable: complete === 'no' && next === 'incremental' };
+};
+const heal = (root) => {
+  const c = readCur(root);
+  fs.writeFileSync(root + '/.cursor.json', JSON.stringify({ lastSync: c ? c.lastSync : '2026-11-26T17:00:00.000Z', total: 1, project: c ? c.project : 'QQQ' }) + '\n');
+  const w = process.env.BRIEF_LINT_TEST_HEAL_WRITE;
+  if (w) fs.copyFileSync(w, root + '/' + w.split('/').pop());
+};
+if (a[0] === 'mirror') {
+  const root = opt('--root');
+  if (a.includes('--status')) {
+    log('mirror --status --json ' + root);
+    console.log(JSON.stringify({ root, files: 1, age_minutes: 5, ...state(root, process.env.JIRA_PROJECT_KEY) }));
+  } else if (a.includes('--repair')) {
+    log('mirror --repair ' + root);
+    const mode = process.env.BRIEF_LINT_TEST_HEAL || '';
+    if (mode === 'fail') process.exit(1);
+    if (mode === 'hang') {
+      const kid = cp.spawn('sleep', ['300'], { stdio: 'ignore' });
+      fs.writeFileSync(process.env.BRIEF_LINT_TEST_PIDS, process.pid + ' ' + kid.pid + '\n');
+      setTimeout(() => process.exit(0), 30000);
+    } else if (mode === 'slow') {
+      setTimeout(() => { heal(root); process.exit(0); }, 12000);
+    } else { heal(root); }
+  } else { console.error('stub jira: unknown mirror flags'); process.exit(2); }
+} else if (a[0] === 'release' && a[1] === 'core-check') {
+  log('core-check');
+  const mirror = opt('--mirror');
+  for (const k of a.slice(a.indexOf('--key') + 1)) console.log((fs.existsSync(mirror + '/' + k + '.md') ? 'NOT-CORE ' : 'UNKNOWN ') + k);
+} else if (a[0] === 'release' && a[1] === 'bucket-check') {
+  log('bucket-check');
+  const root = opt('--mirror');
+  const st = state(root, null);
+  for (const k of a.slice(a.indexOf('--mirror') + 2)) {
+    if (st.complete === 'no') console.log('FAILED ' + k + ' mirror sync incomplete since ' + st.lastSync + ' at ' + root + ' (cursor complete: false, repair: ' + st.repair + '); heal: JIRA_PROJECT_KEY=' + k.split('-')[0] + ' node ' + process.argv[1] + ' mirror --root ' + root);
+    else if (st.complete === 'none') console.log('FAILED ' + k + ' no readable mirror at ' + root);
+    else console.log('IN ' + k + ' current=v1.1.3 via=mirror');
+  }
+} else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(2); }
+STUBEOF
+cat > "$HL/holder.py" <<'HOLDEOF'
+import fcntl, sys, time
+lock, ready, cursor = sys.argv[1], sys.argv[2], sys.argv[3]
+f = open(lock, 'a')
+fcntl.flock(f, fcntl.LOCK_EX)
+open(ready, 'w').write('1')
+if cursor != '-':
+    time.sleep(2)
+    open(cursor, 'w').write('{"lastSync":"2026-11-26T16:33:57.000Z","total":1,"project":"QQQ"}\n')
+time.sleep(60)
+HOLDEOF
+HLLOG="$HL/log"
+HL_INC='{"lastSync":"2026-11-26T16:33:57.000Z","total":1,"project":"QQQ","complete":false,"repair":"incremental"}'
+HL_FULL='{"lastSync":"2026-11-26T16:33:57.000Z","total":1,"project":"QQQ","complete":false,"repair":"full"}'
+HL_DONE='{"lastSync":"2026-11-26T16:33:57.000Z","total":1,"project":"QQQ"}'
+hl_mirror() {
+    local n="$1" c="$2" k; shift 2; [ "$#" -gt 0 ] || set -- QQQ-9441
+    mkdir -p "$HL/$n"; [ "$c" = - ] || printf '%s\n' "$c" > "$HL/$n/.cursor.json"
+    for k in "$@"; do printf -- '---\nkey: "%s"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\n---\n# %s: t\n' "$k" "$k" > "$HL/$n/$k.md"; done
+}
+hl_lint() {
+    local n="$1"; shift; rc=0; : > "$HLLOG"
+    err="$(env BRIEF_LINT_MIRROR="$HL/$n" BRIEF_LINT_JIRA_CLI="$HL/stub/index.js" BRIEF_LINT_TEST_LOG="$HLLOG" "$@" 2>&1 >/dev/null)" || rc=$?
+}
+hl_n() { grep -c "$1" "$HLLOG" || true; }  # swallow-ok: grep -c exits 1 on a count of 0
+hl_alive() {
+    local s; s="$(ps -o stat= -p "$1" 2>/dev/null)" || { kill -0 "$1" 2>/dev/null; return; }
+    case "$s" in ""|Z*) return 1 ;; esac
+    return 0
+}
+hl_first() { grep -n "$1" "$HLLOG" | head -1 | cut -d: -f1; }
+mk hl_brief '# QQQ-9441 — a heal row' "$PA" '> **Contract:** y' "$RES0"
+
+hl_mirror m1 "$HL_INC"
+hl_lint m1 bash "$LINT" "$tmp/hl_brief.md"
+{ [ "$rc" -eq 0 ] && [ "$(hl_n 'mirror --repair')" -eq 1 ] && [ "$(hl_first 'mirror --repair')" -lt "$(hl_first 'core-check')" ] && grep -Fq 'heal ran (rc 0), now complete=yes' <<< "$err"; } \
+    && ok "BL1 an incomplete mirror is repaired once before core-check and the launch passes" || bad "BL1 rc=$rc log=$(cat "$HLLOG") err=$err"  # read-sink-ok: HLLOG is this suite's own scratch log
+hl_mirror m1c "$HL_DONE"
+hl_lint m1c bash "$LINT" "$tmp/hl_brief.md"
+{ [ "$rc" -eq 0 ] && [ "$(hl_n 'mirror --repair')" -eq 0 ]; } && ok "BL1c a complete mirror is not repaired" || bad "BL1c rc=$rc: $err"
+hl_mirror m1d "$HL_INC"
+hl_lint m1d BRIEF_LINT_HEAL_BUDGET=abc bash "$LINT" "$tmp/hl_brief.md"
+grep -Fq 'BRIEF_LINT_HEAL_BUDGET abc is not a whole number of seconds; using 90' <<< "$err" && ok "BL1d a bad budget prints its line and uses 90" || bad "BL1d bad budget: $err"
+b_unset="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import mirror_heal; print(mirror_heal.budget({}))' "$HERE" 2>&1)"
+b_cap="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import mirror_heal; print(mirror_heal.budget({"BRIEF_LINT_HEAL_BUDGET": "500"}))' "$HERE" 2>&1)"
+{ [ "$b_unset" = 90 ] && [ "$b_cap" = 120 ]; } && ok "BL1d the budget defaults to 90 and is capped at 120" || bad "BL1d budget unset=$b_unset 500=$b_cap"
+
+hl_mirror m2 "$HL_INC"
+hl_lint m2 BRIEF_LINT_TEST_HEAL=fail bash "$LINT" "$tmp/hl_brief.md"
+{ [ "$rc" -eq 3 ] && [ "$(hl_n 'mirror --repair')" -eq 1 ] && grep -Fq 'mirror sync incomplete since' <<< "$err" && grep -Fq 'heal:' <<< "$err" && grep -Fq 'heal ran (rc 1), now complete=no' <<< "$err"; } \
+    && ok "BL2 a failed repair is not retried and the refusal names the cause and the heal command" || bad "BL2 rc=$rc: $err"
+
+hl_mirror m3 "$HL_INC"
+python3 -I "$HL/holder.py" "$HL/m3.lock" "$HL/m3.ready" - & hold3=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$HL/m3.ready" ] && break; sleep 0.5; done
+hl_lint m3 BRIEF_LINT_HEAL_BUDGET=3 bash "$LINT" "$tmp/hl_brief.md"
+kill "$hold3" 2>/dev/null; wait "$hold3" 2>/dev/null
+{ [ "$rc" -eq 3 ] && [ "$(hl_n 'mirror --repair')" -eq 0 ] && grep -Fq 'its lock is held; no heal' <<< "$err"; } \
+    && ok "BL3 a held lock means no repair" || bad "BL3 rc=$rc: $err"
+
+mkdir -p "$HL/m4"; printf -- '---\nkey: "QQQ-9441"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\n---\n# QQQ-9441: t\n' > "$HL/m4/QQQ-9441.md"
+hl_lint m4 bash "$LINT" "$tmp/hl_brief.md"
+{ [ "$rc" -eq 3 ] && [ "$(hl_n 'mirror --repair')" -eq 0 ]; } && ok "BL4 a root with no cursor is not repaired" || bad "BL4 rc=$rc: $err"
+
+hl_mirror m5 "$HL_INC"
+hl_lint m5 bash "$LINT" --judge "$tmp/hl_brief.md"
+{ [ "$(hl_n 'mirror')" -eq 0 ]; } && ok "BL5 --judge makes no mirror call" || bad "BL5 --judge: $(cat "$HLLOG")"  # read-sink-ok: HLLOG is this suite's own scratch log
+hl_lint m5 bash "$LINT" --skip-bucket "$tmp/hl_brief.md"
+{ [ "$(hl_n 'mirror')" -eq 0 ]; } && ok "BL5 --skip-bucket makes no mirror call" || bad "BL5 --skip-bucket: $(cat "$HLLOG")"  # read-sink-ok: HLLOG is this suite's own scratch log
+
+hl_mirror m6 "$HL_INC"
+t0=$SECONDS
+hl_lint m6 BRIEF_LINT_TEST_HEAL=hang BRIEF_LINT_TEST_PIDS="$HL/m6.pids" BRIEF_LINT_HEAL_BUDGET=2 bash "$LINT" "$tmp/hl_brief.md"
+took=$((SECONDS - t0)); alive=1
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    alive=0; p1=""; p2=""; [ ! -r "$HL/m6.pids" ] || read -r p1 p2 < "$HL/m6.pids"  # read-sink-ok: the stub's own pid file
+    for p in $p1 $p2; do hl_alive "$p" && alive=1; done
+    [ "$alive" -eq 0 ] && break; sleep 0.5
+done
+lock_ok="$(python3 -I -c 'import fcntl,sys; f=open(sys.argv[1],"a"); fcntl.flock(f, fcntl.LOCK_EX|fcntl.LOCK_NB); print("free")' "$HL/m6.lock" 2>&1)"
+{ [ "$rc" -eq 3 ] && [ "$took" -lt 10 ] && grep -Fq 'heal timed out after' <<< "$err" && [ -n "$p1" ] && [ -n "$p2" ] && [ "$alive" -eq 0 ] && [ "$lock_ok" = free ]; } \
+    && ok "BL6 a hung repair is killed with its group at the budget and its lock is freed" || bad "BL6 rc=$rc took=$took alive=$alive lock=$lock_ok: $err"
+
+hl_mirror m16 "$HL_INC"
+env BRIEF_LINT_MIRROR="$HL/m16" BRIEF_LINT_TEST_HEAL=hang BRIEF_LINT_TEST_PIDS="$HL/m16.pids" python3 -I "$HERE/mirror_heal.py" "$tmp/hl_brief.md" "$HL/stub/index.js" 2>/dev/null & h16=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$HL/m16.pids" ] && break; sleep 0.5; done
+kill -TERM "$h16" 2>/dev/null; wait "$h16" 2>/dev/null
+alive=1; p1=""; p2=""
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    alive=0; p1=""; p2=""; [ ! -r "$HL/m16.pids" ] || read -r p1 p2 < "$HL/m16.pids"  # read-sink-ok: the stub's own pid file
+    for p in $p1 $p2; do hl_alive "$p" && alive=1; done
+    [ "$alive" -eq 0 ] && break; sleep 0.5
+done
+lock_ok="$(python3 -I -c 'import fcntl,sys; f=open(sys.argv[1],"a"); fcntl.flock(f, fcntl.LOCK_EX|fcntl.LOCK_NB); print("free")' "$HL/m16.lock" 2>&1)"
+{ [ -n "$p1" ] && [ -n "$p2" ] && [ "$alive" -eq 0 ] && [ "$lock_ok" = free ]; } \
+    && ok "BL16 a helper that is terminated kills its repair group and frees the lock" || bad "BL16 pids=$p1 $p2 alive=$alive lock=$lock_ok"
+
+hl_mirror m7 "$HL_FULL"
+hl_lint m7 bash "$LINT" "$tmp/hl_brief.md"
+{ [ "$rc" -eq 3 ] && [ "$(hl_n 'mirror --repair')" -eq 0 ] && grep -Fq 'needs a full backfill; no heal at launch' <<< "$err" && grep -Fq 'repair: full' <<< "$err"; } \
+    && ok "BL7 a repair-full cursor is never repaired at launch" || bad "BL7 rc=$rc: $err"
+
+hl_mirror m8 "$HL_INC"
+mkdir -p "$HL/bl8"
+printf -- '---\ndescription: Check the lint on a test brief\nresume_cwd: %s\n---\n# a title with no key\n%s\n> **Contract:** y\n%s\n' "$CW_HIM" "$PA" "$RES0" > "$HL/bl8/QQQ-9441-x.md"
+hl_lint m8 bash "$LINT" "$HL/bl8/QQQ-9441-x.md"
+{ [ "$rc" -eq 0 ] && [ "$(hl_n 'mirror --repair')" -eq 1 ]; } && ok "BL8 a key only in the doc name is healed" || bad "BL8 rc=$rc: $err"
+
+hl_mirror m9 '{"lastSync":"2026-11-26T16:33:57.000Z","total":1,"project":"OTHER","complete":false}'
+hl_lint m9 bash "$LINT" "$tmp/hl_brief.md"
+[ "$(hl_n 'mirror --repair')" -eq 0 ] && ok "BL9 a cursor of another project is not repaired" || bad "BL9 rc=$rc: $err"
+
+hl_mirror m10 "$HL_INC"
+: > "$HLLOG"
+( BRIEF_LINT_MIRROR="$HL/m10" BRIEF_LINT_JIRA_CLI="$HL/stub/index.js" BRIEF_LINT_TEST_LOG="$HLLOG" BRIEF_LINT_TEST_HEAL=slow BRIEF_LINT_HEAL_BUDGET=30 bash "$LINT" "$tmp/hl_brief.md" >/dev/null 2>"$HL/m10.a"; echo $? > "$HL/m10.a.rc" ) & pa=$!
+( BRIEF_LINT_MIRROR="$HL/m10" BRIEF_LINT_JIRA_CLI="$HL/stub/index.js" BRIEF_LINT_TEST_LOG="$HLLOG" BRIEF_LINT_TEST_HEAL=slow BRIEF_LINT_HEAL_BUDGET=30 bash "$LINT" "$tmp/hl_brief.md" >/dev/null 2>"$HL/m10.b"; echo $? > "$HL/m10.b.rc" ) & pb=$!
+wait "$pa" "$pb"
+both="$(cat "$HL/m10.a" "$HL/m10.b")"  # read-sink-ok: this row's own scratch stderr
+{ [ "$(hl_n 'mirror --repair')" -eq 1 ] && [ "$(cat "$HL/m10.a.rc")" = 0 ] && [ "$(cat "$HL/m10.b.rc")" = 0 ] && grep -Fq 'heal ran' <<< "$both" && grep -Fq 'was healed by another run' <<< "$both"; } \
+    && ok "BL10 two launches at once end with one repair" || bad "BL10 repairs=$(hl_n 'mirror --repair') rcs=$(cat "$HL/m10.a.rc" "$HL/m10.b.rc" | tr '\n' ' '): $both"  # read-sink-ok: this row's own scratch files
+
+hl_mirror m11 "$HL_INC" QQQ-9441
+printf -- '---\nkey: "QQQ-9442"\nstatus: "To Do"\ntype: "Task"\npriority: "Medium"\nlabels: []\n---\n# QQQ-9442: t\n' > "$HL/QQQ-9442.md"
+mk hl_brief2 '# QQQ-9442 — a key the half-sync missed' "$PA" '> **Contract:** y' "$RES0"
+hl_lint m11 BRIEF_LINT_TEST_HEAL_WRITE="$HL/QQQ-9442.md" bash "$LINT" "$tmp/hl_brief2.md"
+{ [ "$rc" -eq 0 ] && [ "$(hl_n 'mirror --repair')" -eq 1 ] && [ "$(hl_first 'mirror --repair')" -lt "$(hl_first 'core-check')" ]; } \
+    && ok "BL11 a key the half-sync missed is healed before core-check refuses it" || bad "BL11 rc=$rc: $err"
+
+hl_mirror m12 "$HL_INC"; mkdir -p "$HL/m12.lock"
+hl_lint m12 bash "$LINT" "$tmp/hl_brief.md"
+{ [ "$rc" -eq 3 ] && [ "$(hl_n 'mirror --repair')" -eq 0 ] && grep -Fq 'heal skipped (' <<< "$err" && grep -Fq 'mirror sync incomplete since' <<< "$err"; } \
+    && ok "BL12 a lock that cannot be opened skips the heal and the refusal names the cause" || bad "BL12 rc=$rc: $err"
+
+mkdir -p "$HL/h13"
+HL13="$HL/h13/.himmel/state/jira-mirror"
+mkdir -p "$HL13/QQQ" "$HL13/ZZZ"
+printf '%s\n' "$HL_INC" > "$HL13/QQQ/.cursor.json"
+printf '%s\n' '{"lastSync":"2026-11-26T16:33:57.000Z","total":1,"project":"ZZZ","complete":false}' > "$HL13/ZZZ/.cursor.json"
+printf -- '---\nkey: "QQQ-9441"\n---\n' > "$HL13/QQQ/QQQ-9441.md"; printf -- '---\nkey: "ZZZ-2"\n---\n' > "$HL13/ZZZ/ZZZ-2.md"
+mk hl_two '# QQQ-9441 + ZZZ-2 — two roots' "$PA" '> **Contract:** y' "$RES0"
+: > "$HLLOG"; t0=$SECONDS; rc=0
+err="$(env -u BRIEF_LINT_MIRROR HOME="$HL/h13" BRIEF_LINT_JIRA_CLI="$HL/stub/index.js" BRIEF_LINT_TEST_LOG="$HLLOG" BRIEF_LINT_TEST_HEAL=hang BRIEF_LINT_TEST_PIDS="$HL/m13.pids" BRIEF_LINT_HEAL_BUDGET=3 bash "$LINT" "$tmp/hl_two.md" 2>&1 >/dev/null)" || rc=$?
+took=$((SECONDS - t0))
+{ [ "$took" -lt 10 ] && [ "$(hl_n 'mirror --repair')" -eq 1 ] && ! grep -q 'mirror --repair .*ZZZ' "$HLLOG" && grep -Fq 'heal timed out after' <<< "$err"; } \
+    && ok "BL13 a hung first root spends the budget and the second root gets no repair" || bad "BL13 rc=$rc took=$took: $err $(cat "$HLLOG")"  # read-sink-ok: HLLOG is this suite's own scratch log
+p1=""; p2=""; [ ! -r "$HL/m13.pids" ] || read -r p1 p2 < "$HL/m13.pids"  # read-sink-ok: the stub's own pid file
+for p in $p1 $p2; do kill -9 "$p" 2>/dev/null; done
+
+hl_mirror m14 "$HL_INC" QQQ-9441 ZZZ-2
+mk hl_mixed '# QQQ-9441 + ZZZ-2 — two projects, one root' "$PA" '> **Contract:** y' "$RES0"
+hl_lint m14 bash "$LINT" "$tmp/hl_mixed.md"
+{ grep -Fq 'holds keys of two projects; no heal' <<< "$err" && [ "$(hl_n 'mirror --repair')" -eq 0 ]; } \
+    && ok "BL14 two prefixes on one root are not healed" || bad "BL14 rc=$rc: $err"
+
+hl_mirror m15 "$HL_INC"
+python3 -I "$HL/holder.py" "$HL/m15.lock" "$HL/m15.ready" "$HL/m15/.cursor.json" & hold15=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -e "$HL/m15.ready" ] && break; sleep 0.5; done
+t0=$SECONDS
+hl_lint m15 BRIEF_LINT_HEAL_BUDGET=10 bash "$LINT" "$tmp/hl_brief.md"
+took=$((SECONDS - t0))
+kill "$hold15" 2>/dev/null; wait "$hold15" 2>/dev/null
+{ [ "$rc" -eq 0 ] && [ "$took" -lt 8 ] && [ "$(hl_n 'mirror --repair')" -eq 0 ] && grep -Fq 'was healed by another run' <<< "$err"; } \
+    && ok "BL15 a launch during a focus-refresh-shaped sync waits for it and passes" || bad "BL15 rc=$rc took=$took: $err"
+
+hl_mirror m17 "$HL_INC"
+mk hl_gpt '# QQQ-9441 — adopt the GPT-6.2 models' "$PA" '> **Contract:** y' "$RES0"
+hl_lint m17 bash "$LINT" "$tmp/hl_gpt.md"
+{ [ "$rc" -eq 0 ] && [ "$(hl_n 'mirror --repair')" -eq 1 ] && ! grep -Fq 'holds keys of two projects' <<< "$err"; } \
+    && ok "8x9 a model version in the title does not block the heal of the brief's own root" || bad "8x9 rc=$rc: $err"
 
 # 9. A worker brief (a Contract line) carries the search directive, the notes query over BOTH collections and the graph
 # symbol named, whatever its Prior art line cites. A ticket key or #PR does not replace it.
@@ -686,7 +1030,7 @@ unset CLAUDE_GLM_CONFIG_DIR
 H_BADB="$tmp/home-badbytes"; mkdir -p "$H_BADB/.config/claude-codex"; printf '\377\376\000bad\n' > "$H_BADB/.config/claude-codex/phi-roots"
 sal_rc "10a a phi-roots list with bad bytes reads as salus-marked, not as a crash" 0 "$H_BADB" "$CW_HIM"
 KIT="$tmp/kit"; mkdir -p "$KIT/scripts/handover/chief-kit" "$KIT/scripts/lib"
-cp "$LINT" "$KIT/scripts/handover/chief-kit/"; cp "$HERE/../../lib/"*.sh "$KIT/scripts/lib/"
+cp "$LINT" "$HERE/minerva_siblings.py" "$HERE/mirror_heal.py" "$KIT/scripts/handover/chief-kit/"; cp "$HERE/../../lib/"*.sh "$KIT/scripts/lib/"
 mkc s_kit_ok "$CW_HIM" '# brief' "$VAGUE" "$DIR_LINE" '' '> **Contract:** y' "$RES"
 KLINT="$KIT/scripts/handover/chief-kit/brief-lint.sh"
 rc=0; bash "$KLINT" "$tmp/s_kit_ok.md" >/dev/null 2>&1 || rc=$?
@@ -1117,6 +1461,209 @@ FAKEBIN_P="$tmp/fakebin-primary"; mkdir -p "$FAKEBIN_P"
 printf '#!/bin/sh\ncase "$*" in *"salus_marked.py primary"*) exit 7 ;; esac\nexec %s "$@"\n' "$REAL_PY" > "$FAKEBIN_P/python3"; chmod +x "$FAKEBIN_P/python3"
 lint_rc=0; err="$(PATH="$FAKEBIN_P:$PATH" bash "$LINT" "$tmp/p_prim.md" 2>&1 >/dev/null)" || lint_rc=$?
 { [ "$lint_rc" -eq 3 ] && grep -Fq 'salus_marked.py primary exited 7' <<< "$err"; } && ok "14N9 a primary classifier that crashes is refused, naming it" || bad "14N9 crashing primary classifier (rc=$lint_rc): $err"
+
+KITROOT="$(cd "$HERE/../../.." && pwd)"
+gw_cmd() {
+    python3 -I -c 'import json,sys
+l="\"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\""
+m=sys.argv[1]
+print(json.dumps("if [ -f \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" ]; then command -p sh \"$CLAUDE_PROJECT_DIR/scripts/lib/run-node.sh\" %s %s; else node %s %s; fi" % (l, m, l, m)))' "$1"
+}
+gw_settings() {
+    printf '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":%s}]}],"SessionStart":[{"hooks":[{"type":"command","command":%s}]}]}}\n' \
+        "$2" "$(gw_cmd '"$CLAUDE_PROJECT_DIR/scripts/hooks/start-s.sh"')" > "$1/.claude/settings.json"
+}
+mk_gw() {
+    mk_wt "$1" || return 1
+    mkdir -p "$1/.claude" "$1/scripts/hooks" "$1/scripts/lib" "$1/scripts/handover/chief-kit"
+    : > "$1/scripts/handover/chief-kit/headed-arm-worker.sh"
+    printf '. "$(dirname "$0")/../lib/g-lib.sh"\n' > "$1/scripts/hooks/guard-g.sh"
+    printf '. "$(dirname "$0")/../lib/s-lib.sh"\n' > "$1/scripts/hooks/start-s.sh"
+    local l; for l in g-lib s-lib other; do printf '# %s\n' "$l" > "$1/scripts/lib/$l.sh"; done
+    gw_settings "$1" "$(gw_cmd '"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"
+}
+mk_g() {
+    mkc "$1" "${3:-$CW_G}" '# brief' "$VAGUE" "$DIR_LINE" '' "> **Writes:** $2" '> **Contract:** y' "$RES"
+}
+G_LINT="$LINT"
+lint_g() {
+    local b="$1"; shift
+    lint_rc=0; err="$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK="$b" HANDOVER_DIR="$tmp" bash "$G_LINT" "$@" 2>&1 >/dev/null)" || lint_rc=$?
+}
+g_line1() { grep -F 'launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1' <<< "$err" | head -n 1; }
+g_refused() {
+    local label="$1" doc="$2" l1 n; shift 2
+    l1="$(g_line1)"
+    if [ "$lint_rc" -eq 3 ] && [[ "$l1" == "brief-lint: $doc: launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1"* ]] \
+        && grep -q '^fix: ' <<< "$(grep -F -A1 'launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1' <<< "$err" | tail -n 1)"; then
+        for n in "$@"; do [[ "$l1" == *"$n"* ]] || { bad "$label (line 1 lacks '$n'): $l1"; return; }; done
+        ok "$label"
+    else bad "$label (rc=$lint_rc): $err"; fi
+}
+g_passed() {
+    if [ "$lint_rc" -eq 0 ] && ! grep -Fq 'guard-lib' <<< "$err"; then ok "$1"; else bad "$1 (rc=$lint_rc): $err"; fi
+}
+g_err3() {
+    if [ "$lint_rc" -eq 3 ] && grep -Fq -- "$2" <<< "$err"; then ok "$1"; else bad "$1 (rc=$lint_rc): $err"; fi
+}
+CW_G="$tmp/cwd-guard"; mk_gw "$CW_G" || exit 1
+mk_g g_ctl 'docs/x.md'; lint_g '' "$tmp/g_ctl.md"; g_passed "15.0 control: the fixture brief with a docs Writes line passes"
+mk_g g1 'scripts/lib/g-lib.sh'
+lint_g '' "$tmp/g1.md"; g_refused "G1 a sourced lib with no bypass is refused, naming the lib and its guard" "$tmp/g1.md" 'scripts/lib/g-lib.sh (run by scripts/hooks/guard-g.sh)'
+lint_g 1 "$tmp/g1.md"; [ "$lint_rc" -eq 0 ] && ok "G2 the bypass 1 passes" || bad "G2 bypass 1 (rc=$lint_rc): $err"
+grep -Fq 'guard-lib bypass=hook-integrity' <<< "$err" && ok "G2h the pass says guard-lib bypass=hook-integrity" || bad "G2h no bypass line: $err"
+lint_g true "$tmp/g1.md"; g_refused "G2b the value true is not 1" "$tmp/g1.md" 'scripts/lib/g-lib.sh'
+mk_g g3 'scripts/lib/other.sh'; lint_g '' "$tmp/g3.md"; g_passed "G3 a lib no guard sources passes"
+mk_g g4 'scripts/hooks/guard-g.sh'
+lint_g '' "$tmp/g4.md"; g_refused "G4a a member script with no bypass is refused" "$tmp/g4.md" 'scripts/hooks/guard-g.sh'
+lint_g 1 "$tmp/g4.md"; [ "$lint_rc" -eq 0 ] && ok "G4b and passes with the bypass" || bad "G4b (rc=$lint_rc): $err"
+mk_g g5 'scripts/lib/'; lint_g '' "$tmp/g5.md"; g_refused "G5 a tree holding a closure file is refused" "$tmp/g5.md" 'scripts/lib/g-lib.sh'
+mkdir -p "$CW_G/scripts/other"; mk_g g6 'scripts/other/'; lint_g '' "$tmp/g6.md"; g_passed "G6 a tree with no closure file passes"
+lint_g '' --core-only "$tmp/g1.md"; g_refused "G7 --core-only does not clear it" "$tmp/g1.md" 'scripts/lib/g-lib.sh'
+lint_g 1 --core-only "$tmp/g1.md"; [ "$lint_rc" -eq 0 ] && ok "G7.ctl --core-only with the bypass passes" || bad "G7.ctl (rc=$lint_rc): $err"
+lint_g '' --judge "$tmp/g1.md"; g_passed "G8 a judge brief is not held to it"
+
+CW_REAL="$tmp/cwd-real"; mk_wt "$CW_REAL" || exit 1
+mkdir -p "$CW_REAL/.claude" "$CW_REAL/scripts/handover/chief-kit" "$CW_REAL/marketplace/plugins/himmel-ops"
+: > "$CW_REAL/scripts/handover/chief-kit/headed-arm-worker.sh"
+cp "$KITROOT/.claude/settings.json" "$CW_REAL/.claude/settings.json"
+cp -R "$KITROOT/scripts/hooks" "$KITROOT/scripts/lib" "$KITROOT/scripts/guardrails" "$CW_REAL/scripts/"
+cp -R "$KITROOT/marketplace/plugins/himmel-ops/hooks" "$CW_REAL/marketplace/plugins/himmel-ops/hooks"
+mk_g g9 'scripts/lib/worker-tail-status.sh scripts/lib/canon-path.sh scripts/hooks/block-worker-write-fence.sh' "$CW_REAL"
+lint_g '' "$tmp/g9.md"; g_refused "G9a the real wiring yields both sampled libs and a plugin-wired member" "$tmp/g9.md" 'scripts/lib/worker-tail-status.sh' 'scripts/lib/canon-path.sh' 'scripts/hooks/block-worker-write-fence.sh'
+lint_g 1 "$tmp/g9.md"; [ "$lint_rc" -eq 0 ] && ok "G9b and passes with the bypass" || bad "G9b (rc=$lint_rc): $err"
+mk_g g9c 'scripts/lib/no-such-lib.sh' "$CW_REAL"; lint_g '' "$tmp/g9c.md"; g_passed "G9.ctl a lib nothing sources passes on the same copy"
+mk_g g21 'scripts/lib/session-lane.sh' "$CW_REAL"; lint_g '' "$tmp/g21.md"; g_passed "G21 a lib reached only through the single-mode watchdog passes"
+
+mk_kit() {
+    mkdir -p "$1/scripts/handover" "$1/scripts/hooks" "$1/marketplace/plugins/himmel-ops/hooks"
+    cp -R "$HERE" "$1/scripts/handover/chief-kit"; cp -R "$HERE/../../lib" "$1/scripts/lib"; cp -R "$HERE/../../guardrails" "$1/scripts/guardrails"
+    cp "$KITROOT/marketplace/plugins/himmel-ops/hooks/hooks.json" "$1/marketplace/plugins/himmel-ops/hooks/hooks.json"
+    [ "$2" != resolver ] || cp "$KITROOT/scripts/hooks/hook-integrity.js" "$1/scripts/hooks/hook-integrity.js"
+}
+mk_kit "$tmp/kit15f" resolver
+python3 -I - "$tmp/kit15f/marketplace/plugins/himmel-ops/hooks/hooks.json" <<'PY'
+import json, sys
+f = sys.argv[1]
+d = json.load(open(f))
+for groups in d['hooks'].values():
+    for g in groups:
+        g['hooks'] = [h for h in g.get('hooks', []) if 'block-worker-write-fence.sh' not in h.get('command', '')]
+json.dump(d, open(f, 'w'))
+PY
+G_LINT="$tmp/kit15f/scripts/handover/chief-kit/brief-lint.sh"
+lint_g '' "$tmp/g9.md"
+{ [ "$lint_rc" -eq 3 ] && grep -Fq 'canon-path.sh' <<< "$err" && ! grep -Fq 'block-worker-write-fence.sh' <<< "$err"; } \
+    && ok "G9.ctl2 without the plugin command the write fence is no longer named" || bad "G9.ctl2 (rc=$lint_rc): $err"
+G_LINT="$LINT"
+
+CW_G10="$tmp/cwd-g10"; mk_gw "$CW_G10" || exit 1; printf '{\n' > "$CW_G10/.claude/settings.json"
+mk_g g10 'scripts/lib/g-lib.sh' "$CW_G10"; lint_g '' "$tmp/g10.md"; g_err3 "G10 unparsable settings.json refuses" 'cannot work out which files the pinned guards run'
+
+CW_G11="$tmp/cwd-g11"; mk_gw "$CW_G11" || exit 1
+printf "require('fs').writeFileSync(%s, 'ran');\nmodule.exports = {PIN_DIRS: [], sourcedClosure: () => ({libs: [], unresolved: []}), isWatchdogMember: () => false};\n" \
+    "$(python3 -I -c 'import json,sys; print(json.dumps(sys.argv[1]))' "$tmp/g11-ran")" > "$CW_G11/scripts/hooks/hook-integrity.js"
+mk_g g11 'scripts/lib/g-lib.sh' "$CW_G11"; lint_g '' "$tmp/g11.md"; g_refused "G11 the refusal stands with a hostile worktree resolver" "$tmp/g11.md" 'scripts/lib/g-lib.sh'
+[ ! -e "$tmp/g11-ran" ] && ok "G11b the worktree's hook-integrity.js never ran" || bad "G11b the worktree's resolver ran"
+
+mkdir -p "$tmp/g12-root"
+rc=0; out="$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' HANDOVER_DIR="$tmp/g12-root" run_worker "$tmp/g1.md" --profile worker-impl)" || rc=$?
+{ [ "$rc" -ne 0 ] && grep -Fq 'launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1' <<< "$out"; } && ok "G12a the launcher refuses without the bypass" || bad "G12a (rc=$rc): $out"
+rc=0; out="$(HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HANDOVER_DIR="$tmp/g12-root" run_worker "$tmp/g1.md" --profile worker-impl)" || rc=$?
+{ [ "$rc" -eq 0 ] && ! grep -Fq 'launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1' <<< "$out"; } && ok "G12b and does not with it" || bad "G12b (rc=$rc): $out"
+
+mk_g g14a "$CW_G/scripts/lib/g-lib.sh"; lint_g '' "$tmp/g14a.md"; g_refused "G14a an absolute path under the worktree is refused" "$tmp/g14a.md" 'scripts/lib/g-lib.sh'
+ln -s "$CW_G" "$tmp/g-link"
+mk_g g14b "$tmp/g-link/scripts/lib/g-lib.sh" "$tmp/g-link"; lint_g '' "$tmp/g14b.md"; g_refused "G14b through a symlinked root and resume_cwd" "$tmp/g14b.md" 'scripts/lib/g-lib.sh'
+mk_g g14c "$CW_G/scripts/lib/"; lint_g '' "$tmp/g14c.md"; g_refused "G14c an absolute tree under the worktree is refused" "$tmp/g14c.md" 'scripts/lib/g-lib.sh'
+
+LONG="$tmp/$(printf 'a%.0s' {1..90})/$(printf 'b%.0s' {1..90})/$(printf 'c%.0s' {1..40})"; mkdir -p "$LONG"
+mk_g g15 'scripts/lib/' "$CW_REAL"; mv "$tmp/g15.md" "$LONG/g15.md"
+lint_g '' "$LONG/g15.md"; l1="$(g_line1)"
+{ [ "$lint_rc" -eq 3 ] && [ "${#l1}" -gt 600 ] && [[ "${l1:0:600}" == *"else drop them from Writes"* ]] && [[ "$l1" =~ and\ [0-9]+\ more$ ]]; } \
+    && ok "G15 the fix survives the 600-character cut and the list ends with 'and <n> more'" || bad "G15 (rc=$lint_rc len=${#l1}): $err"
+lint_g 1 "$LONG/g15.md"; [ "$lint_rc" -eq 0 ] && ok "G15.ctl the same brief with the bypass passes" || bad "G15.ctl (rc=$lint_rc): $err"
+
+cat > "$tmp/g16.py" <<'PY'
+import re, sys
+launcher, lint = open(sys.argv[1]).read(), open(sys.argv[2]).read()
+m = re.search(r'NON_GATING_EVENTS = new Set\(\[([^\]]*)\]\)', launcher)
+n = re.search(r'^\s*(?:local )?NON_LOCKOUT_EVENTS="([^"]*)"$', lint, re.M)
+if not m or not n:
+    sys.exit('no literal (launcher=%s lint=%s)' % (bool(m), bool(n)))
+gating = set(re.findall(r"'([^']+)'", m.group(1)))
+stderr_only = {'PostToolUse', 'PostToolUseFailure', 'SessionStart', 'SessionEnd', 'Notification', 'PermissionDenied'}
+got = n.group(1).split()
+if sorted(got) != sorted(gating | stderr_only):
+    sys.exit('mismatch: %s' % sorted(set(got) ^ (gating | stderr_only)))
+PY
+g16_check() { python3 -I "$tmp/g16.py" "$1" "$HERE/brief-lint.sh" 2>&1; }
+out="$(g16_check "$KITROOT/scripts/hooks/run-hook-with-bash.js")" && ok "G16 the lint's non-lockout events are the launcher's five plus the six stderr-only names" || bad "G16 $out"
+sed "s/'PreCompact'\]);/'PreCompact', 'Extra']);/" "$KITROOT/scripts/hooks/run-hook-with-bash.js" > "$tmp/g16-add.js"
+sed "s/'Stop', 'SubagentStop'/'SubagentStop'/" "$KITROOT/scripts/hooks/run-hook-with-bash.js" > "$tmp/g16-del.js"
+g16_check "$tmp/g16-add.js" >/dev/null && bad "G16.ctl1 an added launcher name passed" || ok "G16.ctl1 an added launcher name fails the check"
+g16_check "$tmp/g16-del.js" >/dev/null && bad "G16.ctl2 a removed launcher name passed" || ok "G16.ctl2 a removed launcher name fails the check"
+
+mk_kit "$tmp/kit17" none; G_LINT="$tmp/kit17/scripts/handover/chief-kit/brief-lint.sh"
+lint_g '' "$tmp/g1.md"; [ "$lint_rc" -eq 0 ] && ok "G17 a kit copy with no resolver passes" || bad "G17 (rc=$lint_rc): $err"
+grep -Fq 'guard-lib skipped=no-resolver' <<< "$err" && ok "G17h and says guard-lib skipped=no-resolver" || bad "G17h no skip line: $err"
+mk_kit "$tmp/kit18" resolver; printf 'raise RuntimeError("broken holds")\n' > "$tmp/kit18/scripts/handover/chief-kit/holds.py"
+G_LINT="$tmp/kit18/scripts/handover/chief-kit/brief-lint.sh"
+lint_g '' "$tmp/g1.md"; g_refused "G18 a broken holds.py falls back to the raw split" "$tmp/g1.md" 'scripts/lib/g-lib.sh'
+lint_g '' "$tmp/g14a.md"; g_refused "G18b the fallback relativizes an absolute token" "$tmp/g14a.md" 'scripts/lib/g-lib.sh'
+lint_g '' "$tmp/g3.md"; g_passed "G18.ctl the fallback passes an unrelated lib"
+mk_kit "$tmp/kit23" none; printf 'throw new Error("boom");\n' > "$tmp/kit23/scripts/hooks/hook-integrity.js"
+G_LINT="$tmp/kit23/scripts/handover/chief-kit/brief-lint.sh"
+lint_g '' "$tmp/g1.md"; g_err3 "G23 a resolver that throws refuses" 'cannot work out which files the pinned guards run'
+G_LINT="$LINT"
+
+CW_G19="$tmp/cwd-g19"; mk_gw "$CW_G19" || exit 1
+gw_settings "$CW_G19" "$(gw_cmd '"$CLAUDE_PROJECT_DIR"/scripts/hooks/guard-g.sh')"
+mk_g g19 'scripts/lib/g-lib.sh' "$CW_G19"; lint_g '' "$tmp/g19.md"; g_err3 "G19 a quote closing before the slash is refused, not dropped" 'cannot read hook command'
+mk_g g20 'scripts/lib/s-lib.sh'; lint_g '' "$tmp/g20.md"; g_passed "G20 a lib reached only from a SessionStart member passes"
+
+g22() {
+    local d="$tmp/cwd-$1"
+    mk_gw "$d" || exit 1; gw_settings "$d" "$2"
+    mk_g "$1" 'scripts/lib/g-lib.sh' "$d"; lint_g '' "$tmp/$1.md"
+}
+g22 g22a "$(gw_cmd 'scripts/hooks/guard-g.sh')"; g_err3 "G22a a relative member is refused" 'cannot read hook command'
+g22 g22b "$(python3 -I -c 'import json; print(json.dumps("L=\"$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js\"; node \"$L\" \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh\""))')"
+g_err3 "G22b a launcher path held in a variable (empty segment) is refused" 'cannot read hook command'
+g22 g22c "$(gw_cmd '--lifecycle "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22c a lone --lifecycle is refused" 'cannot read hook command'
+g22 g22e "$(gw_cmd '--bogus "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22e an unknown flag is refused" 'cannot read hook command'
+g22 g22f "$(gw_cmd '--optional --fail-closed-when X "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22f --fail-closed-when without NAME=VALUE is refused" 'cannot read hook command'
+g22 g22g "$(gw_cmd '--fail-closed-when A=1 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22g --fail-closed-when without --optional is refused" 'cannot read hook command'
+g22 g22h "$(gw_cmd '--chain --optional "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22h --chain with --optional is refused" 'cannot read hook command'
+g22 g22i "$(gw_cmd '--optional --fail-closed-when "A=1" "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_refused "G22i.ctl the plugin's quoted flag value is read, and the member after it" "$tmp/g22i.md" 'scripts/lib/g-lib.sh (run by scripts/hooks/guard-g.sh)'
+g22 g22d "$(gw_cmd '"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh" startup')"; g_refused "G22d an argument word after a single member is an argument" "$tmp/g22d.md" 'scripts/lib/g-lib.sh (run by scripts/hooks/guard-g.sh)'
+g22 g22j "$(gw_cmd '--chain --entry-timeout-s=180 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_refused "G22j --chain --entry-timeout-s=180 is read, and the member after it" "$tmp/g22j.md" 'scripts/lib/g-lib.sh (run by scripts/hooks/guard-g.sh)'
+g22 g22k "$(gw_cmd '--chain --entry-timeout-s=61 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_refused "G22k the declared ceiling's low bound 61 is read" "$tmp/g22k.md" 'scripts/lib/g-lib.sh (run by scripts/hooks/guard-g.sh)'
+g22 g22l "$(gw_cmd '--chain --entry-timeout-s=600 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_refused "G22l the declared ceiling's high bound 600 is read" "$tmp/g22l.md" 'scripts/lib/g-lib.sh (run by scripts/hooks/guard-g.sh)'
+g22 g22m "$(gw_cmd '--chain --entry-timeout-s=60 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22m a ceiling under 61 is refused" 'cannot read hook command'
+g22 g22n "$(gw_cmd '--chain --entry-timeout-s=601 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22n a ceiling over 600 is refused" 'cannot read hook command'
+g22 g22o "$(gw_cmd '--chain --entry-timeout-s=0180 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22o a leading-zero ceiling is refused" 'cannot read hook command'
+g22 g22p "$(gw_cmd '--chain --entry-timeout-s=1e2 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22p a non-digit ceiling is refused" 'cannot read hook command'
+g22 g22q "$(gw_cmd '--chain --entry-timeout-s 180 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22q a ceiling in a separate word is refused" 'cannot read hook command'
+g22 g22r "$(gw_cmd '--chain --entry-timeout-s=180 --entry-timeout-s=180 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22r a repeated ceiling is refused" 'cannot read hook command'
+g22 g22s "$(gw_cmd '--entry-timeout-s=180 --chain "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22s a ceiling before --chain is refused" 'cannot read hook command'
+g22 g22t "$(gw_cmd '--entry-timeout-s=180 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22t a ceiling on a lone hook is refused" 'cannot read hook command'
+g22 g22u "$(gw_cmd '--chain --lifecycle --entry-timeout-s=180 "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22u a ceiling after --lifecycle is refused" 'cannot read hook command'
+g22 g22v "$(gw_cmd '--chain --entry-timeout-s=180 --lifecycle "$CLAUDE_PROJECT_DIR/scripts/hooks/guard-g.sh"')"; g_err3 "G22v a ceiling together with --lifecycle is refused" 'cannot read hook command'
+
+CW_G26="$tmp/cwd-g26"; mk_gw "$CW_G26" || exit 1
+rm -f "$CW_G26/scripts/hooks/guard-g.sh"; ln -s guard-g.sh "$CW_G26/scripts/hooks/guard-g.sh"
+mk_g g26 'scripts/lib/g-lib.sh' "$CW_G26"; lint_g '' "$tmp/g26.md"; g_err3 "G26 a member that cannot be statted (a symlink loop) refuses, never read as missing" 'ELOOP'
+grep -F 'ELOOP' <<< "$err" | grep -Fq 'guard-g.sh' && ok "G26b and names the looping member" || bad "G26b the refusal does not name guard-g.sh: $err"
+
+NONODE="$tmp/nonode-bin"; mkdir -p "$NONODE"
+for t in bash sh python3 git dirname basename awk tr sed grep cat wc head tail sort mktemp rm mkdir env readlink uname date cut find id; do
+    p="$(command -v "$t")" && ln -sf "$p" "$NONODE/$t"
+done
+lint_rc=0; err="$(PATH="$NONODE" HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' HANDOVER_DIR="$tmp" bash "$LINT" "$tmp/g1.md" 2>&1 >/dev/null)" || lint_rc=$?
+g_err3 "G25 with no node on PATH the rule refuses" 'cannot work out which files the pinned guards run'
+lint_rc=0; err="$(PATH="$NONODE" HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' HANDOVER_DIR="$tmp" bash "$LINT" "$tmp/g_ctl.md" 2>&1 >/dev/null)" || lint_rc=$?
+g_passed "G25.ctl on the same PATH a docs-only Writes line starts no node and passes"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

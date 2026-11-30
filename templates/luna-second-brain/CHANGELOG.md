@@ -8,6 +8,81 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.124] — 2026-11-28
+
+### Changed
+- `docs/vault-troubleshooting.md` says how to upgrade a vault when the `obsidian-triage` plugin is off: find out why `/luna-upgrade` is missing, then run `scripts/upgrade.sh` with `--dry-run` and `--yes` by hand. The text used to sit in a himmel project command that is gone.
+
+## [0.4.122] — 2026-11-28
+
+### Changed
+- The salus egress hook and posture text stop calling Claude the only processor. A new floors addendum (`_CLAUDE.salus-floors.md`, appended once) says which egress floor loads for which harness: the vault hook for Claude sessions, himmel's `block-agy-salus-egress.sh` for Antigravity sessions through the user-scope backstop, none for any other harness. The hook's refusals, patterns and exit codes are unchanged.
+
+## [0.4.121] — 2026-11-28
+
+### Changed
+- `_CLAUDE.md` names only commands that a himmel plugin provides: `/obsidian-init`, `/obsidian-reconcile` and `/obsidian-challenge` are gone. It is under 200 lines; the graphify details, the note-template catalogue with the decision contract, and the pre-commit rollback recovery moved to `docs/retrieval-routing.md`, `docs/note-templates.md` and `docs/vault-troubleshooting.md`. It states that a branch is enough and a separate worktree is not required, and the `worktree-isolation` hook message says the same.
+- `AGENTS.md` agrees with `_CLAUDE.md` that no vault MCP is loaded, and gives the search wrapper as `$HIMMEL_DIR/scripts/lib/qmd-bounded.sh`.
+
+## [0.4.119] — 2026-11-26
+
+### Changed
+- `scripts/vault-autosync.sh`'s stall alert names the reason a commit was refused beside the hook and file: the shellcheck code, else the gitleaks rule id, else pre-commit's exit code. It never carries a source line or a match.
+
+## [0.4.118] — 2026-11-26
+
+### Changed
+- `AGENTS.md` now ships to new vaults (`setup.sh`) and upgraded vaults (`/luna-upgrade`), so Antigravity (Gemini) sessions load the vault rules. It keeps the `_CLAUDE.md` pointer and adds an Antigravity addendum: native file tools plus `scripts/lib/qmd-bounded.sh`, no `obsidian-vault` MCP.
+- The salus posture block names Antigravity (`agy`) as a trusted interactive processor beside Claude and Codex (operator decision 1259); API-key Gemini and untrusted clouds stay denied. The overlay installs no repo-local `.agents/hooks.json`. A salus vault that already carries the older posture block gets the update appended once; its other content is untouched.
+
+## [0.4.115] — 2026-11-23
+
+### Changed
+- `.gitleaks.toml` allows the quoted fixture file name `-fixture-epoch1.md`, which a session note produced and the vault sync read as `key =` plus a value. One exact literal beside the existing stem row; no pattern opened.
+
+## [0.4.114] — 2026-11-20
+
+### Changed
+- `.gitleaks.toml` allows the digits-only decision id `decision-<n>` that the `key` field of an `owed.jsonl` close row carries. The entry was already in some vaults as a local edit, which `/luna-upgrade` withheld on every template change; the template now carries it, so those vaults match.
+
+## [0.4.113] — 2026-11-20
+
+### Changed
+- The upgrade test script drops a section-banner comment above its T73 rows; no executable line changed.
+
+## [0.4.112] — 2026-11-20
+
+### Added
+- `/luna-upgrade` now installs the feed list `.feed-clip-feeds` into a vault that
+  lacks it, once, and never overwrites a copy that exists, whatever the template
+  says. This replaces the 0.4.111 note that an existing vault had to copy it by hand.
+- A feed line can end in `skip=<word>,<word>`: an entry whose title holds one of
+  the words (`alpha`, `nightly`, `rc`, `mobile`) is not clipped. The starter list
+  uses it for the Codex and T3 Code feeds.
+
+## [0.4.111] — 2026-11-20
+
+### Added
+- A starter feed list, `.feed-clip-feeds`, for the clip pipeline's feed tool
+  (`obsidian-triage` `tools/feed-clip.mjs`): the release feeds of Claude Code,
+  the Claude Agent SDK, Codex, T3 Code and the MCP specification, and the
+  OpenAI engineering blog. A vault made from the template has it; an existing
+  vault copies it to its root once, because `/luna-upgrade` does not add new
+  top-level files.
+
+## [0.4.110] — 2026-11-18
+
+### Changed
+- The upgrade script and its test drop their last code-comment ceiling notes
+  and ticket numbers; no behaviour changes.
+
+## [0.4.109] — 2026-11-18
+
+### Fixed
+- The vault's gitleaks config no longer stalls the auto-commit on two quoted
+  test-fixture strings, allowlisted as exact literals; no open shape is
+  allowlisted, so a secret in a similar shape is still caught.
+
 ## [0.4.107] — 2026-11-14
 
 ### Changed

@@ -32,13 +32,13 @@
 # account key, roster, credit gate, reserve/settle ledger all stay in the lane;
 # this script never reads or handles a key). A scratch `claude` shim first on
 # PATH adapts graphify's call to the lane's flag allowlist. It needs
-# HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=A|B|C|auto in the launching shell,
+# HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=<letter>|auto in the launching shell,
 # refuses a caller ANTHROPIC_API_KEY, and fails closed (exit 2) otherwise,
 # before any call: it never switches itself to the claude-cli backend. Each
 # chunk call then follows the lane's own failure rule: a refusal or a failed
-# call alerts and re-runs the chunk once on the subscription, replaying its
-# stdin prompt, unless HIMMEL_API_FALLBACK=off (docs/internals/api-lane.md). When
-# the credit runs out mid-run the run therefore carries on chunk by chunk on the
+# call alerts, and re-runs the chunk once on the subscription, replaying its
+# stdin prompt, only with HIMMEL_API_FALLBACK=on (default off; docs/internals/api-lane.md). With it on,
+# when the credit runs out mid-run the run carries on chunk by chunk on the
 # subscription, gated only by the lane's per-call usage preflight; that cost is
 # never added to the API spend or reserve files (it is not API spend). Spend is bounded by
 # --max-files, a per-call lane budget (GRAPHIFY_API_CALL_BUDGET_USD, default
@@ -73,7 +73,6 @@
 # those requirements into one per-run --append-system-prompt-file, removed with the run's scratch dir, leaving the
 # "Now extract" line and the chunk on stdin, so the fixed text caches across chunks (docs/internals/prompt-cache.md).
 # Its extraction cache is kept apart too (cache/semantic-r1-system), so neither mode replays the other's answers.
-# ponytail: opt-in until the paid quality proof, upgrade path = flip the default once the proof passes
 #
 # claude-api goes through the Message Batches API at half price (GRAPHIFY_API_BATCH=0 keeps the synchronous lane
 # path). Nothing waits on a graph refresh, so a run is two-phase: graphify extract runs once with the record shim
@@ -109,7 +108,7 @@
 # run it once on a corpus whose graph already carries a semantic pass, or the
 # first run treats every file as changed.
 #
-# Exit: 0 ok / no-op (a batch submitted or still pending is 0: the graph is untouched, the next run resumes it); 1 usage or IO; 2 fence deny, batch submit failure (nothing submitted), graphify or merge failure, a claude-api run while the station's graph config reads unreadable (nothing copied, no model call; --seed-manifest and --dry-run are exempt);
+# Exit: 0 ok / no-op (a batch submitted or still pending is 0: the graph is untouched, the next run resumes it); 1 usage or IO; 2 fence deny, batch submit failure (nothing submitted), graphify or merge failure, a leftover .graph.pre-ast.json (nothing merged), a claude-api run while the station's graph config reads unreadable (nothing copied, no model call; --seed-manifest and --dry-run are exempt);
 # 3 bank at/over threshold, or a refusal only the new flags make (a waiting batch, a verdict other than PROCEED),
 # nothing touched, or over-cap (a batch: nothing submitted; the synchronous path: the chunks sent before the cap
 # merged, the refused files unstamped); 4 promote lock held; 5 some chunks failed (the good ones merged, the failed
@@ -209,13 +208,11 @@ fi
 # A chunk must fit one lane call: graphify's default 60000-token chunk costs about 0.45 USD on sonnet and died
 # under the 0.25 USD cap (himmel batch 1, 8 of 9 chunks). At high effort a 30k-token chunk costs about 0.36 USD,
 # so 30000 tokens per USD keeps a chunk near 0.36 of its cap.
-# ponytail: the rate is measured on one A/B run, not a table; re-measure from the lane ledger once real batches settle.
 CHUNK_TOKENS=""
 if [ "$BACKEND" = "claude-api" ]; then
   CHUNK_TOKENS="$(awk -v b="$API_CALL_BUDGET" 'BEGIN { t = int(b * 30000); if (t > 60000) t = 60000; print t }')"
   # A batch answer that hits max_tokens makes graphify split the chunk on replay, and the halves are prompts the
   # batch never held (the shim exits 1, the files stay unstamped): half the sync cap keeps the answer inside it.
-  # ponytail: 15000 is half the sync cap, not measured from stop_reason; lower it if replays still split.
   if [ "$BATCH_MODE" -eq 1 ] && [ "$CHUNK_TOKENS" -gt 15000 ]; then CHUNK_TOKENS=15000; fi
   if [ "$CHUNK_TOKENS" -lt 1000 ]; then
     echo "semantic-update: GRAPHIFY_API_CALL_BUDGET_USD=$API_CALL_BUDGET is too small for any chunk (needs at least 0.04)" >&2
@@ -269,7 +266,6 @@ if [ "$BACKEND" = "ollama" ]; then
   # spilled qwen3.6:27b 55% to CPU, and its request timeout defaults to 600 s.
   # Pin a context that should fit the 24 GB card and raise the timeout; a
   # caller-set value of either wins.
-  # ponytail: num_ctx 16384 unmeasured, the GPU was unavailable; re-measure when the 4090 returns from RMA (fit qwen3.6:27b fully on the GPU, add a request-timeout knob)
   : "${GRAPHIFY_OLLAMA_NUM_CTX:=16384}"; export GRAPHIFY_OLLAMA_NUM_CTX
   : "${GRAPHIFY_API_TIMEOUT:=1800}"; export GRAPHIFY_API_TIMEOUT
 fi
@@ -319,6 +315,14 @@ acquire_promote_lock() {
   date -u +%s > "$PROMOTE_LOCK/acquired"
 }
 
+pre_ast_leftover() {
+  [ -e "$OUT_DIR/.graph.pre-ast.json" ] || return 1
+  local env_part=""
+  if [ -n "${GRAPHIFY_OUT:-}" ]; then env_part="GRAPHIFY_OUT='$GRAPHIFY_OUT' "; fi
+  echo "semantic-update: REFUSING to merge: $OUT_DIR/.graph.pre-ast.json is left by a code-graph rebuild that did not finish, so graph.json may lack facts -- graph.json untouched. Recover: ${env_part}bash '$HERE/ast-update.sh' '$CORPUS_ROOT' (the next AST run restores it), then rerun" >&2
+  return 0
+}
+
 if [ "$SEED" -eq 1 ]; then
   [ "$DRY" -eq 0 ] || { echo "semantic-update: --dry-run, not stamping the manifest"; RESULT_WORD=no-op; exit 0; }
   acquire_promote_lock
@@ -339,8 +343,6 @@ plan_or_noop() {
 }
 plan_or_noop
 if [ "$BACKEND" = "claude-api" ] && [ "$RESUME" -eq 0 ]; then
-  # ponytail: tokens ~ bytes/4 plus 2000 prompt tokens per file, output a quarter of input, at the sonnet list
-  # rate ($3/$15 per M); a rough ceiling, replace with a measured figure once a real run is ledgered.
   PROMPT_OVERHEAD_TOKENS=2000 BYTES_PER_TOKEN=4 FIT_USD=""
   if [ "$BATCH_MODE" -eq 1 ]; then
     FIT_USD="$(node "$HERE/semantic-batch.mjs" bound --bytes "$(( (CHUNK_TOKENS + PROMPT_OVERHEAD_TOKENS) * BYTES_PER_TOKEN ))" --model "${GRAPHIFY_CLAUDE_CLI_MODEL-sonnet}" --max-tokens "$BATCH_MAX_TOKENS")" \
@@ -383,8 +385,11 @@ PY
 fi
 [ "$DRY" -eq 0 ] || { echo "semantic-update: --dry-run, stopping before the bank and the copy"; RESULT_WORD=no-op; exit 0; }
 if [ "$BACKEND" = "claude-api" ]; then
+  # shellcheck source=../lib/llm-backend.sh
+  . "$REPO_ROOT/scripts/lib/llm-backend.sh" \
+    || { echo "semantic-update: refusing claude-api: scripts/lib/llm-backend.sh is missing -- nothing copied" >&2; exit 2; }
   { [ "${HIMMEL_API_LANE:-}" = "on" ] && [ -n "${HIMMEL_API_ACCOUNT:-}" ]; } \
-    || { echo "semantic-update: refusing claude-api: the API lane is off (HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=A|B|C|auto are required) -- nothing copied, no claude-cli fallback; no API semantic call is made; the claude-cli backend (the subscription) is the other choice" >&2; exit 2; }
+    || { echo "semantic-update: refusing claude-api: the API lane is off (HIMMEL_API_LANE=on and HIMMEL_API_ACCOUNT=$LLM_API_ACCOUNTS_TEXT or auto are required) -- nothing copied, no claude-cli fallback; no API semantic call is made; the claude-cli backend (the subscription) is the other choice" >&2; exit 2; }
   [ -z "${ANTHROPIC_API_KEY:-}" ] \
     || { echo "semantic-update: refusing claude-api: a caller ANTHROPIC_API_KEY is set; the lane reads its own per-account key file -- nothing copied" >&2; exit 2; }
   [ "$BATCH_MODE" -eq 1 ] || [ -f "$REPO_ROOT/scripts/api-lane/claude-api.sh" ] \
@@ -395,7 +400,7 @@ if [ "$BACKEND" = "claude-api" ]; then
     AUTO_REPO_DIR="$(git -C "$CORPUS_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || AUTO_REPO_DIR=""
     OWN_REPO_DIR="$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || OWN_REPO_DIR=""
     { [ -n "$OWN_REPO_DIR" ] && [ "$AUTO_REPO_DIR" = "$OWN_REPO_DIR" ]; } \
-      || { echo "semantic-update: refusing claude-api: auto routing is for the himmel graph pass only (corpus repo ${AUTO_REPO_DIR:-none}); name HIMMEL_API_ACCOUNT=A, B or C -- nothing copied" >&2; exit 2; }
+      || { echo "semantic-update: refusing claude-api: auto routing is for the himmel graph pass only (corpus repo ${AUTO_REPO_DIR:-none}); name HIMMEL_API_ACCOUNT=$LLM_API_ACCOUNTS_TEXT -- nothing copied" >&2; exit 2; }
     export HIMMEL_API_AUTO_REPO_DIR="$AUTO_REPO_DIR"
   fi
 fi
@@ -406,6 +411,7 @@ acquire_promote_lock
 RESUME=0
 if [ "$BATCH_MODE" -eq 1 ] && [ -f "$PENDING/batch.json" ]; then RESUME=1; fi
 plan_or_noop
+if pre_ast_leftover; then RESULT_WORD=corpus-failed; exit 2; fi
 
 TOKENS_IN=0 TOKENS_OUT=0 FAILED_CHUNKS="" START="$(date +%s)"
 # Summed verified cost of the lane calls so far (0 off the claude-api path, which never writes the file).
@@ -417,7 +423,8 @@ BATCH_CLIENT="$HERE/semantic-batch.mjs"
 batch_field() { python3 -c 'import json,sys; v = json.load(open(sys.argv[1])).get(sys.argv[2]); print("" if v is None else v)' "$PENDING/batch.json" "$1"; }
 batch_line() { echo "semantic-update: BATCH id=$(batch_field batch_id) state=$1 requests=$(batch_field request_count) cost_usd=${2:--}"; }
 configured_accounts() {
-  node "$REPO_ROOT/scripts/lib/api-credit-state.mjs" accounts 2>/dev/null | tr '{' '\n' | sed -n 's/^"account":"\([ABC]\)","configured":true.*/\1/p' | paste -sd, - || true
+  node "$REPO_ROOT/scripts/lib/api-credit-state.mjs" accounts 2>/dev/null | tr '{' '\n' \
+    | sed -n "s/^\"account\":\"\\(${LLM_API_ACCOUNT_CLASS}\\)\",\"configured\":true.*/\\1/p" | paste -sd, - || true
 }
 auto_accounts() {
   local r rc=0
@@ -425,7 +432,7 @@ auto_accounts() {
   if [ "$rc" -eq 3 ]; then
     echo "semantic-update: refusing the batch: graph role map broken (${r#refuse }); fix or remove roles.json" >&2; return 3
   fi
-  [[ "$r" =~ ^[ABC](,[ABC])*$ ]] || { echo "semantic-update: refusing the batch: the graph walk gave no account list (rc $rc)" >&2; return 3; }
+  llm_backend_api_account_list_ok "$r" || { echo "semantic-update: refusing the batch: the graph walk gave no account list (rc $rc)" >&2; return 3; }
   printf '%s' "$r"
 }
 # How many accounts the sync shim's breaker counts on auto: the auto accounts that have a roster row (a letter the role
@@ -513,7 +520,7 @@ batch_submit() {
            fi
            echo "semantic-update: refusing the batch: auto routing: no account has room ($pick)" >&2; return 2 ;;
       esac
-      acct="$(printf '%s' "$pick" | sed -n 's/.*"account":"\([ABC]\)".*/\1/p')"
+      acct="$(printf '%s' "$pick" | llm_backend_pick_account)"
       [ -n "$acct" ] || { echo "semantic-update: refusing the batch: auto routing returned no account" >&2; return 2; }
       [ -z "$tried" ] || echo "semantic-update: retrying the batch on account $acct (tried: $tried)" >&2
     fi
@@ -622,7 +629,7 @@ for d in "${parts[@]}"; do [ "$d" = "$here" ] || newpath="${newpath:+$newpath:}$
 export PATH="$newpath"
 cd "$here" || exit 2
 # The lane exits 6 when the provider rejects the account's credit or key and the subscription fallback does not
-# replay the chunk (HIMMEL_API_FALLBACK=off, or the fallback's usage preflight skipped it). That account would answer
+# replay the chunk (HIMMEL_API_FALLBACK not on, the default, or the fallback's usage preflight skipped it). That account would answer
 # every remaining chunk the same way, so dispatch stops: one rejection on a pinned account, N on auto (N = the accounts in play, one per
 # account). When the fallback does run, the lane exits with its own code, not 6, so this breaker never trips and the
 # remaining chunks go on on the subscription.
@@ -801,6 +808,11 @@ PY
   done
   read -r TOKENS_IN TOKENS_OUT < <(sed -n 's/.*tokens: \([0-9,]*\) in \/ \([0-9,]*\) out.*/\1 \2/p' "$WORK/extract.log" | tr -d , | tail -1; echo)
   : "${TOKENS_IN:=0}" "${TOKENS_OUT:=0}"
+fi
+
+if pre_ast_leftover; then
+  "${MERGE[@]}" failrow --name "$NAME" --out "$OUT_DIR" --backend "$BACKEND" --cost-usd "$(spent_usd)" --rc 2 || true
+  RESULT_WORD=corpus-failed; exit 2
 fi
 
 # A failed or refused file's cache entry is evicted from both copies, or the cp-back below would restore it.

@@ -1,18 +1,22 @@
-import { readFile, writeFile, rename, mkdir, readdir, unlink, stat, realpath, readlink, mkdtemp, copyFile, rm, open } from "node:fs/promises";
-import { existsSync, readFileSync, lstatSync, constants } from "node:fs";
+import { readFile, writeFile, rename, mkdir, readdir, unlink, stat, realpath, readlink, mkdtemp, copyFile, rm, open, appendFile } from "node:fs/promises";
+import { existsSync, readFileSync, constants } from "node:fs";
 import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { homedir, tmpdir } from "node:os";
 import { currentNs, hostNsFile } from "../jira/src/release/fence-ancestry";
 import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, ensureSession, readMeta, writeMeta, sessionDir, readNewLines, peekNewLines, commitCursorPos, repairCursorBeyondEof, truncateFullyConsumed, rotateConsumedLedger, type Meta, type OnCursorReset } from "./bus";
 import { classify, isTicketKey, type Route } from "./router";
-import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, rememberConsoleReply, makeChiefTap, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
+import { groupChat } from "./routes";
+import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
+import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ReplyChatDeps } from "./reply-chat";
+import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, type Profile, type Turn } from "./profiles";
 import { dispatchAutoAction, describeEnabledOps, KNOWN_OPS, CONFIRM_OPS, BREAK_GLASS_OPS, appendAuditLine, type RunScriptFn, type AuditFields } from "./auto-action";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { getUpdates, getMe, sendMessage, sendDocument, sendChatAction, answerCallbackQuery, getFile, downloadFile, redactChatId } from "./telegram-api";
 import { installTimestampedLogging } from "./log-timestamp";
+import { lockdownEnabled } from "./lockdown";
 import { cwdForChat, isAllowed, isGroupAllowed, isOperatorIdentity, loadAccess, operatorChatId, requireMentionForChat, vaultForChat, type Access } from "./gate";
-import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, REPO_ROOT, type BridgeSpawn, type BusPaths, type PermissionMode } from "./run";
+import { runSession, buildPrompt, isLegacyBridgeChat, BASH_BIN, REPO_ROOT, type BridgeSpawn, type BusPaths, type PermissionMode, type PromptContext } from "./run";
 import { classifyForSpawn, type TriageVerdict, type TriageModelOverride, type ModelOverride } from "./triage";
 import { transcribe } from "./transcribe";
 import { makeAfkSudoGate, makeAfkSudoCallback, makeAfkSudoPrompts, dispatchAfkCallbacks, operatorIdFromConfig, helperInstalled, spawnHelper } from "./afk-sudo-route";
@@ -26,9 +30,6 @@ import { checkStaleHeartbeats, censusSessionAlive, DEFAULT_STALE_MS, type Alerte
 // dispatch below is the ONLY wired entry point. It resolves via
 // the fresh-import loader (resolveTelegramProfileSettings), never spawn-glm's
 // static import of plugin-profiles.mjs.
-// ponytail: the skill-cost SCANNER stays a static import (it produces data,
-// it validates nothing, so it cannot fail a dispatch); route it through the
-// cachebust dir too if its entries shape ever changes in step with skill-listing.
 import { scanSkillCosts } from "../lanes/skill-cost.mjs";
 
 // Poller logs are captured into vault notes, so no raw chat id may reach one
@@ -447,11 +448,34 @@ export type OperatorFn = (fromId: number, chatId: number, senderChatId?: number)
 export type AutoFire = (msg: DeliveredMsg, route: Extract<Route, { kind: "auto" }>) => void;
 // afkSudo: the AFK sudo approve/deny route (afk-sudo-route.ts); true = consumed.
 // configRestore: the /config backups|restore route (config-restore-route.ts); true = consumed.
-export type AutoGate = { enabledOps: Set<string>; authorize: (from: number, chat_id: number) => boolean; fire: AutoFire; afkSudo?: (msg: DeliveredMsg) => boolean; configRestore?: (msg: DeliveredMsg) => boolean };
+export type AutoGate = { enabledOps: Set<string>; authorize: (from: number, chat_id: number) => boolean; fire: AutoFire; afkSudo?: (msg: DeliveredMsg) => boolean; configRestore?: (msg: DeliveredMsg) => boolean; peerReply?: (msg: DeliveredMsg) => Promise<boolean> };
 // Under lockdown the line is not consumed: it falls through to the lockdown policy, which drops it.
 // The MFA routes (afk sudo, config restore) run first; true = consumed.
 const mfaRouteConsumed = (root: string, auto: AutoGate | undefined, msg: DeliveredMsg): boolean =>
   !lockdownEnabled(root) && (auto?.afkSudo?.(msg) === true || auto?.configRestore?.(msg) === true);
+const takenBeforeRouting = async (root: string, auto: AutoGate | undefined, msg: DeliveredMsg, consoleRoute?: ConsoleRouteGate): Promise<boolean> => {
+  if (mfaRouteConsumed(root, auto, msg)) { await noteHeldChiefReply(root, msg, consoleRoute); return true; }
+  return (await auto?.peerReply?.(msg)) === true;
+};
+
+const HELD_REPLY_NOTE = "the operator replied to your message, but a code gate of the bridge (afk-sudo or /config restore) took the reply, so its text is not shown. If it held words for you, ask the operator to resend only those words, never a nonce or a code (those go only to the flow that asked for them), once no afk-sudo prompt is waiting, with a number in it prefixed by text:";
+async function noteHeldChiefReply(root: string, msg: DeliveredMsg, consoleRoute?: ConsoleRouteGate): Promise<void> {
+  if (msg.reply_to_message_id == null || !consoleRoute?.authorize(msg.from, msg.chat_id)) return;
+  try {
+    const name = await consoleReplyTarget(root, msg.chat_id, msg.reply_to_message_id);
+    if (name) await routeToConsole(root, { from: msg.from, chat_id: msg.chat_id, reply_to_message_id: msg.reply_to_message_id }, { kind: "console", name, text: HELD_REPLY_NOTE, thread: true }, (chat, text, n) => consoleRoute.reply(chat, text, n, msg.message_id));
+  } catch (e) { logRedacted(`[poller] held-reply note not delivered: ${e}`); }
+}
+
+const PEER_NOTIFY_LINE1_RE = /^peer [a-z0-9][a-z0-9-]{0,31} · /;
+export const PEER_MOVED_LINE = "peer messages now arrive in your chat with the peer bridge bot: reply there; nothing was sent";
+export const makeLegacyPeerReply = (d: { root: string; operatorChat(): number | null; reply(chat: number, text: string): Promise<void> }) => async (msg: DeliveredMsg): Promise<boolean> => {
+  if (msg.reply_to_bot !== true || msg.caption === true || msg.text.trimStart().startsWith("/") || !PEER_NOTIFY_LINE1_RE.test(msg.reply_to_text ?? "")) return false;
+  const chat = d.operatorChat();
+  if (chat === null || msg.chat_id !== chat || msg.from !== chat || lockdownEnabled(d.root)) return false;
+  await d.reply(chat, PEER_MOVED_LINE);
+  return true;
+};
 
 // Single-threaded dispatch: the poller calls handleInbound serially, so the
 // "status === running" in-flight check needs no atomic CAS.
@@ -482,6 +506,13 @@ export type NotifyChatFn = (chatId: number, text: string) => Promise<void>;
 // and test stub is unaffected.
 export type InboundRunFn = (session: string, modelOverride?: ModelOverride, explicit?: boolean) => Promise<void>;
 
+export type ChatRoutes = { reply: (msg: DeliveredMsg) => Promise<boolean>; noModel?: (msg: DeliveredMsg) => Promise<boolean> };
+export async function routeInbound(msg: DeliveredMsg, chatRoutes: ChatRoutes, inbound: (msg: DeliveredMsg) => Promise<void>): Promise<void> {
+  if (await chatRoutes.reply(msg)) return;
+  if (await chatRoutes.noModel?.(msg)) return;
+  await inbound(msg);
+}
+
 // requireMention: does THIS chat's access.json group entry opt into
 // @mention-only mode (gate.ts GroupPolicy.requireMention)? Defaults to "no
 // group requires it" so every existing caller/test keeps today's behaviour;
@@ -503,11 +534,6 @@ export function mentionsBot(text: string, botUsername: string): boolean {
   const bare = new RegExp(`(?<![A-Za-z0-9_])@${escaped}(?![A-Za-z0-9_])`, "i");
   const cmd = new RegExp(`(?<![A-Za-z0-9_])/[A-Za-z0-9_]+@${escaped}(?![A-Za-z0-9_])`, "i");
   return bare.test(text) || cmd.test(text);
-}
-
-function lockdownEnabled(root: string): boolean {
-  try { lstatSync(join(root, "lockdown")); return true; }
-  catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return false; throw e; }
 }
 
 // The journal record as handleInbound takes it; main() delivers every record through this.
@@ -626,7 +652,7 @@ export async function handleInbound(root: string, msg: DeliveredMsg, run: Inboun
   // `model:`-prefixed message from a member is answered, just not re-modelled).
   // An afk-sudo approve/deny line is consumed before anything else can queue it,
   // so its TOTP code never reaches an inbox or a run.
-  if (mfaRouteConsumed(root, auto, msg)) return;
+  if (await takenBeforeRouting(root, auto, msg, consoleRoute)) return;
   const fromOperator = isOperator(msg.from, msg.chat_id, msg.sender_chat);
   const NO_TAG = { model: null as ModelOverride | null, rest: msg.text, unknown: false };
   const tag = fromOperator ? parseModelTag(msg.text) : NO_TAG;
@@ -949,7 +975,7 @@ export async function handleAutoCommand(root: string, msg: DeliveredMsg, route: 
       await reply(refused.message);
       return;
     }
-    await reply("♻️ bouncing the poller — back in a moment");
+    await reply("♻️ restarting the Telegram bridge");
     await deps.audit({ chat_id: msg.chat_id, user: msg.from, forwarded: false, op: route.op, arg: route.arg, time: route.time, rc: 0, result: auditResult(route.op, 0) });
     const out = await deps.restart(route.arg);
     // Only reached when the fire FAILED (a successful rung 1 never returns).
@@ -1055,7 +1081,7 @@ export async function runAndSettle(root: string, session: string, run: Runner, n
   return res;
 }
 
-export type SendFn = (chat_id: number, text: string, replyToMessageId?: number, markup?: object) => Promise<void | number>;
+export type SendFn = (chat_id: number, text: string, replyToMessageId?: number, markup?: object, format?: boolean) => Promise<void | number>;
 
 // Send-then-commit: send each complete outbox line, advance the byte-cursor only
 // AFTER the send resolves (at-least-once on crash). Per-chat throttle is the caller's job.
@@ -1064,7 +1090,8 @@ export type SendFn = (chat_id: number, text: string, replyToMessageId?: number, 
 // that cannot be delivered (no sender, missing/oversize file, Bot API refusal) is told to
 // the chat as a text notice (never a silent drop), and the cursor still advances.
 // `expectSha256`: the digest send-file recorded; the sender refuses the file unless the bytes it holds match.
-export type SendDocFn = (chat_id: number, path: string, caption?: string, expectSha256?: string) => Promise<boolean>;
+export type SendDocFn = (chat_id: number, path: string, caption?: string, expectSha256?: string, signCopy?: boolean) => Promise<boolean>;
+export const SIGN_COPY_KIND = "spec-cc";
 export const MAX_DOC_BYTES = 50 * 1024 * 1024;
 
 // Operator decision 700: a spec or plan page reaches the operator only through the chief's
@@ -1072,15 +1099,95 @@ export const MAX_DOC_BYTES = 50 * 1024 * 1024;
 // of the file it copied. A tagged line goes only if the bytes the document sender holds have that sha256
 // (makeSendDoc compares them before the upload). An untagged line goes unless the file is a page type;
 // the bridge sends a report as .txt, .pdf, .png, .csv, .json or plain text.
-// ponytail: a session that writes both fields and the right sha256 by hand still passes (the bridge can
-// append to its own outbox); the upgrade path is a hook denying the bridge outbox writes of those fields.
 export const SEND_FILE_VIA = "send-file";
 const PAGE_TYPE = /\.(html?|md|markdown)$/i;
 const untaggedPageRefusal = (path: string): string | null => PAGE_TYPE.test(path)
   ? `⚠️ ${basename(path)} was not sent: a spec or plan page reaches the operator only through the chief's send-file, which checks its critics first. A bridge report goes as .txt, .pdf, .png, .csv or .json, or as plain text.`
   : null;
 
-export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDocFn): Promise<void> {
+type OwedOut = { console: string; request_id: string; text: string; request_hash: string; reply_to_message_id?: number; markup?: object; format?: boolean; fallback_chat?: unknown; fallback_group?: unknown };
+const OWED_DM_FALLBACK_AFTER = 3;
+async function sendOwedPart(root: string, chat: number, out: OwedOut, retryPath: string,
+  receipt: (id: string, hash: string) => Promise<number | null>, receivedThisPass: Set<string>, send: SendFn): Promise<boolean> {
+  try {
+    let received = await receipt(out.request_id, out.request_hash);
+    if (received === null) {
+      const part = Number(out.request_id.split('-')[1]);
+      const prior = out.request_id.replace(/-[0-9]+$/, `-${part - 1}`);
+      if (part > 0 && !receivedThisPass.has(prior) && await receipt(prior, out.request_hash) === null) return false;
+      const retry = JSON.parse(await readFile(retryPath, "utf8").catch((e: NodeJS.ErrnoException) => { if (e.code === "ENOENT") return "{}"; throw e; }));
+      if (!retry || typeof retry !== 'object' || Array.isArray(retry) ||
+          !Number.isInteger(retry.attempts ?? 0) || (retry.attempts ?? 0) < 0 || (retry.attempts ?? 0) > 7 ||
+          !Number.isFinite(retry.next ?? 0) || (retry.next ?? 0) < 0) throw new Error('invalid retry state: ' + retryPath);
+      if (Date.now() >= (retry.next ?? 0)) {
+        const attempts = Math.min(7, (retry.attempts ?? 0) + 1);
+        await atomicWrite(retryPath, JSON.stringify({ attempts, next: Date.now() + Math.min(1800000, 30000 * 2 ** (attempts - 1)) }));
+        try {
+          const id = await send(chat, out.text, out.reply_to_message_id, out.markup, out.format === true);
+          if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
+            await rememberSent(root, chat, id, { console: out.console, kind: "chief-reply", text: out.text, requestId: out.request_id, requestHash: out.request_hash });
+            received = id;
+          }
+        } catch (e) { logRedacted("[poller] owed send pending " + out.request_id + ": " + e); }
+        const dm = out.fallback_chat;
+        if (received === null && attempts >= OWED_DM_FALLBACK_AFTER && typeof dm === "number" && Number.isSafeInteger(dm) && dm > 0 && chat < 0) {
+          const group = typeof out.fallback_group === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(out.fallback_group) ? out.fallback_group : "routed";
+          const text = `(the ${group} group did not take this) ${out.text}`;
+          try {
+            const id = await send(dm, text, undefined, undefined, out.format === true);
+            if (typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
+              await rememberSent(root, dm, id, { console: out.console, kind: "chief-ask", text });
+              await indexOwedReceipt(root, chat, id, out.console, out.request_id, out.request_hash);
+              received = id;
+            }
+          } catch (e) { logRedacted("[poller] owed fallback send pending " + out.request_id + ": " + e); }
+        }
+      }
+    }
+    if (received === null) return false;
+    receivedThisPass.add(out.request_id);
+    await unlink(retryPath).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
+    return true;
+  } catch (e) {
+    logRedacted('[poller] owed request needs reconciliation ' + out.request_id + ': ' + e);
+    return false;
+  }
+}
+
+const groupNameOf = (out: { fallback_group?: unknown }): string =>
+  typeof out.fallback_group === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(out.fallback_group) ? out.fallback_group : "routed";
+
+async function queueGroupFallback(root: string, out: { text?: string; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown }, messageId: unknown): Promise<void> {
+  const dm = out.fallback_chat;
+  if (typeof messageId === "number" || typeof dm !== "number" || !Number.isSafeInteger(dm) || dm <= 0) return;
+  const text = `(the ${groupNameOf(out)} group did not take this) ${out.text ?? ""}`;
+  await replyViaOutbox(root, dm, text, typeof out.fallback_console === "string" ? out.fallback_console : undefined, undefined, undefined, undefined, undefined, true);
+}
+
+const GROUP_SEND_TRIES = 3;
+type GroupOut = { text?: string; kind?: unknown; console?: string; reply_to_message_id?: number; markup?: object; format?: boolean; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown };
+async function sendRerouted(root: string, chat: number, out: GroupOut, send: SendFn, sleep: (ms: number) => Promise<void>): Promise<void | number> {
+  const dm = out.fallback_chat;
+  if (typeof dm !== "number" || !Number.isSafeInteger(dm) || dm <= 0) return send(chat, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true);
+  let cause = "";
+  for (let attempt = 1; attempt <= GROUP_SEND_TRIES; attempt++) {
+    try {
+      const id = await send(chat, out.text ?? "", out.reply_to_message_id, out.markup, out.format === true);
+      if (typeof id === "number") return id;
+      cause ||= "send returned no message id (delivery unconfirmed)";
+    } catch (e) { cause = e instanceof Error ? e.message : String(e); }
+    if (attempt < GROUP_SEND_TRIES) await sleep(1000 * 2 ** (attempt - 1));
+  }
+  const group = groupNameOf(out);
+  const why = cause.replace(/\s+/g, " ").slice(0, 200);
+  logRedacted(`[poller] group:${group} send failed after ${GROUP_SEND_TRIES} tries: ${why} (chat=${redactChatId(chat)})`);
+  const kind = typeof out.kind === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(out.kind) ? out.kind : "unclassified";
+  await appendFile(join(root, "route.log"), `${new Date().toISOString()} ${kind} undelivered group:${group} ${GROUP_SEND_TRIES} ${redactGroupIds(why)}\n`)
+    .catch((e) => logRedacted("[poller] route log not written: " + e));
+  return undefined;
+}
+
+export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDocFn, sleep: (ms: number) => Promise<void> = (ms) => Bun.sleep(ms)): Promise<void> {
   let names: string[] = [];
   try { names = await readdir(join(root, "sessions")); } catch { return; }
   for (const s of names) {
@@ -1091,34 +1198,77 @@ export async function flushOutboxes(root: string, send: SendFn, sendDoc?: SendDo
       const curFile = file + ".cursor";
       let start = 0; try { start = Number(await readFile(curFile, "utf8")) || 0; } catch {}
       let buf = ""; try { buf = await readFile(file, "utf8"); } catch { continue; }
-      if (start >= Buffer.byteLength(buf, "utf8")) { await truncateFullyConsumed(file, curFile); continue; }   // fully sent → reclaim
+      const listed = await readdir(sessionDir(root, s)).catch((e: unknown) => { logRedacted("[poller] outbox markers unreadable, reclaim skipped for " + s + ": " + e); return null; });
+      for (const n of listed ?? []) {
+        const marker = /^outbox\.jsonl\.sent-(\d+)$/.exec(n);
+        if (marker && Number(marker[1]) < start) await unlink(join(sessionDir(root, s), n)).catch((e: NodeJS.ErrnoException) => { if (e.code !== "ENOENT") throw e; });
+      }
+      if (start >= Buffer.byteLength(buf, "utf8")) { if (listed) await withOwedOutboxLock(root, () => truncateFullyConsumed(file, curFile)); continue; }   // fully sent → reclaim
       const slice = Buffer.from(buf, "utf8").subarray(start).toString("utf8");
       const lastNl = slice.lastIndexOf("\n");
       if (lastNl < 0) continue;
       const complete = slice.slice(0, lastNl);
       let pos = start;
+      let blocked = false;
+      let snapshot: Promise<Map<string, OwedReceipt>> | undefined;
+      const receipt = (id: string, hash: string) => owedSendReceipt(root, meta.chat_id, id, hash,
+        () => (snapshot ??= owedReceiptSnapshot(root, meta.chat_id)));
+      const receivedThisPass = new Set<string>();
       for (const ln of complete.split("\n")) {
         const bytes = Buffer.byteLength(ln + "\n", "utf8");
+        const rowStart = pos;
         if (ln.trim()) {
-          let out: { text?: string; console?: string; reply_to_message_id?: number; markup?: object; document_path?: string; caption?: string; via?: unknown; sha256?: unknown } | null = null;
+          let out: { text?: string; kind?: unknown; console?: string; request_id?: string; request_hash?: string; reply_to_message_id?: number; markup?: object; format?: boolean; document_path?: string; caption?: string; via?: unknown; sha256?: unknown; fallback_chat?: unknown; fallback_group?: unknown; fallback_console?: unknown } | null = null;
           try { out = JSON.parse(ln); } catch {}
+          if (out && (out.request_id !== undefined || out.request_hash !== undefined)) {
+            if (!(typeof out.console === "string" && consoleInboxPath(root, out.console) && typeof out.request_id === "string" && /^[a-f0-9]{64}-[0-9]+$/.test(out.request_id)
+                && typeof out.request_hash === "string" && /^[a-f0-9]{64}$/.test(out.request_hash) && typeof out.text === "string")) {
+              blocked = true;
+              logRedacted("[poller] owed row needs reconciliation at byte " + pos + " of " + file);
+              pos += bytes;
+              continue;
+            }
+            const retryPath = file + ".retry-" + out.request_id;
+            if (!await sendOwedPart(root, meta.chat_id, out as OwedOut, retryPath, receipt, receivedThisPass, send)) blocked = true;
+            pos += bytes;
+            if (!blocked) await atomicWrite(curFile, String(pos));
+            continue;
+          }
+          // Sparse completion markers let ordinary rows pass an owed failure
+          // without resending them on every pass through the retained prefix.
+          const sentPath = file + '.sent-' + pos;
+          const sentHash = createHash('sha256').update(ln).digest('hex');
+          const alreadySent = await readFile(sentPath, 'utf8').catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return ''; throw e; });
+          if (alreadySent && alreadySent !== sentHash) {
+            blocked = true;
+            logRedacted('[poller] outbox completion needs reconciliation ' + sentPath);
+            pos += bytes;
+            continue;
+          }
+          if (!alreadySent) {
           if (out && typeof out.document_path === "string") {
             if (typeof out.text === "string" && out.text) await send(meta.chat_id, out.text, out.reply_to_message_id, out.markup);
             const tagged = out.via === SEND_FILE_VIA && typeof out.sha256 === "string";
             const refusal = tagged ? null : untaggedPageRefusal(out.document_path);
             if (refusal) await send(meta.chat_id, refusal);
             else {
-              // A group chat never receives a file, whatever the session is called (a ticket session can run in a group).
-              const ok = !s.startsWith("group_") && meta.chat_id > 0 && sendDoc ? await sendDoc(meta.chat_id, out.document_path, typeof out.caption === "string" ? out.caption : undefined, tagged ? out.sha256 : undefined) : false;
+              const signCopy = tagged && out.kind === SIGN_COPY_KIND && meta.chat_id < 0 && s === `group_${meta.chat_id}`;
+              const ok = (signCopy || (!s.startsWith("group_") && meta.chat_id > 0)) && sendDoc ? await sendDoc(meta.chat_id, out.document_path, typeof out.caption === "string" ? out.caption : undefined, tagged ? out.sha256 : undefined, signCopy) : false;
               if (!ok) await send(meta.chat_id, `⚠️ couldn't send the file ${basename(out.document_path)} — it may be outside the send folder, missing, over 50 MB, changed since send-file queued it, sent from a group, or refused by Telegram.`);
             }
           } else if (out) {
-            const messageId = await send(meta.chat_id, out.text ?? "", out.reply_to_message_id, out.markup); // send BEFORE committing
-            if (out.console && typeof messageId === "number") await rememberConsoleReply(root, meta.chat_id, messageId, out.console);
+            const messageId = await sendRerouted(root, meta.chat_id, out, send, sleep);
+            if (typeof messageId === "number") await rememberSent(root, meta.chat_id, messageId, { console: out.console, kind: typeof out.kind === "string" ? out.kind : undefined, text: out.text ?? "" });
+            await queueGroupFallback(root, out, messageId);
+          }
+          if (blocked) await atomicWrite(sentPath, sentHash);
           }
         }
         pos += bytes;
-        await atomicWrite(curFile, String(pos));                    // commit after this line
+        if (!blocked) {
+          await atomicWrite(curFile, String(pos));       // commit only the settled prefix
+          if (ln.trim()) await unlink(file + '.sent-' + rowStart).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'ENOENT') throw e; });
+        }
       }
     } catch (e) { logRedacted("[poller] flush failed for " + s + ": " + e); continue; }
   }
@@ -1544,7 +1694,65 @@ async function resolveTelegramProfileSettings(cwd: string, lanesDir: string): Pr
   return settings === null ? undefined : JSON.stringify(settings);
 }
 
-export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: string, cwd: string, permissionMode?: PermissionMode, lane?: undefined, modelOverride?: string, settings?: string, observe?: undefined, extraEnv?: Record<string, string>, mcpConfig?: string, bridgeSpawn?: BridgeSpawn) => Promise<RunResult> = runSession, deadlineMs: number = RUN_DEADLINE_MS, notify?: NotifyFn, maxRetries: number = MAX_RETRIES, vaultFor?: VaultForFn, isHeld: (s: string) => boolean = () => false, cwdFor?: CwdForFn, lanesDir: string = join(REPO_ROOT, "scripts", "lanes"), access?: Access | null, legacyFor: (chat: number | null) => boolean = isLegacyBridgeChat): RunFn {
+export type ProfileRunDeps = { profileOf?: (chat: number | null) => Profile | null; preflight?: () => Promise<string> };
+type ProfileRun = { profile: Profile | null; skip: boolean; ctx?: PromptContext; outboxBefore: number; startedAt: number; inTurns: Turn[]; operatorWords: string[] };
+
+async function prepareProfileRun(root: string, sd: string, session: string, chat: number | null, deps: ProfileRunDeps): Promise<ProfileRun> {
+  const found = deps.profileOf?.(chat) ?? null;
+  const outboxBefore = await stat(join(sd, "outbox.jsonl")).then((s) => s.size, () => 0);
+  const base = { outboxBefore, startedAt: Date.now(), inTurns: [], operatorWords: [] };
+  if (!found) return { ...base, profile: null, skip: false };
+  if (found.handler !== "run") return { ...base, profile: null, skip: true };
+  await archiveOldContext(root, sd, session);
+  const lines = (await readFile(join(sd, "inbox.pending.jsonl"), "utf8").catch(() => "")).split("\n").flatMap((l) => {
+    try { const o = JSON.parse(l); return typeof o.text === "string" ? [o as { text: string; operator?: boolean }] : []; } catch { return []; }
+  });
+  const block = await contextBlock(sd, found);
+  return {
+    ...base, profile: found, skip: false,
+    ctx: { profile: found.name, rules: found.rules, ...block, ...(found.forward ? { forward: forwardPath(sd) } : {}) },
+    inTurns: lines.map((l) => ({ who: "in" as const, text: l.text })),
+    operatorWords: lines.filter((l) => l.operator === true).map((l) => l.text),
+  };
+}
+
+const BANK_HELD = new Set(["SKIPPED-BANK", "SKIPPED-FLEET"]);
+async function profileRunGate(pr: ProfileRun, deps: ProfileRunDeps): Promise<RunResult | null> {
+  if (pr.skip) return { code: 0, capped: false, pid: 0, tail: "this chat's profile runs no model" };
+  const verdict = deps.preflight ? await deps.preflight() : "PROCEED";
+  return BANK_HELD.has(verdict) ? { code: 1, capped: true, pid: 0, tail: `usage preflight: ${verdict}; the run waits` } : null;
+}
+
+async function runReplies(root: string, sd: string, chat: number | null, pr: ProfileRun): Promise<Turn[]> {
+  const file = join(sd, "outbox.jsonl");
+  const size = await stat(file).then((s) => s.size, () => 0);
+  const texts = size >= pr.outboxBefore
+    ? (await readFile(file).catch(() => Buffer.alloc(0))).subarray(pr.outboxBefore).toString("utf8").split("\n").flatMap((l) => { try { const o = JSON.parse(l); return typeof o.text === "string" && o.text ? [o.text as string] : []; } catch { return []; } })
+    : chat === null ? [] : (await sentSince(root, chat, pr.startedAt)).map((r) => r.text);
+  return texts.map((text) => ({ who: "out" as const, text }));
+}
+
+async function finishProfileRun(root: string, sd: string, chat: number | null, pr: ProfileRun, ok: boolean): Promise<void> {
+  if (!pr.profile) return;
+  const forwards = pr.profile.forward ? await takeForwards(sd) : [];
+  if (!ok) return;
+  await recordTurns(sd, [...pr.inTurns, ...await runReplies(root, sd, chat, pr)], pr.profile.turns);
+  await capNote(sd);
+  const op = operatorChatId(await loadAccess().catch(() => null));
+  if (!forwards.length || chat === null || op === null || !pr.operatorWords.length) return;
+  const why = forwards.map((f) => f.why).filter(Boolean).join("; ");
+  await toDefaultChief(root, readRoutes().defaultChief, { from: op, chat_id: chat }, `[front-desk, not operator] ${pr.operatorWords.join("\n")}${why ? `\n(front desk: ${why})` : ""}`, (c, t, n) => replyViaOutbox(root, c, t, n));
+}
+
+export const usagePreflight = async (): Promise<string> => {
+  const p = Bun.spawn([BASH_BIN, join(REPO_ROOT, "scripts", "lib", "usage-preflight.sh")], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  const timer = setTimeout(() => p.kill(), 60_000);
+  const out = await new Response(p.stdout).text().finally(() => clearTimeout(timer));
+  await p.exited;
+  return out.trim().split("\n").at(-1)?.trim() || "PROCEED";
+};
+
+export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: string, cwd: string, permissionMode?: PermissionMode, lane?: undefined, modelOverride?: string, settings?: string, observe?: undefined, extraEnv?: Record<string, string>, mcpConfig?: string, bridgeSpawn?: BridgeSpawn) => Promise<RunResult> = runSession, deadlineMs: number = RUN_DEADLINE_MS, notify?: NotifyFn, maxRetries: number = MAX_RETRIES, vaultFor?: VaultForFn, isHeld: (s: string) => boolean = () => false, cwdFor?: CwdForFn, lanesDir: string = join(REPO_ROOT, "scripts", "lanes"), access?: Access | null, legacyFor: (chat: number | null) => boolean = isLegacyBridgeChat, profileRun: ProfileRunDeps = {}): RunFn {
   const retryAt = () => new Date(Date.now() + RETRY_MS).toISOString();
   const noticed = new Set<string>();
   const safeNotify = async (session: string, retryAtIso: string, kind: NotifyKind) => {
@@ -1664,6 +1872,7 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
     const settings = await resolveTelegramProfileSettings(sessionCwd, lanesDir);
     const mcpConfig = await resolveTelegramMcpConfig(repoCwd, lanesDir);
     const chat = parked?.chat_id ?? null;
+    const pr = await prepareProfileRun(root, sd, session, chat, profileRun);
     // A legacy chat (telegram.bridgeLegacyChats) spawns as it did before the envelope.
     const legacy = legacyFor(chat);
     const spawnMode = legacy && permissionMode === "dontAsk" ? "bypassPermissions" : permissionMode;
@@ -1676,15 +1885,18 @@ export function makeRunFn(root: string, repoCwd: string, runImpl: (prompt: strin
       // Not a content-filter block and no agent ran: code 0 settles the session
       // back to idle with its pending lines uncommitted.
       if (lockdownEnabled(root)) { lockedAtSpawn = true; return Promise.resolve({ code: 0, capped: false, pid: 0, tail: "locked, reset at the station" }); }
+      const held = await profileRunGate(pr, profileRun);
+      if (held) return held;
       // The grant reads the pending snapshot the run reads: the meta is `running` by now, so handleStop no longer re-peeks it.
       const releaseWrite = chat !== null && chat === operatorChatId(access) && await pendingAllOperator(sd);
-      const bridgeSpawn: BridgeSpawn = { session, chat, routed: !!routedCwd, releaseWrite, legacy };
-      return withDeadline(runImpl(buildPrompt(session, paths, filingVault, !!routedCwd, parked?.chat_id), sessionCwd, spawnMode, undefined, modelOverride, settings, undefined, { ...(extraEnv ?? {}), HIMMEL_BRIDGE_CHAT: String(chat ?? ""), ...(legacy ? { HIMMEL_BRIDGE_LEGACY: "1" } : {}) }, mcpConfig, bridgeSpawn), deadlineMs);
+      const bridgeSpawn: BridgeSpawn = { session, chat, routed: !!routedCwd, releaseWrite, legacy, profile: pr.profile ?? undefined };
+      return withDeadline(runImpl(buildPrompt(session, paths, filingVault, !!routedCwd, parked?.chat_id, pr.ctx), sessionCwd, spawnMode, undefined, modelOverride, settings, undefined, { ...(extraEnv ?? {}), HIMMEL_BRIDGE_CHAT: String(chat ?? ""), ...(legacy ? { HIMMEL_BRIDGE_LEGACY: "1" } : {}) }, mcpConfig, bridgeSpawn), deadlineMs);
     }, undefined, retryAt);
     // run.log: persist the run's output tail. Before this, a dead
     // run's stdout/stderr vanished and failures were undebuggable
     const logHead = `[${new Date().toISOString()}] session=${session} code=${res.code} capped=${res.capped} blocked=${res.blocked ?? false} pid=${res.pid}\n`;
     await atomicWrite(join(sd, "run.log"), logHead + (res.tail ?? "(no output captured — run hung or was killed at the deadline)") + "\n");
+    await finishProfileRun(root, sd, chat, pr, res.code === 0 && !res.capped && !stoppedAtSpawn && !lockedAtSpawn);
     if (stoppedAtSpawn) { await settleStopped(); return; }
     if (lockedAtSpawn) {
       noticed.delete(session);
@@ -2241,8 +2453,35 @@ async function sessionsList(root: string): Promise<string[]> {
   try { return await readdir(join(root, "sessions")); } catch { return []; }
 }
 
-export async function replyViaOutbox(root: string, chat_id: number, text: string, consoleName?: string, replyToMessageId?: number, markup?: object): Promise<void> {
-  await appendOutboxLine(root, chat_id, { text, ...(consoleName ? { console: consoleName } : {}), ...(Number.isSafeInteger(replyToMessageId) && replyToMessageId! > 0 ? { reply_to_message_id: replyToMessageId } : {}), ...(markup ? { markup } : {}) });
+export type NoticeFallback = { chat: number; group: string; console?: string };
+export async function replyViaOutbox(root: string, chat_id: number, text: string, consoleName?: string, replyToMessageId?: number, markup?: object, requestId?: string, requestHash?: string, format?: boolean, fallback?: NoticeFallback, kind?: string): Promise<void> {
+  await appendOutboxLine(root, chat_id, { text, ...(kind ? { kind } : {}), ...(format ? { format: true } : {}),...(consoleName ? { console: consoleName } : {}), ...(requestId ? { request_id: requestId, request_hash: requestHash } : {}), ...(Number.isSafeInteger(replyToMessageId) && replyToMessageId! > 0 ? { reply_to_message_id: replyToMessageId } : {}), ...(markup ? { markup } : {}), ...(fallback ? { fallback_chat: fallback.chat, fallback_group: fallback.group, ...(fallback.console ? { fallback_console: fallback.console } : {}) } : {}) });
+}
+
+type NoticeDeps = Awaited<ReturnType<typeof noticeDeps>>;
+const noticeDeps = async () => ({ table: await loadClassTable(), access: await loadAccess(), routes: readRoutes() });
+const queueNotice = async (root: string, dm: number, to: ReturnType<typeof kindChat>, text: string, kind: string, deps: NoticeDeps): Promise<void> => {
+  await replyViaOutbox(root, to.chat, text, undefined, undefined, undefined, undefined, undefined, undefined, to.group ? { chat: dm, group: to.group } : undefined);
+  await copyToAlerts(root, kind, dm, text, deps);
+};
+
+export function makeHeartbeatAlert(root: string, dm: () => number | null, route: typeof kindChat): AlertFn {
+  return async (name, ageSec) => {
+    const chat = dm(), kindChat = route;
+    if (chat === null) { console.error(`[poller] console ${name}'s wait heartbeat is stale (${ageSec}s) but there is no operator chat to alert`); return; }
+    const text = `⚠️ chief "${name}"'s wait heartbeat has been stale for ${ageSec}s while its session is still running — the background waiter may have been silently killed. Check it.`;
+    const deps = await noticeDeps();
+    await queueNotice(root, chat, kindChat("chief-heartbeat-stale", chat, text, deps), text, "chief-heartbeat-stale", deps);
+  };
+}
+export function makeRepeatedFailureAlert(root: string, dm: () => number | null, route: typeof kindChat): RepeatedFailureAlert {
+  return async (session, error, count) => {
+    const chat = dm(), kindChat = route;
+    if (chat === null) { logRedacted(`[poller] ${session} failed ${count}x with the same error but there is no operator chat to alert`); return; }
+    const text = `⚠️ bridge: every dispatch for ${session} has failed ${count} times in a row with the same error, and it keeps retrying:\n${error}\nIf this names plugin-profiles or another module, restart-bridge.sh may clear it; check the poller log.`;
+    const deps = await noticeDeps();
+    await queueNotice(root, chat, kindChat("bridge-dispatch-failed", chat, text, deps), text, "bridge-dispatch-failed", deps);
+  };
 }
 
 export type MonitorSendFn = (text: string) => Promise<boolean>;
@@ -2308,7 +2547,11 @@ async function noteMonitorDown(root: string, dir: string, nowMs: number, chat: n
   if (last && nowMs - last < MONITOR_NOTICE_GAP_MS) return;
   monitorLastNoticeAt.set(root, nowMs);
   await atomicWrite(marker, `${Math.floor(nowMs / 1000)}\n`).catch(() => {});
-  try { await replyViaOutbox(root, chat, monitorChatDownText(reason, pending)); }
+  try {
+    const text = monitorChatDownText(reason, pending);
+    const deps = await noticeDeps();
+    await queueNotice(root, chat, kindChat("monitor-chat-down", chat, text, deps), text, "monitor-chat-down", deps);
+  }
   catch (e) { monitorLastNoticeAt.delete(root); await unlink(marker).catch(() => {}); throw e; }
 }
 
@@ -2357,7 +2600,8 @@ export function startMonitoringCheck(d: { check: () => ReturnType<typeof checkMo
 }
 
 export function startFlushTimers(d: { root: string; send: SendFn; sendDoc?: SendDocFn; flushMs: number; monitorMs: number; monitor: () => MonitorCfg | null; now?: () => number }): () => void {
-  const flushTimer = setInterval(guarded(() => flushOutboxes(d.root, d.send, d.sendDoc)), d.flushMs); // t13b-ok: the existing outbox flush timer, moved here so its wiring is testable
+  const outboxTick = guarded(() => flushOutboxes(d.root, d.send, d.sendDoc));
+  const flushTimer = setInterval(outboxTick, d.flushMs); // t13b-ok: the outbox flush timer in the existing poller process, no new service
   const monitorTimer = setInterval(guarded(async () => { const m = d.monitor(); if (m) await flushMonitor(d.root, m.send, (d.now ?? Date.now)(), m); }), d.monitorMs); // t13b-ok: the monitoring flush's own timer in the existing poller process, no new service
   for (const t of [flushTimer, monitorTimer]) if (typeof t.unref === "function") t.unref();
   return () => { clearInterval(flushTimer); clearInterval(monitorTimer); };
@@ -2365,17 +2609,18 @@ export function startFlushTimers(d: { root: string; send: SendFn; sendDoc?: Send
 
 // Queue a local file for the chat; flushOutboxes sends it via sendDocument. The line is tagged with
 // `via` and the file's sha256 so flushOutboxes can tell it from a page the bridge queued by hand.
-export async function sendFileViaOutbox(root: string, chat_id: number, document_path: string, caption?: string): Promise<void> {
+export async function sendFileViaOutbox(root: string, chat_id: number, document_path: string, caption?: string, kind?: string): Promise<void> {
   const sha256 = createHash("sha256").update(await readFile(document_path)).digest("hex");
-  await appendOutboxLine(root, chat_id, { document_path, via: SEND_FILE_VIA, sha256, ...(caption ? { caption } : {}) });
+  await appendOutboxLine(root, chat_id, { document_path, via: SEND_FILE_VIA, sha256, ...(kind ? { kind } : {}), ...(caption ? { caption } : {}) });
 }
 
 // The poller-side document sender. The poller reads files outside any tool-permission
 // hook, so it ships only what sits under <bridge root>/outgoing (where send-file copies
 // its files): the real path must be inside that directory's real path, the path itself
 // must not be a symlink, and the file must be regular and within the Bot API's 50 MB.
-export const makeSendDoc = (token: string, root: string, operatorChat: number | null, upload: typeof sendDocument = sendDocument, beforeOpen?: () => Promise<void>): SendDocFn => async (chat, path, caption, expectSha256) => {
-  if (!isAbsolute(path) || operatorChat === null || chat !== operatorChat) return false;   // a file goes to the operator's own chat only
+export const makeSendDoc = (token: string, root: string, operatorChat: number | null, upload: typeof sendDocument = sendDocument, beforeOpen?: () => Promise<void>, specCopyChat?: () => number | null): SendDocFn => async (chat, path, caption, expectSha256, signCopy) => {
+  const toSpecGroup = signCopy === true && expectSha256 !== undefined && chat < 0 && chat === (specCopyChat?.() ?? null);
+  if (!isAbsolute(path) || operatorChat === null || (chat !== operatorChat && !toSpecGroup)) return false;
   let bytes: Buffer;
   let name: string;
   try {
@@ -2487,15 +2732,13 @@ export async function main(): Promise<void> {
   // lines below, which is correct: nothing can be held before the coalescer is
   // constructed, and no run can have started either.
   let isHeldRef: (s: string) => boolean = () => false;
-  const runFn = makeRunFn(root, repoCwd, undefined, undefined, notify, undefined, vaultFor, (s) => isHeldRef(s), cwdFor, undefined, access);
+  const profiles = loadProfiles();
+  const profileOf = (chat: number | null) => profileFor(chat, access, readRoutes(), profiles);
+  const runFn = makeRunFn(root, repoCwd, undefined, undefined, notify, undefined, vaultFor, (s) => isHeldRef(s), cwdFor, undefined, access, undefined, { profileOf, preflight: usagePreflight });
   // a session failing the same way DISPATCH_FAIL_ALERT_AFTER times
   // in a row tells the operator's DM once (outbox-routed, like the heartbeat
   // alert below), instead of retrying silently forever.
-  const repeatedFailureAlert: RepeatedFailureAlert = async (session, error, count) => {
-    const chat = operatorChatId(access);
-    if (chat === null) { logRedacted(`[poller] ${session} failed ${count}x with the same error but there is no operator chat to alert`); return; }
-    await replyViaOutbox(root, chat, `⚠️ bridge: every dispatch for ${session} has failed ${count} times in a row with the same error, and it keeps retrying:\n${error.slice(0, 500)}\nIf this names plugin-profiles or another module, restart-bridge.sh may clear it; check the poller log.`);
-  };
+  const repeatedFailureAlert = makeRepeatedFailureAlert(root, () => operatorChatId(access), kindChat);
   const dispatch = makeDispatcher(runFn, undefined, repeatedFailureAlert);
   await reconcile(root, isAlive);
   // photo downloads land in a shared root-level attachments/ (named by update_id,
@@ -2540,9 +2783,9 @@ export async function main(): Promise<void> {
   const notifyDocFail: NotifyDocFailFn = async (chatId, name) => {
     await sendMessage(token, chatId, `⚠️ couldn't download "${name}" (it may exceed Telegram's ~20MB limit) — I forwarded your caption only.`);
   };
-  const send: SendFn = async (chat, text, replyTo, markup) => {
+  const send: SendFn = async (chat, text, replyTo, markup, format) => {
     let messageId: number | undefined;
-    await sendMessage(token, chat, text, undefined, undefined, id => { messageId = id; }, replyTo, markup);
+    await sendMessage(token, chat, text, undefined, undefined, id => { messageId = id; }, replyTo, markup, format);
     return messageId;
   };
   // inbound.jsonl's cursor is ROOT-scoped, not chat-scoped, so a
@@ -2617,13 +2860,32 @@ export async function main(): Promise<void> {
       return ok ? mid : null;
     },
     answer: (id, text) => answerCallbackQuery(token, id, text),
+    replyChat: (chat) => chat < 0 && replyGroupOf(chat, access, readRoutes()) !== null,
   }, afkPrompts);
   const configRestore = makeConfigRestoreGate({ access: () => access, enrolled: configRestoreEnrolled, run: spawnConfigRestore, reply: (chat: number, text: string) => replyViaOutbox(root, chat, text), log: logRedacted });
-  const autoGate: AutoGate = { enabledOps, authorize: (from, chat_id) => isAllowed(access, from) && allow(from, chat_id), fire: autoFire, afkSudo, configRestore };
+  const peerReply = makeLegacyPeerReply({ root, operatorChat: () => operatorChatId(access), reply: (chat, text) => replyViaOutbox(root, chat, text) });
+  const autoGate: AutoGate = { enabledOps, authorize: (from, chat_id) => isAllowed(access, from) && allow(from, chat_id), fire: autoFire, afkSudo, configRestore, peerReply };
   // Operator -> chief routing. Same authorize as /arm, global
   // allowFrom sender AND an allowed chat, so the gate is unchanged; the ack rides
   // the per-chat outbox like every other bridge reply.
   const consoleGate: ConsoleRouteGate = { authorize: autoGate.authorize, reply: (chat, text, name, replyTo) => replyViaOutbox(root, chat, text, name, replyTo) };
+  const replyDeps: ReplyChatDeps = { root, access: () => access, routes: readRoutes, gate: consoleGate, locked: () => lockdownEnabled(root), log: logRedacted };
+  const chatRoutes: ChatRoutes = {
+    reply: async (msg) => {
+      const group = msg.chat_id < 0 ? replyGroupOf(msg.chat_id, access, readRoutes()) : null;
+      if (!group) return false;
+      await dispatchReplyChat(replyDeps, msg, group);
+      return true;
+    },
+    noModel: async (msg) => {
+      const p = profileOf(msg.chat_id);
+      if (!p || p.handler === "run") return false;
+      if (p.handler === "chief-inbox") await dispatchChiefInbox(replyDeps, msg);
+      else if (p.handler === "clip") await dispatchClip(replyDeps, msg, vaultForChat(access, msg.chat_id), spawnClip);
+      else await refuseProfile(replyDeps, msg, p.name);
+      return true;
+    },
+  };
   // "Send to chief" / "Choose chief" buttons: same authorize as a typed /chief.
   const chiefTap = makeChiefTap({
     root,
@@ -2662,7 +2924,7 @@ export async function main(): Promise<void> {
   const FLUSH_MS = intervalEnvMs(process.env.TELEGRAM_FLUSH_MS, 1000);
   const MONITOR_FLUSH_MS = 3000;
   let monitorCfg: MonitorCfg | null = null;
-  startFlushTimers({ root, send, sendDoc: makeSendDoc(token, root, operatorChat), flushMs: FLUSH_MS, monitorMs: MONITOR_FLUSH_MS, monitor: () => monitorCfg });
+  startFlushTimers({ root, send, sendDoc: makeSendDoc(token, root, operatorChat, undefined, undefined, () => groupChat(readRoutes().chats["spec-copy"], access, "spec-copy").chat), flushMs: FLUSH_MS, monitorMs: MONITOR_FLUSH_MS, monitor: () => monitorCfg });
   startMonitoringCheck({ check: () => checkMonitoring(bridgeEnv), apply: (m) => { monitorCfg = { send: m.send, reason: m.reason, operatorChat }; } });
   // Stale chief-waiter heartbeat alert. chief-wait.sh
   // rewrites consoles/<name>.md.wait on every poll; a gap past
@@ -2674,10 +2936,7 @@ export async function main(): Promise<void> {
   const HEARTBEAT_STALE_MS = intervalEnvMs(process.env.TELEGRAM_HEARTBEAT_STALE_MS, DEFAULT_STALE_MS);
   const HEARTBEAT_CHECK_MS = intervalEnvMs(process.env.TELEGRAM_HEARTBEAT_CHECK_MS, 60_000);
   const heartbeatAlerted: AlertedState = new Map();
-  const heartbeatAlert: AlertFn = async (name, ageSec) => {
-    if (operatorChat === null) { console.error(`[poller] console ${name}'s wait heartbeat is stale (${ageSec}s) but there is no operator chat to alert`); return; }
-    await replyViaOutbox(root, operatorChat, `⚠️ chief "${name}"'s wait heartbeat has been stale for ${ageSec}s while its session is still running — the background waiter may have been silently killed. Check it.`);
-  };
+  const heartbeatAlert = makeHeartbeatAlert(root, () => operatorChat, kindChat);
   const heartbeatTimer = setInterval(guarded(() => checkStaleHeartbeats(root, Date.now(), HEARTBEAT_STALE_MS, heartbeatAlerted, censusSessionAlive, heartbeatAlert)), HEARTBEAT_CHECK_MS); // t13b-ok: unref'd periodic check in the existing poller process, no new service
   if (typeof heartbeatTimer.unref === "function") heartbeatTimer.unref();
   // The station config watcher: a deleted, truncated or key-losing config
@@ -2749,7 +3008,7 @@ export async function main(): Promise<void> {
     // the rest of the already-consumed batch with it.
     await ingestBatch(
       root,
-      (i) => handleInbound(root, inboundToDelivered(i), coalesce, autoGate, undefined, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate),
+      (i) => routeInbound(inboundToDelivered(i), chatRoutes, (m) => handleInbound(root, m, coalesce, autoGate, undefined, (from, chat_id, sender_chat) => isOperatorIdentity(access, from, chat_id, sender_chat), (chatId, text) => sendMessage(token, chatId, text).then(() => undefined), requireMentionFor, botUsername, consoleGate)),
       // sendMessage, NOT replyViaOutbox: the outbox is
       // written INTO the same session directory whose failure caused the drop,
       // so on an unwritable session it fails too, and the bridge would then eat

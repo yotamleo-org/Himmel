@@ -71,20 +71,26 @@ describe('repair fixtures', () => {
 const READ_ONLY = [
   'scripts/hooks/block-backend-tier.sh',
   'scripts/jira/src/commands/move.ts',
+  'scripts/jira/src/release/door.ts',
+  'scripts/jira/src/release/lines.ts',
   'scripts/jira/src/mcp.ts',
   // Joined so the CI plan audit's closure does not read this list as a suite that executes the file.
   'scripts/config-ui/' + 'roadmap.ts',
   'scripts/handover/chief-kit/board.mjs',
+  'scripts/handover/chief/' + 'chief.sh',
   'scripts/handover/chief-kit/chain-add.sh',
   'scripts/handover/chief-kit/chain-render.py',
   'scripts/handover/chief-kit/chain-state.mjs',
+  'scripts/handover/chief-kit/core-check-batch-cases/suite.sh',
   'scripts/handover/chief-kit/intake-backfill.sh',
   'scripts/handover/chief-kit/next-dispatchable.sh',
   'scripts/handover/chief-kit/priority-prune.sh',
+  'scripts/handover/chief-kit/readiness-tools.mjs',
   'scripts/handover/chief-kit/readiness.sh',
   'scripts/handover/chief-kit/stuck-scan.sh',
   'scripts/handover/chief-kit/tick.sh',
   'scripts/handover/chief-kit/tracker.py',
+  'scripts/handover/chief-kit/version-counts-check.sh',
   'scripts/handover/chief-kit/version-status-audit.sh',
   'scripts/handover/chief-kit/worker-jira-status.sh',
   'scripts/hooks/block-jira-compound-write.sh',
@@ -93,10 +99,17 @@ const READ_ONLY = [
   'scripts/jira/src/commands/link.ts',
   'scripts/jira/src/commands/mirror.ts',
   'scripts/jira/src/commands/roadmap.ts',
+  'scripts/jira/src/release/engine-core.ts',
   'scripts/jira/src/release/engine.ts',
+  'scripts/jira/src/release/go-answer.ts',
   'scripts/jira/src/release/leaks.ts',
+  'scripts/jira/src/release/operator-acts.ts',
   'scripts/jira/src/release/reducer.ts',
+  'scripts/jira/src/release/release-state.ts',
   'scripts/jira/src/release/repair-run.ts',
+  'scripts/jira/src/release/request-queue.ts',
+  'scripts/jira/src/release/rm-run.ts',
+  'scripts/jira/src/release/rule-apply.ts',
   'scripts/jira/src/release/types.ts',
   'scripts/jira/src/release/version-writes.ts',
   'scripts/lib/tracker.mjs',
@@ -146,6 +159,12 @@ describe('writer table', () => {
 
   it('a new writing file fails the enumeration', () => {
     expect(unlisted([...writingFiles(), 'scripts/jira/src/commands/new-writer.ts'])).toEqual(['scripts/jira/src/commands/new-writer.ts']);
+  });
+
+  it('create-rules is a journal writer in create.ts with machine false, so a lost record is held for the chief (I9)', () => {
+    expect(WRITER_TABLE.filter((w) => w.mechanism === 'create-rules')).toEqual([
+      { site: 'scripts/jira/src/commands/create.ts', mechanism: 'create-rules', machine: false },
+    ]);
   });
 
   it('the machine rows are exactly the ten machine mechanisms; hand rows are not machine', () => {

@@ -141,16 +141,6 @@
 #    stale by definition", so it could NEVER be reclaimed - a permanent wedge
 #    for this session name. A failed stamp write removes the lock and exits 8
 #    rather than holding an unstampable one.
-# ponytail: HIMMEL-2558 - the steal restore below can lose a race, upgrade path is a lock
-# primitive that carries its identity inside the lock.
-#  - Known gap (needs a redesign of the lock primitive): the best-effort restore in
-#    steal_stale_lock (`mv "$victim" "$LOCK"` when the stolen stamp does not
-#    match) can itself lose a race, orphaning the real holder's lock so that
-#    its later release deletes a DIFFERENT arm's lock. The lock's identity
-#    lives in its PATH, not in its own contents, so a restore that loses the
-#    mv race cannot tell "put back the lock I displaced" apart from "a
-#    different arm's lock now occupies this path" - closing that gap needs
-#    identity carried inside the lock itself, a redesign of the primitive.
 #  - The lock root must not be a predictable, shared path under /tmp: another
 #    local user on the same host could pre-create it (as a directory they
 #    own, or a symlink) and every lock operation would then happen inside a
@@ -196,8 +186,7 @@
 #    failure into "no match" would let a broken scan silently read as
 #    "nothing running" and bypass dedup. An indeterminate answer must never
 #    be reported as a confirmed one; every one of its four call sites refuses
-#    with the distinct exit 9 on the latter rather than treating it as either
-#    a dedup hit or a green light to launch.
+#    with exit 9. The three pre-spawn sites write scan-indeterminate.
 #  - `pgrep -f` matches a FLATTENED command line, so an unrelated claude
 #    session whose PROMPT happened to contain "-n <our name> ", or whose OWN
 #    name merely had ours as a prefix, could satisfy the dedup pattern and
@@ -328,12 +317,21 @@ fi
 # script's own source location never moves with it.
 . "$(cd "$(dirname "$0")" && pwd)/../lib/chief-context.sh"
 CHIEF_CONTEXT="${CHIEF_CONTEXT:-}"
+if [ -n "${HIMMEL_CONSOLE_LEG:-}" ]; then
+    unset -v HIMMEL_API_LANE HIMMEL_API_ACCOUNT WORKER_SESSION_API_LANE WORKER_SESSION_API_ACCOUNT
+fi
 # shellcheck source=../lib/claude-version.sh
 . "$(cd "$(dirname "$0")" && pwd)/../lib/claude-version.sh"
 # shellcheck source=../lib/dedupe-path.sh
 . "$(cd "$(dirname "$0")" && pwd)/../lib/dedupe-path.sh"
 # shellcheck source=../lib/prim.sh
 . "$(cd "$(dirname "$0")" && pwd)/../lib/prim.sh" || { echo "headed-arm: cannot load scripts/lib/prim.sh" >&2; exit 2; }
+SUBAGENT_CAPS_ENV=()
+_caps_lib="$(cd "$(dirname "$0")" && pwd)/../lib/subagent-caps.sh"
+# shellcheck source=../lib/subagent-caps.sh
+if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
+    echo "WARN headed-arm: $_caps_lib did not load; this launch carries no subagent caps" >&2
+fi
 
 # The chief parent defaults to Opus (default parent tier);
 # Fable is the escalation target, reached only via an explicit [model].
@@ -598,9 +596,6 @@ ROLE_ENV_UNSET=""
 # neither, so that hook stays a silent no-op fleet-wide. The workdir is
 # dirname(SIGNAL) -- chief.sh's chain dir, 0700 and non-symlink. An array,
 # not a word-split string, so a path with a space survives.
-# ponytail: keyed on --role chief only. A chief armed without --role (a
-# hand-pasted headed-arm.sh line) gets no export and so no snapshot; G11
-# (compacted-check.sh) reports that as `no snapshot` rc 2, never a false pass.
 CHIEF_ENV=()
 if [ "$ROLE" = "chief" ]; then
     ROLE_ENV_UNSET="-u HIMMEL_CONSOLE_RELAY"
@@ -699,6 +694,12 @@ if [ "$HEADLESS" = "1" ]; then
     if [ "$ROLE" = "chief" ]; then
         LAUNCH_ARGV=("$LAUNCHER" "${_chief_profile_args[@]}" "${LAUNCH_ARGV[@]:1}")
     fi
+fi
+if [ -n "${SUBAGENT_CAPS_ENV[0]:-}" ] && subagent_caps_is_haiku "$MODEL"; then
+    case "${LAUNCHER##*/}" in
+        worker-claude-launcher.sh|worker-claude-launcher-consult.sh) ;;
+        *) LAUNCH_ARGV=("$LAUNCHER" --disallowedTools Agent "${LAUNCH_ARGV[@]:1}") ;;
+    esac
 fi
 
 # Headed-arm-worker.sh sets this required value. Validate the same
@@ -843,8 +844,8 @@ unset UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED
 # claim lock, and konsole itself.
 if [ "$DRY_RUN" -eq 1 ]; then
     printf 'headed-arm: would exec: %s\n' "$(printf '%q ' "${LAUNCH_ARGV[@]}")"
-    printf 'headed-arm: env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR%s CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE=%s ARMAUTOMERGE=1%s%s\n' \
-        "${ROLE_ENV_UNSET:+ $ROLE_ENV_UNSET}" "$INIT" "${CHIEF_ENV[0]:+ ${CHIEF_ENV[*]}}" "${LAUNCHER_ENV:+ $LAUNCHER_ENV}"
+    printf 'headed-arm: env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR%s CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE=%s ARMAUTOMERGE=1%s%s%s\n' \
+        "${ROLE_ENV_UNSET:+ $ROLE_ENV_UNSET}" "$INIT" "${CHIEF_ENV[0]:+ ${CHIEF_ENV[*]}}" "${LAUNCHER_ENV:+ $LAUNCHER_ENV}" "${SUBAGENT_CAPS_ENV[0]:+ ${SUBAGENT_CAPS_ENV[*]}}"
     for _l in ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"}; do
         printf 'launcher-env-line: %s\n' "$_l"
     done
@@ -859,10 +860,32 @@ if [ "$DRY_RUN" -eq 1 ]; then
     exit 0
 fi
 
-# Exit 0 means launched OR already running: the launcher's attempt record (headed-arm-worker.sh) cannot tell them
-# apart from the status, so the decision point writes its typed result to HEADED_ARM_OUTCOME_FILE when given.
-# Best-effort: a write that fails leaves the record indeterminate, never changes this exit.
-_ha_outcome() { [ -z "${HEADED_ARM_OUTCOME_FILE:-}" ] || printf '%s\n' "$1" > "$HEADED_ARM_OUTCOME_FILE" 2>/dev/null; return 0; }
+# Exit 0 writes launched or already-running. Exit 9 writes scan-indeterminate only for the three pre-spawn session scans.
+# The post-launch scan, headless service checks before launch and headless census after launch leave exit 9 wordless.
+# Writes to HEADED_ARM_OUTCOME_FILE are best-effort and never change the exit status.
+_ha_outcome() {
+    [ -z "${HEADED_ARM_OUTCOME_FILE:-}" ] || printf '%s\n' "$1" > "$HEADED_ARM_OUTCOME_FILE" 2>/dev/null
+    if [ "${FLEET_LAUNCH_MANAGED:-false}" = true ] && [ "$1" = launched ]; then
+        fleet_launch_outcome launched || echo 'headed-arm: managed receipt remains unknown' >&2
+        _HA_MANAGED_SETTLED=1
+    fi
+    return 0
+}
+# shellcheck source=scripts/lib/fleet-launch.sh
+. "$(dirname "$0")/../lib/fleet-launch.sh" || exit 10
+_HA_MANAGED_SETTLED=0
+# shellcheck disable=SC2329  # invoked by EXIT
+_ha_exit() {
+    if [ "${FLEET_LAUNCH_MANAGED:-false}" = true ] && [ "$_HA_MANAGED_SETTLED" != 1 ]; then
+        if fleet_launch_outcome refused 2>/dev/null; then
+            fleet_launch_release || echo 'headed-arm: owned reservation remains protected' >&2
+        else fleet_launch_finish || echo 'headed-arm: managed attempt remains protected' >&2
+        fi
+    fi
+    [ -z "${TICKET_LOCK:-}" ] || rm -rf "$TICKET_LOCK" 2>/dev/null
+}
+trap _ha_exit EXIT
+fleet_launch_prepare "$DOC" "$NAME" "${FLEET_LAUNCH_MANIFEST:-}" "${FLEET_LAUNCH_ATTEMPT:-}" || exit 10
 
 echo "$(date +%F_%T) armed: name=$NAME doc=$DOC signal=$SIGNAL deadline=$DEADLINE role=${ROLE:-unsplit}" >> "$LOG"
 # The header calls $DEADLINE a hard deadline, but a flat `sleep
@@ -961,11 +984,6 @@ NAME_ERE="$(ere_escape "$NAME")"
 # FIRST `-n` token decide: our launches put every option ahead of the prompt,
 # so a "-n <NAME>" later in another session's prompt, or a name that merely
 # has ours as a prefix, no longer confirms.
-# ponytail: still weaker than the NUL-separated /proc read - an argv element
-# that itself contains " -n <NAME> " and sits BEFORE the real -n option (an
-# --append-system-prompt value), or a claude with no -n at all whose prompt
-# carries it, can still confirm. Closing that needs kern.procargs2, which no
-# stock macOS CLI exposes.
 _flat_argv_has_n_name() { # _flat_argv_has_n_name <space-joined argv>
     local toks i=0
     # -d '' reads past newlines (a multiline argv element); rc 1 at EOF is expected.
@@ -1015,8 +1033,7 @@ session_confirmed() { # session_confirmed <pgrep-ere-pattern> - returns
     # Per pid, then that pid's own argv, decided by
     # _flat_argv_has_n_name rather than by pgrep's flattened match, which let
     # ANY claude whose prompt carried "-n <NAME>" suppress the arm - the
-    # same class. `ps -o args=` is still space-joined, so the residual
-    # gap its ponytail names is announced once - never silent.
+    # same class. `ps -o args=` is still space-joined.
     if [ ! -d "$PROC" ]; then
         if [ "$_LOSSY_WARNED" -eq 0 ]; then
             echo "WARN headed-arm: no $PROC on this platform - session confirmation reads each candidate's argv via ps, whitespace-joined, so an argv element containing spaces can still spoof it" >&2
@@ -1060,6 +1077,7 @@ if [ "$sc_rc" -eq 0 ]; then
 elif [ "$sc_rc" -eq 2 ]; then
     echo "headed-arm: pgrep scan failed checking for an existing session named $NAME - refusing to treat an indeterminate scan as 'nothing running'" >&2
     echo "$(date +%F_%T) INDETERMINATE: pgrep scan failed checking for $NAME - refusing rather than risk a duplicate" >> "$LOG"
+    _ha_outcome scan-indeterminate
     exit 9
 fi
 
@@ -1099,7 +1117,7 @@ fi
 # secret-named vars are never copied into the file.
 _hl_worker_var() {
     case "$1" in
-        HIMMEL_*|WORKER_SESSION_*|CHIEF_*|CONSOLE_*|HANDOVER_*|IMPL_*|*_OK|CR_*|ARM*|JIRA_PROJECT_KEY) return 0 ;;
+        FLEET_LAUNCH_*|HIMMEL_*|WORKER_SESSION_*|CHIEF_*|CONSOLE_*|HANDOVER_*|IMPL_*|*_OK|CR_*|ARM*|JIRA_PROJECT_KEY) return 0 ;;
     esac
     return 1
 }
@@ -1152,20 +1170,12 @@ headless_fail() { # headless_fail <rc> <message>
     rm -rf "$LOCK" 2>/dev/null
     exit "$1"
 }
-# ponytail: the daemon env is read once, just before the launch. A daemon
-# that exits and is respawned by some other shell in between would hand the
-# worker vars this scan never saw. The window is the few ms between this read
-# and the launch call.
-# ponytail: only worker-shaped names (the case list in _hl_worker_var) are
-# overridden. Anything else the daemon spawner had - PATH, CLAUDE_CODE_*,
-# the CLAUDE_PID / CLAUDE_CODE_SESSION_ID / CLAUDE_CODE_MESSAGING_SOCKET /
-# CLAUDE_CODE_MESSAGING_TOKEN / CLAUDE_JOB_DIR a headed launch clears with
-# env -u - still reaches the worker from the daemon.
 headless_launch() {
-    local name val tok pid pids pg_rc settings="$WORKER_SESSION_PROFILE_SETTINGS" new_settings pair
+    local name val tok pid pids pg_rc settings="$WORKER_SESSION_PROFILE_SETTINGS" new_settings pair _cap
     [ -f "$settings" ] || headless_fail 2 "headless: settings file $settings is missing - it must exist before the launch"
     for name in $(compgen -e); do
         _hl_worker_var "$name" || continue
+        case "$name" in FLEET_LAUNCH_*) _hl_set "$name" ""; continue ;; esac
         _hl_secret_var "$name" && continue
         [ "$name" = HIMMEL_HOOK_INTEGRITY_BYPASS_OK ] && continue
         _hl_set "$name" "${!name}"
@@ -1186,10 +1196,13 @@ headless_launch() {
     for tok in ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"}; do
         _hl_set "${tok%%=*}" "${tok#*=}"
     done
+    for _cap in ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"}; do
+        _hl_set "${_cap%%=*}" "${_cap#*=}"
+    done
     # Only a launcher the operator started with the bypass hands it on; a
     # daemon spawned from a bypass shell never does.
     val=""
-    [ "${HIMMEL_HOOK_INTEGRITY_BYPASS_OK:-}" = "1" ] && val=1
+    [ "${HIMMEL_HOOK_INTEGRITY_BYPASS_OK:-}" = "1" ] && [ -z "${HIMMEL_MAINTAINER_ACTION:-}" ] && val=1
     _hl_set HIMMEL_HOOK_INTEGRITY_BYPASS_OK "$val"
     pids="$("$PGREP" -u "$(id -u)" -f '[c]laude daemon run' 2>/dev/null)"  # t13b-ok: read-only pgrep lookup of the Claude Code service, starts nothing; scoped to the launching user, never host-wide
     pg_rc=$?
@@ -1220,9 +1233,10 @@ headless_launch() {
     chmod 600 "$settings" 2>/dev/null || true
 
     local lrc=0
+    fleet_launch_commit || headless_fail 10 'fleet-paused: final commitment refused'
     # shellcheck disable=SC2086  # deliberately word-split env tokens, the same shape as the konsole branches.
-    env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR $ROLE_ENV_UNSET \
-        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} \
+    env -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR $ROLE_ENV_UNSET \
+        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} \
         "${LAUNCH_ARGV[@]}" < /dev/null >> "$LOG" 2>&1 || lrc=$?
     [ "$lrc" -eq 0 ] || headless_fail 1 "headless: the background launch for $NAME exited $lrc - see $LOG for its output"
 
@@ -1524,6 +1538,7 @@ while :; do
     elif [ "$sc_rc" -eq 2 ]; then
         echo "headed-arm: pgrep scan failed checking for an existing session named $NAME - refusing to treat an indeterminate scan as 'nothing running'" >&2
         echo "$(date +%F_%T) INDETERMINATE: pgrep scan failed checking for $NAME - refusing rather than risk a duplicate" >> "$LOG"
+        _ha_outcome scan-indeterminate
         exit 9
     fi
     if claim_lock; then claimed=1; break; fi
@@ -1563,6 +1578,7 @@ elif [ "$sc_rc" -eq 2 ]; then
     echo "headed-arm: pgrep scan failed re-checking for $NAME right after claiming the lock - refusing to launch on an indeterminate scan" >&2
     echo "$(date +%F_%T) INDETERMINATE: pgrep scan failed re-checking for $NAME after claiming the lock - releasing rather than launch blind" >> "$LOG"
     rm -rf "$LOCK" 2>/dev/null
+    _ha_outcome scan-indeterminate
     exit 9
 fi
 
@@ -1571,7 +1587,6 @@ fi
 # <KEY>-N<digits>[letter]-...: refuse while another live claude session carries the same <KEY>-N prefix with different
 # digits (workers b/c of one N are one lineage and still launch). HEADED_ARM_ALLOW_TICKET_DUP=1 in the launching shell
 # allows a deliberate second worker. Fails OPEN when the scan itself fails (a workflow guard, not a security fence).
-# ponytail: a headless (--bg) arm is not scanned, only headed sessions are, until the agents census is keyed by ticket.
 #
 # The scan below is a check-then-launch, so it runs under an atomic ticket-scoped claim
 # ($LOCKDIR/ticket-<KEY>.lock: the name claim's mkdir, stamp and stale rule). The claim is held from before the scan
@@ -1582,7 +1597,6 @@ fi
 # (workers b/c of one N) is waited out for the session-visibility budget plus a margin for the launch itself, then
 # the arm gives up as exit 6 like an exhausted name claim. A different ticket key is a different claim. An EXIT trap
 # releases it on every exit path before the poll ends.
-# ponytail: a claim left by a kill -9 blocks that ticket until STALE_LOCK_SECS, the same ceiling as the name claim.
 TICKET_LOCK=""
 # the holder keeps the claim through its launch (settle plus the visibility poll), so wait that budget plus 2s
 TICKET_WAIT_ITERS=$((SESSION_VISIBLE_RETRY_ITERS + 40))
@@ -1594,7 +1608,7 @@ if [ "$ALLOW_TICKET_DUP" != 1 ] && [ "$HEADLESS" != 1 ] && [[ "$NAME" =~ ^([A-Z]
     while :; do
         if claim_lock "$ticket_claim"; then
             TICKET_LOCK="$ticket_claim"
-            trap '[ -z "$TICKET_LOCK" ] || rm -rf "$TICKET_LOCK" 2>/dev/null' EXIT
+            trap _ha_exit EXIT
             printf '%s\n' "$NAME" > "$TICKET_LOCK/holder" 2>/dev/null  # swallow-ok: the holder name only decorates a refusal; an unreadable one is retried as same-lineage
             break
         fi
@@ -1645,8 +1659,6 @@ fi
 # because a seed fault must never stop a launch (a SyntaxError in holds.py also exits 1, with no `holds:` line).
 # WRITE_HOLD_OK=1 (exactly 1) in the launching shell turns a refusal into a warning. repoint and seed share one 60 s deadline,
 # under the 120 s claim window (STALE_LOCK_SECS).
-# ponytail: a launch that fails after the seed keeps its rows; ceiling: a rival waits up to 15 minutes (the arm grace),
-# upgrade path: release only what that seed created, on that failure path.
 if [ -n "${HIMMEL_HOLD_KEY:-}" ] && [ -n "${HIMMEL_HOLD_DOC:-}" ] && [ "$ROLE" != chief ]; then
     _holds_py="${HEADED_ARM_HOLDS_PY:-$(cd "$(dirname "$0")" && pwd)/chief-kit/holds.py}"
     _holds_deadline=$(( $(date +%s) + 60 ))
@@ -1789,14 +1801,14 @@ if [ "$RECORDER" = "1" ]; then
     # launch stdout/stderr (spawn errors before script even starts) into the
     # same file. -a is load-bearing: without it, `script -f` TRUNCATES $LOG on
     # open, discarding whatever the outer >> already wrote there.
-    TERM_ARGV=(env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR $ROLE_ENV_UNSET
-        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} SHELL="$BASH_BIN" $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} PATH="$DEDUPED_PATH"
+    TERM_ARGV=(env -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR $ROLE_ENV_UNSET
+        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} SHELL="$BASH_BIN" $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} PATH="$DEDUPED_PATH"
         script -q -a -f "$LOG" -c "$LAUNCH_CMD")
 else
     # shellcheck disable=SC2206  # LAUNCHER_ENV and ROLE_ENV_UNSET
     # word-split, same contract as the recorder branch above.
-    TERM_ARGV=(env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR $ROLE_ENV_UNSET
-        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} PATH="$DEDUPED_PATH"
+    TERM_ARGV=(env -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR $ROLE_ENV_UNSET
+        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} PATH="$DEDUPED_PATH"
         "${LAUNCH_ARGV[@]}")
 fi
 
@@ -1806,28 +1818,12 @@ fi
 # process is the worker itself (runCommand execs it over the tab's shell),
 # so closing a worker - close-wrapped-worker TERMs its claude pid - closes only
 # its tab, and a crashed worker leaves only its own tab dead.
-# Returns 1 to open a window instead: the switch is off, this is a chief
-# arm, the macOS shim, no valid HIMMEL_CONSOLE_NAME to group by, or no live
-# window recorded for the chief or its predecessor chief yet (TAB_RECORD=1:
-# the window this arm opens, or adopts from a live konsole predecessor, becomes
-# the chief's window). A D-Bus failure also returns 1, with a WARN:
-# a worker is never lost to a tab.
 # The tab's shell inherits the WINDOW's environment (the first worker's), not
 # this arm's, so the tab runs a one-shot script that rebuilds this arm's env
 # with `env -i`, keeping only the tab's own terminal variables. That script
 # holds this env (secrets included) for the second it takes the tab to start:
 # it is written 0600 inside this arm's claim lock (under the validated 0700
 # lock root), deletes itself first thing, and goes with the lock either way.
-# ponytail: two concurrent first arms of one chief can open two windows
-# (the record keeps the later one), a recycled window pid that is another
-# konsole would take the tab, /Windows/1 is assumed, and tick.sh's deadwin
-# sweep never closes a dead tab in a window that still has live ones; a
-# per-chief flock is the upgrade path. A successor finds a window by the
-# predecessor name chief.sh next exports (HIMMEL_CHIEF_PREDECESSOR), then the
-# previous letter of the -nextleg-<date><LETTERS> part, then the newest live
-# record of a chief with the same name apart from date and letters; a chain
-# whose names differ in anything else opens a window. The konsole check is
-# /proc comm (Linux), so it never adopts a recycled non-konsole pid.
 TAB_SESSION=""
 TAB_WINDOW_FILE=""
 TAB_RECORD=0
@@ -1880,19 +1876,20 @@ tab_chain_window() {
     return 1
 }
 tab_launch() {
-    local wpid sid tab_sh kv pred
-    [ "${HIMMEL_WORKER_SESSION_TABS:-0}" = "1" ] || return 1
+    local wpid sid tab_sh kv pred record=1
+    case "${HIMMEL_WORKER_SESSION_TABS:-0}" in 1) ;; join) record=0 ;; *) return 1 ;; esac
     [ "$ROLE" != "chief" ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] || return 1
     case "${HIMMEL_CONSOLE_NAME:-}" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
     TAB_WINDOW_FILE="$LOCKDIR/tabs-$HIMMEL_CONSOLE_NAME.window"
-    wpid="$(cat "$TAB_WINDOW_FILE" 2>/dev/null)"  # swallow-ok: no readable record means no window yet, so this arm opens one and records it
-    case "$wpid" in ''|*[!0-9]*|0|1) wpid="" ;; esac
+    wpid=""
+    if [ "$record" = 0 ]; then
+        wpid="$(tab_live_window "$HIMMEL_CONSOLE_NAME")" || wpid=""
+    elif [ -r "$TAB_WINDOW_FILE" ]; then
+        wpid="$(cat "$TAB_WINDOW_FILE")"
+        case "$wpid" in ''|*[!0-9]*|0|1) wpid="" ;; esac
+    fi
     if [ -z "$wpid" ] || ! kill -0 "$wpid" 2>/dev/null; then
-        # No live window of this chief's own: a successor chief adopts a live
-        # konsole window of its chain and records it as its own. In order: the
-        # predecessor chief.sh next named, the previous letter, then the newest
-        # live window any chief of the chain recorded.
-        TAB_RECORD=1; wpid=""
+        TAB_RECORD=$record; wpid=""
         case "${HIMMEL_CHIEF_PREDECESSOR:-}" in
             ''|*[!A-Za-z0-9._-]*) ;;
             *) wpid="$(tab_live_window "$HIMMEL_CHIEF_PREDECESSOR")" || wpid="" ;;
@@ -1933,14 +1930,16 @@ tab_launch() {
     "$QDBUS" "org.kde.konsole-$wpid" "/Sessions/$sid" setTabTitleFormat 1 "$NAME" >> "$LOG" 2>&1
     # The leading space keeps the line out of the tab shell's history.
     if ! "$QDBUS" "org.kde.konsole-$wpid" "/Sessions/$sid" runCommand " exec bash $tab_sh" >> "$LOG" 2>&1; then
-        rm -f "$tab_sh"
-        echo "$(date +%F_%T) WARN: tab launch for $NAME failed (runCommand on /Sessions/$sid) - opening its own window" >> "$LOG"
-        return 1
+        # The tab exists and the typed line may still have been delivered: a second window under this attempt could start a
+        # second worker. Keep the tab as this launch's window; the post-launch poll below confirms a worker or reports the
+        # launch unconfirmed (exit 7), which a managed attempt records as unknown and never retries blindly.
+        echo "$(date +%F_%T) WARN: tab launch for $NAME is ambiguous (runCommand on /Sessions/$sid failed after the tab opened) - not opening a second window" >> "$LOG"
     fi
     KPID="$wpid"
     TAB_SESSION="$sid"
 }
 
+fleet_launch_commit || { echo 'headed-arm: fleet-paused: final commitment refused' >&2; exit 10; }
 if ! tab_launch; then
     "$KONSOLE" --separate --workdir "$REPO" -p "tabtitle=$NAME" -e "${TERM_ARGV[@]}" >> "$LOG" 2>&1 &
     KPID=$!

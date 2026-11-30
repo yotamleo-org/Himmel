@@ -10,7 +10,7 @@ REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 CONFIG_DIR="${GRAPHIFY_CLAUDE_CONFIG_DIR:-${HOME}/.claude-graphify}"
 SOURCE_DIR="${GRAPHIFY_CLAUDE_SOURCE_CONFIG_DIR:-${HOME}/.claude}"
 PROFILE_RESOLVER="${GRAPHIFY_PLUGIN_PROFILES_BIN:-$REPO_ROOT/scripts/lanes/plugin-profiles.mjs}"
-SEED_VERSION="2"
+SEED_VERSION="3"
 LOCK="$CONFIG_DIR.seed-lock"
 SEED_LOCK_TOKEN="$$@$(hostname 2>/dev/null || echo unknown)-$RANDOM"
 SEED_LOCK_TIMEOUT="${CLAUDE_LANE_SEED_LOCK_TIMEOUT:-60}"
@@ -77,8 +77,9 @@ if (settings.env) for (const key of Object.keys(settings.env)) {
 }
 settings.disableAllHooks = true;
 settings.enabledPlugins = profile.enabledPlugins;
+require(process.argv[4]).sanitize(settings, process.argv[5], { dropAllAllow: true });
 fs.writeFileSync(process.argv[3], JSON.stringify(settings, null, 2) + "\n");
-' "$1" "$2" "$3"
+' "$1" "$2" "$3" "$HERE/../lib/user-scope-filter.cjs" "$HERE/../.."
 }
 
 keychain_available() { # rc=0 on macOS with the security CLI
@@ -118,23 +119,26 @@ seed_config_dir() {
   fi
 
   umask 077
-  # A same-directory mv atomically replaces the complete file without
-  # truncating live credentials or settings in place.
-  CREDENTIALS_TMP="$(mktemp "$CONFIG_DIR/.credentials.json.tmp.XXXXXX")" \
-    || seed_fail "create a subscription credentials temp file"
   if [ -f "$SOURCE_DIR/.credentials.json" ]; then
-    cp "$SOURCE_DIR/.credentials.json" "$CREDENTIALS_TMP"
+    CREDENTIALS_TMP="$CONFIG_DIR/.credentials.json.tmp.$$"
+    rm -f "$CREDENTIALS_TMP"
+    ln -s "$SOURCE_DIR/.credentials.json" "$CREDENTIALS_TMP" \
+      || seed_fail "stage the subscription credentials link"
+    mv -f "$CREDENTIALS_TMP" "$CONFIG_DIR/.credentials.json" || seed_fail "link subscription credentials to the source login" # prim-ok: renames a staged link over the destination; atomic_write only writes file content
+    CREDENTIALS_TMP=""
   else
-    keychain_credentials > "$CREDENTIALS_TMP"
-  fi || seed_fail "stage subscription credentials"
-  chmod 600 "$CREDENTIALS_TMP" \
-    || seed_fail "restrict staged subscription credentials"
-  atomic_write "$CONFIG_DIR/.credentials.json" < "$CREDENTIALS_TMP" \
-    || seed_fail "replace subscription credentials"
-  rm -f "$CREDENTIALS_TMP"
-  CREDENTIALS_TMP=""
-  chmod 600 "$CONFIG_DIR/.credentials.json" \
-    || seed_fail "restrict subscription credentials"
+    CREDENTIALS_TMP="$(mktemp "$CONFIG_DIR/.credentials.json.tmp.XXXXXX")" || seed_fail "create a subscription credentials temp file"
+    keychain_credentials > "$CREDENTIALS_TMP" \
+      || seed_fail "stage subscription credentials"
+    chmod 600 "$CREDENTIALS_TMP" \
+      || seed_fail "restrict staged subscription credentials"
+    atomic_write "$CONFIG_DIR/.credentials.json" < "$CREDENTIALS_TMP" \
+      || seed_fail "replace subscription credentials"
+    rm -f "$CREDENTIALS_TMP"
+    CREDENTIALS_TMP=""
+    chmod 600 "$CONFIG_DIR/.credentials.json" \
+      || seed_fail "restrict subscription credentials"
+  fi
 
   PROFILE_TMP="$CONFIG_DIR/.bare-profile.$$"
   CLAUDE_CONFIG_DIR="$SOURCE_DIR" node "$PROFILE_RESOLVER" bare > "$PROFILE_TMP" \
@@ -189,8 +193,8 @@ config_seed_stale() { # rc=0 when the dedicated profile must be rebuilt
   [ ! -d "$CONFIG_DIR/hooks" ] || return 0
 
   if [ -f "$SOURCE_DIR/.credentials.json" ]; then
-    [ "$SOURCE_DIR/.credentials.json" -nt "$CONFIG_DIR/.seeded" ] && return 0
-    cmp -s "$SOURCE_DIR/.credentials.json" "$CONFIG_DIR/.credentials.json" || return 0
+    [ -L "$CONFIG_DIR/.credentials.json" ] || return 0
+    [ "$(readlink "$CONFIG_DIR/.credentials.json")" = "$SOURCE_DIR/.credentials.json" ] || return 0
   else
     keychain_credentials | cmp -s - "$CONFIG_DIR/.credentials.json" || return 0
   fi

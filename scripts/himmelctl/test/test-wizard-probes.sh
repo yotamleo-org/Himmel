@@ -103,7 +103,7 @@
 #                  not-armed / resolver-missing / spawn-error / unexpected-rc,
 #                  the round-6 discipline applied from the start) plus
 #                  graphmap-cadence envVar-wiring sanity.
-#   cmd:guardrail_block_status guardrail-block-global
+#   cmd:guardrail_block_status (a fixture item; no manifest item carries it)
 #                  project-mode (absent) / rotted node path, unparseable
 #                  output, nonzero exit (all degraded); plus
 #                  codex-adv-1) a 1-of-3-hooks partial install (mode=global,
@@ -242,8 +242,8 @@
 #                  explicit anti-false-green case: a plausible runner file on
 #                  disk must not flip this), a failed scheduler query reads
 #                  degraded/unknown, never present; an unsupported platform
-#                  (darwin) reads a loud degraded naming the launchd/Stage-2
-#                  limitation; a malformed config.json degrades cleanly,
+#                  (freebsd) reads a loud degraded naming the gap (darwin has
+#                  its own LaunchAgent check); a malformed config.json degrades cleanly,
 #                  never crashes. Part B (bridge.envPath /
 #                  bridge.whisper.{cli,model}, previously read by nothing):
 #                  a configured envPath resolves the token from THAT path
@@ -290,6 +290,10 @@ node_bin=$(command -v node)
 work=$(mktemp -d)
 cleanup() { rm -rf "$work"; }
 trap cleanup EXIT
+
+export HOME="$work/home" USERPROFILE="$work/home"
+mkdir -p "$HOME"
+unset CLAUDE_CONFIG_DIR
 
 # build_path <stub_dir> <present_tools...> -- <absent_tools...> (copied from
 # the sibling suites: link the named present tools off the CURRENT PATH into
@@ -609,6 +613,80 @@ console.log(JSON.stringify(runProbe(item, ctx)));
 done
 echo "ok: settings-key dot-path + verifyScript (wiring-statusline) — present/absent, missing script degrades"
 
+sl_root="$work/sl"; mkdir -p "$sl_root"
+sl_fixture() {
+  local d="$sl_root/$1"
+  mkdir -p "$d/target/.claude" "$d/home/.claude" "$d/cfg"
+  [ "$2" = "-" ] || printf '%s' "$2" > "$d/target/.claude/settings.json"
+  [ "$3" = "-" ] || printf '%s' "$3" > "$d/target/.claude/settings.local.json"
+  [ "$4" = "-" ] || printf '%s' "$4" > "$d/home/.claude/settings.json"
+  [ "$5" = "-" ] || printf '%s' "$5" > "$d/cfg/settings.json"
+}
+sl_probe() {
+  local d="$sl_root/$1" cfg=""
+  [ "$3" = "1" ] && cfg="$(winpath "$d/cfg")"
+  "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = process.argv[1] ? { id: 'synthetic', probe: JSON.parse(process.argv[1]) } : manifest.items.find((i) => i.id === 'himmel-ops-plugin');
+const env = { HOME: '$(winpath "$d/home")', PATH: process.env.PATH };
+if ('$cfg') env.CLAUDE_CONFIG_DIR = '$cfg';
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$(winpath "$d/target")', scope: '$2', env };
+if ('${4:-0}' === '1') ctx.scopeFileOnly = true;
+console.log(JSON.stringify(runProbe(item, ctx)));
+" "${5:-}"
+}
+sl_on='{"enabledPlugins":{"himmel-ops@himmel":true}}'
+sl_off='{"enabledPlugins":{"himmel-ops@himmel":false}}'
+sl_expect() {
+  echo "$2" | jq -e --arg a "$3" '.actual == $a' >/dev/null || fail "settings-key layering: $1: want $3 (got: $2)"
+  if [ -n "${4:-}" ]; then
+    echo "$2" | jq -e --arg s "$4" '.detail | contains($s)' >/dev/null || fail "settings-key layering: $1: detail should name $4 (got: $2)"
+  fi
+}
+
+sl_fixture cfg-user - - "$sl_off" "$sl_on"
+sl_expect "user scope, CLAUDE_CONFIG_DIR set" "$(sl_probe cfg-user user 1)" present "/cfg/settings.json"
+sl_expect "user scope, CLAUDE_CONFIG_DIR unset (control)" "$(sl_probe cfg-user user 0)" absent "/home/.claude/settings.json"
+sl_fixture home-user - - "$sl_on" -
+sl_expect "user scope, HOME/.claude (control)" "$(sl_probe home-user user 0)" present "/home/.claude/settings.json"
+
+sl_fixture proj-user-only - - "$sl_on" -
+sl_expect "project scope, key only in HOME/.claude" "$(sl_probe proj-user-only project 0)" present "/home/.claude/settings.json"
+sl_fixture proj-cfg-only - - "$sl_off" "$sl_on"
+sl_expect "project scope, key only in CLAUDE_CONFIG_DIR" "$(sl_probe proj-cfg-only project 1)" present "/cfg/settings.json"
+sl_expect "project scope, CLAUDE_CONFIG_DIR unset ignores cfg dir" "$(sl_probe proj-cfg-only project 0)" absent
+sl_fixture proj-none - - - -
+sl_expect "project scope, key nowhere" "$(sl_probe proj-none project 0)" absent
+
+sl_fixture prec-local-off - "$sl_off" "$sl_on" -
+sl_expect "local false beats user true" "$(sl_probe prec-local-off project 0)" absent "settings.local.json"
+sl_fixture prec-project-off "$sl_off" - "$sl_on" -
+sl_expect "project false beats user true" "$(sl_probe prec-project-off project 0)" absent
+sl_fixture prec-local-on "$sl_off" "$sl_on" - -
+sl_expect "local true beats project false" "$(sl_probe prec-local-on project 0)" present "settings.local.json"
+sl_fixture prec-project-on "$sl_on" - "$sl_off" -
+sl_expect "project true beats user false" "$(sl_probe prec-project-on project 0)" present
+
+sl_two='{"type":"settings-key","file":".claude/settings.json","keys":["alpha","beta"]}'
+sl_fixture perkey '{"alpha":1}' - '{"beta":2}' -
+sl_expect "two keys, each in a different file" "$(sl_probe perkey project 0 0 "$sl_two")" present
+sl_fixture perkey-miss '{"alpha":1}' - - -
+sl_expect "two keys, one nowhere" "$(sl_probe perkey-miss project 0 0 "$sl_two")" absent "beta"
+
+sl_one='{"type":"settings-key","file":".claude/settings.json","key":"alpha"}'
+sl_fixture empty-local - '{"alpha":""}' '{"alpha":"x"}' -
+sl_expect "local empty string beats the user value" "$(sl_probe empty-local project 0 0 "$sl_one")" absent
+sl_fixture empty-obj '{"alpha":{}}' - '{"alpha":{"a":1}}' -
+sl_expect "project empty object falls through to the user value" "$(sl_probe empty-obj project 0 0 "$sl_one")" present "/home/.claude/settings.json"
+
+sl_fixture malformed '{not json' - "$sl_on" -
+sl_expect "malformed project file" "$(sl_probe malformed project 0)" absent "cannot parse"
+
+sl_expect "scopeFileOnly project ignores the user file" "$(sl_probe proj-user-only project 0 1)" absent
+sl_expect "scopeFileOnly user keeps HOME/.claude, not CLAUDE_CONFIG_DIR" "$(sl_probe cfg-user user 1 1)" absent "/home/.claude/settings.json"
+echo "ok: settings-key effective settings — CLAUDE_CONFIG_DIR user probe, local>project>user per key, scopeFileOnly"
+
 # ── settings-key: verifyHudConfig (wiring-statusline) ──
 # statusLine.command wired to the hud renderer used to read
 # green (via verifyScript alone) even when the hud's OWN config (the
@@ -833,6 +911,31 @@ const ctx = { repoRoot: '$(winpath "$sk2_repo")', targetPath: '$(winpath "$sk2_a
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK2a" | jq -e '.actual == "absent"' >/dev/null || fail "settings-key simple key absent (empty object): (got: $outSK2a)"
+sk2_home_layer="$work/sk2-home-layer"; mkdir -p "$sk2_home_layer/.claude/plugins"
+printf '{"version":2,"plugins":{"foo@bar":[{"scope":"user","installPath":"%s"}],"other@x":[{"scope":"user","installPath":"%s"}]}}' "$sk2_foo_installpath_w" "$sk2_foo_installpath_w" > "$sk2_home_layer/.claude/plugins/installed_plugins.json"
+printf '{"enabledPlugins":{"foo@bar":true}}' > "$sk2_home_layer/.claude/settings.json"
+sk2_home_layer_w="$(winpath "$sk2_home_layer")"
+sk2_other="$work/sk2-other"; mkdir -p "$sk2_other/.claude"
+printf '{"enabledPlugins":{"other@x":true}}' > "$sk2_other/.claude/settings.json"
+sk2_off="$work/sk2-off"; mkdir -p "$sk2_off/.claude"
+printf '{"enabledPlugins":{"foo@bar":false}}' > "$sk2_off/.claude/settings.json"
+sk2_layer_probe() {
+  "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = manifest.items.find((i) => i.id === 'claude-plugins-pluginSet');
+const env = Object.assign({}, process.env, { HOME: '$sk2_home_layer_w' });
+const ctx = { repoRoot: '$(winpath "$sk2_repo")', targetPath: '$(winpath "$1")', scope: 'project', env };
+console.log(JSON.stringify(runProbe(item, ctx)));
+"
+}
+outSK2layer=$(sk2_layer_probe "$sk2_other")
+echo "$outSK2layer" | jq -e '.actual == "present"' >/dev/null \
+  || fail "settings-key verifyPluginSet: a project map naming one unrelated plugin must inherit the user layer's plugins (got: $outSK2layer)"
+outSK2layeroff=$(sk2_layer_probe "$sk2_off")
+echo "$outSK2layeroff" | jq -e '.actual == "degraded"' >/dev/null \
+  || fail "settings-key verifyPluginSet: a project false must beat the user layer's true (got: $outSK2layeroff)"
+echo "ok: settings-key verifyPluginSet — enabledPlugins merge per plugin id across layers; a higher false wins"
 # RED: enabledPlugins that does not match the recorded pluginSet must not read green.
 outSK2mismatch=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
@@ -925,6 +1028,31 @@ console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outSK2dn" | jq -e '.actual == "degraded" and (.detail | contains("not installed") and contains("source drift") and contains("claude plugin marketplace remove obsidian-skills"))' >/dev/null \
   || fail "settings-key verifyPluginSet: a not-installed plugin plus a marketplace drift must report both (got: $outSK2dn)"
+sk2_home_layers="$work/sk2-home-layers"; mkdir -p "$sk2_home_layers/.claude/plugins"
+printf '{"version":2,"plugins":{"foo@bar":[{"scope":"user","installPath":"%s"}],"other@x":[{"scope":"user","installPath":"%s"}]}}' "$sk2_foo_installpath_w" "$sk2_foo_installpath_w" > "$sk2_home_layers/.claude/plugins/installed_plugins.json"
+printf '{"enabledPlugins":{"foo@bar":true},"extraKnownMarketplaces":{"obsidian-skills":{"source":{"source":"github","repo":"someone-else/obsidian-skills"}}}}' > "$sk2_home_layers/.claude/settings.json"
+sk2_home_layers_w="$(winpath "$sk2_home_layers")"
+sk2_layer_proj="$work/sk2-layer-proj"; mkdir -p "$sk2_layer_proj/.claude"
+printf '{"enabledPlugins":{"other@x":true}}' > "$sk2_layer_proj/.claude/settings.json"
+sk2_layer_projfix="$work/sk2-layer-projfix"; mkdir -p "$sk2_layer_projfix/.claude"
+printf '{"enabledPlugins":{"other@x":true},"extraKnownMarketplaces":{"obsidian-skills":{"source":{"source":"url","url":"https://github.com/kepano/obsidian-skills.git"}}}}' > "$sk2_layer_projfix/.claude/settings.json"
+for sk2_lcase in proj projfix; do
+  outSK2l=$("$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
+const item = manifest.items.find((i) => i.id === 'claude-plugins-pluginSet');
+const env = Object.assign({}, process.env, { HOME: '$sk2_home_layers_w' });
+const ctx = { repoRoot: '$(winpath "$sk2_drift_repo")', targetPath: '$(winpath "$work/sk2-layer-$sk2_lcase")', scope: 'project', env };
+console.log(JSON.stringify(runProbe(item, ctx)));
+")
+  if [ "$sk2_lcase" = proj ]; then
+    echo "$outSK2l" | jq -e '.actual == "degraded" and (.detail | contains("obsidian-skills") and contains("source drift"))' >/dev/null \
+      || fail "settings-key verifyPluginSet: a wrong marketplace source in the user settings must read degraded when the project settings enable another plugin (got: $outSK2l)"
+  else
+    echo "$outSK2l" | jq -e '.actual == "present"' >/dev/null \
+      || fail "settings-key verifyPluginSet: a project marketplace entry with the right source must win over the user's wrong one (got: $outSK2l)"
+  fi
+done
 echo "ok: settings-key simple non-dotted key + verifyPluginSet (claude-plugins-pluginSet) — present/absent, mismatch + not-installed degrade, stale installPath + wrong-project scope degrade"
 
 # ── settings-key: verifyPluginSet path normalization, directory-only
@@ -1267,8 +1395,7 @@ echo "ok: settings-hooks (wiring-pretooluse) present/degraded/absent"
 
 # User scope, no user-layer markers, the project layer (the checkout's
 # .claude/settings.json) wires the whole trio -> present (not red), and the detail says
-# wiring the user layer too runs each guard twice (doctor C81). Partial / empty project
-# layers and a partial user layer keep their old verdicts.
+# wiring the user layer too runs each guard twice (doctor C81).
 sh_uhome="$work/sh-uhome"; mkdir -p "$sh_uhome/.claude"
 printf '{}' > "$sh_uhome/.claude/settings.json"
 sh_user_probe() { # <repoRoot dir> <user HOME dir>
@@ -1289,8 +1416,11 @@ outSHb=$(sh_user_probe "$sh_absent" "$sh_uhome")
 echo "$outSHb" | jq -e '.actual == "absent"' >/dev/null \
   || fail "user scope, empty user layer, no project trio must stay absent (got: $outSHb)"
 outSHc=$(sh_user_probe "$sh_present" "$sh_degraded")
-echo "$outSHc" | jq -e '.actual == "degraded"' >/dev/null \
-  || fail "a partial user layer stays degraded even when the project wires the trio (got: $outSHc)"
+echo "$outSHc" | jq -e '.actual == "present" and (.detail | contains("project") and contains("C81"))' >/dev/null \
+  || fail "a partial user layer reads present when the project wires the trio (got: $outSHc)"
+outSHg=$(sh_user_probe "$sh_absent" "$sh_degraded")
+echo "$outSHg" | jq -e '.actual == "degraded"' >/dev/null \
+  || fail "a partial user layer stays degraded when the project does NOT wire the trio (got: $outSHg)"
 sh_corrupt="$work/sh-corrupt"; mkdir -p "$sh_corrupt/.claude"
 printf '{not json' > "$sh_corrupt/.claude/settings.json"
 outSHd=$(sh_user_probe "$sh_present" "$sh_corrupt")
@@ -1482,7 +1612,7 @@ echo "ok: mcp-registered is scope-aware — project scope resolves .mcp.json, us
 # ── mcp-registered: the on-demand registry counts at user scope ─
 # graphify registers into ~/.config/himmel/mcp-on-demand.json (override
 # HIMMEL_MCP_ONDEMAND_FILE), never ~/.claude.json, so a user-scope probe must
-# read it too; a project-scope probe must not.
+# read it too; a project-scope graphify probe reads it as well, since a project adopt registers it there.
 mcp_od_home="$work/mcp-od-home"; mkdir -p "$mcp_od_home/.config/himmel"
 : > "$mcp_od_home/graphify-mcp-stub"
 chmod +x "$mcp_od_home/graphify-mcp-stub"
@@ -1494,14 +1624,14 @@ const graphifyItem = { id: 'graphify-mcp', probe: { type: 'mcp-registered', serv
 const env = Object.assign({}, process.env, { HOME: '$(winpath "$mcp_od_home")' });
 delete env.HIMMEL_MCP_ONDEMAND_FILE;
 const userHit = runProbe(graphifyItem, { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', env });
-const projectMiss = runProbe(graphifyItem, { repoRoot: '$repo_root_w', targetPath: '$(winpath "$mcp_od_home")', scope: 'project', env });
-console.log(JSON.stringify({ userHit, projectMiss }));
+const projectHit = runProbe(graphifyItem, { repoRoot: '$repo_root_w', targetPath: '$(winpath "$mcp_od_home")', scope: 'project', env });
+console.log(JSON.stringify({ userHit, projectHit }));
 ")
 echo "$outOD" | jq -e '.userHit.actual == "present"' >/dev/null \
   || fail "mcp-registered user-scope probe should read a server registered only in the on-demand registry (got: $outOD)"
-echo "$outOD" | jq -e '.projectMiss.actual == "absent"' >/dev/null \
-  || fail "mcp-registered project-scope probe must NOT read the on-demand registry (got: $outOD)"
-echo "ok: mcp-registered user scope also reads the on-demand registry, project scope never does"
+echo "$outOD" | jq -e '.projectHit.actual == "present"' >/dev/null \
+  || fail "mcp-registered project-scope graphify probe should read the on-demand registry (got: $outOD)"
+echo "ok: mcp-registered graphify reads the on-demand registry at user scope and at project scope"
 
 # ── mcp-registered: deepening (bin + initMarker) ───────────────
 # Registration alone used to read 'present' even when the wrapped binary is
@@ -3345,7 +3475,7 @@ console.log(JSON.stringify(runProbe(item, ctx)));
 echo "$outGCp" | jq -e '.actual == "present"' >/dev/null || fail "cmd:cadence_armed (graphmap-cadence) present via GRAPHMAP_BAT_DIR: (got: $outGCp)"
 echo "ok: cmd:cadence_armed envVar wiring — graphmap-cadence routes to its OWN dir"
 
-# ── cmd:guardrail_block_status (guardrail-block-global) ──
+# ── cmd:guardrail_block_status (fixture item) ──
 # guardrail-block.mjs grew a `status --json` verb enumerating
 # all 3 expected GUARDRAILS hooks with per-hook presence + node/wrapper/
 # script resolution, and the probe now consumes it instead of the plain
@@ -3394,7 +3524,7 @@ fs.writeFileSync('$(winpath "$gb_settings_present")/settings.json', JSON.stringi
 outGBp=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
   env: Object.assign({}, process.env, { CLAUDE_USER_SETTINGS: '$(winpath "$gb_settings_present")/settings.json' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -3440,7 +3570,7 @@ fs.writeFileSync('$(winpath "$gb_settings_full")/settings.json', JSON.stringify(
 outGBf=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
   env: Object.assign({}, process.env, { CLAUDE_USER_SETTINGS: '$(winpath "$gb_settings_full")/settings.json', HIMMEL_REPO: '$repo_root_w' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -3478,7 +3608,7 @@ fs.writeFileSync('$(winpath "$gb_settings_wrong_checkout")/settings.json', JSON.
 outGBwc=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
   env: Object.assign({}, process.env, { CLAUDE_USER_SETTINGS: '$(winpath "$gb_settings_wrong_checkout")/settings.json', HIMMEL_REPO: '$repo_root_w' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -3515,7 +3645,7 @@ fs.writeFileSync('$(winpath "$gb_settings_empty_script")/settings.json', JSON.st
 outGBes=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
   env: Object.assign({}, process.env, { CLAUDE_USER_SETTINGS: '$(winpath "$gb_settings_empty_script")/settings.json', HIMMEL_REPO: '$(winpath "$gb_truncated_anchor")' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -3547,7 +3677,7 @@ fs.writeFileSync('$(winpath "$gb_settings_bad_matcher")/settings.json', JSON.str
 outGBm=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
   env: Object.assign({}, process.env, { CLAUDE_USER_SETTINGS: '$(winpath "$gb_settings_bad_matcher")/settings.json' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -3583,7 +3713,7 @@ fs.writeFileSync('$(winpath "$gb_settings_dead_bash")/settings.json', JSON.strin
 outGBb=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
   env: Object.assign({}, process.env, { CLAUDE_USER_SETTINGS: '$(winpath "$gb_settings_dead_bash")/settings.json' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -3619,7 +3749,7 @@ fs.writeFileSync('$(winpath "$gb_settings_node_dir")/settings.json', JSON.string
 outGBnd=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
   env: Object.assign({}, process.env, { CLAUDE_USER_SETTINGS: '$(winpath "$gb_settings_node_dir")/settings.json' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -3657,7 +3787,7 @@ fs.writeFileSync('$(winpath "$gb_settings_dup")/settings.json', JSON.stringify({
 outGBdup=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
   env: Object.assign({}, process.env, { CLAUDE_USER_SETTINGS: '$(winpath "$gb_settings_dup")/settings.json' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -3699,7 +3829,7 @@ fs.writeFileSync('$(winpath "$gb_settings_decoy")/settings.json', JSON.stringify
 outGBdecoy=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
   env: Object.assign({}, process.env, { CLAUDE_USER_SETTINGS: '$(winpath "$gb_settings_decoy")/settings.json' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -3745,7 +3875,7 @@ fs.writeFileSync('$(winpath "$gb_settings_noncanon")/settings.json', JSON.string
 outGBnc=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
   env: Object.assign({}, process.env, { CLAUDE_USER_SETTINGS: '$(winpath "$gb_settings_noncanon")/settings.json' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -3781,7 +3911,7 @@ fs.writeFileSync('$(winpath "$gb_settings_dead_wrapper")/settings.json', JSON.st
 outGBw=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
   env: Object.assign({}, process.env, { CLAUDE_USER_SETTINGS: '$(winpath "$gb_settings_dead_wrapper")/settings.json' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -3798,7 +3928,7 @@ gb_settings_absent="$work/gb-settings-absent"; mkdir -p "$gb_settings_absent"
 outGBa=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
   env: Object.assign({}, process.env, { CLAUDE_USER_SETTINGS: '$(winpath "$gb_settings_absent")/settings.json' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -3816,7 +3946,7 @@ fs.writeFileSync('$(winpath "$gb_settings_degraded")/settings.json', JSON.string
 outGBd=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user',
   env: Object.assign({}, process.env, { CLAUDE_USER_SETTINGS: '$(winpath "$gb_settings_degraded")/settings.json' }) };
 console.log(JSON.stringify(runProbe(item, ctx)));
@@ -3831,7 +3961,7 @@ JS
 outGBu=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$(winpath "$gb_bad_script_dir")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
@@ -3850,7 +3980,7 @@ JS
 outGBmf=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$(winpath "$gb_missing_field_dir")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
@@ -3874,7 +4004,7 @@ JS
 outGBeh=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$(winpath "$gb_empty_hooks_dir")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
@@ -3924,6 +4054,7 @@ process.stdout.write(JSON.stringify({
       anchorWrapperPath: '/fake/repo/scripts/hooks/guardrail-skip-in-himmel.js', wrapperMatchesAnchor: true,
       auditWrapperPath: '/fake/repo/scripts/hooks/guardrail-skip-in-himmel.js', wrapperMatchesAuditAnchor: true,
       wrapperIntegrity: { verdict: 'healthy', reason: 'matches-git-object', sha256: 'abc', reference: 'git:HEAD:scripts/hooks/guardrail-skip-in-himmel.js', referenceSha256: 'abc' },
+      wrapperLibIntegrity: [{ relativePath: 'scripts/hooks/lib/harness-tool-translate.js', verdict: 'healthy', reason: 'matches-git-object', sha256: 'x1', reference: 'git:HEAD:scripts/hooks/lib/harness-tool-translate.js', referenceSha256: 'x1' }, { relativePath: 'scripts/hooks/lib/harness-tool-map.json', verdict: 'healthy', reason: 'matches-git-object', sha256: 'x2', reference: 'git:HEAD:scripts/hooks/lib/harness-tool-map.json', referenceSha256: 'x2' }],
       scriptPath: '/fake/script.sh', scriptResolves: true,
       anchorScriptPath: '/fake/repo/scripts/hooks/auto-approve-safe-bash.sh', scriptMatchesAnchor: true,
       auditScriptPath: '/fake/repo/scripts/hooks/auto-approve-safe-bash.sh', scriptMatchesAuditAnchor: true,
@@ -3936,7 +4067,7 @@ JS
 outGBtr=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$(winpath "$gb_truncated_dir")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
@@ -3968,7 +4099,7 @@ JS
 outGBcon=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$(winpath "$gb_contradiction_dir")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
@@ -4020,6 +4151,7 @@ process.stdout.write(JSON.stringify({
       anchorWrapperPath: '/fake/repo/scripts/hooks/guardrail-skip-in-himmel.js', wrapperMatchesAnchor: true,
       auditWrapperPath: '/fake/repo/scripts/hooks/guardrail-skip-in-himmel.js', wrapperMatchesAuditAnchor: true,
       wrapperIntegrity: { verdict: 'healthy', reason: 'matches-git-object', sha256: 'abc', reference: 'git:HEAD:scripts/hooks/guardrail-skip-in-himmel.js', referenceSha256: 'abc' },
+      wrapperLibIntegrity: [{ relativePath: 'scripts/hooks/lib/harness-tool-translate.js', verdict: 'healthy', reason: 'matches-git-object', sha256: 'x1', reference: 'git:HEAD:scripts/hooks/lib/harness-tool-translate.js', referenceSha256: 'x1' }, { relativePath: 'scripts/hooks/lib/harness-tool-map.json', verdict: 'healthy', reason: 'matches-git-object', sha256: 'x2', reference: 'git:HEAD:scripts/hooks/lib/harness-tool-map.json', referenceSha256: 'x2' }],
       scriptPath: '/fake/script.sh', scriptResolves: true,
       anchorScriptPath: '/fake/repo/scripts/hooks/auto-approve-safe-bash.sh', scriptMatchesAnchor: true,
       auditScriptPath: '/fake/repo/scripts/hooks/auto-approve-safe-bash.sh', scriptMatchesAuditAnchor: true,
@@ -4032,7 +4164,7 @@ JS
 outGBv2h=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$(winpath "$gb_v2_healthy_dir")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
@@ -4067,6 +4199,7 @@ process.stdout.write(JSON.stringify({
       anchorWrapperPath: '/fake/repo/scripts/hooks/guardrail-skip-in-himmel.js', wrapperMatchesAnchor: true,
       auditWrapperPath: '/fake/repo/scripts/hooks/guardrail-skip-in-himmel.js', wrapperMatchesAuditAnchor: true,
       wrapperIntegrity: { verdict: 'degraded', reason: 'content-mismatch', sha256: 'tampered', reference: 'git:HEAD:scripts/hooks/guardrail-skip-in-himmel.js', referenceSha256: 'abc' },
+      wrapperLibIntegrity: [{ relativePath: 'scripts/hooks/lib/harness-tool-translate.js', verdict: 'healthy', reason: 'matches-git-object', sha256: 'x1', reference: 'git:HEAD:scripts/hooks/lib/harness-tool-translate.js', referenceSha256: 'x1' }, { relativePath: 'scripts/hooks/lib/harness-tool-map.json', verdict: 'healthy', reason: 'matches-git-object', sha256: 'x2', reference: 'git:HEAD:scripts/hooks/lib/harness-tool-map.json', referenceSha256: 'x2' }],
       scriptPath: '/fake/script.sh', scriptResolves: true,
       anchorScriptPath: '/fake/repo/scripts/hooks/auto-approve-safe-bash.sh', scriptMatchesAnchor: true,
       auditScriptPath: '/fake/repo/scripts/hooks/auto-approve-safe-bash.sh', scriptMatchesAuditAnchor: true,
@@ -4079,7 +4212,7 @@ JS
 outGBv2c=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$(winpath "$gb_v2_content_dir")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
@@ -4114,6 +4247,7 @@ process.stdout.write(JSON.stringify({
       anchorWrapperPath: '/fake/repo/scripts/hooks/guardrail-skip-in-himmel.js', wrapperMatchesAnchor: true,
       auditWrapperPath: '/different/repo/scripts/hooks/guardrail-skip-in-himmel.js', wrapperMatchesAuditAnchor: false,
       wrapperIntegrity: { verdict: 'healthy', reason: 'matches-git-object', sha256: 'abc', reference: 'git:HEAD:scripts/hooks/guardrail-skip-in-himmel.js', referenceSha256: 'abc' },
+      wrapperLibIntegrity: [{ relativePath: 'scripts/hooks/lib/harness-tool-translate.js', verdict: 'healthy', reason: 'matches-git-object', sha256: 'x1', reference: 'git:HEAD:scripts/hooks/lib/harness-tool-translate.js', referenceSha256: 'x1' }, { relativePath: 'scripts/hooks/lib/harness-tool-map.json', verdict: 'healthy', reason: 'matches-git-object', sha256: 'x2', reference: 'git:HEAD:scripts/hooks/lib/harness-tool-map.json', referenceSha256: 'x2' }],
       scriptPath: '/fake/script.sh', scriptResolves: true,
       anchorScriptPath: '/fake/repo/scripts/hooks/auto-approve-safe-bash.sh', scriptMatchesAnchor: true,
       auditScriptPath: '/fake/repo/scripts/hooks/auto-approve-safe-bash.sh', scriptMatchesAuditAnchor: true,
@@ -4126,7 +4260,7 @@ JS
 outGBv2a=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$(winpath "$gb_v2_anchor_dir")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
@@ -4167,7 +4301,7 @@ JS
 outGBv1=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$(winpath "$gb_v1_no_v2_dir")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
@@ -4198,6 +4332,7 @@ process.stdout.write(JSON.stringify({
       anchorWrapperPath: '/fake/repo/scripts/hooks/guardrail-skip-in-himmel.js', wrapperMatchesAnchor: true,
       auditWrapperPath: '/fake/repo/scripts/hooks/guardrail-skip-in-himmel.js', wrapperMatchesAuditAnchor: true,
       wrapperIntegrity: { verdict: 'healthy', reason: 'matches-git-object', sha256: 'abc', reference: 'git:HEAD:scripts/hooks/guardrail-skip-in-himmel.js', referenceSha256: 'abc' },
+      wrapperLibIntegrity: [{ relativePath: 'scripts/hooks/lib/harness-tool-translate.js', verdict: 'healthy', reason: 'matches-git-object', sha256: 'x1', reference: 'git:HEAD:scripts/hooks/lib/harness-tool-translate.js', referenceSha256: 'x1' }, { relativePath: 'scripts/hooks/lib/harness-tool-map.json', verdict: 'healthy', reason: 'matches-git-object', sha256: 'x2', reference: 'git:HEAD:scripts/hooks/lib/harness-tool-map.json', referenceSha256: 'x2' }],
       scriptPath: '/fake/script.sh', scriptResolves: true,
       anchorScriptPath: '/fake/repo/scripts/hooks/auto-approve-safe-bash.sh', scriptMatchesAnchor: true,
       auditScriptPath: '/fake/repo/scripts/hooks/auto-approve-safe-bash.sh', scriptMatchesAuditAnchor: true,
@@ -4210,7 +4345,7 @@ JS
 outGBv2p=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$(winpath "$gb_v2_partial_dir")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
@@ -4220,6 +4355,105 @@ echo "$outGBv2p" | jq -e '.detail | contains("incomplete")' >/dev/null \
   || fail "cmd:guardrail_block_status partial-v2 detail should name the payload as incomplete (got: $outGBv2p)"
 echo "ok: cmd:guardrail_block_status — a partial v2 payload (some fields present, set not whole) reads degraded, never a silent v1 present"
 
+wl_failed=0
+wl_fail() { echo "FAIL: $1" >&2; wl_failed=1; }
+gb_lib_stub() {
+  mkdir -p "$1/scripts/hooks"
+  printf "const VARIANT = '%s';\n" "$2" > "$1/scripts/hooks/guardrail-block.mjs"
+  cat >> "$1/scripts/hooks/guardrail-block.mjs" <<'JS'
+const lib = (rel, verdict) => ({
+  relativePath: `scripts/hooks/${rel}`, verdict,
+  reason: verdict === 'healthy' ? 'matches-git-object' : 'content-mismatch',
+  sha256: 'x1', reference: `git:HEAD:scripts/hooks/${rel}`, referenceSha256: verdict === 'healthy' ? 'x1' : 'x0',
+});
+const hook = {
+  basename: 'auto-approve-safe-bash.sh', matcher: 'Bash', expectedMatcher: 'Bash', matcherMatches: true,
+  present: true, entryCount: 1,
+  bashPath: '/fake/bash', bashResolves: true,
+  nodePath: '/fake/node', nodeResolves: true,
+  wrapperPath: '/fake/wrapper.js', wrapperResolves: true,
+  anchorWrapperPath: '/fake/repo/scripts/hooks/guardrail-skip-in-himmel.js', wrapperMatchesAnchor: true,
+  auditWrapperPath: '/fake/repo/scripts/hooks/guardrail-skip-in-himmel.js', wrapperMatchesAuditAnchor: true,
+  wrapperIntegrity: { verdict: 'healthy', reason: 'matches-git-object', sha256: 'abc', reference: 'git:HEAD:scripts/hooks/guardrail-skip-in-himmel.js', referenceSha256: 'abc' },
+  wrapperLibIntegrity: [lib('lib/harness-tool-translate.js', 'healthy'), lib('lib/harness-tool-map.json', VARIANT === 'degraded-lib' ? 'degraded' : 'healthy')],
+  scriptPath: '/fake/script.sh', scriptResolves: true,
+  anchorScriptPath: '/fake/repo/scripts/hooks/auto-approve-safe-bash.sh', scriptMatchesAnchor: true,
+  auditScriptPath: '/fake/repo/scripts/hooks/auto-approve-safe-bash.sh', scriptMatchesAuditAnchor: true,
+  scriptIntegrity: { verdict: 'healthy', reason: 'matches-git-object', sha256: 'def', reference: 'git:HEAD:scripts/hooks/auto-approve-safe-bash.sh', referenceSha256: 'def' },
+  duplicates: [], nonCanonicalCount: 0, nonCanonical: [],
+};
+if (VARIANT === 'stripped') delete hook.wrapperLibIntegrity;
+const healthy = VARIANT !== 'degraded-lib';
+process.stdout.write(JSON.stringify({
+  mode: 'global',
+  anchor: { repo: '/fake/repo', source: 'HIMMEL_REPO' },
+  auditAnchor: { repo: '/fake/repo', source: 'self-checkout' },
+  anchorMatchesAudit: true,
+  complete: true,
+  contentIntegrityComplete: healthy,
+  auditAnchorComplete: true,
+  attestationComplete: healthy,
+  hooks: [hook],
+}) + '\n');
+JS
+}
+gb_lib_probe() {
+  "$node_bin" -e "
+const { runProbe } = require('$probes_lib_w');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
+const extra = process.argv[2] ? { CLAUDE_USER_SETTINGS: process.argv[2], HIMMEL_REPO: process.argv[3] } : {};
+const ctx = { repoRoot: process.argv[1], targetPath: '$repo_root_w', scope: 'user', env: Object.assign({}, process.env, extra) };
+console.log(JSON.stringify(runProbe(item, ctx)));
+" "$@"
+}
+
+gb_lib_stub "$work/gb-lib-w1" degraded-lib
+outW1=$(gb_lib_probe "$(winpath "$work/gb-lib-w1")")
+echo "$outW1" | jq -e '.actual == "degraded" and (.detail | contains("wrapper lib scripts/hooks/lib/harness-tool-map.json"))' >/dev/null \
+  || wl_fail "W1: a degraded wrapperLibIntegrity element must read degraded and name the lib (got: $outW1)"
+gb_lib_stub "$work/gb-lib-w2" stripped
+outW2=$(gb_lib_probe "$(winpath "$work/gb-lib-w2")")
+echo "$outW2" | jq -e '.actual == "degraded" and (.detail | contains("payload is incomplete"))' >/dev/null \
+  || wl_fail "W2: a v2 payload without wrapperLibIntegrity must read degraded as incomplete (got: $outW2)"
+gb_lib_stub "$work/gb-lib-w3" healthy
+outW3=$(gb_lib_probe "$(winpath "$work/gb-lib-w3")")
+echo "$outW3" | jq -e '.actual == "present"' >/dev/null \
+  || wl_fail "W3: a fully healthy payload with wrapperLibIntegrity must read present (got: $outW3)"
+
+w4="$work/gb-lib-w4"
+for rel in scripts/hooks/guardrail-block.mjs scripts/hooks/run-hook-with-bash.js scripts/hooks/hook-integrity.js \
+  scripts/lib/wire-pretooluse-hooks.sh scripts/lib/provenance.sh scripts/lib/canon-path.sh scripts/lib/claude-config-dir.sh scripts/lib/unwire-pretooluse-hooks.sh \
+  scripts/hooks/guardrail-skip-in-himmel.js scripts/hooks/auto-approve-safe-bash.sh scripts/hooks/block-edit-on-main.sh \
+  scripts/hooks/block-read-secrets.sh scripts/hooks/lib/harness-tool-translate.js scripts/hooks/lib/harness-tool-map.json; do
+  mkdir -p "$w4/$(dirname "$rel")"
+  cp "$repo_root/$rel" "$w4/$rel"
+done
+git -C "$w4" init -q
+git -C "$w4" -c user.email=t@t -c user.name=t add -A
+git -C "$w4" -c user.email=t@t -c user.name=t commit -q -m w4
+w4_w="$(winpath "$w4")"
+w4_settings="$work/gb-lib-w4-settings/.claude"; mkdir -p "$w4_settings"
+"$node_bin" -e "
+const fs = require('fs');
+const root = process.argv[1];
+const basenames = { 'auto-approve-safe-bash.sh': 'Bash', 'block-edit-on-main.sh': 'Edit|Write|MultiEdit|NotebookEdit', 'block-read-secrets.sh': 'Bash|PowerShell|Read|Grep' };
+const groups = Object.entries(basenames).map(([basename, matcher]) => ({
+  matcher,
+  hooks: [ { type: 'command', command: 'GUARDRAIL_BASH=' + JSON.stringify(process.argv[3]) + ' ' + JSON.stringify(process.argv[2]) + ' ' + JSON.stringify(root + '/scripts/hooks/guardrail-skip-in-himmel.js') + ' ' + JSON.stringify(root + '/scripts/hooks/' + basename) } ],
+}));
+fs.writeFileSync(process.argv[4], JSON.stringify({ hooks: { PreToolUse: groups } }, null, 2));
+" "$w4_w" "$(winpath "$gb_node_stub")" "$(winpath "$gb_bash_stub")" "$(winpath "$w4_settings")/settings.json"
+outW4a=$(gb_lib_probe "$w4_w" "$(winpath "$w4_settings")/settings.json" "$w4_w")
+echo "$outW4a" | jq -e '.actual == "present"' >/dev/null \
+  || wl_fail "W4 (G1 half): the real producer over committed lib copies must read present (got: $outW4a)"
+jq 'del(.tools.run_terminal_command)' "$w4/scripts/hooks/lib/harness-tool-map.json" > "$w4/map.new" \
+  && mv "$w4/map.new" "$w4/scripts/hooks/lib/harness-tool-map.json"
+outW4b=$(gb_lib_probe "$w4_w" "$(winpath "$w4_settings")/settings.json" "$w4_w")
+echo "$outW4b" | jq -e '.actual == "degraded" and (.detail | contains("wrapper lib scripts/hooks/lib/harness-tool-map.json"))' >/dev/null \
+  || wl_fail "W4 (G2 half): the real producer over an uncommitted table edit must read degraded naming the lib (got: $outW4b)"
+[ "$wl_failed" -eq 0 ] || exit 1
+echo "ok: cmd:guardrail_block_status — wrapperLibIntegrity is required, recomputed and named (W1-W4)"
+
 gb_bad_exit_dir="$work/gb-bad-exit"; mkdir -p "$gb_bad_exit_dir/scripts/hooks"
 cat > "$gb_bad_exit_dir/scripts/hooks/guardrail-block.mjs" <<'JS'
 process.stderr.write('boom\n');
@@ -4228,13 +4462,13 @@ JS
 outGBe=$("$node_bin" -e "
 const { runProbe } = require('$probes_lib_w');
 const manifest = JSON.parse(require('fs').readFileSync('$manifest_w', 'utf8'));
-const item = manifest.items.find((i) => i.id === 'guardrail-block-global');
+const item = { id: 'guardrail-status-fixture', probe: { type: 'cmd:guardrail_block_status', script: 'scripts/hooks/guardrail-block.mjs' } };
 const ctx = { repoRoot: '$(winpath "$gb_bad_exit_dir")', targetPath: '$repo_root_w', scope: 'user', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outGBe" | jq -e '.actual == "degraded"' >/dev/null || fail "cmd:guardrail_block_status degraded (script exits nonzero): (got: $outGBe)"
 echo "$outGBe" | jq -e '.detail | contains("rc=2")' >/dev/null || fail "cmd:guardrail_block_status nonzero-exit detail should name the rc (got: $outGBe)"
-echo "ok: cmd:guardrail_block_status (guardrail-block-global) absent/degraded (rotted node path / unparseable output / missing hooks field / nonzero exit) — 'present' is reserved for the genuine full-install case proven above"
+echo "ok: cmd:guardrail_block_status (fixture item) absent/degraded (rotted node path / unparseable output / missing hooks field / nonzero exit) — 'present' is reserved for the genuine full-install case proven above"
 # SKIP NOTE: a spawn-error path (process.execPath itself unresolvable) is not
 # exercised: this probe spawns by ABSOLUTE execPath, never a bash/PATH
 # lookup for node, so the r.error branch has no realistic trigger here (unlike
@@ -5914,8 +6148,8 @@ fi
 # bridge.enabled:false is a clean opt-out (cleanAbsence:true), never red.
 # Windows registration is verified by QUERYING THE SCHEDULER (stub schtasks
 # on PATH), never inferred from a file on disk, the exact S1 false-green
-# class this item exists to close. macOS/other reads a LOUD degraded naming
-# the Stage-2 limitation (A12), never a silent pass.
+# class this item exists to close. macOS checks its LaunchAgent; any other
+# platform reads a LOUD degraded naming the gap, never a silent pass.
 bp_cfg_enabled="$work/bp-config-enabled.json"
 cat > "$bp_cfg_enabled" <<'JSON'
 {"version":1,"luna":{"vaultPath":"/x","cadence":{"enabled":false,"schedules":{"fetchHealth":{"time":"01:30"},"harvest":{"time":"02:00"},"synthesize":{"time":"03:00"},"health":{"time":"04:00","day":"SUN"}},"models":{"harvest":"sonnet","synthesize":"sonnet","health":"haiku"}},"phi":{"declared":false}},"bridge":{"enabled":true,"envPath":"~/x/.env","whisper":{"cli":null,"model":"ggml-small.bin"}}}
@@ -6197,17 +6431,18 @@ else
   echo "SKIP: bridge-persistence — ctx.env spawn-routing case: no evidence in the stub log that systemctl/loginctl actually spawned on this host"
 fi
 
-# ── case 8: unsupported platform (darwin) -> loud degraded naming Stage 2 ──
+# ── case 8: unsupported platform (freebsd) -> loud degraded, never a silent pass ──
+# (darwin has its own LaunchAgent check, covered by scripts/himmelctl/test/bridge-persistence.test.js)
 outBP8=$(run_bp "$bp_cfg_enabled" "
 $bp_item_js
-const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', platform: 'darwin', env: process.env };
+const ctx = { repoRoot: '$repo_root_w', targetPath: '$repo_root_w', scope: 'user', platform: 'freebsd', env: process.env };
 console.log(JSON.stringify(runProbe(item, ctx)));
 ")
 echo "$outBP8" | jq -e '.actual == "degraded"' >/dev/null \
-  || fail "bridge-persistence: an unsupported platform (darwin) should read a LOUD degraded, never a silent pass (got: $outBP8)"
-echo "$outBP8" | jq -e '.detail | test("Stage 2"; "i") or (.detail | test("launchd"; "i"))' >/dev/null \
-  || fail "bridge-persistence: the unsupported-platform detail should name the launchd/Stage-2 limitation explicitly (got: $outBP8)"
-echo "ok: bridge-persistence — an unsupported platform (darwin) reads a LOUD degraded naming the launchd/Stage-2 limitation, never a silent pass"
+  || fail "bridge-persistence: an unsupported platform (freebsd) should read a LOUD degraded, never a silent pass (got: $outBP8)"
+echo "$outBP8" | jq -e '.detail | test("not implemented on .freebsd.") and test("UNVERIFIED")' >/dev/null \
+  || fail "bridge-persistence: the unsupported-platform detail should say persistence is not implemented there and unverified (got: $outBP8)"
+echo "ok: bridge-persistence — an unsupported platform (freebsd) reads a LOUD degraded naming the gap, never a silent pass"
 
 # ── case: malformed config must not crash the probe (Part B #12, shared) ───
 outBPmalformed=$(run_bp "$bp_cfg_malformed" "
@@ -6829,6 +7064,17 @@ cr_variant "$cr_fix/upstream-watch.txt" healthy > "$cr_cur"
 grep -q '\[exit rc=10\]' "$cr_cur" || fail "cadence-runs-upstream-watch: the fixture must carry the real rc=10 stamp"
 run_cr upstream-watch | jq -e '.actual == "present"' >/dev/null || fail "cadence-runs-upstream-watch: rc=10 is success and must read present"
 echo "ok: cadence-runs-upstream-watch — rc=10 (delta found, handled) reads present"
+
+cr_variant "$cr_fix/qmd.txt" healthy | sed -E 's/\[exit rc=0\]/[exit rc=75]/' > "$cr_cur"
+grep -q '\[exit rc=75\]' "$cr_cur" || fail "cadence-runs-qmd: the busy fixture must carry the rc=75 stamp"
+outCRb=$(run_cr qmd)
+echo "$outCRb" | jq -e '.actual == "present"' >/dev/null \
+  || fail "cadence-runs-qmd: the classified busy exit rc=75 must read present (got: $outCRb)"
+cr_variant "$cr_fix/qmd.txt" healthy | sed -E 's/\[exit rc=0\]/[exit rc=3]/' > "$cr_cur"
+outCRf=$(run_cr qmd)
+echo "$outCRf" | jq -e '.actual == "degraded" and (.detail | contains("rc=3"))' >/dev/null \
+  || fail "cadence-runs-qmd: a failed update rc=3 must still read degraded (got: $outCRf)"
+echo "ok: cadence-runs-qmd — busy rc=75 reads present, failure rc=3 reads degraded"
 
 # the captured graphmap output carries a real failing publish run (rc=3): only that task is named, the healthy ones are not.
 sed -E "s/\(last write: [0-9-]+ [0-9:]+\)/(last write: $cr_fresh)/" "$cr_fix/graphmap.txt" > "$cr_cur"

@@ -38,11 +38,11 @@ export HOME="$td/home"
 # install-phase wire-*.sh calls below record real ledger rows (RED1/RED2 need
 # a ledger to exist for the future ledger-aware restore to have anything to
 # read) without ever touching the operator's real ~/.himmel.
-export HIMMEL_PROVENANCE_DIR="$td/prov"
+export HIMMEL_PROVENANCE_DIR="$HOME/.himmel"
 unset CLAUDE_CONFIG_DIR
 SETTINGS="$HOME/.claude/settings.json"
-mkdir -p "$(dirname "$SETTINGS")" "$td/cwd"
-cd "$td/cwd" || exit 2
+mkdir -p "$(dirname "$SETTINGS")" "$HOME/cwd"
+cd "$HOME/cwd" || exit 2
 
 # Seed a realistic pre-existing settings.json: the operator's OWN rtk guard,
 # a custom MCP allow, a custom statusLine and a custom env.HANDOVER_DIR -- all
@@ -97,8 +97,8 @@ echo "==== PHASE UNINSTALL (the real uninstall.sh [6/8]) ===="
 # second layer — if HOME here ever named a real profile, the run is refused
 # (rc=3) and the "[6/8] ran" check below fails instead of deleting anything.
 # scripts/test-e2e-symmetry-isolation.sh proves this against an operator-shaped HOME.
-out=$(HIMMEL_USER_SETTINGS="$SETTINGS" TELEGRAM_CHANNEL_DIR="$td/none" BRIDGE_ROOT="$td/noneb" \
-  HIMMELCTL_CACHE_DIR="$td/nonec" HIMMEL_PROVENANCE_DIR="$HIMMEL_PROVENANCE_DIR" \
+out=$(HIMMEL_USER_SETTINGS="$SETTINGS" TELEGRAM_CHANNEL_DIR="$HOME/.claude/channels/telegram" BRIDGE_ROOT="$HOME/.claude/handover/bridge" \
+  HIMMELCTL_CACHE_DIR="$HOME/.claude/himmel" HIMMEL_PROVENANCE_DIR="$HIMMEL_PROVENANCE_DIR" \
   bash "$repo_root/scripts/uninstall.sh" --yes --keep-telegram-state --skip-tasks --skip-plugins --skip-hooks </dev/null 2>&1) || true
 
 printf '%s\n' "$out" | grep -q '\[6/8\] Unwiring' && check "uninstall: [6/8] ran" yes yes || check "uninstall: [6/8] ran" no yes

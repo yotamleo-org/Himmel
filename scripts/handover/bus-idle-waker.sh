@@ -2,7 +2,7 @@
 # bus-idle-waker.sh — wake an idle headed session that has unread himmel mail.
 #
 #   bus-idle-waker.sh --name <session> --service <konsole dbus service>
-#       --session </Sessions/n> [--pid <konsole pid>] [--poll 2] [--grace 20] [--rewake 120] [--max-wakes 5] [--max-polls 0]
+#       --session </Sessions/n> [--pid <konsole pid>] [--poll 5] [--grace 20] [--rewake 120] [--max-wakes 5] [--max-polls 0]
 #
 # Bus and inbox delivery ride hooks, so a session with no tool call and no prompt
 # never sees a message. This watches the session's unread count (bus log via
@@ -48,8 +48,14 @@
 # ${XDG_STATE_HOME:-~/.local/state}/himmel/bus-waker.
 #
 # Seams: BUS_WAKER_QDBUS (default qdbus6), BUS_WAKER_BUS (default the himmel-bus CLI),
-# BUS_WAKER_PROC (default /proc; <pid>/cmdline and <pid>/task/*/children are read).
+# BUS_WAKER_PROC (default /proc; <pid>/cmdline and <pid>/task/*/children are read),
+# BUS_WAKER_BUS_ROOT (default ${XDG_STATE_HOME:-~/.local/state}/himmel/bus, the CLI's root).
+# Node starts per poll cost 0.15 CPU-s each, so `bus unread` runs only when a shell
+# stat (size, mtime, names) of the live log, the cursor and the closed segments differs from
+# the stamp of the last numeric answer; that answer is reused while the stamp holds. A
+# missing root or a failed stat means changed: node runs every poll, as before.
 set -uo pipefail
+export LC_NUMERIC=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 if . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>/dev/null || true; fi
@@ -59,7 +65,8 @@ if . "$HERE/../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR 2>
 QDBUS="${BUS_WAKER_QDBUS:-qdbus6}"
 BUS="${BUS_WAKER_BUS:-$HERE/../../marketplace/plugins/himmel-bus/bin/bus}"
 PROC="${BUS_WAKER_PROC:-/proc}"
-NAME="" SERVICE="" SESSION="" PID="" POLL=2 GRACE=20 REWAKE=120 MAX=0 MAX_WAKES=5
+BUS_ROOT="${BUS_WAKER_BUS_ROOT:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus}"
+NAME="" SERVICE="" SESSION="" PID="" POLL=5 GRACE=20 REWAKE=120 MAX=0 MAX_WAKES=5
 while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || { echo "bus-idle-waker: $1 needs a value" >&2; exit 64; }
     case "$1" in
@@ -93,27 +100,73 @@ end_state() { # end_state <rc3|rc4>: leave the reason for the chief tick; the wa
 }
 
 clear_capped() { # a read or a new message ends the capped set; an rc3/rc4 end state is left alone
-    [ "$(cat "$STATE_DIR/$NAME" 2>/dev/null)" = capped ] && rm -f "$STATE_DIR/$NAME" 2>/dev/null # swallow-ok: a stale advisory flag at worst
+    [ -f "$STATE_DIR/$NAME" ] || return 0
+    slurp "$STATE_DIR/$NAME"
+    [ "$READ_OUT" = capped ] && rm -f "$STATE_DIR/$NAME" 2>/dev/null # swallow-ok: a stale advisory flag at worst
     return 0
 }
 
 num() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
 [ -z "$PID" ] || { num "$PID" && [ "$PID" -gt 0 ]; } || { echo "bus-idle-waker: --pid takes a process id" >&2; exit 64; }
 
-unread() { # prints the unread total, or nothing when a count is unreadable
-    local b i=0 root off size
-    # An unreadable count means no wake: sending nothing is the safe side.
-    b="$("$BUS" unread "$NAME" 2>/dev/null)" # swallow-ok: unreadable count = 0, never wake on a guess
-    num "$b" || b=0
-    root="$(handover_root 2>/dev/null)" || root="" # swallow-ok: no handover root = no inbox to count
-    if [ -n "$root" ] && [ -f "$root/inbox/$NAME.md" ]; then
-        off="$(cat "$root/inbox/.cursor/$NAME" 2>/dev/null)" # swallow-ok: no cursor yet = offset 0 (num below)
-        num "$off" || off=0
-        size="$(wc -c < "$root/inbox/$NAME.md" | tr -d ' ')"
-        [ "$size" -gt "$((10#$off))" ] && i="$(tail -c +"$((10#$off + 1))" "$root/inbox/$NAME.md" | wc -l | tr -d ' ')"
-    fi
-    echo $((b + i))
+slurp() {
+    READ_OUT=""
+    IFS= read -r -d '' READ_OUT 2>/dev/null < "$1" # read-sink-ok: callers pass only the waker's own state and cursor paths, never argv
+    READ_OUT="${READ_OUT%"${READ_OUT##*[!$'\n']}"}"
 }
+
+HANDOVER_ROOT_ONCE="$(handover_root 2>/dev/null)" || HANDOVER_ROOT_ONCE="" # swallow-ok: no handover root = no inbox to count
+
+scan() {
+    local f line rest inbox="" files=() bus_ok=0 nbus=0
+    BUS_STAMP="" INBOX_SIZE=""
+    if [ -d "$BUS_ROOT/log" ] && [ -d "$BUS_ROOT/cur" ]; then
+        bus_ok=1
+        for f in "$BUS_ROOT/log/$NAME.jsonl" "$BUS_ROOT/log/$NAME".*.jsonl* "$BUS_ROOT/cur/$NAME"; do
+            [ -e "$f" ] && files+=("$f")
+        done
+        nbus="${#files[@]}"
+        [ "$nbus" -gt 0 ] || BUS_STAMP="none"
+    fi
+    if [ -n "$HANDOVER_ROOT_ONCE" ] && [ -f "$HANDOVER_ROOT_ONCE/inbox/$NAME.md" ]; then
+        inbox="$HANDOVER_ROOT_ONCE/inbox/$NAME.md"
+        files+=("$inbox")
+    fi
+    [ "${#files[@]}" -gt 0 ] || return 0
+    while IFS= read -r line; do
+        if [ -n "$inbox" ] && [ "${line#"$inbox "}" != "$line" ]; then
+            rest="${line#"$inbox "}"
+            INBOX_SIZE="${rest%% *}"
+        elif [ "$line" = "$STAT_FAILED" ]; then
+            bus_ok=0
+        elif [ -z "$BUS_STAMP" ]; then BUS_STAMP="$line"
+        else BUS_STAMP="$BUS_STAMP"$'\n'"$line"
+        fi
+    done < <(stat -L -c '%n %s %y' -- "${files[@]}" 2>/dev/null || stat -L -f '%N %z %Fm' -- "${files[@]}" 2>/dev/null || printf '%s\n' "$STAT_FAILED")
+    [ "$bus_ok" -eq 1 ] || BUS_STAMP=""
+}
+STAT_FAILED="bus-idle-waker: stat failed"
+
+unread() {
+    local b i=0 off
+    scan
+    # An unreadable count means no wake: sending nothing is the safe side.
+    if [ -n "$BUS_STAMP" ] && [ "$BUS_STAMP" = "$last_stamp" ] && [ -n "$last_b" ]; then
+        b="$last_b"
+    else
+        b="$("$BUS" unread "$NAME" 2>/dev/null)" # swallow-ok: unreadable count = 0, never wake on a guess
+        if num "$b" && [ -n "$BUS_STAMP" ]; then last_stamp="$BUS_STAMP" last_b="$b"; else last_stamp="" last_b=""; fi
+        num "$b" || b=0
+    fi
+    if num "$INBOX_SIZE"; then
+        off=""
+        [ -f "$HANDOVER_ROOT_ONCE/inbox/.cursor/$NAME" ] && { slurp "$HANDOVER_ROOT_ONCE/inbox/.cursor/$NAME"; off="$READ_OUT"; }
+        num "$off" || off=0
+        [ "$INBOX_SIZE" -gt "$((10#$off))" ] && i="$(tail -c +"$((10#$off + 1))" "$HANDOVER_ROOT_ONCE/inbox/$NAME.md" | wc -l | tr -d ' ')"
+    fi
+    UNREAD_N=$((b + i))
+}
+last_stamp="" last_b="" UNREAD_N=0
 
 konsole() { # konsole <method> [args]: one Session call into $out; a failure ends the waker
     if ! out="$("$QDBUS" "$SERVICE" "$SESSION" "org.kde.konsole.Session.$1" "${@:2}" 2>&1)"; then
@@ -190,8 +243,11 @@ while :; do
         echo "bus-idle-waker: konsole pid $PID gone, stopping: $NAME" >&2
         exit 0
     fi
-    n="$(unread)"
-    now="$(date +%s.%N)"
+    unread
+    n="$UNREAD_N"
+    now="${EPOCHREALTIME:-}"
+    [ -n "$now" ] || now="$(date +%s.%N)"
+    now="${now/,/.}"
     if [ "${n:-0}" -gt 0 ]; then
         if [ "$n" != "$prev_n" ]; then wakes=0; clear_capped; fi
         prev_n="$n"
@@ -209,7 +265,10 @@ while :; do
             named_target
             # a dialog can open between the first read and the keystroke: read the screen again right before sending
             if at_prompt; then
-                konsole sendText "You have unread himmel messages: read them now."$'\r'
+                # the TUI treats a \r glued to pasted text as part of the paste, so the Enter is its own call
+                konsole sendText "You have unread himmel messages: call mcp__himmel-bus__read now."
+                sleep 0.3
+                konsole sendText $'\r'
                 last="$now"
                 wakes=$((wakes + 1))
                 if [ "$wakes" -ge "$MAX_WAKES" ]; then

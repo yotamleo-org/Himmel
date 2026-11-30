@@ -145,6 +145,21 @@ if [ "$LABEL" = "suite" ] && [ "${1:-}" != "bash" ] && QR_TOP=$(git rev-parse --
     done
 fi
 
+QR_RUN_TMP=""
+# shellcheck source=lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$_csg_dir/lib/himmel-tmp.sh" ] && . "$_csg_dir/lib/himmel-tmp.sh" \
+    && QR_ROOT="$(himmel_tmp_root)" && QR_RUN_TMP="$(himmel_tmp_mkdir run)"; }; then
+    echo "ERR quiet-run: no usable disk temp root (HIMMEL_TMP_ROOT, default \$HOME/himmel_tmp); refusing rather than using /tmp" >&2
+    exit 2
+fi
+case "${TMPDIR:-}" in
+    "$QR_ROOT"/?*) QR_LOG_DIR="$TMPDIR" ;;
+    *) QR_LOG_DIR="$QR_ROOT" ;;
+esac
+export TMPDIR="$QR_RUN_TMP" HIMMEL_TMP_ROOT="$QR_RUN_TMP"
+trap 'rm -rf "$QR_RUN_TMP"' EXIT
+
 # label `suite` is a suite chokepoint -- whatever it runs (bash
 # test-*.sh, bun test, node --test) takes a slot of the machine-wide suite
 # budget first, and a busy budget fails loud with rc 75 (SUITE_LOCK_WAIT=<n>
@@ -159,7 +174,7 @@ if [ "$LABEL" = "suite" ]; then
     SEM_RC=0
     suite_sem_acquire suite "bash scripts/quiet-run.sh suite -- $*" || SEM_RC=$?
     [ "$SEM_RC" -eq 0 ] || exit "$SEM_RC"
-    trap suite_sem_release EXIT
+    trap 'suite_sem_release; rm -rf "$QR_RUN_TMP"' EXIT
     # No suite reads the operator's OS keyring.
     export HIMMEL_SECRETS_KEYRING=off
     # No suite writes the live quota state (gh-quota.sh): a stubbed 0 there
@@ -170,11 +185,11 @@ if [ "$LABEL" = "suite" ]; then
             exit 2
         }
         export HIMMEL_QUOTA_DIR="$QR_QUOTA_DIR"
-        trap 'suite_sem_release; rm -rf "$QR_QUOTA_DIR"' EXIT
+        trap 'suite_sem_release; rm -rf "$QR_QUOTA_DIR" "$QR_RUN_TMP"' EXIT
     fi
 fi
 
-LOG="${TMPDIR:-/tmp}/quiet-run-${LABEL}-$(date +%Y%m%d-%H%M%S)-$$.log"
+LOG="$QR_LOG_DIR/quiet-run-${LABEL}-$(date +%Y%m%d-%H%M%S)-$$.log"
 
 {
     echo "=== quiet-run $LABEL @ $(date -Iseconds) ==="
@@ -186,16 +201,6 @@ LOG="${TMPDIR:-/tmp}/quiet-run-${LABEL}-$(date +%Y%m%d-%H%M%S)-$$.log"
 # command spawned) running with no owning session. Run the command as its own
 # process group (`set -m`; unlike a bare `&` it keeps stdin) and, on
 # TERM/INT/HUP, reap that whole group before exiting 128+signal.
-# ponytail: SIGKILL of the wrapper itself cannot be trapped, so a kill -9'd
-# quiet-run still orphans its command; a command that calls setsid/setpgid
-# leaves the group and escapes the reap; and a caller that started quiet-run as
-# a non-interactive `&` job handed it SIGINT already ignored, which bash cannot
-# trap (TERM/HUP still reap). With a tty on stdin the command stays in the
-# foreground group instead: a background group that reads the terminal is
-# stopped by SIGTTIN, and ^C already reaches the whole foreground group there,
-# so that path keeps the earlier shape (a `kill <pid>` of the wrapper
-# alone still orphans it). A command that opens /dev/tty while stdin is not a
-# tty is stopped the same way in the grouped path.
 # shellcheck disable=SC2329,SC2317  # invoked only through the traps below
 reap() {
     local sig="$1" code="$2" i=0

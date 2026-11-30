@@ -110,13 +110,6 @@
 # file or into the primary .claude/, python or node writing one, git checkout
 # or restore of one, and any write chained after a reader.
 #
-# ponytail: a variable-built path (`f="$HOME/.claude/settings.json"; cat
-# "$f"`), a glob (`cat .cla*/settings.json`), a symlink staged to alias the
-# file, or an absolute path into a SECOND clone of this repo elsewhere on
-# disk (not this session's own primary) get no special handling here — none
-# are text-matchable without a shell parser, and the Claude permission
-# matcher (`permissions.deny` patterns), not this hook, is the right layer
-# for that residual.
 #
 # Hook input arrives on stdin as JSON. Exit codes:
 #   0 — allow
@@ -137,7 +130,7 @@ if ! { [ -r "$SCRIPT_DIR/../lib/py-armor.sh" ] && . "$SCRIPT_DIR/../lib/py-armor
     exit 2
 fi
 
-# >>> BEGIN shell-tokenize (HIMMEL-3546; canonical: scripts/hooks/lib/shell-tokenize.sh) >>>
+# >>> BEGIN shell-tokenize (canonical: scripts/hooks/lib/shell-tokenize.sh) >>>
 # st_tokenize CMD — split CMD into words and segments the way bash reads it,
 # expanding nothing. Returns 0 (ST_OK=1) on success, 1 (ST_OK=0) on anything
 # it does not model — an unterminated quote, an unmatched `)`, `;;`, a
@@ -245,14 +238,7 @@ st_tokenize() {
                         done
                         [ "$j" -lt "$n" ] || return 1
                         # The shell runs the decoded word (`$'\x2dr'` is -r).
-                        # ${…@E} is bash 4.4+; an older bash
-                        # keeps the raw body, as before (declining here would
-                        # switch guard_unwrap off for the whole command, J1946
-                        # B1). The eval'd text is constant, never input.
-                        if [ "${BASH_VERSINFO[0]}" -gt 4 ] \
-                            || { [ "${BASH_VERSINFO[0]}" = 4 ] && [ "${BASH_VERSINFO[1]}" -ge 4 ]; }; then
-                            eval 'body=${body@E}'
-                        fi
+                        _st_ansic_e "$body" || return 1; body=$_ST_DEC
                         _st_q; w=$w$body; i=$((j + 1))
                         ;;
                     '"') _st_q; ctx=${ctx}D; i=$((i + 2)) ;;
@@ -373,6 +359,105 @@ st_tokenize() {
 _st_q() { # the next byte appended to the word is quoted or escaped
     [ "$wqpos" -ge 0 ] || wqpos=${#w}
     wq=1; win=1
+}
+
+# _st_ansic_e BODY — _ST_DEC is BODY decoded the way ${BODY@E} decodes it. False for a
+# control-letter escape followed by a backslash: bash 3.2, bash 5 and zsh read the pair
+# three ways, so no decoding of it is safe and the caller refuses the word.
+# shellcheck disable=SC1003 # literal \ bytes, not escaped quotes
+_st_ansic_e() {
+    local r=$1
+    case "$r" in
+        *'\c\'*)
+            while [ -n "$r" ]; do
+                case "$r" in
+                    '\c\'*) return 1 ;;
+                    '\'?*) r=${r:2} ;;
+                    *) r=${r:1} ;;
+                esac
+            done ;;
+    esac
+    if [ "${BASH_VERSINFO[0]}" -gt 4 ] \
+        || { [ "${BASH_VERSINFO[0]}" = 4 ] && [ "${BASH_VERSINFO[1]}" -ge 4 ]; }; then
+        eval '_ST_DEC=${1@E}'
+    else
+        _st_ansic_walk "$1"
+    fi
+}
+
+_st_emit() {
+    local ch
+    [ "$1" -gt 0 ] || return 1
+    printf -v ch '\\0%03o' "$1"
+    printf -v ch '%b' "$ch"
+    _ST_DEC=$_ST_DEC$ch
+}
+
+# _st_ansic_walk BODY — _st_ansic_e for a bash without @E. A u or U escape
+# decodes to ASCII although bash 3.2 keeps it as written: zsh and bash 4.2+
+# decode it, so the guard reads the stricter word. Above ASCII it stays as
+# written, because the shell's own result there depends on the locale.
+# shellcheck disable=SC1003 # literal \ bytes
+_st_ansic_walk() {
+    local b=$1 n=${#1} i=0 c k v d max
+    _ST_DEC=''
+    while [ "$i" -lt "$n" ]; do
+        c=${b:i:1}
+        if [ "$c" != '\' ]; then _ST_DEC=$_ST_DEC$c; i=$((i + 1)); continue; fi
+        c=${b:i+1:1}
+        k=$((i + 2)); v=''
+        case "$c" in
+            a) _ST_DEC=$_ST_DEC$'\007' ;;
+            b) _ST_DEC=$_ST_DEC$'\010' ;;
+            e | E) _ST_DEC=$_ST_DEC$'\033' ;;
+            f) _ST_DEC=$_ST_DEC$'\014' ;;
+            n) _ST_DEC=$_ST_DEC$'\n' ;;
+            r) _ST_DEC=$_ST_DEC$'\r' ;;
+            t) _ST_DEC=$_ST_DEC$'\t' ;;
+            v) _ST_DEC=$_ST_DEC$'\013' ;;
+            '\') _ST_DEC=$_ST_DEC'\' ;;
+            "'") _ST_DEC=$_ST_DEC"'" ;;
+            '"') _ST_DEC=$_ST_DEC'"' ;;
+            '?') _ST_DEC=$_ST_DEC'?' ;;
+            [0-7])
+                k=$((i + 1))
+                while [ "${#v}" -lt 3 ]; do
+                    d=${b:k:1}
+                    case "$d" in [0-7]) v=$v$d; k=$((k + 1)) ;; *) break ;; esac
+                done
+                _st_emit $((8#$v & 255)) || return 0
+                ;;
+            x | u | U)
+                case "$c" in x) max=2 ;; u) max=4 ;; *) max=8 ;; esac
+                while [ "${#v}" -lt "$max" ]; do
+                    d=${b:k:1}
+                    case "$d" in [0-9A-Fa-f]) v=$v$d; k=$((k + 1)) ;; *) break ;; esac
+                done
+                if [ -z "$v" ]; then
+                    _ST_DEC=$_ST_DEC'\'$c
+                elif [ "$c" = x ]; then
+                    _st_emit $((16#$v)) || return 0
+                elif [ $((16#$v)) -ge 128 ]; then
+                    _ST_DEC=$_ST_DEC'\'$c$v
+                else
+                    _st_emit $((16#$v)) || return 0
+                fi
+                ;;
+            c)
+                d=${b:k:1}
+                if [ -z "$d" ]; then
+                    _ST_DEC=$_ST_DEC'\c'
+                else
+                    k=$((k + 1))
+                    if [ "$d" = '?' ]; then v=127; else printf -v v %d "'$d"; v=$((v & 31)); fi
+                    _st_emit "$v" || return 0
+                fi
+                ;;
+            '') _ST_DEC=$_ST_DEC'\'; k=$((i + 1)) ;;
+            *) _ST_DEC=$_ST_DEC'\'$c ;;
+        esac
+        i=$k
+    done
 }
 
 # shellcheck disable=SC1003,SC2016,SC2034 # literal \ ` $ bytes; ST_* are read by the caller
@@ -624,17 +709,117 @@ canon() {
     esac
 }
 
+FENCE_DONE=0 T3_FILES="" T3_DIRS="" REG_DIRS="" AGY_DIRS="" HRN_DIRS=""
+_hrn_live_dir() {
+    local root="$SCRIPT_DIR/../.." line=""
+    _HRN="$root/scripts/harnesses"
+    [ -f "$root/.git" ] || return 0
+    IFS= read -r line <"$root/.git" || [ -n "$line" ] || return 0
+    line=${line#gitdir: }
+    line=${line%$'\r'}
+    case "$line" in /* | [A-Za-z]:*) ;; *) line="$root/$line" ;; esac
+    case "$line" in */.git/worktrees/*) _HRN="${line%/.git/worktrees/*}/scripts/harnesses" ;; esac
+}
+
+fence_paths() {
+    [ "$FENCE_DONE" = 1 ] && return 0
+    FENCE_DONE=1
+    local h i=0 n out line
+    local -a fp_want=() fp_kind=() fp_got=()
+    for h in "${HOME:+$HOME/.t3}" "${T3CODE_HOME:-}"; do
+        [ -n "$h" ] || continue
+        fp_want[${#fp_want[@]}]="$h/userdata/settings.json" fp_kind[${#fp_kind[@]}]=f
+        fp_want[${#fp_want[@]}]="$h/userdata" fp_kind[${#fp_kind[@]}]=d
+        fp_want[${#fp_want[@]}]="$h" fp_kind[${#fp_kind[@]}]=d
+        fp_want[${#fp_want[@]}]="$h/userdata/providers/antigravity" fp_kind[${#fp_kind[@]}]=a
+    done
+    for h in "${HOME:+$HOME/.claude}" "${CLAUDE_CONFIG_DIR:-}"; do
+        [ -n "$h" ] || continue
+        fp_want[${#fp_want[@]}]="$h/sessions" fp_kind[${#fp_kind[@]}]=r
+    done
+    if [ -n "${HOME:-}" ]; then
+        fp_want[${#fp_want[@]}]="$HOME/.gemini/config" fp_kind[${#fp_kind[@]}]=a
+    fi
+    _hrn_live_dir
+    fp_want[${#fp_want[@]}]="$_HRN" fp_kind[${#fp_kind[@]}]=h
+    n=${#fp_want[@]}
+    [ "$n" -gt 0 ] || return 0
+    if [ "$CANON_MODE" = realpath-m ]; then
+        # prim-ok: the probed realpath -m arm of this guard's own canon(), batched
+        out=$(realpath -m -- "${fp_want[@]}" 2>/dev/null) || out=""  # swallow-ok: a short or empty answer falls back to canon() per path below
+        while IFS= read -r line; do fp_got[${#fp_got[@]}]=$line; done <<<"$out"
+    fi
+    if [ "${#fp_got[@]}" != "$n" ]; then
+        fp_got=()
+        while [ "$i" -lt "$n" ]; do
+            fp_got[i]=$(canon "${fp_want[i]}") || fp_got[i]=""
+            i=$((i + 1))
+        done
+        i=0
+    fi
+    local g w ok nc
+    while [ "$i" -lt "$n" ]; do
+        g=${fp_got[i]%/} w=${fp_want[i]%/} ok=0
+        if [ -n "$g" ]; then
+            if [ -L "$w" ]; then
+                ok=1
+            else
+                nc=0
+                shopt -q nocasematch && nc=1
+                shopt -s nocasematch
+                [[ ${g##*/} == "${w##*/}" ]] && ok=1
+                [ "$nc" = 1 ] || shopt -u nocasematch
+            fi
+        fi
+        if [ "$ok" = 1 ]; then
+            case "${fp_kind[i]}" in
+                f) T3_FILES="$T3_FILES$g"$'\n' ;;
+                d) T3_DIRS="$T3_DIRS$g"$'\n' ;;
+                r) REG_DIRS="$REG_DIRS$g"$'\n' ;;
+                a) AGY_DIRS="$AGY_DIRS$g"$'\n' ;;
+                h) HRN_DIRS="$HRN_DIRS$g"$'\n' ;;
+            esac
+        fi
+        i=$((i + 1))
+    done
+    return 0
+}
+
+_fence_match() {
+    local line nc=0 hit=1
+    shopt -q nocasematch && nc=1
+    shopt -s nocasematch
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        if [[ $2 == "$line" ]] || { [ "${3:-}" = under ] && [[ $2 == "$line"/* ]]; }; then
+            hit=0
+            break
+        fi
+    done <<<"$1"
+    [ "$nc" = 1 ] || shopt -u nocasematch
+    return "$hit"
+}
+
 # check_target RAW_TARGET — resolve RAW_TARGET (joined onto $cwd if relative)
 # and test it against the deny predicate. Prints exactly one of:
 #   "deny <reason>: <canonicalised path>"
 #   "allow"
 #   "unknown"                      (canonicalisation failed)
 # Never exits — callers decide fail-open vs fail-closed on "unknown".
+_is_agy_artifact_path() {
+    local lc
+    lc=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    case "$lc" in
+        */userdata/providers/antigravity/*/antigravity-acp/brain|*/userdata/providers/antigravity/*/antigravity-acp/brain/*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 check_target() {
-    local raw="$1" t real base parent parent_base
+    local raw="$1" t real base parent parent_base is_agents_live=0
     t="$raw"
     case "$t" in
-        /*|[A-Za-z]:/*|[A-Za-z]:\\*) : ;;   # already absolute (POSIX or Windows drive form)
+        /*|[A-Za-z]:/*|[A-Za-z]:\\*) : ;;
         *) t="$cwd/$t" ;;
     esac
 
@@ -644,26 +829,41 @@ check_target() {
         return
     fi
 
-    # Case-FOLDED basename/parent match: NTFS and
-    # APFS/HFS+ are case-insensitive by default, so `.CLAUDE/SETTINGS.JSON`
-    # and `.claude/settings.json` name the SAME live file there — a
-    # case-sensitive `case` match would let alternate casing walk straight
-    # past this security fence. Fold both sides to lowercase before
-    # comparing; per scripts/hooks/CLAUDE.md a security fence prefers a
-    # false positive (denying an unrelated same-name-different-case file on
-    # a case-SENSITIVE filesystem, vanishingly unlikely for this basename)
-    # over a false negative (missing the real bypass).
+    fence_paths
+    if _fence_match "$REG_DIRS" "$real" under; then
+        echo "deny registry Claude Code session registry: $real"
+        return
+    fi
+    if _fence_match "$AGY_DIRS" "$real" under && ! _is_agy_artifact_path "$real"; then
+        echo "deny agy Antigravity/Gemini live config: $real"
+        return
+    fi
+    if _fence_match "$HRN_DIRS" "$real" under; then
+        echo "deny harness live harness registry: $real"
+        return
+    fi
+
     base=$(basename "$real")
     base_lc=$(printf '%s' "$base" | tr '[:upper:]' '[:lower:]')
     case "$base_lc" in
         settings.json|settings.local.json) : ;;
+        hooks.json|skills.json) is_agents_live=1 ;;
         *) echo "allow"; return ;;
     esac
+
+    if [ "$is_agents_live" = 0 ] && _fence_match "$T3_FILES" "$real"; then
+        echo "deny t3 T3 Code settings file: $real"
+        return
+    fi
 
     parent=$(dirname "$real")
     parent_base=$(basename "$parent")
     parent_base_lc=$(printf '%s' "$parent_base" | tr '[:upper:]' '[:lower:]')
-    if [ "$parent_base_lc" != ".claude" ]; then
+    if [ "$is_agents_live" = 1 ]; then
+        if [ "$parent_base_lc" != ".agents" ]; then
+            echo "allow"; return
+        fi
+    elif [ "$parent_base_lc" != ".claude" ]; then
         echo "allow"; return
     fi
 
@@ -734,6 +934,416 @@ check_target() {
     echo "allow"
 }
 
+_drop_plain_t3_worktree_paths() {
+    local rest=$1 m tail out=""
+    local wt_re='\.t3/worktrees/([^[:space:];&|<>()]*)'
+    _T3WT_TEXT=$1
+    has_traversal_dots "$1" && return 0
+    while [[ $rest =~ $wt_re ]]; do
+        m=${BASH_REMATCH[0]} tail=${BASH_REMATCH[1]}
+        out=$out${rest%%"$m"*}
+        rest=${rest#*"$m"}
+        case "$tail" in
+            ''|[!a-z0-9_]*|*[\$\`*?[\{]*) out=$out$m ;;
+            *) out=${out}t3-worktree/$tail ;;
+        esac
+    done
+    _T3WT_TEXT=$out$rest
+}
+
+_text_names_t3_data_dir() {
+    local t3home=""
+    local dir_re='(^|[^a-z0-9_.-])\.t3([^a-z0-9_.-]|$)'
+    [[ $1 =~ $dir_re ]] && return 0
+    case "$1" in *t3code_home*|*userdata/settings*) return 0 ;; esac
+    [ -n "${T3CODE_HOME:-}" ] || return 1
+    t3home=$(canon "$T3CODE_HOME" | tr '[:upper:]' '[:lower:]') || t3home=""
+    t3home=${t3home%/}
+    [ -n "$t3home" ] || return 1
+    case "$1" in *"$t3home/userdata"*) return 0 ;; esac
+    return 1
+}
+
+mentions_t3_settings() {
+    local c="$1"
+    local settings_leaf_glob_re='userdata/[^/[:space:];&|<>()]*[*?[{$]'
+    c=${c//\\//}
+    c=${c//[\"\']/}
+    if [ "$mentions_settings" != 1 ] && ! [[ $c =~ $settings_leaf_glob_re ]]; then
+        return 1
+    fi
+    _drop_plain_t3_worktree_paths "$c"
+    _text_names_t3_data_dir "$_T3WT_TEXT"
+}
+
+t3_deny_message() {
+    cat >&2 <<EOF
+⛔ block-edit-live-settings: refusing $1 on \`$2\` — it can write T3 Code's
+settings file, \${T3CODE_HOME:-\$HOME/.t3}/userdata/settings.json.
+
+That file holds T3's provider instances and the environment variables each
+instance starts its agent with, so a write there can create an instance that
+carries a himmel bypass flag. The operator changes it in T3's settings UI.
+
+Reading it with cat, jq, grep and the other read-only commands stays allowed.
+
+Bypass (single-run, set in the LAUNCHING shell — a per-call prefix cannot
+reach the hook process):
+
+    EDIT_LIVE_SETTINGS_OK=1 claude
+EOF
+}
+
+_text_names() {
+    local line s nc=0 hit=1
+    shopt -q nocasematch && nc=1
+    shopt -s nocasematch
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        for s in '' / /.; do
+            case "$2" in
+                *"$line$s" | *"$line$s"[[:space:]\;\&\|\)\<\>]*) hit=0; break 2 ;;
+            esac
+        done
+        if [ "$3" = 1 ]; then
+            case "$2" in *"$line"/*) hit=0; break ;; esac
+        fi
+    done <<<"$1"
+    [ "$nc" = 1 ] || shopt -u nocasematch
+    return "$hit"
+}
+
+mentions_t3_dir_dest() {
+    local c="$1"
+    # shellcheck disable=SC2016 # literal $home / ${home} text, not expansion
+    local home_re='(~|\$home|\$\{home\})/\.t3(/userdata)?(/\.?)?([[:space:];&|)<>]|$)'
+    # shellcheck disable=SC2016 # literal $t3code_home text, not expansion
+    local var_re='\$\{?t3code_home\}?(/userdata)?(/\.?)?([[:space:];&|)<>]|$)'
+    c=${c//\\//}
+    c=${c//[\"\']/}
+    case "$c" in *t3*) ;; *) return 1 ;; esac
+    [[ $c =~ $home_re ]] && return 0
+    [[ $c =~ $var_re ]] && return 0
+    fence_paths
+    _text_names "$T3_DIRS" "$c" 0
+}
+
+_host_text_masked() {
+    local k j script aw np nm=0 out=''
+    local -a pw=() mask=()
+    [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] && [ "$ST_NSEG" = 1 ] && [ -z "${ST_SEP[0]}" ] || return 1
+    k=0
+    while [ "$k" -lt "$ST_N" ]; do
+        [ "${ST_X[k]}" = 0 ] || return 1
+        if [ -z "${ST_RO[k]}" ]; then
+            [ "${ST_A[k]}" != 1 ] || return 1
+            pw[${#pw[@]}]=$k
+        fi
+        k=$((k + 1))
+    done
+    np=${#pw[@]}
+    [ "$np" -gt 0 ] || return 1
+    script=${ST_LW[pw[0]]} aw=1
+    case "$script" in bash | sh | node) if [ "$np" -gt 1 ]; then
+        case "${ST_LW[pw[1]]}" in -*) script='' ;; *) script=${ST_LW[pw[1]]} aw=2 ;; esac
+    fi ;; esac
+    case "$script" in
+        scripts/vm/guest-exec.sh | */scripts/vm/guest-exec.sh)
+            j=$aw
+            while [ "$j" -lt "$np" ]; do
+                if [ "${ST_LW[pw[j]]}" = -- ]; then
+                    j=$((j + 1))
+                    while [ "$j" -lt "$np" ]; do mask[pw[j]]=1 nm=$((nm + 1)); j=$((j + 1)); done
+                    break
+                fi
+                j=$((j + 1))
+            done
+            ;;
+        scripts/handover/chief-kit/append-results.sh | */scripts/handover/chief-kit/append-results.sh)
+            if [ "$np" -gt $((aw + 1)) ]; then mask[pw[aw + 1]]=1 nm=$((nm + 1)); fi
+            ;;
+        scripts/jira/dist/index.js | */scripts/jira/dist/index.js)
+            if [ "$np" -gt $((aw + 2)) ] && [ "${ST_LW[pw[aw]]}" = comment ]; then
+                j=$((aw + 2))
+                if [ "${ST_LW[pw[j]]}" = --edit ]; then j=$((j + 2)); fi
+                if [ "$j" -lt "$np" ]; then
+                    case "${ST_LW[pw[j]]}" in -*) ;; *) mask[pw[j]]=1 nm=$((nm + 1)) ;; esac
+                fi
+            fi
+            j=$((aw + 1))
+            while [ "$j" -lt "$np" ]; do
+                case "${ST_LW[pw[j - 1]]}" in
+                    --comment | --desc | --description | --summary | --title) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                esac
+                j=$((j + 1))
+            done
+            ;;
+    esac
+    [ "$nm" -gt 0 ] || return 1
+    k=0
+    while [ "$k" -lt "$ST_N" ]; do
+        if [ -z "${mask[k]-}" ]; then
+            [ -z "${ST_RO[k]}" ] || out="$out${ST_RO[k]} "
+            out="$out${ST_LW[k]} "
+        fi
+        k=$((k + 1))
+    done
+    HOST_LC=$out
+    return 0
+}
+
+mentions_claude_registry() {
+    local c="$1"
+    # shellcheck disable=SC2016 # literal $home, ${home} and backtick text, not expansion
+    local home_re='(~[a-z0-9._-]*|\$home|\$\{home\}|[)`])/\.claude/sessions([^a-z0-9_.-]|$)'
+    # shellcheck disable=SC2016 # literal $claude_config_dir text, not expansion
+    local var_re='\$\{?claude_config_dir\}?/sessions([^a-z0-9_.-]|$)'
+    c=${c//\\//}
+    c=${c//[\"\']/}
+    case "$c" in *sessions*) ;; *) return 1 ;; esac
+    [[ $c =~ $home_re ]] && return 0
+    [[ $c =~ $var_re ]] && return 0
+    fence_paths
+    _text_names "$REG_DIRS" "$c" 1
+}
+
+mentions_harness_registry() {
+    local c="$1"
+    c=${c//\\//}
+    c=${c//[\"\']/}
+    case "$c" in *harnesses*) ;; *) return 1 ;; esac
+    fence_paths
+    _text_names "$HRN_DIRS" "$c" 1
+}
+
+cwd_in_harness_registry() {
+    local here
+    case "$cwd" in *harnesses*) ;; *) return 1 ;; esac
+    here=$(canon "$cwd") || return 0
+    fence_paths
+    _fence_match "$HRN_DIRS" "$here" under
+}
+
+harness_deny_message() {
+    cat >&2 <<EOF
+⛔ block-edit-live-settings: refusing $1 on \`$2\` — it can write the live
+harness registry, the primary checkout's scripts/harnesses/.
+
+guard-t3-thread-tools.sh and block-read-secrets.sh read those descriptors on
+every call: what an agent may launch and which login-token files are fenced.
+Edit your worktree's own copy and land it through a PR.
+
+Bypass (single-run, set in the LAUNCHING shell — a per-call prefix cannot
+reach the hook process):
+
+    EDIT_LIVE_SETTINGS_OK=1 claude
+EOF
+}
+
+mentions_agy_live_config() {
+    local c="$1"
+    # shellcheck disable=SC2016
+    local gem_re='(~[a-z0-9._-]*|\$home|\$\{home\}|[)`])/\.gemini/config([^a-z0-9_.-]|$)'
+    # shellcheck disable=SC2016
+    local t3_agy_re='(\.t3|\$\{?t3code_home\}?)/userdata/providers/antigravity([^a-z0-9_.-]|$)'
+    c=${c//\\//}
+    c=${c//[\"\']/}
+    case "$c" in
+        *antigravity-acp/brain/*)
+            case "$c" in
+                *.gemini/config*|*antigravity-oauth-token*) ;;
+                *) return 1 ;;
+            esac
+            ;;
+    esac
+    case "$c" in *.gemini/config*|*providers/antigravity*|*antigravity-oauth-token*) ;; *) return 1 ;; esac
+    case "$c" in *antigravity-oauth-token*) return 0 ;; esac
+    [[ $c =~ $gem_re ]] && return 0
+    [[ $c =~ $t3_agy_re ]] && return 0
+    fence_paths
+    _text_names "$AGY_DIRS" "$c" 1
+}
+
+_agy_verb_ro() {
+    case "$1" in list|validate|help|-h|--help) return 0 ;; esac
+    return 1
+}
+
+_agy_seg_writes() {
+    _agy_seg_scan 0 "$@" || _agy_seg_scan 1 "$@"
+}
+
+_agy_seg_scan() {
+    local mk=$1 st=0 first=1 app=0 w b cw='' asg_re='^[a-z_][a-z0-9_]*\+?='
+    shift
+    for w in "$@"; do
+        [ -n "$w" ] || continue
+        b=${w%$'\001'}
+        b=${b##*/}
+        if [ "$first" = 1 ]; then
+            case "$w" in [a-z_]*=*) [[ $w =~ $asg_re ]] || st=$mk; continue ;; esac
+            first=0
+            cw=$b
+            case "$cw" in *'$'*) st=1; continue ;; esac
+            if [ "$mk" = 1 ]; then
+                case "$cw" in
+                    '{'|'['|'[[') ;;
+                    *'{'*|*'*'*|*'?'*|*'['*) st=1; continue ;;
+                esac
+            fi
+            case "$w" in *\$\{*) case "$cw" in *\}*) st=1; continue ;; esac ;; esac
+        fi
+        case "$b" in xargs|parallel|entr) app=1 ;; esac
+        case "$st" in
+            0) [ "$b" != agy ] || st=1 ;;
+            1) case "$w" in plugin|plugins|mcp|*$'\001') st=2 ;; esac ;;
+            2) _agy_verb_ro "$w" || return 0; st=0 ;;
+        esac
+    done
+    [ "$st" = 2 ] && [ "$app" = 1 ] && return 0
+    return 1
+}
+
+_agy_mask_quoted_redirects() {
+    printf '%s' "$1" | LC_ALL=C awk 'BEGIN { RS = "\001"; ORS = "" }
+        { n = length($0); q = ""
+          for (i = 1; i <= n; i++) {
+              c = substr($0, i, 1)
+              if (q != "") { if (c == q) q = ""; else if (c == "<") c = "\002"; else if (c == ">") c = "\003" }
+              else if (c == "\"" || c == "\047") q = c
+              printf "%s", c
+          } }'
+}
+
+_agy_text_writes() {
+    local LC_ALL=C s seg k rc=1
+    local -a ws
+    local rre='&?[0-9]*[<>]+[&|]?[[:space:]]*[^[:space:]<>;&|()`]*'
+    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    s=${s//\\$'\n'/}
+    case "$s" in *[\"\']*) case "$s" in *[\<\>]*) s=$(_agy_mask_quoted_redirects "$s") ;; esac ;; esac
+    s=${s//[\"\']/}
+    while [[ $s =~ $rre ]]; do s=${s/"${BASH_REMATCH[0]}"/ }; done
+    s=${s//[()\`]/ }
+    s=${s//[;&|]/$'\n'}
+    while IFS= read -r seg || [ -n "$seg" ]; do
+        ws=()
+        read -ra ws <<< "$seg"
+        [ "${#ws[@]}" -gt 0 ] || continue
+        for k in "${!ws[@]}"; do
+            case "${ws[k]}" in *'$'*|*'*'*|*'?'*|*'['*|*'{'*) ws[k]=${ws[k]}$'\001' ;; esac
+        done
+        if _agy_seg_writes "${ws[@]}"; then rc=0; break; fi
+    done <<< "$s"
+    return "$rc"
+}
+
+agy_cli_writes() {
+    local i=0 s=0 d=0 bt=0 sep first=1 la=0 fo=0 nested=0 shellc=0 w prevw='' opener closer
+    local -a sw=() stw=() stf=()
+    if [ "$TOK" != 1 ]; then
+        _agy_text_writes "$cmd"
+        return
+    fi
+    while [ "$s" -lt "$ST_NSEG" ]; do
+        while [ "$i" -lt "$ST_N" ] && [ "${ST_S[i]}" = "$s" ]; do
+            if [ -n "${ST_RO[i]}" ]; then i=$((i + 1)); continue; fi
+            if [ "$first" = 1 ] && [ "${ST_A[i]}" = 1 ]; then la=1; i=$((i + 1)); continue; fi
+            la=0
+            w=${ST_LW[i]}
+            if [ "$first" = 1 ]; then
+                first=0
+                case "${w##*/}" in
+                    bash|sh|zsh|dash|ksh) shellc=1 ;;
+                    eval|xargs|ssh|sudo|env|timeout|nohup|nice|watch|time|command|exec|setsid|stdbuf|flock) nested=1 ;;
+                esac
+            elif [ "$shellc" = 1 ]; then
+                case "$w" in
+                    -[!-]*c*) nested=1 ;;
+                    -*) ;;
+                    *) case "$prevw" in -o|+o|-O|+O|--rcfile|--init-file) ;; *) [ "$nested" = 1 ] || shellc=0 ;; esac ;;
+                esac
+            fi
+            prevw=$w
+            if [ "$nested" = 1 ] && _agy_text_writes "$w"; then return 0; fi
+            if [ "${ST_X[i]}" = 1 ] || [ "${ST_G[i]}" = 1 ]; then w=$w$'\001'; fi
+            sw[${#sw[@]}]=$w
+            i=$((i + 1))
+        done
+        sep=${ST_SEP[s]-}
+        opener=0 closer=0
+        case "$sep" in
+            \$\(|\<\(|\>\() opener=1 ;;
+            '`') if [ "$bt" = 1 ]; then closer=1; else opener=1; fi ;;
+            ')') [ "$d" -gt 0 ] && closer=1 ;;
+        esac
+        if [ "$opener" = 1 ]; then
+            [ "$sep" != '`' ] || bt=1
+            fo=0
+            if [ "$first" = 1 ] && [ "$la" = 1 ]; then
+                fo=1
+            else
+                sw[${#sw[@]}]=$'$()\001'
+            fi
+            stw[d]=$(IFS=$'\002'; printf '%s' "${sw[*]}")
+            stf[d]="$fo"$'\002'"$nested"$'\002'"$shellc"$'\002'"$prevw"
+            d=$((d + 1))
+            sw=() first=1 la=0 nested=0 shellc=0 prevw=''
+        else
+            if [ "${#sw[@]}" -gt 0 ] && _agy_seg_writes "${sw[@]}"; then return 0; fi
+            sw=() first=1 la=0 nested=0 shellc=0 prevw=''
+            if [ "$closer" = 1 ]; then
+                d=$((d - 1))
+                [ "$sep" != '`' ] || bt=0
+                IFS=$'\002' read -r -a sw <<< "${stw[d]}"
+                IFS=$'\002' read -r first nested shellc prevw <<< "${stf[d]}"
+            fi
+        fi
+        s=$((s + 1))
+    done
+    if [ "${#sw[@]}" -gt 0 ] && _agy_seg_writes "${sw[@]}"; then return 0; fi
+    while [ "$d" -gt 0 ]; do
+        d=$((d - 1))
+        sw=()
+        IFS=$'\002' read -r -a sw <<< "${stw[d]}"
+        if [ "${#sw[@]}" -gt 0 ] && _agy_seg_writes "${sw[@]}"; then return 0; fi
+    done
+    return 1
+}
+
+agy_deny_message() {
+    cat >&2 <<EOF
+⛔ block-edit-live-settings: refusing $1 on \`$2\` — it can write Antigravity/Gemini
+live user configuration (~/.gemini/config/ or \${T3CODE_HOME:-\$HOME/.t3}/userdata/providers/antigravity/),
+or it runs an agy plugin/mcp subcommand that does (agy ignores GEMINI_HOME there; only
+list, validate and help are read-only).
+
+Reading it with cat, jq, ls, grep or the Read tool stays allowed (except OAuth tokens).
+
+Bypass (single-run, set in the LAUNCHING shell):
+
+    EDIT_LIVE_SETTINGS_OK=1 claude
+EOF
+}
+
+registry_deny_message() {
+    cat >&2 <<EOF
+⛔ block-edit-live-settings: refusing $1 on \`$2\` — it can write Claude Code's
+session registry, \${CLAUDE_CONFIG_DIR:-\$HOME/.claude}/sessions/.
+
+That directory is Claude Code's own session registry, one file per running
+claude process. The chief guards trust the session name written there
+(scripts/lib/session-name.sh), and nothing but Claude Code writes it.
+
+Reading it with cat, jq, ls, grep or the Read tool stays allowed.
+
+Bypass (single-run, set in the LAUNCHING shell — a per-call prefix cannot
+reach the hook process):
+
+    EDIT_LIVE_SETTINGS_OK=1 claude
+EOF
+}
+
 # check_claude_dir_target RAW_OPERAND — the Bash arm's operand check
 # like check_target, but an operand that resolves to
 # a `.claude` DIRECTORY ITSELF (a symlinked dir used as a dir-destination) is
@@ -752,6 +1362,11 @@ check_claude_dir_target() {
     real=""; real=$(canon "$t") || real=""
     if [ -z "$real" ]; then
         echo "unknown"
+        return
+    fi
+    fence_paths
+    if _fence_match "$T3_DIRS" "$real"; then
+        echo "deny t3 T3 Code data directory: $real"
         return
     fi
     case "${real##*/}" in
@@ -910,7 +1525,7 @@ mentions_primary_or_home() {
     # (`${HOME:-/x}`, `${HOME%/}`) is $HOME too, and a `$(…)` or backtick
     # substitution right before `/.claude` can print $HOME (`$(printenv
     # HOME)/.claude`), so it fails closed; a plain `$X/` or
-    # `${X}/` stays a variable-built path (the header ponytail).
+    # `${X}/` stays a variable-built path.
     local out
     # shellcheck disable=SC2016 # literal unexpanded $home/${home} text, not expansion
     out=$(printf '%s' "$c_noquotes" | grep -E '(~[a-z0-9._-]*|\$home|\$\{home([^a-z0-9_}][^}]*)?\}|[)`])/\.claude([^a-z0-9_.-]|$)') || true
@@ -953,10 +1568,6 @@ interp_write_api() {
 # corpus is full of those. The open-mode span crosses `;` (a `';'` string
 # literal must not end it), so it can over-deny a body that opens one file
 # and passes 'w' to another call; ri + rh bound that, fail-closed.
-# ponytail: a body the text does not hold (`base64 -d | python3`, `python3
-# x.py`, `-c "$(cat f)"`) is not seen, it names no API; a shell `$HOME` spliced
-# into the body is the variable-built path the header ponytail already names.
-# ponytail: upgrade path HIMMEL-4317.
 interp_home_write() {
     local LC_ALL=C
     # shellcheck disable=SC2016 # literal `$` text in the home-API pattern
@@ -1004,10 +1615,6 @@ interp_dyn_api() {
 # neighbours are not plain expression punctuation (a string prefix like
 # `f'`, a quote inside a comment). A literal whose content is exactly `home`
 # (`os.environ['HOME']`) or holds `$`, `@` or `{` (interpolation) is kept.
-# ponytail: a body that writes a literal as code to a file and runs it in the
-# same command (`import x` of a just-written x.py) reads as data — the same
-# ceiling as `python3 x.py` (interp_home_write's ponytail).
-# ponytail: upgrade path HIMMEL-4317.
 interp_literal_blank() {
     local LC_ALL=C k=0 w b out=''
     local rint='^(python[0-9.]*|pypy[0-9.]*|node|nodejs|bun|deno|perl[0-9.]*|ruby[0-9.]*)$'
@@ -1077,11 +1684,6 @@ _ilb_body() {
 # mode and encoding). Such a heredoc that merely names a live settings file
 # reads it; the quoted delimiter keeps the shell from expanding
 # the body.
-# ponytail: the body may use only the identifiers of a short read-only list
-# (anything else, a comment, a backslash, an f-string or a triple quote denies),
-# so an alias or an indirection cannot reach a write API; a legitimate reader
-# that needs another name falls back to the deny. Upgrade path: read the body
-# with a real python parser.
 python_heredoc_readonly() {
     _py_heredoc_body "$1" && _py_body_readonly "$_PYH_BODY" 0
 }
@@ -1090,9 +1692,6 @@ python_heredoc_scratch_write() {
     _py_heredoc_body "$1" && _py_body_readonly "$_PYH_BODY" 1
 }
 
-# ponytail: a name with a space in it (a quoted space splits the word here)
-# is not a settings file name, and the escapes check is global so a split
-# word cannot hide one; upgrade path: judge the tokenizer's words.
 _ansi_words_inert() {
     local LC_ALL=C had_noglob=0 w lw rest ok=1 seen=0
     rest=${1//\\t/}
@@ -1203,19 +1802,6 @@ _py_body_readonly() {
 # first verb). A Bash command that tokenizes (TOK=1) is
 # judged per segment by _tok_readonly_ok instead; this text check now serves
 # PowerShell and a Bash command the tokenizer could not vouch for (TOK=0).
-# ponytail: a bare `;` vetoes the whole command unconditionally, even when
-# every `;`-separated segment is independently read-only (e.g.
-# `SP=/some/path; jq '...' "$SP/a.json"; jq '...' "$SP/b.json"` denies).
-# Panel rounds 2 and 3 both found a real bypass in a
-# narrower per-segment allowlist (a same-line assignment shortcut riding
-# past a later write on a newline-embedded segment; the same shortcut then
-# recurring for a different segment shape one round later) — rising-severity
-# findings concentrated in that one surface, so panel-first-pass.sh's own
-# HALT-and-simplify signal fired and the per-segment split was reverted back
-# to this blunt veto rather than patched a third time. A real fix needs
-# quote-aware tokenization of the whole command, not another metacharacter
-# scan. The Bash side does that (_tok_readonly_ok);
-# PowerShell would need its own tokenizer, if a false deny there recurs.
 is_readonly_allowlisted() {
     local c="$1" first second
     # shellcheck disable=SC2016 # literal metacharacter text, not expansion
@@ -1483,26 +2069,9 @@ _unjudged_cmd_word() {
 # (_uj_text_dests), or every word to the end when the word carries a `(`.
 # There a lone `-`, `--`, `*` or `+` (a markdown bullet in a heredoc body) is
 # not judged.
-# ponytail: a concrete path deeper under `.claude/` is not a destination (the
-# settings-name rule judges a settings leaf whatever the verb); upgrade path:
-# J1676 ruling — widen _uj_dir_itself only on a reported plant through one.
-# An exec wrapper (`env`, `sudo`, `xargs`, `nohup`, `timeout`, zsh's `noglob`
-# …) hands its operand on as the command, so after one the first word that
-# is not a flag, an assignment or a number is judged as the command word too;
-# after a `--` a flag-shaped word is the command (`env -- -ln …`).
-# A bare word right after a wrapper option that takes an argument
-# (_wrapper_opt_arg: `sudo -u root`) is that argument, not the command; a
-# word there that is itself unjudged is still judged, so the table can only
-# over-deny, never hide one.
-# ponytail: an argument-taking wrapper option missing from the table, and a
-# command a program runs from its arguments (`find -exec`, `sh -c '…'`), are
-# not judged; upgrade path: extend _wrapper_opt_arg when such a plant is seen.
 
 # _wrapper_opt_arg WRAPPER OPT_LC — 0 when the exec wrapper's option takes the
 # next word as its argument. OPT_LC is lowercased, so `-U`/`-u` share a row.
-# ponytail: lowercasing reads `sudo -Hu root` as `-h u`, so `root` is judged
-# as the command; the code judges both case readings (a case-exact table
-# alone turns `sudo -H root /opt/t/plant` from deny to allow).
 _wrapper_opt_arg() {
     local o=$2 i=1 ch
     # A short-option cluster (`sudo -iu root`): as getopt reads
@@ -1892,9 +2461,6 @@ EOF
 # _tok_sensitive_name NAME — an assignment that can change what a later
 # read-only command runs or reads: the loader, locale, pager, config-home and
 # shell-behaviour variables, and each allowlisted tool's own environment.
-# ponytail: a denylist — a variable a future allowlisted tool reads is not
-# here until someone adds it; the upgrade path is to allow only lowercase
-# names, which needs the chief repros (`SP=…`) to change first.
 _tok_sensitive_name() {
     case "$1" in
         PATH|IFS|HOME|SHELL|ENV|CDPATH|TMPDIR|TZ|LANG|LANGUAGE|POSIXLY_CORRECT) return 0 ;;
@@ -2105,26 +2671,63 @@ _tok_cp_word() {
     _CPL=$w
 }
 
+_DSR_LIT=''
+_DSR_PHYS=''
+_dsr_load() {
+    [ -n "$_DSR_PHYS" ] && return 0
+    local h
+    h=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6) || h='' # swallow-ok: no passwd entry falls back to dscl, then refuses
+    if [ -z "$h" ] && command -v dscl > /dev/null; then
+        h=$(dscl . -read "/Users/$(id -un)" NFSHomeDirectory | awk '{ print $2 }')
+    fi
+    case "$h" in /*) ;; *) return 1 ;; esac
+    _DSR_LIT="${h%/}/himmel_tmp"
+    _DSR_PHYS=$(canon "$_DSR_LIT") || { _DSR_LIT=''; _DSR_PHYS=''; return 1; }
+    [ -n "$_DSR_PHYS" ] || { _DSR_LIT=''; return 1; }
+}
+_dsr_lit_ok() {
+    _dsr_load || return 1
+    case "$1" in "$_DSR_LIT"/run.[!/]* | "$_DSR_LIT"/session.[!/]*) return 0 ;; esac
+    return 1
+}
+_dsr_phys_ok() {
+    _dsr_load || return 1
+    case "$1" in "$_DSR_PHYS"/run.[!/]* | "$_DSR_PHYS"/session.[!/]*) return 0 ;; esac
+    return 1
+}
+
 _tok_cp_end() {
-    local r rl
+    local r rl fr
     [ "$_CPN" -ge 2 ] || return 1
     [ "$variant_dest" = 0 ] || return 1
-    case "$_CPL" in /tmp/* | /var/tmp/*) ;; *) return 1 ;; esac
+    case "$_CPL" in /tmp/* | /var/tmp/*) ;; *) _dsr_lit_ok "$_CPL" || return 1 ;; esac
     case "$_CPL" in *..* | *.[Cc][Ll][Aa][Uu][Dd][Ee]*) return 1 ;; esac
     r=$(canon "$_CPL") || return 1
-    case "$r" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) return 1 ;; esac
+    case "$r" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) _dsr_phys_ok "$r" || return 1 ;; esac
     rl=$(printf '%s' "${r%/}" | tr '[:upper:]' '[:lower:]')
     case "$rl" in *.claude*) return 1 ;; esac
     [ "$rl" != "$primary_root_lc" ] && [ "$rl" != "$own_root_lc" ] && [ "$rl" != "$home_root_lc" ] || return 1
+    fence_paths
+    _fence_match "$T3_FILES" "$r" && return 1
+    _fence_match "$T3_DIRS" "$r" && return 1
+    _fence_match "$REG_DIRS" "$r" under && return 1
+    _fence_match "$AGY_DIRS" "$r" under && return 1
+    _fence_match "$HRN_DIRS" "$r" under && return 1
     if [ -d "$r" ]; then
         local i=0 s f
         while [ "$i" -lt $((_CPN - 1)) ]; do
             s=${_CPA[i]%/}
             s=${s##*/}
             case "$s" in '' | . | ..) return 1 ;; esac
-            f=$(canon "$r/$s" | tr '[:upper:]' '[:lower:]') || return 1
-            case "$f" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) return 1 ;; esac
+            fr=$(canon "$r/$s") || return 1
+            f=$(printf '%s' "$fr" | tr '[:upper:]' '[:lower:]')
+            case "$f" in /tmp/* | /var/tmp/* | /private/tmp/* | /private/var/tmp/*) ;; *) _dsr_phys_ok "$fr" || return 1 ;; esac
             case "$f" in *.claude*) return 1 ;; esac
+            _fence_match "$T3_FILES" "$f" && return 1
+            _fence_match "$T3_DIRS" "$f" && return 1
+            _fence_match "$REG_DIRS" "$f" under && return 1
+            _fence_match "$AGY_DIRS" "$f" under && return 1
+            _fence_match "$HRN_DIRS" "$f" under && return 1
             i=$((i + 1))
         done
     fi
@@ -2294,11 +2897,8 @@ _tok_lit_name() {
 # string (and git grep without its pager option), gh only as `gh api|pr|issue|
 # run|release|search` (never `repo`, which forwards git flags), sed only with inert
 # scripts, sort without --compress-program, printf without -v or %n.
-# ponytail: an allowlist — a program not listed (awk, find, xargs, python,
-# bash, …) keeps the old any-`$'` reading, fail-closed; upgrade path: add a
-# program here with a RED row when the den-ls corpus shows it.
 _tok_no_shell_ok() {
-    local k=0 s sg fk=-1 first='' sub='' w lw name pa=0 re='^[A-Za-z_][A-Za-z0-9_]*$'
+    local k=0 s sg fk=-1 first='' sub='' w lw name pa=0 rk=0 re='^[A-Za-z_][A-Za-z0-9_]*$'
     [ "$ST_SUBST" = 0 ] || return 1
     s=0
     while [ "$s" -lt "$ST_NSEG" ]; do
@@ -2310,7 +2910,7 @@ _tok_no_shell_ok() {
         sg=${ST_S[k]}
         if [ "$sg" != "$s" ]; then
             [ "$s" -lt 0 ] || _tok_ns_segment || return 1
-            s=$sg fk=-1 first='' sub='' _GGV=0 _GGD=0 pa=0
+            s=$sg fk=-1 first='' sub='' _GGV=0 _GGD=0 pa=0 rk=0
         fi
         w=${ST_W[k]}
         lw=${ST_LW[k]}
@@ -2328,6 +2928,17 @@ _tok_no_shell_ok() {
             [ "$pa" = 0 ] && [ "${ST_X[k]}" = 0 ] && [ "${ST_G[k]}" = 0 ] || return 1
             first=$lw fk=$k
         else
+            if [ "$first" = rtk ] && [ "$rk" = 0 ]; then
+                case "$lw" in
+                    proxy)
+                        rk=1 first='' fk=-1
+                        k=$((k + 1))
+                        continue
+                        ;;
+                    -v | -vv | -vvv | --skip-env) ;;
+                    *) rk=2 ;;
+                esac
+            fi
             case "$first:$lw" in
                 sort:--co*|printf:-v*) return 1 ;;
                 printf:*) ! _tok_printf_n "$lw" || return 1 ;;
@@ -2726,13 +3337,6 @@ _dc_split_words() {
 # backtick spans. A bare `*`/`?` run never matches a dot-name
 # unless the command can turn on dotglob/GLOB_DOTS (DC_DOTS), so
 # `cp src/* d/` is left alone.
-# ponytail: a name built only from a variable or substitution (`~/$X`,
-# `~/$(printf .claude)`) is not folded, it can name anything; a fold-time
-# reading would deny every `$(pwd)/x`.
-# ponytail: upgrade path HIMMEL-4220.
-# ponytail: DC_DOTS reads only the command text, so a dotglob/GLOB_DOTS left
-# on by the shell profile is unseen and `~/*/x` passes.
-# ponytail: upgrade path HIMMEL-4222.
 #
 # A long TEXT is folded in chunks cut at a space no component can cross: bash
 # copies the whole remaining text on every name, so one pass over 6000 `$"`
@@ -2861,7 +3465,7 @@ _dc_fold_one() {
         esac
         # a name led by a substitution folds when literal text follows the
         # span (`$(printf .cl)aude`); a bare span (`$(pwd)/x`,
-        # `${a:+$a,}$w`) is a variable-built path (the header ponytail)
+        # `${a:+$a,}$w`) is a variable-built path
         # shellcheck disable=SC1083,SC2016 # literal `$(`/`${`/`{` pattern bytes, not expansion
         case "$c" in
             '$('*|'${'*|'`'*)
@@ -3126,6 +3730,31 @@ _dc_data_bodies() {
         [ "$s" = 1 ] || set +f
     fi
     _DCNB=$out _DCBD=$bd
+}
+
+_say_operand() {
+    local had_noglob=0 w i=0 n=0
+    local -a fw=() ow=()
+    case $- in *f*) had_noglob=1 ;; esac
+    set -f
+    for w in $cmd_lc; do fw[n]=$w; n=$((n + 1)); done
+    for w in $cmd_n; do ow[${#ow[@]}]=$w; done
+    while [ "$i" -lt "$n" ]; do
+        case "${fw[i]}" in
+            *settings.json* | *settings.local.json* | *.claude | *.claude[!a-z0-9_.-]*)
+                w=${fw[i]}
+                [ "${#ow[@]}" != "$n" ] || w=${ow[i]}
+                printf 'matched operand: %s\n' "${w:0:160}" >&2
+                break
+                ;;
+        esac
+        i=$((i + 1))
+    done
+    if [ "$i" -ge "$n" ] && [ -n "${tree_dest:-}" ]; then
+        printf 'matched operand: %s\n' "${tree_dest:0:160}" >&2
+    fi
+    if [ "$had_noglob" = 1 ]; then set -f; else set +f; fi
+    return 0
 }
 
 # _dc_unquoted TEXT — _DCU is TEXT with each quoted span ('…', "…" and a
@@ -3459,16 +4088,6 @@ has_brace_climb_word() {
     case "$w" in *.*) [[ "$w" =~ \{,|,\}|,, ]] && return 0 ;; esac
     return 1
 }
-# ponytail: matching against already quote-stripped text means a genuinely
-# quoted brace-containing filename (e.g. a file literally named `.{,.}`,
-# passed as `'.{,.}'`) is denied the same as a real unquoted, expandable
-# `{…,…}` — ST_Q[] only tracks "any byte of this word was quoted", and bash
-# still brace-expands an unquoted `{...}` segment even when another part of
-# the SAME word is quoted, so that per-word flag cannot safely exempt this
-# check. Accepted false-deny, same fail-closed direction as this file's other
-# documented residuals. Upgrade path: per-character quote
-# tracking in the tokenizer.
-# ponytail: upgrade path HIMMEL-3696.
 
 # changes_directory CMD_LC CMD_N — a cd/pushd/popd word anywhere in the
 # command, with the same complement-of-a-word-character boundary as the verb
@@ -3486,26 +4105,6 @@ has_brace_climb_word() {
 # worktree's own `tar -C .claude` — an accepted, documented false deny (test
 # 136) — but that is a side effect of the shared `-C` spelling, not something
 # this function needed to grow to close the residual.
-# ponytail: a relative `find … -exec` naming `.claude` as its target is still
-# not matched by either mechanism — the remaining documented residual.
-# (A settings-named GLOB leaf behind a cd/pushd is resolved against the cd
-# bases — _cd_bases; the symlink residual below is unchanged.)
-# ponytail: a cd/pushd/popd/-C matched here relocates the real target
-# directory, but neither _check_write_operand()'s `wabs` nor check_target()'s
-# own relative-join (both use the fixed PreToolUse $cwd) adjust for it — so
-# `cd sub && cp y link`, where `sub/link` is a pre-existing symlink into the
-# primary's live settings.json, resolves `link` against the wrong base and
-# silently evades items 1 and 3. Deferred
-# rather than blunt-denied: the write-verb operand scan already inspects
-# every word including the verb itself (round-2 codex-1's accepted ruling),
-# so a blind "deny any relative operand when this function matches" would
-# deny virtually any write-verb command containing a cd from a nested
-# worktree, unrelated to .claude — a materially bigger blast radius than
-# this function's existing role, where it only ever fires as an
-# additional forcing factor on a command ALREADY flagged by another signal.
-# ponytail: upgrade path HIMMEL-3694 (track the real post-cd cwd per command segment
-# via the tokenizer's own ST_S/ST_SEP arrays, falling back to deny only when
-# a cd target isn't a simple literal).
 changes_directory() {
     local out
     out=$(printf '%s' "$1" | grep -E '(^|[^a-z0-9_])(cd|pushd|popd)([^a-z0-9_]|$)') || true
@@ -3692,11 +4291,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     # ~/.claude && eval '…'`): each body's run inherits CD_B and CD_UNK
     # (HIMMEL_LSB_CDB, newline-joined, and HIMMEL_LSB_CDUNK), so its own
     # relative leaves are judged under the same bases.
-    # ponytail: a `-C <dir>`/`--chdir` (git, make, env) does not move the
-    # shell's own redirect, so it is not a base; changes_directory still voids
-    # the worktree exemption for it. A CDPATH name spelled through an
-    # expansion (`declare CD${x}PATH=`) is not seen.
-    # ponytail: upgrade path HIMMEL-3694.
     CD_B=() CD_UNK=${HIMMEL_LSB_CDUNK:-0} CD_DONE=0
     if [ -n "${HIMMEL_LSB_CDB:-}" ]; then
         while IFS= read -r w; do
@@ -3789,9 +4383,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         # ends in one of those operators is such a group (with a space between
         # them, bash refuses it as a syntax error; a lone `!` is negation), so
         # the command goes to the fallback, which reads every word as a glob.
-        # ponytail: a zsh glob qualifier (`*(.)`) or `$((a*(b)))` takes the
-        # fallback too — stricter only where settings-named text is present;
-        # upgrade path: teach st_tokenize extglob words if one false-denies.
         if [ "$TOK" = 1 ]; then
             widx=0
             while [ "$widx" -lt "$ST_N" ]; do
@@ -3815,32 +4406,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         # command the tokenizer could not vouch for (TOK=0) needs none of
         # this: its fallback splits the quote-stripped text and treats every
         # word as a glob already.
-        # ponytail: only shells named here (any path, any wrapper before them)
-        # and `eval` have their body re-judged; `su -c`, `ssh host '…'`,
-        # `watch '…'` bodies stay one word, and an `eval` behind a construct
-        # the command-word walk below does not know (an unlisted wrapper) is
-        # not a body — a `case` arm's `;;` fails the tokenizer, so its body is
-        # judged by the TOK=0 split instead. Upgrade path: add
-        # the name when a bypass report names one.
-        # The scan stays linear (J1818a): `eval` is a body only as a segment's
-        # command word (after assignments, `if`/`then`/`do`/`!`/`{` and exec
-        # wrappers with their options), and its body's words are not scanned
-        # again here, so `echo eval eval …` is no body at all. A shell's body
-        # is one word, so it is matched anywhere (`find -exec sh -c`, `xargs
-        # bash -c`). Nesting is capped: a body found HIMMEL_LSB_DEPTH (the
-        # child count above this run) 3 levels down is refused fail-closed.
-        # The NUMBER of runs is capped too, across all levels:
-        # a command with hundreds of bodies spawned hundreds of runs that
-        # outlived the hook chain's timeout. The top-level run makes one
-        # tally file, every run below inherits it (HIMMEL_LSB_TALLY), and
-        # each spawn first appends one byte to it and is refused fail-closed
-        # once it holds more than 16. Bound: every run in the tree is
-        # preceded by exactly one append to that one file (a run below the
-        # top never makes its own: without a tally it refuses), so the whole
-        # tree is at most 16 runs. 16 is over five times the most runs any
-        # earlier row of the suite needs (3: the depth-cap eval chain).
-        # ponytail: a SIGKILLed top-level run leaves its tally file behind
-        # (a few bytes in TMPDIR); upgrade path: sweep lsb-tally.* if seen.
         if [ "$TOK" = 1 ]; then
             # J1909 B2: a body after a cd runs where the cd moved it
             case "$ST_LOWER" in *cd*|*pushd*|*popd*) _cd_bases ;; esac
@@ -3892,11 +4457,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
             # anything it does not fully model — an unknown escape, `\c`, a
             # `$` that is not `${NAME}`, a word-leading `#`, an unterminated
             # quote — so the caller stays fail-closed.
-            # ponytail: a text decoder cannot close the shell/option-parsing
-            # class (env option spellings, operands spliced after the text,
-            # separator-led words), each judge round finds another;
-            # ponytail: upgrade path HIMMEL-5233, then HIMMEL-5236 (deny live-settings writes
-            # by effect, path or inode, not by command text).
             # shellcheck disable=SC1003,SC2016 # literal \ $ and ' bytes
             _envs_decode() {
                 local LC_ALL=C t=$1 n k=0 c e st=u lit='' out='' w='' inw=0 name rest q="'"
@@ -4133,11 +4693,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     # redirection metacharacter, so the read-only allowlist only gets
     # stricter. PowerShell's escape is the backtick, and there `\` is a path
     # separator: fold it to `/` to match the forward-slash roots (codex-3).
-    # ponytail: only the separator is folded — a POSIX-mount spelling
-    # (`/c/Users/...`) of a drive-letter root is still not matched.
-    # A line continuation (escape + newline) vanishes entirely, newline
-    # included, so it is removed as a pair first; a bare newline stays, since
-    # it separates commands.
     if [ "$tool_name" = "PowerShell" ]; then
         cmd_n=${cmd_n//$'`\r\n'/}
         cmd_n=${cmd_n//$'`\n'/}
@@ -4208,10 +4763,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     # TOK=0 too, unless a heredoc or `$'…'` caused it: a command past the
     # tokenizer's size cap (8192 bytes) still gets the quote-aware reading,
     # so padding cannot skip it.
-    # ponytail: a heredoc body is read as code, and a `"…"` around a `$(…)`
-    # with its own quotes is mis-paired, so the heredoc case is left to the
-    # text layer as on main.
-    # ponytail: upgrade path HIMMEL-4229.
     if [ "$tool_name" = Bash ] && [ "$dc_zq" = 1 ] \
         && [ "$ST_HEREDOC" = 0 ] && [ "$ST_ANSIC" = 0 ]; then
         _dc_unquoted "$ST_LOWER"
@@ -4270,9 +4821,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     # Judged on the raw text — the fold removed the quote —
     # with line continuations joined first, since bash joins `$\<NL>'` into
     # `$'` before it reads words.
-    # ponytail: a word whose `settings`/`claude` letters are themselves
-    # escaped (`$'\x73ettings.json'`) is not caught — same class as a path
-    # built by `$(printf …)`, `printf %b` or `${var@E}`.
     ansi_c=0
     cmd_j=${cmd//$'\\\r\n'/}
     cmd_j=${cmd_j//$'\\\n'/}
@@ -4361,7 +4909,13 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
                 ;;
         esac
         result=$(check_claude_dir_target "$w")
-        case "$result" in deny\ *) symlink_dest=1 ;; esac
+        case "$result" in
+            deny\ registry\ *) symlink_dest=1 registry_dest=1 ;;
+            deny\ agy\ *) symlink_dest=1 agy_dest=1 ;;
+            deny\ harness\ *) symlink_dest=1 harness_dest=1 ;;
+            deny\ t3\ *) symlink_dest=1 t3_dest=1 ;;
+            deny\ *) symlink_dest=1 ;;
+        esac
     }
     _check_one_operand() {
         local w="$1" resolved wabs wparent wleaf
@@ -4404,18 +4958,19 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         # (almost always true — the parent is often just the cwd) blew the
         # 5s timing budget. The leaf match uses a bash case pattern, not
         # `tr`, so this pre-filter itself never forks.
+        case "$wabs" in
+            *[sS][eE][sS][sS][iI][oO][nN][sS]/*)
+                wparent="${wabs%/*}"
+                if [ -e "$wparent" ]; then
+                    _coo_fork_check "$w"
+                fi
+                return
+                ;;
+        esac
         wleaf="${wabs##*/}"
         case "$wleaf" in
             [sS][eE][tT][tT][iI][nN][gG][sS].[jJ][sS][oO][nN]) : ;;
             [sS][eE][tT][tT][iI][nN][gG][sS].[lL][oO][cC][aA][lL].[jJ][sS][oO][nN]) : ;;
-            # ponytail: a brand-new, non-settings-named leaf reached through a
-            # pre-existing symlinked PARENT that itself resolves into the
-            # primary's live .claude/ never reaches check_target() here (the
-            # leaf filter exists to keep the padded-command case cheap, per
-            # the comment above) — an arbitrary new file, just not
-            # settings.json, can still land in the live .claude/ this way.
-            # ponytail: upgrade path HIMMEL-3697 (a cheaper parent-existence check that
-            # does not require narrowing to a settings-only leaf name).
             *) return ;;
         esac
         wparent="${wabs%/*}"
@@ -4448,6 +5003,11 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     }
     dirdest_climb=0
     symlink_dest=0
+    t3_dest=0
+    registry_dest=0
+    agy_dest=0
+    harness_dest=0
+    fence_paths
     # The operand scan runs for a write verb (every word) and,
     # for any other writer's redirect target: `echo x > s`
     # writes through a symlink `s` exactly as `cp y s` does. A command the
@@ -4497,9 +5057,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     fi
     # A gh download or clone with no directory operand writes into the cwd, so
     # the cwd is judged as a destination.
-    # ponytail: judged even when an explicit scratch directory is named, so a
-    # shell sitting in the live .claude denies that download too; upgrade path:
-    # read the -D/-O operand and judge the cwd only without one.
     if [ "$GH_WRITE" = 1 ]; then _check_one_operand .; fi
     # An unjudged command word (`$L`, `-ln`, `/bin/l?`) that is not
     # a write verb by its text alone still has its destination operands
@@ -4533,11 +5090,6 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     # allowlisted commands and `ls` are exempt below, as for a named settings.
     # A glob in the `.claude` component itself (`.cla*/settings.json`) is
     # folded to `.claude` before this runs (_dc_name_fold).
-    # ponytail: a glob in another DIRECTORY component, a source
-    # tree with the settings file deeper than `<src>/.claude/`, and a case-
-    # insensitive `DLINK/` spelling (needs a case-insensitive filesystem to
-    # model) are not judged.
-    # ponytail: upgrade path HIMMEL-3934, a path-expanding parse.
     variant_dest=0
     # _cv_op P — _check_one_operand P, and P with its `..` resolved
     # lexically too (J1909 B2): `~/.config/../.claude/sett*.json` names the
@@ -4652,7 +5204,7 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         sd=$symlink_dest
         symlink_dest=0
         _check_one_operand "${_EH%/}/.claude/settings.json"
-        [ "$symlink_dest" = 0 ] || variant_dest=1
+        [ "$symlink_dest" = 0 ] || { variant_dest=1; tree_dest=$d; }
         symlink_dest=$sd
     }
     _check_tree_copy() {
@@ -4781,8 +5333,31 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         exit 2
     fi
 
+    if [ "$t3_dest" = 0 ] && mentions_t3_settings "$cmd_lc"; then
+        t3_dest=1
+    fi
+    if [ "$t3_dest" = 0 ] && [ "$write_verb" = 1 ] && mentions_t3_dir_dest "$cmd_lc"; then
+        t3_dest=1
+    fi
+    if [ "$registry_dest" = 0 ]; then
+        reg_lc=$cmd_lc
+        if _host_text_masked; then reg_lc=$HOST_LC; fi
+        if mentions_claude_registry "$reg_lc"; then registry_dest=1; fi
+    fi
+    if [ "$agy_dest" = 0 ] && mentions_agy_live_config "$cmd_lc"; then
+        agy_dest=1
+    fi
+    if [ "$agy_dest" = 0 ] && agy_cli_writes; then
+        agy_dest=1
+    fi
+    if [ "$harness_dest" = 0 ] && { mentions_harness_registry "$cmd_lc" || cwd_in_harness_registry; }; then
+        harness_dest=1
+    fi
+
     if [ "$mentions_settings" = "0" ] && [ "$dir_dest" = "0" ] && [ "$dirdest_climb" = "0" ] \
-        && [ "$symlink_dest" = "0" ] && [ "$brace_dir_dest" = "0" ] && [ "$variant_dest" = "0" ]; then
+        && [ "$symlink_dest" = "0" ] && [ "$brace_dir_dest" = "0" ] && [ "$variant_dest" = "0" ] \
+        && [ "$t3_dest" = "0" ] && [ "$registry_dest" = "0" ] && [ "$agy_dest" = "0" ] \
+        && [ "$harness_dest" = "0" ]; then
         exit 0
     fi
 
@@ -4790,7 +5365,9 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
 
     live=0
     if [ "$is_primary_cwd" = "1" ] || [ "$ansi_c" = "1" ] || [ "$dirdest_climb" = "1" ] \
-        || [ "$symlink_dest" = "1" ] || [ "$brace_dir_dest" = "1" ] || [ "$variant_dest" = "1" ]; then
+        || [ "$symlink_dest" = "1" ] || [ "$brace_dir_dest" = "1" ] || [ "$variant_dest" = "1" ] \
+        || [ "$t3_dest" = "1" ] || [ "$registry_dest" = "1" ] || [ "$agy_dest" = "1" ] \
+        || [ "$harness_dest" = "1" ]; then
         live=1
     elif changes_directory "$cmd_lc" "$cmd_n"; then
         # The worktree-relative exemption is judged against the PreToolUse
@@ -4827,7 +5404,14 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
     # A command that only reached here through a glob/alias/tree-copy leaf
     # (variant_dest) may also be a plain `ls`, which names no file's content.
     [ "$mentions_settings" = "1" ] || _RO_LS=1
-    if [ "$mentions_settings" = "1" ] || [ "$variant_dest" = "1" ]; then
+    if [ "$TOK" = 1 ] && [ "$dir_dest" = "1" ] && [ "$dirdest_climb" = "0" ] \
+        && [ "$symlink_dest" = "0" ] && [ "$brace_dir_dest" = "0" ] \
+        && [ "$mentions_settings" = "0" ] && [ "$variant_dest" = "0" ] && [ "$t3_dest" = "0" ] \
+        && [ "$registry_dest" = "0" ] && [ "$agy_dest" = "0" ] && [ "$harness_dest" = "0" ]; then
+        _tok_readonly_ok && exit 0
+    fi
+    if [ "$mentions_settings" = "1" ] || [ "$variant_dest" = "1" ] || [ "$t3_dest" = "1" ] \
+        || [ "$registry_dest" = "1" ] || [ "$agy_dest" = "1" ] || [ "$harness_dest" = "1" ]; then
         if [ "$TOK" = 1 ]; then
             _tok_readonly_ok && exit 0
         elif is_readonly_allowlisted "$cmd_lc"; then
@@ -4841,12 +5425,23 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
         exit 0
     fi
 
-    if [ "$mentions_settings" = "0" ] && [ "$variant_dest" = "1" ]; then
+    if [ "$registry_dest" = "1" ]; then
+        registry_deny_message "a $tool_name command" "$cmd"
+    elif [ "$agy_dest" = "1" ]; then
+        agy_deny_message "a $tool_name command" "$cmd"
+    elif [ "$t3_dest" = "1" ]; then
+        t3_deny_message "a $tool_name command" "$cmd"
+    elif [ "$harness_dest" = "1" ]; then
+        harness_deny_message "a $tool_name command" "$cmd"
+    elif [ "$mentions_settings" = "0" ] && [ "$variant_dest" = "1" ]; then
         deny_message "a $tool_name command" "$cmd" "a word can spell a live settings.json/settings.local.json (a glob, brace or bracket leaf, a Windows alias such as a trailing dot, ::\$DATA or an 8.3 name, or a recursive cp/rsync of a tree carrying .claude/settings*.json into the directory above a live .claude)"
+        _say_operand
     elif [ "$mentions_settings" = "1" ]; then
         deny_message "a $tool_name command" "$cmd" "the command text names a live settings.json/settings.local.json (worktree-relative spellings of the worktree's OWN copy are exempt; this one resolves to the primary checkout or \$HOME)"
+        _say_operand
     else
         deny_message "a $tool_name command" "$cmd" "the command targets the primary checkout's .claude/ directory itself (cp/mv/install/rsync/ln/dd/tee/truncate/tar/gtar/bsdtar/unzip, git checkout/restore, or a -t/--target-directory destination)"
+        _say_operand
     fi
     exit 2
 fi
@@ -4860,8 +5455,37 @@ fi
 target=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // .tool_input.path // empty' 2>/dev/null || true)
 [ -n "$target" ] || exit 0
 
+fence_paths
 result=$(check_target "$target")
 case "$result" in
+    deny\ registry\ *)
+        if [ "${EDIT_LIVE_SETTINGS_OK:-0}" = "1" ]; then
+            exit 0
+        fi
+        registry_deny_message "$tool_name" "$target"
+        exit 2
+        ;;
+    deny\ agy\ *)
+        if [ "${EDIT_LIVE_SETTINGS_OK:-0}" = "1" ]; then
+            exit 0
+        fi
+        agy_deny_message "$tool_name" "$target"
+        exit 2
+        ;;
+    deny\ t3\ *)
+        if [ "${EDIT_LIVE_SETTINGS_OK:-0}" = "1" ]; then
+            exit 0
+        fi
+        t3_deny_message "$tool_name" "$target"
+        exit 2
+        ;;
+    deny\ harness\ *)
+        if [ "${EDIT_LIVE_SETTINGS_OK:-0}" = "1" ]; then
+            exit 0
+        fi
+        harness_deny_message "$tool_name" "$target"
+        exit 2
+        ;;
     deny\ *)
         if [ "${EDIT_LIVE_SETTINGS_OK:-0}" = "1" ]; then
             exit 0

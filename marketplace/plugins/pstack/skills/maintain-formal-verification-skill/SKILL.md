@@ -4,7 +4,7 @@ description: "Bring a project's formal verification back in line with the code a
 disable-model-invocation: true
 ---
 
-<!-- Vendored from cursor/plugins pstack/skills/maintain-formal-verification-skill/SKILL.md at 4dd1d05818d19792e7cd6e818f1667f95f7e1dbe (MIT, (c) 2026 Lauren Tan; ../../LICENSE). HIMMEL-6690. Deviations: see ../../VENDORED.md. -->
+<!-- Vendored from cursor/plugins pstack/skills/maintain-formal-verification-skill/SKILL.md at 0b46ec399d55f2829e88822998f53b84944837d3 (MIT, (c) 2026 Lauren Tan; ../../LICENSE). HIMMEL-6690. Deviations: see ../../VENDORED.md. -->
 
 # Maintain a formal verification skill
 

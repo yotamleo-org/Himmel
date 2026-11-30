@@ -509,12 +509,6 @@ has_local_edit() {
     [ -f "$dst" ] || return 1
 
     # (1) Snapshot baseline: the sha the template itself last wrote here.
-    # ponytail: a HASH cannot be compared newline/JSON-insensitively (HIMMEL-3037),
-    # so a mismatch is only forgiven when a VERIFIED git baseline (see
-    # snapshot_git_equiv) shows the difference is formatting-only. A vault with
-    # no git baseline, or whose stamp commit already holds the re-serialised
-    # content (nothing left to verify against the hash), still withholds a file
-    # Obsidian re-serialised AND the template has since really changed.
     local snap dst_sha
     if snap="$(snapshot_sha "$rel")" && [ -n "$snap" ]; then
         dst_sha="sha256:$(sha_of "$dst")"
@@ -605,10 +599,12 @@ has_local_edit() {
 classify() {
     case "$1" in
         _CLAUDE.md)                                   echo threeway ;;
-        _Templates/*.md)                              echo report ;;
+        AGENTS.md)                                    echo overwrite ;;
+        _Templates/*.md)                             echo report ;;
         .obsidian/community-plugins.json)             echo jsonmerge ;;
         .obsidian/plugins/*/data.json)                echo skipexists ;;
         .obsidian/plugins/*/main.js|.obsidian/plugins/*/manifest.json|.obsidian/plugins/*/styles.css) echo skipexists ;;
+        .feed-clip-feeds)                             echo skipexists ;;
         .obsidian/PLUGINS-SETUP.md)                   echo overwrite ;;
         .obsidian/app.json|.obsidian/appearance.json|.obsidian/graph.json|.obsidian/core-plugins.json) echo overwrite ;;
         scripts/*)                                    echo overwrite ;;

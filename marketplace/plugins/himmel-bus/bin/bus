@@ -83,8 +83,9 @@ async function send(root, to, file, { re, summary, doc }) {
   // Checked before anything is sent so a retry cannot duplicate the message.
   if (doc !== undefined && !(await stat(doc).catch(() => null))?.isFile()) throw new Error(`--doc target not found: ${doc}`);
 
-  const record = { i: ulid(), t: Date.now(), f: me, r: to, b };
-  if (peers[to].console === me) record.c = 1;
+  const target = await identity.deliveryTarget(root, peers, me, to);
+  const record = { i: ulid(), t: Date.now(), f: me, r: target, b };
+  if (peers[target].console === me) record.c = 1;
   if (summary !== undefined) record.s = summary;
   if (re !== undefined) {
     const own = (await store.scan(root, me)).find(rec => rec.n === Number(re));
@@ -92,14 +93,14 @@ async function send(root, to, file, { re, summary, doc }) {
     if (own.r !== me || own.f !== to) throw new Error(`#${re} was not sent to you by ${to}`);
     record.re = own.i;
   }
-  const stamped = await store.append(root, to, record);
-  console.log(`sent #${stamped.n} to ${to}`);
+  const stamped = await store.append(root, target, record);
+  console.log(`sent #${stamped.n} to ${target}${target === to ? '' : ` (for ${to})`}`);
   if (record.re) {
     try { await writeAck(root, me, { i: record.re, re: record.i, t: record.t }); }
     catch (error) { console.error(`bus: sent, but ack not recorded: ${error.message}`); process.exitCode = 1; }
   }
   if (doc !== undefined) {
-    try { await mirror(me, to, b, doc); }
+    try { await mirror(me, target, b, doc); }
     catch (error) { console.error(`bus: sent #${stamped.n}, but ${error.message}`); process.exitCode = 1; }
   }
 }

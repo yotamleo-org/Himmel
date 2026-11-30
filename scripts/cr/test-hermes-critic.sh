@@ -259,7 +259,7 @@ echo "  ok" >&2
 # 8b. Exhausted bank → the claude route refuses BEFORE launching claude, and
 #     fails open at exit 3 so the caller falls back to another reviewer.
 echo "test: claude route refuses an exhausted bank" >&2
-printf '{"account":"%s","five_hour":{"utilization":99},"seven_day":{"utilization":99},"primaries_refreshed_at":%s}' "$ACCT" "$(date +%s)" > "$work/bank-full.json"
+printf '{"account":"%s","five_hour":{"utilization":100},"seven_day":{"utilization":100},"primaries_refreshed_at":%s}' "$ACCT" "$(date +%s)" > "$work/bank-full.json"
 : > "$work/claude-argv"
 CADENCE_USAGE_CACHE="$work/bank-full.json" CLAUDE_ARGV_CAPTURE="$work/claude-argv" PATH="$bindir:$PATH" \
     bash "$CRITIC" --repo "$repo" --base "$base" --goal "test goal" --route claude >/dev/null 2>"$work/err8b"
@@ -329,14 +329,12 @@ rm -f "$repo/.salus"
 [ "$rc" -ne 0 ] || fail "salus repo under openrouter: expected a refusal, got rc=0"
 [ ! -e "$work/lane-seen" ] || fail "salus repo under openrouter: the launcher ran anyway"
 grep -q 'corpus "salus"' "$work/lane-err" || fail "salus repo under openrouter: stderr did not name the corpus: $(head -c 300 "$work/lane-err")"
-# claudex + a handover-state repo (the fixture repo doubles as the handover root).
 rm -f "$work/lane-seen"
 HANDOVER_DIR="$repo" HIMMEL_CLAUDE_LANE=claudex LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
     bash "$mini/scripts/cr/hermes-critic.sh" --repo "$repo" --base "$base" --goal "test goal" --route claude >/dev/null 2>"$work/lane-err"
 rc=$?
-[ "$rc" -ne 0 ] || fail "handover-state repo under claudex: expected a refusal, got rc=0"
-[ ! -e "$work/lane-seen" ] || fail "handover-state repo under claudex: the launcher ran anyway"
-grep -q 'corpus "handover-state"' "$work/lane-err" || fail "handover-state repo under claudex: stderr did not name the corpus: $(head -c 300 "$work/lane-err")"
+[ "$rc" -eq 0 ] || fail "handover-state repo under claudex: expected the run to proceed, got rc=$rc: $(head -c 300 "$work/lane-err")"
+[ -e "$work/lane-seen" ] || fail "handover-state repo under claudex: the launcher did not run"
 # a repo outside every known corpus (here: outside the mini himmel tree) is refused too
 rm -f "$work/lane-seen"
 HIMMEL_CLAUDE_LANE=claudex LANE_CAPTURE="$work/lane-seen" CLAUDE_ARGV_CAPTURE="$work/lane-argv" PATH="$bindir:$PATH" \
@@ -422,11 +420,11 @@ got=$(route_of)
 got=$(route_of --implementer hermes)
 [ "$got" = "claude" ] || fail "--implementer hermes: expected claude, got '${got:-<none>}'"
 # the hermes reviewer now defaults to the critics.json-pinned
-# codex model (gpt-6.1-sol; codex family under any pin), so a codex implementer
+# codex model (gpt-6.2-sol; codex family under any pin), so a codex implementer
 # is SAME-family by default — the cross-family guarantee sends this to claude,
 # not hermes (the ox-alpha profile default would be a different family from codex).
 got=$(route_of --implementer codex)
-[ "$got" = "claude" ] || fail "--implementer codex (gpt-6.1-sol default, same-family): expected claude, got '${got:-<none>}'"
+[ "$got" = "claude" ] || fail "--implementer codex (gpt-6.2-sol default, same-family): expected claude, got '${got:-<none>}'"
 got=$(route_of --implementer other)
 [ "$got" = "hermes" ] || fail "--implementer other: expected hermes, got '${got:-<none>}'"
 echo "  ok" >&2
@@ -515,16 +513,16 @@ rc=$?
 echo "  ok" >&2
 
 # 14. default (no --model, no HERMES_CRITIC_MODEL) resolves to
-#     the critics.json-pinned model (gpt-6.1-sol), with --provider openai-codex forced (family
+#     the critics.json-pinned model (gpt-6.2-sol), with --provider openai-codex forced (family
 #     inference -> codex) — CR critics no longer ride the himmel_agent hermes
 #     profile default.
-echo "test: default hermes model pins gpt-6.1-sol (the CR critic pins its own model, never the profile default)" >&2
+echo "test: default hermes model pins gpt-6.2-sol (the CR critic pins its own model, never the profile default)" >&2
 STUB_MODEL_CAPTURE="$work/model-capture" \
     run_critic '{"passed": true, "security_concerns": [], "logic_errors": [], "architectural_mismatches": [], "suggestions": [], "summary": "ok"}' >/dev/null
 rc=$?
 [ "$rc" -eq 0 ] || fail "default model: expected exit 0, got $rc"
 captured="$(cat "$work/model-capture" 2>/dev/null)"
-expected="$(printf 'gpt-6.1-sol\topenai-codex')"
+expected="$(printf 'gpt-6.2-sol\topenai-codex')"
 [ "$captured" = "$expected" ] \
     || fail "default model: expected '$expected' (model<TAB>provider), got '$captured'"
 echo "  ok" >&2

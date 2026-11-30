@@ -26,7 +26,8 @@
       "qmd@himmel",
       "shadcn-mcp@himmel",
       "taste-skill-core@himmel",
-      "ui-ux-pro-max@himmel"
+      "ui-ux-pro-max@himmel",
+      "unslop-ui@himmel"
     ],
     "contextBudget": 50000
   },
@@ -141,6 +142,14 @@
     ],
     "contextBudget": 55000
   },
+  "maintainer-hooks": {
+    "enabled": [
+      "handover@himmel",
+      "himmel-ops@himmel",
+      "qmd@himmel"
+    ],
+    "contextBudget": 55000
+  },
   "worker-eval": {
     "enabled": [
       "handover@himmel",
@@ -236,6 +245,14 @@
     ],
     "contextBudget": 35000
   },
+  "t3-relay": {
+    "enabled": [
+      "handover@himmel",
+      "himmel-ops@himmel",
+      "qmd@himmel"
+    ],
+    "contextBudget": 45000
+  },
   "console-judge": {
     "enabled": [
       "handover@himmel",
@@ -245,6 +262,14 @@
     "contextBudget": 55000
   },
   "release-manager": {
+    "enabled": [
+      "handover@himmel",
+      "himmel-ops@himmel",
+      "qmd@himmel"
+    ],
+    "contextBudget": 35000
+  },
+  "readiness": {
     "enabled": [
       "handover@himmel",
       "himmel-ops@himmel",

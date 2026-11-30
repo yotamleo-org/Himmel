@@ -222,7 +222,7 @@ fi
 if [ -n "$PREFIX_HOOK" ]; then
     ok "HIMMEL-3148 setup: extracted the pre-fix hook from $PREDICATE_BASE_SHA"
 else
-    skip "HIMMEL-3148 setup: could not extract the pre-fix hook from $PREDICATE_BASE_SHA — RED control skipped"
+    bad "HIMMEL-3148 setup: could not extract the pre-fix hook from $PREDICATE_BASE_SHA — a missing red-control fixture is a failure"
 fi
 
 if ! worker_lock_out="$(QUEUE_LOCK_SESSION_SCOPE="worker-fixture-session" bash "$REPO/scripts/handover/queue-lock.sh" acquire "$WORKER_SESSION_DOC" 2>&1)"; then
@@ -312,6 +312,25 @@ out="$(run_guard "$CHIEF_PAYLOAD")"
 if is_block "$out"; then bad "(ALIVE) past-TTL worker lock with a live owner pid -> expected allow, got: $out"; else ok "(ALIVE) past-TTL worker lock with a live owner pid is still held -> allow"; fi
 QUEUE_LOCK_FORCE_RELEASE=1 bash "$REPO/scripts/handover/queue-lock.sh" release "$WORKER_SESSION_DOC" >/dev/null 2>&1
 
+PRE4567_HOOK=""
+if [ -n "$PREFIX_HOOK" ] && cp "$HOOKS/fixtures/red-control/stop-chief-idle-guard.pre-himmel4567.sh" \
+        "$PREFIX_ROOT/scripts/hooks/stop-chief-idle-guard.pre4567.sh" 2>/dev/null; then
+    PRE4567_HOOK="$PREFIX_ROOT/scripts/hooks/stop-chief-idle-guard.pre4567.sh"
+else
+    bad "HIMMEL-4567 setup: could not stage the pre-fix hook — a missing red-control fixture is a failure"
+fi
+
+if [ -n "$PRE4567_HOOK" ]; then
+    rm -f "$WAIT_HB"
+    out="$(run_guard_hook "$PRE4567_HOOK" "$CHIEF_PAYLOAD" \
+        HIMMEL_STOP_GUARD_USAGE_PREFLIGHT="$REPO/scripts/lib/usage-preflight.sh" \
+        HIMMEL_STOP_GUARD_QUEUE_LOCK="$REPO/scripts/handover/queue-lock.sh")"
+    rc=$?
+    if [ "$rc" -ne 0 ]; then bad "(reach) 4567 pre-fix hook exited $rc (a crash proves nothing)"
+    elif is_block "$out"; then ok "(reach) 4567 pre-fix hook blocks with no worker and no waiter — it reaches its predicate"
+    else bad "(reach) 4567 pre-fix hook did not block with no worker and no waiter — it exits before its predicate: $out"; fi
+fi
+
 # --- no live chief-wait.sh waiter blocks, whatever the workers --
 # chief-wait.sh is the chief's one wake source and exits after each WAKE,
 # so a chief that ends its turn without re-arming it stays deaf even with
@@ -328,14 +347,6 @@ WORKER_SESSION_RELEASE_TOKEN="$(printf '%s\n' "$worker_lock_out" | sed -n 's/^re
 ( exit 0 ) &
 DEAD_PID=$!
 wait "$DEAD_PID"
-
-PRE4567_HOOK=""
-if [ -n "$PREFIX_HOOK" ] && cp "$HOOKS/fixtures/red-control/stop-chief-idle-guard.pre-himmel4567.sh" \
-        "$PREFIX_ROOT/scripts/hooks/stop-chief-idle-guard.pre4567.sh" 2>/dev/null; then
-    PRE4567_HOOK="$PREFIX_ROOT/scripts/hooks/stop-chief-idle-guard.pre4567.sh"
-else
-    skip "HIMMEL-4567 setup: could not stage the pre-fix hook — RED rows skipped"
-fi
 
 # check_waiter <label> <expect block|allow> <hb setup: absent | age pid state>
 check_waiter() {
@@ -399,6 +410,31 @@ case "$out" in
     *chief-wait.sh*) ok "(o) the no-waiter reason names chief-wait.sh" ;;
     *) bad "(o) the no-waiter reason does not name chief-wait.sh — got: $out" ;;
 esac
+for sidecar in absent present; do
+    if [ "$sidecar" = present ]; then : > "$WAIT_HB.stream"; else rm -f "$WAIT_HB.stream"; fi
+    out="$(run_guard "$CHIEF_PAYLOAD")"
+    case "$out" in
+        *Monitor*--stream*Bash*run_in_background*) ok "missing waiter names both modes ($sidecar sidecar)" ;;
+        *) bad "missing waiter must name both modes ($sidecar sidecar): $out" ;;
+    esac
+done
+rm -f "$WAIT_HB.stream" "$WAIT_HB"
+out="$(run_guard "$CHIEF_PAYLOAD")"
+reason_names_exceptions() {
+    local w
+    for w in STOPPED refusal waiter-error waiter.md 'step 10'; do
+        case "$1" in *"$w"*) ;; *) return 1 ;; esac
+    done
+}
+if reason_names_exceptions "$out"; then ok "(o2) the no-waiter reason names STOPPED, a refusal, a waiter-error, waiter.md and keeps the step 10 pointer"
+else bad "(o2) the no-waiter reason lacks an exception word or the step 10 pointer — got: $out"; fi
+old_sentence="No live chief-wait.sh waiter is armed (x): re-arm it with the Monitor --stream arm if your approved waiter mode is stream (chief doc ACTION ZERO step 10), otherwise with Bash run_in_background, before ending the turn, or Telegram lines and tick changes will not wake you."
+if reason_names_exceptions "$old_sentence"; then bad "(o2) control: a reason that keeps re-arm it but drops the exception words still passed the row"
+else ok "(o2) control: a reason that keeps re-arm it but drops the exception words fails the row"; fi
+for w in STOPPED refusal waiter-error waiter.md 'step 10'; do
+    if reason_names_exceptions "${out//"$w"/}"; then bad "(o2) control: a reason without '$w' still passed the row"
+    else ok "(o2) control: a reason without '$w' fails the row"; fi
+done
 out="$(run_guard "$WORKER_SESSION_PAYLOAD")"
 if is_block "$out"; then bad "(p) non-chief stop with no waiter -> expected allow, got: $out"; else ok "(p) non-chief stop with no waiter -> allow"; fi
 

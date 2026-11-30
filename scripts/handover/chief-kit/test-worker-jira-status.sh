@@ -183,16 +183,16 @@ check "D0: row rule" "$(row rule)" D0
 stale_live() { jq -c '.state = "live"' "$REC" > "$tmp/rec.t" && mv "$tmp/rec.t" "$REC"; }
 reset "Done"; owned WRAPPED; stale_live
 fn "$K" --event sweep
-check "D0: a Done ticket's live record is refreshed from a wrapped doc (HIMMEL-7353)" "$(jq -r .state "$REC")" wrapped
-check "D0: the refresh moves no status (HIMMEL-7353)" "$(ntrans)" 0
+check "D0: a Done ticket's live record is refreshed from a wrapped doc" "$(jq -r .state "$REC")" wrapped
+check "D0: the refresh moves no status" "$(ntrans)" 0
 reset "Done"; owned LIVE; stale_live
 fn "$K" --event sweep
-check "D0: a Done ticket's record stays live while its doc is live (HIMMEL-7353)" "$(jq -r .state "$REC")" live
+check "D0: a Done ticket's record stays live while its doc is live" "$(jq -r .state "$REC")" live
 reset "Done"; owned WRAPPED; stale_live
 printf '%s\n' "$K" > "$FX/list.key"
 printf '%s\n' '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' > "$FX/graphql-all.json"
 bash "$HERE/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1
-check "sweep: a Done ticket's stale live record is cleared by the sweep (HIMMEL-7353)" "$(jq -r .state "$REC")" wrapped
+check "sweep: a Done ticket's stale live record is cleared by the sweep" "$(jq -r .state "$REC")" wrapped
 reset "Done"; owned WRAPPED; jq -c '.state = "IDLE-HELD"' "$REC" > "$tmp/rec.t" && mv "$tmp/rec.t" "$REC"
 printf '%s\n' "$K" > "$FX/list.key"
 printf '%s\n' '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' > "$FX/graphql-all.json"
@@ -347,30 +347,38 @@ printf '{"ts":"t","event":"merge","key":"%s","pr":"12","contract":"no","result":
 fn "$K" --event wrapped --doc "$DOC"
 check "D4b: only the latest merge row counts -> D5c" "$(row rule)" D5c
 
-# --- D5c: a contract=no last merge keeps a wrapped ticket In Progress ---------------
+reset "In Progress"; owned WRAPPED 11
+printf '{"ts":"t","event":"merge","key":"%s","pr":"11","contract":"no","result":"noop"}\n' "$K" >> "$LOG"
+fn "$K" --event wrapped --doc "$DOC"
+check "11376 D5c: a partial merge then WRAPPED with a live lock -> To Do, one rule on every wrap" "$(moved)" "transition $K To Do"
+check "D5c: rule" "$(row rule)" D5c
+fn "$K" --event sweep
+check "11376 D5c: and the next sweep moves nothing more" "$(ntrans)" 1
 reset "In Progress"; owned WRAPPED 0
 printf '{"ts":"t","event":"merge","key":"%s","pr":"11","contract":"no","result":"noop"}\n' "$K" >> "$LOG"
 fn "$K" --event wrapped --doc "$DOC"
-check "D5c: a partial merge then WRAPPED is never To Do" "$(ntrans)" 0
-check "D5c: rule" "$(row rule)" D5c
-fn "$K" --event sweep
-check "D5c: nor does the next sweep demote it" "$(ntrans)" 0
+check "10955 D5c: a partial merge then WRAPPED with no live lock -> To Do" "$(moved)/$(row rule)" "transition $K To Do/D5c"
+contains "10955 D5c: the slipped ticket is named" "$(cat "$tmp/out")" "worker-jira-status: SLIPPED $K In Progress with no live worker (D5c) → To Do"
 reset "To Do"; owned WRAPPED 0
 printf '{"ts":"t","event":"merge","key":"%s","pr":"11","contract":"no","result":"moved"}\n' "$K" >> "$LOG"
 fn "$K" --event sweep
-check "D5c: a partial left in To Do goes back to In Progress" "$(moved)" "transition $K In Progress"
+check "10955 D5c: a partial in To Do with no live lock stays To Do" "$(ntrans)/$(row rule)" 0/D5c
+reset "To Do"; owned WRAPPED 11
+printf '{"ts":"t","event":"merge","key":"%s","pr":"11","contract":"no","result":"moved"}\n' "$K" >> "$LOG"
+fn "$K" --event sweep
+check "11376 D5c: a partial in To Do stays To Do while the wrapped lock is still held" "$(ntrans)" 0
 reset "In Progress"; owned WRAPPED 0
 printf '{"ts":"t","event":"merge","key":"%s","pr":"11","contract":"no","result":"noop"}\n' "$K" >> "$LOG"
 printf '{"ts":"t","event":"merge","key":"%s","pr":"12","contract":"yes","result":"moved"}\n' "$K" >> "$LOG"
 fn "$K" --event wrapped --doc "$DOC"
 check "D5c: a later completes=yes merge row wins -> D6" "$(row rule)" D6
 # The funnel's own row under event merge carries no contract; it must not hide the contract row.
-reset "In Progress"; owned WRAPPED 0
+reset "In Progress"; owned WRAPPED 11
 printf '{"ts":"t","event":"merge","key":"%s","pr":"11","contract":"no","result":"noop"}\n' "$K" >> "$LOG"
 printf '{"ts":"t","event":"merge","key":"%s","pr":"11","result":"moved","rule":"D3","from":"IN CI","to":"In Progress","dir":"back"}\n' "$K" >> "$LOG"
 fn "$K" --event wrapped --doc "$DOC"
 check "D5c (HIMMEL-8522): a derive row under event merge after a contract=no row -> D5c" "$(row rule)" D5c
-check "D5c (HIMMEL-8522): the replay is never demoted to To Do" "$(ntrans)" 0
+check "D5c (HIMMEL-8522): the replay moves by the contract row to To Do" "$(moved)" "transition $K To Do"
 reset "IN CI"; owned WRAPPED
 printf '{"ts":"t","event":"merge","key":"%s","pr":"11","contract":"yes","result":"miss","stage":"transition"}\n' "$K" >> "$LOG"
 printf '{"ts":"t","event":"merge","key":"%s","pr":"11","result":"noop","rule":"D3","from":"IN CI"}\n' "$K" >> "$LOG"
@@ -378,10 +386,10 @@ fn "$K" --event wrapped --doc "$DOC"
 check "D4b (HIMMEL-8522): a derive row under event merge after a contract=yes miss row stays pending" "$(row stage)" done-pending
 reset "In Progress"; owned LIVE 11 0
 fn "$K" --event merge --pr 11 --head abc
-check "HIMMEL-8522: a funnel row for the merge event is not written under event merge" "$(row event)" derive
+check "a funnel row for the merge event is not written under event merge" "$(row event)" derive
 
 d5d_merge() { printf '{"ts":"t","event":"merge","key":"%s","pr":"11","repo":"octo/repo","contract":"no","result":"noop"}\n' "$K" >> "$LOG"; }
-reset "In Progress"; owned WRAPPED 0; d5d_merge
+reset "In Progress"; owned WRAPPED 11; d5d_merge
 printf '## Ticket coverage\n- parser half: done\n- cutover: deferred -> HIMMEL-9002\n' > "$FX/pr-body-11"
 fn "$K" --event wrapped --doc "$DOC"
 check "D5d: a wrapped partial handed off to another ticket moves to To Do" "$(moved)" "transition $K To Do"
@@ -396,46 +404,73 @@ mkdoc "$DOC" LIVE; echo 11 > "$FX/lock.rc"
 fn "$K" --event live --doc "$DOC"
 check "D5d: a live worker takes the ticket back to In Progress" "$(moved)/$(row rule)" "transition $K In Progress/D5"
 check "D5d: and the record no longer names the old owner" "$(jq -r '.owner // ""' "$REC")" ""
-reset "In Progress"; owned WRAPPED 0; d5d_merge
+reset "In Progress"; owned WRAPPED 11; d5d_merge
 printf 'Remaining: run the cutover, a chief step\n' > "$FX/pr-body-11"
 fn "$K" --event wrapped --doc "$DOC"
 check "D5d: a Remaining line naming a chief step moves to To Do" "$(moved)/$(row rule)" "transition $K To Do/D5d"
 check "D5d: the owner on record is the chief step" "$(jq -r .owner "$REC")" "chief step"
-reset "In Progress"; owned WRAPPED 0; d5d_merge
+reset "In Progress"; owned WRAPPED 11; d5d_merge
 printf 'Remaining: the second half of the parser\n' > "$FX/pr-body-11"
 fn "$K" --event wrapped --doc "$DOC"
-check "D5d: a partial with no readable owner stays D5c In Progress" "$(ntrans)/$(row rule)" 0/D5c
+check "D5d: a partial with no readable owner stays D5c, not D5d" "$(ntrans)/$(row rule)" 1/D5c
 d5d_remaining() {
-    reset "In Progress"; owned WRAPPED 0; d5d_merge
+    reset "In Progress"; owned WRAPPED 11; d5d_merge
     printf 'Remaining: %s\n' "$1" > "$FX/pr-body-11"
     fn "$K" --event wrapped --doc "$DOC"
 }
 d5d_remaining "the rest of YR-2 and LINE-3 stays here, see real-012"
-check "D5d: key-shaped words that are not tickets name no owner -> D5c" "$(ntrans)/$(row rule)" 0/D5c
+check "D5d: key-shaped words that are not tickets name no owner -> D5c" "$(ntrans)/$(row rule)" 1/D5c
 d5d_remaining "the second half stays on $K"
-check "D5d: a Remaining line naming only the own key stays D5c" "$(ntrans)/$(row rule)" 0/D5c
+check "D5d: a Remaining line naming only the own key stays D5c, not D5d" "$(ntrans)/$(row rule)" 1/D5c
 d5d_remaining "held for HIMMEL-9561 and the parser half"
-check "D5d: a cross-reference is not an owner -> D5c" "$(ntrans)/$(row rule)" 0/D5c
+check "D5d: a cross-reference is not an owner -> D5c" "$(ntrans)/$(row rule)" 1/D5c
 d5d_remaining "the cutover, owner: HIMMEL-9002"
 check "D5d: an owner: phrase names the owner" "$(row rule)/$(jq -r .owner "$REC")" D5d/HIMMEL-9002
 d5d_remaining "the cutover → HIMMEL-9003"
 check "D5d: an arrow phrase names the owner" "$(row rule)/$(jq -r .owner "$REC")" D5d/HIMMEL-9003
-reset "In Progress"; owned WRAPPED 0; d5d_merge
+reset "In Progress"; owned WRAPPED 11; d5d_merge
 printf 'Remaining: the second half stays on this ticket\n\n## Ticket coverage\n- ask one: deferred -> HIMMEL-9002\n- ask two: done\n' > "$FX/pr-body-11"
 fn "$K" --event wrapped --doc "$DOC"
-check "D5d: a Remaining line plus a coverage deferred arrow to another key stays D5c" "$(ntrans)/$(row rule)" 0/D5c
+check "D5d: a Remaining line plus a coverage deferred arrow to another key stays D5c, not D5d" "$(ntrans)/$(row rule)" 1/D5c
 d5d_remaining "the rest, owner: $K"
-check "D5d: owner: with the own key stays D5c" "$(ntrans)/$(row rule)" 0/D5c
+check "D5d: owner: with the own key stays D5c, not D5d" "$(ntrans)/$(row rule)" 1/D5c
 d5d_remaining "the rest → $K"
-check "D5d: an arrow to the own key stays D5c" "$(ntrans)/$(row rule)" 0/D5c
+check "D5d: an arrow to the own key stays D5c, not D5d" "$(ntrans)/$(row rule)" 1/D5c
 d5d_remaining "the rest → himmel-9002"
-check "D5d: a lowercase key after an arrow stays D5c" "$(ntrans)/$(row rule)" 0/D5c
+check "D5d: a lowercase key after an arrow stays D5c, not D5d" "$(ntrans)/$(row rule)" 1/D5c
 d5d_remaining "the rest, owner: HIMMEL-9002x"
-check "D5d: a key with trailing word characters stays D5c" "$(ntrans)/$(row rule)" 0/D5c
+check "D5d: a key with trailing word characters stays D5c, not D5d" "$(ntrans)/$(row rule)" 1/D5c
 reset "In Progress"; owned LIVE 11 0; d5d_merge
 printf '## Ticket coverage\n- cutover: deferred -> HIMMEL-9002\n' > "$FX/pr-body-11"
 fn "$K" --event live --doc "$DOC"
 check "D5d: a ticket whose worker is still live stays In Progress (D5)" "$(ntrans)/$(row rule)" 0/D5
+
+owed_merge() {
+    printf '{"ts":"t","event":"merge","key":"%s","pr":"11","repo":"octo/repo","contract":"no","result":"noop","remainder":"owed","owed":"%s","owed_due":"%s"}\n' "$K" "$1" "$2" >> "$LOG"
+}
+reset "In Progress"; owned WRAPPED 0; owed_merge proof 2026-12-10
+fn "$K" --event wrapped --doc "$DOC"
+check "11931 proof owed: WRAPPED after a completes-ticket-no merge leaves the ticket In Progress" "$(ntrans)" 0
+check "11931 proof owed: the row is a D5d noop naming the proof" "$(row result)/$(row rule)/$(row owner)" "noop/D5d/proof by 2026-12-10"
+fn "$K" --event sweep
+check "11931 proof owed: the next sweep keeps it In Progress too" "$(ntrans)/$(row event)/$(row result)/$(row rule)" 0/sweep/noop/D5d
+reset "In Progress"; owned WRAPPED 11; owed_merge proof 2026-12-10
+fn "$K" --event wrapped --doc "$DOC"
+check "11931 proof owed: a wrapped lock still held keeps it In Progress" "$(ntrans)" 0
+reset "To Do"; owned WRAPPED 0; owed_merge proof 2026-12-10
+fn "$K" --event sweep
+check "11931 proof owed: a ticket already in To Do is not moved forward" "$(ntrans)" 0
+reset "In Progress"; owned WRAPPED 0; owed_merge chief 2026-12-10
+fn "$K" --event wrapped --doc "$DOC"
+check "11931 chief owed: a chief-owed step still moves the ticket to To Do (D5d)" "$(moved)/$(row rule)" "transition $K To Do/D5d"
+reset "In Progress"; owned WRAPPED 0
+fn "$K" --event wrapped --doc "$DOC"
+check "11931 negative control: WRAPPED with no merged PR still moves the ticket to To Do (D6)" "$(moved)/$(row rule)" "transition $K To Do/D6"
+reset "In Progress"; owned WRAPPED 0
+printf '[{"number":77,"title":"fix: [%s] shipped by hand"}]\n' "$K" > "$FX/pr-merged.json"
+printf '## Ticket coverage\n- the proof run: owed → proof by 2026-12-10\n' > "$FX/pr-body-77"
+fn "$K" --event wrapped --doc "$DOC"
+check "11931 proof owed: a merged PR with no merge row and a proof owner in its body keeps In Progress" "$(ntrans)/$(row rule)/$(row stage)/$(row owner)" "0/D5d/merged-no-row/proof by 2026-12-10"
 
 # --- D5 / D6 / D7 ------------------------------------------------------------------
 reset "To Do"; owned LIVE 11 0
@@ -446,16 +481,19 @@ fn "$K" --event wrapped --doc "$DOC"
 check "D6: WRAPPED, no PR and no merge row -> To Do" "$(moved)" "transition $K To Do"
 check "D6: rule" "$(row rule)" D6
 check "D6: direction" "$(row dir)" back
-# --- D6n: a wrapped worker on a completes-no brief leaves an In Progress ticket In Progress ---
 flagdoc() { # <yes|no|-> - DOC carries the brief's Completes ticket line above ## Results ("-" = no such line)
     { printf '# worker\n\n'; [ "$1" = - ] || printf '> **Completes ticket:** %s\n\n' "$1"
       printf '## Results (newest at the bottom)\n- 10:00 WRAPPED — x\n'; } > "$DOC"
 }
 reset "In Progress"; owned WRAPPED 0; flagdoc no
 fn "$K" --event wrapped --doc "$DOC"
-check "D6n: WRAPPED on a completes-no brief, In Progress, no PR, no merge row -> no transition" "$(ntrans)" 0
+check "10955 D6n: WRAPPED on a completes-no brief, In Progress, no PR, no merge row, no live lock -> To Do" "$(moved)" "transition $K To Do"
 check "D6n: rule" "$(row rule)" D6n
-check "D6n: the row is a noop" "$(row result)" noop
+check "10955 D6n: the row is a move" "$(row result)" moved
+contains "10955 D6n: the slipped ticket is named" "$(cat "$tmp/out")" "worker-jira-status: SLIPPED $K In Progress with no live worker (D6n) → To Do"
+reset "In Progress"; owned WRAPPED 11; flagdoc no
+fn "$K" --event wrapped --doc "$DOC"
+check "11376 D6n: the same doc with a live lock moves too" "$(ntrans)/$(row rule)/$(row result)" 1/D6n/moved
 reset "In Progress"; owned WRAPPED 0; flagdoc yes
 fn "$K" --event wrapped --doc "$DOC"
 check "D6n guard: completes yes still moves In Progress to To Do" "$(moved)" "transition $K To Do"
@@ -480,14 +518,14 @@ mkdir -p "$tmp/hard"
 printf '> **Completes ticket:** no\n\n## Results (newest at the bottom)\n- 10:00 WRAPPED — x\n' > "$tmp/hard/-f"
 ( cd "$tmp/hard" && bash "$SUT" "$K" --event wrapped --doc -f >"$tmp/out" 2>&1 )
 check "9323 a --doc path -f is read as the doc: wrapped on a completes-no brief, rule D6n" "$(row rule)" D6n
-check "9323 a --doc path -f: no transition" "$(ntrans)" 0
-# --- D5c: a merged PR with no merge row keeps a wrapped ticket In Progress ---
+check "9323 a --doc path -f: no live lock, so To Do (10955)" "$(moved)" "transition $K To Do"
+# --- D5c: a merged PR with no merge row answers D5c, never D6, for a wrapped ticket ---
 merged() { printf '%s\n' "$1" > "$FX/pr-merged.json"; } # the merged-PR list the stub gh returns
-reset "In Review"; owned WRAPPED 0
+reset "In Review"; owned WRAPPED 11
 merged "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"
 fn "$K" --event wrapped --doc "$DOC"
 check "D5c merged-no-row: a merged PR, no merge row, WRAPPED -> rule D5c, not D6" "$(row rule)" D5c
-check "D5c merged-no-row: the ticket moves to In Progress" "$(moved)" "transition $K In Progress"
+check "D5c merged-no-row: the ticket moves to To Do" "$(moved)" "transition $K To Do"
 check "D5c merged-no-row: the row carries stage=merged-no-row" "$(row stage)" merged-no-row
 check "D5c merged-no-row: the row names the merged PR" "$(row merged_pr)" 77
 # The row the first run wrote (a real funnel launch, not a seeded fixture) answers every later derive:
@@ -502,17 +540,17 @@ printf '%s\n' "$K" > "$FX/list.key"
 printf '%s\n' '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' > "$FX/graphql-all.json"
 : > "$STUB_LOG"
 bash "$HERE/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1
-check "D5c merged-no-row: the real sweep (open-PR snapshot) keeps the ticket In Progress" "$(ntrans)" 0
+check "D5c merged-no-row: the real sweep (open-PR snapshot) moves nothing more" "$(ntrans)" 0
 check "D5c merged-no-row: and makes no merged-PR gh call" "$(grep -c -- '--state merged' "$STUB_LOG" || true)" 0
 rm -f "$FX/pr-merged.fail"
 # A first sweep over a ticket no funnel run has logged: its snapshot derive reads D6, which only
-# routes the key to the funnel; the funnel derives live and finds the merged PR, never To Do.
-reset "IN CI"; owned WRAPPED 0
+# routes the key to the funnel; the funnel derives live and finds the merged PR.
+reset "IN CI"; owned WRAPPED 11
 merged "[{\"number\":81,\"title\":\"fix: [$K] shipped by hand\"}]"
 printf '%s\n' "$K" > "$FX/list.key"
 printf '%s\n' '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' > "$FX/graphql-all.json"
 bash "$HERE/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1
-check "D5c merged-no-row: a first sweep moves the ticket to In Progress, never To Do" "$(moved)" "transition $K In Progress"
+check "D5c merged-no-row: a first sweep moves the ticket to To Do" "$(moved)" "transition $K To Do"
 check "D5c merged-no-row: and logs the stage for the next derive" "$(row stage)/$(row merged_pr)" merged-no-row/81
 # The sweep's snapshot derive never reads the merged list: only the funnel's live derive does (one call).
 check "D5c merged-no-row: a snapshot derive makes no merged-PR gh call (the funnel makes the only one)" "$(grep -c -- '--state merged' "$STUB_LOG" || true)" 1
@@ -520,15 +558,15 @@ check "D5c merged-no-row: a snapshot derive makes no merged-PR gh call (the funn
 reset "In Progress"; owned LIVE 11 0
 fn "$K" --event live --doc "$DOC"
 check "D5c merged-no-row: a non-D5c noop row is unchanged" "$(statusrows | tail -n 1 | jq -c 'del(.ts)')" "{\"event\":\"live\",\"key\":\"$K\",\"result\":\"noop\",\"rule\":\"D5\",\"from\":\"In Progress\"}"
-reset "In Progress"; owned WRAPPED 0
+reset "In Progress"; owned WRAPPED 11
 printf '{"ts":"t","event":"merge","key":"%s","pr":"11","contract":"no","result":"noop"}\n' "$K" >> "$LOG"
 fn "$K" --event wrapped --doc "$DOC"
-check "D5c merged-no-row: a partial-merge D5c noop row is unchanged (no stage, no merged_pr)" "$(statusrows | tail -n 1 | jq -c 'del(.ts)')" "{\"event\":\"wrapped\",\"key\":\"$K\",\"result\":\"noop\",\"rule\":\"D5c\",\"from\":\"In Progress\"}"
-reset "In Progress"; owned WRAPPED 0
+check "D5c merged-no-row: a partial-merge D5c moved row is unchanged (no stage, no merged_pr)" "$(statusrows | tail -n 1 | jq -c 'del(.ts)')" "{\"event\":\"wrapped\",\"key\":\"$K\",\"result\":\"moved\",\"rule\":\"D5c\",\"from\":\"In Progress\",\"to\":\"To Do\",\"dir\":\"back\"}"
+reset "In Progress"; owned WRAPPED 11
 merged "[{\"number\":77,\"title\":\"fix: [$K] shipped by hand\"}]"
 fn "$K" --event wrapped --doc "$DOC"
-check "D5c merged-no-row: a ticket already In Progress is not moved" "$(ntrans)" 0
-check "D5c merged-no-row: and its noop row still carries the stage" "$(row stage)" merged-no-row
+check "D5c merged-no-row: a wrapped ticket In Progress moves to To Do" "$(moved)" "transition $K To Do"
+check "D5c merged-no-row: and its row still carries the stage" "$(row stage)" merged-no-row
 reset "In Review"; owned WRAPPED 0
 merged "[{\"number\":78,\"title\":\"fix: [HIMMEL-90019] y follows [$K]\"}]"
 fn "$K" --event wrapped --doc "$DOC"
@@ -570,6 +608,32 @@ fn "$K" --event wrapped --doc "$DOC2"
 check "D6: every recorded worker ended -> one move" "$(ntrans)" 1
 check "D6: every recorded worker ended -> To Do" "$(moved)" "transition $K To Do"
 check "D6: the move is the wrapped event's" "$(row event)/$(row rule)" wrapped/D6
+
+DOC3="$tmp/$K-N3-slug-2026-10-21.md"
+reset "In Progress"; owned WRAPPED 0
+mkdoc "$DOC3" LIVE; echo 11 > "$FX/lock.rc.${DOC3##*/}"
+fn "$K" --event wrapped --doc "$DOC"
+check "11128 D6: a wrapped doc and an unrecorded sibling doc holding its lock -> no move" "$(ntrans)" 0
+check "11128 D6: the live sibling keeps rule D5" "$(row rule)" D5
+contains "11128 D6: the skip is logged with the sibling doc named" "$(cat "$tmp/out")" "worker-jira-status: HELD $K In Progress: ${DOC3##*/} holds a live lock"
+check "11128 D6: the row names the sibling doc" "$(row sibling)" "${DOC3##*/}"
+reset "In Progress"; owned WRAPPED 0
+printf '{"ts":"t","event":"merge","key":"%s","pr":"11","contract":"no","result":"noop"}\n' "$K" >> "$LOG"
+mkdoc "$DOC3" LIVE; echo 11 > "$FX/lock.rc.${DOC3##*/}"
+fn "$K" --event wrapped --doc "$DOC"
+check "11128 D5c: a partial merge, a wrapped doc and a sibling doc holding its lock -> no move" "$(ntrans)" 0
+reset "In Progress"; owned WRAPPED 0
+mkdoc "$DOC3" LIVE; echo 0 > "$FX/lock.rc.${DOC3##*/}"
+fn "$K" --event wrapped --doc "$DOC"
+check "11128 control: a sibling doc whose lock is free leaves the wrap -> To Do" "$(moved)/$(row rule)" "transition $K To Do/D6"
+reset "In Progress"; owned WRAPPED 0
+mkdoc "$DOC3" WRAPPED; echo 11 > "$FX/lock.rc.${DOC3##*/}"
+fn "$K" --event wrapped --doc "$DOC"
+check "11128 control: a sibling doc that wrapped itself leaves the wrap -> To Do" "$(moved)/$(row rule)" "transition $K To Do/D6"
+rm -f "$DOC3"
+reset "In Progress"; owned WRAPPED 0
+fn "$K" --event wrapped --doc "$DOC"
+check "11128 control: a single doc that wraps with no live lock still -> To Do" "$(moved)/$(row rule)" "transition $K To Do/D6"
 reset "In Progress"
 fn "$K" --event sweep
 check "D7: never owned -> no write" "$(ntrans)" 0
@@ -883,7 +947,7 @@ edits()  { grep -c '^edit ' "$STUB_LOG" || true; }
 lastedit() { grep '^edit ' "$STUB_LOG" | tail -n 1; }
 prows()  { [ -e "$LOG" ] && { jq -c 'select(.event == "phase-label")' "$LOG" | grep -c . || true; } || echo 0; }
 plast()  { jq -r 'select(.event == "phase-label") | [.result, (.from // "-"), (.to // "-"), (.cause // "-"), (.stage // "-")] | join("|")' "$LOG" | tail -n 1; }
-nlog()   { [ -e "$LOG" ] && wc -l < "$LOG" || echo 0; }
+nlog()   { [ -e "$LOG" ] && wc -l < "$LOG" | tr -d ' ' || echo 0; }
 seq_of() { jq -r '[.event + ":" + .result + (if .stage then ":" + .stage else "" end)] | .[]' "$LOG" | paste -sd, -; }
 brief_live() {
     reset "${3:-In Progress}"; owned; mkbrief "$DOC" "$2" LIVE; labels "$1"
@@ -1004,7 +1068,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     else
         echo "skip - phase I5 b, d, f: no flock binary"
     fi
-    reset "To Do"; owned WRAPPED 0; labels '[]'; mergerow 11 no
+    reset "In Progress"; owned WRAPPED 11; labels '[]'; mergerow 11 no
     printf '%s\n' "$K" > "$FX/list.key"
     printf '%s\n' '{"data":{"repository":{"pullRequests":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}' > "$FX/graphql-all.json"
     bash "$HERE/status-sweep.sh" --repo octo/repo > "$tmp/out" 2>&1

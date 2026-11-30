@@ -98,21 +98,11 @@ env -u CR_PROFILE -u CRITIC_PANEL_TIERS \
 check "T3: CRITICS_JSON row dispatched"                "$(grep -c 'slug=onlyme ' "$LOG3")" "1"
 check "T3: local overlay NOT merged (CRITICS_JSON wins)" "$(grep -c 'slug=other ' "$LOG3")" "0"
 
-# ---------------------------------------------------------------------------
-# T4 — the SHIPPED default registry (scripts/cr/critics.json, no
-# CRITICS_JSON/CRITICS_BASE_JSON/CRITICS_LOCAL_JSON override) actually dispatches
-# the codex row with the model the operator's codex CLI default expects
-# (gpt-6.1-sol). CR_PROFILE=paid selects the codex
-# row's tier; CR_TRIVIALITY_OVERRIDE=full stops the triviality gate from
-# stripping the paid tier for this tiny fixture diff.
-# ---------------------------------------------------------------------------
 LOG4="$tmp/t4.log"; : > "$LOG4"
-env -u CRITICS_JSON -u CRITICS_BASE_JSON -u CRITICS_LOCAL_JSON \
+env -u CRITICS_JSON CRITICS_BASE_JSON="$HERE/critics.json" CRITICS_LOCAL_JSON="$tmp/no-local.json" \
     PANEL_TEST_LOG="$LOG4" CR_PROFILE="paid" CR_TRIVIALITY_OVERRIDE=full \
     CRITIC_FIRST_PASS="$STUB" bash "$PANEL" >/dev/null 2>&1 <<< "$DIFF"
-check "T4: default registry dispatched codex"           "$(grep -c 'slug=codex ' "$LOG4")" "1"
-check "T4: default registry pinned codex to gpt-6.1-sol"  "$(grep -c 'model=gpt-6.1-sol' "$LOG4")" "1"
-check "T4: default registry did NOT pin the retired id" "$(grep -c 'model=gpt-6-astra' "$LOG4")" "0"
+check "T4: shipped registry dispatches GPT-6.2 Sol" "$(cat "$LOG4")" "slug=codex model=gpt-6.2-sol"
 
 # ---------------------------------------------------------------------------
 # T5 — an unset CRITICS_LOCAL_JSON checks the himmelctl cache
@@ -185,15 +175,17 @@ check "check: set, lane on"             "$(printf '%s\n' "$CHK_ON" | grep '^effe
 check "check: set, app not armed"       "$(printf '%s\n' "$CHK_UN" | grep '^effective reviewers:')" "effective reviewers: codex"
 check "check: github-app row never probed" "$(printf '%s\n' "$CHK_ON" | grep -c '^row coderabbit')" "0"
 
+check "shipped: no standing claude panel row" "$(jq '[.panel[] | select(.slug == "claude")] | length' "$HERE/critics.json")" "0"
+check "shipped: the claude floor is a top-level field, codex-exhausted only" "$(jq -r '.claude_floor.when' "$HERE/critics.json")" "codex-exhausted"
+ship() { env -u CR_PROFILE -u CRITICS_JSON "$@" CRITICS_BASE_JSON="$HERE/critics.json" CRITICS_LOCAL_JSON="$tmp/none.json" bash "$PANEL" --check 2>/dev/null; }
+SHIP_OFF=$(ship -u HIMMEL_API_LANE CR_APP=1)
+SHIP_ON=$(ship HIMMEL_API_LANE=on CR_APP=1)
+check "shipped: reviewer set, lane off" "$(printf '%s\n' "$SHIP_OFF" | grep '^effective reviewers:')" "effective reviewers: codex coderabbit"
+check "shipped: reviewer set, lane on" "$(printf '%s\n' "$SHIP_ON" | grep '^effective reviewers:')" "effective reviewers: codex coderabbit"
+check "shipped: no claude reviewer line" "$(printf '%s\n' "$SHIP_ON" | grep -c '^reviewer claude')" "0"
 printf '%s' '{"panel":[{"slug":"claude","drop":true}]}' > "$tmp/ship-drop-claude.json"
-ship() { env -u CR_PROFILE -u CRITICS_BASE_JSON -u CRITICS_JSON "$@" bash "$PANEL" --check 2>/dev/null; }
-SHIP_OFF=$(ship -u HIMMEL_API_LANE CRITICS_LOCAL_JSON="$tmp/none.json" CR_APP=0)
-SHIP_BASE=$(ship -u HIMMEL_API_LANE CRITICS_LOCAL_JSON="$tmp/ship-drop-claude.json" CR_APP=0)
-SHIP_ON=$(ship HIMMEL_API_LANE=on CRITICS_LOCAL_JSON="$tmp/none.json" CR_APP=0)
-check "shipped: claude absent, lane off" "$(printf '%s\n' "$SHIP_OFF" | grep -c '^reviewer claude: .* state=absent(api lane is OFF)$')" "1"
-check "shipped: reviewer set, lane off, equals the base set" "$(printf '%s\n' "$SHIP_OFF" | grep '^effective reviewers:')" "$(printf '%s\n' "$SHIP_BASE" | grep '^effective reviewers:')"
-check "shipped: the base set is not empty" "$(printf '%s\n' "$SHIP_BASE" | grep -c '^effective reviewers: .')" "1"
-check "shipped: lane on selects claude (control)" "$(printf '%s\n' "$SHIP_ON" | grep '^effective reviewers:' | grep -c 'claude')" "1"
+SHIP_DROP=$(env -u CR_PROFILE -u CRITICS_JSON CRITICS_BASE_JSON="$HERE/critics.json" CRITICS_LOCAL_JSON="$tmp/ship-drop-claude.json" CR_APP=1 bash "$PANEL" --check 2>/dev/null)
+check "shipped: a drop on the absent claude row is harmless" "$(printf '%s\n' "$SHIP_DROP" | grep '^effective reviewers:')" "effective reviewers: codex coderabbit"
 
 # A drop overlay leaves a codex-only set.
 printf '%s' '{"panel":[{"slug":"claude","drop":true}]}' > "$tmp/chk-drop.json"

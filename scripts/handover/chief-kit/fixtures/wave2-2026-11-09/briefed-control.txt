@@ -1,0 +1,2 @@
+N5625	HIMMEL-9479	PR #5078 (/home/fixture/Documents/luna/handovers/yotamleo/himmel/archive/2026-11/HIMMEL-9479-N5625-shared-pr-watcher-quota-gate-keep-2026-11-09.md)
+N5617	HIMMEL-9548	PR #5070 (/home/fixture/Documents/luna/handovers/yotamleo/himmel/archive/2026-11/HIMMEL-9548-N5617-merge-check-reads-pr-busy-station-2026-11-09.md)

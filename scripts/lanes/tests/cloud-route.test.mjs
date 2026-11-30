@@ -2,15 +2,16 @@
 // Fixture tickets + stubbed Jira/gh: no live calls, no real bucket.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, existsSync, chmodSync, mkdirSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { classifyTicket, buildBrief, launchLine, parseJiraGet } from '../cloud-route.mjs';
 
+process.env.CLOUD_ROUTE_SEARCH_TTL = '0';
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CLI = join(HERE, '..', 'cloud-route.mjs');
+const CLI =join(HERE, '..', 'cloud-route.mjs');
 const TRUST = [/^scripts\/ci\//, /^scripts\/lib\//, /^scripts\/hooks\/lib\//, /^\.github\//];
 
 const tk = (over = {}) => ({
@@ -47,7 +48,6 @@ test('LOCAL-NATIVE: run-time need (luna / vault / handover state / qmd query, ve
   }
 });
 
-// fixture text of the real tickets (no live Jira).
 const T4660 = {
   key: 'HIMMEL-4660', type: 'Task', status: 'To Do', title: 'qmd-quality: backfill baselines into live ledger and arm cadence on a test VM',
   description: 'Follow-up to HIMMEL-4650 (its Ask items 3 live part and 4).\n1. Run scripts/eval/qmd-quality/backfill-ledger.sh on the stored gemma and qwen outputs under ~/.himmel/eval/qmd-index/out/ (and the wiring-proof run) against the LIVE eval-runs ledger. HIMMEL-4650 rehearsed it on scratch copies and a scratch ledger only, so no live ledger row was written.\n2. Arm the qmd-quality cadence on a test VM first (himmel-ops:vm); the station arm stays an operator step.\nBoth need an operator go (live ledger / VM arming), so they were out of the HIMMEL-4650 PR.',
@@ -173,7 +173,7 @@ test('header-less bulleted asks count toward the 3-ask limit', () => {
 });
 
 test('bulleted asks coverage lines carry no stray bullet marker', () => {
-  const b = buildBrief(tk({ files: ['scripts/a.sh'], raw: 'x', description: 'Edit scripts/a.sh.\n- first\n* second' }), { date: '2026-10-13' });
+  const b = buildBrief(tk({ files: ['scripts/a.sh'], raw: 'x', description: 'Edit scripts/a.sh.\n- first\n* second' }), { date: '2026-10-13', completes: 'yes' });
   assert.match(b, /^- first — done$/m);
   assert.match(b, /^- second — done$/m);
 });
@@ -192,7 +192,7 @@ test('explicit files override text extraction', () => {
 });
 
 test('brief uses bounded repo-only search and the session checkout graph', () => {
-  const brief = buildBrief(tk({ files: ['docs/x.md'], raw: 'ticket' }), { date: '2026-10-07' });
+  const brief = buildBrief(tk({ files: ['docs/x.md'], raw: 'ticket' }), { date: '2026-10-07', completes: 'yes' });
   assert.match(brief, /bash scripts\/lib\/qmd-bounded\.sh search "<terms>" -c himmel/);
   assert.match(brief, /bash scripts\/cloud\/setup-env\.sh/);
   assert.match(brief, /Run `bash scripts\/cloud\/setup-env\.sh` from this worktree before any edit/, 'per-session setup is unconditional: the setup-time clone is throwaway');
@@ -212,7 +212,7 @@ test('parseJiraGet splits the header and keeps the body verbatim', () => {
 
 test('brief does not promise the context7 MCP (not enabled in a cloud session)', () => {
   const t = { ...parseJiraGet('HIMMEL-9001\tTask\tTo Do\tt\n\nFix versions: v1.0.1'), files: ['a.sh'] };
-  const b = buildBrief(t, { date: '2026-10-08' });
+  const b = buildBrief(t, { date: '2026-10-08', completes: 'yes' });
   assert.doesNotMatch(b, /Use the context7 MCP for current library docs\./);
   assert.match(b, /If the context7 MCP tools are listed in this session, use them for current library docs; otherwise WebFetch the library's own docs\./);
 });
@@ -263,7 +263,6 @@ test('launch line is exactly the konsole shape and quotes odd paths', () => {
   assert.match(launchLine('/b dir/x.md'), /cat '\/b dir\/x\.md'/);
 });
 
-// ---- CLI end to end with stubbed jira + gh ----
 function stub(dir, name, body) {
   const p = join(dir, name);
   writeFileSync(p, `#!/usr/bin/env bash\n${body}\n`);
@@ -293,9 +292,65 @@ exit 1`);
   return { dir, bucket, jira, gh };
 }
 
+function specFor(dir, entry) {
+  const p = join(dir, 'spec.json');
+  writeFileSync(p, JSON.stringify(entry ? { [tk().key]: entry } : {}));
+  return p;
+}
+
+test('buildBrief refuses a missing or unrecognised completes answer, naming the ticket key', () => {
+  const t = tk({ key: 'HIMMEL-9001', files: ['scripts/a.sh'], raw: 'x' });
+  assert.throws(() => buildBrief(t, { date: '2026-10-13' }), /HIMMEL-9001.*completes/s);
+  assert.throws(() => buildBrief(t, { date: '2026-10-13', completes: 'maybe' }), /HIMMEL-9001.*completes/s);
+});
+
+test('buildBrief builds completes yes and completes no as the brief line', () => {
+  const t = tk({ key: 'HIMMEL-9001', files: ['scripts/a.sh'], raw: 'x' });
+  assert.match(buildBrief(t, { date: '2026-10-13', completes: 'yes' }), /the line `completes-ticket: yes`/);
+  assert.match(buildBrief(t, { date: '2026-10-13', completes: 'no' }), /the line `completes-ticket: no`/);
+});
+
+test('CLI: a CLOUD-OK ticket whose spec entry has no completes is refused with its key and writes no brief', () => {
+  const { dir, bucket, jira, gh } = setup();
+  const env = { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh };
+  for (const entry of [false, null, { change: 'x' }]) {
+    const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', ...(entry === false ? [] : ['--spec', specFor(dir, entry)]), 'HIMMEL-9001'], { encoding: 'utf8', env });
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /HIMMEL-9001.*completes/);
+    assert.ok(!existsSync(join(bucket, 'cloud-brief-HIMMEL-9001.md')));
+  }
+  const dry = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', 'HIMMEL-9001'], { encoding: 'utf8', env });
+  assert.equal(dry.status, 0, dry.stderr);
+});
+
+test('CLI: a later CLOUD-OK ticket with no completes refuses the whole run before any brief or record is written', () => {
+  const { dir, bucket, gh } = setup();
+  const jira = stub(dir, 'jira2', `
+case "$2" in
+  HIMMEL-9001) printf 'HIMMEL-9001\\tTask\\tTo Do\\tsmall fix\\n\\nEdit scripts/lanes/example.sh.\\nFix versions: v1.0.1\\n';;
+  HIMMEL-9005) printf 'HIMMEL-9005\\tTask\\tTo Do\\tsecond fix\\n\\nEdit scripts/lanes/example2.sh.\\nFix versions: v1.0.1\\n';;
+  *) exit 1;;
+esac`);
+  const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', '--spec', specFor(dir, { completes: 'yes' }), 'HIMMEL-9001', 'HIMMEL-9005'], {
+    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh },
+  });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /HIMMEL-9005.*completes/);
+  assert.deepEqual(readdirSync(bucket), []);
+});
+
+test('CLI: a spec completes no writes completes-ticket: no into the brief', () => {
+  const { dir, bucket, jira, gh } = setup();
+  const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', '--spec', specFor(dir, { completes: 'no' }), 'HIMMEL-9001'], {
+    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(readFileSync(join(bucket, 'cloud-brief-HIMMEL-9001.md'), 'utf8'), /the line `completes-ticket: no`/);
+});
+
 test('CLI: routes four tickets, writes one brief, one launch line, one JSONL record each', () => {
-  const { bucket, jira, gh } = setup();
-  const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', 'HIMMEL-9001', 'HIMMEL-9002', 'HIMMEL-9003', 'HIMMEL-9004'], {
+  const { dir, bucket, jira, gh } = setup();
+  const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', '--spec', specFor(dir, { completes: 'yes' }), 'HIMMEL-9001', 'HIMMEL-9002', 'HIMMEL-9003', 'HIMMEL-9004'], {
     encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh },
   });
   assert.equal(r.status, 0, r.stderr);
@@ -316,8 +371,8 @@ test('CLI: routes four tickets, writes one brief, one launch line, one JSONL rec
 
 test('CLI: the old --console is refused even with HIMMEL_LEGACY_NAMES=1; only --chief names the chief', () => {
   const route = (flag) => {
-    const { bucket, jira, gh } = setup();
-    const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, flag, 'AD', 'HIMMEL-9001'], {
+    const { dir, bucket, jira, gh } = setup();
+    const r = spawnSync(process.execPath, [CLI, '--bucket', bucket, flag, 'AD', '--spec', specFor(dir, { completes: 'yes' }), 'HIMMEL-9001'], {
       encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, HIMMEL_LEGACY_NAMES: '1' },
     });
     return { r, brief: join(bucket, 'cloud-brief-HIMMEL-9001.md') };
@@ -328,7 +383,6 @@ test('CLI: the old --console is refused even with HIMMEL_LEGACY_NAMES=1; only --
   assert.equal(old.r.status, 2);
   assert.match(old.r.stderr, /unknown option: --console/);
   assert.ok(!existsSync(old.brief));
-  // with --chief present the old flag must not fall through as a ticket key and route the earlier ticket first
   const { bucket, jira, gh } = setup();
   const both = spawnSync(process.execPath, [CLI, '--bucket', bucket, '--chief', 'AD', 'HIMMEL-9001', '--console', 'AD'], {
     encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, HIMMEL_LEGACY_NAMES: '1' },
@@ -361,7 +415,6 @@ test('CLI: --held file shows the overlap in the reason, and --classify-only writ
   assert.ok(!existsSync(join(bucket, 'cloud-route.jsonl')));
 });
 
-// fixture text of the real tickets (no live Jira).
 const STATE_SPEC = 'Spec, threat model, token budget and plan: state repo handovers/yotamleo/himmel/specs/HIMMEL-4818/.';
 const T4827 = { key: 'HIMMEL-4827', type: 'Task', status: 'To Do', title: 'himmel-bus T4: MCP server', description: `Add the server in scripts/bus/server.mjs.\n${STATE_SPEC}` };
 const T4836 = { key: 'HIMMEL-4836', type: 'Task', status: 'To Do', title: 'himmel-bus T13: docs', description: `Document it in docs/internals/bus.md.\n${STATE_SPEC}` };
@@ -386,7 +439,7 @@ test('CLOUD-OK: repo paths that merely resemble handover state stay cloud', () =
 
 test('brief makes every Jira step conditional on the Atlassian tools, with a PR-body fallback', () => {
   const t = { ...parseJiraGet('HIMMEL-9001\tTask\tTo Do\tt\n\nFix versions: v1.0.1'), files: ['a.sh'] };
-  const b = buildBrief(t, { date: '2026-10-09' });
+  const b = buildBrief(t, { date: '2026-10-09', completes: 'yes' });
   assert.match(b, /If the Atlassian MCP tools are listed in this session, use them; otherwise do not try a workaround/);
   assert.match(b, /Jira steps not done/);
   assert.match(b, /if the Atlassian MCP tools are listed, transition HIMMEL-9001 to `In Progress`;/);
@@ -394,9 +447,6 @@ test('brief makes every Jira step conditional on the Atlassian tools, with a PR-
   assert.match(b, /a `## Jira steps not done` section listing each Jira step you skipped/);
 });
 
-// a ticket already fixed on main routes to a local verify, never to the cloud.
-// Fixture: real merged PR 1982 (trimmed to its title, merge time, file list and the body line
-// that cites a given key), whose files are the ones that key's HLS allowlist work sits in.
 const PR1982 = {
   number: 1982, title: 'fix(pipeline): [HIMMEL-4677] Scrapling-first for YouTube and X media, cookies demoted to fallback',
   body: 'Deferred as v1.0.2c hardening/polish (the Playwright/gallery-dl fallback still covers each miss):\n- HLS segment-host allowlist → HIMMEL-4686\n- removed video without `videoDetails` → HIMMEL-4688',
@@ -430,7 +480,6 @@ test('BLOCKED: merged-PR list unavailable, so the ticket cannot be proven unfixe
   assert.equal(classifyTicket(T4686, ctx({ mergedUnknown: true })).class, 'BLOCKED');
 });
 
-// A fixture main ref: one commit per message, so merged-or-not is answered by a repo this test owns, never the real origin/main.
 function mainRepo(dir, ...messages) {
   const g = join(dir, 'main-repo');
   mkdirSync(g, { recursive: true });
@@ -456,7 +505,6 @@ exit 1`);
   assert.match(r.stdout, /HIMMEL-9001\tBLOCKED\t.*merged-PR list unavailable/);
 });
 
-// A truncated key blocks only its own ticket, never the whole run (the throw it replaces stopped every ticket).
 test('CLI: a key with a full page of merged PRs blocks that ticket alone; the others still classify', () => {
   const { dir, bucket, jira } = setup();
   const page = JSON.stringify(Array.from({ length: 30 }, (_, i) => ({ number: 3000 + i, title: 'x', body: '', mergedAt: '2000-01-01T00:00:00Z', files: [] })));
@@ -494,7 +542,6 @@ exit 1`);
   assert.deepEqual(searched(), ['HIMMEL-9002'], 'only the key a commit names is searched');
   const slugs = new Set(readFileSync(log, 'utf8').split('\n').flatMap((l) => l.match(/(?:--repo |repos\/)[\w-]+\/\w+/g) ?? []));
   assert.deepEqual([...slugs].sort(), ['--repo yotamleo-org/Himmel']);
-  // unknown (no such ref) fails closed: every key is searched
   writeFileSync(log, '');
   assert.equal(run({ CLOUD_ROUTE_GIT_DIR: g, CLOUD_ROUTE_MAIN_REF: 'no-such-ref' }).status, 0);
   assert.deepEqual(searched(), ['HIMMEL-9001', 'HIMMEL-9002', 'HIMMEL-9003']);
@@ -513,7 +560,6 @@ exit 1`);
   });
   const searched = () => readFileSync(log, 'utf8').split('\n').filter((l) => l.includes('in:title,body')).length;
   const git = (g, env, ...a) => spawnSync('git', ['-C', g, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...a], { encoding: 'utf8', env: { ...process.env, ...env } });
-  // a shallow clone whose boundary hides the commit that names the key
   const src = join(dir, 'src-repo');
   mkdirSync(src, { recursive: true });
   git(src, {}, 'init', '-q', '-b', 'main');
@@ -524,7 +570,6 @@ exit 1`);
   writeFileSync(log, '');
   assert.equal(run(shallow).status, 0);
   assert.equal(searched(), 1, 'a shallow ref cannot show the key is absent');
-  // a whole ref whose tip is older than the 14-day window
   const old = join(dir, 'old-repo');
   mkdirSync(old, { recursive: true });
   git(old, {}, 'init', '-q', '-b', 'main');
@@ -532,7 +577,6 @@ exit 1`);
   writeFileSync(log, '');
   assert.equal(run(old).status, 0);
   assert.equal(searched(), 1, 'a ref last updated before the window cannot show the key is absent');
-  // control: a whole, fresh ref that does not name the key skips the search
   const fresh = mainRepo(dir, 'fix(x): an unrelated change (#4)');
   writeFileSync(log, '');
   assert.equal(run(fresh).status, 0);
@@ -572,8 +616,6 @@ exit 1`);
   assert.match(r.stdout, /HIMMEL-9001\s+CLOUD-OK/);
 });
 
-// fixture text of the real tickets (no live Jira). 4503 and 4517 name the
-// hook only as guard-pr-check-literal; 4653 says VM-only / On a VM snapshot.
 const TREE = ['scripts/hooks/guard-pr-check-literal.sh', 'scripts/hooks/block-destructive-commands.sh', 'scripts/cr/pr-check-context.sh', 'scripts/lanes/example.sh', 'scripts/test-check-ci.sh', 'docs/x.md'];
 const T4503 = {
   key: 'HIMMEL-4503', type: 'Task', status: 'To Do', title: 'guard-pr-check-literal: nested shell re-read over-denies eval/bash -c words in argument position',
@@ -712,4 +754,259 @@ test('a directory that only an open PR creates still overlaps, with or without t
       assert.match(v.reason, /overlaps scripts\/lanes\/newdir\/? \(contains held scripts\/lanes\/newdir\/a\.sh, open PR 77\)/, d);
     }
   }
+});
+
+test('CLI: a key search is cached per key for CLOUD_ROUTE_SEARCH_TTL seconds; TTL 0 and an expired entry search again', () => {
+  const { dir, bucket, jira } = setup();
+  const log = join(dir, 'gh-cache.log');
+  const gh = stub(dir, 'gh-cache', `
+printf '%s\\n' "$*" >> '${log}'
+if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- '--state merged'; then echo '[]'; exit 0; fi
+if [ "$1 $2" = "pr list" ]; then exit 0; fi
+exit 1`);
+  const g = mainRepo(dir, 'fix(x): [HIMMEL-9001] an earlier slice (#1)');
+  const cache = join(dir, 'search-cache');
+  const run = (ttl) => spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', 'HIMMEL-9001'], {
+    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, CLOUD_ROUTE_GIT_DIR: g, CLOUD_ROUTE_MAIN_REF: 'main', CLOUD_ROUTE_CACHE_DIR: cache, CLOUD_ROUTE_SEARCH_TTL: ttl },
+  });
+  const searched = () => readFileSync(log, 'utf8').split('\n').filter((l) => l.includes('in:title,body')).length;
+  const windowReads = () => readFileSync(log, 'utf8').split('\n').filter((l) => l.includes('merged:>=')).length;
+  assert.equal(run('600').status, 0);
+  assert.equal(searched(), 1, 'the first run searches');
+  assert.equal(run('600').status, 0);
+  assert.equal(searched(), 1, 'the second run inside the TTL reads the cached search');
+  assert.equal(windowReads(), 2, 'the merged-window list is read fresh on every run');
+  assert.equal(run('0').status, 0);
+  assert.equal(searched(), 2, 'TTL 0 searches again');
+  assert.equal(run('600').status, 0);
+  assert.equal(searched(), 2, 'the entry written by the first run is still inside the TTL');
+  const f = join(cache, readdirSync(cache)[0]);
+  const entry = JSON.parse(readFileSync(f, 'utf8'));
+  writeFileSync(f, JSON.stringify({ ...entry, at: entry.at - 7200e3 }));
+  assert.equal(run('600').status, 0);
+  assert.equal(searched(), 3, 'an entry older than the TTL is searched again');
+});
+
+test('CLI: a key that is not a plain key is searched live but never cached, and writes nothing outside the cache folder; a plain key is still cached', () => {
+  const { dir, bucket } = setup();
+  const odd = 'x/../../escape';
+  const jira = stub(dir, 'jira-any', `printf '%s\\tTask\\tTo Do\\tt\\n\\nEdit scripts/lanes/example.sh.\\n' "$2"`);
+  const log = join(dir, 'gh-odd.log');
+  const gh = stub(dir, 'gh-odd', `
+printf '%s\\n' "$*" >> '${log}'
+if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- '--state merged'; then echo '[]'; exit 0; fi
+if [ "$1 $2" = "pr list" ]; then exit 0; fi
+exit 1`);
+  const g = mainRepo(dir, `fix(x): [${odd}] odd (#1)`, 'fix(x): [HIMMEL-123] plain (#2)');
+  const cache = join(dir, 'search-cache');
+  const run = (key) => spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', key], {
+    encoding: 'utf8', env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, CLOUD_ROUTE_GIT_DIR: g, CLOUD_ROUTE_MAIN_REF: 'main', CLOUD_ROUTE_CACHE_DIR: cache, CLOUD_ROUTE_SEARCH_TTL: '600' },
+  });
+  const searched = () => readFileSync(log, 'utf8').split('\n').filter((l) => l.includes('in:title,body')).length;
+  assert.equal(run(odd).status, 0);
+  assert.equal(searched(), 1, 'the odd key is still searched live');
+  assert.equal(existsSync(join(dir, 'escape.json')), false, 'nothing lands outside the cache folder');
+  assert.equal(existsSync(cache) ? readdirSync(cache).length : 0, 0, 'the odd key is not cached at all');
+  assert.equal(run(odd).status, 0);
+  assert.equal(searched(), 2, 'the odd key is searched again, never read from a cache');
+  assert.equal(run('HIMMEL-123').status, 0);
+  assert.equal(searched(), 3);
+  assert.equal(run('HIMMEL-123').status, 0);
+  assert.equal(searched(), 3, 'a plain key is still cached and read back');
+  assert.equal(readdirSync(cache).length, 1);
+});
+
+test('CLI: with no CLOUD_ROUTE_GH_CMD the merged-PR reads go through gh-read.sh (the read token)', () => {
+  const { dir, bucket, jira } = setup();
+  const bin = join(dir, 'ghbin');
+  mkdirSync(bin);
+  stub(bin, 'gh', `
+if [ "$1 $2" = "pr list" ] && printf '%s ' "$@" | grep -q -- '--state merged'; then echo '[]'; exit 0; fi
+if [ "$1 $2" = "pr list" ]; then exit 0; fi
+exit 1`);
+  const empty = join(dir, 'no-env');
+  mkdirSync(empty);
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_SEARCH_TTL: '0', GH_READ_ENV_ROOT: empty };
+  delete env.CLOUD_ROUTE_GH_CMD;
+  delete env.GH_READ_QUIET;
+  delete env.GH_TOKEN;
+  const g = mainRepo(dir, 'fix(x): an unrelated change (#1)');
+  const r = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', 'HIMMEL-9001'], {
+    encoding: 'utf8', env: { ...env, CLOUD_ROUTE_GIT_DIR: g, CLOUD_ROUTE_MAIN_REF: 'main' },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /gh-read: read token missing or unreadable/, 'the read helper ran: it names the missing read token');
+});
+
+import * as route from '../cloud-route.mjs';
+
+const JIRA_STUB = `#!/usr/bin/env node
+const fs = require('node:fs');
+const [, , op, ...keys] = process.argv;
+const dir = process.env.JIRA_STUB_DIR;
+fs.appendFileSync(dir + '/count', [op, ...keys].join(' ') + '\\n');
+const mode = process.env.JIRA_STUB_MODE || 'batch';
+const block = (k) => { try { return fs.readFileSync(dir + '/fix/' + k + '.txt'); } catch { return null; } };
+const fail = (k) => { process.stderr.write('jira: get ' + k + ' failed: 404\\n'); process.exitCode = 1; };
+if (keys.length === 1) {
+  const b = block(keys[0]);
+  if (b === null) fail(keys[0]); else process.stdout.write(b);
+} else if (mode === 'old') {
+  process.stderr.write("error: too many arguments for 'get'. Expected 1 argument but got " + keys.length + ".\\n");
+  process.exitCode = 1;
+} else if (mode === 'empty') {
+} else if (mode === 'kill') {
+  const b = block(keys[0]) ?? Buffer.alloc(0);
+  fs.writeSync(1, Buffer.concat([Buffer.from('\\x1Ebatch\\n\\x1E' + keys[0] + ' ' + b.length + '\\n'), b.subarray(0, Math.floor(b.length / 2))]));
+  process.kill(process.pid, 'SIGKILL');
+} else {
+  process.stdout.write('\\x1Ebatch\\n');
+  for (const k of keys) {
+    const b = block(k);
+    if (b === null) { fail(k); break; }
+    process.stdout.write(Buffer.concat([Buffer.from('\\x1E' + k + ' ' + b.length + '\\n'), b]));
+  }
+}
+`;
+
+const tkt = (key, { status = 'To Do', title = 'a ticket', body = '' } = {}) => `${key}\tTask\t${status}\t${title}\n\n${body}\n`;
+
+function classifyRun(keys, fixtures, mode, extra = {}) {
+  const { dir, bucket, gh } = setup();
+  const sd = join(dir, 'stubdir');
+  mkdirSync(join(sd, 'fix'), { recursive: true });
+  writeFileSync(join(sd, 'count'), '');
+  for (const [k, v] of Object.entries(fixtures)) if (v !== null) writeFileSync(join(sd, 'fix', `${k}.txt`), v);
+  const jira = stub(dir, 'jira-stub', '');
+  writeFileSync(jira, JIRA_STUB);
+  const r = spawnSync(process.execPath, [CLI, '--classify-only', '--bucket', bucket, '--chief', 'AD', ...keys], {
+    encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, CLOUD_ROUTE_JIRA_CMD: jira, CLOUD_ROUTE_GH_CMD: gh, CLOUD_ROUTE_CACHE_DIR: join(dir, 'cache'), JIRA_STUB_DIR: sd, JIRA_STUB_MODE: mode, ...extra },
+  });
+  const starts = readFileSync(join(sd, 'count'), 'utf8').split('\n').filter(Boolean);
+  return { status: r.status, stdout: r.stdout, stderr: r.stderr, starts };
+}
+
+function bothWays(keys, fixtures, batchMode = 'batch') {
+  const perKey = classifyRun(keys, fixtures, 'old');
+  const batch = classifyRun(keys, fixtures, batchMode);
+  assert.equal(batch.stdout, perKey.stdout, `stdout differs\n--- batch\n${batch.stdout}\n--- per key\n${perKey.stdout}`);
+  assert.equal(batch.status, perKey.status);
+  return { perKey, batch };
+}
+
+const GOLDEN_KEYS = Array.from({ length: 8 }, (_, i) => `HIMMEL-910${i + 1}`);
+const goldenFixtures = (pad = '') => Object.fromEntries([
+  { title: `small fix${pad}`, body: `Edit scripts/lanes/example.sh.${pad}` },
+  { title: 'same file again', body: 'Edit scripts/lanes/example.sh.' },
+  { title: `big one${pad}`, body: `Asks:\n1. a scripts/b.sh\n2. b\n3. c\n4. d\n${pad}` },
+  { title: 'guard', body: 'Edit scripts/hooks/x.sh.' },
+  { status: 'Done', title: 'closed', body: 'Edit scripts/lanes/other.sh.' },
+  { title: 'trust', body: `Edit scripts/ci/thing.sh.${pad}` },
+  { title: 'another small fix', body: 'Edit scripts/lanes/second.sh.' },
+  { title: 'vault', body: 'Read the luna vault and edit scripts/lanes/third.sh.' },
+].map((o, i) => [GOLDEN_KEYS[i], tkt(GOLDEN_KEYS[i], o)]));
+
+test('classify: 20 keys start the Jira CLI once', () => {
+  const keys = Array.from({ length: 20 }, (_, i) => `HIMMEL-92${String(i).padStart(2, '0')}`);
+  const fx = Object.fromEntries(keys.map((k, i) => [k, tkt(k, { body: `Edit scripts/lanes/file${i}.sh.` })]));
+  const r = classifyRun(keys, fx, 'batch');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.split('\n').filter(Boolean).length, 20);
+  assert.equal(r.starts.length, 1, r.starts.join('\n'));
+  assert.equal(r.starts[0].split(' ').length, 21, 'one start, all 20 keys on it');
+});
+
+test('classify golden: 8 keys over every class print the same on the per-key and the batch path', () => {
+  const { perKey, batch } = bothWays(GOLDEN_KEYS, goldenFixtures());
+  const classes = new Set(batch.stdout.split('\n').filter(Boolean).map((l) => l.split('\t')[1]));
+  for (const c of ['CLOUD-OK', 'LOCAL-NATIVE', 'HOOK-BYPASS', 'BLOCKED']) assert.ok(classes.has(c), `${c} in ${[...classes]}`);
+  assert.match(batch.stdout, /overlaps scripts\/lanes\/example\.sh \(routed HIMMEL-9101 this run\)/);
+  assert.equal(perKey.starts.length, 9, 'the old build costs the batch try plus one start per key');
+  assert.equal(batch.starts.length, 1);
+});
+
+test('classify golden with multi-byte text: same output, one start, so the batch was used and not the fallback', () => {
+  const { batch } = bothWays(GOLDEN_KEYS, goldenFixtures(' — → 日本'));
+  assert.equal(batch.starts.length, 1);
+});
+
+test('classify edge: a key failing mid-run prints the keys before it, ends at it, and is never read twice', () => {
+  const fx = goldenFixtures();
+  fx['HIMMEL-9104'] = null;
+  const { perKey, batch } = bothWays(GOLDEN_KEYS, fx);
+  assert.equal(batch.status, 1);
+  assert.equal(batch.stdout.split('\n').filter(Boolean).length, 3);
+  assert.equal(batch.starts.length, 1, batch.starts.join('\n'));
+  assert.ok(!batch.starts.some((l) => l === 'get HIMMEL-9104'));
+  assert.ok(perKey.starts.length > 1);
+});
+
+test('classify edge: the first key failing prints nothing, exits 1, one start', () => {
+  const fx = goldenFixtures();
+  fx['HIMMEL-9101'] = null;
+  const { batch } = bothWays(GOLDEN_KEYS, fx);
+  assert.equal(batch.status, 1);
+  assert.equal(batch.stdout, '');
+  assert.equal(batch.starts.length, 1);
+});
+
+test('classify edge: an old build (exit 1, empty stdout) takes the per-key path', () => {
+  const r = classifyRun(GOLDEN_KEYS, goldenFixtures(), 'old');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.starts.length, 9);
+  assert.equal(r.starts[0].split(' ').length, 9);
+});
+
+test('classify edge: empty stdout with exit 0 takes the per-key path', () => {
+  const { batch } = bothWays(GOLDEN_KEYS, goldenFixtures(), 'empty');
+  assert.equal(batch.starts.length, 9);
+});
+
+test('classify edge: a block holding a separator-shaped line cannot start a frame', () => {
+  const fx = goldenFixtures();
+  fx['HIMMEL-9101'] = tkt('HIMMEL-9101', { title: 'small fix', body: 'Edit scripts/lanes/example.sh.\n\x1EHIMMEL-9102 5\nmore' });
+  const { batch } = bothWays(GOLDEN_KEYS, fx);
+  assert.equal(batch.starts.length, 1);
+});
+
+test('classify edge: a run of one key is one start with no batch', () => {
+  const { batch } = bothWays(['HIMMEL-9101'], goldenFixtures());
+  assert.deepEqual(batch.starts, ['get HIMMEL-9101']);
+});
+
+test('classify edge: a killed batch (signal, half a frame on stdout) falls back to the per-key path before any verdict', () => {
+  const { batch } = bothWays(GOLDEN_KEYS, goldenFixtures(), 'kill');
+  assert.equal(batch.starts.length, 9);
+});
+
+test('classify: a 3 MB batch classifies through the batch path with one start', () => {
+  const fx = goldenFixtures();
+  fx['HIMMEL-9103'] = tkt('HIMMEL-9103', { title: 'large', body: `Edit scripts/lanes/example.sh.\n${'lorem ipsum dolor sit amet\n'.repeat(Math.ceil((3 * 1024 * 1024) / 27))}` });
+  assert.ok(fx['HIMMEL-9103'].length > 3 * 1024 * 1024);
+  const batch = classifyRun(GOLDEN_KEYS, fx, 'batch');
+  assert.equal(batch.status, 0, batch.stderr);
+  assert.equal(batch.stdout.split('\n').filter(Boolean).length, 8);
+  assert.match(batch.stdout, /^HIMMEL-9103\tCLOUD-OK\t/m);
+  assert.equal(batch.starts.length, 1);
+});
+
+test('parseBatch: frames are taken by byte length; a wrong shape is not ok', () => {
+  assert.equal(typeof route.parseBatch, 'function');
+  const frame = (k, s) => { const b = Buffer.from(s); return Buffer.concat([Buffer.from(`\x1E${k} ${b.length}\n`), b]); };
+  const marker = Buffer.from('\x1Ebatch\n');
+  const good = Buffer.concat([marker, frame('A-1', 'café 日本\n'), frame('B-2', '\x1EA-1 99\nx\n')]);
+  const r = route.parseBatch(good, ['A-1', 'B-2']);
+  assert.equal(r.ok, true);
+  assert.equal(r.blocks.get('A-1'), 'café 日本\n');
+  assert.equal(r.blocks.get('B-2'), '\x1EA-1 99\nx\n');
+  const bad = {
+    'out-of-order key': Buffer.concat([marker, frame('B-2', 'x\n'), frame('A-1', 'y\n')]),
+    'repeated key': Buffer.concat([marker, frame('A-1', 'x\n'), frame('A-1', 'y\n')]),
+    'length past the end': Buffer.concat([marker, Buffer.from('\x1EA-1 500\nshort\n')]),
+    'trailing bytes': Buffer.concat([marker, frame('A-1', 'x\n'), frame('B-2', 'y\n'), Buffer.from('junk')]),
+    'no marker': Buffer.concat([frame('A-1', 'x\n'), frame('B-2', 'y\n')]),
+    'empty': Buffer.alloc(0),
+  };
+  for (const [name, buf] of Object.entries(bad)) assert.equal(route.parseBatch(buf, ['A-1', 'B-2']).ok, false, name);
 });

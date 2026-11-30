@@ -70,12 +70,29 @@
 #       `impacted` row (counts, SKIP count, that exit code) to the git-common
 #       CR ledger; the exit code is unchanged, and a failed append exits 4.
 #       The range must end at --head and start from its merge-base with the
-#       remote default branch, else exit 2 and no row.
-#       --check and --plan leave out a suite whose only match is on a whole-line
-#       comment (first non-blank `#` in a shell suite, `//` in a JS/TS one; never
-#       a line inside a string, a here-document or a template literal), and
-#       print `impacted-suites: dropped-comment-only=<n>` on stderr. Every other
-#       mode, the --shell listing CI selects from among them, keeps it. A suite
+#       remote default branch, else exit 2 and no row. Without --shell the
+#       record also keeps the sorted list as
+#       <git-common-dir>/impacted-lists/<blob id>.txt (git hash-object
+#       --no-filters; directory mode 700, never written through a symlink or a
+#       non-directory), after pruning there only depth-1 regular files named
+#       <40 or 64 hex>.txt older than 14 whole days or .tmp-* older than 1, and
+#       the row gains suites_blob, mb and lister (--lister-id, read before the
+#       listing and again at the append). A list file it cannot write, or a
+#       lister id that fails or changes between the two reads, leaves the row
+#       without those fields and prints one stderr line; the exit is unchanged.
+#   impacted-suites.sh --lister-id
+#       Print one blob id over the blob ids of this script,
+#       ../lib/review-default-base.sh (hashed as a guard file: the record path
+#       sources it) and ../ci/tree-invariant-suites.txt, all beside this script,
+#       plus the LC_CTYPE and LC_COLLATE values `locale` prints. Ready-check item
+#       19 compares it with a row's lister: a drifted copy moves the id only
+#       when a hashed file differs. Read-only; it takes no range and no other flag.
+#       The plain listing, --check and --plan leave out a suite whose only match
+#       is on a whole-line comment (first non-blank `#` in a shell suite, `//` in
+#       a JS/TS one; never a line inside a string, a here-document or a template
+#       literal); --check and --plan also print
+#       `impacted-suites: dropped-comment-only=<n>` on stderr. --shell (the
+#       listing CI selects from), --selector-miss and --paths-file keep it. A suite
 #       names a file it drives on a `# selector: names <basename>...` line, which
 #       always matches, as does a `# shellcheck source=` directive.
 #   impacted-suites.sh --plan <base>..<head>
@@ -127,21 +144,14 @@
 # --runner-check found an unmapped/drifted/ambiguous invocation — these are
 # two distinct checks that never run in the same invocation, so the meaning
 # of exit 1 is fixed by which flag was passed; 2 usage, an unresolvable
-# range, a failed search, --runner found no mapping, or --run's dep install
-# failed; 3 --check found a BLOCKED suite; 4 --record could not append its
-# row. A range that cannot be resolved
+# range, a failed search, --runner found no mapping, --run's dep install
+# failed, or --lister-id found a lister input missing or no locale value;
+# 3 --check found a BLOCKED suite; 4 --record could not append its row (a list
+# file it could not write is not exit 4: the row is appended without it).
+# A range that cannot be resolved
 # (or searched) is an ERROR, never an empty list: an empty impacted set reads
 # as "nothing to run". --run otherwise exits with the suite's own exit code.
 #
-# ponytail: source edges and JS/Python imports are followed by basename.
-# A suite that reaches a changed file through an intermediate shell script
-# it EXECUTES (bash a.sh, no source line), or builds the path at runtime
-# ("$dir/uninstall-$kind.sh"), is still not found — the union under-
-# approximates there; the --selector-miss ledger is how such a gap surfaces, and
-# a suite names the basename it really drives on a `# selector: names` line. A
-# path-scanning suite is covered by content_rules, one row each.
-# A basename shared by many files (lib.sh) over-approximates on purpose; the
-# safe direction for a gate is a suite too many, never one too few.
 #
 # Platform guard: POSIX bash 3.2+ (no mapfile / associative arrays); git + grep.
 set -uo pipefail
@@ -161,6 +171,29 @@ usage() {
     sed -n '2,/^set -uo/p' "$0" | sed -n 's/^# \{0,1\}//p' >&2
 }
 
+lister_files() {
+    printf '%s\n' impacted-suites.sh ../lib/review-default-base.sh ../ci/tree-invariant-suites.txt
+}
+lister_id() {
+    local rel f id ids="" loc ctype collate
+    for rel in $(lister_files); do
+        f="$is_dir/$rel"
+        if [ ! -f "$f" ] || [ ! -r "$f" ] || ! id=$(git hash-object --no-filters -- "$f") || [ -z "$id" ]; then
+            echo "impacted-suites.sh: lister input missing or unreadable: $f" >&2; return 2
+        fi
+        ids="$ids$id"$'\n'
+    done
+    if ! loc=$(locale 2>/dev/null); then  # swallow-ok: rc checked, a failed locale returns 2
+        echo "impacted-suites.sh: locale failed, so no lister id" >&2; return 2
+    fi
+    ctype=$(printf '%s\n' "$loc" | sed -n 's/^LC_CTYPE=//p' | tr -d '"')
+    collate=$(printf '%s\n' "$loc" | sed -n 's/^LC_COLLATE=//p' | tr -d '"')
+    if [ -z "$ctype" ] || [ -z "$collate" ]; then
+        echo "impacted-suites.sh: locale printed no LC_CTYPE or LC_COLLATE value, so no lister id" >&2; return 2
+    fi
+    printf '%sctype=%s\ncollate=%s\n' "$ids" "$ctype" "$collate" | git hash-object --no-filters --stdin || return 2
+}
+
 # runner_for <path> — print the ONE command CI uses to run a JS/TS suite path,
 # read off .github/workflows/ci.yml. Exit 2, naming the path,
 # for anything this table does not cover — never a guessed default (a
@@ -169,7 +202,7 @@ usage() {
 runner_for() {
     local path="$1" rel
     case "$path" in
-        scripts/hooks/*.test.mjs|scripts/lib/*.test.mjs|scripts/lanes/tests/*.test.mjs|scripts/trust/tests/*.test.mjs|scripts/where-are-we/tests/*.test.mjs|scripts/lessons/tests/*.test.mjs|scripts/op-env-parity.test.mjs|scripts/observability/*.test.mjs)
+        scripts/hooks/*.test.mjs|scripts/lib/*.test.mjs|scripts/lanes/tests/*.test.mjs|scripts/trust/tests/*.test.mjs|scripts/where-are-we/tests/*.test.mjs|scripts/lessons/tests/*.test.mjs|scripts/op-env-parity.test.mjs|scripts/observability/*.test.mjs|scripts/himmelctl/test/*.test.js)
             printf 'node --test %q\n' "$path" ;;
         scripts/observability/*.test.ts)
             printf 'bun test %q --dots\n' "$path" ;;
@@ -196,6 +229,8 @@ runner_for() {
             printf 'cd scripts/luna-vitals && bun test %q\n' "$rel" ;;
         scripts/telegram/*.test.mjs|scripts/telegram/*.test.js|scripts/telegram/*.test.ts)
             printf 'bun test %q --dots\n' "$path" ;;
+        scripts/peer-bridge/*.test.ts)
+            printf 'bun test %q --dots\n' "$path" ;;
         scripts/vault/tests/*.test.mjs|scripts/vault/tests/*.test.js|scripts/vault/tests/*.test.ts)
             printf 'bun test %q --dots\n' "$path" ;;
         scripts/config-ui/tests/*.test.mjs|scripts/config-ui/tests/*.test.js|scripts/config-ui/tests/*.test.ts)
@@ -221,20 +256,7 @@ runner_for() {
 # runner_for by hand; there is no way to derive one from the other without
 # reimplementing the YAML.
 #
-# ponytail: this scans `run:` LINES only — a JS/TS test invocation written
-# inside a `run: |` block scalar body (the command on a following indented
-# line, not the `run:` line itself) is invisible to it. No current ci.yml step
-# does this; widen the grep to a block-scalar-aware scan if one ever does.
 #
-# ponytail: the `npm test` marker (kind npm-test) matches by SUBSTRING only,
-# with no directory context — it is satisfied by `npm test` run from ANY
-# working directory, including a future one runner_for has no case for, and
-# it cannot detect drift within itself (unlike the single-line markers below,
-# nothing on the `run: npm test` line names which vitest directory it covers
-# or would show a swap to a different runner there). Narrowing it means
-# parsing ci.yml's `working-directory:` keys, which this grep-based check
-# deliberately does not do — a line-level scan fails closed instead (see
-# runner_check's ambiguous case) rather than guess at that attribution.
 runner_known_markers() {
     cat <<'EOF'
 lanes-node-suites|node-test|scripts/lanes/tests/**/*.test.mjs
@@ -243,6 +265,7 @@ hook-lib-suites|hook-lib|check-hook-lib-suites.sh
 matrix-npm-test|npm-test|npm test
 luna-vitals|bun-test|scripts/luna-vitals && bun install
 telegram-suites|bun-test|scripts/telegram --dots
+peer-bridge-suites|bun-test|scripts/peer-bridge --dots
 vault-suites|bun-test|scripts/vault/tests --dots
 config-ui-suites|bun-test|scripts/config-ui --dots
 luna-correlate|bun-test|marketplace/plugins/luna-correlate && bun install
@@ -250,6 +273,7 @@ telegram-himmel|bun-test|marketplace/plugins/telegram-himmel && bun install
 where-are-we|node-test|scripts/where-are-we/tests/*.test.mjs
 lessons|node-test|scripts/lessons/tests/*.test.mjs
 op-env-observability-mjs|node-test|"scripts/observability/*.test.mjs"
+himmelctl|node-test|scripts/himmelctl/test/*.test.js
 observability|bun-test|scripts/observability --path-ignore-patterns=
 EOF
 }
@@ -407,8 +431,11 @@ paths_file=""
 record=0
 rec_branch=""
 rec_head=""
+lister_mode=0
+n_args=$#
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        --lister-id) lister_mode=1; shift ;;
         --check) check=1; shift ;;
         --plan) plan=1; shift ;;
         --record) record=1; shift ;;
@@ -445,6 +472,14 @@ while [ "$#" -gt 0 ]; do
             range="$1"; shift ;;
     esac
 done
+
+if [ "$lister_mode" -eq 1 ]; then
+    if [ "$n_args" -ne 1 ]; then
+        echo "impacted-suites.sh: --lister-id is its own mode: it takes no range and no other flag" >&2; exit 2
+    fi
+    lister_id
+    exit $?
+fi
 
 if [ -n "$paths_file" ]; then
     if [ "$check" -eq 1 ] || [ "$selector_miss" -eq 1 ] || [ -n "$runner_path" ] || [ "$runner_check_mode" -eq 1 ] || [ -n "$run_path" ]; then
@@ -500,6 +535,10 @@ if [ -n "$from_file" ]; then
         echo "impacted-suites.sh: --from-file path is not readable: $from_file" >&2; exit 2
     fi
     exec < "$from_file"
+fi
+rec_l1="" rec_l1_rc=0
+if [ "$record" -eq 1 ] && [ "$shell_only" -eq 0 ]; then
+    rec_l1=$(lister_id 2>&1) || rec_l1_rc=$?
 fi
 
 if [ -n "$runner_path" ]; then
@@ -577,10 +616,6 @@ fi
 # -z, because without it git C-quotes a name holding a double quote,
 # backslash or tab ("a\"b.sh"): no needle matched it and the run listed nothing
 # and exited 0. -z output is raw; tr turns it into the one-per-line lists the
-# loops below read. ponytail: a name holding a newline still splits in two (a
-# bogus path, never a missed one); upgrade path is NUL-reading loops if one ever appears.
-# --record certifies the whole PR at --head: the range must end at that head
-# and start from its merge-base with the remote default branch.
 if [ "$record" -eq 1 ]; then
     if [ "$head_sha" != "$rec_head" ]; then
         echo "impacted-suites.sh: --record --head ${rec_head} is not the range's head (${head_sha})" >&2; exit 2
@@ -593,10 +628,10 @@ if [ "$record" -eq 1 ]; then
         echo "impacted-suites.sh: --record needs a range from the merge-base of the remote default branch and ${head_sha}" >&2; exit 2
     fi
 fi
-if ! changed=$(git diff -z --name-only --no-renames "$mb" "$head_sha" | tr '\0' '\n'); then
+if ! changed=$(git diff -z --name-only --no-renames "$mb" "$head_sha" | LC_ALL=C tr '\0' '\n'); then
     echo "impacted-suites.sh: git diff ${mb}..${head_sha} failed" >&2; exit 2
 fi
-if ! tree=$(git ls-tree -r -z --name-only "$head_sha" | tr '\0' '\n'); then
+if ! tree=$(git ls-tree -r -z --name-only "$head_sha" | LC_ALL=C tr '\0' '\n'); then
     echo "impacted-suites.sh: git ls-tree ${head_sha} failed" >&2; exit 2
 fi
 
@@ -660,8 +695,6 @@ add_needle() {
 # needle_ere's, so `test-<stem>` and `x-<stem>` are other words; the trailing one
 # also refuses `.`, so `<stem>.bak` and a longer `<stem>-extra` are not matched
 # (the basename needle already matches `<stem>.sh`).
-# ponytail: a sentence-final `<stem>.` is missed, and a stem shared by two
-# directories over-approximates; upgrade path is a --selector-miss row naming one.
 add_stem_needle() {
     local st="${1##*/}" esc
     case "$st" in *.sh) st="${st%.sh}" ;; *) return 0 ;; esac
@@ -708,9 +741,6 @@ src_lead='(^[[:space:]]*[({]?|^[[:space:]]*[^#[:space:]].*[[:space:];&|({])'
 # after a `cd` (`cd dir && source diff`) and `# shellcheck source=diff`. Only a
 # line that sources it counts, so a plain `diff a b` command stays unselected.
 # Prints nothing for any other file.
-# ponytail: `cd dir && bash diff` and "$dir/$f" with f=diff stay unfound (no
-# source keyword to anchor on); upgrade path is a lint on new suites if a
-# --selector-miss row ever names one.
 bare_source_ere() {
     local f="$1" name="${1##*/}"
     [ "${f#*/}" != "$f" ] || return 0
@@ -737,7 +767,7 @@ if [ "$grep_rc" -gt 1 ]; then
     echo "impacted-suites: git grep failed (rc=$grep_rc) listing variable-sourcing files — cannot tell which suites are impacted" >&2
     exit 2
 fi
-tr '\0' '\n' < "$work/varsrc.raw" | sed "s/^${head_sha}://" > "$varsrc" || io_fail "listing variable-sourcing files"
+LC_ALL=C tr '\0' '\n' < "$work/varsrc.raw" | sed "s/^${head_sha}://" > "$varsrc" || io_fail "listing variable-sourcing files"
 
 content_rules() {
     cat <<'EOF'
@@ -765,6 +795,7 @@ scripts/guardrails/* scripts/hooks/test-wired-hooks-integrity-resolution.sh
 scripts/handover/queue-lock.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh
 .claude/settings.json scripts/hooks/test-wired-hooks-integrity-resolution.sh
 .codex/hooks.json scripts/hooks/test-wired-hooks-integrity-resolution.sh
+.agents/hooks.json scripts/hooks/test-wired-hooks-integrity-resolution.sh
 marketplace/plugins/*/hooks/* scripts/hooks/test-wired-hooks-integrity-resolution.sh
 marketplace/plugins/*/scripts/* scripts/hooks/test-wired-hooks-integrity-resolution.sh
 scripts/guardrails/* scripts/lib/test-override-env.sh
@@ -774,6 +805,14 @@ scripts/*test-*.sh scripts/lib/test-red-control-extraction-lint.sh
 scripts/hooks/* scripts/testing/test-unwired-hooks.sh
 .claude/settings.json scripts/testing/test-unwired-hooks.sh
 .codex/hooks.json scripts/testing/test-unwired-hooks.sh
+.agents/hooks.json scripts/testing/test-unwired-hooks.sh
+.agents/hooks.json scripts/antigravity/test-antigravity-hook-parity.sh
+.agents/skills.json scripts/antigravity/test-antigravity-hook-parity.sh
+scripts/hooks/antigravity-hook-adapter.sh scripts/antigravity/test-antigravity-hook-parity.sh
+scripts/hooks/antigravity-hook-adapter.sh scripts/hooks/test-antigravity-adapter-e2e.sh
+scripts/hooks/antigravity-hook-adapter.sh scripts/t3/test-t3-guard-conformance.sh
+scripts/hooks/guard-t3-thread-tools.sh scripts/t3/test-t3-guard-conformance.sh
+scripts/hooks/block-t3code-unwatch-open-pr.sh scripts/t3/test-t3-guard-conformance.sh
 .pre-commit-config.yaml scripts/testing/test-unwired-hooks.sh
 .pre-commit-hooks.yaml scripts/testing/test-unwired-hooks.sh
 docs/setup/settings-template.json scripts/testing/test-unwired-hooks.sh
@@ -898,8 +937,6 @@ if [ "$cg_rc" -eq 0 ]; then
 fi
 
 # Imports are a reverse dependency index at this head, shared by batch queries.
-# ponytail: module basenames deliberately over-select same-named repo modules;
-# runtime-computed imports need a selector-miss row before adding a new parser.
 : > "$work/importers" || io_fail "creating the importer list"
 : > "$work/import-edges" || io_fail "creating the import index"
 # One git grep prints every import-shaped line of every importer ("<head>:<path>"
@@ -913,7 +950,7 @@ grep_rc=0
 git -c grep.lineNumber=false -c grep.column=false -c color.grep=false grep -z -a -E '(^|[^A-Za-z0-9_])(import|from|require)([^A-Za-z0-9_]|$)' "$head_sha" -- \
     ':(glob)**/*.js' ':(glob)**/*.mjs' ':(glob)**/*.cjs' ':(glob)**/*.ts' ':(glob)**/*.py' > "$work/importers" || grep_rc=$?
 [ "$grep_rc" -le 1 ] || io_fail "listing importers"
-tr '\0' '\001' < "$work/importers" > "$work/import.lines" || io_fail "reading the importer lines"
+LC_ALL=C tr '\0' '\001' < "$work/importers" > "$work/import.lines" || io_fail "reading the importer lines"
 awk -v pre="${head_sha}:" '
     function emit(module, n, parts) {
         n = split(module, parts, "/")
@@ -958,7 +995,7 @@ git grep -q -a -E 'working-tree-encoding|export-subst|filter=|crlf|(^|[[:space:]
 [ "$grep_rc" -le 1 ] || io_fail "reading the attribute files"
 [ "$grep_rc" -ne 0 ] || attr_slow=1
 git ls-tree -r -z "$head_sha" > "$work/tree.modes" || io_fail "listing the tree modes"
-tr '\0' '\n' < "$work/tree.modes" | awk -F '\t' '{ n = split($2, p, "/") } p[n] == ".gitattributes" && $1 !~ /^100/' > "$work/attr.nonreg" || io_fail "finding the non-regular attribute files"
+LC_ALL=C tr '\0' '\n' < "$work/tree.modes" | awk -F '\t' '{ n = split($2, p, "/") } p[n] == ".gitattributes" && $1 !~ /^100/' > "$work/attr.nonreg" || io_fail "finding the non-regular attribute files"
 [ ! -s "$work/attr.nonreg" ] || attr_slow=1
 
 select_changed() {
@@ -1007,9 +1044,6 @@ done < "$work/changed"
 # anywhere plus any source line was tried and cascades to every suite (557 of
 # 557 on a 2-file diff), so (b) is deliberately the narrower idiom.
 # The visited set ($seen) makes a source cycle terminate; each round is a few greps.
-# ponytail: non-.sh sourcers, `exec` edges, a name built at run time
-# (`"$dir/$name"`) and a backslash-continued `source \` are not followed —
-# upgrade path is a real dataflow pass if a T6 selector-miss row shows one.
 
 comment_lexer() {
     cat <<'EOF'
@@ -1132,8 +1166,6 @@ read_comments_apart=0
 # Every pattern holds one literal of <litfile> as a required substring, so a file
 # or a line with none of them cannot match: one fixed-string pass keeps those
 # files, a second keeps those lines, and the unchanged ERE runs over what is left.
-# ponytail: a path holding a newline splits in two, as with the -z lists above;
-# upgrade path is NUL-reading consumers if one ever appears.
 grep_narrowed() {
     local pf="$1" lf="$2" out="$3" what="$4" p narrow="$work/narrow.d" src="$work/narrow.src" gflags
     shift 4
@@ -1165,11 +1197,7 @@ grep_narrowed() {
     # set once above), no candidate is unpacked: all take the
     # per-file path below, which reads the raw blob. A candidate the unpack lacks
     # (export-ignore), or holds as a symlink, takes that path too.
-    # ponytail: a pattern hit in a comment of .gitattributes also takes the slow path;
-    # an attribute set only in $GIT_DIR/info/attributes is the station's, not the PR's.
-    # Upgrade path: git cat-file --batch if the slow path ever matters.
-    # The candidate list is "<head>:<path>" NUL entries: strip the prefix first.
-    tr '\0' '\n' < "$work/narrow.cand" | sed "s/^${head_sha}://" | tr '\n' '\0' > "$work/narrow.rel" || io_fail "reading the ${what} candidates"
+    LC_ALL=C tr '\0' '\n' < "$work/narrow.cand" | sed "s/^${head_sha}://" | LC_ALL=C tr '\n' '\0' > "$work/narrow.rel" || io_fail "reading the ${what} candidates"
     : > "$work/narrow.reg" || io_fail "creating the ${what} candidate list"
     : > "$work/narrow.irr" || io_fail "creating the ${what} candidate list"
     rm -rf "$src"
@@ -1212,7 +1240,7 @@ grep_narrowed() {
     fi
     # The NUL after the path becomes \001 (a byte awk can hold). LC_ALL=C: byte-exact
     # index/substr on a line that is not valid UTF-8.
-    tr '\0' '\001' < "$work/narrow.lines" > "$work/narrow.tagged" || io_fail "reading the ${what} candidates"
+    LC_ALL=C tr '\0' '\001' < "$work/narrow.lines" > "$work/narrow.tagged" || io_fail "reading the ${what} candidates"
     if [ "$read_comments_apart" -eq 1 ]; then
         while IFS= read -r -d '' p; do
             git show "${head_sha}:${p}" > "$work/narrow.blob" || io_fail "reading ${p} at ${head_sha} for ${what}"
@@ -1264,7 +1292,7 @@ narrow_write() {
             if (sub(/[^\/]*$/, "", path) && path != "" && !(path in seen)) { seen[path] = 1; print ENVIRON["NARROW_DIR"] "/" path }
         }
     ' "$tagged" > "$work/narrow.dirs.txt" || io_fail "listing the ${what} scratch directories"
-    tr '\n' '\0' < "$work/narrow.dirs.txt" > "$work/narrow.dirs" || io_fail "converting the ${what} scratch directory list"
+    LC_ALL=C tr '\n' '\0' < "$work/narrow.dirs.txt" > "$work/narrow.dirs" || io_fail "converting the ${what} scratch directory list"
     if [ -s "$work/narrow.dirs" ]; then
         xargs -0 mkdir -p < "$work/narrow.dirs" || io_fail "creating the ${what} scratch tree"
     fi
@@ -1292,7 +1320,7 @@ narrow_ere() {
         echo "impacted-suites: grep failed (rc=$grep_rc) ${what} — cannot tell which suites are impacted" >&2
         exit 2
     fi
-    tr '\0' '\n' < "$work/narrow.hits" | sed 's|^\./||' > "$out" || io_fail "reading ${what}"
+    LC_ALL=C tr '\0' '\n' < "$work/narrow.hits" | sed 's|^\./||' > "$out" || io_fail "reading ${what}"
 }
 # closure_grep <patfile> <outfile> <what> — the .sh files at head matching any pattern.
 closure_grep() {
@@ -1361,12 +1389,6 @@ done
 # The row splits on its first `|`, so an ERE never spells one: an alternation is
 # one row per branch (the two ledger rows, mirror the registry
 # lint's own ~/.himmel ledger pattern, .jsonl and .log).
-# ponytail: whole-file, not added-lines — any edit to a file that already spells
-# a ledger path runs the registry lint (0s); upgrade path: diff-hunk matching if
-# a --selector-miss or cost review shows the widening matters.
-# Rows match case-insensitively (the uninstall rule's suite reads
-# the name in any case); the ledger rows widen with it, which only over-selects
-# a 0 s suite.
 
 while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -1423,12 +1445,6 @@ done < "$work/changed"
 # content-only page edit selects them. docs/internals/ and docs/release/ get no
 # veto: dropped-terms reads each internals page a user page names, and a
 # release page can add such a name.
-# ponytail: whole-repo walkers are left out on purpose — scripts/test-adopt.sh
-# and scripts/himmelctl/test/test-versioned-layout.sh copy the whole tree (a
-# `*` row would run 554s+19s on every PR);
-# scripts/ci/test-run-shell-tests.sh 23c only reacts to a NEW top-level tree;
-# scripts/lib/test-vm-guest-excludes.sh only to a secret-named file. Upgrade
-# path: a row here once a --selector-miss ledger row names one of them.
 
 while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -1474,12 +1490,6 @@ done < "$work/tree-invariants"
 # cr_guarded (the file holding the edge), or a file a cr_guarded file names (the
 # newly reached target, e.g. #1851's worker-jira-status.sh). Select the suite for
 # both. The runbook twins are seeds, rows in scan_roots.
-# ponytail: the second arm matches by basename text in the guarded files, so a
-# basename shared with an unrelated file over-selects (the safe direction); a
-# target named only through an assembled path is the suite's own ponytail gap.
-# The extension is appended below, never written on an assignment line: the suite
-# reads a path stored in a variable as an edge, and an edge to itself would walk
-# its own file list into the closure.
 closure_suite=scripts/cr/test-cr-guarded-closure
 closure_suite="${closure_suite}.sh"
 if grep -Fxq -- "$closure_suite" "$suites"; then
@@ -1507,9 +1517,10 @@ if grep -Fxq -- "$closure_suite" "$suites"; then
         if [ "$cg_hit" -eq 0 ] && [ -s "$work/cg-pats" ]; then
             # One search for every changed file; any path a guarded file can name
             # counts, not just scripts/handover|lanes|lib.
-            # shellcheck disable=SC2046  # one pathspec per line, split on purpose
+            cg_specs=$(tr '\n' ' ' < "$work/guarded-specs") || io_fail "converting the guarded pathspecs"
+            # shellcheck disable=SC2086  # one pathspec per line, split on purpose
             # The suite's seeds skip test-*, so a test naming the file is no edge.
-            grep_narrowed "$work/cg-pats" "$work/cg-lits" "$work/cg.out" "searching the guarded files for the changed files" $(tr '\n' ' ' < "$work/guarded-specs") ':(exclude,glob)**/test-*' ':(exclude,glob)**/*.test.*'
+            grep_narrowed "$work/cg-pats" "$work/cg-lits" "$work/cg.out" "searching the guarded files for the changed files" $cg_specs ':(exclude,glob)**/test-*' ':(exclude,glob)**/*.test.*'
             [ ! -s "$work/cg.out" ] || cg_hit=1
         fi
         if [ "$cg_hit" -eq 1 ]; then printf '%s\n' "$closure_suite" >> "$found" || io_fail "recording the closure suite"; fi
@@ -1529,7 +1540,7 @@ if [ -s "$pats" ]; then
         ':(glob)**/test-*.sh' ':(glob)**/*.test.mjs' ':(glob)**/*.test.js' ':(glob)**/*.test.ts'
     read_comments_apart=0
     cat "$work/grep.out" >> "$found" || io_fail "reading the search result"
-    if [ "$plan" -eq 0 ] && [ "$check" -eq 0 ]; then
+    if [ "$plan" -eq 0 ] && [ "$check" -eq 0 ] && { [ "$shell_only" -eq 1 ] || [ "$selector_miss" -eq 1 ] || [ -n "$paths_file" ]; }; then
         cat "$work/grep.out.comment" >> "$found" || io_fail "reading the comment search result"
     fi
 else
@@ -1544,9 +1555,6 @@ fi
 # read at BOTH the merge-base and the head; a PR that removes a suite's marker
 # must also change that suite, which the changed-suite rule already selects, so
 # the merge-base read is a second guard, not the only one. A suite no longer in
-# the head tree is dropped. ponytail: a content-only edit to a scanned file does
-# not trigger it (the cost would be every PR), upgrade path is "always" if a
-# modify-only break is ever recorded.
 if [ -s "$2" ]; then
     for ts_rev in "$mb" "$head_sha"; do
         : > "$work/treescan.out" || io_fail "creating the tree-scan list"   # a failed open is rc 1 below
@@ -1557,7 +1565,7 @@ if [ -s "$2" ]; then
             echo "impacted-suites: git grep failed (rc=$ts_rc) — cannot tell which tree-scan suites exist" >&2
             exit 2
         fi
-        tr '\0' '\n' < "$work/treescan.out" | sed "s/^${ts_rev}://" > "$work/treescan.paths" || io_fail "reading the tree-scan list"
+        LC_ALL=C tr '\0' '\n' < "$work/treescan.out" | sed "s/^${ts_rev}://" > "$work/treescan.paths" || io_fail "reading the tree-scan list"
         while IFS= read -r ts; do
             [ -n "$ts" ] || continue
             if grep -Fxq -- "$ts" "$work/tree"; then printf '%s\n' "$ts" >> "$found" || io_fail "recording a tree-scan suite"; fi
@@ -1610,7 +1618,7 @@ if [ -n "$paths_file" ]; then
     exit 0
 fi
 
-if ! tree_shape=$(git diff -z --diff-filter=ADT --name-only --no-renames "$mb" "$head_sha" | tr '\0' '\n'); then
+if ! tree_shape=$(git diff -z --diff-filter=ADT --name-only --no-renames "$mb" "$head_sha" | LC_ALL=C tr '\0' '\n'); then
     echo "impacted-suites.sh: git diff ${mb}..${head_sha} failed" >&2; exit 2
 fi
 printf '%s' "$tree_shape" > "$work/diff.shape" || io_fail "writing the tree-shape list"
@@ -1825,23 +1833,85 @@ missing="$work/missing"
 comm -23 "$impacted" "$have" > "$missing" || io_fail "comparing verdicts to the impacted list"
 n_impacted=$(wc -l < "$impacted" | tr -d ' ')
 n_missing=$(wc -l < "$missing" | tr -d ' ')
+is_hex_id() { LC_ALL=C expr "$1" : '[0-9a-f]\{40\}$' >/dev/null || LC_ALL=C expr "$1" : '[0-9a-f]\{64\}$' >/dev/null; }
+rec_list() {
+    local dir="$1" p n id f tmpf
+    rec_blob=""; rec_why=""
+    if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then
+        mkdir -m 700 "$dir" 2>/dev/null || [ -d "$dir" ] || { rec_why="cannot create $dir"; return 1; }
+    fi
+    if [ -L "$dir" ] || [ ! -d "$dir" ]; then
+        rec_why="$dir is a symlink or not a directory"; return 1
+    fi
+    find "$dir" -mindepth 1 -maxdepth 1 -type f \( \( -name '*.txt' -mtime +14 \) -o \( -name '.tmp-*' -mtime +1 \) \) -print0 > "$work/prune" 2>/dev/null || : > "$work/prune"  # gnu-ok: BSD find takes -mindepth, -maxdepth, -mtime and -print0 too; swallow-ok: a failed prune leaves old files, never a wrong list
+    while IFS= read -r -d '' p; do
+        n="${p##*/}"
+        case "$n" in
+            .tmp-*) ;;
+            *) is_hex_id "${n%.txt}" || continue ;;
+        esac
+        [ -L "$p" ] || [ ! -f "$p" ] || rm -f -- "$p" 2>/dev/null || true  # swallow-ok: a file another prune removed first is already gone
+    done < "$work/prune"
+    if ! id=$(git hash-object --no-filters -- "$impacted") || ! is_hex_id "$id"; then
+        rec_why="cannot hash the list"; return 1
+    fi
+    f="$dir/$id.txt"
+    if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(git hash-object --no-filters -- "$f" 2>/dev/null)" = "$id" ]; then  # swallow-ok: an unreadable file is not reused, it is written again
+        touch -c -- "$f" 2>/dev/null || true  # swallow-ok: the hash below decides whether the file is reused
+        if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(git hash-object --no-filters -- "$f" 2>/dev/null)" = "$id" ]; then  # swallow-ok: a file a prune removed is written again
+            rec_blob="$id"; return 0
+        fi
+    fi
+    if [ -L "$f" ] || [ -d "$f" ]; then
+        rec_why="$f is a symlink or a directory"; return 1
+    fi
+    if ! tmpf=$(umask 077 && mktemp "$dir/.tmp-$id.XXXXXX" 2>/dev/null); then  # swallow-ok: rc checked, no temp file means the row has no list
+        rec_why="cannot create a temp file in $dir"; return 1
+    fi
+    if ! cat "$impacted" > "$tmpf" || ! mv -f -- "$tmpf" "$f"; then
+        rm -f -- "$tmpf" 2>/dev/null || true  # swallow-ok: the temp file is pruned after 2 days if this rm fails
+        rec_why="cannot write $f"; return 1
+    fi
+    rec_blob="$id"
+}
 # check_exit <rc>: with --record, one impacted row on the git-common ledger
 # first (ready-check item 16 reads it); a failed append exits 4.
 check_exit() {
+    local rc="$1" rec_common rec_l2 rec_l2_rc=0 why=""
     if [ "$record" -eq 1 ]; then
         n_skip=$(sort -u "$skip_raw" | comm -12 "$impacted" - | wc -l | tr -d ' ') || io_fail "counting SKIP verdicts"
-        rec_ledger="$(git rev-parse --path-format=absolute --git-common-dir)/cr-critic-scores.jsonl" || exit 4
+        rec_common="$(git rev-parse --path-format=absolute --git-common-dir)" || exit 4
+        rec_ledger="$rec_common/cr-critic-scores.jsonl"
         sort -u "$impacted" "$work/dropped" > "$work/row_scope" || io_fail "listing the suites the row may hold"
         sort -u "$pass_raw" | comm -12 "$work/row_scope" - > "$work/local_pass" || io_fail "listing the PASS verdicts"
         sort -u "$ruled_raw" | comm -12 "$work/row_scope" - > "$work/ruled_skip" || io_fail "listing the ruled SKIP verdicts"
+        set --
+        if [ "$shell_only" -eq 0 ]; then
+            if ! rec_list "$rec_common/impacted-lists"; then
+                why="$rec_why"
+            fi
+            rec_l2=$(lister_id 2>&1) || rec_l2_rc=$?
+            if [ "$rec_l1_rc" -ne 0 ]; then
+                why="the lister id could not be read before the listing: $rec_l1"
+            elif [ "$rec_l2_rc" -ne 0 ]; then
+                why="the lister id could not be read at the append: $rec_l2"
+            elif [ "$rec_l1" != "$rec_l2" ]; then
+                why="the lister id changed during the record ($rec_l1 to $rec_l2)"
+            fi
+            if [ -n "$why" ]; then
+                echo "impacted-suites.sh: the impacted row carries no list: $why" >&2
+            else
+                set -- --suites-blob "$rec_blob" --mb "$mb" --lister "$rec_l1"
+            fi
+        fi
         if ! CR_LEDGER="$rec_ledger" bash "$is_dir/ledger-append.sh" impacted --branch "$rec_branch" --head "$rec_head" \
-            --impacted "$n_impacted" --unverdicted "$n_missing" --skip "$n_skip" --rc "$1" \
-            --local-pass-file "$work/local_pass" --ruled-skip-file "$work/ruled_skip" >/dev/null; then
+            --impacted "$n_impacted" --unverdicted "$n_missing" --skip "$n_skip" --rc "$rc" \
+            --local-pass-file "$work/local_pass" --ruled-skip-file "$work/ruled_skip" "$@" >/dev/null; then
             echo "impacted-suites.sh: could not record the impacted row (ledger-append.sh, reason above)" >&2
             exit 4
         fi
     fi
-    exit "$1"
+    exit "$rc"
 }
 n_ci=$(wc -l < "$ci_ok" | tr -d ' ')
 printf 'impacted-suites: %s impacted, %s without a verdict, %s to CI\n' "$n_impacted" "$n_missing" "$n_ci"

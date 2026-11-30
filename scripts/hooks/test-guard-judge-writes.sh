@@ -99,9 +99,7 @@ row "gh pr review" 2 "$(bash_payload 'gh pr review 12 --approve')"
 row "gh pr merge" 2 "$(bash_payload 'gh pr merge 12 --squash')"
 row "gh api POST comment" 2 "$(bash_payload 'gh api repos/o/r/issues/12/comments -f body=x')"
 row "worker-pr-open.sh" 2 "$(bash_payload 'bash scripts/lanes/worker-pr-open.sh t.txt b.md')"
-row "leg-pr-open.sh (old forwarder)" 2 "$(bash_payload 'bash scripts/lanes/leg-pr-open.sh t.txt b.md')"
 row "merge-on-green.sh" 2 "$(bash_payload 'bash /repo/scripts/handover/merge-on-green.sh')"
-row "go.sh" 2 "$(bash_payload 'bash scripts/handover/console-kit/go.sh 12 abc')"
 row "go.sh through chief-kit" 2 "$(bash_payload 'bash scripts/handover/chief-kit/go.sh 12 abc')"
 # --- Jira writes ---
 row "jira create" 2 "$(bash_payload 'node /repo/scripts/jira/dist/index.js create --type Task --summary s')"
@@ -113,6 +111,14 @@ row "foreign MCP write" 2 "$(mcp_payload 'mcp__claude_ai_Slack__slack_send_messa
 row "inbox-send.sh" 2 "$(bash_payload 'bash scripts/handover/chief-kit/inbox-send.sh --to c --file m.md')"
 # --- marker override ---
 row "marker named in command" 2 "$(bash_payload 'env -u HIMMEL_CONSOLE_JUDGE bash x.sh')"
+for pin_cmd in 'env -u HIMMEL_CONSOLE_JUDGE_NOVERDICT bash x.sh' 'unset HIMMEL_CONSOLE_JUDGE_NOVERDICT; bash x.sh'; do
+    pin_out=$(bash_payload "$pin_cmd" | env HOME="$FAKE_HOME" HANDOVER_DIR="$ROOT" HIMMEL_CONSOLE_JUDGE=1 HIMMEL_CONSOLE_JUDGE_DOC="$OWN_DOC" HIMMEL_CONSOLE_JUDGE_QID="$OWN_QID" "$BASH_ABS" "$HOOK" 2>/dev/null)
+    pin_rc=$?
+    case "$pin_rc:$pin_out" in
+        2:*'"permissionDecision":"deny"'*'marker-override'*) echo "ok   judge: desk marker dropped is denied as marker-override ($pin_cmd)"; pass=$((pass + 1)) ;;
+        *) echo "FAIL judge: desk marker dropped ($pin_cmd) — want rc 2 and a marker-override deny, got rc=$pin_rc: $pin_out"; fail=$((fail + 1)) ;;
+    esac
+done
 row "bun x oxlint" 2 "$(bash_payload 'bun x oxlint .')"
 row "bunx" 2 "$(bash_payload 'bunx oxlint@1.88.0 .')"
 row "npx" 2 "$(bash_payload 'npx prettier --check .')"

@@ -6,7 +6,7 @@
       "title": "Search & graph",
       "rows": [
         "qmd-*", "graph*",
-        "doctor:C33-graph-stale", "doctor:C33-alert-delivery", "doctor:C70-graph-semantic", "doctor:C88-graph-api-optin", "doctor:C92-*", "doctor:C93-graph-role", "doctor:C94-graph-config", "doctor:C38-uv-graphify", "doctor:C52-graphify-ollama", "doctor:C40-qmd-vec", "doctor:C44-skill-index",
+        "doctor:C33-graph-stale", "doctor:C33-alert-delivery", "doctor:C70-graph-semantic", "doctor:C70-graph-data","doctor:C88-graph-api-optin", "doctor:C92-*", "doctor:C93-graph-role", "doctor:C94-graph-config", "doctor:C38-uv-graphify", "doctor:C52-graphify-ollama", "doctor:C40-qmd-vec", "doctor:C44-skill-index",
         "doctor:C45-*", "doctor:C49-qmd-embed-model", "doctor:C50-qmd-fork-stamp", "doctor:C56-qmd-orphans", "doctor:C69-qmd-cli-key", "doctor:C83-qmd-embed-backlog", "doctor:C89-qmd-rerank"
       ]
     },
@@ -15,7 +15,7 @@
       "title": "Vault & capture",
       "rows": [
         "luna-vault-scaffold", "luna-sources", "pipeline-cadence",
-        "doctor:C3-luna", "doctor:C26-salus-marker", "doctor:C51-firecrawl-parked",
+        "doctor:C3-luna", "doctor:C26-salus-marker", "doctor:C51-firecrawl-parked", "doctor:C105-memory-truth",
         "plugin:claude-obsidian@himmel", "plugin:luna-correlate@himmel", "plugin:obsidian-triage@himmel",
         "secret:FIRECRAWL_*", "secret:WHISPER_MODEL",
         "secret:GEMINI_API_KEY", "secret:PERPLEXITY_API_KEY", "secret:XAI_API_KEY"
@@ -25,9 +25,11 @@
       "id": "bridge",
       "title": "Telegram bridge",
       "rows": [
-        "telegram-bridge", "bridge-health", "bridge-persistence",
+        "telegram-bridge", "bridge-health", "bridge-persistence", "distinct-tokens", "remote-peer",
         "doctor:C30-bridge-liveness", "probe-disagree:C30-bridge-liveness", "doctor:C77-bridge-stale",
-        "plugin:telegram-himmel@himmel", "secret:TELEGRAM_BOT_TOKEN"
+        "doctor:C117-telegram-old-keys", "doctor:C118-sudo-chat",
+        "plugin:telegram-himmel@himmel", "secret:TELEGRAM_BOT_TOKEN",
+        "secret:TELEGRAM_MONITOR_BOT_TOKEN", "secret:TELEGRAM_MONITOR_CHAT_ID"
       ]
     },
     {
@@ -39,28 +41,29 @@
         "doctor:C23-unlanded", "doctor:C29-child-session", "doctor:C42-sweep-health",
         "doctor:C55-project-mode", "doctor:C71-verdict-scratch", "doctor:C80-status-drift", "doctor:C84-release-queue",
         "doctor:C85-self-heartbeat", "doctor:C86-morning-report",
-        "doctor:C87-stub-handover-state"
+        "doctor:C87-stub-handover-state", "doctor:C98-wrapped-window", "doctor:C100-fleet",
+        "doctor:C119-unsigned-ready", "doctor:C120-build-unsigned"
       ]
     },
     {
       "id": "guards",
       "title": "Guards & safety",
       "rows": [
-        "wiring-pretooluse", "wiring-statusline", "guardrail-scope", "guardrail-block-global", "pre-commit-hooks",
+        "wiring-pretooluse", "wiring-statusline", "guardrail-scope", "pre-commit-hooks",
         "doc-guard-map", "engine-allowlist", "phi-coherence",
         "doctor:C1-guardrail", "doctor:C6-hooks", "doctor:C13-plugin-hooks", "doctor:C14-ollama-no-cloud", "doctor:C81-hook-layers",
-        "doctor:C22-chain-skips", "doctor:C27-guard-signals", "doctor:C28-guardrail-consent",
+        "doctor:C22-chain-skips", "doctor:C27-guard-signals",
         "probe-disagree:C28-guardrail-consent", "doctor:C32-main-ref-guard", "doctor:C34-cost-guards",
-        "doctor:C41-mcp-argv-key", "doctor:C43-rtk-hook", "doctor:C57-dotenv-allowlists", "doctor:C58-mcp-sdk-v1", "doctor:C82-mcp-sources",
+        "doctor:C41-mcp-argv-key", "doctor:C43-rtk-hook", "doctor:C57-dotenv-allowlists", "doctor:C58-mcp-sdk-v1", "doctor:C82-mcp-sources", "doctor:C102-lane-grants",
         "doctor:C65-git-hooks", "doctor:C65-branch-protection", "doctor:C65-gate-deps",
         "doctor:C74-himmel-conf", "doctor:C74-env-keys", "doctor:C74-policy", "doctor:C74-config-keys",
-        "doctor:C75-keyring", "doctor:C75-secrets", "doctor:C75-config-keys", "doctor:C95-barrier-off", "doctor:C96-jira-test-project", "doctor:C97-codex-mcp-literal-key"
+        "doctor:C75-keyring", "doctor:C75-secrets", "doctor:C75-config-keys", "doctor:C95-barrier-off", "doctor:C96-jira-test-project", "doctor:C97-codex-mcp-literal-key", "doctor:C101-guard-refusals", "doctor:C122-user-scope"
       ]
     },
     {
       "id": "bypass",
       "title": "Bypass flags",
-      "rows": ["flag:*"]
+      "rows": ["flag:*", "doctor:C103-bypass-launcher"]
     },
     {
       "id": "lanes",
@@ -70,7 +73,7 @@
         "plugin:codex@openai-codex", "doctor:C12-codex", "doctor:C21-hermes-profile",
         "doctor:C31-tokensave-dropped", "doctor:C59-codex-bank-cache",
         "doctor:C60-hermes-origin", "doctor:C61-codex-cli", "doctor:C63-claude-cli",
-        "doctor:C66-hermes-cron-hooks", "doctor:C67-hermes-fail-open", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals"
+        "doctor:C66-hermes-cron-hooks", "doctor:C67-hermes-fail-open", "doctor:C90-effort-pin", "doctor:C91-api-policy-refusals", "doctor:C99-gemini-local", "doctor:C104-agy-profiles", "doctor:C106-untracked-agent-files", "doctor:C121-reviewer-effort"
       ]
     },
     {
@@ -85,7 +88,7 @@
         "plugin:lottie-motion-design@himmel", "plugin:motion-lexicon@himmel", "plugin:threejs-skills@himmel",
         "plugin:ai-image-prompts@himmel", "plugin:platform-design-skills@himmel", "plugin:diagram-design@himmel",
         "plugin:builder-visual@himmel", "plugin:frontend-slides@himmel", "plugin:design-dna@himmel",
-        "plugin:anydesign@himmel", "plugin:popular-web-designs@himmel", "plugin:design-md@himmel", "plugin:hermes-artifact-design@himmel", "plugin:anthropic-design-skills@himmel", "plugin:hallmark@himmel",
+        "plugin:anydesign@himmel", "plugin:popular-web-designs@himmel", "plugin:design-md@himmel", "plugin:hermes-artifact-design@himmel", "plugin:anthropic-design-skills@himmel", "plugin:hallmark@himmel", "plugin:unslop-ui@himmel",
         "plugin:shadcn-mcp@himmel", "plugin:higgsfield-skills@himmel", "plugin:emilkowalski-skills@himmel", "plugin:himmel-bus@himmel",
         "plugin:humanizer@himmel", "plugin:domain-modeling@himmel", "plugin:i-have-adhd@himmel",
         "doctor:C2-obsidian", "doctor:C6-mcp", "doctor:C15-plugins", "doctor:C15-plugins-ondemand",

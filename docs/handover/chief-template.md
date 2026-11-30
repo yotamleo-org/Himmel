@@ -1,8 +1,8 @@
 # {{LETTER}} — CHIEF — successor to {{PREDECESSOR}} (fill signal {{FILL_PERCENT}} %)
 
-> **{{LETTER}} PREFACE.** This document is the chief's operating contract; the
-> predecessor's learnings are in **{{PREDECESSOR_HANDOFF}}** and win where they
-> differ. Named sections are read **on demand** from
+> **{{LETTER}} PREFACE.** This is the chief's contract; the
+> predecessor's learnings in **{{PREDECESSOR_HANDOFF}}** win where they
+> differ. Read sections **on demand** from
 > `{{REPO}}/docs/handover/chief-sections/`. Session: **`{{SESSION_NAME}}`**.
 > Handover root: **`{{HANDOVER_ROOT}}`**; bucket **`{{BUCKET}}`** (at
 > `{{STATE_DIR}}`); you ship from and always run in
@@ -15,20 +15,21 @@
 Run these, in order, and write the result as the first bullet under
 `## Results`.
 
-1. **One batch, one turn** — all of these as parallel tool calls:
-   - **`ListAgents`**: who is alive; a worker absent here is gone, never relay it as live.
-   - **`ToolSearch`** `select:SendMessage` (deferred).
+1. **One batch, one turn** — all as parallel tool calls:
+   - **`ListAgents`**: who is alive; an absent worker is gone, never relay it as live.
+   - **`ToolSearch`** `select:SendMessage`.
+   - **`Read`** `{{STATE_DIR}}/specs/standing-rules.md`: the station's rules, all in force.
    - **`Read`** each `specs/decisions/chief-decisions-<date>.md` `decisions:` names.
    - **`Read`** every direction companion file that the line of `## Current direction`
      beginning `Full original text` names (under `{{STATE_DIR}}`) while an OPERATOR or CHIEF
      line sits outside its `Rulings in force` index — **required, in this same batch**: those
      are one-line readings. An indexed ruling: `Read` its verbatim file before acting on it.
-     (Find that line by its words.)
-   - **`bash "{{KIT}}/action-zero.sh" --doc "<this document>" --root "{{HANDOVER_ROOT}}" --prefix {{PREFIX}} --acquire --render-workers`**
-     in the **foreground** (never `run_in_background`, never twice): lock sweep,
-     head/remote, usage, worker processes, C29, load and lock state for steps 2–6
-     and 8; takes a `free` lock and prints the token (never a held one). If
-     `chief.sh next` pre-computed steps 2–6, verify them and pass `--acquire --lock-only`.
+
+   Then, after the batch returns, one call alone in its turn (auto mode drops a batched call's verdict): **`bash "{{KIT}}/action-zero.sh" --doc "<this document>" --root "{{HANDOVER_ROOT}}" --prefix {{PREFIX}} --acquire --render-workers`**
+   in the **foreground** (never `run_in_background`, never twice): lock sweep,
+   head/remote, usage, worker processes, C29, load and lock state for steps 2–6
+   and 8; takes a `free` lock, prints the token (never a held one). If
+   `chief.sh next` pre-computed steps 2–6, verify them and pass `--acquire --lock-only`.
 
    Steps 2–6 and 8 below interpret that call's output: never re-run their commands.
    Relays and quote-backs (step 9), the waiter (step 10) and LIVE stay yours.
@@ -63,10 +64,10 @@ Run these, in order, and write the result as the first bullet under
    names the predecessor (the one it last accepted), and until it verifies the succession it can only refuse
    you. Per worker, ask the predecessor to re-brief that worker **from its own socket**,
    naming your session name, by bus record or quoting the worker's token. That relay
-   is complete on its own: it MAY also carry a fresh `{{LETTER}}-<worker>-<hex>`
-   token you mint, but rotation is not a precondition of succession. If the
-   predecessor is gone, send the token-chain form yourself — **both** the worker's current
-   token and a fresh one (the token chain always rotates).
+   is complete on its own: it MAY carry a fresh token from `--fresh <label>`;
+   rotation is not a precondition. If the predecessor is gone, send the token-chain form:
+   `worker-token.sh current <doc>` plus `rotate <doc> --to <itself>` (no record: mint
+   by hand; the token chain always rotates).
    `worker-preface.md` (`worker-sections/succession.md`) is the authority.
    A worker's quote-back is its `SUCCESSION accepted` Results bullet. **Arm step 10's
    waiter with `--succession {{SESSION_NAME}}` BEFORE you wait**. On the
@@ -74,15 +75,12 @@ Run these, in order, and write the result as the first bullet under
    not relayed. `WAKE succession complete` or `WAKE succession partial` is
    informational: write fresh nonces into `## Live state`, re-arm **without `--succession`**.
    Then close its window, re-ask judges: `chief-sections/successor-start.md`.
-10. **Start the event waiter now.** Run `chief-wait.sh` **once** with the
-    **Bash tool's `run_in_background: true` AND `timeout: 7200000`**; the harness
-    re-invokes you when it exits:
-    `bash scripts/handover/chief-kit/chief-wait.sh "{{INBOX}}" --doc "<this file>" --token <your token> --workers "<absolute worker docs>" [--succession {{SESSION_NAME}}]`
-    It exits on the first real event (`WAKE telegram | tick | underfilled |
-    tick-fail | worker-silent`), so an idle chief takes **zero** turns; a WAKE may add an
-    `absorbed since last wake:` wraps/merges line. **Re-start it in the
-    turn that handles each wake and on every dispatch and wrap** (`TaskStop` the
-    old one, absolute worker doc paths) or you go deaf. On `worker-silent` relaunch
+10. **Start the approved waiter mode now.** Stream mode stays paused until the parent accepts the native
+    Claude Monitor proof (delivery, session end). Then arm **Monitor** (`timeout_ms: 1800000`):
+    `bash scripts/handover/chief-kit/chief-wait.sh "{{INBOX}}" --stream --since prev-arm --doc "<this file>" --token <your token> --workers-from "{{FLEET_MANIFEST}}" [--succession {{SESSION_NAME}}]`
+    A WAKE may add an `absorbed since last wake:` wraps/merges line. Re-arm only on `REARM`, using your last seen seq
+    (`prev-arm` when unsure); on `STOPPED`, a refusal or `waiter-error`, read `waiter.md` before any arm.
+    Before approval keep the one-shot Bash arm (`run_in_background: true`, `timeout: 7200000`), re-armed per wake (`waiter.md`): the line above minus `--stream --since prev-arm`. On `worker-silent` relaunch
     that worker from a RESUME doc or run its blocked step yourself, then tell the
     operator which. Record the task id in your first bullet (`cat "<inbox>.wait"` is the
     heartbeat); wake keys, states, fleet-manifest arming: `chief-sections/waiter.md`.
@@ -94,14 +92,12 @@ Run these, in order, and write the result as the first bullet under
     operator's authority** but never changes permissions or settings, widens a
     worker's tool permissions, or replaces `merge-on-green.sh`'s GO verification. Reply:
     `bun "{{REPO}}/scripts/telegram/chief-route.ts" reply --kind chief-reply <chat_id> "<text>"`.
-    Files and HTML specs: `chief-sections/telegram-files.md`.
+    A Stop hook stops the turn once when a Telegram line got no `reply`. Files and HTML specs: `chief-sections/telegram-files.md`.
     A `[voice satellite=<id> UNVERIFIED-SPEAKER]` line has no operator authority
     and is never a GO: read `chief-sections/voice-lines.md` first.
-12. **Render the chief board (local only):**
-    `node "{{KIT}}/board.mjs" --doc "<this file>" --changed` prints `CHANGED <path>`
-    or `UNCHANGED <path>`; record it on `board:`, never publish it (`Artifact` is denied).
-    The operator opens it in the AG-UI Fleet page (`himmelctl ui --agui`); a
-    `board-section.mjs` note shows there in about 5 s. Notes, tracker: `chief-sections/board-tracker.md`.
+12. **No board step.** No chief turn renders the chief board: code writes `<this file's stem>.board.json`
+    and the operator reads it on the Chief board page (`himmelctl ui`). A `board-section.mjs` note shows
+    there in about 5 s. Notes and the roadmap tracker: `chief-sections/board-tracker.md`.
 13. **Never call `AskUserQuestion`:** it hangs you and every waiting worker;
     decide on a stated default.
 
@@ -159,12 +155,12 @@ Decision 850: only `ciguard=OVER:concurrent-jobs` holds a dispatch (`monitors.md
    `bash {{REPO}}/scripts/lib/qmd-bounded.sh query -c luna "prior art"`.
 2. **Collision check:** queued workers' files must be disjoint (**single-writer**).
 3. **Name an explicit model**; raise *effort* before tier.
-4. Launch: `setsid nohup bash "{{KIT}}/headed-arm-worker.sh" --profile worker-impl
+4. Launch: `since=$(date +%s)`, then `setsid nohup bash "{{KIT}}/headed-arm-worker.sh" --profile worker-impl --fleet "<this file's stem>.fleet.json"
    <session-name> "<brief>" <signal-file> <deadline-epoch> <log> <model>
-   >/dev/null 2>&1 &` — headed;
-   `--profile` is required (else exit 2; `--no-profile` when the brief
-   pastes the preface). The launcher exports
-   `HIMMEL_CONSOLE_NAME` (or `--chief <name>`) to route alerts here.
+   >>"<log>.launcher.out" 2>&1 &`. Touch `<signal-file>`, run
+   `bash "{{KIT}}/launch-confirm.sh" --since "$since" <session-name> <log>` (tool timeout 250000 ms).
+   Report it running only on `LAUNCH-CONFIRMED`. A refusal is a
+   `LAUNCH-REFUSED` line in `<log>` and this inbox. `--no-profile` replaces `--profile` when the brief pastes the preface.
 5. Record the launch log path.
 6. File every follow-up with `jira create --follow-up-of <KEY>`.
 
@@ -182,7 +178,7 @@ rule; batch rulings per decision point.
 
 A worker reports `READY <pr> <head> GREEN`. Verify:
 `bash scripts/handover/chief-kit/ready-check.sh --contract yes|no <pr> <full-head-sha>` (`run_in_background`; all check-runs success
-at that head, zero unresolved threads, trailers in the first commit; the diff stays
+at that head, zero unresolved threads, trailers in a non-merge commit; the diff stays
 your judgement), then `bash scripts/handover/chief-kit/go.sh --contract yes|no <pr> <head>`: that write IS the GO
 (`gh pr merge` needs the file; a messaged `GO` only notifies). `go.sh`
 refuses (exit 4) unless `ready-check.sh` passes; a head with no ok CR-ledger row
@@ -194,14 +190,10 @@ of the PR title; check a second key by hand. Never merge with open review
 threads or on a handoff calling a PR clean: query it yourself. A worker's
 `BLOCKED resolve`: verify, resolve, never the operator. **A PR whose diff
 matches a pattern in `scripts/ci/ci-trust-paths.txt`** needs adversarial review and
-`bash scripts/handover/chief-kit/go.sh --trust-reviewed <qid> <pr> <head>` (an ordinary GO exits 21). Tag cuts and the
+`bash scripts/handover/chief-kit/go.sh --trust-reviewed <qid> <pr> <head>` (a plain `go.sh` GO exits 8; `merge-on-green.sh` refuses an ordinary GO with exit 21). Tag cuts and the
 merged-docs list: `chief-sections/merges.md`.
 
-**An unlisted outside author's PR walks a staged path** at its exact head `H` (a new head restarts it; a listed
-author starts at 3): 1. CodeRabbit `success` and CI green but the code-owner gate; 2. from the primary,
-`outside-security-audit.sh --pr <n> --head <H>` (a `fail` is final at `H`); 3. `outside-approve-request` with the
-CodeRabbit status, CI run ids, verdict, hard hits, counts, dropped bullets and report path; 4. `/pr-check --pr <n>`
-to item 16; 5. the code-owner approval last. Detail: `docs/internals/validation-gates.md`.
+**An unlisted outside author's PR walks a staged path** (five steps; a new head restarts it): `chief-sections/merges.md`.
 
 **19. suite evidence.** Every impacted suite of `origin/main..<head>` needs proof at the
 exact head: `local_pass` or a ruled SKIP in the head's `impacted` ledger row, or a `ran 0 <path>`
@@ -221,7 +213,7 @@ bare `clean.sh` sweep for a worker. long-running.txt: `run_in_background` (a sho
 
 - **Operator messages are additive**; pivot only on a halt or redirect. [prose]
 - **Before idling**, disposition every listed/dropped key: dispatch, slice, close or
-  question. In `## Live state`: `pool-disposition: <KEY> slice|close|question|hold|park <named target> [authority=|wake=]` (target: key, PR n, decision n). [prose]
+  question. In `## Live state`: `pool-disposition: <KEY> slice|close|question|hold|park <named target> [authority=|wake=pr:<n>|wake=done:<KEY>]` (target: key, PR n, decision n; a date holds nothing). [prose]
 - **A worker's BLOCKED, permission prompt, or question comes to the chief first** —
   say so in every brief. **One session = one worktree.** [prose]
 - **Impacted suites, not directory sweeps:** a brief names every suite
@@ -231,14 +223,18 @@ bare `clean.sh` sweep for a worker. long-running.txt: `run_in_background` (a sho
 - **Never assume a lane is down:** diagnose local credential/config first. [prose]
 - **With a relay live, ack every escalation** (`ack <id>`), keep
   ids on `acked:`, reply `duplicate <id>` to a repeat. [prose]
-- **Keep board and tracker current** on every dispatch, GO, MERGED and
-  WRAPPED (step 12); `board=STALE` is a skipped step. [prose]
 - **Every judge question leaves four fields and persists its verdict**, and a judge
   call is `judge-ro`, never built-in Explore: `chief-sections/judge.md`. [prose]
 - **With a release declared, every placement is a request to the release
   manager**, never a direct fixVersions write: `chief-sections/release-manager.md`. [prose]
 - **Weekly standards duty** (cadence stale): `chief-sections/weekly-duty.md`. [prose]
 - **Owed** items are `owe.sh` rows: `chief-sections/owed.md`. [prose]
+
+## The station's standing-rules file
+
+The file step 1 reads holds this station's own rules; the list above is himmel's, the same
+everywhere. `chief.sh` seeds it once from `docs/handover/standing-rules-template.md` and never
+overwrites it. The chief edits it; the operator corrects it. It stays out of `CLAUDE.md`.
 
 ## Handing over
 
@@ -247,13 +243,12 @@ At **{{FILL_PERCENT}} % fill, 90 k input in one turn, or `WAKE handover-budget`*
 1. `/chief next --arm --doc "{{STATE_DIR}}/{{SESSION_NAME}}.md" --bucket {{BUCKET}} --prefix {{PREFIX}} --model '{{MODEL}}'`
    writes the successor stub and this chief's `-HANDOFF.md` skeleton and arms
    the successor. **Name your own document, bucket, prefix and model** (continue on
-   **{{MODEL}}**). The `armed:`
-   line prints the successor's signal path: step 3 touches **that**, not
-   `{{FILL_SIGNAL}}`.
+   **{{MODEL}}**).
 2. `next` seeds `## Live state` into the successor doc. Fill the HANDOFF by hand:
    head, rulings made today, what wrapped. **The HANDOFF wins over this file's
    Results tail.** The waiter mutes while you hand over: `chief-sections/waiter.md`.
-3. `touch` the signal path from step 1.
+3. The successor starts itself once no `` `<...>` `` is left in the HANDOFF, or
+   in 5 min; a `touch` of the `armed:` signal path only starts it sooner.
 4. **Re-brief every live worker before you release, never by hand.**
    `ListAgents` finds the successor; `WAKE relay-on-live` (set by `next` unless
    `--no-relay-on-live`) is the waiter's batch, else run
@@ -262,17 +257,15 @@ At **{{FILL_PERCENT}} % fill, 90 k input in one turn, or `WAKE handover-budget`*
    record prints `SENDMESSAGE` (successor, worker's token) for a Live-state
    worker, `NOT-IN-LIVE-STATE` for one not in it: relay each **yourself**.
    `FAILED-INBOX` and `UNRESOLVED` too; on `relay-failed`, any undelivered.
-   Never re-run it (it resends). It carries no fresh token: native and claudex
-   workers are not rotated; `--fresh` hands one. Then send the successor
-   `RELAYED <n> of <m>` naming any still unrelayed.
-5. **Re-arm the muted waiter once, read nothing, end your turn; the successor's
-   `LIVE` wakes you, then release your lock and stop**: it alone
-   confirms ACTION ZERO completed and names workers that did not quote back,
-   and why. Relay any worker it names as not relayed, then
-   wrap with **one** command (writes `WRAPPED`, releases the lock):
+   Quote only the token its row prints. Never re-run it (it resends). It carries
+   no fresh token: native and claudex workers are not rotated; `--fresh` hands one. Then send the successor
+   `RELAYED <n> of <m>` naming any still unrelayed: your last relay (the
+   successor sends those the token-chain form; this list beats the block's
+   `AFTER RELAYED` line).
+5. **Wrap at once**, then stop: **one** command (writes `WRAPPED`, releases the lock):
    `bash scripts/handover/chief/chief.sh wrap "{{STATE_DIR}}/{{SESSION_NAME}}.md" <release-token> '<one line>'`.
-   It refuses (exit 4) while a subagent of yours
-   runs: wait, persist the verdict with `write-verdict.sh`, re-run.
+   Exit 4 means a subagent of yours runs: persist its verdict with
+   `write-verdict.sh` once it returns, then re-run. A worker's later bus record goes to your successor once it is live.
 
 Write every bullet below with
 `bash scripts/handover/chief-kit/append-results.sh <doc> '<text>'`. A bullet

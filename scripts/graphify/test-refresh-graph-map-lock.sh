@@ -330,8 +330,8 @@ if [ "$1" = "--version" ]; then echo "graphify 0.0.0"; exit 0; fi
 if [ "$1" = "cluster-only" ]; then exit 0; fi
 mkdir -p "$1/graphify-out/cache"
 printf '{}' > "$1/graphify-out/cache/t3c-chunk.json"
-echo "[graphify extract] chunk 1/2 done" >&2
 : > "$T3C_CAPPED"
+echo "[graphify extract] chunk 1/2 done" >&2
 sleep 5
 echo "[graphify extract] chunk 2/2 done" >&2
 exit 0
@@ -343,7 +343,7 @@ sleep 600 & T3C_PID=$!
 date -u +%s > "$T3C/graphify-out/.promote.lock/acquired"
 printf '%s\n' "$T3C_PID-321" > "$T3C/graphify-out/.promote.lock/owner"
 export T3C_CAPPED="$WS/t3c-capped"
-t3c_release_helper() { # <capped-file> <lock-dir> <max-tries>; non-zero when the file never appears
+t3c_release_helper() {
   local tries=0
   until [ -e "$1" ]; do
     tries=$((tries + 1))
@@ -364,9 +364,47 @@ wait "$T3C_HELPER"; rc_c_helper=$?
   && pass "T3c the capped run waited out the live holder and kept its finished chunk (exit 4)" \
   || fail "T3c the capped run should keep its chunk and exit 4 (got $rc_c): $out_c"
 
-# --- T3e: the T3c helper is bounded. Against a stub that never writes the
-# capped file, the helper must give up on its own (non-zero) once its tries are
-# spent -- never run forever and hang the suite. ---
+echo "T3i: a failed graphify --update keeps its finished chunk in the live cache (exit 2)"
+IBIN="$WS/t3ibin"; mkdir -p "$IBIN"
+cat > "$IBIN/graphify" <<'STUB'
+#!/usr/bin/env bash
+if [ "$1" = "--version" ]; then echo "graphify 0.0.0"; exit 0; fi
+if [ "$1" = "cluster-only" ]; then exit 0; fi
+mkdir -p "$1/graphify-out/cache"
+printf '{}' > "$1/graphify-out/cache/t3i-chunk.json"
+echo "[graphify extract] chunk 1/2 done" >&2
+echo "[graphify extract] chunk 2/2 failed" >&2
+exit 1
+STUB
+chmod +x "$IBIN/graphify"
+T3I="$WS/t3i"; mkdir -p "$T3I/notes" "$WS/t3i-maps"
+printf '# i\ncontent i\n' > "$T3I/notes/i.md"
+out_i=$( GRAPHIFY_MAP_BIN="$IBIN/graphify" PATH="$IBIN:$PATH" \
+  bash "$SCRIPT" --name t3i --corpus-root "$T3I" --backend claude \
+  --maps-dir "$WS/t3i-maps" --title "Lock t3i" --slug t3i-map --corpus-tag t3i 2>&1 ); rc_i=$?
+{ [ "$rc_i" -eq 2 ] && [ -e "$T3I/graphify-out/cache/t3i-chunk.json" ] \
+  && [ ! -e "$T3I/graphify-out/graph.json" ] && grep -q "finished chunks kept" <<<"$out_i"; } \
+  && pass "T3i the failed run exited 2, kept its finished chunk, and promoted no graph" \
+  || fail "T3i the failed run should exit 2 and keep its chunk without a graph (got $rc_i): $out_i"
+
+echo "T3j: the usage preflight child sees no CLAUDE_CODE_EFFORT_LEVEL and the graphify spawn gets high"
+T3J="$WS/t3j"; REAL_SCRIPTS="$(cd "$HERE/.." && pwd)"
+mkdir -p "$T3J/root/scripts/lib" "$T3J/corpus/notes" "$T3J/maps" "$T3J/bin"
+for e in "$REAL_SCRIPTS"/*; do [ "${e##*/}" = lib ] || ln -s "$e" "$T3J/root/scripts/"; done
+for e in "$REAL_SCRIPTS"/lib/*; do [ "${e##*/}" = usage-preflight.sh ] || ln -s "$e" "$T3J/root/scripts/lib/"; done
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${CLAUDE_CODE_EFFORT_LEVEL-__UNSET__}" >> "%s"\necho PROCEED\n' "$T3J/preflight.log" > "$T3J/root/scripts/lib/usage-preflight.sh"
+make_stub "$T3J/stub" "J"
+{ printf '#!/usr/bin/env bash\n[ "$1" = "--version" ] || printf "%%s\\n" "${CLAUDE_CODE_EFFORT_LEVEL-__UNSET__}" >> "%s"\n' "$T3J/graphify.log"; tail -n +2 "$T3J/stub/graphify"; } > "$T3J/bin/graphify"
+chmod +x "$T3J/bin/graphify"
+printf '# j\ncontent j\n' > "$T3J/corpus/notes/j.md"
+out_j=$( env -u CLAUDE_CODE_EFFORT_LEVEL GRAPHIFY_MAP_BIN="$T3J/bin/graphify" PATH="$T3J/bin:$PATH" \
+  bash "$T3J/root/scripts/graphify/refresh-graph-map.sh" --name t3j --corpus-root "$T3J/corpus" --backend claude-cli \
+  --maps-dir "$T3J/maps" --title "Lock t3j" --slug t3j-map --corpus-tag t3j 2>&1 ); rc_j=$?
+{ [ "$rc_j" -eq 0 ] && [ "$(sort -u "$T3J/preflight.log" 2>/dev/null)" = "__UNSET__" ] \
+  && [ "$(sort -u "$T3J/graphify.log" 2>/dev/null)" = "high" ]; } \
+  && pass "T3j the preflight child saw no effort level and every graphify spawn got high" \
+  || fail "T3j preflight saw '$(sort -u "$T3J/preflight.log" 2>/dev/null)', graphify saw '$(sort -u "$T3J/graphify.log" 2>/dev/null)' (rc $rc_j): $out_j"
+
 echo "T3e: the T3c helper gives up when the capped file never appears"
 t3c_release_helper "$WS/t3e-never-written" "$WS/t3e-lock" 5 & T3E_PID=$!
 i=0
@@ -379,6 +417,15 @@ else
   [ "$rc_e3" -ne 0 ] && pass "T3e the helper exited on its own and reported failure (rc $rc_e3)" \
     || fail "T3e the helper exited 0 although the capped file never appeared"
 fi
+
+echo "T3l: the T3c stub writes its ready file before the chunk-done line the monitor kills it on"
+T3L_DIR="$WS/t3l"; mkdir -p "$T3L_DIR"
+T3C_CAPPED="$T3L_DIR/capped" PS4='+TRACE ' bash -x "$CBIN/graphify" "$T3L_DIR" 2>"$T3L_DIR/trace" >/dev/null
+t3l_ready_at=$(grep -n -m1 '^+TRACE :$' "$T3L_DIR/trace" | cut -d: -f1)
+t3l_chunk_at=$(grep -n -m1 '^+TRACE echo .*chunk 1/2 done' "$T3L_DIR/trace" | cut -d: -f1)
+{ [ -n "$t3l_ready_at" ] && [ -n "$t3l_chunk_at" ] && [ "$t3l_ready_at" -lt "$t3l_chunk_at" ]; } \
+  && pass "T3l the stub wrote its ready file before printing chunk 1/2 done" \
+  || fail "T3l the stub must write its ready file before the chunk-done line: the monitor kills it on that line (ready at trace line '$t3l_ready_at', chunk line at '$t3l_chunk_at')"
 
 # --- T3f: GRAPHIFY_PROMOTE_LOCK_LIVE_WAIT_SECONDS=abc is not a number: the
 # script warns and uses the 2700 default instead of feeding it to the wait
@@ -902,7 +949,6 @@ cat > "$WS/t11-a.sh" <<'WORKER_A'
 set -u
 source "$PROTOCOL11"
 EXTRACTION_LOCK="$LOCK11"
-# ponytail: B holds the lock for a COUNT of sleeps (500 x 0.01s), so a host with slow process spawn (macOS) stretches it past 10s and A gave up first; 60s keeps A waiting, revisit if B's hold is ever made time-based.
 EXTRACTION_LOCK_TIMEOUT_SECONDS=60
 EXTRACTION_LOCK_STALE_SECONDS=7200
 EXTRACTION_LOCK_HELD=0

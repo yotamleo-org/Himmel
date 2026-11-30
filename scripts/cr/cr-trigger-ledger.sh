@@ -18,7 +18,8 @@
 #
 # A ledger line: {pr, head, ts, reviewers:[{slug, mode, state, verdict,
 # findings, latency_s, cost_usd}], cheap_settled_at}. cost_usd is null: the
-# critic ledger carries no cost field.
+# critic ledger carries no cost field. cheap_settled_at is null when the cheap
+# run had not settled at release.
 #
 # Paths (env, default under the git common dir so every worktree shares them):
 #   CR_FIRST_LEDGER   <common>/cr-first-release-ledger.jsonl
@@ -76,8 +77,6 @@ case "$cmd" in
         [ "$#" -ge 1 ] || { echo "usage: cr-trigger-ledger.sh alert-once <key> [<text>]" >&2; exit 2; }
         key="$1"; text="${2:-}"
         f=$(_crl_alerts) || exit 2
-        # ponytail: a plain read-then-append, so two simultaneous callers can both
-        # raise one alert; flock is used when present, upgrade path = a lockdir.
         if command -v flock >/dev/null 2>&1; then
             (
                 flock -w 30 9 || exit 3  # prim-ok: guarded by command -v flock with an unlocked fallback below

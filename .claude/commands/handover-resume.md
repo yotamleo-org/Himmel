@@ -1,6 +1,7 @@
 ---
 allowed-tools: Bash, Read, AskUserQuestion
 description: Resume a tracked handover item from its brief.
+disable-model-invocation: true
 argument-hint: "[#N | HIMMEL-N | <ID>]  (omit → pick from active items; append 'overnight' for AFK mode)"
 ---
 

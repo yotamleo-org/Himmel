@@ -73,6 +73,18 @@ cat > "$BIN/gh" <<'EOF'
 #   exhausted   — presence = budget exhausted until $D/woke exists; content = reset epoch
 #   calls.log   — "<fake-clock> <graphql-points> <args...>", one line per call
 D="$GHB_STUB_DIR"
+if [ "${GHB_STUB_SCAN:-}" = 1 ]; then
+    for _n in $(compgen -e); do
+        [ "$_n" != GH_TOKEN ] || continue
+        case "${!_n}" in *ghp_GHBREADTOKEN*) printf '%s\n' "$_n" >> "$D/scan" ;; esac
+    done
+    case "${GH_TOKEN:-}" in
+        ghp_GHBREADTOKEN) echo read >> "$D/seen" ;;
+        ghp_GHBREADTOKEN2) echo read2 >> "$D/seen" ;;
+        "") echo main >> "$D/seen" ;;
+        *) echo other >> "$D/seen" ;;
+    esac
+fi
 [ -z "${GHB_STUB_HANG:-}" ] || exec sleep "$GHB_STUB_HANG"
 # GHB_STUB_MAIN_SPENT=1 fails every call on any token but the fixture read token
 if [ "${GHB_STUB_MAIN_SPENT:-}" = 1 ] && [ "${GH_TOKEN:-}" != ghp_GHBREADTOKEN ]; then
@@ -112,7 +124,7 @@ if [ "$cmd" = "pr" ] && [ "${2:-}" = "view" ]; then
     log 1 "$@"
     case " $* " in
         *url,reviewDecision,headRefOid,baseRefName*) printf 'https://github.com/octo/demo/pull/42\tnull\tsha1\tmain\n' ;;
-        *mergeStateStatus*) echo "sha1 CLEAN" ;;   # HIMMEL-3473: GitHub's verdict, parsed shape
+        *mergeStateStatus*) echo "sha1 CLEAN" ;;
         *headRefOid*)  echo sha1 ;;
         *author,files*) printf 'MPR_OK\noctocat\nfalse\n1\nREADME.md\n' ;;
         *)             echo "https://github.com/octo/demo/pull/42|null" ;;
@@ -317,6 +329,12 @@ else
     if [ "$got" = "1::unreadable 0:4321:ok" ]; then pass "7j ghb_read main and read each name their own token"; else fail "7j explicit tokens" "got [$got]"; fi
     got=$( export GH_READ_ENV_ROOT="$ROOT/emptyroot" PATH="$BIN:$PATH" GHB_STUB_DIR="$CASE_DIR"; ghb_read read; echo "$?:$GHB_STATE" )
     if [ "$got" = "1:none" ]; then pass "7k ghb_read read with no read token: state none, no number"; else fail "7k no read token" "got [$got]"; fi
+    mkdir -p "$ROOT/ghr-root2"
+    printf 'himmel_github_token_vm2=%s\nhimmel_github_token_vm=%s\n' ghp_GHBREADTOKEN ghp_GHBREADTOKEN2 > "$ROOT/ghr-root2/.env"
+    got=$( export GH_READ_ENV_ROOT="$ROOT/ghr-root2" PATH="$BIN:$PATH" GHB_STUB_DIR="$CASE_DIR"; unset himmel_github_token_vm; GHB_STUB_REMAINING=4321 ghb_read read2; echo "$?:$GHB_REMAINING:$GHB_STATE" )
+    if [ "$got" = "0:4321:ok" ]; then pass "7k2 ghb_read read2 probes the second read token"; else fail "7k2 second read token" "got [$got]"; fi
+    got=$( export GH_READ_ENV_ROOT="$ROOT/ghr-root" PATH="$BIN:$PATH" GHB_STUB_DIR="$CASE_DIR"; ghb_read read2; echo "$?:$GHB_STATE" )
+    if [ "$got" = "1:none" ]; then pass "7k3 ghb_read read2 with one read token: state none"; else fail "7k3 no second read token" "got [$got]"; fi
 
     new_case
     t0=$SECONDS
@@ -334,6 +352,30 @@ else
     else
         fail "7n ghb_reset_sane"
     fi
+
+    scan_leg() {
+        new_case
+        local aa="$1" probe="$2" who="$3" root=ghr-root spent=1
+        [ "$who" = read ] || { root=ghr-root2; spent=0; }
+        LEG_GOT=$( [ "$aa" != 1 ] || set -a
+            . "$SCRIPT_DIR/gh-read.sh"
+            export GH_READ_ENV_ROOT="$ROOT/$root" HIMMEL_SECRETS_KEYRING=off PATH="$BIN:$PATH" GHB_STUB_DIR="$CASE_DIR" GHB_STUB_SCAN=1
+            [ "$spent" != 1 ] || export GHB_STUB_MAIN_SPENT=1
+            [ -z "$probe" ] || export LEAK_PROBE="$probe"
+            unset GH_TOKEN GITHUB_TOKEN
+            [ "$who" != read2 ] || unset himmel_github_token_vm
+            GHB_STUB_REMAINING=4321 ghb_read "$who"; echo "$?:$GHB_REMAINING:$GHB_STATE" )
+        LEG_SCAN=$(sort -u "$CASE_DIR/scan" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')
+        LEG_SEEN=$(sort -u "$CASE_DIR/seen" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')
+    }
+    leg_row() {
+        if [ "$LEG_GOT" = "0:4321:ok" ] && [ "$LEG_SCAN" = "$2" ] && [ "$LEG_SEEN" = "$3" ]; then pass "$1"; else fail "$1" "got [$LEG_GOT] scan [$LEG_SCAN] seen [$LEG_SEEN] want scan [$2] seen [$3]"; fi
+    }
+    scan_leg 1 "" read;   leg_row "7o set -a, read: the probe's gh child sees no token copy, the read still answers 0:4321:ok on the first read token" "" read
+    scan_leg 1 "" read2;  leg_row "7o2 set -a, read2: the same on the second read token" "" read2
+    scan_leg 0 "" read;   leg_row "7o3 control, no set -a, read: the scan is empty" "" read
+    scan_leg 0 "" read2;  leg_row "7o4 control, no set -a, read2: the scan is empty" "" read2
+    scan_leg 0 ghp_GHBREADTOKEN read; leg_row "7o5 control: an exported LEAK_PROBE holding the fixture token is named by the scan" "LEAK_PROBE" read
 fi
 
 echo

@@ -329,7 +329,7 @@ if [ "$BACKEND" = "claude-api" ] && [ "$DO_EXTRACT" -eq 1 ]; then
   if [ "$HIMMEL_API_ACCOUNT" = auto ]; then
     _auto_repo="$(_git_common_dir "$CORPUS_ROOT")" || _auto_repo=""
     if ! _corpus_is_himmel; then
-      echo "ERR refresh-graph-map: --backend claude-api: auto routing is for the himmel graph only (corpus repo ${_auto_repo:-none}); name HIMMEL_API_ACCOUNT=A, B or C" >&2
+      echo "ERR refresh-graph-map: --backend claude-api: auto routing is for the himmel graph only (corpus repo ${_auto_repo:-none}); name HIMMEL_API_ACCOUNT=$LLM_API_ACCOUNTS_TEXT" >&2
       exit 2
     fi
     export HIMMEL_API_AUTO_REPO_DIR="$_auto_repo"
@@ -529,6 +529,7 @@ fi
 # irrelevant there and must not fail an unrelated republish (same DO_UPDATE gating as
 # GRAPHIFY_MAX_CONCURRENCY).
 _TOKEN_BUDGET_ARGS=()
+_GRAPHIFY_ENV=()
 if [ "$DO_EXTRACT" -eq 1 ]; then
   if [ "$GRAPHIFY_BACKEND" = "claude-cli" ]; then
     GRAPHIFY_API_TIMEOUT="${GRAPHIFY_API_TIMEOUT-900}"
@@ -555,8 +556,7 @@ if [ "$DO_EXTRACT" -eq 1 ]; then
     # so `high` is the default. `-high` (unset-only): an operator
     # override wins; an explicitly-empty value falls back to the CLI's own
     # default (the CLI ignores an empty/unknown value with a warning).
-    CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL-high}"
-    export CLAUDE_CODE_EFFORT_LEVEL
+    _GRAPHIFY_ENV=(CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL-high}")
     # Chunk cap: graphify packs 60000 tokens of docs into one
     # call by default, and one call over a whole directory returns a few facts
     # for it. `-8000` (unset-only); an explicitly-empty value passes no
@@ -831,12 +831,6 @@ PATH="$PATH:/usr/local/bin:/usr/bin:/bin" bash "$REPO_ROOT/scripts/lib/test-run-
 # AST rebuild (17 and 12 minutes seen), and a takeover let its closing restore
 # re-add the nodes this refresh had just replaced. The wait on a live holder
 # ends at GRAPHIFY_PROMOTE_LOCK_LIVE_WAIT_SECONDS (default 2700), then rc 2.
-# ponytail: kill -0 trusts the pid in the token, so a reused pid reads as
-# live and costs the wait (up to 2700 s) on EVERY run while that pid lives,
-# which also delays a capped run's keep step; upgrade to a pid start-time stamp.
-# The three seconds values below must be whole numbers of at most 6 digits
-# (999999 s): anything else warns and takes the default, because the wait loop's
-# [ -ge ] tests error forever on text or on a number past the shell's range.
 _promote_lock_seconds() { # <env-var-name> <default>
   local v="${!1-$2}" # no colon: a variable set but empty reaches the case below and warns
   case "$v" in
@@ -2424,10 +2418,10 @@ for p in sys.stdin.buffer.read().split(b"\0"):
     fi
   fi
 
-  # ponytail: a slimmer copy of semantic-update.sh's sync shim (no addendum, no run-spend file; the lane's per-call
-  # budget bounds each chunk), upgrade path: one shared shim file both scripts install.
   if [ "$BACKEND" = "claude-api" ]; then
     GRAPHIFY_MAP_SHIM_ACCOUNTS=1
+    # shellcheck source=../lib/llm-backend.sh
+    . "$REPO_ROOT/scripts/lib/llm-backend.sh"
     if [ "${HIMMEL_API_ACCOUNT:-}" = auto ]; then
       _walk_rc=0
       _walk="$(node "$REPO_ROOT/scripts/lib/api-roles.mjs" walk graphify)" || _walk_rc=$?
@@ -2435,7 +2429,7 @@ for p in sys.stdin.buffer.read().split(b"\0"):
         echo "refresh-graph-map: refusing the semantic pass: graph role map broken (${_walk#refuse }); fix or remove roles.json" >&2
         exit 2
       fi
-      if [ "$_walk_rc" -ne 0 ] || ! [[ "$_walk" =~ ^[ABC](,[ABC])*$ ]]; then
+      if [ "$_walk_rc" -ne 0 ] || ! llm_backend_api_account_list_ok "$_walk"; then
         echo "refresh-graph-map: refusing the semantic pass: the graph walk cannot be read (api-roles.mjs walk graphify exit $_walk_rc)" >&2
         exit 2
       fi
@@ -2513,14 +2507,14 @@ SHIM
     if [[ $_nc_fallback != 1 ]] || [[ -z "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}${!LQ_API_*}" && $_nc_ok == 1 ]]; then
       _rem="$(_deadline_left)"
       if [ "$_rem" = unbounded ]; then
-        "$@"
+        env ${_GRAPHIFY_ENV[@]+"${_GRAPHIFY_ENV[@]}"} "$@"
         return $?
       fi
       if [ "$_rem" -eq 0 ]; then
         echo "refresh-graph-map: run deadline ${GRAPHIFY_RUN_DEADLINE_SECONDS}s exhausted before this stage" >&2
         return 124
       fi
-      "$_deadline_bin" -k 30 "$_rem" "$@"
+      "$_deadline_bin" -k 30 "$_rem" env ${_GRAPHIFY_ENV[@]+"${_GRAPHIFY_ENV[@]}"} "$@"
     else
       echo "$_NC_LAUNCH_REFUSED" >&2
       return 2
@@ -2597,11 +2591,37 @@ SHIM
   esac
   _STOP_KILL_GRACE=$((10#$_STOP_KILL_GRACE))
 
+  _probe_claude_auth() {
+    local verdict out left t
+    _AUTH_CAUSE=""
+    if [[ $_nc_fallback != 1 ]]; then
+      [ -n "$_deadline_bin" ] || return 0
+      left="$(_deadline_left)"
+      t=60
+      if [ "$left" != unbounded ]; then
+        [ "$left" -gt 31 ] || return 0
+        [ $((left - 30)) -ge 60 ] || t=$((left - 30))
+      fi
+      if [ -f "${_bank_preflight:-}" ]; then
+        verdict="$(CADENCE_USAGE_WORKER="graphmap-$NAME" "$_deadline_bin" -k 5 20 bash "$_bank_preflight" || true)"
+        [ "$verdict" != "SKIPPED-BANK" ] || return 0
+      fi
+      # launch-profile-ok: a one-word auth probe under the dedicated config dir that runs no tools
+      out="$(printf 'ok\n' | "$_deadline_bin" -k 5 "$t" claude -p --output-format json --permission-mode default 2>/dev/null || true)"
+      _AUTH_CAUSE="$(printf '%s' "$out" | python3 -I -c 'import json,sys
+try:
+    d=json.loads(sys.stdin.read())
+except Exception:
+    sys.exit(0)
+if isinstance(d,dict) and d.get("is_error"):
+    print(str(d.get("result",""))[:300].replace("\n"," "))' || true)"
+    fi
+  }
   # Reads graphify's merged output on stdin, relays it to stderr, and kills
   # graphify ($1 = its pid) at the chunk cap or after too many hollow retries,
   # recording why in $_STOP_FILE. The last chunk of the run never trips the cap.
   _extract_monitor() {
-    local gpid="$1" line done_n=0 hollow_n=0 giveup_n=0 pending_g=0 k n
+    local gpid="$1" line done_n=0 hollow_n=0 giveup_n=0 pending_g=0 k n probed=0
     while IFS= read -r line; do
       printf '%s\n' "$line" >&2
       case "$line" in
@@ -2610,6 +2630,14 @@ SHIM
       case "$line" in
         *'has not been trusted'*|*'workspace trust'*)
           [ -s "$_TRUST_FILE" ] || printf '%s\n' "$line" > "$_TRUST_FILE" ;;
+      esac
+      case "$line" in
+        '[graphify] chunk '*' failed: '*)
+          if [ "$probed" -eq 0 ] && [ "$GRAPHIFY_BACKEND" = "claude-cli" ]; then
+            probed=1
+            ( _probe_claude_auth
+              [ -z "$_AUTH_CAUSE" ] || printf 'refresh-graph-map: chunk failed: the Claude call reports: %s\n' "$_AUTH_CAUSE" >&2 ) < /dev/null &
+          fi ;;
       esac
       case "$line" in
         '[graphify] chunk of '*' still hollow after '*' giving up on this chunk'*)
@@ -2646,6 +2674,7 @@ SHIM
           fi ;;
       esac
     done
+    wait
   }
 
   # _run_bounded under the chunk monitor. graphify runs in the background so
@@ -2662,9 +2691,9 @@ SHIM
     mkfifo "$fifo" || return 1
     if [[ $_nc_fallback != 1 ]] || [[ -z "${!ANTHROPIC_*}${!anthropic_*}${!CLAUDE_CODE_USE_*}${!claude_code_use_*}${!LQ_API_*}" && $_nc_ok == 1 ]]; then
       if [ "$rem" = unbounded ]; then
-        "$@" > "$fifo" 2>&1 &
+        env ${_GRAPHIFY_ENV[@]+"${_GRAPHIFY_ENV[@]}"} "$@" > "$fifo" 2>&1 &
       else
-        "$_deadline_bin" -k 30 "$rem" "$@" > "$fifo" 2>&1 &
+        "$_deadline_bin" -k 30 "$rem" env ${_GRAPHIFY_ENV[@]+"${_GRAPHIFY_ENV[@]}"} "$@" > "$fifo" 2>&1 &
       fi
     else
       ( echo "$_NC_LAUNCH_REFUSED"; false ) > "$fifo" 2>&1 &
@@ -2741,12 +2770,6 @@ SHIM
   # chunks are counted against the one cap: the full run gets what is left, and a
   # stop (cap, hollow, deadline) in the pre-pass skips the full run and is
   # reported by the handlers below exactly as a full-run stop.
-  # ponytail: mtime only, so a git corpus whose checkout reset every mtime has
-  # no recent subset and keeps the sorted order (the pre-pass is skipped when
-  # every note is recent); upgrade is `git log --since` for tracked corpora.
-  # Uncapped runs (cap 0) skip it. A pre-pass that spends the whole cap stops
-  # the run at exit 4 even when the full run had nothing left; the next run
-  # then completes it.
   _RECENT_DAYS=7
   _SKIP_MAIN=0
   _prepass_recent() {
@@ -2795,32 +2818,6 @@ SHIM
     _run_extract "$GRAPHIFY_MAP" "$SCRATCH" --update --backend "$GRAPHIFY_BACKEND" ${_TOKEN_BUDGET_ARGS[@]+"${_TOKEN_BUDGET_ARGS[@]}"} --max-concurrency "$GRAPHIFY_MAX_CONCURRENCY" --api-timeout "$GRAPHIFY_API_TIMEOUT" || _rc=$?
   fi
   _AUTH_CAUSE=""
-  _probe_claude_auth() {
-    local verdict out left t
-    _AUTH_CAUSE=""
-    if [[ $_nc_fallback != 1 ]]; then
-      [ -n "$_deadline_bin" ] || return 0
-      left="$(_deadline_left)"
-      t=60
-      if [ "$left" != unbounded ]; then
-        [ "$left" -gt 31 ] || return 0
-        [ $((left - 30)) -ge 60 ] || t=$((left - 30))
-      fi
-      if [ -f "${_bank_preflight:-}" ]; then
-        verdict="$(CADENCE_USAGE_WORKER="graphmap-$NAME" "$_deadline_bin" -k 5 20 bash "$_bank_preflight" || true)"
-        [ "$verdict" != "SKIPPED-BANK" ] || return 0
-      fi
-      # launch-profile-ok: a one-word auth probe under the dedicated config dir that runs no tools
-      out="$(printf 'ok\n' | "$_deadline_bin" -k 5 "$t" claude -p --output-format json --permission-mode default 2>/dev/null || true)"
-      _AUTH_CAUSE="$(printf '%s' "$out" | python3 -I -c 'import json,sys
-try:
-    d=json.loads(sys.stdin.read())
-except Exception:
-    sys.exit(0)
-if isinstance(d,dict) and d.get("is_error"):
-    print(str(d.get("result",""))[:300].replace("\n"," "))' || true)"
-    fi
-  }
   _cred_sum() { { cksum < "$GRAPHIFY_CLAUDE_CONFIG_DIR/.credentials.json"; } 2>/dev/null || true; }
   if [ "$_SKIP_MAIN" -eq 0 ] && [ "$_rc" -ne 0 ] && [ "$GRAPHIFY_BACKEND" = "claude-cli" ] \
      && [ ! -s "$_FAILED_FILE" ] && [ ! -s "$_STOP_FILE" ] \
@@ -2888,6 +2885,7 @@ if isinstance(d,dict) and d.get("is_error"):
       else
         echo "refresh-graph-map: graphify --update failed (rc $_rc), graphify printed nothing" >&2
       fi
+      _keep_finished_chunks
     fi
     exit 2
   fi
@@ -2953,11 +2951,6 @@ fi   # DO_EXTRACT -- end of the copy + extraction region (--promote-only rejoins
   SCRATCH_ABS="$(cd "$SCRATCH" && pwd)"
   MANIFEST_ROOT="$SCRATCH_ABS"
   if [ "$PROMOTE_ONLY_SHAPE" = quarantine ]; then
-    # ponytail: a *.quarantine holds only graphify-out's contents, no corpus
-    # copy, so the freshness manifest is keyed from the LIVE corpus instead --
-    # it attests the corpus as it is now, not as the graph saw it (and does not
-    # apply the extraction's derived-page exclusions). check-graph-freshness.sh
-    # only needs the keys to exist, so it verifies; the mtimes are provenance.
     MANIFEST_ROOT="$(cd "$CORPUS_ROOT" && pwd)"
   fi
   # Acquire the exclusive per-out-dir lock (see its definition
@@ -2969,6 +2962,13 @@ fi   # DO_EXTRACT -- end of the copy + extraction region (--promote-only rejoins
   # graphify/cluster-only failure exit code above (a refuse-to-clobber is a
   # fence/tooling failure, not a usage error).
   _promote_lock_acquire || exit 2
+  if [ -e "$OUT_DIR/.graph.pre-ast.json" ]; then
+    _ast_out=""
+    if [ "$OUT_OF_CORPUS" -eq 1 ]; then _ast_out="GRAPHIFY_OUT='$OUT_DIR' "
+    elif [ "$GRAPHIFY_OUT_NAME" != graphify-out ]; then _ast_out="GRAPHIFY_OUT='$GRAPHIFY_OUT_NAME' "; fi
+    echo "refresh-graph-map: REFUSING to merge or promote: $OUT_DIR/.graph.pre-ast.json is left by a code-graph rebuild that did not finish, so graph.json may lack facts -- graph.json untouched. Recover: ${_ast_out}bash '$HERE/ast-update.sh' '$CORPUS_ROOT' (the next AST run restores it), then rerun" >&2
+    exit 2
+  fi
   # Test-only hook: hold the lock for N seconds before doing any
   # promote work, so a concurrency test can create a deterministic overlap
   # window. No-op unless set.
@@ -3135,11 +3135,6 @@ fi   # DO_EXTRACT -- end of the copy + extraction region (--promote-only rejoins
     # treating a NUL as just another byte is correct here, not a workaround.
     leak_line=""
     grep_rc=0
-    # ponytail: BSD/macOS grep matches on C strings, so a NUL truncates the
-    # line it sits on and a leak AFTER the NUL is missed (T20 on macOS). Scan a
-    # NUL-stripped copy (newlines untouched, so the line number still indexes
-    # $scan_target); a failed strip fails CLOSED like an unreadable scan. Cost is
-    # one extra artifact copy per scan, revisit if the artifacts grow past RAM.
     scan_nonul="$SCRATCH_OUT/.leak-scan-nonul"
     if tr -d '\0' < "$scan_target" > "$scan_nonul" 2>/dev/null; then
       leak_line="$(grep -a -m1 -inE "$leak_pattern" "$scan_nonul")" || grep_rc=$?
@@ -3249,15 +3244,11 @@ PYEOF
   # on.
   _graphify_version=""
   if [ -n "$PROMOTE_ONLY" ]; then
-    # ponytail: --promote-only never invokes graphify (no extraction, and the
-    # stub/real binary may not even be installed on the recovering box), so it
-    # cannot know which version produced the orphan. Left empty = "unknown",
-    # which the shrink guard treats as never gating on a version change.
     :
   elif [ -n "$_deadline_bin" ]; then
-    _graphify_version="$("$_deadline_bin" -k 2 5 "$GRAPHIFY_MAP" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -n1)" || _graphify_version=""
+    _graphify_version="$("$_deadline_bin" -k 2 5 env ${_GRAPHIFY_ENV[@]+"${_GRAPHIFY_ENV[@]}"} "$GRAPHIFY_MAP" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -n1)" || _graphify_version=""
   else
-    _graphify_version="$("$GRAPHIFY_MAP" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -n1)" || _graphify_version=""
+    _graphify_version="$(env ${_GRAPHIFY_ENV[@]+"${_GRAPHIFY_ENV[@]}"} "$GRAPHIFY_MAP" --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | tail -n1)" || _graphify_version=""
   fi
   printf '%s\n' "$_graphify_version" > "$PROMOTE_STAGE/.graphify_promoted_version"
   # Scope stamp: a hash of the effective ignore rules (the accepted
@@ -3547,7 +3538,6 @@ PYEOF
   mv "$PROMOTE_STAGE/graph.json" "$OUT_DIR/graph.json"
   # A merged graph keeps the live report and analysis: the staged ones describe only
   # the markdown extraction, and the next AST pass reclusters the merged graph.
-  # ponytail: the report/MOC keeps the last full-graph counts until that pass; revisit if the MOC must show the merged totals at once.
   if [ "$MERGED" -eq 1 ] && [ -f "$REPORT" ]; then :; else mv "$PROMOTE_STAGE/GRAPH_REPORT.md" "$REPORT"; fi
   if [ "$MERGED" -eq 1 ]; then
     rm -f "$PROMOTE_STAGE/.graphify_analysis.json"
@@ -3743,11 +3733,6 @@ elif [ -n "$MAPS_PARENT_ID" ]; then
   # window is JUST the gap between mkdir returning and cd running: a
   # genuinely-fresh mkdir can only ever be EMPTY, so verifying that
   # immediately after cd catches a swap onto any already-populated
-  # substitute. ponytail: a decoy target pre-staged as an empty directory
-  # elsewhere would still pass this check -- closing that needs an
-  # openat()-style atomic create+enter bash does not expose; upgrade path is
-  # a small native helper (mkdirat/O_DIRECTORY) if this residual is ever
-  # judged worth it.
   ( cd "$VAULT_DIR" && _verify_fs_id "maps-dir parent" "." "$MAPS_PARENT_ID" \
       && mkdir "$MAPS_LEAF" \
       && cd "$MAPS_LEAF" \

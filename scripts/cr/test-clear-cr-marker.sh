@@ -7,6 +7,7 @@
 # and puts a stub `gh` FIRST on PATH. The ledger + marker are written at the
 # fixed paths under the temp repo's own .git, exactly as the real ones resolve.
 set -uo pipefail
+_TK='HIMMEL-'
 
 # An --automerge-armed launching shell carries ARMAUTOMERGE=1 +
 # CR_MERGE_GATE_OK=1 by design; an ambient value in the operator's shell must
@@ -166,7 +167,7 @@ export MERGE_BLOCK_ALERT_CMD=true
 # stub_alert_sink <tmp> <rc> — a sender that appends "chat|text" to <tmp>/alert.log and exits <rc>.
 stub_alert_sink() {
     # shellcheck disable=SC2016  # the sink script's $1/$2 expand when it runs, not here
-    printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$1" "$2" >> %q\nexit %s\n' "$1/alert.log" "$2" > "$1/bin/alert-sink"
+    printf '#!/usr/bin/env bash\nprintf "%%s|%%s\\n" "$1" "$2" >> %q\nprintf "%%s\\n" "${3:-}" >> %q\nexit %s\n' "$1/alert.log" "$1/alert.kind" "$2" > "$1/bin/alert-sink"
     chmod +x "$1/bin/alert-sink"
     export MERGE_BLOCK_ALERT_CMD="$1/bin/alert-sink"
 }
@@ -2165,7 +2166,7 @@ rm -rf "$tmp"
 deferred_finding() { printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"codex-1","severity":"imp","file":"a.sh","line":1,"verdict":"deferred","deferred_to":"%s","reason":"%s"}' "$1" "$2" "$3"; }
 make_repo || exit 1
 write_marker "$tmp" "$sha"
-write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(deferred_finding "${sha:0:8}" HIMMEL-1293 "pre-existing, already public")"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(deferred_finding "${sha:0:8}" "${_TK}1293" "pre-existing, already public")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "tracked deferral (ticket + reason) is not blocking → exit 0"
 rm -rf "$tmp"
@@ -2182,7 +2183,7 @@ rm -rf "$tmp"
 
 make_repo || exit 1
 write_marker "$tmp" "$sha"
-write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(deferred_finding "${sha:0:8}" HIMMEL-1293 "")"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(deferred_finding "${sha:0:8}" "${_TK}1293" "")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 15 "deferral with a ticket but no reason still blocks → exit 15"
 rm -rf "$tmp"
@@ -2201,7 +2202,7 @@ rm -rf "$tmp"
 make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(finding "${sha:0:8}" imp agreed)" \
-  "$(printf '{"kind":"amend","target_head":"%s","finding_id":"codex-1","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"HIMMEL-1293","reason":"pre-existing, already public"},"reason":"deferred after review"}' "${sha:0:8}")"
+  "$(printf '{"kind":"amend","target_head":"%s","finding_id":"codex-1","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"%s","reason":"pre-existing, already public"},"reason":"deferred after review"}' "${sha:0:8}" "${_TK}1293")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "amend to a TRACKED deferral clears gate 4 → exit 0"
 rm -rf "$tmp"
@@ -2211,7 +2212,7 @@ rm -rf "$tmp"
 make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(finding "${sha:0:8}" imp agreed)" \
-  "$(printf '{"kind":"amend","target_head":"%s","finding_id":"codex-1","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"HIMMEL-1293"},"reason":"deferred after review"}' "${sha:0:8}")"
+  "$(printf '{"kind":"amend","target_head":"%s","finding_id":"codex-1","artifact":"diff","perspective":"off","set":{"verdict":"deferred","deferred_to":"%s"},"reason":"deferred after review"}' "${sha:0:8}" "${_TK}1293")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 15 "amend deferral without a finding-level reason still blocks → exit 15"
 rm -rf "$tmp"
@@ -3048,6 +3049,8 @@ write_marker "$tmp" "$_tip"
 write_ledger "$tmp" \
     "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1-imp","severity":"imp","file":"a.sh","line":1,"verdict":""}' "$_r1")" \
     "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1-sug","severity":"sug","file":"a.sh","line":2,"verdict":""}' "$_r1")" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1-crit","severity":"crit","verdict":""}' "$_r1")" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r1-escape","severity":"sug","fu_class":"escape","verdict":""}' "$_r1")" \
     "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"r2-fixed","severity":"sug","file":"a.sh","line":3,"verdict":"fixed"}' "${_tip:0:8}")" \
     "$(avail_ok "${_tip:0:8}")"
 # r2-fixed carries its variant-sweep record, so gate 4d passes and
@@ -3061,7 +3064,48 @@ if grepq "$LAST_CLEAR_OUT" -F 'r1-imp'; then pass; else
     fail "the refusal must name round-1 finding r1-imp: $LAST_CLEAR_OUT"; fi
 if grepq "$LAST_CLEAR_OUT" -F 'r1-sug'; then pass; else
     fail "the refusal must name round-1 finding r1-sug: $LAST_CLEAR_OUT"; fi
+if grepq "$LAST_CLEAR_OUT" -F "scripts/cr/review-round.sh defer --head $_tip --branch feat/x"; then pass; else
+    fail "11392 earlier-round suggestion refusal must give the tip defer command"; fi
+if [ "$(grep -cF 'scripts/cr/review-round.sh defer --head' <<< "$LAST_CLEAR_OUT")" -eq 1 ]; then pass; else
+    fail "11392 Important, Critical and escape rows must get no defer command"; fi
+if grepq "$LAST_CLEAR_OUT" -F 'ledger-append.sh amend --head' && ! grepq "$LAST_CLEAR_OUT" -F '<agreed-or-disproved>'; then pass; else
+    fail "11392 excluded rows must get guidance to record the actual verdict"; fi
 if marker_exists "$tmp"; then pass; else fail "earlier-round unadjudicated: marker must REMAIN"; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+_r1="$sha"
+(cd "$tmp" && echo x >> f.txt && git commit -qam "round 2" && git push -q origin feat/x) >/dev/null 2>&1 || exit 1
+_tip=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+write_marker "$tmp" "$_tip"
+write_ledger "$tmp" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"codex-1","severity":"sug"}' "$_r1")" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"codex-2","severity":"sug"}' "$_r1")" \
+    "$(avail_ok "${_tip:0:8}")"
+mkdir -p "$tmp/.git/cr-review-rounds/feat"
+printf '2\n' > "$tmp/.git/cr-review-rounds/feat/x.round"
+cp "$SCRIPT_DIR/../lib/"{go-gate,load-dotenv,project-mode}.sh "$tmp/scripts/lib/" || exit 1
+cp "$SCRIPT_DIR/"{known-findings.json,write-verdicts.sh} "$tmp/scripts/cr/" || exit 1
+cat > "$tmp/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+case "$1 $2" in
+    'pr list') case "$*" in *'number,headRefOid'*) printf '6158 %s\n' "$(git rev-parse HEAD)";; *) echo 6158;; esac ;;
+    'repo view') echo 'example/replay main' ;;
+    'api repos/example/replay/contents/scripts/ci/ci-trust-paths.txt?ref=main') echo '^scripts/' ;;
+    'api repos/example/replay/pulls/6158') printf '%s|1\n' "$(git rev-parse HEAD)" ;;
+    'api repos/example/replay/pulls/6158/files') printf 'f.txt\t\n' ;;
+    *) exit 1 ;;
+esac
+STUB
+chmod +x "$tmp/bin/gh"
+stub_check_ci "$tmp" 0
+_defer_rc=0
+_defer_out=$(cd "$tmp" && PATH="$tmp/bin:$PATH" GH="$tmp/bin/gh" TRACKER=local CR_DEFER_TO='' \
+    bash "$tmp/scripts/cr/review-round.sh" defer --branch feat/x --head "$_tip" 2>&1) || _defer_rc=$?
+if [ "$_defer_rc" -eq 0 ] && ! marker_exists "$tmp"; then pass; else
+    fail "11392 PR 6158 replay must defer at the tip and clear the marker (rc=$_defer_rc): $_defer_out"; fi
+write_marker "$tmp" "$_tip"
+run_clear "$tmp" 0 "11392 PR 6158 replay clears again without a manual amend"
 rm -rf "$tmp"
 
 # 8f. --dry-run must NEVER mutate the shared ledger via the branch-wide gate
@@ -3845,6 +3889,9 @@ if grepq "$alert_line" -F '12345|' && grepq "$alert_line" -F 'feat/x' && grepq "
         && grepq "$alert_line" -F 'coderabbit(reason=rate-limit)' && grepq "$alert_line" -F 'codex(reason=quota-5h)'; then pass; else
     fail "5p-alert alert must go to the operator and name branch, head and exhausted lanes: $alert_line"
 fi
+if [ "$(cat "$tmp/alert.kind" 2>/dev/null)" = claude-only-clear ]; then pass; else
+    fail "5p-alert alert must pass its kind claude-only-clear to the sender: $(cat "$tmp/alert.kind" 2>/dev/null)"
+fi
 # A second clear at the same head sends no second alert.
 write_marker "$tmp" "$sha"
 run_clear "$tmp" 0 "5p-alert second floor clear at the same head -> exit 0"
@@ -4255,10 +4302,31 @@ stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "10c certify-refused row at ANOTHER head does not hold this SHA -> exit 0"
 rm -rf "$tmp"
 
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(avail_reason "${sha:0:8}" codex unavailable record-failed)"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 14 "10e ok then record-failed for the same model at the same SHA -> exit 14"
+if marker_exists "$tmp"; then pass; else fail "10e: marker must REMAIN"; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok "${sha:0:8}")" "$(avail_reason "${sha:0:8}" glm unavailable record-failed)"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 0 "10f record-failed for ANOTHER model does not void this model's ok -> exit 0"
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_reason deadbeef codex unavailable record-failed)" "$(avail_ok "${sha:0:8}")"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 0 "10g record-failed at ANOTHER head does not void the ok -> exit 0"
+rm -rf "$tmp"
+
 # 10d. the certify-refused extraction fails CLOSED. A node
 # failure in that one step used to leave the flag empty, and `${…:-0}` read it
-# as "no refusal". Shim node: the extraction (and only it) dies; the rest of the
-# verdict reads are real, so the clean ledger below WOULD clear without the fix.
+# as "no refusal".
 make_repo || exit 1
 write_marker "$tmp" "$sha"
 write_ledger "$tmp" "$(avail_ok "${sha:0:8}")"
@@ -4318,7 +4386,8 @@ write_ledger "$tmp" "$(avail_ok "$sha")"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 14 "11b non-trivial unreviewed delta is still refused -> exit 14"
 if marker_exists "$tmp"; then pass; else fail "11b: marker must REMAIN"; fi
-if grep -qF "\"head\":\"$B\"" "$tmp/.git/cr-critic-scores.jsonl"; then fail "11b: a refused non-trivial head must get no ledger row"; else pass; fi
+_11b_rc=0; grep -qF "\"head\":\"$B\"" "$tmp/.git/cr-critic-scores.jsonl" || _11b_rc=$?
+if [ "$_11b_rc" -eq 1 ]; then pass; else fail "11b: a refused non-trivial head must get no ledger row (grep rc=$_11b_rc)"; fi
 rm -rf "$tmp"
 
 # 11c. a blocking finding at A still blocks B (the gates run at A, not around it).
@@ -4468,6 +4537,14 @@ run_clear "$tmp" 0 "12f judge-go at a tip past the fix commit clears a fixed Imp
 if marker_exists "$tmp"; then fail "12f: marker must be cleared"; else pass; fi
 rm -rf "$tmp"
 
+make_repo || exit 1
+review_b "$tmp" scripts/cr/test-x.sh "echo renamed"
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"judge-go","ts":"2026-11-29T00:00:00Z","branch":"feat/x","head":"%s","status":"ok","source":"judge:jTEST/GO"}' "$B")"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 0 "12g a judge-go row at the tip recorded first does not stop the trivial-descendant clear -> exit 0"
+if marker_exists "$tmp"; then fail "12g: marker must be cleared"; else pass; fi
+rm -rf "$tmp"
+
 # 13a-13j. --check-findings --tip <sha> [--assume-go] <branch> is the GO-time read of
 # gates 4 and 4b. It runs the merge's own ledger verdict at the head the merge would gate on, and writes
 # nothing (no marker, no ledger row, no audit line). --assume-go reads the head the merge gates on once
@@ -4490,7 +4567,7 @@ review_b "$tmp" f.txt "echo the fix"
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(finding "$sha" imp disproved)"
 run_clear "$tmp" 0 "13b a disproved Important passes under the assumed GO -> exit 0" --check-findings --tip "$B" --assume-go feat/x
 # control: a TRACKED deferral (ticket key and reason) passes, a bare one blocks.
-write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"codex-1","severity":"imp","file":"a.sh","line":1,"verdict":"deferred","deferred_to":"HIMMEL-1","reason":"out of scope"}' "$sha")"
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"codex-1","severity":"imp","file":"a.sh","line":1,"verdict":"deferred","deferred_to":"%s","reason":"out of scope"}' "$sha" "${_TK}1")"
 run_clear "$tmp" 0 "13b2 a tracked deferral passes under the assumed GO -> exit 0" --check-findings --tip "$B" --assume-go feat/x
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(finding "$sha" imp deferred)"
 run_clear "$tmp" 15 "13b3 a bare deferral still blocks under the assumed GO -> exit 15" --check-findings --tip "$B" --assume-go feat/x
@@ -4594,6 +4671,164 @@ run_clear "$tmp" 0 "13i4 a ruled finding at the earlier head passes the GO-time 
 run_clear "$tmp" 0 "13i5 and under the assumed GO -> exit 0" --check-findings --tip "$B" --assume-go feat/x
 if [ "$(cksum < "$tmp/.git/cr-critic-scores.jsonl")" = "$before" ]; then pass; else fail "13i4: the check must leave the ledger byte-identical"; fi
 rm -rf "$tmp"
+
+make_repo || exit 1
+write_ledger "$tmp" "$(avail_ok "$sha")"
+_real_node="$(command -v node)"
+printf '#!/usr/bin/env bash\nprintf "start\\n" >> "%s/node.count"\nexec "%s" "$@"\n' "$tmp" "$_real_node" > "$tmp/bin/node"
+chmod +x "$tmp/bin/node"
+: > "$tmp/node.count"
+run_clear "$tmp" 0 "13k --check-findings on a tip this repository does not hold exits 0" --check-findings --tip 0000000000000000000000000000000000000001 feat/x
+_k_starts=$(wc -l < "$tmp/node.count")
+if [ "$((_k_starts + 0))" -eq 3 ]; then pass; else fail "13k: --check-findings must start node 3 times (panel read, ledger reader, one field read), got $_k_starts"; fi
+rm -rf "$tmp"
+
+_ref_verdict_js() {
+    case "$1" in
+        responders) _js='()=>console.log(String(JSON.parse(s).responders))' ;;
+        non_claude_responders) _js='()=>console.log(String(JSON.parse(s).nonClaudeResponders))' ;;
+        other_family_responders) _js='()=>console.log(String(JSON.parse(s).otherFamilyResponders))' ;;
+        blocking) _js='()=>console.log(JSON.parse(s).blocking.join(" "))' ;;
+        malformed) _js='()=>console.log(String(JSON.parse(s).malformed))' ;;
+        deferred) _js='()=>console.log((JSON.parse(s).deferred||[]).join(" "))' ;;
+        fixed_under_go) _js='()=>console.log((JSON.parse(s).fixedUnderGo||[]).join(" "))' ;;
+        applied_amends) _js='()=>console.log((JSON.parse(s).applied||[]).join(" "))' ;;
+        unadjudicated_count) _js='()=>console.log(String((JSON.parse(s).unadjudicated||[]).length))' ;;
+        missing_sweep) _js='()=>{const m=JSON.parse(s).missingSweep;if(Array.isArray(m))console.log("ok "+m.join(" "));}' ;;
+        certify_refused) _js='()=>{const c=JSON.parse(s).certifyRefused;if(typeof c==="boolean")console.log(c?"1":"0");}' ;;
+        floor_fallback_eligible) _js='()=>console.log(String(JSON.parse(s).floorFallbackEligible?1:0))' ;;
+        exhausted_lanes) _js='()=>console.log((JSON.parse(s).exhaustedLanes||[]).join(" "))' ;;
+    esac
+}
+_ref_field() {
+    { _ref_val="$(printf '%s' "$2" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",'"$1"')' 2>/dev/null)"; } 2>/dev/null
+}
+_13l_names="responders non_claude_responders other_family_responders blocking malformed deferred fixed_under_go applied_amends unadjudicated_count missing_sweep certify_refused floor_fallback_eligible exhausted_lanes"
+_13l_docs=(
+    '{"responders":0,"nonClaudeResponders":false,"otherFamilyResponders":"a=b","malformed":"-n","deferred":["x\ny","z\n\n"],"fixedUnderGo":["a\u0000b"],"applied":[" lead","trail "],"unadjudicated":[1,2],"missingSweep":"str","certifyRefused":5,"floorFallbackEligible":false,"exhaustedLanes":["--flag","a=b"]}'
+    '{"responders":" 3 ","nonClaudeResponders":"\n","otherFamilyResponders":2,"blocking":["-x","a=b"],"malformed":0,"deferred":[],"fixedUnderGo":["f\n"],"applied":[],"unadjudicated":[],"missingSweep":["m1\n","m2"],"certifyRefused":true,"floorFallbackEligible":1,"exhaustedLanes":[]}'
+    '{"blocking":[],"missingSweep":[],"certifyRefused":false,"floorFallbackEligible":null,"malformed":"  ","responders":"\n\n"}'
+    '{"blocking":"str","deferred":"str","unadjudicated":"str"}'
+    '{}'
+    'null'
+    'not json'
+)
+make_repo || exit 1
+unset -f _cr_fields_verdict
+sed -n '/^_cr_fields_verdict() {$/,/^}$/p' "$CLEAR" > "$tmp/cr-fields.sh"
+# shellcheck disable=SC1091
+. "$tmp/cr-fields.sh"
+if ! declare -F _cr_fields_verdict >/dev/null; then
+    fail "13l: no _cr_fields_verdict function in clear-review-marker.sh (nothing to extract)"
+else
+    _13l_i=0
+    for _13l_doc in "${_13l_docs[@]}"; do
+        _13l_i=$((_13l_i + 1))
+        _cr_fields_verdict <<<"$_13l_doc"
+        _13l_bad=""
+        for _13l_n in $_13l_names; do
+            _ref_verdict_js "$_13l_n"
+            _ref_field "$_js" "$_13l_doc"
+            _13l_v="F_$_13l_n"; _13l_got="${!_13l_v}"
+            if [ "$_13l_got" != "$_ref_val" ]; then
+                _13l_bad="$_13l_bad $_13l_n(got '$_13l_got', want '$_ref_val')"
+            fi
+        done
+        if [ -z "$_13l_bad" ]; then pass; else fail "13l document $_13l_i: variables differ from the per-field snippets:$_13l_bad"; fi
+    done
+fi
+rm -rf "$tmp"
+
+mf_case() {
+    make_repo || exit 1
+    git -C "$tmp" commit -qm "scaffold" >/dev/null 2>&1
+    git -C "$tmp" branch -f main feat/x
+    mkdir -p "$tmp/src" && printf '# keep the lock order stable\necho a\n' > "$tmp/src/a.sh"
+    git -C "$tmp" add src/a.sh && git -C "$tmp" commit -qm "A: reviewed head" -- src/a.sh
+    sha=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+    git -C "$tmp" checkout -q main
+    mkdir -p "$tmp/src" && printf '# main keeps its own reason\necho m\n' > "$tmp/src/m.sh"
+    git -C "$tmp" add src/m.sh && git -C "$tmp" commit -qm "main: m" -- src/m.sh
+    git -C "$tmp" checkout -q feat/x
+    git -C "$tmp" merge -q --no-ff --no-edit main >/dev/null 2>&1 || fail "mf_case: merge-forward"
+    if [ -n "${1:-}" ]; then
+        printf '%b' "$1" > "$tmp/src/b.sh"
+        git -C "$tmp" add src/b.sh && git -C "$tmp" commit -qm "branch: b" -- src/b.sh
+    fi
+    git -C "$tmp" push -q origin feat/x >/dev/null 2>&1
+    B=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+    write_marker "$tmp" "$B" full "" "" "$_cm_ts"
+    mkdir -p "$tmp/.git/cr-review-rounds/feat"
+    printf '%s\n' "$sha" > "$tmp/.git/cr-review-rounds/feat/x.head"
+    stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+}
+CM_ANCHOR_SELF=1
+
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(avail_ok "$B")" "$(_cm_row feat/x "$sha" ok 1)"
+run_clear "$tmp" 0 "14a a comments row at A covers B when A..B only merges main's commented lines -> exit 0"
+rm -rf "$tmp"
+
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
+run_clear "$tmp" 0 "14b a clean merge-forward tip with no rows of its own is gated at the reviewed head -> exit 0"
+if grep -F "\"head\":\"$B\"" "$tmp/.git/cr-critic-scores.jsonl" | grep -qF "trivial-descendant of reviewed head $sha"; then pass; else fail "14b: the cleared tip must carry a row naming the reviewed head"; fi
+rm -rf "$tmp"
+
+mf_case '# a branch reason\necho b\n'
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(avail_ok "$B")" "$(_cm_row feat/x "$sha" ok 1)"
+run_clear "$tmp" 14 "14c a branch-authored comment beside a merge-forward still needs its review -> exit 14"
+cm_reason missing-comment-review "branch comment after a merge-forward"
+rm -rf "$tmp"
+
+mf_case 'echo b\n'
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)"
+run_clear "$tmp" 14 "14d a branch-authored change beside a merge-forward is not carried -> exit 14"
+_14d_rc=0; grep -qF "\"head\":\"$B\"" "$tmp/.git/cr-critic-scores.jsonl" || _14d_rc=$?
+if [ "$_14d_rc" -eq 1 ]; then pass; else fail "14d: a refused tip must get no ledger row (grep rc=$_14d_rc)"; fi
+rm -rf "$tmp"
+
+mfc_case() {
+    make_repo || exit 1
+    git -C "$tmp" commit -qm "scaffold" >/dev/null 2>&1
+    printf 'l1\nl2\nl3\nl4\nl5\n' > "$tmp/c.txt"
+    git -C "$tmp" add c.txt && git -C "$tmp" commit -qm "scaffold c" -- c.txt
+    git -C "$tmp" branch -f main feat/x
+    sed 's/^l2$/L2/' "$tmp/c.txt" > "$tmp/c.new" && mv "$tmp/c.new" "$tmp/c.txt"
+    git -C "$tmp" commit -qam "A: reviewed head"
+    sha=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+    git -C "$tmp" checkout -q main
+    case "$1" in
+        next) sed 's/^l4$/L4/' "$tmp/c.txt" > "$tmp/c.new" && mv "$tmp/c.new" "$tmp/c.txt" && git -C "$tmp" commit -qam "main: next to the PR hunk" ;;
+        own) sed 's/^l2$/L2/' "$tmp/c.txt" > "$tmp/c.new" && mv "$tmp/c.new" "$tmp/c.txt" && git -C "$tmp" commit -qam "main: the PR's own change" ;;
+        rename) git -C "$tmp" mv c.txt d.txt && git -C "$tmp" commit -qm "main: rename" ;;
+        pick) printf 'fix\n' > "$tmp/fix.txt" && git -C "$tmp" add fix.txt && git -C "$tmp" commit -qm "main: fix" ;;
+        keep) git -C "$tmp" rm -q c.txt && git -C "$tmp" commit -qm "main: delete c" ;;
+    esac
+    mfc_main=$(git -C "$tmp" rev-parse main)
+    git -C "$tmp" checkout -q feat/x
+    [ "$1" != pick ] || git -C "$tmp" cherry-pick "$mfc_main" >/dev/null 2>&1 || fail "mfc_case: cherry-pick"
+    if [ "$1" = keep ]; then
+        git -C "$tmp" merge -q --no-ff --no-edit main >/dev/null 2>&1
+        { git -C "$tmp" add c.txt && git -C "$tmp" commit -q --no-edit >/dev/null 2>&1; } || fail "mfc_case: keep ours"
+    else
+        git -C "$tmp" merge -q --no-ff --no-edit main >/dev/null 2>&1 || fail "mfc_case $1: merge"
+    fi
+    git -C "$tmp" push -q origin feat/x >/dev/null 2>&1
+    B=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+    write_marker "$tmp" "$B" full "" "" "$_cm_ts"
+    mkdir -p "$tmp/.git/cr-review-rounds/feat"
+    printf '%s\n' "$sha" > "$tmp/.git/cr-review-rounds/feat/x.head"
+    stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+    write_ledger "$tmp" "$(avail_ok "$sha")"
+}
+for mfc_kind in next own rename pick keep; do
+    mfc_case "$mfc_kind"
+    run_clear "$tmp" 0 "10578 merge-carried-cases ($mfc_kind): the marker carries the merge of main at the reviewed head -> exit 0"
+    case "$LAST_CLEAR_OUT" in *"only merges"*"cleanly into the reviewed head"*) pass ;; *) fail "10578 merge-carried-cases ($mfc_kind): the carry names the clean merge (got: $LAST_CLEAR_OUT)" ;; esac
+    rm -rf "$tmp"
+done
+CM_ANCHOR_SELF=
 
 echo
 echo "clear-cr-marker: $PASS passed, $FAIL failed"

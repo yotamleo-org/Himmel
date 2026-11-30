@@ -33,9 +33,6 @@ srv=""
 cleanup() { [ -z "$srv" ] || kill "$srv" 2>/dev/null || true; rm -rf "$TMP"; }
 trap cleanup EXIT
 
-# ponytail: a loopback mock returns one canned issue, so this proves the CLI's
-# startup, arg parsing and `get` rendering only, not Jira API drift; upgrade =
-# a live-Jira smoke once CI holds a sandbox credential (no ticket yet).
 node -e '
 const http = require("http"), fs = require("fs");
 const s = http.createServer((q, r) => {
@@ -54,7 +51,7 @@ until [ -s "$TMP/port" ]; do
   sleep 0.1
 done
 
-out="$(JIRA_BASE_URL="http://127.0.0.1:$(cat "$TMP/port")" JIRA_EMAIL=smoke@example.invalid \
+out="$(JIRA_BASE_URL="http://127.0.0.1:$(cat "$TMP/port")" JIRA_ALLOW_HOST="127.0.0.1:$(cat "$TMP/port")" JIRA_EMAIL=smoke@example.invalid \
   JIRA_API_TOKEN=smoke-not-a-secret JIRA_PROJECT_KEY=SMOKE node "$DIST" get SMOKE-1 --short)" \
   || fail "mocked get exited non-zero"
 grep -q 'SMOKE-1.*smoke summary' <<< "$out" || fail "mocked get output unexpected: $out"

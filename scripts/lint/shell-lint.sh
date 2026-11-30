@@ -37,7 +37,8 @@
 #                 POSIX ERE has no such classes (they match a literal letter).
 #   [mktemp]      `mktemp` / `mktemp -d` with no template arg (BSD/macOS needs one).
 #   [bash32]      bash 4+ constructs (declare -A, mapfile/readarray, ${var,,}/
-#                 ${var^^}, |&, &>>) — not 3.2-safe, the macOS default.
+#                 ${var^^}, |&, &>>; a $(case ... in arm) without its leading
+#                 paren) — not 3.2-safe, the macOS default.
 #   [gnu-flag]    GNU-only flags (sed -i no-suffix, date -d, readlink -f, grep -P,
 #                 stat -c) without a same-line BSD fallback; exempt via
 #                 `# gnu-ok: <reason>`.
@@ -70,7 +71,6 @@
 # its count at the base ref (HEAD, or the left side of the range), or a new row,
 # fails unless the row carries a 4th column holding a reason. A row that follows a
 # renamed file inherits the old row's count. [prim-*] growth only warns.
-# ponytail: a count cannot tell WHICH line of an over-budget tag is new; upgrade to per-line fingerprints if that bites.
 #
 # Exit: 0 = clean, 1 = findings, 2 = usage error.
 # bash 3.2-safe; shellcheck-clean; cross-platform (macOS / Linux).
@@ -146,13 +146,10 @@ _has_prim_ok() {
     return 1
 }
 
-# _prim_report FILE TAG PATTERN HINT — report each non-comment line of FILE
-# with a non-probe ERE PATTERN hit and no reasoned prim-ok marker, as [TAG]. Appends to the
-# caller's file_report/file_issues.
-_prim_report() {
-    local _pf="$1" _ptag="$2" _ppat="$3" _phint="$4" _ph _pln _prest _pout="" _pall _pstrip
+# Print original matching lines after excluding tool lookups and literal messages.
+_nonprobe_hits() {
+    local _pf="$1" _ppat="$2" _pln _prest _pall _pstrip
     _pall="$(_grep_hits "$_pf" "$_ppat")"
-    _ph=""
     # Only the probe text is dropped: a call sharing the line with its probe
     # (`command -v flock && flock -x 9`) still matches the pattern.
     while IFS=: read -r _pln _prest; do
@@ -160,10 +157,18 @@ _prim_report() {
         _pstrip="$(printf '%s\n' "$_prest" | sed -E -e "s/$PRIM_MESSAGE/\1\2 /g" \
             -e ':probe' -e "s/$PRIM_PROBE/\1\4/g" -e 't probe')"
         printf '%s\n' "$_pstrip" | grep -qE "$_ppat" || continue
-        _ph="${_ph}${_pln}:${_prest}"$'\n'
+        printf '%s:%s\n' "$_pln" "$_prest"
     done <<EOF
 $_pall
 EOF
+}
+
+# _prim_report FILE TAG PATTERN HINT — report each non-comment line of FILE
+# with a non-probe ERE PATTERN hit and no reasoned prim-ok marker, as [TAG]. Appends to the
+# caller's file_report/file_issues.
+_prim_report() {
+    local _pf="$1" _ptag="$2" _ppat="$3" _phint="$4" _ph _pln _prest _pout=""
+    _ph="$(_nonprobe_hits "$_pf" "$_ppat")"
     [ -n "$_ph" ] || return 0
     while IFS=: read -r _pln _prest; do
         [ -n "$_pln" ] || continue
@@ -181,7 +186,6 @@ EOF
 # Print "lineno:line" for every arithmetic use ($(( )), (( )), let) of a variable
 # that was assigned from a leading-zero date field (see [octal-arith] above) and
 # is not 10#-normalized there. A same-line `octal-ok` marker exempts the line.
-# ponytail: same-file single-pass scan, nesting-blind, cross-file values unseen; upgrade path the portable primitives lib
 _octal_arith_hits() {
     awk '
     function isname(c) { return c ~ /[A-Za-z0-9_]/ }
@@ -241,7 +245,6 @@ _octal_arith_hits() {
 # Print "lineno:line" for the fixed sleep of every soft-kill / sleep / hard-kill
 # sequence (see [kill-after] above). Comment lines between the three are skipped;
 # any other line breaks the sequence, so a poll loop around the sleep is clean.
-# ponytail: consecutive-line state machine; a sleep behind a function call or variable is unseen
 _kill_after_hits() {
     awk '
     function hard(l) { return l ~ /(^|[;&|[:space:]])kill[[:space:]]+-(9|KILL|s[[:space:]]+KILL)([^A-Za-z0-9]|$)/ }
@@ -279,7 +282,7 @@ MKTEMP_NOARG='(^|[^[:alnum:]_-])mktemp([[:space:]]+-[A-Za-z]+)*[[:space:]]*($|\)
 # bash 4+ constructs. |& and &>> are matched only in operator position
 # (whitespace-bounded) so the same tokens inside a regex char-class or quoted
 # string ([;|&()], "&>>") are not false positives.
-BASH32='(^|[^[:alnum:]_])(declare[[:space:]]+-[A-Za-z]*A[A-Za-z]*|mapfile|readarray)([^[:alnum:]_]|$)|\$\{[A-Za-z_][A-Za-z0-9_]*,,|\$\{[A-Za-z_][A-Za-z0-9_]*\^\^|[[:space:]]\|&[[:space:]]|[[:space:]]&>>'
+BASH32='(^|[^[:alnum:]_])(declare[[:space:]]+-[A-Za-z]*A[A-Za-z]*|mapfile|readarray)([^[:alnum:]_]|$)|\$\{[A-Za-z_][A-Za-z0-9_]*,,|\$\{[A-Za-z_][A-Za-z0-9_]*\^\^|[[:space:]]\|&[[:space:]]|[[:space:]]&>>|\$\(case[[:space:]].*[[:space:]]in[[:space:]]+[^[:space:](]'
 
 # GNU-only flags. Portable code pairs them with a BSD alt on the same line
 # (stat -f for stat -c, date -[vrj] for date -d); check 5 excludes those, then
@@ -296,7 +299,7 @@ PRIM_LOCK='(^|[^[:alnum:]_-])mkdir[[:space:]]+["'"'"']?[^-"'"'"'|;&[:space:]][^|
 PRIM_ATOMIC='(^|[^[:alnum:]_-])(mv[[:space:]]+(-[A-Za-z]+[[:space:]]+)*["'"'"']?\$[{]?[A-Za-z_]*([Tt][Mm][Pp]|[Tt][Ee][Mm][Pp])|sed[[:space:]]+-i)'
 PRIM_CANON='(^|[^[:alnum:]_-])(readlink[[:space:]]+-f|realpath)([[:space:]]|$)'
 # A probe for the tool (`command -v flock`) is not a use of it.
-PRIM_PROBE='(^|[^[:alnum:]_./-])(command[[:space:]]+-v|type|which)[[:space:]]+(flock|realpath)($|[[:space:];&|()<>])'
+PRIM_PROBE='(^|[^[:alnum:]_./-])(command[[:space:]]+-v|type|which)[[:space:]]+(flock|realpath|mktemp)($|[[:space:];&|()<>])'
 # Literal echo/printf arguments are messages, not calls; keep expansions visible.
 PRIM_MESSAGE="(^|[;&|({[:space:]])(echo|printf)([[:space:]]+(-v[[:space:]]+[[:alpha:]_][[:alnum:]_]*|--|-[[:alpha:]]+))*([[:space:]]+(\"[^\"\$\`]*\"|'[^']*'))+"
 
@@ -364,7 +367,6 @@ if [ "$STAGED" -eq 1 ] || [ -n "$CHANGED" ]; then
     _rc=""
     while IFS= read -r -d '' _f || { _rc="$_f"; false; }; do
         [ -n "$_f" ] || continue
-        # ponytail: the file list is newline-separated, so a newline in a name is refused, not linted; carry NUL-separated lists through if one is ever real
         case "$_f" in *$'\n'*) printf 'shell-lint: a path containing a newline cannot be linted; rename it\n' >&2; exit 2 ;; esac
         _abs="$_root/$_f"
         [ -f "$_abs" ] || continue
@@ -543,14 +545,14 @@ EOF
         "POSIX ERE has no \s/\d/\w (matches a literal letter); use [[:space:]]/[[:digit:]]/[[:alnum:]]"
 
     # [mktemp] — GNU mktemp works with no template arg; BSD/macOS requires one.
-    _mt="$(_grep_hits "$f" "$MKTEMP_NOARG")"
+    _mt="$(_nonprobe_hits "$f" "$MKTEMP_NOARG")"
     _report_hits mktemp "$_mt" \
         "BSD/macOS mktemp needs a template arg (e.g. mktemp -d -t prefix.XXXXXX)"
 
     # [bash32] — bash 4+ constructs; macOS ships bash 3.2.
     _b32="$(_grep_hits "$f" "$BASH32")"
     _report_hits bash32 "$_b32" \
-        "bash 4+ construct, not 3.2-safe (macOS default) — see repo house style"
+        "not bash 3.2-safe (macOS default): bash 4+ construct, or a case arm in a command substitution without its leading ( — see repo house style"
 
     # [echo-e] — echo -e/-n behaviour varies by shell/build; printf is portable.
     _echo="$(_grep_hits "$f" "$ECHO_FLAG")"
@@ -613,7 +615,7 @@ EOF
 
     if [ "$file_issues" -gt 0 ] && [ -n "$BASELINE" ]; then
         _key="${f#"$_root"/}"
-        _key="${_key#./}"   # ponytail: only a leading ./ is normalised, a subdirectory-relative path misses its row; resolve against the toplevel if that bites
+        _key="${_key#./}"
         # write mode records the baselinable counts and keeps only the findings no baseline can accept
         [ "$WRITE_BASELINE" -eq 1 ] && WB_OUT="$WB_OUT$(printf '%s' "$file_report" | _baseline_counts "$_key")"$'\n'
         file_report="$(printf '%s' "$file_report" | _baseline_filter "$_key")"

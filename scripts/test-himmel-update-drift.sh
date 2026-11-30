@@ -47,6 +47,8 @@ if ! { cp "$SCRIPT" "$CLONE/scripts/himmel-update.sh" \
     && cp "$src_scripts/lib/load-dotenv.sh"       "$CLONE/scripts/lib/load-dotenv.sh" \
     && cp "$src_scripts/lib/resolve-bun.sh"        "$CLONE/scripts/lib/resolve-bun.sh" \
     && cp "$src_scripts/lib/claude-version.sh"        "$CLONE/scripts/lib/claude-version.sh" \
+    && cp "$src_scripts/lib/update-channel.sh"        "$CLONE/scripts/lib/update-channel.sh" \
+    && cp "$src_scripts/lib/plugin-cache-drift.sh"        "$CLONE/scripts/lib/plugin-cache-drift.sh" \
     && git init --quiet "$CLONE"; }; then
     echo "FAIL: mock clone setup" >&2
     exit 1
@@ -156,7 +158,7 @@ if [ -f "$FIX/codex-unchecked" ]; then echo "WARN plugin-presence-unchecked: can
 if [ -f "$FIX/codex-degraded" ]; then echo "WARN hook-failure: ignoring hooks"; exit 1; fi
 if [ -f "$FIX/codex-registered" ]; then exit 0; fi
 if [ -f "$FIX/codex-broken" ]; then echo "boom"; exit 3; fi
-echo "WARN plugin-unregistered: telegram-himmel@himmel missing"; exit 1
+echo "WARN plugin-unregistered: handover@himmel missing"; exit 1
 STUB
 cat > "$CLONE/scripts/codex/install-himmel-codex.sh" <<'STUB'
 #!/usr/bin/env bash

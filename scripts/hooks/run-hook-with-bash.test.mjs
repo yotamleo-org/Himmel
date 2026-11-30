@@ -7,10 +7,12 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../lib/test-tmpdir.mjs';
+import { classifyCommand } from './wire-hook-bash.mjs';
 
 const require = createRequire(import.meta.url);
 const {
   DEFAULT_CHAIN_BUDGET_MS,
+  DEFAULT_ENTRY_TIMEOUT_MS,
   MIN_MEMBER_TIMEOUT_MS,
   MUST_RUN_CHAIN_MEMBERS,
   memberTimeoutMs,
@@ -109,6 +111,28 @@ test('launcher executes a hook through the resolved Bash and forwards extra args
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /^HOOK_FIRED:\d+\./);
     assert.match(result.stdout, /ARGS:alpha\|two words/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the hook child collates by bytes: LC_COLLATE=C, and LC_ALL replaced only when set', () => {
+  const dir = makeTmpDir('hook-bash-collation-');
+  const hook = join(dir, 'hook.sh');
+  try {
+    writeFileSync(hook, '#!/usr/bin/env bash\ncat >/dev/null\nprintf \'COLLATE=%s ALL=%s\\n\' "${LC_COLLATE-unset}" "${LC_ALL-unset}" >&2\n');
+    chmodSync(hook, 0o755);
+    const run = (args, extraEnv, unsetAll) => {
+      const env = { ...process.env, ...extraEnv };
+      if (unsetAll) delete env.LC_ALL;
+      return spawnSync(process.execPath, [LAUNCHER, ...args], { encoding: 'utf8', input: '{}', env });
+    };
+    const withAll = run([hook], { LC_ALL: 'en_US.UTF-8', LC_COLLATE: 'en_US.UTF-8' }, false);
+    assert.match(withAll.stderr, /COLLATE=C ALL=C\n/);
+    const withoutAll = run([hook], { LC_COLLATE: 'en_US.UTF-8' }, true);
+    assert.match(withoutAll.stderr, /COLLATE=C ALL=unset\n/);
+    const chained = run(['--chain', hook], { LC_ALL: 'en_US.UTF-8' }, false);
+    assert.match(chained.stderr, /COLLATE=C ALL=C\n/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -271,6 +295,7 @@ const MEMBERS = {
   'guard-memory-capture.sh': `sleep 3`,
   // The bare-qmd-query fence is must-run too.
   'block-bare-qmd-query.sh': `sleep 3`,
+  'block-agy-salus-egress.sh': `sleep 3`,
   // A must-run member that CRASHES (not a timeout) — named like
   // a real must-run guard so MUST_RUN_CHAIN_MEMBERS fires, exits 1 the way a
   // `set -u` abort or a failed `.` source would.
@@ -667,6 +692,7 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
   assert.deepEqual(
     [...MUST_RUN_CHAIN_MEMBERS].sort(),
     [
+      'block-agy-salus-egress.sh',
       'block-bank-lift-writes.sh',
       'block-bare-qmd-query.sh',
       'block-chokepoint-env-prefix.sh',
@@ -680,11 +706,14 @@ test('MUST_RUN_CHAIN_MEMBERS covers exactly the deny-capable security guards', (
       'block-rogue-claude-schedule.sh',
       'block-subagent-release-operator.sh',
       'block-tail-pipe-on-gates.sh',
+      'block-unexpanded-file-path.sh',
       'block-write-into-main-checkout.sh',
       'check-cr-marker-on-pr-create.sh',
+      'guard-decision-number.sh',
       'guard-judge-write-scope.sh',
       'guard-memory-capture.sh',
       'guard-pr-check-literal.sh',
+      'guard-readiness-tools.sh',
       'guard-relay-writes.sh',
     ].sort(),
   );
@@ -752,6 +781,19 @@ test('a must-run member over its budget DENIES the chain instead of being skippe
     assert.equal(rows[0].member, 'block-read-secrets.sh');
     assert.equal(rows[0].budget, 500);
     assert.equal(typeof rows[0].elapsed, 'number');
+  });
+});
+
+test('an overrunning salus egress floor denies even when a sibling emitted allow JSON', () => {
+  withChain((dir) => {
+    const result = spawnSync(
+      process.execPath,
+      [LAUNCHER, '--chain', join(dir, 'allow.sh'), join(dir, 'block-agy-salus-egress.sh')],
+      { encoding: 'utf8', input: PAYLOAD, env: { ...process.env, RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500' } },
+    );
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /DENY block-agy-salus-egress\.sh .*must-run guard did not evaluate this call/);
+    assert.equal(ran(dir, 'allow.sh'), true);
   });
 });
 
@@ -1221,6 +1263,44 @@ test('a starved block-bare-qmd-query.sh DENIES the chain instead of being skippe
     assert.match(result.stderr, /DENY block-bare-qmd-query\.sh \(budget=500ms/);
     assert.equal(ran(dir, 'allow.sh'), false, 'a starved bare-qmd-query guard must deny, not skip past it');
   });
+});
+
+const UNEXPANDED_GUARD = join(HERE, 'block-unexpanded-file-path.sh');
+function unexpandedHangingJqRun(extraEnv = {}) {
+  let out;
+  withChain((dir) => {
+    writeFileSync(join(dir, 'jq'), '#!/bin/sh\nexec sleep 3\n');
+    chmodSync(join(dir, 'jq'), 0o755);
+    const env = {
+      ...process.env,
+      PATH: `${dir}:${process.env.PATH}`,
+      RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500',
+      RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl'),
+      ...extraEnv,
+    };
+    if (!('UNEXPANDED_FILE_PATH_OK' in extraEnv)) delete env.UNEXPANDED_FILE_PATH_OK;
+    const result = spawnSync(process.execPath, [LAUNCHER, '--chain', UNEXPANDED_GUARD, join(dir, 'allow.sh')], {
+      encoding: 'utf8',
+      input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: '/tmp/x', content: 'x' } }),
+      env,
+    });
+    out = { result, laterRan: ran(dir, 'allow.sh') };
+  });
+  return out;
+}
+
+test('a block-unexpanded-file-path.sh whose jq hangs DENIES the chain instead of being skipped', () => {
+  const run = unexpandedHangingJqRun();
+  assert.equal(run.result.status, 2, run.result.stderr);
+  assert.match(run.result.stderr, /DENY block-unexpanded-file-path\.sh \(budget=500ms/);
+  assert.equal(run.laterRan, false, 'a hung long-path guard must deny, not skip past it');
+});
+
+test('UNEXPANDED_FILE_PATH_OK=1 in the launcher env reaches the long-path guard as a chain member', () => {
+  const run = unexpandedHangingJqRun({ UNEXPANDED_FILE_PATH_OK: '1' });
+  assert.equal(run.result.status, 0, run.result.stderr);
+  assert.doesNotMatch(run.result.stderr, /block-unexpanded-file-path/);
+  assert.equal(run.laterRan, true, 'the switched-off guard lets the chain reach the next member');
 });
 
 // A must-run member that crashes (exits with anything other
@@ -1965,6 +2045,45 @@ test('watchdog drift: D3 — every *_DENY prefix is classified in DENY_PREFIX_CL
   }
 });
 
+function runnerLibRefs(loaderSources, translatorSource) {
+  const refs = new Set();
+  for (const text of loaderSources) {
+    for (const m of text.matchAll(/require\(\s*'\.\/(lib\/[^']+)'\s*\)/g)) refs.add(m[1]);
+  }
+  for (const m of translatorSource.matchAll(/path\.join\(\s*__dirname,\s*'([^']+)'\s*\)/g)) refs.add(`lib/${m[1]}`);
+  return [...refs].sort();
+}
+
+test('runner libs: D1 — RUNNER_LIBS is exactly the lib files the runner, wrapper and translator name', () => {
+  const read = (rel) => readFileSync(join(HERE, rel), 'utf8');
+  const loaders = [read('run-hook-with-bash.js'), read('guardrail-skip-in-himmel.js')];
+  const translator = read('lib/harness-tool-translate.js');
+  assert.ok(Array.isArray(hookIntegrity.RUNNER_LIBS), 'RUNNER_LIBS exported');
+  assert.deepEqual(runnerLibRefs(loaders, translator), [...hookIntegrity.RUNNER_LIBS].sort());
+  const extra = runnerLibRefs([...loaders, "require('./lib/extra.js')"], translator);
+  assert.ok(extra.includes('lib/extra.js') && !hookIntegrity.RUNNER_LIBS.includes('lib/extra.js'),
+    'the scan reports a require RUNNER_LIBS does not list');
+});
+
+test('runner libs: D2 — pathLocality reads local, foreign and an escaping symlink', () => {
+  const fs = require('node:fs');
+  const project = makeTmpDir('path-locality-project-');
+  const outside = makeTmpDir('path-locality-outside-');
+  try {
+    fs.mkdirSync(join(project, 'scripts', 'hooks'), { recursive: true });
+    writeFileSync(join(project, 'scripts', 'hooks', 'a.js'), '');
+    writeFileSync(join(outside, 'a.js'), '');
+    fs.symlinkSync(outside, join(project, 'scripts', 'hooks', 'lib'));
+    assert.equal(typeof hookIntegrity.pathLocality, 'function', 'pathLocality exported');
+    assert.equal(hookIntegrity.pathLocality(join(project, 'scripts', 'hooks', 'a.js'), project), 'local');
+    assert.equal(hookIntegrity.pathLocality(join(outside, 'a.js'), project), 'foreign');
+    assert.equal(hookIntegrity.pathLocality(join(project, 'scripts', 'hooks', 'lib', 'a.js'), project), 'escapes');
+  } finally {
+    rmSync(project, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});
+
 test('watchdog drift: E(1) — a drifted look-alike filename keeps the deny', () => {
   const fx = watchdogFixture();
   try {
@@ -2026,6 +2145,462 @@ test('watchdog drift: G — a chained drifted watchdog still denies the chain', 
     assert.equal(res.status, 2, `exit ${res.status}; stderr: ${res.stderr}`);
     assert.match(res.stderr, /DENY/);
     assert.equal(existsSync(join(fx.canaries, 'ran-auto-arm-on-cap')), false);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+const CG_REL = 'scripts/hooks/guard-worker-context-handoff.sh';
+const CG_LIB = 'scripts/lib/qmd-bin.sh';
+const D5_LEAD = 'this session can still report while it is refused';
+
+function reportFixture({ projectName = 'proj' } = {}) {
+  const fs = require('node:fs');
+  const root = makeTmpDir('hook-report-');
+  const dir = join(root, projectName);
+  const pins = join(root, 'pins');
+  const canaries = join(root, 'canaries');
+  for (const d of [pins, canaries, ...['scripts/hooks', 'scripts/lib', 'scripts/handover/chief-kit', 'bucket'].map((rel) => join(dir, rel))]) {
+    fs.mkdirSync(d, { recursive: true });
+  }
+  const write = (rel, text) => writeFileSync(join(dir, ...rel.split('/')), text);
+  write(CG_REL, `. "$(dirname "$0")/../lib/qmd-bin.sh"\n: > "${canaries}/ran-context-guard"\nexit 0\n`);
+  write(CG_LIB, ':\n');
+  write('scripts/hooks/guard.sh', `. "$(dirname "$0")/../lib/other-lib.sh"\n: > "${canaries}/ran-guard"\nexit 0\n`);
+  write('scripts/lib/other-lib.sh', ':\n');
+  write('scripts/handover/chief-kit/append-results.sh', ':\n');
+  const pinMap = {};
+  for (const rel of [CG_REL, CG_LIB, 'scripts/hooks/guard.sh', 'scripts/lib/other-lib.sh']) {
+    pinMap[rel] = gitBlobSha1(readFileSync(join(dir, ...rel.split('/'))));
+  }
+  const doc = join(dir, 'bucket', 'T-N1-x.md');
+  const doc2 = join(dir, 'bucket', 'T-N2-y.md');
+  writeFileSync(doc, '# T-N1\n\n## Results (newest at the bottom)\n');
+  writeFileSync(doc2, '# T-N2\n\n## Results\n');
+  const transcript = join(root, 'transcript.jsonl');
+  const firstTurn = (text) => `${JSON.stringify({ type: 'user', message: { content: text } })}\n`;
+  writeFileSync(transcript, firstTurn(`load ${doc} and continue`));
+  return {
+    root,
+    dir,
+    pins,
+    canaries,
+    doc,
+    doc2,
+    transcript,
+    firstTurn,
+    path: (rel) => join(dir, ...rel.split('/')),
+    pin(sid = 's1') {
+      writeFileSync(join(pins, `${sid}.json`), JSON.stringify({ session_id: sid, pins: pinMap }));
+      writeFileSync(join(pins, `${sid}.recorder`), 'done');
+    },
+    drift(rel = CG_LIB) {
+      write(rel, 'echo drifted\n');
+    },
+    run(payload, { member = CG_REL, env = {} } = {}) {
+      const full = { session_id: 's1', transcript_path: transcript, hook_event_name: 'PreToolUse', ...payload };
+      const childEnv = {
+        ...process.env,
+        CLAUDE_PROJECT_DIR: dir,
+        HIMMEL_HOOK_INTEGRITY_DIR: pins,
+        HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '',
+        HIMMEL_CONSOLE_LEG: '1',
+        HIMMEL_CONSOLE_NAME: 'T-chief',
+        ...env,
+      };
+      for (const [key, value] of Object.entries(childEnv)) if (value === undefined) delete childEnv[key];
+      return spawnSync(process.execPath, [LAUNCHER, join(dir, ...member.split('/'))], {
+        input: JSON.stringify(full),
+        env: childEnv,
+        encoding: 'utf8',
+      });
+    },
+    cleanup() {
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
+}
+
+function withDriftedGuard(fn, options) {
+  const fx = reportFixture(options);
+  try {
+    fx.pin();
+    fx.drift();
+    fn(fx);
+  } finally {
+    fx.cleanup();
+  }
+}
+
+const sendTo = (to) => ({ tool_name: 'SendMessage', tool_input: { to, summary: 's', message: 'm' } });
+const toolSearch = (query) => ({ tool_name: 'ToolSearch', tool_input: { query } });
+const listAgents = { tool_name: 'ListAgents', tool_input: {} };
+const bashCall = (command) => ({ tool_name: 'Bash', tool_input: { command } });
+const appendScript = (fx) => `${fx.dir}/scripts/handover/chief-kit/append-results.sh`;
+const appendCmd = (fx, { script = appendScript(fx), doc = `'${fx.doc}'`, text = "'BLOCKED — pin drift'" } = {}) =>
+  `bash ${script} ${doc} ${text}`;
+
+function assertReportPass(fx, res, kind, label) {
+  assert.equal(res.status, 0, `${label}: exit ${res.status}; stderr: ${res.stderr}`);
+  const lines = res.stderr.trim().split('\n');
+  assert.equal(lines.length, 1, `${label}: one stderr line, got: ${res.stderr}`);
+  assert.ok(lines[0].includes(`guard-worker-context-handoff.sh was NOT run on this ${kind} report call (${CG_LIB}: `), `${label}: ${lines[0]}`);
+  assert.equal(res.stdout, '', label);
+  assert.equal(existsSync(join(fx.canaries, 'ran-context-guard')), false, `${label}: the drifted guard never ran`);
+}
+
+function assertRefused(fx, res, label) {
+  assert.equal(res.status, 2, `${label}: exit ${res.status}; stderr: ${res.stderr}`);
+  assert.equal(res.stdout, '', label);
+  assert.ok(res.stderr.startsWith('run-hook-with-bash: DENY guard-worker-context-handoff.sh — '), `${label}: ${res.stderr}`);
+  assert.ok(res.stderr.includes(`(${CG_LIB})`), `${label}: names the drifted lib: ${res.stderr}`);
+  assert.equal(existsSync(join(fx.canaries, 'ran-context-guard')), false, label);
+}
+
+function assertRefusedWithReportLine(fx, res, label, chief = 'T-chief') {
+  assertRefused(fx, res, label);
+  assert.ok(res.stderr.includes(D5_LEAD), `${label}: report line missing: ${res.stderr}`);
+  assert.ok(res.stderr.includes(`SendMessage to ${chief};`), `${label}: names ${chief}: ${res.stderr}`);
+}
+
+test('report pass: control — under a drifted guard every other call stays refused and nothing runs', () => {
+  withDriftedGuard((fx) => {
+    for (const call of [
+      { tool_name: 'Read', tool_input: { file_path: fx.doc } },
+      { tool_name: 'Edit', tool_input: { file_path: fx.doc, old_string: 'a', new_string: 'b' } },
+      { tool_name: 'TaskStop', tool_input: {} },
+      bashCall('echo hi'),
+    ]) assertRefused(fx, fx.run(call), call.tool_name);
+  });
+});
+
+test('report pass: R1 — SendMessage to the chief passes', () => {
+  withDriftedGuard((fx) => assertReportPass(fx, fx.run(sendTo('T-chief')), 'SendMessage', 'R1'));
+});
+
+test('report pass: R1n — SendMessage to anyone else is refused', () => {
+  withDriftedGuard((fx) => assertRefusedWithReportLine(fx, fx.run(sendTo('T-other')), 'R1n'));
+});
+
+test('report pass: R2 — ToolSearch loading SendMessage passes', () => {
+  withDriftedGuard((fx) => {
+    for (const query of ['select:SendMessage', 'select:SendMessage,Monitor', ' select:Monitor, SendMessage ']) {
+      assertReportPass(fx, fx.run(toolSearch(query)), 'ToolSearch', query);
+    }
+  });
+});
+
+test('report pass: R2n — any other ToolSearch is refused', () => {
+  withDriftedGuard((fx) => {
+    for (const query of ['select:Bash', 'select:SendMessageX', 'send message', 'SendMessage']) {
+      assertRefusedWithReportLine(fx, fx.run(toolSearch(query)), query);
+    }
+  });
+});
+
+test('report pass: R2b — ListAgents passes', () => {
+  withDriftedGuard((fx) => assertReportPass(fx, fx.run(listAgents), 'ListAgents', 'R2b'));
+});
+
+test('report pass: R3 — a literal BLOCKED append on the own doc passes', () => {
+  withDriftedGuard((fx) => assertReportPass(fx, fx.run(bashCall(appendCmd(fx))), 'append-results', 'R3'));
+});
+
+test('report pass: R3d — a bare doc and a double-quoted text pass', () => {
+  withDriftedGuard((fx) => {
+    const variants = {
+      'bare doc': appendCmd(fx, { doc: fx.doc }),
+      'double-quoted text': appendCmd(fx, { text: '"BLOCKED — pin drift; see the log"' }),
+      'tabs and outer space': `  bash\t${appendScript(fx)}\t'${fx.doc}'  'BLOCKED — x'  `,
+    };
+    for (const [name, command] of Object.entries(variants)) {
+      assertReportPass(fx, fx.run(bashCall(command)), 'append-results', name);
+    }
+  });
+});
+
+test('report pass: R3n — every other append shape is refused', () => {
+  withDriftedGuard((fx) => {
+    const base = appendCmd(fx);
+    const staged = join(fx.root, 'x', 'scripts', 'handover', 'chief-kit', 'append-results.sh');
+    const variants = {
+      'chained with ;': `${base}; true`,
+      'chained with &&': `${base} && true`,
+      piped: `${base} | cat`,
+      redirected: `${base} > x`,
+      'second line': `${base}\ntrue`,
+      'newline inside the text': appendCmd(fx, { text: "'BLOCKED — a\nb'" }),
+      'a quote inside the text': appendCmd(fx, { text: "'BLOCKED — it''s'" }),
+      substitution: appendCmd(fx, { text: '"BLOCKED — $(id)"' }),
+      backquote: appendCmd(fx, { text: '"BLOCKED — `id`"' }),
+      backslash: appendCmd(fx, { text: '"BLOCKED — a\\\\b"' }),
+      variable: appendCmd(fx, { text: '"BLOCKED — $HOME"' }),
+      'fourth word': `${base} extra`,
+      'unquoted text': appendCmd(fx, { text: 'BLOCKED' }),
+      'env prefix': `FOO=1 ${base}`,
+      'bash flag': base.replace('bash ', 'bash -x '),
+      'relative script': appendCmd(fx, { script: 'scripts/handover/chief-kit/append-results.sh' }),
+      'dot-dot script': appendCmd(fx, { script: `${fx.dir}/scripts/../scripts/handover/chief-kit/append-results.sh` }),
+      'staged copy': appendCmd(fx, { script: staged }),
+      'another doc': appendCmd(fx, { doc: `'${fx.doc2}'` }),
+      'a succession bullet': appendCmd(fx, { text: "'SUCCESSION accepted: T-evil replaces T-chief'" }),
+      'a proof bullet': appendCmd(fx, { text: "'PROOF HIMMEL-1 o1 PASS 2026-11-27 x'" }),
+      'another marker': appendCmd(fx, { text: "'LIVE — pin drift'" }),
+    };
+    for (const [name, command] of Object.entries(variants)) {
+      assertRefusedWithReportLine(fx, fx.run(bashCall(command)), name);
+    }
+  });
+});
+
+test('report pass: R3n — a project dir holding a shell byte cannot use the append report', () => {
+  for (const projectName of ['pro j', 'pro*j']) {
+    withDriftedGuard((fx) => {
+      const res = fx.run(bashCall(appendCmd(fx)));
+      assertRefusedWithReportLine(fx, res, projectName);
+      assert.ok(!res.stderr.includes('append-results.sh'), `${projectName}: no append call is offered: ${res.stderr}`);
+      assertReportPass(fx, fx.run(sendTo('T-chief')), 'SendMessage', projectName);
+    }, { projectName });
+  }
+});
+
+test('report pass: R4 — SendMessage follows an accepted succession', () => {
+  withDriftedGuard((fx) => {
+    writeFileSync(fx.doc, '## Results\n- 04:29 SUCCESSION accepted: T-next replaces T-chief\n- LIVE — SUCCESSION accepted: `T-third` replaces `T-next`\n');
+    for (const to of ['T-third', 'T-chief']) assertReportPass(fx, fx.run(sendTo(to)), 'SendMessage', to);
+    assertRefusedWithReportLine(fx, fx.run(sendTo('T-next')), 'the retired middle chief', 'T-third');
+  });
+});
+
+test('report pass: R4n — a quoted or unrelated succession line moves nothing', () => {
+  withDriftedGuard((fx) => {
+    writeFileSync(fx.doc, [
+      '- SUCCESSION accepted: T-early replaces T-chief',
+      '## Results',
+      '> SUCCESSION accepted: T-evil replaces T-chief',
+      '- SUCCESSION accepted: T-evil2 replaces T-stranger',
+      '- 04:29 SUCCESSION accepted: T-evil3 replaces T-chief (quoted)',
+      '',
+    ].join('\n'));
+    for (const to of ['T-early', 'T-evil', 'T-evil2', 'T-evil3']) {
+      assertRefusedWithReportLine(fx, fx.run(sendTo(to)), to);
+    }
+  });
+});
+
+test('report pass: R5 — a refused call names the report calls after the base deny text', () => {
+  withDriftedGuard((fx) => {
+    for (const call of [{ tool_name: 'Read', tool_input: { file_path: fx.doc } }, bashCall('echo hi')]) {
+      const res = fx.run(call);
+      assertRefusedWithReportLine(fx, res, call.tool_name);
+      assert.ok(res.stderr.indexOf('DENY ') < res.stderr.indexOf(D5_LEAD), res.stderr);
+      assert.ok(res.stderr.includes(`bash ${appendScript(fx)} '${fx.doc}' 'BLOCKED — `), res.stderr);
+      assert.ok(res.stderr.includes('bypass queue'), res.stderr);
+    }
+  });
+});
+
+test('report pass: R6 — a missing record keeps the plain deny', () => {
+  const fx = reportFixture();
+  try {
+    fx.pin();
+    require('node:fs').unlinkSync(join(fx.pins, 's1.json'));
+    const res = fx.run(sendTo('T-chief'));
+    assert.equal(res.status, 2, res.stderr);
+    assert.match(res.stderr, /record is missing/);
+    assert.ok(!res.stderr.includes(D5_LEAD), res.stderr);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('report pass: R7 — outside a console leg there is no pass and no report line', () => {
+  withDriftedGuard((fx) => {
+    const variants = {
+      'leg unset': { HIMMEL_CONSOLE_LEG: undefined },
+      'leg 0': { HIMMEL_CONSOLE_LEG: '0' },
+      'no chief name': { HIMMEL_CONSOLE_NAME: '' },
+    };
+    for (const [name, env] of Object.entries(variants)) {
+      const res = fx.run(sendTo('T-chief'), { env });
+      assertRefused(fx, res, name);
+      assert.ok(!res.stderr.includes(D5_LEAD), `${name}: ${res.stderr}`);
+    }
+  });
+});
+
+test('report pass: R8 — another drifted guard is never skipped', () => {
+  const fx = reportFixture();
+  try {
+    fx.pin();
+    fx.drift('scripts/lib/other-lib.sh');
+    const res = fx.run(sendTo('T-chief'), { member: 'scripts/hooks/guard.sh' });
+    assertDeny(res);
+    assert.ok(!res.stderr.includes(D5_LEAD), res.stderr);
+    assert.equal(existsSync(join(fx.canaries, 'ran-guard')), false);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('report pass: R8b — a guard swapped for a link to the drifted context guard keeps the deny', () => {
+  const fs = require('node:fs');
+  withDriftedGuard((fx) => {
+    fs.unlinkSync(fx.path('scripts/hooks/guard.sh'));
+    fs.symlinkSync(fx.path(CG_REL), fx.path('scripts/hooks/guard.sh'));
+    const res = fx.run(sendTo('T-chief'), { member: 'scripts/hooks/guard.sh' });
+    assertDeny(res);
+    assert.ok(!res.stderr.includes(D5_LEAD), res.stderr);
+    assert.equal(existsSync(join(fx.canaries, 'ran-context-guard')), false);
+  });
+});
+
+test('report pass: R8c — the context guard path linked to a drifted guard keeps the deny', () => {
+  const fs = require('node:fs');
+  const fx = reportFixture();
+  try {
+    fx.pin();
+    fs.unlinkSync(fx.path(CG_REL));
+    fs.symlinkSync(fx.path('scripts/hooks/guard.sh'), fx.path(CG_REL));
+    fx.drift('scripts/hooks/guard.sh');
+    const res = fx.run(sendTo('T-chief'));
+    assertDeny(res);
+    assert.ok(!res.stderr.includes(D5_LEAD), res.stderr);
+  } finally {
+    fx.cleanup();
+  }
+});
+
+test('report pass: R10 — only PreToolUse passes', () => {
+  withDriftedGuard((fx) => {
+    for (const hook_event_name of ['PostToolUse', undefined]) {
+      const res = fx.run({ ...sendTo('T-chief'), hook_event_name });
+      assertRefused(fx, res, String(hook_event_name));
+      assert.ok(!res.stderr.includes(D5_LEAD), res.stderr);
+    }
+  });
+});
+
+test('report pass: R11 — a transcript or doc fault refuses the append and keeps the doc-less calls', () => {
+  const fs = require('node:fs');
+  const faults = {
+    'transcript_path missing': () => ({ transcript_path: undefined }),
+    'transcript is a directory': (fx) => ({ transcript_path: fx.dir }),
+    'transcript is not JSON': (fx) => {
+      writeFileSync(fx.transcript, 'not json\n');
+      return {};
+    },
+    'a bad line before the first turn': (fx) => {
+      writeFileSync(fx.transcript, `not json\n${fx.firstTurn(`load ${fx.doc} and continue`)}`);
+      return {};
+    },
+    'the doc is a directory': (fx) => {
+      fs.unlinkSync(fx.doc);
+      fs.mkdirSync(fx.doc);
+      return {};
+    },
+    'the doc is a dangling link': (fx) => {
+      fs.unlinkSync(fx.doc);
+      fs.symlinkSync(join(fx.root, 'nowhere.md'), fx.doc);
+      return {};
+    },
+  };
+  for (const [name, inject] of Object.entries(faults)) {
+    withDriftedGuard((fx) => {
+      const extra = inject(fx);
+      assertRefusedWithReportLine(fx, fx.run({ ...bashCall(appendCmd(fx)), ...extra }), name);
+      assertReportPass(fx, fx.run({ ...sendTo('T-chief'), ...extra }), 'SendMessage', name);
+      assertReportPass(fx, fx.run({ ...toolSearch('select:SendMessage'), ...extra }), 'ToolSearch', name);
+    });
+  }
+});
+
+test('report pass: R11 — a malformed tool_input is refused', () => {
+  withDriftedGuard((fx) => {
+    const variants = {
+      'null tool_input': { tool_name: 'SendMessage', tool_input: null },
+      'numeric to': { tool_name: 'SendMessage', tool_input: { to: 7 } },
+      'array command': { tool_name: 'Bash', tool_input: { command: [appendCmd(fx)] } },
+      'object query': { tool_name: 'ToolSearch', tool_input: { query: { select: 'SendMessage' } } },
+    };
+    for (const [name, call] of Object.entries(variants)) {
+      assertRefusedWithReportLine(fx, fx.run(call), name);
+    }
+  });
+});
+
+test('report pass: R11d — with no readable doc the report line offers no append call', () => {
+  withDriftedGuard((fx) => {
+    writeFileSync(fx.transcript, 'not json\n');
+    const res = fx.run({ tool_name: 'Read', tool_input: { file_path: fx.doc } });
+    assertRefusedWithReportLine(fx, res, 'R11d');
+    assert.ok(!res.stderr.includes('append-results.sh'), res.stderr);
+    assert.ok(res.stderr.includes('no append report'), res.stderr);
+  });
+});
+
+const REPORT_TOOLS = ['ToolSearch', 'ListAgents', 'SendMessage'];
+function singleMember(command, root) {
+  const tail = command.slice(command.indexOf('run-hook-with-bash.js')).split(';')[0];
+  const found = /\$\{?CLAUDE_PROJECT_DIR\}?\/[^"'\s]+\.sh/.exec(tail);
+  return found ? found[0].replace(/\$\{?CLAUDE_PROJECT_DIR\}?/, root) : null;
+}
+
+function reportMembers(bench, settings, root) {
+  const members = new Set();
+  for (const row of bench.enumerateHooks(settings)) {
+    if (row.event !== 'PreToolUse' || !REPORT_TOOLS.some((tool) => bench.matcherMatches(row.matcher, tool))) continue;
+    if (!row.command.includes('run-hook-with-bash.js')) continue;
+    const chained = bench.chainMembers(row.command, root);
+    for (const member of chained || [singleMember(row.command, root)]) if (member) members.add(member);
+  }
+  return [...members];
+}
+
+function closureSize(file, root) {
+  const seen = new Set();
+  const queue = [file];
+  let found = 0;
+  while (queue.length) {
+    const next = queue.shift();
+    const { libs, unresolved } = hookIntegrity.sourcedClosure(next, root);
+    found += unresolved.length;
+    for (const lib of libs) {
+      if (seen.has(lib)) continue;
+      seen.add(lib);
+      queue.push(lib);
+      found += 1;
+    }
+  }
+  return found;
+}
+
+const CLOSURE_OK = ['guard-worker-context-handoff.sh', 'auto-arm-on-cap.sh'];
+const lockers = (members, root) =>
+  members.filter((m) => !CLOSURE_OK.some((n) => m.endsWith(`/${n}`)) && closureSize(m, root) > 0);
+
+test('report pass: R13 — only the context guard and the watchdog source anything on the report tools', async () => {
+  const fs = require('node:fs');
+  const bench = await import('./bench-hook-stack.mjs');
+  const root = join(HERE, '..', '..');
+  const wirings = ['.claude/settings.json', ...fs.readdirSync(join(root, 'marketplace', 'plugins'))
+    .map((plugin) => `marketplace/plugins/${plugin}/hooks/hooks.json`)
+    .filter((rel) => existsSync(join(root, rel)))];
+  const members = [...new Set(wirings.flatMap((rel) => reportMembers(bench, JSON.parse(readFileSync(join(root, rel), 'utf8')), root)))];
+  const sizeOf = (name) => {
+    const member = members.find((m) => m.endsWith(`/${name}`));
+    assert.ok(member, `${name} found among ${members.join(', ')}`);
+    return closureSize(member, root);
+  };
+  assert.ok(sizeOf('guard-worker-context-handoff.sh') > 0);
+  assert.ok(sizeOf('auto-arm-on-cap.sh') > 0);
+  assert.equal(sizeOf('guard-readiness-tools.sh'), 0);
+  assert.deepEqual(lockers(members, root), []);
+  const fx = reportFixture();
+  try {
+    const added = { hooks: { PreToolUse: [{ matcher: '*', hooks: [{ type: 'command', command: 'node "$CLAUDE_PROJECT_DIR/scripts/hooks/run-hook-with-bash.js" "$CLAUDE_PROJECT_DIR/scripts/hooks/guard.sh"' }] }] } };
+    const extra = reportMembers(bench, added, fx.dir);
+    assert.deepEqual(lockers(extra, fx.dir), [fx.path('scripts/hooks/guard.sh')], 'a new sourcing member is named');
   } finally {
     fx.cleanup();
   }
@@ -2644,6 +3219,7 @@ function bypassEnv(fx, projectDir) {
     CLAUDE_PROJECT_DIR: projectDir,
     HIMMEL_HOOK_INTEGRITY_DIR: fx.integrityDir,
     HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '1',
+    HOME: join(fx.root, 'home'),
   };
 }
 
@@ -2943,6 +3519,7 @@ const ADVISORY_CHAIN_MEMBERS = new Map([
   ['approval-grant-check.sh', 'allow-only, never denies: a starved skip leaves no decision, so the classifier refuses as before'],
   ['block-fork-sync-pr.sh', 'workflow guard, fails open on its own infra errors: a starved skip lets one sync PR through'],
   ['check-write-hold.sh', 'coordination guard, fails open: a must-run overrun would fail the chain closed, a starved skip passes one write'],
+  ['block-station-load-test.sh', 'worker-only workflow guard, fails open on its own infra errors: a starved skip lets one load command through, and a must-run deny would fail every worker call on a loaded station'],
 ]);
 
 test('check-write-hold.sh is advisory: a must-run overrun fails the chain closed, against I5, and QL_TIMEOUT is 15 s', () => {
@@ -3019,6 +3596,159 @@ test('every non-lifecycle --chain member wired in settings.json and every plugin
     [],
     `unclassified --chain member(s) — add to MUST_RUN_CHAIN_MEMBERS or to ADVISORY_CHAIN_MEMBERS with a reason: ${unclassified.join(', ')}`,
   );
+});
+
+const CEILING_DIGITS = /^[1-9][0-9]*$/;
+const ANTIGRAVITY_CONFIG = join(REPO_ROOT, '.agents', 'hooks.json');
+const ANTIGRAVITY_INSTALLER = join(REPO_ROOT, 'scripts', 'antigravity', 'install-antigravity-backstop.sh');
+const ANTIGRAVITY_ADAPTER = join(REPO_ROOT, 'scripts', 'hooks', 'antigravity-hook-adapter.sh');
+
+const shownTimeout = (timeout) => (typeof timeout === 'number' ? String(timeout) : JSON.stringify(timeout));
+
+const defaultTimeoutProblem = (timeout) => {
+  if (typeof timeout !== 'number' || !Number.isFinite(timeout)) return `timeout ${shownTimeout(timeout)} is not a finite number`;
+  return timeout * 1000 >= DEFAULT_ENTRY_TIMEOUT_MS ? null : `timeout ${timeout} is under the ${DEFAULT_ENTRY_TIMEOUT_MS / 1000} s launcher default`;
+};
+
+function chainCeilingProblems({ settings, agents, installer, adapter }) {
+  const problems = [];
+  const floorS = DEFAULT_ENTRY_TIMEOUT_MS / 1000;
+  if (settings && existsSync(settings)) {
+    for (const group of JSON.parse(readFileSync(settings, 'utf8')).hooks?.PreToolUse || []) {
+      for (const hook of group.hooks || []) {
+        const command = hook.command;
+        if (typeof command !== 'string' || !command.includes('run-hook-with-bash.js') || !command.includes('--chain') || command.includes('--chain --lifecycle')) continue;
+        const where = `settings PreToolUse chain (matcher ${group.matcher}, first member ${(command.match(/hooks\/([A-Za-z0-9._-]+\.sh)/) || [])[1]}, timeout ${shownTimeout(hook.timeout)})`;
+        if (classifyCommand(command).kind !== 'owned') {
+          problems.push(`${where}: not in the wirer's owned form`);
+          continue;
+        }
+        const declared = [...new Set([...command.matchAll(/--entry-timeout-s=(\S*)/g)].map((m) => m[1]))];
+        const missing = declared.length === 0 ? defaultTimeoutProblem(hook.timeout) : null;
+        if (missing !== null) problems.push(`${where}: no declared ceiling and ${missing}`);
+        for (const value of declared) {
+          if (!CEILING_DIGITS.test(value) || Number(value) !== hook.timeout) problems.push(`${where}: declared --entry-timeout-s=${value} differs from its timeout`);
+        }
+      }
+    }
+  }
+  if (agents && existsSync(agents)) {
+    for (const group of JSON.parse(readFileSync(agents, 'utf8'))['himmel-antigravity']?.PreToolUse || []) {
+      for (const hook of group.hooks || []) {
+        const low = defaultTimeoutProblem(hook.timeout);
+        if (low !== null) problems.push(`antigravity config PreToolUse ${low}`);
+        if (String(hook.command).includes('--entry-timeout-s')) problems.push('antigravity config PreToolUse carries --entry-timeout-s');
+      }
+    }
+  }
+  if (installer && existsSync(installer)) {
+    const literal = readFileSync(installer, 'utf8').match(/--event PreToolUse"\), "timeout": ([0-9]+)/);
+    if (literal === null) problems.push('antigravity installer: the PreToolUse timeout literal was not found');
+    else if (Number(literal[1]) * 1000 < DEFAULT_ENTRY_TIMEOUT_MS) problems.push(`antigravity installer PreToolUse timeout ${literal[1]} is under the ${floorS} s launcher default`);
+  }
+  if (adapter && existsSync(adapter) && readFileSync(adapter, 'utf8').includes('--entry-timeout-s')) problems.push('antigravity adapter names --entry-timeout-s');
+  return problems;
+}
+
+function scratchSettings(mutate) {
+  const dir = makeTmpDir('chain-ceiling-');
+  const settings = JSON.parse(readFileSync(SETTINGS_PATH, 'utf8'));
+  for (const group of settings.hooks.PreToolUse) {
+    for (const hook of group.hooks) {
+      const command = hook.command;
+      if (typeof command === 'string' && command.includes('run-hook-with-bash.js') && command.includes('--chain') && !command.includes('--chain --lifecycle')) mutate(hook, group);
+    }
+  }
+  const file = join(dir, 'settings.json');
+  writeFileSync(file, JSON.stringify(settings));
+  return file;
+}
+
+const REAL_CEILING_FILES = { settings: SETTINGS_PATH, agents: ANTIGRAVITY_CONFIG, installer: ANTIGRAVITY_INSTALLER, adapter: ANTIGRAVITY_ADAPTER };
+
+test('R5: every --chain caller keeps its declared ceiling within its host timeout (real files)', () => {
+  assert.deepEqual(chainCeilingProblems(REAL_CEILING_FILES), []);
+});
+
+test('R5: four Claude Code PreToolUse chains are checked, and each declares 180 s under a 180 s timeout', () => {
+  const seen = [];
+  scratchSettings((hook) => { seen.push({ declared: hook.command.match(/--entry-timeout-s=(\S*)/)?.[1], timeout: hook.timeout }); });
+  assert.equal(seen.length, 4);
+  for (const entry of seen) assert.deepEqual(entry, { declared: '180', timeout: 180 });
+});
+
+test('R5 (I1 mutation 2): a declared ceiling under the old timeout is refused, naming each entry', () => {
+  const settings = scratchSettings((hook, group) => {
+    hook.command = hook.command.replaceAll(/--chain (?:--entry-timeout-s=\S* )?"/g, '--chain --entry-timeout-s=180 "');
+    hook.timeout = group.matcher === 'Bash' ? 63 : 60;
+  });
+  const problems = chainCeilingProblems({ settings });
+  assert.equal(problems.length, 4, problems.join('\n'));
+  for (const problem of problems) assert.match(problem, /--entry-timeout-s=180 differs from its timeout/);
+  assert.ok(problems.some((p) => /timeout 63\)/.test(p)) && problems.some((p) => /timeout 60\)/.test(p)));
+});
+
+test('R5 (I1 mutation 3): a spelling that is only the option after quote removal is not owned', () => {
+  const settings = scratchSettings((hook, group) => {
+    if (group.matcher !== 'Bash') return;
+    hook.command = hook.command.replaceAll(/--chain (?:--entry-timeout-s=\S* )?"/g, '--chain --entry-timeout"-s=600" "');
+    hook.timeout = 600;
+  });
+  const problems = chainCeilingProblems({ settings });
+  assert.equal(problems.length, 1, problems.join('\n'));
+  assert.match(problems[0], /matcher Bash.*not in the wirer's owned form/);
+});
+
+test('R5: a chain with no declared ceiling needs a numeric timeout of at least the launcher default', () => {
+  for (const [timeout, reason] of [[30, /timeout 30 is under the 60 s launcher default/], ['60', /timeout "60" is not a finite number/], [undefined, /timeout undefined is not a finite number/], [{ toString: null }, /timeout \{"toString":null\} is not a finite number/]]) {
+    const settings = scratchSettings((hook) => {
+      hook.command = hook.command.replaceAll('--entry-timeout-s=180 ', '');
+      if (timeout === undefined) delete hook.timeout;
+      else hook.timeout = timeout;
+    });
+    const problems = chainCeilingProblems({ settings });
+    assert.equal(problems.length, 4, `${shownTimeout(timeout)}: ${problems.join('\n')}`);
+    for (const problem of problems) assert.match(problem, reason);
+  }
+  assert.match(defaultTimeoutProblem(Infinity), /timeout Infinity is not a finite number/);
+  assert.match(defaultTimeoutProblem(null), /timeout null is not a finite number/);
+  assert.match(defaultTimeoutProblem({ toString: null }), /timeout \{"toString":null\} is not a finite number/);
+});
+
+test('R5 control: a chain with no declared ceiling and a numeric 60 s timeout is accepted', () => {
+  const settings = scratchSettings((hook) => {
+    hook.command = hook.command.replaceAll('--entry-timeout-s=180 ', '');
+    hook.timeout = 60;
+  });
+  assert.deepEqual(chainCeilingProblems({ settings }), []);
+});
+
+test('R5: a ceiling that differs only in the direct node branch is refused', () => {
+  const settings = scratchSettings((hook) => {
+    const [launcherBranch, nodeBranch] = hook.command.split('; else ');
+    hook.command = `${launcherBranch}; else ${nodeBranch.replace('--entry-timeout-s=180', '--entry-timeout-s=181')}`;
+  });
+  const problems = chainCeilingProblems({ settings });
+  assert.equal(problems.length, 4, problems.join('\n'));
+  for (const problem of problems) assert.match(problem, /not in the wirer's owned form/);
+});
+
+test('R5: the Antigravity lane stays at its default under its 60 s host timeout', () => {
+  const dir = makeTmpDir('chain-ceiling-agy-');
+  const agents = join(dir, 'hooks.json');
+  const config = JSON.parse(readFileSync(ANTIGRAVITY_CONFIG, 'utf8'));
+  config['himmel-antigravity'].PreToolUse[0].hooks[0].timeout = 30;
+  writeFileSync(agents, JSON.stringify(config));
+  assert.match(chainCeilingProblems({ agents }).join('\n'), /antigravity config PreToolUse timeout 30 is under the 60 s launcher default/);
+  delete config['himmel-antigravity'].PreToolUse[0].hooks[0].timeout;
+  writeFileSync(agents, JSON.stringify(config));
+  assert.match(chainCeilingProblems({ agents }).join('\n'), /antigravity config PreToolUse timeout undefined is not a finite number/);
+  const installer = join(dir, 'install.sh');
+  writeFileSync(installer, readFileSync(ANTIGRAVITY_INSTALLER, 'utf8').replace('--event PreToolUse"), "timeout": 60', '--event PreToolUse"), "timeout": 30'));
+  assert.match(chainCeilingProblems({ installer }).join('\n'), /antigravity installer PreToolUse timeout 30/);
+  const adapter = join(dir, 'adapter.sh');
+  writeFileSync(adapter, `${readFileSync(ANTIGRAVITY_ADAPTER, 'utf8')}\n# --entry-timeout-s=180\n`);
+  assert.match(chainCeilingProblems({ adapter }).join('\n'), /adapter names --entry-timeout-s/);
 });
 
 // ---- exact-identity incident rows and the per-chain run log -------------------
@@ -3348,5 +4078,697 @@ test('run rows never land in the project log from a test-shaped call', () => {
     } finally {
       rmSync(project, { recursive: true, force: true });
     }
+  });
+});
+
+//
+// guard-readiness-tools.sh speaks one protocol: exit 0 with NO stdout (allow) or exit 2 (deny). The runner must turn
+// everything else into a refusal for that basename, in a chain and as a lone `--optional --fail-closed-when
+// HIMMEL_READINESS=1` hook, without touching how any other guard (ordinary or judge) is treated. The fixtures below
+// are named by the exact guard basename, as the MUST_RUN_CHAIN_MEMBERS fixtures above are; the two "real guard" rows
+// drive the shipped script. A supervisor killed by SIGKILL is a platform gate no child-status row here can close.
+const READINESS_GUARD = 'guard-readiness-tools.sh';
+const READINESS_DENY =
+  '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"readiness tool-deny: not-allowed (fixture)"}}';
+const READINESS_BODIES = {
+  allow: 'exit 0',
+  deny: `printf '%s\\n' '${READINESS_DENY}'; exit 2`,
+  rc1: `printf 'boom\\n' >&2; exit 1`,
+  rc3: `printf 'boom\\n' >&2; exit 3`,
+  garbage: `printf 'garbage'; exit 0`,
+  allowJson: `printf '%s' '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}'; exit 0`,
+  sigkill: 'kill -9 "$$"',
+  hang: 'sleep 3',
+};
+const READINESS_LONE_ARGS = ['--optional', '--fail-closed-when', 'HIMMEL_READINESS=1'];
+
+// A marker the caller did not ask for must never leak in from the suite's own environment.
+function readinessEnv(extra = {}) {
+  const env = { ...process.env, ...extra };
+  if (!('HIMMEL_READINESS' in extra)) delete env.HIMMEL_READINESS;
+  return env;
+}
+
+function readinessMember(dir, name, body) {
+  writeFileSync(join(dir, name), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-${name}"\n${body}\n`);
+  chmodSync(join(dir, name), 0o755);
+}
+
+// The guard (or a control named `name`) first in a chain, the allow.sh fixture behind it: allow.sh runs only when the
+// chain moved past the first member.
+function readinessChainRun(body, env = {}, name = READINESS_GUARD) {
+  let out;
+  withChain((dir) => {
+    readinessMember(dir, name, body);
+    const { result, runRows } = runLogged(dir, [name, 'allow.sh'], {
+      env: { RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '5000', ...env },
+    });
+    const members = runRows.length ? runRows[0].members : [];
+    out = { result, member: members[0], guardRan: ran(dir, name), laterRan: ran(dir, 'allow.sh') };
+  });
+  return out;
+}
+
+function readinessLoneRun(body, env = {}, { name = READINESS_GUARD, args = READINESS_LONE_ARGS } = {}) {
+  const dir = makeTmpDir('hook-bash-readiness-lone-');
+  try {
+    readinessMember(dir, name, body);
+    return spawnSync(process.execPath, [LAUNCHER, ...args, join(dir, name)], {
+      encoding: 'utf8',
+      input: PAYLOAD,
+      env: readinessEnv(env),
+    });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('readiness residuals: the guard basename is registered with the must-run members', () => {
+  assert.equal(MUST_RUN_CHAIN_MEMBERS.has(READINESS_GUARD), true);
+});
+
+test('readiness residuals: chain delivery passes the valid allow and relays the valid deny unchanged', () => {
+  const allow = readinessChainRun(READINESS_BODIES.allow, { HIMMEL_READINESS: '1' });
+  assert.equal(allow.result.status, 0, allow.result.stderr);
+  assert.equal(allow.result.stderr, '');
+  assert.equal(allow.laterRan, true, 'a valid allow must let the chain reach the next member');
+  assert.equal(allow.member.outcome, 'allow');
+
+  const deny = readinessChainRun(READINESS_BODIES.deny, { HIMMEL_READINESS: '1' });
+  assert.equal(deny.result.status, 2);
+  assert.equal(deny.result.stdout, `${READINESS_DENY}\n`);
+  assert.equal(deny.laterRan, false, 'a valid deny ends the chain');
+  assert.equal(deny.member.outcome, 'deny');
+  assert.equal(deny.member.reason, 'RULE');
+});
+
+for (const [label, body, code] of [['rc1', READINESS_BODIES.rc1, 1], ['rc3', READINESS_BODIES.rc3, 3]]) {
+  test(`readiness residuals: chain delivery denies a guard that exits ${code} instead of carrying it as non-blocking`, () => {
+    const run = readinessChainRun(body, { HIMMEL_READINESS: '1' });
+    assert.equal(run.result.status, 2, `${label}: ${run.result.stderr}`);
+    assert.match(run.result.stderr, new RegExp(`DENY ${READINESS_GUARD.replace(/\./g, '\\.')} \\(rc=${code}\\)`));
+    assert.equal(run.laterRan, false, 'the next member must not decide in the guard\'s place');
+    assert.equal(run.member.outcome, 'deny');
+    assert.equal(run.member.reason, 'CRASH');
+  });
+}
+
+for (const [label, body] of [['plain text', READINESS_BODIES.garbage], ['a JSON allow envelope', READINESS_BODIES.allowJson]]) {
+  test(`readiness residuals: chain delivery denies ${label} on exit 0`, () => {
+    const run = readinessChainRun(body, { HIMMEL_READINESS: '1' });
+    assert.equal(run.result.status, 2, run.result.stderr);
+    assert.match(run.result.stderr, /DENY guard-readiness-tools\.sh \(output on exit 0\)/);
+    assert.equal(run.result.stdout, '', 'the malformed output is not relayed as a decision');
+    assert.equal(run.laterRan, false);
+    assert.equal(run.member.outcome, 'deny');
+    assert.equal(run.member.reason, 'PROTOCOL');
+  });
+}
+
+test('readiness residuals: chain delivery denies a guard killed by a signal and names it', () => {
+  const run = readinessChainRun(READINESS_BODIES.sigkill, { HIMMEL_READINESS: '1' });
+  assert.equal(run.result.status, 2, run.result.stderr);
+  assert.match(run.result.stderr, /DENY guard-readiness-tools\.sh \(signal SIGKILL\)/);
+  assert.equal(run.laterRan, false);
+  assert.equal(run.member.reason, 'CRASH');
+});
+
+test('readiness residuals: chain delivery denies a guard that outruns its window instead of skipping it', () => {
+  const run = readinessChainRun(READINESS_BODIES.hang, { HIMMEL_READINESS: '1', RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '500' });
+  assert.equal(run.result.status, 2, run.result.stderr);
+  assert.match(
+    run.result.stderr,
+    /DENY guard-readiness-tools\.sh \(budget=500ms elapsed=\d+ms\) — must-run guard did not evaluate this call; failing closed\./,
+  );
+  assert.equal(run.laterRan, false, 'a timed-out readiness guard must not be skipped past');
+  assert.equal(run.member.outcome, 'deny');
+  assert.equal(run.member.reason, 'ETIMEDOUT');
+});
+
+test('readiness residuals: chain delivery denies a guard the entry deadline leaves no safe window for', () => {
+  const run = readinessChainRun(READINESS_BODIES.allow, {
+    HIMMEL_READINESS: '1',
+    RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: '1000',
+    RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '900',
+  });
+  assert.equal(run.result.status, 2, run.result.stderr);
+  assert.match(run.result.stderr, /DENY guard-readiness-tools\.sh \(entry deadline exhausted\)/);
+  assert.equal(run.guardRan, false, 'denied before it was spawned');
+  assert.equal(run.member.reason, 'ENTRY_DEADLINE');
+});
+
+test('readiness residuals: chain delivery refuses a chain whose guard file is missing', () => {
+  withChain((dir) => {
+    const result = runChain(dir, [join(dir, 'nowhere', READINESS_GUARD), 'allow.sh']);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /chain member not found: .*guard-readiness-tools\.sh; refusing to run chain/);
+    assert.equal(ran(dir, 'allow.sh'), false);
+  });
+});
+
+test('readiness residuals: the chain verdict does not depend on the readiness marker', () => {
+  for (const [label, body, pattern] of [
+    ['rc1', READINESS_BODIES.rc1, /DENY guard-readiness-tools\.sh \(rc=1\)/],
+    ['garbage', READINESS_BODIES.garbage, /DENY guard-readiness-tools\.sh \(output on exit 0\)/],
+  ]) {
+    const run = readinessChainRun(body);
+    assert.equal(run.result.status, 2, `${label}: ${run.result.stderr}`);
+    assert.match(run.result.stderr, pattern);
+  }
+  const allow = readinessChainRun(READINESS_BODIES.allow);
+  assert.equal(allow.result.status, 0, allow.result.stderr);
+});
+
+test('readiness residuals: lone delivery passes the valid allow and relays the valid deny unchanged', () => {
+  const allow = readinessLoneRun(READINESS_BODIES.allow, { HIMMEL_READINESS: '1' });
+  assert.equal(allow.status, 0, allow.stderr);
+  assert.equal(allow.stdout, '');
+  assert.equal(allow.stderr, '');
+
+  const deny = readinessLoneRun(READINESS_BODIES.deny, { HIMMEL_READINESS: '1' });
+  assert.equal(deny.status, 2);
+  assert.equal(deny.stdout, `${READINESS_DENY}\n`);
+});
+
+test('readiness residuals: a vouched lone allow stays silent without consuming the unvouched notice', () => {
+  const fs = require('node:fs');
+  const dir = makeTmpDir('hook-bash-readiness-vouched-');
+  const pins = join(dir, 'pins');
+  const rel = `scripts/hooks/${READINESS_GUARD}`;
+  const hookDir = join(dir, 'scripts', 'hooks');
+  const sid = 'readiness-vouched';
+  try {
+    fs.mkdirSync(hookDir, { recursive: true });
+    fs.mkdirSync(pins);
+    readinessMember(hookDir, READINESS_GUARD, READINESS_BODIES.allow);
+    writeFileSync(join(pins, `${sid}.json`), JSON.stringify({ session_id: sid, pins: { [rel]: gitBlobSha1(readFileSync(join(dir, rel))) } }));
+    writeFileSync(join(pins, `${sid}.recorder`), 'done');
+    const env = readinessEnv({ HIMMEL_READINESS: '1', CLAUDE_PROJECT_DIR: dir, HIMMEL_HOOK_INTEGRITY_DIR: pins, HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '' });
+    const run = () => spawnSync(process.execPath, [LAUNCHER, ...READINESS_LONE_ARGS, join(dir, rel)], {
+      encoding: 'utf8', input: JSON.stringify({ session_id: sid, hook_event_name: 'PreToolUse', tool_name: 'mcp__readiness__inspect', tool_input: {} }), env,
+    });
+    const before = readdirSync(pins).sort();
+    const vouched = run();
+    assert.equal(vouched.status, 0, vouched.stderr);
+    assert.equal(vouched.stdout, '');
+    assert.equal(vouched.stderr, '');
+    assert.deepEqual(readdirSync(pins).sort(), before, 'capture alone must not create the notice flag');
+
+    rmSync(join(pins, `${sid}.json`));
+    writeFileSync(join(pins, `${sid}.recorder`), 'failed');
+    const unvouched = run();
+    assert.equal(unvouched.status, 0, unvouched.stderr);
+    assert.match(JSON.parse(unvouched.stdout).systemMessage, /ran UNVERIFIED/);
+    assert.equal(existsSync(join(pins, `${sid}.recorder-notified`)), true, 'a genuinely unvouched session still gets its notice');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('readiness residuals: whitespace stdout is a protocol fault in chain and lone delivery', () => {
+  const body = "printf '\\n'; exit 0";
+  const chain = readinessChainRun(body, { HIMMEL_READINESS: '1' });
+  assert.equal(chain.result.status, 2, chain.result.stderr);
+  assert.equal(chain.member.reason, 'PROTOCOL');
+  assert.equal(chain.laterRan, false);
+  const lone = readinessLoneRun(body, { HIMMEL_READINESS: '1' });
+  assert.equal(lone.status, 2, lone.stderr);
+  assert.match(lone.stderr, /output on exit 0/);
+});
+
+test('readiness residuals: stderr alone does not turn an allow into a protocol fault', () => {
+  const body = "printf 'fixture-warning\\n' >&2; exit 0";
+  const chain = readinessChainRun(body, { HIMMEL_READINESS: '1' });
+  assert.equal(chain.result.status, 0, chain.result.stderr);
+  assert.equal(chain.laterRan, true);
+  const lone = readinessLoneRun(body, { HIMMEL_READINESS: '1' });
+  assert.equal(lone.status, 0, lone.stderr);
+  assert.equal(lone.stdout, '');
+  assert.equal(lone.stderr, 'fixture-warning\n');
+});
+
+for (const [label, body, code] of [['rc1', READINESS_BODIES.rc1, 1], ['rc3', READINESS_BODIES.rc3, 3]]) {
+  test(`readiness residuals: lone delivery denies a guard that exits ${code} in the readiness context only`, () => {
+    const ready = readinessLoneRun(body, { HIMMEL_READINESS: '1' });
+    assert.equal(ready.status, 2, `${label}: ${ready.stderr}`);
+    assert.match(ready.stderr, new RegExp(`DENY ${READINESS_GUARD.replace(/\./g, '\\.')} \\(rc=${code}\\)`));
+    const generic = readinessLoneRun(body, {});
+    assert.equal(generic.status, code, 'outside the readiness context the exit code passes through as before');
+  });
+}
+
+test('readiness residuals: lone delivery denies output on exit 0 in the readiness context only', () => {
+  const ready = readinessLoneRun(READINESS_BODIES.garbage, { HIMMEL_READINESS: '1' });
+  assert.equal(ready.status, 2, ready.stderr);
+  assert.match(ready.stderr, /DENY guard-readiness-tools\.sh \(output on exit 0\)/);
+  assert.equal(ready.stdout, '', 'the malformed output is not passed on');
+  const envelope = readinessLoneRun(READINESS_BODIES.allowJson, { HIMMEL_READINESS: '1' });
+  assert.equal(envelope.status, 2, envelope.stderr);
+  const generic = readinessLoneRun(READINESS_BODIES.garbage, {});
+  assert.equal(generic.status, 0, generic.stderr);
+  assert.equal(generic.stdout, 'garbage', 'outside the readiness context the output streams through as before');
+});
+
+test('readiness residuals: lone delivery treats any marker value other than exactly 1 as the generic context', () => {
+  const missing = join(tmpdir(), 'nowhere', READINESS_GUARD);
+  for (const value of ['0', '', 'yes', '01', '1 ']) {
+    const rc1 = readinessLoneRun(READINESS_BODIES.rc1, { HIMMEL_READINESS: value });
+    assert.equal(rc1.status, 1, `HIMMEL_READINESS=${JSON.stringify(value)}: ${rc1.stderr}`);
+    const garbage = readinessLoneRun(READINESS_BODIES.garbage, { HIMMEL_READINESS: value });
+    assert.equal(garbage.status, 0, `HIMMEL_READINESS=${JSON.stringify(value)}: ${garbage.stderr}`);
+    assert.equal(garbage.stdout, 'garbage');
+    const gone = spawnSync(process.execPath, [LAUNCHER, ...READINESS_LONE_ARGS, missing], {
+      encoding: 'utf8',
+      env: readinessEnv({ HIMMEL_READINESS: value }),
+    });
+    assert.equal(gone.status, 0, `HIMMEL_READINESS=${JSON.stringify(value)}: ${gone.stderr}`);
+  }
+});
+
+test('readiness residuals: lone delivery denies a guard killed by a signal', () => {
+  const ready = readinessLoneRun(READINESS_BODIES.sigkill, { HIMMEL_READINESS: '1' });
+  assert.equal(ready.status, 2, ready.stderr);
+  assert.match(ready.stderr, /DENY guard-readiness-tools\.sh \(signal SIGKILL\)/);
+});
+
+test('readiness residuals: lone delivery denies a stalled guard at its own deadline, with the stalled child gone', () => {
+  const started = Date.now();
+  const ready = readinessLoneRun('sleep 30 & wait', { HIMMEL_READINESS: '1', RUN_HOOK_LONE_GUARD_TIMEOUT_MS: '700' });
+  const elapsed = Date.now() - started;
+  assert.equal(ready.status, 2, ready.stderr);
+  assert.match(ready.stderr, /DENY guard-readiness-tools\.sh \(deadline 700ms\)/);
+  assert.equal(ready.stdout, '', 'a deadline deny carries no stdout');
+  assert.ok(elapsed < 8000, `the deny came at the deadline, not after the stalled child (${elapsed}ms)`);
+});
+
+test('readiness residuals: the lone deadline kills the stalled grandchild, not just the guard', () => {
+  const dir = makeTmpDir('hook-bash-readiness-grandchild-');
+  const pidFile = join(dir, 'grandchild.pid');
+  try {
+    readinessMember(dir, READINESS_GUARD, `sleep 30 & echo $! > '${pidFile}'; wait`);
+    const started = Date.now();
+    const ready = spawnSync(process.execPath, [LAUNCHER, ...READINESS_LONE_ARGS, join(dir, READINESS_GUARD)], {
+      encoding: 'utf8',
+      input: PAYLOAD,
+      env: readinessEnv({ HIMMEL_READINESS: '1', RUN_HOOK_LONE_GUARD_TIMEOUT_MS: '700' }),
+    });
+    const elapsed = Date.now() - started;
+    assert.equal(ready.status, 2, ready.stderr);
+    assert.ok(elapsed < 8000, `the deny came at the deadline, not after the grandchild's own exit (${elapsed}ms)`);
+    const pid = Number(readFileSync(pidFile, 'utf8').trim());
+    assert.ok(pid > 1, 'the guard recorded its grandchild');
+    const hasProcfs = existsSync('/proc/self/stat');
+    const isAlive = () => {
+      try { process.kill(pid, 0); } catch (_e) { return false; }
+      try { return readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /, '').charAt(0) !== 'Z'; } catch (_e) { return true; }
+    };
+    let alive = true;
+    const until = Date.now() + 3000;
+    while (alive && Date.now() < until) {
+      alive = isAlive();
+      if (alive) spawnSync('sleep', ['0.1']);
+    }
+    alive = isAlive();
+    if (alive) {
+      try { process.kill(pid, 'SIGKILL'); } catch (_e) { alive = false; }
+    }
+    if (hasProcfs) assert.equal(alive, false, 'the stalled grandchild is gone after the deadline');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('readiness residuals: the lone deadline default sits under the host timeout hooks.json registers', () => {
+  const { DEFAULT_LONE_GUARD_TIMEOUT_MS } = require('./run-hook-with-bash.js');
+  const hooks = JSON.parse(readFileSync(join(HERE, '../../marketplace/plugins/himmel-ops/hooks/hooks.json'), 'utf8'));
+  const entry = hooks.hooks.PreToolUse.flatMap((group) => group.hooks).find((hook) => hook.command.includes(READINESS_GUARD));
+  assert.ok(entry && entry.timeout > 0, 'hooks.json registers the readiness guard with a timeout');
+  assert.ok(DEFAULT_LONE_GUARD_TIMEOUT_MS > 0 && DEFAULT_LONE_GUARD_TIMEOUT_MS < entry.timeout * 1000, String(DEFAULT_LONE_GUARD_TIMEOUT_MS));
+});
+
+test('readiness residuals: the lone deadline override can only lower the default, and a fractional value still denies', () => {
+  const { DEFAULT_LONE_GUARD_TIMEOUT_MS, loneGuardTimeoutMs } = require('./run-hook-with-bash.js');
+  const saved = process.env.RUN_HOOK_LONE_GUARD_TIMEOUT_MS;
+  try {
+    process.env.RUN_HOOK_LONE_GUARD_TIMEOUT_MS = '999999';
+    assert.equal(loneGuardTimeoutMs(), DEFAULT_LONE_GUARD_TIMEOUT_MS);
+    process.env.RUN_HOOK_LONE_GUARD_TIMEOUT_MS = '700.5';
+    assert.equal(loneGuardTimeoutMs(), 700);
+    process.env.RUN_HOOK_LONE_GUARD_TIMEOUT_MS = '0.4';
+    assert.equal(loneGuardTimeoutMs(), 1);
+  } finally {
+    if (saved === undefined) delete process.env.RUN_HOOK_LONE_GUARD_TIMEOUT_MS;
+    else process.env.RUN_HOOK_LONE_GUARD_TIMEOUT_MS = saved;
+  }
+  const ready = readinessLoneRun('sleep 30 & wait', { HIMMEL_READINESS: '1', RUN_HOOK_LONE_GUARD_TIMEOUT_MS: '700.5' });
+  assert.equal(ready.status, 2, ready.stderr);
+  assert.match(ready.stderr, /DENY guard-readiness-tools\.sh \(deadline 700ms\)/);
+});
+
+test('readiness residuals: a guard inside the lone deadline is unchanged, and outside the readiness context no deadline applies', () => {
+  const quick = readinessLoneRun('sleep 0.2', { HIMMEL_READINESS: '1', RUN_HOOK_LONE_GUARD_TIMEOUT_MS: '5000' });
+  assert.equal(quick.status, 0, quick.stderr);
+  assert.equal(quick.stdout, '');
+  const generic = readinessLoneRun('sleep 1.2', { RUN_HOOK_LONE_GUARD_TIMEOUT_MS: '300' });
+  assert.equal(generic.status, 0, generic.stderr);
+});
+
+test('readiness residuals: lone delivery keeps the parsed condition for a missing guard', () => {
+  const missing = join(tmpdir(), 'nowhere', READINESS_GUARD);
+  const ready = spawnSync(process.execPath, [LAUNCHER, ...READINESS_LONE_ARGS, missing], {
+    encoding: 'utf8',
+    env: readinessEnv({ HIMMEL_READINESS: '1' }),
+  });
+  assert.equal(ready.status, 2);
+  assert.equal(ready.stderr, 'guard-readiness-tools: hook script missing while HIMMEL_READINESS=1 (stale checkout?) - failing closed\n');
+  const generic = spawnSync(process.execPath, [LAUNCHER, ...READINESS_LONE_ARGS, missing], {
+    encoding: 'utf8',
+    env: readinessEnv({}),
+  });
+  assert.equal(generic.status, 0, generic.stderr);
+});
+
+// Ordinary and judge policy is untouched: the strictness is keyed to the guard's own basename, never to the
+// marker, the optional flag or must-run status.
+test('readiness residuals: an ordinary guard keeps the non-blocking rc1 and the plain stdout in a chain and alone', () => {
+  const chainRc1 = readinessChainRun(READINESS_BODIES.rc1, { HIMMEL_READINESS: '1' }, 'exit1-ordinary.sh');
+  assert.notEqual(chainRc1.result.status, 2, chainRc1.result.stderr);
+  assert.equal(chainRc1.laterRan, true, 'an ordinary guard\'s rc1 stays a carried non-blocking error');
+  assert.equal(chainRc1.member.outcome, 'error');
+  assert.equal(chainRc1.member.reason, 'rc=1');
+  const chainGarbage = readinessChainRun(READINESS_BODIES.garbage, { HIMMEL_READINESS: '1' }, 'plain-ordinary.sh');
+  assert.equal(chainGarbage.result.status, 0, chainGarbage.result.stderr);
+  assert.equal(chainGarbage.laterRan, true);
+  const loneRc1 = readinessLoneRun(READINESS_BODIES.rc1, { HIMMEL_READINESS: '1' }, { name: 'exit1-ordinary.sh' });
+  assert.equal(loneRc1.status, 1, loneRc1.stderr);
+  const loneGarbage = readinessLoneRun(READINESS_BODIES.garbage, { HIMMEL_READINESS: '1' }, { name: 'plain-ordinary.sh' });
+  assert.equal(loneGarbage.status, 0, loneGarbage.stderr);
+  assert.equal(loneGarbage.stdout, 'garbage');
+});
+
+test('readiness residuals: the judge guards keep their own policy in a chain and alone', () => {
+  const scope = readinessChainRun(READINESS_BODIES.rc1, { HIMMEL_READINESS: '1' }, 'guard-judge-write-scope.sh');
+  assert.equal(scope.result.status, 2, scope.result.stderr);
+  assert.match(scope.result.stderr, /DENY guard-judge-write-scope\.sh \(rc=1\)/);
+  const scopeGarbage = readinessChainRun(READINESS_BODIES.garbage, { HIMMEL_READINESS: '1' }, 'guard-judge-write-scope.sh');
+  assert.equal(scopeGarbage.result.status, 0, 'must-run alone does not make plain stdout on exit 0 a refusal');
+  assert.equal(scopeGarbage.laterRan, true);
+  const loneRc1 = readinessLoneRun(READINESS_BODIES.rc1, { HIMMEL_READINESS: '1' }, { name: 'guard-judge-writes.sh' });
+  assert.equal(loneRc1.status, 1, loneRc1.stderr);
+  const loneGarbage = readinessLoneRun(READINESS_BODIES.garbage, { HIMMEL_READINESS: '1' }, { name: 'guard-judge-writes.sh' });
+  assert.equal(loneGarbage.status, 0, loneGarbage.stderr);
+  assert.equal(loneGarbage.stdout, 'garbage');
+  const plainLone = readinessLoneRun(READINESS_BODIES.rc1, { HIMMEL_WORKER: '1' }, {
+    name: 'block-worker-write-fence.sh',
+    args: ['--optional', '--fail-closed-when', 'HIMMEL_WORKER=1'],
+  });
+  assert.equal(plainLone.status, 1, 'another guard under its own --fail-closed-when keeps the passthrough');
+});
+
+// The shipped guard through the runner: the fixtures above stand for exactly this protocol.
+test('readiness residuals: the real guard is allowed for its two tools and denied for others, in a chain and alone', (t) => {
+  const real = join(HERE, READINESS_GUARD);
+  assert.ok(existsSync(real), 'the guard script ships next to the runner');
+  if (!(process.env.PATH || '').split(':').some((d) => existsSync(join(d, 'jq')))) {
+    t.skip('jq unavailable: real readiness guard fixture not run');
+    return;
+  }
+  const call = (args, tool) => spawnSync(process.execPath, [LAUNCHER, ...args, real], {
+    encoding: 'utf8',
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: {} }),
+    env: readinessEnv({ HIMMEL_READINESS: '1' }),
+  });
+  for (const args of [['--chain'], READINESS_LONE_ARGS]) {
+    for (const tool of ['mcp__readiness__inspect', 'mcp__readiness__act']) {
+      const allow = call(args, tool);
+      assert.equal(allow.status, 0, `${args[0]} ${tool}: ${allow.stderr}`);
+      assert.equal(allow.stdout, '');
+    }
+    const deny = call(args, 'Bash');
+    assert.equal(deny.status, 2, `${args[0]} Bash`);
+    assert.match(deny.stdout, /readiness tool-deny: not-allowed/);
+  }
+});
+
+const SIGNALS_OFF = { RUN_HOOK_CHAIN_SLOW_LOAD_RATIO: '1000', RUN_HOOK_CHAIN_SLOW_PACE_MS: '600000' };
+const SLOW_PACE = { RUN_HOOK_CHAIN_SLOW_LOAD_RATIO: '1000', RUN_HOOK_CHAIN_SLOW_PACE_MS: '200' };
+const LOAD_ONLY = { RUN_HOOK_CHAIN_SLOW_LOAD_RATIO: '0', RUN_HOOK_CHAIN_SLOW_PACE_MS: '600000' };
+const SLOW_WINDOW = { RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '2000', RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '2000' };
+const SLOW_ADVISORIES = [['adv-slow-1.sh', 'sleep 0.3'], ['adv-slow-2.sh', 'sleep 0.3'], ['adv-slow-3.sh', 'sleep 0.3']];
+
+function withSlowChain(members, fn) {
+  const dir = makeTmpDir('hook-bash-slow-');
+  const cleanup = () => rmSync(dir, { recursive: true, force: true });
+  let out;
+  try {
+    for (const [name, body] of members) {
+      writeFileSync(join(dir, name), `#!/usr/bin/env bash\n: > "$(dirname "$0")/ran-${name}"\n${body}\n`);
+      chmodSync(join(dir, name), 0o755);
+    }
+    out = fn(dir, members.map(([name]) => join(dir, name)));
+  } catch (err) {
+    cleanup();
+    throw err;
+  }
+  if (out && typeof out.then === 'function') return out.finally(cleanup);
+  cleanup();
+  return out;
+}
+
+function slowEnv(dir, env) {
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('RUN_HOOK_CHAIN_')));
+  return { ...inherited, RUN_HOOK_CHAIN_SKIP_LOG: join(dir, 'skips.jsonl'), RUN_HOOK_CHAIN_RUN_LOG: join(dir, 'runs.jsonl'), ...env };
+}
+
+function runDeclared(dir, paths, { option = null, env = {} } = {}) {
+  const args = [LAUNCHER, '--chain', ...(option ? [option] : []), ...paths];
+  const result = spawnSync(process.execPath, args, { encoding: 'utf8', input: PAYLOAD, env: slowEnv(dir, env) });
+  const rows = jsonlRows(join(dir, 'runs.jsonl'));
+  return { result, row: rows.length ? rows[rows.length - 1] : null };
+}
+
+const memberEntry = (row, name) => (row && Array.isArray(row.members) ? row.members.find((m) => m.member === name) : undefined);
+
+test('R1: a slow chain that declares its ceiling lets an ordinary allowed call through', () => {
+  withSlowChain([...SLOW_ADVISORIES, ['block-read-secrets.sh', 'sleep 2.5']], (dir, paths) => {
+    const env = { ...SLOW_WINDOW, ...SLOW_PACE };
+    const { result, row } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(row.host.stretched, 1);
+    assert.equal(row.host.declaredS, 61);
+    const entry = memberEntry(row, 'block-read-secrets.sh');
+    assert.equal(entry.stretched, true);
+    assert.equal(entry.budget, 8000);
+    assert.equal(entry.baseBudget, 2000);
+  });
+});
+
+test('R1-N: a must-run guard that refuses on a slow host stays refused, with its own reason', () => {
+  const body = "sleep 2.5; printf 'secret read refused by the guard\\n' >&2; exit 2";
+  withSlowChain([...SLOW_ADVISORIES, ['block-read-secrets.sh', body]], (dir, paths) => {
+    const { result } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env: { ...SLOW_WINDOW, ...SLOW_PACE } });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /secret read refused by the guard/);
+    assert.doesNotMatch(result.stderr, /did not evaluate this call/);
+  });
+});
+
+test('R1-C: a must-run guard that crashes on a slow host stays refused', () => {
+  withSlowChain([...SLOW_ADVISORIES, ['block-read-secrets.sh', 'sleep 2.5; exit 1']], (dir, paths) => {
+    const { result, row } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env: { ...SLOW_WINDOW, ...SLOW_PACE } });
+    assert.equal(result.status, 2, result.stderr);
+    assert.ok(row, `no run row: ${result.stderr}`);
+    const entry = memberEntry(row, 'block-read-secrets.sh');
+    assert.equal(entry.outcome, 'deny');
+    assert.equal(entry.reason, 'CRASH');
+    assert.equal(row.host.stretched, 1);
+  });
+});
+
+test('R2: on a fast host a declared chain keeps today\'s window', () => {
+  const advisories = [['adv-fast-1.sh', ':'], ['adv-fast-2.sh', ':'], ['adv-fast-3.sh', ':']];
+  withSlowChain([...advisories, ['block-read-secrets.sh', 'sleep 2.5']], (dir, paths) => {
+    const { result, row } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env: { ...SLOW_WINDOW, ...SIGNALS_OFF } });
+    assert.equal(result.status, 2, result.stderr);
+    assert.ok(row, `no run row: ${result.stderr}`);
+    const entry = memberEntry(row, 'block-read-secrets.sh');
+    assert.equal(entry.reason, 'ETIMEDOUT');
+    assert.equal(entry.budget, 2000);
+    assert.equal(row.host.stretched, 0);
+  });
+});
+
+test('R2b: a chain with no declared ceiling keeps today\'s window at a slow pace', () => {
+  withSlowChain([...SLOW_ADVISORIES, ['block-read-secrets.sh', 'sleep 2.5']], (dir, paths) => {
+    const { result, row } = runDeclared(dir, paths, { env: { ...SLOW_WINDOW, ...SLOW_PACE } });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /DENY block-read-secrets\.sh \(budget=2000ms /);
+    assert.equal(memberEntry(row, 'block-read-secrets.sh').reason, 'ETIMEDOUT');
+    assert.ok(row.host, 'the run row carries a host field');
+    assert.equal(row.host.declaredS, null);
+    assert.equal(row.host.stretched, 0);
+    assert.equal(row.host.loadRatio, null);
+  });
+});
+
+test('R3: with no earlier member the load signal stretches a declared chain', () => {
+  withSlowChain([['block-read-secrets.sh', 'sleep 2.5']], (dir, paths) => {
+    const { result, row } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env: { ...SLOW_WINDOW, ...LOAD_ONLY } });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(typeof row.host.loadRatio, 'number');
+    assert.equal(row.host.stretched, 1);
+  });
+});
+
+test('R3-N: a must-run guard stretched by load that refuses stays refused, with its own reason', () => {
+  const body = "sleep 2.5; printf 'refused under load\\n' >&2; exit 2";
+  withSlowChain([['block-read-secrets.sh', body]], (dir, paths) => {
+    const { result } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env: { ...SLOW_WINDOW, ...LOAD_ONLY } });
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /refused under load/);
+    assert.doesNotMatch(result.stderr, /did not evaluate this call/);
+  });
+});
+
+function runWithLateStdin(args, env, delayMs) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, args, { env });
+    let stderr = '';
+    child.stdout.resume();
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    const timer = setTimeout(() => child.stdin.end(PAYLOAD), delayMs);
+    const hang = setTimeout(() => child.kill('SIGKILL'), 15000);
+    child.on('close', (status) => {
+      clearTimeout(timer);
+      clearTimeout(hang);
+      resolve({ status, stderr });
+    });
+  });
+}
+
+async function retryFlakyAsync(fn, expectedMessages, attempts = 3) {
+  const messages = Array.isArray(expectedMessages) ? expectedMessages : [expectedMessages];
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      await fn();
+      return;
+    } catch (err) {
+      if (!(err instanceof assert.AssertionError) || !messages.some((m) => err.message.includes(m)) || i === attempts) throw err;
+    }
+  }
+}
+
+test('R4: a stretched window never passes the declared deadline, measured from process start', async () => {
+  const late = 'the chain ended later than its declared deadline';
+  await retryFlakyAsync(() => withSlowChain([...SLOW_ADVISORIES, ['block-read-secrets.sh', 'sleep 30']], async (dir, paths) => {
+    const env = slowEnv(dir, { ...SLOW_WINDOW, ...SLOW_PACE, RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '57000' });
+    const started = Date.now();
+    const result = await runWithLateStdin([LAUNCHER, '--chain', '--entry-timeout-s=61', ...paths], env, 1000);
+    const wall = Date.now() - started;
+    assert.equal(result.status, 2, result.stderr);
+    assert.ok(wall < 15000, `hang guard: the chain ran ${wall}ms`);
+    const rows = jsonlRows(join(dir, 'runs.jsonl'));
+    const row = rows[rows.length - 1];
+    assert.ok(row, `no run row: ${result.stderr}`);
+    assert.ok(row.host.preClockMs >= 900, `stdin was held back 1 s, preClockMs=${row.host.preClockMs}`);
+    assert.ok(row.elapsed + row.host.preClockMs <= 4700, `${late}: elapsed=${row.elapsed} preClockMs=${row.host.preClockMs}`);
+  }), [late, 'stdin was held back']);
+});
+
+test('R4b: on a fast host a declared chain still ends by its declared deadline, whatever the entry default', async () => {
+  const late = 'the chain ended later than its declared deadline';
+  await retryFlakyAsync(() => withSlowChain([['block-read-secrets.sh', 'sleep 30']], async (dir, paths) => {
+    const env = slowEnv(dir, {
+      ...SIGNALS_OFF,
+      RUN_HOOK_CHAIN_MEMBER_TIMEOUT_MS: '10000',
+      RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: '180000',
+      RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS: '57000',
+    });
+    const result = await runWithLateStdin([LAUNCHER, '--chain', '--entry-timeout-s=61', ...paths], env, 0);
+    assert.equal(result.status, 2, result.stderr);
+    const rows = jsonlRows(join(dir, 'runs.jsonl'));
+    const row = rows[rows.length - 1];
+    assert.ok(row, `no run row: ${result.stderr}`);
+    assert.equal(row.host.stretched, 0);
+    const entry = memberEntry(row, 'block-read-secrets.sh');
+    assert.ok(['ETIMEDOUT', 'ENTRY_DEADLINE'].includes(entry.reason), `denied by the deadline: reason=${entry.reason}`);
+    assert.ok(entry.budget < 4000, `the window is capped by the declared deadline: budget=${entry.budget}`);
+    assert.ok(row.elapsed + row.host.preClockMs <= 4700, `${late}: elapsed=${row.elapsed} preClockMs=${row.host.preClockMs}`);
+  }), late);
+});
+
+test('R6: the load read and the slow signal never throw', () => {
+  const { readLoadRatio, hostSlow } = require('./run-hook-with-bash.js');
+  assert.equal(typeof readLoadRatio, 'function', 'readLoadRatio is exported');
+  assert.equal(typeof hostSlow, 'function', 'hostSlow is exported');
+  const boom = () => { throw new Error('boom'); };
+  assert.equal(readLoadRatio({ loadavg: boom, availableParallelism: () => 4 }), null);
+  assert.equal(readLoadRatio({ loadavg: () => [8, 0, 0], cpus: boom }), null);
+  assert.equal(readLoadRatio({ loadavg: () => [3, 0, 0] }), 3);
+  assert.equal(readLoadRatio({ loadavg: () => [8, 0, 0], availableParallelism: () => 4 }), 2);
+  const throwingCtx = { get loadRatio() { throw new Error('boom'); } };
+  assert.equal(hostSlow(throwingCtx, { paceSamples: [], memberTimings: [], pace: null }), false);
+  const st = {
+    paceSamples: [10],
+    memberTimings: [{ basename: 'adv.sh', elapsedMs: 15000, startedAt: 0 }, { basename: 'b.sh', elapsedMs: 10, startedAt: 0 }],
+    pace: null,
+  };
+  assert.equal(hostSlow({ loadRatio: null }, st), false);
+  assert.equal(st.pace, null, 'a skipped member is not a pace sample');
+});
+
+test('R6 chain: a failed load read never counts as slow, even at load mark 0', () => {
+  withSlowChain([['block-read-secrets.sh', 'sleep 2.5']], (dir, paths) => {
+    const stub = join(dir, 'loadavg-throws.cjs');
+    writeFileSync(stub, "require('node:os').loadavg = () => { throw new Error('stubbed loadavg'); };\n");
+    const env = { ...SLOW_WINDOW, ...LOAD_ONLY, NODE_OPTIONS: `--require "${stub}"` };
+    const { result, row } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env });
+    assert.equal(result.status, 2, result.stderr);
+    assert.ok(row, `no run row: ${result.stderr}`);
+    const entry = memberEntry(row, 'block-read-secrets.sh');
+    assert.equal(entry.reason, 'ETIMEDOUT');
+    assert.equal(entry.budget, 2000);
+    assert.equal(row.host.loadRatio, null);
+    assert.equal(row.host.stretched, 0);
+  });
+});
+
+test('R7: every other spelling of the ceiling option is refused before any member runs', () => {
+  withSlowChain([['allow.sh', ':']], (dir, [member]) => {
+    const spellings = [
+      ...['60', '0', 'abc', '601', '0180', '1e2', '0x78', '+180', '180.0', '$X'].map((v) => ['--chain', `--entry-timeout-s=${v}`, member]),
+      ['--chain', '--entry-timeout"-s=180"', member],
+      ['--entry-timeout-s=180', member],
+      ['--entry-timeout-s=180', '--chain', member],
+      ['--chain', '--entry-timeout-s=180', '--entry-timeout-s=180', member],
+      ['--chain', '--lifecycle', '--entry-timeout-s=180', member],
+      ['--chain', '--entry-timeout-s=180', '--lifecycle', member],
+      ['--chain', '--entry-timeout-s', '180', member],
+      ['--chain', member, '--entry-timeout-s=180'],
+    ];
+    for (const args of spellings) {
+      const result = spawnSync(process.execPath, [LAUNCHER, ...args], { encoding: 'utf8', input: PAYLOAD, env: slowEnv(dir, SIGNALS_OFF) });
+      assert.equal(result.status, 2, `${args.join(' ')}: ${result.stderr}`);
+      assert.match(result.stderr, /entry-timeout/, args.join(' '));
+      assert.equal(ran(dir, 'allow.sh'), false, `${args.join(' ')} ran a member`);
+    }
+  });
+});
+
+test('R8: after a stretch, a later fast must-run member is judged against the declared deadline', () => {
+  const members = [
+    ['block-read-secrets.sh', 'sleep 2.5'],
+    ['adv-fast.sh', ':'],
+    ['block-destructive-commands.sh', ':'],
+  ];
+  withSlowChain(members, (dir, paths) => {
+    const env = { ...SLOW_WINDOW, ...LOAD_ONLY, RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS: '3000' };
+    const { result, row } = runDeclared(dir, paths, { option: '--entry-timeout-s=61', env });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(ran(dir, 'block-destructive-commands.sh'), true);
+    const second = memberEntry(row, 'block-destructive-commands.sh');
+    assert.equal(second.outcome, 'allow');
+    assert.equal(second.stretched, undefined);
+    assert.ok(second.budget >= 500, `budget=${second.budget}`);
   });
 });

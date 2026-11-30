@@ -5,9 +5,45 @@ description: "Rule version intake, reversion, discharge; status, burn-down, READ
 
 # release-manager — every placement into a release is a reasoned ruling
 
+> **Parked.** The model judge is parked. `jira release rm-run <R>`
+> places every request by the door's fixed rules (`scripts/jira/src/release/door.ts`),
+> with no model call. `release claim` and `release rule` refuse. The ruling
+> procedure below is the removed judge's text: no code reads it, and no switch
+> brings the model judge back. STATUS, BURN-DOWN and READY are unchanged.
+>
+> An INTAKE is placed by the first rule that matches:
+>
+> | Rule | When | Placement (ground) |
+> |---|---|---|
+> | R | a version-repair request from the repair run | the version Jira shows (`door:repair`) |
+> | O | the key's newest operator decision is newer than its newest ruling | what the record says (`door:operator:<O-id>`) |
+> | Ch | the chief placed it (`request --chief-reason`) | the asked version (`door:chief`) |
+> | F | closed with a merged PR | the asked version (`door:done`) |
+> | A | labelled `operator-directed`, or a bridge ask | the version it names, else current (`door:operator-ask`) |
+> | S | the required remainder of a parent | the parent's version (`door:rest-of:<P>`) |
+> | W | In Progress | current (`door:started`) |
+> | H | High or Highest | current (`door:serious:<prio>`) |
+> | M | anything else | the backlog (`door:mild`) |
+>
+> A mild ticket stays in the backlog unless the promise needs it. Before it moves,
+> check it is truly below High: a High ticket is rule H and goes to current. A
+> ticket below High that the promise still needs goes to the next version only
+> when the chief places it with a written reason (`request --chief-reason`, rule
+> Ch). The operator's words (2026-11-28): "backlog unleess it is needed and than 1.
+> is it relly below high, if yes and still needed than next versison otherwise its
+> a nice to have/residual".
+>
+> A key never leaves a version it holds: only rules Ch to W move it nearer
+> current, and anything else keeps it where it is (`door:stays:<W>`). Rules R and
+> O are not clamped. A REVERSION toward current moves only when rules Ch to W
+> place the key in that version or nearer current; any other REVERSION keeps the
+> key. Only the operator moves a key out. A DISCHARGE is
+> accepted for a resolved ticket. A ruling made on the operator's authority
+> stands until a newer operator record (`door:operator-standing:<R-id>`).
+
 For the release manager only (`HIMMEL_RELEASE_MANAGER=1`). Requests are ruled
-by the on-demand batch `jira release rm-run <R>`, which reads this skill as its
-judge's instructions; STATUS, BURN-DOWN and READY run in an on-demand session
+by the on-demand batch `jira release rm-run <R>`, which places them by the door's
+rules with no model call (the parked judge's instructions are the rest of this skill); STATUS, BURN-DOWN and READY run in an on-demand session
 armed from `docs/handover/rm-brief-template.md`. Every verb is a thin procedure over
 `jira release`; the engine holds the formulas, the signatures and the checks,
 so the board, the tick and this skill count the same way. Run the CLI by its
@@ -24,7 +60,7 @@ chain (decision 100), and names its ground.
   `chain:<name>`, `receipt`, `defer:<why>`, `resequence:<why>` (a move within
   the release), `resolved:<resolution>` (a DISCHARGE). A ground explains the
   ruling; it never authorizes a placement by itself.
-- **Follow-ups**: a follow-up enters current only if it blocks a bucket ticket (its why names it, or `--remainder`) or is critical, a regression or a broken flow; otherwise BACKLOG.
+- **Follow-ups**: a follow-up enters current only if it blocks a bucket ticket (its why names it, or `--remainder`) or is critical, a regression or a broken flow; otherwise BACKLOG. A required remainder is typed evidence on the request (`remainder: true` with `follow_up_of: <parent>`, filed by `create --follow-up-of --remainder` or `request --required-by <parent>`); optional hardening carries no flag. The relation is the child's newest live INTAKE-to-current request (a later request that drops it or names another parent replaces it; `request --required-by` on an open request updates that request's evidence once). `state --json` lists every such child of an open current parent that is still outside the version under `remainder_conflicts` with its owner and next command (`unknown` names what the mirror cannot say); the list admits nothing, so a conflict is ruled like any request: a gated placement (operator-directed, High or Highest) needs the operator's words and an ordinary ungated one is ruled on its merits. A refusal's ack ends the notice, not the contradiction: the child stays the chief's, with a refile remedy, never `rm-run`.
 - **Class** is derived by the engine from the target version: `current` (the
   active version), `next` (a later version of the release), `backlog`.
 - **Sector** (`--sector`) is required. A ticket with no sector: ask the chief
@@ -82,15 +118,29 @@ The chief writes the request and sends `REQ <id>`. Then:
 3. `release apply <R> <R-id>` — writes Jira, reads it back, records `applied`,
    posts the receipt comment, records `receipted`, and prints the RULING line.
    Re-run it after any failure: it is idempotent and never posts twice.
+   Each phase is its own signed row of `rulings.jsonl`. A finished ruling is two or three lines: `intent` then `void`, or `intent`, `applied` and `receipted`. Count rulings by distinct `id`, and applied ones by `receipted` rows, never by lines. Never edit or de-duplicate the file: it is a hash chain, and a removed row leaves every later row unverified.
 4. Send the chief the printed line, verbatim:
    `RULING <id> <req> <verb> <key> <op> <from>→<to> <outcome> <class> sector=<s> — <ground>: <reason>`.
    Only a receipted ruling is sent.
 
 A refusal is a fact to act on, not to route around: UNKNOWN state, a pending
 intent, a missing supersedes, an uncovered authority. Report a refusal you
-cannot resolve to the chief as a `FINDING`. The `rm-run` judge reports a request it
+cannot resolve to the chief as a `FINDING`. The parked `rm-run` judge reports a request it
 cannot rule (no sector, missing input) as `{"req","outcome":"HOLD","reason"}`: no
 ruling is written and the request stays claimed for the next batch.
+
+Verify the outcome, not the printed line. An out-of-version approval is a 14-day work permission only: it files no
+placement and answers for none, so `request` queues, or refuses, an INTAKE with or without it (`REQ Q-…` is the queued
+placement; an ordinary key needs no words). A gated request files without words only when one words-checked operator decision already on record names that key and that exact placement; it must be the newest decision on the key among those for the request's versions, for no version, or keeping the key in the backlog (two at the same instant refuse), newer than every ruling on the key, and the operator and rulings chains must verify to their end. Otherwise the words are required as before, and a work permission never counts. A ruling is finished when
+`state --json` lists it under no `unfinished_rulings` (intent or applied means the Jira write, the admissions row or the
+receipt is still owed). `status: replay` means `rm-run` finishes it; `status: blocked` is a cross-version move the mirror
+shows in neither version with no journalled proof the removal was this ruling's own write: `rm-run` writes no Jira change,
+admissions row or receipt for it (each run still takes its lease and writes its run record, and the first records one
+`mismatch` event; a repeat on the unchanged move adds none), and `observed` and `next` name the chief's two repairs (`jira fix-version`), after which `rm-run` writes the row and
+receipt once. Never read a blocked move as an `rm-run` job. A
+BACKLOG or KEEP refusal of a backlog-to-version ask is not fulfilled intent: it appears in `refused_asks` with its
+ground and exact `remedy`, and the same ask repeated word for word queues nothing until its evidence, the operator's
+words or an `ack` changes.
 
 ## STATUS
 
@@ -115,16 +165,30 @@ Every row is PASS, FAIL or UNKNOWN, and UNKNOWN fails:
 
 1. every baseline key of `v` is terminal or carries an effective move out;
 2. every effective `in` key of `v` is terminal;
-3. no open Critical, Blocker or Highest bug is `in` (or emergency) for `v`;
+3. `jira version-ready <v> --sha <candidate full sha>` exited 0. Your Jira
+   allowlist does not run it: the chief runs it with
+   `--out release/<R>/version-ready-<v>-<sha7>.txt`, which ends with
+   `sha=<sha>` and `exit=<code>`. A missing file, a `sha=` line naming
+   another sha, or no `exit=` line is UNKNOWN. Its rows: the
+   members done (`frozen-set`), no open Highest or High bug and none labelled
+   critical, blocker or v1-blocker (`no-blocker-bug`), no open station-adhoc
+   ticket, the newest run of every workflow and event green at the sha (`main-ci`), the
+   frozen keys folded (`done-fold`), every promise sentence shown true with
+   its proof (`promise-proof`), and no open owed step on a member
+   (`owed-steps`);
 4. no leaks, no open or claimed requests for `v`, no integrity lines;
 5. every required check succeeded on the candidate sha;
 6. the fold covers every Done key merged in the tag range;
 7. no open PR is linked to an `in` key of `v` without a deferral ruling.
 
-Sync the mirror first (`mirror`), then read the state. Write
-`release/<R>/ready-<v>-<sha7>.md` and send
-`READY <v|R> <sha> TAG-READY|NOT-READY <path>`. The operator tags and judges
-stability; a FAIL row is overridden only by an operator record naming it.
+Sync the mirror first (`mirror`), then read that file and the state.
+Write `release/<R>/ready-<v>-<sha7>.md` with the file's content and the
+state rows, and send `READY <v|R> <sha> TAG-READY|NOT-READY <path>`.
+TAG-READY only when every row passes. A FAIL row is overridden only by an
+operator record naming it; for row 3 the record names the command's row id
+and each FAIL item it exempts (a key, a sentence number or an owed-row id),
+and you list each exempted FAIL line in the file.
+The operator confirms the cut; the chief then cuts it.
 
 ## Lease and hand-off
 

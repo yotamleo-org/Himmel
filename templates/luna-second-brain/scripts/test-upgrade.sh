@@ -969,7 +969,6 @@ t34_notdir="$TMP/t34-not-a-dir"; printf 'x\n' > "$t34_notdir"
 t34_mktemp_rc=$(TMPDIR="$t34_notdir" mktemp -t luna-upgrade-probe.XXXXXX >/dev/null 2>&1; echo $?)
 # PLATFORM GUARD: macOS `mktemp -t` can succeed under a non-directory TMPDIR, so
 # the abort path cannot be provoked there; skip rather than assert a vacuous pass.
-# ponytail: T34 unexercised on hosts whose mktemp -t survives a bad TMPDIR, needs a mktemp shim on PATH to force the failure (HIMMEL-3699).
 if [ "$t34_mktemp_rc" -eq 0 ]; then
     echo "SKIP T34: mktemp -t succeeds under a non-directory TMPDIR on this platform"
 else
@@ -2038,6 +2037,43 @@ T="$TMP/t72c-tmpl"; V="$TMP/t72c-vault"; make_template "$T" "1.0.0"; t72_install
 mkdir -p "$V"; stamp_vault "$V" "0.9.0"
 run_upgrade --yes >/dev/null 2>&1; rc=$?
 assert_eq "T72 control: a vault with no .git skips the installer" "0" "$rc"
+
+T="$TMP/t73-tmpl"; V="$TMP/t73-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.9.0"
+printf '# starter feeds\nhttps://example.invalid/releases.atom Example skip=alpha\n' > "$T/.feed-clip-feeds"
+out=$(run_upgrade 2>&1)
+case "$out" in *"WRITE-NEW    .feed-clip-feeds"*) pass "T73 dry run plans the feed list as a new file" ;; *) fail "T73 dry run plans the feed list as a new file" "got: $out" ;; esac
+assert_eq "T73 dry run writes nothing" "MISSING" "$(sha_of "$V/.feed-clip-feeds")"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T73 upgrade rc" "0" "$rc"
+assert_eq "T73 a vault without the feed list gets the template's" "$(sha_of "$T/.feed-clip-feeds")" "$(sha_of "$V/.feed-clip-feeds")"
+
+T="$TMP/t73b-tmpl"; V="$TMP/t73b-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.9.0"
+printf '# starter feeds\nhttps://example.invalid/releases.atom Example skip=alpha\n' > "$T/.feed-clip-feeds"
+printf '# my feeds\nhttps://example.invalid/mine.atom Mine\n' > "$V/.feed-clip-feeds"
+mine=$(sha_of "$V/.feed-clip-feeds")
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T73 upgrade rc over an edited feed list" "0" "$rc"
+assert_eq "T73 an edited feed list is left byte for byte" "$mine" "$(sha_of "$V/.feed-clip-feeds")"
+printf '# starter feeds, newer\nhttps://example.invalid/releases.atom Example skip=alpha,rc\n' > "$T/.feed-clip-feeds"
+stamp_vault "$V" "0.9.0"
+run_upgrade --yes >/dev/null 2>&1
+assert_eq "T73 a later template change to the feed list does not overwrite the vault's" "$mine" "$(sha_of "$V/.feed-clip-feeds")"
+
+T="$TMP/t74-tmpl"; V="$TMP/t74-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.9.0"
+printf '<!-- pointer -->\n\nRules live in _CLAUDE.md.\n\n## Antigravity\nUse bash scripts/lib/qmd-bounded.sh.\n' > "$T/AGENTS.md"
+mkdir -p "$T/.agents"; printf '{}\n' > "$T/.agents/hooks.json"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T74 upgrade rc" "0" "$rc"
+assert_eq "T74 a vault without AGENTS.md receives the template's" "$(sha_of "$T/AGENTS.md")" "$(sha_of "$V/AGENTS.md")"
+assert_eq "T74 no workspace .agents/hooks.json is copied into the vault" "MISSING" "$(sha_of "$V/.agents/hooks.json")"
+T="$TMP/t74b-tmpl"; V="$TMP/t74b-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.9.0"
+printf 'new AGENTS.md\n' > "$T/AGENTS.md"; printf 'old AGENTS.md\n' > "$V/AGENTS.md"
+run_upgrade --yes >/dev/null 2>&1
+assert_eq "T74 a stale vault AGENTS.md is refreshed" "$(sha_of "$T/AGENTS.md")" "$(sha_of "$V/AGENTS.md")"
+SETUP_SH="$HERE/setup.sh"; REAL_AGENTS="$HERE/../AGENTS.md"
+if grep -E 'README\.md.*_CLAUDE\.md' "$SETUP_SH" | grep -q 'AGENTS\.md'; then pass "T74 setup.sh initial commit list includes AGENTS.md"; else fail "T74 setup.sh initial commit list includes AGENTS.md" "AGENTS.md absent from the _p list"; fi
+if grep -q '_CLAUDE\.md' "$REAL_AGENTS" && grep -q 'scripts/lib/qmd-bounded\.sh' "$REAL_AGENTS" && grep -qi 'antigravity' "$REAL_AGENTS"; then pass "T74 template AGENTS.md keeps the _CLAUDE.md pointer and has the Antigravity addendum"; else fail "T74 template AGENTS.md keeps the _CLAUDE.md pointer and has the Antigravity addendum" "missing pointer, qmd-bounded or Antigravity"; fi
+if [ ! -e "$HERE/../.agents/hooks.json" ]; then pass "T74 the template ships no .agents/hooks.json"; else fail "T74 the template ships no .agents/hooks.json" "present"; fi
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All upgrade tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi

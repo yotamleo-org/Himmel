@@ -1,0 +1,304 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+unset ARMAUTOMERGE CR_MERGE_GATE_OK CR_REQUIRE_CROSS_MODEL
+export FORCE_COLOR=3
+export HIMMEL_POLICY_FOLLOWS_HOME=1
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LIB_DIR="$SCRIPT_DIR/../lib"
+# shellcheck source=../lib/timeout-bin.sh
+. "$LIB_DIR/timeout-bin.sh"
+# shellcheck source=../lib/fixture-tempdir.sh
+. "$LIB_DIR/fixture-tempdir.sh"
+
+PASS=0
+FAIL=0
+LAST_CLEAR_OUT=""
+pass() { PASS=$((PASS + 1)); }
+fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1" >&2; }
+
+REPO_TEMPLATE=""
+FLOOR_KEYS=$(fixture_mktemp_dir) || { echo "FAIL: mktemp for the key dir failed" >&2; exit 1; }
+trap '[ -n "$REPO_TEMPLATE" ] && rm -rf "$REPO_TEMPLATE"; rm -rf "$FLOOR_KEYS"' EXIT
+export CR_FLOOR_KEY_DIR="$FLOOR_KEYS/keys"
+printf '{"allowFrom":["12345"]}\n' > "$FLOOR_KEYS/access.json"
+export TELEGRAM_ACCESS_PATH="$FLOOR_KEYS/access.json"
+export MERGE_BLOCK_ALERT_CMD=true
+
+build_repo_template() {
+    REPO_TEMPLATE=$(fixture_mktemp_dir) || return 1
+    (
+        fixture_enter_git_init_dir "$REPO_TEMPLATE" || exit 1
+        git init -q -b main .
+        git config user.email t@t.t; git config user.name t
+        echo hi > f.txt
+        git add f.txt
+        git commit -qm "base"
+        git checkout -qb feat/x
+        echo more >> f.txt
+        echo ':' > g.sh
+        git add g.sh
+        git commit -qam "work"
+        git init -q --bare .git/test-origin.git
+        git remote add origin .git/test-origin.git
+        git push -q -u origin feat/x
+    ) >/dev/null 2>&1 || { rm -rf "$REPO_TEMPLATE"; return 1; }
+    mkdir -p "$REPO_TEMPLATE/scripts/cr" "$REPO_TEMPLATE/scripts/lib" "$REPO_TEMPLATE/scripts/lint" "$REPO_TEMPLATE/bin" \
+        || { rm -rf "$REPO_TEMPLATE"; return 1; }
+    local f
+    for f in clear-review-marker.sh ledger-append.sh blast-scope.cjs anchor-handoff.sh set-impl-family.sh review-round.sh ledger-amend-auth.js claude-floor.mjs; do
+        cp "$SCRIPT_DIR/$f" "$REPO_TEMPLATE/scripts/cr/$f" \
+            || { echo "FAIL: cp $f into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
+    done
+    for f in chokepoint-seam-guard.sh env-alias.sh legacy-names.sh shared-branch-lock.sh review-default-base.sh timeout-bin.sh merge-block-alert.sh; do
+        cp "$LIB_DIR/$f" "$REPO_TEMPLATE/scripts/lib/$f" \
+            || { echo "FAIL: cp $f into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
+    done
+    cp "$SCRIPT_DIR/../lint/check-history-comments.sh" "$SCRIPT_DIR/../lint/ticket-refs.awk" "$SCRIPT_DIR/../lint/ticket-ref-allow.tsv" "$REPO_TEMPLATE/scripts/lint/" \
+        || { echo "FAIL: cp history-comments gate files into template failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
+    git -C "$REPO_TEMPLATE" add -A scripts/cr scripts/lib scripts/lint bin \
+        || { echo "FAIL: git add of template scaffold failed" >&2; rm -rf "$REPO_TEMPLATE"; return 1; }
+}
+
+make_repo() {
+    tmp=$(fixture_mktemp_dir) || return 1
+    cp -r "$REPO_TEMPLATE"/. "$tmp"/ || { rm -rf "$tmp"; return 1; }
+}
+
+write_marker() {
+    local tmp="$1" sha="$2" base ts="2026-12-01T10:00:00+00:00"
+    base=$(git -C "$tmp" rev-parse --verify refs/heads/main)
+    mkdir -p "$tmp/.git/cr-pending/feat"
+    printf '%s | %s | full | origin | refs/heads/feat/x | .git/test-origin.git | %s\n' "$ts" "$sha" "$base" > "$tmp/.git/cr-pending/feat/x"
+}
+
+write_ledger() {
+    local tmp="$1" l; shift
+    : > "$tmp/.git/cr-critic-scores.jsonl"
+    for l in "$@"; do printf '%s\n' "$l" >> "$tmp/.git/cr-critic-scores.jsonl"; done
+}
+
+avail_ok() { printf '{"kind":"avail","head":"%s","model":"codex","status":"ok"}' "$1"; }
+tip_row() { printf '{"kind":"%s","ts":"2026-12-01T10:30:00Z","branch":"feat/x","head":"%s","status":"ok"}' "$1" "$2"; }
+
+stub_gh() {
+    printf "#!/usr/bin/env bash\nfor a in \"\$@\"; do [ \"\$a\" = \"--head\" ] && exit 0; done\nexit 1\n" > "$1/bin/gh"
+    chmod +x "$1/bin/gh"
+}
+stub_check_ci() {
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$1/scripts/check-ci.sh"
+    chmod +x "$1/scripts/check-ci.sh"
+}
+
+stub_gh_pr() {
+    printf "#!/usr/bin/env bash\nfor a in \"\$@\"; do [ \"\$a\" = \"--head\" ] && { echo \"7 %s\"; exit 0; }; done\nexit 1\n" "$2" > "$1/bin/gh"
+    chmod +x "$1/bin/gh"
+}
+stub_check_ci_needs_carry() {
+    printf '#!/usr/bin/env bash\ngrep -F "%s" .git/cr-critic-scores.jsonl | grep -qF "trivial-descendant of reviewed head %s" && exit 0\necho "CR-FIRST HOLD codex not-yet-run" >&2\nexit 1\n' "$2" "$3" > "$1/scripts/check-ci.sh"
+    chmod +x "$1/scripts/check-ci.sh"
+}
+carry_rows_at() { { grep -F "\"head\":\"$2\"" "$1/.git/cr-critic-scores.jsonl" 2>/dev/null || true; } | grep -cF "trivial-descendant of reviewed head" || true; }
+
+run_clear() {
+    local tmp="$1" expected="$2" name="$3"; shift 3
+    local rc=0 out
+    out=$(cd "$tmp" && env HIMMEL_REPO="$tmp" PATH="$tmp/bin:$PATH" bash "$tmp/scripts/cr/clear-review-marker.sh" "$@" 2>&1) || rc=$?
+    LAST_CLEAR_OUT="$out"
+    if [ "$rc" -eq "$expected" ]; then pass; else
+        fail "$name (expected rc=$expected, got $rc)"; echo "    out: $out" >&2
+    fi
+}
+
+merge_case() {
+    make_repo || exit 1
+    git -C "$tmp" commit -qm "scaffold" >/dev/null 2>&1
+    printf 'l1\nl2\nl3\nl4\nl5\n' > "$tmp/c.txt"
+    git -C "$tmp" add c.txt && git -C "$tmp" commit -qm "scaffold c" -- c.txt
+    git -C "$tmp" branch -f main feat/x
+    sed 's/^l2$/L2/' "$tmp/c.txt" > "$tmp/c.new" && mv "$tmp/c.new" "$tmp/c.txt"
+    git -C "$tmp" commit -qam "A: reviewed head"
+    sha=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+    git -C "$tmp" checkout -q main
+    sed 's/^l4$/L4/' "$tmp/c.txt" > "$tmp/c.new" && mv "$tmp/c.new" "$tmp/c.txt" && git -C "$tmp" commit -qam "main: next to the PR hunk"
+    git -C "$tmp" checkout -q feat/x
+    git -C "$tmp" merge -q --no-ff --no-edit main >/dev/null 2>&1 || fail "merge_case: merge-forward"
+    git -C "$tmp" push -q origin feat/x >/dev/null 2>&1
+    B=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+    write_marker "$tmp" "$B"
+    mkdir -p "$tmp/.git/cr-review-rounds/feat"
+    printf '%s\n' "$sha" > "$tmp/.git/cr-review-rounds/feat/x.head"
+    stub_gh "$tmp"; stub_check_ci "$tmp"
+}
+
+carried() { case "$LAST_CLEAR_OUT" in *"via=clean-merge-forward"*) return 0 ;; esac; return 1; }
+
+build_repo_template || { echo "FAIL: could not build repo template fixture" >&2; exit 1; }
+
+echo "== clear-review-marker.sh tip-row tests =="
+
+merge_case
+write_ledger "$tmp" "$(avail_ok "$sha")"
+run_clear "$tmp" 0 "1 a clean merge of main with no row at the tip clears -> exit 0"
+if carried; then pass; else fail "1: the carry must audit via=clean-merge-forward (got: $LAST_CLEAR_OUT)"; fi
+rm -rf "$tmp"
+
+for _kind in evidence impacted round-scope security-audit; do
+    merge_case
+    write_ledger "$tmp" "$(avail_ok "$sha")" "$(tip_row "$_kind" "$B")"
+    run_clear "$tmp" 0 "2 a $_kind row at the tip still clears through the clean merge -> exit 0"
+    if carried; then pass; else fail "2: a $_kind row at the tip must still audit via=clean-merge-forward (got: $LAST_CLEAR_OUT)"; fi
+    rm -rf "$tmp"
+done
+
+merge_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(avail_ok "$B")"
+run_clear "$tmp" 0 "3 an avail review row at the tip clears on its own evidence -> exit 0"
+if carried; then fail "3: a review row at the tip must not take the clean-merge-forward carry (got: $LAST_CLEAR_OUT)"; else pass; fi
+rm -rf "$tmp"
+
+merge_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"codex-1","severity":"sug","file":"c.txt","line":1,"verdict":"agreed"}' "$B")"
+run_clear "$tmp" 14 "3b a finding row at the tip with no avail row of its own refuses -> exit 14"
+if carried; then fail "3b: a finding row at the tip must not take the clean-merge-forward carry"; else pass; fi
+rm -rf "$tmp"
+
+merge_case
+write_ledger "$tmp" "$(avail_ok "$sha")"
+stub_gh_pr "$tmp" "$B"; stub_check_ci_needs_carry "$tmp" "$B" "$sha"
+run_clear "$tmp" 0 "4 an open PR's clean merge-forward clears in one run, check-ci green only on the carry row -> exit 0"
+if carried; then pass; else fail "4: the carry must audit via=clean-merge-forward (got: $LAST_CLEAR_OUT)"; fi
+if [ "$(carry_rows_at "$tmp" "$B")" = 1 ]; then pass; else fail "4: exactly one carry row at the tip expected"; fi
+if [ ! -e "$tmp/.git/cr-pending/feat/x" ]; then pass; else fail "4: the marker must be cleared"; fi
+rm -rf "$tmp"
+
+merge_case
+write_ledger "$tmp" "$(avail_ok "$sha")"
+stub_gh_pr "$tmp" "$B"; stub_check_ci_needs_carry "$tmp" "$B" "$sha"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/scripts/check-ci.sh"
+run_clear "$tmp" 16 "5a a red check-ci refuses -> exit 16"
+stub_check_ci_needs_carry "$tmp" "$B" "$sha"
+run_clear "$tmp" 0 "5b the rerun after the refusal clears -> exit 0"
+if carried; then pass; else fail "5b: the rerun must still take the clean-merge-forward carry, not read the leftover row as the tip's own review (got: $LAST_CLEAR_OUT)"; fi
+rm -rf "$tmp"
+
+merge_case
+write_ledger "$tmp" "$(avail_ok "$sha")"
+stub_gh_pr "$tmp" "$B"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/scripts/check-ci.sh"
+run_clear "$tmp" 16 "5c a red check-ci refuses -> exit 16"
+rm -f "$tmp/.git/cr-review-rounds/feat/x.head"
+stub_check_ci "$tmp"
+run_clear "$tmp" 14 "5c with no reviewed head to carry from, the leftover row is not the tip's own review -> exit 14"
+rm -rf "$tmp"
+
+merge_case
+echo 'echo extra' >> "$tmp/g.sh"
+git -C "$tmp" commit -qam "extra work after the merge"
+git -C "$tmp" push -q origin feat/x >/dev/null 2>&1
+B=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+write_marker "$tmp" "$B"
+write_ledger "$tmp" "$(avail_ok "$sha")"
+stub_gh_pr "$tmp" "$B"; stub_check_ci_needs_carry "$tmp" "$B" "$sha"
+run_clear "$tmp" 14 "6 a merge-forward plus its own code change still needs its own review -> exit 14"
+if [ "$(carry_rows_at "$tmp" "$B")" = 0 ]; then pass; else fail "6: a refused non-carry clear must leave no carry row"; fi
+rm -rf "$tmp"
+
+delegation_row() { printf '{"kind":"delegation","ts":"2026-12-01T10:30:00Z","branch":"feat/x","head":"%s","reason":"diff touches scripts/cr/ - branch self-review required","detail":"anchor=/a delegate=/b"}' "$1"; }
+
+merge_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(delegation_row "$B")"
+stub_gh_pr "$tmp" "$B"; stub_check_ci_needs_carry "$tmp" "$B" "$sha"
+run_clear "$tmp" 0 "7 an open PR's clean merge-forward tip with only a delegation row clears in one run -> exit 0"
+if carried; then pass; else fail "7: a delegation row at the tip must still audit via=clean-merge-forward (got: $LAST_CLEAR_OUT)"; fi
+if [ "$(carry_rows_at "$tmp" "$B")" = 1 ]; then pass; else fail "7: exactly one carry row at the tip expected"; fi
+if [ ! -e "$tmp/.git/cr-pending/feat/x" ]; then pass; else fail "7: the marker must be cleared"; fi
+rm -rf "$tmp"
+
+for _kind in delegation preflight blast comments; do
+    merge_case
+    write_ledger "$tmp" "$(avail_ok "$sha")" "$(tip_row "$_kind" "$B")"
+    run_clear "$tmp" 0 "7a a $_kind row at the tip still clears through the clean merge -> exit 0"
+    if carried; then pass; else fail "7a: a $_kind row at the tip must still audit via=clean-merge-forward (got: $LAST_CLEAR_OUT)"; fi
+    rm -rf "$tmp"
+done
+
+merge_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(delegation_row "$B")" "$(printf '{"kind":"blast","ts":"2026-12-01T10:31:00Z","branch":"feat/x","head":"%s","status":"ran","duration_secs":120}' "$B")" "$(tip_row impacted "$B")"
+stub_gh_pr "$tmp" "$B"; stub_check_ci_needs_carry "$tmp" "$B" "$sha"
+run_clear "$tmp" 0 "7e the PR 5885 54796482 shape (delegation, blast, impacted at an open PR's clean merge-forward tip) clears in one run -> exit 0"
+if carried; then pass; else fail "7e: must audit via=clean-merge-forward (got: $LAST_CLEAR_OUT)"; fi
+if [ "$(carry_rows_at "$tmp" "$B")" = 1 ]; then pass; else fail "7e: exactly one carry row at the tip expected"; fi
+rm -rf "$tmp"
+
+merge_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(delegation_row "$B")" "$(avail_ok "$B")"
+run_clear "$tmp" 0 "7b a delegation row plus an avail review row at the tip clears on the tip's own evidence -> exit 0"
+if carried; then fail "7b: a tip with its own review row must not take the clean-merge-forward carry (got: $LAST_CLEAR_OUT)"; else pass; fi
+rm -rf "$tmp"
+
+merge_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(delegation_row "$B")" "$(printf '{"kind":"finding","head":"%s","model":"codex","finding_id":"codex-1","severity":"sug","file":"c.txt","line":1,"verdict":"agreed"}' "$B")"
+run_clear "$tmp" 14 "7c a delegation row plus a finding row at the tip with no avail row refuses -> exit 14"
+if carried; then fail "7c: a finding row at the tip must not take the clean-merge-forward carry"; else pass; fi
+rm -rf "$tmp"
+
+for _kind in score amend ci-red-unlock disposition dependabot-go zz-unknown; do
+    merge_case
+    if [ "$_kind" = amend ]; then
+        _row=$(printf '{"kind":"amend","ts":"2026-12-01T10:32:00Z","branch":"feat/x","target_head":"%s","finding_id":"codex-1","set":{"verdict":"fixed"}}' "$B")
+    else
+        _row=$(tip_row "$_kind" "$B")
+    fi
+    write_ledger "$tmp" "$(avail_ok "$sha")" "$(delegation_row "$B")" "$_row"
+    run_clear "$tmp" 14 "7f a delegation row plus a $_kind row at the tip with no avail row refuses -> exit 14"
+    if carried; then fail "7f: a $_kind row at the tip must not take the clean-merge-forward carry"; else pass; fi
+    rm -rf "$tmp"
+done
+
+tests_only_case() {
+    make_repo || exit 1
+    git -C "$tmp" commit -qm "scaffold" >/dev/null 2>&1
+    git -C "$tmp" branch -f main feat/x
+    sha=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+    printf ':\n' > "$tmp/scripts/cr/test-extra.sh"
+    git -C "$tmp" add scripts/cr/test-extra.sh && git -C "$tmp" commit -qm "tests only" -- scripts/cr/test-extra.sh
+    git -C "$tmp" push -q origin feat/x >/dev/null 2>&1
+    B=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+    write_marker "$tmp" "$B"
+    mkdir -p "$tmp/.git/cr-review-rounds/feat"
+    printf '%s\n' "$sha" > "$tmp/.git/cr-review-rounds/feat/x.head"
+    stub_gh "$tmp"; stub_check_ci "$tmp"
+}
+tests_carried() { case "$LAST_CLEAR_OUT" in *"TRIVIAL-DESCENDANT branch="*) return 0 ;; esac; return 1; }
+
+tests_only_case
+write_ledger "$tmp" "$(avail_ok "$sha")"
+run_clear "$tmp" 0 "7g a tests-only tip with no row of its own takes the tests-only carry -> exit 0"
+if tests_carried; then pass; else fail "7g: the tests-only carry must audit TRIVIAL-DESCENDANT (got: $LAST_CLEAR_OUT)"; fi
+rm -rf "$tmp"
+
+for _kind in delegation preflight blast comments; do
+    tests_only_case
+    write_ledger "$tmp" "$(avail_ok "$sha")" "$(tip_row "$_kind" "$B")"
+    run_clear "$tmp" 14 "7h a tests-only tip with a $_kind row still needs its own review -> exit 14"
+    if tests_carried; then fail "7h: a $_kind row must keep the tests-only carry off (got: $LAST_CLEAR_OUT)"; else pass; fi
+    rm -rf "$tmp"
+done
+
+merge_case
+echo 'echo extra' >> "$tmp/g.sh"
+git -C "$tmp" commit -qam "extra work after the merge"
+git -C "$tmp" push -q origin feat/x >/dev/null 2>&1
+B=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+write_marker "$tmp" "$B"
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(delegation_row "$B")"
+stub_gh_pr "$tmp" "$B"; stub_check_ci_needs_carry "$tmp" "$B" "$sha"
+run_clear "$tmp" 14 "7d a delegation row on a merge-forward with its own code change still needs its own review -> exit 14"
+if [ "$(carry_rows_at "$tmp" "$B")" = 0 ]; then pass; else fail "7d: a refused non-carry clear must leave no carry row"; fi
+rm -rf "$tmp"
+
+echo
+echo "clear-review-marker tip rows: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

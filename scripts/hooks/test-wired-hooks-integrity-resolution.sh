@@ -11,10 +11,6 @@
 # (the function verifyIntegrity uses), and fails on an unresolved source
 # statement or a sourced lib that is missing or outside the project.
 #
-# ponytail: checks the resolution step only, not the per-session pin check
-# (that needs a session record); the pin check can only fail after resolution
-# succeeds. Upgrade path: also drive verifyProjectHookIntegrity with a
-# synthesized record.
 #
 # Usage: bash scripts/hooks/test-wired-hooks-integrity-resolution.sh
 #        bash scripts/hooks/test-wired-hooks-integrity-resolution.sh <tree>   # sweep another tree (RED demos)
@@ -115,6 +111,16 @@ wired_scripts() {
       const m = c.match(/run-hook\.sh\s+(?:--\S+\s+)*([A-Za-z0-9_.+-]+\.sh(?:\+[A-Za-z0-9_.+-]+\.sh)*)/);
       if (m) for (const n of m[1].split("+")) out.add("scripts/hooks/" + n);
       found(".codex/hooks.json", c, m ? 1 : 0);
+    }
+    if (fs.existsSync(path.join(root, ".agents/hooks.json"))) {
+      for (const c of cmds(".agents/hooks.json")) {
+        let n = 0;
+        for (const m of c.matchAll(/scripts\/hooks\/([A-Za-z0-9_.-]+\.(?:sh|js))/g)) {
+          out.add("scripts/hooks/" + m[1]);
+          n++;
+        }
+        found(".agents/hooks.json", c, n);
+      }
     }
     // Plugin hooks.json commands. CLAUDE_PLUGIN_ROOT is the plugin dir,
     // marketplace/plugins/<name>, in this tree; CLAUDE_PROJECT_DIR is the project root.

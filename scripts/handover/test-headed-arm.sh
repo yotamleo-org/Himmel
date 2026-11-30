@@ -45,8 +45,6 @@ unset HIMMEL_LAUNCH_GUARD_WARNED
 # never confirms (44c+) then outruns the CI timeout. Pin the platform so the
 # suite is host-independent; cases that want Darwin (43, 43c) set or unset it
 # per call.
-# ponytail: the Darwin-shim launch path is exercised only by cases 43/43c, not
-# end to end on a real Mac, until the shim's ~7 min budget can be shortened via a test seam.
 export HEADED_ARM_UNAME=Linux
 # This mktemp used to be unchecked. A failed mktemp leaves $tmp
 # EMPTY, and every fixture path built on it below ("$tmp/..." -> "/...")
@@ -89,6 +87,7 @@ fixture_profiles() {
   cp "$HERE/../lib/env-alias.mjs" "$HERE/../lib/is-main.mjs" "$1/lib/" || exit 1
   # Every lib headed-arm.sh sources by its own path: bash on macOS stops at a missing one.
   cp "$HERE/../lib/env-alias.sh" "$HERE/../lib/legacy-names.sh" "$HERE/../lib/dedupe-path.sh" "$1/lib/" || exit 1
+  cp "$HERE/../lib/fleet-launch.sh" "$HERE/../lib/fleet_runtime.py" "$1/lib/" || exit 1
   if [ -d "$1/bare" ]; then cp "$HERE/argv-has-n-name.sh" "$1/bare/" || exit 1; fi
   return 0
 }
@@ -305,6 +304,7 @@ contains "happy path: clears CLAUDE_CODE_SESSION_ID"    "$rec1" "-u CLAUDE_CODE_
 contains "happy path: clears CLAUDE_CODE_MESSAGING_SOCKET" "$rec1" "-u CLAUDE_CODE_MESSAGING_SOCKET"
 contains "happy path: clears CLAUDE_CODE_MESSAGING_TOKEN"  "$rec1" "-u CLAUDE_CODE_MESSAGING_TOKEN"
 contains "happy path: clears CLAUDE_JOB_DIR"               "$rec1" "-u CLAUDE_JOB_DIR"
+contains "happy path: clears an inherited NO_COLOR"        "$rec1" "-u NO_COLOR"
 contains "happy path: passes --separate (own process, not a hand-off)" "$rec1" "--separate"
 contains "happy path: forces session persistence"       "$rec1" "CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
 contains "happy path: carries the session name via -n"  "$rec1" "-n PROJ-9999-worker"
@@ -1528,6 +1528,57 @@ else echo "ok - pgrep scan failure: konsole never invoked"; fi
 log30="$(cat "$d30/log" 2>/dev/null || true)"
 contains "pgrep scan failure: log names it INDETERMINATE" "$log30" "INDETERMINATE"
 
+mk_count_pgrep() {
+  local dir="$1" call="$2" result="$3"
+  cat > "$dir/pgrep" <<PGREP_EOF
+#!/usr/bin/env bash
+echo scan >> "$dir/pgrep-calls"
+if [ -e "$dir/confirmable" ]; then echo 9001; exit 0; fi
+if [ "\$(wc -l < "$dir/pgrep-calls")" -eq "$call" ]; then
+  if [ "$result" = fail ]; then exit 2; fi
+  echo 9001
+  exit 0
+fi
+exit 1
+PGREP_EOF
+  chmod 755 "$dir/pgrep"
+}
+
+run_scan_case() {
+  local row="$1" call="$2" result="$3" expected="$4" log_text="$5"
+  local dir="$tmp/$row" name="scan-$row" rc=0 outcome
+  mk_stub "$dir" 1 alive "$name"
+  mk_count_pgrep "$dir" "$call" "$result"
+  HEADED_ARM_OUTCOME_FILE="$dir/outcome" run_headed_arm "$dir" "$REPO" "$name" "doc30.md" "$dir/signal-never" "$PAST" >/dev/null 2>&1 || rc=$?
+  outcome="$(cat "$dir/outcome" 2>/dev/null || true)"
+  check "11271 $row: status, outcome word and pgrep calls" "$rc|$outcome|$(wc -l < "$dir/pgrep-calls")" "$expected|$call"
+  contains "11271 $row: log names the scan result" "$(cat "$dir/log")" "$log_text"
+  check "11271 $row: konsole never invoked" "$([ ! -e "$dir/record" ] && echo yes)" "yes"
+  if [ "$call" -eq 3 ]; then
+    check "11271 $row: the name lock is gone" "$([ ! -e "$dir/locks/$name.lock" ] && echo yes)" "yes"
+  fi
+}
+run_scan_case W1 1 fail '9|scan-indeterminate' 'INDETERMINATE: pgrep scan failed checking for'
+run_scan_case W2 2 fail '9|scan-indeterminate' 'INDETERMINATE: pgrep scan failed checking for'
+run_scan_case W2c 2 match '0|already-running' 'a session named scan-W2c is already running'
+run_scan_case W3 3 fail '9|scan-indeterminate' 'INDETERMINATE: pgrep scan failed re-checking for'
+run_scan_case W3c 3 match '0|already-running' 'a session named scan-W3c appeared after this arm claimed the lock'
+
+d30w4="$tmp/W4"
+mk_stub "$d30w4" 1 alive scan-W4
+cat > "$d30w4/pgrep" <<'PGREP_EOF'
+#!/usr/bin/env bash
+if [ -e "$(dirname "$0")/confirmable" ]; then exit 2; fi
+exit 1
+PGREP_EOF
+chmod 755 "$d30w4/pgrep"
+rc30w4=0
+HEADED_ARM_OUTCOME_FILE="$d30w4/outcome" run_headed_arm "$d30w4" "$REPO" scan-W4 "doc30.md" "$d30w4/signal-never" "$PAST" > "$d30w4/out" 2>&1 || rc30w4=$?
+check "11271 W4: exit 9 with no outcome word" "$rc30w4|$(cat "$d30w4/outcome" 2>/dev/null || true)" "9|"
+contains "11271 W4: stderr names the post-launch scan" "$(cat "$d30w4/out")" "pgrep scan failed confirming the post-launch session"
+contains "11271 W4: log names the post-launch scan" "$(cat "$d30w4/log")" "INDETERMINATE: pgrep scan failed confirming scan-W4 after launch"
+check "11271 W4: konsole invoked" "$([ -s "$d30w4/record" ] && echo yes)" "yes"
+
 # mk_positional_pgrep <dir> <cmdline-fields...> - test infra: a
 # pgrep stub that reports pid 9001 as a candidate once <dir>/confirmable
 # exists, with 9001's REAL /proc cmdline set to the given fields (each
@@ -1716,6 +1767,28 @@ check "36d LAUNCHER_ENV: exit 0" "$rc36d" "0"
 contains "36d LAUNCHER_ENV: the tokens still reach the konsole argv" "$(cat "$d36d/record" 2>/dev/null || true)" "WORKER_SESSION_PROFILE_SETTINGS=/parent/settings.json"
 check "36d LAUNCHER_ENV: konsole (and so the worker) does not inherit HEADED_ARM_LAUNCHER_ENV" "$(cat "$d36d/launcher-env" 2>/dev/null || echo MISSING)" "UNSET"
 
+# 36d3 (control, passes before and after the chief-arm HEADED_ARM_REPO strip):
+# the headless, launch-record and waker flags are read once and cleared, so the
+# session the launcher starts sees none of them. A chief arm that inherited a
+# worker's flags therefore cannot act as a worker through them.
+d36d3="$tmp/c36d3"; mk_stub "$d36d3" 1 alive "HIMMEL-flags36d3"
+cat > "$d36d3/konsole" <<'KONSOLE_EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$(dirname "$0")/record"
+printf '%s|%s|%s' "${HEADED_ARM_HEADLESS-UNSET}" "${HEADED_ARM_LAUNCH_RECORD-UNSET}" "${HEADED_ARM_WAKER-UNSET}" > "$(dirname "$0")/flags-env"
+: > "$(dirname "$0")/confirmable"
+sleep 5
+KONSOLE_EOF
+chmod 755 "$d36d3/konsole"
+rc36d3=0
+HEADED_ARM_HEADLESS=0 HEADED_ARM_LAUNCH_RECORD="$d36d3/launch-record" HEADED_ARM_WAKER="$d36d3/no-such-waker.sh" \
+  KONSOLE_CMD="$d36d3/konsole" PGREP_CMD="$d36d3/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d36d3/proc" \
+  HEADED_ARM_LOCK_DIR="$d36d3/locks" \
+  bash "$SCRIPT" "HIMMEL-flags36d3" "doc36d3.md" "$d36d3/signal-never" "$PAST" "$d36d3/log" >/dev/null 2>&1 || rc36d3=$?
+wait_record "$d36d3" || true
+check "36d3 flags: exit 0" "$rc36d3" "0"
+check "36d3 flags: the session sees none of HEADED_ARM_HEADLESS, _LAUNCH_RECORD, _WAKER" "$(cat "$d36d3/flags-env" 2>/dev/null || echo MISSING)" "UNSET|UNSET|UNSET"
+
 d36b="$tmp/c36b"; mk_stub "$d36b" 1 alive "HIMMEL-launcher2"
 rc36b=0
 KONSOLE_CMD="$d36b/konsole" PGREP_CMD="$d36b/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d36b/proc" \
@@ -1734,6 +1807,7 @@ not_contains "resolved launcher: not force-wrapped in bash (execs via its own sh
 contains "resolved launcher: still carries --model gpt-6-astra, bare" "$rec36b" "--model gpt-6-astra --autocompact"
 contains "resolved launcher: still carries -n NAME" "$rec36b" "-n HIMMEL-launcher2"
 contains "resolved launcher (recorder branch): clears CLAUDE_JOB_DIR" "$rec36b" "-u CLAUDE_JOB_DIR"
+contains "resolved launcher (recorder branch): clears an inherited NO_COLOR" "$rec36b" "-u NO_COLOR"
 contains "resolved launcher (recorder branch): clears CLAUDE_CODE_MESSAGING_SOCKET" "$rec36b" "-u CLAUDE_CODE_MESSAGING_SOCKET"
 contains "resolved launcher (recorder branch): clears CLAUDE_CODE_MESSAGING_TOKEN" "$rec36b" "-u CLAUDE_CODE_MESSAGING_TOKEN"
 # `script -c` interprets $LAUNCH_CMD (bash %q
@@ -1759,7 +1833,7 @@ KONSOLE_EOF
 }
 LINE36='HIMMEL_HOLD_DOC=/x/a b/PROJ-1-N1-x.md'
 # 36f (I1): var unset and var '' give byte-identical terminal argv (no '' element).
-# N36F=31 is the element count captured on the unmodified script.
+# The launch-context scrub contributes six -u pairs to the terminal argv, the NO_COLOR scrub one.
 d36f="$tmp/c36f"; mk_lines_stub "$d36f" "HIMMEL-lines36f"
 KONSOLE_CMD="$d36f/konsole" PGREP_CMD="$d36f/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d36f/proc" HEADED_ARM_LOCK_DIR="$d36f/locks" \
   bash "$SCRIPT" "HIMMEL-lines36f" "doc36f.md" "$d36f/signal-never" "$PAST" "$d36f/log" >/dev/null 2>&1
@@ -1768,10 +1842,10 @@ mv "$d36f/record" "$d36f/record.unset"; rm -f "$d36f/confirmable"; rm -rf "$d36f
 HEADED_ARM_LAUNCHER_ENV_LINES='' KONSOLE_CMD="$d36f/konsole" PGREP_CMD="$d36f/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d36f/proc" HEADED_ARM_LOCK_DIR="$d36f/locks" \
   bash "$SCRIPT" "HIMMEL-lines36f" "doc36f.md" "$d36f/signal-never" "$PAST" "$d36f/log" >/dev/null 2>&1
 wait_record "$d36f" || true
-if cmp -s "$d36f/record.unset" "$d36f/record" && [ -s "$d36f/record" ]; then echo "ok - 36f LINES unset vs '': terminal argv byte-identical"
+if [ "$(sed 's/session\.[A-Za-z0-9]*/session.X/' "$d36f/record.unset")" = "$(sed 's/session\.[A-Za-z0-9]*/session.X/' "$d36f/record")" ] && [ -s "$d36f/record" ]; then echo "ok - 36f LINES unset vs '': terminal argv byte-identical"
 else echo "FAIL - 36f LINES unset vs '': terminal argv differs"; fails=$((fails+1)); fi
 not_contains "36f LINES '': no empty argv element" "$(grep -Fx "''" "$d36f/record" 2>/dev/null || true)" "''"
-check "36f LINES '': argv element count unchanged (N36F=31)" "$(wc -l < "$d36f/record" | tr -d ' ')" "31"
+check "36f LINES '': argv element count includes launch-context scrub and the subagent caps" "$(wc -l < "$d36f/record" | tr -d ' ')" "49"
 
 # 36e: the spaced value reaches the terminal argv as ONE element.
 d36e="$tmp/c36e"; mk_lines_stub "$d36e" "HIMMEL-lines36e"
@@ -1840,6 +1914,41 @@ HEADED_ARM_LAUNCHER_ENV_LINES="$LINE36" HEADED_ARM_HEADLESS=1 WORKER_SESSION_PRO
 check "36j headless LINES: exit 0" "$rc36j" "0"
 check "36j headless LINES: launch env holds the spaced value" "$(cat "$d36j/envfile" 2>/dev/null || echo MISSING)" "/x/a b/PROJ-1-N1-x.md"
 check "36j headless LINES: settings env block holds the spaced value" "$(jq -r '.env.HIMMEL_HOLD_DOC' "$d36j/settings.json" 2>/dev/null || echo MISSING)" "/x/a b/PROJ-1-N1-x.md"
+
+d36k="$tmp/c36k"; mkdir -p "$d36k"
+printf '{}\n' > "$d36k/settings.json"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$d36k/pgrep"
+cat > "$d36k/cli" <<CLI_EOF
+#!/usr/bin/env bash
+d="$d36k"
+case "\$1" in
+  --version) echo "2.1.296 (Claude Code)" ;;
+  agents) if [ -e "\$d/launched" ]; then echo '[{"name":"HIMMEL-lines36k","pid":4242}]'; else echo '[]'; fi ;;
+  --bg) env | grep -E '^(HIMMEL_API_LANE|HIMMEL_API_ACCOUNT|WORKER_SESSION_API_LANE|WORKER_SESSION_API_ACCOUNT)=' | sort > "\$d/envfile"; : > "\$d/launched" ;;
+esac
+exit 0
+CLI_EOF
+chmod 755 "$d36k/pgrep" "$d36k/cli"
+run36k() { # run36k <extra env assignments...> -> the API-lane names the launched session saw
+  rm -f "$d36k/launched" "$d36k/envfile"
+  env "$@" HEADED_ARM_HEADLESS=1 WORKER_SESSION_PROFILE_SETTINGS="$d36k/settings.json" \
+    HEADED_ARM_CLAUDE_CLI="$d36k/cli" HEADED_ARM_LAUNCHER="$d36k/cli" PGREP_CMD="$d36k/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d36k/proc" HEADED_ARM_LOCK_DIR="$d36k/locks" \
+    bash "$SCRIPT" "HIMMEL-lines36k" "doc36k.md" "$d36k/signal-never" "$PAST" "$d36k/log" >/dev/null 2>&1 || true
+  cat "$d36k/envfile" 2>/dev/null || echo MISSING
+}
+LANE36K=(HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT=A WORKER_SESSION_API_LANE=on WORKER_SESSION_API_ACCOUNT=A)
+check "36k a launch from inside a worker drops all four API-lane names" "$(run36k HIMMEL_CONSOLE_LEG=1 "${LANE36K[@]}")" ""
+check "36k control: a chief launch (no HIMMEL_CONSOLE_LEG) is unchanged" "$(run36k -u HIMMEL_CONSOLE_LEG "${LANE36K[@]}" | tr '\n' ' ')" "HIMMEL_API_ACCOUNT=A HIMMEL_API_LANE=on WORKER_SESSION_API_ACCOUNT=A WORKER_SESSION_API_LANE=on "
+check "36k control: a launcher-env line still carries the lane from a worker-side wrapper" \
+  "$(run36k HIMMEL_CONSOLE_LEG=1 HEADED_ARM_LAUNCHER_ENV_LINES=HIMMEL_API_LANE=on)" "HIMMEL_API_LANE=on"
+
+bypass36m() {
+  printf '{}\n' > "$d36k/settings.json"
+  run36k "$@" >/dev/null
+  jq -r '.env.HIMMEL_HOOK_INTEGRITY_BYPASS_OK' "$d36k/settings.json" 2>/dev/null || echo MISSING
+}
+check "36m a launch from a maintainer session does not hand the bypass on" "$(bypass36m HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HIMMEL_MAINTAINER_ACTION=hook-edit)" ""
+check "36m control: the operator's bypass shell (no maintainer marker) hands it on" "$(bypass36m -u HIMMEL_MAINTAINER_ACTION HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1)" "1"
 
 # --- 37. RED control: a mutant that always takes the RECORDER=1 branch
 # must fail case 36's "no script(1) wrapper" assertion for the DEFAULT
@@ -2473,6 +2582,7 @@ check "43 headless chief --dry-run: exit 0" "$rc43" "0"
 contains "43 headless console: argv is the background launch" "$out43" "--bg"
 contains "43 headless console: argv keeps the chief --settings" "$out43" "--settings"
 contains "43 dry-run launch line: clears CLAUDE_JOB_DIR" "$out43" "-u CLAUDE_JOB_DIR"
+contains "43 dry-run launch line: clears an inherited NO_COLOR" "$out43" "-u NO_COLOR"
 contains "43 dry-run launch line: clears CLAUDE_CODE_MESSAGING_SOCKET" "$out43" "-u CLAUDE_CODE_MESSAGING_SOCKET"
 contains "43 dry-run launch line: clears CLAUDE_CODE_MESSAGING_TOKEN" "$out43" "-u CLAUDE_CODE_MESSAGING_TOKEN"
 

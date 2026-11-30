@@ -1,5 +1,6 @@
 ---
 description: Schedule a timed claude relaunch on a handover.
+disable-model-invocation: true
 argument-hint: --time <HH:MM|smart|auto> --handover <path> [--force] [--dedup-any] [--dry-run] [--model <name>] [--fable-ok <reason>] [--context <1m|standard>]
 ---
 

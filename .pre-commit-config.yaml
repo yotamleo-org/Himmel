@@ -179,11 +179,32 @@ repos:
         files: (package\.json|package-lock\.json|npm-shrinkwrap\.json|bun\.lock|yarn\.lock|pnpm-lock\.yaml|\.(ts|tsx|js|jsx|mjs|cjs|mts|cts))$
         pass_filenames: false
 
+      - id: skillspector-source
+        name: no SkillSpector install or pin from the PyPI name (malicious clone; use the NVIDIA GitHub source)
+        entry: bash scripts/lint/check-skillspector-source.sh
+        language: system
+        pass_filenames: false
+
+      - id: operator-voice
+        name: no time estimate in an operator-bound template or message source
+        entry: bash scripts/lint/check-operator-voice.sh
+        language: system
+        files: ^(docs/handover/chief-adhd-brief\.md|docs/handover/chief-sections/voice-lines\.md|marketplace/plugins/himmel-ops/skills/ticket-standard/SKILL\.md|scripts/telegram/message-classes\.json|scripts/telegram/[^/]*\.ts)$
+        exclude: \.test\.ts$
+        pass_filenames: false
+
       - id: no-history-comments
         name: no new ticket key in tracked text; no history comment in code
         entry: bash scripts/lint/check-history-comments.sh --staged
         language: system
         pass_filenames: false
+
+      - id: no-new-comments
+        name: no new code comment outside the keep list (per-file baseline, only goes down)
+        entry: bash scripts/lint/check-new-comments.sh --staged
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
 
       - id: no-new-swallowed-errors
         name: no new swallowed error in gate/hook scripts (baseline-first; swallow-ok exempts) (himmel-dev only)
@@ -298,7 +319,7 @@ repos:
         # an absolute C:/Users/<me>/...graphify.EXE command every time it runs,
         # so this gate is what catches the re-add on the next commit that
         # stages either file.
-        files: '(^|/)(\.claude/settings(\.local)?\.json|\.codex/hooks\.json)$'
+        files: '(^|/)(\.claude/settings(\.local)?\.json|\.(codex|agents)/hooks\.json)$'
         stages: [pre-commit]
 
       - id: gh-json-fields
@@ -379,7 +400,6 @@ repos:
       # pushed file lists, so a shell write (sed -i) that slipped past the write hook is caught here. The entry stats OFF
       # first and turns anything but "exit 1 with a holds: line on stderr" into 0, so a crash or a SyntaxError in holds.py
       # never refuses a commit or a push. GIT_INDEX_FILE is kept (git commit -a and git commit <path> use a temporary index).
-      # ponytail: git commit --no-verify skips these hooks; ceiling: that commit is unchecked until its push; upgrade path: a server-side check on the PR file list.
       - id: write-hold-commit
         name: single-writer barrier (staged files)
         language: system
@@ -444,7 +464,6 @@ repos:
         always_run: true
         stages: [pre-push]
 
-      # ponytail: the required set is the recorded rules/branches snapshot, so a context added since is not linted, upgrade = read the live ruleset
       - id: required-check-no-cancel
         name: a workflow providing a required check must not cancel a run nothing re-triggers
         language: system
@@ -625,6 +644,16 @@ repos:
         # Same lesson as the complexity ratchet above: the guard must cover
         # every file it guards, including its OWN script and this config file.
         files: ^(scripts/(lanes|jira/src|telegram|luna-vitals|himmel-run)/|scripts/(hooks|observability)/[^/]+\.(mjs|js)$|scripts/hooks/check-oxlint-hardening\.sh$|\.pre-commit-config\.yaml$)
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: test-honesty-ratchet
+        name: test-honesty ratchet — no new fixed sleeps, flake masks or unsignaled polls in tests
+        entry: bash scripts/lint/check-test-honesty.sh
+        language: system
+        # The files: value is the surface script's --precommit-files output; a
+        # suite case holds the two equal. Lints the working tree, not the index.
+        files: ^(((.*/)?VENDORED\.md|scripts/lint/(test-)?check-test-honesty\.sh|scripts/lint/honesty-surface\.mjs|scripts/lanes/skill-cost\.mjs|scripts/lint/ticket-ref-allow\.tsv|scripts/lint/landmines/(\.oxlintrc\.json|package\.json|bun\.lock|bunfig\.toml)|\.github/workflows/ci\.yml|\.pre-commit-config\.yaml|(.*/)?oxlint-suppressions\.json)|.*\.(js|mjs|cjs|jsx|ts|mts|cts|tsx))$
         pass_filenames: false
         stages: [pre-commit]
 

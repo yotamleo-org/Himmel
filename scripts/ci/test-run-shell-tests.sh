@@ -856,7 +856,7 @@ done
 
 # --------------------------------------------------------------------------
 # Case 14: tier suites / SUITE_TIER + SUITE_TIER_MODE.
-#   The production SUITE_TIER table now carries three extended entries (Task
+#   The production SUITE_TIER table now carries four extended entries (Task
 #   6), but every case here still drives the filter through the SUITE_TIER
 #   env override — the same seam SUITE_REQUIRE_TOOL already exposes for its
 #   own self-test — so the mechanism is exercised without touching production.
@@ -1042,17 +1042,17 @@ fi
 rm -rf "$sb14i"
 fi
 
-# 14j — control: the production table still classifies its three
+# 14j — control: the production table still classifies its four
 # extended-listed suites, in a full scan and in a subtree scan, and a listed
 # basename elsewhere is not swept in.
 out14j=$(env -u SUITE_TIER SUITE_TIER_MODE=fast bash "$RUNNER" --list scripts 2>&1); rc14j=$?
 out14k=$(env -u SUITE_TIER SUITE_TIER_MODE=fast bash "$RUNNER" --list scripts/handover 2>&1); rc14k=$?
 n14j=$(printf '%s\n' "$out14j" | grep -c 'tier: extended (SUITE_TIER_MODE=fast)')
 n14k=$(printf '%s\n' "$out14k" | grep -c 'tier: extended (SUITE_TIER_MODE=fast)')
-if [ "$rc14j" -eq 0 ] && [ "$rc14k" -eq 0 ] && [ "$n14j" -eq 3 ] && [ "$n14k" -eq 2 ]; then
-  pass "14j: production SUITE_TIER table classifies 3 suites in a full scan and 2 in a scripts/handover subtree scan"
+if [ "$rc14j" -eq 0 ] && [ "$rc14k" -eq 0 ] && [ "$n14j" -eq 4 ] && [ "$n14k" -eq 3 ]; then
+  pass "14j: production SUITE_TIER table classifies 4 suites in a full scan and 3 in a scripts/handover subtree scan"
 else
-  fail "14j: expected 3 full / 2 subtree tier skips; rc=$rc14j/$rc14k got $n14j/$n14k"
+  fail "14j: expected 4 full / 3 subtree tier skips; rc=$rc14j/$rc14k got $n14j/$n14k"
 fi
 
 # --------------------------------------------------------------------------
@@ -1197,14 +1197,27 @@ else
   check_timeout_2267 "/repo/scripts/test-adopt.sh" "1200"
   check_timeout_2267 "scripts/ci/test-suite-concurrency.sh" "1500"
   check_timeout_2267 "/repo/scripts/ci/test-suite-concurrency.sh" "1500"
+  check_timeout_2267 "scripts/handover/chief-kit/test-chief-wait-pool.sh" "1250"
+  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-chief-wait-pool.sh" "1250"
+  check_timeout_2267 "scripts/handover/chief-kit/test-auto-go.sh" "1200"
+  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-auto-go.sh" "1200"
   # PR 4300 shard 3: every assertion passing, killed at 603s against the 600s
   # default (CAP EXCEEDED); 508s on the ledger. 603s is a truncation floor, so
   # 1200s is that x2 (the loaded-budget rule).
   # test-ready-check.sh: 802s alone, killed at 1206s under CI load against the 600s default (loaded figure x2).
   check_timeout_2267 "scripts/handover/chief-kit/test-ready-check.sh" "2700"
   check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check.sh" "2700"
+  check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-b.sh" "2700"
+  check_timeout_2267 "/repo/scripts/handover/chief-kit/test-ready-check-f.sh" "2700"
+  check_timeout_2267 "scripts/handover/chief-kit/test-ready-check-g.sh" "600"
   check_timeout_2267 "scripts/test-himmel-doctor.sh" "1200"
   check_timeout_2267 "/repo/scripts/test-himmel-doctor.sh" "1200"
+  check_timeout_2267 "scripts/test-himmel-doctor-b.sh" "1200"
+  check_timeout_2267 "/repo/scripts/test-himmel-doctor-c.sh" "1200"
+  check_timeout_2267 "scripts/test-himmel-doctor-d.sh" "600"
+  check_timeout_2267 "scripts/test-uninstall.sh" "1200"
+  check_timeout_2267 "/repo/scripts/test-uninstall-b.sh" "1200"
+  check_timeout_2267 "scripts/test-uninstall-c.sh" "600"
 
   # Per-hook namespace/runtime inspection measured 1407s alone
   # and 1434s with another suite (full replay, ~6x on CI). PR CI runs the fast
@@ -1228,6 +1241,8 @@ else
   # records 843s idle.
   check_timeout_2267 "scripts/handover/test-arm-resume-1879.sh" "1700"
   check_timeout_2267 "/repo/scripts/handover/test-arm-resume-1879.sh" "1700"
+  check_timeout_2267 "scripts/handover/test-arm-resume-1879-b.sh" "1700"
+  check_timeout_2267 "/repo/scripts/handover/test-arm-resume-1879-b.sh" "1700"
 
   # The write-fence suite hit the 600s default twice on
   # ubuntu CI (603s, CAP EXCEEDED, assertions passing).
@@ -1293,6 +1308,10 @@ else
   check_os_timeout_2267 Darwin "/repo/scripts/ci/test-tier-replay.sh" "1800"
   check_os_timeout_2267 Darwin "scripts/cr/test-pr-check-rounds.sh" "3400"
   check_os_timeout_2267 Darwin "/repo/scripts/cr/test-pr-check-rounds.sh" "3400"
+  check_os_timeout_2267 Linux "scripts/cr/test-pr-check-rounds-b.sh" "1200"
+  check_os_timeout_2267 Linux "/repo/scripts/cr/test-pr-check-rounds-c.sh" "1200"
+  check_os_timeout_2267 Darwin "scripts/cr/test-pr-check-rounds-b.sh" "3400"
+  check_os_timeout_2267 Darwin "/repo/scripts/cr/test-pr-check-rounds-c.sh" "3400"
   # The core file of the split family: every assertion green but killed at 603s
   # on both attempts of macOS run 40408566333 (129s on the Linux ledger, so the
   # last case was still pending). Its five siblings measured under the cap there
@@ -1319,6 +1338,9 @@ else
   check_os_timeout_2267 Linux "scripts/test-adopt-sequences.sh" "600"
   check_os_timeout_2267 Darwin "scripts/test-adopt-sequences.sh" "1200"
   check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences.sh" "1200"
+  check_os_timeout_2267 Linux "scripts/test-adopt-sequences-b.sh" "600"
+  check_os_timeout_2267 Darwin "scripts/test-adopt-sequences-b.sh" "1200"
+  check_os_timeout_2267 Darwin "/repo/scripts/test-adopt-sequences-b.sh" "1200"
   check_os_timeout_2267 Linux "scripts/test-adopt-features.sh" "1200"
   check_os_timeout_2267 Linux "/repo/scripts/test-adopt-features.sh" "1200"
   check_os_timeout_2267 Darwin "scripts/test-adopt-features.sh" "2400"
@@ -1812,6 +1834,37 @@ else
   fail "22i: slowest shard ${slow22i}s did not beat round-robin's 191s (shard1=${ta22i}s shard2=${tb22i}s)"
 fi
 rm -rf "$sb22i"
+fi
+
+sb22a=$(mktemp -d "${TMPDIR:-/tmp}/rst-case22ia.XXXXXX") || { fail "22i-alone: mktemp failed"; sb22a=""; }
+if [ -n "$sb22a" ]; then
+mk_shard_sandbox "$sb22a" 4
+led22a="$sb22a/durations.tsv"
+{ printf '# suite\tseconds\n'
+  printf '%s/test-s1.sh\t100\n' "$sb22a"
+  printf '%s/test-s2.sh\t100\n' "$sb22a"
+  printf '%s/test-s3.sh\t150\n' "$sb22a"
+  printf '%s/test-s4.sh\t10\n'  "$sb22a"; } > "$led22a"
+deny22a="$sb22a/deny.txt"
+printf '# run alone\n*/test-s1.sh  fixed port\n*/test-s2.sh  tight budget\n' > "$deny22a"
+a22a=$(run_lines "$(SUITE_PARALLEL_DENY="$deny22a" SUITE_DURATIONS="$led22a" bash "$RUNNER" --list --shard 1/2 "$sb22a" 2>&1)")
+b22a=$(run_lines "$(SUITE_PARALLEL_DENY="$deny22a" SUITE_DURATIONS="$led22a" bash "$RUNNER" --list --shard 2/2 "$sb22a" 2>&1)")
+same22a=0
+if grepq "$a22a" -Fx "$sb22a/test-s1.sh" && grepq "$a22a" -Fx "$sb22a/test-s2.sh"; then same22a=1; fi
+if grepq "$b22a" -Fx "$sb22a/test-s1.sh" && grepq "$b22a" -Fx "$sb22a/test-s2.sh"; then same22a=1; fi
+cnt22a=$(printf '%s\n%s\n' "$a22a" "$b22a" | grep -c '/test-s')
+if [ "$same22a" -eq 0 ] && [ "$cnt22a" -eq 4 ]; then
+  pass "22i-alone: two run-alone suites land on different shards, every suite placed once"
+else
+  fail "22i-alone: run-alone suites share a shard or a suite is lost; shard1='$a22a' shard2='$b22a'"
+fi
+o22a=$(SUITE_PARALLEL_DENY="$sb22a/missing.txt" SUITE_DURATIONS="$led22a" bash "$RUNNER" --list --shard 1/2 "$sb22a" 2>&1); rc22a=$?
+if [ "$rc22a" -ne 0 ] && grepq "$o22a" -F 'parallel deny-list'; then
+  pass "22i-alone: an unreadable deny-list refuses the shard"
+else
+  fail "22i-alone: unreadable deny-list rc=$rc22a: $o22a"
+fi
+rm -rf "$sb22a"
 fi
 
 # 22j — a suite the ledger has never heard of is still assigned to EXACTLY one
@@ -2439,28 +2492,28 @@ fi
 
 # --------------------------------------------------------------------------
 # Case 25 — SKIP_LIST vs SKIP_LIST_NON_LINUX. The real table entries are
-#   driven with sentinel-writing stubs at scripts/test-adopt.sh (SKIP_LIST,
-#   quarantined) and scripts/vm/test-vm-clone-lib.sh (SKIP_LIST_NON_LINUX);
+#   driven with sentinel-writing stubs at scripts/test-plugin-test.sh (SKIP_LIST,
+#   integration) and scripts/vm/test-vm-clone-lib.sh (SKIP_LIST_NON_LINUX);
 #   `uname` is stubbed on PATH so every host exercises the Linux / Darwin /
 #   MINGW branches deterministically.
-#     a. every uname -> test-adopt.sh [SKIP]ped with the quarantine reason, never run
+#     a. every uname -> test-plugin-test.sh [SKIP]ped with its SKIP_LIST reason, never run
 #     b. uname -s = Linux  -> test-vm-clone-lib.sh RUNS and passes, rc 0
 #     c. uname -s = Darwin / MINGW64_NT-10.0 -> test-vm-clone-lib.sh [SKIP]ped
 #        with its off-Linux reason, never run; nothing ran, so rc 1
 # --------------------------------------------------------------------------
-echo "== Case 25 (HIMMEL-7300): test-adopt.sh quarantined everywhere, off-Linux skips still Linux-only =="
+echo "== Case 25 (HIMMEL-7300): a SKIP_LIST entry skipped everywhere, off-Linux skips still Linux-only =="
 sb25=$(mktemp -d "${TMPDIR:-/tmp}/rst-case25.XXXXXX") || { fail "25: mktemp failed"; sb25=""; }
 fakebin25=$(mktemp -d "${TMPDIR:-/tmp}/rst-case25-fakebin.XXXXXX") || { fail "25: fakebin mktemp failed"; fakebin25=""; }
 [ -n "$sb25" ] && [ -z "$fakebin25" ] && { rm -rf "$sb25"; sb25=""; }
 [ -z "$sb25" ] && [ -n "$fakebin25" ] && { rm -rf "$fakebin25"; fakebin25=""; }
 if [ -n "$sb25" ] && [ -n "$fakebin25" ]; then
 mkdir -p "$sb25/scripts"
-cat > "$sb25/scripts/test-adopt.sh" <<'SHEOF'
+cat > "$sb25/scripts/test-plugin-test.sh" <<'SHEOF'
 #!/usr/bin/env bash
 touch "$(dirname "$0")/adopt-ran.sentinel"
 exit 0
 SHEOF
-chmod +x "$sb25/scripts/test-adopt.sh"
+chmod +x "$sb25/scripts/test-plugin-test.sh"
 sentinel25="$sb25/scripts/adopt-ran.sentinel"
 mkdir -p "$sb25/scripts/vm"
 cat > "$sb25/scripts/vm/test-vm-clone-lib.sh" <<'SHEOF'
@@ -2479,10 +2532,10 @@ SHEOF
   chmod +x "$fakebin25/uname"
   rm -f "$sentinel25" "$vmsentinel25"
   out25=$(HIMMEL_RUNTIME_PREFLIGHT=0 PATH="$fakebin25:$PATH" bash "$RUNNER" "$sb25/scripts" 2>&1); rc25=$?
-  if [ ! -f "$sentinel25" ] && grepq "$out25" -E '\[SKIP\] .*test-adopt\.sh .*quarantined, 1203'; then
-    pass "25a: uname=$os25 -> scripts/test-adopt.sh SKIPped with its quarantine reason, not run"
+  if [ ! -f "$sentinel25" ] && grepq "$out25" -E '\[SKIP\] .*test-plugin-test\.sh .*self-bootstraps a plugin'; then
+    pass "25a: uname=$os25 -> scripts/test-plugin-test.sh SKIPped with its SKIP_LIST reason, not run"
   else
-    fail "25a: uname=$os25 -> expected loud quarantine skip; rc=$rc25 sentinel=$([ -f "$sentinel25" ] && echo yes || echo no); out: $out25"
+    fail "25a: uname=$os25 -> expected loud SKIP_LIST skip; rc=$rc25 sentinel=$([ -f "$sentinel25" ] && echo yes || echo no); out: $out25"
   fi
   if [ "$os25" = "Linux" ]; then
     if [ "$rc25" -eq 0 ] && [ -f "$vmsentinel25" ] && grepq "$out25" -E '\[PASS\] .*test-vm-clone-lib\.sh' && ! grepq "$out25" -E '\[SKIP\] .*test-vm-clone-lib\.sh'; then

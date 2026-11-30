@@ -22,14 +22,15 @@ QMD="${PILOT_QMD:-$(command -v qmd || true)}"
 QGPU="${PILOT_Q_GPU:-vulkan}"   # the station's locked QMD_LLAMA_GPU (this station's cuda prebuilt does not load)
 missing=""
 [ -n "${CI:-}" ] && missing="$missing CI=$CI"
-[ -n "$QMD" ] || missing="$missing qmd"
+QPKG=""; [ -n "$QMD" ] && QPKG="$(python3 -I "$HERE/pins.py" qmd-root "$QMD" --need-vec0 --check-schema 2>/dev/null)"
+[ -n "$QPKG" ] || missing="$missing qmd-install"
 command -v node >/dev/null 2>&1 || missing="$missing node"
 command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1 || missing="$missing gpu"
 { command -v bwrap >/dev/null 2>&1 && bwrap --bind / / --unshare-net true 2>/dev/null; } || missing="$missing bwrap-netns"
 for w in "${WEIGHTS[@]}"; do [ -f "$MODELS/$w" ] || missing="$missing weight:$w"; done
 if [ -n "$missing" ]; then
   if [ "$REQUIRE" = 1 ]; then printf 'FAIL - P13-Q --require-runtime: missing runtime assets:%s\n' "$missing"; exit 1; fi
-  printf 'SKIP - P13-Q real-runtime rows (not a G3 pass): missing%s\n' "$missing"
+  printf 'SKIP - P13-Q real-runtime rows (not a G3 pass): missing%s (%s)\n' "$missing" "$([ -n "$QMD" ] && python3 -I "$HERE/pins.py" qmd-root "$QMD" --need-vec0 --check-schema 2>&1 >/dev/null)"
   exit 0
 fi
 
@@ -42,7 +43,6 @@ pass() { printf 'ok - %s\n' "$1"; }
 fail() { printf 'FAIL - %s\n' "$1"; fails=$((fails + 1)); }
 eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$2', got '$3')"; fi; }
 gitc() { git -C "$1" -c user.email=t@t -c user.name=t "${@:2}"; }
-QPKG="$(cd "$(dirname "$(readlink -f "$QMD")")/.." && pwd)"  # gnu-ok: Linux-only suite
 QDIST="$QPKG/dist"; VEC0="$QPKG/node_modules/sqlite-vec-linux-x64/vec0.so"
 
 mkdir -p "$W/src/docs" "$W/srcl/notes" "$W/cfg-s" "$W/cfg-q" "$W/cache"

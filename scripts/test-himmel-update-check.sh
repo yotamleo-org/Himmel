@@ -114,6 +114,8 @@ make_repo_behind() {
     cp "$src_scripts/lib/load-dotenv.sh"       "$clone/scripts/lib/load-dotenv.sh"
     cp "$src_scripts/lib/resolve-bun.sh"        "$clone/scripts/lib/resolve-bun.sh"
     cp "$src_scripts/lib/claude-version.sh"        "$clone/scripts/lib/claude-version.sh"
+    cp "$src_scripts/lib/update-channel.sh"        "$clone/scripts/lib/update-channel.sh"
+    cp "$src_scripts/lib/plugin-cache-drift.sh"        "$clone/scripts/lib/plugin-cache-drift.sh"
     CHECKOUT_DIR="$clone"
 }
 # --selftest-hermetic builds one behind=2 mock clone and replays --check on
@@ -142,11 +144,11 @@ else
 fi
 
 # ─── Test 1: --check, behind=2 ───────────────────────────────────────────────
-echo "Test 1: --check behind=2 → reports count + /himmel-update"
+echo "Test 1: --check behind=2 → reports count + /himmel-ops:himmel-update"
 make_repo_behind 2
 out=$(bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --check 2>&1) || true
 assert_contains "behind=2: behind count reported" "behind:   2" "$out"
-assert_contains "behind=2: points at /himmel-update" "/himmel-update" "$out"
+assert_contains "behind=2: points at /himmel-ops:himmel-update" "/himmel-ops:himmel-update" "$out"
 assert_contains "behind=2: references himmel-update.sh" "scripts/himmel-update.sh" "$out"
 
 # ─── Test 2: --check, behind=0 ───────────────────────────────────────────────
@@ -938,10 +940,10 @@ make_nongit_install "0.3.0"
 run_ng -- --plugins-check
 assert_eq "non-git --plugins-check: still exits 0 (no git needed)" "0" "$rc"
 
-echo "Test 30: himmel-update.sh carries no Jira id outside a ponytail: line"
+echo "Test 30: himmel-update.sh carries no Jira id"
 scan_rc=0
 hits=$(grep -nE 'HIMMEL-[0-9]+' "$SCRIPT") || scan_rc=$?
-ids=$(printf '%s\n' "$hits" | grep -v 'ponytail:' || true)
+ids="$hits"
 if [ "$scan_rc" -gt 1 ]; then assert_fail "Jira id scan could not read himmel-update.sh (grep rc=$scan_rc)"
 elif [ -z "$ids" ]; then assert_pass "no Jira id in himmel-update.sh"
 else assert_fail "Jira id left in himmel-update.sh: $ids"; fi
@@ -1212,6 +1214,140 @@ assert_eq "config_ui dies at second 2: rc 1" "1" "$cui_rc"
 assert_contains "config_ui dies at second 2: row says it did not stay up" "did not stay up" "$cui_out"
 assert_eq "config_ui dies at second 2: keeps the retry marker" "yes" "$([ -f "$HOME/.himmel/state/config-ui-rebuild-pending" ] && echo yes || echo no)"
 rm -f "$HOME/.himmel/state/config-ui-rebuild-pending"
+
+echo "Test 32: report_qmd_daemon_restart recycles a stale qmd server and prints the manual block only on failure"
+make_repo_channel
+QSTUB="$CHECKOUT_DIR/marketplace/plugins/qmd/scripts/ensure-qmd-daemon.sh"
+QARGS="$TMP/qmd-ensure-args"
+mkdir -p "$(dirname "$QSTUB")"
+stub_ensure() {
+    rm -f "$QARGS"
+    printf '#!/usr/bin/env bash\necho "$*" > "%s"\nexit %s\n' "$QARGS" "$1" > "$QSTUB"
+}
+stub_ensure 0
+# shellcheck disable=SC2016  # the snippet expands inside run_channel_lib
+out=$(run_channel_lib 'QMD_DAEMON_RESTART_PENDING=1; QMD_FORK_BUILD_STAMP=/fork/.himmel-build-ok; report_qmd_daemon_restart; echo "PENDING_AFTER=$QMD_DAEMON_RESTART_PENDING"' 2>&1)
+assert_eq "32a: the repo ensure script gets --recycle-if-stale and the build stamp" "--recycle-if-stale /fork/.himmel-build-ok" "$(cat "$QARGS" 2>/dev/null)"
+assert_contains "32a: a successful recycle clears the pending flag in the same shell" "PENDING_AFTER=0" "$out"
+assert_contains "32a: success: says the qmd server was restarted" "restarted" "$out"
+case "$out" in *"restart REQUIRED"*|*pkill*) assert_fail "32a: success must not print the manual block, got: $out" ;; *) assert_pass "26a: success prints no manual block" ;; esac
+
+stub_ensure 1
+# shellcheck disable=SC2016  # the snippet expands inside run_channel_lib
+out=$(run_channel_lib 'QMD_DAEMON_RESTART_PENDING=1; QMD_FORK_BUILD_STAMP=/fork/.himmel-build-ok; report_qmd_daemon_restart; echo "PENDING_AFTER=$QMD_DAEMON_RESTART_PENDING"' 2>&1)
+assert_contains "32b: a failed recycle keeps the pending flag" "PENDING_AFTER=1" "$out"
+assert_contains "32b: a failed recycle prints the manual block" "qmd daemon restart REQUIRED" "$out"
+assert_contains "32b: …with the scoped stop command" "pkill -f 'qmd.*mcp.*--http'" "$out"
+
+stub_ensure 10
+# shellcheck disable=SC2016  # the snippet expands inside run_channel_lib
+out=$(run_channel_lib 'QMD_DAEMON_RESTART_PENDING=1; QMD_FORK_BUILD_STAMP=/fork/.himmel-build-ok; report_qmd_daemon_restart; echo "PENDING_AFTER=$QMD_DAEMON_RESTART_PENDING"' 2>&1)
+assert_contains "32e: an opted-out qmd keeps the pending flag" "PENDING_AFTER=1" "$out"
+assert_contains "32e: an opted-out qmd says the restart was skipped" "skipped" "$out"
+case "$out" in *"new build is serving"*|*"restart REQUIRED"*) assert_fail "32e: opt-out must not claim success or print the manual block, got: $out" ;; *) assert_pass "32e: opt-out prints no success line and no manual block" ;; esac
+
+stub_ensure 0
+out=$(run_channel_lib 'unset QMD_DAEMON_RESTART_PENDING; report_qmd_daemon_restart' 2>&1)
+assert_empty_out() { if [ -z "$2" ]; then assert_pass "$1"; else assert_fail "$1 — got: $2"; fi; }
+assert_empty_out "32c: nothing pending: silent" "$out"
+if [ ! -f "$QARGS" ]; then assert_pass "32c: nothing pending: the ensure script is not run"; else assert_fail "32c: the ensure script ran with nothing pending"; fi
+
+rm -f "$QSTUB"
+out=$(run_channel_lib 'QMD_DAEMON_RESTART_PENDING=1; QMD_FORK_BUILD_STAMP=/fork/.himmel-build-ok; report_qmd_daemon_restart' 2>&1)
+assert_contains "32d: the repo ensure script missing: manual block" "qmd daemon restart REQUIRED" "$out"
+
+echo "Test 33: qmd_daemon_serving recognises a token-protected qmd server and keeps no-listener distinct"
+make_repo_channel
+QDIR="$CHECKOUT_DIR/marketplace/plugins/qmd/scripts"
+mkdir -p "$QDIR"
+cp "$(dirname "$SCRIPT")/../marketplace/plugins/qmd/scripts/qmd-auth-headers.sh" "$QDIR/qmd-auth-headers.sh"
+QBIN="$TMP/qmd-curl-bin"
+mkdir -p "$QBIN"
+cat > "$QBIN/curl" <<'EOF2'
+#!/usr/bin/env bash
+[ "${QSTUB_DEAD:-0}" != 1 ] || exit 7
+want_code=0; last=""
+for a in "$@"; do [ "$a" = "-w" ] && want_code=1; last="$a"; done
+cfg=""
+case "$*" in *"-K -"*) cfg="$(cat)" ;; esac
+case "$last" in */health) ;; *) [ -z "${QSTUB_CFGLOG:-}" ] || printf '%s' "$cfg" > "$QSTUB_CFGLOG"; [ -z "${QSTUB_ARGVLOG:-}" ] || printf '%s\n' "$*" > "$QSTUB_ARGVLOG" ;; esac
+case "$last" in
+  */health)
+    if [ -n "${QSTUB_HEALTH:-}" ]; then printf '%s' "$QSTUB_HEALTH"; else printf '%s' '{"status":"ok","uptime":3}'; fi
+    exit 0 ;;
+esac
+case "$cfg" in *"Bearer good-token"*) printf '%s' '{"result":{"serverInfo":{"name":"qmd"}}}'; exit 0 ;; esac
+[ "$want_code" -eq 0 ] || printf 401
+exit 0
+EOF2
+chmod +x "$QBIN/curl"
+printf 'good-token\n' > "$TMP/qmd-token-good"; chmod 600 "$TMP/qmd-token-good"
+printf 'old-token\n' > "$TMP/qmd-token-old"; chmod 600 "$TMP/qmd-token-old"
+qserving() {
+    run_channel_lib "PATH=\"$QBIN:\$PATH\"; $1 qmd_daemon_serving && echo yes || echo no" 2>/dev/null
+}
+assert_eq "33a: a server that wants the bearer token and gets the right one counts as serving" "yes" "$(qserving "export QMD_HTTP_AUTH_FILE=$TMP/qmd-token-good;")"
+assert_eq "33b: a stale token (401 plus qmd's own /health) still counts as serving" "yes" "$(qserving "export QMD_HTTP_AUTH_FILE=$TMP/qmd-token-old;")"
+assert_eq "33c: no token file at all (401 plus qmd's own /health) still counts as serving" "yes" "$(qserving "export QMD_HTTP_AUTH_FILE=$TMP/qmd-token-none;")"
+assert_eq "33d: nothing listening is not serving" "no" "$(qserving "export QSTUB_DEAD=1 QMD_HTTP_AUTH_FILE=$TMP/qmd-token-good;")"
+assert_eq "33e: a 401 whose /health is not qmd's is not serving" "no" "$(qserving "export QSTUB_HEALTH=OK QMD_HTTP_AUTH_FILE=$TMP/qmd-token-old;")"
+rm -f "$TMP/qmd-cfglog"
+qserving "export QSTUB_CFGLOG=$TMP/qmd-cfglog QMD_MCP_URL=http://qmd.example.invalid:8181/mcp QMD_HTTP_AUTH_FILE=$TMP/qmd-token-good;" >/dev/null
+if [ -f "$TMP/qmd-cfglog" ] && ! grep -q 'Bearer' "$TMP/qmd-cfglog"; then
+    assert_pass "33f: a non-loopback QMD_MCP_URL gets no Authorization header"
+else
+    assert_fail "33f: a non-loopback QMD_MCP_URL gets no Authorization header (cfg log: $(cat "$TMP/qmd-cfglog" 2>/dev/null || echo missing))"
+fi
+rm -f "$TMP/qmd-cfglog"
+qserving "export QSTUB_CFGLOG=$TMP/qmd-cfglog QMD_MCP_URL=http://127.0.0.1:8181/mcp QMD_HTTP_AUTH_FILE=$TMP/qmd-token-good;" >/dev/null
+if grep -q 'Bearer good-token' "$TMP/qmd-cfglog" 2>/dev/null; then
+    assert_pass "33g: control: a loopback QMD_MCP_URL gets the Authorization header"
+else
+    assert_fail "33g: control: a loopback QMD_MCP_URL gets the Authorization header"
+fi
+rm -f "$TMP/qmd-argvlog"
+qserving "export QSTUB_ARGVLOG=$TMP/qmd-argvlog QMD_MCP_URL=http://127.0.0.1:8181/mcp QMD_HTTP_AUTH_FILE=$TMP/qmd-token-good;" >/dev/null
+assert_contains "33h: the token-bearing probe never goes through a proxy" "noproxy [*] -g -K" "$(cat "$TMP/qmd-argvlog" 2>/dev/null)"
+rm -f "$TMP/qmd-argvlog"
+qserving "export QSTUB_ARGVLOG=$TMP/qmd-argvlog QMD_MCP_URL='http://{a@localhost:8181/,evil.example/}/mcp' QMD_HTTP_AUTH_FILE=$TMP/qmd-token-good;" >/dev/null
+assert_contains "33i: a brace URL reaches the token-bearing probe unexpanded (-g, curl config skipped)" "^-q .* -g " "$(cat "$TMP/qmd-argvlog" 2>/dev/null)"
+assert_contains "33i: the brace URL itself is passed whole" "http://{a@localhost:8181/,evil.example/}/mcp" "$(cat "$TMP/qmd-argvlog" 2>/dev/null)"
+rm -f "$TMP/qmd-argvlog"
+qserving "export QSTUB_ARGVLOG=$TMP/qmd-argvlog QMD_MCP_URL=http://127.0.0.1:8181/mcp QMD_HTTP_AUTH_FILE=$TMP/qmd-token-good;" >/dev/null
+assert_contains "33j: control: an ordinary loopback URL is passed unchanged" "http://127.0.0.1:8181/mcp" "$(cat "$TMP/qmd-argvlog" 2>/dev/null)"
+
+echo "Test 34: update_antigravity_backstop check/apply and skip-when-absent"
+AGY_HOME="$TMP/agy-home"
+AGY_T3="$TMP/agy-t3"
+mkdir -p "$AGY_HOME" "$AGY_T3/userdata/providers/antigravity/h1/config"
+agy_chk="$(HOME="$AGY_HOME" T3CODE_HOME="$AGY_T3" HIMMEL_PRIMARY_ROOT="$REAL_ROOT" bash -c 'HIMMEL_UPDATE_LIB=1 . "$1"; ROOT="$2"; update_antigravity_backstop check' _ "$SCRIPT" "$REAL_ROOT" 2>&1)"
+assert_contains "34a: check mode prints WOULD UPDATE without writing" "WOULD UPDATE" "$agy_chk"
+if [ ! -e "$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json" ]; then
+    assert_pass "34b: check mode does not mutate T3 hooks.json"
+else
+    assert_fail "34b: check mode unexpectedly wrote T3 hooks.json"
+fi
+agy_app="$(HOME="$AGY_HOME" T3CODE_HOME="$AGY_T3" HIMMEL_PRIMARY_ROOT="$REAL_ROOT" bash -c 'HIMMEL_UPDATE_LIB=1 . "$1"; ROOT="$2"; update_antigravity_backstop apply' _ "$SCRIPT" "$REAL_ROOT" 2>&1)"
+assert_contains "34c: apply mode installs backstop hooks.json" "CHANGED" "$agy_app"
+if [ -f "$AGY_T3/userdata/providers/antigravity/h1/config/hooks.json" ] && [ -f "$AGY_HOME/.gemini/config/hooks.json" ]; then
+    assert_pass "34d: apply mode wrote both T3 and ~/.gemini hooks.json"
+else
+    assert_fail "34d: apply mode missing expected hooks.json files"
+fi
+AGY_EMPTY_HOME="$TMP/agy-empty-home"
+AGY_EMPTY_T3="$TMP/agy-empty-t3"
+mkdir -p "$AGY_EMPTY_HOME" "$AGY_EMPTY_T3"
+agy_skip="$(HOME="$AGY_EMPTY_HOME" T3CODE_HOME="$AGY_EMPTY_T3" PATH="/usr/bin:/bin" bash -c 'HIMMEL_UPDATE_LIB=1 . "$1"; ROOT="$2"; update_antigravity_backstop apply' _ "$SCRIPT" "$REAL_ROOT" 2>&1)"
+if [ -z "$agy_skip" ] && [ ! -e "$AGY_EMPTY_HOME/.gemini/config/hooks.json" ]; then
+    assert_pass "34e: skips cleanly when no T3 antigravity dir, ~/.gemini, or agy is present"
+else
+    assert_fail "34e: expected clean skip when antigravity is absent (out=$agy_skip)"
+fi
+
+help_rc=0; help_out=$(bash "$SCRIPT" --help 2>&1) || help_rc=$?
+assert_eq "--help exits 0" "0" "$help_rc"
+assert_contains "--help prints the usage line" "Usage: " "$help_out"
+assert_eq "--help prints no t13b-ok marker" "0" "$(printf '%s\n' "$help_out" | grep -c 't13b-ok')"
 
 # ─── Summary ─────────────────────────────────────────────────────────────────
 echo

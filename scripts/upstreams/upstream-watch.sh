@@ -38,7 +38,6 @@
 #   UPSTREAM_WATCH_ME           skip `gh api user`; use this login directly
 #   UPSTREAM_WATCH_STATE_DIR    overrides the whole .himmel/upstream-watch dir
 #   UPSTREAM_WATCH_HIMMEL_ROOT  overrides the resolved primary checkout, used
-#                                for the Telegram .env lookup AND
 #                                as the path matched against the handover
 #                                registry to resolve the report bucket
 #                                (mirrors drift-fix-cadence.sh's
@@ -65,9 +64,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../lib/handover-path.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/handover-path.sh"
-# shellcheck source=../lib/load-dotenv.sh
-# shellcheck disable=SC1091
-. "$SCRIPT_DIR/../lib/load-dotenv.sh"
 # shellcheck source=../lib/user-slug.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/user-slug.sh"
@@ -90,6 +86,8 @@ command -v node >/dev/null 2>&1 || {
 jq() { command jq "$@" | tr -d '\r'; }
 
 GH_BIN="${UPSTREAM_WATCH_GH:-gh}"
+
+OWN_ORGS="yotamleo-org"
 
 TMP="$(tmpdir)"
 trap 'rm -rf "$TMP"' EXIT
@@ -153,10 +151,11 @@ PRS_RAW="$(run_gh_search prs)"
 ISSUES_RAW="$(run_gh_search issues)"
 
 # Own-repo exclusion (ticket rule) + tag each item with its kind.
-PRS_FILTERED=$(printf '%s' "$PRS_RAW" | jq --arg me "$ME" \
-    '[.[] | select(.repository.nameWithOwner | startswith($me + "/") | not) | . + {kind:"pr"}]')
-ISSUES_FILTERED=$(printf '%s' "$ISSUES_RAW" | jq --arg me "$ME" \
-    '[.[] | select(.repository.nameWithOwner | startswith($me + "/") | not) | . + {kind:"issue"}]')
+OWNERS_JSON=$(printf '%s\n%s\n' "$ME" "$OWN_ORGS" | tr ' ' '\n' | jq -R 'select(length>0) | ascii_downcase' | jq -s .)
+PRS_FILTERED=$(printf '%s' "$PRS_RAW" | jq --argjson owners "$OWNERS_JSON" \
+    '[.[] | select(.repository.nameWithOwner | split("/")[0] | ascii_downcase | IN($owners[]) | not) | . + {kind:"pr"}]')
+ISSUES_FILTERED=$(printf '%s' "$ISSUES_RAW" | jq --argjson owners "$OWNERS_JSON" \
+    '[.[] | select(.repository.nameWithOwner | split("/")[0] | ascii_downcase | IN($owners[]) | not) | . + {kind:"issue"}]')
 INVENTORY=$(jq -n --argjson a "$PRS_FILTERED" --argjson b "$ISSUES_FILTERED" '$a + $b')
 COUNT=$(printf '%s' "$INVENTORY" | jq 'length')
 
@@ -470,20 +469,17 @@ build_report() {
     } > "$report_file"
 }
 
-# send_telegram <report-path> <delta-count> — sanctioned relay pattern
-# (scripts/hooks/jira-nudge-on-end.sh relay_nudge). Best-effort: any curl
-# failure is swallowed; this function always returns 0.
+# send_telegram <report-path> <delta-count> — one line through the bridge reply
+# path (chief-route.ts reply --kind upstream-watch, the alerts chat). Best-effort:
+# no operator chat or a failed send is swallowed; always returns 0.
 send_telegram() {
-    local report_path="$1" count="$2" root msg
-    root=$(resolve_himmel_root) || return 0
-    load_dotenv --root "$root" TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID
-    [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] || return 0
-    command -v curl >/dev/null 2>&1 || return 0
+    local report_path="$1" count="$2" chat msg
+    # shellcheck source=../lib/merge-block-alert.sh
+    { [ -r "$SCRIPT_DIR/../lib/merge-block-alert.sh" ] && . "$SCRIPT_DIR/../lib/merge-block-alert.sh"; } 2>/dev/null || return 0
+    chat="$(_mba_operator_chat)" || return 0
+    [ -n "$chat" ] || return 0
     msg="upstream-watch: ${count} delta item(s) today — see ${report_path}"
-    curl -sS -m 10 -o /dev/null \
-        --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
-        --data-urlencode "text=${msg}" \
-        "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" >/dev/null 2>&1 || true
+    _mba_send "$chat" "$msg" upstream-watch </dev/null || true
     return 0
 }
 

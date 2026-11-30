@@ -53,7 +53,7 @@ git_t() { git -c user.email=t@t -c user.name=t "$@"; }
 # ---- fixture: a primary checkout that tracks the hook, one remote, two linked worktrees
 PRIMARY="$T/primary"
 PINS="$T/pins"
-mkdir -p "$PRIMARY/scripts/hooks" "$PINS"
+mkdir -p "$PRIMARY/scripts/hooks" "$PINS" "$T/home"
 cp "$HOOK_SRC" "$PRIMARY/scripts/hooks/block-worker-write-fence.sh"
 git -C "$PRIMARY" init -q
 git -C "$PRIMARY" remote add origin https://example.invalid/anchor.git
@@ -81,7 +81,7 @@ run() {
   local payload
   payload=$(jq -cn --arg sid "$sid" --arg cmd "$cmd" '{session_id:$sid,tool_name:"Bash",tool_input:{command:$cmd}}')
   (cd "$cwd" && printf '%s' "$payload" | env -u ANTHROPIC_BASE_URL -u HIMMEL_HOOK_INTEGRITY_BYPASS_OK \
-      -u CLAUDE_PID HIMMEL_WORKER=1 HIMMEL_HOOK_INTEGRITY_DIR="$PINS" CLAUDE_PROJECT_DIR="$project" "$@" \
+      -u CLAUDE_PID HOME="$T/home" HIMMEL_WORKER=1 HIMMEL_HOOK_INTEGRITY_DIR="$PINS" CLAUDE_PROJECT_DIR="$project" "$@" \
       bash "$hook" >/dev/null 2>&1)
   echo "$?"
 }

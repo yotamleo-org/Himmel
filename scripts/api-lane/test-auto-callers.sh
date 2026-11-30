@@ -4,8 +4,6 @@
 # unset, the checks run over this repo and the suite's rows then inject one violation
 # per check into a temp copy, each of which must print a hit.
 #
-# ponytail: literal-shape grep over scripts/ and docs/, so a default built by indirection escapes it until its first call, and the launcher trusts a caller that declares graphify or a mapped kind; upgrade path: tie the kind to the calling script in the launcher, and section 6 must replace this test if the limit goes.
-# Platform guard: bash 3.2, git and awk on local files; Linux verified.
 # shellcheck disable=SC2016,SC2129
 set -uo pipefail
 
@@ -32,9 +30,9 @@ scripts/jira/src/commands/release.ts
 scripts/lib/llm-backend.sh
         && { llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = "auto" ]; }
 docs/internals/api-lane.md
-Auto routing is off for every call except the himmel semantic graph pass. `HIMMEL_API_ACCOUNT=auto` is accepted
+Auto routing is for the himmel repo only. `HIMMEL_API_ACCOUNT=auto` is accepted for any kind (the role map or the
 docs/internals/api-lane.md
-API account (`HIMMEL_API_ACCOUNT=A|B|C|auto`; auto only for the himmel graph pass, or a kind the role map maps) instead of the subscription. It is
+API account (`HIMMEL_API_ACCOUNT=A|B|C|D|auto`; auto only from the himmel repo; any kind, by the role map or the default order) instead of the subscription. It is
 docs/internals/graph-cadence.md
 When `HIMMEL_API_ACCOUNT=auto`, a credit-exhausted submit moves on to the next account of the pick list, each account
 scripts/handover/chief-kit/headed-arm-worker.sh
@@ -78,7 +76,7 @@ run_checks() {
     {
         grep_tree "$root" -e 'HIMMEL_API_ACCOUNT=auto' -e "HIMMEL_API_ACCOUNT ?? 'auto'" \
             -e 'HIMMEL_API_ACCOUNT auto' -e 'A|B|auto' -e 'A\|B\|auto' -- scripts docs "${EXCLUDES[@]}"
-        grep_tree "$root" -e 'A|B|C|auto' -e 'A\|B\|C\|auto' -- scripts docs "${EXCLUDES[@]}" "${DECIDERS[@]}"
+        grep_tree "$root" -e 'A|B|C|auto' -e 'A\|B\|C\|auto' -e 'C|D|auto' -e 'C\|D\|auto' -- scripts docs "${EXCLUDES[@]}" "${DECIDERS[@]}"
         grep_tree "$root" -e 'HIMMEL_API_ACCOUNT' --and '(' -e '"auto"' -e "'auto'" -e ':-auto' ')' \
             -- scripts docs "${EXCLUDES[@]}" "${DECIDERS[@]}"
     } | sort -t: -k1,1 -k2,2n >"$hits"
@@ -86,7 +84,7 @@ run_checks() {
 
     grep_tree "$root" -e 'llm_backend_api_ready_graph' -- scripts docs "${EXCLUDES[@]}" \
         ':(exclude)scripts/lib/llm-backend.sh' ':(exclude)scripts/graphify/graph-cadence.sh' \
-        ':(exclude)scripts/graphify/refresh-graph-map.sh' | sed 's/^/check3 /' >>"$out"
+        ':(exclude)scripts/graphify/refresh-graph-map.sh' ':(exclude)scripts/graphify/graph-refresh.sh' | sed 's/^/check3 /' >>"$out"
 
     grep_tree "$root" -e 'rm-run' --and -e 'API lane' --and -e 'always' -- docs "${EXCLUDES[@]}" \
         | sed 's/^/check4 /' >>"$out"
@@ -96,7 +94,7 @@ run_checks() {
         [ -r "$root/$f" ] || echo "check5 $f: not readable" >>"$out"
     done
     f="$root/docs/internals/api-lane.md"
-    for s in 'Auto routing is off for every call except' 'auto only for the himmel graph pass'; do
+    for s in 'Auto routing is for the himmel repo only' 'auto only from the himmel repo'; do
         line="$(allowed_line docs/internals/api-lane.md "$s")"
         grep -q -x -F -- "$line" "$f" 2>/dev/null \
             || echo "check5 docs/internals/api-lane.md: the limit line holding '$s' is not present whole" >>"$out"
@@ -189,6 +187,10 @@ fresh; echo 'export HIMMEL_API_ACCOUNT=auto' >>"$T/scripts/luna/graphmap-cadence
 expect_hit "HIMMEL_API_ACCOUNT=auto in an allowed file fails" "check1-2 scripts/luna/graphmap-cadence.sh:"
 fresh; echo '# account A|B|C|auto' >>"$T/scripts/lib/llm-backend.sh"
 expect_hit "A|B|C|auto in llm-backend.sh fails" "check1-2 scripts/lib/llm-backend.sh:"
+fresh; echo '# account A|B|C|D|auto' >>"$T/scripts/lib/llm-backend.sh"
+expect_hit "A|B|C|D|auto in llm-backend.sh fails" "check1-2 scripts/lib/llm-backend.sh:"
+fresh; echo 'HIMMEL_API_ACCOUNT=A\|B\|C\|D\|auto' >>"$T/docs/internals/graph-cadence.md"
+expect_hit "the escaped A..D|auto form in a doc fails" "check1-2 docs/internals/graph-cadence.md:"
 fresh; mkdir -p "$T/scripts/new"; echo 'acct="${HIMMEL_API_ACCOUNT:-auto}"' >"$T/scripts/new/caller.sh"
 expect_hit ":-auto beside HIMMEL_API_ACCOUNT in a file off the allowlist fails" "check1-2 scripts/new/caller.sh:"
 
@@ -201,9 +203,9 @@ fresh; echo '`jira release rm-run` always takes the API lane.' >>"$T/docs/intern
 expect_hit "a docs line saying rm-run always takes the API lane fails" "check4 docs/internals/api-lane.md:"
 
 echo "TEST: check 5 rows"
-fresh; lit_replace "$T/docs/internals/api-lane.md" 'Auto routing is off for every call except' 'Auto routing is off for most calls except'
-expect_hit "the first limit line changed fails" "check5 docs/internals/api-lane.md: the limit line holding 'Auto routing is off"
-fresh; lit_replace "$T/docs/internals/api-lane.md" 'auto only for the himmel graph pass' 'auto for the himmel graph pass'
+fresh; lit_replace "$T/docs/internals/api-lane.md" 'Auto routing is for the himmel repo only' 'Auto routing is for most repos only'
+expect_hit "the first limit line changed fails" "check5 docs/internals/api-lane.md: the limit line holding 'Auto routing is for"
+fresh; lit_replace "$T/docs/internals/api-lane.md" 'auto only from the himmel repo' 'auto from the himmel repo'
 expect_hit "the second limit line changed fails" "check5 docs/internals/api-lane.md: the limit line holding 'auto only"
 fresh; lit_replace "$T/docs/internals/graph-cadence.md" '--api-account' '--account'
 expect_hit "the --with-luna-semantic sentence without --api-account fails" "check5 docs/internals/graph-cadence.md:"

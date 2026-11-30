@@ -1,7 +1,7 @@
 # pstack@himmel
 
 Ten opt-in skills vendored from [`cursor/plugins`](https://github.com/cursor/plugins)
-`pstack/` at `4dd1d05818d19792e7cd6e818f1667f95f7e1dbe` (0.15.36, MIT,
+`pstack/` at `0b46ec399d55f2829e88822998f53b84944837d3` (0.15.46, MIT,
 (c) 2026 Lauren Tan). Inventory and deviations: [`VENDORED.md`](VENDORED.md).
 The formal skills are vendored after a VM pilot found `/statechart` catches a
 planted lock bug at about the cost of our hand-written state search.

@@ -24,6 +24,8 @@ export HEADED_ARM_UNAME=Linux
 export UNGUARDED_LAUNCH_OK=1  # scratch fixtures are not a guarded folder
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/headed-arm-tabs-test.XXXXXX")" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 export HIMMELCTL_CACHE_DIR="$tmp/pinned-himmelctl-cache"
+REAL_HOME="$HOME"
+HOLDS_FAKE="$tmp/holds-home"
 # shellcheck source=../lib/host-caps.sh
 . "$HERE/../lib/host-caps.sh"
 if ! host_modes_stick; then
@@ -41,6 +43,18 @@ cleanup() {
   rm -rf "$tmp"
 }
 trap cleanup EXIT
+
+# headed-arm.sh seeds a worker launch's Writes rows through $HEADED_ARM_HOLDS_PY (HIMMEL_HOLD_KEY/_DOC set, which a suite run by a
+# worker inherits). That seam runs the real holds.py under a dedicated HOME, so no arm below writes the real register; the launch's
+# own HOME is not touched and no env is copied.
+mkdir -p "$HOLDS_FAKE"
+cat > "$tmp/holds-wrap.py" <<PY
+import os, runpy, sys
+os.environ['HOME'] = '$HOLDS_FAKE'
+sys.argv[0] = '$HERE/chief-kit/holds.py'
+runpy.run_path(sys.argv[0], run_name='__main__')
+PY
+export HEADED_ARM_HOLDS_PY="$tmp/holds-wrap.py"
 
 fails=0
 check()    { [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
@@ -70,6 +84,7 @@ mk_env() {
 d="$(dirname "$0")"
 printf '%s\n' "$*" >> "$d/konsole-record"
 echo "$$" >> "$d/pids"
+ls "$d"/locks/*/tab.sh >> "$d/tabsh-at-konsole" 2>/dev/null
 export -p > "$d/window-env.$$"
 while [ "$#" -gt 0 ] && [ "$1" != "-e" ]; do shift; done
 shift
@@ -84,6 +99,13 @@ d="$(dirname "$0")"
 printf '%s\n' "$*" >> "$d/qdbus-record"
 [ -e "$d/qdbus-fail" ] && { echo "Error: org.freedesktop.DBus.Error.ServiceUnknown" ; exit 2; }
 svc="$1"; obj="$2"; method="$3"; shift 3
+[ -e "$d/runcommand-fail" ] && [ "$method" = runCommand ] && { echo "Error: org.freedesktop.DBus.Error.NoReply"; exit 2; }
+if [ -e "$d/runcommand-late" ] && [ "$method" = runCommand ]; then
+  lpid="${svc#org.kde.konsole-}"
+  ( sleep 0.6; env -i bash -c '. "$1"; eval "$2"' tabshell "$d/window-env.$lpid" "$1" < /dev/null > /dev/null 2>&1 ) &
+  echo "$!" >> "$d/pids"
+  echo "Error: org.freedesktop.DBus.Error.NoReply"; exit 2
+fi
 kpid="${svc#org.kde.konsole-}"
 kill -0 "$kpid" 2>/dev/null || { echo "Error: org.freedesktop.DBus.Error.ServiceUnknown"; exit 2; }
 case "$obj $method" in
@@ -237,6 +259,26 @@ arm "$d7" PROJ-7-N2-b HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A; 
 check "7a qdbus fails: launch exit 0" "$rc7" 0
 check "7b qdbus fails: falls back to a new window" "$(konsole_count "$d7")" 2
 contains "7c qdbus fails: the fallback is logged" "$(cat "$d7/log")" "WARN: tab launch for PROJ-7-N2-b failed"
+check "7d qdbus fails: the tab runner is gone before the fallback window opens" "$(cat "$d7/tabsh-at-konsole" 2>/dev/null | grep -c .)" 0
+
+# --- 7b. newSession succeeds, runCommand fails: the tab exists, so the launch must not open a second window.
+d7b="$tmp/c7b"; mk_env "$d7b"
+arm "$d7b" PROJ-7B-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A
+: > "$d7b/runcommand-fail"
+arm "$d7b" PROJ-7B-N2-b HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A; rc7b=$?
+check "7b-1 runCommand fails: no second window is opened" "$(konsole_count "$d7b")" 1
+check "7b-2 runCommand fails: the launch is unconfirmed (exit 7), never retried" "$rc7b" 7
+contains "7b-3 runCommand fails: the ambiguity is logged" "$(cat "$d7b/log")" "ambiguous"
+check "7b-4 runCommand fails: no worker started under the name" "$([ -e "$d7b/pid.PROJ-7B-N2-b" ] && echo started || echo none)" none
+
+d7c="$tmp/c7c"; mk_env "$d7c"
+arm "$d7c" PROJ-7C-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A
+: > "$d7c/runcommand-late"
+arm "$d7c" PROJ-7C-N2-b HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A; rc7c=$?
+check "7c-1 runCommand delivered late: the launch is confirmed (exit 0)" "$rc7c" 0
+check "7c-2 runCommand delivered late: a worker started under the name" "$([ -e "$d7c/pid.PROJ-7C-N2-b" ] && echo started || echo none)" started
+check "7c-3 runCommand delivered late: no second window is opened" "$(konsole_count "$d7c")" 1
+contains "7c-4 runCommand delivered late: the ambiguity is logged" "$(cat "$d7c/log")" "ambiguous"
 
 # --- 8. a chief arm and a launch with no chief name never tab.
 d8="$tmp/c8"; mk_env "$d8"
@@ -376,5 +418,61 @@ check "19 other chain: the successor opens its own window" "$(konsole_count "$d1
 else
   echo "  SKIP 14-19 chain walk: no /proc/<pid>/comm on this host (konsole windows are Linux-only)"
 fi
+
+# --- 20. a worker launch seeds its Writes rows into the dedicated holds root, never the real register.
+# A suite run by a worker inherits that worker's HIMMEL_HOLD_KEY and _DOC, so every arm above may seed too; row 20 makes it certain.
+d20="$tmp/c20"; mk_env "$d20"
+hdoc20="$tmp/hold-doc-20.md"; printf '> **Writes:** scripts/tabs-leak-probe.sh\n' > "$hdoc20"
+arm "$d20" PROJ-20-N1-a HIMMEL_HOLD_KEY=PROJ-9885 HIMMEL_HOLD_DOC="$hdoc20" HIMMEL_HOLD_LABEL=N1; rc20=$?
+check "20a a seeded launch exits 0" "$rc20" 0
+check "20b the seed's row is in the dedicated holds root" "$(find "$HOLDS_FAKE/.himmel/state/holds" -type f -name '*tabs-leak-probe*' 2>/dev/null | grep -c . || true)" 1
+check "20c no row or register of this suite reached the real holds register" "$(grep -rlF "$tmp" "$REAL_HOME/.himmel/state/holds" 2>/dev/null | grep -c . || true)" 0
+check "20d no register directory named for this suite reached the real holds register" "$(find "$REAL_HOME/.himmel/state/holds" -maxdepth 1 -name "*$(basename "$tmp")*" 2>/dev/null | grep -c . || true)" 0
+
+d21="$tmp/c21"; mk_env "$d21"
+arm "$d21" PROJ-21-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A IMPL_GUARD_OK=1 INLINE_IMPL_OK=1; rc21a=$?
+arm "$d21" PROJ-21-N2-b HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A IMPL_GUARD_OK=1 INLINE_IMPL_OK=1; rc21b=$?
+check "21a both implementing-worker launches exit 0" "$rc21a$rc21b" 00
+check "21b an implementing worker's own IMPL_GUARD_OK and INLINE_IMPL_OK do not stop it joining the shared window" "$(konsole_count "$d21")" 1
+
+if [ "$HAVE_PROC" = 1 ]; then
+d22="$tmp/c22"; mk_env "$d22"
+arm "$d22" PROJ-22-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=${NL}FX-roadmap-chief
+w22="$(window_of "$d22" PROJ-22-N1-a)"
+arm "$d22" PROJ-22-N2-b HIMMEL_WORKER_SESSION_TABS=join HIMMEL_CONSOLE_NAME=${NL}FX-roadmap-chief DESTRUCTIVE_OK=1; rc22=$?
+check "22a join, live window: exit 0" "$rc22" 0
+check "22b join, live window: no --separate window of its own" "$(konsole_count "$d22")" 1
+contains "22c join, live window: newSession on the recorded window" "$(cat "$d22/qdbus-record" 2>/dev/null)" "org.kde.konsole-${w22:-x} /Windows/1 newSession"
+contains "22d join, live window: the tab's worker holds the granted flag" "$(cat "$d22/env.PROJ-22-N2-b" 2>/dev/null)" "DESTRUCTIVE_OK=1"
+contains "22e join, live window: the window's own env was recorded" "$(cat "$d22/window-env.${w22:-x}" 2>/dev/null)" "HIMMEL_CONSOLE_NAME="
+lacks "22f join, live window: the window's own env holds no granted flag" "$(cat "$d22/window-env.${w22:-x}" 2>/dev/null)" "DESTRUCTIVE_OK"
+arm "$d22" PROJ-22-N3-c HIMMEL_WORKER_SESSION_TABS=join HIMMEL_CONSOLE_NAME=${NL}FY-roadmap-chief DESTRUCTIVE_OK=1; rc22s=$?
+check "22g join, predecessor's window: exit 0" "$rc22s" 0
+check "22h join, predecessor's window: a tab there, no second window" "$(konsole_count "$d22") $(window_of "$d22" PROJ-22-N3-c)" "1 ${w22:-unset}"
+check "22i join, predecessor's window: never recorded as the successor's" "$([ -e "$d22/locks/tabs-${NL}FY-roadmap-chief.window" ] && echo recorded || echo none)" none
+
+d23="$tmp/c23"; mk_env "$d23"; mkdir -m 0700 "$d23/locks"
+sleep 60 > /dev/null 2>&1 & p23=$!; echo "$p23" >> "$d23/pids"
+printf '%s\n' "$p23" > "$d23/locks/tabs-CHIEF-A.window"
+arm "$d23" PROJ-23-N1-a HIMMEL_WORKER_SESSION_TABS=join HIMMEL_CONSOLE_NAME=CHIEF-A; rc23=$?
+check "23a join, recorded pid is not a konsole: own window, qdbus never called" "$rc23 $(konsole_count "$d23") $([ -e "$d23/qdbus-record" ] && echo called || echo none)" "0 1 none"
+check "23b join, recorded pid is not a konsole: the record is not rewritten" "$(cat "$d23/locks/tabs-CHIEF-A.window")" "$p23"
+else
+  echo "  SKIP 22-23 join with a window: no /proc/<pid>/comm on this host (konsole windows are Linux-only)"
+fi
+
+d24="$tmp/c24"; mk_env "$d24"
+arm "$d24" PROJ-24-N1-a HIMMEL_WORKER_SESSION_TABS=join HIMMEL_CONSOLE_NAME=${NL}FX-roadmap-chief DESTRUCTIVE_OK=1; rc24=$?
+check "24a join, no window: exit 0" "$rc24" 0
+check "24b join, no window: one window" "$(konsole_count "$d24")" 1
+contains "24c join, no window: it is --separate" "$(cat "$d24/konsole-record")" "--separate"
+rc24f=0; found24="$(find "$d24/locks" -name 'tabs-*.window')" || rc24f=$?
+check "24d join, no window: no window record is written" "${rc24f}[$found24]" "0[]"
+arm "$d24" PROJ-24-N2-b HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=${NL}FY-roadmap-chief; rc24b=$?
+w24b="$(window_of "$d24" PROJ-24-N2-b)"
+check "24e next successor launch: opens a window of its own, not the bypass one" "$rc24b $(konsole_count "$d24")" "0 2"
+check "24f next successor launch: records its own window" "$(cat "$d24/locks/tabs-${NL}FY-roadmap-chief.window" 2>/dev/null)" "${w24b:-unset}"
+contains "24g next successor launch: its window env was captured" "$(cat "$d24/window-env.${w24b:-x}" 2>/dev/null)" "HIMMEL_CONSOLE_NAME="
+lacks "24h next successor launch: its window env holds no granted flag" "$(cat "$d24/window-env.${w24b:-x}" 2>/dev/null)" "DESTRUCTIVE_OK"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

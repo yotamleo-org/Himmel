@@ -113,6 +113,8 @@ Environment overrides:
   SHIFTS_FILE                                The shift record (default $HANDOVER_DIR/shifts.jsonl).
   MORNING_SHIFT_CMD / MORNING_SHIFT_SPEND_CMD  The shift helper (run first) and the spend reader.
   MORNING_TODAY=YYYY-MM-DD                   Test override of the report day.
+  CLIP_FUNNEL_VAULT                          The luna vault the Clip funnel block reads (empty = no block).
+                                             Default: OBSIDIAN_VAULT_PATH, else ~/Documents/luna when it is a vault.
   STALE_BRANCH_DAYS=N                        Idle days before a remote branch is listed as stale. Default 7.
 EOF
 }
@@ -356,9 +358,6 @@ fi
 # Done tickets via jira (best-effort): the tickets whose status moved to Done inside the report day, from Jira's own
 # transition history (the commits no longer filter them). A merged PR of the day that names the key adds its number.
 # A window with no end is never queried: without a next day the section says so.
-# ponytail: the Done window is bounded in the Jira profile's zone, not the report zone; ceiling = with report_day=utc and a
-# non-UTC Jira profile, transitions within the zone offset of midnight land on the neighbouring day; upgrade path = pass
-# "yyyy/MM/dd HH:mm" bounds converted to the Jira profile's zone (read once from /myself) and add a VM row with a non-UTC profile.
 done_block=""
 done_skipped=0
 if [ -n "$JIRA_CMD" ]; then
@@ -549,7 +548,6 @@ if [ -n "$waiting_dir" ] && [ -d "$waiting_dir" ]; then
             BLOCKED|FINDING)  q_count=$((q_count+1));  if [ -z "$q_oldest" ] || [[ "$_hhmm" < "$q_oldest" ]]; then q_oldest="$_hhmm"; fi ;;
         esac
     done < <(find "$waiting_dir" -maxdepth 4 -type f -name '*.md' ! -name 'morning-report-*' -mtime -3 2>/dev/null | while IFS= read -r _doc; do # gnu-ok: BSD find has -maxdepth and -mtime
-        # The bullet carries a time of day only; the doc's last-modified day dates it (the newest bullet is the last write).
         # swallow-ok: a doc whose mtime cannot be read is skipped, so workers_ok stays 0 unless another doc reads
         _epoch=$(stat -c %Y "$_doc" 2>/dev/null || stat -f %m "$_doc" 2>/dev/null) || continue # gnu-ok: BSD stat -f is the fallback
         # swallow-ok: a doc whose day cannot be formed is skipped, as above
@@ -766,8 +764,29 @@ else
     tldr_default="**${inprog_count}** in-flight · ${stale_shown} · **${done_count}** Done · Backlog: on the Board"
 fi
 
-order_default=$(
+needs_lines=""
+owed_unread=""
+owed_reader="$SCRIPT_DIR/../config-ui/board.ts"
+if [ -f "$owed_reader" ]; then
+    owed_tsv=$("${BRIEFING_BUN:-bun}" -e 'const { readOwed } = await import(process.argv.at(-1)); const o = readOwed(process.env);
+if (o.state !== "ok") console.log("UNREAD\t" + o.reason);
+else if (o.unread.length) console.log("UNREAD\t" + o.unread.join(", "));
+if (o.state === "ok") for (const i of o.items) if (i.actor === "operator") console.log(["ITEM", i.key || "", i.title, i.act].map((s) => String(s).replace(/[\t\n]/g, " ")).join("\t"));' "$owed_reader" 2>/dev/null) \
+        || owed_tsv=$'UNREAD\tthe owed reader did not run'
+    needs_lines=$(printf '%s\n' "$owed_tsv" | awk -F'\t' '$1=="ITEM"{ printf "Needs you: %s%s (action: %s)\n", ($2 != "" ? $2 " " : ""), $3, $4 }')
+    owed_unread=$(printf '%s\n' "$owed_tsv" | awk -F'\t' '$1=="UNREAD"{ print $2; exit }')
+fi
+
+owed_block=$(
     n=1
+    if [ -n "$owed_unread" ]; then printf '_What you owe could not be read (%s): this list may be short._\n' "$owed_unread"; fi
+    while IFS= read -r l; do
+        if [ -n "$l" ]; then printf '%d. %s\n' "$n" "$l"; n=$((n+1)); fi
+    done <<< "$needs_lines"
+)
+order_default=$(
+    if [ -n "$owed_block" ]; then printf '%s\n' "$owed_block"; fi
+    n=$(printf '%s\n' "$needs_lines" | awk 'NF{c++} END{print c+1}')
     [ "$stale_count" -gt 0 ] && { printf '%d. Prune %s stale branch(es)%s.\n' "$n" "$stale_count" "$(cmd_hint clean)"; n=$((n+1)); }
     [ "$open_prs" -gt 0 ] && { printf '%d. Review/merge %s open PR(s)%s.\n' "$n" "$open_prs" "$(cmd_hint pr-check)"; n=$((n+1)); }
     [ "$inprog_count" -gt 0 ] && { printf '%d. Advance %s In-Progress ticket(s).\n' "$n" "$inprog_count"; n=$((n+1)); }
@@ -820,7 +839,7 @@ ${inprogress_raw}"
     elif llm_out=$($CLAUDE_CMD --settings "$llm_settings" --model "$LLM_MODEL" "$llm_prompt" </dev/null 2>/dev/null); then
         llm_status="ok"
         t=$(extract_block "$llm_out" TLDR);    if [ -n "$t" ]; then tldr_final="$t"; else echo "WARNING: --llm TLDR block empty; using heuristic" >&2; fi
-        o=$(extract_block "$llm_out" ORDER);   if [ -n "$o" ]; then order_final="$o"; else echo "WARNING: --llm ORDER block empty; using heuristic" >&2; fi
+        o=$(extract_block "$llm_out" ORDER);   if [ -n "$o" ]; then order_final=$(if [ -n "$owed_block" ]; then printf '%s\n' "$owed_block"; fi; printf '%s\n' "$o"); else echo "WARNING: --llm ORDER block empty; using heuristic" >&2; fi
     else
         llm_status="failed"
         echo "WARNING: --llm: '$CLAUDE_CMD' failed; using deterministic heuristics" >&2
@@ -834,8 +853,6 @@ fi
 # Worker names never print on the table path: workers_sample is not read, and the raw markdown is not pasted.
 # The check, in one place: the file parses; it is an object with window.start and window.end strings, classes and routing arrays,
 # a totals object, and every classes[] row has class, kind, rows, workers and recurring; a schema_version key, if present, is 1.
-# ponytail: the reader pins no version because the writer emits none; ceiling = a writer that changes a field without adding
-# a version is read wrongly; upgrade path = failure_review.py adds schema_version (its open follow-up ticket owns that file).
 # shellcheck disable=SC2016  # the jq programs: $d, $nc and the rest are jq variables, not shell ones
 fr_shape_jq='(.window | type == "object" and (.start | type == "string") and (.end | type == "string"))
     and (.classes | type == "array") and (.routing | type == "array") and (.totals | type == "object")
@@ -878,6 +895,34 @@ failure_review_body() {   # <digest .md> <digest .json> <report day>
         printf '\n</details>\n'
     else
         printf '_No failure review digest for %s (scripts/eval/worker-digest/failure-review-cadence.sh)._\n' "$day"
+    fi
+}
+
+clip_funnel_tool="$SCRIPT_DIR/../../marketplace/plugins/obsidian-triage/tools/clip-funnel.mjs"
+if [ "${CLIP_FUNNEL_VAULT+set}" = set ]; then
+    clip_funnel_vault="$CLIP_FUNNEL_VAULT"
+else
+    clip_funnel_vault="${OBSIDIAN_VAULT_PATH:-${HOME:-}/Documents/luna}"
+    [ -d "$clip_funnel_vault/.obsidian" ] || clip_funnel_vault=""
+fi
+# shellcheck disable=SC2016  # the jq program: $k and $last are jq variables, not shell ones
+clip_funnel_jq='def flag($k; $last): if (.stalled | index($k)) then " — ⚠️ no movement in \(.window_days) days" + (if $last then " (last \($last))" else " (none yet)" end) else "" end;
+    "The \(.window_days) days to \(.as_of); counts from the vault, nothing written.", "",
+    "- Taken in: **\(.intake.clips)** clips (**\(.intake.moved_in_window)** in the last \(.window_days) days)" + flag("intake"; .intake.last),
+    "- Archived: **\(.intake.archived)** clips (left out of taken in and cited)",
+    "- Cited by a synthesis page: **\(.cited.clips)** of \(.intake.clips) (**\(.cited.share * 100 | round)%**)" + flag("cited"; .cited.last),
+    "- Subject pages: **\(.subjects.created)** created, **\(.subjects.extended)** extended" + flag("subjects"; .subjects.last),
+    "- Daily actions: **\(.actions.open)** open, **\(.actions.applied)** applied" + flag("actions"; .actions.last),
+    "- Waiting on media: **\(.media.waiting)** clips" + flag("media"; .media.last)'
+clip_funnel_body() {
+    local json body
+    if ! command -v node >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+        printf '_Clip funnel not available (node and jq are required)._\n'
+    # swallow-ok: a failed read or render is reported in the block as not available, never as a zero count
+    elif ! json=$(node "$clip_funnel_tool" --vault "$1" --as-of "$2" 2>/dev/null) || ! body=$(printf '%s\n' "$json" | jq -r "$clip_funnel_jq" 2>/dev/null); then
+        printf '_Clip funnel not available (the funnel read failed)._\n'
+    else
+        printf '%s\n' "$body"
     fi
 }
 
@@ -976,7 +1021,7 @@ EOF
     else
         printf -- '- Release progress: not available (the generator reads no release input)\n'
     fi
-    printf -- '- Next step: %s\n\n' "$(printf '%s\n' "$order_final" | awk 'NF{print; exit}')"
+    printf -- '- Next step: %s\n\n' "$(printf '%s\n' "$order_final" | awk 'NF && !/^_What you owe could not be read/{print; exit}')"
     printf '## 👥 Chiefs\n\n'
     if [ "$shifts_n" -gt 0 ]; then
         printf '| Chief | Span | PRs merged | Shift |\n|---|---|---|---|\n%s\n\n' "$chiefs_rows"
@@ -1139,6 +1184,11 @@ EOF_WIP
             ${CACHE_HEALTH_STATE_DIR:+--state-dir "$CACHE_HEALTH_STATE_DIR"} 2>/dev/null; then
             printf 'cache: unmonitored (reader failed)\n'
         fi
+    fi
+
+    if [ -f "$clip_funnel_tool" ] && [ -n "$clip_funnel_vault" ]; then
+        printf '\n## 🔬 Clip funnel\n\n'
+        clip_funnel_body "$clip_funnel_vault" "$today"
     fi
 
     # Suggested order ---------------------------------------------------------

@@ -19,7 +19,6 @@
 # `<bridge root>/consoles/<session>.md` (append-only, never created). `notify`
 # exits 0 when EITHER channel delivered; a failed run alerts via cadence-alert.sh.
 #
-# ponytail: one delivered channel counts as delivered, so a Telegram outage with a live inbox is not retried on Telegram, upgrade path: per-channel sentinels if outages recur.
 #
 # OFF by default: only `arm` installs it; arming on a station is an operator step
 # after a VM proof.
@@ -67,7 +66,7 @@ cmd_notify() {
     [ -n "$msg" ] || { echo "ERR cache-health: notify needs a message" >&2; return 64; }
     repo="${CACHE_HEALTH_REPO:-$(resolve_primary)}" || repo=""
     tg="${CACHE_HEALTH_TELEGRAM_CMD:-$SCRIPT_DIR/../luna/vault-stall-alert.sh}"
-    "$tg" "$msg" || tg_rc=$?
+    HIMMEL_ALERT_KIND=cache-health "$tg" "$msg" || tg_rc=$?
     case "$tg_rc" in
         0) ok=0 ;;
         77) echo "cache-health: Telegram refused by the test guard, nothing sent" >&2 ;;

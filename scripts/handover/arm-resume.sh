@@ -247,6 +247,12 @@
 #      exhaustion, burned the fleet on 2026-09-07). Checked at
 #      ARM time (before the scheduler entry is created), --dry-run exempt.
 #      Set FLEET_CAP_OK=1 in the LAUNCHING shell to arm anyway.
+#      Also 22: managed fleet control refused — the scope `resolve` failed,
+#      the fleet slots could not be read, or scripts/lib/fleet-launch.sh could
+#      not be loaded to build the managed runtime line.
+#      Also 22: the seams of the scheduled job could not be determined —
+#      chokepoints.json is missing, unreadable or has no usable entry for
+#      scripts/lib/usage-preflight.sh; nothing is scheduled.
 #   23 restart cap refused — a --limit-reset arm found three `armed-resume`
 #      start rows for this handover's task in the flow-run ledger inside the
 #      last 5 minutes (a crash loop). --force overrides. A --limit-reset
@@ -316,7 +322,6 @@ _bus_rebind_line() { # _bus_rebind_line <arm-log-file>
     case "$name" in
         ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._-]*) return 0 ;;
     esac
-    [ "${#name}" -le 64 ] || return 0
     [ -f "${XDG_STATE_HOME:-$HOME/.local/state}/himmel/bus/peers/$name.json" ] || return 0
     case "$secs" in ''|*[!0-9]*) secs=15 ;; esac
     bus="${ARM_RESUME_BUS_CLI:-$SCRIPT_DIR/../../marketplace/plugins/himmel-bus/bin/bus}"
@@ -779,10 +784,6 @@ fi
 # short question; the chief relaunches one with headed-arm-worker.sh if it must.
 # the read-only --list-temp-arms sweep arms nothing, so it alone passes,
 # and only as the SOLE argument (the flag beside any other mode or arm arg still refuses).
-# ponytail: the consult is identified by these env vars alone, so a consult that unsets
-# WORKER_SESSION_PROFILE_NO_SETTING_SOURCES is not recognised here; the consult's deny rules and
-# sandbox bound that, upgrade path = a process-ancestry check or a consult-workdir
-# token file, trigger = an exploit beyond the sandbox.
 if [ -n "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" ] \
     && ! { [ "${LIST_TEMP_ARMS:-0}" -eq 1 ] && [ "$ARGC_AT_START" -eq 1 ]; }; then
     echo "ERR arm-resume: refusing to arm from inside a consult (WORKER_SESSION_PROFILE_NO_SETTING_SOURCES is set): no arm-resume launch carries the consult's --setting-sources confinement; relaunch it with headed-arm-worker.sh --consult" >&2
@@ -1119,6 +1120,15 @@ _scheduler_remove_door() {
 # shellcheck source=../lib/prim.sh
 # shellcheck disable=SC1091
 . "$SCRIPT_DIR/../lib/prim.sh" || { echo "arm-resume: cannot load scripts/lib/prim.sh" >&2; exit 2; }
+SUBAGENT_CAPS_ENV=()
+q_subagent_caps=""
+# shellcheck source=../lib/subagent-caps.sh
+# shellcheck disable=SC1091
+if { [ -r "$SCRIPT_DIR/../lib/subagent-caps.sh" ] && . "$SCRIPT_DIR/../lib/subagent-caps.sh"; }; then
+    q_subagent_caps="export ${SUBAGENT_CAPS_ENV[*]}"
+else
+    echo "WARN arm-resume: $SCRIPT_DIR/../lib/subagent-caps.sh did not load; this relaunch carries no subagent caps" >&2
+fi
 
 # shared with konsole-macos.sh's own ARM_TERMINAL_APP /
 # ARM_APP_DIRS resolution -- one copy of the decision instead of two.
@@ -1305,9 +1315,9 @@ if [ "$DRY_RUN" -eq 0 ]; then
             smart) [ -n "${RESUME_SLOT_CACHE:-}" ] || _arm_skip_refresh="" ;;
             auto) _arm_skip_refresh="" ;;
         esac
-        _arm_fleet_token="$(CADENCE_USAGE_WORKER="$_arm_fleet_worker" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_CALLER_PID="$$" CADENCE_USAGE_SKIP_REFRESH="${_arm_skip_refresh:-${CADENCE_USAGE_SKIP_REFRESH:-}}" bash "$_ARM_BANK_PREFLIGHT" </dev/null)"
+        _arm_fleet_token="$(FLEET_LAUNCH_ATTEMPT='' FLEET_LAUNCH_MANIFEST='' FLEET_LAUNCH_DOC="$HANDOVER_PATH" CADENCE_USAGE_WORKER="$_arm_fleet_worker" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_CALLER_PID="$$" CADENCE_USAGE_SKIP_REFRESH="${_arm_skip_refresh:-${CADENCE_USAGE_SKIP_REFRESH:-}}" bash "$_ARM_BANK_PREFLIGHT" </dev/null)"
         if [ "$_arm_fleet_token" = SKIPPED-FLEET ]; then
-            echo "ERR arm-resume: fleet-size cap reached (bank-preflight: SKIPPED-FLEET) — refusing to arm another worker. Override with FLEET_CAP_OK=1 in the LAUNCHING shell." >&2
+            echo "ERR arm-resume: fleet-size cap reached or managed control refused (bank-preflight: SKIPPED-FLEET) — refusing to arm another worker; see the cause above." >&2
             exit 22
         fi
         # Not SKIPPED-FLEET: usage-preflight.sh either created a reservation
@@ -1316,6 +1326,11 @@ if [ "$DRY_RUN" -eq 0 ]; then
         # was never created is a safe no-op, so track it unconditionally
         # rather than trying to distinguish the two from the token alone.
         _ARM_FLEET_SLOTS="${HIMMEL_FLEET_SLOTS:-${XDG_RUNTIME_DIR:-/tmp}/himmel-fleet-$(id -u)}"
+        FLEET_LAUNCH_ATTEMPT='' FLEET_LAUNCH_MANIFEST='' py_armor_capture -I "$SCRIPT_DIR/../lib/fleet_runtime.py" resolve --doc "$HANDOVER_PATH" || exit 22
+        _arm_fleet_scope="$PY_ARMOR_OUT"
+        if [ "$(printf '%s\n' "$_arm_fleet_scope" | jq -r .managed)" = true ]; then
+            _ARM_FLEET_SLOTS=$(printf '%s\n' "$_arm_fleet_scope" | jq -er .slots) || exit 22
+        fi
         _ARM_FLEET_RESERVED_LEG="$_arm_fleet_worker"
     fi
     _arm_phase_done "fleet-preflight"
@@ -2347,12 +2362,6 @@ _infer_ticket() {
     fi
     # src-3: first H1 line only, first canonical (uppercase) key. H1-only so a
     # stray ticket *mention* in the body can't be welded into the scheduler name.
-    # skip this source entirely for chain files (basename
-    # next-session-<N>.md) -- their H1 is a "# Next Session -- <epic
-    # worker-header>" convention (documented at src-4 below), not a ticket
-    # reference, and a project with a Done ticket numbered like the worker
-    # (e.g. LUNA-64) would otherwise false-match. A chain file's ticket
-    # identity comes from its PARENT DIR (src-4), never its own H1.
     _stem=$(basename "${_ho//\\//}"); _stem="${_stem%.md}"
     if ! printf '%s' "$_stem" | grep -qE '^next-session-[0-9]+$'; then
         # the `q` is `;`-terminated before the closing brace --
@@ -2563,7 +2572,6 @@ fi
 # HIMMEL-<n> ticket comes from the file name or the 'ticket:' frontmatter. A
 # missing resume_cwd: with a ticket also isolates. 'resume_isolation: primary'
 # opts back out; every decline that resolves to the primary prints a WARN.
-# ponytail: headed-arm-worker.sh and headed-arm.sh launches are not defaulted, extend the same rules there under HIMMEL-5845
 if [ -z "$WORKTREE_BRANCH" ] && [ "$_arm_is_chief" -eq 0 ]; then
     _iso_fm=$(awk '/^---[[:space:]]*$/{c++; next} c==1' "$HANDOVER_PATH")
     _iso_mode=$(printf '%s\n' "$_iso_fm" | sed -n 's/^resume_isolation:[[:space:]]*//p' | head -1 | tr -d "\r\"' ")
@@ -4287,14 +4295,6 @@ elif [ "${DRY_RUN:-0}" -eq 1 ]; then
     :   # --dry-run touches nothing and must stay side-effect-free + fast;
         # the network probes above are neither.
 else
-    # use the STRICT ticket (frontmatter, plus the parent-dir
-    # src-4 fallback for chain files), not the loose combined _ho_ticket --
-    # src-3 (H1 worker-header match) is documented
-    # (:1406-1413) as a cosmetic-only heuristic never meant to carry semantic
-    # weight for a BLOCKING check, same rationale the ticket-mutex
-    # check already applies. A chain handover's "# Next Session -- LUNA-64"
-    # worker header was matching an unrelated Done ticket and false-positiving
-    # this refusal.
     _arm_phase_t0 "shipped-work-preflight"
     _arm_shipped_preflight "${_ho_ticket_strict:-}"
     _arm_phase_done "shipped-work-preflight" "$_ARM_PT0"
@@ -4477,6 +4477,49 @@ fi
 # The crontab and `at` bodies both export HIMMEL_ARMED_RELAUNCH=1 so a
 # top-level armed session can self-exit with SIGTERM once its successor is
 # armed (documented in afk-mode.md).
+_arm_runtime_body() {
+    local scope seams seam names="" line
+    if py_armor_capture -I "$SCRIPT_DIR/../lib/fleet_runtime.py" resolve --doc "$HANDOVER_PATH"; then scope=$PY_ARMOR_OUT; else scope='{"managed":true}'; fi
+    if [ "$(printf '%s\n' "$scope" | jq -r .managed)" != true ]; then
+        # shellcheck source=../lib/fleet-launch.sh
+        . "$SCRIPT_DIR/../lib/fleet-launch.sh" || {
+            echo "ERR arm-resume: cannot source $SCRIPT_DIR/../lib/fleet-launch.sh -- refusing to arm a launch without its fire-time registration check." >&2
+            exit 22
+        }
+        printf '%s\n' \
+            "$(fleet_launch_fire_check_open "$SCRIPT_DIR/../lib/fleet_runtime.py" "$HANDOVER_PATH")" \
+            "$1" \
+            "else" \
+            "echo 'ERR arm-resume: this launch was armed while its doc was in no fleet family, and the doc is now managed or its fleet registration cannot be read; the pause and admission rules of the family apply, so nothing was started. Re-arm it through the managed path.' >&2" \
+            "(exit 24)" \
+            "fi"
+        return 0
+    fi
+    # shellcheck source=../lib/fleet-launch.sh
+    . "$SCRIPT_DIR/../lib/fleet-launch.sh" || {
+        echo "ERR arm-resume: cannot source $SCRIPT_DIR/../lib/fleet-launch.sh -- refusing to arm a managed launch without its runtime line." >&2
+        exit 22
+    }
+    seams=$(_csg_registry_seams "$SCRIPT_DIR/../chokepoints.json" scripts/lib/usage-preflight.sh) || {
+        echo "ERR arm-resume: the seams of the scheduled job could not be determined: $SCRIPT_DIR/../chokepoints.json is missing, unreadable or has no usable entry for scripts/lib/usage-preflight.sh -- nothing was scheduled." >&2
+        exit 22
+    }
+    for seam in $seams; do
+        case "$seam" in
+            [A-Za-z_]*) ;;
+            *) continue ;;
+        esac
+        case "$seam" in
+            *[!A-Za-z0-9_]*) continue ;;
+        esac
+        names="$names $seam"
+    done
+    # $2, when given, is shell text that runs first inside the bash -c: a function
+    # defined in the shell that runs this line is not visible in that new bash.
+    line=$(fleet_launch_runtime_line "$SCRIPT_DIR/../lib/fleet_runtime.py" "$HANDOVER_PATH" "${SESSION_NAME:-$TASK_NAME}" "$(printf '%s\n' "$scope" | jq -r '.manifest // ""')" "${2-}$1")
+    if [ -n "$names" ]; then printf '{ unset%s; %s; }' "$names" "$line"; else printf '%s' "$line"; fi
+}
+
 _crontab_schedule() {
     # crontab fallback — crontab entries are RECURRING, so the
     # entry SELF-REMOVES as its first action: the RUNNER FILE (not the
@@ -4515,6 +4558,7 @@ _crontab_schedule() {
     # Optional --model passthrough, same %q-quote shape as
     # --channels above.
     [ -n "$MODEL" ] && q_model="--model $(printf '%q' "$MODEL") "
+    [ -n "$q_subagent_caps" ] && subagent_caps_is_haiku "$MODEL" && q_model="${q_model}--disallowedTools Agent "
     # --autocompact passthrough: always non-empty by the time
     # this runs (resolved unconditionally alongside CONTEXT_MODE above) --
     # same %q-quote shape as q_model, since this is the actual cost-driving
@@ -4638,16 +4682,17 @@ fi"
     # SIGTERM once its work is done and a successor (if any) is armed -- see
     # docs/handover/afk-mode.md's Launch preamble.
     # launch-profile-ok: q_autocompact above carries --settings (_arm_profile_settings_flag)
-    # ponytail: the folder is checked at arm time only; a folder that loses its guard wiring before the at job fires launches unguarded; upgrade path: the runner calls launch-guard-check.sh before exec
-    local tail="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED && export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1 && ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact"
+    local tail="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED && ${q_subagent_caps:+$q_subagent_caps && }export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1 && ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact"
     if [ "$HEADROOM_PROXY_ACTIVE" -eq 1 ]; then
         local q_hb q_log q_curl
         q_hb=$(printf '%q' "$HEADROOM_BIN")
         q_log=$(printf '%q' "$HOME/.headroom-proxy.log")
         q_curl=$(printf '%q' "$HEADROOM_CURL")
-        tail="{ unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED; export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1; $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1 || { $q_hb proxy --port $HEADROOM_PROXY_PORT >> $q_log 2>&1 & sleep 3; }; if $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1; then echo \"\$(date) arm=$TASK_NAME mode=proxied\" >> $q_log; ANTHROPIC_BASE_URL=http://127.0.0.1:$HEADROOM_PROXY_PORT HEADROOM_OFFLINE=1 ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact; else echo \"\$(date) arm=$TASK_NAME mode=bare-fallback\" >> $q_log; ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact; fi; }"
+        tail="{ unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED; ${q_subagent_caps:+$q_subagent_caps; }export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1; $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1 || { $q_hb proxy --port $HEADROOM_PROXY_PORT >> $q_log 2>&1 & sleep 3; }; if $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1; then echo \"\$(date) arm=$TASK_NAME mode=proxied\" >> $q_log; ANTHROPIC_BASE_URL=http://127.0.0.1:$HEADROOM_PROXY_PORT HEADROOM_OFFLINE=1 ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact; else echo \"\$(date) arm=$TASK_NAME mode=bare-fallback\" >> $q_log; ${q_automerge}$q_claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact; fi; }"
     fi
     _arm_require_worker_autocompact_argv "$tail"
+    # Scheduled bodies re-enter persisted admission when fired, including after restart.
+    tail=$(_arm_runtime_body "$tail")
     local q_flow_lib q_task q_note
     q_flow_lib=$(printf '%q' "$SCRIPT_DIR/../lib/flow-run-ledger.sh")
     q_task=$(printf '%q' "$TASK_NAME")
@@ -4991,6 +5036,7 @@ schedule_arm() {
                 # Optional --model passthrough, same %q-quote
                 # shape as --channels above.
                 [ -n "$MODEL" ] && q_model="--model $(printf '%q' "$MODEL") "
+                [ -n "$q_subagent_caps" ] && subagent_caps_is_haiku "$MODEL" && q_model="${q_model}--disallowedTools Agent "
                 # --autocompact passthrough, same %q-quote shape
                 # as q_model above; always non-empty by the time this runs.
                 q_autocompact="--autocompact $(printf '%q' "$AUTOCOMPACT") "
@@ -5055,7 +5101,8 @@ schedule_arm() {
                 # the resumed session self-exit with SIGTERM once a
                 # successor is armed (see afk-mode.md).
                 # launch-profile-ok: q_autocompact above carries --settings (_arm_profile_settings_flag)
-                local launch_lines="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED
+                local launch_lines="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED
+${q_subagent_caps}
 export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1
 ${q_automerge}claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact"
                 if [ "$HEADROOM_PROXY_ACTIVE" -eq 1 ]; then
@@ -5064,7 +5111,8 @@ ${q_automerge}claude ${q_name}$q_prompt $q_channels$q_model$q_autocompact"
                     q_log=$(printf '%q' "$HOME/.headroom-proxy.log")
                     q_curl=$(printf '%q' "$HEADROOM_CURL")
                     # launch-profile-ok: q_autocompact above carries --settings (_arm_profile_settings_flag)
-                    launch_lines="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED
+                    launch_lines="unset ARMAUTOMERGE CR_MERGE_GATE_OK ARM_RESUME_SAFETY_ARM CLAUDE_CODE_CHILD_SESSION CLAUDE_PID CLAUDE_CODE_SESSION_ID CLAUDE_JOB_DIR CLAUDE_CODE_MESSAGING_SOCKET CLAUDE_CODE_MESSAGING_TOKEN NO_COLOR UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED
+${q_subagent_caps}
 export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_ARMED_RELAUNCH=1
 $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1 || { $q_hb proxy --port $HEADROOM_PROXY_PORT >> $q_log 2>&1 & sleep 3; }
 if $q_curl -s -m 5 http://127.0.0.1:$HEADROOM_PROXY_PORT/livez >/dev/null 2>&1; then
@@ -5103,6 +5151,8 @@ fi"
                 # shim, its binary), so the resumed session never inherits them.
                 at_safety_child="${at_safety_child}unset $(chief_context_launch_seam_env_names | tr '\n' ' ')
 "
+                [ -n "${HIMMEL_MAINTAINER_ACTION:-}" ] && at_safety_child="${at_safety_child}unset HIMMEL_HOOK_INTEGRITY_BYPASS_OK HIMMEL_MAINTAINER_ACTION
+"
                 _arm_bridge_marked && at_safety_child="${at_safety_child}export HIMMEL_BRIDGE_SESSION=1
 "
                 if [ -n "$CHIEF_PRECOMPACT_DOC" ]; then
@@ -5126,6 +5176,9 @@ else
     echo \"WARN arm-resume: $q_pty_lib missing -- claude launches WITHOUT a pty\" >&2
 fi
 "
+                # A managed launch calls claude inside the runtime's own bash -c, which
+                # does not inherit the function above, so the prelude goes first inside it.
+                launch_lines=$(_arm_runtime_body "$launch_lines" "$at_pty_prelude")
                 # bus rebind of the resumed pid (opt-in, own line).
                 local at_bus_line
                 at_bus_line=$(_bus_rebind_line "${ARM_RESUME_LOG_DIR:-$HOME/.himmel/arm-resume}/$TASK_NAME.log")
@@ -5252,8 +5305,6 @@ _ARM_PRIOR_FIRED_ROW=$(_arm_fired_row) || _ARM_PRIOR_FIRED_ROW=""
 # this key's fire (fired_at >= key time). The recorder appends one line (atomic
 # for a line this short; readers take the last line per key) and prunes lines
 # older than a week once the file passes 200 lines.
-# ponytail: a prune racing an append can drop that one key (the pre-key behavior
-# for it), upgrade path a lock if it ever shows.
 _lim_key_time=""
 if [ -n "$LIMIT_RESET" ] && [ -n "${_lim_keys:-}" ]; then
     _lim_key_time=$(date -u +%Y-%m-%dT%H:%M:%SZ) || _lim_key_time=""  # swallow-ok: no clock means no key is recorded; the arm proceeds as before

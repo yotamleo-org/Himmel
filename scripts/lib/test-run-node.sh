@@ -41,7 +41,7 @@ if ! PATH="$UTILS_DIR" bash -c 'sort </dev/null >/dev/null 2>&1 && command -v di
     # the apt-node class): the PATH-cleared cases below will fail;
     # say why up front instead of leaving a puzzling red run.
     if [ -x "$UTILS_DIR/node" ] || [ -x "$UTILS_DIR/node.exe" ]; then
-        echo "WARN: curated utils dir unusable AND fallback $UTILS_DIR carries node — PATH-cleared cases will fail (HIMMEL-966)" >&2
+        echo "WARN: curated utils dir unusable AND fallback $UTILS_DIR carries node — PATH-cleared cases will fail" >&2
     fi
 fi
 
@@ -246,7 +246,7 @@ else
         # UNSPECIFIED; dash drops them, busybox ash does not) — so a
         # busybox/zsh/mksh/etc PASS below is NEVER evidence dash would also
         # pass. Say so loudly instead of a silent green tick.
-        echo "  SKIP: dash absent — busybox ash is NOT a dash substitute for parameter-expansion or dot-with-operands bashisms (HIMMEL-2741/2758)"
+        echo "  SKIP: dash absent — busybox ash is NOT a dash substitute for parameter-expansion or dot-with-operands bashisms"
     fi
     # Under $UTILS_ROOT so the file-scope EXIT trap cleans it up.
     ptmp="$UTILS_ROOT/posix"; mkdir -p "$ptmp/hooks"
@@ -671,7 +671,6 @@ printf '%s|%s' "$(gh)" "$PATH"
 EOF
         chmod +x "$hook_dir/gh-which-hook.sh"
 
-        # ponytail: the three PATH-order cases exec /bin/sh, not `command -p sh`, because bash 3.2 (macOS) leaves the confstr default PATH in the child's env, hiding the inherited order under test; the `command -p sh` wiring stays covered by the launcher-chain cases above, revisit if macOS ships bash >= 4.
         cmd="/bin/sh \"$REPO_ROOT/scripts/lib/run-node.sh\" \"$REPO_ROOT/scripts/hooks/run-hook-with-bash.js\" \"$hook_dir/gh-which-hook.sh\""
         # Starting PATH = wrapper dir first, then UTILS_DIR; the fallback list
         # names UTILS_DIR again (already present — must not be duplicated) and
@@ -824,6 +823,38 @@ EOF
         esac
         rm -rf "$tmp"
     done
+fi
+
+echo "== run-node: HIMMEL_READINESS=1 and no usable node -> exit 2 (the fail-closed marker), any other value stays fail-open (HIMMEL-10368) =="
+fc="$UTILS_ROOT/failclosed"; rm -rf "$fc"; mkdir -p "$fc/plugin/hooks" "$fc/claude"
+cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/run-node.sh" "$fc/plugin/hooks/run-node.sh"
+for marker in 1 0 "" yes "1 "; do
+    : > "$fc/claude/himmel-node.log"
+    out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$fc/none" FNM_DIR="$fc/none" CLAUDE_DIR="$fc/claude" HIMMEL_READINESS="$marker" bash "$RUN" "$fc/hook.js" --optional --fail-closed-when HIMMEL_READINESS=1 "$fc/guard.sh" 2>"$fc/err.txt")"
+    rc=$?; err="$(cat "$fc/err.txt")"; logc="$(wc -l < "$fc/claude/himmel-node.log" | tr -d ' ')"
+    if [ "$marker" = 1 ]; then
+        if [ "$rc" -eq 2 ] && [ -z "$out" ] && [ -n "$err" ] && [ "$logc" = 1 ]; then pass "no node, marker 1 -> rc2, reason on stderr, 1 log line"
+        else fail "no node, marker 1 -> rc=$rc out='$out' err='$err' logc=$logc"; fi
+    else
+        if [ "$rc" -eq 0 ] && [ -z "$out" ] && [ -z "$err" ]; then pass "no node, marker '$marker' -> rc0, silent (fail-open kept)"
+        else fail "no node, marker '$marker' -> rc=$rc out='$out' err='$err'"; fi
+    fi
+done
+rc=0; out="$(env -u CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_ROOT="$fc/plugin" CLAUDE_DIR="$fc/claude" HIMMEL_READINESS=1 sh "$fc/plugin/hooks/run-node.sh" hook.js --optional --fail-closed-when HIMMEL_READINESS=1 guard.sh 2>&1)" || rc=$?
+if [ "$rc" -eq 2 ] && case "$out" in *"no usable node while HIMMEL_READINESS=1"*) true ;; *) false ;; esac; then pass "resolver missing, marker 1 -> rc2 with a reason"; else fail "resolver missing, marker 1 -> rc=$rc out='$out'"; fi
+rc=0; out="$(env -u CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_ROOT="$fc/plugin" CLAUDE_DIR="$fc/claude" HIMMEL_READINESS=1 sh "$fc/plugin/hooks/run-node.sh" hook.js 2>&1)" || rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "resolver missing, marker 1 but not the readiness guard (a Stop-hook shape) -> rc0, silent"; else fail "resolver missing, marker 1, no --fail-closed-when -> rc=$rc out='$out'"; fi
+out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$fc/none" FNM_DIR="$fc/none" CLAUDE_DIR="$fc/claude" HIMMEL_READINESS=1 bash "$RUN" "$fc/hook.js" "$fc/other.sh" --fail-closed-when HIMMEL_READINESS=1 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "no node, marker 1, the pair only as literal hook arguments -> rc0, silent"; else fail "no node, marker 1, pair after the hook script -> rc=$rc out='$out'"; fi
+out="$(PATH="$UTILS_DIR" RESOLVE_NODE_PROBE_DIRS="" NVM_SYMLINK="" RESOLVE_NODE_NVM4W_DIR="" RESOLVE_NODE_NVM_ROOT="$fc/none" FNM_DIR="$fc/none" CLAUDE_DIR="$fc/claude" HIMMEL_READINESS=1 bash "$RUN" "$fc/hook.js" --fail-closed-when HIMMEL_WORKER=1 "$fc/other.sh" 2>&1)"; rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "no node, marker 1, a different --fail-closed-when marker -> rc0, silent"; else fail "no node, marker 1, other --fail-closed-when -> rc=$rc out='$out'"; fi
+rc=0; out="$(env -u CLAUDE_PROJECT_DIR -u HIMMEL_READINESS CLAUDE_PLUGIN_ROOT="$fc/plugin" CLAUDE_DIR="$fc/claude" sh "$fc/plugin/hooks/run-node.sh" hook.js 2>&1)" || rc=$?
+if [ "$rc" -eq 0 ] && [ -z "$out" ]; then pass "resolver missing, no marker -> rc0, silent"; else fail "resolver missing, no marker -> rc=$rc out='$out'"; fi
+if [ "$(id -u)" != 0 ]; then
+    cp "$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/resolve-node.sh" "$fc/plugin/hooks/resolve-node.sh"; chmod 000 "$fc/plugin/hooks/resolve-node.sh"
+    rc=0; out="$(env -u CLAUDE_PROJECT_DIR CLAUDE_PLUGIN_ROOT="$fc/plugin" CLAUDE_DIR="$fc/claude" HIMMEL_READINESS=1 sh "$fc/plugin/hooks/run-node.sh" hook.js --optional --fail-closed-when HIMMEL_READINESS=1 guard.sh 2>&1)" || rc=$?
+    chmod 644 "$fc/plugin/hooks/resolve-node.sh"
+    if [ "$rc" -eq 2 ] && case "$out" in *"no usable node while HIMMEL_READINESS=1"*) true ;; *) false ;; esac; then pass "resolver unreadable, marker 1 -> rc2 with a reason"; else fail "resolver unreadable, marker 1 -> rc=$rc out='$out'"; fi
 fi
 
 echo

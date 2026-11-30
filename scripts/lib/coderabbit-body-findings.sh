@@ -172,7 +172,6 @@ def count_matches(re):
 # (CodeRabbit writes one per finding, in any badge shape) that differs from the
 # known badge count, any legacy count form, or Outside-diff text with no
 # Outside-diff badge behind it.
-# ponytail: a body mixing the Follow-up and legacy layouts stalls at rc 2, upgrade path is HIMMEL-8209 (generic fallback)
 def fu_hdr_re: "(?m)^#+[ ]+Follow-up Comments[ ]*$";
 def fu_badge_re: "<summary><sub><picture>";
 def fu_od_re: "<summary><sub><picture>(?:(?!</picture>)[^\n])*alt=\"Outside diff\"";
@@ -186,11 +185,36 @@ def fu_drift:
     or test(outside_re) or test(nitpick_re) or test(additional_re)
     or ( count_matches(fu_od_re) == 0 and test(loose_outside_re) )
   );
+def sev_w: "Critical|Major|Minor|Trivial";
+def sev_hdr_re: "</picture> (" + sev_w + ") comments? [(]([0-9]+)[)]</summary>";
+def sev_ent_re: "(?m)^`(?<l>[0-9]+(?:-[0-9]+)?)`: [*][*]<picture>(?:(?!</picture>)[^\n])*</picture> (?<s>" + sev_w + ")[*][*]";
+def sev_hdrs: reduce ( [ scan(sev_hdr_re) ] | .[] ) as $p ({}; .[$p[0]] += ($p[1] | tonumber));
+def other_sec_re: "</picture> (?:" + outside_re + "|" + nitpick_re + "|" + additional_re + ")</summary>";
+def add_sec_re: "</picture> " + additional_re + "</summary>";
+def unv_re: "^<picture>(?:(?!</picture>)[^\n])*</picture> [*][*]Unverified finding[*][*][ ]*$";
+def sev_ents:
+  def flush: (if .p != null and ((.p.add and .p.unv) | not) then .m[.p.s] += 1 else . end) | .p = null;
+  reduce ( split("\n")[] ) as $l ({on:false, add:false, m:{}, p:null};
+    if ($l | test(sev_hdr_re)) then flush | .on = true | .add = false
+    elif ($l | test(other_sec_re)) then flush | .on = false | .add = ($l | test(add_sec_re))
+    elif ($l | test(sev_ent_re)) then flush
+        | ($l | capture(sev_ent_re).s) as $s
+        | if .on then .m[$s] += 1 else .p = {s: $s, add: .add, unv: false, first: true} end
+    elif (.p != null and .p.first and ($l | test("\\S"))) then
+        .p.first = false | .p.unv = ($l | test(unv_re))
+    else . end ) | flush | .m;
+def sev_n: sev_hdrs | add // 0;
 def outside_n: sum_matches(outside_re) + count_matches(fu_od_re);
 def nitpick_n: sum_matches(nitpick_re) + ( if test(fu_hdr_re) then count_matches(fu_nit_re) else 0 end );
+def outside_all: outside_n + sev_n;
+def sev_drift:
+  (sev_hdrs | length) > 0 and (
+    sev_hdrs != sev_ents
+    or count_matches(marker_re) != (outside_all + nitpick_n + sum_matches(additional_re))
+  );
 # A prior review that reads as drift counts as one finding, so its head stays in
 # the prior-head gate and the per-head reader returns rc 2.
-def prior_n: outside_n as $n | if $n == 0 and fu_drift then 1 else $n end;
+def prior_n: outside_all as $n | if $n == 0 and (fu_drift or sev_drift) then 1 else $n end;
 def has_content: test("\\S");
 # CodeRabbit now writes counts as "comments: N" and
 # "<summary>path: N</summary>" beside the old "(N)". Rewrite the colon form to
@@ -220,12 +244,12 @@ _CBF_JQ_SELECT='
 _CBF_JQ_COUNTS='
 | ( [ $priorr[] | (.body // "" | norm) ] ) as $pb
 | {
-    outside:       ( $chosen | outside_n ),
+    outside:       ( $chosen | outside_all ),
     nitpick:       ( $chosen | nitpick_n ),
     additional:    ( $chosen | sum_matches(additional_re) ),
     prior_outside: ( [ $pb[] | prior_n ]      | add // 0 ),
     markers:       ( $chosen | count_matches(marker_re) ),
-    outside_drift:    ( $chosen | fu_drift or ((test(loose_outside_re) and (test(outside_re)|not)) and (count_matches(fu_od_re) == 0)) ),
+    outside_drift:    ( $chosen | fu_drift or ((test(loose_outside_re) and (test(outside_re)|not)) and (count_matches(fu_od_re) == 0)) or sev_drift ),
     nitpick_drift:    ( $chosen | (test(loose_nitpick_re)    and (test(nitpick_re)|not)) ),
     additional_drift: ( $chosen | (test(loose_additional_re) and (test(additional_re)|not)) ),
     head_count:  ($headr | length),
@@ -290,9 +314,30 @@ def sev_of($t): if ($t|test("Critical")) then "crit" elif ($t|test("Major")) the
     elif (.cur != null and ($l | test("cr-comment:v1:[A-Za-z0-9]+|^---+[ ]*$"))) then
         .cur = null
     else . end ) ) as $fu
-| { hdr: ($old.hdr + $fu.hdr),
-    items: ($old.items + [ $fu.items[] | {file, line, sev: sev_of(.sev // ""), title} ]),
-    drift: ($chosen | fu_drift) }
+| ( reduce range(($L | length) - 1; -1; -1) as $i ({st:false, out:[]};
+    .out[$i] = .st
+    | if ($L[$i] | test("comments? [(][0-9]+[)]|Prompt (?:for all|to fix) review comments")) then .st = false
+      elif ($L[$i] | test("^<summary>[^<]+ [(][0-9]+[)]</summary>") or test(sev_ent_re)) then .st = true
+      else . end ) | .out ) as $more
+| ( reduce ($L | to_entries[]) as {key: $i, value: $l} ({on:false, hdr:0, file:null, cur:null, items:[]};
+    if ($l | test(sev_hdr_re)) then
+        .on = true | .hdr += ($l | [ scan(sev_hdr_re) ] | .[0][1] | tonumber) | .file = null | .cur = null
+    elif (.on and ($l | test(other_sec_re))) then
+        .on = false | .cur = null
+    elif (.on and ($l | test("^---+[ ]*$")) and ($more[$i] | not)) then
+        .on = false | .cur = null
+    elif (.on | not) then .
+    elif ($l | test("^<summary>[^<]+ [(][0-9]+[)]</summary>")) then
+        .file = ($l | capture("^<summary>(?<f>[^<]+) [(][0-9]+[)]</summary>").f)
+    elif ($l | test(sev_ent_re)) then
+        ($l | capture(sev_ent_re)) as $m
+        | .cur = {file: .file, line: $m.l, sev: $m.s}
+    elif (.cur != null and ($l | test("^\\*\\*[^*<].*\\*\\*[ ]*$"))) then
+        .items += [ .cur + {title: ($l | capture("^\\*\\*(?<t>.+)\\*\\*[ ]*$").t | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; ""))} ] | .cur = null
+    else . end ) ) as $sv
+| { hdr: ($old.hdr + $fu.hdr + $sv.hdr),
+    items: ($old.items + [ ($fu.items + $sv.items)[] | {file, line, sev: sev_of(.sev // ""), title} ]),
+    drift: ($chosen | fu_drift or sev_drift) }
 '
 
 # the prior heads that still carry outside-diff findings. Groups the

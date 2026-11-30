@@ -17,6 +17,7 @@ import {
   type JiraComment,
 } from './move.js';
 import { registerRelease } from './release.js';
+import { makeNdStub } from '../operations/testlib-readiness-stub.js';
 import { request } from '../client.js';
 import { markdownToAdf } from '../adf.js';
 import { PLAIN_BLOCK_TEMPLATE } from '../plain-block.js';
@@ -245,9 +246,11 @@ describe('jira move into a version, for operator work', () => {
     root = mkdtempSync(join(tmpdir(), 'move-gate-'));
     vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(root, 'state'));
     vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(root, 'keys'));
+    vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(root, 'adm.jsonl'));
     vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
     vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
     vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
+    vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
     vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(process, 'exit').mockImplementation(((code: number) => { throw new Error(`exit ${code}`); }) as never);
@@ -274,17 +277,38 @@ describe('jira move into a version, for operator work', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('a gated move --proposed-version is refused without --decision and filed with it', async () => {
-    await expect(move()).rejects.toThrow(/exit/);
-    expect(vi.mocked(process.exit).mock.calls[0]).toEqual([1]);
+  const filedRow = () => JSON.parse(readFileSync(join(root, 'adm.jsonl'), 'utf8').trim().split('\n').at(-1) ?? '{}');
+  const operatorDecisions = () => readFileSync(join(root, 'state', 'R1', 'operator.jsonl'), 'utf8').trim().split('\n')
+    .map((l) => JSON.parse(l) as { kind: string; id: string; op?: string; to_v?: string }).filter((o) => o.kind === 'decision');
+
+  it('an operator-directed move --proposed-version is filed into current by the rules with a filed row, and queues no INTAKE', async () => {
+    await move();
+    expect(posted()).toBe(true);
+    expect(filedRow()).toMatchObject({ kind: 'filed', key: 'HIMMEL-78', version: 'v1.1.3', ground: 'rules:operator-ask:label' });
+    expect(operatorDecisions()).toEqual([]);
+  });
+
+  it('10944 R7 a move whose target the dispatcher reads no scope from is refused and the source is untouched', async () => {
+    const conf = join(root, 'conf');
+    mkdirSync(conf, { recursive: true });
+    writeFileSync(join(conf, 'himmel.conf'), 'JIRA_PROJECT_KEY=HIMMEL\n');
+    vi.stubEnv('HIMMEL_CONFIG_DIR', conf);
+    const stub = makeNdStub({ lines: ['GATE HIMMEL-0 no-scope: x'], exit: 1 });
+    vi.stubEnv('JIRA_READINESS_CHECK', stub.path);
+    await expect(move()).rejects.toThrow(/^exit /);
     expect(vi.mocked(console.error).mock.calls.map((c) => String(c[0])).join('\n'))
-      .toMatch(/the target create was refused, nothing was written: release request: NEW is operator-directed; a request that places it needs a record of the operator's words/);
-    expect(posted()).toBe(false);
+      .toMatch(/the target create was refused, nothing was written: .*Writes: none \(no code\)/);
+    expect(mockRequest.mock.calls.filter((c) => c[0] !== 'GET')).toEqual([]);
+    expect(stub.calls()).toHaveLength(1);
+  });
+
+  it('an operator-directed move --proposed-version with --decision and --words still records them', async () => {
     mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
     writeFileSync(join(root, 'specs', 'decisions', 'verbatim-decision-9-op.txt'), 'Operator:\n\n"Approved one more round"\n');
     await move('--decision', '9', '--words', 'Approved one more round');
     expect(posted()).toBe(true);
-    const last = JSON.parse(readFileSync(join(root, 'state', 'R1', 'requests.jsonl'), 'utf8').trim().split('\n').at(-1) ?? '{}');
-    expect(last).toMatchObject({ key: 'HIMMEL-78', to_v: 'v1.1.3', evidence: { operator: expect.stringMatching(/^O-R1-\d{4}$/) } });
+    const [record] = operatorDecisions();
+    expect(record).toMatchObject({ op: 'add', to_v: 'v1.1.3', id: expect.stringMatching(/^O-R1-\d{4}$/) });
+    expect(filedRow()).toMatchObject({ kind: 'filed', key: 'HIMMEL-78', version: 'v1.1.3', ruling: record!.id });
   });
 });

@@ -464,22 +464,26 @@ test('the end-side hooks route their detached work through the queue', () => {
   const settings = JSON.parse(readFileSync(join(HERE, '..', '..', '.claude', 'settings.json'), 'utf8'));
   const commandsFor = (event) => (settings.hooks[event] || [])
     .flatMap((b) => (b.hooks || []).map((h) => String(h.command)));
-  // stop-chief-idle-guard.sh is a NAMED exception, not a
-  // loosened invariant: every other end-side hook does deferred, detached
-  // work and this queue exists to bound exactly that. This one
-  // hook's whole job is the opposite — it must hand Claude Code a
-  // synchronous `{"decision":"block",...}` on stdout BEFORE the session
-  // actually stops, which the queue's async enqueue-and-exit contract cannot
-  // deliver (its own job always returns having already decided ALLOW). See
-  // the hook's own header for the routing decision in full.
-  const SYNC_DECISION_HOOKS = ['stop-chief-idle-guard.sh'];
+  const SYNC_DECISION_HOOKS = ['stop-chief-idle-guard.sh', 'stop-chief-telegram-reply.sh'];
+  const SELF_ENQUEUE_HOOKS = ['stop-chief-ask-mirror.sh'];
+  const SYNC_RECORD_HOOKS = ['record-subagent-state.sh'];
   for (const event of ['Stop', 'SessionEnd']) {
     const cmds = commandsFor(event);
     assert.ok(cmds.length, `${event} has no hooks`);
     for (const c of cmds) {
       if (SYNC_DECISION_HOOKS.some((name) => c.includes(`/${name}"`))) continue;
+      if (SYNC_RECORD_HOOKS.some((name) => c.includes(`/${name}"`))) {
+        assert.doesNotMatch(c, /stop-queue\.mjs/,
+          `${event}: the subagent record's sweep must land before the next turn's open lines, so it never runs through the queue: ${c}`);
+        continue;
+      }
+      if (SELF_ENQUEUE_HOOKS.some((name) => c.includes(`/${name}"`))) continue;
       assert.match(c, /stop-queue\.mjs" enqueue --key /, `${event} hook is not enqueue-and-exit: ${c}`);
     }
+  }
+  for (const name of SELF_ENQUEUE_HOOKS.map((n) => n.replace(/\.sh$/, ''))) {
+    const body = readFileSync(join(HERE, `${name}.sh`), 'utf8');
+    assert.match(body, /stop-queue\.mjs" enqueue --key /, `${name}.sh does not enqueue through the queue`);
   }
   // The three plugin SessionEnd hooks self-detach, so their seam is the call
   // site inside the script, not the wiring.
@@ -1677,7 +1681,7 @@ test('a gate adopted in the age-check gap is not evicted on the previous owner�
 test('a gate the enqueuing session did not set is not inherited from the worker', () => {
   const env = jobEnv({ CLAUDE_PROJECT_DIR: '/b', PATH: '/b/bin' }, {
     PATH: '/a/bin',
-    SYSTEMROOT: 'C:\\Windows',    // owned since HIMMEL-2030 r4 — see below
+    SYSTEMROOT: 'C:\\Windows',
     HIMMEL_JIRA_NUDGE: '1',       // the WORKER session's gate
     JIRA_PROJECT_KEY: 'OTHER',    // the WORKER session's config
     CLAUDE_PROJECT_DIR: '/a',
@@ -2008,7 +2012,7 @@ test('every interpreter the queued end-side hooks name still runs under the allo
 // End to end through the real queue with a REAL end-side hook — the one with a
 // hermetic seam (its suite's shape: stub refresh, temp state dir, no network).
 // If the allowlist starved a job's environment, this is where it shows.
-test('a real end-side hook still runs to completion under the allowlist base', async () => {
+for (const exitCode of [0, 7]) test(`a real end-side hook still runs to completion under the allowlist base (exit ${exitCode})`, async () => {
   const dir = scratch();
   const REPO = join(HERE, '..', '..');
   const saved = { ...process.env };
@@ -2019,7 +2023,7 @@ test('a real end-side hook still runs to completion under the allowlist base', a
     process.env.HIMMEL_REPO = REPO;
     process.env.WHERE_ARE_WE_STATE_DIR = state;
     process.env.HIMMEL_WHERE_ARE_WE = '1';
-    process.env.HIMMEL_WHERE_ARE_WE_COLLECT_CMD = `touch '${sentinel.split(sep).join('/')}'`;
+    process.env.HIMMEL_WHERE_ARE_WE_COLLECT_CMD = `touch '${sentinel.split(sep).join('/')}'${exitCode === 0 ? ` '${join(state, '.refreshed-at').split(sep).join('/')}'` : ''}; exit ${exitCode}`;
     enqueue(dir, {
       name: 'where-are-we-on-end',
       argv: ['bash', join(HERE, 'refresh-where-are-we-on-end.sh'), '__himmel_detached'],
@@ -2028,9 +2032,11 @@ test('a real end-side hook still runs to completion under the allowlist base', a
     await work(dir);
     const row = logRows(dir).find((r) => r.ev === 'ran');
     assert.ok(row, 'the job never ran');
-    assert.equal(row.rc, 0, `the hook failed under the allowlist base: ${row.stderr || ''}`);
+    assert.equal(row.rc, exitCode, `the hook hid its collector result: ${row.stderr || ''}`);
     assert.ok(existsSync(sentinel), 'the hook did no work under the allowlist base');
-    assert.ok(existsSync(join(state, '.refreshed-at')), 'the hook stamped no freshness marker');
+    assert.equal(existsSync(join(state, '.refreshed-at')), exitCode === 0);
+    await work(dir);
+    assert.equal(logRows(dir).filter((r) => r.ev === 'ran').length, 1, 'completed nonzero collector must not be retried');
   } finally {
     for (const k of ['HIMMEL_REPO', 'WHERE_ARE_WE_STATE_DIR', 'HIMMEL_WHERE_ARE_WE', 'HIMMEL_WHERE_ARE_WE_COLLECT_CMD']) {
       if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k];

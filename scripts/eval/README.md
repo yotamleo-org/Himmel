@@ -9,7 +9,7 @@ himmel's evals: each one measures one thing and writes its own output.
 | `docs-review/` | the `docs-reviewer` skill on frozen docs PRs: the operator's points found, the code fix named, BLOCKING true against false | a hand-scored result per case (no ledger row) |
 | `guard-corpus/` | a hook change, base vs head, over a command corpus | `diff` stdout plus a `JSON` line |
 | `scrape-bench/` | scrape providers on a fixed URL set | one JSONL row per URL |
-| `retrieval-eval/` | `retrieval-eval.py`: grep, qmd-lex, qmd-hybrid, graphify and combined (plus opt-in qmd-hybrid-norerank) on transcript-mined questions: hit@k, reason-carried, tokens and ms; `census` counts qmd and graphify use per session role | `results.jsonl`, `scores.tsv` |
+| `retrieval-eval/` | `retrieval-eval.py`: grep, qmd-lex, qmd-hybrid, graphify and combined (plus opt-in qmd-hybrid-norerank) on transcript-mined questions: hit@k, reason-carried, tokens and ms; `census` counts qmd and graphify use per session role: sessions per route, failures by cause, used (v2 credits path, ticket key and note title apart), rtk-wrapped sweeps, miss-then-grep per route; `--ledger` appends one aggregate-only `retrieval-census` row, `--sample N --seed S` draws a stratified sample to hand-label, `--agreement FIXTURE` scores the census against `retrieval-eval/fixtures/census-labelled-2026-11-26.jsonl` | `results.jsonl`, `scores.tsv` |
 | `retrieval-eval/answer-ab.py` | tokens per file hit, end to end: a haiku answerer on the questions it fails closed-book, with no retrieval, grep, path + ident-grep, graphify or fused output pasted in; total session tokens per file hit per arm; opt-in realistic worker-session arms (vanilla, fused-cached, bm25-rerank, vec-rerank) priced per call from usage | `table.tsv`, `results.jsonl`, ledger row `answer-ab` |
 | `retrieval-eval/staleness-fixture.sh` | a scratch qmd index and AST graph at two commits, served with no provider key (`build`, `serve`, `stop`, `graph`), over the frozen `staleness-questions.jsonl` and `staleness-graph-questions.jsonl`; the embed and the keyed daemon refuse without `HIMMEL_BILLED_OK=1` | `pair.json` in the scratch path |
 | `retrieval-eval/retrieval-eval.py run --index-state s\|l\|c --pair <pair.json>`, `stale-report`, `exposure` | the staleness eval's reading side: a run labelled with the served pair (refused unless `QMD_URL` is the pair's own served URL, never the live port, and the daemon's `totalDocuments` equals `pair.json`'s; graph arms read the pair's scratch graph through `WORKER_GRAPH_OUT`, never a checkout's `graphify-out`); `stale-report` prints per stratum the L minus S and C minus L difference with exact McNemar p and a seeded bootstrap interval, and the matching decision row; `exposure` prints the share of reads of recently merged files apart from it | `results.jsonl` rows with `index_state` and `stale_stratum`, a ledger row |
@@ -501,9 +501,6 @@ or zero denominator is unmeasured, not zero. The friction rule uses
 not with many. Its provisional threshold is `0.1`, half the fixture class's
 rate of 1 over-denial in 5 calls (`0.2`).
 
-**ponytail:** no recorded tool-call history yet; upgrade: re-derive the
-threshold once 4 weekly friction rows carry `tool_calls`.
-
 Split rows carry `open.<metric>` (train) and `sealed.<metric>` (test),
 beside any whole-set metric. Rules tune on the open half only, never on the
 sealed or whole-set values; a sealed-only row opens no change. A missing
@@ -557,10 +554,6 @@ Baseline (2026-10-29, listing of 155 entries, about 4,700 tokens;
 Phase 2 hill-climbed the descriptions, then trimmed the listing to
 3,257 tokens. Sealed accuracy after the trim is haiku 0.86, sonnet 0.89 and opus
 0.93, means over 3 to 5 reps. `routing/results/phase2-summary.md` has every arm.
-
-**ponytail:** the listing renders every description uncapped, as an operator
-session sees it; upgrade: a `--profile` flag that applies a launch profile's
-name-only overrides and lists MCP tools by name until ToolSearch.
 
 ## lane-quality: repeats and judge calibration
 

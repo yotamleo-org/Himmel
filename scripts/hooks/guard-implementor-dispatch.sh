@@ -144,7 +144,7 @@ esac
 # Known read-only helpers and external-lane wrappers are not in-process
 # implementation workers. Plan is lane-exempt, but the bank guard still applies if
 # a Plan prompt is genuinely implementation-shaped. A judge-ro id is exempt only
-# while its agent file pins the tool list to Read, Grep, Glob and Bash, or that
+# while its agent file pins the tool list to Read and Bash (Grep, Glob optional), or that
 # list plus Write, which guard-judge-write-scope.sh confines to a judge dir
 # judge-dir.sh made.
 ro_judge_pinned() {
@@ -152,7 +152,17 @@ ro_judge_pinned() {
     f="$(dirname "${BASH_SOURCE[0]}")/../../.claude/agents/$1.md"
     [ -f "$f" ] && [ -r "$f" ] || return 1
     t="$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit } /^tools:/ { n++; t = $0 } END { if (n == 1) print t }' "$f")"
-    [ "$t" = "tools: Read, Grep, Glob, Bash" ] || [ "$t" = "tools: Read, Grep, Glob, Bash, Write" ]
+    [ "$t" = "tools: Read, Grep, Glob, Bash" ] || [ "$t" = "tools: Read, Grep, Glob, Bash, Write" ] \
+        || [ "$t" = "tools: Read, Grep, Glob, Bash, Write, WebFetch, WebSearch" ] \
+        || [ "$t" = "tools: Read, Bash" ] || [ "$t" = "tools: Read, Bash, Write" ] \
+        || [ "$t" = "tools: Read, Bash, Write, WebFetch, WebSearch" ]
+}
+closure_pinned() {
+    local f t
+    f="$(dirname "${BASH_SOURCE[0]}")/../../.claude/agents/$1.md"
+    [ -f "$f" ] && [ -r "$f" ] || return 1
+    t="$(awk 'NR == 1 { if ($0 != "---") exit; next } /^---$/ { exit } /^tools:/ { n++; t = $0 } END { if (n == 1) print t }' "$f")"
+    [ "$t" = "tools: $2" ]
 }
 lane_exempt=0
 case "$subagent_type" in
@@ -164,6 +174,12 @@ case "$subagent_type" in
         ;;
     Plan)
         lane_exempt=1
+        ;;
+    closure-writer)
+        closure_pinned closure-writer 'Read, Edit' && lane_exempt=1
+        ;;
+    closure-critic)
+        closure_pinned closure-critic 'Read, Bash, Write' && lane_exempt=1
         ;;
 esac
 
@@ -200,9 +216,6 @@ imperative_verb=0
 # strip less. Markdown table rows are NOT stripped: an order in a step table is
 # an order. A sentence containing "land" is refused as on origin/main, including
 # "land in main": a modal strip cannot enumerate every integration target.
-# ponytail: an implementation instruction written ONLY inside a fence or code
-# span is allowed through, and "land in <theme>" prose over-refuses (the refusal
-# names the Plan route); a future allowlist design, not a strip.
 # shellcheck disable=SC2016 # the backticks are literal regex, not expansions
 data_stripped_text=$(printf '%s\n' "$text" | tr '[:upper:]' '[:lower:]' | awk '
     {
@@ -668,7 +681,7 @@ fi
 # --- independently protect a nearly exhausted parent bank. ---
 subagent_in_set=0
 case "$subagent_type" in
-    general-purpose|claude|Plan|brief-drafter|edit-runner) subagent_in_set=1 ;;
+    general-purpose|claude|Plan|brief-drafter|edit-runner|closure-writer|closure-critic) subagent_in_set=1 ;;
 esac
 model_in_set=0
 case "$model_lc" in

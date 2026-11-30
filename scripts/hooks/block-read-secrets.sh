@@ -41,15 +41,12 @@
 # show-environment` (with or without --user), `systemctl show` with no operand
 # or a -p / --property list naming Environment, and a busctl/gdbus/dbus-send
 # clause on the systemd Manager with Environment, GetAll or introspect are denied
-# the same way. This is an open list of shapes, not a closed class: `show -P NAME`,
-# wrappers and relays (ssh, systemd-run, machinectl, rtk proxy, ...) are not read;
-# the ponytail by the systemctl arm names them. Another entry adds
+# the same way.
+# Another entry adds
 # shell tracing that can print the inherited environment (`bash -x`, `-o xtrace`,
 # `set -x`, SHELLOPTS=xtrace, BASH_XTRACEFD; denied even under `env -i`). Another entry adds
 # a python/node/bun/deno command that prints the whole environment or reads
-# /proc/*/environ (interp_env_dump; a single named key still passes) and a Read
-# of a session transcript .jsonl (is_transcript_path) or a Grep over one or
-# over ~/.claude/projects (is_transcript_tree).
+# /proc/*/environ (interp_env_dump; a single named key still passes).
 #
 # Known limitations (consciously accepted — gate targets accidental leaks,
 # not a determined attacker):
@@ -69,84 +66,6 @@
 #     reaches the reader via `$1`. That is the variable-indirection gap below,
 #     not a literal arg. Scanning stops at the body's closing quote, so a
 #     trailing positional after a NON-secret body read is not over-blocked.
-#     ponytail: variable bodies (`bash -c "$CMD"`), `eval` bodies
-#     (`eval 'cat .env'`, not rescanned), process substitution
-#     (`bash <(echo 'cat .env')`), `-c` after a non-flag operand,
-#     and nested quoting the quote-naive body close misreads stay unscanned
-#     (a glob in a later body statement, `bash -c 'echo; cat .e*'`, IS
-#     expanded: rs_tokens drops the body's closing quote first), revisit
-#     when the first real leak of that shape appears.
-#   * `git show HEAD:.env` and `git cat-file -p HEAD:.env` ARE now caught
-#     (a `REV:path` operand whose path is a secret); git stays out of the
-#     reader list, so `git log -p` or `git diff` over a committed secret is not.
-#   * Secret stores: `secret-tool lookup|search|store`, `security
-#     find-*-password -w|-g` and `dump-keychain`, `kwallet-query -r`, any
-#     busctl/gdbus/dbus-send call naming GetSecret, `systemd-creds
-#     decrypt|cat`, `op read|inject|run`, `sops` decrypt shapes, `age -d`, and
-#     scripts/lib/himmel-secrets get|put|import-env|export-env are denied;
-#     `himmel-secrets status|exec|same-value|names` and the keyring's Locked
-#     property read pass (same-value answers by exit code alone and prints no
-#     value; the secrets migration needs it; names prints names only).
-#     ponytail: a store reached through python/node bindings (secretstorage,
-#     keytar) is not read, revisit on the first real call of that shape.
-#   * Cross-command exfil: `mv .env /tmp/x; cat /tmp/x` — mv is write-only,
-#     and the second command targets a non-secret path. (`cp .env /tmp/x`
-#     itself is denied.)
-#   * accepted false positives: `env | grep PATH` (a bare `env`
-#     is a dump) and `echo '$MY_TOKEN'` (a quoted `$VAR` is still named).
-#     The verbs run on quote-aware segments, so a quoted `env` in a commit
-#     message or `--body` is NOT a dump; a command the tokenizer will not read
-#     falls back to the raw clause split, where it is. READ_SECRETS_OK=1 is the
-#     bypass. The G4 follow-up closed `{ env; }`, loop-body `env`, unquoted glob
-#     sources (`cat .en*`), `gzip -c`/`xz -c`, `gh gist`, `aws s3 cp`, `.AWS`
-#     case variants and `<<< "$TOKEN"`; it also made `rsync -f '- .env'` (an
-#     exclude filter) a false positive and stopped denying `declare -fx`.
-#     ponytail: `bash <<'EOF'` with an env body is not read (needs the
-#     tokenizer's heredoc bodies, lib/ is out of scope), upgrade path
-#     once the tokenizer exposes heredoc bodies.
-#   * Variable indirection: `F=.env; cat $F` — no `.env` token after `cat`.
-#   * Inline interpreter bodies (`node -e`, `python -c`): command-position
-#     fixes the COMMON false positive (coincidental `obj.key` property access
-#     and reader-named identifiers like `file`/`type`). A body that literally
-#     contains `<separator><reader-name><secretfile>` adjacent (e.g.
-#     `node -e "x; cat .env"`) still fragments to a `cat .env` clause and
-#     blocks — same class as `bash -c 'cat .env'`.
-#   * A reader whose own filter/arg equals a secret name: `jq .env file.json`
-#     (filter literally `.env`) blocks — jq is the command, `.env` its arg;
-#     command-position can't tell a jq filter path from a filename. grep/rg/
-#     sed/awk have the identical ambiguity for their PATTERN/script argument
-#     (`grep '.env' file.txt` searches file.txt FOR the text ".env") and it
-#     IS fixed for that family, narrowly: a QUOTED
-#     (`'...'`/`"..."`) argument is exempt from the secret-path check ONLY
-#     when it is the token IMMEDIATELY after the bare reader command — ZERO
-#     flags in between — or, as the one explicit exception, immediately
-#     after an `-e`/`--regexp` flag (grep's own explicit-pattern flag; its
-#     value is unambiguously always a pattern, at any position) AND ONLY
-#     for a grep/sed/awk-family command (`-e` means something
-#     unrelated for other readers — GNU cat's `-e` is `-vE`, and
-#     `cat -e .env` genuinely reads .env; an earlier cut applied the -e
-#     exemption regardless of command, false-ALLOWing it). ANY other
-#     flag before an otherwise-implicit pattern (`-rn '.env'`, `-m 1
-#     '.env'`) is NOT exempt and falls back to the ordinary (blocking) scan.
-#     This is deliberately narrower than "the first non-flag argument",
-#     which rounds 1-4 each tried and each broke in a different way a panel
-#     review found: `rg --ignore-file .env TOKEN src/` and
-#     `rg --ignore-file '.env' TOKEN src/` both false-ALLOWED a
-#     real secret read (an unrecognised flag's value consumed the
-#     exemption), `grep -m 1 '.env' file.txt` false-BLOCKED (an
-#     unquoted flag VALUE like `-m`'s count consumed the sole exemption
-#     before the real pattern arrived), and `grep TOKEN '.env'`
-#     false-ALLOWED once more (an unquoted IMPLICIT pattern didn't close the
-#     slot, leaving a later quoted argument — the real target — free to
-#     claim it). Distinguishing "a flag's value operand" from "a genuine
-#     positional pattern" requires an arity table per flag per tool
-#     (grep/egrep/fgrep/rg/ripgrep/ag/sed/awk/gawk/mawk/nawk each differ),
-#     which is unbounded scope; restricting the exemption to position ZERO
-#     (or right after -e/--regexp specifically) sidesteps the whole
-#     ambiguity class instead of chasing one more instance of it. `-f`/
-#     `--file` (grep/sed/awk's pattern/script-FROM-a-file flag) gets its own
-#     explicit-state handling too — always scanned as a
-#     real target, never exempt.
 #
 #     rounds 5-6 checked `prev` against RAW TEXT
 #     ("-e"/"--regexp", or the command's own name for position 0). That is
@@ -244,47 +163,6 @@
 #     and timeout's one DURATION operand, so `timeout 5 cat .env`,
 #     `nice -n5 cat .env` and `sudo -u u cat .env` deny. The command word is
 #     matched with its quotes removed, so `'cat' .env` denies too.
-#     ponytail: wrappers outside the set (`strace`, `stdbuf`, `ionice`,
-#     `flatpak-spawn`) and a value-taking wrapper flag missing from the table
-#     still make their operand the command token, revisit
-#     when a real call shows one of them.
-#   * `cat <<< .env` here-string normalises to `cat < < < .env` and trips the
-#     `<`-redirect path though it reads no file.
-#   * NTFS alternate data streams: `.env:stream` is not matched (low risk —
-#     POSIX toolchains don't address ADS via the colon syntax).
-#   * 8.3 short names: `ENV~1` is not matched (short-name generation is off
-#     by default on modern NTFS volumes).
-#   * glued option tokens. Everything above tokenized whole
-#     shell words and matched each one AS a candidate secret path — it never
-#     looked INSIDE a token, so a GLUED option — `--file=.env` / `-f.env`
-#     (bundled `-rf.env` too) / PowerShell's `-Path:.env` — matched no glob
-#     and was ALLOWED, even though `grep -f.env` genuinely opens and reads
-#     that file as its pattern source. `glued_opt_secret()` now splits a
-#     glued token at its FIRST `=`/`:` (or past a bundled short `f`) and
-#     scans the value half, in both the outer clause and the
-#     recursed `-c` body. It is checked in its own `if`, outside the
-#     exemption chain, so — EXCEPT for the armed-state skip
-#     described below — a glued value is scanned UNCONDITIONALLY: including
-#     for -e/--regexp, whose separate-token value would be exempt (`grep
-#     --regexp=.env file.txt` now denies: an ACCEPTED false positive, named
-#     via `glued_hint` on the denial), and for a value that is a glob rather
-#     than a file (`--exclude=*.pem`). `sed --in-place=.env file.txt` also
-#     now denies for the same reason — a real in-place rewrite that leaks
-#     nothing, but the glued value can't be told apart from a real read
-#     target without per-tool knowledge. The one exception: a token already
-#     consumed as a preceding `-f`/`-e`'s own value (`grep -f --file=.env` —
-#     `-f` opens a file literally named `--file=.env`) is skipped, using the
-#     same round-7 armed state (`expect_file_val`/`expect_pattern_val`), so
-#     the ordinary consumption rule still wins there. Because the short-glue
-#     split (`-*f?*`) matches at the FIRST `f` in the token regardless of
-#     what precedes it, a bundle whose earlier letter would really have
-#     consumed the rest (`grep -m1f.env` — plain getopt bundling reads this
-#     as `-m 1f.env`, `-m`'s own value) still gets split and denied anyway:
-#     over-blocking, never a leak, so it needs no fix. The genuine residual,
-#     same "unbounded per-tool arity table" class the rest of this header
-#     already declines to enter: a glued value on a single-letter
-#     file-taking flag that is NOT `f` (the short-glue split recognises only
-#     `f`) is never split and falls back to the ordinary whole-token scan.
 #
 # Hook input arrives on stdin as JSON. Exit codes:
 #   0 — allow (default)
@@ -394,6 +272,20 @@ _rd_rest="${_rd_rest#*$'\001'}"
 _rd_gpath="${_rd_rest%%$'\001'*}"
 _rd_cmd="${_rd_rest#*$'\001'}"
 
+HARNESS_TOKEN_GLOBS=()
+_hr_args=()
+for _hr_f in "$SCRIPT_DIR/../harnesses"/*.json; do _hr_args+=(--rawfile "${_hr_f##*/}" "$_hr_f"); done
+if _hr_out=$(jq -nr "${_hr_args[@]}" --arg out tokens -f "$SCRIPT_DIR/../harnesses/registry.jq" 2>&1) \
+    && [ -n "$_hr_out" ]; then
+    while IFS= read -r _hr_f; do
+        HARNESS_TOKEN_GLOBS[${#HARNESS_TOKEN_GLOBS[@]}]="${_hr_f%$'\r'}"
+    done <<<"$_hr_out"
+elif [ "${READ_SECRETS_OK:-0}" != "1" ]; then
+    printf 'block-read-secrets: the harness registry %s cannot be read, so the token paths are unknown — failing closed\n%s\nFix the descriptor with the Edit tool, or relaunch with READ_SECRETS_OK=1 (operator only).\n' \
+        "$SCRIPT_DIR/../harnesses" "$_hr_out" >&2
+    exit 2
+fi
+
 # _canon_parent DIR: sets _CP_OUT to guard_canon_path DIR, without the fork when
 # the answer is DIR itself. A glob over thousands of directories (one name
 # under each) hands the classifier thousands of distinct parents, and the
@@ -456,7 +348,7 @@ _fp_plain_file() {
         _FP_DIR="$PWD|$d"; _FP_OK=0
         local c
         _canon_parent "$d" || return 1
-        c="$_CP_OUT"
+        c="$_CP_OUT"; _FP_CANON="$c"
         if shopt -q nocasematch; then nc=1; fi
         shopt -s nocasematch
         case "$d" in *.ssh*|*config-audit*|*.himmel*|*peer-bridge*) hit=1 ;; esac
@@ -472,7 +364,15 @@ _fp_plain_file() {
         *.env*|*id_rsa*|*id_ed25519*|*credentials*|*secrets*|*.pem*|*.key*|*.p12*|*.pfx*) hit=1 ;;
         *.netrc*|*_netrc*|*.npmrc*|*.pgpass*|*.pypirc*|*terraform.tfstate*) hit=1 ;;
         *.ssh*|*.aws*|*.kube*|*.gnupg*|*config*|*hosts.yml*|*environ*) hit=1 ;;
+        *auth.json*|*oauth*|*token*) hit=1 ;;
     esac
+    local g
+    for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
+        # shellcheck disable=SC2254 # a descriptor token path is a glob
+        case "$t" in $g) hit=1 ;; esac
+        # shellcheck disable=SC2254
+        case "$_FP_CANON/$b" in $g) hit=1 ;; esac
+    done
     [ "$nc" = 1 ] || shopt -u nocasematch
     [ "$hit" = 0 ]
 }
@@ -485,6 +385,21 @@ is_secret_path() {
     _fp_plain_file "$1" && return 1
     is_secret_basename "$@" && return 0
     g4_secret_path "$1"
+}
+
+login_token_path() {
+    local b="${1##*/}" g
+    for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
+        # shellcheck disable=SC2254 # a descriptor token path is a glob
+        case "$1" in $g) return 0 ;; esac
+    done
+    case "$1" in
+        */.codex/auth.json|*/.gemini/oauth_creds.json) return 0 ;;
+        */.gemini/gemini-credentials.json|*/.gemini/mcp-oauth-tokens*.json) return 0 ;;
+        */userdata/providers/?*/?*)
+            case "$b" in auth.json|oauth_creds.json|*token*|*oauth*|*credentials*) return 0 ;; esac ;;
+    esac
+    return 1
 }
 
 # g4_secret_path PATH_OR_TOKEN: the secret files the shared
@@ -501,7 +416,8 @@ g4_secret_path() {
     done
     b="${p##*/}"; b="${b##*\\}"
     _tolower_ascii "$b"; b="$_TOLOWER_OUT"
-    _tolower_ascii "$p"; p="$_TOLOWER_OUT"   # HIMMEL-5292: `.AWS/credentials` is the same file on a case-folding volume
+    _tolower_ascii "$p"; p="$_TOLOWER_OUT"   # `.AWS/credentials` is the same file on a case-folding volume
+    login_token_path "$p" && return 0
     case "$b" in
         .netrc|_netrc|.npmrc|.pgpass|.pypirc|.git-credentials|.credentials.json) return 0 ;;
         terraform.tfstate|terraform.tfstate.backup|.ssh|.aws|.kube|.gnupg)       return 0 ;;
@@ -530,9 +446,9 @@ g4_secret_path() {
         # basename, so the parent is canonicalised once and reused while the
         # same parent string repeats. The same case patterns then run on the
         # same string; a parent that cannot be canonicalised still denies.
-        # Every other shape (a symlink, a directory, a missing name) takes the
+        # Every other shape (a symlink or a missing name) takes the
         # full canonicalisation as before.
-        if [ -f "$raw" ] && [ ! -L "$raw" ]; then
+        if { [ -f "$raw" ] || { [ -d "$raw" ] && case "${raw##*/}" in ''|.|..) false ;; esac; }; } && [ ! -L "$raw" ]; then
             case "$raw" in */*) d="${raw%/*}"; [ -n "$d" ] || d=/ ;; *) d=. ;; esac
             if [ "${_G4_CANON_DIR-}" != "$PWD|$d" ] || [ -z "${_G4_CANON_REAL-}" ]; then
                 _canon_parent "$d" || return 0
@@ -546,6 +462,7 @@ g4_secret_path() {
         fi
         case "$c" in */config-audit|*/config-audit/backups|*/config-audit/backups/*|*/.himmel/secrets|*/.himmel/secrets/*) return 0 ;; esac
         case "$c" in */.himmel/peer-bridge|*/.himmel/peer-bridge/*|*/.config/himmel/peer-bridge|*/.config/himmel/peer-bridge/*) return 0 ;; esac
+        _tolower_ascii "$c"; login_token_path "$_TOLOWER_OUT" && return 0
     fi
     return 1
 }
@@ -603,12 +520,13 @@ is_pattern_arg_cmd() {
 # An assignment keeps its name outside the quotes, so `A='x y' cat f` still starts
 # with an assignment.
 rs_clause_word() {
-    local w=${ST_W[$1]} pre=''
+    # shellcheck disable=SC1003 # a lone backslash, not an escaped quote
+    local w=${ST_W[$1]} pre='' sq="'" bs='\'
     RS_CW=$w
     if [ "${ST_Q[$1]}" != 1 ]; then return 0; fi
     if [ "${ST_A[$1]:-0}" = 1 ]; then pre=${w%%=*}=; w=${w#*=}; fi
     w=${w//$'\n'/ }
-    RS_CW=$pre"'${w//\'/\'\\\'\'}'"
+    RS_CW=$pre"'${w//$sq/$sq$bs$sq$sq}'"
 }
 
 # rs_segment_clauses: RS_SEG_CLAUSES is the clause list, one clause per segment of
@@ -772,7 +690,7 @@ rs_glob_could_be_secret() {
     return 1
 }
 rs_shift_glob_secret() {
-    local s k c core reader nc
+    local s k c core reader nc from i
     local -a idx
     if [ "${GU_TOKENIZED:-0}" != 1 ]; then
         rs_needs_glob "$1" && [[ $1 == *[\*\?\[\{]* ]]
@@ -783,16 +701,23 @@ rs_shift_glob_secret() {
     s=0
     while [ "$s" -lt "$ST_NSEG" ]; do
         read -r -a idx <<<"${GU_SW[s]:-}"
-        reader=0
+        reader=0 from=-1
         core=${GU_CORE[s]:-0}
         if [ "${GU_LOOKUP[s]:-0}" = 0 ] && [ "$core" -lt "${#idx[@]}" ]; then
             c=${ST_W[idx[core]]##*/}
             if is_reader_cmd "$c" || [ "$c" = xargs ]; then reader=1; fi
+            if [ "$c" = find ]; then
+                i=$((core + 1))
+                while [ "$i" -lt "${#idx[@]}" ]; do
+                    case "${ST_W[idx[i]]//[\'\"\\]/}" in -exec|-execdir|-ok|-okdir) reader=1 from=${idx[i]}; break ;; esac
+                    i=$((i + 1))
+                done
+            fi
         fi
         k=0
         while [ "$k" -lt "$ST_N" ]; do
             if [ "${ST_S[k]}" = "$s" ] && [ "${ST_G[k]}" = 1 ] \
-                && { [ "$reader" = 1 ] || [ "${ST_RO[k]}" = '<' ]; } \
+                && { { [ "$reader" = 1 ] && [ "$k" -gt "$from" ]; } || [ "${ST_RO[k]}" = '<' ]; } \
                 && rs_glob_could_be_secret "${ST_W[k]}"; then
                 eval "$nc"
                 return 0
@@ -805,20 +730,98 @@ rs_shift_glob_secret() {
     return 1
 }
 
-# rs_ast_proves_safe CMD: 0 only when the shfmt command-position model
-# (scripts/lib/bash-ast.sh) names every directory each glob in CMD can expand
-# in, every one resolves from this cwd, and no match there is a secret, so the
-# shifted directory is as visible as the cwd. Anything it cannot read (no
-# shfmt, an opaque command, an expansion, an unknown cd, a quoted or exotic
-# glob, a child render of guard_unwrap whose cwd is not ours) is not proved,
-# with the reason in RS_AST_WHY.
-rs_ast_proves_safe() {
-    local lib pos pats dirs chain d pat m ms
-    RS_AST_WHY=''
-    if [ "${GUARD_UNWRAP_CWD:-}" = unknown ]; then
-        RS_AST_WHY='a nested body runs after a cwd change this pass cannot see'
+RS_UNROLL_CAP=16
+RS_UNROLL_DENY_CAP=64
+RS_UNROLL_PROGS='["cd", "pushd", "ls", "cat", "grep", "head", "tail", "wc", "stat", "file", "echo", "true", ":"]'
+# shellcheck disable=SC2016 # the jq program's $names are jq variables
+RS_UNROLL_JQ='
+def rs_item: (.Parts | length) == 1 and .Parts[0].Type == "Lit"
+    and (.Parts[0].Value | test("^[A-Za-z0-9_.][A-Za-z0-9._-]*(/[A-Za-z0-9._-]+)*$") and (split("/") | index("..") == null));
+def rs_loop: type == "object" and .Type? == "ForClause" and ((.Select // false) | not) and .Loop.Type == "WordIter"
+    and ((.Loop.Items // []) | length) > 0 and all(.Loop.Items[]; rs_item);
+def rs_plain: (keys - ["Type", "Pos", "End", "Dollar", "Rbrace", "Short", "Param"]) == [];
+def rs_pe($n): type == "object" and .Type? == "ParamExp" and .Param.Value? == $n and rs_plain;
+def rs_unroll: walk(if rs_loop then . as $c | $c.Loop.Name.Value as $n
+    | {Type: "Block", Stmts: [$c.Loop.Items[] | .Parts[0].Value as $v
+        | $c.Do[] | walk(if rs_pe($n) then {Type: "Lit", Value: $v} else . end)]} else . end);
+def rs_copies: reduce (.. | select(rs_loop) | .Loop.Items | length) as $k (1; . * $k);
+def rs_closed:
+    all(.. | objects | select(has("Type")) | .Type;
+        IN("File", "CallExpr", "BinaryCmd", "Block", "Subshell", "ForClause", "WordIter",
+           "Lit", "SglQuoted", "DblQuoted", "ParamExp"))
+    and all(.. | objects | select(.Type? == "SglQuoted" or .Type? == "DblQuoted"); (.Dollar // false) | not)
+    and all(.. | objects | select(.Type? == "ParamExp"); rs_plain)
+    and all(.. | objects | select(.Type? == "CallExpr");
+        ((.Assigns // []) | length) == 0 and ((.Args // []) | length) > 0
+        and (.Args[0].Parts | length) == 1 and .Args[0].Parts[0].Type == "Lit"
+        and (.Args[0].Parts[0].Value | IN($progs[])))
+    and all(.. | objects | .Redirs? // empty | .[]; ((.N.Value? // "") | startswith("{")) | not);
+def rs_shaped($n):
+    all(.. | objects | select(has("Parts") and any(.Parts[] | ..; rs_pe($n)));
+        (any(.Parts[]; .Type == "Lit" and (.Value | test("[{}]"))) | not)
+        and ((.Parts[0].Type == "Lit" and (.Parts[0].Value | test("^[~=]"))) | not));
+def rs_norm: walk(if type == "object" then with_entries(select((.value | type) != "object" or ((.value | has("Offset")) | not)))
+        | if (.Parts | type) == "array" then .Parts |= reduce .[] as $p ([];
+            if $p.Type == "Lit" and (.[-1].Type? == "Lit") then .[-1].Value += $p.Value else . + [$p] end) else . end
+    else . end);
+if $mode == "same" then (.[0] | rs_norm) == (.[1] | rs_norm)
+elif $mode == "deny" then
+    if any(..; rs_loop) | not then null
+    else [limit(4; recurse(if any(..; rs_loop) and rs_copies <= $cap then rs_unroll else empty end))] | last
+        | if any(..; rs_loop) then "over" else . end end
+else [.. | select(type == "object" and .Type? == "ForClause")] as $fs
+    | if ($fs | length) != 1 or ($fs[0] | rs_loop | not) or (rs_closed | not) then null
+      else $fs[0].Loop.Name.Value as $n
+        | if ($n | test("^[a-z][a-z0-9_]*$") | not)
+             or ($n | IN("path", "cdpath", "fpath", "manpath", "mailpath", "module_path", "psvar", "fignore", "watch", "dirstack", "argv", "options"))
+             or (rs_shaped($n) | not) then null
+          elif ($fs[0].Loop.Items | length) > $cap then "over"
+          else rs_unroll end end end'
+rs_unroll() {
+    local mode=$1 cap=$RS_UNROLL_CAP max=4096 tb tmo tree out back
+    RS_UNROLLED='' RS_UNROLL_WHY=''
+    [ "$mode" = prove ] || { cap=$RS_UNROLL_DENY_CAP max=32768; }
+    case "$2" in *for*) ;; *) return 1 ;; esac
+    command -v shfmt >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 1
+    case "${BASH_SOURCE[0]}" in
+        */*) tb=${BASH_SOURCE[0]%/*}/../lib/timeout-bin.sh ;;
+        *) tb=../lib/timeout-bin.sh ;;
+    esac
+    # shellcheck source=../lib/timeout-bin.sh
+    tmo=$( { [ -r "$tb" ] && . "$tb"; } 2>/dev/null && printf '%s' "$_TIMEOUT_BIN") # swallow-ok: no bound means no loop render, so the command is judged as written
+    [ -n "$tmo" ] || return 1
+    tree=$(printf '%s' "$2" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) || return 1 # swallow-ok: a command shfmt cannot read is judged as written
+    out=$(printf '%s' "$tree" | "$tmo" 5 jq -c --arg mode "$mode" --argjson cap "$cap" --argjson progs "$RS_UNROLL_PROGS" "$RS_UNROLL_JQ" 2>/dev/null) || # swallow-ok: the failure sets RS_UNROLL_WHY, which denies
+        { RS_UNROLL_WHY='the loop could not be written out per item'; return 1; }
+    case "$out" in
+        '' | null) return 1 ;;
+        '"over"') RS_UNROLL_WHY=over; return 1 ;;
+    esac
+    RS_UNROLLED=$(printf '%s' "$out" | "$tmo" 5 shfmt -ln bash --from-json 2>/dev/null) || # swallow-ok: the failure sets RS_UNROLL_WHY, which denies
+        { RS_UNROLL_WHY='shfmt could not print the loop written out per item (it needs shfmt 3 with --from-json)'; return 1; }
+    [ "${#RS_UNROLLED}" -le "$max" ] || { RS_UNROLL_WHY=over; return 1; }
+    [ "$mode" = prove ] || return 0
+    if ! back=$(printf '%s' "$RS_UNROLLED" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) || # swallow-ok: a failed re-parse sets RS_UNROLL_WHY, which denies
+        ! printf '%s\n%s\n' "$out" "$back" | "$tmo" 5 jq -se --arg mode same --argjson cap 0 --argjson progs '[]' "$RS_UNROLL_JQ" >/dev/null 2>&1; then
+        RS_UNROLL_WHY='the loop written out per item does not parse back to itself'
         return 1
     fi
+}
+
+rs_ast_proves_safe() {
+    RS_AST_WHY=''
+    if [ "${GUARD_UNWRAP_CWD:-}" = unknown ]; then
+        if [ -z "${RS_AST_TOP_CMD:-}" ]; then
+            RS_AST_WHY='a nested body runs after a cwd change this pass cannot see'
+            return 1
+        fi
+        rs_ast_prove "$RS_AST_TOP_CMD" top
+        return
+    fi
+    rs_ast_prove "$1" own
+}
+rs_ast_prove() {
+    local lib pos pats dirs chain d pat m ms src=$1
     case "${BASH_SOURCE[0]}" in
         */*) lib=${BASH_SOURCE[0]%/*}/../lib/bash-ast.sh ;;
         *) lib=../lib/bash-ast.sh ;;
@@ -828,14 +831,27 @@ rs_ast_proves_safe() {
         RS_AST_WHY="cannot load $lib"
         return 1
     fi
-    pos=$(bash_ast_positions "$1" 2>/dev/null) # swallow-ok: the rc is read next and every nonzero keeps the deny
+    if rs_unroll prove "$1"; then
+        src=$RS_UNROLLED
+    elif [ "$RS_UNROLL_WHY" = over ]; then
+        RS_AST_WHY="a loop over more than $RS_UNROLL_CAP items"
+        return 1
+    elif [ -n "$RS_UNROLL_WHY" ]; then
+        RS_AST_WHY=$RS_UNROLL_WHY
+        return 1
+    fi
+    pos=$(bash_ast_positions "$src" 2>/dev/null) # swallow-ok: the rc is read next and every nonzero keeps the deny
     case $? in
         0) ;;
         2) RS_AST_WHY='shfmt not on PATH (install it; a station install goes to a test VM first)'; return 1 ;;
         *) RS_AST_WHY='the model could not read the command'; return 1 ;;
     esac
-    RS_AST_WHY=$(printf '%s' "$pos" | jq -r '
-        [.[] | (.opaque // empty),
+    RS_AST_WHY=$(printf '%s' "$pos" | jq -r --arg mode "$2" '
+        [.[] | (select($mode == "top" and .body != null) | "a nested shell body in a command that changes the cwd"),
+               (select($mode == "top") | .argv[] | select(.t == "lit") | .v | sub(".*/"; "")
+                | select(test("^(bash|sh|zsh|dash|ksh|mksh|ash|yash|posh)([.].*)?$") or IN("eval", "env"))
+                | "the word " + . + " in a command that changes the cwd, which can start a body this model does not read"),
+               (.opaque // empty),
                (.argv[], (.redirs[] | .w // empty) | select(.t != "lit") | "the expansion " + .raw),
                ((.argv[], (.redirs[] | .w // empty)) | select(.t == "lit" and .g)
                 | select((.raw | test("^[A-Za-z0-9._/*?+@%,:-]+$") | not) or (.raw | contains("**")))
@@ -866,13 +882,14 @@ rs_ast_proves_safe() {
             pwd -P
         ) || { RS_AST_WHY='a cd target that does not resolve from here'; return 1; }
         while IFS= read -r pat; do
-            # compgen -G exits 1 on no match, so a failed setup step or an rc above 1
-            # (a missing compgen is 127) fails the proof; bash 3.2 has no globstar to
-            # unset, and zsh ignores GLOBIGNORE, which would hide a match here
             ms=$(
-                cd -- "$d" && shopt -s dotglob nocaseglob && shopt -u failglob nullglob || exit 3
-                shopt -u globstar 2>/dev/null
                 unset GLOBIGNORE
+                cd -- "$d" && shopt -s dotglob nocaseglob nullglob && shopt -u failglob || exit 3
+                shopt -u globstar 2>/dev/null
+                set +f
+                # shellcheck disable=SC2086 # the validated glob is expanded on purpose
+                for m in $pat; do printf '%s\n' "$m"; done
+                shopt -u nullglob
                 compgen -G "$pat" || [ "$?" -le 1 ] || exit 3
                 exit 0
             ) || { RS_AST_WHY="the glob $pat could not be expanded in $d"; return 1; }
@@ -1070,10 +1087,14 @@ wrapper_flag_takes_value() {  # $1 = wrapper, $2 = its (dequoted) flag token
 
 # g4_envish_name NAME: does a variable NAME look like a credential?
 g4_envish_name() {
+    case "$1" in
+        *[[:lower:]]*) ;;
+        PAT|PAT_*|*_PAT_*) return 0 ;;
+    esac
     _tolower_ascii "$1"
     case "$_TOLOWER_OUT" in
         *token*|*secret*|*passw*|*apikey*|*api_key*|*credential*|*private*) return 0 ;;
-        key|*_key|*_key_*|pat|*_pat|auth|*_auth)                            return 0 ;;
+        key|*_key|*_key_*|*_pat|auth|*_auth)                                return 0 ;;
         # Word-bounded, so COMPASS and BYPASS are not names.
         pass|pass_*|*_pass|*_pass_*)                                        return 0 ;;
     esac
@@ -1223,12 +1244,6 @@ G4_SD_HINT='Check one setting with: printenv NAME (a non-credential name, e.g. p
 # must name the option (a brace may split it, `x{,}trace`) AND hold a word that
 # can consume it: set/shopt/setopt/unsetopt/eval/trap, a shell, SHELLOPTS,
 # BASHOPTS or BASH_XTRACEFD. `text ~ "xtrace"` in a JQL string holds none.
-# ponytail: a JQL or chat text that also holds the word `set` or `sh` stays
-# refused, upgrade path a parse of the one command that receives the text. The
-# option name and the word that consumes it in different words (`o=' xtrace'; set -o $o`,
-# `printf '%s -o xtrace\n' set | bash`, `bash -c 'set -o $1' _ ' xtrace'`) are
-# not joined, so tracing turned on that way is not seen; upgrade path: join one
-# segment's words before the check.
 g4_text_traces() {
     local t="${1//_/}"
     local cont='[xX][tT][rR][aA][cC][eE]'
@@ -1381,7 +1396,7 @@ g4_scan() {
                     sed) if st_sed_args "${g4k[i]}" 0; then rdr=1; fi ;;
                 esac
             fi
-            case "$d" in scripts/handover/queue-lock.sh|*/scripts/handover/queue-lock.sh|scripts/handover/console-kit/append-results.sh|*/scripts/handover/console-kit/append-results.sh|scripts/handover/chief-kit/append-results.sh|*/scripts/handover/chief-kit/append-results.sh) dsc=1 ;; esac
+            case "$d" in scripts/handover/queue-lock.sh|*/scripts/handover/queue-lock.sh|scripts/handover/chief-kit/append-results.sh|*/scripts/handover/chief-kit/append-results.sh) dsc=1 ;; esac
             case "$cmd" in
                 python|python[23]|python[23].*|node|nodejs|bun|deno) g4_interp=1 ;;
                 curl|wget|nc|ncat|netcat|socat|sftp|ftp|tar|zip|7z|7za) cls=any ;;
@@ -1416,7 +1431,7 @@ g4_scan() {
             case "$d" in *[[:space:]\;]*) ;; *)
             case "$cmd:$d" in
                 bash:scripts/handover/queue-lock.sh|bash:*/scripts/handover/queue-lock.sh| \
-                bash:scripts/handover/console-kit/append-results.sh|bash:*/scripts/handover/console-kit/append-results.sh|bash:scripts/handover/chief-kit/append-results.sh|bash:*/scripts/handover/chief-kit/append-results.sh) dsc=1 ;;
+                bash:scripts/handover/chief-kit/append-results.sh|bash:*/scripts/handover/chief-kit/append-results.sh) dsc=1 ;;
             esac ;; esac
         fi
         case "$cmd" in
@@ -1457,7 +1472,7 @@ g4_scan() {
                 case "$d" in -*) ;; *) if g4_envish_name "$d"; then hit=1; note="printenv of a credential variable"; fi ;; esac ;;
             declare|typeset|export|readonly)
                 case "$d" in
-                    -*[fF]*) ;;     # HIMMEL-5292: function mode, not variables
+                    -*[fF]*) ;;     # function mode, not variables
                     -*[px]*) pflag=1 ;;
                     -*)   ;;
                     SHELLOPTS=*xtrace*|BASH_XTRACEFD=*) xt=1 ;;
@@ -1554,17 +1569,6 @@ g4_scan() {
             if [ "$nargs" = 0 ] && [ "$nflags" = 0 ]; then hit=1; note="bare $cmd dumps variables"; fi
             if [ "$pflag" = 1 ] && [ "$nnames" = 0 ]; then hit=1; note="$cmd -p dumps variables"; fi ;;
         gh) if [ "$a1" = auth ] && { [ "$a2" = token ] || [ "$showtok" = 1 ]; }; then hit=1; note="gh auth token prints a credential"; fi ;;
-        # ponytail: the shapes covered are `systemctl [flags] show-environment`, `systemctl
-        # show` with no operand or a -p / --property list naming Environment (so a unit's
-        # own Environment is denied too, an accepted false positive), and a busctl, gdbus or
-        # dbus-send clause naming org.freedesktop.systemd1 with Environment, GetAll or
-        # introspect. Open list, NOT read: `show -P NAME` (and `-PNAME`), a variable-built
-        # command, an alias, a short flag glued to others (`-ap Environment`), a flag value
-        # before the verb (`-H host show`) or after it (`show -n 1`, `show -o json`), an
-        # abbreviated long option (`show --prop`), and a wrapper or relay: rtk proxy, ssh,
-        # run0, systemd-run, machinectl, watch, script -c, a heredoc, xargs from stdin.
-        # Upgrade path: stop importing credentials into the manager (the install side of this
-        # fix), so no dump has anything to print, instead of parsing more shapes.
         busctl|gdbus|dbus-send)
             if [ "$sd1" = 1 ] && [ "$sdenv" = 1 ]; then
                 hit=1; note="$cmd read of the systemd manager environment prints credentials. $G4_SD_HINT"
@@ -1616,15 +1620,6 @@ g4_scan() {
 # Bun and Deno: `Bun.env` and `Deno.env.toObject()` are the whole mapping;
 # `Bun.env.HOME`, `Bun.env[`, `Deno.env.get(` / `Deno.env.has(` are single keys.
 # Python's bytes twin `os.environb` counts the same as `os.environ`.
-# ponytail: an accepted false positive on a membership test (`"CI" in
-# os.environ`) and on handing the mapping to a child (`env={**os.environ}`);
-# perl %ENV, ruby ENV and `uv run python` are not read. Revisit on the first
-# real call of either shape. TEXT is the whole command, not the interpreter's
-# own clause, so a later clause naming os.environ (a commit message) also
-# denies; per-clause scanning that keeps the heredoc body is not done.
-# Also (not matched here): an interpreter shell-out to `env`
-# (`os.system('env')`, `execSync('env')`), `process['env']` and a destructured
-# `const {env} = process`.
 interp_env_dump() {
     local t="$1" k
     if [[ $t =~ /proc/[^/[:space:]]+/environ ]]; then return 0; fi
@@ -1718,45 +1713,6 @@ rs_interp_text() {
     REPLY=$t
 }
 
-# is_transcript_path PATH: a Claude Code session transcript
-# (`~/.claude/projects/<slug>/<session>.jsonl`, subagent ones below it). A
-# transcript holds every earlier tool result verbatim, so one that once printed
-# a token hands it to whoever Reads it.
-is_transcript_path() {
-    case "$1" in
-        */.claude/projects/*.jsonl|*\\.claude\\projects\\*.jsonl) return 0 ;;
-    esac
-    return 1
-}
-
-# is_transcript_tree PATH: a Grep path that reaches transcripts:
-# a transcript itself, `~/.claude/projects`, or anything below it. Only the
-# per-project `memory/` subtree stays allowed, and only with no `..` in the
-# path (`memory/..` is the project directory again). A slug can hold a dot
-# (`-home-u-repo.example`), so a basename is never taken as "a file".
-# ponytail: a Grep rooted ABOVE projects (`~/.claude`, `~`) still walks into
-# transcripts, and a Bash reader (`cat`/`grep -r`/`jq` on a transcript) is not
-# matched: both need a per-token path check across scan_clause's reader sites,
-is_transcript_tree() {
-    local p="${1%/}"
-    is_transcript_path "$p" && return 0
-    p="${p//\\//}"
-    case "$p" in
-        */.claude/projects|*/.claude/projects/*) ;;
-        *) return 1 ;;
-    esac
-    case "/$p/" in */../*) return 0 ;; esac
-    # The exemption is exactly <projects>/<one slug>/memory: a glob `*` would
-    # span `/` and exempt a `memory` dir below a session directory.
-    local rel slug
-    rel="${p#*/.claude/projects/}"
-    slug="${rel%%/*}"
-    case "${rel#"$slug"}" in
-        /memory|/memory/*) [ -n "$slug" ] && [ "$slug" != . ] && return 1 ;;
-    esac
-    return 0
-}
-
 # scan_clause CLAUSE DEPTH: scan ONE clause and set the global
 # `block` (plus `glued_tok`, named in the denial) when it reads a secret. A
 # shell interpreter's `-c` body is rejoined into its own command text and
@@ -1774,7 +1730,7 @@ SCAN_MAX_DEPTH=4
 scan_clause() {
     local clause="$1" depth="$2"
     local cmdtok="" reader=0 secret_after=0 inplace=0 prev=""
-    local pattern_cmd=0     # cmdtok is grep/sed/awk-family (HIMMEL-2213)
+    local pattern_cmd=0
     local grep_cmd=0        # cmdtok is grep/egrep/fgrep: boolean flags keep the pattern slot
     local at_pos0=0             # the NEXT token is the one right after cmdtok
     local expect_pattern_val=0  # the NEXT token is -e/--regexp's value (always data)
@@ -1789,7 +1745,8 @@ scan_clause() {
     local body_state=0      # 0 = no body yet, 1 = collecting, 2 = closed
     local body="" bodyq=""  # the body's text, and its outer quote char (' or ")
     local tok dtok this_at_pos0 t ti=0 rest_lt=0
-    local -a toks
+    local find_cmd=0 find_in=0 find_body="" fi_k
+    local -a toks find_bodies
     if [ "$depth" -gt "$SCAN_MAX_DEPTH" ]; then block=1; return 0; fi
     if [ "${GU_TOKENIZED:-0}" != 1 ]; then g4_clause "$clause"; fi
     rs_tokens "$clause"
@@ -1899,10 +1856,34 @@ scan_clause() {
             if is_reader_cmd "$dtok"; then reader=1; fi
             if is_interp_cmd "$dtok"; then interp=1; fi
             if is_pattern_arg_cmd "$dtok"; then pattern_cmd=1; fi
-            case "$dtok" in grep|egrep|fgrep) grep_cmd=1 ;; esac
+            case "$dtok" in grep|egrep|fgrep) grep_cmd=1 ;; find) find_cmd=1 ;; esac
             at_pos0=1
             prev="$tok"
             continue
+        fi
+        if [ "$find_cmd" = 1 ]; then
+            dtok="${tok//[\'\"\\]/}"
+            if [ "$find_in" = 0 ]; then
+                case "$dtok" in -exec|-execdir|-ok|-okdir) find_in=1 find_bodies=("") ;; esac
+            elif case "$dtok" in -exec|-execdir|-ok|-okdir) true ;; *) false ;; esac; then
+                if [ "${#find_bodies[@]}" -ge 8 ]; then block=1; return 0; fi
+                fi_k=0
+                while [ "$fi_k" -lt "${#find_bodies[@]}" ]; do
+                    find_bodies[fi_k]="${find_bodies[fi_k]} $tok"
+                    fi_k=$((fi_k + 1))
+                done
+                find_bodies[${#find_bodies[@]}]=""
+            elif [ "$dtok" = ';' ] || { [ "$dtok" = + ] && [ "$prev" = '{}' ]; }; then
+                find_in=0
+                for find_body in "${find_bodies[@]}"; do scan_clause "$find_body" $((depth + 1)); done
+            else
+                fi_k=0
+                while [ "$fi_k" -lt "${#find_bodies[@]}" ]; do
+                    find_bodies[fi_k]="${find_bodies[fi_k]} $tok"
+                    fi_k=$((fi_k + 1))
+                done
+            fi
+            prev="$tok"; continue
         fi
         # Nonreader arguments cannot affect the reader verdict or a shell
         # body. Keep the redirect check above, but do not reclassify thousands
@@ -2075,6 +2056,9 @@ scan_clause() {
         fi
         prev="$tok"
     done
+    if [ "$find_in" = 1 ]; then
+        for find_body in "${find_bodies[@]}"; do scan_clause "$find_body" $((depth + 1)); done
+    fi
     # A clause leaks only when its COMMAND is a reader and a secret follows as
     # an arg. In-place sed/awk rewrites (carved per-clause, so a global `-i`
     # can't mask a separate read clause) don't leak.
@@ -2107,13 +2091,6 @@ case "$tool" in
             bypass_hint
             exit 2
         fi
-        if is_transcript_path "$fp"; then
-            [ "${READ_SECRETS_OK:-0}" = "1" ] && exit 0
-            echo "⛔ block-read-secrets: refusing Read of a session transcript: $fp" >&2
-            echo "    (a transcript replays every earlier tool result, credentials included)" >&2
-            bypass_hint
-            exit 2
-        fi
         ;;
 
     Grep)
@@ -2126,13 +2103,6 @@ case "$tool" in
             bypass_hint
             exit 2
         fi
-        if is_transcript_tree "$gpath"; then
-            [ "${READ_SECRETS_OK:-0}" = "1" ] && exit 0
-            echo "⛔ block-read-secrets: refusing Grep over session transcripts: $gpath" >&2
-            echo "    (a transcript replays every earlier tool result, credentials included)" >&2
-            bypass_hint
-            exit 2
-        fi
         ;;
 
     Bash|PowerShell)
@@ -2142,6 +2112,33 @@ case "$tool" in
         # child hook (guard_unwrap's) can inherit it.
         rs_in=${RS_SKIP_CLAUSES:-}
         unset RS_SKIP_CLAUSES
+
+        if [ "$tool" = Bash ] && [ "${GUARD_UNWRAP_DEPTH:-0}" = 0 ] && [ "${GUARD_EXPANSION_DEPTH:-0}" = 0 ] \
+            && [ "${RS_UNROLL_DEPTH:-0}" = 0 ]; then
+            if [ -n "${RS_AST_TOP_CMD+x}" ]; then
+                echo "⛔ block-read-secrets: refusing a call whose environment already sets RS_AST_TOP_CMD, which only this hook sets for its own child renders." >&2
+                exit 2
+            fi
+            export RS_AST_TOP_CMD="$cmd"
+        fi
+        if [ "$tool" = Bash ] && [ "${READ_SECRETS_OK:-0}" != 1 ]; then
+            if rs_unroll deny "$cmd"; then
+                _rs_child=$(jq -cn --arg c "$RS_UNROLLED" '{tool_name:"Bash",tool_input:{command:$c}}') || exit 2
+                if ! _rs_err=$(RS_UNROLL_DEPTH=1 "${BASH:-bash}" "${BASH_SOURCE[0]}" <<<"$_rs_child" 2>&1 >/dev/null); then
+                    printf '%s\n' "$_rs_err" >&2
+                    echo "    (denied in the form the loop runs: each item written in for the loop variable)" >&2
+                    exit 2
+                fi
+            elif [ "$RS_UNROLL_WHY" = over ]; then
+                echo "⛔ block-read-secrets: refusing a loop over more than $RS_UNROLL_DENY_CAP literal items, which this hook cannot write out per item. Split it into smaller loops." >&2
+                bypass_hint
+                exit 2
+            elif [ -n "$RS_UNROLL_WHY" ]; then
+                echo "⛔ block-read-secrets: refusing a loop over literal items: $RS_UNROLL_WHY." >&2
+                bypass_hint
+                exit 2
+            fi
+        fi
 
         # re-read the command with its variable expansions
         # removed, so a `${V:-}cat .env` is judged as the `cat .env` the shell
@@ -2253,14 +2250,12 @@ EOF
 
         # Run last, once this pass's own verdict is in: a denial here is final,
         # and the list carries what a re-run needs from this pass.
-        # ponytail: a command over 30000 characters hands its re-runs no skip list (a
-        # multibyte character is up to 4 bytes and one exec argument is capped at
-        # 128 KB), so they rescan in full;
-        # upgrade path: a temp file for the list.
         if [ "$block" != 1 ]; then
             _rs_skip=
             if [ "${#normalized}" -le 30000 ]; then _rs_skip="${GU_TOKENIZED:-0} $g4_interp"$'\n'$normalized; fi
-            RS_SKIP_CLAUSES=$_rs_skip guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$cmd" '\.env|\.pem|\.key|\.p12|\.pfx|id_rsa|id_ed25519|credentials|secrets\.ya?ml|\.netrc|\.npmrc|\.aws|\.kube|hosts\.yml|tfstate|auth token|docker/config' || exit 2
+            _rs_gee=$cmd
+            if [ "$tool" = Bash ] && rs_unroll prove "$cmd"; then _rs_gee=$RS_UNROLLED; fi
+            RS_SKIP_CLAUSES=$_rs_skip guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$_rs_gee" '\.env|\.pem|\.key|\.p12|\.pfx|id_rsa|id_ed25519|credentials|secrets\.ya?ml|\.netrc|\.npmrc|\.aws|\.kube|hosts\.yml|tfstate|auth token|docker/config' || exit 2
         fi
 
         if [ "$block" = "1" ]; then

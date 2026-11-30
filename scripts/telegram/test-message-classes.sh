@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# ponytail: the pin check is a text match on the sender file, not a data-flow proof, so a non-trust PR could pass another kind beside the pinned call; upgrade path = a trust-path helper per control kind, filed as its own ticket (a ponytail line may not carry the key)
 # selector: tree-scan
 # shellcheck disable=SC2016  # the emitter fixtures are literal single-quoted lines that must not expand
 set -uo pipefail
@@ -20,8 +19,19 @@ import json, os, re, subprocess, sys, tempfile
 
 CONTROL = ["merge-blocked", "token-in-output", "hold-ask-operator", "hold-ask-stuck", "denial-stuck", "config-audit",
            "monitor-chat-down", "chief-reply", "recover-failed", "cadence:security-audit", "cadence:snyk-scan"]
-PIN_PENDING = ["merge-blocked", "token-in-output", "config-audit", "recover-failed"]
+PIN_PENDING = []
+NAMED = {"chief-ask": ("escalate", "scripts/handover/chief-kit/ask-mirror.sh"),
+         "bypass-ask": ("escalate", "scripts/station-ops/bypass-launchd.sh"),
+         "bypass-failed": ("escalate", "scripts/station-ops/bypass-launchd.sh"),
+         "bypass-result": ("monitor", "scripts/station-ops/bypass-launchd.sh"),
+         "denial-page": ("silent", "scripts/handover/chief-kit/chief-wait.sh"),
+         "version-approval": ("escalate", "scripts/handover/chief-kit/version-approval-alert.sh"),
+         "claude-only-clear": ("monitor", "scripts/cr/clear-review-marker.sh"),
+         "cadence:graph-key-*": ("escalate", "scripts/graphify/semantic-update.sh")}
+NAMED_PINNED = ["cadence:graph-key-*", "version-approval", "claude-only-clear"]
 METHOD3 = ["vault-stall", "vm-maintain-cadence", "graph-channel-publish", "librarian"]
+REPAIR_VERBS = ["doctor-fix", "rerun:rollup"]
+ESCALATE_TO = ["chief", "operator"]
 FAMILY = re.compile(r"^cadence:[a-z0-9]+-[a-z0-9]+-")
 CALL = re.compile(r"(?:cadence-alert\.sh|\$ALERT|\$alert)[\"']?\s+fail\s+(\S+)")
 EMIT = re.compile(r"cadence-alert\.sh[\"']?\s+fail\s+(\S+)")
@@ -88,6 +98,24 @@ if want("pins"):
         if r is not None and k != "chief-reply" and k not in PIN_PENDING and "pin" not in r:
             err("pins", "%s: control row has no pin" % k)
 
+if want("named"):
+    for k, (cls, sender) in NAMED.items():
+        r = by.get(k, [None])[0]
+        if r is None:
+            err("named", "%s has no row" % k)
+            continue
+        if r["class"] != cls:
+            err("named", "%s must be %s (it is %s)" % (k, cls, r["class"]))
+        if r["sender"] != sender:
+            err("named", "%s: sender must be %s (it is %s)" % (k, sender, r["sender"]))
+        if k in NAMED_PINNED:
+            if "pin" not in r:
+                err("named", "%s: row has no pin" % k)
+            else:
+                p = find(r["sender"])
+                if p is None or r["pin"] not in code_text(p):
+                    err("named", "%s: pin %r is not in %s as code" % (k, r["pin"], r["sender"]))
+
 if want("cadence-silent"):
     for r in rows:
         if r["kind"].startswith("cadence:") and r["class"] == "silent":
@@ -99,9 +127,16 @@ if want("family"):
         if "*" in k and not (k.count("*") == 1 and k.endswith("*") and FAMILY.match(k)):
             err("family", "%s is not a family row of at least cadence:<word>-<word>-*" % k)
 
+def tracked(check, *paths):
+    p = subprocess.run(["git", "-C", repo, "ls-files", *paths], capture_output=True, text=True)
+    if p.returncode != 0 or not p.stdout.strip():
+        err(check, "git ls-files listed no file (exit %d)" % p.returncode)
+    return p.stdout.split("\n")
+
+
 known = []
 if want("workers1"):
-    files = subprocess.run(["git", "-C", repo, "ls-files"], capture_output=True, text=True).stdout.split("\n")
+    files = tracked("workers1")
     for rel in files:
         if not rel.endswith((".sh", ".py", ".ts", ".mjs", ".js", ".bash")):
             continue
@@ -175,6 +210,151 @@ if want("docs"):
         if not re.search(r"^\|\s*`%s`\s*\|\s*%s\s*\|" % (re.escape(r["kind"]), re.escape(r["class"])), text, re.M):
             err("docs", "%s has no table row with class %s in the doc" % (r["kind"], r["class"]))
 
+CODE_LINE_HEURISTIC = re.compile(r"\b(?:go|no|yes|approve|deny)[ :]+[A-Za-z0-9-]*[0-9][A-Za-z0-9-]{2,}\b|\b(?:go|no|approval|pairing|one-time) code\b", re.I)
+GROUPS = ["dm", "needs-you", "errors", "go-grants", "sign-in", "spec-copy"]
+if want("groups"):
+    for r in rows:
+        if r["class"] == "escalate":
+            if r.get("group") not in GROUPS:
+                err("groups", "%s has no group (one of %s)" % (r["kind"], ", ".join(GROUPS)))
+        elif "group" in r:
+            err("groups", "%s is %s and must carry no group" % (r["kind"], r["class"]))
+        if "copy" in r and r["copy"] is not False:
+            err("groups", "%s: copy is either absent or false" % r["kind"])
+        if r["class"] == "escalate" and r.get("copy") is not False and CODE_LINE_HEURISTIC.search(r.get("sample", "")):
+            err("groups", "%s: its sample carries an approval code, so the row needs \"copy\": false (a heuristic backstop; copyToAlerts itself never copies a go-grants or sign-in row)" % r["kind"])
+
+VARIABLE_SITES = {
+    "scripts/handover/chief-kit/chief-wait.sh": ["hold-ask-operator", "hold-ask-stuck", "denial-stuck", "denial-page"],
+    "scripts/lib/afk-sudo-request": ["afk-grant-expired", "afk-grant-approved", "afk-grant-denied"],
+    "scripts/lib/merge-block-alert.sh": [],
+    "scripts/luna/vault-stall-alert.sh": ["cadence:vault-stall", "cadence:vault-stall-repair", "failure-review", "cache-health"],
+    "scripts/station-ops/recover.sh": ["recover-failed", "recover-ok"],
+    "scripts/station-ops/bypass-launchd.sh": ["bypass-ask", "bypass-failed", "bypass-result"],
+    "scripts/telegram/chief-route.ts": [],
+    "scripts/cr/critic-alert.sh": ["critic-floor-only", "critic-no-review"],
+}
+SHELL_WORD = re.compile(r"""\s*((?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s;|&()<>"'`]+)+)(?![<>])""")
+ROUTE_SH = re.compile(r"""chief-route\.ts["']?\s+(?:reply|receipt)\b(.*)""")
+SH_KIND = re.compile(r"""--kind[ =]+("[^"]*"|'[^']*'|[^\s;|&()<>"'`}]+)""")
+PY_LIST = re.compile(r"\[[^\[\]]*\]")
+PY_KIND = re.compile(r"""["']--kind["']\s*,\s*([^,\]]+)""")
+TS_CALL = re.compile(r"""(?<![A-Za-z0-9_.])(function\s+)?kindChat\(\s*([^,)]+)""")
+
+
+def literal(word):
+    bare = word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in "\"'" else word
+    return bare if re.fullmatch(r"[a-z0-9][a-zA-Z0-9:._-]*", bare) else None
+
+
+def shell_kinds(text):
+    for line in text.split("\n"):
+        for m in re.finditer(r"(?<![A-Za-z0-9_])_mba_send(?=\s)", line):
+            pos, words = m.end(), []
+            while len(words) < 3:
+                w = SHELL_WORD.match(line, pos)
+                if not w:
+                    break
+                words.append(w.group(1))
+                pos = w.end()
+            if len(words) == 3:
+                yield words[2]
+        r = ROUTE_SH.search(line)
+        k = SH_KIND.search(r.group(1)) if r else None
+        if k:
+            yield k.group(1)
+
+
+def sent_kinds(rel, text):
+    if rel.endswith(".py"):
+        if "chief-route.ts" in text:
+            for lst in PY_LIST.findall(text):
+                if re.search(r"""chief-route\.ts|["'](reply|receipt|operator|--owed)["']""", lst):
+                    for w in PY_KIND.findall(lst):
+                        w = w.strip()
+                        yield w if w[0] in "\"'" else "$" + w
+    elif rel.endswith((".ts", ".mjs", ".js")):
+        for m in TS_CALL.finditer(text):
+            if not m.group(1):
+                w = m.group(2).strip()
+                yield w if w[0] in "\"'" else "$" + w
+    else:
+        for w in shell_kinds(text.replace("\\\n", " ")):
+            yield w
+
+
+if want("kinds"):
+    rels = set(tracked("kinds", "scripts", "marketplace"))
+    if opt["--overlay"]:
+        for top, _, names in os.walk(opt["--overlay"]):
+            rels.update(os.path.relpath(os.path.join(top, n), opt["--overlay"]) for n in names)
+    for rel in sorted(rels):
+        base = os.path.basename(rel)
+        if base.startswith(("test-", "testlib")) or ".test." in base or "/tests/" in "/" + rel or "/fixtures/" in "/" + rel:
+            continue
+        if not (rel.endswith((".sh", ".bash", ".py", ".ts", ".mjs", ".js")) or "." not in base):
+            continue
+        p = find(rel)
+        if p is None:
+            continue
+        for w in sent_kinds(rel, code_text(p)):
+            k = literal(w)
+            if k is None:
+                if rel not in VARIABLE_SITES:
+                    err("kinds", "%s: non-literal kind %s at a route call, and the file is not on the named list" % (rel, w))
+            elif resolve(k) is None:
+                err("kinds", "%s in %s has no row" % (k, rel))
+    for rel, kinds in VARIABLE_SITES.items():
+        for k in kinds:
+            if resolve(k) is None:
+                err("kinds", "%s in %s has no row" % (k, rel))
+
+
+def on_alert_action(e):
+    nonempty = lambda v: isinstance(v, str) and v.strip() != ""
+    do = e.get("do")
+    if do == "repair":
+        return None if e.get("verb") in REPAIR_VERBS else "verb %s is not in the allow-list %s" % (e.get("verb"), ", ".join(REPAIR_VERBS))
+    if do == "escalate":
+        if e.get("to") not in ESCALATE_TO:
+            return "escalate to %s is not one of %s" % (e.get("to"), ", ".join(ESCALATE_TO))
+        return None if nonempty(e.get("reason")) else "escalate needs a non-empty reason"
+    if do == "info":
+        return None if nonempty(e.get("why")) else "info needs a non-empty why"
+    return "do %s is not repair, escalate or info" % do
+
+
+if want("on-alert"):
+    for r in rows:
+        if r["class"] != "monitor":
+            continue
+        k, oa = r["kind"], r.get("on-alert")
+        if oa is None:
+            err("on-alert", "%s has no on-alert" % k)
+        elif isinstance(oa, dict):
+            if "match" in oa:
+                err("on-alert", "%s: a single on-alert has no match" % k)
+            m = on_alert_action(oa)
+            if m:
+                err("on-alert", "%s: %s" % (k, m))
+        elif isinstance(oa, list) and oa and all(isinstance(e, dict) for e in oa):
+            for i, e in enumerate(oa):
+                if i < len(oa) - 1:
+                    if "match" not in oa[i]:
+                        err("on-alert", "%s: entry %d has no match and is not the last" % (k, i))
+                    else:
+                        try:
+                            re.compile(e["match"])
+                        except (re.error, TypeError):
+                            err("on-alert", "%s: entry %d match %r is not a regex" % (k, i, e["match"]))
+                m = on_alert_action(e)
+                if m:
+                    err("on-alert", "%s: entry %d: %s" % (k, i, m))
+            if "match" in oa[-1]:
+                err("on-alert", "%s: the list has no fallback (its last entry has a match)" % k)
+        else:
+            err("on-alert", "%s: on-alert is neither one entry nor a non-empty list of entries" % k)
+
 print("\n".join(errs))
 sys.exit(1 if errs else 0)
 PY
@@ -192,6 +372,8 @@ for (const r of t.kinds) {
   if (s.length > t.cap) errs.push(`LINT samples: ${r.kind}: sample is ${s.length} characters after the plain-words rule, the cap is ${t.cap}`);
   if (/(?<!worker )(?<![A-Za-z0-9-])N[0-9]+[a-z]*(?![A-Za-z0-9])/i.test(s)) errs.push(`LINT samples: ${r.kind}: sample names a bare worker label`);
   if (/(^|[ (])#[0-9]+/.test(s)) errs.push(`LINT samples: ${r.kind}: sample names a bare #number`);
+  if (r.sample.includes("\u2026")) errs.push(`LINT samples: ${r.kind}: sample has a cut mark`);
+  if ((r.group === "errors" || r.group === "needs-you") && !/(^|[ \n])Do: /.test(r.sample)) errs.push(`LINT samples: ${r.kind}: the sample of a ${r.group} kind has no Do: step`);
 }
 console.log(errs.join("\n"));
 process.exit(errs.length ? 1 : 0);
@@ -232,6 +414,20 @@ if bun run "$T/samples.ts" "$T/long-sample.json" "$REPO/scripts/telegram/fixture
 mut "$T/bare-num.json" 'for r in t["kinds"]:
     if r["kind"]=="merge-blocked": r["sample"]="Merge refused: #4882. Blocks: x. Do: y"'
 if bun run "$T/samples.ts" "$T/bare-num.json" "$REPO/scripts/telegram/fixtures/jira-mirror" >/dev/null 2>&1; then fail "a bare #number in a sample fails the lint"; else pass "a bare #number in a sample fails the lint"; fi
+samples_dirty() {
+  local name="$1" want="$2" out
+  if out="$(bun run "$T/samples.ts" "$T/s.json" "$REPO/scripts/telegram/fixtures/jira-mirror" 2>&1)"; then fail "$name (the lint passed)"; elif [[ "$out" == *"$want"* ]]; then pass "$name"; else fail "$name (wrong reason)" "$out"; fi
+}
+mut "$T/s.json" '[r.update({"sample": "Merge refused. Blocks: the merge. Do: ask the reviewer about PR 4882 \u2026"}) for r in t["kinds"] if r["kind"]=="merge-blocked"]'
+samples_dirty "a sample with a cut mark fails the lint" "merge-blocked: sample has a cut mark"
+mut "$T/s.json" '[r.update({"sample": "Merge refused: PR 4882 in octo/demo. Blocks: the merge after GO."}) for r in t["kinds"] if r["kind"]=="merge-blocked"]'
+samples_dirty "a needs-you sample with no Do: step fails the lint" "merge-blocked: the sample of a needs-you kind has no Do: step"
+mut "$T/s.json" '[r.update({"sample": "Reboot recovery failed: the bridge did not come back. Blocks: every Telegram message."}) for r in t["kinds"] if r["kind"]=="recover-failed"]'
+samples_dirty "an errors sample with no Do: step fails the lint" "recover-failed: the sample of a errors kind has no Do: step"
+mut "$T/s.json" '[r.update({"sample": "Copy, no action needed: the chief signed a spec."}) for r in t["kinds"] if r["kind"]=="spec-cc"]'
+if out="$(bun run "$T/samples.ts" "$T/s.json" "$REPO/scripts/telegram/fixtures/jira-mirror" 2>&1)"; then pass "a spec-copy sample needs no Do: step"; else fail "a spec-copy sample needs no Do: step" "$out"; fi
+mut "$T/s.json" '[r.pop("sample") for r in t["kinds"] if r["kind"]=="critic-no-review"]'
+samples_dirty "an escalate row with no sample fails the lint" "critic-no-review is an escalate row with no sample"
 
 lint_clean "control kinds are escalate" --table "$TABLE" --only control
 mut "$T/token-silent.json" '[r.update({"class":"silent"}) for r in t["kinds"] if r["kind"]=="token-in-output"]'
@@ -253,6 +449,40 @@ mut "$T/snyk-nopin.json" '[r.pop("pin") for r in t["kinds"] if r["kind"]=="caden
 lint_dirty "a control row outside the pending list with no pin fails the lint" "cadence:snyk-scan: control row has no pin" --table "$T/snyk-nopin.json" --only pins
 mut "$T/op-nopin.json" '[r.pop("pin") for r in t["kinds"] if r["kind"]=="hold-ask-operator"]'
 lint_dirty "a table copy with the hold-ask-operator pin removed fails the lint" "hold-ask-operator: control row has no pin" --table "$T/op-nopin.json" --only pins
+
+lint_clean "the bypass, version-approval and graph-key escalations are named with their class and sender" --table "$TABLE" --only named
+for k in bypass-ask bypass-failed bypass-result denial-page version-approval 'cadence:graph-key-*'; do
+  mut "$T/named-drop.json" "t['kinds']=[r for r in t['kinds'] if r['kind']!='$k']"
+  lint_dirty "a table copy with the $k row dropped fails the lint" "$k has no row" --table "$T/named-drop.json" --only named
+done
+for k in bypass-ask bypass-failed version-approval 'cadence:graph-key-*'; do
+  mut "$T/named-down.json" "[r.update({'class':'monitor'}) for r in t['kinds'] if r['kind']=='$k']"
+  lint_dirty "the operator-owned $k set to monitor fails the lint" "$k must be escalate" --table "$T/named-down.json" --only named
+done
+for c in monitor escalate; do
+  mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='denial-page']"
+  lint_dirty "the quiet kind denial-page set to $c fails the lint (nobody acts on it, so it stays silent)" "denial-page must be silent" --table "$T/named-up.json" --only named
+done
+for c in silent escalate; do
+  mut "$T/named-up.json" "[r.update({'class':'$c'}) for r in t['kinds'] if r['kind']=='bypass-result']"
+  lint_dirty "bypass-result set to $c fails the lint (it carries real refusals, so it stays monitor)" "bypass-result must be monitor" --table "$T/named-up.json" --only named
+done
+mut "$T/named-sender.json" "[r.update({'sender':'scripts/handover/chief-kit/chief-wait.sh'}) for r in t['kinds'] if r['kind']=='version-approval']"
+lint_dirty "version-approval with another sender fails the lint" "version-approval: sender must be" --table "$T/named-sender.json" --only named
+mut "$T/key-nopin.json" "[r.pop('pin') for r in t['kinds'] if r['kind']=='cadence:graph-key-*']"
+lint_dirty "a table copy with the graph-key pin removed fails the lint" "cadence:graph-key-*: row has no pin" --table "$T/key-nopin.json" --only named
+for k in version-approval claude-only-clear; do
+  mut "$T/pin-drop.json" "[r.pop('pin') for r in t['kinds'] if r['kind']=='$k']"
+  lint_dirty "a table copy with the $k pin removed fails the lint" "$k: row has no pin" --table "$T/pin-drop.json" --only named
+done
+mkdir -p "$T/ov4/scripts/handover/chief-kit" "$T/ov5/scripts/cr"
+sed 's/"\$text" version-approval/"$text"/' "$REPO/scripts/handover/chief-kit/version-approval-alert.sh" > "$T/ov4/scripts/handover/chief-kit/version-approval-alert.sh"
+lint_dirty "a version-approval-alert copy that stops passing the kind fails the lint" "version-approval: pin" --table "$TABLE" --only named --overlay "$T/ov4"
+sed 's/ claude-only-clear ||/ ||/' "$REPO/scripts/cr/clear-review-marker.sh" > "$T/ov5/scripts/cr/clear-review-marker.sh"
+lint_dirty "a clear-review-marker copy that stops passing the kind fails the lint" "claude-only-clear: pin" --table "$TABLE" --only named --overlay "$T/ov5"
+mkdir -p "$T/ov3/scripts/graphify"
+sed 's/fail "graph-key-/fail "graph-renamed-/' "$REPO/scripts/graphify/semantic-update.sh" > "$T/ov3/scripts/graphify/semantic-update.sh"
+lint_dirty "a sender copy with the graph-key call renamed fails the lint" "cadence:graph-key-*: pin" --table "$TABLE" --only named --overlay "$T/ov3"
 
 lint_clean "no cadence row is silent" --table "$TABLE" --only cadence-silent
 mut "$T/vault-silent.json" '[r.update({"class":"silent"}) for r in t["kinds"] if r["kind"]=="cadence:vault-stall"]'
@@ -286,6 +516,32 @@ lint_dirty "a rule with no row fails the lint" "Watcher down" --table "$T/no-wat
 mut "$T/no-nodata.json" 't["kinds"]=[r for r in t["kinds"] if r["kind"]!="cadence:grafana-DatasourceNoData"]'
 lint_dirty "cadence:grafana-DatasourceNoData without a row fails the lint" "DatasourceNoData" --table "$T/no-nodata.json" --only grafana
 
+lint_clean "K1: every escalate row names a group and no monitor or silent row does" --table "$TABLE" --only groups
+mut "$T/grp-none.json" '[r.pop("group", None) for r in t["kinds"] if r["kind"]=="token-in-output"]'
+lint_dirty "K1: a table copy with the token-in-output group removed fails the lint" "token-in-output has no group" --table "$T/grp-none.json" --only groups
+mut "$T/grp-mon.json" '[r.update({"group":"alerts"}) for r in t["kinds"] if r["kind"]=="cadence:rollup"]'
+lint_dirty "K1: a monitor row given a group fails the lint" "cadence:rollup is monitor and must carry no group" --table "$T/grp-mon.json" --only groups
+mut "$T/grp-bad.json" '[r.update({"group":"alerts"}) for r in t["kinds"] if r["kind"]=="merge-blocked"]'
+lint_dirty "K1: a group outside the six fails the lint" "merge-blocked has no group" --table "$T/grp-bad.json" --only groups
+mut "$T/copy-on.json" '[r.pop("copy", None) for r in t["kinds"] if r["kind"]=="bypass-ask"]'
+lint_dirty "K1: a code-carrying row without copy false fails the lint" "bypass-ask: its sample carries an approval code" --table "$T/copy-on.json" --only groups
+mut "$T/copy-true.json" '[r.update({"copy":True}) for r in t["kinds"] if r["kind"]=="bypass-ask"]'
+lint_dirty "K1: copy true fails the lint" "bypass-ask: copy is either absent or false" --table "$T/copy-true.json" --only groups
+
+lint_clean "K2: every kind a code file sends has a row" --table "$TABLE" --only kinds
+mut "$T/no-spec-cc.json" 't["kinds"]=[r for r in t["kinds"] if r["kind"]!="spec-cc"]'
+lint_dirty "K2: a table copy without spec-cc fails the lint naming the kind and file" "spec-cc in scripts/handover/chief-kit/spec-cc.sh has no row" --table "$T/no-spec-cc.json" --only kinds
+mkdir -p "$T/ovk1/scripts/x" "$T/ovk2/scripts/x" "$T/ovk3/scripts/x"
+printf '#!/usr/bin/env bash\n_mba_send "$chat" "$msg" "$kind" || exit 1\n' > "$T/ovk1/scripts/x/new-sender.sh"
+lint_dirty "K2: a non-literal kind at a route call outside the named list fails the lint" "scripts/x/new-sender.sh: non-literal kind" --table "$TABLE" --only kinds --overlay "$T/ovk1"
+printf '#!/usr/bin/env bash\nbash "$OWE_SH" add --kind step\n' > "$T/ovk2/scripts/x/owes.sh"
+lint_clean "K2: a --kind of another command is ignored" --table "$TABLE" --only kinds --overlay "$T/ovk2"
+printf 'import { kindChat } from "../telegram/chief-route";\nkindChat("no-such-kind", 1, "x", d);\n' > "$T/ovk3/scripts/x/sender.ts"
+lint_dirty "K2: a TypeScript kindChat call with an unknown kind fails the lint" "no-such-kind in scripts/x/sender.ts has no row" --table "$TABLE" --only kinds --overlay "$T/ovk3"
+mkdir -p "$T/not-a-repo"
+lint_dirty "K2: a file listing git cannot give fails the kinds scan" "LINT kinds: git ls-files listed no file" --table "$TABLE" --only kinds --repo "$T/not-a-repo"
+lint_dirty "a file listing git cannot give fails the cadence-worker scan" "LINT workers1: git ls-files listed no file" --table "$TABLE" --only workers1 --repo "$T/not-a-repo"
+
 missing=""
 for f in $CONTROL_SENDERS; do [ -f "$REPO/$f" ] || missing="$missing $f"; done
 if [ -z "$missing" ]; then pass "every control kind's sender file exists"; else fail "every control kind's sender file exists" "$missing"; fi
@@ -299,6 +555,16 @@ grep -v '^| `merge-blocked` ' "$DOC" > "$T/doc-no-row.md"
 lint_dirty "a doc copy with a kind's row removed fails the lint naming the kind" "merge-blocked has no table row" --table "$TABLE" --only docs --doc "$T/doc-no-row.md"
 sed 's/^| `token-in-output` | escalate |/| `token-in-output` | monitor |/' "$DOC" > "$T/doc-wrong-class.md"
 lint_dirty "a doc row with the wrong class fails the lint" "token-in-output has no table row with class escalate" --table "$TABLE" --only docs --doc "$T/doc-wrong-class.md"
+
+lint_clean "W1: every monitor row carries one valid on-alert" --table "$TABLE" --only on-alert
+mut "$T/oa-none.json" '[r.pop("on-alert", None) for r in t["kinds"] if r["kind"]=="cadence:rollup"]'
+lint_dirty "W1: a monitor row with no on-alert fails the lint" "cadence:rollup has no on-alert" --table "$T/oa-none.json" --only on-alert
+mut "$T/oa-noreason.json" '[r.update({"on-alert":{"do":"escalate","to":"chief","reason":""}}) for r in t["kinds"] if r["kind"]=="cadence:ledger-drift"]'
+lint_dirty "W1: an escalate with an empty reason fails the lint" "cadence:ledger-drift: escalate needs a non-empty reason" --table "$T/oa-noreason.json" --only on-alert
+mut "$T/oa-verb.json" '[r.update({"on-alert":{"do":"repair","verb":"rerun:pipeline"}}) for r in t["kinds"] if r["kind"]=="cadence:rollup"]'
+lint_dirty "W1: a repair verb outside the allow-list fails the lint" "cadence:rollup: verb rerun:pipeline is not in the allow-list" --table "$T/oa-verb.json" --only on-alert
+mut "$T/oa-nofallback.json" '[r.update({"on-alert":[{"match":"^C1-guardrail$","do":"repair","verb":"doctor-fix"}]}) for r in t["kinds"] if r["kind"]=="cadence:himmel-doctor"]'
+lint_dirty "W1: a list with no fallback fails the lint" "cadence:himmel-doctor: the list has no fallback" --table "$T/oa-nofallback.json" --only on-alert
 
 lint_clean "the whole lint passes on the real table" --table "$TABLE" --emitters-file "$T/emitters" --doc "$DOC"
 

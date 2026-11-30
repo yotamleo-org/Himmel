@@ -70,7 +70,7 @@ template_version: 1
 > Sonnet), `tier-return` (a Sonnet worker returned the question as above its
 > tier), or `operator-ruling` (a standing operator ruling on model choice,
 > e.g. `operator-ruling: Opus default for judges`).
-> `headed-arm-worker.sh:239-282` refuses the launch without this exact line —
+> The tier gate in `headed-arm-worker.sh` refuses the launch without this exact line —
 > `<category>: <free text>` must sit on this ONE physical line (the gate
 > reads one matched line, so wrapping the reason across a second markdown
 > line truncates it silently), the category tag is exact-lowercase, and the
@@ -79,7 +79,7 @@ template_version: 1
 > A native `--judge` defaults to `CLAUDE_CODE_EFFORT_LEVEL=high`. To dispatch a judge at a non-high effort, set
 > `HIMMEL_CONSOLE_JUDGE_EFFORT=<level>` in the LAUNCHING shell before calling
 > `headed-arm-worker.sh --judge` — the channel meant for a chief's deliberate
-> override (`headed-arm-worker.sh:461-466`; a caller-preset
+> override (`HIMMEL_CONSOLE_JUDGE_EFFORT` in `headed-arm-worker.sh`; a caller-preset
 > `HEADED_ARM_LAUNCHER_ENV` token is a separate, deliberate-only channel that
 > still wins downstream — see the comment there).
 
@@ -103,6 +103,8 @@ template_version: 1
 > `none`, an empty line or this placeholder is refused at arming by
 > `brief-lint.sh`.>
 
+> **Searching:** Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun.
+
 ## Evidence
 
 <Every file, diff, prior finding, ticket and doc the judge needs to rule —
@@ -121,7 +123,7 @@ gathering, per the rule below.>
 > write a completion condition that only admits one answer.>
 
 > **Checkpoint to disk as you go.** A judge session launches at the standard
-> `--autocompact 200000` ceiling (`headed-arm-worker.sh:222-226`) — the same
+> `--autocompact 200000` ceiling (the `console-judge` profile's context) — the same
 > pin a design-grade question can outgrow. Do not hold your reasoning only in
 > context: write partial findings into your own Results bullets as you
 > gather them, so a compaction loses nothing that was not already on disk.
@@ -132,7 +134,10 @@ gathering, per the rule below.>
 > handover root commonly lives inside an Obsidian vault, which indexes
 > every file regardless of `.gitignore` (843k scratch files
 > froze the vault). Not `/tmp` either — it can be tmpfs, so a full tree sits in RAM.
-> Only your verdict file belongs under `verdicts/<qid>/`.
+> The one exception is your evidence file: write it inside the
+> `/tmp/claude-<uid>/j<PR>` dir that `bash <primary checkout>/scripts/judge-dir.sh <PR>`
+> makes, because `write-verdict.sh` accepts only an evidence path under
+> `/tmp/claude-<uid>/`. Only your verdict file belongs under `verdicts/<qid>/`.
 
 > **A PR-keyed `/tmp` dir (`j<PR>`) is made by the helper, never by `mkdir`.** If you judge a PR and need a short-lived tree under
 > `/tmp/claude-<uid>/j<PR>`, create it with
@@ -322,15 +327,19 @@ gathering, per the rule below.>
 > **Critical/Important disposition (PR-review judges).** A CR finding of
 > severity Critical or Important deferred on the PR's branch blocks the GO until
 > it has a disposition at this head. Rule one per finding: (a) **fix-here** — the
-> diff fixes it and its ledger verdict reads fixed or disproved; or (b)
-> **follow-up:<KEY>** — merge now with the follow-up ticket already filed, and
-> only if all three hold, each with evidence: CI green at this head, no data
-> loss, no weakened guard. If any of the three fails, the answer is (a). Name
-> each finding on a line of its own in your GO verdict, exactly
-> `<finding id>@<finding head> fix-here|follow-up:<KEY>` (a leading `- ` is
-> allowed): the GO gate accepts the disposition only when the judge's GO for
-> that head carries that line. The chief (never the worker) records it with `cr-disposition.sh record … --source
-> judge:<qid>`. A Critical always needs this judge ruling; so does an Important
+> diff fixes it and its ledger verdict reads fixed or disproved; until it does,
+> the finding stays open; or (b) **follow-up:<KEY>** — merge now with the
+> follow-up ticket already filed, and only if all three hold, each with
+> evidence: CI green at this head, no data loss, no weakened guard. If any of
+> the three fails, the answer is (a). For each follow-up you rule, say in your
+> evidence why each of the three holds, then put this line, alone on its line,
+> among the first lines of your evidence file, above any line that starts with `## `:
+> `<fid>@<fhead> follow-up:<KEY> attest:ci-green,no-data-loss,no-weakened-guard`
+> with `<fid>@<fhead>` copied from the finding's `[OPEN]` line of
+> `cr-disposition.sh check` and `<KEY>` its deferred ticket. go.sh reads that
+> line from your signed GO; the chief writes no row for your ruling. If a
+> deferral is not safe, rule NO-GO: leaving its line out only withholds your
+> own ruling. A Critical always needs this judge ruling; so does an Important
 > on a trust-path PR.
 
 > **First step: recorded ceilings (any question about a PR or a head).** Before
@@ -400,9 +409,9 @@ gathering, per the rule below.>
 
 > **Lifecycle — the one rule.** Write your verdict file per
 > `docs/handover/verdict-template.md` — for a merge question, through
-> `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh <qid> <GO|NO-GO> <head> --pr <the PR number> --evidence-file <scratch file> --judge <your session name> --model <your model id> --effort <your effort level>`
+> `bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh <qid> <GO|NO-GO> <head> --pr <the PR number> --evidence-file <your evidence file> --judge <your session name> --model <your model id> --effort <your effort level>`
 > (`--pr` is required), which emits the exact line `go.sh --trust-reviewed` parses
-> and refuses a path outside `verdicts/<qid>/` — release your own-doc lock, append a
+> and refuses an evidence file outside `/tmp/claude-<uid>/` — release your own-doc lock, append a
 > closing bullet to your own doc with
 > `bash <primary checkout>/scripts/handover/chief-kit/append-results.sh <your doc> "WRAPPED verdict written, lock released"`
 > (the chief's sweep closes only a window whose doc tail says `WRAPPED`), and **end
@@ -430,7 +439,7 @@ gathering, per the rule below.>
 | `description:` line (required) | A judge is named by its label and question id, which says nothing a reader of the board or tick can act on. The front-matter line is the plain-language description a surface shows next to the label; `worker_description` in `scripts/lib/worker-identity.sh` is its only reader. `brief-lint.sh` fails a fresh brief with no line or the `<placeholder>`, and `headed-arm-worker.sh --judge` refuses the launch (no flag skips it). Keep the `description:` line double-quoted, on one line: an unquoted colon or quote breaks the YAML, and the lint refuses it. |
 | Prior art line (required) | Chief, judge and consult sessions made 0 qmd calls in the 7 days to 2026-10-06, so a judge ruled on a question whose related tickets and prior fixes nobody had looked up. The chief retrieves once at dispatch; as pointers only, so blindness is kept. `brief-lint.sh` fails a missing, empty, placeholder or bare `none` line (`none found (<query>)` passes) and `headed-arm-worker.sh --judge` refuses the launch unless `--no-prior-art-check` is passed. |
 | `## Evidence` as a real, numbered section | A judge whose evidence is scattered through prose cannot cite it by number in its verdict's `## Evidence checked`, breaking the verdict template's contract. |
-| Tier line | `headed-arm-worker.sh:239-282` refuses to launch an Opus or Fable session without an exact-lowercase category tag and non-blank free text after it — every judge dispatch launches at one tier or the other (Opus by default), so this line is never optional. |
+| Tier line | The tier gate in `headed-arm-worker.sh` refuses to launch an Opus or Fable session without an exact-lowercase category tag and non-blank free text after it — every judge dispatch launches at one tier or the other (Opus by default), so this line is never optional. |
 | Completion condition | Without a stated shape for "done", a judge can return a verdict too vague to act on, or keep gathering evidence past the point the question needed — and a condition that only admits one answer produces a judge that cannot say no. |
 | RETASK block | The same asymmetry as a worker's: a narrowing needs no token, an EXPANSION does, and no revision from anyone widens what the judge may act with — which for a judge is nothing to begin with. |
 | Lifecycle rule | A judge that does not end its turn after writing its verdict holds a fleet slot the chief cannot reclaim without killing the window itself. |

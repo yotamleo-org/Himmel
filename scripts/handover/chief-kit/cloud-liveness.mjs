@@ -21,10 +21,6 @@
 // existing gql budget) plus one `git ls-remote --heads`, and none at all when no
 // session is inside the window. Both are bounded by a timeout; a failure reads `skip`,
 // never a failed tick.
-// ponytail: a branch is attributed to a ticket by name (himmel-<n>), so a cloud branch
-// named for neither the ticket nor a PR citing it reads no-branch; a session whose
-// branch exists but never opened a PR reads `branch`, not a stall. Tighten with the
-// session id once cloud branches carry it.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -65,7 +61,7 @@ function attributed(pr, s) {
   const made = Date.parse(pr.createdAt ?? '');
   if (!Number.isNaN(made) && made < s.launched) return false;
   const body = pr.body ?? '';
-  if (new RegExp(`cloud-pilot:\\s*${literal(s.ticket)}(?!\\d)`).test(body)) return true;
+  if (new RegExp(`^\\s*cloud-pilot:\\s*${literal(s.ticket)}(?!\\d)`, 'm').test(body)) return true;
   if ((pr.comments ?? []).some((c) => DONE.test(c.body ?? '') && s.session && (c.body ?? '').includes(s.session))) return true;
   return /^claude\//.test(pr.headRefName ?? '') && new RegExp(`${literal(slugOf(s.ticket))}(?!\\d)`, 'i').test(pr.headRefName);
 }

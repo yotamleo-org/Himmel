@@ -2,7 +2,7 @@
 # scripts/cr/failure-classify.sh — single-source CR critic failure classifier
 # Exposes classify_failure <rc> [out_file] [err_file], which
 # echoes exactly ONE reason class to stdout: timeout, quota-5h, quota-long,
-# rate-limit, auth, http-4xx, http-5xx, upstream-error, malformed-output, empty-response, or
+# rate-limit, auth, http-4xx, http-5xx, upstream-error, malformed-output, empty-response, hermes-gateway-down, or
 # generic-rc-N (N = the literal rc). Also owns is_quota_exhaustion — moved
 # here from critic-panel.sh's former _is_quota_exhaustion so the
 # quota-exhaustion signature table lives in exactly ONE place; critic-panel.sh
@@ -45,7 +45,7 @@ is_quota_exhaustion() {
 # classify_failure <rc> [out_file] [err_file]
 #
 # Precedence (first match wins):
-#   timeout > usage-error > quota-5h > quota-long > rate-limit > auth >
+#   timeout > usage-error > hermes-gateway-down > quota-5h > quota-long > rate-limit > auth >
 #   http-4xx > http-5xx > upstream-error > malformed-output > empty-response > generic-rc-N
 #
 # Pairing rule: both quota buckets are checked BEFORE
@@ -92,6 +92,8 @@ $(cat "$_cf_err" 2>/dev/null)"
     # is critic-broke, never critic-skipped (a decision) or generic-rc-1.
     _cf_broke="$(printf '%s' "$_cf_blob" | grep '^critic-first-pass.sh: claude critic BROKE (')"
     if [ -n "$_cf_broke" ]; then echo critic-broke; return 0; fi
+
+    if _cf_has '(^|^critic-first-pass\.sh: raw tail: )Error: Gateway inaccessible: [^ ]'; then echo hermes-gateway-down; return 0; fi
 
     # quota-5h: the existing exhaustion table, the 5-hour sentinel
     # ("Usage limit reached for the past 5 hours"), or a bare 429 paired with
@@ -180,14 +182,14 @@ $(cat "$_cf_err" 2>/dev/null)"
 # "Raw output: <mktemp path>" line is skipped: the random suffix can spell a
 # status code ("cfp-raw.a429bc").
 #
-# ponytail: a line-level match. A body whose only signal spans a line break, or
-# a model reply that merely QUOTES a status code, is not told apart from a real
-# provider error here — the same limit classify_failure already has on a blob.
-# ---------------------------------------------------------------------------
 _FC_SIGNAL_SIG="$_FC_QUOTA_SIG|past 5 hours|hit your usage limit|purchase more credits|weekly|per[- ]week|7[- ]day|plan (has )?expired|subscription (has )?expired|insufficient balance|balance depleted|rate[ -]?limit|(^|[^0-9-])[45][0-9][0-9]([^0-9]|\$)|invalid api key|unauthorized|access[ -]?denied|authentication failed"
 
 first_signal_line() {
     [ -n "${1:-}" ] && [ -f "$1" ] || return 0
+    if grep -q '^critic-first-pass.sh: claude critic BROKE (' "$1" 2>/dev/null; then
+        grep '^critic-first-pass.sh: claude critic BROKE (' "$1" | sed -n 1p | cut -c1-300
+        return 0
+    fi
     grep -iE "$_FC_SIGNAL_SIG" "$1" 2>/dev/null | grep -vF 'Raw output:' | sed -n 1p | cut -c1-300
     return 0
 }

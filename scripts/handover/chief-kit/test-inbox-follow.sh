@@ -226,6 +226,21 @@ kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
 check "(n) backlog then live frame each emit one wake without ruling text" "$(printf '%s\n%s' '{"event":"inbox-wake"}' '{"event":"inbox-wake"}')" "$(cat "$OUT")"
 check "(n) live wake restart replays nothing" "" "$(bash "$FOLLOW" --wake --once "$I")"
 
+I="$WORK/r/inbox/c.md"
+mkdir -p "$WORK/r/inbox"; : > "$I"
+mixed='- 19:21Z [telegram from=1 chat=2 answers=4] Yes we should verify as part of completion of the work'
+printf -- '%s\n- 19:22Z [telegram from=1 chat=2] yes merge it\n' "$mixed" >> "$I"
+out="$(arm "$I")"
+check "(r) the mixed reply is delivered, then marked READ-BACK-OWED for ask 4, the plain one is not" \
+    "$(printf '%s\nREAD-BACK-OWED rb=1 ask=4 reply="Yes we should verify as part of completion of the work"\n- 19:22Z [telegram from=1 chat=2] yes merge it' "$mixed")" \
+    "$(printf '%s' "$out" | sed 's/ — send the operator.*//')"
+check "(r) the mark is recorded beside the inbox" 1 "$(grep -c '^mark	1	0	4	' "$I.readback")"
+check "(r) a re-arm replays neither the line nor the mark" "" "$(arm "$I")"
+printf -- '%s\n' "$mixed" >> "$I"
+out="$(bash "$FOLLOW" --wake --once "$I")"; rc=$?
+check "(r) --wake emits only its envelope and records no mark" \
+    '0|{"event":"inbox-wake"}|1' "$rc|$out|$(grep -c '^mark	' "$I.readback")"
+
 # --- (g) usage ---------------------------------------------------------------
 bash "$FOLLOW" >/dev/null 2>&1; rc=$?
 check "(g) no argument is a usage error (rc 2)" "2" "$rc"

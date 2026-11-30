@@ -29,9 +29,6 @@
 # rename batch that changes a parser edits its row here in the same PR
 # (docs/internals/rename-procedure.md).
 #
-# ponytail: a declared list drifts from the parser when the test is skipped or
-# a parser style the test cannot read is added, upgrade path: generate the
-# list from the parser's option table.
 #
 # Exit: 0 clean (or --warn); 1 a doc literal the CLI refuses; 2 usage or git
 # failure.
@@ -45,9 +42,9 @@ accept_table() {
     # name | source | command ERE | accepted flags | accepted roles | refused flags
     printf '%s\n' "bus${t}marketplace/plugins/himmel-bus/bin/bus${t}${cmd_bus}${t}--role --chief --console --pair --predecessor --re --summary --doc --for --timeout --unacked${t}worker chief judge consult${t}-" # old-term-ok: --console is the parser's read alias under HIMMEL_LEGACY_NAMES
     printf '%s\n' "tick.sh${t}scripts/handover/chief-kit/tick.sh${t}(^|[^A-Za-z0-9_-])tick\\.sh([^A-Za-z0-9_-]|\$)${t}--burn --doc --emit-fp --handover-dir --help --mirror --open-prs --pool-dispositions --pool-holds --pool-stale --prior --ready-dir --ready-mismatch --repo --seed-age --state-file --token --verbose --workers --workers-from${t}-${t}-"
-    printf '%s\n' "board.mjs${t}scripts/handover/chief-kit/board.mjs${t}(^|[^A-Za-z0-9_-])board\\.mjs([^A-Za-z0-9_-]|\$)${t}--changed --doc --json --out --repo --view --workers${t}-${t}-"
-    printf '%s\n' "chief.sh${t}scripts/handover/chief/chief.sh${t}(^|[^A-Za-z0-9_-])chief\\.sh([^A-Za-z0-9_-]|\$)${t}--arm --bucket --context --date --deadline-min --doc --dry-run --help --model --name --no-relay-on-live --prefix --project --relay-on-live${t}-${t}-"
-    printf '%s\n' "headed-arm-worker.sh${t}scripts/handover/chief-kit/headed-arm-worker.sh${t}(^|[^A-Za-z0-9_-])headed-arm-worker\\.sh([^A-Za-z0-9_-]|\$)${t}--chief --consult --context-guard --dry-run --fleet --headless --ignore-denials --judge --lane --no-prior-art-check --no-profile --profile --relay --rm-release${t}-${t}--console" # old-term-ok: the launcher refuses this retired flag
+    printf '%s\n' "board.mjs${t}scripts/handover/chief-kit/board.mjs${t}(^|[^A-Za-z0-9_-])board\\.mjs([^A-Za-z0-9_-]|\$)${t}--changed --doc --json --repo --workers${t}-${t}-"
+    printf '%s\n' "chief.sh${t}scripts/handover/chief/chief.sh${t}(^|[^A-Za-z0-9_-])chief\\.sh([^A-Za-z0-9_-]|\$)${t}--arm --bucket --context --date --deadline-min --doc --dry-run --help --model --name --no-relay-on-live --prefix --project --reason --relay-on-live${t}-${t}-"
+    printf '%s\n' "headed-arm-worker.sh${t}scripts/handover/chief-kit/headed-arm-worker.sh${t}(^|[^A-Za-z0-9_-])headed-arm-worker\\.sh([^A-Za-z0-9_-]|\$)${t}--chief --code-mode --consult --context-guard --dry-run --fleet --headless --ignore-denials --judge --lane --no-prior-art-check --no-profile --profile --relay --rewrite-chief --rm-release${t}-${t}--console" # old-term-ok: the launcher refuses this retired flag
     printf '%s\n' "gen-briefs${t}scripts/handover/chief-kit/gen-briefs.py${t}(^|[^A-Za-z0-9_-])gen-briefs(\\.py)?([^A-Za-z0-9_-]|\$)${t}--also-live --base --bucket --chief --date --deadline --handover-root --help --letter --manifest --no-worktree --repo --work-dir${t}-${t}-"
     printf '%s\n' "append-results.sh${t}scripts/handover/chief-kit/append-results.sh${t}(^|[^A-Za-z0-9_-])append-results\\.sh([^A-Za-z0-9_-]|\$)${t}-${t}-${t}-"
 }
@@ -74,7 +71,7 @@ table="$(accept_table)"
 # shellcheck disable=SC2016  # the awk program is single-quoted on purpose
 out=$(git -C "$root" -c core.quotePath=false ls-files -z -- 'docs/*.md' ':(glob)marketplace/**/SKILL.md' '.claude/commands/*.md' \
     | { while IFS= read -r -d '' f; do
-            case "$f" in docs/migration/*|docs/release/*) continue ;; esac
+            case "$f" in (docs/migration/*|docs/release/*) continue ;; esac
             if [ -f "$root/$f" ]; then printf '%s\0' "$f"; fi
         done; } \
     | (cd "$root" && ACCEPT_TABLE="$table" xargs -0 awk '

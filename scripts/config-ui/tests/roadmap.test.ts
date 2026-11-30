@@ -3,7 +3,7 @@
 // worker -> Jira sync plan the chief kit writes, and the librarian's ready-to-approve lists. Read-only throughout.
 import { test, expect, afterEach } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { legSync, readRoadmap, SYNC_LABEL } from "../roadmap";
@@ -222,7 +222,7 @@ test("the page renders every section and escapes ticket text", () => {
 // landings resolve to it (a deliberate change of the pinned assertion, named in the PR body).
 test("the rail lists one Board entry after Configure, and Board is a console route; the old landings resolve to it", () => {
   const labels = navLinks({ here: "console", token: TOKEN, current: "board" }).map((l) => l.label);
-  expect(labels.slice(labels.indexOf("Fleet"))).toEqual(["Fleet", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Docs"]);
+  expect(labels.slice(labels.indexOf("Chief board"))).toEqual(["Chief board", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Docs"]);
   expect(parseLanding(`#t=${TOKEN}&page=board`)).toEqual({ token: TOKEN, page: "board" });
   expect(parseLanding(`#t=${TOKEN}&page=roadmap`)).toEqual({ token: TOKEN, page: "board" });
   expect(parseLanding(`#t=${TOKEN}&page=kanban`)).toEqual({ token: TOKEN, page: "board", q: "v=all" });
@@ -1607,10 +1607,140 @@ const owedUi = { version: null, theme: null };
 const waitingSec = (html: string) => html.match(/<section id="rm-waiting"[\s\S]*?<\/section>/)?.[0] ?? "";
 const noChains = { state: "absent", reason: "no chain registry" };
 
-test("Board: an unsigned spec is a Waiting on you row with the ticket's title, a context line and the action, and leaves once its record lands", () => {
+test("view parity: operator-labelled roadmap rows follow shared terminal buckets and preserve non-shipping resolutions", () => {
+  const s = station();
+  const rows = JSON.parse(readFileSync(resolve(import.meta.dir, "../../handover/chief-kit/fixtures/t1-views.json"), "utf8")).statuses;
+  for (const [i, row] of rows.entries()) writeFileSync(join(s.mirror, `HIMMEL-${101 + i}.md`), issue(101 + i, row.status, row.category, ["v1.1.2"], `status-${101 + i}`, ["operator-decision"]));
+  writeFileSync(join(s.mirror, "HIMMEL-121.md"), issue(121, "Done", "Done", ["v1.1.2"], "duplicate done", ["operator"], "", "Duplicate"));
+  writeFileSync(join(s.mirror, "HIMMEL-122.md"), issue(122, "Resolved", "To Do", ["v1.1.2"], "duplicate resolved", ["operator"], "", "Duplicate"));
+  writeFileSync(join(s.mirror, "HIMMEL-123.md"), issue(123, "Closed", "Done", ["v1.1.2"], "closed fixed", ["operator"], "", "Fixed"));
+  writeFileSync(join(s.mirror, "HIMMEL-124.md"), issue(124, "To Do", "To Do", ["v1.1.2"], "corrupt-cat", ["operator"]).replace('statusCategory: "To Do"', 'statusCategory: "Done'));
+  const r = read(s), tickets = byKey(r);
+  expect(rows.map((_: unknown, i: number) => tickets[101 + i].b)).toEqual(rows.map((row: any) => row.bucket));
+  expect([tickets[121].b, tickets[122].b, tickets[123].b]).toEqual(["wont", "wont", "wont"]);
+  expect(tickets[124].b).toBe("todo");
+  const waiting = waitingSec(renderBoard(r, owedUi, { chains: noChains }));
+  expect([...waiting.matchAll(/status-(\d+)/g)].map((m) => Number(m[1]))).toEqual([101, 115, 116, 117]);
+  expect(waiting).toContain("corrupt-cat");
+});
+
+test("T1 responsibility: board and tracker fixtures keep chief work out of the operator count", async () => {
+  const { readOwed } = await import("../board");
+  const fixture = JSON.parse(readFileSync(resolve(import.meta.dir, "../../handover/chief-kit/fixtures/t1-views.json"), "utf8"));
+  const s = station(), bucket = join(s.d, "bucket"), designs = join(bucket, "specs", "designs"), state = join(s.d, "tick");
+  mkdirSync(designs, { recursive: true }); mkdirSync(state);
+  const doc = join(bucket, "chief.md"), handoff = join(bucket, "chief-HANDOFF.md");
+  for (const row of fixture.specs) {
+    writeFileSync(join(designs, `${row.key}-fixture.md`), `# spec\n${row.marker}\n`);
+    writeFileSync(join(designs, `${row.key}-fixture.md.critic-spec-r1.md`), "SPEC CLEAN\n");
+  }
+  seedSpecs(join(bucket, "specs"));
+  writeFileSync(handoff, "## Open operator items\n- <placeholder>\n");
+  const lines = fixture.holds.map((r: any) => `${r.key} hold fixture`);
+  writeFileSync(doc, `## Live state\nqueue: ${fixture.queue.map((r: any) => `${r.key} ${r.text}`).join(" | ")}\n${lines.map((l: string) => `pool-disposition: ${l}`).join("\n")}\n`);
+  const { createHash } = await import("node:crypto");
+  writeFileSync(join(state, "pool-holds-chief.json"), JSON.stringify({ rows: fixture.holds.map((r: any, i: number) => ({ ...r, verb: "hold", line: createHash("sha256").update(lines[i]).digest("hex").slice(0, 12) })) }));
+  const env = { PATH: process.env.PATH, HOME: s.d, HIMMEL_JIRA_MIRROR: s.mirror, HIMMEL_BUCKET_DIR: bucket, HIMMEL_CHIEF_DOC: doc, TICK_STATE_DIR: state };
+  const o = readOwed(env);
+  if (o.state !== "ok") throw new Error(o.reason);
+  for (const [source, rows] of [["unsigned spec", fixture.specs], ["chief doc", fixture.queue], ["pool hold", fixture.holds]] as const) {
+    expect(o.items.filter((i) => i.source === source).map((i) => [i.key, i.actor])).toEqual(rows.map((r: any) => [r.key, r.actor]));
+  }
+  expect(o.items.filter((i) => i.source === "handoff")).toEqual([]);
+  const html = renderBoard(read(s), owedUi, { chains: noChains, owed: o });
+  expect(waitingSec(html)).not.toContain("ordinary spec hygiene");
+  expect(waitingSec(html)).toContain("paid spend grant");
+  expect(html).toContain('id="rm-chief-wait"');
+  expect(html).toContain("Reconciliation");
+  expect(html).toContain("source unread");
+  writeFileSync(join(designs, "HIMMEL-7-fixture.md"), Buffer.from([0xff]));
+  const unread = readOwed(env);
+  expect(unread.state === "ok" && unread.items.find((i) => i.source === "unsigned spec" && i.key === "HIMMEL-7")?.actor).toBe("unknown");
+  expect(unread.state === "ok" && unread.skipped).toContain("HIMMEL-7-fixture.md");
+  writeFileSync(handoff, '## Open operator items\n- HIMMEL-2 "approve the held spend"\n');
+  const decisions = join(bucket, "specs", "decisions"); mkdirSync(decisions, { recursive: true });
+  writeFileSync(join(decisions, "verbatim-decision-1.txt"), `${K(2)}: "approve the held spend"\n`);
+  utimesSync(handoff, 1000, 1000);
+  const answered = readOwed(env);
+  expect(answered.state === "ok" && answered.items.find((i) => i.source === "handoff")?.actor).toBe("chief");
+});
+
+function owedBucket() {
+  const s = station();
+  const bucket = join(s.d, "ho", "u", "himmel"), specs = join(bucket, "specs"), designs = join(specs, "designs");
+  mkdirSync(designs, { recursive: true }); mkdirSync(join(specs, "decisions")); mkdirSync(join(bucket, "release", "v1.1.2"), { recursive: true });
+  writeFileSync(join(designs, "HIMMEL-1-seat.md.critic-spec-r2.md"), "# round 2\n\n- **o1** (minor; operator-critical: spend-grant) the step buys a paid seat\n\nSPEC CLEAN\n");
+  seedSpecs(specs);
+  const env: Record<string, string> = { PATH: process.env.PATH!, HOME: s.d, HIMMEL_JIRA_MIRROR: s.mirror, HANDOVER_DIR: join(s.d, "ho"), HIMMEL_BUCKET_DIR: bucket, JIRA_PROJECT_KEY: "HIMMEL" };
+  return { s, bucket, specs, env };
+}
+
+test("X16-10 a decision that only names the ticket never answers a handoff item with no quoted ask; one carrying the quoted ask still does", async () => {
+  const { readOwed } = await import("../board");
+  const { bucket, specs, env } = owedBucket();
+  const handoff = join(bucket, "x-HANDOFF.md");
+  const handoffRow = () => { const o = readOwed(env); if (o.state !== "ok") throw new Error(o.reason); return o.items.filter((i) => i.source === "handoff").map((i) => [i.actor, i.act]); };
+  const decide = (name: string, text: string) => writeFileSync(join(specs, "decisions", name), text);
+  writeFileSync(handoff, "# handoff\n\n## Open operator items\n- HIMMEL-42: approve the paid grant\n");
+  const old = (Date.now() - 3600_000) / 1000; utimesSync(handoff, old, old);
+  expect(handoffRow()).toEqual([["operator", "answer the open item"]]);
+  decide("verbatim-decision-777-release.txt", "Operator: put HIMMEL-42 into v1.2.0. Nothing else about it.\n");
+  expect(handoffRow()).toEqual([["operator", "answer the open item"]]);
+  writeFileSync(handoff, '# handoff\n\n## Open operator items\n- HIMMEL-42: "approve the paid grant"\n'); utimesSync(handoff, old, old);
+  expect(handoffRow()).toEqual([["operator", "answer the open item"]]);
+  decide("verbatim-decision-778-answer.txt", "Operator on HIMMEL-42: approve the paid grant, go.\n");
+  expect(handoffRow()).toEqual([["chief", "the chief records the operator answer"]]);
+  decide("verbatim-decision-778-answer.txt", "Operator on HIMMEL-420: approve the paid grant, go.\n");
+  expect(handoffRow()).toEqual([["operator", "answer the open item"]]);
+});
+
+test("X16-11 a malformed status category reads unknown on the spec and finding rows too, as on the chief-doc row", async () => {
+  const { readOwed } = await import("../board");
+  const { s, env } = owedBucket();
+  const doc = join(s.d, "chief.md");
+  writeFileSync(doc, "## Live state\nqueue: HIMMEL-1 operator words: approve paid SEAT\n");
+  const env2 = { ...env, HIMMEL_CHIEF_DOC: doc };
+  const rowsOf = () => { const o = readOwed(env2); if (o.state !== "ok") throw new Error(o.reason); return o.items.filter((i) => i.key === "HIMMEL-1").map((i) => [i.source, i.actor]).sort(); };
+  expect(rowsOf()).toEqual([["chief doc", "operator"], ["operator-critical finding", "operator"], ["unsigned spec", "chief"]]);
+  const f = join(s.mirror, "HIMMEL-1.md");
+  writeFileSync(f, readFileSync(f, "utf8").replace('statusCategory: "In Progress"', 'statusCategory: "broken'));
+  expect(rowsOf()).toEqual([["chief doc", "unknown"], ["operator-critical finding", "unknown"], ["unsigned spec", "unknown"]]);
+});
+
+test("T1 responsibility: unknown, legacy and unread evidence stays visible without an operator count", () => {
   const r = read(station());
-  const spec = { source: "unsigned spec", key: K(2), title: "Orphaned work", ctx: "HIMMEL-2-orphans.md: latest critic round 1 reads SPEC CLEAN, no spec row in operator.jsonl", act: "sign the spec, or rule on its findings" };
-  const sec = waitingSec(renderBoard(r, owedUi, { drift: null, chains: noChains, owed: { state: "ok", items: [spec], unread: [] } }));
+  const html = renderBoard(r, owedUi, { chains: noChains, owed: { state: "ok", unread: ["round ledger"], items: [
+    { source: "chief doc", key: null, title: "ownership not established", ctx: "legacy evidence", act: "reconcile" },
+    { actor: "unknown", source: "pool hold", key: null, title: "hold source unread", ctx: "source failed", act: "reconcile" },
+    { actor: "worker", source: "chief doc", key: null, title: "worker action", ctx: "worker owns it", act: "finish" },
+    { actor: "external", source: "chief doc", key: null, title: "external event", ctx: "wait for receipt", act: "observe" },
+  ] } });
+  expect(waitingSec(html)).toBe("");
+  for (const text of ["Reconciliation", "ownership not established", "hold source unread", "round ledger not read", "worker action", "external event"]) expect(html).toContain(text);
+});
+
+test("T1 readOwed: affirmative terminal status/category suppresses obsolete spec obligations", async () => {
+  const { readOwed } = await import("../board");
+  const s = station(), bucket = join(s.d, "bucket"), designs = join(bucket, "specs", "designs");
+  mkdirSync(designs, { recursive: true });
+  const rows = JSON.parse(readFileSync(resolve(import.meta.dir, "../../handover/chief-kit/fixtures/t1-views.json"), "utf8")).statuses;
+  for (const name of readdirSync(s.mirror)) if (name.endsWith(".md")) rmSync(join(s.mirror, name));
+  for (const [i, row] of rows.entries()) {
+    writeFileSync(join(s.mirror, `HIMMEL-${i + 1}.md`), `---\nkey: "HIMMEL-${i + 1}"\nstatus: ${JSON.stringify(row.status)}\nstatusCategory: ${JSON.stringify(row.category)}\nfixVersions: ["v1.1.2"]\nlabels: []\n---\n# HIMMEL-${i + 1}: status fixture\n`);
+    writeFileSync(join(designs, `HIMMEL-${i + 1}.md.critic-spec-r1.md`), "SPEC CLEAN\n");
+  }
+  seedSpecs(join(bucket, "specs"));
+  const o = readOwed({ PATH: process.env.PATH, HOME: s.d, HIMMEL_JIRA_MIRROR: s.mirror, HIMMEL_BUCKET_DIR: bucket });
+  if (o.state !== "ok") throw new Error(o.reason);
+  expect(o.items.map((i) => i.key)).toEqual(["HIMMEL-1", "HIMMEL-15", "HIMMEL-16", "HIMMEL-17"]);
+});
+
+test("Board: an ordinary unsigned spec stays chief-visible and leaves once its record lands", () => {
+  const r = read(station());
+  const spec = { actor: "chief", source: "unsigned spec", key: K(2), title: "Orphaned work", ctx: "HIMMEL-2-orphans.md: latest critic round 1 reads SPEC CLEAN, no spec row in operator.jsonl", act: "sign the spec, or rule on its findings" };
+  const html = renderBoard(r, owedUi, { drift: null, chains: noChains, owed: { state: "ok", items: [spec], unread: [] } });
+  expect(waitingSec(html)).toBe("");
+  const sec = html.match(/<section id="rm-chief-wait"[\s\S]*?<\/section>/)?.[0] ?? "";
   expect(sec).toContain("Orphaned work"); // the title, never a bare key
   expect(sec).toContain("latest critic round 1 reads SPEC CLEAN");
   expect(sec).toContain("Action: sign the spec, or rule on its findings");
@@ -1618,7 +1748,7 @@ test("Board: an unsigned spec is a Waiting on you row with the ticket's title, a
   expect(renderBoard(r, owedUi, { drift: null, chains: noChains, owed: { state: "ok", items: [], unread: [] } })).not.toContain("rm-waiting");
   // a read that failed is said, never shown as nobody owing the operator anything
   const bad = renderBoard(r, owedUi, { drift: null, chains: noChains, owed: { state: "absent", reason: "no bucket" } });
-  expect(bad).not.toContain("rm-waiting");
+  expect(waitingSec(bad)).toBe("");
   expect(bad).toContain("the operator-owed sources not read");
   const part = renderBoard(r, owedUi, { drift: null, chains: noChains, owed: { state: "ok", items: [], unread: ["handoff items"] } });
   expect(part).toContain("handoff items not read");
@@ -1650,8 +1780,8 @@ test("Board: an operator hold on a ticket with an open PR is a Waiting on you ro
 test("Board: a chief doc line naming a ticket joins that ticket's row, and a HANDOFF item naming none is a row of its own, each with the action", () => {
   const r = read(station());
   const items = [
-    { source: "chief doc", key: K(5), title: "Resumed work", ctx: "HIMMEL-5 operator sign-off before the merge", act: "the operator acts on what the line names" },
-    { source: "handoff", key: null, title: "9271: run the apply at the station", ctx: "VE-HANDOFF.md", act: "answer the open item" },
+    { actor: "operator", source: "chief doc", key: K(5), title: "Resumed work", ctx: "HIMMEL-5 operator sign-off before the merge", act: "the operator acts on what the line names" },
+    { actor: "operator", source: "handoff", key: null, title: "9271: run the apply at the station", ctx: "VE-HANDOFF.md", act: "answer the open item" },
   ];
   const sec = waitingSec(renderBoard(r, owedUi, { drift: null, chains: noChains, owed: { state: "ok", items, unread: [] } }));
   expect(sec).toContain("Resumed work");
@@ -1672,7 +1802,7 @@ test("readOwed: reads the unsigned specs, the newest chief doc's lines naming th
   critic("HIMMEL-1-clean-unsigned.md", 1, "SPEC CLEAN");          // owed
   critic("HIMMEL-2-signed.md", 1, "SPEC CLEAN");                  // signed below
   critic("HIMMEL-5-still-in-review", 1, "SPEC FINDINGS 2");       // the critics are not done: not yet the operator's
-  critic("HIMMEL-7-capped", 3, "SPEC FINDINGS 1");                // past the round cap: owed
+  critic("HIMMEL-7-capped", 5, "SPEC FINDINGS 1");
   critic("HIMMEL-3-shipped.md", 1, "SPEC CLEAN");                 // its ticket is Done
   critic("HIMMEL-5-signed-bare", 1, "SPEC CLEAN");                // signed below by the name with no .md
   seedSpecs(join(bucket, "specs"));
@@ -1691,9 +1821,9 @@ test("readOwed: reads the unsigned specs, the newest chief doc's lines naming th
   expect(o.unread).toEqual([]);
   expect(o.items.filter((i) => i.source === "unsigned spec").map((i) => [i.key, i.title])).toEqual([[K(1), "Roadmap in the ui"], [K(7), "Ready work"]]);
   expect(o.items.find((i) => i.key === K(1))!.ctx).toContain("latest critic round 1 reads SPEC CLEAN");
-  expect(o.items.find((i) => i.key === K(7))!.ctx).toContain("latest critic round 3 reads SPEC FINDINGS 1");
+  expect(o.items.find((i) => i.key === K(7))!.ctx).toContain("latest critic round 5 reads SPEC FINDINGS 1");
   const chief = o.items.filter((i) => i.source === "chief doc");
-  expect(chief.map((i) => i.key)).toEqual([K(5), null]); // 4 is Done in v1.1.1, so its title is the line itself; what follows " || " is history, so the old wait named there is no item
+  expect(chief.map((i) => i.key)).toEqual([K(5), K(4)]); // the previous version's open ticket keeps its identity; text after " || " is history
   expect(chief[0].title).toBe("Resumed work");
   expect(o.items.filter((i) => i.source === "handoff").map((i) => i.title)).toEqual(["9271: run the apply at the station"]);
   // no HANDOFF: that source is named, the others still read
@@ -1737,16 +1867,17 @@ test("readOwed: the tick's pool-holds file adds the Blocked-on-you rows of the g
   if (o.state !== "ok") throw new Error(o.reason);
   const held = o.items.filter((i) => i.source === "pool hold");
   const of = (n: number) => held.find((i) => i.key === K(n));
-  expect(of(2)!.ctx).toBe("park since 3 chief generations, with no operator words and no wake");
-  expect(of(2)!.act).toBe("record the operator's words (O- record) or a near wake=, or dispatch it");
+  expect(of(2)!.ctx).toBe("park since 3 chief generations, with no operator words and no live holder");
+  expect(of(2)!.act).toBe("record the operator's words (O- record) or a live wake (pr:, done: with a live owner), or dispatch it");
   expect(of(1)!.ctx).toBe('question on the operator\'s words: "Approved one more round"');
   expect(of(1)!.act).toBe("none, unless the words do not say this");
   expect(of(3)!.ctx).toBe("hold on wake=pr:4999 for 7 days");
   expect(of(3)!.act).toBe("re-decide: dispatch it, or record the operator's words");
   expect(of(4)).toBeUndefined();
-  expect(of(5)).toBeUndefined();
+  expect(of(5)!.ctx).toBe("park since 1 chief generations, with no operator words and no live holder");
+  expect(of(5)!.act).toBe("record the operator's words (O- record) or a live wake (pr:, done: with a live owner), or dispatch it");
   const chief = o.items.filter((i) => i.source === "chief doc");
-  expect(chief.map((i) => i.key ?? i.title)).toEqual([`${K(6)} question operator words: still asked`]);
+  expect(chief.map((i) => i.key)).toEqual([K(6)]);
   expect(o.unread).toEqual(["handoff items"]);
   gdDoc("question one more round, reworded authority=O-v1.1.3-0001");
   const moved = readOwed(env);
@@ -1762,7 +1893,7 @@ test("readOwed: the tick's pool-holds file adds the Blocked-on-you rows of the g
   rmSync(join(state, `pool-holds-${stem}.json`));
   const gone = readOwed(env);
   expect(gone.state === "ok" && gone.unread).toEqual(["handoff items", "pool holds"]);
-  expect(gone.state === "ok" && gone.items.filter((i) => i.source === "chief doc").map((i) => i.key ?? i.title)).toEqual([K(2), `${K(6)} question operator words: still asked`]);
+  expect(gone.state === "ok" && gone.items.filter((i) => i.source === "chief doc").map((i) => i.key)).toEqual([K(2), K(6)]);
 });
 
 test("readOwed: the round, the classes and the open operator-critical findings come from the round ledger; a ledger that cannot be read skips the specs", async () => {
@@ -1774,9 +1905,9 @@ test("readOwed: the round, the classes and the open operator-critical findings c
   critic("HIMMEL-1-seat.md", 2, "- **o1** (minor; operator-critical: spend-grant) the step buys a paid seat", "SPEC FINDINGS 1");
   critic("HIMMEL-2-sec.md", 1, "- **s1** (minor; operator-critical: security) the page names a scanner", "SPEC FINDINGS 1");
   critic("HIMMEL-5-moved.md", 1, "notes", "SPEC FINDINGS 4");
-  critic("HIMMEL-5-moved.md", 3, "notes", "SPEC FINDINGS 2");
+  critic("HIMMEL-5-moved.md", 5, "notes", "SPEC FINDINGS 2");
   seedSpecs(specs);
-  rmSync(join(designs, "HIMMEL-5-moved.md.critic-spec-r3.md"));
+  rmSync(join(designs, "HIMMEL-5-moved.md.critic-spec-r5.md"));
   const env = { PATH: process.env.PATH, HOME: s.d, HIMMEL_JIRA_MIRROR: s.mirror, HANDOVER_DIR: join(s.d, "ho"), HIMMEL_BUCKET_DIR: bucket, JIRA_PROJECT_KEY: "HIMMEL" };
   const o = readOwed(env);
   if (o.state !== "ok") throw new Error(o.reason);
@@ -1784,7 +1915,7 @@ test("readOwed: the round, the classes and the open operator-critical findings c
   expect(critical.map((i) => [i.key, i.title])).toEqual([[K(1), "Roadmap in the ui"]]);
   expect(critical[0].ctx).toContain("o1 (spend-grant)");
   expect(o.items.filter((i) => i.key === K(2))).toEqual([]);
-  expect(o.items.filter((i) => i.source === "unsigned spec").map((i) => [i.key, i.ctx])).toEqual([[K(5), "HIMMEL-5-moved.md: latest critic round 3 reads SPEC FINDINGS 4, no spec row in operator.jsonl"]]);
+  expect(o.items.filter((i) => i.source === "unsigned spec").map((i) => [i.key, i.ctx])).toEqual([[K(5), "HIMMEL-5-moved.md: latest critic round 5 reads SPEC FINDINGS 4, no spec row in operator.jsonl"]]);
   writeFileSync(join(specs, "decisions", "verbatim-decision-901-seat.txt"), `Operator, on ${K(1)}: sign it as it stands, the paid seat is approved.\n`);
   route(["round-critical", K(1), "--finding", "o1", "--decision", "901", "--quote", "sign it as it stands, the paid seat is approved", "--no-round", "--specs", specs], { HIMMEL_CONSOLE: "1" });
   const ruled = readOwed(env);
@@ -1794,6 +1925,43 @@ test("readOwed: the round, the classes and the open operator-critical findings c
   expect(gone.state === "ok" && gone.unread).toContain("round ledger");
   expect(gone.state === "ok" && gone.skipped).toEqual(["HIMMEL-1-seat.md.critic-spec-r2.md", "HIMMEL-2-sec.md.critic-spec-r1.md", "HIMMEL-5-moved.md.critic-spec-r1.md"]);
   expect(gone.state === "ok" && gone.items.filter((i) => i.source === "unsigned spec" || i.source === "operator-critical finding")).toEqual([]);
+});
+
+test("readOwed: a finding whose restore check is owed puts no operator-critical row on the board; after RESTORE-BREAKS the row is back", async () => {
+  const { readOwed } = await import("../board");
+  const SEAL = resolve(import.meta.dir, "../../handover/chief-kit/critic-seal.sh");
+  const hex = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
+  const quote = "the park rm keeps its simple placement under the park root";
+  const finding = "- **r1** (major; operator-critical: reverses-ruling) the spec moves the park rm. That reverses decision 1096 rule 1.";
+  const s = station();
+  const tree = (name: string, key: string) => {
+    const bucket = join(s.d, name), specs = join(bucket, "specs"), spec = join(specs, "designs", `${key}-rev.md`);
+    mkdirSync(join(specs, "designs"), { recursive: true }); mkdirSync(join(specs, "decisions")); mkdirSync(join(bucket, "release", "v1.1.2"), { recursive: true });
+    seedSpecs(specs);
+    writeFileSync(spec, `---\ntickets: ${key}\n---\n# rev\n`);
+    writeFileSync(join(specs, "decisions", "verbatim-decision-1096-park.txt"), `Operator, on ${key}: ${quote}, rule 1.\n`);
+    const sealRound = (n: number, verdict: string, ...lines: string[]) => {
+      const sum = hex(readFileSync(spec, "utf8")); const v = `${spec}.critic-spec-r${n}.md`;
+      writeFileSync(v, `critic return r${n} read ${sum}\n${lines.map((l) => `${l}\n`).join("")}${verdict}\n`);
+      execFileSync("bash", [SEAL, v, spec, sum], { stdio: "pipe" });
+    };
+    sealRound(1, "SPEC CLEAN"); sealRound(2, "SPEC FINDINGS 1", finding);
+    const env = { PATH: process.env.PATH, HOME: s.d, HIMMEL_JIRA_MIRROR: s.mirror, HANDOVER_DIR: join(s.d, "ho"), HIMMEL_BUCKET_DIR: bucket, JIRA_PROJECT_KEY: "HIMMEL" };
+    const rows = () => { const o = readOwed(env); if (o.state !== "ok") throw new Error(o.reason); return o.items.filter((i) => i.source === "operator-critical finding").map((i) => [i.key, i.actor, i.ctx.includes("r1 (reverses-ruling)")]); };
+    return { specs, spec, sealRound, rows };
+  };
+  const control = tree("bk-control", K(2));
+  const controlLedger = join(control.specs, "ledgers", "spec-rounds", `${K(2)}.jsonl`);
+  const r2 = readFileSync(controlLedger, "utf8").trim().split("\n").map((l) => JSON.parse(l)).find((x) => x.row === "round" && x.round === 2).return_sha;
+  writeFileSync(controlLedger, `${JSON.stringify({ v: 1, ts: 1, key: K(2), row: "critical", restore: true, critic: "spec", epoch: 0, opens: 3, id: "r1", class: "reverses-ruling", decision: "1096", quote, decision_path: join(control.specs, "decisions", "verbatim-decision-1096-park.txt"), decision_sha: "0".repeat(64), return_sha: r2 })}\n`, { flag: "a" });
+  expect(control.rows()).toEqual([[K(2), "operator", true]]);
+  const t = tree("bk-restore", K(1));
+  expect(t.rows()).toEqual([[K(1), "operator", true]]);
+  route(["round-critical", K(1), "--finding", "r1", "--decision", "1096", "--quote", quote, "--restores", "--specs", t.specs], { HIMMEL_CONSOLE: "1" });
+  expect(t.rows()).toEqual([]);
+  const token = /^RESTORE-CHECK .* token ([0-9a-f]{12})$/m.exec(route(["round-status", K(1), "--specs", t.specs]))![1];
+  t.sealRound(3, "SPEC CLEAN", `RESTORE-BREAKS r1 decision 1096 ${token}`);
+  expect(t.rows()).toEqual([[K(1), "operator", true]]);
 });
 
 const sx = () => withNoVersion(station());
@@ -2126,12 +2294,12 @@ test("9559 slice 3: the interim boxed-section rule is gone and the phone keeps a
   expect(css).toMatch(/@media \(max-width:760px\)\{[^@]*\.cp \.rm-sdrift :is\(th,td\):is\(:nth-child\(3\),:nth-child\(4\),:nth-child\(5\)\)\{display:none\}/);
 });
 
-test("Board: an unclosed worker is listed apart from Waiting on you and leaves the operator count at 0, while an owed item without a receipt counts", () => {
+test("Board: unclosed workers and undelivered chief replies leave the operator count at zero", () => {
   const r = read(station());
   const ch = chainsOk();
   ch.tickets[K(5)].state = "in flight";
-  const worker = { source: "unclosed worker", key: null, label: "N5805", since: Math.floor(Date.now() / 1000) - 7200, title: "N5805 is finished and its window is still open", ctx: "held", act: "the chief closes it" };
-  const owedItem = { source: "owed undelivered", key: null, title: "sig-9608: sign the spec", ctx: "OWED sig-9608 has no DELIVERED receipt", act: "the chief sends it" };
+  const worker = { actor: "chief", source: "unclosed worker", key: null, label: "N5805", since: Math.floor(Date.now() / 1000) - 7200, title: "N5805 is finished and its window is still open", ctx: "held", act: "the chief closes it" };
+  const owedItem = { actor: "chief", source: "owed undelivered", key: null, title: "sig-9608: sign the spec", ctx: "OWED sig-9608 has no DELIVERED receipt", act: "the chief sends it" };
   const only = renderBoard(r, { version: null, theme: null }, { drift: null, chains: ch, owed: { state: "ok", items: [worker], unread: [] } });
   expect(only).not.toContain('id="rm-waiting"');
   expect(asideOf(only)).toContain("0 tickets wait for you, any version");
@@ -2141,7 +2309,19 @@ test("Board: an unclosed worker is listed apart from Waiting on you and leaves t
   expect(chiefSec).toContain("held 2 h");
   expect(chiefSec).toContain("Action: the chief closes it");
   const both = renderBoard(r, { version: null, theme: null }, { drift: null, chains: ch, owed: { state: "ok", items: [worker, owedItem], unread: [] } });
-  expect(waitingSec(both)).toContain("sig-9608: sign the spec");
+  expect(both.match(/<section id="rm-chief-wait"[\s\S]*?<\/section>/)?.[0]).toContain("sig-9608: sign the spec");
   expect(waitingSec(both)).not.toContain("N5805");
-  expect(asideOf(both)).toContain("1 ticket waits for you, any version");
+  expect(asideOf(both)).toContain("0 tickets wait for you, any version");
+});
+
+test("8857: JIRA_PROJECT_KEY=ZED with a ZED-1.md mirror shows its ticket on /api/roadmap", async () => {
+  const d = mkdtempSync(join(tmpdir(), "roadmap-zed-"));
+  cleanups.push(() => rmSync(d, { recursive: true, force: true }));
+  const home = join(d, "home"), root = join(home, ".himmel", "state", "jira-mirror");
+  mkdirSync(join(root, "ZED"), { recursive: true });
+  writeFileSync(join(root, "ZED", "ZED-1.md"), issueOf("ZED", 1, ["v1.1.2"], "zed work"));
+  writeFileSync(join(root, "ZED.versions.tsv"), "v1.1.2\tfalse\t\n");
+  const r = await serveBoard(home, { JIRA_PROJECT_KEY: "ZED" })();
+  expect(r.state).toBe("ok");
+  expect(r.tickets.map((t: { id: string; project: string }) => [t.id, t.project])).toEqual([["ZED-1", "ZED"]]);
 });

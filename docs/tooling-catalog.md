@@ -47,7 +47,7 @@ truth for presence; named profiles can still opt in. Full detail:
 | `lean-skills` | himmel's vendored subset of `superpowers` + `mattpocock-skills` workflow skills — 12 of superpowers' 15 (the reference closure of the 4 himmel invokes: brainstorming, writing-plans, systematic-debugging, verification-before-completion) plus `grilling` from mattpocock/skills. Replaces both fat upstream plugins in the base profiles; their dormant installs remain available, off by default — see `marketplace/plugins/lean-skills/README.md` | ALWAYS |
 | `i-have-adhd` | Vendored (`ayghri/i-have-adhd` MIT, pinned commit) output-shaping skill for an ADHD reader: action first, numbered steps, one next action. `disable-model-invocation`, so 0 listing tokens; one SessionStart hook injects it (~1.75k tokens once per session) only when `~/.claude/.i-have-adhd-always` exists, which the installer and updater create unless `HIMMEL_NO_ADHD_ALWAYS=1` — see `marketplace/plugins/i-have-adhd/README.md`. Off in the settings template and in every plugin profile but `telegram`: himmel's own 1 KB chief brief replaced it | ON-DEMAND |
 | `pstack` | Seven vendored opt-in skills from `cursor/plugins` pstack (pinned `99743e9c`, MIT): `/correct`, `/blast-radius`, `/create-verification-skill`, `/maintain-verification-skill`, `/benchmark-checklist`, `principle-explain-the-number`, `/in-your-own-words`. All `disable-model-invocation`, no hooks or agents. Off in every worker profile; remove with `claude plugin disable pstack@himmel` — see `marketplace/plugins/pstack/README.md` | ON in the interactive `user` profile only |
-| `humanizer` | One vendored opt-in skill from `blader/humanizer` (pinned `b48c832f`, MIT): `/humanizer` rewrites AI-sounding prose. `disable-model-invocation`, no hooks, agents or scripts. In no profile; on-demand tier (installed, disabled): enable with `/profile enable humanizer@himmel`, remove with `claude plugin disable humanizer@himmel` — see `marketplace/plugins/humanizer/README.md` | OFF everywhere until the operator enables it |
+| `humanizer` | One vendored opt-in skill from `blader/humanizer` (pinned `a32f2440`, MIT): `/humanizer` rewrites AI-sounding prose. `disable-model-invocation`, no hooks, agents or scripts. In no profile; on-demand tier (installed, disabled): enable with `/profile enable humanizer@himmel`, remove with `claude plugin disable humanizer@himmel` — see `marketplace/plugins/humanizer/README.md` | OFF everywhere until the operator enables it |
 | `domain-modeling` | One vendored skill from `mattpocock/skills` (pinned `49dd158d`, MIT): keeps `docs/glossary.md` to one definition per term, aliases pointing at the canonical term. No hooks, agents or scripts; listing about 40 tokens. ON-DEMAND, `design` profile only (the profile that does design and docs work); remove with `claude plugin disable domain-modeling@himmel` — see `marketplace/plugins/domain-modeling/README.md` | ON-DEMAND — `design` profile only |
 | `context7` | Fetches current library/framework docs on demand (MCP server) | ON-DEMAND |
 | `code-review` | Code review agent with severity-tagged findings | ON-DEMAND — cached, off by default |
@@ -67,8 +67,8 @@ truth for presence; named profiles can still opt in. Full detail:
 | `plannotator-effective-html` | HTML design/UI artifact kit (design-artifact, html, html-diagram/-plan/-prototype/-wireframe) | ON-DEMAND — `design` profile only: measured 1 invocation in 1628 transcripts against ~630 tok/session cost, so it opts in per-dispatch instead of riding the ALWAYS tier |
 | `frontend-design` | Anthropic's frontend-design skill (official marketplace, local-path entry) | ON-DEMAND — `design` profile only; already cached; activation remains per profile |
 | `ui-ux-pro-max` | UI/UX design intelligence (7 skills), himmel entry pinned to upstream tag `v2.15.0` over HTTPS (replaces the old `ui-ux-pro-max@ui-ux-pro-max-skill` install; the operator script removes it) | ON-DEMAND, `design` core; catalog id `ui-ux-pro-max@himmel` |
-| `impeccable` | Design fluency skill (23 commands, 4 agents), himmel marketplace entry pinned to upstream tag `skill-v4.8.2` over HTTPS as a `git-subdir` source on `plugin/` (same pattern as the earlier plugin entries; a `url`+`path` source caches the whole repo and loses the agents/hooks) | ON-DEMAND — `design` profile only; replaces the user-scope `~/.claude/skills/impeccable` copy |
-| `find-docs` | `/find-docs`: current library, framework and API documentation lookup through the Context7 CLI (MIT, upstash/context7 `skills/find-docs`). himmel marketplace git-subdir entry pinned to upstream commit `681554c5d3a688c67879d02d4f01d79ffd15df13` over HTTPS (replaces the user-scope `~/.claude/skills/find-docs` copy, which ignored `enabledPlugins` and loaded in every session). Install: `claude plugin install find-docs@himmel` | ON-DEMAND — `user` profile (plus the operator profile); off in every other profile; catalog id `find-docs@himmel` |
+| `impeccable` | Design fluency skill (23 commands, 4 agents), himmel marketplace entry pinned to upstream tag `skill-v4.10.0` over HTTPS as a `git-subdir` source on `plugin/` (same pattern as the earlier plugin entries; a `url`+`path` source caches the whole repo and loses the agents/hooks) | ON-DEMAND — `design` profile only; replaces the user-scope `~/.claude/skills/impeccable` copy |
+| `find-docs` | `/find-docs`: current library, framework and API documentation lookup through the Context7 CLI (MIT, upstash/context7 `skills/find-docs`). himmel marketplace git-subdir entry pinned to upstream commit `be7f5c3075dde929a59f130a5b6e2d33926ab027` over HTTPS (replaces the user-scope `~/.claude/skills/find-docs` copy, which ignored `enabledPlugins` and loaded in every session). Install: `claude plugin install find-docs@himmel` | ON-DEMAND — `user` profile (plus the operator profile); off in every other profile; catalog id `find-docs@himmel` |
 | `emilkowalski-skills` | Emil Kowalski's design-engineering/animation skills: all 15 upstream skills load, including animation-performance (a marketplace `skills` list never restricts anything, so animate-expo, mobile-native and write-swift cannot be excluded without a fork). MIT, sha-pinned, `strict:false`, no skills list | ON-DEMAND, `design-motion` profile; catalog id `@himmel` |
 | `taste-skill-core` | Leonxlnx/taste-skill, all 13 upstream skills in ONE plugin (sha-pinned, `strict:true`; the former imagegen and styles split never restricted anything) | ON-DEMAND, `design` core |
 | `shadcn-mcp` | himmel wrapper plugin for the shadcn/ui registry MCP (`npx shadcn@4.21.0 mcp`, no API key; upstream ships no plugin) | ON-DEMAND, `design` core |
@@ -78,12 +78,13 @@ truth for presence; named profiles can still opt in. Full detail:
 | `motion-lexicon` | Motion vocabulary skill, tag `v6.0.0` | ON-DEMAND, `design-motion` profile; catalog id `@himmel` |
 | `threejs-skills` | Three.js skills (10 skills, sha-pinned) | ON-DEMAND, `design-3d` profile; catalog id `@himmel` |
 | `ai-image-prompts` | AI image prompt library (root-skill repo, UNPROVEN shape, add-on only) | ON-DEMAND, `design-imagegen` profile; catalog id `@himmel` |
-| `higgsfield-skills` | Higgsfield image and video skills (higgsfield-ai/skills, MIT, 8 root-dir skills listed, `strict:true` as upstream's own entry, sha-pinned); they run the `higgsfield` CLI through Bash, no MCP | ON-DEMAND, `design-imagegen` profile; egress to Higgsfield (prompts and uploaded files), a `higgsfield` Bash call is denied in salus by `block-agent-native-egress.sh`. Operator, once per machine: `npm i -g @higgsfield/cli`, then `higgsfield auth login` (browser); catalog id `@himmel` |
+| `higgsfield-skills` | Higgsfield image and video skills (higgsfield-ai/skills, MIT, 8 root-dir skills listed (upstream ships 9; the website deployer is withheld), `strict:true` as upstream's own entry, sha-pinned); they run the `higgsfield` CLI through Bash, no MCP | ON-DEMAND, `design-imagegen` profile; egress to Higgsfield (prompts and uploaded files), a `higgsfield` Bash call is denied in salus by `block-agent-native-egress.sh`. Operator, once per machine: `npm i -g @higgsfield/cli@1.2.2`, then `higgsfield auth login` (browser); catalog id `@himmel` |
 | `platform-design-skills` | Platform design guidelines: all 8 upstream platforms load, no skills list (sha-pinned) | ON-DEMAND, `design-a11y` profile; catalog id `@himmel` |
 | `diagram-design` | Diagram design skills (manifest-bearing upstream, sha-pinned) | ON-DEMAND, `design-diagram` profile; catalog id `@himmel` |
 | `builder-visual` | Builder.io skills: all upstream skills load, incl. visual-plan and visual-recap; `strict:true` (upstream plugin.json) (sha-pinned) | ON-DEMAND, `design` core + `design-diagram` profile; its `.mcp.json` registers the hosted OAuth MCP `agent-native-dispatch` (`https://dispatch.agent-native.com/mcp`, egress to Builder.io, one-time operator login); catalog id `@himmel` |
 | `frontend-slides` | HTML presentation generator, `git-subdir` path plugins/frontend-slides in the upstream repo, tag `v2.1.0` | ON-DEMAND, `design-slides` profile; catalog id `@himmel` |
 | `design-dna` | Design DNA skill (root-skill repo, UNPROVEN shape, add-on only) | ON-DEMAND, `design-reference` profile; catalog id `@himmel` |
+| `unslop-ui` | Turns AI-looking UI into a designed interface (heydamir/unslop, CC-BY-4.0, one skill, upstream plugin manifest, sha-pinned; distinct from pstack's prose `unslop` skill) | ON-DEMAND, `design` core; catalog id `@himmel` |
 | `anydesign` | Capture a site into a design system, tag `v0.6.0` (root-skill repo, UNPROVEN shape, add-on only) | ON-DEMAND, `design-reference` profile; catalog id `@himmel` |
 | `popular-web-designs` | Hermes-bundled skill: 54 brand design systems (Stripe, Linear, Vercel, ...) as HTML/CSS, from VoltAgent/awesome-design-md (MIT); `git-subdir` path skills/creative/popular-web-designs of NousResearch/hermes-agent, tag `v2026.9.24` (root-skill shape, add-on only) | ON-DEMAND, `design-reference` profile; catalog id `@himmel` |
 | `design-md` | Hermes-bundled skill: author/lint/export Google's DESIGN.md token spec (spec Apache-2.0); `git-subdir` path skills/creative/design-md of NousResearch/hermes-agent, tag `v2026.9.24` (root-skill shape, add-on only) | ON-DEMAND, `design-reference` profile; catalog id `@himmel` |
@@ -124,8 +125,8 @@ drift report; no marketplace install source or live setting is changed.
 | Plugin ID | Availability / default | Candidate profile | Refreshed target pin |
 |-----------|------------------------|-------------------|----------------------|
 | `superpowers@claude-plugins-official` | Available, off by default | `workflow-full` — upstream workflow kit, alternative to lean-skills | `obra/superpowers` `v7.0.2` (`22f0b463e7a5e579904dd6211a520321035526f7`) |
-| `mattpocock-skills@claude-plugins-official` | Available, off by default | `typescript-coach` — TypeScript/workflow coaching | `mattpocock/skills` HEAD `4ae2317ddb22b046e26455e4f9c9b3aaaf62212d` |
-| `coderabbit@claude-plugins-official` | Available, off by default | `review-coderabbit` — optional keyed review skills; credential decision remains open | `coderabbitai/skills` HEAD `ff41f14e326816d60672b89297697a1b8dabb2f8` |
+| `mattpocock-skills@claude-plugins-official` | Available, off by default | `typescript-coach` — TypeScript/workflow coaching | `mattpocock/skills` HEAD `d65391149dbb5fe76478e76fa8d5122b2aa5a70e` |
+| `coderabbit@claude-plugins-official` | Available, off by default | `review-coderabbit` — optional keyed review skills; credential decision remains open | `coderabbitai/skills` HEAD `4baf5ada0b20ca2fd014660a84c43ae589ff346e` |
 
 `scroll-world@scroll-world` also remains installed and off by default.
 
@@ -274,11 +275,12 @@ can also be passed to `--installed` for a hermetic observation.
 **Usage:** Searching local knowledge base, notes, docs.
 
 **CLI install (pinned):** the standalone `qmd` CLI
-installs from a **local clone of the carried fork `yotamleo/qmd`** until
+installs from a **local clone of the carried fork `yotamleo-org/qmd`** until
 tobi/qmd#1029 is fixed upstream (two commits on `tobi/qmd` main
 that make the launcher forward signals to bun, upstream PR tobi/qmd#1030;
-the install pins back to `tobi/qmd`, and `qmd_install` re-points an existing
-clone's origin in place), pinned to an
+`qmd_install` re-points an existing clone's origin in place, and the repo, ref
+and clone dir are overridable with `QMD_FORK_REPO` / `QMD_FORK_REF` /
+`QMD_FORK_DIR`), pinned to an
 immutable commit SHA (the literal lives in `_qmd_fork_ref`; read it there
 rather than copying it here) rather than a mutable branch, via `scripts/lib/qmd-bin.sh`'s `qmd_install` (clone → fetch/checkout
 the pinned SHA → `bun install && bun run build` → junction/symlink onto the
@@ -450,8 +452,8 @@ Astra surfaces (`~/.codex/config.toml`, `scripts/cr/critics.json`) are already a
 
 **Tier:** ALWAYS — installed + enabled on every himmel machine; one of the three harness-operational plugins `plugin-profile.sh disable` refuses.
 **What:** Harness-meta operational skills for himmel.
-**Skills:** `himmel-ops:stuck-playbook` (load-on-trigger guardrail-recovery playbook), `himmel-ops:minerva` (grill→brainstorm→critic→spec→critic→plan pipeline with adversarial critic loops; the one front door for grill / stress-test / brainstorm), `himmel-ops:vm` (lean-invoke VM lifecycle + e2e runbook), `himmel-ops:memory-compound` (lean-invoke auto-memory→vault compaction with a qmd findability gate), `himmel-ops:effort-assess` (PILOT reference-class effort record with a DoD refusal and a version tail check), `himmel-ops:ticket-standard` (lean-invoke draft checker: refuses a Task, Story or Bug without Plan, DoD and named Proof and parks it in an intake queue), `himmel-ops:release-manager` (the release manager's verbs over `jira release`: rule INTAKE/REVERSION/DISCHARGE requests, STATUS, BURN-DOWN, READY).
-**Commands:** `/minerva` — runs the minerva pipeline; `/memory-compound` — runs the auto-memory compaction pass; `/fanout` — validates + confirms + dispatches N work items to the invariant-policy lane by type, refusing destructive/irreversible items below the judgement tier and any dormant lane; `/cloud-route` — classifies tickets for the cloud credit lane, writes the cloud brief and prints the operator launch line without launching.
+**Skills:** `himmel-ops:stuck-playbook` (load-on-trigger guardrail-recovery playbook), `himmel-ops:minerva` (grill→brainstorm→critic→spec→critic→plan pipeline with adversarial critic loops; the one front door for grill / stress-test / brainstorm), `himmel-ops:vm` (lean-invoke VM lifecycle + e2e runbook), `himmel-ops:memory-compound` (lean-invoke auto-memory→vault compaction with a qmd findability gate), `himmel-ops:effort-assess` (PILOT reference-class effort record with a DoD refusal and a version tail check), `himmel-ops:ticket-standard` (lean-invoke draft checker: refuses a Task, Story or Bug without Plan, DoD and named Proof and parks it in an intake queue), `himmel-ops:release-manager` (the release manager's verbs over `jira release`: rule INTAKE/REVERSION/DISCHARGE requests, STATUS, BURN-DOWN, READY), `himmel-ops:docs-reviewer` (reviews a docs PR against operator remarks), `himmel-ops:pr-check` (local code review of a non-himmel repo's branch).
+**Commands:** `/minerva` — runs the minerva pipeline; `/memory-compound` — runs the auto-memory compaction pass; `/fanout` — validates + confirms + dispatches N work items to the invariant-policy lane by type, refusing destructive/irreversible items below the judgement tier and any dormant lane; `/cloud-route` — classifies tickets for the cloud credit lane, writes the cloud brief and prints the operator launch line without launching; `/chief`, `/himmel-doctor`, `/himmel-report`, `/himmel-ops:himmel-update` and `/himmel-ops:himmel-update-all` (see [commands-catalog.md](commands-catalog.md)).
 **Hook:** `marketplace/plugins/himmel-ops/hooks/hooks.json` wires a PreToolUse(`matcher: "Skill"`) hook `inject-minerva-critic.sh` — injects the minerva critic loop when `lean-skills:brainstorming`/`lean-skills:writing-plans` fires without `/minerva`, and routes `lean-skills:grilling` into minerva Stage 1a. The match is namespace-agnostic (substring on `brainstorming`/`writing-plans`), so retained `superpowers:` aliases still trigger it. Warn-only, fail-open; kill switch `MINERVA_HOOK_DISABLE=1`.
 **Plugin path:** `marketplace/plugins/himmel-ops/`
 
@@ -460,7 +462,8 @@ Astra surfaces (`~/.codex/config.toml`, `scripts/cr/critics.json`) are already a
 ## Project skills and agents (`.claude/skills/`, `.claude/agents/`)
 
 `unslop`, `no-comments`, `technical-writing`, `test-audit` and `writing-for-agents`
-(skills) and `comment-sicko` (agent) are project-scoped by design: they load
+(skills) and `brief-drafter`, `comment-sicko`, `edit-runner`, `judge`,
+`judge-ro`, `page-reviewer` and `ticket-auditor` (agents) are project-scoped by design: they load
 only in a session opened in this repo and are not entries in
 `marketplace/.claude-plugin/marketplace.json`. A profile can only select a
 plugin, so a skill that a profile must enable moves into a plugin instead
@@ -469,7 +472,7 @@ plugin, so a skill that a profile must enable moves into a plugin instead
 
 ### writing-for-agents (`.claude/skills/writing-for-agents/`)
 
-**What:** Vendored `mattpocock/skills` skill (MIT, pinned `49dd158d1076134a641b33efb035946536778336`) on cutting and tightening agent-facing docs. User-invoked (`disable-model-invocation`), 0 listing tokens. POC use: `/writing-for-agents find ways to cull my global steering files`, read-only, proposal only. Complements `claude-md-audit` (rubric check of a changed CLAUDE.md) and `prose-audit` (mechanical prose to script); neither culls sediment or no-ops across the steering set. Scheduling is not wired yet.
+**What:** Vendored `mattpocock/skills` skill (MIT, pinned `49dd158d1076134a641b33efb035946536778336`) on cutting and tightening agent-facing docs. User-invoked (`disable-model-invocation`), 0 listing tokens. POC use: `/writing-for-agents find ways to cull my global steering files`, read-only, proposal only. Complements `claude-md-audit` (rubric check of a changed CLAUDE.md) and `prose-audit` (mechanical prose to script); neither culls sediment or no-ops across the steering set. `scripts/cleanup/steering-cull-cadence.sh` runs it weekly, read-only, once armed ([cadences.md](cadences.md)).
 
 ---
 
@@ -492,7 +495,7 @@ through unrewritten because `rtk find` rejects them at runtime.
 ## himmel-doctor (`scripts/himmel-doctor.sh`)
 
 The `/himmel-doctor` diagnostic. Read-only except `--fix`. Checks (a subset —
-`scripts/himmel-doctor.sh` is the source of truth for the full C1–C28 set): C1-guardrail
+`scripts/himmel-doctor.sh` is the source of truth for the full check set, where C28 is retired and ids are not renumbered): C1-guardrail
 user-level guardrail-hook node path (+ `--fix` re-bake; the old C1-node check was
 retired earlier and the ids were NOT renumbered), C2 shadowed claude-obsidian, C3 dirty
 single-writer luna vault, C4 Bitbucket-remote-where-`gh`-fails, C5 repo not in the
@@ -500,16 +503,6 @@ handover registry, C6 PATH-fragile bare-interpreter MCP servers (uvx/bun — sam
 GUI-launch failure class as the node hook), C7 lingering merged-PR worktrees, C8
 stale pipeline-cadence runners, C9 auto-arm scheduler backend (reads
 `scripts/lib/scheduler-backend.sh`; never sudos),
-C28 guardrail-block-global armed-but-inert consent gap (read-only,
-never auto-wires; C1-guardrail already covers wired-and-healthy vs
-wired-but-degraded, so this adds the third distinction among the never-wired
-case: consent recorded 'no' is a legitimate decline (OK), consent 'yes' but
-still unwired means a prior `himmelctl ensure` likely failed partway (WARN),
-and no recorded consent at all is the never-asked gap this check exists to
-report (WARN) — read from himmelctl's own `state.json`, never from a guess;
-an early revision short-circuited OK whenever the user-level settings file was
-merely absent, conflating "nothing to check" with "never asked" — the shipped
-check no longer does).
 
 **Cadence runner format twins are platform-specific:**
 `cadence_runner_stamp` (`scripts/lib/cadence-format.sh`, shared by C8 above and
@@ -523,7 +516,7 @@ floor on the platform that actually runs the cadence.
 Prints a severity-grouped report (FAIL/WARN/INFO); `--file-issue
 [--repo owner/name]` files ONE deduped consolidated public GitHub issue (resolves
 the repo from `--repo` → `$HIMMEL_DOCTOR_ISSUE_REPO` → github origin). Exit 1 on any
-FAIL. Tests: `scripts/test-himmel-doctor.sh`, `scripts/lib/test-{resolve,run}-node.sh`.
+FAIL. Tests: `scripts/test-himmel-doctor{,-b,-c}.sh` (three parts sharing `scripts/tests/testlib-himmel-doctor.sh`), `scripts/lib/test-{resolve,run}-node.sh`.
 
 ---
 
@@ -534,7 +527,7 @@ Decoupled, standalone detector for the auto-memory capture discipline (Task 5) �
 Two modes serve the memory-compound pass (the store is `$MEMDIR`, else the per-project dir derived by `scripts/lib/memory-slug.sh`, the one shared slug rule):
 
 - `--structure` runs the structure checks instead of the capture ones: over-cap topic files (8192 B), files unreachable from `MEMORY.md`, dead `[title](file.md)` links and dead `[[wikilinks]]` (counted per occurrence, links and wikilinks inside code spans and fences ignored; the counts match the P0 baseline link script), the load limit (first 200 lines or 25 KB, 60 pointer lines), a stale-file WARN, and a one-line summary. It exits 2 when dead wikilinks exist and the vault is unresolvable.
-- `--lost-lines <snapshot-dir>` prints every non-blank, non-frontmatter line of the snapshot that no current file holds (a line that only moved prints nothing), count on stderr; exit 1 if any, 2 when the snapshot dir is missing.
+- `--lost-lines <snapshot-dir>` prints every non-blank, non-frontmatter line of the snapshot that no current file holds (a line that only moved prints nothing), count on stderr; exit 1 if any, 2 when the snapshot dir is missing. With `--explained <file>` (one `<exact lost line> :: <reason, where the fact now lives>` per entry, split at the last ` :: `; an entry with no reason explains nothing; a missing or empty-named file exits 2) it prints only the unexplained lines and exits 0 when every lost line is explained. Without `--explained` the output and exit codes are unchanged. `--explained` without `--lost-lines` exits 2. Both `--lost-lines` and `--structure` strip a trailing CR before comparing.
 
 `scripts/memory/memory-snapshot.sh` backs a compaction pass with a rollback that never clobbers another writer: `take <dir>` copies every top-level store file (not `.capture-log.jsonl`) with a sha256 manifest; `verify <dir>` prints one line per changed, added or deleted file (exit 1 if any); `restore <before-dir> --expect <checkpoint-dir>` restores the files the pass changed, moves the files it added to `<before-dir>.removed-<UTC ts>/` (never deletes), leaves any file another writer touched since the checkpoint as a printed conflict (exit 1), and lists files added since the checkpoint. Hashing goes through `scripts/lib/sha256-bin.sh`. Tests: `scripts/memory/test-memory-snapshot.sh`.
 
@@ -649,7 +642,7 @@ Displays: model, context %, git branch, rate-limit bars (current/weekly/extra), 
 
 ## /no-comments + comment-sicko (vendored)
 
-`.claude/skills/no-comments/` (`SKILL.md`, `LICENSE`) and `.claude/agents/comment-sicko.md`: the comment-prune tool. `/no-comments [scope]` spawns the `comment-sicko` reviewer, which deletes comments outside a short keep list (license headers, external-forced behaviour, public API docs, constraint links, `ponytail:` markers) and flags our-code surprises as `MUST KILL`. Vendored from `cursor/plugins` pstack at `1e5c90a4b6f249917bd21fe361b3a2a7deb741b8` (MIT, Lauren Tan); deviations are listed in each file's header. `disable-model-invocation`, so it runs only when typed.
+`.claude/skills/no-comments/` (`SKILL.md`, `LICENSE`) and `.claude/agents/comment-sicko.md`: the comment-prune tool. `/no-comments [scope]` spawns the `comment-sicko` reviewer, which deletes comments outside a short keep list (license headers, external-forced behaviour, public API docs, constraint links) and flags our-code surprises as `MUST KILL`. Vendored from `cursor/plugins` pstack at `1e5c90a4b6f249917bd21fe361b3a2a7deb741b8` (MIT, Lauren Tan); deviations are listed in each file's header. `disable-model-invocation`, so it runs only when typed.
 
 ---
 
@@ -730,7 +723,10 @@ changing which config dir loads, so hooks are unaffected).
   `lean-skills`), `lane-review` (automated review-only, same lean set),
   `lane-content` (impl + `obsidian-triage`), `telegram`
   (the Telegram bridge's lean set + `mcpServers: ["qmd"]`
-  allowlist — see [lane-calibration.md](internals/lane-calibration.md#plugin-profiles-lane-impl-is-not-the-chief-profile)).
+  allowlist — see [lane-calibration.md](internals/lane-calibration.md#plugin-profiles-lane-impl-is-not-the-chief-profile)),
+  plus the worker, chief, judge and kit profiles (`worker-*`, `chief`,
+  `chief-relay`, `console-judge`, `release-manager`, `readiness`, `bare`,
+  `code`, `code-ui`, `design*`); `--list` prints them all.
 
 **Resolver (`plugin-profiles.mjs`):** `resolveProfile(registry, name, {addPlugins,
 installed})` → `null` for `operator`, else `{enabledPlugins:{…}}`; the floor is
@@ -782,10 +778,10 @@ subscription usage budget, and opens mixed subagent lanes that the plain codex C
 | Var | Value |
 |---|---|
 | `CODEX_PROXY_BASE_URL` | `http://127.0.0.1:8317` by default |
-| `CODEX_MODEL` | `gpt-6.1-sol` by default |
+| `CODEX_MODEL` | `gpt-6.2-sol` by default |
 | `CODEX_HAIKU` | `$CODEX_MODEL` by default |
 | `CODEX_SUBAGENT_MODEL` | `$CODEX_MODEL` by default |
-| `CODEX_CONTEXT_WINDOW` | `272000` by default → `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. Without it Claude Code assumes its ~200k default for the unrecognized `gpt-6.1-sol` slug and compacts early. The window was measured on gpt-5.6, not yet re-measured for gpt-6.1: gpt-5.6's real window is **~372k** (95% effective ~353k, [openai/codex#32486](https://github.com/openai/codex/issues/32486)); **272k is the 2× pricing cliff, NOT a hard ceiling** — input past 272k bills 2× input / 1.5× output. `272000` is the cost-optimal default (compact at the cliff); raise to `353000` to use the full window at 2× cost past 272k. |
+| `CODEX_CONTEXT_WINDOW` | `272000` by default → `CLAUDE_CODE_AUTO_COMPACT_WINDOW`. This sets the compaction window explicitly for Codex models outside Claude Code’s catalog. For larger windows, verify the model and proxy limits before overriding it. |
 | `CLIPROXY_API_KEY` | Must match an `api-keys` entry in `~/.cli-proxy-api/config.yaml` |
 | `CLAUDE_CONFIG_DIR` | `$HOME/.claude-codex` |
 
@@ -852,7 +848,7 @@ override, so a per-dispatch effort **downgrade does reach `gpt-6.1-sol`** (proxy
 `apply.go` debug lines: `original config from request` == `processed config to
 apply`, `mode=level level=<X>`).
 
-| `CLAUDE_CODE_EFFORT_LEVEL` | Level sent to `gpt-6.1-sol` |
+| `CLAUDE_CODE_EFFORT_LEVEL` | Level sent to `gpt-6.2-sol` |
 |---|---|
 | _(unset — the lane default)_ | **`xhigh`** (the launcher pins `CLAUDE_CODE_EFFORT_LEVEL=xhigh` when unset; a truly bare invocation that bypasses the launcher lands on Claude Code's own implicit `xhigh` too) |
 | `low` / `medium` / `high` / `xhigh` | `low` / `medium` / `high` / `xhigh` |
@@ -874,7 +870,7 @@ apply`, `mode=level level=<X>`).
   effort at `xhigh`.
 - **The implicit default is `xhigh`** (theo's "rare" tier) — higher than his
   recommended medium/high default; himmel keeps `xhigh` as the claudex
-  default for `gpt-6.1-sol` and the launcher pins it explicitly.
+  default for `gpt-6.2-sol` and the launcher pins it explicitly.
 
 _Method: one bounded `claude -p` turn per tier through the live proxy with
 `debug: true` + `logging-to-file: true` added to `~/.cli-proxy-api/config.yaml`
@@ -958,7 +954,7 @@ APPLIED, one remains UNTESTED, not refuted:
    sets the compaction *threshold*, not the declared window). **APPLIED:** the launcher now exports it, tied to
    `CODEX_CONTEXT_WINDOW`. Evidence: Claude Code resolves the effective
    compact window as `min(modelWindow, configured)`, and for a model absent
-   from its catalog (such as `gpt-6.1-sol`) the modelWindow falls back to a hardcoded
+   from its catalog (such as `gpt-6.2-sol`) the modelWindow falls back to a hardcoded
    `200000` — so `CODEX_CONTEXT_WINDOW` was inert, silently clamped to 200k,
    until this export declared the window. Both env vars get the SAME value so
    the clamp is structurally unreachable; guarded by
@@ -977,7 +973,7 @@ APPLIED, one remains UNTESTED, not refuted:
 ### spawn-claudex dispatch path (`scripts/telegram/spawn-claudex.ts`)
 
 **What:** lets a parent Claude session hand a scoped implementation chunk to an inline
-codex-lane worker (`gpt-6.1-sol` by default) running the FULL himmel harness (skills/hooks/guardrails/
+codex-lane worker (`gpt-6.2-sol` by default) running the FULL himmel harness (skills/hooks/guardrails/
 worktree) on the **codex weekly subscription usage budget**; the parent owns
 review and merge. `spawn-claudex.ts` dispatches THROUGH `claude-codex` itself
 (`bash <primary-repo>/scripts/claude-codex --permission-mode <mode>
@@ -999,7 +995,7 @@ through `scripts/lanes/claudex-session-root.mjs` and still look in the old
 `meta.json` records `lane: "codex"`.
 
 ```
-bun scripts/telegram/spawn-claudex.ts "<prompt>" [--cwd <dir>] [--name <slug>] [--branch <existing>] [--timeout-mins <n>] [--permission-mode <mode>] [--effort low|medium|high|xhigh] [--model gpt-5.6-sol|gpt-5.6-terra|gpt-5.6-luna] [--force]
+bun scripts/telegram/spawn-claudex.ts "<prompt>" [--cwd <dir>] [--name <slug>] [--branch <existing>] [--timeout-mins <n>] [--permission-mode <mode>] [--effort low|medium|high|xhigh] [--model <id>] [--force]
 ```
 
 **Codex weekly subscription usage budget preflight:** reads the LAST
@@ -1017,12 +1013,13 @@ REFUSES `--effort max` (undocumented codex juice) and `--effort ultra`
 (unreachable — Claude Code silently falls back to `xhigh`) at parse time,
 pointing back at this section.
 
-**Model tier:** `--model` is optional and selects the GPT-5.6
-tier for one dispatch by setting `CODEX_MODEL` in the worker's child env —
-exactly how `--effort` sets `CLAUDE_CODE_EFFORT_LEVEL`. Unset lets the
-launcher's own `${CODEX_MODEL:-gpt-6.1-sol}` default apply. Accepted values are
-`gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`; anything else is a parse-time
-refusal (exit 2) pointing back at this section.
+**Model selection.** Pass `--model` to set `CODEX_MODEL` for one dispatch.
+Without it, the launcher uses its normal `${CODEX_MODEL:-gpt-6.2-sol}`
+resolution. The selector accepts these IDs, subject to proxy availability.
+
+`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`,
+`gpt-6-sol`, `gpt-6-astra`, `gpt-6-luna`, `gpt-5.6-sol`, `gpt-5.6-terra`,
+and `gpt-5.6-luna`. An unlisted ID exits with status 2.
 
 The allowlist is deliberately scoped to **this flag**, not to the launcher.
 `scripts/claude-codex`'s own `CODEX_MODEL` knob stays unvalidated because its
@@ -1146,7 +1143,8 @@ wrong (not on PATH) or bypasses the wrapper's guards (hook-blocked).
 | GitHub Copilot CLI (`copilot-cli`) | `bash scripts/copilot/dispatch-copilot.sh --worktree <wt> <args>` — enforces allow-list passthrough, worktree containment, granular grants |
 | hermes one-shot (`hermes-oneshot`) | `bash scripts/hermes/dispatch-trusted.sh <args>` (trusted-engine writes) or `scripts/hermes/invoke.sh` (untrusted default `todo` toolset) — the `/pr-check`-internal `hermes-critics`/`codex(paid)` critic lanes route through this same sanctioned script; see the CR Scripts section below |
 | codex CLI sandbox (`codex-exec`) | `bash scripts/codex/dispatch-codex-exec.sh --worktree <wt> [--stdin-brief] <args>` — ACL preflight fail-closed, model from the codex critic in `scripts/cr/critics.json` (explicit override wins), bounded one-byte stdout presence tracking; stdin defaults to `/dev/null`, only explicit `--stdin-brief` passes a caller-supplied brief through (after optional `--shared-branch <branch>`, before codex args) |
-| Antigravity CLI (`antigravity-cli`) | `agy -p <prompt>` (headless; PATH-installed CLI, no repo wrapper — permission flags only, no hook surface today) |
+| Antigravity T3 thread (`antigravity-t3`) | T3 Code thread with the Antigravity provider; guarded `.agents/hooks.json` surface; select model and `thought_level` explicitly; no headless dispatch block |
+| Codex T3 thread (`codex-t3`) | T3 Code thread with the Codex provider and GPT-6.2 Sol or Astra; GPT-6.1 and GPT-6 models remain selectable; guarded `.codex/hooks.json` surface; no headless dispatch block |
 | ollama, local (`ollama-local`) | `ollama run <model>` — bare model name only; zero-egress guarantee is structural (cloud requires the explicit `-cloud` suffix) |
 | Ollama Cloud (`ollama-cloud`) | `ollama run <model>-cloud` — same CLI, opt-in cloud suffix; content egresses to ollama.com |
 | OpenRouter free models (`openrouter-free`) | `OPENROUTER_API_KEY`-gated API calls, not a CLI dispatch; `scripts/openrouter/free-watch.sh` (below) watches catalog churn, it does not dispatch work |
@@ -1275,25 +1273,25 @@ extra field is a lint error, same as a missing one — one shape per
 `luna-sources` types PR-B added); an install/unwire `wire` pair must target
 the SAME thing; and a `config`-type install descriptor's `key`/`keys` must
 cover exactly what its own probe checks. Run by hand after editing the
-manifest: `node scripts/install/manifest-lint.mjs` — currently `OK (46
-items)`, not wired into CI or a pre-commit hook.
+manifest: `node scripts/install/manifest-lint.mjs` — prints `OK (<n>
+items)` (60 at this writing), not wired into CI or a pre-commit hook.
 
 `scripts/himmelctl/lib/secrets-manifest.json` (design
 A14/A15) is the single source for both `himmelctl install`'s secrets walk and
-`.env.example`'s generated secrets block (12 entries as of PR-B/PR-C) —
+`.env.example`'s generated secrets block (13 entries in its `secrets` list) —
 descriptive metadata only, per A8.2 — never a value, never a real credential.
 Per entry: `name`/`storage`/`obtain`/`probe`/`required`/`feature`, plus two
-optional fields PR-C added so a verdict lands on the right credential —
+optional fields so a verdict lands on the right credential —
 `sources` (the `fetch-health` source ids this credential feeds, so a
 *configured* source is genuinely probed rather than assumed) and `pairedWith`
 (so a half-configured pair reports `unconfigured` naming its sibling instead
-of blaming the wrong one). 9 of the 12 entries carry `sources`, 4 carry
+of blaming the wrong one). 3 of the 13 entries carry `sources`, 3 carry
 `pairedWith`. `feature` is a closed enum —
 `core|vault|cadence|bridge|whisper|lane:codex|lane:hermes`
 (`scripts/himmelctl/lib/adopter-profile.js`'s `FEATURE_IDS`, mirrored in
 `scripts/lib/gen-secrets-doc.mjs`) — naming which recorded wizard selection
-the secret belongs to: 10 entries are `vault`, `TELEGRAM_BOT_TOKEN` is
-`bridge`, `WHISPER_MODEL` is `whisper`. The wizard's secrets walk scopes
+the secret belongs to: 7 entries are `vault`, the four Jira entries are
+`core`, `TELEGRAM_BOT_TOKEN` is `bridge`, `WHISPER_MODEL` is `whisper`. The wizard's secrets walk scopes
 itself to the recorded profile's active features (an unselected feature's
 secrets are skipped, with one honest line naming how many and why); the
 TRACKED `.env.example` block stays the full union for every adopter, only
@@ -1349,14 +1347,18 @@ on demand; nothing here runs automatically.
   (`GRAPHIFY_LEDGER`); `deepseek`/`codex` use OpenAI chat/completions, `claude` uses the Anthropic Messages API. DeepSeek off-peak advisory. `--dry-run` first.
 - `scripts/luna/fetch-health.py` — Daily no-LLM health probes for luna
   clip-source fetch integrations. The registry (`build_probe_registry`) carries
-  **ten** source ids, several per platform, none cookie-backed: `reddit`
+  **eleven** source ids, several per platform, none cookie-backed: `reddit`
   (plain `.json` GET), `x-fxtwitter`, `x-scrapling`, `instagram-embed`,
   `instagram-scrapling` (the Scrapling path, run with the scrapling venv),
   `youtube-scrapling` (metadata via Scrapling and the transcript via yt-dlp
   subtitles),
   `github`, `bitbucket`, `firecrawl` (probes the free
   `/v2/team/credit-usage`, spends no credit, and ledgers credits 0 to
-  `firecrawl-ledger.jsonl`), `jina-reader` (keyless). The full run (armed by `pipeline-cadence.sh`'s
+  `firecrawl-ledger.jsonl`), `jina-reader` (keyless), and
+  `harvest-article-fetch` (not a route: it reads the vault and fails when a thin
+  article clip has sat `partial` and untried for over two days, i.e. the routes
+  are healthy but the harvest is not calling them; an `_evidence/` partial the
+  retry cannot reach, such as a private host, is named in the `ok` line instead). The full run (armed by `pipeline-cadence.sh`'s
   fetch-health job) probes every source, writes `~/.himmel/fetch-health.json`
   (`last_success_timestamp` preserved per source across runs), and exits 0 iff
   every source is `ok`. `--probe <source>` (Task 2) runs exactly
@@ -1369,9 +1371,10 @@ on demand; nothing here runs automatically.
   the seam `himmelctl install`'s secrets walk and the `luna-sources` manifest
   probe (above) call to verify one configured source without waiting for the
   next scheduled run. Note the two source sets are **not** identical: the
-  manifest's `luna-sources` list carries nine of this registry's ten ids —
-  `github` is absent, so `himmelctl status` never probes it even though
-  `--probe github` works.
+  manifest's `luna-sources` list carries five of this registry's eleven ids
+  (`reddit`, `x-fxtwitter`, `instagram-embed`, `firecrawl`, `bitbucket`), so
+  `himmelctl status` never probes the other six even though `--probe <id>`
+  works for each.
 
 ---
 
@@ -1421,14 +1424,15 @@ view into the vault — the bridge between the derived graph and the KB.
   A SEPARATE OS-scheduler sibling of `pipeline-cadence.sh` (deliberately not a
   pipeline-cadence job — that runner's invariant is "every task = a claude
   session", and a graph refresh is a deterministic script, no claude).
-  `arm`/`status`/`disarm` register **five** tasks (a fifth, `HIMMEL-
-  GraphPublish-Himmel`, was added later — refresh+publish+auto-merge
-  himmel's OWN graphify graph on a cadence, every 6h; see
+  `arm`/`status`/`disarm` manage up to **six** tasks, the Luna ones opt-in
+  (`arm --luna-only`; `HIMMEL-GraphSemantic-Luna` only with
+  `--with-luna-semantic`). `HIMMEL-GraphPublish-Himmel` refreshes, publishes
+  and auto-merges himmel's OWN graphify graph every 6h; see
   [`docs/internals/graph-cadence.md`](internals/graph-cadence.md) for that
-  job's own arm/inspect/remove, ledger shape, and failure-surfacing detail —
-  this entry covers the original four). The semantic pair
-  (`HIMMEL-GraphMap-Luna` / `-Himmel`, default Sunday 13:00/13:20 local,
-  staggered): the himmel row runs on the **`claude-api`** backend with
+  job's own arm/inspect/remove, ledger shape, and failure-surfacing detail,
+  and for `HIMMEL-GraphSemantic-Luna`. The semantic pair
+  (`HIMMEL-GraphMap-Luna` weekly, default Sunday 13:00 local; `-Himmel`
+  daily, default 13:20 local): the himmel row runs on the **`claude-api`** backend with
   the API lane env (`HIMMEL_API_LANE=on`, the auto account walk) baked in, only on a station that opted in
   (`graphify.semantic_api_ok`; otherwise it logs a skip line); the opt-in Luna map row
   (`arm --luna-only`) stays on **`claude-cli`**, drawing the
@@ -1609,9 +1613,8 @@ signalled it. Same runner/scheduler split as the graphify pair above.
 ## Upstream drift-fix cadence (`scripts/upstreams/`)
 
 The REPAIR half of the nightly `fork-drift` drift-detection Action
-(`check-plugin-drift.sh`), which only detects and files a tracking issue. Runs
-LOCALLY on purpose rather than in CI — the
-private repo has Actions off by design.
+(`check-plugin-drift.sh`), which only detects and files a tracking issue. The
+repair runs locally, not in CI.
 
 - `scripts/upstreams/apply-drift-bump.sh <name> <new-version> [--dry-run]` —
   deterministic pin bumper for one `tag_release`/`mode: base` entry in
@@ -1684,8 +1687,8 @@ private repo has Actions off by design.
   `HIMMEL-ForkResync` at 05:30 on `/fork-resync`. Two jobs rather than one
   because a fork re-sync can legitimately end "conflicted, a human must decide",
   and a stuck re-sync must not block routine pin bumps; ONE script rather than
-  two because the arm/status/disarm machinery (locale-independent query
-  classification, `StartWhenAvailable` XML, fail-closed crontab reads) is the
+  two because the arm/status/disarm machinery (dedup, fail-closed crontab
+  reads and runner restoration) is the
   part that is hard to get right and must not be copy-pasted. Flags (arm only):
   `--time HH:MM` (drift job, default 05:00), `--resync-time HH:MM` (default
   05:30), `--model` (default sonnet), `--force`, `--dry-run`. Dedup-guarded;
@@ -1767,6 +1770,16 @@ no resident poller and no tokens. Pure bash + `gh` +
   Report-only: repair is `himmel-update`'s drift pass. Arming is
   operator-invoked: `bash scripts/doctor-cadence.sh arm`. Test:
   `scripts/test-doctor-cadence.sh`.
+- `scripts/luna/vault-sweep-cadence.sh arm [--vault <p>] [--force] [--dry-run]|run|status|disarm`
+  — the vault's committer. Cron fires a generated runner every 10 min; it takes
+  `<git-dir>/vault-writer.lock` (`flock -n`), exports `LUNA_VAULT_AUTOSYNC=1`
+  and runs the template's `vault-autosync.sh` from the vault, so the vault
+  commits (through its pre-commit hooks, never `--no-verify`) and pushes with
+  Obsidian closed. `arm` refuses while `github-sync` is enabled in the vault
+  (one writer). A refused commit older than `LUNA_VAULT_STALL_THRESHOLD_MIN`
+  (default 45) goes through `scripts/luna/vault-stall-chief.sh` as one line
+  naming hook, file and reason: the live chief's inbox first, Telegram only when
+  no chief is live. Test: `scripts/luna/test-vault-sweep-cadence.sh`.
 - `scripts/luna/vault-stall-cadence.sh run [--vault <p>] [--dry-run]|arm|status|disarm`
   — every 15 min, catches a vault auto-commit stall (staged paths
   plus a last commit older than `VAULT_STALL_MIN`, default 25 min) and
@@ -1780,8 +1793,12 @@ no resident poller and no tokens. Pure bash + `gh` +
   `git commit --only` takes just the config files; the staged backlog is left
   to the next sync. Anything else alerts through
   `scripts/luna/cadence-alert.sh` with rule, file and line only, never the
-  secret, and commits nothing. The cadence skips as `busy` while
-  `.git/index.lock` exists or another run holds its flock. Each class is
+  secret, and commits nothing. A completed repair is reported in one line
+  (hook, files, what changed) to the live chief's inbox, Telegram only when no
+  chief is live (`scripts/luna/vault-stall-chief.sh`, kind
+  `cadence:vault-stall-repair`). The cadence skips as `busy` while
+  `.git/index.lock` exists, the vault sweeper holds `<git-dir>/vault-writer.lock`
+  or another run holds its flock. Each class is
   remediated at most once per 24 h: a repeat stall alerts instead
   (`~/.himmel/state/vault-stall/`). Never `--no-verify`, never
   `pre-commit install`. Registered in `cadence-registry.json` as `vault-stall`
@@ -1824,8 +1841,8 @@ Operator-invoked on demand via `/luna-upgrade-all` or directly.
 ## CI Workflow + Runner (`scripts/ci/`)
 
 GitHub Actions workflow (`.github/workflows/ci.yml`) and the
-helper scripts it calls. Triggered manually (`workflow_dispatch`-only); runs
-on a dedicated public fork using free public runners.
+helper scripts it calls. It runs on pull requests, on manual dispatch and on
+scheduled sweeps.
 
 - `scripts/ci/check-no-secrets.sh` — asserts no `${{ secrets.* }}` interpolation in `.github/workflows/`. Enforces the secret-free rail: all CI jobs run with zero credentials.
 - `scripts/ci/codeowner-review-gate.mjs` + `.github/workflows/codeowner-review-gate.yml` — the `codeowner-review-gate` status check: code-owner review is mandatory for OUTSIDE PRs only. PASS when the author has write/maintain/admin permission (bots never count), else every code owner `.github/CODEOWNERS` assigns to the changed paths must have a latest review that is APPROVED on the current head. The workflow (`pull_request` + `pull_request_review`, read-only token, no checkout, no third-party action) fetches the script and CODEOWNERS from the BASE commit, so a PR cannot rewrite its own gate or owners; a missing script fails closed on every base (no bootstrap exemption). Every unverifiable input FAILS (exit 1 policy, 2 error). Suite: `scripts/ci/test-codeowner-review-gate.sh` (offline fixtures, stub-`gh` live mode, static workflow assertions with negative controls).
@@ -1842,7 +1859,7 @@ on a dedicated public fork using free public runners.
 - `scripts/ci/orphan-census.sh` — **read-only** census of orphaned himmel suite/probe processes (dead parent + a command line naming a script inside *this* checkout + older than `--min-age`, default 10 min). The checkout anchor is the primary root, derived from the script's own location with any `.claude/worktrees/<name>` suffix stripped, so it covers the primary and every worktree. The script must be root-prefixed, or named relative to a `cd` into the root on the same line (`cd <root> && bash scripts/…`, the live shape), and in both cases actually run by an interpreter — an editor or scanner holding a suite file open is not a suite process; a same-layout foreign repo, a foreign absolute script that merely shares the line, and a bare relative invocation with the root nowhere on the line are all left unclassified. It reads processes via `ps`; `check-ci` / `merge-on-green` watchers are listed as `WATCHER` and never reaped. `--reap` exists but is **operator-run** — the destructive-command hook denies process termination from a Claude session. `--reap` re-reads each PID's creation time immediately before signalling and skips with a WARN if it changed, which narrows the PID-reuse window from minutes to the microseconds between that read and the signal — it does not close it (bash signals by PID, not by handle). `ORPHAN_CENSUS_INPUT=<file>` feeds the classifier a canned `pid|ppid|age|start|cmdline` table (test seam; refuses to combine with `--reap`). Suite: `scripts/ci/test-orphan-census.sh`.
 - `scripts/lib/proc-tree.sh` — terminates a background job **and its descendants** on POSIX: process-group TERM → grace → KILL, then verifies the group is actually empty. Callers must spawn under `set -m` so the job owns a process group. Used by the suite runner's per-suite cap; covered by `scripts/ci/test-suite-concurrency.sh`.
 
-**Five jobs:** `secret-scan` (check-no-secrets), `lint` (shellcheck --severity=warning over `scripts/**/*.sh`), `node-suites` (npm matrix: jira/bitbucket/himmel-run), `bun-suites` (luna-vitals bun test), `shell-unit` (run-shell-tests.sh).
+**Jobs** include `secret-scan` (check-no-secrets), `lint` (shellcheck --severity=warning over `scripts/**/*.sh`), `node-suites` (npm matrix: jira/bitbucket/himmel-run), `bun-suites` (luna-vitals bun test) and `shell-unit` (run-shell-tests.sh); `.github/workflows/ci.yml` is the full job inventory.
 
 Full reference: [`scripts/ci/README.md`](../scripts/ci/README.md).
 
@@ -1854,7 +1871,7 @@ Shell scripts that implement `/pr-check` sub-steps. Called by the `/pr-check` co
 
 - `scripts/cr/file-deferred-issues.sh` — reads `/pr-review-toolkit:review-pr` output, dedupes low-severity findings by content hash, and files them on the repo's tracker, tagged `cr-deferred`: one Jira ticket per run when Jira is configured, forge issues otherwise, nothing remote with no tracker (prints `tracker=jira|forge|none`). Called by `/pr-check` step 7. Idempotent; `--dry-run` mode for inspection.
 - `scripts/cr/critic-first-pass.sh` — generic model-parametrized automated reviewer (supersedes retired `gemini-first-pass.sh`): diff on stdin → findings with stable `[<slug>-N]` IDs; routes through `scripts/hermes/invoke.sh`; `--model`/`--slug` flags select the model. **Senior-reviewer routing:** the gpt/codex-family critic runs under the `himmel_agent` hermes profile (main-tier SOUL) instead of the user-default junior SOUL — the junior framing produced shallow/discarded codex output. Only the gpt family by default because `himmel_agent` is Codex-provider-bound (a non-OpenAI model like the free qwen3coder anchor 400s under it); open/claude critics stay on the hermes default profile and take their senior framing from the role-prompt. Override with `CR_CRITIC_PROFILE` (applies to every family when set; `none`/empty → hermes default). `invoke.sh --profile` is fail-open (missing profile warns + falls back). Tests: `scripts/cr/test-critic-first-pass.sh` (deterministic, PATH-stubbed fake hermes).
-- `scripts/cr/critic-panel.sh` + `scripts/cr/critics.json` — NIM critic panel (roster defined in `critics.json`). **`critics.json` currently holds ONE row — `codex`/`gpt-6.1-sol`, tier `paid` — and NO free critics.** The free lane was **removed deliberately** — it made more trouble than it was worth: gptoss + kimi dropped 2026-07-03 (their 12%/13% ledger agreed-rate was noise), and the surviving qwen3coder anchor kept erroring rc=1. Paid-by-default is the intended posture, not drift. So `/pr-check` **auto-runs the PAID codex anchor by default** (~2min, bounded by the 240 s per-member timeout): an unset `CR_PROFILE` **AND** unset `CRITIC_PANEL_TIERS` resolve to tier filter `free` (`CRITIC_PANEL_TIERS` is the low-level override, honored ONLY when `CR_PROFILE` is unset), which matches zero rows, so the panel falls back to the paid anchor — **spending the OpenAI subscription usage budget on any default run that actually runs the panel** — skipped, and therefore free, on an empty diff or `CR_PROFILE=none` (an accepted cost). Note this fallback also bypasses the triviality gate, which only fires when `paid` is already IN the tier filter. `CR_PROFILE=none` = instant claude-only (skip panel). `CR_PROFILE=thorough` = adds the `thorough` tier (currently EMPTY — kept for future heavier critics). `CR_PROFILE=paid` / `free,paid` = the paid codex critic. Any other value is the tier filter verbatim. **`CR_PROFILE` is authoritative:** `/pr-check` loads it from `.env` and the panel derives its tiers from it directly — it wins over the low-level `CRITIC_PANEL_TIERS` override (honored only when `CR_PROFILE` is unset). This closed a drift where a run hand-scoped the panel to free-only and silently dropped the paid critic. Retired the gemini-only CR lane. Per-member hang protection via `CRITIC_TIMEOUT_SECS` — default **240 s**, which is ALSO the fallback when the supplied value is non-numeric or ≤0 (the panel warns and uses 240 rather than failing). It was raised from 150 s after codex + qwen3coder were seen clipping at 150 s. It needs the `timeout` binary, but does not *require* it: when `timeout` is absent the panel prints "per-member hang protection disabled" and runs each member **unbounded**.
+- `scripts/cr/critic-panel.sh` + `scripts/cr/critics.json` — NIM critic panel (roster defined in `critics.json`). **`critics.json`'s `panel` holds two rows — `codex`/`gpt-6.2-sol` (tier `paid`, mode `hard`, required) and `coderabbit` (the GitHub app, `best-effort`, never dispatched by the panel) — and NO free critics; a separate `claude_floor` entry (`claude`/`claude-opus-5-5`, effort `medium`) runs only when codex is exhausted.** The free lane was **removed deliberately** — it made more trouble than it was worth: gptoss + kimi dropped 2026-07-03 (their 12%/13% ledger agreed-rate was noise), and the surviving qwen3coder anchor kept erroring rc=1. Paid-by-default is the intended posture, not drift. So `/pr-check` **auto-runs the PAID codex anchor by default** (~2min, bounded by the 240 s per-member timeout): an unset `CR_PROFILE` **AND** unset `CRITIC_PANEL_TIERS` resolve to tier filter `free` (`CRITIC_PANEL_TIERS` is the low-level override, honored ONLY when `CR_PROFILE` is unset), which matches zero rows, so the panel falls back to the paid anchor — **spending the OpenAI subscription usage budget on any default run that actually runs the panel** — skipped, and therefore free, on an empty diff or `CR_PROFILE=none` (an accepted cost). Note this fallback also bypasses the triviality gate, which only fires when `paid` is already IN the tier filter. `CR_PROFILE=none` = instant claude-only (skip panel). `CR_PROFILE=thorough` = adds the `thorough` tier (currently EMPTY — kept for future heavier critics). `CR_PROFILE=paid` / `free,paid` = the paid codex critic. Any other value is the tier filter verbatim. **`CR_PROFILE` is authoritative:** `/pr-check` loads it from `.env` and the panel derives its tiers from it directly — it wins over the low-level `CRITIC_PANEL_TIERS` override (honored only when `CR_PROFILE` is unset). This closed a drift where a run hand-scoped the panel to free-only and silently dropped the paid critic. Retired the gemini-only CR lane. Per-member hang protection via `CRITIC_TIMEOUT_SECS` — default **240 s**, which is ALSO the fallback when the supplied value is non-numeric or ≤0 (the panel warns and uses 240 rather than failing). It was raised from 150 s after codex + qwen3coder were seen clipping at 150 s. It needs the `timeout` binary, but does not *require* it: when `timeout` is absent the panel prints "per-member hang protection disabled" and runs each member **unbounded**.
 - `scripts/cr/ledger-append.sh` — appends `finding` / `avail` / `usage` records to the CR ledger (`cr-critic-scores.jsonl`); called by `/pr-check` adjudication step. The `usage` kind records a chars/4 **estimated** token count for a critic (hermes does not expose real usage through the one-shot sanctioned script); written best-effort by `critic-first-pass.sh` when `CR_USAGE_LOG=1`. The `score` kind is one row per COMPLETED critic run (rc 0 or the all-dropped rc 4; a failed run writes none): `critical`/`important`/`suggestions` counts (+ `dropped`), `model`, `head`, and `raw_path` — so a clean 0/0/0 verdict is distinguishable from a non-run. `critic-first-pass.sh` writes it, and keeps the raw critic response at `raw_path` under `cr-panel-raw/` beside the ledger (`<head12>.<slug>.<diff|artifact>.<UTC ts>.<pid>.raw`, mode 0600); files older than `CR_RAW_RETAIN_DAYS` (default 30) are pruned on each write — no separate sweeper process. Fail-open: a raw/ledger write failure warns and never changes the critic's stdout or exit code. Every ledger reader filters on `kind`, so a `score` row changes no gate verdict.
 - `scripts/cr/cr-scores.sh` — generates a per-critic correctness scorecard from the ledger; surfaced via `/cr-scores`. Adds an estimated-token Usage section (per-model + cumulative) when the ledger holds `usage` records.
 

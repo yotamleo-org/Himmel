@@ -1,0 +1,25 @@
+{
+  "id": "real-himmel-11319-6170",
+  "ticket": "HIMMEL-11319",
+  "pr": 6170,
+  "merge_sha": "e7f55ad042c687ef503327e4941986087a73003a",
+  "base_sha": "8a2953077ae3e8800588cf750ab2a09e87eea536",
+  "set": "capability",
+  "source": "proof-first",
+  "class": "many-file",
+  "why_hard": "7 code file(s), 517 changed lines; the hidden marketplace/plugins/himmel-ops/scripts/test-minerva-trace-lint.sh must go from failing at the base to passing, checked by 11 named check(s)",
+  "tests": [
+    "marketplace/plugins/himmel-ops/scripts/test-minerva-trace-lint.sh"
+  ],
+  "fixtures": [],
+  "exec": [
+    "marketplace/plugins/himmel-ops/scripts/test-minerva-trace-lint.sh"
+  ],
+  "scope": [
+    "docs/internals/",
+    "marketplace/plugins/himmel-ops/.claude-plugin/",
+    "marketplace/plugins/himmel-ops/scripts/",
+    "scripts/jira/src/commands/",
+    "scripts/jira/src/release/"
+  ]
+}

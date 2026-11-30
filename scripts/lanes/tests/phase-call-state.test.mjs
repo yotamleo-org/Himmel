@@ -194,6 +194,28 @@ test('the state keeps the class words only: no title and no message text', () =>
   assert.equal(only(r.state).length, 1);
 });
 
+test('a title is a chief only by the chief launch shape or console; a worker id comes first', () => {
+  const cases = [
+    ['HIMMEL-10913-N10913-chief-duty-sweep-2026-11-25', 'worker'],
+    ['HIMMEL-10483-N10483-size-override-chief-2026-11-24', 'worker'],
+    ['HIMMEL-9001-N12b-thing-chief', 'worker'],
+    ['HIMMEL-nextleg-chief', 'chief'],
+    ['HIMMEL-9992-chief', 'chief'],
+    ['HIMMEL-nextleg-2026-11-28FL-recovery-chief', 'chief'],
+    ['console', 'chief'],
+    ['Design high - Chief review page', 'other'],
+    ['Design high — six-page PA–Chief review HTML', 'other'],
+    ['HIMMEL-9001-N1-thing', 'worker'],
+    ['HIMMEL-9001-plain', 'worker'],
+    ['something else', 'other'],
+  ];
+  for (const [title, want] of cases) {
+    const r = run([{ type: 'custom-title', customTitle: title }]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.state.tc_class, want, title);
+  }
+});
+
 test('the first-prompt class word is kept once', () => {
   const a = run([call('m1', '2026-11-04T10:00:00.000Z', 10)], { meta: { ...META, fp: 'critic' } });
   assert.equal(a.state.fp, 'critic');

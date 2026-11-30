@@ -32,7 +32,8 @@
 //                fixed on main, so a local worker verifies it first (a cloud session
 //                cannot tell, and spends credit on a no-op)
 //   CLOUD-OK     everything else
-import { readFileSync, appendFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, appendFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { gitClean } from './git-clean.mjs';
 import { dirname, join, resolve, posix } from 'node:path';
@@ -78,9 +79,6 @@ export function parseJiraGet(raw) {
 
 // a slashed path (ending in an extension or a trailing slash) that FILE_RE does
 // not recognise is silently dropped from the file list, so it cannot be checked against held
-// files. A URL or a slashed word (and/or, owner/repo) is not one. ponytail: an extensionless
-// path outside the known roots (src/lib/foo) is still invisible, upgrade path: resolve
-// against the tree.
 const PATH_RE = /(?<![\w./:@-])((?:[\w.+@-]+\/)+(?:[\w.+@-]*\.[A-Za-z][A-Za-z0-9]{0,11})?)(?![\w+@-]|\.\w)/g;
 const KNOWN_ROOT = new RegExp(`^${FILE_RE.source}`);
 export function unrecognisedPaths(text) {
@@ -104,8 +102,6 @@ export function extractFiles(text) {
 // a ticket may name a hook or script by its bare name (guard-pr-check-literal,
 // not scripts/hooks/guard-pr-check-literal.sh), so the hook, trust and held checks never saw
 // it. A hyphenated token that is the stem of a script under scripts/ at the base resolves to
-// every such path. ponytail: a hyphenated English word that is also a script stem resolves
-// too, which only over-routes local; narrow when it becomes noise.
 const SCRIPT_EXT = /\.(?:sh|mjs|js|py|ps1)$/;
 export function bareNames(text, tree) {
   const stems = new Map();
@@ -151,8 +147,6 @@ const MERGED_PAGE = 30; // the per-ticket merged search reads this many; a full 
 // fixedBy(ticket, files, ctx) -> [{number, why, mergedAt}]: merged PRs that cite the key
 // (not a longer key sharing its prefix) or touch a named file, merged after the ticket was
 // created. Jira's `get` carries no creation date, so without ticket.created (chief spec)
-// the cutoff is the last STALE_DAYS days. ponytail: a PR that merely lists the key as a
-// deferral also matches, which only costs a local verify; narrow when it becomes noise.
 export function fixedBy(t, files, ctx) {
   const parsed = Date.parse(t.created ?? '');
   const cutoff = Number.isNaN(parsed) ? (ctx.now ?? Date.now()) - STALE_DAYS * 86400e3 : parsed;
@@ -217,6 +211,12 @@ export function classifyTicket(t, ctx) {
 
 const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').split('-').slice(0, 6).join('-').slice(0, 40).replace(/-$/, '');
 
+function requireCompletes(key, completes) {
+  if (completes !== 'yes' && completes !== 'no') {
+    throw new Error(`${key}: no completes-ticket answer (got ${JSON.stringify(completes ?? null)}); the spec entry needs "completes": "yes" or "no", and no brief was written`);
+  }
+}
+
 // buildBrief(ticket, opts) -> string, following docs/handover/cloud-brief-template.md.
 export function buildBrief(t, o = {}) {
   const n = t.key.replace(/^HIMMEL-/, '');
@@ -229,7 +229,8 @@ export function buildBrief(t, o = {}) {
   const named = files.map((f) => `- \`${f}\`${exists(f) ? '' : ' (not on main: create it)'}`).join('\n');
   const asks = askLines(t.description);
   const coverage = asks.length ? asks.map((a) => `- ${a.replace(/^(?:\d+[.)]|[-*])\s*/, '')} — done`).join('\n') : `- ${t.title} — done`;
-  const completes = o.completes ?? 'yes';
+  const completes = o.completes;
+  requireCompletes(t.key, completes);
   const change = o.change ?? "Implement the ticket's asks above, in the named files only.";
   return `You are working in a cloud clone of the GitHub repo yotamleo/Himmel. This is a small, well-scoped task. Work only from this brief and the repo. You have no local state. Jira is reachable only through the Atlassian MCP connector (the local jira CLI is absent in the cloud), and that connector may not be enabled in your session. If the Atlassian MCP tools are listed in this session, use them; otherwise do not try a workaround, and list each skipped Jira step under a \`## Jira steps not done\` heading in the PR body so the local shepherd completes it. With the tools: read the ticket, comment, file follow-ups with the fixVersion this brief names. Either way, cite the ticket key in your commits and the PR. If the context7 MCP tools are listed in this session, use them for current library docs; otherwise WebFetch the library's own docs.
 
@@ -278,15 +279,62 @@ export function launchLine(briefPath) {
 }
 
 // ---- I/O (CLI only) ----
+let primaryRoot;
 function primaryCheckout() {
-  const common = gitClean(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: REPO, encoding: 'utf8' }).trim();
-  return dirname(common);
+  if (primaryRoot === undefined) {
+    const common = gitClean(['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: REPO, encoding: 'utf8' }).trim();
+    primaryRoot = dirname(common);
+  }
+  return primaryRoot;
+}
+
+function jiraCommand(keys) {
+  const cmd = process.env.CLOUD_ROUTE_JIRA_CMD;
+  return cmd ? [cmd, ['get', ...keys]] : [process.execPath, [join(primaryCheckout(), 'scripts/jira/dist/index.js'), 'get', ...keys]];
 }
 
 function fetchTicket(key) {
-  const cmd = process.env.CLOUD_ROUTE_JIRA_CMD;
-  const [bin, args] = cmd ? [cmd, ['get', key]] : [process.execPath, [join(primaryCheckout(), 'scripts/jira/dist/index.js'), 'get', key]];
+  const [bin, args] = jiraCommand([key]);
   return parseJiraGet(execFileSync(bin, args, { encoding: 'utf8', env: { JIRA_PROJECT_KEY: 'HIMMEL', ...process.env } }));
+}
+
+const BATCH_MARKER = Buffer.from('\x1Ebatch\n');
+const FRAME_HEAD = /^\x1E([^ \n]+) (\d+)\n/;
+
+export function parseBatch(stdout, keys) {
+  const bad = { ok: false, blocks: new Map(), count: 0 };
+  if (!stdout.subarray(0, BATCH_MARKER.length).equals(BATCH_MARKER)) return bad;
+  const blocks = new Map();
+  let at = BATCH_MARKER.length;
+  let count = 0;
+  while (at < stdout.length) {
+    const head = FRAME_HEAD.exec(stdout.subarray(at, at + 512).toString('latin1'));
+    if (!head || count >= keys.length || head[1] !== keys[count]) return bad;
+    const start = at + head[0].length;
+    const end = start + Number(head[2]);
+    if (end > stdout.length) return bad;
+    blocks.set(head[1], stdout.subarray(start, end).toString('utf8'));
+    at = end;
+    count++;
+  }
+  return { ok: true, blocks, count };
+}
+
+export function fetchTickets(keys) {
+  const unsupported = { blocks: new Map(), count: 0, failedAt: null, error: null, supported: false };
+  const [bin, args] = jiraCommand(keys);
+  let stdout;
+  let error = null;
+  try {
+    stdout = execFileSync(bin, args, { env: { JIRA_PROJECT_KEY: 'HIMMEL', ...process.env }, maxBuffer: 64 * 1024 * 1024 });
+  } catch (e) {
+    if (e.signal || e.status == null || e.code === 'ENOBUFS' || !Buffer.isBuffer(e.stdout)) return unsupported;
+    error = e;
+    stdout = e.stdout;
+  }
+  const parsed = parseBatch(stdout, keys);
+  if (!parsed.ok || (error ? parsed.count >= keys.length : parsed.count !== keys.length)) return unsupported;
+  return { blocks: parsed.blocks, count: parsed.count, failedAt: error ? keys[parsed.count] : null, error, supported: true };
 }
 
 // The file tree at the base: origin/main of the primary checkout, else its HEAD.
@@ -335,19 +383,49 @@ function citedOnMain(key) {
 // names is not searched. Fails closed: a local answer of unknown (null) still searches. What a lagging ref can hide is a
 // merge of the last STALE_DAYS, and the shared window list above reads exactly those from GitHub, so only the key search
 // is skipped, never the window.
-// ponytail: a PR older than the window whose body gained the key after it merged (the squash message never held it) is not found, upgrade path: an indexed key-to-PR map filled once per merge
 // A key whose search fills the page is `truncated`: that ticket alone is BLOCKED, the other tickets of the run still classify.
+const searchTtlMs = () => {
+  const s = process.env.CLOUD_ROUTE_SEARCH_TTL;
+  return /^\d+$/.test(s ?? '') ? Number(s) * 1000 : 3600e3;
+};
+const PLAIN_KEY = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
+const searchCacheFile = (key) => !PLAIN_KEY.test(key) ? null : join(process.env.CLOUD_ROUTE_CACHE_DIR || join(homedir(), '.himmel', 'state', 'cloud-route-search'), `${REPO_SLUG.replace('/', '_')}__${key}.json`);
+function readSearchCache(key) {
+  const ttl = searchTtlMs();
+  if (ttl <= 0) return null;
+  try {
+    const file = searchCacheFile(key);
+    if (!file) return null;
+    const e = JSON.parse(readFileSync(file, 'utf8'));
+    return Array.isArray(e.hits) && Number.isFinite(e.at) && Date.now() - e.at >= 0 && Date.now() - e.at < ttl ? e.hits : null;
+  } catch { return null; }
+}
+function writeSearchCache(key, hits) {
+  if (searchTtlMs() <= 0) return;
+  try {
+    const f = searchCacheFile(key);
+    if (!f) return;
+    mkdirSync(dirname(f), { recursive: true });
+    const tmp = `${f}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ at: Date.now(), hits }));
+    renameSync(tmp, f);
+  } catch { return; }
+}
 function mergedPrs(keys) {
-  const gh = process.env.CLOUD_ROUTE_GH_CMD || 'gh';
+  const readHelper = join(REPO, 'scripts', 'lib', 'gh-read.sh');
+  const gh = process.env.CLOUD_ROUTE_GH_CMD || (existsSync(readHelper) ? readHelper : 'gh');
   const run = (extra) => JSON.parse(execFileSync(gh, ['pr', 'list', '--repo', REPO_SLUG, '--state', 'merged', '--json', 'number,title,body,mergedAt,files', ...extra], { encoding: 'utf8', timeout: 60000, maxBuffer: 64 * 1024 * 1024 }) || '[]');
   const since = new Date(Date.now() - STALE_DAYS * 86400e3).toISOString().slice(0, 10);
   const all = new Map();
   const truncated = new Set();
-  // ponytail: the file-overlap window reads at most 200 PRs, so a busier fortnight can hide an overlap, upgrade path: paginate or search per file
   for (const pr of run(['--limit', '200', '--search', `merged:>=${since}`])) all.set(pr.number, pr);
   for (const k of keys) {
     if (citedOnMain(k) === false) continue;
-    const hits = run(['--limit', String(MERGED_PAGE), '--search', `${k} in:title,body`]);
+    let hits = readSearchCache(k);
+    if (hits === null) {
+      hits = run(['--limit', String(MERGED_PAGE), '--search', `${k} in:title,body`]);
+      writeSearchCache(k, hits);
+    }
     if (hits.length >= MERGED_PAGE) truncated.add(k);
     for (const pr of hits) all.set(pr.number, pr);
   }
@@ -385,24 +463,33 @@ function main(argv) {
   const ctx = { trust: loadTrust(), held, merged, mergedUnknown, mergedTruncated, tree, treeUnknown };
   const date = new Date().toISOString().slice(0, 10);
   const launches = [];
-  if (!opt.classifyOnly) mkdirSync(opt.bucket, { recursive: true });
+  const pending = [];
 
-  for (const key of keys) {
+  const batch = keys.length > 1 ? fetchTickets(keys) : null;
+  for (const [i, key] of keys.entries()) {
     const s = spec[key] ?? {};
-    const t = { ...fetchTicket(key), ...(s.files ? { files: s.files } : {}), ...(s.created ? { created: s.created } : {}) };
+    if (batch?.supported && i === batch.count) throw batch.error;
+    const t = { ...(batch?.supported ? parseJiraGet(batch.blocks.get(key)) : fetchTicket(key)), ...(s.files ? { files: s.files } : {}), ...(s.created ? { created: s.created } : {}) };
     const v = classifyTicket(t, ctx);
     process.stdout.write(`${key}\t${v.class}\t${v.reason}\n`);
     if (v.class === 'CLOUD-OK') held.push(...v.files.map((file) => ({ file, why: `routed ${key} this run` })));
     let brief = null;
+    let text = null;
     if (!opt.classifyOnly) {
       if (v.class === 'CLOUD-OK') {
+        requireCompletes(key, s.completes);
         brief = join(resolve(opt.bucket), `cloud-brief-${key}.md`);
         const exists = (f) => existsSync(join(REPO, f));
-        writeFileSync(brief, buildBrief({ ...t, files: v.files }, { consoleId: opt.console, date, exists, change: s.change, branchType: s.branchType, completes: s.completes }));
+        text = buildBrief({ ...t, files: v.files }, { consoleId: opt.console, date, exists, change: s.change, branchType: s.branchType, completes: s.completes });
         launches.push(launchLine(brief));
       }
-      appendFileSync(join(opt.bucket, 'cloud-route.jsonl'), JSON.stringify({ ticket: key, class: v.class, reason: v.reason, files: v.files, brief, time: new Date().toISOString() }) + '\n');
+      pending.push({ brief, text, record: JSON.stringify({ ticket: key, class: v.class, reason: v.reason, files: v.files, brief, time: new Date().toISOString() }) + '\n' });
     }
+  }
+  if (pending.length) mkdirSync(opt.bucket, { recursive: true });
+  for (const p of pending) {
+    if (p.brief) writeFileSync(p.brief, p.text);
+    appendFileSync(join(opt.bucket, 'cloud-route.jsonl'), p.record);
   }
   if (launches.length) process.stdout.write(`\nOperator launch lines (run each in your terminal; this tool never launches):\n${launches.join('\n')}\n`);
   return 0;

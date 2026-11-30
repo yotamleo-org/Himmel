@@ -68,6 +68,9 @@ _rc() {
     if [ -n "${CRLF_AGENT:-}" ]; then
         json=$(printf '%s' "$json" | jq -c --arg a "$CRLF_AGENT" '. + {agent_id:$a}')
     fi
+    if [ -n "${CRLF_CWD:-}" ]; then
+        json=$(printf '%s' "$json" | jq -c --arg c "$CRLF_CWD" '. + {cwd:$c}')
+    fi
     if [ $# -gt 0 ]; then
         printf '%s' "$json" | env "$@" bash "$SCRIPT_DIR/$hook.sh" >/dev/null 2>&1
     else
@@ -168,6 +171,11 @@ check block-subagent-release-operator Bash 2 "$D_RELOP" "deny a subagent's opera
 check block-subagent-release-operator Bash 0 "$A_OK"    "allow git status from a subagent"
 CRLF_AGENT=""
 check block-subagent-release-operator Bash 0 "$D_RELOP" "allow the same text from the main session"
+check block-station-load-test     Bash 2 "seq 32 | xargs -P 32 -I{} bash x.sh" "deny a 32-way xargs fan-out from a worker" HIMMEL_WORKER=1
+check block-station-load-test     Bash 2 "for i in \$(seq 32); do bash x.sh & done; wait" "deny a 32-way background loop from a worker" HIMMEL_WORKER=1
+check block-station-load-test     Bash 2 $'for i in $(seq 32)\ndo\n  bash x.sh &\ndone' "deny a multi-line 32-way background loop from a fleet worker" HIMMEL_CONSOLE_LEG=1
+check block-station-load-test     Bash 0 "seq 2 | xargs -P 2 -I{} bash x.sh" "allow a 2-way xargs fan-out from a worker" HIMMEL_WORKER=1
+check block-station-load-test     Bash 0 "seq 32 | xargs -P 32 -I{} bash x.sh" "allow the same text outside a worker session" -u HIMMEL_WORKER -u HIMMEL_CONSOLE_LEG
 check guard-identical-denied-retry Bash 0 "$A_OK"    "allow git status (byte-exact match, so a CR-tail command is a different command)"
 
 # A multi-line command is where the class actually bites: with CRLF endings the
@@ -283,7 +291,7 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/crlf-boundary.XXXXXX")" || { echo "FATAL: mkte
 # under $TMP above would be silently ALLOWED regardless of branch, which is
 # not the thing under test there.
 BWIMC_BASE="${HOME:?}"
-case "$BWIMC_BASE" in /tmp|/temp|/tmp/*|*/tmp/*|*/temp/*)BWIMC_BASE="$(cd "$(dirname "$0")/../.." && pwd)" ;; esac
+case "$BWIMC_BASE" in /tmp|/temp|/tmp/*|*/tmp/*|*/temp/*)BWIMC_BASE="$(cd "$(dirname "$0")/../../.." && pwd)" ;; esac
 BWIMC_FIX="$(mktemp -d "$BWIMC_BASE/.himmel-crlf-bwimc.XXXXXX")" || { echo "FATAL: mktemp -d (HOME) failed" >&2; exit 1; }
 [ -n "$BWIMC_FIX" ] || { echo "FATAL: mktemp -d (HOME) returned empty" >&2; exit 1; }
 
@@ -297,14 +305,6 @@ _mkrepo() {  # _mkrepo <path> <branch> — a real commit, not an unborn HEAD:
     git -C "$1" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
 }
 
-# ponytail: this section spawns dozens of nested bash+env+git+gh processes: a
-# known MSYS/Git-Bash flake wedges ONE of them after enough prior forks in the
-# same process (reproduces standalone every time; only wedges here, under
-# load — the class scripts/hooks/test-block-merged-pr-commit.sh's own T11
-# hang-guard already documents). check() itself is untouched; every row below
-# goes through this bounded twin instead, so a wedge fails loudly in ~20s
-# rather than hanging the suite. Upgrade path: none needed — a rare bounded
-# retry is cheaper than chasing an upstream MSYS bug.
 _TIMEOUT_BIN=""
 if command -v timeout >/dev/null 2>&1; then
     _TIMEOUT_BIN="timeout"
@@ -441,6 +441,28 @@ check_verdict _decide_cadence cadence-approve-engines PASS \
 check_verdict _decide_cadence cadence-approve-engines ALLOW \
     "$(printf 'cd "%s"\npython "%s" vault' "$CADENCE_ROOT" "$CADENCE_ENGINE_BS")" \
     "allow across a nav-then-engine two-line command"
+
+RTK_SILENT="$TMP/rtk-silent"
+mkdir -p "$RTK_SILENT"
+printf '#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n' > "$RTK_SILENT/rtk"
+chmod +x "$RTK_SILENT/rtk"
+_decide_rtk_commit() {
+    local cmd="$1"; shift
+    local out rc=0
+    out=$(printf '{"tool_name":"Bash","cwd":"/w/.claude/worktrees/x","tool_input":{"command":%s}}' "$(printf '%s' "$cmd" | jq -Rs .)" \
+        | ${_TIMEOUT_BIN:+$_TIMEOUT_BIN 20} env PATH="$RTK_SILENT:$PATH" "$@" bash "$SCRIPT_DIR/rtk-hook-guard.sh" 2>/dev/null) || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        echo "ERR rc=$rc"
+    elif grep -q '"permissionDecision":"allow"' <<< "$out"; then
+        echo REWRITE
+    else
+        echo PASS
+    fi
+}
+check_verdict _decide_rtk_commit rtk-hook-guard REWRITE \
+    "gi""t commit -F msg" "a worker's lone commit keeps the rtk rewrite" HIMMEL_CONSOLE_LEG=1
+check_verdict _decide_rtk_commit rtk-hook-guard PASS \
+    "$(printf 'gi''t commit -F msg\necho hello')" "never rewrite a two-line command" HIMMEL_CONSOLE_LEG=1
 
 # ── check-cr-marker-on-pr-create.sh ──────────────────────────────────────────
 # Same --head-as-last-token family, the dangerous direction this time: a
@@ -901,6 +923,35 @@ rmdir "$CRLF_GD"
 printf '\nMerge-compound guard\n'
 check guard-merge-compound Bash 2 "$D_MERGE" "deny a cd compound before merge-on-green"
 check guard-merge-compound Bash 0 "$A_MERGE" "allow the bare relative spelling"
+
+printf '\nAntigravity read fence\n'
+D_AGY_FENCE_GEMINI="ca""t ~/.gem""ini/con""fig/hooks.json"
+D_AGY_FENCE_CD="c""d ~/.gem""ini"
+check block-antigravity-read-fence Bash 2 "$D_AGY_FENCE_GEMINI" "deny ~/.gemini/config read"
+check block-antigravity-read-fence Bash 2 "$D_AGY_FENCE_CD" "deny cd into ~/.gemini"
+check block-antigravity-read-fence Bash 2 "$(printf 'echo hello\n%s' "$D_AGY_FENCE_CD")" "deny cd into ~/.gemini on second line"
+check block-antigravity-read-fence Bash 0 "$A_OK" "allow git status"
+
+PHI_TMP="$(mktemp -d "${TMPDIR:-/tmp}/crlf-phi.XXXXXX")" || { printf 'FAIL: mktemp\n'; exit 1; }
+mkdir -p "$PHI_TMP/salus-vault/notes" "$PHI_TMP/himmel"
+: > "$PHI_TMP/salus-vault/.salus"
+_decide_phi_mark() {
+    local cmd="$1" h
+    h="$(mktemp -d "$PHI_TMP/h.XXXXXX")" || { echo MKTEMP-FAILED; return; }
+    printf '{"session_id":"crlf-phi","tool_name":"Bash","cwd":%s,"tool_input":{"command":%s}}' \
+        "$(printf '%s' "$PHI_TMP/himmel" | jq -Rs .)" "$(printf '%s' "$cmd" | jq -Rs .)" \
+        | env -u CLAUDE_GLM_CONFIG_DIR HOME="$h" bash "$SCRIPT_DIR/phi-read-mark.sh" >/dev/null 2>&1
+    if [ -e "$h/.himmel/phi-taint/crlf-phi" ]; then echo MARKED; else echo CLEAR; fi
+}
+check_verdict _decide_phi_mark phi-read-mark MARKED "cat $PHI_TMP/salus-vault/notes/visit.md" "a cat under a .salus root marks"
+check_verdict _decide_phi_mark phi-read-mark CLEAR "cat $PHI_TMP/himmel/README.md" "a himmel-only read is not marked"
+rm -rf "$PHI_TMP"
+
+AGY_SALUS="$TMP/agy-salus"
+mkdir -p "$AGY_SALUS"
+: > "$AGY_SALUS/.salus"
+CRLF_CWD="$AGY_SALUS" check block-agy-salus-egress Bash 2 "sc""p x h:" "deny a network copy in a salus cwd"
+CRLF_CWD="$AGY_SALUS" check block-agy-salus-egress Bash 0 "ls" "allow a local listing in a salus cwd"
 
 # ── Completeness guard ──────────────────────────────────────────────────────
 # The audit's real deliverable. Enumerate the command-text hooks FROM THE

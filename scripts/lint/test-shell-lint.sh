@@ -435,6 +435,26 @@ d="$(mktemp -d -t prefix.XXXXXX)"
 EOF
 OUT12b="$(bash "$LINT" "$MT_GOOD" 2>&1)"
 if grepq "$OUT12b" -F '[mktemp]'; then fail "mktemp false positive on templated form" "$OUT12b"; else pass "mktemp ignores templated form"; fi
+MT_PROBE="$TMP_ROOT/mt_probe.sh"
+cat > "$MT_PROBE" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+tool="$(command -v mktemp)"
+type mktemp; which mktemp
+EOF
+OUT12c="$(bash "$LINT" "$MT_PROBE" 2>&1)"
+if grepq "$OUT12c" -F '[mktemp]'; then fail "mktemp false positive on tool lookup" "$OUT12c"; else pass "mktemp ignores tool lookups"; fi
+MT_MIXED="$TMP_ROOT/mt_mixed.sh"
+cat > "$MT_MIXED" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+command -v mktemp; mktemp
+type mktemp && d="$(mktemp -d)"
+EOF
+OUT12d="$(bash "$LINT" "$MT_MIXED" 2>&1)"
+for mt_line in 3 4; do
+    if grepq "$OUT12d" -F "[mktemp] line $mt_line:"; then pass "mktemp retains real call after lookup on line $mt_line"; else fail "mktemp lookup hid real call on line $mt_line" "$OUT12d"; fi
+done
 
 # Case 13: [bash32] — declare -A is flagged.
 printf '\nCase 13: bash32 detection\n'
@@ -446,6 +466,24 @@ declare -A seen
 EOF
 OUT13="$(bash "$LINT" "$B32" 2>&1)"
 if grepq "$OUT13" -F '[bash32]'; then pass "bash32 flags declare -A"; else fail "bash32 should flag declare -A" "$OUT13"; fi
+
+printf '\nCase 13b: bash32 flags a case arm in a command substitution without its leading paren\n'
+B32C="$TMP_ROOT/b32c.sh"
+{
+    printf '%s\n' '#!/usr/bin/env bash' 'set -uo pipefail' 'v=a'
+    printf 'x="\044(case "\044v" in *a*) echo y ;; esac)"\n'
+} > "$B32C"
+OUT13B="$(bash "$LINT" "$B32C" 2>&1)"
+if grepq "$OUT13B" -F '[bash32]'; then pass "bash32 flags an unparenthesised case arm in command substitution"; else fail "bash32 should flag an unparenthesised case arm in command substitution" "$OUT13B"; fi
+B32P="$TMP_ROOT/b32p.sh"
+cat > "$B32P" <<'EOF'
+#!/usr/bin/env bash
+set -uo pipefail
+v=a
+x="$(case "$v" in (*a*) echo y ;; (*) echo n ;; esac)"
+EOF
+OUT13C="$(bash "$LINT" "$B32P" 2>&1)"
+if grepq "$OUT13C" -F '[bash32]'; then fail "bash32 should not flag the leading-paren case form" "$OUT13C"; else pass "bash32 leaves the leading-paren case form alone"; fi
 
 # Case 14: [echo-e] — echo -e is flagged.
 printf '\nCase 14: echo-e detection\n'

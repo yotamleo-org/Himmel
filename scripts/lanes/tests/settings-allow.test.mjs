@@ -281,8 +281,6 @@ test('the project list carries every gateAllow quiet-run suite rule, so a consol
 // a backticked span starting `bash ` that names one of the three scripts in any text
 // file under docs/, marketplace/ or scripts/, a `NEXT:` or `GO ` printf under scripts/,
 // and the NEXT lines of a real ready-go run.
-// ponytail: this models the `:*` matcher (ruleMatches above), not the harness matcher;
-// upgrade path a live allow probe in a test VM (spec R12).
 const CHIEF_KIT_SCRIPT = /chief-kit\/(go|ready-check|ready-go)\.sh/;
 const NOT_PRINTED_FORM = /^(cd|timeout|nohup|env|[A-Za-z_][A-Za-z0-9_]*=)\b|^bash\s+["'`]?[/~$<]/;
 function printedFormProblems(command) {
@@ -348,6 +346,7 @@ function readyGoNextCommands() {
     mkdirSync(lib, { recursive: true });
     copyFileSync(join(REPO_ROOT, 'scripts/handover/chief-kit/ready-go.sh'), join(kit, 'ready-go.sh'));
     copyFileSync(join(REPO_ROOT, 'scripts/lib/git-clean.sh'), join(lib, 'git-clean.sh'));
+    copyFileSync(join(REPO_ROOT, 'scripts/lib/gate-repo-resolver.sh'), join(lib, 'gate-repo-resolver.sh'));
     writeFileSync(join(kit, 'ready-check.sh'), 'echo "[PASS] 7. coverage"\necho "READY-CHECK PASS"\n');
     writeFileSync(join(lib, 'go-gate.sh'), 'trust_path_check() { printf "%s\\n" "${STUB_TRUST:-none}"; }\n');
     writeFileSync(join(dir, 'gh'), '#!/usr/bin/env bash\ncase "$*" in\n*nameWithOwner*) echo o/r;;\n*defaultBranchRef*) echo main;;\n*title*) echo "fix(x): [HIMMEL-1] t";;\nesac\n', { mode: 0o755 });
@@ -413,7 +412,6 @@ test('every himmel-script rule in .claude/settings.json is a registry rule with 
 // it must match one allow rule of the profile it is printed for: chief text the chief's rendered
 // chiefAllow (relative form, run from the checkout root), worker text the worker's rendered rules
 // (the anchor-absolute twin, with the doc placeholder replaced by a validated primary path).
-// ponytail: models the `:*` matcher, as above; upgrade path a live allow probe in a test VM (spec R12).
 const MERGE_SCRIPT = /handover\/(merge-on-green|merge-fork-pr)\.sh/;
 const MERGE_SCAN_ROOTS = ['docs', 'marketplace'];
 // A span is excluded only by an entry here: the span names a shape on purpose, as a counter-example.
@@ -427,7 +425,6 @@ const WORKER_FACING_DOCS = ['docs/handover/worker-brief-template.md', 'docs/hand
 const MERGE_ANCHOR = '/home/u/himmel';
 const CHIEF_RENDERED_ALLOW = resolveProfile(REG, 'chief', { installed: [] }).permissions?.allow ?? [];
 const WORKER_RENDERED_ALLOW = [...ALLOW, ...resolveProfile(REG, 'worker-impl', { installed: [], anchor: MERGE_ANCHOR }).permissions.allow];
-// the worker messages auto-go.sh and verdict-go.sh print: `GO <pr> <head> - merge with: bash %q...`, the first %q being the anchor path
 function mergePrintfCommands() {
   const out = [];
   for (const f of printingShellFiles()) {
@@ -455,7 +452,7 @@ test('every printed merge-on-green and merge-fork-pr command matches one allow p
   const printfs = mergePrintfCommands();
   assert.ok(spans.some((s) => s.worker) && spans.some((s) => !s.worker), 'anti-vacuity: worker-facing and chief-facing doc spans');
   assert.ok(spans.length >= 4, `anti-vacuity: expected the doc spans, got ${spans.length}`);
-  assert.equal(printfs.length, 2, 'anti-vacuity: the auto-go and verdict-go worker messages');
+  assert.equal(printfs.length, 2, 'anti-vacuity: the worker GO message go-deliver.sh words for go.sh, auto-go, verdict-go and go-batch, with and without --go');
   const bad = [];
   for (const hit of [...spans, ...printfs]) {
     const problems = mergePrintedProblems(hit);

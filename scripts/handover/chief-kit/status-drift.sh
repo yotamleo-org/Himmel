@@ -31,28 +31,28 @@
 #                     ticket (any repo; that also skips DERIVE-MISMATCH and WORKER-COMMENT).
 #                     The derive's worker state decides: a key whose lock stayed gone for two sweeps
 #                     is no worker, and neither is a held or parked worker over a lock
-#                     `queue-lock.sh status` calls STALE-DEAD (the fix is the reap). A chief-owned
-#                     park (rule D6n: the worker wrapped and its brief says Completes ticket: no)
-#                     is UNOWNED once it is 24 h old, saying it is awaiting the chief and overdue
+#                     `queue-lock.sh status` calls STALE-DEAD (the fix is the reap). A due date never makes a
+#                     started ticket wait: the chief-owned park (rule D6n: the worker wrapped and
+#                     its brief says Completes ticket: no), a ticket-hold.sh hold, an owed step and the RESUME
+#                     remainder are each UNOWNED from the first tick, the row naming who it awaits, since when and
+#                     the date it carries. A started ticket still carrying the `held` label says it is held, still
+#                     In Progress (ticket-hold.sh moves a held ticket to To Do); one with no valid hold row also
+#                     says `held with no owner on record`. A hold that names a T3 thread (ticket-hold.sh --thread)
+#                     is owned while that thread is in scripts/t3/thread-list.sh and not settled: no row. Once it
+#                     settles, the list lacks it or the list cannot be read, the row stays and says which
 #   CLOSE-OR-DISPATCH an In Progress ticket with no open PR, no live owner, no `standing` label and no hold, whose newest
 #                     merge row, worker doc and Jira comment are all over COD_AGE_SECONDS (72 h) old (with no merge row,
 #                     its worker docs and Jira comments alone), and that is either
-#                     left by a partial merge or past the end of its wait (an owed step, the chief's D6n park or the
-#                     RESUME remainder; a wait still inside its due date is AWAITING). It REPLACES the key's UNOWNED row,
+#                     left by a partial merge or parked on a named wait (an owed step, the chief's D6n park or the
+#                     RESUME remainder). It REPLACES the key's UNOWNED row,
 #                     so sdrift counts the ticket once. The text names the last PR (or `no merged PR`) and the owed ask (the words after
 #                     `Remaining:` in the newest ticket comment that has them): the operator close ask that
 #                     drift-summary.mjs and tracker.py list as `close KEY or name a worker`
-#   AWAITING          the same chief-owned park before its 24 h are up: a wait, not drift. Its row
-#                     ends in ` | wait=chief`. So is a ticket-hold.sh hold (a result=moved hold row with a valid
-#                     owner, while the ticket carries the `held` label) until its until date (end of that UTC day),
-#                     else its owner's wait length; the row ends in ` | wait=<owner>`. A held ticket with no valid
-#                     hold row says `held with no owner on record` on its UNOWNED row. A partial merge row
-#                     that records an owed step (`owed`, `owed_due`) is the same wait for that owner until its
-#                     due date, else UNOWNED and overdue; so is the remainder a partial merge left for a RESUME
-#                     worker (rule D5c, remainder=remaining), from its park start for TICKET_STATUS_AWAIT_TTL_RESUME
-#                     (default 6h). The newest of the hold row, the owed merge row and the park start decides
+#   AWAITING          only a release-manager ruling wait (VERSION-DRIFT, below): a ticket held in a later version whose
+#                     INTAKE was refused. Its row ends in ` | wait=<owner>`. No started ticket is AWAITING: a started
+#                     ticket with no live owner is UNOWNED however far off its date is
 #   HOLD-STALE        a ticket-hold.sh hold whose newest hold row names `on=<KEY>` and that ticket is Done in the
-#                     local Jira mirror: the wait is over. It replaces the key's AWAITING (or overdue UNOWNED) row, so
+#                     local Jira mirror: the wait is over. It replaces the key's UNOWNED row, so
 #                     sdrift counts it; the fix is the release command, never run here. A hold with no `on`, an `on`
 #                     ticket still open, or one the mirror lacks or cannot read reads as before
 #   HELD-STALE        a held or parked worker's lock is STALE and not proven dead: an owner, so not drift
@@ -78,14 +78,15 @@
 # the whole log, read once per pass. The whole pass is cut off at
 # TICKET_STATUS_DRIFT_BUDGET seconds (default 90).
 #
-# ponytail: without --snapshot the derive reads gh live per key that has a ladder
-# status (~4 s a key), upgrade path = always pass the sweep's snapshot.
 #
-# Env: TICKET_STATUS_STATE_DIR, JIRA_PROJECT_KEY (default HIMMEL); TICKET_STATUS_NOW (epoch, the clock),
+# Env: STATUS_DRIFT_T3_LIST (the thread list reader, default scripts/t3/thread-list.sh) and STATUS_DRIFT_T3_TIMEOUT
+# (its deadline in seconds, default 20); both are test seams,
+# TICKET_STATUS_STATE_DIR, JIRA_PROJECT_KEY (default HIMMEL); TICKET_STATUS_NOW (epoch, the clock),
 # TICKET_STATUS_AWAIT_TTL_CHIEF (default 24h), TICKET_STATUS_AWAIT_TTL_OPERATOR and _OTHER (default 72h),
 # TICKET_STATUS_AWAIT_TTL_RESUME (default 6h) and
 # TICKET_STATUS_AWAIT_MAX (default 14d, at most 14d), each
-# <n>h or <n>d, else the default and one HEALTH row; the rest is read by the lib.
+# <n>h or <n>d, else the default and one HEALTH row; they only set the `due=` a stuck UNOWNED row
+# prints (a due date never makes a started ticket wait); the rest is read by the lib.
 #
 # Platform guard: POSIX bash 3.2+ (shell-only harness).
 set -u
@@ -275,8 +276,6 @@ MIRROR_DIR="${TICK_TRACKER_MIRROR_DIR:-$HOME/.himmel/state/jira-mirror/${JIRA_PR
 # A ticket's labels and comments come from its file in the local Jira mirror, as its status and type do for the
 # merged-no-row class below: one live `jira get` or `jira comments` per ticket cost 37 s of a traced pass.
 # A key the mirror lacks, a file with no `labels:` line (labels) or no `## Comments` heading (comments) is read live.
-# ponytail: the mirror is as fresh as the last focus refresh, which mirrors just before this pass; upgrade path =
-# compare the file's updated field with the ticket's before trusting a label.
 # has_label <KEY> <label>: rc 0 labelled, 1 not
 has_label() {
     local line f=$MIRROR_DIR/$1.md
@@ -294,6 +293,25 @@ hold_on() {
     # swallow-ok: unreadable rows name no on ticket, so the hold reads as before
     jq -Rrs --arg k "$1" '[split("\n")[] | fromjson? | select(type == "object" and .key == $k and (.event == "hold" or .event == "hold-release") and .result == "moved")]
         | last // empty | select(.event == "hold") | (.on // "") | select(type == "string" and test("^[A-Z][A-Z0-9]*-[0-9]+$"))' <<<"${mergeout:-}" 2>/dev/null
+}
+hold_thread() {
+    # swallow-ok: unreadable rows name no thread, so the hold reads as before
+    jq -Rrs --arg k "$1" '[split("\n")[] | fromjson? | select(type == "object" and .key == $k and (.event == "hold" or .event == "hold-release") and .result == "moved")]
+        | last // empty | select(.event == "hold") | (.thread // "") | select(type == "string" and test("^[A-Za-z0-9][A-Za-z0-9:_.-]{0,95}$"))' <<<"${mergeout:-}" 2>/dev/null
+}
+T3_LOADED=0 T3_LIST=""
+t3_load() {
+    [ "$T3_LOADED" = 0 ] || return 0
+    T3_LOADED=1
+    local out
+    # swallow-ok: an unreadable list leaves T3_LIST empty, so no thread is proven live and the ticket stays stuck
+    out=$(bounded "${STATUS_DRIFT_T3_TIMEOUT:-20}" bash "${STATUS_DRIFT_T3_LIST:-$HERE/../../t3/thread-list.sh}" 2>/dev/null) || return 0
+    jq -e '.threads | type == "array"' >/dev/null 2>&1 <<<"$out" && T3_LIST=$out
+    return 0
+}
+thread_state() {
+    [ -n "$T3_LIST" ] || { echo unreadable; return 0; }
+    jq -r --arg t "$1" '[.threads[] | select(.threadId == $t)] | first | if . == null then "missing" elif .state == "settled" then "settled" else "live" end' <<<"$T3_LIST" 2>/dev/null || echo unreadable # swallow-ok: an unreadable list proves no thread live
 }
 mirror_done() {
     local st
@@ -480,7 +498,8 @@ while IFS= read -r key; do
         fi
         IFS=$'\t' read -r okind owho osince odue osrc owhat <<<"$TS_OWNER_ANS"
         hhint=""
-        if [ "$held" = 1 ] && [ "$TS_OWNER_HOLD_VALID" != yes ]; then hhint="; held with no owner on record: re-run ticket-hold.sh $key --owner <who> --until <date> --reason <why>"; fi
+        if [ "$held" = 1 ]; then hhint="; held, still $jstatus: a held ticket belongs in To Do (jira transition $key \"To Do\") or released (ticket-hold.sh $key --release)"; fi
+        if [ "$held" = 1 ] && [ "$TS_OWNER_HOLD_VALID" != yes ]; then hhint="$hhint; held with no owner on record: re-run ticket-hold.sh $key --owner <who> --until <date> --reason <why>"; fi
         case "$okind" in
             worker)
                 if [ "$TS_LOCK_DEAD" = no ] && { [ "$TS_WORKER_STATE" = IDLE-HELD ] || [ "$TS_WORKER_STATE" = parked ]; }; then
@@ -489,19 +508,29 @@ while IFS= read -r key; do
             awaiting)
                 chieffix="the chief closes $key by hand when nothing remains, or dispatches a RESUME worker for the rest"
                 case "$osrc" in
-                    hold) wwriter=ticket-hold.sh wfix="$owho acts on $key, or re-hold it: bash scripts/handover/chief-kit/ticket-hold.sh $key --owner <who> --until <date> --reason <why>" wwho=$owho whint="" ;;
-                    owed) wwriter=merge-on-green.sh wfix="$owho acts on $key, or hold it: bash scripts/handover/chief-kit/ticket-hold.sh $key --owner <who> --until <date> --reason <why>" wwho=$owho whint="" ;;
-                    *) wwriter=$FUNNEL wfix=$chieffix wwho="the chief" whint=$hhint ;;
+                    hold) wwriter=ticket-hold.sh wfix="$owho acts on $key, or re-hold it: bash scripts/handover/chief-kit/ticket-hold.sh $key --owner <who> --until <date> --reason <why>" wwho=$owho ;;
+                    owed) wwriter=merge-on-green.sh wfix="$owho acts on $key, or hold it: bash scripts/handover/chief-kit/ticket-hold.sh $key --owner <who> --until <date> --reason <why>" wwho=$owho ;;
+                    *) wwriter=$FUNNEL wfix=$chieffix wwho="the chief" ;;
                 esac
-                hstale=""
+                hstale="" tid="" tstate=""
                 if [ "$osrc" = hold ]; then
                     hstale=$(hold_on "$key")
                     [ -z "$hstale" ] || mirror_done "$hstale" || hstale=""
+                    tid=$(hold_thread "$key")
+                    if [ -n "$tid" ]; then
+                        t3_load
+                        tstate=$(thread_state "$tid")
+                        case "$tstate" in
+                            settled) hhint="$hhint; thread $tid is settled" ;;
+                            missing) hhint="$hhint; thread $tid does not exist" ;;
+                            *) hhint="$hhint; thread $tid is not proven live: the thread list unreadable" ;;
+                        esac
+                    fi
                 fi
-                if [ -n "$hstale" ]; then
+                if [ "$tstate" = live ]; then
+                    :
+                elif [ -n "$hstale" ]; then
                     add HOLD-STALE "$key" "on $hstale (Done)" ticket-hold.sh "bash scripts/handover/chief-kit/ticket-hold.sh $key --release"
-                elif [ "$NOW" -lt "$(_ts_epoch_of_iso "$odue")" ]; then
-                    add AWAITING "$key" "$owho since=$osince due=$odue what=$owhat source=$osrc" "$wwriter" "$wfix" "$owho"
                 else
                     case "$osrc" in
                         owed) cfb="a step owed by $owho" ;;
@@ -509,7 +538,7 @@ while IFS= read -r key; do
                         *) cfb="a RESUME worker for the remainder" ;;
                     esac
                     { [ "$held" = 0 ] && [ "$osrc" != hold ] && cod_raise "$key" "$jstatus" "$cfb"; } \
-                        || add UNOWNED "$key" "$jstatus with no open PR and no live owner, awaiting $wwho since $osince and overdue (due $odue)$whint" "$wwriter" "$wfix"
+                        || add UNOWNED "$key" "$jstatus with no open PR and no live owner; a date never makes it wait: awaiting $wwho since=$osince due=$odue what=$owhat source=$osrc$hhint" "$wwriter" "$wfix"
                 fi ;;
             *)
                 ppr=$(awk -F'\t' -v k="$key" '$1 == k { print $2 }' <<<"$partials")
@@ -547,8 +576,6 @@ done <<<"$keys"
 # pass less 25 s for the classes after this one, whichever is less. A Done ticket costs a live read, so
 # once the budget is spent open tickets may be among the PRs left unread; they are one HEALTH row naming
 # the first keys. A cut-off pass loses every row.
-# ponytail: the mirror is as fresh as the last focus refresh, which mirrors just before this pass; upgrade
-# path = compare the file's updated field with the PR's merge time before trusting a Done or open status.
 MNR_LIMIT="${TICKET_STATUS_DRIFT_MNR_LIMIT:-1000}"
 case "$MNR_LIMIT" in ''|*[!0-9]*) MNR_LIMIT=1000 ;; esac
 mday() { date -u -d "$1 days ago" +%Y-%m-%d 2>/dev/null || date -u -v-"$1"d +%Y-%m-%d 2>/dev/null; } # swallow-ok: no date is the unreadable case the merged list check turns into a HEALTH row
@@ -605,6 +632,7 @@ case "$nmp" in
             [ -n "$n" ] || continue
             k=$(ticket_key_from_title "$title") || continue
             case " $mseen " in *" $k "*) continue ;; esac
+            [ "${k%%-*}" = "${JIRA_PROJECT_KEY:-HIMMEL}" ] || continue
             case $'\n'"$mrows"$'\n' in *$'\n'"$k"$'\t'"$n"$'\n'*|*$'\n'"$k"$'\t\n'*) continue ;; esac
             mfile=0
             mirror_read "$k" && mfile=1
@@ -629,8 +657,6 @@ esac
 # A Done or worked ticket held only in a later unreleased version than the current one (the earliest
 # unreleased, unarchived by date) is drift: the release manager's INTAKE request folds it in. One search
 # per later version; a ticket that also carries the current version is left out by the JQL itself.
-# ponytail: the release is named after the version, upgrade path = a release lookup in the CLI once a
-# release declares several versions.
 proj="${JIRA_PROJECT_KEY:-HIMMEL}"
 vd_rulings() { # <keys> - VRUL = "key\tid\tts\tepoch\towner" per key whose latest ruling refused its INTAKE; rc 1 = unreadable
     local root hr common rf

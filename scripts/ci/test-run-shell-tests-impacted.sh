@@ -54,12 +54,13 @@ trap 'rm -rf "$SB" "$SUITE_LOCK_SANDBOX"' EXIT
 mkdir -p "$SB/scripts/ci" "$SB/scripts/lib" "$SB/scripts/cr" \
          "$SB/scripts/machine-setup" "$SB/tests" "$SB/docs"
 cp "$RUNNER" "$SB/scripts/ci/run-shell-tests.sh"
+cp "$SRC_ROOT/scripts/ci/parallel-deny.txt" "$SB/scripts/ci/parallel-deny.txt" || exit 1
 # Every chokepoint fails closed without its seam-guard lib.
 cp "$SRC_ROOT/scripts/lib/chokepoint-seam-guard.sh" "$SB/scripts/lib/chokepoint-seam-guard.sh"
 cp "$IS_SRC" "$SB/scripts/cr/impacted-suites.sh"
 # impacted-suites.sh sources its anchor hand-off first.
 cp "$SRC_ROOT/scripts/cr/anchor-handoff.sh" "$SB/scripts/cr/anchor-handoff.sh"
-for lib in proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh; do
+for lib in proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh; do
   cp "$SRC_ROOT/scripts/lib/$lib" "$SB/scripts/lib/$lib"
 done
 
@@ -114,7 +115,7 @@ fi
 : > "$IMP_LOG"
 out=$(IMP_FAIL=1 bash "$IMPRUN" --scan-repo-of-script --impacted "$CODE_RANGE" 2>&1); rc=$?
 ran=$(cat "$IMP_LOG")
-expect_ran=$(printf 'uninstall\nuninstall')  # HIMMEL-5116: a failed suite is re-run once
+expect_ran=$(printf 'uninstall\nuninstall')
 if [ "$rc" -eq 1 ] && [ "$ran" = "$expect_ran" ]; then
   pass "24c: a failing impacted suite RAN (twice: one retry) and fails the run -> rc 1"
 else

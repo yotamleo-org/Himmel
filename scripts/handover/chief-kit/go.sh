@@ -6,13 +6,33 @@
 # and carries head=<that sha> plus a mac= line: HMAC-SHA256 of
 # nwo|pr|sha under
 # the key this script mints at ~/.config/himmel/go-hmac.key (see
-# scripts/lib/go-gate.sh). The chief's SendMessage GO is only the
-# notification. A GO binds ONE head: a push after it needs a fresh GO.
+# scripts/lib/go-gate.sh). A GO binds ONE head: a push after it needs a fresh GO.
+# A himmel merge GO is also delivered to the PR's worker (below), so no second step is owed.
 #
-# Usage: go.sh [--contract yes|no] [--trust-reviewed <reviewer-id>] <pr-number> <full-40-hex-head-sha>
+# Usage: go.sh [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--no-deliver] <pr-number> <full-40-hex-head-sha>
 #        go.sh --fix-main-red <red-run-id> <pr-number> <full-40-hex-head-sha>
 #        go.sh --repo <owner/repo> [--checkout <dir>] --trust-reviewed <judge-qid> <pr-number> <full-40-hex-head-sha>
-# Prints the written path. Re-running overwrites (idempotent).
+# Prints the written path. It is the last stdout line. Re-running overwrites (idempotent) and
+# delivers again.
+#
+# Delivery (a himmel merge GO, plain or --trust-reviewed; never a fork GO, a FIX-GO or
+# --no-deliver): after the GO file and its verdict record are written, go-deliver.sh finds the
+# PR's worker in the chief's fleet manifest and sends it `GO <pr> <sha> - merge with: ...`
+# quoting its token by himmel-bus record. The chief doc is --doc, else
+# <root>/<user>/<bucket>/$HIMMEL_BUS_NAME.md; its manifest is <doc minus .md>.fleet.json; the
+# worker is the last manifest row whose doc's newest READY or MERGED bullet names the PR; only
+# a native worker is sent to; the token is the chief doc's Live state span when usable, else
+# the brief's RETASK line. Before the path, stdout carries one line:
+#   SENT <pr> <head8> to <label> bus=#<n>
+#   NOT-SENT <pr> <head8> reason=<no-library|no-chief-doc|no-manifest|no-manifest-worker|
+#            lane-<lane>|no-token <label>|no-session <label> (<n> live matches)|bus-failed <why>>
+# and after a no-session or bus-failed line, `SENDMESSAGE to=<session or worker doc stem> :: <msg>`
+# for the chief to send by hand (the only printed line that carries the token). Delivery never
+# changes the exit code and never refuses or undoes the GO: the file is written first.
+# --doc and --no-deliver belong to a himmel merge GO: either with --repo or --fix-main-red is
+# exit 2. go-batch.sh and auto-go.sh pass --no-deliver: they send themselves.
+# Seams (tests): GO_DELIVER_BUS replaces the himmel-bus CLI, GO_DELIVER_CENSUS the process census
+# (a script printing claude_sessions rows).
 #
 # Every merge GO (not --fix-main-red) is also persisted as a signed verdict record
 # through write-verdict.sh: <root>/<user>/<bucket>/verdicts/go-pr-<n>/chief-go-<head>.md,
@@ -45,7 +65,8 @@
 # DEFAULT branch so a worktree edit cannot widen it) that merge-fork-pr.sh
 # merges. The mac signs THAT repo, so the GO validates nowhere else. It replaces
 # the himmel-only ready-check.sh below (ledger, trailers, coverage) with: the PR
-# is OPEN at <head>, MERGEABLE and based on the entry's himmel_branch, and
+# is OPEN at <head>, MERGEABLE and based on the entry's GO base (pin_branch when
+# the row has one, else himmel_branch), and
 # --trust-reviewed names a judge whose write-verdict.sh record rules GO on
 # <head> for this PR - required, because that judge IS the review of a fork that
 # has no reviewer or CI gate of its own.
@@ -91,23 +112,25 @@
 #   4  refused: ready-check.sh did not PASS for <pr> at <head> (it exited 1)
 #   5  refused: --trust-reviewed <qid> has no GO verdict for <head>
 #   6  refused: --repo names no himmel adapter and no adopted repo with merge_allowed true
-#   7  refused: --repo PR is not OPEN at <head>, MERGEABLE and on the himmel_branch
-#      (an adopted repo: its default branch),
+#   7  refused: --repo PR is not OPEN at <head>, MERGEABLE and on the adapter's GO base
+#      (pin_branch when the row has one, else himmel_branch; an adopted repo: its default branch),
 #      or is not CLEAN (checks green) with every review thread resolved
 #   8  refused: ready-check computed `TRUST-PATH: yes` (the PR diff touches a path in
 #      the default branch's scripts/ci/ci-trust-paths.txt) and this is a plain GO;
 #      only --trust-reviewed <judge qid> may write it. The worker's READY text is never read.
 #   9  refused: cr-disposition.sh check found a deferred Critical or Important
 #      finding on the PR's branch with no valid disposition at <head> (it exited 1)
-#  10  refused: --trust-reviewed <qid> has a real GO for <head> but a judge's NO-GO
-#      (any qid of the PR) sits at or after <head>; or its only GO for <head> is a
+#  10  refused: --trust-reviewed <qid> has a real GO for <head> but a judge's NO-GO (any qid
+#      of the PR) sits at or after <head> that its supersedes: lines do not name; or its only GO for <head> is a
 #      `delta: no-op` verdict (write-verdict.sh --delta-noop) that go-gate.sh's
 #      go_noop_carry refuses (no real GO at the chain's root, a NO-GO at or after
 #      <head>, an over-long or cyclic chain) or delta-class.sh no longer classifies
 #      every hop of its chain as `none` (a trust-path or judged-finding delta); or any
 #      read error on that path, or an unresolvable verdict scope: a real judge must rule;
 #      also, with --repo, a --checkout <dir> that is not a readable git checkout (the
-#      NO-GO order of a fork PR cannot be read there)
+#      NO-GO order of a fork PR cannot be read there); or, for any GO but a fix-GO, a
+#      judge's NO-GO for the PR at or after <head> that no newest signed real GO at <head>
+#      names in a supersedes: line (go_head_nogo, read after ready-check), or a failed read of it
 #  11  could not evaluate, nothing was judged, no GO: ready-check.sh or cr-disposition.sh
 #      check exited with anything but 0 or 1 (2, 3, 96, 124, 127, 137 ...: GitHub refused
 #      or stalled, a tool is missing, a callee was cut), or a read this script made (the
@@ -153,7 +176,7 @@ GH_READ="$(cd "$_csg_dir/../../lib" 2>/dev/null && pwd)/gh-read.sh"  # swallow-o
 [ -f "$GH_READ" ] || GH_READ=gh
 
 usage() {
-    echo "usage: go.sh [--model <id>] [--effort <level>] [--contract yes|no] [--trust-reviewed <reviewer-id>] <pr-number> <full-40-hex-head-sha>" >&2
+    echo "usage: go.sh [--model <id>] [--effort <level>] [--contract yes|no] [--trust-reviewed <reviewer-id>] [--doc <chief doc>] [--no-deliver] <pr-number> <full-40-hex-head-sha>" >&2
     echo "       go.sh --fix-main-red <red-run-id> <pr-number> <full-40-hex-head-sha>" >&2
     echo "       go.sh --repo <owner/repo> [--checkout <dir>] --trust-reviewed <judge-qid> <pr-number> <full-40-hex-head-sha>" >&2
 }
@@ -173,9 +196,19 @@ CONTRACT=""
 CONTRACT_SET=0
 CHECKOUT=""
 CHECKOUT_SET=0
+DELIVER_DOC=""
+DELIVER_DOC_SET=0
+NO_DELIVER=0
 # Each option, in any order, at most once (a repeat is a usage error).
 while :; do
     case "${1:-}" in
+        --doc)
+            [ "$DELIVER_DOC_SET" -eq 0 ] || { usage; exit 2; }
+            DELIVER_DOC="${2:-}"; DELIVER_DOC_SET=1
+            shift 2 2>/dev/null || shift "$#" ;;
+        --no-deliver)
+            [ "$NO_DELIVER" -eq 0 ] || { usage; exit 2; }
+            NO_DELIVER=1; shift ;;
         --model)
             [ "$GO_MODEL_SET" -eq 0 ] || { usage; exit 2; }
             GO_MODEL="${2:-}"; GO_MODEL_SET=1
@@ -212,6 +245,11 @@ if [ "$#" -ne 2 ]; then
     exit 2
 fi
 PR="$1"; SHA="$2"
+if { [ "$DELIVER_DOC_SET" -eq 1 ] || [ "$NO_DELIVER" -eq 1 ]; } && { [ "$FORK_SET" -eq 1 ] || [ "$FIX_SET" -eq 1 ]; }; then
+    usage
+    echo "go: --doc and --no-deliver belong to a himmel merge GO and cannot be combined with --repo or --fix-main-red" >&2
+    exit 2
+fi
 if [ "$CONTRACT_SET" -eq 1 ]; then
     case "$CONTRACT" in
         yes|no) ;;
@@ -277,17 +315,22 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # gate against, so it must use their exact rule, not a hand-rolled copy of it.
 # Fail closed: this write is sensitive enough that a broken/missing shared lib
 # must never be read as "not a worker".
-unset -f go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready 2>/dev/null || true
+unset -f go_adapter_entry go_adopted_entry _go_harness_ref chief_worker go_gate _go_gate_verify go_trust_gate go_trust_id_ok go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_supersede_of go_newest_real_go _go_newest_real_go go_nogo_records go_nogo_cause go_record_sha256 go_header_lines go_supersede_entry_ok go_written_at go_verdict_snapshot go_verdict_mac_ok_text go_verdict_scope go_mac go_msg_mac go_verdict_mac go_verdict_mac_ok _go_sha256 go_key_file go_resolve_root _go_in_harness go_fixred_gate go_fixred_file go_fork_ready go_head_nogo 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
-if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1 \
+if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! . "$HERE/../../lib/go-head-nogo.sh" 2>/dev/null \
+        || ! declare -F go_head_nogo >/dev/null 2>&1 || ! declare -F chief_worker >/dev/null 2>&1 \
         || ! declare -F go_mac >/dev/null 2>&1 || ! declare -F go_resolve_root >/dev/null 2>&1 \
         || ! declare -F go_trust_id_ok >/dev/null 2>&1 || ! declare -F go_trust_verdict >/dev/null 2>&1 \
         || ! declare -F go_verdict_scope >/dev/null 2>&1 || ! declare -F go_fixred_file >/dev/null 2>&1 \
         || ! declare -F go_adapter_entry >/dev/null 2>&1 || ! declare -F go_fork_ready >/dev/null 2>&1 \
         || ! declare -F go_adopted_entry >/dev/null 2>&1 || ! declare -F go_verdict_line >/dev/null 2>&1 \
         || ! declare -F go_pr_qids >/dev/null 2>&1 || ! declare -F go_noop_chain >/dev/null 2>&1 \
-        || ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_noop_carry >/dev/null 2>&1; then
+        || ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_noop_carry >/dev/null 2>&1 \
+        || ! declare -F go_supersede_of >/dev/null 2>&1 || ! declare -F go_newest_real_go >/dev/null 2>&1 \
+        || ! declare -F go_nogo_records >/dev/null 2>&1 || ! declare -F go_nogo_cause >/dev/null 2>&1 \
+        || ! declare -F go_record_sha256 >/dev/null 2>&1 || ! declare -F go_header_lines >/dev/null 2>&1 \
+        || ! declare -F go_supersede_entry_ok >/dev/null 2>&1; then
     echo "go: cannot load scripts/lib/go-gate.sh - refusing (the chief-worker marker check must fail closed, not silently no-op)" >&2
     exit 1
 fi
@@ -441,9 +484,6 @@ if _go_in_harness "$ROOT" "$ANCHOR"; then
     echo "go: note - writing the GO under the harness repo's inline handovers/ ($ROOT): no external HANDOVER_DIR is configured, so this is Mode A" >&2
 fi
 
-# a fork GO only for an allowlisted adapter or adopted repo, and only for a PR
-# that is OPEN at this head, MERGEABLE and based on the adapter's himmel_branch
-# (an adopted repo's default branch).
 VREPO=""
 if [ "$FORK_SET" -eq 1 ]; then
     if HBRANCH=$(go_adapter_entry "$ANCHOR" "$FORK"); then
@@ -548,16 +588,29 @@ if [ "$TRUST_SET" -eq 1 ]; then
                exit 10 ;;
         esac
     done
+    SUPERSEDED=""
     if [ "$REAL" -eq 1 ]; then
-        if ! WHY=$(go_nogo_after "$NVD" "$PR" "$GITDIR" "$SHA"); then
+        if ! SUP=$(go_supersede_of "$NVD/$TRUST" "$SHA" "$NSCOPE"); then
+            echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - cannot read what the GO supersedes: $SUP. No GO written." >&2
+            exit 10
+        fi
+        if ! WHY=$(go_nogo_after "$NVD" "$PR" "$GITDIR" "$SHA" "$SUP" "$NSCOPE"); then
             echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - $WHY. No GO written." >&2
             exit 10
         fi
+        SUPERSEDED=$WHY
     elif [ "$NOOP" -eq 1 ]; then
         if ! WHY=$(go_noop_carry "$NVD" "$TRUST" "$PR" "$GITDIR" "$SHA" "$ROOT" "$ANCHOR" "$VREPO"); then
             echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - its only verdict is a delta no-op that may not carry: $WHY. No GO written." >&2
             exit 10
         fi
+        SUPERSEDED=$WHY
+    fi
+    while read -r SW SQ SN SH ST; do
+        [ "$SW" = superseded ] || continue
+        echo "go: NO-GO of $SQ ($SN) at ${SH:0:8} superseded by $TRUST (written $ST)" >&2
+    done <<< "$SUPERSEDED"
+    if [ "$NOOP" -eq 1 ] && [ "$REAL" -ne 1 ]; then
         if ! CHAIN=$(go_noop_chain "$NVD" "$TRUST" "$SHA"); then
             echo "go: refusing the trust-reviewed GO for PR #$PR at $SHA - $CHAIN. No GO written." >&2
             exit 10
@@ -628,6 +681,17 @@ if [ "$FORK_SET" -eq 0 ] && [ "$FIX_SET" -eq 0 ]; then
     esac
 fi
 
+if [ "$FIX_SET" -eq 0 ]; then
+    if ! HSCOPE=$(go_verdict_scope "$ANCHOR" "$VREPO"); then
+        echo "go: refusing the GO for PR #$PR at $SHA - the verdict scope could not be resolved, so a judge's NO-GO at this head cannot be ruled out. No GO written." >&2
+        exit 10
+    fi
+    if ! WHY=$(go_head_nogo "$ROOT/$HSCOPE/verdicts" "$PR" "$GITDIR" "$SHA" "$HSCOPE"); then
+        echo "go: refusing the GO for PR #$PR at $SHA - $WHY. No GO written." >&2
+        exit 10
+    fi
+fi
+
 # the mac binds the repo (himmel-go-v2|<nwo>|<pr>|<sha>) - a GO
 # minted for one repo's PR #N at a sha must not validate another repo's PR #N
 # at the same sha. Resolve nwo from the HARNESS ANCHOR (not the PR's own
@@ -647,39 +711,18 @@ if [ -z "$NWO" ]; then
     exit 1
 fi
 
-# sign the GO. The key is minted here, on the chief's first GO
-# (umask 077 + noclobber: mode 0600, never overwrites an existing key);
-# go_gate verifies it and never mints one.
 if [ -z "${HOME:-}" ]; then
     echo "go: HOME is unset - cannot locate the GO key" >&2
     exit 1
 fi
 KEY=$(go_key_file)
-if [ ! -e "$KEY" ]; then
-    if ! command -v openssl >/dev/null 2>&1; then
-        echo "go: openssl is required to mint the GO key" >&2
-        exit 1
-    fi
-    # mint to a temp file in the same directory first and
-    # validate it as 64 lowercase hex BEFORE moving it into place - a failed
-    # `openssl rand` (disk full, killed mid-write) used to leave an
-    # empty/partial file at $KEY itself, which is sticky: every later run sees
-    # `-e "$KEY"` true and never re-mints, failing closed forever. mv -n never
-    # clobbers a key another process won the race to mint first.
-    KEYDIR=$(dirname "$KEY")
-    ( umask 077 && mkdir -p "$KEYDIR" ) 2>/dev/null || true
-    TMPKEY=$(umask 077 && mktemp "$KEYDIR/.go-hmac.XXXXXX" 2>/dev/null) || TMPKEY=""
-    if [ -n "$TMPKEY" ]; then
-        ( umask 077; openssl rand -hex 32 > "$TMPKEY" ) 2>/dev/null || true
-        if grep -qxE '[0-9a-f]{64}' "$TMPKEY" 2>/dev/null; then
-            # prim-ok: mv -n never clobbers a key another process minted first; atomic_write would replace it
-            mv -n "$TMPKEY" "$KEY" 2>/dev/null || true
-        fi
-        rm -f "$TMPKEY" 2>/dev/null || true
-    fi
+if [ ! -e "$KEY" ] && ! command -v openssl >/dev/null 2>&1; then
+    echo "go: openssl is required to mint the GO key" >&2
+    exit 1
 fi
+go_key_ensure 2>/dev/null || true  # swallow-ok: a bad key is named below, any other failure by the signing refusal
 if [ -e "$KEY" ] && ! grep -qxE '[0-9a-f]{64}' "$KEY" 2>/dev/null; then
-    echo "go: the GO key at $KEY exists but is not 64 lowercase hex chars - remedy: remove $KEY (it was left behind by a previously failed mint) and re-run go.sh so it can mint a fresh one; no GO written" >&2
+    echo "go: the GO key at $KEY exists but is not 64 lowercase hex chars - remedy: remove $KEY (it was left behind by a previously failed mint) and re-run go.sh so it can mint a fresh one (deleting the key strands every recorded worker on today's fallback); no GO written" >&2
     exit 1
 fi
 MAC_OK=1
@@ -747,6 +790,52 @@ if [ "$FIX_SET" -eq 0 ]; then
         echo "go: warning - the GO is written but its verdict record was not persisted: ${GO_WV:-could not stage the evidence under $GO_SCRATCH}" >&2
     fi
     [ -z "${GO_EVD:-}" ] || rm -rf "$GO_EVD"
+fi
+
+_go_deliver() {
+    local h8="${SHA:0:8}" f cdoc scope manifest row label wdoc lane tok msg census cls
+    unset -f gd_token_usable gd_live_token gd_brief_token gd_worker_token gd_worker_map gd_pr_worker \
+        gd_brief_merge_chief gd_census gd_session gd_message gd_send gd_fallback_due \
+        gd_sendmessage_line gd_chief_doc 2>/dev/null || true
+    # shellcheck source=scripts/handover/chief-kit/go-deliver.sh
+    # shellcheck disable=SC1091
+    . "$HERE/go-deliver.sh" 2>/dev/null || { echo "NOT-SENT $PR $h8 reason=no-library"; return 0; }
+    for f in gd_worker_token gd_pr_worker gd_census gd_session gd_message gd_send gd_fallback_due \
+            gd_sendmessage_line gd_chief_doc; do
+        declare -F "$f" >/dev/null 2>&1 || { echo "NOT-SENT $PR $h8 reason=no-library"; return 0; }
+    done
+    if [ "$DELIVER_DOC_SET" -eq 1 ]; then
+        cdoc="$DELIVER_DOC"
+        [ -f "$cdoc" ] && [ -r "$cdoc" ] || { echo "NOT-SENT $PR $h8 reason=no-chief-doc"; return 0; }
+    else
+        if ! scope=$(go_verdict_scope "$ANCHOR") || ! cdoc=$(gd_chief_doc "$ROOT" "$scope"); then
+            echo "NOT-SENT $PR $h8 reason=no-chief-doc"; return 0
+        fi
+    fi
+    manifest="${cdoc%.md}.fleet.json"
+    [ -f "$manifest" ] && [ -r "$manifest" ] || { echo "NOT-SENT $PR $h8 reason=no-manifest"; return 0; }
+    row=$(gd_pr_worker "$manifest" "$PR") || { echo "NOT-SENT $PR $h8 reason=no-manifest-worker"; return 0; }
+    IFS=$'\t' read -r label wdoc lane <<< "$row"
+    [ "$lane" = native ] || { echo "NOT-SENT $PR $h8 reason=lane-$lane"; return 0; }
+    tok=$(gd_worker_token "$cdoc" "$label" "$wdoc" "$ROOT") || { echo "NOT-SENT $PR $h8 reason=no-token $label"; return 0; }
+    msg=$(gd_message "$PR" "$SHA" "$DEST" "$ANCHOR" "${CONTRACT:--}" - "$tok")
+    census=$(gd_census "${GO_DELIVER_CENSUS:-}")
+    gd_session "$wdoc" "$census"
+    if [ "$GD_HITS" -ne 1 ]; then
+        echo "NOT-SENT $PR $h8 reason=no-session $label ($GD_HITS live matches)"
+        GD_SESSION=""; cls=no-session
+    elif gd_send "$GD_SESSION" "$msg" "${GO_DELIVER_BUS:-$ANCHOR/marketplace/plugins/himmel-bus/bin/bus}" "$tok"; then
+        echo "SENT $PR $h8 to $label bus=$GD_REF"
+        return 0
+    else
+        echo "NOT-SENT $PR $h8 reason=bus-failed $(printf '%s' "$GD_ERR" | tr '\r\n\t' '   ')"
+        cls=bus-failed
+    fi
+    if gd_fallback_due "$cls"; then gd_sendmessage_line "${GD_SESSION:-$(basename "$wdoc" .md)}" "$msg"; fi
+    return 0
+}
+if [ "$FIX_SET" -eq 0 ] && [ "$FORK_SET" -eq 0 ] && [ "$NO_DELIVER" -eq 0 ]; then
+    _go_deliver
 fi
 printf '%s\n' "$DEST"
 [ -z "${_GO_SENTINEL:-}" ] || printf 'printed\n' >> "$_GO_SENTINEL" 2>/dev/null || true  # swallow-ok: the path is already printed; at worst a cut here prints it twice

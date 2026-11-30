@@ -49,7 +49,7 @@ function lastToolPhase(content) {
   return tools.length ? toolPhase(tools.at(-1)) : null;
 }
 
-const titleClass = (t) => (/chief|console/i.test(t) ? 'chief' : /-N[0-9]+|^HIMMEL-[0-9]+/.test(t) ? 'worker' : 'other');
+const titleClass = (t) => (/-N[0-9]+[a-z]?-/.test(t) ? 'worker' : /console/i.test(t) || /-chief$/.test(t) ? 'chief' : /^HIMMEL-[0-9]+/.test(t) ? 'worker' : 'other');
 
 function dayFormatter(timezone) {
   try {

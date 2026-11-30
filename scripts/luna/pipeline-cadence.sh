@@ -11,7 +11,7 @@
 # recurring jobs with the OS scheduler, following the
 # scripts/handover/arm-resume.sh precedent:
 #
-#   HIMMEL-Pipeline-FetchHealth daily  (default 01:30, no LLM)
+#   HIMMEL-Pipeline-FetchHealth daily  (default 03:30, after the harvest, no LLM)
 #       python fetch-health.py
 #   HIMMEL-Pipeline-Harvest     daily   (default 02:00, model: claude-sonnet-5-5)
 #       claude --model claude-sonnet-5-5 "/harvest-clips ... then /triage-clips ... then /ig-media-enrich ..." < /dev/null
@@ -19,6 +19,21 @@
 #       claude --model claude-sonnet-5-5 "/synthesize-clips … then /archive-clips …" < /dev/null
 #   HIMMEL-Pipeline-Health      daily   (default 04:00, model: haiku)
 #       claude --model haiku "vault-lint (obsidian-triage:vault-lint) …" < /dev/null
+#
+# Three more steps make no model call and run inside those runners, each bounded
+# by a per-run limit and each printing exactly one `[nightly-...]` line to the log:
+#   [nightly-feeds]    harvest runner, before the worker: feed-clip.mjs --cap N
+#   [nightly-promote]  synthesize runner, after the worker: synthesize-stubs.mjs
+#                      --apply --limit N (converging clips -> subject pages)
+#   [nightly-actions]  synthesize runner, after the promotion: apply-clip-actions.mjs
+#                      --apply --limit N (the daily note's fold/archive actions)
+# A step that fails prints `failed rc=N: <last line>` and a step whose tool is
+# not in the plugin prints `skipped: tool not installed`; neither changes the
+# runner's rc or stops the next step. The two writers also run on a night the
+# worker is skipped, and hold the vault's git index lock while they write so a
+# git-based sync cannot commit a half-applied state (a lock someone else holds
+# makes both steps skip with `vault sync busy`). Their ledgers are the tools' own
+# (.synthesize-stubs.ledger.jsonl, .apply-clip-actions.ledger.jsonl): --revert undoes a run.
 #
 # Defaults:
 # harvest+triage+ig-media-enrich daily at 02:00 (cheap, idempotent,
@@ -57,13 +72,15 @@
 #   bash scripts/luna/pipeline-cadence.sh arm [--fetch-health-time HH:MM]
 #       [--harvest-time HH:MM] [--ig-limit N] [--synth-time HH:MM]
 #       [--health-time HH:MM] [--harvest-model M] [--synth-model M]
-#       [--health-model M] [--vault PATH] [--force] [--dry-run]
+#       [--health-model M] [--feed-cap N] [--promote-limit N]
+#       [--actions-limit N] [--vault PATH] [--force] [--dry-run]
 #   bash scripts/luna/pipeline-cadence.sh status
 #   bash scripts/luna/pipeline-cadence.sh disarm
 #
 # Test seams (used by test-pipeline-cadence.sh):
 #   PIPELINE_CRONTAB   — command invoked instead of `crontab`
 #   PIPELINE_BAT_DIR   — where the persistent runners (.sh) live
+#   PIPELINE_TRIAGE_TOOLS_DIR — the obsidian-triage tools dir the nightly steps call
 #
 # Exit codes (mirrors arm-resume.sh):
 #   0  done (armed / status printed / disarmed / dry-run)
@@ -124,6 +141,8 @@ SYNTH_GATE="$HIMMEL_ROOT/scripts/luna/synth-input-check.sh"
 # (clears the dedupe). Baked by absolute path at arm time like the libs above.
 CADENCE_ALERT="$HIMMEL_ROOT/scripts/luna/cadence-alert.sh"
 
+TRIAGE_TOOLS="${PIPELINE_TRIAGE_TOOLS_DIR:-$HIMMEL_ROOT/marketplace/plugins/obsidian-triage/tools}"
+
 # The marker line a runner writes to its log when a gate refused the worker. The
 # sibling of WORKER_SESSION_DONE_MARKER: DONE means the session ran and finished, SKIPPED
 # means no session was ever launched. Distinct words on purpose — a skipped
@@ -162,9 +181,16 @@ CADENCE_PERMISSION_MODE="acceptEdits"
 # shellcheck source=../lib/macos-fda-warning.sh
 # shellcheck disable=SC1091
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/macos-fda-warning.sh"
+SUBAGENT_CAPS_ENV=()
+_caps_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/subagent-caps.sh"
+# shellcheck source=../lib/subagent-caps.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
+    echo "WARN pipeline-cadence: $_caps_lib did not load; the runners carry no subagent caps" >&2
+fi
 
 # Operator-decision defaults.
-FETCH_HEALTH_TIME="01:30"
+FETCH_HEALTH_TIME="03:30"
 HARVEST_TIME="02:00"
 IG_LIMIT="10"
 SYNTH_TIME="03:00"
@@ -175,6 +201,9 @@ HEALTH_TIME="04:00"
 # again; `--health-day daily` restores the every-night shape for an operator who
 # genuinely wants it, so this is a default change, not a capability removal.
 HEALTH_DAY="SUN"
+FEED_CAP="2"
+PROMOTE_LIMIT="5"
+ACTIONS_LIMIT="5"
 # Human-readable cadence label for the summary blocks; recomputed by
 # validate_arm_inputs once --health-day is canonicalised.
 HEALTH_CADENCE_LABEL="weekly  SUN 04:00"
@@ -236,7 +265,7 @@ Subcommands:
   disarm   Remove all tasks (idempotent; rc=0 if nothing was armed).
 
 Flags (arm only, except --dry-run):
-  --fetch-health-time <HH:MM> Daily no-LLM fetch-health time (default 01:30)
+  --fetch-health-time <HH:MM> Daily no-LLM fetch-health time (default 03:30)
   --harvest-time <HH:MM> Daily harvest+triage+ig-media-enrich time,
                          24h local (default 02:00)
   --ig-limit <N>         Daily /ig-media-enrich --limit N (default 10;
@@ -250,6 +279,12 @@ Flags (arm only, except --dry-run):
   --harvest-model <m>    claude --model for the harvest worker (default claude-sonnet-5-5)
   --synth-model <m>      claude --model for the synthesize worker (default claude-sonnet-5-5)
   --health-model <m>     claude --model for the health worker (default haiku)
+  --feed-cap <N>         New clips per feed per night, pulled before the harvest
+                         (default 2)
+  --promote-limit <N>    Subject pages created or extended per night after the
+                         synthesis (default 5)
+  --actions-limit <N>    Daily-note fold/archive actions applied per night
+                         (default 5)
   --vault <PATH>         Luna vault root (default: $LUNA_VAULT_PATH if set,
                          else $HOME/Documents/luna)
   --force                Replace existing HIMMEL-Pipeline-* tasks
@@ -298,7 +333,13 @@ while [ $# -gt 0 ]; do
         --synth-model=*) SYNTH_MODEL="${1#--synth-model=}"; shift ;;
         --health-model)  HEALTH_MODEL="${2:-}"; shift 2 ;;
         --health-model=*) HEALTH_MODEL="${1#--health-model=}"; shift ;;
-        --vault)         VAULT="${2:-}"; shift 2 ;;
+        --feed-cap)        FEED_CAP="${2:-}"; shift 2 ;;
+        --feed-cap=*)      FEED_CAP="${1#--feed-cap=}"; shift ;;
+        --promote-limit)   PROMOTE_LIMIT="${2:-}"; shift 2 ;;
+        --promote-limit=*) PROMOTE_LIMIT="${1#--promote-limit=}"; shift ;;
+        --actions-limit)   ACTIONS_LIMIT="${2:-}"; shift 2 ;;
+        --actions-limit=*) ACTIONS_LIMIT="${1#--actions-limit=}"; shift ;;
+        --vault)        VAULT="${2:-}"; shift 2 ;;
         --vault=*)       VAULT="${1#--vault=}"; shift ;;
         --force)         FORCE=1; shift ;;
         --dry-run)       DRY_RUN=1; shift ;;
@@ -556,6 +597,13 @@ validate_arm_inputs() {
         echo "ERR pipeline-cadence: --ig-limit must be a non-negative integer, got: $IG_LIMIT" >&2
         exit 1
     fi
+    local _lim
+    for _lim in "--feed-cap:$FEED_CAP" "--promote-limit:$PROMOTE_LIMIT" "--actions-limit:$ACTIONS_LIMIT"; do
+        if ! [[ "${_lim#*:}" =~ ^[1-9][0-9]*$ ]]; then
+            echo "ERR pipeline-cadence: ${_lim%%:*} must be a positive integer, got: ${_lim#*:}" >&2
+            exit 1
+        fi
+    done
     # Canonicalise --health-day once, here, so every consumer below (the cron
     # DOW field, the summary block) reads one spelling.
     # bash 3.2 has no ${v^^}.
@@ -696,6 +744,73 @@ runner_path_snapshot() {
     printf '%q' "$full"
 }
 
+emit_nightly_step_helper() {
+    cat <<'SH'
+    _nightly_step() {
+        _ns_label=$1; _ns_tool=$2; shift 2
+        if [ ! -f "$_ns_tool" ]; then echo "[$_ns_label] skipped: tool not installed"; return 0; fi
+        _ns_rc=0; _ns_out=$(node "$_ns_tool" "$@" 2>&1 < /dev/null) || _ns_rc=$?
+        _ns_last=$(printf '%s\n' "$_ns_out" | grep . | tail -n 1 | tr -d '\000-\010\013-\037\177' | cut -c1-300)
+        if [ "$_ns_rc" = 0 ]; then echo "[$_ns_label] ${_ns_last:-no output}"; else echo "[$_ns_label] failed rc=$_ns_rc: ${_ns_last:-no output}"; fi
+        return 0
+    }
+SH
+}
+
+# git refuses to stage or commit while .git/index.lock exists; holding it is how the writers pause a git-based sync.
+# shellcheck disable=SC2016  # the runner's own $vars are emitted literally
+emit_nightly_writers() {
+    local q_vault="$1" q_promote_tool="$2" q_actions_tool="$3" q_alert_lib="$4"
+    cat <<'SH'
+    _nightly_lock_take() {
+        ( set -C; printf 'himmel-nightly %s\n' "$$" > "$1" ) 2>/dev/null && return 0
+        _nl_pid=$(sed -n 's/^himmel-nightly //p' "$1" 2>/dev/null)
+        case "$_nl_pid" in ''|*[!0-9]*) return 1 ;; esac
+        kill -0 "$_nl_pid" 2>/dev/null || _nl_stale=$_nl_pid
+        return 1
+    }
+    _nightly_writers() {
+        _nw_hold=$(git rev-parse --git-path index.lock 2>/dev/null) || _nw_hold=
+        _nw_held=0; _nl_stale=
+        if [ -n "$_nw_hold" ]; then
+            if _nightly_lock_take "$_nw_hold"; then
+                _nw_held=1
+                trap 'rm -f "$_nw_hold"' EXIT
+                trap 'exit 1' INT TERM
+SH
+    if [ -n "$q_alert_lib" ]; then printf '                %s clear pipeline-synthesize-index-lock || true\n' "$q_alert_lib"; fi
+    cat <<'SH'
+            else
+                _nw_why="vault sync busy (git index lock held)"
+                if [ -n "$_nl_stale" ]; then
+                    _nw_why="vault sync busy (stale himmel-nightly lock of dead pid $_nl_stale, remove $_nw_hold)"
+SH
+    if [ -n "$q_alert_lib" ]; then printf '                    %s fail pipeline-synthesize-index-lock stale-lock "$log" || true\n' "$q_alert_lib"; fi
+    cat <<'SH'
+                fi
+                echo "[nightly-promote] skipped: $_nw_why"
+                echo "[nightly-actions] skipped: $_nw_why"
+                return 0
+            fi
+        fi
+SH
+    printf '        _nightly_step nightly-promote %s %s --apply --limit %s --no-telegram-digest\n' "$q_promote_tool" "$q_vault" "$PROMOTE_LIMIT"
+    printf '        _nightly_step nightly-actions %s --vault %s --apply --limit %s\n' "$q_actions_tool" "$q_vault" "$ACTIONS_LIMIT"
+    cat <<'SH'
+        if [ "$_nw_held" = 1 ]; then rm -f "$_nw_hold"; trap - EXIT INT TERM; fi
+        return 0
+    }
+SH
+}
+
+# shellcheck disable=SC2016
+emit_day_note_refresh() {
+    local q_timeline="$1" q_vault="$2" indent="$3"
+    [ -n "$q_timeline" ] || return 0
+    printf '%s_tl_rc=0; node %s --vault %s --date "$(date +%%Y-%%m-%%d)" || _tl_rc=$?\n' "$indent" "$q_timeline" "$q_vault"
+    printf '%sif [ "$_tl_rc" != 0 ]; then echo "[daily-timeline failed rc=$_tl_rc - continuing]"; fi\n' "$indent"
+}
+
 # Emit the runner .sh body for one cadence task: rotate the run log
 # (one prior run kept as .log.prev), stamp the fire time, cd into the
 # vault (a failing cd lands in the log instead of silently running
@@ -736,6 +851,15 @@ emit_runner() {
     else
         printf '    cd %s || exit 1\n' "$q_vault"
     fi
+    if [ "$flow" = pipeline-harvest ] || [ "$flow" = pipeline-synthesize ]; then
+        emit_nightly_step_helper
+    fi
+    if [ "$flow" = pipeline-harvest ]; then
+        printf '    _nightly_step nightly-feeds %s --vault %s --cap %s\n' "$NIGHTLY_FEED_TOOL" "$q_vault" "$FEED_CAP"
+    fi
+    if [ "$flow" = pipeline-synthesize ]; then
+        emit_nightly_writers "$q_vault" "$NIGHTLY_PROMOTE_TOOL" "$NIGHTLY_ACTIONS_TOOL" "$q_alert_lib"
+    fi
     # The two gates. Both live INSIDE the `{ } >> $log`
     # group, so each helper's stderr diagnostics land in the worker log while its
     # single verdict token is captured. `exit` from a brace group (not a
@@ -748,6 +872,8 @@ emit_runner() {
         printf '        echo "[%s no-new-input]"\n' "$WORKER_SESSION_SKIPPED_MARKER"
         printf '        _sid=$(%s --append-start %s "" "" claude %s %s "$log" "$$" 2>/dev/null) || _sid=\n' "$q_flow_lib" "$q_flow" "$q_model" "$q_task"
         printf '        test "$_sid" != "" && %s --append-end %s "$_sid" "" 0 skipped 0 no-new-input >/dev/null 2>&1 || true\n' "$q_flow_lib" "$q_flow"
+        if [ "$flow" = pipeline-synthesize ]; then printf '        _nightly_writers\n'; fi
+        emit_day_note_refresh "$q_timeline" "$q_vault" '        '
         printf '        exit 0\n'
         printf '    fi\n'
     fi
@@ -765,6 +891,8 @@ emit_runner() {
         fi
         printf '        _sid=$(%s --append-start %s "" "" claude %s %s "$log" "$$" 2>/dev/null) || _sid=\n' "$q_flow_lib" "$q_flow" "$q_model" "$q_task"
         printf '        test "$_sid" != "" && %s --append-end %s "$_sid" "" 0 skipped 0 bank-at-threshold >/dev/null 2>&1 || true\n' "$q_flow_lib" "$q_flow"
+        if [ "$flow" = pipeline-synthesize ]; then printf '        _nightly_writers\n'; fi
+        emit_day_note_refresh "$q_timeline" "$q_vault" '        '
         printf '        exit 0\n'
         printf '    fi\n'
     fi
@@ -780,7 +908,10 @@ emit_runner() {
     # only affects --print mode, and cadence runners are interactive-shaped.
     # --permission-mode is EXPLICIT: never inherit a default that could be
     # bypassPermissions (billing rule).
-    printf '        _rc=0; %s --model %s --permission-mode %s --settings %s %s < /dev/null || _rc=$?\n' "$q_claude" "$q_model" "$CADENCE_PERMISSION_MODE" "$q_settings" "$q_prompt"
+    local q_caps="" q_noagent=""
+    [ -z "${SUBAGENT_CAPS_ENV[0]:-}" ] || q_caps="env ${SUBAGENT_CAPS_ENV[*]} "
+    [ -z "$q_caps" ] || ! subagent_caps_is_haiku "$q_model" || q_noagent="--disallowedTools Agent "
+    printf '        _rc=0; %s%s --model %s %s--permission-mode %s --settings %s %s < /dev/null || _rc=$?\n' "$q_caps" "$q_claude" "$q_model" "$q_noagent" "$CADENCE_PERMISSION_MODE" "$q_settings" "$q_prompt"
     # Fail-closed fallback (coderabbit #1762): classifier unavailable/silent ->
     # parked on rc 0, error otherwise -- never complete by default.
     printf '        _flow_outcome=$(%s --classify "$_rc" "$log" "" %s 2>/dev/null) || _flow_outcome=\n' "$q_flow_lib" "$WORKER_SESSION_DONE_MARKER"
@@ -817,14 +948,12 @@ emit_runner() {
     if [ -n "$q_gate_lib" ]; then
         printf '    { [ "$_flow_outcome" = complete ] && %s --stamp .; } || true\n' "$q_gate_lib"
     fi
+    if [ "$flow" = pipeline-synthesize ]; then printf '    _nightly_writers\n'; fi
     # Refresh the day note's `## Clip pipeline` + `## Daily report`
     # sections after the worker. Must-not-abort: it runs after _rc / _flow_outcome
     # are final and writes only its own _tl_rc, so a failing timeline logs and
     # the runner's exit code and the WORKER-FAILED logic above are untouched.
-    if [ -n "$q_timeline" ]; then
-        printf '    _tl_rc=0; node %s --vault %s --date "$(date +%%Y-%%m-%%d)" || _tl_rc=$?\n' "$q_timeline" "$q_vault"
-        printf '    if [ "$_tl_rc" != 0 ]; then echo "[daily-timeline failed rc=$_tl_rc - continuing]"; fi\n'
-    fi
+    emit_day_note_refresh "$q_timeline" "$q_vault" '    '
     printf '} >> "$log" 2>&1\n'
 # A parked worker (zero rc, no marker) exits 3 so cron/the operator
 # sees a failure; it covers any
@@ -1005,6 +1134,9 @@ cmd_arm() {
     q_gate_lib=$(printf '%q' "$SYNTH_GATE")
     q_alert_lib=$(printf '%q' "$CADENCE_ALERT")
     q_timeline=$(printf '%q' "$HIMMEL_ROOT/marketplace/plugins/obsidian-triage/tools/daily-timeline.mjs")
+    NIGHTLY_FEED_TOOL=$(printf '%q' "$TRIAGE_TOOLS/feed-clip.mjs")
+    NIGHTLY_PROMOTE_TOOL=$(printf '%q' "$TRIAGE_TOOLS/synthesize-stubs.mjs")
+    NIGHTLY_ACTIONS_TOOL=$(printf '%q' "$TRIAGE_TOOLS/apply-clip-actions.mjs")
     # Shared arm-time PATH snapshot — one helper, both emitters,
     # so they can no longer disagree about what a cadence runner's PATH is.
     q_runner_path=$(runner_path_snapshot "$PATH" "$node_dir")
@@ -1127,6 +1259,10 @@ cmd_arm() {
   $TASK_HARVEST  daily   $HARVEST_TIME  [model: $HARVEST_MODEL]  -> $DAILY_CHAIN
   $TASK_SYNTH    daily   $SYNTH_TIME    [model: $SYNTH_MODEL]    -> /synthesize-clips + /archive-clips
   $TASK_HEALTH   $HEALTH_CADENCE_LABEL   [model: $HEALTH_MODEL]   -> vault-lint (obsidian-triage:vault-lint)
+  No-model steps inside them, one log line each:
+    [nightly-feeds]    before the harvest: feed pull, at most $FEED_CAP new clips per feed
+    [nightly-promote]  after the synthesis: subject promotion, at most $PROMOTE_LIMIT pages
+    [nightly-actions]  after the promotion: daily-note actions, at most $ACTIONS_LIMIT
   Vault: $VAULT
   Runner .sh: $BAT_DIR
 

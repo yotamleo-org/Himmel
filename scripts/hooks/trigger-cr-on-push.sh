@@ -16,12 +16,12 @@
 #
 # Sibling, not a merge into trigger-cr-on-pr-create.sh: the two fire on
 # different command shapes (`gh pr create` vs `git push`) and need different
-# fast-path tokens; the two files stay double-post-safe because BOTH read and
+# fast-path tokens; the two files dedup each other because BOTH read and
 # write the SAME ledger (scripts/lib/coderabbit-trigger-ledger.sh) — whichever hook
 # runs first for a given head SHA wins, the other becomes a no-op. Hooks
-# under one PostToolUse matcher run sequentially, so there is no race between
-# a `git push && gh pr create` compound command hitting both hooks in one
-# dispatch.
+# under one PostToolUse matcher may run in parallel, so a `git push && gh pr
+# create` compound can hit both at once; the shared per-head ledger keeps
+# that race to at most one extra review comment.
 #
 # GitHub is the source of truth for "did the push land", not tool_response
 # exit-code sniffing: this hook always asks `gh pr view` what the PR's
@@ -33,21 +33,14 @@
 # trigger-cr-on-pr-create.sh: a PostToolUse hook cannot un-push, and a failure
 # here must never strand a successful push.
 #
-# ponytail: resolves the PR via `gh pr view` for the CURRENT checked-out
-# branch — it does not parse the pushed ref out of the `git push` command.
-# DELIBERATE (a decision, not an oversight): himmel's structural invariant is one branch per worktree, so
-# "current checked-out branch" and "the branch this push just advanced" are
-# the same thing in every supported workflow. If that assumption ever breaks
-# — a push naming a DIFFERENT remote ref than the checked-out branch — the
-# trigger silently doesn't fire for that PR: its head advances but stays on
-# CodeRabbit's "Review skipped" status until someone
-# triggers it manually. Upgrade path: parse the destination
-# ref from the command if that ceiling is ever actually hit.
 #
 # Input: PostToolUse JSON on stdin. Bash shape:
 #   { "tool_name": "Bash",
 #     "tool_input": { "command": "git push ..." },
 #     "tool_response": { ... } }
+# A transcript sweep and a replay show that `tool_input.command` can
+# arrive as rewritten by rtk's PreToolUse hook (`rtk git push`), so this
+# hook strips that wrapper before matching.
 #
 # Fail-open policy: on this script's own bugs (missing jq/gh, malformed JSON,
 # no PR for the branch, ledger unreadable) we exit 0, optionally with a
@@ -129,6 +122,8 @@ cmd=${cmd//$'\r'/}
 # already normalised at the capture boundary above, so this only has to undo
 # the bare-LF continuation bash itself elides.
 cmd=${cmd//\\$'\n'/ }
+# shellcheck disable=SC2016  # literal $ inside the character class
+if _rtk_out=$(printf '%s\n' "$cmd" | sed -E 's/(^|[;&|`$(])([[:space:]]*)rtk[[:space:]]+(proxy[[:space:]]+)?/\1\2/g'); then cmd=$_rtk_out; fi
 
 # Anchored: `git push` only at a command position — same rationale and same
 # POSIX bracket classes (no `\s`/`\b` — BSD grep would silently never match)

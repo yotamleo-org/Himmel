@@ -53,7 +53,7 @@ check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1: [$2] != [$3]"; fi; 
 contains() { case "$2" in *"$3"*) pass "$1" ;; *) fail "$1: missing [$3] in [$2]" ;; esac; }
 lacks() { case "$2" in *"$3"*) fail "$1: unexpected [$3] in [$2]" ;; *) pass "$1" ;; esac; }
 
-export HANDOVER_DIR="$W/root"
+export HANDOVER_DIR="$W/root" TICKET_STATUS_STATE_DIR="$W/ts-state"
 B="$W/root/u/himmel"
 mkdir -p "$B" "$W/bin" "$W/fifo" "$W/projects/proj" "$W/sessions" "$W/launch" "$W/state" "$W/digest"
 
@@ -78,6 +78,9 @@ export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$W/leg-failures.jsonl" HIMMEL_EVAL
 unset HIMMEL_BUS_NAME
 export WORKER_SESSION_DIGEST_STATE_DIR="$W/digest" WORKER_SESSION_DIGEST_SETTLE_MAX=0 WORKER_SESSION_DIGEST_SETTLE_QUIET=0
 export CLOSE_WRAPPED_WORKER_PROJECTS_DIR="$W/projects" CLOSE_WRAPPED_WORKER_SESSIONS_DIR="$W/sessions"
+export HIMMEL_SUBAGENT_STATE_DIR="$W/subagent-state"
+mkdir -p "$HIMMEL_SUBAGENT_STATE_DIR"
+LSA_KMAX="$(sed -n 's/^KNOWN_MAX=\([0-9.]*\)$/\1/p' "$CK/live-subagents.sh")"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$W/bin/close-sweep-noop"; chmod +x "$W/bin/close-sweep-noop"
 export CLOSE_SWEEP_STATE_DIR="$W/close-sweep" CLOSE_SWEEP_BIN="$W/bin/close-sweep-noop"
 # append-results.sh moves Jira on a LIVE bullet; never from a test
@@ -127,7 +130,7 @@ spawn_worker HIMMEL-9002-N2-beta$$-2026-10-11; P2="$SPAWNED"
 spawn_worker HIMMEL-9003-N3-gamma$$-2026-10-11; P3="$SPAWNED"
 # close-wrapped-worker.sh reads the matched pid's session record, then its transcript
 SID=11111111-2222-3333-4444-555555555555
-printf '%s\n' '{"type":"user","timestamp":"2026-10-11T10:00:00Z"}' > "$W/projects/proj/$SID.jsonl"
+printf '{"type":"user","timestamp":"2026-10-11T10:00:00Z","version":"%s"}\n' "$LSA_KMAX" > "$W/projects/proj/$SID.jsonl"
 printf '{"sessionId":"%s"}\n' "$SID" > "$W/sessions/$P1.json"
 
 # The chief's Live state: N3's nonce carries the PREVIOUS chief's letter (DB);
@@ -154,21 +157,32 @@ tick_field() {
     printf '%s\n' "$out" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1
 }
 render_board() {
-    rm -f "$W/board.html"    # a failed render must not leave a prior page to read
-    node "$CK/board.mjs" --doc "$C" --workers "$WORKERS" --out "$W/board.html" --repo "$REPO" >/dev/null 2>&1
-    cat "$W/board.html" 2>/dev/null
+    rm -f "$W/board.json"
+    node "$CK/board.mjs" --doc "$C" --workers "$WORKERS" --json "$W/board.json" --repo "$REPO" >/dev/null 2>&1
+    cat "$W/board.json" 2>/dev/null
 }
+need_verbs() { printf '%s' "$1" | jq -r '[.needs_you[]? | "\(.leg):\(.verb)"] | join(",")' 2>/dev/null; }
+
+mkdir -p "$TICKET_STATUS_STATE_DIR"
+spool_key="$(bash -c '. "$1" && jira_project_key' _ "$REPO/scripts/lib/jira-project.sh" 2>/dev/null)-374"
+printf '## Ticket coverage\n- the live proof: owed \342\206\222 proof by 2099-01-01\n' \
+    | python3 -I "$REPO/scripts/lib/pr_remainder.py" --owed-lines \
+    | python3 -I "$CK/owed-events.py" spool --key "$spool_key" --pr 91 --repo acme/repo --spool "$TICKET_STATUS_STATE_DIR/owe-spool.jsonl"
+spool_id="$(jq -r .identity "$TICKET_STATUS_STATE_DIR/owe-spool.jsonl" 2>/dev/null)"
 
 # ---- 1. FINDING stays visible until RESOLVED --------------------------------
 check "tails: FINDING is N2's status" "$(tick_field tails)" "N1:LIVE,N2:FINDING,N3:LIVE"
+check "the tick drains the row planted in its temp TICKET_STATUS_STATE_DIR spool into its bucket" \
+    "$(jq -r --arg i "$spool_id" 'select(.identity == $i) | .key' "$B/owed.jsonl" 2>/dev/null | head -n 1)" "$spool_key"
+rm -f "$B/owed.jsonl" "$TICKET_STATUS_STATE_DIR/owe-spool.jsonl"
 check "tails: FINDING persists across a second tick" "$(tick_field tails)" "N1:LIVE,N2:FINDING,N3:LIVE"
 check "workers: every held worker is FRESH" "$(tick_field workers)" "N1:FRESH,N2:FRESH,N3:FRESH"
-contains "board: FINDING asks for a ruling" "$(render_board)" "FINDING — needs a ruling"
+contains "board: FINDING asks for a ruling" "$(need_verbs "$(render_board)")" "N2:decide"
 bash "$AR" "$L2" "RESOLVED — ruling received, see chief message" >/dev/null
 check "tails: RESOLVED retires the FINDING" "$(tick_field tails)" "N1:LIVE,N2:RESOLVED,N3:LIVE"
 board_after="$(render_board)"
-contains "board: the re-render produced a page" "$board_after" "</html>"
-lacks "board: no ruling ask after RESOLVED" "$board_after" "FINDING — needs a ruling"
+check "board: the re-render produced the board json" "$(printf '%s' "$board_after" | jq -r .schema 2>/dev/null)" "himmel.board/1"
+lacks "board: no ruling ask after RESOLVED" "$(need_verbs "$board_after")" "N2:decide"
 
 # ---- 2. succession: relay, token kept ---------------------------------------
 check "nonces: a previous chief's letter reads UNCONFIRMED" "$(tick_field nonces)" "UNCONFIRMED:N3"

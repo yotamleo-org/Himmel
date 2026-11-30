@@ -213,7 +213,7 @@ t7dfl="$W/sigdfl.py"
 printf '%s\n' 'import os, signal, sys' 'signal.signal(signal.SIGINT, signal.SIG_DFL)' "os.environ['PATH'] = os.environ.pop('T7PATH')" 'os.execvp(sys.argv[1], sys.argv[1:])' >"$t7dfl"
 t7py="$(command -v python3 2>/dev/null)" || t7py=""
 # python3 starts on the caller's PATH (a pyenv shim needs more than the stub dir) and hands bash the restricted one.
-if [ -n "$t7py" ] && "$t7py" -I -c ':' >/dev/null 2>&1; then
+if [ -n "$t7py" ] && "$t7py" -I -c pass >/dev/null 2>&1; then
     got="$(T7PATH="$d7" "$t7py" -I "$t7dfl" "$BASH_BIN" "$t7int" "$PORTF" "$t7pid" "$t7ic" 2>/dev/null)"
 else
     got="$(PATH="$d7" "$BASH_BIN" "$t7int" "$PORTF" "$t7pid" "$t7ic" 2>/dev/null)"
@@ -262,6 +262,17 @@ eval "$(sed -n '/^_secs() {/,/^}/p' "$SCRIPT_DIR/shims/timeout")"
 eq "T7 _secs keeps a day fraction finer than a microsecond (0.0000009d)" "$(_secs 0.0000009d)" "0.077760"
 eq "T7 _secs 1.5m is 90" "$(_secs 1.5m)" "90"
 eq "T7 _secs .5 is 0.500000" "$(_secs .5)" "0.500000"
+
+if command -v perl >/dev/null 2>&1; then
+    got=$( ( trap '' INT; "$BASH_BIN" "$SCRIPT_DIR/shims/timeout" 10 "$BASH_BIN" -c 'kill -INT $$; echo survived' ) 2>/dev/null; echo "rc=$?" )
+    eq "T8 a command run by the shim while it ignores SIGINT gets the default (dies on INT, rc 130)" "$got" "rc=130"
+    rc=0; t0=$SECONDS
+    ( trap '' INT; "$BASH_BIN" "$SCRIPT_DIR/shims/timeout" -s INT 1 sleep 8 ) >/dev/null 2>&1 || rc=$?
+    eq "T8 -s INT ends a sleeper although the shim inherited SIGINT ignored (rc 124)" "$rc" "124"
+    if [ $((SECONDS - t0)) -lt 5 ]; then ok "T8 the INT reached the sleeper in time"; else bad "T8 the INT took $((SECONDS - t0))s"; fi
+else
+    echo "  skip: T8 needs perl to reset an inherited SIGINT"
+fi
 
 echo "[test-timeout-bin] $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

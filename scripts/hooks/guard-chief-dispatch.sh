@@ -44,7 +44,7 @@
 # ones left, and both are load-bearing (structural / audited), never
 # spoofable by the dispatch's own prompt text:
 #   * subagent_type: Explore, or judge-ro (a
-#     repo agent whose frontmatter pins tools Read, Grep, Glob, Bash, or that
+#     repo agent whose frontmatter pins tools Read, Bash (Grep, Glob optional), or that
 #     line plus Write, checked at dispatch; guard-judge-write-scope.sh confines
 #     that Write to a judge dir judge-dir.sh made), or
 #     brief-drafter (a repo agent whose frontmatter pins tools
@@ -159,7 +159,7 @@ subagent_type="${subagent_type%x}"
 subagent_type="${subagent_type%$'\n'}"
 # judge-ro and brief-drafter are matched exactly and keep their lane only
 # while the project agent file has one tools: line, exactly an expected one
-# (judge-ro: Read, Grep, Glob, Bash, or that line plus Write, which
+# (judge-ro: Read, Bash (with or without Grep, Glob), or that line plus Write, which
 # guard-judge-write-scope.sh confines to a judge dir judge-dir.sh made;
 # brief-drafter: Read, Write, Edit, Bash). A file that grants more, or no file,
 # gets none.
@@ -173,9 +173,18 @@ case "$subagent_type" in
     Explore) exit 0 ;;
     judge-ro)
         agent_pinned "$subagent_type" 'Read, Grep, Glob, Bash' && exit 0
-        agent_pinned "$subagent_type" 'Read, Grep, Glob, Bash, Write' && exit 0 ;;
+        agent_pinned "$subagent_type" 'Read, Grep, Glob, Bash, Write' && exit 0
+        agent_pinned "$subagent_type" 'Read, Grep, Glob, Bash, Write, WebFetch, WebSearch' && exit 0
+        agent_pinned "$subagent_type" 'Read, Bash' && exit 0
+        agent_pinned "$subagent_type" 'Read, Bash, Write' && exit 0
+        agent_pinned "$subagent_type" 'Read, Bash, Write, WebFetch, WebSearch' && exit 0 ;;
+    closure-writer)
+        agent_pinned "$subagent_type" 'Read, Edit' && exit 0 ;;
+    closure-critic)
+        agent_pinned "$subagent_type" 'Read, Bash, Write' && exit 0 ;;
     brief-drafter)
-        if agent_pinned "$subagent_type" 'Read, Write, Edit, Bash'; then
+        if agent_pinned "$subagent_type" 'Read, Write, Edit, Bash' \
+            || agent_pinned "$subagent_type" 'Read, Write, Edit, Bash, WebFetch, WebSearch'; then
             log_record brief-drafter-dispatch
             exit 0
         fi ;;
@@ -190,7 +199,7 @@ grepq "$text" -Eqi '\.claude/worktrees|clean-garden\.sh|git worktree|/worktree|c
 pr_open_match=0
 grepq "$text" -Eqi 'gh pr create|open (the |a )pr([^[:alnum:]_]|$)|gh pr edit' && pr_open_match=1
 cr_gate_match=0
-grepq "$text" -Eqi '/pr-check|pr-check|cr-clean|clear-cr-marker|clear-review-marker|coderabbit' && cr_gate_match=1
+grepq "$text" -Eqi '/pr-check|pr-check|cr-clean|clear-review-marker|coderabbit' && cr_gate_match=1
 family_count=$((worktree_match + pr_open_match + cr_gate_match))
 
 # ---- chief detection (see header) ----
@@ -309,7 +318,7 @@ prompt-text read-only claim is NOT a carve-out here — three CR rounds proved i
     (audited; a per-call prefix does not reach this hook).
 
 Drafting worker briefs is a separate allowance: dispatch with subagent_type: brief-drafter
-(its agent file must pin tools Read, Write, Edit, Bash; each dispatch is logged best-effort)."
+(its agent file must pin tools Read, Write, Edit, Bash, WebFetch, WebSearch, or the line without the last two; each dispatch is logged best-effort)."
 
 reason=$(printf '%s' "$deny_msg" | jq -Rs . 2>/dev/null) \
     || reason='"guard-chief-dispatch: chief session denied a ship-flow-shaped Agent dispatch"'

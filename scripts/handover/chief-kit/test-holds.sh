@@ -6,7 +6,6 @@
 # (named by its temp path) is in the real register. Locks are real queue-lock.sh locks under the temp handover root. gh and a
 # counting/failing queue-lock are stubs. Races use 2 real processes.
 #
-# PLATFORM GUARD: the chief kit is Linux-only; GNU touch -d is used to age rows.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -65,6 +64,7 @@ EVENTS="$REG/events.log"
 esc() { local s="${1//%/%25}"; printf '%s' "${s//\//%2F}"; }
 slugdir() { printf '%s/%s' "$REG" "$(esc "${1:-$R}")"; }
 rowf() { printf '%s/%s' "$(slugdir "${2:-$R}")" "$(esc "$1")"; }
+touch_ago() { local s="$1"; shift; touch "$@" && python3 -c 'import os,sys,time; t=time.time()-int(sys.argv[1]); [os.utime(f,(t,t)) for f in sys.argv[2:]]' "$s" "$@"; }
 ev_count() { if [ -f "$EVENTS" ]; then wc -l < "$EVENTS" | tr -d ' '; else echo 0; fi; }
 # put_row <path> <key> <label> <doc> [source] [pr] [repo]: a row written by hand, aged past the grace
 put_row() {
@@ -72,7 +72,7 @@ put_row() {
     f="$(rowf "$1" "${7:-}")"
     mkdir -p "$(dirname "$f")"
     printf '%s\t%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "${5:-brief}" "${6:-}" > "$f"
-    touch -d '2 hours ago' "$f"
+    touch_ago 7200 "$f"
 }
 mkdoc() { local f="$HANDOVER_DIR/u/r/$1"; mkdir -p "$(dirname "$f")"; printf '%s\n' "${2:-# doc}" > "$f"; printf '%s' "$f"; }
 lock_hold() { bash "$QL" acquire "$1" "${2:-sess-$(basename "$1")}" > /dev/null 2>&1; }
@@ -136,7 +136,7 @@ run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c02.sh
 same "I4 a row inside the arm grace is alive (lock free)" "$RC" 1
 
 put_row scripts/c03.sh PROJ-9113 alpha "$(mkdoc PROJ-9113-case.md)"
-touch -d '1 hour' "$(rowf scripts/c03.sh)"
+touch_ago -3600 "$(rowf scripts/c03.sh)"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c03.sh
 same "I4 a future mtime counts as inside the grace" "$RC" 1
 
@@ -168,61 +168,61 @@ same "I3 a wrapped worker with an unwrapped RESUME doc under 24 h keeps its rows
 # a shared leg number or a shared stem: a stale hold costs a 24 h wait, a wrong release a double launch.
 # The old real shape (the worker wrapped its own doc, same leg, no mention) used to release the rows; it now holds.
 D11R="$(mkdoc PROJ-9420-N1b-RESUME.md '# resume doc')"
-touch -d '1 hour ago' "$D11R"
+touch_ago 3600 "$D11R"
 D11="$(mkdoc PROJ-9420-N1-case.md '- 10:00 WRAPPED — PR merged')"
 put_row scripts/c11.sh PROJ-9420 alpha "$D11"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c11.sh
 same "I3 a RESUME doc with no marks and a newer same-leg WRAPPED doc with no link to it holds (changed: a leg number is no link)" "$RC" 1
 D12R="$(mkdoc PROJ-9421-N1b-RESUME.md '# resume doc')"
-touch -d '1 hour ago' "$D12R"
+touch_ago 3600 "$D12R"
 D12="$(mkdoc PROJ-9421-N1-case.md '- 10:00 WRAPPED — resume doc PROJ-9421-N1b-RESUME.md')"
 put_row scripts/c12.sh PROJ-9421 alpha "$D12"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c12.sh
 same "I3 ... unless that WRAPPED bullet hands off to the RESUME doc (the successor lives)" "$RC" 1
 # a newer WRAPPED doc proves nothing about a RESUME doc it has no link to (the 24 h residual the chief accepted)
 D13R="$(mkdoc PROJ-9422-N1b-RESUME.md '# resume doc')"
-touch -d '1 hour ago' "$D13R"
+touch_ago 3600 "$D13R"
 D13="$(mkdoc PROJ-9422-N2-case.md '- 10:00 WRAPPED — PR merged')"
 put_row scripts/c13.sh PROJ-9422 alpha "$D13"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c13.sh
 same "I3 a different-leg newer WRAPPED doc with no mention of the RESUME doc holds (unchanged result, now because no link exists, not because of the leg)" "$RC" 1
 D14R="$(mkdoc PROJ-9423-N1b-RESUME.md '# resume doc')"
-touch -d '1 hour ago' "$D14R"
+touch_ago 3600 "$D14R"
 D14="$(mkdoc PROJ-9423-N2-case.md $'> **Prior art:** PROJ-9423-N1b-RESUME.md\n- 10:00 WRAPPED — PR merged')"
 put_row scripts/c14.sh PROJ-9423 alpha "$D14"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c14.sh
 same "I3 a different-leg WRAPPED doc naming the RESUME doc outside its last WRAPPED bullet consumes it" "$RC" 0
 D15R="$(mkdoc PROJ-9424-case-RESUME.md '# resume doc')"
-touch -d '1 hour ago' "$D15R"
+touch_ago 3600 "$D15R"
 D15="$(mkdoc PROJ-9424-case.md '- 10:00 WRAPPED — PR merged')"
 put_row scripts/c15.sh PROJ-9424 alpha "$D15"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c15.sh
 same "I3 a WRAPPED doc named as the RESUME doc minus -RESUME, with no mention of it, holds (changed: a shared stem is no link)" "$RC" 1
 # a RESUME doc made AFTER its stem doc wrapped is new live work: the stem doc's WRAPPED bullet cannot have released it
 D18="$(mkdoc PROJ-9427-case.md '- 10:00 WRAPPED — PR merged')"
-touch -d '3 hours ago' "$D18"
+touch_ago 10800 "$D18"
 mkdoc PROJ-9427-case-RESUME.md '# resume doc, made after the stem doc wrapped' > /dev/null
 put_row scripts/c18.sh PROJ-9427 alpha "$D18"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c18.sh
 same "I3 a RESUME doc created after its stem doc wrapped, the last WRAPPED bullet not naming it, holds" "$RC" 1
 D16R="$(mkdoc PROJ-9425-N7f-RESUME.md '# resume doc')"
-touch -d '1 hour ago' "$D16R"
+touch_ago 3600 "$D16R"
 D16="$(mkdoc PROJ-9425-N7c-case.md $'- 09:00 LIVE — PROJ-9425-N7f-RESUME.md\n- 10:00 WRAPPED — handed to PROJ-9425-N7f-RESUME.md')"
 put_row scripts/c16.sh PROJ-9425 alpha "$D16"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c16.sh
 same "I3 a same-leg WRAPPED doc whose last bullet names the RESUME doc still holds, a mention elsewhere too" "$RC" 1
 # touching an old WRAPPED doc of the leg (a later edit bumps its mtime past the RESUME doc) must not release a live RESUME's rows
 D17R="$(mkdoc PROJ-9426-N3b-RESUME.md '# resume doc')"
-touch -d '1 hour ago' "$D17R"
+touch_ago 3600 "$D17R"
 D17="$(mkdoc PROJ-9426-N3-case.md '- 10:00 WRAPPED — PR merged')"
-touch -d '3 hours ago' "$D17"
+touch_ago 10800 "$D17"
 touch "$D17"
 put_row scripts/c17.sh PROJ-9426 alpha "$D17"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c17.sh
 same "I3 touching an old WRAPPED doc of the leg no longer releases a live RESUME doc's rows" "$RC" 1
 
 mkdoc PROJ-9118-N1-RESUME.md '# resume doc' > /dev/null
-touch -d '25 hours ago' "$HANDOVER_DIR/u/r/PROJ-9118-N1-RESUME.md"
+touch_ago 90000 "$HANDOVER_DIR/u/r/PROJ-9118-N1-RESUME.md"
 put_row scripts/c08.sh PROJ-9118 alpha "$(mkdoc PROJ-9118-case.md)"
 run hp claim --key $K2 --label beta --doc "$DB" --repo "$R" scripts/c08.sh
 same "I3 a RESUME doc over 24 h no longer holds the rows (taken over)" "$RC" 0
@@ -326,7 +326,7 @@ fault_case() {  # fault_case <name> <path> <env-prefix...> ; the row at <path> m
 }
 put_row scripts/f2.sh PROJ-9150 alpha "$(mkdoc PROJ-9150-case.md)"
 printf 'not a row\n' > "$(rowf scripts/f2.sh)"
-touch -d '2 hours ago' "$(rowf scripts/f2.sh)"
+touch_ago 7200 "$(rowf scripts/f2.sh)"
 fault_case "a corrupt row" scripts/f2.sh X=1
 same "I5 the corrupt row is left in place" "$(cat "$(rowf scripts/f2.sh)")" "not a row"
 put_row scripts/f3.sh PROJ-9151 alpha "$(mkdoc PROJ-9151-case.md)"
@@ -672,7 +672,7 @@ same "F7 read --keys over readable rows exits 0" "$RC" 0
 printf 'not a row\n' > "$(rowf scripts/z2.sh "$R4")"
 printf 'PROJ-9331\tlab\t%s\tbogus-source\t\n' "$DB" > "$(rowf scripts/z3.sh "$R4")"
 printf 'PROJ-9332\tlab\t\377\tbrief\t\n' > "$(rowf scripts/z5.sh "$R4")"
-touch -d '2 hours ago' "$(rowf scripts/z2.sh "$R4")" "$(rowf scripts/z3.sh "$R4")" "$(rowf scripts/z5.sh "$R4")"
+touch_ago 7200 "$(rowf scripts/z2.sh "$R4")" "$(rowf scripts/z3.sh "$R4")" "$(rowf scripts/z5.sh "$R4")"
 run hp read --repo "$R4" --keys
 same "F7 read --keys with unreadable rows still exits 0 (one junk row must not fault the whole read)" "$RC" 0
 contains "F7 ... names the rows on stderr" "$ERR" scripts/z2.sh
@@ -705,7 +705,7 @@ git -C "$R5" init -q -b main || exit 1
 mkdir -p "$(slugdir "$R5")"
 printf 'PROJ-9351\tlab\t%s\tbrief\t\n' "$(mkdoc PROJ-9351-case.md)" > "$(rowf scripts/a1.sh "$R5")"
 printf 'PROJ-9351\tlab\t%s\tbogus-source\t\n' "$DB" > "$(rowf scripts/b1.sh "$R5")"
-touch -d '2 hours ago' "$(rowf scripts/a1.sh "$R5")" "$(rowf scripts/b1.sh "$R5")"
+touch_ago 7200 "$(rowf scripts/a1.sh "$R5")" "$(rowf scripts/b1.sh "$R5")"
 run hp read --repo "$R5" --keys
 same "F7b read --keys: a dead row then a junk row of the same key reads that key unknown, never dead" "$(printf '%s\n' "$OUT" | grep '^PROJ-9351')" "$(printf 'PROJ-9351\tunknown\t2')"
 
@@ -718,7 +718,7 @@ same "T2 seed: a claim fault exits 3" "$RC" 3
 same "T2 seed: the rows made before and after the fault are kept" "$(cut -f1 "$(rowf scripts/t2ok.sh)")" PROJ-9401
 
 DT2P="$(mkdoc PROJ-9402-N1-case.md '> **Writes:** scripts/t2fb.sh')"
-touch -d '1 hour ago' "$DT2P"
+touch_ago 3600 "$DT2P"
 DT2="$(mkdoc PROJ-9402-N1b-case-RESUME.md '# resume doc, no Writes line')"
 run hp seed --key PROJ-9402 --label N1b --doc "$DT2" --repo "$R"
 same "T2 seed: a doc with no Writes line falls back to the newest doc of the key that has one (exit 0)" "$RC" 0
@@ -729,7 +729,7 @@ same "T2 seed: no Writes anywhere exits 0" "$RC" 0
 same "T2 seed: ... and makes no row" "$(grep -rlF "$DT3" "$(slugdir)" 2>/dev/null | wc -l | tr -d ' ')" 0
 # the fallback is for a RESUME doc only; a plain brief with no Writes line seeds nothing of its predecessor's
 DT4P="$(mkdoc PROJ-9406-N1-case.md '> **Writes:** scripts/t2fb2.sh')"
-touch -d '1 hour ago' "$DT4P"
+touch_ago 3600 "$DT4P"
 DT4="$(mkdoc PROJ-9406-N2-case.md '# plain brief, no Writes line')"
 run hp seed --key PROJ-9406 --label N2 --doc "$DT4" --repo "$R"
 same "T2 seed: a non-RESUME doc with no Writes line does not inherit the predecessor's files: exit 0, no row" "$RC|$([ -e "$(rowf scripts/t2fb2.sh)" ] && echo row || echo none)" "0|none"
@@ -789,9 +789,9 @@ same "T2 seed: ... the row made before the deadline is kept" "$(cut -f1 "$(rowf 
 
 # a holder with 10 docs and a hung lock script: the deadline is a ceiling for the whole row, not 15 s a doc
 for i in 1 2 3 4 5 6 7 8 9 10; do mkdoc "PROJ-9430-N$i-case.md" '# doc' > /dev/null; done
-touch -d '2 hours ago' "$HANDOVER_DIR"/u/r/PROJ-9430-N*-case.md
+touch_ago 7200 "$HANDOVER_DIR"/u/r/PROJ-9430-N*-case.md
 put_row scripts/t2ten.sh PROJ-9430 ten "$HANDOVER_DIR/u/r/PROJ-9430-N1-case.md"
-touch -d '2 hours ago' "$(rowf scripts/t2ten.sh)"
+touch_ago 7200 "$(rowf scripts/t2ten.sh)"
 : > "$W/ql-hang-calls"
 DT10="$(mkdoc PROJ-9431-case.md '> **Writes:** scripts/t2ten.sh')"
 t0="$(date +%s)"
@@ -844,7 +844,7 @@ contains "T2 backfill: the overlap is named" "$OUT" "N3 overlap"
 same "T2 backfill: a non-WRAPPED worker gets its row with its label" "$(cut -f1,2 "$(rowf scripts/t2ba.sh)" | tr '\t' ' ')" "PROJ-9410 N1"
 same "T2 backfill: a WRAPPED worker gets none" "$([ -e "$(rowf scripts/t2bb.sh)" ] && echo row || echo none)" none
 lock_hold "$BA"
-touch -d '2 hours ago' "$(rowf scripts/t2ba.sh)"
+touch_ago 7200 "$(rowf scripts/t2ba.sh)"
 run hp alive --repo "$R" scripts/t2ba.sh
 same "T2 backfill: a row past the grace with the worker's lock held reads alive" "$OUT" alive
 
@@ -1149,9 +1149,59 @@ same "R3.3 an ask on a CI workflow prints hold-ask-operator as field 5" "$(print
 same "R3.3 ... in a five-field line" "$(printf '%s' "$OUT" | awk -F'\t' '{print NF}')" 5
 OUT=$(printf '%s\n' "$L1" | env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" summary --repo "$R10" --live-docs - --open-prs none 2>/dev/null)
 same "9186 summary: with no open PR the pr row is stale too (2), no other count moves" "$OUT" "1/2/1"
+D9626="$(mkdoc PROJ-9626-case.md)"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs '#4702'
+same "10632 an ask whose asker has no lock and no row on an open PR is dropped" "$RC:$OUT" "0:"
+printf 'PROJ-9626\tlab\n' > "$(rowf scripts/s9626b.sh "$R10")"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs '#4702'
+same "10632 an unparseable row of the asker's key keeps the ask" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-9626"
+printf 'junk\n' > "$(rowf scripts/s9626b.sh "$R10")"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs '#4702'
+same "10632 an unparseable row whose key cannot be read keeps every ask" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-9626"
+rm -f "$(rowf scripts/s9626b.sh "$R10")"
+put_row scripts/s9626.sh PROJ-9626 lab "$D9626" pr 4702 "$R10"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs '#4702'
+same "10632 the asker's row on an open PR keeps the ask" "$RC:$(printf '%s' "$OUT" | cut -f1,5)" "$(printf '0:PROJ-9626\thold-ask-chief')"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs none
+same "10632 the same row once its PR is no longer open drops the ask" "$RC:$OUT" "0:"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs '?'
+same "10632 an unread open-PR list (?) keeps the ask" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-9626"
+run env HOLDS_QUEUE_LOCK="$W/bin/ql-rc1" HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs none
+same "10632 a queue-lock sweep that fails keeps the ask" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-9626"
+lock_hold "$D9626"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10" --open-prs none
+same "10632 a live worker (its lock held) keeps the ask with no open PR" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-9626"
+rm -f "$(rowf scripts/s9626.sh "$R10")"
 : > "$(rowf scripts/check-ci.sh "$R10").grant.PROJ-9626"
 run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
 same "9186 a granted ask is no longer pending" "$OUT" ""
+printf '%s\tdeny\tscripts/ci/free-11544.sh\tPROJ-11544\tnobody\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$EVENTS"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+same "11544 a deny of a trust path nobody holds is a pending chief ask" "$RC:$(printf '%s' "$OUT" | cut -f1-3,5)" "$(printf '0:PROJ-11544\tscripts/ci/free-11544.sh\tnobody\thold-ask-chief')"
+put_row scripts/ci/free-11544.sh PROJ-9627 holder "$(mkdoc PROJ-9627-case.md)" brief "" "$R10"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+same "11544 a nobody ask stays pending over a row of another key (a dead holder's)" "$RC:$(printf '%s' "$OUT" | cut -f1)" "0:PROJ-11544"
+put_row scripts/ci/free-11544.sh PROJ-11544 asker "$(mkdoc PROJ-11544-case.md)" claim "" "$R10"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+same "11544 a nobody ask drops once the asker holds the path" "$RC:$OUT" "0:"
+rm -f "$(rowf scripts/ci/free-11544.sh "$R10")"
+put_row scripts/ci/dead-11544.sh PROJ-9627 holder "$(mkdoc PROJ-9627-case.md)" brief "" "$R10"
+before="$(ev_count)"
+run hp claim --key PROJ-11545 --label asker --doc "$(mkdoc PROJ-11545-case.md)" --repo "$R10" --free-route scripts/ci/dead-11544.sh
+same "11544 claim --free-route on a dead holder's trust-path row: exit 1" "$RC" 1
+contains "11544 ... names the route" "$ERR" "holds-free: chief"
+same "11544 ... takes nothing over" "$(cut -f1 "$(rowf scripts/ci/dead-11544.sh "$R10")")" PROJ-9627
+same "11544 ... logs one deny naming no holder" "$(ev_count):$(tail -n 1 "$EVENTS" | cut -f2-5)" "$((before + 1)):$(printf 'deny\tscripts/ci/dead-11544.sh\tPROJ-11545\tnobody')"
+run hp claim --key PROJ-11545 --label asker --doc "$(mkdoc PROJ-11545-case.md)" --repo "$R10" --free-route scripts/d-11544.sh
+same "11544 claim --free-route on a non-trust path: claimed (exit 0)" "$RC" 0
+put_row scripts/d-11544.sh PROJ-9627 holder "$(mkdoc PROJ-9627-case.md)" brief "" "$R10"
+run hp claim --key PROJ-11545 --label asker --doc "$(mkdoc PROJ-11545-case.md)" --repo "$R10" --free-route scripts/d-11544.sh
+same "11544 claim --free-route on a dead holder's non-trust row: taken over (exit 0)" "$RC:$(cut -f1 "$(rowf scripts/d-11544.sh "$R10")")" 0:PROJ-11545
+run hp claim --key PROJ-11545 --label asker --doc "$(mkdoc PROJ-11545-case.md)" --repo "$R10" scripts/ci/dead-11544.sh
+same "11544 claim with no --free-route still takes a dead holder's trust-path row over" "$RC:$(cut -f1 "$(rowf scripts/ci/dead-11544.sh "$R10")")" 0:PROJ-11545
+: > "$(rowf scripts/ci/free-11544.sh "$R10").grant.PROJ-11544"
+run env HOLDS_MIRROR="$W/mirror9186" python3 -I "$SUT" asks --repo "$R10"
+same "11544 a granted free ask is no longer pending" "$RC:$OUT" "0:"
 run hp summary --repo "$W/repo-9186-no-register"
 same "9186 summary prints nothing when this repo has never had a register directory" "$RC:$OUT" "0:"
 if [ "$(id -u)" != 0 ]; then  # root reads a mode-000 directory
@@ -1293,7 +1343,7 @@ GCQ=(python3 -I "$SUT" git-check)
 # a shell write (sed -i) then a commit by key B on a file key A holds: git's own list, no shell text involved
 GW="$(gcwt sed)"
 put_row a1.txt $K1 alpha "$gcdoc_a" brief "" "$GC"
-( cd "$GW" && sed -i 's/^/x/' a1.txt && git add a1.txt )  # gnu-ok: this suite is Linux-only (header)
+( cd "$GW" && sed -i.bak 's/^/x/' a1.txt && rm -f a1.txt.bak && git add a1.txt )
 run asw "$GW" $K2 "$gcdoc_b" beta git commit -q -m sed-change
 same "T5 an in-place shell rewrite then a commit by B on a file A holds is refused" "$((RC != 0))" 1
 contains "T5 the refusal names the holder" "$ERR" "$K1"
@@ -1308,7 +1358,7 @@ same "T5 an unheld commit passes" "$RC" 0
 same "T5 the commit claims a row with doc and label" "$(cut -f1-4 "$(rowf c1.txt "$GC")" 2>/dev/null | tr '\t' ' ')" "$K2 beta $gcdoc_b claim"
 
 # I12: that row aged past the grace, the holder's real lock held: a rival's commit is refused
-touch -d '2 hours ago' "$(rowf c1.txt "$GC")"
+touch_ago 7200 "$(rowf c1.txt "$GC")"
 GW="$(gcwt rival)"
 ( cd "$GW" && echo r >> c1.txt && git add c1.txt )
 run asw "$GW" $K1 "$gcdoc_a" alpha git commit -q -m rival
@@ -1377,7 +1427,7 @@ put_row q1.txt $K1 branch:feat/other "" pr 55 "$GC"; touch "$(rowf q1.txt "$GC")
 run asw "$GW" $K2 "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-base" "${GCQ[@]}" --push
 same "T5 a push over a file a fresh pr row holds is refused" "$RC" 1
 contains "T5 the push refusal names the holder" "$ERR" "$K1"
-touch -d '31 minutes ago' "$(rowf q1.txt "$GC")"
+touch_ago 1860 "$(rowf q1.txt "$GC")"
 run asw "$GW" $K2 "$gcdoc_b" beta env HOLDS_GH="$W/bin/gh-base" "${GCQ[@]}" --push
 same "T5 a pr row over 30 minutes old passes" "$RC" 0
 put_row q1.txt $K1 branch:feat/prrow "" pr 55 "$GC"; touch "$(rowf q1.txt "$GC")"
@@ -1558,6 +1608,393 @@ same "S7 control: the base read logs tok=main" "$(ttlog '^tok=main argv=pr view 
 run asw "$GW" $K2 "$gcdoc_b" beta "${TTW[@]}" HOLDS_QUEUE_LOCK="$QL" GH_STUB_DELEGATE="$W/bin/gh-base" GH_BASE=feat/parent python3 -I "$GC/scripts/handover/chief-kit/holds.py" git-check --push
 same "S7 no helper beside holds.py: the base read falls back to gh on main and the push passes" "$RC" 0
 same "S7 no helper: the base read logs tok=main" "$(ttlog '^tok=main argv=pr view --json baseRefName')" 1
+
+# ---- a gc pass resumes where the last one stopped, so a slow alive prefix cannot starve a later dead row
+# Each pass is a fresh process (a restart) with the BOX shrunk, so a register bigger than one box takes several passes.
+GCSLOW="$W/bin/gh-gcslow"
+# shellcheck disable=SC2016  # the stub's $3 and ${GC_GH_SLEEP} stay literal
+printf '#!/usr/bin/env bash\nsleep "${GC_GH_SLEEP:-0}"\ncase "$3" in 7*) echo OPEN ;; *) echo MERGED ;; esac\n' > "$GCSLOW"
+chmod +x "$GCSLOW"
+cat > "$W/gcbox.py" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("holds", sys.argv[1]); h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
+h.BOX = float(sys.argv[2]); sys.exit(h.main(["gc", "--repo", sys.argv[3]]))
+PY
+# shellcheck disable=SC2329  # run through `run gcbox`
+gcbox() { # <BOX seconds> <repo>: one gc pass in a new process
+    python3 -I "$W/gcbox.py" "$SUT" "$1" "$2"
+}
+gone_or_row() { if [ -e "$1" ]; then echo row; else echo none; fi; }
+GCCUR() { printf '%s/gc-cursor.%s' "$REG" "$(esc "$1")"; }
+GCLOCK() { printf '%s/gc-lock.%s' "$REG" "$(esc "$1")"; }
+
+RG="$W/repo-gc"; mkdir -p "$RG"; git -C "$RG" init -q -b main
+for i in 1 2 3 4 5 6; do put_row "scripts/a$i.sh" "PROJ-970$i" lab "" pr "700$i" "$RG"; done
+put_row scripts/z1.sh PROJ-9791 lab "" pr 8001 "$RG"
+put_row scripts/z2.sh PROJ-9792 lab "" pr 8002 "$RG"
+for _ in 1 2 3 4 5 6 7 8; do HOLDS_GH="$GCSLOW" GC_GH_SLEEP=0.4 run gcbox 1.0 "$RG"; done
+same "9885 gc: a restarted boxed pass reaches the dead rows behind a slow alive prefix" \
+    "$(gone_or_row "$(rowf scripts/z1.sh "$RG")")/$(gone_or_row "$(rowf scripts/z2.sh "$RG")")" none/none
+same "9885 gc: ... and every alive row of the prefix is still there" \
+    "$(for i in 1 2 3 4 5 6; do gone_or_row "$(rowf "scripts/a$i.sh" "$RG")"; done | sort -u | tr '\n' ' ')" "row "
+contains "9885 gc: a pass says whether it covered the whole register" "$OUT" "cycle="
+same "9885 gc: the last pass of a swept register exits 0" "$RC" 0
+
+# a dead row added behind the cursor is reached on the next sweep; a corrupt or foreign cursor costs progress, never a crash or a removal
+put_row scripts/z3.sh PROJ-9793 lab "" pr 8003 "$RG"
+printf 'not json at all' > "$(GCCUR "$RG")"
+HOLDS_GH="$GCSLOW" run gcbox 10 "$RG"
+same "9885 gc: a corrupt cursor is read as no progress: exit 0 and the dead row goes" "$RC/$(gone_or_row "$(rowf scripts/z3.sh "$RG")")" "0/none"
+same "9885 gc: ... and the corrupt cursor is rewritten as one JSON object with a position and a cycle origin" "$(python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["v"], isinstance(d["dir"], int), isinstance(d["name"], str), isinstance(d["odir"], int), isinstance(d["oname"], str))' "$(GCCUR "$RG")" 2>&1)" "2 True True True True"
+put_row scripts/z4.sh PROJ-9794 lab "" pr 8004 "$RG"
+printf '{"v":9,"dir":0,"name":"scripts%%2Fz9.sh"}\n' > "$(GCCUR "$RG")"
+HOLDS_GH="$GCSLOW" run gcbox 10 "$RG"
+same "9885 gc: a cursor of a format it does not know is ignored, not obeyed" "$RC/$(gone_or_row "$(rowf scripts/z4.sh "$RG")")" "0/none"
+put_row scripts/z5.sh PROJ-9795 lab "" pr 8005 "$RG"
+printf '{"v":1,"dir":1,"name":"zzzz"}\n' > "$(GCCUR "$RG")"
+HOLDS_GH="$GCSLOW" run gcbox 10 "$RG"
+same "9885 gc: a cursor past the last row wraps to the first" "$RC/$(gone_or_row "$(rowf scripts/z5.sh "$RG")")" "0/none"
+put_row scripts/z6.sh PROJ-9796 lab "" pr 8006 "$RG"
+printf '{"v":1,"dir":0,"name":"scripts%%2Fa3-gone.sh"}\n' > "$(GCCUR "$RG")"
+HOLDS_GH="$GCSLOW" run gcbox 10 "$RG"
+same "9885 gc: a cursor naming a row that is gone resumes at the next name" "$RC/$(gone_or_row "$(rowf scripts/z6.sh "$RG")")" "0/none"
+
+# one gc pass at a time per repo: a second one exits 0 at once, judges nothing and moves nothing
+put_row scripts/z7.sh PROJ-9797 lab "" pr 8007 "$RG"
+python3 -I -c 'import fcntl, os, sys, time
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o644); fcntl.flock(fd, fcntl.LOCK_EX); print("held", flush=True); time.sleep(float(sys.argv[2]))' "$(GCLOCK "$RG")" 4 > "$W/gcheld" &
+GCHOLD=$!
+n=0; while [ ! -s "$W/gcheld" ] && [ "$n" -lt 100 ]; do sleep 0.05; n=$((n + 1)); done
+t0=$(date +%s)
+HOLDS_GH="$GCSLOW" run gcbox 10 "$RG"
+t1=$(date +%s)
+same "9885 gc: a second pass while one is running exits 0 inside 3 s" "$RC/$([ "$((t1 - t0))" -lt 3 ] && echo fast || echo slow)" "0/fast"
+contains "9885 gc: ... and says it was busy, not that the cycle completed" "$OUT" "busy"
+not_contains "9885 gc: ... without claiming a swept cycle" "$OUT" "cycle=complete"
+same "9885 gc: ... and removes nothing while the other pass holds the register" "$(gone_or_row "$(rowf scripts/z7.sh "$RG")")" row
+wait "$GCHOLD"
+HOLDS_GH="$GCSLOW" run gcbox 10 "$RG"
+same "9885 gc: once the other pass is done the next one removes the row" "$RC/$(gone_or_row "$(rowf scripts/z7.sh "$RG")")" "0/none"
+
+# the _abs directory is part of the same sweep: a slow main directory cannot starve a dead bucket-file row
+RH="$W/repo-gc-abs"; mkdir -p "$RH"; git -C "$RH" init -q -b main
+rm -rf "$REG/_abs"; mkdir -p "$REG/_abs"
+for i in 1 2 3 4 5 6; do put_row "scripts/h$i.sh" "PROJ-971$i" lab "" pr "700$i" "$RH"; done
+ABSROW="$REG/_abs/$(esc /abs/bucket/h-dead.md)"
+printf 'PROJ-9719\tlab\t\tbrief\t\n' > "$ABSROW"; touch_ago 7200 "$ABSROW"
+for _ in 1 2 3 4 5 6 7 8; do HOLDS_GH="$GCSLOW" GC_GH_SLEEP=0.4 run gcbox 1.0 "$RH"; done
+same "9885 gc: a dead _abs row is reached behind a slow main directory" "$(gone_or_row "$ABSROW")" none
+
+# a row is never removed for its age or for a judge that timed out or faulted
+RU="$W/repo-gc-keep"; mkdir -p "$RU"; git -C "$RU" init -q -b main
+put_row scripts/u1.sh PROJ-9731 lab "" pr 7031 "$RU"; touch_ago 2592000 "$(rowf scripts/u1.sh "$RU")"
+put_row scripts/u2.sh PROJ-9732 lab "$(mkdoc PROJ-9732-case.md)" brief "" "$RU"; touch_ago 2592000 "$(rowf scripts/u2.sh "$RU")"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$W/bin/ql-fault9885"; chmod +x "$W/bin/ql-fault9885"
+for _ in 1 2 3; do HOLDS_QUEUE_LOCK="$W/bin/ql-fault9885" HOLDS_GH="$GCSLOW" run gcbox 10 "$RU"; done
+same "9885 gc: a 30-day-old alive row (its PR is open) survives full sweeps" "$(gone_or_row "$(rowf scripts/u1.sh "$RU")")" row
+same "9885 gc: a 30-day-old row whose lock answer faults is unknown and survives full sweeps" "$(gone_or_row "$(rowf scripts/u2.sh "$RU")")" row
+for _ in 1 2 3; do HOLDS_GH="$GCSLOW" GC_GH_SLEEP=3 run gcbox 1.0 "$RU"; done
+same "9885 gc: ... and so does a row whose gh call outlasts the box" "$(gone_or_row "$(rowf scripts/u1.sh "$RU")")" row
+
+# the scheduled pass (gc --keep-aged-resume) keeps a row whose only sign of death is an unwrapped RESUME doc past 24 hours and counts it;
+# every other removal stands, and a hand-run gc, which is a person's decision, still releases such a row
+RAGE="$W/repo-gc-aged"; mkdir -p "$RAGE"; git -C "$RAGE" init -q -b main
+cat > "$W/bin/gh-gcaged" <<'STUB'
+#!/usr/bin/env bash
+case "$3" in 9871) echo MERGED ;; 9872) echo CLOSED ;; *) echo OPEN ;; esac
+STUB
+chmod +x "$W/bin/gh-gcaged"
+mkdir -p "$W/mirror-gcaged"
+printf -- '---\nkey: "PROJ-9867"\nstatus: "Done"\nstatusCategory: "Done"\n---\n' > "$W/mirror-gcaged/PROJ-9867.md"
+agedoc() { local f; f="$(mkdoc "$1" "$2")"; touch_ago "$3" "$f"; printf '%s' "$f"; }  # <name> <text> <age in seconds>
+PARKED=$'# resume doc\n- 10:00 PARKED-BANK stopped for takeover'
+WRAPPED=$'# resume doc\n- 09:00 WRAPPED — done'
+AG1="$(agedoc PROJ-9861-N1-RESUME.md "$PARKED" 108000)"
+put_row scripts/ag1.sh PROJ-9861 lab "$AG1" brief "" "$RAGE"
+put_row scripts/ag1b.sh PROJ-9861 lab "$AG1" brief "" "$RAGE"
+put_row scripts/ag2.sh PROJ-9862 lab "$(agedoc PROJ-9862-N1-RESUME.md "$WRAPPED" 3600)" brief "" "$RAGE"
+put_row scripts/ag2b.sh PROJ-9872 lab "$(agedoc PROJ-9872-N1-RESUME.md "$WRAPPED" 108000)" brief "" "$RAGE"
+agedoc PROJ-9863-N1b-RESUME.md '# resume doc' 108000 > /dev/null
+put_row scripts/ag3.sh PROJ-9863 lab "$(mkdoc PROJ-9863-N2-case.md $'> **Prior art:** PROJ-9863-N1b-RESUME.md\n- 10:00 WRAPPED — PR merged')" brief "" "$RAGE"
+put_row scripts/ag4.sh PROJ-9864 lab "$(agedoc PROJ-9864-N1-RESUME.md "$PARKED" 3600)" brief "" "$RAGE"
+put_row scripts/ag5.sh PROJ-9865 lab "$(agedoc PROJ-9865-N1-RESUME.md "$PARKED" 108000)" pr 9871 "$RAGE"
+put_row scripts/ag6.sh PROJ-9866 lab "$(agedoc PROJ-9866-N1-RESUME.md "$PARKED" 108000)" pr 9872 "$RAGE"
+put_row scripts/ag7.sh PROJ-9867 lab "$(agedoc PROJ-9867-N1-RESUME.md "$PARKED" 108000)" brief "" "$RAGE"
+put_row scripts/ag8.sh PROJ-9868 lab "$(mkdoc PROJ-9868-case.md)" brief "" "$RAGE"
+AG9="$(agedoc PROJ-9869-N1-RESUME.md "$PARKED" 108000)"; lock_hold "$AG9"
+put_row scripts/ag9.sh PROJ-9869 lab "$AG9" brief "" "$RAGE"
+put_row scripts/ag10.sh PROJ-9870 lab "$(agedoc PROJ-9870-N1-RESUME.md "$PARKED" 108000)" pr 9873 "$RAGE"
+: > "$(rowf scripts/ag4.sh "$RAGE").grant.PROJ-9861"
+: > "$(rowf scripts/ag4.sh "$RAGE").grant.PROJ-9862"
+agrow() { gone_or_row "$(rowf "scripts/$1.sh" "$RAGE")"; }
+run env HOLDS_GH="$W/bin/gh-gcaged" HOLDS_MIRROR="$W/mirror-gcaged" python3 -I "$SUT" gc --repo "$RAGE" --keep-aged-resume
+same "gc keep-aged: a scheduled pass exits 0" "$RC" 0
+same "gc keep-aged: ... and says how many rows it kept for a decision, and how many it removed" "$OUT" "gc visited=12 removed=7 cut=0 rows=12 cycle=complete waiting=2"
+same "gc keep-aged: a row whose unwrapped RESUME doc is past 24 hours, with no lock and no PR, stays (every row of the key)" "$(agrow ag1)/$(agrow ag1b)" row/row
+same "gc keep-aged: a fresh unwrapped RESUME doc keeps its row as before" "$(agrow ag4)" row
+same "gc keep-aged: a held lock keeps a row whose RESUME doc is past 24 hours, an open PR too" "$(agrow ag9)/$(agrow ag10)" row/row
+same "gc keep-aged: a WRAPPED RESUME doc, fresh or past 24 hours, still releases its row" "$(agrow ag2)/$(agrow ag2b)" none/none
+same "gc keep-aged: a RESUME doc a WRAPPED doc names is consumed, so its row is still removed" "$(agrow ag3)" none
+same "gc keep-aged: a merged or a closed PR still removes its row, whatever RESUME doc of the key is past 24 hours" "$(agrow ag5)/$(agrow ag6)" none/none
+same "gc keep-aged: a key the mirror reads Done still has its row removed" "$(agrow ag7)" none
+same "gc keep-aged: a row with no lock, no PR and no RESUME doc is still removed" "$(agrow ag8)" none
+same "gc keep-aged: the grant of a key whose rows wait stays, the grant of a removed key goes" "$(gone_or_row "$(rowf scripts/ag4.sh "$RAGE").grant.PROJ-9861")/$(gone_or_row "$(rowf scripts/ag4.sh "$RAGE").grant.PROJ-9862")" row/none
+run hp alive --repo "$RAGE" scripts/ag1.sh
+same "gc keep-aged: alive and read still call such a row dead (the barrier is unchanged)" "$OUT" dead
+run env HOLDS_GH="$W/bin/gh-gcaged" HOLDS_MIRROR="$W/mirror-gcaged" python3 -I "$SUT" gc --repo "$RAGE"
+same "gc keep-aged: a hand-run gc exits 0 and prints no count" "$RC/$OUT" "0/gc visited=5 removed=2 cut=0 rows=5 cycle=complete"
+same "gc keep-aged: ... it releases the rows that waited" "$(agrow ag1)/$(agrow ag1b)" none/none
+same "gc keep-aged: ... and leaves the rows that are alive" "$(agrow ag4)/$(agrow ag9)/$(agrow ag10)" row/row/row
+
+# the cursor and the lock sit in the holds root beside sync-denied, never among a register's rows: no verb sees them as a row
+GCNAMES="$(find "$REG" -maxdepth 1 -type f \( -name 'gc-cursor.*' -o -name 'gc-lock.*' \) -printf '%f\n' | sed 's/%2F.*//' | sort -u | tr '\n' ' ')"
+same "9885 gc: its state is two files per repo in the holds root, named like sync-denied" "$GCNAMES" "gc-cursor. gc-lock. "
+same "9885 gc: ... and no register directory holds a file the pass added" "$(find "$REG" -mindepth 2 -type f \( -name 'gc-*' -o -name '%00gc-*' \) | grep -c . || true)" 0
+READ_BEFORE="$(HOLDS_GH="$GCSLOW" python3 -I "$SUT" read --repo "$RG"; python3 -I "$SUT" summary --repo "$RG")"
+rm -f "$(GCCUR "$RG")" "$(GCLOCK "$RG")"
+READ_AFTER="$(HOLDS_GH="$GCSLOW" python3 -I "$SUT" read --repo "$RG"; python3 -I "$SUT" summary --repo "$RG")"
+same "9885 gc: read and summary answer the same with or without its cursor and lock files" "$READ_BEFORE" "$READ_AFTER"
+
+# ---- a cycle spans boxed passes, progress survives a death, a row the deadline cut is not called judged
+cat > "$W/bin/gh-gckeyed" <<'STUB'
+#!/usr/bin/env bash
+echo "$3" >> "$GC_GH_LOG"
+sleep "${GC_GH_SLEEP:-0}"
+[ "$3" != 7002 ] || sleep "${GC_GH_SLOW:-0}"
+case "$3" in 7*) echo OPEN ;; *) echo MERGED ;; esac
+STUB
+chmod +x "$W/bin/gh-gckeyed"
+GCKEYED="$W/bin/gh-gckeyed"; GCLOG="$W/gc-gh.log"
+gccur() { python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["name"])' "$(GCCUR "$1")" 2>/dev/null; }
+cat > "$W/gcpoison.py" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("holds", sys.argv[1]); h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
+orig = h.Judge.row_state
+def row_state(self, f, mt):
+    if f[0] == sys.argv[4]:
+        raise RuntimeError("synthetic poison row")
+    return orig(self, f, mt)
+h.Judge.row_state = row_state
+h.BOX = float(sys.argv[2]); sys.exit(h.main(["gc", "--repo", sys.argv[3]]))
+PY
+
+# a register bigger than one box: the cycle ends after one revolution across passes, each row judged once, orphan grants go at once
+RC1="$W/repo-cyc"; mkdir -p "$RC1"; git -C "$RC1" init -q -b main
+for i in $(seq 1 60); do put_row "scripts/c$(printf '%03d' "$i").sh" "PROJ-96$(printf '%02d' "$i")" lab "" pr "$((7200 + i))" "$RC1"; done
+ORPH="$(slugdir "$RC1")/$(esc scripts/gone.sh).grant.PROJ-9501"
+: > "$ORPH"; : > "$GCLOG"; done_at=""
+for p in 1 2 3 4 5 6 7 8; do
+    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.05 run gcbox 1.0 "$RC1"
+    [ "$p" != 1 ] || same "9885 cycle: an orphan grant goes on the first pass although the cycle is not over" "$(gone_or_row "$ORPH")" none
+    case "$OUT" in *cycle=complete*) done_at="$p"; break ;; esac
+done
+same "9885 cycle: a register bigger than one box completes its cycle across boxed passes" "$([ -n "$done_at" ] && [ "$done_at" -gt 1 ] && echo spans || echo "no:$done_at")" spans
+same "9885 cycle: ... and the only rows asked twice are the one the box cut at the end of a pass (at most one per pass), none a finished row" "$([ "$(sort "$GCLOG" | uniq -d | grep -c . || true)" -le "$((done_at - 1))" ] && echo ok || echo many)/$(sort -u "$GCLOG" | grep -c .)" "ok/60"
+
+# rows that come and go during a cycle: a row ahead of the cursor is judged in this cycle, one behind it in the next
+RD="$W/repo-cyc2"; mkdir -p "$RD"; git -C "$RD" init -q -b main
+for i in $(seq 1 40); do put_row "scripts/d$(printf '%03d' "$i").sh" "PROJ-95$(printf '%02d' "$i")" lab "" pr "$((7300 + i))" "$RD"; done
+: > "$GCLOG"
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.05 run gcbox 1.0 "$RD"
+contains "9885 cycle: the first pass of a big register is partial" "$OUT" "cycle=partial"
+rm -f "$(rowf scripts/d001.sh "$RD")" "$(rowf scripts/d002.sh "$RD")" "$(rowf scripts/d003.sh "$RD")"
+put_row scripts/0000-behind.sh PROJ-9591 lab "" pr 8301 "$RD"
+put_row scripts/zzzz-ahead.sh PROJ-9592 lab "" pr 8302 "$RD"
+done_at=""
+for p in 1 2 3 4 5 6 7 8; do
+    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.05 run gcbox 1.0 "$RD"
+    case "$OUT" in *cycle=complete*) done_at="$p"; break ;; esac
+done
+same "9885 cycle: the cycle still completes after rows were removed and added behind and ahead of the cursor" "$([ -n "$done_at" ] && echo yes || echo no)" yes
+same "9885 cycle: a dead row added ahead of the cursor is judged in the same cycle" "$(gone_or_row "$(rowf scripts/zzzz-ahead.sh "$RD")")" none
+same "9885 cycle: a dead row added behind it waits for the next cycle" "$(gone_or_row "$(rowf scripts/0000-behind.sh "$RD")")" row
+done_at=""
+for p in 1 2 3 4 5 6 7 8; do
+    HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.05 run gcbox 1.0 "$RD"
+    case "$OUT" in *cycle=complete*) done_at="$p"; break ;; esac
+done
+same "9885 cycle: ... and is judged when the next cycle comes round" "$([ -n "$done_at" ] && echo yes || echo no)/$(gone_or_row "$(rowf scripts/0000-behind.sh "$RD")")" "yes/none"
+
+# a cursor of the first format (a position only) is accepted and starts a cycle there; the next write is the new format
+RV="$W/repo-cyc3"; mkdir -p "$RV"; git -C "$RV" init -q -b main
+put_row scripts/v1.sh PROJ-9611 lab "" pr 8611 "$RV"; put_row scripts/v2.sh PROJ-9612 lab "" pr 8612 "$RV"
+put_row scripts/v3.sh PROJ-9613 lab "" pr 8613 "$RV"; put_row scripts/v4.sh PROJ-9614 lab "" pr 7614 "$RV"
+printf '{"v":1,"dir":0,"name":"scripts%%2Fv2.sh"}\n' > "$(GCCUR "$RV")"
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 10 "$RV"
+same "9885 cycle: a cursor of the first format is read as a cycle started at its position (every row judged)" "$(gone_or_row "$(rowf scripts/v1.sh "$RV")")/$(gone_or_row "$(rowf scripts/v3.sh "$RV")")/$(gone_or_row "$(rowf scripts/v4.sh "$RV")")" "none/none/row"
+contains "9885 cycle: ... and that pass completes the cycle" "$OUT" "cycle=complete"
+same "9885 cycle: ... and rewrites the cursor in the new format" "$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["v"])' "$(GCCUR "$RV")" 2>&1)" 2
+
+# a row that raises stops that pass, but the next one starts behind it: the tail is never starved by a crash
+RP="$W/repo-poison"; mkdir -p "$RP"; git -C "$RP" init -q -b main
+put_row scripts/p1.sh PROJ-9411 lab "" pr 8401 "$RP"; put_row scripts/p2.sh PROJ-9412 lab "" pr 8402 "$RP"; put_row scripts/p3.sh PROJ-9413 lab "" pr 8403 "$RP"
+put_row scripts/px.sh PROJ-9419 lab "" pr 7401 "$RP"
+put_row scripts/z1.sh PROJ-9421 lab "" pr 8404 "$RP"; put_row scripts/z2.sh PROJ-9422 lab "" pr 8405 "$RP"; put_row scripts/z3.sh PROJ-9423 lab "" pr 8406 "$RP"
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$W/gc-gh-poison.log" run python3 -I "$W/gcpoison.py" "$SUT" 30 "$RP" PROJ-9419
+same "9885 progress: a pass that hits a raising row exits 2 and has removed the dead rows before it" "$RC/$(gone_or_row "$(rowf scripts/p1.sh "$RP")")/$(gone_or_row "$(rowf scripts/p3.sh "$RP")")" "2/none/none"
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$W/gc-gh-poison.log" run python3 -I "$W/gcpoison.py" "$SUT" 30 "$RP" PROJ-9419
+same "9885 progress: the next pass gets past the raising row to the dead rows behind it" "$(gone_or_row "$(rowf scripts/z1.sh "$RP")")/$(gone_or_row "$(rowf scripts/z3.sh "$RP")")" "none/none"
+same "9885 progress: ... and the raising row itself is kept, never read as dead" "$(gone_or_row "$(rowf scripts/px.sh "$RP")")" row
+
+# a pass killed mid-sweep leaves its place; the next pass starts behind it, not at the first row
+RK="$W/repo-kill"; mkdir -p "$RK"; git -C "$RK" init -q -b main
+for i in 1 2 3 4 5 6 7 8; do put_row "scripts/k$i.sh" "PROJ-948$i" lab "" pr "710$i" "$RK"; done
+: > "$GCLOG"
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLEEP=0.3 timeout -s KILL 1.5 python3 -I "$W/gcbox.py" "$SUT" 30 "$RK" > /dev/null 2>&1
+same "9885 progress: the test's pass was killed mid-sweep" "$?" 137
+same "9885 progress: a pass killed mid-sweep leaves a cursor" "$([ -s "$(GCCUR "$RK")" ] && echo cursor || echo none)" cursor
+KN="$(gccur "$RK")"; KN="${KN#scripts%2Fk}"; KN="${KN%.sh}"
+: > "$GCLOG"
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 30 "$RK"
+same "9885 progress: the next pass starts behind the killed pass's place" "$(head -n 1 "$GCLOG")" "$((7100 + KN + 1))"  # read-sink-ok: GCLOG is this suite's own stub log under its scratch dir
+
+# a row the deadline cut is not called judged: it is retried first next pass, unless it was already the first of a pass
+RF="$W/repo-cut"; mkdir -p "$RF"; git -C "$RF" init -q -b main
+put_row scripts/f1.sh PROJ-9441 lab "" pr 7001 "$RF"; put_row scripts/f2.sh PROJ-9442 lab "" pr 7002 "$RF"
+put_row scripts/f3.sh PROJ-9443 lab "" pr 7003 "$RF"; put_row scripts/f4.sh PROJ-9444 lab "" pr 7004 "$RF"
+put_row scripts/f9.sh PROJ-9449 lab "" pr 8449 "$RF"
+: > "$GCLOG"
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLOW=3 run gcbox 1.0 "$RF"
+same "9885 cut: a row the box cut after another row is not passed over (the cursor stays on the row before it)" "$(gccur "$RF")" "scripts%2Ff1.sh"
+contains "9885 cut: ... and the pass counts it as cut, not judged" "$OUT" "cut=1"
+contains "9885 cut: ... and is partial" "$OUT" "cycle=partial"
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLOW=3 run gcbox 1.0 "$RF"
+same "9885 cut: a row cut as the first of a pass is passed over, so it cannot starve the rows behind it" "$(gccur "$RF")" "scripts%2Ff2.sh"
+contains "9885 cut: ... and is still reported as cut" "$OUT" "cut=1"
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" GC_GH_SLOW=3 run gcbox 1.0 "$RF"
+contains "9885 cut: the pass behind the slow row completes the cycle" "$OUT" "cycle=complete"
+same "9885 cut: ... removed the dead tail and kept every alive row (the cut one included)" "$(gone_or_row "$(rowf scripts/f9.sh "$RF")")/$(gone_or_row "$(rowf scripts/f2.sh "$RF")")/$(gone_or_row "$(rowf scripts/f4.sh "$RF")")" "none/row/row"
+
+# one predicate says whether a repo is gone, for the doctor and the cadence alike: only a real ENOENT is gone
+mkdir -p "$W/gone-parent"
+run hp repo-gone --repo "$W/gone-parent/no-such-repo"
+same "9885 gone: a missing path under a searchable directory is gone (exit 0)" "$RC" 0
+run hp repo-gone --repo "$R"
+same "9885 gone: an existing repo is not gone (exit 1)" "$RC" 1
+run hp repo-gone --repo relative/path
+same "9885 gone: a relative path is not proven gone (exit 1)" "$RC" 1
+ln -s "$W/gone-parent/nowhere" "$W/gone-dangling"
+run hp repo-gone --repo "$W/gone-dangling"
+same "9885 gone: a dangling symlink still exists (exit 1)" "$RC" 1
+: > "$W/gone-file"
+run hp repo-gone --repo "$W/gone-file"
+same "9885 gone: a path that exists as a file is not gone (exit 1)" "$RC" 1
+if [ "$(id -u)" -ne 0 ]; then
+    mkdir -p "$W/gone-locked/under"; chmod 000 "$W/gone-locked"
+    run hp repo-gone --repo "$W/gone-locked/under"
+    chmod 700 "$W/gone-locked"
+    same "9885 gone: a path behind a directory this user cannot search is unknown, not gone (exit 1)" "$RC" 1
+else
+    printf 'SKIP - 9885 gone: unsearchable parent (root searches any directory)\n'
+fi
+
+cat > "$W/gcwritefail.py" <<'PY'
+import errno, importlib.util, sys
+spec = importlib.util.spec_from_file_location("holds", sys.argv[1])
+h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
+replace = h.os.replace
+cursor = h.gc_state_path("gc-cursor", h.primary_of(sys.argv[2]))
+def fail_cursor(src, dst):
+    if dst == cursor:
+        raise OSError(errno.ENOSPC, "fixture cursor storage full")
+    return replace(src, dst)
+h.os.replace = fail_cursor
+sys.exit(h.main(["gc", "--repo", sys.argv[2]]))
+PY
+cat > "$W/bin/gh-gcwritefail" <<'STUB'
+#!/usr/bin/env bash
+exit 1
+STUB
+chmod +x "$W/bin/gh-gcwritefail"
+RW="$W/repo-cursor-write-failure"; mkdir -p "$RW"; git -C "$RW" init -q -b main
+for i in $(seq 1 30); do put_row "scripts/w$i.sh" "PROJ-97$i" lab "" pr "$((7500 + i))" "$RW"; done
+HOLDS_GH="$W/bin/gh-gcwritefail" run python3 -I "$W/gcwritefail.py" "$SUT" "$RW"
+same "gc cursor write failure keeps the sweep usable" "$RC" 0
+same "gc cursor write failure emits one diagnostic per sweep, not one per row" "$(printf '%s\n' "$ERR" | grep -c '^holds: cannot write the gc cursor:' || true)" 1
+same "gc cursor write failure preserves unknown claims at both ends of the sweep" "$(gone_or_row "$(rowf scripts/w1.sh "$RW")")/$(gone_or_row "$(rowf scripts/w30.sh "$RW")")" "row/row"
+
+# a crash residue of a cursor write is only a stray file in the holds root: gc and read ignore it
+: > "$REG/%00999.gc-cursor"
+HOLDS_GH="$GCKEYED" GC_GH_LOG="$GCLOG" run gcbox 10 "$RV"
+same "9885 residue: a leftover %00<pid>.gc-cursor in the holds root does not disturb gc" "$RC" 0
+run hp read --repo "$RV"
+same "9885 residue: ... or read" "$RC" 0
+rm -f "$REG/%00999.gc-cursor"
+
+cat > "$W/grantrace.py" <<'PY'
+import contextlib, importlib.util, io, os, sys, time
+spec = importlib.util.spec_from_file_location("holds", sys.argv[1]); h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
+h.LOCK_WAIT = 0.3
+repo, row, doc = sys.argv[2], sys.argv[3], sys.argv[4]
+grant = row + '.grant.PROJ-9802'
+real_lock, real_link = h.dir_lock, os.link
+state = {'locks': 0}
+def dir_lock(d):
+    state['locks'] += 1
+    if state['locks'] == 2:
+        os.utime(row, None)
+    return real_lock(d)
+def link(src, dst, *a, **k):
+    if '%00taken' in os.path.basename(src) and dst == row:
+        with contextlib.redirect_stdout(io.StringIO()):
+            h.main(['gc', '--repo', repo])
+    return real_link(src, dst, *a, **k)
+h.dir_lock = dir_lock; os.link = link
+rc = h.main(['claim', '--key', 'PROJ-9803', '--label', 'beta', '--doc', doc, '--repo', repo, 'scripts/race.sh'])
+os.link = real_link
+print('rc=%s row=%s grant=%s' % (rc, os.path.exists(row), os.path.exists(grant)))
+PY
+RR="$W/repo-grant-race"; mkdir -p "$RR"; git -C "$RR" init -q -b main
+RRDOC="$(mkdoc PROJ-9801-race.md)"
+put_row scripts/race.sh PROJ-9801 alpha "$RRDOC" brief "" "$RR"
+: > "$(rowf scripts/race.sh "$RR").grant.PROJ-9802"
+run python3 -I "$W/grantrace.py" "$SUT" "$RR" "$(rowf scripts/race.sh "$RR")" "$RRDOC"
+same "10373 X09-10: a gc pass during the contender's restore leaves the live row's grant, the freshened row is restored and the claim is refused" "$RC/$OUT" "0/rc=1 row=True grant=True"
+
+RX="$W/repo-abs-pr"; mkdir -p "$RX"; git -C "$RX" init -q -b main
+printf '#!/usr/bin/env bash\necho MERGED\n' > "$W/bin/gh-merged10373"; chmod +x "$W/bin/gh-merged10373"
+rm -rf "$REG/_abs"; mkdir -p "$REG/_abs"
+ABSPR="$REG/_abs/$(esc /abs/bucket/other-repo-pr.md)"
+printf 'PROJ-9811\tlab\t\tpr\t42\n' > "$ABSPR"; touch_ago 7200 "$ABSPR"
+ABSBR="$REG/_abs/$(esc /abs/bucket/no-holder.md)"
+printf 'PROJ-9812\tlab\t\tbrief\t\n' > "$ABSBR"; touch_ago 7200 "$ABSBR"
+HOLDS_GH="$W/bin/gh-merged10373" run gcbox 10 "$RX"
+same "10373 X16-2: a repository's gc leaves an absolute pr row whose PR state it reads from its own repository" "$RC/$(gone_or_row "$ABSPR")" "0/row"
+same "10373 X16-2: ... and still removes an absolute row that is not a pull-request row and has no holder" "$RC/$(gone_or_row "$ABSBR")" "0/none"
+
+cat > "$W/keeprow.py" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("holds", sys.argv[1]); h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
+h.remove_dead = lambda d, n, fields, mtime: False
+sys.exit(h.main(["gc", "--repo", sys.argv[2]]))
+PY
+RK="$W/repo-dead-key-row"; mkdir -p "$RK"; git -C "$RK" init -q -b main
+put_row scripts/kd1.sh PROJ-9831 lab "" brief "" "$RK"
+put_row scripts/kd2.sh PROJ-9832 lab "" pr 7100 "$RK"
+: > "$(rowf scripts/kd2.sh "$RK").grant.PROJ-9831"
+HOLDS_GH="$GCSLOW" run python3 -I "$W/keeprow.py" "$SUT" "$RK"
+same "10373 gc: a grant to a key judged dead stays while a row of that key is still there" "$RC/$(gone_or_row "$(rowf scripts/kd2.sh "$RK").grant.PROJ-9831")" "0/row"
+
+cat > "$W/lockabs.py" <<'PY'
+import fcntl, importlib.util, os, sys
+spec = importlib.util.spec_from_file_location("holds", sys.argv[1]); h = importlib.util.module_from_spec(spec); spec.loader.exec_module(h)
+h.LOCK_WAIT = 0.3
+fd = os.open(sys.argv[3], os.O_RDONLY); fcntl.flock(fd, fcntl.LOCK_EX)
+sys.exit(h.main(["gc", "--repo", sys.argv[2]]))
+PY
+RL="$W/repo-both-dirs"; mkdir -p "$RL"; git -C "$RL" init -q -b main
+put_row scripts/kl1.sh PROJ-9841 lab "" brief "" "$RL"
+put_row scripts/kl2.sh PROJ-9842 lab "" pr 7100 "$RL"
+: > "$(rowf scripts/kl2.sh "$RL").grant.PROJ-9841"
+mkdir -p "$REG/_abs"
+HOLDS_GH="$GCSLOW" run python3 -I "$W/lockabs.py" "$SUT" "$RL" "$REG/_abs"
+same "10373 gc: a dead key's grant stays while the other register directory is locked by a writer, and the pass completes" "$RC/$(gone_or_row "$(rowf scripts/kl2.sh "$RL").grant.PROJ-9841")" "0/row"
+RL2="$W/repo-both-dirs-free"; mkdir -p "$RL2"; git -C "$RL2" init -q -b main
+put_row scripts/kl1.sh PROJ-9841 lab "" brief "" "$RL2"
+put_row scripts/kl2.sh PROJ-9842 lab "" pr 7100 "$RL2"
+: > "$(rowf scripts/kl2.sh "$RL2").grant.PROJ-9841"
+HOLDS_GH="$GCSLOW" run gcbox 10 "$RL2"
+same "10373 gc: ... and goes when no writer holds either directory" "$RC/$(gone_or_row "$(rowf scripts/kl2.sh "$RL2").grant.PROJ-9841")" "0/none"
 
 # ---- the real register was never touched
 # a before/after compare of the live register fails when a real worker writes during the run. Every row this

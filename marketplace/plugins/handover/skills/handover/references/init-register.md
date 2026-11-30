@@ -2,6 +2,16 @@
 
 Load when running any of these commands, or when troubleshooting registry state.
 
+## Contents
+
+- Registry writer (shared)
+- Pre-flight Validation (shared)
+- `/handover init`: inputs, pre-checks, bootstrap steps, idempotency
+- `/handover register`: inputs, pre-checks, adoption steps, re-run safety
+- `/handover repos <subcommand>`: `list`, `add`, `remove`, `where`
+- Migration recipe — himmel
+- Registry shape — v2 (additions): defaults key reference, `source_buckets_extra`, init/register flow changes
+
 ## Registry writer (shared)
 
 Every registry write below (`init` step 7, `register` step 7, `repos add`) runs

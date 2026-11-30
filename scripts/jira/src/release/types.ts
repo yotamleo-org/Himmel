@@ -62,9 +62,23 @@ export interface RulingRow {
   mac?: string;
 }
 
-export type OperatorKind = 'declare' | 'freeze' | 'decision' | 'takeover' | 'emergency' | 'blocker-pull' | 'delivered-follows-merge' | 'spec' | 'spec-review' | 'core-bypass' | 'core-snapshot' | 'out-of-version';
+export type OperatorKind = 'declare' | 'freeze' | 'decision' | 'takeover' | 'emergency' | 'blocker-pull' | 'delivered-follows-merge' | 'spec' | 'spec-review' | 'core-bypass' | 'core-snapshot' | 'out-of-version' | 'spec-signer';
+
+export type { CappedFoldProof, CappedLedgerProof } from './pinned.js';
+import type { CappedFoldProof, CappedLedgerProof } from './pinned.js';
+
+export interface GoProof {
+  answer: 'move-out';
+  update: number;
+  message_id: number;
+  ts: string;
+  asked: string;
+  code: string;
+  request_sha256: string;
+}
 
 export interface OperatorRow {
+  go?: GoProof;
   id: string;
   kind: OperatorKind;
   ts: string;
@@ -86,11 +100,21 @@ export interface OperatorRow {
   spec_sha256?: string;
   plan_path?: string | null;
   plan_sha256?: string | null;
+  // kind spec, explicit --source-root only: historical validation provenance, not code authority.
+  source_root?: string;
+  source_head?: string;
   // kind 'spec-review' over a FINDINGS verdict: the spec bytes the critic reviewed, before the fold.
   reviewed_sha256?: string;
   verdicts?: Array<{ path: string; sha256: string }>;
   supersedes?: string | null;
   residuals?: number;
+  capped_carry?: CappedFoldProof | CappedLedgerProof;
+  /**
+   * kind 'spec-signer': who signs (a record with keys marks or lifts them, one without sets the station default);
+   * kind 'spec': the operator signed this row for operator_keys.
+   */
+  signer?: 'chief' | 'operator';
+  operator_keys?: string[];
   prev?: string;
   mac?: string;
 }
@@ -119,7 +143,7 @@ export interface RequestRow {
   mac?: string;
 }
 
-export type EventKind = 'ruled' | 'fold' | 'reopen' | 'out-of-band' | 'emergency' | 'ack';
+export type EventKind = 'ruled' | 'fold' | 'reopen' | 'out-of-band' | 'emergency' | 'ack' | 'reviewed';
 
 export interface EventRow {
   ts: string;
@@ -128,6 +152,7 @@ export interface EventRow {
   from: string | null;
   to: string | null;
   ruling?: string;
+  through?: string;
   reason?: string;
   pr?: number;
   sha?: string;
@@ -160,4 +185,5 @@ export interface IssueSnap {
   blockedBy?: string[];
   parent?: string | null;
   labels?: string[];
+  resolved?: string | null;
 }

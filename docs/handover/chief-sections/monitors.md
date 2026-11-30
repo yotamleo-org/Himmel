@@ -47,13 +47,18 @@ answers). The tick reads local files only: no `gh` or Jira call. `chief-wait.sh`
 the whole value, so a moved count wakes you once (`WAKE tick changed=hreg`); `hreg=?` is a
 failed read and keeps the saved value. Act on it: `a` → `holds.py on --workers-from
 <fleet.json> --repo <repo>` seeds the rows (`holds.py on` runs the backfill itself); `b` →
-`holds.py gc --repo <repo>` drops them; `c` → the operator is already paged.
+`holds.py gc --repo <repo>` drops them; `c` → an ask you can grant has already woken you as
+`WAKE hold-ask` (`waiter.md`), and an operator-only ask has already paged the operator.
 
-A pending HOLD-ASK reaches the operator on Telegram once, through the same sender as
-`DENIAL-PAGE`: `HOLD-ASK <key> wants <path> (held by <holder>). Paste in a real terminal,
-not a Claude window, and type the path back: python3 -I <primary>/scripts/handover/chief-kit/holds.py
-grant --key <key> --repo <primary> <path>`. The page record is `<inbox>.wait.holdasks`
-(one `<key>\t<path>` line per page, written before the send); delete the line to page again.
+A pending HOLD-ASK on a `ci-trust-paths.txt` path wakes you once as `WAKE hold-ask <key> wants
+<path> (held by <holder>). Grant: <command>` and pages nobody. One on settings or `.github/`
+reaches the operator on Telegram, through the same sender as `DENIAL-PAGE`: `HOLD-ASK <key> wants
+<path> (held by <holder>). Paste in a real terminal, not a Claude window, and type the path back:
+python3 -I <primary>/scripts/handover/chief-kit/holds.py grant --key <key> --repo <primary> <path>`,
+and once more as `hold-ask-stuck` if still ungranted after 30 minutes. An ask whose key has no live
+worker and no open PR does neither. The records are `<inbox>.wait.holdwoke` for a wake and
+`<inbox>.wait.holdasks` for a page (one `<key>\t<path>` line per ask, written before the wake or
+send); delete the line to wake or page again.
 You can stamp a trust path yourself with the same command plus `--chief-doc <your doc>`.
 
 `workers=<label>:IDLE-HELD` means a held lock with no session transcript activity
@@ -94,15 +99,13 @@ it what it needs (a new bus message wakes it once more), relaunch it from its RE
 or close it. A `capped` worker whose doc has had no write for `CHIEF_WAIT_WORKER_SILENT_MIN` minutes wakes the chief as `WAKE worker-silent` (`waiter.md`); rc 3 and rc 4 wake nothing, read them at the next tick. Absent when no waker
 left a state file.
 
-`chief-kit/denied-launch-alert.sh` sends the operator ONE `DENIED-LAUNCH <worker>` Telegram per classifier-denied `headed-arm-worker.sh` launch (worker, tool and the local log path only; the denied command and reason stay on the host). Run it by hand after a launch that stalls; the waiter does not call it yet.
+`chief-kit/denied-launch-alert.sh` sends the operator ONE `DENIED-LAUNCH <worker>` Telegram per classifier-denied `headed-arm-worker.sh` launch (worker, tool and the local log path only; the denied command and reason stay on the host). Run it by hand after a launch that stalls; the waiter does not call it yet. A launch the launcher itself refuses or fails (exit non-zero) needs no monitor: `headed-arm-worker.sh` appends `LAUNCH-REFUSED <session> <reason>` to the launch log and to your console inbox, which wakes the waiter; `chief-kit/launch-confirm.sh` reports a launch that started no session as `LAUNCH-UNCONFIRMED` the same way.
 
-Five, and no more — every event wakes a full-context turn, so each one filters
-to terminal-state changes and emits nothing otherwise. The tick and Telegram
-rows are **not** `Monitor` arms: both run inside the one event waiter,
-`chief-wait.sh`, started in ACTION ZERO step 10 with Bash
-`run_in_background`. Never arm them as `Monitor` loops — the
-tool caps an arm at 30 min, and every expiry costs a full-context turn only to
-re-arm.
+Five, and no more — each filters to actionable changes. Tick and Telegram run
+inside the single step-10 waiter. Approved stream mode arms `chief-wait.sh
+--stream` under Monitor (`timeout_ms: 1800000`); its bounded supervisor handles
+relaunch/replay and requests re-arm before the cap. One-shot mode uses Bash
+`run_in_background`. Never add separate tick or Telegram Monitor loops.
 
 | Monitor | Cadence | What it is |
 |---|---|---|
@@ -110,7 +113,7 @@ re-arm.
 | usage | 300 s | poll `usage-preflight.sh`, emit only when the state word changes (headroom → park → weekly-ceiling) |
 | CI | 600 s | poll `gh run list -R <owner/repo> --limit 20 --json databaseId,status`, emit only newly-completed runs; a red main run is triaged by `chief-sections/main-red.md` before any cause is named |
 | notes repo | 300 s | the notes vault is already covered by the tick's `vault=` field (no loop to arm); only a *second* repo for handover state needs this: emit only on STALL (dirty files older than the commit cadence) or PUSH-LAG |
-| telegram | 1 s poll, event-driven | **Runs inside the step-10 waiter.** Operator messages sent from Telegram as `/chief <your session name> <text>`, the inbox being `<inbox>`. The waiter drains it each second with `inbox-follow.sh --once` and wakes you with `WAKE telegram` plus the line(s). The persisted read cursor (`<inbox>.cursor`, a byte offset) means a line appended while no waiter ran is delivered on the next start, and delivered lines are not replayed (at-least-once: a waiter killed mid-emit can repeat one line). The file must exist before the bridge will write to it (step 11). See step 11 for the authority these lines carry and how to reply |
+| telegram | 1 s poll, event-driven | **Runs inside the step-10 waiter.** Operator messages sent from Telegram as `/chief <your session name> <text>`, the inbox being `<inbox>`. The waiter drains it each second with `inbox-follow.sh --once` and wakes you with `WAKE telegram` plus the line(s). The persisted read cursor (`<inbox>.cursor`, a byte offset) means a line appended while no waiter ran is delivered on the next start, and delivered lines are not replayed (at-least-once: a waiter killed mid-emit can repeat one line). The file must exist before the bridge will write to it (step 11). See step 11 for the authority these lines carry and how to reply. A Stop hook stops the turn once when a Telegram line got no `reply` (`stop-chief-telegram-reply.sh`) |
 
 The three polling monitors are plain Bash loops over already-versioned inputs;
 write them in the session scratchpad, not in the repo. The context-fill probe
@@ -186,6 +189,13 @@ asked for it gets the Jira label `operator-directed`, and its Results bullet rea
 `OPERATOR: <ask>. Filed HIMMEL-n`. The roadmap tracker builds the
 operator-directed bundle from that label and that bullet.
 
+**Label your own misses.** A ticket you file about a miss of your own (a missed wake, a
+missed relay, a missed GO, work nobody owned) is filed with
+`bash scripts/handover/chief-kit/file-chief-miss.sh --kind wake|relay|go|unowned <jira create args>`,
+which adds the label `chief-miss` and records the kind on the ticket. From a chief session
+(`HIMMEL_CONSOLE=1`) a `jira create --type Bug` without that label is refused unless it
+carries `--not-chief-miss`; the operator counts your misses with the label.
+
 **CI guardrail.** To see whether the fleet is at a real GitHub Actions limit, run
 `<kit>/ci-guardrail.sh` by hand. Operator decision 850 (11-08): 500 concurrent jobs is
 the only real limit, so only one metric can read OVER. It prints `ciguard=ok`,
@@ -221,3 +231,14 @@ ticket with no version, no worker or open PR holding it), `0` is clean, `?` is n
 UNKNOWN row (a gh read failed) or a zero count from a scan that skipped files, and the field is absent when this machine has no Jira mirror.
 The waiter wakes while `vmismatch` is positive and on any change of the count (not on `0` or `?`).
 On a wake, run the audit by hand and reset each RESET row to To Do with a reason comment.
+
+**24-hour trust run samplers.** During the 24-hour trust run the chief runs four read-only samplers
+from `<kit>/`; none writes Jira, a status, a version, a launch, a ledger or a doc, each prints JSON
+lines on stdout, and a source it cannot read prints `UNKNOWN <what>` and exits 3 (never an empty list):
+`trust-owner-sample.sh` prints one row per started ticket with its owner kind (worker, t3, cloud, peer,
+chief-go or UNOWNED) and the mirror age; `trust-slot-sample.sh [--since ISO]` prints one row per sample
+with cap, live, free, the listed tickets and which of them started, were refused or stayed silent;
+`trust-refusal-sample.sh [--since ISO]` prints one row per refusal (launch, merge or command) with its
+reason tag and a verdict of real, false or unsorted, a refusal seen in two sources counted once;
+`trust-reach-sample.sh [--since ISO]` prints one row per item that reached the operator with its class
+(a kind with no class is UNCLASSIFIED) and the operator's own messages by time only.

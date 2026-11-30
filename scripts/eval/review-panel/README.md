@@ -18,8 +18,8 @@ not measured here.
 | `key/seeds.json` | the answer key: per case its twin `pair`, `kind` (seeded / clean), `split` (open / sealed) and `defects` (`id`, `class`, `file`, new-file `line`), plus a `canary` string |
 | `score.py` | `lint` (fixture/key integrity + leak lint) and `score` (matcher, metrics, eval-runs row) |
 | `run.sh` | one sweep: lint, panel per fixture, score, one ledger row |
-| `test-review-panel.sh` | the suite: canned critic outputs and a stub panel, no model call |
-| `cbs.txt`, `results.jsonl` | the critic behaviour set and the sweep rows the merge gate reads |
+| `test-review-panel.sh`, `test-review-panel-b.sh`, `test_review_panel_lib.sh` | the suite in two parts and their shared setup: canned critic outputs and a stub panel, no model call |
+| `cbs.txt`, `results.jsonl` | the critic behaviour set and the sweep rows |
 | `harvest.py` | candidate review escapes from merged-PR history |
 
 Classes, two seeded cases each: `logic`, `quoting`, `fail-open`, `toctou`,
@@ -57,6 +57,95 @@ The table it prints is the result; the same command re-prints it from the
 stored outputs at any time. `eval-compare review-panel` compares two sweeps
 case by case (`hit` and `fp`, paired, with the detection floor the 24 cases
 allow); the run-level metrics carry no bands yet, so they print as info.
+
+### Several cases at once (`--jobs K`)
+
+`--jobs K` (K from 1 to 4) keeps up to K cases of a side in flight, so a side-sweep
+takes about 1/K of the serial wall time. Without `--jobs` a sweep is the serial
+loop: no re-run, no new file, no new override. With it, K and the back-off are
+recorded in the run manifest's `protocol.overrides` (`REVIEW_PANEL_JOBS`,
+`REVIEW_PANEL_ADMIT_BACKOFF_SECS`); the confighash and the cbs hash do not move.
+Each Claude call takes one slot of the API lane's fleet-wide admission cap
+(`HIMMEL_API_MAX_CONCURRENT`, owned by `scripts/lib/usage-preflight.sh`; this
+README quotes no value), so a paired sweep at K takes 2K slots.
+
+- **The cap re-run.** A case is re-run, at most 2 times, when `score.py cap-refused`
+  says a critic was refused by the API lane's fleet admission gate (any
+  `SKIPPED-FLEET` verdict, none of which makes a call). The sites that print it are
+  the cap full, the admission lock, the census or slots lookup, a managed control or
+  pause, and a reservation. A refusal that persists (a managed pause) does not clear
+  between attempts, so those are bounded only by the latch below. Only that exact
+  reason and detail count: a timeout, an http error or a fleet-paused refusal is not
+  re-run, because a call may have been made. A re-run replays the whole case, both
+  critics, so it costs one extra codex call.
+- **Back-off.** B seconds before the first re-run and 2B before the second, with
+  `REVIEW_PANEL_ADMIT_BACKOFF_SECS` the integer B from 0 to 300 (default 30).
+- **The log.** Each refusal that is re-run is one line in `admission-reruns.log` in
+  the out dir (`<UTC time> <case> attempt <n> refused-at-cap <critic>`, with `final`
+  on the third); a refusal seen after the latch trips is not re-run and not logged,
+  except that a case already on its third attempt still logs its `final`.
+  The file is part of the bundle's v2 hash.
+- **The latch.** When 3 cases in a row end `final`, `.admit-breaker` is created and
+  no case re-runs for the rest of the run; an unrefused case empties the streak but
+  never lifts the latch. The streak is updated under a `mkdir` lock
+  (`.admit-lock`). The extra codex calls from the third `final` until the latch
+  trips stay within (3 + K - 1) x 2. A case still refused after its re-runs is
+  scored on the critics that answered. A `--jobs` run removes the log and these
+  marker files from its out dir before its first case.
+- **Stopping.** `INT` or `TERM` stops every process the cases started, including
+  critics that `timeout` runs in their own process groups: `scripts/lib/kill-tree.sh`
+  owns the tree walk, and `run.sh` adds `TERM`, a wait of up to 10 s, then `KILL`.
+  Known limit: a child forked after the walk's last snapshot, once its parent has
+  died, leaves the tree and is missed (the lib's late-fork window).
+
+## Paired snapshot sweeps (chief only: two sweeps of paid calls per repeat)
+
+A base and a head measured at different times compare moving targets: main
+changes a critic file between the two runs and the pair stops meaning anything.
+`run.sh --paired <snapshot>` measures both sides in one run, from one pinned
+commit:
+
+```bash
+bash scripts/eval/review-panel/run.sh --paired <snapshot-sha> --head <pr-head> --repeats 3 --jobs 2 --out ~/.himmel/eval/review-panel/<name> --no-ledger --critics codex
+```
+
+`--jobs 2` allows up to 4 slots of the API lane's admission cap at once (2 per
+side, used by a roster that makes a Claude API call per case; see "Several cases
+at once"). The recipe ships at K = 2 and the proof run sets the K it keeps.
+
+- **Only with `--paired`.** `--head`, `--repeats` and `--results` are refused
+  without it, so a forgotten `--paired` never starts an unpaired paid sweep.
+- **One snapshot.** `<snapshot>` is a commit of main and must be an ancestor
+  of `--head` (default `HEAD`). The base side is checked out at the snapshot,
+  the head side at `--head`, each into its own scratch tree (removed when the
+  run ends). Each tree's own `run.sh` sweeps its own HEAD, so the stamp holds
+  as for a single sweep; the running `score.py` scores both sides.
+- **One case set.** The run refuses before any panel call when the fixtures or
+  the key differ between snapshot and head, and takes no `--fixtures` or
+  `--key`: both sides read their own tree's, which are then the same.
+- **Both sides in the same run, side by side.** Base and head sweep
+  concurrently, so a paired run costs the wall time of one sweep, not two.
+- **`--jobs` needs both runners to know it.** A paired `--jobs` sweep first runs
+  each tree's `run.sh --jobs 1` and refuses, before any panel call, unless it
+  stops with exit 2 at its `--out` check. So the snapshot must be at or after the
+  commit that added `--jobs`; an older runner would fail at its own parse while the
+  other side swept in full.
+- **Rows.** Each sweep appends one row (`score.py export-row`) to `--results`
+  (default `results.jsonl`) with two extra fields: `snapshot` (the same full
+  sha on every row of the run) and `side` (`base` or `head`). `tree` and
+  `cbs_hash` stay each side's own, so a head whose `cbs_hash` equals the
+  base's changed no critic behaviour. Rows are written only when every sweep
+  of the run exported, base then head, repeat by repeat; a failed sweep writes
+  none.
+- **Spread rule.** One sweep per side cannot tell a change from the
+  run-to-run spread, which has been as large as the head-minus-base
+  difference itself. `--repeats N` sweeps each side `N` times (N rows a
+  side; use 3 or more). A head-minus-base difference that lies inside the
+  spread of the repeats of either side is noise: report it as no
+  measured difference. `score.py compare-paired` reads the repeats per arm.
+- A snapshot behind main is fine: the sweep never reads main's tip, only the
+  snapshot and the head, so a critic file main changes after the snapshot
+  cannot reach either side.
 
 ## Between sweeps: ongoing measurement
 
@@ -153,9 +242,65 @@ responding_model}` under `case_evidence[<case>].critics[<critic>]` of the
 
 The panel metrics count every completed case; a critic counts only the cases
 it answered. `coverage` counts each category per critic. `decision_eligible`
-and `ineligibility_reasons` follow the execution provenance rules under "The
-merge gate". n is small (12 defects, 2 per class): a per-class
+and `ineligibility_reasons` follow the execution provenance rules under "Sweep
+rows". n is small (12 defects, 2 per class): a per-class
 number is a direction, not a measurement.
+
+## Miss bins (`score.py misses`)
+
+Tells a keyword-match miss from a finding that was never near the defect. It is
+free: it re-reads stored bundles, calls no model and appends no ledger row.
+
+```bash
+python3 scripts/eval/review-panel/score.py misses --outputs <bundle> [--outputs <bundle> ...] \
+  [--critics codex] [--adjudications <jsonl>] [--json <file>]
+```
+
+The default roster is `codex`, the production critic; two or more critics add a
+`panel` row (their union). With the matcher and window above, each labelled
+defect gets one bin per critic and bundle:
+
+| bin | meaning |
+|---|---|
+| `key-hit` | location and class matched |
+| `location-only` | a finding of that critic within the window, no class match |
+| `no-location` | the critic answered the case and no finding is within the window |
+| `unscored` | the case or the critic is unscored in that bundle (a leaked case too) |
+
+- **Open half**: one line per defect and critic, the bins in bundle order, then
+  `stable` (the same bin in every bundle) or `flaky`.
+- **Sealed half**: whole-half totals only. No sealed case id, defect id or
+  per-class cell is printed or written to `--json`, and a refusal's message has
+  sealed case ids replaced.
+- **Null window**: per seeded case, one added line of the seeded diff at least
+  10 lines from every defect line, and under a wide window further than that
+  defect's window plus the case's widest (a line of another file qualifies), drawn with
+  `random.Random(11085)` and recorded for open cases. The share of cases with a
+  finding of that critic within the window of the drawn line (the widest window
+  among that case's defects, so a key override can exceed `--window`) is the
+  location-only rate that finding density alone would give. It counts cases and
+  the location-only share counts defects, which differ on a case with two or
+  more. A diff with no such
+  line is left out of the denominator. The clean-twin count at the seed line is
+  secondary: the repair usually touched that line.
+- **Grades** (`--adjudications`, with the validation sidecar): each
+  `location-only` defect becomes `proxy-false-miss` (a bound label marks one of
+  its near findings `correct` and names the defect in `target_ids`; `blocking`
+  is added when that finding is Critical or Important), `genuine-located` (every
+  near finding is labelled, none right) or `undecided`. A label binds only
+  where the bundle's run manifest records the case inputs the fixtures hold. The
+  bin itself never changes.
+- **Rows**: a `proxy` row per bundle and critic (key-match at any severity and
+  at gating severity, with k/n and a Wilson interval), and apart from it one
+  `verified` row. `misses` computes no verified figure: it reads the newest `ok`
+  `review-panel-judged` row of the eval-runs ledger (`--ledger`), which the
+  judged eval writes: metrics `catch_rate` (gating),
+  `catch_rate_any_severity` and `clean_pass_rate`, each with `<name>.k`,
+  `<name>.n` and a `ci` entry. Without such a row, or a figure in it, it prints
+  `unavailable`.
+
+It reports and gives no verdict on a change, and no CI job or merge script
+reads it.
 
 ## Open and sealed seeds
 
@@ -377,7 +522,7 @@ sweep rows run on the 24 synthetic cases only.
 The two baseline sweeps over the grown corpus are the chief's; their
 `results.jsonl` rows (runs `2026-11-01-8427-mw1` and `-mw2`) are committed with the
 remainder PR. Both are `status=partial`: delta-06 is unscored in each because the
-citation guard drops its finding, and the gate ignores partial rows. The baseline
+citation guard drops its finding, and a partial row is not comparable. The baseline
 rows are `8429-head-b` and `8429-head-e` at `status=ok`: the partial bundles of those
 runs, re-scored after the scorer was changed to count that finding. A sweep can
 still go partial on a nonzero panel exit.
@@ -412,7 +557,7 @@ the canary, the key path or a hint word. The twin rule reads the deltas.
 and `--context-file context.patch` (the round-1 diff then the delta) in the
 critic's scratch dir; the critic sees nothing else. Any sweep does this for the
 key's delta cases; `run.sh --delta` sweeps only them (a subset sweep like
-`--only`, exclusive with it, not gate-eligible).
+`--only`, exclusive with it, not comparable with a full sweep).
 
 The shipped 10 are 5 pairs, split by hand (3 open, 2 sealed): `logic` (the delta
 inverts `is_stale`, the unchanged caller keeps the old sense), `fail-open` (an
@@ -422,62 +567,38 @@ compares a call with itself) and `quoting` (an unquoted exclude argument). The
 pairs add to the 22 + 22 above; adding them changed `config.fixture_set`, so
 they start a new eval-compare series and need the base re-baseline sweeps.
 
-## The merge gate
+## Sweep rows
+
+The critic-eval merge gate and its verdict command were removed (operator
+decisions 1251, 1252 and 1256, 2026-11-23): no CI check and no PR waits on a
+sweep. Its redesign is a separate core spec. What stays is how a sweep is
+recorded and checked, described below.
 
 `cbs.txt` lists the critic behaviour set: every path whose change can move what
-the panel reports (a `dir/` prefix or a glob at the same `/` depth). A PR that
-changes one of them, at its base or its head, merges only when the eval says the
-change lost nothing.
+the panel reports (a `dir/` prefix or a glob at the same `/` depth).
 
-**The paid eval is the default route** (operator policy, 2026-11-12). A
-critic change gets its four sweeps without asking the operator whether to
-spend: the chief launches them as soon as the PR's head is final. The operator's
-go code on the launch (above) authorises the billing flag for that worker; it is
-not a decision about whether to run the eval. Only skipping the eval needs an
-operator decision, recorded as a `gate-bypass.tsv` row (item 5). The gate's
-failure line says so.
-
-1. The chief sweeps twice at the tree the gate compares against (on CI's merge
-   ref, main as that ref was built) and twice at the PR's head (`run.sh`,
+1. A comparison sweeps twice at the base tree and twice at the head (`run.sh`,
    above), and records each sweep with
    `score.py export-row <outputs-dir>`: one `results.jsonl` row carrying the
    tree's `cbs_hash` and `confighash`, the `outputs_sha256` of the bundle and
    the `scorer_sha256` of the scorer that ran (below).
    `run.sh` stamps the swept tree into `<outputs-dir>/swept.json`; export-row
    refuses outputs with no stamp, a stamp of other hashes, or a sweep run from a
-   working tree that differed from its HEAD on a gate input (a CBS path,
+   working tree that differed from its HEAD on a sweep input (a CBS path,
    `critics.json`, or any file here but `results.jsonl`), through a
    `REVIEW_PANEL_CMD` other than the tree's `critic-panel.sh`, or with
    `--tiers` other than `paid`, or over an `--only` subset. `run.sh` re-stamps
-   after the panel loop (`stamp --recheck`), so a gate input edited during the
+   after the panel loop (`stamp --recheck`), so a sweep input edited during the
    sweep, or a moved HEAD, also leaves it unclean, and a sweep interrupted before
    that re-stamp is refused. An `inconclusive` sweep is
-   refused, and the gate ignores any row whose status is not `ok`: a `partial`
-   sweep scores fewer cases, so its rates are not comparable.
+   refused. A `partial` sweep scores fewer cases, so its rates are not
+   comparable with an `ok` sweep's.
 2. `score.py verify-row '<row-json>' <outputs-dir>` re-derives a row from its
    outputs (exit 1 on any mismatch), so a committed row can be checked against
    the bundle it claims. A legacy row with no `scorer_sha256` is compared on
    the fields and metrics it claims and printed `scorer identity unverified`; a
    value a scoring repair moved still differs. A row naming a scorer must name
    the running one.
-3. CI runs `scripts/ci/check-critic-eval.sh <base> HEAD` (the ci-quick
-   secret-scan step). HEAD is the PR's merge ref, so the gate's diff base is
-   `HEAD^1`, the main that ref was built on, not the event's `<base>`, which
-   stays at the main the PR opened on; elsewhere the diff base is `<base>`.
-   With no CBS path changed it passes; otherwise it runs
-   `score.py gate`, which reads the head tree's `results.jsonl`:
-   - **unmeasured** (fail): the running scorer has no clean identity, no row
-     carries its `scorer_sha256`, or fewer than 2 distinct rows (by `run_id`
-     and bundle) of it at the base or the head `cbs_hash` for the head tree's
-     `confighash`.
-   - **loss** (fail): `panel.recall_gating` fell, or `panel.fp_rate` rose, by
-     more than the noise: the larger of the baseline rows' spread (max minus
-     min) and 2 cases over the metric's case count (`defects`,
-     `panel.clean_scored`). A loss is read only when the base and the head have
-     equal row counts: on unequal counts a loss is unmeasured instead, while a
-     within-noise result stays no-loss.
-   - **no-loss** / **keep** (pass): within noise; `keep` when every
-     `--target-class` recall also beats the baseline maximum.
 
 **Execution provenance.** `run.sh`'s first `stamp` also writes
 `<outputs>/run-manifest.json` (v1): a stable `execution_id`, `started_at`, the
@@ -487,7 +608,9 @@ requested and resolved model and effort, the protocol (tiers, `--only`,
 context mode, known-findings and triviality settings, the runner digest and the
 recorded panel overrides `CRITIC_TIMEOUT_SECS`,
 `CRITIC_PANEL_TOTAL_TIMEOUT_SECS`, `CRITIC_KILL_GRACE_SECS`, `CRITIC_PARALLEL`,
-`CRITIC_FIRST_PASS_CAP_BYTES`) and the input digests of every case (diff,
+`CRITIC_FIRST_PASS_CAP_BYTES`), `api_lane` (`on` when `HIMMEL_API_LANE=on`, else null)
+and `api_account` (the account name, null unless it is A, B, C, D or auto; the claude-api
+settings the stamp cannot record, such as `CR_CLAUDE_CRITIC_EFFORT`, refuse it) and the input digests of every case (diff,
 context, intent, base). `stamp --recheck` completes it: `finished_at`, each
 case's responding models from its `ok responding-model(...)` or `fallback(...)`
 receipts, the run's observed set per critic, and each case's anomalies (an
@@ -510,62 +633,30 @@ its execution is a recorded, finished one with a recorded roster and no
 anomaly, its status is `ok`, every critic's participation is consistent and
 known, and its scorer identity is clean. `sweep_roster` reads only the rows in
 the swept tiers; a missing, malformed or empty `critics.run.json` falls back to
-the tree's roster with a warning that it is reconstructed. Eligibility is not
-yet a gate condition: the shared selector comes with M3.
+the tree's roster with a warning that it is reconstructed.
 
 **Scorer identity.** A row names the scorer that produced it,
-never one in the gate's `--repo` or `--tree`: `score.py scorer-identity --json`
+never one in the `--repo` or `--tree` it reads: `score.py scorer-identity --json`
 is `score.py`'s own checkout, its HEAD and the `score.py`,
 `scripts/eval/lib/wilson.py` and `adjudication.py` actually loaded, each checked
 byte for byte against that HEAD before and after scoring
 (`scorer_digest(repo, rev)` hashes those three blobs). An edited, untracked or foreign scorer file gives
-`scorer_sha256` null and a diagnostic-only row. The gate drops every row of
-another or no scorer (named in its output) before the roster check and
-before the first-row-wins selection, so a re-score of a retained sweep by the
-running scorer replaces its older row, and a null identity matches nothing.
+`scorer_sha256` null and a diagnostic-only row. `eval_feedback.select_review_runs`
+given a scorer drops every row of another or no scorer before its
+first-row-wins selection, so a re-score of a retained sweep by the running
+scorer replaces its older row, and a null identity matches nothing.
 `scorer_sha256` is kept apart from `confighash` and `swept.json`, so a stamp
 from before it still exports. Old rows carry no `scorer_sha256`: until rows of
-the current scorer are promoted, every critic-behaviour PR is unmeasured.
+the current scorer are promoted, a selection by the running scorer finds none.
 
-Two rules sit in front of that eval check. Neither reads its input from the
-PR's own tree, so a PR cannot retag its own files or add its own bypass. The
-`# unexecuted:` tags are read at the diff base, which a push rebuilds on newer
-main. The bypass file is read at the default branch's tip as CI's checkout
-fetched it (`refs/remotes/origin/<base branch>`); when that cannot be read the
-gate falls back to the diff base and prints one line naming the missing input.
-A tag or row a change needs must be on main, and needs no merge into the
-branch. So a merged tag exempts every open PR whose merge ref is rebuilt after
-it lands, not only PRs opened later: a tag-only `cbs.txt` change needs a
-trust-reviewed GO (this directory is a trust path).
+`cbs.txt` marks each path the sweep never executes with a comment line
+`# unexecuted: <path>`: `run.sh` feeds `critic-panel.sh` directly, so a change
+to such a file gives the base and head sweeps identical critics and the eval
+can only read noise. `score.py` ignores comments, so the hash and the path list
+are unchanged. Tag a path only after tracing that no sweep call reaches it.
 
-4. **A path the sweep never executes needs no eval rows.** `run.sh` feeds
-   `critic-panel.sh` directly, so a change to a file the sweep never runs gives
-   the base and head sweeps identical critics and the eval can only read noise.
-   `cbs.txt` marks each such path with a comment line `# unexecuted: <path>`
-   (`score.py` ignores comments, so the hash and the path list are unchanged).
-   When every changed CBS path is tagged, the gate passes and prints "only paths
-   the sweep never executes changed: ...; a judge GO covers them": the review is
-   a judge GO, not eval rows. One changed CBS path that is not tagged puts the
-   whole diff back on the eval check. Tag a path only after tracing that no
-   sweep call reaches it.
-5. **An operator bypass is a recorded row.** `gate-bypass.tsv` holds one row per
-   bypass: `pr`, a `head` sha prefix of 7 or more hex digits (a new row writes
-   the full 40-hex head), the `decision` id, and the `reason`, separated by
-   tabs. The gate reads the file at the default branch's tip (else at the diff
-   base), never from the PR's own tree, so a row landed on main after the PR
-   opened counts without being merged into the branch. The gate honours a row only for its PR
-   number (`CHECK_CRITIC_EVAL_PR`, else the `refs/pull/<n>/merge` of
-   `GITHUB_REF`) at its head (the head given; on CI's `refs/pull/<n>/merge`
-   also the merge ref's second parent, which is the PR head), and prints a `BYPASS honoured` line with the decision and reason. A row
-   for another PR or another head does nothing. A malformed row (wrong column
-   count, a non-numeric PR, a prefix under 7 hex digits, an empty decision or
-   reason) fails the gate closed. A row lands by a chief-ruled change of its own.
-
-The hashes are of the merge ref: a later critic change on main changes the head
-`cbs_hash`, and also the base rows' `cbs_hash`, which is the diff base's
-(`HEAD^1` on CI's merge ref), so the rows no longer count and the PR is swept
-again; the base sweeps run at main as the merge ref was built, not at the main
-the PR opened on. Every CBS path, this directory and `scripts/eval/lib/` (every
-module `score.py` can import) are trust paths (`scripts/ci/ci-trust-paths.txt`),
-as are `scripts/ci/` and `.github/`, since `ci.yml` runs the gate script from
-the PR's merge ref, so a PR cannot weaken its own gate.
+The hashes are of the swept trees: a later critic change on main changes the
+head `cbs_hash`, and also the base rows' `cbs_hash`, so older rows no longer
+count and the pair is swept again. Every CBS path, this directory and
+`scripts/eval/lib/` (every module `score.py` can import) are trust paths
+(`scripts/ci/ci-trust-paths.txt`).

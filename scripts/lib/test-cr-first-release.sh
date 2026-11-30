@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # Tests for scripts/lib/cr-first-release.sh and scripts/cr/cr-trigger-ledger.sh
-# Hermetic: gh and curl are stubs driven by files in $S, so a
+# Hermetic: gh is a stub driven by files in $S, so a
 # label write is recorded and the next call reads it back from the stubbed
 # timeline, exactly as GitHub would answer. CodeRabbit status rows are the real
 # captures in scripts/ci/fixtures/cr-first-measure-bundle.jsonl (cr-first-measure
@@ -9,9 +9,8 @@
 # comment is the real PR 3215 reply.
 set -uo pipefail
 
-unset ARMAUTOMERGE CR_MERGE_GATE_OK HIMMEL_CONSOLE_DOC CR_FIRST_NOW CR_FIRST_STUCK_AFTER_S \
-      CR_FIRST_PROGRESS_S CR_FIRST_STATUS_URL CR_FIRST_CHEAP_RE CR_FIRST_HEAVY_RE \
-      CRITICS_JSON CR_PROFILE
+unset GH_TOKEN GITHUB_TOKEN ARMAUTOMERGE CR_MERGE_GATE_OK HIMMEL_CONSOLE_DOC CR_FIRST_NOW CR_FIRST_CHEAP_RE \
+      CR_FIRST_HEAVY_RE CRITICS_JSON CR_PROFILE
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUNDLE="$SCRIPT_DIR/../ci/fixtures/cr-first-measure-bundle.jsonl"
@@ -23,12 +22,13 @@ S="$TMP/state"; mkdir -p "$S"
 export GH_STUB_STATE="$S"
 export CR_FIRST_LEDGER="$TMP/release-ledger.jsonl" CR_FIRST_ALERTS="$TMP/release-alerts"
 
-# ── stub gh / curl ───────────────────────────────────────────────────────────
+# ── stub gh ───────────────────────────────────────────────────────────
 mkdir -p "$TMP/bin"
 cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 S="${GH_STUB_STATE:?}"
 echo "$*" >> "$S/calls.log"
+printf '%s\t%s\n' "${GH_TOKEN:+read}${GH_TOKEN:-main}" "$*" | sed -E 's/^read[A-Za-z0-9_]*/read/' >> "$S/tok.log"
 J="$*"; A="${J//--paginate /}"
 f() { [ -f "$S/$1" ] && cat "$S/$1" || echo "${2:-[]}"; }
 case "$A" in
@@ -52,7 +52,8 @@ case "$A" in
   "api repos/o/r/pulls/"*) [ -f "$S/pull-after.json" ] && [ -f "$S/gate-began" ] && { cat "$S/pull-after.json"; exit 0; }; f pull.json '{}'; exit 0 ;;
   "api repos/o/r/issues/"*"/events"*) f events.json; exit 0 ;;
   "api repos/o/r/issues/"*"/labels"*) f labels.json; exit 0 ;;
-  "api repos/o/r/issues/"*"/comments"*) [ -f "$S/comments-fail" ] && exit 1; f comments.json; exit 0 ;;
+  "api repos/o/r/issues/"*"/comments"*) f comments.json; exit 0 ;;
+  "api repos/o/r/actions/runs"*) [ -f "$S/runs-fail" ] && exit 1; f runs.json '{"workflow_runs":[]}'; exit 0 ;;
   "api repos/o/r/commits/"*"/check-runs"*) f checks.json '{"check_runs":[]}'; exit 0 ;;
   "api repos/o/r/commits/"*"/statuses"*) : > "$S/gate-began"; f statuses.json; exit 0 ;;
   "api repos/o/r/commits/"*) f commit.json '{}'; exit 0 ;;
@@ -67,15 +68,12 @@ case "$A" in
 esac
 echo '{}'
 EOF
-cat > "$TMP/bin/curl" <<'EOF'
-#!/usr/bin/env bash
-S="${GH_STUB_STATE:?}"
-echo "curl $*" >> "$S/calls.log"
-[ -f "$S/statuspage-fail" ] && exit 22
-cat "$S/statuspage.json" 2>/dev/null || echo '{"status":{"indicator":"none"}}'
-EOF
-chmod +x "$TMP/bin/gh" "$TMP/bin/curl"
+chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
+mkdir -p "$TMP/envroot"
+printf 'himmel_github_token_vm2=ghp_CRFREAD0123456789\n' > "$TMP/envroot/.env"
+export GH_READ_ENV_ROOT="$TMP/envroot" GH_READ_QUIET=1
+export CR_FIRST_SWITCH_TTL=0
 
 # ── the repo the gate runs IN, and the reviewer set ──────────────────────────
 mkdir -p "$TMP/repo"
@@ -134,11 +132,13 @@ checks() { # checks <ci-quick conclusion|pending|none> [extra check-runs json ar
 }
 thread() { printf '{"isResolved":%s,"path":"%s","line":%s,"comments":{"nodes":[{"author":{"login":"coderabbitai"}}]}}' "$1" "$2" "$3"; }
 threads() { printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[%s]}}}}}\n' "$(IFS=,; echo "$*")" > "$S/threads.json"; }
+runs() { jq -nc --arg e "$1" --argjson id "$2" '{workflow_runs: [{id: 1, event: $e, check_suite_id: $id}]}' > "$S/runs.json"; }
 
 # reset — the clean default: switch on, open non-fork PR at HEAD1, cheap green,
 # no heavy job, no release event, CodeRabbit completed, no threads, both critics ok.
 reset() {
   rm -rf "$S"; mkdir -p "$S"; : > "$S/calls.log"; rm -f "$CR_FIRST_LEDGER" "$CR_FIRST_ALERTS"
+  _CRF_SW_REPO=""
   rm -f "$TMP/repo/.git"/cr-first-release.*.lock
   echo on > "$S/var"
   jq -nc --arg h "$HEAD1" '{state:"open",head:{sha:$h,repo:{fork:false}},labels:[]}' > "$S/pull.json"
@@ -210,17 +210,33 @@ reset; jq -c '. + [{event:"labeled",label:{name:"ci:go"},created_at:"2026-10-23T
 eq "$(deletes)/$(posts)" 0/0 "RL8 manual ci:go at the head: no pair"
 eq "$(ledger_lines)" 0 "RL8 manual ci:go: no ledger line (it is a manual release)"
 # already released by a heavy job at the head (a ci.yml pull_request run started one).
-reset; checks success '[{"name":"bun-suites","status":"completed","conclusion":"success","completed_at":"2026-10-23T10:20:00Z"}]'; run released-by-heavy-job
+reset; checks success '[{"name":"bun-suites","status":"completed","conclusion":"success","completed_at":"2026-10-23T10:20:00Z","check_suite":{"id":7}}]'; runs pull_request 7; run released-by-heavy-job
 eq "$(deletes)/$(posts)" 0/0 "heavy job already ran at the head: no pair"
 # ...a SKIPPED heavy job is not a release.
-reset; checks success '[{"name":"bun-suites","status":"completed","conclusion":"skipped","completed_at":"2026-10-23T10:01:00Z"}]'; run heavy-skipped-not-released
+reset; checks success '[{"name":"bun-suites","status":"completed","conclusion":"skipped","completed_at":"2026-10-23T10:01:00Z","check_suite":{"id":7}}]'; runs pull_request 7; run heavy-skipped-not-released
 eq "$(deletes)/$(posts)" 1/1 "skipped heavy job is not a release: one pair"
 # ...a QUEUED heavy job (no conclusion yet) is not proof the head ran.
-reset; checks success '[{"name":"bun-suites","status":"queued","conclusion":null,"completed_at":null}]'; run heavy-queued-not-released
+reset; checks success '[{"name":"bun-suites","status":"queued","conclusion":null,"completed_at":null,"check_suite":{"id":7}}]'; runs pull_request 7; run heavy-queued-not-released
 eq "$(deletes)/$(posts)" 1/1 "queued heavy job is not a release: one pair"
 # ...an in-progress one is.
-reset; checks success '[{"name":"bun-suites","status":"in_progress","conclusion":null,"completed_at":null}]'; run heavy-running-released
+reset; checks success '[{"name":"bun-suites","status":"in_progress","conclusion":null,"completed_at":null,"check_suite":{"id":7}}]'; runs pull_request 7; run heavy-running-released
 eq "$(deletes)/$(posts)" 0/0 "in-progress heavy job already ran at the head: no pair"
+reset; checks success '[{"name":"shell-unit-shard (ubuntu-latest, 1)","status":"completed","conclusion":"success","completed_at":"2026-10-23T10:20:00Z","check_suite":{"id":9}}]'; runs workflow_dispatch 9; run heavy-dispatch-not-released
+eq "$(deletes)/$(posts)" 1/1 "heavy jobs of a workflow_dispatch run at the head are not a release: one pair"
+has "$S/calls.log" 'actions/runs\?head_sha=a1b2c3d4e5f6a7b8c9d0a1b2c3d4e5f6a7b8c9d0&event=pull_request' "heavy job at the head: the head's pull_request runs are read"
+reset; checks success '[{"name":"shell-unit-shard (ubuntu-latest, 1)","status":"completed","conclusion":"success","completed_at":"2026-10-23T10:20:00Z","check_suite":{"id":9}},{"name":"shell-unit (ubuntu-latest)","status":"completed","conclusion":"success","completed_at":"2026-10-23T10:30:00Z","check_suite":{"id":7}}]'
+jq -nc '{workflow_runs: [{id: 1, event: "workflow_dispatch", check_suite_id: 9}, {id: 2, event: "pull_request", check_suite_id: 7}]}' > "$S/runs.json"; run heavy-pr-beside-dispatch
+eq "$(deletes)/$(posts)" 0/0 "a pull_request heavy job beside a dispatch one is a release: no pair"
+reset; checks success '[{"name":"bun-suites","status":"completed","conclusion":"success","completed_at":"2026-10-23T10:20:00Z","check_suite":{"id":7}}]'; : > "$S/runs-fail"; run heavy-runs-unreadable
+eq "$RC/$(deletes)/$(posts)" 3/0/0 "unreadable workflow runs with a heavy job: rc 3, no pair"
+has "$TMP/out-heavy-runs-unreadable" '^CR-FIRST HOLD degraded \(cannot read workflow runs at ' "unreadable workflow runs: degraded HOLD line"
+reset; checks success '[{"name":"bun-suites","status":"completed","conclusion":"success","completed_at":"2026-10-23T10:20:00Z","check_suite":{"id":7}}]'; echo '{"message":"oops"}' > "$S/runs.json"; run heavy-runs-malformed
+eq "$RC/$(deletes)/$(posts)" 3/0/0 "malformed workflow runs with a heavy job: rc 3, no pair"
+has "$TMP/out-heavy-runs-malformed" '^CR-FIRST HOLD degraded \(cannot parse workflow runs at ' "malformed workflow runs: degraded HOLD line"
+reset; checks success '[{"name":"bun-suites","status":"completed","conclusion":"success","completed_at":"2026-10-23T10:20:00Z","check_suite":{"id":7}}]'; : > "$S/runs.json"; run heavy-runs-empty
+eq "$RC/$(deletes)/$(posts)" 3/0/0 "an empty workflow-run reply with a heavy job: rc 3, no pair"
+reset; run no-heavy-no-runs-read
+hasnt "$S/calls.log" 'actions/runs' "no heavy job at the head: no workflow-run read"
 # a label event older than the head's own checks belongs to an earlier life of the commit.
 reset; jq -c '. + [{event:"labeled",label:{name:"ci:go"},created_at:"2026-10-23T10:05:00Z"}]' "$S/events.json" > "$S/e.tmp" && mv "$S/e.tmp" "$S/events.json"
 checks success '[{"name":"lint","status":"completed","conclusion":"success","started_at":"2026-10-23T10:08:00Z","completed_at":"2026-10-23T10:08:30Z"}]'; run old-label-before-head-checks
@@ -229,7 +245,7 @@ eq "$(deletes)/$(posts)" 1/1 "a ci:go event before the head's first check starte
 # head 2's commit (01:34:25) and first check (01:35:44), so head 2 gets its own pair, once.
 reset; jq -nc --arg h "$HEAD1" --arg d 2026-10-25T01:34:25Z '{sha:$h,commit:{committer:{date:$d}}}' > "$S/commit.json"
 echo '[{"event":"labeled","label":{"name":"ci:go"},"created_at":"2026-10-25T01:31:55Z"}]' > "$S/events.json"
-checks success '[{"name":"bun-suites","status":"completed","conclusion":"skipped","started_at":"2026-10-25T01:35:44Z","completed_at":"2026-10-25T01:35:44Z"},{"name":"lint","status":"completed","conclusion":"success","started_at":"2026-10-25T01:35:46Z","completed_at":"2026-10-25T01:49:46Z"}]'
+checks success '[{"name":"bun-suites","status":"completed","conclusion":"skipped","started_at":"2026-10-25T01:35:44Z","completed_at":"2026-10-25T01:35:44Z","check_suite":{"id":7}},{"name":"lint","status":"completed","conclusion":"success","started_at":"2026-10-25T01:35:46Z","completed_at":"2026-10-25T01:49:46Z"}]'; runs pull_request 7
 CR_FIRST_NOW=$(iso_to_epoch 2026-10-25T01:50:00Z) run push-after-go-run
 has "$TMP/out-push-after-go-run" '^CR-FIRST RELEASE ' "push after a go run: head 2 is released although head 1 had a ci:go"
 eq "$(deletes)/$(posts)" 1/1 "push after a go run: exactly one remove + add pair at the new head"
@@ -250,35 +266,74 @@ eq "$(deletes)/$(posts)" 0/0 "RL2 no pair at the new head"
 
 # ── the cheap side (R2 / RL11 / R3) ──────────────────────────────────────────
 reset; checks pending; run RL11-cheap-pending
-has "$TMP/out-RL11-cheap-pending" '^CR-FIRST HOLD cheap-pending ' "RL11 ci-quick pending: HOLD cheap-pending"
-eq "$(deletes)/$(posts)" 0/0 "RL11 ci-quick pending: no label"
-hasnt "$S/calls.log" 'statuses|graphql' "RL11 ci-quick pending: the reviewer gate is not read yet"
-checks success; run RL11-cheap-green
+has "$TMP/out-RL11-cheap-pending" '^CR-FIRST RELEASE ' "RL11 ci-quick pending, reviewers passed: RELEASE"
+eq "$(deletes)/$(posts)" 1/1 "RL11 ci-quick pending: one pair"
+eq "$(ledger_lines)" 1 "RL11 ci-quick pending: one ledger line"
+jq -e '.cheap_settled_at == null' "$CR_FIRST_LEDGER" >/dev/null 2>&1 \
+  && ok "RL11 ci-quick pending: the ledger line carries cheap_settled_at null (the cheap run had not settled)" \
+  || { bad "RL11 ci-quick pending: cheap_settled_at null"; sed 's/^/  ledger: /' "$CR_FIRST_LEDGER" 2>/dev/null; }
+p1 RL11-pending
+reset; checks pending; led; run RL11-pending-reviewer-hold
+has "$TMP/out-RL11-pending-reviewer-hold" '^CR-FIRST HOLD codex not-yet-run ' "RL11 ci-quick pending + codex not-yet-run: the reviewer hold stands"
+eq "$(deletes)/$(posts)" 0/0 "RL11 ci-quick pending + reviewer hold: no label"
+reset; checks pending; threads "$(thread false a/one.sh 10)"; run RL11-pending-thread
+has "$TMP/out-RL11-pending-thread" '^CR-FIRST HOLD 1 unresolved CodeRabbit thread' "RL11 ci-quick pending + unresolved thread: the thread hold stands"
+eq "$(deletes)/$(posts)" 0/0 "RL11 ci-quick pending + unresolved thread: no label"
+reset; checks pending '[{"name":"lint","status":"completed","conclusion":"failure","completed_at":"2026-10-23T10:03:00Z"}]'; run RL11-pending-red
+has "$TMP/out-RL11-pending-red" '^CR-FIRST HOLD cheap-red ' "RL11 ci-quick pending + a failed cheap job: HOLD cheap-red"
+eq "$(deletes)/$(posts)" 0/0 "RL11 ci-quick pending + a failed cheap job: no label"
+reset; checks success; run RL11-cheap-green
 has "$TMP/out-RL11-cheap-green" '^CR-FIRST RELEASE ' "RL11 ci-quick green: release"
 eq "$(deletes)/$(posts)" 1/1 "RL11 ci-quick green: one pair"
+jq -e '.cheap_settled_at == "2026-10-23T10:09:00Z"' "$CR_FIRST_LEDGER" >/dev/null 2>&1 \
+  && ok "RL11 ci-quick green: cheap_settled_at is the last cheap completion" || bad "RL11 ci-quick green: cheap_settled_at"
 reset; checks none; run R2-cheap-not-reported
-has "$TMP/out-R2-cheap-not-reported" '^CR-FIRST HOLD cheap-pending ' "R2 ci-quick not reported yet: HOLD cheap-pending"
+has "$TMP/out-R2-cheap-not-reported" '^CR-FIRST RELEASE ' "R2 ci-quick not reported yet, reviewers passed: RELEASE"
+eq "$(deletes)/$(posts)" 1/1 "R2 ci-quick not reported yet: one pair"
 reset; checks skipped; run R2-cheap-skipped
-has "$TMP/out-R2-cheap-skipped" '^CR-FIRST HOLD cheap-pending ' "R2 ci-quick skipped is not a pass: HOLD cheap-pending"
-eq "$(deletes)/$(posts)" 0/0 "R2 ci-quick skipped: no label"
+has "$TMP/out-R2-cheap-skipped" '^CR-FIRST RELEASE ' "R2 ci-quick skipped, reviewers passed: RELEASE"
+eq "$(deletes)/$(posts)" 1/1 "R2 ci-quick skipped: one pair"
 reset; checks failure; run R3-cheap-red
 has "$TMP/out-R3-cheap-red" '^CR-FIRST HOLD cheap-red ' "R3 cheap side red: HOLD cheap-red"
 eq "$(deletes)/$(posts)" 0/0 "R3 cheap side red: no label"
 eq "$(grep -c '^CR-FIRST HOLD' "$TMP/out-R3-cheap-red")" 1 "R3 cheap side red: no hold line beyond cheap-red"
 
-# ── the reviewer gate at release (R-3595a-d, R1, R4-R8, RL1, RL3, RL6) ───────
+# ── a go run that cancels the cheap run (same concurrency group, same check names) ──
+CHEAP_CANCELLED='{"id":101,"name":"lint","status":"completed","conclusion":"cancelled","started_at":"2026-10-23T10:01:00Z","completed_at":"2026-10-23T10:05:00Z"},{"id":102,"name":"secret-scan","status":"completed","conclusion":"cancelled","started_at":"2026-10-23T10:01:00Z","completed_at":"2026-10-23T10:05:00Z"}'
+GO_GREEN='{"id":201,"name":"lint","status":"completed","conclusion":"success","started_at":"2026-10-23T10:06:00Z","completed_at":"2026-10-23T10:08:00Z"},{"id":202,"name":"secret-scan","status":"completed","conclusion":"success","started_at":"2026-10-23T10:06:00Z","completed_at":"2026-10-23T10:07:00Z"}'
+reset; checks success "[$CHEAP_CANCELLED,$GO_GREEN]"; run cancelled-then-green
+has "$TMP/out-cancelled-then-green" '^CR-FIRST RELEASE ' "cancelled cheap check-runs then the go run's green ones of the same names: reads green, RELEASE"
+hasnt "$TMP/out-cancelled-then-green" 'cheap-red' "cancelled then green: no cheap-red line"
+eq "$(deletes)/$(posts)" 1/1 "cancelled then green: one pair"
+reset; checks success "[$GO_GREEN,$CHEAP_CANCELLED]"; run green-listed-before-cancelled
+has "$TMP/out-green-listed-before-cancelled" '^CR-FIRST RELEASE ' "the green run listed before the older cancelled one still reads green (id decides, not position)"
+eq "$(deletes)/$(posts)" 1/1 "green listed before cancelled: one pair"
+reset; checks success '[{"id":301,"name":"lint","status":"completed","conclusion":"success","completed_at":"2026-10-23T10:03:00Z"},{"id":302,"name":"lint","status":"completed","conclusion":"cancelled","completed_at":"2026-10-23T10:05:00Z"}]'; run green-then-cancelled
+has "$TMP/out-green-then-cancelled" '^CR-FIRST HOLD cheap-red ' "control: a green run then a cancelled one of the same name is cheap-red"
+eq "$(deletes)/$(posts)" 0/0 "control: green then cancelled: no label"
+reset; checks success '[{"id":401,"name":"lint","status":"completed","conclusion":"cancelled","completed_at":"2026-10-23T10:05:00Z"},{"id":402,"name":"secret-scan","status":"completed","conclusion":"success","completed_at":"2026-10-23T10:06:00Z"}]'; run cancelled-alone
+has "$TMP/out-cancelled-alone" '^CR-FIRST HOLD cheap-red ' "control: a cancelled cheap check with no later run of its name is cheap-red"
+eq "$(deletes)/$(posts)" 0/0 "control: cancelled alone: no label"
+reset; jq -c '. + [{event:"labeled",label:{name:"ci:go"},created_at:"2026-10-23T10:05:00Z"}]' "$S/events.json" > "$S/e.tmp" && mv "$S/e.tmp" "$S/events.json"
+printf '{"pr":42,"head":"%s","reviewers":[]}\n' "$HEAD1" | bash "$SCRIPT_DIR/../cr/cr-trigger-ledger.sh" append
+checks cancelled "[$CHEAP_CANCELLED]"; run released-then-cheap-cancelled
+eq "$(wc -c < "$TMP/out-released-then-cheap-cancelled" | tr -d ' ')/$(deletes)/$(posts)" 0/0/0 "released head whose cheap run the go run cancelled: quiet, no hold, no second pair"
+
+# ── the reviewer gate at release (R-3595a-e, R4-R8, RL1, RL3, RL6) ───────
 # The real PR 3222 "Review in progress" status is the newest once the two later
-# statuses are dropped; the clock sits two minutes after it, inside the stuck bound.
+# statuses are dropped; the clock sits two minutes after it: the review is running now.
 PEND_AT=$(iso_to_epoch "$(real_statuses 2 | jq -r '.[0].created_at')")
-stuck_reset() { reset; real_statuses 2 >"$S/statuses.json"; jq -nc --arg h "$HEAD1" '{sha:$h,commit:{committer:{date:"2026-10-19T18:00:00Z"}}}' > "$S/commit.json"; echo '[]' > "$S/comments.json"; }
-# R-3595a — the real "Review in progress" capture, codex pass, cheap green: HOLD (rev 6 gave GO).
-stuck_reset; export CR_FIRST_NOW=$((PEND_AT + 120)); run R-3595a-in-progress
-has "$TMP/out-R-3595a-in-progress" '^CR-FIRST HOLD coderabbit in-progress ' "R-3595a real pending capture: HOLD coderabbit in-progress"
-eq "$(deletes)/$(posts)" 0/0 "R-3595a real pending capture: no label"
-# R1 — pending, then the real completed status, 0 threads: hold, then GO on the status change.
-real_statuses 0 > "$S/statuses.json"; run R1-completed
-has "$TMP/out-R1-completed" '^CR-FIRST RELEASE ' "R1 pending then completed: GO on the status change"
-eq "$(deletes)/$(posts)" 1/1 "R1 one pair"
+pending_reset() { reset; real_statuses 2 >"$S/statuses.json"; jq -nc --arg h "$HEAD1" '{sha:$h,commit:{committer:{date:"2026-10-19T18:00:00Z"}}}' > "$S/commit.json"; export CR_FIRST_NOW=$((PEND_AT + 120)); }
+# R-3595a — CodeRabbit pending, hard reviewers pass: RELEASE at once (decision 1066: CodeRabbit is best effort).
+pending_reset; run R-3595a-pending-releases
+has "$TMP/out-R-3595a-pending-releases" '^CR-FIRST RELEASE ' "CodeRabbit pending, hard reviewers pass: RELEASE"
+hasnt "$TMP/out-R-3595a-pending-releases" '^CR-FIRST HOLD .*[Cc]ode[Rr]abbit' "CodeRabbit pending: no HOLD line names CodeRabbit"
+eq "$(deletes)/$(posts)" 1/1 "CodeRabbit pending: one pair"
+p1 R-3595a
+# R-3595e — CodeRabbit pending beside a posted, unresolved CodeRabbit thread: still HOLD naming it.
+pending_reset; threads "$(thread false x.sh 1)"; run R-3595e-pending-thread
+has "$TMP/out-R-3595e-pending-thread" '^CR-FIRST HOLD 1 unresolved CodeRabbit thread' "CodeRabbit pending + open thread: HOLD names the thread"
+eq "$(deletes)/$(posts)" 0/0 "CodeRabbit pending + open thread: no label"
 # R-3595b — a completed review and one unresolved Major thread: HOLD naming it.
 reset; threads "$(thread false scripts/lib/portable-timeout.sh 24)"; run R-3595b-one-thread
 has "$TMP/out-R-3595b-one-thread" '^CR-FIRST HOLD 1 unresolved CodeRabbit thread' "R-3595b one unresolved thread holds"
@@ -395,52 +450,12 @@ has "$TMP/out-M3p-no-chief" '^CR-FIRST HOLD hard-unavailable codex ' "M3' no con
 hasnt "$TMP/out-M3p-no-chief" 'CR-FIRST ERROR' "M3' no console: nothing errors"
 eq "$RC" 1 "M3' no console: a hold, not a failure"
 
-# ── the stuck-CodeRabbit probe (OQ2, decision 209) ───────────────────────────
-# S1 — pending under the bound: hold, and no probe reads at all.
-stuck_reset; export CR_FIRST_NOW=$((PEND_AT + 300)); run S1-under-bound
-has "$TMP/out-S1-under-bound" '^CR-FIRST HOLD coderabbit in-progress ' "S1 under the bound: HOLD"
-hasnt "$S/calls.log" 'issues/42/comments|^curl' "S1 under the bound: the probe does not run"
-# S2 — past the bound, a rate-limit comment: release loudly as best-effort.
-stuck_reset; cp "$RL_COMMENTS" "$S/comments.json"; jq -nc --arg h "$HEAD1" '{sha:$h,commit:{committer:{date:"2026-10-19T18:00:00Z"}}}' > "$S/commit.json"
-export CR_FIRST_NOW=$((PEND_AT + 2000)); run S2-rate-limit
-has "$TMP/out-S2-rate-limit" '^CR-FIRST RELEASE coderabbit-stuck .*rate.?limit' "S2 past the bound + rate-limit comment: loud release"
-eq "$(deletes)/$(posts)" 1/1 "S2 one pair"
-# S3 — past the bound, CodeRabbit is still active (a comment edited a minute ago), service ok: keep holding.
-stuck_reset; jq -nc --arg t "$(epoch_to_iso $((PEND_AT + 1950)))" '[{user:{id:136622811,login:"coderabbitai[bot]",type:"Bot"},created_at:"2026-10-19T18:16:00Z",updated_at:$t,body:"Walkthrough in progress"}]' > "$S/comments.json"
-export CR_FIRST_NOW=$((PEND_AT + 2000)); run S3-progressing
-has "$TMP/out-S3-progressing" '^CR-FIRST HOLD coderabbit in-progress ' "S3 still progressing: keep holding"
-eq "$(deletes)/$(posts)" 0/0 "S3 still progressing: no label"
-# S4 — past the bound, quiet, and the status page reports an incident: release.
-stuck_reset; echo '{"status":{"indicator":"major","description":"Partial System Outage"}}' > "$S/statuspage.json"
-jq -nc '[{user:{id:136622811,login:"coderabbitai[bot]",type:"Bot"},created_at:"2026-10-19T18:16:00Z",updated_at:"2026-10-19T18:16:00Z",body:"Walkthrough"}]' > "$S/comments.json"
-export CR_FIRST_NOW=$((PEND_AT + 2000)); run S4-status-page
-has "$TMP/out-S4-status-page" '^CR-FIRST RELEASE coderabbit-stuck .*status' "S4 status page not ok: loud release"
-# S5 — past the bound and quiet for longer than the progress window: release (no recent activity).
-stuck_reset; jq -nc '[{user:{id:136622811,login:"coderabbitai[bot]",type:"Bot"},created_at:"2026-10-19T18:16:00Z",updated_at:"2026-10-19T18:16:00Z",body:"Walkthrough"}]' > "$S/comments.json"
-export CR_FIRST_NOW=$((PEND_AT + 2000)); run S5-no-activity
-has "$TMP/out-S5-no-activity" '^CR-FIRST RELEASE coderabbit-stuck .*no activity' "S5 no CodeRabbit activity inside the window: loud release"
-# S6 — the probe cannot read: hold, never release.
-stuck_reset; touch "$S/comments-fail"; export CR_FIRST_NOW=$((PEND_AT + 2000)); run S6-probe-read-fails
-has "$TMP/out-S6-probe-read-fails" '^CR-FIRST HOLD ' "S6 probe read failure: HOLD"
-eq "$(deletes)/$(posts)" 0/0 "S6 probe read failure: no label"
-# S7 — the status page is unreachable but the comments say rate limit: the status page is one signal, not a gate.
-stuck_reset; cp "$RL_COMMENTS" "$S/comments.json"; touch "$S/statuspage-fail"; export CR_FIRST_NOW=$((PEND_AT + 2000)); run S7-status-page-down
-has "$TMP/out-S7-status-page-down" '^CR-FIRST RELEASE coderabbit-stuck ' "S7 status page unreachable: other signals still release"
-# S8 — a thread is open as well: the in-progress hold is not the sole hold, the probe does not release.
-stuck_reset; cp "$RL_COMMENTS" "$S/comments.json"; threads "$(thread false x.sh 1)"; export CR_FIRST_NOW=$((PEND_AT + 2000)); run S8-other-hold
-has "$TMP/out-S8-other-hold" '^CR-FIRST HOLD .*unresolved CodeRabbit thread' "S8 another hold present: still holds"
-eq "$(deletes)/$(posts)" 0/0 "S8 another hold present: the probe never releases"
-# S9 — the bound is configurable.
-stuck_reset; cp "$RL_COMMENTS" "$S/comments.json"; export CR_FIRST_NOW=$((PEND_AT + 400)) CR_FIRST_STUCK_AFTER_S=300; run S9-bound-env
-has "$TMP/out-S9-bound-env" '^CR-FIRST RELEASE coderabbit-stuck ' "S9 CR_FIRST_STUCK_AFTER_S moves the bound"
-unset CR_FIRST_STUCK_AFTER_S
-
 # ── read-only mode (ready-check.sh) ──────────────────────────────────────────
 reset; CR_FIRST_READONLY=1 run readonly-pass
 has "$TMP/out-readonly-pass" '^CR-FIRST PENDING-RELEASE ' "read-only: a passing gate says it would release"
 eq "$(deletes)/$(posts)/$(ledger_lines)" 0/0/0 "read-only: no label write, no ledger line"
-reset; checks pending; CR_FIRST_READONLY=1 run readonly-hold
-has "$TMP/out-readonly-hold" '^CR-FIRST HOLD cheap-pending ' "read-only: a hold still prints"
+reset; checks failure; CR_FIRST_READONLY=1 run readonly-hold
+has "$TMP/out-readonly-hold" '^CR-FIRST HOLD cheap-red ' "read-only: a hold still prints"
 # a hard lane that is down raises no alert in read-only mode: the once-per-outage
 # key stays for the tick sweep and the chief doc is not written.
 RO_CHIEF="$TMP/ro-chief.md"; printf '# chief\n\n## Results (newest at the bottom)\n' > "$RO_CHIEF"
@@ -453,8 +468,8 @@ eq "$(grep -c 'CR-FIRST ALERT' "$RO_CHIEF")/$([ -s "$CR_FIRST_ALERTS" ] && echo 
 sweep() { printf '%b' "$1" | cr_first_sweep o/r >"$TMP/out-sweep" 2>/dev/null; }
 reset; echo off > "$S/var"; sweep "42\t$HEAD1\t\n"
 eq "$(wc -c < "$TMP/out-sweep" | tr -d ' ')/$(grep -c 'pulls\|check-runs' "$S/calls.log")" 0/0 "sweep switch off: no output and no PR read"
-reset; checks pending; sweep "42\t$HEAD1\t\n"
-has "$TMP/out-sweep" '^crfirst=#42:cheap-pending:[0-9]+[smhd]$' "sweep: a held head is listed with reason and age"
+reset; checks failure; sweep "42\t$HEAD1\t\n"
+has "$TMP/out-sweep" '^crfirst=#42:cheap-red:[0-9]+[smhd]$' "sweep: a held head is listed with reason and age"
 reset; printf '{"pr":42,"head":"%s","reviewers":[]}\n' "$HEAD1" | bash "$SCRIPT_DIR/../cr/cr-trigger-ledger.sh" append; sweep "42\t$HEAD1\tci:go,bug\n"
 eq "$(grep -c 'pulls\|check-runs' "$S/calls.log")" 0 "sweep: a head this station released (ci:go + ledger line) is not read"
 # a label that survived a push belongs to an older head: the new head still needs its own pair.
@@ -550,6 +565,23 @@ eq "$(bash "$LCLI" alert-once 'codex|down' 2>/dev/null; echo rc=$?)" "rc=0" "led
 eq "$(bash "$LCLI" alert-once 'codex|down' >/dev/null 2>&1; echo rc=$?)" "rc=1" "ledger: alert-once second time is a repeat"
 bash "$LCLI" alert-clear codex >/dev/null 2>&1
 eq "$(bash "$LCLI" alert-once 'codex|down' >/dev/null 2>&1; echo rc=$?)" "rc=0" "ledger: alert-clear <slug> reopens the slug's alerts"
+
+reset; : > "$S/tok.log"; run T10580-token
+writes=$(grep -c -E -- '-X (POST|DELETE)' "$S/tok.log" 2>/dev/null || true)
+main_reads=$(grep -E '^main' "$S/tok.log" | grep -v -E -- '-X (POST|DELETE)|variable get|graphql' | cut -c1-90 | tr '\n' '|')
+reads_on_read=$(grep -c '^read' "$S/tok.log" 2>/dev/null || true)
+eq "$main_reads" "" "T10580 every GET api read this file issues rides the read token (none left on main)"
+[ "${reads_on_read:-0}" -ge 4 ] && ok "T10580 the release reads ($reads_on_read) carried the read token" || bad "T10580 only ${reads_on_read:-0} reads carried the read token"
+[ "$(grep -E -- '-X (POST|DELETE)' "$S/tok.log" | grep -c '^read' || true)" = 0 ] && ok "T10580 the label writes ($writes) stay on the main token" || bad "T10580 a label write rode the read token"
+reset; CR_FIRST_SWITCH_TTL=0 run T10580-sw0a; CR_FIRST_SWITCH_TTL=0 run T10580-sw0b
+eq "$(grep -c '^variable get' "$S/calls.log")" 2 "T10580 TTL 0: the switch variable is read on every call"
+reset; CR_FIRST_SWITCH_TTL=600 run T10580-sw1a; CR_FIRST_SWITCH_TTL=600 run T10580-sw1b
+eq "$(grep -c '^variable get' "$S/calls.log")" 1 "T10580 TTL 600: the second call in the same process reads the cached switch"
+reset; rm -f "$S/var"; CR_FIRST_SWITCH_TTL=600 run T10580-sw2a; echo on > "$S/var"; CR_FIRST_SWITCH_TTL=600 run T10580-sw2b
+eq "$(grep -c '^variable get' "$S/calls.log")" 2 "T10580 an unreadable switch is never cached: the next call reads it again"
+reset; echo off > "$S/var"; CR_FIRST_SWITCH_TTL=600 run T10580-sw3
+CR_FIRST_SWITCH_TTL=600 HEAD=deadbeef$HEAD1 run T10580-sw3b; unset HEAD
+eq "$(grep -c '^variable get' "$S/calls.log")" 1 "T10580 a readable off switch is cached for the TTL too"
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

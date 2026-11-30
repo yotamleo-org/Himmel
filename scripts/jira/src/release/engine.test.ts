@@ -1,32 +1,81 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { chmodSync, closeSync as closeFd, existsSync, mkdtempSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { chmodSync, closeSync as closeFd, existsSync, mkdtempSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ack, apply, bucketCheck, operatorWords, poolCurrent, claim, coreBypass, declare, decisionWords, fold, freeze, leaseAcquire, reopen, leaseRelease, operatorDecision, operatorFence, recordRequestDecision, request, requestWithWords, rule, state, takeover, withdraw,
-  JudgeReplyError, LIVE_LOOKUP_MS, coreSnapshot, pull, readMirror, readMirrorFilesUnverified, readOperatorRecords, rmRun, rmRunSummary, pinnedSha, signSpec, specCheck, specReview, standing,
+  apply, claim, coreBypass, declare, freeze, leaseAcquire, leaseRelease, operatorDecision, releaseForProject, request, requestWithWords, rule, state, takeover,
+  pull, rmRun,
   type Ctx, type JiraPort, type Judge,
 } from './engine.js';
+import { declsFor, leaveGate, type Leave } from './leave.js';
+import { doorJudge } from './door.js';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { Command } from 'commander';
+import * as pinned from './pinned.js';
+import * as ledger from './ledger.js';
 
 // A hook that runs after a minerva script returns, to edit the spec mid-sign.
 const afterMinerva = vi.hoisted(() => ({ fn: null as null | (() => void) }));
+// Relocate only the module's anchor lookup into a disposable primary. Every Git identity/registration
+// query still executes Git, and both validator files are copied byte-for-byte from the real primary.
+const sourceFixture = vi.hoisted(() => ({ primary: null as string | null }));
+const signingLock = vi.hoisted(() => ({ fn: null as null | (() => void) }));
+vi.mock('node:fs', async (orig) => {
+  const m = await orig<typeof import('node:fs')>();
+  return { ...m, openSync: ((...a: Parameters<typeof m.openSync>) => {
+    const fd = m.openSync(...a);
+    if (String(a[0]).endsWith('/release/R1/.lock')) {
+      const fn = signingLock.fn;
+      signingLock.fn = null;
+      fn?.();
+    }
+    return fd;
+  }) as typeof m.openSync };
+});
+const cappedCalls = vi.hoisted(() => [] as string[][]);
+// The capped carry v2 hook: every capped-fold spawn attempt is recorded before the real call; armed, a `--keys` spawn is answered by `fn` instead of a child.
+const cappedSpawn = vi.hoisted(() => ({ fn: null as null | ((args: string[], options: unknown) => string), options: [] as unknown[], attempts: [] as string[][] }));
+const judgeChild = vi.hoisted(() => ({ on: false, reply: '[]', spawns: [] as string[] }));
 vi.mock('node:child_process', async (orig) => {
   const m = await orig<typeof import('node:child_process')>();
   const execFileSync = ((...a: Parameters<typeof m.execFileSync>) => {
+    const args = a[1] as string[] | undefined;
+    const script = String(args?.[0] ?? '');
+    if (judgeChild.on && /(usage-preflight|profile-settings|launch-record|claude-api)\.sh$/.test(script)) {
+      judgeChild.spawns.push(basename(script));
+      if (script.endsWith('claude-api.sh')) throw Object.assign(new Error('claude-api: refused in a test'), { status: 2 });
+      return (script.endsWith('usage-preflight.sh') ? 'PROCEED\n' : script.endsWith('profile-settings.sh') ? '/dev/null\n' : '') as never;
+    }
+    if (sourceFixture.primary && a[0] === 'git' && args?.[0] === '-C'
+      && args[1] === dirname(fileURLToPath(import.meta.url)) && args.at(-1) === '--git-common-dir') {
+      return m.execFileSync('git', ['-C', sourceFixture.primary, ...args.slice(2)], a[2]);
+    }
+    if (args?.[1] === 'capped-fold') cappedSpawn.attempts.push([...args]);
+    if (cappedSpawn.fn && args?.[1] === 'capped-fold' && args.includes('--keys')) { cappedSpawn.options.push(a[2]); cappedCalls.push([...args]); return cappedSpawn.fn([...args], a[2]) as never; }
     const r = m.execFileSync(...a);
+    if ((a[1] as string[] | undefined)?.[1] === 'capped-fold') cappedCalls.push([...(a[1] as string[])]);
     if (String((a[1] as string[] | undefined)?.[0] ?? '').endsWith('minerva-trace-lint.sh')) afterMinerva.fn?.();
     return r;
   }) as typeof m.execFileSync;
-  return { ...m, execFileSync };
+  const execFile = ((...a: unknown[]) => {
+    if (!judgeChild.on || a[0] !== 'claude') return (m.execFile as (...x: unknown[]) => unknown)(...a);
+    judgeChild.spawns.push('claude');
+    const done = a[3] as (err: Error | null, out: string, errOut: string) => void;
+    setImmediate(() => done(null, JSON.stringify({ is_error: false, result: judgeChild.reply }), ''));
+    return { stdin: { on: () => undefined, end: () => undefined } };
+  }) as typeof m.execFile;
+  const spawnSync = ((...a: Parameters<typeof m.spawnSync>) => {
+    if (judgeChild.on && String((a[1] as string[] | undefined)?.[0] ?? '').endsWith('api-roles.mjs')) {
+      judgeChild.spawns.push('api-roles.mjs');
+      return { status: 1, stdout: '', stderr: '', signal: null, pid: 0, output: [] } as never;
+    }
+    return m.spawnSync(...a);
+  }) as typeof m.spawnSync;
+  return { ...m, execFileSync, execFile, spawnSync };
 });
 import type { EventRow, IssueSnap, OperatorRow, RequestRow, RulingRow } from './types.js';
-import type { Getter } from './version-writes.js';
 import { appendAdmission, readAdmissions } from '../commands/admissions-ledger.js';
-import { appendChain, breakStaleLock, loadKey, readChain, withLockAsync, writeSigned } from './ledger.js';
+import { breakStaleLock, loadKey, readChain, withLockAsync } from './ledger.js';
 
 class FakeJira implements JiraPort {
   fv = new Map<string, string[]>();
@@ -81,22 +130,6 @@ function ctx(env: Record<string, string> = consoleEnv): Ctx {
   };
 }
 
-function fakeProc(marker: Record<string, string> = {}): { procRoot: string; hostNsPath: string } {
-  const procRoot = mkdtempSync(join(tmpdir(), 'engine-proc-'));
-  for (const [pid, ppid, uid, env] of [[300, 200, 1000, {}], [200, 100, 1000, marker], [100, 1, 1000, {}], [1, 0, 0, null]] as const) {
-    mkdirSync(join(procRoot, String(pid)));
-    writeFileSync(join(procRoot, String(pid), 'status'), `Name:\tp\nPPid:\t${ppid}\nUid:\t${uid}\t${uid}\t${uid}\t${uid}\nNSpid:\t${pid}\n`);
-    if (env) writeFileSync(join(procRoot, String(pid), 'environ'), Object.entries({ PATH: '/usr/bin', ...env }).map(([k, v]) => `${k}=${v}\0`).join(''));
-  }
-  mkdirSync(join(procRoot, '300', 'ns'));
-  symlinkSync('pid:[4026531836]', join(procRoot, '300', 'ns', 'pid'));
-  symlinkSync('user:[4026531837]', join(procRoot, '300', 'ns', 'user'));
-  symlinkSync('300', join(procRoot, 'self'));
-  const hostNsPath = join(procRoot, 'host-ns-ref');
-  writeFileSync(hostNsPath, 'pid:[4026531836] user:[4026531837]\n');
-  return { procRoot, hostNsPath };
-}
-
 function mirror(issues: Array<{ key: string; fixVersions: string[]; status?: string; category?: string; resolution?: string; sector?: string; type?: string; blockedBy?: string[]; priority?: string; labels?: string[] }>, lastSync = '2026-10-21T09:00:00.000Z') {
   const dir = join(root, 'mirror');
   mkdirSync(dir, { recursive: true });
@@ -135,6 +168,7 @@ async function applyThenReplay(id: string) {
 }
 
 const savedLedger = process.env.HIMMEL_ADMISSIONS_LEDGER;
+const RUNS_AS_ROOT = process.getuid?.() === 0;
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'release-engine-'));
@@ -146,26 +180,6 @@ afterEach(() => {
   vi.unstubAllEnvs();
   if (savedLedger === undefined) delete process.env.HIMMEL_ADMISSIONS_LEDGER;
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
-});
-
-describe('release state admissions_today', () => {
-  const decide = (c: Ctx, decision: string, keys: string[], op: string, from_v: string | null, to_v: string | null) =>
-    operatorDecision(c, { decision, keys, op, from_v, to_v, verbatim: 'x' });
-
-  it('counts the keys of today\'s operator decisions that add or move into each version', async () => {
-    await setup();
-    expect(state(ctx()).admissions_today).toEqual({ v1: 0, v2: 0 });
-    decide({ ...ctx(), now: () => new Date('2026-10-20T10:00:00.000Z') }, '100', ['K-7'], 'add', null, 'v1');
-    decide(ctx(), '101', ['K-8', 'K-9'], 'add', null, 'v1');
-    decide(ctx(), '102', ['K-6'], 'move', 'v1', 'v2');
-    decide(ctx(), '103', ['K-5'], 'remove', 'v1', null);
-    decide(ctx(), '104', ['K-4'], 'keep', 'v1', 'v1');
-    expect(state(ctx()).admissions_today).toEqual({ v1: 2, v2: 1 });
-  });
-
-  it('is empty for a release that does not verify', () => {
-    expect(state(ctx()).admissions_today).toEqual({});
-  });
 });
 
 describe('release engine', () => {
@@ -262,6 +276,412 @@ describe('release engine', () => {
     expect((await applyThenReplay(r.id)).phase).toBe('receipted');
     const rows = readFileSync(process.env.HIMMEL_ADMISSIONS_LEDGER!, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
     expect(rows.map((x) => [x.kind, x.key, x.version, x.ruling])).toEqual([['rm-admit', 'K-2', 'v1', r.id]]);
+  });
+
+  // 8731: the Jira write lands, then the admissions ledger refuses the row. The ruling stays `applied`, state names the
+  // unfinished action and its owner, and the next normal run writes the missing row and receipt exactly once.
+  describe('8731 interruption between the Jira write and the admissions row', () => {
+    const ledger = () => process.env.HIMMEL_ADMISSIONS_LEDGER!;
+    const rows = () => (existsSync(ledger()) ? readFileSync(ledger(), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+    const lockLedgerAfterJiraWrite = () => {
+      const write = jira.setFixVersion.bind(jira);
+      jira.setFixVersion = async (k, op, v) => {
+        await write(k, op, v);
+        chmodSync(ledger(), 0o444);
+      };
+    };
+    const noJudge: Judge = async () => { throw new Error('no request is claimed, so the judge is never asked'); };
+
+    it.skipIf(RUNS_AS_ROOT)('INTAKE: partial state is visible with an empty queue and a fresh mirror, and the next run converges once', async () => {
+      await setup();
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: ['v1'] }]);
+      const q = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' });
+      claim(ctx(rmEnv));
+      const r = admit(q.req);
+      lockLedgerAfterJiraWrite();
+      await expect(apply(ctx(rmEnv), r.id)).rejects.toThrow(/EACCES/);
+      leaseRelease(ctx(rmEnv));
+      expect(jira.fv.get('K-2')).toEqual(['v1']);
+      expect(rows().filter((x) => x.kind === 'rm-admit' && x.key === 'K-2')).toEqual([]);
+      const s = state(ctx());
+      expect(s.requests.open).toEqual([]);
+      expect(s.unfinished_rulings).toEqual([{
+        ruling: r.id, req: q.req, key: 'K-2', phase: 'applied', op: 'add backlog→v1', status: 'replay', owner: 'release-manager', next: 'jira release rm-run R1', observed: null,
+      }]);
+      chmodSync(ledger(), 0o644);
+      const lines = await rmRun(ctx(), noJudge);
+      expect(lines.join('\n')).toContain(`RULING ${r.id}`);
+      expect(rows().filter((x) => x.kind === 'rm-admit' && x.key === 'K-2')).toHaveLength(1);
+      expect(state(ctx()).unfinished_rulings).toEqual([]);
+      expect(jira.posted).toBe(1);
+      expect(await rmRun(ctx(), noJudge)).toEqual(['RM-RUN R1: nothing pending']);
+      expect(rows().filter((x) => x.kind === 'rm-admit' && x.key === 'K-2')).toHaveLength(1);
+      expect(jira.posted).toBe(1);
+    });
+
+    it.skipIf(RUNS_AS_ROOT).each(['the destination row', 'the source row', 'neither row'] as const)('MOVE across versions: either half of the two rows may be missing and each is written once (%s landed)', async (landedRow) => {
+      await setup();
+      jira.fv.set('K-2', ['v1']);
+      const q = request(ctx(), { verb: 'REVERSION', key: 'K-2', from_v: 'v1', to_v: 'v2', why: 'w', evidence: {}, from: 'console' });
+      claim(ctx(rmEnv));
+      const r = admit(q.req, { outcome: 'MOVE', op: { kind: 'move', from_v: 'v1', to_v: 'v2' } });
+      lockLedgerAfterJiraWrite();
+      await expect(apply(ctx(rmEnv), r.id)).rejects.toThrow(/EACCES/);
+      leaseRelease(ctx(rmEnv));
+      expect(jira.fv.get('K-2')).toEqual(['v2']);
+      expect(state(ctx()).unfinished_rulings).toMatchObject([{ ruling: r.id, phase: 'applied', op: 'move v1→v2' }]);
+      chmodSync(ledger(), 0o644);
+      if (landedRow === 'the destination row') appendAdmission({ version: 'v2', key: 'K-2', kind: 'rm-admit', reason: 'regression: breaks the console', by: 'rm-1', ruling: r.id });
+      if (landedRow === 'the source row') appendAdmission({ version: 'v1', key: 'K-2', kind: 'rm-remove', reason: 'regression: breaks the console', by: 'rm-1', ruling: r.id });
+      await rmRun(ctx(), noJudge);
+      const mine = rows().filter((x) => x.key === 'K-2').map((x) => [x.kind, x.version, x.ruling]);
+      expect([...mine].sort()).toEqual([['rm-admit', 'v2', r.id], ['rm-remove', 'v1', r.id]]);
+      await rmRun(ctx(), noJudge);
+      expect(rows().filter((x) => x.key === 'K-2')).toHaveLength(2);
+      expect(state(ctx()).unfinished_rulings).toEqual([]);
+    });
+
+    it.skipIf(RUNS_AS_ROOT)('an already-member no-op write still gets its row and receipt on replay, with no further Jira write', async () => {
+      await setup();
+      jira.fv.set('K-2', ['v1']);
+      const q = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' });
+      claim(ctx(rmEnv));
+      const r = admit(q.req);
+      const read = jira.fixVersions.bind(jira);
+      let reads = 0;
+      jira.fixVersions = async (k) => { const got = await read(k); if (++reads === 2) chmodSync(ledger(), 0o444); return got; };
+      await expect(apply(ctx(rmEnv), r.id)).rejects.toThrow(/EACCES/);
+      leaseRelease(ctx(rmEnv));
+      chmodSync(ledger(), 0o644);
+      expect(state(ctx()).unfinished_rulings).toMatchObject([{ ruling: r.id, phase: 'applied' }]);
+      await rmRun(ctx(), noJudge);
+      expect(jira.writes).toBe(0);
+      expect(rows().filter((x) => x.kind === 'rm-admit' && x.key === 'K-2')).toHaveLength(1);
+      expect(jira.posted).toBe(1);
+      expect(jira.comments.get('K-2')?.map((c) => c.body.startsWith(`[release-ruling ${r.id}] `))).toEqual([true]);
+      expect(state(ctx()).unfinished_rulings).toEqual([]);
+    });
+
+    it('an intent whose Jira write never landed is listed too', async () => {
+      await setup();
+      const q = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' });
+      claim(ctx(rmEnv));
+      const r = admit(q.req);
+      expect(state(ctx()).unfinished_rulings).toMatchObject([{ ruling: r.id, phase: 'intent', op: 'add backlog→v1' }]);
+    });
+  });
+
+  // B (8731): the cross-version move writes the source removal and then the destination add; a crash between them leaves the key in neither.
+  describe('8731 B: a move interrupted after the source removal', () => {
+    const ledger = () => process.env.HIMMEL_ADMISSIONS_LEDGER!;
+    const rows = () => (existsSync(ledger()) ? readFileSync(ledger(), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+    const noJudge: Judge = async () => { throw new Error('no request is claimed, so the judge is never asked'); };
+    const journalFile = () => join(root, 'version-writes.jsonl');
+    const withJournal = (c: Ctx): Ctx => ({ ...c, env: { ...c.env, HIMMEL_VERSION_WRITES: journalFile() } });
+    const journal = (row: Record<string, unknown>) => writeFileSync(journalFile(), `${JSON.stringify(row)}\n`, { flag: 'a' });
+    const rmWrite = (extra: Record<string, unknown> = {}) => ({ ts: '2026-10-21T10:00:01.000Z', key: 'K-2', from: ['v1'], to: [], mechanism: 'rm-apply', entry: '5001', ...extra });
+
+    const decide = (at: string, keys: string[], op: string, from_v: string | null, to_v: string | null) =>
+      operatorDecision({ ...ctx(), now: () => new Date(at) }, { decision: '151', keys, op, from_v, to_v, verbatim: 'x' });
+
+    async function interrupted(opts: { release?: boolean; required?: boolean; operator?: boolean } = {}) {
+      await setup();
+      const source = opts.required ? 'v2' : 'v1';
+      const destination = opts.required ? 'v1' : 'v2';
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [source] }]);
+      jira.fv.set('K-2', [source]);
+      const cited = opts.operator ? decide('2026-10-21T09:00:00.000Z', ['K-2'], 'move', source, destination) : undefined;
+      const q = request(ctx(), { verb: opts.required ? 'INTAKE' : 'REVERSION', key: 'K-2', from_v: source, to_v: destination,
+        why: 'w', evidence: opts.required ? { follow_up_of: 'K-1', remainder: true } : {}, from: 'console' });
+      claim(ctx(rmEnv));
+      const r = admit(q.req, { outcome: opts.required ? 'ADMIT' : 'MOVE', op: { kind: 'move', from_v: source, to_v: destination },
+        ...(cited ? { authority: { kind: 'operator' as const, ref: cited.id } } : {}) });
+      const write = jira.setFixVersion.bind(jira);
+      jira.setFixVersion = async (k, op, v) => {
+        if (op === 'add') {
+          await write(k, 'remove', source);
+          throw new Error('crash before the destination add');
+        }
+        await write(k, op, v);
+      };
+      await expect(apply(ctx(rmEnv), r.id)).rejects.toThrow('crash before the destination add');
+      jira.setFixVersion = write;
+      if (opts.release !== false) leaseRelease(ctx(rmEnv));
+      expect(jira.fv.get('K-2')).toEqual([]);
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [] }]);
+      return { q, r };
+    }
+
+    it('keeps required-parent and unfinished blocked-move actions consistent', async () => {
+      const { r } = await interrupted({ required: true });
+      const result = state(ctx());
+      const unfinished = result.unfinished_rulings[0];
+      expect(unfinished).toMatchObject({ ruling: r.id, status: 'blocked', owner: 'chief' });
+      expect(result.remainder_conflicts).toMatchObject([{ parent: 'K-1', child: 'K-2', ruling: r.id,
+        owner: 'chief', next: unfinished.next }]);
+    });
+
+    it('a door ruling whose key holds both versions names the one --chief-reason request, never a hand --remove or rm-run (P1)', async () => {
+      const { r } = await interrupted();
+      jira.fv.set('K-2', ['v1', 'v2']);
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: ['v1', 'v2'] }]);
+      const unfinished = state(ctx()).unfinished_rulings[0];
+      expect(unfinished).toMatchObject({ ruling: r.id, status: 'blocked', owner: 'chief' });
+      expect(unfinished.next).toBe(`jira release request R1 --verb REVERSION --key K-2 --from v1 --to v2 --why "finish ${r.id}: K-2 holds both v1 and v2" --chief-reason "repair of ${r.id}, interrupted between its add and its remove"`);
+      expect(unfinished.next).not.toMatch(/--remove|rm-run/);
+    });
+
+    it.skipIf(RUNS_AS_ROOT)('checks admissions writability before completing an attributable new-epoch move', async () => {
+      const { r } = await interrupted();
+      jira.entries.set('K-2', '5001');
+      journal(rmWrite());
+      chmodSync(ledger(), 0o444);
+      const writes = jira.writes;
+      const result = await rmRun(withJournal(ctx()), noJudge);
+      expect(result.join('\n')).toContain(`PENDING ${r.id}`);
+      expect(jira.writes).toBe(writes);
+      expect(jira.fv.get('K-2')).toEqual([]);
+      chmodSync(ledger(), 0o644);
+      await rmRun(withJournal(ctx()), noJudge);
+      expect(jira.fv.get('K-2')).toEqual(['v2']);
+    });
+
+    it('RED: with no proof the removal was this ruling\'s own, state is BLOCKED with the observed state, the owner and a concrete repair, and rm-run writes nothing', async () => {
+      const { r } = await interrupted();
+      const [u] = state(ctx()).unfinished_rulings;
+      expect(u).toMatchObject({ ruling: r.id, key: 'K-2', phase: 'intent', status: 'blocked', owner: 'chief' });
+      expect(u.observed).toBe('K-2 is in no version (mirror); the move wants v1 -> v2');
+      expect(u.next).toContain('jira fix-version K-2 --add v2');
+      expect(u.next).toContain('jira fix-version K-2 --add v1');
+      expect(u.next).toContain('jira release rm-run R1');
+      const writes = jira.writes;
+      const lines = await rmRun(withJournal(ctx()), noJudge);
+      expect(lines.join('\n')).toMatch(new RegExp(`PENDING ${r.id}: .*partly applied.*K-2 is in no version.*jira fix-version K-2 --add v2`));
+      expect(jira.writes).toBe(writes);
+      expect(jira.fv.get('K-2')).toEqual([]);
+      expect(rows().filter((x) => x.key === 'K-2')).toEqual([]);
+      // The same state reads the same on the next run: a recorded failure, never a rollback and never an endless rm-run.
+      expect(state(ctx()).unfinished_rulings[0]).toMatchObject({ status: 'blocked', owner: 'chief' });
+    });
+
+    it('U5: repeated rm-runs on an unchanged blocked move record the mismatch once; the lease still advances and the later replay is not suppressed', async () => {
+      const { r } = await interrupted();
+      const events = () => readChain<EventRow>(join(ctx().dir, 'events.jsonl'), loadKey(ctx().keyPath)).verified.filter((e) => e.kind === 'ruled' && e.ruling === r.id);
+      const mismatches = () => events().filter((e) => e.readback === 'mismatch').length;
+      expect(await rmRun(withJournal(ctx()), noJudge)).toEqual(expect.arrayContaining([expect.stringContaining(`PENDING ${r.id}`)]));
+      expect(mismatches()).toBe(1);
+      const epoch = state(ctx()).lease?.epoch ?? 0;
+      const total = events().length;
+      for (let i = 0; i < 3; i += 1) expect(await rmRun(withJournal(ctx()), noJudge)).toEqual(expect.arrayContaining([expect.stringContaining(`PENDING ${r.id}`)]));
+      expect(mismatches()).toBe(1);
+      expect(events()).toHaveLength(total);
+      expect(state(ctx()).lease?.epoch).toBeGreaterThan(epoch);
+      expect(state(ctx()).unfinished_rulings[0]).toMatchObject({ ruling: r.id, status: 'blocked', owner: 'chief' });
+      // the chief's hand repair is a change: the replay then writes its own ok event once, whatever the earlier mismatch
+      await jira.setFixVersion('K-2', 'add', 'v2');
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: ['v2'] }]);
+      await rmRun(withJournal(ctx()), noJudge);
+      expect(events().filter((e) => e.readback === 'ok')).toHaveLength(1);
+      expect(mismatches()).toBe(1);
+    });
+
+    it('RED: when the journal binds the removal to this ruling and it is still the newest entry, the new epoch finishes the add once', async () => {
+      const { r } = await interrupted();
+      jira.entries.set('K-2', '5001');
+      journal(rmWrite());
+      expect(state(withJournal(ctx())).unfinished_rulings).toMatchObject([{ ruling: r.id, status: 'replay', owner: 'release-manager', next: 'jira release rm-run R1' }]);
+      const epoch = state(ctx()).lease?.epoch ?? 0;
+      const writes = jira.writes;
+      const lines = await rmRun(withJournal(ctx()), noJudge);
+      expect(lines.join('\n')).toContain(`RULING ${r.id}`);
+      expect(state(ctx()).lease?.epoch).toBeGreaterThan(epoch);
+      expect(jira.writes - writes, 'the one write left is the destination add').toBe(1);
+      expect(jira.fv.get('K-2')).toEqual(['v2']);
+      expect(rows().filter((x) => x.key === 'K-2').map((x) => [x.kind, x.version, x.ruling])).toEqual([['rm-admit', 'v2', r.id], ['rm-remove', 'v1', r.id]]);
+      expect(jira.posted).toBe(1);
+      expect(state(ctx()).unfinished_rulings).toEqual([]);
+      expect(await rmRun(withJournal(ctx()), noJudge)).toEqual(['RM-RUN R1: nothing pending']);
+      expect(rows().filter((x) => x.key === 'K-2')).toHaveLength(2);
+      expect(jira.posted).toBe(1);
+    });
+
+    // The replay's destination add is a write against the operator's latest placing record when that record is newer than the ruling and puts the key elsewhere.
+    const finishes = async (id: string) => {
+      expect(state(withJournal(ctx())).unfinished_rulings).toMatchObject([{ ruling: id, status: 'replay', owner: 'release-manager' }]);
+      expect((await rmRun(withJournal(ctx()), noJudge)).join('\n')).toContain(`RULING ${id}`);
+      expect(jira.fv.get('K-2')).toEqual(['v2']);
+      expect(rows().filter((x) => x.key === 'K-2').map((x) => [x.kind, x.version, x.ruling])).toEqual([['rm-admit', 'v2', id], ['rm-remove', 'v1', id]]);
+      expect(jira.posted).toBe(1);
+      expect(state(ctx()).unfinished_rulings).toEqual([]);
+    };
+
+    it('an operator record newer than the ruling that takes the key out of the destination voids the replay: nothing is written, the record is named and no line is owed (X1)', async () => {
+      const { r } = await interrupted({ operator: true });
+      const newer = decide('2026-10-21T10:00:05.000Z', ['K-2'], 'remove', 'v2', null);
+      jira.entries.set('K-2', '5001');
+      journal(rmWrite());
+      const writes = jira.writes;
+      const lines = await rmRun(withJournal(ctx()), noJudge);
+      expect(jira.writes).toBe(writes);
+      expect(jira.fv.get('K-2')).toEqual([]);
+      expect(lines.join('\n')).toMatch(new RegExp(`VOID ${r.id} .*${newer.id}`));
+      expect(lines.join('\n')).not.toMatch(/--remove/);
+      expect(rows().filter((x) => x.key === 'K-2')).toEqual([]);
+      expect(jira.posted).toBe(0);
+      expect(state(withJournal(ctx())).unfinished_rulings).toEqual([]);
+      expect((await rmRun(withJournal(ctx()), noJudge)).join('\n')).not.toContain('K-2');
+      expect(jira.writes).toBe(writes);
+    });
+
+    it('state reads that replay as blocked to the chief with the newer record named before the run voids it', async () => {
+      const { r } = await interrupted({ operator: true });
+      const newer = decide('2026-10-21T10:00:05.000Z', ['K-2'], 'remove', 'v2', null);
+      jira.entries.set('K-2', '5001');
+      journal(rmWrite());
+      const unfinished = () => state(withJournal(ctx())).unfinished_rulings;
+      expect(unfinished()).toMatchObject([{ ruling: r.id, key: 'K-2', phase: 'intent', status: 'blocked', owner: 'chief', observed: 'K-2 is in no version (mirror); the move wants v1 -> v2' }]);
+      expect(unfinished()[0].next).toContain(newer.id);
+      expect(unfinished()[0].next).not.toMatch(/--remove|--add/);
+      await rmRun(withJournal(ctx()), noJudge);
+      expect(unfinished()).toEqual([]);
+    });
+
+    it.each([
+      ['puts it in a third version', 'add', null, 'v3', 'v3'],
+      ['moves it out of the destination into a third version', 'move', 'v2', 'v3', 'v3'],
+      ['keeps it in the source', 'keep', 'v1', 'v1', 'v1'],
+      ['takes it out of the source', 'remove', 'v1', null, null],
+    ] as Array<[string, string, string | null, string | null, string | null]>)('an operator record newer than the ruling that %s voids the replay, writes nothing and prints at most its one add line (X1, X2)', async (_name, op, from, to, lands) => {
+      const { r } = await interrupted({ operator: true });
+      const newer = decide('2026-10-21T10:00:05.000Z', ['K-2'], op, from, to);
+      jira.entries.set('K-2', '5001');
+      journal(rmWrite());
+      const writes = jira.writes;
+      const lines = (await rmRun(withJournal(ctx()), noJudge)).join('\n');
+      expect(jira.writes).toBe(writes);
+      expect(jira.fv.get('K-2')).toEqual([]);
+      expect(lines).toMatch(new RegExp(`VOID ${r.id} .*${newer.id}`));
+      expect(lines).not.toMatch(/--remove/);
+      expect(rows().filter((x) => x.key === 'K-2')).toEqual([]);
+      expect(jira.posted).toBe(0);
+      if (lands === null) {
+        expect(lines).not.toMatch(/--add/);
+        expect(state(withJournal(ctx())).unfinished_rulings).toEqual([]);
+        return;
+      }
+      const line = `jira fix-version K-2 --add ${lands} --by ${newer.id}`;
+      expect(lines).toContain(line);
+      expect(state(withJournal(ctx())).unfinished_rulings).toMatchObject([{ ruling: r.id, status: 'blocked', owner: 'chief', next: line }]);
+      await jira.setFixVersion('K-2', 'add', lands, { by: newer.id });
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: [lands] }]);
+      expect(jira.fv.get('K-2')).toEqual([lands]);
+      expect(state(withJournal(ctx())).unfinished_rulings).toEqual([]);
+      expect((await rmRun(withJournal(ctx()), noJudge)).join('\n')).not.toContain('K-2');
+    });
+
+    it.each([
+      ['no operator record newer than the ruling', () => undefined],
+      ['a newer operator record about another key', () => decide('2026-10-21T10:00:05.000Z', ['K-1'], 'remove', 'v2', null)],
+      ['a newer operator record that puts the key in the destination', () => decide('2026-10-21T10:00:05.000Z', ['K-2'], 'add', null, 'v2')],
+      ['a newer operator record that places nothing', () => decide('2026-10-21T10:00:05.000Z', ['K-2'], 'none', null, null)],
+      ['an operator record at the ruling\'s own instant that takes the key out of the destination', () => decide('2026-10-21T10:00:00.000Z', ['K-2'], 'remove', 'v2', null)],
+      ['a last operator word that puts the key back in the destination after one that took it out', () => {
+        decide('2026-10-21T10:00:05.000Z', ['K-2'], 'remove', 'v2', null);
+        return decide('2026-10-21T10:00:06.000Z', ['K-2'], 'add', null, 'v2');
+      }],
+    ] as Array<[string, () => unknown]>)('an operator-decided move still finishes its add once with %s', async (_name, record) => {
+      const { r } = await interrupted({ operator: true });
+      record();
+      jira.entries.set('K-2', '5001');
+      journal(rmWrite());
+      await finishes(r.id);
+    });
+
+    it('an operator record older than the ruling that places the key elsewhere does not stop the replay', async () => {
+      const { r } = await interrupted();
+      decide('2026-10-21T09:00:00.000Z', ['K-2'], 'remove', 'v2', null);
+      jira.entries.set('K-2', '5001');
+      journal(rmWrite());
+      await finishes(r.id);
+    });
+
+    it.each([
+      ['a later Fix Version entry by someone else (known only live: state reads replay until a run refuses it)', () => { jira.entries.set('K-2', '5002'); journal(rmWrite()); }, 'replay'],
+      ['a journal row from before the ruling', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ ts: '2026-10-21T09:00:00.000Z' })); }],
+      ['a hand write in the journal, not the RM\'s', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ mechanism: 'hand' })); }],
+      ['a journal row for another key', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ key: 'K-9' })); }],
+      ['a journal row whose resulting set is not the one Jira shows', () => { jira.entries.set('K-2', '5001'); journal(rmWrite({ to: ['v3'] })); }],
+      ['no journal at all (a lost response never reached the hook)', () => { jira.entries.set('K-2', '5001'); }],
+    ] as Array<[string, () => void, ('replay' | undefined)?]>)('conflicting or missing evidence stays BLOCKED and writes nothing: %s', async (_name, evidence, before) => {
+      const { r } = await interrupted();
+      evidence();
+      expect(state(withJournal(ctx())).unfinished_rulings[0]).toMatchObject({ ruling: r.id, status: before ?? 'blocked' });
+      const writes = jira.writes;
+      const lines = await rmRun(withJournal(ctx()), noJudge);
+      expect(lines.join('\n')).toMatch(/PENDING .*partly applied/);
+      // The refusal is recorded (a mismatch event), so the next read is blocked and names the chief, never rm-run alone.
+      expect(state(withJournal(ctx())).unfinished_rulings[0]).toMatchObject({ ruling: r.id, status: 'blocked', owner: 'chief' });
+      expect(jira.writes).toBe(writes);
+      expect(jira.fv.get('K-2')).toEqual([]);
+      expect(rows().filter((x) => x.key === 'K-2')).toEqual([]);
+      expect(jira.posted).toBe(0);
+    });
+
+    it('external membership in the destination alone reads as landed: the replay writes the rows and the receipt and no Jira write', async () => {
+      const { r } = await interrupted();
+      jira.fv.set('K-2', ['v2']);
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: ['v2'] }]);
+      const writes = jira.writes;
+      await rmRun(ctx(), noJudge);
+      expect(jira.writes).toBe(writes);
+      expect(jira.fv.get('K-2')).toEqual(['v2']);
+      expect(rows().filter((x) => x.key === 'K-2').map((x) => [x.kind, x.version, x.ruling])).toEqual([['rm-admit', 'v2', r.id], ['rm-remove', 'v1', r.id]]);
+      expect(jira.posted).toBe(1);
+    });
+
+    it('external membership in a third version is never completed over: Jira shows a set the ruling did not write', async () => {
+      const { r } = await interrupted();
+      jira.entries.set('K-2', '5001');
+      journal(rmWrite());
+      jira.fv.set('K-2', ['v3']);
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: ['v3'] }]);
+      expect(state(withJournal(ctx())).unfinished_rulings[0]).toMatchObject({ ruling: r.id, status: 'blocked', observed: 'K-2 is in v3 (mirror); the move wants v1 -> v2' });
+      const writes = jira.writes;
+      await rmRun(withJournal(ctx()), noJudge);
+      expect(jira.writes).toBe(writes);
+      expect(jira.fv.get('K-2')).toEqual(['v3']);
+    });
+
+    it('while the writing run still holds its lease the gap is in flight, not blocked', async () => {
+      const { r } = await interrupted({ release: false });
+      expect(state(ctx()).unfinished_rulings).toMatchObject([{ ruling: r.id, status: 'replay', owner: 'release-manager' }]);
+    });
+
+    it.each([
+      ['the source is already gone, so its remove is not sent again', [] as string[], ['add v2']],
+      ['the destination is already held, so its add is not sent again', ['v1', 'v2'], ['remove v1']],
+    ] as Array<[string, string[], string[]]>)('characterization (a disproven assumption): the SAME epoch\'s replay already completes the add, each write guarded by the version it names: %s', async (_name, held, sent) => {
+      const { r } = await interrupted({ release: false });
+      if (held.length) jira.fv.set('K-2', held);
+      const calls: string[] = [];
+      const write = jira.setFixVersion.bind(jira);
+      jira.setFixVersion = async (k, op, v) => { calls.push(`${op} ${v}`); return write(k, op, v); };
+      expect((await apply(ctx(rmEnv), r.id)).phase).toBe('receipted');
+      expect(calls).toEqual(sent);
+      expect(jira.fv.get('K-2')).toEqual(['v2']);
+      expect(rows().filter((x) => x.key === 'K-2').map((x) => x.kind)).toEqual(['rm-admit', 'rm-remove']);
+    });
+
+    it('a hand repair the blocked next command names ends it: the replay finds the move landed and writes the row and receipt once', async () => {
+      const { r } = await interrupted();
+      await jira.setFixVersion('K-2', 'add', 'v2');
+      mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: ['v2'] }]);
+      expect(state(ctx()).unfinished_rulings).toMatchObject([{ ruling: r.id, status: 'replay', owner: 'release-manager' }]);
+      await rmRun(ctx(), noJudge);
+      expect(rows().filter((x) => x.key === 'K-2').map((x) => [x.kind, x.version])).toEqual([['rm-admit', 'v2'], ['rm-remove', 'v1']]);
+      expect(jira.posted).toBe(1);
+      expect(state(ctx()).unfinished_rulings).toEqual([]);
+    });
   });
 
   describe('proposed-* labels close with their ruling', () => {
@@ -479,6 +899,21 @@ describe('release engine', () => {
       expect(r.authority).toEqual({ kind: 'operator', ref: o.id });
       await apply(ctx(rmEnv), r.id);
       expect(jira.fv.get('K-2')).toEqual(['v1']);
+    });
+
+    it('a move the operator governs admits without the RM naming supersedes, and the ruling records it', async () => {
+      const { prior, req } = await placedInV2();
+      const o = decide('2026-10-21T11:00:00.000Z', 'move', 'v2', 'v1');
+      const r = admit(req, pull);
+      expect(r.supersedes).toEqual([prior]);
+      expect(r.authority).toEqual({ kind: 'operator', ref: o.id });
+      await apply(ctx(rmEnv), r.id);
+      expect(jira.fv.get('K-2')).toEqual(['v1']);
+    });
+
+    it('with no operator record a move that omits supersedes still refuses', async () => {
+      const { prior, req } = await placedInV2();
+      expect(() => admit(req, pull)).toThrow(new RegExp(`supersedes must name ${prior}`));
     });
 
     it('with no newer operator record the RM ruling is still refused', async () => {
@@ -800,7 +1235,7 @@ describe('release engine', () => {
     expect(readdirSync(dir)).toEqual([]);
   });
 
-  it.skipIf(process.getuid?.() === 0)('a crash between the applied row and its event is repaired by the retry', async () => {
+  it.skipIf(RUNS_AS_ROOT)('a crash between the applied row and its event is repaired by the retry', async () => {
     await setup();
     const q = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
     claim(ctx(rmEnv));
@@ -824,1644 +1259,6 @@ describe('release engine', () => {
     const p = join(root, 'release', 'R1', 'baseline-v1-g1.json');
     writeFileSync(p, readFileSync(p, 'utf8').replace('"K-1"', '"K-8"'));
     expect(state(ctx()).status).toBe('UNKNOWN');
-  });
-});
-
-describe('release fold', () => {
-  const events = () => readFileSync(join(root, 'release', 'R1', 'events.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
-  const closedDone = { status: 'Closed', category: 'Done', resolution: 'Done' };
-  const resync = '2026-10-21T11:00:00.000Z';
-
-  it('reads a Closed key as terminal Done, so it leaves the open burn-down', async () => {
-    await setup();
-    mirror([{ key: 'K-1', fixVersions: ['v1'], ...closedDone }], resync);
-    const s = state(ctx());
-    expect(s.records.find((x) => x.key === 'K-1')).toMatchObject({ terminal: 'Done' });
-    expect(s.burndown.v1.baseline_open).toBe(0);
-  });
-
-  it('writes one verifying events row per key, and a folded Closed key is bookkeeping, not a leak', async () => {
-    await setup();
-    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-3', fixVersions: ['v1'], ...closedDone }]);
-    expect(state(ctx()).leaks.unauthorized).toEqual(['K-3@v1']);
-    const out = fold(ctx(), { to: 'v1', items: [{ key: 'K-3', pr: 12 }] });
-    expect(out.skipped).toEqual([]);
-    expect(events()).toMatchObject([{ kind: 'fold', key: 'K-3', from: null, to: 'v1', pr: 12 }]);
-    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-3', fixVersions: ['v1'], ...closedDone }], resync);
-    const s = state(ctx());
-    expect(s.inputs.events).toBe('FRESH');
-    expect(s.records.find((x) => x.key === 'K-3')).toMatchObject({ terminal: 'Done', bookkeeping: 'fold:12' });
-    expect(s.leaks.unauthorized).toEqual([]);
-  });
-
-  it('skips a key that cannot fold and names its terminal and resolution; it stays a leak', async () => {
-    await setup();
-    const all = [
-      { key: 'K-3', fixVersions: ['v1'], ...closedDone },
-      { key: 'K-4', fixVersions: ['v1'], status: 'Closed', category: 'Done', resolution: "Won't Do" },
-      { key: 'K-5', fixVersions: ['v1'], status: 'Closed', category: 'Done', resolution: 'Cannot Reproduce' },
-      { key: 'K-6', fixVersions: ['v1'] },
-    ];
-    mirror(all);
-    const out = fold(ctx(), { to: 'v1', items: ['K-3', 'K-4', 'K-5', 'K-6', 'K-9'].map((key) => ({ key, pr: 7 })) });
-    expect(out.folded.map((e) => e.key)).toEqual(['K-3']);
-    expect(out.skipped).toEqual([
-      { key: 'K-4', terminal: "Won't Do", resolution: "Won't Do" },
-      { key: 'K-5', terminal: 'Other', resolution: 'Cannot Reproduce' },
-      { key: 'K-6', terminal: 'open', resolution: 'none' },
-      { key: 'K-9', terminal: 'not-in-mirror', resolution: 'none' },
-    ]);
-    expect(events().map((e) => e.key)).toEqual(['K-3']);
-    mirror(all, resync);
-    expect(state(ctx()).leaks.unauthorized).toEqual(['K-4@v1', 'K-5@v1', 'K-6@v1']);
-  });
-
-  it('a re-run folds nothing twice', async () => {
-    await setup();
-    mirror([{ key: 'K-3', fixVersions: ['v1'], ...closedDone }]);
-    fold(ctx(), { to: 'v1', items: [{ key: 'K-3', pr: 12 }] });
-    const again = fold(ctx(), { to: 'v1', items: [{ key: 'K-3', pr: 12 }] });
-    expect(again).toMatchObject({ folded: [], already: ['K-3'], skipped: [] });
-    expect(events()).toHaveLength(1);
-  });
-
-  it('reopen reverses a fold and refuses a key with no fold to reverse', async () => {
-    await setup();
-    const all = [{ key: 'K-3', fixVersions: ['v1'], ...closedDone }];
-    mirror(all);
-    expect(() => reopen(ctx(), { key: 'K-3', from: 'v1' })).toThrow(/no fold into v1/);
-    fold(ctx(), { to: 'v1', items: [{ key: 'K-3', pr: 12 }] });
-    expect(reopen(ctx(), { key: 'K-3', from: 'v1' })).toMatchObject({ kind: 'reopen', key: 'K-3', from: 'v1', to: null });
-    mirror(all, resync);
-    const s = state(ctx());
-    expect(s.inputs.events).toBe('FRESH');
-    expect(s.leaks.unauthorized).toEqual(['K-3@v1']);
-  });
-
-  it('is a console act on a declared version with a real PR number', async () => {
-    await setup();
-    mirror([{ key: 'K-3', fixVersions: ['v1'], ...closedDone }]);
-    expect(() => fold(ctx(rmEnv), { to: 'v1', items: [{ key: 'K-3', pr: 12 }] })).toThrow(/chief act/);
-    expect(() => fold(ctx(), { to: 'v9', items: [{ key: 'K-3', pr: 12 }] })).toThrow(/not a version/);
-    expect(() => fold(ctx(), { to: 'v1', items: [{ key: 'K-3', pr: 0 }] })).toThrow(/positive PR/);
-    expect(() => fold(ctx(), { to: 'v1', items: [{ key: 'K-3', pr: 2 ** 60 }] })).toThrow(/positive PR/);
-    expect(() => fold(ctx(), { to: 'v1', items: [{ key: 'bad key', pr: 1 }] })).toThrow(/not an issue key/);
-    expect(() => fold(ctx(), { to: 'v1', items: [{ key: 'K-3', pr: 12 }] })).not.toThrow();
-  });
-});
-
-describe('rm-run: the on-demand release manager', () => {
-  const declared = () => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
-  };
-  const ask = (k: string) => request(ctx(), { verb: 'INTAKE', key: k, from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
-  const admitAll: Judge = async (input) => input.requests.map((q) => ({
-    req: q.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 'Ship loop', ground: 'regression', reason: 'breaks the console',
-  }));
-  const snapshot = (dir: string): Record<string, string> => Object.fromEntries(
-    readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile())
-      .map((e) => { const p = join(e.parentPath, e.name); return [p, readFileSync(p, 'utf8')]; }),
-  );
-
-  it('rules a pending request with no standing session and releases the lease', async () => {
-    declared();
-    ask('K-2');
-    const lines = await rmRun(ctx(), admitAll);
-    expect(lines).toContain('RULING R-R1-0001 Q-R1-0001 INTAKE K-2 add backlog→v1 ADMIT current sector=Ship loop — regression: breaks the console');
-    expect(jira.fv.get('K-2')).toEqual(['v1']);
-    const s = state(ctx());
-    expect(s.lease).toMatchObject({ epoch: 1, released: true });
-    expect(s.requests).toEqual({ open: [], claimed: [], oldest_open: null });
-  });
-
-  it('refuses a concurrent batch by the lease and rules nothing in it', async () => {
-    declared();
-    ask('K-2');
-    let inner: unknown;
-    await rmRun(ctx(), async (input) => {
-      inner = await rmRun(ctx(), admitAll).catch((e: Error) => e);
-      return admitAll(input);
-    });
-    expect(String(inner)).toMatch(/release lease: held by/);
-    expect(readFileSync(join(ctx().dir, 'rulings.jsonl'), 'utf8').match(/"phase":"intent"/g)).toHaveLength(1);
-  });
-
-  it('exits on an empty queue with nothing written and no judge call', async () => {
-    declared();
-    const before = snapshot(ctx().dir);
-    let called = false;
-    expect(await rmRun(ctx(), async () => { called = true; return []; })).toEqual(['RM-RUN R1: nothing pending']);
-    expect(called).toBe(false);
-    expect(snapshot(ctx().dir)).toEqual(before);
-  });
-
-  const failsClean = async (run: Promise<string[]>, cause: RegExp, doc: string) => {
-    await expect(run).rejects.toThrow(cause);
-    const s = state(ctx());
-    expect(s.lease).toMatchObject({ epoch: 1, released: true });
-    expect(s.requests).toMatchObject({ open: ['Q-R1-0001'], claimed: [] });
-    expect(readFileSync(doc, 'utf8')).toMatch(new RegExp(`^- FAILED: .*${cause.source}`, 'm'));
-    expect(await rmRun(ctx(), admitAll)).toContainEqual(expect.stringMatching(/^RULING R-R1-0001 Q-R1-0001 /));
-    expect(state(ctx()).lease).toMatchObject({ epoch: 2, released: true });
-  };
-  const hangs: Judge = (_input, o) => new Promise((_, reject) => {
-    const killed = () => reject(new Error('The operation was aborted'));
-    if (o?.signal?.aborted) killed();
-    else o?.signal?.addEventListener('abort', killed, { once: true });
-  });
-
-  it('a stopped run waits for its killed judge to finish its own cleanup before it fails', async () => {
-    declared();
-    ask('K-2');
-    const doc = join(ctx().dir, 'rm-runs', 'settle.md');
-    let cleaned = false;
-    const slow: Judge = (_input, o) => new Promise((_, reject) => {
-      o?.signal?.addEventListener('abort', () => setTimeout(() => { cleaned = true; reject(new Error('killed')); }, 100), { once: true });
-    });
-    await failsClean(rmRun(ctx(), slow, { doc, judgeTimeoutMs: 50 }).finally(() => expect(cleaned).toBe(true)), /did not answer within/, doc);
-  }, 4000);
-
-  it('a judge that throws returns its claims to open, frees the lease and the next run rules them', async () => {
-    declared();
-    ask('K-2');
-    const doc = join(ctx().dir, 'rm-runs', 'threw.md');
-    await failsClean(rmRun(ctx(), async () => { throw new Error('HOLD'); }, { doc }), /HOLD/, doc);
-  });
-
-  it('a judge that never answers is stopped at the deadline, with its signal aborted, and fails the same way', async () => {
-    declared();
-    ask('K-2');
-    const doc = join(ctx().dir, 'rm-runs', 'hung.md');
-    let seen: AbortSignal | undefined;
-    const hung: Judge = (_input, o) => { seen = o?.signal; return hangs(_input, o); };
-    await failsClean(rmRun(ctx(), hung, { doc, judgeTimeoutMs: 50 }), /did not answer within/, doc);
-    expect(seen?.aborted).toBe(true);
-  }, 2000);
-
-  it('a stop signal during the judge call fails the same way', async () => {
-    declared();
-    ask('K-2');
-    const doc = join(ctx().dir, 'rm-runs', 'stopped.md');
-    const stop = new AbortController();
-    const hung: Judge = (input, o) => { stop.abort(new Error('rm-run: stopped by SIGTERM')); return hangs(input, o); };
-    await failsClean(rmRun(ctx(), hung, { doc, signal: stop.signal }), /stopped by SIGTERM/, doc);
-  }, 2000);
-
-  it('a run that died after its claim does not hold the lease for the next run', async () => {
-    declared();
-    ask('K-2');
-    const dead = spawnSync('true').pid as number;
-    const left = new AbortController();
-    const died = rmRun(ctx(), hangs, { pid: dead, signal: left.signal }).catch((e: Error) => e);
-    await vi.waitFor(() => expect(state(ctx()).requests.claimed).toEqual(['Q-R1-0001']));
-    expect(() => leaseAcquire(ctx(rmEnv), { expectEpoch: 1, doc: DOC, session: 'standing' })).toThrow(/release lease: held by/);
-    const lines = await rmRun(ctx(), admitAll);
-    expect(lines).toContainEqual(expect.stringMatching(new RegExp(`^RECLAIMED lease epoch 1: rm-run pid ${dead} on \\S+ is gone$`)));
-    expect(lines).toContainEqual(expect.stringMatching(/^RULING R-R1-0001 Q-R1-0001 /));
-    expect(state(ctx()).lease).toMatchObject({ epoch: 2, released: true });
-    expect(readFileSync(join(ctx().dir, 'operator.jsonl'), 'utf8')).not.toMatch(/"kind":"takeover"/);
-    left.abort(new Error('test over'));
-    await died;
-    expect(state(ctx()).lease).toMatchObject({ epoch: 2, released: true });
-  }, 4000);
-
-  it.each([
-    ['a live pid', () => ({ owner_pid: process.pid })],
-    ['another host', () => ({ owner_host: 'another-host' })],
-    ['no pid, as a standing session holds it', () => ({ owner_pid: undefined, owner_host: undefined })],
-  ])('a held lease naming %s is never reclaimed', async (_name, patch) => {
-    declared();
-    ask('K-2');
-    const left = new AbortController();
-    const held = rmRun(ctx(), hangs, { pid: spawnSync('true').pid as number, signal: left.signal }).catch((e: Error) => e);
-    await vi.waitFor(() => expect(state(ctx()).requests.claimed).toEqual(['Q-R1-0001']));
-    const path = join(ctx().dir, 'lease.json');
-    const { mac: _m, ...cur } = JSON.parse(readFileSync(path, 'utf8'));
-    writeSigned(path, loadKey(ctx().keyPath), { ...cur, ...patch() });
-    await expect(rmRun(ctx(), admitAll)).rejects.toThrow(/release lease: held by/);
-    left.abort(new Error('test over'));
-    await held;
-  }, 4000);
-
-  it('a stop between two applies keeps the first applied, returns the second, and the next run writes the first no second time', async () => {
-    declared();
-    ask('K-2');
-    ask('K-3');
-    const stop = new AbortController();
-    const set = jira.setFixVersion.bind(jira);
-    jira.setFixVersion = async (...a) => { await set(...a); stop.abort(new Error('rm-run: stopped by SIGTERM; nothing more ruled')); };
-    await expect(rmRun(ctx(), admitAll, { signal: stop.signal })).rejects.toThrow(/stopped by SIGTERM/);
-    expect(jira.writes).toBe(1);
-    expect(jira.fv.get('K-2')).toEqual(['v1']);
-    const phases = readFileSync(join(ctx().dir, 'rulings.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as RulingRow);
-    expect(phases.filter((r) => r.id === 'R-R1-0001').at(-1)?.phase).toBe('receipted');
-    expect(state(ctx()).requests).toMatchObject({ open: ['Q-R1-0002'], claimed: [] });
-    jira.setFixVersion = set;
-    expect(await rmRun(ctx(), admitAll)).toContainEqual(expect.stringMatching(/^RULING R-R1-0002 Q-R1-0002 INTAKE K-3 /));
-    expect(jira.writes).toBe(2);
-    expect(jira.fv.get('K-3')).toEqual(['v1']);
-  });
-
-  it('a judge reply the check refused is kept in the run doc with the failing field', async () => {
-    declared();
-    ask('K-2');
-    const doc = join(ctx().dir, 'rm-runs', 'refused.md');
-    await expect(rmRun(ctx(), async () => { throw new JudgeReplyError('decision 0 field sector', '[{"req":"x"}]'); }, { doc }))
-      .rejects.toThrow(/decision 0 field sector/);
-    const text = readFileSync(doc, 'utf8');
-    expect(text).toMatch(/decision 0 field sector/);
-    expect(text).toContain('[{"req":"x"}]');
-  });
-
-  it('the judge sees the sector the mirror holds for a ticket', () => {
-    const mirror = join(root, 'mirror-sector');
-    mkdirSync(mirror, { recursive: true });
-    writeFileSync(join(mirror, '.cursor.json'), JSON.stringify({ lastSync: '2026-10-23T15:00:55.697Z' }));
-    writeFileSync(join(mirror, 'K-9.md'), '---\nkey: "K-9"\ntype: "Task"\nstatus: "To Do"\npriority: "Medium"\nfixVersions: []\nresolution: null\nsector: "Ship loop"\n---\n');
-    expect(readMirror(mirror).issues?.get('K-9')?.sector).toBe('Ship loop');
-  });
-
-  it('readMirror refuses a mirror with no cursor or a complete:false one, and readMirrorFilesUnverified still reads the files', () => {
-    const file = '---\nkey: "K-9"\ntype: "Task"\nstatus: "To Do"\npriority: "Medium"\nfixVersions: []\nresolution: null\n---\n';
-    const bare = join(root, 'mirror-nocursor');
-    mkdirSync(bare, { recursive: true });
-    writeFileSync(join(bare, 'K-9.md'), file);
-    expect(readMirror(bare).issues).toBeNull();
-    expect(readMirrorFilesUnverified(bare).issues?.has('K-9')).toBe(true);
-    expect(readMirrorFilesUnverified(bare).sync).toBeNull();
-    const part = join(root, 'mirror-incomplete');
-    mkdirSync(part, { recursive: true });
-    writeFileSync(join(part, 'K-9.md'), file);
-    writeFileSync(join(part, '.cursor.json'), JSON.stringify({ lastSync: '2026-10-23T15:00:55.697Z', complete: false }));
-    expect(readMirror(part)).toEqual({ issues: null, sync: null });
-    expect(readMirrorFilesUnverified(part).issues?.has('K-9')).toBe(true);
-    expect(readMirrorFilesUnverified(part)).toMatchObject({ sync: '2026-10-23T15:00:55.697Z', complete: false });
-    expect(readMirror(join(root, 'mirror-absent')).issues).toBeNull();
-  });
-
-  it('a decision the engine refuses is reported, its request is closed, and a re-file opens a new qid', async () => {
-    vi.stubEnv('JIRA_SECTOR_FIELD', 'customfield_10500');
-    declared();
-    ask('K-2');
-    const lines = await rmRun(ctx(), async (input) => input.requests.map((q) => ({
-      req: q.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: '', ground: 'regression', reason: 'x',
-    })));
-    expect(lines).toEqual([expect.stringMatching(/^REFUSED Q-R1-0001: release rule: a ruling without a sector/)]);
-    expect(state(ctx()).requests).toEqual({ open: [], claimed: [], oldest_open: null });
-    expect(ask('K-2').req).toBe('Q-R1-0002');
-  });
-
-  it('the run summary counts the refused requests, and a run with no refusal prints none', async () => {
-    declared();
-    ask('K-2');
-    const refused = await rmRun(ctx(), async () => []);
-    expect(rmRunSummary('R1', refused)).toBe('RM-RUN R1 summary: 1 refused');
-    ask('K-3');
-    const ruled = await rmRun(ctx(), admitAll);
-    expect(ruled).toContainEqual(expect.stringMatching(/^RULING /));
-    expect(rmRunSummary('R1', ruled)).toBeNull();
-    expect(rmRunSummary('R1', ['PENDING R-R1-0002: release rule: REFUSED upstream'])).toBeNull();
-  });
-
-  it('a request the judge leaves out is reported and stays claimed for the next run', async () => {
-    declared();
-    ask('K-2');
-    expect(await rmRun(ctx(), async () => [])).toEqual(['REFUSED Q-R1-0001: the judge returned no decision']);
-    expect(state(ctx()).requests.claimed).toEqual(['Q-R1-0001']);
-  });
-
-  it('with a Sector field configured the opt-out value is not a sector and the ruling refuses', async () => {
-    vi.stubEnv('JIRA_SECTOR_FIELD', 'customfield_10500');
-    declared();
-    ask('K-2');
-    const lines = await rmRun(ctx(), async (input) => input.requests.map((q) => ({
-      req: q.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 'none', ground: 'regression', reason: 'x',
-    })));
-    expect(lines).toEqual([expect.stringMatching(/^REFUSED Q-R1-0001: release rule: a ruling without a sector/)]);
-    expect(state(ctx()).requests.claimed).toEqual([]);
-  });
-
-  it('with no Sector field configured a ruling without a sector carries sector=none and applies', async () => {
-    vi.stubEnv('JIRA_SECTOR_FIELD', 'none');
-    declared();
-    ask('K-2');
-    const lines = await rmRun(ctx(), async (input) => input.requests.map((q) => ({
-      req: q.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: '', ground: 'regression', reason: 'x',
-    })));
-    expect(lines[0]).toMatch(/^RULING R-R1-0001 Q-R1-0001 INTAKE K-2 add backlog→v1 ADMIT current sector=none — regression: x/);
-    expect(jira.fv.get('K-2')).toEqual(['v1']);
-  });
-
-  it('a HOLD decision is reported as HELD, rules nothing and leaves the request claimed', async () => {
-    declared();
-    ask('K-2');
-    const lines = await rmRun(ctx(), async (input) => input.requests.map((q) => ({
-      req: q.req, outcome: 'HOLD', reason: 'no sector for K-2',
-    })));
-    expect(lines).toEqual(['HELD Q-R1-0001: no sector for K-2']);
-    expect(state(ctx()).requests.claimed).toEqual(['Q-R1-0001']);
-    expect(existsSync(join(ctx().dir, 'rulings.jsonl'))).toBe(false);
-  });
-
-  it('offers the judge the live Jira snapshot of a claimed key the mirror lacks', async () => {
-    declared();
-    mirror([{ key: 'K-9', fixVersions: [] }]);
-    ask('K-2');
-    jira.live.set('K-2', { key: 'K-2', status: 'To Do', type: 'Task', priority: 'Medium', fixVersions: [], resolution: null, sector: 'Ship loop' });
-    let seen: unknown;
-    await rmRun(ctx(), async (input) => { seen = input.issues; return admitAll(input); });
-    expect(seen).toEqual([expect.objectContaining({ key: 'K-2', sector: 'Ship loop' })]);
-  });
-
-  it('a mirror row without a sector is replaced by the live Jira snapshot', async () => {
-    declared();
-    mirror([{ key: 'K-2', fixVersions: [] }]);
-    ask('K-2');
-    jira.live.set('K-2', { key: 'K-2', status: 'To Do', type: 'Task', priority: 'Medium', fixVersions: [], resolution: null, sector: 'Ship loop' });
-    let seen: unknown;
-    await rmRun(ctx(), async (input) => { seen = input.issues; return admitAll(input); });
-    expect(seen).toEqual([expect.objectContaining({ key: 'K-2', sector: 'Ship loop' })]);
-  });
-
-  it('a live lookup that never answers falls back to the mirror row once its deadline passes', async () => {
-    vi.useFakeTimers();
-    try {
-      declared();
-      mirror([{ key: 'K-2', fixVersions: [] }]);
-      ask('K-2');
-      jira.issue = () => new Promise<IssueSnap | null>(() => {});
-      let seen: unknown;
-      const run = rmRun(ctx(), async (input) => { seen = input.issues; return admitAll(input); });
-      await vi.advanceTimersByTimeAsync(LIVE_LOOKUP_MS);
-      await run;
-      expect(seen).toEqual([expect.objectContaining({ key: 'K-2' })]);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('a mirror row with a sector is not re-read from Jira', async () => {
-    declared();
-    mirror([{ key: 'K-2', fixVersions: [], sector: 'Visibility' }]);
-    ask('K-2');
-    jira.live.set('K-2', { key: 'K-2', status: 'To Do', type: 'Task', priority: 'Medium', fixVersions: [], resolution: null, sector: 'Ship loop' });
-    let seen: unknown;
-    await rmRun(ctx(), async (input) => { seen = input.issues; return admitAll(input); });
-    expect(seen).toEqual([expect.objectContaining({ key: 'K-2', sector: 'Visibility' })]);
-  });
-
-  it('a ruling Jira did not take is PENDING, and the next run applies it', async () => {
-    declared();
-    ask('K-2');
-    const post = jira.addComment;
-    jira.addComment = async () => { throw new Error('jira down'); };
-    expect(await rmRun(ctx(), admitAll)).toEqual(['PENDING R-R1-0001: jira down']);
-    jira.addComment = post;
-    expect(await rmRun(ctx(), admitAll)).toContainEqual(expect.stringMatching(/^RULING R-R1-0001 Q-R1-0001 /));
-  });
-
-  it('writes the run record under a --doc parent that does not exist yet', async () => {
-    declared();
-    ask('K-2');
-    const doc = join(ctx().dir, 'elsewhere', 'run.md');
-    expect(await rmRun(ctx(), admitAll, { doc })).toContainEqual(expect.stringMatching(/^RULING R-R1-0001 /));
-    expect(readFileSync(doc, 'utf8')).toMatch(/^- RULING R-R1-0001 /m);
-  });
-});
-
-describe('release withdraw', () => {
-  const ask = (key: string, verb: 'INTAKE' | 'REVERSION', from_v: string | null, to_v: string | null) =>
-    request(ctx(), { verb, key, from_v, to_v, why: 'found work', evidence: {}, from: 'console' });
-  const decide = (keys: string[], op: string, from_v: string | null, to_v: string | null) =>
-    operatorDecision(ctx(), { decision: '243', keys, op, from_v, to_v, verbatim: 'x' });
-
-  it('withdraws an open request with a reason, and claim skips it', async () => {
-    await setup();
-    const q = ask('K-2', 'INTAKE', null, 'v1');
-    expect(withdraw(ctx(), { req: q.req, reason: 'junk from a test run' }).state).toBe('withdrawn:console');
-    expect(claim(ctx(rmEnv))).toEqual([]);
-    expect(state(ctx()).requests).toEqual({ open: [], claimed: [], oldest_open: null });
-  });
-
-  it('a withdrawn request does not swallow a fresh one for the same move', async () => {
-    await setup();
-    const q = ask('K-2', 'INTAKE', null, 'v1');
-    withdraw(ctx(), { req: q.req, reason: 'junk from a test run' });
-    expect(ask('K-2', 'INTAKE', null, 'v1').req).not.toBe(q.req);
-  });
-
-  it('--by needs a decision row covering the key', async () => {
-    await setup();
-    const q = ask('K-2', 'REVERSION', 'v1', null);
-    const other = decide(['K-9'], 'keep', 'v1', 'v1');
-    expect(() => withdraw(ctx(), { req: q.req, reason: 'stays', by: other.id })).toThrow(/does not cover K-2/);
-    expect(() => withdraw(ctx(), { req: q.req, reason: 'stays', by: 'O-R1-9999' })).toThrow(/no verified decision/);
-    const o = decide(['K-2'], 'remove', 'v1', null);
-    expect(withdraw(ctx(), { req: q.req, reason: 'already removed', by: o.id }).state).toBe(`withdrawn:${o.id}`);
-  });
-
-  it('refuses a ruled request, a missing reason, the release manager and a console worker', async () => {
-    await setup();
-    const q = ask('K-2', 'INTAKE', null, 'v1');
-    expect(() => withdraw(ctx(), { req: q.req, reason: ' ' })).toThrow(/--reason/);
-    expect(() => withdraw(ctx(rmEnv), { req: q.req, reason: 'x' })).toThrow(/refused/);
-    expect(() => withdraw(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { req: q.req, reason: 'x' })).toThrow(/refused/);
-    claim(ctx(rmEnv));
-    await apply(ctx(rmEnv), admit(q.req).id);
-    expect(() => withdraw(ctx(), { req: q.req, reason: 'x' })).toThrow(/is ruled/);
-  });
-
-  it('an operator decision withdraws the open requests on its keys that contradict its placement', async () => {
-    await setup();
-    const out = ask('K-2', 'REVERSION', 'v1', null);
-    const agrees = ask('K-3', 'INTAKE', null, 'v1');
-    const elsewhere = ask('K-4', 'REVERSION', 'v1', null);
-    const o = decide(['K-2', 'K-3'], 'keep', 'v1', 'v1');
-    const claimed = claim(ctx(rmEnv)).map((r) => r.req);
-    expect(claimed).toEqual([agrees.req, elsewhere.req]);
-    expect(() => withdraw(ctx(), { req: out.req, reason: 'again' })).toThrow(new RegExp(`withdrawn:${o.id}`));
-  });
-
-  it('a requests chain that does not verify refuses the decision before its row is written', async () => {
-    await setup();
-    ask('K-2', 'REVERSION', 'v1', null);
-    const reqs = join(ctx().dir, 'requests.jsonl');
-    writeFileSync(reqs, readFileSync(reqs, 'utf8').replace('found work', 'found wark'));
-    const ops = join(ctx().dir, 'operator.jsonl');
-    const before = readFileSync(ops, 'utf8');
-    expect(() => decide(['K-2'], 'keep', 'v1', 'v1')).toThrow(/requests.jsonl does not verify/);
-    expect(readFileSync(ops, 'utf8')).toBe(before);
-  });
-
-  it('a decision on one version leaves a request that names only another version open', async () => {
-    await setup();
-    const other = ask('K-2', 'INTAKE', null, 'v2');
-    const same = ask('K-2', 'REVERSION', 'v1', 'v2');
-    const o = decide(['K-2'], 'remove', 'v1', null);
-    expect(claim(ctx(rmEnv)).map((r) => r.req)).toEqual([other.req]);
-    expect(() => withdraw(ctx(), { req: same.req, reason: 'again' })).toThrow(new RegExp(`withdrawn:${o.id}`));
-  });
-});
-
-describe('rm-run bulk guard', () => {
-  const overrideRows = () => {
-    const p = process.env.HIMMEL_ADMISSIONS_LEDGER as string;
-    return existsSync(p) ? readFileSync(p, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, string>).filter((r) => r.kind === 'override') : [];
-  };
-  const askMany = (n: number) => {
-    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
-    for (let i = 1; i <= n; i++) request(ctx(), { verb: 'INTAKE', key: `K-${100 + i}`, from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
-  };
-  const admitAll: Judge = async (input) => input.requests.map((q) => ({
-    req: q.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 'Ship loop', ground: 'regression', reason: 'breaks the console',
-  }));
-  const rulings = (lines: string[]) => lines.filter((l) => l.startsWith('RULING '));
-
-  it('refuses the 21st open move into the current version, unclaimed and pending for the next run', async () => {
-    askMany(21);
-    const lines = await rmRun(ctx(), admitAll);
-    expect(rulings(lines)).toHaveLength(20);
-    expect(lines).toContainEqual(expect.stringMatching(/^PENDING Q-R1-0021: bulk guard/));
-    expect(jira.fv.get('K-121')).toBeUndefined();
-    expect(state(ctx()).requests).toMatchObject({ open: ['Q-R1-0021'], claimed: [] });
-    expect(overrideRows()).toEqual([]);
-  });
-
-  it('a run of exactly 20 passes unchanged', async () => {
-    askMany(20);
-    const lines = await rmRun(ctx(), admitAll);
-    expect(rulings(lines)).toHaveLength(20);
-    expect(lines.some((l) => /bulk guard/.test(l))).toBe(false);
-    expect(state(ctx()).requests).toMatchObject({ open: [], claimed: [] });
-  });
-
-  it('closed tickets do not count toward the 20', async () => {
-    askMany(21);
-    mirror([{ key: 'K-121', fixVersions: [], status: 'Done', category: 'Done', resolution: 'Done' }]);
-    expect(rulings(await rmRun(ctx(), admitAll))).toHaveLength(21);
-  });
-
-  it('--ruling passes the 21st and records the ref in the run output and in one ledger row', async () => {
-    askMany(21);
-    const lines = await rmRun(ctx(), admitAll, { ruling: '98' });
-    expect(rulings(lines)).toHaveLength(21);
-    expect(lines).toContain('bulk 21 lifted by ruling 98');
-    expect(overrideRows()).toEqual([expect.objectContaining({ version: 'v1', key: 'rm-run:R1', ruling: '98', reason: expect.stringMatching(/21 .*lifted by ruling 98/) })]);
-  });
-
-  it('--ruling on a run of 20 lifts nothing, so it records nothing', async () => {
-    askMany(20);
-    const lines = await rmRun(ctx(), admitAll, { ruling: '98' });
-    expect(rulings(lines)).toHaveLength(20);
-    expect(lines.some((l) => /lifted by ruling/.test(l))).toBe(false);
-    expect(overrideRows()).toEqual([]);
-  });
-
-  it('a chief override with the marker and a reason passes and writes one override row with the count', async () => {
-    vi.stubEnv('HIMMEL_CONSOLE', '1');
-    askMany(21);
-    const lines = await rmRun(ctx(), admitAll, { chiefOverride: 'operator ordered the reshuffle' });
-    expect(rulings(lines)).toHaveLength(21);
-    expect(overrideRows()).toEqual([expect.objectContaining({ version: 'v1', kind: 'override', reason: expect.stringMatching(/21 .*operator ordered the reshuffle/) })]);
-  });
-
-  it('a chief override without a reason or without the marker refuses before anything is claimed', async () => {
-    askMany(21);
-    await expect(rmRun(ctx(), admitAll, { chiefOverride: 'because' })).rejects.toThrow(/HIMMEL_CONSOLE=1/);
-    vi.stubEnv('HIMMEL_CONSOLE', '1');
-    await expect(rmRun(ctx(), admitAll, { chiefOverride: '  ' })).rejects.toThrow(/needs a reason/);
-    expect(state(ctx()).requests).toMatchObject({ claimed: [] });
-    expect(overrideRows()).toEqual([]);
-  });
-
-  it('a replay of older unfinished rulings is not a move: the voided requests are counted once, when re-ruled', async () => {
-    askMany(21);
-    const set = jira.setFixVersion;
-    jira.setFixVersion = async () => { throw new Error('jira down'); };
-    await rmRun(ctx(), admitAll, { ruling: '98' });
-    jira.setFixVersion = set;
-    const lines = await rmRun(ctx(), admitAll);
-    expect(lines.filter((l) => l.startsWith('VOID '))).toHaveLength(21);
-    expect(rulings(lines)).toHaveLength(20);
-    expect(lines).toContainEqual(expect.stringMatching(/^PENDING Q-R1-00\d\d: bulk guard/));
-    expect(state(ctx()).requests).toMatchObject({ claimed: [] });
-    expect(overrideRows()).toHaveLength(1);
-  });
-
-  it('an unreadable mirror aborts the run without leaving the lease held', async () => {
-    askMany(2);
-    mirror([]);
-    mkdirSync(join(root, 'mirror', 'bad.md'));
-    await expect(rmRun(ctx(), admitAll)).rejects.toThrow();
-    rmSync(join(root, 'mirror', 'bad.md'), { recursive: true });
-    expect(rulings(await rmRun(ctx(), admitAll))).toHaveLength(2);
-  });
-
-  it('operator-authority rulings with a ref are covered and do not count', async () => {
-    askMany(21);
-    const keys = Array.from({ length: 21 }, (_, i) => `K-${101 + i}`);
-    const o = operatorDecision(ctx(), { decision: '243', keys, op: 'add', from_v: null, to_v: 'v1', verbatim: 'x' });
-    const viaOperator: Judge = async (input) => (await admitAll(input)).map((d) => ({ ...d, authority: 'operator' as const, ref: o.id }));
-    expect(rulings(await rmRun(ctx(), viaOperator))).toHaveLength(21);
-  });
-});
-
-describe('a blocker of a current-version ticket is pulled into the current version', () => {
-  const at = (iso: string): Ctx => ({ ...ctx(), now: () => new Date(iso) });
-  const noJudge: Judge = async () => { throw new Error('the judge must not be called for a blocker pull'); };
-  const declared = () => declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
-  // K-1 sits in v1 (the current version) and waits on K-2, which lives in v2.
-  const scene = (extra: Parameters<typeof mirror>[0] = [], blocker: string[] = ['v2'], lastSync?: string) => {
-    mirror([{ key: 'K-1', fixVersions: ['v1'], blockedBy: ['K-2'] }, { key: 'K-2', fixVersions: blocker, sector: 'Ship loop' }, ...extra], lastSync);
-    jira.fv.set('K-1', ['v1']);
-    jira.fv.set('K-2', blocker);
-  };
-  const rulingRows = () => readChain<RulingRow>(join(ctx().dir, 'rulings.jsonl'), loadKey(ctx().keyPath)).verified;
-
-  it('queues one INTAKE for a v-next blocker, and a second run queues none', () => {
-    declared();
-    scene();
-    const out = pull(ctx());
-    expect(out.current).toBe('v1');
-    expect(out.filed).toHaveLength(1);
-    expect(out.filed[0]).toMatchObject({ key: 'K-2', verb: 'INTAKE', from_v: 'v2', to_v: 'v1', evidence: { blocks: ['K-1'], rule: 'blocker-pull' } });
-    expect(out.filed[0].why).toContain('O-R1-blocker-pull');
-    expect(pull(ctx()).filed).toEqual([]);
-    expect(state(ctx()).requests.open).toEqual(['Q-R1-0001']);
-  });
-
-  it('the RM admits it under the standing rule with no model call, and Jira moves the blocker', async () => {
-    declared();
-    scene();
-    pull(ctx());
-    const lines = await rmRun(ctx(), noJudge);
-    expect(lines).toContainEqual(expect.stringMatching(/^RULING R-R1-0001 Q-R1-0001 INTAKE K-2 move v2→v1 ADMIT current sector=Ship loop — blocker-pull: /));
-    expect(jira.fv.get('K-2')).toEqual(['v1']);
-    expect(rulingRows().at(-1)?.authority).toEqual({ kind: 'operator', ref: 'O-R1-blocker-pull', blocks: ['K-1'] });
-    expect(state(ctx()).requests).toEqual({ open: [], claimed: [], oldest_open: null });
-  });
-
-  it('a blocker in the backlog is added, not moved', async () => {
-    declared();
-    scene([], []);
-    expect(pull(ctx()).filed[0]).toMatchObject({ key: 'K-2', from_v: null, to_v: 'v1' });
-    expect(await rmRun(ctx(), noJudge)).toContainEqual(expect.stringMatching(/^RULING R-R1-0001 Q-R1-0001 INTAKE K-2 add backlog→v1 ADMIT /));
-    expect(jira.fv.get('K-2')).toEqual(['v1']);
-  });
-
-  it('two blocked tickets that share a blocker file one request naming both', () => {
-    declared();
-    scene([{ key: 'K-3', fixVersions: ['v1'], status: 'In Progress', blockedBy: ['K-2'] }]);
-    const out = pull(ctx());
-    expect(out.filed).toHaveLength(1);
-    expect(out.filed[0].evidence).toEqual({ blocks: ['K-1', 'K-3'], rule: 'blocker-pull' });
-  });
-
-  it('files nothing for a blocker already in the version, a Done or Epic blocker, or a blocked ticket outside the version', () => {
-    declared();
-    mirror([
-      { key: 'K-1', fixVersions: ['v1'], blockedBy: ['K-4', 'K-5', 'K-6'] },
-      { key: 'K-4', fixVersions: ['v1'] },
-      { key: 'K-5', fixVersions: ['v2'], status: 'Done', category: 'Done', resolution: 'Done' },
-      { key: 'K-6', fixVersions: ['v2'], type: 'Epic' },
-      { key: 'K-7', fixVersions: ['v2'], blockedBy: ['K-8'] },
-      { key: 'K-8', fixVersions: ['v2'] },
-      { key: 'K-9', fixVersions: ['v1'], status: 'Done', category: 'Done', resolution: 'Done', blockedBy: ['K-8'] },
-    ]);
-    const out = pull(ctx());
-    expect(out.filed).toEqual([]);
-    expect(out.skipped).toEqual(['K-6']);
-  });
-
-  it('files at most max requests per run and defers the rest to the next', () => {
-    declared();
-    mirror([
-      { key: 'K-1', fixVersions: ['v1'], blockedBy: ['K-2', 'K-3'] },
-      { key: 'K-2', fixVersions: ['v2'] },
-      { key: 'K-3', fixVersions: ['v2'] },
-    ]);
-    const first = pull(ctx(), { max: 1 });
-    expect(first.filed.map((r) => r.key)).toEqual(['K-2']);
-    expect(first.deferred.map((r) => r.key)).toEqual(['K-3']);
-    expect(pull(ctx(), { max: 1 }).filed.map((r) => r.key)).toEqual(['K-3']);
-  });
-
-  it('the lock-held filing check stops a pull request already asked for, even after it was closed', () => {
-    declared();
-    scene();
-    const first = pull(ctx()).filed[0];
-    withdraw(ctx(), { req: first.req, reason: 'settled elsewhere' });
-    const raced = request(ctx(), {
-      verb: 'INTAKE', key: 'K-2', from_v: 'v2', to_v: 'v1', why: 'blocks K-1 in v1', evidence: { blocks: ['K-1'], rule: 'blocker-pull' }, from: 'blocker-pull',
-    });
-    expect(raced.req).toBe(first.req);
-    expect(request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: 'v2', to_v: 'v1', why: 'the chief asks again', evidence: {}, from: 'console' }).req).not.toBe(first.req);
-  });
-
-  it('a dry run lists the rows and files nothing', () => {
-    declared();
-    scene();
-    expect(pull(ctx(), { dryRun: true })).toMatchObject({ filed: [], rows: [{ key: 'K-2', blocks: ['K-1'], from_v: 'v2', to_v: 'v1' }] });
-    expect(state(ctx()).requests.open).toEqual([]);
-  });
-
-  it('a blocker that reached the version before the ruling is a no-op, not a ruling', async () => {
-    declared();
-    scene();
-    pull(ctx());
-    scene([], ['v1']);
-    const lines = await rmRun(ctx(), noJudge);
-    expect(lines).toEqual([expect.stringMatching(/^NOOP Q-R1-0001: K-2 is already in v1/)]);
-    expect(rulingRows()).toEqual([]);
-    expect(state(ctx()).requests).toEqual({ open: [], claimed: [], oldest_open: null });
-  });
-
-  it('refuses when a blocked ticket no longer waits on the blocker, and does not re-file it', async () => {
-    declared();
-    scene();
-    pull(ctx());
-    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-2', fixVersions: ['v2'], sector: 'Ship loop' }]);
-    expect(await rmRun(ctx(), noJudge)).toEqual([expect.stringMatching(/^REFUSED Q-R1-0001: .*blocker-pull: K-1 .*K-2/)]);
-    scene();
-    expect(pull(ctx()).filed).toEqual([]);
-  });
-
-  it('a newer operator record that keeps the blocker where it is wins (CONFLICT), and the refusal is not re-asked', async () => {
-    declared();
-    scene();
-    const keep = operatorDecision(at('2026-10-21T11:00:00.000Z'), { decision: '390', keys: ['K-2'], op: 'keep', from_v: 'v2', to_v: 'v2', verbatim: 'K-2 stays in v2' });
-    pull(ctx());
-    expect(await rmRun(ctx(), noJudge)).toEqual([expect.stringMatching(new RegExp(`^REFUSED Q-R1-0001: .*CONFLICT K-2: ${keep.id} \\(newer\\) .*K-1`))]);
-    expect(jira.fv.get('K-2')).toEqual(['v2']);
-    expect(pull(ctx()).filed).toEqual([]);
-  });
-
-  it('supersedes an older operator-authority ruling of the blocker', async () => {
-    declared();
-    scene();
-    const old = operatorDecision(at('2026-10-21T09:00:00.000Z'), { decision: '300', keys: ['K-2'], op: 'add', from_v: null, to_v: 'v2', verbatim: 'K-2 to v2' });
-    leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
-    const q = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v2', why: 'operator placement', evidence: {}, from: 'console' });
-    claim(ctx(rmEnv));
-    const prior = admit(q.req, { op: { kind: 'add', from_v: null, to_v: 'v2' }, authority: { kind: 'operator', ref: old.id } });
-    await apply(ctx(rmEnv), prior.id);
-    leaseRelease(ctx(rmEnv));
-    scene([], ['v2'], '2026-10-21T11:00:00.000Z');
-    pull(ctx());
-    const lines = await rmRun(ctx(), noJudge);
-    expect(lines).toContainEqual(expect.stringMatching(/^RULING R-R1-0002 Q-R1-0002 INTAKE K-2 move v2→v1 ADMIT /));
-    expect(rulingRows().find((r) => r.id === 'R-R1-0002')?.supersedes).toEqual([prior.id]);
-    expect(jira.fv.get('K-2')).toEqual(['v1']);
-  });
-
-  it('the emergency path is untouched: an emergency INTAKE goes to the judge and is ruled under O-R1-emergency', async () => {
-    declared();
-    scene([{ key: 'K-9', fixVersions: [], type: 'Bug' }]);
-    pull(ctx());
-    request(ctx(), { verb: 'INTAKE', key: 'K-9', from_v: null, to_v: 'v1', why: 'red main', evidence: {}, from: 'console' });
-    const seen: string[] = [];
-    const judge: Judge = async (input) => {
-      seen.push(...input.requests.map((q) => q.key));
-      return input.requests.map((q) => ({
-        req: q.req, outcome: 'ADMIT', op: 'add' as const, from: null, to: 'v1', sector: 'Ship loop', ground: 'regression', reason: 'red main',
-        authority: 'operator' as const, ref: 'O-R1-emergency',
-      }));
-    };
-    const lines = await rmRun(ctx(), judge);
-    expect(seen).toEqual(['K-9']);
-    expect(lines.filter((l) => l.startsWith('RULING '))).toHaveLength(2);
-    expect(rulingRows().find((r) => r.key === 'K-9')?.authority).toEqual({ kind: 'operator', ref: 'O-R1-emergency' });
-  });
-
-  it('a Highest bug blocking nothing is not a pull row', () => {
-    declared();
-    mirror([{ key: 'K-9', fixVersions: [], type: 'Bug' }]);
-    expect(pull(ctx())).toMatchObject({ rows: [], filed: [] });
-  });
-
-  it('a judge cannot cite the standing record without blocks, or for a version other than the current one', () => {
-    declared();
-    leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
-    const q = request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' });
-    claim(ctx(rmEnv));
-    expect(() => admit(q.req, { authority: { kind: 'operator', ref: 'O-R1-blocker-pull' } })).toThrow(/does not cover K-2/);
-    expect(() => admit(q.req, { op: { kind: 'add', from_v: null, to_v: 'v2' }, authority: { kind: 'operator', ref: 'O-R1-blocker-pull', blocks: ['K-1'] } }))
-      .toThrow(/does not cover K-2/);
-  });
-
-  it('a release without the standing record files nothing until the chief records it', () => {
-    declared();
-    scene();
-    const c = ctx();
-    const k = loadKey(c.keyPath);
-    const path = join(c.dir, 'operator.jsonl');
-    const kept = readChain<OperatorRow>(path, k).verified.filter((r) => r.id !== 'O-R1-blocker-pull').map(({ prev: _p, mac: _m, ...r }) => r);
-    rmSync(path);
-    for (const r of kept) appendChain(path, k, r);
-    expect(() => pull(ctx())).toThrow(/no standing blocker-pull record/);
-
-    const row = standing(ctx(), { kind: 'blocker-pull', decision: '385', verbatim: 'blockers are fixed in the current version' });
-    expect(row).toMatchObject({ id: 'O-R1-blocker-pull', kind: 'blocker-pull', decision: '385' });
-    expect(() => standing(ctx(), { kind: 'blocker-pull', decision: '385', verbatim: 'again' })).toThrow(/already recorded/);
-    expect(pull(ctx()).filed).toHaveLength(1);
-  });
-
-  it('the standing record is a chief act', () => {
-    declared();
-    expect(() => standing(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { kind: 'blocker-pull', decision: '385', verbatim: 'x' })).toThrow(/chief-spawned worker/);
-  });
-});
-
-describe('a delivered ticket in a later version follows its merge (decision 929)', () => {
-  const declared = () => declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
-  const id = 'O-R1-delivered-follows-merge';
-  const rulingRows = () => readChain<RulingRow>(join(ctx().dir, 'rulings.jsonl'), loadKey(ctx().keyPath)).verified;
-  const operatorRows = () => readChain<OperatorRow>(join(ctx().dir, 'operator.jsonl'), loadKey(ctx().keyPath)).verified;
-  const evidence = { merged_pr: 'https://github.com/o/r/pull/5', pr_number: 5 };
-  const wired = (pr = 5): Ctx => ({ ...ctx(), deliveredPr: () => pr });
-  // K-1 is Done and still sits in v2 while v1 is the current version.
-  const scene = (snap: Partial<Parameters<typeof mirror>[0][number]> = {}, extra: Parameters<typeof mirror>[0] = []) => {
-    const fixVersions = snap.fixVersions ?? ['v2'];
-    mirror([{ key: 'K-1', fixVersions, status: 'Done', category: 'Done', resolution: 'Done', sector: 'Ship loop', ...snap }, ...extra]);
-    jira.fv.set('K-1', fixVersions);
-  };
-  const ask = (ev: Record<string, unknown> = evidence, from_v: string | null = 'v2') =>
-    request(ctx(), { verb: 'INTAKE', key: 'K-1', from_v, to_v: 'v1', why: 'worked ticket held in a later version', evidence: ev, from: 'console' });
-  const judged: string[] = [];
-  const holdAll: Judge = async (input) => {
-    judged.push(...input.requests.map((q) => q.key));
-    return input.requests.map((q) => ({ req: q.req, outcome: 'HOLD' as const, reason: 'no standing delivery' }));
-  };
-  const noJudge: Judge = async () => { throw new Error('the judge must not be called for a delivered ticket'); };
-  const dropStanding = () => {
-    const c = ctx();
-    const k = loadKey(c.keyPath);
-    const path = join(c.dir, 'operator.jsonl');
-    const kept = readChain<OperatorRow>(path, k).verified.filter((r) => r.id !== id).map(({ prev: _p, mac: _m, ...r }) => r);
-    rmSync(path);
-    for (const r of kept) appendChain(path, k, r);
-  };
-  beforeEach(() => { judged.length = 0; });
-
-  it('a declare writes the standing record with decision 929 and the operator\'s words', () => {
-    declared();
-    expect(operatorRows().find((r) => r.id === id)).toMatchObject({ kind: 'delivered-follows-merge', decision: '929', verbatim: expect.stringContaining('merge') });
-  });
-
-  it('standing records it once on a release declared before it existed, and refuses a second', () => {
-    declared();
-    dropStanding();
-    expect(operatorRows().some((r) => r.id === id)).toBe(false);
-    expect(standing(ctx(), { kind: 'delivered-follows-merge', decision: '929', verbatim: 'x' })).toMatchObject({ id, kind: 'delivered-follows-merge', decision: '929' });
-    expect(() => standing(ctx(), { kind: 'delivered-follows-merge', decision: '929', verbatim: 'again' })).toThrow(/already recorded/);
-  });
-
-  it('the RM admits a Done key in a later version with merge evidence at once, with no model call, and Jira moves it', async () => {
-    declared();
-    scene();
-    ask();
-    const lines = await rmRun(wired(), noJudge);
-    expect(lines).toContainEqual(expect.stringMatching(/^RULING R-R1-0001 Q-R1-0001 INTAKE K-1 move v2→v1 ADMIT current sector=Ship loop — delivered-follows-merge: .*decision 929/));
-    expect(jira.fv.get('K-1')).toEqual(['v1']);
-    expect(rulingRows().at(-1)?.authority).toMatchObject({ kind: 'operator', ref: id, delivered: expect.stringContaining('5') });
-    expect(state(ctx()).requests).toEqual({ open: [], claimed: [], oldest_open: null });
-  });
-
-  it('the merged PR the caller looks up counts as evidence when the request carries none', async () => {
-    declared();
-    scene();
-    ask({});
-    const lines = await rmRun({ ...ctx(), deliveredPr: (key) => (key === 'K-1' ? 7 : undefined) }, noJudge);
-    expect(lines).toContainEqual(expect.stringMatching(/^RULING R-R1-0001 Q-R1-0001 INTAKE K-1 move v2→v1 ADMIT /));
-    expect(rulingRows().at(-1)?.authority).toMatchObject({ ref: id, delivered: expect.stringContaining('7') });
-  });
-
-  it('control: a ctx with no merged-PR lookup admits nothing mechanically, whatever evidence the request carries', async () => {
-    declared();
-    scene();
-    ask({ merged_pr: 'https://github.com/o/r/pull/5', pr_number: 5, pr: 5, duplicate_pr: 5 });
-    await rmRun(ctx(), holdAll);
-    expect(judged).toEqual(['K-1']);
-    expect(rulingRows()).toEqual([]);
-    leaseAcquire(ctx(rmEnv), { expectEpoch: 1, doc: DOC, session: 'rm-2' });
-    claim(ctx(rmEnv));
-    expect(() => rule(ctx(rmEnv), {
-      req: 'Q-R1-0001', outcome: 'ADMIT', op: { kind: 'move', from_v: 'v2', to_v: 'v1' }, sector: 'Ship loop', ground: 'g', reason: 'r', supersedes: [],
-      authority: { kind: 'operator', ref: id, delivered: 'PR #5' },
-    })).toThrow(/no verifiable merge evidence/);
-  });
-
-  it('a duplicate is delivered when a merged PR names its original, found through the lookup', async () => {
-    declared();
-    scene({ status: 'Duplicate', resolution: 'Duplicate' });
-    ask({ duplicate_of: 'K-5' });
-    const lines = await rmRun({ ...ctx(), deliveredPr: (key) => (key === 'K-5' ? 12 : undefined) }, noJudge);
-    expect(lines).toContainEqual(expect.stringMatching(/^RULING R-R1-0001 Q-R1-0001 INTAKE K-1 move v2→v1 ADMIT /));
-    expect(rulingRows().at(-1)?.authority).toMatchObject({ delivered: 'PR #12' });
-  });
-
-  it('control: under the production wiring a duplicate with an unmerged PR number is not admitted', async () => {
-    declared();
-    scene({ status: 'Duplicate', resolution: 'Duplicate' });
-    ask({ duplicate_pr: 9, duplicate_of: 'K-5' });
-    await rmRun({ ...ctx(), deliveredPr: () => undefined }, holdAll);
-    expect(judged).toEqual(['K-1']);
-    expect(rulingRows()).toEqual([]);
-  });
-
-  it('control: a judge decision citing the record with a made-up delivered string is refused when no merged PR names the key', () => {
-    declared();
-    scene();
-    leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
-    const q = ask({});
-    claim(ctx(rmEnv));
-    const cite = (c: Ctx) => rule(c, {
-      req: q.req, outcome: 'ADMIT', op: { kind: 'move', from_v: 'v2', to_v: 'v1' }, sector: 'Ship loop', ground: 'g', reason: 'r', supersedes: [],
-      authority: { kind: 'operator', ref: id, delivered: 'PR #999' },
-    });
-    expect(() => cite({ ...ctx(rmEnv), deliveredPr: () => undefined })).toThrow(/no verifiable merge evidence/);
-    expect(() => cite(ctx(rmEnv))).toThrow(/no verifiable merge evidence/);
-    expect(cite({ ...ctx(rmEnv), deliveredPr: () => 999 }).authority).toMatchObject({ delivered: 'PR #999' });
-  });
-
-  it('control: with no merge evidence nothing is admitted mechanically; the judge is asked', async () => {
-    declared();
-    scene();
-    ask({});
-    expect(await rmRun({ ...ctx(), deliveredPr: () => undefined }, holdAll)).toEqual([expect.stringMatching(/^HELD Q-R1-0001: /)]);
-    expect(judged).toEqual(['K-1']);
-    expect(rulingRows()).toEqual([]);
-    expect(jira.fv.get('K-1')).toEqual(['v2']);
-  });
-
-  it('control: with a lookup wired, a PR the request names is not enough when no merged PR names the key', async () => {
-    declared();
-    scene();
-    ask();
-    await rmRun({ ...ctx(), deliveredPr: () => undefined }, holdAll);
-    expect(judged).toEqual(['K-1']);
-    expect(rulingRows()).toEqual([]);
-  });
-
-  it('control: a judge cannot cite the record for a key that is not closed', () => {
-    declared();
-    scene({ status: 'In Progress', category: 'In Progress', resolution: undefined });
-    leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
-    const q = ask();
-    claim(ctx(rmEnv));
-    expect(() => admit(q.req, { op: { kind: 'move', from_v: 'v2', to_v: 'v1' }, authority: { kind: 'operator', ref: id, delivered: 'PR #5' } })).toThrow(/not closed, not delivered/);
-  });
-
-  it('control: a Won\'t Do key with a merged PR is not admitted mechanically', async () => {
-    declared();
-    scene({ status: "Won't Do", resolution: "Won't Do" });
-    ask();
-    await rmRun(wired(), holdAll);
-    expect(judged).toEqual(['K-1']);
-    expect(rulingRows()).toEqual([]);
-  });
-
-  it('control: a key already in the current version is not admitted mechanically', async () => {
-    declared();
-    scene({ fixVersions: ['v1'] });
-    ask(evidence, null);
-    await rmRun(wired(), holdAll);
-    expect(judged).toEqual(['K-1']);
-    expect(rulingRows()).toEqual([]);
-  });
-
-  it('control: a key in a released version (not one of the release\'s) is not admitted mechanically', async () => {
-    declared();
-    scene({ fixVersions: ['v0'] });
-    ask(evidence, 'v0');
-    await rmRun(wired(), holdAll);
-    expect(judged).toEqual(['K-1']);
-    expect(rulingRows()).toEqual([]);
-    expect(jira.fv.get('K-1')).toEqual(['v0']);
-  });
-
-  it('control: a release without the standing record sends the request to the judge', async () => {
-    declared();
-    dropStanding();
-    scene();
-    ask();
-    await rmRun(wired(), holdAll);
-    expect(judged).toEqual(['K-1']);
-    expect(rulingRows()).toEqual([]);
-  });
-
-  it('a judge cannot cite the record without the evidence it names, or for a version other than the current one', () => {
-    declared();
-    scene();
-    leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
-    const q = ask();
-    claim(ctx(rmEnv));
-    expect(() => admit(q.req, { op: { kind: 'move', from_v: 'v2', to_v: 'v1' }, authority: { kind: 'operator', ref: id } })).toThrow(/does not cover K-1/);
-    expect(() => admit(q.req, { op: { kind: 'move', from_v: 'v1', to_v: 'v2' }, authority: { kind: 'operator', ref: id, delivered: 'PR #5' } })).toThrow(/does not cover K-1/);
-  });
-
-  it('a newer operator record that keeps the key where it is wins (CONFLICT)', async () => {
-    declared();
-    scene();
-    const keep = operatorDecision({ ...ctx(), now: () => new Date('2099-01-01T00:00:00.000Z') }, { decision: '390', keys: ['K-1'], op: 'keep', from_v: 'v2', to_v: 'v2', verbatim: 'K-1 stays in v2' });
-    ask();
-    expect(await rmRun(wired(), noJudge)).toEqual([expect.stringMatching(new RegExp(`^REFUSED Q-R1-0001: .*CONFLICT K-1: ${keep.id} \\(newer\\)`))]);
-    expect(jira.fv.get('K-1')).toEqual(['v2']);
-  });
-});
-
-describe('signed minerva specs', () => {
-  const specEnv = () => ({ HIMMEL_RELEASE_STATE_DIR: join(root, 'release'), HIMMEL_RELEASE_KEY_DIR: join(root, 'keys') });
-  const sctx = (env: Record<string, string> = specEnv()) => ctx(env);
-  const r2 = (): Ctx => ({ ...sctx(), release: 'R2', dir: join(root, 'release', 'R2'), keyPath: join(root, 'keys', 'R2.key') });
-  const declared = (c: Ctx = sctx()) => declare(c, { project: 'HIMMEL', versions: ['v1'], decision: '106', verbatim: 'R', mode: 'observe' });
-
-  // A spec minerva-spec-gate and minerva-trace-lint pass, with its estimate record beside it.
-  function spec(name = 'K-1-fixture-2026-10-31.md', dir = join(root, 'specs'), body: string[] = []): string {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'est.json'), JSON.stringify({ median_seq: 1, sigma: 0.1, dod: { passed: true } }));
-    const p = join(dir, name);
-    writeFileSync(p, [
-      body[0] ?? '# K-1: a fixture design', '', 'Estimate record: est.json', '',
-      '## Alternatives considered', '', '- none better.', '', '## Definition of done', '', '- the fixture signs.', '',
-      '## Invariants', '', 'none', '', ...body.slice(1), '',
-    ].join('\n'));
-    return p;
-  }
-  function verdict(specPath: string, kind: 'spec' | 'plan', last: string): string {
-    const p = `${specPath}.critic-${kind}-r1.md`;
-    writeFileSync(p, `the critic's return\n\n${last}\n`);
-    return p;
-  }
-  const sign = (c: Ctx, keys: string[], p: string, extra: Partial<Parameters<typeof signSpec>[1]> = {}) => signSpec(c, {
-    keys, spec: p, decision: '387', verbatim: 'approve', ...extra,
-    verdicts: extra.verdicts ?? [verdict(p, 'spec', 'SPEC CLEAN'), verdict(p, 'plan', 'PLAN CLEAN')],
-  });
-  const check = (keys: string[], mirrorRoot: string | null = null) => specCheck(specEnv(), keys, mirrorRoot).lines;
-
-  async function cli(...args: string[]) {
-    const { registerRelease } = await import('../commands/release.js');
-    const p = new Command();
-    p.exitOverride();
-    registerRelease(p);
-    await p.parseAsync(['node', 'jira', 'release', ...args]);
-  }
-
-  it('spec-check K-1 gives SPEC ok K-1 after a spec record over a fixture spec and two CLEAN verdicts', async () => {
-    declared();
-    for (const [k, v] of Object.entries(specEnv())) vi.stubEnv(k, v);
-    vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
-    vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
-    const p = spec();
-    writeFileSync(join(root, 'verbatim.txt'), 'approve 1-5\n');
-    const out: string[] = [];
-    const log = vi.spyOn(console, 'log').mockImplementation((s: string) => { out.push(s); });
-    try {
-      await cli('operator', 'spec', 'R1', '--keys', 'K-1', '--spec', p, '--verdict', verdict(p, 'spec', 'SPEC CLEAN'),
-        '--verdict', verdict(p, 'plan', 'PLAN CLEAN'), '--decision', '387', '--verbatim-file', join(root, 'verbatim.txt'));
-      await cli('spec-check', 'K-1');
-    } finally {
-      log.mockRestore();
-    }
-    expect(out.at(-1)).toBe(`SPEC ok K-1 ${p} O-R1-0002`);
-  });
-
-  it('a spec edited while the minerva checks run refuses to sign', () => {
-    declared();
-    const p = spec();
-    afterMinerva.fn = () => writeFileSync(p, readFileSync(p, 'utf8').replace('fixture', 'fixturE'));
-    try {
-      expect(() => sign(sctx(), ['K-1'], p)).toThrow(/changed while it was checked/);
-    } finally {
-      afterMinerva.fn = null;
-    }
-    expect(check(['K-1'])).toEqual(['NO-SPEC K-1']);
-  });
-
-  it('a plan edited while the minerva checks run refuses to sign', () => {
-    declared();
-    const { spec: p, plan } = bucketSpec('docs/handover/running-a-chief.md');
-    afterMinerva.fn = () => writeFileSync(plan, `${readFileSync(plan, 'utf8')}\n- Task 2: added mid-sign.\n`);
-    try {
-      expect(() => sign(sctx(), ['K-1'], p, { plan })).toThrow(/changed while it was checked/);
-    } finally {
-      afterMinerva.fn = null;
-    }
-    expect(check(['K-1'])).toEqual(['NO-SPEC K-1']);
-  });
-
-  it('a --supersedes re-sign that drops a key of the record it replaces is refused', () => {
-    declared();
-    const p = spec();
-    const r = sign(sctx(), ['K-1', 'K-2'], p);
-    expect(() => sign(sctx(), ['K-1'], p, { supersedes: r.id })).toThrow(/K-2/);
-    expect(check(['K-1', 'K-2'])).toEqual([`SPEC ok K-1 ${p} ${r.id}`, `SPEC ok K-2 ${p} ${r.id}`]);
-  });
-
-  it('one changed byte of the signed spec gives SPEC-STALE', () => {
-    declared();
-    const p = spec();
-    const r = sign(sctx(), ['K-1'], p);
-    writeFileSync(p, readFileSync(p, 'utf8').replace('fixture', 'fixturE'));
-    expect(check(['K-1'])).toEqual([`SPEC-STALE K-1 ${p} ${r.id}`]);
-    expect(specCheck(specEnv(), ['K-1'], null).ok).toBe(false);
-  });
-
-  it('a --supersedes re-sign clears SPEC-STALE with the new id', () => {
-    declared();
-    const p = spec();
-    const old = sign(sctx(), ['K-1'], p);
-    writeFileSync(p, `${readFileSync(p, 'utf8')}\n## Notes\n\nedited after review\n`);
-    const fresh = sign(sctx(), ['K-1'], p, { supersedes: old.id });
-    expect(fresh.supersedes).toBe(old.id);
-    expect(check(['K-1'])).toEqual([`SPEC ok K-1 ${p} ${fresh.id}`]);
-    expect(() => sign(sctx(), ['K-1'], p, { supersedes: 'O-R1-0999' })).toThrow(/O-R1-0999 is no verified spec record/);
-  });
-
-  it('a re-sign of an already-signed key without --supersedes is refused, naming the record to supersede', () => {
-    declared();
-    const a = spec('K-1-a.md');
-    const b = spec('K-1-b.md', join(root, 'specs-b'));
-    const first = sign(sctx(), ['K-1'], a);
-    expect(() => sign(sctx(), ['K-2', 'K-1'], b)).toThrow(/K-1 is already signed in O-R1-0002; re-sign with --supersedes O-R1-0002/);
-    expect(check(['K-1', 'K-2'])).toEqual([`SPEC ok K-1 ${a} ${first.id}`, 'NO-SPEC K-2']);
-    const later = sign({ ...sctx(), now: () => new Date('2026-10-22T10:00:00.000Z') }, ['K-1', 'K-2'], b, { supersedes: first.id });
-    expect(check(['K-1', 'K-2'])).toEqual([`SPEC ok K-1 ${b} ${later.id}`, `SPEC ok K-2 ${b} ${later.id}`]);
-  });
-
-  it('signing a spec and writing the core snapshot wait on the release root lock, not only the release lock', () => {
-    declared();
-    const p = spec();
-    const rootLock = join(root, 'release', '.lock');
-    writeFileSync(rootLock, 'another writer');
-    // Each read of the clock moves 4 s on, so the 10 s lock wait ends in a few polls and the fresh lock never turns stale.
-    let t = Date.now();
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => (t += 4000));
-    try {
-      expect(() => sign(sctx(), ['K-1'], p)).toThrow(/release\/\.lock is held/);
-      expect(() => coreSnapshot(sctx(), { keys: ['K-1'] })).toThrow(/release\/\.lock is held/);
-    } finally {
-      clock.mockRestore();
-      unlinkSync(rootLock);
-    }
-    expect(readOperatorRecords('spec', specEnv())).toEqual([]);
-  });
-
-  // A spec kept outside the checkout (the state repo bucket) with a Fact ownership matrix and invariants.
-  function bucketSpec(cited: string): { spec: string; plan: string } {
-    const p = spec('K-1-bucket-2026-11-02.md', join(root, 'bucket', 'designs'));
-    writeFileSync(p, [
-      '# K-1: a status feed', '', 'Estimate record: est.json', '',
-      '## Alternatives considered', '', '- none better.', '', '## Definition of done', '', '- the fixture signs.', '',
-      '## Fact ownership', '',
-      '| Fact | Existing surfaces | Owner after | Non-owners |', '|---|---|---|---|',
-      `| item status | \`${cited}\` (\`--held\`, \`ROW_REGISTRIES\`) | the feed | n/a |`, '',
-      '## Invariants', '', '- I1 — one fact is one row.', '',
-    ].join('\n'));
-    const plan = join(root, 'bucket', 'plans', 'K-1-bucket-plan-2026-11-02.md');
-    mkdirSync(join(root, 'bucket', 'plans'), { recursive: true });
-    writeFileSync(plan, 'plan\n\n- Task 1: I1 — Test: `scripts/test-feed.sh` feeds a fact from two real sources.\n');
-    return { spec: p, plan };
-  }
-
-  it('signs a bucket spec with invariants: the lint reads its paths from the checkout and its invariants from the plan', () => {
-    declared();
-    const { spec: p, plan } = bucketSpec('docs/handover/running-a-chief.md');
-    const r = sign(sctx(), ['K-1'], p, { plan });
-    expect(r.keys).toEqual(['K-1']);
-    expect(readOperatorRecords('spec', specEnv())[0].plan_path).toBe(plan);
-    expect(check(['K-1'])).toEqual([expect.stringMatching(/^SPEC ok K-1 /)]);
-  });
-
-  it('the signature binds the plan bytes: one changed byte of the signed plan gives SPEC-STALE', () => {
-    declared();
-    const { spec: p, plan } = bucketSpec('docs/handover/running-a-chief.md');
-    const r = sign(sctx(), ['K-1'], p, { plan });
-    expect(r.plan_sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(check(['K-1'])).toEqual([`SPEC ok K-1 ${p} ${r.id}`]);
-    expect(specCheck(specEnv(), ['K-1'], null).warnings).toEqual([]);
-    writeFileSync(plan, `${readFileSync(plan, 'utf8')}\n- Task 2: an unsigned addition.\n`);
-    expect(check(['K-1'])).toEqual([`SPEC-STALE K-1 ${p} ${r.id}`]);
-    expect(specCheck(specEnv(), ['K-1'], null).ok).toBe(false);
-    unlinkSync(plan);
-    expect(check(['K-1'])).toEqual([`SPEC-STALE K-1 ${p} ${r.id}`]);
-  });
-
-  it('a record signed before the plan hash existed still reads SPEC ok, with a plan-unbound warning', () => {
-    declared();
-    const { spec: p, plan } = bucketSpec('docs/handover/running-a-chief.md');
-    const r = sign(sctx(), ['K-1'], p, { plan });
-    const c = sctx();
-    const k = loadKey(c.keyPath);
-    const path = join(c.dir, 'operator.jsonl');
-    const kept = readChain<OperatorRow>(path, k).verified.map(({ prev: _p, mac: _m, plan_sha256: _s, ...row }) => row);
-    rmSync(path);
-    for (const row of kept) appendChain(path, k, row);
-    writeFileSync(plan, `${readFileSync(plan, 'utf8')}\n- Task 2: an addition after the old signature.\n`);
-    const out = specCheck(specEnv(), ['K-1'], null);
-    expect(out.lines).toEqual([`SPEC ok K-1 ${p} ${r.id}`]);
-    expect(out.ok).toBe(true);
-    expect(out.warnings).toEqual([expect.stringMatching(/K-1.*plan unbound/)]);
-  });
-
-  it('spec-check prints the plan-unbound warning on stderr and still exits ok', async () => {
-    declared();
-    for (const [k, v] of Object.entries(specEnv())) vi.stubEnv(k, v);
-    const { spec: p, plan } = bucketSpec('docs/handover/running-a-chief.md');
-    const r = sign(sctx(), ['K-1'], p, { plan });
-    const c = sctx();
-    const k = loadKey(c.keyPath);
-    const path = join(c.dir, 'operator.jsonl');
-    const kept = readChain<OperatorRow>(path, k).verified.map(({ prev: _p, mac: _m, plan_sha256: _s, ...row }) => row);
-    rmSync(path);
-    for (const row of kept) appendChain(path, k, row);
-    const out: string[] = [];
-    const err: string[] = [];
-    const log = vi.spyOn(console, 'log').mockImplementation((s: string) => { out.push(s); });
-    const errSpy = vi.spyOn(console, 'error').mockImplementation((s: string) => { err.push(s); });
-    const code = process.exitCode;
-    try {
-      await cli('spec-check', 'K-1');
-    } finally {
-      log.mockRestore();
-      errSpy.mockRestore();
-    }
-    expect(out).toEqual([`SPEC ok K-1 ${p} ${r.id}`]);
-    expect(err).toEqual([expect.stringMatching(/^WARN K-1 plan unbound/)]);
-    expect(process.exitCode).toBe(code);
-  });
-
-  it('a spec signed with no separate plan has no plan to bind and warns of nothing', () => {
-    declared();
-    const p = spec();
-    const r = sign(sctx(), ['K-1'], p);
-    expect(r.plan_sha256 ?? null).toBeNull();
-    expect(specCheck(specEnv(), ['K-1'], null).warnings).toEqual([]);
-  });
-
-  it('a spec with invariants cannot be signed without its plan, nor with itself as the plan', () => {
-    declared();
-    const { spec: p } = bucketSpec('docs/handover/running-a-chief.md');
-    expect(() => sign(sctx(), ['K-1'], p)).toThrow(/the plan is the spec/);
-    expect(() => sign(sctx(), ['K-1'], p, { plan: p })).toThrow(/the plan is the spec/);
-    expect(readOperatorRecords('spec', specEnv())).toEqual([]);
-  });
-
-  it('a bucket spec naming a truly missing path is still refused, and so is one whose plan names no test', () => {
-    declared();
-    const bad = bucketSpec('scripts/no-such-file.sh');
-    expect(() => sign(sctx(), ['K-1'], bad.spec, { plan: bad.plan })).toThrow(/cites scripts\/no-such-file\.sh, which does not exist/);
-    const ok = bucketSpec('docs/handover/running-a-chief.md');
-    writeFileSync(ok.plan, 'plan\n\n- Task 1: I1 is covered somewhere.\n');
-    expect(() => sign(sctx(), ['K-1'], ok.spec, { plan: ok.plan })).toThrow(/I1 has no plan line naming its acceptance test/);
-    expect(readOperatorRecords('spec', specEnv())).toEqual([]);
-  });
-
-  it('a missing plan file is refused at signing', () => {
-    declared();
-    const { spec: p } = bucketSpec('docs/handover/running-a-chief.md');
-    expect(() => sign(sctx(), ['K-1'], p, { plan: join(root, 'bucket', 'plans', 'absent.md') }))
-      .toThrow(/release operator spec: plan not found: .*absent\.md/);
-  });
-
-  it('a missing spec file is refused at signing and reads SPEC-STALE once signed', () => {
-    declared();
-    expect(() => sign(sctx(), ['K-1'], join(root, 'specs', 'absent.md'), { verdicts: [] }))
-      .toThrow(/release operator spec: spec not found: .*absent\.md/);
-    const p = spec();
-    const r = sign(sctx(), ['K-1'], p);
-    unlinkSync(p);
-    expect(check(['K-1'])).toEqual([`SPEC-STALE K-1 ${p} ${r.id}`]);
-  });
-
-  it('a missing verdict file is refused at signing and reads SPEC-STALE once signed', () => {
-    declared();
-    const p = spec();
-    expect(() => sign(sctx(), ['K-1'], p, { verdicts: [verdict(p, 'spec', 'SPEC CLEAN'), `${p}.critic-plan-r9.md`] }))
-      .toThrow(/release operator spec: verdict file not found: .*critic-plan-r9\.md/);
-    const r = sign(sctx(), ['K-1'], p);
-    unlinkSync(`${p}.critic-plan-r1.md`);
-    expect(check(['K-1'])).toEqual([`SPEC-STALE K-1 ${p} ${r.id}`]);
-  });
-
-  it('an uncovered key gives NO-SPEC and a non-zero result', () => {
-    declared();
-    sign(sctx(), ['K-1'], spec());
-    expect(check(['K-1', 'K-9'])).toEqual([expect.stringMatching(/^SPEC ok K-1 /), 'NO-SPEC K-9']);
-    expect(specCheck(specEnv(), ['K-9'], null).ok).toBe(false);
-  });
-
-  it('a sub-task with no record of its own is covered by its parent\'s record, one hop', () => {
-    declared();
-    const p = spec();
-    const r = sign(sctx(), ['K-1'], p);
-    const m = join(root, 'mirror');
-    mkdirSync(m, { recursive: true });
-    writeFileSync(join(m, '.cursor.json'), JSON.stringify({ lastSync: '2026-10-21T09:00:00.000Z' }));
-    writeFileSync(join(m, 'K-2.md'), ['---', 'key: "K-2"', 'type: "Subtask"', 'parent: "K-1"', '---', ''].join('\n'));
-    writeFileSync(join(m, 'K-3.md'), ['---', 'key: "K-3"', 'type: "Subtask"', 'parent: "K-2"', '---', ''].join('\n'));
-    writeFileSync(join(m, 'K-4.md'), ['---', 'key: "K-4"', 'type: "Task"', 'parent: "K-1"', '---', ''].join('\n'));
-    expect(check(['K-2', 'K-3', 'K-4'], m)).toEqual([`SPEC ok K-2 ${p} ${r.id}`, 'NO-SPEC K-3', 'NO-SPEC K-4']);
-    expect(check(['K-2'])).toEqual(['NO-SPEC K-2']);
-  });
-
-  it('a record in a second declared release is found', () => {
-    declared();
-    declared(r2());
-    const p = spec();
-    const r = sign(r2(), ['K-1'], p);
-    expect(r.id).toMatch(/^O-R2-/);
-    expect(check(['K-1'])).toEqual([`SPEC ok K-1 ${p} ${r.id}`]);
-    expect(readOperatorRecords('spec', specEnv()).map((o) => o.release)).toEqual(['R2']);
-  });
-
-  it('a tampered chain row gives NO-SPEC', () => {
-    declared();
-    sign(sctx(), ['K-1'], spec());
-    const chain = join(root, 'release', 'R1', 'operator.jsonl');
-    writeFileSync(chain, readFileSync(chain, 'utf8').replace('"keys":["K-1"]', '"keys":["K-1","K-2"]'));
-    expect(check(['K-1', 'K-2'])).toEqual(['NO-SPEC K-1', 'NO-SPEC K-2']);
-  });
-
-  it('a worker context is refused by the fence', () => {
-    declared();
-    expect(() => sign(sctx({ ...specEnv(), HIMMEL_CONSOLE_LEG: '1' }), ['K-1'], spec())).toThrow(/chief-spawned worker/);
-  });
-
-  it('a spec failing minerva-spec-gate is refused and records nothing', () => {
-    declared();
-    const p = spec();
-    writeFileSync(p, readFileSync(p, 'utf8').replace('Estimate record: est.json', ''));
-    expect(() => sign(sctx(), ['K-1'], p)).toThrow(/minerva-spec-gate.*estimate record/s);
-    expect(readOperatorRecords('spec', specEnv())).toEqual([]);
-  });
-
-  it('a SPEC FINDINGS 2 verdict signs only with a critic-rounds section dispositioning both residuals', () => {
-    declared();
-    const p = spec();
-    const findings = () => [verdict(p, 'spec', 'SPEC FINDINGS 2'), verdict(p, 'plan', 'PLAN CLEAN')];
-    expect(() => sign(sctx(), ['K-1'], p, { verdicts: findings() })).toThrow(/2 residual findings.*Critic rounds/s);
-    writeFileSync(p, `${readFileSync(p, 'utf8')}\n## Critic rounds\n\n- R1: fixed in §1\n`);
-    expect(() => sign(sctx(), ['K-1'], p, { verdicts: findings() })).toThrow(/2 residual findings.*1 dispositioned/s);
-    writeFileSync(p, `${readFileSync(p, 'utf8')}- R2: deferred → HIMMEL-9000\n`);
-    expect(sign(sctx(), ['K-1'], p, { verdicts: findings() }).residuals).toBe(2);
-    expect(() => sign(sctx(), ['K-1'], p, { verdicts: [verdict(p, 'spec', 'looks fine'), verdict(p, 'plan', 'PLAN CLEAN')] }))
-      .toThrow(/last line/);
-  });
-
-  it('a ceiling disposition signs a residual, the retired word still reads as its alias, and an unknown word is refused', () => {
-    declared();
-    const p = spec();
-    const findings = () => [verdict(p, 'spec', 'SPEC FINDINGS 2'), verdict(p, 'plan', 'PLAN CLEAN')];
-    writeFileSync(p, `${readFileSync(p, 'utf8')}\n## Critic rounds\n\n- R1: ceiling\n- R2: accepted\n`);
-    expect(() => sign(sctx(), ['K-1'], p, { verdicts: findings() }))
-      .toThrow(/2 residual findings.*1 dispositioned.*fixed\|ASSUMPTION\|ceiling\|deferred/s);
-    writeFileSync(p, readFileSync(p, 'utf8').replace('- R2: accepted', '- R2: ponytail'));
-    expect(sign(sctx(), ['K-1'], p, { verdicts: findings() }).residuals).toBe(2);
-  });
-
-  it('run from a non-himmel cwd, the verb finds the minerva scripts in the primary checkout and lints the spec in its own repository', () => {
-    declared();
-    const repo = join(root, 'state-repo');
-    mkdirSync(join(repo, 'notes'), { recursive: true });
-    execFileSync('git', ['init', '-q', repo]);
-    writeFileSync(join(repo, 'notes', 'only-here.md'), 'x\n');
-    const p = spec('K-1-check.md', join(repo, 'specs'), ['# K-1: a status check design',
-      '## Fact ownership', '', '| fact | existing surfaces | owner |', '|---|---|---|', '| a | `notes/only-here.md` | `notes/only-here.md` |']);
-    const away = mkdtempSync(join(tmpdir(), 'not-himmel-'));
-    const was = process.cwd();
-    process.chdir(away);
-    try {
-      expect(sign(sctx(), ['K-1'], p).spec_path).toBe(p);
-    } finally {
-      process.chdir(was);
-    }
-  });
-
-  const sha = (p: string) => createHash('sha256').update(readFileSync(p)).digest('hex');
-  const both = { kinds: ['spec', 'spec-review'] as OperatorRow['kind'][] };
-
-  function rspec(dir = join(root, 'rs'), head = '- Ticket: K-2', title = '# K-2: a reviewed design'): { spec: string; plan: string } {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'est.json'), JSON.stringify({ median_seq: 1, sigma: 0.1, dod: { passed: true } }));
-    const p = join(dir, 'K-2-review.md');
-    writeFileSync(p, [
-      title, '', head, '', 'Estimate record: est.json', '',
-      '## Alternatives considered', '', '- none better.', '', '## Definition of done', '', '- the fixture records.', '',
-      '## Invariants', '', 'none', '',
-    ].join('\n'));
-    const plan = join(dir, 'K-2-review-plan.md');
-    writeFileSync(plan, 'plan\n\n- Task 1: build it.\n');
-    return { spec: p, plan };
-  }
-  function critic(specPath: string, last: string, o: { kind?: 'spec' | 'plan'; round?: number; key?: string | null; reviewed?: string[]; body?: string[] } = {}): string {
-    const kind = o.kind ?? 'spec';
-    const p = `${specPath}.critic-${kind}-r${o.round ?? 1}.md`;
-    const reviewed = o.reviewed ?? (kind === 'spec' ? [`Reviewed: spec ${sha(specPath)}`] : []);
-    writeFileSync(p, [...(o.key === null ? [] : [`Key: ${o.key ?? 'K-2'}`]), ...reviewed, '', 'the critic\'s return', ...(o.body ?? []), '', last, ''].join('\n'));
-    return p;
-  }
-  const review = (c: Ctx, f: { spec: string; plan?: string }, verdicts: string[], extra: Partial<Parameters<typeof specReview>[1]> = {}) => specReview(c, {
-    keys: ['K-2'], spec: f.spec, plan: f.plan, verdicts, ...extra,
-  });
-  const CHILD = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'pinned-read-child.mjs');
-  const child = (mode: 'check' | 'review', input: Record<string, unknown>) => {
-    const r = spawnSync(process.execPath, [CHILD, JSON.stringify({ env: specEnv(), ...input }), mode], { timeout: 5000, encoding: 'utf8' });
-    return { status: r.status, signal: r.signal, out: r.stdout ? JSON.parse(r.stdout) as Record<string, unknown> : null };
-  };
-  function signedPair(): { p: string; id: string; good: string; goodId: string } {
-    declared();
-    const p = spec();
-    const r = sign(sctx(), ['K-1'], p);
-    const good = spec('K-3-good.md', join(root, 'specs3'));
-    const g = sign(sctx(), ['K-3'], good);
-    return { p, id: r.id, good, goodId: g.id };
-  }
-
-  it('spec-check never accepts a spec-review record', () => {
-    declared();
-    const f = rspec();
-    const r = review(sctx(), f, [critic(f.spec, 'SPEC CLEAN')]);
-    expect(r.kind).toBe('spec-review');
-    expect(check(['K-2'])).toEqual(['NO-SPEC K-2']);
-    expect(specCheck(specEnv(), ['K-2'], null).answer.get('K-2')).toEqual({ missing: 'no spec-review record for K-2' });
-    const out = specCheck(specEnv(), ['K-2'], null, both);
-    expect(out.lines).toEqual([`SPEC ok K-2 ${f.spec} ${r.id}`]);
-    expect(out.answer.get('K-2')).toEqual({ ok: true });
-  });
-
-  it('spec-check --kinds reads spec-review records for the chief', async () => {
-    declared();
-    for (const [k, v] of Object.entries(specEnv())) vi.stubEnv(k, v);
-    vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
-    vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
-    const f = rspec();
-    const out: string[] = [];
-    const log = vi.spyOn(console, 'log').mockImplementation((s: string) => { out.push(s); });
-    const code = process.exitCode;
-    const codes: Array<typeof code> = [];
-    try {
-      await cli('operator', 'spec-review', 'R1', '--keys', 'K-2', '--spec', f.spec, '--plan', f.plan, '--verdict', critic(f.spec, 'SPEC CLEAN'));
-      await cli('spec-check', 'K-2');
-      codes.push(process.exitCode);
-      process.exitCode = code;
-      await cli('spec-check', '--kinds', 'spec,spec-review', 'K-2');
-      codes.push(process.exitCode);
-    } finally {
-      log.mockRestore();
-      process.exitCode = code;
-    }
-    expect(out).toEqual([`O-R1-0002 spec-review ${f.spec} for K-2`, 'NO-SPEC K-2', `SPEC ok K-2 ${f.spec} O-R1-0002`]);
-    expect(codes).toEqual([1, code]);
-    const row = readOperatorRecords('spec-review', specEnv())[0];
-    expect([row.spec_sha256, row.plan_sha256, ...(row.verdicts ?? []).map((v) => v.sha256)]).toHaveLength(3);
-    const four = review(sctx(), f, [critic(f.spec, 'SPEC CLEAN'), critic(f.spec, 'PLAN CLEAN', { kind: 'plan' })]);
-    expect([four.spec_sha256, four.plan_sha256, ...(four.verdicts ?? []).map((v) => v.sha256)]).toHaveLength(4);
-  });
-
-  it('a FIFO at a pinned path names that key only and does not block', () => {
-    const { p, id, good, goodId } = signedPair();
-    const pinned = `${p}.critic-spec-r1.md`;
-    unlinkSync(pinned);
-    execFileSync('mkfifo', [pinned]);
-    const r = child('check', { keys: ['K-1', 'K-3'] });
-    expect(r.signal).toBeNull();
-    expect(r.status).toBe(0);
-    expect(r.out).toEqual({
-      lines: [`SPEC-STALE K-1 ${p} ${id}`, `SPEC ok K-3 ${good} ${goodId}`],
-      answer: { 'K-1': { missing: `${pinned} is unreadable (${id})` }, 'K-3': { ok: true } },
-    });
-  });
-
-  it('a FIFO at a spec-review row\'s pinned path is unreadable too', () => {
-    declared();
-    const f = rspec();
-    const r = review(sctx(), f, [critic(f.spec, 'SPEC CLEAN')]);
-    const pinned = `${f.spec}.critic-spec-r1.md`;
-    unlinkSync(pinned);
-    execFileSync('mkfifo', [pinned]);
-    const out = child('check', { keys: ['K-2'], kinds: ['spec', 'spec-review'] });
-    expect(out.signal).toBeNull();
-    expect(out.out).toEqual({ lines: [`SPEC-STALE K-2 ${f.spec} ${r.id}`], answer: { 'K-2': { missing: `${pinned} is unreadable (${r.id})` } } });
-  });
-
-  it('a device at a pinned path is unreadable', () => {
-    const { p, id, good, goodId } = signedPair();
-    unlinkSync(p);
-    symlinkSync('/dev/zero', p);
-    const r = child('check', { keys: ['K-1', 'K-3'] });
-    expect(r.signal).toBeNull();
-    expect(r.status).toBe(0);
-    expect(r.out).toEqual({
-      lines: [`SPEC-STALE K-1 ${p} ${id}`, `SPEC ok K-3 ${good} ${goodId}`],
-      answer: { 'K-1': { missing: `${p} is unreadable (${id})` }, 'K-3': { ok: true } },
-    });
-  });
-
-  it('a directory at a pinned path names that key only', () => {
-    const { p, id, good, goodId } = signedPair();
-    const pinned = `${p}.critic-plan-r1.md`;
-    unlinkSync(pinned);
-    mkdirSync(pinned);
-    const out = specCheck(specEnv(), ['K-1', 'K-3'], null);
-    expect(out.lines).toEqual([`SPEC-STALE K-1 ${p} ${id}`, `SPEC ok K-3 ${good} ${goodId}`]);
-    expect(out.answer.get('K-1')).toEqual({ missing: `${pinned} is unreadable (${id})` });
-  });
-
-  it('a pinned file over 16 MiB is unreadable', () => {
-    const { p, id, good, goodId } = signedPair();
-    const pinned = `${p}.critic-spec-r1.md`;
-    truncateSync(pinned, 17 * 1024 * 1024);
-    const out = specCheck(specEnv(), ['K-1', 'K-3'], null);
-    expect(out.lines).toEqual([`SPEC-STALE K-1 ${p} ${id}`, `SPEC ok K-3 ${good} ${goodId}`]);
-    expect(out.answer.get('K-1')).toEqual({ missing: `${pinned} is unreadable (${id})` });
-    expect(out.answer.get('K-3')).toEqual({ ok: true });
-  });
-
-  it.skipIf(process.platform !== 'linux')('a pinned file that yields more bytes than fstat reported is unreadable', () => {
-    expect(pinnedSha('/proc/self/status')).toEqual({ unreadable: true });
-  });
-
-  it('a missing or changed pinned file names its path in the answer', () => {
-    const { p, id } = signedPair();
-    writeFileSync(p, `${readFileSync(p, 'utf8')}\nedited\n`);
-    expect(specCheck(specEnv(), ['K-1'], null).answer.get('K-1')).toEqual({ missing: `spec ${p} changed since ${id}` });
-    unlinkSync(p);
-    expect(specCheck(specEnv(), ['K-1'], null).answer.get('K-1')).toEqual({ missing: `${p} is missing (${id})` });
-  });
-
-  it('a newer row of another kind never hides a spec-review row', () => {
-    declared();
-    const f = rspec();
-    const r = review(sctx(), f, [critic(f.spec, 'SPEC CLEAN')]);
-    coreBypass({ ...sctx(), now: () => new Date('2026-10-22T10:00:00.000Z') }, { keys: ['K-2'], decision: '804', verbatim: 'bypass' });
-    const records = readOperatorRecords(['spec-review', 'core-bypass'], specEnv());
-    expect(records.map((x) => x.kind)).toEqual(['spec-review', 'core-bypass']);
-    const out = specCheck(specEnv(), ['K-2'], null, { ...both, records, issues: null });
-    expect(out.answer.get('K-2')).toEqual({ ok: true });
-    expect(out.lines).toEqual([`SPEC ok K-2 ${f.spec} ${r.id}`]);
-  });
-
-  it('a stale spec-review row never hides a fresh signed spec', () => {
-    declared();
-    const p = spec();
-    const signed = sign(sctx(), ['K-2'], p);
-    const f = rspec();
-    review({ ...sctx(), now: () => new Date('2026-10-22T10:00:00.000Z') }, f, [critic(f.spec, 'SPEC CLEAN')]);
-    writeFileSync(f.spec, `${readFileSync(f.spec, 'utf8')}\nedited\n`);
-    const out = specCheck(specEnv(), ['K-2'], null, both);
-    expect(out.answer.get('K-2')).toEqual({ ok: true });
-    expect(out.lines).toEqual([`SPEC ok K-2 ${p} ${signed.id}`]);
-  });
-
-  it('spec-review refuses a missing or self plan, a wrong verdict set, a refused spec, a worker and a spec-row supersede', () => {
-    declared();
-    const f = rspec();
-    const clean = () => critic(f.spec, 'SPEC CLEAN');
-    expect(() => review(sctx(), { spec: f.spec }, [clean()])).toThrow(/release operator spec-review: --plan names the plan/);
-    expect(() => review(sctx(), { spec: f.spec, plan: f.spec }, [clean()])).toThrow(/--plan is the spec/);
-    expect(() => review(sctx(), f, [critic(f.spec, 'PLAN CLEAN', { kind: 'plan' })])).toThrow(/exactly one SPEC verdict/);
-    expect(() => review(sctx(), f, [clean(), critic(f.spec, 'SPEC CLEAN', { round: 2 })])).toThrow(/exactly one SPEC verdict/);
-    expect(() => review(sctx({ ...specEnv(), HIMMEL_CONSOLE_LEG: '1' }), f, [clean()])).toThrow(/chief-spawned worker/);
-    const signed = sign(sctx(), ['K-2'], spec());
-    expect(() => review(sctx(), f, [clean()], { supersedes: signed.id })).toThrow(new RegExp(`${signed.id} is no live spec-review record`));
-    writeFileSync(f.spec, readFileSync(f.spec, 'utf8').replace('Estimate record: est.json', ''));
-    expect(() => review(sctx(), f, [clean()])).toThrow(/minerva-spec-gate/);
-    expect(readOperatorRecords('spec-review', specEnv())).toEqual([]);
-  });
-
-  it('spec-review refuses a FIFO --spec as unreadable within the deadline', () => {
-    declared();
-    const f = rspec();
-    const v = critic(f.spec, 'SPEC CLEAN');
-    unlinkSync(f.spec);
-    execFileSync('mkfifo', [f.spec]);
-    const c = sctx();
-    const r = child('review', {
-      ctx: { release: c.release, dir: c.dir, keyPath: c.keyPath, now: '2026-10-21T10:00:00.000Z', ...fakeProc() },
-      review: { keys: ['K-2'], spec: f.spec, plan: f.plan, verdicts: [v] },
-    });
-    expect(r.signal).toBeNull();
-    expect(r.out).toEqual({ error: `release operator spec-review: spec ${f.spec} is unreadable` });
-  });
-
-  it('spec-review refuses a Reviewed: line that is missing, doubled, of another word or of other bytes', () => {
-    declared();
-    const f = rspec();
-    const s = sha(f.spec);
-    const other = 'a'.repeat(64);
-    expect(() => review(sctx(), f, [critic(f.spec, 'SPEC CLEAN', { reviewed: [] })])).toThrow(/one 'Reviewed: spec <sha256>' line/);
-    expect(() => review(sctx(), f, [critic(f.spec, 'SPEC CLEAN', { reviewed: [`Reviewed: spec ${s}`, `Reviewed: spec ${s}`] })]))
-      .toThrow(/one 'Reviewed: spec <sha256>' line/);
-    expect(() => review(sctx(), f, [critic(f.spec, 'SPEC CLEAN', { reviewed: [`Reviewed: design ${s}`] })])).toThrow(/one 'Reviewed: spec <sha256>' line/);
-    expect(() => review(sctx(), f, [critic(f.spec, 'SPEC CLEAN', { reviewed: [`Reviewed: spec ${other}`] })]))
-      .toThrow(new RegExp(`SPEC CLEAN reviewed ${other}, not the spec's bytes ${s}`));
-    expect(() => review(sctx(), f, [critic(f.spec, 'SPEC FINDINGS 0', { reviewed: [`Reviewed: spec ${other}`] })]))
-      .toThrow(new RegExp(`SPEC FINDINGS 0 reviewed ${other}, not the spec's bytes ${s}`));
-    expect(readOperatorRecords('spec-review', specEnv())).toEqual([]);
-  });
-
-  it('spec-review refuses a Key: line that is missing, empty of keys, another key set or only in the body, and an unnamed spec', () => {
-    declared();
-    const f = rspec();
-    expect(() => review(sctx(), f, [critic(f.spec, 'SPEC CLEAN', { key: null })])).toThrow(/one 'Key: <keys>' line/);
-    expect(() => review(sctx(), f, [critic(f.spec, 'SPEC CLEAN', { key: 'see the spec' })])).toThrow(/one 'Key: <keys>' line/);
-    expect(() => review(sctx(), f, [critic(f.spec, 'SPEC CLEAN', { key: 'K-2, K-3' })])).toThrow(/names K-2, K-3, not --keys K-2/);
-    expect(() => review(sctx(), f, [critic(f.spec, 'SPEC CLEAN', { key: null, body: ['this reviews K-2'] })])).toThrow(/one 'Key: <keys>' line/);
-    expect(() => review(sctx(), f, [critic(f.spec, 'SPEC CLEAN'), critic(f.spec, 'PLAN CLEAN', { kind: 'plan', key: null })]))
-      .toThrow(/critic-plan-r1\.md needs exactly one 'Key: <keys>' line/);
-    const unnamed = rspec(join(root, 'rs-unnamed'), '- Ticket: K-7');
-    expect(() => review(sctx(), unnamed, [critic(unnamed.spec, 'SPEC CLEAN')])).toThrow(/the spec's header does not name K-2/);
-    expect(readOperatorRecords('spec-review', specEnv())).toEqual([]);
-  });
-
-  it('spec-review refuses a key that is a prefix of the reviewed key, and a cross-ticket record', () => {
-    declared();
-    const h = rspec(join(root, 'rs-h'), '- Ticket: HIMMEL-9564', '# HIMMEL-9564: a reviewed design');
-    expect(() => review(sctx(), h, [critic(h.spec, 'SPEC CLEAN', { key: 'HIMMEL-9564' })], { keys: ['HIMMEL-956'] }))
-      .toThrow(/names HIMMEL-9564, not --keys HIMMEL-956/);
-    const f = rspec();
-    expect(() => review(sctx(), f, [critic(f.spec, 'SPEC CLEAN')], { keys: ['K-9'] })).toThrow(/names K-2, not --keys K-9/);
-    writeFileSync(`${h.spec}.critic-spec-r1.md`, readFileSync(`${h.spec}.critic-spec-r1.md`, 'utf8').replace('Key: HIMMEL-9564', 'Key: HIMMEL-956'));
-    expect(() => review(sctx(), h, [`${h.spec}.critic-spec-r1.md`], { keys: ['HIMMEL-956'] })).toThrow(/the spec's header does not name HIMMEL-956/);
-    expect(readOperatorRecords('spec-review', specEnv())).toEqual([]);
-  });
-
-  it('spec-review reads the keys on a Key: line with trailing prose', () => {
-    declared();
-    const f = rspec();
-    const r = review(sctx(), f, [critic(f.spec, 'SPEC CLEAN', { key: 'K-2 (spec)' })]);
-    expect(r.keys).toEqual(['K-2']);
-  });
-
-  it('spec-review refuses a FINDINGS fold whose own round block lacks its dispositions', () => {
-    declared();
-    const f = rspec();
-    const v = critic(f.spec, 'SPEC FINDINGS 2');
-    writeFileSync(f.spec, `${readFileSync(f.spec, 'utf8')}\n## Critic rounds\n\n- Round 1: two findings, file ${basename(v)}\n  - R1: fixed in §1\n`);
-    expect(() => review(sctx(), f, [v])).toThrow(/2 residual findings and their round blocks hold 1 dispositioned/);
-    const g = rspec(join(root, 'rs-r2'));
-    const v1 = critic(g.spec, 'SPEC FINDINGS 5');
-    writeFileSync(g.spec, `${readFileSync(g.spec, 'utf8')}\n## Critic rounds\n\n- Round 1: five findings, file ${basename(v1)}\n`
-      + [1, 2, 3, 4, 5].map((n) => `  - R${n}: fixed\n`).join('')
-      + `- Round 2: three findings, file ${basename(`${g.spec}.critic-spec-r2.md`)}\n`);
-    const v2 = critic(g.spec, 'SPEC FINDINGS 3', { round: 2 });
-    expect(() => review(sctx(), g, [v2])).toThrow(/3 residual findings and their round blocks hold 0 dispositioned/);
-    expect(readOperatorRecords('spec-review', specEnv())).toEqual([]);
-  });
-
-  it('spec-review pins the reviewed and the folded spec hash', () => {
-    declared();
-    const f = rspec();
-    const reviewedSha = sha(f.spec);
-    const v = critic(f.spec, 'SPEC FINDINGS 3');
-    writeFileSync(f.spec, `${readFileSync(f.spec, 'utf8')}\n## Critic rounds\n\n- Round 1: three findings, file ${basename(v)}\n`
-      + '  - R1: fixed in §1\n  - R2: ASSUMPTION A1\n  - R3: deferred → HIMMEL-9000\n');
-    const r = review(sctx(), f, [v]);
-    expect(r.reviewed_sha256).toBe(reviewedSha);
-    expect(r.spec_sha256).toBe(sha(f.spec));
-    expect(r.spec_sha256).not.toBe(reviewedSha);
-    expect(r.residuals).toBe(3);
   });
 });
 
@@ -2506,728 +1303,501 @@ describe('admission rows enter the reducer through reduceLoaded', () => {
   });
 });
 
-describe('version-repair entry check and held state', () => {
-  const rulings = () => readChain<RulingRow>(join(ctx().dir, 'rulings.jsonl'), loadKey(ctx().keyPath)).verified;
-  const requests = () => readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified;
-  const latestReq = (req: string) => requests().filter((r) => r.req === req).at(-1);
-  const phases = () => rulings().map((r) => r.phase);
-  const mismatches = () => readChain<EventRow>(join(ctx().dir, 'events.jsonl'), loadKey(ctx().keyPath)).verified.filter((e) => e.readback === 'mismatch').length;
-  const placementAt = (version: string) => state(ctx()).records.find((x) => x.key === 'K-1' && x.version === version)?.placement;
-  const next = { ...rmEnv, HIMMEL_RM_DOC: '/abs/b.md' };
-  const newEpoch = () => {
-    leaseRelease(ctx(rmEnv));
-    leaseAcquire(ctx(next), { expectEpoch: 1, doc: '/abs/b.md', session: 'b' });
-  };
-  // A repair move v1→v2 on K-1, ruled to intent and not yet applied.
-  const repairEvidence = { rule: 'version-repair', entry: '99' };
-  const ruledMove = async (evidence: Record<string, unknown> = repairEvidence) => {
-    await setup();
-    jira.fv.set('K-1', ['v1']);
-    const q = request(ctx(), { verb: 'REVERSION', key: 'K-1', from_v: 'v1', to_v: 'v2', why: 'w', evidence, from: 'console' });
-    claim(ctx(rmEnv));
-    const r = admit(q.req, { outcome: 'MOVE', op: { kind: 'move', from_v: 'v1', to_v: 'v2' }, supersedes: ['baseline-v1-g1'] });
-    return { q, r };
+// 8731 (trace T8-de73eed2 clause 5): the whole request -> ruling -> apply -> readback path, with the process failing at each seam. After the
+// failure the state reports the partial work and its owner, and one normal replay (a new lease epoch) finishes it exactly once: one Jira
+// write at most, one admissions row, one ok event, one receipt comment, one receipted ruling, nothing left owed, and a further run does nothing.
+describe('T8 U7: request, ruling, apply and readback converge once from every failure window', () => {
+  const ledger = () => process.env.HIMMEL_ADMISSIONS_LEDGER!;
+  const rows = () => (existsSync(ledger()) ? readFileSync(ledger(), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { kind: string; key: string; version: string }) : []);
+  const eventsFile = () => join(ctx().dir, 'events.jsonl');
+  const chain = <T>(file: string) => readChain<T>(join(ctx().dir, file), loadKey(ctx().keyPath)).verified;
+  const okEvents = () => chain<EventRow>('events.jsonl').filter((e) => e.kind === 'ruled' && e.key === 'K-2' && e.readback === 'ok').length;
+  const receipted = () => chain<RulingRow>('rulings.jsonl').filter((r) => r.key === 'K-2' && r.phase === 'receipted').length;
+  const admitAll: Judge = async (input) => input.requests.map((q) => ({
+    req: q.req, outcome: 'ADMIT', op: 'add', from: null, to: 'v1', sector: 'Ship loop', ground: 'regression', reason: 'breaks the console',
+  }));
+  const noJudge: Judge = async () => { throw new Error('the judge is never asked with nothing claimed'); };
+  const declared = (member: boolean) => {
+    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    mirror([{ key: 'K-1', fixVersions: ['v1'] }]);
+    if (member) jira.fv.set('K-2', ['v1']);
+    return request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'found work', evidence: {}, from: 'console' });
   };
 
-  it('entry-moved goes to withdrawn', async () => {
-    const { q, r } = await ruledMove();
-    jira.entries.set('K-1', '100');
-    expect(placementAt('v2')).toBe('pending');
-    const got = await apply(ctx(rmEnv), r.id);
-    expect(got.phase).toBe('void');
-    expect(jira.writes).toBe(0);
-    expect(jira.posted).toBe(0);
-    expect(phases()).toContain('void');
-    expect(latestReq(q.req)?.state).toBe('withdrawn:repair');
-    expect(latestReq(q.req)?.reason).toBe('entry-moved');
-    // A second run finds nothing to claim or apply, and the key reads settled, not pending or reopened.
-    expect(claim(ctx(rmEnv))).toEqual([]);
-    expect((await apply(ctx(rmEnv), r.id)).phase).toBe('void');
-    expect(placementAt('v2')).not.toBe('pending');
-    expect(state(ctx()).requests.open).toEqual([]);
-    expect(jira.writes).toBe(0);
-  });
-
-  it('older epoch untouched withdraws, never reopens', async () => {
-    const { q, r } = await ruledMove();
-    newEpoch();
-    expect(placementAt('v2')).toBe('pending');
-    const got = await apply(ctx(next), r.id);
-    expect(got.phase).toBe('void');
-    expect(latestReq(q.req)?.state).toBe('withdrawn:repair');
-    expect(latestReq(q.req)?.reason).toBe('never-landed');
-    expect(jira.entryCalls).toBe(0);
-    expect(claim(ctx(next))).toEqual([]);
-    expect((await apply(ctx(next), r.id)).phase).toBe('void');
-    expect(placementAt('v2')).not.toBe('pending');
-    expect(state(ctx()).requests.open).toEqual([]);
-  });
-
-  it('own partial write stays mismatch and throws, ruling not voided', async () => {
-    const { r } = await ruledMove();
-    jira.fv.set('K-1', []);
-    newEpoch();
-    await expect(apply(ctx(next), r.id)).rejects.toThrow(/partly applied/);
-    expect(phases()).toEqual(['intent']);
-    expect(mismatches()).toBe(1);
-    expect(jira.entryCalls).toBe(0);
-  });
-
-  it('own landed write goes applied', async () => {
-    const { r } = await ruledMove();
-    jira.fv.set('K-1', ['v2']);
-    jira.entries.set('K-1', '101');
-    newEpoch();
-    expect((await apply(ctx(next), r.id)).phase).toBe('receipted');
-    expect(jira.writes).toBe(0);
-    expect(jira.entryCalls).toBe(0);
-  });
-
-  it('own landed write goes applied in the current epoch though the entry moved', async () => {
-    const { r } = await ruledMove();
-    jira.fv.set('K-1', ['v2']);
-    jira.entries.set('K-1', '101');
-    expect((await apply(ctx(rmEnv), r.id)).phase).toBe('receipted');
-    expect(jira.writes).toBe(0);
-  });
-
-  it('same-epoch retry after a partial is not entry-moved', async () => {
-    const { r } = await ruledMove();
-    jira.fv.set('K-1', []);
-    jira.entries.set('K-1', '100');
-    await expect(apply(ctx(rmEnv), r.id)).rejects.toThrow(/partly applied/);
-    expect(jira.writes).toBe(0);
-    expect(phases()).toEqual(['intent']);
-    expect(mismatches()).toBe(1);
-  });
-
-  // A repair request is filed with the entry it was built for (`create` when the key has none). One that names none
-  // cannot be shown current, so it writes nothing and is withdrawn like a moved entry; a refile names the entry.
-  it.each([
-    ['absent', { rule: 'version-repair' }],
-    ['non-string', { rule: 'version-repair', entry: 99 }],
-  ])('a request whose entry is %s withdraws with no write', async (_name, evidence) => {
-    const { q, r } = await ruledMove(evidence);
-    jira.entries.set('K-1', '99');
-    expect((await apply(ctx(rmEnv), r.id)).phase).toBe('void');
-    expect(jira.writes).toBe(0);
-    expect(latestReq(q.req)?.state).toBe('withdrawn:repair');
-    expect(latestReq(q.req)?.reason).toBe('entry-moved');
-  });
-
-  it('a matching entry applies as today', async () => {
-    const { r } = await ruledMove();
-    jira.entries.set('K-1', '99');
-    expect((await apply(ctx(rmEnv), r.id)).phase).toBe('receipted');
-    expect(jira.fv.get('K-1')).toEqual(['v2']);
-  });
-
-  it('a port with no entry method refuses a version-repair request', async () => {
-    const { r } = await ruledMove();
-    const bare = {
-      ...ctx(rmEnv),
-      jira: { fixVersions: (k: string) => jira.fixVersions(k), setFixVersion: jira.setFixVersion.bind(jira), findComment: jira.findComment.bind(jira), addComment: jira.addComment.bind(jira) },
-    } as unknown as Ctx;
-    await expect(apply(bare, r.id)).rejects.toThrow(/has no newestFixVersionEntry/);
-    expect(jira.writes).toBe(0);
-    expect(phases()).toEqual(['intent']);
-  });
-
-  it('entry read failure makes no write and stays intent', async () => {
-    const { r } = await ruledMove();
-    jira.entryFails = true;
-    await expect(apply(ctx(rmEnv), r.id)).rejects.toThrow('entry read down');
-    expect(jira.writes).toBe(0);
-    expect(phases()).toEqual(['intent']);
-  });
-
-  it('after an entry read failure the next run withdraws it as never-landed', async () => {
-    const { q, r } = await ruledMove();
-    jira.entryFails = true;
-    await expect(apply(ctx(rmEnv), r.id)).rejects.toThrow('entry read down');
-    newEpoch();
-    expect((await apply(ctx(next), r.id)).phase).toBe('void');
-    expect(latestReq(q.req)?.reason).toBe('never-landed');
-  });
-
-  describe('offered keep, add and move each land at read-back', () => {
-    const rule1 = async (verb: 'INTAKE' | 'REVERSION', from_v: string | null, to_v: string | null, outcome: string, op: { kind: 'keep' | 'add' | 'move'; from_v: string | null; to_v: string | null }) => {
-      await setup();
-      const q = request(ctx(), { verb, key: 'K-1', from_v, to_v, why: 'w', evidence: repairEvidence, from: 'console' });
-      claim(ctx(rmEnv));
-      jira.entries.set('K-1', '99');
-      return admit(q.req, { outcome, op, supersedes: ['baseline-v1-g1'] });
+  type Window = 'write refused' | 'readback fails after the write' | 'event append refused' | 'ledger refused after the write' | 'receipt refused' | 'receipt posted, response lost';
+  // Installs one fault; returns whether it fired and how to lift it.
+  function inject(w: Window, member: boolean) {
+    let fired = false;
+    let armed = true;
+    let wrote = false;
+    let reads = 0;
+    const set = jira.setFixVersion.bind(jira);
+    const read = jira.fixVersions.bind(jira);
+    const add = jira.addComment.bind(jira);
+    jira.setFixVersion = async (k, op, v) => {
+      if (armed && w === 'write refused') { fired = true; throw new Error('jira refused the write'); }
+      await set(k, op, v);
+      wrote = true;
     };
-
-    it('keep on a member goes applied with no PUT', async () => {
-      const r = await rule1('REVERSION', 'v1', 'v1', 'KEEP', { kind: 'keep', from_v: 'v1', to_v: 'v1' });
-      jira.fv.set('K-1', ['v1']);
-      expect((await apply(ctx(rmEnv), r.id)).phase).toBe('receipted');
-      expect(jira.writes).toBe(0);
-    });
-
-    it('move on a key already in the target goes applied with no PUT', async () => {
-      const r = await rule1('REVERSION', 'v1', 'v2', 'MOVE', { kind: 'move', from_v: 'v1', to_v: 'v2' });
-      jira.fv.set('K-1', ['v2']);
-      expect((await apply(ctx(rmEnv), r.id)).phase).toBe('receipted');
-      expect(jira.writes).toBe(0);
-    });
-
-    it('add on a stripped key makes one PUT and goes applied', async () => {
-      const r = await rule1('INTAKE', null, 'v1', 'ADMIT', { kind: 'add', from_v: null, to_v: 'v1' });
-      jira.fv.set('K-1', []);
-      expect((await apply(ctx(rmEnv), r.id)).phase).toBe('receipted');
-      expect(jira.writes).toBe(1);
-      expect(jira.fv.get('K-1')).toEqual(['v1']);
-    });
-  });
-
-  it('chief-filed request behaves as today', async () => {
-    const { q, r } = await ruledMove({});
-    jira.entries.set('K-1', '100');
-    expect((await apply(ctx(rmEnv), r.id)).phase).toBe('receipted');
-    expect(jira.entryCalls).toBe(0);
-    expect(latestReq(q.req)?.state).toMatch(/^ruled:/);
-  });
-
-  describe('held', () => {
-    const repairAsk = (evidence: Record<string, unknown>) => {
-      declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
-      return request(ctx(), { verb: 'INTAKE', key: 'K-2', from_v: null, to_v: 'v1', why: 'w', evidence, from: 'console' });
+    jira.fixVersions = async (k) => {
+      // the readback is the read after the write; an already-member key is not written, so its readback is the second read
+      const readback = member ? ++reads === 2 : wrote;
+      if (armed && !fired && readback && w === 'readback fails after the write') { fired = true; throw new Error('jira readback down'); }
+      const got = await read(k);
+      if (armed && !fired && readback && w === 'ledger refused after the write') { chmodSync(ledger(), 0o444); fired = true; }
+      return got;
     };
-    const holdAll: Judge = async (input) => input.requests.map((q) => ({ req: q.req, outcome: 'HOLD', reason: 'no sector' }));
-
-    it('HOLD on a version-repair request writes held and claim skips it', async () => {
-      const q = repairAsk({ rule: 'version-repair', entry: '5' });
-      await rmRun(ctx(), holdAll);
-      expect(latestReq(q.req)?.state).toBe('held');
-      // A second run reaches claim() because a sibling is open, and asks the judge about the sibling only.
-      const sibling = request(ctx(), { verb: 'INTAKE', key: 'K-3', from_v: null, to_v: 'v1', why: 'w', evidence: {}, from: 'console' });
-      const asked: string[] = [];
-      await rmRun(ctx(), async (input) => { asked.push(...input.requests.map((x) => x.req)); return holdAll(input); });
-      expect(asked).toEqual([sibling.req]);
-      expect(latestReq(q.req)?.state).toBe('held');
-    });
-
-    it('HOLD on a chief-filed request stays claimed', async () => {
-      const q = repairAsk({});
-      await rmRun(ctx(), holdAll);
-      expect(latestReq(q.req)?.state).toMatch(/^claimed:/);
-    });
-
-    it('withdraw moves a held request out', async () => {
-      const q = repairAsk({ rule: 'version-repair', entry: '5' });
-      await rmRun(ctx(), holdAll);
-      withdraw(ctx(), { req: q.req, reason: 'entry moved' });
-      expect(latestReq(q.req)?.state).toBe('withdrawn:console');
-    });
-
-    it('contradicting operator decision withdraws a held request', async () => {
-      const q = repairAsk({ rule: 'version-repair', entry: '5' });
-      await rmRun(ctx(), holdAll);
-      operatorDecision(ctx(), { decision: '200', keys: ['K-2'], op: 'remove', from_v: 'v1', to_v: null, verbatim: 'x' });
-      expect(latestReq(q.req)?.state).toMatch(/^withdrawn:/);
-    });
-  });
-});
-
-describe('release bucket-check verdict', () => {
-  const env = () => ({ HIMMEL_RELEASE_STATE_DIR: join(root, 'release'), HIMMEL_RELEASE_KEY_DIR: join(root, 'keys') });
-  const NOW = new Date('2026-11-08T12:00:00.000Z');
-  const mir = () => join(root, 'mirror');
-  const declared = () => declare(ctx(env()), { project: 'BKT', versions: ['v1.1.9', 'v1.1.10'], decision: '106', verbatim: 'R', mode: 'observe' });
-  const versions = (text = 'v1.1.8\ttrue\t2026-10-01\tfalse\nv1.1.10\tfalse\t\tfalse\nv1.1.9\tfalse\t\tfalse\n') => writeFileSync(`${mir()}.versions.tsv`, text);
-  function world(issues: Parameters<typeof mirror>[0] = []) {
-    declared();
-    mirror(issues);
-    versions();
-  }
-  function stub(answer: Record<string, string[]> | 'fail' | 'hang' = 'fail') {
-    const calls: string[] = [];
-    const get = (<T>(path: string): Promise<T> => {
-      calls.push(path);
-      if (answer === 'hang') return new Promise<T>(() => undefined);
-      if (answer === 'fail') return Promise.reject(new Error('HTTP 503'));
-      const key = /^\/issue\/([^?]+)\?/.exec(path)?.[1] ?? '';
-      return Promise.resolve({ fields: { fixVersions: (answer[key] ?? []).map((name) => ({ name })) } } as T);
-    }) as Getter;
-    return { get, calls };
-  }
-  const check = (keys: string[], s = stub(), deadlineMs = 5000) => bucketCheck(env(), keys, mir(), { get: s.get, deadlineMs, now: NOW });
-  const approve = (key: string, decision: string, ageDays: number) => appendChain(join(root, 'release', 'R1', 'operator.jsonl'), loadKey(join(root, 'keys', 'R1.key')), {
-    id: `O-R1-ov-${decision}`, kind: 'out-of-version', decision, keys: [key], ts: new Date(NOW.getTime() - ageDays * 86_400_000).toISOString(),
-  });
-
-  it('row 0, no readable mirror: FAILED by name', async () => {
-    declared();
-    versions();
-    mkdirSync(mir(), { recursive: true });
-    expect(await check(['BKT-1'])).toEqual([`FAILED BKT-1 no readable mirror at ${mir()}`]);
-  });
-
-  it('row 0, no versions file while a release.json names the project: FAILED, not NONE', async () => {
-    declared();
-    mirror([{ key: 'BKT-1', fixVersions: ['v1.1.9'] }]);
-    expect(await check(['BKT-1'])).toEqual([`FAILED BKT-1 no versions file at ${mir()}.versions.tsv while ${join(root, 'release', 'R1', 'release.json')} names BKT`]);
-  });
-
-  it('row 0, the release.json names the project, its key will not load and there is no versions file: FAILED, not NONE', async () => {
-    declared();
-    mirror([]);
-    chmodSync(join(root, 'keys', 'R1.key'), 0o644);
-    expect((await check(['BKT-1']))[0]).toMatch(/^FAILED BKT-1 no versions file at .* names BKT$/);
-  });
-
-  it('row 0, a release.json that does not parse counts as naming the project: FAILED, not NONE', async () => {
-    mkdirSync(join(root, 'release', 'R9'), { recursive: true });
-    writeFileSync(join(root, 'release', 'R9', 'release.json'), '{ not json');
-    mirror([]);
-    expect((await check(['BKT-1']))[0]).toMatch(/^FAILED BKT-1 no versions file at .* while .*\/R9\/release\.json names BKT$/);
-  });
-
-  it.each(['null', '[]', '"BKT"'])('row 0, a release.json that parses to %s is no declaration and counts as naming the project', async (body) => {
-    mkdirSync(join(root, 'release', 'R9'), { recursive: true });
-    writeFileSync(join(root, 'release', 'R9', 'release.json'), body);
-    mirror([]);
-    expect((await check(['BKT-1']))[0]).toMatch(/^FAILED BKT-1 no versions file at .* while .*\/R9\/release\.json names BKT$/);
-    versions();
-    expect((await check(['BKT-1']))[0]).toMatch(/^FAILED BKT-1 .*\/R9\/release\.json does not parse, so the declared current cannot be read$/);
-  });
-
-  it('row 0, an argument that is not a ticket key: FAILED by name', async () => {
-    world([]);
-    expect(await check(['not-a-key'])).toEqual(['FAILED not-a-key is not a ticket key']);
-  });
-
-  it('row 0, a release root that cannot be read: FAILED by name', async () => {
-    mirror([]);
-    versions();
-    writeFileSync(join(root, 'not-a-dir'), 'x');
-    const lines = await bucketCheck({ ...env(), HIMMEL_RELEASE_STATE_DIR: join(root, 'not-a-dir') }, ['BKT-1'], mir(), { get: stub().get, deadlineMs: 5000, now: NOW });
-    expect(lines[0]).toMatch(/^FAILED BKT-1 the release root cannot be read: ENOTDIR/);
-  });
-
-  it('row 0, a versions file that cannot be read: FAILED by name', async () => {
-    declared();
-    mirror([]);
-    mkdirSync(`${mir()}.versions.tsv`);
-    expect((await check(['BKT-1']))[0]).toMatch(/^FAILED BKT-1 the versions file .*mirror\.versions\.tsv cannot be read: EISDIR/);
-  });
-
-  it('row 0, a release.json that does not parse while a versions file exists: FAILED, the declared current unreadable', async () => {
-    world([{ key: 'BKT-1', fixVersions: ['v1.1.9'] }]);
-    mkdirSync(join(root, 'release', 'R9'), { recursive: true });
-    writeFileSync(join(root, 'release', 'R9', 'release.json'), '{ not json');
-    expect(await check(['BKT-1'])).toEqual([`FAILED BKT-1 ${join(root, 'release', 'R9', 'release.json')} does not parse, so the declared current cannot be read`]);
-  });
-
-  it('row 0, a versions file with no current version: FAILED by name', async () => {
-    world([{ key: 'BKT-1', fixVersions: ['v1.1.9'] }]);
-    versions('v1.1.9\ttrue\t2026-11-01\tfalse\nv1.1.10\tfalse\t\ttrue\nzz-tmp\tfalse\t\tfalse\n');
-    expect(await check(['BKT-1'])).toEqual([`FAILED BKT-1 the versions file ${mir()}.versions.tsv has no current version`]);
-  });
-
-  it('row 0, the declared current differs from the versions-file current: FAILED naming both', async () => {
-    world([{ key: 'BKT-1', fixVersions: ['v1.1.10'] }]);
-    versions('v1.1.9\ttrue\t2026-11-01\tfalse\nv1.1.10\tfalse\t\tfalse\n');
-    expect((await check(['BKT-1']))[0]).toMatch(/^FAILED BKT-1 the declared current v1\.1\.9 \(.*R1\/release\.json\) differs from the versions-file current v1\.1\.10$/);
-  });
-
-  it('row 0, a failed live read: FAILED by name', async () => {
-    world([{ key: 'BKT-1', fixVersions: ['v1.1.10'] }]);
-    expect(await check(['BKT-1'], stub('fail'))).toEqual(['FAILED BKT-1 the live read of BKT-1 failed: HTTP 503']);
-  });
-
-  it('row 0, a hung live read is FAILED inside the deadline', async () => {
-    world([{ key: 'BKT-1', fixVersions: ['v1.1.10'] }]);
-    const started = Date.now();
-    expect(await check(['BKT-1'], stub('hang'), 50)).toEqual(['FAILED BKT-1 the live read of BKT-1 failed: no answer within 50 ms']);
-    expect(Date.now() - started).toBeLessThan(2000);
-  });
-
-  it('row 1, a readable mirror, no versions file and no release naming the project: NONE with the mirror, and no fetch', async () => {
-    const other = { ...ctx(env()), release: 'S1', dir: join(root, 'release', 'S1'), keyPath: join(root, 'keys', 'S1.key') };
-    declare(other, { project: 'SALUS', versions: ['v2'], decision: '1', verbatim: 'S', mode: 'observe' });
-    mirror([{ key: 'ADOPT-1', fixVersions: [] }]);
-    const s = stub('fail');
-    expect(await check(['ADOPT-1'], s)).toEqual([`NONE ADOPT-1 ${mir()}`]);
-    expect(s.calls).toEqual([]);
-  });
-
-  it('row 2, an approval under 14 days: APPROVED with its decision, and a failing fetch is never asked', async () => {
-    world([{ key: 'BKT-2', fixVersions: ['v1.1.10'] }]);
-    approve('BKT-2', '901', 1);
-    const s = stub('fail');
-    expect(await check(['BKT-2'], s)).toEqual(['APPROVED BKT-2 decision=901 record=O-R1-ov-901']);
-    expect(s.calls).toEqual([]);
-  });
-
-  it('row 3, the mirror says Done: DONE, ahead of a key the mirror holds in current, and a failing fetch is never asked', async () => {
-    world([{ key: 'BKT-3', fixVersions: ['v1.1.9'], category: 'Done' }, { key: 'BKT-4', fixVersions: ['v1.1.4'], category: 'Done' }]);
-    const s = stub('fail');
-    expect(await check(['BKT-3', 'BKT-4'], s)).toEqual(['DONE BKT-3', 'DONE BKT-4']);
-    expect(s.calls).toEqual([]);
-  });
-
-  it('row 4, the mirror holds it in current: IN with no fetch; a key the mirror lacks that Jira holds in current: IN', async () => {
-    world([{ key: 'BKT-5', fixVersions: ['v1.1.9'] }]);
-    const s = stub({ 'BKT-6': ['v1.1.9'] });
-    expect(await check(['BKT-5'], s)).toEqual(['IN BKT-5 current=v1.1.9 via=mirror']);
-    expect(s.calls).toEqual([]);
-    expect(await check(['BKT-6'], s)).toEqual(['IN BKT-6 current=v1.1.9 via=jira']);
-    expect(s.calls).toEqual(['/issue/BKT-6?fields=fixVersions']);
-  });
-
-  it('row 5, anything else: OUTSIDE with the version, current and the open count, after exactly one fetch', async () => {
-    world([
-      { key: 'BKT-7', fixVersions: ['v1.1.10'] }, { key: 'BKT-8', fixVersions: ['v1.1.9'] }, { key: 'BKT-9', fixVersions: ['v1.1.9'], status: 'In Progress' },
-      { key: 'BKT-10', fixVersions: ['v1.1.9'], category: 'Done' }, { key: 'BKT-11', fixVersions: [] },
-    ]);
-    const s = stub({ 'BKT-7': ['v1.1.10'] });
-    expect(await check(['BKT-7', 'BKT-11'], s)).toEqual(['OUTSIDE BKT-7 v1.1.10 current=v1.1.9 open=2', 'OUTSIDE BKT-11 none current=v1.1.9 open=2']);
-    expect(s.calls).toEqual(['/issue/BKT-7?fields=fixVersions', '/issue/BKT-11?fields=fixVersions']);
-  });
-
-  it('no ledger IN: an add record into current on a key neither the mirror nor Jira holds there reads OUTSIDE', async () => {
-    world([{ key: 'BKT-12', fixVersions: [] }]);
-    operatorDecision(ctx(env()), { decision: '500', keys: ['BKT-12'], op: 'add', from_v: null, to_v: 'v1.1.9', verbatim: 'add it' });
-    expect(await check(['BKT-12'], stub({}))).toEqual(['OUTSIDE BKT-12 none current=v1.1.9 open=0']);
-  });
-
-  it('an approval 15 days old reads OUTSIDE; one 13 days old on a Done key reads APPROVED', async () => {
-    world([{ key: 'BKT-13', fixVersions: ['v1.1.10'] }, { key: 'BKT-14', fixVersions: ['v1.1.10'], category: 'Done' }]);
-    approve('BKT-13', '902', 15);
-    approve('BKT-14', '903', 13);
-    expect(await check(['BKT-13', 'BKT-14'], stub({ 'BKT-13': ['v1.1.10'] })))
-      .toEqual(['OUTSIDE BKT-13 v1.1.10 current=v1.1.9 open=0', 'APPROVED BKT-14 decision=903 record=O-R1-ov-903']);
-  });
-
-  it('an approval past a broken chain reads OUTSIDE', async () => {
-    world([{ key: 'BKT-15', fixVersions: ['v1.1.10'] }]);
-    approve('BKT-15', '904', 1);
-    const ledger = join(root, 'release', 'R1', 'operator.jsonl');
-    writeFileSync(ledger, readFileSync(ledger, 'utf8').replace('standing record: an evidenced', 'standing record: an edited'));
-    expect(await check(['BKT-15'], stub({ 'BKT-15': ['v1.1.10'] }))).toEqual(['OUTSIDE BKT-15 v1.1.10 current=v1.1.9 open=0']);
-  });
-
-  it('current is the pool\'s rule: next-dispatchable.sh and the verdict pick v1.1.9 over v1.1.10, an archived and a zz- version', () => {
-    const tsv = 'v1.1.10\tfalse\t\tfalse\nzz-scratch\tfalse\t\tfalse\nv1.1.8\tfalse\t\ttrue\nv1.1.9\tfalse\t\tfalse\nv1.1.7\ttrue\t2026-01-01\tfalse\n';
-    const m = join(root, 'jira-mirror', 'HIMMEL');
-    mkdirSync(m, { recursive: true });
-    writeFileSync(`${m}.versions.tsv`, tsv);
-    writeFileSync(join(m, 'HIMMEL-1.md'), '---\nkey: "HIMMEL-1"\ntype: "Task"\nstatus: "To Do"\nstatusCategory: "To Do"\npriority: "Medium"\nlabels: []\n'
-      + 'fixVersions: ["v1.1.9"]\nparent: null\n---\n\n# HIMMEL-1: x\n');
-    const git = join(root, 'git');
-    mkdirSync(git);
-    execFileSync('git', ['-C', git, 'init', '-q', '-b', 'main']);
-    execFileSync('git', ['-C', git, '-c', 'user.name=t', '-c', 'user.email=t@e', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', 'commit', '-q', '--allow-empty', '-m', 'init']);
-    writeFileSync(join(root, 'gh'), '#!/bin/sh\necho "[]"\n', { mode: 0o755 });
-    writeFileSync(join(root, 'jira.js'), "const a = process.argv.slice(2);\nfor (const k of a.slice(a.indexOf('--key') + 1)) console.log('NOT-CORE ' + k);\n");
-    mkdirSync(join(root, 'home'));
-    const nd = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'handover', 'chief-kit', 'next-dispatchable.sh');
-    const r = spawnSync('bash', [nd, '--mirror', m, '--no-classify', '--top', '5'], {
-      encoding: 'utf8',
-      env: {
-        PATH: process.env.PATH, HOME: join(root, 'home'), HANDOVER_DIR: join(root, 'home'), TICKET_STATUS_STATE_DIR: join(root, 'ts'),
-        HIMMEL_ADMISSIONS_LEDGER: join(root, 'none.jsonl'), NEXT_DISPATCH_GIT_DIR: git, NEXT_DISPATCH_MAIN_REF: 'main',
-        NEXT_DISPATCH_BODY_CACHE: 'off', NEXT_DISPATCH_GH_CMD: join(root, 'gh'), NEXT_DISPATCH_JIRA_CLI: join(root, 'jira.js'),
-      },
-    });
-    const pool = /^# dropped from (\S+):/m.exec(r.stdout)?.[1];
-    expect(pool, r.stdout + r.stderr).toBe('v1.1.9');
-    expect(poolCurrent(tsv)).toBe(pool);
-  });
-});
-
-describe('operatorWords', () => {
-  it('a Verbatim: line with the words below it, under a chief header (699): the block, quotes dropped', () => {
-    const f = 'Decision 699, operator, 2026-11-06, relayed by the bridge chat to chief TA.\n\nVerbatim:\n"9001 signed"\n\nReading is the bridge\'s, unconfirmed: signs HIMMEL-9001 v2.\n';
-    expect(operatorWords(f)).toBe('9001 signed');
-  });
-
-  it('the words on the Verbatim: line itself, chief text straight below (662): that line only', () => {
-    const f = 'Operator, 2026-11-06, SM window, answering SM\'s two questions.\nVerbatim: "1 ok 2. yes"\nDecision 662 is the "1 ok" part.\nRead, unconfirmed: the paid run is approved.\n';
-    expect(operatorWords(f)).toBe('1 ok 2. yes');
-  });
-
-  it('a file with no Verbatim: line (684) is refused, naming the fix', () => {
-    expect(() => operatorWords('when fallback is enabled, in general we don\'t auto move things to api\n')).toThrow(/no line starting 'Verbatim:'; add one/);
-  });
-
-  it('two Verbatim: lines (545): the first block only', () => {
-    const f = 'Decision 545 — operator, 2026-11-04, QX console\n\nVerbatim: "HIMMEL-8967 A"\n\nChief then listed 25 keys.\n\nVerbatim: "ok but 2 and 3 needs to be in 1.1.3"\n';
-    expect(operatorWords(f)).toBe('HIMMEL-8967 A');
-  });
-});
-
-describe('a request names the operator\'s words', () => {
-  const FILE = 'Operator, verbatim:\n\n"Approved one more round"\n\nAnswering the ask on HIMMEL-1: stop and park.\n';
-  const WORDS = 'Approved one more round';
-  const decisionFile = () => {
-    const dir = join(root, 'specs', 'decisions');
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'verbatim-decision-9-op.txt'), FILE);
-    return join(dir, 'verbatim-decision-9-op.txt');
-  };
-  const decisionRows = () => readFileSync(join(root, 'release', 'R1', 'operator.jsonl'), 'utf8').trim().split('\n')
-    .map((l) => JSON.parse(l) as OperatorRow).filter((o) => o.kind === 'decision');
-  const latestOf = () => {
-    const m = new Map<string, RequestRow>();
-    for (const l of readFileSync(join(root, 'release', 'R1', 'requests.jsonl'), 'utf8').trim().split('\n')) {
-      const r = JSON.parse(l) as RequestRow;
-      m.set(r.req, r);
+    jira.addComment = async (k, body) => {
+      if (armed && w === 'receipt refused') { fired = true; throw new Error('jira down before the receipt'); }
+      const id = await add(k, body);
+      if (armed && w === 'receipt posted, response lost') { fired = true; throw new Error('the response was lost'); }
+      return id;
+    };
+    if (w === 'event append refused') {
+      writeFileSync(eventsFile(), '', { flag: 'a' });
+      chmodSync(eventsFile(), 0o444);
+      fired = true;
     }
-    return [...m.values()];
+    return {
+      fired: () => fired,
+      lift: () => {
+        armed = false;
+        for (const f of [ledger(), eventsFile()]) if (existsSync(f)) chmodSync(f, 0o644);
+      },
+    };
+  }
+
+  const converged = async (member: boolean) => {
+    expect(jira.fv.get('K-2')).toEqual(['v1']);
+    expect(jira.writes).toBe(member ? 0 : 1);
+    expect(rows().filter((x) => x.key === 'K-2')).toMatchObject([{ kind: 'rm-admit', version: 'v1' }]);
+    expect(okEvents()).toBe(1);
+    expect(chain<EventRow>('events.jsonl').filter((e) => e.readback === 'mismatch')).toEqual([]);
+    expect(receipted()).toBe(1);
+    expect(jira.posted).toBe(1);
+    const s = state(ctx());
+    expect(s.unfinished_rulings).toEqual([]);
+    expect(s.requests).toEqual({ open: [], claimed: [], oldest_open: null, pending_keys: [] });
+    const before = { writes: jira.writes, posted: jira.posted, rows: rows().length, events: chain<EventRow>('events.jsonl').length, rulings: chain<RulingRow>('rulings.jsonl').length };
+    expect(await rmRun(ctx(), noJudge)).toEqual(['RM-RUN R1: nothing pending']);
+    expect({ writes: jira.writes, posted: jira.posted, rows: rows().length, events: chain<EventRow>('events.jsonl').length, rulings: chain<RulingRow>('rulings.jsonl').length }).toEqual(before);
   };
-  const ask = { verb: 'INTAKE' as const, key: 'HIMMEL-1', from_v: null, to_v: 'v1', why: 'the operator asked for one more round', evidence: {}, from: 'console' };
 
-  it('recordRequestDecision writes a words-only O- row', async () => {
-    await setup();
-    const path = decisionFile();
-    const o = recordRequestDecision(ctx(), { decision: '9', words: WORDS, key: 'HIMMEL-1', verb: 'INTAKE', from_v: null, to_v: 'v1' });
-    expect(o).toMatchObject({
-      kind: 'decision', decision: '9', keys: ['HIMMEL-1'], op: 'add', from_v: null, to_v: 'v1', verbatim: WORDS, words: 1,
-      decision_file: 'specs/decisions/verbatim-decision-9-op.txt', decision_sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
+  it('a request filed and never claimed is not lost: the next run rules it', async () => {
+    declared(false);
+    expect(state(ctx()).requests.open).toEqual(['Q-R1-0001']);
+    await rmRun(ctx(), admitAll);
+    await converged(false);
+  });
+
+  it('a claim whose judge dies returns to open and the next run rules it', async () => {
+    declared(false);
+    await expect(rmRun(ctx(), async () => { throw new Error('judge down'); })).rejects.toThrow(/judge down/);
+    expect(state(ctx()).requests).toMatchObject({ open: ['Q-R1-0001'], claimed: [] });
+    await rmRun(ctx(), admitAll);
+    await converged(false);
+  });
+
+  it('a crash inside rule (the ruling row written, the request row not) is reopened by the replay and ruled once', async () => {
+    const q = declared(false);
+    leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
+    claim(ctx(rmEnv));
+    const r = admit(q.req);
+    const file = join(ctx().dir, 'requests.jsonl');
+    writeFileSync(file, `${readFileSync(file, 'utf8').trimEnd().split('\n').slice(0, -1).join('\n')}\n`);
+    expect(state(ctx()).requests.claimed).toEqual([q.req]);
+    expect(state(ctx()).unfinished_rulings).toMatchObject([{ ruling: r.id, phase: 'intent', status: 'replay', owner: 'release-manager' }]);
+    leaseRelease(ctx(rmEnv));
+    await rmRun(ctx(), admitAll);
+    await converged(false);
+  });
+
+  const windows: Array<[Window, boolean, 'intent' | 'applied']> = [
+    ['write refused', false, 'intent'],
+    ['readback fails after the write', false, 'intent'],
+    ['event append refused', false, 'applied'],
+    ['ledger refused after the write', false, 'applied'],
+    ['receipt refused', false, 'applied'],
+    ['receipt posted, response lost', false, 'applied'],
+    ['readback fails after the write', true, 'intent'],
+    ['event append refused', true, 'applied'],
+    ['ledger refused after the write', true, 'applied'],
+    ['receipt refused', true, 'applied'],
+    ['receipt posted, response lost', true, 'applied'],
+  ];
+  // Two windows are made by a read-only file (chmod), which a superuser ignores: those rows skip as the older chmod row of this file does.
+  const DIAGNOSTIC: Record<Window, RegExp> = {
+    'write refused': /jira refused the write/,
+    'readback fails after the write': /jira readback down/,
+    'event append refused': /EACCES[^\n]*events\.jsonl/,
+    'ledger refused after the write': /EACCES[^\n]*admissions-ledger\.jsonl/,
+    'receipt refused': /jira down before the receipt/,
+    'receipt posted, response lost': /the response was lost/,
+  };
+  const usesChmod = ([w]: [Window, boolean, string]) => w === 'event append refused' || w === 'ledger refused after the write';
+  const windowRow = async (w: Window, member: boolean, phase: 'intent' | 'applied') => {
+    declared(member);
+    if (w === 'ledger refused after the write') writeFileSync(ledger(), '', { flag: 'a' });
+    const fault = inject(w, member);
+    const lines = await rmRun(ctx(), admitAll).catch((e: Error) => [`THREW ${e.message}`]);
+    expect(fault.fired()).toBe(true);
+    expect(lines.join('\n')).toMatch(/PENDING R-R1-0001|THREW/);
+    expect(lines.join('\n'), w).toMatch(DIAGNOSTIC[w]);
+    if (w === 'event append refused') {
+      expect(rows().filter((x) => x.key === 'K-2'), 'nothing after the event is written').toEqual([]);
+      expect(jira.posted, 'no receipt before the event').toBe(0);
+    }
+    const s = state(ctx());
+    expect(s.unfinished_rulings).toMatchObject([{ ruling: 'R-R1-0001', key: 'K-2', phase, status: 'replay', owner: 'release-manager', next: 'jira release rm-run R1' }]);
+    expect(s.lease).toMatchObject({ released: true });
+    fault.lift();
+    await rmRun(ctx(), admitAll);
+    await converged(member);
+  };
+  const rowName = '%s (already a member: %s): the state reports the partial work, then one replay finishes it once';
+  it.each(windows.filter((r) => !usesChmod(r)))(rowName, windowRow);
+  it.skipIf(RUNS_AS_ROOT).each(windows.filter(usesChmod))(rowName, windowRow);
+});
+
+// 8674 / 9818 / 8731 (trace T8-de73eed2 clause 6): the 2026-11-16 correction audit as an offline seed. The fixture holds its ticket keys and
+// record numbers; the operator words are synthetic text in a scratch decision file. 20 actual members had no matching signed placement
+// while the mirror was fresh and the queue empty; one request per key with the operator's words, one normal RM run, then Jira = signed.
+describe('T8 U7: seed from the 2026-11-16 correction audit', () => {
+  type Seed = {
+    decision: string; mismatch_before_correction: string[]; later_version_move: string; recovery_keys: string[]; required_by: Record<string, string>;
+  };
+  const seed = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'correction-audit-2026-11-16.json'), 'utf8')) as Seed;
+  const WORDS = 'Correct the identified placement discrepancies into the release.';
+  const ledgerRows = () => (existsSync(process.env.HIMMEL_ADMISSIONS_LEDGER!)
+    ? readFileSync(process.env.HIMMEL_ADMISSIONS_LEDGER!, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as { kind: string; key: string; version: string })
+    : []);
+  const parents = Object.values(seed.required_by);
+  const originals = seed.mismatch_before_correction;
+  const plain = originals.filter((k) => k !== seed.later_version_move);
+  const refreshMirror = () => mirror([
+    ...parents.map((key) => ({ key, fixVersions: ['v1'] })),
+    ...[...originals, ...seed.recovery_keys].map((key) => ({ key, fixVersions: jira.fv.get(key) ?? [] })),
+  ]);
+  const byKey = (list: string[]) => [...list].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+
+  it('the fixture holds the audit as recorded: 20 divergent keys, 9 recovery keys and the two required parents', () => {
+    expect(seed.mismatch_before_correction).toHaveLength(20);
+    expect(new Set(seed.mismatch_before_correction).size).toBe(20);
+    expect(seed.mismatch_before_correction).toContain(seed.later_version_move);
+    expect(seed.recovery_keys).toHaveLength(9);
+    expect(seed.required_by).toEqual(Object.fromEntries([['HIMMEL-9953', 'HIMMEL-9914'], ['HIMMEL-9932', 'HIMMEL-9915']]));
+  });
+
+  it('the divergence is visible with a fresh mirror and an empty queue, and one normal path per key makes Jira equal the signed placement', async () => {
+    declare(ctx(), { project: 'HIMMEL', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+    mkdirSync(join(root, 'specs', 'decisions'), { recursive: true });
+    writeFileSync(join(root, 'specs', 'decisions', `verbatim-decision-${seed.decision}-synthetic.txt`), `Synthetic words for this scratch fixture, not the operator's:\n\n"${WORDS}"\n`);
+    for (const k of originals) jira.fv.set(k, ['v1']);
+    // the later-version placement the audit names for 8474: signed in v2, while Jira shows it in v1
+    appendAdmission({ version: 'v2', key: seed.later_version_move, kind: 'rm-admit', reason: 'an earlier ruling', by: 'rm-0', ruling: 'R-R1-9000' });
+    // the current parents are already admitted members, as in the audit's 68 admitted open tickets
+    for (const parent of parents) appendAdmission({ version: 'v1', key: parent, kind: 'rm-admit', reason: 'an earlier ruling', by: 'rm-0', ruling: 'R-R1-9001' });
+    refreshMirror();
+
+    // 1. Before correction: 20 actual members with no matching effective placement; nothing queued, nothing stale.
+    const before = state(ctx());
+    expect(byKey(before.leaks.unauthorized)).toEqual(byKey(originals.map((k) => `${k}@v1`)));
+    expect(before.requests).toEqual({ open: [], claimed: [], oldest_open: null, pending_keys: [] });
+    expect(before.inputs.mirror).not.toBe('UNKNOWN');
+    expect(before.unfinished_rulings).toEqual([]);
+
+    // 2. One request per key, each with its own words record; 9953 and 9932 carry their parents (never promoted to a placement).
+    const ask = (key: string, verb: 'INTAKE' | 'REVERSION', from_v: string | null) => requestWithWords(ctx(), {
+      verb, key, from_v, to_v: 'v1', why: 'the operator asked for this correction', from: 'console',
+      evidence: seed.required_by[key] === undefined ? {} : { follow_up_of: seed.required_by[key], remainder: true },
+    }, { decision: seed.decision, words: WORDS });
+    for (const k of [...plain, ...seed.recovery_keys]) ask(k, 'INTAKE', null);
+    ask(seed.later_version_move, 'REVERSION', 'v2');
+    const queued = state(ctx());
+    expect(queued.requests.open).toHaveLength(originals.length + seed.recovery_keys.length);
+    expect(queued.words_records).toHaveLength(originals.length + seed.recovery_keys.length);
+    expect(queued.words_records.every((w) => w.keys.length === 1 && w.verbatim === WORDS)).toBe(true);
+    expect(queued.remainder_conflicts.map((c) => `${c.parent}>${c.child}:${c.phase}:${c.owner}`).sort())
+      .toEqual(Object.entries(seed.required_by).map(([child, parent]) => `${parent}>${child}:open:release-manager`).sort());
+
+    const judge: Judge = async (input) => input.requests.map((q) => {
+      const ref = (q.evidence as { operator?: string } | null)?.operator ?? null;
+      return q.verb === 'REVERSION'
+        ? { req: q.req, outcome: 'MOVE', op: 'move' as const, from: q.from_v, to: q.to_v, sector: 'Ship loop', ground: 'operator record', reason: 'the superseding move', authority: 'operator' as const, ref }
+        : { req: q.req, outcome: 'ADMIT', op: 'add' as const, from: null, to: 'v1', sector: 'Ship loop', ground: 'operator record', reason: 'the correction', authority: 'operator' as const, ref };
     });
-    expect(decisionRows()).toHaveLength(1);
-  });
+    await rmRun(ctx(), judge);
 
-  it('words from a gloss are refused and write no row', async () => {
-    await setup();
-    decisionFile();
-    expect(() => recordRequestDecision(ctx(), { decision: '9', words: 'stop and park', key: 'HIMMEL-1', verb: 'INTAKE', from_v: null, to_v: 'v1' }))
-      .toThrow(/not the operator's/);
-    expect(decisionRows()).toHaveLength(0);
-  });
-
-  it('the request cites it', async () => {
-    await setup();
-    decisionFile();
-    const got = requestWithWords(ctx(), ask, { decision: '9', words: WORDS });
-    expect(got.withdrawn).toBeNull();
-    expect(got.request.evidence).toMatchObject({ operator: got.operator.id });
-    expect(got.request.why).toBe(`the operator asked for one more round (operator words: ${got.operator.id})`);
-  });
-
-  it('a retry reuses the O- row', async () => {
-    await setup();
-    decisionFile();
-    const first = requestWithWords(ctx(), ask, { decision: '9', words: WORDS });
-    const again = requestWithWords(ctx(), ask, { decision: '9', words: WORDS });
-    expect(again.operator.id).toBe(first.operator.id);
-    expect(again.request.req).toBe(first.request.req);
-    expect(decisionRows()).toHaveLength(1);
-    expect(latestOf().filter((r) => r.state === 'open')).toHaveLength(1);
-  });
-
-  it('other words from the same file are a new O- row, never the earlier quotation', async () => {
-    await setup();
-    const dir = join(root, 'specs', 'decisions');
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'verbatim-decision-9-op.txt'), 'Operator:\n\nApproved one more round of the spike\n');
-    const rec = (words: string) => recordRequestDecision(ctx(), { decision: '9', words, key: 'HIMMEL-1', verb: 'INTAKE', from_v: null, to_v: 'v1' });
-    const first = rec('Approved one more round');
-    const other = rec('Approved one more round of the spike');
-    expect(other.id).not.toBe(first.id);
-    expect(other.verbatim).toBe('Approved one more round of the spike');
-    expect(decisionRows()).toHaveLength(2);
-  });
-
-  it('a pending duplicate without evidence.operator is withdrawn and refiled', async () => {
-    await setup();
-    decisionFile();
-    const plain = request(ctx(), ask);
-    const got = requestWithWords(ctx(), ask, { decision: '9', words: WORDS });
-    expect(got.withdrawn?.req).toBe(plain.req);
-    expect(got.request.req).not.toBe(plain.req);
-    const rows = latestOf();
-    expect(rows.find((r) => r.req === plain.req)?.state).toBe(`withdrawn:${got.operator.id}`);
-    expect(rows.find((r) => r.req === got.request.req)?.state).toBe('open');
-  });
-
-  it('the op mapping', async () => {
-    await setup();
-    decisionFile();
-    const rec = (verb: 'INTAKE' | 'REVERSION', from_v: string | null, to_v: string) =>
-      recordRequestDecision(ctx(), { decision: '9', words: WORDS, key: 'HIMMEL-1', verb, from_v, to_v });
-    expect(rec('REVERSION', 'v1', 'v2')).toMatchObject({ op: 'move', from_v: 'v1', to_v: 'v2' });
-    expect(rec('REVERSION', null, 'v1')).toMatchObject({ op: 'move', from_v: null, to_v: 'v1' });
-    expect(rec('INTAKE', 'v2', 'v1')).toMatchObject({ op: 'move', from_v: 'v2', to_v: 'v1' });
-    expect(rec('INTAKE', null, 'v2')).toMatchObject({ op: 'add', from_v: null, to_v: 'v2' });
-  });
-
-  it('the writer refuses inside a chief-spawned worker', async () => {
-    await setup();
-    decisionFile();
-    expect(() => recordRequestDecision(ctx({ HIMMEL_CONSOLE_LEG: '1' }), { decision: '9', words: WORDS, key: 'HIMMEL-1', verb: 'INTAKE', from_v: null, to_v: 'v1' }))
-      .toThrow(/chief-spawned worker/);
-  });
-
-  it('T1: the fence refuses HIMMEL_BRIDGE_SESSION=1 in its own env', () => {
-    expect(() => operatorFence(ctx({ HIMMEL_BRIDGE_SESSION: '1' })))
-      .toThrow('release operator: a chief act on an operator decision; refused inside a Telegram bridge session or a process it started (the bridge names the operator\'s update, the chief\'s tick records it)');
-  });
-
-  it('T3: operator decision --words with the bridge marker in the ancestry is refused and writes no row; a clean tree records', async () => {
-    await setup();
-    decisionFile();
-    const opRows = () => readFileSync(join(root, 'release', 'R1', 'operator.jsonl'), 'utf8').trim().split('\n').length;
-    const before = opRows();
-    const decide = (c: Ctx) => operatorDecision(c, { decision: '9', keys: ['HIMMEL-1'], op: 'add', from_v: null, to_v: 'v1', verbatim: WORDS, ...decisionWords(c, '9', WORDS) });
-    expect(() => decide({ ...ctx(), ...fakeProc({ HIMMEL_BRIDGE_SESSION: '1' }) }))
-      .toThrow(/refused inside a Telegram bridge session or a process it started.*ancestor 200/);
-    expect(opRows()).toBe(before);
-    expect(decide({ ...ctx(), ...fakeProc() })).toMatchObject({ kind: 'decision', words: 1 });
-    expect(opRows()).toBe(before + 1);
-  });
-
-  it('load() does not verify decision_file', async () => {
-    await setup();
-    const path = decisionFile();
-    recordRequestDecision(ctx(), { decision: '9', words: WORDS, key: 'HIMMEL-1', verb: 'INTAKE', from_v: null, to_v: 'v1' });
-    rmSync(path);
-    expect(state(ctx()).status).toBe('OK');
+    // 4. Verify both destinations: Jira, the admissions ledger and the signed state agree, and nothing is owed.
+    refreshMirror();
+    const after = state(ctx());
+    expect(after.leaks).toEqual({ unauthorized: [], ruled_in_non_member: [] });
+    expect(after.unfinished_rulings).toEqual([]);
+    expect(after.requests).toEqual({ open: [], claimed: [], oldest_open: null, pending_keys: [] });
+    expect(after.remainder_conflicts).toEqual([]);
+    expect(after.refused_asks).toEqual([]);
+    for (const k of [...originals, ...seed.recovery_keys]) expect(jira.fv.get(k)).toEqual(['v1']);
+    expect(jira.writes).toBe(seed.recovery_keys.length);
+    const inV1 = byKey(ledgerRows().filter((r) => r.kind === 'rm-admit' && r.version === 'v1').map((r) => r.key));
+    expect(inV1).toEqual(byKey([...parents, ...originals, ...seed.recovery_keys]));
+    expect(ledgerRows().filter((r) => r.key === seed.later_version_move).map((r) => `${r.kind}@${r.version}`)).toEqual(['rm-admit@v2', 'rm-admit@v1', 'rm-remove@v2']);
+    expect(await rmRun(ctx(), judge)).toEqual(['RM-RUN R1: nothing pending']);
   });
 });
 
-describe('a ruled-away operator ask wakes the chief', () => {
-  const GOLDEN = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'handover', 'chief-kit', 'fixtures', 'state-golden.json');
-  const WORDS = 'Approved one more round';
-  let clock = 0;
-  // Each write lands a minute after the last, so "after the ruling" is a real order.
-  const at = (env: Record<string, string> = consoleEnv): Ctx => {
-    clock += 60_000;
-    const d = new Date(Date.parse('2026-10-21T10:00:00.000Z') + clock);
-    return { ...ctx(env), now: () => d };
-  };
-  beforeEach(() => { clock = 0; });
-  const ruleOn = async (key: string, verb: 'INTAKE' | 'REVERSION', from_v: string | null, to_v: string | null, outcome: string,
-    op: { kind: 'none' | 'keep'; from_v: string | null; to_v: string | null }) => {
-    const q = request(at(), { verb, key, from_v, to_v, why: 'w', evidence: {}, from: 'console' });
-    claim(at(rmEnv));
-    const r = rule(at(rmEnv), {
-      req: q.req, outcome, op, sector: 'Planning & tracking', ground: 'no operator words', reason: `name the operator's words for ${key}`,
-      supersedes: [], authority: { kind: 'rm', ref: null },
+describe('nothing leaves a version (S2)', () => {
+  class CheckedJira extends FakeJira {
+    order: string[] = [];
+    refusals: string[] = [];
+    own = new Set<string>();
+    async setFixVersion(key: string, op: 'add' | 'remove', v: string, leave?: Leave) {
+      const before = [...(this.fv.get(key) ?? [])];
+      const after = op === 'add' ? [...new Set([...before, v])] : before.filter((x) => x !== v);
+      const env = leaveEnv();
+      const verdict = leaveGate({ key, before, after, mechanism: 'rm-apply', leave, ownAdds: this.own }, declsFor(key, env), env);
+      if (!verdict.ok) {
+        this.refusals.push(verdict.reason);
+        throw new Error(verdict.reason);
+      }
+      this.order.push(`${op} ${v}`);
+      await super.setFixVersion(key, op, v);
+    }
+  }
+  const leaveEnv = () => ({ HIMMEL_RELEASE_STATE_DIR: join(root, 'release'), HIMMEL_RELEASE_KEY_DIR: join(root, 'keys') });
+  const noJudge: Judge = async (input) => { throw new Error(`no request is claimed, so the judge is never asked: ${JSON.stringify(input.requests)}`); };
+  const journalFile = () => join(root, 'version-writes.jsonl');
+  const withJournal = (c: Ctx): Ctx => ({ ...c, env: { ...c.env, HIMMEL_VERSION_WRITES: journalFile() } });
+  const journal = (row: Record<string, unknown>) => writeFileSync(journalFile(), `${JSON.stringify(row)}\n`, { flag: 'a' });
+  let checked: CheckedJira;
+
+  beforeEach(() => {
+    checked = new CheckedJira();
+    jira = checked;
+    vi.stubEnv('HOME', join(root, 'home'));
+    mkdirSync(join(root, 'home', '.himmel', 'state', 'jira-mirror'), { recursive: true });
+    writeFileSync(join(root, 'home', '.himmel', 'state', 'jira-mirror', 'K.versions.tsv'), 'v0\ttrue\t\tfalse\nv1\tfalse\t\tfalse\nv2\tfalse\t\tfalse\nv3\tfalse\t\tfalse\n');
+    declare(ctx(), { project: 'K', versions: ['v1', 'v2', 'v3'], decision: '106', verbatim: 'R = v1 + v2 + v3', mode: 'observe' });
+    leaseAcquire(ctx(rmEnv), { expectEpoch: 0, doc: DOC, session: 'rm-1' });
+  });
+
+  const decide = (at: string, key: string, op: string, from_v: string | null, to_v: string | null) =>
+    operatorDecision({ ...ctx(), now: () => new Date(at) }, { decision: '151', keys: [key], op, from_v, to_v, verbatim: 'x' });
+
+  async function ruled(key: string, from: string, to: string | null, o: { operator?: boolean; crashOnRemove?: boolean } = {}) {
+    checked.fv.set(key, [from]);
+    mirror([{ key, fixVersions: [from] }]);
+    const cited = o.operator ? decide('2026-10-21T09:00:00.000Z', key, 'move', from, to) : undefined;
+    const q = request(ctx(), { verb: 'REVERSION', key, from_v: from, to_v: to, why: 'w', evidence: {}, from: 'console' });
+    claim(ctx(rmEnv));
+    const r = rule(ctx(rmEnv), {
+      req: q.req, outcome: 'MOVE', op: { kind: 'move', from_v: from, to_v: to }, sector: 'Planning & tracking', ground: 'g', reason: 'r', supersedes: [],
+      authority: cited ? { kind: 'operator', ref: cited.id } : { kind: 'rm', ref: null },
     });
-    await apply(at(rmEnv), r.id);
-    return r;
-  };
-  const refuseIntake = (key: string) => ruleOn(key, 'INTAKE', null, 'v1', 'BACKLOG', { kind: 'none', from_v: null, to_v: null });
-  const decisionFile = () => {
-    const dir = join(root, 'specs', 'decisions');
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'verbatim-decision-9-op.txt'), `Operator, verbatim:\n\n"${WORDS}"\n\nAnswering the ask on HIMMEL-1: stop and park.\n`);
-  };
+    if (o.crashOnRemove) {
+      const write = checked.setFixVersion.bind(checked);
+      checked.setFixVersion = async (k, op, v, leave) => {
+        if (op === 'remove') throw new Error('crash before the source remove');
+        await write(k, op, v, leave);
+      };
+      await expect(apply(ctx(rmEnv), r.id)).rejects.toThrow('crash before the source remove');
+      checked.setFixVersion = write;
+      leaseRelease(ctx(rmEnv));
+      mirror([{ key, fixVersions: [...(checked.fv.get(key) ?? [])].sort() }]);
+    }
+    return { q, r, cited };
+  }
 
-  it('a BACKLOG ruling of a backlog-to-version request is a refused ask', async () => {
-    await setup();
-    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-5', fixVersions: [], labels: ['operator-directed'] }, { key: 'K-6', fixVersions: [] }]);
-    const r5 = await refuseIntake('K-5');
-    const r6 = await refuseIntake('K-6');
-    expect(state(ctx()).refused_asks).toEqual([
-      { key: 'K-5', ruling: r5.id, req: r5.req, reason: "name the operator's words for K-5", asks_operator: true },
-      { key: 'K-6', ruling: r6.id, req: r6.req, reason: "name the operator's words for K-6", asks_operator: false },
-    ]);
+  it('a door move v2→v1 writes the add, then the remove, and passes under rule (1)', async () => {
+    const { r } = await ruled('K-4', 'v2', 'v1');
+    await apply(ctx(rmEnv), r.id);
+    expect(checked.order).toEqual(['add v1', 'remove v2']);
+    expect(checked.fv.get('K-4')).toEqual(['v1']);
+    expect(checked.refusals).toEqual([]);
   });
 
-  it('KEEP on a backlog-to-version REVERSION counts, a demotion never does', async () => {
-    await setup();
-    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-7', fixVersions: [] }, { key: 'K-8', fixVersions: ['v1'] }, { key: 'K-9', fixVersions: [] }]);
-    jira.fv.set('K-7', ['v2']);
-    jira.fv.set('K-8', ['v1']);
-    const r7 = await ruleOn('K-7', 'REVERSION', null, 'v1', 'KEEP', { kind: 'keep', from_v: 'v2', to_v: 'v2' });
-    await ruleOn('K-8', 'REVERSION', 'v1', null, 'KEEP', { kind: 'keep', from_v: 'v1', to_v: 'v1' });
-    await ruleOn('K-9', 'INTAKE', null, null, 'BACKLOG', { kind: 'none', from_v: null, to_v: null });
-    expect(state(ctx()).refused_asks.map((x) => `${x.key}@${x.ruling}`)).toEqual([`K-7@${r7.id}`]);
+  it('a rule O move v1→v2 writes add-first and passes on the ruling\'s op', async () => {
+    const { r } = await ruled('K-6', 'v1', 'v2', { operator: true });
+    await apply(ctx(rmEnv), r.id);
+    expect(checked.order).toEqual(['add v2', 'remove v1']);
+    expect(checked.fv.get('K-6')).toEqual(['v2']);
   });
 
-  it('a newer request, a later O- row naming the key, Done, or an ack each ends it', async () => {
-    await setup();
-    const keys = ['K-10', 'K-11', 'K-12', 'K-13', 'K-14'];
-    mirror([{ key: 'K-1', fixVersions: ['v1'] }, ...keys.map((key) => ({ key, fixVersions: [] }))]);
-    const rulings = new Map<string, RulingRow>();
-    for (const k of keys) rulings.set(k, await refuseIntake(k));
-    request(at(), { verb: 'INTAKE', key: 'K-10', from_v: null, to_v: 'v2', why: 'asked again', evidence: {}, from: 'console' });
-    operatorDecision(at(), { decision: '120', keys: ['K-11'], op: 'add', from_v: null, to_v: 'v2', verbatim: 'x' });
-    const acked = ack(at(), { ruling: rulings.get('K-13')?.id ?? '', reason: 'the refusal is right: a duplicate' });
-    expect(acked).toMatchObject({ kind: 'ack', key: 'K-13', ruling: rulings.get('K-13')?.id, reason: 'the refusal is right: a duplicate' });
-    mirror([{ key: 'K-1', fixVersions: ['v1'] }, ...keys.map((key) => ({ key, fixVersions: [], ...(key === 'K-12' ? { status: 'Done', category: 'Done' } : {}) }))],
-      '2026-10-21T12:00:00.000Z');
-    expect(state(ctx()).refused_asks.map((x) => x.key)).toEqual(['K-14']);
+  it('a rule O move v1→null is one remove and passes on the ruling\'s op', async () => {
+    const { r } = await ruled('K-7', 'v1', null, { operator: true });
+    await apply(ctx(rmEnv), r.id);
+    expect(checked.order).toEqual(['remove v1']);
+    expect(checked.fv.get('K-7')).toEqual([]);
   });
 
-  it('ack is refused for an asks_operator key', async () => {
-    await setup();
-    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-5', fixVersions: [], priority: 'High' }]);
-    const r = await refuseIntake('K-5');
-    expect(() => ack(at(), { ruling: r.id, reason: 'right' })).toThrow(/K-5 is operator-asked/);
-    expect(state(ctx()).refused_asks.map((x) => x.key)).toEqual(['K-5']);
+  it('both operator moves are refused without the ruling\'s record', async () => {
+    checked.fv.set('K-6', ['v1', 'v2']);
+    await expect(checked.setFixVersion('K-6', 'remove', 'v1')).rejects.toThrow(/K-6: .*open version v1 with no operator record/);
+    checked.fv.set('K-7', ['v1']);
+    await expect(checked.setFixVersion('K-7', 'remove', 'v1')).rejects.toThrow(/K-7: .*open version v1/);
+    expect(checked.fv.get('K-6')).toEqual(['v1', 'v2']);
+    expect(checked.fv.get('K-7')).toEqual(['v1']);
   });
 
-  it('an unreadable mirror leaves asks_operator unknown, never false', async () => {
-    await setup();
-    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-5', fixVersions: [], labels: ['operator-directed'] }]);
-    const r = await refuseIntake('K-5');
-    writeFileSync(join(root, 'mirror', '.cursor.json'), JSON.stringify({ lastSync: '2026-10-21T09:00:00.000Z', complete: false }));
-    const s = state(ctx());
-    expect(s.inputs.mirror).toBe('UNKNOWN');
-    expect(s.refused_asks).toEqual([{ key: 'K-5', ruling: r.id, req: r.req, reason: "name the operator's words for K-5", asks_operator: null }]);
+  it('an intent interrupted after the add reads as replay for the release manager, and the replay finishes with the remove (P2)', async () => {
+    const { r } = await ruled('K-4', 'v2', 'v1', { crashOnRemove: true });
+    expect([...(checked.fv.get('K-4') ?? [])].sort()).toEqual(['v1', 'v2']);
+    journal({ ts: '2026-10-21T10:00:01.000Z', key: 'K-4', from: ['v2'], to: ['v1', 'v2'], mechanism: 'rm-apply', entry: '5002' });
+    checked.entries.set('K-4', '5002');
+    expect(state(withJournal(ctx())).unfinished_rulings).toMatchObject([{ ruling: r.id, status: 'replay', owner: 'release-manager', next: 'jira release rm-run R1' }]);
+    expect(state(withJournal(ctx())).unfinished_rulings.filter((u) => u.status === 'blocked')).toEqual([]);
+    await rmRun(withJournal(ctx()), noJudge);
+    expect(checked.fv.get('K-4')).toEqual(['v1']);
+    expect(checked.order.at(-1)).toBe('remove v2');
+    mirror([{ key: 'K-4', fixVersions: ['v1'] }]);
+    expect(state(withJournal(ctx())).unfinished_rulings).toEqual([]);
   });
 
-  it('a key the mirror does not hold is unknown, not a non-operator ask', async () => {
-    await setup();
-    mirror([{ key: 'K-1', fixVersions: ['v1'] }]);
-    await refuseIntake('K-6');
-    expect(state(ctx()).refused_asks.map((x) => x.asks_operator)).toEqual([null]);
+  it('the repair route of a door ruling holding both ends: VOID and the one --chief-reason request, which the door then finishes add-first (P1, X2, T5)', async () => {
+    const { r, q } = await ruled('K-4', 'v2', 'v1', { crashOnRemove: true });
+    const line = `jira release request R1 --verb REVERSION --key K-4 --from v2 --to v1 --why "finish ${r.id}: K-4 holds both v2 and v1" --chief-reason "repair of ${r.id}, interrupted between its add and its remove"`;
+    expect(state(ctx()).unfinished_rulings).toMatchObject([{ ruling: r.id, status: 'blocked', owner: 'chief', next: line }]);
+    const out = (await rmRun(ctx(), noJudge)).join('\n');
+    expect(out).toContain(`VOID ${r.id}`);
+    expect(out).toContain(line);
+    expect(out).not.toMatch(/rm-run|--remove/);
+    expect([...(checked.fv.get('K-4') ?? [])].sort()).toEqual(['v1', 'v2']);
+    expect(state(ctx()).unfinished_rulings).toMatchObject([{ ruling: r.id, phase: 'void', status: 'blocked', owner: 'chief', next: line }]);
+    expect(readChain<RequestRow>(join(ctx().dir, 'requests.jsonl'), loadKey(ctx().keyPath)).verified.filter((x) => x.req === q.req).at(-1)?.state).toBe('withdrawn:repair');
+    vi.stubEnv('HIMMEL_CONSOLE', '1');
+    request(ctx(), { verb: 'REVERSION', key: 'K-4', from_v: 'v2', to_v: 'v1', why: `finish ${r.id}: K-4 holds both v2 and v1`,
+      evidence: { chief_placement: { reason: `repair of ${r.id}, interrupted between its add and its remove`, ts: '2026-10-21T10:00:00.000Z' } }, from: 'console' });
+    await rmRun(ctx(), doorJudge);
+    expect(checked.fv.get('K-4')).toEqual(['v1']);
+    expect(checked.refusals).toEqual([]);
+    mirror([{ key: 'K-4', fixVersions: ['v1'] }]);
+    expect(state(ctx()).unfinished_rulings).toEqual([]);
+    expect((await rmRun(ctx(), doorJudge)).join('\n')).not.toContain('K-4');
   });
 
-  it('ack refuses a key the mirror does not hold', async () => {
-    await setup();
-    mirror([{ key: 'K-1', fixVersions: ['v1'] }]);
-    const r = await refuseIntake('K-6');
-    expect(() => ack(at(), { ruling: r.id, reason: 'right' })).toThrow(/K-6 is not in the Jira mirror/);
+  it('the repair route of an operator ruling holding both ends: the printed --remove --by line passes the check and rm-run replays once (P1, T5)', async () => {
+    const { r, cited } = await ruled('K-6', 'v1', 'v2', { operator: true, crashOnRemove: true });
+    const out = (await rmRun(ctx(), noJudge)).join('\n');
+    const printed = `jira fix-version K-6 --remove v1 --by ${cited?.id}`;
+    expect(out).toContain(`PENDING ${r.id}`);
+    expect(out).toContain(printed);
+    expect(out).not.toMatch(/--remove v2/);
+    await checked.setFixVersion('K-6', 'remove', 'v1', { by: cited?.id as string });
+    mirror([{ key: 'K-6', fixVersions: ['v2'] }]);
+    const replay = (await rmRun(ctx(), noJudge)).filter((l) => l.includes(r.id));
+    expect(replay.filter((l) => l.startsWith('RULING '))).toHaveLength(1);
+    expect(checked.fv.get('K-6')).toEqual(['v2']);
+    expect(state(ctx()).unfinished_rulings).toEqual([]);
+    expect(checked.posted).toBe(1);
   });
 
-  it('ack refuses inside a chief-spawned worker', async () => {
-    await setup();
-    mirror([{ key: 'K-1', fixVersions: ['v1'] }, { key: 'K-6', fixVersions: [] }]);
-    const r = await refuseIntake('K-6');
-    expect(() => ack(at({ HIMMEL_CONSOLE_LEG: '1' }), { ruling: r.id, reason: 'right' })).toThrow(/chief-spawned worker/);
+  it('a newer operator record placing the key elsewhere voids a door ruling and prints only its add line (X1)', async () => {
+    const { r } = await ruled('K-4', 'v2', 'v1', { crashOnRemove: true });
+    checked.fv.set('K-4', []);
+    mirror([{ key: 'K-4', fixVersions: [] }]);
+    const newer = decide('2026-10-21T10:00:05.000Z', 'K-4', 'add', null, 'v3');
+    const out = (await rmRun(ctx(), noJudge)).join('\n');
+    expect(out).toContain(`VOID ${r.id}`);
+    expect(out).toContain(`jira fix-version K-4 --add v3 --by ${newer.id}`);
+    expect(out).not.toMatch(/--remove/);
+    await checked.setFixVersion('K-4', 'add', 'v3', { by: newer.id });
+    mirror([{ key: 'K-4', fixVersions: ['v3'] }]);
+    expect(checked.fv.get('K-4')).toEqual(['v3']);
+    expect(state(ctx()).unfinished_rulings).toEqual([]);
+    expect((await rmRun(ctx(), noJudge)).join('\n')).not.toContain('K-4');
   });
 
-  it('words_records lists only verified words:1 rows', async () => {
-    await setup();
-    decisionFile();
-    const words = recordRequestDecision(ctx(), { decision: '9', words: WORDS, key: 'ABC-1', verb: 'INTAKE', from_v: null, to_v: 'v1' });
-    operatorDecision(ctx(), { decision: '120', keys: ['ABC-2'], op: 'add', from_v: null, to_v: 'v1', verbatim: 'legacy, no words' });
-    expect(state(ctx()).words_records).toEqual([{ id: words.id, decision: '9', keys: ['ABC-1'], op: 'add', verbatim: WORDS }]);
+  it('a newer operator remove prints its --remove --by line only while the key holds that version alone, and the line passes rule (2) (X1, X2)', async () => {
+    const { r } = await ruled('K-4', 'v2', 'v1', { crashOnRemove: true });
+    checked.fv.set('K-4', ['v3']);
+    mirror([{ key: 'K-4', fixVersions: ['v3'] }]);
+    const newer = decide('2026-10-21T10:00:05.000Z', 'K-4', 'remove', 'v3', null);
+    const out = (await rmRun(ctx(), async () => [])).join('\n');
+    const line = `jira fix-version K-4 --remove v3 --by ${newer.id}`;
+    expect(out).toContain(`VOID ${r.id}`);
+    expect(out).toContain(line);
+    expect(state(ctx()).unfinished_rulings).toMatchObject([{ ruling: r.id, status: 'blocked', owner: 'chief', next: line }]);
+    await checked.setFixVersion('K-4', 'remove', 'v3', { by: newer.id });
+    mirror([{ key: 'K-4', fixVersions: [] }]);
+    expect(checked.refusals).toEqual([]);
+    expect(state(ctx()).unfinished_rulings).toEqual([]);
   });
 
-  it('asks_operator_keys lists open labelled or High keys', async () => {
-    await setup();
-    mirror([
-      { key: 'K-1', fixVersions: ['v1'] }, { key: 'K-20', fixVersions: [], labels: ['operator-directed'] }, { key: 'K-21', fixVersions: [], priority: 'High' },
-      { key: 'K-22', fixVersions: [], priority: 'Highest', status: 'Done', category: 'Done' }, { key: 'K-23', fixVersions: [] },
-    ]);
-    expect(state(ctx()).asks_operator_keys).toEqual(['K-20', 'K-21']);
+  it('a voided ruling\'s line leaves the list once a later operator decision on the key replaces it', async () => {
+    const { r } = await ruled('K-4', 'v2', 'v1', { crashOnRemove: true });
+    await rmRun(ctx(), noJudge);
+    expect(state(ctx()).unfinished_rulings).toMatchObject([{ ruling: r.id, phase: 'void', status: 'blocked' }]);
+    decide('2026-10-21T10:00:30.000Z', 'K-4', 'move', 'v2', 'v3');
+    expect(state(ctx()).unfinished_rulings).toEqual([]);
   });
 
-  it('an unknown state serializes the three fields empty', () => {
-    expect(state(ctx())).toMatchObject({ status: 'UNKNOWN', refused_asks: [], words_records: [], asks_operator_keys: [] });
+  it('a removal-only line stays listed while the mirror does not show the key', async () => {
+    const { r } = await ruled('K-4', 'v2', 'v1', { crashOnRemove: true });
+    checked.fv.set('K-4', ['v3']);
+    mirror([{ key: 'K-4', fixVersions: ['v3'] }]);
+    decide('2026-10-21T10:00:05.000Z', 'K-4', 'remove', 'v3', null);
+    await rmRun(ctx(), async () => []);
+    rmSync(join(root, 'mirror', 'K-4.md'));
+    expect(state(ctx()).unfinished_rulings).toMatchObject([{ ruling: r.id, phase: 'void', status: 'blocked' }]);
   });
 
-  it('state-golden.json matches the producer', async () => {
-    await setup();
-    decisionFile();
-    mirror([
-      { key: 'K-1', fixVersions: ['v1'] }, { key: 'ABC-1', fixVersions: [] }, { key: 'ABC-2', fixVersions: [], labels: ['operator-directed'] },
-      { key: 'ABC-3', fixVersions: [] }, { key: 'ABC-4', fixVersions: [] },
-    ]);
-    recordRequestDecision(at(), { decision: '9', words: WORDS, key: 'ABC-1', verb: 'INTAKE', from_v: null, to_v: 'v1' });
-    for (const k of ['ABC-2', 'ABC-3', 'ABC-4']) await refuseIntake(k);
-    // The chain heads hash rows signed with a key minted per run; every other field is fixed by the fixture and the clock.
-    const got = `${JSON.stringify({ ...state(ctx()), heads: { rulings: '', operator: '', events: '', requests: '', mirror: null } }, null, 2)}\n`;
-    if (process.env.UPDATE_GOLDEN === '1') writeFileSync(GOLDEN, got);
-    expect(got).toBe(readFileSync(GOLDEN, 'utf8'));
+  it('a newer operator remove while the key holds another declared version prints no line and stays blocked for the chief (X2)', async () => {
+    const { r } = await ruled('K-4', 'v2', 'v1', { crashOnRemove: true });
+    checked.fv.set('K-4', ['v1', 'v2', 'v3']);
+    mirror([{ key: 'K-4', fixVersions: ['v1', 'v2', 'v3'] }]);
+    decide('2026-10-21T10:00:05.000Z', 'K-4', 'remove', 'v3', null);
+    const out = (await rmRun(ctx(), async () => [])).join('\n');
+    expect(out).toContain(`PENDING ${r.id}`);
+    expect(out).not.toMatch(/--remove|--add/);
+    expect(state(ctx()).unfinished_rulings).toMatchObject([{ ruling: r.id, phase: 'intent', status: 'blocked', owner: 'chief' }]);
+    expect(checked.fv.get('K-4')).toEqual(['v1', 'v2', 'v3']);
+  });
+
+  describe('releaseForProject on fixture roots (T4)', () => {
+    const env = () => leaveEnv();
+    const releaseJson = () => join(root, 'release', 'R1', 'release.json');
+
+    it('names the verified declaration of the project, with its versions', () => {
+      expect(releaseForProject(env(), 'K')).toEqual([{ release: 'R1', project: 'K', current: 'v1', versions: ['v1', 'v2', 'v3'] }]);
+      expect(releaseForProject(env(), 'SALUS')).toEqual([]);
+    });
+
+    it('a release.json whose mac does not verify reads unreadable', () => {
+      const d = JSON.parse(readFileSync(releaseJson(), 'utf8')) as Record<string, unknown>;
+      writeFileSync(releaseJson(), JSON.stringify({ ...d, current: 'v2' }));
+      expect(releaseForProject(env(), 'K')).toBe('unreadable');
+    });
+
+    it('a release.json that is not JSON reads unreadable for every project', () => {
+      writeFileSync(releaseJson(), 'not json');
+      expect(releaseForProject(env(), 'K')).toBe('unreadable');
+      expect(releaseForProject(env(), 'SALUS')).toBe('unreadable');
+    });
+
+    it('two declarations naming the project are both returned', () => {
+      declare({ ...ctx(), release: 'R2', dir: join(root, 'release', 'R2'), keyPath: join(root, 'keys', 'R2.key') },
+        { project: 'K', versions: ['v4'], decision: '107', verbatim: 'R2 = v4', mode: 'observe' });
+      expect((releaseForProject(env(), 'K') as Array<{ release: string }>).map((d) => d.release)).toEqual(['R1', 'R2']);
+    });
+
+    it('a missing root reads as no declaration', () => {
+      expect(releaseForProject({ ...env(), HIMMEL_RELEASE_STATE_DIR: join(root, 'absent') }, 'K')).toEqual([]);
+    });
+  });
+});
+
+describe('the gate relax (S3, I7)', () => {
+  beforeEach(() => {
+    vi.stubEnv('HOME', join(root, 'home'));
+    mkdirSync(join(root, 'home', '.himmel', 'state', 'jira-mirror'), { recursive: true });
+    writeFileSync(join(root, 'home', '.himmel', 'state', 'jira-mirror', 'K.versions.tsv'), 'v1\tfalse\t\tfalse\nv2\tfalse\t\tfalse\n');
+    declare(ctx(), { project: 'K', versions: ['v1', 'v2'], decision: '106', verbatim: 'R = v1 + v2', mode: 'observe' });
+  });
+
+  it('an operator-directed INTAKE filed with no words is ruled ADMIT into the current version by the door, door:operator-ask', async () => {
+    mirror([{ key: 'K-7', fixVersions: [], labels: ['operator-directed'] }]);
+    const q = request(ctx(), { verb: 'INTAKE', key: 'K-7', from_v: null, to_v: 'v1', why: 'the operator asked for it', evidence: {}, from: 'console' });
+    await rmRun(ctx(), doorJudge);
+    const ruling = readChain<RulingRow>(join(ctx().dir, 'rulings.jsonl'), loadKey(ctx().keyPath)).verified.filter((r) => r.req === q.req).at(-1);
+    expect(ruling).toMatchObject({ key: 'K-7', outcome: 'ADMIT', op: { kind: 'add', from_v: null, to_v: 'v1' }, ground: 'door:operator-ask' });
   });
 });

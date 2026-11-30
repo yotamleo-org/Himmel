@@ -4,19 +4,19 @@
 # Every pin below mirrors ci.yml / .bun-version / .pre-commit-config.yaml;
 # scripts/ci/test-ci-image.sh fails when one drifts.
 # The base is pinned by digest; Dependabot's docker entry bumps it.
-FROM ubuntu:24.04@sha256:68ee22004a9109b44973313b02ff7b1de250f1de0f5ecb628d73f579aaff33ac
+FROM ubuntu:24.04@sha256:73b999393d07f2bf65a40373778a44dc9a6d54ad7718d29247d8ff9413c4d6a8
 
 ARG DEBIAN_FRONTEND=noninteractive
-ARG NODE_VERSION=22.23.4
-ARG NODE_SHA256=1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce
-ARG BUN_VERSION=1.4.4
-ARG BUN_SHA256=bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c
+ARG NODE_VERSION=26.13.1
+ARG NODE_SHA256=5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864
+ARG BUN_VERSION=1.4.5
+ARG BUN_SHA256=94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb
 ARG GITLEAKS_VERSION=8.30.1
 ARG GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 ARG SHFMT_VERSION=3.14.1
 ARG SHFMT_SHA256=76e77641faa025814b77f153b29796b8e6fa2fca03e0c76a691608b86c7ea7bf
-ARG UV_VERSION=0.13.6
-ARG UV_SHA256=f29c3e94ffabd7e6f3ba521dba169a9b7ec12100bf3257087f0f24f6123f3645
+ARG UV_VERSION=0.13.9
+ARG UV_SHA256=a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5
 ARG JQ_VERSION=1.8.2
 ARG JQ_SHA256=b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
 
@@ -26,7 +26,8 @@ ARG JQ_SHA256=b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
 # rsync, xxd, sqlite3, column, ...); the minimal ubuntu base has none of it. The third
 # line is what the suites need beyond that: bison + gcc + libc6-dev build the bwk awk,
 # cron gives crontab, python-is-python3 the bare `python` the obsidian-triage suites
-# call, python3-yaml the PyYAML a suite imports, zsh runs the escape-corpus zsh shapes.
+# call, python3-yaml the PyYAML a suite imports, zsh runs the escape-corpus zsh shapes,
+# fish and zsh parse the remote-setup guide's commands.
 RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends \
       at bubblewrap ca-certificates curl ffmpeg=7:6.1.* gh git jq \
@@ -34,7 +35,7 @@ RUN apt-get update -qq \
       bsdextrautils expect file gawk iproute2 iputils-ping less lsof make \
       netcat-openbsd openssh-client patch procps psmisc rsync sqlite3 tmux tree \
       wget xxd zip zstd \
-      bison cron gcc libc6-dev python-is-python3 python3-yaml zsh=5.9-* \
+      bison cron fish gcc libc6-dev python-is-python3 python3-yaml zsh=5.9-* \
  && rm -rf /var/lib/apt/lists/*
 
 # runner: uid/gid 1001 like the GitHub-hosted runner user, so a job that runs as it

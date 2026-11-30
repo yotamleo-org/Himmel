@@ -94,9 +94,13 @@ make_src() {
     printf 'x\n' > "$d/cache/entry.json"
 }
 
+GL_STUB="$TMP/gitleaks-clean"
+printf '%s\n' '#!/bin/sh' 'exit 0' > "$GL_STUB"; chmod +x "$GL_STUB"
 run_publish() {  # <src> [extra env assignments via env]
     PUB_RC=0
-    PUB_OUT="$(bash "$PUBLISH" --src "$1" --repo "$PUB" --remote "$BARE" 2>&1)" || PUB_RC=$?
+    local gl=gitleaks
+    command -v gitleaks >/dev/null 2>&1 || gl="$GL_STUB"
+    PUB_OUT="$(GRAPH_CHANNEL_GITLEAKS="$gl" bash "$PUBLISH" --src "$1" --repo "$PUB" --remote "$BARE" 2>&1)" || PUB_RC=$?
 }
 branch_tip() { git -C "$BARE" rev-parse --verify --quiet refs/heads/graph-data 2>/dev/null || echo none; }
 
@@ -205,7 +209,7 @@ make_adopter() {
     git clone --quiet --no-local --single-branch --branch main "$b" "$d" || return 1
     mkdir -p "$d/scripts/guardrails" "$d/scripts/lib" "$d/scripts/graphify" "$d/scripts/himmelctl/lib"
     for f in himmel-update.sh guardrails/lib.sh lib/cadence-format.sh lib/resolve-hermes-py.sh lib/load-dotenv.sh \
-             lib/resolve-bun.sh lib/claude-version.sh graphify/check-graph-freshness.sh \
+             lib/resolve-bun.sh lib/claude-version.sh lib/update-channel.sh graphify/check-graph-freshness.sh \
              graphify/semantic-update.sh graphify/semantic-merge.py himmelctl/lib/graph-choices.js; do
         cp "$HERE/$f" "$d/scripts/$f" || return 1
     done

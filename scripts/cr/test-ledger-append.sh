@@ -54,6 +54,16 @@ check "appending the refusal prints no DOWNGRADE note" "$(grep -c 'DOWNGRADE' "$
 CR_LEDGER="$AVR" bash "$LA" avail --branch b --head SH9 --model glm --status unavailable --reason certify-refused 2>/dev/null
 check "an identical certify-refused repeat is still a quiet no-op" "$(grep -c '"reason":"certify-refused"' "$AVR")" "1"
 
+AVF="$tmp/avail-recordfailed.jsonl"
+CR_LEDGER="$AVF" bash "$LA" avail --branch b --head SF1 --model glm --status ok
+CR_LEDGER="$AVF" bash "$LA" avail --branch b --head SF1 --model glm --status unavailable --reason record-failed 2>"$tmp/rf.err"
+check "ok->unavailable record-failed row is APPENDED, not dropped" "$(grep -c '"reason":"record-failed"' "$AVF")" "1"
+check "the record-failed row is the effective (last) record" "$(L="$AVF" node -e 'const rs=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).filter(r=>r.kind==="avail"&&r.head==="SF1");const l=rs[rs.length-1];console.log(l.status+","+l.reason)')" "unavailable,record-failed"
+check "appending record-failed prints no DOWNGRADE note" "$(grep -c 'DOWNGRADE' "$tmp/rf.err")" "0"
+CR_LEDGER="$AVF" bash "$LA" avail --branch b --head SF2 --model glm --status ok
+CR_LEDGER="$AVF" bash "$LA" avail --branch b --head SF2 --model codex --status unavailable --reason record-failed
+check "record-failed at another model leaves the ok row alone" "$(grep -c '"head":"SF2".*"status":"ok"' "$AVF")" "1"
+
 # An identical repeat is still a quiet no-op (idempotent /pr-check re-runs).
 CR_LEDGER="$AV" bash "$LA" avail --branch b --head SH1 --model glm --status ok
 check "avail identical repeat after supersede still dedups" "$(grep -c '"kind":"avail".*"head":"SH1"' "$AV")" "2"
@@ -1329,6 +1339,21 @@ CR_LEDGER="$SC" bash "$LA" score --head "$SC_HEAD" --model codex --critical x --
 check "score with a non-integer count is refused (rc 2)" "$?" "2"
 check "refused score writes nothing" "$(grep -c '"kind":"score"' "$SC")" "2"
 
+CR_LEDGER="$SC" bash "$LA" score --branch b --head "$SC_HEAD" --model codex --effort high --critical 0 --important 0 --suggestions 0 --raw-path /r/c.raw
+check "score --effort exits 0" "$?" "0"
+check "score --effort is recorded on the row" "$(L="$SC" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).filter(r=>r.kind==="score").pop();console.log(o.effort)')" "high"
+check "score without --effort has no effort field" "$(L="$SC" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).filter(r=>r.kind==="score")[0];console.log("effort" in o)')" "false"
+CR_LEDGER="$SC" bash "$LA" score --branch b --head "$SC_HEAD" --model codex --effort turbo --critical 0 --important 0 --suggestions 0 --raw-path /r/d.raw 2>/dev/null
+check "score with an unknown --effort is refused (rc 2)" "$?" "2"
+check "refused --effort writes nothing" "$(grep -c '"kind":"score"' "$SC")" "3"
+AE="$tmp/avail-effort.jsonl"
+CR_LEDGER="$AE" bash "$LA" avail --branch b --head EH1 --model codex --effort high --status ok
+check "avail --effort exits 0" "$?" "0"
+check "avail --effort is recorded on the row" "$(L="$AE" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).find(r=>r.kind==="avail");console.log(o.effort)')" "high"
+CR_LEDGER="$AE" bash "$LA" avail --branch b --head EH2 --model codex --status ok
+check "avail without --effort exits 0" "$?" "0"
+check "avail without --effort has no effort field" "$(L="$AE" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).find(r=>r.kind==="avail"&&r.head==="EH2");console.log("effort" in o)')" "false"
+
 # ── the JS program must reach node on stdin, never as argv ──────
 # The writer's ~37 KB program used to be `node -e '<program>'`: on Windows a
 # command line is capped at 32,767 chars, so every ledger write died with
@@ -1849,6 +1874,23 @@ check "T5b a missing list file is refused" "$(imp_rc --local-pass-file "$tmp/nop
 check "T5b one list flag without the other is refused" "$(imp_rc --local-pass-file "$LPF")" "2"
 check "T5b the refusals wrote nothing" "$(( $(wc -l < "$RS5" | tr -d ' ') - n_before ))" "1"
 
+L1L="$tmp/impacted-l1.jsonl"; : > "$L1L"
+printf 'scripts/a/test-a.sh\n' > "$LPF"; : > "$RSF"
+l1_rc() { CR_LEDGER="$L1L" bash "$LA" impacted --branch b --head "$A40" --impacted 3 --unverdicted 0 --skip 1 --rc 0 --local-pass-file "$LPF" --ruled-skip-file "$RSF" "$@" >/dev/null 2>&1; echo $?; }
+L1_GOLDEN='{"kind":"impacted","branch":"b","head":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","impacted_n":3,"unverdicted_n":0,"skip_n":1,"rc":0,"status":"ok","local_pass":["scripts/a/test-a.sh"],"ruled_skip":[]}'
+check "L1 no list flags: accepted" "$(l1_rc)" "0"
+check "L1 no list flags: the row equals main's golden row apart from ts" "$(tail -n 1 "$L1L" | jq -c 'del(.ts)')" "$L1_GOLDEN"
+D64=$(printf 'd%.0s' $(seq 64))
+check "L1 all three flags (40 and 64 hex): accepted" "$(l1_rc --suites-blob "$C40" --mb "$B40" --lister "$D64")" "0"
+check "L1 all three flags: the row carries them" "$(tail -n 1 "$L1L" | jq -c '[.suites_blob,.mb,.lister,.impacted_n,.local_pass]')" "[\"$C40\",\"$B40\",\"$D64\",3,[\"scripts/a/test-a.sh\"]]"
+l1_n=$(wc -l < "$L1L" | tr -d ' ')
+check "L1 one flag alone is refused" "$(l1_rc --suites-blob "$C40")" "2"
+check "L1 two flags without the third are refused" "$(l1_rc --suites-blob "$C40" --mb "$B40")" "2"
+check "L1 a short hex value is refused" "$(l1_rc --suites-blob "$C40" --mb "$B40" --lister abc123)" "2"
+check "L1 an upper-case hex value is refused" "$(l1_rc --suites-blob "$C40" --mb "$(printf '%s' "$B40" | tr b B)" --lister "$D64")" "2"
+check "L1 a path-shaped value is refused" "$(l1_rc --suites-blob ../x --mb "$B40" --lister "$D64")" "2"
+check "L1 the refusals wrote nothing" "$(wc -l < "$L1L" | tr -d ' ')" "$l1_n"
+
 # ── T1.45: security-audit rows (the verdict follows the counts) ──
 SA="$tmp/security-audit.jsonl"; : > "$SA"
 GCD="$(git rev-parse --path-format=absolute --git-common-dir)"
@@ -1891,5 +1933,45 @@ check "T1.45 a fail row by critical_n only is accepted" "$(sa_rc fail '' 1 0 0 0
 check "T1.45 rows stamp auditor codex, status ok and the hard list" "$(jq -c '[.verdict,.hard,.auditor,.status,.pr]' "$SA" | tr '\n' '|')" \
   '["pass",[],"codex","ok",7]|["flagged",[],"codex","ok",7]|["fail",["H1","H3"],"codex","ok",7]|["fail",["H5"],"codex","ok",7]|["fail",[],"codex","ok",7]|'
 check "T1.45 the row keeps its shas and report" "$(head -n1 "$SA" | jq -r '[.perspective_sha256==$p, .report_sha256==$r, .report==$f, .base_sha==$b, .critic_exit] | map(tostring) | join(",")' --arg p "$P64" --arg r "$R64" --arg f "$RPT" --arg b "$B40")" "true,true,true,true,0"
+
+RK="$tmp/rekey.jsonl"; : > "$RK"
+CR_LEDGER="$RK" bash "$LA" finding --branch b --head RKH1 --model coderabbit-outside --id cr-od-rk1 --severity sug --file f.sh --line 1331 --verdict agreed
+rk() { CR_LEDGER="$RK" bash "$LA" rekey --branch b "$@" 2>"$tmp/rekey.err"; }
+rk --head RKH1 --id cr-od-rk1 --line 1331-1331 --reason "wrong line token"
+check "rekey appends one row" "$(wc -l < "$RK" | tr -d ' ')" "2"
+check "rekey row is an amend at the ORIGINAL head carrying rekey+line" "$(L="$RK" node -e 'const rs=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse);const a=rs[1];console.log([a.kind,a.target_head,a.finding_id,a.set.rekey,a.set.line,a.reason].join(","))')" "amend,RKH1,cr-od-rk1,true,1331-1331,wrong line token"
+check "rekey leaves the finding row byte-identical" "$(head -n1 "$RK" | grep -c '"line":1331,')" "1"
+rk --head RKH1 --id cr-od-rk1 --line 1331-1340 --file g.sh --reason "second fix"
+check "a second rekey appends (latest wins in the reader)" "$(wc -l < "$RK" | tr -d ' ')" "3"
+check "rekey --file lands in the set" "$(L="$RK" node -e 'const rs=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse);console.log(rs[2].set.file)')" "g.sh"
+n0="$(wc -l < "$RK" | tr -d ' ')"
+rk --head RKH2 --id cr-od-rk1 --line 5 --reason x; check "rekey naming another head exits 3" "$?" "3"
+rk --head RKH1 --id cr-od-nope --line 5 --reason x; check "rekey naming an absent finding exits 3" "$?" "3"
+check "refused rekeys wrote nothing" "$(wc -l < "$RK" | tr -d ' ')" "$n0"
+rk --head RKH1 --id cr-od-rk1 --reason x; check "rekey without --line is refused" "$?" "2"
+rk --head RKH1 --id cr-od-rk1 --line 5; check "rekey without --reason is refused" "$?" "2"
+rk --head RKH1 --id cr-od-rk1 --line 'abc' --reason x; check "rekey with a non-numeric line token is refused" "$?" "2"
+rk --head RKH1 --id cr-od-rk1 --line 5 --set severity=sug --reason x; check "rekey takes no --set" "$?" "2"
+check "malformed rekeys wrote nothing" "$(wc -l < "$RK" | tr -d ' ')" "$n0"
+CR_LEDGER="$RK" bash "$LA" amend --branch b --head RKH1 --id cr-od-rk1 --set line=77 --reason "plain amend" 2>"$tmp/amend-plain.err"
+check "a plain amend stores a numeric line" "$(tail -n1 "$RK" | jq -r '.set.line|type')" "number"
+check "a plain amend does not say rekeyed" "$(grep -c rekeyed "$tmp/amend-plain.err")" "0"
+check "the usage text names the rekey verb" "$(bash "$LA" bogus 2>&1 | grep -c 'rekey')" "1"
+
+LB="$tmp/label-head.jsonl"; : > "$LB"
+CR_LEDGER="$LB" bash "$LA" finding --branch b --head HIMMEL-10772-spec-r1 --model codex --id r1-codex-1 --severity high --file f --line 3 --verdict agreed --artifact spec 2>"$tmp/label.err"
+check "a label head reads back whole from the stored row" "$(jq -r '.head' "$LB")" "HIMMEL-10772-spec-r1"
+check "a label head is named whole in the finding confirmation" "$(sed -n 's/^ledger-append.sh: appended finding r1-codex-1 at \([^ ]*\) .*/\1/p' "$tmp/label.err")" "HIMMEL-10772-spec-r1"
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head HIMMEL-11543-spec-r5 --model codex --status ok --artifact spec
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head HIMMEL-11543-spec-r5 --model codex --status ok --artifact spec 2>"$tmp/label-dup.err"
+check "a label head avail dedup exits 0" "$?" "0"
+check "a label head is named whole in the avail dedup note" "$(sed -n 's/.* at head \([^ ]*\) already exists.*/\1/p' "$tmp/label-dup.err")" "HIMMEL-11543-spec-r5"
+CR_LEDGER="$LB" bash "$LA" avail --branch b --head HIMMEL-11543-spec-r5 --model codex --status unavailable --reason later-failure --artifact spec 2>"$tmp/label-down.err"
+check "a label head avail downgrade exits 0" "$?" "0"
+check "a label head is named whole in the avail downgrade note" "$(sed -n 's/.* at head \([^ ]*\) would DOWNGRADE.*/\1/p' "$tmp/label-down.err")" "HIMMEL-11543-spec-r5"
+SHA40="0123456789abcdef0123456789abcdef01234567"
+CR_LEDGER="$LB" bash "$LA" finding --branch b --head "$SHA40" --model codex --id r1-codex-2 --severity high --file f --line 3 --verdict agreed 2>"$tmp/sha.err"
+check "a commit head still reads back whole from the stored row" "$(jq -r 'select(.finding_id=="r1-codex-2").head' "$LB")" "$SHA40"
+check "a 40-hex head is still shortened to 8 in the confirmation" "$(sed -n 's/^ledger-append.sh: appended finding r1-codex-2 at \([^ ]*\) .*/\1/p' "$tmp/sha.err")" "01234567"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

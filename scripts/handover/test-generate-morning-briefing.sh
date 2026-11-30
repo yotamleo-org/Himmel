@@ -36,6 +36,8 @@ export MORNING_WAITING_DIR=""
 # The shift record (shifts.jsonl) and the shift helper: empty means no such input unless a test names one.
 export SHIFTS_FILE=""
 export MORNING_SHIFT_CMD=""
+export CLIP_FUNNEL_VAULT=""
+unset OBSIDIAN_VAULT_PATH 2>/dev/null || true
 
 PASS=0
 FAIL=0
@@ -67,6 +69,11 @@ if command -v cygpath >/dev/null 2>&1; then TMP_ROOT=$(cygpath -m "$TMP_ROOT"); 
 export HIMMEL_FAILURE_REVIEW_DIR="$TMP_ROOT/failure-review"
 mkdir -p "$TMP_ROOT/emptyroot"; : > "$TMP_ROOT/emptyroot/.env"
 export GH_READ_ENV_ROOT="$TMP_ROOT/emptyroot" HIMMEL_SECRETS_KEYRING=off
+mkdir -p "$TMP_ROOT/emptyconf" "$TMP_ROOT/emptycache"
+: > "$TMP_ROOT/emptygitconfig"
+export HIMMEL_CONFIG_DIR="$TMP_ROOT/emptyconf" HIMMEL_JIRA_MIRROR="$TMP_ROOT/no-mirror"
+export HIMMELCTL_CACHE_DIR="$TMP_ROOT/emptycache" GIT_CONFIG_GLOBAL="$TMP_ROOT/emptygitconfig" GIT_CONFIG_NOSYSTEM=1
+unset HANDOVER_DIR HIMMEL_CHIEF_DOC HIMMEL_BUCKET_DIR TRACKER JIRA_PROJECT_KEY GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS 2>/dev/null || true
 
 # Fake gh + jira + claude CLIs -----------------------------------------
 
@@ -406,6 +413,41 @@ assert_contains "tldr 1 in-flight" "**1** in-flight" "$file"
 assert_contains "tldr links the Board" "Backlog: on the Board" "$file"
 assert_contains "order advance"    "Advance 1 In-Progress ticket(s)." "$file"
 
+echo "TEST: 10764 — what the operator owes is numbered Needs you items, never an empty inbox"
+OW_BK="$TMP_ROOT/owed-bucket"; mkdir -p "$OW_BK"
+printf '%s\n' '{"op":"add","id":"o1","kind":"step","text":"sign the v1.1.3 release spec","key":"HIMMEL-9","actor":"operator"}' \
+    '{"op":"add","id":"o2","kind":"proof","text":"run the VM upgrade proof","actor":"operator"}' '{"op":"add","id":"o3","kind":"proof","text":"chief validates a proof"}' > "$OW_BK/owed.jsonl"
+out=$(HIMMEL_BUCKET_DIR="$OW_BK" HIMMEL_JIRA_MIRROR="$TMP_ROOT/no-mirror" run_script --since "$MARKER" --out "$TMP_ROOT/owed.md")
+file=$(cat "$TMP_ROOT/owed.md")
+assert_contains "10764: an open signature is the first numbered Needs you item" "1. Needs you: HIMMEL-9 sign the v1.1.3 release spec" "$file"
+assert_contains "10764: an owed proof marked for the operator is listed" "2. Needs you: run the VM upgrade proof" "$file"
+assert_absent "10764: a chief-owed ledger row is not the operator's" "chief validates a proof" "$file"
+assert_absent "10764: no empty-inbox line while items are open" "Nothing waiting on you" "$file"
+out=$(BRIEFING_BUN=/bin/false run_script --since "$MARKER" --out "$TMP_ROOT/owed-unread.md")
+assert_contains "10764: an unread owed source is said" "What you owe could not be read" "$(cat "$TMP_ROOT/owed-unread.md")"
+out=$(HIMMEL_BUCKET_DIR="$OW_BK" HIMMEL_JIRA_MIRROR="$TMP_ROOT/no-mirror" CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$TMP_ROOT/owed-llm.md" --llm)
+file=$(cat "$TMP_ROOT/owed-llm.md")
+assert_contains "10764: --llm keeps the Needs you items" "Needs you: HIMMEL-9 sign the v1.1.3 release spec" "$file"
+assert_contains "10764: --llm still splices its order" "LLM-suggested first" "$file"
+out=$(BRIEFING_BUN=/bin/false CLAUDE_CMD="$FAKE_CLAUDE" run_script --since "$MARKER" --out "$TMP_ROOT/owed-llm-unread.md" --llm)
+assert_contains "10764: --llm keeps the unread note" "What you owe could not be read" "$(cat "$TMP_ROOT/owed-llm-unread.md")"
+rm -f "$OW_BK/owed.jsonl"; mkdir "$OW_BK/owed.jsonl"
+out=$(HIMMEL_BUCKET_DIR="$OW_BK" HIMMEL_JIRA_MIRROR="$TMP_ROOT/no-mirror" run_script --since "$MARKER" --out "$TMP_ROOT/owed-partial.md")
+assert_contains "10764: one owed source unread while others read is still said" "owed ledger" "$(grep -o 'What you owe could not be read ([^)]*' "$TMP_ROOT/owed-partial.md")"
+
+echo "TEST: 10947 — the morning report's Needs you list holds the operator's items only: a chief signature, a judge GO and a relaunch are the chief's"
+OW2_BK="$TMP_ROOT/owed-bucket-owner"; mkdir -p "$OW2_BK"
+printf '%s\n' '## Open operator items' '- the chief signs the v1.1.3 spec' '- the judge GO for PR 5900' '- relaunch N70947' '- type the bypass go code on your phone' > "$OW2_BK/x-HANDOFF.md"
+printf '%s\n' '{"op":"add","id":"o1","kind":"ask","text":"chief signature on the release notes","actor":"operator"}' '{"op":"add","id":"o2","kind":"ask","text":"approve the held spend","actor":"operator"}' > "$OW2_BK/owed.jsonl"
+out=$(HIMMEL_BUCKET_DIR="$OW2_BK" HIMMEL_JIRA_MIRROR="$TMP_ROOT/no-mirror" run_script --since "$MARKER" --out "$TMP_ROOT/owed-owner.md")
+file=$(cat "$TMP_ROOT/owed-owner.md")
+assert_contains "10947: a bypass go code is the operator's" "Needs you: type the bypass go code on your phone" "$file"
+assert_contains "10947: a spend approval is the operator's" "Needs you: approve the held spend" "$file"
+assert_absent "10947: a chief signature in the handoff is not the operator's" "the chief signs the v1.1.3 spec" "$file"
+assert_absent "10947: a judge GO is not the operator's" "the judge GO for PR 5900" "$file"
+assert_absent "10947: a relaunch is not the operator's" "relaunch N70947" "$file"
+assert_absent "10947: a chief signature in the ledger is not the operator's" "chief signature on the release notes" "$file"
+
 # Test 14: --llm splices enriched blocks -----------------------------
 
 echo "TEST: --llm splices multi-line enriched blocks"
@@ -435,6 +477,14 @@ OUT_BLK="$TMP_ROOT/blankorder.md"
 out=$( cd "$REPO"; GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" CLAUDE_CMD="$FAKE_CLAUDE_BLANK" \
        bash "$SCRIPT" --since "$MARKER" --out "$OUT_BLK" --llm )
 assert_contains "blank-first order: next step" "Next step: 1. FIRST NONBLANK STEP" "$(lead_of "$(cat "$OUT_BLK")")"
+OW_ROOT="$TMP_ROOT/owed-root"; mkdir -p "$OW_ROOT/slug/himmel"
+: > "$OW_ROOT/slug/himmel/a-chief.md"
+printf '%s\n' '{"op":"add","id":"c1","kind":"step","text":"sign the control spec","key":"HIMMEL-9","actor":"operator"}' > "$OW_ROOT/slug/himmel/owed.jsonl"
+OUT_BLK_C="$TMP_ROOT/blankorder-control.md"
+out=$( cd "$REPO"; HANDOVER_DIR="$OW_ROOT" GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" CLAUDE_CMD="$FAKE_CLAUDE_BLANK" \
+       bash "$SCRIPT" --since "$MARKER" --out "$OUT_BLK_C" --llm )
+assert_absent "control: a handover root's owed ledger replaces the LLM next step (blank-first order: next step)" "Next step: 1. FIRST NONBLANK STEP" "$(lead_of "$(cat "$OUT_BLK_C")")"
+assert_contains "control: the owed item is the next step" "Next step: 1. Needs you: HIMMEL-9 sign the control spec" "$(lead_of "$(cat "$OUT_BLK_C")")"
 
 # Test 16: --llm per-block fail-open (only TLDR present) --------------
 
@@ -511,8 +561,6 @@ assert_contains "non-array rendered unknown" "Completed (unknown PRs merged" "$f
 # BSD awk (macOS) rejects a newline inside `-v`; the catch-all
 # must not hand awk the raw newline-joined branch list.
 echo "TEST: no awk -v carries the raw multi-line annotated_branches"
-# ponytail: a source grep, because Linux gawk accepts the newline BSD awk
-# rejects; the macOS shard's "wip catchall pr" case is the behavioural proof,
 # shellcheck disable=SC2016  # the pattern is a literal, not an expansion
 raw_v=$(grep -nE 'awk .*-v [A-Za-z_]+="\$annotated_branches"' "$SCRIPT" || true)
 if [ -z "$raw_v" ]; then pass "annotated_branches not passed raw via awk -v"; else fail "raw multi-line awk -v" "$raw_v"; fi
@@ -551,6 +599,55 @@ run_script --since "$MARKER" --out "$OUT_CH1" >/dev/null
 file=$(cat "$OUT_CH1")
 assert_contains "cache line: ratio"     "cache: 7d read ratio 97.5%"                "$file"
 unset CACHE_HEALTH_STATE_DIR
+
+echo "TEST: clip funnel block shows the vault's outcome counts and flags a stage with no movement"
+FUNNEL_BUILD="$SCRIPT_DIR/../../marketplace/plugins/obsidian-triage/tests/fixtures/clip-funnel/build-vault.sh"
+FUNNEL_VAULT="$TMP_ROOT/funnel-vault"
+bash "$FUNNEL_BUILD" "$FUNNEL_VAULT"
+OUT_CF0="$TMP_ROOT/cf0.md"
+run_script --since "$MARKER" --out "$OUT_CF0" >/dev/null
+assert_absent "clip funnel: no vault configured, no block" "Clip funnel" "$(cat "$OUT_CF0")"
+OUT_CF1="$TMP_ROOT/cf1.md"
+CLIP_FUNNEL_VAULT="$FUNNEL_VAULT" MORNING_TODAY=2026-06-28 run_script --since "$MARKER" --out "$OUT_CF1" >/dev/null
+file=$(cat "$OUT_CF1")
+assert_contains "clip funnel: section"        "Clip funnel"                              "$file"
+assert_contains "clip funnel: taken in"       "- Taken in: **10** clips (**6** in the last 7 days)" "$file"
+assert_contains "clip funnel: cited"          "- Cited by a synthesis page: **4** of 10 (**40%**)"  "$file"
+assert_contains "clip funnel: subject pages"  "- Subject pages: **2** created, **2** extended"      "$file"
+assert_contains "clip funnel: daily actions"  "- Daily actions: **3** open, **0** applied"          "$file"
+assert_contains "clip funnel: media"          "- Waiting on media: **3** clips"                      "$file"
+cf_cited=$(grep -F -- '- Cited by a synthesis page' "$OUT_CF1" || true)
+cf_subj=$(grep -F -- '- Subject pages' "$OUT_CF1" || true)
+assert_contains "clip funnel: a stage with no movement is flagged, with its last day" "no movement in 7 days (last 2026-06-18)" "$cf_cited"
+assert_absent   "clip funnel: a subject page created yesterday leaves the stage unflagged" "no movement" "$cf_subj"
+cf_h2=$(grep -E '^## ' "$OUT_CF1" | LC_ALL=C sed 's/[^ -~]//g' | tr -s ' ' || true)
+cf_order=$(printf '%s\n' "$cf_h2" | sed -n '/Prompt cache/,/Suggested order/p' | tr '\n' '|')
+if [ "$cf_order" = "## Prompt cache|## Clip funnel|## Suggested order|" ]; then pass "clip funnel: sits after Prompt cache and before Suggested order"; else fail "clip funnel: heading order" "got: $cf_order"; fi
+rm -f "$FUNNEL_VAULT/.synthesize-stubs.ledger.jsonl"
+OUT_CF2="$TMP_ROOT/cf2.md"
+CLIP_FUNNEL_VAULT="$FUNNEL_VAULT" MORNING_TODAY=2026-06-28 run_script --since "$MARKER" --out "$OUT_CF2" >/dev/null
+assert_contains "clip funnel: no subject page in seven days is flagged" "no movement in 7 days (none yet)" "$(grep -F -- '- Subject pages' "$OUT_CF2" || true)"
+OUT_CF3="$TMP_ROOT/cf3.md"
+( unset CLIP_FUNNEL_VAULT; OBSIDIAN_VAULT_PATH="$FUNNEL_VAULT" MORNING_TODAY=2026-06-28 run_script --since "$MARKER" --out "$OUT_CF3" >/dev/null )
+assert_contains "clip funnel: OBSIDIAN_VAULT_PATH names the vault" "- Taken in: **10** clips" "$(cat "$OUT_CF3")"
+OUT_CF4="$TMP_ROOT/cf4.md"
+CLIP_FUNNEL_VAULT="$TMP_ROOT/no-such-vault" MORNING_TODAY=2026-06-28 run_script --since "$MARKER" --out "$OUT_CF4" >/dev/null
+assert_contains "clip funnel: an unreadable vault says so" "Clip funnel not available" "$(cat "$OUT_CF4")"
+
+echo "TEST: clip funnel block counts archived clips on a line of their own"
+assert_contains "clip funnel: no archived clip reads as zero" "- Archived: **0** clips" "$(cat "$OUT_CF1")"
+FUNNEL_ARCH_VAULT="$TMP_ROOT/funnel-arch-vault"
+bash "$FUNNEL_BUILD" "$FUNNEL_ARCH_VAULT"
+for n in e11 e12; do
+    printf -- '---\ntype: tweet\ntriaged_at: 2026-06-28\narchived: true\narchived_at: 2026-06-28\n---\n\nSynthetic clip body.\n' > "$FUNNEL_ARCH_VAULT/Clippings/_evidence/$n.md"
+done
+OUT_CF5="$TMP_ROOT/cf5.md"
+CLIP_FUNNEL_VAULT="$FUNNEL_ARCH_VAULT" MORNING_TODAY=2026-06-28 run_script --since "$MARKER" --out "$OUT_CF5" >/dev/null
+file=$(cat "$OUT_CF5")
+assert_contains "clip funnel: two archived clips are counted" "- Archived: **2** clips" "$file"
+assert_contains "clip funnel: they are left out of taken in" "- Taken in: **10** clips (**6** in the last 7 days)" "$file"
+assert_contains "clip funnel: they are left out of the cited share" "- Cited by a synthesis page: **4** of 10 (**40%**)" "$file"
+if [ "$(grep -c -F -- '- Archived:' "$OUT_CF5")" = "1" ]; then pass "clip funnel: the archived count is one line"; else fail "clip funnel: the archived count is one line"; fi
 
 # The report leads with the frame 16 four answers; every older section stays below.
 echo "TEST: first four headings are the frame 16 answers, every older section kept below"
@@ -771,6 +868,56 @@ rc=0
 if [ "$rc" -eq 0 ]; then pass "invalid tracker: run exits 0"; else fail "invalid tracker: run exits 0" "rc=$rc"; fi
 file=$(cat "$OUT_ADI" 2>/dev/null || true)
 assert_contains "invalid tracker: setting named" "tracker setting is invalid" "$file"
+
+adopted_control_run() {
+    local out="$1" rc=0; shift
+    ( cd "$ADOPTED" && env "$@" GH_CMD="$FAKE_GH" bash scripts/handover/generate-morning-briefing.sh --out "$out" >/dev/null 2>&1 ) || rc=$?
+    if [ "$rc" -eq 0 ]; then pass "control run exits 0: ${out##*/}"; else fail "control run exits 0: ${out##*/}" "rc=$rc"; fi
+}
+echo "TEST: control — a station conf naming JIRA_PROJECT_KEY puts the adopted runs back on jira"
+LEAK_CONF="$TMP_ROOT/leakconf"; mkdir -p "$LEAK_CONF"
+printf 'JIRA_PROJECT_KEY=LEAK\n' > "$LEAK_CONF/himmel.conf"
+OUT_LK="$TMP_ROOT/adopted-leak.md"
+adopted_control_run "$OUT_LK" -u JIRA_PROJECT_KEY -u JIRA_CMD -u TRACKER HIMMEL_CONFIG_DIR="$LEAK_CONF"
+file=$(cat "$OUT_LK" 2>/dev/null || true)
+assert_absent "control: leaked key — 'No Jira tracker configured' is gone (adopted: no tracker said so)" "No Jira tracker configured" "$file"
+assert_contains "control: leaked key — 'jira unavailable' is back (adopted: no 'jira unavailable')" "jira unavailable" "$file"
+OUT_LKI="$TMP_ROOT/adopted-leak-invalid.md"
+adopted_control_run "$OUT_LKI" -u JIRA_PROJECT_KEY -u JIRA_CMD HIMMEL_CONFIG_DIR="$LEAK_CONF" TRACKER=jira
+file=$(cat "$OUT_LKI" 2>/dev/null || true)
+assert_contains "control: leaked key — the invalid-tracker run still wrote its report, on jira" "jira unavailable" "$file"
+assert_absent "control: leaked key — the tracker setting is no longer invalid (invalid tracker: setting named)" "tracker setting is invalid" "$file"
+
+echo "TEST: control — a cache .env naming JIRA_PROJECT_KEY, or a global git config naming a tracker, puts the adopted runs back on the station's tracker"
+LEAK_CACHE="$TMP_ROOT/leakcache"; mkdir -p "$LEAK_CACHE"
+printf 'JIRA_PROJECT_KEY=LEAK\n' > "$LEAK_CACHE/.env"
+OUT_LC="$TMP_ROOT/adopted-leak-cache.md"
+adopted_control_run "$OUT_LC" -u JIRA_PROJECT_KEY -u JIRA_CMD -u TRACKER HIMMELCTL_CACHE_DIR="$LEAK_CACHE"
+file=$(cat "$OUT_LC" 2>/dev/null || true)
+assert_contains "control: leaked cache .env — the adopted run is back on jira (adopted: no 'jira unavailable')" "jira unavailable" "$file"
+assert_absent "control: leaked cache .env — 'No Jira tracker configured' is gone (adopted: no tracker said so)" "No Jira tracker configured" "$file"
+OUT_LCI="$TMP_ROOT/adopted-leak-cache-invalid.md"
+adopted_control_run "$OUT_LCI" -u JIRA_PROJECT_KEY -u JIRA_CMD HIMMELCTL_CACHE_DIR="$LEAK_CACHE" TRACKER=jira
+file=$(cat "$OUT_LCI" 2>/dev/null || true)
+assert_contains "control: leaked cache .env — the invalid-tracker run is on jira" "jira unavailable" "$file"
+assert_absent "control: leaked cache .env — the tracker setting is no longer invalid (invalid tracker: setting named)" "tracker setting is invalid" "$file"
+LEAK_GITCFG="$TMP_ROOT/leakgitconfig"
+printf '[himmel]\n\ttracker = jira\n' > "$LEAK_GITCFG"
+OUT_LG="$TMP_ROOT/adopted-leak-gitcfg.md"
+adopted_control_run "$OUT_LG" -u JIRA_PROJECT_KEY -u JIRA_CMD -u TRACKER GIT_CONFIG_GLOBAL="$LEAK_GITCFG"
+file=$(cat "$OUT_LG" 2>/dev/null || true)
+assert_contains "control: leaked global git config — the adopted run names an invalid tracker setting" "tracker setting is invalid" "$file"
+assert_absent "control: leaked global git config — 'No Jira tracker configured' is gone (adopted: no tracker said so)" "No Jira tracker configured" "$file"
+OUT_LE="$TMP_ROOT/adopted-leak-envcfg.md"
+adopted_control_run "$OUT_LE" -u JIRA_PROJECT_KEY -u JIRA_CMD -u TRACKER GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=himmel.tracker GIT_CONFIG_VALUE_0=jira
+file=$(cat "$OUT_LE" 2>/dev/null || true)
+assert_contains "control: git config injected through the environment — the adopted run names an invalid tracker setting" "tracker setting is invalid" "$file"
+assert_absent "control: git config injected through the environment — 'No Jira tracker configured' is gone (adopted: no tracker said so)" "No Jira tracker configured" "$file"
+OUT_LP="$TMP_ROOT/adopted-leak-envparams.md"
+adopted_control_run "$OUT_LP" -u JIRA_PROJECT_KEY -u JIRA_CMD -u TRACKER GIT_CONFIG_PARAMETERS="'himmel.tracker=jira'"
+file=$(cat "$OUT_LP" 2>/dev/null || true)
+assert_contains "control: git config parameters in the environment — the adopted run names an invalid tracker setting" "tracker setting is invalid" "$file"
+assert_absent "control: git config parameters in the environment — 'No Jira tracker configured' is gone (adopted: no tracker said so)" "No Jira tracker configured" "$file"
 
 # Shifts, chiefs and per-shift spend ---------------------------------
 # The generator reads the shift record (shifts.jsonl), counts each shift id in exactly one

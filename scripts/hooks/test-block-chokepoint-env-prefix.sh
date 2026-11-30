@@ -2512,8 +2512,11 @@ assert_allow "6015 printf with no %n conversion keeps the relief" "$(j "printf '
 # hands it to write-verdict.sh. A body line opening with a verb word beside a
 # glob path under scripts/ is prose, not a seam write.
 EV=/tmp/claude-1000/j3611/evidence.md
-WV="bash /srv/himmel/scripts/handover/console-kit/write-verdict.sh q1 GO a12735b67a5e763806f7407125f91372168d63b2 --pr 3611 --evidence-file $EV --model claude-opus-5-5 --effort high"
+WV="bash /srv/himmel/scripts/handover/chief-kit/write-verdict.sh q1 GO a12735b67a5e763806f7407125f91372168d63b2 --pr 3611 --evidence-file $EV --model claude-opus-5-5 --effort high"
 EVH="cat > $EV <<'EOF2'"
+R6_BODY="$EVH"$'\n'"read scripts/{hooks,cr}/*.sh"$'\n'"EOF2"$'\n'
+assert_deny "R6 control: an unlisted write-verdict path gets no evidence strip" "$(j "$R6_BODY${WV/chief-kit/other}")"
+assert_deny "R6 the retired kit spelling gets no evidence strip either" "$(j "$R6_BODY${WV/chief-kit/console-kit}")" # old-term-ok: the retired name is the input under test
 assert_allow "7009 evidence heredoc, line-start read beside a glob scripts/ path" "$(j "$EVH"$'\n'"read scripts/hooks/*.sh before judging; all unchanged."$'\n'"EOF2")"
 assert_allow "7009 evidence heredoc, verb line after a glob mention" "$(j "$EVH"$'\n'"- checked scripts/hooks/*.sh"$'\n'"export the notes."$'\n'"EOF2")"
 assert_allow "7009 evidence heredoc then the literal write-verdict.sh call" "$(j "$EVH"$'\n'"read scripts/{hooks,cr}/*.sh"$'\n'"EOF2"$'\n'"$WV")"
@@ -2568,7 +2571,7 @@ assert_deny "9820 control: a dot-dot segment in the write-verdict.sh path" "$(j 
 # 14-day window; the first two are the audit's Q7 shapes 3 and 4.
 assert_allow "7130 git grep: a pattern holding env beside a glob path list" "$(j "git grep -n -e 'env \\\$' -- scripts/hooks/test-*.sh | head; git grep -n -e '_cmd_refs_lift \"' -- scripts/hooks scripts/lib")"
 assert_allow "7130 git grep -i: -i is a grep flag, not an environment drop" "$(j "git grep -h -i \"linux-only\" -- 'scripts/*.sh' | sed 's/^[# ]*//' | sort | uniq -c | sort -rn | head -8; git grep -n \"Linux-only\" -- scripts/lint scripts/cr | head")"
-assert_allow "7130 grep -i beside a glob path in a git diff stage" "$(j "grep -n -i 'ponytail' scripts/lint/check-history-comments.sh | head -20; git diff -U0 HEAD -- scripts/hooks/block-bare-q*y.sh | sed -n '1,30p' | grep -n ponytail")"
+assert_allow "7130 grep -i beside a glob path in a git diff stage" "$(j "grep -n -i 'marker' scripts/lint/check-history-comments.sh | head -20; git diff -U0 HEAD -- scripts/hooks/block-bare-q*y.sh | sed -n '1,30p' | grep -n marker")"
 assert_allow "7130 printf in a quoted grep pattern over a glob path" "$(j "git grep -n -e 'cr-pending' 6c8588ba -- scripts/hooks/*.sh .githooks 2>/dev/null | grep -iE 'write|printf|> *\"\\\$' | head -10")"
 assert_allow "7130 python heredoc that only reads the glob-matched files" "$(j "python3 - scripts/hooks/*.sh <<'EOF2'"$'\n'"import sys"$'\n'"for p in sys.argv[1:]: print(p, open(p).read().count('export'))"$'\n'"EOF2")"
 assert_deny "7130 control: a registered chokepoint env prefix beside a grep pattern still denies" "$(j "grep -n 'eval' scripts/hooks/*.sh; HIMMEL_REPO=/tmp bash $MERGE_ON_GREEN")"

@@ -62,7 +62,7 @@ response-compression plugin himmel no longer carries) is
 renumbered.
 
 This command runs from **any directory** — resolve the himmel checkout the same
-way `/himmel-update` does, then run the doctor:
+way `/himmel-ops:himmel-update` does, then run the doctor:
 
 ```bash
 # Resolve the himmel checkout: $HIMMEL_REPO -> git toplevel -> canonical -> error.

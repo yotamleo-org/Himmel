@@ -1,13 +1,14 @@
 ---
 allowed-tools: Bash, Read, Skill
 description: Update the himmel harness and the luna vault together.
+disable-model-invocation: true
 argument-hint: "[--check] [--vault <path>] [--template-dir <path>]"
 ---
 
-# /himmel-update-all — update the himmel harness AND the luna vault
+# /himmel-ops:himmel-update-all — update the himmel harness AND the luna vault
 
 himmel has two independent update surfaces:
-- **harness** (hooks, slash commands, scripts, plugins) — pulled by `/himmel-update` / `scripts/himmel-update.sh`.
+- **harness** (hooks, slash commands, scripts, plugins) — pulled by `/himmel-ops:himmel-update` / `scripts/himmel-update.sh`.
 - **luna vault** (bundled-plugin assets, `.obsidian` config, `_CLAUDE.md`, scaffold) — refreshed by the `obsidian-triage:luna-upgrade` skill, content-preserving.
 
 This combo runs both, **harness first** (so the latest template + skill are on disk before the vault upgrade reads them), then the vault. Run the two steps in order:

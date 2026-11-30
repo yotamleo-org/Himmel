@@ -16,6 +16,29 @@ For Jira ops in this repo, use the local CLI at
 `scripts/jira/dist/index.js`. The Atlassian MCP server
 (`mcp__plugin_atlassian_atlassian__*`) is denied for Jira, reads included.
 
+`release sign-check --keys <K[,K]> --spec <spec> [--plan <plan>] --verdict <return>
+[--verdict <return>] [--route spec|spec-review] [--source-root <dir>]` runs the
+signing verb's byte checks and writes nothing: it prints `SIGN-CHECK OK
+spec-sha=<sha> plan-sha=<sha|none>` (exit 0) or `SIGN-CHECK REFUSED: <the signing
+message>` (exit 1); a usage error, `--source-root` with `--route spec-review`
+included, exits 2.
+
+`release operator spec <release>` accepts optional `--source-root <path>` when
+source citations refer to work in an unmerged branch. The physical directory
+must be primary or a currently registered live linked worktree sharing primary's
+Git common directory. Validation uses the unchanged minerva scripts from primary,
+the verified source root as the trace lint's cwd, and the spec's repository
+(normally the state repo) as the alternate citation root. Omitting the option
+keeps primary as the citation root.
+
+Explicit roots add canonical `source_root` and `source_head` fields to the signed
+spec record. Git registration, physical identity and HEAD are checked around
+validation and again under the append lock; a changed root or HEAD refuses the
+record. Operator fencing and spec, plan and verdict hash checks still apply.
+These fields describe validation provenance, not authority over future source
+code or a claim that every working file is committed. Existing records without
+the fields retain their normal interpretation.
+
 **Why:**
 - The CLI is one shell call with the schema in `--help` — fewer
   input/output tokens than MCP, which fetches a verbose JSON schema
@@ -29,10 +52,12 @@ For Jira ops in this repo, use the local CLI at
 
 | Op          | Plugin                                                                      | MCP                                                              |
 |-------------|-----------------------------------------------------------------------------|------------------------------------------------------------------|
-| Get         | `node scripts/jira/dist/index.js get HIMMEL-N` (default includes description body, a `Labels:` line when the issue has any, and a `Fix versions:` line when it has any; add `--short` for header-only) | `getJiraIssue`                                                   |
+| Get         | `node scripts/jira/dist/index.js get HIMMEL-N` (default includes description body, a `Labels:` line when the issue has any, and a `Fix versions:` line when it has any; add `--short` for header-only; `get <key...>` with two or more keys prints one batch line `\x1Ebatch`, then per key a header `\x1E<KEY> <byte length>` and exactly that many bytes of what `get <KEY>` prints, stops at the first failed key (its stderr line, exit 1), and refuses `--json` and `--short`) | `getJiraIssue`                                                   |
 | List/search | `... list --jql "..."`; `... list --label <l>` filters by label (composed into the built JQL, `--jql` still wins); `... list --labels` appends each issue's labels as a trailing comma-separated column (off by default — on by default would break fixed-column consumers of the TSV output) | `searchJiraIssuesUsingJql`                                       |
 | Create      | `... create --type Story --title ... --desc ... [--labels a,b] [--fix-version v1.0.0] [--affects-version v1.0.0\|current]` (project auto-loaded from `.env`; pass `--project FOO` only to override per-call; `--labels` comma-separated; `--fix-version` validated against the project's versions — a Bug without it needs a placement: `--proposed-version <v>`, `--backlog --proposed-version backlog --why <why>`, `--gate critical\|regression` or `--priority Highest` (see "Bug placement" below); `--affects-version` is validated the same way and `current` resolves to the earliest unreleased version at call time) | `createJiraIssue`                                                |
-| Edit        | `... edit HIMMEL-N --title ... --desc ... [--labels a,b]` (`--labels` is FULL-REPLACE: the set becomes the complete label list — no MCP `editJiraIssue` fallback needed for labels) or `... edit HIMMEL-N --add-labels a,b` (APPENDS without reading/replacing the existing set, via Jira's atomic `update` operation; mutually exclusive with `--labels`); `... edit HIMMEL-N --fix-version v1.0.0` (FULL-REPLACE) or `--add-fix-version v1.0.0` (APPENDS via the same atomic `update` operation; mutually exclusive with `--fix-version`) — both validated against the project's versions, failing non-zero and naming the project on an unknown version name; into a frozen version either needs `--gate critical\|regression\|must:<ref>\|receipt` (or `--chief-override "<reason>"`) and appends the admissions ledger row (see Intake gate); `... edit HIMMEL-N --affects-version v1.0.0\|current` sets affectsVersion (FULL-REPLACE, same validation, read back after the PUT). An edit touching description, labels, parent or sector is refused before the PUT when it adds a ticket-standard error the ticket did not have; gaps it already had print as warnings; an unreadable ticket is refused; `... edit HIMMEL-N --phase design\|ready\|build\|sliced\|last-step\|none` swaps the one `phase:*` label in a single atomic update and reads back exactly `phase:<p>` (none: no phase label), exit 1 otherwise; `--phase` is mutually exclusive with `--labels`, `--remove-labels` and an `--add-labels` value holding a `phase:` label, and `--phase waiting` (retired: a wait is a `ticket-hold.sh` hold) or an unknown name exits 2 before any request; every create and edit route refuses a label set with two phase labels (an Epic or Subtask only warns, as for every ticket-standard finding) | `editJiraIssue`                                                  |
+| Readiness   | A Bug, Task or Story filed into the station's own project (the `JIRA_PROJECT_KEY` written in `himmel.conf.local`, `himmel.conf` or the CLI checkout's `.env`, never the environment) is first judged by the dispatcher (`next-dispatchable.sh --why-ticket <P>-0`, on the text the mirror will hold). A `no-scope` answer refuses the filing and names the fix: a `Writes: <repo path>` or `Writes: none (no code)` line in Agent detail; there is no override. A filing into the declared current version gated `no-proof`, `prose-dependency` or `blocker-no-version` is filed with the label `needs-readiness`. A check that does not answer within 30 s warns and files. `release apply` of an INTAKE add into current runs the same check after its lock, adds the label and at most one `readiness-check:` comment, and never changes the ruling | (none) |
+| Edit        | `... edit HIMMEL-N --title ... --desc ... [--labels a,b]` (`--labels` is FULL-REPLACE: the set becomes the complete label list — no MCP `editJiraIssue` fallback needed for labels) or `... edit HIMMEL-N --add-labels a,b` (APPENDS without reading/replacing the existing set, via Jira's atomic `update` operation; mutually exclusive with `--labels`) or `... edit HIMMEL-N --remove-labels a` (DROPS the named labels; mutually exclusive with `--labels`; with `--add-labels` both go in one atomic `update`, removes first, and a label named in both is refused before any request, so `--remove-labels residual --add-labels remainder` relabels in one call and a label another writer adds meanwhile survives); a label change that would make a ticket hold both `remainder` and a label matching `(^\|-)residual(-\|$)` (`--residual-of` included) is refused before the PUT (`<KEY> is a remainder of its parent, not a review residual; nothing changed` when the ticket is already a remainder); a ticket that already holds both is left to the edit that removes one; `... edit HIMMEL-N --fix-version v1.0.0` (FULL-REPLACE) or `--add-fix-version v1.0.0` (APPENDS via the same atomic `update` operation; mutually exclusive with `--fix-version`) — both validated against the project's versions, failing non-zero and naming the project on an unknown version name; into a frozen version either needs `--gate critical\|regression\|must:<ref>\|receipt` (or `--chief-override "<reason>"`) and appends the admissions ledger row (see Intake gate); `... edit HIMMEL-N --affects-version v1.0.0\|current` sets affectsVersion (FULL-REPLACE, same validation, read back after the PUT). An edit touching description, labels, parent or sector is refused before the PUT when it adds a ticket-standard error the ticket did not have; gaps it already had print as warnings; an unreadable ticket is refused; `... edit HIMMEL-N --phase design\|ready\|build\|sliced\|last-step\|none` swaps the one `phase:*` label in a single atomic update and reads back exactly `phase:<p>` (none: no phase label), exit 1 otherwise; `--phase` is mutually exclusive with `--labels`, `--remove-labels` and an `--add-labels` value holding a `phase:` label, and `--phase waiting` (retired: a wait is a `ticket-hold.sh` hold) or an unknown name exits 2 before any request; every create and edit route refuses a label set with two phase labels (an Epic or Subtask only warns, as for every ticket-standard finding) | `editJiraIssue`                                                  |
+| Chief miss  | `bash scripts/handover/chief-kit/file-chief-miss.sh --kind wake\|relay\|go\|unowned <create args>` files a ticket about a miss of the chief's own (a missed wake, a missed relay, a missed GO, work nobody owned) through `create`, appends the label `chief-miss` to the caller's `--labels`, and comments `chief-miss kind: <kind>` on the new key. A missing or unknown kind exits 2 and files nothing. A `create --type Bug` from a chief session (`HIMMEL_CONSOLE=1`) is refused unless it carries `chief-miss` or `--not-chief-miss`; any other session or type is unchanged. `chief-miss` is a generic label beside `standalone`, `operator-directed` and `residual` (it adds no topic term to the duplicate-topic search, and the home rule still needs a parent or `standalone`). The operator counts misses with `list --jql "labels = chief-miss"`; label an older one with `edit <KEY> --add-labels chief-miss` | (none) |
 | Comment     | `... comment HIMMEL-N "text"` / `... comment HIMMEL-N --edit <commentId> "text"` (replace a comment's body, PUT) | `addCommentToJiraIssue` / `addOrEditJiraIssueComment`            |
 | Comments    | `... comments HIMMEL-N [--last N]` (read path; author/created/body oldest-first, ADF rendered to plain text) | (none — MCP has no comment read) |
 | History     | `... history HIMMEL-N [--field <name>] [--json]` (the changelog, oldest first, one `<created>  <author>  <field>: <from> → <to>` line per changed field; `--json` prints the raw entries and ignores `--field`; `--field` keeps one field, e.g. `status` or `Fix Version`) | (none — MCP has no changelog read) |
@@ -51,13 +76,19 @@ For Jira ops in this repo, use the local CLI at
 | Watchers    | `... watch HIMMEL-N [user]` / `... unwatch HIMMEL-N [user]` / `... watchers HIMMEL-N` | (none) |
 | Sprint      | `... boards` / `... sprints [--board N]` / `... sprint HIMMEL-N <sprintId\|backlog>` (Agile API `/rest/agile/1.0`; `JIRA_BOARD_ID` default) | (none — MCP has no Agile-board ops) |
 | Sector      | `... edit HIMMEL-N --sector "Ship loop"` (single-select custom field named by `jira.sectorField` in `~/.himmel/config.json`, opt-in via `... sector setup`; case-insensitive against the live option list, unknown option refused, value read back after the PUT) / `... edit-batch --file <tsv>` (columns `key`, `sector`; prints one `key<TAB>sector<TAB>set\|unchanged\|failed[<TAB>reason]` row per input row; a failed row never aborts, exit 1 if any failed; re-running is idempotent). `get` prints a `Sector:` line. | (none) |
-| Versions    | `... versions` / `... version-create <name> [--start-date YYYY-MM-DD] [--release-date YYYY-MM-DD] [--released] [--description ...]` / `... version-edit <name> [--name <new>] [--start-date] [--release-date] [--description]` (`--name` renames in place; `version-create` and `--name` refuse a non-semver name - only `vX.Y.Z` or `vX.Y.Z-pre.N`) / `... version-release <name> [--date YYYY-MM-DD]` / `... version-archive <name> [--unarchive] [--force]` (REST `PUT /version/{id}` `archived`, refused while `relatedIssueCounts` shows issues unless `--force`; MCP twin `manageJiraProjectVersion` action=archive) / `... version-move <name> --after <name>\|--position First\|Last` (REST `POST /version/{id}/move`) / `... affects-version HIMMEL-N --add\|--remove <name\|current>` (the `update.versions` add/remove verbs, same validation; `current` = earliest unreleased version) / `... fix-version HIMMEL-N --add\|--remove <name>` (REST `/project/{key}/versions`, `/version`, and the issue `update.fixVersions` add/remove verbs, so other versions on the ticket are untouched) | `manageJiraProjectVersion` action=archive for `version-archive`; no other version op has an MCP twin |
-| Freeze      | `... version-freeze <name> [--at YYYY-MM-DD] [--keys-file <path>] [--dry-run]` (writes `frozen: <date>` and `frozen-keys: A,B` into the version description and labels the set `scope-<name>`; the set is the version's open tickets, or the `--keys-file` list (one key per line, `#` comments) for a freeze that happened before the tool; refused on an already-frozen version) / `... version-ready <name> [--chief-override <row-id> "<reason>"]...` (prints the P1 tag criterion as tab-separated `PASS`/`FAIL` rows: `frozen-set` every frozen key Done or deferred from this version (label `deferred` plus a deferral ledger row for it) and every key in the version but not in the frozen list either carrying an admission ledger row or Done (a Done key with no row is a Done-fold; any other without a row is a leak and fails the row), `no-blocker-bug` no open Highest-priority or `critical`/`blocker`/`v1-blocker`-labelled Bug in the version, `main-ci` every CI run green at main's head, `done-fold` every Done frozen key still carries the version; then `frozen-open`, `admitted-after-freeze` and `done-folded` counts, one `admitted<TAB><key><TAB><reason>[<TAB><by>]` line per ruled admission, and every ledger override/deferral; informational, exit 0, it refuses nothing, gates on no count and prints no roll date) / `... version-admit <KEY> --version <name> --reason "<why>" --by <rm-session>` (records a release-manager admission as an `rm-admit` ledger row) / `... version-defer <KEY> --version <name> --reason "<why>" [--to <version>]` (with `--to`, first adds that version through the intake gate, so a refused target leaves the ticket where it was; then removes the source version, read back, and takes the target off again if the source stays on; then labels `deferred` and records the deferral). `--chief-override` is per row and repeatable, each overridden row gets its own ledger row; it and `version-admit` and `version-defer` need `HIMMEL_CONSOLE=1` (the same marker as `create --chief-override`) and a non-blank reason; every row lands in the admissions ledger (`$HANDOVER_DIR/admissions-ledger.jsonl`, `HIMMEL_ADMISSIONS_LEDGER` overrides) | (none) |
-| Mirror      | `... mirror [--full] [--status] [--qmd] [--root DIR]` (read-only Jira → one `<KEY>.md` per issue under `~/.himmel/state/jira-mirror/<PROJECT>/`, first run full backfill, later runs `updated >=` cursor; `--qmd` registers/re-embeds the `jira-himmel` qmd collection, non-fatal; `--status` prints mirror age, no network; a failed or short key listing deletes nothing) | (none) |
+| Versions    | `... versions` / `... version-create <name> [--start-date YYYY-MM-DD] [--release-date YYYY-MM-DD] [--released] [--description ...]` / `... version-edit <name> [--name <new>] [--start-date] [--release-date] [--description]` (`--name` renames in place; `version-create` and `--name` refuse a non-semver name - only `vX.Y.Z` or `vX.Y.Z-pre.N`) / `... version-release <name> [--date YYYY-MM-DD]` / `... version-archive <name> [--unarchive] [--force]` (REST `PUT /version/{id}` `archived`, refused while `relatedIssueCounts` shows issues unless `--force`; MCP twin `manageJiraProjectVersion` action=archive) / `... version-move <name> --after <name>\|--position First\|Last` (REST `POST /version/{id}/move`) / `... affects-version HIMMEL-N --add\|--remove <name\|current>` (the `update.versions` add/remove verbs, same validation; `current` = earliest unreleased version) / `... fix-version HIMMEL-N --add\|--remove <name> [--gate G] [--chief-override R]` (REST `/project/{key}/versions`, `/version`, and the issue `update.fixVersions` add/remove verbs, so other versions on the ticket are untouched) | `manageJiraProjectVersion` action=archive for `version-archive`; no other version op has an MCP twin |
+| Freeze      | `... version-freeze <name> [--at YYYY-MM-DD] [--keys-file <path>] [--dry-run]` (writes `frozen: <date>` and `frozen-keys: A,B` into the version description and labels the set `scope-<name>`; the set is the version's open tickets, or the `--keys-file` list (one key per line, `#` comments) for a freeze that happened before the tool; refused on an already-frozen version) / `... version-ready <name> [--sha <40-hex>] [--out <path>] [--chief-override <row-id> "<reason>"]...` (prints the checks before a cut as tab-separated `PASS`/`FAIL` rows: `frozen-set` on an unfrozen version no open member, on a frozen one every frozen key Done or deferred from this version (label `deferred` plus a deferral ledger row for it) and every key in the version but not in the frozen list either carrying an admission ledger row or Done (a Done key with no row is a Done-fold; any other without a row is a leak and fails the row), `no-blocker-bug` no open Highest- or High-priority, or `critical`/`blocker`/`v1-blocker`-labelled, Bug in the version, `station-adhoc` no open ticket labelled `station-adhoc` in the version, `main-ci` the newest run, by run number, of each workflow and event green at `--sha <40-hex, lowercase>` (else at main's head), `done-fold` every Done frozen key still carries the version (it passes on an unfrozen version and says it checks nothing), `promise-proof` every sentence of `<bucket>/specs/versions/<name>-promise.tsv` is `shown_true` with a proof that is not blank or a placeholder (a missing or malformed record fails), `owed-steps` no open `owe.sh list` row keyed to a member of the version, notify rows aside (a missing `owed.jsonl` fails); then `frozen-open`, `admitted-after-freeze` and `done-folded` counts, one `admitted<TAB><key><TAB><reason>[<TAB><by>]` line per ruled admission, and every ledger override/deferral; exit 1 when a row FAILs after overrides, else 0; it gates on no count and prints no roll date; `--out <path>` needs `--sha`, refuses `--chief-override`, and also writes the rows, then `sha=`, `at=` (advisory, nothing reads it) and a last `exit=` line, the file READY row 3 reads) / `... version-admit <KEY> --version <name> --reason "<why>" --by <rm-session>` (records a release-manager admission as an `rm-admit` ledger row) / `... version-defer <KEY> --version <name> --reason "<why>" [--to <version>]` (with `--to`, first adds that version through the intake gate, so a refused target leaves the ticket where it was; then removes the source version, read back, and takes the target off again if the source stays on; then labels `deferred` and records the deferral). `--chief-override` is per row and repeatable, each overridden row gets its own ledger row; it and `version-admit` and `version-defer` need `HIMMEL_CONSOLE=1` (the same marker as `create --chief-override`) and a non-blank reason; every row lands in the admissions ledger (`$HANDOVER_DIR/admissions-ledger.jsonl`, `HIMMEL_ADMISSIONS_LEDGER` overrides) | (none) |
+| Mirror      | `... mirror [--full] [--status [--json]] [--repair] [--qmd] [--root DIR]` (read-only Jira → one `<KEY>.md` per issue under `~/.himmel/state/jira-mirror/<PROJECT>/`, first run full backfill, later runs `updated >=` cursor; a live key with no local file is fetched by key (at most 50 a run) before the run decides it is incomplete; an incomplete cursor records `repair: incremental\|full`, and only `full` forces the next run to be a full backfill; `--qmd` registers/re-embeds the `jira-himmel` qmd collection, non-fatal; `--status` prints mirror age, no network, and `--status --json` prints the cursor state (`complete` yes/no/none, `repair`, `lastSync`, `project`, `next`, `repairable`); `--repair` runs one incremental repair when the cursor says one is due and never a full backfill (it prints `repair: <reason>` and exits 3 when it cannot, 0 when none is needed); a failed or short key listing deletes nothing) | (none) |
 | Roadmap     | `... roadmap fields [--json]` / `... roadmap set HIMMEL-N [--readiness 0-4] [--theme T] [--goals G1,G3] [--impact 1-5] [--alignment N] [--effort XS\|S\|M\|L\|XL [--guard]] [--audit-date D] [--audit-evidence URL] [--close-candidate yes\|no] [--no-roi]` / `... roadmap get HIMMEL-N` (prints `declared readiness N (source jira); evidence <state>`, the state one of declared, linked, verified, stale or unknown; verified only from a passing spec check, never from a score or a URL) / `... roadmap export --out F.json` / `... roadmap sync-sprints [--board N] [--dry-run]` (`--theme` is the retired Theme field: it works only while `HIMMEL_LEGACY_NAMES` is on (the default) and is refused when that is 0, false, no or off, naming `edit --sector`; the config-ui Roadmap and Kanban group by Sector (the mirror's `sector:` line, the old `theme-*` label as the fallback, "no sector" for neither) and a card's select writes the Sector with `edit --sector`, never a theme label; fields resolved by name, ROI = impact × alignment × confidence ÷ effort recomputed after every set; `sync-sprints` gives each dated unreleased fixVersion a same-named sprint carrying its dates and moves its open issues in — an issue on several dated versions goes to the earliest-releasing one — and `--dry-run` exits 1 on drift) | (none) |
 | Rank        | `... rank HIMMEL-N --before\|--after HIMMEL-M` / `... rank --file order.txt` (Agile `PUT /issue/rank`, the file ranks top-down in chunks of 50) | (none) |
 | Resolution  | `... resolution HIMMEL-N` (re-runs the current status's self-transition so the workflow post-function sets or clears the resolution — resolution is not on the edit screen) | (none) |
-| Release     | `... release state <R> [--json]` (exit 3 when not OK) / `... release request <R> --verb INTAKE\|REVERSION\|DISCHARGE --key K --to <v\|backlog> --why ...` (refuses a placeholder why, an INTAKE for a closed key outside the release unless `--evidence '{"pr":N}'` names its merged PR, and a REVERSION/DISCHARGE from a version the mirror does not hold the key in) / `... release withdraw <R> --req Q --reason ... [--by O-id]` (retires a pending request; `--by` names the operator decision row covering its key; an operator decision also withdraws the pending requests it contradicts) / `... release claim <R>` / `... release rule <R> --req Q --outcome O --op <kind> [--sector S] --ground G --reason-file F [--supersedes ids] [--authority operator --ref O-id]` / `... release apply <R> <R-id>` (fixVersions write, readback, receipt comment; idempotent) / `... release lease acquire\|release <R>` / `... release operator declare\|freeze\|decision\|takeover <R> ...` (refused inside a spawned worker, the release manager or a Telegram bridge session, or any process they started: the fence reads its markers from each ancestor's start-up env and refuses until the poller has written `host-ns`; see `operatorFence` in `enforcement.md`). Signed, hash-chained state under `$HANDOVER_DIR/<user>/<repo>/release/<R>/`; the release manager's verbs: `himmel-ops:release-manager` | MCP tool `release` (`sub` = state, request, claim, rule, apply, lease-acquire, lease-release; the operator verbs are CLI-only) |
+| Release     | `... release state <R> [--json]` (exit 3 when not OK) / `... release request <R> --verb INTAKE\|REVERSION\|DISCHARGE --key K --to <v\|backlog> --why ...` (refuses a placeholder why, an INTAKE for a closed key outside the release unless `--evidence '{"pr":N}'` names its merged PR, and a REVERSION/DISCHARGE from a version the mirror does not hold the key in) / `... release withdraw <R> --req Q --reason ... [--by O-id]` (retires a pending request; `--by` names the operator decision row covering its key; an operator decision also withdraws the pending requests it contradicts) / `... release rm-run <R>` (rules every request by the door's rules; `release claim` and `release rule` are parked and refuse) / `... release apply <R> <R-id>` (fixVersions write, readback, receipt comment; idempotent) / `... release lease acquire\|release <R>` / `... release operator declare\|freeze\|decision\|takeover <R> ...` (refused inside a spawned worker, the release manager or a Telegram bridge session, or any process they started: the fence reads its markers from each ancestor's start-up env and refuses until the poller has written `host-ns`; see `operatorFence` in `enforcement.md`). Signed, hash-chained state under `$HANDOVER_DIR/<user>/<repo>/release/<R>/`; the release manager's verbs: `himmel-ops:release-manager` | MCP tool `release` (`sub` = state, request, claim, rule, apply, lease-acquire, lease-release; the operator verbs are CLI-only) |
+
+**Mirror count check.** `JIRA_PROJECT_KEY=HIMMEL bash scripts/handover/chief-kit/version-counts-check.sh [<version>...]`
+prints, per unreleased version, the open count from `jira list --jql` beside the same count read from
+the mirror, and a `residual-regex` pair (a label matching `(^|-)residual(-|$)`, the board and tick rule)
+shown beside it, never as a version size. Run it before quoting a per-version size. The verdict is on
+open only: exit 0 SAME, 1 DIFF, 2 bad input or an unreadable source. It is read-only.
 
 **CLI-only routing.** `block-backend-tier.sh` denies every Atlassian MCP
 method whose name says Jira, or that its verb map names, reads included, and
@@ -95,7 +126,7 @@ anything is sent. Himmel's own agents use the CLI directly.
 **Write outcomes.** Every CLI write ends in one of four classes:
 
 - **Refused before writes.** A check failed and nothing was written: no issue,
-  comment, link, ledger row or displacement. `create` and `move` run every
+  comment, link or ledger row. `create` and `move` run every
   check (body against the final labels, title, sector, home, placement,
   version gates, INTAKE preflight) before the first write; `edit` checks the
   edited result before its PUT.
@@ -114,11 +145,10 @@ the bridge). A direct Jira UI or REST writer, and a concurrent external edit
 between a check and its write, are outside it. A read-back detects a change
 that did not land; it does not prevent one.
 
-**JIRA_PROJECT_KEY is required.** The plugin no longer
-hardcodes `HIMMEL` as a fallback in `projectKey()`. Operators must set
-`JIRA_PROJECT_KEY=<your-key>` in `.env` or the launching shell.
-`scripts/setup.sh` step 0.4 verifies this at install time and fails
-loud when unset.
+**JIRA_PROJECT_KEY is required.** `projectKey()` has no fallback key.
+Operators must set `JIRA_PROJECT_KEY=<your-key>` in `.env` or the launching
+shell. `scripts/setup.sh --with-jira` fails at step 0.4 when it is unset;
+without the flag, setup prints a skip notice and leaves out the Jira steps.
 
 **Do NOT pass `--project` or export `JIRA_*`, from any cwd.** The CLI loads
 its `.env` at startup from its own install path (the checkout that holds
@@ -201,9 +231,14 @@ without knowing the code, a Plan, a DoD, a Proof, and one section for the agent
 doing the work (the lint checks that all seven are present and non-empty, and that
 Plan and DoD each hold a real list line, not their order):
 
+The operator rarely reads a ticket, so its first line is the one he would: plain
+words, no keys, no "nothing needed from you". Every section after it is for the agent
+and stays in full; one sentence is enough only when it is clear on its own
+(`docs/internals/operator-voice.md`, rule 10).
+
 ```markdown
 ## Impact
-<who notices, and what they see today — plain words, no file paths>
+<one plain line: what changes for him, and why it matters; then who notices, and what they see today: no file paths>
 
 ## What
 <what we change, in one or two sentences>
@@ -221,7 +256,7 @@ Plan and DoD each hold a real list line, not their order):
 <the named evidence that shows it works>
 
 ## Agent detail
-<files, contract, suites>
+<the repo paths it writes, on a line that starts with Writes; then contract, suites>
 ```
 
 - **Impact / What / Why:** the plain block.
@@ -233,7 +268,7 @@ Plan and DoD each hold a real list line, not their order):
 - **Proof:** the named evidence, per kind: an end-to-end run or a POC for a
   feature, a RED row plus a negative control for a guard, the check that would
   have caught it for hygiene.
-- **Agent detail:** files, contract, suites.
+- **Agent detail:** the repo paths the work writes, on a line that starts with `Writes:` (`Writes: none (no code)` when it writes no code), then contract and suites.
 
 A follow-up ticket (from a review, a deferral or a worker) names its source PR or
 ticket in Why, and its DoD must differ from the parent's.
@@ -262,7 +297,7 @@ template. The rules:
 Explicit exemptions: an `Epic` and a `Subtask` only **warn** (on stderr) and
 are filed anyway; a body-less create of any other type is refused like a body
 without the block. `edit` that touches the description, labels, parent or
-sector may not add a new violation (see "Write outcomes" below), so a legacy
+sector may not add a new violation (see "Write outcomes" above), so a legacy
 ticket can be repaired one piece at a time.
 
 Writing rules, adopted from the roadmap pipeline's plain-language ruling
@@ -290,12 +325,12 @@ Neither kind carries a commit prefix (`feat(x):`), a ticket id, or an internal n
 `Name:` opening that is not one of the Sector options is flagged. `create` checks this for a Task, Story or Bug and **warns** with the
 template on stderr (the MCP tool appends the warning to its reply); it never
 refuses, and an Epic or Subtask is not checked. The check is `titleVerdict` in
-`scripts/jira/src/plain-block.ts`. Existing titles are retitled in approved
-batches with `edit --title`, never in bulk without the operator's approval.
+`scripts/jira/src/plain-block.ts`. Existing titles are retitled in batches
+the chief approves, with `edit --title`, never in bulk without that approval.
 
-**`create` has no `--priority`; `edit` does.** `create --help` does not list
-a priority flag — file the ticket, then `node <repo-root>/scripts/jira/dist/index.js
-edit <key> --priority High` to set the real field. A priority stated only in
+**Set priority at filing.** `create --priority <name>` sets the Jira
+priority field (a Highest Bug is also placed in the active version), and
+`edit <key> --priority <name>` changes it later. A priority stated only in
 the body text leaves the field empty and the ticket unsorted in any priority
 view.
 
@@ -387,53 +422,57 @@ Sector configured the release manager's prompt allows a null sector, a ruling wi
 `sector=none` and applies; `release rule --sector` (and the MCP `sector`) is optional unless a field
 is configured. Configured, a ruling
 without a sector is refused (`REFUSED <req>: release rule: a ruling without a sector refuses`, the request
-is closed and a re-filed one gets a new id) and the judge HOLDs a sectorless request (nothing is ruled: a
+is closed and a re-filed one gets a new id) and the door gets the same refusal when `rm-run` applies a sectorless ruling (`rule-apply.ts`), so `rm-run` prints
+`REFUSED`; the parked model judge instead HOLDs a sectorless request (nothing is ruled: a
 version-repair request is set aside as held, any other request stays claimed). A missing config.json or an absent
 `jira.sectorField` means sectors are off; malformed JSON or a non-string value throws instead. Code:
 `scripts/jira/src/commands/sector.ts` (config + options) and `sector-setup.ts`.
 
-**Bug placement.** `create --type Bug` without `--fix-version` is
-placed at filing, never defaulted silently. `--proposed-version <v>` files it with a
-`proposed-<v>` label and no fixVersion and queues its INTAKE request toward `<v>` in the
-same call; `--backlog` alone is refused: it needs `--proposed-version backlog`
-and a one-line `--why`, and then files the `backlog` label with no fixVersion.
-`--proposed-version` cannot be combined with `--fix-version` or `--gate`, applies to a Bug, Task or
-Story only, and a named version must exist and be unreleased. The same rule covers a Task or Story, so no ticket
-is filed without at least a proposed version; a residual (`--residual-of`, `--follow-up-of`) routes itself to a version
-or the backlog, and one that lands with no version is held to the same rule as any other.
-`--follow-up-of <KEY>` reads the parent's status and fixVersion. An open parent in the current
-(earliest unreleased) version: the follow-up's INTAKE asks for that version, its why states only facts (parent,
-status, version) and its evidence carries them; it does not claim a remainder. `--remainder`, which needs
-`--follow-up-of`, is for a ticket that holds a deferred DoD row of the parent: the why then says the parent cannot
-close without this ticket and that it holds the parent's remainder. A Done or closed parent: no version, the
-request is the backlog one and the why says the parent is closed. A parent in a frozen current version: the
-request still asks for that version and the why says it is frozen; the release manager rules on the frozen intake,
-and the filing never routes around it (operator decisions 383, 489 and 512). The residual cap is NOT checked: the request never writes
-the fixVersion and the release manager is not shown the cap. The ticket's own fixVersion is not written. An open
-parent with no current version, or a parent that cannot be read (a warning on stderr), leaves the request as before:
-no version, filed to the backlog. A caller's own `--fix-version`, `--backlog`, `--proposed-version` or `--why` wins
-and skips the read, and `--blocks`/`--split-from` place the ticket in the target's version, so no request is queued.
-An unversioned create, a residual or follow-up included, is refused before the POST when no release can take the INTAKE (no release declared, several
-declared, the state unreadable, or a placeholder why); an INTAKE that fails after the POST leaves the key on stdout,
-says `PARTIAL: Created <KEY> but INTAKE not queued` and exits 1. The release root comes from the CLI's own
-checkout, never the caller's cwd. `edit`'s depth-2 drop only warns, and says so when no release is declared.
-A residual that wins a full version's slot displaces the lowest-ranked To Do resident, never a ruled one: a key whose latest
-admissions-ledger row admits it (an `rm-admit` or an override) or whose latest signed operator decision places it there. When the
-rulings cannot be read (no ledger file, a malformed ledger, or a declared release whose signing key cannot be loaded) nobody is displaced and the newcomer steps down; a
-newcomer left with no version, including by a ruling that lands after it was filed, queues its INTAKE.
+**Placement at filing.** `create` places a Bug, Task or Story with no explicit placement by the four rules, through
+`placeByRules` (`scripts/jira/src/release/filing-rules.ts`, the function the door calls too), and writes the version in the
+create POST: an operator ask (the `operator-directed` label, the bridge pointer, or the operator's verified `--decision` and
+`--words`) goes to the version it names, else current; a `--remainder` follow-up goes to its parent's declared version;
+High and Highest go to current; anything else goes to the backlog (the label `backlog`, no INTAKE). In a frozen current a
+filer-set label (`red-main`, `regression`, `update-item`, `user-facing` on a Bug), `--gate critical|regression` and an ordinary
+follow-up of a current parent only propose: the ticket is filed with no version, the label `proposed-<current>` and an INTAKE
+whose evidence carries the `rules:*` ground, and the chief or the operator's words place it. On a `--residual-of` a gate or
+label only proposes, frozen or not. `--proposed-version <v>` names a version only for an operator ask; on any other ticket it
+places nothing and create says so on stderr. Every placement prints `jira: placed <KEY> in <v|backlog> by <ground> (<reason>)`.
+Create's own explicit placements skip the rules: `--backlog` (with `--proposed-version backlog` and `--why`; the label
+`backlog` only), `--fix-version` with its gate or chief override, `--gate must:<ref>` and `--gate receipt` (the earliest
+unreleased version, an admissions row with no kind), `--blocks`/`--split-from` inheritance, a Done parent in an unfrozen
+current (`create-followup`) and a test project. `--proposed-version` cannot be combined with `--fix-version` or `--gate`,
+applies to a Bug, Task or Story only, and a named version must exist and be unreleased.
+A follow-up carries one of two labels: `--follow-up-of <key> --remainder` stamps `remainder` (the parent's own unfinished
+ask, which the parent cannot close without), and `--follow-up-of` without `--remainder` or `--residual-of` stamps
+`residual` (a review extra beyond the parent's ask). A filing whose labels would hold `remainder` and a label matching
+`(^|-)residual(-|$)` (for example `--labels remainder` without `--remainder`, or `--remainder --labels residual-depth-1`)
+is refused before any Jira call.
+Everything refuses before the POST: a release declaration that cannot be read or several that name the project; a declared
+current that differs from Jira's earliest unreleased version; a ledger and a Jira `frozen:` line that disagree; a
+`--follow-up-of` parent that cannot be read; an operator ask naming an undeclared version; operator words that fail
+`operatorFence` or `decisionWords`; an admissions ledger that cannot take the `filed` row. A project no declaration names
+runs the rules on Jira alone (current is the earliest unreleased version, frozen is its `frozen:` line); there are no
+words, no `filed` row, and a proposal is refused naming `--fix-version --chief-override` and `--gate must:<ref>`.
+After the POST the write order is the operator record (words given: op `add` into the version, `none` for the backlog),
+then the `filed` admissions row that cites it, then the links; a failed step leaves the later ones named in `PARTIAL`. The
+journal writer is `create-rules`, `machine: false`, so a lost record is held for the chief and never re-admitted. An
+operator ask filed with `--backlog` needs `--decision` and `--words`, as a High or security ticket does.
+`--follow-up-of <KEY>` reads the parent's status, fixVersions and priority first. A Done parent in the current, unfrozen
+version files the follow-up into it at the parent's priority (the caller's `--priority` wins), linked with `relates`
+(`create-followup`); any other open or closed parent in the current version makes the follow-up a proposal whose why
+states only facts (parent, status, version).
+A proposal is the only filing that queues an INTAKE: it is refused before the POST when no release can take it (a
+placeholder why, the state unreadable), and an INTAKE that fails after the POST leaves the key on stdout, says
+`PARTIAL: Created <KEY> but INTAKE not queued` and exits 1. The release root comes from the CLI's own checkout, never the
+caller's cwd. `edit`'s depth-2 drop only warns, and says so when no release is declared.
+No count of what a version holds refuses, labels, redirects or displaces a filing, and no resident is moved out to make
+room for it.
 `next-dispatchable.sh` counts the open versionless operator-directed, High+ Bug, `scope-<version>`, `proposed-<earliest version>`
-and worker-held tickets and prints `# pool=<n>/<top>,INTAKE:<m>` (never a bare LOW) with a
+and worker-held tickets (a key labelled `backlog` is left out) and prints `# pool=<n>/<top>,INTAKE:<m>` (never a bare LOW) with a
 `# intake <m> for <version>: <keys>` line; the waiter's WAKE text names them and the INTAKE command.
-`--priority Highest` or a valid `--gate`
-(see the intake gate below) sets the earliest unreleased, unarchived version from the
-project's versions and prints one stderr line saying so (no readable unreleased
-version: filed with no fixVersion and a warning). With none of those the create
-is refused, naming both choices and the `--sector` given. An explicit
-`--fix-version` is untouched, as are other types. `create --priority <name>`
-sets the Jira priority. This reverses the PR #1237 earliest-unreleased default
-(decision 100, 2026-10-20); there is still no date cutoff (the v1 bug freeze was
-removed by operator ruling 2026-10-05) and the release gate is the `v1-blocker`
-label and priority.
+`create --priority <name>` sets the Jira priority. There is no date cutoff (the v1 bug freeze was removed by operator
+ruling 2026-10-05) and the release gate is the `v1-blocker` label and priority.
 
 **Override and admissions ledger.** `create --fix-version <v>
 --chief-override "<reason>"` is honoured only with `HIMMEL_CONSOLE=1` set, a
@@ -442,15 +481,15 @@ non-empty reason and a ledger that can take an append (`HANDOVER_DIR`, or
 before the ticket is filed. After
 the create it appends one JSON row `{ts, version, key, gate|kind, actor, reason}`
 (`kind: "override"`) to `$HANDOVER_DIR/admissions-ledger.jsonl`. The marker is
-spoofable by any same-uid caller (ponytail, upgrade path: the release manager's signed state). Code:
-`scripts/jira/src/commands/admissions-ledger.ts` (`appendAdmission(row)`,
-`readAdmissions(version?)` and the preflight `assertAdmissionsWritable()`, the
-whole API).
+spoofable by any same-uid caller (a known ceiling; the upgrade path is the release manager's signed state). Code:
+`scripts/jira/src/commands/admissions-ledger.ts` (among its exports
+`appendAdmission(row)`, `readAdmissions(version?)` and the preflight
+`assertAdmissionsWritable()`).
 
 **Intake gate for a frozen version.** A version whose description
 has a line `frozen: <date>` takes no new ticket without a reason. `create` checks
 the version the ticket will land in, whether from `--fix-version`, a Highest or
-`--gate` Bug's default, or a `--residual-of` escape or hardening route, and
+`--gate` Bug's default, or a `--residual-of` class route of a project no declared release names, and
 refuses unless `--gate critical|regression|must:<decision-ref>|receipt` is given
 (`must:` needs a non-empty ref). The refusal comes before the ticket is filed, and
 a gated filing also needs a ledger that can take an append. After the create it
@@ -458,17 +497,18 @@ appends the row `{ts, version, key, gate, actor}` to the admissions ledger.
 `--chief-override "<reason>"` (rules above) admits past the gate and writes its
 override row instead. A version without the `frozen:` line behaves as before and
 writes no row; `--backlog` files a Bug with no version, so it needs no gate. The
-gate reason is recorded, not verified (ponytail, upgrade path: the release manager's signed state).
+gate reason is recorded, not verified (a known ceiling; the upgrade path is the release manager's signed state).
 `edit --fix-version` and `edit --add-fix-version` run the same check with the same
 `--gate` and `--chief-override` flags: the refusal lands before the PUT, and the
 gate or override row is appended after the edit reads back.
-`jira fix-version --add` is not gated yet. Code:
+`jira fix-version --add` runs the same check, with the same `--gate` and
+`--chief-override` flags. Code:
 `scripts/jira/src/commands/intake-gate.ts` (`frozenDate`, `assertIntakeGate`,
 `checkIntakeGate`, `checkConsoleOverride`).
 
 **Who sets `HIMMEL_CONSOLE=1`.** `headed-arm.sh --role chief` exports it, so `chief.sh` and every arm-resume re-arm carry it; the worker launcher scrubs it from a worker's environment. The chief admits a fix to a broken chief or operator flow itself, without the release manager. When the release manager rules an INTAKE `ADMIT`, `release apply` appends the `rm-admit` ledger row (`by` is the lease owner session, once per ruling), so the board counts it like a chief admission.
 
-**Bulk guard on `rm-run`.** One `jira release rm-run` moves at most 20 open tickets into or out of the declared current version. Every fresh ruling it attempts counts (a replayed older intent writes no fixVersion, so it does not count; a voided one is counted when re-ruled), and a ruling the engine then refuses still uses its slot (the limit is on attempted moves, so it errs on the side of holding); closed tickets (per the mirror) and operator-authority rulings that carry a ref do not. The 21st move is not ruled: its request goes back to `open` (unclaimed) and prints `PENDING <req>: bulk guard ...`, so the next run picks it up. `rm-run <R> --ruling <decision-ref>` lifts the cap for the run: when the run needed it, it prints `bulk <N> lifted by ruling <ref>` and writes the same `kind: "override"` ledger row with `ruling: <ref>`. The chief lifts it with `--chief-override "<reason>"` (`HIMMEL_CONSOLE=1`, a non-empty reason and a ledger that can take an append, else it refuses before claiming anything): when the run needed it, one `kind: "override"` row `{version, key: "rm-run:<R>", reason: "bulk <N> open moves in <v>: <reason>"}` lands in the admissions ledger. The ref is recorded, not verified (ponytail, upgrade path: the release manager's signed state). A single `release apply`, `fix-version` and `edit-batch` are unchanged: `fix-version` takes one key and `edit-batch` only sets Sector, so neither can move a batch. Code: `BULK_MOVE_LIMIT` and `rmRun` in `scripts/jira/src/release/engine.ts`.
+**No count cap on `rm-run`.** `jira release rm-run <R>` rules every waiting request in one run, however many tickets it moves: the door (`scripts/jira/src/release/door.ts`) places each one by fixed rules, with no model call. A key with more than one waiting request gets one ruling per run, and the rest wait for the next run. `--ruling` and `--chief-override` are gone (unknown options), and a run writes no `kind: "override"` row. The chief places one ticket with `jira release request <R> ... --chief-reason "<reason>"` (`HIMMEL_CONSOLE=1`, never under a chief-spawned worker). The next `rm-run` rules it by the chief's rule, never later than a version the key already holds. A single `release apply`, `fix-version` and `edit-batch` are unchanged. Code: `rmRun` in `scripts/jira/src/release/rm-run.ts`, re-exported by `engine.ts`.
 
 ## Confluence CLI
 

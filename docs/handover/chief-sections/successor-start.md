@@ -5,6 +5,17 @@ ACTION ZERO step 1 is one batched turn (`ListAgents`, `ToolSearch` for `SendMess
 the decisions `Read`, and a foreground `action-zero.sh --acquire --render-workers`);
 the relays below follow in the very next turn.
 
+   **Boot from the digest.** `chief.sh next` writes `<predecessor>-DIGEST.md` beside the
+   predecessor's HANDOFF (budget `DIGEST_BUDGET_BYTES`, default 8000: head, usage, workers,
+   open PRs, queue, last GO, judge subagents, chain order, and the wrapped-with-open-PR,
+   owed, in-flight and orphan-gate parts; a capped list ends in `+N more`) and the preface
+   of your doc names it. Read the digest and your own doc first, never the predecessor's
+   doc. Then, before your first dispatch, read the HANDOFF's hand-filled sections
+   (`## Rulings and judgement notes`, `## Wrapped this shift`, `## Open operator items`)
+   and any HANDOFF section the digest marks `over the digest budget` or `+N more`.
+   The predecessor sends exactly one relay at hand-over (the relay-on-live wake, or
+   `relay-batch.sh` once); a worker it names as not relayed is the by-hand case below.
+
    **Wake-once succession (step 9).** A worker's quote-back is its own `SUCCESSION
    accepted` Results bullet (no token in it); it sends a `SendMessage` only on a
    timeout or a decline. Add `--succession <your session> [--silent-min T]` (T
@@ -18,7 +29,12 @@ the relays below follow in the very next turn.
    `TaskStop` the waiter and re-arm it without `--succession`.
    n counts only the batch's own deliveries, so n below m names nobody: LIVE
    repeats the workers the predecessor's `RELAYED` message names as still unrelayed;
+   a `RELAYED` line may also end in `t3-waiting=…`, a snapshot at the hand-over: a named thread wakes you only if it is still eligible once past the idle floor;
    the predecessor relays each by hand before it wraps. If it is already gone, send each the token-chain form yourself.
+   Take the current token from `worker-token.sh current <doc>` and the fresh one from
+   `worker-token.sh rotate <doc> --to <itself>` (your own session name); the only other
+   source of a fresh token is `relay-batch.sh --fresh <label>`. Only for a worker with no record (`gen` reads `state=none`, or `keymismatch` after a key change)
+   take the current token from its span or brief (it can be stale after a rotation) and mint the fresh one by hand.
    **Then close the predecessor's window.** Once its doc's lock is
    free and its last Results bullet reads `WRAPPED`, run
    `bash scripts/handover/chief-kit/close-wrapped-worker.sh --chief <predecessor doc>`
@@ -46,9 +62,16 @@ the relays below follow in the very next turn.
    files of another shape. Every reading is the start of its ledger line, cut at one cap
    shared by all rows; `rulings-in-force.sh find --bucket <bucket> <id or word>` prints
    the whole line. Superseded and done rulings are left out, and the index head counts
-   them (their files stay). A ruling the ledger does not hold keeps its reading line and
+   them (their files stay). `next` lists only the `Standing rules:` lines (topic folds) and
+   the rulings dated within the last 7 days (UTC); every older ruling in force that no
+   standing rule folds is named on one `Older in force:` line, by id and the first word of its
+   line (the head counts them, `, <O> older than 7 days`), and stays in the ledger. Before you
+   act on a topic, run `rulings-in-force.sh find --bucket <bucket> <id or word>` for it:
+   an older ruling still binds. To read an old ruling in the block, fold it:
+   `rulings-in-force.sh record --bucket <bucket> --id <N> --status in-force --topic <word>`
+   on each ruling that says one thing. A ruling the ledger does not hold keeps its reading line and
    its read-in-the-first-turn duty. `rulings-in-force.sh check --bucket <bucket>` on the
-   block proves every ruling in force is named once with its date, path and a reading.
+   block proves every ruling in force is a row, in a standing rule or on the `Older in force:` line, once.
    Before you act on a ruling, read its verbatim file: the index line is not the ruling. The HANDOFF points at it (and gets the `focus-chains.json` dependency-chain order). Keep the block current on
    every ruling and wrap: `next` refuses (exit 7) an absent, empty or placeholder
    block, and (exit 6) while a Results bullet quotes an `OPERATOR ... (verbatim)`

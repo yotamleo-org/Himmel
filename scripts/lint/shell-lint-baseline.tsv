@@ -232,7 +232,6 @@ scripts/handover/chief-kit/worker-digest-step.sh	gnu-flag	10	renamed from leg-di
 scripts/handover/chief-kit/ops-run.sh	gnu-flag	1
 scripts/handover/chief-kit/test-close-wrapped-worker.sh	gnu-flag	1
 scripts/handover/chief-kit/test-go.sh	mktemp	1
-scripts/handover/chief-kit/test-headed-arm-worker.sh	gnu-flag	2
 scripts/handover/chief-kit/test-inbox-send.sh	gnu-flag	1
 scripts/handover/chief-kit/test-next-dispatchable.sh	gnu-flag	1
 scripts/handover/chief-kit/test-ops-run.sh	gnu-flag	1
@@ -460,6 +459,7 @@ scripts/hooks/test-block-tail-pipe-on-gates.sh	mktemp	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	kill-after	1
 scripts/hooks/test-block-unresolved-cr-merge.sh	mktemp	1
 scripts/hooks/test-block-write-into-main-checkout-forms.sh	gnu-flag	16
+scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	bash32	1	line 218 is an escaped \$(case ...) string the suite feeds its guard as test data, not a substitution the shell runs
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	gnu-flag	5
 scripts/hooks/test-block-write-into-main-checkout-heredoc.sh	mktemp	1
 scripts/hooks/test-block-write-into-main-checkout-matrix1.sh	gnu-flag	2
@@ -755,7 +755,7 @@ scripts/test-cr-marker-sweep.sh	mktemp	1
 scripts/test-doctor-cadence.sh	mktemp	1
 scripts/test-e2e-symmetry.sh	mktemp	1
 scripts/test-handover-link.sh	mktemp	1
-scripts/test-himmel-doctor.sh	mktemp	82
+scripts/test-himmel-doctor.sh	mktemp	77
 scripts/test-himmel-update-axis-b.sh	mktemp	1
 scripts/test-himmel-update-chain.sh	errexit	1
 scripts/test-himmel-update-chain.sh	mktemp	1

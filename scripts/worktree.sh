@@ -25,6 +25,14 @@
 # create only. A bare `worktree.sh <branch>` (no subcommand) is the older
 # create-only form and also skips the prune.
 #
+# resume <branch>: the branch already exists (a RESUME row).
+# It fetches it and recreates the worktree at a tip it can account for (a worktree
+# already registered for it at the standard path is handed back untouched once the
+# same refusal checks pass), never prunes other worktrees, and never makes a branch
+# from the default branch. `resume --check
+# <branch>` writes nothing and prints local|origin|both|none|unknown.
+# Both go through scripts/_new-worktree.sh --resume.
+#
 # scripts/clean-garden.sh is a deprecated forwarder to these two verbs.
 #
 # Safety:
@@ -35,6 +43,8 @@
 # Flags:
 #   --no-prune           (new) Skip the prune phase; just create.
 #   --no-install         Forwarded to _new-worktree.sh.
+#   --no-fetch           (new) Forwarded to _new-worktree.sh: branch from the
+#                        origin ref already fetched.
 #   --dry-run            Show what would happen, do nothing.
 #   --only <path|branch> (prune) Prune exactly one worktree.
 #   --pr-cache <file>    (prune --only) Read the PR list from <file> instead of
@@ -78,11 +88,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 USAGE_TEXT='Usage: worktree.sh new <branch-name> [flags]   prune, then create the worktree
        worktree.sh prune [flags]               prune merged worktrees only
        worktree.sh pr-cache                    print origin'"'"'s PR list as a --pr-cache file
+       worktree.sh resume [--check] <branch>   fetch an existing branch, recreate its worktree
 
-  branch-name          type/slug (feat/foo, chore/bar, ...). new needs one;
-                        prune takes none.
+  branch-name          type/slug (feat/foo, chore/bar, ...). new and resume
+                        need one; prune takes none.
 
 Flags:
+  --check               (resume) Write nothing: print local|origin|both|none|unknown.
   --prune-only          Prune only; skip create even if branch-name given.
   --only <path|branch>  Prune exactly ONE worktree (implies --prune-only), still
                         subject to every prune gate. Exits non-zero when the
@@ -107,6 +119,8 @@ Flags:
                         another branch.
   --no-prune            Skip prune; only create.
   --no-install         Forward to _new-worktree.sh (skip jira install).
+  --no-fetch            Forward to _new-worktree.sh (branch from the origin ref
+                        already fetched; a many-worktree caller fetches once).
   --dry-run             Show plan; do nothing.
   --health              Read-only: print only alarm lines (LOST-COMMITS, STUCK,
                         SWEEP-ERROR); empty output = healthy. Exit 1 on any
@@ -123,6 +137,9 @@ Flags:
   --verbose, -v         Stream subprocess output.
   -h, --help            This message.
 
+Many worktrees at once: scripts/handover/chief-kit/worktrees-parallel.sh checks
+every branch name first, prunes and fetches once, then creates them in parallel.
+
 Note: this command never uses `git worktree remove --force`. For force
 removal (e.g., orphaned admin record, stuck lock), run
 `git worktree remove --force <path>` manually.'
@@ -138,8 +155,9 @@ print_help() {
 
 SUBCMD=""
 case "${1:-}" in
-    new|prune|pr-cache) SUBCMD="$1"; shift ;;
+    new|prune|pr-cache|resume) SUBCMD="$1"; shift ;;
 esac
+RESUME_CHECK=0
 BRANCH=""
 PRUNE_ONLY=0
 ONLY_TARGET=""
@@ -148,6 +166,7 @@ PR_CACHE_SCOPE_BRANCH=""
 ONLY_ALLOW_UNMERGED=0
 NO_PRUNE=0
 NO_INSTALL=0
+NO_FETCH=0
 DRY_RUN=0
 VERBOSE=0
 HEALTH=0
@@ -169,7 +188,9 @@ while [ $# -gt 0 ]; do
             fi
             PR_CACHE_FILE="$2"; shift 2 ;;
         --no-prune)   NO_PRUNE=1; shift ;;
+        --check)      RESUME_CHECK=1; shift ;;
         --no-install) NO_INSTALL=1; shift ;;
+        --no-fetch)   NO_FETCH=1; shift ;;
         --dry-run)           DRY_RUN=1; shift ;;
         --health)            HEALTH=1; shift ;;
         --orphans)           ORPHANS=1; shift ;;
@@ -207,10 +228,25 @@ elif [ "$SUBCMD" = "prune" ]; then
 elif [ "$SUBCMD" = "new" ] && [ -z "$BRANCH" ]; then
     echo "ERR clean-garden: new needs a branch-name" >&2
     usage_err
+elif [ "$SUBCMD" = "resume" ]; then
+    if [ -z "$BRANCH" ]; then
+        echo "ERR clean-garden: resume needs a branch-name" >&2
+        usage_err
+    fi
+    if [ "$PRUNE_ONLY" -eq 1 ] || [ "$NO_PRUNE" -eq 1 ] || [ "$NO_FETCH" -eq 1 ] || [ "$HEALTH" -eq 1 ] || [ "$ORPHANS" -eq 1 ]; then
+        echo "ERR clean-garden: resume takes only a branch-name and --check, --no-install, --dry-run, --verbose" >&2
+        exit 2
+    fi
+    NO_PRUNE=1
 elif [ -z "$SUBCMD" ] && [ -n "$BRANCH" ] && [ "$PRUNE_ONLY" -eq 0 ] && [ -z "$ONLY_TARGET" ]; then
     NO_PRUNE=1   # bare `worktree.sh <branch>`: the older create-only form
 elif [ -z "$SUBCMD" ] && [ -z "$BRANCH" ]; then
     usage_err   # no verb and no branch (bare, flags only, or ""): never prune by accident
+fi
+
+if [ "$RESUME_CHECK" -eq 1 ] && [ "$SUBCMD" != "resume" ]; then
+    echo "ERR clean-garden: --check belongs to resume (worktree.sh resume --check <branch>)" >&2
+    exit 2
 fi
 
 if [ "$HEALTH" -eq 1 ] && { [ -n "$BRANCH" ] || [ -n "$ONLY_TARGET" ] || [ "$PRUNE_ONLY" -eq 1 ] || [ "$NO_PRUNE" -eq 1 ] || [ "$DRY_RUN" -eq 1 ] || [ "$NO_INSTALL" -eq 1 ]; }; then
@@ -258,9 +294,6 @@ log() {
 # Reporting only: nothing here changes what a sweep prunes.
 #   row: <key>\t<first-seen epoch>\t<sweeps skipped>\t<reason>
 #   key: the worktree path, or the branch name for a partial prune
-# ponytail: last-writer-wins — two sweeps racing the same repo can lose one
-# counter increment (the alarm then fires one sweep late); a sweep that could
-# not read the forge leaves the file untouched rather than guess.
 STUCK_DIR="$(cd "$COMMON_DIR" 2>/dev/null && pwd || printf '%s' "$COMMON_DIR")/sweep-health"
 STUCK_STATE="$STUCK_DIR/stuck.tsv"
 STUCK_SEEN=""
@@ -498,7 +531,7 @@ load_pr_cache_file() {
 
 if [ -n "$PR_CACHE_FILE" ]; then
     load_pr_cache_file
-elif [ "$HAVE_FORGE" -eq 1 ] && [ "$FORGE_KIND" = "github" ]; then
+elif [ "$NO_PRUNE" -eq 0 ] && [ "$HAVE_FORGE" -eq 1 ] && [ "$FORGE_KIND" = "github" ]; then
     if [ -n "$ORIGIN_NWO" ]; then
         if ORIGIN_PR_CACHE=$(fetch_github_pr_cache "$ORIGIN_NWO" 2>/dev/null); then
             ORIGIN_PR_CACHE_OK=1
@@ -663,7 +696,7 @@ is_ignorable_stray() {
         # WORKER_SESSION_SCRATCH_OK=0 on the --only-allow-unmerged path (the branch never
         # merged): a no-commit worker's scratch may be its only copy, so only
         # the tool churn above stays discardable there.
-        .scratch/*|.himmel-scratch/*|.os-verify-logs-*/*) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
+        .scratch/*|.himmel-scratch/*|.os-verify-logs-*/*|.base-qmd-check/*|.superpowers/*) [ "$WORKER_SESSION_SCRATCH_OK" -eq 1 ] && return 0; return 1 ;;
         # A case `*` matches "/", so the filename shapes below need an
         # explicit no-slash guard or `.pr-body-notes/design.md` would match.
         */*) return 1 ;;
@@ -778,7 +811,7 @@ classify_worktree() {
     if [ -z "$untracked" ]; then echo "clean"; return 0; fi
     while IFS= read -r u; do
         [ -z "$u" ] && continue
-        if is_ignorable_stray "$u"; then
+        if is_ignorable_stray "$u" || { case "$u" in node_modules|*/node_modules) [ -L "$wt/$u" ] ;; *) false ;; esac; }; then
             strays="${strays:+$strays }$u"
         else
             nonign="${nonign:+$nonign }$u"
@@ -2079,11 +2112,6 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             # to write at all (the path is simply gone) — never silently
             # discarded. Permanent deletion is deferred to the reap pass
             # below, on a LATER run.
-            # ponytail: assumes stray_dir ($STRAY_HOME, under PRIMARY_WORKTREE)
-            # and STRAY_QUARANTINE_DIR ($COMMON_DIR, also under PRIMARY_WORKTREE)
-            # always share a filesystem, so mv is a single rename() rather than
-            # a copy-and-delete fallback; revisit if himmel ever supports a
-            # worktrees dir or git-common-dir mounted on a separate filesystem.
             if ! mkdir -p "$STRAY_QUARANTINE_DIR" 2>/dev/null; then
                 echo "WARN clean-garden: could not create quarantine dir $STRAY_QUARANTINE_DIR — refusing to sweep $stray_dir" >&2
                 note_stuck "$stray_dir" "stray husk refused: quarantine dir unavailable"
@@ -2185,10 +2213,6 @@ if [ "$NO_PRUNE" -eq 0 ]; then
             # that take wall-clock time, and a write landing during that scan
             # would be invisible to a check made only beforehand. Checking
             # again right here shrinks the window to the rm -rf call itself.
-            # ponytail: a write landing in that last instant is still lost —
-            # there is no cross-process lock, so a truly atomic
-            # check-then-delete isn't possible without one; revisit only if
-            # this is ever observed in practice.
             if quar_newer_out=$(find "$quar_dir" -newer "$quar_sidecar" -print 2>/dev/null); then
                 if [ -n "$quar_newer_out" ]; then
                     continue   # something wrote here since quarantining
@@ -2430,7 +2454,10 @@ fi
 
 # Create phase — delegate to _new-worktree.sh.
 NW_ARGS=("$BRANCH")
+[ "$SUBCMD" = "resume" ] && NW_ARGS+=("--resume")
+[ "$RESUME_CHECK" -eq 1 ] && NW_ARGS+=("--check")
 [ "$NO_INSTALL" -eq 1 ] && NW_ARGS+=("--no-install")
+[ "$NO_FETCH" -eq 1 ] && NW_ARGS+=("--no-fetch")
 [ "$VERBOSE" -eq 1 ] && NW_ARGS+=("--verbose")
 
 # Dry-run is intentionally NOT forwarded — _new-worktree.sh has no --dry-run

@@ -29,17 +29,18 @@ The chief supplies these paths in the launching shell:
   install is allowed by this entry point.
 - `STATECHART`: the single executable path to the reviewed `/statechart`
   compiler: an external copy of `cursor/plugins` at
-  `4dd1d05818d19792e7cd6e818f1667f95f7e1dbe`, path
+  `bf0c7cd80abdbf7fe47b634978a7d1b4071f71a7`, path
   `pstack/skills/statechart/scripts/statechart`, with tree SHA-256
-  `569c34baed9a2b1e56029556aa04d6e4b2b2ca3c7211f5ac4ab8049d1319eb13`.
+  `bdaaae64c31c8a71f50d76f2168379d728ea6744007b70453e6f8865791b13d6`.
   For a path ending in `marketplace/plugins/pstack/skills/statechart/scripts/statechart`,
   the vendored tree as landed on main (squash `7844b4172`, PR 4327; reviewed
   at `ff8f35c3bb172d03dec3fdf93eaa539a5685d3ad`, whose only later change is in
   `test/cli.test.ts`: a TLA2TOOLS sha helper, under which about 40 replay tests
   skip without the pinned jar, and a missing-Java test matched loosely on
-  ENOENT), and a later change in `test/render.test.ts` (`608952484`,
-  the render test uses a temp cache dir and a temp HOME for npm), instead requires
-  `b9b92cc42e188b446641e7c7a4aeb8fe33d4519b28def3d790a4699c94f71a5c`.
+  ENOENT), a later change in `test/render.test.ts` (`608952484`,
+  the render test uses a temp cache dir and a temp HOME for npm), and the
+  re-vendors to `bf0c7cd8` (pstack 0.15.42) and `0b46ec39` (pstack 0.15.46), instead requires
+  `101703b74b084c2bbc497ca54900cf91da85507abff3d16c50c36cd31e5cb3c2`.
   `test-model-check-report.sh` fails if the vendored tree in the checkout stops
   hashing to this pin.
   That variant changes `run.ts` to forbid automatic installation and includes
@@ -138,6 +139,18 @@ and the report path. `succession-tracker.sh` reports quote-backs; it does not
 itself release the predecessor's lock. Model the relay-before-release rule
 from `running-a-chief.md` separately from the tracker tally. Delivery is enough
 before release; quote-back is not required before the predecessor exits.
+
+## Ticket ownership model
+
+The rule "a ticket is In Progress only while a live owner holds it" has its own model in the state bucket,
+`<bucket>/specs/models/ticket-ownership/`: `TicketOwnership.tla` with a `new.cfg` that holds
+(`InProgressImpliesOwner`, `NoStuckUnflagged`, `HeldLeavesInProgress`) and one `red-*.cfg` per rule that sets
+`RULE = "old"` (the date-based wait) and must fail that rule. `chart/` holds the one-ticket statechart (`chart.mmd`).
+It is not a PR evidence report, so `model-check-report.sh` (which needs a PR touching one of the two targets) is not
+used: run TLC directly with the jar `setup-statechart.sh --check` names
+(`java -cp <tla2tools.jar> tlc2.TLC -config new.cfg TicketOwnership.tla`), and draw the chart with the vendored
+`statechart` script under the same 60 s / 512 MiB limits. The model's code anchor is `status-drift.sh`: change the
+classification there and re-run all four configs.
 
 No third target is selected here. Next candidates, in order: the
 ci-orchestrator lease (expiry/renewal ownership), then RETASK nonce/single-writer

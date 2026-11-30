@@ -58,16 +58,25 @@ for marker in PARKED-USAGE PARKED-BANK; do
     check "$marker second owner is recorded as the lock holder" "$TS_OWNER_DOC" "$tmp/parked.md"
 done
 
-# A wrapped owner with no PR and no merge row: an In Progress ticket stays In Progress (D6n) only when
-# the brief says Completes ticket: no above ## Results; every other brief keeps D6 (To Do).
 brief() { # <flag-line|-> - the owner doc: the Completes ticket line (when given) above ## Results
     { [ "$1" = - ] || printf '> **Completes ticket:** %s\n\n' "$1"
       printf '## Results (newest at the bottom)\n- 10:00 WRAPPED — ended\n'; } > "$tmp/owner.md"
     jq -nc --arg doc "$tmp/owner.md" '{doc:$doc,docs:[$doc],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
     ts_derive HIMMEL-9001
 }
-brief no
-check "completes no: an In Progress ticket stays In Progress" "$TS_RULE/$TS_DERIVED" 'D6n/In Progress'
+printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/lock-free.sh"
+printf '#!/usr/bin/env bash\necho "status: HELD"; exit 11\n' > "$tmp/lock-held.sh"
+printf '#!/usr/bin/env bash\necho "status: STALE-DEAD"; exit 12\n' > "$tmp/lock-dead.sh"
+chmod +x "$tmp/lock-free.sh" "$tmp/lock-held.sh" "$tmp/lock-dead.sh"
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-held.sh" brief no
+check "11376 completes no, the wrapped owner still holds its lock: D6n derives To Do, one rule on every wrap" "$TS_RULE/$TS_DERIVED" 'D6n/To Do'
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" brief no
+check "10955 completes no, no live lock: D6n derives To Do" "$TS_RULE/$TS_DERIVED" 'D6n/To Do'
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-dead.sh" brief no
+check "10955 completes no, a STALE-DEAD lock is no live lock: D6n To Do" "$TS_RULE/$TS_DERIVED" 'D6n/To Do'
+printf '#!/usr/bin/env bash\nexit 3\n' > "$tmp/lock-err.sh"; chmod +x "$tmp/lock-err.sh"
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-err.sh" brief no
+check "11376 completes no, a wrapped owner's lock answer is not read: D6n To Do" "$TS_RULE/$TS_DERIVED" 'D6n/To Do'
 brief yes
 check "completes yes: To Do" "$TS_RULE/$TS_DERIVED" 'D6/To Do'
 brief -
@@ -87,13 +96,167 @@ rbrief() { # <flag-line> <resume_brief: path|-> - the brief file (flag line abov
     TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_derive HIMMEL-9001
 }
 rbrief no "$tmp/rb.md"
-check "9323 unreadable owner doc: the resume_brief says completes no, so D6n and In Progress" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6n/In Progress'
+check "9323 unreadable owner doc: the resume_brief says completes no, so D6n, and no live lock, so To Do" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6n/To Do'
 rbrief no -
 check "9323 unreadable owner doc, no resume_brief: D6 (control)" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6/To Do'
 rbrief yes "$tmp/rb.md"
 check "9323 unreadable owner doc, the resume_brief says completes yes: D6 (control)" "$TS_RULE/$TS_DERIVED" 'D6/To Do'
 rbrief no "$tmp/missing-brief.md"
 check "9323 unreadable owner doc, the resume_brief names an unreadable file: D6 (control)" "$TS_RULE/$TS_DERIVED" 'D6/To Do'
+
+gonerec() {
+    jq -nc --arg doc "$1" '{doc:$doc,docs:[$doc],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
+    TICKET_STATUS_QUEUE_LOCK="$2" ts_derive HIMMEL-9001
+}
+mkdir -p "$tmp/bucket11376"
+for gone in "$tmp/bucket11376/HIMMEL-9001-N1-archived.md" "$tmp/vanished-11376/pa/HIMMEL-9001-N2-relay.md"; do
+    gonerec "$gone" "$tmp/lock-free.sh"
+    check "11376 ${gone##*/}: a missing recorded doc with a free lock ends ownership" "$TS_WORKER_STATE/$TS_DERIVED" 'wrapped/To Do'
+    ts_owner HIMMEL-9001 >/dev/null
+    check "11376 ${gone##*/}: the ticket has no owner" "$TS_OWNER_ANS" none
+    check "11376 ${gone##*/}: ts_worker_state still reads it unknown, so the dispatcher holds an unreadable sibling doc" "$(TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_worker_state "$gone")" unknown
+    gonerec "$gone" "$tmp/lock-held.sh"
+    check "11376 ${gone##*/}: control, a held lock still owns the ticket" "$TS_RULE/$TS_DERIVED" 'D5/In Progress'
+done
+
+mkdir -p "$tmp/sdbin"
+cat > "$tmp/sdbin/python3" <<'EOF'
+#!/usr/bin/env bash
+if [ -n "${SD_DOC:-}" ] && [ "${2##*/}" = fleet_runtime.py ] && [ "${3-}" = disposition ] && [ "${4-}" = "--doc=$SD_DOC" ]; then
+    printf '%s\n' "$SD_WORD"
+    exit 0
+fi
+exec "$SD_REAL_PYTHON" "$@"
+EOF
+chmod +x "$tmp/sdbin/python3"
+SD_REAL_PYTHON=$(command -v python3)
+export SD_REAL_PYTHON
+launched_gone="$tmp/bucket11376/HIMMEL-9001-N3-launched.md"
+PATH="$tmp/sdbin:$PATH" SD_DOC="$launched_gone" SD_WORD='"launched"' gonerec "$launched_gone" "$tmp/lock-free.sh"
+check "11376 a missing doc with a launched attempt and a free lock stays owned" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'unknown/D5/In Progress'
+printf '#!/usr/bin/env bash\nexit 3\n' > "$tmp/lock-err.sh"
+chmod +x "$tmp/lock-err.sh"
+sib() {
+    local b="$tmp/sb.md"
+    printf -- '- 10:00 WRAPPED — primary ended\n' > "$tmp/sa.md"
+    printf -- '\n' > "$tmp/sc.md"
+    if [ "${4:-}" = dir ]; then b="$tmp/sbdir.md"; mkdir -p "$b"; else printf -- '%s\n' "$2" > "$b"; fi
+    [ "${4:-}" != unreadable ] || chmod 000 "$b"
+    jq -nc --arg a "$tmp/sa.md" --arg b "$b" --arg c "${5:+$tmp/sc.md}" '{doc:$a,docs:([$a,$b] + (if $c == "" then [] else [$c] end)),prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
+    PATH="$tmp/sdbin:$PATH" SD_DOC="${1:+$b}" SD_WORD="$1" TICKET_STATUS_QUEUE_LOCK="${3:-$tmp/lock-free.sh}" ts_derive HIMMEL-9001
+    [ "${4:-}" != unreadable ] || chmod 644 "$b"
+}
+for word in pending committed unknown; do
+    sib "\"$word\"" ''
+    check "X07-3 a sibling whose attempt is $word keeps the ticket owned" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'unknown/D5/In Progress'
+    check "X07-3 a sibling whose attempt is $word is the owner doc" "$TS_OWNER_DOC" "$tmp/sb.md"
+done
+sib '"pending"' '- 10:00 WRAPPED — sibling ended'
+check "X07-3 a sibling with a pending attempt after its own wrap is not provably ended" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'unknown/D5/In Progress'
+sib '' ''
+check "X07-3 control: a sibling with no attempt, no marker and a free lock leaves the primary's wrap" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6/To Do'
+check "X07-3 control: and names no owner doc" "$TS_OWNER_DOC" ''
+for word in legacy refused complete; do
+    sib "\"$word\"" ''
+    check "X07-3 control: a sibling with a $word disposition, no marker and a free lock leaves the primary's wrap" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6/To Do'
+done
+sib '' '- 10:00 WRAPPED — sibling ended'
+check "X07-3 control: a sibling that wrapped itself leaves the primary's wrap" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6/To Do'
+check "X07-3 control: a sibling that wrapped itself is no owner doc" "$TS_OWNER_DOC" ''
+sib '"launched"' ''
+check "X07-3 a sibling whose attempt is launched, with no marker and a free lock, keeps the ticket owned" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'unknown/D5/In Progress'
+check "X07-3 a sibling whose attempt is launched, with no marker and a free lock, is the owner doc" "$TS_OWNER_DOC" "$tmp/sb.md"
+sib '"launched"' '- 10:00 WRAPPED — sibling ended'
+check "X07-3 control: a sibling whose attempt is launched and that wrapped itself leaves the primary's wrap" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6/To Do'
+check "X07-3 control: a sibling whose attempt is launched and that wrapped itself is no owner doc" "$TS_OWNER_DOC" ''
+sib '' '' "$tmp/lock-err.sh"
+check "X07-3 a sibling whose lock read fails keeps the ticket owned" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'unknown/D5/In Progress'
+check "X07-3 a sibling whose lock read fails is the owner doc" "$TS_OWNER_DOC" "$tmp/sb.md"
+sib '' '- 10:00 WRAPPED — sibling ended' "$tmp/lock-err.sh"
+check "X07-3 control: a sibling that wrapped itself leaves the primary's wrap whatever its lock read says" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6/To Do'
+check "X07-3 control: a sibling that wrapped itself is no owner doc whatever its lock read says" "$TS_OWNER_DOC" ''
+mkdir -p "$tmp/bk"
+printf -- '- 10:00 WRAPPED — primary ended\n' > "$tmp/bk/HIMMEL-9001-N1-a.md"
+printf -- '- 10:00 LIVE — running\n' > "$tmp/bk/HIMMEL-9001-N2-b.md"
+jq -nc --arg a "$tmp/bk/HIMMEL-9001-N1-a.md" '{doc:$a,docs:[$a],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-held.sh" ts_derive HIMMEL-9001
+check "11128 an unrecorded bucket sibling holding its lock keeps the ticket In Progress" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'live/D5/In Progress'
+check "11128 the unrecorded sibling is the owner doc" "$TS_OWNER_DOC" "$tmp/bk/HIMMEL-9001-N2-b.md"
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_derive HIMMEL-9001
+check "11128 control: the same sibling with a free lock leaves the wrap" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6/To Do'
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-err.sh" ts_derive HIMMEL-9001
+check "11128 an unrecorded bucket sibling whose lock read fails keeps the ticket In Progress" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'unknown/D5/In Progress'
+rm -f "$tmp/bk/HIMMEL-9001-N2-b.md"
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-held.sh" ts_derive HIMMEL-9001
+check "11128 control: a single doc in the bucket still leaves the wrap" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6/To Do'
+printf x > "$tmp/probe-un.md"
+chmod 000 "$tmp/probe-un.md"
+if [ -r "$tmp/probe-un.md" ]; then un_ok=no; else un_ok=yes; fi
+chmod 644 "$tmp/probe-un.md"
+session_up() {
+    WORKER_SESSION_DOC="$1" python3 -I -c 'import ctypes,time; ctypes.CDLL(None).prctl(15,b"claude",0,0,0); time.sleep(60)' &
+    SESSION_PID=$!
+    for _ in 1 2 3 4 5 6 7 8 9 10; do [ "$(cat "/proc/$SESSION_PID/comm" 2>/dev/null)" != claude ] || break; sleep 0.1; done
+}
+session_down() { kill "$SESSION_PID" 2>/dev/null; wait "$SESSION_PID" 2>/dev/null; SESSION_PID=""; }
+if [ -d /proc/self ]; then proc_ok=yes; else proc_ok=no; fi
+for word in legacy refused complete; do
+    sib "\"$word\"" '- 10:00 PARKED-USAGE — sibling parked'
+    check "X07-3 a sibling with a $word attempt, a free lock and a PARKED-USAGE marker keeps the ticket owned" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'parked/D5/In Progress/sb.md'
+    for marker in LIVE READY BLOCKED; do
+        if [ "$proc_ok" = no ]; then
+            echo "SKIP - 10682 a sibling with a $word attempt, a free lock, a $marker marker and no session: no /proc to scan"
+            continue
+        fi
+        sib "\"$word\"" "- 10:00 $marker — sibling working"
+        check "10682 a sibling with a $word attempt, a free lock, a $marker marker and no live session does not own the ticket" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'wrapped/D6/To Do/'
+        session_up "$tmp/sb.md"
+        sib "\"$word\"" "- 10:00 $marker — sibling working"
+        session_down
+        check "10682 control: a sibling with a $word attempt, a free lock, a $marker marker and a live session keeps the ticket owned" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'unknown/D5/In Progress/sb.md'
+    done
+    sib "\"$word\"" '' '' dir
+    check "X07-3 a sibling with a $word attempt, a free lock and a doc that is a directory keeps the ticket owned" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'unknown/D5/In Progress/sbdir.md'
+    if [ "$un_ok" = yes ]; then
+        sib "\"$word\"" 'x' '' unreadable
+        check "X07-3 a sibling with a $word attempt, a free lock and an unreadable doc keeps the ticket owned" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'unknown/D5/In Progress/sb.md'
+    else
+        echo "SKIP - X07-3 a sibling with a $word attempt, a free lock and an unreadable doc keeps the ticket owned: this user reads a mode 000 file"
+    fi
+done
+sib '"refused"' '- 10:00 WRAPPED — sibling ended'
+check "X07-3 control: a sibling with a refused attempt and a WRAPPED marker leaves the primary's wrap" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'wrapped/D6/To Do/'
+sib '"complete"' '- 10:00 HALTED — out of budget'
+check "X07-3 control: a sibling with a complete attempt and a HALTED marker leaves the primary's wrap" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'wrapped/D6/To Do/'
+sib '"launched"' '- 10:00 WRAPPED — sibling ended' '' '' any
+check "X07-3 control: a launched sibling that wrapped itself leaves no sign behind for the next sibling (none, no marker, free lock)" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'wrapped/D6/To Do/'
+rt_sib() {
+    local a="$tmp/rtb-$1/HIMMEL-9001-N1-a.md" b="$tmp/rtb-$1/HIMMEL-9001-N2-b.md" m="$tmp/rtb-$1/chief.fleet.json" fm="$HERE/../handover/chief-kit/fleet-manifest.sh"
+    mkdir -p "$tmp/rtb-$1" "$tmp/rth-$1"
+    printf -- '---\ndescription: a\n---\n> **Prior art:** none found (offline fixture)\n\n# a\n## Results\n- 10:00 WRAPPED — primary ended\n' > "$a"
+    printf -- '---\ndescription: b\n---\n> **Prior art:** none found (offline fixture)\n\n# b\n## Results\n' > "$b"
+    export HOME="$tmp/rth-$1" HIMMEL_FLEET_SLOTS="$tmp/rth-$1/slots" HIMMEL_POLICY_FOLLOWS_HOME=1
+    bash "$fm" control init "$m" --target 2 >/dev/null 2>&1 || { printf 'fixture failed: control init'; return 0; }
+    bash "$fm" add "$m" "$b" --lane native --pending >/dev/null 2>&1 || { printf 'fixture failed: add'; return 0; }
+    bash "$fm" control set "$m" --mode active --expect-gen 1 >/dev/null 2>&1 || { printf 'fixture failed: control set'; return 0; }
+    bash "$fm" runtime begin --doc "$b" --manifest "$m" --name b --attempt-id one --pid $$ >/dev/null 2>&1 || { printf 'fixture failed: begin'; return 0; }
+    if [ "$1" = launched ]; then
+        printf '#!/bin/bash\nexit 0\n' > "$tmp/rth-$1/ps"
+        chmod +x "$tmp/rth-$1/ps"
+        FLEET_LAUNCH_DOC="$b" FLEET_LAUNCH_MANIFEST="$m" FLEET_LAUNCH_ATTEMPT=one CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_WORKER=b \
+            CADENCE_USAGE_CALLER_PID=$$ CADENCE_USAGE_LANE=native CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_CACHE="$tmp/rth-$1/missing-cache" \
+            CADENCE_USAGE_LEDGER="$tmp/rth-$1/cadence.jsonl" FLEET_PS_CMD="$tmp/rth-$1/ps" FLEET_CAP_OK=1 HIMMEL_API_LANE=on \
+            bash "$HERE/usage-preflight.sh" >/dev/null 2>&1 || { printf 'fixture failed: preflight'; return 0; }
+        bash "$fm" runtime commit --doc "$b" --manifest "$m" --name b --attempt-id one --pid $$ >/dev/null 2>&1 || { printf 'fixture failed: commit'; return 0; }
+        bash "$fm" runtime outcome --doc "$b" --manifest "$m" --name b --attempt-id one --pid $$ --phase launched >/dev/null 2>&1 || { printf 'fixture failed: outcome'; return 0; }
+    fi
+    [ "$(python3 -I "$HERE/fleet_runtime.py" disposition --doc="$b")" = "\"$1\"" ] || { printf 'fixture failed: phase'; return 0; }
+    jq -nc --arg a "$a" --arg b "$b" '{doc:$a,docs:[$a,$b],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
+    TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_derive HIMMEL-9001
+    printf '%s/%s/%s' "$TS_WORKER_STATE" "$TS_RULE" "$TS_DERIVED"
+}
+check "X07-3 a sibling with a real pending managed attempt keeps the ticket owned" "$(rt_sib pending)" 'unknown/D5/In Progress'
+check "X07-3 a sibling with a real launched managed attempt, a free lock and no marker keeps the ticket owned" "$(rt_sib launched)" 'unknown/D5/In Progress'
 
 tm() { printf -- '%s\n' "$@" > "$tmp/tm.md"; ts_marker_newest "$tmp/tm.md"; }
 check "9323 a clean WRAPPED line is WRAPPED (control)" "$(tm '- 10:00 LIVE — x' '- 10:10 WRAPPED')" WRAPPED
@@ -104,6 +267,37 @@ check "9323 a marker word glued to more letters is no marker" "$(tm '- 10:00 LIV
 check "9323 a marker word later in the line is no marker" "$(tm '- 10:00 LIVE — x' '- 10:10 note: WRAPPED')" LIVE
 printf -- '- 10:00 LIVE — x\n- 10:10 HALTED: out of budget\n' > "$tmp/tm.md"
 check "9323 HALTED with trailing text reads as a wrapped owner (lock held)" "$(ts_worker_state "$tmp/tm.md")" wrapped
+
+check "10673 a SUCCESSION after WRAPPED leaves WRAPPED the newest marker" "$(tm '- 10:00 LIVE — x' '- 22:30 WRAPPED — merged' '- 09:00 SUCCESSION accepted: AQ replaces AP')" WRAPPED
+check "10673 a bus-adopt and a SUCCESSION after WRAPPED leave WRAPPED the newest marker" \
+    "$(tm '- 10:00 LIVE — x' '- 22:30 WRAPPED — merged' '- 09:00 bus-adopt: adopted: d console AP → AQ [via anchor]' '- 09:00 SUCCESSION accepted: AQ replaces AP')" WRAPPED
+check "10673 a SUCCESSION after HALTED leaves HALTED the newest marker" "$(tm '- 10:00 LIVE — x' '- 22:30 HALTED — out of budget' '- 09:00 SUCCESSION accepted: AQ replaces AP')" HALTED
+check "10673 control: a SUCCESSION after LIVE is the newest marker" "$(tm '- 10:00 LIVE — x' '- 09:00 SUCCESSION accepted: AQ replaces AP')" SUCCESSION
+check "10673 control: a LIVE after a SUCCESSION after WRAPPED is the newest marker" "$(tm '- 22:30 WRAPPED — merged' '- 09:00 SUCCESSION accepted: AQ replaces AP' '- 09:10 LIVE — resumed')" LIVE
+printf -- '- 10:00 LIVE — x\n- 22:30 WRAPPED — merged\n- 09:00 bus-adopt: adopted: d console AP → AQ [via anchor]\n- 09:00 SUCCESSION accepted: AQ replaces AP\n' > "$tmp/tm.md"
+check "10673 a WRAPPED doc with a later SUCCESSION and a free lock reads wrapped" "$(TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_worker_state "$tmp/tm.md")" wrapped
+sib '' "$(printf -- '- 10:00 LIVE — x\n- 22:30 WRAPPED — merged\n- 09:00 SUCCESSION accepted: AQ replaces AP')"
+check "10673 a sibling that wrapped before a SUCCESSION leaves the primary's wrap" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'wrapped/D6/To Do/'
+
+n5870="$(printf -- '# HIMMEL-9001 — abandoned worker\n\n## Results (newest at the bottom)\n- 09:10 LIVE — started\n- 11:40 FINDING — a question\n- 11:55 RESOLVED — ruling received\n- 12:30 LIVE — still working')"
+if [ "$proc_ok" = yes ]; then
+    sib '' "$n5870"
+    check "10682 an abandoned sibling (newest LIVE, never wrapped, free lock, no session) does not own the ticket" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'wrapped/D6/To Do/'
+    printf 'HIMMEL-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
+    printf '> **Completes ticket:** no\n\n## Results (newest at the bottom)\n- 10:00 WRAPPED — primary ended\n' > "$tmp/sa-no.md"
+    printf -- '%s\n' "$n5870" > "$tmp/sb.md"
+    jq -nc --arg a "$tmp/sa-no.md" --arg b "$tmp/sb.md" '{doc:$a,docs:[$a,$b],prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
+    TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" ts_derive HIMMEL-9001
+    check "10682 an abandoned sibling beside a completes-no primary keeps D6n, not D5" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED" 'wrapped/D6n/To Do'
+    session_up "$tmp/sb.md"
+    sib '' "$n5870"
+    session_down
+    check "10682 control: the same sibling with a live session keeps the ticket owned" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'unknown/D5/In Progress/sb.md'
+else
+    echo "SKIP - 10682 an abandoned sibling does not own the ticket: no /proc to scan"
+fi
+sib '' "$n5870" "$tmp/lock.sh"
+check "10682 control: the same sibling with its lock held keeps the ticket owned" "$TS_WORKER_STATE/$TS_RULE/$TS_DERIVED/${TS_OWNER_DOC##*/}" 'live/D5/In Progress/sb.md'
 
 hd="$tmp/hard"
 mkdir -p "$hd/-state/workers"
@@ -127,6 +321,51 @@ for jstatus in "To Do" "In Progress"; do
     ts_derive HIMMEL-9001
     check "never had a worker, closed PRs only, Jira $jstatus: D7 no-write, not D5" "$TS_RULE/$TS_DERIVED" 'D7/no-write'
 done
+
+nodoc() {
+    printf 'HIMMEL-9001\tTask\t%s\n' "$1" > "$TS_SNAPSHOT_DIR/jira.tsv"
+    printf '%s' "$2" > "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
+    jq -nc '{prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
+    ts_derive HIMMEL-9001
+}
+nd_partial='{"ts":"2026-11-19T21:18:00Z","event":"merge","key":"HIMMEL-9001","pr":"21","repo":"octo/repo","contract":"no","result":"noop"}'
+nodoc "IN CI" "$nd_partial"$'\n'
+check "10538 no worker doc, a contract=no merge row, Jira IN CI: D5c, not D7, and no lock, so To Do (10955)" "$TS_RULE/$TS_DERIVED" 'D5c/To Do'
+nodoc "IN CI" '{"ts":"2026-11-19T21:18:00Z","event":"merge","key":"HIMMEL-9001","pr":"21","repo":"octo/repo","contract":"no","result":"noop","remainder":"owed","owed":"chief","owed_due":"2026-11-22"}'$'\n'
+check "10538 no worker doc, a contract=no merge row whose remainder names its owner, Jira IN CI: D5d To Do" "$TS_RULE/$TS_DERIVED/$TS_D5D_OWNER" 'D5d/To Do/chief by 2026-11-22'
+for jstatus in "To Do" "In Progress" "In Review"; do
+    nodoc "$jstatus" "$nd_partial"$'\n'
+    check "10538 no worker doc, a contract=no merge row, Jira $jstatus: skip D7, a hand-set status is never moved" "$TS_RESULT/$TS_RULE/$TS_DERIVED" 'skip/D7/no-write'
+done
+nodoc "In Progress" '{"ts":"2026-11-19T21:18:00Z","event":"merge","key":"HIMMEL-9001","pr":"21","repo":"octo/repo","contract":"no","result":"noop","remainder":"owed","owed":"chief","owed_due":"2026-11-22"}'$'\n'
+check "10538 no worker doc, a contract=no merge row whose remainder names its owner, Jira In Progress: skip D7, not D5d To Do" "$TS_RESULT/$TS_RULE/$TS_DERIVED" 'skip/D7/no-write'
+nodoc "IN CI" '{"ts":"t","event":"sweep","key":"HIMMEL-9001","result":"moved","rule":"D5c","stage":"merged-no-row","merged_pr":"31"}'$'\n'
+check "10538 no worker doc, no merge row, a logged merged-no-row PR, Jira IN CI: D5c with stage merged-no-row" "$TS_RULE/$TS_DERIVED/$TS_STAGE/$TS_MERGED_PR" 'D5c/To Do/merged-no-row/31'
+nodoc "IN CI" '{"ts":"t","event":"sweep","key":"HIMMEL-9001","result":"moved","rule":"D5d","stage":"merged-no-row","merged_pr":"31","owner":"HIMMEL-9002"}'$'\n'
+check "10538 no worker doc, no merge row, a logged merged-no-row PR whose owner is logged, Jira IN CI: D5d with stage merged-no-row" "$TS_RULE/$TS_DERIVED/$TS_STAGE/$TS_D5D_OWNER" 'D5d/To Do/merged-no-row/HIMMEL-9002'
+for jstatus in "To Do" "In Progress" "IN CI"; do
+    nodoc "$jstatus" ''
+    check "10538 control: no PR, no worker doc, no merge row, Jira $jstatus: skip D7" "$TS_RESULT/$TS_RULE/$TS_DERIVED" 'skip/D7/no-write'
+done
+# shellcheck disable=SC2329  # the stubs below stand in for the lib's readers that ts_derive calls
+live_nodoc() { (
+    unset TS_SNAPSHOT_DIR
+    : > "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
+    jq -nc '{prs:{}}' > "$TICKET_STATUS_STATE_DIR/workers/HIMMEL-9001.json"
+    ts_read_jira() { TS_J_STATUS="IN CI"; TS_J_TYPE=Task; }
+    ts_scan_gate() { return 0; }
+    ts_read_prs() { TS_PRS=""; }
+    _ts_gh() { [ "$1 $2" = "pr list" ] && [ -n "${LIVE_GH+x}" ] || return 1; printf '%s\n' "$LIVE_GH"; }
+    ts_derive HIMMEL-9001
+    printf '%s/%s/%s/%s/%s' "$TS_RESULT" "$TS_RULE" "$TS_DERIVED" "$TS_STAGE" "$TS_MERGED_PR"
+) }
+check "10538 no worker doc, no merge row, a merged PR found by the title search, Jira IN CI: D5c with stage merged-no-row" \
+    "$(LIVE_GH='[{"number":31,"title":"fix(x): [HIMMEL-9001] y"}]' live_nodoc)" '/D5c/To Do/merged-no-row/31'
+check "10538 no worker doc, the merged-PR list unreadable: a miss, not D7" "$(live_nodoc)" 'miss//no-write/gh/'
+check "10538 control: no worker doc, no merged PR in the title search: skip D7" "$(LIVE_GH='[]' live_nodoc)" 'skip/D7/no-write//'
+check "10538 control: no worker doc, a merged PR whose first key is another ticket: skip D7" \
+    "$(LIVE_GH='[{"number":32,"title":"fix(x): [HIMMEL-9002] [HIMMEL-9001] y"}]' live_nodoc)" 'skip/D7/no-write//'
+rm -f "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
 printf 'HIMMEL-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
 
 owed_merge() {
@@ -139,10 +378,22 @@ check "10194 an owed-to-chief partial leaves In Progress: D5d To Do" "$TS_RULE/$
 check "10194 the owner names who and the due date" "$TS_D5D_OWNER" 'chief by 2026-11-22'
 owed_merge operator 2026-11-29
 check "10194 an owed-to-operator partial: D5d with the operator named" "$TS_RULE/$TS_D5D_OWNER" 'D5d/operator by 2026-11-29'
-owed_merge chief not-a-date
-check "10194 an owed row with no valid due date stays D5c" "$TS_RULE/$TS_DERIVED" 'D5c/In Progress'
-owed_merge 'chief;x' 2026-11-22
-check "10194 an owed row whose owner is not chief or operator stays D5c" "$TS_RULE/$TS_DERIVED" 'D5c/In Progress'
+owed_merge proof 2026-11-29
+check "11931 an executable proof partial keeps In Progress, with the actual proof owner" "$TS_RULE/$TS_DERIVED/$TS_D5D_OWNER" 'D5d/In Progress/proof by 2026-11-29'
+printf 'HIMMEL-9001\tTask\tIn Review\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
+ts_derive HIMMEL-9001
+check "11931 control: a proof partial not In Progress still derives To Do" "$TS_RULE/$TS_DERIVED" 'D5d/To Do'
+printf 'HIMMEL-9001\tTask\tIn Progress\n' > "$TS_SNAPSHOT_DIR/jira.tsv"
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" owed_merge chief not-a-date
+check "10194 an owed row with no valid due date stays D5c (no live lock: To Do, 10955)" "$TS_RULE/$TS_DERIVED" 'D5c/To Do'
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" owed_merge 'chief;x' 2026-11-22
+check "10194 an owed row whose owner is not chief or operator stays D5c (no live lock: To Do, 10955)" "$TS_RULE/$TS_DERIVED" 'D5c/To Do'
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-held.sh" owed_merge chief not-a-date
+check "11376 D5c whose wrapped owner still holds its lock derives To Do" "$TS_RULE/$TS_DERIVED" 'D5c/To Do'
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-free.sh" owed_merge chief not-a-date
+check "10955 D5c with no live lock derives To Do" "$TS_RULE/$TS_DERIVED" 'D5c/To Do'
+TICKET_STATUS_QUEUE_LOCK="$tmp/lock-err.sh" owed_merge chief not-a-date
+check "11376 D5c: a wrapped owner's lock answer is not read: To Do" "$TS_RULE/$TS_DERIVED" 'D5c/To Do'
 rm -f "$TICKET_STATUS_STATE_DIR/status-events.jsonl"
 opaths() { printf '## Ticket coverage\n- a: done\n- %s: owed → %s by 2026-11-22\n' "$1" "${2:-chief}" | ts_owed_chief_paths "$HERE/pr_remainder.py" K-1 | cut -f1; }
 check "10194 a bare file name is a repo path" "$(opaths 'the INTAKE age (tick.sh, held)')" 'tick.sh'
@@ -199,7 +450,7 @@ ts_done_pending HIMMEL-9103; check "merge-rows: ts_done_pending ignores a not-me
 ts_partial_merge HIMMEL-9105; check "merge-rows: ts_partial_merge reads the row that followed the pre-merge row" "$?" 0
 printf '{"ts":"t","event":"merge","key":"HIMMEL-9106","pr":"16","head":"h16","repo":"owner/r16","contract":"yes","result":"pending","stage":"pre-merge"}\n' > "$tmp/repo.jsonl"
 printf '{"ts":"t","event":"merge","key":"HIMMEL-9107","pr":"16","head":"h16","repo":"owner/other","contract":"yes","result":"pending","stage":"pre-merge"}\n' >> "$tmp/repo.jsonl"
-check "merge-rows: the read names the row's repo, so a same-numbered PR elsewhere is not credited" "$(ts_merge_rows "$tmp/repo.jsonl" | grep -c '"key":"HIMMEL-9106"\|"key":"HIMMEL-9107"')" 1
+check "merge-rows: the read names the row's repo, so a same-numbered PR elsewhere is not credited" "$(ts_merge_rows "$tmp/repo.jsonl" | grep -cE '"key":"[A-Z]+-910(6|7)"')" 1
 check "merge-rows: and only the row of the repo that merged is kept" "$(ts_merge_rows "$tmp/repo.jsonl" | grep -c 'owner/r16')" 1
 : > "$MRGH_LOG"
 check "merge-rows: a spent read budget asks GitHub nothing and counts no unproven row" "$(MERGE_ROWS_BUDGET_SECS=0 ts_merge_rows "$tmp/repo.jsonl" 2>/dev/null | wc -l | tr -d ' ')" 0
@@ -265,9 +516,9 @@ EOF
 chmod +x "$tmp/plock.sh"
 export TICKET_STATUS_QUEUE_LOCK="$tmp/plock.sh"
 
-OLEGACY="LEGACY-1 LEGACY-2 LEGACY-3 LEGACY-4 LEGACY-5"
+OLEGACY="LEGACY-5"
 OEXEMPT="UNSEEN HELD-STALE"
-check "ts_owner: the LEGACY list names five shapes" "$(echo "$OLEGACY" | wc -w | tr -d ' ')" 5
+check "ts_owner: the LEGACY list names one shape (the other four derive To Do since 11376)" "$(echo "$OLEGACY" | wc -w | tr -d ' ')" 1
 check "ts_owner: the exemption list names the two" "$OEXEMPT" "UNSEEN HELD-STALE"
 
 ocell() {
@@ -294,12 +545,15 @@ orec() {
         '{doc: $d, docs: $dl, prs: {}, last_event_ts: $t} + $x' > "$TICKET_STATUS_STATE_DIR/workers/$OK.json"
 }
 olock() { case "$(basename "$1")" in p.md) export LK_P="$2 $3" ;; a.md) export LK_A="$2 $3" ;; b.md) export LK_B="$2 $3" ;; esac; }
+empty='{}'
 orow() {
-    jq -nc --arg ts "$(iso_at "$1")" --arg e "$2" --arg k "$OK" --arg r "$3" --arg rule "$4" --argjson x "${5:-{\}}" \
-        '{ts: $ts, event: $e, key: $k, result: $r} + (if $rule == "-" then {} else {rule: $rule} end) + $x' >> "$olog"
+    jq -nc --arg ts "$(iso_at "$1")" --arg e "$2" --arg k "$OK" --arg r "$3" --arg rule "$4" --argjson x "${5:-$empty}" \
+        '{ts: $ts, event: $e, key: $k, result: $r} + (if $rule == "-" then {} else {rule: $rule} end) + $x' >> "$olog" || { echo "FAIL - fixture: orow jq failed ($*)"; exit 1; }
 }
 omerge() {
-    orow "$1" merge moved - "$(jq -nc --argjson x "${3:-{\}}" --arg c "$2" '{pr: "41", head: "h41", contract: $c, stage: "x"} + $x')"
+    local m
+    m="$(jq -nc --argjson x "${3:-$empty}" --arg c "$2" '{pr: "41", head: "h41", contract: $c, stage: "x"} + $x')" || { echo "FAIL - fixture: omerge jq failed ($*)"; exit 1; }
+    orow "$1" merge moved - "$m"
 }
 olive() { odoc "$OD/p.md" - '- 10:00 LIVE — x'; orec '{"lock_seen":true}' "$OD/p.md"; }
 oparked() { odoc "$OD/p.md" - '- 10:00 LIVE — x' '- 10:20 PARKED-USAGE — limit'; orec '{"lock_seen":true}' "$OD/p.md"; }
@@ -375,7 +629,7 @@ ochk "D1 park present" "awaiting:chief:d6n:$(iso_at 7200)"
 ocell; d6n; orow 3600 wrapped moved D6n
 ochk "D2 the moved anchor carries the rule" "awaiting:chief:d6n:$(iso_at 3600)"
 ocell; d6n; orow 7200 wrapped noop D6n; orow 3600 pr-open moved D5
-ochk "D3 an anchor of another rule after the last D6n row" none LEGACY-4
+ochk "D3 an anchor of another rule after the last D6n row" none
 ocell; d6n; orow 90000 wrapped noop D6n; orow 7200 live skip RM; orow 7200 live disabled -; orow 7200 sweep deferred - '{"stage":"lock"}'; orow 7200 sweep noop D5; orow 60 sweep noop D6n
 ochk "D4 a run interrupted by rows that are no anchor" "awaiting:chief:d6n:$(iso_at 90000)"
 ocell; d6n; orow 7200 wrapped noop D6n; orow 3600 hold moved - "$HOLDROW"; orow 60 sweep noop D6n; TS_OWNER_HELD=yes
@@ -399,15 +653,15 @@ ocell; owrap -; omerge 7200 no "$OWEDROW"; orow 3600 hold moved - "$HOLDROW"; TS
 ochk "R14 an owed row and a newer labelled hold" "awaiting:operator:hold:$(iso_at 3600)"
 ocell; owrap -; orow 7200 hold moved - "$HOLDROW"; omerge 3600 no "$OWEDROW"; TS_OWNER_HELD=yes
 ochk "R15 a labelled hold, then a newer owed row" "awaiting:operator:owed:$(iso_at 3600)"
-ocell; owrap -; omerge 7200 no; ochk "R1 remainder field absent" none LEGACY-2
-ocell; owrap -; omerge 7200 no '{"remainder":"none"}'; ochk "R2 remainder none" none LEGACY-3
-ocell; owrap -; omerge 7200 no '{"remainder":"handed-off"}'; ochk "R3 remainder handed-off" none LEGACY-3
+ocell; owrap -; omerge 7200 no; ochk "R1 remainder field absent" none
+ocell; owrap -; omerge 7200 no '{"remainder":"none"}'; ochk "R2 remainder none" none
+ocell; owrap -; omerge 7200 no '{"remainder":"handed-off"}'; ochk "R3 remainder handed-off" none
 ocell; owrap -; omerge 7200 no "$OWEDROW"; ochk "R4 remainder owed" "awaiting:operator:owed:$(iso_at 7200)"
 r5() { owrap -; omerge 100000 no '{"remainder":"remaining"}'; orow 7200 wrapped noop D5c; orow 60 sweep noop D5c; }
 ocell; r5; ochk "R5 remaining, park present" "awaiting:chief:resume:$(iso_at 7200)"
 ocell; owrap -; omerge 100000 no '{"remainder":"remaining"}'; orow 3600 wrapped moved D5c
 ochk "R6 remaining, a moved D5c anchor with nothing after it" "awaiting:chief:resume:$(iso_at 3600)"
-ocell; owrap -; orow 100000 wrapped noop D5c; omerge 7200 no '{"remainder":"remaining"}'; ochk "R7 remaining, no D5c row at or after the merge row" none LEGACY-4
+ocell; owrap -; orow 100000 wrapped noop D5c; omerge 7200 no '{"remainder":"remaining"}'; ochk "R7 remaining, no D5c row at or after the merge row" none
 ocell; owrap -; omerge 100000 no '{"remainder":"remaining"}'; orow 90000 wrapped noop D5c; orow 7200 live skip RM; orow 7200 live disabled -; orow 7200 sweep deferred - '{"stage":"lock"}'; orow 7200 sweep noop D5; orow 60 sweep noop D5c
 ochk "R8 remaining, a run interrupted by rows that are no anchor" "awaiting:chief:resume:$(iso_at 90000)"
 ocell; r5; orow 3600 hold moved - "$HOLDROW"; TS_OWNER_HELD=yes
@@ -425,7 +679,7 @@ ocell; d6n; orow 90000 wrapped noop D6n
 orow 7200 merge pending - '{"pr":"11","head":"h11","contract":"no","stage":"pre-merge"}'; orow 60 sweep noop D6n
 ochk "X1 a pre-merge row whose PR is open is no anchor" "awaiting:chief:d6n:$(iso_at 90000)"
 ocell; owrap -; orow 3600 sweep miss - '{"stage":"merged-no-row","merged_pr":"5"}'
-ochk "X2 no merge row, a merged PR (D5c merged-no-row)" none LEGACY-1
+ochk "X2 no merge row, a merged PR (D5c merged-no-row)" none
 check "ts_owner X2: the derive says merged-no-row" "$TS_STAGE/$TS_RULE" "merged-no-row/D5c"
 
 ts_oans_rows() {
@@ -451,8 +705,8 @@ check "ts_owner resume: since is the first D5c row, due 6 h later, already past"
 plog="$tmp/park.jsonl"
 : > "$plog"
 pk() {
-    jq -nc --arg ts "$(iso_at "$2")" --arg k "$1" --arg e "$3" --arg r "$4" --arg rule "$5" --argjson x "${6:-{\}}" \
-        '{ts: $ts, event: $e, key: $k, result: $r} + (if $rule == "-" then {} else {rule: $rule} end) + $x' >> "$plog"
+    jq -nc --arg ts "$(iso_at "$2")" --arg k "$1" --arg e "$3" --arg r "$4" --arg rule "$5" --argjson x "${6:-$empty}" \
+        '{ts: $ts, event: $e, key: $k, result: $r} + (if $rule == "-" then {} else {rule: $rule} end) + $x' >> "$plog" || { echo "FAIL - fixture: pk jq failed ($*)"; exit 1; }
 }
 pk HIMMEL-9401 90000 wrapped noop D6n; pk HIMMEL-9401 7200 live skip RM; pk HIMMEL-9401 7200 live disabled -; pk HIMMEL-9401 7200 sweep deferred - '{"stage":"lock"}'; pk HIMMEL-9401 7200 sweep noop D5; pk HIMMEL-9401 60 sweep noop D6n
 pk HIMMEL-9402 108000 wrapped noop D6n; pk HIMMEL-9402 7200 live noop D5; pk HIMMEL-9402 3600 wrapped noop D6n; pk HIMMEL-9402 60 sweep noop D6n
@@ -677,6 +931,144 @@ check "9479 T11: ticket-status's merge-rows read, rate-limited on the read token
     "$(env -u MERGE_ROWS_GH -u himmel_github_token_vm2 PATH="$tmp/mrbin:$PATH" GH_READ_ENV_ROOT="$tmp/qroot" MR_TOK_LOG="$tmp/mrtok.log" MR_READ_RL=1 \
         bash "$tmp/mrts.sh" "$tmp/mr12.jsonl" 2>/dev/null | grep -c '"pr":"12"')" 0
 check "9479 T11: and is not retried on main" "$(grep -c '^main ' "$tmp/mrtok.log")" 0
+
+# A caller that already holds the disposition (the dispatcher's one batch read) passes it as the second argument and the
+# one-doc python read is skipped; only a recognised word is taken, and the one-argument call is what it always was.
+u8lib="$tmp/u8lib"; mkdir -p "$u8lib"
+printf 'import sys\nsys.exit(1)\n' > "$u8lib/fleet_runtime.py"  # a disposition read that always faults: the one-argument call reads unknown from it
+printf -- '- 10:00 WRAPPED — ended\n' > "$tmp/u8-wrapped.md"
+printf -- '- 10:00 LIVE — working\n' > "$tmp/u8-working.md"
+: > "$tmp/u8-empty.md"
+ucall() { _TS_LIB_DIR="$u8lib" TICKET_STATUS_QUEUE_LOCK="${U8_LOCK:-$tmp/lock-free.sh}" ts_worker_state "$@"; }
+check "U8: with no second argument the disposition is read the one-doc way (here a fault, so unknown)" "$(ucall "$tmp/u8-wrapped.md")" unknown
+check "U8: a supplied legacy disposition replaces that read, and the newest marker decides" "$(ucall "$tmp/u8-wrapped.md" '"legacy"')" wrapped
+check "U8: a supplied legacy disposition, no marker and a free lock is unknown, not free" "$(ucall "$tmp/u8-empty.md" '"legacy"')" unknown
+for word in pending committed unknown; do
+    check "U8: a supplied $word disposition reads unknown over an end marker" "$(ucall "$tmp/u8-wrapped.md" "\"$word\"")" unknown
+done
+check "U8: a supplied launched disposition leaves the markers and the lock to decide" "$(ucall "$tmp/u8-wrapped.md" '"launched"')" wrapped
+check "U8: a supplied refused disposition, no marker and a free lock reads wrapped" "$(ucall "$tmp/u8-empty.md" '"refused"')" wrapped
+check "U8: a supplied complete disposition, no marker and a free lock reads wrapped" "$(ucall "$tmp/u8-empty.md" '"complete"')" wrapped
+check "U8: a supplied refused disposition does not hide a held lock" "$(U8_LOCK="$tmp/lock.sh" ucall "$tmp/u8-working.md" '"refused"')" live
+check "U8: a supplied refused disposition does not hide a live-class marker over a free lock" "$(ucall "$tmp/u8-working.md" '"refused"')" unknown
+for junk in '"bogus"' 'legacy' '' '"legacy" '; do
+    check "U8: a second argument that is not a recognised word ($junk) is not used" "$(ucall "$tmp/u8-wrapped.md" "$junk")" unknown
+done
+
+printf -- '- 10:00 LIVE — working\n' > "$tmp/u8-unread.md"
+for word in refused complete; do
+    check "X07-6 control: a readable doc with a LIVE marker, a $word receipt and a free lock reads unknown" "$(ucall "$tmp/u8-unread.md" "\"$word\"")" unknown
+done
+chmod 000 "$tmp/u8-unread.md"
+if [ -r "$tmp/u8-unread.md" ]; then
+    echo "SKIP - X07-6 an unreadable doc with a refused receipt and a free lock reads unknown, not wrapped: this user reads a mode 000 file"
+else
+    for word in refused complete; do
+        check "X07-6 an unreadable doc with a $word receipt and a free lock reads unknown, not wrapped" "$(ucall "$tmp/u8-unread.md" "\"$word\"")" unknown
+    done
+fi
+chmod 644 "$tmp/u8-unread.md"
+for word in refused complete; do
+    check "X07-6 a missing doc with a $word receipt and a free lock reads wrapped" "$(ucall "$tmp/u8-missing.md" "\"$word\"")" wrapped
+done
+ts_marker_newest "$tmp/u8-empty.md" >/dev/null; check "X07-6 ts_marker_newest control: a readable doc with no marker is rc 0" "$?" 0
+mkdir -p "$tmp/gbin" "$tmp/u8-dir.md"
+ts_marker_newest "$tmp/u8-dir.md" >/dev/null; check "X07-6 ts_marker_newest: a doc it cannot read is rc 1" "$?" 1
+ts_marker_newest "$tmp/u8-missing.md" >/dev/null; check "X07-6 ts_marker_newest: a missing doc is rc 2" "$?" 2
+(cd "$tmp" && ts_marker_newest u8-no-such-here.md >/dev/null); check "X07-6 ts_marker_newest: a missing doc named without a slash is rc 2" "$?" 2
+cat > "$tmp/gbin/grep" <<'EOF'
+#!/bin/sh
+[ "${GREP_STANDIN_RC:-1}" -ne 2 ] || echo "grep: (standard input): Input/output error" >&2
+exit "${GREP_STANDIN_RC:-1}"
+EOF
+chmod +x "$tmp/gbin/grep"
+check "X07-6 a doc that is a directory, with a refused receipt and a free lock, reads unknown, not wrapped" "$(ucall "$tmp/u8-dir.md" '"refused"')" unknown
+check "X07-6 a directory that grep reads as empty, with a refused receipt and a free lock, reads unknown, not wrapped" "$(PATH="$tmp/gbin:$PATH" GREP_STANDIN_RC=1 ucall "$tmp/u8-dir.md" '"refused"')" unknown
+check "X07-6 a doc that opens but fails when read, with a refused receipt and a free lock, reads unknown, not wrapped" "$(PATH="$tmp/gbin:$PATH" GREP_STANDIN_RC=2 ucall "$tmp/u8-empty.md" '"refused"')" unknown
+check "X07-6 control: a readable doc that grep finds no marker in (exit 1), with a refused receipt and a free lock, reads wrapped" "$(PATH="$tmp/gbin:$PATH" GREP_STANDIN_RC=1 ucall "$tmp/u8-empty.md" '"refused"')" wrapped
+mkfifo "$tmp/u8-fifo.md"
+python3 -I -c 'import socket, sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$tmp/u8-sock.md"
+printf -- '- 10:00 LIVE — working\n\000\n' > "$tmp/u8-nul-live.md"
+printf -- '- a note\n\000\n' > "$tmp/u8-nul-plain.md"
+printf -- '- 10:00 LIVE — work\377ing\n' > "$tmp/u8-badutf.md"
+ln -s "$tmp/u8-wrapped.md" "$tmp/u8-link.md"
+fifo_state() {
+    local fid pid i=0 hung=""
+    ( while :; do : > "$tmp/u8-fifo.md"; done ) &
+    fid=$!
+    ( ucall "$tmp/u8-fifo.md" '"refused"' > "$tmp/fifo.out" 2>/dev/null ) &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+        [ "$i" -lt 30 ] || { hung=yes; break; }
+        sleep 0.1 2>/dev/null || sleep 1
+        i=$((i + 1))
+    done
+    kill "$fid" 2>/dev/null
+    wait "$fid" 2>/dev/null
+    [ -z "$hung" ] || kill "$pid" 2>/dev/null
+    wait "$pid" 2>/dev/null
+    if [ -n "$hung" ]; then echo HUNG; else cat "$tmp/fifo.out"; fi
+}
+check "X07-6 a doc with a NUL byte and a LIVE marker, with a refused receipt and a free lock, reads unknown, not wrapped" "$(ucall "$tmp/u8-nul-live.md" '"refused"')" unknown
+check "X07-6 a doc with a NUL byte and no marker, with a refused receipt and a free lock, reads unknown, not wrapped" "$(ucall "$tmp/u8-nul-plain.md" '"refused"')" unknown
+check "X07-6 a doc with a byte that is not valid UTF-8 and a LIVE marker is read as text and reads unknown, not wrapped" "$(LC_ALL=C.UTF-8 ucall "$tmp/u8-badutf.md" '"refused"')" unknown
+check "X07-6 a UNIX socket as the doc, with a refused receipt and a free lock, reads unknown, not wrapped" "$(ucall "$tmp/u8-sock.md" '"refused"')" unknown
+check "X07-6 a FIFO as the doc, with a refused receipt and a free lock, returns and reads unknown, not wrapped" "$(fifo_state)" unknown
+check "X07-6 control: a symlink to a readable doc with an end marker is read as that doc" "$(ucall "$tmp/u8-link.md" '"refused"')" wrapped
+ln -s "$tmp/u8-no-target.md" "$tmp/u8-dangling.md"
+for word in refused complete; do
+    check "X07-6 a dangling symlink as the doc, with a $word receipt and a free lock, reads unknown, not wrapped" "$(ucall "$tmp/u8-dangling.md" "\"$word\"")" unknown
+done
+mkdir -p "$tmp/u8-locked"
+chmod 000 "$tmp/u8-locked"
+if [ -x "$tmp/u8-locked" ]; then
+    echo "SKIP - X07-6 a missing doc inside a directory that cannot be searched reads unknown, not wrapped: this user searches a mode 000 directory"
+else
+    for word in refused complete; do
+        check "X07-6 a missing doc inside a directory that cannot be searched, with a $word receipt and a free lock, reads unknown, not wrapped" "$(ucall "$tmp/u8-locked/gone.md" "\"$word\"")" unknown
+    done
+    ts_marker_newest "$tmp/u8-locked/gone.md" >/dev/null; check "X07-6 ts_marker_newest: a doc whose directory cannot be searched is rc 1" "$?" 1
+fi
+chmod 755 "$tmp/u8-locked"
+
+reqcount() { grep -c . "$tmp/req-calls" 2>/dev/null || echo 0; }
+ts_required_set() { echo "$1" >> "$tmp/req-calls"; [ -z "${REQ_FAIL:-}" ] || return 1; printf '%s\t\n' "${REQ_SET:-ci-quick}"; }
+export TICKET_STATUS_STATE_DIR="$tmp/state-req"
+export GH_REPO=own/alpha GH_HOST=github.com
+fresh_snapshot() { rm -rf "$tmp/snap-req"; mkdir -p "$tmp/snap-req"; TS_SNAPSHOT_DIR="$tmp/snap-req"; }
+: > "$tmp/req-calls"
+fresh_snapshot; TICKET_STATUS_REQSET_TTL=300 _ts_snap_required_set main >/dev/null
+fresh_snapshot; out=$(TICKET_STATUS_REQSET_TTL=300 _ts_snap_required_set main)
+check "required set: a second snapshot inside the TTL reads the kept answer, not GitHub" "$(reqcount)" 1
+check "required set: the kept answer is the one returned" "$out" "$(printf 'ci-quick\t')"
+fresh_snapshot; TICKET_STATUS_REQSET_TTL=0 _ts_snap_required_set main >/dev/null
+check "required set: TTL 0 reads GitHub again" "$(reqcount)" 2
+: > "$tmp/req-calls"; rm -rf "$tmp/state-req"
+fresh_snapshot; REQ_FAIL=1 TICKET_STATUS_REQSET_TTL=300 _ts_snap_required_set main >/dev/null
+fresh_snapshot; TICKET_STATUS_REQSET_TTL=300 _ts_snap_required_set main >/dev/null
+check "required set: an unreadable answer is never kept" "$(reqcount)" 2
+printf '1\nstale\n' > "$tmp/state-req/required-set/github.com@own@alpha@main"
+fresh_snapshot; out=$(TICKET_STATUS_REQSET_TTL=300 _ts_snap_required_set main)
+check "required set: an entry older than the TTL is read again" "$out" "$(printf 'ci-quick\t')"
+rm -rf "$tmp/state-req"
+fresh_snapshot; GH_REPO=own/alpha REQ_SET=alpha-check TICKET_STATUS_REQSET_TTL=300 _ts_snap_required_set main >/dev/null
+fresh_snapshot; out=$(GH_REPO=own/beta REQ_SET=beta-check TICKET_STATUS_REQSET_TTL=300 _ts_snap_required_set main)
+check "required set: a second repository with the same base inside the TTL reads its own set" "$out" "$(printf 'beta-check\t')"
+fresh_snapshot; out=$(GH_REPO=own/alpha REQ_SET=other TICKET_STATUS_REQSET_TTL=300 _ts_snap_required_set main)
+check "required set: the first repository still reads its own kept set" "$out" "$(printf 'alpha-check\t')"
+fresh_snapshot; GH_REPO=github.com/own/gamma REQ_SET=com-check TICKET_STATUS_REQSET_TTL=300 _ts_snap_required_set main >/dev/null
+fresh_snapshot; out=$(GH_REPO=ghe.example.com/own/gamma REQ_SET=ghe-check TICKET_STATUS_REQSET_TTL=300 _ts_snap_required_set main)
+check "required set: the same owner and repository on another host reads its own set" "$out" "$(printf 'ghe-check\t')"
+fresh_snapshot; GH_REPO=ssh://git@host-a:2222/own/delta REQ_SET=a-check TICKET_STATUS_REQSET_TTL=300 _ts_snap_required_set main >/dev/null
+fresh_snapshot; out=$(GH_REPO=ssh://git@host-b:2222/own/delta REQ_SET=b-check TICKET_STATUS_REQSET_TTL=300 _ts_snap_required_set main)
+check "required set: two hosts behind the same ssh port read their own sets" "$out" "$(printf 'b-check\t')"
+
+out=$(ticket_keys_from_title 'feat(x): [ACME-11] and [OPS-7] together' 2>&1); rc=$?
+check "title keys: a two-key title gives both keys, in title order" "$rc:$out" "0:$(printf 'ACME-11\nOPS-7')"
+out=$(ticket_keys_from_title 'fix(y): [ACME-12] one thing' 2>&1); rc=$?
+check "title keys: a one-key title gives one line" "$rc:$out" "0:ACME-12"
+out=$(ticket_keys_from_title 'chore: no key here, ACME-13 unbracketed' 2>&1); rc=$?
+check "title keys: a keyless title gives rc 1 and no output" "$rc:$out" "1:"
 
 if [ "$fails" -eq 0 ]; then
     echo "PASS - test-ticket-status.sh"

@@ -2,7 +2,7 @@
 
 Pre-tag blocker for `v1.0.0-pre` (himmel targets MIT).
 Covers every tracked `package.json` in the repo (`git ls-files "*package.json"
-| grep -v node_modules`, `node_modules` excluded): 16 manifests, 20 unique
+| grep -v node_modules`, `node_modules` excluded): 22 manifests, 30 unique
 npm deps including devDependencies. **Scope: direct dependencies only**
 (the ticket's own measured surface). The transitive tree (e.g. everything
 `@modelcontextprotocol/server` or `playwright` pulls in) was NOT walked or
@@ -17,7 +17,7 @@ WTFPL, is called out explicitly below rather than silently folded in).
 
 ## Verdict
 
-**All 20 npm deps are MIT-compatible. Zero FLAGs.** One informational note
+**All 30 npm deps are MIT-compatible. Zero FLAGs.** One informational note
 (left-pad/WTFPL, test-fixture-only, never installed or shipped; see below).
 
 ## SBOM
@@ -26,39 +26,49 @@ WTFPL, is called out explicitly below rather than silently folded in).
 |---|---|---|---|---|---|
 | `@modelcontextprotocol/server` | `2.4.0` (exact) → **2.4.0** | Apache-2.0 | marketplace/plugins/luna-correlate, marketplace/plugins/telegram-himmel, marketplace/plugins/himmel-bus, scripts/jira | runtime | COMPATIBLE |
 | `@modelcontextprotocol/client` | `2.4.0` (exact) → **2.4.0** | Apache-2.0 | marketplace/plugins/himmel-bus | dev | COMPATIBLE |
-| `commander` | `^15.0.0` → **15.0.0**; `9.4.1` (T6 fixture, exact, no lockfile) | MIT | scripts/bitbucket, scripts/himmel-run, scripts/jira, scripts/lanes/bench/fixtures/T6/.../tools/codegen/scripts | runtime | COMPATIBLE |
+| `zod` | `^4.6.7` → **4.6.7** | MIT | marketplace/plugins/himmel-bus | runtime | COMPATIBLE |
+| `commander` | `^15.1.0` → **15.1.0**; `9.4.1` (T6 fixture, exact, no lockfile) | MIT | scripts/bitbucket, scripts/himmel-run, scripts/jira, scripts/lanes/bench/fixtures/T6/.../tools/codegen/scripts | runtime | COMPATIBLE |
 | `@coderabbitai/bitbucket` | `^1.1.4` → **1.1.4** | Apache-2.0 | scripts/bitbucket | runtime | COMPATIBLE |
 | `env-paths` | `^4.0.0` → **4.0.0** | MIT | scripts/himmel-run | runtime | COMPATIBLE |
 | `proper-lockfile` | `^4.1.2` → **4.1.2** | MIT | scripts/himmel-run | runtime | COMPATIBLE |
-| `grammy` | `^1.21.0` → **1.44.0** | MIT | marketplace/plugins/telegram-himmel | runtime | COMPATIBLE |
-| `js-yaml` | `5.3.0` → **5.3.0** | MIT | marketplace/plugins/obsidian-triage/tools | runtime | COMPATIBLE |
-| `playwright` | `1.62.1` → **1.62.1** | Apache-2.0 | marketplace/plugins/obsidian-triage/tools | runtime | COMPATIBLE |
+| `grammy` | `^1.46.0` → **1.46.0** | MIT | marketplace/plugins/telegram-himmel | runtime | COMPATIBLE |
+| `js-yaml` | `5.5.0` → **5.5.0** | MIT | marketplace/plugins/obsidian-triage/tools | runtime | COMPATIBLE |
+| `playwright` | `1.65.1` → **1.65.1** | Apache-2.0 | marketplace/plugins/obsidian-triage/tools | runtime | COMPATIBLE |
+| `@ag-ui/client` | `1.0.4` → **1.0.4** | MIT | scripts/config-ui/agui-web | runtime | COMPATIBLE |
+| `react` / `react-dom` | `19.3.1` → **19.3.1** | MIT | scripts/config-ui/agui-web | runtime | COMPATIBLE |
+| `@playwright/test` | `1.65.1` → **1.65.1** | Apache-2.0 | scripts/config-ui/tests/e2e | dev | COMPATIBLE |
+| `fast-check` | `4.5.3` → **4.5.3** | MIT | marketplace/plugins/pstack/skills/statechart/scripts | dev | COMPATIBLE |
+| `license-checker` | `25.0.1` → **25.0.1** | BSD-3-Clause | scripts/hooks/license-scanner | dev | COMPATIBLE |
+| `astro` | `7.4.12` → **7.4.12** | MIT | site | dev | COMPATIBLE |
+| `@astrojs/starlight` | `0.43.1` → **0.43.1** | MIT | site | dev | COMPATIBLE |
+| `@astrojs/markdown-remark` | `7.3.9` → **7.3.9** | MIT | site | dev | COMPATIBLE |
+| `pele` | `1.13.0` → **1.13.0** | MIT | site | dev | COMPATIBLE |
 | `left-pad` | `1.1.0` (exact, T6 fixture only, no lockfile) | WTFPL | scripts/lanes/bench/fixtures/T6/input (+3 workspace packages) | runtime (fixture) | COMPATIBLE — see note |
 | `chalk` | `4.1.2` (exact, T6 fixture only, no lockfile) | MIT | scripts/lanes/bench/fixtures/T6/input | runtime (fixture) | COMPATIBLE |
 | `react` | `18.2.0` (exact, T6 fixture only, no lockfile) | MIT | scripts/lanes/bench/fixtures/T6/.../examples/demo-app | runtime (fixture) | COMPATIBLE |
 | `lodash` | `4.18.1` (exact, T6 fixture only, no lockfile) | MIT | scripts/lanes/bench/fixtures/T6/.../packages/core | runtime (fixture) | COMPATIBLE |
-| `@types/node` | `^26.2.0` → **26.2.0**; `^26.1.0` → **26.1.0** | MIT | scripts/bitbucket, scripts/ci-orchestrator, scripts/himmel-run, scripts/jira | dev | COMPATIBLE |
-| `typescript` | `^7.0.2` → **7.0.2**; `^6.0.3` → **6.0.3** | Apache-2.0 | marketplace/plugins/claude-hud, marketplace/plugins/luna-correlate, scripts/bitbucket, scripts/ci-orchestrator, scripts/himmel-run, scripts/jira | dev | COMPATIBLE |
-| `vitest` | `^4.1.11` → **4.1.11**; `^4.1.9` → **4.1.9** | MIT | plugins/himmel-gh, plugins/himmel-jira, scripts/bitbucket, scripts/ci-orchestrator, scripts/himmel-run, scripts/jira | dev | COMPATIBLE |
+| `@types/node` | `^26.6.4` → **26.6.6**; `^26.6.5` → **26.6.5** (claude-hud) | MIT | marketplace/plugins/claude-hud, scripts/bitbucket, scripts/ci-orchestrator, scripts/himmel-run, scripts/jira | dev | COMPATIBLE |
+| `typescript` | `^7.0.2` → **7.0.2** | Apache-2.0 | marketplace/plugins/claude-hud, marketplace/plugins/luna-correlate, scripts/bitbucket, scripts/ci-orchestrator, scripts/himmel-run, scripts/jira | dev | COMPATIBLE |
+| `vitest` | `^5.1.0` → **5.1.0** | MIT | plugins/himmel-gh, plugins/himmel-jira, scripts/bitbucket, scripts/ci-orchestrator, scripts/himmel-run, scripts/jira | dev | COMPATIBLE |
 | `c8` | `^11.0.0` → **11.0.0** | ISC | marketplace/plugins/claude-hud | dev | COMPATIBLE |
 | `bun-types` | `^1.4.4` → **1.4.4** | MIT | marketplace/plugins/luna-correlate | dev | COMPATIBLE |
 | `@types/bun` | `latest` → **1.4.4** | MIT | scripts/luna-vitals | dev | COMPATIBLE |
 | `@types/proper-lockfile` | `^4.1.4` → **4.1.4** | MIT | scripts/himmel-run | dev | COMPATIBLE |
 
-**Methodology:** every manifest here has a committed lockfile
+**Methodology:** every non-fixture manifest here has a committed lockfile
 (`package-lock.json` or `bun.lock`). The **locked** column is the exact
 version pinned in that manifest's own lockfile (read directly from it, e.g.
 `.packages['node_modules/<dep>'].version` in `package-lock.json`), which is
 what a clean `npm ci` / `bun install` actually installs: the deterministic,
 release-accurate answer, not a registry snapshot or local `node_modules`
 state (both of which were independently found stale or drifted from the
-lockfile in several spots during this audit, e.g. `js-yaml`'s locally
-installed `5.0.0` vs. the lockfile's `5.3.0`). The four T6 benchmark-fixture
-packages have no lockfile (they are synthetic prompt data, never installed;
-see the fixture note below) and keep their exact declared pin. Every locked
-version's license was independently confirmed via `npm view
-<dep>@<locked-version> license` and matches what's shown; no dependency's
-license differs across the version deltas observed in this audit.
+lockfile in several spots during this audit). The T6 benchmark-fixture
+packages are synthetic prompt data, never installed (see the fixture note
+below), and keep their exact declared pin; only the fixture root carries a
+`package-lock.json`, which records no licence. A licence comes from the
+lockfile's `license` field where `package-lock.json` records one, else from
+the installed package's own `package.json` (a `bun.lock` records none). The
+fixture rows' licences come from an `npm view <dep>@<version> license` check.
 
 ### Note on `left-pad` / WTFPL
 
@@ -218,14 +228,14 @@ docs reviewer cites it as its NIT-only generic layer. Its licence is the same
 ## Vendored plugin: `pstack` (MIT, Lauren Tan)
 
 Added 2026-10-15, expanded 2026-10-30 (the pin bump that took the Claude Code
-harness mapping, and the statechart trial). `marketplace/plugins/pstack/`, ten skills
+harness mapping, and the statechart trial), re-vendored 2026-11-20 (`pstack/LICENSE` unchanged). `marketplace/plugins/pstack/`, ten skills
 (`correct`, `blast-radius`, `create-verification-skill`,
 `maintain-verification-skill`, `benchmark-checklist`,
 `principle-explain-the-number`, `in-your-own-words`, `statechart`,
 `create-formal-verification-skill`, `maintain-formal-verification-skill`),
 including statechart's runtime, tests and fixtures, plus the Claude Code harness
 mapping, sourced from `cursor/plugins` at pinned commit
-`4dd1d05818d19792e7cd6e818f1667f95f7e1dbe`, path `pstack/`. The inventory and
+`0b46ec399d55f2829e88822998f53b84944837d3`, path `pstack/`. The inventory and
 per-file hashes in `marketplace/plugins/pstack/VENDORED.md` record the pin and
 deviations. The separate `unslop`, `no-comments` and `comment-sicko` copies
 above remain at `99743e9c`. Never
@@ -266,7 +276,7 @@ SOFTWARE.
 
 Added 2026-10-16. `marketplace/plugins/humanizer/`, one skill
 (`humanizer`) sourced from `blader/humanizer` at pinned commit
-`b48c832f0f809c1b5658edbb838c2521b72f2413`. The `SKILL.md` header names the
+`a32f24407364c74c812b43c15926d638bee1e072`. The `SKILL.md` header names the
 pin and its one deviation (an added `disable-model-invocation: true`
 frontmatter line). Opt-in, off in every profile (eval:
 [`tool-adoption/humanizer.md`](tool-adoption/humanizer.md)).
@@ -375,11 +385,14 @@ SOFTWARE.
 
 - Every `marketplace/plugins/*` plugin with a `LICENSE` file declares MIT
   (`claude-hud`: fork, upstream copyright by Jarrod Watts, preserved per
-  convention; `handover`, `himmel-ops`, `obsidian-triage`, `qmd`: MIT) or
-  Apache-2.0 (`telegram-himmel`, which also carries
-  a `NOTICE` file). All compatible with an MIT-top-level project.
+  convention; `domain-modeling`, `humanizer`, `i-have-adhd`, `pstack`, `qmd`
+  and `lean-skills` (two files, `LICENSE.mattpocock-skills` and
+  `LICENSE.superpowers`): upstream MIT; `handover`, `himmel-ops`,
+  `obsidian-triage`: himmel's own MIT) or Apache-2.0 (`telegram-himmel`, which
+  also carries a `NOTICE` file). All compatible with an MIT-top-level project.
   `luna-correlate` has no separate `LICENSE` (first-party, no fork lineage;
-  inherits the repo root license).
+  inherits the repo root license), and neither do `graphify`, `himmel-bus`,
+  `himmel-guard` and `shadcn-mcp`.
 - `rg`-style sweep for `copyright` / `SPDX-License` headers and
   vendored/copied-snippet markers across `marketplace/plugins/` and
   `scripts/` (excluding `node_modules`, `dist/`) found no third-party
@@ -452,6 +465,7 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | plugin:hermes-artifact-design | — | — | MIT | — |
 | plugin:anthropic-design-skills | — | — | Mixed: Apache-2.0 design skills; source-available docx/pdf/pptx/xlsx (per-skill LICENSE.txt) | — |
 | plugin:hallmark | — | — | MIT | — |
+| plugin:unslop-ui | — | — | CC-BY-4.0 | — |
 | plugin:shadcn-mcp | https://github.com/shadcn-ui/ui | shadcn / yotamleo (wrapper) | — | [Runtime pin](../marketplace/plugins/shadcn-mcp/.mcp.json) |
 | plugin:graphify | https://github.com/Graphify-Labs/graphify | Graphify-Labs / yotamleo (wrapper) | — | [Package pin](../scripts/lib/graphify-bin.sh) |
 | skill:unslop | https://github.com/cursor/plugins/tree/main/pstack | Lauren Tan | MIT | 99743e9c151c8537cbbf1f98bb38f34ef3368453 |
@@ -474,6 +488,8 @@ Regenerate and check with `node scripts/docs/generate-credits.mjs` and
 | fork:yotamleo-org/codex | — | OpenAI | Apache-2.0 | — |
 | fork:yotamleo-org/core | — | Home Assistant contributors | Apache-2.0 | — |
 | fork:yotamleo-org/home-assistant.io | — | Home Assistant contributors | CC-BY-NC-SA-4.0 | — |
+| fork:yotamleo-org/claude-video | — | bradautomates | MIT | — |
+| fork:yotamleo-org/obsidian-second-brain | — | eugeniughelbur | MIT | — |
 <!-- credits-metadata:end -->
 
 <!-- credits-passages:start -->

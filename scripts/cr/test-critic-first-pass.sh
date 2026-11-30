@@ -370,6 +370,9 @@ check "codex (gpt-5.5) → gpt: no-preamble clause"    "$(PP gpt-5.5 | grep -c '
 # gpt-oss is OPEN-weights — must get the rigid open framing, NOT the gpt tags.
 check "gpt-oss → open framing (reproduce precisely)" "$(PP openai/gpt-oss-120b | grep -c 'reproduce precisely')" "1"
 check "gpt-oss → NOT gpt (<task> absent)"            "$(PP openai/gpt-oss-120b | grep -c '<task>')"     "0"
+check "gpt-6.1-sol → gpt: has <task> tag"            "$(PP gpt-6.1-sol | grep -c '<task>')"            "1"
+check "gpt-6.1-sol → NOT open (no rigid framing)"    "$(PP gpt-6.1-sol | grep -c 'reproduce precisely')" "0"
+check "gpt-6-astra → gpt: has <task> tag"            "$(PP gpt-6-astra | grep -c '<task>')"            "1"
 check "kimi → open framing"                          "$(PP moonshotai/kimi-k2.6 | grep -c 'reproduce precisely')" "1"
 check "qwen → open framing"                          "$(PP qwen/qwen3-coder-480b | grep -c 'reproduce precisely')" "1"
 check "unknown → open framing (rigid default)"       "$(PP some/unknown-model | grep -c 'reproduce precisely')" "1"
@@ -440,6 +443,10 @@ mkdir -p "$tmp/hh/profiles/himmel_agent"   # so invoke.sh's existence guard pass
 # gpt/codex family, default (CR_CRITIC_PROFILE unset) → senior himmel_agent.
 printf '%s' "$DIFF" | HERMES_HOME="$tmp/hh" HERMES_PY="$tmp/py_prof.sh" bash "$CFP" --model gpt-5.5 --slug codex >/dev/null 2>&1
 check "gpt-family critic defaults to himmel_agent (senior)" "$(cat "$prof_cap" 2>/dev/null)" "himmel_agent"
+
+rm -f "$prof_cap"
+printf '%s' "$DIFF" | HERMES_HOME="$tmp/hh" HERMES_PY="$tmp/py_prof.sh" bash "$CFP" --model gpt-6.1-sol --slug codex >/dev/null 2>&1
+check "gpt-6.1-sol critic defaults to himmel_agent (senior)" "$(cat "$prof_cap" 2>/dev/null)" "himmel_agent"
 
 # open family (qwen), default → hermes default profile (himmel_agent is Codex-
 # provider-bound and would 400 on an NVIDIA model). Empty profile.
@@ -916,6 +923,49 @@ cls_multi="$(cls_run "$(printf 'API call failed after 3 retries\nError code: 429
 check "multiline vendor error with a later 429 line -> rate-limit (finer class wins)" "$(printf '%s' "$cls_multi" | cut -d'|' -f1,2)" "1|rate-limit"
 check "multiline vendor error: vendor first line stays the last stderr line" "$(printf '%s' "$cls_multi" | cut -d'|' -f3-)" "critic-first-pass.sh: raw tail: API call failed after 3 retries"
 
+cat > "$tmp/stub_gw.py" <<'PY'
+import os,sys
+sys.stdout.write(open(os.environ["STUB_BODY"]).read())
+sys.exit(1)
+PY
+cat > "$tmp/py_gw.sh" <<SHEOF
+#!/usr/bin/env bash
+exec python3 "$tmp/stub_gw.py"
+SHEOF
+chmod +x "$tmp/py_gw.sh"
+gw_run() {
+    printf '%s\n' "$1" > "$tmp/stub-gw.txt"
+    printf '%s' "$DIFF" | STUB_BODY="$tmp/stub-gw.txt" HERMES_PY="$tmp/py_gw.sh" bash "$CFP" --model x/y --slug codex >"$tmp/gw.out" 2>"$tmp/gw.err"
+    _gw_rc=$?
+    echo "$_gw_rc|$(classify_failure "$_gw_rc" "$tmp/gw.out" "$tmp/gw.err")"
+}
+gw_expect() { printf 'critic-first-pass.sh: hermes gateway down (%s): codex did not run; do not start the unit, tell the chief' "$1"; }
+gw_real="$(gw_run 'Error: Gateway inaccessible: service_identity_unverified (the manager environment uses C escapes)')"
+check "gateway refusal prints the remedy line" \
+    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect service_identity_unverified)"
+check "gateway refusal exits 1 and classifies hermes-gateway-down" "$gw_real" "1|hermes-gateway-down"
+gw_plant="$(gw_run 'Error: Gateway inaccessible: start_failed (PLANTEDMARKER9 see the log)')"
+check "planted-detail gateway refusal exits 1 as hermes-gateway-down" "$gw_plant" "1|hermes-gateway-down"
+check "remedy line carries nothing from hermes' detail" \
+    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect start_failed)"
+check "remedy line: planted detail word absent from the remedy line" "$(tail -n 1 "$tmp/gw.err" | grep -c PLANTEDMARKER9)" "0"
+check "no stderr line tells the reader to start the unit" \
+    "$(grep -c -e 'systemctl --user start' -e 'hermes gateway start' "$tmp/gw.err")" "0"
+gw_code="$(gw_run 'Error: Gateway inaccessible: Bad-Code (detail)')"
+check "odd-code gateway refusal still exits 1 as hermes-gateway-down" "$gw_code" "1|hermes-gateway-down"
+check "a reason code outside [a-z_] is reported as unknown" \
+    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect unknown)"
+gw_blank="$(gw_run "$(printf 'Error: Gateway inaccessible: \nError: Gateway inaccessible: start_failed (detail)')")"
+check "the remedy code comes from the line that matched, not an earlier blank one" \
+    "$(tail -n 1 "$tmp/gw.err")" "$(gw_expect start_failed)"
+check "a blank-code line before a real refusal still classifies hermes-gateway-down" "$gw_blank" "1|hermes-gateway-down"
+gw_quote="$(gw_run 'The change adds a Gateway inaccessible: check that I could not finish reviewing.')"
+check "a reply that merely quotes the phrase prints no remedy line" "$(grep -c 'hermes gateway down' "$tmp/gw.err")" "0"
+check "a reply that merely quotes the phrase is not hermes-gateway-down" "$(printf '%s' "$gw_quote" | cut -d'|' -f2 | grep -c hermes-gateway-down)" "0"
+gw_auth="$(gw_run 'Error: 401 unauthorized: please log in again')"
+check "an auth failure still classifies auth" "$gw_auth" "1|auth"
+check "an auth failure prints no remedy line" "$(grep -c 'hermes gateway down' "$tmp/gw.err")" "0"
+
 # --- context beyond the diff -----------------------------------------------
 # sha256 of stdin, without depending on sha256sum vs shasum.
 h256(){ python3 -I -c 'import hashlib,sys;print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())'; }
@@ -931,9 +981,9 @@ golden_small(){ for m in gpt-5.5 claude-opus-4-8 qwen/qwen3-coder-480b; do print
 golden_big(){ for m in gpt-5.5 claude-opus-4-8 qwen/qwen3-coder-480b; do printf '%s' "$BIG" | CRITIC_KNOWN_FINDINGS=0 CRITIC_FIRST_PASS_CAP_BYTES=200 bash "$CFP" --model "$m" --print-prompt; done | h256; }
 # I10: with no context file the prompt is byte-identical to the base prompt
 # (eb11eb50d), for a small diff and for an over-cap (truncated) diff.
-check "I10 golden: small-diff prompt is byte-identical to base" "$(golden_small)" "02676c1a147ade3457354588c56a57fc21b5cf19a404efb332ca7831d7b8139f"
-check "I10 golden: over-cap diff prompt is byte-identical to base" "$(golden_big)" "b437c2869aba993647ca3b9f3d461283a73741cf5987e0cfd4cf23cb2ab331ae"
-check "I10 golden: an empty --context-file is no context (small)" "$(golden_small --context-file '')" "02676c1a147ade3457354588c56a57fc21b5cf19a404efb332ca7831d7b8139f"
+check "I10 golden: small-diff prompt is byte-identical to base" "$(golden_small)" "65dde3a76ccd76435c04907749460e4d2d8089da107df4568e5e6b4e48d565dd"
+check "I10 golden: over-cap diff prompt is byte-identical to base" "$(golden_big)" "a51c64fa0f9b18219ade54b7cf2abd9e5603a7639f7577fa576cf03e5b8d3087"
+check "I10 golden: an empty --context-file is no context (small)" "$(golden_small --context-file '')" "65dde3a76ccd76435c04907749460e4d2d8089da107df4568e5e6b4e48d565dd"
 
 ctx="$tmp/ctx.txt"
 printf '%s\n' '{"range": ["lib/util.sh", 40, 50]}' '{"range": ["foo.sh", 1, 5]}' '' 'function helper() {' '  return 1' '}' > "$ctx"
@@ -980,5 +1030,153 @@ check "over the prompt cap: the diff is kept whole" "$(grep -c '^+another line$'
 check "over the prompt cap: the run says what was cut" "$(grep -c 'context file cut' "$tmp/cap.err")" "1"
 cap_out="$(printf '%s' "$DIFF" | CRITIC_PROMPT_CAP_BYTES=200 HERMES_PY="$tmp/py.sh" bash "$CFP" --model x/y --slug s --context-file "$ctx" 2>/dev/null)"
 check "over the prompt cap: a cut context certifies no citation" "$(grep -c '\[context\]' <<< "$cap_out")" "0"
+
+cat > "$tmp/l10.sh" <<'L10'
+#!/usr/bin/env bash
+echo run >> "$L10_COUNT"
+echo "claude-api: fleet launch refused: stub reason" >&2
+exit 10
+L10
+cat > "$tmp/l1.sh" <<'L1'
+#!/usr/bin/env bash
+echo run >> "$L10_COUNT"
+exit 1
+L1
+chmod +x "$tmp/l10.sh" "$tmp/l1.sh"
+export L10_COUNT="$tmp/l10.count"
+rm -f "$L10_COUNT"
+rc10=0; printf '%s' "$DIFF" | HIMMEL_API_LANE=on CFP_CLAUDE_API_LAUNCHER="$tmp/l10.sh" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api >"$tmp/l10.out" 2>"$tmp/l10.err" || rc10=$?
+check "H10993 rc-10 launcher runs once, not three times" "$(grep -c run "$L10_COUNT")" "1"
+check "H10993 rc-10 launcher exits 10, the launcher refusal" "$rc10" "10"
+check "H10993 rc-10 launcher's stderr line is the last line" "$(tail -n 1 "$tmp/l10.err")" "claude-api: fleet launch refused: stub reason"
+rm -f "$L10_COUNT"
+printf '%s' "$DIFF" | HIMMEL_API_LANE=on CFP_CLAUDE_API_LAUNCHER="$tmp/l1.sh" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api >/dev/null 2>&1 || true
+check "H10993 control: rc 1 with empty output is still retried 3 times" "$(grep -c run "$L10_COUNT")" "3"
+
+cat > "$tmp/py_eff.sh" <<PYEFF
+#!/usr/bin/env bash
+printf '%s' "\${HERMES_ONESHOT_REASONING:-<none>}" > "$tmp/eff.cap"
+exec python3 "$tmp/stub_reg.py"
+PYEFF
+chmod +x "$tmp/py_eff.sh"
+EFF_REG="$tmp/eff-critics.json"
+printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","effort":"high","mode":"hard"},{"slug":"noeff","model":"p/noeff","provider":"openai-codex","mode":"hard"},{"slug":"badeff","model":"p/badeff","provider":"openai-codex","effort":"turbo","mode":"hard"}]}' > "$EFF_REG"
+NOEFF_SHIPPED="$tmp/noeff-shipped.json"
+printf '%s' '{"panel":[{"slug":"noeff","model":"p/noeff","provider":"openai-codex","mode":"hard"},{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","mode":"hard"}]}' > "$NOEFF_SHIPPED"
+EFF_LEDGER="$tmp/eff-ledger.jsonl"
+eff_score() { L="$EFF_LEDGER" node -e 'const o=require("fs").readFileSync(process.env.L,"utf8").trim().split(String.fromCharCode(10)).map(JSON.parse).filter(r=>r.kind==="score").pop();console.log(o?("effort" in o?o.effort:"absent"):"norow")' 2>/dev/null; }
+
+rm -f "$tmp/eff.cap" "$EFF_LEDGER"
+eff_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" CR_LEDGER="$EFF_LEDGER" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1 || eff_rc=$?
+check "hermes path: the row's effort reaches hermes" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
+check "hermes path: the run still completes" "$eff_rc" "0"
+check "score row records the effort that ran" "$(eff_score)" "high"
+
+rm -f "$tmp/eff.cap"
+noeff_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$NOEFF_SHIPPED" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model p/noeff --slug noeff --provider openai-codex >/dev/null 2>"$tmp/noeff.err" || noeff_rc=$?
+check "a row with no effort fails closed (rc 2)" "$noeff_rc" "2"
+check "a row with no effort never reaches hermes" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
+check "the refusal names the row and the field" "$(grepq "$(cat "$tmp/noeff.err")" -F "'noeff'" && grepq "$(cat "$tmp/noeff.err")" -F 'effort' && echo yes || echo no)" "yes"
+
+rm -f "$tmp/eff.cap"
+badeff_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$NOEFF_SHIPPED" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model p/badeff --slug badeff --provider openai-codex >/dev/null 2>&1 || badeff_rc=$?
+check "a row whose effort is not a level fails closed (rc 2)" "$badeff_rc" "2"
+
+rm -f "$tmp/eff.cap"
+printf '%s' "$DIFF" | CRITICS_JSON="$NOEFF_SHIPPED" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
+check "a merged row without effort falls to the shipped registry's effort" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
+
+rm -f "$tmp/eff.cap" "$EFF_LEDGER"
+printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" CR_LEDGER="$EFF_LEDGER" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model who/knows --slug whoknows --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
+check "an unregistered model passes no effort" "$(cat "$tmp/eff.cap" 2>/dev/null)" "<none>"
+check "an unregistered model's score row has no effort" "$(eff_score)" "absent"
+
+rm -f "$tmp/eff.cap"
+printf '%s' "$DIFF" | CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug unknownslug --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
+check "a registered model under an unknown slug still gets its row's effort" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
+
+printf '%s' '{"panel":[{"slug":"a","model":"shared/m","provider":"openai-codex","effort":"high"},{"slug":"b","model":"shared/m","provider":"openai-codex","effort":"low"},{"slug":"c","model":"same/m","provider":"openai-codex","effort":"high"},{"slug":"d","model":"same/m","provider":"openai-codex","effort":"high"}]}' > "$tmp/shared.json"
+rm -f "$tmp/eff.cap"
+amb_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model shared/m --slug nope --provider openai-codex >/dev/null 2>"$tmp/amb.err" || amb_rc=$?
+check "an unknown slug over a model shared by rows with different efforts fails closed (rc 2)" "$amb_rc" "2"
+check "the ambiguity refusal says --slug must pick a row" "$(grepq "$(cat "$tmp/amb.err")" -F 'so --slug must say which' && echo yes || echo no)" "yes"
+check "the ambiguity refusal never reaches hermes" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
+rm -f "$tmp/eff.cap"
+bare_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model shared/m >/dev/null 2>"$tmp/bare.err" || bare_rc=$?
+check "a bare --model over a shared model is ambiguous even though provider inference picks a row (rc 2)" "$bare_rc" "2"
+check "the bare --model refusal is the ambiguity refusal and never reaches hermes" "$(grepq "$(cat "$tmp/bare.err")" -F 'so --slug must say which' && [ ! -e "$tmp/eff.cap" ] && echo yes || echo no)" "yes"
+printf '%s' '{"panel":[{"slug":"e","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"f","model":"inh/m","provider":"openai-codex"},{"slug":"h","model":"arr/m","provider":"openai-codex","effort":"high"},{"slug":"g","model":"arr/m","provider":"openai-codex","effort":["high"]}]}' > "$tmp/inherit.json"
+printf '%s' '{"panel":[{"slug":"f","model":"inh/m","provider":"openai-codex","effort":"high"}]}' > "$tmp/inherit-ship.json"
+rm -f "$tmp/eff.cap"
+printf '%s' "$DIFF" | CRITICS_JSON="$tmp/inherit.json" CFP_SHIPPED_REGISTRY="$tmp/inherit-ship.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug nope --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
+check "shared-model rows that resolve to one effort, one inherited from the shipped row, are not ambiguous" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
+rm -f "$tmp/eff.cap"
+arr_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/inherit.json" CFP_SHIPPED_REGISTRY="$tmp/inherit-ship.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model arr/m --slug nope --provider openai-codex >/dev/null 2>"$tmp/arr.err" || arr_rc=$?
+check "an effort written as an array is not read as the level it holds (rc 2)" "$arr_rc" "2"
+check "the array refusal is the ambiguity refusal" "$(grepq "$(cat "$tmp/arr.err")" -F 'so --slug must say which' && echo yes || echo no)" "yes"
+printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openai-codex","effort":"low"},{"slug":"f","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"y","model":"inh/m","provider":"openai-codex","effort":"medium"}]}' > "$tmp/ship-order.json"
+printf '%s' '{"panel":[{"slug":"f","model":"inh/m","provider":"openai-codex"}]}' > "$tmp/merged-noeff.json"
+rm -f "$tmp/eff.cap"
+printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-order.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
+check "the shipped row with the exact slug wins over an earlier row with the same model" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
+printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"y","model":"inh/m","provider":"openai-codex","effort":"high"}]}' > "$tmp/ship-same.json"
+rm -f "$tmp/eff.cap"
+printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-same.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
+check "a renamed row inherits the one effort every shipped row of its model names" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
+printf '%s' '{"panel":[{"slug":"x","model":"inh/m","provider":"openai-codex","effort":"high"},{"slug":"y","model":"inh/m","provider":"openai-codex","effort":"low"}]}' > "$tmp/ship-differ.json"
+check "the fixtures this block writes parse as registries of usable rows" "$(for f in shared inherit inherit-ship ship-order merged-noeff ship-same ship-differ; do node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).panel;if(!Array.isArray(p)||!p.length||!p.every(r=>r&&r.slug&&r.model&&r.provider))process.exit(1)' "$tmp/$f.json" || echo "bad:$f"; done)" ""
+check "the disagreement fixture holds two rows of one model with distinct valid efforts" "$(node -e 'const p=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).panel.filter(r=>r.model==="inh/m");process.stdout.write(p.length+":"+new Set(p.map(r=>r.effort)).size+":"+p.every(r=>["low","high"].includes(r.effort)))' "$tmp/ship-differ.json")" "2:2:true"
+rm -f "$tmp/eff.cap"
+differ_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/merged-noeff.json" CFP_SHIPPED_REGISTRY="$tmp/ship-differ.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model inh/m --slug f --provider openai-codex >/dev/null 2>&1 || differ_rc=$?
+check "a renamed row over shipped rows that disagree on effort fails closed (rc 2)" "$differ_rc" "2"
+check "that refusal never reaches hermes" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
+rm -f "$tmp/eff.cap"
+printf '%s' "$DIFF" | CRITICS_JSON="$tmp/shared.json" CFP_SHIPPED_REGISTRY="$tmp/shared.json" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model same/m --slug nope --provider openai-codex >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
+check "rows sharing a model and an effort are not ambiguous" "$(cat "$tmp/eff.cap" 2>/dev/null)" "high"
+
+printf '%s' '{"panel":[{"slug":"codex","model":"gpt-6.2-sol","provider":"openai-codex","effort":"turbo"}]}' > "$tmp/turbo.json"
+rm -f "$tmp/eff.cap"
+turbo_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/turbo.json" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1 || turbo_rc=$?
+check "an invalid effort is not masked by a valid shipped one (rc 2)" "$turbo_rc" "2"
+
+printf '%s' 'not json' > "$tmp/garbage.json"
+rm -f "$tmp/eff.cap"
+garbage_rc=0; printf '%s' "$DIFF" | CRITICS_JSON="$tmp/garbage.json" CRITICS_BASE_JSON="$tmp/garbage.json" CFP_SHIPPED_REGISTRY="$EFF_REG" HERMES_PY="$tmp/py_eff.sh" bash "$CFP" --model gpt-6.2-sol --slug codex --provider openai-codex >/dev/null 2>&1 || garbage_rc=$?
+check "an unreadable registry fails closed (rc 2)" "$garbage_rc" "2"
+check "an unreadable registry never reaches hermes" "$([ -e "$tmp/eff.cap" ] && echo ran || echo clean)" "clean"
+
+cat > "$tmp/claude-effort-launcher.sh" <<'CLEOF'
+#!/usr/bin/env bash
+printf '[%s]' "$@" > "$CLAUDE_ARGS_CAP"
+printf '%s' '{"type":"result","is_error":false,"result":"## Critical Issues (0 found)\n## Important Issues (0 found)\n## Suggestions (0 found)\n","total_cost_usd":0,"usage":{}}'
+CLEOF
+chmod +x "$tmp/claude-effort-launcher.sh"
+rm -f "$EFF_LEDGER"
+CLAUDE_ARGS_CAP="$tmp/claude-args.cap" HIMMEL_API_LANE=on CFP_CLAUDE_API_LAUNCHER="$tmp/claude-effort-launcher.sh" CR_CLAUDE_CRITIC_EFFORT=high CR_LEDGER="$EFF_LEDGER" bash "$CFP" --model claude-opus-5-5 --slug claude --provider claude-api <<< "$DIFF" >/dev/null 2>&1; pos_rc=$?
+check "the positive run on the line above exits 0" "$pos_rc" "0"
+check "a claude critic run records its effort on the score row" "$(eff_score)" "high"
+check "the claude launcher is handed that same effort" "$(grepq "$(cat "$tmp/claude-args.cap" 2>/dev/null)" -F -- '[--effort][high]' && echo yes || echo no)" "yes"
+
+lint_out="$(REG_FILE="$HERE/critics.json" node -e '
+  const j = JSON.parse(require("fs").readFileSync(process.env.REG_FILE, "utf8"));
+  const levels = ["none","minimal","low","medium","high","xhigh","max","ultra"];
+  const bad = [];
+  for (const r of j.panel || []) {
+    if (r.provider === "github-app") continue;
+    if (!r.model) bad.push((r.slug || "?") + ": no model");
+    if (!levels.includes(r.effort)) bad.push((r.slug || "?") + ": no valid effort");
+  }
+  const f = j.claude_floor;
+  if (f && (!f.model || !levels.includes(f.effort))) bad.push("claude_floor: model or effort missing");
+  process.stdout.write(bad.length ? bad.join("; ") : "clean");')"
+check "critics.json: every dispatched row names a model and an effort level" "$lint_out" "clean"
+check "critics.json: the codex row runs at gpt-6.2-sol high" "$(REG_FILE="$HERE/critics.json" node -e 'const r=JSON.parse(require("fs").readFileSync(process.env.REG_FILE,"utf8")).panel.find(x=>x.slug==="codex");process.stdout.write(r.model+" "+r.effort)')" "gpt-6.2-sol high"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

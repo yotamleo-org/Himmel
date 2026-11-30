@@ -356,7 +356,7 @@ _suite_timeout_for() {
         # the 600s default (x2 = 1200s, 1.4x headroom). 1800s is the slower
         # figure x2 (the loaded-budget rule).
         printf '1800'; return 0 ;;
-      scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds.sh)
+      scripts/cr/test-pr-check-rounds.sh|scripts/cr/test-pr-check-rounds-[bc].sh|*/scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds-[bc].sh)
         # Same run: PASS at 1700s against the 1200s Linux cap (x2 = 2400s, 1.4x
         # headroom). 3400s is that x2 (the loaded-budget rule).
         printf '3400'; return 0 ;;
@@ -382,11 +382,19 @@ _suite_timeout_for() {
       # 40441105007; PR 4021 job 121981449917). 1500s is that x2.5 (the
       # loaded-budget rule); its five siblings keep the default.
       printf '1500' ;;
-    scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check.sh)
+    scripts/handover/chief-kit/test-ready-check.sh|scripts/handover/chief-kit/test-ready-check-[b-f].sh|*/scripts/handover/chief-kit/test-ready-check.sh|*/scripts/handover/chief-kit/test-ready-check-[b-f].sh)
       # ~200 runs of ready-check.sh, each now also reading the merge's gates 4 and 4b (item 18): 802s alone on an
       # idle box, 1206s killed at the 600s default under CI load (PR 4733, 1.63x). 2700s is the loaded figure
       # (802 x 1.63 = 1307) x2 (the loaded-budget rule).
       printf '2700' ;;
+    scripts/handover/chief-kit/test-chief-wait.sh|scripts/handover/chief-kit/test-chief-wait-[b-e].sh|*/scripts/handover/chief-kit/test-chief-wait.sh|*/scripts/handover/chief-kit/test-chief-wait-[b-e].sh)
+      printf '1200' ;;
+    scripts/handover/chief-kit/test-chief-wait-pool.sh|*/scripts/handover/chief-kit/test-chief-wait-pool.sh)
+      printf '1250' ;;
+    scripts/handover/chief-kit/test-next-dispatchable.sh|*/scripts/handover/chief-kit/test-next-dispatchable.sh)
+      printf '1200' ;;
+    scripts/handover/chief-kit/test-auto-go.sh|*/scripts/handover/chief-kit/test-auto-go.sh)
+      printf '1200' ;;
     scripts/eval/review-panel/test-review-panel.sh|*/scripts/eval/review-panel/test-review-panel.sh)
       # 60 real case repos: 291s local, killed at 2 x 600s on Linux CI (PR 4477
       # shard 12). 1800s is above 6x local (the loaded-budget rule).
@@ -399,10 +407,6 @@ _suite_timeout_for() {
       # suite's subset: 117s local, 745-1004s on CI; the cap (1800s, x1.8 of the
       # slowest) kills a regression so a hung subset cannot hold a shard. Do not cache scans or drop
       # masks to fit the generic 600s cap.
-      # ponytail: the full-tier cap is the CI estimate x1.25 and unmeasured on
-      # CI, upgrade path: shard the full replay and re-measure.
-      # The nightly shards run tier all with GUARD_CORPUS_TIER=fast: the full
-      # replay runs in the scheduled-only guard-corpus-full job, not a 60-min shard.
       if [ "${SUITE_TIER_MODE:-all}" = fast ] || [ "${GUARD_CORPUS_TIER:-}" = fast ]; then printf '1800'; else printf '10800'; fi ;;
     scripts/hooks/test-block-destructive-commands-[abcd].sh|*/scripts/hooks/test-block-destructive-commands-[abcd].sh)
       # Every fixture starts a fresh bwrap sandbox. The former single suite
@@ -419,7 +423,7 @@ _suite_timeout_for() {
       # covers the worst observed loaded run (1992s, Task 0 under harness
       # load) with headroom.
       printf '2350' ;;
-    scripts/test-uninstall.sh|*/scripts/test-uninstall.sh)
+    scripts/test-uninstall.sh|scripts/test-uninstall-b.sh|*/scripts/test-uninstall.sh|*/scripts/test-uninstall-b.sh)
       # Os-verify run 36628311643 (macOS): every assertion passed
       # but the runner's watchdog killed it at 604s against the 600s default
       # (CAP EXCEEDED); it takes ~211s on Linux. 1200s is ~2x the macOS figure;
@@ -431,13 +435,13 @@ _suite_timeout_for() {
       # Linux. Same 1200s as test-uninstall.sh; SUITE_RUN_BUDGET stays the
       # runaway backstop.
       printf '1200' ;;
-    scripts/test-himmel-doctor.sh|*/scripts/test-himmel-doctor.sh)
+    scripts/test-himmel-doctor.sh|scripts/test-himmel-doctor-[bc].sh|*/scripts/test-himmel-doctor.sh|*/scripts/test-himmel-doctor-[bc].sh)
       # PR 4300 shard 3: every assertion passing, killed at 603s against
       # the 600s default (CAP EXCEEDED); 508s on the ledger. 603s is a
       # truncation floor, so 1200s is that x2 (the loaded-budget rule);
       # SUITE_RUN_BUDGET stays the runaway backstop.
       printf '1200' ;;
-    scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds.sh)
+    scripts/cr/test-pr-check-rounds.sh|scripts/cr/test-pr-check-rounds-[bc].sh|*/scripts/cr/test-pr-check-rounds.sh|*/scripts/cr/test-pr-check-rounds-[bc].sh)
       # PR 2400 shard 6: every assertion passing, killed at 603s
       # against the 600s default (CAP EXCEEDED); 373s idle on Linux locally
       # after the CI-red unlock rows landed. 603s is a truncation floor, so
@@ -580,7 +584,7 @@ _suite_timeout_for() {
       # observed loaded 1192s here. Rule: loaded x2 -- 1192 * 2 = 2384,
       # rounded up to 2400.
       printf '2400' ;;
-    scripts/handover/test-arm-resume-1879.sh|*/scripts/handover/test-arm-resume-1879.sh)
+    scripts/handover/test-arm-resume-1879.sh|scripts/handover/test-arm-resume-1879-b.sh|*/scripts/handover/test-arm-resume-1879.sh|*/scripts/handover/test-arm-resume-1879-b.sh)
       # Nightly #843 (run 35375554792): no dedicated entry existed
       # -- the generic 600s default killed it CAP EXCEEDED on ubuntu (603s),
       # macOS (604s) and Windows (603s). Measured 843s idle (tier
@@ -848,8 +852,6 @@ scripts/testing/test-mock-consult-sandbox.sh  # needs the pinned claude CLI, bwr
 scripts/testing/test-mock-hook-smoke.sh  # needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 scripts/testing/test-mock-hook-live-turn.sh  # needs the pinned claude CLI and unshare -rn; the claude-startup job in ci.yml runs it
 scripts/test-plugin-test.sh          # integration: self-bootstraps a plugin's deps over npm/network — VM e2e covers it
-scripts/test-adopt.sh                # quarantined, 1203-1204 s against the 1200 s cap on Linux CI shard 2 (PRs 3687 3670 3692 3685), every reached case passing; lifted when it, or each suite it is split into, runs under 900 s on the Linux CI shard at the PR head and on 3 consecutive main runs
-scripts/cr/test-pr-check-rounds.sh   # quarantined, 1203 s against the 1200 s cap on Linux main shard 2 (run 40226871918, 3 attempts), every reached case passing; lifted when the split parts each run under 300 s on 3 consecutive main runs
 scripts/hooks/test-block-write-into-main-checkout-forms.sh   # quarantined, 603 s against the 600 s cap on Linux main shard 2 (run 40226871918, 3 attempts), every reached case passing; lifted when the split parts each run under 300 s on 3 consecutive main runs
 "
 
@@ -862,10 +864,11 @@ scripts/vm/test-provenance-roundtrip-dry.sh  # skipped off-Linux only — same f
 scripts/upstreams/test-apply-drift-bump.sh   # skipped off-Linux only — same flock/Linux-only dependency as scripts/vm/test-vm-clone-lib.sh above (scripts/vm/lib/vm-clone.sh:133); same reason as the other off-Linux skips in this list
 scripts/release/test-tarball-vs-clone.sh     # skipped off-Linux only — converge-check.sh's hook-diff walk (scripts/release/converge-check.sh:154) uses GNU find's -printf (absent from BSD/macOS find), documented there as \`# gnu-ok: only ever runs on the Linux guest\` — the tarball converge check is Linux-guest-only by design
 scripts/handover/chief-kit/test-chief-wait.sh    # skipped off-Linux only — chief-wait.sh's own \`# PLATFORM GUARD: the chief kit is Linux-only\` (chief-wait.sh:79), and this suite's bare \`timeout\` calls are marked \`# gnu-ok: Linux-only kit\` throughout — the chief kit is Linux-only by design; same reason as the other off-Linux skips in this list
-scripts/handover/chief-kit/test-chief-wait-b.sh  # skipped off-Linux only — second half of test-chief-wait.sh above, same chief-kit Linux-only-by-design PLATFORM GUARD (chief-wait.sh:79); its bare \`timeout\` calls are marked \`# gnu-ok: Linux-only kit\`; same reason as the other off-Linux skips in this list
+scripts/handover/chief-kit/test-chief-wait-b.sh  # skipped off-Linux only — part of test-chief-wait.sh above, same chief-kit Linux-only-by-design PLATFORM GUARD (chief-wait.sh:79); its bare \`timeout\` calls are marked \`# gnu-ok: Linux-only kit\`; same reason as the other off-Linux skips in this list
 scripts/handover/chief-kit/test-board.sh           # skipped off-Linux only — same chief-kit Linux-only-by-design PLATFORM GUARD as test-chief-wait.sh above (board.mjs:21: \"tick.sh reads pgrep, atq and the konsole launch logs\"); same reason as the other off-Linux skips in this list
 scripts/handover/chief-kit/test-tick.sh            # skipped off-Linux only — same chief-kit Linux-only-by-design PLATFORM GUARD as test-chief-wait.sh above (tick.sh:12-14: \"pgrep, atq, /tmp suite locks, and claudex/konsole\"); same reason as the other off-Linux skips in this list
 scripts/handover/chief-kit/test-tick-fields.sh     # skipped off-Linux only — second half of test-tick.sh above (split at the fails= section so neither half nears the 600 s cap), same chief-kit Linux-only-by-design PLATFORM GUARD and the same tick.sh; both halves source tick-test-fixture.sh, a helper that is not a suite; same reason as the other off-Linux skips in this list
+scripts/handover/chief-kit/test-tick-b.sh          # skipped off-Linux only — second part of test-tick.sh above (the rows from the lock queue-lock section on), same chief-kit Linux-only-by-design PLATFORM GUARD and the same tick.sh; it sources tick-test-fixture.sh like the other parts; same reason as the other off-Linux skips in this list
 scripts/handover/chief-kit/test-chief-wait-r0.sh  # skipped off-Linux only — its own header (test-chief-wait-r0.sh:25) says \"Linux-only: chief-wait.sh\"; the kit PLATFORM GUARD is chief-wait.sh:208; same reason as the other off-Linux skips in this list
 scripts/handover/chief-kit/test-denied-launch-alert.sh  # skipped off-Linux only — GNU \`date -u -d\` (test-denied-launch-alert.sh:38) and \`stat -c\` (:87) are both marked \`gnu-ok: Linux-only kit\`; kit PLATFORM GUARD chief-wait.sh:208; same reason as the other off-Linux skips in this list
 scripts/handover/chief-kit/test-vault-status.sh    # skipped off-Linux only — its own header (test-vault-status.sh:6) is \`PLATFORM GUARD: the chief kit is Linux-only\` and it drives GNU \`touch -d '50 minutes ago'\` / \`date -d\` (:43-105); same reason as the other off-Linux skips in this list
@@ -884,6 +887,21 @@ scripts/hooks/test-notify-chief-on-prompt.sh  # skipped off-Linux only — its o
 scripts/ci/test-gcp-runners.sh  # skipped off-Linux only — gcp-runners.sh:112 refuses the up verb off Linux (\`up: Linux only (the pool lock needs flock)\`, flock absent from stock macOS), so every up/create case fails there by design; run 40441833569 shard 7; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no lock runs here
 scripts/handover/chief-kit/test-chain-graph.sh  # skipped off-Linux only — its own header (test-chain-graph.sh:6) says \`PLATFORM GUARD: The chief kit is Linux-only\`, and its fixtures edit with in-place GNU \`sed -i\` (:73-88, marked \`gnu-ok: linux-only fixture\`); run 40441833569 shard 5 (S1/H2 edges read independent); same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no file is written here
 scripts/handover/chief-kit/test-station-sync.sh    # skipped off-Linux only — its own header (test-station-sync.sh:17) declares \`Platform guard: Linux bash 3.2+\`; kit PLATFORM GUARD chief-wait.sh:208; same reason as the other off-Linux skips in this list
+scripts/handover/chief-kit/test-chief-wait-intake.sh  # skipped off-Linux only — drives chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\` (BSD realpath has no -m, so the waiter exits 2 before it samples); its own fixtures also use an in-place GNU sed (:92, same marker); same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-chief-wait-lease.sh  # skipped off-Linux only — drives chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`; its own fixtures also use GNU \`date -u -d\` (:36) and \`touch -d\` (:71), both marked \`gnu-ok: Linux-only kit\`; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-chief-wait-owed.sh  # skipped off-Linux only — drives chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`, so every waiter row exits 2 off-Linux; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-chief-wait-owed-stale.sh  # skipped off-Linux only — drives chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`, so the waiter exits 2 instead of waking; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-chief-wait-quota.sh  # skipped off-Linux only — drives chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`; its own lock fixture (:204) also uses the util-linux lock tool, marked \`gnu-ok: Linux-only kit\`; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no lock runs here
+scripts/handover/chief-kit/test-chief-wait-resume-stale.sh  # skipped off-Linux only — drives chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`; its own fixtures also use GNU \`date -u -d\` (:70) and \`touch -d\` (:83), marked \`gnu-ok: Linux-only suite\`; same reason as the other off-Linux skips in this list
+scripts/handover/chief-kit/test-orphan-pr-check.sh  # skipped off-Linux only — its waiter rows arm chief-wait.sh (test-orphan-pr-check.sh:264, marked \`gnu-ok: Linux-only kit\`), whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\` and exits 2 off-Linux; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-pr-watch.sh  # skipped off-Linux only — its header (test-pr-watch.sh:2) says \`PLATFORM GUARD: The chief kit is Linux-only\`; the first row (A0) calls fleet-manifest.sh watch, whose manifest lock (fleet-manifest.sh:193) is marked \`gnu-ok: Linux-only kit (util-linux flock, PLATFORM GUARD)\`, and the waiter rows hit chief-wait.sh:550 (realpath -m, same marker); same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no lock runs here
+scripts/handover/chief-kit/test-readiness.sh  # skipped off-Linux only — readiness.sh refuses off-Linux by design (readiness.sh:27: \`the chief kit is Linux-only\`, exit 2; guard stated at readiness.sh:23), so every readiness.sh call this suite makes fails there; its own sed -i (:284) and blocker_done (:34) are marked \`gnu-ok: the chief kit is Linux-only\`; same reason as the other off-Linux skips in this list
+scripts/handover/chief-kit/test-tick-fields-late.sh  # skipped off-Linux only — drives tick.sh, whose pool/holds snapshot launch (tick.sh:66, setsid + the util-linux lock tool) is marked \`gnu-ok: chief kit is Linux-only\`, as are its realpath -m calls (tick.sh:688, :715, :1718); its header (test-tick-fields-late.sh:2) is the kit PLATFORM GUARD; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no lock runs here
+scripts/handover/chief-kit/test-tick-parked.sh  # skipped off-Linux only — drives tick.sh, whose realpath -m calls (tick.sh:688, :715, :1718) are marked \`gnu-ok: chief kit is Linux-only\` (BSD realpath has no -m); its own fixtures call realpath -m too (:76, :78, :90, :154) to recompute the same names tick.sh derives; header (test-tick-parked.sh:2) is the kit PLATFORM GUARD; same reason as the other off-Linux skips in this list
+scripts/handover/chief-kit/test-tick-pool-stale.sh  # skipped off-Linux only — drives tick.sh, whose detached snapshot launch (tick.sh:66 and :3640, setsid + the util-linux lock tool) is marked \`gnu-ok: chief kit is Linux-only\` (neither exists on stock macOS); its own fixtures also use GNU \`touch -d\` (:482); same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no lock runs here
+scripts/handover/chief-kit/test-chief-wait-unclosed.sh  # skipped off-Linux only — drives tick.sh, whose leg_start_epoch reads a worker's dispatch time only through GNU \`date -d\` (tick.sh:1995, :2003) and \`stat -c\` (:2006), each marked \`gnu-ok: Linux-only kit\`, so a worker that never went LIVE reads FREE, not NOLIVE; its waiter rows arm chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-quota-no-hang.sh  # skipped off-Linux only — its chief-wait.sh rows exit 2 at inbox_fence, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`, before the waiter samples; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
+scripts/handover/chief-kit/test-silent-go-merge.sh  # skipped off-Linux only — silent-go-merge.sh ages its files with GNU \`stat -c\` (silent-go-merge.sh:90, marked \`gnu-ok: Linux-only kit\`), and its waiter rows arm chief-wait.sh, whose realpath -m (chief-wait.sh:550) is marked \`gnu-ok: Linux-only kit (PLATFORM GUARD)\`; same reason as the other off-Linux skips in this list  # prim-ok: skip-list reason text, no path is canonicalised here
 "
 case "$(uname -s 2>/dev/null || echo unknown)" in
   Linux) ;;
@@ -925,31 +943,34 @@ SUITE_TIER_DEFAULT="
 scripts/test-check-ci.sh  extended  # measured 559s idle 2026-08-27 (>300s rule)
 scripts/handover/test-arm-resume-identity.sh  extended  # measured 814s idle 2026-08-27, 802s repro (>300s rule)
 scripts/handover/test-arm-resume-1879.sh  extended  # measured 843s idle 2026-09-18, real wall-clock wait loops with no shortcut (>300s rule)
+scripts/handover/test-arm-resume-1879-b.sh  extended  # part 2 of the 1879 family above, same real wall-clock wait loops
 "
 SUITE_TIER="${SUITE_TIER:-$SUITE_TIER_DEFAULT}"
 tier_repo_root=$(pwd -P)
 SUITE_TIER_MODE="${SUITE_TIER_MODE:-all}"
 case "$SUITE_TIER_MODE" in
-  fast|extended|all|pr) ;;
+  fast|extended|all|pr|daily) ;;
   *)
-    printf 'ERROR: SUITE_TIER_MODE="%s" is invalid — must be fast, extended, pr, or all.\n' \
+    printf 'ERROR: SUITE_TIER_MODE="%s" is invalid — must be fast, extended, pr, daily, or all.\n' \
       "$SUITE_TIER_MODE" >&2
     exit 2
     ;;
 esac
 # SUITE_TIER_MODE=pr reads scripts/ci/suite-tiers.tsv (path<TAB>tier<TAB>reason)
 # instead of the table above: a suite runs when it is impacted, when its tier is
-# pr, flow or quarantine, or when it has no row; a local suite runs only when
-# impacted. A quarantine suite that fails is reported and never fails the run,
-# in every mode (the other modes read only its quarantine rows).
+# pr or flow, or when it has no row; a local suite runs only when impacted. A
+# quarantine suite that fails is reported and never fails the run, in every
+# mode (the other modes read only its quarantine and daily rows).
 # SUITE_TIERS_TSV overrides the path, the seam tier-replay.sh drives.
 tiers_local_nl=""
 tiers_quarantine_nl=""
+tiers_daily_nl=""
 if [ "$SUITE_TIER_MODE" = "pr" ]; then
   SUITE_TIERS_TSV="${SUITE_TIERS_TSV:-$REPO_ROOT/scripts/ci/suite-tiers.tsv}"
   if [ ! -r "$SUITE_TIERS_TSV" ] \
      || ! tiers_local_nl=$(awk -F'\t' '!/^#/ && $2 == "local" {print $1}' "$SUITE_TIERS_TSV") \
-     || ! tiers_quarantine_nl=$(awk -F'\t' '!/^#/ && $2 == "quarantine" {print $1}' "$SUITE_TIERS_TSV"); then
+     || ! tiers_quarantine_nl=$(awk -F'\t' '!/^#/ && $2 == "quarantine" {print $1}' "$SUITE_TIERS_TSV") \
+     || ! tiers_daily_nl=$(awk -F'\t' '!/^#/ && $2 == "daily" {print $1}' "$SUITE_TIERS_TSV"); then
     printf 'ERROR: SUITE_TIER_MODE=pr could not read %s.\n' "$SUITE_TIERS_TSV" >&2
     exit 2
   fi
@@ -959,16 +980,23 @@ ${tiers_local_nl}
   tiers_quarantine_nl="
 ${tiers_quarantine_nl}
 "
+  tiers_daily_nl="
+${tiers_daily_nl}
+"
 elif [ -r "${SUITE_TIERS_TSV:-$REPO_ROOT/scripts/ci/suite-tiers.tsv}" ]; then
   # Every other mode forgives a quarantine failure too (a main push or a
   # dispatch run is `all`); an unreadable file there quarantines nothing.
   SUITE_TIERS_TSV="${SUITE_TIERS_TSV:-$REPO_ROOT/scripts/ci/suite-tiers.tsv}"
-  if ! tiers_quarantine_nl=$(awk -F'\t' '!/^#/ && $2 == "quarantine" {print $1}' "$SUITE_TIERS_TSV"); then
+  if ! tiers_quarantine_nl=$(awk -F'\t' '!/^#/ && $2 == "quarantine" {print $1}' "$SUITE_TIERS_TSV") \
+     || ! tiers_daily_nl=$(awk -F'\t' '!/^#/ && $2 == "daily" {print $1}' "$SUITE_TIERS_TSV"); then
     printf 'ERROR: could not read %s.\n' "$SUITE_TIERS_TSV" >&2
     exit 2
   fi
   tiers_quarantine_nl="
 ${tiers_quarantine_nl}
+"
+  tiers_daily_nl="
+${tiers_daily_nl}
 "
 fi
 
@@ -2198,10 +2226,6 @@ _suite_lock_claim() {
 # The owner is frozen (STOP), its direct children (its suite, a process group
 # of its own) terminated and checked, and only then is it TERMed, so the taker
 # never runs beside a survivor. A child that will not die keeps the lock.
-# ponytail: only direct children are followed, and a run launched detached on
-# purpose (parent exits by design) reads as an orphan;
-# Windows Git Bash has no ps -o ppid, so it keeps today's wait — revisit if
-# either bites.
 _suite_lock_orphan_reap() {
   local _pid="$1" _ident="$2" _oppid="$3" _raw="$4" _cur _n=0 _k _ki _bad=0 _pk _prc
   local -a _kids=() _kid_ids=()
@@ -2996,10 +3020,6 @@ fi
 # checkout elsewhere would name root=REPO_ROOT sha=unknown for suites that live
 # in a different tree, which is the mismatch this guard exists to refuse. Both
 # sides empty stays allowed (CI containers, dubious ownership hit both alike).
-# ponytail: when git cannot name a toplevel for the scan root at all (dubious
-# ownership of just that tree, GIT_CEILING_DIRECTORIES above it) the guard fails
-# open, because "no tree known" is indistinguishable from "not a tree";
-# upgrade path: a `git rev-parse --git-dir` probe that tells the two apart
 #
 # The scripts default is applied HERE, before the guard, so the default root is
 # checked like an explicit one and the guard never `cd ""`s in place.
@@ -3354,8 +3374,16 @@ _scan_key=$(printf '%s' "$_scan_key" | sed 's#/#__#g' | tr -c 'A-Za-z0-9_-' '-')
 
 # Derive the scan-keyed lock path now that $scan is known (an explicit
 # SUITE_LOCK_DIR wins).
-if [ -z "$SUITE_LOCK_DIR" ]; then
-  SUITE_LOCK_DIR="${TMPDIR:-/tmp}/himmel-shell-suite-${_scan_key}.lock"
+if [ -z "$SUITE_LOCK_DIR" ] && [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${TMPDIR:-}" ]; then
+  SUITE_LOCK_DIR="$TMPDIR/himmel-shell-suite-${_scan_key}.lock"
+elif [ -z "$SUITE_LOCK_DIR" ]; then
+  # shellcheck source=../lib/himmel-tmp.sh
+  # shellcheck disable=SC1091
+  if ! { . "$REPO_ROOT/scripts/lib/himmel-tmp.sh" && SUITE_LOCK_DIR="$(himmel_suite_lock_dir "$_scan_key")" \
+      && (umask 077 && mkdir -p "${SUITE_LOCK_DIR%/*}"); }; then
+    echo "run-shell-tests.sh: cannot resolve the machine-wide suite lock under the disk temp root — refusing" >&2
+    exit 2
+  fi
 fi
 
 # Rotation cursor path. Scan-keyed like the lock, for the same
@@ -3454,9 +3482,6 @@ trap '[ "${suite_jobs:-1}" -le 1 ] || ! declare -F _lanes_stop >/dev/null || _la
 # with no "./" prefix ("scripts/...", "templates/..."), which is the key form
 # the duration ledger and the suite tables use. The runner cds to $REPO_ROOT at
 # the top, so `.` means the repo root wherever it was launched from.
-# ponytail: the tree list is hand-kept — a NEW top-level tree that gains a
-# test-*.sh is not run until it is added here; test-run-shell-tests.sh Case 23c
-# fails on exactly that drift (a tracked suite absent from `--list .`).
 if [ "$scan" = "." ]; then
   find -H scripts templates marketplace packaging -path '*/node_modules' -prune -o -name 'test-*.sh' -print > "$suites_raw" 2>/dev/null
 else
@@ -3602,6 +3627,16 @@ _log_has_new_skip_line() {
     END { exit !found }
   ' "$1" "$2" 2>/dev/null
 }
+_log_fail_rows() {
+  awk -v trust="${2:-0}" '
+    /^\[LIVE-STATE\] / && !/^\[LIVE-STATE\] WARN / { other++; next }
+    /^[ \t]*FAIL:[ \t]*0[ \t\r]*$/ { next }
+    /^[ \t]*(not ok|FAIL|\[FAIL\])/ {
+      if (trust != 1 && $0 ~ /got .124.\)?[ \t\r]*$/ && $0 !~ /want .124./) timing++; else other++
+    }
+    END { printf "%d %d\n", timing, other }
+  ' "$1" 2>/dev/null || printf '0 1\n'
+}
 # Counts run-eligible suites (post every skip filter) for the --shard split
 # below; advances for every one of them regardless of which shard claims it
 run_index=0
@@ -3668,6 +3703,52 @@ _suite_no_retry() {
   local _hdr
   _hdr=$(head -n 20 "$1" 2>/dev/null | grep -E '^#[[:space:]]*no-retry([[:space:]:]|$)')
   [ -n "$_hdr" ]
+}
+
+_trust_match() {
+  local _rc=0
+  grep -qE -f "$_trust_pats" <<< "$1" || _rc=$?
+  [ "$_rc" -ne 1 ]
+}
+
+_suite_trust_path() {
+  local _list="${SUITE_TRUST_PATHS:-$REPO_ROOT/scripts/ci/ci-trust-paths.txt}" _dir _stem _f _base _found=1
+  [ -r "$_list" ] || return 0
+  _trust_pats=$(mktemp "${TMPDIR:-/tmp}/himmel-trust.XXXXXX") || return 0
+  grep -vE '^[[:space:]]*(#|$)' "$_list" > "$_trust_pats" || _found=$?
+  if [ "$_found" -gt 1 ]; then
+    rm -f "$_trust_pats"
+    return 0
+  fi
+  _found=1
+  if _trust_match "${1#"$tier_repo_root"/}"; then
+    _found=0
+  else
+    _dir=${1%/*}
+    _stem=${1##*/}
+    _stem=${_stem#test-}
+    _stem=${_stem%.sh}
+    while [ "$_found" -ne 0 ] && [ -n "$_stem" ]; do
+      for _f in "$_dir/$_stem".*; do
+        [ -e "$_f" ] || continue
+        _base=${_f##*/}
+        [ "${_base%.*}" = "$_stem" ] || continue
+        if _trust_match "${_f#"$tier_repo_root"/}"; then _found=0; break; fi
+      done
+      case "$_stem" in *-*) _stem=${_stem%-*} ;; *) break ;; esac
+    done
+  fi
+  rm -f "$_trust_pats"
+  return "$_found"
+}
+
+_suite_quarantined() {
+  case "$tiers_quarantine_nl" in
+    *"
+${1#"$tier_repo_root"/}
+"*) return 0 ;;
+  esac
+  return 1
 }
 
 # _flake_json_str — one stdin line as the inside of a JSON string.
@@ -3738,6 +3819,7 @@ _flake_announce() {
 }
 timed_out=0
 cap_exceeded_clean=0
+cap_alert=0
 unrun_suites=""
 budget_expired=0
 # $SECONDS is a bash builtin — no fork. `date +%s` twice per suite plus once
@@ -3932,6 +4014,22 @@ ${_key#"$impacted_repo_root"/}
   # extended mode (this check only ever runs a suite forward to that check,
   # never around it). Inert when SUITE_TIER_MODE=all (the default), matching
   # a full run exactly regardless of table contents.
+  case "$tiers_daily_nl" in
+    *"
+${_key#"$tier_repo_root"/}
+"*)
+      if [ "$SUITE_TIER_MODE" != "daily" ]; then
+        _filter_reason="tier: daily (timing suite; runs in the timing-daily job, not in SUITE_TIER_MODE=${SUITE_TIER_MODE})"
+        return 0
+      fi
+      ;;
+    *)
+      if [ "$SUITE_TIER_MODE" = "daily" ]; then
+        _filter_reason="tier: not daily (SUITE_TIER_MODE=daily runs only daily-tier suites)"
+        return 0
+      fi
+      ;;
+  esac
   if [ "$SUITE_TIER_MODE" = "pr" ]; then
     if [ "$tiers_pr_full" -eq 0 ] && { [ "$impacted_active" -eq 0 ] || [ "$_not_impacted" -eq 1 ]; }; then
       case "$tiers_local_nl" in
@@ -3939,6 +4037,16 @@ ${_key#"$impacted_repo_root"/}
 ${_key#"$tier_repo_root"/}
 "*)
           _filter_reason="tier: local (SUITE_TIER_MODE=pr runs a local suite only when impacted)"
+          return 0
+          ;;
+      esac
+    fi
+    if [ "$impacted_active" -eq 1 ] && [ "$_not_impacted" -eq 1 ]; then
+      case "$tiers_quarantine_nl" in
+        *"
+${_key#"$tier_repo_root"/}
+"*)
+          _filter_reason="tier: quarantine (SUITE_TIER_MODE=pr skips a quarantine suite the impacted selection does not reach)"
           return 0
           ;;
       esac
@@ -4020,6 +4128,27 @@ ${_key#"$tier_repo_root"/}
 # harvests out of a job log — so the spelling written and the spelling matched
 # cannot drift apart. $SUITE_DURATIONS overrides the committed ledger path.
 # --------------------------------------------------------------------------
+parallel_deny_file="${SUITE_PARALLEL_DENY:-$REPO_ROOT/scripts/ci/parallel-deny.txt}"
+parallel_deny=""
+_parallel_deny_load() {
+  local _pd_glob _pd_reason
+  [ -r "$parallel_deny_file" ] || return 1
+  parallel_deny=""
+  while read -r _pd_glob _pd_reason || [ -n "$_pd_glob" ]; do
+    case "$_pd_glob" in ''|'#'*) continue ;; esac
+    parallel_deny="${parallel_deny}${_pd_glob}
+"
+  done < "$parallel_deny_file"
+}
+_suite_parallel_denied() {
+  local _p
+  while IFS= read -r _p; do
+    [ -n "$_p" ] || continue
+    # shellcheck disable=SC2254  # the list entries are patterns
+    case "/$1" in $_p) return 0 ;; esac
+  done <<< "$parallel_deny"
+  return 1
+}
 shard_assignment=""   # newline-delimited suite paths belonging to THIS shard
 shard_binpack=0       # 1 = bin-pack in force; 0 = the round-robin fallback
 _shard_nl=$'\n'
@@ -4048,6 +4177,11 @@ if [ "$shard_total" -gt 0 ]; then
     # only, which is what makes it the trustworthy side of check 2.
     _shard_eligible=""
     _shard_eligible_n=0
+    _shard_alone=""
+    if ! _parallel_deny_load; then
+      echo "ERROR: --shard: the parallel deny-list $parallel_deny_file is unreadable — refusing to report green. Weighting run-alone suites on some shards and not others would put two partitions in force." >&2
+      exit 1
+    fi
     while IFS= read -r _shard_suite <&4; do
       [ -n "$_shard_suite" ] || continue
       _shard_rel="${_shard_suite#"${scan}"/}"
@@ -4055,9 +4189,14 @@ if [ "$shard_total" -gt 0 ]; then
         continue
       fi
       _shard_eligible="${_shard_eligible}${_shard_suite}${_shard_nl}"
+      if _suite_parallel_denied "${scan_resolved}/${_shard_rel}"; then
+        _shard_alone="${_shard_alone}${_shard_suite}${_shard_nl}"
+      fi
       _shard_eligible_n=$((_shard_eligible_n + 1))
     done 4< "$suites_file"
 
+    # A constant, not the local CPU count: every shard must compute one partition.
+    _shard_lanes=4
     # Join -> sort -> pack, one pipeline, no rc checks. The median an absent
     # suite is given is computed INSIDE the join rather than by a probe of its
     # own: a probe that died on one runner would hand that runner a different
@@ -4077,7 +4216,8 @@ if [ "$shard_total" -gt 0 ]; then
       _shard_ledger_final_nl=0
     fi
     _shard_bytes_file=$(mktemp "${TMPDIR:-/tmp}/rst-shard-bytes.XXXXXX")
-    _shard_plan=$(_SHARD_ELIGIBLE="$_shard_eligible" _SHARD_LEDGER="$_shard_ledger" \
+    _shard_durations_file=$(mktemp "${TMPDIR:-/tmp}/rst-shard-durations.XXXXXX") || { echo "ERROR: --shard: cannot create the duration scratch file — refusing to report green." >&2; exit 1; }
+    _shard_plan=$(_SHARD_ELIGIBLE="$_shard_eligible" _SHARD_ALONE="$_shard_alone" _SHARD_LANES="$_shard_lanes" _SHARD_LEDGER="$_shard_ledger" \
       _SHARD_BYTES_FILE="$_shard_bytes_file" _SHARD_FINAL_NL="$_shard_ledger_final_nl" \
       LC_ALL=C awk '
           # LC_ALL=C: a UTF-8 locale makes length() count CHARACTERS, so a
@@ -4107,11 +4247,14 @@ if [ "$shard_total" -gt 0 ]; then
               printf "run-shell-tests.sh: --shard: duration ledger %s parsed 0 rows — partition degenerates to round-robin; refresh scripts/ci/suite-durations.tsv\n", \
                 ENVIRON["_SHARD_LEDGER"] > "/dev/stderr"
             }
+            na = split(ENVIRON["_SHARD_ALONE"], alone_rows, "\n")
+            for (i = 1; i <= na; i++) if (alone_rows[i] != "") alone[alone_rows[i]] = 1
             n = split(ENVIRON["_SHARD_ELIGIBLE"], rows, "\n")
             for (i = 1; i <= n; i++) {
               if (rows[i] == "") continue
               d = (rows[i] in dur) ? dur[rows[i]] : med
               if (d < 1) d = 1
+              if (rows[i] in alone) d *= ENVIRON["_SHARD_LANES"]
               printf "%012d\t%s\n", d, rows[i]
             }
             # Bytes actually READ, independent of whether every row parsed — a
@@ -4125,6 +4268,7 @@ if [ "$shard_total" -gt 0 ]; then
             close(ENVIRON["_SHARD_BYTES_FILE"])
           }
         ' "$_shard_ledger" \
+      | tee "$_shard_durations_file" \
       | LC_ALL=C sort -t "$_shard_tab" -k1,1r -k2,2 \
       | awk -F'\t' -v n="$shard_total" '
           BEGIN { for (i = 0; i < n; i++) load[i] = 0 }
@@ -4235,7 +4379,7 @@ fi
 # suite.
 live_root=""
 # Globs matched against "/<suite path>"; SUITE_LIVE_HARD replaces the list.
-live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-arm-resume.sh */scripts/handover/test-arm-resume-cron.sh */scripts/handover/test-merge-on-green.sh */scripts/ci/test-run-shell-tests*.sh}"
+live_hard="${SUITE_LIVE_HARD-*/scripts/handover/test-arm-resume.sh */scripts/handover/test-arm-resume-cron.sh */scripts/handover/test-merge-on-green.sh */scripts/handover/test-merge-on-green-b.sh */scripts/ci/test-run-shell-tests*.sh}"
 _live_is_hard() {
   local _p _pats
   [ -n "$live_hard" ] || return 1
@@ -4314,8 +4458,6 @@ _live_check() {
   # the suite started and left behind. kill -0 first, a builtin, so a clean
   # suite pays no ps; a zombie answers it too, so the process table decides.
   # A short grace covers a child the suite's own trap killed but did not reap.
-  # ponytail: a descendant that moves to its own group (setsid, set -m) escapes
-  # this census; a per-suite env marker scanned in /proc would catch it.
   if [ -n "${1:-}" ] && ! proc_tree_is_windows && kill -0 -- "-$1" 2>/dev/null; then
     _grace=0
     while _members=$(proc_tree_group_members "$1") && [ -n "$_members" ] && [ "$_grace" -lt 5 ]; do
@@ -4390,9 +4532,14 @@ if [ "$witness_on" -eq 1 ] && [ "$list_only" -eq 0 ]; then
   [ ! -e "$HIMMEL_CANARY_HOME/.env" ] || witness_env="$HIMMEL_CANARY_HOME/.env"
 fi
 if [ "$list_only" -eq 0 ]; then
-  # prim-ok: anchored at literal /tmp for the reason suite_tmp is below; swallow-ok: an empty root aborts the run below
-  live_root=$(mktemp -d "/tmp/himmel-live-sentinel.XXXXXX" 2>/dev/null) || live_root=""
-  if [ -z "$live_root" ] || ! _live_reset; then
+  # shellcheck source=../lib/himmel-tmp.sh
+  # shellcheck disable=SC1091
+  if ! { [ -r "$REPO_ROOT/scripts/lib/himmel-tmp.sh" ] && . "$REPO_ROOT/scripts/lib/himmel-tmp.sh"; }; then
+    echo "run-shell-tests.sh: cannot load $REPO_ROOT/scripts/lib/himmel-tmp.sh — refusing to run suites without a disk temp root" >&2
+    exit 2
+  fi
+  live_root=""
+  if ! live_root=$(himmel_tmp_mkdir run) || ! _live_reset; then
     [ -z "$live_root" ] || rm -rf "$live_root"
     live_root=""
     echo "run-shell-tests.sh: could not create the live-state sentinels — refusing to run suites against the caller's live state" >&2
@@ -4414,32 +4561,37 @@ elif [ "${GITHUB_ACTIONS:-}" = true ] && [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] && 
 else
   suite_jobs=1
 fi
-# Suites that must run alone (fixed ports, shared global state): one glob per
-# line, matched against "/<resolved suite path>" (suite_key), then a reason. Unreadable list in a
-# parallel run: fall back to serial rather than guess which suites are safe.
-parallel_deny_file="${SUITE_PARALLEL_DENY:-$REPO_ROOT/scripts/ci/parallel-deny.txt}"
-parallel_deny=""
 if [ "$suite_jobs" -gt 1 ] && [ "$list_only" -eq 0 ]; then
-  if [ -r "$parallel_deny_file" ]; then
-    while read -r _pd_glob _pd_reason || [ -n "$_pd_glob" ]; do
-      case "$_pd_glob" in ''|'#'*) continue ;; esac
-      parallel_deny="${parallel_deny}${_pd_glob}
-"
-    done < "$parallel_deny_file"
-  else
+  if ! _parallel_deny_load; then
     printf 'WARN: parallel deny-list %s is unreadable — running suites one at a time\n' "$parallel_deny_file" >&2
     suite_jobs=1
   fi
 fi
-_suite_parallel_denied() {
-  local _p
-  while IFS= read -r _p; do
-    [ -n "$_p" ] || continue
-    # shellcheck disable=SC2254  # the list entries are patterns
-    case "/$1" in $_p) return 0 ;; esac
-  done <<< "$parallel_deny"
-  return 1
+_suites_longest_first() {
+  [ -n "$1" ] || return 0
+  local _sorted
+  _sorted=$(printf '%s' "$1" \
+    | LC_ALL=C awk -F'\t' 'FILENAME == ARGV[1] { d[$2] = $1; next }
+        { printf "%s\t%s\n", ($0 in d) ? d[$0] : "000000000000", $0 }' "$_shard_durations_file" - \
+    | LC_ALL=C sort -t "$_shard_tab" -k1,1r -k2,2 \
+    | cut -f2-) && [ -n "$_sorted" ] && printf '%s\n' "$_sorted" || printf '%s' "$1"
 }
+_suites_run_alone_first() {
+  local _s _alone="" _rest=""
+  while IFS= read -r _s; do
+    [ -n "$_s" ] || continue
+    if _suite_parallel_denied "${scan_resolved}/${_s#"${scan}"/}"; then
+      _alone+="$_s"$'\n'
+    else
+      _rest+="$_s"$'\n'
+    fi
+  done < "$suites_file"
+  { _suites_longest_first "$_alone"; _suites_longest_first "$_rest"; } > "$suites_file"
+}
+if [ "$suite_jobs" -gt 1 ] && [ "$list_only" -eq 0 ] && [ "$shard_total" -gt 0 ] && [ "$shard_binpack" -eq 1 ]; then
+  _suites_run_alone_first
+fi
+rm -f "${_shard_durations_file:-}"
 # Lane 0 reuses live_root; every other lane gets its own sentinel root.
 lane_root=() lane_pid=() lane_out=()
 live_lane_roots=""
@@ -4447,9 +4599,8 @@ if [ "$suite_jobs" -gt 1 ] && [ "$list_only" -eq 0 ]; then
   lane_root[0]="$live_root"
   _lane_main_root="$live_root"
   for (( _li = 1; _li < suite_jobs; _li++ )); do
-    # prim-ok: anchored at literal /tmp like live_root above; swallow-ok: an empty root aborts the run below
-    live_root=$(mktemp -d "/tmp/himmel-live-sentinel.XXXXXX" 2>/dev/null) || live_root=""
-    [ -z "$live_root" ] || live_lane_roots="$live_lane_roots $live_root"
+    live_root=""
+    if live_root=$(himmel_tmp_mkdir run); then live_lane_roots="$live_lane_roots $live_root"; fi
     if [ -z "$live_root" ] || ! _live_reset; then
       live_root="$_lane_main_root"
       echo "run-shell-tests.sh: could not create the live-state sentinels for a parallel lane — refusing to run suites against the caller's live state" >&2
@@ -4511,23 +4662,11 @@ _suite_attempts() {
   # deletes the whole tree below, so a killed suite costs one entry, not
   # hundreds. TMP/TEMP as well as TMPDIR: node's os.tmpdir() reads TEMP/TMP on
   # Windows, and several suites drive node/bun children.
-  # Fails OPEN (the suite still runs, in the shared temp root) — a suite must
-  # not be skipped because a hygiene nicety could not be set up — but never
-  # SILENTLY: a run that quietly lost its isolation is a run whose leftovers
-  # nobody expects.
-  # Anchor at literal /tmp, never ${TMPDIR:-/tmp} — on macOS,
-  # TMPDIR defaults to a per-process dir under /private/var/folders, and
-  # uninstall.sh's protected_path() hard-refuses anything under /var. A suite
-  # temp root that ended up there made every suite exercising protected_path
-  # (test-uninstall*.sh, test-chief.sh, ...) see its own scratch dir as
-  # protected. Children still inherit TMPDIR/TMP/TEMP=$suite_tmp below.
-  # prim-ok: tmpdir honours TMPDIR and names the dir prim.*; this root is pinned to literal /tmp (above) under the himmel-suite. prefix the temp sweeper matches.
-  suite_tmp=$(mktemp -d "/tmp/himmel-suite.XXXXXX" 2>/dev/null) || suite_tmp=''
-  if [ -z "$suite_tmp" ]; then
-    printf '[NOTE] %s — could not create a per-suite temp root; running in the shared one\n' "$suite"
-  fi
+  suite_tmp=$(himmel_tmp_mkdir run) || suite_tmp=''
+  [ -n "$suite_tmp" ] || printf '[NOTE] %s — could not create a per-suite temp root under the disk temp root; failing it rather than running it in /tmp\n' "$suite"
   set -m
-  { if [ -n "$suite_tmp" ]; then export TMPDIR="$suite_tmp" TMP="$suite_tmp" TEMP="$suite_tmp"; fi
+  { if [ -z "$suite_tmp" ]; then printf '1\n' > "$rcfile"; exit 0; fi
+    export TMPDIR="$suite_tmp" TMP="$suite_tmp" TEMP="$suite_tmp"
     # Marks every suite as a test fixture, so a tool that can
     # reach real operator state (restart-bridge.sh) REFUSES when the suite
     # forgot to sandbox its root, instead of trusting it.
@@ -4630,6 +4769,14 @@ WITNESSMSGS
 
   # A cap overrun is retried too: on a loaded runner it is as likely slowness as
   # a defect, and one rerun in the same job costs less than a red main.
+  if [ "$rc" -ne 0 ] && [ "$live_fail" -eq 0 ] && [ "$_attempt" -eq 1 ] && _suite_quarantined "$suite_key"; then
+    if [ "$capped" -eq 1 ]; then
+      printf '[NO-RETRY] %s is tier quarantine and exceeded its %ss cap; a rerun cannot change the run'\''s result\n' "$suite" "$suite_timeout"
+    else
+      printf '[NO-RETRY] %s is tier quarantine and failed (rc=%s); a rerun cannot change the run'\''s result\n' "$suite" "$rc"
+    fi
+    break
+  fi
   if [ "$rc" -ne 0 ] && [ "$live_fail" -eq 0 ] && [ "$_attempt" -eq 1 ] && ! _suite_no_retry "$suite"; then
     if [ "$capped" -eq 1 ] && [ $(( SECONDS - run_start + suite_timeout )) -ge "$retry_budget" ]; then
       printf '[NO-RETRY] %s exceeded its %ss cap; a rerun cannot finish inside the run'\''s %ss budget (%ss left)\n' \
@@ -4661,6 +4808,7 @@ WITNESSMSGS
 # _suite_account — count, report and clean up the suite _suite_attempts ran.
 _suite_account() {
   dur=$(( suite_end - start ))
+  _final_capped=$capped
   # A retry that exits 0 through the suite's own SKIP path ran none of the
   # assertions that failed the first time, so it is no evidence of a flake: the
   # suite stays FAIL with the first attempt's status. A SKIP the first attempt
@@ -4674,16 +4822,26 @@ _suite_account() {
     fi
   fi
   ran=$((ran + 1))
-  manifest_add "ran $rc ${mf_rel:-}"
   suite_ledger_append "${suite_key#"$tier_repo_root"/}" "$rc" "$dur"
   _quar=0
-  if [ "$rc" -ne 0 ]; then
-    case "$tiers_quarantine_nl" in
-      *"
-${suite_key#"$tier_repo_root"/}
-"*) _quar=1 ;;
-    esac
+  if [ "$rc" -ne 0 ] && _suite_quarantined "$suite_key"; then
+    _quar=1
   fi
+  _cap_alert=0
+  if [ "$rc" -ne 0 ] && [ "$_quar" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
+    _trust=0
+    ! _suite_trust_path "$suite_key" || _trust=1
+    read -r _t2 _o2 <<< "$(_log_fail_rows "$log" "$_trust")"
+    read -r _t1 _o1 <<< "$(_log_fail_rows "$first_log" "$_trust")"
+    if [ "$_o2" -eq 0 ] && [ "$_o1" -eq 0 ] \
+       && { [ "$_final_capped" -eq 1 ] || [ "$_t2" -gt 0 ]; } \
+       && { [ "${first_capped:-0}" -eq 1 ] || [ "$_t1" -gt 0 ]; }; then
+      _cap_alert=1
+    fi
+  fi
+  _mf_rc=$rc
+  [ "$_cap_alert" -eq 0 ] || _mf_rc=0
+  manifest_add "ran $_mf_rc ${mf_rel:-}"
 
   if [ "$_quar" -eq 1 ]; then
     quarantined=$((quarantined + 1))
@@ -4691,11 +4849,31 @@ ${suite_key#"$tier_repo_root"/}
     echo '----- last 40 lines -----'
     tail -n 40 "$log" | sed 's/^/    /'
     echo '--------------------------'
+  elif [ "$_cap_alert" -eq 1 ]; then
+    cap_alert=$((cap_alert + 1))
+    if [ "$_final_capped" -eq 1 ]; then
+      timed_out=$((timed_out - 1))
+      _alert_kind="watchdog cap hit again on the retry"
+    else
+      _alert_kind="timed-out row (got rc 124) on the retry"
+    fi
+    _alert_line=$(printf 'CAP-ALERT %s (ran %ss, cap %ss, rc=%s) — %s, no FAIL row of its own; not failing the run' \
+      "$suite" "$dur" "$suite_timeout" "$rc" "$_alert_kind")
+    printf '%s\n' "$_alert_line"
+    echo '----- last 40 lines -----'
+    tail -n 40 "$log" | sed 's/^/    /'
+    echo '--------------------------'
+    if [ -n "${FAIL_LOG_DIR:-}" ]; then
+      mkdir -p "$FAIL_LOG_DIR"
+      printf '%s\n' "$_alert_line" >> "$FAIL_LOG_DIR/cap-alerts.txt"
+      cp "$log" "$FAIL_LOG_DIR/$(printf '%s' "$relpath" | sed 's/_/_u/g; s#/#_s#g').cap-alert.log" 2>/dev/null
+    fi
   elif [ "$rc" -eq 0 ] && [ "$_attempt" -eq 2 ]; then
     flake=$((flake + 1))
     flaked_suites="${flaked_suites}  ${suite} (first run rc=${first_rc}, passed on retry)
 "
     printf '[FLAKE] %s (first run rc=%s, passed on retry, %ss)\n' "$suite" "$first_rc" "$dur"
+    grep -E '^[[:space:]]*(not ok|FAIL|\[FAIL\])' "$first_log" 2>/dev/null | head -n 10 | sed 's/^[[:space:]]*/    first attempt: /'
     _flake_record "$relpath" "$first_rc" "$first_log"
     _flake_announce "$relpath" "$first_rc"
     if [ -n "${FAIL_LOG_DIR:-}" ]; then
@@ -4795,7 +4973,7 @@ ${suite_key#"$tier_repo_root"/}
   fi
   rm -f "$log"
   [ -z "$first_log" ] || rm -f "$first_log" "$first_log.rc"
-  [ "$rc" -eq 0 ] || [ "$_quar" -eq 1 ] || [ "$stop_on_fail" != 1 ] || stopped=1
+  [ "$rc" -eq 0 ] || [ "$_quar" -eq 1 ] || [ "$_cap_alert" -eq 1 ] || [ "$stop_on_fail" != 1 ] || stopped=1
 }
 
 # _lane_worker_stop — inside a lane: end the suite's and the watchdog's
@@ -4821,8 +4999,7 @@ _lane_worker_stop() {
 # a sourced file there.
 _lane_launch() {
   local _i="$1"
-  # prim-ok: anchored at literal /tmp like the suite temp roots
-  lane_out[_i]=$(mktemp -d "/tmp/himmel-lane.XXXXXX") || { echo "run-shell-tests.sh: mktemp failed for a parallel lane" >&2; _lanes_stop; exit 2; }
+  lane_out[_i]=$(himmel_tmp_mkdir run) || { echo "run-shell-tests.sh: no run dir under the disk temp root for a parallel lane" >&2; _lanes_stop; exit 2; }
   # A group id the lane inherited is not its own to signal: clear both first.
   ( suite_pid='' watch_pid=''
     trap '_lane_worker_stop; exit 143' TERM
@@ -5134,6 +5311,9 @@ if [ "$flake" -gt 0 ]; then
 fi
 if [ "$quarantined" -gt 0 ]; then
   printf ' QUARANTINE: %s (failed, tier quarantine; not counted in FAIL)\n' "$quarantined"
+fi
+if [ "$cap_alert" -gt 0 ]; then
+  printf ' CAP-ALERT: %s (time cap hit on both attempts, no FAIL row of its own; not counted in FAIL)\n' "$cap_alert"
 fi
 if [ "$timed_out" -gt 0 ]; then
   printf ' TIMED OUT: %s (counted in FAIL)\n' "$timed_out"

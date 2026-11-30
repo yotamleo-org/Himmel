@@ -182,6 +182,11 @@ describe('release reducer', () => {
     expect(reduce(input({ rulings: parseChain<RulingRow>(text, KEY) })).status).toBe('UNKNOWN');
   });
 
+  it('an UNKNOWN state carries empty version lines', () => {
+    const text = `${chainText([rule('R-1', 'K-2', 'add', null, 'v1')])}{truncated\n`;
+    expect(reduce(input({ rulings: parseChain<RulingRow>(text, KEY) })).version_lines).toEqual({});
+  });
+
   it('a Jira membership with no ledger row is a leak, whatever a comment claims', () => {
     const s = reduce(input({ issueList: [issue('K-1', ['v1']), issue('K-7', ['v1'])] }));
     expect(s.leaks.unauthorized).toEqual(['K-7@v1']);
@@ -270,6 +275,12 @@ describe('admission rows clear unauthorized', () => {
     expect(s.leaks.unauthorized).toEqual(['K-4@v1']);
     expect(recordOf(s, 'K-2', 'v1')).toMatchObject({ placement: 'out', expected_member: false, actual_member: true });
     expect(s.inputs.admissions).toBe('FRESH');
+  });
+
+  it('a filed row clears unauthorized in a frozen and an unfrozen version (R14)', () => {
+    const s = reduce(input({ issueList: [issue('K-2', ['v1']), issue('K-3', ['v2'])], admissions: [adm('K-2', 'v1', 'filed', { ground: 'rules:serious:High' }), adm('K-3', 'v2', 'filed')] }));
+    expect(s.leaks.unauthorized).toEqual([]);
+    expect(recordOf(s, 'K-2', 'v1')?.bookkeeping).toBe('admission:filed');
   });
 
   it('gate row alone never clears a verdict', () => {

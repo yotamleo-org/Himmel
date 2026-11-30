@@ -30,7 +30,7 @@ vm_mode_e2e_guard "$(basename -- "$0")" || { vm_guard_rc=$?; [ "$vm_guard_rc" = 
 HOSTSPEC="${1:-$VM_MODE_HOST}"
 PORT="${2:-$VM_MODE_PORT}"
 IDENT="${3:-$VM_MODE_IDENT}"
-SSH_OPTS="-p $PORT -i $IDENT -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new"
+SSH_OPTS="-p $PORT -i $IDENT -o BatchMode=yes -o ConnectTimeout=10 $(vm_ssh_opts "$PORT" "$HOSTSPEC")"
 REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 REMOTE_DIR="/tmp/himmel-symmetry-vm"
 
@@ -43,10 +43,8 @@ ssh_vm() { ssh $SSH_OPTS "$HOSTSPEC" "$@"; }
 echo "==> VM validation: $HOSTSPEC:$PORT (worktree: $REPO)"
 
 # 0. connectivity (fail soft with rc 3 -- VM not ready is not a code defect).
-if ! ssh_vm 'echo connected' >/dev/null 2>&1; then
-  echo "ERROR: cannot ssh to $HOSTSPEC:$PORT with key $IDENT (publickey rejected)." >&2
-  echo "  The VM is not reachable by this session -- run this script once the VM" >&2
-  echo "  is provisioned (the agent's pubkey in the VM's authorized_keys)." >&2
+if ! PROBE_ERR="$(ssh_vm 'echo connected' 2>&1 >/dev/null)"; then
+  vm_ssh_probe_report "$PROBE_ERR" "$HOSTSPEC" "$PORT" "$IDENT"
   exit 3
 fi
 
@@ -65,11 +63,7 @@ if [ -z "$(vm_guest_rsync_excludes)" ] || [ -z "$(vm_guest_tar_excludes)" ]; the
 fi
 
 # The ONE list of repo-relative paths staged onto the guest; BOTH copy paths below
-# consume it, so they cannot drift apart (each spelled its own sources,
-# and neither carried the three non-scripts/ inputs scripts/test-uninstall.sh reads
-# relative to the repo root -- SC6 then failed 80 assertions on a clean guest).
-# Extend it when a suite run below reads another repo-root path; the drift guard in
-# scripts/lib/test-vm-guest-excludes.sh (T7n/T7o) pins test-uninstall.sh's reads to it.
+# consume it, so they cannot drift apart.
 # Every entry still passes through the secret excludes above.
 STAGE_PATHS=(scripts
   docs/setup/settings-template.json
@@ -139,6 +133,7 @@ fi
 run_suite "SC5/SC11 detect-hook-dup"  scripts/lib/test-detect-hook-dup.sh
 # SC6 (uninstall [6/6] + unwire helpers).
 run_suite "SC6 uninstall"             scripts/test-uninstall.sh
+run_suite "SC6 uninstall (part 2)"    scripts/test-uninstall-b.sh
 run_suite "SC6 unwire-pretooluse"     scripts/lib/test-unwire-pretooluse-hooks.sh
 run_suite "SC6 unwire-singlekey"      scripts/lib/test-unwire-singlekey.sh
 # SC7 (preflight ordering + ensure-tools branches).

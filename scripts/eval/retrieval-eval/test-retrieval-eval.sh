@@ -872,7 +872,7 @@ G2="$W/xrepo"; mkdir -p "$G2"; git -C "$G2" init -q -b main
 NOW="$(date +%s)"
 gc() {
     printf '%s\n' "$2" >> "$G2/$1"; git -C "$G2" add -A
-    local t; t="$(date -u -d "@$((NOW - $2))" +%Y-%m-%dT%H:%M:%S)"
+    local t; t="$(date -u -d "@$((NOW - $2))" +%Y-%m-%dT%H:%M:%S 2>/dev/null || date -u -r "$((NOW - $2))" +%Y-%m-%dT%H:%M:%S)"
     GIT_AUTHOR_DATE="$t +0000" GIT_COMMITTER_DATE="$t +0000" git -C "$G2" -c user.email=t@t -c user.name=t commit -q -m "$1"
 }
 gc c.sh 259200; gc b.sh 18000; gc a.sh 1800
@@ -927,8 +927,8 @@ sess(proj + "/p2/s3.jsonl", [
     ("Read", {"file_path": vault + "/notes/missing.md"}, "")])
 PY
 py "$EV" mine-luna --repo "$R" --projects "$W/mproj" --vault "$V" --days 30 --out "$W/state/cand.jsonl" > "$W/mine.txt" 2>&1
-eq "mine_reports_three_sources: exit 0 and a count per source, qmd 3 (a Bash and an MCP query, a failed and a non-luna one dropped), direct 2 (a note a qmd call reached first is not direct), written 0" "0 qmd: 3 direct: 2 written: 0" "$? $(sed -n 's/^\(qmd\|direct\): \([0-9]*\)$/\1: \2/p; s/^\(written: [0-9]*\) .*/\1/p' "$W/mine.txt" | paste -sd' ' -)"
-eq "mine_reports_three_sources: the candidate file holds one row per path and source, and the stdout names a hash, never a path" "5 $(cut -c1-16 < <(sha256sum "$W/state/cand.jsonl" | cut -d' ' -f1)) 0" "$(wc -l < "$W/state/cand.jsonl") $(sed -n 's/^sha256: //p' "$W/mine.txt") $(grep -c -E 'alpha|beta|gamma|delta|epsilon' "$W/mine.txt")"
+eq "mine_reports_three_sources: exit 0 and a count per source, qmd 3 (a Bash and an MCP query, a failed and a non-luna one dropped), direct 2 (a note a qmd call reached first is not direct), written 0" "0 qmd: 3 direct: 2 written: 0" "$? $(sed -n -E 's/^(qmd|direct): ([0-9]*)$/\1: \2/p; s/^(written: [0-9]*) .*/\1/p' "$W/mine.txt" | paste -sd' ' -)"
+eq "mine_reports_three_sources: the candidate file holds one row per path and source, and the stdout names a hash, never a path" "5 $(cut -c1-16 < <(sha256sum "$W/state/cand.jsonl" | cut -d' ' -f1)) 0" "$(wc -l < "$W/state/cand.jsonl" | tr -d ' ') $(sed -n 's/^sha256: //p' "$W/mine.txt") $(grep -c -E 'alpha|beta|gamma|delta|epsilon' "$W/mine.txt")"
 git -C "$R" worktree add -q "$W/wt" -b wtb
 ln -s "$R" "$W/link-to-repo"
 for o in "$R/cand.jsonl" "$W/link-to-repo/cand2.jsonl"; do
@@ -1022,7 +1022,7 @@ mkdir -p "$R/vrep"; cp "$W/out-good/results.jsonl" "$R/vrep/results.jsonl"
 ln -sfn "$R/vrep" "$W/vrep-link"
 for d in "$R/vrep" "$W/vrep-link"; do
     py "$EV" vault-report "$d" --repo "$R" > "$W/vr-ref.txt" 2>&1; rc=$?
-    eq "vault_report_refuses_repo_out: ${d#"$W"/} is refused with exit 2 and prints no table" "2 0" "$rc $(grep -c -P '^\w+\t' "$W/vr-ref.txt")"
+    eq "vault_report_refuses_repo_out: ${d#"$W"/} is refused with exit 2 and prints no table" "2 0" "$rc $(grep -cE "^[A-Za-z0-9_]+$(printf '\t')" "$W/vr-ref.txt")"
 done
 
 cat > "$W/lplant.py" <<'PY'
@@ -1068,6 +1068,279 @@ grep -v '"id": "q49", "arm": "graphify-ast"' "$W/vr-part/results.jsonl" > "$W/vr
 eq "ruling_row_matches: an arm that missed a question stops the ruling, never a comparison over the overlap" "1 0" "$(py "$EV" vault-report "$W/vr-part" --repo "$R" | awk '/^ruling: not eligible \| the three arms did not answer the same questions/{a++} /^ruling: (Both|AST|qmd)/{b++} END{print a+0, b+0}')"
 ruling deg 7 0 0 0 1000 2000 degraded > "$W/vr-deg.txt"
 eq "degraded_row_not_eligible: a degraded row stops the ruling, says re-run and names the count, and no row is proposed" "1 1 0" "$(grep -c '^ruling: not eligible' "$W/vr-deg.txt") $(grep -c '1 degraded' "$W/vr-deg.txt") $(grep -c -E '^ruling: (Both|AST|qmd)' "$W/vr-deg.txt")"
+
+cat > "$W/plant.py" <<'PY'
+import datetime, json, os, sys
+
+root, name = sys.argv[1], sys.argv[2]
+T = "2026-11-20T10:00:00Z"
+QMD = 'bash scripts/lib/qmd-bounded.sh query -c himmel "%s"'
+MQ = lambda q: {"searches": [{"type": "lex", "query": q}]}
+GEXP = 'bash scripts/graphify/worker-graph.sh explain "%s"'
+VOID1 = ("The server-side auto mode classifier gave no verdict for Bash: another call in this response was changed by a hook "
+         "after auto mode reviewed it, or could not be confirmed unchanged, so this call's review no longer applies.")
+VOID2 = ("The server-side auto mode classifier gave no verdict for Bash: another call in this response was changed after "
+         "auto mode reviewed it, or could not be confirmed unchanged, so this call's review no longer applies.")
+
+
+class S:
+    def __init__(self, first="start the work", title="HIMMEL-9-N9-census"):
+        self.l = [{"type": "custom-title", "customTitle": title},
+                  {"type": "user", "message": {"role": "user", "content": first}}]
+        self.n = 0
+
+    def call(self, mid, name, inp, result=None, err=False, ts=T, also=()):
+        """One assistant message `mid` holding this call and any sibling calls in `also`."""
+        self.n += 1
+        cid = "c%d" % self.n
+        self.l.append({"type": "assistant", "timestamp": ts,
+                       "message": {"id": mid, "content": [{"type": "tool_use", "id": cid, "name": name, "input": inp}]}})
+        sibs = []
+        for sn, si in also:
+            self.n += 1
+            sibs.append("c%d" % self.n)
+            self.l.append({"type": "assistant", "timestamp": ts,
+                           "message": {"id": mid, "content": [{"type": "tool_use", "id": sibs[-1], "name": sn, "input": si}]}})
+        if result is not None:
+            self.l.append({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": cid, "is_error": err, "content": result}]}})
+        for sid in sibs:
+            self.l.append({"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": sid, "content": "ok"}]}})
+
+    def write(self, fname="s.jsonl"):
+        d = os.path.join(root, name, "-home-x-himmel")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, fname), "w") as fh:
+            fh.write("".join(json.dumps(x) + "\n" for x in self.l))
+
+
+def causes(s):
+    s.call("q1", "Bash", {"command": QMD % "a"}, VOID1, True)
+    s.call("q2", "Bash", {"command": QMD % "b"}, VOID2, True)
+    s.call("q3", "Bash", {"command": QMD % "c"}, "PreToolUse:Bash hook error: [command hook 5]: block-bare-qmd-query: a bare qmd query is refused, request denied", True)
+    s.call("q4", "Bash", {"command": QMD % "d"}, "Exit code 124\nqmd_bounded: deadline", True)
+    s.call("q5", "Bash", {"command": QMD % "e"}, "Exit code 1\nqmd-jina-gate: OK\n16 |     CREATE TABLE IF NOT EXISTS processor_outputs (", True)
+    s.call("q6", "Bash", {"command": QMD % "f"})
+    s.call("q7", "mcp__qmd__query", {"searches": [{"type": "lex", "query": "g"}]}, '{"results":[]}')
+    s.call("q8", "Bash", {"command": QMD % "h"}, "Exit code 2\nusage: request denied, invalid option", True)
+    s.call("q9", "Bash", {"command": QMD % "i"}, "Exit code 1\nerror: see 'No node matching' in the docs", True)
+    s.call("q10", "Bash", {"command": QMD % "j"}, "Exit code 1\nthe PreToolUse:Bash hook error: [command hook 1]: x: y was logged", True)
+    s.call("g1", "Bash", {"command": GEXP % "zzz"}, "No node matching 'zzz'", False)
+    s.call("g2", "Bash", {"command": GEXP % "x"}, "Exit code 3\nworker-graph: NOTE graph built at abc is 1 commits behind\nAmbiguous: 'x' matches 2 nodes in a.sh.", True)
+    s.call("g3", "Bash", {"command": GEXP % "y"}, "Exit code 3\nNo exact match for 'y'", True)
+
+
+if name == "sib":
+    s = S()
+    s.call("m1", "mcp__qmd__query", MQ("census"), '{"results":[{"file":"himmel/docs/used1.md"}]}', also=[("Read", {"file_path": "/r/docs/used1.md"})])
+    s.call("m2", "Bash", {"command": GEXP % "census-fn"}, "NODE f [src=docs/g2.md loc=L1]")
+    s.call("m3", "Read", {"file_path": "/r/docs/g2.md"}, "x")
+    s.write()
+elif name == "previs":
+    s = S(first="Read docs/seen.md and HIMMEL-77 first")
+    s.call("m1", "mcp__qmd__query", MQ("q"), '{"results":[{"file":"himmel/docs/seen.md","title":"HIMMEL-77"}]}')
+    s.call("m2", "Read", {"file_path": "/r/docs/seen.md"}, "x")
+    s.call("m3", "Bash", {"command": "node jira get HIMMEL-77"}, "x")
+    s.call("m4", "Read", {"file_path": "/r/x.md"}, "see docs/early.md:3 for more")
+    s.call("m5", "mcp__qmd__query", MQ("x"), '{"results":[{"file":"himmel/docs/early.md"}]}')
+    s.call("m6", "Read", {"file_path": "/r/docs/early.md"}, "x")
+    s.write()
+elif name == "credit":
+    s = S()
+    s.call("m1", "Bash", {"command": QMD % "a"}, "the owning ticket is HIMMEL-555")
+    s.call("m2", "Bash", {"command": "node jira get HIMMEL-555"}, "x")
+    s.call("m3", "mcp__qmd__query", {"searches": [{"type": "lex", "query": "b"}]}, '{"results":[{"title":"Retrieval census design notes"}]}')
+    s.call("m4", "Bash", {"command": "echo retrieval census design notes"}, "x")
+    s.call("m5", "Bash", {"command": QMD % "c"}, "qmd://himmel/docs/c1.md:1 body")
+    s.call("m6", "Read", {"file_path": "/r/docs/c1.md"}, "x")
+    s.write()
+elif name == "causes":
+    s = S()
+    causes(s)
+    s.write()
+elif name == "sweeps":
+    s = S()
+    for i, cmd in enumerate(("rtk grep -rn foo .", "rtk rg foo", "rtk find . -name x", "rtk proxy git grep foo",
+                             "rtk proxy grep -rn foo .", "rtk read docs/a.md", "rtk git status")):
+        s.call("w%d" % i, "Bash", {"command": cmd}, "x")
+    s.call("p1", "Bash", {"command": 'bash scripts/graphify/worker-graph.sh path "a" "b"'}, "a -> b")
+    s.write()
+elif name == "miss":
+    s = S()
+    s.call("m1", "mcp__qmd__query", {"searches": [{"type": "lex", "query": "x"}]}, "The operation timed out.", True)
+    s.call("m2", "Bash", {"command": "rtk grep -rn x ."}, "docs/a.md:1:x")
+    s.call("m3", "Bash", {"command": GEXP % "zzz"}, "No node matching 'zzz'")
+    s.call("m4", "Bash", {"command": "git grep -n x"}, "docs/a.md:1:x")
+    s.write("s1.jsonl")
+    t = S(title="HIMMEL-8-N8-other")
+    t.call("m1", "mcp__qmd__query", {"searches": [{"type": "lex", "query": "x"}]}, '{"results":[{"file":"himmel/docs/z.md"}]}')
+    t.write("s2.jsonl")
+elif name == "old":
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    s = S()
+    s.call("m1", "mcp__qmd__query", {"searches": [{"type": "lex", "query": "x"}]}, '{"results":[]}', ts="2020-01-01T10:00:00Z")
+    s.call("m2", "Bash", {"command": "rtk grep -rn x ."}, "x", ts="2020-01-01T10:00:00Z")
+    s.call("m3", "mcp__qmd__query", {"searches": [{"type": "lex", "query": "y"}]}, '{"results":[{"file":"himmel/docs/a.md"}]}', ts=now)
+    s.call("m4", "Bash", {"command": "rtk grep -rn y ."}, "x", ts=now)
+    s.write()
+elif name == "samp":
+    s = S()
+    causes(s)
+    s.call("k1", "Bash", {"command": QMD % "tok"}, "qmd://himmel/docs/k.md:1 token " + "ghp" + "_" + "x" * 36)
+    s.call("k2", "Bash", {"command": 'bash scripts/lib/qmd-bounded.sh query -c luna "private"'}, "qmd://luna/notes/n.md:1 body")
+    s.call("k3", "Bash", {"command": QMD % "home"}, "qmd://himmel/docs/h.md:1 at " + "/" + "home" + "/someone/Documents/himmel/docs/h.md")
+    s.call("k4", "Read", {"file_path": "/r/docs/h.md"}, "x")
+    s.write()
+PY
+plant() { py "$W/plant.py" "$W/v2" "$1"; }
+v2run() { plant "$1"; py "$EV" census --projects "$W/v2/$1" --days "${2:-0}" --out "$W/v2/$1.json" > /dev/null 2>&1; }
+cv() { py -c 'import json,sys; d=json.load(open(sys.argv[1]))["roles"]["worker"]; print(" ".join(str(d.get(k, "MISSING")) for k in sys.argv[2:]))' "$W/v2/$1.json" "${@:2}"; }
+
+v2run sib
+eq "census v2: a sibling read in the same message is not use (old used 1, v2 0); a read in a later message is (graphify v2 1)" \
+    "1 0 0 1 1 1" "$(cv sib qmd_used qmd_used_v2 qmd_used_path graphify_used graphify_used_v2 graphify_used_path)"
+v2run previs
+eq "census v2: a path and a ticket key visible in the brief or an earlier result are not credit (old used 2, v2 0)" \
+    "2 0 0 0" "$(cv previs qmd_used qmd_used_v2 qmd_used_path qmd_used_key)"
+v2run credit
+eq "census v2: path, ticket key and note title are credited separately and v2 is any of them" \
+    "1 1 1 3" "$(cv credit qmd_used_path qmd_used_key qmd_used_title qmd_used_v2)"
+v2run causes
+eq "census v2: voided by a sibling rewrite (both wordings), a named guard, timeout, db error, missing, empty; loose words stay other" \
+    "2 1 1 1 1 1 3" "$(cv causes qmd_cause_voided_sibling_rewrite qmd_cause_guard qmd_cause_timeout qmd_cause_qmd_db_error qmd_cause_missing_result qmd_cause_empty qmd_cause_other)"
+eq "census v2: the guard is named by the hook before its colon" "1" "$(cv causes qmd_guard_block-bare-qmd-query)"
+eq "census v2: graphify No node matching (no error flag), Ambiguous and No exact match are failed no_match" "3 2 3" "$(cv causes graphify_cause_no_match graphify_failed graphify_failed_v2)"
+eq "census v2: every failed call has one cause (the cause counts sum to failed_v2)" "10 3" "$(cv causes qmd_failed_v2 graphify_failed_v2)"
+v2run sweeps
+eq "census v2: rtk grep, rtk rg, rtk find and rtk proxy sweeps count, rtk read and rtk git do not; graphify path is a graphify call" "5 1 0" "$(cv sweeps sweeps graphify_calls qmd_calls)"
+v2run miss
+eq "census v2: miss-then-grep splits by route, the pooled key is their sum, sessions count per route" "1 1 2 2 1" "$(cv miss qmd_miss_then_grep graphify_miss_then_grep fallback_after_miss qmd_sessions graphify_sessions)"
+v2run old 7
+eq "census v2: a sweep or a retrieval call older than the window is not counted whatever the file mtime" "1 1" "$(cv old sweeps qmd_calls)"
+
+LEDC="$W/ledger-census.jsonl"
+HIMMEL_EVAL_RUNS_LEDGER="$LEDC" py "$EV" census --projects "$W/v2/causes" --days 0 --out "$W/v2/l0.json" > /dev/null 2>&1
+eq "census ledger: no row without --ledger" "no" "$([ -e "$LEDC" ] && echo yes || echo no)"
+HIMMEL_EVAL_RUNS_LEDGER="$LEDC" py "$EV" census --projects "$W/v2/causes" --days 0 --out "$W/v2/l1.json" --ledger > /dev/null 2>&1
+eq "census ledger: --ledger appends exactly one retrieval-census row" "1" "$(grep -c '"eval":"retrieval-census"' "$LEDC")"
+eq "census ledger: the row is valid, aggregate counts only (no query text, no path, no hook name)" "ok" "$(py - "$LEDC" "$REPO_ROOT/scripts/eval/lib/eval_runs.py" <<'PY'
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location("er", sys.argv[2])
+er = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(er)
+raw = open(sys.argv[1]).read()
+row = json.loads(raw.splitlines()[0])
+bad = er.validate(row)
+leaks = [w for w in ("qmd-bounded", "block-bare-qmd-query", "docs/", "worker-graph", "/home") if w in raw]
+m = row["metrics"]
+ok = not bad and not leaks and row["eval"] == "retrieval-census" and m.get("qmd_calls") == 10 and m.get("graphify_calls") == 3 \
+    and m.get("qmd_cause_guard") == 1 and row["cases"]["worker"]["qmd_calls"] == 10
+print("ok" if ok else "bad=%s leaks=%s metrics=%s" % (bad, leaks, m))
+PY
+)"
+
+plant samp
+py "$EV" census --projects "$W/v2/samp" --days 0 --sample 5 --seed 3 --out "$W/v2/s5a.jsonl" > /dev/null 2>&1
+py "$EV" census --projects "$W/v2/samp" --days 0 --sample 5 --seed 3 --out "$W/v2/s5b.jsonl" > /dev/null 2>&1
+eq "census sample: the same seed draws the same sample" "$(sha256sum < "$W/v2/s5a.jsonl")" "$(sha256sum < "$W/v2/s5b.jsonl")"
+eq "census sample: a sample of 5 spans 5 different strata (tool x role x cause)" "5" "$(py -c 'import json,sys
+print(len({(r["tool"], r["role"], r["stratum"]) for r in map(json.loads, open(sys.argv[1]))}))' "$W/v2/s5a.jsonl")"
+py "$EV" census --projects "$W/v2/samp" --days 0 --sample 100 --seed 1 --out "$W/v2/sall.jsonl" > /dev/null 2>&1
+eq "census sample: a secret-looking call, a luna call and a someone-owned home path never reach the file" "0 0 0" "$(grep -c 'ghp_' "$W/v2/sall.jsonl") $(grep -c 'luna' "$W/v2/sall.jsonl") $(grep -c '/someone/' "$W/v2/sall.jsonl")"
+eq "census sample: every retrieval call that is safe is drawn (13 causes calls + the home-path call)" "14" "$(wc -l < "$W/v2/sall.jsonl" | tr -d ' ')"
+cat > "$W/agree.jsonl" <<'EOF'
+{"id":"r1","tool":"qmd","role":"worker","stratum":"voided_sibling_rewrite","name":"Bash","command":"q","result":"The server-side auto mode classifier gave no verdict for Bash: another call in this response was changed after auto mode reviewed it","error":true,"has_result":true,"later":[],"cand":{"path":[],"key":[],"title":[]},"pre_visible":[],"label":{"cause":"voided_sibling_rewrite","used":null}}
+{"id":"r2","tool":"qmd","role":"worker","stratum":"guard","name":"Bash","command":"q","result":"PreToolUse:Bash hook error: [command hook 5]: block-bare-qmd-query: refused","error":true,"has_result":true,"later":[],"cand":{"path":[],"key":[],"title":[]},"pre_visible":[],"label":{"cause":"guard","used":null}}
+{"id":"r3","tool":"qmd","role":"worker","stratum":"ok_used","name":"Bash","command":"q","result":"qmd://himmel/docs/a.md:1","error":false,"has_result":true,"later":["{\"file_path\": \"/r/docs/a.md\"}"],"cand":{"path":["docs/a.md"],"key":[],"title":[]},"pre_visible":[],"label":{"cause":"ok","used":true}}
+{"id":"r4","tool":"qmd","role":"worker","stratum":"ok_unused","name":"Bash","command":"q","result":"qmd://himmel/docs/b.md:1","error":false,"has_result":true,"later":["{\"command\": \"ls\"}"],"cand":{"path":["docs/b.md"],"key":[],"title":[]},"pre_visible":[],"label":{"cause":"ok","used":false}}
+{"id":"r5","tool":"qmd","role":"worker","stratum":"other","name":"Bash","command":"q","result":"Exit code 2\nusage: x","error":true,"has_result":true,"later":[],"cand":{"path":[],"key":[],"title":[]},"pre_visible":[],"label":{"cause":"empty","used":null}}
+{"id":"r6","tool":"graphify","role":"worker","stratum":"ok_unused","name":"Bash","command":"q","result":"NODE c [src=docs/c.md]","error":false,"has_result":true,"later":["{\"file_path\": \"/r/docs/c.md\"}"],"cand":{"path":["docs/c.md"],"key":[],"title":[]},"pre_visible":["docs/c.md"],"label":{"cause":"ok","used":false}}
+EOF
+py "$EV" census --agreement "$W/agree.jsonl" > "$W/agree.txt" 2>&1
+eq "census agreement: cause 5 of 6, used 3 of 3, failed 6 of 6" "5/6 3/3 6/6" "$(awk -F'\t' '$1=="cause"{a=$3"/"$2} $1=="used"{b=$3"/"$2} $1=="failed"{c=$3"/"$2} END{print a, b, c}' "$W/agree.txt")"
+eq "census agreement: the disagreeing record is named" "1" "$(grep -c '^disagree cause: r5' "$W/agree.txt")"
+FIX="$HERE/fixtures/census-labelled-2026-11-26.jsonl"
+py "$EV" census --agreement "$FIX" > "$W/agree-fix.txt" 2>&1
+eq "census agreement: the frozen hand-labelled fixture holds 150 calls" "150" "$(awk -F'\t' '$1=="cause"{print $2}' "$W/agree-fix.txt")"
+eq "census agreement: the census names the cause of at least 95% of the labelled calls, and the failed flag too" "ok ok" "$(awk -F'\t' '$1=="cause"{a=($4>=0.95?"ok":"low")} $1=="failed"{b=($4>=0.95?"ok":"low")} END{print a, b}' "$W/agree-fix.txt")"
+eq "census agreement: the fixture holds no home directory and no secret-looking token" "0" "$( { grep -o -E '/home/[A-Za-z0-9_.-]+|ghp_|github_pat_|AKIA[0-9A-Z]|BEGIN [A-Z ]*PRIVATE' "$FIX" || true; } | { grep -c -v -x '/home/user' || true; })"
+
+OWN=scripts/eval/retrieval-eval/test-retrieval-eval.sh
+cat > "$W/qmd-own" <<'EOF'
+#!/usr/bin/env bash
+cat > /dev/null
+printf '[{"file":"qmd://himmel/scripts/eval/retrieval-eval/test-retrieval-eval.sh","snippet":"queue lock\\nown-dir-reason"},{"file":"qmd://himmel/docs/other.md","snippet":"unrelated"}]\n'
+EOF
+cat > "$W/graph-own" <<'EOF'
+#!/usr/bin/env bash
+printf 'NODE suite [src=scripts/eval/retrieval-eval/test-retrieval-eval.sh loc=L1] WHY own-dir-reason\n'
+for i in 1 2 3 4 5; do printf 'NODE n%s [src=docs/n%s.md loc=L1]\n' "$i" "$i"; done
+EOF
+chmod +x "$W/qmd-own" "$W/graph-own"
+printf '{"id":"o1","kind":"why","q":"queue lock one session per handover doc","gold":["%s"],"reason":["own-dir-reason"]}\n' "$OWN" > "$W/qo.jsonl"
+RETRIEVAL_EVAL_QMD_CMD="$W/qmd-own" RETRIEVAL_EVAL_GRAPH_CMD="$W/graph-own" HIMMEL_EVAL_RUNS_LEDGER="$W/ledger-15.jsonl" py "$EV" run --repo "$R" --questions "$W/qo.jsonl" --out "$W/outo" > /dev/null 2>&1
+eq "own-dir run exits 0" "0" "$?"
+own() { py -c 'import json,sys
+rows = [json.loads(l) for l in open(sys.argv[1])]
+rs = [r for r in rows if r["arm"] in sys.argv[2].split(",")]
+bad = [r["arm"] for r in rs if r["hit"] or r["reason"] or any("scripts/eval/retrieval-eval/" in f for f in r["files"] + r["files_top20"])]
+print(len(rs), ",".join(bad) or "clean")' "$W/outo/results.jsonl" "$1"; }
+eq "own-dir: no qmd, graphify or combined row lists or scores it" "4 clean" "$(own qmd-lex,qmd-hybrid,graphify,combined)"
+eq "own-dir control: the grep family never lists it" "5 clean" "$(own grep,grep-rtk,path,ident-grep,ident-grep-rtk)"
+eq "own-dir: graphify fills its top 5 from the files after it" "docs/n1.md docs/n2.md docs/n3.md docs/n4.md docs/n5.md" "$(py -c 'import json,sys
+print(" ".join(next(r for r in map(json.loads, open(sys.argv[1])) if r["arm"] == "graphify")["files"]))' "$W/outo/results.jsonl")"
+cat > "$W/qmd-cut" <<'EOF'
+#!/usr/bin/env python3
+import json, sys
+a = json.load(sys.stdin)
+files = ["scripts/eval/retrieval-eval/pilot/task-prompt.md", "docs/n1.md", "docs/n2.md", "docs/n3.md", "docs/n4.md",
+         "scripts/eval/retrieval-eval/pilot/judge-prompt.md", "docs/n5.md"] + ["docs/m%d.md" % i for i in range(30)]
+print(json.dumps([{"file": "qmd://himmel/" + f, "snippet": "x"} for f in files[:a["limit"]]]))
+EOF
+chmod +x "$W/qmd-cut"
+RETRIEVAL_EVAL_QMD_CMD="$W/qmd-cut" HIMMEL_EVAL_RUNS_LEDGER="$W/ledger-cut.jsonl" py "$EV" run --repo "$R" --questions "$W/qo.jsonl" --out "$W/outcut" --arms qmd-lex > /dev/null 2>&1
+eq "own-dir: qmd cuts at its limit, so a reply holding an own file is asked again until the top 5 is full" "docs/n1.md docs/n2.md docs/n3.md docs/n4.md docs/n5.md" "$(py -c 'import json,sys
+print(" ".join(json.loads(open(sys.argv[1]).readline())["files"]))' "$W/outcut/results.jsonl")"
+eq "own-dir: the refilled arm still reads five rows" "5" "$(RETRIEVAL_EVAL_QMD_CMD="$W/qmd-cut" py -c 'import importlib.util,sys
+s = importlib.util.spec_from_file_location("ev", sys.argv[1]); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)
+print(len(m.arm_qmd("x", False, 5, 5, "himmel")[1].splitlines()))' "$EV")"
+eq "own-dir: every ask is counted (scored query 3, top-20 query 2)" "5" "$(awk -F'\t' 'NR==1{for(i=1;i<=NF;i++)h[$i]=i;next} {print $h["qmd_lex"]}' "$W/outcut/scores.tsv")"
+
+cat > "$W/qmd-count" <<'EOF'
+#!/usr/bin/env bash
+cat > /dev/null
+echo x >> "$(dirname "$0")/qmd-count.log"
+echo '[]'
+EOF
+chmod +x "$W/qmd-count"
+spend() {
+    local name="$1" arms="$2"; shift 2
+    rm -f "$W/qmd-count.log"
+    RETRIEVAL_EVAL_QMD_CMD="$W/qmd-count" HIMMEL_EVAL_RUNS_LEDGER="$W/ledger-$name.jsonl" py "$EV" run --repo "$R" --questions "$Q" --out "$W/$name" --arms "$arms" "$@" > /dev/null 2>&1
+}
+cnt() { awk -F'\t' -v a="$2" 'NR==1{for(i=1;i<=NF;i++)h[$i]=i;next} $1==a{if (!("qmd_vec" in h)) {print "absent"} else print $h["qmd_lex"], $h["qmd_vec"], $h["qmd_rerank"]}' "$W/$1/scores.tsv"; }
+sent_n() { if [ -f "$W/qmd-count.log" ]; then wc -l < "$W/qmd-count.log" | tr -d ' '; else echo 0; fi; }
+spend sp qmd-hybrid,qmd-lex,grep
+eq "spend run exits 0" "0" "$?"
+eq "scores.tsv counts qmd-hybrid's lex, vec and rerank requests" "4 4 4" "$(cnt sp qmd-hybrid)"
+eq "scores.tsv counts qmd-lex as lex only" "4 0 0" "$(cnt sp qmd-lex)"
+eq "scores.tsv counts none for grep" "0 0 0" "$(cnt sp grep)"
+eq "ledger row carries the per-arm counts, the total and no cap hit" "4 4 4 8 0" "$(lm "$W/ledger-sp.jsonl" qmd-hybrid.qmd_lex_requests) $(lm "$W/ledger-sp.jsonl" qmd-hybrid.qmd_vec_requests) $(lm "$W/ledger-sp.jsonl" qmd-hybrid.qmd_rerank_requests) $(lm "$W/ledger-sp.jsonl" qmd_requests_total) $(lm "$W/ledger-sp.jsonl" spend_cap_hit)"
+eq "ledger row with counts validates" "0" "$(python3 -I "$HERE/../lib/eval_runs.py" validate "$W/ledger-sp.jsonl" > /dev/null 2>&1; echo $?)"
+spend sp-fused combined
+eq "an unlisted fused part is counted on the fused row, so no spend is hidden" "4 4 4" "$(cnt sp-fused combined)"
+spend sp-both qmd-hybrid,combined
+eq "a listed part is counted once, on its own row" "4 4 4 / 0 0 0" "$(cnt sp-both qmd-hybrid) / $(cnt sp-both combined)"
+spend sp-cap qmd-hybrid --max-qmd-requests 1
+eq "capped run exits 0" "0" "$?"
+eq "the cap lets one request reach qmd and counts only it" "1 1 1 1" "$(sent_n) $(cnt sp-cap qmd-hybrid)"
+eq "the capped ledger row flags the cap hit" "1 1" "$(lm "$W/ledger-sp-cap.jsonl" qmd_requests_total) $(lm "$W/ledger-sp-cap.jsonl" spend_cap_hit)"
+eq "a refused query is an error row naming the cap, not a plain miss" "True True" "$(py -c 'import json,sys
+r = [json.loads(l) for l in open(sys.argv[1])][1]
+print(r["error"], "--max-qmd-requests" in r["qmd_error"])' "$W/sp-cap/results.jsonl")"
+spend sp-exact qmd-hybrid --max-qmd-requests 4
+eq "a cap the run only reaches is not a hit" "4 0" "$(sent_n) $(lm "$W/ledger-sp-exact.jsonl" spend_cap_hit)"
+spend sp-neg qmd-hybrid --max-qmd-requests -1
+eq "a negative cap is a usage error" "64" "$?"
 
 [ "$fails" -eq 0 ] && echo "all passed" || echo "$fails failed"
 exit "$fails"

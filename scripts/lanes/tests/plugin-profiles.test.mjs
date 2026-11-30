@@ -95,7 +95,7 @@ for (const tail of SUITE_TAILS) {
 }
 
 // The headed worker profiles opt in to himmel-bus and also allow its tools, both name forms.
-const BUS_PROFILES = ['worker-impl', 'worker-eval', 'worker-docs', 'worker-bus', 'worker-vm', 'worker-e2e'];
+const BUS_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval', 'worker-docs', 'worker-bus', 'worker-vm', 'worker-e2e'];
 const BUS_TOOL_ALLOW = ['mcp__himmel-bus__send', 'mcp__plugin_himmel-bus_himmel-bus__send', 'mcp__himmel-bus__read', 'mcp__plugin_himmel-bus_himmel-bus__read'];
 const busAllow = (name) => (BUS_PROFILES.includes(name) ? BUS_TOOL_ALLOW : []);
 const expectedAllow = (name) => [...REG.gateAllow, ...busAllow(name)];
@@ -420,7 +420,7 @@ test('CLI arg parsing: unknown/dangling args die instead of being silently ignor
 
 // A profile's nativeDrop turns a plugin off on the native lane only; claudex keeps it.
 const LEAN = 'lean-skills@himmel';
-const NATIVE_DROP_PROFILES = ['worker-impl', 'worker-eval', 'worker-bus', 'worker-vm', 'worker-e2e', 'code', 'code-ui'];
+const NATIVE_DROP_PROFILES = ['worker-impl', 'maintainer-hooks', 'worker-eval','worker-bus', 'worker-vm', 'worker-e2e', 'code', 'code-ui'];
 
 test('a native worker drops lean-skills, a claudex worker keeps it', () => {
   for (const name of NATIVE_DROP_PROFILES) {
@@ -712,7 +712,7 @@ test('find-docs@himmel is enabled only in the user profile', () => {
 // `--profile design`.
 const DESIGN_CORE = ['plannotator-effective-html@himmel', 'frontend-design@claude-plugins-official',
   'ui-ux-pro-max@himmel', 'impeccable@himmel', 'taste-skill-core@himmel', 'shadcn-mcp@himmel', 'builder-visual@himmel',
-  'context7@claude-plugins-official', 'domain-modeling@himmel'];
+  'context7@claude-plugins-official', 'domain-modeling@himmel', 'unslop-ui@himmel'];
 const DESIGN_ADDONS = {
   'design-motion': ['emilkowalski-skills@himmel', 'animejs-skills@himmel', 'gsap-skills@himmel',
     'lottie-motion-design@himmel', 'motion-lexicon@himmel', 'playground@claude-plugins-official'],
@@ -726,7 +726,7 @@ const DESIGN_ADDONS = {
   'design-trial': ['hallmark@himmel'],
 };
 
-test('design profile enables exactly the 9-member core on top of base (PR2b)', () => {
+test('design profile enables exactly the 10-member core on top of base (PR2b)', () => {
   assert.deepEqual([...REG.profiles.design.enable].sort(), [...DESIGN_CORE].sort());
 });
 
@@ -814,7 +814,8 @@ test('higgsfield-skills@himmel vendors the Higgsfield skills, in the imagegen ad
   assert.equal(entry.source.url, 'https://github.com/higgsfield-ai/skills.git');
   assert.match(entry.source.sha, /^[0-9a-f]{40}$/, 'pinned to a full sha');
   assert.equal(entry.strict, true, 'upstream ships a plugin.json with no components, and its own marketplace entry is strict');
-  assert.equal(entry.skills.length, 7, 'upstream keeps its skills at the repo root, so they are listed; the website deployer is left out');
+  assert.equal(entry.skills.length, 8, 'upstream keeps its skills at the repo root, so they are listed; the website deployer is left out');
+  assert.ok(entry.skills.includes('./higgsfield-faceless-video'), 'the faceless-video skill upstream ships is listed');
   assert.ok(!entry.skills.includes('./higgsfield-websites'), 'no skill that deploys a public site');
   assert.match(entry.description, /never be run/, 'the description forbids the skills\' own curl-pipe-sh bootstrap');
   assert.ok(entry.skills.every((s) => /^\.\/higgsfield-[a-z-]+$/.test(s)), 'skill dirs');
@@ -2207,7 +2208,7 @@ test('himmel-guard is on by default in the starter install and the user profile'
 // A bare tool name in permissions.deny removes the definition from the request
 // payload (a scoped rule only blocks calls); disableWorkflows drops Workflow.
 const TRIM_DENY = ['NotebookEdit', 'DesignSync', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'ReportFindings', 'RemoteTrigger', 'Artifact', 'AskUserQuestion', 'SendFeedback'];
-const TRIM_NEVER = ['SendMessage', 'ListAgents', 'Bash', 'Read', 'Edit', 'Write', 'Agent'];
+const TRIM_NEVER = ['SendMessage', 'ListAgents', 'Bash', 'Read', 'Edit', 'Write', 'Agent', 'REPL'];
 
 for (const name of BUS_PROFILES) {
   test(`HIMMEL-4983: ${name} denies exactly the unused tools by bare name and disables Workflows`, () => {
@@ -2389,4 +2390,193 @@ test('chiefAllow is restricted to the chief profile', () => {
   assert.ok(validateRegistry(registry).some((e) => e.includes('chiefAllow')));
   registry.profiles['worker-impl'].chiefAllow = 'yes';
   assert.ok(validateRegistry(registry).some((e) => e.includes('chiefAllow')));
+});
+
+// ── readiness (C0s cycle 1) ───────────────────────────────────
+// The readiness role's settings: floor plugins only, exactly the two named MCP tool grants, and a
+// deny of every native shell/file/web tool. The strict MCP config is launcher-generated per attempt
+// (it binds a private adapter configuration), so the registry's own allowlist is the empty list.
+// Nothing here launches a model; it pins what the resolver emits and refuses.
+const READINESS_GRANTS = ['mcp__readiness__inspect', 'mcp__readiness__act'];
+const READINESS_NATIVE_DENY = ['Agent', 'Artifact', 'Bash', 'Edit', 'Glob', 'Grep', 'NotebookEdit', 'Read', 'WebFetch', 'WebSearch', 'Write'];
+
+test('readiness resolves to the floor only, with exactly the two role tools and every native tool denied', () => {
+  const settings = resolveProfile(REG, 'readiness', { installed: [] });
+  const enabled = Object.entries(settings.enabledPlugins).filter(([, v]) => v).map(([id]) => id);
+  assert.deepEqual(enabled.sort(), [...REG.floor].sort());
+  assert.deepEqual(settings.permissions.allow, READINESS_GRANTS, 'exactly the two grants, in this order, nothing else');
+  assert.deepEqual([...settings.permissions.deny].sort(), READINESS_NATIVE_DENY);
+  assert.ok(!settings.permissions.allow.some((r) => r.startsWith('Bash(') || r.startsWith('mcp__plugin_')), 'no Bash rule and no plugin-prefixed MCP grant');
+  assert.equal(settings.autoMode, undefined, 'no fork or tooling trust for a role with no shell');
+  assert.equal(settings.disableWorkflows, undefined);
+});
+
+test('readiness declares an empty MCP allowlist and the strict adapter config is launcher-generated', () => {
+  assert.deepEqual(mcpServersForProfile(REG, 'readiness'), []);
+  assert.equal(REG.mcpCatalog.readiness, undefined, 'no static readiness server definition: the adapter binds a per-attempt private configuration');
+  assert.equal(REG.mcpAllow?.readiness, undefined);
+});
+
+test('no other profile carries a readiness grant, and readiness is not additive', () => {
+  for (const [name, spec] of Object.entries(REG.profiles)) {
+    if (spec === null || name === 'readiness') continue;
+    const allow = resolveProfile(REG, name, { installed: [] }).permissions?.allow ?? [];
+    assert.ok(!allow.some((r) => r.includes('mcp__readiness__')), `${name} must not carry a readiness grant`);
+  }
+  assert.ok(PP.NON_ADDITIVE_PROFILES.includes('readiness'));
+});
+
+for (const list of ['readiness,design', 'worker-impl,readiness', 'readiness,release-manager', 'chief,readiness', 'readiness,readiness']) {
+  test(`readiness refuses to compose in a profile list (${list})`, () => {
+    assert.throws(() => resolveProfile(REG, list, { installed: [] }), /cannot be composed|malformed profile list/);
+    assert.throws(() => mcpServersForProfile(REG, list), /cannot be composed|malformed profile list/);
+  });
+}
+
+test('readiness takes no --add-plugins overlay (a one-off plugin must not widen the role)', () => {
+  assert.throws(() => resolveProfile(REG, 'readiness', { installed: [], addPlugins: ['code-simplifier@claude-plugins-official'] }), /readiness/);
+  assert.doesNotThrow(() => resolveProfile(REG, 'readiness', { installed: [], addPlugins: [] }), 'positive control: an empty overlay is fine');
+});
+
+test('the shipped registry validates with the readiness profile, and every widening of it is refused', () => {
+  assert.deepEqual(validateRegistry(REG), []);
+  const widen = [
+    ['gateAllow', (p) => { p.gateAllow = true; }],
+    ['chiefAllow', (p) => { p.chiefAllow = true; }],
+    ['vmLaunch', (p) => { p.vmLaunch = true; }],
+    ['denyTools', (p) => { p.denyTools = ['SendFeedback']; }],
+    ['disableWorkflows', (p) => { p.disableWorkflows = true; }],
+    ['nativeDrop', (p) => { p.nativeDrop = ['lean-skills@himmel']; }],
+    ['disallowedTools', (p) => { p.disallowedTools = ['Bash']; }],
+    ['artifact', (p) => { p.artifact = true; }],
+    ['a non-empty enable', (p) => { p.enable = ['code-simplifier@claude-plugins-official']; }],
+    ['a named MCP server', (p) => { p.mcpServers = ['qmd']; }],
+    ['an absent MCP allowlist', (p) => { delete p.mcpServers; }],
+    ['a false readiness flag', (p) => { p.readiness = false; }],
+    ['a missing readiness flag', (p) => { delete p.readiness; }],
+  ];
+  for (const [what, mutate] of widen) {
+    const registry = structuredClone(REG);
+    mutate(registry.profiles.readiness);
+    const errors = validateRegistry(registry);
+    assert.ok(errors.some((e) => e.includes('readiness')), `${what}: ${JSON.stringify(errors)}`);
+  }
+  const elsewhere = structuredClone(REG);
+  elsewhere.profiles['worker-impl'].readiness = true;
+  assert.ok(validateRegistry(elsewhere).some((e) => e.includes('readiness')), 'the flag is restricted to the profile named readiness');
+});
+
+test('readiness leaves the existing role resolutions untouched', () => {
+  for (const name of ['release-manager', 'console-judge', 'chief-relay', 'lane-impl']) {
+    assert.deepEqual(resolveProfile(REG, name, { installed: [] }).permissions?.deny, ['Artifact'], `${name} still emits only the default Artifact deny`);
+  }
+  assert.ok(resolveProfile(REG, 'worker-impl', { installed: [] }).permissions.allow.length > 0, 'worker-impl keeps its gate rules');
+});
+
+const PREVIEW_TOOLS = ['preview_act', 'preview_close', 'preview_dialog', 'preview_evaluate', 'preview_list', 'preview_navigate', 'preview_open',
+  'preview_recording_start', 'preview_recording_stop', 'preview_resize', 'preview_set_appearance', 'preview_snapshot', 'preview_status', 'preview_wait_for'];
+const PREVIEW_REG = {
+  floor: ['floor@m'],
+  base: ['floor@m'],
+  catalog: ['floor@m'],
+  previewBrowserTools: ['preview_open', 'preview_act'],
+  profiles: {
+    operator: null,
+    'lane-content': { enable: [], previewBrowser: true, contextBudget: 5000 },
+    'lane-review': { enable: [], contextBudget: 5000 },
+  },
+};
+const previewRules = (reg, profile) => (resolveProfile(reg, profile).permissions?.allow ?? []).filter((r) => r.startsWith('mcp__t3-code__preview_'));
+
+test('a profile with previewBrowser on is allowed each preview tool; one without is allowed none', () => {
+  assert.deepEqual(validateRegistry(PREVIEW_REG), []);
+  assert.deepEqual(previewRules(PREVIEW_REG, 'lane-content'), ['mcp__t3-code__preview_open', 'mcp__t3-code__preview_act']);
+  assert.deepEqual(previewRules(PREVIEW_REG, 'lane-review'), []);
+});
+
+test('previewBrowser reaches a composed profile list only through the member that sets it', () => {
+  assert.deepEqual(previewRules(PREVIEW_REG, 'lane-content,lane-review'), ['mcp__t3-code__preview_open', 'mcp__t3-code__preview_act']);
+  const off = { ...PREVIEW_REG, profiles: { ...PREVIEW_REG.profiles, 'lane-content': { enable: [], contextBudget: 5000 } } };
+  assert.deepEqual(previewRules(off, 'lane-content,lane-review'), []);
+});
+
+test('previewBrowser validation: boolean, worker-shaped profiles only, needs the tool list, tool names well formed', () => {
+  const withSpec = (name, spec) => ({ ...PREVIEW_REG, profiles: { ...PREVIEW_REG.profiles, [name]: spec } });
+  assert.ok(validateRegistry(withSpec('lane-content', { enable: [], previewBrowser: 'yes', contextBudget: 5000 })).some((e) => /previewBrowser must be a boolean/.test(e)));
+  assert.ok(validateRegistry(withSpec('chief', { enable: [], previewBrowser: true, contextBudget: 5000 })).some((e) => /previewBrowser is restricted to worker-shaped profiles/.test(e)));
+  const { previewBrowserTools: _dropped, ...noList } = PREVIEW_REG;
+  assert.ok(validateRegistry(noList).some((e) => /previewBrowser requires the registry previewBrowserTools list/.test(e)));
+  assert.ok(validateRegistry({ ...PREVIEW_REG, previewBrowserTools: ['open'] }).some((e) => /previewBrowserTools/.test(e)));
+  assert.ok(validateRegistry({ ...PREVIEW_REG, previewBrowserTools: [] }).some((e) => /previewBrowserTools/.test(e)));
+});
+
+test('bare and the readiness role refuse previewBrowser', () => {
+  const bare = { ...PREVIEW_REG, profiles: { ...PREVIEW_REG.profiles, bare: { enable: [], previewBrowser: true } } };
+  assert.ok(validateRegistry(bare).some((e) => /"bare" must not declare previewBrowser/.test(e)));
+  const readiness = structuredClone(REG);
+  readiness.profiles.readiness.previewBrowser = true;
+  assert.ok(validateRegistry(readiness).some((e) => /readiness.*previewBrowser|previewBrowser.*readiness/.test(e)));
+});
+
+test('the shipped registry lists the 14 T3 preview tools and turns previewBrowser on for no profile (default off)', () => {
+  assert.deepEqual(validateRegistry(REG), []);
+  assert.deepEqual([...REG.previewBrowserTools].sort(), [...PREVIEW_TOOLS].sort());
+  for (const [name, spec] of Object.entries(REG.profiles)) {
+    assert.notEqual(spec?.previewBrowser, true, `${name} must not ship with previewBrowser on`);
+    if (name !== 'operator') assert.deepEqual(previewRules(REG, name), [], `${name} resolves with no preview allow rule`);
+  }
+});
+
+test('turning previewBrowser on for a shipped worker profile adds exactly the 14 preview allow rules', () => {
+  const reg = { ...REG, profiles: { ...REG.profiles, 'worker-e2e': { ...REG.profiles['worker-e2e'], previewBrowser: true } } };
+  assert.deepEqual(validateRegistry(reg), []);
+  assert.deepEqual(previewRules(reg, 'worker-e2e').sort(), PREVIEW_TOOLS.map((t) => `mcp__t3-code__${t}`).sort());
+  assert.deepEqual(previewRules(reg, 'worker-impl'), []);
+});
+
+const MAINTAINER_ENV_WANT = { HIMMEL_MAINTAINER_ACTION: 'hook-edit', HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '1' };
+
+test('maintainer-hooks resolves to settings whose env holds exactly the marker and the hook bypass', () => {
+  assert.deepEqual(validateRegistry(REG), []);
+  assert.deepEqual(resolveProfile(REG, 'maintainer-hooks', { installed: [] }).env, MAINTAINER_ENV_WANT);
+});
+
+test('maintainer-hooks carries the grant on the native lane only', () => {
+  assert.deepEqual(resolveProfile(REG, 'maintainer-hooks', { installed: [], lane: 'native' }).env, MAINTAINER_ENV_WANT);
+  for (const lane of ['claudex', 'openrouter', 'deepseek']) {
+    assert.equal(Object.hasOwn(resolveProfile(REG, 'maintainer-hooks', { installed: [], lane }), 'env'), false, `${lane} must carry no env block`);
+  }
+});
+
+test('worker-impl and every other profile resolve with no env block', () => {
+  for (const name of Object.keys(REG.profiles)) {
+    if (name === 'operator' || name === 'maintainer-hooks') continue;
+    assert.equal(Object.hasOwn(resolveProfile(REG, name, { installed: [] }), 'env'), false, `${name} must carry no env block`);
+  }
+  assert.equal(Object.hasOwn(resolveProfile(REG, 'worker-impl,code', { installed: [] }), 'env'), false);
+});
+
+test('a hand-written env is refused on every profile entry, the maintainer one included', () => {
+  for (const name of ['worker-impl', 'user', 'maintainer-hooks']) {
+    const reg = structuredClone(REG);
+    reg.profiles[name] = { ...reg.profiles[name], env: { HIMMEL_HOOK_INTEGRITY_BYPASS_OK: '1' } };
+    assert.ok(validateRegistry(reg).some((e) => e.includes(`profile "${name}" must not declare env`)), `${name}: hand-written env accepted`);
+  }
+});
+
+test('maintainer-hooks keeps the worker-impl fields: only env differs', () => {
+  const fields = (spec) => Object.fromEntries(Object.entries(spec).filter(([k]) => !k.startsWith('_comment')));
+  assert.ok(Object.hasOwn(REG.profiles, 'maintainer-hooks'), 'maintainer-hooks entry exists');
+  assert.deepEqual(fields(REG.profiles['maintainer-hooks']), fields(REG.profiles['worker-impl']));
+  for (const lane of ['native', 'claudex']) {
+    const { env: _env, ...got } = resolveProfile(REG, 'maintainer-hooks', { installed: [], lane });
+    assert.deepEqual(got, resolveProfile(REG, 'worker-impl', { installed: [], lane }), `${lane}: plugins, permissions and drops match`);
+  }
+  assert.deepEqual(mcpServersForProfile(REG, 'maintainer-hooks'), mcpServersForProfile(REG, 'worker-impl'));
+});
+
+test('maintainer-hooks refuses to compose in a profile list', () => {
+  for (const list of ['maintainer-hooks,code', 'worker-impl,maintainer-hooks']) {
+    assert.throws(() => resolveProfile(REG, list), /cannot be composed/, list);
+  }
 });

@@ -74,29 +74,19 @@
 # The file is bound to the merge-base: a required `# merge-base <40-hex>` header equal to
 # --base-sha (missing or mismatched exits 2), `# command` and `# log` headers that the ALLOW
 # line cites, and rows `<job><TAB><case><TAB><exit status>` (a zero status is no reproduction).
-# ponytail: the file is still self-reported by the worker; the script checks only that the cited log
-# exists and is non-empty, and the chief reviews its content. Upgrade path is this script running
-# the reproduction itself in a scratch worktree at the merge-base.
-# ponytail: the case lists are extracted from logs by the caller and taken as
-# given, so a wrong list can still mislead; upgrade path is parsing the failed
-# job logs here if that ever bites.
-# ponytail: the script cannot see whether another completed run lies inside
-# (from, cover], nor a newer one than --main-latest, so "next" and "latest" are
-# taken from the caller; upgrade path is listing the main runs with gh here if a
-# wrong one ever bites.
-# ponytail: a red cover proves the failure existed somewhere in (from, cover], not
-# at the merge-base itself, so a case introduced and fixed inside that range can
-# read as inherited; ALLOW also needs it green on latest, which bounds this, and
-# the upgrade path is per-commit main runs (or the gh push-run listing above).
 set -uo pipefail
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 GH_READ_BIN="$SCRIPT_DIR/../lib/gh-read.sh"
 [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
+ROLLUPS='shell-unit (ubuntu-latest)|shell-unit-shard (ubuntu-latest)
+fail-fast-shell-unit-shard|shell-unit-shard (ubuntu-latest)
+fail-fast-ci-quick|ci-quick'
 # shellcheck source=../lib/git-clean.sh
 . "$SCRIPT_DIR/../lib/git-clean.sh"
 # shellcheck source=../lib/prim.sh
 . "$SCRIPT_DIR/../lib/prim.sh" || exit 2
 git_env_scrub
+rollup_of() { local line; while IFS= read -r line; do [ "${line%%|*}" = "$1" ] && { printf '%s\n' "${line#*|}"; return 0; }; done <<< "$ROLLUPS"; return 1; }
 # a run with no job rows, or only cancelled/skipped rows and at least one cancelled, was cancelled (a superseded pending sweep has 0 jobs)
 is_cancelled() { awk -F'\t' 'NF {n++} NF && $2=="cancelled" {c++} NF && $2!="cancelled" && $2!="skipped" {o=1} END {exit !(n==0 || (!o && c))}' "$1"; }
 # The chain-s2 reason: a separate mode, entered only when the FIRST argument is --chain-s2, so every
@@ -111,8 +101,6 @@ is_cancelled() { awk -F'\t' 'NF {n++} NF && $2=="cancelled" {c++} NF && $2!="can
 # --pr/--pr-sha: the PR's own CI run, as above.
 # Exit 0 = ALLOW  1 = REFUSE  2 = usage  3 = the predecessor is already in HEAD
 # The graph's jira_links must be ok: an unread Blocks link could hide an H1 pair, so unknown links REFUSE.
-# ponytail: the Jira command seam of chain-graph.py stays honoured, like gh on PATH: the caller's environment
-# is trusted to reach the real Jira; upgrade path is resolving both from the primary checkout here.
 chain_s2() {
   local cpr="" pred="" jobs="" psha="" bad=0 a tip head reds view num hro state moid phead rmoid sd ghead jl out edge line
   for a in "$@"; do
@@ -429,12 +417,14 @@ if ! git merge-base --is-ancestor "$verdict" "$rlsha" 2>/dev/null; then
   exit 1
 fi
 
-blocked=""
+blocked=""; blocked_jobs=""; rollup_reds=""
 while IFS= read -r job; do
   # a job name may repeat: base counts if ANY row is red, latest only if EVERY row is success
   b="$(J="$job" awk -F'\t' '($1 "")==(ENVIRON["J"] "") && ($2=="failure"||$2=="timed_out"||$2=="startup_failure") {print $2; f=1; exit} ($1 "")==(ENVIRON["J"] "") && !s {s=$2} END {if (!f && s) print s}' "$base")"
   l="$(J="$job" awk -F'\t' '($1 "")==(ENVIRON["J"] "") && $2!="success" {print $2; f=1; exit} ($1 "")==(ENVIRON["J"] "") {s=1} END {if (!f && s) print "success"}' "$latest")"
   pcases="$(J="$job" awk -F'\t' '($1 "")==(ENVIRON["J"] "") {print $2}' "$prc")"
+  if [ -z "$pcases" ] && rollup_of "$job" > /dev/null; then rollup_reds="${rollup_reds:+$rollup_reds
+}$job"; continue; fi
   case "$b" in failure|timed_out|startup_failure) inherited=1 ;; *) inherited=0 ;; esac
   # the covering run may already hold the fix, so it reads green though the case failed at the
   # merge-base. Only a covering-run verdict yields to a local reproduction at the merge-base: a completed run
@@ -447,9 +437,11 @@ while IFS= read -r job; do
     if [ -z "$unrepro" ]; then inherited=1; local_ok=1; fi
   fi
   if [ "$inherited" -ne 1 ]; then
+    blocked_jobs="$blocked_jobs"$'\n'"$job"
     blocked="${blocked:+$blocked, }$job (base: ${b:-absent} — not inherited${unrepro:+; not reproduced at the merge-base: $unrepro}, the PR's own red)"
     continue
   elif [ "$l" != "success" ]; then
+    blocked_jobs="$blocked_jobs"$'\n'"$job"
     blocked="${blocked:+$blocked, }$job (latest main: ${l:-absent} — not proven fixed)"
     continue
   fi
@@ -458,6 +450,7 @@ while IFS= read -r job; do
     continue
   fi
   if [ -z "$pcases" ]; then
+    blocked_jobs="$blocked_jobs"$'\n'"$job"
     blocked="${blocked:+$blocked, }$job (no failing case recorded for the PR's job — cannot prove it inherited)"
     continue
   fi
@@ -466,9 +459,30 @@ while IFS= read -r job; do
     J="$job" C="$c" awk -F'\t' '($1 "")==(ENVIRON["J"] "") && ($2 "")==(ENVIRON["C"] "") {f=1} END {exit !f}' "$bc" || extra="${extra:+$extra; }$c"
   done <<< "$pcases"
   if [ -n "$extra" ]; then
+    blocked_jobs="$blocked_jobs"$'\n'"$job"
     blocked="${blocked:+$blocked, }$job (failing case not failing at the base: $extra — the PR's own red)"
   fi
 done <<< "$reds"
+
+while IFS= read -r job; do
+  [ -n "$job" ] || continue
+  fam="$(rollup_of "$job")"
+  b="$(J="$job" awk -F'\t' '($1 "")==(ENVIRON["J"] "") && ($2=="failure"||$2=="timed_out"||$2=="startup_failure") {print $2; f=1; exit} ($1 "")==(ENVIRON["J"] "") && !s {s=$2} END {if (!f && s) print s}' "$base")"
+  l="$(J="$job" awk -F'\t' '($1 "")==(ENVIRON["J"] "") && $2!="success" {print $2; f=1; exit} ($1 "")==(ENVIRON["J"] "") {s=1} END {if (!f && s) print "success"}' "$latest")"
+  fam_red="$(J="$fam" awk -F'\t' '($1 "")==(ENVIRON["J"] "") && ($2=="failure"||$2=="timed_out"||$2=="startup_failure") {print "x"; exit}' "$pr")"
+  case "$b" in failure|timed_out|startup_failure) ;; *)
+    blocked="${blocked:+$blocked, }$job (base: ${b:-absent} — not inherited, the PR's own red)"; continue ;;
+  esac
+  if [ "$l" != "success" ]; then
+    blocked="${blocked:+$blocked, }$job (latest main: ${l:-absent} — not proven fixed)"; continue
+  fi
+  if [ -z "$fam_red" ]; then
+    blocked="${blocked:+$blocked, }$job (rollup of $fam, but no $fam job is red on the PR run — cannot prove it inherited)"; continue
+  fi
+  if grep -Fxq -- "$fam" <<< "$blocked_jobs"; then
+    blocked="${blocked:+$blocked, }$job (rollup of $fam, which is not proven inherited — the PR's own red)"
+  fi
+done <<< "$rollup_reds"
 
 if [ -n "$blocked" ]; then
   hint=""

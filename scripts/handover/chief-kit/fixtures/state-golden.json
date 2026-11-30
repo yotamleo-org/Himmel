@@ -51,6 +51,53 @@
     }
   },
   "trend": {},
+  "version_lines": {
+    "v1": {
+      "status": "OK",
+      "as_of": "2026-10-21",
+      "days": [
+        {
+          "day": "2026-10-21",
+          "came_in": 1,
+          "done": 0,
+          "left": 0,
+          "open": 1,
+          "closed_undelivered": 0,
+          "arrived": {
+            "baseline": 1
+          },
+          "arrived_serious": 0
+        }
+      ],
+      "left": [],
+      "done_undated": 0,
+      "open_by_priority": {
+        "Medium": 1
+      },
+      "oldest_untouched": {
+        "key": "K-1",
+        "since": "2026-10-21",
+        "days": 0
+      },
+      "unrecorded": {
+        "open": [],
+        "closed": []
+      }
+    },
+    "v2": {
+      "status": "OK",
+      "as_of": "2026-10-21",
+      "days": [],
+      "left": [],
+      "done_undated": 0,
+      "open_by_priority": {},
+      "oldest_untouched": null,
+      "unrecorded": {
+        "open": [],
+        "closed": []
+      }
+    }
+  },
   "admissions_today": {
     "v1": 1,
     "v2": 0
@@ -67,8 +114,10 @@
   "requests": {
     "open": [],
     "claimed": [],
-    "oldest_open": null
+    "oldest_open": null,
+    "pending_keys": []
   },
+  "current": "v1",
   "heads": {
     "rulings": "",
     "operator": "",
@@ -76,12 +125,17 @@
     "requests": "",
     "mirror": null
   },
+  "priority_review": [],
+  "chief_placements": [],
+  "asks_apart": [],
   "refused_asks": [
     {
       "key": "ABC-2",
       "ruling": "R-R1-0001",
       "req": "Q-R1-0001",
       "reason": "name the operator's words for ABC-2",
+      "ground": "no operator words",
+      "remedy": "jira release request R1 --verb INTAKE --key ABC-2 --from backlog --to v1 --why \"<why>\" --decision <n> --words \"<the operator's exact words>\"",
       "asks_operator": true
     },
     {
@@ -89,6 +143,8 @@
       "ruling": "R-R1-0002",
       "req": "Q-R1-0002",
       "reason": "name the operator's words for ABC-3",
+      "ground": "no operator words",
+      "remedy": "new facts: jira release request R1 --verb INTAKE --key ABC-3 --from backlog --to v1 --why \"<what changed>\" --evidence '{\"<changed requirement>\":\"<value>\"}'; or if the refusal is right: jira release ack R1 --ruling R-R1-0002 --reason \"<why>\"",
       "asks_operator": false
     },
     {
@@ -96,6 +152,8 @@
       "ruling": "R-R1-0003",
       "req": "Q-R1-0003",
       "reason": "name the operator's words for ABC-4",
+      "ground": "no operator words",
+      "remedy": "new facts: jira release request R1 --verb INTAKE --key ABC-4 --from backlog --to v1 --why \"<what changed>\" --evidence '{\"<changed requirement>\":\"<value>\"}'; or if the refusal is right: jira release ack R1 --ruling R-R1-0003 --reason \"<why>\"",
       "asks_operator": false
     }
   ],
@@ -112,5 +170,7 @@
   ],
   "asks_operator_keys": [
     "ABC-2"
-  ]
+  ],
+  "unfinished_rulings": [],
+  "remainder_conflicts": []
 }

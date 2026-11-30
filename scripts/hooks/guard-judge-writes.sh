@@ -61,9 +61,6 @@
 # list still pass, and Bash file writes (a redirect, rm/mv/tee/sed -i, an
 # interpreter -c) are not screened at all: the structural fix is a
 # judge-lane sandbox or permission profile.
-# ponytail: structural fix HIMMEL-4607. Over-matching (a read whose text
-# merely carries a verb word, e.g. `gh pr view 12 --comments` is fine but
-# `git log --grep push` denies) is the safe direction.
 #
 # BYPASS: launch the session without --judge (the marker is then unset); a
 # judge subagent has no bypass. There is no per-call bypass.
@@ -202,9 +199,9 @@ case "$tool" in
 
         case "$cmd" in
             *HIMMEL_CONSOLE_JUDGE*) deny "marker-override" "command names HIMMEL_CONSOLE_JUDGE" ;;
-            *leg-pr-open* | *worker-pr-open*) deny "pr-open" "worker-pr-open" ;;
+            *worker-pr-open*) deny "pr-open" "worker-pr-open" ;;
             *merge-on-green*) deny "merge" "merge-on-green" ;;
-            *console-kit/go.sh* | *chief-kit/go.sh*) deny "go" "chief-kit/go.sh" ;;
+            *chief-kit/go.sh*) deny "go" "chief-kit/go.sh" ;;
             *inbox-send*) deny "inbox-send" "inbox-send" ;;
             *worker-jira-status*) deny "jira-write" "worker-jira-status" ;;
         esac

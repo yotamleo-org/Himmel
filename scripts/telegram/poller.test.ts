@@ -2723,7 +2723,7 @@ test("/restart acks and audits BEFORE firing — the fire kills the transport", 
     restart: async (rung) => { order.push(`fire:${rung}`); return { rc: 0, message: "" }; },
   });
   expect(order[0]).toContain("reply:");
-  expect(order[0]).toContain("bouncing the poller");
+  expect(order[0]).toContain("restarting the Telegram bridge");
   expect(order[1]).toBe("audit:restarting");
   expect(order[2]).toBe("fire:poller");
   expect(order).not.toContain("script");   // never shelled to auto-action.sh
@@ -3888,6 +3888,46 @@ test("a page line with only one of the two send-file fields is refused", async (
   expect(texts.length).toBe(2);
 });
 
+const SPEC_GROUP = -77;
+const groupDocRoot = async (id: number) => {
+  const r = root(); await ensureSession(r, `group_${id}`);
+  await writeMeta(r, `group_${id}`, { chat_id: id, status: "idle", last_run_pid: null, last_run_at: null, task_name: null, retry_at: null });
+  mkdirSync(join(r, "outgoing"));
+  return r;
+};
+const groupFlush = async (r: string, specGroup: number | null = SPEC_GROUP) => {
+  const { makeSendDoc } = await import("./poller");
+  const texts: string[] = []; const uploads: { chat: number; body: string }[] = [];
+  const sender = makeSendDoc("123:FAKE", r, 5, (async (_t: string, c: number, src: any) => { uploads.push({ chat: c, body: Buffer.from(src.bytes).toString("utf8") }); return true; }) as any, undefined, () => specGroup);
+  await flushOutboxes(r, async (_c, t) => { texts.push(t); }, sender);
+  return { texts, uploads };
+};
+
+test("HIMMEL-11870 a sign-copy file queued to the spec-copy group is uploaded to that group", async () => {
+  const r = await groupDocRoot(SPEC_GROUP); const page = join(r, "outgoing", "spec.html"); writeFileSync(page, "<html>sign copy</html>");
+  await sendFileViaOutbox(r, SPEC_GROUP, page, "cap", "spec-cc");
+  const { texts, uploads } = await groupFlush(r);
+  expect(uploads).toEqual([{ chat: SPEC_GROUP, body: "<html>sign copy</html>" }]);
+  expect(texts).toEqual([]);
+});
+
+test("HIMMEL-11870 any other file to a group is still refused, each case on a fresh outbox", async () => {
+  const cases: [string, number, number | null, (r: string, page: string, outbox: string) => Promise<void>][] = [
+    ["a send-file line with no spec-cc kind", SPEC_GROUP, SPEC_GROUP, async (r, page) => { await sendFileViaOutbox(r, SPEC_GROUP, page, "cap"); }],
+    ["a hand-built spec-cc line with no send-file tag", SPEC_GROUP, SPEC_GROUP, async (_r, page, outbox) => { await appendLine(outbox, JSON.stringify({ document_path: page, kind: "spec-cc" })); }],
+    ["a tagged spec-cc line whose file changed after it was queued", SPEC_GROUP, SPEC_GROUP, async (r, page) => { await sendFileViaOutbox(r, SPEC_GROUP, page, undefined, "spec-cc"); writeFileSync(page, "changed"); }],
+    ["a tagged spec-cc line in a group that is not the spec-copy group", -88, SPEC_GROUP, async (r, page) => { await sendFileViaOutbox(r, -88, page, undefined, "spec-cc"); }],
+    ["a tagged spec-cc line when no spec-copy group is set", SPEC_GROUP, null, async (r, page) => { await sendFileViaOutbox(r, SPEC_GROUP, page, undefined, "spec-cc"); }],
+  ];
+  for (const [name, group, specGroup, queue] of cases) {
+    const r = await groupDocRoot(group); const page = join(r, "outgoing", "spec.html"); writeFileSync(page, "<html>x</html>");
+    await queue(r, page, join(sessionDir(r, `group_${group}`), "outbox.jsonl"));
+    const { uploads, texts } = await groupFlush(r, specGroup);
+    expect(uploads, name).toEqual([]);
+    expect(texts.length, name).toBe(1);
+  }
+});
+
 
 const MT0 = Date.UTC(2026, 10, 9, 12, 0, 0);
 const MIN = 60_000, HOUR = 3_600_000;
@@ -4039,6 +4079,7 @@ test("R2.5 an operator line queued while a monitoring send hangs is sent within 
     expect(Date.now() - t0).toBeLessThan(2 * FLUSH + 300);
   } finally { stop(); }
 });
+
 
 test("R2.6 the monitoring keys come from the bridge env file only; a non-group or the bridge's own bot reads as unset; the down-after knob is clamped and fixture-only", async () => {
   const dir = mkdtempSync(join(tmpdir(), "bridgecfg-"));
@@ -4341,4 +4382,198 @@ test("T17: start-up writes poller-epoch from bridge-envelope-epoch.txt on a scra
   expect(readFileSync(join(repo, "poller-epoch"), "utf8")).toBe(`${readFileSync(join(import.meta.dir, "bridge-envelope-epoch.txt"), "utf8").trim()}\n`);
   const main = readFileSync(join(import.meta.dir, "poller.ts"), "utf8").split("export async function main(): Promise<void> {")[1] ?? "";
   expect(main.slice(0, 600)).toContain("await writePollerEpoch(root)");
+});
+
+test("a reply to a peer notification the operator bot sent earlier is refused with one line and reaches no session", async () => {
+  const { makeLegacyPeerReply, PEER_MOVED_LINE } = await import("./poller");
+  const r = root(); const ran: string[] = []; const said: string[] = [];
+  const auto = { authorize: () => true, enabledOps: new Set(), fire: () => {}, peerReply: makeLegacyPeerReply({ root: r, operatorChat: () => 7, reply: async (_c, t) => { said.push(t); } }) } as any;
+  await handleInbound(r, { from: 7, chat_id: 7, text: "my answer", reply_to_bot: true, reply_to_text: "peer example · T12 · new question" }, async (s) => { ran.push(s); }, auto, undefined, () => true);
+  expect(ran).toEqual([]);
+  expect(said).toEqual([PEER_MOVED_LINE]);
+  await handleInbound(r, { from: 7, chat_id: 7, text: "my answer", reply_to_bot: true, reply_to_text: "a chief line" }, async (s) => { ran.push(s); }, auto, undefined, () => true);
+  expect(ran).toEqual(["__chat__"]);
+  expect(said).toHaveLength(1);
+});
+
+test("a reply to a peer notification gets no line from a non-operator sender, or from anyone under lockdown", async () => {
+  const { makeLegacyPeerReply } = await import("./poller");
+  const r = root(); const said: string[] = [];
+  const peerReply = makeLegacyPeerReply({ root: r, operatorChat: () => 7, reply: async (_c, t) => { said.push(t); } });
+  const peerLine = { text: "my answer", reply_to_bot: true, reply_to_text: "peer example · T12 · new question" };
+  expect(await peerReply({ from: 8, chat_id: -100, ...peerLine } as any)).toBe(false);
+  expect(await peerReply({ from: 7, chat_id: -100, ...peerLine } as any)).toBe(false);
+  expect(await peerReply({ from: 8, chat_id: 7, ...peerLine } as any)).toBe(false);
+  expect(await makeLegacyPeerReply({ root: r, operatorChat: () => null, reply: async (_c, t) => { said.push(t); } })({ from: 7, chat_id: 7, ...peerLine } as any)).toBe(false);
+  writeFileSync(join(r, "lockdown"), "locked\n");
+  expect(await peerReply({ from: 7, chat_id: 7, ...peerLine } as any)).toBe(false);
+  expect(said).toEqual([]);
+});
+
+const sentTexts = () => {
+  const bodies: string[] = [];
+  const f = asFetch(async (_url, init) => { bodies.push(JSON.parse(String(init?.body)).text); return jsonRes({ ok: true, result: { message_id: bodies.length } }); });
+  return { bodies, f };
+};
+
+test("HIMMEL-10763 a 7000-character direct reply goes out as ordered parts, none over the limit, none cut inside a word, code span or link", async () => {
+  const link = `https://example.com/${"a".repeat(60)}`;
+  const span = "`npm run build --flag`";
+  const text = `${"lorem ".repeat(495)}${link} ${"ipsum ".repeat(60)}${span} ${"dolor ".repeat(600)}`.slice(0, 7000).trimEnd();
+  expect(text.length).toBeGreaterThan(6900);
+  const { bodies, f } = sentTexts();
+  expect(await makeMonitorSend("999:TESTTOKEN", -100123, { f, sleep: async () => {} })(text)).toBe(true);
+  expect(bodies.length).toBeGreaterThan(1);
+  for (const b of bodies) expect(b.length).toBeLessThanOrEqual(4096);
+  const stripped = bodies.map((b, i) => { const m = /^\((\d+)\/(\d+)\) /.exec(b)!; expect([Number(m[1]), Number(m[2])]).toEqual([i + 1, bodies.length]); return b.slice(m[0].length); });
+  expect(stripped.join("")).toBe(text);
+  const words = new Set(text.split(/\s+/));
+  for (const p of stripped) {
+    for (const w of p.split(/\s+/).filter(Boolean)) if (!words.has(w)) expect(`cut word: ${w}`).toBe("");
+    expect(bodies.filter((b) => b.includes(link))).toHaveLength(1);
+    expect((p.match(/`/g) ?? []).length % 2).toBe(0);
+  }
+});
+
+test("HIMMEL-10763 a short direct reply still goes out as one unmarked message", async () => {
+  const { bodies, f } = sentTexts();
+  expect(await makeMonitorSend("999:TESTTOKEN", -100123, { f, sleep: async () => {} })("hello")).toBe(true);
+  expect(bodies).toEqual(["hello"]);
+});
+
+import { makeHeartbeatAlert, makeRepeatedFailureAlert } from "./poller";
+import { appendOutboxLine } from "./bus";
+import { kindChat } from "./chief-route";
+
+const KG_ALERTS = -1001111;
+const kgRows = (r: string, session: string): { text: string; console?: string; fallback_chat?: number; fallback_group?: string }[] => {
+  const f = join(r, "sessions", session, "outbox.jsonl");
+  return existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+};
+
+test("kind groups K11: a fallback row Telegram does not take is queued once to the DM with a prefix and its console", async () => {
+  const r = root();
+  await appendOutboxLine(r, KG_ALERTS, { text: "alert one", fallback_chat: 7, fallback_group: "alerts", fallback_console: "chief-x" });
+  const sent: [number, string][] = [];
+  await flushOutboxes(r, async (c: number, t: string) => { sent.push([c, t]); return undefined; }, undefined, async () => {});
+  expect(kgRows(r, "__chat__")).toEqual([{ text: "(the alerts group did not take this) alert one", format: true, console: "chief-x" }]);
+  await flushOutboxes(r, async () => undefined, undefined, async () => {});
+  expect(kgRows(r, "__chat__")).toHaveLength(1);
+});
+
+test("kind groups K11: the fallback prefix names the group the row was routed to, and an odd name reads as routed", async () => {
+  for (const [group, prefix] of [["errors", "errors"], ["needs-you", "needs-you"], ["sign-in", "sign-in"], ["Bad Name!", "routed"], [7, "routed"]] as const) {
+    const r = root();
+    await appendOutboxLine(r, KG_ALERTS, { text: "line", fallback_chat: 7, fallback_group: group });
+    await flushOutboxes(r, async () => undefined, undefined, async () => {});
+    expect(kgRows(r, "__chat__").map((x) => x.text), String(group)).toEqual([`(the ${prefix} group did not take this) line`]);
+  }
+});
+
+test("kind groups K11: a delivered fallback row and an ordinary failing row add nothing", async () => {
+  const r = root();
+  await appendOutboxLine(r, KG_ALERTS, { text: "delivered", fallback_chat: 7, fallback_group: "alerts" });
+  await flushOutboxes(r, async () => 11);
+  await appendOutboxLine(r, KG_ALERTS, { text: "plain" });
+  await flushOutboxes(r, async () => undefined, undefined, async () => {});
+  expect(kgRows(r, "__chat__")).toEqual([]);
+});
+
+const retryRow = async (r: string, extra: Record<string, unknown> = {}) =>
+  appendOutboxLine(r, KG_ALERTS, { text: "go C47JMT", kind: "bypass-ask", fallback_chat: 7, fallback_group: "go-grants", ...extra });
+
+test("re-routed group line: one failed group send then a success delivers to the group only, with no DM copy", async () => {
+  const r = root();
+  await retryRow(r);
+  const calls: number[] = [];
+  const pauses: number[] = [];
+  await flushOutboxes(r, async (c: number) => { calls.push(c); return calls.length === 1 ? undefined : 9901; }, undefined, async (ms: number) => { pauses.push(ms); });
+  expect(calls).toEqual([KG_ALERTS, KG_ALERTS]);
+  expect(pauses).toEqual([1000]);
+  expect(kgRows(r, "__chat__")).toEqual([]);
+});
+
+test("re-routed group line: a group send that throws once is retried the same way", async () => {
+  const r = root();
+  await retryRow(r);
+  let n = 0;
+  await flushOutboxes(r, async () => { if (++n === 1) throw new Error("ECONNRESET"); return 9902; }, undefined, async () => {});
+  expect(n).toBe(2);
+  expect(kgRows(r, "__chat__")).toEqual([]);
+});
+
+test("negative control: a group send that always fails is tried three times, then ONE DM copy with the same prefix", async () => {
+  const r = root();
+  await retryRow(r);
+  let n = 0;
+  const pauses: number[] = [];
+  const send = async () => { n++; return undefined; };
+  await flushOutboxes(r, send, undefined, async (ms: number) => { pauses.push(ms); });
+  expect(n).toBe(3);
+  expect(pauses).toEqual([1000, 2000]);
+  expect(kgRows(r, "__chat__")).toEqual([{ text: "(the go-grants group did not take this) go C47JMT", format: true }]);
+  const second: number[] = [];
+  await flushOutboxes(r, async (c: number) => { second.push(c); return undefined; }, undefined, async () => {});
+  expect(second).not.toContain(KG_ALERTS);
+  expect(kgRows(r, "__chat__")).toHaveLength(1);
+});
+
+test("re-routed group line: when the fallback fires the poller log and route.log name the cause", async () => {
+  const r = root();
+  await retryRow(r);
+  const logs: string[] = [];
+  const origError = console.error;
+  console.error = (...args: unknown[]) => { logs.push(args.join(" ")); };
+  try { await flushOutboxes(r, async () => { throw new Error("ETIMEDOUT reaching api.telegram.org"); }, undefined, async () => {}); }
+  finally { console.error = origError; }
+  expect(logs.some((l) => /group:go-grants/.test(l) && /3 tries/.test(l) && /ETIMEDOUT reaching api\.telegram\.org/.test(l))).toBe(true);
+  const line = readFileSync(join(r, "route.log"), "utf8").trim().split("\n").pop()!;
+  expect(line).toMatch(/^\S+ bypass-ask undelivered group:go-grants 3 .*ETIMEDOUT reaching api\.telegram\.org/);
+  expect(kgRows(r, "__chat__")).toHaveLength(1);
+});
+
+test("re-routed group line: a thrown error is kept as the cause when a later try returns no id", async () => {
+  const r = root();
+  await retryRow(r);
+  let n = 0;
+  await flushOutboxes(r, async () => { if (++n === 1) throw new Error("ECONNRESET"); return undefined; }, undefined, async () => {});
+  expect(readFileSync(join(r, "route.log"), "utf8")).toMatch(/ECONNRESET/);
+});
+
+test("re-routed group line: a no-id send names that as the cause, and a row with no fallback is still sent once", async () => {
+  const r = root();
+  await retryRow(r);
+  await flushOutboxes(r, async () => undefined, undefined, async () => {});
+  expect(readFileSync(join(r, "route.log"), "utf8")).toMatch(/no message id/);
+  const r2 = root();
+  await appendOutboxLine(r2, KG_ALERTS, { text: "plain" });
+  let n = 0;
+  await flushOutboxes(r2, async () => { n++; return undefined; }, undefined, async () => { throw new Error("must not pause"); });
+  expect(n).toBe(1);
+});
+
+test("kind groups K12: the heartbeat, dispatch-failure and monitor-down notices go to the alerts group when set, else the DM", async () => {
+  for (const set of [true, false]) {
+    const dir = mkdtempSync(join(tmpdir(), "kg-poller-"));
+    if (set) writeFileSync(join(dir, "himmel.conf"), `TELEGRAM_ALERTS_CHAT_ID=${KG_ALERTS}\n`);
+    const access = join(dir, "access.json"); writeFileSync(access, JSON.stringify({ allowFrom: ["7"] }));
+    const vars: Record<string, string> = { HIMMEL_CONFIG_DIR: dir, TELEGRAM_ACCESS_PATH: access, HIMMEL_TEST_FIXTURE: "1", TELEGRAM_MONITOR_DOWN_AFTER_MS: "1" };
+    const saved = Object.entries(vars).map(([k]) => [k, process.env[k]] as const);
+    Object.assign(process.env, vars);
+    try {
+      const r = root();
+      await makeHeartbeatAlert(r, () => 7, kindChat)("chief-x", 999);
+      await makeRepeatedFailureAlert(r, () => 7, kindChat)("group_1", "boom", 5);
+      const spooled = () => readFileSync(join(r, "monitor", "outbox.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).kind);
+      expect(spooled(), String(set)).toEqual(["chief-heartbeat-stale", "bridge-dispatch-failed"]);
+      mkdirSync(join(r, "monitor"), { recursive: true });
+      writeFileSync(join(r, "monitor", "outbox.jsonl"), JSON.stringify({ text: "m", at: "2020-01-01T00:00:00Z" }) + "\n");
+      await flushMonitor(r, null, Date.parse("2026-01-01T00:00:00Z"), { operatorChat: 7, reason: "unset" });
+      expect(spooled(), "the monitor-down notice is never copied to the chat that is down").toEqual([undefined]);
+      const rows = kgRows(r, set ? `group_${KG_ALERTS}` : "__chat__");
+      expect(rows, String(set)).toHaveLength(3);
+      expect(rows.map((x) => x.fallback_chat)).toEqual(set ? [7, 7, 7] : [undefined, undefined, undefined]);
+      expect(kgRows(r, set ? "__chat__" : `group_${KG_ALERTS}`)).toEqual([]);
+    } finally { for (const [k, v] of saved) { if (v === undefined) Reflect.deleteProperty(process.env, k); else process.env[k] = v; } }
+  }
 });

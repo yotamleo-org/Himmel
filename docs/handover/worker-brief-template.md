@@ -10,7 +10,7 @@ name `<TICKET>-N<k>-<slug>` — the doc name minus `-<date>-RESUME.md`. The work
 worker line (its field name: [`chief-sections/live-state.md`](chief-sections/live-state.md))
 and what `tick.sh` prints. One derivation owns the mapping between
 the three, [`scripts/lib/worker-identity.sh`](../../scripts/lib/worker-identity.sh);
-it also accepts the legacy `<TICKET>-<slug>-worker[N]<k>-<date>-RESUME.md` spelling
+it also accepts the legacy `<TICKET>[-<slug>]-leg[N]<k>-<date>-RESUME.md` spelling
 older buckets carry. Never rename a live doc to conform — a worker
 holds its queue lock on that exact path.
 
@@ -102,7 +102,7 @@ template_version: 3
 > `bash scripts/graphify/worker-graph.sh explain "<symbol>"` when code structure matters. If the search found nothing,
 > write `none found (<the query you ran>)`; a bare `none`, an empty line or this
 > placeholder is refused at arming by `brief-lint.sh`.>
-> Before you design, run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "<topic>"` (tickets and PRs) and `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "<topic>"` (specs, audits and decisions), and `bash scripts/graphify/worker-graph.sh explain "<symbol>"`, and cite what each returned, or write none found with the query you ran. Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, or `graph-qmd: n/a, shipping` on a resume that only ships. Put the notes query and the graph symbol for THIS ticket where the two quoted placeholders stand (plain words and paths only: no quote, backtick, backslash, dollar sign or exclamation mark, since the worker runs them inside double quotes), and keep the rest as written. A salus-marked repo (a `.salus` marker or a phi-roots entry) searches nothing: replace the commands with the sentence the lint's refusal quotes for a salus-marked repo, and put `graph-qmd: n/a, salus-marked repo` in Results; those words count only where true, judged from the brief's `resume_cwd`. `brief-lint.sh` refuses a worker brief without this line or with either placeholder left in, whatever the Prior art line above cites.
+> Before you design, run `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c jira-himmel "<topic>"` (tickets and PRs) and `bash <primary checkout>/scripts/lib/qmd-bounded.sh query -c luna "<topic>"` (specs, audits and decisions), and `bash scripts/graphify/worker-graph.sh explain "<symbol>"`, and cite what each returned, or write none found with the query you ran. Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun. Run the wrapper as the whole command: no `cd`, pipe, redirect or chained command (it already caps its output). Your Results carry a `graph-qmd: <what each returned and whether used>` bullet, or `graph-qmd: n/a, shipping` on a resume that only ships. Put the notes query and the graph symbol for THIS ticket where the two quoted placeholders stand (plain words and paths only: no quote, backtick, backslash, dollar sign or exclamation mark, since the worker runs them inside double quotes), and keep the rest as written. A salus-marked repo (a `.salus` marker or a phi-roots entry) searches nothing: replace the commands with the sentence the lint's refusal quotes for a salus-marked repo, and put `graph-qmd: n/a, salus-marked repo` in Results; those words count only where true, judged from the brief's `resume_cwd`. `brief-lint.sh` refuses a worker brief without this line or with either placeholder left in, whatever the Prior art line above cites.
 
 > **Exemplar (optional):** <one in-repo path — a gate, a suite, a script — that
 > shows the paved path for this change, and what to copy from it. Omit the line
@@ -205,6 +205,7 @@ template_version: 3
 >    Append nothing (no
 >    `>`, `2>&1`, `| tail`, `; echo rc`, `timeout`/`env` prefix): to show a RED
 >    row, run it that way and Read the log path the ERR line prints.
+>    A station is never load tested: use a stubbed clock, a simulated slow tick or CI.
 >    Edit files with the Edit tool; a script that must name a seam variable,
 >    `unset` or `-u` goes in a file run as `python3 -I <file>`, never a
 >    heredoc or `perl -pi` on the command line (`block-chokepoint-env-prefix`).
@@ -216,7 +217,9 @@ template_version: 3
 >    `worker-burn: calls= avg-ctx= first-turn= compactions= cost-eq=` —
 >    `worker-pr-open.sh` computes and inserts it itself when the PR opens; never
 >    run `worker-burn.sh` by hand. **`completes-ticket: yes|no`** — does this PR finish the
->    cited ticket? `yes` → the worker merges with `--jira-transition`; `no` (the
+>    cited ticket? The answer is required: gen-briefs.py refuses a worker entry that
+>    states none, except a kind: proof entry (always no) and an rm entry (no merge).
+>    `yes` → the worker merges with `--jira-transition`; `no` (the
 >    ticket spans further PRs, sibling slices, or work owed outside any PR) →
 >    it omits the flag. The merge is typed exactly
 >    `bash <anchor>/scripts/handover/merge-on-green.sh [--jira-transition]`, with
@@ -267,6 +270,11 @@ template_version: 3
 >    shown it, e.g. two scripts each correct alone, wrong together.
 >    (5) `unknown` with a found origin: anything else, e.g. a panel defect with
 >    no review on record. The reason says which.
+>    A bug that two changes meeting caused (a hand-resolved merge conflict, or
+>    two merges each correct alone that break together) takes `trigger:conflict`
+>    or `trigger:merge-skew`, which put its PR on the weekly conflict line's
+>    `harm:` list while the conflicts ledger holds a row for that PR inside the
+>    `--days` window; every other class is only counted there.
 >    A slice that does not itself fix the bug writes
 >    `bug-origin: unknown unknown — slice, origin on <KEY>`.
 >    **The PR body carries a `## Ticket coverage` section**: one list line per ask of each cited ticket, each ending
@@ -302,6 +310,13 @@ template_version: 3
 >    `## Conflicts resolved` in the PR body: `- <path> vs #<other pr>: <what you kept and why>`.
 >    ready-check item 20 finds conflicted merges from git and refuses READY until each
 >    file has its line; merge-on-green records them in the ledger and in your chief's doc.
+>    **A review round past the cap** (`chief-route.ts round-status` says a writer round
+>    `needs a round-critical record with the operator's words`): a worker never asks the operator or
+>    runs the record: escalate it to your chief. Only the operator's words open it: the chief asks the
+>    operator one plain line, writes the verbatim-decision file, runs
+>    `round-critical <KEY> --decision <d> --quote "<operator words>" --closure` (or `--finding <id>` for
+>    an operator-critical finding); under standing decision 1418 the chief writes that decision file itself,
+>    quoting 1418 and giving its reason; the chief never skips the file.
 >    <Anything else unusual: a PR body that must carry other
 >    specific numbers, a public-CI wait, a second ticket to comment on but
 >    leave open.>
@@ -352,7 +367,7 @@ A ticket whose next step writes nothing (a proof the chief would otherwise run b
 a worker entry with `"kind": "proof"` in `gen-briefs.py`. The generated brief is the fenced brief above with four blocks replaced,
 and every other block (front matter, head lines, Why, Prior art, the Writes line and note, RETASK) unchanged:
 
-- a `> **Proof leg:** <keys>` line and `> **Completes ticket:** no` (the operator closes a proved ticket, decision 847);
+- a `> **Proof leg:** <keys>` line and `> **Completes ticket:** no` (the chief validates and closes fully proven work);
 - no `> **Leg kind:**` line, so a proof LIVE never sets a phase label; with no `live_test` key it carries
   `> **Live test:** none — proof leg: one verdict comment on its own key`;
 - the Contract below, in place of the PR Contract (no PR, no GO, no merge);
@@ -361,7 +376,7 @@ and every other block (front matter, head lines, Why, Prior art, the Writes line
 Writes must name at least one absolute `.md` path directly in a `specs/audits/` directory under the handover root, and nothing else:
 `gen-briefs.py` refuses any other token before it writes a file. A proof leg refuses `grants`, `inherited`, `series` and `hook`, and a
 scope that states `completes-ticket: yes`. Nothing in code stops a repo edit before a PR would open; the barriers are that refusal,
-the brief's text and the three empty reads of step 5, so the chief asks the operator for a close only on evidence that carries them.
+the brief's text and the three empty reads of step 5. The chief validates their evidence before any close; proof workers never receive transition authority.
 
 `gen-briefs.py` keeps its own copy of the Contract (`PROOF_CONTRACT`); a row of `test-gen-briefs.sh` fills this section's slots
 (`{doc}` the brief path, `{keys}` the ticket keys, `{extra}` the entry's `extra`, `{envline}` the CI/infra line) and holds the two byte-equal.
@@ -380,7 +395,7 @@ Edit both together.
 >    - a RED that cannot be reproduced without an old checkout is cited from the PR or ticket that recorded it, or written `RED NOT REPRODUCED` with why;
 >    - the last line is `VERDICT CLOSE` only when every row is MET; any OWED or NOT MET row makes it `VERDICT KEEP <the smallest next slice, with a Writes line>`.
 > 4. Post one comment per key ({keys}) with `jira comment <KEY> --comment-file <file>`. Its first line is `PROOF VERDICT <CLOSE|KEEP> evidence=<path>`, then the KEEP slice's Writes line when it is KEEP. No transition, edit, label, link or fixVersion.
-> 5. Paste three reads into the evidence file and the WRAPPED bullet, each of which must print nothing: `git -C <worktree> status --porcelain`, `git -C <worktree> log --oneline origin/main..HEAD`, `gh pr list --head <branch> --state all`. A read that prints anything is a FINDING to the chief, and the verdict is void. Then append `WRAPPED — proof {keys} verdict=<CLOSE|KEEP> evidence=<path>`, release the lock, and run `bash scripts/handover/wrap-subtree-check.sh --queue-doc {doc}`. There is no GO: the chief checks the verdict and rules, and the close is the operator's (decision 847).
+> 5. Paste three reads into the evidence file and the WRAPPED bullet, each of which must print nothing: `git -C <worktree> status --porcelain`, `git -C <worktree> log --oneline origin/main..HEAD`, `gh pr list --head <branch> --state all`. A read that prints anything is a FINDING to the chief, and the verdict is void. Then append `WRAPPED — proof {keys} verdict=<CLOSE|KEEP> evidence=<path>`, release the lock, and run `bash scripts/handover/wrap-subtree-check.sh --queue-doc {doc}`. There is no GO: CLOSE is a recommendation; the chief validates every actual DoD/Proof obligation, positive control, current requirement and applicable main/station/candidate ancestry before closing fully proven work through the existing Jira transition/readback. Errors, skips, missing evidence or semantic uncertainty remain KEEP/reconciliation; this worker has no transition authority.
 <!-- proof-contract-end -->
 
 ---
@@ -394,6 +409,7 @@ Edit both together.
 | RETASK token | Any text reaching the worker could re-task it; the nonce is what makes a revision authentic. |
 | Queue lock + release token | Two sessions edit one handover doc, and the later write wins silently. |
 | Explicit do-nots | Scope widens into a neighbouring worker's files and the fan-out collides. |
+| Writes naming a file the pinned guards run (hook bypass) | A worker that saves an edit to a file a guard runs or sources is locked out of its tools: 47 refusals with 9 percent recovery for 2026-11-12 to 2026-11-26. `brief-lint.sh` refuses such a Writes line (exit 3, no flag clears it) at gen time, at launch and at a context hand-off, unless `HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1` is set (a partial kit copy with no `hook-integrity.js` skips the rule and says so). The fix is `"hook": true` on the worker, only when the ticket really edits the file; the bypass also switches off the worker write fence's pin-dir and anchor fences for the whole session. |
 | Inherited PR block (resume or takeover only) | A resumed worker merges forward and pushes a PR the base has since made obsolete, because "no conflicts" reads as "still current". A takeover that rewrites the branch drops the original authors' credit. |
 | `description:` line (required) | A worker is named everywhere by its label and ticket (`N1452`, `PROJ-123`), which says nothing about what it is doing, least of all with no tracker or forge to fetch a title from. The front-matter line is the one plain-language description a surface shows NEXT TO the label (never instead: tooling keys on the label); `worker_description` in `scripts/lib/worker-identity.sh` is its only reader. `brief-lint.sh` fails a fresh brief with no line or the `<placeholder>`, and `headed-arm-worker.sh` refuses the launch (no flag skips it). Keep the `description:` line double-quoted, on one line: an unquoted colon or quote breaks the YAML, and the lint refuses it. A doc whose `## Results` already holds a bullet has run, so it resumes without one. |
 | Prior art line (required) | In the 7 days to 2026-10-06 the qmd tool was called 93 times, 85 of them by 16 of 565 workers and none by a chief or judge: nothing in the brief asked for retrieval, so work was re-derived or duplicated (audit; graphify non-adoption was measured before). The chief runs the retrieval once at dispatch and every worker inherits it. `brief-lint.sh` fails a missing, empty, placeholder or bare `none` line (`none found (<query>)` passes) and `headed-arm-worker.sh` refuses the launch unless `--no-prior-art-check` is passed. |
@@ -440,19 +456,12 @@ Edit both together.
   makes the window closable." The chief cannot kill a worker's orphaned
   background shell; tick's `orphans=` field shows one that a
   worker left behind.
-- (f) **Usage-scarcity routing.** While the Claude weekly usage is
-  the scarce bucket, an Opus worker (or chief) that fans implementation chunks
-  out sends them to **codex-exec first** (`scripts/codex/dispatch-codex-exec.sh`,
-  Astra at `--reasoning-effort medium`, `low` for a mechanical chunk) and to a
-  **Sonnet child only where codex-exec cannot act**. Today that means a chunk
-  that must **push, open a PR or hit the network** (the codex hook fence,
-  `block-terminal-write-fence.sh`, denies those without
-  `CODEX_EXTERNAL_WRITES_OK=1`). A worktree **commit** is not on that list:
-  codex-exec edits the worktree and the parent performs only the commit step
-  (the sandbox is pinned `workspace-write` with `--add-dir`/`-C` refused, and a
-  worktree's `.git` is a pointer file outside it), so a chunk that merely ends
-  in a commit still goes to codex-exec. Put the routing in the brief's Contract so the
-  worker does not have to infer it; the full rule and its evidence live in
+- (f) **Implementation routing.** An Opus worker (or chief) that fans
+  implementation chunks out sends them to native Claude subagents (a Sonnet
+  child, effort raised before tier): `codex-exec` is dormant in
+  `scripts/lanes/lanes.json` and runs only on a dispatch that opts in with
+  `CODEX_EXEC_LANE_OK`. Put the routing in the brief's Contract so the worker
+  does not have to infer it; the limits of an opted-in codex-exec dispatch live in
   [`../internals/lane-calibration.md`](../internals/lane-calibration.md#bank-scarcity-routing-rule).
 - (g) **Surface tickets route through minerva.** Before briefing a
   worker on a ticket that adds or aggregates a status, report, doctor, health,
@@ -464,3 +473,13 @@ Edit both together.
   computed it. Limit: brief-template prose is the first layer; on its first
   drift, escalate to a structural check in `headed-arm-worker.sh` that refuses a
   surface ticket's launch without a lint-clean spec path.
+- (h) **A design leg's brief names the signing checks.** In a spec round it runs
+  `bun <himmel>/scripts/telegram/chief-route.ts sign-shape <spec> --lint`, in a
+  plan round `sign-shape <spec> --plan <plan> --lint`, before every critic
+  dispatch, and fixes what it refuses in the same writer round; a seal refused on
+  the lint is fixed and the critic runs again for the same round. After the last
+  round it runs `jira release sign-check` on the files it will name and ends with
+  this bullet, which `append-results.sh` checks with the same verb:
+  `LIVE — READY-TO-SIGN spec=<abs> plan=<abs> spec-return=<abs> plan-return=<abs> keys=<K[,K]> spec-sha=<64 hex> plan-sha=<64 hex>`
+  (`route=spec-review` optional), or `BLOCKED` with the `sign-check` refusal.
+  The commands are in minerva `SKILL.md` Stage 2, Stage 4 and Terminal.

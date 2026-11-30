@@ -23,16 +23,16 @@ NODE_TARBALL_SHA256="5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143
 NODE_BIN_SHA256="d931c649850ffa7155b8ceffb400dc916ef325866e509cc52ae36e33e8fbb9a9"
 
 # uv — GHSA-hq85-5cpj-mr62 is fixed from 0.13.4.
-UV_VERSION="0.13.7"
-UV_SHA256="c5221ff41b7892bfc223543883600125f6a47fe845093e0f5bdff4f359196d83"
+UV_VERSION="0.13.9"
+UV_SHA256="a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5"
 
 # Claude Code — the native binary, checksum from the release manifest.
-CLAUDE_VERSION="2.1.322"
-CLAUDE_LINUX_X64_SHA256="bfb3703ad5380242328459bc62ada4bde8ae7ba57c6e1eeadb9c00e08874c478"
+CLAUDE_VERSION="2.1.330"
+CLAUDE_LINUX_X64_SHA256="f390eaa0814e6a1bff74cbb47acb74cb9c89d30ced809fe0af5af00c7bfe8ebb"
 
 # RTK — the versioned .deb, never the mutable rtk_amd64.deb alias.
-RTK_VERSION="1.2.0"
-RTK_DEB_SHA256="d847c771b86a98c5dfbc5a3bad0bf6a51293d91ad52123583664b48d091853ff"
+RTK_VERSION="1.2.1"
+RTK_DEB_SHA256="0a56f0481565a23922662a8f05a354cc6ae7d0b16b8f7e12a39faf71e8e1694a"
 
 # TLC — tla2tools.jar from the tlaplus release, consumed by setup-statechart.sh
 # (the optional statechart check). The same bytes the pstack statechart runtime
@@ -44,6 +44,7 @@ TLA2TOOLS_SHA256="936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e
 bun_sha256() {
   case "$1" in
     1.4.4) echo "bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c" ;;
+    1.4.5) echo "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb" ;;
     *) echo "ERROR: no pinned sha256 for bun $1 — add it to installer-pins.sh after verifying the release on a VM" >&2; return 1 ;;
   esac
 }

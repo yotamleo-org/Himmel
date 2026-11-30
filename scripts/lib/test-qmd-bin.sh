@@ -56,12 +56,8 @@ assert "default QMD_FORK_REF is a full 40-hex SHA" \
 default_repo="$(env -u QMD_FORK_REPO bash -c '. "'"$SCRIPT_DIR"'/qmd-bin.sh"; _qmd_fork_repo')"
 assert "default QMD_FORK_REPO is the carried fork yotamleo-org/qmd (decision 517)" \
   test "$default_repo" = "https://github.com/yotamleo-org/qmd.git"
-assert "default QMD_FORK_REF is the fork main merge of fork PR #55" \
-  test "$default_ref" = "35de6ec3cc86cb5141d9d58c76c702130517ccfa"
-# shellcheck disable=SC2016
-# Single quotes intentional -- $1 expands inside the spawned bash -c subshell.
-assert "the pin comment names fork PRs #42 and #43 and HIMMEL-5952" \
-  bash -c 'grep -q "fork PR #42" "$1" && grep -q "fork PR #43" "$1" && grep -q "HIMMEL-5952" "$1"' _ "$SCRIPT_DIR/qmd-bin.sh"
+assert "default QMD_FORK_REF is the fork PR #58 squash merge on himmel-main-upstream-2.9.0" \
+  test "$default_ref" = "7855607d0256ef612af39f21f4adb30cd222c4bf"
 # The pinned fork commit must carry the fixed MCP server (2.3.0+ clears the HTTP
 # transport advisories). The fixture is the real bun.lock lines of the fork at the
 # pinned commit, copied from the fork, headed by the commit it came from.
@@ -1463,7 +1459,8 @@ shape_run "$(shape_cfg not-utf8 'collections:\n  c:\n    path: /x\0377\n    patt
 assert "a config that is not UTF-8 is refused" refused
 
 echo "[test-qmd-bin] reader_expands_braces: {a,b} expands into one glob per alternative"
-shape_run "$(shape_cfg brace 'collections:\n  c:\n    path: /x\n    pattern: "{docs,notes}/**/*.md"\n')" c docs/a.md notes/x/y.md other/a.md
+brace_yml='collections:\n  c:\n    path: /x\n    pattern: "{docs,notes}/**/*.md"\n'
+shape_run "$(shape_cfg brace "$brace_yml")" c docs/a.md notes/x/y.md other/a.md
 assert "a brace pattern exits 0" test "$shape_rc" -eq 0
 assert "a brace pattern keeps docs/a.md and notes/x/y.md and drops other/a.md" \
   test "$shape_out" = "$(printf 'docs/a.md\nnotes/x/y.md')"

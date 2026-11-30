@@ -39,7 +39,9 @@
 #
 # What an entry is is decided in one place, the entry table below: a line with an `=` outside any
 # quoted value, and a quoted value that does not close on its line runs on to the line that closes
-# it, whatever the name before the `=`. The plan, the readers, the private copy of the secrets, the
+# it, whatever the name before the `=`. A line whose value is only `=` signs, or is empty under a name
+# that is not UPPER_CASE, is the stray tail of a value that ran on over lines (base64 padding): it is no
+# key, never printed and never moved. The plan, the readers, the private copy of the secrets, the
 # copy of the behaviour keys and the removal all take their entries from it. A key whose quote never
 # closes stays whole on every route (a behaviour, policy or secret key, with a keyring or without, a
 # later duplicate too), and no line after it is moved or removed. A behaviour or policy key with a
@@ -61,7 +63,9 @@
 # ~/.himmel/env-keep.txt stay. A `failed` key stops the run with no line removed. A
 # blank secret line, and an `export NAME=` line of a himmel key (the readers do not
 # read it), stay with a plan row. A key with more than one entry stays, on every route
-# (every store takes the first entry and the removal takes them all); every line of a
+# (every store takes the first entry and the removal takes them all; a legacy secrets file's key
+# with an entry over several lines stays in that file with a plan row, and the other keys of it
+# still move); every line of a
 # key that moves leaves .env, so a moved key has exactly one.
 #
 # The scrub: after the .env rewrite, when the secrets stage was allowed, a file in
@@ -231,12 +235,16 @@ ENTRY_TABLE="$CLOSEAT"'
 inq { if (closeat(l, q)) { print first, NR, name; inq = 0 } next }
 l ~ /^[[:space:]]*#/ { next }
 {
-    i = index(l, "="); if (!i) next
+    i = index(l, "="); if (!i) { if (l ~ /[^[:space:]]/) bare = 1; next }
+    after_bare = bare; bare = 0
     n = substr(l, 1, i - 1); gsub(/^[[:space:]]+|[[:space:]]+$/, "", n)
     if (n !~ /^[A-Za-z_][A-Za-z0-9_]*$/) {
         if (n ~ /^export[[:space:]]+[A-Za-z_][A-Za-z0-9_]*$/) { sub(/^export[[:space:]]+/, "", n); n = "export:" n } else n = "-"
     }
     v = substr(l, i + 1); sub(/^[[:space:]]+/, "", v); c = substr(v, 1, 1)
+    w = v; sub(/[[:space:]]+$/, "", w)
+    if (n !~ /^(-|export:)/ && (w ~ /^=+$/ || (w == "" && (n !~ /^[A-Z_][A-Z0-9_]*$/ || (after_bare && !(n in seen) && n !~ /_/))))) n = "-"
+    if (n != "-") seen[n] = 1
     if ((c == "\"" || c == "\047") && !closeat(substr(v, 2), c)) { name = n; first = NR; q = c; inq = 1; next }
     print NR, NR, n
 }
@@ -520,6 +528,10 @@ if [ "$backend_ok" -eq 1 ] && [ "$no_env" -eq 0 ] && [ -s "$store" ]; then
     for key in $(key_names "$store"); do
         case "$keep" in *" $key "*) continue ;; esac
         case "$secret_names" in *" $key "*) ;; *) continue ;; esac
+        if repeated_key "$store" "$key" && several_any "$store" "$key"; then
+            plan="$plan  $key  secret  stays (it has several entries in $store_rel; keep one)"$'\n'
+            continue
+        fi
         legacy_keys[${#legacy_keys[@]}]="$key"; plan="$plan  $key  secret  → keyring (from $store_rel)"$'\n'
     done
 fi
@@ -627,8 +639,6 @@ covered_in() {  # <file>...: sets covered, the keys these files may lose: every 
         if [ -n "$vals" ]; then printf '%s\n' "$vals"; fi | bash "$hs" same-value "$n" 2>/dev/null && covered="$covered$n "
     done
 }
-# ponytail: one set covers all config copies, so a differing value in any copy keeps the key in all; a per-copy scrub set in config-audit is the upgrade path.
-# ponytail: a kill between the two renames in config-audit's scrub leaves that manifest's checksum stale until the next write; a journaled rename in config-audit is the upgrade path.
 name_kept() {  # names the keys the backups keep, or says why they cannot be compared; prints no value
     local f n k m s all="" would id reason="the keyring's user-scope item does not hold that value, or env-keep names the key, so the line stays."
     local wide_reason="they run over several lines, and the scrub compares single-line entries only, so they stay; remove that copy by hand once the keyring serves the values."
@@ -959,9 +969,6 @@ if [ "${#policy_keys[@]}" -gt 0 ]; then
     fi
     ca_post "$poldir/config.json" migrate
 fi
-# ponytail: with no keyring a secret nothing reads goes to one mode-600 file; upgrade
-# path: a host with a Secret Service never takes this path, and the file is
-# imported into the keyring on the first run after one appears.
 store_secret() {  # <key>
     local line have
     line=$(entry_line "$envfile" "$1" | tr -d '\r') || return 1

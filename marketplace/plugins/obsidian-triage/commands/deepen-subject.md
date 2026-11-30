@@ -1,6 +1,7 @@
 ---
 allowed-tools: Bash, Read, Edit, Skill
 description: github source fan-out on promotion — crawl a deepen_pending Tech subject's one-hop references and fill References.
+disable-model-invocation: true
 argument-hint: "<subject-path> [--limit N] [vault-path]"
 ---
 

@@ -10,6 +10,12 @@
 #   sourced:   defines gh_read <gh args...> and gh_read_rates
 #   executed:  gh-read.sh <gh args...>   (for `timeout`, `exec` and TICK_GH_CMD)
 #
+# The read tokens are a pool, himmel_github_token_vm2 then himmel_github_token_vm (quota.tsv
+# names them read and read2). On a REST-core read a token whose quota.tsv core row is under
+# the floor with its reset ahead is skipped, a refused one passes the read to the next, and
+# main is the last resort: not while main's own core row is under the floor, when the read
+# exits 75 with a QUOTA-PAUSE line and calls nothing (GraphQL reads are not gated).
+#
 # The token is chosen PER CALL and handed to that one gh child as GH_TOKEN. It is
 # never exported into the caller, never in argv, never printed. The router is an
 # ALLOWLIST of read shapes (_ghr_is_read): anything else, a merge, comment,
@@ -21,24 +27,35 @@
 # Env (optional): GH_READ_ENV_ROOT — directory whose .env holds the token (default:
 # the primary checkout's .env, found from this file). When set, that .env is the
 # only source: the environment, a credentials dir and the keyring are skipped.
+#   GH_READ_ENV_KEYRING       read only under GH_READ_ENV_ROOT: on = the keyring step
+#                             runs against a dead session bus, so only a test's stub
+#                             wallet on PATH can answer; default off
 #   GH_READ_TIMEOUT           seconds one read may take (default 120, 0 = none), as
 #                             `timeout --foreground` so a caller's outer kill reaches it.
 #                             A timed-out read exits 124 and is not retried
 #   GH_READ_REFUSED_FILE      a read that finally fails on a rate limit or a timeout
 #                             appends "<main|read> <graphql|core> rate-limit|stall"
+#   GH_READ_USED_FILE         an EXISTING file: every read attempt that ran appends
+#                             "<main|read> <graphql|core>" (a retry on main is a second
+#                             row, appended by perl, ending " <why> <what>": why is rl,
+#                             auth, notfound or http<code>, what the masked gh argv
+#                             without filter, field or query values, max 120 chars); an
+#                             absent file is never created
 #   GH_READ_NO_MAIN_FALLBACK  1 = a rate-limited read is not retried on main (scans);
 #                             a bad, missing or 404 token still falls back
 #   GH_READ_OFF               1 = every read fails at once (124) with a stall row;
 #                             writes are untouched
 #
-# ponytail: one read token, no pool or rotation; the fallback is reactive (a
-# refused read retries once on the main token), not a pre-flight budget check.
 
+unset _GHR_TOK _GHR_TOK2
 _GHR_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$_GHR_HERE/timeout-bin.sh" 2>/dev/null
 _GHR_TOK=""
+_GHR_TOK2=""
 _GHR_LOADED=0
+_GHR_BAD1=""
+_GHR_PROGRAM=0
 _GHR_WARNED=0
 _GHR_WHY=""
 
@@ -49,26 +66,71 @@ _ghr_warn() {
     echo "gh-read: $1; using the main token for reads" >&2
 }
 
-# _ghr_load — read the token once per process into the NON-exported _GHR_TOK.
 # The loader runs in a subshell: load_dotenv exports what it reads.
-_ghr_load() {
-    [ "$_GHR_LOADED" -eq 0 ] || return 0
-    _GHR_LOADED=1
-    _GHR_TOK=$(
+_ghr_fetch() {
+    (
         # shellcheck source=scripts/lib/load-dotenv.sh
-        . "${_GHR_LOAD_DOTENV:-$_GHR_HERE/load-dotenv.sh}" 2>/dev/null || exit 0
+        . "$_GHR_HERE/load-dotenv.sh" 2>/dev/null || exit 0
         root="${GH_READ_ENV_ROOT:-$(_load_dotenv_primary_for "$_GHR_HERE/../.." 2>/dev/null)}"
         if [ -n "${GH_READ_ENV_ROOT:-}" ]; then
-            unset himmel_github_token_vm2 CREDENTIALS_DIRECTORY
-            export HIMMEL_SECRETS_KEYRING=off
+            unset himmel_github_token_vm2 himmel_github_token_vm CREDENTIALS_DIRECTORY
+            export HIMMEL_SECRETS_KEYRING="${GH_READ_ENV_KEYRING:-off}"
+            [ "$HIMMEL_SECRETS_KEYRING" = off ] || export DBUS_SESSION_BUS_ADDRESS="unix:path=$GH_READ_ENV_ROOT/no-bus"
         fi
-        load_dotenv --root "$root" himmel_github_token_vm2 2>/dev/null
-        printf '%s' "${himmel_github_token_vm2:-}"
-    ) || _GHR_TOK=""
-    case "$_GHR_TOK" in
-        '') _GHR_WHY="read token missing or unreadable" ;;
-        *[!A-Za-z0-9_]*) _GHR_TOK=""; _GHR_WHY="read token malformed" ;;
-    esac
+        load_dotenv --root "$root" "$@" 2>/dev/null
+        for _ghr_n in "$@"; do printf '%s\n' "${!_ghr_n:-}"; done
+        printf 'end'
+    )
+}
+
+_ghr_check_pair() {
+    local a="$1" b="$2" bad="$3"
+    _GHR_WHY=""
+    case "$a" in *[!A-Za-z0-9_]*) a=""; bad=1 ;; esac
+    case "$b" in *[!A-Za-z0-9_]*) b=""; bad=1 ;; esac
+    [ "$b" != "$a" ] || b=""
+    if [ -z "$a" ]; then a="$b"; b=""; fi
+    _GHR_TOK="$a"
+    _GHR_TOK2="$b"
+    export -n _GHR_TOK _GHR_TOK2
+    _GHR_BAD1="$bad"
+    if [ -z "$_GHR_TOK" ]; then
+        if [ -n "$bad" ]; then _GHR_WHY="read token malformed"; else _GHR_WHY="read token missing or unreadable"; fi
+    fi
+}
+
+_ghr_load_first() {
+    [ "$_GHR_LOADED" -eq 0 ] || return 0
+    _GHR_LOADED=1
+    local pair a=""
+    pair=$(_ghr_fetch himmel_github_token_vm2) || pair=""
+    IFS= read -r a <<EOF
+$pair
+EOF
+    _ghr_check_pair "$a" "" ""
+}
+
+_ghr_load() {
+    [ "$_GHR_LOADED" -ne 2 ] || return 0
+    local pair a="" b="" bad=""
+    if [ "$_GHR_LOADED" -eq 1 ]; then
+        _GHR_LOADED=2
+        pair=$(_ghr_fetch himmel_github_token_vm) || pair=""
+        a="$_GHR_TOK" bad="$_GHR_BAD1"
+        IFS= read -r b <<EOF
+$pair
+EOF
+    else
+        _GHR_LOADED=2
+        pair=$(_ghr_fetch himmel_github_token_vm2 himmel_github_token_vm) || pair=""
+        {
+            IFS= read -r a
+            IFS= read -r b
+        } <<EOF
+$pair
+EOF
+    fi
+    _ghr_check_pair "$a" "$b" "$bad"
 }
 
 # gh_read_init — a caller that runs many reads (some in $(...) subshells, some as
@@ -112,7 +174,6 @@ _ghr_is_read() {
     [ "$field" -eq 0 ] || [ "$graphql" -eq 1 ]
 }
 
-# ponytail: no timeout binary (a Mac without coreutils) means no bound; upgrade = a bash watchdog
 _ghr_run() {
     local t="${GH_READ_TIMEOUT:-120}"
     case "$t" in ''|*[!0-9]*) t=120 ;; esac
@@ -125,6 +186,29 @@ _ghr_run() {
 
 _ghr_rl() {
     ( . "$_GHR_HERE/gh-quota.sh" 2>/dev/null && ghq_is_rate_limited "$(cat "$1" 2>/dev/null)" )  # read-sink-ok: our own mktemp buffer
+}
+
+_ghr_park_scan() {
+    [ -s "${HIMMEL_QUOTA_DIR:-$HOME/.himmel/state/quota}/quota.tsv" ] || return 0
+    (
+        . "$_GHR_HERE/gh-quota.sh" 2>/dev/null || exit 0
+        [ "$(ghq_bucket_of "$@")" = core ] || exit 0
+        floor="${GHQ_SCAN_FLOOR:-500}"
+        case "$floor" in ''|*[!0-9]*) floor=500 ;; esac
+        pnow=$(date +%s)
+        for name in main read read2; do
+            ghq_read "$name" core || continue
+            case "$GHQ_STATE" in ok|refused) ;; *) continue ;; esac
+            if [ "$GHQ_STATE" != refused ]; then
+                [ -n "$GHQ_REMAINING" ] && [ "$GHQ_REMAINING" -lt "$floor" ] || continue
+            fi
+            r="$GHQ_RESET"
+            ghb_reset_sane "$r" || r=$((GHQ_OBSERVED + 60))
+            [ "$r" -gt "$pnow" ] || continue
+            printf '\n%s\tQUOTA-PAUSE github core token=%s remaining=%s floor=%s reset=%s caller=gh-read.sh nothing-was-judged' \
+                "$name" "$name" "${GHQ_REMAINING:-unknown}" "$floor" "$(_ghq_reset_words "$r")"
+        done
+    )
 }
 
 _ghr_note() {
@@ -142,12 +226,55 @@ _ghr_note() {
     return 0
 }
 
+_ghr_used() {
+    _ghr_used_row "$1" "" "${@:2}"
+}
+
+_ghr_used_row() {
+    local tok="$1" extra="$2" bucket
+    shift 2
+    [ -n "${GH_READ_USED_FILE:-}" ] && [ -f "$GH_READ_USED_FILE" ] || return 0
+    bucket=$( . "$_GHR_HERE/gh-quota.sh" 2>/dev/null && ghq_bucket_of "$@") || bucket=""
+    perl -MFcntl -e 'sysopen(my $f, $ARGV[0], O_WRONLY | O_APPEND) or exit 0; syswrite($f, "$ARGV[1]\n")' \
+        "$GH_READ_USED_FILE" "$tok ${bucket:-graphql}${extra:+ $extra}" 2>/dev/null
+    return 0
+}
+
+_ghr_reason() {
+    if _ghr_rl "$1"; then echo rl; return 0; fi
+    if grep -qiE 'bad credentials|requires authentication|not accessible by (personal access )?token' "$1"; then echo auth; return 0; fi
+    if grep -qiE 'Could not resolve to a (Repository|PullRequest)' "$1"; then echo notfound; return 0; fi
+    local code
+    code=$(grep -oiE 'HTTP (401|403|404)' "$1" | head -n 1 | grep -oE '[0-9]+')
+    echo "http${code:-?}"
+}
+
+_ghr_summary() {
+    local a out="" skip=0
+    for a in "$@"; do
+        if [ "$skip" -eq 1 ]; then skip=0; continue; fi
+        case "$a" in
+            --json|--jq|-q|--template|-t|-f|-F|--field|--raw-field|-H|--header) skip=1 ;;
+            --json=*|--jq=*|--template=*|--field=*|--raw-field=*|--header=*|-f?*|-F?*|-q?*|-t?*|-H?*) ;;
+            *) out="$out ${a%%\?*}" ;;
+        esac
+    done
+    out="${out# }"
+    out=$(printf '%s' "$out" | tr '\n\t' '  ' | sed -E 's/(gh[opsur]_|github_pat_)[A-Za-z0-9_]+/<redacted>/g')
+    printf '%s' "${out:0:120}"
+}
+
 gh_read() {
     if ! _ghr_is_read "$@"; then
         gh "$@"
         return $?
     fi
-    _ghr_load
+    if [ "$_GHR_PROGRAM" = 1 ]; then
+        _ghr_load_first
+        [ -n "$_GHR_TOK" ] || _ghr_load
+    else
+        _ghr_load
+    fi
     local errf outf rc tok=main
     [ -z "$_GHR_TOK" ] || tok="read"
     if [ "${GH_READ_OFF:-}" = 1 ]; then
@@ -158,7 +285,8 @@ gh_read() {
     fi
     if [ -z "$_GHR_TOK" ]; then
         _ghr_warn "$_GHR_WHY"
-        errf=$(mktemp "${TMPDIR:-/tmp}/gh-read.XXXXXX") || { _ghr_run "$@"; return $?; }
+        errf=$(mktemp "${TMPDIR:-/tmp}/gh-read.XXXXXX") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
+        _ghr_used main "$@"
         _ghr_run "$@" 2>"$errf"
         rc=$?
         cat "$errf" >&2  # read-sink-ok: our own mktemp buffer
@@ -166,28 +294,65 @@ gh_read() {
         rm -f "$errf"
         return "$rc"
     fi
-    errf=$(mktemp "${TMPDIR:-/tmp}/gh-read.XXXXXX") || { _ghr_run "$@"; return $?; }
+    errf=$(mktemp "${TMPDIR:-/tmp}/gh-read.XXXXXX") || { _ghr_used main "$@"; _ghr_run "$@"; return $?; }
     # a refused call can already have printed pages or an error body: hold stdout so
     # a refused attempt is discarded instead of doubled by the retry
-    outf=$(mktemp "${TMPDIR:-/tmp}/gh-read.XXXXXX") || { rm -f "$errf"; _ghr_run "$@"; return $?; }
-    GH_TOKEN="$_GHR_TOK" _ghr_run "$@" >"$outf" 2>"$errf"
-    rc=$?
-    # a timeout (124, 137 after -k) is not retried: a hung GitHub would cost twice
-    if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] \
-        && { _ghr_rl "$errf" || grep -qiE 'bad credentials|requires authentication|not accessible by (personal access )?token|HTTP (401|403|404)|Could not resolve to a (Repository|PullRequest)' "$errf"; } \
-        && ! { [ "${GH_READ_NO_MAIN_FALLBACK:-}" = 1 ] && _ghr_rl "$errf"; }; then
-        rm -f "$outf"
-        _ghr_warn "read token refused"
-        _ghr_run "$@" 2>"$errf"
+    outf=$(mktemp "${TMPDIR:-/tmp}/gh-read.XXXXXX") || { rm -f "$errf"; _ghr_used main "$@"; _ghr_run "$@"; return $?; }
+    local parked name stok rlseen="" last="" why="" skipped=""
+    parked=$(_ghr_park_scan "$@")
+    for name in read read2; do
+        if [ "$name" = read ]; then stok="$_GHR_TOK"; else _ghr_load; stok="$_GHR_TOK2"; fi
+        export -n stok
+        [ -n "$stok" ] || continue
+        case "$parked" in *$'\n'"$name"$'\t'*) why=rl; [ -n "$skipped" ] || skipped="$name"; [ "${GH_READ_NO_MAIN_FALLBACK:-}" != 1 ] || rlseen=1; continue ;; esac
+        _ghr_used "$name" "$@"
+        GH_TOKEN="$stok" _ghr_run "$@" >"$outf" 2>"$errf"
         rc=$?
+        last="$name"
+        if [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] \
+            && { _ghr_rl "$errf" || grep -qiE 'bad credentials|requires authentication|not accessible by (personal access )?token|HTTP (401|403|404)|Could not resolve to a (Repository|PullRequest)' "$errf"; }; then
+            why=$(_ghr_reason "$errf")
+            if [ "${GH_READ_NO_MAIN_FALLBACK:-}" = 1 ] && [ "$why" = rl ]; then rlseen=1; fi
+            continue
+        fi
+        cat "$outf"; rm -f "$outf"  # read-sink-ok: our own mktemp buffer
         cat "$errf" >&2  # read-sink-ok: our own mktemp buffer
-        _ghr_note main "$rc" "$errf" "$@"
+        _ghr_note "$name" "$rc" "$errf" "$@"
+        rm -f "$errf"
+        return "$rc"
+    done
+    if [ -n "$rlseen" ] && [ -n "$last" ]; then
+        cat "$outf"; rm -f "$outf"  # read-sink-ok: our own mktemp buffer
+        cat "$errf" >&2  # read-sink-ok: our own mktemp buffer
+        _ghr_note "$last" "$rc" "$errf" "$@"
         rm -f "$errf"
         return "$rc"
     fi
-    cat "$outf"; rm -f "$outf"  # read-sink-ok: our own mktemp buffer
+    rm -f "$outf"
+    if [ -n "$rlseen" ] && [ -z "$last" ]; then
+        printf '%s\n' "$(printf '%s' "$parked" | awk -F'\t' -v n="$skipped" '$1 == n { print $2; exit }')" >&2
+        [ -z "${GH_READ_REFUSED_FILE:-}" ] || printf '%s core rate-limit\n' "$skipped" >> "$GH_READ_REFUSED_FILE" 2>/dev/null
+        rm -f "$errf"
+        return 75
+    fi
+    case "$parked" in
+        *$'\n'main$'\t'*)
+            printf '%s\n' "$(printf '%s' "$parked" | awk -F'\t' '$1 == "main" { print $2; exit }')" >&2
+            [ -z "${GH_READ_REFUSED_FILE:-}" ] || printf 'main core rate-limit\n' >> "$GH_READ_REFUSED_FILE" 2>/dev/null
+            rm -f "$errf"
+            return 75 ;;
+    esac
+    if [ -n "$last" ]; then
+        _ghr_warn "read token refused"
+        _ghr_used_row main "$why $(_ghr_summary "$@")" "$@"
+    else
+        _ghr_warn "read tokens are under the REST floor"
+        _ghr_used_row main "rl $(_ghr_summary "$@")" "$@"
+    fi
+    _ghr_run "$@" 2>"$errf"
+    rc=$?
     cat "$errf" >&2  # read-sink-ok: our own mktemp buffer
-    _ghr_note read "$rc" "$errf" "$@"
+    _ghr_note main "$rc" "$errf" "$@"
     rm -f "$errf"
     return "$rc"
 }
@@ -221,6 +386,7 @@ gh_read_rates() {
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
+    _GHR_PROGRAM=1
     gh_read "$@"
     exit $?
 fi

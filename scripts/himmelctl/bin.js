@@ -32,7 +32,7 @@ const path = require('path');
 const readline = require('readline');
 const { spawnSync } = require('child_process');
 const { withProfileLock } = require('./lib/profile-lock.js');
-const { himmelIdentity, cacheDir, profileForVault, which, displayPath, shellQuote, nodeScriptCmd } = require('./lib/helpers.js');
+const { himmelIdentity, cacheDir, profileForVault, which, displayPath, shellQuote, nodeScriptCmd, resolveBash, primaryCheckoutRoot, inClaudeSession } = require('./lib/helpers.js');
 const launcherLib = require('./lib/launcher.js');
 const uninstallWrapperLib = require('./lib/uninstall-wrapper.js');
 const standaloneBundleLib = require('./lib/standalone-bundle.js');
@@ -69,8 +69,6 @@ const RETIRED_CADENCE_IDS = ['codex-sweep', 'repo-sync'];
 // install provenance (lib/provenance.js; contract in
 // docs/internals/install-provenance.md). Recording is best-effort. A ledger
 // failure warns on stderr and never fails the install or the command.
-// ponytail: provStep names only the plan step in flight, so install-end's
-// failed_step is the step that RETURNED non-zero, not a finer-grained cause.
 const provLib = require('./lib/provenance.js');
 const behaviourConfigLib = require('./lib/behaviour-config.js');
 let provStep = '';
@@ -162,7 +160,7 @@ commands:
                           any other non-zero code = the teardown script's own rc.
   update                  update this himmel checkout — thin wrapper around
                           scripts/himmel-update.sh (same engine as
-                          /himmel-update): full dependency-chain check/update
+                          /himmel-ops:himmel-update): full dependency-chain check/update
                           with per-item status + abort-on-first-failure. A
                           release-tarball install in the versioned layout
                           (<base>/<version>/ + <base>/current) instead
@@ -186,6 +184,8 @@ commands:
   status                  read-only severity diff of installed vs desired items;
                           run from the adopted project's root for project scope,
                           or from the himmel checkout for user scope
+  projects [--json]       list the projects himmel was given (adopted at project
+                          scope): path, items wired, adoption time
   ensure                  converge this target toward its desired manifest state:
                           installs/wires whatever status reports red/degraded.
                           By default this is CONVERGE-ONLY —
@@ -229,6 +229,17 @@ commands:
                           problem; the fail-closed pre-flight runs BEFORE the
                           --dry-run check, so --dry-run predicting THAT refusal
                           also exits 3, not 0
+  bypass on|off|restart|status [--bucket <dir>]
+                          the bypass launch service (scripts/station-ops/bypass-launchd.sh)
+                          as a service unit: 'on' installs, enables and starts it (a
+                          systemd user unit, or a macOS LaunchAgent) so it runs forever,
+                          restarts when it dies or hangs and comes back after a reboot;
+                          'off' writes the stop file and disables the unit; 'restart'
+                          restarts it now; 'status' is read only. on, off and restart
+                          refuse inside a Claude session. --bucket names the handover
+                          bucket (the directory holding bypass-queue/) for 'on'; it is
+                          remembered. himmel-update restarts an enabled, running unit
+                          whose script changed.
   trust on|off|status     wire, unwire, or report the trust shadow ledger's hook
                           entries in this project's .claude/settings.json
                           Idempotent, and 'off' removes only
@@ -246,6 +257,13 @@ commands:
                           line. "It is wired" is a different claim from "it is
                           recording", and both are different from "the rate can
                           be trusted"
+  bridge enable [--dry-run]
+                          turn the Telegram bridge on without the install wizard:
+                          sets bridge.enabled in ~/.himmel/config.json (written
+                          only when it is not already true) and installs
+                          persistence (a systemd user unit + linger on Linux, a
+                          LaunchAgent on macOS). Prints one JSON line
+                          {ok, actions, detail}; exit 0 when ok
   deps status             read-only version/presence check of the declared
                           toolchain (scripts/install/deps.json)
   deps ensure             install MISSING declared toolchain deps via their
@@ -269,7 +287,10 @@ commands:
                           non-GET request with 403 and shows a read-only banner.
                           The OPERATOR runs this from a
                           terminal; agents must not (refused under a Claude
-                          session env unless --allow-agent-session). Runs in the foreground,
+                          session env unless --allow-agent-session), except a
+                          plain --read-only start (no --port, --agui or
+                          --service): it serves this checkout on a free port.
+                          Runs in the foreground,
                           Ctrl-C or 30 min idle exits. Prints ONE URL: the fleet
                           page of every live session when the AG-UI page is
                           built, else the config page; both share one rail.
@@ -337,6 +358,10 @@ options:
                           no-network path (local file wiring); refuse, with a
                           reason, every item that could fetch, build, install
                           or reindex. Not valid with --prune
+  --write-tracked        ensure: allow writing a settings file that git tracks
+                          (without it ensure refuses, naming the items and the
+                          file, so a repo's committed settings are never
+                          changed unasked)
   --with-models          deps upgrade: pull qmd's embedding/rerank models
                           (~2.1 GB) non-interactively, without the prompt
   -h, --help             show this help`;
@@ -358,13 +383,16 @@ const ALLOWED_OPTIONS = {
   report: ['items', 'json', 'deep'],
   // the config UI server.
   ui: ['port', 'allowAgentSession', 'readOnly', 'agui', 'service', 'dryRun'],
-  ensure: ['items', 'profile', 'yes', 'dryRun', 'prune', 'noNetwork'],
+  projects: ['json'],
+  ensure: ['items', 'profile', 'yes', 'dryRun', 'prune', 'noNetwork', 'writeTracked'],
   // `scope` takes its OWN positional verbs/targets (set|get|status, then
   // project|user for set), parsed in parseArgs's scope cases, not as --flags.
   // --yes/--dry-run apply to `scope set` (get/status are pure reads that
   // ignore them); the option-validation pass keys on the subcommand only, so
   // both are admitted here and cmdScope ignores them on the read verbs.
   scope: ['yes', 'dryRun'],
+  bridge: ['dryRun'],
+  bypass: ['bucket'],
   // gaps owns its OWN grammar (from-profile
   // reused generically, --preset new, --json reused generically). A fresh
   // subcommand, never a `status` mode (see the function's own header
@@ -397,6 +425,7 @@ const OPTION_FLAGS = {
   lanes: '--lanes', withCodex: '--with-codex', withHermes: '--with-hermes',
   prune: '--prune',
   noNetwork: '--no-network',
+  writeTracked: '--write-tracked',
   preset: '--preset',
   purgeState: '--purge-state',
   port: '--port',
@@ -404,12 +433,14 @@ const OPTION_FLAGS = {
   readOnly: '--read-only',
   agui: '--agui',
   service: '--service',
+  bucket: '--bucket',
 };
 const OPTION_DEFAULTS = {
   fromProfile: null, defaultScope: null, scope: null, contribute: false, dryRun: false, items: null, json: false, profile: null, yes: false,
   withModels: false,
   lanes: null, withCodex: false, withHermes: false,
   prune: false,
+  writeTracked: false,
   preset: null,
   purgeState: false,
   port: null,
@@ -417,6 +448,7 @@ const OPTION_DEFAULTS = {
   readOnly: false,
   agui: null,
   service: null,
+  bucket: null,
 };
 // A Claude Code session id, the same shape config-ui's /api/agui/<run> accepts (agui/sse.ts RUN_ID).
 const AGUI_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -439,6 +471,9 @@ function parseArgs(argv) {
     yes: false,        // ensure/scope/deps ensure/deps upgrade: --yes
     scopeVerb: null,   // scope: 'set' | 'get' | 'status' (null = none given)
     trustVerb: null,   // trust: 'on' | 'off' | 'status' (null = none given)
+    bypassVerb: null,
+    bucket: null,
+    bridgeVerb: null,  // bridge: 'enable' (null = none given)
     targetScope: null, // scope set: 'project' | 'user' (null = none given)
     depsVerb: null,    // deps: status|ensure|upgrade (consumed positionally, see the 'deps' case)
     afkVerb: null,     // approve/deny: approve|deny|status (consumed positionally, see the 'approve' case)
@@ -449,6 +484,7 @@ function parseArgs(argv) {
     withHermes: false, // install: --with-hermes (opt-in lane)
     prune: false,      // ensure: --prune (opt-in: disable/unwire candidates require this)
     noNetwork: false,  // ensure: --no-network (only manifest-declared local paths)
+    writeTracked: false,
     preset: null,      // gaps: --preset <name> (null = default 'operator' reference)
     purgeState: false, // uninstall: --purge-state (also remove operator state; default keeps it)
     port: null,        // ui: --port N (null = ephemeral)
@@ -501,6 +537,16 @@ function parseArgs(argv) {
           args.scopeVerb = 'status';
           break;
         }
+        if (args.subcommand === 'bypass') {
+          if (args.bypassVerb !== null) {
+            console.error(`himmelctl: bypass takes exactly one verb (on|off|restart|status) — saw '${args.bypassVerb}' and 'status'`);
+            console.error("Run 'himmelctl --help' for usage.");
+            process.exitCode = 2;
+            return args;
+          }
+          args.bypassVerb = 'status';
+          break;
+        }
         // Same shape under `trust`: a positional verb, not the
         // read-only `status` subcommand.
         if (args.subcommand === 'trust') {
@@ -526,6 +572,9 @@ function parseArgs(argv) {
         break;
       case 'ui':
         if (!setSubcommand('ui')) return args;
+        break;
+      case 'projects':
+        if (!setSubcommand('projects')) return args;
         break;
       case '--port': {
         const raw = argv[++i];
@@ -566,10 +615,68 @@ function parseArgs(argv) {
       case 'trust':
         if (!setSubcommand('trust')) return args;
         break;
+      // `bridge enable` turns the Telegram bridge on without the install wizard.
+      case 'bridge':
+        if (!setSubcommand('bridge')) return args;
+        break;
+      case 'bypass':
+        if (!setSubcommand('bypass')) return args;
+        break;
+      case 'restart':
+        if (args.subcommand !== 'bypass') {
+          console.error(`himmelctl: unknown argument: ${a}`);
+          console.error("Run 'himmelctl --help' for usage.");
+          process.exitCode = 2;
+          return args;
+        }
+        if (args.bypassVerb !== null) {
+          console.error(`himmelctl: bypass takes exactly one verb (on|off|restart|status) — saw '${args.bypassVerb}' and '${a}'`);
+          console.error("Run 'himmelctl --help' for usage.");
+          process.exitCode = 2;
+          return args;
+        }
+        args.bypassVerb = 'restart';
+        break;
+      case '--bucket': {
+        const raw = argv[++i];
+        if (raw === undefined || raw === '' || raw.startsWith('-')) {
+          console.error('himmelctl: --bucket requires a directory');
+          process.exitCode = 2;
+          return args;
+        }
+        args.bucket = raw;
+        break;
+      }
+      case 'enable':
+        // ONLY meaningful under `bridge`; anywhere else it is the unknown-argument error.
+        if (args.subcommand !== 'bridge') {
+          console.error(`himmelctl: unknown argument: ${a}`);
+          console.error("Run 'himmelctl --help' for usage.");
+          process.exitCode = 2;
+          return args;
+        }
+        if (args.bridgeVerb !== null) {
+          console.error("himmelctl: bridge takes exactly one verb (enable)");
+          console.error("Run 'himmelctl --help' for usage.");
+          process.exitCode = 2;
+          return args;
+        }
+        args.bridgeVerb = 'enable';
+        break;
       case 'on':
       case 'off':
         // ONLY meaningful under `trust`; anywhere else these fall through to
         // the unknown-argument error, exactly as `set`/`get` do under `scope`.
+        if (args.subcommand === 'bypass') {
+          if (args.bypassVerb !== null) {
+            console.error(`himmelctl: bypass takes exactly one verb (on|off|restart|status) — saw '${args.bypassVerb}' and '${a}'`);
+            console.error("Run 'himmelctl --help' for usage.");
+            process.exitCode = 2;
+            return args;
+          }
+          args.bypassVerb = a;
+          break;
+        }
         if (args.subcommand !== 'trust') {
           console.error(`himmelctl: unknown argument: ${a}`);
           console.error("Run 'himmelctl --help' for usage.");
@@ -774,6 +881,9 @@ function parseArgs(argv) {
         break;
       case '--no-network':
         args.noNetwork = true;
+        break;
+      case '--write-tracked':
+        args.writeTracked = true;
         break;
       case '--preset':
         args.preset = argv[++i];
@@ -2887,6 +2997,59 @@ function settingsPathForScope(scope) {
   return path.join(process.cwd(), '.claude', 'settings.json');
 }
 
+function insideGitWorkTree(dir) {
+  for (let d = dir; ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, '.git'))) return true;
+    if (path.dirname(d) === d) return false;
+  }
+}
+
+function settingsTrackedState(file) {
+  let dir = path.dirname(file);
+  while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
+  const r = spawnSync('git', ['-C', dir, 'ls-files', '--error-unmatch', '--', file], { encoding: 'utf8' });
+  if (r.error) return r.error.code === 'ENOENT' && !insideGitWorkTree(dir) ? 'untracked' : 'unknown';
+  if (r.status === 0) return 'tracked';
+  if (r.status === 1) return 'untracked';
+  return /not a git repository/i.test(r.stderr || '') ? 'untracked' : 'unknown';
+}
+
+function writesScopeSettings(item) {
+  const d = item.install || item.unwire;
+  if (!d) return false;
+  return d.type === 'adopt' || d.type === 'plugins' || d.type === 'wire';
+}
+
+function settingsFileForWriter(scope) {
+  return settingsPathForScope(scope);
+}
+
+function trackedSettingsRefusal(scope, writerIds, args) {
+  if (writerIds.length === 0 || args.writeTracked) return null;
+  for (const file of new Set(writerIds.map((id) => settingsFileForWriter(scope)))) {
+    const state = settingsTrackedState(file);
+    if (state === 'untracked') continue;
+    const why = state === 'tracked'
+      ? `refusing to modify the git-tracked settings file ${file}`
+      : `cannot tell whether ${file} is tracked by git (git ls-files failed), so refusing to modify it`;
+    const ids = writerIds.filter((id) => settingsFileForWriter(scope) === file);
+    return `himmelctl: ${why}\n  item(s) that would write it: ${ids.join(', ')}\n  re-run with --write-tracked to allow the change, then review it with git diff`;
+  }
+  return null;
+}
+
+function warnTrackedSettingsModified(scope, writerIds) {
+  for (const file of new Set(writerIds.map((id) => settingsFileForWriter(scope)))) {
+    if (settingsTrackedState(file) !== 'tracked') continue;
+    let dir = path.dirname(file);
+    while (!fs.existsSync(dir) && path.dirname(dir) !== dir) dir = path.dirname(dir);
+    const r = spawnSync('git', ['-C', dir, 'status', '--porcelain', '--untracked-files=no', '--', file], { encoding: 'utf8' });
+    if (r.status === 0 && (r.stdout || '').trim() !== '') {
+      console.error(`himmelctl: WARNING: the tracked settings file ${file} is now modified in git — review it with git diff before committing`);
+    }
+  }
+}
+
 // Fail before the install/wire/plugin steps when their target settings file
 // cannot be written. Existing files are checked directly; for a not-yet-created
 // file, check the nearest existing parent that would need to create it.
@@ -3072,7 +3235,7 @@ function printUninstallFooter() {
     bundleOk = meta && meta.marker === standaloneBundleLib.BUNDLE_MARKER;
   } catch (_e) { /* no bundle, or not ours */ }
   if (bundleOk) {
-    console.log(`To uninstall later: ${nodeScriptCmd(path.join(himmelRoot(), 'scripts', 'himmelctl', 'bin.js'))} uninstall (if you delete ${primaryCheckoutRoot()} first, the fallback still works: ${nodeScriptCmd(path.join(bundleDir, 'standalone.js'))} uninstall)`);
+    console.log(`To uninstall later: ${nodeScriptCmd(path.join(himmelRoot(), 'scripts', 'himmelctl', 'bin.js'))} uninstall (if you delete ${primaryCheckoutRoot(repoRoot())} first, the fallback still works: ${nodeScriptCmd(path.join(bundleDir, 'standalone.js'))} uninstall)`);
     // ^ nodeScriptCmd already prefixes "node " and quotes the path when needed.
   } else {
     console.log(`To uninstall later: ${nodeScriptCmd(path.join(himmelRoot(), 'scripts', 'himmelctl', 'bin.js'))} uninstall`);
@@ -3251,23 +3414,6 @@ function previewHandoverAndPlugins(answers) {
 // case) so `path.join(ctx.targetPath, file)` still reconstructs the exact
 // configured path, fixed ONCE here rather than at each of the two call
 // sites, since both derive from the same bare-basename mistake.
-// ponytail: the `./` prefix can collide back to a bare basename only if the
-// env file sits at a filesystem root (dirname(dir)===dir), not a real-world
-// bridge .env location; not defended against.
-// TELEGRAM_ENV is the SAME
-// process-env override poller.ts/session-status.ts already read
-// (`process.env.TELEGRAM_ENV ?? join(homedir(), ".claude/channels/telegram/
-// .env")`) and probes.js's own resolveBridgeEnvFilePath() (used by
-// cmd:telegram_getme/telegram-access/bridge-health) already honors it ahead
-// of bridge.envPath. distinct-tokens has no such awareness built into
-// probes.js. It just resolves whatever envFileA/envFileB strings it's
-// given, so the SAME three-tier precedence (process-env override >
-// configured value > hardcoded default) has to be applied on THIS side too,
-// here in the one shared helper, rather than invented a second way for one
-// call site. `runBridgeReadinessProbes`'s distinct-tokens call gets this via
-// this function; probeOneSecret's cmd:telegram_getme call gets it too (a
-// harmless no-op agreement. probes.js's own TELEGRAM_ENV check already
-// wins there regardless of what `file` says).
 //
 // `(bridge && bridge.envPath) || ''` skipped straight
 // to the EMPTY string when the profile legitimately omits the optional
@@ -3490,7 +3636,7 @@ function gitCheckIgnore(file) {
 // keep/set/skip, take a masked value, write it with the secret store. Returns
 // { NAME: set|kept|skipped|card } (status only), or null when refused.
 async function collectSecrets(ask, answers) {
-  if (process.env.CLAUDECODE || Object.keys(process.env).some((k) => k.indexOf('CLAUDE_CODE_') === 0)) {
+  if (inClaudeSession()) {
     console.error('himmelctl: secrets step refused: running inside Claude Code, where a typed secret would pass through the model session; run himmelctl from a plain terminal');
     return null;
   }
@@ -3849,7 +3995,6 @@ function mergePhiRoot(root) {
   // last rename() still wins, so a root added by a concurrent process can
   // still be lost. That half is deliberately OUT of scope here, so do not
   // read this atomic write as closing it.
-  // ponytail: last rename wins under concurrent writers, upgrade path: take a lock around the phi-roots read-modify-write.
   //
   // create tmp owner-only (mode 0o600) from
   // the very first write, not via a chmod afterward. A default-mode create
@@ -3901,7 +4046,11 @@ function currentOsUser() {
 // implied. Any other platform: never claim success, report still-manual
 // instead.
 function attemptBridgePersistence({ dryRun }) {
-  if (process.platform === 'linux') {
+  const platform = bridgePlatform();
+  if (platform === 'darwin') {
+    return bridgePersistenceLib.installLaunchAgent({ repoRoot: repoRoot(), dryRun: dryRun });
+  }
+  if (platform === 'linux') {
     const unit = bridgePersistenceLib.installSystemdUnit({ repoRoot: repoRoot(), dryRun: dryRun });
     if (!unit.ok) return unit;
     const user = currentOsUser();
@@ -3925,7 +4074,55 @@ function attemptBridgePersistence({ dryRun }) {
       detail: `unit installed and RUNNING (${unit.detail}); linger NOT enabled — ${linger.detail}. The bridge will stop at the next logout. Remediation: loginctl enable-linger ${user || '<user>'}`,
     };
   }
-  return { ok: false, actions: [], detail: `bridge persistence has no installer for platform '${process.platform}' — install/enable it manually (see docs/setup)` };
+  return { ok: false, actions: [], detail: `bridge persistence has no installer for platform '${platform}' — install/enable it manually (see docs/setup)` };
+}
+
+// The platform bridge persistence installs for. HIMMELCTL_PLATFORM overrides it so a hermetic test
+// can drive the macOS half on Linux (same seam class as HIMMELCTL_SYSTEMD_USER_UNIT_DIR).
+function bridgePlatform() {
+  return process.env.HIMMELCTL_PLATFORM || process.platform;
+}
+
+// `himmelctl bridge enable [--dry-run]`: turn the bridge on without the install wizard. It does what the
+// wizard's apply does for a bridge that is wanted: bridge.enabled=true in ~/.himmel/config.json (written
+// only when it is not already true, so a second run changes nothing), then the same
+// attemptBridgePersistence (systemd unit + linger on Linux, a LaunchAgent on macOS). Prints one JSON line,
+// {ok, actions, detail}; exit 0 when ok.
+function bridgeEnable({ dryRun }) {
+  let cfg;
+  try {
+    cfg = lunaConfigLib.inspect();
+  } catch (e) {
+    return { ok: false, actions: [], detail: `cannot read ~/.himmel/config.json: ${e && e.message ? e.message : e}` };
+  }
+  const actions = [];
+  if (!cfg.doc.bridge.enabled) {
+    actions.push('write bridge.enabled=true to ~/.himmel/config.json');
+    if (!dryRun) {
+      cfg.doc.bridge.enabled = true;
+      try {
+        lunaConfigLib.save(cfg.doc);
+      } catch (e) {
+        // a config the document could not record must not get machine state behind it
+        return { ok: false, actions: [], detail: `could not save ~/.himmel/config.json (${e && e.message ? e.message : e}); persistence was NOT installed` };
+      }
+    }
+  }
+  let persistence;
+  try {
+    persistence = attemptBridgePersistence({ dryRun: dryRun });
+  } catch (e) {
+    persistence = { ok: false, actions: [], detail: `bridge persistence attempt threw: ${e && e.message ? e.message : e}` };
+  }
+  const result = { ok: persistence.ok, actions: actions.concat(persistence.actions || []), detail: persistence.detail };
+  if (persistence.partial) result.partial = true;
+  return result;
+}
+
+function cmdBridge(args) {
+  const result = bridgeEnable({ dryRun: args.dryRun });
+  console.log(JSON.stringify(result));
+  return result.ok ? 0 : 1;
 }
 
 // universal now (the old role==='adopter' gate died with role
@@ -4580,8 +4777,6 @@ function applyWorkspaceTrust() {
     const why = r.error ? r.error.message : (r.stderr || `exited rc=${r.status}`).trim();
     return { applied: false, dir: dir, reason: why };
   }
-  // ponytail: a key that pre-existed as `false` is recorded as absent (the
-  // helper flips it to true either way); only "already true" reads preexisted.
   if (preKnown) prov([preexisted ? 'noop' : 'create', 'json-key', trustCfg,
     '--unit', `/projects/${dir.replace(/~/g, '~0').replace(/\//g, '~1')}/hasTrustDialogAccepted`,
     ...(preexisted ? ['--pre-json', 'true'] : ['--pre-absent']), '--post-json', 'true',
@@ -4788,7 +4983,7 @@ function offerRetiredPluginRemoval() {
 // PREVIOUSLY provisioned with pluginSet=full may still carry the retired
 // plugin, and a legacy 'full' --from-profile cache (still accepted for
 // backward compat: loadProfile's checkEnum is unchanged) is exactly the
-// population most likely to. `himmelctl update`/`/himmel-update` call the
+// population most likely to. `himmelctl update`/`/himmel-ops:himmel-update` call the
 // same underlying script independently (scripts/himmel-update.sh's own
 // offer_retired_plugin_removal(), untouched by this ticket) and would catch
 // it eventually, but dropping the install-time offer entirely left a gap
@@ -5043,6 +5238,7 @@ async function runPlan(answers, args, graph) {
     if (!installed) undoLaneProfile();
     signals.release();
   }
+  if ((answers.scope || 'project') === 'project' && !args.dryRun) recordGivenProject(projectTargetDir());
 
   // T4.5: pluginSet=full → the documented per-plugin enable step. lean → no-op
   // (adopt.sh's/setup.sh's settings-template default).
@@ -5085,7 +5281,6 @@ function uiHandoffEnabled() {
   return Boolean(process.stdout.isTTY);
 }
 
-// ponytail: a browser counts as reachable unless this is an SSH session or a Linux box with no display, upgrade path is asking the operator.
 function browserReachable() {
   if (process.env.SSH_CONNECTION || process.env.SSH_TTY) return false;
   return process.platform !== 'linux' || Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
@@ -5096,8 +5291,7 @@ function browserReachable() {
 // No reachable browser (or no bun) types the secrets in the terminal instead, unless the wizard's own walk already did.
 async function installUiHandoff(answers) {
   const label = 'Finish setup in the UI';
-  const inClaude = Object.keys(process.env).some((k) => (k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_')) && process.env[k]);
-  if (inClaude) {
+  if (inClaudeSession()) {
     console.log(`${label}: run \`himmelctl ui\` from your own terminal; it prints the Setup link.`);
     return;
   }
@@ -5549,7 +5743,7 @@ function checkUninstallCompleteness(unwireItems) {
       // reverse there (see the comment above), so probing it only ever
       // reads himmel's own tracked repo source. 'user' is never skipped.
       if (scope === 'project' && isHimmelOwnCheckout) continue;
-      const ctx = { repoRoot: root, targetPath: root, scope, env: process.env };
+      const ctx = { repoRoot: root, targetPath: root, scope, env: process.env, scopeFileOnly: true };
       try {
         const probe = probesLib.runProbe(item, ctx);
         if (probe.actual !== 'absent') residue.push(`${item.id} (${probe.actual}, ${scope})`);
@@ -5672,30 +5866,6 @@ function printHimmelctlPathInstruction(binDir) {
 // SHIM_MARKER, fileCarriesMarker, writeMarkedLauncher, removeMarkedLauncher and
 // removeHimmelctlLaunchers now live in lib/launcher.js.
 
-// Resolve the PRIMARY checkout root, the parent of `git rev-parse
-// --git-common-dir`, so a launcher written from a linked feature worktree
-// targets the stable primary checkout, not the disposable worktree (which after
-// pruning leaves a MODULE_NOT_FOUND launcher `himmelctl update` can't
-// self-repair). Same primary-checkout convention scripts/lib/load-dotenv.sh
-// uses. When repoRoot() is already the primary, or git is absent (tarball
-// install), behavior is unchanged: returns repoRoot(). (codex-adv-2.)
-//
-// The parent resolution runs INSIDE bash (`cd "$d/.." && pwd`).
-//
-// <dir> defaults to repoRoot() (all pre-existing call sites); an explicit
-// <dir> (as checkUninstallCompleteness passes) resolves a DIFFERENT
-// directory's primary checkout the same way, so two directories' identity
-// can be compared regardless of which linked worktree either one is.
-function primaryCheckoutRoot(dir) {
-  const root = dir || repoRoot();
-  const r = spawnSync(resolveBash(),
-    ['-c', 'd=$(git rev-parse --git-common-dir 2>/dev/null) && cd "$d/.." && pwd'],
-    { cwd: root, encoding: 'utf8' });
-  if (r.error || r.status !== 0 || !r.stdout) return root;
-  const resolved = r.stdout.trim();
-  return resolved ? path.resolve(resolved) : root;
-}
-
 // True iff <a> and <b> are the SAME filesystem entry, dev+ino identity, the
 // Node equivalent of shell `test -ef`. Trailing-separator- and
 // slash-style-insensitive (fs.statSync resolves the real on-disk file, unlike
@@ -5746,7 +5916,7 @@ function ensureBusStateDirs() {
 
 function applyHimmelctlPathShim(args) {
   const binDir = launcherLib.himmelctlBinDir();
-  const repoRootPath = primaryCheckoutRoot();
+  const repoRootPath = primaryCheckoutRoot(repoRoot());
   const target = path.join(repoRootPath, 'scripts', 'himmelctl', 'bin.js');
   const fallback = path.join(standaloneBundleLib.bundleDir(), 'standalone.js');
   if (args.dryRun) {
@@ -5803,9 +5973,9 @@ function applyHimmelctlPathShim(args) {
 // runSpawn it verbatim. The full dependency-chain check/update (git pull,
 // marketplace re-sync, jira CLI dist rebuild, qmd fork, hermes, luna
 // template, per-item status + abort-on-first-failure) lives ENTIRELY in
-// scripts/himmel-update.sh, so `himmelctl update` and the `/himmel-update`
+// scripts/himmel-update.sh, so `himmelctl update` and the `/himmel-ops:himmel-update`
 // skill run the SAME engine and never drift apart. No confirm prompt (unlike
-// uninstall): matches /himmel-update's own established no-confirm behavior.
+// uninstall): matches /himmel-ops:himmel-update's own established no-confirm behavior.
 // An update is not the destructive, one-way action uninstall is. --dry-run
 // prints the derived plan and executes nothing, same contract as
 // install/uninstall's own --dry-run.
@@ -6001,16 +6171,68 @@ function latestSessionId(projects) {
   return best;
 }
 
+const GIVEN_ITEM_IDS = ['wiring-pretooluse', 'wiring-statusline', 'claude-plugins-pluginSet', 'himmel-ops-plugin', 'graphify-mcp', 'pre-commit-hooks'];
+
+function recordGivenProject(dir) {
+  let manifest;
+  try {
+    manifest = loadManifest();
+  } catch (e) {
+    console.error(`himmelctl: WARN: not listed as a given project: cannot read the manifest (${e.message})`);
+    return;
+  }
+  const items = [];
+  for (const id of GIVEN_ITEM_IDS) {
+    const item = manifest.items.find((i) => i.id === id);
+    if (!item) continue;
+    try {
+      const probe = probesLib.runProbe(item, { repoRoot: repoRoot(), targetPath: dir, scope: 'project', env: process.env, scopeFileOnly: true });
+      if (probe.actual !== 'absent') items.push(id);
+    } catch (e) {
+      console.error(`himmelctl: WARN: given-list probe for ${id} errored (${e.message}); not recorded`);
+    }
+  }
+  let r;
+  try {
+    r = stateLib.addTarget(dir, { items });
+  } catch (e) {
+    r = { ok: false, error: e.message };
+  }
+  if (r.ok) {
+    console.log(`himmelctl: listed ${r.key} as a given project (${items.join(', ') || 'no items'})`);
+  } else {
+    console.error(`himmelctl: WARN: not listed as a given project: ${r.error}`);
+  }
+}
+
+function cmdProjects(args) {
+  const rows = stateLib.listTargets();
+  if (args.json) {
+    process.stdout.write(JSON.stringify({ projects: rows }, null, 2) + '\n');
+    return 0;
+  }
+  if (rows.length === 0) {
+    console.log('no given projects (adopt one at project scope: himmelctl install --scope project)');
+    return 0;
+  }
+  for (const r of rows) {
+    console.log(`${r.path}${r.nwo ? `  (${r.nwo})` : ''}`);
+    console.log(`  items: ${r.items.join(', ') || '-'}${r.adoptedAt ? `  adopted ${r.adoptedAt}` : ''}`);
+  }
+  return 0;
+}
+
 // `ui` runs scripts/config-ui/server.ts under bun in the
 // foreground. The server prints the tokened URL itself; this verb only locates
 // it, refuses a missing bun, and forwards the exit code.
 function cmdUi(args) {
-  if (!args.allowAgentSession && Object.keys(process.env).some((k) => (k === 'CLAUDECODE' || k.startsWith('CLAUDE_CODE_')) && process.env[k])) {
-    console.error('himmelctl: ui: operator-only; refused inside a Claude session (CLAUDECODE / CLAUDE_CODE_* is set). Run it from your own terminal, or pass --allow-agent-session to override.');
-    return 2;
-  }
   if (args.service && args.readOnly) {
     console.error('himmelctl: ui: --read-only does not apply to --service: the installed unit would start the server without it. Run `himmelctl ui --read-only` in the foreground.');
+    return 2;
+  }
+  const agentReadOnly = args.readOnly && !args.service && !args.agui && args.port === null;
+  if (!args.allowAgentSession && !agentReadOnly && inClaudeSession()) {
+    console.error('himmelctl: ui: operator-only; refused inside a Claude session (CLAUDECODE / CLAUDE_CODE_* is set). Only a plain `ui --read-only` (no --port, --agui or --service) starts here. Run it from your own terminal, or pass --allow-agent-session to override.');
     return 2;
   }
   if (args.service) {
@@ -6434,6 +6656,10 @@ async function cmdEnsure(args) {
   // there (no install/unwire is about to run), so persisting the derived/
   // reconciled bookkeeping immediately is correct and intentionally kept.
   const state = stateLib.load();
+  const retiredDropped = stateLib.dropRetiredItems(state);
+  for (const id of retiredDropped) {
+    console.log(`himmelctl: retired item ${id} dropped from the recorded state (himmel no longer offers a machine-wide guardrail install; a user-level guardrail block already wired stays as it is)`);
+  }
   const existedBefore = Boolean(state.targets[targetKey]);
   const itemCountBefore = existedBefore ? Object.keys(state.targets[targetKey].items).length : 0;
   let target = stateLib.ensureTarget(state, manifest, cachedAnswers);
@@ -6441,7 +6667,7 @@ async function cmdEnsure(args) {
   // manifest items it was missing), count that as a state change too, same
   // as a brand-new derive, so the migrated items get persisted rather than
   // silently staying in-memory-only for this one run.
-  let stateChanged = !existedBefore || Object.keys(target.items).length !== itemCountBefore;
+  let stateChanged = !existedBefore || retiredDropped.length > 0 || Object.keys(target.items).length !== itemCountBefore;
 
   // root-cause fix: the recorded install-profile (cachedAnswers)
   // is loaded above for every `ensure` run, but until now nothing ever fed
@@ -6523,68 +6749,6 @@ async function cmdEnsure(args) {
   if (args.profile) {
     target = stateLib.reconcileTarget(state, manifest, cachedAnswers, { profile: args.profile, scope });
     stateChanged = true;
-  }
-
-  // guardrail-block-global
-  // writes the OPERATOR'S GLOBAL ~/.claude/settings.json, machine state
-  // outside this repo, and outside the blast radius the general per-run
-  // --yes consent (Step 3, below) is scoped to reason about. It must never
-  // ride that blanket consent into the ordinary towardEnabled pool. Its OWN
-  // recorded answer, target.items['guardrail-block-global'].overrides.
-  // consent ('yes'|'no'), is the ONLY thing that can. status-report.js's
-  // permanent 'n/a' downgrade for this item is lifted ONLY when consent is
-  // exactly 'yes' (see its own comment); that is what lets the ordinary
-  // Step 2 loop below pick it up like any other runnable item once
-  // consented, no separate injection path, so it gets the SAME dependency-
-  // closure checks, dry-run printing, and post-check verification as
-  // everything else. This block is the ONLY place that ever WRITES that
-  // override, and it NEVER treats silence (a closed/non-TTY stdin, or
-  // --dry-run) as consent, the one thing the ruling forbids outright.
-  //
-  // Gated on the same --items membership convention every other per-item
-  // check in this function already uses: a filtered run that doesn't name
-  // this item never touches it.
-  if (!args.noNetwork && (!args.items || args.items.indexOf('guardrail-block-global') !== -1)) {
-    const guardrailItem = manifest.items.find((i) => i.id === 'guardrail-block-global');
-    if (guardrailItem && guardrailItem.scopes.includes(scope) && guardrailItem.install
-        && installEngineLib.RUNNABLE_INSTALL_TYPES.indexOf(guardrailItem.install.type) !== -1) {
-      const guardrailCtx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env };
-      const guardrailProbe = probesLib.runProbe(guardrailItem, guardrailCtx);
-      if (guardrailProbe.actual !== 'present') {
-        const itemState = target.items['guardrail-block-global'];
-        // CR-style defensive normalize (same class as state.js's own
-        // malformed-overrides guards). A hand-edited or pre-this-ticket
-        // state.json could carry a non-object `overrides`.
-        if (!itemState.overrides || typeof itemState.overrides !== 'object' || Array.isArray(itemState.overrides)) {
-          itemState.overrides = {};
-        }
-        const consent = itemState.overrides.consent;
-        if (consent !== 'yes' && consent !== 'no' && !args.dryRun && isInteractive(args)) {
-          console.log('himmelctl: guardrail-block-global wires the safety-guardrail hooks into your GLOBAL ~/.claude/settings.json (every project on this machine, not just this one). Recommended: yes.');
-          const ans = await askConfirmSafe('Wire it now? [Y/n] ');
-          const decided = /^\s*n/i.test(ans) ? 'no' : 'yes';
-          itemState.overrides.consent = decided;
-          stateChanged = true;
-          if (args.items) {
-            // a scoped run saves no derive/reconcile bookkeeping,
-            // but the operator's own answer about the requested item is
-            // theirs to keep. Write that one field into a fresh state.
-            const fresh = stateLib.load();
-            const freshTarget = fresh.targets[targetKey] || stateLib.ensureTarget(fresh, manifest, cachedAnswers);
-            const freshItem = freshTarget.items['guardrail-block-global'] || (freshTarget.items['guardrail-block-global'] = { enabled: false, overrides: {} });
-            if (!freshItem.overrides || typeof freshItem.overrides !== 'object' || Array.isArray(freshItem.overrides)) freshItem.overrides = {};
-            freshItem.overrides.consent = decided;
-            stateLib.save(fresh);
-          }
-          console.log(`himmelctl: recorded guardrail-block-global consent = ${decided}`);
-        } else if (consent !== 'yes' && consent !== 'no') {
-          // No recorded answer, and this run cannot ask right now
-          // (--dry-run, or non-interactive/piped stdin). The one thing
-          // this gate must never do is treat that silence as consent.
-          console.log(`himmelctl: guardrail-block-global has no recorded consent yet — staying manual (run 'himmelctl ensure' interactively once to decide; recommended: yes). Direct fix: ${nodeScriptCmd(path.join(repoRoot(), 'scripts/hooks/guardrail-block.mjs'))} install --node <ABS_NODE> --bash <ABS_BASH>`);
-        }
-      }
-    }
   }
 
   // Step 1: pre-check. Passes the IN-MEMORY `state` (reflecting any
@@ -6673,7 +6837,7 @@ async function cmdEnsure(args) {
     // reconcileTarget() apply for the toward-ENABLED side.
     if (!item.removable || !item.scopes.includes(scope) || desiredIds.has(item.id)) continue;
     if (args.items && args.items.indexOf(item.id) === -1) continue;
-    const ctx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env };
+    const ctx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env, scopeFileOnly: true };
     const probe = probesLib.runProbe(item, ctx);
     // a degraded (not just fully present) removable item is STILL
     // physically there and still needs converging toward disabled. Only a
@@ -6869,8 +7033,6 @@ async function cmdEnsure(args) {
   // recognizes (a recorded profile that simply doesn't declare items this
   // target visibly has running); see for one concrete way a
   // record goes stale (a non-hermetic test suite run overwriting real
-  // state). ponytail: a flat constant, not a percentage/config knob, raise
-  // it if it proves too eager in practice.
   //
   // this guard used to have NO escape
   // hatch. An operator doing a genuine, deliberate downgrade (`ensure
@@ -7128,6 +7290,18 @@ async function cmdEnsure(args) {
     }
   }
 
+  // Checked against the final pruneConfirmed: a declined disable pass writes nothing.
+  const trackedWriterIds = towardEnabled.filter(writesScopeSettings)
+    .concat(pruneConfirmed ? towardDisabled.filter((i) => i.removable === 'per-item' && i.unwire && writesScopeSettings({ unwire: i.unwire })) : [])
+    .map((i) => i.id);
+  if (!args.dryRun) {
+    const refusal = trackedSettingsRefusal(scope, trackedWriterIds, args);
+    if (refusal) {
+      console.error(refusal);
+      return 2;
+    }
+  }
+
   // Consent granted (--yes, an interactive confirm, or --dry-run, which
   // needs none). Persist the derive/reconcile bookkeeping NOW, not before.
   // An operator who declined above, or was refused above for lacking --yes
@@ -7210,7 +7384,7 @@ async function cmdEnsure(args) {
       // the unwire primitive exiting 0 doesn't itself prove the
       // resource is gone. Re-probe and treat ANY result other than
       // 'absent' (still 'present', or now merely 'degraded') as a failure.
-      const reprobeCtx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env };
+      const reprobeCtx = { repoRoot: repoRoot(), targetPath: baseTargetPath, scope, env: process.env, scopeFileOnly: true };
       const reprobe = probesLib.runProbe(item, reprobeCtx);
       if (reprobe.actual !== 'absent') {
         disableErrors.push(`${item.id}: unwire ran but the resource is still ${reprobe.actual} (expected absent)`);
@@ -7221,12 +7395,7 @@ async function cmdEnsure(args) {
     } else {
       // this branch used to push the blocker UNCONDITIONALLY, without ever
       // probing the item's actual state, so a full-offboard-only item that
-      // is PERMANENTLY degraded (e.g. guardrail-block-global, which through
-      // this ticket's own round-3 fix could never reach 'present' from
-      // status output alone, later gave it a `status --json`
-      // verb rich enough to confirm a genuine full install, so it is no
-      // longer an example of a permanently-degraded item, but the general
-      // shape still applies to any probe that structurally can't confirm
+      // is PERMANENTLY degraded (any probe that structurally can't confirm
       // 'present') wedged EVERY `ensure` run the moment a profile change
       // put it in towardDisabled, with no way to ever clear it (there is no
       // unwire descriptor to run. Full-offboard-only items don't have one
@@ -7298,6 +7467,7 @@ async function cmdEnsure(args) {
       failed = result.failed;
     }
   }
+  if (!args.dryRun && trackedWriterIds.length > 0) warnTrackedSettingsModified(scope, trackedWriterIds);
 
   // a --dry-run full-offboard-only blocker (pushed into
   // disableErrors above regardless of --dry-run) must NOT be silently
@@ -7743,8 +7913,6 @@ async function cmdScopeSet(args) {
   // already deleted, which the CWD guard above then refuses to retry (stuck).
   // The hard invariant (no item wired in BOTH scopes) already holds here.
   // The wiring converged on disk above, before either write.
-  // ponytail: no journal/recovery marker, the two writes are not transactional, upgrade path: commit state and cache through one journal with a recovery marker.
-  // Gated behind !dryRun (dry-run returned above).
   writeCache(Object.assign({}, cachedAnswers, { scope: newScope }));
   delete state.targets[oldTargetKey];
   stateLib.save(state);
@@ -7858,6 +8026,33 @@ async function cmdTrust(args) {
   return typeof r.status === 'number' ? r.status : 1;
 }
 
+function cmdBypass(args) {
+  if (args.bypassVerb === null) {
+    console.error('himmelctl: bypass requires a verb: on|off|restart|status');
+    console.error("Run 'himmelctl --help' for usage.");
+    return 2;
+  }
+  if (args.bucket !== null && args.bypassVerb !== 'on') {
+    console.error(`himmelctl: --bucket is only valid with 'bypass on' (the bucket is remembered after that)`);
+    console.error("Run 'himmelctl --help' for usage.");
+    return 2;
+  }
+  const root = process.env.HIMMELCTL_REPO_ROOT || primaryCheckoutRoot(repoRoot());
+  const script = path.join(root, 'scripts', 'station-ops', 'bypass-service.sh');
+  if (!fs.existsSync(script)) {
+    console.error(`himmelctl: bypass service script not found at ${script}`);
+    return 1;
+  }
+  const argv = [script, args.bypassVerb];
+  if (args.bucket !== null) argv.push('--bucket', args.bucket);
+  const r = spawnSync(resolveBash(), argv, { stdio: 'inherit' });
+  if (r.error) {
+    console.error(`himmelctl: could not run the bypass service script: ${r.error.message}`);
+    return 1;
+  }
+  return typeof r.status === 'number' ? r.status : 1;
+}
+
 // ── config ───────────────────────
 //
 // `himmelctl config`: bare, it hands off to the UI Configure page; with
@@ -7912,14 +8107,6 @@ function hookPluginNames() {
 
 function envFilePath() {
   return path.join(repoRoot(), '.env');
-}
-
-// The bash executable EVERY himmelctl bash spawn must use: HIMMELCTL_BASH when
-// set (nonstandard install OR a hermetic test pinning a specific bash, same
-// env-seam class as HIMMELCTL_REPO_ROOT), else bare 'bash' from PATH (himmel
-// hard-gates bash).
-function resolveBash() {
-  return process.env.HIMMELCTL_BASH || 'bash';
 }
 
 // Read one KEY's raw value from the repo .env FILE ONLY, never process.env.
@@ -8828,11 +9015,25 @@ async function main() {
   if (args.subcommand === 'ui') {
     return await cmdUi(args);
   }
+  if (args.subcommand === 'projects') {
+    return cmdProjects(args);
+  }
   if (args.subcommand === 'scope') {
     return await cmdScope(args);
   }
   if (args.subcommand === 'trust') {
     return await cmdTrust(args);
+  }
+  if (args.subcommand === 'bypass') {
+    return cmdBypass(args);
+  }
+  if (args.subcommand === 'bridge') {
+    if (args.bridgeVerb !== 'enable') {
+      console.error("himmelctl: 'bridge' requires a verb: enable");
+      console.error("Run 'himmelctl --help' for usage.");
+      return 2;
+    }
+    return await provSession(() => cmdBridge(args));
   }
   if (args.subcommand === 'deps') {
     return await cmdDeps(args);

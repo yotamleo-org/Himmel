@@ -74,7 +74,7 @@ cadence() {
         VMCAD_STATE_DIR="$WORK/state" VMCAD_CRONTAB="$WORK/bin/crontab" VMCAD_RUNNER_DIR="$WORK/runner" \
         CADENCE_ALERT_FILE="$WORK/alerts/log" CADENCE_ALERT_DEDUPE_DIR="$WORK/alerts/sent" \
         CADENCE_ALERT_SEND_CMD="$WORK/bin/sender" CADENCE_ALERT_SEND_FAILED_MARK="$WORK/alerts/mark" \
-        "${envs[@]}" bash "$SCRIPT" "$@"
+        ${envs[@]+"${envs[@]}"} bash "$SCRIPT" "$@"
 }
 
 line_of() { grep -n -m1 -F -e "$1" "$LOG" | cut -d: -f1; }
@@ -116,7 +116,7 @@ fresh; out=$(cadence FAIL_UPDATE=1 run --vms vmA 2>&1); rc=$?
 check "C3 a failed station update is CADENCE FAILED station-update, rc 1" bash -c '[ "$1" -eq 1 ] && grep -qF "CADENCE FAILED station-update" <<<"$2"' _ "$rc" "$out"
 check "C3b a failed station update pages once" sent_count 1
 fresh; out=$(cadence BUSY_VM=vmA run --vms vmA,vmB 2>&1); rc=$?
-check "C4 a VM another leg holds is skipped with a line, not failed: the next VM and the station update still run" bash -c '[ "$1" -eq 0 ] && grep -qF "SKIPPED vmA" <<<"$2"' _ "$rc" "$out"
+check "C4 a VM another worker holds is skipped with a line, not failed: the next VM and the station update still run" bash -c '[ "$1" -eq 0 ] && grep -qF "SKIPPED vmA" <<<"$2"' _ "$rc" "$out"
 check "C4b the skipped VM is not probed, the next VM is run" bash -c 'grep -qF "vmm begin run vmB" "$1" && ! grep -qF "vmm begin probe vmA" "$1"' _ "$LOG"
 
 echo "== login report =="

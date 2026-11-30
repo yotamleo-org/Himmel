@@ -1,0 +1,516 @@
+#!/usr/bin/env bash
+# test-check-new-comments.sh — tests for scripts/lint/check-new-comments.sh.
+#
+# Each case builds a throwaway git repo that carries the gate, its classifier and a
+# baseline, then stages or commits one change.
+#
+# Exit: 0 all passed, 1 any failed. bash 3.2-safe.
+
+set -uo pipefail
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+GATE="$SELF_DIR/check-new-comments.sh"
+CI_YML="$SELF_DIR/../../.github/workflows/ci.yml"
+BL=scripts/lint/comment-baseline.tsv
+
+PASS=0; FAIL=0
+pass() { PASS=$((PASS + 1)); echo "  PASS: $1"; }
+fail() { FAIL=$((FAIL + 1)); echo "  FAIL: $1"; }
+
+T="$(mktemp -d "${TMPDIR:-/tmp}/new-comment-gate.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+trap 'rm -rf "$T"' EXIT
+
+if [ ! -f "$GATE" ]; then
+    echo "FAIL: $GATE does not exist yet (RED)"
+    exit 1
+fi
+
+HASH='#'
+D='$'
+SQ="'"
+N=0
+mkrepo() {
+    N=$((N + 1)); R="$T/r$N"
+    mkdir -p "$R/scripts/lint" "$R/src"
+    cp "$GATE" "$SELF_DIR/comment-count.awk" "$SELF_DIR/ticket-refs.awk" "$SELF_DIR/ticket-ref-allow.tsv" "$R/scripts/lint/"
+    git -C "$R" init -q -b main
+    git -C "$R" config user.email t@example.invalid
+    git -C "$R" config user.name t
+    printf '%s!/usr/bin/env bash\n%s a.sh: prints ok\nset -u\n%s first old note\necho ok  %s second old note\n' "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/a.sh"
+    rows src/a.sh 2 > "$R/$BL"
+    git -C "$R" add -A
+    git -C "$R" commit -q -m base
+}
+rows() {
+    : "${1-}"
+    while [ $# -gt 1 ]; do
+        printf '%s\t%s\n' "$(printf '%s' "$1" | git hash-object --stdin)" "$2"
+        shift 2
+    done
+}
+gate() { OUT="$(cd "$R" && bash scripts/lint/check-new-comments.sh "$@" 2>&1)"; RC=$?; }
+has() { case "$OUT" in *"$1"*) return 0 ;; *) return 1 ;; esac; }
+stage() {
+    local left
+    if git -C "$R" add -A && git -C "$R" diff --quiet && left="$(git -C "$R" ls-files --others --exclude-standard)" && [ -z "$left" ]; then
+        gate --staged
+    else
+        OUT="the fixture in $R is not staged, or git could not check it"; RC=125
+    fi
+}
+want() {
+    if [ "$RC" -eq "$2" ]; then pass "$1"; else fail "$1 -> rc=$RC, wanted $2: $OUT"; fi
+}
+
+echo "== 1. an added restating comment is refused =="
+mkrepo
+printf '%s print it again\necho again\n' "$HASH" >> "$R/src/a.sh"
+stage
+if [ "$RC" -eq 1 ] && has "src/a.sh:6: $HASH print it again" && has "code-comments.md"; then pass "restating comment refused with path:line"; else fail "restating comment -> rc=$RC: $OUT"; fi
+
+echo "== 2. keep-list comments pass =="
+mkrepo
+printf '%s Copyright (c) 2026 Example, MIT license\necho l\n' "$HASH" >> "$R/src/a.sh"; stage; want "license line" 0
+mkrepo
+printf '%s https://example.invalid/issues/7 caps the page at 100\necho u\n' "$HASH" >> "$R/src/a.sh"; stage; want "comment with a link" 0
+mkrepo
+printf '%s shellcheck disable=SC2086\necho x\n' "$HASH" >> "$R/src/a.sh"; stage; want "suppression directive" 0
+mkrepo
+printf 'export const id = setInterval(tick, 50); // t13b-ok: cleared by stop()\n' > "$R/src/n.ts"; stage; want "a lint marker whose name has a digit" 0
+mkrepo
+printf 'export const id = setInterval(tick, 50); // cleared by stop()\n' > "$R/src/n.ts"; stage; want "the same line without the marker is refused" 1
+mkrepo
+printf '/** Returns the sum. */\nexport const f = (a, b) => a + b;\n' > "$R/src/n.mjs"; stage; want "doc block in a new file" 0
+mkrepo
+printf '%s!/usr/bin/env bash\n%s n.sh: a new tool\n%s Usage: n.sh\n\necho n\n' "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"; stage; want "file header in a new file" 0
+
+echo "== 3. the baseline =="
+mkrepo
+printf '%s!/usr/bin/env bash\n%s a.sh: prints ok\nset -u\n%s first old note\necho fine  %s second old note\n' "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/a.sh"
+stage; want "count equal to its row (an edited line keeps its comment)" 0
+mkrepo
+printf '%s!/usr/bin/env bash\n%s a.sh: prints ok\nset -u\necho ok\n' "$HASH" "$HASH" > "$R/src/a.sh"
+stage; want "count below its row" 0
+mkrepo
+printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
+stage
+if [ "$RC" -eq 1 ] && has "src/a.sh: 3 comment lines outside the keep list, baseline 2"; then pass "count above its row refused"; else fail "count above row -> rc=$RC: $OUT"; fi
+mkrepo
+printf '%s!/usr/bin/env bash\n%s a.sh: prints ok\nset -u\n%s reworded note\necho ok  %s second old note\n' "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/a.sh"
+stage; want "a reworded comment at the same count" 0
+
+echo "== 4. the baseline only goes down =="
+mkrepo
+printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
+rows src/a.sh 3 > "$R/$BL"
+stage
+if [ "$RC" -eq 1 ] && has "$BL: src/a.sh raised to 3, the base allows 2"; then pass "raised row refused"; else fail "raised row -> rc=$RC: $OUT"; fi
+mkrepo
+printf 'echo n  %s note\n' "$HASH" > "$R/src/n.sh"
+rows src/a.sh 2 src/n.sh 1 > "$R/$BL"
+stage
+if [ "$RC" -eq 1 ] && has "src/n.sh raised to 1, the base allows 0"; then pass "new non-zero row refused"; else fail "new row -> rc=$RC: $OUT"; fi
+mkrepo
+rows src/a.sh 1 > "$R/$BL"
+stage; want "a row lowered below the count adds no comment" 0
+mkrepo
+rows src/a.sh 2 src/later.sh 5 > "$R/$BL"
+stage
+if [ "$RC" -eq 1 ] && has "which names no file at the tip or the base, raised to 5, the base allows 0"; then pass "a row for a file that does not exist is refused"; else fail "row for no file -> rc=$RC: $OUT"; fi
+mkrepo
+printf 'src/a.sh\t2\n' > "$R/$BL"
+printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
+stage
+if [ "$RC" -eq 1 ] && has "src/a.sh: 3 comment lines outside the keep list, baseline 0"; then pass "a row keyed by the path itself allows nothing"; else fail "path-keyed row -> rc=$RC: $OUT"; fi
+
+echo "== 5. a new file =="
+mkrepo
+printf '%s!/usr/bin/env bash\n%s n.sh: a new tool\necho n\n%s say it twice\necho n\n' "$HASH" "$HASH" "$HASH" > "$R/src/n.sh"
+stage
+if [ "$RC" -eq 1 ] && has "src/n.sh:4: $HASH say it twice" && has "baseline 0"; then pass "body comment in a new file refused"; else fail "new file -> rc=$RC: $OUT"; fi
+mkrepo
+printf 'const a = 1; // one\n' > "$R/src/n.ts"
+stage
+if [ "$RC" -eq 1 ] && has "src/n.ts:1: // one"; then pass "trailing // comment in a new file refused"; else fail "new ts -> rc=$RC: $OUT"; fi
+
+echo "== 6. a rename =="
+mkrepo
+git -C "$R" mv src/a.sh src/b.sh
+rows src/b.sh 2 > "$R/$BL"
+stage; want "renamed file, row moved" 0
+mkrepo
+git -C "$R" mv src/a.sh src/b.sh
+stage; want "renamed file without its row adds no comment" 0
+mkrepo
+git -C "$R" mv src/a.sh src/b.sh
+printf '%s third\n' "$HASH" >> "$R/src/b.sh"
+stage
+if [ "$RC" -eq 1 ] && has "src/b.sh: 3 comment lines outside the keep list, baseline 0" && has "write-baseline"; then pass "renamed file without its row refused"; else fail "rename, no row -> rc=$RC: $OUT"; fi
+
+echo "== 7. --range and --tip =="
+mkrepo
+git -C "$R" checkout -q -b topic
+printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
+git -C "$R" commit -q -am topic
+gate --range main; want "--range refuses a committed comment" 1
+git -C "$R" checkout -q main
+gate --range main; want "--range on an empty range" 0
+gate --range main --tip topic; want "--tip judges a branch HEAD is not on" 1
+
+echo "== 8. heredoc bodies and triple-quoted strings =="
+mkrepo
+printf 'cat <<EOF\n%s Title\n%s not a comment\nEOF\necho after\n' "$HASH" "$HASH" >> "$R/src/a.sh"
+stage; want "heredoc body" 0
+mkrepo
+printf 'DOC = """\n%s Title\n"""\nprint(DOC)\n' "$HASH" > "$R/src/n.py"
+stage; want "triple-quoted string" 0
+mkrepo
+printf 'cat <<EOF\nbody\nEOF\n%s after the heredoc\necho after\n' "$HASH" >> "$R/src/a.sh"
+stage; want "a comment after a closed heredoc is still judged" 1
+
+echo "== 9. paths that are not judged =="
+mkrepo
+mkdir -p "$R/src/fixtures"
+printf 'echo f\n%s a fixture comment\n' "$HASH" > "$R/src/fixtures/f.sh"
+printf 'key: v\n%s a yaml comment\n' "$HASH" > "$R/src/c.yaml"
+stage; want "fixtures path and a non-code file" 0
+
+echo "== 10. cannot evaluate =="
+mkrepo
+rm "$R/scripts/lint/comment-count.awk"
+gate --staged; want "missing classifier" 2
+mkrepo
+git -C "$R" rm -q "$BL"
+gate --staged; want "missing baseline" 2
+
+echo "== 11. --write-baseline =="
+mkrepo
+printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
+printf 'echo n\n%s a note\n' "$HASH" > "$R/src/n.sh"
+git -C "$R" add -A
+gate --write-baseline
+if [ "$RC" -eq 0 ] && [ "$(cat "$R/$BL")" = "$(rows src/a.sh 3 src/n.sh 1 | LC_ALL=C sort)" ] && ! grep -q src/ "$R/$BL"; then pass "baseline rows are the counts"; else fail "write-baseline -> rc=$RC: $OUT; $(cat "$R/$BL")"; fi
+stage; want "the gate still refuses the rows --write-baseline raised" 1
+
+echo "== 12. a base without a baseline =="
+mkrepo
+git -C "$R" rm -q "$BL"
+git -C "$R" commit -q -m "no baseline"
+rows src/a.sh 2 > "$R/$BL"
+stage; want "the first baseline is taken as it is" 0
+printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
+stage; want "and it already judges the files of that change" 1
+
+echo "== 13. the ci.yml step =="
+STEP="$T/step.sh"
+awk '
+    /^      - name: new-comment gate \(PR range\)$/ { on = 1; next }
+    on && /^      - / { exit }
+    on && /^        run: \|$/ { run = 1; next }
+    on && run { sub(/^          /, ""); print }
+' "$CI_YML" > "$STEP"
+pr_merge() {
+    git -C "$R" checkout -q main
+    git -C "$R" merge -q --no-ff -m "the PR merge ref" topic || fail "the merge commit setup failed"
+}
+step() { OUT="$(cd "$R" && RUNNER_TEMP="$T/$1" BASE_SHA="$2" bash "$STEP" 2>&1)"; RC=$?; }
+refused_at() {
+    if [ "$RC" -eq 1 ] && has "$2"; then pass "$1"; else fail "$1 -> rc=$RC: $OUT"; fi
+}
+third() {
+    git -C "$R" checkout -q -b topic
+    printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
+    git -C "$R" commit -q -am third
+}
+finding="src/a.sh: 3 comment lines outside the keep list, baseline 2"
+if [ -s "$STEP" ]; then
+    mkrepo
+    base="$(git -C "$R" rev-parse HEAD)"
+    third
+    step rt0 "$base"
+    refused_at "a checkout that is not a merge commit is red" "not a merge commit"
+    pr_merge
+    step rt1 "$base"
+    refused_at "the step refuses an added comment" "$finding"
+    git -C "$R" reset -q --hard "$base"
+    git -C "$R" checkout -q topic
+    : > "$R/scripts/lint/comment-count.awk"
+    git -C "$R" commit -q -am "blank the classifier"
+    pr_merge
+    step rt2 "$base"
+    refused_at "the step judges with the base classifier, not the branch copy" "$finding"
+    mkrepo
+    git -C "$R" rm -q scripts/lint/check-new-comments.sh
+    git -C "$R" commit -q -m "a base before the gate"
+    base="$(git -C "$R" rev-parse HEAD)"
+    third
+    pr_merge
+    step rt4 "$base"
+    if [ "$RC" -eq 0 ] && has "absent at base"; then pass "a base without the gate passes with a notice"; else fail "base without gate -> rc=$RC: $OUT"; fi
+    mkrepo
+    git -C "$R" rm -q scripts/lint/check-new-comments.sh
+    git -C "$R" commit -q -m "a base before the gate"
+    lagged="$(git -C "$R" rev-parse HEAD)"
+    cp "$GATE" "$R/scripts/lint/"
+    git -C "$R" add -A; git -C "$R" commit -q -m "main gains the gate"
+    third
+    pr_merge
+    step rt5 "$lagged"
+    refused_at "a base.sha that predates the gate does not skip a PR whose merge parent has it" "$finding"
+else
+    fail "ci.yml has no 'new-comment gate (PR range)' step"
+fi
+
+echo "== 14. shapes that must not hide a comment =="
+mkrepo
+printf 'f();// note\n' > "$R/src/t.mjs"; stage; refused_at "a trailing // with no space before it" "src/t.mjs:1: // note"
+mkrepo
+printf 'f()%s note\n' "$HASH" > "$R/src/p.py"; stage; refused_at "a trailing Python comment with no space before it" "src/p.py:1: $HASH note"
+mkrepo
+printf 'f;%s note\n' "$HASH" > "$R/src/s.sh"; stage; refused_at "a shell comment straight after a semicolon" "src/s.sh:1: $HASH note"
+mkrepo
+printf 'echo "%s{%sx} %s%s a%sb"\n' "$D" "$HASH" "$D" "$HASH" "$HASH" > "$R/src/s.sh"; printf 'n=%s{%sx}; echo a%sb %s%s\n' "$D" "$HASH" "$HASH" "$D" "$HASH" >> "$R/src/s.sh"; stage; want "a shell hash inside a word is no comment" 0
+mkrepo
+printf '/* head */ const x = 1;\n// body note\nconst y = 2;\n' > "$R/src/h.mjs"; stage; refused_at "code after a leading block comment ends the header" "src/h.mjs:2: // body note"
+mkrepo
+printf 'echo "<<EOF"\n%s body note\necho x\n' "$HASH" > "$R/src/q.sh"; stage; refused_at "a quoted << opens no heredoc" "src/q.sh:2: $HASH body note"
+mkrepo
+printf 'echo x  %s see <<EOF\n%s body note\necho y\n' "$HASH" "$HASH" > "$R/src/q.sh"; stage; refused_at "a << inside a comment opens no heredoc" "src/q.sh:2: $HASH body note"
+mkrepo
+printf 'r="%s(cat <<EOF\n%s heredoc text\nEOF\n)"\necho r\n' "$D" "$HASH" > "$R/src/q.sh"; stage; want "a heredoc opened inside a quoted command substitution is skipped" 0
+mkrepo
+printf 'x = 1  %s """\n%s body note\ny = 2\n' "$HASH" "$HASH" > "$R/src/d.py"; stage; refused_at "a triple quote inside a comment opens no string" "src/d.py:2: $HASH body note"
+
+mkrepo
+printf 'const re = /[a/*]/;\nconst y = 1;\n' > "$R/src/r.mjs"; stage; want "a /* inside a regex class opens no block" 0
+mkrepo
+printf 'const u = /[/]/; // note\n' > "$R/src/r.mjs"; stage; refused_at "a comment after a regex literal" "src/r.mjs:1: // note"
+
+mkrepo
+printf 'print(%s"""%s)\n%s body note\ny = 2\n' "$SQ" "$SQ" "$HASH" > "$R/src/d.py"; stage; refused_at "a triple quote inside an ordinary string opens no string" "src/d.py:2: $HASH body note"
+mkrepo
+printf 'x = """one line"""\n%s body note\n' "$HASH" > "$R/src/d.py"; stage; refused_at "a triple-quoted string closed on its line" "src/d.py:2: $HASH body note"
+mkrepo
+printf '%s!/usr/bin/env node\n// n.mjs: a new tool\n// Usage: n.mjs\n\nconsole.log(1);\n' "$HASH" > "$R/src/n.mjs"; stage; want "a JS file header after a shebang" 0
+
+echo "== 15. a classifier change recounts untouched files only =="
+mkrepo
+echo >> "$R/scripts/lint/comment-count.awk"
+rows src/a.sh 3 > "$R/$BL"
+stage
+if [ "$RC" -eq 1 ] && has "$BL: src/a.sh raised to 3, the base allows 2"; then pass "a row raised past the changed classifier's count is refused"; else fail "inflated row -> rc=$RC: $OUT"; fi
+mkrepo
+printf 'echo u\n%s https://example.invalid/x\n' "$HASH" > "$R/src/u.sh"
+git -C "$R" add -A; git -C "$R" commit -q -m link
+grep -v 'https?:' "$R/scripts/lint/comment-count.awk" > "$R/cc.awk"; mv "$R/cc.awk" "$R/scripts/lint/comment-count.awk"
+rows src/a.sh 2 src/u.sh 1 > "$R/$BL"
+stage; want "an untouched file's row may rise to the changed classifier's count" 0
+mkrepo
+echo >> "$R/scripts/lint/comment-count.awk"
+printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
+rows src/a.sh 3 > "$R/$BL"
+stage
+if [ "$RC" -eq 1 ] && has "$BL: src/a.sh raised to 3, the base allows 2"; then pass "a touched file's row may not rise with the classifier"; else fail "touched file with classifier change -> rc=$RC: $OUT"; fi
+
+echo "== 16. a row below the base's own count bills nobody =="
+stale() {
+    mkrepo
+    rows "$@" > "$R/$BL"
+    git -C "$R" add -A; git -C "$R" commit -q -m "a stale baseline"
+}
+stale src/a.sh 1
+echo 'echo more' >> "$R/src/a.sh"; stage; want "a change that adds no comment passes a stale row" 0
+stale
+echo 'echo more' >> "$R/src/a.sh"; stage; want "a change that adds no comment passes a missing row" 0
+stale src/a.sh 1
+printf '%s third\n' "$HASH" >> "$R/src/a.sh"; stage
+if [ "$RC" -eq 1 ] && has "src/a.sh: 3 comment lines outside the keep list, baseline 1"; then pass "a comment added over a stale row is refused"; else fail "added over a stale row -> rc=$RC: $OUT"; fi
+stale src/a.sh 1
+rows src/a.sh 2 > "$R/$BL"; stage; want "a stale row may rise to the base file's count" 0
+stale src/a.sh 1
+rows src/a.sh 3 > "$R/$BL"; stage
+if [ "$RC" -eq 1 ] && has "$BL: src/a.sh raised to 3, the base allows 2"; then pass "a stale row may not rise past the base file's count"; else fail "row past the base count -> rc=$RC: $OUT"; fi
+
+echo "== 17. one classifier per file, quoted paths, a silent classifier =="
+mkrepo
+base="$(git -C "$R" rev-parse HEAD)"
+mkdir -p "$T/basegate"
+cp "$R/scripts/lint/"* "$T/basegate/"
+printf 'END { print 1 }\n' > "$R/scripts/lint/comment-count.awk"
+rows src/a.sh 1 > "$R/$BL"
+git -C "$R" commit -q -am "the classifier counts fewer lines"
+OUT="$(cd "$R" && bash "$T/basegate/check-new-comments.sh" --range "$base" 2>&1)"; RC=$?
+want "a classifier that counts fewer, with the row lowered on an untouched file" 0
+mkrepo
+printf 'echo q\n%s body note\necho r\n' "$HASH" > "$R/src/q\"x.sh"; stage; want "a comment in a file whose path git quotes is not waved through" 2
+mkrepo
+printf 'END { }\n' > "$R/scripts/lint/comment-count.awk"
+echo 'echo more' >> "$R/src/a.sh"; stage; want "a classifier that prints no count" 2
+mkrepo
+base="$(git -C "$R" rev-parse HEAD)"
+printf 'echo n\n%s body note\necho m\n' "$HASH" > "$R/-n.sh"
+git -C "$R" add -A; git -C "$R" commit -q -m "a file named like an option"
+gate --range "$base"; want "a comment in a file named like an option" 1
+for bad in +nan +inf 99999999999999999999 9223372036854775808; do
+    mkrepo
+    printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
+    rows src/a.sh "$bad" > "$R/$BL"
+    stage; want "a comment added under a $bad baseline row" 2
+done
+mkrepo
+rows src/a.sh +nan > "$R/$BL"
+git -C "$R" commit -q -am "a base row that is no count"
+echo 'echo more' >> "$R/src/a.sh"
+rows src/a.sh 2 > "$R/$BL"
+stage; want "a base baseline row that is no count" 2
+mkrepo
+base="$(git -C "$R" rev-parse HEAD)"
+printf 'echo n\n%s body note\necho m\n' "$HASH" > "$R/src/caf$(printf '\351').sh"
+git -C "$R" add -A; git -C "$R" commit -q -m "a file name that is not UTF-8"
+OUT="$(cd "$R" && LC_ALL=C.UTF-8 bash scripts/lint/check-new-comments.sh --range "$base" 2>&1)"; RC=$?
+want "a comment in a file whose name is not UTF-8, under a UTF-8 locale" 1
+
+echo "== 18. a touched file is held to the lower of its row and the base's count =="
+settle() {
+    git -C "$R" commit -q "$@" || fail "the setup commit '$*' failed, so the rows after it judge an uncommitted base"
+}
+notes() {
+    local i=0
+    : > "$R/$2"
+    while [ "$i" -lt "$1" ]; do
+        i=$((i + 1))
+        printf 'echo %s  %s note %s\n' "$i" "$HASH" "$i" >> "$R/$2"
+    done
+}
+seven() {
+    mkrepo
+    notes 7 src/a.sh
+    rows src/a.sh 7 > "$R/$BL"
+    git -C "$R" add -A; settle -m "seven comments"
+}
+seven
+notes 2 src/a.sh
+stage; want "a sweep that deletes five comments and leaves the baseline alone" 0
+settle -m "sweep"
+notes 3 src/a.sh
+stage
+if [ "$RC" -eq 1 ] && has "src/a.sh: 3 comment lines outside the keep list, the base's version of the file holds 2" && has "src/a.sh:3: $HASH note 3"; then pass "a second change that adds one comment back is refused"; else fail "comment added back after a sweep -> rc=$RC: $OUT"; fi
+notes 2 src/a.sh
+echo 'echo more' >> "$R/src/a.sh"
+stage; want "a change that adds no comment still passes under the lowered limit" 0
+seven
+notes 2 src/a.sh
+rows src/a.sh 2 > "$R/$BL"
+stage; want "a sweep that lowers the row with it" 0
+settle -m "sweep with its row"
+notes 3 src/a.sh
+stage
+if [ "$RC" -eq 1 ] && has "src/a.sh: 3 comment lines outside the keep list, baseline 2"; then pass "row lower: the lowered row refuses the comment added back"; else fail "row lower -> rc=$RC: $OUT"; fi
+seven
+notes 2 src/a.sh
+settle -am "sweep"
+git -C "$R" mv src/a.sh src/b.sh
+notes 2 src/b.sh
+rows src/b.sh 7 > "$R/$BL"
+stage; want "a renamed file at the base's count passes" 0
+notes 3 src/b.sh
+stage
+if [ "$RC" -eq 1 ] && has "src/b.sh: 3 comment lines outside the keep list, the base's version of the file holds 2"; then pass "a renamed file is held to the count of the file it was renamed from"; else fail "rename after a sweep -> rc=$RC: $OUT"; fi
+seven
+notes 2 src/a.sh
+settle -am "sweep"
+printf 'echo n\n' > "$R/src/n.sh"
+stage; want "a new file with no comment passes" 0
+printf 'echo n  %s say it\n' "$HASH" > "$R/src/n.sh"
+rows src/a.sh 7 src/n.sh 1 > "$R/$BL"
+stage
+if [ "$RC" -eq 1 ] && has "src/n.sh raised to 1, the base allows 0"; then pass "a new file with a comment and a row is refused"; else fail "new file after a sweep -> rc=$RC: $OUT"; fi
+
+echo "== 19. classifier and gate edge cases =="
+mkrepo
+printf "cat <<%sEND-TEXT%s\nbody\nEND-TEXT\n%s after the heredoc\necho after\n" "$SQ" "$SQ" "$HASH" >> "$R/src/a.sh"
+stage; refused_at "a quoted heredoc delimiter with a hyphen closes, and a comment after it is judged" "src/a.sh:9: $HASH after the heredoc"
+mkrepo
+printf 'cat <<END-TEXT\nbody\nEND-TEXT\n%s after the heredoc\necho after\n' "$HASH" >> "$R/src/a.sh"
+stage; refused_at "an unquoted heredoc delimiter with a hyphen closes" "src/a.sh:9: $HASH after the heredoc"
+mkrepo
+printf 'cat <<-%sEOF%s\n\t%s tab body\n\tEOF\necho after\n' "$SQ" "$SQ" "$HASH" >> "$R/src/a.sh"
+stage; want "a <<- heredoc with a tab-indented terminator is skipped" 0
+mkrepo
+printf '/** API contract. */ export function f() {} // declares f\n' > "$R/src/n.mjs"
+stage; refused_at "a comment after a one-line doc block" "src/n.mjs:1: // declares f"
+mkrepo
+printf 'DOC = """\nbody %s inside """ %s real note\nprint(DOC)\n' "$HASH" "$HASH" > "$R/src/n.py"
+stage; refused_at "a comment after the closing triple quote" "src/n.py:2: $HASH real note"
+mkrepo
+printf 'export const id = setInterval(tick, 50); // example-ok: cleared by stop()\n' > "$R/src/n.ts"
+stage; refused_at "an -ok tag no lint reads keeps nothing" "src/n.ts:1: // example-ok:"
+mkrepo
+printf 'echo n  %s swallow-ok: a marker a lint reads\n' "$HASH" > "$R/src/n.sh"
+stage; want "a tag a lint reads is kept" 0
+mkrepo
+printf 'function f(x) { return /[a/*]/.test(x); }\nconst y = 1;\n' > "$R/src/r.mjs"
+stage; want "a /* inside a regex class after return opens no block" 0
+mkrepo
+printf 'function f(x) { return /[a/*]/.test(x); } // note\n' > "$R/src/r.mjs"
+stage; refused_at "a comment after a regex literal after return" "src/r.mjs:1: // note"
+mkrepo
+printf 'label = %sit\\%ss %s1%s\n' "$SQ" "$SQ" "$HASH" "$SQ" > "$R/src/n.py"
+stage; want "an escaped apostrophe in a Python string" 0
+mkrepo
+printf 'const label = %sit\\%ss // 1%s;\n' "$SQ" "$SQ" "$SQ" > "$R/src/n.mjs"
+stage; want "an escaped apostrophe in a JS string" 0
+mkrepo
+printf 'echo %sa\\%s  %s note\n' "$SQ" "$SQ" "$HASH" > "$R/src/s.sh"
+stage; refused_at "a backslash in a shell single-quoted string escapes nothing" "src/s.sh:1: $HASH note"
+mkrepo
+printf 'echo n\n%s a note\n' "$HASH" > "$R/a=b.sh"
+git -C "$R" add -A
+gate --write-baseline
+if [ "$RC" -eq 0 ] && grep -qxF "$(rows a=b.sh 1)" "$R/$BL"; then pass "a root file named like an awk assignment gets its baseline row"; else fail "a=b.sh in write mode -> rc=$RC: $OUT; $(cat "$R/$BL")"; fi
+mkrepo
+git -C "$R" config diff.noprefix true
+printf '%s print it again\necho again\n' "$HASH" >> "$R/src/a.sh"
+stage; refused_at "diff.noprefix does not hide the path:line text" "src/a.sh:6: $HASH print it again"
+merge_setup() {
+    mkrepo
+    git -C "$R" checkout -q -b topic
+    printf '%s!/usr/bin/env bash\n%s a.sh: prints ok\nset -u\n%s first old note, reworded\necho ok  %s second old note\n' "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/a.sh"
+    git -C "$R" commit -q -am "topic rewords a note"
+    git -C "$R" checkout -q main
+    printf '%s!/usr/bin/env bash\n%s a.sh: prints ok\nset -u\necho ok  %s second old note\n' "$HASH" "$HASH" "$HASH" > "$R/src/a.sh"
+    rows src/a.sh 1 > "$R/$BL"
+    git -C "$R" commit -q -am "main sweeps a note"
+    git -C "$R" checkout -q topic
+    git -C "$R" merge -q --no-commit main > /dev/null 2>&1
+    git -C "$R" checkout -q --ours -- src/a.sh
+    git -C "$R" show "HEAD:$BL" > "$R/$BL"
+}
+merge_setup
+stage; want "a merge that keeps a comment only HEAD has" 0
+merge_setup
+printf '%s third\necho t\n' "$HASH" >> "$R/src/a.sh"
+rows src/a.sh 3 > "$R/$BL"
+stage; want "a merge that adds a comment neither parent has" 1
+mkrepo
+git -C "$R" checkout -q -b topic
+git -C "$R" mv src/a.sh src/b.sh
+printf '%s!/usr/bin/env bash\n%s a.sh: prints ok\nset -u\n%s first old note, reworded\necho ok  %s second old note\n' "$HASH" "$HASH" "$HASH" "$HASH" > "$R/src/b.sh"
+rows src/b.sh 2 > "$R/$BL"
+git -C "$R" add -A
+git -C "$R" commit -q -m "topic renames the file and rewords a note"
+git -C "$R" checkout -q main
+printf '%s!/usr/bin/env bash\n%s a.sh: prints ok\nset -u\necho ok  %s second old note\n' "$HASH" "$HASH" "$HASH" > "$R/src/a.sh"
+rows src/a.sh 1 > "$R/$BL"
+git -C "$R" commit -q -am "main sweeps a note"
+git -C "$R" checkout -q topic
+git -C "$R" merge -q --no-commit main > /dev/null 2>&1
+git -C "$R" show HEAD:src/b.sh > "$R/src/b.sh"
+git -C "$R" show "HEAD:$BL" > "$R/$BL"
+git -C "$R" rm -q --cached -f src/a.sh > /dev/null 2>&1
+rm -f "$R/src/a.sh"
+stage; want "a merge that keeps a comment of a file only HEAD renamed" 0
+
+echo
+echo "test-check-new-comments: $PASS passed, $FAIL failed"
+[ "$FAIL" -eq 0 ]

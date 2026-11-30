@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# billed-exempt: the API lane launcher, off unless HIMMEL_API_LANE=on; it sources llm-backend.sh for the account list only
 # one-shot API-key launcher.
 # Runs ONE print-mode call billed to the API credit of HIMMEL_API_ACCOUNT, with
 # auth isolation, a roster check, the API bank gate and a reserve/settle ledger entry.
@@ -8,7 +9,7 @@
 # Usage: claude-api.sh -p [prompt] --model M --permission-mode default|plan|acceptEdits|dontAsk|auto \
 #                      --max-budget-usd N [--output-format json] [--effort E]
 #                      [--append-system-prompt-file F]  (no other flags)
-# Env:   HIMMEL_API_LANE=on  HIMMEL_API_ACCOUNT=A|B|C|auto  [HIMMEL_API_KEY_ID=<roster id>]
+# Env:   HIMMEL_API_LANE=on  HIMMEL_API_ACCOUNT=<letter of LLM_API_ACCOUNTS>|auto  [HIMMEL_API_KEY_ID=<roster id>]
 #        ANTHROPIC_API_KEY, or else <state_dir>/key-<account>.env (mode 600); never printed, logged,
 #        exported or passed on a command line. auto = the earliest-expiring grant with room for the budget,
 #        allowed for HIMMEL_API_KIND=graphify, or a kind the role map maps, in the himmel repo.
@@ -18,28 +19,49 @@
 #        [HIMMEL_API_CALL_TIMEOUT_S=<seconds>] the launcher stops a call at this age, and the credit-state sweep releases a reservation older than it plus the five-second kill grace (default 3600)
 #        [HIMMEL_API_BRANCH=<branch> HIMMEL_API_HEAD=<sha> HIMMEL_API_PR=<number>] the work the call belongs to; written to
 #        the launch record so a cost can be joined to a PR by key (absent = empty / null)
-#        [HIMMEL_API_FALLBACK=off] switches the subscription fallback below off for this caller (default on)
+#        [HIMMEL_API_FALLBACK=on] opts this caller into the subscription fallback below; unset or any other value is off (default off)
 #        [HIMMEL_API_ALERT_CMD=<path>] test seam: the alert sender, run with TG_* in its env (default the Telegram
 #        notification sender, scripts/telegram/session-status.ts)  [HIMMEL_API_ALERT_DIR=<dir>] rate-limit stamps
+#        [HIMMEL_API_ALERT_ENV_ROOT=<dir>] test seam: the directory whose .env the alert reads its chat ids from
 # OFF by default. Failure path (docs/internals/api-lane.md): a refusal (exit 2), a rejected account (exit 6)
 #        or any other non-zero call exit still happens first, then sends ONE Telegram alert (kind, account, class,
 #        exit code, one-line reason, never the key; one per kind and class per hour; never for the decision-525 auto
-#        refusal, which only appends one line to <alert dir>/policy-refusals.jsonl and never falls back), then re-runs the same prompt
+#        refusal, which only appends one line to <alert dir>/policy-refusals.jsonl and never falls back) as the monitor
+#        kind api-lane-alert, which the router sends to the alerts chat (a call-failed alert goes to a chief's bridge inbox instead,
+#        when one is armed; only a refused or rejected one, or no armed chief, reaches the operator); an alert with no operator chat is a stderr line and one
+#        <alert dir>/undelivered.jsonl row, never a stamp. Only with HIMMEL_API_FALLBACK=on does it then re-run the same prompt
 #        once as a subscription `claude -p`: native auth (every API-key variable removed), the same model,
 #        permission mode, tool grant and budget cap, --output-format json. The fallback runs only when the native
 #        usage preflight says PROCEED, BANK-STALE or BANK-UNKNOWN; SKIPPED-BANK or SKIPPED-FLEET skips it and the
-#        alert says so. A prompt on stdin is kept in a mode-600 scratch file (removed on every exit) that the API call
+#        alert says so. The api lane itself refuses only on a real block, named in the alert: its own admission
+#        limit or a live ledger lock; no credit reading, reset date or spend-cap estimate refuses unless the roster
+#        sets enforce_budget (an exhaustion mark orders auto routing, and a success clears it). A prompt on stdin is kept in a mode-600 scratch file (removed on every exit) that the API call
 #        reads and the fallback replays byte for byte; it is never printed, logged or put in an argv. A malformed request
 #        never falls back. A call granted
 #        Edit, Write or Bash falls back only from a refusal before any request (exit 2), never from a run that started
 #        (exit 6 included), which may have half-done its edits. The fallback writes its own launch record row (lane sub-fallback).
-# Exit: the call's own code; 2 a refusal before any request; 6 the provider answered "Credit balance is too low" or
+# Exit: the call's own code; 2 a refusal before any request; 10 a managed fleet launch refused or not committed,
+#       before any request; 6 the provider answered "Credit balance is too low" or
 #       "Invalid API key" (the account is marked, and a looping caller stops instead of retrying it).
 #       When the fallback ran, its own exit code replaces any of these.
 set -u
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 CLAUDE_BIN="${HIMMEL_API_CLAUDE_BIN:-claude}"
+# shellcheck source=scripts/lib/llm-backend.sh
+. "$REPO/scripts/lib/llm-backend.sh" || { echo "claude-api: cannot load scripts/lib/llm-backend.sh -- refusing" >&2; exit 2; }
+
+# Resolve managed API scope before any fallback or alert can start a call.
+# shellcheck source=scripts/lib/fleet-launch.sh
+. "$REPO/scripts/lib/fleet-launch.sh" || exit 10
+if ! fleet_launch_prepare "${FLEET_LAUNCH_DOC:-${WORKER_SESSION_DOC:-}}" \
+    "${FLEET_LAUNCH_NAME:-${CADENCE_USAGE_WORKER:-api-managed}}" "${FLEET_LAUNCH_MANIFEST:-}" "" "" \
+    "${FLEET_LAUNCH_ATTEMPT:-${WORKER_SESSION_ATTEMPT_ID:-}}"; then
+  if [ "${FLEET_LAUNCH_MANAGED:-false}" = true ]; then
+    fleet_launch_op finish >/dev/null || echo 'claude-api: managed attempt remains protected' >&2
+  fi
+  exit 10
+fi
 
 # --- failure path state: set before any refusal can fire ---
 KEY="" STATE_DIR="" WORKER_SESSION_NAME="" OUT="" FB_OUT="" PROMPT_FILE="" NO_FB="" POLICY_REPO="" FAILING_OVER=0 STOPPED=0
@@ -58,6 +80,7 @@ R_PR=""
 # Release the fleet-slot reservation at call end, only when its pid file names this shell.
 # shellcheck disable=SC2329 # invoked from the EXIT trap string below and before a fallback
 release_slot() {
+  [ "${FLEET_LAUNCH_MANAGED:-false}" != true ] || return 0
   [ -n "$WORKER_SESSION_NAME" ] || return 0
   # shellcheck source=scripts/lib/fleet-reservation-key.sh
   . "$REPO/scripts/lib/fleet-reservation-key.sh" 2>/dev/null || return 0
@@ -68,51 +91,121 @@ release_slot() {
   done
   return 0
 }
-trap 'rm -f "$OUT" "$FB_OUT" "$PROMPT_FILE" ${OUT:+"$OUT.timeout"}; release_slot' EXIT
+# shellcheck disable=SC2329  # invoked by EXIT
+api_runtime_exit() {
+  rm -f "$OUT" "$FB_OUT" "$PROMPT_FILE" ${OUT:+"$OUT.timeout"}
+  if [ "${FLEET_LAUNCH_MANAGED:-false}" = true ]; then
+    if [ "${_API_CALL_REAPED:-0}" = 1 ]; then
+      fleet_launch_outcome complete || echo 'claude-api: terminal receipt remains unknown' >&2
+    else fleet_launch_op finish >/dev/null || echo 'claude-api: managed attempt remains protected' >&2
+    fi
+    fleet_launch_release || echo 'claude-api: managed reservation remains protected' >&2
+  else release_slot
+  fi
+}
+trap api_runtime_exit EXIT
 
 # one line for the alert: the key (ours or any the caller holds) and anything key-shaped become [key], no control characters
 redact() {
   local s="$1" v
   [ -z "$KEY" ] || s="${s//"$KEY"/[key]}"
-  for v in ANTHROPIC_API_KEY ANTHROPIC_ORG_A_KEY ANTHROPIC_ORG_B_KEY ANTHROPIC_ORG_C_KEY LQ_API_KEY; do
+  for v in ANTHROPIC_API_KEY $LLM_API_ORG_KEYS LQ_API_KEY; do
     [ -z "${!v:-}" ] || s="${s//"${!v}"/[key]}"
   done
   s="$(printf '%s' "$s" | sed -E 's/sk-ant-[A-Za-z0-9_-]+/[key]/g' | tr '\000-\037' ' ')"
   printf '%s' "${s:0:200}"
 }
 
-# ONE alert per kind and class per hour, through the existing Telegram notification sender; never blocks the fallback
+chief_inbox_alert() {
+  local line="$1"
+  [ -r "$REPO/scripts/lib/merge-block-alert.sh" ] || return 1
+  (
+    for v in $(compgen -e); do
+      case "$v" in ANTHROPIC_*|LQ_API_*|CLAUDE_CODE_OAUTH_TOKEN) unset "$v" ;; esac
+    done
+    # shellcheck source=scripts/lib/merge-block-alert.sh
+    . "$REPO/scripts/lib/merge-block-alert.sh" || exit 1
+    [ "${HIMMEL_TEST_FIXTURE:-}" != 1 ] || [ -n "${BRIDGE_ROOT:-}" ] || exit 1
+    root="${BRIDGE_ROOT:-${HOME:-/tmp}/.claude/handover/bridge}"
+    guard_rc=0
+    bash "$REPO/scripts/lib/test-run-guard" check --quiet api-lane-alert-route "$root" || guard_rc=$?
+    [ "$guard_rc" != 77 ] || exit 1
+    file=""
+    now="$(date +%s)"; newest=-1
+    for w in "$root"/consoles/*.md.wait; do
+      [ -e "$w" ] || continue
+      name="$(basename "$w" .md.wait)"
+      f="$(_mba_chief_inbox_path "$root" "$name")" && [ -f "$f" ] || continue
+      wait_line="$(head -n 1 "$w" 2>/dev/null)"
+      case "$wait_line" in
+        *" state=waiting"*|*" state=sampling"*) ;;
+        *" state=exited"*) case "$wait_line" in *" exit=wake-"*) ;; *) continue ;; esac ;;
+        *) continue ;;
+      esac
+      hb="$(printf '%s\n' "$wait_line" | sed -n 's/^hb=\([0-9][0-9]*\) .*/\1/p')"
+      case "$hb" in ''|*[!0-9]*) continue ;; esac
+      hb=$((10#$hb))
+      [ "$hb" -le "$now" ] && [ $((now - hb)) -lt 1800 ] || continue
+      if [ "$name" = "${HIMMEL_CONSOLE_NAME:-}" ]; then file="$f"; break; fi
+      [ "$hb" -gt "$newest" ] || continue
+      newest="$hb"; file="$f"
+    done
+    [ -n "$file" ] || exit 1
+    _mba_append_if_exists "$file" "$(printf -- '- %s [api-lane call-failed] %s' "$(date +%H:%M)" "$line" | tr '\n' ' ')"
+  ) </dev/null >/dev/null 2>&1
+}
+
+# ONE alert per kind and class per hour, through the bridge reply path as the monitor kind api-lane-alert; never blocks the fallback
 send_alert() {
-  local class="$1" rc="$2" reason="$3" decision="$4" dir stamp account msg repo_name env_root
+  local class="$1" rc="$2" reason="$3" decision="$4" dir stamp account msg repo_name sent why="" undelivered
   dir="${HIMMEL_API_ALERT_DIR:-${HOME:-/tmp}/.himmel/state/api-lane-alerts}"
   stamp="$dir/$KIND_SAFE.$class"
+  undelivered="$dir/undelivered.jsonl"
   mkdir -p "$dir" 2>/dev/null || return 0
   if [ -n "$(find "$stamp" -maxdepth 0 -mmin -60 2>/dev/null)" ]; then # gnu-ok: BSD find has -maxdepth/-mmin too
     echo "claude-api: alert: one already sent for $KIND_SAFE $class within the hour" >&2
     return 0
   fi
-  case "${HIMMEL_API_ACCOUNT:-}" in A|B|C|auto) account="$HIMMEL_API_ACCOUNT" ;; *) account="?" ;; esac
+  account="?"
+  { llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = auto ]; } && account="$HIMMEL_API_ACCOUNT"
   msg="kind $KIND_SAFE, account $account, $class (exit $rc): $(redact "$reason"); fallback: $(redact "$decision")"
-  # the caller's repo names the message, so a salus caller gets the sender's content-free line
+  if [ "$class" = call-failed ] && chief_inbox_alert "$msg"; then
+    touch "$stamp" 2>/dev/null
+    echo "claude-api: alert: $class sent to the chief inbox, not the operator (kind $KIND_SAFE)" >&2
+    return 0
+  fi
   repo_name="$(basename "$(git rev-parse --show-toplevel 2>/dev/null || pwd)")"
-  env_root="$(cd "$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)/.." 2>/dev/null && pwd)"
+  case "$(printf '%s' "$repo_name" | tr '[:upper:]' '[:lower:]')" in
+    *salus*) msg="An API lane alert ($class) in $repo_name: content redacted (salus)" ;;
+  esac
   (
     for v in $(compgen -e); do
       case "$v" in ANTHROPIC_*|LQ_API_*|CLAUDE_CODE_OAUTH_TOKEN) unset "$v" ;; esac
     done
-    export TG_REPO_NAME="$repo_name" TG_NOTIFICATION_TYPE="api-lane $class" TG_MESSAGE="$msg"
+    export TG_REPO_NAME="$repo_name" TG_NOTIFICATION_TYPE="api-lane $class" TG_KIND=api-lane-alert TG_MESSAGE="$msg"
     [ -z "${HIMMEL_API_ALERT_CMD:-}" ] || exec "$HIMMEL_API_ALERT_CMD" notification
-    # an explicitly empty chat id is a deliberate suppression and never falls back to .env
-    if [ "${TELEGRAM_GROUP_CHAT_ID+set}" = set ] && [ -z "$TELEGRAM_GROUP_CHAT_ID" ]; then exit 0; fi
-    # shellcheck source=scripts/lib/load-dotenv.sh
-    { [ -r "$REPO/scripts/lib/load-dotenv.sh" ] && . "$REPO/scripts/lib/load-dotenv.sh"; } 2>/dev/null &&
-      load_dotenv --root "${env_root:-$REPO}" TELEGRAM_GROUP_CHAT_ID 2>/dev/null
-    [ -n "${TELEGRAM_GROUP_CHAT_ID:-}" ] || exit 0
-    export TELEGRAM_GROUP_CHAT_ID
-    command -v bun >/dev/null 2>&1 || exit 0
-    if command -v timeout >/dev/null 2>&1; then exec timeout 30 bun run "$REPO/scripts/telegram/session-status.ts" notification; fi
-    exec bun run "$REPO/scripts/telegram/session-status.ts" notification
-  ) </dev/null >/dev/null 2>&1 && touch "$stamp" 2>/dev/null
+    # shellcheck source=scripts/lib/merge-block-alert.sh
+    . "$REPO/scripts/lib/merge-block-alert.sh" || exit 76
+    chat="$(_mba_operator_chat)" || chat=""
+    [ -n "$chat" ] || exit 74
+    command -v bun >/dev/null 2>&1 || exit 75
+    _mba_send "$chat" "$msg" api-lane-alert || exit $?
+    [ "${_MBA_REFUSED:-0}" != 1 ] || exit 73
+  ) </dev/null >/dev/null 2>&1
+  sent=$?
+  case "$sent" in
+    0) touch "$stamp" 2>/dev/null ;;
+    73) why="the sender refused the send (a test fixture or a test on the station)" ;;
+    74) why="no operator chat in access.json" ;;
+    75) why="bun not on PATH" ;;
+    76) why="the sender library did not load" ;;
+    *) why="the sender exited $sent" ;;
+  esac
+  [ -n "$why" ] || return 0
+  echo "claude-api: alert NOT delivered ($why): kind $KIND_SAFE, $class (exit $rc); recorded in $undelivered" >&2
+  printf '{"ts":%s,"kind":"%s","class":"%s","rc":%s,"reason":"%s","why":"%s"}\n' "$(date +%s)" "$KIND_SAFE" "$class" "$rc" \
+    "$(redact "$reason" | sed 's/\\/\\\\/g; s/"/\\"/g')" "$why" >>"$undelivered" 2>/dev/null ||
+    echo "claude-api: warning: undelivered alert record not written" >&2
   return 0
 }
 
@@ -126,7 +219,7 @@ graph_alert() {
 
 # the native bank decides the fallback: the subscription usage preflight, never the API gate
 sub_preflight() {
-  env -u ANTHROPIC_API_KEY -u ANTHROPIC_ORG_A_KEY -u ANTHROPIC_ORG_B_KEY -u ANTHROPIC_ORG_C_KEY -u LQ_API_KEY \
+  env -u ANTHROPIC_API_KEY "${LLM_API_ORG_KEY_UNSET[@]}" -u LQ_API_KEY \
     -u CADENCE_USAGE_LAUNCH -u CADENCE_USAGE_CALLER_PID -u WORKER_SESSION_LANE \
     CADENCE_USAGE_LANE=native CADENCE_USAGE_WORKER="sub-fallback:$KIND_SAFE:${JOB_SAFE:-$$}" \
     bash "$REPO/scripts/lib/usage-preflight.sh" </dev/null | tail -n 1
@@ -146,7 +239,7 @@ record_fallback() {
   [ "$rc" -eq 0 ] || outcome=sub-fallback-failed
   sub_cost="$(node "$REPO/scripts/api-lane/outcome.mjs" "$FB_OUT" 2>/dev/null)"
   [[ "$BUDGET" =~ ^[0-9]+(\.[0-9]+)?$ ]] && budget="$BUDGET"
-  case "${HIMMEL_API_ACCOUNT:-}" in A|B|C|auto) account="$HIMMEL_API_ACCOUNT" ;; esac
+  { llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = auto ]; } && account="$HIMMEL_API_ACCOUNT"
   dir="$(launch_dir)"
   mkdir -p "$dir" 2>/dev/null
   printf '{"ts":"%s","job_id":"%s","account":"%s","lane":"sub-fallback","model":"%s","budget_usd":"%s","outcome":"%s","cost_usd":"","sub_cost_usd":"%s","rc":%s,"api_rc":%s,"api_class":"%s","kind":"%s","input_tokens":null,"cache_creation_tokens":null,"cache_read_tokens":null,"branch":"%s","head":"%s","pr":%s}\n' \
@@ -197,6 +290,8 @@ run_fallback() {
 # the failure path: decide, alert once, then fall back (never returns when the fallback ran)
 fail_over() {
   local rc="$1" class="$2" reason="$3" decision token="" run=0
+  # A managed attempt never replays an ambiguous call on another lane.
+  [ "${FLEET_LAUNCH_MANAGED:-false}" != true ] || return 0
   [ "$FAILING_OVER" = 0 ] || return 0
   FAILING_OVER=1
   # a decision-525 policy refusal means a caller regressed: one quiet record for the doctor, no alert, no stamp, no
@@ -208,12 +303,18 @@ fail_over() {
     { mkdir -p "$dir" && printf '{"ts":%s,"kind":"%s","repo":"%s","job_id":"%s","branch":"%s","head":"%s"}\n' \
       "$(date +%s)" "$KIND_SAFE" "$repo_json" "$JOB_SAFE" "$R_BRANCH" "$R_HEAD" >>"$dir/policy-refusals.jsonl"; } 2>/dev/null ||
       echo "claude-api: warning: policy refusal record not written" >&2
-    echo "claude-api: policy refusal: this call was not sent, and no alert or fallback follows. Name an account (A, B or C) instead of auto" >&2
+    echo "claude-api: policy refusal: this call was not sent, and no alert or fallback follows. Name an account ($LLM_API_ACCOUNTS_TEXT) instead of auto" >&2
     return 0
   fi
   [ "$class" != refused-role-map ] || return 0
-  if [ "${HIMMEL_API_FALLBACK:-on}" = off ]; then
+  if [ -z "${HIMMEL_API_FALLBACK:-}" ]; then
+    decision="off (HIMMEL_API_FALLBACK unset: default off)"
+  elif [ "$HIMMEL_API_FALLBACK" = off ]; then
     decision="off (HIMMEL_API_FALLBACK=off)"
+  elif [ "$HIMMEL_API_FALLBACK" != on ]; then
+    decision="off (HIMMEL_API_FALLBACK=$HIMMEL_API_FALLBACK is not on)"
+  elif [ "$KIND_SAFE" = critic ]; then
+    decision="not run: a critic call never runs on the subscription"
   elif [ -n "$NO_FB" ]; then
     decision="not run: $NO_FB"
   elif [ "$class" != refused ] && [[ ",$ALLOWED_TOOLS," =~ ,(Edit|Write|Bash), ]]; then
@@ -227,9 +328,12 @@ fail_over() {
     esac
   fi
   # the preflight and the alert take time: a stop that lands in them still ends the failure path
-  # ponytail: the check before the alert has no test seam in the usage preflight, upgrade path: the follow-up that gives the alert send a test seam, forwards TERM to the subscription fallback and frees the slot before the preflight
   [ "$STOPPED" = 0 ] || { echo "claude-api: stopped by its caller during the failure path; no alert, no fallback" >&2; return 0; }
-  send_alert "$class" "$rc" "$reason" "$decision"
+  if [ "$class" = refused ] && [ "$KIND_SAFE" != eval ]; then
+    echo "claude-api: alert: none sent, a refusal alerts for HIMMEL_API_KIND=eval only (kind $KIND_SAFE)" >&2
+  else
+    send_alert "$class" "$rc" "$reason" "$decision"
+  fi
   echo "claude-api: fallback: $decision" >&2
   [ "$run" = 1 ] || return 0
   [ "$STOPPED" = 0 ] || { echo "claude-api: stopped by its caller; the fallback was not run" >&2; return 0; }
@@ -246,6 +350,7 @@ refuse_policy() { echo "claude-api: refused: $*" >&2; fail_over 2 refused-policy
 # in its old place (after the lane and provider checks).
 PRINT=0 MODE="" MODEL="" BUDGET="" FORMAT="" PARSE_ERR="" HAS_PROMPT=0
 ARGS=()
+ORIG_ARGS=("$@")
 while [ "$#" -gt 0 ] && [ -z "$PARSE_ERR" ]; do
   a="$1"; shift
   # Allowlist: only -p/--print, --model, --permission-mode, --max-budget-usd, --output-format, --effort,
@@ -332,8 +437,9 @@ case "${HIMMEL_API_JOB_ID:-x}" in *[!A-Za-z0-9._:-]*) BAD_REQ=1 ;; esac
 [ -z "$BAD_REQ" ] || NO_FB="the request itself was refused"
 
 # --- lane opt-in and credentials (presence checks only) ---
-[ "${HIMMEL_API_LANE:-}" = "on" ] || refuse "api lane is OFF (set HIMMEL_API_LANE=on)"
-case "${HIMMEL_API_ACCOUNT:-}" in A|B|C|auto) ;; *) refuse "HIMMEL_API_ACCOUNT must be A, B or C (or auto)" ;; esac
+[ "${HIMMEL_API_LANE:-}" = "on" ] || { NO_FB="${NO_FB:-api lane is off}"; refuse "api lane is OFF (set HIMMEL_API_LANE=on)"; }
+llm_backend_api_account_ok "${HIMMEL_API_ACCOUNT:-}" || [ "${HIMMEL_API_ACCOUNT:-}" = auto ] ||
+  refuse "HIMMEL_API_ACCOUNT must be $LLM_API_ACCOUNTS_TEXT (or auto)"
 [ "$HIMMEL_API_ACCOUNT" != auto ] || [ -z "${ANTHROPIC_API_KEY:-}" ] ||
   refuse "auto routing reads the per-account key files; a caller ANTHROPIC_API_KEY cannot follow the pick"
 
@@ -351,32 +457,37 @@ case "${HIMMEL_CLAUDE_LANE:-}" in ""|native) ;; *) refuse "conflicting lane HIMM
 KIND="${HIMMEL_API_KIND:-other}"
 case "$KIND" in ""|*[!A-Za-z0-9._-]*) refuse "HIMMEL_API_KIND has characters outside [A-Za-z0-9._-]" ;; esac
 ROLE_ACCTS=""
-if [ "$HIMMEL_API_ACCOUNT" = auto ] && [ "$KIND" = graphify ]; then
+if [ "$HIMMEL_API_ACCOUNT" = auto ]; then
   _walk_rc=0
-  ROLE_ACCTS="$(node "$REPO/scripts/lib/api-roles.mjs" walk graphify)" || _walk_rc=$?
+  ROLE_ACCTS="$(node "$REPO/scripts/lib/api-roles.mjs" walk "$KIND")" || _walk_rc=$?
+  _walk_what="$KIND"; [ "$KIND" != graphify ] || _walk_what="graph"
   if [ "$_walk_rc" -eq 3 ]; then
-    echo "claude-api: refused: graph role map broken (${ROLE_ACCTS#refuse }); fix or remove roles.json" >&2
-    fail_over 2 refused-role-map "graph role map broken"; exit 2
+    echo "claude-api: refused: $_walk_what role map broken (${ROLE_ACCTS#refuse }); fix or remove roles.json" >&2
+    fail_over 2 refused-role-map "$_walk_what role map broken"; exit 2
   fi
-  if [ "$_walk_rc" -ne 0 ] || ! [[ "$ROLE_ACCTS" =~ ^[ABC](,[ABC])*$ ]]; then
-    echo "claude-api: refused: the graph walk cannot be read (api-roles.mjs walk graphify exit $_walk_rc)" >&2
-    fail_over 2 refused-role-map "graph walk unreadable"; exit 2
+  if [ "$_walk_rc" -ne 0 ] || ! llm_backend_api_account_list_ok "$ROLE_ACCTS"; then
+    echo "claude-api: refused: the $_walk_what walk cannot be read (api-roles.mjs walk $KIND exit $_walk_rc)" >&2
+    fail_over 2 refused-role-map "$_walk_what walk unreadable"; exit 2
   fi
-elif [ "$HIMMEL_API_ACCOUNT" = auto ]; then
-  ROLE_ACCTS="$(node "$REPO/scripts/lib/api-roles.mjs" accounts "$KIND")" || ROLE_ACCTS=""
-  case "$ROLE_ACCTS" in *[!ABC,]*) ROLE_ACCTS="" ;; esac
 fi
 if [ "$HIMMEL_API_ACCOUNT" = auto ]; then
   _auto_here="${HIMMEL_API_AUTO_REPO_DIR:-$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)}"
   _auto_own="$(git -C "$REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
-  { [ "$KIND" = graphify ] || [ -n "$ROLE_ACCTS" ]; } && [ -n "$_auto_own" ] && [ "$_auto_here" = "$_auto_own" ] ||
-    { POLICY_REPO="${_auto_here:-none}"; refuse_policy "auto routing is for the himmel graph pass only (kind $KIND, repo ${_auto_here:-none}); name HIMMEL_API_ACCOUNT=A, B or C"; }
+  [ -n "$_auto_own" ] && [ "$_auto_here" = "$_auto_own" ] ||
+    { POLICY_REPO="${_auto_here:-none}"; refuse_policy "auto routing is for the himmel repo only (kind $KIND, repo ${_auto_here:-none}); name HIMMEL_API_ACCOUNT=$LLM_API_ACCOUNTS_TEXT"; }
 fi
 CACHE_TTL="${HIMMEL_API_CACHE_TTL:-5m}"
 case "$CACHE_TTL" in 5m|1h) ;; *) refuse "HIMMEL_API_CACHE_TTL must be 5m or 1h" ;; esac
 
 # --- auto = the grant that expires first among accounts with room for the whole budget ---
+AUTO_ROUTED=0 ROTATED=""
+if [ "$HIMMEL_API_ACCOUNT" = auto ] && llm_backend_api_account_list_ok "${HIMMEL_API_ROTATE_TRIED:-}"; then
+  ROTATED="$HIMMEL_API_ROTATE_TRIED"
+  ROLE_ACCTS="$(printf '%s' "${ROLE_ACCTS:-${LLM_API_ACCOUNTS// /,}}" | tr ',' '\n' | grep -vxF -e "${ROTATED//,/$'\n'}" | paste -sd, -)"
+  [ -n "$ROLE_ACCTS" ] || refuse "auto routing: every account was already tried for this call ($ROTATED)"
+fi
 if [ "$HIMMEL_API_ACCOUNT" = auto ]; then
+  AUTO_ROUTED=1 REQ_ACCOUNT="$HIMMEL_API_ACCOUNT"
   PICK="$(node "$REPO/scripts/lib/api-credit-state.mjs" pick --usd "$BUDGET" ${ROLE_ACCTS:+--only "$ROLE_ACCTS"})"
   case "$PICK" in *'"verdict":"PROCEED"'*) ;; *) refuse "auto routing: no account has room for the budget ($PICK)" ;; esac
   # an absent or old credit reading never blocks an auto route: the per-call budget bounds each call, our own estimate
@@ -388,7 +499,7 @@ if [ "$HIMMEL_API_ACCOUNT" = auto ]; then
   case "$PICK" in *'"over_estimate":true'*)
     echo "claude-api: WARN: our own spend estimate has no room left on either account; the call goes on and the API's credit answer decides" >&2 ;;
   esac
-  HIMMEL_API_ACCOUNT="$(printf '%s' "$PICK" | sed -n 's/.*"account":"\([ABC]\)".*/\1/p')"
+  HIMMEL_API_ACCOUNT="$(printf '%s' "$PICK" | llm_backend_pick_account)"
   [ -n "$HIMMEL_API_ACCOUNT" ] || refuse "auto routing returned no account"
 fi
 
@@ -419,22 +530,33 @@ else
   [ -n "$KEY" ] || refuse "key file for account $HIMMEL_API_ACCOUNT has no ANTHROPIC_API_KEY line"
 fi
 [ -z "${HIMMEL_API_KEY_ID:-}" ] || [ "$HIMMEL_API_KEY_ID" = "$ROSTER_KEY" ] ||
-  refuse "key id does not match account $HIMMEL_API_ACCOUNT"
+  refuse "key id does not match account $HIMMEL_API_ACCOUNT ($(llm_backend_key_tail "$KEY"))"
 
 # --- API bank gate: the credit row decides; the native bank is never consulted ---
 JOB_ID="${HIMMEL_API_JOB_ID:-api-$(date +%s)-$$}"
 case "$JOB_ID" in ""|*[!A-Za-z0-9._:-]*) refuse "job id has characters outside [A-Za-z0-9._:-]" ;; esac
 JOB_SAFE="$JOB_ID"
 WORKER_SESSION_NAME="claude-api:$JOB_ID"   # never the inherited CADENCE_USAGE_WORKER: it could escape the api cap
+if [ "${FLEET_LAUNCH_MANAGED:-false}" = true ]; then
+  WORKER_SESSION_NAME="$FLEET_LAUNCH_NAME"
+fi
 # the reservation is owned by THIS shell, which waits on claude below, so it
 # lives exactly as long as the call and the cap bounds real concurrency. (The default
 # owner, bank-preflight's own $$ in a command substitution, dies at once.)
 # The slot is released at exit by the EXIT trap above, and before a fallback runs.
-BANK_VERDICT="$(env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_ORG_A_KEY -u ANTHROPIC_ORG_B_KEY -u ANTHROPIC_ORG_C_KEY \
+BANK_VERDICT="$(env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY "${LLM_API_ORG_KEY_UNSET[@]}" \
   CADENCE_USAGE_LANE=api CADENCE_USAGE_LAUNCH=1 WORKER_SESSION_LANE=api \
   CADENCE_USAGE_WORKER="$WORKER_SESSION_NAME" CADENCE_USAGE_CALLER_PID="$$" \
-  bash "$REPO/scripts/lib/usage-preflight.sh")" || BANK_VERDICT=BANK-UNKNOWN
-[ "$BANK_VERDICT" = "PROCEED" ] || refuse "api bank gate said $BANK_VERDICT"
+  bash "$REPO/scripts/lib/usage-preflight.sh")" || {
+  echo "claude-api: the api bank gate exited $? before a verdict" >&2
+  refuse "api bank gate said BANK-UNKNOWN"
+}
+case "$BANK_VERDICT" in
+  PROCEED) ;;
+  SKIPPED-FLEET) refuse "api bank gate said SKIPPED-FLEET: the api lane is at its own admission limit" ;;
+  BANK-UNKNOWN|BANK-STALE|SKIPPED-BANK) echo "claude-api: note: the api bank gate said $BANK_VERDICT; an unknown, stale or estimated balance is not a block" >&2 ;;
+  *) echo "claude-api: the api bank gate printed no known verdict" >&2; refuse "api bank gate said BANK-UNKNOWN" ;;
+esac
 
 [ -z "$GRANT_ERR" ] || refuse "$GRANT_ERR"
 
@@ -453,27 +575,29 @@ OUT="$(mktemp "${TMPDIR:-/tmp}/claude-api-out.XXXXXX")" || refuse "no scratch fi
 # it from there and the subscription fallback can replay the same bytes. Everything above refuses before stdin is read.
 # The read is bounded by a watchdog at the call timeout on every host, as the call's own stdin read was by its watchdog,
 # and a terminal is refused (nobody types a prompt into a one-shot launcher).
-# ponytail: a SIGKILL or an OOM kill leaves the mode-600 prompt file in TMPDIR (the EXIT trap cannot run), upgrade path: sweep claude-api-prompt.* files older than the call timeout at launch
 CALL_TIMEOUT_S="${HIMMEL_API_CALL_TIMEOUT_S:-3600}"
 [[ "$CALL_TIMEOUT_S" =~ ^[1-9][0-9]{0,8}$ ]] || CALL_TIMEOUT_S=3600
 if [ "$HAS_PROMPT" != 1 ]; then
   [ ! -t 0 ] || { NO_FB="there is no prompt to keep"; refuse "the prompt must be an argument or piped on stdin; stdin is a terminal"; }
   PROMPT_FILE="$(mktemp "${TMPDIR:-/tmp}/claude-api-prompt.XXXXXX")" || { PROMPT_FILE=""; refuse "no scratch file"; }
   chmod 600 "$PROMPT_FILE"
+  # shellcheck disable=SC2094 # the write and read handles on one file are the point
+  exec 4>"$PROMPT_FILE" 5<"$PROMPT_FILE" 3<"$PROMPT_FILE" || { NO_FB="the prompt could not be kept"; refuse "could not open the stdin prompt scratch file"; }
   # a background job gets /dev/null for stdin, so the read names fd 0; a half-read stdin cannot be replayed whole
   # at most 8 MiB plus one byte: a longer stream is refused below, so a runaway producer cannot fill TMPDIR
-  head -c 8388609 <&0 >"$PROMPT_FILE" &
+  head -c 8388609 <&0 >&4 3<&- 4<&- 5<&- &
   READ_PID=$!
   ( trap 'kill $(jobs -p) 2>/dev/null; exit 0' TERM
-    sleep "$CALL_TIMEOUT_S" & wait $!; kill "$READ_PID" 2>/dev/null ) 3<&- &
+    sleep "$CALL_TIMEOUT_S" & wait $!; kill "$READ_PID" 2>/dev/null ) 3<&- 4<&- 5<&- &
   READ_WD=$!
   trap 'kill "$READ_PID" "$READ_WD" 2>/dev/null; exit 143' TERM INT HUP
   wait "$READ_PID" || { kill "$READ_WD" 2>/dev/null; NO_FB="the prompt could not be kept"
     refuse "could not buffer the stdin prompt (read failed or stdin stayed open for ${CALL_TIMEOUT_S}s)"; }
   kill "$READ_WD" 2>/dev/null
   trap - TERM INT HUP
-  [ "$(wc -c <"$PROMPT_FILE")" -le 8388608 ] || { NO_FB="the prompt could not be kept"; refuse "the stdin prompt is over 8 MiB"; }
-  exec 3<"$PROMPT_FILE" || { NO_FB="the prompt could not be kept"; refuse "could not reopen the stdin prompt"; }
+  exec 4>&-
+  [ "$(wc -c <&5)" -le 8388608 ] || { NO_FB="the prompt could not be kept"; refuse "the stdin prompt is over 8 MiB"; }
+  exec 5<&-
 else
   # a closed stdin becomes /dev/null: the call then starts as it would have with an empty stdin (the idiom of scripts/lib/qmd-bounded.sh)
   { exec 3<&0; } 2>/dev/null || exec 3</dev/null
@@ -486,7 +610,9 @@ immune() { ( trap '' TERM INT HUP; exec "$@" ); }
 # --- reserve the full budget before spending; refusal here means no launch ---
 state() { immune node "$REPO/scripts/lib/api-credit-state.mjs" "$@"; }
 RESERVED="$(state reserve --id "$JOB_ID" --usd "$BUDGET")"
-case "$RESERVED" in *'"verdict":"PROCEED"'*) ;; *) refuse "reservation refused: $RESERVED" ;; esac
+case "$RESERVED" in *'"verdict":"PROCEED"'*) ;; *)
+  refuse "reservation refused: $(printf '%s' "$RESERVED" | sed -n 's/.*"reason":"\([^"]*\)".*/\1/p'): $RESERVED" ;;
+esac
 
 # A call that dies settles its reservation (verified cost, else zero) so nothing stays reserved past it.
 # The call runs in the background so a signal reaches this shell at once: the handler stops the call before it
@@ -510,10 +636,11 @@ descendants() {
 }
 # The call and its subprocesses get TERM first; any that ignore it are KILLed after five seconds
 # (the credit-state sweep holds the reservation for that grace), so none outlives its stop.
+# It returns 0 only when it saw every pid it stopped leave the process table; no call started, or a pid that stays, returns 1.
 # shellcheck disable=SC2329 # invoked from the signal trap and the watchdog below
 stop_call() {
   local i=0 all p
-  [ -n "$CALL_PID" ] || return 0
+  [ -n "$CALL_PID" ] || return 1
   all="$(descendants "$CALL_PID") $CALL_PID"
   # shellcheck disable=SC2086 # a list of pids
   kill -TERM $all 2>/dev/null
@@ -525,25 +652,37 @@ stop_call() {
   # shellcheck disable=SC2086
   kill -KILL $all 2>/dev/null
   wait "$CALL_PID" 2>/dev/null
+  # a pid that still answers after the KILL (a dead child its parent has not reaped, a process stuck in the kernel) is a tree not seen to end
+  i=0
+  while [ "$i" -lt 20 ]; do
+    for p in $all; do kill -0 "$p" 2>/dev/null && break; p=""; done
+    [ -n "$p" ] || return 0
+    sleep 0.1; i=$((i + 1))
+  done
+  return 1
 }
 # shellcheck disable=SC2329 # invoked from the signal trap below
 on_signal() {
   # a second TERM (the bounded wrapper's group kill) must not cut the settle short; the ignore is inherited by it
   trap '' TERM INT HUP
   [ -z "$WATCHDOG_PID" ] || kill "$WATCHDOG_PID" 2>/dev/null
-  stop_call; settle_dead; exit 143
+  # a managed attempt is reported ended only for a call this shell started and stop_call saw gone; any other stop leaves it unknown
+  if stop_call; then _API_CALL_REAPED=1; fi
+  settle_dead; exit 143
 }
 trap on_signal TERM INT HUP
 
 # --- launch: provider vars removed, endpoint pinned, only the key carried in ---
+CADENCE_USAGE_LANE=api fleet_launch_commit || { NO_FB=1; exit 10; }
 # The key is a prefix assignment, so it reaches env (and claude) through the environment, never an argv.
 # one-shot API-credit launch; bank gate, reservation and explicit --permission-mode above
 ANTHROPIC_API_KEY="$KEY" env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_PROFILE -u ANTHROPIC_FEDERATION_RULE_ID \
+  -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE \
   -u ANTHROPIC_ORGANIZATION_ID -u ANTHROPIC_AUTH_TOKEN -u HIMMEL_API_LANE -u HIMMEL_API_KEY_ID \
-  -u ANTHROPIC_ORG_A_KEY -u ANTHROPIC_ORG_B_KEY -u ANTHROPIC_ORG_C_KEY -u HIMMEL_DOTENV_FILE -u HIMMEL_API_SNAPSHOT_OPTIONAL \
+  "${LLM_API_ORG_KEY_UNSET[@]}" -u HIMMEL_DOTENV_FILE -u HIMMEL_API_SNAPSHOT_OPTIONAL \
   -u LQ_API_KEY -u LQ_API_ACCOUNT -u LQ_API_KEY_ID -u LQ_API_LANE -u HIMMEL_API_KIND -u HIMMEL_API_CACHE_TTL \
   -u HIMMEL_API_BRANCH -u HIMMEL_API_HEAD -u HIMMEL_API_PR \
-  -u HIMMEL_API_FALLBACK -u HIMMEL_API_ALERT_CMD -u HIMMEL_API_ALERT_DIR \
+  -u HIMMEL_API_FALLBACK -u HIMMEL_API_ALERT_CMD -u HIMMEL_API_ALERT_DIR -u HIMMEL_API_ALERT_ENV_ROOT \
   ${SESSION_UNSET[@]+"${SESSION_UNSET[@]}"} \
   ANTHROPIC_BASE_URL=https://api.anthropic.com CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 CLAUDE_CODE_PROMPT_CACHE_TTL="$CACHE_TTL" \
   "$CLAUDE_BIN" "${ARGS[@]}" --model "$MODEL" --permission-mode "$MODE" \
@@ -555,9 +694,9 @@ CALL_PID=$!
 WATCHDOG_PID=$!
 wait "$CALL_PID"
 RC=$?
+_API_CALL_REAPED=1
 kill "$WATCHDOG_PID" 2>/dev/null
 # a cancel kills the call first and this shell right after: a default TERM here would end it before the settle below
-# ponytail: a tree cancel that lands mid-settle can cut a node step, so the reservation goes unknown or to the sweep, upgrade path: the follow-up that forwards TERM to the subscription fallback and frees the slot before the preflight
 trap 'STOPPED=1' TERM INT HUP
 
 # --- settle on verified cost; a call that exited non-zero is dead and settles too; otherwise unknown ---
@@ -589,7 +728,7 @@ fi
 WHAT=""
 if [ -n "$REJECTED" ]; then
   OUTCOME="$REJECTED"; EXIT_RC=6
-  case "$REJECTED" in exhausted) WHAT="credit exhausted" ;; *) WHAT="API key rejected" ;; esac
+  case "$REJECTED" in exhausted) WHAT="credit exhausted" ;; *) WHAT="API key rejected ($(llm_backend_key_tail "$KEY"))" ;; esac
   if state exhausted >/dev/null 2>&1; then
     echo "claude-api: account $HIMMEL_API_ACCOUNT $WHAT; auto routing rotates to another account" >&2
   else
@@ -604,6 +743,7 @@ if [ "$REJECTED" = key_invalid ]; then
 elif [ "$RC" -eq 0 ] && [ "$(state key-ok 2>/dev/null)" = cleared ]; then
   graph_alert clear "graph-key-$HIMMEL_API_ACCOUNT"
 fi
+[ "$RC" -ne 0 ] || state clear-exhausted >/dev/null 2>&1 || true
 
 # --- secret-free launch record (no key, no prompt) ---
 # the usage split, so cache-report.mjs can read the hit rate back; null when the result has none.
@@ -615,6 +755,33 @@ SOURCE="$(printf '%s' "$RESERVED" | sed -n 's/.*"source":"\([^"]*\)".*/\1/p')"
     "$ROSTER_CYCLE" "$MODEL" "$BUDGET" "$SOURCE" "$OUTCOME" "$COST" "$RC" "$KIND" "$CACHE_TTL" \
     "${U_IN:-null}" "${U_CREATE:-null}" "${U_READ:-null}" "$R_BRANCH" "$R_HEAD" "${R_PR:-null}"
 } >>"$STATE_DIR/launches.jsonl" 2>/dev/null || echo "claude-api: warning: launch record not written" >&2
+
+rotation_allowed() {
+  [ "$REJECTED" = exhausted ] && [ "$AUTO_ROUTED" = 1 ] && [ "$STOPPED" = 0 ] && [ -z "$NO_FB" ] &&
+    ! [[ ",$ALLOWED_TOOLS," =~ ,(Edit|Write|Bash), ]] && { [ "$HAS_PROMPT" = 1 ] || [ -n "$PROMPT_FILE" ]; }
+}
+rotate_to_next_account() {
+  TRIED="${ROTATED:+$ROTATED,}$HIMMEL_API_ACCOUNT"
+  REST="$(printf '%s' "${ROLE_ACCTS:-${LLM_API_ACCOUNTS// /,}}" | tr ',' '\n' | grep -vxF "$HIMMEL_API_ACCOUNT" | paste -sd, -)"
+  NEXT=""
+  [ -z "$REST" ] || NEXT="$(node "$REPO/scripts/lib/api-credit-state.mjs" pick --usd "$BUDGET" --only "$REST" 2>/dev/null)"
+  case "$NEXT" in *'"exhausted_at"'*|'') NEXT="" ;; *'"verdict":"PROCEED"'*) ;; *) NEXT="" ;; esac
+  if [ -n "$NEXT" ]; then
+    echo "claude-api: rotating this call to account $(printf '%s' "$NEXT" | llm_backend_pick_account) (tried $TRIED)" >&2
+    release_slot
+    rotate_child() {
+      env -u ANTHROPIC_API_KEY HIMMEL_API_ACCOUNT="$REQ_ACCOUNT" HIMMEL_API_ROTATE_TRIED="$TRIED" HIMMEL_API_JOB_ID="$JOB_ID.r${#TRIED}" \
+        bash "$REPO/scripts/api-lane/claude-api.sh" "${ORIG_ARGS[@]}"
+    }
+    if [ -n "$PROMPT_FILE" ]; then rotate_child <"$PROMPT_FILE" 3<&- &
+    else rotate_child </dev/null 3<&- & fi
+    ROT_PID=$!
+    trap 'kill -TERM "$ROT_PID" 2>/dev/null; wait "$ROT_PID" 2>/dev/null; exit 143' TERM INT HUP
+    wait "$ROT_PID"
+    exit $?
+  fi
+}
+if rotation_allowed; then rotate_to_next_account; fi
 
 # --- a failed call: alert, then the subscription fallback (never returns when it ran) ---
 # the reason is a class and a subtype only: the call's own result text may quote the prompt

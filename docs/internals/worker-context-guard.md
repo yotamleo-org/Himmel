@@ -27,6 +27,10 @@ sets `opusContextGuard` is the second: every `worker-*` profile compacts, at the
 ceiling (operator decisions 843 and 844). Hand-off mode is opt-in, by
 `--context-guard handoff`. Fable, other lanes and a Sonnet `worker-docs` launch stay off.
 
+The restore gate is separate from the mode and is not off by default: every
+worker the launcher gives `HIMMEL_WORKER_RESTORE_GATE=1` is gated after each
+compaction, whatever its mode (see [The restore after a compaction](#the-restore-after-a-compaction)).
+
 ## Turning it on
 
 Pass the mode at launch:
@@ -47,13 +51,11 @@ bash scripts/handover/chief-kit/headed-arm-worker.sh --context-guard handoff …
   lane on an Opus 5.5 model, together with that profile's 850000 ceiling; every `worker-*`
   profile compacts. `WORKER_SESSION_CONTEXT=1m`
   drops both, so launch Opus workers without it. A requested A/B arm skips them too.
-- If no flag is given, a `HIMMEL_WORKER_SESSION_CONTEXT_MODE` (old name
-  `HIMMEL_WORKER_SESSION_CONTEXT_MODE`, still read; a set new name wins unless it is
-  `none`) in the launching shell is used. When both are present, the flag wins.
+- If no flag is given, a `HIMMEL_WORKER_SESSION_CONTEXT_MODE` in the launching shell
+  is used. When both are present, the flag wins.
 - The launcher refuses any other value with exit 2.
-- The launcher exports the mode only when one is set, under both names. The
-  `--dry-run` report prints `HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>` and
-  `HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>` when the guard is off.
+- The launcher exports `HIMMEL_WORKER_SESSION_CONTEXT_MODE` only when a mode is set. The
+  `--dry-run` report prints `HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>` when the guard is off.
 
 The hook reads the mode only from its own process env, which is fixed at launch.
 A worker cannot turn the guard on, off or across modes mid-session: an `export` or
@@ -189,6 +191,8 @@ are allowed:
 
 - A Write, Edit or MultiEdit of a `*-RESUME.md`.
 - `SendMessage`, `ListAgents`, `ToolSearch` and `TaskStop`.
+- The four mail reads: `mcp__himmel-bus__read` (and its plugin-prefixed form),
+  `ReadNotifications` and `FetchInboxMessage`.
 - A bare `bash …/append-results.sh`, `queue-lock.sh release`,
   `wrap-subtree-check.sh` or `context-fill.sh`.
 - A bare `git [-C <dir>] add|commit|push|status|rev-parse`.
@@ -224,7 +228,7 @@ git commit -m "<subject>" -m "<body>" --trailer "Platforms tested: <os>" --trail
 |---|---|---|
 | `LIVE — CHECKPOINT <full sha of HEAD> pushed` | compact | everything, while that sha is HEAD and HEAD equals its upstream |
 | `LIVE — CHECKPOINT <full sha of HEAD> clean` | compact | everything, while that sha is HEAD, `git status --porcelain` is empty, and nothing is unpushed (HEAD equals its upstream, or HEAD is in `origin/main`) |
-| a `*-RESUME.md` beside the worker doc | handoff | everything (the worker then stops) |
+| a `*-RESUME.md` beside the worker doc that passes `brief-lint.sh` | handoff | everything (the worker then stops) |
 | last marker `WRAPPED` | both | everything |
 | last marker `BLOCKED` | both | **only the hand-off calls and reads** (Read, Grep, Glob) |
 
@@ -237,6 +241,19 @@ Notes on each unlock:
 - **The RESUME doc.** It must carry the worker doc's id (`N1364`, `N1364b` …) with
   any one-letter suffix. It must also have been modified after the session's
   first turn, so an older link of the same chain never counts.
+- **The lint.** Every such candidate runs through the primary checkout's
+  `scripts/handover/chief-kit/brief-lint.sh` (no flag, the call the launcher makes),
+  newest first, inside one budget per hook call: 6 s on a tool call, 3 s on an
+  auto-compaction, in a process group that is killed on the deadline. Exit 0 passes;
+  exit 1 is fixable (the doc can be edited); anything else is stuck (exit 2 or 3, the
+  deadline, a missing linter, or a `HANDOVER_DIR` that is not an absolute directory in
+  the hook's env). The handoff unlock holds only when every candidate passes. A
+  fixable candidate also denies the worker's `append-results.sh` call (its `BLOCKED`
+  bullet) until the doc is fixed; a stuck or unreached one never does, so the worker
+  can always report to its chief. The deny quotes lint's reason and names the
+  `> **Prior art:**` line to copy from the worker's own doc. One extra call is
+  allowed: `bash <the linter> <doc dir>/<name>-RESUME.md`. Compact mode, the
+  `WRAPPED` and `BLOCKED` tail rules and the threshold are unchanged.
 - **BLOCKED.** A `BLOCKED` is a hand-off to the chief, not an unlock. N1383
   wrote `BLOCKED` and then kept editing. A worker that cannot commit or push
   should `SendMessage` its chief, append a `BLOCKED` bullet and stop.
@@ -250,7 +267,7 @@ Notes on each unlock:
   `LIVE — CHECKPOINT <full sha of HEAD> pushed` (or `… clean` when there is
   nothing to push). Then carry on. The session compacts at its ceiling. After
   the compaction, re-read the worker system prompt and the handover doc.
-- **`handoff`.** Write `…legN<n>b-…-RESUME.md`, message the chief, and stop. A
+- **`handoff`.** Write your successor brief under your own doc's name with your label bumped one letter (`N<k>` becomes `N<k>b`, `N<k>b` becomes `N<k>c`: `<TICKET>-<next label>-<slug>-<date>-RESUME.md`), message the chief, and stop. A
   successor resumes from that doc.
 
 ## PreCompact
@@ -290,6 +307,80 @@ VM worker is a planned follow-up.
 - **Codex.** Codex wires the hook for PreToolUse only. Codex has no PreCompact
   event, and its transcripts carry no claude-hud snapshot, so the hook fails
   open there.
-- **Bypass.** Set `WORKER_SESSION_CONTEXT_HANDOFF_OK=1` (old name
-  `WORKER_SESSION_CONTEXT_HANDOFF_OK=1`, still read) in the launching shell. A per-call
+- **Bypass.** Set `WORKER_SESSION_CONTEXT_HANDOFF_OK=1` in the launching shell. A per-call
   prefix does not reach the hook.
+
+## The restore after a compaction
+
+**The 10 KB cap.** Claude Code cuts the output of a SessionStart hook that is over
+10 KB down to a 2 KB preview and a pointer to a saved file. The old read-back
+printed the worker's whole contract (`cat <name>.worker-contract.md`), and most
+contracts are over 10 KB. So in 293 of 346 read-backs over 14 days to 2026-11-28
+the worker got only the first 2 KB of its brief back, and it was always told its
+launch chief, even after a succession.
+
+**The restore.** The launcher's SessionStart `compact` hook now runs
+`python3 -I scripts/handover/compact-restore.py --doc <worker doc>` (timeout 60
+seconds). It prints a header far under the cap (under 2,000 bytes) and writes
+two mode-600 files in `HIMMEL_WORKER_RESTORE_DIR`:
+
+- `contract-<n>.md`: the launch contract, copied only when its sha256 equals
+  `HIMMEL_WORKER_CONTRACT_SHA256`, under three banner lines naming the current
+  chief, token and generation;
+- `pack-<n>.md`: every chief and operator message the session received before
+  the compaction, whole and with every token scrubbed.
+
+`n` is the first unused ordinal in the directory, so a second compaction gets
+fresh names. Line 1 of the header is `HIMMEL-RESTORE v1 n=<n>`, with
+` unresolved` when the worker's own record names a chief that the proven
+relays never reached, and ` refused=<contract|pack|cap|deadline>` when the
+restore could not be built (it then appends one `BLOCKED` bullet). Where the
+header's chief and token come from: [`retask-channel.md`](retask-channel.md).
+
+**Who gets it.** The launcher sets the restore directory
+(`$XDG_RUNTIME_DIR/himmel-restore/<name>`, else `/tmp/himmel-restore-<uid>/<name>`,
+mode 700) and one `Read(//<that dir>/**)` permission rule.
+
+| Launch | Restore hook | Gate flag |
+|---|---|---|
+| A brief worker in this himmel checkout with a chief name | yes | yes |
+| A brief worker on an adopted repository, or with no chief name | yes | no |
+| A judge, consult or release-manager launch | yes | no |
+| A `--relay` launch | yes | no |
+| A readiness launch, the claudex lane | no | no |
+
+**The gate.** With `HIMMEL_WORKER_RESTORE_GATE=1`, the guard runs the gate
+after its scope check, the subagent exemption and the PreCompact skip, and
+before `WORKER_SESSION_CONTEXT_HANDOFF_OK` and the mode check, so it holds with
+the mode off. It finds the newest compaction boundary (a main-chain row of
+`type` `system` and `subtype` `compact_boundary`) and reads the rows after it.
+It opens when they hold:
+
+- the restore's SessionStart row, not refused;
+- for each of the two files the header names, Read results with no error that
+  together cover every line from 1 to the file's `totalLines`, all reporting the
+  same `totalLines`. A read stopped by the token limit (`truncatedByTokenCap`)
+  counts only up to its second-to-last line, since its last line may be cut; the
+  header tells the worker to read on with `offset` set to the last line number
+  it was given.
+
+Until then only the hand-off calls (the same list as past the threshold,
+`is_handoff_call`) and a Read of either file pass; a bare `bash <script>`
+self-check in handoff mode does not. The deny names the two files. With no
+restore row after the boundary (the hook did not run or timed out), it prints
+the exact `BLOCKED` command to report it; with a refused row it says the restore
+was refused. While the header says ` unresolved`, the gate's texts and the mode's
+texts name no chief and point to the header.
+
+**Fail-open.** Only a transcript the gate cannot open, or no `jq`, passes. Each
+writes one stderr line and one line in `<HIMMEL_WORKER_RESTORE_DIR>/gate.log`.
+The gate reads no context fill.
+
+**Cost.** Each gated call scans the whole transcript once with a fixed-string
+`grep` for boundary rows, then parses only the rows after the newest boundary
+that name the restore header or a restore file. That took 62 ms on a synthetic
+transcript the size of the largest stored worker transcript (59 MB), and 54 to
+115 ms on that real transcript, against a budget of 300 ms per call.
+
+**Bypass.** Set `WORKER_RESTORE_GATE_OK=1` in the launching shell. A per-call
+prefix does not reach the hook.

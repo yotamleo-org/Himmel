@@ -21,8 +21,14 @@
 # title; --core-only runs it alone, for a launch that skips the prior-art check.
 # --judge skips it: a judge brief writes nothing, so no spec stands behind it.
 #
-# Exit 0 pass, 1 fail (reason on stderr), 2 usage, 3 refusal no flag clears: the core gate, the bucket rule, a salus-marked
-# brief that names a search, a resume_cwd the classifier cannot answer for, front matter that does not parse as YAML, or a
+# The guard-lib rule also runs on every brief but a judge's, --core-only included. A worker that saves an edit to a file a
+# guard runs or sources is locked out by the hook-integrity pin, so Writes naming one needs
+# HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 in the lint's own environment. The files are the project members of each
+# run-hook-with-bash.js command on an event where a failed check stops the next action, plus all they source, walked with
+# this checkout's hook-integrity.js; nothing from the brief's resume_cwd runs.
+#
+# Exit 0 pass, 1 fail (reason on stderr), 2 usage, 3 refusal no flag clears: the core gate, the bucket rule, the guard-lib
+# rule, a salus-marked brief that names a search, a resume_cwd the classifier cannot answer for, front matter that does not parse as YAML, or a
 # worker brief whose resume_cwd is in a primary checkout.
 set -u
 
@@ -33,6 +39,7 @@ while [ "${1:-}" = "--core-only" ] || [ "${1:-}" = "--judge" ] || [ "${1:-}" = "
     case "$1" in --core-only) core_only=1 ;; --judge) judge=1 ;; *) skip_bucket=1 ;; esac
     shift
 done
+key_re=""
 if [ "$#" -ne 1 ]; then
     echo "usage: brief-lint.sh [--core-only] [--judge] [--skip-bucket] <brief>" >&2
     exit 2
@@ -73,9 +80,35 @@ resolve_cli() {
     printf '%s' "$cli"
 }
 
+title_key_re() {
+    local v raw="" p out="" parts=()
+    # shellcheck source=../../lib/load-dotenv.sh
+    . "$(dirname "$0")/../../lib/load-dotenv.sh"
+    load_dotenv JIRA_PROJECTS JIRA_PROJECT_KEY 2>/dev/null
+    for v in "${JIRA_PROJECTS:-}" "${JIRA_PROJECT_KEY:-}"; do
+        case "$v" in \"*\"|\'*\') v="${v:1:${#v}-2}" ;; esac
+        raw="$raw,$v"
+    done
+    IFS=, read -r -a parts <<< "$raw"
+    for p in "${parts[@]}"; do
+        p="${p#"${p%%[![:space:]]*}"}"; p="${p%"${p##*[![:space:]]}"}"
+        p="$(printf '%s' "$p" | tr '[:lower:]' '[:upper:]')"
+        [[ "$p" =~ ^[A-Z][A-Z0-9]*$ ]] && out="${out:+$out|}$p"
+    done
+    if [ -n "$out" ]; then printf '\\b(?:%s)-[0-9]+\\b' "$out"; else printf '%s' '\b[A-Z][A-Z0-9]*-[0-9]+\b'; fi
+}
+
+mirror_heal() {
+    [ "$judge" -eq 0 ] || return 0
+    [ "$skip_bucket" -eq 0 ] || return 0
+    [ -n "$key_re" ] || key_re="$(title_key_re)"
+    python3 -I "$(dirname "$0")/mirror_heal.py" "$doc" "$(resolve_cli)" "$key_re" >&2 || true  # swallow-ok: the heal is advisory, the rules that follow still refuse an unhealed mirror
+}
+
 core_rule() {
     local cli core_err core_rc=0 core_state_root=""
     [ "$judge" -eq 0 ] || return 0
+    [ -n "$key_re" ] || key_re="$(title_key_re)"
     # The handover root turns an absolute Writes path under it into a non-core stand-in; without a resolvable root no absolute path counts.
     # shellcheck source=../../lib/load-dotenv.sh
     . "$(dirname "$0")/../../lib/load-dotenv.sh"
@@ -85,14 +118,17 @@ core_rule() {
         core_state_root="$(handover_root 2>/dev/null)" || core_state_root=""  # swallow-ok: no root means no absolute Writes path counts, which can only refuse more
     fi
     cli="$(resolve_cli)"
-    core_err="$(python3 -I - "$doc" "$cli" "$core_state_root" "$(cd "$(dirname "$0")" && pwd)" <<'PY'
+    core_err="$(python3 -I - "$doc" "$cli" "$core_state_root" "$(cd "$(dirname "$0")" && pwd)" "$key_re" <<'PY'
 import json, os, re, subprocess, sys
 from datetime import datetime
+
+sys.path.insert(0, sys.argv[4])
+from mirror_heal import mirror_root
 
 doc, cli = sys.argv[1], sys.argv[2]
 lines = open(doc, encoding='utf-8', errors='replace').read().splitlines()
 title = next((l for l in lines if l.startswith('# ')), '')
-keys = list(dict.fromkeys(re.findall(r'\b[A-Z][A-Z0-9]*-[0-9]+\b', title)))
+keys = list(dict.fromkeys(re.findall(sys.argv[5], title)))
 if not keys:
     sys.exit(0)
 doc_state_root = os.path.realpath(sys.argv[3]) if sys.argv[3] else ''
@@ -116,11 +152,17 @@ for i, line in enumerate(lines):
 # The path list comes from the one parser in holds.py, so the single-writer barrier and this core check read a Writes line the same
 # way; `text` above stays raw, because raw_docs_only needs the prose tokens.
 sys.path.insert(0, sys.argv[4])
+import minerva_siblings  # noqa: E402
 try:
     import holds  # noqa: E402
     tokens = [p for _kind, p in holds.parse_text('\n'.join(lines), os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(cli)))))]
+    basis = ' '.join(tokens)
 except Exception:  # swallow-ok: a broken holds.py must not fail the core check; it falls back to the raw split of the Writes text
     tokens = [t.rstrip('.,;:)]') for t in re.findall(r'[\w.+@/-]+', text)]
+    basis = ''
+sibling_paths = minerva_siblings.sibling_set(basis, doc_state_root)
+text = minerva_siblings.fold(text, doc_state_root, basis)
+tokens = [p for p in tokens if p not in sibling_paths]
 paths, stray_absolute = [], False
 for p in tokens:
     if p.startswith('/'):
@@ -206,14 +248,14 @@ def per_key(out, ks, spec=False):
         t = line.split()
         if spec and t[:2] == ['SPEC', 'ok'] and len(t) >= 4:
             got[t[2]] = line
-        elif t and (t[0] in ('SPEC-STALE', 'NO-SPEC') if spec else t[0] in ('CORE', 'NOT-CORE', 'BYPASS', 'BYPASS-NEEDS-SPEC', 'UNKNOWN')) and len(t) >= {'CORE': 3, 'BYPASS': 4, 'BYPASS-NEEDS-SPEC': 4}.get(t[0], 2):
+        elif t and (t[0] in ('SPEC-STALE', 'NO-SPEC', 'SPEC-NEEDS-OPERATOR', 'SPEC-SIGNER-UNKNOWN') if spec else t[0] in ('CORE', 'NOT-CORE', 'BYPASS', 'BYPASS-NEEDS-SPEC', 'UNKNOWN')) \
+                and len(t) >= {'CORE': 3, 'BYPASS': 4, 'BYPASS-NEEDS-SPEC': 4, 'SPEC-NEEDS-OPERATOR': 5, 'SPEC-SIGNER-UNKNOWN': 4}.get(t[0], 2):
             got[t[1]] = line  # a line shorter than its verb needs is no answer: a truncated BYPASS must never read as a bypass
     return {k: got[k] for k in ks if k in got}
 
 groups = {}
 for k in keys:
-    mirror = os.environ.get('BRIEF_LINT_MIRROR') or os.path.expanduser('~/.himmel/state/jira-mirror/' + k.split('-')[0])
-    mirror = os.path.abspath(mirror)
+    mirror = mirror_root(k)
     # no usable Writes path: classify by the paths the ticket itself names
     groups.setdefault((mirror, tuple(paths or ticket_paths(mirror, k)), docs_only and bool(paths)), []).append(k)
 verdict, spec = {}, {}
@@ -256,6 +298,15 @@ for k in keys:
         refusals.append('core brief %s is core and its %s bypass waives the signature, never the spec: %s; run minerva to one critic round (a docs-only design leg may write it), then jira release operator spec-review' % (k, t[2], ' '.join(t[3:])))
     if t[0] == 'UNKNOWN':
         refusals.append('core brief %s is not in the Jira mirror, so neither core nor a bypass can be proven; refresh the mirror, then re-run' % k)
+    elif t[0] == 'CORE' and spec[k].split()[0] == 'SPEC-NEEDS-OPERATOR':
+        s = spec[k].split()
+        refusals.append("core brief %s is core (%s) and needs the operator's own signature (%s): the chief's signature %s does not count; "
+                        'see jira release signer-check %s, then the operator signs it (jira release operator spec <release> ... --signer operator --supersedes %s)'
+                        % (k, ' '.join(t[2:]), s[-1], s[-2], k, s[-2]))
+    elif t[0] == 'CORE' and spec[k].split()[0] == 'SPEC-SIGNER-UNKNOWN':
+        s = spec[k].split(None, 3)
+        refusals.append('core brief %s is core (%s) and its chief signature %s cannot be checked: signer records unreadable: %s; repair the release named, then re-run'
+                        % (k, ' '.join(t[2:]), s[2], s[3]))
     elif t[0] == 'CORE' and not spec[k].startswith('SPEC ok'):
         refusals.append('core brief %s is core (%s) and has no signed minerva spec: %s; run minerva, then jira release operator spec' % (k, ' '.join(t[2:]), spec[k]))
 if refusals:
@@ -273,18 +324,17 @@ bucket_rule() {
     local cli ran=0 bucket_err bucket_rc=0
     [ "$judge" -eq 0 ] || return 0
     [ "$skip_bucket" -eq 0 ] || return 0
+    [ -n "$key_re" ] || key_re="$(title_key_re)"
     cli="$(resolve_cli)"
     worker_doc_has_run "$doc" && ran=1
-    bucket_err="$(python3 -I - "$doc" "$cli" "$ran" <<'PY'
+    bucket_err="$(python3 -I - "$doc" "$cli" "$ran" "$(cd "$(dirname "$0")" && pwd)" "$key_re" <<'PY'
 import os, re, subprocess, sys
 
+sys.path.insert(0, sys.argv[4])
+from mirror_heal import brief_keys, mirror_root
+
 doc, cli, ran = sys.argv[1], sys.argv[2], sys.argv[3] == '1'
-lines = open(doc, encoding='utf-8', errors='replace').read().splitlines()
-title = next((l for l in lines if l.startswith('# ')), '')
-keys = list(dict.fromkeys(re.findall(r'\b[A-Z][A-Z0-9]*-[0-9]+\b', title)))
-named = re.search(r'[A-Z][A-Z0-9]*-[0-9]+', os.path.basename(doc))
-if named and named.group(0) not in keys:
-    keys.append(named.group(0))
+keys = brief_keys(doc, sys.argv[5])
 if not keys:
     sys.exit(0)
 
@@ -304,8 +354,7 @@ def failed(why):
 
 groups = {}
 for k in keys:
-    mirror = os.environ.get('BRIEF_LINT_MIRROR') or os.path.expanduser('~/.himmel/state/jira-mirror/' + k.split('-')[0])
-    groups.setdefault(os.path.abspath(mirror), []).append(k)
+    groups.setdefault(mirror_root(k), []).append(k)
 
 VERDICTS = ('IN', 'NONE', 'APPROVED', 'DONE', 'OUTSIDE', 'FAILED')
 got = {}
@@ -349,7 +398,7 @@ for k in keys:
             continue
         version, current, opened = m.groups()
         refusals.append(
-            '%s is in %s, current is %s, %s open. Why this ticket and not the bucket? If the operator approved it as out of version: '
+            '%s is in %s, current is %s, %s open. A ticket in a later version is there on purpose: the door places it by priority. Why this ticket and not the bucket? If the operator approved it as out of version: '
             '`jira release operator out-of-version`. To place it in the bucket: `jira release request`, and the release manager rules it. '
             'Do not use an approval to run parallel work outside the bucket. At 0 open the version is done: run READY, and the operator '
             'releases it in Jira.' % (k, 'no version' if version == 'none' else version, current, opened))
@@ -362,6 +411,230 @@ PY
         echo "brief-lint: $doc: $bucket_err" >&2
         exit 3
     fi
+}
+
+IFS= read -r -d '' GL_TOKENS_PY <<'PY' || true  # swallow-ok: read -d '' returns 1 at the end of the text, by design
+import os, re, sys
+
+doc, root, kit = sys.argv[1], sys.argv[2], sys.argv[3]
+text = open(doc, encoding='utf-8', errors='replace').read()
+roots = [root.rstrip('/'), os.path.realpath(root)]
+sys.path.insert(0, kit)
+
+def under_root(p):
+    for r in roots:
+        if p == r:
+            return ''
+        if p.startswith(r + '/'):
+            return p[len(r) + 1:]
+    return None
+
+out = []
+try:
+    import holds
+    for kind, p in holds.parse_text(text, root):
+        if kind == 'file':
+            for r in roots:
+                got = holds.normalize(r, p)
+                if got and got[0] != '_abs':
+                    out.append(('file', got[1]))
+                    break
+        else:
+            rel = under_root(os.path.normpath(p)) if os.path.isabs(p) else os.path.normpath(p)
+            if rel is not None:
+                out.append(('tree', '' if rel in ('', '.') else holds.canon(rel, root).rstrip('/') + '/'))
+except Exception as ex:
+    print('brief-lint: holds.py could not read the Writes line (%s: %s); reading it by the raw split' % (type(ex).__name__, ex), file=sys.stderr)
+    out = []
+    lines = text.splitlines()
+    scope = ''
+    for i, line in enumerate(lines):
+        if line.startswith('> **Writes:**'):
+            scope += ' ' + line[len('> **Writes:**'):]
+            for nxt in lines[i + 1:]:
+                if not nxt.startswith('> ') or nxt.startswith('> **'):
+                    break
+                scope += ' ' + nxt[2:]
+    for tok in (t.rstrip('.,;:)]') for t in re.findall(r'[\w.+@/-]+', scope)):
+        if not tok.strip('./-'):
+            continue
+        n = os.path.normpath(tok)
+        rel = under_root(n) if os.path.isabs(n) else n
+        if rel is None:
+            continue
+        if tok.endswith('/') or rel == '' or os.path.isdir(os.path.join(root, rel)):
+            out.append(('tree', '' if rel == '' else rel + '/'))
+        else:
+            out.append(('file', rel))
+could_name_a_closure_file = any(k == 'tree' or p.endswith('.sh') for k, p in out)
+if not could_name_a_closure_file:
+    sys.exit(10)
+for k, p in out:
+    print('%s\t%s' % (k, p))
+PY
+
+IFS= read -r -d '' GL_WALK_JS <<'JS' || true  # swallow-ok: read -d '' returns 1 at the end of the text, by design
+const fs = require('fs');
+const path = require('path');
+const [resolver, rootArg, pluginsDir, tokenText, eventText] = process.argv.slice(1);
+function Unreadable(m) { this.message = m; }
+try {
+  const kit = require(path.resolve(resolver));
+  const root = fs.realpathSync(rootArg);
+  const tokens = tokenText.split('\n').filter(Boolean).map((l) => l.split('\t'));
+  const pinned = tokens.some(([k, p]) => kit.PIN_DIRS.some((d) => (k === 'file'
+    ? p.startsWith(`${d}/`) : `${d}/`.startsWith(p) || p.startsWith(`${d}/`))));
+  if (!pinned) process.exit(0);
+  const files = [];
+  const settings = path.join(root, '.claude', 'settings.json');
+  if (fs.existsSync(settings)) files.push([settings, '.claude/settings.json']);
+  if (fs.existsSync(pluginsDir)) {
+    for (const name of fs.readdirSync(pluginsDir).sort()) {
+      const f = path.join(pluginsDir, name, 'hooks', 'hooks.json');
+      if (fs.existsSync(f)) files.push([f, `marketplace/plugins/${name}/hooks/hooks.json`]);
+    }
+  }
+  const skip = new Set(eventText.split(' '));
+  const members = new Set();
+  const PROJECT = [/^"\$CLAUDE_PROJECT_DIR\/([A-Za-z0-9._/-]+\.sh)"$/, /^"\$\{CLAUDE_PROJECT_DIR\}\/([A-Za-z0-9._/-]+\.sh)"$/,
+    /^\$CLAUDE_PROJECT_DIR\/([A-Za-z0-9._/-]+\.sh)$/, /^\$\{CLAUDE_PROJECT_DIR\}\/([A-Za-z0-9._/-]+\.sh)$/];
+  const bare = (w) => w.replace(/["']/g, '');
+  const readSegmentAsParseHookArgs = (segment, where) => {
+    const bad = (word) => { throw new Unreadable(`cannot read hook command ${where} as members (${word}): refusing rather than reading it as none`); };
+    const words = segment.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+|["']/g) || [];
+    let chain = false;
+    let lifecycle = false;
+    let optional = false;
+    let failClosed = false;
+    let entryTimeout = false;
+    let i = 0;
+    while (i < words.length && bare(words[i]).startsWith('--')) {
+      const flag = bare(words[i]);
+      if (flag === '--chain') chain = true;
+      else if (flag === '--lifecycle') lifecycle = true;
+      else if (flag.startsWith('--entry-timeout-s')) {
+        const seconds = /^--entry-timeout-s=([1-9][0-9]*)$/.exec(flag);
+        if (!seconds || +seconds[1] < 61 || +seconds[1] > 600 || entryTimeout || bare(words[i - 1] || '') !== '--chain') bad(flag);
+        entryTimeout = true;
+      } else if (flag === '--optional') optional = true;
+      else if (flag === '--fail-closed-when') {
+        if (!/^[A-Za-z_][A-Za-z0-9_]*=/.test(bare(words[i + 1] || ''))) bad(words[i + 1] || flag);
+        failClosed = true;
+        i += 1;
+      } else bad(flag);
+      i += 1;
+    }
+    const rest = words.slice(i);
+    if (!rest.length) bad('(no member)');
+    if (failClosed && !optional) bad('--fail-closed-when');
+    if (chain && (optional || failClosed)) bad('--chain');
+    if (lifecycle && !chain) bad('--lifecycle');
+    if (lifecycle && entryTimeout) bad('--entry-timeout-s');
+    for (const word of chain ? rest : [rest[0]]) {
+      if (word.startsWith('${CLAUDE_PLUGIN_ROOT}') || word.startsWith('"${CLAUDE_PLUGIN_ROOT}')) continue;
+      const hit = PROJECT.map((re) => word.match(re)).find(Boolean);
+      if (!hit || hit[1].split('/').includes('..')) bad(word);
+      if (!chain) {
+        process.env.CLAUDE_PROJECT_DIR = root;
+        if (kit.isWatchdogMember(path.join(root, hit[1]))) continue;
+      }
+      members.add(hit[1]);
+    }
+  };
+  for (const [file, shown] of files) {
+    const hooks = JSON.parse(fs.readFileSync(file, 'utf8')).hooks || {};
+    for (const event of Object.keys(hooks)) {
+      if (skip.has(event)) continue;
+      let n = 0;
+      for (const group of hooks[event]) {
+        for (const hook of group.hooks || []) {
+          n += 1;
+          const command = String(hook.command || '');
+          const found = /run-hook-with-bash\.js["']?/g;
+          while (found.exec(command)) {
+            readSegmentAsParseHookArgs(command.slice(found.lastIndex).split(/;|&&|\|\|/)[0], `${shown} ${event} #${n}`);
+          }
+        }
+      }
+    }
+  }
+  const libsOf = new Map();
+  const closure = new Map();
+  const isFile = (f) => {
+    try { return fs.statSync(f).isFile(); } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false; throw e; }
+  };
+  for (const member of members) {
+    const start = path.join(root, member);
+    if (!isFile(start)) continue;
+    const seen = new Set([start]);
+    const queue = [start];
+    while (queue.length) {
+      const file = queue.shift();
+      const rel = path.relative(root, file);
+      if (!closure.has(rel)) closure.set(rel, new Set());
+      closure.get(rel).add(member);
+      if (!libsOf.has(file)) libsOf.set(file, kit.sourcedClosure(file, root).libs);
+      for (const lib of libsOf.get(file)) {
+        const inside = path.relative(root, lib);
+        if (seen.has(lib) || inside.startsWith('..') || path.isAbsolute(inside) || !isFile(lib)) continue;
+        seen.add(lib);
+        queue.push(lib);
+      }
+    }
+  }
+  for (const rel of [...closure.keys()].sort()) process.stdout.write(`${[rel, ...[...closure.get(rel)].sort()].join('\t')}\n`);
+} catch (e) {
+  process.stdout.write(`${String((e && e.message) || e).split('\n')[0]}\n`);
+  process.exitCode = e instanceof Unreadable ? 4 : 5;
+}
+JS
+
+IFS= read -r -d '' GL_VERDICT_PY <<'PY' || true  # swallow-ok: read -d '' returns 1 at the end of the text, by design
+import os, sys
+
+doc, tokens, closure = sys.argv[1], sys.argv[2], sys.argv[3]
+rows = [l.split('\t') for l in closure.splitlines() if l]
+toks = [l.split('\t') for l in tokens.splitlines() if l]
+hits = sorted((r for r in rows if any(r[0] == p if k == 'file' else r[0].startswith(p) for k, p in toks)), key=lambda r: r[0])
+if not hits:
+    sys.exit(0)
+more = ', and %d more' % (len(hits) - 5) if len(hits) > 5 else ''
+if os.environ.get('HIMMEL_HOOK_INTEGRITY_BYPASS_OK') == '1':
+    print('brief-lint: guard-lib bypass=hook-integrity %s%s' % (', '.join(r[0] for r in hits[:5]), more), file=sys.stderr)
+    sys.exit(0)
+named = ', '.join('%s (run by %s%s)' % (r[0], r[1], ' +%d' % (len(r) - 2) if len(r) > 2 else '') for r in hits[:5])
+print('brief-lint: %s: launch with HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 ("hook": true in workers.json) only if the ticket edits these files the pinned guards run, else drop them from Writes: %s%s' % (doc, named, more), file=sys.stderr)
+print('fix: gen-briefs.py exports the bypass in the launcher of a "hook": true worker; for a hand launch, export HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 in the shell that runs headed-arm-worker.sh. The bypass switches off the integrity pin and the worker write fence\'s pin-dir and anchor fences for the whole session', file=sys.stderr)
+sys.exit(3)
+PY
+
+guard_lib_rule() {
+    local NON_LOCKOUT_EVENTS kit resolver tokens closure rc=0
+    NON_LOCKOUT_EVENTS="Stop SubagentStop TeammateIdle TaskCompleted PreCompact PostToolUse PostToolUseFailure SessionStart SessionEnd Notification PermissionDenied"
+    [ "$judge" -eq 0 ] || return 0
+    { [ "${cwd#/}" != "$cwd" ] && [ -d "$cwd" ]; } || return 0
+    kit="$(cd "$(dirname "$0")" && pwd)"
+    tokens="$(python3 -I -c "$GL_TOKENS_PY" "$doc" "$cwd" "$kit")" || rc=$?
+    [ "$rc" -ne 10 ] || return 0
+    if [ "$rc" -ne 0 ]; then
+        echo "brief-lint: $doc: cannot work out which files the pinned guards run under $cwd (the Writes line could not be read, exit $rc): refusing rather than reading it as none" >&2
+        exit 3
+    fi
+    resolver="$kit/../../hooks/hook-integrity.js"
+    if [ ! -f "$resolver" ]; then
+        echo "brief-lint: guard-lib skipped=no-resolver $resolver" >&2
+        return 0
+    fi
+    closure="$(node -e "$GL_WALK_JS" "$resolver" "$cwd" "$kit/../../../marketplace/plugins" "$tokens" "$NON_LOCKOUT_EVENTS")" || rc=$?
+    if [ "$rc" -eq 4 ]; then
+        echo "brief-lint: $doc: $closure" >&2
+        exit 3
+    elif [ "$rc" -ne 0 ]; then
+        echo "brief-lint: $doc: cannot work out which files the pinned guards run under $cwd (${closure:-node exited $rc}): refusing rather than reading it as none" >&2
+        exit 3
+    fi
+    rc=0; python3 -I -c "$GL_VERDICT_PY" "$doc" "$tokens" "$closure" || rc=$?
+    [ "$rc" -eq 0 ] || exit 3
 }
 
 # The directory the worker starts in, read the way headed-arm-worker.sh reads it: the front-matter line, trimmed, quotes
@@ -546,6 +819,8 @@ if [ "$judge" -eq 0 ] && [ -n "$cwd" ] && grep -Eq '^> \*\*Contract:\*\*' "$doc"
 fi
 
 if [ "$core_only" -eq 1 ]; then
+    guard_lib_rule
+    mirror_heal
     core_rule
     bucket_rule
     exit 0
@@ -684,6 +959,8 @@ if [ "$judge" -eq 0 ] && grep -Eq '^> \*\*Contract:\*\*' "$doc" && ! worker_doc_
     fi
 fi
 
+guard_lib_rule
+mirror_heal
 core_rule
 bucket_rule
 exit 0

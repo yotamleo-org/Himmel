@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,7 +20,7 @@ const FAR_RESET = '2099-01-01T00:00:00Z';
 function fixture() {
   const dir = mkdtempSync(join(T, 'case-'));
   const now = Math.floor(Date.now() / 1000);
-  const config = { version: 1, accounts: {
+  const config = { version: 1, enforce_budget: true, accounts: {
     A: { organization_id: 'org-a', cycle_id: 'cycle-a', cap_usd: '1.00', reset_at: FAR_RESET },
     B: { organization_id: 'org-b', cycle_id: 'cycle-b', cap_usd: '2.00', reset_at: FAR_RESET },
   } };
@@ -823,13 +823,42 @@ function withC(f) {
 
 // The operator's "BANK-UNKNOWN invalid-account-config" alert: the station config carried a C row before PR 4669 put C
 // in the account set, and one unknown row refuses the whole config (fail-closed, kept). With C known it is gone.
-test('one account row outside A, B and C refuses every pick with invalid-account-config; a C row does not', () => {
+test('one account row outside the account set (E) refuses every pick with invalid-account-config; C and D rows do not', () => {
   const f = fixture();
   withC(f);
+  withD(f);
   assert.equal(pickUsd(f, '0.01').verdict, 'PROCEED');
-  f.config.accounts.D = { organization_id: 'org-d', cycle_id: 'cycle-d', cap_usd: '1.00', reset_at: FAR_RESET };
+  f.config.accounts.E = { organization_id: 'org-e', cycle_id: 'cycle-e', cap_usd: '1.00', reset_at: FAR_RESET };
   f.save();
   assert.deepEqual(pickUsd(f, '0.01'), { verdict: 'BANK-UNKNOWN', reason: 'invalid-account-config' });
+});
+
+function withD(f) {
+  f.config.accounts.D = { organization_id: 'org-d', cycle_id: 'cycle-d', cap_usd: '50.00', reset_at: FAR_RESET };
+  f.snapshot.accounts.D = { ...f.snapshot.accounts.A, organization_id: 'org-d', cycle_id: 'cycle-d', grant_usd: '50.00', remaining_usd: '50.00', expires_at: f.now + 30 };
+  f.save();
+}
+
+test('account D reports its own cap by the explicit name; E is account-required', () => {
+  const f = fixture();
+  withD(f);
+  const run = (account) => spawnSync(process.execPath, [SUT, 'status', '--usd', '1'], { env: { ...f.env, HIMMEL_API_ACCOUNT: account }, encoding: 'utf8' });
+  const d = run('D');
+  assert.equal(d.status, 0, d.stderr);
+  assert.equal(JSON.parse(d.stdout).verdict, 'PROCEED');
+  assert.equal(JSON.parse(run('E').stdout).reason, 'account-required');
+});
+
+test('auto ranks D like A, B and C: a funded D that expires first wins, and --only B,D answers D', () => {
+  const f = fixture();
+  withC(f);
+  withD(f);
+  const pick = (...extra) => JSON.parse(spawnSync(process.execPath, [SUT, 'pick', '--usd', '0.01', ...extra], { env: f.env, encoding: 'utf8' }).stdout);
+  assert.equal(pick().account, 'D');
+  assert.equal(pick('--only', 'B,D').account, 'D');
+  f.snapshot.accounts.D.remaining_usd = '0';
+  f.save();
+  assert.equal(pick().account, 'C');
 });
 
 test('account C reports its own 200.00 cap by the explicit name', () => {
@@ -892,7 +921,7 @@ test('a fresh B short of the budget is refused for a role mapped to B, never ser
 
 test('pick --only with an unknown letter or a bare flag is invalid-arguments', () => {
   const f = fixture();
-  assert.deepEqual(pickOnly(f, '0.01', 'D'), { verdict: 'BANK-UNKNOWN', reason: 'invalid-arguments' });
+  assert.deepEqual(pickOnly(f, '0.01', 'E'), { verdict: 'BANK-UNKNOWN', reason: 'invalid-arguments' });
   const r = spawnSync(process.execPath, [SUT, 'pick', '--usd', '0.01', '--only'], { env: f.env, encoding: 'utf8' });
   assert.deepEqual(JSON.parse(r.stdout), { verdict: 'BANK-UNKNOWN', reason: 'invalid-arguments' });
 });
@@ -905,12 +934,41 @@ const accountsOut = (f) => {
 const tagOf = (f, account = 'A') => accountsOut(f).find((x) => x.account === account);
 const mark = (f, account = 'A') => spawnSync(process.execPath, [SUT, 'exhausted'], { env: { ...f.env, HIMMEL_API_ACCOUNT: account }, encoding: 'utf8' });
 
-test('the accounts CLI tags a funded fresh account room and an absent C not configured', () => {
+test('the accounts CLI tags a funded fresh account room and absent C and D not configured', () => {
   const f = fixture();
   const rows = accountsOut(f);
-  assert.deepEqual(rows.map((x) => x.account), ['A', 'B', 'C']);
-  assert.deepEqual(rows[0], { account: 'A', configured: true, cap_usd: '1.000000', tag: 'room' });
-  assert.deepEqual(rows[2], { account: 'C', configured: false, cap_usd: null, tag: 'not configured' });
+  assert.deepEqual(rows.map((x) => x.account), ['A', 'B', 'C', 'D']);
+  assert.deepEqual(rows[0], { account: 'A', configured: true, cap_usd: '1.000000', tag: 'room', key: 'none' });
+  assert.deepEqual(rows[2], { account: 'C', configured: false, cap_usd: null, tag: 'not configured', key: 'none' });
+  assert.deepEqual(rows[3], { account: 'D', configured: false, cap_usd: null, tag: 'not configured', key: 'none' });
+});
+
+const keyWithUnprintedFifthFromEnd = (l) => `sk-ant-dummy-account-${l.toLowerCase()}-key-0000^${l}k4w`;
+const writeKey = (f, l, key = keyWithUnprintedFifthFromEnd(l)) => writeFileSync(join(f.dir, `key-${l}.env`), `ANTHROPIC_API_KEY=${key}\n`, { mode: 0o600 });
+
+test('the accounts CLI shows each configured key as its last 4 characters, and key: none with no readable key', () => {
+  const f = fixture();
+  withC(f);
+  withD(f);
+  for (const l of ['A', 'C', 'D']) writeKey(f, l);
+  const r = spawnSync(process.execPath, [SUT, 'accounts'], { env: f.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const rows = JSON.parse(r.stdout);
+  for (const l of ['A', 'C', 'D']) assert.equal(rows.find((x) => x.account === l).key, `...${l}k4w`, l);
+  assert.equal(rows.find((x) => x.account === 'B').key, 'none');
+  for (const text of [r.stdout, r.stderr]) {
+    assert.ok(!text.includes('^'), 'the 5th character from the end of a key leaked');
+    for (const l of ['A', 'C', 'D']) assert.ok(!text.includes(keyWithUnprintedFifthFromEnd(l).slice(0, -4)), `the head of key ${l} leaked`);
+  }
+});
+
+test('a key file with no ANTHROPIC_API_KEY line or an empty value shows key: none', () => {
+  const f = fixture();
+  writeFileSync(join(f.dir, 'key-A.env'), 'OTHER=1\n', { mode: 0o600 });
+  writeKey(f, 'B', '');
+  const rows = accountsOut(f);
+  assert.equal(rows.find((x) => x.account === 'A').key, 'none');
+  assert.equal(rows.find((x) => x.account === 'B').key, 'none');
 });
 
 test('the accounts CLI tags a reading older than 24 h stale reading and a missing row no reading', () => {
@@ -958,7 +1016,7 @@ test('the accounts CLI reports an unreadable account config with the reason the 
   const f = fixture();
   writeFileSync(f.paths.config, '{not json');
   assert.deepEqual(accountsOut(f), { accounts: 'unreadable', reason: 'unreadable-state' });
-  f.config.accounts.D = { organization_id: 'org-d', cycle_id: 'cycle-d', cap_usd: '1.00' };
+  f.config.accounts.E = { organization_id: 'org-e', cycle_id: 'cycle-e', cap_usd: '1.00' };
   f.save();
   assert.deepEqual(accountsOut(f), { accounts: 'unreadable', reason: 'invalid-account-config' });
 });
@@ -1021,4 +1079,172 @@ test('K3: key-ok with no mark prints none and leaves the ledger bytes and mtime 
   const g = fixture();
   assert.equal(keyVerb(g, 'key-ok').stdout, 'none\n');
   assert.equal(existsSync(g.paths.state), false);
+});
+
+test('K4: clear-exhausted removes the exhausted mark, prints cleared, and the tag returns to the credit tag', () => {
+  const f = fixture();
+  assert.equal(mark(f, 'A').status, 0);
+  assert.equal(tagOf(f, 'A').tag, 'marked exhausted');
+  const r = keyVerb(f, 'clear-exhausted');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, 'cleared\n');
+  assert.equal(Object.hasOwn(ledger(f).accounts.A, 'exhausted_at'), false);
+  assert.equal(tagOf(f, 'A').tag, 'room');
+});
+
+test('K5: clear-exhausted with no mark prints none and leaves the ledger bytes unchanged', () => {
+  const f = fixture();
+  assert.equal(keyVerb(f, 'key-rejected').status, 0);
+  const before = readFileSync(f.paths.state);
+  const r = keyVerb(f, 'clear-exhausted');
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, 'none\n');
+  assert.deepEqual(readFileSync(f.paths.state), before);
+  const g = fixture();
+  assert.equal(keyVerb(g, 'clear-exhausted').stdout, 'none\n');
+  assert.equal(existsSync(g.paths.state), false);
+});
+
+const LOCK_TIMEOUT = { HIMMEL_API_CALL_TIMEOUT_S: '60', HIMMEL_API_LOCK_WAIT_MS: '100' };
+const age = (path, seconds) => { const t = Date.now() / 1000 - seconds; utimesSync(path, t, t); };
+const statusOf = (f, extra = {}) => JSON.parse(spawnSync(process.execPath, f.args('status'), { env: { ...f.env, ...extra }, encoding: 'utf8' }).stdout);
+
+test('an empty lock older than the call timeout with no live holder is recovered, and status reads normally', () => {
+  const f = fixture();
+  const lock = `${f.paths.state}.lock`;
+  mkdirSync(lock); age(lock, 120);
+  const r = statusOf(f, LOCK_TIMEOUT);
+  assert.equal(r.verdict, 'PROCEED', JSON.stringify(r));
+  assert.equal(existsSync(lock), false);
+  const g = fixture();
+  mkdirSync(`${g.paths.state}.lock`);
+  const y = statusOf(g, LOCK_TIMEOUT);
+  assert.equal(y.reason, 'ledger-locked-or-unwritable');
+  assert.equal(existsSync(`${g.paths.state}.lock`), true);
+});
+
+test('a lock that holds a file, or whose recorded holder is alive, is left alone however old, and the refusal names the path and age', () => {
+  const f = fixture();
+  const lock = `${f.paths.state}.lock`;
+  mkdirSync(lock); writeFileSync(join(lock, 'ledger.json'), '{}'); age(lock, 120);
+  const r = statusOf(f, LOCK_TIMEOUT);
+  assert.equal(r.reason, 'ledger-locked-or-unwritable');
+  assert.ok(r.detail.includes(lock), r.detail);
+  assert.match(r.detail, /age 1[0-9]{2}s/);
+  assert.equal(existsSync(join(lock, 'ledger.json')), true);
+  const g = fixture();
+  const held = `${g.paths.state}.lock`;
+  const holder = spawn('sleep', ['30']);
+  try {
+    mkdirSync(held); writeFileSync(`${held}.pid`, `${holder.pid}\n`); age(held, 120);
+    assert.equal(statusOf(g, LOCK_TIMEOUT).reason, 'ledger-locked-or-unwritable');
+    assert.equal(existsSync(held), true);
+  } finally { holder.kill(); }
+  const h = fixture();
+  const dead = `${h.paths.state}.lock`;
+  const gone = spawnSync('sh', ['-c', 'echo $$']).stdout.toString().trim();
+  mkdirSync(dead); writeFileSync(`${dead}.pid`, `${gone}\n`); age(dead, 120);
+  assert.equal(statusOf(h, LOCK_TIMEOUT).verdict, 'PROCEED');
+  assert.equal(existsSync(dead), false);
+});
+
+test('a stale empty ledger lock behind a stale empty reclaim lock is reclaimed, and the next status reads PROCEED', () => {
+  const f = fixture();
+  const lock = `${f.paths.state}.lock`;
+  const guard = `${lock}.reclaim`;
+  mkdirSync(lock); mkdirSync(guard); age(lock, 120); age(guard, 120);
+  const r = statusOf(f, LOCK_TIMEOUT);
+  assert.equal(r.verdict, 'PROCEED', JSON.stringify(r));
+  assert.equal(existsSync(lock), false);
+  assert.equal(existsSync(guard), false);
+});
+
+const guardOf = (lock, n) => { const s = statSync(lock); return `${lock}.reclaim.${s.ino}-${Math.floor(s.mtimeMs)}.${n}`; };
+
+test('a crashed reclaim of this lock is superseded after the bound, and its guard goes with the lock', () => {
+  const f = fixture();
+  const lock = `${f.paths.state}.lock`;
+  mkdirSync(lock); age(lock, 120);
+  const first = guardOf(lock, 0);
+  const second = guardOf(lock, 1);
+  mkdirSync(first); age(first, 120);
+  const r = statusOf(f, LOCK_TIMEOUT);
+  assert.equal(r.verdict, 'PROCEED', JSON.stringify(r));
+  for (const p of [lock, first, second]) assert.equal(existsSync(p), false, p);
+});
+
+test('a young reclaim guard, one that holds a file, or one with a live holder keeps the lock and is left alone', () => {
+  for (const shape of ['young', 'contents', 'live-holder']) {
+    const f = fixture();
+    const lock = `${f.paths.state}.lock`;
+    mkdirSync(lock); age(lock, 120);
+    const guard = guardOf(lock, 0);
+    mkdirSync(guard);
+    if (shape === 'contents') writeFileSync(join(guard, 'x'), '');
+    if (shape === 'live-holder') writeFileSync(`${guard}.pid`, `${process.pid}\n`);
+    if (shape !== 'young') age(guard, 120);
+    assert.equal(statusOf(f, LOCK_TIMEOUT).reason, 'ledger-locked-or-unwritable', shape);
+    assert.equal(existsSync(guard), true, shape);
+    assert.equal(existsSync(lock), true, shape);
+  }
+});
+
+test('a ledger lock whose recorded holder is alive is never reclaimed, even past a stale reclaim lock', () => {
+  const f = fixture();
+  const lock = `${f.paths.state}.lock`;
+  const guard = `${lock}.reclaim`;
+  mkdirSync(lock); writeFileSync(`${lock}.pid`, `${process.pid}\n`); mkdirSync(guard); age(lock, 120); age(guard, 120);
+  assert.equal(statusOf(f, LOCK_TIMEOUT).reason, 'ledger-locked-or-unwritable');
+  assert.equal(existsSync(lock), true);
+});
+
+test('a new grant row counts the spend its reading already billed once, and spend from before the grant not at all', () => {
+  const f = fixture();
+  const starts = Math.floor(Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`) / 1000);
+  const ledger = { version: 1, accounts: { A: { organization_id: 'org-a', cycle_id: 'cycle-a', discrepancy: false, jobs: {
+    before: { status: 'settled', maximum_usd: '1.000000', actual_usd: '1.000000', reserved_at: starts - 100, timeout_s: 60 },
+    inside: { status: 'settled', maximum_usd: '0.500000', actual_usd: '0.500000', reserved_at: Math.min(starts + 1, f.now), timeout_s: 60 },
+  } } } };
+  writeFileSync(f.paths.state, JSON.stringify(ledger));
+  const day = (t) => new Date(t * 1000).toISOString().slice(0, 10);
+  const r = spawnSync(process.execPath, [join(HERE, '..', 'api-lane', 'grant-snapshot.mjs'), 'A', '1.40', '2.00', day(starts), day(starts + 30 * 86400)],
+    { env: f.env, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const s = statusOf(f);
+  assert.equal(s.spent_est_usd, '0.600000', JSON.stringify(s));
+  assert.equal(s.verdict, 'PROCEED');
+});
+
+test('accounts C and D with a snapshot row and no reset_at read their snapshot, never invalid-config', () => {
+  const f = fixture();
+  withC(f);
+  delete f.config.accounts.C.reset_at;
+  f.save();
+  const r = statusOf(f, { HIMMEL_API_ACCOUNT: 'C' });
+  assert.equal(r.verdict, 'PROCEED', JSON.stringify(r));
+  assert.equal(r.source, 'operator-console-snapshot');
+});
+
+test('status names an exhaustion mark still in force, and not one that a clear removed', () => {
+  const f = fixture();
+  f.snapshot.accounts.A.observed_at = f.now - 200; f.save();
+  f.call('exhausted');
+  assert.equal(f.call().marked_exhausted, true);
+  assert.equal(spawnSync(process.execPath, f.args('clear-exhausted'), { env: f.env, encoding: 'utf8' }).stdout, 'cleared\n');
+  assert.equal(f.call().marked_exhausted, false);
+});
+
+test('under optional routing a fresh reading with too little left is only our estimate: our cap admits, and refuses past it', () => {
+  const f = fixture();
+  f.snapshot.accounts.A.remaining_usd = '0'; f.save();
+  const opt = { ...f.env, HIMMEL_API_SNAPSHOT_OPTIONAL: '1' };
+  const reserve = (id, usd) => JSON.parse(spawnSync(process.execPath, f.args('reserve', ['--id', id, '--usd', usd]), { env: opt, encoding: 'utf8' }).stdout);
+  const ok = reserve('one', '0.60');
+  assert.equal(ok.verdict, 'PROCEED', JSON.stringify(ok));
+  assert.equal(ok.over_estimate, true);
+  const over = reserve('two', '0.60');
+  assert.equal(over.verdict, 'SKIPPED-BANK');
+  assert.equal(over.reason, 'over-cap');
+  // an explicit call without the optional flag keeps refusing on the reading
+  assert.equal(f.call('reserve', ['--id', 'three', '--usd', '0.10']).verdict, 'SKIPPED-BANK');
 });

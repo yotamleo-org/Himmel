@@ -29,14 +29,30 @@
 #     cfg` (quotes), `cat cfg 2>/dev/null` (redirect), `grep x cfg | head`,
 #     a CRLF-terminated read and a trailing `# comment` are all denied; the
 #     deny message points at the quote-free reads and the Read tool.
+#     Two more Bash rules run first. A path operand spelled through a symlinked
+#     directory (a Mac's /tmp is /private/tmp) is also judged by where it
+#     resolves, so it names a guarded file when its physical form does. A cp,
+#     rsync, mv or install whose destination (last operand, or -t DIR) is a
+#     config directory (~/.himmel, a repo's .himmel, the station directory or
+#     its profiles) denies, since it replaces the files in it without naming one.
 #   Edit|Write|MultiEdit|NotebookEdit - file_path / notebook_path whose literal
 #     name is `.himmel/config.json`, or which resolves (`readlink -m`: `..`
-#     segments, symlinked components) to $HOME/.himmel/config.json.
+#     segments, symlinked components) to $HOME/.himmel/config.json. The path is
+#     checked twice, as given and with `..` folded away textually (the file
+#     tools normalise lexically, so `.himmel/L/../config.json` writes the
+#     config even when L is a symlink elsewhere), and on Darwin every
+#     comparison is case-insensitive (APFS).
 #   apply_patch (Codex's only edit tool) - WHOLE-PATCH rule: any patch
 #     whose text anywhere contains `.himmel` and a config name (`config.json`,
 #     `config.j*`, `config.*`, `conf*`) denies, whatever the headers,
 #     whitespace or encoding (a patch that merely mentions the path in its
-#     content denies too). ADDITIONALLY a `*** Add File:` / `Update File:` /
+#     content denies too), with ONE exception: a canonical Add-File-only
+#     patch (exact Begin/End markers, a lone string `command` field, plain
+#     `[A-Za-z0-9_./-]` target headers whose case-folded text names no guarded
+#     file, every body line `+`-prefixed, a string absolute `.cwd` whenever a
+#     target is relative) may mention a guarded name in its `+` BODY, since a
+#     body line cannot name a target. Any other shape keeps the whole-patch
+#     rule. ADDITIONALLY a `*** Add File:` / `Update File:` /
 #     `Delete File:` / `Move to:` header path (relative ones joined with the
 #     payload `.cwd`) that resolves to the config via `readlink -m` denies
 #     (a symlinked directory that never names `.himmel`).
@@ -55,29 +71,12 @@
 # same Bash, file-tool and apply_patch routes as project.conf. Approvals come from
 # the operator's Telegram approve reply and the allowlist is operator-edited, so a
 # worker that writes either file could approve its own review.
-# ponytail: a text match, so a same-uid worker can still reach them through a spelling
-# it misses; the real protection is the separate-uid store (filed as its own ticket).
-# ALLOWS everything else, silently. Plain reads and himmelctl config set stay
-# allowed; config set is not a prefix bypass for additional shell writes.
 #
 # FAIL MODE: fail-closed only for its one subject. A payload it cannot parse is
 # scanned as raw text and denied when it names the file; otherwise allowed
 # (failing closed on every unparseable call would lock a session out of every
 # tool for a hook bug; scripts/hooks/CLAUDE.md fail-open-vs-closed rule).
 #
-# ponytail: the allow-list over-denies on purpose (a splitter was patched three
-# times and each patch opened the next escape), upgrade path a real
-# shared tokenizer, filed if a benign read is blocked often. The TRIGGER's
-# spelling ceiling stays filed: it needs the literals `.himmel` and `config.j*`
-# (or `config.*`/`conf*`) in the text, so an interpreter that assembles the
-# path from pieces, `conf?g`, `[c]onfig`, split quotes, a script FILE that
-# writes the config without being handed its name, `eval`, a variable holding
-# the path, cwd-indirection across calls (`cd ~/.himmel`, then a later
-# `cp x config.json` names no `.himmel`), and a Bash command reaching it through a symlink alias (only
-# file-tool paths are resolved) are not caught. Text matching, not a sandbox.
-# The graphify fence is the second layer: it refuses a symlinked config or
-# ~/.himmel itself. Upgrade path: an operator-owned (root-owned or separate-uid)
-# store the fence verifies, filed when a forged opt-in is seen.
 #
 # Hook I/O: JSON on stdin; exit 0 = allow, exit 2 = block (stderr shown).
 # Platform guard: bash 3.2-safe (no mapfile, no associative arrays).
@@ -105,6 +104,9 @@ deny() {
             echo "    .himmel/project.conf sets that repo's settings and gate policy, so"
             echo "    changing them is operator-only. himmel.conf, himmel.conf.local and"
             echo "    station profiles also choose credential destinations (JIRA_BASE_URL)."
+            echo "    The API role map (state/api-credit/roles.json) picks which paid account"
+            echo "    serves a role; the operator maps roles in the config UI or with"
+            echo "    node scripts/lib/api-roles.mjs write at their own prompt."
             echo "    Remedy: use himmelctl config set for its supported settings, or ask"
             echo "    the operator to edit the file at their own prompt. Plain reads and"
             echo "    the Read tool stay allowed. There is no env bypass."
@@ -123,11 +125,70 @@ STATION_DIR="${HIMMEL_CONFIG_DIR:-${HOME:-/nonexistent}/.himmel}"
 STATION_CONF=$(hook_resolve_m "$STATION_DIR/himmel.conf") || deny "station config path could not be resolved (fail-closed)"
 STATION_LOCAL=$(hook_resolve_m "$STATION_DIR/himmel.conf.local") || deny "station local path could not be resolved (fail-closed)"
 STATION_PROFILES=$(hook_resolve_m "${STATION_CONF%/*}/profiles") || deny "station profile directory could not be resolved (fail-closed)"
+STATION_DIR_R=$(hook_resolve_m "$STATION_DIR") || deny "station directory could not be resolved (fail-closed)"
+
+ROLES_RAW="" ROLES_CFG=""
+if [ -n "${HIMMEL_API_CREDIT_CONFIG:-}" ]; then
+    case "$HIMMEL_API_CREDIT_CONFIG" in */*) ROLES_RAW="${HIMMEL_API_CREDIT_CONFIG%/*}/roles.json" ;; *) ROLES_RAW="roles.json" ;; esac
+    ROLES_CFG=$(hook_resolve_m "$ROLES_RAW") || deny "the API role map path could not be resolved (fail-closed)"
+fi
+DARWIN=0
+case "${OSTYPE:-}" in darwin*) DARWIN=1 ;; esac
+if [ -e /System/Library/CoreServices/SystemVersion.plist ]; then DARWIN=1; fi
+if [ "${HIMMEL_GUARD_FORCE_DARWIN:-}" = 1 ]; then DARWIN=1; fi
+fold_to() {
+    FOLDED="$1"
+    [ "$DARWIN" = 1 ] || return 0
+    local pair u l
+    for pair in Aa Bb Cc Dd Ee Ff Gg Hh Ii Jj Kk Ll Mm Nn Oo Pp Qq Rr Ss Tt Uu Vv Ww Xx Yy Zz; do
+        u="${pair%?}"; l="${pair#?}"
+        case "$FOLDED" in *"$u"*) FOLDED="${FOLDED//$u/$l}" ;; esac
+    done
+    return 0
+}
+fold_to "$STATION_DIR"; F_STATION_DIR="$FOLDED"
+fold_to "$STATION_CONF"; F_STATION_CONF="$FOLDED"
+fold_to "$STATION_LOCAL"; F_STATION_LOCAL="$FOLDED"
+fold_to "$STATION_PROFILES"; F_STATION_PROFILES="$FOLDED"
+fold_to "$STATION_DIR_R"; F_STATION_DIR_R="$FOLDED"
+fold_to "$ROLES_CFG"; F_ROLES_CFG="$FOLDED"
+
+lexnorm() {
+    local rest="$1" comp abs=0 out=""
+    case "$rest" in /*) abs=1 ;; esac
+    while [ -n "$rest" ]; do
+        comp="${rest%%/*}"
+        case "$rest" in */*) rest="${rest#*/}" ;; *) rest="" ;; esac
+        case "$comp" in
+            ""|.) ;;
+            ..)
+                case "$out" in
+                    "") [ "$abs" = 1 ] || out=".." ;;
+                    ..|*/..) out="$out/.." ;;
+                    */*) out="${out%/*}" ;;
+                    *) out="" ;;
+                esac ;;
+            *) out="${out:+$out/}$comp" ;;
+        esac
+    done
+    if [ "$abs" = 1 ]; then LEXNORM="/$out"; else LEXNORM="${out:-.}"; fi
+    return 0
+}
+
+roles_path() {
+    fold_to "$1"
+    case "$FOLDED" in
+        */.himmel/state/api-credit/roles.json|.himmel/state/api-credit/roles.json) return 0 ;;
+    esac
+    [ -n "$ROLES_CFG" ] && [ "$FOLDED" = "$F_ROLES_CFG" ] && return 0
+    return 1
+}
 
 station_path() {
-    case "$1" in
+    fold_to "$1"
+    case "$FOLDED" in
         */.himmel/himmel.conf|.himmel/himmel.conf|*/.himmel/himmel.conf.local|.himmel/himmel.conf.local|*/.himmel/profiles/*.conf|.himmel/profiles/*.conf) return 0 ;;
-        "$STATION_DIR/himmel.conf"|"$STATION_DIR/himmel.conf.local"|"$STATION_DIR"/profiles/*.conf|"$STATION_CONF"|"$STATION_LOCAL"|"$STATION_PROFILES"/*.conf) return 0 ;;
+        "$F_STATION_DIR/himmel.conf"|"$F_STATION_DIR/himmel.conf.local"|"$F_STATION_DIR"/profiles/*.conf|"$F_STATION_DIR_R"/himmel.conf|"$F_STATION_DIR_R"/himmel.conf.local|"$F_STATION_DIR_R"/profiles/*.conf|"$F_STATION_CONF"|"$F_STATION_LOCAL"|"$F_STATION_PROFILES"/*.conf) return 0 ;;
     esac
     return 1
 }
@@ -137,27 +198,91 @@ names_guarded_file() {
     case "$text" in
         *.himmel*)
             case "$text" in
-                *config.json*|*config.j\**|*config.\**|*conf\**|*project.conf*|*project.c\**|*project.\**|*proj\**|*himmel.conf*|*profiles/*.conf*|*outside-pr-approvals.jsonl*|*outside-contributors.json*|*outside-\**|*outside-pr-approvals.\**|*outside-contributors.\**) return 0 ;;
+                *config.json*|*config.j\**|*config.\**|*conf\**|*project.conf*|*project.c\**|*project.\**|*proj\**|*himmel.conf*|*profiles/*.conf*|*outside-pr-approvals.jsonl*|*outside-contributors.json*|*outside-\**|*outside-pr-approvals.\**|*outside-contributors.\**|*api-credit/roles*) return 0 ;;
             esac ;;
     esac
+    if [ -n "$ROLES_CFG" ]; then
+        case "$text" in *"$ROLES_CFG"*|*"$ROLES_RAW"*) return 0 ;; esac
+    fi
     case "$text" in
         *"$STATION_DIR/himmel.conf"*|*"$STATION_DIR/profiles/"*|*"$STATION_CONF"*|*"$STATION_LOCAL"*|*"$STATION_PROFILES/"*) return 0 ;;
     esac
     return 1
 }
 
+CFG_REAL="${HOME:-/nonexistent}/.himmel/config.json"
+
+operand_clean() {
+    local w="${1//[\"\']/}" re='^[0-9]*[<>(]+(.*)$'
+    if [[ "$w" =~ $re ]]; then w="${BASH_REMATCH[1]}"; fi
+    w="${w#--target-directory=}"
+    w="${w%%[;&|)]*}"
+    case "$w" in
+        \~) w="$HOME" ;;
+        \~/*) w="$HOME/${w#\~/}" ;;
+    esac
+    w="${w/#\$\{HOME\}/$HOME}"
+    w="${w/#\$HOME/$HOME}"
+    OPERAND="$w"
+}
+
+names_guarded_physically() {
+    local text="$1" cwd="$2" w o res cfgr fcfg r n_slash=0 n_plain=0
+    local -a phys
+    phys=()
+    set -f
+    for w in $text; do
+        operand_clean "$w"; o="$OPERAND"
+        case "$o" in ""|-*) continue ;; esac
+        case "$o" in *'$'*|*'`'*|*'*'*|*'?'*|*'['*|*'{'*) continue ;; esac
+        case "$o" in
+            */*) [ "$n_slash" -lt 100 ] || continue; n_slash=$((n_slash + 1)) ;;
+            *) [ "$n_plain" -lt 100 ] || continue; n_plain=$((n_plain + 1)) ;;
+        esac
+        case "$o" in /*) ;; *) o="$cwd/$o" ;; esac
+        phys[${#phys[@]}]="$o"
+    done
+    set +f
+    [ "${#phys[@]}" -gt 0 ] || return 1
+    res=$(hook_resolve_m "${phys[@]}") || deny "a path operand could not be resolved (fail-closed)"
+    cfgr=$(hook_resolve_m "$CFG_REAL") || deny "the config path could not be resolved (fail-closed)"
+    fold_to "$cfgr"; fcfg="$FOLDED"
+    while IFS= read -r r; do
+        [ -n "$r" ] || continue
+        names_guarded_file "$r" && return 0
+        station_path "$r" && return 0
+        roles_path "$r" && return 0
+        fold_to "$r"
+        if [ "$DARWIN" = 1 ] && names_guarded_file "$FOLDED"; then return 0; fi
+        if [ -n "$fcfg" ] && [ "$FOLDED" = "$fcfg" ]; then return 0; fi
+    done <<EOF
+$res
+EOF
+    return 1
+}
+
+raw_names_guarded_physically() {
+    local tok
+    tok=$(printf '%s' "$input" | tr '"{}[]' ' ') || deny "the payload could not be split into words (fail-closed)"
+    names_guarded_physically "$input" "$PWD" && return 0
+    [ "$tok" != "$input" ] || return 1
+    names_guarded_physically "$tok" "$PWD"
+}
+
 if ! command -v jq >/dev/null 2>&1; then
-    # No parser: raw-text scan, deny only a mention of the subject.
     names_guarded_file "$input" && deny "jq not found and the payload names a guarded .himmel config file (fail-closed)"
+    raw_names_guarded_physically && deny "jq not found and a path in the payload resolves to a guarded .himmel config file (fail-closed)"
     exit 0
 fi
 if ! printf '%s' "$input" | jq -e 'type == "object"' >/dev/null 2>&1; then
     names_guarded_file "$input" && deny "unparseable payload names a guarded .himmel config file (fail-closed)"
+    raw_names_guarded_physically && deny "unparseable payload has a path that resolves to a guarded .himmel config file (fail-closed)"
     exit 0
 fi
 
 tool=$(printf '%s' "$input" | jq -r '.tool_name // ""' 2>/dev/null) || tool=""
 CFG_REAL="${HOME:-/nonexistent}/.himmel/config.json"
+MAX_FILE_PATH_BYTES=4096
 # Caps on an apply_patch payload; see the apply_patch branch.
 MAX_PATCH_BYTES=524288
 MAX_PATCH_HEADERS=1000
@@ -171,10 +296,12 @@ station_env_resolved() {
     hook_resolve_m "$f" 2>/dev/null
 }
 deny_station_env() {
-    local tool="$1" given="$2" resolved="$3" env_r
-    case "$resolved" in */.env) ;; *) return 0 ;; esac
+    local tool="$1" given="$2" resolved="$3" env_r f_resolved
+    fold_to "$resolved"; f_resolved="$FOLDED"
+    case "$f_resolved" in */.env) ;; *) return 0 ;; esac
     env_r=$(station_env_resolved) || deny "$tool targets $given, a .env file, and the station .env could not be resolved to compare it with (fail-closed)"
-    [ "$resolved" = "$env_r" ] || return 0
+    fold_to "$env_r"
+    [ "$f_resolved" = "$FOLDED" ] || return 0
     # shellcheck disable=SC2016 # the remedy shows $id literally
     REMEDY='    The station .env is changed through the config audit, so a deliberate edit
     leaves a row and the watcher can tell it from damage. Audited route:
@@ -186,30 +313,50 @@ deny_station_env() {
     deny "$tool targets the station .env ($given): write it between config-audit.sh pre and config-audit.sh post"
 }
 
-# check_path TOOL PATH: deny when PATH is, or resolves to, the config or a
-# project file.
-check_path() {
-    local t="$1" p="$2" r cfg_r
+check_one() {
+    local t="$1" p="$2" r cfg_r fp fr
     [ -n "$p" ] || return 0
     station_path "$p" && deny "$t targets station config $p"
-    case "$p" in
+    roles_path "$p" && deny "$t targets the API role map $p: only the operator maps roles (config UI, or node scripts/lib/api-roles.mjs write at their own prompt)"
+    fold_to "$p"; fp="$FOLDED"
+    case "$fp" in
         */.himmel/config.json|.himmel/config.json|*/.himmel/project.conf|.himmel/project.conf) deny "$t targets $p" ;;
         */.himmel/outside-pr-approvals.jsonl|.himmel/outside-pr-approvals.jsonl|*/.himmel/outside-contributors.json|.himmel/outside-contributors.json) deny "$t targets $p: approvals come from the operator's Telegram approve reply and the allowlist is operator-edited; a worker must not write either store" ;;
     esac
     r=$(hook_resolve_m "$p" 2>/dev/null) || deny "$t target $p could not be resolved (fail-closed)"
     station_path "$r" && deny "$t target $p resolves to station config"
+    roles_path "$r" && deny "$t target $p resolves to the API role map ($r)"
     cfg_r=$(hook_resolve_m "$CFG_REAL" 2>/dev/null) || deny "$t: the config path could not be resolved (fail-closed)"
-    if [ -n "$r" ] && [ "$r" = "$cfg_r" ]; then
+    fold_to "$r"; fr="$FOLDED"
+    fold_to "$cfg_r"
+    if [ -n "$fr" ] && [ "$fr" = "$FOLDED" ]; then
         deny "$t target $p resolves to ~/.himmel/config.json"
     fi
-    case "$r" in */.himmel/project.conf) deny "$t target $p resolves to a project file ($r)" ;; esac
-    case "$r" in */.himmel/outside-pr-approvals.jsonl|*/.himmel/outside-contributors.json) deny "$t target $p resolves to an outside-review store ($r)" ;; esac
+    case "$fr" in */.himmel/project.conf) deny "$t target $p resolves to a project file ($r)" ;; esac
+    case "$fr" in */.himmel/outside-pr-approvals.jsonl|*/.himmel/outside-contributors.json) deny "$t target $p resolves to an outside-review store ($r)" ;; esac
     deny_station_env "$t" "$p" "$r"
+    return 0
+}
+
+check_path() {
+    local t="$1" p="$2"
+    [ -n "$p" ] || return 0
+    check_one "$t" "$p"
+    lexnorm "$p"
+    [ "$LEXNORM" = "$p" ] || check_one "$t" "$LEXNORM"
     return 0
 }
 
 case "$tool" in
     Write|Edit|MultiEdit|NotebookEdit)
+        plen=$(printf '%s' "$input" | jq -r '(.tool_input.file_path // .tool_input.notebook_path // "") | if type == "string" then utf8bytelength else 0 end') \
+            || deny "$tool: the file path length could not be read (fail-closed)"
+        case "$plen" in '' | *[!0-9]*) deny "$tool: the file path length could not be read (fail-closed)" ;; esac
+        if [ "$plen" -gt "$MAX_FILE_PATH_BYTES" ]; then
+            REMEDY="    Claude Code hands a hook a file path over $MAX_FILE_PATH_BYTES bytes unexpanded, so this
+    guard cannot check the path the tool would write. Use a shorter path."
+            deny "$tool file path is $plen bytes, over the $MAX_FILE_PATH_BYTES-byte limit"
+        fi
         p=$(printf '%s' "$input" | jq -r '.tool_input.file_path // .tool_input.notebook_path // ""' 2>/dev/null) || p=""
         check_path "$tool" "$p"
         exit 0
@@ -222,11 +369,13 @@ case "$tool" in
         # Whole-patch rule (codex trims Unicode White_Space, so a
         # header-parse match was a second NO-GO; stop mirroring its parser):
         # deny when the patch text ANYWHERE carries `.himmel` and a config
-        # name, whatever the headers, whitespace or encoding. Over-denies a
-        # patch that only mentions the path in its content, on purpose.
+        # name, whatever the headers, whitespace or encoding. The deny is
+        # issued after the header checks below, and only the canonical
+        # Add-File-only grammar proved there can lift it.
         lp=$(printf '%s' "$patch$input" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+        guarded_mention=0
         if names_guarded_file "$patch$input" || names_guarded_file "$lp"; then
-            deny "apply_patch payload names a guarded config file (whole-patch rule; a patch that only mentions the path in its content is refused too)"
+            guarded_mention=1
         fi
         # Additional deny: a header path that RESOLVES to the config without
         # naming .himmel (a symlinked directory or alias).
@@ -271,7 +420,47 @@ case "$tool" in
         LC_ALL=C
         nhdr=0
         cand=()
+        # Canonical Add-File-only grammar (the one exception to the whole-patch
+        # rule): a single string `command` field with only LF control characters,
+        # a null or string `.cwd` without control characters, and no guarded name
+        # in any other payload field. The line scan below proves the rest in one
+        # forward pass, so an unknown form never earns the exception.
+        canonical_add=0 rel_seen=0 hdr_all="" add_state=begin
+        hdrs=()
+        if printf '%s' "$input" | jq -e '
+            (.tool_input | type == "object" and keys == ["command"]) and
+            (.tool_input.command | type == "string" and (explode | all(. >= 32 or . == 10))) and
+            (.cwd == null or (.cwd | type == "string" and (explode | all(. >= 32))))
+        ' >/dev/null 2>&1 && metadata=$(printf '%s' "$input" | jq -c 'del(.tool_input.command)' 2>/dev/null); then # swallow-ok: a failed metadata read leaves canonical_add=0, so guarded mentions deny
+            metadata_lc=$(printf '%s' "$metadata" | tr '[:upper:]' '[:lower:]')
+            if ! names_guarded_file "$metadata" && ! names_guarded_file "$metadata_lc"; then canonical_add=1; fi
+        fi
         while IFS= read -r ln; do
+            # Exact outer markers and exact Add File headers; a +-prefixed line is
+            # inert body, including any header-looking text after the +. The
+            # header path is kept for the case-folded name check after the scan.
+            case "$add_state" in
+                begin)
+                    if [ "$ln" = '*** Begin Patch' ]; then add_state=header; else canonical_add=0; fi ;;
+                header|body)
+                    case "$ln" in
+                        '*** Add File: '*)
+                            hdr_path="${ln#\*\*\* Add File: }"
+                            case "$hdr_path" in
+                                ''|*[!a-zA-Z0-9_./-]*) canonical_add=0 ;;
+                                /*) hdrs[${#hdrs[@]}]="$hdr_path" ;;
+                                *) rel_seen=1; hdrs[${#hdrs[@]}]="$pcwd/$hdr_path" ;;
+                            esac
+                            add_state=body ;;
+                        '*** End Patch')
+                            [ "$add_state" = body ] || canonical_add=0
+                            add_state=end ;;
+                        +*) [ "$add_state" = body ] || canonical_add=0 ;;
+                        *) canonical_add=0 ;;
+                    esac ;;
+                end) [ -z "$ln" ] || canonical_add=0 ;;
+                *) canonical_add=0 ;;
+            esac
             # A header, after trimming only OUTER whitespace, starts with
             # `*** <Verb>: `, so the untrimmed line contains it (sound pre-filter).
             case "$ln" in
@@ -309,6 +498,7 @@ case "$tool" in
                     *) [ -n "$pcwd" ] && p="$pcwd/$p" ;;
                 esac
                 station_path "$p" && deny "apply_patch targets station config $p"
+                roles_path "$p" && deny "apply_patch targets the API role map $p"
                 case "$p" in
                     */.himmel/config.json|.himmel/config.json|*/.himmel/project.conf|.himmel/project.conf) deny "apply_patch targets $p" ;;
                 esac
@@ -322,15 +512,31 @@ EOF
             # A failed batch (e.g. one path over the OS argument limit) must
             # DENY: an empty result would read as "nothing resolves to it".
             resolved=$(hook_resolve_m "${cand[@]}" 2>/dev/null) || deny "apply_patch paths could not be resolved (an oversized path?); split the patch"
+            fold_to "$cfg_res"; f_cfg_res="$FOLDED"
             while IFS= read -r r; do
                 station_path "$r" && deny "an apply_patch target resolves to station config"
-                [ "$r" = "$cfg_res" ] && deny "an apply_patch target resolves to ~/.himmel/config.json"
-                case "$r" in */.himmel/project.conf) deny "an apply_patch target resolves to a project file ($r)" ;; esac
-                case "$r" in */.himmel/outside-pr-approvals.jsonl|*/.himmel/outside-contributors.json) deny "an apply_patch target resolves to an outside-review store ($r)" ;; esac
+                roles_path "$r" && deny "an apply_patch target resolves to the API role map ($r)"
+                fold_to "$r"; f_r="$FOLDED"
+                [ "$f_r" = "$f_cfg_res" ] && deny "an apply_patch target resolves to ~/.himmel/config.json"
+                case "$f_r" in */.himmel/project.conf) deny "an apply_patch target resolves to a project file ($r)" ;; esac
+                case "$f_r" in */.himmel/outside-pr-approvals.jsonl|*/.himmel/outside-contributors.json) deny "an apply_patch target resolves to an outside-review store ($r)" ;; esac
                 deny_station_env apply_patch "$r" "$r"
             done <<EOF
 $resolved
 EOF
+        fi
+        if [ "$guarded_mention" = 1 ]; then
+            # The exception needs the whole grammar proved: closed by End Patch,
+            # a string absolute cwd for any relative target, and no header path
+            # (joined with the cwd) naming a guarded file in any letter case.
+            if [ "$canonical_add" = 1 ]; then
+                [ "$add_state" = end ] || canonical_add=0
+                if [ "$rel_seen" = 1 ]; then case "$pcwd" in /*) ;; *) canonical_add=0 ;; esac; fi
+                if [ "${#hdrs[@]}" -gt 0 ]; then hdr_all=$(printf '\n%s' "${hdrs[@]}"); fi
+                hdr_lc=$(printf '%s' "$hdr_all" | tr '[:upper:]' '[:lower:]')
+                if names_guarded_file "$hdr_all" || names_guarded_file "$hdr_lc"; then canonical_add=0; fi
+            fi
+            [ "$canonical_add" = 1 ] || deny "apply_patch payload names a guarded config file outside the canonical Add File grammar (whole-patch rule; a patch that only mentions the path in its content is refused unless it is a plain Add File report whose + body carries the mention)"
         fi
         exit 0
         ;;
@@ -356,7 +562,7 @@ while [[ "$lcv" =~ \\(x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7
     _e="${BASH_REMATCH[1]}"
     { case "$_e" in [xuU]*) _ch=$(printf %b "\\$_e") ;; *) _ch=$(printf %b "\\0${_e}") ;; esac; } 2>/dev/null
     _n=${#lcv}
-    lcv="${lcv/"\\$_e"/"$_ch"}"
+    lcv=${lcv/"\\$_e"/"$_ch"}
     [ "${#lcv}" -lt "$_n" ] || deny "the command carries an escape (\\$_e) the guard cannot decode"
 done
 lcv=$(printf '%s' "$lcv" | tr -d "\"'\\\\" | tr '[:upper:]' '[:lower:]')
@@ -380,7 +586,85 @@ elif [[ "$lcv" =~ (^|[^a-z0-9_])_ca_restore([^a-z0-9_]|$) ]]; then
     _verb=restore
 fi
 [ -z "$_verb" ] || deny "a session runs the config $_verb verb. Only the operator restores (from Telegram: /config restore <id> <code>) or accepts a config change at their own prompt; read-only: config-audit.sh list"
-names_guarded_file "$cmd" || names_guarded_file "$lc" || exit 0
+if [[ "$lcv" =~ api-roles\.mjs[^\|\;\&]*[[:space:]]write([^a-z0-9_-]|$) ]]; then
+    deny "a session runs api-roles.mjs write. Only the operator maps API roles (the config UI, or node scripts/lib/api-roles.mjs write at their own prompt); read-only: api-roles.mjs check"
+fi
+
+cmd_cwd=$(printf '%s' "$input" | jq -r '.cwd // ""') || deny "the payload cwd could not be read (fail-closed)"
+[ -n "$cmd_cwd" ] || cmd_cwd="$PWD"
+
+config_dir_operand() {
+    local o="$1" f r
+    while :; do
+        case "$o" in
+            ?*/.|?*/\*) o="${o%/?}" ;;
+            ?*/) o="${o%/}" ;;
+            *) break ;;
+        esac
+    done
+    fold_to "$o"; f="$FOLDED"
+    case "$f" in .himmel|*/.himmel) return 0 ;; esac
+    case "$o" in /*) ;; *) o="$cmd_cwd/$o" ;; esac
+    r=$(hook_resolve_m "$o") || deny "a destination ($o) could not be resolved (fail-closed)"
+    fold_to "$r"; f="$FOLDED"
+    case "$f" in */.himmel) return 0 ;; esac
+    [ "$f" = "$F_STATION_DIR_R" ] && return 0
+    [ "$f" = "${F_STATION_CONF%/*}" ] && return 0
+    [ "$f" = "$F_STATION_PROFILES" ] && return 0
+    return 1
+}
+
+config_dir_destination() {
+    local t w o seg_verb="" last="" tdir="" expect_t=0 skip_next=0 re_op='^[0-9]*[<>]+$' re_red='^[0-9]*[<>]'
+    DEST_VERB=""
+    case "$cmd" in *cp*|*mv*|*rsync*|*install*) ;; *) return 1 ;; esac
+    t="${cmd//[;&|]/ ; }"; t="${t//$'\n'/ ; }"
+    set -f
+    for w in $t ";"; do
+        if [ "$w" = ";" ]; then
+            case "$seg_verb" in
+                cp|mv|rsync|install)
+                    o="${tdir:-$last}"
+                    if [ -n "$o" ] && config_dir_operand "$o"; then DEST_VERB="$seg_verb"; set +f; return 0; fi ;;
+            esac
+            seg_verb="" last="" tdir="" expect_t=0 skip_next=0
+            continue
+        fi
+        if [ "$skip_next" = 1 ]; then skip_next=0; continue; fi
+        if [[ "$w" =~ $re_op ]]; then skip_next=1; continue; fi
+        if [[ "$w" =~ $re_red ]]; then continue; fi
+        operand_clean "$w"; o="$OPERAND"
+        [ -n "$o" ] || continue
+        if [ -z "$seg_verb" ]; then
+            case "$o" in
+                *=*|-*|sudo|env|command|nohup|time|exec|nice|if|then|else|elif|while|until|do|\!|\{) continue ;;
+            esac
+            seg_verb="${o##*/}"
+            continue
+        fi
+        if [ "$expect_t" = 1 ]; then tdir="$o"; expect_t=0; continue; fi
+        if [ "$seg_verb" != rsync ]; then
+            case "$w" in
+                -t|--target-directory) expect_t=1; continue ;;
+                --target-directory=*) tdir="$o"; continue ;;
+                -t?*) tdir="${o#-t}"; continue ;;
+                -[!-]*t) expect_t=1; continue ;;
+            esac
+        fi
+        case "$w" in -*) continue ;; esac
+        last="$o"
+    done
+    set +f
+    return 1
+}
+
+if config_dir_destination; then
+    deny "$DEST_VERB onto a config directory replaces the files in it without naming one (the operator's ~/.himmel holds config.json and the station config): copy single named files with the file tools, or ask the operator to do it at their own prompt"
+fi
+
+if ! names_guarded_file "$cmd" && ! names_guarded_file "$lc"; then
+    names_guarded_physically "$cmd" "$cmd_cwd" || exit 0
+fi
 # rm/mv/unlink as a command word: every such command denies below, so the row is
 # written from deny(). The first word naming a guarded file is the row's path.
 if [[ "$lc" =~ (^|[^a-z0-9_.-])(rm|mv|unlink)([[:space:]]|$) ]]; then

@@ -88,7 +88,7 @@ skip() {
 PRI="qwen3-coder-plus"
 FB="qwen/qwen3-next-80b-a3b-instruct:free"
 JSON="$tmp/critics-fb.json"
-printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_model":"%s","fallback_provider":"openrouter"}]}' \
+printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","effort":"medium","fallback_model":"%s","fallback_provider":"openrouter"}]}' \
     "$PRI" "$FB" > "$JSON"
 
 # --- Stub for CRITIC_FIRST_PASS. Records every invocation's model to
@@ -262,7 +262,7 @@ check_contains "3: reason=timeout appended" "$stderr3" "reason=timeout"
 # under an exhaustion signature.
 # ===========================================================================
 JSON_NOFB="$tmp/critics-nofb.json"
-printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_models":[]}]}' "$PRI" > "$JSON_NOFB"
+printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","effort":"medium","fallback_models":[]}]}' "$PRI" > "$JSON_NOFB"
 run_case exhaust "$JSON_NOFB" "$tmp/out4" "$tmp/err4" "$tmp/cap4"
 stderr4="$(cat "$tmp/err4")"
 check_contains "4: no-fallback row -> plain unavailable on exhaustion" "$stderr4" \
@@ -331,7 +331,7 @@ check "7: fallback invoked exactly once on FreeTierOnly" \
 FB1="qwen-plus"
 FB2="qwen/qwen3-next-80b-a3b-instruct:free"
 CHAIN_JSON="$tmp/critics-chain.json"
-printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_models":["%s","%s"]}]}' \
+printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","effort":"medium","fallback_models":["%s","%s"]}]}' \
     "$PRI" "$FB1" "$FB2" > "$CHAIN_JSON"
 
 # Chain stub: primary always quota-exhausts; each fallback succeeds unless its
@@ -623,7 +623,7 @@ check_not_contains "11e: detail is NOT the trailing support prose" \
 # generic/timeout for the primary model).
 # ===========================================================================
 JSON_ANY="$tmp/critics-any.json"
-printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_model":"%s","fallback_provider":"openrouter","fallback_trigger":"any"}]}' \
+printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","effort":"medium","fallback_model":"%s","fallback_provider":"openrouter","fallback_trigger":"any"}]}' \
     "$PRI" "$FB" > "$JSON_ANY"
 
 # --- Case 12: generic non-exhaustion failure (rc=1) -> trigger=any DOES fall back. ---
@@ -672,7 +672,7 @@ check "15: fallback attempted exactly once on exhausted timeout+any" "$(grep -cF
 if command -v timeout >/dev/null 2>&1; then
     FB2="openai/gpt-oss-20b:free"
     JSON_BUDGET="$tmp/critics-budget.json"
-    printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_models":["%s","%s"],"fallback_trigger":"any"}]}' \
+    printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","effort":"medium","fallback_models":["%s","%s"],"fallback_trigger":"any"}]}' \
         "$PRI" "$FB" "$FB2" > "$JSON_BUDGET"
     STUB_BUDGET="$tmp/stub-budget.sh"
     cat > "$STUB_BUDGET" <<STUBEOF
@@ -734,7 +734,7 @@ fi
 # load can only shrink the remaining budget, never grow it past the full one. ---
 if command -v timeout >/dev/null 2>&1 && command -v ps >/dev/null 2>&1; then
     JSON_SHARE="$tmp/critics-share.json"
-    printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","fallback_models":["%s","%s"],"fallback_trigger":"any"}]}' \
+    printf '{"panel":[{"slug":"qwen3coder","model":"%s","provider":"alibaba-coding-plan","tier":"free","effort":"medium","fallback_models":["%s","%s"],"fallback_trigger":"any"}]}' \
         "$PRI" "$FB" "$FB2" > "$JSON_SHARE"
     STUB_SHARE="$tmp/stub-share.sh"
     cat > "$STUB_SHARE" <<STUBEOF
@@ -765,7 +765,7 @@ fi
 # route_provider — an all-OpenRouter chain must not fall back name-routed
 # (":free" ids are unresolvable without --provider openrouter). ---
 JSON_RP="$tmp/critics-rp.json"
-printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"openrouter"}]}' \
+printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","effort":"medium","fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"openrouter"}]}' \
     "$PRI" "$FB" > "$JSON_RP"
 STUB_RP="$tmp/stub-rp.sh"
 cat > "$STUB_RP" <<STUBEOF
@@ -794,7 +794,7 @@ check_contains "17: fallback succeeded through the routed provider" "$(cat "$tmp
 # must use ITS OWN row's route_provider, not the residual provider of the
 # last-parsed registry row. ---
 JSON_2P="$tmp/critics-2p.json"
-printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"openrouter"},{"slug":"other","model":"m2-ok","provider":"alibaba-coding-plan","route_provider":"alibaba-coding-plan","tier":"free","fallback_provider":"alibaba-coding-plan"}]}' \
+printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","effort":"medium","fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"openrouter"},{"slug":"other","model":"m2-ok","provider":"alibaba-coding-plan","route_provider":"alibaba-coding-plan","tier":"free","fallback_provider":"alibaba-coding-plan"}]}' \
     "$PRI" "$FB" > "$JSON_2P"
 STUB_2P="$tmp/stub-2p.sh"
 cat > "$STUB_2P" <<STUBEOF
@@ -824,7 +824,7 @@ check_contains "18: both members responded" "$(cat "$tmp/out18")" "(2/2 critics 
 # stays NAME-ROUTED (empty --provider) — the cross-provider
 # contract must survive the opt-in. ---
 JSON_NR="$tmp/critics-nr.json"
-printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","fallback_models":["%s"],"fallback_trigger":"any"}]}'     "$PRI" "$FB" > "$JSON_NR"
+printf '{"panel":[{"slug":"qwenor","model":"%s","provider":"openrouter","route_provider":"openrouter","tier":"free","effort":"medium","fallback_models":["%s"],"fallback_trigger":"any"}]}'     "$PRI" "$FB" > "$JSON_NR"
 STUB_NR="$tmp/stub-nr.sh"
 sed "s|cap17|cap19|" "$STUB_RP" > "$STUB_NR"
 chmod +x "$STUB_NR"
@@ -877,7 +877,7 @@ EOS
 chmod +x "$STUB_SELF"
 
 JSON_SELF="$tmp/critics-self.json"
-printf '{"panel":[{"slug":"glm","model":"%s","provider":"zai","route_provider":"glm","tier":"free","timeout_secs":%s,"fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"glm"}]}' \
+printf '{"panel":[{"slug":"glm","model":"%s","provider":"zai","route_provider":"glm","tier":"free","effort":"medium","timeout_secs":%s,"fallback_models":["%s"],"fallback_trigger":"any","fallback_provider":"glm"}]}' \
     "$PRI" "$SELF_TO" "$PRI" > "$JSON_SELF"
 
 # both cases assert a real `timeout` kill (rc 124); the panel
@@ -898,7 +898,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
     # terminal — the default contract (only a quota signature on a
     # NON-timeout failure retries) is not widened for every other row.
     JSON_NOTRIG="$tmp/critics-self-notrigger.json"
-    printf '{"panel":[{"slug":"glm","model":"%s","provider":"zai","route_provider":"glm","tier":"free","timeout_secs":%s,"fallback_models":["%s"],"fallback_provider":"glm"}]}' \
+    printf '{"panel":[{"slug":"glm","model":"%s","provider":"zai","route_provider":"glm","tier":"free","effort":"medium","timeout_secs":%s,"fallback_models":["%s"],"fallback_provider":"glm"}]}' \
         "$PRI" "$SELF_TO" "$PRI" > "$JSON_NOTRIG"
     : > "$tmp/selfcount21"
     printf '%s' "$DIFF" | SELF_COUNT="$tmp/selfcount21" CRITICS_JSON="$JSON_NOTRIG" \
@@ -914,6 +914,197 @@ fi
 
 # Case 22 is intentionally absent: the SHIPPED registry no longer carries a glm
 # critic row (subscription cancelled), so there is nothing to assert on.
+
+STUB_POLICY="$tmp/stub-policy.sh"
+cat > "$STUB_POLICY" <<'EOS'
+#!/usr/bin/env bash
+cat >/dev/null
+for _a in 1 2 3; do
+    printf '%s\n' 'critic-first-pass.sh: claude critic BROKE (policy refusal (a caller asked for account auto): auto routing is for the himmel graph pass only (kind critic, repo none); name HIMMEL_API_ACCOUNT=A, B or C) — not a clean no-op' >&2
+    [ "$_a" -lt 3 ] && printf 'critic-first-pass.sh: empty/failed hermes response (attempt %s/3) — retrying\n' "$_a" >&2
+done
+printf '%s\n' 'critic-first-pass.sh: invoke failed (rc=1) — fail-open, proceed claude-only. Raw output: /tmp/cfp-raw.x41b2c' 'critic-first-pass.sh: raw tail: ' >&2
+exit 1
+EOS
+chmod +x "$STUB_POLICY"
+printf '%s' "$DIFF" | CRITICS_JSON="$JSON_NOFB" CRITIC_FIRST_PASS="$STUB_POLICY" \
+    bash "$PANEL" >"$tmp/out23" 2>"$tmp/err23"
+check_contains "23: a policy-refused critic's panel reason names the policy refusal" "$(cat "$tmp/err23")" \
+    "panel-availability: qwen3coder unavailable (rc=1) reason=critic-broke: critic-first-pass.sh: claude critic BROKE (policy refusal (a caller asked for account auto): auto routing is for the himmel graph pass only"
+check_not_contains "23: the reason is not the empty raw tail" "$(cat "$tmp/err23")" \
+    "reason=critic-broke: critic-first-pass.sh: raw tail:"
+
+JSON_FLOOR="$tmp/critics-floor.json"
+cat > "$JSON_FLOOR" <<'EOF'
+{"claude_floor":{"slug":"claude","model":"claude-opus-5-5","provider":"claude-subscription","effort":"medium","when":"codex-exhausted"},
+ "panel":[{"slug":"codex","model":"gpt-6.1-sol","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","mode":"hard","required":true},
+          {"slug":"coderabbit","provider":"github-app","mode":"best-effort"}]}
+EOF
+STUB_FLOOR="$tmp/stub-floor.sh"
+cat > "$STUB_FLOOR" <<'EOS'
+#!/usr/bin/env bash
+slug=""; provider=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --slug) slug="$2"; shift 2 ;;
+        --provider) provider="$2"; shift 2 ;;
+        *) shift ;;
+    esac
+done
+cat >/dev/null
+printf '%s provider=%s\n' "$slug" "$provider" >> "$FLOOR_CAPTURE"
+if [ "$slug" = codex ]; then
+    case "${CX_MODE:-ok}" in
+        exhaust) cat "$CX_FIXTURE" >&2; exit 1 ;;
+        timeout) exit 124 ;;
+        missing) echo "critic-first-pass.sh: line 1: codex: command not found" >&2; exit 127 ;;
+        auth) echo "Error: 401 Unauthorized: not logged in, run codex login" >&2; exit 1 ;;
+        ratelimit) echo "Error: HTTP 429 Too Many Requests" >&2; exit 1 ;;
+        gateway)
+            echo "critic-first-pass.sh: invoke failed (rc=1) — fail-open, proceed claude-only. Raw output: cfp-raw.x1y2z3" >&2
+            echo "critic-first-pass.sh: raw tail: Error: Gateway inaccessible: service_identity_unverified (the manager environment uses C escapes)" >&2
+            echo "critic-first-pass.sh: hermes gateway down (service_identity_unverified): codex did not run; do not start the unit, tell the chief" >&2
+            exit 1 ;;
+    esac
+fi
+[ "$slug" = claude ] && [ -n "${FLOOR_RC:-}" ] && exit "$FLOOR_RC"
+printf '# %s First-Pass Review\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n' "$slug"
+exit 0
+EOS
+chmod +x "$STUB_FLOOR"
+cat > "$tmp/alert-rec.sh" <<'EOS'
+#!/usr/bin/env bash
+printf '%s|%s|%s\n' "$TG_NOTIFICATION_TYPE" "$TG_KIND" "$(printf '%s' "$TG_MESSAGE" | tr '\n' ' ')" >> "$FLOOR_ALERTS"
+EOS
+chmod +x "$tmp/alert-rec.sh"
+mkdir -p "$tmp/bridge/consoles"
+CHIEF24="$tmp/bridge/consoles/test-chief.md"
+floor_run() {
+    _ft="$1"; shift
+    : > "$tmp/cap24$_ft"; : > "$tmp/alerts24$_ft"; : > "$CHIEF24"
+    printf '%s' "$DIFF" | env -u HIMMEL_API_LANE CRITIC_PANEL_TIERS=paid CR_TRIVIALITY_OVERRIDE=full CRITIC_FIRST_PASS="$STUB_FLOOR" \
+        FLOOR_CAPTURE="$tmp/cap24$_ft" FLOOR_ALERTS="$tmp/alerts24$_ft" CX_FIXTURE="$HERE/testdata/codex-usage-limit-2026-09-16.txt" \
+        CR_CRITIC_ALERT_CMD="$tmp/alert-rec.sh" BRIDGE_ROOT="$tmp/bridge" HIMMEL_CONSOLE_NAME=test-chief \
+        "$@" bash "$PANEL" >"$tmp/out24$_ft" 2>"$tmp/err24$_ft"
+}
+n_lines() { if [ -s "$1" ]; then grep -c . "$1"; else echo 0; fi; }
+
+floor_run a CRITICS_JSON="$JSON_FLOOR" CX_MODE=ok
+check "24a: codex available: codex ran" "$(grep -c '^codex ' "$tmp/cap24a")" "1"
+check "24a: codex available: no Claude critic launched" "$(grep -c '^claude ' "$tmp/cap24a")" "0"
+check "24a: codex available: no alert" "$(n_lines "$tmp/alerts24a")" "0"
+check "24a: codex available: nothing to the chief" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "0"
+
+floor_run b CRITICS_JSON="$JSON_FLOOR" CX_MODE=exhaust
+check "24b: codex exhausted: the Claude floor ran once" "$(grep -c '^claude ' "$tmp/cap24b")" "1"
+check "24b: the floor ran on the subscription provider" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24b")" "1"
+check "24b: exactly one loud Telegram alert" "$(n_lines "$tmp/alerts24b")" "1"
+check_contains "24b: the floor ran, so the alert is the floor-only monitor line" "$(cat "$tmp/alerts24b")" "critic codex-exhausted|critic-floor-only|"
+check_contains "24b: the alert says in plain words that only Claude reviewed it" "$(cat "$tmp/alerts24b")" "reviewed by Claude only: codex ran out on"
+check_contains "24b: the alert names why codex was judged exhausted" "$(cat "$tmp/alerts24b")" "codex reason=quota-long"
+check "24b: exactly one line to the chief's inbox" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
+check_contains "24b: the floor's review counts" "$(cat "$tmp/err24b")" "panel-availability: claude ok"
+
+floor_run c CRITICS_JSON="$JSON_FLOOR" CX_MODE=exhaust CRITIC_PARALLEL=1
+check "24c: parallel: the Claude floor ran once" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24c")" "1"
+check "24c: parallel: exactly one alert" "$(n_lines "$tmp/alerts24c")" "1"
+
+floor_run d CRITICS_JSON="$JSON_FLOOR" CX_MODE=timeout
+check "24d: codex timeout: no Claude floor" "$(grep -c '^claude ' "$tmp/cap24d")" "0"
+check "24d: codex timeout: no alert" "$(n_lines "$tmp/alerts24d")" "0"
+floor_run o CRITICS_JSON="$JSON_FLOOR" CX_MODE=ratelimit
+check_contains "24o: codex hit a 429" "$(cat "$tmp/err24o")" "reason=rate-limit"
+check "24o: codex rate-limited: no Claude floor" "$(grep -c '^claude ' "$tmp/cap24o")" "0"
+check "24o: codex rate-limited: no alert" "$(n_lines "$tmp/alerts24o")" "0"
+
+floor_run p CRITICS_JSON="$JSON_FLOOR" CX_MODE=ok CRITIC_PANEL_TOTAL_TIMEOUT_SECS=1 CRITIC_PANEL_STARTED_AT=1000
+check_contains "24p: the panel deadline skipped codex" "$(cat "$tmp/err24p")" "codex unavailable (panel-deadline)"
+check "24p: panel deadline: no Claude floor" "$(grep -c '^claude ' "$tmp/cap24p")" "0"
+check "24p: panel deadline: no alert" "$(n_lines "$tmp/alerts24p")" "0"
+
+floor_run j CRITICS_JSON="$JSON_FLOOR" CX_MODE=missing
+check "24j: codex not installed: the Claude floor ran once" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24j")" "1"
+check "24j: codex not installed: exactly one alert" "$(n_lines "$tmp/alerts24j")" "1"
+check_contains "24j: the alert says no non-Claude critic answered" "$(cat "$tmp/alerts24j")" "reviewed by Claude only: no non-Claude critic answered on"
+check_contains "24j: the floor ran rc=0, so the kind is floor-only" "$(cat "$tmp/alerts24j")" "|critic-floor-only|"
+check_contains "24j: the alert names codex's reason" "$(cat "$tmp/alerts24j")" "codex reason=generic-rc-127"
+check_contains "24j: the floor's review counts" "$(cat "$tmp/err24j")" "panel-availability: claude ok"
+
+floor_run q CRITICS_JSON="$JSON_FLOOR" CX_MODE=missing FLOOR_RC=1
+check "24q: no critic answered and the floor failed: exactly one alert" "$(n_lines "$tmp/alerts24q")" "1"
+check_contains "24q: the kind is critic-no-review" "$(cat "$tmp/alerts24q")" "critic codex-exhausted|critic-no-review|"
+check_contains "24q: the alert says there was no review" "$(cat "$tmp/alerts24q")" "got no review: no non-Claude critic answered on"
+check_contains "24q: the alert names the floor's exit" "$(cat "$tmp/alerts24q")" "ran rc=1"
+check_contains "24q: the alert carries a Do: step" "$(cat "$tmp/alerts24q")" ". Do: rerun the critic panel"
+check "24q: exactly one line to the chief's inbox" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
+
+floor_run k CRITICS_JSON="$JSON_FLOOR" CX_MODE=auth
+check "24k: codex not logged in: the Claude floor ran once" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24k")" "1"
+check "24k: codex not logged in: exactly one alert" "$(n_lines "$tmp/alerts24k")" "1"
+check_contains "24k: the alert names the auth failure" "$(cat "$tmp/alerts24k")" "codex reason=auth"
+check "24k: exactly one line to the chief's inbox" "$(grep -c 'CRITIC-ALERT' "$CHIEF24")" "1"
+
+floor_run r CRITICS_JSON="$JSON_FLOOR" CX_MODE=gateway
+check_contains "24r: gateway refusal: the codex avail line carries reason=hermes-gateway-down" "$(cat "$tmp/err24r")" "panel-availability: codex unavailable (rc=1) reason=hermes-gateway-down"
+check "24r: hermes-gateway-down still runs the Claude floor once" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24r")" "1"
+check "24r: gateway refusal: exactly one alert" "$(n_lines "$tmp/alerts24r")" "1"
+check_contains "24r: the alert names codex's reason" "$(cat "$tmp/alerts24r")" "codex reason=hermes-gateway-down"
+check_contains "24s: panel avail line keeps the do-not-start words" "$(grep 'panel-availability: codex' "$tmp/err24r")" "reason=hermes-gateway-down: critic-first-pass.sh: hermes gateway down (service_identity_unverified): codex did not run; do not start the unit"
+check_not_contains "24s: the avail line is not the raw-tail line" "$(grep 'panel-availability: codex' "$tmp/err24r")" "raw tail:"
+check "24t: claude-only still refuses hermes-gateway-down (the marker names no such reason)" \
+    "$(grep -c 'hermes-gateway-down' "$HERE/clear-review-marker.sh")" "0"
+check "24t: claude-only still refuses hermes-gateway-down (the floor review names no such reason)" \
+    "$(grep -c 'hermes-gateway-down' "$HERE/claude-floor-review.sh")" "0"
+check "24t: both exhaustion lists still exist (the pin is not vacuous)" \
+    "$(grep -F -e 'EXHAUSTION_REASONS = new Set(' "$HERE/clear-review-marker.sh" | grep -c 'quota-5h')$(grep -F -e 'const EX = new Set(' "$HERE/claude-floor-review.sh" | grep -c 'quota-5h')" "11"
+
+JSON_FLOOR2="$tmp/critics-floor2.json"
+cat > "$JSON_FLOOR2" <<'EOF'
+{"claude_floor":{"slug":"claude","model":"claude-opus-5-5","provider":"claude-subscription","effort":"medium","when":"codex-exhausted"},
+ "panel":[{"slug":"codex","model":"gpt-6.1-sol","provider":"openai-codex","route_provider":"openai-codex","tier":"paid","mode":"hard","required":true},
+          {"slug":"glm","model":"glm-5","provider":"zai","tier":"paid","mode":"advisory"}]}
+EOF
+floor_run l CRITICS_JSON="$JSON_FLOOR2" CX_MODE=timeout
+check "24l: codex timeout, another non-Claude critic answered: no Claude floor" "$(grep -c '^claude ' "$tmp/cap24l")" "0"
+check "24l: codex timeout, another answered: no alert" "$(n_lines "$tmp/alerts24l")" "0"
+check "24l: the other critic ran" "$(grep -c '^glm ' "$tmp/cap24l")" "1"
+floor_run m CRITICS_JSON="$JSON_FLOOR2" CX_MODE=auth
+check "24m: codex not logged in, another non-Claude critic answered: no Claude floor" "$(grep -c '^claude ' "$tmp/cap24m")" "0"
+check "24m: no alert" "$(n_lines "$tmp/alerts24m")" "0"
+
+printf '%s\n' '{"panel":[{"slug":"claude","model":"claude-opus-5-5","provider":"claude-subscription","route_provider":"claude-subscription","tier":"paid","mode":"advisory"}]}' > "$tmp/local-readd24.json"
+floor_run e CRITICS_BASE_JSON="$JSON_FLOOR" CRITICS_LOCAL_JSON="$tmp/local-readd24.json" CX_MODE=ok
+check "24e: overlay claude row runs as a panel member" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24e")" "1"
+check "24e: overlay claude row: no alert" "$(n_lines "$tmp/alerts24e")" "0"
+floor_run e2 CRITICS_BASE_JSON="$JSON_FLOOR" CRITICS_LOCAL_JSON="$tmp/local-readd24.json" CX_MODE=exhaust
+check "24e: overlay claude row, codex exhausted: claude runs once, no floor" "$(grep -c '^claude ' "$tmp/cap24e2")" "1"
+check "24e: overlay claude row, codex exhausted: no floor alert" "$(n_lines "$tmp/alerts24e2")" "0"
+floor_run e3 CRITICS_BASE_JSON="$JSON_FLOOR" CRITICS_LOCAL_JSON="$tmp/none24.json" CX_MODE=ok
+check "24e: no overlay: no Claude critic" "$(grep -c '^claude ' "$tmp/cap24e3")" "0"
+
+printf '%s\n' '{"panel":[{"slug":"claude","model":"claude-opus-5-5","provider":"claude-api","route_provider":"claude-api","tier":"paid","mode":"advisory"}]}' > "$tmp/local-api24.json"
+floor_run f CRITICS_BASE_JSON="$JSON_FLOOR" CRITICS_LOCAL_JSON="$tmp/local-api24.json" CX_MODE=ok
+check "24f: lane off: the claude-api row is not launched" "$(grep -c '^claude ' "$tmp/cap24f")" "0"
+check_contains "24f: lane off: its availability says not launched" "$(cat "$tmp/err24f")" "panel-availability: claude unavailable (not launched) reason=critic-skipped: claude critic SKIPPED (api lane is OFF"
+check_contains "24f: lane off: the absent row leaves the count" "$(cat "$tmp/out24f")" "(1/1 critics responded)"
+floor_run f2 CRITICS_BASE_JSON="$JSON_FLOOR" CRITICS_LOCAL_JSON="$tmp/local-api24.json" CX_MODE=ok HIMMEL_API_LANE=on
+check "24f: lane on (control): the claude-api row is launched" "$(grep -c '^claude provider=claude-api$' "$tmp/cap24f2")" "1"
+
+printf '%s\n' '{"panel":[{"slug":"claude","model":"claude-opus-5-5","provider":"api","route_provider":"api","tier":"paid","mode":"advisory"}]}' > "$tmp/local-apialias24.json"
+floor_run f3 CRITICS_BASE_JSON="$JSON_FLOOR" CRITICS_LOCAL_JSON="$tmp/local-apialias24.json" CX_MODE=ok
+check "24f: lane off: a provider-api alias row is not launched" "$(grep -c '^claude ' "$tmp/cap24f3")" "0"
+
+printf '%s\n' '{"claude_floor":null}' > "$tmp/local-floor-off24.json"
+floor_run g CRITICS_BASE_JSON="$JSON_FLOOR" CRITICS_LOCAL_JSON="$tmp/local-floor-off24.json" CX_MODE=exhaust
+check "24g: overlay floor null: no Claude critic" "$(grep -c '^claude ' "$tmp/cap24g")" "0"
+check "24g: overlay floor null: no alert" "$(n_lines "$tmp/alerts24g")" "0"
+printf '%s\n' '{"panel":[{"slug":"claude","drop":true}]}' > "$tmp/local-drop24.json"
+floor_run h CRITICS_BASE_JSON="$JSON_FLOOR" CRITICS_LOCAL_JSON="$tmp/local-drop24.json" CX_MODE=exhaust
+check "24h: a claude drop row: the floor still runs when codex ran out" "$(grep -c '^claude provider=claude-subscription$' "$tmp/cap24h")" "1"
+check "24h: a claude drop row: one alert" "$(n_lines "$tmp/alerts24h")" "1"
+printf '%s\n' '{"claude_floor":{"slug":"claude","model":"claude-opus-5-5","provider":"claude-api","when":"codex-exhausted"}}' > "$tmp/local-floor-api24.json"
+floor_run i CRITICS_BASE_JSON="$JSON_FLOOR" CRITICS_LOCAL_JSON="$tmp/local-floor-api24.json" CX_MODE=exhaust
+check "24i: an overlay floor replaces the base floor's provider" "$(grep -c '^claude provider=claude-api$' "$tmp/cap24i")" "1"
 
 if [ "$fails" -eq 0 ]; then
     if [ "$_skips" -gt 0 ]; then

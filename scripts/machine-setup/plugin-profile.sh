@@ -406,7 +406,7 @@ apply "$VERB" "$RESOLVED"
 
 if [ "$VERB" = "enable" ] && in_list "$RESOLVED" "$(printf '%s' "$ONDEMAND_SPECS" | tr '\n' ' ')"; then
   echo "  note: this is an ON-DEMAND plugin. An opt-in reconcile"
-  echo "        (HIMMEL_RECONCILE_PLUGINS=1, e.g. via /himmel-update) writes the template"
+  echo "        (HIMMEL_RECONCILE_PLUGINS=1, e.g. via /himmel-ops:himmel-update) writes the template"
   echo "        map verbatim and will turn it back off. To keep it on permanently on THIS"
   echo "        machine, record \"$RESOLVED\": true in ~/.claude/settings.local.json as"
   echo "        reconciliation input. The next opt-in reconcile copies it into settings.json;"

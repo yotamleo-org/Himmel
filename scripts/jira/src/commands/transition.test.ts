@@ -17,9 +17,11 @@ vi.mock('node:child_process', async (orig) => {
   return { ...actual, execFileSync };
 });
 
-import { findTransition, registerTransition } from './transition.js';
+import { findTransition, registerTransition, transitionIssue } from './transition.js';
 import { request } from '../client.js';
 import type { JiraTransition } from '../types.js';
+import { declsFor, leaveGate, type Leave } from '../release/leave.js';
+import { mechanismOf, requestedSet } from '../release/version-writes.js';
 
 const transitions: JiraTransition[] = [
   { id: '11', name: 'To Do' },
@@ -93,6 +95,71 @@ async function run(...args: string[]) {
 }
 
 const puts = () => mockRequest.mock.calls.filter((c) => c[0] === 'PUT');
+
+describe('confirmed Done recovery', () => {
+  it('reads Done after a lost POST response, then retries without another mutation', async () => {
+    let done = false;
+    let posts = 0;
+    const req = vi.fn(async (method: string, path: string) => {
+      if (path.endsWith('/transitions') && method === 'GET') return { transitions: LIVE };
+      if (method === 'POST') { done = true; posts++; throw new Error('fetch failed'); }
+      return { fields: { status: { name: done ? 'Done' : 'To Do', statusCategory: { key: done ? 'done' : 'new' } }, labels: [] } };
+    }) as typeof request;
+    expect((await transitionIssue('HIMMEL-1', 'Done', { version: false, recover: true }, req)).name).toBe('Done');
+    expect((await transitionIssue('HIMMEL-1', 'Done', { version: false, recover: true }, req)).name).toBe('Done');
+    expect(posts).toBe(1);
+  });
+
+  const failing = (error: string, status = 'To Do') => vi.fn(async (method: string, path: string) => {
+    if (path.endsWith('/transitions') && method === 'GET') return { transitions: LIVE };
+    if (method === 'POST') throw new Error(error);
+    return { fields: { status: { name: status }, labels: [] } };
+  }) as typeof request;
+
+  it('recovery: a transport failure that changed nothing keeps the original error in the diagnostic', async () => {
+    await expect(transitionIssue('HIMMEL-1', 'Done', { version: false, recover: true }, failing('Jira request timed out after 30000 ms: POST /issue/HIMMEL-1/transitions')))
+      .rejects.toThrow(/not changed.*timed out after 30000 ms/s);
+  });
+
+  it('a definite server answer is the original error, with or without recovery, and nothing is read after it', async () => {
+    for (const recover of [true, false]) {
+      const original = new Error('HTTP 400: validator says no');
+      const calls: string[] = [];
+      const req = vi.fn(async (method: string, path: string) => {
+        calls.push(`${method} ${path}`);
+        if (path.endsWith('/transitions') && method === 'GET') return { transitions: LIVE };
+        if (method === 'POST') throw original;
+        return { fields: { status: { name: 'To Do' }, labels: [] } };
+      }) as typeof request;
+      await expect(transitionIssue('HIMMEL-1', 'Done', { version: false, recover }, req)).rejects.toBe(original);
+      expect(calls.slice(calls.findIndex((c) => c.startsWith('POST')) + 1)).toEqual([]);
+    }
+  });
+
+  it('an ordinary caller gets the transport error and no recovery', async () => {
+    await expect(transitionIssue('HIMMEL-1', 'Done', { version: false }, failing('fetch failed', 'Done'))).rejects.toThrow('fetch failed');
+  });
+
+  it('an ordinary already-Done ticket is still TransitionNotFound; only recovery treats it as met', async () => {
+    const req = vi.fn(async (method: string, path: string) => {
+      if (path.endsWith('/transitions') && method === 'GET') return { transitions: [] };
+      return { fields: { status: { name: 'Done', statusCategory: { key: 'done' } }, labels: [] } };
+    }) as typeof request;
+    await expect(transitionIssue('HIMMEL-1', 'Done', { version: false }, req)).rejects.toThrow(/not found/);
+    expect((await transitionIssue('HIMMEL-1', 'Done', { version: false, recover: true }, req)).name).toBe('Done');
+  });
+
+  it('recovery with the ticket already at the requested status writes nothing (KEEP on To Do)', async () => {
+    const calls: string[] = [];
+    const req = vi.fn(async (method: string, path: string) => {
+      calls.push(`${method} ${path}`);
+      if (path.endsWith('/transitions') && method === 'GET') return { transitions: LIVE };
+      return { fields: { status: { name: 'To Do', statusCategory: { key: 'new' } }, labels: [] } };
+    }) as typeof request;
+    expect((await transitionIssue('HIMMEL-1', 'To Do', { version: false, recover: true }, req)).name).toBe('To Do');
+    expect(calls.some((c) => c.startsWith('POST'))).toBe(false);
+  });
+});
 
 describe('transition to Done stamps the current fixVersion', () => {
   beforeEach(() => {
@@ -576,6 +643,52 @@ describe('a Done close folds a ticket held in a later unreleased version into th
     expect(held).toEqual(['v1.1.4']);
     expect(mockRequest.mock.calls.some((c) => c[0] === 'POST' && String(c[1]).endsWith('/transitions'))).toBe(true);
     expect(errs.join('\n')).toMatch(/^WARN HIMMEL-1 .*v1\.1\.4.*edit rejected/m);
+  });
+
+  describe('with the leave check on a release declaring v1.1.3 and v1.1.4', () => {
+    const own = new Set<string>();
+    beforeEach(async () => {
+      own.clear();
+      vi.stubEnv('HOME', join(dir, 'home'));
+      mkdirSync(join(dir, 'home', '.himmel', 'state', 'jira-mirror'), { recursive: true });
+      writeFileSync(join(dir, 'home', '.himmel', 'state', 'jira-mirror', 'HIMMEL.versions.tsv'), 'v1.1.2\ttrue\t\tfalse\nv1.1.3\tfalse\t\tfalse\nv1.1.4\tfalse\t\tfalse\nv1.1.5\tfalse\t\tfalse\n');
+      const { registerRelease } = await import('./release.js');
+      const p = new Command();
+      p.exitOverride();
+      registerRelease(p);
+      await p.parseAsync(['node', 'jira', 'release', 'operator', 'declare', 'R2', '--versions', 'v1.1.3,v1.1.4', '--decision', '215', '--verbatim-file', join(dir, 'verbatim.txt')]);
+    });
+
+    function checked(start: string[], versions: unknown[]) {
+      wireFold(start, versions);
+      const base = mockRequest.getMockImplementation()!;
+      mockRequest.mockImplementation(async (method: string, path: string, body?: unknown, writer?: string, opts?: { leave?: Leave }) => {
+        if (method === 'PUT') {
+          const after = requestedSet(held, body);
+          const verdict = leaveGate({ key: 'HIMMEL-1', before: held, after, mechanism: mechanismOf(writer), leave: opts?.leave, ownAdds: own }, declsFor('HIMMEL-1'));
+          if (!verdict.ok) throw new Error(verdict.reason);
+          for (const v of after ?? []) if (!held.includes(v)) own.add(v);
+        }
+        return base(method, path, body);
+      });
+    }
+
+    it('the Done-close fold v1.1.4 to v1.1.3 passes the check under rule (1)', async () => {
+      checked(['v1.1.4'], OPEN);
+      await run('HIMMEL-1', 'Done');
+      expect(held).toEqual(['v1.1.3']);
+      expect(process.exitCode ?? 0).toBe(0);
+    });
+
+    it('with a Jira current that is not the declared current, the close prints the refusal, keeps v1.1.4, closes and exits 0', async () => {
+      const disagreeing = [...OPEN, { id: '5', name: 'v1.1.5', released: false, releaseDate: '2026-11-10' }];
+      checked(['v1.1.4'], disagreeing);
+      await run('HIMMEL-1', 'Done');
+      expect(held).toContain('v1.1.4');
+      expect(errs.join('\n')).toMatch(/^WARN HIMMEL-1 fold from v1\.1\.4 to v1\.1\.5 did not finish \(HIMMEL-1: the Fix Version write is refused/m);
+      expect(mockRequest.mock.calls.some((c) => c[0] === 'POST' && String(c[1]).endsWith('/transitions'))).toBe(true);
+      expect(process.exitCode ?? 0).toBe(0);
+    });
   });
 });
 

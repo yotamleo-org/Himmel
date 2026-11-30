@@ -60,10 +60,12 @@ command -v jq >/dev/null 2>&1 || { echo "â†’ template-version: jq not on PATH â€
 owned_class() {
     case "$1" in
         _CLAUDE.md)                                   echo threeway ;;
-        _Templates/*.md)                              echo report ;;
+        AGENTS.md)                                    echo overwrite ;;
+        _Templates/*.md)                             echo report ;;
         .obsidian/community-plugins.json)             echo jsonmerge ;;
         .obsidian/plugins/*/data.json)                echo skipexists ;;
         .obsidian/plugins/*/main.js|.obsidian/plugins/*/manifest.json|.obsidian/plugins/*/styles.css) echo skipexists ;;
+        .feed-clip-feeds)                             echo skipexists ;;
         .obsidian/PLUGINS-SETUP.md)                   echo overwrite ;;
         .obsidian/app.json|.obsidian/appearance.json|.obsidian/graph.json|.obsidian/core-plugins.json) echo overwrite ;;
         scripts/*)                                    echo overwrite ;;

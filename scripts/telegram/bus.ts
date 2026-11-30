@@ -216,8 +216,10 @@ export async function truncateFullyConsumed(file: string, cursorFile: string): P
   // In place, not by rename: a bridge session's sandbox binds its outbox by inode, so a replaced file would strand its appends.
   // oxlint-disable-next-line oxc/bad-bitwise-operator -- combine integer open(2) flags, not boolean conditions
   const handle = await open(file, constants.O_WRONLY | constants.O_NOFOLLOW);
-  try { await handle.truncate(0); } finally { await handle.close(); }
-  await atomicWrite(cursorFile, "0");
+  try {
+    await atomicWrite(cursorFile, "0");
+    await handle.truncate(0);
+  } finally { await handle.close(); }
   return true;
 }
 // Per-surface rotation for a cursor-read ledger (inbound.jsonl), mirroring
@@ -463,13 +465,6 @@ export async function drainPeerInbox(root: string, seat: string, emit: (line: st
 export const streamEmit = (out: { write(s: string, cb: (e?: Error | null) => void): unknown }) =>
   (line: string) => new Promise<void>((res, rej) => { out.write(line + "\n", (e) => (e ? rej(e) : res())); });
 
-// ponytail: polls the cursor in-process instead of `tail -c +N -F`, the cursor
-// must be committed by the same code that prints (a tail pipe can't advance it
-// at print time, and tail -F around truncateFullyConsumed's rename is fragile);
-// ceiling = up to intervalMs latency per message; upgrade path = fs.watch
-// wakeup if latency matters.
-// NOTE: a flooded seat can hit Monitor's event rate limit, documenting that
-// behaviour is a precondition still open.
 export async function followPeerInbox(root: string, seat: string, emit: (line: string) => void | Promise<void>,
     intervalMs = 1000, signal?: AbortSignal): Promise<void> {
   // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- signal.aborted is flipped by the caller's AbortController

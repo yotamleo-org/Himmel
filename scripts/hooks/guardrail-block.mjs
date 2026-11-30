@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
@@ -11,11 +12,23 @@ import zlib from 'node:zlib';
 const WRAPPER = 'guardrail-skip-in-himmel.js';
 const MODULE_DIR = path.dirname(fileURLToPath(import.meta.url));
 
-export const GUARDRAILS = [
-  { basename: 'auto-approve-safe-bash.sh', matcher: 'Bash' },
-  { basename: 'block-edit-on-main.sh', matcher: 'Edit|Write|MultiEdit|NotebookEdit' },
-  { basename: 'block-read-secrets.sh', matcher: 'Bash|PowerShell|Read|Grep' },
-];
+const WIRE_LIB = path.join(MODULE_DIR, '..', 'lib', 'wire-pretooluse-hooks.sh');
+const { resolveBash } = createRequire(import.meta.url)('./run-hook-with-bash.js');
+const { RUNNER_LIBS } = createRequire(import.meta.url)('./hook-integrity.js');
+const trioCache = new Map();
+function trioSpecs(anchor, nodePath, bashPath) {
+  const args = ['--print-trio', anchor, '--node', String(nodePath), '--bash', String(bashPath)];
+  const key = JSON.stringify(args);
+  if (!trioCache.has(key)) {
+    trioCache.set(key, JSON.parse(execFileSync(resolveBash(), [WIRE_LIB, ...args], { encoding: 'utf8' })));
+  }
+  return trioCache.get(key);
+}
+
+export const GUARDRAILS = trioSpecs('/', 'node', 'bash').map((t) => ({
+  basename: `${t.name}.sh`,
+  matcher: t.stanza.matcher,
+}));
 
 // Single source of truth for the guardrail-block "trust
 // anchor" — the himmel checkout whose scripts/hooks/ copies of the wrapper
@@ -92,9 +105,9 @@ function isOwnedHook(hook, basename) {
 }
 
 function commandFor({ nodePath, bashPath, himmelRepo, basename }) {
-  const wrapper = path.join(himmelRepo, 'scripts', 'hooks', WRAPPER);
-  const script = path.join(himmelRepo, 'scripts', 'hooks', basename);
-  return `GUARDRAIL_BASH=${JSON.stringify(bashPath)} ${JSON.stringify(nodePath)} ${JSON.stringify(wrapper)} ${JSON.stringify(script)}`;
+  const spec = trioSpecs(path.join(himmelRepo), nodePath, bashPath).find((t) => `${t.name}.sh` === basename);
+  if (!spec) throw new Error(`not a trio guardrail: ${basename}`);
+  return spec.cmd;
 }
 
 function desiredHook(opts, guardrail) {
@@ -1320,6 +1333,16 @@ function resolveOwnedEntry(info, guardrail, anchor, auditAnchor) {
     auditWrapperPath,
     wrapperMatchesAuditAnchor: pathsMatchAnchor(info.parsed.wrapperPath, auditWrapperPath),
     wrapperIntegrity: contentIntegrity(info.parsed.wrapperPath, anchor, wrapperRelativePath),
+    wrapperLibIntegrity: RUNNER_LIBS.map((rel) => {
+      const relativePath = `scripts/hooks/${rel}`;
+      const wrapperDir = path.dirname(resolvedPath(info.parsed.wrapperPath));
+      const libPath = path.join(wrapperDir, rel);
+      const integrity = contentIntegrity(libPath, anchor, relativePath);
+      if (integrity.verdict === 'healthy' && resolvedPath(libPath) !== path.join(wrapperDir, rel)) {
+        return { relativePath, ...integrity, verdict: 'degraded', reason: 'resolves-elsewhere' };
+      }
+      return { relativePath, ...integrity };
+    }),
     scriptPath: info.parsed.scriptPath,
     scriptResolves: isSaneContentFile(info.parsed.scriptPath),
     anchorScriptPath,
@@ -1550,6 +1573,7 @@ export function statusDetail(data, ctx = {}) {
       auditWrapperPath: path.join(auditAnchor.repo, 'scripts', 'hooks', WRAPPER),
       wrapperMatchesAuditAnchor: false,
       wrapperIntegrity: missingIntegrity(wrapperRelativePath),
+      wrapperLibIntegrity: RUNNER_LIBS.map((rel) => ({ relativePath: `scripts/hooks/${rel}`, ...missingIntegrity(`scripts/hooks/${rel}`) })),
       scriptPath: null,
       scriptResolves: false,
       anchorScriptPath: path.join(anchor.repo, 'scripts', 'hooks', guardrail.basename),
@@ -1574,6 +1598,7 @@ export function statusDetail(data, ctx = {}) {
       entry.wrapperMatchesAnchor = primary.wrapperMatchesAnchor;
       entry.wrapperMatchesAuditAnchor = primary.wrapperMatchesAuditAnchor;
       entry.wrapperIntegrity = primary.wrapperIntegrity;
+      entry.wrapperLibIntegrity = primary.wrapperLibIntegrity;
       entry.scriptPath = primary.scriptPath;
       entry.scriptResolves = primary.scriptResolves;
       entry.scriptMatchesAnchor = primary.scriptMatchesAnchor;
@@ -1588,7 +1613,8 @@ export function statusDetail(data, ctx = {}) {
       && h.matcherMatches && h.bashResolves && h.nodeResolves && h.wrapperResolves && h.scriptResolves
       && h.wrapperMatchesAnchor && h.scriptMatchesAnchor
   ));
-  const contentIntegrityComplete = hooks.every((h) => h.wrapperIntegrity.verdict === 'healthy' && h.scriptIntegrity.verdict === 'healthy');
+  const contentIntegrityComplete = hooks.every((h) => h.wrapperIntegrity.verdict === 'healthy' && h.scriptIntegrity.verdict === 'healthy'
+    && h.wrapperLibIntegrity.every((lib) => lib.verdict === 'healthy'));
   const auditAnchorComplete = anchorMatchesAudit && hooks.every((h) => h.wrapperMatchesAuditAnchor && h.scriptMatchesAuditAnchor);
   const attestationComplete = complete && contentIntegrityComplete && auditAnchorComplete;
   return { mode, anchor, auditAnchor, anchorMatchesAudit, complete, contentIntegrityComplete, auditAnchorComplete, attestationComplete, hooks };

@@ -21,6 +21,14 @@
 # (status rc 11/12) is `WITHHELD: queue lock still held for <doc>` rc 1, any
 # other answer or a status error is `WITHHELD: cannot read the queue lock` rc 2
 # (fail-closed). Without the flag nothing about the queue lock is read.
+# With the lock free and the doc's newest marker bullet a WRAPPED, an owed live proof
+# with no window end date and no outside actor is `WITHHELD: an owed proof has no
+# window end date or outside actor: <row>` rc 1. Read are that WRAPPED bullet (each
+# `owed → WHO`, any case, → or ->, needs ` by YYYY-MM-DD`, or WHO operator, Mac or VM) and the open rows of
+# <dir of the doc>/owed.jsonl keyed to the doc's ticket that owe a proof (kind proof
+# with no actor, or kind step with actor proof), each needing a calendar due, else one by-date in its
+# text. An absent ledger is no rows; an unreadable doc or ledger is `WITHHELD: cannot read`
+# rc 2 (fail-closed).
 # Without a pid the session is the nearest ancestor of this script whose argv0
 # is `claude`. The subtree is every descendant of that session EXCEPT this
 # script's own chain (its tool-call wrapper, itself, and its own children) and
@@ -41,49 +49,6 @@
 # its command text says or however early it started: every command a worker runs
 # is in one, so worker-spawned work is always counted. The session pid must itself be a `claude` process: an
 # arbitrary live pid (a leaf, another tool) is refused, never called CLOSABLE.
-# ponytail: only DESCENDANTS of the session are seen. A shell reparented to
-# init/systemd (an intermediate process died first) is not attributed to the
-# session and does not withhold CLOSABLE; attributing it would mean reading
-# /proc/<pid>/environ, which is credential-adjacent, so it is deliberately not
-# done. Tool-call shells are direct children of the session (the N35 leak
-# class), so they stay visible; the complementary check is tick's orphans=
-# field (chief-kit/orphan-loops.sh), which lists such shells as owner `orphan`.
-# ponytail: the start-time rule is a conjunction (direct child AND non-wrapper
-# AND forked inside the window, from etime at 1s resolution). Its errors fall
-# toward WITHHELD: an MCP server started lazily or after a `/mcp` reconnect is
-# outside the window and withholds (the WITHHELD text says not to stop it). A
-# cold `uv` cache makes that the COMMON case, not an exotic one: `uvx`/`uv run`
-# may download and build for well over the window before the server forks.
-# Observed delta on real sessions is 0-1s; the 10s default is chosen slack.
-# The unsafe direction needs a worker-spawned process that is a non-wrapper direct
-# child forked inside the window — i.e. a Bash tool call with no shell-snapshot
-# wrapper AND a first tool call within seconds of session start; not observed.
-# The same hole opens if a shell wrapper exec()s its command inside the window:
-# pid, ppid and etime stay put but argv stops matching iswrap, so the replacement
-# process and everything beneath it would read as harness (false CLOSABLE). Real
-# wrappers keep the shell as parent of the command (a `source … && eval …` list
-# is not exec-optimised), so it was not observed either; nothing here detects it.
-# The launcher's own argv (the configured MCP commands) or the supervisor were
-# not used: claude spawns MCP servers itself (ppid = the session, no
-# supervisor), and the config that names them (~/.claude.json) holds tokens.
-# ponytail: the default harness match is a heuristic over argv, so a leaked
-# process literally named like an MCP server (`node …/mcp-server-x/y.js`) would
-# be exempt; the leak class this gate exists for is a tool-call shell, which
-# is never exempt. `caffeinate` is anchored more tightly than
-# mcp-server/qmd: it only matches as the PROGRAM itself (optionally
-# path-prefixed) followed by nothing but flags, never a job argument — so
-# `caffeinate ./long-job.sh` and `sleep 999 caffeinate` withhold (a regression
-# the word-anywhere match let through, caught by an Opus judge on this
-# ticket's own PR before merge) where the original match exempted them. The
-# same tradeoff as mcp-server remains at the narrower anchor: a genuine
-# `caffeinate` binary invoked with no job is still exempt by name alone, no
-# new mechanism to fix it here.
-# GH #1337 also reported a `claude-hud` statusline tree false WITHHELD. A loose
-# by-path exemption (`^([^ ]*/)?(node|bun) [^ ]*/claude-hud/[^ ]*`) was rejected
-# on that PR's re-judge: it exempted ANY node/bun script under any directory
-# merely named claude-hud. It was fixed with a tight anchor on the real
-# statusLine launch shape, widened to the whole per-render chain
-# (see chain_re below).
 #
 # READ-ONLY: this script never signals a process. Bash 3.2-compatible.
 # WRAP_SUBTREE_SELF overrides the pid treated as "this script" (test seam).
@@ -161,9 +126,6 @@ chain_re='^([^ ]*/)?node /[^ ]*/marketplace/plugins/claude-hud/dist/index[.]js$|
 # and -C are stripped before the verb is read, and the three core.* flags may sit in any order.
 # A git whose cwd cannot be read (exited between ps and the read, or not ours) withholds;
 # the next run sees a fresh table.
-# ponytail: a worker that types a hardened git with this cwd as a DIRECT child of the session
-# (not under a shell-tool wrapper) would be exempt; workers run git inside a wrapper, so not
-# observed; tighten with the marketplace registry if it ever happens.
 # No backslashes: the value crosses awk -v.
 mkt_top_re='^([^ ]*/)?git (-c [A-Za-z0-9_.-]+=[^ ]* )*(clone|fetch|ls-remote|read-tree)( |$)'
 mkt_cwd_re='^(marketplaces|cache)(/[^ ]*)?$|^/tmp/claude-lsremote-[A-Za-z0-9]+$'
@@ -348,6 +310,43 @@ if [ "$count" -eq 0 ] && [ -n "$qdoc" ]; then
         printf 'WITHHELD: cannot read the queue lock for %s (status rc=%s) — not declaring CLOSABLE\n' "$qdoc" "$qrc"
         exit 2
     fi
+    owed_refusal() {
+        printf 'WITHHELD: an owed proof has no window end date or outside actor: %s — run the proof in this session, or name its window (owed → proof by YYYY-MM-DD) or its outside actor (operator, Mac, VM); not declaring CLOSABLE\n' "$1"
+        exit 1
+    }
+    [ -r "$qdoc" ] || { printf 'WITHHELD: cannot read %s — not declaring CLOSABLE\n' "$qdoc"; exit 2; }
+    newest="$(sed -n '/^## Results/,$p' "$qdoc" | grep -E '^- [0-9]{2}:[0-9]{2} (LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-USAGE|PARKED-BANK|RESUMED)( |$)' | tail -n 1)"
+    case "$newest" in
+        "- "[0-9][0-9]:[0-9][0-9]" WRAPPED"*)
+            owed="$(printf '%s\n' "$newest" | grep -oiE '(^|[^[:alnum:]_])owed[[:blank:]]*(→|->)[[:blank:]]*[[:alpha:]][[:alnum:]-]*([[:blank:]]+by[[:blank:]]+[0-9]{4}-[0-9]{2}-[0-9]{2})?')"
+            while IFS= read -r o; do
+                [ -n "$o" ] || continue
+                o="${o#"${o%%[Oo]*}"}"
+                who="$(printf '%s\n' "$o" | sed -E 's/.*(→|->)[[:blank:]]*//; s/[[:blank:]].*//' | tr '[:upper:]' '[:lower:]')"
+                d="$(printf '%s\n' "$o" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}$')"
+                if [ -n "$d" ]; then
+                    jq -en --arg d "$d" '(try (($d + "T00:00:00Z") | fromdateiso8601 | todate[0:10]) catch "") == $d' >/dev/null || owed_refusal "$o"
+                else
+                    case "$who" in operator|mac|vm) ;; *) owed_refusal "$o" ;; esac
+                fi
+            done <<EOF
+$owed
+EOF
+            okey="$(basename "$qdoc" | grep -oE '^[A-Za-z][A-Za-z0-9]*-[0-9]+')"
+            if [ -n "$okey" ]; then
+                if ! olist="$(bash "$(dirname "${BASH_SOURCE[0]}")/chief-kit/owe.sh" list --bucket "$(dirname "$qdoc")" --json)" \
+                    || ! orows="$(printf '%s' "$olist" | jq -r --arg k "$okey" '
+                        def calendar: . as $d | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") and (try (($d + "T00:00:00Z") | fromdateiso8601 | todate[0:10]) catch "") == $d;
+                        def dated: (if (.due // "") != "" then .due
+                            else [(.text // "") | scan("\\bby ([0-9]{4}-[0-9]{2}-[0-9]{2})\\b") | .[0]] | (if length == 1 then .[0] else "" end) end) | calendar;
+                        .[] | select(.key == $k and ((.kind == "proof" and (has("actor") | not)) or (.kind == "step" and .actor == "proof")) and (dated | not))
+                        | .id + " " + (.text | gsub("[\t\n]"; " "))')"; then
+                    printf 'WITHHELD: cannot read the owed ledger for %s — not declaring CLOSABLE\n' "$qdoc"
+                    exit 2
+                fi
+                [ -z "$orows" ] || owed_refusal "$(printf '%s\n' "$orows" | head -n 1)"
+            fi ;;
+    esac
 fi
 if [ "$count" -eq 0 ]; then
     if [ "$ignored" -eq 0 ]; then

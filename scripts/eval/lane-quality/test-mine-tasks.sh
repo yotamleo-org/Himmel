@@ -73,8 +73,28 @@ G add -A && G commit -qm 'docs(greet): [HIMMEL-9003] readme (#43)'
 printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/src/scripts/hooks/h.sh"
 printf '#!/usr/bin/env bash\nbash scripts/hooks/h.sh && echo "ok hook allows"\n' >"$TMP/src/scripts/hooks/test-h.sh"
 G add -A && G commit -qm 'fix(hooks): [HIMMEL-9004] hook (#44)'
+mkdir -p "$TMP/src/many" "$TMP/src/trustdir" "$TMP/src/scripts/ci"
+for n in 1 2 3 4 5; do printf '#!/usr/bin/env bash\necho m%s\n' "$n" >"$TMP/src/many/m$n.sh"; done
+printf '#!/usr/bin/env bash\n[ "$(bash many/m1.sh)" = m1 ] && echo "ok first"\n' >"$TMP/src/tests/test-many.sh"
+G add -A && G commit -qm 'feat(many): [HIMMEL-9010] five scripts at once (#46)'
+C_MANY="$(git -C "$TMP/src" rev-parse HEAD)"
+printf 'slice\n' >"$TMP/src/lib/slice.sh"
+printf '#!/usr/bin/env bash\n[ -f lib/slice.sh ] && echo "ok slice"\n' >"$TMP/src/tests/test-slice.sh"
+G add -A && G commit -qm 'feat(slice): [HIMMEL-9011] one slice of a specced design (#47)'
+C_SLICE="$(git -C "$TMP/src" rev-parse HEAD)"
+printf 'trust\n' >"$TMP/src/trustdir/t.sh"
+printf '#!/usr/bin/env bash\n[ -f trustdir/t.sh ] && echo "ok trust"\n' >"$TMP/src/tests/test-trust.sh"
+G add -A && G commit -qm 'feat(trust): [HIMMEL-9012] a change on a trust path (#48)'
+C_TRUST="$(git -C "$TMP/src" rev-parse HEAD)"
+printf '^trustdir/\n' >"$TMP/src/scripts/ci/ci-trust-paths.txt"
+G add -A && G commit -qm 'chore(ci): [HIMMEL-9013] the trust list (#49)'
 
-mkdir -p "$TMP/mirror"
+mkdir -p "$TMP/mirror" "$TMP/specs"
+printf -- '---\ntickets: HIMMEL-9020 (Sector), HIMMEL-9021\nstage: design\n---\n\n# a design\n' >"$TMP/specs/design.md"
+printf -- '---\nkey: "HIMMEL-9011"\ntype: "Task"\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: ["relates to HIMMEL-9020"]\n---\n\n# HIMMEL-9011: one slice\n\n## Description\n\nThe slice.\n' >"$TMP/mirror/HIMMEL-9011.md"
+printf -- '---\nkey: "HIMMEL-9010"\ntype: "Task"\n---\n\n# HIMMEL-9010: five scripts\n\n## Description\n\nFive.\n' >"$TMP/mirror/HIMMEL-9010.md"
+export LQ_SPECS_DIR="$TMP/specs"
+CLASSMOD="$HERE/../../lanes/build-class.mjs"
 printf -- '---\nkey: "HIMMEL-9001"\ntype: "Bug"\n---\n\n%s\n\n## Description\n\n%s\n\n```\n%s\n%s\n```\n\n%s\n%s\n' \
   '# HIMMEL-9001: greet ignores the name it is given' 'greet.sh prints hello but drops the name argument.' \
   '$ bash tests/test-greet.sh' 'FAIL greets by the name it is given' \
@@ -91,24 +111,43 @@ check "a docs-only change is not a candidate" '[ "$(jq -s "map(select(.ticket ==
 check "a hook change is not a candidate" '[ "$(jq -s "map(select(.ticket == \"HIMMEL-9004\")) | length" "$TMP/cand.jsonl")" = 0 ]'
 check "a non-bug ticket is tagged proof-first" '[ "$(jq -s -r "map(select(.ticket == \"HIMMEL-9002\"))[0].source" "$TMP/cand.jsonl")" = proof-first ]'
 
+echo "1a. the class label is the class module's answer"
+K_BUG=HIMMEL-9001; K_PLAIN=HIMMEL-9002; K_MANY=HIMMEL-9010; K_SLICE=HIMMEL-9011; K_TRUST=HIMMEL-9012
+label() { jq -s -r --arg t "$1" 'map(select(.ticket == $t))[0].class' "$2"; }
+check "a bug fix with one code file is labelled as the module answers for it" '[ "$(label "$K_BUG" "$TMP/cand.jsonl")" = "$(node "$CLASSMOD" --code-files 1 --type Bug --spec no)" ] && [ "$(label "$K_BUG" "$TMP/cand.jsonl")" = bug-fix ]'
+check "a Task change with one code file is labelled as the module answers for it" '[ "$(label "$K_PLAIN" "$TMP/cand.jsonl")" = "$(node "$CLASSMOD" --code-files 1 --type Task --spec no)" ] && [ "$(label "$K_PLAIN" "$TMP/cand.jsonl")" = ordinary ]'
+check "a change of five code files is labelled as the module answers for it" '[ "$(label "$K_MANY" "$TMP/cand.jsonl")" = "$(node "$CLASSMOD" --code-files 5 --type Task --spec no)" ] && [ "$(label "$K_MANY" "$TMP/cand.jsonl")" = many-file ]'
+check "a slice ticket whose parent has a spec is labelled spec-backed" '[ "$(label "$K_SLICE" "$TMP/cand.jsonl")" = spec-backed ]'
+python3 "$MT" candidates --repo "$TMP/src" --rev main --mirror "$TMP/mirror" --class many-file >"$TMP/cand-many.jsonl" 2>/dev/null
+check "--class many-file lists only changes of five or more code files" '[ "$(jq -s -r "map(.ticket) | join(\",\")" "$TMP/cand-many.jsonl")" = HIMMEL-9010 ]'
+python3 "$MT" candidates --repo "$TMP/src" --rev main --mirror "$TMP/mirror" --class bug-fix >"$TMP/cand-bug.jsonl" 2>/dev/null
+check "--class bug-fix lists only bug fixes" '[ "$(jq -s -r "map(.ticket) | join(\",\")" "$TMP/cand-bug.jsonl")" = HIMMEL-9001 ]'
+python3 "$MT" candidates --repo "$TMP/src" --rev "$C_TRUST" --mirror "$TMP/mirror" >"$TMP/cand-notrust.jsonl" 2>/dev/null
+check "control: the trust-path change is a candidate while no trust list names its folder" '[ "$(label "$K_TRUST" "$TMP/cand-notrust.jsonl")" != null ]'
+check "a change on a trust path is still dropped once the list names it" '[ "$(jq -s "map(select(.ticket == \"HIMMEL-9012\")) | length" "$TMP/cand.jsonl")" = 0 ]'
+python3 "$MT" candidates --repo "$TMP/src" --rev main --mirror "$TMP/mirror" --class nonsense >/dev/null 2>&1; rc=$?
+check "an unknown --class is refused" '[ "$rc" -ne 0 ]'
+env -i HOME="$TMP" PATH="$PATH" python3 "$MT" candidates --repo "$TMP/src" --rev main --mirror "$TMP/mirror" >"$TMP/cand-nospecs.jsonl" 2>"$TMP/cand-nospecs.err"; rc=$?
+check "no --specs and no LQ_SPECS_DIR is refused with exit 2, never labelled without a spec lookup" '[ "$rc" -eq 2 ] && [ ! -s "$TMP/cand-nospecs.jsonl" ] && grep -q "no specs directory" "$TMP/cand-nospecs.err"'
+
 echo "1b. the default mirror follows the project resolver"
 RH="$TMP/rhome"
 mkdir -p "$RH/.himmel/state/jira-mirror/ZZTEST" "$RH/cache"
 printf 'JIRA_PROJECT_KEY=ZZTEST\n' >"$RH/.himmel/himmel.conf"
 : >"$RH/cache/.env"
 cp "$TMP/mirror/HIMMEL-9001.md" "$RH/.himmel/state/jira-mirror/ZZTEST/HIMMEL-9001.md" || { echo "test-mine-tasks: the ZZTEST fixture copy failed" >&2; exit 1; }
-env -i HOME="$RH" PATH="$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 "$MT" candidates --repo "$TMP/src" --rev main >"$TMP/cand-default.jsonl" 2>/dev/null; default_rc=$?
+env -i HOME="$RH" LQ_SPECS_DIR="$TMP/specs" PATH="$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 "$MT" candidates --repo "$TMP/src" --rev main >"$TMP/cand-default.jsonl" 2>/dev/null; default_rc=$?
 check "default mirror: a himmel.conf-only key reads that project's mirror (the bug ticket is found)" '[ "$default_rc" -eq 0 ] && jq -s -e --arg c "$C2" "map(select(.merge_sha == \$c))[0] | .source == \"bug\" and .has_ticket_text == true" "$TMP/cand-default.jsonl" >/dev/null'
-env -i HOME="$RH" PATH="$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 "$MT" candidates --repo "$TMP/src" --rev main --mirror "$TMP/no-mirror" >"$TMP/cand-explicit.jsonl" 2>/dev/null; explicit_rc=$?
+env -i HOME="$RH" LQ_SPECS_DIR="$TMP/specs" PATH="$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 "$MT" candidates --repo "$TMP/src" --rev main --mirror "$TMP/no-mirror" >"$TMP/cand-explicit.jsonl" 2>/dev/null; explicit_rc=$?
 check "default mirror: an explicit --mirror still wins over the resolver" '[ "$explicit_rc" -eq 0 ] && jq -s -e --arg c "$C2" "map(select(.merge_sha == \$c))[0] | .has_ticket_text == false" "$TMP/cand-explicit.jsonl" >/dev/null'
 mkdir -p "$RH/.himmel/state/jira-mirror/HIMMEL" "$TMP/failbin"
 cp "$TMP/mirror/HIMMEL-9001.md" "$RH/.himmel/state/jira-mirror/HIMMEL/HIMMEL-9001.md" || { echo "test-mine-tasks: the HIMMEL fixture copy failed" >&2; exit 1; }
-env -i HOME="$RH" PATH="$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" JIRA_PROJECT_KEY=zztest python3 "$MT" candidates --repo "$TMP/src" --rev main >/dev/null 2>"$TMP/cand-warn.err"
+env -i HOME="$RH" LQ_SPECS_DIR="$TMP/specs" PATH="$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" JIRA_PROJECT_KEY=zztest python3 "$MT" candidates --repo "$TMP/src" --rev main >/dev/null 2>"$TMP/cand-warn.err"
 check "default mirror: a resolver warning is forwarded when resolution succeeds" 'grep -q "not a valid project key" "$TMP/cand-warn.err"'
 printf '#!/bin/sh\nexit 1\n' >"$TMP/failbin/bash"; chmod +x "$TMP/failbin/bash"
-env -i HOME="$RH" PATH="$TMP/failbin:$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 "$MT" candidates --repo "$TMP/src" --rev main >"$TMP/cand-failed.jsonl" 2>"$TMP/cand-failed.err"; failed_rc=$?
+env -i HOME="$RH" LQ_SPECS_DIR="$TMP/specs" PATH="$TMP/failbin:$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 "$MT" candidates --repo "$TMP/src" --rev main >"$TMP/cand-failed.jsonl" 2>"$TMP/cand-failed.err"; failed_rc=$?
 check "failed resolver: no --mirror is refused with exit 2, never read from the HIMMEL mirror" '[ "$failed_rc" -eq 2 ] && [ ! -s "$TMP/cand-failed.jsonl" ] && grep -q "no Jira mirror: project resolver failed" "$TMP/cand-failed.err"'
-env -i HOME="$RH" PATH="$TMP/failbin:$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 "$MT" candidates --repo "$TMP/src" --rev main --mirror "$TMP/mirror" >"$TMP/cand-failed-ok.jsonl" 2>/dev/null; failed_ok_rc=$?
+env -i HOME="$RH" LQ_SPECS_DIR="$TMP/specs" PATH="$TMP/failbin:$PATH" HIMMELCTL_CACHE_DIR="$RH/cache" python3 "$MT" candidates --repo "$TMP/src" --rev main --mirror "$TMP/mirror" >"$TMP/cand-failed-ok.jsonl" 2>/dev/null; failed_ok_rc=$?
 check "failed resolver: an explicit --mirror still runs" '[ "$failed_ok_rc" -eq 0 ] && jq -s -e --arg c "$C2" "map(select(.merge_sha == \$c))[0] | .source == \"bug\"" "$TMP/cand-failed-ok.jsonl" >/dev/null'
 
 echo "2. emit"
@@ -121,6 +160,7 @@ check "the prompt carries no failure text" 'nogrep -qE "FAIL|Traceback|exit code
 check "a requirement that names a failure stays in the prompt" 'grep -qF "fails to load the names file" "$T1/fixture/prompt.md"'
 check "a home path in the ticket text is redacted to a placeholder" 'grep -qF "/home/<user>/work and /Users/<user>/src" "$T1/fixture/prompt.md" && nogrep -qE "jane|jdoe" "$T1/fixture/prompt.md"'
 check "the prompt carries no fix" 'nogrep -q "LQ-FIX-MARKER" "$T1/fixture/prompt.md" && nogrep -qF "hello\${1" "$T1/fixture/prompt.md"'
+check "task.json records the class the module answers for the change" '[ "$(jq -r .class "$T1/task.json")" = "$(node "$CLASSMOD" --code-files 1 --type Bug --spec no)" ] && [ "$(jq -r .class "$T1/task.json")" = bug-fix ]'
 check "task.json records base, merge, set, source and why_hard" 'jq -e --arg b "$C1" --arg m "$C2" ".base_sha == \$b and .merge_sha == \$m and .set == \"capability\" and .source == \"bug\" and .ticket == \"HIMMEL-9001\" and .pr == 41 and (.why_hard | length > 0) and .scope == [\"lib/\", \"tests/\"]" "$T1/task.json" >/dev/null'
 check "the hidden test is the merged version, stored gzipped as .ref.gz" 'cmp -s <(gzip -dc "$T1/hidden/tests/test-greet.sh.ref.gz") <(git -C "$TMP/src" show "$C2:tests/test-greet.sh") && [ -f "$T1/hidden/tests/fixtures/names.txt.ref.gz" ]'
 check "nothing under hidden/ is a runnable or indexable file" '[ -z "$(find "$T1/hidden" -type f ! -name "*.ref.gz")" ] && nogrep -rqF "greets by the name" "$T1/hidden"'

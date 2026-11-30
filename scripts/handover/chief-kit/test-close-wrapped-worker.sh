@@ -45,6 +45,9 @@ trap 'rm -rf "$W"' EXIT
 export HIMMEL_WORKER_SESSION_FAILURES_LEDGER="$W/never-leg-failures.jsonl" HIMMEL_EVAL_RUNS_LEDGER="$W/never-eval-runs.jsonl"
 export WORKER_SESSION_DIGEST_STATE_DIR="$W/never-digest-state" CLOSE_WRAPPED_WORKER_SESSIONS_DIR="$W/sessions"
 export WORKER_SESSION_DIGEST_SETTLE_MAX=0 WORKER_SESSION_DIGEST_SETTLE_QUIET=0
+export HIMMEL_SUBAGENT_STATE_DIR="$W/subagent-state"
+mkdir -p "$HIMMEL_SUBAGENT_STATE_DIR"
+LSA_KMAX="$(sed -n 's/^KNOWN_MAX=\([0-9.]*\)$/\1/p' "$HERE/live-subagents.sh")"
 fails=0
 check()    { if [ "$2" = "$3" ]; then echo "ok - $1"; else echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); fi; }
 contains() { if grep -q -F -e "$3" <<< "$2"; then echo "ok - $1"; else echo "FAIL - $1: output does not contain [$3]"; fails=$((fails+1)); fi; }
@@ -104,6 +107,9 @@ pgrep_x_stub   # default: no live sessions at all
 KILL_STUB="$W/bin/kill"
 cat > "$KILL_STUB" <<'STUB'
 #!/usr/bin/env bash
+if [ -n "${PROOF_EXPECT_LEDGER:-}" ]; then
+    jq -e 'select(.action == "validate-proof" and .validation == "pending")' "$PROOF_EXPECT_LEDGER" >/dev/null || exit 77
+fi
 echo "kill $*" >> "$CALLS_LOG"
 if [ "${CWL_KILL_FAIL:-0}" = "1" ]; then
     exit 1
@@ -273,6 +279,7 @@ run() { # run <doc> - runs the script under test with every stub wired
         CLOSE_WRAPPED_WORKER_PROJECTS_DIR="${CWL_PROJECTS_DIR-$W/no-such-projects-dir}" \
         LIVE_SUBAGENTS_BIN="${CWL_LIVE_SUBAGENTS_BIN:-$LSA_STUB}" \
         CLOSE_SWEEP_BIN="${CWL_SWEEP_BIN-$SWEEP_STUB}" CLOSE_SWEEP_STATE_DIR="${CWL_SWEEP_STATE-$SWEEP_STATE}" \
+        HIMMEL_INSTALLED_PLUGINS_JSON="${CWL_IPJSON-$W/no-such-installed_plugins.json}" \
         bash "${CWL_SCRIPT:-$SCRIPT}" "$@"
 }
 reset_calls() { : > "$CALLS"; : > "$CALLS.reap"; : > "$CALLS.sweep"; : > "$CALLS.lsa"; : > "$CALLS.wt"; rm -rf "$SWEEP_STATE"; }
@@ -284,11 +291,25 @@ sweep_now() {
     CALLS_LOG="$CALLS" PATH="$W/bin:$PATH" CLAUDE_SESSIONS_PROC="$W/proc" \
         HANDOVER_DIR="${CWL_HANDOVER_DIR-$W/handover-root}" CLOSE_SWEEP_STATE_DIR="$SWEEP_STATE" CLOSE_SWEEP_PID_WAIT=0 \
         CLEAN_SH_BIN="$CLEAN_STUB" TMP_REAP_BIN="${CWL_REAP_BIN:-$REAP_STUB}" WORKTREE_SH_BIN="$WTSH_STUB" \
+        HIMMEL_INSTALLED_PLUGINS_JSON="${CWL_IPJSON-$W/no-such-installed_plugins.json}" \
         END_SESSION_WIKI_BIN="${CWL_ESW_BIN:-/bin/true}" CLOSE_SWEEP_PRUNE_WAIT=0 \
         CWL_CLEAN_MODE="${CWL_CLEAN_MODE:-ok}" \
         bash "$HERE/close-sweep.sh" --drain > "$W/sweep.out" 2>&1
 }
 prune_calls() { grep -c -F -e "clean.sh --only $1 --only-allow-unmerged --pr-cache " "$CALLS"; }
+IPJ="$W/installed_plugins.json"
+mkipj() {
+    cat > "$IPJ" <<EOF
+{"version":2,"plugins":{
+ "a@himmel":[{"scope":"user","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"},
+  {"scope":"project","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"},
+  {"scope":"local","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"},
+  {"scope":"project","projectPath":"$WT/.claude/worktrees/other","installPath":"/c/a"},
+  {"scope":"project","projectPath":"$WT","installPath":"/c/a"}],
+ "b@himmel":[{"scope":"project","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/b"}]}}
+EOF
+}
+ipj_demo() { jq '[.plugins[][] | select((.projectPath // "") | endswith("/worktrees/demo"))] | length' "$IPJ"; }
 unset CWL_PR_STATE CWL_CLEAN_MODE CWL_PR_VIEW_FAIL CWL_KILL_FAIL CWL_SUBTREE_MODE
 
 # --- 1. usage ----------------------------------------------------------------
@@ -324,9 +345,82 @@ mkcmdline 201 claude -n SOME-OTHER-SESSION work
 pgrep_x_stub 201
 reset_calls
 rc=0; out=$(run "$DOC" 2>&1) || rc=$?
-check "zero-match: rc 0 (the window already exited, HIMMEL-7811)" "$rc" "0"
+check "zero-match: rc 0 (the window already exited)" "$rc" "0"
 contains "zero-match: says CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
 check "zero-match: kill never called" "$(cat "$CALLS")" ""
+
+mkdoc "- 10:30 HALTED - fleet pause" "- 10:00 WRAPPED - done"
+reset_calls
+rc=0; out=$(run "$DOC" 2>&1) || rc=$?
+check "11183 WRAPPED then HALTED, lock free: rc 0" "$rc" "0"
+contains "11183 WRAPPED then HALTED, lock free: says CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
+mkdoc "- 10:30 HALTED - fleet pause"
+reset_calls
+rc=0; out=$(run "$DOC" 2>&1) || rc=$?
+check "11183 a bare HALTED tail, lock free: rc 0" "$rc" "0"
+mkdoc "- 10:30 HALTED - fleet pause" "- 10:00 WRAPPED - done"
+reset_calls
+acq_out="$(HANDOVER_DIR="$W/handover-root" bash "$QL" acquire "$DOC" "cwl-test-holder" 2>&1)"
+token="$(printf '%s' "$acq_out" | sed -n "s/.*release-token: \`\([^\`]*\)\`.*/\\1/p")"
+rc=0; out=$(run "$DOC" 2>&1) || rc=$?
+check "11183 HALTED tail, lock held: not closable (rc 3)" "$rc" "3"
+[ -n "$token" ] && HANDOVER_DIR="$W/handover-root" bash "$QL" release "$DOC" "$token" >/dev/null 2>&1
+mkdoc "- 10:45 LIVE - resumed" "- 10:30 HALTED - fleet pause"
+reset_calls
+rc=0; out=$(run "$DOC" 2>&1) || rc=$?
+check "11183 HALTED then LIVE, lock free: still refused (rc 4)" "$rc" "4"
+
+fleet_env() { HOME="$W/home" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$W/slots" "$@"; }
+mk_launched_attempt() {
+    rm -f "$W/chief.fleet.json" "$W/fleet-control.json"; rm -rf "${W:?}/home" "${W:?}/slots"; mkdir -p "$W/home"
+    fleet_env bash "$HERE/fleet-manifest.sh" control init "$W/chief.fleet.json" --target 2 >/dev/null
+    fleet_env bash "$HERE/fleet-manifest.sh" add "$W/chief.fleet.json" --lane native --pending "$DOC" >/dev/null
+    local who; who=$(jq -n --arg h "$(uname -n)" --arg b "$(cat /proc/sys/kernel/random/boot_id)" '{host:$h,boot:$b,pid:999999,start:"1"}')
+    jq --arg d "$DOC" --arg n "$SESSION_NAME" --arg m "$W/chief.fleet.json" --argjson w "$who" \
+        '.attempts.one = {attempt_id:"one",phase:"launched",doc:$d,name:$n,keys:[],manifest:$m,family:.family,owner:$w,committer:$w,began_ticks:0,initial_marker:"",handoff_started:true}' \
+        "$W/fleet-control.json" > "$W/fc.tmp" && mv "$W/fc.tmp" "$W/fleet-control.json"
+}
+mkdoc "- 10:00 WRAPPED - done"
+mk_launched_attempt
+check "settle-closed: fixture holds a launched attempt" "$(jq -r '.attempts.one.phase' "$W/fleet-control.json")" "launched"
+reset_calls
+rc=0; out=$(fleet_env run "$DOC" 2>&1) || rc=$?
+check "settle-closed: rc 0" "$rc" "0"
+contains "settle-closed: says CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
+contains "settle-closed: says it settled attempt one" "$out" "settled attempt one"
+check "settle-closed: the control file has no row for the attempt" "$(jq -r '.attempts | length' "$W/fleet-control.json")" "0"
+contains "settle-closed: the receipt names the ended session" "$(cat "$W/home/.himmel/launch-refusals.jsonl")" "settled-ended-session"
+
+mk_launched_attempt
+acq_out="$(HANDOVER_DIR="$W/handover-root" bash "$QL" acquire "$DOC" "cwl-test-holder" 2>&1)"
+token="$(printf '%s' "$acq_out" | sed -n "s/.*release-token: \`\([^\`]*\)\`.*/\\1/p")"
+rc=0; out=$(fleet_env run "$DOC" 2>&1) || rc=$?
+check "settle-held: rc 3" "$rc" "3"
+check "settle-held: the attempt is untouched" "$(jq -r '.attempts.one.phase' "$W/fleet-control.json")" "launched"
+[ -n "$token" ] && HANDOVER_DIR="$W/handover-root" bash "$QL" release "$DOC" "$token" >/dev/null 2>&1
+
+mk_launched_attempt
+mkcmdline 210 claude -n "$SESSION_NAME" work
+pgrep_x_stub 210
+reset_calls
+rc=0; out=$(fleet_env run "$DOC" 2>&1) || rc=$?
+not_contains "settle-live: no settle line" "$out" "settled attempt"
+check "settle-live: the attempt is untouched" "$(jq -r '.attempts.one.phase' "$W/fleet-control.json")" "launched"
+rm -rf "$W/proc/210"; pgrep_x_stub 201
+
+mk_launched_attempt
+jq '.attempts = {}' "$W/fleet-control.json" > "$W/fc.tmp" && mv "$W/fc.tmp" "$W/fleet-control.json"
+reset_calls
+rc=0; out=$(fleet_env run "$DOC" 2>&1) || rc=$?
+check "settle-none: rc 0 with no attempt" "$rc" "0"
+contains "settle-none: says CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
+not_contains "settle-none: no settle line" "$out" "settled attempt"
+rm -f "$W/chief.fleet.json" "$W/fleet-control.json"
+reset_calls
+rc=0; out=$(fleet_env run "$DOC" 2>&1) || rc=$?
+check "settle-nomanifest: rc 0" "$rc" "0"
+contains "settle-nomanifest: says CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
+not_contains "settle-nomanifest: no settle line" "$out" "settled attempt"
 
 # --- 4a. a RESUME-shaped doc (Results first, then three more sections) ----
 mkdir -p "$W/vault9607/.git"
@@ -659,14 +753,20 @@ check "clean-success: rc 0" "$rc" "0"
 calls="$(cat "$CALLS")"
 exact_count "clean-success: kill called exactly once with the matched pid" "$calls" "kill -TERM 210" "1"
 check "clean-success: exactly 2 calls logged (subtree check + kill: the close prunes nothing itself)" "$(wc -l < "$CALLS" | tr -d ' ')" "2"
-sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
+mkipj
+CWL_IPJSON="$IPJ" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
 check "clean-success: the sweep calls clean.sh exactly once with --only-allow-unmerged --pr-cache" "$(prune_calls "$WT/.claude/worktrees/demo")" "1"
+check "plugin entries: the pruned worktree's project and local entries are gone, every plugin, and only the user entry with that path stays" "$(ipj_demo)/$(jq -r '[.plugins[][] | select((.projectPath // "") | endswith("/worktrees/demo")) | .scope] | join(",")' "$IPJ")" "1/user"
+check "plugin entries: another worktree's entry and the primary checkout's entry stay" "$(jq -r '[.plugins["a@himmel"][] | select(.scope == "project") | .projectPath] | join(",")' "$IPJ")" "$WT/.claude/worktrees/other,$WT"
+check "plugin entries: a plugin left with no entry stays as an empty list" "$(jq -c '.plugins["b@himmel"]' "$IPJ")" "[]"
 
 # --- 11. clean.sh reports in-use ------------------------------------------------
 reset_calls
 rc=0; out=$(CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
-CWL_CLEAN_MODE="in-use" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
+mkipj
+CWL_CLEAN_MODE="in-use" CWL_IPJSON="$IPJ" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
 check "clean-in-use: kept in done/ (non-fatal)" "$(rec_where)/$(rec_field prune)" "done/kept"
+check "plugin entries: a worktree the sweep keeps keeps its entries" "$(ipj_demo)" "4"
 check "clean-in-use: retried a bounded 3 times after the first pass (4 calls)" "$(prune_calls "$WT/.claude/worktrees/demo")" "4"
 
 # --- 11b. in use at first, free on the retry ----------------------
@@ -675,6 +775,7 @@ rc=0; out=$(CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
 CWL_CLEAN_MODE="in-use-once" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
 check "clean-in-use-once: pruned on the second call, no more retries" "$(prune_calls "$WT/.claude/worktrees/demo")" "2"
 check "clean-in-use-once: the record says pruned" "$(rec_field prune)" "pruned"
+check "plugin entries: a sweep whose registry file is absent creates none" "$([ -e "$W/no-such-installed_plugins.json" ] && echo yes || echo no)" "no"
 
 # --- 13. wrap-subtree-check.sh reports WITHHELD -------------
 mkdoc "- 10:00 WRAPPED - done" "worktree: \`$WT/.claude/worktrees/demo\`"
@@ -771,6 +872,25 @@ mkdoc "- 10:00 WRAPPED - done" "worktree: \`$W/gone-repo/.claude/worktrees/x\`"
 reset_calls
 rc=0; out=$(cd "$HERE" && run "$DOC" 2>&1) || rc=$?
 check "record repo: a worktree whose repo is gone gives an empty repo, never the cwd" "$(rec_field repo)" ""
+mkdoc "- 10:00 WRAPPED - done" "worktree: \`$RR/.claude/worktrees/gone-wt\`"
+printf '{"version":2,"plugins":{"a@himmel":[{"scope":"user","installPath":"/c/a"},{"scope":"project","projectPath":"%s","installPath":"/c/a"}]}}\n' "$RR/.claude/worktrees/gone-wt" > "$IPJ"
+reset_calls
+rc=0; out=$(cd "$HERE" && CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
+CWL_IPJSON="$IPJ" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
+check "plugin entries: a worktree already gone is recorded gone and its entry is dropped" "$(rec_field prune)/$(jq '.plugins["a@himmel"] | length' "$IPJ")" "gone/1"
+LR="$W/locked-repo"; mkdir -p "$LR/.claude/worktrees" || exit 2
+mkdoc "- 10:00 WRAPPED - done" "worktree: \`$LR/.claude/worktrees/hidden\`"
+printf '{"version":2,"plugins":{"a@himmel":[{"scope":"user","installPath":"/c/a"},{"scope":"project","projectPath":"%s","installPath":"/c/a"}]}}\n' "$LR/.claude/worktrees/hidden" > "$IPJ"
+chmod 000 "$LR/.claude/worktrees"
+if [ -x "$LR/.claude/worktrees" ]; then
+    echo "SKIP - plugin entries: this user can search a mode-000 folder, so the unreadable-parent case cannot be built"
+else
+    reset_calls
+    rc=0; out=$(cd "$HERE" && CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
+    CWL_IPJSON="$IPJ" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
+    check "plugin entries: a worktree behind a folder the sweep cannot search keeps its entry" "$(jq '.plugins["a@himmel"] | length' "$IPJ")" "2"
+fi
+chmod 700 "$LR/.claude/worktrees"
 
 MS_SID=4670c3a0-0000-4000-8000-0000000000c2
 MS_PROJ="$W/ms-projects"; mkdir -p "$MS_PROJ/-p"
@@ -1341,7 +1461,7 @@ rc=0; out_c=$(dg_close "$DG_SID") || rc=$?
 contains "digest-c: the second close still reports digest=ok" "$out_c" "digest=ok fails="
 check "digest-c: the second close adds no eval-runs row" "$(dg_rows "$HIMMEL_EVAL_RUNS_LEDGER")" "1"
 check "digest-c: the second close adds no worker-failures row" "$(dg_rows "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER")" "$DG_N"
-bf_out=$(python3 "$LD/worker_ledger.py" backfill --since 2026-10-01 --projects "$DG_PROJ" --state-dir "$WORKER_SESSION_DIGEST_STATE_DIR" 2>&1)
+bf_out=$(HOME="$W/bf-home" python3 "$LD/worker_ledger.py" backfill --since 2026-10-01 --projects "$DG_PROJ" --state-dir "$WORKER_SESSION_DIGEST_STATE_DIR" 2>&1)
 contains "digest-c: backfill sees the closed session as already done" "$bf_out" "already=1 failures+=0 eval+=0"
 check "digest-c: backfill adds no row" "$(dg_rows "$HIMMEL_EVAL_RUNS_LEDGER") $(dg_rows "$HIMMEL_WORKER_SESSION_FAILURES_LEDGER")" "1 $DG_N"
 
@@ -1425,7 +1545,7 @@ rm -rf "$W/proc/999"
 # match the worker's names, its resume_cwd and the doc's LIVE..WRAPPED window
 dg_ledgers fb
 FB_DOC="$W/HIMMEL-9-N1-demo-2026-10-06.md"
-FB_LIVE=$(date -d '2026-10-06T12:00:01Z' +%H:%M); FB_WRAP=$(date -d '2026-10-06T13:30:00Z' +%H:%M)
+FB_LIVE=$(date -d '2026-10-06T12:00:01Z' +%H:%M); FB_WRAP=$(date -d '2026-10-06T13:30:00Z' +%H:%M) # gnu-ok: close worker fixtures are Linux-only
 { printf -- '---\nresume_cwd: %s\n---\n# worker\n## Results\n- %s LIVE - go\n- %s WRAPPED - done\n' "$W/dg-cwd" "$FB_LIVE" "$FB_WRAP"; } > "$FB_DOC"
 FB_SLUG=$(printf '%s' "$W/dg-cwd" | sed 's/[^A-Za-z0-9]/-/g'); mkdir -p "$DG_PROJ/$FB_SLUG"
 FB_OTHER=4670c3a0-0000-4000-8000-0000000000aa
@@ -1541,6 +1661,12 @@ rc=0; out=$(run --chief "$CDOC" 2>&1) || rc=$?
 check "console: non-WRAPPED tail -> rc 4" "$rc" "4"
 not_contains "console: non-WRAPPED -> nothing signalled" "$(cat "$CALLS")" "kill"
 
+mkcdoc "- 10:00 HALTED - fleet pause"
+reset_calls
+rc=0; out=$(run --chief "$CDOC" 2>&1) || rc=$?
+check "console: a HALTED tail is not WRAPPED, rc 4" "$rc" "4"
+not_contains "console: a HALTED tail signals nothing" "$(cat "$CALLS")" "kill"
+
 mkcdoc "- 10:00 WRAPPED - done"
 reset_calls
 acq_out="$(HANDOVER_DIR="$W/handover-root" bash "$QL" acquire "$CDOC" "cwl-test-holder" 2>&1)"
@@ -1570,9 +1696,9 @@ not_contains "console: withheld -> nothing signalled" "$(cat "$CALLS")" "kill"
 rm -rf "$W/proc/230"; pgrep_x_stub 231
 reset_calls
 rc=0; out=$(run --chief "$CDOC" 2>&1) || rc=$?
-check "console: zero live sessions -> rc 5, not CLOSED-ALREADY (HIMMEL-7811)" "$rc" "5"
-contains "console: zero live sessions keeps the 'refusing - 0 live session' text (HIMMEL-7811)" "$out" "refusing - 0 live session"
-not_contains "console: zero live sessions is not reported CLOSED-ALREADY (HIMMEL-7811)" "$out" "CLOSED-ALREADY"
+check "console: zero live sessions -> rc 5, not CLOSED-ALREADY" "$rc" "5"
+contains "console: zero live sessions keeps the 'refusing - 0 live session' text" "$out" "refusing - 0 live session"
+not_contains "console: zero live sessions is not reported CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
 mkcmdline 230 claude -n "$CNAME" work
 pgrep_x_stub 230 231
 
@@ -1585,7 +1711,7 @@ LSA_SID="11111111-2222-3333-4444-555555555555"
 LSA_PROJ="$W/lsa-projects"
 LSA_SUB="$LSA_PROJ/-fake/$LSA_SID/subagents"
 mkdir -p "$LSA_SUB" "$W/sessions"
-printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z"}\n' > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
+printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","version":"%s"}\n' "$LSA_KMAX" > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
 printf '{"agentType":"console-judge","description":"Judge j2212a","toolUseId":"toolu_J","requestShape":"background"}\n' > "$LSA_SUB/agent-aj1.meta.json"
 printf '{"type":"assistant","timestamp":"2026-10-09T00:01:00.000Z"}\n' > "$LSA_SUB/agent-aj1.jsonl"
 printf '{"pid":230,"sessionId":"%s"}\n' "$LSA_SID" > "$W/sessions/230.json"
@@ -1625,7 +1751,7 @@ rc=0; out=$(lsa_run --chief "$CDOC" 2>&1) || rc=$?
 check "subagents: no session id for the pid (cannot prove idle) -> rc 7" "$rc" "7"
 printf '{"pid":230,"sessionId":"%s"}\n' "$LSA_SID" > "$W/sessions/230.json"
 
-jq -nc '{type:"queue-operation",operation:"enqueue",timestamp:"2026-10-09T00:01:00.010Z",
+jq -nc --arg v "$LSA_KMAX" '{type:"queue-operation",operation:"enqueue",version:$v,timestamp:"2026-10-09T00:01:00.010Z",
     content:"<task-notification>\n<task-id>aj1</task-id>\n<tool-use-id>toolu_J</tool-use-id>\n<status>completed</status>"}' >> "$LSA_PROJ/-fake/$LSA_SID.jsonl"
 reset_calls
 rc=0; out=$(lsa_run --chief "$CDOC" 2>&1) || rc=$?
@@ -1646,7 +1772,7 @@ rm -f "$W/sessions/230.json" "$W/sessions/240.json"
 CX_HOME="$W/cx-home"; CX_CFG="$CX_HOME/.claude-codex"
 CX_SID="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 mkdir -p "$CX_CFG/sessions" "$CX_CFG/projects/-fake/$CX_SID/subagents" "$CX_HOME/.claude"
-printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z"}\n' > "$CX_CFG/projects/-fake/$CX_SID.jsonl"
+printf '{"type":"user","timestamp":"2026-10-09T00:00:00.000Z","version":"%s"}\n' "$LSA_KMAX" > "$CX_CFG/projects/-fake/$CX_SID.jsonl"
 printf '{"pid":240,"sessionId":"%s"}\n' "$CX_SID" > "$CX_CFG/sessions/240.json"
 printf 'HOME=%s\0CLAUDE_CONFIG_DIR=%s\0' "$CX_HOME" "$CX_CFG" > "$W/proc/240/environ"
 mkdoc "- 10:00 WRAPPED - done"
@@ -1682,7 +1808,7 @@ mkcmdline 264 claude -n "${SESSION_NAME}-extra" work
 pgrep_x_stub 262 263 264
 reset_calls
 rc=0; out=$(run "$DOC" 2>&1) || rc=$?
-check "non -r<N> suffixes are not this worker: CLOSED-ALREADY rc 0 (HIMMEL-7811)" "$rc" "0"
+check "non -r<N> suffixes are not this worker: CLOSED-ALREADY rc 0" "$rc" "0"
 check "non -r<N> suffixes: nothing signaled" "$(cat "$CALLS")" ""
 
 # --- A RESUME doc (label suffix c) closes the ORIGINAL session's window ----
@@ -1817,6 +1943,12 @@ check "handoff: final context BLOCKED naming successor closes predecessor (base 
 exact_count "handoff: BLOCKED hand-off signals predecessor alone" "$(cat "$CALLS")" "kill -TERM 389" "1"
 not_contains "handoff: BLOCKED hand-off never signals successor" "$(cat "$CALLS")" "kill -TERM 390"
 
+printf '# worker\n\n## Results\n\n- 09:00 LIVE - started\n- 10:00 BLOCKED - context 34 percent, RESUME written: %s\n- 10:30 HALTED - fleet pause\n' "$HS" > "$HP"
+reset_calls
+rc=0; out=$(run "$HP" 2>&1) || rc=$?
+check "halt after a named hand-off: the HALTED tail is not finished (rc 4)" "$rc" "4"
+check "halt after a named hand-off: nothing signaled" "$(cat "$CALLS")" ""
+
 # Safety controls: a named file alone and an unrelated held sibling prove no hand-off.
 printf '# worker\n\n## Results\n\n- 10:00 BLOCKED - waiting for review\n' > "$HP"
 rm -f "$HS"
@@ -1902,9 +2034,11 @@ reset_calls
 rc=0; out=$(CWL_KILL_REMOVES_PROC=1 run "$HP" 2>&1) || rc=$?
 check "handoff worktree: the predecessor still closes" "$rc" "0"
 exact_count "handoff worktree: the predecessor is signaled" "$(cat "$CALLS")" "kill -TERM 389" "1"
-sweep_now
+mkipj
+CWL_IPJSON="$IPJ" sweep_now
 not_contains "handoff worktree: the live successor's worktree is not pruned" "$(cat "$CALLS")" "clean.sh"
 check "handoff worktree: the sweep records prune=kept-successor" "$(rec_field prune)" "kept-successor"
+check "handoff worktree: the live successor keeps the worktree's plugin entries" "$(ipj_demo)" "4"
 mkcmdline 389 claude -n HIMMEL-9-N90-demo-2026-01-01 work
 [ -z "$token" ] || HANDOVER_DIR="$W/handover-root" bash "$QL" release "$HS" "$token" >/dev/null 2>&1
 rm -f "$HP" "$HS"
@@ -2330,8 +2464,8 @@ rc=0; out=$(CWL_SCRIPT="$HERE/close-wrapped-workers.sh" HIMMEL_BUCKET_DIR="$W/bu
 check "workers --check, no manifest: sweeps the bucket -> rc 0" "$rc" "0"
 contains "workers --check: the predecessor's worker would close" "$out" "sweep: would close $MS_PRED"
 contains "workers --check: the current chief's worker would close" "$out" "sweep: would close $MS_CUR"
-contains "workers --check: both fresh bucket manifests swept (a gone window is now CLOSED-ALREADY, so gone= stays 0, HIMMEL-7811)" "$out" "sweeps: manifests=2 failed=0 gone=0"
-contains "workers --check: a worker whose window is already gone is a close, not a refusal (HIMMEL-7811)" "$out" "sweep: would close $MS_GONE"
+contains "workers --check: both fresh bucket manifests swept (a gone window is now CLOSED-ALREADY, so gone= stays 0)" "$out" "sweeps: manifests=2 failed=0 gone=0"
+contains "workers --check: a worker whose window is already gone is a close, not a refusal" "$out" "sweep: would close $MS_GONE"
 not_contains "workers --check: a manifest older than the age window is not swept" "$out" "$MS_OLD"
 not_contains "workers --check: signals nothing" "$(cat "$CALLS")" "kill -TERM"
 reset_calls
@@ -2737,6 +2871,124 @@ post_handovers=absent
 check "no-leak: this suite left no handovers/ dir behind in the repo root" "$post_handovers" "$pre_handovers"
 
 echo "----"
+PKEY=HIMMEL-9848
+PDOC="$W/$PKEY-N990-proof.md"; PFLEET="$W/proof-fleet.json"
+printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s verdict=KEEP evidence=%s\n' "$PKEY" "$W/absent-proof.md" > "$PDOC"
+jq -n --arg d "$PDOC" '{schema:1,workers:[{doc:$d,label:"N990"}]}' > "$PFLEET"
+pgrep_x_stub
+export PROOF_MIRROR_DIR="$W/absent-mirror"
+before_proof="$(cat "$W/owed.jsonl" 2>/dev/null)"
+out=$(run --check --fleet "$PFLEET" "$PDOC" 2>&1); rc=$?
+check "9848 check rc" "$rc" 0
+check "9848 check writes no ledger" "$(cat "$W/owed.jsonl" 2>/dev/null)" "$before_proof"
+out=$(PROOF_OWE_BIN=/bin/false run --fleet "$PFLEET" "$PDOC" 2>&1); rc=$?
+check "9848 failed persistence blocks direct retirement" "$rc" 9
+check "9848 failed persistence keeps manifest" "$(jq '.workers | length' "$PFLEET")" 1
+out=$(PROOF_OWE_BIN=/bin/false run --sweep --fleet "$PFLEET" 2>&1)
+contains "9848 sweep reports persistence refusal" "$out" 'refused=1'
+check "9848 failed sweep keeps manifest" "$(jq '.workers | length' "$PFLEET")" 1
+out=$(run --sweep --fleet "$PFLEET" 2>&1); rc=$?
+check "9848 sweep rc" "$rc" 0
+check "9848 sweep persisted pending proof" "$(jq -r 'select(.action == "validate-proof") | .validation' "$W/owed.jsonl" 2>/dev/null)" pending
+check "9848 sweep retires only after persistence" "$(jq '.workers | length' "$PFLEET")" 0
+out=$(run "$PDOC" 2>&1); rc=$?
+check "9848 direct replay rc" "$rc" 0
+check "9848 direct replay leaves one action" "$(jq -s '[.[] | select(.action == "validate-proof")] | length' "$W/owed.jsonl" 2>/dev/null)" 1
+unset PROOF_MIRROR_DIR
+
+# The actual TERM stub checks persistence before recording a signal. A failed
+# writer must prevent that signal even when the same action already exists.
+mkcmdline 990 claude -n "$PKEY-N990-proof"
+pgrep_x_stub 990
+reset_calls
+export PROOF_EXPECT_LEDGER="$W/owed.jsonl" PROOF_MIRROR_DIR="$W/no-mirror"
+out=$(PROOF_OWE_BIN=/bin/false run "$PDOC" 2>&1); rc=$?
+check "9848 writer failure blocks TERM" "$rc" 9
+check "9848 no signal on persistence failure" "$(cat "$CALLS")" ""
+out=$(run "$PDOC" 2>&1); rc=$?
+check "9848 live proof closes after persistence" "$rc" 0
+contains "9848 TERM stub observed pending action" "$(cat "$CALLS")" 'kill -TERM 990'
+unset PROOF_EXPECT_LEDGER PROOF_MIRROR_DIR
+
+FIN="$W/fin"; FIN_WT="$FIN/.claude/worktrees/demo"
+mkdir -p "$FIN_WT"
+git -C "$FIN_WT" init -q
+git -C "$FIN_WT" -c user.email=t@example.invalid -c user.name=t commit -q --allow-empty -m one
+FIN_HEAD=$(git -C "$FIN_WT" rev-parse HEAD)
+FIN_MERGE=89abcdef89abcdef89abcdef89abcdef89abcdef
+cat > "$W/bin/gh-fin" <<'STUB'
+#!/usr/bin/env bash
+echo "gh $*" >> "$CALLS_LOG"
+case "$*" in "pr view "*) cat "$CWL_FIN_VIEW"; exit 0 ;; esac
+exit 1
+STUB
+chmod +x "$W/bin/gh-fin"
+export CLOSE_WRAPPED_WORKER_GH="$W/bin/gh-fin" CWL_FIN_VIEW="$W/fin-view.json"
+fin_view() { printf '{"state":"%s","headRefOid":"%s","mergeCommit":{"oid":"%s"}}\n' "$1" "$2" "$FIN_MERGE" > "$CWL_FIN_VIEW"; }
+rm -rf "$W/proc"; mkdir -p "$W/proc"
+mkcmdline 410 claude -n "$SESSION_NAME" work
+pgrep_x_stub 410
+mkdoc "- 10:00 READY 55 $FIN_HEAD GREEN" "worktree: \`$FIN_WT\`"
+acq_out="$(HANDOVER_DIR="$W/handover-root" bash "$QL" acquire "$DOC" "cwl-test-holder" 2>&1)"
+token="$(printf '%s' "$acq_out" | sed -n "s/.*release-token: \`\([^\`]*\)\`.*/\\1/p")"
+
+fin_view MERGED "$FIN_HEAD"
+reset_calls
+rc=0; out=$(run "$DOC" 2>&1) || rc=$?
+check "finished: without the flag a held lock still refuses" "$rc" "3"
+reset_calls
+rc=0; out=$(run --finished --check "$DOC" 2>&1) || rc=$?
+check "finished --check: merged and clean -> rc 0" "$rc" "0"
+contains "finished --check: says SAFE-TO-CLOSE" "$out" "SAFE-TO-CLOSE"
+not_contains "finished --check: nothing signalled" "$(cat "$CALLS")" "kill"
+reset_calls
+rc=0; out=$(run --finished "$DOC" 2>&1) || rc=$?
+check "finished: merged, clean at the merged head, lock held, no WRAPPED -> rc 0" "$rc" "0"
+exact_count "finished: kill called once with the matched pid" "$(cat "$CALLS")" "kill -TERM 410" "1"
+
+touch "$FIN_WT/stray.txt"
+reset_calls
+rc=0; out=$(run --finished "$DOC" 2>&1) || rc=$?
+check "finished: a dirty worktree is refused -> rc 10" "$rc" "10"
+contains "finished: the refusal says dirty" "$out" "not clean"
+not_contains "finished: dirty -> kill never called" "$(cat "$CALLS")" "kill"
+rm -f "$FIN_WT/stray.txt"
+
+fin_view MERGED 0000000000000000000000000000000000000001
+reset_calls
+rc=0; out=$(run --finished "$DOC" 2>&1) || rc=$?
+check "finished: a worktree not at the PR head is refused -> rc 10" "$rc" "10"
+not_contains "finished: moved head -> kill never called" "$(cat "$CALLS")" "kill"
+
+fin_view OPEN "$FIN_HEAD"
+reset_calls
+rc=0; out=$(run --finished "$DOC" 2>&1) || rc=$?
+check "finished: an open PR is refused -> rc 10" "$rc" "10"
+not_contains "finished: open PR -> kill never called" "$(cat "$CALLS")" "kill"
+
+fin_view MERGED "$FIN_HEAD"
+mkdoc "- 10:00 LIVE - building" "worktree: \`$FIN_WT\`"
+reset_calls
+rc=0; out=$(run --finished "$DOC" 2>&1) || rc=$?
+check "finished: a doc naming no PR is refused -> rc 10" "$rc" "10"
+mkdoc "- 10:00 READY 55 $FIN_HEAD GREEN" "worktree: \`$W/fin/gone/.claude/worktrees/nowhere\`"
+reset_calls
+rc=0; out=$(run --finished "$DOC" 2>&1) || rc=$?
+check "finished: no existing worktree to prove clean is refused -> rc 10" "$rc" "10"
+rc=0; run --finished --chief "$DOC" >/dev/null 2>&1 || rc=$?
+check "finished: --finished with --chief is a usage error" "$rc" "2"
+mkdoc "- 10:00 READY 55 $FIN_HEAD GREEN" "worktree: \`$FIN_WT\`"
+rm -rf "$W/proc"; mkdir -p "$W/proc"; pgrep_x_stub
+fin_manifest="$W/fin.fleet.json"
+bash "$HERE/fleet-manifest.sh" add "$fin_manifest" --lane native "$DOC" >/dev/null
+reset_calls
+rc=0; out=$(run --finished --fleet "$fin_manifest" "$DOC" 2>&1) || rc=$?
+check "finished: no live session while the lock is held -> rc 3" "$rc" "3"
+not_contains "finished: no live session while the lock is held is not CLOSED-ALREADY" "$out" "CLOSED-ALREADY"
+check "finished: that refusal keeps the manifest row" "$(jq --arg d "$DOC" 'any(.workers[]; .doc == $d)' "$fin_manifest")" "true"
+[ -n "$token" ] && HANDOVER_DIR="$W/handover-root" bash "$QL" release "$DOC" "$token" >/dev/null 2>&1
+unset CLOSE_WRAPPED_WORKER_GH CWL_FIN_VIEW
+
 if [ "$fails" -eq 0 ]; then
     echo "ALL OK"
     exit 0

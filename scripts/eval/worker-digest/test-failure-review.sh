@@ -73,6 +73,7 @@ EOF
 cat >"$STUB/notify" <<'EOF'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$(dirname "$0")/notify.log"
+printf '%s\n' "${HIMMEL_ALERT_KIND-unset}" >>"$(dirname "$0")/notify.kind"
 EOF
 cat >"$STUB/route-notify" <<'EOF'
 #!/usr/bin/env bash
@@ -149,6 +150,7 @@ check "the digest says what was filed" 'digest "$C3" | grep -q "filed denied/gua
 check "the digest names the mode live" 'digest "$C3" | grep -q "mode: live"'
 check "one Telegram line, naming the routing" '[ "$(sends)" = "$((s0 + 1))" ] && tail -n 1 "$STUB/notify.log" | grep -q "1 ticket filed"'
 check "the line is one line" '[ "$(tail -n 1 "$STUB/notify.log" | wc -l)" -eq 1 ]'
+check "the line is sent under its own kind, failure-review" '[ "$(tail -n 1 "$STUB/notify.kind")" = failure-review ]'
 check "a class the router just filed is triaged, not filed again" 'tail -n 1 "$STUB/notify.log" | grep -q "Do: open the digest and triage what the router filed" && ! tail -n 1 "$STUB/notify.log" | grep -q "file a ticket"'
 review "$C3" --live >/dev/null 2>&1
 check "a rerun routes nothing new: no second ticket, routed none" '[ "$(calls create)" = 1 ] && digest "$C3" | grep -q "routed: none"'
@@ -192,7 +194,7 @@ row "$C5/ledger.jsonl" N100 traj/identical-retry
 review "$C5" >/dev/null 2>&1
 check "claim-unverified and red-before-green are absent" '! digest "$C5" | grep -Eq "claim-unverified|red-before-green"'
 check "the other trajectory signals are listed" 'digest "$C5" | grep -q "traj/identical-retry: 1"'
-check "the exclusion is stated" 'digest "$C5" | grep -q "excluded until HIMMEL-4698"'
+check "the exclusion is stated" 'digest "$C5" | grep -q "excluded for now"'
 C5b="$TMP/c5b"; mkdir -p "$C5b"
 row "$C5b/ledger.jsonl" N100 traj/claim-unverified
 review "$C5b" >/dev/null 2>&1
@@ -501,7 +503,7 @@ cat >"$TMP/golden-c2.md" <<'EOF'
 ### Trajectory signals
 
 - none
-- excluded until HIMMEL-4698: red_before_green, verify_before_claim
+- excluded for now: red_before_green, verify_before_claim
 
 ### Eval feedback
 

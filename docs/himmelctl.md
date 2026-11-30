@@ -18,7 +18,7 @@ the ones those pages only mention in passing.
 | `install` | yes | Wizard (or `--scope` / `--from-profile`) that wires himmel into a project or your user scope |
 | `status` | no | Severity diff of installed items against the desired manifest |
 | `ensure` | yes | Converge the install toward the manifest; converge-only unless `--prune` |
-| `update` | yes | Update this checkout and its dependency chain (same engine as `/himmel-update`) |
+| `update` | yes | Update this checkout and its dependency chain (same engine as `/himmel-ops:himmel-update`) |
 | `uninstall` | yes | Offboard himmel; code only unless `--purge-state` |
 | `scope` | yes (`set`) | Read or switch the install scope |
 | `profile` | yes (`lean`/`full`/`enable`/`disable`) | Inspect or toggle the plugin profile (same engine as `/profile`) |
@@ -28,13 +28,13 @@ the ones those pages only mention in passing.
 | `trust` | yes | Wire or unwire the trust shadow ledger's hook entries |
 | `approve` / `deny` | yes | Answer an AFK request from an SSH shell: `approve <id>`, `approve status <id>`, `deny <id>`. See [internals/afk-sudo.md](internals/afk-sudo.md#approving-over-ssh) |
 | `report` | no | Read-only JSON config feed that the config UI renders; secrets show presence, never values. See [ui.md](ui.md) |
-| `ui` | no | Read-only config UI on 127.0.0.1 (needs bun); the operator runs it from a terminal. See [ui.md](ui.md) |
+| `ui` | yes (unless `--read-only`) | Config UI on 127.0.0.1 (needs bun); the page can write your config by default, and `--read-only` refuses every non-GET/HEAD request. The operator runs it from a terminal. See [ui.md](ui.md) |
 | `--version [--all]` | no | Version, describe string, commit; `--all` adds per-component currency |
 
 Shared flags: `--dry-run` / `-n` prints the plan and changes nothing,
-`--json` gives machine-readable output on `status`, `deps status` and `gaps`,
-`--yes` skips the confirmation on `ensure`, `deps ensure`, `deps upgrade` and
-`scope set`, and `--items <a,b>` scopes `status` / `ensure` to the listed item
+`--json` gives machine-readable output on `status`, `report` (which requires
+it), `deps status` and `gaps`, `--yes` skips the confirmation on `ensure`,
+`deps ensure`, `deps upgrade`, `scope set` and `uninstall`, and `--items <a,b>` scopes `status` / `ensure` to the listed item
 ids. `-h` / `--help` prints the usage text.
 
 ## `status`
@@ -55,7 +55,7 @@ matching `install` ran from.
 
 ## `update`
 
-Thin wrapper around `scripts/himmel-update.sh`, the engine `/himmel-update`
+Thin wrapper around `scripts/himmel-update.sh`, the engine `/himmel-ops:himmel-update`
 uses: a full dependency-chain check and update with per-item status, aborting
 on the first failure. A release-tarball install in the versioned layout
 (`<base>/<version>/` plus `<base>/current`) instead downloads, verifies and
@@ -116,14 +116,22 @@ settings the UI shows are read and written with:
 
 ```bash
 himmelctl config get <path>
-himmelctl config set <path> on|off
+himmelctl config set <path> <value>
 ```
 
-| Path | Controls |
-|---|---|
-| `initiative.<step>` | Initiative auto-ship steps (`HIMMEL_INITIATIVE` steps) |
-| `lanes.<id>` | Delegation lanes |
-| `hooks.plugin.<name>` | Opt-in hook plugins; set-only, runs `claude plugin enable` or `disable` |
+The accepted value depends on the path:
+
+| Path | Value | Controls |
+|---|---|---|
+| `initiative.<step>` | `on` / `off` | Initiative auto-ship steps (`HIMMEL_INITIATIVE` steps) |
+| `lanes.<id>` | `on` / `off` | Delegation lanes |
+| `hooks.plugin.<name>` | `on` / `off` | Opt-in hook plugins; set-only, runs `claude plugin enable` or `disable` |
+| `commit.tracker` | `jira` / `local` / `none` | The commit rules' tracker; set-only, written to `~/.himmel/himmel.conf` |
+| `commit.ticketIdRequired` | `on` / `off` | Whether a commit needs a ticket reference; set-only, written to `~/.himmel/himmel.conf` |
+| `handover.root` | an absolute directory | `HANDOVER_DIR`, created if missing; set-only, written to `~/.himmel/himmel.conf` |
+| `luna.vaultPath` | an existing absolute directory | `LUNA_VAULT_PATH`; set-only, written to `~/.himmel/himmel.conf` |
+| `jira.testProject` | a Jira project key (`^[A-Z][A-Z0-9]+$`) the live-test verb accepts | `JIRA_TEST_PROJECT`, the project live tests and audits write to; set-only, written to `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file already sets it) and read back to confirm |
+| `tracker.teamMode` | `on` / `off` | `HIMMEL_TRACKER_TEAM_MODE`, the board's team-mode switch; written to `~/.himmel/himmel.conf` (or `himmel.conf.local` when that file already sets it); `config get` prints `on` or `off` |
 
 `hooks.improveOnSubmit` is a launching-shell env var, not settable here, and
 `config get` does not report hook state (exit 2).
@@ -220,5 +228,10 @@ node/npm/bun) with installed against available. It is read-only.
 | `--prune` | `ensure` | Opt in to the disable phase |
 | `--with-models` | `deps upgrade` | Pull qmd's embedding and rerank models |
 | `--no-network` | `ensure` | Run only items whose manifest entry declares a no-network path (local file wiring); refuse the rest |
+| `--write-tracked` | `ensure` | Allow writing a settings file that git tracks; without it `ensure` refuses before any item runs, naming the items and the file |
 | `--allow-agent-session` | `ui` | Override the refusal to start the config UI inside a Claude session |
+| `--read-only` | `ui` | Serve GET and HEAD only (every other request gets 403) and build nothing. The one `ui` start allowed inside a Claude session with no override, when given without `--port`, `--agui` or `--service`: it serves the checkout whose `bin.js` runs it (from a worktree, `node scripts/himmelctl/bin.js ui --read-only` at its root; the PATH `himmelctl` serves the checkout it is installed from) on a free `127.0.0.1` port. Not valid with `--service` |
+| `--port N` | `ui` | Serve on that port (0-65535) |
+| `--agui [<session-id>\|latest]` | `ui` | Print the AG-UI run page URL for that session (`latest`: the newest transcript); with no id, the fleet page |
+| `--service install\|uninstall\|status\|url` | `ui` | Run the UI as an always-on systemd user unit (`himmel-ui.service`) on a fixed port with a stable token; `url` prints the bookmarkable URL |
 | `--deep` | `report` | Add the wiring rows to the config feed |

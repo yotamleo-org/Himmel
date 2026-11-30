@@ -103,6 +103,14 @@ PLUGINS_DIR="${DRIFT_PLUGINS_DIR:-$ROOT/marketplace/plugins}"
 # route to that proof is the adopter's vm.mode, resolved once here.
 # shellcheck source=lib/vm-mode.sh
 . "$ROOT/scripts/lib/vm-mode.sh"
+if [ -f "$ROOT/scripts/lib/gh-read.sh" ]; then
+  # shellcheck source=lib/gh-read.sh
+  . "$ROOT/scripts/lib/gh-read.sh"
+  export GH_READ_QUIET=1 DRIFT_GH_READ="$ROOT/scripts/lib/gh-read.sh"
+  gh_read_init
+else
+  gh_read() { gh "$@"; }
+fi
 # A resolver error (rc 2) is not a configured none: it offers only "fix the
 # config", never the operator-ack route.
 vm_mode_load
@@ -170,9 +178,8 @@ fi
 # plugin (a manifest edit beyond "version" counts as a change) is refused.
 # A release cut (a change to the root VERSION file, which only the release-cut
 # PR makes) raises every plugin it touches above the base, bump-only included.
-# Two PRs bumping one plugin from the same base collide on the version line, so
-# the second merges main and bumps above it. The manifest keeps its "version"
-# field (check_manifest_versions).
+# The manifest keeps its "version" field (check_manifest_versions). Range mode, non-release: a version equal to the base tip's passes only when the PR raised it there from the same
+# old version the base moved from, and no first-parent commit since the merge-base touched VERSION; a release cut stays strictly above the tip.
 #
 # Two modes, both git-diff based (never DRIFT_PLUGINS_DIR — that override
 # exists for the network-free class above; this check is inherently
@@ -208,6 +215,27 @@ try:
     print(json.dumps(d,sort_keys=True))
 except Exception:
     print("!")' 2>/dev/null
+}
+
+version_above() {
+  python3 -c 'import sys
+def key(v):
+    return [int(p) if p.isdigit() else p for p in v.replace("-", ".").split(".")]
+sys.exit(0 if key(sys.argv[2]) > key(sys.argv[1]) else 1)' "$1" "$2" 2>/dev/null
+}
+
+equal_raised() {
+  local mb="$1" tip="$2" manifest="$3" old="$4" new="$5" shas sha v cuts
+  git cat-file -e "$mb:$manifest" 2>/dev/null || return 1
+  [ -n "$old" ] && [ "$new" = "$6" ] && version_above "$old" "$new" || return 1
+  shas="$(git rev-list --first-parent "$mb..$tip" -- "$manifest")" || return 1
+  while IFS= read -r sha; do
+    [ -n "$sha" ] || continue
+    v="$(manifest_version "$sha:$manifest")"
+    [ "$v" = "$old" ] || [ "$v" = "$new" ] || return 1
+  done <<<"$shas"
+  cuts="$(git rev-list --first-parent "$mb..$tip" -- VERSION)" || return 1
+  [ -z "$cuts" ] || return 2
 }
 
 check_bump_required() {
@@ -356,11 +384,17 @@ except Exception:
         continue  # plugin.json absent at the base — nothing to compare against
       fi
       tip_ver="$(manifest_version "$tip_ref:$manifest")"
-      if [ -z "$new_ver" ] || ! python3 -c 'import sys
-def key(v):
-    return [int(p) if p.isdigit() else p for p in v.replace("-", ".").split(".")]
-sys.exit(0 if key(sys.argv[2]) > key(sys.argv[1]) else 1)' "$tip_ver" "$new_ver" 2>/dev/null; then
-        echo "ERR check-plugin-drift --bump-required: $name changed but its plugin.json version ${new_ver:-<none>} is not above ${tip_ver:-<none>} on the base — bump the version in marketplace/plugins/$name/.claude-plugin/plugin.json (patch at least) so himmel-update refreshes it" >&2
+      if [ -z "$new_ver" ] || ! version_above "$tip_ver" "$new_ver"; then
+        local equal_rc=1 cut_why=""
+        if [ -n "$base_ref" ]; then
+          equal_raised "$old_ref" "$base_ref" "$manifest" "$old_ver" "$new_ver" "$tip_ver"; equal_rc=$?
+        fi
+        if [ "$equal_rc" -eq 0 ]; then
+          echo "check-plugin-drift --bump-required: $name $new_ver equals the base tip, raised from $old_ver at the merge-base: accepted"
+          continue
+        fi
+        [ "$equal_rc" -ne 2 ] || cut_why=" — a release cut since the merge-base may have set it"
+        echo "ERR check-plugin-drift --bump-required: $name changed but its plugin.json version ${new_ver:-<none>} is not above ${tip_ver:-<none>} on the base — bump the version in marketplace/plugins/$name/.claude-plugin/plugin.json (patch at least) so himmel-update refreshes it$cut_why" >&2
         bad=1
       fi
       continue
@@ -538,7 +572,7 @@ PY
         fi
         # Capture raw tags first and gate on gh's EXIT STATUS (a pipe would mask
         # it behind sort/tail). per_page=100 so the newest tag is in the page.
-        tags_raw="$(gh api "repos/$up_repo/tags?per_page=100" --jq '.[].name' 2>/dev/null)"; api_rc=$?
+        tags_raw="$(gh_read api "repos/$up_repo/tags?per_page=100" --jq '.[].name' 2>/dev/null)"; api_rc=$?
         if [ "$api_rc" -ne 0 ] || [ -z "$tags_raw" ]; then
           echo "  $name: ? true upstream unreachable ($up_repo tags) — UNCHECKED"
           incomplete=1
@@ -586,7 +620,7 @@ PY
         incomplete=1
         continue
       fi
-      head="$(gh api "repos/$repo/commits/HEAD" --jq '.sha' 2>/dev/null)"; api_rc=$?
+      head="$(gh_read api "repos/$repo/commits/HEAD" --jq '.sha' 2>/dev/null)"; api_rc=$?
       # Gate on gh's EXIT STATUS, not stdout emptiness: gh api prints a non-empty
       # error body to stdout on HTTP 4xx/5xx. Also require a 40-hex sha so any
       # error/`null` payload is UNCHECKED, never compared.
@@ -602,7 +636,7 @@ PY
         if [ -n "$hold_reason" ]; then
           echo "  $name: HELD     ($repo @ ${head:0:7} reviewed and held back: $hold_reason)"
         else
-          delta="$(gh api "repos/$repo/compare/$ref...$head" --jq '.ahead_by' 2>/dev/null)"
+          delta="$(gh_read api "repos/$repo/compare/$ref...$head" --jq '.ahead_by' 2>/dev/null)"
           echo "  $name: BEHIND   ($repo upstream is ${delta:-?} commit(s) ahead — pin ${ref:0:7} -> ${head:0:7})"
           drift=1
         fi
@@ -627,7 +661,7 @@ for pin in "$ROOT"/marketplace/plugins/*/UPSTREAM_PIN; do
   # Capture the raw upstream content FIRST and guard it: an empty/failed fetch
   # must be UNCHECKED, not hashed — sha256sum of empty input is a real digest
   # (e3b0c442…), which would otherwise be mis-reported as DRIFT.
-  content="$(gh api "repos/$urepo/contents/$upath" --jq '.content' 2>/dev/null)"; api_rc=$?
+  content="$(gh_read api "repos/$urepo/contents/$upath" --jq '.content' 2>/dev/null)"; api_rc=$?
   # Gate on gh's exit status (HTTP errors print a non-empty body to stdout) AND
   # on a non-empty payload (directory / >1MB file return content="").
   if [ "$api_rc" -ne 0 ] || [ -z "$content" ]; then
@@ -826,13 +860,13 @@ PY
           if printf '%s' "$local_ref" | grep -qE '^[0-9a-f]{40}$'; then
             local_sha="$local_ref"
           else
-            local_sha="$(gh api "repos/$repo/commits/$local_ref" --jq '.sha' 2>/dev/null)"; api_rc=$?
+            local_sha="$(gh_read api "repos/$repo/commits/$local_ref" --jq '.sha' 2>/dev/null)"; api_rc=$?
             if [ "$api_rc" -ne 0 ] || ! printf '%s' "$local_sha" | grep -qE '^[0-9a-f]{40}$'; then
               echo "  $name: ? cannot resolve local ref '$local_ref' on $repo — UNCHECKED"
               incomplete=1; continue
             fi
           fi
-          head="$(gh api "repos/$repo/commits/HEAD" --jq '.sha' 2>/dev/null)"; api_rc=$?
+          head="$(gh_read api "repos/$repo/commits/HEAD" --jq '.sha' 2>/dev/null)"; api_rc=$?
           if [ "$api_rc" -ne 0 ] || ! printf '%s' "$head" | grep -qE '^[0-9a-f]{40}$'; then
             echo "  $name: ? upstream unreachable ($repo) — UNCHECKED"
             incomplete=1; continue
@@ -844,7 +878,7 @@ PY
             if [ -n "$hold_reason" ]; then
               echo "  $name: HELD     ($repo @ ${head:0:7} reviewed and held back: $hold_reason)${tier_note}"
             else
-              delta="$(gh api "repos/$repo/compare/$local_sha...$head" --jq '.ahead_by' 2>/dev/null)"
+              delta="$(gh_read api "repos/$repo/compare/$local_sha...$head" --jq '.ahead_by' 2>/dev/null)"
               echo "  $name: BEHIND   ($repo upstream is ${delta:-?} commit(s) ahead — ${local_sha:0:7} -> ${head:0:7})${tier_note}"
               drift=1
             fi
@@ -953,7 +987,7 @@ PY
             # `sort -V` pick a phantom "latest" and report a permanent false
             # BEHIND. Opt into the maintainer's own latest-non-prerelease
             # designation (the Releases API), which reflects real recency.
-            latest="$(gh api "repos/$repo/releases/latest" --jq '.tag_name' 2>/dev/null)"; api_rc=$?
+            latest="$(gh_read api "repos/$repo/releases/latest" --jq '.tag_name' 2>/dev/null)"; api_rc=$?
             # tag_prefix: bun tags its releases `bun-v1.4.4`; strip the
             # stream prefix so synced_base and the BEHIND line stay bare versions.
             [ -z "$tag_pfx" ] || latest="${latest#"$tag_pfx"}"
@@ -969,7 +1003,7 @@ PY
             echo "  $name: ? unknown latest_source '$latest_src' — UNCHECKED (use 'release' or omit; fix scripts/upstreams.json)"
             incomplete=1; continue
           else
-            tags_raw="$(gh api "repos/$repo/tags?per_page=100" --jq '.[].name' 2>/dev/null)"; api_rc=$?
+            tags_raw="$(gh_read api "repos/$repo/tags?per_page=100" --jq '.[].name' 2>/dev/null)"; api_rc=$?
             if [ "$api_rc" -ne 0 ] || [ -z "$tags_raw" ]; then
               echo "  $name: ? true upstream unreachable ($repo tags) — UNCHECKED"
               incomplete=1; continue
@@ -1035,7 +1069,8 @@ metadata = {}
 excluded = set()
 
 def gh(*args):
-    result = subprocess.run(['gh', *args], check=True, stdout=subprocess.PIPE,
+    prefix = ['bash', os.environ['DRIFT_GH_READ']] if os.environ.get('DRIFT_GH_READ') else ['gh']
+    result = subprocess.run([*prefix, *args], check=True, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, text=True, timeout=60)
     return json.loads(result.stdout)
 
@@ -1143,7 +1178,7 @@ for (repo, branch), reason in sorted(targets.items()):
         detail = f'fork-behind upstream={parent}@{base} behind={behind} ahead={ahead}'
         if behind:
             # gh repo sync cannot map differently named source/target branches.
-            action = '/fork-resync' if ahead or branch != base else f'gh repo sync {shlex.quote(repo)} --branch {shlex.quote(branch)}'
+            action = 'fork-rebase' if ahead or branch != base else f'gh repo sync {shlex.quote(repo)} --branch {shlex.quote(branch)}'
             print(f'  {name}: BEHIND   ({detail} action={action})')
             status |= 1
         else:

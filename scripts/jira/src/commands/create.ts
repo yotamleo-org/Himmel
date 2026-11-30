@@ -12,18 +12,19 @@ import { readBodyFile } from './body-file.js';
 import { parseLabels } from './labels.js';
 import { titleSector, PLAIN_BLOCK_TEMPLATE } from '../plain-block.js';
 import { CreatePartial, CreateRefused, runCreate, type CreateOptions } from '../operations/create.js';
-import { resolveSector, sectorField, sectorOptions } from './sector.js';
+import { resolveSector, sectorField, sectorOf } from './sector.js';
+import { adfToPlainText, type ADFDocument } from '../adf-render.js';
 import { searchAllIssues } from './list.js';
 import { createIssueLink, requireBlockerVersion, targetFixVersion } from './link.js';
-import { admissionsLedgerExists, appendAdmission, readAdmissions, type Admission, type AdmissionInput } from './admissions-ledger.js';
+import { appendAdmission, type AdmissionInput } from './admissions-ledger.js';
 import { assertIntakeGate, checkConsoleOverride, checkIntakeGate, chiefOverrideOf, frozenDate, INTAKE_GATES } from './intake-gate.js';
 import { assertVersionExists, earliestUnreleased, fetchVersions, resolveAffectsVersion } from './versions.js';
 import { ctxFor, refuseRequest, refuseTestJiraPost } from './release.js';
-import { decisionWords, operatorFence, placementOf, readOperatorRecords, request as releaseRequest, requestWithWords } from '../release/engine.js';
+import { decisionWords, operatorDecision, operatorFence, releaseForProject, request as releaseRequest, requestWithWords } from '../release/engine.js';
 import type { TicketFacts } from '../release/operator-work.js';
-import { admits } from '../release/leaks.js';
-import { loadKey } from '../release/ledger.js';
-import { releaseKeyPath, releaseRoot } from '../release/paths.js';
+import { loadOrThrow } from '../release/engine-core.js';
+import { currentFrozen, placeByRules, ticketFromCreate, type Placement, type ReleaseIn } from '../release/filing-rules.js';
+import { releaseRoot } from '../release/paths.js';
 import { ancestorValue } from '../release/fence-ancestry.js';
 import { isTestProject } from '../live-test-guard.js';
 
@@ -137,10 +138,6 @@ export const FU_WHY_CODES = ['unseen-failure', 'no-check', 'vacuous-check', 'no-
  * Decisions 746, 762: a named override is a judge verdict id (two capitals, j, number, number) or a chief decision number.
  */
 const FU_OVERRIDE_SHAPE = /^(decision-[0-9]+|[A-Z]{2}-j[0-9]+-[0-9]+)$/;
-const POLISH_REFUSAL =
-  'a polish residual is not filed (decisions 746, 762): it is noted with no ticket (on a Jira repo review-round.sh defer and file-deferred-issues.sh record it as a polish-noted comment on the PR ticket; ' +
-  'on a local or none repo note it in the PR body), or file it as a plain ticket (jira create without --residual-of) if someone will really work it, ' +
-  'then link it from the PR ticket with `jira link <PR ticket> <plain ticket>` so it can be named as a deferral';
 /** A hardening residual prints its named override into the ticket description. */
 export function appendFuOverride(fields: Record<string, unknown>, override: string | undefined): void {
   if (override === undefined) return;
@@ -149,15 +146,6 @@ export function appendFuOverride(fields: Record<string, unknown>, override: stri
   if (body?.content) body.content.push(...named.content);
   else fields['description'] = named;
 }
-// Open residual slots per version; a `residual-budget:N` line in the
-// version description overrides it.
-export const RESIDUAL_BUDGET = 15;
-
-export function residualBudget(description: string | undefined): number {
-  const m = /^\s*residual-budget:\s*(\d+)\s*$/m.exec(description ?? '');
-  return m ? Number(m[1]) : RESIDUAL_BUDGET;
-}
-
 const jqlQuote = (s: string): string => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
 const labelSlug = (s: string): string => s.trim().replace(/\s+/g, '-');
 
@@ -169,35 +157,8 @@ export function nextResidualDepth(parentLabels: string[]): number {
 
 export const BACKLOG_LABEL = 'backlog';
 
-export const OVER_CAP_LABEL = 'over-cap';
-const OPERATOR_DIRECTED = 'operator-directed';
-
-interface CapState {
-  current: string;
-  next?: string;
-  open: number;
-  cap: number;
-}
-
-/**
- * The current unreleased version's open residuals against its cap. With a
- * target, any other version is not gated (undefined). An unreadable Jira
- * answer skips the check with a warning rather than blocking a filing.
- */
-async function capState(project: string, target?: string): Promise<CapState | undefined> {
-  try {
-    const versions = await fetchVersions(project);
-    const current = earliestUnreleased(versions);
-    if (!current || (target !== undefined && target !== current)) return undefined;
-    const cap = residualBudget(versions.find((v) => v.name === current)?.description);
-    const jql =
-      `project = ${project} AND fixVersion = ${jqlQuote(current)} AND labels = residual AND statusCategory != Done`;
-    const open = (await searchAllIssues(jql, String(cap), request)).length;
-    return { current, next: earliestUnreleased(versions.filter((v) => v.name !== current)), open, cap };
-  } catch (e) {
-    console.error(`jira: cap check skipped (${(e as Error).message})`);
-    return undefined;
-  }
+export function holdsRemainderAndResidual(labels: readonly string[]): boolean {
+  return labels.includes('remainder') && labels.some((l) => /(^|-)residual(-|$)/.test(l));
 }
 
 export interface ResidualPlan {
@@ -206,8 +167,6 @@ export interface ResidualPlan {
   affectsVersion?: string;
   duplicateOf?: string;
   frozen: string[];
-  displaced?: { key: string; fixVersion?: string };
-  ranks?: { newcomer: number[]; resident?: { key: string; tuple: number[] } };
 }
 
 interface ResidualOptions {
@@ -221,7 +180,6 @@ interface ResidualOptions {
   gate?: string;
   priority?: string;
   blocks?: string[];
-  sector?: string;
 }
 
 interface TicketState {
@@ -235,140 +193,22 @@ function openVersion(t: TicketState, unreleased: Set<string>): string | undefine
   return t.fixVersions?.find((v) => unreleased.has(v.name))?.name;
 }
 
-interface RankedIssue {
-  key: string;
-  fields: TicketState & {
-    status?: { name?: string; statusCategory: { key: string } };
-    labels?: string[];
-    priority?: { name: string };
-    created?: string;
-    parent?: { key: string };
-    issuelinks?: { type: { name: string }; outwardIssue?: { key: string } }[];
-    [field: string]: unknown;
-  };
-}
-
-const GATE_RANK = ['receipt', 'must', 'regression', 'critical'];
-const PRIORITY_RANK = ['Lowest', 'Low', 'Medium', 'High', 'Highest'];
-const compareRank = (a: number[], b: number[]) => {
-  for (let i = 0; i < a.length; i += 1) {
-    if (a[i] !== b[i]) return a[i] - b[i];
-  }
-  return 0;
-};
-
-function residualGateRank(i: RankedIssue, ledger: Admission[]): number {
-  const row = ledger.filter((r) => r.key === i.key).pop();
-  const gate = row?.kind !== 'deferral' && row?.kind !== 'rm-remove' ? row?.gate?.split(':')[0] : undefined;
-  return Math.max(0, ...GATE_RANK.map((g, index) =>
-    (i.fields.labels ?? []).includes(`gate-${g}`) || gate === g ? index + 1 : 0));
+interface ParentIssue {
+  fields: TicketState & { labels?: string[] };
 }
 
 /**
- * Says whether a key's place in `version` is ruled: its latest ledger row admits it
- * (an rm-admit or an override, as the release leak diff reads it), or the latest signed
- * operator decision naming it puts it there. A ruled key is moved only by the release
- * manager. Undefined when the rulings cannot be read, so the caller displaces nobody.
- */
-function rulingsOf(version: string): ((key: string) => boolean) | undefined {
-  try {
-    if (!admissionsLedgerExists()) throw new Error('the admissions ledger does not exist');
-    const rows = readAdmissions(version);
-    // readOperatorRecords skips a declared release whose key cannot be loaded, so check every key first.
-    const root = releaseRoot();
-    for (const release of existsSync(root) ? readdirSync(root) : []) {
-      if (existsSync(join(root, release, 'release.json'))) loadKey(releaseKeyPath(release));
-    }
-    const decisions = readOperatorRecords('decision')
-      .filter((d) => d.keys !== undefined && placementOf(d) !== undefined)
-      .sort((a, b) => a.ts.localeCompare(b.ts));
-    return (key) => {
-      if (admits(rows.filter((r) => r.key === key).pop())) return true;
-      const latest = decisions.filter((d) => d.keys!.includes(key)).pop();
-      return latest !== undefined && placementOf(latest) === version;
-    };
-  } catch (e) {
-    console.error(`jira: warning: the rulings on ${version} cannot be read (${(e as Error).message}); no resident is displaced`);
-    return undefined;
-  }
-}
-
-/** Read all rank fields while retaining the shared search helper's pagination. */
-async function rankIssues(jql: string): Promise<RankedIssue[]> {
-  const fields = ['labels', 'status', 'priority', 'created', 'fixVersions', 'issuelinks', 'parent', sectorField()].filter(Boolean).join(',');
-  const req: typeof request = (method, path, body) =>
-    request(method, path.replace(/&fields=[^&]*/, `&fields=${fields}`), body);
-  return await searchAllIssues(jql, String(Number.MAX_SAFE_INTEGER), req) as unknown as RankedIssue[];
-}
-
-async function competeForSlot(
-  project: string,
-  version: string,
-  budget: number,
-  stepDown: string | undefined,
-  o: ResidualOptions,
-  labels: string[],
-  parent: RankedIssue,
-): Promise<Pick<ResidualPlan, 'fixVersion' | 'displaced' | 'ranks'>> {
-  const residents = await rankIssues(
-    `project = ${project} AND fixVersion = ${jqlQuote(version)} AND labels = residual AND statusCategory != Done`,
-  );
-  if (residents.length < budget) return { fixVersion: version };
-
-  const heads = await rankIssues(`project = ${project} AND fixVersion = ${jqlQuote(version)} AND statusCategory != Done`);
-  const byKey = new Map(heads.map((i) => [i.key, i]));
-  // The parent is already read for placement, including when it is no longer open.
-  if (!byKey.has(o.residualOf)) byKey.set(o.residualOf, parent);
-  for (const key of o.blocks ?? []) {
-    if (!byKey.has(key)) byKey.set(key, await request<RankedIssue>('GET', `/issue/${key}?fields=status,fixVersions`));
-  }
-  const links = (i: RankedIssue): string[] => [
-    ...(i.fields.parent ? [i.fields.parent.key] : []),
-    ...(i.fields.issuelinks ?? []).filter((l) => ['Blocks', 'Relates'].includes(l.type.name))
-      .flatMap((l) => l.outwardIssue ? [l.outwardIssue.key] : []),
-  ];
-  const openHead = (key: string) => {
-    const issue = byKey.get(key);
-    return issue && openVersion(issue.fields, new Set([version])) === version ? issue : undefined;
-  };
-  const newcomerLinks = [o.residualOf, ...(o.blocks ?? [])];
-  const headKeys = [...new Set([...newcomerLinks, ...residents.flatMap(links)])];
-  const sectorId = sectorField();
-  const sectorOf = (i: RankedIssue) => sectorId ? (i.fields[sectorId] as { value?: string } | undefined)?.value : undefined;
-  const sharedSectors = new Set(headKeys.map(openHead).filter((i) => i !== undefined).map(sectorOf).filter(Boolean));
-  const rank = (i: RankedIssue, targets: string[], gate: number, sector: string | undefined): number[] => {
-    const ls = i.fields.labels ?? [];
-    const created = Date.parse(i.fields.created ?? '');
-    return [gate, ls.includes('fu-escape') ? 2 : ls.includes('fu-hardening') ? 1 : 0,
-      PRIORITY_RANK.findIndex((p) => p.toLowerCase() === (i.fields.priority?.name ?? 'Medium').toLowerCase()) + 1,
-      Number(targets.some((key) => openHead(key) !== undefined)), Number(sector !== undefined && sharedSectors.has(sector)),
-      Number.isFinite(created) ? -created : 0];
-  };
-  const newcomer = rank({ key: '', fields: { labels, priority: { name: o.priority ?? 'Medium' }, created: new Date().toISOString() } },
-    newcomerLinks, GATE_RANK.indexOf(o.gate?.split(':')[0] ?? '') + 1, o.sector);
-  // With the rulings unreadable nobody is displaced, and the ledger is not read again.
-  const ruled = rulingsOf(version);
-  const ledger = ruled === undefined ? [] : readAdmissions(version);
-  const candidates = residents.filter((i) => ruled !== undefined && i.fields?.status?.name === 'To Do'
-      && residualGateRank(i, ledger) === 0 && !ruled(i.key))
-    .map((i) => ({ key: i.key, tuple: rank(i, links(i), 0, sectorOf(i)) }))
-    .sort((a, b) => compareRank(a.tuple, b.tuple) || a.key.localeCompare(b.key));
-  const lowest = candidates[0];
-  const ranks = { newcomer, resident: lowest };
-  if (lowest && compareRank(newcomer, lowest.tuple) > 0) {
-    return { fixVersion: version, displaced: { key: lowest.key, fixVersion: stepDown }, ranks };
-  }
-  labels.push('residual-displaced');
-  return { fixVersion: stepDown, ranks };
-}
-
-/**
- * Places a residual (plan 9.1 as corrected by 10.5); the first matching row wins:
- * a. depth >= 2, b. polish: backlog. c. --gate: current. d. escape: current if
- * unfrozen, else next. e. hardening with a chain: its version V if unfrozen,
- * else next. f. hardening, no chain, High or above: next. g. anything else: backlog.
- * Next is the earliest unreleased version after current. It never throws on a
+ * Places a residual. A residual of a project a declared release names is placed
+ * by the rules at filing (placeByRules, from runCreate): this writes no version
+ * for it, and keeps a filing-time version only under --gate must|receipt (the
+ * current version); --gate critical|regression goes to the rules, which only
+ * propose for a residual. For a project no declaration names, the first matching
+ * row wins: a. depth >= 2, b. polish: backlog. c. --gate must|receipt: current. d. escape: current if unfrozen, else
+ * next. e. hardening with a chain: its version V if unfrozen, else next.
+ * f. hardening, no chain, High or above: next. g. anything else: backlog. Next
+ * is the earliest unreleased version after current. It never throws on a
  * frozen version; a frozen or missing next sends the residual to the backlog.
+ * When the declarations cannot be read it prints one line and uses those rows.
  */
 export async function planResidual(project: string, o: ResidualOptions): Promise<ResidualPlan> {
   if (!o.fuClass) throw new Error('--residual-of requires --fu-class <polish|escape|hardening>');
@@ -384,13 +224,9 @@ export async function planResidual(project: string, o: ResidualOptions): Promise
   } else if (o.fuWhy !== undefined) {
     throw new Error('--fu-why applies only to --fu-class hardening');
   }
-  if (o.fuClass === 'polish') throw new Error(POLISH_REFUSAL);
   if (o.fuClass === 'hardening') {
-    if (o.fuOverride === undefined || !FU_OVERRIDE_SHAPE.test(o.fuOverride)) {
-      throw new Error(
-        'a hardening residual is filed only with a named override (decisions 746, 762): pass --fu-override <judge verdict id of the form XX-jNNNN-N | decision-N>; the id is printed into the ticket and is not verified ' +
-          `against the verdict or decision it names${o.fuOverride === undefined ? '' : `; got "${o.fuOverride}"`}; otherwise note it in the PR body`,
-      );
+    if (o.fuOverride !== undefined && !FU_OVERRIDE_SHAPE.test(o.fuOverride)) {
+      throw new Error(`--fu-override must be a judge verdict id of the form XX-jNNNN-N or decision-N (got "${o.fuOverride}")`);
     }
   } else if (o.fuOverride !== undefined) {
     throw new Error('--fu-override applies only to --fu-class hardening');
@@ -399,7 +235,8 @@ export async function planResidual(project: string, o: ResidualOptions): Promise
   const classLabel = o.class !== undefined ? `class-${labelSlug(o.class)}` : undefined;
   const labels = ['residual', `fu-${o.fuClass}`];
   if (o.gate !== undefined) labels.push(`gate-${o.gate.split(':')[0]}`);
-  if (o.fuClass === 'hardening') labels.push(`fu-why-${o.fuWhy}`, 'fu-override');
+  if (o.fuClass === 'hardening') labels.push(`fu-why-${o.fuWhy}`);
+  if (o.fuOverride !== undefined) labels.push('fu-override');
   if (classLabel) labels.push(classLabel);
   const area = o.area ? `area-${labelSlug(o.area)}` : undefined;
   if (area) labels.push(area);
@@ -412,7 +249,7 @@ export async function planResidual(project: string, o: ResidualOptions): Promise
     if (dup) return { labels, duplicateOf: dup.key, frozen: [] };
   }
 
-  const parent = await request<RankedIssue>(
+  const parent = await request<ParentIssue>(
     'GET',
     `/issue/${o.residualOf}?fields=labels,status,fixVersions`,
   );
@@ -425,11 +262,18 @@ export async function planResidual(project: string, o: ResidualOptions): Promise
   const next = current ? earliestUnreleased(versions.filter((v) => v.name !== current)) : undefined;
   const nextOpen = next !== undefined && !frozen.includes(next) ? next : undefined;
   const unfrozenOrNext = (v: string): string | undefined => (frozen.includes(v) ? nextOpen : v);
+  const declared = releaseForProject(process.env, project);
+  if (declared === 'unreadable') {
+    console.error(`jira: warning: the release declarations naming ${project} cannot be read, so the residual is routed by class, not placed by the door`);
+  }
+  const doorPlaces = declared !== 'unreadable' && declared.length > 0;
 
   let fixVersion: string | undefined;
   if (current && depth < 2 && o.fuClass !== 'polish') {
-    if (o.gate !== undefined) {
+    if (o.gate === 'receipt' || o.gate?.startsWith('must:')) {
       fixVersion = current;
+    } else if (doorPlaces || o.gate !== undefined) {
+      fixVersion = undefined;
     } else if (o.fuClass === 'escape') {
       fixVersion = unfrozenOrNext(current);
     } else {
@@ -444,83 +288,38 @@ export async function planResidual(project: string, o: ResidualOptions): Promise
       else if (/^(high|highest)$/i.test(o.priority ?? '')) fixVersion = nextOpen;
     }
   }
-  const competition = fixVersion && !frozen.includes(fixVersion)
-    ? await competeForSlot(project, fixVersion, residualBudget(versions.find((v) => v.name === fixVersion)?.description),
-      fixVersion === current ? nextOpen : undefined, o, labels, parent)
-    : { fixVersion };
-  return { labels, affectsVersion: current, frozen, ...competition };
+  return { labels, affectsVersion: current, frozen, fixVersion };
 }
 
-/**
- * Sets fixVersions and versions on a new ticket. Filing into the current
- * unreleased version warns at its residual cap; an operator-directed ticket
- * is exempt and a residual is routed by planResidual. Returns the over-cap
- * reason to comment on the ticket once it exists.
- */
 export async function applyVersions(
   project: string,
-  options: { type: string; fixVersion?: string; affectsVersion?: string; overCap?: string },
+  options: { type: string; fixVersion?: string; affectsVersion?: string },
   fields: Record<string, unknown>,
-  o: { labels?: string[]; residual: boolean; bugDefault: boolean },
-): Promise<string | undefined> {
-  const gated = !o.residual && !o.labels?.includes(OPERATOR_DIRECTED);
-  let overCapReason: string | undefined;
-  const markOverCap = (st: CapState): void => {
-    overCapReason = `Filed over the ${st.current} cap (${st.open}/${st.cap} open residuals): ${options.overCap ?? 'raw create; cap is a warning'}`;
-    fields['labels'] = [...new Set([...(o.labels ?? []), OVER_CAP_LABEL])];
-  };
+  o: { bugDefault: boolean },
+): Promise<void> {
   if (options.fixVersion !== undefined) {
     await assertVersionExists(project, options.fixVersion);
     fields['fixVersions'] = [{ name: options.fixVersion }];
-    const st = gated ? await capState(project, options.fixVersion) : undefined;
-    if (st && st.open >= st.cap) {
-      console.error(`jira: warning: ${st.current} is at its residual cap (${st.open}/${st.cap} open); filing with ${OVER_CAP_LABEL}`);
-      markOverCap(st);
-    }
   }
   if (options.affectsVersion !== undefined) {
     const version = await resolveAffectsVersion(project, options.affectsVersion);
     fields['versions'] = [{ name: version }];
   }
-  // A Highest or gated Bug without an explicit --fix-version defaults to the
-  // earliest unreleased version, or the next one when that is over its cap; an
-  // unreadable/empty version list files with no fixVersion rather than
-  // guess. Any other Bug was placed in the backlog before this point.
   if (o.bugDefault) {
-    const st = gated ? await capState(project) : undefined;
     let defaultVersion: string | undefined;
-    let redirected = false;
-    if (st) {
-      const full = st.open >= st.cap;
-      const redirect = full && options.overCap === undefined;
-      redirected = redirect;
-      defaultVersion = redirect ? st.next : st.current;
-      if (full && !redirect) markOverCap(st);
-      if (redirect) {
-        console.error(
-          `jira: ${st.current} is over its cap (${st.open}/${st.cap} open); ` +
-            (st.next ? `the ${options.type} goes to ${st.next}` : `no later version, filing the ${options.type} with no fixVersion`) +
-            `; --over-cap <reason> files it into ${st.current}`,
-        );
-      }
-    } else {
-      try {
-        defaultVersion = earliestUnreleased(await fetchVersions(project));
-      } catch {
-        defaultVersion = undefined;
-      }
+    try {
+      defaultVersion = earliestUnreleased(await fetchVersions(project));
+    } catch {
+      defaultVersion = undefined;
     }
     // stderr: stdout stays the bare `Created KEY` line scripted callers capture.
     if (defaultVersion) fields['fixVersions'] = [{ name: defaultVersion }];
-    // A cap redirect already said where the Bug went.
-    if (redirected) return overCapReason;
     if (defaultVersion) {
       console.error(`jira: ${options.type} defaults to fixVersion ${defaultVersion}; --fix-version overrides`);
     } else {
       console.error(`jira: no unreleased version found; filing the ${options.type} with no fixVersion`);
     }
   }
-  return overCapReason;
 }
 
 interface PlacementOptions {
@@ -536,6 +335,7 @@ interface PlacementOptions {
   why?: string;
   labels?: string;
   decision?: string;
+  operatorUpdate?: number;
 }
 
 /** The label a proposed version leaves on the ticket until the release manager confirms or moves it. */
@@ -544,9 +344,12 @@ const proposedLabel = (v: string): string => `proposed-${labelSlug(v)}`;
 function assertBacklogDecision(o: PlacementOptions): void {
   if (o.decision !== undefined || !/^(bug|task|story)$/i.test(o.type)) return;
   const highBug = /^bug$/i.test(o.type) && /^(high|highest|critical|blocker)$/i.test(o.priority ?? '');
-  const security = (o.labels === undefined ? [] : parseLabels(o.labels)).some((l) => l.toLowerCase() === 'security');
-  if (highBug || security) {
+  const labels = (o.labels === undefined ? [] : parseLabels(o.labels)).map((l) => l.toLowerCase());
+  if (highBug || labels.includes('security')) {
     throw new Error(`a High or security ${o.type} enters the backlog only by an operator decision: pass --decision <n> --words "<the operator's words>", or place it in a version (--fix-version, --proposed-version <v>, --gate)`);
+  }
+  if (labels.includes('operator-directed') || o.operatorUpdate !== undefined) {
+    throw new Error(`an operator ask enters the backlog only by the operator's words (rule 1, their explicit "later"): pass --decision <n> --words "<the operator's words>", or drop --backlog and let the rules place it`);
   }
 }
 
@@ -596,10 +399,10 @@ export function assertProposalNotInherited(o: { proposedVersion?: string }, inhe
 }
 
 /**
- * A Bug, Task or Story is placed at filing. A gated one, or a Highest Bug,
- * takes the active version (bugDefault); --backlog, --fix-version, --gate,
- * --residual-of, --follow-up-of or a version inherited from a blocker place
- * any of them; with none of these it is refused rather than defaulted silently.
+ * A Bug, Task or Story with no explicit placement is placed by the rules (placeByRules, called from runCreate).
+ * This places only --backlog (the label backlog, no INTAKE) and --gate must|receipt, which keep the version-writing
+ * path (bugDefault). --fix-version, a residual's own version and a blocker's inherited version place the ticket before
+ * the rules run.
  */
 export function placeAtFiling(
   o: PlacementOptions,
@@ -608,34 +411,17 @@ export function placeAtFiling(
   testProject = false,
 ): { labels: string[] | undefined; bugDefault: boolean } {
   const type = o.type.toLowerCase();
-  const isBug = type === 'bug';
-  if ((!isBug && type !== 'task' && type !== 'story') || residual || testProject || o.fixVersion !== undefined) return { labels, bugDefault: false };
-  if (o.backlog) return { labels: [...new Set([...(labels ?? []), BACKLOG_LABEL, proposedLabel('backlog')])], bugDefault: false };
-  if (o.proposedVersion !== undefined) return { labels: [...new Set([...(labels ?? []), proposedLabel(o.proposedVersion)])], bugDefault: false };
-  if (o.gate !== undefined || (isBug && o.priority?.toLowerCase() === 'highest')) return { labels, bugDefault: true };
-  if (o.followUpOf !== undefined) return { labels, bugDefault: false };
-  const sector = 'sector: ' + (o.sector ?? 'none given');
-  if (isBug) {
-    throw new Error(
-      `A Bug needs a placement (${sector}): pass --proposed-version <v> to file it with a proposed version and its INTAKE request, ` +
-        '--backlog --proposed-version backlog --why <why> if it blocks no open work, ' +
-        'or --fix-version <v> / --gate critical|regression / --priority Highest to file it into a version; ' +
-        'a Bug that blocks open work, such as a PR, goes into a version, then request INTAKE ' +
-        '(jira release request <release> --verb INTAKE --key <key> --why <why>)',
-    );
-  }
-  throw new Error(
-    `A ${o.type} needs a placement (${sector}): pass --proposed-version <v> to file it with a proposed version and its INTAKE request, ` +
-      '--backlog --proposed-version backlog --why <why> for the backlog, ' +
-      'or --fix-version <v> / --gate critical|regression / --residual-of <key> / --follow-up-of <key> to place it',
-  );
+  if ((type !== 'bug' && type !== 'task' && type !== 'story') || residual || testProject || o.fixVersion !== undefined) return { labels, bugDefault: false };
+  if (o.backlog) return { labels: [...new Set([...(labels ?? []), BACKLOG_LABEL])], bugDefault: false };
+  return { labels, bugDefault: o.gate === 'receipt' || o.gate?.startsWith('must:') === true };
 }
 
 const intakeWhy = (o: { why?: string; proposedVersion?: string }, title: string): string => {
   const proposed = o.proposedVersion !== undefined && o.proposedVersion !== 'backlog' ? `proposed for ${o.proposedVersion}` : 'filed to the backlog';
   return o.why?.trim() || `${proposed}: ${title}`;
 };
-export const intakeOwed = (type: string, fields: Record<string, unknown>, testProject = false): boolean => !testProject && !fields['fixVersions'] && /^(bug|task|story)$/i.test(type);
+export const intakeOwed = (type: string, fields: Record<string, unknown>, testProject = false, proposal = false): boolean =>
+  proposal && !testProject && !fields['fixVersions'] && /^(bug|task|story)$/i.test(type);
 
 export interface BridgePointer { operator_update: number; filed_by: 'bridge'; bridge_chat: number }
 
@@ -647,6 +433,7 @@ interface IntakeOptions {
   decision?: string;
   words?: string;
   pointer?: BridgePointer;
+  proposal?: boolean;
 }
 
 type IntakeWords = { decision?: string; words?: string; ticket?: TicketFacts; pointer?: BridgePointer };
@@ -660,7 +447,7 @@ export function parseOperatorUpdate(v: string): number {
 }
 
 export function bridgePointer(
-  o: { operatorUpdate?: number; type: string; fixVersion?: string; proposedVersion?: string; project?: string },
+  o: { operatorUpdate?: number; type: string; fixVersion?: string; backlog?: boolean; proposedVersion?: string; project?: string },
 ): BridgePointer | undefined {
   if (o.operatorUpdate === undefined) return undefined;
   const env = process.env;
@@ -671,12 +458,10 @@ export function bridgePointer(
   if (env['HIMMEL_CONSOLE_LEG'] === '1' || env['HIMMEL_RELEASE_MANAGER'] === '1') {
     throw refuse('a chief-spawned worker or the release manager never names the operator\'s update');
   }
-  const fields = o.fixVersion === undefined ? {} : { fixVersions: [{ name: o.fixVersion }] };
-  if (!intakeOwed(o.type, fields, isTestProject(o.project ?? projectKey()))) {
-    throw refuse('no INTAKE is owed (--fix-version, an Epic or Subtask, or a test project), so no request carries the pointer');
-  }
-  if (toVersionOf(o) === null) {
-    throw refuse('the INTAKE names no version; pass --proposed-version <v>, the version the operator\'s line states');
+  if (o.fixVersion !== undefined) throw refuse('the pointer rides on a rules placement; drop --fix-version');
+  if (o.backlog) throw refuse('the pointer rides on a rules placement; drop --backlog');
+  if (!/^(bug|task|story)$/i.test(o.type) || isTestProject(o.project ?? projectKey())) {
+    throw refuse('the pointer rides on a rules placement, and an Epic, a Subtask or a test project is placed by no rule');
   }
   const stamp = ancestorValue('HIMMEL_BRIDGE_SESSION') === '1' ? ancestorValue('HIMMEL_BRIDGE_CHAT') : null;
   if (!/^[1-9]\d*$/.test(stamp ?? '')) {
@@ -715,6 +500,7 @@ export function intakeRelease(): string {
 /** Throws unless an INTAKE with this why could be queued now, so the filing is refused before anything is created. */
 export function assertIntakeQueueable(why: string, o: IntakeWords & { toVersion?: string | null } = {}): void {
   const ctx = ctxFor(intakeRelease());
+  loadOrThrow(ctx);
   refuseRequest(ctx, { verb: 'INTAKE', key: 'NEW', from_v: null, to_v: o.toVersion ?? null, why, origin: 'create', ticket: o.ticket, decision: o.decision });
   if (o.decision === undefined && o.words === undefined) return;
   if (o.decision === undefined) throw new Error('jira create: --words needs --decision <n>, the decision whose file holds them');
@@ -725,58 +511,79 @@ export function assertIntakeQueueable(why: string, o: IntakeWords & { toVersion?
 
 /** Refuses an unversioned Bug, Task or Story (a follow-up or residual too) whose INTAKE could not be queued; runs before the POST. */
 export function preflightIntake(o: IntakeOptions, fields: Record<string, unknown>, title: string, testProject = false): void {
-  if (intakeOwed(o.type, fields, testProject)) {
+  if (intakeOwed(o.type, fields, testProject, o.proposal)) {
     assertIntakeQueueable(intakeWhy(o, title), { toVersion: toVersionOf(o), ticket: factsOf(fields), decision: o.decision, words: o.words });
   }
 }
 
 interface ParentState {
-  fields: { project: { key: string }; status?: { name?: string; statusCategory?: { key?: string } }; fixVersions?: { name: string }[] };
+  fields: { project: { key: string }; status?: { name?: string; statusCategory?: { key?: string } }; fixVersions?: { name: string }[]; priority?: { name?: string } };
+}
+
+export interface FollowUpParent {
+  key: string;
+  status: string;
+  done: boolean;
+  versions: string[];
+  priority?: string;
+  current?: string;
+  frozen: boolean;
+}
+
+export async function readFollowUpParent(key: string): Promise<FollowUpParent> {
+  try {
+    const parent = (await request<ParentState>('GET', `/issue/${key}?fields=project,status,fixVersions,priority`)).fields;
+    const versions = await fetchVersions(parent.project.key);
+    const current = earliestUnreleased(versions);
+    return {
+      key,
+      status: parent.status?.name ?? 'unknown',
+      done: parent.status?.statusCategory?.key === 'done',
+      versions: (parent.fixVersions ?? []).map((v) => v.name),
+      ...(parent.priority?.name ? { priority: parent.priority.name } : {}),
+      ...(current !== undefined ? { current } : {}),
+      frozen: frozenDate(versions.find((v) => v.name === current)?.description) !== undefined,
+    };
+  } catch (e) {
+    throw new CreateRefused(`jira create: ${key} cannot be read, so its follow-up cannot be placed; retry, or pass --fix-version <v> (${(e as Error).message})`);
+  }
 }
 
 /**
- * A follow-up of an open parent in the current version asks for that version;
- * the why states only facts (parent, status, version), plus the parent's
- * remainder when the caller declares it with --remainder. A Done or closed
- * parent asks for none and the why says so. The residual cap is
- * NOT checked: the request never writes the fixVersion, and the release
- * manager is not shown the cap. Parent, status and version go in the request's
- * evidence. Explicit wins: a version, --backlog, --proposed-version or --why
- * keeps its meaning. A parent with no current version, or one that cannot be
- * read, leaves the request as it was (the ticket is filed either way).
+ * The INTAKE facts for a follow-up whose placement is a proposal: the why states only facts (parent, status,
+ * version), plus the parent's remainder when the caller declares it with --remainder; a Done parent says so.
+ * Parent, status and version go in the evidence. Which version it proposes is the rules' call (rule P), not this
+ * function's. An explicit --why or --proposed-version keeps its meaning and the evidence carries only the parent
+ * and its remainder.
  */
-export async function followUpIntake<T extends IntakeOptions & { followUpOf?: string; remainder?: boolean; backlog?: boolean; fixVersion?: string }>(o: T): Promise<T> {
-  if (o.followUpOf === undefined || o.fixVersion !== undefined || o.backlog || o.proposedVersion !== undefined || o.why?.trim()) return o;
-  const parentKey = o.followUpOf;
-  let parent: ParentState['fields'];
-  let versions: Awaited<ReturnType<typeof fetchVersions>>;
-  try {
-    parent = (await request<ParentState>('GET', `/issue/${parentKey}?fields=project,status,fixVersions`)).fields;
-    versions = await fetchVersions(parent.project.key);
-  } catch (e) {
-    console.error(`jira: warning: could not read ${parentKey}'s status and version, so the follow-up's INTAKE names none: ${(e as Error).message}`);
-    return o;
+export function followUpIntake<T extends IntakeOptions & { followUpOf?: string; residualOf?: string; remainder?: boolean; backlog?: boolean; fixVersion?: string }>(o: T, p?: FollowUpParent): T {
+  if (o.residualOf !== undefined && o.followUpOf === undefined && o.fixVersion === undefined && o.evidence === undefined) {
+    return { ...o, evidence: { residual_of: o.residualOf } };
   }
-  const status = parent.status?.name ?? 'unknown';
-  const current = earliestUnreleased(versions);
-  const inCurrent = current !== undefined && parent.fixVersions?.some((v) => v.name === current) === true;
+  if (p === undefined || hasOwnPlacement(o)) {
+    return o.followUpOf !== undefined && o.remainder ? { ...o, evidence: { ...o.evidence, follow_up_of: o.followUpOf, remainder: true } } : o;
+  }
+  const inCurrent = p.current !== undefined && p.versions.includes(p.current);
   const evidence = {
-    follow_up_of: parentKey, parent_status: status, parent_version: inCurrent ? current : null,
+    follow_up_of: p.key, parent_status: p.status, parent_version: inCurrent ? p.current : null,
     ...(o.remainder ? { remainder: true } : {}),
   };
-  if (parent.status?.statusCategory?.key === 'done') {
-    return { ...o, why: `follow-up of ${parentKey}, which is closed (${status})`, evidence };
-  }
-  if (!inCurrent) return o;
-  const isFrozen = frozenDate(versions.find((v) => v.name === current)?.description) !== undefined;
-  const target = current;
-  const facts = `follow-up of ${parentKey} (${status}), which is in ${current}${isFrozen ? ' (frozen)' : ''}`;
-  const why = o.remainder ? `${facts}; ${parentKey} cannot close without this ticket, which holds its remainder` : facts;
-  return { ...o, proposedVersion: target, why, evidence };
+  if (p.done) return { ...o, why: `follow-up of ${p.key}, which is closed (${p.status})`, evidence };
+  if (!inCurrent) return o.remainder ? { ...o, evidence } : o;
+  return { ...o, why: `follow-up of ${p.key} (${p.status}), which is in ${p.current}${p.frozen ? ' (frozen)' : ''}`, evidence };
+}
+
+type PlacementChoice = { followUpOf?: string; fixVersion?: string; backlog?: boolean; proposedVersion?: string; why?: string };
+const hasOwnPlacement = (o: PlacementChoice): boolean => o.followUpOf === undefined || o.fixVersion !== undefined || !!o.backlog || o.proposedVersion !== undefined || !!o.why?.trim();
+
+export function closedParentPlacement(o: PlacementChoice & { type: string }, p: FollowUpParent | undefined): { fixVersion: string; priority?: string } | undefined {
+  if (p === undefined || hasOwnPlacement(o) || !/^(bug|task|story)$/i.test(o.type)) return undefined;
+  if (!p.done || p.current === undefined || !p.versions.includes(p.current) || p.frozen) return undefined;
+  return { fixVersion: p.current, ...(p.priority ? { priority: p.priority } : {}) };
 }
 
 export function queueIntakeIfUnversioned(key: string, fields: Record<string, unknown>, title: string, o: IntakeOptions, testProject = false): void {
-  if (!intakeOwed(o.type, fields, testProject)) return;
+  if (!intakeOwed(o.type, fields, testProject, o.proposal)) return;
   try {
     queueBacklogIntake(key, intakeWhy(o, title), toVersionOf(o), true, o.evidence, { decision: o.decision, words: o.words, ticket: factsOf(fields), pointer: o.pointer });
   } catch (e) {
@@ -847,62 +654,343 @@ export async function checkExistingBlocker(project: string, fixVersions: unknown
   }
 }
 
+const TITLE_STOP = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'are', 'not', 'its', 'has', 'was', 'but', 'can', 'all']);
+const SIMILAR_TITLE = 0.7;
+const MIN_TITLE_WORDS = 3;
 
-/** Keep slot competition's decision; otherwise only ungated frozen inheritance is suppressed. */
+/** The significant words of a title: lower-case, a leading "Sector:" prefix dropped, words of 3+ characters, stop words out. */
+export function titleWords(title: string): string[] {
+  const body = title.replace(/^[^:]{1,40}:\s+/, '').toLowerCase();
+  const words = body.match(/[a-z0-9]+(?:[._-][a-z0-9]+)*/g) ?? [];
+  return [...new Set(words.filter((w) => w.length >= 3 && !TITLE_STOP.has(w)))];
+}
+
+/** Share of the words two titles have in common (0 to 1), or 0 when either has too few words to compare. */
+export function titleSimilarity(a: string, b: string): number {
+  const wa = titleWords(a);
+  const wb = new Set(titleWords(b));
+  if (wa.length < MIN_TITLE_WORDS || wb.size < MIN_TITLE_WORDS) return 0;
+  const shared = wa.filter((w) => wb.has(w)).length;
+  return shared / (wa.length + wb.size - shared);
+}
+
+interface OpenHit { key: string; fields?: { summary?: string } }
+
+async function openMatches(jql: string): Promise<OpenHit[]> {
+  try {
+    return (await searchAllIssues(jql, '200', request)) as OpenHit[];
+  } catch (e) {
+    console.error(`jira: warning: the duplicate search failed (${(e as Error).message}), so the ticket is filed unchecked`);
+    return [];
+  }
+}
+
+const keyNumber = (key: string): number => Number(/-(\d+)$/.exec(key)?.[1] ?? NaN);
+
+const TOPIC_STOP = new Set([
+  ...TITLE_STOP, 'ticket', 'tickets', 'work', 'file', 'files', 'filing', 'create', 'when', 'than', 'then', 'them', 'your', 'will', 'would', 'should',
+  'could', 'about', 'after', 'before', 'every', 'each', 'other', 'more', 'most', 'only', 'same', 'such', 'some', 'any', 'plain', 'words', 'also', 'both',
+  'being', 'been', 'were', 'have', 'does', 'done', 'make', 'made', 'still', 'what', 'which', 'while', 'where', 'there', 'their', 'these', 'those',
+]);
+const GENERIC_LABEL = /^(standalone|core|residual|remainder|operator-directed|chief-miss|backlog|proposed-.*|phase:.*|class-.*)$/;
+const TOPIC_JQL_TERMS = 8;
+const TOPIC_MIN_SHARED = 5;
+const TOPIC_MIN_OVERLAP = 0.3;
+const TOPIC_SHOWN = 3;
+const TOPIC_TIMEOUT_MS = 8000;
+const TOPIC_PAGES = 5;
+
+const stem = (w: string): string => (w.length > 4 ? w.replace(/(?:ies|es|s)$/, '') : w);
+
+export function whatSectionOf(text: string): string {
+  const lines = text.split('\n');
+  const head = (l: string, names: string): boolean => new RegExp(`^\\s{0,3}(?:#{1,6}\\s*)?(?:${names})\\s*:?\\s*$`, 'i').test(l);
+  const start = lines.findIndex((l) => head(l, 'what'));
+  if (start < 0) return text;
+  const end = lines.findIndex((l, i) => i > start && head(l, 'impact|why|plan|dod|proof|agent detail'));
+  return lines.slice(start + 1, end < 0 ? undefined : end).join('\n');
+}
+
+type TopicTerms = Map<string, string>;
+
+export function topicTerms(title: string, what: string, labels: readonly string[] = [], sector?: string): TopicTerms {
+  const terms: TopicTerms = new Map();
+  const text = `${title.replace(/^[^:]{1,40}:\s+/, '')} ${what}`.toLowerCase();
+  for (const w of text.match(/[a-z0-9]+(?:[._-][a-z0-9]+)*/g) ?? []) {
+    if (w.length >= 4 && !TOPIC_STOP.has(w)) terms.set(stem(w), w);
+  }
+  for (const l of labels) if (!GENERIC_LABEL.test(l)) terms.set(`label:${l}`, l);
+  if (sector) terms.set(`sector:${sector.toLowerCase()}`, sector);
+  return terms;
+}
+
+export function topicOverlap(a: TopicTerms, b: TopicTerms): { shared: number; share: number } {
+  const shared = [...a.keys()].filter((t) => b.has(t)).length;
+  const smaller = Math.min(a.size, b.size);
+  return { shared, share: smaller === 0 ? 0 : shared / smaller };
+}
+
+interface TopicHit extends OpenHit {
+  fields?: { summary?: string; status?: { name?: string }; labels?: string[]; description?: unknown; [field: string]: unknown };
+}
+
+function bodyTextOf(o: { adf?: unknown; adfFile?: string; descFile?: string; desc?: string }): string {
+  try {
+    if (o.adf !== undefined) return adfToPlainText(o.adf as ADFDocument);
+    if (o.adfFile) return adfToPlainText(JSON.parse(readFileSync(o.adfFile, 'utf8')) as ADFDocument);
+    if (o.descFile) return readBodyFile(o.descFile, '--desc-file');
+  } catch {
+    return '';
+  }
+  return o.desc ?? '';
+}
+
+async function topicCandidates(jql: string): Promise<TopicHit[]> {
+  const sector = sectorField();
+  const fields = `summary,status,labels,description${sector ? `,${sector}` : ''}`;
+  let timer: NodeJS.Timeout | undefined;
+  let abandoned = false;
+  const walk = async (): Promise<TopicHit[]> => {
+    const found: TopicHit[] = [];
+    let token: string | undefined;
+    for (let page = 0; page < TOPIC_PAGES; page++) {
+      if (abandoned) return found;
+      const cursor = token === undefined ? '' : `&nextPageToken=${encodeURIComponent(token)}`;
+      const r = await request<{ issues?: TopicHit[]; nextPageToken?: string }>('GET', `/search/jql?jql=${encodeURIComponent(jql)}&fields=${fields}&maxResults=100${cursor}`);
+      found.push(...(r.issues ?? []));
+      token = r.nextPageToken;
+      if (token === undefined || !r.issues?.length) return found;
+    }
+    console.error(`jira: warning: the topic search read only the first ${found.length} open matches`);
+    return found;
+  };
+  try {
+    const slow = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`no answer in ${TOPIC_TIMEOUT_MS / 1000}s`)), TOPIC_TIMEOUT_MS);
+    });
+    return await Promise.race([walk(), slow]);
+  } catch (e) {
+    console.error(`jira: warning: the duplicate search failed (${(e as Error).message}), so the ticket is filed unchecked`);
+    return [];
+  } finally {
+    abandoned = true;
+    clearTimeout(timer);
+  }
+}
+
+async function openTopicMatches(
+  project: string,
+  title: string,
+  o: { adf?: unknown; adfFile?: string; descFile?: string; desc?: string; labels?: string; sector?: string; followUpOf?: string; residualOf?: string; parent?: string },
+): Promise<TopicHit[]> {
+  let labels: string[] = [];
+  try {
+    labels = o.labels !== undefined ? parseLabels(o.labels) : [];
+  } catch {
+    labels = [];
+  }
+  const mine = topicTerms(title, whatSectionOf(bodyTextOf(o)), labels, o.sector);
+  const words = [...new Set([...mine].filter(([t, w]) => !t.includes(':') && /^[a-z0-9]+$/.test(w)).map(([, w]) => w))]
+    .sort((a, b) => b.length - a.length)
+    .slice(0, TOPIC_JQL_TERMS);
+  if (mine.size < TOPIC_MIN_SHARED || words.length === 0) return [];
+  const jql = `project = ${project} AND statusCategory != Done AND (${words.map((w) => `text ~ ${jqlQuote(w)}`).join(' OR ')})`;
+  const sectorId = sectorField();
+  const linked = new Set([o.followUpOf, o.residualOf, o.parent]);
+  const scored: Array<{ hit: TopicHit; shared: number; share: number }> = [];
+  for (const hit of await topicCandidates(jql)) {
+    if (linked.has(hit.key)) continue;
+    const f = hit.fields ?? {};
+    const theirs = topicTerms(f.summary ?? '', whatSectionOf(adfToPlainText(f.description as ADFDocument | undefined)), f.labels ?? [], sectorId ? sectorOf(f) : undefined);
+    const { shared, share } = topicOverlap(mine, theirs);
+    if (shared >= TOPIC_MIN_SHARED && share >= TOPIC_MIN_OVERLAP) scored.push({ hit, shared, share });
+  }
+  return scored.sort((a, b) => b.shared - a.shared || b.share - a.share).slice(0, TOPIC_SHOWN).map((m) => m.hit);
+}
+
+/**
+ * Refuses a new ticket that repeats an open one: an open follow-up already linked to the same parent (a residual
+ * with both --class and --area is matched on those by planResidual instead), or an open ticket whose title is close.
+ * --new-reason names why a new ticket is needed and skips the search. A failed search files unchecked.
+ */
+export async function refuseOpenDuplicate(
+  project: string,
+  title: string,
+  o: {
+    followUpOf?: string; residualOf?: string; class?: string; area?: string; newReason?: string;
+    adf?: unknown; adfFile?: string; descFile?: string; desc?: string; labels?: string; sector?: string; parent?: string;
+  },
+): Promise<void> {
+  if (o.newReason !== undefined) {
+    console.error(`jira: --new-reason: ${o.newReason.trim()}`);
+    return;
+  }
+  const refuse = (hit: OpenHit, why: string): never => {
+    throw new CreateRefused(
+      `jira create refused, nothing was filed: ${hit.key} ("${hit.fields?.summary ?? ''}") is open and ${why}; extend ${hit.key} with jira comment, or pass --new-reason <why>`,
+    );
+  };
+  const parent = o.followUpOf ?? (o.residualOf !== undefined && !(o.class && o.area) ? o.residualOf : undefined);
+  if (parent !== undefined) {
+    const jql = `project = ${project} AND statusCategory != Done AND labels in (${jqlQuote('residual')}, ${jqlQuote('remainder')}) AND issue in linkedIssues(${jqlQuote(parent)})`;
+    const sibling = (await openMatches(jql)).find((h) => !(keyNumber(h.key) < keyNumber(parent)));
+    if (sibling) refuse(sibling, `already follows up ${parent}`);
+  }
+  const all = titleWords(title);
+  const words = all.filter((w) => /^[a-z0-9]+$/.test(w)).sort((a, b) => b.length - a.length).slice(0, 3);
+  if (all.length >= MIN_TITLE_WORDS && words.length > 0) {
+    const jql = `project = ${project} AND statusCategory != Done AND summary ~ ${jqlQuote(words.join(' '))}`;
+    const close = (await openMatches(jql)).find((h) => titleSimilarity(title, h.fields?.summary ?? '') >= SIMILAR_TITLE);
+    if (close) refuse(close, 'its title is close to this one');
+  }
+  const held = await openTopicMatches(project, title, o);
+  if (held.length > 0) {
+    const list = held.map((h) => `${h.key} ("${h.fields?.summary ?? ''}", ${h.fields?.status?.name ?? 'unknown status'})`).join('; ');
+    throw new CreateRefused(
+      `jira create refused, nothing was filed: ${held.length === 1 ? 'an open ticket already holds' : 'open tickets already hold'} this topic: ${list}; extend ${held[0]!.key} with jira comment, or pass --new-reason <why>`,
+    );
+  }
+}
+
+
 export async function residualInheritedVersion(
   o: RelationshipOptions & { gate?: string },
   residual: ResidualPlan | undefined,
 ): Promise<string | undefined> {
   const inherited = await inheritedFixVersion(o);
-  if (residual?.ranks !== undefined) return undefined;
   return residual && inherited && o.gate === undefined && residual.frozen.includes(inherited) ? undefined : inherited;
 }
 
-export async function displaceResidual(
-  residual: ResidualPlan | undefined, newcomer: string, filed: { type: string; title: string },
-): Promise<void> {
-  if (!residual?.displaced) return;
-  const displaced = residual.displaced;
-  const resident = await request<RankedIssue>('GET', `/issue/${displaced.key}?fields=labels,status,fixVersions`);
-  const source = residual.fixVersion!;
-  const ruled = rulingsOf(source);
-  if (ruled === undefined || ruled(displaced.key) || !resident.fields.fixVersions?.some((v) => v.name === source) ||
-      resident.fields.status?.name !== 'To Do' || residualGateRank(resident, readAdmissions(source)) !== 0) {
-    await request('PUT', `/issue/${newcomer}`, {
-      fields: { fixVersions: displaced.fixVersion ? [{ name: displaced.fixVersion }] : [] },
-      update: { labels: [{ add: 'residual-displaced' }] },
-    }, 'create-stepdown');
-    console.error(`jira: ${displaced.key} is no longer displaceable; ${newcomer} moved to ${displaced.fixVersion ?? 'the backlog'}`);
-    // With no version to step down to the newcomer is versionless: it waits in the backlog for an INTAKE.
-    if (!displaced.fixVersion) {
-      queueIntakeIfUnversioned(newcomer, {}, filed.title, {
-        type: filed.type, why: `lost its ${source} slot to a ruled ticket and has no version to step down to: ${filed.title}`,
-      });
-    }
-    return;
+type Declared = { release: string; current: string; versions: string[] };
+
+export function declaredFor(project: string): Declared | null {
+  const declared = releaseForProject(process.env, project);
+  if (declared === 'unreadable') {
+    throw new CreateRefused(`jira create: the release declaration for ${project} cannot be read, so the rules cannot place this ticket; pass --fix-version <v>, or --backlog --proposed-version backlog --why <why>`);
   }
-  const fixVersions = resident.fields.fixVersions.filter((v) => v.name !== source);
-  if (displaced.fixVersion && !fixVersions.some((v) => v.name === displaced.fixVersion)) fixVersions.push({ name: displaced.fixVersion });
-  await request('PUT', `/issue/${displaced.key}`, {
-    fields: { fixVersions },
-    update: { labels: [{ add: 'residual-displaced' }] },
-  }, 'displace-residual');
-  await request('POST', `/issue/${displaced.key}/comment`, {
-    body: markdownToAdf(`Displaced by higher-ranked residual ${newcomer}; moved to ${displaced.fixVersion ?? 'the backlog'}.`),
-  });
+  if (declared.length > 1) {
+    throw new CreateRefused(`jira create: ${declared.length} releases name ${project} (${declared.map((d) => d.release).join(', ')}), so the rules cannot place this ticket; pass --fix-version <v>, or --backlog --proposed-version backlog --why <why>`);
+  }
+  return declared[0] ?? null;
+}
+
+export interface VerifiedWords { ctx: ReturnType<typeof ctxFor>; decision: string; words: string; record: ReturnType<typeof decisionWords> }
+
+export function verifyWords(o: { decision?: string; words?: string }, declared: Declared | null): VerifiedWords | undefined {
+  if (o.decision === undefined && o.words === undefined) return undefined;
+  if (o.decision === undefined) throw new Error('jira create: --words needs --decision <n>, the decision whose file holds them');
+  if (o.words === undefined) throw new Error('jira create: --decision needs --words "<the operator\'s exact words>"');
+  if (declared === null) {
+    throw new CreateRefused('jira create: --decision and --words need a declared release to verify them against, and none names this project');
+  }
+  const ctx = ctxFor(declared.release);
+  operatorFence(ctx);
+  return { ctx, decision: o.decision, words: o.words, record: decisionWords(ctx, o.decision, o.words) };
+}
+
+export function recordWords(w: VerifiedWords, key: string, to: string | null): string {
+  return operatorDecision(w.ctx, { decision: w.decision, keys: [key], op: to ? 'add' : 'none', from_v: null, to_v: to, verbatim: w.words, ...w.record }).id;
+}
+
+export interface RulesInput {
+  project: string;
+  type: string;
+  priority?: string;
+  labels: string[];
+  gate?: string;
+  proposedVersion?: string;
+  followUpOf?: string;
+  remainder?: boolean;
+  pointer?: BridgePointer;
+  parent?: FollowUpParent;
+  words: boolean;
+}
+
+export interface RulesPlacement {
+  placement: Placement;
+  ground: string;
+  target: string | undefined;
+  labels: string[];
+  release: string | undefined;
+}
+
+function groundOf(p: Placement): string {
+  switch (p.rule) {
+    case 'A': return p.ask === 'named' ? `rules:operator-named:${p.arg}` : p.ask === 'undeclared' ? `rules:operator-undeclared:${p.arg}` : `rules:operator-ask:${p.arg}`;
+    case 'S': return `rules:remainder-of:${p.arg}`;
+    case 'W': return 'rules:started';
+    case 'H': return `rules:serious:${p.arg}`;
+    case 'L': return p.residual ? `rules:residual-label:${p.arg}` : `rules:label:${p.arg}`;
+    case 'P': return `rules:follow-up-of:${p.arg}`;
+    case 'M': return 'rules:mild';
+    default: return `rules:${p.rule}`;
+  }
+}
+
+async function filingRelease(project: string, declared: Declared | null): Promise<ReleaseIn> {
+  const versions = await fetchVersions(project);
+  const jiraCurrent = earliestUnreleased(versions);
+  const jiraFrozen = jiraCurrent !== undefined && frozenDate(versions.find((v) => v.name === jiraCurrent)?.description) !== undefined;
+  if (declared === null) {
+    return { current: jiraCurrent ?? '', versions: versions.filter((v) => !v.released && !v.archived).map((v) => v.name), frozen: jiraFrozen };
+  }
+  if (declared.current !== jiraCurrent) {
+    throw new CreateRefused(`jira create: the declared current ${declared.current} differs from Jira's earliest unreleased version ${jiraCurrent ?? 'none'}, so the rules cannot place this ticket; fix the declaration or Jira, or pass --fix-version <v>`);
+  }
+  let ledgerFrozen: boolean;
+  try {
+    ledgerFrozen = currentFrozen(loadOrThrow(ctxFor(declared.release)));
+  } catch (e) {
+    throw new CreateRefused(`jira create: ${(e as Error).message}, so the rules cannot place this ticket; pass --fix-version <v>, or --backlog --proposed-version backlog --why <why>`);
+  }
+  if (ledgerFrozen !== jiraFrozen) {
+    throw new CreateRefused(`jira create: the ledger says ${declared.current} is ${ledgerFrozen ? 'frozen' : 'not frozen'}, but Jira's ${declared.current} ${jiraFrozen ? 'carries a frozen: line' : 'carries no frozen: line'}; the two must agree before the rules can place this ticket`);
+  }
+  return { current: declared.current, versions: declared.versions, frozen: ledgerFrozen };
+}
+
+export async function rulesPlacement(o: RulesInput, declared: Declared | null): Promise<RulesPlacement> {
+  const rel = await filingRelease(o.project, declared);
+  const gate = o.gate === 'critical' || o.gate === 'regression' ? o.gate : null;
+  const parent = o.parent === undefined || o.followUpOf === undefined ? null : { key: o.followUpOf, versions: o.parent.versions, remainder: o.remainder === true };
+  const t = ticketFromCreate({ priority: o.priority ?? '', labels: o.labels, type: o.type, gate, proposedVersion: o.proposedVersion, pointer: o.pointer !== undefined, words: o.words, parent });
+  const placement = placeByRules(t, rel)!;
+  const ground = groundOf(placement);
+  if (placement.rule === 'A' && placement.ask === 'undeclared') {
+    throw new CreateRefused(`jira create: the operator named ${placement.arg}, which is not declared by the release (${rel.versions.join(', ')}); name a declared version, or drop --proposed-version for ${rel.current}`);
+  }
+  if (rel.current === '' && (placement.target === '' || placement.propose === '')) {
+    throw new CreateRefused(`jira create: ${placement.reason}, but ${o.project} has no unreleased version; create one, or file with --backlog --proposed-version backlog --why <why>`);
+  }
+  if (declared === null && placement.propose !== undefined) {
+    throw new CreateRefused(`jira create: ${placement.reason}, and only the chief or the operator's words place it; no release names ${o.project} to take an INTAKE, so pass --fix-version --chief-override <reason> (the chief) or --gate must:<ref>`);
+  }
+  if (o.proposedVersion !== undefined && o.proposedVersion !== 'backlog' && placement.rule !== 'A') {
+    console.error(`jira: --proposed-version ${o.proposedVersion} places nothing: only an operator ask names a version`);
+  }
+  const labels = placement.propose !== undefined ? [proposedLabel(placement.propose)] : placement.target === null ? [BACKLOG_LABEL] : [];
+  return { placement, ground, target: placement.target ?? undefined, labels, release: declared?.release };
 }
 
 /** The journal name of the code path that chose a new ticket's Fix Version; undefined (hand) when the caller typed it or none was set. */
 export function createWriterOf(
   options: { fixVersion?: string; residualOf?: string; followUpOf?: string },
-  chose: { placed: boolean; inherited: string | undefined; residual: ResidualPlan | undefined; bugDefault: boolean },
+  chose: { placed: boolean; inherited: string | undefined; residual: ResidualPlan | undefined; bugDefault: boolean; rules?: boolean },
 ): string | undefined {
   if (!chose.placed || options.fixVersion !== undefined) return undefined;
+  if (chose.rules) return 'create-rules';
   if (chose.inherited !== undefined) {
     return options.residualOf !== undefined ? 'create-residual' : options.followUpOf !== undefined ? 'create-followup' : 'create-blocker-inherit';
   }
-  if (chose.residual) return chose.residual.labels.includes('residual-displaced') ? 'create-stepdown' : 'create-residual';
+  if (chose.residual) return 'create-residual';
   return chose.bugDefault ? 'create-bug-default' : undefined;
+}
+
+export function chiefMissRefusal(o: { type: string; labels?: string; notChiefMiss?: boolean }, env: NodeJS.ProcessEnv = process.env): string | undefined {
+  if (env['HIMMEL_CONSOLE'] !== '1' || !/^bug$/i.test(o.type) || o.notChiefMiss) return undefined;
+  const labels = o.labels === undefined ? [] : parseLabels(o.labels).map((l) => l.toLowerCase());
+  if (labels.includes('chief-miss')) return undefined;
+  return 'jira create: a Bug filed from a chief session must carry the label chief-miss (a miss of the chief\'s own: file it with scripts/handover/chief-kit/file-chief-miss.sh --kind wake|relay|go|unowned) or pass --not-chief-miss (it is not one)';
 }
 
 export function registerCreate(program: Command): void {
@@ -933,10 +1021,10 @@ export function registerCreate(program: Command): void {
       "Set the fixVersion (validated against the project's versions; an explicit value wins over the Bug default of the earliest unreleased version)",
     )
     .option('--priority <name>', 'Priority name (e.g. Highest); a Highest Bug is placed in the active version')
-    .option('--backlog', 'File to the backlog: label backlog, no inherited fixVersion; needs --proposed-version backlog and --why. Queues an INTAKE request when one release is declared')
+    .option('--backlog', 'File to the backlog: label backlog, no version, no INTAKE; needs --proposed-version backlog and --why (and --decision --words for an operator ask)')
     .option(
       '--proposed-version <v>',
-      'A Bug, Task or Story without --fix-version is filed with a proposed version (label proposed-<v>) and its INTAKE request queued in the same call; `backlog` needs --backlog and --why',
+      'The version an operator ask names (operator-directed, or verified --decision --words); on any other ticket it places nothing, the rules do. `backlog` needs --backlog and --why',
     )
     .option('--why <why>', 'One line: why the ticket waits in the backlog (required with --backlog); the INTAKE request carries it')
     .option('--decision <n>', 'The operator decision that places an operator-directed or High ticket into a version (its specs/decisions verbatim file); needs --words')
@@ -948,7 +1036,7 @@ export function registerCreate(program: Command): void {
     )
     .option(
       '--gate <reason>',
-      'Why this may enter a version (' + INTAKE_GATES + '): a Bug without --fix-version goes to the earliest unreleased version, and a frozen version takes nothing without it',
+      'Why this may enter a version (' + INTAKE_GATES + '): must:<ref> and receipt file the ticket into the earliest unreleased version; critical and regression go to the rules (a frozen current only takes the proposal), and a frozen version takes nothing by --fix-version without it',
     )
     .option(
       '--chief-override <reason>',
@@ -964,21 +1052,19 @@ export function registerCreate(program: Command): void {
     )
     .option(
       '--follow-up-of <key>',
-      "File this as a follow-up of <key>: stamps the residual label and links it to <key>. With no version of its own, its INTAKE asks for <key>'s current version (an open parent; a Done parent gets none) and states parent, status and version",
+      "File this as a follow-up of <key>, linked to it: labelled residual (a review extra beyond <key>'s ask), or remainder with --remainder. With no version of its own, its INTAKE asks for <key>'s current version (an open parent; a Done parent in the current unfrozen version is filed into it at its priority) and states parent, status and version",
     )
     .option(
       '--remainder',
-      "With --follow-up-of: this ticket holds the parent's remainder (a deferred DoD row), so the INTAKE says the parent cannot close without it",
+      "With --follow-up-of: this ticket holds the parent's remainder (a deferred DoD row): it is labelled remainder, not residual, and with no version of its own follows the parent's version; an INTAKE says the parent cannot close without it",
     )
-    .option(
-      '--over-cap <reason>',
-      'File into the current version although it is at its residual cap; the reason is recorded on the ticket',
-    )
-    .option('--fu-class <class>', 'Residual class: escape (current, else next when frozen), hardening (its chain version, else next at High or above, else backlog; needs --fu-override). polish is refused: it is noted with no ticket. Applies only with --residual-of')
+    .option('--new-reason <why>', 'Why a new ticket is needed although an open one repeats it (same --follow-up-of / --residual-of parent, a close title, or the same topic worded differently in the title and What section): without it the filing is refused and names the open ticket to extend with jira comment')
+    .option('--fu-class <class>', 'Residual class: polish, escape or hardening (filing is never limited); a residual of a declared project is placed by the door from its priority, and --gate means the current version; the class routes it only for a project no declared release names (docs/release/follow-up-triage.md). Applies only with --residual-of')
     .option('--fu-why <code>', 'Why a hardening residual is one (' + FU_WHY_CODES.join('|') + '); required with --fu-class hardening')
-    .option('--fu-override <id>', 'The named override a hardening residual needs: a judge verdict id (XX-jNNNN-N) or decision-N; printed into the ticket as an unverified label')
+    .option('--fu-override <id>', 'An optional named override for a hardening residual: a judge verdict id (XX-jNNNN-N) or decision-N; the fu-override label is added and the id is printed into the ticket description, unverified')
     .option('--class <id>', 'Residual class id, stamped as the class-<id> label')
     .option('--area <name>', 'Residual area; an open residual with the same class and area is commented on instead of filing a new one')
+    .option('--not-chief-miss', 'Chief session only (HIMMEL_CONSOLE=1): this Bug is not about a miss of the chief\'s own, so it carries no chief-miss label')
     .option('--project <key>', 'Project key (default: JIRA_PROJECT_KEY env var)')
     .option('--change-class <class>', 'rename or bulk: a mechanical change touching a core path adds no core label and prints core-review for the chief')
     .option('--attach <path>', 'File to attach (repeatable)', collect, [])
@@ -987,13 +1073,15 @@ export function registerCreate(program: Command): void {
       'Print the seven-section body (Impact, What, Why, Plan, DoD, Proof, Agent detail) to fill, then exit; creates nothing',
     )
     .action(
-      async (options: CreateOptions & { skeleton?: boolean; operatorUpdate?: number }) => {
+      async (options: CreateOptions & { skeleton?: boolean; operatorUpdate?: number; notChiefMiss?: boolean }) => {
         if (options.skeleton) {
           console.log(PLAIN_BLOCK_TEMPLATE);
           return;
         }
         try {
-          const withPointer: CreateOptions & { pointer?: BridgePointer } = { ...options, pointer: bridgePointer(options) };
+          const refusal = chiefMissRefusal(options);
+          if (refusal) throw new CreateRefused(refusal);
+          const withPointer: CreateOptions & { pointer?: BridgePointer } = { ...options, pointer: bridgePointer(options), checkDuplicates: true };
           await runCreate(withPointer);
         } catch (e) {
           if (!(e instanceof CreateRefused || e instanceof CreatePartial)) throw e;

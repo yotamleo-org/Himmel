@@ -89,20 +89,21 @@ cost is joined later from the session transcript, not written at launch.
 
 `worker-impl` is the profile a worker gets from
 `headed-arm-worker.sh --profile worker-impl`. **The worker profiles are thin on purpose:** `worker-impl`
-is `lane-impl` minus `i-have-adhd` (the operator reads chief windows, not worker windows) — an
-audit, 33650 to 31219 first-turn tokens — because the measured worker floor is schema-shaped, not roster-shaped (~40k of a
+is the floor plus base `lean-skills` (dropped on the native lane), with a tool deny list, workflows
+off and an MCP allowlist (`qmd`, `himmel-bus`), because the measured worker floor is schema-shaped, not roster-shaped (~40k of a
 74.3k first-turn floor is tool and MCP schemas, ~9k the base system prompt), so
 a profile by skill set would either resolve to `bare` and
-lose the floor's guards and skills or duplicate `worker-impl` exactly. `worker-eval` and
-`worker-docs` exist to carry a different context setting, not a different roster (see
-**Per-profile ceilings** below). What
-distinguishes it is the legacy `contextBudget: 35000` target, **not a
+lose the floor's guards and skills or duplicate `worker-impl` exactly. `worker-eval`
+shares `worker-impl`'s plugin selection and exists to carry a different context setting;
+`worker-docs` carries one too, and also keeps `lean-skills` on every lane, where
+`worker-impl` drops it on the native lane (see **Per-profile ceilings** below). All
+three carry the configured `contextBudget: 55000` target, **not a
 measured attainable floor**. The context-budget audit below retains it for lack of
 three attributable workers; measure a real worker with `scripts/lanes/worker-burn.sh`.
 
 `gateAllow` is one registry-level list of validated Bash rules;
-`lane-impl`, `worker-impl`, `lane-review`, and `lane-content` opt in with
-`gateAllow: true`, adding `permissions.allow` to their resolved settings.
+`lane-impl`, `lane-review`, `lane-content`, every `worker-*` profile and
+`chief-relay` opt in with `gateAllow: true`, adding `permissions.allow` to their resolved settings.
 Matching allow rules are evaluated before the narrative-sensitive auto-mode
 classifier, giving deterministic routing; the deny list still wins and is
 untouched. `operator`, `user`, and `bare` keep byte-identical resolver output.
@@ -125,7 +126,7 @@ and of a tail glob is unproven until the chief's first native
 through `--lane claudex --profile worker-impl`; operator-managed
 user-scope rules remain preserved by `sanitize_settings`.
 
-`worker-impl`'s `mcpServers: ["qmd"]` layers `--mcp-config` +
+`worker-impl`'s `mcpServers: ["qmd", "himmel-bus"]` layers `--mcp-config` +
 `--strict-mcp-config` onto the same profile, stripping USER-level MCP servers
 (`graphify`, `obsidian-vault`, `context7`) a worker never calls. `qmd` is kept
 (not `[]`) because `--strict-mcp-config` drops *any* server absent from the
@@ -145,8 +146,8 @@ resolves for every cold `claude` spawn dispatched from a Telegram message,
 via `resolveProfileSettings` (the same seam `spawn-claudex.ts` already uses)
 plus a poller-local `--mcp-config`/`--strict-mcp-config` helper built from
 `mcpServersForProfile`/`collectMcpServerDefs`. Its plugin set is
-`lane-content` minus `claude-obsidian` (floor + `obsidian-triage`) and its `mcpServers: ["qmd"]` matches `worker-impl`'s
-allowlist. Measured (`profile-context-probe.mjs`): `telegram` = 32541
+the floor plus `obsidian-triage` and `i-have-adhd`, and its `mcpServers: ["qmd"]` is `worker-impl`'s
+allowlist without `himmel-bus`. Measured (`profile-context-probe.mjs`): `telegram` = 32541
 first-turn tokens against `contextBudget: 45000`, below the unleaned
 `bare` baseline of 33493 — so unlike `worker-impl`'s token-reduction win, this
 profile's value is deny-by-default correctness (no ambient full `~/.claude`
@@ -385,7 +386,8 @@ promoting Haiku past the rows above.
 
 ## Non-Claude lane calibration
 
-Every lane `scripts/lanes/lanes.json` registers gets a row here. The columns
+Every active lane `scripts/lanes/lanes.json` registers beyond the native tiers
+(their table is above) gets a row here. The columns
 are the **invariant** calibration facts (class, effort convention, context
 ceiling, cost/quota posture, calibration status) — not the full description,
 sanctioned-script invocation, or roster detail, which stay in `lanes.json` (data) and
@@ -427,13 +429,15 @@ rows below use. `claudex` is the exception: a live implementation lane with no
 | Lane (`lanes.json` id) | Class | Default effort convention | Cost-optimal context window | Quota | Calibration status |
 |---|---|---|---|---|---|
 | `glm` — GLM lane | impl | — | — | — | removed: dropped, registry row and dispatcher deleted |
-| `claudex` — claudex lane (claude-codex over CLIProxyAPI) | impl | model `gpt-6.1-sol`; launcher default `xhigh` (decision 223); a brief's `effort` key or `WORKER_SESSION_EFFORT` overrides it per dispatch; never `ultra`/`max` | 900000 — declared window raised by operator ruling (2026-08-17) alongside `hermes-oneshot`; the CLIProxyAPI path itself is UNMEASURED at 900k (see below) — the launcher's `CODEX_CONTEXT_WINDOW` default stays 272000 (its own code warns past the ~372k backend ceiling it has evidence for), so a caller opts UP toward 900k per-dispatch and accepts the risk | codex | live — calibrated; `dispatch-lane.sh` accepts it once 5 consecutive verified passes exist (`readiness.passesRequired`) |
-| `hermes-critics` — hermes free critics (scripts/cr/hermes-critic.sh) | critic | — (critic pass, not effort-tiered) | unverified/varies | none (dashboard-omitted) | calibrated — model is PINNED to gpt-6.1-sol via `critics.json` (re-pinned 2026-09-29, operator moved codex lanes to GPT-6.1 Sol; gpt-6-sol before it, re-pinned 2026-09-23, operator adopted GPT-6 Sol for codex lanes; gpt-6-astra before it, re-pinned 2026-09-05, operator switched the codex CLI default; the pin-via-critics.json mechanism itself dates to operator ruling 2026-08-23, which pinned gpt-5.6-sol), not the himmel_agent profile default that `hermes-oneshot`/dispatch-trusted rides; not yet wired into the `/pr-check` gate |
-| `codex` (paid, via hermes) | critic | — (critic pass) | 900000 — raised by operator ruling (2026-08-17); pins gpt-6.1-sol via `critics.json` (2026-09-29; gpt-6-sol before it, 2026-09-23; gpt-6-astra before it, 2026-09-05) — the window figure predates and is independent of the model pin; least-verified of the four raised lanes | none (dashboard-omitted); opt-in `CR_PROFILE=paid` | calibrated — automated review escalation / second opinions only |
+| `claudex` — claudex lane (claude-codex over CLIProxyAPI) | impl | launcher default model `gpt-6.2-sol` (a headed worker started by `headed-arm-worker.sh` runs that script's own default, `gpt-6.1-sol`); launcher default `xhigh` (decision 223); a brief's `effort` key or `WORKER_SESSION_EFFORT` overrides it per dispatch; never `ultra`/`max` | 900000 — declared window raised by operator ruling (2026-08-17) alongside `hermes-oneshot`; the CLIProxyAPI path itself is UNMEASURED at 900k (see below) — the launcher's `CODEX_CONTEXT_WINDOW` default stays 272000 (its own code warns past the ~372k backend ceiling it has evidence for), so a caller opts UP toward 900k per-dispatch and accepts the risk | codex | live — calibrated; `dispatch-lane.sh` accepts it once 5 consecutive verified passes exist (`readiness.passesRequired`) |
+| `hermes-critics` — hermes free critics (scripts/cr/hermes-critic.sh) | critic | — (critic pass, not effort-tiered) | unverified/varies | none (dashboard-omitted) | calibrated — model is PINNED to gpt-6.2-sol via `critics.json`; the `himmel_agent` profile supplies a separate default for `hermes-oneshot`; not yet wired into the `/pr-check` gate |
+| `codex` (paid, via hermes) | critic | — (critic pass) | 900000 — raised by operator ruling (2026-08-17); pins gpt-6.2-sol via `critics.json` — the window figure predates and is independent of the model pin; least-verified of the four raised lanes | none (dashboard-omitted); opt-in `CR_PROFILE=paid` | calibrated — automated review escalation / second opinions only |
 | `copilot-cli` — GitHub Copilot CLI (free tier) | bulk | small tasks; model tier is mini-class unless the caller overrides the auto pin | unverified/varies | none (dashboard-omitted); 2,000 completions/mo | **not calibrated yet** — worker-spawn-matrix row UNVERIFIED (live smoke pending eval); route only for free chores / second opinions, and only through the `dispatch-copilot.sh` sanctioned script |
 | `hermes-oneshot` — hermes one-shot dispatch | impl | invoke.sh wall-clock timebox (default 1800s) + Nth-identical-deny abort | 900000 — re-confirmed on ox-alpha (2026-08-22: 300K/600K/900K probes all accepted); previously operator-verified inside hermes v0.20.2 (2026.8.16), upstream commit `bab7be3c` (2026-08-17), superseding 350000 (hermes-agent commit 522997543, 2026-08-16) | none (dashboard-omitted) | calibrated — live-proven spawn path; see [the hermes default](#the-hermes-himmel_agent-default-and-the-ox-alpha-record) |
-| `codex-exec` — codex CLI sandbox | impl | well-scoped chunks; job registry is per-workspace | 900000 — raised by operator ruling (2026-08-17) despite the 360K rejection hermes measured on the gpt-5.5 pin it carried then (codex-exec now follows the `codex` critic's model, `gpt-6.1-sol` (`gpt-6-sol` before it; `gpt-6-astra` before that); that probe was not repeated there); least-verified of the four raised lanes | codex | calibrated |
-| `antigravity-cli` — Antigravity CLI (Google AI Plus) | bulk | simple tasks; `--output-format` drift seen on Windows builds | unverified/varies | none (dashboard-omitted); free AI-Plus quota | **not calibrated yet** — roster + quota shape TO VERIFY at eval; parity/guards UNVERIFIED (permission flags only, no hook surface); egress-DENIED for vault corpora, himmel-code only; route only for free-bank chores / second opinions |
+| `codex-exec` — codex CLI sandbox | impl | well-scoped chunks; job registry is per-workspace | 900000 declared, least-verified of the raised lanes; uses the `codex` critic model (`gpt-6.2-sol`) by default, with 272000 as the dispatcher’s effective window unless overridden | codex | calibrated |
+| `antigravity-t3` — Antigravity T3 thread | t3-thread | `thought_level` low/medium/high/xhigh maps 1:1 to himmel effort; xhigh only on Neon and Hydrogen | unverified/varies | `gemini-4-neon` and `gemini-4-argon` have separate quota pools; reset windows unmeasured | `gemini-4-carbon` and `gemini-4-neon` = `tier: opus`, `gemini-4-hydrogen` = `tier: sonnet`; tiers per Decision 1328, benchmark citations in [Gemini 4 on the T3 Antigravity lane](#gemini-4-on-the-t3-antigravity-lane); Argon/3.8-flash unranked until measured; google-antigravity gets the anthropic verdict on himmel-code, handover-state and luna for every purpose (operator ruling 2026-11-28, widening Decision 1259); salus stays inference only |
+| `antigravity-t3-design` — Antigravity T3 designer thread (T3 instance `antigravity_design`) | t3-thread | see antigravity-t3 | see antigravity-t3 | see antigravity-t3 | not calibrated apart from antigravity-t3 |
+| `codex-t3` — Codex T3 thread | t3-thread | `gpt-6.2-sol` or `gpt-6.2-astra`, explicit per-thread effort | unverified/varies | codex, weekly subscription | guarded T3 thread; no headless dispatch recipe; model selection is an operator ruling |
 | `ollama-local` — ollama (local models) | bulk | slow, small tasks | unverified/varies | none (dashboard-omitted); free, local wall-clock | calibrated — zero-egress guarantee is structural; the only salus-eligible backend |
 | `openrouter-free` — OpenRouter free models | bulk | simple tasks only; rate-limited | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; probe live availability before routing, route only for simple free-tier chores |
 | `ollama-cloud` — Ollama Cloud (free tier) | bulk | simple tasks; free-tier usage caps | unverified/varies | none (dashboard-omitted) | **not calibrated yet** — parity/guards UNVERIFIED pending eval; egresses to ollama.com, an undeclared egress-matrix provider — vault corpora default-DENY (himmel-code only) until the operator declares a cell; route only for free-bank chores on non-vault corpora |
@@ -461,6 +465,107 @@ keyed reader (`review-round.sh`, `clear-review-marker.sh`, `cr-disposition.sh`,
 (a `hardening` request also carries `fu_why=<unseen-failure|no-check|vacuous-check|no-recovery|silent-rot>`),
 and the chief or a native worker runs `ledger-append.sh amend` for it, which signs the row.
 
+### Gemini 4 on the T3 Antigravity lane
+
+The T3 Antigravity lane offers the whole Gemini 4 family. The rules below come
+from each model's "what's new" page, from Google's
+[thinking](https://aistudio.google.com/docs/thinking),
+[choosing a model](https://aistudio.google.com/docs/choosing-a-model) and
+[prompting strategies](https://aistudio.google.com/docs/prompting-strategies)
+pages, and from Antigravity's [model list](https://antigravity.google/docs/models).
+Google also links a
+[Carbon developer guide](https://aistudio.google.com/learn/gemini-4-carbon-developer-guide)
+on prompting and multi-agent patterns. It renders only in a browser, so it is
+not folded in yet.
+
+**Claude tiers (Decision 1328): Carbon = Opus, Neon = Opus, Hydrogen = Sonnet.**
+Argon and 3.8 Flash stay unranked. The mapping says which Claude tier's work a
+Gemini model fits. It does not make Gemini an implementation lane: ruling 34
+keeps implementation on Claude tiers until the operator rules otherwise.
+
+**Quota.** Every Gemini 4 model, Orchestrators and 3.8 Flash included, draws one
+shared weekly bucket and one 5-hour bucket, so Neon and Argon do not have separate
+pools. `bash scripts/lib/gemini-quota-probe.sh` reads them from `agy -p "/usage"
+--output-format json` (no turn, no quota spent) and exits 0 to admit, 1 when a
+bucket is empty, 2 when it cannot tell; a caller treats 2 as 1. With `--record "<line>"`
+it parses the "Individual quota reached ... Resets in" output line and marks the group
+empty until the reset.
+
+| Model | Claude tier | Benchmark verdict (vs the same-tier Claude 5.5 model) | `thought_level` (default) |
+|---|---|---|---|
+| [`gemini-4-carbon`](https://aistudio.google.com/docs/whats-new-gemini-4-carbon) | Opus | Holds. Level with or ahead of Opus 5.5 on 4 of 6. Behind on FrontierCode and Arena WebDev | low, **medium**, high |
+| [`gemini-4-neon`](https://aistudio.google.com/docs/whats-new-gemini-4-neon) | Opus | Holds overall. Level with or ahead of Opus 5.5 on 4 of 6. Behind on Arena WebDev, where it also trails Sonnet 5.5, and slightly behind on FrontierCode | low, medium, **high**, xhigh |
+| [`gemini-4-hydrogen`](https://aistudio.google.com/docs/whats-new-gemini-4-hydrogen) | Sonnet | Holds overall (AA index 54 vs 55). Ten points behind Sonnet 5.5 on Terminal-Bench, so keep agentic coding on Sonnet-or-better | low, medium, **high**, xhigh |
+| [`gemini-4-argon`](https://aistudio.google.com/docs/whats-new-gemini-4-argon) | unranked | Lands at Sonnet overall (Vals index within 1.5 points), and below Sonnet on coding. If it is ever ranked, rank it Sonnet, not Opus | low, **medium**, high |
+| [`gemini-3.8-flash`](https://aistudio.google.com/docs/whats-new-gemini-3.8) | unranked | Not enough data. The only same-generation figure is Arena Text, nothing against Sonnet 5.5 | low, **medium**, high |
+
+**Benchmarks behind the tiers.** These come from independent runs only:
+- [Artificial Analysis](https://artificialanalysis.ai/models) (AA): Intelligence Index v5.0.1, each model at its top effort.
+- [Vals](https://www.vals.ai/).
+- [Arena](https://arena.ai/leaderboard).
+
+Vendor model-card numbers and price are left out. AA and Vals show no run date,
+so their figures are as retrieved on 2026-11-23. The Arena snapshots are dated
+2026-11-22 (Text) and 2026-11-23 (WebDev). SWE-bench, GPQA Diamond and ARC-AGI
+list none of these models yet. A ⚑ marks a figure that goes against the tier.
+
+| Benchmark | Carbon / Opus 5.5 | Neon / Opus 5.5 | Hydrogen / Sonnet 5.5 | Argon / Sonnet 5.5 / Opus 5.5 |
+|---|---|---|---|---|
+| AA Intelligence Index | 60 / 59 | 61 / 59 | 54 / 55 | 50 / 55 / 59 |
+| Terminal-Bench 4.0 (AA) | 65.2 / 59.6 | 63.6 / 59.6 | 53.5 / 63.6 ⚑ | 57.1 / 63.6 / 59.6 |
+| FrontierCode-AA 2.0 | 40.6 / 46.4 ⚑ | 44.4 / 46.4 ⚑ | 39.0 / 41.7 | |
+| HLE-Diamond (AA) | 69.1 / 67.9 | | 58.8 / 53.3 | |
+| AutomationBench-AA | | 79.3 / 69.5 | 76.1 / 71.8 | |
+| Vals Index | | | | 69.4 / 70.9 / 70.1 |
+| Code Migration v1.1 (Vals) | | | | 70.8 / 86.9 / 81.0 |
+| Arena WebDev | 1769 / 1820 ⚑ | 1765 / 1820 ⚑ | 1701 / 1715 | |
+| Arena Text | 1527 / 1507 | 1512 / 1507 | | 1520 / — / 1507 |
+
+The Orchestrator entries (`gemini-pro-orchestrator*`) are Antigravity pairs of a
+planner (Neon by default, or Carbon or Argon) and an executor (Hydrogen). Their
+effort is fixed and cannot be set. Treat one as a team, never as a single tier.
+With Carbon or Neon planning it is an Opus planner over a Sonnet executor. The
+Argon-planner variant is unranked, like Argon.
+
+**Picking a model.** Pick the Gemini model the way you would pick the Claude
+tier it maps to. Use Carbon for the one hard call. Google's escalation is to
+move to Carbon when Neon at `high` or `xhigh` gets stuck. Google's pairing is
+Carbon or Neon to diagnose or plan, then Hydrogen to make the edits, in one
+session that carries `previous_interaction_id`. In Antigravity:
+- Neon's window is up to 512K, not the API's 1M.
+- Carbon is offered on the Ultra and Enterprise plans only.
+- Models in one group share a 5-hour limit and a weekly limit. Argon has its
+  own quota pool.
+
+**Rules for every Gemini 4 brief:**
+- Start at the default `thought_level` and step down while quality holds. Google
+  says to try every level and keep the lowest one that meets the bar.
+  `minimal` is rejected. `xhigh` (Neon and Hydrogen only) is for hard multi-step
+  work. On simple prompts it overthinks and can use up the output budget.
+- Thinking and the answer share one output budget. Never set a small output cap;
+  to cut cost, lower `thought_level`. Carbon thinks more per turn than Argon.
+  Google says to raise any cap under 32K to at least 32,768. The per-hop limit
+  for Carbon and Argon is 32,768 on the thinking page but 65,536 on their
+  what's-new pages. For long output use background mode with a cap of 131,072
+  or 262,144.
+- Never set `temperature`, `top_p` or `top_k`. Carbon and Argon ignore them.
+  Neon and Hydrogen return 400 on a value out of range.
+- Declare tools natively, or constrain JSON with structured outputs. A system
+  prompt that asks for raw-text JSON tool calls can return
+  `MALFORMED_FUNCTION_CALL`.
+- Brief it precisely and directly, without persuasive wording. Use one kind of
+  delimiter per brief, XML tags or Markdown headings. Put the context first and
+  the question last. Include few-shot examples when the output has a shape.
+  Tell it to say when information is missing rather than guess. Do not ask for
+  step-by-step reasoning, because it already thinks; "think very hard" still
+  helps on hard problems.
+- Give today's date. Neon's knowledge cutoff is March 2026.
+- For agent work, have it plan before acting, keep going until the task is done
+  and cap its retries. Google's agentic system-instruction template covers this.
+- Gemini 4 caches only implicitly, on prompts of 4,096 tokens or more, at a 95%
+  discount. Keep the fixed part of the brief (rules, tools, reference text) at
+  the top and the same every time.
+
 ## The hermes `himmel_agent` default and the ox-alpha record
 
 The `hermes-oneshot` lane takes its model from the `himmel_agent` hermes
@@ -468,7 +573,7 @@ profile's default rather than from a pin in this repo. That default is
 `gpt-6.1-sol` (provider `openai-codex`) again since 2026-10-04,
 when the temporary ox-alpha trial ended. Hermes-routed critics do not ride the
 profile default: `hermes-critic.sh` pins the `scripts/cr/critics.json` codex
-model (`gpt-6.1-sol`; `--model` or `HERMES_CRITIC_MODEL` overrides it).
+model (`gpt-6.2-sol`; `--model` or `HERMES_CRITIC_MODEL` overrides it).
 
 From 2026-08-22 the default was `stealth/ox-alpha` (provider `nous`,
 `https://inference-api.nousresearch.com/v1`), free and front-tier; before that
@@ -503,10 +608,9 @@ Notes a future reader needs:
   to get the benefit — inheriting 240s is not wrong, only
   loose. The 108.2s p95 run overlapped a concurrent 900K context probe; the
   two clean runs were 57.3s and 82.8s, so 180s carries real margin.
-- **No hermes row exists in `scripts/cr/critics.json` today** (the panel is
-  `codex` only), so there is no timeout value to correct here, and — contrary
-  to what an earlier draft of this note said — adding one is NOT a config-only
-  follow-up. `critic-panel.sh`'s per-member reviewer, `critic-first-pass.sh`,
+- **No hermes row exists in `scripts/cr/critics.json`** (the panel is
+  `codex`, `claude` and `coderabbit`), so there is no timeout value to correct
+  here, and adding one is NOT a config-only change. `critic-panel.sh`'s per-member reviewer, `critic-first-pass.sh`,
   hard-requires `--model` (`exit 2` on empty), so a row deferring to the
   profile default (`model: ""`, the whole point of #1811) needs a
   real code change there first. Separately, a live free-tier panel row would
@@ -565,29 +669,29 @@ setting alone. The worker launcher mirrors this for native-lane workers — see 
 **Ruling (2026-09-26): effort-at-dispatch is shipped, on both
 paths.** Re-verified live on main at `cb43cfbfa`. Two mechanisms cover the two
 dispatch surfaces, both keyed off the same `lanes.json` `effort` field
-(`scripts/lanes/lanes.json:8-9`, e.g. `"id": "haiku"` → `"effort": "low"`,
+(the `lanes` rows of `scripts/lanes/lanes.json`, e.g. `"id": "haiku"` → `"effort": "low"`,
 `"id": "sonnet"` → `"effort": "medium"`):
 - **Telegram/native dispatch** (`bfa9201a0`): `laneEffort()` in
-  `scripts/telegram/run.ts:318` resolves the model to its lane row and
-  `run.ts:328-329` folds the row's `effort` into `CLAUDE_CODE_EFFORT_LEVEL` for
+  `scripts/telegram/run.ts` resolves the model to its lane row and
+  `spawnSpec()` folds the row's `effort` into `CLAUDE_CODE_EFFORT_LEVEL` for
   the spawned session's env.
 - **Chief-launched native worker** (`79b205218`):
-  `scripts/handover/chief-kit/headed-arm-worker.sh:746-764` mirrors the same
+  the native-lane effort block of `scripts/handover/chief-kit/headed-arm-worker.sh` mirrors the same
   match rule (exact model id, or `claude-<tier-id>-` prefix) for `LANE=native`
   — an explicit ambient `CLAUDE_CODE_EFFORT_LEVEL` always wins (checked before
-  the lookup, `headed-arm-worker.sh:747-748`); otherwise it resolves the row via
+  the lookup); otherwise it resolves the row via
   `jq` against `lanes.json` and exports it. `scripts/handover/chief-kit/
-  test-headed-arm-worker.sh` carries 18 assertions on `CLAUDE_CODE_EFFORT_LEVEL`
-  (including cases 34a-34c: tier-row export, no-row leaves it unset, ambient
+  test-headed-arm-worker.sh` and its part `test-headed-arm-worker-b.sh` carry 18 assertions on `CLAUDE_CODE_EFFORT_LEVEL`
+  (including cases 34a-34c, in the `-b` part: tier-row export, no-row leaves it unset, ambient
   value survives the lookup), all passing on current main
   (`bash scripts/quiet-run.sh suite -- bash scripts/handover/chief-kit/
-  test-headed-arm-worker.sh`).
+  test-headed-arm-worker.sh`, and the same for `test-headed-arm-worker-b.sh`).
 
 A third, related mechanism — the tier-reason gate that requires a sanctioned
 `> **Tier:** opus|fable — <category>: <reason>` line before an Opus/Fable worker
 launches (`a3260c8f6`; category tags added in
 `d5a71757f`) — is the "raise effort before tier" enforcement point referenced
-above; it lives at `headed-arm-worker.sh:565-584`. All four shipping SHAs are
+above; it is the tier gate in `headed-arm-worker.sh`. All four shipping SHAs are
 ancestors of current main and none has been reverted. This closes the question
 as answered, not as a gap: no lane class was found uncovered.
 
@@ -603,13 +707,34 @@ The Fable 5.2 guide repeats the instruction: rerun the sweep rather than carry
 over a level tuned on Fable 5.1. The `fable` lane's sweep is still open; see
 [Fable 5.2](#fable-52).
 
+### Prompting GPT-6.2 Sol and Astra
+
+Use Sol for routine implementation and review. Select Astra explicitly for
+harder design or debugging work. Use the same brief structure for GPT-6.1 and
+GPT-6 selections. [OpenAI model selection](https://developers.openai.com/api/docs/guides/model-selection)
+
+- Lead with the outcome and relevant context. Name the scope, permissions,
+  and observable completion checks. Give the worker room to choose its
+  implementation within those bounds.
+- Tell the worker to make and disclose reasonable, reversible assumptions.
+  Reserve escalation for missing input that changes scope or requires approval.
+  Ask for completed work and verification evidence in the final report.
+- Specify repository conventions that matter to the task, including tests to
+  run and compatibility to preserve. Ask for a final answer that can stand on
+  its own after the progress updates collapse.
+- Keep reusable instructions at the start of managed prompt templates. Append
+  the task and follow-up steering after that prefix to support cache reuse.
+
+[GPT-6.2 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.2-astra#prompting-best-practices)
+· [GPT-6 and GPT-6.1 prompting guide](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6-astra#prompting-best-practices)
+
 ### claudex effort — the launcher defaults to `xhigh` (decision 223), `low` first for mechanical chunks
 
 The `claudex` launcher (`scripts/claude-codex`, documented in
 `scripts/lanes/lanes.json`) defaulted `CLAUDE_CODE_EFFORT_LEVEL` to `high`,
-then to `medium`. Decision 223 makes `gpt-6.1-sol` at
-**`xhigh`** the claudex default; an explicitly exported value
-still wins. The `medium` step rested on a vendor calibration note, recorded on
+then to `medium`. Decision 223 raised the claudex default to **`xhigh`**
+while the lane used GPT-6.1 Sol. An explicitly exported value still wins.
+The `medium` step rested on a vendor calibration note, recorded on
 the ticket as reported (we have not re-measured it) and about an earlier model,
 not the current default model:
 
@@ -618,8 +743,8 @@ not the current default model:
 
 The ladder stays; only its resting point moves. Mind which model each lane runs:
 `codex-exec` follows the `codex` critic in `scripts/cr/critics.json` (currently
-`gpt-6.1-sol`), and the `claudex` launcher's own default model now
-matches it (`gpt-6.1-sol`, `CODEX_MODEL` in `scripts/claude-codex`, overridable) —
+`gpt-6.2-sol`), and the `claudex` launcher's own default model now
+matches it (`gpt-6.2-sol`, `CODEX_MODEL` in `scripts/claude-codex`, overridable) —
 the claudex launcher runs at effort `xhigh` by default; export
 `CLAUDE_CODE_EFFORT_LEVEL` (or set `WORKER_SESSION_EFFORT` on a worker) to
 step down when a brief does not need it. The rungs:
@@ -641,22 +766,18 @@ usage budget attribution table, which this change leaves untouched.
 
 ## Usage-scarcity routing rule
 
-While the **Claude weekly subscription usage budget is the scarce bucket** (`usage-preflight.sh` now
-prints both usage budgets on its one line — `five_hour=… seven_day=… codex=5h<n>/wk<n>`,
-`codex=?` when the codex figure is missing, stale or the probe fails, and never
-a refusal on that account), an **Opus parent routes implementation chunks
-codex-exec first**:
+`usage-preflight.sh` prints both usage budgets on its one line
+(`five_hour=… seven_day=… codex=5h<n>/wk<n>`, `codex=?` when the codex figure
+is missing, stale or the probe fails, and never a refusal on that account).
+Implementation chunks go to native Claude subagents: `codex-exec` is dormant
+in `scripts/lanes/lanes.json`. A dispatch that opts in with
+`CODEX_EXEC_LANE_OK` (`scripts/codex/dispatch-codex-exec.sh`, default model
+the `codex` critic in `scripts/cr/critics.json`, at
+**`--reasoning-effort medium`**, `low` for a mechanical chunk) draws the codex
+usage budget instead of the Claude one; the limits below apply to it.
 
-1. **codex-exec** (`scripts/codex/dispatch-codex-exec.sh`; Sol — the wrapper's
-   default model is the `codex` critic in `scripts/cr/critics.json`, currently
-   `gpt-6.1-sol` (`gpt-6-sol` before it) — at
-   **`--reasoning-effort medium`**, `low` for a mechanical
-   chunk) — the default home of a well-specified implementation chunk, because
-   it draws the codex usage budget rather than the Claude one.
-2. **A Sonnet child** — only where the codex lane **cannot act**.
-
-**Where codex-exec cannot act today** (from the wrapper and the harness docs, not
-invented — extend this list only from a new observation):
+**Where an opted-in codex-exec dispatch cannot act** (from the wrapper and the
+harness docs, not invented — extend this list only from a new observation):
 
 - **It cannot commit in a git worktree.** The dispatcher pins
   `--sandbox workspace-write` and refuses `--add-dir` / `-C` / `--cd` and every
@@ -682,21 +803,16 @@ invented — extend this list only from a new observation):
   chunks onto one branch are serial by construction.
 
 Everything else — editing files inside the worktree, running a scoped suite —
-is codex-exec's. This rule is the **routing default**, not a measurement: the
-measured before/after of the Claude usage budget saving is deliberately left to the
-usage budget attribution table (out of scope here, and unchanged).
+an opted-in codex-exec dispatch can do.
 
 ## Context mode — an arming-time choice, not a station default
 
-Context mode used to be set once, station-wide, by a `[1m]` suffix on the
-user-level `model` key in `~/.claude/settings.json`. It is now chosen **per arm**
-via `--context 1m|standard` (`arm-resume.sh`, and the 7th positional of
-`headed-arm.sh`). The baseline default is **`standard`**;
-the headed launchers now use per-profile defaults, including
-`design`'s declared `1m` mode and numeric ceiling, without an operator override. A
-chief arm (launched through `chief.sh`, which has no `--context` flag of
-its own) can still opt into `1m` via `CHIEF_CONTEXT=1m` in the launching
-shell.
+Context mode is chosen **per arm** via `--context 1m|standard`
+(`arm-resume.sh`, and the 7th positional of `headed-arm.sh`). The baseline
+default is **`standard`**; the headed launchers use per-profile defaults,
+including `design`'s declared `1m` mode and numeric ceiling, without an
+operator override. A chief arm defaults to `1m`; `chief.sh --context standard`
+or `CHIEF_CONTEXT=standard` in the launching shell opts down to 200000.
 
 `--context` drives two independent levers, because measurement showed one of
 them alone is a no-op on this account:
@@ -760,7 +876,7 @@ without it. A requested A/B arm skips the Opus fields and runs at its own ceilin
 | Tokens at first compaction, min / median / max | 162871 / 168413 / 209372 | 302375 / 353109 / 425910 |
 | Calls before it, median | 42 | 164 |
 | Estimated USD to first compaction, median | 3.15 | 8.74 |
-| Estimated USD per leg, median | 10.92 | 9.06 |
+| Estimated USD per worker, median | 10.92 | 9.06 |
 
 The Sonnet column includes compactions that are not at the ceiling. The price of the
 higher ceiling: one Opus call re-reads its context from cache, about 0.07 USD at 168000
@@ -769,7 +885,7 @@ table; it is the operator's ruling, and the table states what it costs.
 
 `WORKER_SESSION_CONTEXT=1m` plus the sanctioned brief line
 `> **Context:** 1m — operator-ruling: <reason>` remains a per-worker override to
-`auto`, as does `CHIEF_CONTEXT=1m` for a chief. The brief line alone does
+`auto`; a chief needs no override, since it defaults to `1m`. The brief line alone does
 not elevate a standard profile; a bare `WORKER_SESSION_CONTEXT=1m` without it refuses. Launch logs
 record the resolved profile, ceiling and context source; argv must match the
 profile plus the sanctioned override. The older `arm-resume.sh` context API is
@@ -796,14 +912,16 @@ values have 100-token precision; aggregates are rounded to whole tokens, not
 claims of exact underlying usage. This is Q8 data, **not authorization to lower
 the relay ceiling**.
 
-| Profile cohort | Attributable merged workers (n) | Existing profile observation | Budget decision |
+| Profile cohort | Attributable merged workers (n) | Existing profile observation | `contextBudget` |
 |---|---:|---|---|
-| `worker-impl` | 0 | 70,500 first-turn, #777 (73,000 control) | keep 35,000 |
-| `telegram` | 0 | 32,541 first-turn, #680 | keep 45,000 |
-| `lane-impl`, `lane-review`, `lane-content`, `bare` (each) | 0 | none | keep 45,000 each |
-| `chief-relay`, `console-judge` (each) | 0 | none | keep 35,000 each |
-| `user`, `design`, `chief` (each) | 0 | none | keep 50,000 each |
-| `design-motion`, `design-3d`, `design-imagegen`, `design-a11y`, `design-diagram`, `design-slides`, `design-reference`, `design-trial` (each) | 0 | none | keep 50,000 each |
+| `worker-impl` | 0 | 70,500 first-turn, #777 (73,000 control) | 55,000 |
+| `telegram` | 0 | 32,541 first-turn, #680 | 45,000 |
+| `lane-impl`, `lane-review`, `lane-content`, `bare` (each) | 0 | none | 45,000 each |
+| `chief-relay` | 0 | none | 35,000 |
+| `t3-relay` | 0 | none | 45,000 |
+| `console-judge` | 0 | none | 55,000 |
+| `user`, `design`, `chief` (each) | 0 | none | 50,000 each |
+| `design-motion`, `design-3d`, `design-imagegen`, `design-a11y`, `design-diagram`, `design-slides`, `design-reference`, `design-trial` (each) | 0 | none | 50,000 each |
 | `operator` | 0 | null sentinel, no budget | unchanged |
 
 The two historical observations come from the registry's existing `_comment`s;
@@ -895,7 +1013,7 @@ measured** — do not assume a `standard` worker makes its children compact earl
 
 | lane | default mode | override |
 |---|---|---|
-| chief arm (`*-chief.md`) | `standard` | `CHIEF_CONTEXT=1m` |
+| chief arm (`*-chief.md`) | `1m` | `--context standard` / `CHIEF_CONTEXT=standard` |
 | headed worker / worker arm | profile default (`design`: `1m` / 1000000; Sonnet 5.5 `worker-impl` and `worker-eval` on the native lane: `standard` / 850000; Opus 5.5 `worker-*` on the native lane: `standard` / 850000; others: `standard` / 200000) | `WORKER_SESSION_CONTEXT=1m` plus reasoned brief Context line; either alone does not enable 1m |
 | subagent of either | inherits the parent | none — set it on the parent's arm |
 
@@ -957,8 +1075,9 @@ cache_creation_input_tokens` from the last assistant message in that session's
 own transcript; it excludes output tokens and is not cumulative spend.
 `scripts/context-fill.sh` prints that count alongside fill, keeps `--percent`
 as the bare integer compatibility surface, and interprets `--warn-at 1..100`
-as percent versus values above 100 as token counts. A worker checks
-`--warn-at 75` after every completed step (`docs/handover/worker-preface.md`). The
+as percent versus values above 100 as token counts. A worker runs the
+context-fill probe after every completed step
+(`docs/handover/worker-sections/context-guard.md`). The
 handover skill's generic task template still checks `--warn-at 45`; it serves
 general handover sessions, not workers.
 
@@ -1013,7 +1132,7 @@ to gate new arms, not reads.
 
 `headed-arm-worker.sh --lane claudex` (or `WORKER_SESSION_LANE=claudex`) routes a worker arm
 through `scripts/claude-codex` — the Claude Code harness running against
-GPT-6.1 Sol (`gpt-6.1-sol`) via the local CLIProxyAPI service — drawing on the **codex weekly
+a GPT model (the launcher's default is GPT-6.2 Sol, `gpt-6.2-sol`) via the local CLIProxyAPI service — drawing on the **codex weekly
 usage budget** (`usage-preflight.sh` parks a claudex worker on
 `scripts/lanes/codex-usage-probe.ts`'s cache, never the Claude five-hour/weekly
 check) instead of the Claude subscription usage budget the native lane spends from.
@@ -1024,8 +1143,9 @@ without a DORMANT note, and no opt-in variable is needed to dispatch it. Two
 routes reach it:
 
 - **A worker** (`headed-arm-worker.sh --lane claudex`) runs `gpt-6.1-sol` by
-  default (a brief's `model` key overrides it). The launcher's own default
-  effort is `xhigh`; a brief's `effort` key exports `WORKER_SESSION_EFFORT`
+  default, that script's own default (a brief's `model` key overrides it); the
+  launcher's own default, used when no model is passed, is `gpt-6.2-sol`. The
+  launcher's own default effort is `xhigh`; a brief's `effort` key exports `WORKER_SESSION_EFFORT`
   to override it per dispatch.
 - **A one-off dispatch** (`dispatch-lane.sh --lane claudex`) is accepted once
   the flow-runs ledger holds 5 consecutive verified passes on `claudex/`
@@ -1078,7 +1198,7 @@ or message anything else running — it is not a substitute for:
   ambiguous ticket) belongs on a native tier that can actually escalate.
 
 **Operating model — claudex workers cannot ask, so they never park.** A claudex
-worker is `scripts/claude-codex` (Claude Code) talking to GPT-6.1 Sol (`gpt-6.1-sol`) through
+worker is `scripts/claude-codex` (Claude Code) talking to a GPT model (the launcher's default is `gpt-6.2-sol`) through
 CLIProxyAPI; it is not a peer session in this operator's `ListAgents`
 registry and structurally cannot see or message any native session —
 `ListAgents`/`SendMessage` simply do not reach it, and it cannot reach them.
@@ -1129,7 +1249,7 @@ fallback to the full set) and the profile is picked from the role:
 
 | Launch path | Profile |
 |---|---|
-| `chief.sh` arm / `headed-arm.sh --role chief` | `chief` (handover, himmel-ops, qmd, lean-skills; no pr-review-toolkit) |
+| `chief.sh` arm / `headed-arm.sh --role chief` | `chief` (floor only: handover, himmel-ops, qmd; MCP qmd and himmel-bus) |
 | `arm-resume.sh`, `schedule-resume.sh` | from the resumed doc via `scripts/lanes/role-profile.sh`; `--profile <name>` overrides (arm-resume) |
 | `hop.sh` | `HOP_PROFILE`, else `chief` / `worker-impl` from the caller's role env, else `user` |
 | worker brief (`headed-arm-worker.sh`) | `--profile` / `WORKER_SESSION_PROFILE` win; else a `profile: <name>` line in the brief's first 60 lines; else the unprofiled-launch refusal stands |
@@ -1185,9 +1305,8 @@ rather than the mean, keep the subagent only where folding scores worse.
 ## Cost posture
 
 Fable stays **conserved** (limited release) — the spread optimizes
-Sonnet/Opus/impl lanes. Sonnet 5 carried introductory pricing ($2 per
-million input tokens / $10 per million output tokens) through 2026-08-31;
-recalibrate in September against Anthropic's published pricing.
+Sonnet/Opus/impl lanes. Sonnet 5.5 lists at $2 / $10 per million input /
+output tokens (`scripts/lanes/lib/model-prices.tsv`).
 
 Pricing and per-lane benchmark analysis are volatile: treat any figure here as
 needing revalidation before it drives a routing decision.

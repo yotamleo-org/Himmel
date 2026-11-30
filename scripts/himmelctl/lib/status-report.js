@@ -97,10 +97,6 @@ function expandHome(p) {
 // config change in a long-lived process.
 // Resolved beside THIS file, not under repoRoot(): HIMMELCTL_REPO_ROOT points
 // at a fixture tree that carries no scripts/lib.
-// ponytail: a resolver that cannot run (node missing, 5 s timeout, rc 2 on an
-// invalid setting) answers null, and each caller below reads null as the
-// opt-in default (n/a), as an unreadable origin did before; upgrade when
-// status grows a row for an invalid project mode.
 const PROJECT_MODE_MJS = path.resolve(__dirname, '..', '..', 'lib', 'project-mode.mjs');
 function projectMode(targetPath, fn, env) {
   const r = spawnSync(process.execPath, [PROJECT_MODE_MJS, fn], {
@@ -136,7 +132,7 @@ function ctxForItem(item, answers, targetPath, scope, deadline) {
   const resolvedTargetPath = item.id === 'luna-vault-scaffold'
     ? expandHome(answers.vault && answers.vault.path)
     : targetPath;
-  const ctx = { repoRoot: repoRoot(), targetPath: resolvedTargetPath, scope, env: process.env };
+  const ctx = { repoRoot: repoRoot(), targetPath: resolvedTargetPath, scope, env: process.env, jiraChain: item.id === 'jira-env-keys' && !trackerIsExplicitlyNotJira(targetPath) };
   if (deadline !== null) ctx.deadline = deadline;
   return ctx;
 }
@@ -321,7 +317,7 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
     let detail = probe.detail;
     if (probe.actual === 'present') {
       severity = 'green';
-    } else if (probe.actual === 'degraded') {
+    } else if (probe.actual === 'degraded' || probe.actual === 'starting') {
       severity = 'degraded';
     } else {
       severity = 'red';
@@ -397,27 +393,6 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
       if (item.id === 'rollup-cadence') {
         severity = 'n/a';
         detail = `${probe.detail} — opt-in (bash scripts/eval/rollup-cadence.sh arm)`;
-      }
-      // the user-scope guardrail block is armed via an explicit
-      // `setup-hooks.sh --guardrail-mode global` opt-in, never the default
-      // (project mode). 'degraded' (armed but the baked node path rotted:
-      // exactly what report_guardrail_block's own drift check exists to
-      // catch) is a DIFFERENT probe.actual and never reaches here.
-      // this item carries a REAL install descriptor
-      // (install-engine.js's 'guardrail-block-global' wire target), but it
-      // still writes the OPERATOR'S GLOBAL ~/.claude/settings.json. The
-      // round-3 ruling forbids ever letting that happen on the strength of
-      // the manifest membership alone. The ONLY thing that lifts this n/a
-      // downgrade is an explicit, RECORDED consent. cmdEnsure's ask-first
-      // gate (bin.js) is the ONE place that ever writes
-      // entry.overrides.consent = 'yes', and it does so ONLY after a real
-      // prompt (or an already-recorded 'yes' from a prior run), never as a
-      // side effect of a bare --yes or a non-interactive run. No recorded
-      // answer, or an explicit decline ('no'), keeps this item exactly as
-      // opt-in/invisible-to-ensure as it was before this ticket.
-      if (item.id === 'guardrail-block-global' && (!entry.overrides || entry.overrides.consent !== 'yes')) {
-        severity = 'n/a';
-        detail = `${probe.detail} — opt-in (bash scripts/setup-hooks.sh --guardrail-mode global --yes, or run 'himmelctl ensure' interactively to consent + auto-wire)`;
       }
       // three items a clean STARTER install left red although
       // nothing was wrong. Each is downgraded ONLY on a probe-flagged clean
@@ -563,6 +538,16 @@ function statusReport({ manifest, scope, targetPath, answers, itemIds, state: pa
     if (item.id === 'luna-sources') {
       if (severity === 'degraded') severity = 'red';
       else if (severity === 'red') severity = 'degraded';
+    }
+    // distinct-tokens compares the bot ids of the main, bridge, notice and relay roles. With no main
+    // bot token yet there is nothing to compare, which is a clean n/a, not a pass.
+    if (item.id === 'distinct-tokens' && probe.cleanAbsence) {
+      severity = 'n/a';
+      detail = `${probe.detail} — opt-in (set up the main bot: bash scripts/remote-setup/remote-setup.sh bot)`;
+    }
+    if (item.id === 'remote-peer' && probe.cleanAbsence) {
+      severity = 'n/a';
+      detail = `${probe.detail} — opt-in (set up bot-to-bot: bash scripts/remote-setup/remote-setup.sh peer)`;
     }
     // surface WHY this item is desired when the persisted
     // state.json entry alone would have said "not enabled for this

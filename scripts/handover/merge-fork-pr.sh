@@ -24,7 +24,8 @@
 #   2  usage
 #   3  refused: run from a chief-spawned worker or a chief relay
 #   6  refused: <owner/repo> is not an allowlisted himmel adapter (merge_allowed)
-#   7  refused: the live PR is not OPEN at <head> on the adapter's himmel_branch,
+#   7  refused: the live PR is not OPEN at <head> on the adapter's GO base (pin_branch
+#      when the row has one, else himmel_branch),
 #      is not CLEAN (checks green) with every review thread resolved, or the
 #      merge itself failed
 #   8  refused: no valid trust-reviewed GO for this repo, PR and head
@@ -163,8 +164,6 @@ echo "merge-fork-pr: merged $NWO PR #$PR at $SHA into $HBRANCH"
 # merge-on-green.sh's flag. Best-effort and last: the merge has landed, so no outcome here
 # changes the exit code. Same steps and CLI as merge-on-green.sh's _jira_close_on_merge:
 # an Epic is never touched, the comment goes first, the target status is reconcile-config's.
-# ponytail: skips that function's per-key status flock and fixVersion fold, upgrade path =
-# lift _jira_close_on_merge into scripts/lib/ so both merge paths call one copy.
 [ "$JIRA_TRANSITION" -eq 1 ] || exit 0
 jira_result() { echo "merge-fork-pr: jira-transition=$*"; exit 0; }
 jira() { ( cd "$ANCHOR" && node scripts/jira/dist/index.js "$@" ); }

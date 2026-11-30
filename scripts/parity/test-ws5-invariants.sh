@@ -342,6 +342,8 @@ else
     t13a_allow=(
         "marketplace/plugins/i-have-adhd/hooks/hooks.json|SessionStart|HIMMEL-5239 operator always-on ruling 2026-10-11: flag-gated, prints SKILL.md, no network, no writes"
         "marketplace/plugins/himmel-guard/hooks/hooks.json|PreToolUse|HIMMEL-5960 operator ruling 2026-10-16 (adapter split option A): guard-only plugin, opt-in, one destructive-command denial hook, no network, no writes"
+        ".agents/hooks.json|PreToolUse|operator ruling 2026-11-23 (decision 1249): Antigravity single-spec guard adapter, no network"
+        ".agents/hooks.json|SessionStart|operator ruling 2026-11-23 (decision 1249): Antigravity integrity and primary baseline session start, no network"
     )
     t13a_allowed() { # <path> <event>
         local e
@@ -399,9 +401,6 @@ else
     #   - the exact command `systemctl [--user] daemon-reload` is carved out
     #; it reloads unit files and
     #     starts nothing. Known gap, unchanged: `systemctl start` is no shape.
-    # ponytail: a heredoc body or multi-line string holding `#` at line start
-    # reads as a comment, and a C-preprocessor `#define` line likewise
-    # (himmel ships no C).
     t13b_hit=0
     t13b_count="$(awk -v removed_file="$REMOVED" -v kind_file="$SHIPPED_KIND" -v sq="'" '
         function trim(x) { sub(/^[ \t]+/, "", x); sub(/[ \t\r]+$/, "", x); return x }
@@ -444,18 +443,6 @@ else
         # (2) On js lines a slash that opens a regex literal (see
         # js_regex_opens) is skipped whole by js_regex_end, so a quote
         # inside the regex no longer opens a phantom string state.
-        # ponytail: the regex-vs-division call is the classic prev-token
-        # heuristic, not a parser -- a slash after a closing brace or at
-        # the start of a continuation line reads as a regex, and the paren
-        # match behind a ) ignores quoting and does not span lines (a
-        # condition split across lines reads as division). A misread to a
-        # regex usually runs to end of line
-        # unterminated and FAILS CLOSED (no marker), but if a later slash
-        # closes it, the scan resumes there and can itself desync -- the
-        # shapes are contrived and still show the marker text on the line
-        # for review. JS/py single- and double-quoted
-        # strings still take bash quoting rules (a backslash-quote in a
-        # single-quoted JS string closes it here), unchanged by this fix.
         function js_regex_opens(t, i,    j, p, w, d) {
             j = i - 1
             while (j >= 1 && (substr(t, j, 1) == " " || substr(t, j, 1) == "\t")) j--
@@ -735,12 +722,6 @@ else
             # of 3+ letters (kills `12345678`, `.......x`, and whitespace
             # padding), with no second `# t13b-ok: ` / `// t13b-ok: ` nested
             # inside it (a chained marker does not extend the exemption).
-            # ponytail: the scan is per diff LINE with no concept of "this
-            # line is heredoc BODY content, not a shell comment" -- a
-            # heredoc body line whose text happens to spell a real-looking
-            # `# t13b-ok: <reason>` still exempts a daemon shape on that
-            # same line (same limit as the pre-existing heredoc ponytail
-            # above). Out of scope here.
             marker_at = 0
             mp = find_marker_start(t, kind)
             if (mp > 0) marker_at = mp + ((substr(t, mp, 1) == "#") ? 11 : 12)
@@ -789,22 +770,21 @@ if [ ! -f "$PARITY_DOC" ]; then
     t14c_hit=1
     echo "FAIL T14(c): lane-parity index doc missing ($PARITY_DOC)." >&2
 else
-    # Every gemini/copilot/cursor TABLE row must carry the 'deferred' token.
-    bad_rows="$(grep -Ei '^\|.*gemini|^\|.*copilot|^\|.*cursor' "$PARITY_DOC" \
+    bad_rows="$(grep -Ei '^\|.*copilot|^\|.*cursor' "$PARITY_DOC" \
         | grep -Eiv 'deferred' || true)"
     if [ -n "$bad_rows" ]; then
         t14c_hit=1
-        echo "FAIL T14(c): gemini/copilot/cursor row(s) not deferred:" >&2
+        echo "FAIL T14(c): copilot/cursor row(s) not deferred:" >&2
         printf '%s\n' "$bad_rows" >&2
     fi
-    if ! grep -Eiq '^\|.*(gemini|copilot|cursor).*deferred' "$PARITY_DOC"; then
+    if ! grep -Eiq '^\|.*(copilot|cursor).*deferred' "$PARITY_DOC"; then
         t14c_hit=1
-        echo "FAIL T14(c): no deferred gemini/copilot/cursor row in $PARITY_DOC." >&2
+        echo "FAIL T14(c): no deferred copilot/cursor row in $PARITY_DOC." >&2
     fi
 fi
 
 if [ "$t14b_hit" -eq 0 ] && [ "$t14c_hit" -eq 0 ]; then
-    echo "PASS T14 locks: no per-token-lane wiring; gemini/copilot/cursor deferred. (T14(a) claude-codex lock retired, HIMMEL-979.)"
+    echo "PASS T14 locks: no per-token-lane wiring; copilot/cursor deferred. (T14(a) claude-codex lock retired, HIMMEL-979.)"
 else
     FAIL=$((FAIL + 1))
 fi

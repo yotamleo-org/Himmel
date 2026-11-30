@@ -38,6 +38,11 @@ HOOK="$SCRIPT_DIR/block-unresolved-cr-merge.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 export HOME="$TMP/home"; mkdir -p "$HOME"
+export HIMMEL_POLICY_FOLLOWS_HOME=1
+mkdir -p "$TMP/ghread-none" "$TMP/ghread-pool"
+: > "$TMP/ghread-none/.env"
+printf 'himmel_github_token_vm2=hookpooltoken\n' > "$TMP/ghread-pool/.env"
+export GH_READ_ENV_ROOT="$TMP/ghread-none"
 # The reviewer set is this tree's critics.json with no overlay, never the
 # primary checkout's main or a local critics.local.json.
 export CRITICS_BASE_JSON="$SCRIPT_DIR/../cr/critics.json" CRITICS_LOCAL_JSON="$TMP/no-overlay.json"
@@ -65,7 +70,9 @@ mkdir -p "$TMP/bin"
 cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 echo "$*" >> "${GH_STUB_LOG:?}"
+[ -z "${GH_TOKEN:-}" ] || echo "$GH_TOKEN $*" >> "$GH_STUB_LOG.tok"
 [ -n "${GH_STUB_SLOW:-}" ] && sleep "$GH_STUB_SLOW"
+repo_mode() { case "$1" in *"repos/o/r/"*) printf '%s' "$GH_STUB_MODE" ;; *) printf '%s' "${GH_STUB_FORK_MODE:-$GH_STUB_MODE}" ;; esac; }
 case "${GH_STUB_MODE:?}" in
   error) exit 1 ;;
 esac
@@ -102,7 +109,7 @@ case "$1 $2" in
       fail) exit 1 ;;
       hang) sleep 30; exit 1 ;;
     esac
-    echo '{"number":42,"headRefOid":"abc123","url":"https://github.com/'"${GH_STUB_PR_NWO:-o/r}"'/pull/42"}' ;;
+    echo '{"number":42,"headRefOid":"abc123","reviewDecision":"'"${GH_STUB_REVIEW_DECISION:-}"'","url":"https://github.com/'"${GH_STUB_PR_NWO:-o/r}"'/pull/42"}' ;;
   "api graphql")
     case "$GH_STUB_MODE" in
       cr-ci-api-error) exit 1 ;;
@@ -114,8 +121,8 @@ case "$1 $2" in
     esac ;;
   # CodeRabbit posts NO check-run — these carry only the
   # tests/lint/build signal the CI gate reads.
-  "api repos/o/r/commits/abc123/check-runs"*)
-    case "$GH_STUB_MODE" in
+  "api repos/"*"/commits/abc123/check-runs"*)
+    case "$(repo_mode "$*")" in
       cr-ci-api-error) exit 1 ;;
       ci-hang)  sleep 30; exit 1 ;;
       ci-red)   echo '{"check_runs":[{"name":"tests","status":"completed","conclusion":"failure"}]}' ;;
@@ -125,8 +132,8 @@ case "$1 $2" in
   # CodeRabbit's real signal: a commit STATUS with creator identity. Glob the
   # tail — the gates query `/statuses?per_page=100`, and an exact-match arm
   # silently falls through to the `*)` catch-all and degrades the gate open.
-  "api repos/o/r/commits/abc123/statuses"*)
-    case "$GH_STUB_MODE" in
+  "api repos/"*"/commits/abc123/statuses"*)
+    case "$(repo_mode "$*")" in
       cr-ci-api-error) exit 1 ;;
       inflight)   echo '[{"context":"CodeRabbit","state":"pending","created_at":"2026-07-16T19:08:46Z","creator":{"id":136622811,"login":"coderabbitai[bot]","type":"Bot"}}]' ;;
       cr-absent)  echo '[]' ;;
@@ -196,9 +203,6 @@ cp_crgate_deps() { # cp_crgate_deps <dest-lib-dir>
   for _d in coderabbit-signal coderabbit-body-findings coderabbit-available review-ledger-evidence review-merge-gate nwo timeout-bin critics-config resolve-node; do
     cp "$SCRIPT_DIR/../lib/$_d.sh" "$1/"
   done
-  # The frozen red-control hooks source the old library path: a one-line shim to the real library. # old-term-ok
-  # shellcheck disable=SC2016 # the shim body is expanded when sourced, not here
-  printf '%s\n' '. "${BASH_SOURCE[0]%/*}/review-merge-gate.sh"' > "$1/cr-merge-gate.sh" # old-term-ok
   mkdir -p "$1/../cr"
   cp "$SCRIPT_DIR/../cr/critics.json" "$1/../cr/"
 }
@@ -259,6 +263,68 @@ FORK_SHA="0123456789abcdef0123456789abcdef01234567"
 GH_STUB_MODE=clean t fork-bare-merge-refuses 2 Bash "gh pr merge 18 --repo yotamleo-org/qmd --squash --match-head-commit $FORK_SHA"
 if grep -q "project repo" "$TMP/err-fork-bare-merge-refuses"; then pass=$((pass+1)); echo "ok   fork-bare-merge-names-repos"; else fail=$((fail+1)); echo "FAIL fork-bare-merge-names-repos"; fi
 GH_STUB_MODE=clean t fork-chokepoint-passes 0 Bash "bash scripts/handover/merge-fork-pr.sh yotamleo-org/qmd 18 $FORK_SHA"
+
+OWN_PIN="--match-head-commit abc123"
+set_forks() { mkdir -p "$HOME/.himmel"; printf '%s' "$1" > "$HOME/.himmel/config.json"; }
+forks_json() { set_forks "{\"policy\":{\"HIMMEL_MERGE_OWN_FORKS\":\"$1\"}}"; }
+err_has() {
+  if grep -q -- "$2" "$TMP/err-$1"; then pass=$((pass+1)); echo "ok   $1-names-$2"; else fail=$((fail+1)); echo "FAIL $1: stderr lacks '$2': $(cat "$TMP/err-$1")"; fi
+}
+err_lacks() {
+  if grep -q -- "$2" "$TMP/err-$1"; then fail=$((fail+1)); echo "FAIL $1: stderr has '$2': $(cat "$TMP/err-$1")"; else pass=$((pass+1)); echo "ok   $1-omits-$2"; fi
+}
+forks_json "x/y"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-listed-green-allows 0 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-listed-long-repo-allows 0 Bash "gh --repo x/y pr merge 42 --squash $OWN_PIN"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-listed-host-case-allows 0 Bash "gh pr merge 42 --squash -R github.com/X/Y $OWN_PIN"
+PAYLOAD_CWD="$TMP/other" GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-listed-cwd-repo-allows 0 Bash "gh pr merge 42 --squash $OWN_PIN"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-red t own-fork-listed-red-check-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-listed-red-check-refuses block-red-ci-merge
+err_lacks own-fork-listed-red-check-refuses "project repo"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-red GH_STUB_FORK_MODE=ci-green t own-fork-checks-read-from-fork-allows 0 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green GH_STUB_FORK_MODE=ci-red t own-fork-checks-read-from-fork-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-checks-read-from-fork-refuses block-red-ci-merge
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green GH_STUB_REVIEW_DECISION=CHANGES_REQUESTED t own-fork-listed-changes-requested-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-listed-changes-requested-refuses "requests changes"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-listed-no-head-pin-refuses 2 Bash "gh pr merge 42 --squash -R x/y"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-listed-unresolved-pr-no-reanchor-refuses 2 Bash "gh pr merge deadbeef --squash -R x/y $OWN_PIN"
+err_has own-fork-listed-unresolved-pr-no-reanchor-refuses "cannot resolve the PR"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-listed-cd-chain-refuses 2 Bash "cd $TMP/other && gh pr merge 42 --squash -R x/y $OWN_PIN"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-listed-other-host-refuses 2 Bash "gh pr merge 42 --squash -R enterprise.example/x/y $OWN_PIN"
+err_has own-fork-listed-other-host-refuses "project repo"
+GH_STUB_MODE=ci-green t own-fork-longer-name-refuses 2 Bash "gh pr merge 42 --squash -R x/yz $OWN_PIN"
+err_has own-fork-longer-name-refuses "project repo"
+GH_STUB_MODE=ci-green t own-fork-longer-owner-refuses 2 Bash "gh pr merge 42 --squash -R ax/y $OWN_PIN"
+forks_json "a/b, x/y"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-list-with-spaces-allows 0 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+forks_json "a/b"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-unlisted-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-unlisted-refuses "project repo"
+forks_json "x/*"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-owner-wildcard-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+forks_json "*"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-star-entry-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+forks_json ""
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-empty-list-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-empty-list-refuses "project repo"
+set_forks '{"policy":{}}'
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-key-absent-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+set_forks '{"policy":{"HIMMEL_MERGE_OWN_FORKS":["x/y"]}}'
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-array-value-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+set_forks '{"policy":{"HIMMEL_MERGE_OWN_FORKS":"x/y"'
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-unparseable-config-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+set_forks '{"HIMMEL_MERGE_OWN_FORKS":"x/y"}'
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-key-outside-policy-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+rm -f "$HOME/.himmel/config.json"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-no-config-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+err_has own-fork-no-config-refuses "project repo"
+HIMMEL_MERGE_OWN_FORKS=x/y GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-env-var-cannot-widen 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+forks_json "zz-fixture/home-only"
+GH_STUB_PR_NWO=zz-fixture/home-only GH_STUB_MODE=ci-green t own-fork-home-file-read-with-seam-allows 0 Bash "gh pr merge 42 --squash -R zz-fixture/home-only $OWN_PIN"
+HIMMEL_POLICY_FOLLOWS_HOME='' GH_STUB_PR_NWO=zz-fixture/home-only GH_STUB_MODE=ci-green t own-fork-home-file-ignored-without-seam 2 Bash "gh pr merge 42 --squash -R zz-fixture/home-only $OWN_PIN"
+forks_json "x/ y"
+GH_STUB_PR_NWO=x/y GH_STUB_MODE=ci-green t own-fork-inner-space-entry-refuses 2 Bash "gh pr merge 42 --squash -R x/y $OWN_PIN"
+rm -f "$HOME/.himmel/config.json"
 
 GH_STUB_MODE=unresolved t merge-with-unresolved-blocks   2 Bash "gh pr merge 42 --squash"
 GH_STUB_MODE=clean      t merge-clean-allows             0 Bash "gh pr merge 42 --squash --match-head-commit abc123"
@@ -502,6 +568,23 @@ _t0=$SECONDS
 GH_STUB_MODE=cr-hang-noterm t gh-ignores-sigterm-denies 2 Bash "gh pr merge 42 --squash $PIN"
 [ $((SECONDS - _t0)) -lt 25 ] || { echo "FAIL gh-ignores-sigterm-denies took $((SECONDS - _t0))s - a SIGTERM-proof gh outlived its bound"; fail=$((fail+1)); }
 grep -q "timed out (10s bound)" "$TMP/err-gh-ignores-sigterm-denies" || { echo "FAIL gh-ignores-sigterm-denies: not the gate-timeout refusal"; fail=$((fail+1)); }
+if grep -n 'command gh' "$HOOK"; then fail=$((fail+1)); echo "FAIL hook-no-bare-gh-binary: the hook runs the gh binary past gh_read"; else pass=$((pass+1)); echo "ok   hook-no-bare-gh-binary"; fi
+GH_READ_ENV_ROOT="$TMP/ghread-pool" GH_STUB_MODE=clean t pool-clean-allows 0 Bash "gh pr merge 42 --squash $PIN"
+if grep -q "^hookpooltoken pr view 42" "$TMP/calls-pool-clean-allows.log.tok" 2>/dev/null \
+        && grep -q "^hookpooltoken api graphql" "$TMP/calls-pool-clean-allows.log.tok"; then
+    pass=$((pass+1)); echo "ok   pool-clean-reads-on-pool-token"
+else fail=$((fail+1)); echo "FAIL pool-clean-reads-on-pool-token: the hook's reads did not carry the pool token"; fi
+for _row in "pool-cr-graphql-hang|cr-hang" "pool-gh-ignores-sigterm-denies|cr-hang-noterm"; do
+    _n=${_row%%|*}; _m=${_row#*|}
+    _t0=$SECONDS
+    GH_READ_ENV_ROOT="$TMP/ghread-pool" GH_STUB_MODE=$_m t "$_n" 2 Bash "gh pr merge 42 --squash $PIN"
+    [ $((SECONDS - _t0)) -lt 25 ] || { echo "FAIL $_n took $((SECONDS - _t0))s - the pool path is not bounded"; fail=$((fail+1)); }
+    grep -q "timed out (10s bound)" "$TMP/err-$_n" || { echo "FAIL $_n: not the gate-timeout refusal"; fail=$((fail+1)); }
+    grep -q "^hookpooltoken api graphql" "$TMP/calls-$_n.log.tok" 2>/dev/null || { echo "FAIL $_n: the hung read did not ride the pool token"; fail=$((fail+1)); }
+    if pgrep -f "$TMP/bin/gh api graphql" >/dev/null 2>&1; then
+        fail=$((fail+1)); echo "FAIL $_n-no-survivor: a gh outlived the bound"; pkill -9 -f "$TMP/bin/gh api graphql" 2>/dev/null
+    else pass=$((pass+1)); echo "ok   $_n-no-survivor"; fi
+done
 # A quoted head pin is the same word to bash: allowed when it equals the head,
 # denied when it does not, and a quoted value that is not a bare sha stays refused.
 GH_STUB_MODE=clean t quoted-pin-dq-allows 0 Bash "gh pr merge 42 --squash --match-head-commit \\\"abc123\\\""
@@ -792,8 +875,6 @@ cp_crgate_deps "$RED_NOTB_ROOT/scripts/lib"
 cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$RED_NOTB_ROOT/scripts/lib/ci-green-gate.sh"
 cp "$SCRIPT_DIR/../lib/handover-path.sh" "$RED_NOTB_ROOT/scripts/lib/handover-path.sh"
 cp "$SCRIPT_DIR/../lib/go-gate.sh" "$RED_NOTB_ROOT/scripts/lib/go-gate.sh"
-# the frozen pre-fix hook still calls go-gate.sh's old console_leg name
-printf 'console_leg() { chief_worker; }\n' >> "$RED_NOTB_ROOT/scripts/lib/go-gate.sh"
 cp "$SCRIPT_DIR/../lib/timeout-bin.sh" "$RED_NOTB_ROOT/scripts/lib/timeout-bin.sh"
 cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3585.sh" \
     "$RED_NOTB_ROOT/scripts/hooks/block-unresolved-cr-merge.sh"
@@ -937,7 +1018,8 @@ RESOLVE_ROOT_PRE_OUT="$TMP/resolve-root-pre-out"; RESOLVE_ROOT_PRE_ERR="$TMP/res
     bash scripts/hooks/block-unresolved-cr-merge.sh < "$RESOLVE_ROOT_PAYLOAD" \
     > "$RESOLVE_ROOT_PRE_OUT" 2>"$RESOLVE_ROOT_PRE_ERR" )
 resolve_root_pre_rc=$?
-if [ "$resolve_root_pre_rc" -eq 2 ]; then
+if [ "$resolve_root_pre_rc" -eq 2 ] && grep -q "has no chief GO" "$RESOLVE_ROOT_PRE_ERR" \
+    && ! grep -q "cannot load scripts/lib/go-gate.sh" "$RESOLVE_ROOT_PRE_ERR"; then
     pass=$((pass+1)); echo "ok   red-control-resolve-root-pre-fix-false-refuses"
 else
     fail=$((fail+1)); echo "FAIL red-control-resolve-root-pre-fix-false-refuses rc=$resolve_root_pre_rc (want 2) err=$(cat "$RESOLVE_ROOT_PRE_ERR")"
@@ -1074,6 +1156,25 @@ else
     fi
 fi
 rm -f "$GOROOT/.locks/go/42.abc123"
+
+fixture_no_go_row() {
+    local root="$TMP/no-go-$1" err="$TMP/no-go-$1.err" rc
+    mkdir -p "$root/scripts/hooks" "$root/scripts/lib"
+    cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.$1.sh" \
+        "$root/scripts/hooks/block-unresolved-cr-merge.sh"
+    cp_crgate_deps "$root/scripts/lib"
+    cp "$SCRIPT_DIR/../lib/ci-green-gate.sh" "$SCRIPT_DIR/../lib/go-gate.sh" "$SCRIPT_DIR/../lib/handover-path.sh" "$root/scripts/lib/"
+    HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_LOG="$TMP/calls-no-go-$1.log" bash "$root/scripts/hooks/block-unresolved-cr-merge.sh" < "$RESOLVE_ROOT_PAYLOAD" >/dev/null 2>"$err" # old-term-ok: the frozen fixture reads this name
+    rc=$?
+    if [ "$rc" -eq 2 ] && grep -q "has no chief GO" "$err"; then
+        pass=$((pass+1)); echo "ok   red-control-$1-fixture-reaches-go-gate"
+    else
+        fail=$((fail+1)); echo "FAIL red-control-$1-fixture-reaches-go-gate rc=$rc (want 2, 'has no chief GO' on stderr) err=$(< "$err")"
+    fi
+}
+fixture_no_go_row pre-pin
+fixture_no_go_row pre-rc127-fix
+fixture_no_go_row pre-rc4-fix
 
 # ── THIRD RED control — both callers tested
 # `[ "$go_rc" = "2" ]`, enumerating go_gate's one documented refusal code
@@ -1403,8 +1504,6 @@ HOOK="$TRUST_ANCHOR/scripts/hooks/block-unresolved-cr-merge.sh"
 # RED control first: the base hook (e902b6c8, before this ticket) lets both
 # trust-path merges through — the gap this ticket closes.
 cp "$SCRIPT_DIR/fixtures/red-control/block-unresolved-cr-merge.pre-himmel-3910.sh" "$HOOK"
-# the frozen pre-fix hook still calls go-gate.sh's old console_leg name
-printf 'console_leg() { chief_worker; }\n' >> "$TRUST_ANCHOR/scripts/lib/go-gate.sh"
 write_ordinary_go
 HIMMEL_CONSOLE_LEG=1 HANDOVER_DIR="$GOROOT" GH_STUB_MODE=clean GH_STUB_TRUST_FILE=scripts/ci/run.sh \
     t red-control-3910-pre-fix-worker-ordinary-go-allowed 0 Bash "$PIN"
@@ -1578,6 +1677,48 @@ if [ "${HIMMEL_1495_SELF:-0}" != "1" ]; then
     else
         fail=$((fail+1)); echo "FAIL hermetic-to-armed-env (startup scrub missing?)"; sed 's/^/  armed: /' "$TMP/armed.log"
     fi
+fi
+
+t bb-merge-plain-cli-denied 2 Bash "bitbucket pr merge 7"
+t bb-merge-node-dist-denied 2 Bash "node /x/scripts/bitbucket/dist/index.js pr merge 7"
+t bb-merge-flag-before-pr-denied 2 Bash "node /x/scripts/bitbucket/dist/index.js --json pr merge 7"
+t bb-merge-forge-fn-denied 2 Bash "source scripts/lib/forge.sh; forge_pr_merge 7"
+if grep -q 'scripts/handover/pr-merge.sh' "$TMP/err-bb-merge-plain-cli-denied"; then
+    pass=$((pass+1)); echo "ok   bb-merge-deny-names-pr-merge-sh"
+else
+    fail=$((fail+1)); echo "FAIL bb-merge-deny-names-pr-merge-sh"; sed 's/^/  err: /' "$TMP/err-bb-merge-plain-cli-denied"
+fi
+CR_MERGE_GATE_OK=1 t bb-merge-cr-bypass-only-denied 2 Bash "bitbucket pr merge 7"
+CI_MERGE_GATE_OK=1 t bb-merge-ci-bypass-only-denied 2 Bash "bitbucket pr merge 7"
+CR_MERGE_GATE_OK=1 CI_MERGE_GATE_OK=1 t bb-merge-bypass-pair-allows 0 Bash "bitbucket pr merge 7"
+CR_MERGE_GATE_OK=1 CI_MERGE_GATE_OK=1 t bb-merge-bypass-pair-still-gates-gh 2 Bash "bitbucket pr merge 7 && gh pr merge 42 --squash"
+t bb-merge-env-prefix-denied 2 Bash "FOO=1 node /x/scripts/bitbucket/dist/index.js pr merge 7"
+t bb-merge-after-separator-denied 2 Bash "echo hi; forge_pr_merge 7"
+t bb-merge-env-wrapper-denied 2 Bash "env bitbucket pr merge 7"
+t bb-merge-command-wrapper-denied 2 Bash "command forge_pr_merge 7"
+t bb-merge-shell-c-denied 2 Bash 'bash -c \"bitbucket pr merge 7\"'
+t bb-merge-nohup-denied 2 Bash "nohup bitbucket pr merge 7"
+t bb-merge-after-newline-denied 2 Bash 'echo ready\nbitbucket pr merge 7'
+t bb-merge-forge-fn-after-newline-denied 2 Bash 'echo ready\nforge_pr_merge 7'
+t bb-merge-leading-redirect-denied 2 Bash ">merge.log bitbucket pr merge 7"
+t bb-merge-spaced-redirect-denied 2 Bash "> merge.log bitbucket pr merge 7"
+t bb-merge-fd-redirect-denied 2 Bash "2>&1 bitbucket pr merge 7"
+t bb-text-mention-grep-not-denied 0 Bash "git grep -n forge_pr_merge scripts"
+t bb-text-mention-commit-not-denied 0 Bash "git commit -m bitbucket pr merge notes"
+t bb-pr-view-not-denied 0 Bash "node /x/scripts/bitbucket/dist/index.js pr get 7"
+t bb-pr-merge-sh-not-denied 0 Bash "bash scripts/handover/pr-merge.sh"
+
+shim_libs=$(find "$TMP" -name cr-merge-gate.sh) # old-term-ok: the retired name is the input under test
+if [ -n "$(find "$TMP" -name review-merge-gate.sh | head -n 1)" ] && [ -z "$shim_libs" ]; then
+    pass=$((pass+1)); echo "ok   no-fixture-lib-dir-holds-a-retired-gate-shim"
+else
+    fail=$((fail+1)); echo "FAIL no-fixture-lib-dir-holds-a-retired-gate-shim: $shim_libs"
+fi
+shim_fns=$(find "$TMP" -name go-gate.sh -exec grep -l '^console_leg()' {} +) # old-term-ok: the retired name is the input under test
+if [ -n "$(find "$TMP" -name go-gate.sh | head -n 1)" ] && [ -z "$shim_fns" ]; then
+    pass=$((pass+1)); echo "ok   no-fixture-go-gate-defines-the-retired-function"
+else
+    fail=$((fail+1)); echo "FAIL no-fixture-go-gate-defines-the-retired-function: $shim_fns"
 fi
 
 # guard against reintroducing extraction of a historical

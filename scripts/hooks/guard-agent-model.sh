@@ -19,15 +19,18 @@
 # (`agent-model-escalation: …`, exit 0) so the override is auditable; the reason
 # also stays in the dispatch prompt.
 #
-# TIER WARN (never a deny): any non-judge dispatch (untyped, general-purpose,
-# or a typed helper such as brief-drafter, whose frontmatter a call's `model` overrides) whose
+# SONNET DEFAULT (a deny): a general-purpose or untyped dispatch (the types listed in
+# default_sonnet_agent_types) whose `model` matches warn_model_patterns (today: Opus)
+# is denied and steered to model: sonnet unless the prompt has a usable `TIER:` or
+# `ESCALATION:` line. Named helpers (ticket-auditor, page-reviewer, ...) keep the warn below.
+#
+# TIER WARN (never a deny): any other non-judge dispatch (a typed helper such as brief-drafter, whose frontmatter a call's `model` overrides) whose
 # `model` matches warn_model_patterns in the policy file (today: Opus) and whose
 # prompt has no `TIER: <reason>` line (same reason-quality test as ESCALATION)
 # gets one additionalContext line naming the cheaper tier per helper kind
 # (chief Opus general-purpose helpers rose from $14 to $41-eq/day). Exit 0, no
 # permissionDecision. It fires for any session, not only a chief: the payload
 # carries no role, and a worker's Opus helper is the same spend.
-# ponytail: any-session scope, chief-only needs a role probe like guard-chief-dispatch.sh.
 #
 # EFFORT WARN (never a deny): any Agent dispatch whose `effort` is
 # high, xhigh or max and whose prompt has no `EFFORT: <reason>` line (same
@@ -35,7 +38,6 @@
 # when both fire. A dispatch a deny, an ESCALATION rescue or a DELTA-JUDGE rescue
 # already handles gets no effort warn. A missing or non-string `effort` warns on nothing, and so does
 # an effort equal to the named agent's own `effort:` frontmatter (judge at high).
-# ponytail: the warned levels are hardcoded here, upgrade path a warn_effort_levels key in agent-model-policy.json.
 #
 # Allow prints NOTHING (no stdout, no stderr) unless a marker just rescued a
 # deny or a WARN above fired: zero context cost. A missing `model` is allowed here
@@ -61,7 +63,6 @@
 # for the re-judge of a LATER push. Only sonnet is rescued: haiku and fable stay
 # denied. The guard sees a declaration, it cannot verify the delta class (the chief
 # runs delta-class.sh; docs/handover/chief-sections/judge.md).
-# ponytail: a declaration is trusted, upgrade path a verdict-file probe of the head.
 #
 # Platform guard: jq only, no git/path work beyond the sibling policy file; any
 # POSIX bash 3.2+.
@@ -70,10 +71,6 @@
 # structured hookSpecificOutput.permissionDecision on stdout — same
 # belt-and-braces idiom as guard-worker-wakeup.sh).
 #
-# ponytail: covers the Agent tool only — a Workflow script's agent() dispatches
-# run inside the one Workflow tool call and no per-dispatch hook seam is known,
-# so they are not covered.
-# ponytail: upgrade path HIMMEL-3849.
 set -uo pipefail
 
 command -v jq >/dev/null 2>&1 || exit 0
@@ -106,6 +103,8 @@ verdict=$(printf '%s' "$input" | jq -r --slurpfile pol "$policy" --arg fe "$agen
     def s: if type == "string" then . else "" end;
     def clean: gsub("[\\p{Cc}]"; " ") | gsub("^ +| +$"; "");
     def norm: ascii_downcase | gsub("[^a-z0-9]+"; " ") | gsub("^ +| +$"; "");
+    def critic_line: test("^(CLOSURE-CHECK [A-Z][A-Z0-9]*-[0-9]+ (spec|plan) r[0-9]+ [0-9a-f]{12}[ \\t\\r]*$|Red-team this (design spec|implementation plan)\\.)");
+    def critic_desc: test("\\bcritics?\\b|\\bclosure[ -](checks?|rounds?|critics?|r[0-9]+)\\b|\\b(spec|plan)[ -]closure\\b"; "i") and (test("\\bjudge\\b"; "i") | not);
     (($pol[0] // {}) | if type == "object" then . else {} end) as $p
     | [$p.blocked_model_patterns | arrays[] | strings] as $pats
     | [$p.warn_model_patterns | arrays[] | strings] as $wpats
@@ -121,7 +120,15 @@ verdict=$(printf '%s' "$input" | jq -r --slurpfile pol "$policy" --arg fe "$agen
     | (if $status == "ok" then $good[0] else ($rs[0] // "") end) as $reason
     | [$ti.prompt | s | split("\n")[] | capture("^[ \\t]*TIER:[ \\t]*(?<r>.*)$")? | .r | clean
        | select(length >= $min and norm != "" and (norm as $n | $ph | any(. == $n) | not))] as $tgood
+    | ([$p.default_sonnet_agent_types | arrays[] | strings | ascii_downcase] | any(. == $t)) as $dflt
     | ($t | test("(^|:)(console-)?judge(-[a-z0-9-]+)?$")) as $isj
+    | ($t | test("(^|:)closure-writer$")) as $isclw
+    | ($t | test("(^|:)closure-critic$")) as $iscc
+    | ($m | test("^(claude-)?sonnet(-[0-9][0-9a-z.-]*)?(\\[[^\\]]*\\])?$")) as $msonnet
+    | ($m | test("^(claude-)?opus(-[0-9][0-9a-z.-]*)?(\\[[^\\]]*\\])?$")) as $mopus
+    | ($ti.description | s) as $desc
+    | ($isj and (([$ti.prompt | s | split("\n")[] | select(critic_line)] | length > 0)
+       or ($desc | critic_desc))) as $iscrit
     | ($tool == "Agent" and $isj
        and ([$ti.prompt | s | split("\n")[] | select(test("^[ \\t]*JUDGE-BRIEF:[ \\t]*[0-9a-f]{16}[ \\t]*$"))] | length) == 0) as $jbwarn
     | ([$ti.prompt | s | split("\n")[] | capture("^[ \\t]*DELTA-JUDGE:[ \\t]*(?<r>[0-9a-f]{7,40})[ \\t]*$")? | .r]) as $dj
@@ -130,12 +137,17 @@ verdict=$(printf '%s' "$input" | jq -r --slurpfile pol "$policy" --arg fe "$agen
        | select(length >= $min and norm != "" and (norm as $n | $ph | any(. == $n) | not))] as $egood
     | ($tool == "Agent" and ($e | test("^(high|xhigh|max)$")) and ($egood | length) == 0
        and $e != ($fe | ascii_downcase | clean)) as $ewarn
-    | (if $tool != "Agent" or $m == "" then "allow"
+    | (if $tool != "Agent" then "allow"
+       elif $iscrit then "critic"
+       elif $m == "" then "allow"
+       elif $isclw and ($msonnet | not) then "clwdeny"
+       elif $iscc and ($msonnet | not) then (if $mopus and $status == "ok" then "ccrescue" else "ccdeny" end)
        elif ($pats | any(. as $r | $m | test($r))) then "blocked"
        elif ($t | test("(^|:)(console-)?judge(-[a-z0-9-]+)?$")) and ($dj | length) > 0
             and ($m | test("^(claude-)?sonnet(-[0-9][0-9a-z.-]*)?(\\[[^\\]]*\\])?$")) then "delta"
        elif ($t | test("(^|:)(console-)?judge(-[a-z0-9-]+)?$")) and ($m | test("^(claude-)?opus(-[0-9][0-9a-z.-]*)?(\\[[^\\]]*\\])?$") | not) then "judge"
-       elif ($t | test("(^|:)(console-)?judge(-[a-z0-9-]+)?$") | not) and ($tgood | length) == 0 and ($wpats | any(. as $r | $m | test($r))) then "warn"
+       elif ($t | test("(^|:)(console-)?judge(-[a-z0-9-]+)?$") | not) and ($tgood | length) == 0 and ($wpats | any(. as $r | $m | test($r))) then
+            (if $dflt and $status == "ok" then "allow" elif $dflt then "tierdeny" else "warn" end)
        else "allow" end) as $kind
     | if $kind == "allow" and ($ewarn | not) and ($jbwarn | not) then "allow"
       else [$kind, (if $ewarn then "effort" else "-" end), (if $jbwarn then "jb" else "-" end),
@@ -168,37 +180,64 @@ if [ "$kind" = "warn" ] || [ "$kind" = "allow" ]; then
     exit 0
 fi
 
+if [ "$kind" = "ccrescue" ]; then
+    printf 'agent-model-escalation: closure-critic on %s allowed by ESCALATION reason: %s\n' "$model" "$reason" >&2
+    exit 0
+fi
+
 if [ "$kind" = "delta" ]; then
     printf 'agent-model-delta-judge: judge on %s allowed by a DELTA-JUDGE declaration for head %s\n' "$model" "$reason" >&2
     jb_context
     exit 0
 fi
 
-case "$kind" in
-    blocked) what="model '$model' (blocked by scripts/guardrails/agent-model-policy.json)" ;;
-    judge) what="a judge model override '$model' off its frontmatter tier (opus)" ;;
-    *) exit 0 ;;
-esac
-
-if [ "$status" = "ok" ]; then
-    printf 'agent-model-escalation: %s allowed by ESCALATION reason: %s\n' "$what" "$reason" >&2
-    jb_context
-    exit 0
-fi
-
-if [ "$status" = "weak" ]; then
-    lead="${what} with an ESCALATION reason that is empty, a placeholder or too short (min_reason_chars / placeholder_reasons in the policy file)"
+if [ "$kind" = "tierdeny" ]; then
+    deny_msg="agent-model-deny: a '${model}' dispatch of a general-purpose or untyped helper with no usable TIER: line. These helpers default to Sonnet 5.5: re-dispatch with model: sonnet (raise effort before tier). For ONE genuinely hard call keep the model and add a prompt line 'TIER: <reason>' (or 'ESCALATION: <reason>') with a real reason (docs/handover/running-a-chief.md, helper table). Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
+elif [ "$kind" = "clwdeny" ]; then
+    deny_msg="agent-model-deny: a closure-writer dispatch on '${model}'. The closure-writer is pinned to Sonnet (operator decision 1613 R6) and no marker rescues another model: re-dispatch with model: sonnet. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
+elif [ "$kind" = "ccdeny" ]; then
+    if [ "$status" = "ok" ]; then
+        ccwhy="whose ESCALATION: line is usable but cannot rescue it (the rescue is for an Opus model only, so another reason will not help)"
+        ccadvice="re-dispatch with model: sonnet"
+    else
+        ccwhy="with no usable ESCALATION: line"
+        ccadvice="re-dispatch with model: sonnet. For ONE genuinely hard call on Opus add a prompt line of its own 'ESCALATION: <reason>' with a real reason, not empty and not a placeholder such as 'test' or 'n/a'; no marker rescues haiku or fable here"
+    fi
+    deny_msg="agent-model-deny: a closure-critic dispatch on '${model}' ${ccwhy}. The closure-critic runs on Sonnet at high effort (operator decision 1606): ${ccadvice}. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
 else
-    lead="${what} without an escalation marker"
+    case "$kind" in
+        critic) what="a spec or plan critic round or closure check sent as a judge agent" ;;
+        blocked) what="model '$model' (blocked by scripts/guardrails/agent-model-policy.json)" ;;
+        judge) what="a judge model override '$model' off its frontmatter tier (opus)" ;;
+        *) exit 0 ;;
+    esac
+
+    if [ "$status" = "ok" ]; then
+        printf 'agent-model-escalation: %s allowed by ESCALATION reason: %s\n' "$what" "$reason" >&2
+        jb_context
+        exit 0
+    fi
+
+    if [ "$status" = "weak" ]; then
+        lead="${what} with an ESCALATION reason that is empty, a placeholder or too short (min_reason_chars / placeholder_reasons in the policy file)"
+    else
+        lead="${what} without an escalation marker"
+    fi
+    if [ "$kind" = "critic" ]; then
+        deny_msg="agent-model-deny: ${lead}. A critic is not a judge dispatch (a judge is the Opus verdict agent, and operator decision 1606 moved critic rounds and closure checks off Opus): re-dispatch it as subagent_type: general-purpose with model: sonnet at high effort and a prompt line 'EFFORT: <reason>' (what minerva Stage 2 and Stage 4 say). If this really is a judge verdict and not a critic, add a prompt line of its own 'ESCALATION: <reason>' with a real reason, not empty and not a placeholder such as 'test' or 'n/a'. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
+    else
+        escalate="or for ONE genuinely hard call add a prompt line 'ESCALATION: <reason>' with a real reason and re-dispatch"
+        if [ "$isj" = "judge" ]; then
+            remedy="Re-dispatch with model: opus (the judge's frontmatter tier): the first full judge of a PR and a delta that delta-class.sh prints as trust keep Opus. Only the re-judge of a LATER push whose delta-class.sh prints finding may use model: sonnet, with a line of its own 'DELTA-JUDGE: <head sha>' (7 to 40 lowercase hex; it rescues Sonnet only, never haiku or fable)"
+        elif [ "$kind" = "blocked" ]; then
+            remedy="Re-dispatch with an explicit permitted model (model: opus, model: sonnet or model: haiku), or keep model: fable for the one hard call (general-purpose, high effort) by adding a line of its own 'ESCALATION: <reason>' to the prompt, a real reason, not empty and not a placeholder such as 'test' or 'n/a'"
+            escalate="the marker is the only way to keep a blocked model"
+        else
+            remedy="Re-dispatch with an explicit permitted model (model: opus, model: sonnet or model: haiku)"
+        fi
+        deny_msg="agent-model-deny: ${lead} — Fable is retired as the judge default (Opus 5.5 high measured ~2.7x cheaper per verdict, \$8.23 vs \$21.94, with no missed finding). ${remedy}; ${escalate}. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model. A judge call from 'gen-judge-brief.py <spec> --dispatch-json' passes both guards. To unblock a model for good, edit scripts/guardrails/agent-model-policy.json."
+    fi
 fi
-# The remedy names an explicit model: an omitted one is not a remedy, because
-# guard-subagent-model.sh denies a dispatch with no model.
-if [ "$isj" = "judge" ]; then
-    remedy="Re-dispatch with model: opus (the judge's frontmatter tier). Only a finding-class delta re-judge may use model: sonnet, with a prompt line 'DELTA-JUDGE: <head sha>'"
-else
-    remedy="Re-dispatch with an explicit permitted model (model: opus, model: sonnet or model: haiku)"
-fi
-deny_msg="agent-model-deny: ${lead} — Fable is retired as the judge default (Opus 5.5 high measured ~2.7x cheaper per verdict, \$8.23 vs \$21.94, with no missed finding). ${remedy}; or for ONE genuinely hard call add a prompt line 'ESCALATION: <reason>' with a real reason and re-dispatch. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model. A judge call from 'gen-judge-brief.py <spec> --dispatch-json' passes both guards. To unblock a model for good, edit scripts/guardrails/agent-model-policy.json."
 
 reason_json=$(printf '%s' "$deny_msg" | jq -Rs . 2>/dev/null) \
     || reason_json='"agent-model-deny: model override denied without a usable ESCALATION: marker"'

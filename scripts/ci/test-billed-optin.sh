@@ -26,9 +26,6 @@
 #     on a non-comment line; `arming` needs a *-cadence.sh script that is, or names, this file;
 #   - `billed-exempt:` needs a reason;
 #   - `billed-daemon:` names a non-empty cap identifier the file uses on a non-comment line.
-# ponytail: the token check is "appears on a non-comment line", not "guards the first call";
-# the refusal rows below run each marked script without the opt-in and prove it, upgrade path
-# is a per-script row for every new guard.
 # shellcheck disable=SC1003,SC2016,SC2094  # fixture bodies are literal text; the list is only read
 set -uo pipefail
 
@@ -263,7 +260,20 @@ account_refusal() { # <label> [VAR=value...] -- opted in, the account is missing
 }
 account_refusal "HIMMEL_API_ACCOUNT=auto" HIMMEL_API_ACCOUNT=auto
 account_refusal "no HIMMEL_API_ACCOUNT"
+account_refusal "HIMMEL_API_ACCOUNT=E" HIMMEL_API_ACCOUNT=E
+# a named account passes the account gate: case C is refused by the next check, which runs only after it
+account_accepted() { # <letter>
+  rm -f "$tmp/called"
+  (cd "$tmp" && env -i PATH="$stubs:/usr/bin:/bin" HOME="$tmp/home" TMPDIR="$tmp" HIMMEL_BILLED_OK=1 HIMMEL_API_ACCOUNT="$1" \
+    bash "$REPO_ROOT/scripts/eval/docs-review/run.sh" --out "$tmp/dr-acct" C) > "$tmp/out" 2>&1; rc=$?
+  if [ "$rc" -ne 2 ] || ! grep -qF -- "case C needs Edit" "$tmp/out"; then fail "docs-review run.sh with HIMMEL_API_ACCOUNT=$1 -> did not pass the account gate (rc $rc: $(head -1 "$tmp/out"))"; return; fi
+  if [ -e "$tmp/called" ]; then fail "docs-review run.sh with HIMMEL_API_ACCOUNT=$1 -> a model binary was invoked"; return; fi
+  pass "docs-review run.sh accepts HIMMEL_API_ACCOUNT=$1"
+}
+account_accepted A
+account_accepted D
 refuse scripts/codex/hook-smoke-demo.sh bash 2 "HIMMEL_BILLED_OK"
+refuse scripts/vm/adopt-plugins-e2e.sh bash 2 "HIMMEL_BILLED_OK" no-such-vm
 refuse scripts/handover/chief-kit/smoke-consult-sandbox.sh bash 0 "HIMMEL_BILLED_OK"
 
 echo

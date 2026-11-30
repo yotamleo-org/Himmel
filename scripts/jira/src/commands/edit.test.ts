@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildEditFields } from './edit.js';
 import { request } from '../client.js';
+import { leaveCheck, type Leave } from '../release/leave.js';
+import { mechanismOf, requestedSet } from '../release/version-writes.js';
+import type { OperatorRow } from '../release/types.js';
 
 vi.mock('../client.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../client.js')>();
@@ -149,9 +152,9 @@ describe('edit', () => {
     expect(buildEditFields({ addLabels: 'a,b' })).toEqual({});
   });
 
-  it('throws when --remove-labels is combined with --labels or --add-labels', () => {
+  it('throws when --remove-labels is combined with --labels, and accepts it with --add-labels', () => {
     expect(() => buildEditFields({ labels: 'a', removeLabels: 'b' })).toThrow(/mutually exclusive/);
-    expect(() => buildEditFields({ addLabels: 'a', removeLabels: 'b' })).toThrow(/mutually exclusive/);
+    expect(buildEditFields({ addLabels: 'a', removeLabels: 'b' })).toEqual({});
   });
 
   it('does not throw "nothing to edit" when only --remove-labels is given', () => {
@@ -304,6 +307,25 @@ describe('edit --fix-version / --add-fix-version', () => {
     register(p);
     return p;
   }
+
+  it('a full replace that drops an open version is refused by the leave check without --by and passes with a covering one', async () => {
+    let held = ['v1.0.0'];
+    const O1: OperatorRow = { id: 'O-1', kind: 'decision', ts: '2026-11-01T00:00:00Z', decision: '1', keys: ['HIMMEL-1'], op: 'move', from_v: 'v1.0.0', to_v: 'v1.0.1' };
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown, writer?: string, opts?: { leave?: Leave }) => {
+      if (method === 'GET') return path.endsWith('/versions') ? KNOWN_VERSIONS : { fields: { fixVersions: held.map((name) => ({ name })) } };
+      const after = requestedSet(held, body);
+      const verdict = leaveCheck({ key: 'HIMMEL-1', before: held, after, mechanism: mechanismOf(writer), leave: opts?.leave, ownAdds: new Set(),
+        decls: [{ release: 'R', project: 'HIMMEL', current: 'v1.0.0', versions: ['v1.0.0', 'v1.0.1'] }], ops: new Map([['R', new Map([['O-1', O1]])]]), released: new Set() });
+      if (!verdict.ok) throw new Error(verdict.reason);
+      held = after ?? held;
+      return {};
+    });
+    const { registerEdit } = await import('./edit.js');
+    await expect(freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--fix-version', 'v1.0.1'])).rejects.toThrow(/open version v1\.0\.0/);
+    expect(held).toEqual(['v1.0.0']);
+    await freshProgram(registerEdit).parseAsync(['node', 'jira', 'edit', 'HIMMEL-1', '--fix-version', 'v1.0.1', '--by', 'O-1']);
+    expect(held).toEqual(['v1.0.1']);
+  });
 
   it('validates against the project versions then sends a full-replace fields.fixVersions', async () => {
     const { registerEdit } = await import('./edit.js');
@@ -700,6 +722,90 @@ describe('edit into a frozen version', () => {
   });
 });
 
+describe('edit: a remainder and a residual never share a ticket', () => {
+  let state: Record<string, string[]>;
+  const mockRequest = request as unknown as ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    state = {};
+    mockRequest.mockImplementation(async (method: string, path: string, body?: { fields?: { labels?: string[] }; update?: { labels?: Array<{ add?: string; remove?: string }> } }) => {
+      if (path.startsWith('/project/')) return [{ name: 'v1.1.3', released: false, archived: false }];
+      const key = /^\/issue\/([A-Z]+-\d+)/.exec(path)?.[1];
+      if (key === undefined) return {};
+      if (method === 'GET') {
+        return { fields: { issuetype: { name: 'Task' }, labels: state[key] ?? [], parent: { key: 'HIMMEL-9' }, description: null, fixVersions: [], versions: [{ name: 'v1.1.3' }] } };
+      }
+      if (method === 'PUT') {
+        let labels = body?.fields?.labels ?? state[key] ?? [];
+        for (const op of body?.update?.labels ?? []) {
+          if (op.remove !== undefined) labels = labels.filter((l) => l !== op.remove);
+          if (op.add !== undefined) labels = [...labels, op.add];
+        }
+        state[key] = labels;
+      }
+      return {};
+    });
+  });
+
+  async function run(...args: string[]): Promise<void> {
+    const { registerEdit } = await import('./edit.js');
+    const p = new Command();
+    p.exitOverride();
+    registerEdit(p);
+    await p.parseAsync(['node', 'jira', 'edit', ...args]);
+  }
+  const puts = () => mockRequest.mock.calls.filter((c) => c[0] === 'PUT');
+
+  it('--remove-labels residual --add-labels remainder is one PUT of both operations, with no fields.labels', async () => {
+    state['HIMMEL-901'] = ['residual', 'standalone', 'concurrent'];
+    await run('HIMMEL-901', '--remove-labels', 'residual', '--add-labels', 'remainder');
+    expect(puts()).toHaveLength(1);
+    expect(puts()[0]![2]).toEqual({ update: { labels: [{ remove: 'residual' }, { add: 'remainder' }] } });
+    expect(state['HIMMEL-901']).toEqual(['standalone', 'concurrent', 'remainder']);
+  });
+
+  it.each([
+    ['remainder on a residual ticket', ['residual', 'standalone'], 'remainder'],
+    ['residual on a remainder ticket', ['remainder', 'standalone'], 'residual'],
+    ['phase:build on a phase:design ticket', ['phase:design', 'standalone'], 'phase:build'],
+  ] as const)('a label named in both --remove-labels and --add-labels (%s) is refused before any request', async (_n, labels, both) => {
+    state['HIMMEL-901'] = [...labels];
+    await expect(run('HIMMEL-901', '--remove-labels', both, '--add-labels', both)).rejects.toThrow(/names .* in both --remove-labels and --add-labels/);
+    expect(mockRequest).not.toHaveBeenCalled();
+    expect(state['HIMMEL-901']).toEqual(labels);
+  });
+
+  it('--add-labels remainder on a residual ticket is refused with no PUT', async () => {
+    state['HIMMEL-901'] = ['residual', 'standalone'];
+    await expect(run('HIMMEL-901', '--add-labels', 'remainder')).rejects.toThrow(/HIMMEL-901: the labels would hold remainder and a review residual label, which never share a ticket; nothing changed/);
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('--labels remainder,residual is refused with no PUT', async () => {
+    state['HIMMEL-901'] = ['standalone'];
+    await expect(run('HIMMEL-901', '--labels', 'remainder,residual,standalone')).rejects.toThrow(/the labels would hold remainder and a review residual label/);
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('--residual-of on a remainder ticket is refused, nothing written', async () => {
+    state['HIMMEL-900'] = [];
+    state['HIMMEL-901'] = ['remainder', 'standalone'];
+    await expect(run('HIMMEL-901', '--residual-of', 'HIMMEL-900')).rejects.toThrow(/HIMMEL-901 is a remainder of its parent, not a review residual; nothing changed/);
+    expect(puts()).toHaveLength(0);
+  });
+
+  it('--residual-of on a residual ticket adds residual-depth-1, as before', async () => {
+    state['HIMMEL-900'] = [];
+    state['HIMMEL-901'] = ['residual', 'standalone'];
+    await run('HIMMEL-901', '--residual-of', 'HIMMEL-900');
+    expect(puts()).toHaveLength(1);
+    expect((puts()[0]![2] as { update: unknown }).update).toMatchObject({ labels: [{ add: 'residual-depth-1' }] });
+  });
+});
+
 describe('edit --residual-of', () => {
   let mockRequest: ReturnType<typeof vi.fn>;
   type Issue = { labels?: string[]; fixVersions?: Array<{ name: string }> };
@@ -785,6 +891,23 @@ describe('edit --residual-of', () => {
     const [put] = puts();
     expect(put.body.update?.['labels']).toEqual([{ add: 'residual-depth-2' }]);
     expect(put.body.update?.['fixVersions']).toEqual([{ remove: { name: 'v1.1.3' } }]);
+  });
+
+  it('at depth 2 the drop of an open declared version meets the leave check: refused, and the ticket keeps its version', async () => {
+    issues['HIMMEL-900'] = { labels: ['residual-depth-1'], fixVersions: [] };
+    issues['HIMMEL-901'] = { labels: ['residual-depth-2'], fixVersions: [{ name: 'v1.1.3' }] };
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown, writer?: string, opts?: { leave?: Leave }) => {
+      if (method === 'PUT' && path === '/issue/HIMMEL-901') {
+        const before = (issues['HIMMEL-901'].fixVersions ?? []).map((v) => v.name);
+        const verdict = leaveCheck({ key: 'HIMMEL-901', before, after: requestedSet(before, body), mechanism: mechanismOf(writer), leave: opts?.leave, ownAdds: new Set(),
+          decls: [{ release: 'R', project: 'HIMMEL', current: 'v1.1.3', versions: ['v1.1.3', 'v1.1.4'] }], ops: new Map(), released: new Set() });
+        if (!verdict.ok) throw new Error(verdict.reason);
+      }
+      return base(method, path, body as never);
+    });
+    await expect(run('HIMMEL-901', '--residual-of', 'HIMMEL-900')).rejects.toThrow(/open version v1\.1\.3/);
+    expect(issues['HIMMEL-901'].fixVersions).toEqual([{ name: 'v1.1.3' }]);
   });
 
   it('a depth-2 parent stamps residual-depth-3 and removes the fixVersions', async () => {

@@ -5,6 +5,7 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/model-check-report.sh"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/model-check-report-test.XXXXXX")" || exit 1
+WORK="$(cd "$WORK" && pwd -P)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 fails=0
 check() {
@@ -145,8 +146,8 @@ text = sut.read_text()
 # Dependency injection is confined to a scratch copy's approved fixture digest and repo paths.
 text = re.sub(r'^HERE=.*$', 'HERE=' + shlex.quote(str(sut.parent)), text, count=1, flags=re.M)
 text = re.sub(r'^REPO=.*$', 'REPO=' + shlex.quote(str(repo)), text, count=1, flags=re.M)
-text = text.replace('569c34baed9a2b1e56029556aa04d6e4b2b2ca3c7211f5ac4ab8049d1319eb13', tree_sha)
-text = text.replace('b9b92cc42e188b446641e7c7a4aeb8fe33d4519b28def3d790a4699c94f71a5c', vendor_sha)
+text = text.replace('bdaaae64c31c8a71f50d76f2168379d728ea6744007b70453e6f8865791b13d6', tree_sha)
+text = text.replace('101703b74b084c2bbc497ca54900cf91da85507abff3d16c50c36cd31e5cb3c2', vendor_sha)
 wrapper = work / 'wrapper.sh'
 wrapper.write_text(text)
 (work / 'bucket').mkdir()

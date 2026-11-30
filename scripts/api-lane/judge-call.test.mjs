@@ -23,8 +23,7 @@ process.on('exit', () => { rmSync(T, { recursive: true, force: true }); for (con
 const DUMMY = 'sk-ant-dummy-not-a-real-key-0000';
 const HEAD = 'a'.repeat(40);
 const OLD = 'b'.repeat(40);
-// each case gets its own PR number so the real judge-dir under /tmp/claude-<uid> never collides
-let nextPr = 100000000 + process.pid * 10;
+let nextPr = 100000000 + process.pid * 1000;
 
 const STUB = `#!/bin/bash
 echo called >> "$STUB_LOG"
@@ -135,7 +134,8 @@ test('a reply with no verdict first line is MISSING; so is a verdict with no evi
     `\n**GO** for head \`${HEAD}\`.\nevidence`]) {
     const r = f.run(f.args, { STUB_OUT: result(text) });
     assert.equal(r.status, 3, text);
-    assert.equal(r.art.status, 'MISSING', text);
+    const err = join(dirname(r.artPath), `work-q${f.pr}`, 'err.txt');
+    assert.equal(r.art.status, 'MISSING', `${JSON.stringify(text)}: ${r.art.reason}\n${existsSync(err) ? readFileSync(err, 'utf8') : 'no err.txt'}`);
     assert.equal(r.art.verdict_path, null);
   }
 });
@@ -215,6 +215,18 @@ test('a NO-GO without the class field is UNRECORDED; one with it is recorded', (
   assert.equal(ok.art.verdict, 'NO-GO');
 });
 
+test('under the judge desk marker a valid GO is UNRECORDED: the verdict stays in the artifact, no record is written', () => {
+  const f = fixture();
+  const r = f.run(f.args, { HIMMEL_CONSOLE_JUDGE_NOVERDICT: '1' });
+  assert.equal(r.status, 3, r.stderr);
+  assert.equal(r.art.status, 'UNRECORDED');
+  assert.match(r.art.reason, /HIMMEL_CONSOLE_JUDGE_NOVERDICT is set \(a judge desk writes no verdict\); nothing written/);
+  assert.equal(r.art.verdict, 'GO');
+  assert.equal(r.art.head, HEAD);
+  assert.equal(r.art.verdict_path, null);
+  assert.equal(existsSync(join(f.root, 'tuser')), false);
+});
+
 test('the prompt tells the judge a class other needs a class-reason line', () => {
   const f = fixture();
   f.run(f.args);
@@ -260,9 +272,9 @@ test('the question carries the ceilings rows under a Claude chain, withheld unde
   assert.doesNotMatch(seen, new RegExp(secret));
 });
 
-test('a refused launch alerts once, then the judge runs once on the subscription with no key and its verdict is recorded', () => {
+test('with HIMMEL_API_FALLBACK=on, a refused launch sends no alert (not the eval), then the judge runs once on the subscription with no key and its verdict is recorded', () => {
   const f = fixture();
-  const r = f.run(f.args, { HIMMEL_API_LANE: 'off' });
+  const r = f.run(f.args, { HIMMEL_API_ACCOUNT: 'E', HIMMEL_API_FALLBACK: 'on' });
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.art.status, 'RECORDED');
   assert.equal(r.art.verdict, 'GO');
@@ -271,10 +283,21 @@ test('a refused launch alerts once, then the judge runs once on the subscription
   assert.match(seen, /^key_present=0$/m);
   assert.match(seen, /--permission-mode dontAsk/);
   assert.match(seen, /--model claude-opus-5-5/);
-  const alerts = readFileSync(f.p.alertLog, 'utf8').trim().split('\n');
-  assert.equal(alerts.length, 1);
-  assert.match(alerts[0], /^type=api-lane refused msg=kind judge, .*api lane is OFF.*fallback: running on the subscription/);
-  assert.ok(!alerts[0].includes(DUMMY));
+  assert.ok(!existsSync(f.p.alertLog), 'a judge refusal raised an alert');
+});
+
+test('a refused launch with HIMMEL_API_FALLBACK unset sends no alert (the judge kind is not the eval) and never runs on the subscription', () => {
+  const f = fixture();
+  f.run(f.args, { HIMMEL_API_ACCOUNT: 'E' });
+  assert.ok(!existsSync(f.p.log), 'the subscription ran');
+  assert.ok(!existsSync(f.p.alertLog), 'a judge refusal raised an alert');
+});
+
+test('a lane off by design sends no refused alert for the judge kind', () => {
+  const f = fixture();
+  f.run(f.args, { HIMMEL_API_LANE: '' });
+  assert.ok(!existsSync(f.p.log), 'the subscription ran');
+  assert.ok(!existsSync(f.p.alertLog), 'a lane-off refusal raised an alert');
 });
 
 test('a timed-out call is TIMEOUT and its reservation is settled in the ledger', () => {
