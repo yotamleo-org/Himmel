@@ -726,6 +726,11 @@ rc=0; out="$(HANDOVER_DIR="$ROOT22D" bash "$SCRIPT" --contract yes --model m --e
 check "22: an unwritable record does not block the GO" "$rc" "0"
 check "22: the GO file is written despite it" "$(test -f "$ROOT22D/.locks/go/77.$SHA" && echo yes)" "yes"
 contains "22: the failure is a warning" "$out" "verdict record was not persisted"
+ROOT22G="$tmp/root22g"; mkdir -p "$ROOT22G"
+rc=0; out="$(HIMMEL_TMP_ROOT=relative/scratch HANDOVER_DIR="$ROOT22G" bash "$SCRIPT" --contract yes --model m --effort e 77 "$SHA" 2>&1)" || rc=$?
+check "22: a refused scratch root does not block the GO" "$rc" "0"
+check "22: the GO file is written despite it" "$(test -f "$ROOT22G/.locks/go/77.$SHA" && echo yes)" "yes"
+contains "22: the warning names the refused scratch root and the operator action" "$out" "set HIMMEL_TMP_ROOT to a disk directory"
 # a fix-main-red GO is not a merge GO and persists no record
 ROOT22E="$tmp/root22e"; mkdir -p "$ROOT22E"
 rc=0; HANDOVER_DIR="$ROOT22E" bash "$SCRIPT" --fix-main-red 4242 77 "$SHA" >/dev/null 2>&1 || rc=$?
@@ -1128,7 +1133,12 @@ s29 "D1b: a named NO-GO with no cause line stands (exit 10, no GO)" "10:none" "v
 hv29 K judge "**NO-GO** for head \`$B29\`." "$T1_29" "nogo-cause: ci" nosign
 hv29 J judge "**GO** for head \`$B29\`." "$T2_29" "supersedes: K/judge:$(sha29 "$V29/K/judge.md")"
 s29 "D1c: a named unsigned ci NO-GO stands (exit 10, no GO)" "10:none" "verdict K holds a NO-GO for head ${B29:0:8} of PR 93"; clear29
-ev29d=$(mktemp -d "/tmp/claude-$(id -u)/test-go-29.XXXXXX") || { echo "FAIL: mktemp -d for the D1d evidence" >&2; exit 1; }
+# shellcheck source=../../lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+. "$HERE/../../lib/himmel-tmp.sh"
+sc29=$(himmel_judge_scratch_root) || { echo "FAIL: no judge scratch root for the D1d evidence" >&2; exit 1; }
+[ -d "$sc29" ] || { (umask 077; mkdir -p "${sc29%/*}") && mkdir -m 700 "$sc29"; } || { echo "FAIL: cannot create $sc29" >&2; exit 1; }
+ev29d=$(mktemp -d "$sc29/test-go-29.XXXXXX") || { echo "FAIL: mktemp -d for the D1d evidence" >&2; exit 1; }
 ev29="$ev29d/ev.md"
 printf 'class: other\nclass-reason: CI was not finished at this head\n\n## Evidence checked\n\n- read the checks\n' > "$ev29"
 wv29() { env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$ROOT29" HIMMEL_CEILINGS_LEDGER="$tmp/no-ceilings.tsv" \

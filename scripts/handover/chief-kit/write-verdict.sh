@@ -99,7 +99,7 @@
 #   - <qid> or <name> not a path segment ([A-Za-z0-9][A-Za-z0-9._-]*, the
 #     go_trust_verdict rule), <head> not 40 lowercase hex, an answer other
 #     than GO / NO-GO, an evidence file that is missing, not a regular file
-#     or empty, not an absolute path under /tmp/claude-<uid>/, carrying a
+#     or empty, not an absolute path under the judge scratch root claude-<uid>/, carrying a
 #     `.` or `..` segment, or reached through a symlink (so a secret is never
 #     copied into the handover state repo);
 #   - a chief worker (HIMMEL_CONSOLE_LEG) that is not a judge session
@@ -393,6 +393,14 @@ esac
 # The evidence must live in this uid's Claude scratch root, reached without a
 # symlink at any step from that root down.
 SCRATCH="/tmp/claude-$(id -u)"
+_wv_lib="${BASH_SOURCE[0]%/*}/../../lib/himmel-tmp.sh"
+if [ -r "$_wv_lib" ]; then
+    # shellcheck source=../../lib/himmel-tmp.sh
+    # shellcheck disable=SC1091
+    . "$_wv_lib"
+    _wv_disk=$(himmel_judge_scratch_root) || _wv_disk=""
+    case "$EVIDENCE" in "$_wv_disk"/*) [ -z "$_wv_disk" ] || SCRATCH=$_wv_disk ;; esac
+fi
 if [ "$PRBIND" -eq 0 ]; then
 case "$EVIDENCE" in
     "$SCRATCH"/*) ;;
@@ -955,7 +963,7 @@ else
     echo "write-verdict: writing '$TARGET' failed" >&2
     exit 5
 fi
-# the evidence sat in a judge dir (/tmp/claude-<uid>/j<PR>[a-z]/...): the verdict is
+# the evidence sat in a judge dir (<judge scratch root>/j<PR>[a-z]/...): the verdict is
 # written, so release that dir to tmp-reap.sh even while its holder (an in-process judge shares
 # the chief's pid) lives. only the PR's own dir (j<PR> or j<PR><a-z>, the --pr value)
 # is released; another PR's judge dir that held the evidence is left to its own verdict.

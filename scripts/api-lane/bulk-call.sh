@@ -10,7 +10,7 @@
 #        bulk-call.sh --cancel ID
 # Env:   whatever claude-api.sh needs (HIMMEL_API_LANE=on, HIMMEL_API_ACCOUNT, ...); HIMMEL_API_TOOLS and
 #        HIMMEL_API_KIND are set here and a caller's value is ignored.
-# Out:   stdout = the artifact path (JSON, mode 600, under /tmp/claude-<uid>/bulk-<ID>).
+# Out:   stdout = the artifact path (JSON, mode 600, under <disk temp root>/claude-<uid>/bulk-<ID>).
 #        status OK (exit 0) | DENIED | ERROR | INVALID | REFUSED | TIMEOUT | CANCELLED (exit 3);
 #        exit 2 = a usage refusal before any call; exit 4 = not a trusted dispatch. A refused or failed API call
 #        alerts inside claude-api.sh and never runs on the subscription: the fallback is off by default, and only
@@ -32,7 +32,8 @@ BULK_TOOLS="Read,Glob,Grep"
 BUDGET_CEILING="0.05"
 CLASS_MAX=8192
 PATHS_MAX=40
-ROOT="/tmp/claude-$(id -u)"
+. "$REPO/scripts/lib/himmel-tmp.sh" || { echo "bulk-call: cannot load himmel-tmp.sh" >&2; exit 2; }
+ROOT="$(himmel_judge_scratch_root)" || { echo "bulk-call: no disk temp root: scripts/lib/himmel-tmp.sh refused it (RAM-backed or unreadable-type filesystem, or a HIMMEL_TMP_ROOT that is not an absolute plain disk path); set HIMMEL_TMP_ROOT to a directory on disk and run again" >&2; exit 2; }
 
 # a pid and every descendant of it, deepest first, so a cancel reaches claude and anything it left running
 # shellcheck disable=SC2329 # called from kill_tree
@@ -119,7 +120,7 @@ done < "$PFILE"
 
 # one task id = one owned work dir; a live run on the same id is refused, a finished one is started clean
 WORK="$ROOT/bulk-$TASK"
-mkdir -p "$ROOT" 2>/dev/null
+(umask 077; mkdir -p "$ROOT") 2>/dev/null
 # checked before the chmod, which would follow a planted symlink and change its target
 [ -d "$ROOT" ] && [ ! -L "$ROOT" ] && [ -O "$ROOT" ] || usage "$ROOT must be a real directory owned by this user"
 chmod 700 "$ROOT" || usage "cannot restrict $ROOT to this user"

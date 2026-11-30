@@ -79,8 +79,20 @@ esac
 
 uid=$(id -u 2>/dev/null) || uid=""  # swallow-ok: an empty uid is denied on the next line
 case "$uid" in ''|*[!0-9]*) deny "the hook cannot read this uid" ;; esac
-root="/tmp/claude-$uid"
-[[ $path =~ ^/tmp/claude-$uid/(j([0-9]+)[a-z]?)/[A-Za-z0-9][A-Za-z0-9._-]*\.(md|txt)$ ]] \
+tmplib=${BASH_SOURCE[0]%/*}/../lib/himmel-tmp.sh
+# shellcheck source=../lib/himmel-tmp.sh
+# shellcheck disable=SC1091
+if ! { [ -r "$tmplib" ] && . "$tmplib"; } 2>/dev/null; then
+    deny "scripts/lib/himmel-tmp.sh is unreadable, so the judge scratch root cannot be named"
+fi
+root=$(himmel_judge_scratch_root "$uid") || root=""  # swallow-ok: no disk root leaves only the old root accepted below
+legacy=$(himmel_judge_scratch_legacy_root "$uid") || deny "the hook cannot name the judge scratch root"
+rel=""
+for cand in ${root:+"$root"} "$legacy"; do
+    case "$path" in "$cand"/*) root=$cand; rel=${path#"$cand"/}; break ;; esac
+done
+[ -n "$rel" ] || deny "$path is not one .md or .txt file directly in a judge dir ${root:-$legacy}/j<PR>[a-z]"
+[[ $rel =~ ^(j([0-9]+)[a-z]?)/[A-Za-z0-9][A-Za-z0-9._-]*\.(md|txt)$ ]] \
     || deny "$path is not one .md or .txt file directly in a judge dir $root/j<PR>[a-z]"
 jd_name=${BASH_REMATCH[1]}
 pr=${BASH_REMATCH[2]}
