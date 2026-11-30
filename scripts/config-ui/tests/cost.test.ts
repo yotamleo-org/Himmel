@@ -381,6 +381,13 @@ const LEDGER: LedgerRow[] = [
   lrow({ event: "step", authority: "tier-line", pointer: "design", session: "c1" }),
 ];
 
+test("cost route: a launch on a model the lane list has not ranked counts as unranked, and a ranked one does not", () => {
+  const ledger = [lrow({ ranked: true }), lrow({ route_id: "ffffffffffff", rule: "F-W1", ranked: false })];
+  const s = buildRouteSection([call({ tool_use_id: "t1" }), call({ tool_use_id: "t2", route_id: "ffffffffffff", rule: "F-W1", effective_model: "gpt-6.2-sol" })], ledger, DAY);
+  expect(s.unranked).toBe(1);
+  expect(buildRouteSection([call({})], LEDGER, DAY).unranked).toBe(0);
+});
+
 test("cost route: a launch whose route id has no ledger row counts as no route, never as routed (I1)", () => {
   const s = buildRouteSection([call({ call: "session", tool_use_id: "", ask_source: "launch", route_id: "bbbbbbbbbbbb", rule: undefined, asked_model: undefined, asked_effort: undefined, drift: "unasked" })], LEDGER, DAY);
   expect(s).toMatchObject({ state: "ok", launches: 1, noRoute: 1 });
