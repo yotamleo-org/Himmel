@@ -10225,6 +10225,17 @@ test("S2: a key whose spec and plan bytes on disk are the signed bytes prints ne
   expect(all.keys[CAP_KEY].next).toBe("signed");
 });
 
+test("S4: a signature whose spec sits under another specs root does not make this tree's key next=signed", async () => {
+  const t = await roundTree(OPEN, []); const other = await roundTree(OPEN, []); const dir = dirname(t.specs); signedRecord(dir, other);
+  expect((await statusCli(dir, CAP_KEY, "--specs", t.specs)).out).toContain("next=closure");
+});
+
+test("S5: release records that cannot be read say so on stderr and leave the ledger state", async () => {
+  const t = await roundTree(OPEN, []); const dir = dirname(t.specs); writeFileSync(join(dir, "release"), "not a folder\n");
+  const r = await statusCli(dir, CAP_KEY, "--specs", t.specs);
+  expect(r.out).toContain("next=closure"); expect(r.err).toContain("round-status: the release signature records cannot be read");
+});
+
 for (const [file, signed] of [["spec", false], ["spec", true], ["plan", false]] as const) {
   test(`S3 ${file}${signed ? " signed first" : ""}: a key whose ${file} changed after its seal prints next=edited naming the file, not next=closure`, async () => {
     const t = await roundTree(OPEN, []); const dir = dirname(t.specs); if (signed) signedRecord(dir, t);
