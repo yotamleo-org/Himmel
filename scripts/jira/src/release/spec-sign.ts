@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { pinnedSha, pinnedRead, boundedDirectoryNames, selectDecisionNames, reviewedSpecHashes, returnSha, canonicalDirectoryNames, returnDirectories, checkLatestReturns, declaredTickets, keyOf, CRITIC_FILE, criticRounds, findingIds, parseResidualLines, type Kind, memberLedgerState, optionalReturnAgreement, parseManifest, validateCappedFoldProofShape, validateCappedProofShape, type AnyCappedProof, type CappedFoldProof, type CappedLedgerProof, type FilePin, type MemberAbsencePin } from './pinned.js';
+import { pinnedSha, pinnedRead, boundedDirectoryNames, selectDecisionNames, decisionName, latestReturnName, memberLedgerName, reviewedSpecHashes, returnSha, canonicalDirectoryNames, returnDirectories, checkLatestReturns, declaredTickets, keyOf, CRITIC_FILE, criticRounds, findingIds, parseResidualLines, type Kind, memberLedgerState, optionalReturnAgreement, parseManifest, validateCappedFoldProofShape, validateCappedProofShape, type AnyCappedProof, type CappedFoldProof, type CappedLedgerProof, type FilePin, type MemberAbsencePin } from './pinned.js';
 import { contentSha, readChain } from './ledger.js';
 import { namesKey } from './verbatim.js';
 import { KEY_IN } from './judge-input.js';
@@ -229,7 +229,7 @@ function canonical(path: string): boolean {
 function memberAbsent(pin: MemberAbsencePin, manifest: Buffer | undefined): boolean {
   try {
     const parsed = manifest && parseManifest(manifest.toString('utf8'));
-    return !!parsed && canonical(pin.directory) && statSync(pin.directory).isDirectory() && memberLedgerState(boundedDirectoryNames(pin.directory), Object.keys(parsed.keys), pin.keys).present.length === 0;
+    return !!parsed && canonical(pin.directory) && statSync(pin.directory).isDirectory() && memberLedgerState(boundedDirectoryNames(pin.directory, memberLedgerName(pin.keys)), Object.keys(parsed.keys), pin.keys).present.length === 0;
   } catch { return false; }
 }
 
@@ -237,13 +237,13 @@ function checkCappedPins(proof: AnyCappedProof): void {
   const key = proof.schema === 2 ? proof.anchor : proof.key;
   const history = proof.schema === 2 ? new Set(proof.pins.flatMap(pin => pin.role === 'history' ? [pin.path] : [])) : undefined;
   for (const directory of returnDirectories(key, proof.spec.path, proof.plan.path, proof.returns)) {
-    checkLatestReturns(directory, canonicalDirectoryNames(directory).names, key, proof.returns, history);
+    checkLatestReturns(directory, canonicalDirectoryNames(directory, latestReturnName(directory, key)).names, key, proof.returns, history);
   }
   let members: MemberAbsencePin | undefined;
   let manifest: Buffer | undefined;
   for (const pin of proof.pins) {
     if (pin.role === 'decision-selection') {
-      if (!canonical(pin.directory) || JSON.stringify(selectDecisionNames(boundedDirectoryNames(pin.directory), pin.decision)) !== JSON.stringify(pin.names)) {
+      if (!canonical(pin.directory) || JSON.stringify(selectDecisionNames(boundedDirectoryNames(pin.directory, decisionName(pin.decision)), pin.decision)) !== JSON.stringify(pin.names)) {
         throw new Error(`capped evidence selection changed: ${pin.directory}`);
       }
     } else if (pin.role === 'member-absence') {

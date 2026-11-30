@@ -144,6 +144,20 @@ afterEach(() => {
   else process.env.HIMMEL_ADMISSIONS_LEDGER = savedLedger;
 });
 
+const PAD_GRAMMARS = ['critic-spec-r9', 'critic-r9-plan', 'critic-r9a'];
+function padFolder(directory: string, kind: 'returns' | 'decisions' | 'ledger', key: string): void {
+  mkdirSync(directory, { recursive: true });
+  for (let i = 0; i < 2100; i++) {
+    const names = kind === 'returns' ? [`HIMMEL-1-pad-${i}.md`, `${i % 4 ? 'HIMMEL-1' : `${key}0`}-pad-${i}.md.${PAD_GRAMMARS[i % 3]}.md`]
+      : [2 * i, 2 * i + 1].map(n => kind === 'decisions' ? `verbatim-decision-1-pad-${n}.txt` : `HIMMEL-1-pad-${n}.jsonl`);
+    for (const name of names) writeFileSync(join(directory, name), '');
+  }
+}
+function heldPads(directory: string, key: string): void {
+  mkdirSync(directory, { recursive: true });
+  for (let i = 0; i < 4097; i++) writeFileSync(join(directory, `${key}-pad-${i}.critic-r1.md`), '');
+}
+
 describe('signed minerva specs', () => {
   const specEnv = () => ({ HIMMEL_RELEASE_STATE_DIR: join(root, 'release'), HIMMEL_RELEASE_KEY_DIR: join(root, 'keys') });
   const sctx = (env: Record<string, string> = specEnv()) => ctx(env);
@@ -1061,15 +1075,17 @@ console.log(JSON.stringify(f));
     if (fault === 'alias') {
       const elsewhere = join(dirname(f.specsRoot), 'alias-target'); mkdirSync(elsewhere); symlinkSync(elsewhere, directory);
     }
-    if (fault === 'overflow') { mkdirSync(directory); for (let i = 0; i < 4097; i++) writeFileSync(join(directory, `irrelevant-${i}`), ''); }
+    if (fault === 'overflow') heldPads(directory, 'HIMMEL-10205');
+    if (fault === 'padded') padFolder(directory, 'returns', 'HIMMEL-10205');
     if (fault === 'unreadable') { mkdirSync(directory); chmodSync(directory, 0); }
     try {
       unchangedProofFiles(row.capped_carry!);
-      expect(cappedCheck(api).lines).toEqual([`SPEC-STALE HIMMEL-10205 ${f.spec} ${row.id}`]);
+      expect(cappedCheck(api).lines).toEqual([`${fault === 'padded' ? 'SPEC ok' : 'SPEC-STALE'} HIMMEL-10205 ${f.spec} ${row.id}`]);
     } finally { if (fault === 'unreadable') chmodSync(directory, 0o700); }
   };
   const directoryFaults = (faults: string[]) => (['spec', 'spec-review'] as const).flatMap(api => faults.map(fault => [api, fault] as const));
   it.each(directoryFaults(['alias', 'overflow']))('capped carry return selection directory stale: %s %s', directoryStale);
+  it.each(directoryFaults(['padded']))('capped carry return selection over 4,200 unrelated names is no stale read: %s %s', directoryStale);
   it.skipIf(RUNS_AS_ROOT).each(directoryFaults(['unreadable']))('capped carry return selection directory stale: %s %s', directoryStale);
 
   it.each((['spec', 'spec-review'] as const).flatMap(api =>
@@ -2545,14 +2561,32 @@ const actual=cp.execFileSync; cp.execFileSync=(...a)=>{if(a[1]?.[1]==='capped-fo
       noCappedRows();
     });
 
-    it('capped carry v2 a listing over the bound is stale for the group and is never read as absence (E17)', () => {
+    it('capped carry v2 4,200 unrelated names in the ledger folder are no member state for the group (E17)', () => {
       const f = v2Build({ builder: 'group' }); const keys = f.keys!; const row = v2Sign(f); const dir = pinned.ledgerDirOf(f.specsRoot);
-      for (let i = 0; i < 4097; i++) writeFileSync(join(dir, `junk-${i}`), '');
-      expect(check(keys)).toEqual(staleLines(keys, f, row.id));
-      expect(specCheck(specEnv(), keys, null).answer.get(keys[0])).toEqual({ missing: expect.stringContaining(`capped evidence selection changed: ${dir}`) });
-      for (let i = 0; i < 4097; i++) unlinkSync(join(dir, `junk-${i}`));
+      padFolder(dir, 'ledger', f.anchor!);
       expect(check(keys)).toEqual(okLines(keys, f, row.id));
     }, 60000);
+
+    it('capped carry v2 signs with 4,200 unrelated names in specs/designs, and release spec-check reads the record ok (T1)', () => {
+      const f = v2Build({ builder: 'group' }); const keys = f.keys!; padFolder(dirname(f.spec), 'returns', f.anchor!);
+      expect(readdirSync(dirname(f.spec)).length).toBeGreaterThan(4096);
+      const row = v2Sign(f);
+      expect(row.capped_carry).toMatchObject({ schema: 2, anchor: f.anchor });
+      expect(check(keys)).toEqual(okLines(keys, f, row.id));
+    });
+
+    it('capped carry v2 4,097 round-1 returns of the key in specs/designs refuse the sign with the entry limit (C2)', () => {
+      const f = v2Build({ builder: 'group' }); heldPads(dirname(f.spec), f.anchor!);
+      expect(() => v2Sign(f)).toThrow(`${dirname(f.spec)}: directory entry limit (4096) exceeded`);
+      noCappedRows();
+    });
+
+    it.each(['decisions', 'ledger'] as const)('capped carry v2 signs with 4,200 unrelated names in the %s folder (C5)', kind => {
+      const f = v2Build({ builder: 'group' }); const keys = f.keys!;
+      padFolder(kind === 'decisions' ? join(f.specsRoot, 'decisions') : pinned.ledgerDirOf(f.specsRoot), kind, f.anchor!);
+      const row = v2Sign(f);
+      expect(check(keys)).toEqual(okLines(keys, f, row.id));
+    });
 
     it('capped carry v2 a member lock file and an unrelated name are no ledger state, a dangling link under a member name is (E17)', () => {
       const f = v2Build({ builder: 'group' }); const keys = f.keys!; const member = f.members![0]; const row = v2Sign(f); const dir = pinned.ledgerDirOf(f.specsRoot);
