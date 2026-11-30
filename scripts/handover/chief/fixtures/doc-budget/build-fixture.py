@@ -63,7 +63,8 @@ queue = "(ZB 08:10Z; MERGED this shift none) " + " | ".join(segs)
 queue_tail = ""
 
 # --- priority: 403 keys, 120 of them Done in the mirror ------------------------------------------
-keys = ["DEMO-%d" % (11000 + i) for i in range(403)]
+PRIO = "HIMMEL" + "-%d"
+keys = [PRIO % (11000 + i) for i in range(403)]
 groups = []
 for g in range(50):
     part = keys[g * 8:(g + 1) * 8]
