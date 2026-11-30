@@ -45,6 +45,11 @@
 #   worker's token (valid and complete).
 #   A rotation already pending to this successor is offered again the same way, with or
 #   without the flag, for a worker in Live state or only in the manifest.
+# A worker whose brief's RETASK token is none of the record's minted tokens, with the record
+#   still at generation 1, holds a token the record cannot produce (a relaunch rewrote its brief).
+#   The relay then quotes that held token as current, offers a fresh one as with --fresh, and is
+#   sent by SendMessage or inbox, never as a token-free bus record: the quote-back confirms the
+#   fresh generation, so the record names what the worker holds. A hand relay still quotes the record's.
 # What it never does: mint a token by hand, adopt one, write a worker's Live state entry,
 # or send LIVE.
 # A worker with no manifest row has no doc to resolve: it is listed as
@@ -153,6 +158,16 @@ record_pending() {
         1|3) return 1 ;;
         *) e="$(wt_err "$out")"; wt_why="rc=$trc${e:+ $e}"; return 2 ;;
     esac
+}
+held_unknown() {
+    local b g t
+    b="$(gd_brief_token "$1")"; gd_token_usable "$b" || return 1
+    wt_ready || return 1
+    g="$(bash "$wtoken" gen "$1" 2>"$rb_dir/err")" || return 1  # swallow-ok: any failure reads as a known token
+    case "$g" in "current=1 pending="*" state=ok") ;; *) return 1 ;; esac
+    t="$(bash "$wtoken" tokens "$1" 2>"$rb_dir/err")" || return 1  # swallow-ok: any failure reads as a known token
+    case $'\n'"$t"$'\n' in *" $b"$'\n'*) return 1 ;; esac
+    held="$b"
 }
 hand_quote() {
     # shellcheck disable=SC2016  # the backticks are literal token delimiters
@@ -334,11 +349,13 @@ EOR
     pending=0; record_pending "$ldoc" || pending=$?
     if [ "$pending" -eq 2 ] || ! record_token "$ldoc" "$nonce"; then unreadable "$label"; continue; fi
     ftok=""
-    if [ "$wanted" -eq 1 ] || [ "$pending" -eq 0 ]; then
+    unk=0; if held_unknown "$ldoc"; then unk=1; fi
+    if [ "$wanted" -eq 1 ] || [ "$pending" -eq 0 ] || [ "$unk" -eq 1 ]; then
         offer_fresh "$label" "$ldoc"
         if ! record_token "$ldoc" "$nonce"; then unreadable "$label"; continue; fi
     fi
-    if [ "$lane" = native ] && [ -n "${HIMMEL_BUS_NAME:-}" ] && [ -z "$ftok" ]; then
+    if [ "$unk" -eq 1 ]; then qtok="$held"; fi
+    if [ "$lane" = native ] && [ -n "${HIMMEL_BUS_NAME:-}" ] && [ -z "$ftok" ] && [ "$unk" -eq 0 ]; then
         bus_queue="${bus_queue}relay $label $lsession ${qtok:--} $ldoc"$'\n'
     elif [ -z "$qtok" ]; then
         no_token "$label"
@@ -366,16 +383,23 @@ if [ -f "$manifest" ]; then
             if [ "$pending" -eq 0 ] || { [ "$wanted" -eq 1 ] && [ "$pending" -eq 1 ]; }; then
                 if [ "$mlane" = claudex ]; then lsession="$(basename "$mdoc" .md)"; hits=1; else resolve_session "$mdoc"; fi
                 if [ "$hits" -ne 1 ]; then not_in_live "$mlabel" "$mdoc"; continue; fi
+                unk=0; if held_unknown "$mdoc"; then unk=1; fi
                 offer_fresh "$mlabel" "$mdoc"
-                if [ -n "$ftok" ] || [ "$pending" -eq 0 ]; then
+                if [ -n "$ftok" ] || [ "$pending" -eq 0 ] || [ "$unk" -eq 1 ]; then
                     if ! record_token "$mdoc" -; then unreadable "$mlabel"
-                    elif [ -z "$qtok" ]; then no_token "$mlabel"
-                    else quoted_send "$mlabel" "$mlane" "$lsession" "$mdoc"; fi
+                    else
+                        if [ "$unk" -eq 1 ]; then qtok="$held"; fi
+                        if [ -z "$qtok" ]; then no_token "$mlabel"
+                        else quoted_send "$mlabel" "$mlane" "$lsession" "$mdoc"; fi
+                    fi
                     continue
                 fi
             fi
             if [ -n "${HIMMEL_BUS_NAME:-}" ] && [ "$mlane" = native ] && resolve_session "$mdoc" && [ "$hits" -eq 1 ]; then
                 if [ "$pending" -eq 2 ]; then unreadable "$mlabel"
+                elif held_unknown "$mdoc"; then
+                    offer_fresh "$mlabel" "$mdoc"
+                    if record_token "$mdoc" -; then qtok="$held"; quoted_send "$mlabel" "$mlane" "$lsession" "$mdoc"; else unreadable "$mlabel"; fi
                 else bus_queue="${bus_queue}offlive $mlabel $lsession - $mdoc"$'\n'; fi
             else
                 not_in_live "$mlabel" "$mdoc"
