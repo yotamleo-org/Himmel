@@ -680,6 +680,7 @@ assert_contains "chief deny remedy names edit-runner" "$(cat "$TMP/err29b")" "ed
 P30=$(budget_payload "$CH_REPO" scripts/c.sh | jq -c '. + {agent_id:"agent-fork-2",agent_type:"fork"}')
 run_hook_realstate "$P30" "$TMP/fires30a.jsonl" >/dev/null 2>&1; RC30A=$?
 assert_rc "fork child outside a merge: same payload DENIED" 2 "$RC30A"
+assert_contains "fork child outside a merge: denied by the fork path" "$(cat "$TMP/fires30a.jsonl")" '"decision":"deny-fork"'
 touch "$CH_REPO/.git/MERGE_HEAD"
 run_hook_realstate "$P30" "$TMP/fires30.jsonl" >/dev/null 2>&1; RC30=$?
 assert_rc "fork child during a merge: conflict resolution carved out" 0 "$RC30"
