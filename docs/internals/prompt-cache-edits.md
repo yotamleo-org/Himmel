@@ -111,8 +111,9 @@ Conclusion for step 2: three real fleet-wide rewrite spikes in 72 hours, 19.9 M 
 in the clusters, **none attributable to a `settings.json`, `CLAUDE.md` or memory edit** (cluster B follows
 the 06:00 memory burst by 5.7 minutes and is confounded with it); the
 best-matched **hypothesis** is a change of the signed-in account or organization on the
-machine, which is the only candidate present at all three onsets (42 rows, none outside
-the clusters) and is followed by a rewrite in 31 of 35 sessions; a tool-list change is
+machine: its rows fall inside all three clusters and nowhere else (42 rows), and it is
+followed by a rewrite in 31 of 35 sessions. The skills sync also precedes all three
+onsets, but is not sufficient (see above); a tool-list change is
 second and may be a consequence of it. Neither is a proven cause: 35 of the 50
 main-session rewrites carry the account row or a tool-list delta, 15 carry neither, and
 the 9 subagent rewrites were not joined. Correlated, not yet reproduced. The earlier
