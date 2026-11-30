@@ -140,7 +140,7 @@ gathering, per the rule below.>
 > makes, because `write-verdict.sh` accepts only an evidence path under
 > that `claude-<uid>/` root (or the legacy scratch root). Only your verdict file belongs under `verdicts/<qid>/`.
 
-> **A PR-keyed `/tmp` dir (`j<PR>`) is made by the helper, never by `mkdir`.** If you judge a PR and need a short-lived tree under
+> **A PR-keyed scratch dir (`j<PR>`) is made by the helper, never by `mkdir`.** If you judge a PR and need a short-lived tree under
 > `claude-<uid>/j<PR>` under the disk temp root, create it with
 > `bash <primary checkout>/scripts/judge-dir.sh <PR> [suffix a-z]` — the absolute path
 > from the primary checkout, never a worktree's copy — and use the dir it prints.

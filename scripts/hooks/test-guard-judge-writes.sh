@@ -33,7 +33,7 @@ ln -s "$TMP/no-such-dir/x.md" "$ROOT/u/himmel/verdicts/J1/dangling"
 # The launched judge's binding (headed-arm-worker.sh --judge exports both).
 OWN_DOC="$ROOT/u/himmel/PROJ-1-judge-J1-2026-10-06.md"
 OWN_QID=J1
-# The /tmp scratch judge-dir.sh and the session scratchpad live under (T7).
+# The legacy scratch root the session scratchpad lives under (T7).
 TMP_SCRATCH="/tmp/claude-$(id -u)"
 # shellcheck disable=SC2174 # /tmp exists; -m must apply to the scratch dir itself
 mkdir -p -m 700 "$TMP_SCRATCH"
