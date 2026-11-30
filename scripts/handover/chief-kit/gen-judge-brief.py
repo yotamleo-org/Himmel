@@ -286,11 +286,19 @@ def nogo_at_head(vdir, pr, head, skip):
         d = os.path.join(vdir, qid)
         if qid.startswith('go-pr-') or qid in skip or not os.path.isdir(d) or os.path.islink(d):
             continue
-        for name in sorted(os.listdir(d)):
-            if not name.endswith('.md') or name.startswith(('chief-go', 'delta-noop')):
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for name in names:
+            p = os.path.join(d, name)
+            if not name.endswith('.md') or name.startswith(('chief-go', 'delta-noop')) or os.path.islink(p) or not os.path.isfile(p):
                 continue
-            with open(os.path.join(d, name), encoding='utf-8', errors='replace') as f:
-                lines = f.read(8192).replace('\r', '').split('\n')
+            try:
+                with open(p, encoding='utf-8', errors='replace') as f:
+                    lines = f.read(8192).replace('\r', '').split('\n')
+            except OSError:
+                continue
             if 'pr: %s' % pr not in lines or '## Verdict' not in lines:
                 continue
             m = VERDICT_HEAD.match(next((l for l in lines[lines.index('## Verdict') + 1:] if l.strip()), ''))

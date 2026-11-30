@@ -655,7 +655,16 @@ lspec c3g 407 "$HEAD40" jo407b; lok "control: the spec's own qid's NO-GO at the 
 printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/408"
 vrec NO-GO jo408a judge "$HEAD40" 409
 lspec c4g 408 "$HEAD40" jo408b; lok "control: a NO-GO at the same head for another PR does not block" c4g
+printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/410"
 lspec c5g 410 "$HEAD40" jo410b; lok "control: a live head with no verdict record dispatches" c5g
+printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/411"
+vrec NO-GO jn411a judge "$HEAD40" 411
+printf 'x\n' > "$SROOT/$SSCOPE/verdicts/jn411a/aaa.md"; chmod 000 "$SROOT/$SSCOPE/verdicts/jn411a/aaa.md"
+vrec NO-GO jn411b judge "$HEAD40" 411
+if [ -r "$SROOT/$SSCOPE/verdicts/jn411a/aaa.md" ]; then pass "unreadable record: skipped, the fixture is readable here (root)"
+else
+    lspec u1 411 "$HEAD40" jn411c; lrefused "NO-GO at the head: an unreadable record beside a readable NO-GO still refuses" u1 "jn411a/judge" "jn411b/judge"
+fi
 vrec NO-GO jx301 judge "$HEAD40" 301
 sspec s11 '["jk301"]'; srun s11
 if [ "$s_rc" = 1 ] && [ -z "$s_out" ] && grep -q 'jx301' "$WORK/s.err"; then pass "supersedes: a NO-GO of a qid the spec does not name still refuses the same head"; else fail "supersedes s11 rc=$s_rc: $(cat "$WORK/s.err")"; fi
