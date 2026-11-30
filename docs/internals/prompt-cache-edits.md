@@ -53,9 +53,9 @@ than two.
 
 | Cluster | Onset | Rewriting turns | Tokens written | Edit-side event found |
 |---|---|---|---|---|
-| A | 11-27 23:21:57 to 23:23:00, and 2 late wakes at 23:30:35 and 23:33:05 | 6 in the burst plus the 2 late wakes (8 in all, 7 sessions) | 3.50 M | none found: no memory, `CLAUDE.md` or settings write; account skills/plugins sync folders last written 23:18:06 and 23:19:19 (3 min 51 s and 2 min 38 s before onset) |
-| B | 11-28 06:36:44 to 06:41:55, and 2 more late wakes at 06:56 and 07:13 | 34 in the burst (about 30 sessions, 7 of them subagents) plus the 2 late wakes (36 in all) | 10.90 M in the burst plus 1.03 M (11.93 M in all) | none found: last memory write 06:31:04; skills sync folder written 06:36:27 |
-| C | 11-29 00:15:04 to 00:19:27 | 15 | 4.47 M | none found: first memory write of that night 00:20; skills sync folder written 00:14:38 |
+| A | 11-27 23:21:57 to 23:23:00, and 2 late wakes at 23:30:35 and 23:33:05 | 6 in the burst plus the 2 late wakes (8 in all, 7 sessions) | 3.50 M | none found: no memory, `CLAUDE.md` or settings write; account skills/plugins sync folders last written 23:18:06 and 23:19:19 (3 min 51 s and 2 min 38 s before onset); a signed-in account or organization change row in 6 sessions at onset |
+| B | 11-28 06:36:44 to 06:41:55, and 2 more late wakes at 06:56 and 07:13 | 34 in the burst (about 30 sessions, 7 of them subagents) plus the 2 late wakes (36 in all) | 10.90 M in the burst plus 1.03 M (11.93 M in all) | none found: last memory write 06:31:04; skills sync folder written 06:36:27; an account or organization change row in 20 sessions from 06:36 |
+| C | 11-29 00:15:04 to 00:19:27 | 15 | 4.47 M | none found: first memory write of that night 00:20; skills sync folder written 00:14:38; an account or organization change row in 16 sessions from 00:14 |
 
 What the rewrites have in common:
 
@@ -64,13 +64,29 @@ What the rewrites have in common:
   930 k. That is consistent with a break early in the prefix (the tools block is the
   likeliest place, but these totals do not locate it) and is not a TTL expiry of the whole
   prefix or a new session; an expiry of a later part is not ruled out.
-- **A tool-list change precedes it.** In the cluster-B session read turn by turn, a
-  `deferred_tools_delta` removed the five `qmd` MCP tools and an `mcp_instructions_delta`
-  removed the `qmd` server at 06:36:32; the next turn (06:36:54) read 7,341 and wrote
-  698,941. Across the whole 72 hours, **23 of the 50 unexplained main-session rewrites
-  had such a delta in the 240 s before them, 20 of them with removed tool names**; the
-  base rate of a delta before an ordinary turn is 14.9 % (a fixed-seed random sample of
-  20,000 `normal` turns of main sessions, almost all of the deltas additions). The other 27 left no delta row, so the cause is open for them.
+- **A signed-in account or organization change precedes it (first candidate).** A
+  session writes the system row "Remote Control disconnected — signed-in claude.ai
+  account or organization changed on this machine". Over the 72 hours there are **42 such
+  rows in 42 sessions, all inside the three clusters (6 at A, 20 at B, 16 at C) and none
+  anywhere else**. Of the 35 of those sessions with a later turn, **31 rewrote on their
+  first turn after the row** (16 within 60 s, 15 later after an idle gap), 3 kept and 1
+  was a TTL expiry. 23 of the 50 unexplained main-session rewrites have the row in the 90 s
+  before them; the same test on 20,000 sampled `normal` turns finds it before 22 (0.11 %).
+  The row exists only in sessions that had Remote Control on, so the change may have hit
+  more sessions than it shows. What changed the account or organization is not shown.
+- **A tool-list change also precedes some (second candidate).** In the cluster-B session
+  read turn by turn (`be6b49b1`), a `deferred_tools_delta` removed the five `qmd` MCP
+  tools and an `mcp_instructions_delta` removed the `qmd` server at 06:36:32, and the next
+  turn (06:36:36) **kept the cache**: it read 703,964 and created 1,138. The account row
+  follows at 06:36:40, and the collapse (read 7,341, created 698,941) comes at 06:36:54,
+  after it. So the tool-list delta alone did not break that session's cache; it sits
+  between the account change and the collapse, and may be a consequence of the change.
+  Across the 72 hours, 23 of the 50 main-session rewrites have a tool-list delta in the
+  240 s before them, 20 with removed tool names; the base rate of a delta before an
+  ordinary turn is 14.9 % (a fixed-seed random sample of 20,000 `normal` turns of main
+  sessions, almost all of the deltas additions). Crossed with the account row: 11 have both,
+  12 the account row only, 12 the tool delta only (9 with removals, 3 additions only), and
+  15 neither.
 - **Not sufficient on its own.** Of 83 removal deltas whose next turn could be judged, 70
   were followed by a kept cache and 13 by a rewrite; a removal that drops a tool the
   session never loaded is invisible to the prefix.
@@ -84,11 +100,15 @@ What the rewrites have in common:
   longer lags of the clusters.
 
 Conclusion for step 2: three real fleet-wide rewrite spikes in 72 hours, 19.9 M tokens
-in the clusters, **none matched to a `settings.json`, `CLAUDE.md` or memory edit**; a
-change of the tool list is the best-matched **hypothesis**, not a fleet-level result: one
-session was read turn by turn (a `qmd` MCP disconnect), a tool-list delta precedes 23 of
-the 50 main-session rewrites, and 36 of the 59 rewriting turns are unattributed or were
-not joined. Correlated, not yet reproduced.
+in the clusters, **none matched to a `settings.json`, `CLAUDE.md` or memory edit**; the
+best-matched **hypothesis** is a change of the signed-in account or organization on the
+machine, which is the only candidate present at all three onsets (42 rows, none outside
+the clusters) and is followed by a rewrite in 31 of 35 sessions; a tool-list change is
+second and may be a consequence of it. Neither is a proven cause: 35 of the 50
+main-session rewrites carry the account row or a tool-list delta, 15 carry neither, and
+the 9 subagent rewrites were not joined. Correlated, not yet reproduced. The earlier
+audit row on an account switch (`prompt-cache.md` row 11, unverified) is the claim this
+would support.
 
 ## Result 2: the table of edit kinds
 
@@ -112,7 +132,8 @@ session with a turn in the window (an upper bound on the sessions that loaded th
 | hook scripts | at least 60 primary pulls 11-30 03:58 to 15:24 | 166 across the day | 0 | no rewrite seen (indirect: hook text never enters the prompt) |
 | nested `CLAUDE.md` | commit 11-29 20:21 (hooks folder) | no session shown to load it | n/a | **unmeasured** |
 | local settings (`settings.local.json`) | no edit seen | n/a | n/a | **unmeasured** |
-| a tool-list change mid-session (for example an MCP server dropping its tools) | clusters A, B, C | n/a (no live-session count: see the cluster table) | 59 rewriting turns in the three clusters; a tool-list change precedes 23 of the 50 main-session ones | **associated with rewrites (not reproduced)**, see Result 1 |
+| a tool-list change mid-session (for example an MCP server dropping its tools) | clusters A, B, C | n/a (no live-session count: see the cluster table) | 59 rewriting turns in the three clusters; a tool-list change precedes 23 of the 50 main-session ones | **associated with rewrites (not reproduced)**, second candidate, see Result 1 |
+| a signed-in account or organization change on the machine | clusters A, B, C | 35 sessions with a row and a later turn | 31 first-turn rewrites after the row | **associated with rewrites (not reproduced)**, first candidate, see Result 1 |
 
 "No rewrite seen" means no turn met the detector's criteria (a read under half the
 previous turn's, more created than read, a previous read of at least 20,000): a partial
@@ -133,20 +154,24 @@ a new session's first turn is not separable from a normal start in these transcr
 
 ## Proposed cache-safe forms (named, not built)
 
-Only one kind is associated with a rewrite in these data (not yet shown to cause it).
+Two events are associated with a rewrite in these data (neither shown yet to cause it).
 Proposals, in the order to try:
 
-1. **Hold the `qmd` daemon still while sessions run.** Restart or replace it only at a
-   session boundary (a fleet pause, a compaction, a hand-over); batch every daemon
-   restart into one.
-2. **Reconnect with the same tool list.** A reconnect that re-announces the identical
+1. **Treat a signed-in account or organization change as a fleet-wide cache event.**
+   Make it only at a session boundary (a fleet pause, a compaction, a hand-over), never
+   while sessions run, and batch every such change into one; first find what on the
+   machine changes the account (a login, a token refresh, an account lane switch).
+2. **Hold the `qmd` daemon still while sessions run.** Restart or replace it only at a
+   session boundary; batch every daemon restart into one. Lower rank: the one session
+   read turn by turn kept its cache across the tool-list delta.
+3. **Reconnect with the same tool list.** A reconnect that re-announces the identical
    tools should leave the prefix unchanged; test it before relying on it.
-3. **Keep the MCP tools out of the cached prefix.** Load them through the deferred route
+4. **Keep the MCP tools out of the cached prefix.** Load them through the deferred route
    only for roles that use them, so a server dropping does not move the block every
    session carries.
 
-For the edit kinds where no rewrite was seen (every row above except the tool-list
-change, the 06:00 memory burst, nested `CLAUDE.md` and local settings), no cache-safe
+For the edit kinds where no rewrite was seen (every row above except the two events,
+the 06:00 memory burst, nested `CLAUDE.md` and local settings), no cache-safe
 form is proposed yet; the last three are not observed negatives and stay open until the
 VM slice.
 
@@ -163,17 +188,22 @@ least twice with a no-edit control between: user, project and local settings, th
 managed-settings sync, root and
 nested `CLAUDE.md`, memory index and file, a hook script (for a hook, prove out of band
 that the edited hook ran; a marker put in the prompt would change the input the trial
-holds constant). Plus the two mechanisms found
-here: (a) disconnect and reconnect an MCP server mid-session, once with the same tool list
-and once with fewer tools; (b) rewrite the synced skills manifest. `cache-probe.sh
+holds constant). Plus the mechanisms found
+here, in this order: (a) a signed-in account or organization change mid-session (sign in
+to a different account on the guest, with a warm session across it; needs two logins);
+(b) disconnect and reconnect an MCP server mid-session, once with the same tool list and
+once with fewer tools; (c) rewrite the synced skills manifest. `cache-probe.sh
 invalidation --event` is the reader.
 
 ## Limits
 
 - Transcripts hold the sessions that happened to be live; edit times are not controlled
   and the load of an edited file by a given session is not shown.
-- Clusters are matched to a tool-list change in 23 of the 50 main-session rewrites; the
-  other 27 are unattributed and the 9 subagent rewrites were not joined.
+- Of the 50 main-session rewrites, 23 have the account row and 23 a tool-list delta,
+  35 either one and 15 neither; the 9 subagent rewrites were not joined. The account
+  rows are the 42 transcript lines that start "Remote Control disconnected"; two other
+  lines that merely quote the phrase (a subagent hand-back, a relayed message) were
+  dropped.
 - The detector flags a large drop in cache read (under half the previous turn's), not a
   proven full-prefix rewrite: the rewrites above kept up to 29,693 tokens of head. A
   partial invalidation that retains more than half of the read, even with a large new
