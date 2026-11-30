@@ -897,7 +897,7 @@ case "$RAW_TOOL" in
             [ -n "$SUB_TOP" ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: the session folder is not a git checkout, so its copy is outside the guarded tree"
             SUB_TOP="$(canon_path "$SUB_TOP")" || emit_deny "antigravity-hook-adapter: cannot canonicalize the session checkout — fail closed"
             # shellcheck disable=SC2016
-            SUB_WSP="$(printf '%s' "$INPUT" | jq -r 'if has("workspacePaths") and .workspacePaths != null then (.workspacePaths | if type == "array" and all(.[]; type == "string" and length > 0 and (contains("\n") | not)) then .[] else error("shape") end) else empty end')" || emit_deny "antigravity-hook-adapter: malformed workspacePaths — fail closed"
+            SUB_WSP="$(printf '%s' "$INPUT" | jq -r 'if has("workspacePaths") and .workspacePaths != null then (.workspacePaths | if type == "array" and all(.[]; type == "string" and length > 0 and (explode | any(. < 32) | not)) then .[] else error("shape") end) else empty end')" || emit_deny "antigravity-hook-adapter: malformed workspacePaths — fail closed"
             while IFS= read -r SUB_P; do
                 [ -n "$SUB_P" ] || continue
                 case "$SUB_P" in

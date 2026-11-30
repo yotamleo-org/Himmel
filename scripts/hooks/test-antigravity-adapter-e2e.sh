@@ -439,7 +439,7 @@ assert_pass "Workspace branch passes when every workspace path is inside the ses
     "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$WT_REPO/.agents" '[$a,$b]')")"
 assert_deny "Workspace branch refused when a workspace path sits outside the session checkout" "guarded" \
     "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")"
-for badws in '"/x"' 'false' '{"a":"/x"}' '["/x",""]' "[$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '$a + "\n" + $b')]"; do
+for badws in '"/x"' 'false' '{"a":"/x"}' '["/x",""]' '["\u0000"]' '["/x\u0009y"]' "[$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '$a + "\n" + $b')]"; do
     assert_deny "Workspace branch refused for a malformed workspacePaths ($(printf '%s' "$badws" | cut -c1-24 | tr '\n' '~'))" "workspacePaths" \
         "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$badws")"
 done
