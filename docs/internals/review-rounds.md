@@ -7,7 +7,7 @@ more round with `scripts/handover/chief-kit/grant-round.sh`, on a signed
 
 ## The PR form
 
-```
+```text
 grant-round.sh <pr> <new-head> <qid> [--repo <owner/repo>]
 ```
 
@@ -24,7 +24,7 @@ It grants only when all of these hold:
 
 ## The branch form: a capped branch with no PR yet
 
-```
+```text
 grant-round.sh --branch <branch> <new-head> <qid>
 ```
 

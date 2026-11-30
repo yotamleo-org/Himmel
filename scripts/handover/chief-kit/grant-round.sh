@@ -62,8 +62,9 @@
 #
 # Exit: 0 granted / 1 bad input / 3 worker or relay caller, or the verdict scope is
 # unresolved / 4 no qualifying signed record / 5 lock or state error / 12 not
-# grantable (fork, not OPEN, below the cap, no .head state) / 13 gh failed /
-# 14 qid already consumed / 15 NEW_HEAD is not the live PR head / 16 policy: a
+# grantable (fork, not OPEN, below the cap, no .head state, or a --branch name that
+# is not a type/slug branch) / 13 gh failed / 14 qid already consumed / 15 NEW_HEAD
+# is not the live PR head (--branch form: not the local and pushed tip) / 16 policy: a
 # judge GO record with no standing Critical/Important finding on the previous head.
 # Seams: GRANT_ROUND_GH (gh), GRANT_ROUND_REMOTE (the remote the pushed tip is read from), GRANT_ROUND_PRIMARY (the checkout whose git common
 # dir holds the state; default this script's own repo), GRANT_ROUND_LOCK_LIB.
