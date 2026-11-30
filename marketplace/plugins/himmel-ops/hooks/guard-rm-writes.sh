@@ -340,6 +340,8 @@ sg_sign_ok() {
     case "$file" in "$prefix"?*.txt) ;; *) return 1 ;; esac
     name="${file#"$prefix"}"; name="${name%.txt}"
     case "$name" in "" | *[!A-Za-z0-9-]*) return 1 ;; esac
+    [ ! -L "$file" ] || return 1
+    [ "$(resolve "${file%/*}")" = "$(resolve "${HIMMEL_SIGNER_DOC%/*}")/specs/decisions" ] || return 1
     return 0
 }
 
