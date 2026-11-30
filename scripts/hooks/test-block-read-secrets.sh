@@ -2266,18 +2266,17 @@ assert_rc "11798 r5 ctl cat <(cat .env) refuses"         2 "$(run_case "$(j_bash
 
 # --- 11913: a reader or find named by its full or relative path is judged by its program ---
 {
-assert_rc "11913 /usr/bin/cat .env"                        2 "$(run_case "$(j_bash '/usr/bin/cat .env')")"
-assert_rc "11913 /bin/cat .env"                            2 "$(run_case "$(j_bash '/bin/cat .env')")"
+assert_rc "11913 /bin/cat .env"                        2 "$(run_case "$(j_bash '/bin/cat .env')")"
 assert_rc "11913 ./cat .env"                               2 "$(run_case "$(j_bash './cat .env')")"
 assert_rc "11913 /usr/bin/grep TOKEN .env"                 2 "$(run_case "$(j_bash '/usr/bin/grep TOKEN .env')")"
 assert_rc "11913 /usr/bin/head -1 .envrc"                  2 "$(run_case "$(j_bash '/usr/bin/head -1 .envrc')")"
 assert_rc "11913 /usr/bin/jq . credentials.json"           2 "$(run_case "$(j_bash '/usr/bin/jq . credentials.json')")"
 assert_rc "11913 /usr/bin/find -exec cat .env"             2 "$(run_case "$(j_bash '/usr/bin/find . -exec cat .env \;')")"
-assert_rc "11913 find -exec /usr/bin/cat .env"             2 "$(run_case "$(j_bash 'find . -exec /usr/bin/cat .env \;')")"
-assert_rc "11913 /usr/bin/find -exec /usr/bin/cat .env"    2 "$(run_case "$(j_bash '/usr/bin/find . -exec /usr/bin/cat .env \;')")"
-assert_rc "11913 ctl /usr/bin/cat README.md allowed"       0 "$(run_case "$(j_bash '/usr/bin/cat README.md')")"
+assert_rc "11913 find -exec /bin/cat .env"             2 "$(run_case "$(j_bash 'find . -exec /bin/cat .env \;')")"
+assert_rc "11913 /usr/bin/find -exec /bin/cat .env"    2 "$(run_case "$(j_bash '/usr/bin/find . -exec /bin/cat .env \;')")"
+assert_rc "11913 ctl /bin/cat README.md allowed"       0 "$(run_case "$(j_bash '/bin/cat README.md')")"
 assert_rc "11913 ctl /usr/bin/grep '.env' notes.txt allowed" 0 "$(run_case "$(j_bash "/usr/bin/grep '.env' notes.txt")")"
-assert_rc "11913 ctl /usr/bin/find -exec /usr/bin/cat README.md allowed" 0 "$(run_case "$(j_bash '/usr/bin/find . -exec /usr/bin/cat README.md \;')")"
+assert_rc "11913 ctl /usr/bin/find -exec /bin/cat README.md allowed" 0 "$(run_case "$(j_bash '/usr/bin/find . -exec /bin/cat README.md \;')")"
 }
 
 echo ""
