@@ -238,8 +238,24 @@ check "(r) the mark is recorded beside the inbox" 1 "$(grep -c '^mark	1	0	4	' "$
 check "(r) a re-arm replays neither the line nor the mark" "" "$(arm "$I")"
 printf -- '%s\n' "$mixed" >> "$I"
 out="$(bash "$FOLLOW" --wake --once "$I")"; rc=$?
-check "(r) --wake emits only its envelope and records no mark" \
-    '0|{"event":"inbox-wake"}|1' "$rc|$out|$(grep -c '^mark	' "$I.readback")"
+check "(r) --wake emits only its envelope and records the mark for the new offset" \
+    '0|{"event":"inbox-wake"}|2' "$rc|$out|$(grep -c '^mark	' "$I.readback")"
+
+I="$WORK/s/inbox/c.md"
+mkdir -p "$WORK/s/inbox"; : > "$I"
+printf -- '%s\n' "$mixed" >> "$I"
+out="$(bash "$FOLLOW" --wake --once "$I" 2>&1)"; rc=$?
+check "(s) --wake of a mixed reply emits exactly the envelope, no inbox text and no READ-BACK-OWED" \
+    '0|{"event":"inbox-wake"}' "$rc|$out"
+check "(s) --wake of a mixed reply records one mark for ask 4" 1 "$(grep -c '^mark	1	0	4	' "$I.readback" 2>/dev/null)"
+printf '0\n' > "$I.cursor"
+out="$(bash "$FOLLOW" --wake --once "$I" 2>&1)"
+check "(s) draining the same offset again wakes again but records no second mark" \
+    '{"event":"inbox-wake"}|1' "$out|$(grep -c '^mark	' "$I.readback")"
+printf -- '- 19:22Z [telegram from=1 chat=2] yes merge it\n' >> "$I"
+out="$(bash "$FOLLOW" --wake --once "$I" 2>&1)"
+check "(s) a plain reply drained by --wake records no mark" \
+    '{"event":"inbox-wake"}|1' "$out|$(grep -c '^mark	' "$I.readback")"
 
 # --- (g) usage ---------------------------------------------------------------
 bash "$FOLLOW" >/dev/null 2>&1; rc=$?
