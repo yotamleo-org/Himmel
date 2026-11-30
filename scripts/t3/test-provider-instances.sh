@@ -57,6 +57,24 @@ expect_eq "existing chief instance untouched" "$(launch_args "$S" claudeAgent_cl
 expect_eq "covered profile not duplicated" "$(jq -r '.providerInstances|has("claudeAgent_chief")' "$S")" false
 expect_eq "unrelated top-level keys preserved" "$(jq -r '.idleCompaction' "$S")" true
 
+limits_of() { jq -c --arg id "$2" '.providerInstances[$id].config.usageLimits' "$1"; }
+expect_eq "generated profile instance alpha has the limits switch off" "$(limits_of "$S" claudeAgent_alpha)" false
+expect_eq "generated profile instance beta has the limits switch off" "$(limits_of "$S" claudeAgent_beta)" false
+expect_eq "existing covering profile instance has the limits switch off" "$(limits_of "$S" claudeAgent_claude_chief)" false
+expect_eq "built-in claudeAgent keeps its limits row (no switch written)" "$(limits_of "$S" claudeAgent)" null
+expect_eq "non-claude instance gets no limits switch" "$(jq -c '.providerInstances.mine.config.usageLimits' "$S")" null
+
+L1="$T/limits1.json"
+cat > "$L1" <<'JSON'
+{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","displayName":"Claude (alpha)","enabled":true,"config":{"launchArgs":"--settings /old/alpha.json","usageLimits":true}}}}
+JSON
+expect_ok "explicit usageLimits true: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$L1"
+expect_eq "an explicit operator usageLimits value is kept" "$(limits_of "$L1" claudeAgent_alpha)" true
+L2="$T/limits2.json"
+printf '{"providerInstances":{}}' > "$L2"
+expect_ok "deny-only profile instance: apply" env T3_PI_PROFILES=alpha,ghost bash "$GEN" --apply --settings-file "$L2"
+expect_eq "deny-only profile instance has the limits switch off" "$(limits_of "$L2" claudeAgent_ghost)" false
+
 cp "$S" "$T/after1.json"
 expect_ok "second apply exits 0" bash "$GEN" --apply --settings-file "$S"
 expect_ok "second apply leaves file byte-identical" cmp -s "$S" "$T/after1.json"
@@ -141,6 +159,7 @@ expect_eq "copy has the base driver" "$(jq -r '.providerInstances.claudeAgent_al
 expect_eq "copy has the base's current launchArgs" "$(launch_args "$R3" claudeAgent_alpha_relay)" "$(launch_args "$R3" claudeAgent_alpha)"
 expect_eq "copy is named '+ chief relay'" "$(jq -r '.providerInstances.claudeAgent_alpha_relay.displayName' "$R3")" "Claude (alpha) + chief relay"
 expect_eq "copy is enabled" "$(jq -r '.providerInstances.claudeAgent_alpha_relay.enabled' "$R3")" true
+expect_eq "copy carries the base's limits switch off" "$(limits_of "$R3" claudeAgent_alpha_relay)" false
 cp "$R3" "$T/relay3.after1"
 expect_ok "second relay apply exits 0" env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$R3"
 expect_ok "second relay apply is a no-op" cmp -s "$R3" "$T/relay3.after1"

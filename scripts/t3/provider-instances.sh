@@ -11,6 +11,9 @@
 # launchArgs carry a permission-bypass flag (nothing written); rc 96 seam guard refusal (a registered
 # seam differs from the session's launch environment on the anchor copy, or the guard lib is missing;
 # nothing run).
+# Every claudeAgent_<profile> instance (new or already covering a profile) gets config.usageLimits
+# false when it carries none, so T3 skips its usage-limits probe and shows no limits row for it;
+# an explicit value is kept, and the built-in "claudeAgent" instance is left alone.
 # A profile the resolver refuses with rc 4 (a maintainer grant) is skipped with one stderr line.
 # Env seams (tests): T3_PI_RESOLVER (resolver script), T3_PI_PROFILES (comma list),
 # T3_PI_EMPTY_OK (comma list of profiles that resolve to no settings; default "operator"; each
@@ -170,6 +173,12 @@ NEW="$(jq --argjson gen "$GEN" --arg deny "$DENY_ARGS" --arg re "$OWNED_RE" '
   | .providerInstances.claudeAgent = ((.providerInstances.claudeAgent // {"driver":"claudeAgent","displayName":"Claude","enabled":true})
         | if ((.config.launchArgs // "") == "" or ((.config.launchArgs // "") | test($re)))
           then .config = ((.config // {}) + {launchArgs: $deny}) else . end)' "$FILE")" || die 2 "merge failed"
+NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" '
+  def basenames: (.config.launchArgs // "") | [scan("--settings ([^ ]+)")[0] | split("/")[-1]];
+  ([$gen | keys_unsorted[] | . + ".json"]) as $files
+  | reduce ((.providerInstances // {}) | to_entries[] | select(.key != "claudeAgent" and .value.driver == "claudeAgent"
+        and ((.key | ltrimstr("claudeAgent_") | in($gen)) or (.value | basenames | any(. as $b | $files | index($b)))))) as $e (.;
+      .providerInstances[$e.key].config.usageLimits //= false)')" || die 2 "limits switch merge failed"
 NEW="$(printf '%s' "$NEW" | jq --argjson add "$AGY_ADD" '
   reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
     || die 2 "antigravity merge failed"
