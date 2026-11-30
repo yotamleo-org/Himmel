@@ -26,7 +26,7 @@ for _d in $PATH; do
     [ "$_p" != "$_self_dir" ] || continue
     [ -f "$_p/codex" ] && [ -x "$_p/codex" ] || continue
     if [ -L "$_p/codex" ]; then
-        _link="$(readlink "$_p/codex" 2>/dev/null)" || _link=""
+        _link="$(readlink "$_p/codex")" || continue
         [ "${_link##*/}" != "codex-exec-shim.sh" ] || continue
     fi
     _real="$_p/codex"

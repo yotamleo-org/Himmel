@@ -222,6 +222,10 @@ run_hook Bash 'for p in a b; do codex exec "$p"; done'
 [ "$RC" -eq 2 ] && pass "raw run in a for loop blocked" || fail "for-loop codex exec bypassed (rc=$RC)"
 run_hook Bash 'command -v codex exec'
 [ "$RC" -eq 0 ] && pass "command -v lookup of two names allowed" || fail "command -v codex exec blocked (rc=$RC)"
+run_hook Bash 'command codex exec do it'
+[ "$RC" -eq 2 ] && pass "command-prefixed raw run blocked" || fail "command codex exec bypassed (rc=$RC)"
+run_hook Bash "command bash $SD/rogue.sh"
+[ "$RC" -eq 2 ] && pass "command-prefixed script run blocked" || fail "command bash script bypassed (rc=$RC)"
 run_hook Bash 'timeout 600 codex --version'
 [ "$RC" -eq 0 ] && pass "wrapped codex without exec allowed" || fail "wrapped codex --version blocked (rc=$RC)"
 
@@ -234,6 +238,7 @@ chmod +x "$SD/real/codex"
 SHIM_DIR_B="$SD/shimbin-b"
 mkdir -p "$SHIM_DIR_B"
 ln -s "$SCRIPT_DIR/../codex/codex-exec-shim.sh" "$SHIM_DIR_B/codex"
+[ -L "$SHIM_DIR_B/codex" ] && [ -L "$SHIM_DIR/codex" ] || fail "the two shim links were not created"
 run_shim() {
   OUT="$(env -u HIMMEL_CODEX_DISPATCH -u CODEX_EXEC_RAW_OK "PATH=$SHIM_DIR:$SHIM_DIR_B:$SD/real:$PATH" "$@" 2>&1)"
   RC=$?
@@ -260,10 +265,10 @@ printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "$PATH"' > "$SD/native/claude"
 mkdir -p "$SD/lane"
 cp "$SD/native/claude" "$SD/lane/claude-codex"
 chmod +x "$SD/native/claude" "$SD/lane/claude-codex"
-LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/native/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
+LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/native/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
 LAUNCH_FIRST="${LAUNCH_OUT%%:*}"
 case "$LAUNCH_FIRST" in "$SD/shimroot/codex-shim-"*) [ -L "$LAUNCH_FIRST/codex" ] && pass "the worker launcher puts a codex shim dir first on PATH" || fail "no codex link in $LAUNCH_FIRST" ;; *) fail "launcher PATH: $LAUNCH_OUT" ;; esac
-LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/lane/claude-codex" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
+LAUNCH_OUT="$(env -u WORKER_SESSION_REMOTE_CONTROL -u WORKER_SESSION_CODE_MODE -u WORKER_SESSION_PROFILE_NO_SETTING_SOURCES HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/lane/claude-codex" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
 LAUNCH_RC=$?
 [ "$LAUNCH_RC" -eq 0 ] && [ "$LAUNCH_OUT" = "$PATH" ] && pass "a lane launcher keeps its PATH" || fail "lane launcher PATH changed or failed (rc=$LAUNCH_RC): $LAUNCH_OUT"
 

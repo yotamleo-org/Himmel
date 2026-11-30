@@ -101,12 +101,13 @@ CMD="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)"
 # shellcheck disable=SC2016 # regex fragment: the ` and $ are ERE metachars, not shell expansion.
 _SEP='(^[[:space:]]*|[|;&(`][[:space:]]*)'
 # shellcheck disable=SC2016
-_ENVPFX='(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|timeout|nohup|sudo|time|exec|nice|if|then|do|while|until|!|-[ugCDhpRTU][[:space:]]+[A-Za-z0-9_.:/-]+|-[A-Za-z0-9=,._/-]+|[0-9.]+[smhd]?)[[:space:]]+)*'
+_ENVPFX='(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|timeout|nohup|sudo|time|command|exec|nice|if|then|do|while|until|!|-[ugCDhpRTU][[:space:]]+[A-Za-z0-9_.:/-]+|-[A-Za-z0-9=,._/-]+|[0-9.]+[smhd]?)[[:space:]]+)*'
 # shellcheck disable=SC2016
 _CODEX_BASE='([^[:space:]|;&()`]*[/\\])?(codex|codex\.exe)'
 _VERB='([[:space:]]+[^|;&]*)?[[:space:]]exec([[:space:];&|<>()]|$)'
 _raw_in_text() {
-    local text="$1" stripped
+    local text stripped
+    text="$(printf '%s' "$1" | sed -E 's/(^|[^A-Za-z0-9_])command[[:space:]]+-[vV][^;&|]*/\1/g')"
     stripped="$(printf '%s' "$text" | sed -e 's/"[^"]*"//g' -e "s/'[^']*'//g")"
     grep -Eiq "${_SEP}${_ENVPFX}${_CODEX_BASE}${_VERB}" <<<"$stripped" \
         || grep -Eiq "${_SEP}${_ENVPFX}'${_CODEX_BASE}'${_VERB}" <<<"$text" \
