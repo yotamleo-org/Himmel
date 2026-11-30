@@ -191,6 +191,7 @@ _mba_branch_owner() {
     local branch="$1" root="${MERGE_BLOCK_ALERT_HANDOVER_DIR:-${HANDOVER_DIR:-}}" want f doc cwd
     [ -n "$branch" ] && [ -d "$root" ] && command -v jq >/dev/null 2>&1 || return 1
     want="${branch//\//+}"
+    # shellcheck disable=SC2012  # manifest names are chief console names (alnum, - and _), never odd bytes
     while IFS= read -r f; do
         [ -n "$f" ] || continue
         while IFS= read -r doc; do
@@ -202,7 +203,7 @@ _mba_branch_owner() {
             printf '%s\n' "${f%.fleet.json}"
             return 0
         done < <(jq -r '(.workers // .legs // [])[]?.doc // empty' "$f" 2>/dev/null)
-    done < <(find "$root" -maxdepth 3 -type f -name '*.fleet.json' -print0 2>/dev/null | xargs -0 ls -t 2>/dev/null | head -30)
+    done < <(ls -t "$root"/*.fleet.json "$root"/*/*.fleet.json "$root"/*/*/*.fleet.json 2>/dev/null | head -30)
     return 1
 }
 
