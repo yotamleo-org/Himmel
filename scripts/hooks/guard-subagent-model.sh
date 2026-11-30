@@ -20,8 +20,8 @@
 # DENY CONDITION 1, unnamed model (both must hold):
 #   1. tool_input.model is absent, null, empty, or whitespace-only
 # (explicit null counts as absent).
-#   2. tool_input.subagent_type is anything but "fork". A fork always inherits
-#      the parent model and ignores `model`, so a missing one says nothing.
+#   2. tool_input.subagent_type is anything but "fork" (a fork inherits the parent model) or
+#      a named agent whose own file pins sonnet, or haiku with Agent disallowed.
 #
 # DENY CONDITION 2, Haiku is a leaf (both must hold):
 #   1. tool_input.model names Haiku: the word haiku, bounded by a
