@@ -1,0 +1,144 @@
+# Prompt-cache edits: which edits break a running session's cache
+
+Question (operator, decision 1805): does editing `settings.json`, a `CLAUDE.md` or a
+memory file while sessions run throw away their prompt cache and cause a cost burst?
+This page holds **slice 1: a read-only look at the station's own
+session transcripts**. The controlled per-edit runs on a test VM (ticket Plan step 1)
+are the next slice; the last section lists what they must confirm. The cache model and
+the earlier audit are in [`prompt-cache.md`](prompt-cache.md).
+
+## Method
+
+- **Data.** Every session transcript under `~/.claude/projects` modified in the 72 hours
+  to 2026-11-30 15:31 (UTC+1): 3,263 files, 180,690 assistant turns (rows deduplicated by
+  message id), 178,650 with `cache_creation_input_tokens > 0`. Numbers are the
+  `usage` fields as written; nothing is estimated. Nothing was edited and no session was
+  run: the scan read transcripts only, at low I/O priority.
+- **Classes** (same thresholds as `scripts/eval/cache-probe.sh`). A turn is a *rewrite*
+  when its `cache_read` is under half the previous turn's, it created more than it read,
+  and the previous read was at least 20,000, **and** it is not explained by a compaction
+  (a `compact_boundary` row between the two turns, or the context shrank over 25 %) or by
+  the idle gap reaching the session's TTL (3600 s once the session wrote a 1-hour entry,
+  else 300 s). Other classes: `first` (a session's first turn), `normal` (append growth).
+- **Edit times** come from file mtimes (memory folder, user and project files), the
+  primary checkout's pull log, and git commit times. A "live session" is any transcript
+  with a turn inside the window; it is **not** proof the session loaded the edited file.
+
+## Fleet totals, 72 hours
+
+| Class | Turns | cache_creation tokens |
+|---|---|---|
+| normal | 175,157 | 383,857,413 |
+| first turn | 3,220 | 52,298,429 |
+| rewrite (unexplained) | 59 | 19,899,827 |
+| ttl expiry | 79 | 11,571,950 |
+| compaction | 135 | 7,084,395 |
+
+Unexplained rewrites are 4.2 % of all cache written, and **none falls on 2026-11-30**.
+Hourly cache written on 11-30 runs 2.4 M to 16.1 M tokens, all `normal` growth (the
+16.1 M hour at 02:00 is 35 sessions appending, no rewrite). The 11-30 weekly-bank rise
+(42 to 46 percent in one hour) is not a cache-rewrite burst in these transcripts.
+
+## Result 1: fleet-wide spikes (the station-transcript check)
+
+The 59 rewrites sit in **three clusters**, each many sessions within about five minutes
+(times UTC+1); no other five-minute bucket holds more than two.
+
+| Cluster | Onset | Rewriting turns | Tokens written | Edit-side event found |
+|---|---|---|---|---|
+| A | 11-27 23:21:57 to 23:33 | 8 (7 sessions) | 3.50 M | none: no memory, `CLAUDE.md` or settings write; account skills/plugins sync folders last written 23:18:06 and 23:19:19 (about 2.5 min earlier) |
+| B | 11-28 06:36:44 to 06:41:55 (+2 late wakes at 06:56, 07:13) | 34 (about 30 sessions, 7 of them subagents) | 10.90 M (+1.03 M) | none: last memory write 06:31:04; skills sync folder written 06:36:27 |
+| C | 11-29 00:15:04 to 00:19:27 | 15 | 4.47 M | none: first memory write of that night 00:20; skills sync folder written 00:14:38 |
+
+What the rewrites have in common:
+
+- **The static head mostly stayed warm.** Most rewriting turns still read a small head
+  (7,341 to 29,693 tokens, one value per session profile; a few read 0) and wrote 35 k to
+  930 k. That is the signature of a break just after the built-in tools block, not of a
+  TTL or a new session.
+- **A tool-list change precedes it.** In the cluster-B session read turn by turn, a
+  `deferred_tools_delta` removed the five `qmd` MCP tools and an `mcp_instructions_delta`
+  removed the `qmd` server at 06:36:32; the next turn (06:36:54) read 7,341 and wrote
+  698,941. Across the whole 72 hours, **23 of the 50 unexplained main-session rewrites
+  had such a delta in the 240 s before them, 20 of them with removed tool names**; the
+  sampled base rate of a delta before an ordinary turn is 14.9 % (almost all of them
+  additions). The other 27 left no delta row, so the cause is open for them.
+- **Not sufficient on its own.** Of 83 removal deltas whose next turn could be judged, 70
+  were followed by a kept cache and 13 by a rewrite; a removal that drops a tool the
+  session never loaded is invisible to the prefix.
+- **Not the binary.** The Claude Code binary did not change in the window (2.1.332
+  linked since 11-25).
+- **The synced skills/plugins rounds line up but are not sufficient.** Clusters B and C
+  begin 17 s and 26 s after the account sync wrote its manifest. The round written at
+  2026-11-30 15:32:58 had 15 live sessions and **0** rewrites.
+
+Conclusion for step 2: three real fleet-wide rewrite spikes in 72 hours, 19.9 M tokens
+in the clusters, **none matched to a `settings.json`, `CLAUDE.md` or memory edit**; the
+best-matched cause is a change of the MCP tool list (a `qmd` disconnect) landing on every
+live session at once. Cause is correlated, not yet reproduced.
+
+## Result 2: the table of edit kinds
+
+Each row is a natural experiment: an edit that happened while sessions were live, and the
+rewrites among those sessions in the 15 to 35 minutes after it. "Live" counts every
+session with a turn in the window (an upper bound on the sessions that loaded the file).
+
+| Edit kind | Edit observed | Live sessions after | Rewrites | Reading |
+|---|---|---|---|---|
+| memory file (not the index) | 11-28 01:14:21, one file | 41 | 0 | keeps |
+| memory file | 11-28 03:13:48, one file | 42 | 0 | keeps |
+| memory files | 11-28 06:00 to 06:31, 13 files | 65 | 0 | keeps |
+| memory files | 11-29 00:35 to 00:45, 151 files | 23 | 0 | keeps |
+| memory files | 11-29 01:25 to 01:35, about 650 files | 36 | 0 | keeps |
+| memory index `MEMORY.md` | 11-29 06:18:13 | 24 | 0 | keeps |
+| user `CLAUDE.md` | 11-28 04:29:49 | 58 | 0 | keeps |
+| user `settings.json` | 11-30 14:41:39 | 16 | 0 | keeps |
+| remote (managed) settings sync | 11-30 10:59:58 | 20 | 0 | keeps |
+| root `CLAUDE.md` in the primary checkout | pulls 11-30 06:54:34 and 10:50:56 | 3 and 2 (cwd = primary) | 0 | keeps, thin |
+| project `.claude/settings.json` in the primary | pulls after commits 11-29 21:48 and 11-30 01:36 | 2 and 2 (cwd = primary) | 0 | keeps, thin |
+| hook scripts | at least 60 primary pulls 11-30 03:58 to 15:24 | 166 across the day | 0 | keeps (indirect: hook text never enters the prompt) |
+| nested `CLAUDE.md` | commit 11-29 20:21 (hooks folder) | no session shown to load it | n/a | **unmeasured** |
+| local settings (`settings.local.json`) | no edit seen | n/a | n/a | **unmeasured** |
+| MCP server drops tools mid-session (`qmd`) | clusters A, B, C | 7 to 34 per cluster | 59 turns | **breaks**, see Result 1 |
+
+The memory rows are the strongest: about 820 file writes over five bursts with up to 65
+sessions live, and no rewrite in any window. The rows resting on 2 or 3 sessions say
+only that nothing was seen.
+
+The earlier estimate of "one extra cache write of about 4 k tokens per session started
+after an index edit" (`prompt-cache.md` audit row 9) is **not** re-measured here:
+a new session's first turn is not separable from a normal start in these transcripts.
+
+## Proposed cache-safe forms (named, not built)
+
+Only one kind breaks the cache in these data. Proposals, in the order to try:
+
+1. **Hold the `qmd` daemon still while sessions run.** Restart or replace it only at a
+   session boundary (a fleet pause, a compaction, a hand-over); batch every daemon
+   restart into one.
+2. **Reconnect with the same tool list.** A reconnect that re-announces the identical
+   tools should leave the prefix unchanged; test it before relying on it.
+3. **Keep the MCP tools out of the cached prefix.** Load them through the deferred route
+   only for roles that use them, so a server dropping does not move the block every
+   session carries.
+
+Edits to settings, `CLAUDE.md` and memory need no cache-safe form on this evidence.
+
+## What the VM slice must confirm
+
+Per edit kind, one session with a stable context, one edit, one turn, read
+`cache_read_input_tokens` and `cache_creation_input_tokens` from that turn; each kind at
+least twice with a no-edit control between: user, project and local settings, root and
+nested `CLAUDE.md`, memory index and file, a hook script. Plus the two mechanisms found
+here: (a) disconnect and reconnect an MCP server mid-session, once with the same tool list
+and once with fewer tools; (b) rewrite the synced skills manifest. `cache-probe.sh
+invalidation --event` is the reader.
+
+## Limits
+
+- Transcripts hold the sessions that happened to be live; edit times are not controlled
+  and the load of an edited file by a given session is not shown.
+- Clusters are matched to a tool-list change in 23 of 50 rewrites; 27 are unattributed.
+- The scan covers 72 hours; account-sync rounds before that left no timestamp (a folder
+  keeps only its last write).
+- Subagent transcripts are counted; their short names can collide in the session count.
