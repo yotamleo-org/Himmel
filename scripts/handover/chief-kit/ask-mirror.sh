@@ -78,6 +78,14 @@ def squeeze(t):
 def digest(*parts):
     return hashlib.sha256("\0".join(parts).encode()).hexdigest()
 mark = re.compile(r"^[ \t]*(?:(?:\d+[.)]|[-*•])[ \t]*)?Needs you:")
+bang = re.compile(r"^[ \t]*!\s+\S")
+item = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])\s")
+def cmd(l):
+    if bang.match(l):
+        return l.strip()
+    if re.match(r"^(?: {4}|\t)[ \t]*\S", l) and not item.match(l):
+        return re.sub(r"^(?: {4}|\t)", "", l).rstrip()
+    return None
 while i < n:
     m = mark.match(lines[i])
     if not m:
@@ -92,6 +100,8 @@ while i < n:
     while i < n and lines[i].strip() and not mark.match(lines[i]):
         if lines[i].lstrip().startswith("```"):
             c, i = fence(i); codes.append(c)
+        elif bang.match(lines[i]):
+            codes.append(lines[i].strip()); i += 1
         else:
             more.append(squeeze(lines[i])); i += 1
     j = i
@@ -99,6 +109,11 @@ while i < n:
         j += 1
     if j < n and lines[j].lstrip().startswith("```"):
         c, i = fence(j); codes.append(c)
+    elif j < n and cmd(lines[j]) is not None:
+        run = []
+        while j < n and cmd(lines[j]) is not None:
+            run.append(cmd(lines[j])); j += 1
+        codes.append("\n".join(run)); i = j
     p = "\n".join([first_p] + more).strip()
     nf = "\n".join([first_n] + more).strip()
     nc = " ".join(nf.split())

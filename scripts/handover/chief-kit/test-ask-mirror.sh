@@ -225,6 +225,30 @@ check "R17 control: the marker after a list number posts" "$(ncalls)" "1"
 run chief-sid "- Needs you: R17 bullet"
 check "R17 control: the marker after a bullet posts" "$(ncalls)" "1"
 
+echo "R18: a bang line after the ask, past a blank line, goes alone in its own message"
+run chief-sid $'Needs you: R18 paste the next line into a terminal and tell me done.\n\n! bash /home/u/r18.sh --apply\n\nDone for now.'
+check "R18 two posts" "$(ncalls)" "2"
+check "R18 first is the ask without the line" "$(sed -n 1p "$CALLS")" \
+    "reply|--chief|FIX-nextleg-chief|--owed|ask-K|--doc|$CHIEF_DOC|--kind|chief-ask|operator|Needs you: R18 paste the next line into a terminal and tell me done."
+check "R18 second is the line alone" "$(sed -n 2p "$CALLS")" \
+    "reply|--chief|FIX-nextleg-chief|--owed|ask-K-code|--doc|$CHIEF_DOC|--kind|chief-ask|operator|! bash /home/u/r18.sh --apply"
+
+echo "R19: a bang line right under the ask is not folded into the ask"
+run chief-sid $'Needs you: R19 paste the next line.\n! bash /home/u/r19.sh'
+check "R19 two posts" "$(ncalls)" "2"
+check "R19 first is the ask alone" "$(posted_text | sed -n 1p)" "Needs you: R19 paste the next line."
+check "R19 second is the line alone" "$(posted_text | sed -n 2p)" "! bash /home/u/r19.sh"
+
+echo "R20: an indented command block after the ask goes alone, dedented"
+run chief-sid $'Needs you: R20 run the commands below.\n\n    bash /home/u/r20a.sh\n    bash /home/u/r20b.sh\n\nDone for now.'
+check "R20 two posts" "$(ncalls)" "2"
+check "R20 first is the ask alone" "$(posted_text | sed -n 1p)" "Needs you: R20 run the commands below."
+check "R20 second is both commands, dedented" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'bash /home/u/r20a.sh\nbash /home/u/r20b.sh'
+
+echo "R21: an indented list item under the ask stays in the ask"
+run chief-sid $'Needs you: R21 pick one.\n    - option A\n    - option B'
+check "R21 one post" "$(ncalls)" "1"
+
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 echo "ask-mirror: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

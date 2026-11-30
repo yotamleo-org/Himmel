@@ -10251,3 +10251,31 @@ for (const [file, signed] of [["spec", false], ["spec", true], ["plan", false]] 
     expect(JSON.parse((await statusCli(dir, CAP_KEY, "--specs", t.specs, "--json")).out).edited).toEqual([path]);
   });
 }
+
+const ASK_LINE = "Needs you: paste the line below into a terminal and tell me done.";
+async function askParts(kind: string, text: string): Promise<string[]> {
+  const x = await route(["--kind", kind, "operator", text]);
+  expect(x.code).toBe(0);
+  return operatorOutbox(x.r).map((m) => m.text);
+}
+
+test("K1: a Needs you ask followed by a fenced command goes out as the ask, then the command alone", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n\`\`\`\nbash /home/u/fix.sh --apply\n\`\`\``)).toEqual([ASK_LINE, "bash /home/u/fix.sh --apply"]);
+});
+
+test("K2: a Needs you ask followed by a bang line goes out as the ask, then the line alone", async () => {
+  expect(await askParts("chief-ask", `${ASK_LINE}\n\n! bash /home/u/fix.sh --apply`)).toEqual([ASK_LINE, "! bash /home/u/fix.sh --apply"]);
+});
+
+test("K3: a Needs you ask followed by an indented command block goes out as the ask, then the command alone", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    bash /home/u/fix.sh --apply\n    bash /home/u/other.sh`)).toEqual([ASK_LINE, "bash /home/u/fix.sh --apply\nbash /home/u/other.sh"]);
+});
+
+test("K4: an ask with no command, a numbered list and a reply with a fence but no ask each stay as sent", async () => {
+  const plain = "Needs you: say yes to start the build.";
+  expect(await askParts("chief-reply", plain)).toEqual([plain]);
+  const numbered = "Needs you:\n1. say yes to the build.\n    - detail kept in the ask\n2. say no to the audit.";
+  expect(await askParts("chief-reply", numbered)).toEqual([numbered]);
+  const noAsk = "Done. The fix is:\n\n```\nbash /home/u/fix.sh\n```";
+  expect(await askParts("chief-reply", noAsk)).toEqual([noAsk]);
+});

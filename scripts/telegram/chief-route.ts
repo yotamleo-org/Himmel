@@ -2605,6 +2605,35 @@ function partEnd(s: string, budget: number): number {
   return /[\uD800-\uDBFF]/.test(head[budget - 1]) ? budget - 1 : budget;
 }
 
+const ASK_LINE_RE = /^\s*(?:\(\d+\/\d+\)\s*)?(?:\d+[.)]\s*)?Needs you:/;
+const LIST_ITEM_RE = /^\s*(?:[-*•]|\d+[.)])\s/;
+export function splitAskCode(text: string): string[] {
+  const lines = text.split("\n");
+  const ask: string[] = []; const code: string[] = [];
+  let seenAsk = false; let prevBlank = false; let prevCode = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (ASK_LINE_RE.test(line)) seenAsk = true;
+    if (seenAsk && line.trimStart().startsWith("```")) {
+      i++;
+      while (i < lines.length && !lines[i].trimStart().startsWith("```")) code.push(lines[i++]);
+      prevBlank = false; prevCode = true;
+      continue;
+    }
+    const bang = seenAsk && /^\s*!\s+\S/.test(line);
+    const indented = seenAsk && /^(?: {4}|\t)\s*\S/.test(line) && !LIST_ITEM_RE.test(line) && (prevBlank || prevCode);
+    if (bang || indented) { code.push(bang ? line.trim() : line.replace(/^(?: {4}|\t)/, "")); prevBlank = false; prevCode = true; continue; }
+    ask.push(line);
+    prevBlank = line.trim() === ""; prevCode = false;
+  }
+  const askText = ask.join("\n").trimEnd(); const codeText = code.join("\n").trim();
+  return askText && codeText ? [askText, codeText] : [text];
+}
+
+function replyParts(kind: string | undefined, text: string): string[] {
+  return (kind === "chief-reply" || kind === "chief-ask" ? splitAskCode(text) : [text]).flatMap((p) => splitParts(p));
+}
+
 export function splitParts(text: string, limit = TELEGRAM_PART_LIMIT): string[] {
   if (text.length <= limit) return [text];
   for (let digits = 1; ; digits++) {
@@ -2686,7 +2715,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
   const requests: string[] = [];
   let askGroup: number | undefined;
   if (cls === "escalate") {
-    let parts = splitParts(sent);
+    let parts = replyParts(kind, sent);
     if (owed) {
       const base = await owedBase();
       parts = await queueOwedRequest(root, owedTo, o.consoleName!, base, text, parts, o.receiptOnly ?? false, owedTo !== chatId ? { chat: chatId, group: resolveKind(table, kind)?.group ?? "routed" } : undefined, o.owedIdentity);
