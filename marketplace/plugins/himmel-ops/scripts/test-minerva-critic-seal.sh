@@ -175,6 +175,13 @@ for w in 'sign-shape' '--lint'; do
 done
 w='sign-shape <spec> --plan <plan> --lint'
 case "$STAGE4" in *"$w"*) pass "f: Stage 4 names $w" ;; *) fail "f: Stage 4 names $w" ;; esac
+for w in 'critic writes its return to the verdict file itself' 'hands back only the verdict file path, its `READ-SHA256` lines and its verdict line' 'never copy the return into your own context to save it'; do
+  case "$STAGE2" in *"$w"*) pass "f: Stage 2 holds: $w" ;; *) fail "f: Stage 2 holds: $w" ;; esac
+done
+w="write the critic's return verbatim"
+case "$STAGE2" in *"$w"*) fail "f: Stage 2 no longer has the writer copy the return: $w" ;; *) pass "f: Stage 2 no longer has the writer copy the return" ;; esac
+w='the plan critic writes its return itself'
+case "$STAGE4" in *"$w"*) pass "f: Stage 4 holds: $w" ;; *) fail "f: Stage 4 holds: $w" ;; esac
 TERMINAL="$(awk '/^## Terminal/{f=1;next} /^## /{f=0} f' "$SKILL" | flat)"
 for w in 'sign-check' 'READY-TO-SIGN'; do
   case "$TERMINAL" in *"$w"*) pass "f: Terminal holds: $w" ;; *) fail "f: Terminal holds: $w" ;; esac

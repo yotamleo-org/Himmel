@@ -491,7 +491,13 @@ token_residual() {
 token_rc=0
 token_residual "${known_tokens[@]}" </dev/null || token_rc=$?
 check "8 every known release token was actually captured" "$token_rc" "0"
-leak_lines="$(grep -rhEi "$BANNED" "$root" 2>/dev/null | leak_scan)"
+temp_root_leaks() {
+    local prefix_re
+    prefix_re="$(printf '%s' "$1" | sed 's/[][\.*^$|(){}+?/#]/\\&/g')"
+    local strip="s#(^|[[:space:]\"'\`*(])$prefix_re(/|\$|[[:space:]\"'\`*)])#\1\2#g"
+    sed -E -e "$strip" -e "$strip" | leak_scan
+}
+leak_lines="$(grep -rhEi "$BANNED" "$root" 2>/dev/null | temp_root_leaks "$tmp")"
 leak_residual="$(printf '%s\n' "$leak_lines" | token_residual "${known_tokens[@]}")"
 check "8 no leak under the temp handover root (excluding exact release-token lines)" \
     "$(printf '%s\n' "$leak_residual" | grep -c .)" "0"
@@ -504,6 +510,37 @@ check "8 negative control: a known token plus a banned value remains a leak" \
 empty_rc=0
 printf '%s\n' "$mixed_line" | token_residual "$token1" "" >/dev/null 2>&1 || empty_rc=$?
 check "8 negative control: an empty token capture is rejected" "$empty_rc" "2"
+pfx8='/srv/over''lord/himmel_tmp/x'
+check "8 control: the temp-root prefix alone is not a leak" \
+    "$(printf '%s/doc.md note\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
+check "8 control: a banned word beside the temp-root prefix on the same line still fails" \
+    "$(printf '%s/doc.md and over''lord\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "1"
+check "8 control: a path beside the temp root still fails" \
+    "$(printf '/srv/over''lord/other/doc.md\n' | temp_root_leaks "$pfx8" | grep -c .)" "1"
+check "8 control: a sibling directory that only starts with the temp-root path still fails" \
+    "$(printf '%s-other/doc.md\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "1"
+check "8 control: a sibling directory that adds a plus to the temp-root path still fails" \
+    "$(printf '%s+other/doc.md\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "1"
+check "8 control: the temp-root path inside a longer absolute path still fails" \
+    "$(printf '/mnt/mirror%s/doc.md\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "1"
+check "8 control: the temp-root path inside quotes is not a leak" \
+    "$(printf '"path":"%s/doc.md"\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
+check "8 control: a sibling that adds an at sign or a colon to the temp-root path still fails" \
+    "$(printf '%s@x/doc.md\n%s:x/doc.md\n/mnt/mirror@%s/doc.md\n' "$pfx8" "$pfx8" "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "3"
+check "8 control: three temp-root paths one space apart are not a leak" \
+    "$(printf '%s %s %s\n' "$pfx8" "$pfx8" "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
+check "8 control: the temp-root path in markdown bold is not a leak" \
+    "$(printf '**%s/doc.md** and **%s**\n' "$pfx8" "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
+check "8 control: the temp-root path in parentheses is not a leak" \
+    "$(printf '(%s/doc.md) and (%s)\n' "$pfx8" "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
+check "8 control: an equals sign before or a bracket after the temp-root path still fails" \
+    "$(printf '/mnt/mirror=%s/doc.md\n%s]other/doc.md\n' "$pfx8" "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "2"
+check "8 control: the temp-root path as the whole line is not a leak" \
+    "$(printf '%s\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
+seed8="$tmp/leakseed8"; mkdir -p "$seed8"
+printf 'doc under %s says over''lord\n' "$tmp" > "$seed8/doc.md"
+check "8 control: a banned word seeded in a fixture doc under the suite temp root still fails" \
+    "$(grep -rhEi "$BANNED" "$seed8" | temp_root_leaks "$tmp" | grep -c .)" "1"
 check "8 no leak in chief.sh" "$(leak_free "$C")" "yes"
 check "8 no leak in test-chief.sh" "$(leak_free "$HERE/test-chief.sh")" "yes"
 check "8 no leak in test-chief-b.sh" "$(leak_free "$HERE/test-chief-b.sh")" "yes"

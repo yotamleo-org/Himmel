@@ -386,12 +386,19 @@ charter, and give the critic no hash yourself:
 Anything else the critic opens as evidence (cited code, the estimate record) is
 not under review and is not sealed.
 
-**Save every critic return as a verdict file.** After each round,
-write the critic's return verbatim, in both modes, to
-`<spec-file>.critic-spec-r<n>.md` beside the spec (`<n>` = the round, from 1).
-Its last line is the verdict: `SPEC CLEAN`, or `SPEC FINDINGS <count>`. If the
-critic did not end with that line, append it yourself (`<count>` = the findings
-in the return). Never edit the critic's text. `jira release operator spec`
+**The critic saves every return as a verdict file.** Name this absolute path in
+its prompt: `<spec-file>.critic-spec-r<n>.md` beside the spec (`<n>` = the round,
+from 1), and tell it to write its whole return there itself with the Write tool,
+in both modes: the findings, the `READ-SHA256` lines and, last, the verdict line.
+The critic writes its return to the verdict file itself and hands back only the
+verdict file path, its `READ-SHA256` lines and its verdict line, so you never copy
+the return into your own context to save it. Read the file only to fix findings
+(a `CLEAN` return needs no read). Its last line is the verdict: `SPEC CLEAN`, or
+`SPEC FINDINGS <count>`. Check it with `tail -n 1 <verdict-file>`: it must equal
+the verdict line the critic handed back. A missing file, or any other last line,
+is an unreliable return: ask the same critic to write the file again and check
+again; if it cannot, run the round again. Never append to or edit the critic's
+text. `jira release operator spec`
 signs the spec with the last round's file and hashes it. It refuses a last line
 in any other form. The normal `FINDINGS` path requires the spec's
 `## Critic rounds` section to give each residual one line that names the round
@@ -404,7 +411,7 @@ on frozen capped artifacts, the frozen nonblocking carry route below may apply.
 
 **Seal each return to the bytes the critic read.** Straight after saving a return,
 before any fix and whatever its verdict, run one command per file under review,
-typed as one literal line, with the sha from that file's `READ-SHA256` line:
+typed as one literal line, with the sha from that file's `READ-SHA256` line the critic handed back:
 
 ```bash
 bash <himmel>/scripts/handover/chief-kit/critic-seal.sh <verdict-file> <file under review> <sha the critic quoted>
@@ -413,7 +420,8 @@ bash <himmel>/scripts/handover/chief-kit/critic-seal.sh <verdict-file> <file und
 It adds `CONTENT-SHA256 <sha> <relative path>` above the verdict line, and
 send-file re-hashes that file. Never hash a file yourself to fill a gap, and never
 write that line by hand. A return with no quote line for a file: ask the same
-critic for it if that run still answers, and keep its reply verbatim in the return.
+critic for it if that run still answers, and have it insert its reply verbatim
+above the verdict line in its verdict file, and hand the quote back.
 If it no longer answers, that file gets no seal and the next round reads it. At
 the cap there is no next round: the page stays refused, and a further round
 needs a record (At the cap, below).
@@ -425,7 +433,8 @@ A refused seal names its cause, and each has one next step:
   `hashes to` means `sha256sum` is missing: report it.
 - `does not quote`, `not a sha256`, `not found`: a typing slip. Read the return
   again and type it once more.
-- `last line`: append the verdict line as above, then type it once more.
+- `last line`: ask the critic to write its file again, as above, then type every
+  seal for that file once more, the earlier ones too.
 - `already seals`: that file is done; go on to the next.
 - `needs a blocking finding in round 5`: round 5 left no blockers; use the
   frozen nonblocking carry route below if eligible.
@@ -564,9 +573,10 @@ fix → re-critic until clean, **cap 5 rounds**, counted per ticket in the same
 round ledger and capped by the same table as Stage 2. A plan round 6 is a closure
 check too: build its input with `closure-pack <KEY> plan --specs <bucket>/specs`.
 
-Save each return as Stage 2 does, beside the **spec** (not the plan):
-`<spec-file>.critic-plan-r<n>.md`, ending in `PLAN CLEAN` or
-`PLAN FINDINGS <count>`.
+As in Stage 2, the plan critic writes its return itself, to a verdict file beside
+the **spec** (not the plan): `<spec-file>.critic-plan-r<n>.md`, ending in
+`PLAN CLEAN` or `PLAN FINDINGS <count>`, and hands back only that path, its
+`READ-SHA256` lines and its verdict line.
 
 Resolve `$S` with the resolver from the Mode section, then run
 `bash "$S/minerva-trace-lint.sh" <spec-file> <plan-file>` once before the first
