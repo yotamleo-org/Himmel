@@ -1082,6 +1082,7 @@ I="$(new_inbox rb1)"
 rb_mixed='- 19:21Z [telegram from=1 chat=2 answers=4] Yes we should verify as part of completion of the work'
 printf '%s\n' "$rb_mixed" >> "$I"
 rb_arm_out "$I" "$WORK/rb1.out"
+check "(rb1) the wake ends the wait with exit 0" "0" "$rc"
 check "(rb1) the wake is the telegram block, then the line, then READ-BACK-OWED for ask 4" \
     "$(printf 'WAKE telegram\n%s\nREAD-BACK-OWED rb=1 ask=4 reply="Yes we should verify as part of completion of the work"' "$rb_mixed")" \
     "$(sed 's/ — send the operator.*//' "$WORK/rb1.out")"
@@ -1096,6 +1097,7 @@ check "(rb2) and records no second mark" "1" "$(grep -c '^mark	' "$I.readback" 2
 I="$(new_inbox rb3)"
 printf -- '- 19:22Z [telegram from=1 chat=2 answers=4] yes merge it\n' >> "$I"
 rb_arm_out "$I" "$WORK/rb3.out"
+check "(rb3) the wake ends the wait with exit 0" "0" "$rc"
 check "(rb3) a plain yes wakes with the block and the line only" "WAKE telegram|- 19:22Z [telegram from=1 chat=2 answers=4] yes merge it|0" \
     "$(sed -n 1p "$WORK/rb3.out")|$(sed -n 2p "$WORK/rb3.out")|$(grep -c 'READ-BACK-OWED' "$WORK/rb3.out")"
 check "(rb3) and records no mark" "none" "$([ -e "$I.readback" ] && echo some || echo none)"
