@@ -119,6 +119,36 @@ aren't trusted/loaded. Re-check §3/§4.
   `Stop` on `codex exec`) remain follow-ups; the security guards in §6 *are*
   live-verified.
 
+## 8. T3 design and creative profiles (`codex_design`, `codex_creative`)
+
+A Codex thread in T3 Code can start on the same skills as an Antigravity profile. This is operator setup,
+run once from the primary checkout; nothing here is done by `himmel-update`. How it works, and what it
+drops from the Antigravity set: [`docs/internals/codex-profiles.md`](../internals/codex-profiles.md).
+
+```bash
+bash scripts/t3/antigravity-profiles.sh --apply --profile creative     # fetches the pinned skills (once)
+bash scripts/codex/codex-profiles.sh --list                            # design, creative
+bash scripts/codex/codex-profiles.sh --apply                           # plugin per profile, written disabled in config.toml
+bash scripts/codex/codex-profiles.sh --check                           # OK codex_design, OK codex_creative
+bash scripts/t3/provider-instances.sh --apply --settings-file ~/.t3/userdata/settings.json
+```
+
+Paste the `codex_*` lines `provider-instances.sh` prints into `.t3.instance_allowlist` in
+`~/.himmel/config.json`, then start a thread on `codex_creative` in T3 and sign in with ChatGPT (each
+non-default instance has its own `auth.json`; do not copy it). Then:
+
+```bash
+bash scripts/codex/codex-profiles.sh --smoke --profile creative
+```
+
+Every line must be PASS (the sign-in line is INFO). The skills line fails when Codex's skill budget drops a
+skill. For the CLI, `bash scripts/codex/codex-profiles.sh --exec creative -- exec "<prompt>"` runs Codex on
+the profile.
+
+Free Higgsfield generations (MAGI-2, Genjutsu, Genjutsu Lite) go through the Higgsfield app on a ChatGPT
+sign-in; the `higgsfield` command line cannot spend them. Live check, from a scratch directory:
+`codex exec "Using the Higgsfield app, call its balance tool and report free_gens_remaining; generate nothing."`
+
 ## See also
 
 - [`docs/internals/harness-compat.md`](../internals/harness-compat.md) — full compat matrix, the Codex deep-dive, and Cursor/Copilot/Gemini.

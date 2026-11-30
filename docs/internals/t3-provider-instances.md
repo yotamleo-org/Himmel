@@ -82,6 +82,36 @@ the Claude entries go ahead.
 - Run `antigravity-profiles.sh --apply` first: T3 starts an instance the moment it is in its settings, and
   a home that `--check` has not passed has no himmel hooks. The operator runs it, on the live home.
 
+## Codex profile instances
+
+One `providerInstances.codex_<profile>` entry per profile that `scripts/codex/codex-profiles.sh --list`
+names (see `docs/internals/codex-profiles.md`), only when that profile's plugin is ready:
+
+```json
+{ "driver": "codex", "displayName": "Codex (<profile>)", "enabled": true,
+  "config": { "launchArgs": "-c plugins.\"himmel-<profile>@himmel-codex-profiles\".enabled=true" } }
+```
+
+The script runs `T3CODE_HOME=<X> codex-profiles.sh --check --profile <p>` (`<X>` as for Antigravity) and,
+on `OK codex_<p>`, `codex-profiles.sh --launch-args <p>` for the `launchArgs` value.
+
+| check outcome | entry absent | entry present |
+|---|---|---|
+| rc 0 and stdout `OK codex_<p>` | add the entry above | kept as is |
+| rc 1 and stdout `NOT OK codex_<p>...` | no entry; says `skipped, plugin not ready (run: bash scripts/codex/codex-profiles.sh --apply --profile <p>)` | kept as is; says `plugin is stale, run --apply` |
+| anything else, or `--list` or `--launch-args` fails | nothing written, the output shown, rc 2 | same |
+
+- The new id is printed among the allowlist lines to paste.
+- An existing `codex_<p>` and the built-in `codex` instance are never edited or removed.
+- No `_relay` copy is made of any `codex_*` id (skipped with a warning, as for Antigravity); the built-in
+  `codex` id keeps the `T3_PI_BUILTIN_RELAY` rule below.
+- The `launchArgs` scan covers every instance. Besides `--dangerously-skip-permissions` and `bypassPermissions`
+  it refuses `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-bypass-hook-trust` and
+  `sandbox_mode` set to `danger-full-access`: rc 3, nothing written.
+- Seam: `T3_PI_CODEX_PROFILES` replaces the `codex-profiles.sh` path (tests); it is registered in
+  `scripts/chokepoints.json`.
+- Run `codex-profiles.sh --apply` first. The instance needs its own ChatGPT sign-in on its first thread.
+
 ## Relay copies (`.t3.relay_instances`)
 
 A relay-marked instance is the one-click switch for a thread to reach the chief.
