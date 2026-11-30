@@ -47,10 +47,6 @@
 #       segment at all) keep the rewrite. 3g: a mixed forward/backslash cwd
 #       whose worktree segment itself uses backslashes still drops (see the
 #       inline justification).
-#   15. The real block-read-secrets.sh, fed a `cat .env` text payload in a
-#       scrubbed environment, exits 2 with its own refusal message; a
-#       `cat README.md` control exits 0. rtk allows every rewrite, so this
-#       guard is the fence for secret reads; the row never runs rtk.
 
 set -euo pipefail
 
