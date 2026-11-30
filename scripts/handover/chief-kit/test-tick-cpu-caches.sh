@@ -64,7 +64,7 @@ export TICK_LAUNCH_DIR="$W/chief-work" TICK_PROJECTS_DIR="$W/projects"
 export TOKEN=t WORKERS=''
 export HIMMEL_RELEASE_STATE_DIR="$W/releases" USER_SLUG=tester TICK_RMQ_CLI="$W/index.js"
 export CADENCE_USAGE_CACHE="$W/usage.json"
-unset TICK_RMQ_PROBE TICK_RMQ_TTL TICK_FLEET_CENSUS_TTL TICK_FORK_WINDOW_MIN
+unset TICK_RMQ_PROBE TICK_RMQ_TTL TICK_FLEET_CENSUS_TTL TICK_FORK_WINDOW_MIN CHIEF_WAIT_INTERVAL CADENCE_USAGE_LANE WORKER_SESSION_LANE
 mkdir -p "$W/releases/R1" "$W/home/.himmel/state/jira-mirror/HIMMEL" "$W/home/.config/himmel/release"
 for f in events.jsonl operator.jsonl requests.jsonl rulings.jsonl lease.json release.json; do printf '%s\n' "$f" > "$W/releases/R1/$f"; done
 printf '%s\n' key > "$W/home/.config/himmel/release/R1.key"
@@ -147,6 +147,10 @@ touch -d '200 seconds ago' "$W"/state/tick-rm-state-* "$W"/state/tick-fleet-cens
 tick > /dev/null
 check 'state: a kept answer one wait interval old (180 s) is still served by default' '1' "$(calls "$W/state-calls")"
 check 'census: a kept answer one wait interval old (180 s) is still served by default' '1' "$(calls "$W/census-calls")"
+reset; state '[]'
+CHIEF_WAIT_INTERVAL=08 tick > /dev/null
+CHIEF_WAIT_INTERVAL=08 tick > /dev/null
+check 'state: a zero-padded wait interval (08) is read as decimal, so the second tick is served from the kept answer' '1' "$(calls "$W/state-calls")"
 reset; state '[]'
 tick > /dev/null
 touch -d '10 minutes ago' "$W"/state/tick-rm-state-* "$W"/state/tick-fleet-census-*

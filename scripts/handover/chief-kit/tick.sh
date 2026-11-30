@@ -83,6 +83,7 @@ tick_cache_age() {
     printf '%s\n' "$(( $(date +%s) - m ))"
 }
 tick_wait_gap="${CHIEF_WAIT_INTERVAL:-180}"; case "$tick_wait_gap" in '' | *[!0-9]*) tick_wait_gap=180 ;; esac
+tick_wait_gap=$((10#$tick_wait_gap))
 # handover_root reads only the live env; feed it the .env HANDOVER_DIR first.
 # shellcheck disable=SC1091
 if . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null; then load_dotenv HANDOVER_DIR USER_SLUG 2>/dev/null || true; fi
