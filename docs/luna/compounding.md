@@ -21,7 +21,7 @@ kinds of knowledge into the same vault:
 
 ```
 Capture → Triage → Synthesize
-   ↑                                        |
+   ↑                   |
    └────────────── vault grows ─────────────┘
 ```
 
