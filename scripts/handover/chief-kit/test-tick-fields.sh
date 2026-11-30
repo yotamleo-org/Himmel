@@ -1202,10 +1202,19 @@ unset TICK_FLEET_RT_TTL
 mkdir -p "$fr_root/fr-cache" "$fr_root/fr-nocache"
 python3 -I "$fr_build" "$fr_root/fr-cache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
 contains 'cache: the first read finds the one gone session' "$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")" 'stale-attempts=1'
-python3 -I "$fr_build" "$fr_root/fr-cache" 35 active "live1:live:$fr_live"
-contains 'cache: a second tick inside the window keeps the cached stale-attempts=1' "$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")" 'stale-attempts=1'
+python3 -I "$fr_build" "$fr_root/fr-cache" 40 active "live1:live:$fr_live"
+fr_moved="$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")"
+contains 'cache: a control rewrite inside the window is read at once, stale-attempts=0' "$fr_moved" 'stale-attempts=0'
+contains 'cache: the rewritten family target is read at once' "$fr_moved" ' fleet=31/40(policy-cap=50)'
+mkdir -p "$fr_root/fr-live"
+sleep 300 & fr_ended=$!
+python3 -I "$fr_build" "$fr_root/fr-live" 35 active "live1:live:$fr_live" "wait1:live:$fr_ended"
+contains 'cache: a session that is still running is not stale' "$(fr_tick "$fr_census" "$fr_root/fr-live/chief.fleet.json")" 'stale-attempts=0'
+kill "$fr_ended" 2>/dev/null
+wait "$fr_ended" 2>/dev/null
+contains 'cache: a session that ended inside the window keeps the cached stale-attempts=0' "$(fr_tick "$fr_census" "$fr_root/fr-live/chief.fleet.json")" 'stale-attempts=0'
 export TICK_FLEET_RT_TTL=0
-contains 'control: a zero window reads the records afresh, stale-attempts=0' "$(fr_tick "$fr_census" "$fr_root/fr-cache/chief.fleet.json")" 'stale-attempts=0'
+contains 'control: a zero window finds the ended session, stale-attempts=1' "$(fr_tick "$fr_census" "$fr_root/fr-live/chief.fleet.json")" 'stale-attempts=1'
 unset TICK_FLEET_RT_TTL
 python3 -I "$fr_build" "$fr_root/fr-nocache" 35 active "live1:live:$fr_live" "gone1:dead:$fr_dead"
 mv "$fr_root/fr-nocache/fleet-control.json" "$fr_root/fr-nocache/fleet-control.json.away"

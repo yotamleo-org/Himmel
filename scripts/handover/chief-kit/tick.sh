@@ -134,10 +134,15 @@ rows minus the pool-parked ones) is below the slack: the shortage is startable
 work, not the chief. capacity= itself never changes, chief-wait.sh matches it.
 With --workers-from a manifest that names a fleet control, <cap> is the lower of that census cap and
 the family target a managed launch is refused at, and a target below the policy cap prints as
-fleet=<live>/<target>(policy-cap=<cap>); capacity= is held to the same number.
+fleet=<live>/<target>(policy-cap=<cap>); capacity= is held to the same number. The target comes from the
+same cached read as stale-attempts= below, so it follows a control change at once.
 stale-attempts=<n> follows capacity= (only with such a manifest): the launched or unknown attempt
 records whose session is proven gone, read-only through fleet_runtime.py ack, so the
-tick never settles or edits a record; ? when the control cannot be read. A count above 0 adds one
+tick never settles or edits a record; ? when the control cannot be read. The read is kept in
+tick-fleet-rt-<manifest path> under TICK_STATE_DIR: it is redone at once when the manifest, the
+fleet-control.json beside it, a peer *.fleet.json there or ~/.himmel/launch-refusals.jsonl changes
+(size or change time), else after TICK_FLEET_RT_TTL seconds (default 300) so a session that has
+ended is still found; a read that failed is never kept. A count above 0 adds one
 `ACTION stale-attempts=<n>: ...` line naming fleet-manifest.sh runtime ack. Not in chief-wait's key.
 
 flakes=<rows>/<suites>@<top-suite>*<k> sits between fails= and spare=
@@ -5205,7 +5210,8 @@ stale_attempts=""
 stale_attempts_listing=""
 if [ -n "$WORKERS_FROM" ] && [ -r "$WORKERS_FROM" ]; then
     fleet_rt_ttl="${TICK_FLEET_RT_TTL:-300}"; case "$fleet_rt_ttl" in ''|*[!0-9]*) fleet_rt_ttl=300 ;; esac
-    fleet_rt_key="$(cksum < "$WORKERS_FROM" | tr ' ' -)"
+    fleet_rt_dir="${WORKERS_FROM%/*}"; [ "$fleet_rt_dir" != "$WORKERS_FROM" ] || fleet_rt_dir=.
+    fleet_rt_key="$({ cksum < "$WORKERS_FROM"; stat -L -c '%n %s %z' "$fleet_rt_dir/fleet-control.json" "$fleet_rt_dir"/*.fleet.json "${HOME:-/nonexistent}/.himmel/launch-refusals.jsonl" 2>&1; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
     fleet_rt_file="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-fleet-rt-$(printf '%s' "$WORKERS_FROM" | cksum | cut -d' ' -f1)"
     fleet_rt_age="$(tick_cache_age "$fleet_rt_file")"
     fleet_rt=""; fleet_rt_hit=0
