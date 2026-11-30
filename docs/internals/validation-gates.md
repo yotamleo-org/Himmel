@@ -263,7 +263,7 @@ run, except for a suite the diff changes or impacts on a pull-request run
 (`SUITE_IMPACTED_FROM_BASE` set), which fails the run and is named in a
 `CAP-FAIL` line. CI uploads the `CAP-ALERT` lines as a `cap-alerts-*`
 artifact and writes a job-summary line for each shard that raised one.
-A suite that prints a FAIL row of its own still exits 1, cap hit or not. For a suite on a trust path
+A suite that prints a FAIL row of its own makes the runner exit 1, cap hit or not. For a suite on a trust path
 (`scripts/ci/ci-trust-paths.txt`), a timed-out row (`got 124`) counts as a FAIL
 row of its own, so the run exits 1.
 
