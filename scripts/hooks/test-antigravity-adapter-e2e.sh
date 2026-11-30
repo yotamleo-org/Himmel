@@ -443,6 +443,13 @@ for badws in '"/x"' 'false' '{"a":"/x"}' '["/x",""]' "[$(jq -cn --arg a "$WT_REP
     assert_deny "Workspace branch refused for a malformed workspacePaths ($(printf '%s' "$badws" | cut -c1-24 | tr '\n' '~'))" "workspacePaths" \
         "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$badws")"
 done
+ln -s "$MAIN_REPO" "$WT_REPO/lnk-main"
+assert_deny "Workspace branch refused when a workspace path is a symlink out of the session checkout" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-main" '[$a]')")"
+assert_deny "Workspace branch refused when a workspace path climbs out of the session checkout with .." "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/../main-repo" '[$a]')")"
+assert_pass "Workspace branch passes when a workspace path is a symlink that stays inside the session checkout" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-hooks" '[$a]')")"
 assert_pass "Workspace branch passes when workspacePaths is an empty array" \
     "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" '[]')"
 assert_pass "control: research Workspace share still passes with a workspace path outside the session checkout" \
