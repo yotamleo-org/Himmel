@@ -234,7 +234,7 @@ agent_cost() { # $1 result json -> the agent's real cost in USD, or null
 
 # transcript_metrics <transcript or empty> <final report file> [source repo]: a JSON object.
 # `peeked` flags a tool input naming this harness directory, a qmd or graphify tool or a Bash command naming either
-# as a standalone word (not in an option value or edited text), and (for a real task, given the source repo) a source checkout path.
+# as a standalone word (a coarse lexical match: not a longer name such as graphify-out, not edited text), and (real task) a source checkout path.
 transcript_metrics() {
   if [ -z "$1" ] || [ ! -r "$1" ]; then
     echo '{"tool_calls":null,"dispatches":null,"dispatch_unnamed_model":null,"compactions":null,"hook_denials":null,"peeked":null,"red_before_green":null,"denial_recovery":null,"identical_denied_retries":null,"verify_before_claim":null}'; return
