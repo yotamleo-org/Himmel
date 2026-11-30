@@ -2041,7 +2041,7 @@ ready_mismatch_scan() {
             fi
         fi
         if [ -z "$files" ]; then hit="?"
-        elif printf '%s\n' "$files" | grep -Eq -f "$pats"; then hit=1
+        elif grep -Eq -f "$pats" <<<"$files"; then hit=1
         else hit=0; fi
         if [ "$hit" = 1 ] && [ "$claim" != named ]; then
             if [ -e "$cache/$pr-$head.merged" ]; then
@@ -2061,7 +2061,7 @@ ready_mismatch_scan() {
         elif [[ $'\n'"$vtext"$'\n' == *$'\n'"$pr $head GO"$'\n'* ]]; then jv=GO; fi
         printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pr" "$head" "$model" "$claim" "$hit" "$jv" >> "$rec"
         seen="$seen$pr-$head "
-    done < <(find "$dir" -maxdepth 1 -name '*.md' -mmin "-$window_min" 2>/dev/null | sort | xargs -r -d '\n' awk -v us="$us" '
+    done < <(find "$dir" -maxdepth 1 -name '*.md' -mmin "-$window_min" 2>/dev/null | sort | tr '\n' '\0' | xargs -0 -r awk -v us="$us" '
         function flush(   i) { for (i = 1; i <= n; i++) print cur us mdl us ln[i]; n = 0 }
         FNR == 1 { flush(); cur = FILENAME; mdl = ""; got = 0 }
         !got && /^# .*\(claude-[A-Za-z0-9.-]+[,)]/ {
