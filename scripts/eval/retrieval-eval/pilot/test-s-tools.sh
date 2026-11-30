@@ -27,9 +27,10 @@ gitc() { git -C "$1" -c user.email=t@t -c user.name=t "${@:2}"; }
 eq "note: the shared retrieval note is exactly three lines" 3 "$(wc -l < "$T/s-note.md" | tr -d ' ')"
 
 QMD="${PILOT_QMD:-$(command -v qmd || true)}"
-QPKG=""; [ -n "$QMD" ] && QPKG="$(python3 -I "$HERE/pins.py" qmd-root "$QMD" --check-schema 2>/dev/null)"
+QERR=""; QPKG=""
+if [ -n "$QMD" ]; then QPKG="$(python3 -I "$HERE/pins.py" qmd-root "$QMD" 2>&1)" || { QERR="$QPKG"; QPKG=""; }; fi
 if [ -z "$QPKG" ] || ! command -v node >/dev/null 2>&1; then
-  printf 'SKIP - every s-qmd row: a complete pinned qmd install (config loader) or node is absent on this host (%s)\n' "$([ -n "$QMD" ] && python3 -I "$HERE/pins.py" qmd-root "$QMD" --check-schema 2>&1 >/dev/null)"
+  printf 'SKIP - every s-qmd row: a complete pinned qmd install (config loader) or node is absent on this host (%s)\n' "$QERR"
   [ "$fails" -gt 0 ] && exit 1
   exit 0
 fi
