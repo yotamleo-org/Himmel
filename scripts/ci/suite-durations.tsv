@@ -528,8 +528,9 @@ scripts/handover/chief-kit/test-versionless-done.sh	1
 scripts/handover/chief-kit/test-vm-runner.sh	9
 scripts/handover/chief-kit/test-wrap-merged.sh	67
 scripts/handover/chief-kit/test-write-verdict.sh	43
-scripts/handover/chief/test-chief-b.sh	270
-scripts/handover/chief/test-chief.sh	285
+scripts/handover/chief/test-chief-b.sh	260
+scripts/handover/chief/test-chief-c.sh	260
+scripts/handover/chief/test-chief.sh	164
 scripts/handover/test-append-cr-bugs.sh	1
 scripts/handover/test-append-cr-findings.sh	0
 scripts/handover/test-arm-resume-1879-b.sh	166

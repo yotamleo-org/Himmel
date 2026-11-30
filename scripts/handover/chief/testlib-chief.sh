@@ -111,3 +111,11 @@ leak_scan() {
 }
 
 contains() { case "$1" in *"$2"*) echo "ok - $3" ;; *) echo "FAIL - $3: [$1] lacks [$2]"; fails=$((fails+1)) ;; esac; }
+
+dir91='Chain order: 0 CI blocker, then 1 audit tickets. In work: N3296. Waits on the operator: the v1.1.3 tag.'
+run91() { rc91=0; out91="$(chief next --bucket "$1" --doc "$root/tester/$1/DEMO-nextleg-${today}B-chief.md" 2>&1)" || rc91=$?; }
+mkq() {
+    mkdir -p "$root/tester/$1"
+    printf '# B — CHIEF — successor to none (fill signal 70 %%)\n\n## Live state\nqueue: %s\ndecisions: (46) other ruling\n\n## Current direction\n\n%s\n\n## Results\n' "$2" "$dir91" > "$root/tester/$1/DEMO-nextleg-${today}B-chief.md"
+}
+q_new='(ZB 08:1xZ; MERGED this shift none) | 5101 alpha bravo HELD until 9001 | 5102 READY charlie'
