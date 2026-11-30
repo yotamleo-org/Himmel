@@ -78,11 +78,14 @@ contains 'a young stale board ages in minutes' "$(t3361)" ' board=STALE:12m'
 # stubs on PATH answer gh/bank/atq for both, so the two runs see the same state.
 if command -v node >/dev/null 2>&1; then
     rm -f "$board3361" "$W/handover/chief.board.lock"
+    lock3361="$W/handover/chief.board.lock"
     t3361 >/dev/null
+    contains 'a plain tick (no TICK_BOARD_RENDER) takes no render lock' "$([ -e "$lock3361" ] && echo present || echo absent)" 'absent'
     sleep 1
     contains 'a plain tick (no TICK_BOARD_RENDER) renders no board' "$([ -e "$board3361" ] && echo present || echo absent)" 'absent'
     BOARD_TICK="$SUT" TICK_BOARD_RENDER=1 t3361 --emit-fp >/dev/null
     BOARD_TICK="$SUT" TICK_BOARD_RENDER=1 TICK_FAST=1 t3361 >/dev/null
+    contains '--emit-fp and TICK_FAST ticks take no render lock (the recursion guards)' "$([ -e "$lock3361" ] && echo present || echo absent)" 'absent'
     sleep 1
     contains '--emit-fp and TICK_FAST ticks render no board (the recursion guards)' "$([ -e "$board3361" ] && echo present || echo absent)" 'absent'
     BOARD_TICK="$SUT" TICK_BOARD_RENDER=1 t3361 >/dev/null
@@ -91,9 +94,11 @@ if command -v node >/dev/null 2>&1; then
     contains 'and the next tick reads board=ok' "$(t3361)" ' board=ok'
     sleep 1
     m3361="$(stat -c %Y "$board3361")"  # gnu-ok: chief kit is Linux-only
+    l3361="$(stat -c %Y "$lock3361")"  # gnu-ok: chief kit is Linux-only
     # shellcheck disable=SC2016  # backtick span, literal fixture text
     write_console3361 '`1023:abc`'
     BOARD_TICK="$SUT" TICK_BOARD_RENDER=1 t3361 >/dev/null
+    contains 'a second render inside the throttle window does not touch the render lock' "$(stat -c %Y "$lock3361")" "$l3361"  # gnu-ok: chief kit is Linux-only
     sleep 2
     contains 'a second render inside the throttle window leaves the board json alone' "$(stat -c %Y "$board3361")" "$m3361"  # gnu-ok: chief kit is Linux-only
     contains 'and the board stays STALE until the next window' "$(t3361)" ' board=STALE:'
