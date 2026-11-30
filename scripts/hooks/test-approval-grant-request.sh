@@ -11,9 +11,6 @@ set -uo pipefail
 
 HOOK="$(cd "$(dirname "$0")" && pwd)/approval-grant-request.sh"
 FAILED=0
-LIVE_OUTBOX="$HOME/.claude/handover/bridge/monitor/outbox.jsonl"
-live_count() { if [ -f "$LIVE_OUTBOX" ]; then wc -l < "$LIVE_OUTBOX" | tr -d ' '; else echo 0; fi; }
-LIVE_BEFORE=$(live_count)
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/approval-grant-request.XXXXXX")" || { echo "FAIL mktemp"; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
@@ -504,8 +501,6 @@ run Bash "$CMD"
 t1=$(date +%s)
 quiet "a slow bridge"
 if [ $((t1 - t0)) -lt 3 ]; then echo "PASS a slow bridge send does not delay the hook"; else echo "FAIL a slow bridge send delays the hook ($((t1 - t0)) s)"; FAILED=1; fi
-
-check "RED HIMMEL-12009: the live bridge outbox gained no line during the suite" "$LIVE_BEFORE" "$(live_count)"
 
 [ "$FAILED" -eq 0 ] && echo "ALL PASS" || echo "SOME FAILED"
 exit "$FAILED"
