@@ -60,4 +60,4 @@ The branch form's exit codes: 0 granted; 1 bad input (including `--repo`); 3 wor
 or relay caller, or an unresolved verdict scope; 4 no qualifying signed record; 5
 lock or state error, or no timeout binary; 12 not grantable (below the cap, no `.head` state, a branch name that
 is not type/slug, a branch with an open PR); 13 the open-PR lookup failed; 14 qid
-consumed; 15 head is not the tip; 16 policy.
+consumed; 15 head is not the tip, or the remote read failed or timed out; 16 policy.

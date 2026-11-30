@@ -519,16 +519,24 @@ GR_ARGS=(--branch Notslug "$nb_tip" qbok)
 rc=0; out=$(nbrun 2>&1) || rc=$?
 check "11 branch form: a branch that is not type/slug refuses" "$rc" 12
 GR_ARGS=(--branch "$NB" "$nb_tip" qbok)
-if [ -n "$_TIMEOUT_BIN" ]; then
-    mkfifo "$tmp/hang.fifo" || { echo "FAIL: section 11 fifo"; exit 1; }
-    printf '#!/usr/bin/env bash\nread -r -t 30 _ <> "%s"\nexec git-upload-pack "$@"\n' "$tmp/hang.fifo" > "$tmp/hang-upload-pack" && chmod +x "$tmp/hang-upload-pack" || { echo "FAIL: section 11 hang script"; exit 1; }
-    git -C "$prim" remote add hanger "$rem" && git -C "$prim" config remote.hanger.uploadpack "$tmp/hang-upload-pack" || { echo "FAIL: section 11 hang remote"; exit 1; }
-    rc=0; out=$(nbrun GRANT_ROUND_REMOTE=hanger GRANT_ROUND_NET_TIMEOUT=1 2>&1) || rc=$?
-    check "11 branch form: a remote read that hangs is cut off and refuses" "$rc" 15
-    check "11 branch form: the hung read changes nothing" "$(snap_state)" "$before_nb"
-else
-    echo "SKIP - 11 branch form: no GNU timeout on PATH, the hung-remote row is not run"
-fi
+mkfifo "$tmp/hang.fifo" || { echo "FAIL: section 11 fifo"; exit 1; }
+printf '#!/usr/bin/env bash\nread -r -t 30 _ <> "%s"\nexec git-upload-pack "$@"\n' "$tmp/hang.fifo" > "$tmp/hang-upload-pack" && chmod +x "$tmp/hang-upload-pack" || { echo "FAIL: section 11 hang script"; exit 1; }
+git -C "$prim" remote add hanger "$rem" && git -C "$prim" config remote.hanger.uploadpack "$tmp/hang-upload-pack" || { echo "FAIL: section 11 hang remote"; exit 1; }
+rc=0; out=$(nbrun GRANT_ROUND_REMOTE=hanger GRANT_ROUND_NET_TIMEOUT=1 2>&1) || rc=$?
+check "11 branch form: a remote read that hangs is cut off and refuses" "$rc" 15
+check "11 branch form: the hung read changes nothing" "$(snap_state)" "$before_nb"
+ghl="$tmp/gh-list.log"; : > "$ghl"
+rc=0; out=$(nbrun GH_LIST=1 GH_ARGS_LOG="$ghl" 2>&1) || rc=$?
+contains "11 branch form: the open-PR list asks for more than gh's default page" "$(cat "$ghl")" "--limit 200"
+nt="$tmp/notimeout-bin"; mkdir -p "$nt"
+for t in bash git jq awk sed tr grep cat date dirname basename cp mv rm mkdir ls head wc id uname sort tail cut readlink mktemp env chmod ln; do
+    tp="$(command -v "$t" 2>/dev/null)"
+    case "$tp" in /*) ln -sf "$tp" "$nt/$t" ;; esac
+done
+rc=0; out=$(nbrun PATH="$nt" 2>&1) || rc=$?
+check "11 branch form: no timeout binary refuses" "$rc" 5
+contains "11 branch form: the no-timeout refusal says why" "$out" "timeout"
+check "11 branch form: the no-timeout refusal changes nothing" "$(snap_state)" "$before_nb"
 reset_state 2
 rc=0; out=$(nbrun 2>&1) || rc=$?
 check "11 branch form: a branch below the cap refuses" "$rc" 12

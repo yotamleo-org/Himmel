@@ -64,7 +64,7 @@
 # unresolved / 4 no qualifying signed record / 5 lock or state error (--branch: or no timeout binary) / 12 not
 # grantable (fork, not OPEN, below the cap, no .head state, or a --branch name that
 # is not a type/slug branch or has an open PR) / 13 gh failed / 14 qid already consumed / 15 NEW_HEAD
-# is not the live PR head (--branch form: not the local and pushed tip) / 16 policy: a
+# is not the live PR head (--branch form: not the local and pushed tip, or the remote read failed) / 16 policy: a
 # judge GO record with no standing Critical/Important finding on the previous head.
 # Seams: GRANT_ROUND_GH (gh), GRANT_ROUND_REMOTE (the remote the pushed tip is read from), GRANT_ROUND_PRIMARY (the checkout whose git common
 # dir holds the state; default this script's own repo), GRANT_ROUND_LOCK_LIB.
@@ -142,7 +142,7 @@ tip_ok() {
     [ "$local_tip" = "$HEAD_SHA" ] && [ "$pushed_tip" = "$HEAD_SHA" ]
 }
 pr_exists() {
-    open_prs="$(cd "$PRIMARY" && "$_TIMEOUT_BIN" -k 5 "$NET_TIMEOUT" "$GH" pr list --head "$branch" --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)] | length')" || return 2
+    open_prs="$(cd "$PRIMARY" && "$_TIMEOUT_BIN" -k 5 "$NET_TIMEOUT" "$GH" pr list --head "$branch" --state open --limit 200 --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)] | length')" || return 2
     case "$open_prs" in ''|*[!0-9]*) return 2 ;; 0) return 1 ;; esac
     return 0
 }
