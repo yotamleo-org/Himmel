@@ -1038,9 +1038,8 @@ def _prog(p, args, cands, subs, env, ctx, depth, c, via):
     elif p in ("source", ".") and cands:
         _script(cands[0], cands[1:], env, ctx, depth, False)
     elif p == "eval":
-        vals = [_expand(a[0], subs, env) for a in args]
-        for i in range(min(8, max((len(v) for v in vals), default=1))):
-            _walk(" ".join(v[min(i, len(v) - 1)] for v in vals), env, ctx, depth + 1)
+        for combo in itertools.islice(itertools.product(*[_expand(a[0], subs, env) for a in args]), 32):
+            _walk(" ".join(combo), env, ctx, depth + 1)
     elif p == "trap":
         for a in [a for a in args if not a[0].startswith("-")][:1]:
             for t in _expand(a[0], subs, env):
@@ -1081,7 +1080,8 @@ def _xargs_words(text):
     try:
         return shlex.split(text)
     except ValueError:
-        return text.split()
+        words = text.split()
+        return words + [w.strip("\"'") for w in words]
 
 
 def _stdin_code(c, subs, env, ctx, depth, loose):
@@ -1167,6 +1167,9 @@ def _find(t, env, ctx):
         for f in _tforms(t, base, env.home) or ():
             if f in ctx.files:
                 return ctx.files[f]
+    if env.overflow and not t.startswith(("/", "~")):
+        tail = "/" + os.path.normpath(t)
+        return next((h for f, h in ctx.files.items() if f.endswith(tail)), None)
     return None
 
 

@@ -1888,6 +1888,10 @@ assert_eq "RED HIMMEL-11531: a wipe beside a secret read sends no notice" "" "$(
 fm_rule disk-wipe "a shell fed a wiping script by a redirect" 'bash < wipe.sh'
 printf '"/"\n' > "$FM/list.txt"
 fm_rule disk-wipe "an rm under xargs fed a quoted / by a redirect" 'xargs rm -rf < list.txt'
+printf '"/"\nit'"'"'s\n' > "$FM/list2.txt"
+fm_rule disk-wipe "an rm under xargs fed a quoted / before an open quote" 'xargs rm -rf < list2.txt'
+# shellcheck disable=SC2016 # the command text the floor reads
+fm_rule disk-wipe "an eval whose two words bind independently" 'a=rm; a=x; b=/tmp/k; b=/; eval "$a" -rf "$b"'
 # shellcheck disable=SC2016 # the command text the floor reads
 fm_rule disk-wipe "a loop that runs a safe script, then a wiping one" 'for s in ro.sh wipe.sh; do bash "$s"; done'
 fm_rule disk-wipe "an rm after two cds that reach /" 'cd /usr; cd ..; rm -rf bin'
