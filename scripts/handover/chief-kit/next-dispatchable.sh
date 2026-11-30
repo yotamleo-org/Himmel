@@ -847,6 +847,7 @@ def issue_from_match(m, txt):
         'ver': re.findall(r'"([^"]+)"', fm_val(fm, 'fixVersions')),
         'blocked_by': re.findall(r'[A-Z]+-\d+', re.search(r'blocked_by: (.*)', fm).group(1)) if re.search(r'blocked_by: (.*)', fm) else [],
         'title': t.group(1).strip() if t else '',
+        'holder': unq(fm_val(fm, 'holder')),
         'last': last_owed(body),
         'text': txt, 'description': (re.search(r'^## Description\n(.*?)(?=^## |\Z)', body, re.M | re.S).group(1) if re.search(r'^## Description\n(.*?)(?=^## |\Z)', body, re.M | re.S) else body.split('\n## Comments', 1)[0]),
         'comments': body.split('\n## Comments', 1)[1] if '\n## Comments' in body else '',
@@ -1239,6 +1240,9 @@ def merged_on_main(key):
     # Unknown fails closed in THIS direction: it counts as merged, so a To Do ticket is withheld, never dispatched on a guess.
     return cited_on_main(key) is not False
 
+def held_by_other(i):
+    return i.get('holder') == 'other'
+
 def partial_resume(key):
     # a ticket with a merged partial slice is in work: it is a RESUME row naming that slice, never a fresh To Do row
     return key in partials and key not in done_pending
@@ -1347,6 +1351,9 @@ def refusals(i, role, first=False):
         if labels:
             hit('label', 'label ' + ','.join(sorted(labels)))
             if first: return out
+        if held_by_other(i):
+            hit('held-by', 'held-by another contributor')
+            if first: return out
         if pool_only:
             if i['key'] in prio_cloud:
                 hit('cloud', 'cloud-only on the priority line')
@@ -1368,6 +1375,9 @@ def refusals(i, role, first=False):
         if first: return out
     if platform_dropped(i):
         hit('platform', 'platform (dropped-platform title)')
+        if first: return out
+    if held_by_other(i):
+        hit('held-by', 'held-by another contributor')
         if first: return out
     open_b = [(b, blocker_state(b)) for b in i['blocked_by'] if blocker_state(b)]
     if open_b:
@@ -2132,7 +2142,7 @@ def prose_deps(i):
 
 def why_ticket(i):
     key = i['key']
-    order = ('drop', 'held-label', 'open-blocker', 'blocker-no-version', 'stale-hold', 'prose-dependency', 'no-scope', 'no-proof', 'core-no-spec')
+    order = ('drop', 'held-label', 'held-by-person', 'open-blocker', 'blocker-no-version', 'stale-hold', 'prose-dependency', 'no-scope', 'no-proof', 'core-no-spec')
     gates = {tag: [] for tag in order}
     role = role_of(i)
     if status_unreadable and role in ('To Do', 'RESUME') and not (role == 'To Do' and merged_on_main(key)):
@@ -2143,7 +2153,7 @@ def why_ticket(i):
         gates['drop'].append('status ' + i['status'])
     else:
         for tag, reason in refusals(i, role):
-            name = 'held-label' if tag == 'label' else 'open-blocker' if tag == 'blocker' else 'drop'
+            name = 'held-label' if tag == 'label' else 'held-by-person' if tag == 'held-by' else 'open-blocker' if tag == 'blocker' else 'drop'
             gates[name].append(gate_detail(tag, reason))
         if role == 'RESUME':
             blockers = [(b, blocker_state(b)) for b in i['blocked_by'] if blocker_state(b)]
@@ -3210,7 +3220,7 @@ if [ -n "$why_ticket" ]; then
     if ! awk -v key="$why_ticket" -v rc="$nd_rc" '
         /^#/ { next }
         $0 == "READY " key { ready++; next }
-        index($0, "GATE " key " ") == 1 && $0 ~ /^GATE [A-Z]+-[0-9]+ (drop|held-label|open-blocker|blocker-no-version|stale-hold|prose-dependency|no-scope|no-proof|core-no-spec): [^ \t][^\t]*$/ { gate++; next }
+        index($0, "GATE " key " ") == 1 && $0 ~ /^GATE [A-Z]+-[0-9]+ (drop|held-label|held-by-person|open-blocker|blocker-no-version|stale-hold|prose-dependency|no-scope|no-proof|core-no-spec): [^ \t][^\t]*$/ { gate++; next }
         index($0, "UNKNOWN " key ": ") == 1 && $0 ~ /^UNKNOWN [A-Z]+-[0-9]+: [^ \t].*$/ { unknown++; next }
         { bad++ }
         END { exit !(!bad && ((rc == 0 && ready == 1 && !gate && !unknown) || (rc == 1 && gate && !ready && !unknown) || (rc == 3 && unknown == 1 && !ready && !gate))) }

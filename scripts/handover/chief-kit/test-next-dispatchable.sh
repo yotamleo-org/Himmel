@@ -6047,6 +6047,49 @@ has "11430 G1: and the file the ticket edits" "$g1" "scripts/lib/c1-own.sh"
 has "11430 G2: a ticket that only cites still sends its cited path to the core gate" "$(g43 4307)" "scripts/lib/c7.sh"
 has "11430 G3: a path a blanked clause turned into a read still reaches the core gate" "$(g43 4322)" "scripts/lib/g3-core.sh"
 
+HO="$WORK/ho"; mkdir -p "$HO/workers" "$HO/mirror/HIMMEL"
+HOM="$HO/mirror/HIMMEL"
+holder_of() {
+    awk -v h="$2" '{ print } /^parent: /{ print "holder: \"" h "\"" }' "$M/$1.md" > "$M/$1.md.tmp" && mv "$M/$1.md.tmp" "$M/$1.md"
+}
+M_SAVE="$M"; M="$HOM"
+printf 'v1.0.1\tfalse\t\n' > "$HO/mirror/HIMMEL.versions.tsv"
+mk HIMMEL-9801 "To Do" Medium '[]' '["v1.0.1"]' '[]' "to do held by another" "Edit scripts/lib/ho1.sh."
+mk HIMMEL-9802 "To Do" Medium '[]' '["v1.0.1"]' '[]' "to do held by the fleet" "Edit scripts/lib/ho2.sh."
+mk HIMMEL-9803 "To Do" Medium '[]' '["v1.0.1"]' '[]' "to do with no holder line" "Edit scripts/lib/ho3.sh."
+mk HIMMEL-9804 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "in work held by another" "Edit scripts/lib/ho4.sh."
+mk HIMMEL-9805 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "in work held by the fleet" "Edit scripts/lib/ho5.sh."
+mk HIMMEL-9806 "To Do" Medium '[]' '["v1.0.1"]' '[]' "wrapped, held by another" "Edit scripts/lib/ho6.sh."
+mk HIMMEL-9807 "To Do" Medium '[]' '["v1.0.1"]' '[]' "wrapped, held by the fleet" "Edit scripts/lib/ho7.sh."
+mk HIMMEL-9808 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "partial merge, held by another" "Edit scripts/lib/ho8.sh."
+mk HIMMEL-9809 "In Progress" Medium '[]' '["v1.0.1"]' '[]' "partial merge, held by the fleet" "Edit scripts/lib/ho9.sh."
+holder_of HIMMEL-9801 other; holder_of HIMMEL-9802 fleet
+holder_of HIMMEL-9804 other; holder_of HIMMEL-9805 fleet
+holder_of HIMMEL-9806 other; holder_of HIMMEL-9807 fleet
+holder_of HIMMEL-9808 other; holder_of HIMMEL-9809 fleet
+M="$M_SAVE"
+printf '{"key":"HIMMEL-9806","state":"wrapped","resume_brief":"/x/HIMMEL-9806-RESUME.md"}\n' > "$HO/workers/HIMMEL-9806.json"
+printf '{"key":"HIMMEL-9807","state":"wrapped","resume_brief":"/x/HIMMEL-9807-RESUME.md"}\n' > "$HO/workers/HIMMEL-9807.json"
+printf 'Remaining: the other half\n' > "$PR_BODY_DIR/5301"
+printf 'Remaining: the other half\n' > "$PR_BODY_DIR/5302"
+printf '{"ts":"t","event":"merge","key":"HIMMEL-9808","pr":"5301","contract":"no","result":"noop"}\n{"ts":"t","event":"merge","key":"HIMMEL-9809","pr":"5302","contract":"no","result":"noop"}\n' > "$HO/status-events.jsonl"
+ho_run() { NEXT_DISPATCH_MIRROR="$HOM" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --workers-dir "$HO/workers" --workers-from "$WORK/fleet5.json" --top 20 "$@" 2>/dev/null; }
+ho_why() { NEXT_DISPATCH_MIRROR="$HOM" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" bash "$SUT" --workers-dir "$HO/workers" "$@" 2>/dev/null; }
+ho="$(ho_run)"
+lacks "11836: a To Do ticket another contributor holds is not listed" "$ho" "LOCAL	HIMMEL-9801"
+has "11836: it is dropped with the held-by reason" "$(ho_run --why)" "# drop HIMMEL-9801 held-by another contributor"
+has "11836: a To Do ticket the fleet holds stays listed" "$ho" "LOCAL	HIMMEL-9802"
+has "11836: a To Do ticket with no holder line stays listed" "$ho" "LOCAL	HIMMEL-9803"
+lacks "11836: an In Progress ticket another contributor holds gets no RESUME row" "$ho" "RESUME	HIMMEL-9804"
+has "11836: an In Progress ticket the fleet holds still gets its RESUME row" "$ho" "RESUME	HIMMEL-9805"
+lacks "11836: a wrapped ticket another contributor holds gets no RESUME row" "$ho" "RESUME	HIMMEL-9806"
+has "11836: a wrapped ticket the fleet holds keeps its RESUME row with the brief" "$(printf '%s\n' "$ho" | grep "$KP-9807	")" "brief=/x/HIMMEL-9807-RESUME.md"
+lacks "11836: a partial-merge ticket another contributor holds gets no RESUME row" "$ho" "RESUME	HIMMEL-9808"
+has "11836: a partial-merge ticket the fleet holds keeps its RESUME row" "$(printf '%s\n' "$ho" | grep "$KP-9809	")" "partial=PR #5302 merged"
+has "11836: --why-ticket names the held-by-person gate" "$(ho_why --why-ticket "$KP-9801")" "GATE $KP-9801 held-by-person:"
+has "11836: --why-ticket names the gate for a RESUME ticket too" "$(ho_why --why-ticket "$KP-9804")" "GATE $KP-9804 held-by-person:"
+has "11836: --why-ticket on a fleet ticket reads READY" "$(ho_why --why-ticket "$KP-9802")" "READY $KP-9802"
+
 # a before/after compare of the live register fails when a real worker writes during the run. Every row this
 # suite writes names a doc or repo under $WORK, a path unique to this run: none may appear in the real register.
 real_hits="$(grep -rlF "$WORK" "$REAL_HOME/.himmel/state/holds" 2>/dev/null | grep -c . || true)"
