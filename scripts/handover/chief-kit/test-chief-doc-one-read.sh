@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# selector: tree-scan
 # shellcheck disable=SC2015
 # scripts/handover/chief-kit/test-chief-doc-one-read.sh — a chief doc written
 # by `chief.sh next` reads in one Read (under the 25,000-token limit), and no binding
