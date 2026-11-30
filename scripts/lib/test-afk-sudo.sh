@@ -667,7 +667,7 @@ card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS=
 assert_eq "an allowFrom written as a string: --card still exits 0" 0 "$card_rc"
 assert_absent "an allowFrom written as a string that merely contains the operator id is not a list: no send to the sudo-asks group" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
 assert_contains "an allowFrom written as a string: the card goes to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args")"
-for bad in false '[4242]'; do
+for bad in false '["4242", 4242]'; do
     printf '{"allowFrom": ["4242"], "groups": {"%s": {"mode": "reply"}, "%s": {"allowFrom": %s}}}\n' "$NY" "$SC" "$bad" > "$tmp/sc-bad-allow.json"
     : > "$tmp/curl.args"; : > "$tmp/curl.args.all"
     card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/sc-bad-allow.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
