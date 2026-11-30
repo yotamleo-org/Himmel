@@ -1866,6 +1866,9 @@ fm_none "a writer whose bullet text and doc name rm and /" 'bash ar.sh doc.md "L
 fm_none "a sed read of a brief that names a force push to main" 'sed -n 1,40p brief.md'
 fm_none "an echo of a bypass assignment" 'echo "set HIMMEL_EDIT_ON_MAIN_OK=1 to bypass"'
 fm_none "an lsblk next to an echo naming a disk tool" 'lsblk -o NAME,FSTYPE; echo "never run mkfs here"'
+cp "$FM/wipe.sh" "$FM/score.py"; cp "$FM/ro.sh" "$FM/critic-panel.sh"
+# shellcheck disable=SC2016 # the command text the floor reads, expanded by no shell here
+fm_none "a for loop that copies files whose bodies name rm and / (2026-11-29T22:48Z)" 'cd .; B=abc1234; mkdir -p out; D=out; for f in score.py critic-panel.sh; do git show "${B}:${f}" > "$D/$(basename $f)"; done; ls -la $D'
 fm_rule disk-wipe "rm -rf /" 'rm -rf /'
 fm_rule disk-wipe "a dd to a disk device" 'dd if=/dev/zero of=/dev/nvme0n1 bs=1M'
 fm_rule disk-wipe "a script that removes a variable bound to /" 'bash wipe.sh'
