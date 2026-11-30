@@ -248,18 +248,21 @@ filter_skills() {
         while IFS= read -r n; do
             cut -f2 "$out" | grep -qxF -- "$n" || echo "antigravity-profiles: profile '$p': skillAllow name '$n' matched no skill" >&2
         done < "$WORK/skill-names"  # read-sink-ok: the registry-validated names list under $WORK
-        awk -F'\t' 'FILENAME == ARGV[1] { keep[$0] = 1; next } ($2 in keep)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered"
+        awk -F'\t' 'FILENAME == ARGV[1] { keep[$0] = 1; next } ($2 in keep)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered" || die 2 "profile '$p': skillAllow filter failed"
         cat "$WORK/skill-filtered" > "$out"
     fi
     name_list "$p" excludeSkills > "$WORK/skill-names"
-    awk -F'\t' 'FILENAME == ARGV[1] { drop[$0] = 1; next } !($2 in drop)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered"
+    while IFS= read -r n; do
+        cut -f2 "$out" | grep -qxF -- "$n" || echo "antigravity-profiles: profile '$p': excludeSkills name '$n' matched no skill" >&2
+    done < "$WORK/skill-names"  # read-sink-ok: the registry-validated names list under $WORK
+    awk -F'\t' 'FILENAME == ARGV[1] { drop[$0] = 1; next } !($2 in drop)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered" || die 2 "profile '$p': excludeSkills filter failed"
     cat "$WORK/skill-filtered" > "$out"
 }
 
 resolve_locals() {
     local p="$1" out="$2" US row rpath names dir name n i=0
     US="$(printf '\037')"
-    jq -e --arg p "$p" '.profiles[$p] | if has("localSkills") then (.localSkills | type == "array" and all(.[]; type == "object" and (.path | type == "string") and (.include | type == "array" and length > 0 and all(.[]; type == "string")))) else true end' "$REGISTRY" >/dev/null 2>&1 \
+    jq -e --arg p "$p" '.profiles[$p] | if has("localSkills") then (.localSkills | type == "array" and all(.[]; type == "object" and (.path | type == "string") and (.include | type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))))) else true end' "$REGISTRY" >/dev/null 2>&1 \
         || die 2 "profile '$p': localSkills must be a list of {path, include:[names]}"
     n="$(jq -r --arg p "$p" '(.profiles[$p].localSkills // []) | length' "$REGISTRY")" || die 2 "malformed localSkills for '$p'"
     while [ "$i" -lt "$n" ]; do
@@ -272,6 +275,7 @@ EOF
         dir="$REPO_ROOT/$rpath"
         [ -d "$dir" ] || die 2 "profile '$p': localSkills path is not a directory: $dir"
         dir="$(cd -P "$dir" && pwd -P)" || die 2 "cannot resolve $dir"
+        case "$dir" in "$REPO_ROOT"/*) ;; *) die 2 "profile '$p': localSkills path resolves outside the repo: $dir" ;; esac
         for name in $(printf '%s' "$names" | tr ',' ' '); do
             case "$name" in ''|*[!A-Za-z0-9._-]*) die 2 "profile '$p': bad local skill name '$name'" ;; esac
             [ -f "$dir/$name/SKILL.md" ] || die 2 "profile '$p': local skill '$name' has no SKILL.md under $dir"

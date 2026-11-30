@@ -551,6 +551,11 @@ expect_eq "39 a local skill path with .. exits 2" "$rc" 2
 jq '.profiles.design.localSkills = [{path:"/etc",include:["x"]}]' "$REG_ORIG" > "$T/registry-localabs.json"
 env T3_AP_REGISTRY="$T/registry-localabs.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
 expect_eq "39 an absolute local skill path exits 2" "$rc" 2
+for bad in '""' '"a,b"' '"*"'; do
+    jq --argjson b "$bad" '.profiles.design.localSkills = [{path:"scripts/t3/agy-skills/skills",include:[$b]}]' "$REG_ORIG" > "$T/registry-localname.json"
+    env T3_AP_REGISTRY="$T/registry-localname.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+    expect_eq "39 a local skill name $bad exits 2" "$rc" 2
+done
 
 jq '.mcpCatalog = {playwright:{command:"sh",args:["-c","true"]},needsrepo:{command:"npm",args:["--prefix","${HIMMEL_REPO}/x"]}}' "$T/plugin-profiles.json" > "$T/plugin-profiles-mcp.json"
 jq '.profiles.design.mcpServers = {ctx:{command:"sh",args:["-c","true"]}} | .profiles.design.optionalMcpServers = ["playwright","ghost","needsrepo"]' "$REG_ORIG" > "$T/registry-mcp.json"

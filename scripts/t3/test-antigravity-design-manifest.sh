@@ -44,6 +44,7 @@ count_profile() {
 for P in design creative; do
     count_profile "$P"
     if [ "$TOTAL" -le "$CEILING" ]; then ok "$P resolves $TOTAL skills (<= $CEILING)"; else bad "$P resolves $TOTAL skills (> $CEILING)"; fi
+    expect_eq "$P excludeSkills has no duplicate names (each one counts once toward the ceiling)" "$(jq -r --arg p "$P" '(.profiles[$p].excludeSkills // []) | (unique | length) == length' "$REGISTRY")" true
     for id in taste-skill-core@himmel higgsfield-skills@himmel; do
         if printf '%s\n' "$PLUGINS" | grep -qx "$id"; then ok "$P keeps $id"; else bad "$P lost $id"; fi
     done
