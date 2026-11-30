@@ -224,7 +224,7 @@ bucket sweep reports a false "no held locks"), the primary's head and remote,
 `usage-preflight.sh`, the live worker processes, host load, and the kit path. Then
 it records the lock token `new` printed (confirming with `queue-lock.sh
 status` that the lock is held, and acquiring one only if it reports `free`)
-and tells its predecessor it is live.
+and writes its own `LIVE` bullet (the predecessor is sent no LIVE).
 
 It also opens a **Telegram inbox**: it creates
 `<bridge root>/consoles/<session>.md` and watches it with its one event waiter,

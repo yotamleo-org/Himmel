@@ -238,7 +238,7 @@ printf '%s\n' '# worker' '## Results' '- 10:00 READY 77 bbbb GREEN' '- 10:05 WRA
 printf '{"schema":1,"legs":[{"label":"N9","doc":"%s"},{"label":"N8","doc":"%s"}]}\n' "$root/tester/nextrepo/DEMO-1-N9-wrapped.md" "$root/tester/nextrepo/DEMO-2-N8-closed.md" > "$root/tester/nextrepo/DEMO-nextleg-${today}A-chief.fleet.json"
 out6next="$(chief next --bucket nextrepo)"
 check "6 next writes successor stub" "$([ -f "$doc6B" ] && echo yes)" "yes"
-# The outgoing chief is told, once, what its tail is: relay, wait for LIVE with no waiter, wrap, stop.
+# The outgoing chief is told, once, what its tail is: relay, send RELAYED, wrap, stop.
 check "6 next without --arm prints no after-next line: an unarmed successor never reports LIVE" \
     "$(printf '%s\n' "$out6next" | grep -c '^after-next:')" "0"
 check "6 next still arms the relay and the handover mode (control)" \

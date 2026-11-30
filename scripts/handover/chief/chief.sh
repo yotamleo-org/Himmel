@@ -3650,7 +3650,7 @@ cmd_next() {
     # that the successor doc, HANDOFF and launch line all validated. The marker
     # sits beside the predecessor's inbox (chief-wait.sh reads it): its waiter
     # keeps delivering Telegram lines but stops tick/bank/page sampling, so an
-    # outgoing chief merely waiting for LIVE takes no tick wakes. Best-effort:
+    # outgoing chief with only its relay and wrap left takes no tick wakes. Best-effort:
     # a failed write leaves the waiter as it was.
     if mkdir -p "$(dirname "$pred_inbox")" 2>/dev/null && printf '%s\n' "$session" > "$pred_inbox.handover" 2>/dev/null; then
         echo "handover-mode: $pred_inbox.handover"

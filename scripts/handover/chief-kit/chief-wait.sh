@@ -4204,7 +4204,7 @@ while :; do
     fi
     # <inbox>.handover (written by `chief.sh next` once the
     # successor validated) puts this waiter in handover mode: no tick, bank or
-    # page work (an outgoing chief only waits for LIVE; a tick wake costs it
+    # page work (an outgoing chief has only its relay and wrap left; a tick wake costs it
     # a full-context turn), while the Telegram check above still wakes it.
     # The marker only counts while fresh (CHIEF_WAIT_HANDOVER_MIN, default 60):
     # a launch that failed or never ran must not leave this chief unmonitored.
