@@ -453,7 +453,7 @@ fn "$K" --event wrapped --doc "$DOC"
 check "11931 proof owed: WRAPPED after a completes-ticket-no merge leaves the ticket In Progress" "$(ntrans)" 0
 check "11931 proof owed: the row is a D5d noop naming the proof" "$(row result)/$(row rule)/$(row owner)" "noop/D5d/proof by 2026-12-10"
 fn "$K" --event sweep
-check "11931 proof owed: the next sweep keeps it In Progress too" "$(ntrans)" 0
+check "11931 proof owed: the next sweep keeps it In Progress too" "$(ntrans)/$(row result)/$(row rule)" 0/noop/D5d
 reset "In Progress"; owned WRAPPED 11; owed_merge proof 2026-12-10
 fn "$K" --event wrapped --doc "$DOC"
 check "11931 proof owed: a wrapped lock still held keeps it In Progress" "$(ntrans)" 0
@@ -466,6 +466,11 @@ check "11931 chief owed: a chief-owed step still moves the ticket to To Do (D5d)
 reset "In Progress"; owned WRAPPED 0
 fn "$K" --event wrapped --doc "$DOC"
 check "11931 negative control: WRAPPED with no merged PR still moves the ticket to To Do (D6)" "$(moved)/$(row rule)" "transition $K To Do/D6"
+reset "In Progress"; owned WRAPPED 0
+printf '[{"number":77,"title":"fix: [%s] shipped by hand"}]\n' "$K" > "$FX/pr-merged.json"
+printf '## Ticket coverage\n- the proof run: owed → proof by 2026-12-10\n' > "$FX/pr-body-77"
+fn "$K" --event wrapped --doc "$DOC"
+check "11931 proof owed: a merged PR with no merge row and a proof owner in its body keeps In Progress" "$(ntrans)/$(row rule)/$(row stage)/$(row owner)" "0/D5d/merged-no-row/proof by 2026-12-10"
 
 # --- D5 / D6 / D7 ------------------------------------------------------------------
 reset "To Do"; owned LIVE 11 0
