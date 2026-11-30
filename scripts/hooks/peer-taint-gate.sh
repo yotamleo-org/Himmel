@@ -141,7 +141,7 @@ shape() {
 }
 
 main() {
-    local parsed restricted=0 f kind=""
+    local parsed restricted=0 f kind="" hard=0 pstep=""
     if ! command -v jq >/dev/null 2>&1; then deny "jq is required once a peer bridge exists"; fi
     # shellcheck disable=SC2016 # jq program, not shell
     parsed=$(jq -r '
@@ -180,9 +180,11 @@ main() {
         if [ ! -d "$S/taint" ] || [ ! -r "$S/taint" ] || [ ! -x "$S/taint" ]; then
             deny "cannot read the taint state"
         fi
-        if [ -e "$S/taint/$sid" ]; then restricted=1; fi
+        if [ -e "$S/taint/$sid" ]; then restricted=1; hard=1; fi
         for f in "$S/taint/$sid".pending.*; do
             if [ -e "$f" ]; then restricted=1; fi
+            case "$f" in *.pending.agy-*) if [ -e "$f" ]; then pstep="${f##*.pending.agy-}"; fi ;; esac
+            case "$pstep" in *[!0-9]*) pstep="" ;; esac
         done
     fi
     if [ -n "${PEER_DESK:-}" ]; then restricted=1; fi # guard:desk
@@ -199,6 +201,9 @@ main() {
                 exit 0 ;;
             send) exit 0 ;;
         esac
+        if [ "$hard" = 0 ] && [ -z "${PEER_DESK:-}" ] && [ -n "$pstep" ]; then
+            deny "step $pstep of this Antigravity session is still being checked for peer text (provisional mark agy-$pstep): only read.ts and one-line send.ts commands run until its transcript record is read (a human clears it with scripts/peer-bridge/untaint.sh $sid)"
+        fi
         deny "this session has read peer text or is a peer desk: only read.ts and one-line send.ts commands run (a human clears it with scripts/peer-bridge/untaint.sh)"
     fi
     exit 0
