@@ -129,9 +129,13 @@ check "config dir matches cache, default home logged out -> PROCEED" PROCEED \
  "$(HOME="$W/loggedout" CLAUDE_CONFIG_DIR="$W/cfg-a" cfg_verdict)"
 check "config dir matches cache, default home on another account -> PROCEED" PROCEED \
  "$(CLAUDE_CONFIG_DIR="$W/cfg-a" cfg_verdict)"
-mkdir -p "$W/cfg-empty"
+mkdir -p "$W/cfg-empty" || exit 1
 check "config dir without a .claude.json keeps the default home's account -> PROCEED" PROCEED \
  "$(CLAUDE_CONFIG_DIR="$W/cfg-empty" verdict "$(fx 10 20 "$NOW" "")")"
+check "config dir without a .claude.json still checks the default account -> BANK-UNKNOWN" BANK-UNKNOWN \
+ "$(CLAUDE_CONFIG_DIR="$W/cfg-empty" cfg_verdict)"
+check "an empty CLAUDE_CONFIG_DIR keeps the default home's account -> PROCEED" PROCEED \
+ "$(CLAUDE_CONFIG_DIR='' verdict "$(fx 10 20 "$NOW" "")")"
 check "config dir on another account than the cache -> BANK-UNKNOWN" BANK-UNKNOWN \
  "$(CLAUDE_CONFIG_DIR="$W/cfg-b" cfg_verdict)"
 check "explicit CLAUDE_ACCOUNT_CONFIG wins over CLAUDE_CONFIG_DIR -> PROCEED" PROCEED \
