@@ -13,10 +13,11 @@
 # itself (a dry run lists it as "would remove (gone path)"): only entries of the chosen
 # plugin with scope local/project and a missing projectPath, after a timestamped backup
 # beside the file, written atomically (prim.sh atomic_write). The same direct edit removes
-# an entry for the primary checkout (its .git is a directory) or for a path whose checked-in
-# Claude settings file git tracks (a dry run lists them as "would remove (primary
-# checkout)" / "would remove (tracked settings)"): the CLI's project uninstall rewrites
-# that file, so it is never run for them. This script never creates a
+# an entry for the primary checkout (its .git is a directory), for a path where git tracks
+# .claude/settings.json or .claude/settings.local.json, or for a path inside a checkout whose
+# git cannot be read (a dry run lists them as "would remove (primary checkout)", "(tracked
+# settings)" or "(git unreadable)"): the CLI's project uninstall rewrites those files, so it
+# is never run for them. This script never creates a
 # directory. With no installed_plugins.json to edit, such an entry is reported STALE and
 # skipped (exit 0). A path counts as gone only when nothing exists there and its nearest
 # existing ancestor can be searched: an entry under a directory this user cannot enter
@@ -34,7 +35,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --apply) APPLY=1 ;;
         --plugin) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --plugin needs an id" >&2; exit 2; }; PLUGIN="$2"; shift ;;
-        -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
         *) echo "dedupe-plugin-installs: unknown argument '$1'" >&2; exit 2 ;;
     esac
     shift
