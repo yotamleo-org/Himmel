@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # scripts/judge-dir.sh <PR> [suffix] - create a judge scratch dir
-# /tmp/claude-<uid>/j<PR>[a-z] and write its holder file, so tmp-reap.sh can tell a
+# <disk temp root>/claude-<uid>/j<PR>[a-z] (scripts/lib/himmel-tmp.sh, never /tmp) and write its holder file, so tmp-reap.sh can tell a
 # live judge from a dead one. Prints the dir on stdout; on ANY failure prints
 # nothing on stdout, a reason on stderr, and exits non-zero.
 #   .holder = "<pid> <starttime>": pid = the nearest ancestor with a
 #   ~/.claude/sessions/<pid>.json (the judge's claude process; none found: "-", unknown),
 #   starttime = /proc/<pid>/stat field 22, or "-" when /proc is
 #   unreadable (macOS): tmp-reap reads that as unknown, never as dead.
-# Overrides (tests): TMP_REAP_TMP_ROOT, TMP_REAP_SESSIONS_DIR,
+# Overrides (tests): TMP_REAP_TMP_ROOT (replaces the disk temp root), HIMMEL_TMP_ROOT, TMP_REAP_SESSIONS_DIR,
 # JUDGE_DIR_TEST_SLEEP (seconds to sleep between the holder check and the holder write,
 # to force the interleave deterministically).
 # Platform guard: POSIX bash 3.2+.
@@ -20,9 +20,17 @@ PR="$1"; SUF="${2:-}"
 case "$PR" in ''|*[!0-9]*) die "PR must be a number, got [$PR]" 2 ;; esac
 case "$SUF" in ''|[a-z]) ;; *) die "suffix must be one letter a-z, got [$SUF]" 2 ;; esac
 
-TMP_ROOT="${TMP_REAP_TMP_ROOT:-/tmp}"
 SESSIONS="${TMP_REAP_SESSIONS_DIR:-$HOME/.claude/sessions}"
-DIR="$TMP_ROOT/claude-$(id -u)/j$PR$SUF"
+if [ -n "${TMP_REAP_TMP_ROOT:-}" ]; then
+    SCRATCH_ROOT="$TMP_REAP_TMP_ROOT/claude-$(id -u)"
+else
+    # shellcheck source=lib/himmel-tmp.sh
+    # shellcheck disable=SC1091
+    { [ -r "${BASH_SOURCE[0]%/*}/lib/himmel-tmp.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/himmel-tmp.sh"; } 2>/dev/null \
+        || die "cannot read lib/himmel-tmp.sh"
+    SCRATCH_ROOT="$(himmel_judge_scratch_root)" || die "no disk temp root (himmel_tmp_root refused it)"
+fi
+DIR="$SCRATCH_ROOT/j$PR$SUF"
 
 # /proc/<pid>/stat field 22 (after the last ')'), empty when unreadable
 pstart() {

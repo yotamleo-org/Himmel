@@ -7,14 +7,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'judge-call.sh');
 const T = mkdtempSync(join(tmpdir(), 'judge-call-'));
-const SCRATCH = `/tmp/claude-${process.getuid()}`;
+const SCRATCH = join(userInfo().homedir, 'himmel_tmp', `claude-${process.getuid()}`);
 const made = [];
 // write-verdict.sh wants the judge scratch root private; a runner that made it with umask 022 would refuse every record
 mkdirSync(SCRATCH, { recursive: true, mode: 0o700 });
@@ -114,7 +114,7 @@ test('a recorded GO: artifact names the verdict file, the cost and a bounded exc
   assert.match(seen, /--permission-mode dontAsk/);
   assert.match(seen, /--model claude-opus-5-5/);
   assert.match(seen, /--max-budget-usd 0\.10/);
-  assert.doesNotMatch(seen, /^cwd=.*himmel/m);
+  assert.doesNotMatch(seen, /^cwd=.*himmel(?!_tmp)/m);
   assert.match(readFileSync(join(f.dir, 'launches.jsonl'), 'utf8'), /"kind":"judge"/);
 });
 

@@ -777,10 +777,15 @@ if [ "$FIX_SET" -eq 0 ]; then
     [ -n "$GO_EFFORT" ] || GO_EFFORT="${HIMMEL_VERDICT_EFFORT:-${CLAUDE_CODE_EFFORT_LEVEL:-}}"
     case "$GO_MODEL" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:/\[\]-]*) GO_MODEL=unknown ;; esac
     case "$GO_EFFORT" in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9._:/\[\]-]*) GO_EFFORT=unknown ;; esac
-    GO_SCRATCH="/tmp/claude-$(id -u)"
+    GO_SCRATCH=""
+    if [ -r "$HERE/../../lib/himmel-tmp.sh" ]; then
+        . "$HERE/../../lib/himmel-tmp.sh"
+        GO_SCRATCH=$(himmel_judge_scratch_root) || GO_SCRATCH=""
+    fi
     GO_EVD=""
-    { [ -d "$GO_SCRATCH" ] || mkdir -m 700 "$GO_SCRATCH" 2>/dev/null; } &&
-        GO_EVD=$(mktemp -d "$GO_SCRATCH/go-persist.XXXXXX") # prim-ok: write-verdict.sh takes evidence only from /tmp/claude-<uid>
+    # shellcheck disable=SC2174 # the parent is the disk temp root; only the claude-<uid> leaf needs 0700
+    { [ -z "$GO_SCRATCH" ] || [ -d "$GO_SCRATCH" ] || mkdir -p -m 700 "$GO_SCRATCH" 2>/dev/null; } &&
+        { [ -z "$GO_SCRATCH" ] || GO_EVD=$(mktemp -d "$GO_SCRATCH/go-persist.XXXXXX"); } # prim-ok: write-verdict.sh takes evidence only from the judge scratch root
     if [ -n "$GO_EVD" ] \
        && printf 'chief GO for %s PR #%s\nby: %s\nat: %s\ntrust-reviewed: %s\n' "$NWO" "$PR" "$BY" "$AT" "${TRUST:-none}" > "$GO_EVD/evidence.md" \
        && GO_WV=$(bash "$HERE/write-verdict.sh" "go-pr-$PR" GO "$SHA" --pr "$PR" --judge "chief-go-$SHA" \

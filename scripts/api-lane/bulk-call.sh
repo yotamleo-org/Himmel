@@ -32,7 +32,8 @@ BULK_TOOLS="Read,Glob,Grep"
 BUDGET_CEILING="0.05"
 CLASS_MAX=8192
 PATHS_MAX=40
-ROOT="/tmp/claude-$(id -u)"
+. "$REPO/scripts/lib/himmel-tmp.sh" || { echo "bulk-call: cannot load himmel-tmp.sh" >&2; exit 2; }
+ROOT="$(himmel_judge_scratch_root)" || { echo "bulk-call: no disk temp root (himmel_tmp_root refused it)" >&2; exit 2; }
 
 # a pid and every descendant of it, deepest first, so a cancel reaches claude and anything it left running
 # shellcheck disable=SC2329 # called from kill_tree

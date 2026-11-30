@@ -7,14 +7,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'bulk-call.sh');
 const T = mkdtempSync(join(tmpdir(), 'bulk-call-'));
-const SCRATCH = `/tmp/claude-${process.getuid()}`;
+const SCRATCH = join(userInfo().homedir, 'himmel_tmp', `claude-${process.getuid()}`);
 const made = [];
 mkdirSync(SCRATCH, { recursive: true, mode: 0o700 });
 chmodSync(SCRATCH, 0o700);
@@ -105,7 +105,7 @@ test('an OK call: sites kept, cost and model in the artifact, grant is Read,Glob
   assert.match(seen, /--permission-mode dontAsk/);
   assert.match(seen, /--model claude-haiku-5-5/);
   assert.match(seen, /--max-budget-usd 0\.05/);
-  assert.doesNotMatch(seen, /^cwd=.*himmel/m);
+  assert.doesNotMatch(seen, /^cwd=.*himmel(?!_tmp)/m);
   assert.match(readFileSync(join(f.dir, 'launches.jsonl'), 'utf8'), /"kind":"bulk"/);
 });
 

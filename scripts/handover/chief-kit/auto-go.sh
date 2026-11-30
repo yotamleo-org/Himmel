@@ -662,9 +662,17 @@ fi
 first_line() { printf '%s\n' "$1" | awk 'NF { print; exit }'; }
 # a. a GO carried from an earlier head is recorded for this head before go.sh reads it
 if [ -n "$CARRY_FROM" ]; then
-    SCRATCH="/tmp/claude-$(id -u)"
+    SCRATCH=""
+    if [ -r "$HERE/../../lib/himmel-tmp.sh" ]; then
+        # shellcheck source=../../lib/himmel-tmp.sh
+        # shellcheck disable=SC1091
+        . "$HERE/../../lib/himmel-tmp.sh"
+        SCRATCH=$(himmel_judge_scratch_root) || SCRATCH=""
+    fi
     EVD=""
-    { [ -d "$SCRATCH" ] || mkdir -m 700 "$SCRATCH" 2>/dev/null; } && EVD=$(mktemp -d "$SCRATCH/auto-go.XXXXXX") # prim-ok: write-verdict.sh takes evidence only from /tmp/claude-<uid>
+    # shellcheck disable=SC2174 # the parent is the disk temp root; only the claude-<uid> leaf needs 0700
+    { [ -z "$SCRATCH" ] || [ -d "$SCRATCH" ] || mkdir -p -m 700 "$SCRATCH" 2>/dev/null; } &&
+        { [ -z "$SCRATCH" ] || EVD=$(mktemp -d "$SCRATCH/auto-go.XXXXXX"); } # prim-ok: write-verdict.sh takes evidence only from the judge scratch root
     [ -n "$EVD" ] || fail 9 "cannot stage the no-op evidence under $SCRATCH"
     printf 'auto-go: delta-class.sh classifies %s..%s as none, so the GO of %s on %s carries to this head.\n' "$CARRY_FROM" "$SHA" "$GO_QID" "$CARRY_FROM" > "$EVD/evidence.md" \
         || { rm -rf "$EVD"; fail 9 "cannot write the no-op evidence"; }

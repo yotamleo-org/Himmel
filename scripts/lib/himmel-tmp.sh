@@ -24,6 +24,14 @@
 #   himmel_suite_lock_dir <key>
 #                              print run-shell-tests' default lock dir for a
 #                              scan key: <home root>/locks/himmel-shell-suite-<key>.lock
+#   himmel_judge_scratch_root [uid]
+#                              print <root>/claude-<uid>, where judge scratch dirs
+#                              (judge-dir.sh's j<PR>[a-z]) live; non-zero when the
+#                              root is refused or the uid is not a number
+#   himmel_judge_scratch_legacy_root [uid]
+#                              print /tmp/claude-<uid>, the old judge scratch root a
+#                              judge started before the switch still holds; readers
+#                              accept it, nothing creates a dir there
 #   himmel_tmp_mkdir <label>   make <root>/<label>.XXXXXX (mode 700, the root
 #                              made mode 700 when absent) and print it;
 #                              non-zero, printing nothing, when it cannot
@@ -103,4 +111,19 @@ himmel_tmp_mkdir() {
     himmel_tmp_ram "$real" && return 1
     dir="$(mktemp -d "$root/$1.XXXXXX" 2>/dev/null)" || return 1 # prim-ok: the dir must sit under the disk temp root, which tmpdir (TMPDIR) does not choose
     printf '%s\n' "$dir"
+}
+
+himmel_judge_scratch_root() {
+    local uid="${1:-}" root
+    [ -n "$uid" ] || uid="$(id -u 2>/dev/null)" || return 1
+    case "$uid" in ''|*[!0-9]*) return 1 ;; esac
+    root="$(himmel_tmp_root)" || return 1
+    printf '%s\n' "$root/claude-$uid"
+}
+
+himmel_judge_scratch_legacy_root() {
+    local uid="${1:-}"
+    [ -n "$uid" ] || uid="$(id -u 2>/dev/null)" || return 1
+    case "$uid" in ''|*[!0-9]*) return 1 ;; esac
+    printf '%s\n' "/tmp/claude-$uid"
 }
