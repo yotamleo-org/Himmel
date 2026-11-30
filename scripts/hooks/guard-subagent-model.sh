@@ -22,9 +22,6 @@
 # (explicit null counts as absent).
 #   2. tool_input.subagent_type is anything but "fork". A fork always inherits
 #      the parent model and ignores `model`, so a missing one says nothing.
-#   3. The type is not a named agent whose file under .claude/agents/ (project
-#      dir, then HOME) pins `model:` sonnet, or haiku with the Agent tool
-#      disallowed: such a call runs on that pin and bills no parent tier.
 #
 # DENY CONDITION 2, Haiku is a leaf (both must hold):
 #   1. tool_input.model names Haiku: the word haiku, bounded by a
