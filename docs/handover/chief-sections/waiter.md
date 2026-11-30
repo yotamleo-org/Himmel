@@ -185,8 +185,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     `--succession <your session> [--silent-min T]`), `WAKE succession complete
     <k/n>` plus the printed LIVE bullet command when every inherited worker's `SUCCESSION
     accepted` bullet is in, or `WAKE succession partial <k/n> silent <T> min`
-    naming the workers still out. Both are informational (LIVE went on the
-    predecessor's `RELAYED` line). Each fires once; **re-arm without `--succession`**
+    naming the workers still out. Both are informational. Each fires once; **re-arm without `--succession`**
     (a re-arm that keeps it after a complete wake stays quiet). An outgoing
     chief using `chief.sh next` (relay-on-live by default unless
     `--no-relay-on-live`, and it needs `--doc`) gets `WAKE relay-on-live

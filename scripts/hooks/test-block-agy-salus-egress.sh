@@ -244,10 +244,11 @@ import sys
 HOOK = 'block-agy-salus-egress.sh'
 TABLE = {
     'schedule': 'refused-always', 'swarm|run_workflow': 'refused-always',
-    'define_subagent|manage_subagents': 'refused-always', 'manage_task': 'refused-always',
+    'define_subagent|manage_subagents': 'refused-always',
     'run_command': 'floor', 'search_web|send_message|ask_question': 'floor',
     'list_resources|read_resource': 'floor', 'mcp_*': 'floor', 'call_mcp_tool': 'floor',
     'read_file': 'local', 'edit_file': 'local', 'write_file': 'local', 'exit_plan_mode|update_steps': 'local',
+    'manage_task': 'local',
     'invoke_subagent': 'inherits-cwd',
     '*': 'default-deny',
 }
@@ -410,7 +411,7 @@ adapter_deny "U2-drive mcp t3-code unwatch_pull_request route" "block-agy-salus-
 adapter_deny "U2-drive lazy call_mcp_tool route" "block-agy-salus-egress" \
     "$(make_pre call_mcp_tool '{"ServerName":"graphify","ToolName":"graph_stats","Arguments":{}}' "$SALUS_VAULT")"
 adapter_deny "U2-drive run_command scp" "block-agy-salus-egress" "$(make_pre run_command '{"CommandLine":"scp x h:"}' "$SALUS_VAULT")"
-for t in schedule swarm run_workflow define_subagent manage_subagents manage_task unknown_tool_xyz; do
+for t in schedule swarm run_workflow define_subagent manage_subagents unknown_tool_xyz; do
     adapter_deny "U2-drive refused tool $t" "antigravity-hook-adapter" "$(make_pre "$t" '{}' "$SALUS_VAULT")"
 done
 

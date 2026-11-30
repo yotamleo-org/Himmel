@@ -347,7 +347,7 @@ record never taints them.
 | tool: shell | has: Bash | has: Bash matcher | has: run_command, with a self-protect check over .agents, the gemini config and the T3 provider home |
 | tool: file read | has: Read and Grep | has: Read and Grep matcher | has: read_file |
 | tool: file write | has: Edit, Write, MultiEdit, NotebookEdit | has: Edit, Write, MultiEdit, NotebookEdit, apply_patch | has: edit_file and write_file, with a self-protect check on the path |
-| tool: subagent | has: the Agent tool behind the dispatch guards | has: an Agent PostToolUse hook (auto-arm-on-subagent-cap) | has: invoke_subagent behind peer-taint-gate, refused unless it names a Model and is a research subagent; swarm, run_workflow, define_subagent, manage_subagents and manage_task are denied |
+| tool: subagent | has: the Agent tool behind the dispatch guards | has: an Agent PostToolUse hook (auto-arm-on-subagent-cap) | has: invoke_subagent behind peer-taint-gate, with Workspace share, branch or inherit (absent, null or empty reads as the parent's folder; any other value is refused), TypeName research or image-generator in any Workspace, any other TypeName only with Workspace branch, and Workspace branch of any TypeName only when the session folder is a git checkout holding every workspace path, and Model optional (a missing Model inherits); manage_task behind peer-taint-gate for Action list, status and kill only (any other Action is refused); swarm, run_workflow, define_subagent and manage_subagents are denied |
 | mcp: allowlist | has: a per-profile mcpAllow, strict MCP config | has: servers in the user config behind the mcp__.* guard chain | has: the adapter admits the laneMcpServers of scripts/t3/antigravity-profiles.json on every thread, and a profile's declared servers on that profile's threads, a declared server's tool only when mcp-policy.json classes it read or write, by mcp_* name or call_mcp_tool; every other server is denied |
 | mcp: qmd | has: the qmd MCP server | has: the shared qmd daemon, added by the codex installer | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the MCP allowlist refuses qmd (it would be admitted through laneMcpServers in scripts/t3/antigravity-profiles.json); the run_command route scripts/lib/qmd-bounded.sh still works |
 | web: search | has: WebSearch | has: hosted web_search, cached by default | has: search_web |
@@ -410,7 +410,7 @@ record never taints them.
 | `guard:guard-readiness-tools.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
 | `guard:guard-relay-writes.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |
 | `guard:guard-rm-writes.sh` | has | gap-ticketed: .codex/hooks.json: add guard-rm-writes.sh to the Bash chain | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add guard-rm-writes.sh to the run_command chain |
-| `guard:guard-subagent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the invoke_subagent arm enforces the named-model rule in its own code, not through this hook (it refuses an empty or inherited Model), and adds a one-writer rule (any TypeName but research is refused); this hook's Haiku-leaf rule is not enforced there: add it with the per-model tier policy (the open Antigravity model-tier ticket) |
+| `guard:guard-subagent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the invoke_subagent arm does not enforce a named model (a missing or inherited Model is admitted) and enforces a one-writer rule in its own code (a TypeName other than research or image-generator needs Workspace branch); this hook's Haiku-leaf rule is not enforced there: add it with the per-model tier policy (the open Antigravity model-tier ticket) |
 | `guard:guard-t3-thread-tools.sh` | has | has | has |
 | `guard:guard-worker-context-handoff.sh` | has | has | structural: keys on the headed-arm --autocompact ceiling, which an Antigravity T3 thread does not carry |
 | `guard:guard-worker-wakeup.sh` | has | structural: ScheduleWakeup is a Claude tool the other lanes do not have | structural: ScheduleWakeup is a Claude tool; the adapter denies an unlisted tool |
@@ -438,9 +438,9 @@ Reading the gaps:
   which Claude Code and Codex both carry. The fix is one edit to the `run_command`
   chain in `scripts/hooks/antigravity-hook-adapter.sh`.
 - **Antigravity** also lacks the blocked-model and tier rule of `guard-agent-model` and
-  the Haiku-leaf rule of `guard-subagent-model`: its `invoke_subagent` arm names a model
-  and refuses a non-research subagent in its own code; the open Antigravity model-tier
-  ticket owns the rest.
+  the Haiku-leaf rule of `guard-subagent-model`: its `invoke_subagent` arm admits a missing or inherited model
+  and gates a write-capable subagent on Workspace branch in its own code; the open
+  Antigravity model-tier ticket owns the rest.
 - **Both** lack `block-busy-loop`, `block-unresolved-cr-merge`,
   `block-worker-write-fence`, `check-write-hold` and `guard-rm-writes`, which only
   Claude Code wires today.
