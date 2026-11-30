@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2016  # the backticks in the expected texts are literal
+# shellcheck disable=SC2016
 set -uo pipefail
 
 KIT="$(cd "$(dirname "$0")" && pwd)"

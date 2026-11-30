@@ -62,7 +62,7 @@ fi
 [ -n "$reply" ] || exit 0
 grep -Eq '^[[:blank:]]*((([0-9]+[.)])|-|\*|•)[[:blank:]]*)?Needs you:' <<<"$reply" || exit 0
 
-# shellcheck disable=SC2016  # the backticks belong to python
+# shellcheck disable=SC2016
 blocks="$(printf '%s' "$reply" | python3 -c '
 import hashlib, json, re, sys
 chief = sys.argv[1]
