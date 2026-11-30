@@ -41,10 +41,6 @@ case "$1" in unread|tip) ;; *) exit 0 ;; esac
 # BUS_AFTER_CALLS=<k> BUS_N_AFTER=<m> BUS_TIP_AFTER=<t>: after k unread calls the count turns into m and the
 # newest record number into t (a read, an inbox line, or a new bus message). BUS_AFTER2_CALLS=<k2> BUS_N_AFTER2=<m2>
 # turns the count into m2 after k2 calls (a read to 0, then a new message).
-#
-# BUS_FAIL_FROM=<k> BUS_FAIL_TO=<m>: unread calls k+1 to m print nothing and exit 1 (a bus that cannot be read).
-# BUS_TIP_FAIL=<k>: the first k tip calls print nothing and exit 1.
-# BUS_TIP_AT_SEND=<t> BUS_TIP_SEND_LINES=<l>: once the sendText log holds l lines, tip answers t (a message that lands while the wake is typed).
 if [ "$1" = unread ] && { [ -n "${BUS_AFTER_CALLS:-}" ] || [ -n "${BUS_FAIL_FROM:-}" ]; }; then
   c=$(cat "$QLOG.busn" 2>/dev/null || echo 0); c=$((c + 1)); printf '%s' "$c" > "$QLOG.busn"
 fi

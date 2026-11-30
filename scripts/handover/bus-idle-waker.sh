@@ -19,10 +19,7 @@
 # (the chief tick reads it). A set ends when the unread count changes (an inbox line
 # raises it, a read lowers it), falls to 0, or, once capped, the newest bus record
 # number (`bus tip`) advances (a broken log reads 0 and never resets it), because `bus unread` is a 0/1 flag and cannot show a
-# second bus message: the count restarts and `capped` clears. The tip is read before the capping wake is
-# typed; one that cannot be read, or reads 0, leaves no baseline, and the first positive read after it
-# becomes it. A `bus unread` that cannot be read keeps the last count it gave, never 0, so it never ends a
-# set, and types no wake on a count it could not read.
+# second bus message: the count restarts and `capped` clears.
 # Before every wake the screen (getAllDisplayedText) must show the idle input
 # box: a `❯` line between two `─` rules. A permission dialog or any menu
 # replaces that box, and Enter there would confirm its highlighted option, so
