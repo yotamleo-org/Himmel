@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -u
+unset KILL_TREE_SWEEPS KILL_TREE_MAX_DEPTH
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 KILL_TREE_LIB="$REPO/scripts/lib/kill-tree.sh"
@@ -48,7 +49,7 @@ ROOT=$!
 sleep 0.5
 
 BEFORE="$(sleepers)"
-if [ "$BEFORE" -gt 0 ]; then BEFORE=many; fi
+if [ "$BEFORE" -gt 0 ] 2>/dev/null; then BEFORE=many; fi
 check "forker tree is live before the kill (sleepers exist)" "many" "$BEFORE"
 
 # shellcheck source=/dev/null

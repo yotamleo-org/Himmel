@@ -25,8 +25,8 @@
 # grandchild visible only in sweep 2's snapshot. Re-signalling an
 # already-dead pid is a harmless `kill -TERM ... || true` no-op, so no
 # separate "already signalled" set is needed. Total `ps` forks per
-# kill_tree() call is therefore at most 16, or exactly KILL_TREE_SWEEPS when
-# set; unset, sweeps repeat until one adds no pid. Independent of tree size.
+# kill_tree() call is therefore at most 16, or exactly the number KILL_TREE_SWEEPS
+# holds when it is nonempty; otherwise 2 to 16, until a sweep adds no pid.
 #
 #
 # Bash 3.2 safe: no associative arrays, visited-set membership is a plain
@@ -156,7 +156,7 @@ kill_tree() {
     _kill_tree_visited="$root"
     _kill_tree_freeze "$root" 0 "$snapshot"
     sweep=$((sweep + 1))
-    [ "$fixed" = 1 ] || [ "$_kill_tree_frozen" != "$before" ] || break
+    [ "$fixed" = 1 ] || [ "$sweep" -lt 2 ] || [ "$_kill_tree_frozen" != "$before" ] || break
   done
 
   for pid in $_kill_tree_frozen; do
