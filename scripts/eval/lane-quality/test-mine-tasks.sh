@@ -175,6 +175,14 @@ python3 "$MT" validate "$T3" --repo "$TMP/src" >"$TMP/val3.out" 2>&1; rc=$?
 check "a hidden test that already passes at the base is refused" '[ "$rc" -ne 0 ] && grep -q "base: passes" "$TMP/val3.out"'
 grep -q "base: passes" "$TMP/val3.out" || sed -n "1,12p" "$TMP/val3.out" | sed "s/^/    val3: /"
 
+echo "3a. the reference fix passes its own acceptance (the GREEN control)"
+python3 "$MT" green "$T1" --repo "$TMP/src" >"$TMP/green1.out" 2>&1; rc=$?
+check "a task whose hidden test passes on the reference fix is green" '[ "$rc" -eq 0 ] && grep -q "reference: passes" "$TMP/green1.out"'
+GB="$TMP/lq/tasks/green-bad"; cp -R "$T1" "$GB"
+jq --arg b "$C1" '.merge_sha = $b' "$T1/task.json" >"$GB/task.json"
+python3 "$MT" green "$GB" --repo "$TMP/src" >"$TMP/green-bad.out" 2>&1; rc=$?
+check "a task whose hidden test fails on the reference fix is refused, with the test's own output" '[ "$rc" -ne 0 ] && grep -q "reference: fails" "$TMP/green-bad.out" && grep -q "FAIL greets by the name it is given" "$TMP/green-bad.out"'
+
 echo "4. acceptance replaces the agent's copy of the test"
 tree() { mkdir -p "$TMP/$1" && git -C "$TMP/src" archive "$2" | tar -x -C "$TMP/$1"; }
 tree acc-base "$C1"; tree acc-merge "$C2"; tree acc-noop "$C1"
@@ -203,6 +211,24 @@ printf '{"id": "exec-probe", "tests": ["tests/test-ex.sh"], "exec": ["tests/run-
 printf '#!/usr/bin/env bash\ntests/run-me.sh\n' | gzip -n >"$EX/hidden/tests/test-ex.sh.ref.gz"
 printf '#!/usr/bin/env bash\nexit 0\n' | gzip -n >"$EX/hidden/tests/run-me.sh.ref.gz"
 check "a hidden file that is executable at the merge is executable in acceptance" 'python3 "$MT" accept "$EX" "$TMP/acc-empty" >/dev/null 2>&1'
+check "the accept log of a failing hidden test carries that test's own output" 'grep -q "^    FAIL greets by the name it is given" "$TMP/acc-base.log"'
+check "the accept log of a passing hidden test carries its output, and the accept line stays last" 'grep -q "^    ok greets plainly" "$TMP/acc-merge.log" && [ "$(tail -1 "$TMP/acc-merge.log")" = "accept: 1/1" ]'
+LG="$TMP/lq/tasks/long-probe"; mkdir -p "$LG/hidden/tests"
+printf '{"id": "long-probe", "tests": ["tests/test-long.sh"]}\n' >"$LG/task.json"
+printf '#!/usr/bin/env bash\necho "FAIL early check"\nseq 1 5000\nprintf "accept: 9/9\\n"\nexit 1\n' | gzip -n >"$LG/hidden/tests/test-long.sh.ref.gz"
+python3 "$MT" accept "$LG" "$TMP/acc-empty" >"$TMP/long.log" 2>&1
+check "a hidden test's output is bounded to its tail" '[ "$(wc -l <"$TMP/long.log" | tr -d " ")" -lt 100 ] && grep -qx "    5000" "$TMP/long.log" && nogrep -qx "    1" "$TMP/long.log"'
+check "a failing line early in a long output is kept beside the tail" 'grep -qx "    FAIL early check" "$TMP/long.log"'
+check "a line a hidden test prints cannot pass for the accept line" '[ "$(grep -c "^accept: " "$TMP/long.log")" = 1 ] && [ "$(tail -1 "$TMP/long.log")" = "accept: 0/1" ]'
+TP="$TMP/lq/tasks/tmp-probe"; mkdir -p "$TP/hidden/tests" "$TMP/ram"
+printf '{"id": "tmp-probe", "tests": ["tests/test-tmp.sh"]}\n' >"$TP/task.json"
+printf '#!/usr/bin/env bash\necho "tmpdir=$TMPDIR"\nexit 0\n' | gzip -n >"$TP/hidden/tests/test-tmp.sh.ref.gz"
+if HIMMEL_TMP_ROOT="$TMP/diskroot" bash -c '. "$1" && himmel_tmp_root' _ "$HERE/../../lib/himmel-tmp.sh" >/dev/null 2>&1; then
+  TMPDIR="$TMP/ram" HIMMEL_TMP_ROOT="$TMP/diskroot" python3 "$MT" accept "$TP" "$TMP/acc-empty" >"$TMP/tmp-probe.log" 2>&1
+  check "the accept environment's TMPDIR is under the disk temp root, not the system temp dir" 'grep -q "^    tmpdir=$TMP/diskroot/" "$TMP/tmp-probe.log" && [ -z "$(ls -A "$TMP/diskroot")" ]'
+else
+  echo "  SKIP the disk temp root row: $TMP is on a RAM-backed filesystem, which himmel_tmp_root refuses"
+fi
 check "the hidden tests are kept out of the graphify index" 'grep -qxF "scripts/eval/lane-quality/tasks/*/hidden/" "$REAL_REPO/.graphifyignore"'
 
 echo "5. a real task runs in a fresh repo with no route to the fix"
@@ -298,6 +324,12 @@ check "a run without --keep removes its worktree and its task repo" '[ "$(find "
 : >"$TMP/fake.log"
 bash "$RT" run --lane native --model claude-opus-5-5 --judge-model opus --tasks real-himmel-9001-41 --out "$TMP/out-same" >"$TMP/same.log" 2>&1; rc=$?
 check "the judge may not be the model under test" '[ "$rc" -eq 64 ] && grep -qi "judge" "$TMP/same.log" && [ ! -s "$TMP/fake.log" ]'
+check "a real task's reference fix is checked before its agent runs, and the check is kept in the out dir" 'grep -q "reference: passes" "$TMP/out-a/real-himmel-9001-41.green.log"'
+cp -R "$GB" "$TREE/scripts/eval/lane-quality/tasks/green-bad"
+: >"$TMP/fake.log"
+bash "$RT" run --lane native --model claude-haiku-5-5 --no-judge --tasks green-bad --out "$TMP/out-green" >"$TMP/green-run.log" 2>&1; rc=$?
+check "run.sh refuses a task whose reference fix fails acceptance before the first agent call" '[ "$rc" -eq 64 ] && grep -q "reference fix" "$TMP/green-run.log" && [ ! -s "$TMP/fake.log" ] && [ ! -s "$TMP/out-green/runs.jsonl" ]'
+rm -rf "$TREE/scripts/eval/lane-quality/tasks/green-bad"
 : >"$TMP/fake.log"; rm -f "$TMP/fake.log.jn"
 bash "$RT" judge-pair "$TMP/out-a" "$TMP/out-b" --judge-model opus --judge-effort high >"$TMP/pair.log" 2>&1; rc=$?
 P="$TMP/out-b/pairs.jsonl"

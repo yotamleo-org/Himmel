@@ -57,6 +57,8 @@
 # the change's base sha as its only commit (git archive, then git init), outside
 # the source repo, so no ref, object or worktree link reaches the fix. Its
 # hidden tests are copied in only at acceptance. --set picks the default list.
+# Before the first call a real task's hidden tests must pass on its reference fix
+# (mine-tasks.py green); a task that fails refuses the sweep, log in <out>/<task>.green.log.
 #
 # Judge: the rubric is checkable claims (judge-claims-rubric.md), each true or
 # false with quoted evidence; the 1-5 score per criterion is 1 + the claims that
@@ -140,7 +142,7 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TASKS="$HERE/tasks"
 die() { echo "lane-quality: $*" >&2; exit 64; }
-usage() { sed -n '2,96p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
+usage() { sed -n '2,98p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 64; }
 # billed-opt-in: HIMMEL_BILLED_OK
 need_billed() { [ "${HIMMEL_BILLED_OK:-}" = 1 ] || die "$1 makes real, billed model calls; set HIMMEL_BILLED_OK=1 (on-demand only)"; }
 has_arg() { local w=$1 a; shift; for a in "$@"; do if [ "$a" = "$w" ]; then return 0; fi; done; return 1; }
@@ -735,6 +737,15 @@ apply_config() {
   [ -z "$tr_" ] || TRANSCRIPTS="$tr_"
 }
 
+green_control() {
+  local t
+  for t in $(printf '%s' "$1" | tr ',' ' '); do
+    [ -f "$TASKS/$t/task.json" ] || continue
+    python3 "$HERE/mine-tasks.py" green "$TASKS/$t" --repo "$REPO" >"$OUT/$t.green.log" 2>&1 \
+      || die "task '$t': its hidden tests fail on the reference fix, so no run of it could be accepted; nothing was called (see $OUT/$t.green.log)"
+  done
+}
+
 cmd_run() {
   LANE=""; MODEL=""; TASK_LIST=""; EFFORT=""; MAX_USD=""; TIMEOUT=1800; JUDGE_MODEL=opus
   NO_JUDGE=0; KEEP=0; OUT=""; REPS=1; CONFIG=""; DRY_RUN=0; BASE_ARG=""; VARIANT=""; VARIANT_FILE=""
@@ -888,6 +899,7 @@ cmd_run() {
     [ -f "$TASKS/$t/task.json" ] || git -C "$REPO" cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || die "base sha $BASE_SHA not in $REPO"
   done
   if [ "$DRY_RUN" -eq 1 ]; then api_dry_run "$tasks"; return 0; fi
+  green_control "$tasks"
   SPENT=0; STATUS=ok; UNKNOWN_COST=0; GRANT_REFUSED=0; API_REFUSED=0
   echo "lane-quality: run $RUN_ID → $OUT"
   # Repeat by repeat, so a sweep cut short still covers every task evenly.
