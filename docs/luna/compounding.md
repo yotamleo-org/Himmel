@@ -20,7 +20,7 @@ kinds of knowledge into the same vault:
 ## The loop
 
 ```
-Capture → Triage → Synthesize → (Backfill for history)
+Capture → Triage → Synthesize
    ↑                                        |
    └────────────── vault grows ─────────────┘
 ```
