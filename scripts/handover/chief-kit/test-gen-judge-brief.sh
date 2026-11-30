@@ -521,7 +521,7 @@ hrun() {
     hb_doc="$(cat "$WORK/hb-$1"/*.md 2>/dev/null)"
 }
 hrun e1
-[ "$hb_rc" = 0 ] && lacks "effort: a headed brief for a PR touching no trust path carries no Effort exception line" "$hb_doc" "$EFFLINE" || fail "headed docs-only rc=$hb_rc: $hb_out"
+[ "$hb_rc" = 0 ] && [ -n "$hb_doc" ] && lacks "effort: a headed brief for a PR touching no trust path carries no Effort exception line" "$hb_doc" "$EFFLINE" || fail "headed docs-only rc=$hb_rc: $hb_out"
 hrun e2
 [ "$hb_rc" = 0 ] && has "effort: a headed brief for a trust-path PR carries the Effort exception line" "$hb_doc" "$EFFLINE" || fail "headed trust path rc=$hb_rc: $hb_out"
 hrun e5

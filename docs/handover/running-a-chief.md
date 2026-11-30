@@ -673,7 +673,9 @@ The rules:
    for the one hard call.
 
 A native worker launched with no model runs `claude-sonnet-5-5`; a named Opus launch needs its Tier line, and a
-release manager or `--judge` launch runs at `medium` unless `HIMMEL_RM_EFFORT` or the judge brief's Effort exception line says otherwise.
+release manager runs at `medium` (`HIMMEL_RM_EFFORT` overrides) and a `--judge` launch at `medium` unless its brief
+carries an Effort exception line (`HIMMEL_CONSOLE_JUDGE_EFFORT` overrides). A judge brief generated before 2026-11-30
+has no such line: launch a trust-path or hooks judge from one with `HIMMEL_CONSOLE_JUDGE_EFFORT=high`.
 
 Four pre-launch checks that each cost a chief a dead worker when skipped:
 
