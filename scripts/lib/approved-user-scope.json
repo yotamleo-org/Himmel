@@ -1,5 +1,4 @@
 {
-  "_comment": "The one list of what may sit at Claude USER scope (~/.claude/settings.json and ~/.claude/skills) and in every himmel-seeded lane profile. himmel-doctor C122 compares user scope with it and WARNs on anything else; the graphify seed and the claude-codex, claude-openrouter and claude-deepseek launchers drop anything else from the settings they mirror. <himmel-path> stands for the himmel checkout. Source of each entry: docs/setup/settings-template.json and docs/setup/new-machine.md section 4b.",
   "hookScripts": [
     "rtk-hook-guard.sh",
     "block-read-secrets.sh",

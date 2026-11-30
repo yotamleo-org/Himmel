@@ -106,7 +106,6 @@ assert.ok(!Object.keys(j.env).some((k) => k.toUpperCase() === 'CLAUDE_CODE_AUTO_
 assert.equal(j.env.KEEP, 'yes');
 NODE
 
-# sanitize_settings drops allow rules that are not on the approved user-scope list and preserves operator deny entries.
 setup
 printf '%s\n' '{"model":"discard-me","permissions":{"allow":["Bash(bash scripts/check-ci.sh:*)"],"deny":["Bash(operator-own-deny *)"]}}' > "$FAKEHOME/.claude/settings.json"
 run_launcher "sanitize_settings drops unapproved permissions.allow and keeps operator deny entries"
@@ -166,7 +165,7 @@ for (const r of [
   'Bash(curl -d @*)', 'Bash(curl -T *)', 'Bash(curl --upload-file *)', 'Bash(wget --post-file*)',
   'Bash(* .env)', 'Bash(* */.env)',
 ]) assert.ok(deny.includes(r), 'missing deny rule ' + r);
-// over-read guard: no blanket rule that would deny benign python or a plain branch push; the unapproved blanket allow is dropped by the seed
+// over-read guard: no blanket rule that would deny benign python or a plain branch push
 assert.ok(!deny.some((r) => r === 'Bash(python3 *)' || r === 'Bash(git push *)' || r === 'Bash(git push)'));
 assert.deepStrictEqual(seeded.permissions.allow, []);
 assert.equal(new Set(deny).size, deny.length);
