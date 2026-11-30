@@ -1,7 +1,7 @@
 import { selectDecisionNames, pinnedRead, boundedDirectoryNames, reviewedSpecHashes, optionalReturnAgreement, validateCappedFoldProofShape, PINNED_READ_VERSION, returnSha,
   SIGNATURE_DIRS, KEY_FOLDER, CRITIC_FILE, CRITIC_NAME, specsRootOf, keyOf, canonicalDirectoryNames, returnDirectories, checkLatestReturns,
   ledgerDirOf, ledgerEntryNames, ledgerKeyOfFile, parseManifest, memberLedgerState, declaredTickets, FRONT_MATTER, validateCappedLedgerProofShape, LEDGER_READ_VERSION,
-  FINDING_LINE, FINDING_SEVERITIES, findingTags, criticRounds, parseResidualLines,
+  FINDING_LINE, FINDING_SEVERITIES, findingTags, criticRounds, parseResidualLines, decisionName, latestReturnName, memberLedgerName, type Keep,
   type CappedFoldProof, type CappedLedgerProof, type EvidencePin, type EvidenceFilePin, type HistoryPin, type MemberAbsencePin, type ReturnPin } from "../jira/src/release/pinned.ts";
 import { isShort, namesKeyToken, normText, parseQuestion, shortAnswer } from "../jira/src/release/verbatim.ts";
 import { estimateLine, planOf, traceLint, type Lint } from "../jira/src/release/sign-lint.ts";
@@ -796,9 +796,11 @@ function wellFormed(r: Record<string, unknown>): boolean {
   return isText(r.row);
 }
 
+type Filter = { id: string; keep: Keep };
+const decisionFilter = (d: string): Filter => ({ id: `decision:${d}`, keep: decisionName(d) });
 type RoundReader = {
   read(path: string): Promise<{ bytes: Buffer; mtime_ms: number }>;
-  names(directory: string): Promise<string[]>;
+  names(directory: string, filter: Filter): Promise<string[]>;
 };
 const readBytes = (path: string, reader?: RoundReader): Promise<Buffer> => reader ? reader.read(path).then(r => r.bytes) : readFile(path);
 
@@ -1031,7 +1033,7 @@ function quoteRefusal(raw: string, key: string, d: string, quote: string): strin
 async function quoteRule(specs: string, key: string, d: string, quote: string, used: boolean, sinceTs: number, reader?: RoundReader, mode?: "restore"): Promise<{ error: string } | { path: string; sha: string }> {
   try { selectDecisionNames([], d); } catch (e) { return { error: (e as Error).message }; }
   const directory = join(specs, "decisions");
-  const names = selectDecisionNames(await (reader ? reader.names(directory) : listDir(directory)), d);
+  const names = selectDecisionNames(await (reader ? reader.names(directory, decisionFilter(d)) : listDir(directory)), d);
   if (names.length !== 1) return { error: `${names.length} files match specs/decisions/verbatim-decision-${d}-*.txt, expected exactly one` };
   const path = join(directory, names[0]);
   const pinned = reader ? await reader.read(path) : undefined;
@@ -1455,7 +1457,7 @@ export async function ledgerVerify(file: string, opts: { spec?: string; sign?: b
 export function cappedReader(specs: string, key: string) {
   const files = new Map<string, { bytes: Buffer; sha256: string; mtime_ms: number }>();
   const aliases = new Map<string, string>();
-  const directories = new Map<string, { canonical: string | null; names: string[] }>();
+  const directories = new Map<string, { directory: string; keep: Keep; canonical: string | null; names: string[] }>();
   const pins = new Map<string, EvidenceFilePin | HistoryPin>();
   const selections: Extract<EvidencePin, { role: "decision-selection" }>[] = [];
   const fail = (path: string) => { throw new Error(`capped-fold: evidence changed or is unreadable: ${path}`); };
@@ -1483,13 +1485,15 @@ export function cappedReader(specs: string, key: string) {
     pins.set(abs, { role, path: abs, sha256: got.sha256, ...(role === "decision" ? { mtime_ms: got.mtime_ms } : {}) });
     return got;
   };
-  const names = async (directory: string) => {
-    if (!directories.has(directory)) directories.set(directory, canonicalDirectoryNames(directory));
-    return directories.get(directory)!.names;
+  const listingId = (directory: string, filter: Filter) => JSON.stringify([directory, filter.id]);
+  const names = async (directory: string, filter: Filter) => {
+    const id = listingId(directory, filter);
+    if (!directories.has(id)) directories.set(id, { directory, keep: filter.keep, ...canonicalDirectoryNames(directory, filter.keep) });
+    return directories.get(id)!.names;
   };
   const decision = async (number: string) => {
-    const directory = join(specs, "decisions"); const selected = selectDecisionNames(await names(directory), number);
-    if (selected.length !== 1 || directories.get(directory)!.canonical !== directory) fail(directory);
+    const directory = join(specs, "decisions"); const filter = decisionFilter(number); const selected = selectDecisionNames(await names(directory, filter), number);
+    if (selected.length !== 1 || directories.get(listingId(directory, filter))!.canonical !== directory) fail(directory);
     if (!selections.some(s => s.decision === number)) selections.push({ role: "decision-selection", directory, decision: number, names: selected });
   };
   const recheck = async () => {
@@ -1498,13 +1502,9 @@ export function cappedReader(specs: string, key: string) {
       if (!("bytes" in got) || got.sha256 !== pin.sha256 || (pin.role === "decision" && got.mtime_ms !== pin.mtime_ms)) fail(path);
     }
     for (const [path, abs] of aliases) if (await realpath(path).catch(() => null) !== abs) fail(path);
-    for (const [directory, initial] of directories) {
-      if (await realpath(directory).catch(() => null) !== initial.canonical) fail(directory);
-      const now = boundedDirectoryNames(directory);
-      const selected = selections.filter(s => s.directory === directory);
-      if (selected.length) {
-        if (selected.some(s => JSON.stringify(selectDecisionNames(now, s.decision)) !== JSON.stringify(s.names))) fail(directory);
-      } else if (JSON.stringify(now) !== JSON.stringify(initial.names)) fail(directory);
+    for (const { directory, keep, canonical, names: held } of directories.values()) {
+      if (await realpath(directory).catch(() => null) !== canonical) fail(directory);
+      if (JSON.stringify(boundedDirectoryNames(directory, keep)) !== JSON.stringify(held)) fail(directory);
     }
   };
   return { read, names, canonical, decision, recheck, pins: () => [...pins.values(), ...selections] };
@@ -1585,7 +1585,9 @@ function cappedFindings(text: string, kind: Kind, round: number, row: LedgerRow,
 
 export async function cappedLatest(spec: string, plan: string, reader: RoundReader, expected: [ReturnPin, ReturnPin], history?: ReadonlySet<string>): Promise<void> {
   const key = keyOf(spec)!;
-  for (const directory of returnDirectories(key, spec, plan, expected)) checkLatestReturns(directory, await reader.names(directory), key, expected, history);
+  for (const directory of returnDirectories(key, spec, plan, expected)) {
+    checkLatestReturns(directory, await reader.names(directory, { id: `returns:${key}`, keep: latestReturnName(directory, key) }), key, expected, history);
+  }
 }
 
 async function cappedLedgerEvidence(rows: Rows, key: string, reader: ReturnType<typeof cappedReader>): Promise<void> {
@@ -1743,7 +1745,7 @@ export async function cappedMemberState(specs: string, anchor: string, members: 
   const others = members.filter(key => key !== anchor).sort();
   if (!others.length) return null;
   const directory = ledgerDirOf(specs);
-  const listing = await reader.names(directory);
+  const listing = await reader.names(directory, { id: `members:${others.join(",")}`, keep: memberLedgerName(others) });
   const manifest = await readManifest(specs, reader);
   const { present } = memberLedgerState(listing, Object.keys(manifest.keys), others);
   if (present.length) throw new Error(`capped-fold: group member holds ledger state: ${present.join(", ")}`);
