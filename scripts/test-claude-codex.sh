@@ -106,16 +106,16 @@ assert.ok(!Object.keys(j.env).some((k) => k.toUpperCase() === 'CLAUDE_CODE_AUTO_
 assert.equal(j.env.KEEP, 'yes');
 NODE
 
-# sanitize_settings must preserve operator-owned allow rules and operator deny entries.
+# sanitize_settings drops allow rules that are not on the approved user-scope list and preserves operator deny entries.
 setup
 printf '%s\n' '{"model":"discard-me","permissions":{"allow":["Bash(bash scripts/check-ci.sh:*)"],"deny":["Bash(operator-own-deny *)"]}}' > "$FAKEHOME/.claude/settings.json"
-run_launcher "sanitize_settings preserves permissions.allow and operator deny entries"
+run_launcher "sanitize_settings drops unapproved permissions.allow and keeps operator deny entries"
 node - "$FAKEHOME/.claude/settings.json" "$FAKEHOME/.claude-codex/settings.json" <<'NODE' || FAILS=$((FAILS + 1))
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const source = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const seeded = JSON.parse(fs.readFileSync(process.argv[3], 'utf8'));
-assert.deepStrictEqual(seeded.permissions.allow, source.permissions.allow);
+assert.deepStrictEqual(seeded.permissions.allow, []);
 assert.ok(seeded.permissions.deny.includes('Bash(operator-own-deny *)'));
 assert.ok(!Object.hasOwn(seeded, 'model'));
 NODE
@@ -166,9 +166,9 @@ for (const r of [
   'Bash(curl -d @*)', 'Bash(curl -T *)', 'Bash(curl --upload-file *)', 'Bash(wget --post-file*)',
   'Bash(* .env)', 'Bash(* */.env)',
 ]) assert.ok(deny.includes(r), 'missing deny rule ' + r);
-// over-read guard: no blanket rule that would deny benign python or a plain branch push; allow untouched
+// over-read guard: no blanket rule that would deny benign python or a plain branch push; the unapproved blanket allow is dropped by the seed
 assert.ok(!deny.some((r) => r === 'Bash(python3 *)' || r === 'Bash(git push *)' || r === 'Bash(git push)'));
-assert.deepStrictEqual(seeded.permissions.allow, ['Bash(python3 *)']);
+assert.deepStrictEqual(seeded.permissions.allow, []);
 assert.equal(new Set(deny).size, deny.length);
 NODE
 
