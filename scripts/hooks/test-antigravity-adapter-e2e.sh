@@ -498,6 +498,30 @@ for _dd_i in 1 2; do
 done
 if [ "$dd_bad_total" -eq 2 ]; then ok "an unwritable dedupe dir fails closed: the chain runs each time"; else bad "an unwritable dedupe dir gave $dd_bad_total taint marks, wanted 2"; fi
 
+DD_NOID="$TMP/dd-noid-home"
+mkdir -p "$DD_NOID/.himmel/peer-bridge" "$DD_NOID/.config/himmel/peer-bridge"
+printf 'k\n' > "$DD_NOID/.config/himmel/peer-bridge/hmac.key"
+dd_noid_total=0
+for _dd_i in 1 2; do
+    run_adapter "$(dd_post call_dd_noid | jq -c 'del(.toolCall.id)')" HOME="$DD_NOID" >"$TMP/last.out"
+    dd_noid_total=$((dd_noid_total + $(dd_count)))
+done
+if [ "$dd_noid_total" -eq 2 ]; then ok "a Post payload with no toolCall.id is never deduped: the chain runs each time"; else bad "a Post payload with no toolCall.id gave $dd_noid_total taint marks, wanted 2"; fi
+
+if [ "$(id -u)" -ne 0 ]; then
+    DD_RO="$TMP/dd-ro-home"
+    mkdir -p "$DD_RO/.himmel/peer-bridge" "$DD_RO/.himmel/state/agy-call-dedupe" "$DD_RO/.config/himmel/peer-bridge"
+    printf 'k\n' > "$DD_RO/.config/himmel/peer-bridge/hmac.key"
+    chmod 500 "$DD_RO/.himmel/state/agy-call-dedupe"
+    dd_ro_total=0
+    for _dd_i in 1 2; do
+        run_adapter "$(dd_post call_dd_ro)" HOME="$DD_RO" >"$TMP/last.out"
+        dd_ro_total=$((dd_ro_total + $(dd_count)))
+    done
+    chmod 700 "$DD_RO/.himmel/state/agy-call-dedupe"
+    if [ "$dd_ro_total" -eq 2 ]; then ok "an existing but unwritable dedupe dir fails closed: the chain runs each time"; else bad "an unwritable dedupe dir gave $dd_ro_total taint marks, wanted 2"; fi
+fi
+
 dd_pre_rc=0
 for _dd_i in 1 2; do
     run_adapter "$(make_pre run_command '{"CommandLine":"git status"}')" HOME="$DD_HOME" >"$TMP/last.out" || dd_pre_rc=1
