@@ -500,6 +500,7 @@ if [ "$dj_rc" = 1 ] && grep -q 'delta_class finding refused' "$WORK/dj.err"; the
 dspec r6 106 "$NDOC" none 1;   drun r6
 [ "$dj_rc" = 0 ] && [ "$(jf model)" = "opus" ] && pass "delta: a declared none over a none delta dispatches opus" || fail "declared none rc=$dj_rc model=$(jf model): $(cat "$WORK/dj.err")"
 lacks "delta: a declared none delta carries no DELTA-JUDGE line" "$(jf prompt)" "DELTA-JUDGE:"
+[ "$(jf effort)" = "medium" ] && has "effort: a declared none delta of a PR touching no trust path runs at medium" "$(jf prompt)" "--effort medium" || fail "effort declared none docs-only effort=$(jf effort)"
 dspec r7 107 "$NSRC" none 1;   drun r7
 if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'delta_class none refused' "$WORK/dj.err"; then pass "delta: a declared none over a finding delta is refused"; else fail "declared none vs finding rc=$dj_rc err: $(cat "$WORK/dj.err")"; fi
 dspec r8 108 "$NDOC" - 1;      drun r8
@@ -513,6 +514,19 @@ dspec e3 203 "$NHOOK" - 1;     drun e3
 [ "$dj_rc" = 0 ] && [ "$(jf effort)" = "null" ] && has "effort: a first judge of a PR adding a hooks/ file keeps high" "$(jf prompt)" "--effort high" || fail "effort hooks rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
 dspec e5 205 "$HEAD40" - 1;    drun e5
 [ "$dj_rc" = 0 ] && [ "$(jf effort)" = "null" ] && has "effort: a head that is not a commit fails closed to high" "$(jf prompt)" "--effort high" || fail "effort unreadable head rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
+EFFLINE='> **Effort exception:** high — '
+hrun() {
+    hb_out="$(cd "$DREPO" && denv python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --bucket "$WORK/hb-$1" --date 2026-10-13 \
+        --handover-root "$WORK/handovers" --scratch-root "$WORK/verdicts" 2>&1)"; hb_rc=$?
+    hb_doc="$(cat "$WORK/hb-$1"/*.md 2>/dev/null)"
+}
+hrun e1
+[ "$hb_rc" = 0 ] && [ -n "$hb_doc" ] && lacks "effort: a headed brief for a PR touching no trust path carries no Effort exception line" "$hb_doc" "$EFFLINE" || fail "headed docs-only rc=$hb_rc: $hb_out"
+hrun e2
+[ "$hb_rc" = 0 ] && has "effort: a headed brief for a trust-path PR carries the Effort exception line" "$hb_doc" "$EFFLINE" || fail "headed trust path rc=$hb_rc: $hb_out"
+hrun e5
+[ "$hb_rc" = 0 ] && has "effort: a headed brief whose head is not a commit carries the Effort exception line" "$hb_doc" "$EFFLINE" || fail "headed unreadable head rc=$hb_rc: $hb_out"
+has "effort: the first brief, whose PR head is not a commit, carries the Effort exception line" "$b" "$EFFLINE"
 NB="$(printf 'b\n' | dcommit docs/c.md)"
 NC="$(printf 'b\nc\n' > "$DREPO/docs/c.md" && git -C "$DREPO" add -A && git -C "$DREPO" commit -qm c && git -C "$DREPO" rev-parse HEAD)"
 denv bash "$HERE/write-verdict.sh" dq109b NO-GO "$NB" --pr 109 --judge chief --model test-model --effort high --evidence-file "$DEVD/ev-nogo.md" >/dev/null 2>"$WORK/dv.err" \
