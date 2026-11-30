@@ -10290,6 +10290,15 @@ test("K8: a longer fence holds a shorter one, and the first line keeps its inden
   expect(await askParts("chief-reply", `${ASK_LINE}\n\n${F4}\n  indented first\n${F3}\nrest\n${F4}`)).toEqual([ASK_LINE, `  indented first\n${F3}\nrest`]);
 });
 
+test("K9: an empty fence after the ask sends the reply as written, never an empty message", async () => {
+  const text = `${ASK_LINE}\n\n\`\`\`\n\n\`\`\``;
+  expect(await askParts("chief-reply", text)).toEqual([text]);
+});
+
+test("K10: an indented numbered ask after a command is an ask, not part of the command", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    bash /a.sh\n\n    2. Needs you: run the second.`)).toEqual([ASK_LINE, "bash /a.sh", "    2. Needs you: run the second."]);
+});
+
 test("K4: an ask with no command, a numbered list and a reply with a fence but no ask each stay as sent", async () => {
   const plain = "Needs you: say yes to start the build.";
   expect(await askParts("chief-reply", plain)).toEqual([plain]);

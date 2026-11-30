@@ -259,6 +259,12 @@ run chief-sid $'Needs you: R23 paste the block below.\n\n````\n  indented first\
 check "R23 two posts" "$(ncalls)" "2"
 check "R23 second is the block" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '  indented first\n```\nrest'
 
+echo "R24: an indented numbered ask after a command is its own ask"
+run chief-sid $'Needs you: R24 first.\n\n    bash /home/u/r24.sh\n\n    2. Needs you: R24 second.'
+check "R24 three posts" "$(ncalls)" "3"
+check "R24 second is the command alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'bash /home/u/r24.sh'
+check "R24 third is the second ask" "$(sed -n 3p "$CALLS" | sed -E 's/^.*\|operator\|//')" '2. Needs you: R24 second.'
+
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 echo "ask-mirror: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

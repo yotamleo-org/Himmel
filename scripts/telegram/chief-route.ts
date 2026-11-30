@@ -2620,7 +2620,7 @@ function fenceEnd(lines: string[], open: number, ticks: number): number {
 function nextIsCode(lines: string[], from: number): boolean {
   let k = from;
   while (k < lines.length && lines[k].trim() === "") k++;
-  return k < lines.length && (BANG_RE.test(lines[k]) || INDENT_RE.test(lines[k]) || FENCE_OPEN_RE.test(lines[k]));
+  return k < lines.length && !ASK_LINE_RE.test(lines[k]) && (BANG_RE.test(lines[k]) || INDENT_RE.test(lines[k]) || FENCE_OPEN_RE.test(lines[k]));
 }
 export function splitAskCode(text: string): string[] {
   const lines = text.split("\n");
@@ -2628,7 +2628,11 @@ export function splitAskCode(text: string): string[] {
   let seenAsk = false; let inCode = false; let run = false; let prevBlank = false; let extracted = false;
   const flushAsk = () => { const t = blankLead(ask.join("\n")); if (t) out.push(t); ask = []; };
   const openCode = () => { if (!inCode) { flushAsk(); inCode = true; } };
-  const closeCode = () => { if (inCode) { out.push(blankLead(code.join("\n"))); code = []; inCode = false; extracted = true; } run = false; };
+  const closeCode = () => {
+    const t = inCode ? blankLead(code.join("\n")) : "";
+    if (t) { out.push(t); extracted = true; }
+    code = []; inCode = false; run = false;
+  };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const fence = FENCE_OPEN_RE.exec(line);
@@ -2639,13 +2643,14 @@ export function splitAskCode(text: string): string[] {
       i = end; prevBlank = false;
       continue;
     }
-    if (ASK_LINE_RE.test(line)) seenAsk = true;
+    const isAsk = ASK_LINE_RE.test(line);
+    if (isAsk) seenAsk = true;
     if (inCode && line.trim() === "") {
       if (nextIsCode(lines, i)) { if (run) code.push(""); prevBlank = true; continue; }
       closeCode(); ask.push(line); prevBlank = true; continue;
     }
-    const bang = seenAsk && BANG_RE.test(line);
-    const indented = seenAsk && INDENT_RE.test(line) && (run || (prevBlank && !LIST_ITEM_RE.test(line)));
+    const bang = seenAsk && !isAsk && BANG_RE.test(line);
+    const indented = seenAsk && !isAsk && INDENT_RE.test(line) && (run || (prevBlank && !LIST_ITEM_RE.test(line)));
     if (bang || indented) { openCode(); code.push(bang ? line.trim() : line.replace(/^(?: {4}|\t)/, "")); run = true; prevBlank = false; continue; }
     closeCode(); ask.push(line); prevBlank = line.trim() === "";
   }

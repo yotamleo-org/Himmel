@@ -82,6 +82,8 @@ mark = re.compile(r"^[ \t]*(?:(?:\d+[.)]|[-*•])[ \t]*)?Needs you:")
 bang = re.compile(r"^[ \t]*!\s+\S")
 item = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])\s")
 def cmd(l, cont):
+    if mark.match(l):
+        return None
     if bang.match(l):
         return l.strip()
     if re.match(r"^(?: {4}|\t)[ \t]*\S", l) and (cont or not item.match(l)):
