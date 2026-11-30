@@ -11,8 +11,11 @@
 #   - a call's cap is twice the dearest quote, never above what is left, where what is left is the smaller
 #     of --cap less this stage's spend and the grant's amount less its spend file (which run.sh keeps:
 #     a reservation before each call, the real cost or the reserved budget after);
-#   - before each task the stage stops if what is left is under twice the dearest run so far, or under
-#     twice the dearest quote before any run, so a stop leaves whole tasks;
+#   - before each task the stage stops if what is left is under twice the dearest run so far (twice the
+#     dearest quote before any run), or under the dearest quote plus every cell's quote (one cell timing out
+#     at its cap and the other run at its quote), so a stop leaves whole tasks;
+#   - a spend file with fewer lines than <grant>.spent.jsonl.floor records (run.sh writes it after each
+#     append) stops the stage: a deleted or cut spend file never resets the count;
 #   - after the third task, six runs, it stops when the mean cost of a cell is above 1.2 times its quote.
 # <out>/<class>/<task>/<model>_<effort>/ holds each call's runs.jsonl; <out>/stage.jsonl holds one event
 # per call and a last one for the end. The last line printed is `complete` (exit 0) or `partial <reason>`
@@ -67,6 +70,7 @@ for c in "${CELL[@]}"; do
   q="$(kv_get "$QUOTES" "$c")"
   isnum "$q" || die "cell $c needs a quote: --quote $c=<usd>"
   MAXQUOTE="$(awk -v a="$MAXQUOTE" -v b="$q" 'BEGIN{print (b + 0 > a + 0) ? b : a}')"
+  SUMQUOTE="$(awk -v a="${SUMQUOTE:-0}" -v b="$q" 'BEGIN{print a + b}')"
 done
 
 list_tasks() {
@@ -94,6 +98,11 @@ mkdir "$OUT/logs" || die "cannot create $OUT/logs"
 EVENTS="$OUT/stage.jsonl"; : >"$EVENTS" || die "cannot create $EVENTS"
 
 spent_sum() {
+  local floor=0 have=0
+  [ ! -f "$SPEND.floor" ] || floor="$(tr -d ' \n' <"$SPEND.floor")"
+  [ ! -f "$SPEND" ] || have="$(wc -l <"$SPEND" | tr -d ' ')"
+  case "$floor" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$have" -ge "$floor" ] || return 1
   [ -s "$SPEND" ] || { echo 0; return 0; }
   jq -s 'if all(.[]; (.id | type == "string") and (.usd | type == "number" and . >= 0))
          then (reduce .[] as $r ({}; .[$r.id] = $r.usd) | add // 0) else error("a spend row has no id or no usd of zero or more") end' "$SPEND"
@@ -118,8 +127,9 @@ while read -r class task; do
   rem="$(remaining)" || finish partial "the spend file is unreadable"
   dearest="$(dearest_run)" || finish partial "the events file is unreadable"
   [ "$dearest" != 0 ] || dearest="$MAXQUOTE"
-  if awk -v r="$rem" -v d="$dearest" 'BEGIN{exit !(r + 0 < 2 * d)}'; then
-    finish partial "budget: $rem USD left under the stage cap and the grant, under twice the dearest run ($dearest USD), before $task"
+  need="$(awk -v d="$dearest" -v m="$MAXQUOTE" -v s="$SUMQUOTE" 'BEGIN{a = 2 * d; b = m + s; printf "%.2f", (a > b) ? a : b}')"
+  if awk -v r="$rem" -v n="$need" 'BEGIN{exit !(r + 0 < n + 0)}'; then
+    finish partial "budget: $rem USD left under the stage cap and the grant, under the $need USD a task needs (twice the dearest run, $dearest USD, or one cell at its cap and the other at its quote), before $task"
   fi
   tmo="$(kv_get "$TIMEOUTS" "$class")"
   for cell in "${CELL[@]}"; do

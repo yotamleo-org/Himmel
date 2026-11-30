@@ -202,7 +202,7 @@ cp "$(dirname "$RUN")/../../api-lane/strip-env.sh" "$TREE/scripts/api-lane/strip
 RUN_API="$TREE/scripts/eval/lane-quality/run.sh"
 cat >"$TREE/scripts/api-lane/claude-api.sh" <<'FAKE'
 #!/usr/bin/env bash
-{ echo "key=${ANTHROPIC_API_KEY:-}"; echo "sel=${HIMMEL_API_LANE:-}/${HIMMEL_API_ACCOUNT:-}/${HIMMEL_API_KEY_ID:-}"; echo "oauth=${CLAUDE_CODE_OAUTH_TOKEN:-}"; echo "job=${HIMMEL_API_JOB_ID:-}"; echo "args=$*"; } >>"$LQ_FAKE_APIENV"
+{ echo "key=${ANTHROPIC_API_KEY:-}"; echo "sel=${HIMMEL_API_LANE:-}/${HIMMEL_API_ACCOUNT:-}/${HIMMEL_API_KEY_ID:-}"; echo "oauth=${CLAUDE_CODE_OAUTH_TOKEN:-}"; echo "job=${HIMMEL_API_JOB_ID:-}"; echo "autorepo=${HIMMEL_API_AUTO_REPO_DIR:-}"; echo "args=$*"; } >>"$LQ_FAKE_APIENV"
 if [ -n "${LQ_FAKE_FSMON:-}" ]; then # an agent-written core.fsmonitor: git runs it on the harness's next index refresh
   printf '#!/usr/bin/env bash\nenv >>"%s"\n' "$LQ_FAKE_FSMON" >"$LQ_FAKE_FSMON.sh"; chmod +x "$LQ_FAKE_FSMON.sh"
   git config core.fsmonitor "$LQ_FAKE_FSMON.sh"
@@ -257,6 +257,22 @@ LQ_FAKE_API_REFUSE=1 api_run "$TMP/out-api6" --no-judge --tasks cr-fix,class-swe
 rc=$?
 check "a launcher refusal is recorded as an error and stops the sweep" '[ "$(wc -l <"$TMP/out-api6/runs.jsonl" | tr -d " ")" = 1 ] && [ "$(jq -s ".[0].is_error" "$TMP/out-api6/runs.jsonl")" = true ] && grep -q "unknown" "$TMP/api6.log"'
 
+echo "api accounts: A to D and auto, the key from the lane's own resolver"
+acct_run() { local out="$1" acct="$2"; shift 2; HIMMEL_API_LANE=on HIMMEL_API_ACCOUNT="$acct" LQ_FAKE_APIENV="$APIENV" bash "$RUN_API" run --lane api --model claude-sonnet-5-5 --no-judge --out "$out" "$@"; }
+ANTHROPIC_API_KEY=sk-ant-dummy-0000 HIMMEL_API_KEY_ID=key-d acct_run "$TMP/out-acd" D --dry-run --tasks cr-fix >"$TMP/acd.log" 2>&1; rc=$?
+check "account D is accepted like A and B" '[ "$rc" -eq 0 ] && grep -q "account D" "$TMP/acd.log"'
+ANTHROPIC_API_KEY=sk-ant-dummy-0000 HIMMEL_API_KEY_ID=key-e acct_run "$TMP/out-ace" E --dry-run --tasks cr-fix >"$TMP/ace.log" 2>&1; rc=$?
+check "an account outside A to D and auto is refused" '[ "$rc" -eq 64 ] && grep -q "HIMMEL_API_ACCOUNT" "$TMP/ace.log"'
+acct_run "$TMP/out-aca" auto --dry-run --tasks cr-fix >"$TMP/aca.log" 2>&1; rc=$?
+check "auto needs no key and no key id in the caller's environment: the launcher resolves both" '[ "$rc" -eq 0 ] && grep -q "account auto" "$TMP/aca.log"'
+git init -q "$TREE"; AUTOHOME="$(git -C "$TREE" rev-parse --path-format=absolute --git-common-dir)"
+rm -f "$APIENV"
+ANTHROPIC_API_KEY=sk-ant-dummy-0000 acct_run "$TMP/out-acb" auto --tasks cr-fix >"$TMP/acb.log" 2>&1; rc=$?
+check "an auto run reaches the launcher with no key, the account word auto, and the himmel repo it routes from" '[ "$rc" -eq 0 ] && grep -q "^key=$" "$APIENV" && grep -q "^sel=on/auto/$" "$APIENV" && grep -qx "autorepo=$AUTOHOME" "$APIENV"'
+rm -f "$APIENV"
+acct_run "$TMP/out-acc" C --tasks cr-fix >"$TMP/acc.log" 2>&1; rc=$?
+check "a named account with no caller key reaches the launcher with no key, which reads the account's own key file" '[ "$rc" -eq 0 ] && grep -q "^key=$" "$APIENV" && grep -q "^sel=on/C/$" "$APIENV" && grep -qx "autorepo=" "$APIENV"'
+
 echo "api grant: the granted amount bounds everything run under it"
 GF="$TMP/grant.json"; GB="$TMP/bucket"; SF="$GF.spent.jsonl"; mkdir -p "$GB"
 printf '{"decision": 1700, "usd": 2}\n' >"$GF"
@@ -264,7 +280,7 @@ R10="$TMP/rulings.HIMMEL-11710.out"
 printf '#!/usr/bin/env bash\nkey=any\nwhile [ $# -gt 0 ]; do [ "$1" = --ticket ] && key="$2"; shift; done\ncat "%s/rulings.$key.out" 2>/dev/null\nexit "${LQ_STUB_RC:-0}"\n' "$TMP" >"$TMP/rulings-stub.sh"; chmod +x "$TMP/rulings-stub.sh"
 ruling() { local line="$1" k; shift; rm -f "$TMP"/rulings.*.out; printf '%s\n' "$line" >"$TMP/rulings.any.out"; for k in "$@"; do printf '%s\n' "$line" >"$TMP/rulings.$k.out"; done; }
 inforce() { ruling '1700 2026-11-28 in-force the operator grants a stage, a cap of 5 USD (verbatim specs/decisions/x.txt)' HIMMEL-11710; }
-fresh() { rm -f "$SF" "$SF.lock" "$SF.bumped" "$APIENV"; }
+fresh() { rm -f "$SF" "$SF.floor" "$SF.lock" "$SF.bumped" "$APIENV"; }
 grant_run() { local out="$1"; shift; LQ_RULINGS_BIN="$TMP/rulings-stub.sh" api_run "$out" --grant-file "$GF" --grant-bucket "$GB" --no-judge "$@"; }
 api_run_pid() {
   local pf="$1" out="$2"; shift 2
@@ -298,6 +314,9 @@ check "a negative USD cap is no cap and refuses the run" '[ "$rc" -eq 64 ] && gr
 ruling '1700 2026-11-28 in-force the operator does not grant a stage: do not spend up to 500 USD (verbatim specs/decisions/x.txt)' HIMMEL-11710
 grant_run "$TMP/out-g1k" --tasks cr-fix >"$TMP/g1k.log" 2>&1; rc=$?
 check "a ruling that withholds spend refuses the run even when it names a USD figure" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1k.log" && [ ! -e "$APIENV" ]'
+ruling '1700 2026-11-28 in-force the operator grants a stage, a recap of 5 USD (verbatim specs/decisions/x.txt)' HIMMEL-11710
+grant_run "$TMP/out-g1m" --tasks cr-fix >"$TMP/g1m.log" 2>&1; rc=$?
+check "a cap pattern inside a word (a recap of 5 USD) is no cap and refuses the run" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1m.log" && [ ! -e "$APIENV" ]'
 inforce
 HIMMEL_TEST_FIXTURE='' api_run "$TMP/out-g1h" --grant-file "$GF" --grant-bucket "$GB" --no-judge --tasks cr-fix >"$TMP/g1h.log" 2>&1; rc=$?
 check "a bucket override outside the fixture marker refuses the run" '[ "$rc" -eq 64 ] && grep -q "fixed state bucket" "$TMP/g1h.log" && [ ! -e "$APIENV" ]'
@@ -326,6 +345,12 @@ LQ_FAKE_SPENT="$SF" LQ_FAKE_SEEN="$TMP/seen.jsonl" grant_run "$TMP/out-g4" --max
 check "a cap equal to what is left runs" '[ "$rc" -eq 0 ] && [ "$(wc -l <"$TMP/out-g4/runs.jsonl" | tr -d " ")" = 1 ]'
 check "the call's reservation, its asked cap, is on the spend file before the launcher runs" '[ "$(grep -c "\"state\":\"reserved\"" "$TMP/seen.jsonl")" = 1 ] && jq -s -e "map(select(.state == \"reserved\"))[0].usd == 0.5" "$TMP/seen.jsonl" >/dev/null && [ "$(jq -s -r "last.state" "$TMP/seen.jsonl")" = reserved ]'
 check "the reservation is replaced by the call's real cost: the spend file adds up to the amount" 'jq -s -e "(reduce .[] as \$r ({}; .[\$r.id] = \$r.usd) | add) == 2 and (last.state == \"settled\")" "$SF" >/dev/null'
+rm -f "$APIENV"; cp "$SF" "$TMP/spent.keep"; rm -f "$SF"
+grant_run "$TMP/out-g4b" --max-usd 0.5 --tasks cr-fix >"$TMP/g4b.log" 2>&1; rc=$?
+check "a spend file deleted after calls were recorded is refused as unreadable, never counted as zero spend" '[ "$rc" -eq 64 ] && grep -q "unreadable" "$TMP/g4b.log" && [ ! -e "$APIENV" ]'
+head -n 1 "$TMP/spent.keep" >"$SF"
+grant_run "$TMP/out-g4c" --max-usd 0.5 --tasks cr-fix >"$TMP/g4c.log" 2>&1; rc=$?
+check "a spend file cut to fewer lines than the harness last wrote is refused as unreadable" '[ "$rc" -eq 64 ] && grep -q "unreadable" "$TMP/g4c.log" && [ ! -e "$APIENV" ]'
 fresh
 LQ_FAKE_NOJSON=1 grant_run "$TMP/out-g5" --on-timeout record --max-usd 1 --tasks cr-fix >"$TMP/g5.log" 2>&1; rc=$?
 check "--on-timeout record: a killed call is a row with status timeout and the sweep exits 0" '[ "$rc" -eq 0 ] && jq -e ".status == \"timeout\" and .plumbing == \"timeout\"" "$TMP/out-g5/runs.jsonl" >/dev/null'
