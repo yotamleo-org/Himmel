@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# test-worktree-plugin-install-lint.sh — the lint behind doctor C76: no file outside
-# the table below runs `claude plugin install`, so a worker launch, a worktree setup or a
-# close never adds a plugin install of its own (Claude Code itself records one per
-# folder; that source is a separate fix). A new call site must be added to ALLOWED with its
-# reason, which a reviewer then reads. Comment, echo and printf lines never count.
 
 set -uo pipefail
 
@@ -75,8 +70,7 @@ if [ -z "$hits" ]; then _pass "$NAME"; else _fail "$NAME" "$hits"; fi
 
 T="${TMPDIR:-/tmp}"; T="${T%/}/test-nwpi-$$"
 mkdir -p "$T/scripts" || exit 2
-# shellcheck disable=SC2064
-trap "rm -rf '$T'" EXIT
+trap 'rm -rf "$T"' EXIT
 printf '#!/usr/bin/env bash\nclaude plugin install qmd@himmel --scope project\n' > "$T/scripts/new-launch.sh"
 # shellcheck disable=SC2016
 printf '#!/usr/bin/env bash\n"$claude_bin" plugin install "$spec" --scope local\n' > "$T/scripts/quoted.sh"

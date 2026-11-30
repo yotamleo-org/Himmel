@@ -4947,9 +4947,6 @@ check_c46_plugin_enabled_missing() {
 }
 
 # --- C76: plugin installs kept for folders that are gone ---
-# Per plugin, project/local entries whose absolute projectPath no longer exists: WARN from 2,
-# FAIL above HIMMEL_DOCTOR_DUP_PLUGIN_MAX (5); entries for live folders are only reported (INFO).
-# Each copy loads at start. Read-only; shares C46's claude seam.
 c76_path_gone() {
     local p="$1"
     if [ -e "$p" ] || [ -L "$p" ]; then return 1; fi
