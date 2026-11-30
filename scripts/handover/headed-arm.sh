@@ -297,7 +297,7 @@ while :; do
                 chief|signer) : ;;
                 *)
                     usage
-                    echo "headed-arm.sh: --role must be chief or signer, got: $ROLE" >&2
+                    echo "headed-arm.sh: --role must be chief, got: $ROLE (signer is the only other role)" >&2
                     exit 2
                     ;;
             esac
