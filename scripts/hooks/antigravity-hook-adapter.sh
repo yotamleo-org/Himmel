@@ -209,7 +209,7 @@ resolve_deferred_taint() {
         # shellcheck disable=SC2016
         payload="$(tail -c 524288 -- "$tr" 2>/dev/null | jq -nRc --argjson s "$step" --arg sid "$sid" '
             [inputs | fromjson?
-             | select(type == "object" and .step_index == $s and .content != null and (.status == "DONE" or .status == "ERROR"))
+             | select(type == "object" and .step_index == $s and .content != null and (.status == "DONE" or .status == "ERROR" or .status == "RUNNING"))
              | .content | if type == "string" then . else tojson end] as $recs
             | if ($recs | length) > 0 then
                 {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},

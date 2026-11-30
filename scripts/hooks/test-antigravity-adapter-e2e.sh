@@ -1067,8 +1067,21 @@ if grep -q 'TOKEN-IN-OUTPUT' "$TMP/last.err"; then ok "H19 the late record gets 
 printf '%s\n' "$DECOY_REC" > "$TR_DIR/t20.jsonl"
 post_ok "H20 a call whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h20 7 "$TR_DIR/t20.jsonl")"
 jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:7,content:"just an ordinary file body"}' >> "$TR_DIR/t20.jsonl"
-assert_deny "H20 while the record is still RUNNING, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h20 "$TR_DIR/t20.jsonl")" HOME="$HP"
-if has_pending_mark conv-h20; then ok "H20 the provisional mark stays"; else bad "H20 the provisional mark stays"; fi
+assert_pass "H20 a clean RUNNING record releases the session on the next call" "$(pre_in read_file "$READ_ARGS" conv-h20 "$TR_DIR/t20.jsonl")" HOME="$HP"
+if has_peer_mark conv-h20 || has_pending_mark conv-h20; then bad "H20 the provisional mark is gone and no taint was written"; else ok "H20 the provisional mark is gone and no taint was written"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t22.jsonl"
+post_ok "H22 a call whose record is not written yet exits 0 with {}" "$(make_post run_command "$(cmd_args 'cat notes.txt')" conv-h22 7 "$TR_DIR/t22.jsonl")"
+jq -cn --arg c "digest: $FENCE_GOOD" '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:7,content:$c}' >> "$TR_DIR/t22.jsonl"
+assert_deny "H22 a RUNNING record carrying a verified peer fence refuses the next call" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h22 "$TR_DIR/t22.jsonl")" HOME="$HP"
+if has_peer_mark conv-h22; then ok "H22 the RUNNING peer record writes the hard taint"; else bad "H22 the RUNNING peer record writes the hard taint"; fi
+
+AUDIT_CMD="ls -la ~/.himmel/ ~/.himmel/state ~/.himmel/state/usage && bun -e \"import { readCost } from './scripts/config-ui/cost.ts'; console.log(JSON.stringify(await readCost()))\""
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t23.jsonl"
+post_ok "H23 the operator's audit command, backgrounded, exits 0 with {}" "$(make_post run_command "$(cmd_args "$AUDIT_CMD")" conv-h23 24 "$TR_DIR/t23.jsonl")"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:24,content:"Command is running as a background task with task id: conv-h23/task-24"}' >> "$TR_DIR/t23.jsonl"
+assert_pass "H23 after a backgrounded audit command, a read_file runs" "$(pre_in read_file "$READ_ARGS" conv-h23 "$TR_DIR/t23.jsonl")" HOME="$HP"
+assert_pass "H23 and a later run_command runs" "$(pre_in run_command "$(cmd_args 'git status')" conv-h23 "$TR_DIR/t23.jsonl")" HOME="$HP"
 
 STUB_ROOT="$TMP/stub-root"
 mkdir -p "$STUB_ROOT/scripts"
