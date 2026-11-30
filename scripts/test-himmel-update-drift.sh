@@ -306,7 +306,7 @@ tr_update drift-check
 grep -q 'would run: bash scripts/cleanup/tmp-reap-cadence.sh arm --auto' <<< "$OUT" && assert_pass "check: says it would arm the tmp-reap cadence" || assert_fail "check: no would-arm line: $OUT"
 tr_update drift
 [ "$(tr_rows)" -eq 1 ] && assert_pass "apply on a never-armed machine arms one tmp-reap row" || assert_fail "apply left $(tr_rows) tmp-reap rows: $OUT"
-grep '# HIMMEL-TmpReap' "$TRTAB" | grep -Eq '^[0-9]{1,2} \* \* \* \* ' && assert_pass "the tmp-reap row is hourly" || assert_fail "tmp-reap row is not hourly: $(cat "$TRTAB")"
+grep -Eq '^[0-9]{1,2} \* \* \* \* ' <<< "$(grep '# HIMMEL-TmpReap' "$TRTAB")" && assert_pass "the tmp-reap row is hourly" || assert_fail "tmp-reap row is not hourly: $(cat "$TRTAB")"
 cp "$TRTAB" "$TMP/tr-tab.before"
 tr_update drift
 [ "$(tr_rows)" -eq 1 ] && cmp -s "$TRTAB" "$TMP/tr-tab.before" && assert_pass "second apply changes nothing" || assert_fail "second apply changed the crontab: $OUT"

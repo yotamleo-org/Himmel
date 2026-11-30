@@ -48,7 +48,7 @@ printf '30 3 * * 1 /usr/bin/other-job\n' > "$TAB"
 bash "$CAD" arm --auto >"$W/arm1.out" 2>&1
 check "arm --auto exits 0" 0 $?
 check "arm --auto leaves one tagged row" 1 "$(rows)"
-grep '# HIMMEL-TmpReap' "$TAB" | grep -Eq '^[0-9]{1,2} \* \* \* \* "' && pass "the row fires every hour" || fail "row is not hourly: $(grep '# HIMMEL-TmpReap' "$TAB")"
+grep -Eq '^[0-9]{1,2} \* \* \* \* "' <<< "$(grep '# HIMMEL-TmpReap' "$TAB")" && pass "the row fires every hour" || fail "row is not hourly: $(grep '# HIMMEL-TmpReap' "$TAB")"
 grep -qF '/usr/bin/other-job' "$TAB" && pass "the operator's other job is kept" || fail "other job dropped"
 [ -x "$W/runner/tmp-reap-cadence.sh" ] && pass "the runner is written executable" || fail "no executable runner"
 grep -qF 'himmel-cadence-runner-format:' "$W/runner/tmp-reap-cadence.sh" && pass "the runner carries the format stamp" || fail "runner has no format stamp"

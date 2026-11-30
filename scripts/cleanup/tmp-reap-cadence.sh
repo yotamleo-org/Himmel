@@ -21,6 +21,8 @@
 # Exit: 0 ok (arm --auto also 0 when already armed or operator-disarmed);
 # 1 usage; 2 no cron / no checkout; 3 arm: already armed (use --force);
 # 4 crontab or runner write failed; 77 test-run guard refusal.
+# `run` exits with the reaper's own code: 0 ok, 1 a dir it could not reap, 2 it refused
+# --apply (no readable /proc census) or no checkout was found.
 #
 # Seams (tests): TMPREAP_CRONTAB, TMPREAP_RUNNER_DIR.
 # Platform: cron (Linux, macOS).
