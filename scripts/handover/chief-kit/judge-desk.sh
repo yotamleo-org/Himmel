@@ -355,7 +355,7 @@ def judge_facts(tr):
         elif name == 'Write':
             p = str(inp.get('file_path', ''))
             if JUDGE_DIR_PATH.search(p):
-                f['stops'].append('a judge Write under <judge scratch root>/claude-<uid>/j*')
+                f['stops'].append('a judge Write under a judge scratch dir j*')
             else:
                 f['other_writes'].append(p)
         elif name == 'SendMessage':
@@ -367,7 +367,7 @@ def desk_stop_reason(tr, chief):
     for c in tr.calls:
         name, inp = c['name'], c['input']
         if name == 'Write' and JUDGE_DIR_PATH.search(str(inp.get('file_path', ''))):
-            return 'the desk wrote under <judge scratch root>/claude-<uid>/j*'
+            return 'the desk wrote under a judge scratch dir j*'
         if name == 'Bash':
             heads = command_heads(inp.get('command', ''))
             if 'judge-dir.sh' in heads:

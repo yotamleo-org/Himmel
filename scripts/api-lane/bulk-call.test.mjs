@@ -14,11 +14,12 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'bulk-call.sh');
 const T = mkdtempSync(join(tmpdir(), 'bulk-call-'));
-const SCRATCH = join(userInfo().homedir, 'himmel_tmp', `claude-${process.getuid()}`);
+const DISK = join(userInfo().homedir, 'himmel_tmp', `bulk-call-test-${process.pid}`);
+const SCRATCH = join(DISK, `claude-${process.getuid()}`);
 const made = [];
 mkdirSync(SCRATCH, { recursive: true, mode: 0o700 });
 chmodSync(SCRATCH, 0o700);
-process.on('exit', () => { rmSync(T, { recursive: true, force: true }); for (const d of made) rmSync(d, { recursive: true, force: true }); });
+process.on('exit', () => { rmSync(T, { recursive: true, force: true }); rmSync(DISK, { recursive: true, force: true }); for (const d of made) rmSync(d, { recursive: true, force: true }); });
 const DUMMY = 'sk-ant-dummy-not-a-real-key-0000';
 let nextId = process.pid * 10;
 
@@ -65,7 +66,7 @@ function fixture() {
   writeFileSync(p.b, 'echo two\n');
   writeFileSync(p.paths, `${p.a}\n${p.b}\n`);
   const id = `t${nextId++}`;
-  const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, USER_SLUG: 'tuser',
+  const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_TMP_ROOT: DISK, USER_SLUG: 'tuser',
     HIMMEL_API_CREDIT_CONFIG: p.config, HIMMEL_API_CREDIT_SNAPSHOT: p.snapshot,
     HIMMEL_API_CREDIT_STATE: state, HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'A',
     HIMMEL_API_KEY_ID: 'key-a', ANTHROPIC_API_KEY: DUMMY, HIMMEL_API_CLAUDE_BIN: p.stub,

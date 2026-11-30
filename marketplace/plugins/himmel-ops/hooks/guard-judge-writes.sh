@@ -277,6 +277,7 @@ case "$tool" in
             *[!A-Za-z0-9._/+-]*|*//*|*/./*|*/../*|*/.|*/..|/dev/shm|/dev/shm/*) disk_base="" ;;
         esac
         for scratch_root in "/tmp/claude-$judge_uid" ${disk_base:+"${disk_base%/}/claude-$judge_uid"}; do
+            [ -n "$judge_uid" ] && [ ! -L "$scratch_root" ] || continue
             tmpscratch=$(resolve "$scratch_root") || tmpscratch=""
             if [ -n "$tmpscratch" ]; then
                 case "$resolved" in

@@ -510,6 +510,10 @@ absent "16. a fresh judge dir under the disk root with a dead holder is reaped a
 mkdir -p "$ROOT/claude-$(id -u)/j9704"; : > "$ROOT/claude-$(id -u)/j9704/f"; printf '%s\n' "999999 5" > "$ROOT/claude-$(id -u)/j9704/.holder"
 dreap --apply >/dev/null
 absent "16. a legacy judge dir under the old /tmp root is still reaped (control)" "$ROOT/claude-$(id -u)/j9704"
+mkdir -p "$T/disk2" "$T/linkroot/j9705"; : > "$T/linkroot/j9705/f"; printf '%s\n' "999999 5" > "$T/linkroot/j9705/.holder"
+ln -s "$T/linkroot" "$T/disk2/claude-$(id -u)"
+HIMMEL_TMP_ROOT="$T/disk2" dreap --apply >/dev/null
+exists "16. a judge dir behind a symlinked claude-<uid> under the disk root is never reaped" "$T/linkroot/j9705"
 exists "16. a run dir a live process names in its argv kept" "$DK/run.argv"
 exists "16. a young run dir kept" "$DK/run.new"
 exists "16. an entry himmel did not make never touched" "$DK/other-old"

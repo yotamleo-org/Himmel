@@ -214,6 +214,9 @@ row "a sibling of the disk root claude-<uid> denies" 2 "$(file_payload Write "$T
 row "the disk temp root itself denies" 2 "$(file_payload Write "$TMP/disk/evidence.md")"
 row "a symlink out of the disk root claude-<uid> denies" 2 "$(file_payload Write "$TMP/disk/claude-$(id -u)/out/x.md")"
 row "a .. segment out of the disk root denies" 2 "$(file_payload Write "$TMP/disk/claude-$(id -u)/../x.md")"
+mkdir -p "$TMP/disk2" "$TMP/linkroot"
+ln -s "$TMP/linkroot" "$TMP/disk2/claude-$(id -u)"
+HIMMEL_TMP_ROOT="$TMP/disk2" row "a symlinked claude-<uid> root under the disk root denies" 2 "$(file_payload Write "$TMP/disk2/claude-$(id -u)/j9801/evidence.md")"
 unset HIMMEL_TMP_ROOT
 row "git log read" 0 "$(bash_payload 'git log -1 --format=%H')"
 row "gh pr view read" 0 "$(bash_payload 'gh pr view 12 --json state')"

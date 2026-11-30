@@ -437,6 +437,15 @@ run_fence R6-legacy-root-evidence "$(wpayload judge-ro aj1 Write "/tmp/claude-$L
 if [ "$RC" = 0 ] && [ ! -s "$T/out-R6-legacy-root-evidence" ]; then ok "R6-legacy-root-evidence (a judge dir under the old /tmp root is still accepted)"; else bad "R6-legacy-root-evidence: rc=$RC $(head -c 300 "$T/err-R6-legacy-root-evidence")"; fi
 run_fence R7-legacy-sibling "$(wpayload judge-ro aj1 Write "/tmp/claude-$LU-x/j9140/evidence.md")" FX_UID="$LU"
 if [ "$RC" = 2 ]; then ok "R7-legacy-sibling (refused)"; else bad "R7-legacy-sibling: want rc 2, got $RC"; fi
+printf '%s\n' "$P11_BODY" > "/tmp/claude-$LU/j9140/evidence.md"
+wv_out=$(wv "$LU" Hj9140a GO "$HEAD40" --pr 9140 --evidence-file "/tmp/claude-$LU/j9140/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+RC=$?
+if [ "$RC" = 0 ] && [ -f "/tmp/claude-$LU/j9140/.verdict-written" ]; then
+    ok "R8-legacy-write-verdict (write-verdict.sh still takes evidence from a judge dir under the old /tmp root)"
+else
+    bad "R8-legacy-write-verdict: rc=$RC $wv_out"
+fi
+rm -f "/tmp/claude-$LU/j9140/evidence.md" "/tmp/claude-$LU/j9140/.holder" "/tmp/claude-$LU/j9140/.verdict-written"
 
 printf 'test-guard-judge-write-scope: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

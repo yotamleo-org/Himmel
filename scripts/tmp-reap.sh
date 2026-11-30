@@ -305,8 +305,11 @@ if [ -d "$CLAUDE_ROOT" ]; then
         consider 3 session "$id" "$d" "$SESSION_AGE" "$live"
     done
 fi
+JSEEN=""
 for JROOT in "$CLAUDE_ROOT" ${DISK_ROOT:+"$DISK_ROOT/claude-$(id -u)"}; do
-    [ -d "$JROOT" ] || continue
+    [ -d "$JROOT" ] && [ ! -L "$JROOT" ] || continue
+    case "$JSEEN" in *"|$JROOT|"*) continue ;; esac
+    JSEEN="$JSEEN|$JROOT|"
     if [ "$SCOPED" = 0 ]; then set -- "$JROOT"/j[0-9]*
     elif [ -n "$SCOPE_JUDGE" ]; then set -- "$JROOT/j$SCOPE_JUDGE" "$JROOT/j$SCOPE_JUDGE"[a-z]
     else set --; fi
