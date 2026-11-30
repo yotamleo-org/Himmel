@@ -27,12 +27,12 @@ gitc() { git -C "$1" -c user.email=t@t -c user.name=t "${@:2}"; }
 eq "note: the shared retrieval note is exactly three lines" 3 "$(wc -l < "$T/s-note.md" | tr -d ' ')"
 
 QMD="${PILOT_QMD:-$(command -v qmd || true)}"
-if [ -z "$QMD" ] || ! command -v node >/dev/null 2>&1; then
-  printf 'SKIP - every s-qmd row: the pinned qmd config loader (qmd + node) is absent on this host\n'
+QPKG=""; [ -n "$QMD" ] && QPKG="$(python3 -I "$HERE/pins.py" qmd-root "$QMD" --check-schema 2>/dev/null)"
+if [ -z "$QPKG" ] || ! command -v node >/dev/null 2>&1; then
+  printf 'SKIP - every s-qmd row: a complete pinned qmd install (config loader) or node is absent on this host (%s)\n' "$([ -n "$QMD" ] && python3 -I "$HERE/pins.py" qmd-root "$QMD" --check-schema 2>&1 >/dev/null)"
   [ "$fails" -gt 0 ] && exit 1
   exit 0
 fi
-QPKG="$(cd "$(dirname "$(readlink -f "$QMD")")/.." && pwd)"  # gnu-ok: Linux-only suite
 QDIST="$QPKG/dist"
 
 H="$W/src-himmel"; mkdir -p "$H/docs" "$H/bin"
