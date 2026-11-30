@@ -32,6 +32,24 @@ chmod +x "$T/resolver.sh"
 export T3_PI_RESOLVER="$T/resolver.sh"
 export T3_PI_PROFILES="alpha,beta,chief"
 export T3_PI_EMPTY_OK="ghost"
+cat > "$T/cx-stub.sh" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in
+  --list) [ -n "${CXSTUB_LIST_RC:-}" ] && exit "$CXSTUB_LIST_RC"; [ -z "${CXSTUB_PROFILES:-}" ] || printf '%s\n' "$CXSTUB_PROFILES"; exit 0 ;;
+  --check)
+    printf '%s' "${T3CODE_HOME-unset}" > "${CXSTUB_HOME_FILE:?}"
+    if [ "${CXSTUB_OUT+set}" = set ]; then printf '%s\n' "$CXSTUB_OUT"
+    elif [ "${CXSTUB_RC:-0}" = 0 ]; then echo "OK codex_$3"
+    else echo "NOT OK codex_$3; plugin missing"; fi
+    exit "${CXSTUB_RC:-0}" ;;
+  --launch-args)
+    if [ -n "${CXSTUB_ARGS:-}" ]; then printf '%s\n' "$CXSTUB_ARGS"; else printf '%s\n' "-c plugins.\"himmel-$2@himmel-codex-profiles\".enabled=true"; fi
+    exit 0 ;;
+esac
+exit 2
+STUB
+chmod +x "$T/cx-stub.sh"
+export T3_PI_CODEX_PROFILES="$T/cx-stub.sh" CXSTUB_HOME_FILE="$T/cx.home"
 
 CHIEF_ARGS="--settings /x/291b/chief.json --mcp-config /x/m/chief.mcp.json --strict-mcp-config"
 S="$T/settings.json"
@@ -441,13 +459,81 @@ real_env env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" bash "$GEN" -
 expect_eq "R8 after the home is applied: rc 0" "$rc" 0
 expect_eq "R8 after the home is applied: the key is present" "$(jq -r '.providerInstances|has("antigravity_design")' "$AS")" true
 
+cx_run() { env T3_PI_PROFILES=alpha T3_PI_RESOLVER="$T/resolver2.sh" CXSTUB_PROFILES=design "$@" bash "$GEN" --apply --settings-file "$AS" 2>&1; }
+CX_ARGS='-c plugins."himmel-design@himmel-codex-profiles".enabled=true'
+
+fresh_as
+out="$(cx_run CXSTUB_RC=0)"; rc=$?
+expect_eq "X1 an ok Codex profile is registered: rc 0" "$rc" 0
+expect_eq "X1 codex_design is a codex driver instance carrying the profile's launch arguments" "$(jq -c '.providerInstances.codex_design' "$AS")" \
+    "{\"driver\":\"codex\",\"displayName\":\"Codex (design)\",\"enabled\":true,\"config\":{\"launchArgs\":$(jq -n --arg a "$CX_ARGS" '$a')}}"
+expect_ok "X1 the allowlist section names codex_design" grep -q '^codex_design$' <<<"$out"
+expect_eq "X1 the check ran on the settings file's T3 home" "$(cat "$T/cx.home")" "$T/t3"
+
+fresh_as
+out="$(cx_run CXSTUB_RC=1)"; rc=$?
+expect_eq "X2 a plugin that is not ready: rc 0" "$rc" 0
+expect_eq "X2 a plugin that is not ready: no codex_design key" "$(jq -r '.providerInstances|has("codex_design")' "$AS")" false
+expect_ok "X2 the skipped line gives the --apply command" grep -q 'codex_design skipped, plugin not ready (run: bash scripts/codex/codex-profiles.sh --apply --profile design)' <<<"$out"
+
+fresh_as
+before="$(cksum < "$AS")"
+cx_run CXSTUB_RC=5 >/dev/null; rc=$?
+expect_eq "X3 a check that is neither OK nor NOT OK exits 2" "$rc" 2
+expect_eq "X3 and writes nothing" "$(cksum < "$AS")" "$before"
+cx_run CXSTUB_LIST_RC=1 >/dev/null; rc=$?
+expect_eq "X4 a failing --list exits 2" "$rc" 2
+expect_eq "X4 and writes nothing" "$(cksum < "$AS")" "$before"
+cx_run CXSTUB_RC=0 CXSTUB_OUT="OK codex_other" >/dev/null; rc=$?
+expect_eq "X5 an OK line for another profile exits 2" "$rc" 2
+cx_run T3_PI_CODEX_PROFILES="$T/no-such-script.sh" >/dev/null; rc=$?
+expect_eq "X5 a missing script exits 2" "$rc" 2
+expect_eq "X5 and writes nothing" "$(cksum < "$AS")" "$before"
+
+set_cfg '{"t3":{"relay_instances":["codex_design"]}}'
+fresh_as
+out="$(cx_run CXSTUB_RC=0)"
+expect_eq "X6 no relay copy of codex_design" "$(jq -r '.providerInstances|has("codex_design_relay")' "$AS")" false
+expect_eq "X6 the instance itself is still registered" "$(jq -r '.providerInstances|has("codex_design")' "$AS")" true
+expect_ok "X6 a warning names the skipped relay id" grep -q "skip relay copy of 'codex_design'" <<<"$out"
+rm -f "$CFG"
+
+CXE='{"providerInstances":{"codex":{"driver":"codex","enabled":true,"config":{"launchArgs":"-c model=\"x\""}},"codex_design":{"driver":"codex","displayName":"mine","enabled":false,"config":{"y":2}}}}'
+fresh_as "$CXE"
+jq -S '.providerInstances | {codex, codex_design}' "$AS" > "$T/cx.before"
+cx_run CXSTUB_RC=0 >/dev/null
+jq -S '.providerInstances | {codex, codex_design}' "$AS" > "$T/cx.after"
+expect_ok "X7 the built-in codex entry and an existing codex_design entry are byte-identical" cmp -s "$T/cx.before" "$T/cx.after"
+fresh_as
+cx_run CXSTUB_RC=0 >/dev/null
+expect_eq "X7 the built-in codex entry is not created" "$(jq -r '.providerInstances|has("codex")' "$AS")" false
+
+for flag in '--dangerously-bypass-approvals-and-sandbox' '--dangerously-bypass-hook-trust' '-c sandbox_mode=\"danger-full-access\"' '-c sandbox_mode=danger-full-access' '-c sandbox_mode = \"danger-full-access\"'; do
+    fresh_as "{\"providerInstances\":{\"codex_mine\":{\"driver\":\"codex\",\"enabled\":true,\"config\":{\"launchArgs\":\"-c model=x $flag\"}}}}"
+    before="$(cksum < "$AS")"
+    baks="$(find "$(dirname "$AS")" -name 'settings.json.bak.*' | wc -l | tr -d ' ')"
+    out="$(cx_run CXSTUB_RC=0)"; rc=$?
+    expect_eq "X8 a Codex launchArgs carrying '$flag' exits 3" "$rc" 3
+    expect_eq "X8 and the settings file is untouched" "$(cksum < "$AS")" "$before"
+    expect_eq "X8 and no backup is written" "$(find "$(dirname "$AS")" -name 'settings.json.bak.*' | wc -l | tr -d ' ')" "$baks"
+    expect_ok "X8 and the refusal names the instance" grep -q 'codex_mine: launchArgs' <<<"$out"
+done
+fresh_as '{"providerInstances":{"codex_mine":{"driver":"codex","enabled":true,"config":{"launchArgs":"-c model=x -c sandbox_mode=workspace-write"}}}}'
+cx_run CXSTUB_RC=0 >/dev/null; rc=$?
+expect_eq "X8 a Codex launchArgs with a safe sandbox mode is allowed" "$rc" 0
+fresh_as
+before="$(cksum < "$AS")"
+cx_run CXSTUB_RC=0 CXSTUB_ARGS="$CX_ARGS --dangerously-bypass-hook-trust" >/dev/null; rc=$?
+expect_eq "X9 launch arguments the profile script prints with a bypass flag exit 3" "$rc" 3
+expect_eq "X9 and the settings file is untouched" "$(cksum < "$AS")" "$before"
+
 CHOKEPOINTS="$HERE/../chokepoints.json"
 CSG_LIB="$HERE/../lib/chokepoint-seam-guard.sh"
 # shellcheck source=scripts/lib/chokepoint-seam-guard.sh
 . "$CSG_LIB" || { bad "cannot load $CSG_LIB"; exit 1; }
 SEAM_EXCLUDE="T3_PI_BUILTIN_RELAY T3CODE_HOME"
 PI_KEY="scripts/t3/provider-instances.sh"
-PI_SEAMS="HIMMEL_PROFILE_REPO HIMMEL_PROFILE_SETTINGS_DIR PLUGIN_PROFILES_ADAPTERS PLUGIN_PROFILES_REGISTRY T3_PI_AGY_PROFILES T3_PI_EMPTY_OK T3_PI_PROFILES T3_PI_RESOLVER"
+PI_SEAMS="HIMMEL_PROFILE_REPO HIMMEL_PROFILE_SETTINGS_DIR PLUGIN_PROFILES_ADAPTERS PLUGIN_PROFILES_REGISTRY T3_PI_AGY_PROFILES T3_PI_CODEX_PROFILES T3_PI_EMPTY_OK T3_PI_PROFILES T3_PI_RESOLVER"
 PI_SCAN_SH=("$GEN" "$HERE/../lanes/profile-settings.sh")
 PI_SCAN_MJS="$HERE/../lanes/plugin-profiles.mjs"
 got="$(jq -r --arg k "$PI_KEY" '.[$k].seam_env_vars | sort | join(" ")' "$CHOKEPOINTS" 2>/dev/null)"

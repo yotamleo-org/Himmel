@@ -28,6 +28,14 @@
 # --profile <p>` exits 0 with "OK antigravity_<p>". rc 1 with "NOT OK antigravity_<p>..." adds nothing;
 # any other outcome, or a failed --list, writes nothing and exits 2. Existing antigravity entries
 # are never edited, and no "_relay" copy is made of any antigravity_* id. Seam: T3_PI_AGY_PROFILES (the script).
+# Codex: codex_<p> (driver codex, config.launchArgs from `codex-profiles.sh --launch-args <p>`) is added for
+# each profile that codex-profiles.sh --list names, only when `T3CODE_HOME=<settings file's T3 home> ... --check
+# --profile <p>` exits 0 with "OK codex_<p>". rc 1 with "NOT OK codex_<p>..." adds nothing; any other outcome,
+# or a failed --list, writes nothing and exits 2. Existing codex entries, including the built-in "codex", are
+# never edited, and no "_relay" copy is made of any codex_* id. Seam: T3_PI_CODEX_PROFILES (the script).
+# A launchArgs on any instance that carries --dangerously-skip-permissions, bypassPermissions,
+# --dangerously-bypass-approvals-and-sandbox, --dangerously-bypass-hook-trust or sandbox_mode set to
+# danger-full-access is refused with rc 3 and nothing is written.
 # Its test seams are registered in scripts/chokepoints.json (docs/internals/t3-provider-instances.md).
 # Platform: POSIX bash 3.2+, jq, node (default resolver).
 set -u
@@ -106,12 +114,47 @@ for p in $AGY_LIST; do
     fi
 done
 
+CX_SCRIPT="${T3_PI_CODEX_PROFILES:-$HERE/../codex/codex-profiles.sh}"
+CX_ADD='{}'
+if ! CX_LIST="$(bash "$CX_SCRIPT" --list 2>"$WORK/cx.err")"; then
+    cat "$WORK/cx.err" >&2
+    die 2 "$CX_SCRIPT --list failed; nothing written"
+fi
+CX_X=""
+if [ -n "$CX_LIST" ]; then
+    cx_dir="$(cd "$(dirname "$FILE")" && pwd)" || die 2 "cannot resolve the directory of $FILE"
+    case "$cx_dir" in */userdata) CX_X="${cx_dir%/userdata}" ;; esac
+    [ -n "$CX_X" ] || echo "provider-instances: warning: $FILE is not <T3 home>/userdata/<file>; no Codex instance is added or checked" >&2
+fi
+for p in $CX_LIST; do
+    case "$p" in ''|*[!A-Za-z0-9._-]*) die 2 "bad Codex profile name '$p'" ;; esac
+    [ -n "$CX_X" ] || continue
+    cx_have="$(jq -r --arg i "codex_$p" '(.providerInstances // {}) | has($i)' "$FILE")" || die 2 "jq failed"
+    cx_out="$(T3CODE_HOME="$CX_X" bash "$CX_SCRIPT" --check --profile "$p" 2>"$WORK/cx.err")"; cx_rc=$?
+    cx_first="${cx_out%%$'\n'*}"
+    if [ "$cx_rc" = 0 ] && [ "$cx_out" = "OK codex_$p" ]; then
+        cx_args="$(bash "$CX_SCRIPT" --launch-args "$p" 2>"$WORK/cx.err")" || { cat "$WORK/cx.err" >&2; die 2 "codex_$p: --launch-args failed; nothing written"; }
+        CX_ADD="$(printf '%s' "$CX_ADD" | jq --arg i "codex_$p" --arg n "Codex ($p)" --arg a "$cx_args" \
+            '.[$i] = {"driver":"codex","displayName":$n,"enabled":true,"config":{"launchArgs":$a}}')" || die 2 "jq failed"
+    elif [ "$cx_rc" = 1 ] && case "$cx_first" in "NOT OK codex_$p"|"NOT OK codex_$p;"*) true ;; *) false ;; esac; then
+        if [ "$cx_have" = true ]; then
+            echo "provider-instances: codex_$p: plugin is stale, run --apply" >&2
+        else
+            echo "provider-instances: codex_$p skipped, plugin not ready (run: bash scripts/codex/codex-profiles.sh --apply --profile $p)" >&2
+        fi
+    else
+        cat "$WORK/cx.err" >&2
+        [ -z "$cx_out" ] || printf '%s\n' "$cx_out" >&2
+        die 2 "codex_$p: the check ended rc=$cx_rc with neither OK nor NOT OK; nothing written"
+    fi
+done
+
 # shellcheck disable=SC2016
 BYPASS_JQ='[ .providerInstances // {} | to_entries[] | .key as $id | .value as $v | ($v.config // {}) as $c
   | ( ( ($v.env, $v.environment, $c.env, $c.environment) | select(. != null)
         | (if type == "object" then keys[] elif type == "array" then .[] | (if type == "object" then (.name // .key // "") else (split("=")[0]) end) else empty end)
         | select(test("_OK$") or test("BYPASS"; "i")) )
-      , ( ($c.launchArgs // "") | select(test("dangerously-skip-permissions|bypassPermissions"; "i")) | "launchArgs" ) )
+      , ( ($c.launchArgs // "") | select(test("dangerously-skip-permissions|bypassPermissions|dangerously-bypass-approvals-and-sandbox|dangerously-bypass-hook-trust|sandbox_mode[^a-z]{0,8}danger-full-access"; "i")) | "launchArgs" ) )
   | "\($id): \(.)" ] | .[]'
 
 DENY_JSON="$(cd "$HERE/../.." && node --input-type=module -e "
@@ -183,6 +226,9 @@ NEW="$(printf '%s' "$NEW" | jq --argjson gen "$GEN" '
 NEW="$(printf '%s' "$NEW" | jq --argjson add "$AGY_ADD" '
   reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
     || die 2 "antigravity merge failed"
+NEW="$(printf '%s' "$NEW" | jq --argjson add "$CX_ADD" '
+  reduce ($add | keys_unsorted[]) as $id (.; if ((.providerInstances // {}) | has($id)) then . else .providerInstances[$id] = $add[$id] end)')" \
+    || die 2 "codex merge failed"
 
 RELAY='[]'
 CFG="$HOME/.himmel/config.json"
@@ -194,6 +240,7 @@ RELAY_PLAN="$(printf '%s' "$NEW" | jq -r --argjson ids "$RELAY" --arg bi "${T3_P
   (.providerInstances // {}) as $pi
   | $ids[] | if (test("^[A-Za-z0-9._-]+$") | not) or endswith("_relay") then "unknown\t" + (gsub("[^A-Za-z0-9._-]"; "?"))
              elif startswith("antigravity_") then "skip-agy\t" + .
+             elif startswith("codex_") then "skip-codex\t" + .
              elif ($pi[.] | type) == "object" then "copy\t" + .
              elif . == "codex" then (if $bi == "1" then "copy\t" + . else "skip-builtin\t" + . end)
              else "unknown\t" + . end')" || die 2 "relay plan failed"
@@ -203,6 +250,7 @@ while IFS=$'\t' read -r kind rid; do
         copy) COPIES="$(printf '%s' "$COPIES" | jq -c --arg i "$rid" '. + [$i]')" || die 2 "jq failed" ;;
         skip-builtin) echo "provider-instances: skip relay copy of built-in '$rid': T3 is not shown to accept a driver-only entry (T3_PI_BUILTIN_RELAY=1 forces it)" >&2 ;;
         skip-agy) echo "provider-instances: skip relay copy of '$rid': an Antigravity profile instance gets no relay copy (its '${rid}_relay' home would be one no check passed)" >&2 ;;
+        skip-codex) echo "provider-instances: skip relay copy of '$rid': a Codex profile instance gets no relay copy (its '${rid}_relay' home would be one no check passed)" >&2 ;;
         unknown) echo "provider-instances: skip relay id '$rid': no such provider instance" >&2 ;;
     esac
 done <<EOF
@@ -233,6 +281,9 @@ echo ""
 echo "# add to .t3.instance_allowlist in ~/.himmel/config.json (operator-only):"
 for p in $(printf '%s' "$GEN" | jq -r 'keys_unsorted[]'); do
     id="claudeAgent_$p"
+    printf '%s' "$NEW" | jq -e --arg id "$id" '.providerInstances | has($id)' >/dev/null 2>&1 && echo "$id"
+done
+for id in $(printf '%s' "$CX_ADD" | jq -r 'keys_unsorted[]'); do
     printf '%s' "$NEW" | jq -e --arg id "$id" '.providerInstances | has($id)' >/dev/null 2>&1 && echo "$id"
 done
 for rid in $(printf '%s' "$COPIES" | jq -r '.[]'); do
