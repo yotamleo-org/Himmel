@@ -189,6 +189,34 @@ check "worker marker: no GO key minted" "$(find "$LEGHOME" -type f | wc -l | tr 
 rc=0; HANDOVER_DIR="$LEGROOT" HIMMEL_CONSOLE_LEG=0 _as_claude bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "worker marker: a falsy marker is no marker" "$rc" "0"
 
+SGROOT="$tmp/sgroot"; mkdir -p "$SGROOT"
+rc=0; ( . "$HERE/../../lib/go-gate.sh"; HIMMEL_SIGNER=1 chief_worker ) || rc=$?
+check "signer: chief_worker returns 0 (barred) for HIMMEL_SIGNER=1" "$rc" "0"
+for sv in 0 false OFF No ''; do
+  rc=0; ( . "$HERE/../../lib/go-gate.sh"; HIMMEL_SIGNER="$sv" chief_worker ) || rc=$?
+  check "signer: chief_worker returns 1 for a falsy HIMMEL_SIGNER=[$sv]" "$rc" "1"
+done
+rc=0; out="$(HANDOVER_DIR="$SGROOT" HIMMEL_SIGNER=1 _as_claude bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1)" || rc=$?
+check    "signer marker: go.sh exits 3" "$rc" "3"
+contains "signer marker: names the reason" "$out" "chief-spawned worker"
+check    "signer marker: nothing written" "$(ls -A "$SGROOT")" ""
+rc=0; HANDOVER_DIR="$SGROOT" HIMMEL_SIGNER=0 _as_claude bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
+check    "signer marker: a falsy marker is no marker" "$rc" "0"
+rm -rf "$SGROOT"; mkdir -p "$SGROOT"
+SGDOC="$SGROOT/doc.md"; printf '# d\n\n## Results\n' > "$SGDOC"
+for helper in "status" "append" "next-id"; do
+  for sv in "" 1; do
+    case "$helper" in
+      status)  _o="$(HIMMEL_SIGNER="$sv" bash "$HERE/../queue-lock.sh" status "$SGDOC" 2>&1)"; _rc=$? ;;
+      append)  _o="$(HIMMEL_SIGNER="$sv" bash "$HERE/append-results.sh" "$SGDOC" "LIVE x" 2>&1)"; _rc=$? ;;
+      next-id) _o="$(HIMMEL_SIGNER="$sv" bash "$HERE/rulings-in-force.sh" next-id --bucket "$SGROOT" 2>&1)"; _rc=$? ;;
+    esac
+    [ -n "$sv" ] && sg_with_rc="$_rc" || sg_without_rc="$_rc"
+  done
+  check "signer helper $helper: the same rc with and without the marker" "$sg_with_rc" "$sg_without_rc"
+done
+rm -rf "$SGROOT"
+
 # --- 6. HIMMEL_CONSOLE_RELAY refuses on its own, nothing written.
 ROOT6="$(mktemp -d)" || { echo "FAIL: mktemp -d failed" >&2; exit 1; }
 rc=0; out="$(env -u HIMMEL_CONSOLE_LEG HANDOVER_DIR="$ROOT6" HIMMEL_CONSOLE_RELAY=1 bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1)" || rc=$?

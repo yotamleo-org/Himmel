@@ -17,11 +17,12 @@
 # Both functions: sourceable from hooks and scripts, `return`-only (never
 # `exit`), no `set -e` toggling. bash 3.2-safe.
 
-# chief_worker — rc 0 for a chief worker (HIMMEL_CONSOLE_LEG), a judge (HIMMEL_CONSOLE_JUDGE) or a judge desk (HIMMEL_CONSOLE_JUDGE_NOVERDICT
-# set, not 0); LEG and JUDGE are falsy only as empty, 0, false, off or no, case-insensitive, whitespace-stripped.
+# chief_worker — rc 0 for a chief worker (HIMMEL_CONSOLE_LEG), a judge (HIMMEL_CONSOLE_JUDGE), a signer session (HIMMEL_SIGNER) or a judge desk
+# (HIMMEL_CONSOLE_JUDGE_NOVERDICT set, not 0); LEG, JUDGE and SIGNER are falsy only as empty, 0, false, off or no, case-insensitive, whitespace-stripped.
 chief_worker() {
     { [ -n "${HIMMEL_CONSOLE_JUDGE_NOVERDICT+x}" ] && [ "$HIMMEL_CONSOLE_JUDGE_NOVERDICT" != 0 ]; } && return 0
     case "$(printf '%s' "${HIMMEL_CONSOLE_JUDGE:-}" | LC_ALL=C tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in ''|0|false|off|no) ;; *) return 0 ;; esac
+    case "$(printf '%s' "${HIMMEL_SIGNER:-}" | LC_ALL=C tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in ''|0|false|off|no) ;; *) return 0 ;; esac
     case "$(printf '%s' "${HIMMEL_CONSOLE_LEG:-}" | LC_ALL=C tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
         ''|0|false|off|no) return 1 ;;
         *) return 0 ;;

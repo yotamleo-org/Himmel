@@ -40,7 +40,7 @@ fail=0
 check() {
     local label="$1" want="$2" payload="$3" got
     shift 3
-    printf '%s' "$payload" | env -u HIMMEL_RELEASE_MANAGER -u HIMMEL_RM_DOC -u HIMMEL_RM_RELEASE \
+    printf '%s' "$payload" | env -u HIMMEL_RELEASE_MANAGER -u HIMMEL_RM_DOC -u HIMMEL_RM_RELEASE -u HIMMEL_SIGNER \
         HOME="$FAKE_HOME" HANDOVER_DIR="$ROOT" "$@" "$BASH_ABS" "$HOOK" >/dev/null 2>&1
     got=$?
     if [ "$got" = "$want" ]; then
@@ -170,6 +170,121 @@ any_row "jira create (mode 2 off)" 0 "$(bash_payload "$JIRA create --type Task -
 any_row "git commit (mode 2 off)" 0 "$(bash_payload 'git commit -m x')"
 any_row "an MCP write tool (mode 2 off)" 0 "$(mcp_payload 'mcp__x__create_issue')"
 any_row "an unparseable payload" 0 "not json"
+
+SG_BUCKET="$ROOT/u/himmel"
+SG_DOC="$SG_BUCKET/PROJ-123-S1a2b-sign-2026-11-30.md"
+SG_DEC="$SG_BUCKET/specs/decisions"
+SG_SPEC="$SG_BUCKET/specs/designs/PROJ-123-spec.md"
+SG_PLAN="$SG_BUCKET/specs/plans/PROJ-123-plan.md"
+SG_SR="$SG_BUCKET/specs/verdicts/PROJ-123-spec-return.md"
+SG_PR="$SG_BUCKET/specs/verdicts/PROJ-123-plan-return.md"
+mkdir -p "$SG_DEC" "$SG_BUCKET/specs/designs" "$SG_BUCKET/specs/plans" "$SG_BUCKET/specs/verdicts"
+: > "$SG_DEC/verbatim-decision-1775-operator-11-30-GF.txt"
+: > "$SG_DOC"
+SG_SCR="$TMP_SCRATCH/-sg-test-$$"
+mkdir -p "$SG_SCR/sidA/scratchpad" "$SG_SCR/sidB/scratchpad"
+SG_VF="$SG_DEC/verbatim-decision-1800-signer-11-30-x.txt"
+SG_SIGN="$JIRA release operator spec v1.1.3 --keys PROJ-123 --spec $SG_SPEC --plan $SG_PLAN --verdict $SG_SR --verdict $SG_PR --decision 1800 --verbatim-file $SG_VF"
+
+sg_row() {
+    local label="$1" want="$2" payload="$3" got out reason
+    shift 3
+    out=$(printf '%s' "$payload" | env -u HIMMEL_RELEASE_MANAGER -u HIMMEL_RM_DOC -u HIMMEL_RM_RELEASE \
+        HOME="$FAKE_HOME" HANDOVER_DIR="$ROOT" HIMMEL_SIGNER=1 HIMMEL_SIGN_KEY=PROJ-123 HIMMEL_SIGN_RELEASE=v1.1.3 \
+        HIMMEL_SIGN_SPEC="$SG_SPEC" HIMMEL_SIGN_PLAN="$SG_PLAN" HIMMEL_SIGN_SPEC_RETURN="$SG_SR" \
+        HIMMEL_SIGN_PLAN_RETURN="$SG_PR" HIMMEL_SIGNER_DOC="$SG_DOC" env "$@" "$BASH_ABS" "$HOOK" 2>/dev/null)
+    got=$?
+    if [ "$got" != "$want" ]; then
+        echo "FAIL signer: $label — expected rc=$want, got rc=$got"; fail=$((fail + 1)); return
+    fi
+    if [ "$want" = 2 ]; then
+        reason=$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason' 2>/dev/null)
+        case "$reason" in
+            "signer write-deny: "*) ;;
+            *) echo "FAIL signer: $label — deny reason lacks the prefix: [$reason]"; fail=$((fail + 1)); return ;;
+        esac
+    fi
+    echo "ok   signer: $label (rc=$got)"; pass=$((pass + 1))
+}
+sid_payload() { jq -nc --arg t "$1" --arg p "$2" --arg s "$3" '{tool_name:$t, tool_input:{file_path:$p}, session_id:$s}'; }
+
+sg_row "merge-on-green" 2 "$(bash_payload 'bash scripts/handover/merge-on-green.sh')"
+sg_row "go.sh" 2 "$(bash_payload 'bash scripts/handover/chief-kit/go.sh 1 abc')"
+sg_row "go-batch" 2 "$(bash_payload 'bash scripts/handover/chief-kit/go-batch.sh 1')"
+sg_row "auto-go" 2 "$(bash_payload 'bash scripts/handover/chief-kit/auto-go.sh')"
+sg_row "write-verdict" 2 "$(bash_payload 'bash scripts/handover/chief-kit/write-verdict.sh x')"
+sg_row "git commit" 2 "$(bash_payload 'git commit -m x')"
+sg_row "gh pr merge" 2 "$(bash_payload 'gh pr merge 12 --squash')"
+sg_row "headed-arm-worker.sh" 2 "$(bash_payload 'bash scripts/handover/headed-arm-worker.sh x')"
+sg_row "chief-route.ts reply" 2 "$(bash_payload 'bun scripts/telegram/chief-route.ts reply 1 x')"
+sg_row "holds.py grant" 2 "$(bash_payload 'python3 scripts/handover/chief-kit/holds.py grant x')"
+sg_row "owe.sh" 2 "$(bash_payload 'bash scripts/handover/chief-kit/owe.sh x')"
+sg_row "fleet-manifest.sh" 2 "$(bash_payload 'bash scripts/handover/chief-kit/fleet-manifest.sh add x')"
+sg_row "the marker-override rule" 2 "$(bash_payload 'HIMMEL_SIGNER= bash scripts/handover/chief-kit/go.sh 1 abc')"
+sg_row "unsetting the marker" 2 "$(bash_payload 'unset HIMMEL_SIGNER; true')"
+sg_row "jira create" 2 "$(bash_payload "$JIRA create --type Task --title x")"
+sg_row "jira transition" 2 "$(bash_payload "$JIRA transition PROJ-123 Done")"
+sg_row "release rule" 2 "$(bash_payload "$JIRA release rule v1.1.3 --req Q-1 --outcome ADMIT")"
+sg_row "sign verb with the short --keys" 2 "$(bash_payload "$JIRA release operator spec v1.1.3 --keys PROJ-1")"
+sg_row "a sign verb for the key's prefix (PROJ-12 vs PROJ-123)" 2 "$(bash_payload "${SG_SIGN/--keys PROJ-123/--keys PROJ-12}")"
+sg_row "a sign verb with a comma list" 2 "$(bash_payload "${SG_SIGN/--keys PROJ-123/--keys PROJ-123,PROJ-1}")"
+sg_row "a sign verb with another --spec" 2 "$(bash_payload "${SG_SIGN/--spec $SG_SPEC/--spec $SG_BUCKET/specs/designs/PROJ-9-spec.md}")"
+sg_row "a sign verb with the wrong release" 2 "$(bash_payload "${SG_SIGN/spec v1.1.3/spec v9.9.9}")"
+sg_row "a sign verb with another --plan" 2 "$(bash_payload "${SG_SIGN/--plan $SG_PLAN/--plan $SG_BUCKET/specs/plans/PROJ-9-plan.md}")"
+sg_row "a sign verb with --signer operator" 2 "$(bash_payload "$SG_SIGN --signer operator")"
+sg_row "a sign verb with --words" 2 "$(bash_payload "$SG_SIGN --words x")"
+sg_row "a sign verb with --supersedes" 2 "$(bash_payload "$SG_SIGN --supersedes O-1")"
+sg_row "a sign verb with --source-root" 2 "$(bash_payload "$SG_SIGN --source-root /x")"
+sg_row "a sign verb with a foreign --verbatim-file" 2 "$(bash_payload "${SG_SIGN/--verbatim-file $SG_VF/--verbatim-file $TMP/x/verbatim-decision-1800-x.txt}")"
+sg_row "a sign verb whose decision differs from its file" 2 "$(bash_payload "${SG_SIGN/--decision 1800/--decision 1801}")"
+sg_row "a sign verb with a non-digit decision" 2 "$(bash_payload "${SG_SIGN/--decision 1800/--decision 18x0}")"
+sg_row "a sign verb in another flag order" 2 "$(bash_payload "$JIRA release operator spec v1.1.3 --spec $SG_SPEC --keys PROJ-123 --plan $SG_PLAN --verdict $SG_SR --verdict $SG_PR --decision 1800 --verbatim-file $SG_VF")"
+sg_row "signer-check for another key" 2 "$(bash_payload "$JIRA release signer-check PROJ-9 --spec $SG_SPEC")"
+sg_row "a Write to a repo file" 2 "$(file_payload Write "$TMP/repo/x.sh")"
+sg_row "a Write to another key's spec" 2 "$(file_payload Write "$SG_BUCKET/specs/designs/PROJ-9-spec.md")"
+sg_row "a Write to its own spec" 2 "$(file_payload Write "$SG_SPEC")"
+sg_row "a Write over an existing decision file" 2 "$(file_payload Write "$SG_DEC/verbatim-decision-1775-operator-11-30-GF.txt")"
+sg_row "a decision file with a non-digit id" 2 "$(file_payload Write "$SG_DEC/verbatim-decision-abc-x.txt")"
+sg_row "a decision file outside specs/decisions" 2 "$(file_payload Write "$SG_BUCKET/verbatim-decision-1801-x.txt")"
+sg_row "a decision file with a '..' segment" 2 "$(file_payload Write "$SG_DEC/../decisions/verbatim-decision-1801-x.txt")"
+sg_row "a relative path" 2 "$(file_payload Write "x.md")"
+sg_row "an authority file" 2 "$(file_payload Write "$REL/rulings.jsonl")"
+sg_row "another session's scratchpad" 2 "$(sid_payload Write "$SG_SCR/sidB/scratchpad/x.md" sidA)"
+sg_row "a scratchpad write with no session_id" 2 "$(file_payload Write "$SG_SCR/sidA/scratchpad/x.md")"
+sg_row "a path beside the scratchpad" 2 "$(sid_payload Write "$SG_SCR/sidA/x.md" sidA)"
+sg_row "a scratchpad one segment too deep" 2 "$(sid_payload Write "$SG_SCR/deep/sidA/scratchpad/x.md" sidA)"
+sg_row "mcp__x__get_issue (not qmd)" 2 "$(mcp_payload 'mcp__x__get_issue')"
+sg_row "mcp__atlassian__editJiraIssue" 2 "$(mcp_payload 'mcp__atlassian__editJiraIssue')"
+sg_row "HIMMEL_SIGN_RELEASE unset (fail closed)" 2 "$(bash_payload "$SG_SIGN")" -u HIMMEL_SIGN_RELEASE
+sg_row "HIMMEL_SIGN_RELEASE empty (fail closed)" 2 "$(bash_payload "$SG_SIGN")" HIMMEL_SIGN_RELEASE=
+sg_row "HIMMEL_SIGN_KEY unset (fail closed)" 2 "$(bash_payload "$SG_SIGN")" -u HIMMEL_SIGN_KEY
+sg_row "HIMMEL_SIGN_PLAN_RETURN unset (fail closed)" 2 "$(bash_payload "$SG_SIGN")" -u HIMMEL_SIGN_PLAN_RETURN
+sg_row "HIMMEL_SIGNER_DOC unset (fail closed)" 2 "$(file_payload Write "$SG_DOC")" -u HIMMEL_SIGNER_DOC
+sg_row "no jq on PATH (fail closed)" 2 "$(bash_payload 'true')" PATH=/nonexistent
+sg_row "an unparseable payload (fail closed)" 2 "not json"
+sg_row "an empty payload (fail closed)" 2 ""
+sg_row "the sign verb in its one exact shape" 0 "$(bash_payload "$SG_SIGN")"
+sg_row "the sign verb under an env prefix" 0 "$(bash_payload "JIRA_PROJECT_KEY=HIMMEL $SG_SIGN")"
+sg_row "release sign-check" 0 "$(bash_payload "$JIRA release sign-check PROJ-123")"
+sg_row "release spec-check" 0 "$(bash_payload "$JIRA release spec-check PROJ-123")"
+sg_row "release signer-check <KEY> --spec <S>" 0 "$(bash_payload "$JIRA release signer-check PROJ-123 --spec $SG_SPEC")"
+sg_row "jira get" 0 "$(bash_payload "$JIRA get PROJ-123")"
+sg_row "rulings-in-force.sh next-id" 0 "$(bash_payload "bash scripts/handover/chief-kit/rulings-in-force.sh next-id --bucket $SG_BUCKET")"
+sg_row "append-results on its own doc" 0 "$(bash_payload "bash scripts/handover/chief-kit/append-results.sh $SG_DOC 'LIVE x'")"
+sg_row "queue-lock status" 0 "$(bash_payload "bash scripts/handover/queue-lock.sh status $SG_DOC")"
+sg_row "wrap-subtree-check" 0 "$(bash_payload "bash scripts/handover/wrap-subtree-check.sh --queue-doc $SG_DOC")"
+sg_row "sha256sum" 0 "$(bash_payload "sha256sum $SG_SPEC")"
+sg_row "git log" 0 "$(bash_payload 'git log -1 --format=%H')"
+sg_row "a Write of its own doc" 0 "$(file_payload Write "$SG_DOC")"
+sg_row "an Edit of its own doc" 0 "$(file_payload Edit "$SG_DOC")"
+sg_row "a new decision file with a hyphenated name" 0 "$(file_payload Write "$SG_VF")"
+sg_row "its own scratchpad (the real shape)" 0 "$(sid_payload Write "$SG_SCR/sidA/scratchpad/x.md" sidA)"
+sg_row "qmd MCP" 0 "$(mcp_payload 'mcp__qmd__query')"
+sg_row "the plugin qmd MCP" 0 "$(mcp_payload 'mcp__plugin_qmd_qmd__get')"
+for sv in 0 false off no ""; do
+    check "signer marker [$sv] is no marker" 0 "$(bash_payload 'git commit -m x')" HIMMEL_SIGNER="$sv"
+done
+rm -rf "$SG_SCR"
 
 echo
 echo "RESULTS: $pass passed, $fail failed"

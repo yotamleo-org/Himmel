@@ -806,6 +806,15 @@ else
     echo "  SKIP: R7-R13b, R17, T1-T10 need GNU timeout"
 fi
 
+FBDIR="$TMP/fallback-lib"; mkdir -p "$FBDIR"
+cp "$HERE/merge-block-alert.sh" "$FBDIR/merge-block-alert.sh"
+fb_signer() { ( unset HIMMEL_CONSOLE_LEG; export HIMMEL_SIGNER="$1"; . "$FBDIR/merge-block-alert.sh" >/dev/null 2>&1; chief_worker; echo $? ); }
+eq "signer fallback: no go-gate.sh beside the lib, so the inline predicate runs" "" "$([ -e "$FBDIR/go-gate.sh" ] && echo present)"
+eq "signer fallback: HIMMEL_SIGNER=1 is barred (rc 0)" 0 "$(fb_signer 1)"
+eq "signer fallback: HIMMEL_SIGNER=0 is not (rc 1)" 1 "$(fb_signer 0)"
+eq "signer fallback: HIMMEL_SIGNER empty is not (rc 1)" 1 "$(fb_signer '')"
+eq "signer fallback: HIMMEL_SIGNER=No is not (rc 1, case-insensitive)" 1 "$(fb_signer No)"
+
 echo
 echo "merge-block-alert: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
