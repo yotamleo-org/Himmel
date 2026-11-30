@@ -493,8 +493,8 @@ token_residual "${known_tokens[@]}" </dev/null || token_rc=$?
 check "8 every known release token was actually captured" "$token_rc" "0"
 temp_root_leaks() {
     local prefix_re
-    prefix_re="$(printf '%s' "$1" | sed 's/[][\.*^$|(){}+?/]/\\&/g')"
-    sed -E "s/$prefix_re(\/|\$|[^[:alnum:]._-])/\1/g" | leak_scan
+    prefix_re="$(printf '%s' "$1" | sed 's/[][\.*^$|(){}+?/#]/\\&/g')"
+    sed -E "s#(^|[^[:alnum:]._+/-])$prefix_re(/|\$|[[:space:]\"':,;)])#\1\2#g" | leak_scan
 }
 leak_lines="$(grep -rhEi "$BANNED" "$root" 2>/dev/null | temp_root_leaks "$tmp")"
 leak_residual="$(printf '%s\n' "$leak_lines" | token_residual "${known_tokens[@]}")"
@@ -518,6 +518,12 @@ check "8 control: a path beside the temp root still fails" \
     "$(printf '/srv/over''lord/other/doc.md\n' | temp_root_leaks "$pfx8" | grep -c .)" "1"
 check "8 control: a sibling directory that only starts with the temp-root path still fails" \
     "$(printf '%s-other/doc.md\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "1"
+check "8 control: a sibling directory that adds a plus to the temp-root path still fails" \
+    "$(printf '%s+other/doc.md\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "1"
+check "8 control: the temp-root path inside a longer absolute path still fails" \
+    "$(printf '/mnt/mirror%s/doc.md\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "1"
+check "8 control: the temp-root path inside quotes is not a leak" \
+    "$(printf '"path":"%s/doc.md"\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
 check "8 control: the temp-root path as the whole line is not a leak" \
     "$(printf '%s\n' "$pfx8" | temp_root_leaks "$pfx8" | grep -c .)" "0"
 seed8="$tmp/leakseed8"; mkdir -p "$seed8"
