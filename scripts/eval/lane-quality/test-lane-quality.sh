@@ -263,9 +263,9 @@ ANTHROPIC_API_KEY=sk-ant-dummy-0000 HIMMEL_API_KEY_ID=key-d acct_run "$TMP/out-a
 check "account D is accepted like A and B" '[ "$rc" -eq 0 ] && grep -q "account D" "$TMP/acd.log"'
 ANTHROPIC_API_KEY=sk-ant-dummy-0000 HIMMEL_API_KEY_ID=key-e acct_run "$TMP/out-ace" E --dry-run --tasks cr-fix >"$TMP/ace.log" 2>&1; rc=$?
 check "an account outside A to D and auto is refused" '[ "$rc" -eq 64 ] && grep -q "HIMMEL_API_ACCOUNT" "$TMP/ace.log"'
+git init -q "$TREE"; AUTOHOME="$(git -C "$TREE" rev-parse --path-format=absolute --git-common-dir)"
 acct_run "$TMP/out-aca" auto --dry-run --tasks cr-fix >"$TMP/aca.log" 2>&1; rc=$?
 check "auto needs no key and no key id in the caller's environment: the launcher resolves both" '[ "$rc" -eq 0 ] && grep -q "account auto" "$TMP/aca.log"'
-git init -q "$TREE"; AUTOHOME="$(git -C "$TREE" rev-parse --path-format=absolute --git-common-dir)"
 rm -f "$APIENV"
 ANTHROPIC_API_KEY=sk-ant-dummy-0000 acct_run "$TMP/out-acb" auto --tasks cr-fix >"$TMP/acb.log" 2>&1; rc=$?
 check "an auto run reaches the launcher with no key, the account word auto, and the himmel repo it routes from" '[ "$rc" -eq 0 ] && grep -q "^key=$" "$APIENV" && grep -q "^sel=on/auto/$" "$APIENV" && grep -qx "autorepo=$AUTOHOME" "$APIENV"'
@@ -317,6 +317,9 @@ check "a ruling that withholds spend refuses the run even when it names a USD fi
 ruling '1700 2026-11-28 in-force the operator grants a stage, a recap of 5 USD (verbatim specs/decisions/x.txt)' HIMMEL-11710
 grant_run "$TMP/out-g1m" --tasks cr-fix >"$TMP/g1m.log" 2>&1; rc=$?
 check "a cap pattern inside a word (a recap of 5 USD) is no cap and refuses the run" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1m.log" && [ ! -e "$APIENV" ]'
+ruling '1700 2026-11-28 in-force the operator grants a stage, cap 500 USDT (verbatim specs/decisions/x.txt)' HIMMEL-11710
+grant_run "$TMP/out-g1n" --tasks cr-fix >"$TMP/g1n.log" 2>&1; rc=$?
+check "a cap in another currency (500 USDT) is no USD cap and refuses the run" '[ "$rc" -eq 64 ] && grep -q "not in force" "$TMP/g1n.log" && [ ! -e "$APIENV" ]'
 inforce
 HIMMEL_TEST_FIXTURE='' api_run "$TMP/out-g1h" --grant-file "$GF" --grant-bucket "$GB" --no-judge --tasks cr-fix >"$TMP/g1h.log" 2>&1; rc=$?
 check "a bucket override outside the fixture marker refuses the run" '[ "$rc" -eq 64 ] && grep -q "fixed state bucket" "$TMP/g1h.log" && [ ! -e "$APIENV" ]'

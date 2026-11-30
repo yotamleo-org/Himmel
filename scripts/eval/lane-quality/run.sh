@@ -590,7 +590,14 @@ spend_floor_ok() {
   [ ! -f "$SPEND_FILE" ] || have="$(wc -l <"$SPEND_FILE" | tr -d ' ')"
   [ "$have" -ge "$floor" ]
 }
-spend_floor_write() { wc -l <"$SPEND_FILE" | tr -d ' ' >"$SPEND_FILE.floor"; }
+spend_floor_write() {
+  local have floor=0
+  have="$(wc -l <"$SPEND_FILE" | tr -d ' ')"
+  [ ! -f "$SPEND_FILE.floor" ] || floor="$(tr -d ' \n' <"$SPEND_FILE.floor")"
+  case "$floor" in ''|*[!0-9]*) floor=0 ;; esac
+  [ "$have" -gt "$floor" ] || return 0
+  printf '%s\n' "$have" >"$SPEND_FILE.floor.new" && mv -f "$SPEND_FILE.floor.new" "$SPEND_FILE.floor"
+}
 
 spent_sum() {
   spend_floor_ok || { echo "lane-quality: the spend file '$SPEND_FILE' has fewer lines than the harness last wrote" >&2; return 1; }
@@ -607,7 +614,7 @@ grant_authorised() {
     [ -n "$row" ] || continue
     row="${row% (verbatim *}"
     if printf '%s\n' "$row" | grep -qiE "(do not|don't|never|not grant|no spend|refus|denied|deny)"; then return 1; fi
-    cap="$(printf '%s\n' "$row" | awk '{ if (match($0, /(^|[^A-Za-z0-9.])([Cc]ap|[Uu]p to)[ ]+(of[ ]+)?[0-9]+(\.[0-9]+)?[ ]?USD/)) { s = substr($0, RSTART, RLENGTH); gsub(/[^0-9.]/, "", s); print s } }')"
+    cap="$(printf '%s\n' "$row" | awk '{ if (match($0, /(^|[^A-Za-z0-9.])([Cc]ap|[Uu]p to)[ ]+(of[ ]+)?[0-9]+(\.[0-9]+)?[ ]?USD([^A-Za-z]|$)/)) { s = substr($0, RSTART, RLENGTH); gsub(/[^0-9.]/, "", s); print s } }')"
     [ -n "$cap" ] || return 1
     awk -v u="$GRANT_USD" -v c="$cap" 'BEGIN{exit !(u + 0 <= c + 0 + 0.000001)}'
     return $?
@@ -769,6 +776,7 @@ cmd_run() {
       if [ "$LQ_API_ACCOUNT" = auto ]; then
         LQ_API_KEY=""; LQ_API_KEY_ID=""
         LQ_API_AUTO_REPO="$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || LQ_API_AUTO_REPO=""
+        [ -n "$LQ_API_AUTO_REPO" ] || die "auto routing needs the himmel repo, and the git common dir of $HERE did not resolve"
       fi
       # the cap and the no-judge rule are code, not convention.
       [ "$NO_JUDGE" -eq 1 ] || die "--lane api needs --no-judge (the judge runs native and would draw the subscription bank)"

@@ -61,6 +61,7 @@ SPEND="$GRANT.spent.jsonl"
 
 IFS=, read -r -a CELL <<<"$CELLS"
 MAXQUOTE=0
+SUMQUOTE=0
 SLUGS=""
 slug_of() { printf '%s_%s' "${1%%:*}" "${1#*:}" | tr -c 'A-Za-z0-9._\n-' '_'; }
 for c in "${CELL[@]}"; do
@@ -70,7 +71,7 @@ for c in "${CELL[@]}"; do
   q="$(kv_get "$QUOTES" "$c")"
   isnum "$q" || die "cell $c needs a quote: --quote $c=<usd>"
   MAXQUOTE="$(awk -v a="$MAXQUOTE" -v b="$q" 'BEGIN{print (b + 0 > a + 0) ? b : a}')"
-  SUMQUOTE="$(awk -v a="${SUMQUOTE:-0}" -v b="$q" 'BEGIN{print a + b}')"
+  SUMQUOTE="$(awk -v a="$SUMQUOTE" -v b="$q" 'BEGIN{print a + b}')"
 done
 
 list_tasks() {
