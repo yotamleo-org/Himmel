@@ -14,6 +14,7 @@ set -uo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 INVOKE="$SCRIPT_DIR/invoke.sh"
 fail() { echo "FAIL: $1" >&2; exit 1; }
+BASE_REV=4a8c98b5aaee40fa3ae1420146595db3a672d220
 
 [ -f "$INVOKE" ] || fail "invoke.sh not found at $INVOKE"
 
@@ -400,6 +401,219 @@ RTEOF
         echo "  skip: no python3 with venv for the no-trusted-install row" >&2
     fi
 fi
+
+rc_py=""
+if [ -n "$real_py" ] && "$real_py" -m venv --without-pip "$stub_dir/receipt-venv" >/dev/null 2>&1; then
+    rc_py="$stub_dir/receipt-venv/bin/python"
+fi
+[ -n "$rc_py" ] || fail "receipt rows: no python3 that can make a venv (these rows are never skipped)"
+gitc() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git "$@"; }
+rc_home="$stub_dir/receipt-home"
+rc_co="$rc_home/hermes-agent"
+rc_dir="$stub_dir/receipts"
+mkdir -p "$rc_co/hermes_cli" "$rc_home/profiles/himmel_agent" "$rc_dir"
+printf '__version__ = "9.8.7"\n' > "$rc_co/hermes_cli/__init__.py"
+cat > "$rc_co/hermes_cli/main.py" <<'PYEOF'
+import json, os, shutil, sys
+def main():
+    env = os.environ
+    if env.get("STANDIN_RECEIPT_SRC"):
+        shutil.copyfile(env["STANDIN_RECEIPT_SRC"], env["STANDIN_RECEIPT_COPY"])
+    with open(env["STANDIN_ARGV"], "w", encoding="utf-8") as fh:
+        json.dump(sys.argv, fh)
+    if "--usage-file" in sys.argv and env.get("STANDIN_USAGE"):
+        shutil.copyfile(env["STANDIN_USAGE"], sys.argv[sys.argv.index("--usage-file") + 1])
+    print(env.get("STANDIN_RESPONSE", "standin-ok"))
+    sys.exit(int(env.get("STANDIN_RC", "0")))
+PYEOF
+jget() {
+    "$rc_py" -I -c 'import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    d = json.load(fh)
+print(json.dumps(eval(sys.argv[2]), sort_keys=True))' "$1" "$2"
+}
+usage_report() {
+    "$rc_py" -I -c 'import json, sys
+with open(sys.argv[1], encoding="utf-8") as fh:
+    d = json.load(fh)
+d["session_id"] = "local-standin-1"
+d["total_including_auxiliary"]["total_tokens"] = 8001
+if sys.argv[3]:
+    d["model"] = sys.argv[3]
+with open(sys.argv[2], "w", encoding="utf-8") as fh:
+    json.dump(d, fh)' "$SCRIPT_DIR/../eval/review-panel/testdata/receipts/hermes-usage.json" "$1" "${2:-}" \
+        || fail "receipt rows: cannot build a usage report from the probe fixture"
+}
+rr_argv="$stub_dir/rr-argv.json"
+rr_copy="$stub_dir/rr-copy.json"
+receipt_run() {
+    local _r="$1"; shift
+    rm -f "$rr_argv" "$rr_copy"
+    STANDIN_ARGV="$rr_argv" STANDIN_RECEIPT_SRC="$_r" STANDIN_RECEIPT_COPY="$rr_copy" \
+        HERMES_PY="${RR_PY-$rc_py}" HERMES_HOME="${RR_HOME-$rc_home}" \
+        bash "$INVOKE" --receipt-file "$_r" "$@" >"$stub_dir/rr.out" 2>"$stub_dir/rr.err"
+    rr_rc=$?
+}
+usage_report "$stub_dir/usage-run.json"
+usage_report "$stub_dir/usage-other.json" gpt-other-9
+
+echo "test: I1 Test: --receipt-file exists with passed, tool_version and tool_version_source at the moment the stand-in hermes starts" >&2
+r1="$rc_dir/r1.launch.json"
+STANDIN_USAGE="$stub_dir/usage-run.json" receipt_run "$r1" --model gpt-6.2-sol --provider openai-codex --profile himmel_agent --reasoning high "ping"
+[ "$rr_rc" -eq 0 ] || fail "I1: invoke.sh exited $rr_rc ($(cat "$stub_dir/rr.err"))"
+[ -f "$rr_copy" ] || fail "I1: no receipt file at the moment the stand-in started"
+want='{"passed": {"effort": "high", "model": "gpt-6.2-sol", "profile": "himmel_agent", "provider": "openai-codex"}, "tool_version": "9.8.7", "tool_version_source": "checkout", "v": 1}'
+got="$(jget "$rr_copy" 'd')"
+[ "$got" = "$want" ] || fail "I1: the file at launch is not the first write (got: $got)"
+logged="$(jget "$rr_argv" '[d[d.index(f) + 1] for f in ("-m", "--provider", "--reasoning", "-p")]')"
+passed="$(jget "$rr_copy" '[d["passed"][k] for k in ("model", "provider", "effort", "profile")]')"
+[ "$logged" = "$passed" ] || fail "I1: passed ($passed) is not what the stand-in found on its argv ($logged)"
+echo "  ok" >&2
+
+echo "test: receipt: after the call the file also holds spawned true, reported and usage from the stand-in's usage report, and reported.effort null" >&2
+[ "$(jget "$r1" 'sorted(d)')" = '["passed", "reported", "spawned", "tool_version", "tool_version_source", "usage", "v"]' ] \
+    || fail "after the call: keys are $(jget "$r1" 'sorted(d)')"
+[ "$(jget "$r1" 'd["spawned"]')" = "true" ] || fail "after the call: spawned is not true"
+want='{"effort": null, "model": "gpt-6.2-sol", "model_usage_keys": null, "provider": "openai-codex", "session_id": "local-standin-1"}'
+got="$(jget "$r1" 'd["reported"]')"
+[ "$got" = "$want" ] || fail "after the call: reported is $got"
+want='{"cache_read_tokens": 0, "cost_status": "included", "cost_usd": 0.0, "input_tokens": 7865, "output_tokens": 102, "reasoning_tokens": 0, "total_including_auxiliary": 8001, "total_tokens": 7967}'
+got="$(jget "$r1" 'd["usage"]')"
+[ "$got" = "$want" ] || fail "after the call: usage is $got"
+[ "$(jget "$r1" '[d["v"], d["passed"], d["tool_version"], d["tool_version_source"]]')" = "$(jget "$rr_copy" '[d["v"], d["passed"], d["tool_version"], d["tool_version_source"]]')" ] \
+    || fail "after the call: the second write changed what the first one held"
+usage_tmp_path="$(jget "$rr_argv" 'd[d.index("--usage-file") + 1]')"
+usage_tmp_path="${usage_tmp_path#\"}"; usage_tmp_path="${usage_tmp_path%\"}"
+[ -n "$usage_tmp_path" ] && [ ! -e "$usage_tmp_path" ] || fail "after the call: the temporary usage file is still there ($usage_tmp_path)"
+[ ! -e "$r1.tmp" ] || fail "after the call: a .tmp file is left beside the receipt"
+[ "$(cat "$stub_dir/rr.out")" = "standin-ok" ] || fail "after the call: stdout is not the stand-in's answer"
+echo "  ok" >&2
+
+echo "test: I2 Test: a stand-in that reports another model than the argv keeps passed and reported apart" >&2
+r2="$rc_dir/r2.launch.json"
+STANDIN_USAGE="$stub_dir/usage-other.json" receipt_run "$r2" --model gpt-6.2-sol --provider openai-codex --reasoning high "ping"
+[ "$rr_rc" -eq 0 ] || fail "I2: invoke.sh exited $rr_rc ($(cat "$stub_dir/rr.err"))"
+[ "$(jget "$r2" '[d["passed"]["model"], d["reported"]["model"]]')" = '["gpt-6.2-sol", "gpt-other-9"]' ] \
+    || fail "I2: passed and reported model are $(jget "$r2" '[d["passed"]["model"], d["reported"]["model"]]')"
+echo "  ok" >&2
+
+echo "test: receipt: a stand-in that writes no usage report gives usage null and reported.model null" >&2
+r3="$rc_dir/r3.launch.json"
+receipt_run "$r3" --model gpt-6.2-sol --provider openai-codex --reasoning high "ping"
+[ "$rr_rc" -eq 0 ] || fail "no usage report: invoke.sh exited $rr_rc ($(cat "$stub_dir/rr.err"))"
+want='[true, null, {"effort": null, "model": null, "model_usage_keys": null, "provider": null, "session_id": null}]'
+got="$(jget "$r3" '[d["spawned"], d["usage"], d["reported"]]')"
+[ "$got" = "$want" ] || fail "no usage report: spawned, usage and reported are $got"
+[ "$(jget "$r3" 'd["passed"]["model"]')" = '"gpt-6.2-sol"' ] || fail "no usage report: passed.model was lost"
+echo "  ok" >&2
+
+echo "test: receipt: a named profile that does not exist shows passed.profile default" >&2
+r4="$rc_dir/r4.launch.json"
+receipt_run "$r4" --model gpt-6.2-sol --profile no_such_profile "ping"
+[ "$rr_rc" -eq 0 ] || fail "missing profile: invoke.sh exited $rr_rc ($(cat "$stub_dir/rr.err"))"
+[ "$(jget "$r4" 'd["passed"]["profile"]')" = '"default"' ] || fail "missing profile: passed.profile is $(jget "$r4" 'd["passed"]["profile"]')"
+[ "$(jget "$rr_argv" '"-p" in d')" = "false" ] || fail "missing profile: the stand-in still got -p"
+echo "  ok" >&2
+
+echo "test: receipt: no profile, --profile none and --profile default all write passed.profile default" >&2
+r5="$rc_dir/r5.launch.json"
+receipt_run "$r5" --model gpt-6.2-sol "ping"
+[ "$rr_rc" -eq 0 ] && [ "$(jget "$r5" 'd["passed"]')" = '{"effort": null, "model": "gpt-6.2-sol", "profile": "default", "provider": null}' ] \
+    || fail "no profile: rc $rr_rc, passed is $(jget "$r5" 'd["passed"]')"
+rm -f "$r5"
+receipt_run "$r5" --model gpt-6.2-sol --profile none "ping"
+[ "$rr_rc" -eq 0 ] && [ "$(jget "$r5" 'd["passed"]["profile"]')" = '"default"' ] || fail "--profile none: rc $rr_rc, passed.profile is not default"
+rm -f "$r5"
+receipt_run "$r5" --model gpt-6.2-sol --profile default "ping"
+[ "$rr_rc" -eq 0 ] && [ "$(jget "$r5" 'd["passed"]["profile"]')" = '"default"' ] || fail "--profile default: rc $rr_rc, passed.profile is not default"
+echo "  ok" >&2
+
+echo "test: receipt: the wrapper's own exits 2, 3 and 4 write no file" >&2
+r6="$rc_dir/r6.launch.json"
+no_file() {
+    [ "$rr_rc" -eq "$2" ] || fail "$1: expected exit $2, got $rr_rc ($(cat "$stub_dir/rr.err"))"
+    [ ! -e "$r6" ] && [ ! -e "$r6.tmp" ] || fail "$1: a receipt file was written"
+    [ ! -e "$rr_argv" ] || fail "$1: the stand-in was run"
+}
+receipt_run "$r6" --reasoning turbo "ping"; no_file "exit 2 (a bad argument)" 2
+HERMES_INVOKE_TIMEOUT=nope receipt_run "$r6" "ping"; no_file "exit 2 (a bad timeout)" 2
+RR_PY="" RR_HOME="$no_hermes" receipt_run "$r6" "ping"; no_file "exit 3 (no interpreter)" 3
+mkdir -p "$stub_dir/gate-vault/handovers/u/himmel"
+printf 'brief\n' > "$stub_dir/gate-vault/handovers/u/himmel/brief.md"
+HANDOVER_DIR="$stub_dir/gate-vault/handovers" LUNA_VAULT_PATH="$stub_dir/gate-vault" LUNA_VAULT="" \
+    HIMMEL_HERMES_EGRESS_LEDGER="$stub_dir/egress.jsonl" \
+    receipt_run "$r6" --provider deepseek --prompt-file "$stub_dir/gate-vault/handovers/u/himmel/brief.md"
+no_file "exit 4 (the egress gate)" 4
+echo "  ok" >&2
+
+echo "test: receipt: a stand-in hermes that exits 2 after it started leaves the file with spawned true, and the wrapper's exit code is what it is without the flag" >&2
+r7="$rc_dir/r7.launch.json"
+STANDIN_RC=2 receipt_run "$r7" --model gpt-6.2-sol "ping"
+STANDIN_RC=2 STANDIN_ARGV="$stub_dir/r7-plain-argv.json" HERMES_PY="$rc_py" HERMES_HOME="$rc_home" \
+    bash "$INVOKE" --model gpt-6.2-sol "ping" >/dev/null 2>&1
+plain_rc=$?
+[ "$plain_rc" -eq 2 ] || fail "hermes exit 2: the plain run exited $plain_rc, not the stand-in's 2"
+[ "$rr_rc" -eq "$plain_rc" ] || fail "hermes exit 2: exit code $rr_rc with the flag, $plain_rc without"
+[ "$(jget "$r7" '[d["spawned"], d["usage"]]')" = '[true, null]' ] || fail "hermes exit 2: spawned and usage are $(jget "$r7" '[d["spawned"], d["usage"]]')"
+echo "  ok" >&2
+
+echo "test: receipt: a --receipt-file in a directory that does not exist exits 2 naming the path and the stand-in is never run" >&2
+r8="$stub_dir/no-such-receipt-dir/r8.launch.json"
+receipt_run "$r8" --model gpt-6.2-sol "ping"
+[ "$rr_rc" -eq 2 ] || fail "unwritable receipt: expected exit 2, got $rr_rc"
+grep -qF "invoke.sh: cannot write $r8" "$stub_dir/rr.err" || fail "unwritable receipt: stderr does not name the path ($(cat "$stub_dir/rr.err"))"
+[ ! -e "$rr_argv" ] || fail "unwritable receipt: the stand-in was run"
+echo "  ok" >&2
+
+echo "test: receipt: tool_version names the checkout the interpreter loaded, with the commit when it is a git checkout and without when it is not" >&2
+[ "$(jget "$r1" 'd["tool_version"]')" = '"9.8.7"' ] || fail "tool_version: a checkout that is no git checkout gives $(jget "$r1" 'd["tool_version"]')"
+git_home="$stub_dir/receipt-git-home"
+mkdir -p "$git_home/hermes-agent"
+cp -R "$rc_co/hermes_cli" "$git_home/hermes-agent/hermes_cli"
+printf '__version__ = "9.8.8"\n' > "$git_home/hermes-agent/hermes_cli/__init__.py"
+{ gitc -C "$git_home/hermes-agent" init -q >/dev/null 2>&1 \
+    && gitc -C "$git_home/hermes-agent" add -A \
+    && gitc -C "$git_home/hermes-agent" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q -m fixture >/dev/null 2>&1; } \
+    || fail "tool_version: cannot make the git checkout fixture"
+git_sha="$(gitc -C "$git_home/hermes-agent" rev-parse HEAD)"
+r9="$rc_dir/r9.launch.json"
+RR_HOME="$git_home" receipt_run "$r9" --model gpt-6.2-sol "ping"
+[ "$rr_rc" -eq 0 ] || fail "tool_version: the git checkout run exited $rr_rc ($(cat "$stub_dir/rr.err"))"
+[ "$(jget "$r9" 'd["tool_version"]')" = "\"9.8.8 ($git_sha)\"" ] || fail "tool_version: a git checkout gives $(jget "$r9" 'd["tool_version"]'), want 9.8.8 ($git_sha)"
+nov_home="$stub_dir/receipt-nover-home"
+mkdir -p "$nov_home/hermes-agent"
+cp -R "$rc_co/hermes_cli" "$nov_home/hermes-agent/hermes_cli"
+: > "$nov_home/hermes-agent/hermes_cli/__init__.py"
+r10="$rc_dir/r10.launch.json"
+RR_HOME="$nov_home" receipt_run "$r10" --model gpt-6.2-sol "ping"
+[ "$rr_rc" -eq 0 ] || fail "tool_version: the no-version run exited $rr_rc ($(cat "$stub_dir/rr.err"))"
+[ "$(jget "$r10" '[d["tool_version"], d["tool_version_source"]]')" = '[null, "checkout"]' ] || fail "tool_version: a checkout with no version gives $(jget "$r10" 'd["tool_version"]')"
+echo "  ok" >&2
+
+echo "test: I6 Test: without --receipt-file the argv the stand-in receives is byte-equal to the argv the base commit's invoke.sh gives the same stand-in" >&2
+repo_root="$(cd "$SCRIPT_DIR/../.." && pwd)"
+base_tree="$stub_dir/base-tree"
+mkdir -p "$base_tree"
+gitc -C "$repo_root" cat-file -e "$BASE_REV^{commit}" 2>/dev/null \
+    || fail "I6: this clone does not hold the base commit $BASE_REV"
+gitc -C "$repo_root" archive "$BASE_REV" -- scripts | tar -x -C "$base_tree" \
+    || fail "I6: cannot extract scripts/ of the base commit $BASE_REV"
+for which in new base; do
+    if [ "$which" = new ]; then i6_invoke="$INVOKE"; else i6_invoke="$base_tree/scripts/hermes/invoke.sh"; fi
+    STANDIN_ARGV="$stub_dir/i6-$which.json" HERMES_PY="$rc_py" HERMES_HOME="$rc_home" \
+        bash "$i6_invoke" --model gpt-6.2-sol --provider openai-codex --profile himmel_agent --reasoning high "ping" >/dev/null 2>"$stub_dir/i6-$which.err" \
+        || fail "I6: the $which invoke.sh exited non-zero ($(cat "$stub_dir/i6-$which.err"))"
+done
+{ [ -s "$stub_dir/i6-new.json" ] && cmp -s "$stub_dir/i6-new.json" "$stub_dir/i6-base.json"; } \
+    || fail "I6: argv differs: new $(cat "$stub_dir/i6-new.json") base $(cat "$stub_dir/i6-base.json")"
+[ "$(jget "$stub_dir/i6-new.json" '"--usage-file" in d')" = "false" ] || fail "I6: --usage-file is on the argv without --receipt-file"
+stray=""
+for _f in "$rc_dir"/* "$rc_dir"/.[!.]*; do
+    [ -e "$_f" ] || continue
+    case "${_f##*/}" in r[0-9]*.launch.json) ;; *) stray="$stray ${_f##*/}" ;; esac
+done
+[ -z "$stray" ] || fail "I6: a file no row asked for is in the receipts directory:$stray"
+echo "  ok" >&2
 
 echo "test: usage text cites no ticket key" >&2
 help_out="$(bash "$INVOKE" --help 2>&1)" || fail "usage: --help exited non-zero"
