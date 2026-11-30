@@ -249,6 +249,7 @@ check "R20 second is both commands, dedented" "$(sed -n 2p "$CALLS" | sed -E 's/
 echo "R21: an indented list item under the ask stays in the ask"
 run chief-sid $'Needs you: R21 pick one.\n    - option A\n    - option B'
 check "R21 one post" "$(ncalls)" "1"
+check "R21 both options stay in the ask" "$(posted_text)" 'Needs you: R21 pick one.\n - option A\n - option B'
 
 echo "R22: a blank line and a list-looking line inside an indented command block stay in the command"
 run chief-sid $'Needs you: R22 paste the block below.\n\n    cat <<EOF\n    one\n\n    - two\n    EOF\n\nDone for now.'
@@ -289,6 +290,9 @@ check "R26 a ticket key is not appended to the command" "$(sed -n 2p "$CALLS" | 
 
 run chief-sid $'Needs you: R26 direct.\n! bash /home/u/r26c.sh \\\n    --apply'
 check "R26 a continuation straight under a bang line stays in the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r26c.sh \\n--apply\n```'
+
+run chief-sid $'Needs you: R27 indented here-document.\n\n    cat >README.md <<\'EOF\'\n    ```\n    hello\n    ```\n    EOF\n        ! deeper\n'
+check "R27 the fence-like lines and the deeper bang line stay in the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '````\ncat >README.md <<'"'"'EOF'"'"'\n```\nhello\n```\nEOF\n    ! deeper\n````'
 
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 echo "ask-mirror: $pass passed, $fail failed"

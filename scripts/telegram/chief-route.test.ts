@@ -10334,6 +10334,16 @@ test("K17: a ticket key alone after a command is not added to it and is not a co
   expect(await askParts("chief-reply", text)).toEqual([ASK_LINE, FZ("! bash /a.sh"), "HIMMEL-11941"]);
 });
 
+test("K18: fence-like lines inside an active indented block stay in the command", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    cat >README.md <<'EOF'\n    \`\`\`\n    hello\n    \`\`\`\n    EOF`)).toEqual([ASK_LINE, FZ("cat >README.md <<'EOF'\n```\nhello\n```\nEOF", "````")]);
+});
+
+test("K19: a bang line indented deeper inside an indented block keeps its extra indentation, and backticks survive as code", async () => {
+  const parts = await askParts("chief-reply", `${ASK_LINE}\n\n    cat <<EOF\n        ! keep this indentation\n    git log \`date\`\n    EOF`);
+  expect(parts[1]).toBe(FZ("cat <<EOF\n    ! keep this indentation\ngit log `date`\nEOF"));
+  expect(toTelegramHtml(parts[1])).toBe("<pre>cat &lt;&lt;EOF\n    ! keep this indentation\ngit log `date`\nEOF</pre>");
+});
+
 test("K4: an ask with no command, a numbered list and a reply with a fence but no ask each stay as sent", async () => {
   const plain = "Needs you: say yes to start the build.";
   expect(await askParts("chief-reply", plain)).toEqual([plain]);

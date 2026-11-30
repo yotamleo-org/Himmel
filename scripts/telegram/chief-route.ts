@@ -2650,7 +2650,9 @@ export function splitAskCode(text: string): string[] {
   };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    const fence = FENCE_OPEN_RE.exec(line);
+    const isAsk = ASK_LINE_RE.test(line);
+    const cont = seenAsk && !isAsk && run && INDENT_RE.test(line);
+    const fence = cont ? null : FENCE_OPEN_RE.exec(line);
     if (fence) {
       const end = fenceEnd(lines, i, fence[1].length);
       if (!seenAsk) { ask.push(...lines.slice(i, end + 1)); }
@@ -2658,13 +2660,11 @@ export function splitAskCode(text: string): string[] {
       i = end; prevBlank = false;
       continue;
     }
-    const isAsk = ASK_LINE_RE.test(line);
     if (isAsk) seenAsk = true;
     if (inCode && line.trim() === "") {
       if (nextIsCode(lines, i)) { if (run) code.push(""); prevBlank = true; continue; }
       closeCode(); ask.push(line); prevBlank = true; continue;
     }
-    const cont = seenAsk && !isAsk && run && INDENT_RE.test(line);
     const single = seenAsk && !cont ? singleCode(line, prevBlank) : null;
     const start = seenAsk && !isAsk && single === null && prevBlank && INDENT_RE.test(line) && !LIST_ITEM_RE.test(line);
     if (cont || start || single !== null) { openCode(); code.push(single ?? line.replace(/^(?: {4}|\t)/, "")); run = true; prevBlank = false; continue; }
