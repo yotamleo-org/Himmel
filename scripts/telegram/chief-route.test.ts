@@ -10191,3 +10191,63 @@ test("C7 a member's ledger file or snapshot folder among 4,200 unrelated ledger 
     expect(await c3Message(g.state(g.f.members)), what).toBe(M3D_PRESENT([g.f.members[1]]));
   }
 });
+
+import { mintKey, appendChain, loadKey } from "../jira/src/release/ledger.ts";
+
+const SIGNED_ID = "O-v1-1";
+const statusEnv = (dir: string) => ({ ...process.env, HIMMEL_RELEASE_STATE_DIR: join(dir, "release"), HIMMEL_RELEASE_KEY_DIR: join(dir, "keys") });
+const statusCli = async (dir: string, ...args: string[]) => {
+  const p = Bun.spawn(["bun", ROUTE_TS, "round-status", ...args], { stdout: "pipe", stderr: "pipe", env: statusEnv(dir) });
+  const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+  return { code: await p.exited, out, err };
+};
+const signedRecord = (dir: string, t: { a: string; plan: string }, decision = "1457", id = SIGNED_ID, ts = "2026-11-29T10:00:00.000Z") => {
+  const rel = join(dir, "release", "v1"); mkdirSync(rel, { recursive: true }); writeFileSync(join(rel, "release.json"), "{}\n");
+  const keyFile = join(dir, "keys", "v1.key"); const key = existsSync(keyFile) ? loadKey(keyFile) : mintKey(keyFile);
+  appendChain(join(rel, "operator.jsonl"), key, { id, ts, kind: "spec", decision, keys: [CAP_KEY], spec_path: t.a, spec_sha256: sha(readFileSync(t.a, "utf8")), plan_path: t.plan, plan_sha256: sha(readFileSync(t.plan, "utf8")), verdicts: [] });
+};
+const OPEN = ["- **M1** (major) still open"];
+
+test("S1: an unsigned key at round 5 with a blocking finding still prints next=closure, with no signed or edited field", async () => {
+  const t = await roundTree(OPEN, []); const dir = dirname(t.specs);
+  const j = JSON.parse((await statusCli(dir, CAP_KEY, "--specs", t.specs, "--json")).out);
+  expect(j.next).toBe("closure"); expect(j).not.toHaveProperty("signed"); expect(j).not.toHaveProperty("edited");
+  expect((await statusCli(dir, CAP_KEY, "--specs", t.specs)).out).toContain("next=closure");
+});
+
+test("S2: a key whose spec and plan bytes on disk are the signed bytes prints next=signed with the decision, in one key and --all", async () => {
+  const t = await roundTree(OPEN, []); const dir = dirname(t.specs); signedRecord(dir, t);
+  const one = await statusCli(dir, CAP_KEY, "--specs", t.specs);
+  expect(one.out).toContain("next=signed"); expect(one.out).toContain(`signed by ${SIGNED_ID}, decision 1457`); expect(one.out).not.toContain("next=closure");
+  const j = JSON.parse((await statusCli(dir, CAP_KEY, "--specs", t.specs, "--json")).out);
+  expect(j).toMatchObject({ next: "signed", signed: { id: SIGNED_ID, decision: "1457", release: "v1", spec_path: t.a } });
+  const all = JSON.parse((await statusCli(dir, "--all", "--specs", t.specs, "--json")).out);
+  expect(all.keys[CAP_KEY].next).toBe("signed");
+});
+
+test("S4: a signature whose spec sits under another specs root does not make this tree's key next=signed", async () => {
+  const t = await roundTree(OPEN, []); const other = await roundTree(OPEN, []); const dir = dirname(t.specs); signedRecord(dir, other);
+  expect((await statusCli(dir, CAP_KEY, "--specs", t.specs)).out).toContain("next=closure");
+});
+
+test("S4b: a newer signature of the same key under another specs root does not mask this tree's own signature", async () => {
+  const t = await roundTree(OPEN, []); const other = await roundTree(OPEN, []); const dir = dirname(t.specs);
+  signedRecord(dir, t); signedRecord(dir, other, "1500", "O-v1-2", "2026-11-30T10:00:00.000Z");
+  expect((await statusCli(dir, CAP_KEY, "--specs", t.specs)).out).toContain(`signed by ${SIGNED_ID}, decision 1457`);
+});
+
+test("S5: release records that cannot be read say so on stderr and leave the ledger state", async () => {
+  const t = await roundTree(OPEN, []); const dir = dirname(t.specs); writeFileSync(join(dir, "release"), "not a folder\n");
+  const r = await statusCli(dir, CAP_KEY, "--specs", t.specs);
+  expect(r.out).toContain("next=closure"); expect(r.err).toContain("round-status: the release signature records cannot be read");
+});
+
+for (const [file, signed] of [["spec", false], ["spec", true], ["plan", false]] as const) {
+  test(`S3 ${file}${signed ? " signed first" : ""}: a key whose ${file} changed after its seal prints next=edited naming the file, not next=closure`, async () => {
+    const t = await roundTree(OPEN, []); const dir = dirname(t.specs); if (signed) signedRecord(dir, t);
+    const path = file === "spec" ? t.a : t.plan; writeFileSync(path, `${readFileSync(path, "utf8")}\nan edit after the seal\n`);
+    const out = (await statusCli(dir, CAP_KEY, "--specs", t.specs)).out;
+    expect(out).toContain("next=edited"); expect(out).toContain(`${basename(path)} changed after its seal`); expect(out).not.toContain("next=closure");
+    expect(JSON.parse((await statusCli(dir, CAP_KEY, "--specs", t.specs, "--json")).out).edited).toEqual([path]);
+  });
+}
