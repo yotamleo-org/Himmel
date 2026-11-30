@@ -4820,6 +4820,38 @@ _14d_rc=0; grep -qF "\"head\":\"$B\"" "$tmp/.git/cr-critic-scores.jsonl" || _14d
 if [ "$_14d_rc" -eq 1 ]; then pass; else fail "14d: a refused tip must get no ledger row (grep rc=$_14d_rc)"; fi
 rm -rf "$tmp"
 
+_disp_row() { printf '{"kind":"amend","ts":"2026-12-01T10:31:00Z","branch":"feat/x","target_head":"%s","finding_id":"cr-drift-0123456789ab","artifact":"diff","perspective":"off","set":{"disposition":"%s"},"reason":"disposition recorded by chief","source":"chief","attest":[],"pr":1,"head":"%s","mac":"00"}' "$1" "$2" "$3"; }
+
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)" "$(_disp_row "$sha" "drift:disproved" "$B")"
+run_clear "$tmp" 0 "14e a chief drift ruling at a clean merge-forward tip keeps the carry -> exit 0"
+_14e_rows=$(grep -F "\"head\":\"$B\"" "$tmp/.git/cr-critic-scores.jsonl")
+if grep -qF "trivial-descendant of reviewed head $sha" <<<"$_14e_rows"; then pass; else fail "14e: the cleared tip must carry a row naming the reviewed head"; fi
+rm -rf "$tmp"
+
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)" "$(_disp_row "$sha" "fix-here" "$B")"
+run_clear "$tmp" 0 "14f a chief fix-here record at a clean merge-forward tip keeps the carry -> exit 0"
+rm -rf "$tmp"
+
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"f1","severity":"imp","file":"a.sh","line":1,"verdict":"agreed"}' "$B")"
+run_clear "$tmp" 14 "14g-control a finding row at a merge-forward tip is its own review and blocks the carry -> exit 14"
+rm -rf "$tmp"
+
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)" \
+    "$(printf '{"kind":"amend","ts":"2026-12-01T10:31:00Z","branch":"feat/x","target_head":"%s","finding_id":"f1","set":{"verdict":"fixed"},"reason":"x","head":"%s"}' "$sha" "$B")"
+run_clear "$tmp" 14 "14h-control a verdict amend at a merge-forward tip is not a disposition row and blocks the carry -> exit 14"
+rm -rf "$tmp"
+
+mf_case
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)" \
+    "$(printf '{"kind":"amend","ts":"2026-12-01T10:31:00Z","branch":"feat/x","target_head":"%s","finding_id":"f1","set":{"disposition":"fix-here","verdict":"fixed"},"reason":"x","head":"%s"}' "$sha" "$B")"
+run_clear "$tmp" 14 "14i-control an amend setting a disposition and a verdict is not a pure disposition row and blocks the carry -> exit 14"
+rm -rf "$tmp"
+
 mfc_case() {
     make_repo || exit 1
     git -C "$tmp" commit -qm "scaffold" >/dev/null 2>&1
