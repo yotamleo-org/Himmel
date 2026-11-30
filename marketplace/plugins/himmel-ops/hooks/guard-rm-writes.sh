@@ -97,11 +97,7 @@
 # applies its file allowlist to the file tools only: a Bash write to a path
 # that is not an authority file is not screened. The authority files carry
 # signed, chained rows (design §5.2), so a raw write is detected by every
-# reader even when it passes here. Mode 3 keeps all of that and adds its own:
-# it reads text, so a per-call clear of HIMMEL_SIGNER built under eval, a Bash
-# write to a file the signer must not touch, a chief-only command run through a
-# wrapper, and this lone hook failing open on a crash or timeout are recorded in
-# one ceilings-ledger row (the signer's authority is capped at ruling 1486).
+# reader even when it passes here.
 #
 # BYPASS: mode 1 has no in-session bypass — the release CLI is the writer, and
 # an operator's own terminal is not hooked. Mode 2: launch the session without
