@@ -127,5 +127,37 @@ else
 fi
 check "$got" "clean" "T2 ship-tail files stay model-free"
 
+judge_body() {
+    sed -n '/^export function judgeFor(/,/^}/p' -- "$1" | tr -d '\n'
+}
+launch_argv() {
+    # shellcheck disable=SC2016
+    grep -F 'release rm-run "$rm_rel"' -- "$1"
+}
+judge_state() {
+    if [ "$(judge_body "$1")" = 'export function judgeFor(_ctx: Ctx): Judge {  return doorJudge;}' ]; then echo door; else echo other; fi
+}
+launch_state() {
+    local out n
+    out="$(launch_argv "$1")"
+    n="$(printf '%s\n' "$out" | grep -c .)"
+    if [ "$n" -lt 2 ]; then echo "found-$n-launches"; return; fi
+    if printf '%s\n' "$out" | grep -Eiq -- '(--[a-z-]*(model|judge)|[A-Z_]*(MODEL|JUDGE)[A-Z_]*=)'; then echo model-flag; else echo clean; fi
+}
+
+REL_TS="$REPO/scripts/jira/src/commands/release.ts"
+TICK="$REPO/scripts/handover/chief-kit/tick.sh"
+check "$(judge_state "$REL_TS")" "door" "T4 judgeFor returns doorJudge"
+check "$(launch_state "$TICK")" "clean" "T5 the tick's rm-run launches pass no model option"
+
+mut_judge="$tmp/release.ts"
+sed 's/^  return doorJudge;$/  return claudeJudge;/' "$REL_TS" >"$mut_judge"
+check "$(judge_state "$mut_judge")" "other" "T6 a judgeFor that returns another judge is caught"
+
+mut_tick="$tmp/tick-mut.sh"
+# shellcheck disable=SC2016
+sed 's/release rm-run "\$rm_rel"/release rm-run "$rm_rel" --model opus/' "$TICK" >"$mut_tick"
+check "$(launch_state "$mut_tick")" "model-flag" "T7 a model flag on the tick's rm-run launch is caught"
+
 [ "$fail" -eq 0 ] && echo "PASS test-ship-tail-model-free ($pass/$((pass + fail)))"
 [ "$fail" -eq 0 ] || { echo "FAIL test-ship-tail-model-free ($fail/$((pass + fail)) failed)"; exit 1; }
