@@ -218,6 +218,7 @@ resolve_deferred_taint() {
         [ -n "$payload" ] || continue
         [ -f "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" ] || continue
         captured="$( { printf '%s' "$payload" | run_node_launcher --chain "$PRIMARY_ROOT/scripts/hooks/peer-taint-mark.sh" 2>&1; printf 'EXIT:%s' "${PIPESTATUS[1]}"; } )"
+        if [ -n "${captured%EXIT:*}" ]; then printf '%s\n' "${captured%EXIT:*}" >&2; fi
         [ "${captured##*EXIT:}" = 0 ] && rm -f -- "$f"
         run_chain_with_payload post "$payload" detect-token-in-output.sh
     done

@@ -1064,5 +1064,23 @@ jq -cn --arg c "export GH_TOKEN=$PLACEHOLDER_TOKEN" '{type:"GENERIC",source:"MOD
 assert_pass "H19 once the record lands, the next call runs" "$(pre_in read_file "$READ_ARGS" conv-h19 "$TR_DIR/t19.jsonl")" HOME="$HP" TOKEN_ALERT_DIR="$TMP/token-alerts"
 if grep -q 'TOKEN-IN-OUTPUT' "$TMP/last.err"; then ok "H19 the late record gets the token scan"; else bad "H19 the late record gets the token scan (<$(cat "$TMP/last.err")>)"; fi
 
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t20.jsonl"
+post_ok "H20 a call whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h20 7 "$TR_DIR/t20.jsonl")"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:7,content:"just an ordinary file body"}' >> "$TR_DIR/t20.jsonl"
+assert_deny "H20 while the record is still RUNNING, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h20 "$TR_DIR/t20.jsonl")" HOME="$HP"
+if has_pending_mark conv-h20; then ok "H20 the provisional mark stays"; else bad "H20 the provisional mark stays"; fi
+
+STUB_ROOT="$TMP/stub-root"
+mkdir -p "$STUB_ROOT/scripts"
+for e in "$REPO"/scripts/*; do [ "${e##*/}" = hooks ] || ln -s "$e" "$STUB_ROOT/scripts/${e##*/}"; done
+cp -R "$REPO/scripts/hooks" "$STUB_ROOT/scripts/hooks"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$STUB_ROOT/scripts/hooks/peer-taint-mark.sh"
+chmod +x "$STUB_ROOT/scripts/hooks/peer-taint-mark.sh"
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t21.jsonl"
+post_ok "H21 a call whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h21 7 "$TR_DIR/t21.jsonl")"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:"just an ordinary file body"}' >> "$TR_DIR/t21.jsonl"
+assert_deny "H21 when the marker run on the late record fails, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h21 "$TR_DIR/t21.jsonl")" HOME="$HP" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$STUB_ROOT"
+if has_pending_mark conv-h21; then ok "H21 the provisional mark stays"; else bad "H21 the provisional mark stays"; fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
