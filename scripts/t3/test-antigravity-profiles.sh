@@ -536,13 +536,13 @@ for bad in '"a1"' '[1]' '["a/b"]' '[""]'; do
     expect_eq "38 excludeSkills $bad exits 2" "$rc" 2
 done
 
-jq '.profiles.design.localSkills = [{path:"scripts/t3/agy-skills",include:["gemini-prompting"]}]' "$REG_ORIG" > "$T/registry-local.json"
+jq '.profiles.design.localSkills = [{path:"scripts/t3/agy-skills/skills",include:["gemini-prompting"]}]' "$REG_ORIG" > "$T/registry-local.json"
 fresh
 env T3_AP_REGISTRY="$T/registry-local.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
 S="$(home_of)/config/skills.json"
 expect_eq "39 apply with localSkills exits 0" "$rc" 0
-expect_eq "39 the repo skill's directory is listed with its name" "$(entry_of "$S" "$(cd "$HERE/../.." && pwd -P)/scripts/t3/agy-skills")" '["gemini-prompting"]'
-jq '.profiles.design.localSkills = [{path:"scripts/t3/agy-skills",include:["no-such-skill"]}]' "$REG_ORIG" > "$T/registry-localbad.json"
+expect_eq "39 the repo skill's directory is listed with its name" "$(entry_of "$S" "$(cd "$HERE/../.." && pwd -P)/scripts/t3/agy-skills/skills")" '["gemini-prompting"]'
+jq '.profiles.design.localSkills = [{path:"scripts/t3/agy-skills/skills",include:["no-such-skill"]}]' "$REG_ORIG" > "$T/registry-localbad.json"
 env T3_AP_REGISTRY="$T/registry-localbad.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
 expect_eq "39 a local skill with no SKILL.md exits 2" "$rc" 2
 jq '.profiles.design.localSkills = [{path:"../outside",include:["x"]}]' "$REG_ORIG" > "$T/registry-localdots.json"

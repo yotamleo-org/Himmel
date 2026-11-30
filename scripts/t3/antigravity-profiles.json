@@ -7,7 +7,7 @@
       "excludeSkills": ["banner-design", "brand", "slides"],
       "localSkills": [
         {
-          "path": "scripts/t3/agy-skills",
+          "path": "scripts/t3/agy-skills/skills",
           "include": ["gemini-prompting"]
         }
       ],
@@ -48,7 +48,7 @@
       ],
       "localSkills": [
         {
-          "path": "scripts/t3/agy-skills",
+          "path": "scripts/t3/agy-skills/skills",
           "include": ["gemini-prompting"]
         }
       ],
