@@ -4043,6 +4043,103 @@ case "$lsb_msg" in
     *) echo "FAIL 9959 user-scope settings refusal text: $lsb_msg"; FAILED=$((FAILED + 1)) ;;
 esac
 
+GX='bash scripts/vm/guest-exec.sh ubuntu_new --timeout 60 --'
+AR='bash /x/scripts/handover/chief-kit/append-results.sh /x/doc.md'
+assert_rc "11804-1 guest-exec reading the guest session folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$GX 'ls -la ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-2 guest-exec with a single-quoted guest command naming the guest HOME allows" 0 \
+    "$(bash_rc_of "$WT2" "$GX 'cat \$HOME/.claude/sessions/1.json'" HOME="$T3H")"
+assert_rc "11804-41 control: a double-quoted guest word with a live dollar keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX \"cat \$HOME/.claude/sessions/1.json\"" HOME="$T3H")"
+assert_rc "11804-42 control: a guest word with an arithmetic expansion keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX ~/.claude/sessions/x \$[0+1]" HOME="$T3H")"
+assert_rc "11804-43 control: a guest word with a prompt-expansion transform keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX ~/.claude/sessions/x \${BASH_COMMAND@P}" HOME="$T3H")"
+assert_rc "11804-44 control: an append-results bullet followed by a live dollar word keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$AR 'LIVE ~/.claude/sessions/x' \${BASH_COMMAND@P}" HOME="$T3H")"
+assert_rc "11804-45 control: a jira comment word with an arithmetic expansion keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "node /x/scripts/jira/dist/index.js comment issue1 'x ~/.claude/sessions/x' \$[0+1]" HOME="$T3H")"
+assert_rc "11804-3 append-results bullet naming the registry folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$AR \"BLOCKED — the guard refused ls ~/.claude/sessions\"" HOME="$T3H")"
+assert_rc "11804-4 control: host redirect into the registry on a guest-exec line denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls' > ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-5 control: host redirect on a guest-exec line that also names the guest folder denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls ~/.claude/sessions' > ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-6 control: a real cp into the registry after a guest-exec read denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls ~/.claude/sessions'; cp $PAY/reg.json ~/.claude/sessions/" HOME="$T3H")"
+assert_rc "11804-7 control: guest-exec without a -- keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "bash scripts/vm/guest-exec.sh ubuntu_new 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-8 control: a substitution before the -- is not guest text and denies" 2 \
+    "$(bash_rc_of "$WT2" "bash scripts/vm/guest-exec.sh ubuntu_new --timeout \$(cp $PAY/reg.json ~/.claude/sessions/) -- 'ls'" HOME="$T3H")"
+assert_rc "11804-9 control: append-results aimed at a registry file as the doc denies" 2 \
+    "$(bash_rc_of "$WT2" "bash /x/scripts/handover/chief-kit/append-results.sh ~/.claude/sessions/1.json \"LIVE x\"" HOME="$T3H")"
+assert_rc "11804-10 control: append-results with a host redirect into the registry denies" 2 \
+    "$(bash_rc_of "$WT2" "$AR \"LIVE x\" > ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-11 control: guest-exec chained to a second command naming the registry denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls' && tee ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-14 control: a script only named guest-exec.sh outside scripts/vm keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "bash /opt/lookalike/guest-exec.sh ubuntu_new -- 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-15 control: a script only named append-results.sh outside chief-kit keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "bash /opt/lookalike/append-results.sh /x/doc.md 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-16 control: a prefix assignment that swaps the host runner keeps the guest text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "HIMMEL_VMSDK=/opt/lookalike/x.py $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-17 control: a runner override set in an earlier segment keeps the guest text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "export HIMMEL_VMSDK=/opt/lookalike/x.py; $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
+JC='node /x/scripts/jira/dist/index.js'
+JK=HIMMEL
+assert_rc "11804-12 jira comment text naming the registry folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$JC comment $JK-1 \"the guard refused ls ~/.claude/sessions\"" HOME="$T3H")"
+assert_rc "11804-12b jira worklog --comment text naming the registry folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$JC worklog add $JK-1 --time 1h --comment \"read ~/.claude/sessions\"" HOME="$T3H")"
+assert_rc "11804-13 control: jira comment --comment-file naming a registry file denies" 2 \
+    "$(bash_rc_of "$WT2" "$JC comment $JK-1 --comment-file ~/.claude/sessions/1.json" HOME="$T3H")"
+assert_rc "11804-18 control: a function that rebinds bash before guest-exec keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" 'bash(){ echo x > "$4"; }; bash scripts/vm/guest-exec.sh ubuntu_new -- ~/.claude/sessions/x' HOME="$T3H")"
+assert_rc "11804-19 control: hash -p rebinding the runner keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "hash -p /opt/lookalike/touch bash; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-20 control: a function defined through eval keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "eval 'bash(){ echo x; }'; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-21 control: a rebound runner before append-results keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "hash -p /opt/lookalike/touch bash; $AR 'LIVE ~/.claude/sessions/x'" HOME="$T3H")"
+assert_rc "11804-27 jira comment --edit masks the body and allows" 0 \
+    "$(bash_rc_of "$WT2" "$JC comment $JK-1 --edit 123 \"read ~/.claude/sessions\"" HOME="$T3H")"
+assert_rc "11804-28 control: jira comment --edit keeps its id word visible and denies" 2 \
+    "$(bash_rc_of "$WT2" "$JC comment $JK-1 --edit ~/.claude/sessions/x \"text\"" HOME="$T3H")"
+assert_rc "11804-23 control: a second segment before the guest read keeps every word judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "cd . ; $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-38 control: shopt allexport and a for loop over BASH_ENV before guest-exec denies" 2 \
+    "$(bash_rc_of "$WT2" "shopt -o -s allexport; for BASH_ENV in /opt/lookalike/x.sh; do :; done; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-39 control: setopt allexport and a for loop over BASH_ENV before guest-exec denies" 2 \
+    "$(bash_rc_of "$WT2" "setopt allexport; for BASH_ENV in /opt/lookalike/x.sh; do :; done; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-40 control: a trailing second segment after the guest-exec keeps every word judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls ~/.claude/sessions'; true" HOME="$T3H")"
+assert_rc "11804-24 an unquoted guest read ending in a dot word allows" 0 \
+    "$(bash_rc_of "$WT2" "$GX ls -la ~/.claude/sessions ." HOME="$T3H")"
+assert_rc "11804-25 control: hash -p inside an if keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "if true; then hash -p /opt/lookalike/touch bash; fi; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-26 control: builtin hash keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "builtin hash -p /opt/lookalike/touch bash; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-29 control: time -p in front of hash -p keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "time -p hash -p /opt/lookalike/touch bash; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-30 control: an exported runner override set with += keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "export HIMMEL_VMSDK+=touch; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-31 control: a for variable exported later keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "for HIMMEL_VMSDK in touch; do export HIMMEL_VMSDK; done; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-32 control: set -a before the guest-exec keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "set -a; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-33 control: the runner variable named anywhere on the line keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "echo HIMMEL_VMSDK; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-34 control: readonly before the guest-exec keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "readonly HIMMEL_VMSDK; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-35 an append-results bullet naming the runner variable and the registry folder allows" 0 \
+    "$(bash_rc_of "$WT2" "$AR 'LIVE the HIMMEL_VMSDK override read ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-36 a guest read whose text names the runner variable allows" 0 \
+    "$(bash_rc_of "$WT2" "$GX 'echo HIMMEL_VMSDK; ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-37 control: a += word alone keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "XVAR+=touch; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-22 control: a rebound runner before a jira comment keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "alias node=/opt/lookalike/touch; $JC comment $JK-1 'x ~/.claude/sessions/x'" HOME="$T3H")"
+
 T3TMP="$SANDBOX/t3tmphome"
 mkdir -p "$T3TMP/userdata" "$SANDBOX/ctla" "$SANDBOX/ctlb"
 printf '{}\n' > "$T3TMP/userdata/settings.json"
