@@ -23,6 +23,12 @@
 # existing ancestor can be searched: an entry under a directory this user cannot enter
 # is kept.
 #
+#   dedupe-plugin-installs.sh --prune-gone [--list-file <path>] [--apply]
+# is the one-time cleanup for every plugin at once: it never calls claude and edits the
+# record only. Dry run (default) prints the gone-path count per plugin and, with
+# --list-file, writes one id/scope/path line per entry; --apply drops exactly those entries
+# (timestamped backup, atomic write). User-scope, live-path and primary-checkout entries stay.
+#
 # Test seams: HIMMEL_CLAUDE_BIN (the claude executable) and HIMMEL_INSTALLED_PLUGINS_JSON
 # (default ${CLAUDE_CONFIG_DIR:-~/.claude}/plugins/installed_plugins.json). Needs jq.
 # Live ~/.claude is touched only by --apply, so run that one from the operator's shell.
@@ -31,15 +37,22 @@ set -uo pipefail
 
 PLUGIN='atlassian@claude-plugins-official'
 APPLY=0
+PRUNE_GONE=0
+LIST_FILE=""
+PLUGIN_GIVEN=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --apply) APPLY=1 ;;
-        --plugin) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --plugin needs an id" >&2; exit 2; }; PLUGIN="$2"; shift ;;
-        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+        --prune-gone) PRUNE_GONE=1 ;;
+        --list-file) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --list-file needs a path" >&2; exit 2; }; LIST_FILE="$2"; shift ;;
+        --plugin) [ $# -ge 2 ] || { echo "dedupe-plugin-installs: --plugin needs an id" >&2; exit 2; }; PLUGIN="$2"; PLUGIN_GIVEN=1; shift ;;
+        -h|--help) sed -n '2,34p' "$0"; exit 0 ;;
         *) echo "dedupe-plugin-installs: unknown argument '$1'" >&2; exit 2 ;;
     esac
     shift
 done
+if [ "$PRUNE_GONE" -eq 1 ] && [ "$PLUGIN_GIVEN" -eq 1 ]; then echo "dedupe-plugin-installs: --prune-gone covers every plugin; drop --plugin" >&2; exit 2; fi
+if [ "$PRUNE_GONE" -eq 0 ] && [ -n "$LIST_FILE" ]; then echo "dedupe-plugin-installs: --list-file belongs to --prune-gone" >&2; exit 2; fi
 
 command -v jq >/dev/null 2>&1 || { echo "dedupe-plugin-installs: jq is required" >&2; exit 2; }
 # shellcheck source=../lib/prim.sh
@@ -77,6 +90,59 @@ path_gone() {
     done
     return 0
 }
+
+if [ "$PRUNE_GONE" -eq 1 ]; then
+    if [ -n "$LIST_FILE" ] && [ "$LIST_FILE" -ef "$IPJSON" ]; then echo "dedupe-plugin-installs: --list-file is the plugin record itself" >&2; exit 2; fi
+    if [ ! -f "$IPJSON" ]; then echo "dedupe-plugin-installs: no $IPJSON: nothing to prune"; exit 0; fi
+    sum0="$(cksum < "$IPJSON")"
+    all_tsv="$(jq -r '
+        if (.plugins | type) != "object" then error("no plugins object") else . end
+        | .plugins | to_entries[] | .key as $id | .value[]
+        | select((.scope == "project" or .scope == "local") and ((.projectPath // "") != ""))
+        | [$id, .scope, .projectPath] | @tsv' "$IPJSON")" || { echo "dedupe-plugin-installs: cannot read the plugins in $IPJSON" >&2; exit 1; }
+    gone_tsv=""
+    while IFS=$'\t' read -r id scope ppath; do
+        [ -n "$id" ] || continue
+        ppath="${ppath//\\\\/\\}"
+        case "$ppath" in /*) ;; *) continue ;; esac
+        path_gone "$ppath" && gone_tsv="${gone_tsv}${id}"$'\t'"${scope}"$'\t'"${ppath}"$'\n'
+    done <<< "$all_tsv"
+    [ -z "$LIST_FILE" ] || printf '%s' "$gone_tsv" > "$LIST_FILE" || { echo "dedupe-plugin-installs: cannot write $LIST_FILE" >&2; exit 1; }
+    total_n=0
+    gone_n=0
+    while IFS= read -r id; do
+        [ -n "$id" ] || continue
+        m="$(printf '%s\n' "$all_tsv" | awk -F'\t' -v id="$id" '$1 == id' | wc -l | tr -d ' ')"
+        g="$(printf '%s' "$gone_tsv" | awk -F'\t' -v id="$id" '$1 == id' | wc -l | tr -d ' ')"
+        total_n=$((total_n + m)); gone_n=$((gone_n + g))
+        [ "$g" -eq 0 ] || printf '%-40s gone %s of %s project/local entries\n' "$id" "$g" "$m"
+    done <<< "$(printf '%s\n' "$all_tsv" | cut -f1 | sort -u)"
+    if [ "$gone_n" -eq 0 ]; then echo "nothing to prune: no project/local entry has a gone path ($total_n checked)"; exit 0; fi
+    if [ "$APPLY" -eq 0 ]; then
+        echo "dry-run: would prune $gone_n gone-path entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) of $total_n project/local entries; re-run with --apply (user-scope, live-path and primary-checkout entries stay)"
+        exit 0
+    fi
+    gone_file="$(mktemp "$IPJSON.gone.XXXXXX")" || { echo "dedupe-plugin-installs: cannot make a scratch file" >&2; exit 1; }
+    if ! printf '%s' "$gone_tsv" | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {key: (.[0] + "\t" + .[1] + "\t" + .[2]), value: true}) | from_entries' > "$gone_file" || [ ! -s "$gone_file" ]; then
+        rm -f "$gone_file"
+        echo "dedupe-plugin-installs: could not build the deletion list; the plugin record was not changed" >&2
+        exit 1
+    fi
+    bak="$IPJSON.bak-$(date +%Y%m%d-%H%M%S)-$$"
+    if cp -p "$IPJSON" "$bak" \
+       && new_json="$(jq --slurpfile gone "$gone_file" '
+            .plugins |= with_entries(.key as $id | .value |= map(select(
+                . as $e | ($gone[0][$id + "\t" + ($e.scope // "") + "\t" + ($e.projectPath // "")] // false) | not)))' "$IPJSON")" \
+       && [ -n "$new_json" ] && [ "$(cksum < "$IPJSON")" = "$sum0" ] && printf '%s\n' "$new_json" | atomic_write "$IPJSON"; then
+        rm -f "$gone_file"
+        echo "applied: pruned $gone_n gone-path entr$([ "$gone_n" -eq 1 ] && echo y || echo ies) from $IPJSON (backup $bak)"
+        exit 0
+    fi
+    rm -f "$gone_file"
+    echo "dedupe-plugin-installs: could not prune $IPJSON, which may have changed while it was read; nothing was written, re-run (backup $bak)" >&2
+    exit 1
+fi
+
 command -v "$BIN" >/dev/null 2>&1 || [ -x "$BIN" ] || { echo "dedupe-plugin-installs: claude not found ('$BIN')" >&2; exit 2; }
 
 list_json="$("$BIN" plugin list --json)" || { echo "dedupe-plugin-installs: 'claude plugin list --json' failed" >&2; exit 1; }
@@ -94,6 +160,7 @@ pruned=0
 gone_tsv=""
 while IFS=$'\t' read -r scope ppath; do
     [ -n "$scope" ] || continue
+    ppath="${ppath//\\\\/\\}"
     n=$((n + 1))
     if [ "$APPLY" -eq 0 ]; then
         if [ -n "$ppath" ] && path_gone "$ppath"; then
