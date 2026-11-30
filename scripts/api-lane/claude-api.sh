@@ -815,9 +815,12 @@ SOURCE="$(printf '%s' "$RESERVED" | sed -n 's/.*"source":"\([^"]*\)".*/\1/p')"
     "${U_IN:-null}" "${U_CREATE:-null}" "${U_READ:-null}" "$R_BRANCH" "$R_HEAD" "${R_PR:-null}"
 } >>"$STATE_DIR/launches.jsonl" 2>/dev/null || echo "claude-api: warning: launch record not written" >&2
 
+first_request_refused() {
+  immune node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const u=r.usage||{};process.exit(r.is_error===true&&r.num_turns===1&&r.total_cost_usd===0&&u.input_tokens===0&&u.output_tokens===0?0:1)}catch{process.exit(1)}' "$OUT" 2>/dev/null
+}
 rotation_allowed() {
   { [ "$REJECTED" = exhausted ] || { [ "$CHAIN_ON" = 1 ] && [ -n "$REJECTED" ]; }; } && [ "$AUTO_ROUTED" = 1 ] && [ "$STOPPED" = 0 ] && [ -z "$NO_FB" ] &&
-    ! [[ ",$ALLOWED_TOOLS," =~ ,(Edit|Write|Bash), ]] && { [ "$HAS_PROMPT" = 1 ] || [ -n "$PROMPT_FILE" ]; }
+    { ! [[ ",$ALLOWED_TOOLS," =~ ,(Edit|Write|Bash), ]] || first_request_refused; } && { [ "$HAS_PROMPT" = 1 ] || [ -n "$PROMPT_FILE" ]; }
 }
 rotate_to_next_account() {
   TRIED="${ROTATED:+$ROTATED,}$HIMMEL_API_ACCOUNT"

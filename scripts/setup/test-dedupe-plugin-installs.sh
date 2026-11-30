@@ -236,6 +236,89 @@ out="$(STUB_LIST="$T/list5.json" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip5.json" bas
 NAME="--apply never runs the CLI uninstall for the worktree whose local settings file is tracked"
 if [ "$rc" -eq 0 ] && [[ "$(cat "$T/log")" != *"$T/wt-localtracked"* ]] && [[ "$(cat "$T/log")" == *"$T/nogit|"* ]]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc log=[$(cat "$T/log")] out=[$out]"; fi
 
+cat > "$T/ip6.json" <<EOF
+{"version":2,"plugins":{
+ "a@himmel":[
+  {"scope":"user","installPath":"$T/cache/a"},
+  {"scope":"project","projectPath":"$T/wt-a","installPath":"$T/cache/a"},
+  {"scope":"project","projectPath":"$PRIM","installPath":"$T/cache/a"},
+  {"scope":"project","projectPath":"$T/gone/1","installPath":"$T/cache/a"},
+  {"scope":"local","projectPath":"$T/gone/2","installPath":"$T/cache/a"}],
+ "b@himmel":[
+  {"scope":"user","installPath":"$T/cache/b"},
+  {"scope":"project","projectPath":"$T/wt-b","installPath":"$T/cache/b"},
+  {"scope":"project","projectPath":"$T/gone/1","installPath":"$T/cache/b"},
+  {"scope":"project","projectPath":"rel/dir","installPath":"$T/cache/b"}]}}
+EOF
+sum6="$(cksum < "$T/ip6.json")"; prim_sum6="$(cksum < "$PRIM/.claude/settings.json")"
+: > "$T/log"
+out="$(HIMMEL_CLAUDE_BIN="$T/no-such-claude" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip6.json" bash "$DEDUPE" --prune-gone --list-file "$T/gone.list" 2>&1)"; rc=$?
+NAME="--prune-gone dry run counts the gone entries per plugin, needs no claude, and changes nothing"
+if [ "$rc" -eq 0 ] && [[ "$out" == *"a@himmel"*"gone 2 of 4"* && "$out" == *"b@himmel"*"gone 1 of 3"* && "$out" == *"dry-run"* ]] \
+   && [ "$(cksum < "$T/ip6.json")" = "$sum6" ] && ! ls "$T"/ip6.json.bak-* >/dev/null 2>&1; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
+
+NAME="--prune-gone --list-file writes one line per gone entry and none for a live path or the primary checkout"
+if [ "$(wc -l < "$T/gone.list" | tr -d ' ')" = 3 ] && grep -qF "$T/gone/2" "$T/gone.list" \
+   && ! grep -qF "$T/wt-a" "$T/gone.list" && ! grep -qF "$T/wt-b" "$T/gone.list" && ! grep -qF "$PRIM" "$T/gone.list"; then _pass "$NAME"; else _fail "$NAME" "list=[$(cat "$T/gone.list" 2>&1)]"; fi
+
+out="$(HIMMEL_CLAUDE_BIN="$T/claude-dirty" STUB_LOG="$T/log" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip6.json" bash "$DEDUPE" --prune-gone --apply 2>&1)"; rc=$?
+NAME="--prune-gone --apply drops every gone entry and keeps the user, live-path and primary-checkout entries"
+if [ "$rc" -eq 0 ] \
+   && [ "$(jq -r '[.plugins[][] | .projectPath // "user"] | map(sub("^'"$T"'/"; "")) | sort | join(",")' "$T/ip6.json")" = "primary,rel/dir,user,user,wt-a,wt-b" ] \
+   ; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out] file=[$(cat "$T/ip6.json")]"; fi
+
+NAME="--prune-gone --apply leaves a byte-identical backup, never calls the claude CLI and leaves the primary's settings byte-identical"
+baks=("$T"/ip6.json.bak-*)
+if [ "${#baks[@]}" = 1 ] && [ "$(cksum < "${baks[0]}")" = "$sum6" ] && [ ! -s "$T/log" ] \
+   && [ "$(cksum < "$PRIM/.claude/settings.json")" = "$prim_sum6" ]; then _pass "$NAME"; else _fail "$NAME" "baks=[${baks[*]}] log=[$(cat "$T/log")]"; fi
+
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip6.json" bash "$DEDUPE" --prune-gone --apply 2>&1)"; rc=$?
+NAME="a second --prune-gone --apply finds nothing and writes no second backup"
+baks=("$T"/ip6.json.bak-*)
+if [ "$rc" -eq 0 ] && [[ "$out" == *"nothing to prune"* ]] && [ "${#baks[@]}" = 1 ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out] baks=${#baks[@]}"; fi
+
+NAME="--prune-gone with a plugin id, or with no plugin record file, is refused or a no-op, never a write"
+out1="$(bash "$DEDUPE" --prune-gone --plugin a@himmel 2>&1)"; rc1=$?
+out2="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/absent/ip.json" bash "$DEDUPE" --prune-gone --apply 2>&1)"; rc2=$?
+if [ "$rc1" -eq 2 ] && [ "$rc2" -eq 0 ] && [ ! -e "$T/absent" ]; then _pass "$NAME"; else _fail "$NAME" "rc1=$rc1 [$out1] rc2=$rc2 [$out2]"; fi
+
+cp "$T/ip6.json" "$T/ip6b.json"; sumb="$(cksum < "$T/ip6b.json")"
+ln -s "$T/ip6b.json" "$T/ip6b.link"
+out1="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip6b.json" bash "$DEDUPE" --prune-gone --list-file "$T/ip6b.json" 2>&1)"; rc1=$?
+out2="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip6b.json" bash "$DEDUPE" --prune-gone --list-file "$T/ip6b.link" 2>&1)"; rc2=$?
+NAME="--prune-gone refuses a --list-file that is the plugin record itself or a link to it, and leaves the record intact"
+if [ "$rc1" -eq 2 ] && [ "$rc2" -eq 2 ] && [ "$(cksum < "$T/ip6b.json")" = "$sumb" ]; then _pass "$NAME"; else _fail "$NAME" "rc1=$rc1 [$out1] rc2=$rc2 [$out2]"; fi
+
+jq -n --arg t "$T" '{version:2,plugins:{"big@himmel":[range(3000) | {scope:"project",projectPath:($t+"/gone7/"+(.|tostring)+"/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),installPath:"x"}] + [{scope:"user",installPath:"x"}]}}' > "$T/ip7.json"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip7.json" bash "$DEDUPE" --prune-gone --apply 2>&1)"; rc=$?
+NAME="--prune-gone --apply prunes 3000 gone entries in one run (the deletion list is larger than one argument can be)"
+if [ "$rc" -eq 0 ] && [ "$(jq '.plugins["big@himmel"] | length' "$T/ip7.json")" = 1 ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[${out:0:300}]"; fi
+
+REALJQ="$(command -v jq)"
+# shellcheck disable=SC2016
+mkdir -p "$T/jqfail" && printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" != "-R" ] || exit 5; done\nexec "%s" "$@"\n' "$REALJQ" > "$T/jqfail/jq" && chmod +x "$T/jqfail/jq" || exit 2
+jq -n --arg p "$T/gone/c9" '{version:2,plugins:{"c@himmel":[{scope:"project",projectPath:$p,installPath:"x"}]}}' > "$T/ip9.json"; sum9="$(cksum < "$T/ip9.json")"
+out="$(PATH="$T/jqfail:$PATH" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip9.json" bash "$DEDUPE" --prune-gone --apply 2>&1)"; rc=$?
+NAME="--prune-gone --apply stops with exit 1 and no write when the deletion list cannot be built"
+if [ "$rc" -eq 1 ] && [ "$(cksum < "$T/ip9.json")" = "$sum9" ] && [[ "$out" != *"applied:"* ]] && ! ls "$T"/ip9.json.bak-* >/dev/null 2>&1; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
+
+REALCKSUM="$(command -v cksum)"
+# shellcheck disable=SC2016
+mkdir -p "$T/cksumshim" && printf '#!/usr/bin/env bash\nn=0; [ ! -f "%s/n" ] || n="$(cat "%s/n")"\necho $((n + 1)) > "%s/n"\nif [ "$n" -ge 1 ]; then echo "1 1"; else exec "%s" "$@"; fi\n' "$T/cksumshim" "$T/cksumshim" "$T/cksumshim" "$REALCKSUM" > "$T/cksumshim/cksum" && chmod +x "$T/cksumshim/cksum" || exit 2
+jq -n --arg p "$T/gone/c10" '{version:2,plugins:{"d@himmel":[{scope:"project",projectPath:$p,installPath:"x"}]}}' > "$T/ip10.json"; sum10="$(cksum < "$T/ip10.json")"
+out="$(PATH="$T/cksumshim:$PATH" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip10.json" bash "$DEDUPE" --prune-gone --apply 2>&1)"; rc=$?
+NAME="--prune-gone --apply exits 1 and leaves the record unchanged when it changed between the scan and the write"
+if [ "$rc" -eq 1 ] && [ "$(cksum < "$T/ip10.json")" = "$sum10" ] && [[ "$out" == *"may have changed while it was read"* && "$out" != *"applied:"* ]]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
+
+mkdir -p "$T/bs\\live" || exit 2
+jq -n --arg live "$T/bs\\live" --arg gone "$T/bs\\gone" '{version:2,plugins:{"bs@himmel":[{scope:"project",projectPath:$live,installPath:"x"},{scope:"project",projectPath:$gone,installPath:"x"}]}}' > "$T/ip8.json"
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip8.json" bash "$DEDUPE" --prune-gone 2>&1)"
+NAME="a project path holding a backslash is read as written: the live one is kept, only the gone one is counted"
+if [[ "$out" == *"gone 1 of 2"* ]]; then _pass "$NAME"; else _fail "$NAME" "out=[$out]"; fi
+HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip8.json" bash "$DEDUPE" --prune-gone --apply >/dev/null 2>&1; rc8=$?
+NAME="--prune-gone --apply removes the gone backslash path, keeps the live one and exits 0"
+if [ "$rc8" -eq 0 ] && [ "$(jq -r '[.plugins["bs@himmel"][].projectPath] | join(",")' "$T/ip8.json")" = "$T/bs\\live" ]; then _pass "$NAME"; else _fail "$NAME" "file=[$(cat "$T/ip8.json")]"; fi
+
 # A real uninstall failure still exits 1.
 cat > "$T/claude-fail" <<'EOF2'
 #!/usr/bin/env bash

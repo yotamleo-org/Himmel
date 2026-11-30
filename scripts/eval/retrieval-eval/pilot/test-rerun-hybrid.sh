@@ -131,9 +131,10 @@ o=$(nrun shared-credentials "$W/nbl-other.json" ok 2>&1); rc=$?
 eq "noise R5: a restart with a different baseline refuses with no new query" "3 queries=0" "$rc $(printf '%s\n' "$o" | grep -o 'queries=[0-9]*')"
 has "noise R5: the different-baseline refusal names its reason" "different noise baseline" "$o"
 QMD="${PILOT_QMD:-$(command -v qmd || true)}"
-QPKG=""; [ -n "$QMD" ] && QPKG="$(python3 -I "$HERE/pins.py" qmd-root "$QMD" --check-schema 2>/dev/null)"
+QERR=""; QPKG=""
+if [ -n "$QMD" ]; then QPKG="$(python3 -I "$HERE/pins.py" qmd-root "$QMD" 2>&1)" || { QERR="$QPKG"; QPKG=""; }; fi
 if [ -z "$QPKG" ] || ! command -v node >/dev/null 2>&1 || ! command -v bwrap >/dev/null 2>&1 || ! bwrap --bind / / --unshare-net true 2>/dev/null; then
-  printf 'SKIP - every rerun row: a complete pinned qmd install, node or an unprivileged bwrap network namespace is absent on this host (%s)\n' "$([ -n "$QMD" ] && python3 -I "$HERE/pins.py" qmd-root "$QMD" --check-schema 2>&1 >/dev/null)"
+  printf 'SKIP - every rerun row: a complete pinned qmd install, node or an unprivileged bwrap network namespace is absent on this host (%s)\n' "$QERR"
   [ "$fails" -gt 0 ] && exit 1
   exit 0
 fi

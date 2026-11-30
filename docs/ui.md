@@ -189,7 +189,8 @@ node scripts/himmelctl/bin.js ui --agui <session-id>
   Velocity, Cost and Health cards from the weekly roll-up follows, see below; the rail's project picker
   switches to another registered project or to **All my projects**, where the Shared problems (the machine, not a
   project) show once above each project worst first; a legacy Inventory stays below until its tests move), `#/toolhealth` (tool-call failure and
-  denial rates by model and lane), `#/board` (the one per-version page: a drift banner, a version strip, and
+  denial rates by model and lane), `#/agentsetup` (read-only: each user-scope item of your Claude Code setup with an
+  approved or unapproved verdict and a suggested fix, the other harnesses listed as having no approved list), `#/board` (the one per-version page: a drift banner, a version strip, and
   three tabs, Roadmap (the status lanes of the running version, `?v=<version>` for another or `?v=all` for every
   one), Chains and Tidy up (status drift, sync and librarian), live from the Jira mirror, or the lanes and librarian
   from the local tracker store; the old `#/roadmap`, `#/roadmap/<version>` and `#/kanban` routes land on it),

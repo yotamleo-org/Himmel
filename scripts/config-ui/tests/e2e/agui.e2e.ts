@@ -350,14 +350,14 @@ test("10. console to Fleet to a run view and back: one rail, the token in the fr
   page.on("request", (r) => lines.push(r.url()));
   await page.goto(h.url.replace("/agui/#t=", "/#t="));
   const rail = page.locator("nav.pages a");
-  await expect(rail).toHaveText(["Shift", "Morning report", "Chief board", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Docs"]);
+  await expect(rail).toHaveText(["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Board", "Workflow", "Cost", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Configure");
   expect(await page.evaluate(() => location.hash)).toBe("#/config");
   await expect(rail.filter({ hasText: "Chief board" }).locator(".st-dot")).toHaveClass(/\bok\b/);
 
   await rail.filter({ hasText: "Chief board" }).click();
   await expect(page).toHaveURL(new RegExp(`/agui/#t=${tok}$`));
-  await expect(rail).toHaveText(["Shift", "Morning report", "Chief board", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Docs"]);
+  await expect(rail).toHaveText(["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Board", "Workflow", "Cost", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Chief board");
   const worker = card(page, FLEET.worker.name);
   await expand(page, FLEET.worker.name);
@@ -365,7 +365,7 @@ test("10. console to Fleet to a run view and back: one rail, the token in the fr
 
   await worker.locator("a.fleet-head").click();
   await expect(page).toHaveURL(new RegExp(`&run=${FLEET.worker.run}$`));
-  await expect(rail).toHaveText(["Shift", "Morning report", "Chief board", "Health", "Tool health", "Configure", "Board", "Workflow", "Cost", "Run", "Docs"]);
+  await expect(rail).toHaveText(["Shift", "Morning report", "Chief board", "Health", "Tool health", "Agent setup", "Configure", "Board", "Workflow", "Cost", "Run", "Docs"]);
   await expect(page.locator('nav.pages a[aria-current="page"]')).toHaveText("Run");
   await expect(page.locator(".call", { hasText: "Push" })).toBeVisible();
 

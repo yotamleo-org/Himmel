@@ -20,10 +20,14 @@ kinds of knowledge into the same vault:
 ## The loop
 
 ```
-Capture → Triage → Synthesize → (Backfill for history)
-   ↑                                        |
-   └────────────── vault grows ─────────────┘
+Capture → Triage → Synthesize
+   ↑                   |
+   └──── vault grows ──┘
 ```
+
+Backfill (`/luna-backfill`) is not part of this loop. It writes past sessions
+into `sessions/`, which Triage and Synthesize never read, so it feeds neither.
+See [Seed your vault with historical sessions](#seed-your-vault-with-historical-sessions).
 
 ### Stage 1 — Capture (automatic)
 
@@ -88,12 +92,14 @@ Run `/pipeline-cadence status` to see current scheduler state, or
 
 If you have existing Claude Code sessions from before the vault was set up,
 use `/luna-backfill` to import them. Each transcript is rendered using the
-same schema as the live capture hook.
+same schema as the live capture hook, with `source: claude-backfill`, and
+written to `sessions/YYYY/MM/`.
 
-> **Token-usage caveat:** Backfill seeds many notes at once. Running
-> `/triage-clips` or `/synthesize-clips` immediately after a large backfill
-> can cost significant tokens, in proportion to how many sessions were
-> imported. Dry-run first and batch if the count is large.
+> **Token-usage caveat:** The import writes mechanical notes (no LLM pass),
+> so it does not make one model call per session. The optional
+> `--recrystallize` quality pass does: one billed `claude` run per note.
+> Dry-run first and batch with `--limit`. `/triage-clips` does **not**
+> process these notes: it scans the `Clippings/` inbox only.
 
 Recommended steps:
 
@@ -107,10 +113,10 @@ Recommended steps:
    ```bash
    /luna-backfill
    ```
-4. **Triage:** run the triage pipeline over the new notes:
-   ```bash
-   /triage-clips
-   ```
+4. **Index (optional):** for immediate search, run `qmd update` and
+   `qmd embed`. To link the notes into the session graph, run
+   `scripts/sessions-reindex.sh` (on demand; see
+   [end-session-wiki.md](./end-session-wiki.md)).
 
 Full flag reference: [`/luna-backfill`](../../.claude/commands/luna-backfill.md)
 (or type `/luna-backfill --help` in a Claude Code session).
