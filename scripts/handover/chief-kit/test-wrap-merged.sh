@@ -640,6 +640,7 @@ chmod +x "$RACE/shim/git"
 pull_out="$(GIT_EXEC_PATH="$RACE/shim" "$REALGIT" -C "$RACE/p2" pull --ff-only 2>&1)"; pull_rc=$?
 check "30 control: the injected race makes a plain pull fail" "$pull_rc" 128
 contains "30 control: with the multiple-branches error" "$pull_out" "multiple branches"
+check "30 fixture: the primary's fetch mapping leaves main out" "$(git -C "$RACE/p" config remote.origin.fetch)" "+refs/heads/feat:refs/remotes/origin/feat"
 check "30 fixture: the primary sits at its clone commit, behind origin" "$([ -n "$RACE_START" ] && [ "$(git -C "$RACE/p" rev-parse HEAD)" = "$RACE_START" ] && [ "$RACE_START" != "$RACE_TIP" ] && echo behind)" "behind"
 fixture
 GIT_EXEC_PATH="$RACE/shim" WM_GIT="$REALGIT" WM_PRIMARY="$RACE/p" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"

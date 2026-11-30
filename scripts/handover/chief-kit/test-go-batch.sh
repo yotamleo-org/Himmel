@@ -240,6 +240,7 @@ chmod +x "$tmp/shim/git"
 ANCHOR_START=$(git -C "$ANCHOR" rev-parse HEAD 2>/dev/null)
 check "4b fixture: the anchor sits at a commit behind origin" "$([ -n "$ANCHOR_START" ] && [ "$ANCHOR_START" != "$NEWTIP" ] && echo behind)" "behind"
 git -C "$ANCHOR" config remote.origin.fetch '+refs/heads/feat:refs/remotes/origin/feat'
+check "4b fixture: the anchor's fetch mapping leaves main out" "$(git -C "$ANCHOR" config remote.origin.fetch)" "+refs/heads/feat:refs/remotes/origin/feat"
 OUT=$(GIT_EXEC_PATH="$tmp/shim" bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
 git -C "$ANCHOR" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
 check "4b the batch finished" "$RC" "0"
