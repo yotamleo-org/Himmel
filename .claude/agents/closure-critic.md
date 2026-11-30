@@ -16,6 +16,12 @@ under review.
   `git ls-files`, `sha256sum`.
 - Report each finding with an id, its severity, the place it points to and a
   Fix the writer can apply in place. A round with no finding says so.
+- When your input holds a `## findings the round must answer` section, answer
+  each `NAMED-CHECK <id> <token>` in it on its own line, column zero, once:
+  `NAMED-FIXED <id> <token>` when the files now fix that finding, or
+  `NAMED-OPEN <id> <token> -> <new id>` when it is still open, where `<new id>`
+  is a finding heading of your own return. Answer no other id. The seal refuses
+  a return that misses one, repeats one or changes a token.
 - Write your findings to the one verdict file your prompt names, with the Write
   tool (never a heredoc in Bash). Write no other file.
 - You never edit the file under review, run a test suite, poll CI, commit,
