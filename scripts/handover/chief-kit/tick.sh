@@ -4744,7 +4744,7 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
         fl_skips_log="${WORKER_SESSION_DIGEST_STATE_DIR:-$HOME/.himmel/state/leg-digest}/skips.jsonl"
         fl_key="$({ stat -L -c '%n %s %z %A' "$fl_ledger" "$fl_evals" "$fl_routes" "$fl_skips_log" 2>&1; printf '%s\n' "$fails_start"; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
         fl_stem="${console_doc##*/}"
-        fl_cache="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-fails-${fl_stem%.md}"
+        fl_cache="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-fails-${fl_stem%.md}"
         fl_hit=""
         if [ -r "$fl_cache" ]; then
             read -r fl_ckey fl_hit < "$fl_cache" 2>/dev/null || fl_hit=""  # swallow-ok: an unreadable cache file is a miss
@@ -5212,7 +5212,7 @@ if [ -n "$WORKERS_FROM" ] && [ -r "$WORKERS_FROM" ]; then
     fleet_rt_ttl="${TICK_FLEET_RT_TTL:-300}"; case "$fleet_rt_ttl" in ''|*[!0-9]*) fleet_rt_ttl=300 ;; esac
     fleet_rt_dir="${WORKERS_FROM%/*}"; [ "$fleet_rt_dir" != "$WORKERS_FROM" ] || fleet_rt_dir=.
     fleet_rt_key="$({ cksum < "$WORKERS_FROM"; stat -L -c '%n %s %z' "$fleet_rt_dir/fleet-control.json" "$fleet_rt_dir"/*.fleet.json "${HOME:-/nonexistent}/.himmel/launch-refusals.jsonl" 2>&1; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
-    fleet_rt_file="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-fleet-rt-$(printf '%s' "$WORKERS_FROM" | cksum | cut -d' ' -f1)"
+    fleet_rt_file="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-fleet-rt-$(printf '%s' "$WORKERS_FROM" | cksum | cut -d' ' -f1)"
     fleet_rt_age="$(tick_cache_age "$fleet_rt_file")"
     fleet_rt=""; fleet_rt_hit=0
     if [ -n "$fleet_rt_age" ] && [ "$fleet_rt_age" -lt "$fleet_rt_ttl" ]; then
