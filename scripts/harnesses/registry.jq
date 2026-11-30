@@ -6,7 +6,7 @@
 #   jq -nr "${a[@]}" --arg out tokens -f registry.jq     (token path globs)
 # It errors on a malformed descriptor or a missing listed one, so a caller that
 # gets a non-zero status refuses. A parseable descriptor always supplies its tool
-# map; only a launchable one lets an agent launch its T3 driver.
+# map.
 
 def lowercase_tail_glob: ltrimstr("~") | if startswith("/") then "*" + . else . end | ascii_downcase;
 def str: type == "string" and length > 0;

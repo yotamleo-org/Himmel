@@ -252,6 +252,26 @@ if ! { [ -r "$_caps_lib" ] && . "$_caps_lib"; }; then
     exit 2
 fi
 subagent_caps_export
+if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" != 1 ]; then
+    case "${CLAUDE_BIN##*/}" in
+        claude-codex|claude-openrouter|claude-deepseek) ;;
+        *)
+            _shim_src="${BASH_SOURCE[0]%/*}/../codex/codex-exec-shim.sh"
+            _shim_tmp_lib="${BASH_SOURCE[0]%/*}/../lib/himmel-tmp.sh"
+            # shellcheck source=../lib/himmel-tmp.sh
+            if [ -x "$_shim_src" ] && [ -r "$_shim_tmp_lib" ] && . "$_shim_tmp_lib" \
+                && _shim_root="$(himmel_tmp_root)" \
+                && _shim_src="$(cd "${_shim_src%/*}" && pwd -P)/${_shim_src##*/}" \
+                && _shim_dir="$_shim_root/codex-shim-$(printf '%s' "$_shim_src" | cksum | cut -d' ' -f1)" \
+                && mkdir -p "$_shim_dir" && ln -sfn "$_shim_src" "$_shim_dir/codex"; then
+                PATH="$_shim_dir:$PATH"
+                export PATH
+            else
+                echo "worker-claude-launcher: WARN the codex shim could not be set up; only the hook text scan stands behind it" >&2
+            fi
+            unset -v _shim_src _shim_tmp_lib _shim_root _shim_dir ;;
+    esac
+fi
 PRE=()
 if [ "$_readiness" = 0 ]; then
     subagent_caps_haiku_args "$@"

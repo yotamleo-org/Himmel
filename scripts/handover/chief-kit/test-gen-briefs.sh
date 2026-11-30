@@ -484,6 +484,22 @@ has "the opus brief carries the Tier line" "$(cat "$TD" 2>/dev/null)" "> **Tier:
 mkdir -p "$WORK/tier-arm"; sed "s|^resume_cwd:.*|resume_cwd: $WORK|" "$TD" > "$WORK/tier-arm/HIMMEL-9001-N901-copy.md"
 rc=0; tier_out="$(HEADED_ARM_WORKER_PREFLIGHT="$WORK/preflight.sh" WORKER_SESSION_REPO="$WORK" bash "$HERE/headed-arm-worker.sh" --dry-run --fleet "$(arm_manifest "$WORK/tier-arm" "$WORK/tier-arm/$KP-9001-N901-copy.md")" --profile worker-impl $KP-9001-N901 "$WORK/tier-arm/$KP-9001-N901-copy.md" "$WORK/tier-arm/signal" 9999999999 "$WORK/tier-arm/log" claude-opus-5-5 2>&1)" || rc=$?
 [ "$rc" = 0 ] && pass "headed-arm-worker.sh's Tier gate accepts the generated opus brief" || fail "opus brief refused by headed-arm-worker.sh rc=$rc: $tier_out"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["model"]="claude-opus-5-5"; l[0]["effort"]="high"; l[0]["tier"]={"category":"design","reason":"multi-step design: the gate shape is open"}; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/opus-high-no.json"
+python3 "$SUT" "$WORK/opus-high-no.json" --base 4ccb59d --chief BZ --bucket "$WORK/b11h" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/opus-high-no.err"; rc=$?
+[ "$rc" = 1 ] && grep -q 'effort_reason' "$WORK/opus-high-no.err" && [ ! -e "$WORK/b11h/launch-N901.sh" ] && pass "an opus worker at effort high with no effort_reason is refused and nothing is written" || fail "opus high without effort_reason rc=$rc: $(cat "$WORK/opus-high-no.err")"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["effort"]="xhigh"; l[0]["effort_reason"]="the guard fix needs a deep read of three hooks"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/opus-high-no.json" "$WORK/opus-high-ok.json"
+python3 "$SUT" "$WORK/opus-high-ok.json" --base 4ccb59d --chief BZ --bucket "$WORK/b12h" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/opus-high-ok.err"; rc=$?
+[ "$rc" = 0 ] && pass "an opus worker at effort xhigh with an effort_reason generates (rc 0)" || fail "opus xhigh with effort_reason rc=$rc: $(cat "$WORK/opus-high-ok.err")"
+EH="$(find "$WORK/b12h" -name "$KP-9001-N901-plain-fix-*.md" 2>/dev/null | head -n 1)"
+has "the exception brief carries the Effort exception line" "$(cat "$EH" 2>/dev/null)" "> **Effort exception:** xhigh — the guard fix needs a deep read of three hooks"
+bash "$HERE/brief-lint.sh" "$EH" 2>"$WORK/lint-eh.err"; rc=$?
+[ "$rc" = 0 ] && pass "the exception brief passes brief-lint.sh" || fail "exception brief brief-lint rc=$rc: $(cat "$WORK/lint-eh.err")"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["effort"]="medium"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/opus-high-no.json" "$WORK/opus-med.json"
+python3 "$SUT" "$WORK/opus-med.json" --base 4ccb59d --chief BZ --bucket "$WORK/b13h" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/opus-med.err"; rc=$?
+[ "$rc" = 0 ] && pass "an opus worker at effort medium needs no effort_reason" || fail "opus medium rc=$rc: $(cat "$WORK/opus-med.err")"
+python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["model"]="claude-sonnet-5-5"; l[0]["effort"]="high"; l[0].pop("tier"); json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/opus-high-no.json" "$WORK/sonnet-high.json"
+python3 "$SUT" "$WORK/sonnet-high.json" --base 4ccb59d --chief BZ --bucket "$WORK/b14h" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/sonnet-high.err"; rc=$?
+[ "$rc" = 0 ] && pass "a sonnet worker at effort high needs no effort_reason" || fail "sonnet high rc=$rc: $(cat "$WORK/sonnet-high.err")"
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["model"]="claude-opus-5-5"; l[0]["tier"]={"category":"cheap","reason":"x"}; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/tier-badcat.json"
 python3 "$SUT" "$WORK/tier-badcat.json" --base 4ccb59d --chief BZ --bucket "$WORK/b13" --repo "$REPO" --handover-root "$WORK/h" --no-worktree >/dev/null 2>"$WORK/tier-badcat.err"; rc=$?
 [ "$rc" = 1 ] && grep -q 'tier.category' "$WORK/tier-badcat.err" && pass "a tier category outside the four tags is refused" || fail "bad tier category rc=$rc"

@@ -77,6 +77,14 @@ test("cost route: partial source is never all-provider or invoices", async () =>
   expect(html).not.toMatch(/all[- ]provider|every provider/i);
 });
 
+test("cost route: ?day= is passed through and an invalid day is a 400", async () => {
+  const base = boot();
+  const get = (q: string) => fetch(`${base}/api/cost${q}`, { headers: { "X-Himmel-Token": TOKEN } });
+  expect(await (await get("?day=2026-11-03")).json()).toMatchObject({ state: "nodata", day: "2026-11-03" });
+  expect(await (await get(`?day=${DAY}`)).json()).toMatchObject({ state: "ok", day: DAY, calls: 3 });
+  expect((await get("?day=yesterday")).status).toBe(400);
+});
+
 test("cost nav: the rail lists Cost on both documents and the chief's landing opens it", () => {
   expect(PAGES.map((p: { id: string }) => p.id)).toContain("cost");
   for (const here of ["console", "agui"] as const)

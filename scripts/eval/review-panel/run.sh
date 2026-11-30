@@ -122,6 +122,32 @@ fi
 # billed-opt-in: HIMMEL_BILLED_OK
 [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "run.sh: draws codex bank per fixture; set HIMMEL_BILLED_OK=1 (on-demand only)" >&2; exit 2; }
 
+freeze_tree() {
+    local pass=0 snap set="" grew new p cpid ppid
+    frozen_pids=""
+    set=" $1"
+    while [ "$pass" -lt 8 ]; do
+        snap="$(ps -eo pid=,ppid= 2>/dev/null)"
+        grew=1
+        while [ "$grew" = 1 ]; do
+            grew=0
+            while read -r cpid ppid; do
+                case " $set " in
+                    *" $cpid "*) ;;
+                    *" $ppid "*) set="$set $cpid"; grew=1 ;;
+                esac
+            done <<< "$snap"
+        done
+        new=0
+        for p in $set; do
+            case " $frozen_pids " in *" $p "*) continue ;; esac
+            if kill -STOP "$p" 2>/dev/null; then frozen_pids="$frozen_pids $p"; new=1; fi
+        done
+        [ "$new" = 1 ] || break
+        pass=$((pass + 1))
+    done
+}
+
 stop_cases() {
     local p live="" list="" i alive
     for p in "$@"; do
@@ -130,11 +156,15 @@ stop_cases() {
     [ -n "$live" ] || return 0
     [ -z "$admit_stop_file" ] || : > "$admit_stop_file"
     . "$HERE/../../lib/kill-tree.sh" || { echo "run.sh: cannot load scripts/lib/kill-tree.sh" >&2; return 0; }
+    freeze_tree "$live"
     for p in $live; do
         KILL_TREE_SWEEPS=1 kill_tree "$p"
         list="$list $_kill_tree_visited"
     done
     for p in $live; do kill_tree "$p"; done
+    for p in $frozen_pids; do kill -TERM "$p" 2>/dev/null; done
+    for p in $frozen_pids; do kill -CONT "$p" 2>/dev/null; done
+    list="$list $frozen_pids"
     i=0
     while [ "$i" -lt 100 ]; do
         alive=0

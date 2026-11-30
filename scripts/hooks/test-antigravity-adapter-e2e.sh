@@ -971,6 +971,12 @@ post_ok() {
     if [ "$rc" -eq 0 ] && [ "$out" = "{}" ]; then ok "$label"; else bad "$label (rc=$rc out=<$out> err=<$(cat "$TMP/last.err")>)"; fi
 }
 has_peer_mark() { [ -e "$HP/.himmel/peer-bridge/taint/$1" ]; }
+has_pending_mark() {
+    local f
+    for f in "$HP/.himmel/peer-bridge/taint/$1".pending.*; do [ -e "$f" ] && return 0; done
+    return 1
+}
+is_held() { has_peer_mark "$1" || has_pending_mark "$1"; }
 has_phi_mark() { [ -e "$HP/.himmel/phi-taint/$1" ]; }
 READ_ARGS="$(jq -cn --arg p "$WT_REPO/work.txt" '{Path:$p}')"
 
@@ -992,18 +998,18 @@ post_ok "H4 search_web result with a signed fence exits 0 with {}" "$(make_post 
 if has_peer_mark conv-h4; then ok "H4 a tool other than run_command also marks the session"; else bad "H4 a tool other than run_command also marks the session"; fi
 
 post_ok "H5 a missing transcript file exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h5 7 "$TR_DIR/absent.jsonl")"
-if has_peer_mark conv-h5; then ok "H5 a missing transcript assumes taint"; else bad "H5 a missing transcript assumes taint"; fi
+if is_held conv-h5; then ok "H5 a missing transcript assumes taint"; else bad "H5 a missing transcript assumes taint"; fi
 if grep -qi 'transcript' "$TMP/last.err"; then ok "H5 the reason is logged on stderr"; else bad "H5 the reason is logged on stderr (<$(cat "$TMP/last.err")>)"; fi
 
 mkdir -p "$TR_DIR/a-directory"
 post_ok "H6 an unreadable transcript path exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h6 7 "$TR_DIR/a-directory")"
-if has_peer_mark conv-h6; then ok "H6 an unreadable transcript assumes taint"; else bad "H6 an unreadable transcript assumes taint"; fi
+if is_held conv-h6; then ok "H6 an unreadable transcript assumes taint"; else bad "H6 an unreadable transcript assumes taint"; fi
 
 post_ok "H7 a record for another step exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h7 9 "$TR_DIR/t2.jsonl")"
-if has_peer_mark conv-h7; then ok "H7 no record for this step assumes taint"; else bad "H7 no record for this step assumes taint"; fi
+if is_held conv-h7; then ok "H7 no record for this step assumes taint"; else bad "H7 no record for this step assumes taint"; fi
 
 post_ok "H8 edit_file with no transcript exits 0 with {}" "$(make_post edit_file "$(jq -cn --arg p "$WT_REPO/work.txt" '{Path:$p}')" conv-h8 7 "$TR_DIR/absent.jsonl")"
-if has_peer_mark conv-h8; then bad "H8 a tool that carries no output is never assumed tainted"; else ok "H8 a tool that carries no output is never assumed tainted"; fi
+if is_held conv-h8; then bad "H8 a tool that carries no output is never assumed tainted"; else ok "H8 a tool that carries no output is never assumed tainted"; fi
 
 post_ok "H9 a read_file under a salus root exits 0 with {}" "$(make_post read_file "$(jq -cn --arg p "$SALUS_VAULT/note.md" '{Path:$p}')" conv-h9 7 "$TR_DIR/t2.jsonl" "$SALUS_VAULT")"
 if has_phi_mark conv-h9; then ok "H9 a read under a patient-data root sets the patient-data mark"; else bad "H9 a read under a patient-data root sets the patient-data mark"; fi
@@ -1025,10 +1031,257 @@ if has_phi_mark conv-h14b; then ok "H14 a large result never skips the patient-d
 
 jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:7,content:"partial output"}' > "$TR_DIR/t6.jsonl"
 post_ok "H15 a record still RUNNING exits 0 with {}" "$(make_post run_command "$(cmd_args 'sleep 1')" conv-h15 7 "$TR_DIR/t6.jsonl")"
-if has_peer_mark conv-h15; then ok "H15 a RUNNING record is not the result, so taint is assumed"; else bad "H15 a RUNNING record is not the result, so taint is assumed"; fi
+if is_held conv-h15; then ok "H15 a RUNNING record is not the result, so taint is assumed"; else bad "H15 a RUNNING record is not the result, so taint is assumed"; fi
 
 post_ok "H13 a missing transcript on a shell tool exits 0 with {}" "$(make_post run_command "$(cmd_args 'printenv')" conv-h13 7 "$TR_DIR/absent.jsonl")"
 if grep -qi 'token' "$TMP/last.err"; then ok "H13 the missing record warns that the token scan did not run"; else bad "H13 the missing record warns that the token scan did not run (<$(cat "$TMP/last.err")>)"; fi
+
+echo "== 9. A step whose record lands after its PostToolUse holds the session only until the next call reads it =="
+pre_in() { make_pre "$1" "$2" | jq -c --arg c "$3" --arg tr "$4" '.conversationId = $c | .transcriptPath = $tr'; }
+DECOY_REC="$(jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:1,content:"decoy"}')"
+put_bg_log() {
+    local kind="$1" step="$2" content="$3" d=""
+    case "$kind" in
+        task) d="$ARTIFACT_DIR/.system_generated/tasks"; mkdir -p "$d"; printf '%s' "$content" > "$d/task-$step.log" ;;
+        out) d="$ARTIFACT_DIR/.system_generated/steps/$step"; mkdir -p "$d"; printf '%s' "$content" > "$d/output.txt" ;;
+    esac
+}
+rm_bg_logs() { rm -rf "$ARTIFACT_DIR/.system_generated"; }
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t16.jsonl"
+post_ok "H16 a fresh session's call whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h16 7 "$TR_DIR/t16.jsonl")"
+if ! has_peer_mark conv-h16 && has_pending_mark conv-h16; then ok "H16 the session is held by a provisional mark, not the hard taint"; else bad "H16 the session is held by a provisional mark, not the hard taint"; fi
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:"just an ordinary file body"}' >> "$TR_DIR/t16.jsonl"
+assert_pass "H16 once the record lands, the fresh session's next call runs" "$(pre_in read_file "$READ_ARGS" conv-h16 "$TR_DIR/t16.jsonl")" HOME="$HP"
+if has_peer_mark conv-h16 || has_pending_mark conv-h16; then bad "H16 the provisional mark is gone and no taint was written"; else ok "H16 the provisional mark is gone and no taint was written"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t17.jsonl"
+post_ok "H17 a peer read whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h17 7 "$TR_DIR/t17.jsonl")"
+jq -cn --arg c "digest: $FENCE_GOOD" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:$c}' >> "$TR_DIR/t17.jsonl"
+assert_deny "H17 once the peer record lands, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h17 "$TR_DIR/t17.jsonl")" HOME="$HP"
+if has_peer_mark conv-h17; then ok "H17 the late peer record writes the hard taint"; else bad "H17 the late peer record writes the hard taint"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t18.jsonl"
+post_ok "H18 a call whose record never lands exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h18 7 "$TR_DIR/t18.jsonl")"
+assert_deny "H18 while the record is still missing, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h18 "$TR_DIR/t18.jsonl")" HOME="$HP"
+if has_pending_mark conv-h18; then ok "H18 the provisional mark stays"; else bad "H18 the provisional mark stays"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t19.jsonl"
+post_ok "H19 a shell call whose record is not written yet exits 0 with {}" "$(make_post run_command "$(cmd_args 'printenv')" conv-h19 7 "$TR_DIR/t19.jsonl")"
+jq -cn --arg c "export GH_TOKEN=$PLACEHOLDER_TOKEN" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:$c}' >> "$TR_DIR/t19.jsonl"
+assert_pass "H19 once the record lands, the next call runs" "$(pre_in read_file "$READ_ARGS" conv-h19 "$TR_DIR/t19.jsonl")" HOME="$HP" TOKEN_ALERT_DIR="$TMP/token-alerts"
+if grep -q 'TOKEN-IN-OUTPUT' "$TMP/last.err"; then ok "H19 the late record gets the token scan"; else bad "H19 the late record gets the token scan (<$(cat "$TMP/last.err")>)"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t20.jsonl"
+post_ok "H20 a call whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h20 7 "$TR_DIR/t20.jsonl")"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:7,content:"just an ordinary file body"}' >> "$TR_DIR/t20.jsonl"
+put_bg_log out 7 "just an ordinary file body"
+assert_pass "H20 a clean RUNNING record releases the session on the next call" "$(pre_in read_file "$READ_ARGS" conv-h20 "$TR_DIR/t20.jsonl")" HOME="$HP"
+if has_peer_mark conv-h20 || has_pending_mark conv-h20; then bad "H20 the provisional mark is gone and no taint was written"; else ok "H20 the provisional mark is gone and no taint was written"; fi
+rm_bg_logs
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t22.jsonl"
+post_ok "H22 a call whose record is not written yet exits 0 with {}" "$(make_post run_command "$(cmd_args 'cat notes.txt')" conv-h22 7 "$TR_DIR/t22.jsonl")"
+jq -cn --arg c "digest: $FENCE_GOOD" '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:7,content:$c}' >> "$TR_DIR/t22.jsonl"
+put_bg_log task 7 "clean"
+assert_deny "H22 a RUNNING record carrying a verified peer fence refuses the next call" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h22 "$TR_DIR/t22.jsonl")" HOME="$HP"
+if has_peer_mark conv-h22; then ok "H22 the RUNNING peer record writes the hard taint"; else bad "H22 the RUNNING peer record writes the hard taint"; fi
+rm_bg_logs
+
+AUDIT_CMD="ls -la ~/.himmel/ ~/.himmel/state ~/.himmel/state/usage && bun -e \"import { readCost } from './scripts/config-ui/cost.ts'; console.log(JSON.stringify(await readCost()))\""
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t23.jsonl"
+post_ok "H23 the operator's audit command, backgrounded, exits 0 with {}" "$(make_post run_command "$(cmd_args "$AUDIT_CMD")" conv-h23 24 "$TR_DIR/t23.jsonl")"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:24,content:"Command is running as a background task with task id: conv-h23/task-24"}' >> "$TR_DIR/t23.jsonl"
+put_bg_log task 24 "drwxr-xr-x state usage"
+assert_pass "H23 after a backgrounded audit command, a read_file runs" "$(pre_in read_file "$READ_ARGS" conv-h23 "$TR_DIR/t23.jsonl")" HOME="$HP"
+assert_pass "H23 and a later run_command runs" "$(pre_in run_command "$(cmd_args 'git status')" conv-h23 "$TR_DIR/t23.jsonl")" HOME="$HP"
+rm_bg_logs
+
+bg_bash() {
+    printf '%s\n' "$DECOY_REC" > "$TR_DIR/$1.jsonl"
+    post_ok "$1 a backgrounded shell call exits 0 with {}" "$(make_post run_command "$(cmd_args 'slow-thing')" "$1" "$2" "$TR_DIR/$1.jsonl")"
+    jq -cn --argjson s "$2" '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:$s,content:"Command is running as a background task"}' >> "$TR_DIR/$1.jsonl"
+}
+bg_bash conv-h24 25
+put_bg_log task 25 "result: $FENCE_GOOD"
+assert_deny "H24 a task log carrying a verified peer fence refuses the next call" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h24 "$TR_DIR/conv-h24.jsonl")" HOME="$HP"
+if has_peer_mark conv-h24; then ok "H24 the backgrounded step's task log writes the hard taint"; else bad "H24 the backgrounded step's task log writes the hard taint"; fi
+rm_bg_logs
+
+bg_bash conv-h25 26
+put_bg_log task 26 "all clean"
+assert_pass "H25 a clean task log releases the session" "$(pre_in read_file "$READ_ARGS" conv-h25 "$TR_DIR/conv-h25.jsonl")" HOME="$HP"
+if is_held conv-h25; then bad "H25 no mark remains after a clean task log"; else ok "H25 no mark remains after a clean task log"; fi
+rm_bg_logs
+
+bg_bash conv-h26 27
+assert_deny "H26 a RUNNING step with neither a task log nor an output file stays held" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h26 "$TR_DIR/conv-h26.jsonl")" HOME="$HP"
+if has_pending_mark conv-h26; then ok "H26 the provisional mark stays"; else bad "H26 the provisional mark stays"; fi
+
+bg_bash conv-h27 28
+put_bg_log out 28 "$FENCE_GOOD"
+assert_deny "H27 a steps output.txt carrying a verified peer fence refuses the next call" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h27 "$TR_DIR/conv-h27.jsonl")" HOME="$HP"
+if has_peer_mark conv-h27; then ok "H27 the output file writes the hard taint"; else bad "H27 the output file writes the hard taint"; fi
+rm_bg_logs
+
+bg_bash conv-h28 29
+put_bg_log task 29 "export GH_TOKEN=$PLACEHOLDER_TOKEN"
+assert_pass "H28 a task log with a token releases the session" "$(pre_in read_file "$READ_ARGS" conv-h28 "$TR_DIR/conv-h28.jsonl")" HOME="$HP" TOKEN_ALERT_DIR="$TMP/token-alerts"
+if grep -q 'TOKEN-IN-OUTPUT' "$TMP/last.err"; then ok "H28 the task log gets the token scan"; else bad "H28 the task log gets the token scan (<$(cat "$TMP/last.err")>)"; fi
+rm_bg_logs
+
+mk_tr "$TR_DIR/t29.jsonl" 30 "clean read body"
+jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}' >> "$TR_DIR/t29.jsonl"
+assert_deny "H29 a SYSTEM_MESSAGE carrying a peer fence refuses the next call, before it runs" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h29 "$TR_DIR/t29.jsonl")" HOME="$HP"
+if has_peer_mark conv-h29; then ok "H29 a SYSTEM_MESSAGE carrying a peer fence writes the hard taint"; else bad "H29 a SYSTEM_MESSAGE carrying a peer fence writes the hard taint"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t30.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:31,content:null}' >> "$TR_DIR/t30.jsonl"
+post_ok "H30 an update_steps result with null content exits 0 with {}" "$(make_post update_steps '{}' conv-h30 31 "$TR_DIR/t30.jsonl")"
+if is_held conv-h30; then bad "H30 a DONE record with null content is a clean empty result, not a missing record"; else ok "H30 a DONE record with null content is a clean empty result, not a missing record"; fi
+
+head -c 614400 /dev/zero | tr '\0' 'F' > "$TR_DIR/big-front.txt"
+jq -cn --rawfile c "$TR_DIR/big-front.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:32,content:$c}' > "$TR_DIR/t31.jsonl"
+for i in 1 2 3; do jq -cn --argjson s "$((40 + i))" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:$s,content:"later"}' >> "$TR_DIR/t31.jsonl"; done
+post_ok "H31 a 600 KiB record older than the transcript tail exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h31 32 "$TR_DIR/t31.jsonl")"
+if is_held conv-h31; then bad "H31 a record past the tail window is found and releases"; else ok "H31 a record past the tail window is found and releases"; fi
+{ printf '%s' "$FENCE_GOOD"; head -c 614400 /dev/zero | tr '\0' 'F'; } > "$TR_DIR/big-fence.txt"
+jq -cn --rawfile c "$TR_DIR/big-fence.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:33,content:$c}' > "$TR_DIR/t32.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:44,content:"later"}' >> "$TR_DIR/t32.jsonl"
+post_ok "H32 a 600 KiB record with a fence at its head exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h32 33 "$TR_DIR/t32.jsonl")"
+if has_peer_mark conv-h32; then ok "H32 the whole record is scanned, not only the tail window"; else bad "H32 the whole record is scanned, not only the tail window"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t33.jsonl"
+jq -cn --arg c "partial: $FENCE_GOOD" '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:34,content:$c}' >> "$TR_DIR/t33.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:34,content:"final clean"}' >> "$TR_DIR/t33.jsonl"
+post_ok "H33 a step with a RUNNING row carrying a peer fence and a clean DONE row exits 0 with {}" "$(make_post run_command "$(cmd_args 'slow-thing')" conv-h33 34 "$TR_DIR/t33.jsonl")"
+if has_peer_mark conv-h33; then ok "H33 the RUNNING row is scanned beside the DONE row"; else bad "H33 the RUNNING row is scanned beside the DONE row"; fi
+
+if [ "$(id -u)" = 0 ]; then
+    ok "H34 skipped: root reads a chmod 000 file"
+else
+    bg_bash conv-h34 35
+    put_bg_log task 35 "locked log"
+    put_bg_log out 35 "clean sibling"
+    chmod 000 "$ARTIFACT_DIR/.system_generated/tasks/task-35.log"
+    assert_deny "H34 an unreadable task log keeps the step held even beside a readable output file" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h34 "$TR_DIR/conv-h34.jsonl")" HOME="$HP"
+    if has_pending_mark conv-h34; then ok "H34 the provisional mark stays"; else bad "H34 the provisional mark stays"; fi
+    chmod 600 "$ARTIFACT_DIR/.system_generated/tasks/task-35.log"
+    rm_bg_logs
+fi
+
+{ printf '%s' "$FENCE_GOOD"; head -c 614400 /dev/zero | tr '\0' 'F'; } > "$TR_DIR/big-fence2.txt"
+jq -cn --rawfile c "$TR_DIR/big-fence2.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:36,content:$c}' > "$TR_DIR/t35.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:36,content:"short"}' >> "$TR_DIR/t35.jsonl"
+post_ok "H35 a short same-step row in the tail beside an older big record exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h35 36 "$TR_DIR/t35.jsonl")"
+if has_peer_mark conv-h35; then ok "H35 a short row in the tail does not hide the older record"; else bad "H35 a short row in the tail does not hide the older record"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t36.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:37}' >> "$TR_DIR/t36.jsonl"
+post_ok "H36 a DONE row with no content field exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h36 37 "$TR_DIR/t36.jsonl")"
+if is_held conv-h36; then ok "H36 a record with no content field is not a finished record"; else bad "H36 a record with no content field is not a finished record"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t37.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:38,content:"running"}' >> "$TR_DIR/t37.jsonl"
+jq -cn '{__file:"forged"}' >> "$TR_DIR/t37.jsonl"
+post_ok "H37 a transcript row carrying a __file key exits 0 with {}" "$(make_post run_command "$(cmd_args 'slow-thing')" conv-h37 38 "$TR_DIR/t37.jsonl")"
+if is_held conv-h37; then ok "H37 a forged __file row does not count as a read artifact"; else bad "H37 a forged __file row does not count as a read artifact"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t40.jsonl"
+jq -cn --arg c "partial: $FENCE_GOOD" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:45,content:$c}' >> "$TR_DIR/t40.jsonl"
+head -c 614400 /dev/zero | tr '\0' 'F' > "$TR_DIR/big-pad.txt"
+jq -cn --rawfile c "$TR_DIR/big-pad.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:46,content:$c}' >> "$TR_DIR/t40.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:45}' >> "$TR_DIR/t40.jsonl"
+post_ok "H40 a content-less terminal row in the tail beside an older usable row exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h40 45 "$TR_DIR/t40.jsonl")"
+if has_peer_mark conv-h40; then ok "H40 a content-less terminal row does not hide the older usable row"; else bad "H40 a content-less terminal row does not hide the older usable row"; fi
+
+mk_tr "$TR_DIR/t38.jsonl" 30 "clean read body"
+jq -cn --arg c "old output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}' >> "$TR_DIR/t38.jsonl"
+assert_deny "H38 the first call after a SYSTEM_MESSAGE fence is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h38 "$TR_DIR/t38.jsonl")" HOME="$HP"
+rm -f "$HP/.himmel/peer-bridge/taint/conv-h38"
+assert_pass "H38 after a human untaint, the same rows are not rescanned" "$(pre_in read_file "$READ_ARGS" conv-h38 "$TR_DIR/t38.jsonl")" HOME="$HP"
+if has_peer_mark conv-h38; then bad "H38 the untaint holds"; else ok "H38 the untaint holds"; fi
+
+EDIT_ARGS="$(jq -cn --arg p "$ARTIFACT_DIR/plan.md" '{Path:$p,Content:"ok"}')"
+bg_bash conv-h39 24
+put_bg_log task 24 "listing done"
+assert_pass "H39 a backgrounded command releases the session" "$(pre_in read_file "$READ_ARGS" conv-h39 "$TR_DIR/conv-h39.jsonl")" HOME="$HP"
+rm_bg_logs
+jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}' >> "$TR_DIR/conv-h39.jsonl"
+assert_deny "H39 a later SYSTEM_MESSAGE with the released step's output refuses a write_file call" "peer text" "$(pre_in write_file "$EDIT_ARGS" conv-h39 "$TR_DIR/conv-h39.jsonl")" HOME="$HP"
+if has_peer_mark conv-h39; then ok "H39 the released step's later output writes the hard taint"; else bad "H39 the released step's later output writes the hard taint"; fi
+
+mk_tr "$TR_DIR/t41.jsonl" 27 "clean read body"
+jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}' >> "$TR_DIR/t41.jsonl"
+jq -cn '{type:"PLANNER_RESPONSE",source:"MODEL",status:"DONE",step_index:29,content:"a model reply"}' >> "$TR_DIR/t41.jsonl"
+assert_deny "H41 a model row between the SYSTEM_MESSAGE and the next call does not hide it" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h41 "$TR_DIR/t41.jsonl")" HOME="$HP"
+
+mk_tr "$TR_DIR/t42.jsonl" 27 "clean read body"
+jq -cn --arg c "background output: export GH_TOKEN=$PLACEHOLDER_TOKEN" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}' >> "$TR_DIR/t42.jsonl"
+assert_pass "H42 a SYSTEM_MESSAGE with a token lets the next call run" "$(pre_in read_file "$READ_ARGS" conv-h42 "$TR_DIR/t42.jsonl")" HOME="$HP" TOKEN_ALERT_DIR="$TMP/token-alerts"
+if grep -q 'TOKEN-IN-OUTPUT' "$TMP/last.err"; then ok "H42 the SYSTEM_MESSAGE gets the token scan before the call"; else bad "H42 the SYSTEM_MESSAGE gets the token scan before the call (<$(cat "$TMP/last.err")>)"; fi
+
+bg_bash conv-h43 24
+put_bg_log task 24 "listing done"
+assert_pass "H43 a backgrounded command releases the session" "$(pre_in read_file "$READ_ARGS" conv-h43 "$TR_DIR/conv-h43.jsonl")" HOME="$HP"
+rm_bg_logs
+{
+    for i in 25 26 27; do jq -cn --argjson s "$i" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:$s,content:"clean read body"}'; done
+    { head -c 10800 /dev/zero | tr '\0' 'x'; printf ' %s' "$FENCE_GOOD"; } | jq -Rsc '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:.}'
+    jq -cn '{type:"PLANNER_RESPONSE",source:"MODEL",status:"DONE",step_index:29,content:"a model reply"}'
+} >> "$TR_DIR/conv-h43.jsonl"
+assert_deny "H43 the adc81cde shape: three reads, then a 10.8 KB SYSTEM_MESSAGE, a model row, and a write_file call is refused" "peer text" "$(pre_in write_file "$EDIT_ARGS" conv-h43 "$TR_DIR/conv-h43.jsonl")" HOME="$HP"
+
+mk_tr "$TR_DIR/t44.jsonl" 27 "clean read body"
+printf '%s' "$(jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}')" >> "$TR_DIR/t44.jsonl"
+assert_pass "H44 a half-written last row is not consumed and the call runs" "$(pre_in read_file "$READ_ARGS" conv-h44 "$TR_DIR/t44.jsonl")" HOME="$HP"
+printf '\n' >> "$TR_DIR/t44.jsonl"
+assert_deny "H44 once the row is complete, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h44 "$TR_DIR/t44.jsonl")" HOME="$HP"
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t45.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:50,content:null}' >> "$TR_DIR/t45.jsonl"
+post_ok "H45 a read_file result with a null content exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h45 50 "$TR_DIR/t45.jsonl")"
+if is_held conv-h45; then ok "H45 a null content is a clean result only for a tool whose record carries no output"; else bad "H45 a null content is a clean result only for a tool whose record carries no output"; fi
+
+{
+    jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}'
+    jq -nc --arg c "$(head -c 1000 /dev/zero | tr '\0' 'x')" 'range(0; 9500) | {type: "GENERIC", source: "MODEL", status: "DONE", step_index: (100 + .), content: $c}'
+} > "$TR_DIR/t46.jsonl"
+assert_deny "H46 more than 8 MiB of unread rows are all scanned, the oldest first" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h46 "$TR_DIR/t46.jsonl")" HOME="$HP"
+if has_peer_mark conv-h46; then ok "H46 a fence in the oldest unread rows writes the hard taint"; else bad "H46 a fence in the oldest unread rows writes the hard taint"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t47.jsonl"
+post_ok "H47 an update_steps call whose record is not written yet exits 0 with {}" "$(make_post update_steps '{}' conv-h47 51 "$TR_DIR/t47.jsonl")"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:51,content:null}' >> "$TR_DIR/t47.jsonl"
+assert_pass "H47 a late DONE row with null content releases an update_steps step" "$(pre_in read_file "$READ_ARGS" conv-h47 "$TR_DIR/t47.jsonl")" HOME="$HP"
+if is_held conv-h47; then bad "H47 no mark remains for the late null-content row"; else ok "H47 no mark remains for the late null-content row"; fi
+
+assert_deny "H48 a transcript that exists but cannot be read refuses the call" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h48 "$TR_DIR/a-directory")" HOME="$HP"
+
+mk_tr "$TR_DIR/t49a.jsonl" 7 "clean read body"
+assert_pass "H49 a clean transcript lets the call run" "$(pre_in read_file "$READ_ARGS" conv-h49 "$TR_DIR/t49a.jsonl")" HOME="$HP"
+{
+    jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}'
+    jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:29,content:"a longer clean row so this file is larger than the first one"}'
+} > "$TR_DIR/t49b.jsonl"
+assert_deny "H49 a different transcript for the same session is scanned from its head" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h49 "$TR_DIR/t49b.jsonl")" HOME="$HP"
+
+EDIT_FILE_ARGS="$(jq -cn --arg p "$ARTIFACT_DIR/plan.md" '{Path:$p,TargetContent:"a",ReplacementContent:"b"}')"
+mk_tr "$TR_DIR/t50.jsonl" 27 "clean read body"
+jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}' >> "$TR_DIR/t50.jsonl"
+assert_deny "H50 a SYSTEM_MESSAGE with a peer fence refuses an edit_file call" "peer text" "$(pre_in edit_file "$EDIT_FILE_ARGS" conv-h50 "$TR_DIR/t50.jsonl")" HOME="$HP"
+
+STUB_ROOT="$TMP/stub-root"
+mkdir -p "$STUB_ROOT/scripts"
+for e in "$REPO"/scripts/*; do [ "${e##*/}" = hooks ] || ln -s "$e" "$STUB_ROOT/scripts/${e##*/}"; done
+cp -R "$REPO/scripts/hooks" "$STUB_ROOT/scripts/hooks"
+printf '#!/usr/bin/env bash\nexit 2\n' > "$STUB_ROOT/scripts/hooks/peer-taint-mark.sh"
+chmod +x "$STUB_ROOT/scripts/hooks/peer-taint-mark.sh"
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t21.jsonl"
+post_ok "H21 a call whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h21 7 "$TR_DIR/t21.jsonl")"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:"just an ordinary file body"}' >> "$TR_DIR/t21.jsonl"
+assert_deny "H21 when the marker run on the late record fails, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h21 "$TR_DIR/t21.jsonl")" HOME="$HP" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$STUB_ROOT"
+if has_pending_mark conv-h21; then ok "H21 the provisional mark stays"; else bad "H21 the provisional mark stays"; fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

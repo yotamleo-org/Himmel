@@ -3455,6 +3455,38 @@ run_clear "$tmp" 0 "8aa-agreed agreed spec and plan rows at non-commit heads cle
 if marker_exists "$tmp"; then fail "8aa-agreed: marker should be GONE"; else pass; fi
 rm -rf "$tmp"
 
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"coderabbit-outside","finding_id":"cr-drift-0123456789ab","severity":"sug","file":"(review body)","line":0,"verdict":"fixed"}' "$sha")" \
+    "$(avail_ok "${sha:0:8}")"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 0 "8ae a cr-drift row on (review body) needs no variant-sweep record -> exit 0"
+if marker_exists "$tmp"; then fail "8ae: marker should be GONE"; else pass; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"codex","finding_id":"d9","severity":"sug","file":"(review body)","line":0,"verdict":"fixed"}' "$sha")" \
+    "$(avail_ok "${sha:0:8}")"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 14 "8ae-control a non-drift (review body) row with no sweep is still refused -> exit 14"
+if grepq "$LAST_CLEAR_OUT" -F 'REFUSED reason=missing-variant-sweep'; then pass; else
+    fail "8ae-control must refuse missing-variant-sweep: $LAST_CLEAR_OUT"; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" \
+    "$(printf '{"kind":"finding","head":"%s","branch":"feat/x","model":"coderabbit-outside","finding_id":"cr-drift-0123456789ab","severity":"sug","file":"a.sh","line":1,"verdict":"fixed"}' "$sha")" \
+    "$(avail_ok "${sha:0:8}")"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 14 "8ae-control-id a cr-drift id on a real file with no sweep is still refused -> exit 14"
+if grepq "$LAST_CLEAR_OUT" -F 'REFUSED reason=missing-variant-sweep'; then pass; else
+    fail "8ae-control-id must refuse missing-variant-sweep: $LAST_CLEAR_OUT"; fi
+rm -rf "$tmp"
+
 # 8aa-diff. Control: an agreed diff finding at a superseded head on that same
 # branch, with its sweep record, is still held by gate 4c, naming only that row.
 sweep_fixture
@@ -4535,6 +4567,14 @@ write_ledger "$tmp" "$(avail_ok "$sha")" "$(finding "$sha" imp fixed)"
 stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
 run_clear "$tmp" 0 "12f judge-go at a tip past the fix commit clears a fixed Important -> exit 0"
 if marker_exists "$tmp"; then fail "12f: marker must be cleared"; else pass; fi
+rm -rf "$tmp"
+
+make_repo || exit 1
+review_b "$tmp" scripts/cr/test-x.sh "echo renamed"
+write_ledger "$tmp" "$(avail_ok "$sha")" "$(printf '{"kind":"judge-go","ts":"2026-11-29T00:00:00Z","branch":"feat/x","head":"%s","status":"ok","source":"judge:jTEST/GO"}' "$B")"
+stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+run_clear "$tmp" 0 "12g a judge-go row at the tip recorded first does not stop the trivial-descendant clear -> exit 0"
+if marker_exists "$tmp"; then fail "12g: marker must be cleared"; else pass; fi
 rm -rf "$tmp"
 
 # 13a-13j. --check-findings --tip <sha> [--assume-go] <branch> is the GO-time read of

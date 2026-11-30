@@ -91,12 +91,17 @@ and the Approve prompts are, even though both use `operator_id` as the chat id. 
 whose only message comes from the notice bot cannot be approved from the chief's chat. `afk-sudo-request --card ID --operator OP --session S` sends that bridge card
 for a request root has already filed, with the buttons. The grant card is up to four lines:
 `AFK grant <id>: approve <id> <nonce> <code> → run once · deny <id> <nonce> → refuse`, then
-`The agent says: <description>` (the Bash call's own description, one line, cut at a word
-boundary at 80 characters), then `Command (unverified): $ <first command line>` (cut at a
-word boundary at 100), then `session <S> · chief <HIMMEL_CONSOLE_NAME or none> · nonce:
-notice-bot chat`. `--desc` and `--cmd` carry the two agent-supplied lines; without them
-the card has line 1 and the session line only. The bridge bot is same-uid, so both lines
-are the agent's words, marked so; root's notice holds the verified command and the nonce.
+`The agent says: <description>` (the Bash call's own description, its first line), then
+`Command (unverified): $ <first command line>`, then `session <S> · chief
+<HIMMEL_CONSOLE_NAME or none> · nonce: notice-bot chat`. Neither agent line is cut at 80 or 100
+characters: each is its first line with invisible characters dropped, and a field over 800
+characters goes in full as overflow messages first and is cut on the card. `--desc` and
+`--cmd` carry the two agent-supplied lines; an empty `--desc` adds no claim line, so without
+them the card has line 1 and the session line only. The bridge bot is same-uid, so both lines
+are the agent's words, marked so; root's notice holds the verified command, the nonce and
+the `Does:` line. The card has no `Does:` line on purpose: a reading on a same-uid card would
+be the agent's text claiming to be root's. The description is redacted in the hook before it
+reaches this card, so a secret shape the redactor knows (a token, a key, a password flag) never leaves the host in it.
 It exits 0 once the card is sent, 5 when there is no bridge token or the send fails, and 2
 for an id that is not 8 base32 characters. The sudo kind's card keeps `read the
 notice-bot message, then approve` with the same session and chief words. An Approve tap asks for the nonce and the
@@ -312,6 +317,39 @@ names. The nonce binds a code to the one request root described; it does not sto
 session from filing a misleading but truthful request (a script whose effect the operator
 misreads), which is why the notice shows the script text and marks a shell.
 
+### The Does line
+
+`describe()` in `afk_sudo.py` reads the command bytes once, at request time, and root freezes
+the reading in the record under `does` (so it is in the record's hash and in an attached
+`request.json`, and never in the grant). It never reads session text, the classifier's reason
+or a model: the reading follows the bytes, `/proc`, the passwd database and the signal table.
+It is not redacted: it quotes words the command body below it already shows unredacted, and for `kill` a best-effort observation of the process name and owner that root read from `/proc` at that moment (the directory owner can differ from the process's uid, and a pid can be reused; the grant binds the exact bytes, not the process).
+
+- **The gate.** One left-to-right scan. Outside quotes only letters, digits, `_ . / : = @ % + , -`,
+  space and tab are plain; any other character stops the scan, among them `; & | < > ( ) $`,
+  a backtick, a backslash, a newline, `#`, `*`, `?`, `[`, `{`, `~`, `!` and every non-ASCII
+  character. An unquoted `=` that starts a word stops it (zsh expands `=cmd`). Inside single
+  quotes every character is literal; inside double quotes `$`, a backtick and a backslash stop
+  it. An open quote at the end, and a first word `NAME=`, stop it. The first stop is named:
+  `no plain reading (uses "<c>" outside quotes); read the command`, `(ends inside an open
+  quote)`, `(starts with a variable assignment)`.
+- **Two readers**, by the basename of argv0. `bun .../chief-route.ts reply [flags] <chat> <text>`
+  reads as `asks chief-route.ts to send you: "<text>"` for no kind or `chief-reply`, and as `asks
+  chief-route.ts to route a <kind> message (its class picks Telegram, outbox or nobody)` for any
+  other kind; its flag set (`R1_FLAGS`) is held equal to chief-route.ts's and the doc lint's by a
+  suite row. `kill` reads as `sends <SIGNAL> to <targets>` (the process's name and owner from
+  `/proc`, `every process in the calling shell's group` for 0, `every process this user can
+  signal` for -1, `process group N`), and signal 0 as `checks that <targets> exist; sends nothing`.
+- **The fallback**: `runs <argv0> with <n> arguments; no plain reading for it`. A record frozen
+  before this helper reads `no plain reading (filed before this helper); read the command`. A
+  reader that raises gives the fallback and one `describe-error` ledger row; the request is never
+  refused or delayed by it.
+
+A report a chief sends by `chief-route.ts reply` that holds a command the destructive-command
+guard refuses (a forced kill by signal number, a recursive forced remove, a forced push) is
+denied by that guard before the classifier runs, so no card is made for it: the chief writes
+such a command in words after `Ran:` and sends again.
+
 ## Ledger
 
 `/var/log/himmel/afk-sudo.jsonl` rows gain `kind`, `run_as`, `hash`, `blocked_by`,
@@ -322,7 +360,9 @@ misreads), which is why the notice shows the script text and marks a shell.
 broker) only. The other request refusals (`run-not-shipped`,
 `run-disabled`, `no-allow-missing`, `bad-user`, `bad-cwd`, `bad-file`, `no-such-command`, `no-setpriv`,
 `stdin-too-large`, `no-notice-bot`) answer on stdout and write none. A notice that cannot be
-sent writes a `notice` row (`notice-failed`); one that was sent writes a `notice` row (`sent`, with its `message_id`). A wrong nonce writes a `code-check` row
+sent writes a `notice` row (`notice-failed`); one that was sent writes a `notice` row (`sent`, with its `message_id`). A reader of the Does line that
+raised writes one `describe-error` row (`ts`, `session`, `cmd_sha256`, `error` the exception's
+class name) for the request. A wrong nonce writes a `code-check` row
 (`bad-nonce`). After the code, the executor's result
 (`hash-mismatch`, `changed`, `run-not-shipped`, `run-disabled`, `never-remote`, `bad-user`,
 `not-in-class`, `no-setpriv`, or the run itself) is the row. The ledger never holds the code, the
@@ -403,17 +443,23 @@ approval, and the worker's retry passes the classifier for that one call.
 2. Root refuses a secret read or another never-remote shape before any notice is sent.
    Otherwise it binds every file the command names (sha256 and dev/inode, as in the run
    kind), freezes the record and sends the operator a notice built from root's record,
-   never from the classifier-denial log. Its head is five lines (six when the command has
-   more than one line), at most 400 characters:
-   `approve <id> <nonce> <code> → run once · deny <id> <nonce> → refuse`; `The agent says:
-   <description>` (the agent's claim, cut at a word boundary at 75); `The classifier says:
+   never from the classifier-denial log. Its head is six lines (seven when the command has
+   more than one line), at most 507 characters:
+   `approve <id> <nonce> <code> → run once · deny <id> <nonce> → refuse`; `Does: <reading>`
+   (root's plain reading of the command bytes, fitted to 100 escaped characters and ended
+   `…` when cut; see "The Does line" below); `The agent says:
+   <description>` (the agent's claim, cut at a word boundary at 75, or `(not stated by the
+   session)` when there is none; the description is redacted before its 200-character cut, in
+   the hook and again in root); `The classifier says:
    <classifier category> — <reason>` (cut at 56); `Command (unverified): $ <first
    line>` (cut at a word boundary at 85, then `…(+n lines)` on its own line); `Chief: no view`
    (the permission hook files the ask, so no chief has a view). A cut ask adds
    `TRUNCATED, full request attached` under the head, never above it. Below the head: the
    session, ticket and expiry, the cwd, the full command (up to ten lines, each cut at a
    word boundary at 300) and each bound file's path and sha256. A file's text is never on
-   the notice; the attached request holds it.
+   the notice; the attached request holds it. The `Does:` line adds at most 107 characters to
+   the head, so a few more notices fall back to `command and files: see the attached
+   request` in place of the body; the head, `Does:` line included, is always kept.
 3. The operator replies `NONCE CODE`. Root writes the grant
    `/var/lib/himmel/afk-sudo/grants/<id>.json` (root, 0600), with an expiry of now plus
    `grant.ttl_s`, and an empty marker `/var/lib/himmel/afk-grants/<sha256>.<id>` (root,

@@ -59,8 +59,8 @@ violations=""
 # bash 3.2-safe: while-read, no assoc arrays.
 while IFS=$'\t' read -r re doc; do
     [ -f "$doc" ] || continue        # path-keying: target doc absent → pair inert
-    if printf '%s\n' "$added" | grep -qE "$re"; then
-        if ! printf '%s\n' "$touched" | grep -qxF "$doc"; then
+    if grep -qE "$re" <<<"$added"; then
+        if ! grep -qxF "$doc" <<<"$touched"; then
             hit=$(printf '%s\n' "$added" | grep -E "$re" | head -1)
             violations="${violations}     ${hit}  →  must also update ${doc}"$'\n'
         fi

@@ -668,6 +668,51 @@ Alternative: comment the hook stanza in `.claude/settings.json`.
 (`auto-approve-safe-bash` has no bypass — it only ever grants; to disable
 it, comment its stanza.)
 
+### `orchestrator-inline-guard.sh` — inline implementation by a chief
+
+A PreToolUse hook on `Edit|Write|NotebookEdit` that stops a chief session
+implementing inline instead of dispatching a worker.
+
+- **On-switch.** It acts only when the launching shell sets `HIMMEL_CONSOLE=1` or
+  `HIMMEL_ORCHESTRATOR_GUARD=1`. It reads no transcript and does not guess the
+  model: either switch arms a top-level session whatever its model tier, and a
+  session with neither is never gated.
+- **Scope.** The edited path must be an implementation surface: `scripts/**`,
+  `marketplace/plugins/*/src/**` or `.claude/commands/**` (any file there; elsewhere
+  a markdown file is prose and never gated). Docs, handovers, scratchpad, `.git`, ledgers and `*.jsonl` are never gated, and
+  neither is an edit during a merge or rebase.
+- **Budget.** The first implementation edit on a branch is allowed and recorded under
+  `<git-common-dir>/inline-impl-spent/` (the default branch is never charged, and if the
+  record cannot be written the edit is still allowed and the spend is not recorded). A later edit of that same path in the same
+  session is a retry and is allowed; any other edit is denied (exit 2 and a JSON deny)
+  and names the Agent tool, `edit-runner` and the Fable tier as the way out.
+- **Fork child.** A payload with `agent_id` is exempt (fresh leaf or worker) unless its
+  `agent_type` is `fork`: a fork of a chief is denied every implementation edit, with
+  no exemption, and is steered to a fresh Sonnet or Haiku worker or `edit-runner`.
+- **Knobs** (set in the launching shell): `INLINE_IMPL_OK=1` is an audited override,
+  `ORCH_GUARD_DISABLE=1` is a silent kill switch, `ORCH_GUARD_LOG` and
+  `ORCH_GUARD_STATE_DIR` redirect the fire log and the budget directory (test seams).
+- **Fire log.** `~/.claude/orchestrator-inline-guard/fires.jsonl` gets a best-effort row
+  (an append failure is ignored) per decision: `exempt-allow`, `exempt-allow-unrecorded`, `retry-allow`, `deny`,
+  `deny-fork`, `override`, `allow-no-branch`, `allow-default-branch`.
+
+- **Subagent discriminator (settled, do not retry).** The documented signal is the
+  `agent_id` payload field, present only when the hook fires inside a subagent call. A
+  first attempt keyed the exemption on `CLAUDE_CODE_CHILD_SESSION=1` and was falsified:
+  the genuine top-level orchestrator session launched through the armed or scheduled
+  path carries it too, because an Agent-tool dispatch runs as a nested sub-invocation
+  of the same top-level session (same session id, same transcript file), so the
+  variable means this CLI process was itself launched as a child of something and
+  would silence the guard for the very parent it targets. `agent_id` or nothing.
+- **Payload fields** (PreToolUse, code.claude.com/docs/en/hooks): `session_id`,
+  `prompt_id`, `transcript_path`, `cwd`, `permission_mode`, `effort`, `tool_name`,
+  `tool_input`, `tool_use_id`, and `agent_id` and `agent_type` inside a subagent. There
+  is no `model` field, which is why the guard keys on the launching shell's switch.
+
+Every unresolvable input (no `jq`, no repo, no branch) allows, except that a fork is
+denied before the branch is resolved, so a fork is denied even in a detached
+worktree; a deny needs the recorded state file, or a fork, as positive evidence.
+
 ### Hook timeout policy + latency SLO
 
 **Every command hook in `.claude/settings.json` and in the himmel-ops plugin
@@ -686,7 +731,8 @@ normal suite load is worse than 600 s):
 | **synchronous external call** | `60` | the hook itself blocks on `gh`, `at`/`crontab`, or ≥2 `py_armor` calls (each capped at `PY_ARMOR_TIMEOUT`, default 10 s) |
 
 Both tiers size a **single** hook. A `--chain` entry is bounded as
-a unit, so it takes `60` once it has several members regardless of their tier —
+a unit, so it takes `60` once it has several members regardless of their tier
+(`180`, declared, on the four Claude Code PreToolUse chains) —
 the bound has to cover them serially, or the tail of the chain is skipped
 fail-open. See the dispatcher section below.
 
@@ -756,10 +802,17 @@ unchanged; only the launcher's own process count falls.
   chain, never taken as the max of its members: the members' 15 s fast-guard
   bound would become a 15 s budget for all ten of them, and a single slow member
   could burn it before the later security guards ever ran — a PreToolUse timeout
-  fails OPEN, so those guards would be silently skipped. The multi-member chains
-  sit at `60` for that reason (28× the measured p95, and no added worst-case wall
-  clock: the `*`-matcher `auto-arm-on-cap.sh` entry already bounds every tool call
-  at 60 s). See the SLO note below.
+  fails OPEN, so those guards would be silently skipped. The four Claude Code
+  PreToolUse chains declare `--entry-timeout-s=180` and carry `"timeout": 180`
+  (R5 in `run-hook-with-bash.test.mjs` keeps the two equal): a must-run guard
+  gets more time when the host is slow. A declared ceiling moves only the entry
+  deadline, which is the ceiling minus the safety margin below: each member's own
+  window stays capped by `memberTimeoutMs()`, so a must-run member that does not
+  decide inside its own window is still denied, and so is one that has not
+  decided by the declared deadline. A must-run member with less than its 500 ms
+  minimum window left before that deadline is denied without being spawned. A caller that declares no ceiling keeps the 60 s
+  default and its `timeout` of at least 60 (the Antigravity PreToolUse entry,
+  under its 60 s host timeout). See the SLO note below.
 - **Each member is bounded too, and the bound is budget-aware — warn-only
   members share the clock, must-run members get their own window capped by an
   entry-safe deadline.** The entry timeout alone still lets one
@@ -784,7 +837,7 @@ unchanged; only the launcher's own process count falls.
   itself would have denied. So a must-run member's window is *also* capped, by
   an entry-safe deadline: `min(memberTimeoutMs(), entryDeadline − now)`, where
   `entryDeadline` is the entry's own `timeout` (`RUN_HOOK_CHAIN_ENTRY_TIMEOUT_MS`,
-  default 60 s) minus a safety margin
+  default 60 s for a chain that declares no ceiling) minus a safety margin
   (`RUN_HOOK_CHAIN_ENTRY_SAFETY_MARGIN_MS`, default 5 s) for the launcher's own
   start-up and exit overhead. When even the 500 ms floor cannot fit before that
   deadline, the launcher denies **without spawning the member**, fail-closed,
@@ -3365,13 +3418,9 @@ and narrowing parts), chief titles, `non-fresh-bound-interval` and
   maintainer instance, whatever its id. A refusal line prints a value only when
   it is a path, never inline JSON, a file's content or a flag's value.
 - **Harness registry.** `scripts/harnesses/<id>.json` describes one coding
-  harness each, loaded by `scripts/harnesses/registry.jq`. An id outside
-  `delegatedFrom` must resolve to a T3 driver (the settings entry's `driver`, or
-  the descriptor naming the id as a built-in) whose descriptor is complete:
-  `complete` is true and the hook config, event map, deny dialect, adapter,
-  egress provider, lane and quota source are set (`pending` counts). An unknown
-  driver or an incomplete descriptor denies; `grok` and `cursor` ship
-  incomplete. A malformed descriptor, or a missing one for a harness listed in
+  harness each, loaded by `scripts/harnesses/registry.jq`. The hook does not
+  judge a descriptor's completeness: a launch onto any driver, with a complete
+  descriptor, an incomplete one or none, is allowed. A malformed descriptor, or a missing one for a harness listed in
   `harness.schema.json`, denies every instance id. A launch that names no
   instance is not judged. A new harness joins by adding a descriptor and an
   adapter.

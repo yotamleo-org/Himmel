@@ -25,22 +25,27 @@ export function loadPrices(path = TABLE) {
   const rows = [];
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (!line.trim() || line.startsWith('#')) continue;
-    const [prefix, input, output, cacheRead, cacheWrite5m, cacheWrite1h] = line.split('\t');
-    rows.push({ prefix, input: +input, output: +output, cacheRead: +cacheRead, cacheWrite5m: +cacheWrite5m, cacheWrite1h: +cacheWrite1h });
+    const [prefix, input, output, cacheRead, cacheWrite5m, cacheWrite1h, maxPrompt] = line.split('\t');
+    const row = { prefix, input: +input, output: +output, cacheRead: +cacheRead, cacheWrite5m: +cacheWrite5m, cacheWrite1h: +cacheWrite1h };
+    if (maxPrompt) row.maxPrompt = +maxPrompt;
+    rows.push(row);
   }
   return rows;
 }
 
-export function priceFor(model, rows) {
+export function priceFor(model, rows, promptTokens) {
   if (!model) return null;
-  return rows.find((r) => model.startsWith(r.prefix)) ?? null;
+  return rows.find((r) => model.startsWith(r.prefix) && (r.maxPrompt === undefined || (promptTokens !== undefined && promptTokens <= r.maxPrompt))) ?? null;
 }
 
 export function priceCall(call, rows, asModel) {
-  const row = priceFor(asModel ?? call.model, rows);
-  if (!row) return { priced: false, model: call.model, usd: null };
   const u = call.usage ?? {};
   const split = u.cache_creation;
+  const num = (n) => (typeof n === 'number' && Number.isFinite(n) ? n : 0);
+  const prompt = num(u.input_tokens) + num(u.cache_read_input_tokens)
+    + (split ? num(split.ephemeral_5m_input_tokens) + num(split.ephemeral_1h_input_tokens) : num(u.cache_creation_input_tokens));
+  const row = priceFor(asModel ?? call.model, rows, prompt);
+  if (!row) return { priced: false, model: call.model, usd: null };
   const counts = [u.input_tokens, u.output_tokens, u.cache_read_input_tokens,
     split ? split.ephemeral_5m_input_tokens : u.cache_creation_input_tokens, split ? split.ephemeral_1h_input_tokens : 0];
   if (counts.some((n) => n != null && !(typeof n === 'number' && Number.isFinite(n) && n >= 0))) {
@@ -135,6 +140,7 @@ export function foldUsageCall(previous, record, sourceOffset) {
 const NANO_PER_USD = 1e9;
 const TOKENS_PER_MTOK = 1e6;
 const nanoRate = (usdPerMTok) => BigInt(Math.round((usdPerMTok * NANO_PER_USD) / TOKENS_PER_MTOK));
+const promptOf = (u) => u.input + u.cacheRead + u.cacheWrite5m + u.cacheWrite1h;
 function priceNano(u, row) {
   return BigInt(u.input) * nanoRate(row.input) + BigInt(u.output) * nanoRate(row.output)
     + BigInt(u.cacheRead) * nanoRate(row.cacheRead) + BigInt(u.cacheWrite5m) * nanoRate(row.cacheWrite5m)
@@ -194,7 +200,7 @@ export function priceTranscripts(dir, rows, { since, priceAs } = {}) {
     for (const [key, c] of calls) {
       if (!inWindow(key)) continue;
       if (isSyntheticZero(c.model, c.usage)) { syntheticZero += 1; continue; }
-      const row = priceFor(priceAs ?? c.model, rows);
+      const row = priceFor(priceAs ?? c.model, rows, promptOf(c.usage));
       if (!row) { unpriced[c.model] = (unpriced[c.model] ?? 0) + 1; continue; }
       const nano = priceNano(c.usage, row);
       const p = perModel[c.model] ??= { calls: 0, usd: 0, nano: 0n };
@@ -330,7 +336,7 @@ function callRows(f, { state, meta }, ctx) {
     const k = meta.get(key);
     if (!(k.ms >= ctx.sinceMs && k.ms < ctx.untilMs)) { ctx.reasons['outside-window'] += 1; continue; }
     if (isSyntheticZero(c.model, c.usage)) { ctx.reasons['synthetic-zero'] += 1; continue; }
-    const price = priceFor(c.model, ctx.prices);
+    const price = priceFor(c.model, ctx.prices, promptOf(c.usage));
     const nano = price ? priceNano(c.usage, price) : null;
     rows.push({
       kind: 'usage-call', schema: 1, call_id: sha256(JSON.stringify(['claude', f.parent, f.session, key])), provider: 'claude',

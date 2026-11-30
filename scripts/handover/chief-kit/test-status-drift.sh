@@ -1377,6 +1377,10 @@ contains "9561 S4b 1: the stuck row is drift: sdrift=3, with the funnel's pendin
 contains "9561 S4b 1: an In Progress owed partial is a derive mismatch to To Do" "$(drows DERIVE-MISMATCH)" "derived=To Do rule=D5d"
 check "9561 S4b 9: rows 1 wrote nothing" "$(nwrites)" 0
 
+d6fx; owedrow 3600 proof "$ud"
+drift
+check "11931 S4b: an In Progress proof-owed partial is no derive mismatch" "$(dcount DERIVE-MISMATCH)" 0
+
 d6fx; owedrow 259200 operator "$(day_e $((NOW - 172800)))"
 drift
 check "9561 S4b 2: past the owed_due day the key is no AWAITING row" "$(dcount AWAITING)" 0
