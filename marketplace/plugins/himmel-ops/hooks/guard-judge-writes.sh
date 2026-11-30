@@ -41,7 +41,7 @@
 #     segment; or it cannot be resolved (readlink -f, then parent + missing
 #     leaf); or the RESOLVED path is outside every allowed place:
 #       - $HOME/.cache/himmel/verdicts/ (the judge's scratch),
-#       - /tmp/claude-<uid>/ (judge-dir.sh's j<PR> scratch, the session scratchpad),
+#       - claude-<uid>/ under the disk temp root or the legacy scratch root (judge-dir.sh's j<PR> scratch),
 #       - under $HANDOVER_DIR but not inside any inbox/ there: only
 #         verdicts/$HIMMEL_CONSOLE_JUDGE_QID/ and the one file
 #         $HIMMEL_CONSOLE_JUDGE_DOC (headed-arm-worker.sh --judge exports

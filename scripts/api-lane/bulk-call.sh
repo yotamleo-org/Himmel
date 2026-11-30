@@ -10,7 +10,7 @@
 #        bulk-call.sh --cancel ID
 # Env:   whatever claude-api.sh needs (HIMMEL_API_LANE=on, HIMMEL_API_ACCOUNT, ...); HIMMEL_API_TOOLS and
 #        HIMMEL_API_KIND are set here and a caller's value is ignored.
-# Out:   stdout = the artifact path (JSON, mode 600, under /tmp/claude-<uid>/bulk-<ID>).
+# Out:   stdout = the artifact path (JSON, mode 600, under <disk temp root>/claude-<uid>/bulk-<ID>).
 #        status OK (exit 0) | DENIED | ERROR | INVALID | REFUSED | TIMEOUT | CANCELLED (exit 3);
 #        exit 2 = a usage refusal before any call; exit 4 = not a trusted dispatch. A refused or failed API call
 #        alerts inside claude-api.sh and never runs on the subscription: the fallback is off by default, and only
