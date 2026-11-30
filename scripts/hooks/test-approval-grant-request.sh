@@ -17,9 +17,9 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/bin" "$TMP/marks" "$TMP/bridge/consoles"
 cat > "$TMP/bin/sudo" <<STUB
 #!/bin/sh
-case " \$* " in
-    *" status "*) printf '%s\n' "\$*" >> "$TMP/status.argv"; s=\$(cat "$TMP/status"); printf '%s\n' "\$s"; case "\$s" in result=unknown*) echo 1 > "$TMP/status.released" ;; esac; exit \$(cat "$TMP/status.rc" 2>/dev/null || echo 0) ;;
-    *" mode "*) cat "$TMP/mode"; exit 0 ;;
+case "\$3" in
+    status) printf '%s\n' "\$*" >> "$TMP/status.argv"; s=\$(cat "$TMP/status"); printf '%s\n' "\$s"; case "\$s" in result=unknown*) echo 1 > "$TMP/status.released" ;; esac; exit \$(cat "$TMP/status.rc" 2>/dev/null || echo 0) ;;
+    mode) cat "$TMP/mode"; exit 0 ;;
 esac
 printf '%s\n' "\$*" >> "$TMP/argv"
 cat > "$TMP/stdin"
@@ -47,6 +47,7 @@ CMD='npx --yes cowsay@1.6.0 N4198-probe'
 pending() { printf 'result=pending id=abcdefgh expires=%s operator=4242\n' "$(($(date +%s) + ${1:-600}))" > "$TMP/reply"; }
 pending
 printf 'result=approved\n' > "$TMP/status"
+H_TOK="ghp_$(printf 'Q7XRk3m4p5q6W8e9T2y1U0iOpAsDfGhJkLz')"
 grants() { printf 'result=mode mode=all enabled=%s run_enabled=true classifier_requests=true grant_enabled=%s\n' "$1" "$2" > "$TMP/mode"; }
 grants true true
 
@@ -64,7 +65,7 @@ run() {
         PATH="$TMP/bin:$PATH" AFK_GRANT_DIR="$marks" BRIDGE_ROOT="$TMP/bridge" AFK_SUDO_CONFIG="$TMP/afk-sudo.json" \
         TELEGRAM_ENV="$TMP/bridge.env" AFK_SUDO_POLL_S=0.2 AFK_SUDO_WATCH_MARGIN_S="$MARGIN" \
         MERGE_BLOCK_ALERT_CMD="$TMP/bin/outbox" \
-        bash "$HOOK" < "$TMP/payload.json" 2>&1)
+        bash "${HOOK_RUN:-$HOOK}" < "$TMP/payload.json" 2>&1)
     RC=$?
     settle_detached
     CALLS=$(cat "$TMP/argv")
@@ -133,6 +134,30 @@ NEL=$(printf '\302\205')
 GDESC="a${NEL}b"
 run Bash "echo ok"
 lacks "RED HIMMEL-10735: a U+0085 never reaches the helper" "$NEL" "$CALLS"
+GDESC=''
+GDESC='Shows the status and the mode of the thing'
+run Bash "$CMD"
+check "HIMMEL-9945 H7: a description holding the word status files exactly one request" "1" "$(lines "$CALLS")"
+quiet "a description with the word status"
+GDESC="Pushes with $H_TOK to the remote"
+run Bash "$CMD"
+lacks "RED HIMMEL-9945 H4: a token in the description never reaches the helper's argv" "Q7XRk3m4p5q6W8e9" "$CALLS"
+lacks "RED HIMMEL-9945 H4: nor the bridge card" "Q7XRk3m4p5q6W8e9" "$SENT"
+has "RED HIMMEL-9945 H4: the argv holds the redaction marker instead" "[REDACTED]" "$CALLS"
+GDESC="$(printf 'w%.0s' $(seq 1 180)) $H_TOK"
+run Bash "$CMD"
+lacks "RED HIMMEL-9945 H4: a token crossing character 200 leaves no 8-character run on the argv" "Q7XRk3m4" "$CALLS"
+lacks "RED HIMMEL-9945 H4: nor on the card" "Q7XRk3m4" "$SENT"
+H8="$TMP/h8"; mkdir -p "$H8/hooks" "$H8/lib"
+cp "$(dirname "$HOOK")/approval-grant-request.sh" "$H8/hooks/"
+for f in detach.sh session-name.sh afk-sudo-request merge-block-alert.sh; do cp "$(dirname "$HOOK")/../lib/$f" "$H8/lib/"; done
+GDESC='Secret words that must not travel'
+HOOK_RUN="$H8/hooks/approval-grant-request.sh" run Bash "$CMD"
+check "RED HIMMEL-9945 H8: with no redact library the request is still filed" "1" "$(lines "$CALLS")"
+has "RED HIMMEL-9945 H8: its --desc is empty" "--desc=" "$CALLS"
+lacks "RED HIMMEL-9945 H8: the description's words are not on the argv" "Secret words" "$CALLS"
+lacks "RED HIMMEL-9945 H8: nor on the card" "Secret words" "$SENT"
+quiet "a missing redact library"
 GDESC=''
 touch "$TMP/oldhelper"
 GDESC='Prints a thing'

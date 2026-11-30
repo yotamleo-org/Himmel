@@ -128,7 +128,14 @@ fi
 export HIMMEL_CONSOLE_NAME="$chief"
 
 drop_invisible='s/[\p{Cc}\p{Cf}\x{2028}\x{2029}]//g'
-desc=$(jq -r '.tool_input.description // "" | tostring' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null | cut -c1-200 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)  # swallow-ok: a missing description reads as empty and the card omits the line
+redact_lib="$HERE/../lib/redact.sh"
+# shellcheck source=scripts/lib/redact.sh
+{ [ -r "$redact_lib" ] && . "$redact_lib"; } 2>/dev/null || true  # swallow-ok: no library means an empty description, never an unredacted one
+line=$(jq -r '.tool_input.description // "" | tostring' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null)  # swallow-ok: a missing description reads as empty and the card omits the line
+desc=''
+if [ -n "$line" ] && command -v redact >/dev/null 2>&1; then
+    red=$(redact "$line") && [ -n "$red" ] && desc=$(printf '%s' "$red" | cut -c1-200 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)  # swallow-ok: a failed redaction leaves the description empty, never unredacted
+fi
 cmd1=$(jq -r '.tool_input.command' <<<"$input" 2>/dev/null | head -n 1 | perl -CSD -pe "$drop_invisible" 2>/dev/null | cut -c1-300 | iconv -c -f UTF-8 -t UTF-8 2>/dev/null)  # swallow-ok: a missing command line reads as empty and the card omits the line
 
 reply=$(jq -j '.tool_input.command' <<<"$input" 2>/dev/null |
