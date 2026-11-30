@@ -2009,7 +2009,7 @@ chmod +x "$c76_t/claude-stub"
 c76_run() { C76_ROOT="$c76_t" HIMMEL_DOCTOR_CLAUDE_BIN="$c76_t/claude-stub" DOCTOR_MCP_PLUGINS_GLOB="$c76_t/none/*.mcp.json" CLAUDE_DIR="$c76_t/claude" HOME="$c76_t/home" bash "$DOC" --no-color 2>&1; }
 echo "== C76: 3 stale entries of one plugin -> WARN naming it, its count and the prune cleanup =="
 out="$(C76_GONE=3 C76_LIVE=7 c76_run)"
-c76_line="$(printf '%s' "$out" | grep -F 'C76-duplicate-plugin-installs')"
+c76_line="$(printf '%s' "$out" | grep -F 'WARN C76-duplicate-plugin-installs')"
 if grepq "$out" 'WARN C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassian@claude-plugins-official x3' && grepq "$out" -F 'dedupe-plugin-installs.sh" --prune-gone' && [[ "$c76_line" != *kept@himmel* ]]; then pass "C76 stale installs -> WARN"; else fail "C76 stale -> $(printf '%s' "$out" | grep -A1 C76)"; fi
 echo "== C76: 6 gone-path entries of one plugin -> FAIL =="
 out="$(C76_GONE=6 c76_run)"
