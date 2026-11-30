@@ -376,7 +376,7 @@ check "7 arm log carries armed/signal/deadline/session" \
 check "7945 next --arm exports the predecessor's session name to the arm" \
     "$(grep -c "^predecessor=DEMO-nextleg-${today}A-chief\$" "$log7B")" "1"
 check "7 next --arm tells the outgoing chief to relay, send RELAYED, then wrap and stop" \
-    "$(printf '%s\n' "$out7b" | grep -c '^after-next: .*relay.*send RELAYED naming any worker not relayed, then run chief.sh wrap and stop$')" "1"
+    "$(printf '%s\n' "$out7b" | grep -c '^after-next: .*relay.*send RELAYED naming any worker not relayed, then run chief\.sh wrap and stop$')" "1"
 check "7 next --arm's after-next line has no re-arm and no wait for LIVE" \
     "$(printf '%s\n' "$out7b" | grep '^after-next:' | grep -c 're-arm\|LIVE')" "0"
 check "7 next --arm prints the after-next line once, after the armed: line" \
