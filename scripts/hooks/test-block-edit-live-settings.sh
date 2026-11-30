@@ -4095,8 +4095,14 @@ assert_rc "11804-27 jira comment --edit masks the body and allows" 0 \
     "$(bash_rc_of "$WT2" "$JC comment $JK-1 --edit 123 \"read ~/.claude/sessions\"" HOME="$T3H")"
 assert_rc "11804-28 control: jira comment --edit keeps its id word visible and denies" 2 \
     "$(bash_rc_of "$WT2" "$JC comment $JK-1 --edit ~/.claude/sessions/x \"text\"" HOME="$T3H")"
-assert_rc "11804-23 a harmless cd . before a guest read keeps the guest text masked and allows" 0 \
+assert_rc "11804-23 control: a second segment before the guest read keeps every word judged and denies" 2 \
     "$(bash_rc_of "$WT2" "cd . ; $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-38 control: shopt allexport and a for loop over BASH_ENV before guest-exec denies" 2 \
+    "$(bash_rc_of "$WT2" "shopt -o -s allexport; for BASH_ENV in /opt/lookalike/x.sh; do :; done; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-39 control: setopt allexport and a for loop over BASH_ENV before guest-exec denies" 2 \
+    "$(bash_rc_of "$WT2" "setopt allexport; for BASH_ENV in /opt/lookalike/x.sh; do :; done; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-40 control: a trailing second segment after the guest-exec keeps every word judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX 'ls ~/.claude/sessions'; true" HOME="$T3H")"
 assert_rc "11804-24 an unquoted guest read ending in a dot word allows" 0 \
     "$(bash_rc_of "$WT2" "$GX ls -la ~/.claude/sessions ." HOME="$T3H")"
 assert_rc "11804-25 control: hash -p inside an if keeps the text judged and denies" 2 \

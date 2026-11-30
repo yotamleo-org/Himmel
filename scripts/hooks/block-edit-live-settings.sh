@@ -1029,85 +1029,59 @@ mentions_t3_dir_dest() {
 }
 
 _host_text_masked() {
-    local k s=-1 sg np j script aw nm=0 out='' prev=-1 rebind
+    local k j script aw np nm=0 out=''
     local -a pw=() mask=()
-    [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] || return 1
-    k=0
-    while [ "$k" -lt "$ST_NSEG" ]; do
-        case "${ST_SEP[k]}" in '(' | ')') return 1 ;; esac
-        k=$((k + 1))
-    done
-    rebind=' alias hash enable function exec source eval . declare typeset local read printf trap builtin command export readonly set '
-    rebind=$rebind'co''proc map''file read''array '
+    [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] && [ "$ST_NSEG" = 1 ] && [ -z "${ST_SEP[0]}" ] || return 1
     k=0
     while [ "$k" -lt "$ST_N" ]; do
-        if [ -z "${ST_RO[k]}" ] && [ "${ST_A[k]}" = 1 ]; then return 1; fi
-        k=$((k + 1))
-    done
-    k=0
-    while [ "$k" -le "$ST_N" ]; do
-        sg=-2
-        [ "$k" -ge "$ST_N" ] || sg=${ST_S[k]}
-        if [ "$sg" != "$s" ]; then
-            np=${#pw[@]}
-            j=0
-            while [ "$j" -lt "$np" ]; do
-                case "${ST_LW[pw[j]]}" in if | then | else | elif | do | while | until | '!' | '{' | time | -*) j=$((j + 1)) ;; *) break ;; esac
-            done
-            if [ "$j" -lt "$np" ]; then
-                case "$rebind" in *" ${ST_LW[pw[j]]} "*) return 1 ;; esac
-            fi
-            if [ "$np" -gt 0 ]; then
-                script=${ST_LW[pw[0]]} aw=1
-                case "$script" in bash | sh | node) if [ "$np" -gt 1 ]; then
-                    case "${ST_LW[pw[1]]}" in -*) script='' ;; *) script=${ST_LW[pw[1]]} aw=2 ;; esac
-                fi ;; esac
-                case "$script" in
-                    scripts/vm/guest-exec.sh | */scripts/vm/guest-exec.sh)
-                        j=$aw
-                        while [ "$j" -lt "$np" ]; do
-                            if [ "${ST_LW[pw[j]]}" = -- ]; then
-                                j=$((j + 1))
-                                while [ "$j" -lt "$np" ]; do mask[pw[j]]=1 nm=$((nm + 1)); j=$((j + 1)); done
-                                break
-                            fi
-                            j=$((j + 1))
-                        done
-                        ;;
-                    scripts/handover/chief-kit/append-results.sh | */scripts/handover/chief-kit/append-results.sh)
-                        if [ "$np" -gt $((aw + 1)) ]; then mask[pw[aw + 1]]=1 nm=$((nm + 1)); fi
-                        ;;
-                    scripts/jira/dist/index.js | */scripts/jira/dist/index.js)
-                        if [ "$np" -gt $((aw + 2)) ] && [ "${ST_LW[pw[aw]]}" = comment ]; then
-                            j=$((aw + 2))
-                            if [ "${ST_LW[pw[j]]}" = --edit ]; then j=$((j + 2)); fi
-                            if [ "$j" -lt "$np" ]; then
-                                case "${ST_LW[pw[j]]}" in -*) ;; *) mask[pw[j]]=1 nm=$((nm + 1)) ;; esac
-                            fi
-                        fi
-                        j=$((aw + 1))
-                        while [ "$j" -lt "$np" ]; do
-                            case "${ST_LW[pw[j - 1]]}" in
-                                --comment | --desc | --description | --summary | --title) mask[pw[j]]=1 nm=$((nm + 1)) ;;
-                            esac
-                            j=$((j + 1))
-                        done
-                        ;;
-                esac
-            fi
-            pw=()
-            s=$sg
+        if [ -z "${ST_RO[k]}" ]; then
+            [ "${ST_A[k]}" != 1 ] || return 1
+            pw[${#pw[@]}]=$k
         fi
-        if [ "$k" -lt "$ST_N" ] && [ -z "${ST_RO[k]}" ]; then pw[${#pw[@]}]=$k; fi
         k=$((k + 1))
     done
+    np=${#pw[@]}
+    [ "$np" -gt 0 ] || return 1
+    script=${ST_LW[pw[0]]} aw=1
+    case "$script" in bash | sh | node) if [ "$np" -gt 1 ]; then
+        case "${ST_LW[pw[1]]}" in -*) script='' ;; *) script=${ST_LW[pw[1]]} aw=2 ;; esac
+    fi ;; esac
+    case "$script" in
+        scripts/vm/guest-exec.sh | */scripts/vm/guest-exec.sh)
+            j=$aw
+            while [ "$j" -lt "$np" ]; do
+                if [ "${ST_LW[pw[j]]}" = -- ]; then
+                    j=$((j + 1))
+                    while [ "$j" -lt "$np" ]; do mask[pw[j]]=1 nm=$((nm + 1)); j=$((j + 1)); done
+                    break
+                fi
+                j=$((j + 1))
+            done
+            ;;
+        scripts/handover/chief-kit/append-results.sh | */scripts/handover/chief-kit/append-results.sh)
+            if [ "$np" -gt $((aw + 1)) ]; then mask[pw[aw + 1]]=1 nm=$((nm + 1)); fi
+            ;;
+        scripts/jira/dist/index.js | */scripts/jira/dist/index.js)
+            if [ "$np" -gt $((aw + 2)) ] && [ "${ST_LW[pw[aw]]}" = comment ]; then
+                j=$((aw + 2))
+                if [ "${ST_LW[pw[j]]}" = --edit ]; then j=$((j + 2)); fi
+                if [ "$j" -lt "$np" ]; then
+                    case "${ST_LW[pw[j]]}" in -*) ;; *) mask[pw[j]]=1 nm=$((nm + 1)) ;; esac
+                fi
+            fi
+            j=$((aw + 1))
+            while [ "$j" -lt "$np" ]; do
+                case "${ST_LW[pw[j - 1]]}" in
+                    --comment | --desc | --description | --summary | --title) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                esac
+                j=$((j + 1))
+            done
+            ;;
+    esac
     [ "$nm" -gt 0 ] || return 1
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         if [ -z "${mask[k]-}" ]; then
-            case "${ST_LW[k]}" in *himmel_vmsdk* | *'+='*) return 1 ;; esac
-            [ "${ST_S[k]}" = "$prev" ] || out="$out ; "
-            prev=${ST_S[k]}
             [ -z "${ST_RO[k]}" ] || out="$out${ST_RO[k]} "
             out="$out${ST_LW[k]} "
         fi
