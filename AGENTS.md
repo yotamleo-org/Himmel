@@ -116,29 +116,29 @@ relative from a worktree (`dist/` is untracked there); `JIRA_PROJECT_KEY` is req
 Ops: `docs/internals/jira-plugin.md`; ticket bodies carry the seven sections of its "Ticket shape".
 
 ### Claude invocation billing
-Subscription `claude -p` spends the interactive 5-hour / weekly budget:
+Subscription `claude -p` spends the interactive 5-hour/weekly budget:
 `docs/internals/enforcement.md#claude-invocation-billing`.
 
 ### Subagent policy
-Delegate only independent, sizeable work; never spawn a subagent to verify your own work
-(a diff you did not author is independent review). A `fork` shares your context: no model
-or effort, ≤3 chief or ≤8 worker turns, never with an inbound RETASK token or for multi-turn
-chief implementation. A fresh child gets no conversation: brief it, name its model, effort
-before tier; reads, extraction under 100k or an edit list ending in a check
+Delegate only independent, sizeable work, never to verify your own
+(a diff you did not author is independent review). A `fork` shares your context: no model or effort, ≤3 chief
+or ≤8 worker turns, never with an inbound RETASK token or for multi-turn chief
+implementation. A fresh child gets no conversation: brief it, name its model, effort before
+tier; reads, extraction under 100k or an edit list ending in a check
 names the smallest model tier at medium effort; 4+ rounds or 10+ files, the next tier up at medium. Inline
 implementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]
-A mid-tier child needs `TIER: <reason>`; a mid-tier parent spawns a top-model child only with
+A mid-tier helper needs `TIER: <reason>`; a mid-tier parent spawns a top-model child only with
 `ESCALATION: <reason>`. [enforced: guard-agent-model] the smallest model tier is a leaf and never spawns.
 [enforced: guard-subagent-model] Single-writer. RETASK only on a dispatch that outlives your
-turn or takes messages.
+turn or takes messages (`docs/internals/retask-channel.md`).
 
 ### Adding a rule
-Structural > instructional: a second drift earns a hook or gate, never stronger prose.
+A second drift earns a hook or gate, never stronger prose.
 
 ### What binds
-`[enforced]` rules are hard. A loaded rule (`CLAUDE.md`, brief, preface, skill, command) changes
-only on a chief or operator ruling; a `CLAUDE.md`, guard or scope change is the operator's.
-Other docs are description: fix the cause, text in the same PR. [prose]
+`[enforced]` rules are hard. A loaded rule (`CLAUDE.md`, brief, preface, skill, command, docs
+they point to) changes only on a chief or operator ruling; a `CLAUDE.md`, guard or scope
+change is the operator's. Other docs are description: fix the cause, text in the same PR. [prose]
 
 ### Honesty markers and artifacts
 - An accepted ceiling is a row in the private ceilings ledger (`scripts/ledger/ceiling-add.sh`),

@@ -5,8 +5,8 @@
     "note": "Escalation prose: a routing fact, neutralized so a non-Claude driver does not read a Claude-only dispatch as an instruction it can execute. LIVE: keep this string intact when editing the escalation paragraph."
   },
   {
-    "from": "Opus needs `TIER: <reason>`",
-    "to": "A mid-tier child needs `TIER: <reason>`",
+    "from": "An Opus helper needs `TIER: <reason>`",
+    "to": "A mid-tier helper needs `TIER: <reason>`",
     "note": "Claude model name -> tier language. LIVE."
   },
   {
