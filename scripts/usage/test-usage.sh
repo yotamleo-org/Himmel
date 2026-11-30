@@ -1140,14 +1140,14 @@ echo '{"agentType":"general-purpose"}' > "$US/projects/slug/$UC/subagents/agent-
 m1touch "$US/projects"
 rc=0; m1run "$US/store" "$US/projects" || rc=$?
 check "unreadable-subagent: a run whose only bad file is a truncated subagent transcript exits 0" "0" "$rc"
-check "unreadable-subagent: the checkpoint names the session and the readable top-level transcript is counted" "1/$UC/1" \
-  "$(jq -r '"\(.unreadable_files)/\(.unreadable | join(","))"' "$US/store/build-checkpoint.json")/$(jq -s '[.[] | select((.ticket // "") | endswith("-9933"))] | length' "$US/store/records.jsonl")"
+check "unreadable-subagent: the checkpoint names the session; its ticket counts the top-level turn and no subagent turn" "1/$UC/1/0" \
+  "$(jq -r '"\(.unreadable_files)/\(.unreadable | join(","))"' "$US/store/build-checkpoint.json")/$(jq -r 'select((.ticket // "") | endswith("-9933")) | "\(.legs[0].turns)/\(.legs[0].sub_turns)"' "$US/store/records.jsonl")"
 { echo '{"type":"custom-title","customTitle":"HIMMEL-9934-N4-both"}'; printf '%s\n' '{"type":"assistant","sessionId":"x","timesta'; arow $UD 2026-11-04T10:00:01.000Z d1 $OP 10 1 100 0 0; } > "$US/projects/slug/$UD.jsonl"
 { echo '{"type":"custom-title","customTitle":"HIMMEL-9935-N5-ok"}'; arow $UE 2026-11-04T10:00:03.000Z e1 $OP 10 1 100 0 0; } > "$US/projects/slug/$UE.jsonl"
 m1touch "$US/projects"
-rc=0; m1run "$US/store" "$US/projects" || rc=$?
-check "unreadable-subagent: a window with a bad top-level and a bad subagent transcript lists both sessions and not the good one" "0/2/$UC,$UD" \
-  "$rc/$(jq -r '.unreadable_files' "$US/store/build-checkpoint.json")/$(jq -r '.unreadable | join(",")' "$US/store/build-checkpoint.json")"
+rc=0; m1run "$US/store-mixed" "$US/projects" || rc=$?
+check "unreadable-subagent: one window with a bad top-level and a bad subagent transcript lists both sessions and not the good one" "0/2/$UC,$UD" \
+  "$rc/$(jq -r '.unreadable_files' "$US/store-mixed/build-checkpoint.json")/$(jq -r '.unreadable | join(",")' "$US/store-mixed/build-checkpoint.json")"
 
 CL="$M1/cl"; mkdir -p "$CL/projects/slug"
 m1cls() { m1rows "$1" | jq -rs --arg s "$2" '[.[] | select(.session == $s) | "\(.class)/\(.phase)/\(.mark)/\(.calls)"] | sort | join(",")'; }
