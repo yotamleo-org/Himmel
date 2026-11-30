@@ -69,16 +69,20 @@ mk_doc() {
     [ -z "${2:-}" ] || { grep -v "^sign-$2:" "$1" > "$1.cut" && mv "$1.cut" "$1"; }
 }
 mk_doc "$tmp/doc.md"
+mkdir -p "$tmp/stubs"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/stubs/konsole"
+cp "$tmp/stubs/konsole" "$tmp/stubs/pgrep"
+chmod 755 "$tmp/stubs/konsole" "$tmp/stubs/pgrep"
 
 dry() {
     HEADED_ARM_LAUNCHER="${DRY_LAUNCHER:-claude}" SIGNER_PLUGIN_ROOT="$1" JIRA_PROJECT_KEY=HIMMEL HANDOVER_DIR="$tmp/hd" \
-        HEADED_ARM_REPO="$tmp/repo" HEADED_ARM_LOCK_DIR="$tmp/dlocks" \
+        HEADED_ARM_REPO="$tmp/repo" HEADED_ARM_LOCK_DIR="$tmp/dlocks" KONSOLE_CMD="$tmp/stubs/konsole" PGREP_CMD="$tmp/stubs/pgrep" \
         bash "$SCRIPT" --dry-run --role signer HIMMEL-sgn-dry "$2" "$tmp/sig-never" "$PAST" "$tmp/dlog" 2>&1
 }
 
 out="$(dry "$tmp/plug-ok" "$tmp/doc.md")"; rc=$?
 check "T1 dry run: exit 0" "$rc" "0"
-out_empty="$(HEADED_ARM_LAUNCHER=claude SIGNER_PLUGIN_ROOT="$tmp/plug-ok" HEADED_ARM_REPO="$tmp/repo" HEADED_ARM_LOCK_DIR="$tmp/dlocks" \
+out_empty="$(HEADED_ARM_LAUNCHER=claude SIGNER_PLUGIN_ROOT="$tmp/plug-ok" HEADED_ARM_REPO="$tmp/repo" HEADED_ARM_LOCK_DIR="$tmp/dlocks" KONSOLE_CMD="$tmp/stubs/konsole" PGREP_CMD="$tmp/stubs/pgrep" \
     bash "$SCRIPT" --dry-run --role signer HIMMEL-sgn-dry "$tmp/doc.md" "$tmp/sig-never" "$PAST" "$tmp/dlog" '' 2>&1)"
 contains "T1 an empty model argument still selects Sonnet" "$out_empty" "claude-sonnet-5-5"
 contains "T1 argv: the signer profile's --settings" "$out" "signer.json"
@@ -244,10 +248,10 @@ check "T2 plugin root that does not exist: exit 2" "$rc" "2"
 cat > "$tmp/installed.json" <<EOF
 {"plugins": {"himmel-ops@himmel": [{"scope": "project", "installPath": "$tmp/plug-lag"}, {"scope": "user", "installPath": "$tmp/plug-ok"}]}}
 EOF
-out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$tmp/installed.json" HEADED_ARM_LAUNCHER=claude JIRA_PROJECT_KEY=HIMMEL HEADED_ARM_REPO="$tmp/repo" \
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$tmp/installed.json" HEADED_ARM_LAUNCHER=claude JIRA_PROJECT_KEY=HIMMEL HEADED_ARM_REPO="$tmp/repo" KONSOLE_CMD="$tmp/stubs/konsole" PGREP_CMD="$tmp/stubs/pgrep" \
     bash "$SCRIPT" --dry-run --role signer HIMMEL-sgn-res "$tmp/doc.md" "$tmp/sig-never" "$PAST" "$tmp/dlog" 2>&1)"; rc=$?
 check "T2 resolution: the user-scope install is the one read: exit 0" "$rc" "0"
-out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$tmp/none.json" HEADED_ARM_LAUNCHER=claude HEADED_ARM_REPO="$tmp/repo" \
+out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$tmp/none.json" HEADED_ARM_LAUNCHER=claude HEADED_ARM_REPO="$tmp/repo" KONSOLE_CMD="$tmp/stubs/konsole" PGREP_CMD="$tmp/stubs/pgrep" \
     bash "$SCRIPT" --dry-run --role signer HIMMEL-sgn-res "$tmp/doc.md" "$tmp/sig-never" "$PAST" "$tmp/dlog" 2>&1)"; rc=$?
 check "T2 resolution: no installed himmel-ops: exit 2" "$rc" "2"
 
@@ -267,8 +271,9 @@ check "T2 a bad role still exits 2" "$rc" "2"
 
 primary="${HIMMEL_REPO:-$(git -C "$REPO_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null | sed 's#/\.git$##')}"
 dist="$primary/scripts/jira/dist/release/fence-ancestry.js"
+[ -f "$dist" ] || dist="$REPO_ROOT/scripts/jira/src/release/fence-ancestry.ts"
 if [ ! -f "$dist" ]; then
-    echo "FAIL - T3: the built dist $dist is missing (a worktree has none; build the primary checkout). T3 never skips."
+    echo "FAIL - T3: neither the primary checkout's built dist nor $dist exists. T3 never skips."
     fails=$((fails+1))
 else
     cat > "$tmp/walk.mjs" <<'EOF'
@@ -298,9 +303,9 @@ EOF
     for tok in $envline; do
         case "$tok" in HIMMEL_SIGN*=*|CLAUDE_CODE_EFFORT_LEVEL=*|WORKER_SESSION_JIRA_STATUS=*) sig_kvs+=("$tok") ;; esac
     done
-    r_sig="$(TMPDIR="$tmp" node "$tmp/walk.mjs" "$dist" "${sig_kvs[@]}" 2>&1)"
+    r_sig="$(TMPDIR="$tmp" node --experimental-strip-types "$tmp/walk.mjs" "$dist" "${sig_kvs[@]}" 2>&1)"
     contains "T3 walk: an ancestor with the signer env is allowed" "$r_sig" '"stop":"allow"'
-    r_leg="$(TMPDIR="$tmp" node "$tmp/walk.mjs" "$dist" HIMMEL_CONSOLE_LEG=1 2>&1)"
+    r_leg="$(TMPDIR="$tmp" node --experimental-strip-types "$tmp/walk.mjs" "$dist" HIMMEL_CONSOLE_LEG=1 2>&1)"
     contains "T3 walk: the worker control (HIMMEL_CONSOLE_LEG=1) is refused" "$r_leg" '"stop":"refuse"'
     contains "T3 walk: the refusal names the marker" "$r_leg" 'HIMMEL_CONSOLE_LEG=1'
 fi
