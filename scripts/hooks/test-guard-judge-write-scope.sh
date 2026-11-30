@@ -448,6 +448,24 @@ else
     bad "R8-legacy-write-verdict: rc=$RC $wv_out"
 fi
 rm -f "$LEG/j9140/evidence.md" "$LEG/j9140/.holder" "$LEG/j9140/.verdict-written"
+wv_out=$(wv "$FXU" Hj9150a GO "$HEAD40" --pr 9150 --evidence-file "$FXROOT/j9101/../j9101/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+RC=$?
+case "$RC:$wv_out" in
+    2:*'carries a . or .. segment'*) ok "R9-write-verdict-dotdot-evidence (a disk-root evidence path spelled through .. is refused)" ;;
+    *) bad "R9-write-verdict-dotdot-evidence: want exit 2 naming the segment rule, got rc=$RC: $wv_out" ;;
+esac
+wv_out=$(wv "$FXU" Hj9151a GO "$HEAD40" --pr 9151 --evidence-file "$HIMMEL_TMP_ROOT/claude-$FXU-x/j9101/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+RC=$?
+case "$RC:$wv_out" in
+    2:*'must be an absolute path under'*) ok "R10-write-verdict-sibling-root-evidence (a sibling of the disk scratch root is refused)" ;;
+    *) bad "R10-write-verdict-sibling-root-evidence: want exit 2 naming the root rule, got rc=$RC: $wv_out" ;;
+esac
+wv_out=$(wv "$LU" Hj9152a GO "$HEAD40" --pr 9152 --evidence-file "$HIMMEL_TMP_ROOT/claude-$FXU/j9101/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+RC=$?
+case "$RC:$wv_out" in
+    2:*'must be an absolute path under'*) ok "R11-write-verdict-other-uid-root-evidence (another uid's disk-root evidence is refused)" ;;
+    *) bad "R11-write-verdict-other-uid-root-evidence: want exit 2 naming the root rule, got rc=$RC: $wv_out" ;;
+esac
 
 printf 'test-guard-judge-write-scope: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
