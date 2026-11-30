@@ -64,10 +64,10 @@ needs_you_chat() {
 }
 
 sudo_chat() {
-    local id
+    local id op=$1
     id=$(jq -r '.notice_chat_id | select(type == "number") | tostring' "${AFK_SUDO_CONFIG:-/etc/himmel/afk-sudo.json}" 2>/dev/null) || return 1
     [[ $id =~ ^-[1-9][0-9]{0,15}$ ]] || return 1
-    jq -e --arg g "$id" '.groups | has($g)' "${TELEGRAM_ACCESS_PATH:-$HOME/.claude/channels/telegram/access.json}" >/dev/null 2>&1 || return 1
+    jq -e --arg g "$id" --arg op "$op" '.groups[$g] | type == "object" and ((.allowFrom // []) | length == 0 or index($op) != null)' "${TELEGRAM_ACCESS_PATH:-$HOME/.claude/channels/telegram/access.json}" >/dev/null 2>&1 || return 1
     printf '%s' "$id"
 }
 
@@ -119,7 +119,7 @@ send_card() {
         for m in ${overflow[@]+"${overflow[@]}"}; do bridge_send "$chat" "$m" || return 1; done
         bridge_send "$chat" "$text" ${markup[@]+"${markup[@]}"}
     }
-    to=$(sudo_chat) && deliver "$to" && return 0
+    to=$(sudo_chat "$op") && deliver "$to" && return 0
     to=$(needs_you_chat) && deliver "$to" && return 0
     deliver "$op"
 }

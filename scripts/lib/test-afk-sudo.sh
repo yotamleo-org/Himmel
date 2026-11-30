@@ -655,6 +655,11 @@ card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS=
 assert_eq "the sudo-asks group not listed in access.json: --card exits 0" 0 "$card_rc"
 assert_absent "the sudo-asks group not listed in access.json (the bridge would ignore its replies): no send to it" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
 assert_contains "the sudo-asks group not listed in access.json: the card goes to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args")"
+printf '{"allowFrom": ["4242"], "groups": {"%s": {"mode": "reply"}, "%s": {"allowFrom": ["999"]}}}\n' "$NY" "$SC" > "$tmp/sc-other.json"
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/sc-other.json" card --card abcdefgh --operator 4242 --session S1)
+assert_absent "the sudo-asks group whose allowFrom leaves out the operator: no send to it" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
+assert_contains "the sudo-asks group whose allowFrom leaves out the operator: the card goes to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args")"
 printf '{"operator_id": 4242, "notice_chat_id": "%s"}\n' "$SC" > "$tmp/sudo-str.json"
 : > "$tmp/curl.args"
 card_out=$(CARD_SUDO="$tmp/sudo-str.json" CARD_ACCESS="$tmp/sc-access.json" card --card abcdefgh --operator 4242 --session S1)
