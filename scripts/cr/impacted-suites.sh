@@ -20,6 +20,9 @@
 #       whose text references the file's basename — or, for a slash command or
 #       skill, `/<name>`. A changed *.sh whose stem holds a `-` or `_` is also
 #       matched by its bare stem (`guard_rc block-foo`, no .sh).
+#       A nested extensionless name under 6 characters (`bus`, `diff`) is
+#       matched by `/<name>` and by an explicit source line, never by a variable
+#       assignment of it or by an import of another module of that name.
 #       A changed suite lists itself. --shell keeps only
 #       test-*.sh (what run-shell-tests.sh can run); the *.test.mjs / .js / .ts
 #       suites are listed without it and are run by their own runner — see
@@ -670,7 +673,7 @@ grep -E "$suite_re" "$work/tree" > "$suites" || grep_rc=$?   # rc 1 = none
 [ "$grep_rc" -le 1 ] || io_fail "listing suites"
 # Basenames that name nothing on their own: match them by "<parent>/<name>"
 # (a repo-root file has no parent, so it falls back to the bare name).
-generic_re='^(README\.md|CLAUDE\.md|SKILL\.md|CHANGELOG\.md|index\.(js|mjs|ts)|package\.json|package-lock\.json|\.gitignore|LICENSE)$'
+generic_re='^(README\.md|CLAUDE\.md|SKILL\.md|CHANGELOG\.md|index\.(js|mjs|ts)|package\.json|package-lock\.json|plugin\.json|\.gitignore|LICENSE)$'
 
 # needle_ere <literal> — one ERE per needle: a literal bounded so `install.sh`
 # never matches `uninstall.sh` and `/pr-check` never matches `/pr-check_x`.
@@ -742,6 +745,13 @@ file_literal() {
     fi
 }
 
+short_name_min=6
+short_bare_name() {
+    local f="$1" name="${1##*/}"
+    [ "${f#*/}" != "$f" ] || return 1
+    case "$name" in *[-_.]*) return 1 ;; esac
+    [ "${#name}" -lt "$short_name_min" ]
+}
 src_lead='(^[[:space:]]*[({]?|^[[:space:]]*[^#[:space:]].*[[:space:];&|({])'
 # bare_source_ere <path> for a nested single-word extensionless
 # file (the ones file_literal names `/<name>`), two EREs that match a reference
@@ -1342,7 +1352,9 @@ while [ -s "$front" ]; do
     : > "$work/importkeys" || io_fail "resetting import keys"
     while IFS= read -r f; do
         name="${f##*/}"
-        printf '%s\n' "$name" >> "$work/importkeys" || io_fail "writing an import key"
+        if ! short_bare_name "$f"; then
+            printf '%s\n' "$name" >> "$work/importkeys" || io_fail "writing an import key"
+        fi
         case "$name" in
             *.py|*.js|*.mjs|*.cjs|*.ts) printf '%s\n' "${name%.*}" >> "$work/importkeys" || io_fail "writing an extensionless import key" ;;
         esac
@@ -1358,7 +1370,9 @@ while [ -s "$front" ]; do
             *) src_pre='([^#]*[^A-Za-z0-9_.-])?'; dir_pre='([^[:space:]]*/)?' ;;
         esac
         { printf '%s(source|\\.)[[:space:]]%s' "$src_lead" "$src_pre"; needle_tail_ere "$lit"; printf '\n'; } >> "$work/srcpats" || io_fail "writing a source-edge pattern"
-        { printf '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*\\+?=.*'; needle_ere "$lit"; printf '\n'; } >> "$work/asgpats" || io_fail "writing an assignment pattern"
+        if ! short_bare_name "$f"; then
+            { printf '^[[:space:]]*(export[[:space:]]+|local[[:space:]]+|readonly[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*\\+?=.*'; needle_ere "$lit"; printf '\n'; } >> "$work/asgpats" || io_fail "writing an assignment pattern"
+        fi
         { printf 'shellcheck[[:space:]]+source=%s' "$dir_pre"; needle_tail_ere "$lit"; printf '\n'; } >> "$work/dirpats" || io_fail "writing a directive pattern"
         bare_source_ere "$f" "$work/srclits" >> "$work/srcpats" || io_fail "writing a bare source-edge pattern"
     done < "$front"
