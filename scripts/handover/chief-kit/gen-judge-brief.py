@@ -266,7 +266,8 @@ def last_judged(vdir, pr, head):
     return best
 
 
-GH = os.environ.get('GEN_JUDGE_BRIEF_GH') or 'gh'  # gh-main-ok: permission-dependent answer
+GH_READ = os.path.join(ANCHOR, 'scripts', 'lib', 'gh-read.sh')
+GH = os.environ.get('GEN_JUDGE_BRIEF_GH') or (GH_READ if os.path.isfile(GH_READ) else 'gh')
 
 
 def live_head(pr):
