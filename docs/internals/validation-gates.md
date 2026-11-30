@@ -261,7 +261,7 @@ FAIL row of its own in either run, is a `CAP-ALERT`: `run-shell-tests.sh` prints
 the line, counts the suite `ran 0` in the shard manifest and does not fail the
 run, except for a suite the diff changes or impacts on a pull-request run
 (`SUITE_IMPACTED_FROM_BASE` set), which fails the run and is named in a
-`CAP-FAIL` line. CI uploads the lines as a `cap-alerts-*` artifact and writes a job-summary
+`CAP-FAIL` line. CI uploads the `CAP-ALERT` lines as a `cap-alerts-*` artifact and writes a job-summary
 line for each shard that raised one. A suite that prints a FAIL row of its own
 still exits 1, cap hit or not. For a suite on a trust path
 (`scripts/ci/ci-trust-paths.txt`), a timed-out row (`got 124`) counts as a FAIL
