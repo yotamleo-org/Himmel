@@ -31,8 +31,7 @@ must() {
 }
 
 new_repo() {
-    mkdir -p "$1/scripts/cr" "$1/scripts/lib"
-    cp "$REPO_ROOT/.pre-commit-config.yaml" "$1/"
+    mkdir -p "$1/scripts/cr" "$1/scripts/lib" && cp "$REPO_ROOT/.pre-commit-config.yaml" "$1/"
 }
 
 stand_in_library() {
