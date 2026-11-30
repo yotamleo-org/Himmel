@@ -6,7 +6,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
-import { buildCostModel, buildRouteSection, readCost, readCostAsync, readPhaseCostRows, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
+import { buildCostModel, buildRouteSection, readCost, readRouteCalls, readCostAsync, readPhaseCostRows, storeScans, type LedgerRow, type PhaseCostRow, type RouteCallRow } from "../cost";
 import { mountCost, renderCost } from "../public/cost.js";
 
 const cleanups: (() => void)[] = [];
@@ -392,6 +392,32 @@ test("cost route: a Haiku rule shows its share of calls over 100,000 prompt toke
   const by = (id: string) => s.lines.find((l) => l.id === id)!;
   expect(by("rule:H10")).toMatchObject({ calls: 20, over: 2, share: 0.1, flag: false });
   expect(by("rule:H11")).toMatchObject({ calls: 10, over: 3, share: 0.3, flag: true });
+});
+
+test("cost route: the flag reads only the Haiku launches of a rule, and a row's over count never exceeds its calls", () => {
+  const ledger = [lrow({ route_id: "h10h10h10h10", rule: "H10" })];
+  const haiku = (o: Partial<RouteCallRow>) => call({ route_id: "h10h10h10h10", rule: "H10", effective_model: "claude-haiku-5-5", ...o });
+  const sonnet = (o: Partial<RouteCallRow>) => call({ route_id: "h10h10h10h10", rule: "H10", effective_model: "claude-sonnet-5-5", ...o });
+  const mixed = buildRouteSection([haiku({ tool_use_id: "a", calls: 10, calls_over_100k: 0 }), sonnet({ tool_use_id: "b", calls: 10, calls_over_100k: 10 })], ledger, DAY);
+  expect(mixed.lines[0]).toMatchObject({ calls: 20, over: 10, flag: false });
+  const masked = buildRouteSection([haiku({ tool_use_id: "a", calls: 10, calls_over_100k: 5 }), sonnet({ tool_use_id: "b", calls: 100, calls_over_100k: 0 })], ledger, DAY);
+  expect(masked.lines[0].flag).toBe(true);
+  const odd = buildRouteSection([haiku({ tool_use_id: "a", calls: 2, calls_over_100k: 9 })], ledger, DAY);
+  expect(odd.lines[0]).toMatchObject({ calls: 2, over: 2, share: 1 });
+});
+
+test("cost route: the counters survive a read from the store, and a stored row without them leaves the share unset", () => {
+  const dir = mkdtempSync(join(tmpdir(), "cost-route-store-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const store = join(dir, "usage");
+  mkdirSync(store);
+  const haiku = { effective_model: "claude-haiku-5-5", route_id: "h10h10h10h10", rule: "H10" };
+  const rows = [call({ ...haiku, tool_use_id: "a", calls: 4, calls_over_100k: 1 }), call({ ...haiku, tool_use_id: "b" })];
+  writeFileSync(join(store, "records.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
+  const stored = readRouteCalls({ HIMMEL_USAGE_STORE: store, PATH: process.env.PATH });
+  expect(stored.map((r) => [r.calls, r.calls_over_100k])).toEqual([[4, 1], [undefined, undefined]]);
+  const s = buildRouteSection(stored, [lrow({ route_id: "h10h10h10h10", rule: "H10" })], DAY);
+  expect(s.lines[0]).toMatchObject({ launches: 2, calls: 4, over: 1, share: 0.25, flag: true });
 });
 
 test("cost route: a rule whose calls carry no prompt size shows no share and no flag, and a non-Haiku rule is never flagged", () => {

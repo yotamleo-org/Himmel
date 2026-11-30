@@ -676,7 +676,8 @@ export function lintInputs() {
   const read = (root, file, prefix = '') => {
     const path = join(root, file);
     const fm = parseFrontmatter(path);
-    return { file, ...fm, name: `${prefix}${fm.name ?? file.replace(/\.md$/, '')}`, body: readFileSync(path, 'utf8') };
+    const body = readFileSync(path, 'utf8').replace(/^---\r?\n[\s\S]*?\r?\n---/, '');
+    return { file, ...fm, name: `${prefix}${fm.name ?? file.replace(/\.md$/, '')}`, body };
   };
   const plugin = join(REPO_ROOT, 'marketplace', 'plugins', 'himmel-ops', 'agents');
   const agents = [

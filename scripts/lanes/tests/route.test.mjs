@@ -798,6 +798,8 @@ for (const [id, type, kind] of HAIKU_ROWS) {
     const trusted = realCli(['verify', '--helper', '--agent-type', type, '--model', 'haiku', '--effort', 'medium', '--session-trust', 'yes']);
     assert.equal(trusted.status, 1);
     assert.equal(out(trusted).differences[0].field, 'refusal');
+    assert.match(out(trusted).route.next, /ask kind research/);
+    assert.equal(realCli(['verify', '--helper', '--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium', '--session-trust', 'yes']).status, 0, 'the Sonnet fallback is the research route');
   });
 }
 
@@ -816,6 +818,9 @@ test('table lint (I7): the real files carry the paragraphs, and removing one is 
   assert.equal(edit.length, 1);
   assert.match(edit[0], /edit-runner.*real-check paragraph/);
   assert.deepEqual(lintTable(REAL, { ...INPUTS, agents: withoutParagraph('ticket-auditor', PARAGRAPHS.check) }), [], 'a read-only helper needs only the keep-working paragraph');
+  const metaOnly = withoutParagraph('ticket-auditor', PARAGRAPHS.keep).map((a) => (a.name === 'ticket-auditor' ? { ...a, description: PARAGRAPHS.keep } : a));
+  assert.match(lintTable(REAL, { ...INPUTS, agents: metaOnly })[0], /ticket-auditor.*keep-working paragraph/);
+  assert.ok(INPUTS.agents.every((a) => !a.body.startsWith('---')), 'agent bodies exclude the frontmatter');
 });
 
 test('table lint: a kind named by the agent-type map with no row is reported', () => {

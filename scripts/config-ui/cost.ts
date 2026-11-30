@@ -311,7 +311,7 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
   for (const l of ledger) if ((l.event === "ask" || l.event === "step") && l.route_id && l.rule) ruleOf.set(l.route_id, l.rule);
   const unrankedRoutes = new Set(ledger.filter((l) => l.event === "ask" && l.ranked === false && l.route_id).map((l) => l.route_id));
   const firstDay = [...ledgerDays].sort()[0] ?? null;
-  type Group = { line: RouteLine; asked: string[]; effective: string[]; haiku: boolean };
+  type Group = { line: RouteLine; asked: string[]; effective: string[]; haikuCalls: number; haikuOver: number };
   const groups = new Map<string, Group>();
   let noRoute = 0;
   for (const r of mine) {
@@ -322,11 +322,12 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
     const id = routed ? `rule:${ruleOf.get(r.route_id)}` : `${baseline ? "baseline" : "none"}:${who}`;
     const name = routed ? `Rule ${ruleOf.get(r.route_id)}` : baseline ? `Before the ledger: ${who}` : `No route: ${who}`;
     let g = groups.get(id);
-    if (!g) { g = { line: { id, name, baseline, launches: 0, asked: "", effective: "", drift: 0, unknown: 0, calls: 0, over: 0, share: null, flag: false }, asked: [], effective: [], haiku: false }; groups.set(id, g); }
+    if (!g) { g = { line: { id, name, baseline, launches: 0, asked: "", effective: "", drift: 0, unknown: 0, calls: 0, over: 0, share: null, flag: false }, asked: [], effective: [], haikuCalls: 0, haikuOver: 0 }; groups.set(id, g); }
     g.line.launches++;
-    g.line.calls += count(r.calls);
-    g.line.over += count(r.calls_over_100k);
-    if (/haiku/i.test(r.effective_model)) g.haiku = true;
+    const calls = count(r.calls), over = Math.min(count(r.calls_over_100k), calls);
+    g.line.calls += calls;
+    g.line.over += over;
+    if (/haiku/i.test(r.effective_model)) { g.haikuCalls += calls; g.haikuOver += over; }
     if (["model", "effort", "both"].includes(r.drift)) g.line.drift++;
     if (r.drift === "unknown") g.line.unknown++;
     if (r.asked_model || r.asked_effort) g.asked.push(`${plain(r.asked_model ?? "") || "-"}/${r.asked_effort ?? "-"}`);
@@ -334,7 +335,7 @@ export function buildRouteSection(calls: RouteCallRow[], ledger: LedgerRow[], da
   }
   const lines = [...groups.values()].map((g) => {
     const share = g.line.calls > 0 ? g.line.over / g.line.calls : null;
-    return { ...g.line, asked: seen(g.asked) || "not asked", effective: seen(g.effective), share, flag: g.haiku && share !== null && share > OVER_STEP_FLAG };
+    return { ...g.line, asked: seen(g.asked) || "not asked", effective: seen(g.effective), share, flag: g.haikuCalls > 0 && g.haikuOver / g.haikuCalls > OVER_STEP_FLAG };
   })
     .sort((a, b) => b.launches - a.launches || a.id.localeCompare(b.id));
 
