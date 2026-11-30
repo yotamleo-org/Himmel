@@ -128,6 +128,46 @@ else
     fail "subagent policy lost the independent-review exception"
 fi
 
+echo "== Case G3: subagent rule splits fork from fresh child =="
+if grep -q 'fork' <<< "$subagent_rule" && grep -q 'fresh child' <<< "$subagent_rule"; then
+    pass "subagent policy names the fork and the fresh child"
+else
+    fail "subagent policy has no fork-versus-fresh routing"
+fi
+if grep -q 'TIER: <reason>' <<< "$subagent_rule" && grep -q 'ESCALATION: <reason>' <<< "$subagent_rule"; then
+    pass "subagent policy names the TIER:/ESCALATION: marker"
+else
+    fail "subagent policy does not name the TIER:/ESCALATION: marker"
+fi
+if grep -q 'outlives' <<< "$subagent_rule" && ! grep -qi 'every dispatch carries a RETASK' <<< "$subagent_rule"; then
+    pass "subagent policy scopes RETASK to a dispatch that outlives the turn"
+else
+    fail "subagent policy still demands RETASK on every dispatch"
+fi
+if grep -q 'it inherits nothing' <<< "$subagent_rule"; then
+    fail "subagent policy still says every child inherits nothing"
+else
+    pass "subagent policy no longer says every child inherits nothing"
+fi
+inline_sentence=$'Inline\nimplementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]'
+if [[ "$subagent_rule" == *"$inline_sentence"* ]]; then
+    pass "subagent policy keeps the inline-implementation sentence byte for byte"
+else
+    fail "subagent policy changed the inline-implementation sentence"
+fi
+
+echo "== Case G4: one graphify routing =="
+if grep -q 'this line wins over the section below' "$REPO_ROOT/CLAUDE.md"; then
+    fail "CLAUDE.md still carries the 'this line wins' override"
+else
+    pass "CLAUDE.md carries no 'this line wins' override"
+fi
+if grep -E -q '(graphify|worker-graph\.sh) query "<question>"' "$REPO_ROOT/CLAUDE.md"; then
+    fail "CLAUDE.md still sends a sentence to graph query"
+else
+    pass "CLAUDE.md sends no sentence to graph query"
+fi
+
 # Case H (venv-gated): the REAL installer over the committed file changes no
 # himmel-owned byte (everything outside the upstream-owned `## graphify`
 # section) and is idempotent. The section's own wording moves with the graphify

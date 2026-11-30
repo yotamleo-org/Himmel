@@ -64,7 +64,39 @@ re-measure recipe:
 delegate work you'd finish in a handful of tool calls, and never spawn a
 subagent to verify your own work; both multiply cost without improving the
 result. (Reviewing a diff you did not author is independent review, not
-self-verification.) Brief every child fully — it inherits nothing.
+self-verification.) Brief every fresh child fully: it inherits no conversation.
+A `fork` is the exception, below.
+
+**Warm fork or fresh child.** Two kinds of child, with separate break-even rules
+(operator cost-burn audit 2026-11-30, decisions 1782 and 1783):
+
+| | Warm fork (`subagent_type: "fork"`) | Fresh child (any other type) |
+|---|---|---|
+| Inherits | the parent's conversation, prompt cache and model | no conversation; it still loads `CLAUDE.md`, plugins and its own window |
+| Model and effort | omit both (`guard-subagent-model.sh` exempts fork) | name the model; raise effort before tier |
+| Brief | the task only: the context is already there | full: goal, paths, what is ruled out |
+| Pays off when | a side task of at most 3 turns on a chief (~300k context) or 8 on a worker (~120k): the child reads the warm prefix from cache instead of writing a cold one | the work is scoped: Haiku at medium for scoped reads, extraction under 100k or a specified edit list ending in a machine check; Sonnet at medium for 4 or more tool rounds or 10 or more files you need not keep |
+| Never | when the parent's history holds an inbound RETASK token (the fork would inherit the secret), or for multi-turn chief implementation (the inline guard's concern, carried into a copy of the chief) | for verifying your own work |
+
+The audit's cost basis: a warm cache read costs about 0.05x of input against
+1.25x to 2x for a cold cache write, so a fork wins only while its turns stay few
+on a large parent; Haiku 5.5 under 100k ingests tool output far cheaper than an
+Opus fork reads its cache, and Sonnet wins once the work runs past about 4 rounds
+or 10 files.
+
+A skill's `context: fork` frontmatter is **not** a warm fork. Claude Code starts a
+new subagent of the skill's `agent:` type (default `general-purpose`) with the
+skill content as its prompt, and that subagent does not see the conversation
+history (code.claude.com/docs/en/skills, "Run skills in a subagent"). For these
+rules it is a fresh child.
+
+**The prompt markers.** `guard-agent-model.sh` reads lines of their own in the
+dispatch prompt, each with a real reason (not empty, not a placeholder such as
+`test` or `n/a`). A general-purpose or untyped helper on Opus is denied without
+`TIER: <reason>` or `ESCALATION: <reason>`; a Fable dispatch, and a judge whose
+model is overridden off Opus, are denied without `ESCALATION: <reason>`; an Opus
+dispatch at high effort or above is denied without `EFFORT: <reason>` or
+`ESCALATION: <reason>`. [enforced: guard-agent-model]
 
 **A subagent earns its place by isolation, parallelism or a fresh view** —
 nothing else pays for its context, tokens and lossy hand-off. Signal to
@@ -111,7 +143,7 @@ OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PH
 **egress**, which `scripts/guardrails/egress-matrix.json` governs authoritatively
 per corpus, so the sentence is not "dispatch Grok to salus today".
 
-**RETASK channel:** every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as a direct message quoting it (a narrowing or halt needs no token) and never widens permissions. → `docs/internals/retask-channel.md`
+**RETASK channel:** a dispatch that outlives the caller's turn or accepts messages (a background child, a worker, a teammate) carries a RETASK block with a fresh nonce; a one-shot foreground helper that returns within the turn needs none. A revision arrives only as a direct message quoting it (a narrowing or halt needs no token) and never widens permissions. → `docs/internals/retask-channel.md`
 
 ### Adding a rule — pick the cheapest layer
 **Default to lean-invoke** (a slash command run on demand). Escalate to
@@ -176,8 +208,9 @@ second hop (cross-repo, historic), via
 refused; `--collections` is NOT a qmd flag — silently ignored, searching
 everything while looking scoped); a qmd miss is NOT evidence a fact is absent.
 **graphify explains structure**
-(`bash scripts/graphify/worker-graph.sh query|explain|path "<x>"`; the bare
-`graphify` form fails in a worktree) — only code files, `name()` symbols, glossary terms and `/command`/plugin/skill/hook names
+(`bash scripts/graphify/worker-graph.sh explain|path "<symbol>"`; a query on a
+sentence is noise, and the bare `graphify` form fails in a worktree; root
+`CLAUDE.md` carries this routing once, in its `## graphify` section) — only code files, `name()` symbols, glossary terms and `/command`/plugin/skill/hook names
 merge across files; other same-name concepts, and code symbols defined in 2+ files, stay separate (pick one with `path::symbol`).
 An hourly or incremental refresh can leave a merge stale, so confirm a `graphify path` miss with grep.
 Luna's hot cache

@@ -291,22 +291,23 @@ Jira absolute-path invocation, the qmd `--collections` trap and the egress
 clause stayed inline verbatim, because a directive behind a lookup is a dead
 directive.
 
-**The `## graphify` section stays as verbatim upstream text.** `graphify install --platform claude` writes a stock `## graphify`
+**The `## graphify` section is the installer's anchor.** `graphify install --platform claude` writes a stock `## graphify`
 section into the project `CLAUDE.md` on every run (`graphifyy`
 `install.py: claude_install` → `_replace_or_append_section`: replace the
 section in place if a line is exactly `## graphify`, else append at EOF), and
 it is the same command that upgrades the hook-guard hooks and the user skill,
 so it recurs. After such a run, re-apply himmel's hook pricing with
 `bash scripts/lib/graphify-bin.sh price-hooks`, because the installer
-restores the stock four-tool, no-timeout entries. The section is therefore **upstream-owned**: himmel keeps exactly
-what the installer writes, unmodified, so a reinstall or upgrade is a no-op
-(or a clean upstream text bump), never a conflict. himmel's own rules live
-entirely OUTSIDE the section; where they conflict, the RULES above it win. The stock
+restores the stock four-tool, no-timeout entries. The stock
 section teaches the bare `graphify` command, which failed 35 of 58 times from a
-worktree; the verbatim claim stays true because the section is not
-edited. The fix is the Retrieval routing rule above it, which names
-`bash scripts/graphify/worker-graph.sh`, and `scripts/ci/check-taught-search-forms.sh`
-keeps every other taught file on a working form. Likewise
+worktree, and starts every codebase question with a sentence query. So himmel
+keeps the heading and its bullet structure but rewrites the routing bullet: it
+is the one place root `CLAUDE.md` routes graphify (`bash scripts/graphify/worker-graph.sh
+explain|path`), and the Retrieval routing rule above it covers qmd only. A
+reinstall puts the stock text back; `scripts/ci/test-check-taught-search-forms.sh`
+fails on a bare form in the section and `scripts/ci/test-check-claude-md-budget.sh`
+on a sentence query, so the rewrite is redone in that PR.
+`scripts/ci/check-taught-search-forms.sh` keeps every other taught file on a working form. Likewise
 `scripts/ci/check-no-absent-search-tools.sh` fails when an agent `tools:` line
 or a hook refusal names the Grep or Glob tool, which sessions here do not load.
 The budget gate
