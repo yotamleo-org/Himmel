@@ -20,7 +20,6 @@
           "scripts/config-ui/tests/ui-verb.test.ts": 1,
           "scripts/himmel-run/tests/index-store.test.ts": 2,
           "scripts/hooks/stop-queue.test.mjs": 2,
-          "scripts/lanes/tests/kill-tree.test.mjs": 3,
           "scripts/lib/settings-lock.test.mjs": 1,
           "scripts/peer-bridge/reader.test.ts": 1,
           "scripts/telegram/bus.test.ts": 1,
