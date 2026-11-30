@@ -95,7 +95,7 @@ session with a turn in the window (an upper bound on the sessions that loaded th
 |---|---|---|---|---|
 | memory file (not the index) | 11-28 01:14:21, one file | 41 | 0 | no rewrite seen |
 | memory file | 11-28 03:13:48, one file | 42 | 0 | no rewrite seen |
-| memory files | 11-28 06:00 to 06:31, 13 files | 65 | 0 | no rewrite seen |
+| memory files | 11-28 06:00 to 06:31, 13 files | 65, counted only to 06:36:00 | 0 until 06:36:00; cluster B starts at 06:36:44, 5.7 min after the last write | **not cleared** for the last 5.7 min: its tool-list change precedes cluster B, see Result 1 |
 | memory files | 11-29 00:35 to 00:45, 151 files | 23 | 0 | no rewrite seen |
 | memory files | 11-29 01:25 to 01:35, about 650 files | 36 | 0 | no rewrite seen |
 | memory index `MEMORY.md` | 11-29 06:18:13 | 24 | 0 | no rewrite seen |
@@ -107,11 +107,14 @@ session with a turn in the window (an upper bound on the sessions that loaded th
 | hook scripts | at least 60 primary pulls 11-30 03:58 to 15:24 | 166 across the day | 0 | no rewrite seen (indirect: hook text never enters the prompt) |
 | nested `CLAUDE.md` | commit 11-29 20:21 (hooks folder) | no session shown to load it | n/a | **unmeasured** |
 | local settings (`settings.local.json`) | no edit seen | n/a | n/a | **unmeasured** |
-| a tool-list change mid-session (for example an MCP server dropping its tools) | clusters A, B, C | n/a (no live-session count: see the cluster table) | 59 rewriting turns in the three clusters; a tool-list change precedes 23 of the 50 main-session ones | **breaks (associated, not reproduced)**, see Result 1 |
+| a tool-list change mid-session (for example an MCP server dropping its tools) | clusters A, B, C | n/a (no live-session count: see the cluster table) | 59 rewriting turns in the three clusters; a tool-list change precedes 23 of the 50 main-session ones | **associated with rewrites (not reproduced)**, see Result 1 |
 
-"No rewrite seen" means no large drop in cache read: a partial invalidation that keeps
-at least half of the previous read is not flagged (see Limits). Each memory row's window
-runs from its first edit to 15 to 35 minutes after its last; the hook-script row is one
+"No rewrite seen" means no turn met the detector's criteria (a read under half the
+previous turn's, more created than read, a previous read of at least 20,000): a partial
+invalidation that keeps at least half of the previous read, or a collapse the criteria
+exclude, is not flagged (see Limits). Each memory row's window
+runs from its first edit to 15 to 35 minutes after its last, cut at the onset of a
+cluster where one begins sooner (the 06:00 row); the hook-script row is one
 all-day aggregate (03:58 to 15:31), not a per-edit window.
 
 The memory rows are the strongest: about 820 file writes over five bursts with up to 65
@@ -143,8 +146,9 @@ proposed yet; nested `CLAUDE.md` and local settings stay open until the VM slice
 
 Per edit kind, one session with a stable context, one edit, one turn, read
 `cache_read_input_tokens` and `cache_creation_input_tokens` from that turn, and prove the
-session picked the edit up (the turn quotes the new text, or the transcript shows the
-reload); a turn that never loaded the edit proves nothing. Each kind at
+session picked the edit up (a transcript event shows the reload, or a fresh marker in
+the edited text reaches the turn with no file-read tool in reach, so the model cannot
+have read the file itself); a turn that never loaded the edit proves nothing. Each kind at
 least twice with a no-edit control between: user, project and local settings, root and
 nested `CLAUDE.md`, memory index and file, a hook script. Plus the two mechanisms found
 here: (a) disconnect and reconnect an MCP server mid-session, once with the same tool list
