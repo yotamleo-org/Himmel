@@ -2215,7 +2215,7 @@ tick_title_index() {
     done
     [ "${#live[@]}" -gt 0 ] || return 0
     local tcache tlist tf tsz tmt tti tk tline tgrep idx="" newc=""
-    local -A tseen=() trawl=() tlines=() tfk=() tfnew=()
+    local -A tseen=() trawl=() tlines=() tfk=() tfnew=() tdup=()
     local -a tfiles=()
     tcache="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-title-index-$(printf '%s' "${live[*]} ${TICK_FORK_WINDOW_MIN:-1440}" | cksum | cut -d' ' -f1)"
     if [ -r "$tcache" ]; then
@@ -2239,6 +2239,8 @@ tick_title_index() {
         tgrep="$(printf '%s\0' "${tfiles[@]}" | xargs -0 grep -aHoE '"customTitle":"([^"\\]|\\.)*"' 2>/dev/null)" || true  # swallow-ok: grep exits 1 on a batch with no title, but the lines it did print are kept
         while IFS= read -r tline; do
             [ -n "$tline" ] || continue
+            [ -z "${tdup[$tline]:-}" ] || continue
+            tdup[$tline]=1
             tf="${tline%:\"customTitle\":*}"
             tfnew[$tf]+="${tline#"$tf":}"$'\n'
             idx+="$tline"$'\n'

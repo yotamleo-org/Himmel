@@ -175,6 +175,9 @@ rm -f "$W/titles/pr/a.jsonl"
 run_index
 check 'titles: a transcript that left the window leaves the index' "$W/titles/pr/b.jsonl:\"customTitle\":\"beta\"
 $W/titles/pr/c.jsonl:\"customTitle\":\"gamma\"" "$tick_title_idx"
+printf '%s\n' '{"customTitle":"delta"}' '{"x":1}' '{"customTitle":"delta"}' > "$W/titles/pr/d.jsonl"
+run_index
+check 'titles: a title a transcript repeats is listed and kept once' '1' "$(grep -c "$W/titles/pr/d.jsonl" "$W"/state/tick-title-index-*)"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS: all tick CPU cache checks"; exit 0; fi
