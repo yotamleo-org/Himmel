@@ -240,21 +240,21 @@ name_list() {
     jq -r --arg p "$p" --arg k "$key" '.profiles[$p][$k] // [] | .[]' "$REGISTRY"
 }
 
+warn_unmatched() {
+    awk -F'\t' -v p="$1" -v k="$2" 'FILENAME == ARGV[1] { want[++c] = $0; next } { have[$2] = 1 } END { for (i = 1; i <= c; i++) if (!(want[i] in have)) printf "antigravity-profiles: profile %c%s%c: %s name %c%s%c matched no skill\n", 39, p, 39, k, 39, want[i], 39 > "/dev/stderr" }' "$WORK/skill-names" "$3"
+}
+
 filter_skills() {
-    local p="$1" out="$2" n
+    local p="$1" out="$2"
     : > "$WORK/skill-names"
     if jq -e --arg p "$p" '.profiles[$p] | has("skillAllow")' "$REGISTRY" >/dev/null 2>&1; then
         name_list "$p" skillAllow > "$WORK/skill-names"
-        while IFS= read -r n; do
-            cut -f2 "$out" | grep -qxF -- "$n" || echo "antigravity-profiles: profile '$p': skillAllow name '$n' matched no skill" >&2
-        done < "$WORK/skill-names"  # read-sink-ok: the registry-validated names list under $WORK
+        warn_unmatched "$p" skillAllow "$out"
         awk -F'\t' 'FILENAME == ARGV[1] { keep[$0] = 1; next } ($2 in keep)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered" || die 2 "profile '$p': skillAllow filter failed"
         cat "$WORK/skill-filtered" > "$out"
     fi
     name_list "$p" excludeSkills > "$WORK/skill-names"
-    while IFS= read -r n; do
-        cut -f2 "$out" | grep -qxF -- "$n" || echo "antigravity-profiles: profile '$p': excludeSkills name '$n' matched no skill" >&2
-    done < "$WORK/skill-names"  # read-sink-ok: the registry-validated names list under $WORK
+    warn_unmatched "$p" excludeSkills "$out"
     awk -F'\t' 'FILENAME == ARGV[1] { drop[$0] = 1; next } !($2 in drop)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered" || die 2 "profile '$p': excludeSkills filter failed"
     cat "$WORK/skill-filtered" > "$out"
 }
