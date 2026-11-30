@@ -294,14 +294,22 @@ out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip7.json" bash "$DEDUPE" --prune-gone -
 NAME="--prune-gone --apply prunes 3000 gone entries in one run (the deletion list is larger than one argument can be)"
 if [ "$rc" -eq 0 ] && [ "$(jq '.plugins["big@himmel"] | length' "$T/ip7.json")" = 1 ]; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[${out:0:300}]"; fi
 
+REALJQ="$(command -v jq)"
+# shellcheck disable=SC2016
+mkdir -p "$T/jqfail" && printf '#!/usr/bin/env bash\nfor a in "$@"; do [ "$a" != "-R" ] || exit 5; done\nexec "%s" "$@"\n' "$REALJQ" > "$T/jqfail/jq" && chmod +x "$T/jqfail/jq" || exit 2
+printf '%s\n' '{"version":2,"plugins":{"c@himmel":[{"scope":"project","projectPath":"/gone/c9","installPath":"x"}]}}' > "$T/ip9.json"; sum9="$(cksum < "$T/ip9.json")"
+out="$(PATH="$T/jqfail:$PATH" HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip9.json" bash "$DEDUPE" --prune-gone --apply 2>&1)"; rc=$?
+NAME="--prune-gone --apply stops with exit 1 and no write when the deletion list cannot be built"
+if [ "$rc" -eq 1 ] && [ "$(cksum < "$T/ip9.json")" = "$sum9" ] && [[ "$out" != *"applied:"* ]] && ! ls "$T"/ip9.json.bak-* >/dev/null 2>&1; then _pass "$NAME"; else _fail "$NAME" "rc=$rc out=[$out]"; fi
+
 mkdir -p "$T/bs\\live" || exit 2
 jq -n --arg live "$T/bs\\live" --arg gone "$T/bs\\gone" '{version:2,plugins:{"bs@himmel":[{scope:"project",projectPath:$live,installPath:"x"},{scope:"project",projectPath:$gone,installPath:"x"}]}}' > "$T/ip8.json"
 out="$(HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip8.json" bash "$DEDUPE" --prune-gone 2>&1)"
 NAME="a project path holding a backslash is read as written: the live one is kept, only the gone one is counted"
 if [[ "$out" == *"gone 1 of 2"* ]]; then _pass "$NAME"; else _fail "$NAME" "out=[$out]"; fi
-HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip8.json" bash "$DEDUPE" --prune-gone --apply >/dev/null 2>&1
-NAME="--prune-gone --apply removes the gone backslash path and keeps the live one"
-if [ "$(jq -r '[.plugins["bs@himmel"][].projectPath] | join(",")' "$T/ip8.json")" = "$T/bs\\live" ]; then _pass "$NAME"; else _fail "$NAME" "file=[$(cat "$T/ip8.json")]"; fi
+HIMMEL_INSTALLED_PLUGINS_JSON="$T/ip8.json" bash "$DEDUPE" --prune-gone --apply >/dev/null 2>&1; rc8=$?
+NAME="--prune-gone --apply removes the gone backslash path, keeps the live one and exits 0"
+if [ "$rc8" -eq 0 ] && [ "$(jq -r '[.plugins["bs@himmel"][].projectPath] | join(",")' "$T/ip8.json")" = "$T/bs\\live" ]; then _pass "$NAME"; else _fail "$NAME" "file=[$(cat "$T/ip8.json")]"; fi
 
 # A real uninstall failure still exits 1.
 cat > "$T/claude-fail" <<'EOF2'

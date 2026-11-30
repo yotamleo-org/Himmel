@@ -123,7 +123,11 @@ if [ "$PRUNE_GONE" -eq 1 ]; then
         exit 0
     fi
     gone_file="$(mktemp "${TMPDIR:-/tmp}/dpi-gone.XXXXXX")" || { echo "dedupe-plugin-installs: cannot make a scratch file" >&2; exit 1; }
-    printf '%s' "$gone_tsv" | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {key: (.[0] + "\t" + .[1] + "\t" + .[2]), value: true}) | from_entries' > "$gone_file"
+    if ! printf '%s' "$gone_tsv" | jq -R -s -c 'split("\n") | map(select(length > 0) | split("\t") | {key: (.[0] + "\t" + .[1] + "\t" + .[2]), value: true}) | from_entries' > "$gone_file" || [ ! -s "$gone_file" ]; then
+        rm -f "$gone_file"
+        echo "dedupe-plugin-installs: could not build the deletion list; nothing was written" >&2
+        exit 1
+    fi
     bak="$IPJSON.bak-$(date +%Y%m%d-%H%M%S)-$$"
     if cp -p "$IPJSON" "$bak" \
        && new_json="$(jq --slurpfile gone "$gone_file" '
