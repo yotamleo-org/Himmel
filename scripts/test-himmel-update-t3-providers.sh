@@ -68,6 +68,7 @@ exit 2
 STUB
 chmod +x "$AGY_STUB"
 export T3_PI_AGY_PROFILES="$AGY_STUB"
+export T3_PI_CODEX_PROFILES="$AGY_STUB"
 
 T3S="$HOME/.t3/userdata/settings.json"
 seed() {

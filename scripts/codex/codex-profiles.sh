@@ -379,6 +379,12 @@ check_profile() {
     plugin_state "$sel" || WHY="$WHY; plugin $sel is not written disabled in $CFG"
 }
 
+check_built() {
+    if [ -d "$WORK/gen/plugins/himmel-$1" ]; then check_profile "$1"; return; fi
+    WHY="; cannot build the plugin: $(head -n 1 "$WORK/$1.build.err")"
+    [ -d "$ROOT/plugins/himmel-$1" ] || WHY="; plugin missing$WHY"
+}
+
 smoke_line() {
     printf '%s %s: %s\n' "$1" "$2" "$3"
     [ "$1" = FAIL ] && SMOKE_RC=1
@@ -476,21 +482,13 @@ case "$MODE" in
         ;;
     check)
         for p in $SELECTED; do
-            if [ ! -d "$WORK/gen/plugins/himmel-$p" ]; then
-                WHY="; cannot build the plugin: $(head -n 1 "$WORK/$p.build.err")"
-            else
-                check_profile "$p"
-            fi
+            check_built "$p"
             if [ -z "$WHY" ]; then echo "OK codex_$p"; else echo "NOT OK codex_$p$WHY"; RC=1; fi
         done
         ;;
     exec)
         p="$ONE"
-        if [ ! -d "$WORK/gen/plugins/himmel-$p" ]; then
-            WHY="; cannot build the plugin: $(head -n 1 "$WORK/$p.build.err")"
-        else
-            check_profile "$p"
-        fi
+        check_built "$p"
         if [ -n "$WHY" ]; then echo "codex-profiles: codex_$p is not ready$WHY" >&2; exit 1; fi
         set_launch_argv "$p"
         rm -rf "$WORK"

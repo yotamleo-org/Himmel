@@ -3204,6 +3204,98 @@ else
 fi
 rm -rf "$c104r_t"
 
+c123_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c123.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+mkdir -p "$c123_t/home" "$c123_t/t3/userdata"
+printf '{"providerInstances":{}}\n' > "$c123_t/t3/userdata/settings.json"
+cat > "$c123_t/cx" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$C123_ARGV"
+case "$1" in
+    --list) printf '%s\n' "${C123_LIST_OUT-design}"; exit "${C123_LIST_RC:-0}" ;;
+    --check)
+        [ -z "${C123_CHECK_ERR:-}" ] || printf '%s\n' "$C123_CHECK_ERR" >&2
+        [ -z "${C123_CHECK_OUT:-}" ] || printf '%s\n' "$C123_CHECK_OUT"
+        exit "${C123_CHECK_RC:-0}" ;;
+esac
+exit 9
+STUB
+chmod +x "$c123_t/cx"
+c123_hash() { (cd "$c123_t/t3" && find . -type f | sort | while IFS= read -r f; do cksum "$f"; done) | cksum; }
+c123_prep() { : > "$c123_t/argv"; c123_before="$(c123_hash)"; }
+c123_run() {
+    C123_ARGV="$c123_t/argv" HIMMEL_DOCTOR_CODEX_PROFILES="$c123_t/cx" T3CODE_HOME="$c123_t/t3" HOME="$c123_t/home" \
+        bash "$DOC" --no-color --only C123 --root "$REPO_ROOT" 2>&1
+}
+c123_clean() {
+    local g
+    grep -q -v -x -E -e '--list' -e '--check --profile [A-Za-z0-9._-]+' "$c123_t/argv"; g=$?
+    if [ "$g" = 1 ] && [ "$(c123_hash)" = "$c123_before" ]; then
+        pass "$1: only --list/--check, T3 home unchanged"
+    else
+        fail "$1: argv=$(tr '\n' '|' < "$c123_t/argv") home $([ "$(c123_hash)" = "$c123_before" ] && echo same || echo CHANGED)"
+    fi
+}
+
+echo "== C123 D-OK: --check rc 0 -> OK, profile plugin current =="
+c123_prep; out="$(C123_CHECK_RC=0 C123_CHECK_OUT='OK codex_design' c123_run)"
+if grepq "$out" -F 'OK   C123-codex-profiles: codex_design: profile plugin current' && ! grepq "$out" -E '(WARN|INFO) C123'; then
+    pass "D-OK -> OK row"
+else
+    fail "D-OK -> $(printf '%s' "$out" | grep -A1 C123)"
+fi
+c123_clean D-OK
+
+echo "== C123 D-STALE: --check rc 1, another first reason -> WARN with the line and the --apply fix =="
+c123_prep; out="$(C123_CHECK_RC=1 C123_CHECK_OUT='NOT OK codex_design; plugin folder differs from what apply would generate' c123_run)"
+if grepq "$out" -F 'WARN C123-codex-profiles: NOT OK codex_design; plugin folder differs from what apply would generate' \
+    && grepq "$out" -F 'codex-profiles.sh --apply --profile design'; then
+    pass "D-STALE -> WARN"
+else
+    fail "D-STALE -> $(printf '%s' "$out" | grep -A1 C123)"
+fi
+c123_clean D-STALE
+
+echo "== C123 D-NOTSET: --check rc 1, first reason plugin missing -> INFO =="
+c123_prep; out="$(C123_CHECK_RC=1 C123_CHECK_OUT='NOT OK codex_design; plugin missing; marketplace.json does not list himmel-design; marketplace himmel-codex-profiles is not registered' c123_run)"
+if grepq "$out" -F 'INFO C123-codex-profiles: codex_design: not set up on this station' && ! grepq "$out" 'WARN C123'; then
+    pass "D-NOTSET -> INFO"
+else
+    fail "D-NOTSET -> $(printf '%s' "$out" | grep -A1 C123)"
+fi
+c123_clean D-NOTSET
+
+echo "== C123 D-LISTFAIL: --list non-zero -> one WARN naming the rc, no --check =="
+c123_prep; out="$(C123_LIST_RC=2 C123_LIST_OUT='' c123_run)"
+if [ "$(printf '%s\n' "$out" | grep -c 'WARN C123-codex-profiles')" = 1 ] && grepq "$out" -F 'rc=2' && ! grep -q -- '--check' "$c123_t/argv"; then
+    pass "D-LISTFAIL -> one WARN, no --check"
+else
+    fail "D-LISTFAIL -> $(printf '%s' "$out" | grep -A1 C123) argv=$(tr '\n' '|' < "$c123_t/argv")"
+fi
+c123_clean D-LISTFAIL
+
+echo "== C123 D-OTHER: --check rc 96 -> WARN naming the rc and the first stderr line =="
+c123_prep; out="$(C123_CHECK_RC=96 C123_CHECK_ERR='codex-profiles.sh: seam(s) T3_CP_REGISTRY differ from this session - refusing' c123_run)"
+if grepq "$out" 'WARN C123-codex-profiles' && grepq "$out" -F 'rc=96' && grepq "$out" -F 'seam(s) T3_CP_REGISTRY differ' && ! grepq "$out" 'OK   C123'; then
+    pass "D-OTHER -> WARN with rc and stderr"
+else
+    fail "D-OTHER -> $(printf '%s' "$out" | grep -A1 C123)"
+fi
+c123_clean D-OTHER
+rm -rf "$c123_t"
+
+echo "== C123 D-REAL: the real helper on an empty HOME and T3 home -> INFO, nothing written =="
+c123r_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c123r.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+mkdir -p "$c123r_t/home" "$c123r_t/t3"
+c123r_snap() { find "$c123r_t/home" "$c123r_t/t3" | sort | while IFS= read -r f; do ls -ld "$f"; done; }
+c123r_before="$(c123r_snap)"
+out="$(env -u HIMMEL_DOCTOR_CODEX_PROFILES -u T3_CP_REGISTRY -u T3_CP_AGY_PROFILES -u HIMMEL_CODEX_PROFILE_ROOT -u CODEX_HOME HOME="$c123r_t/home" T3CODE_HOME="$c123r_t/t3" bash "$DOC" --no-color --only C123 --root "$REPO_ROOT" 2>&1)"
+if grepq "$out" -F 'INFO C123-codex-profiles: codex_design: not set up on this station' && [ "$(c123r_snap)" = "$c123r_before" ]; then
+    pass "D-REAL -> INFO, HOME and T3 home unchanged"
+else
+    fail "D-REAL -> $(printf '%s' "$out" | grep -A1 C123) snapshot $([ "$(c123r_snap)" = "$c123r_before" ] && echo same || echo CHANGED)"
+fi
+rm -rf "$c123r_t"
+
 echo "== C117: an old Telegram chat key still set -> WARN; none -> OK =="
 c117_t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-c117.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
 mkdir -p "$c117_t/conf" "$c117_t/home"

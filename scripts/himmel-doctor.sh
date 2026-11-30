@@ -6508,6 +6508,36 @@ check_c104_agy_profiles() {
     rm -f "$err"
 }
 
+check_c123_codex_profiles() {
+    local prog="${HIMMEL_DOCTOR_CODEX_PROFILES:-$REPO_ROOT/scripts/codex/codex-profiles.sh}"
+    local err names rc p out first reason
+    [ -f "$prog" ] || return 0
+    err="$(mktemp "${TMPDIR:-/tmp}/c123.XXXXXX" 2>/dev/null)" || { emit WARN C123-codex-profiles "mktemp failed -- the Codex profiles were not read"; return 0; }
+    names="$(bash "$prog" --list 2>"$err")"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        emit WARN C123-codex-profiles "codex-profiles.sh --list failed rc=$rc: $(head -n 1 "$err")" "run it to see why: bash $prog --list"
+        rm -f "$err"
+        return 0
+    fi
+    for p in $names; do
+        out="$(bash "$prog" --check --profile "$p" 2>"$err")"; rc=$?
+        first="${out%%$'\n'*}"
+        case "$rc" in
+            0) emit OK C123-codex-profiles "codex_$p: profile plugin current" ;;
+            1)
+                reason="${first#"NOT OK codex_$p; "}"
+                if [ "$reason" != "$first" ] && [ "${reason%%;*}" = "plugin missing" ]; then
+                    emit INFO C123-codex-profiles "codex_$p: not set up on this station" "bash scripts/codex/codex-profiles.sh --apply --profile $p (operator), if you use Codex design threads in T3"
+                else
+                    emit WARN C123-codex-profiles "$first" "bash scripts/codex/codex-profiles.sh --apply --profile $p (operator)"
+                fi
+                ;;
+            *) emit WARN C123-codex-profiles "codex_$p: --check exited rc=$rc: $(head -n 1 "$err")" "run: bash $prog --check --profile $p" ;;
+        esac
+    done
+    rm -f "$err"
+}
+
 check_c105_memory_truth() {
     local script="$SELF_DIR/memory/check-memory-truth.sh" out rc n unchecked
     if [ ! -f "$script" ]; then
@@ -7005,6 +7035,7 @@ run_check C119 check_c119_unsigned_ready
 run_check C120 check_c120_build_unsigned
 run_check C121 check_c121_reviewer_effort
 run_check C122 check_c122_user_scope
+run_check C123 check_c123_codex_profiles
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

@@ -343,6 +343,16 @@ done
 out="$(env PATH="$T/farm" "$T/farm/bash" "$GEN" --check --profile design 2>&1)"; rc=$?
 expect_eq "C7 no codex CLI exits 1" "$rc" 1
 expect_ok "C7 the reason says so" grep -q 'codex CLI is not on PATH' <<<"$out"
+fresh
+out="$(AGY_STUB_RC=2 bash "$GEN" --check --profile design 2>/dev/null)"; rc=$?
+expect_eq "C8 a skill set that cannot be resolved is a reason, not an abort: rc 1" "$rc" 1
+expect_eq "C8 with no plugin folder the first reason is plugin missing" "$(printf '%s\n' "$out" | cut -d';' -f1-2)" "NOT OK codex_design; plugin missing"
+expect_ok "C8 the build failure is named" grep -q 'cannot build the plugin' <<<"$out"
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+out="$(AGY_STUB_RC=2 bash "$GEN" --check --profile design 2>/dev/null)"; rc=$?
+expect_eq "C8 with a plugin folder the first reason is the build failure" "$(printf '%s\n' "$out" | cut -d';' -f1-2)" "NOT OK codex_design; cannot build the plugin: stub refusal"
+AGY_STUB_RC=3 bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "C8 a resolver fence refusal still exits 3 in check" "$rc" 3
 
 fresh
 expect_eq "LA1 design launchArgs line" "$(bash "$GEN" --launch-args design)" "-c plugins.\"$SEL_D\".enabled=true"
