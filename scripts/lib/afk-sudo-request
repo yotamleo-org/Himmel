@@ -63,6 +63,13 @@ needs_you_chat() {
     printf '%s' "$id"
 }
 
+sudo_chat() {
+    local id
+    id=$(jq -r '.notice_chat_id | select(type == "number") | tostring' "${AFK_SUDO_CONFIG:-/etc/himmel/afk-sudo.json}" 2>/dev/null)
+    [[ $id =~ ^-[1-9][0-9]{0,15}$ ]] || return 1
+    printf '%s' "$id"
+}
+
 CARD_FIELD_MAX=800
 CARD_CHUNK=3000
 
@@ -111,6 +118,7 @@ send_card() {
         for m in ${overflow[@]+"${overflow[@]}"}; do bridge_send "$chat" "$m" || return 1; done
         bridge_send "$chat" "$text" ${markup[@]+"${markup[@]}"}
     }
+    to=$(sudo_chat) && deliver "$to" && return 0
     to=$(needs_you_chat) && deliver "$to" && return 0
     deliver "$op"
 }

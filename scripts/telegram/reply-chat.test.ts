@@ -4,8 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleInbound, routeInbound, replyViaOutbox, flushOutboxes, type ChatRoutes } from "./poller";
 import { rememberSent, sentRecord, pruneSentLedger, sentLedgerPath, SENT_LEDGER_MAX_RECORDS, type ConsoleRouteGate } from "./chief-route";
-import { dispatchChiefInbox, dispatchReplyChat, replyGroupOf, type ReplyChatMsg } from "./reply-chat";
-import { makeAfkSudoPromptReply, makeAfkSudoPrompts } from "./afk-sudo-route";
+import { dispatchChiefInbox, dispatchReplyChat, replyGroupOf } from "./reply-chat";
 import type { Access } from "./gate";
 import type { Routes } from "./routes";
 
@@ -34,14 +33,14 @@ function bridge(): string {
 const inbox = (r: string, n: string) => readFileSync(join(r, "consoles", `${n}.md`), "utf8");
 const msg = (text: string, extra: Record<string, unknown> = {}) => ({ from: OP, chat_id: NEEDS, text, ts: Math.floor(Date.now() / 1000), caption: false, forwarded: false, message_id: 900, ...extra });
 
-async function deliver(r: string, m: ReturnType<typeof msg>, routes = ROUTES(), afkPrompt?: (x: ReplyChatMsg) => boolean) {
+async function deliver(r: string, m: ReturnType<typeof msg>, routes = ROUTES()) {
   const replies: string[] = []; const ran: string[] = [];
   const gate: ConsoleRouteGate = { authorize: (from, chat) => from === OP && [OP, NEEDS, GO].includes(chat), reply: (chat, text, name, replyTo) => replyViaOutbox(r, chat, text, name, replyTo) };
   const chatRoutes: ChatRoutes = {
     reply: async (x) => {
       const group = replyGroupOf(x.chat_id, ACCESS, routes);
       if (!group) return false;
-      await dispatchReplyChat({ root: r, access: () => ACCESS, routes: () => routes, gate, locked: () => false, log: () => {}, afkPrompt }, x, group);
+      await dispatchReplyChat({ root: r, access: () => ACCESS, routes: () => routes, gate, locked: () => false, log: () => {} }, x, group);
       return true;
     },
   };
@@ -103,38 +102,6 @@ test("a code-shaped line in a reply chat is held, never copied to a chief", asyn
   const r = bridge();
   await deliver(r, msg("ship it on 2026-12-01 after PR 6237"));
   expect(inbox(r, OTHER)).toContain("] ship it on 2026-12-01 after PR 6237\n");
-});
-
-function sudoPrompt(r: string) {
-  const calls: { args: string[]; stdin: string }[] = [];
-  const prompts = makeAfkSudoPrompts();
-  prompts.add(NEEDS, 77, "abcdefgh", "deny");
-  const afkPrompt = makeAfkSudoPromptReply({
-    access: () => ACCESS, installed: () => true, sudoChat: () => null, replyChat: (c) => c === NEEDS, log: () => {},
-    runHelper: async (args, stdin) => { calls.push({ args, stdin }); return { code: 0, stdout: "result=denied id=abcdefgh\n" }; },
-    reply: async (chat, text) => { await replyViaOutbox(r, chat, text); },
-  }, prompts);
-  return { calls, afkPrompt };
-}
-const toPrompt = (text: string, extra: Record<string, unknown> = {}) => msg(text, { reply_to_message_id: 77, reply_to_bot: true, reply_to_text: "Deny abcdefgh: reply to this message with the 4-character nonce from the notice bot's message.", ...extra });
-
-test("a nonce reply to a sudo prompt in a reply chat goes to the sudo broker, never to a chief", async () => {
-  const r = bridge();
-  const { calls, afkPrompt } = sudoPrompt(r);
-  const { replies } = await deliver(r, toPrompt("K7QF"), ROUTES(), afkPrompt);
-  expect(calls).toEqual([{ args: ["deny", "abcdefgh", "--from", String(OP), "--chat", String(NEEDS)], stdin: "K7QF\n" }]);
-  expect(inbox(r, NAME) + inbox(r, OTHER)).toBe("");
-  expect(replies.join("\n")).not.toContain("held");
-});
-
-test("the same nonce reply from a second account in the reply chat leaves the request pending", async () => {
-  for (const extra of [{ from: 999 }, { forwarded: true }, { sender_chat: NEEDS }]) {
-    const r = bridge();
-    const { calls, afkPrompt } = sudoPrompt(r);
-    await deliver(r, toPrompt("K7QF", extra), ROUTES(), afkPrompt);
-    expect(calls, JSON.stringify(extra)).toEqual([]);
-    expect(inbox(r, NAME) + inbox(r, OTHER), JSON.stringify(extra)).toBe("");
-  }
 });
 
 async function viaChiefInbox(r: string, m: ReturnType<typeof msg>) {

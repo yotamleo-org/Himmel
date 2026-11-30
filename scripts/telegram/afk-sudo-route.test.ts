@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { dispatchAfkCallbacks, noticeChatFromConfig, screenSudoCode, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPromptReply, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
+import { dispatchAfkCallbacks, noticeChatFromConfig, screenSudoCode, makeAfkSudoCallback, makeAfkSudoGate, makeAfkSudoPrompts, parseAfkSudo, type AfkSudoCallbackDeps, type AfkSudoDeps } from "./afk-sudo-route";
 import { GROUP_ANONYMOUS_BOT_ID, isOperatorIdentity } from "./gate";
 import { afkTapUnlessLocked, handleInbound, ingestBatch, ingestUpdates, inboundToDelivered, type AutoGate } from "./poller";
 import { sessionDir } from "./bus";
@@ -1217,103 +1217,56 @@ test("sudo chat: a lockdown or an op request stays private-chat only", async () 
   expect(calls).toEqual([]);
 });
 
-const groupButtons = () => {
+test("button: a tap on the card in a reply group asks for the code in the private chat", async () => {
   const b = buttons();
-  const deps: AfkSudoCallbackDeps = { ...b.deps, operatorId: () => OP, prompt: async (chat, text) => { b.sent.push({ chat, text }); return 77; }, answer: async () => {}, replyChat: (c) => c === NEEDS_YOU };
-  return { ...b, deps, tap: makeAfkSudoCallback(deps, b.prompts), promptReply: makeAfkSudoPromptReply(deps, b.prompts) };
-};
-const inGroup = (text: string, extra: Record<string, unknown> = {}) => reply(text, 77, { chat_id: NEEDS_YOU, ...extra });
-
-test("button: a tap on the card in a reply group asks for the code in that group, not the private chat", async () => {
-  const b = groupButtons();
-  expect(b.tap(tapOf("afk:approve:abcdefgh", { chat_id: NEEDS_YOU }))).toBe(true);
-  await settle();
-  expect(b.sent.map((s) => s.chat)).toEqual([NEEDS_YOU]);
-  expect(b.prompts.get(NEEDS_YOU, 77)?.id).toBe("abcdefgh");
-  expect(b.prompts.get(OP, 77)).toBeNull();
-  expect(b.tap(tapOf("afk:deny:abcdefgh", { chat_id: NEEDS_YOU }))).toBe(true);
-  await settle();
-  expect(b.sent.map((s) => s.chat)).toEqual([NEEDS_YOU, NEEDS_YOU]);
-});
-
-test("button: with no reply group set, a tap in the private chat still asks in the private chat", async () => {
-  const b = buttons();
-  const tap = makeAfkSudoCallback({ ...b.deps, operatorId: () => OP, prompt: async (chat, text) => { b.sent.push({ chat, text }); return 77; }, answer: async () => {}, replyChat: () => false }, b.prompts);
-  tap(tapOf("afk:deny:abcdefgh"));
+  const tap = makeAfkSudoCallback({ ...b.deps, operatorId: () => OP, prompt: async (chat, text) => { b.sent.push({ chat, text }); return 77; }, answer: async () => {}, replyChat: (c) => c === NEEDS_YOU }, b.prompts);
+  expect(tap(tapOf("afk:approve:abcdefgh", { chat_id: NEEDS_YOU }))).toBe(true);
   await settle();
   expect(b.sent.map((s) => s.chat)).toEqual([OP]);
   expect(b.prompts.get(OP, 77)?.id).toBe("abcdefgh");
-});
-
-test("prompt reply in a reply group: the operator's nonce denies the request there and the outcome line stays there", async () => {
-  const b = groupButtons();
-  b.tap(tapOf("afk:deny:abcdefgh", { chat_id: NEEDS_YOU }));
-  await settle();
-  expect(b.promptReply(inGroup("K7QF"))).toBe(true);
-  await settle();
-  expect(b.calls).toEqual([{ args: ["deny", "abcdefgh", "--from", String(OP), "--chat", String(NEEDS_YOU)], stdin: "K7QF\n" }]);
-  expect(b.replies.join("\n")).toContain("afk-sudo deny abcdefgh");
-});
-
-test("prompt reply in a reply group: the nonce and code approve with both on stdin, never in argv or logs", async () => {
-  const b = groupButtons();
-  b.tap(tapOf("afk:approve:abcdefgh", { chat_id: NEEDS_YOU }));
-  await settle();
-  expect(b.promptReply(inGroup("K7QF 123456"))).toBe(true);
-  await settle();
-  expect(b.calls).toEqual([{ args: ["approve", "abcdefgh", "--from", String(OP), "--chat", String(NEEDS_YOU)], stdin: "K7QF 123456\n" }]);
-  expect([...b.replies, ...b.logs].join("\n")).not.toContain("123456");
-});
-
-test("prompt reply in a reply group: a non-operator, an anonymous admin, a sent-as-chat post, a forward or a caption leaves the request pending", async () => {
-  for (const extra of [{ from: 999 }, { from: GROUP_ANONYMOUS_BOT_ID }, { sender_chat: NEEDS_YOU }, { forwarded: true }, { caption: true }]) {
-    const b = groupButtons();
-    b.tap(tapOf("afk:deny:abcdefgh", { chat_id: NEEDS_YOU }));
-    await settle();
-    expect(b.promptReply(inGroup("K7QF", extra)), JSON.stringify(extra)).toBe(true);
-    await settle();
-    expect(b.calls, JSON.stringify(extra)).toEqual([]);
-    expect(b.prompts.get(NEEDS_YOU, 77)?.used, JSON.stringify(extra)).toBe(false);
-  }
-});
-
-test("prompt reply: a reply in another chat, or in a group that is not a reply group, does nothing", async () => {
-  const b = groupButtons();
-  b.tap(tapOf("afk:deny:abcdefgh", { chat_id: NEEDS_YOU }));
-  await settle();
-  expect(b.promptReply(reply("K7QF", 77, { chat_id: -1009 }))).toBe(false);
-  expect(b.promptReply(reply("K7QF", 77, { chat_id: OP }))).toBe(false);
-  await settle();
-  expect(b.calls).toEqual([]);
-  const gone = groupButtons();
-  gone.deps.replyChat = () => false;
-  gone.tap(tapOf("afk:deny:abcdefgh", { chat_id: NEEDS_YOU }));
-  gone.prompts.add(NEEDS_YOU, 77, "abcdefgh", "deny");
-  expect(gone.promptReply(inGroup("K7QF"))).toBe(true);
-  await settle();
-  expect(gone.calls).toEqual([]);
-});
-
-test("prompt reply: only a reply to a prompt is taken; a typed approve, a plain code and a lockdown in the group are left to the caller", () => {
-  const b = groupButtons();
-  for (const text of ["approve abcdefgh K7QF 123456", "123456", "/afk-lockdown", "hello"]) expect(b.promptReply(dm(text, { chat_id: NEEDS_YOU })), text).toBe(false);
-});
-
-test("prompt reply: a reply to a tap prompt the bridge no longer knows is consumed with a notice that names no typed approve", async () => {
-  const b = groupButtons();
-  expect(b.promptReply(inGroup("K7QF", { reply_to_bot: true, reply_to_text: "Deny abcdefgh: reply to this message with the 4-character nonce from the notice bot's message." }))).toBe(true);
-  await settle();
-  expect(b.calls).toEqual([]);
-  expect(b.replies.join("\n")).toContain("expired or is not known");
-  expect(b.replies.join("\n")).not.toContain("approve <request id>");
-});
-
-test("button: a tap in a chat that is not private, the sudo chat or a reply group is refused", async () => {
+  expect(b.prompts.get(NEEDS_YOU, 77)).toBeNull();
   const other = buttons();
   const plain = makeAfkSudoCallback({ ...other.deps, operatorId: () => OP, prompt: async (chat, text) => { other.sent.push({ chat, text }); return 77; }, answer: async () => {}, replyChat: () => false }, other.prompts);
   plain(tapOf("afk:approve:abcdefgh", { chat_id: -1009 }));
   await settle();
   expect(other.sent).toEqual([]);
+});
+
+const sudoChatButtons = (sudoChat: number | null = SUDO) => {
+  const b = buttons();
+  const deps: AfkSudoCallbackDeps = { ...b.deps, operatorId: () => OP, prompt: async (chat, text) => { b.sent.push({ chat, text }); return 77; }, answer: async () => {}, sudoChat: () => sudoChat };
+  return { ...b, tap: makeAfkSudoCallback(deps, b.prompts), gate: makeAfkSudoGate(deps, b.prompts) };
+};
+
+test("button: a tap on the card in the sudo chat asks for the nonce in the sudo chat, and the operator's reply there denies", async () => {
+  const b = sudoChatButtons();
+  expect(b.tap(tapOf("afk:deny:abcdefgh", { chat_id: SUDO }))).toBe(true);
+  await settle();
+  expect(b.sent.map((s) => s.chat)).toEqual([SUDO]);
+  expect(b.prompts.get(SUDO, 77)?.id).toBe("abcdefgh");
+  expect(b.prompts.get(OP, 77)).toBeNull();
+  expect(b.gate(reply("K7QF", 77, { chat_id: SUDO }))).toBe(true);
+  await settle();
+  expect(b.calls).toEqual([{ args: ["deny", "abcdefgh", "--from", String(OP), "--chat", String(SUDO)], stdin: "K7QF\n" }]);
+});
+
+test("button: the same nonce reply in the sudo chat from a second account, a forward or a caption leaves the request pending", async () => {
+  for (const extra of [{ from: 999 }, { forwarded: true }, { caption: true }, { sender_chat: SUDO }]) {
+    const b = sudoChatButtons();
+    b.tap(tapOf("afk:deny:abcdefgh", { chat_id: SUDO }));
+    await settle();
+    expect(b.gate(reply("K7QF", 77, { chat_id: SUDO, ...extra })), JSON.stringify(extra)).toBe(true);
+    await settle();
+    expect(b.calls, JSON.stringify(extra)).toEqual([]);
+    expect(b.prompts.get(SUDO, 77)?.used, JSON.stringify(extra)).toBe(false);
+  }
+});
+
+test("button: a tap in the sudo chat while no sudo chat is configured is refused", async () => {
+  const b = sudoChatButtons(null);
+  expect(b.tap(tapOf("afk:deny:abcdefgh", { chat_id: SUDO }))).toBe(true);
+  await settle();
+  expect(b.sent).toEqual([]);
 });
 
 test("noticeChatFromConfig reads only a JSON integer -[1-9][0-9]{0,15}; a string or anything else is unset", () => {

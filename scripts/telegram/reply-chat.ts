@@ -31,14 +31,12 @@ export async function toDefaultChief(root: string, chief: string | null, msg: { 
   await routeToConsole(root, msg, route, reply);
 }
 
-export type ReplyChatDeps = { root: string; access: () => Access | null; routes: () => Routes; gate: ConsoleRouteGate; locked: () => boolean; log: (line: string) => void; afkPrompt?: (msg: ReplyChatMsg) => boolean };
+export type ReplyChatDeps = { root: string; access: () => Access | null; routes: () => Routes; gate: ConsoleRouteGate; locked: () => boolean; log: (line: string) => void };
 
 export async function dispatchReplyChat(d: ReplyChatDeps, msg: ReplyChatMsg, group: RouteGroup): Promise<void> {
   const access = d.access();
   if (!isOperatorTyped(access, msg)) { d.log(`[reply-chat] ${group}: a message not typed by the operator was ignored`); return; }
-  if (d.locked()) return;
-  if (d.afkPrompt?.(msg) === true) return;
-  if (group === "go-grants") return;
+  if (d.locked() || group === "go-grants") return;
   const reply: ConsoleReplyFn = (chat, text, name) => d.gate.reply(chat, text, name, msg.message_id);
   const say = async (text: string) => { try { await reply(msg.chat_id, text); } catch (e) { d.log(`[reply-chat] notice not delivered: ${e}`); } };
   if (staleConsoleCommand(msg.ts)) { await say("⚠️ stale, resend — nothing was queued."); return; }
