@@ -1028,16 +1028,49 @@ mentions_t3_dir_dest() {
     _text_names "$T3_DIRS" "$c" 0
 }
 
+_hf_is() {
+    case " $2 " in *" $1 "*) return 0 ;; esac
+    return 1
+}
+
+_host_flag_mask() {
+    local flags=$1 from=$2 j cur prv pp
+    j=$from
+    while [ "$j" -lt "$np" ]; do
+        cur=${ST_W[pw[j]]} prv=${ST_W[pw[j - 1]]} pp=${ST_W[pw[j - 2]]}
+        case "$cur" in
+            --*=*)
+                case "$prv" in
+                    -*) ;;
+                    *) if _hf_is "${cur%%=*}" "$flags"; then mask[pw[j]]=1 tmask[pw[j]]=1 nm=$((nm + 1)) nt=$((nt + 1)); fi ;;
+                esac
+                ;;
+            -*) ;;
+            *)
+                case "$pp" in
+                    -*) ;;
+                    *) if _hf_is "$prv" "$flags"; then mask[pw[j]]=1 tmask[pw[j]]=1 nm=$((nm + 1)) nt=$((nt + 1)); fi ;;
+                esac
+                ;;
+        esac
+        j=$((j + 1))
+    done
+}
+
 _host_text_masked() {
-    local k j script aw np nm=0 out='' cur prv pp
+    local k j script aw np nm=0 nt=0 out='' tout='' cur prv pp
     local hasasg=0
-    local -a pw=() mask=()
+    local -a pw=() mask=() tmask=()
     [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] && [ "$ST_NSEG" = 1 ] && [ -z "${ST_SEP[0]}" ] || return 1
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         [ "${ST_X[k]}" = 0 ] || return 1
         if [ -z "${ST_RO[k]}" ]; then
             if [ "${ST_A[k]}" = 1 ]; then
+                if [ "${#pw[@]}" -eq 0 ] && [[ ${ST_W[k]} =~ ^JIRA_PROJECT_KEY=[A-Za-z0-9_]+$ ]]; then
+                    k=$((k + 1))
+                    continue
+                fi
                 [ "${#pw[@]}" -gt 0 ] || return 1
                 hasasg=1
             fi
@@ -1047,7 +1080,7 @@ _host_text_masked() {
     done
     np=${#pw[@]}
     [ "$np" -gt 0 ] || return 1
-    HOST_GH=0
+    HOST_GH=0 HOST_TXT=0 HOST_TLC=''
     script=${ST_LW[pw[0]]} aw=1
     case "$script" in bash | sh | node) if [ "$np" -gt 1 ]; then
         case "${ST_LW[pw[1]]}" in -*) script='' ;; *) script=${ST_LW[pw[1]]} aw=2 ;; esac
@@ -1082,6 +1115,10 @@ _host_text_masked() {
                 esac
                 j=$((j + 1))
             done
+            _host_flag_mask '--line --words --title --desc --description --why --comment --summary' $((aw + 1))
+            ;;
+        scripts/handover/chief-kit/*.sh | */scripts/handover/chief-kit/*.sh)
+            _host_flag_mask '--line --words --title --desc --description --comment' $((aw + 1))
             ;;
         gh)
             [ "$aw" = 1 ] && [ "${ST_W[pw[0]]}" = gh ] && [ "$np" -gt 2 ] || return 1
@@ -1128,16 +1165,22 @@ _host_text_masked() {
     [ "$nm" -gt 0 ] || return 1
     if [ "$hasasg" = 1 ] && [ "$HOST_GH" != 1 ]; then return 1; fi
     k=0
+    HOST_TXT=$((nt > 0))
     while [ "$k" -lt "$ST_N" ]; do
+        [ "${ST_G[k]}" = 0 ] || HOST_TXT=0
         if [ -z "${mask[k]-}" ]; then
             [ -z "${ST_RO[k]}" ] || out="$out${ST_RO[k]} "
             out="$out${ST_LW[k]} "
         elif [ "${ST_G[k]}" = 1 ]; then
             return 1
         fi
+        if [ -z "${tmask[k]-}" ]; then
+            [ -z "${ST_RO[k]}" ] || tout="$tout${ST_RO[k]} "
+            tout="$tout${ST_LW[k]} "
+        fi
         k=$((k + 1))
     done
-    HOST_LC=$out
+    HOST_LC=$out HOST_TLC=$tout
     return 0
 }
 
@@ -4861,8 +4904,10 @@ if [ "$tool_name" = "Bash" ] || [ "$tool_name" = "PowerShell" ]; then
 
     mentions_settings=0
     set_lc=$cmd_lc
-    HOST_GH=0
-    if _host_text_masked && [ "$HOST_GH" = 1 ]; then set_lc=$HOST_LC; fi
+    HOST_GH=0 HOST_TXT=0
+    if _host_text_masked; then
+        if [ "$HOST_GH" = 1 ]; then set_lc=$HOST_LC; elif [ "$HOST_TXT" = 1 ]; then set_lc=$HOST_TLC; fi
+    fi
     case "$set_lc" in
         *settings.json*|*settings.local.json*) mentions_settings=1 ;;
     esac

@@ -4725,6 +4725,59 @@ assert_rc "11953-22 a guest-exec word with an unquoted glob keeps the text judge
 assert_rc "11953-14 control: a gh text flag followed by a live dollar word keeps the text judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body 'see .claude/settings.json' \${BASH_COMMAND@P}" HOME="$FAKEHOME")"
 
+T11953B_RIF="scripts/handover/chief-kit/rulings-in-force.sh"
+T11953B_REC="$T11953B_RIF record --bucket b --id r1 --status active --date 2026-11-30 --path p"
+T11953B_JIRA="node $PRIMARY/scripts/jira/dist/index.js"
+T11953B_CREATE="$T11953B_JIRA create --type Task --title 'cache work' --decision 9"
+assert_rc "11953b-1 a rulings-in-force record whose --line text names settings.json allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "bash $T11953B_REC --line 'Operator: measure whether editing settings.json, CLAUDE.md or memory nullifies the caching'" HOME="$FAKEHOME")"
+assert_rc "11953b-2 a jira create whose --words text names settings.json allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words '...if cahnging settings.json/claude.md/memory nullify the caching...'" HOME="$FAKEHOME")"
+assert_rc "11953b-3 the same --line run as the script itself allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'see .claude/settings.json and ~/.claude/settings.local.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-4 a glued --words= value naming the settings file allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words='the file .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-5 a jira create with JIRA_PROJECT_KEY set before the node word allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "JIRA_PROJECT_KEY=HIMMEL $T11953B_CREATE --words 'the file .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-6 each text flag of the set allows: --why --desc --comment --title" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_JIRA create --type Task --title 'a .claude/settings.json' --desc 'b .claude/settings.json' --why 'c .claude/settings.json' --comment 'd .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-7 control: a redirect into the live settings file on the same line denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json' > $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-8 control: a tee into the live settings file after the script denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json' | tee $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-9 control: a cp onto the live settings file beside a --line text denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json'; cp a $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-10 control: an mv onto the live settings file beside a --words text denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words 'x .claude/settings.json' && mv a $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-11 control: an in-place sed of the live settings file beside a --line text denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json'; $T11804_SEDI 's/a/b/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-12 control: an operand outside a text flag naming the live settings file denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x' --path $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-13 control: a --body-file reading the live settings file beside a --words text denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words 'x .claude/settings.json' --body-file $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-14 control: a command substitution inside a --line value keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line \"x \$(cp a $FAKEHOME/.claude/settings.json) .claude/settings.json\"" HOME="$FAKEHOME")"
+assert_rc "11953b-15 control: an ANSI-C quoted --words value keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words \$'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-16 control: a script outside chief-kit and the jira CLI keeps its --line text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "scripts/other/rulings-in-force.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-17 control: a program only named like the jira CLI by a different path keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "node $PRIMARY/scripts/jira/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-18 control: a text flag after another flag stays judged and denies (fail closed)" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --apply --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-19 control: a glob word beside a --line text keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json' $FAKEHOME/.claude/sett*.json" HOME="$FAKEHOME")"
+assert_rc "11953b-20 control: a flag whose value is a text-flag name leaves the next word judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --file --line $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-21 control: a --line-file flag is not a text flag and keeps its path judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line-file $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-23 control: a runner-override assignment before the node word keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "NODE_OPTIONS=--require=x $T11953B_CREATE --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-24 control: JIRA_PROJECT_KEY before the node word does not hide a redirect into the live settings file" 2 \
+    "$(bash_rc_of "$PRIMARY" "JIRA_PROJECT_KEY=HIMMEL $T11953B_CREATE --words 'x' > $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-22 control: a bash -c body that names the script keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "bash -c \"$T11953B_REC --line 'x .claude/settings.json'\"" HOME="$FAKEHOME")"
+
 # Clean up worktree registrations before removing the sandbox (avoids
 # dangling `git worktree` admin records under SANDBOX/primary).
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/primary/.claude/worktrees/feat+x" 2>/dev/null || true
