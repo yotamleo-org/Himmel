@@ -39,7 +39,7 @@ Z="dddddddd-0000-0000-0000-000000000004"
   arow $W 2026-11-04T11:15:00.000Z w3 10 4000 0
   arow $W 2026-11-05T10:00:00.000Z w4 10 7000 0
 } > "$SLUG/$W.jsonl"
-mkdir -p "$SLUG/$W/subagents"
+mkdir -p "$SLUG/$W/subagents" || exit 1
 arow $W 2026-11-04T10:45:00.000Z s1 0 500 0 > "$SLUG/$W/subagents/agent-1.jsonl"
 {
   echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-chief","sessionId":"'$C'"}'
@@ -56,11 +56,11 @@ P="eeeeeeee-0000-0000-0000-000000000005"
   echo '{"type":"custom-title","customTitle":"HIMMEL-9003-N9003-bg","sessionId":"'$P'"}'
   arow $P 2026-11-01T09:00:00.000Z p0 1 10 0
 } > "$SLUG/$P.jsonl"
-touch -d 2026-11-01T09:00:00Z "$SLUG/$P.jsonl"
-mkdir -p "$SLUG/$P/subagents"
+touch -t 202611010900.00 "$SLUG/$P.jsonl" || exit 1
+mkdir -p "$SLUG/$P/subagents" || exit 1
 arow $P 2026-11-04T13:00:00.000Z p1 1 0 0 > "$SLUG/$P/subagents/agent-1.jsonl"
-mkdir -p "$PROJ/locked/inner"
-chmod 000 "$PROJ/locked"
+mkdir -p "$PROJ/locked/inner" || exit 1
+chmod 000 "$PROJ/locked" || exit 1
 
 rep() { bash "$REPORT" --projects "$PROJ" "$@"; }
 
