@@ -75,7 +75,8 @@ feeds `effort-assess --goal`. Never re-ask what the request already settled.
 **Facts are your job, never the operator's.** Where `lean-skills:grilling`
 sends a sub-agent for every fact, look it up inline when a handful of tool
 calls settles it; delegate only a genuinely independent, sizeable search
-(CLAUDE.md subagent policy).
+(CLAUDE.md subagent policy). The spec's research and cite checks are such a search:
+they go to the cite-table helper of 1b.
 
 **The eight standing questions.** Besides the design tree, every
 grill asks these, each with your recommended answer. Facts (open PRs, the
@@ -153,6 +154,26 @@ It also carries, for the terminal lint:
   fence names one of those words, or when it carries a `## Fact ownership`
   section, wherever that section sits. A spec that only mentions one in passing
   pays a single `none (grep: <pattern>)` row.
+
+**Research and cite checks go to a Sonnet helper that returns a cite table.**
+Every lookup the spec rests on, meaning a cited path, line, symbol, flag, ticket
+or decision (does it exist, and does it say what the spec claims), and the grep
+behind each `## Fact ownership` row, goes to one read-only helper instead of
+growing your own context: Agent tool, `subagent_type: general-purpose`,
+`model: sonnet` at medium effort, with a prompt line `EFFORT: medium, a lookup
+returns a table`. Batch every pending lookup into one call. Its prompt lists
+the items, one per line, each with the question and where to look. It returns
+only a cite table, one row per item: `item | found, differs or missing |
+source | one quoted line`. The source is `path:line`, or for a ticket or a
+decision its key or number and the field read; a Fact ownership row also names
+the grep pattern it ran. A completed search that finds nothing returns
+`none (grep: <pattern>)` and the paths searched, which is the Fact ownership
+row's own form; a search that failed or did not finish returns `unsearched`
+and why, never `none`. No prose and no file dumps, and it writes nothing: you
+stay the one writer and copy the rows into the spec. Open a file yourself only
+for a `differs` or `missing` row, or where a design choice turns on the text.
+A row with none of these sources does not go into the spec, and an
+`unsearched` row is looked up again.
 
 **Choose the written-design size yourself.** At its brainstorming step "Size
 the Work", pick brainstorming step "A project" (the full written design) and say so;

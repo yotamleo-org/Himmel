@@ -10251,3 +10251,121 @@ for (const [file, signed] of [["spec", false], ["spec", true], ["plan", false]] 
     expect(JSON.parse((await statusCli(dir, CAP_KEY, "--specs", t.specs, "--json")).out).edited).toEqual([path]);
   });
 }
+
+const ASK_LINE = "Needs you: paste the line below into a terminal and tell me done.";
+const FZ = (c: string, f = "```") => `${f}\n${c}\n${f}`;
+async function askParts(kind: string, text: string): Promise<string[]> {
+  const x = await route(["--kind", kind, "operator", text]);
+  expect(x.code).toBe(0);
+  return operatorOutbox(x.r).map((m) => m.text);
+}
+
+test("K1: a Needs you ask followed by a fenced command goes out as the ask, then the command alone", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n\`\`\`\nbash /home/u/fix.sh --apply\n\`\`\``)).toEqual([ASK_LINE, FZ("bash /home/u/fix.sh --apply")]);
+});
+
+test("K2: a Needs you ask followed by a bang line goes out as the ask, then the line alone", async () => {
+  expect(await askParts("chief-ask", `${ASK_LINE}\n\n! bash /home/u/fix.sh --apply`)).toEqual([ASK_LINE, FZ("! bash /home/u/fix.sh --apply")]);
+});
+
+test("K3: a Needs you ask followed by an indented command block goes out as the ask, then the command alone", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    bash /home/u/fix.sh --apply\n    bash /home/u/other.sh`)).toEqual([ASK_LINE, FZ("bash /home/u/fix.sh --apply\nbash /home/u/other.sh")]);
+});
+
+test("K5: two asks each with a command go out as ask, command, ask, command", async () => {
+  expect(await askParts("chief-reply", "1. Needs you: run the first.\n\n! bash /a.sh\n\n2. Needs you: run the second.\n\n! bash /b.sh"))
+    .toEqual(["1. Needs you: run the first.", FZ("! bash /a.sh"), "2. Needs you: run the second.", FZ("! bash /b.sh")]);
+});
+
+test("K6: a blank line inside an indented command block stays in the command, and a list-looking line inside it too", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    cat <<EOF\n    one\n\n    - two\n    EOF`)).toEqual([ASK_LINE, FZ("cat <<EOF\none\n\n- two\nEOF")]);
+});
+
+test("K7: a fence before the ask that holds the marker does not arm the split", async () => {
+  const text = "Example:\n\n```\nNeeds you: x\n```\n\nthen prose here.";
+  expect(await askParts("chief-reply", text)).toEqual([text]);
+});
+
+test("K8: a longer fence holds a shorter one, and the first line keeps its indentation", async () => {
+  const F3 = "```"; const F4 = "````";
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n${F4}\n  indented first\n${F3}\nrest\n${F4}`)).toEqual([ASK_LINE, FZ(`  indented first\n${F3}\nrest`, F4)]);
+});
+
+test("K9: an empty fence after the ask sends the reply as written, never an empty message", async () => {
+  const text = `${ASK_LINE}\n\n\`\`\`\n\n\`\`\``;
+  expect(await askParts("chief-reply", text)).toEqual([text]);
+});
+
+test("K10: an indented numbered ask after a command is an ask, not part of the command", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    bash /a.sh\n\n    2. Needs you: run the second.`)).toEqual([ASK_LINE, FZ("bash /a.sh"), "    2. Needs you: run the second."]);
+});
+
+test("K11: a backticked command line after the ask goes out as the command alone, and renders as code", async () => {
+  const parts = await askParts("chief-reply", `${ASK_LINE}\n\n\`bash /home/u/fix.sh --apply\``);
+  expect(parts).toEqual([ASK_LINE, FZ("bash /home/u/fix.sh --apply")]);
+  expect(toTelegramHtml(parts[1])).toBe("<pre>bash /home/u/fix.sh --apply</pre>");
+});
+
+test("K12: a backticked bang line keeps its bang and goes out alone", async () => {
+  expect(await askParts("chief-ask", `${ASK_LINE}\n\n\`! printf x\``)).toEqual([ASK_LINE, FZ("! printf x")]);
+});
+
+test("K13: a bare code on its own line after a blank goes out alone, prose after it stays prose", async () => {
+  expect(await askParts("chief-reply", "Needs you: type this code to approve the merge.\n\nGO-7731\n\nThanks, that is all.")).toEqual(["Needs you: type this code to approve the merge.", FZ("GO-7731"), "Thanks, that is all."]);
+  const prose = "Needs you: pick one.\n\nDone for now.\n\nOK";
+  expect(await askParts("chief-reply", prose)).toEqual([prose]);
+});
+
+test("K14: a multi-line command renders byte-exact as code, not as prose", async () => {
+  const parts = await askParts("chief-reply", `${ASK_LINE}\n\n    cat <<EOF\n    - a *b* _c_\n    EOF`);
+  expect(toTelegramHtml(parts[1])).toBe("<pre>cat &lt;&lt;EOF\n- a *b* _c_\nEOF</pre>");
+});
+
+test("K15: a backticked line inside an indented block keeps its backticks, and the block stays one message", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    cat <<EOF\n    \`literal\`\n    EOF`)).toEqual([ASK_LINE, FZ("cat <<EOF\n`literal`\nEOF")]);
+});
+
+test("K16: an indented continuation line under a bang line stays in the command", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n! bash /a.sh \\\n    --apply`)).toEqual([ASK_LINE, FZ("! bash /a.sh \\\n--apply")]);
+});
+
+test("K17: a ticket key alone after a command is not added to it and is not a code", async () => {
+  const text = `${ASK_LINE}\n\n! bash /a.sh\n\nHIMMEL-11941`;
+  expect(await askParts("chief-reply", text)).toEqual([ASK_LINE, FZ("! bash /a.sh"), "HIMMEL-11941"]);
+});
+
+test("K18: fence-like lines inside an active indented block stay in the command", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    cat >README.md <<'EOF'\n    \`\`\`\n    hello\n    \`\`\`\n    EOF`)).toEqual([ASK_LINE, FZ("cat >README.md <<'EOF'\n```\nhello\n```\nEOF", "````")]);
+});
+
+test("K19: a bang line indented deeper inside an indented block keeps its extra indentation, and backticks survive as code", async () => {
+  const parts = await askParts("chief-reply", `${ASK_LINE}\n\n    cat <<EOF\n        ! keep this indentation\n    git log \`date\`\n    EOF`);
+  expect(parts[1]).toBe(FZ("cat <<EOF\n    ! keep this indentation\ngit log `date`\nEOF"));
+  expect(toTelegramHtml(parts[1])).toBe("<pre>cat &lt;&lt;EOF\n    ! keep this indentation\ngit log `date`\nEOF</pre>");
+});
+
+test("K20: a command holding a three-backtick line renders as one code block, with no line lost", async () => {
+  const parts = await askParts("chief-reply", `${ASK_LINE}\n\n    cat >README.md <<'EOF'\n    \`\`\`\n    hello\n    \`\`\`\n    EOF`);
+  expect(toTelegramHtml(parts[1])).toBe("<pre>cat &gt;README.md &lt;&lt;'EOF'\n```\nhello\n```\nEOF</pre>");
+});
+
+test("K21: a ticket key inside an indented command is not briefed, one in the ask is", async () => {
+  expect((await askParts("chief-reply", "Needs you: check HIMMEL-9478 first."))[0]).toContain("Deployment: test VMs");
+  const parts = await askParts("chief-reply", "Needs you: run the command below.\n\n    bash /a.sh HIMMEL-9478");
+  expect(parts[1]).toBe(FZ("bash /a.sh HIMMEL-9478"));
+});
+
+test("K22: each bare code goes as its own message, also after a bang command and after a fence", async () => {
+  expect(await askParts("chief-reply", "Needs you: type these codes.\n\nGO-7731\n\nGO-8842")).toEqual(["Needs you: type these codes.", FZ("GO-7731"), FZ("GO-8842")]);
+  expect(await askParts("chief-reply", "Needs you: run, then type.\n\n! bash /a.sh\n\nGO-7731\n\nGO-8842")).toEqual(["Needs you: run, then type.", FZ("! bash /a.sh"), FZ("GO-7731"), FZ("GO-8842")]);
+  expect(await askParts("chief-reply", "Needs you: run, then type.\n\n```\nbash /a.sh\n```\n\nGO-7731")).toEqual(["Needs you: run, then type.", FZ("bash /a.sh"), FZ("GO-7731")]);
+});
+
+test("K4: an ask with no command, a numbered list and a reply with a fence but no ask each stay as sent", async () => {
+  const plain = "Needs you: say yes to start the build.";
+  expect(await askParts("chief-reply", plain)).toEqual([plain]);
+  const numbered = "Needs you:\n1. say yes to the build.\n    - detail kept in the ask\n2. say no to the audit.";
+  expect(await askParts("chief-reply", numbered)).toEqual([numbered]);
+  const noAsk = "Done. The fix is:\n\n```\nbash /home/u/fix.sh\n```";
+  expect(await askParts("chief-reply", noAsk)).toEqual([noAsk]);
+});
