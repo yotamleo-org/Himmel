@@ -130,7 +130,7 @@ while i < n:
             more.append(squeeze(lines[i])); i += 1; incont = False
     j = i
     last_bare = False
-    while True:
+    for _ in range(n + 1):
         k = j
         while k < n and not lines[k].strip():
             k += 1
