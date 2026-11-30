@@ -281,6 +281,15 @@ case "$tool" in
         case "$disk_base" in
             *[!A-Za-z0-9._/+-]*|*//*|*/./*|*/../*|*/.|*/..) disk_base="" ;;
         esac
+        [ -n "${disk_base%/}" ] || disk_base=""
+        probe=$disk_base
+        while [ -n "$probe" ] && [ ! -e "$probe" ]; do probe=${probe%/*}; done
+        fs_type=""
+        [ -z "$probe" ] || fs_type=$(stat -f -c %T "$probe")
+        [ "${HIMMEL_TMP_FSTYPE_UNKNOWN:-}" != 1 ] || fs_type=""
+        case "$fs_type" in
+            tmpfs|ramfs|"") disk_base="" ;;
+        esac
         if [ -n "$disk_base" ] && [ -n "$judge_uid" ] && [ ! -L "${disk_base%/}/claude-$judge_uid" ]; then
             tmpscratch=$(resolve "${disk_base%/}/claude-$judge_uid") || tmpscratch=""
             if [ -n "$tmpscratch" ]; then

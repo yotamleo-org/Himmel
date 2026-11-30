@@ -791,7 +791,7 @@ if [ "$FIX_SET" -eq 0 ]; then
             ${VREPO:+--repo "$VREPO"} --evidence-file "$GO_EVD/evidence.md" --model "$GO_MODEL" --effort "$GO_EFFORT" 2>&1); then
         :
     else
-        echo "go: warning - the GO is written but its verdict record was not persisted: ${GO_WV:-could not stage the evidence under $GO_SCRATCH}" >&2
+        echo "go: warning - the GO is written but its verdict record was not persisted: ${GO_WV:-could not stage the evidence: the judge scratch root ${GO_SCRATCH:-is unavailable} was refused or unwritable (scripts/lib/himmel-tmp.sh refuses a RAM-backed or unreadable-type root and a HIMMEL_TMP_ROOT that is not an absolute disk path); set HIMMEL_TMP_ROOT to a disk directory and run go.sh again}" >&2
     fi
     [ -z "${GO_EVD:-}" ] || rm -rf "$GO_EVD"
 fi

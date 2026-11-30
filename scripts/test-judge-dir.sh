@@ -30,6 +30,10 @@ check "2. a root the temp-root helper refuses is refused (rc non-zero)" "$([ "$r
 check "2. refusal prints nothing on stdout" "$(cat "$T/refused.out")" ""
 check "2. refusal names the disk temp root" "$(printf '%s\n' "$err" | grep -q 'no disk temp root' && echo yes || echo no)" "yes"
 
+err="$(jd HIMMEL_TMP_ROOT="$T/root" HIMMEL_TMP_FSTYPE_UNKNOWN=1 bash "$JDS" 9814 2>&1 >"$T/unknown.out")"; rc=$?
+check "2b. an unreadable filesystem type is a loud refusal (rc non-zero, nothing on stdout)" "$([ "$rc" -ne 0 ] && [ ! -s "$T/unknown.out" ] && echo yes || echo no)" "yes"
+check "2b. the refusal names the cause and the operator action" "$(printf '%s\n' "$err" | grep -q 'set HIMMEL_TMP_ROOT to a directory on disk' && echo yes || echo no)" "yes"
+
 d="$(jd HIMMEL_TMP_ROOT="$T/root" bash "$JDS" 9801 b 2>/dev/null)"
 check "3. suffix keeps the naming" "$d" "$T/root/claude-$UID_NOW/j9801b"
 

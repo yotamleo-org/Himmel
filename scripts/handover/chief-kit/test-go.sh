@@ -726,6 +726,11 @@ rc=0; out="$(HANDOVER_DIR="$ROOT22D" bash "$SCRIPT" --contract yes --model m --e
 check "22: an unwritable record does not block the GO" "$rc" "0"
 check "22: the GO file is written despite it" "$(test -f "$ROOT22D/.locks/go/77.$SHA" && echo yes)" "yes"
 contains "22: the failure is a warning" "$out" "verdict record was not persisted"
+ROOT22G="$tmp/root22g"; mkdir -p "$ROOT22G"
+rc=0; out="$(HIMMEL_TMP_ROOT=relative/scratch HANDOVER_DIR="$ROOT22G" bash "$SCRIPT" --contract yes --model m --effort e 77 "$SHA" 2>&1)" || rc=$?
+check "22: a refused scratch root does not block the GO" "$rc" "0"
+check "22: the GO file is written despite it" "$(test -f "$ROOT22G/.locks/go/77.$SHA" && echo yes)" "yes"
+contains "22: the warning names the refused scratch root and the operator action" "$out" "set HIMMEL_TMP_ROOT to a disk directory"
 # a fix-main-red GO is not a merge GO and persists no record
 ROOT22E="$tmp/root22e"; mkdir -p "$ROOT22E"
 rc=0; HANDOVER_DIR="$ROOT22E" bash "$SCRIPT" --fix-main-red 4242 77 "$SHA" >/dev/null 2>&1 || rc=$?

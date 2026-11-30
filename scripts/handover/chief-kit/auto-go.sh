@@ -83,7 +83,7 @@
 #   GO-WRITTEN <pr> <head> qid=<q> bus-failed: <why>  exit 11 (the GO file stands; the bus send
 #   SENDMESSAGE to=<session> :: <message>                      failed or had no live session or
 #                                                              token: the chief sends the message)
-#   ESCALATE auto-go <check#> <reason>                exit 10 (check 9 = the GO act refused)
+#   ESCALATE auto-go <check#> <reason>                exit 10 (check 9 = the GO act refused, or a carried GO's no-op evidence cannot be staged on a disk scratch root)
 # <q> is the judge qid the GO rests on, `none` for an ordinary GO.
 # Exit: 0 would-go or sent; 1 a shared library cannot be loaded (git-clean.sh, go-gate.sh,
 # handover-path.sh, go-deliver.sh) or the git environment cannot be scrubbed, the audit trail
@@ -672,7 +672,7 @@ if [ -n "$CARRY_FROM" ]; then
     EVD=""
     { [ -z "$SCRATCH" ] || [ -d "$SCRATCH" ] || { (umask 077; mkdir -p "${SCRATCH%/*}") && { { mkdir -m 700 "$SCRATCH" && chmod g-s "$SCRATCH"; } || [ -d "$SCRATCH" ]; }; } 2>/dev/null; } &&
         { [ -z "$SCRATCH" ] || EVD=$(mktemp -d "$SCRATCH/auto-go.XXXXXX"); } # prim-ok: write-verdict.sh takes evidence only from the judge scratch root
-    [ -n "$EVD" ] || fail 9 "cannot stage the no-op evidence under $SCRATCH"
+    [ -n "$EVD" ] || fail 9 "cannot stage the no-op evidence: the judge scratch root ${SCRATCH:-is unavailable} was refused or unwritable (scripts/lib/himmel-tmp.sh refuses a RAM-backed or unreadable-type root and a HIMMEL_TMP_ROOT that is not an absolute disk path); set HIMMEL_TMP_ROOT to a disk directory and run auto-go again"
     printf 'auto-go: delta-class.sh classifies %s..%s as none, so the GO of %s on %s carries to this head.\n' "$CARRY_FROM" "$SHA" "$GO_QID" "$CARRY_FROM" > "$EVD/evidence.md" \
         || { rm -rf "$EVD"; fail 9 "cannot write the no-op evidence"; }
     WV_RC=0

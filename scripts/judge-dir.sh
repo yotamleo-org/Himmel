@@ -28,7 +28,7 @@ else
     # shellcheck disable=SC1091
     { [ -r "${BASH_SOURCE[0]%/*}/lib/himmel-tmp.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/himmel-tmp.sh"; } 2>/dev/null \
         || die "cannot read lib/himmel-tmp.sh"
-    SCRATCH_ROOT="$(himmel_judge_scratch_root)" || die "no disk temp root (himmel_tmp_root refused it)"
+    SCRATCH_ROOT="$(himmel_judge_scratch_root)" || die "no disk temp root: scripts/lib/himmel-tmp.sh refused it (a RAM-backed or unreadable-type filesystem, or a HIMMEL_TMP_ROOT that is not an absolute plain disk path); set HIMMEL_TMP_ROOT to a directory on disk and run judge-dir.sh again"
 fi
 DIR="$SCRATCH_ROOT/j$PR$SUF"
 

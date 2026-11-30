@@ -218,6 +218,22 @@ mkdir -p "$TMP/disk2" "$TMP/linkroot/j9801"
 ln -s "$TMP/linkroot" "$TMP/disk2/claude-$(id -u)" || { echo "FATAL: cannot link the symlinked root fixture" >&2; exit 1; }
 [ -d "$TMP/disk2/claude-$(id -u)/j9801" ] || { echo "FATAL: the symlinked root fixture does not reach linkroot/j9801" >&2; exit 1; }
 HIMMEL_TMP_ROOT="$TMP/disk2" row "a symlinked claude-<uid> root under the disk root denies" 2 "$(file_payload Write "$TMP/disk2/claude-$(id -u)/j9801/evidence.md")"
+mkdir -p "$TMP/d3/new/claude-$(id -u)/j9" "$TMP/d3/sp ace/claude-$(id -u)/j9" "$TMP/d3/claude-$(id -u)/j9"
+agree() {
+    local label="$1" v="$2" unk="${3:-} " want
+    # shellcheck source=../lib/himmel-tmp.sh
+    # shellcheck disable=SC1091
+    want=$(export HIMMEL_TMP_ROOT="$v" HIMMEL_TMP_FSTYPE_UNKNOWN="${unk% }"; . "$SCRIPT_DIR/../lib/himmel-tmp.sh"; if himmel_tmp_root >/dev/null; then echo 0; else echo 2; fi)
+    HIMMEL_TMP_ROOT="$v" HIMMEL_TMP_FSTYPE_UNKNOWN="${unk% }" row "fence agrees with himmel-tmp.sh on $label" "$want" "$(file_payload Write "${v%/}/claude-$(id -u)/j9/e.md")"
+}
+agree "a plain disk root" "$TMP/d3"
+agree "a not yet created child" "$TMP/d3/new"
+agree "a double slash" "$TMP/d3//new"
+agree "a dot segment" "$TMP/d3/./new"
+agree "a space in the path" "$TMP/d3/sp ace"
+agree "a relative root" "relative/scratch"
+agree "the filesystem root" "/"
+agree "an unreadable filesystem type" "$TMP/d3" 1
 unset HIMMEL_TMP_ROOT
 row "git log read" 0 "$(bash_payload 'git log -1 --format=%H')"
 row "gh pr view read" 0 "$(bash_payload 'gh pr view 12 --json state')"
