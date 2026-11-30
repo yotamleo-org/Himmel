@@ -584,7 +584,7 @@ RL_OPEN='[{"number":5901,"title":"fix: [HIMMEL-9640] x","state":"OPEN"}]'
 RL_WRAP=(); RL_SEAM=1
 rl_doc() {
     mkdir -p "$(dirname "$1")"
-    { printf '%s\n' '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' "# HIMMEL-9640${3:+ + $3} — a core fix" "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+    { printf '%s\n' '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' "# ${4:-HIMMEL-9640}${3:+ + $3} — a core fix" "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
       if [ "$2" = 1 ]; then printf '%s\n' '- 10:00 LIVE — started'; fi; } > "$1"
 }
 rl_run() {
@@ -623,12 +623,12 @@ rl_check "R1 a ran doc with an open PR naming its BYPASS-NEEDS-SPEC key is exemp
 { [ "$(rl_rows "$RL/r1")" -eq 1 ] && grep -Fq '"prs": [5901]' "$RL/r1/core-gate.jsonl"; } && ok "R1 one relaunch-exempt row with prs [5901]" || bad "R1 jsonl: $(cat "$RL/r1/core-gate.jsonl" 2>/dev/null)"
 rl_argv "R1 the read asks for open PRs" "$L1" '--state open'
 rl_argv "R1 the read is pinned to the origin's repository" "$L1" '-R o/r'
-git -C "$RL_KIT" remote set-url origin https://github.com/o/r
+git -C "$RL_KIT" remote set-url origin https://github.com/o/r || exit 1
 rl_doc "$RL/r1h/HIMMEL-9640-N1-x-2026-11-26.md" 1; L1H="$RL/r1h/log"
 rl_run "$RL_KIT" "$L1H" "$RL/r1h/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "R1 an https origin is exempt too" 0 1 "$L1H" 'bypass=' 'relaunch-exempt'
 rl_argv "R1 the https origin gives -R o/r" "$L1H" '-R o/r'
-git -C "$RL_KIT" remote set-url origin git@github.com:o/r.git
+git -C "$RL_KIT" remote set-url origin git@github.com:o/r.git || exit 1
 rl_run "$RL_KIT" "$L1" "$RL/r1/HIMMEL-9640-N1-x-2026-11-26.md"
 [ "$rl_rc" -eq 0 ] && [ "$(rl_rows "$RL/r1")" -eq 1 ] && ok "R2 a second relaunch leaves one relaunch-exempt row" || bad "R2 rc=$rl_rc rows=$(rl_rows "$RL/r1")"
 rl_doc "$RL/r3/HIMMEL-9640-N1-x-2026-11-26.md" 1; L3="$RL/r3/log"
@@ -671,6 +671,10 @@ rl_doc "$RL/n1g/HIMMEL-9640-N1-x-2026-11-26.md" 1 HIMMEL-94110
 rl_doc "$RL/n1g/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md" 0 HIMMEL-9411; LN1G="$RL/n1g/log"
 rl_run "$RL_KIT" "$LN1G" "$RL/n1g/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md"
 rl_check "N1g a predecessor naming only a longer key (a key it merely contains) does not cover the RESUME doc's key, no gh read" 3 0 "$LN1G" 'no spec-review record'
+rl_doc "$RL/n1h/HIMMEL-9640-N1-x-2026-11-26.md" 1 '' HIMMEL-9640suffix
+rl_doc "$RL/n1h/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md" 0; LN1H="$RL/n1h/log"
+rl_run "$RL_KIT" "$LN1H" "$RL/n1h/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "N1h a predecessor naming the key only as a prefix of a longer word does not cover the RESUME doc's key, no gh read" 3 0 "$LN1H" 'no spec-review record'
 rl_doc "$RL/n2/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN2="$RL/n2/log"
 STUB_JSON='[]' rl_run "$RL_KIT" "$LN2" "$RL/n2/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "N2 no open PR is refused with today's text and no read-failed clause" 3 1 "$LN2" 'no spec-review record' '!open-PR read failed'
@@ -701,19 +705,23 @@ RL_WRAP=(qmd_bounded 2); QMD_KILL_GRACE_SECS=1 STUB_MODE=sleep BRIEF_LINT_GH_TIM
 rl_check "N4.6 a TERM from the bounded hand-off call: qmd_bounded gives 124, the read had started, nothing exempted" 124 1 "$LN46" '!relaunch-exempt'
 [ "$(rl_rows "$RL/n4-6")" -eq 0 ] && ok "N4.6 no relaunch-exempt row" || bad "N4.6 a row was written"
 rl_group_gone "$LN46" && ok "N4.6 no process of the killed read's group is left" || bad "N4.6 the read's group outlived brief-lint"
-git -C "$RL_KIT" remote set-url origin https://example.com/x
+git -C "$RL_KIT" remote set-url origin https://example.com/x || exit 1
 rl_doc "$RL/n5/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN5="$RL/n5/log"
 rl_run "$RL_KIT" "$LN5" "$RL/n5/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "N5 an origin that is not a GitHub remote refuses with no read" 3 0 "$LN5" 'origin not a GitHub remote' 'confirming by hand'
-git -C "$RL_KIT" remote set-url origin https://user:s3cretvalue@example.com/x
+git -C "$RL_KIT" remote set-url origin https://user:s3cretvalue@example.com/x || exit 1
 rl_doc "$RL/n11/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11="$RL/n11/log"
 rl_run "$RL_KIT" "$LN11" "$RL/n11/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "N11 a refused origin is printed without its credentials" 3 0 "$LN11" 'origin not a GitHub remote' '!s3cretvalue'
-git -C "$RL_KIT" remote set-url origin https://example.com/tok3npath/x?t=q
+git -C "$RL_KIT" remote set-url origin https://example.com/tok3npath/x?t=q || exit 1
 rl_doc "$RL/n11b/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11B="$RL/n11b/log"
 rl_run "$RL_KIT" "$LN11B" "$RL/n11b/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "N11b a refused origin is printed without its path or query" 3 0 "$LN11B" 'origin not a GitHub remote' '!tok3npath' '!t=q'
-git -C "$RL_KIT" remote set-url origin git@github.com:o/r.git
+git -C "$RL_KIT" remote set-url origin https://t0kenvalue@/repo || exit 1
+rl_doc "$RL/n11c/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11C="$RL/n11c/log"
+rl_run "$RL_KIT" "$LN11C" "$RL/n11c/HIMMEL-9640-N1-x-2026-11-26.md"
+rl_check "N11c a malformed origin with userinfo and no host is printed without the userinfo" 3 0 "$LN11C" 'origin not a GitHub remote' '!t0kenvalue'
+git -C "$RL_KIT" remote set-url origin git@github.com:o/r.git || exit 1
 mk_raw n7 '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' '# HIMMEL-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)' '- 10:00 LIVE — started'
 mkdir -p "$RL/n7"; cp "$tmp/n7.md" "$RL/n7/HIMMEL-9411-N1-x-2026-11-26.md"; LN7="$RL/n7/log"
 rl_run "$RL_KIT" "$LN7" "$RL/n7/HIMMEL-9411-N1-x-2026-11-26.md"

@@ -134,7 +134,7 @@ resume_pred_ran() {
     [ "$count" -eq 1 ] || return 1
     ptitle="$(sed -n '/^# /{p;q;}' "$cand")"  # read-sink-ok: the candidate is a file beside the brief being linted
     while read -r k; do
-        printf '%s\n' "$ptitle" | grep -Eq "(^|[^A-Za-z0-9-])${k}([^0-9]|\$)" || return 1
+        printf '%s\n' "$ptitle" | grep -Eq "(^|[^[:alnum:]_-])${k}([^[:alnum:]_]|\$)" || return 1
     done < <(sed -n '/^# /{p;q;}' "$doc" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+')  # read-sink-ok: the brief being linted
     worker_doc_has_run "$cand"
 }
@@ -351,7 +351,7 @@ def open_prs(key):
         step = 'origin'
         m = NWO_RE.match(origin)
         if not m:
-            host = re.match(r'^(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^/@]*@)?([^/:?#]+)', origin)
+            host = re.match(r'^(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^/@]*@)?([A-Za-z0-9.-]+)(?:[:/?#]|$)', origin)
             return None, 'origin not a GitHub remote (%s)' % (host.group(1) if host else 'none')
         nwo = m.group(1)
         raw = os.environ.get('BRIEF_LINT_GH_TIMEOUT', '')
@@ -379,7 +379,7 @@ def open_prs(key):
         if not (isinstance(rows, list) and all(isinstance(r, dict) and isinstance(r.get('number'), int) and not isinstance(r.get('number'), bool)
                                                and isinstance(r.get('title'), str) and isinstance(r.get('state'), str) for r in rows)):
             return None, 'unparseable reply'
-        named = re.compile(r'(?<![A-Za-z0-9-])%s(?![A-Za-z0-9])' % re.escape(key))
+        named = re.compile(r'(?<![\w-])%s(?!\w)' % re.escape(key))
         return [r['number'] for r in rows if r['state'] == 'OPEN' and named.search(r['title'])], None
     except ValueError:
         return None, 'unparseable reply'
