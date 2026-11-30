@@ -160,6 +160,10 @@ get_model_savings_rate "claude-sonnet-5-5"
 assert_eq "sonnet 5.5 read_savings_rate"   "$read_savings_rate"   "0.00000190"
 assert_eq "sonnet 5.5 write_overhead_rate" "$write_overhead_rate" "0.00000200"
 
+get_model_savings_rate "claude-haiku-5-5"
+assert_eq "haiku 5.5 read_savings_rate"   "$read_savings_rate"   "0.00000009"
+assert_eq "haiku 5.5 write_overhead_rate" "$write_overhead_rate" "0.00000010"
+
 get_model_savings_rate "claude-mythos-5"
 assert_eq "mythos read_savings_rate"   "$read_savings_rate"   "0.00000900"
 assert_eq "mythos write_overhead_rate" "$write_overhead_rate" "0.00001000"

@@ -563,7 +563,8 @@ get_model_savings_rate() {
         claude-opus-5-5*)   input_price=4.00;  cache_read_price=0.20;  cache_write_price=8.00  ;;
         claude-opus*)   input_price=5.00;  cache_read_price=0.50;  cache_write_price=10.00 ;; # 1h; 5m=6.25
         claude-sonnet-5-5*) input_price=2.00;  cache_read_price=0.10;  cache_write_price=4.00  ;;
-        claude-haiku*)  input_price=1.00;  cache_read_price=0.10;  cache_write_price=2.00  ;; # 1h; 5m=1.25
+        claude-haiku-5-5*)  input_price=0.10;  cache_read_price=0.01;  cache_write_price=0.20  ;;
+        claude-haiku*)  input_price=1.00; cache_read_price=0.10;  cache_write_price=2.00  ;; # 1h; 5m=1.25
         claude-sonnet*) input_price=3.00;  cache_read_price=0.30;  cache_write_price=6.00  ;; # 1h; 5m=3.75
         gpt-5*)         input_price=5.00;  cache_read_price=0.50;  cache_write_price=5.00  ;; # gpt-5.5 standard tier: no write premium, write_overhead 0
         *)              input_price=3.00;  cache_read_price=0.30;  cache_write_price=6.00  ; model_rate_known=0 ;;
