@@ -122,11 +122,14 @@ else cat > "$STUB_DIR/tab"; fi
 SH
 chmod +x "$W/racecron"
 rm -f "$W/runner/.operator-disarmed" "$W/cnt"; : > "$TAB"
+mkdir -p "$W/runner"; printf '#!/bin/sh\n# seeded runner\n' > "$W/runner/tmp-reap-cadence.sh"; chmod 700 "$W/runner/tmp-reap-cadence.sh"
+cp "$W/runner/tmp-reap-cadence.sh" "$W/runner-seed.sh"
 TMPREAP_CRONTAB="$W/racecron" bash "$CAD" arm --auto >"$W/race.out" 2>&1
 check "arm --auto exits 0 when a disarm lands while it waits for the lock" 0 $?
 check "arm --auto adds no row when a disarm lands while it waits for the lock" 0 "$(rows)"
 [ -f "$W/runner/.operator-disarmed" ] && pass "the operator's disarm marker survives that arm" || fail "the arm deleted the marker"
-[ -x "$W/runner/tmp-reap-cadence.sh" ] && pass "the skipped arm leaves the runner file alone" || fail "the skipped arm deleted the runner"
+cmp -s "$W/runner/tmp-reap-cadence.sh" "$W/runner-seed.sh" && pass "the skipped arm leaves the existing runner untouched" || fail "the skipped arm changed or deleted the runner"
+if compgen -G "$W/runner/*.new.*" >/dev/null; then fail "staged runner left behind"; else pass "the skipped arm leaves no staged runner behind"; fi
 grep -q 'operator disarmed' "$W/race.out" && pass "that arm says the operator disarmed it" || fail "race output: $(cat "$W/race.out")"
 bash "$CAD" arm --auto >/dev/null 2>&1
 check "a later arm --auto exits 0" 0 $?

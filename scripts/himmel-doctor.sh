@@ -6843,7 +6843,7 @@ check_c123_tmp_reap_cadence() {
         return 0
     fi
     if [ ! -f "$rdir/tmp-reap-cadence.sh" ] || [ ! -x "$rdir/tmp-reap-cadence.sh" ]; then
-        emit WARN C123-tmp-reap-cadence "the temp root reaper row is armed but its runner is missing or not executable ($rdir/tmp-reap-cadence.sh), so nothing runs" "$arm --force  (move any directory at that path away first)"
+        emit WARN C123-tmp-reap-cadence "the temp root reaper row is armed but its runner is missing or not executable ($rdir/tmp-reap-cadence.sh; a directory at that path must be moved away first), so nothing runs" "$arm --force"
         return 0
     fi
     emit OK C123-tmp-reap-cadence "the hourly temp root reaper row is armed"
