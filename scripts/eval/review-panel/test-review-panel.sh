@@ -1512,6 +1512,58 @@ SID="$(sid "$GSCORE")"
 eq "temporary_scorer_fixture: the committed copy has a clean 64-hex identity" "$([[ "$SID" =~ ^[0-9a-f]{64}$ ]] && echo 1 || echo 0)" "1"
 eq "clean_fixture_uses_worktree_bytes: the copy runs this working tree's score.py" "$(cmp -s "$SCORE" "$GSCORE" && echo same)" "same"
 
+RSC="$RR/scripts/eval/review-panel/score.py"; RFX="$RR/scripts/eval/review-panel/fixtures"; RKEY="$RR/scripts/eval/review-panel/key/seeds.json"
+crow="$(head -1 "$TMP/results-rr.jsonl" 2>/dev/null)"
+cdoc() { python3 -c 'import json,sys; r=json.loads(sys.argv[1]); exec(sys.argv[2]); print(json.dumps(r))' "$crow" "$1" 2>&1; }
+vrow() { python3 "$RSC" verify-row "$1" "$2" --repo "$RR" 2>&1 | tail -1; }
+MATCHES="verify-row: the row matches its outputs"
+eq "row: an exported row names model, provider, effort, profile, path and grade for every critic" \
+  "$(rowget "$TMP/results-rr.jsonl" '[(sorted(r["config"]), r["config"]["status"])] + [(s, k["settings"]["passed"], k["settings"]["path"], k["settings"]["grade"]) for s, k in sorted(r["config"]["critics"].items())]')" \
+  "[(['critics', 'status'], 'recorded'), ('codex', {'effort': ['$CODEX_EFFORT'], 'model': ['$CODEX_MODEL'], 'profile': ['default'], 'provider': ['$CODEX_PROVIDER']}, ['hermes'], {'effort': 'passed', 'model': 'reported'})]"
+eq "row: verify-row derives config again and reports MISMATCH for a row whose grade was edited" \
+  "$(vrow "$crow" "$TMP/run-rr1")|$(vrow "$(cdoc 'r["config"]["critics"]["codex"]["settings"]["grade"]["effort"]="reported"')" "$TMP/run-rr1")" \
+  "$MATCHES|verify-row: MISMATCH config"
+eq "row: verify-row reports MISMATCH for a version 2 row with config removed" "$(vrow "$(cdoc 'r.pop("config", None)')" "$TMP/run-rr1")" "verify-row: MISMATCH config"
+RNL="$TMP/run-rr1-nolaunches"; cp -r "$TMP/run-rr1" "$RNL"; for d in "$RNL"/*.launches; do rm -rf "$d"; done
+eq "row: a version 2 bundle copied without its .launches directories scores the same and its row verifies" \
+  "$(find "$RNL" -name '*.launches' | wc -l | tr -d ' '):$(pyscore 'a, b = (score.score_row(sys.argv[3], "HEAD", o)[0] for o in sys.argv[4:6]); print([f for f in score.ROW_FIELDS if a[f] != b[f]], "config" in score.ROW_FIELDS)' "$RR" "$TMP/run-rr1" "$RNL" | tail -1):$(vrow "$crow" "$RNL")" \
+  "0:[] True:$MATCHES"
+UB="$TMP/run-ub"; cp -r "$TMP/run-rr1" "$UB"
+python3 -c 'import glob,json,sys
+o=sys.argv[1]; p=o + "/run-manifest.json"; m=json.load(open(p)); m["finished_at"]=None; json.dump(m, open(p, "w"))
+def rcpt(case): return [x for x in glob.glob("%s/%s.launches/1/codex.*.1.json" % (o, case)) if not x.endswith(".launch.json")][0]
+def put(path, attempt, usage):
+    r=json.load(open(rcpt(path))); r["usage"]=usage; r["attempt"]=attempt or r["attempt"]
+    json.dump(r, open(rcpt(path) if not attempt else "%s/%s.launches/1/%s.json" % (o, path, attempt), "w"))
+put("case-01", None, {"input_tokens": 10, "output_tokens": 2, "cost_status": "included"})
+put("case-02", None, {"input_tokens": 3}); put("case-02", "codex.7.2", {"input_tokens": 4})' "$UB" >/dev/null 2>&1
+python3 "$RSC" stamp "$UB" --recheck --repo "$RR" --fixtures "$RFX" --key "$RKEY" --critics codex >/dev/null 2>&1
+python3 "$SCORE" score --outputs "$UB" --fixtures "$RFX" --key "$RKEY" --critics codex --no-ledger --json "$TMP/ub.json" >/dev/null 2>&1; rc=$?
+eq "row: score prints usage_by_case with, for two cases of different counts, each case's own sums and launches, and null for a metric no receipt of that case carries" \
+  "$rc:$(python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); u=s["usage_by_case"]; print(s["config"]["status"], [(c, u[c]["codex"]["input_tokens"], u[c]["codex"]["output_tokens"]) for c in ("case-01", "case-02")], u["case-01"]["codex"]["cost_status"], s["config"]["critics"]["codex"]["facts"]["usage"]["input_tokens"], "reasons" in s["config"])' "$TMP/ub.json" 2>&1)" \
+  "0:recorded [('case-01', {'launches': 1, 'sum': 10}, {'launches': 1, 'sum': 2}), ('case-02', {'launches': 2, 'sum': 7}, {'launches': 0, 'sum': None})] ['included'] {'launches': 3, 'sum': 17} False"
+v1row="$(head -1 "$TMP/results-v1-base.jsonl" 2>/dev/null)"
+out="$(python3 "$GSCORE" verify-row "$v1row" "$TMP/run-v1" --repo "$RV1" 2>&1 | tail -1)"
+python3 "$GSCORE" verify-row "$(python3 -c 'import json,sys; r=json.loads(sys.argv[1]); [r.pop(k) for k in ("scorer_sha256", "scorer_gitsha", "scorer_reason")]; print(json.dumps(r))' "$v1row" 2>&1)" "$TMP/run-v1" --repo "$RV1" >/dev/null 2>&1; rc=$?
+eq "I5 Test: verify-row over the base scorer's own row of that bundle differs in scorer_sha256 alone and exits 0 once the scorer fields are dropped" \
+  "$out:$rc:$(rowget "$TMP/results-v1-base.jsonl" '"config" in r')" "verify-row: MISMATCH scorer_sha256:0:False"
+eq "row: the new scorer's own row of the version 1 bundle of \$RV1 holds config {\"status\": \"unrecorded\"}" "$(rowget "$TMP/results-v1-new.jsonl" 'r["config"]')" "{'status': 'unrecorded'}"
+RPV="$TMP/paired-v1"
+fixture_repo "$RPV" base no; PVS="$(fgit "$RPV" rev-parse HEAD)"
+fixture_repo "$RPV" worktree yes
+REVIEW_PANEL_CMD='' REVIEW_PANEL_SCRATCH="$TMP/scratch-pv" bash "$RPV/scripts/eval/review-panel/run.sh" --paired "$PVS" --out "$TMP/pair-v1" --results "$TMP/pair-v1.jsonl" --no-ledger --critics codex >"$TMP/pair-v1.txt" 2>&1; rc=$?
+eq "row: a paired run whose base side writes a version 1 manifest gives that side config.status unrecorded and no new reason" \
+  "$rc:$(mget "$TMP/pair-v1/base-1" v):$(mget "$TMP/pair-v1/head-1" v):$(python3 -c 'import json,sys
+for l in open(sys.argv[1]): r = json.loads(l); print(r["side"], r["config"]["status"], sorted(r["config"]), r["ineligibility_reasons"])' "$TMP/pair-v1.jsonl" 2>&1 | tr '\n' '|')" \
+  "0:1:2:base unrecorded ['status'] []|head recorded ['critics', 'status'] []|"
+CH="$(python3 "$SCORE" confighash HEAD --repo "$RR" 2>&1)"
+eq "row: confighash of the tree prints the same string as the base commit's score.py" \
+  "$([[ "$CH" =~ ^[0-9a-f]+$ ]] && echo hex):$CH" "hex:$(python3 "$BASE_TREE/scripts/eval/review-panel/score.py" confighash HEAD --repo "$RR" 2>&1)"
+python3 "$SCORE" score --outputs "$TMP/run-rr1" --fixtures "$RFX" --key "$RKEY" --critics codex --ledger "$TMP/cfg-ledger.jsonl" >/dev/null 2>&1; rc=$?
+eq "row: the eval-runs ledger row holds config in meta and cli_version and effort as null" \
+  "$rc:$(python3 -c 'import json,sys; r=json.loads(open(sys.argv[1]).readline()); m=r["meta"]; print(m["config"]["status"], sorted(m["config"]["critics"]), "reasons" in m["config"], m["cli_version"], m["effort"], "cli_version" in m, "effort" in m)' "$TMP/cfg-ledger.jsonl" 2>&1)" \
+  "0:recorded ['codex'] False None None True True"
+
 # --- cbs.txt, cbs-hash, export-row, verify-row -------------------------------------------
 G="$TMP/gate-repo"
 gg() { git -C "$G" -c user.name=t -c user.email=t@example.invalid -c core.hooksPath=/dev/null -c commit.gpgsign=false "$@"; }
@@ -1579,7 +1631,7 @@ rget() { python3 -c 'import json,sys; v=json.loads(sys.argv[1])
 for k in sys.argv[2].split("/"): v=v.get(k) if isinstance(v,dict) else None
 print(round(v,4) if isinstance(v,float) else v)' "$row" "$1"; }
 eq "export-row: writes every field" "$(python3 -c 'import json,sys; print(" ".join(sorted(json.loads(sys.argv[1]))))' "$row")" \
-  "bundle_sha256_v2 cbs_hash class_recall code_under_test_sha confighash decision_eligible execution_id gold_revision ineligibility_reasons metrics outputs_sha256 provenance_status responded run_id scored_at scorer_gitsha scorer_reason scorer_sha256 status tree"
+  "bundle_sha256_v2 cbs_hash class_recall code_under_test_sha config confighash decision_eligible execution_id gold_revision ineligibility_reasons metrics outputs_sha256 provenance_status responded run_id scored_at scorer_gitsha scorer_reason scorer_sha256 status tree"
 eq "export-row: the run_id is the outputs dir" "$(rget run_id)" "out1"
 eq "export-row: cbs_hash is HEAD's" "$(rget cbs_hash)" "$(python3 "$SCORE" cbs-hash HEAD --repo "$G")"
 eq "round trip: the confighash gate computes equals the row's" "$(python3 "$SCORE" confighash HEAD --repo "$G")" "$(rget confighash)"

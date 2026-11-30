@@ -1131,6 +1131,36 @@ def run_config(manifest):
     return {"status": "recorded", "critics": critics, "reasons": sorted(reasons)}
 
 
+def bundle_manifest(outputs):
+    try:
+        return read_manifest(outputs)
+    except ValueError:
+        return None
+
+
+def row_config(manifest):
+    """run_config without its reasons: what a row and the score output carry, derived at each call."""
+    return {k: v for k, v in run_config(manifest).items() if k != "reasons"}
+
+
+def usage_by_case(manifest):
+    """{case: {slug: usage_sums}} of a version 2 manifest's rostered critics, each over that case's finished
+    receipts with spawned true; {} for a version 1 or absent manifest."""
+    if not isinstance(manifest, dict) or manifest.get("v") != 2:
+        return {}
+    slugs = sorted(c["slug"] for c in manifest.get("critics", []))
+    by_case = {}
+    for cid in sorted(manifest.get("cases") or {}):
+        got = {s: [] for s in slugs}
+        for call in manifest["cases"][cid].get("launches") or []:
+            for a in call["attempts"]:
+                slug = ATTEMPT_NAME.fullmatch(a["attempt"]).group(1)
+                if a["receipt"] and a["receipt"].get("spawned") is True and slug in got:
+                    got[slug].append(a["receipt"])
+        by_case[cid] = {s: usage_sums(got[s]) for s in slugs}
+    return by_case
+
+
 def execution_manifest(outputs, repo, fixtures, key, roster, protocol, requests=None):
     """The v2 run manifest of a sweep about to start: the code under test, corpus, requested and effective roster,
     per-critic request, protocol and per-case input digests. roster is the requested slug list; the effective
@@ -1448,7 +1478,7 @@ def score_row(repo, rev, outputs, roster_rev=None, only=None):
                 "scorer_sha256": ident["scorer_sha256"] if known_identity(ident) else None,
                 "scorer_gitsha": ident["scorer_gitsha"], "scorer_reason": ident["reason"] or None,
                 "scored_at": _now(), "decision_eligible": not reasons, "ineligibility_reasons": reasons,
-                "gold_revision": running_gold_revision()}, **prov)
+                "gold_revision": running_gold_revision(), "config": row_config(bundle_manifest(outputs))}, **prov)
     return row, res
 
 
@@ -2000,6 +2030,8 @@ def main(argv=None):
     scorer = {"scorer_sha256": ident["scorer_sha256"] if known_identity(ident) else None,
               "scorer_gitsha": ident["scorer_gitsha"], "scorer_reason": ident["reason"] or None}
     res.update(scorer)
+    recorded = bundle_manifest(a.outputs)
+    res.update(config=row_config(recorded), usage_by_case=usage_by_case(recorded))
     print(report(res))
     if a.json:
         with open(a.json, "w", encoding="utf-8") as fh:
@@ -2014,7 +2046,7 @@ def main(argv=None):
             meta = dict(meta, verified={k: res["verified"][k] for k in ("metrics", "counts", "coverage", "reasons",
                                                                          "cohort")})
         meta = dict(meta, leaks=res["leaks"], unscored=res["unscored"], coverage=res["coverage"],
-                    gold_revision=res["gold_revision"],
+                    gold_revision=res["gold_revision"], config=res["config"],
                     decision_eligible=not reasons, ineligibility_reasons=reasons, cli_version=None, effort=None,
                     **dict(scorer, **execution_fields(a.outputs)))
         row = eval_runs.make_row(EVAL_ID, SOURCE, config, res["metrics"], n=res["metrics"]["cases"], model=a.model,
@@ -2027,9 +2059,9 @@ def main(argv=None):
 
 ROW_FIELDS = ("status", "metrics", "class_recall", "cbs_hash", "confighash", "outputs_sha256", "responded",
               "scorer_sha256", "bundle_sha256_v2", "execution_id", "code_under_test_sha", "provenance_status",
-              "decision_eligible", "ineligibility_reasons", "gold_revision")
+              "decision_eligible", "ineligibility_reasons", "gold_revision", "config")
 LEGACY_OPTIONAL_FIELDS = ("responded", "bundle_sha256_v2", "execution_id", "code_under_test_sha",
-                          "provenance_status", "decision_eligible", "ineligibility_reasons", "gold_revision")
+                          "provenance_status", "decision_eligible", "ineligibility_reasons", "gold_revision", "config")
 
 
 def sidecar(a):
@@ -2086,7 +2118,9 @@ def tree_main(a):
         if legacy:
             got = dict(got, metrics={k: v for k, v in got["metrics"].items() if k in (claimed.get("metrics") or {})})
             print("verify-row: scorer identity unverified: the row names no scorer_sha256")
-        bad = [f for f in ROW_FIELDS if claimed.get(f) != got[f] and (f not in LEGACY_OPTIONAL_FIELDS or f in claimed)
+        recorded = got["config"]["status"] != "unrecorded"
+        bad = [f for f in ROW_FIELDS if claimed.get(f) != got[f]
+               and (f not in LEGACY_OPTIONAL_FIELDS or f in claimed or (f == "config" and recorded))
                and not (legacy and f == "scorer_sha256") and not (f == "gold_revision" and not claimed.get(f))]
         if not legacy:
             need = ("bundle_sha256_v2",) + (("execution_id",) if claimed.get("decision_eligible") else ())
