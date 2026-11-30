@@ -51,7 +51,7 @@ export async function dispatchReplyChat(d: ReplyChatDeps, msg: ReplyChatMsg, gro
 
 const withScreenedText = (msg: ReplyChatMsg, screen: Extract<SudoCodeScreen, { hold: false }>): ReplyChatMsg => screen.masked.length === 0 ? msg : { ...msg, text: screen.text };
 const sayRedacted = async (say: (text: string) => Promise<void>, screen: Extract<SudoCodeScreen, { hold: false }>): Promise<void> => {
-  if (screen.masked.length > 0) await say(`⚠️ held ${screen.masked.join(", ")}: it could be a code, so it went to the chief as ${CODE_PLACEHOLDER}; the rest was delivered.`);
+  if (screen.masked.length > 0) await say(`⚠️ held ${screen.masked.join(", ")}: it could be a code, so it was replaced with ${CODE_PLACEHOLDER} in what went to the chief.`);
 };
 
 async function toRepliedOrDefault(d: ReplyChatDeps, msg: ReplyChatMsg, reply: ConsoleReplyFn): Promise<void> {
