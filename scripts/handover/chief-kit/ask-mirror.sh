@@ -62,6 +62,7 @@ fi
 [ -n "$reply" ] || exit 0
 grep -Eq '^[[:blank:]]*((([0-9]+[.)])|-|\*|•)[[:blank:]]*)?Needs you:' <<<"$reply" || exit 0
 
+# shellcheck disable=SC2016  # the backticks belong to python
 blocks="$(printf '%s' "$reply" | python3 -c '
 import hashlib, json, re, sys
 chief = sys.argv[1]
@@ -81,14 +82,26 @@ def digest(*parts):
 mark = re.compile(r"^[ \t]*(?:(?:\d+[.)]|[-*•])[ \t]*)?Needs you:")
 bang = re.compile(r"^[ \t]*!\s+\S")
 item = re.compile(r"^[ \t]*(?:[-*•]|\d+[.)])\s")
-def cmd(l, cont):
+span = re.compile(r"^\s*`([^`]+)`\s*$")
+def cmd(l, cont, blank):
     if mark.match(l):
         return None
     if bang.match(l):
         return l.strip()
+    sp = span.match(l)
+    if sp:
+        return sp.group(1).strip()
     if re.match(r"^(?: {4}|\t)[ \t]*\S", l) and (cont or not item.match(l)):
         return re.sub(r"^(?: {4}|\t)", "", l).rstrip()
+    t = l.strip()
+    if blank and re.match(r"^[A-Za-z0-9._-]{4,64}$", t) and (re.search(r"\d", t) or re.match(r"^[A-Z]+(-[A-Z]+)+$", t)):
+        return t
     return None
+def wrap(c):
+    if not c:
+        return ""
+    f = "`" * max(3, max([len(m) for m in re.findall(r"`+", c)] or [0]) + 1)
+    return f + "\n" + c + "\n" + f
 while i < n:
     m = mark.match(lines[i])
     if not m:
@@ -103,8 +116,8 @@ while i < n:
     while i < n and lines[i].strip() and not mark.match(lines[i]):
         if lines[i].lstrip().startswith("```"):
             c, i = fence(i); codes.append(c)
-        elif bang.match(lines[i]):
-            codes.append(lines[i].strip()); i += 1
+        elif bang.match(lines[i]) or span.match(lines[i]):
+            codes.append(cmd(lines[i], False, False)); i += 1
         else:
             more.append(squeeze(lines[i])); i += 1
     j = i
@@ -112,17 +125,18 @@ while i < n:
         j += 1
     if j < n and lines[j].lstrip().startswith("```"):
         c, i = fence(j); codes.append(c)
-    elif j < n and cmd(lines[j], False) is not None:
+    elif j < n and cmd(lines[j], False, True) is not None:
         run = []
+        bl = True
         while j < n:
-            c = cmd(lines[j], True)
+            c = cmd(lines[j], True, bl)
             if c is not None:
-                run.append(c); j += 1; continue
+                run.append(c); j += 1; bl = False; continue
             k = j
             while k < n and not lines[k].strip():
                 k += 1
-            if k > j and k < n and cmd(lines[k], True) is not None:
-                run.extend([""] * (k - j)); j = k; continue
+            if k > j and k < n and cmd(lines[k], True, True) is not None:
+                run.extend([""] * (k - j)); j = k; bl = True; continue
             break
         codes.append("\n".join(run)); i = j
     p = "\n".join([first_p] + more).strip()
@@ -130,7 +144,7 @@ while i < n:
     nc = " ".join(nf.split())
     c = re.sub(r"\A(?:[ \t]*\n)+", "", "\n".join(codes)).rstrip()
     blocks.append({"key": digest(chief, nc, c), "askkey": digest(chief, nc),
-                   "okey": "ask-" + digest(chief, nf, c)[:16], "ask": p, "code": c})
+                   "okey": "ask-" + digest(chief, nf, c)[:16], "ask": p, "code": c, "msg": wrap(c)})
 for b in blocks:
     print(json.dumps(b))
 ' "$chief" 2>/dev/null)" || exit 0
@@ -169,6 +183,7 @@ while IFS= read -r row; do
     okey="$(printf '%s' "$row" | jq -r '.okey')"
     ask="$(printf '%s' "$row" | jq -r '.ask')"
     code="$(printf '%s' "$row" | jq -r '.code')"
+    msg="$(printf '%s' "$row" | jq -r '.msg')"
     [ -n "$key" ] && [ -n "$ask" ] && [ -n "$okey" ] || continue
     grep -qxF "$key" "$sent" 2>/dev/null && continue
     [ -z "$code" ] && grep -qxF "$askkey" "$sent" 2>/dev/null && continue
@@ -183,7 +198,7 @@ while IFS= read -r row; do
     elif mkdir -p "$posted_dir" 2>/dev/null; then
         printf '%s' "$ask" > "$stored.$$" 2>/dev/null && mv -f "$stored.$$" "$stored" 2>/dev/null
     fi
-    if post "$okey" "$ask" && { [ -z "$code" ] || post "$okey-code" "$code"; }; then
+    if post "$okey" "$ask" && { [ -z "$code" ] || post "$okey-code" "$msg"; }; then
         printf '%s\n%s\n' "$key" "$askkey" >> "$sent"
     else
         export CHIEF_ROUTE_RECEIPT_WAIT_SEC=0

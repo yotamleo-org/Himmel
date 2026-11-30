@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # the backticks in the expected texts are literal
 set -uo pipefail
 
 KIT="$(cd "$(dirname "$0")" && pwd)"
@@ -98,7 +99,7 @@ check "R6 two posts" "$(ncalls)" "2"
 check "R6 first is the ask without the code" "$(sed -n 1p "$CALLS")" \
     "reply|--chief|FIX-nextleg-chief|--owed|ask-K|--doc|$CHIEF_DOC|--kind|chief-ask|operator|Needs you: type this code to approve the merge."
 check "R6 second is the code alone" "$(sed -n 2p "$CALLS")" \
-    "reply|--chief|FIX-nextleg-chief|--owed|ask-K-code|--doc|$CHIEF_DOC|--kind|chief-ask|operator|GO-7731"
+    "reply|--chief|FIX-nextleg-chief|--owed|ask-K-code|--doc|$CHIEF_DOC|--kind|chief-ask|operator|\`\`\`\\nGO-7731\\n\`\`\`"
 
 echo "R7: a failed post leaves an owed row and is retried next time"
 export ASK_MIRROR_TEST_FAIL=1
@@ -231,19 +232,19 @@ check "R18 two posts" "$(ncalls)" "2"
 check "R18 first is the ask without the line" "$(sed -n 1p "$CALLS")" \
     "reply|--chief|FIX-nextleg-chief|--owed|ask-K|--doc|$CHIEF_DOC|--kind|chief-ask|operator|Needs you: R18 paste the next line into a terminal and tell me done."
 check "R18 second is the line alone" "$(sed -n 2p "$CALLS")" \
-    "reply|--chief|FIX-nextleg-chief|--owed|ask-K-code|--doc|$CHIEF_DOC|--kind|chief-ask|operator|! bash /home/u/r18.sh --apply"
+    "reply|--chief|FIX-nextleg-chief|--owed|ask-K-code|--doc|$CHIEF_DOC|--kind|chief-ask|operator|\`\`\`\\n! bash /home/u/r18.sh --apply\\n\`\`\`"
 
 echo "R19: a bang line right under the ask is not folded into the ask"
 run chief-sid $'Needs you: R19 paste the next line.\n! bash /home/u/r19.sh'
 check "R19 two posts" "$(ncalls)" "2"
 check "R19 first is the ask alone" "$(posted_text | sed -n 1p)" "Needs you: R19 paste the next line."
-check "R19 second is the line alone" "$(posted_text | sed -n 2p)" "! bash /home/u/r19.sh"
+check "R19 second is the line alone" "$(posted_text | sed -n 2p)" '```\n! bash /home/u/r19.sh\n```'
 
 echo "R20: an indented command block after the ask goes alone, dedented"
 run chief-sid $'Needs you: R20 run the commands below.\n\n    bash /home/u/r20a.sh\n    bash /home/u/r20b.sh\n\nDone for now.'
 check "R20 two posts" "$(ncalls)" "2"
 check "R20 first is the ask alone" "$(posted_text | sed -n 1p)" "Needs you: R20 run the commands below."
-check "R20 second is both commands, dedented" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'bash /home/u/r20a.sh\nbash /home/u/r20b.sh'
+check "R20 second is both commands, dedented" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nbash /home/u/r20a.sh\nbash /home/u/r20b.sh\n```'
 
 echo "R21: an indented list item under the ask stays in the ask"
 run chief-sid $'Needs you: R21 pick one.\n    - option A\n    - option B'
@@ -252,18 +253,30 @@ check "R21 one post" "$(ncalls)" "1"
 echo "R22: a blank line and a list-looking line inside an indented command block stay in the command"
 run chief-sid $'Needs you: R22 paste the block below.\n\n    cat <<EOF\n    one\n\n    - two\n    EOF\n\nDone for now.'
 check "R22 two posts" "$(ncalls)" "2"
-check "R22 second is the whole block" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'cat <<EOF\none\n\n- two\nEOF'
+check "R22 second is the whole block" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\ncat <<EOF\none\n\n- two\nEOF\n```'
 
 echo "R23: a longer fence holds a shorter one, and the first line keeps its indentation"
 run chief-sid $'Needs you: R23 paste the block below.\n\n````\n  indented first\n```\nrest\n````'
 check "R23 two posts" "$(ncalls)" "2"
-check "R23 second is the block" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '  indented first\n```\nrest'
+check "R23 second is the block" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '````\n  indented first\n```\nrest\n````'
 
 echo "R24: an indented numbered ask after a command is its own ask"
 run chief-sid $'Needs you: R24 first.\n\n    bash /home/u/r24.sh\n\n    2. Needs you: R24 second.'
 check "R24 three posts" "$(ncalls)" "3"
-check "R24 second is the command alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" 'bash /home/u/r24.sh'
+check "R24 second is the command alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nbash /home/u/r24.sh\n```'
 check "R24 third is the second ask" "$(sed -n 3p "$CALLS" | sed -E 's/^.*\|operator\|//')" '2. Needs you: R24 second.'
+
+echo "R25: a backticked command line, a backticked bang line and a bare code each go alone, as a code block"
+run chief-sid $'Needs you: R25 paste the line below.\n\n`bash /home/u/r25.sh`'
+check "R25 two posts" "$(ncalls)" "2"
+check "R25 second is the command as a code block" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nbash /home/u/r25.sh\n```'
+run chief-sid $'Needs you: R25 bang.\n\n`! printf r25`'
+check "R25 bang keeps its bang" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! printf r25\n```'
+run chief-sid $'Needs you: R25 type this code.\n\nGO-R25-7731\n\nDone for now.'
+check "R25 bare code: two posts" "$(ncalls)" "2"
+check "R25 bare code goes alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\nGO-R25-7731\n```'
+run chief-sid $'Needs you: R25 prose only.\n\nDone for now.'
+check "R25 a prose line after the ask is not code" "$(ncalls)" "1"
 
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 echo "ask-mirror: $pass passed, $fail failed"

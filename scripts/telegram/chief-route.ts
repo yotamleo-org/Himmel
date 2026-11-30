@@ -2610,7 +2610,22 @@ const LIST_ITEM_RE = /^\s*(?:[-*•]|\d+[.)])\s/;
 const FENCE_OPEN_RE = /^\s*(`{3,})/;
 const BANG_RE = /^\s*!\s+\S/;
 const INDENT_RE = /^(?: {4}|\t)\s*\S/;
+const SPAN_RE = /^\s*`([^`]+)`\s*$/;
+const BARE_RE = /^[A-Za-z0-9._-]{4,64}$/;
 const blankLead = (s: string) => s.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
+function singleCode(line: string, afterBlank: boolean): string | null {
+  if (ASK_LINE_RE.test(line)) return null;
+  if (BANG_RE.test(line)) return line.trim();
+  const span = SPAN_RE.exec(line);
+  if (span) return span[1].trim();
+  const t = line.trim();
+  return afterBlank && BARE_RE.test(t) && (/\d/.test(t) || /^[A-Z]+(?:-[A-Z]+)+$/.test(t)) ? t : null;
+}
+function asFence(code: string): string {
+  const longest = Math.max(0, ...(code.match(/`+/g) ?? []).map((m) => m.length));
+  const f = "`".repeat(Math.max(3, longest + 1));
+  return `${f}\n${code}\n${f}`;
+}
 function fenceEnd(lines: string[], open: number, ticks: number): number {
   const close = new RegExp(`^\\s*\`{${ticks},}\\s*$`);
   let j = open + 1;
@@ -2620,7 +2635,7 @@ function fenceEnd(lines: string[], open: number, ticks: number): number {
 function nextIsCode(lines: string[], from: number): boolean {
   let k = from;
   while (k < lines.length && lines[k].trim() === "") k++;
-  return k < lines.length && !ASK_LINE_RE.test(lines[k]) && (BANG_RE.test(lines[k]) || INDENT_RE.test(lines[k]) || FENCE_OPEN_RE.test(lines[k]));
+  return k < lines.length && !ASK_LINE_RE.test(lines[k]) && (singleCode(lines[k], true) !== null || INDENT_RE.test(lines[k]) || FENCE_OPEN_RE.test(lines[k]));
 }
 export function splitAskCode(text: string): string[] {
   const lines = text.split("\n");
@@ -2630,7 +2645,7 @@ export function splitAskCode(text: string): string[] {
   const openCode = () => { if (!inCode) { flushAsk(); inCode = true; } };
   const closeCode = () => {
     const t = inCode ? blankLead(code.join("\n")) : "";
-    if (t) { out.push(t); extracted = true; }
+    if (t) { out.push(asFence(t)); extracted = true; }
     code = []; inCode = false; run = false;
   };
   for (let i = 0; i < lines.length; i++) {
@@ -2649,9 +2664,9 @@ export function splitAskCode(text: string): string[] {
       if (nextIsCode(lines, i)) { if (run) code.push(""); prevBlank = true; continue; }
       closeCode(); ask.push(line); prevBlank = true; continue;
     }
-    const bang = seenAsk && !isAsk && BANG_RE.test(line);
+    const single = seenAsk ? singleCode(line, prevBlank) : null;
     const indented = seenAsk && !isAsk && INDENT_RE.test(line) && (run || (prevBlank && !LIST_ITEM_RE.test(line)));
-    if (bang || indented) { openCode(); code.push(bang ? line.trim() : line.replace(/^(?: {4}|\t)/, "")); run = true; prevBlank = false; continue; }
+    if (single !== null || indented) { openCode(); code.push(single ?? line.replace(/^(?: {4}|\t)/, "")); run = single === null; prevBlank = false; continue; }
     closeCode(); ask.push(line); prevBlank = line.trim() === "";
   }
   closeCode(); flushAsk();

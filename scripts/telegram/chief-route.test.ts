@@ -10253,6 +10253,7 @@ for (const [file, signed] of [["spec", false], ["spec", true], ["plan", false]] 
 }
 
 const ASK_LINE = "Needs you: paste the line below into a terminal and tell me done.";
+const FZ = (c: string, f = "```") => `${f}\n${c}\n${f}`;
 async function askParts(kind: string, text: string): Promise<string[]> {
   const x = await route(["--kind", kind, "operator", text]);
   expect(x.code).toBe(0);
@@ -10260,24 +10261,24 @@ async function askParts(kind: string, text: string): Promise<string[]> {
 }
 
 test("K1: a Needs you ask followed by a fenced command goes out as the ask, then the command alone", async () => {
-  expect(await askParts("chief-reply", `${ASK_LINE}\n\n\`\`\`\nbash /home/u/fix.sh --apply\n\`\`\``)).toEqual([ASK_LINE, "bash /home/u/fix.sh --apply"]);
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n\`\`\`\nbash /home/u/fix.sh --apply\n\`\`\``)).toEqual([ASK_LINE, FZ("bash /home/u/fix.sh --apply")]);
 });
 
 test("K2: a Needs you ask followed by a bang line goes out as the ask, then the line alone", async () => {
-  expect(await askParts("chief-ask", `${ASK_LINE}\n\n! bash /home/u/fix.sh --apply`)).toEqual([ASK_LINE, "! bash /home/u/fix.sh --apply"]);
+  expect(await askParts("chief-ask", `${ASK_LINE}\n\n! bash /home/u/fix.sh --apply`)).toEqual([ASK_LINE, FZ("! bash /home/u/fix.sh --apply")]);
 });
 
 test("K3: a Needs you ask followed by an indented command block goes out as the ask, then the command alone", async () => {
-  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    bash /home/u/fix.sh --apply\n    bash /home/u/other.sh`)).toEqual([ASK_LINE, "bash /home/u/fix.sh --apply\nbash /home/u/other.sh"]);
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    bash /home/u/fix.sh --apply\n    bash /home/u/other.sh`)).toEqual([ASK_LINE, FZ("bash /home/u/fix.sh --apply\nbash /home/u/other.sh")]);
 });
 
 test("K5: two asks each with a command go out as ask, command, ask, command", async () => {
   expect(await askParts("chief-reply", "1. Needs you: run the first.\n\n! bash /a.sh\n\n2. Needs you: run the second.\n\n! bash /b.sh"))
-    .toEqual(["1. Needs you: run the first.", "! bash /a.sh", "2. Needs you: run the second.", "! bash /b.sh"]);
+    .toEqual(["1. Needs you: run the first.", FZ("! bash /a.sh"), "2. Needs you: run the second.", FZ("! bash /b.sh")]);
 });
 
 test("K6: a blank line inside an indented command block stays in the command, and a list-looking line inside it too", async () => {
-  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    cat <<EOF\n    one\n\n    - two\n    EOF`)).toEqual([ASK_LINE, "cat <<EOF\none\n\n- two\nEOF"]);
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    cat <<EOF\n    one\n\n    - two\n    EOF`)).toEqual([ASK_LINE, FZ("cat <<EOF\none\n\n- two\nEOF")]);
 });
 
 test("K7: a fence before the ask that holds the marker does not arm the split", async () => {
@@ -10287,7 +10288,7 @@ test("K7: a fence before the ask that holds the marker does not arm the split", 
 
 test("K8: a longer fence holds a shorter one, and the first line keeps its indentation", async () => {
   const F3 = "```"; const F4 = "````";
-  expect(await askParts("chief-reply", `${ASK_LINE}\n\n${F4}\n  indented first\n${F3}\nrest\n${F4}`)).toEqual([ASK_LINE, `  indented first\n${F3}\nrest`]);
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n${F4}\n  indented first\n${F3}\nrest\n${F4}`)).toEqual([ASK_LINE, FZ(`  indented first\n${F3}\nrest`, F4)]);
 });
 
 test("K9: an empty fence after the ask sends the reply as written, never an empty message", async () => {
@@ -10296,7 +10297,28 @@ test("K9: an empty fence after the ask sends the reply as written, never an empt
 });
 
 test("K10: an indented numbered ask after a command is an ask, not part of the command", async () => {
-  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    bash /a.sh\n\n    2. Needs you: run the second.`)).toEqual([ASK_LINE, "bash /a.sh", "    2. Needs you: run the second."]);
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    bash /a.sh\n\n    2. Needs you: run the second.`)).toEqual([ASK_LINE, FZ("bash /a.sh"), "    2. Needs you: run the second."]);
+});
+
+test("K11: a backticked command line after the ask goes out as the command alone, and renders as code", async () => {
+  const parts = await askParts("chief-reply", `${ASK_LINE}\n\n\`bash /home/u/fix.sh --apply\``);
+  expect(parts).toEqual([ASK_LINE, FZ("bash /home/u/fix.sh --apply")]);
+  expect(toTelegramHtml(parts[1])).toBe("<pre>bash /home/u/fix.sh --apply</pre>");
+});
+
+test("K12: a backticked bang line keeps its bang and goes out alone", async () => {
+  expect(await askParts("chief-ask", `${ASK_LINE}\n\n\`! printf x\``)).toEqual([ASK_LINE, FZ("! printf x")]);
+});
+
+test("K13: a bare code on its own line after a blank goes out alone, prose after it stays prose", async () => {
+  expect(await askParts("chief-reply", "Needs you: type this code to approve the merge.\n\nGO-7731\n\nThanks, that is all.")).toEqual(["Needs you: type this code to approve the merge.", FZ("GO-7731"), "Thanks, that is all."]);
+  const prose = "Needs you: pick one.\n\nDone for now.\n\nOK";
+  expect(await askParts("chief-reply", prose)).toEqual([prose]);
+});
+
+test("K14: a multi-line command renders byte-exact as code, not as prose", async () => {
+  const parts = await askParts("chief-reply", `${ASK_LINE}\n\n    cat <<EOF\n    - a *b* _c_\n    EOF`);
+  expect(toTelegramHtml(parts[1])).toBe("<pre>cat &lt;&lt;EOF\n- a *b* _c_\nEOF</pre>");
 });
 
 test("K4: an ask with no command, a numbered list and a reply with a fence but no ask each stay as sent", async () => {
