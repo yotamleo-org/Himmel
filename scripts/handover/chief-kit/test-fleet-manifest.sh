@@ -647,11 +647,11 @@ mk13 TKT-34-N1304-lock '- 11:00 BLOCKED — waiting' '5 days ago'
 mk13 TKT-35-N1305-session '- 11:00 BLOCKED — waiting' '5 days ago'
 mk13 TKT-36-N1306-succ '- 11:00 SUCCESSION accepted: a replaces b' '5 days ago'
 mk13 TKT-37-N1307-fresh '- 11:00 BLOCKED — waiting' '1 day ago'
-mk13 TKT-38-N1308-otherpr '- 11:00 LIVE — x' '5 days ago'
+mk13 TKT-38-N1308-otherpr '- 11:00 LIVE — x' '9 days ago'
 lock13="$d13/queue-lock"
 # shellcheck disable=SC2016
 printf '#!/bin/bash\ncase "$2" in\n  */TKT-34-*) exit 11 ;;\nesac\nexit 0\n' > "$lock13"; chmod +x "$lock13"
-prs13="$d13/open-prs"; printf 'fix/tkt-32-some-fix\nfix/tkt-381-another\nmain-x\n' > "$prs13"
+prs13="$d13/open-prs"; printf 'fix/TKT-32-some-fix\nfix/tkt-381-another\nmain-x\n' > "$prs13"
 : > "$d13/workers"
 for n in blocked pr nomarker lock session succ fresh otherpr; do ls "$d13"/TKT-3?-N13??-"$n".md >> "$d13/workers"; done
 jq -R -s '{schema:1, workers: (split("\n") | map(select(. != "")) | map({doc: ., label: (split("/")[-1] | split("-")[2])}))}' "$d13/workers" > "$m13"
@@ -672,6 +672,9 @@ check '13. a BLOCKED doc changed under 3 days ago is kept' 1 "$(grep -c "^keep	$
 check '13. an open PR on a ticket sharing only a digit prefix does not keep the row' 1 "$(grep -c "^would-retire	$m13	N1308	" <<<"$dry")"
 dry="$(FLEET_RETIRE_OPEN_PRS="$prs13" FLEET_RETIRE_STALE_DAYS=10 TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
 check '13. a longer FLEET_RETIRE_STALE_DAYS keeps the five-day-old rows' 0 "$(grep -c '^would-retire' <<<"$dry")"
+check '13. and names all eight rows as kept' 8 "$(grep -c '^keep' <<<"$dry")"
+dry="$(FLEET_RETIRE_OPEN_PRS="$prs13" FLEET_RETIRE_STALE_DAYS=010 TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
+check '13. a zero-padded FLEET_RETIRE_STALE_DAYS counts as decimal, not octal' 0 "$(grep -c '^would-retire' <<<"$dry")"
 dry="$(FLEET_RETIRE_OPEN_PRS="$d13/no-such-file" TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" 2>/dev/null)"
 check '13. open PRs that cannot be read keep every evidence-only row' 5 "$(grep -c "	open PRs not ruled out$" <<<"$dry")"
 out="$(FLEET_RETIRE_OPEN_PRS="$prs13" TICKET_STATUS_QUEUE_LOCK="$lock13" bash "$SCRIPT" retire "$m13" --apply 2>/dev/null)"; rc=$?

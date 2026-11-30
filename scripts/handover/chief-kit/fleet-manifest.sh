@@ -388,7 +388,9 @@ fleet_t3() (
 
 retire_verdict() {
     local doc=$1 lrc marker mrc young rd=$1 evidence="" days=${FLEET_RETIRE_STALE_DAYS:-3}
-    case "$days" in ''|*[!0-9]*|0) days=3 ;; esac
+    case "$days" in ''|*[!0-9]*) days=3 ;; esac
+    days=$((10#$days))
+    [ "$days" -gt 0 ] || days=3
     case "$RETIRE_MANAGED" in *$'\n'"$doc"$'\n'*) printf 'keep\tmanaged attempt\n'; return 0 ;; esac
     [ ! -L "$doc" ] || { printf 'keep\tdoc is a symlink\n'; return 0; }
     marker=$(ts_marker_newest "$doc"); mrc=$?
@@ -429,8 +431,8 @@ retire_verdict() {
         local key prs pr
         key=$(printf '%s' "${doc##*/}" | grep -o '^[A-Za-z][A-Za-z]*-[0-9][0-9]*' | tr '[:upper:]' '[:lower:]') || key=""
         [ -n "$key" ] || { printf 'keep\tno ticket key in the doc name\n'; return 0; }
-        retire_prs_load
-        prs=$(cat -- "$RETIRE_WORK/prs")
+        retire_prs_load || { printf 'keep\topen PRs not ruled out\n'; return 0; }
+        prs=$(tr '[:upper:]' '[:lower:]' < "$RETIRE_WORK/prs") || { printf 'keep\topen PRs not ruled out\n'; return 0; }
         [ "$prs" != '!unreadable' ] || { printf 'keep\topen PRs not ruled out\n'; return 0; }
         while IFS= read -r pr; do
             case "$pr" in *"$key"|*"$key"[!0-9]*) printf 'keep\topen PR names its ticket\n'; return 0 ;; esac
@@ -447,7 +449,7 @@ retire_prs_load() {
     else out=$(cd "$HERE" && _ts_gh pr list --state open --limit 500 --json headRefName -q '.[].headRefName' 2>/dev/null) || out='!unreadable'; fi # swallow-ok: a failed read becomes !unreadable, which keeps the row
     n=$(printf '%s\n' "$out" | grep -c .)
     [ "$n" -lt 500 ] || out='!unreadable'
-    printf '%s\n' "$out" > "$RETIRE_WORK/prs"
+    printf '%s\n' "$out" > "$RETIRE_WORK/prs.new" && mv -f "$RETIRE_WORK/prs.new" "$RETIRE_WORK/prs"
 }
 
 retire_sessions() {
@@ -526,7 +528,7 @@ fleet_retire() (
             jq -e -s "$VALID" "$m" >/dev/null 2>&1 || { echo "fleet-manifest: refusing to rewrite an invalid manifest: $m" >&2; exit 1; }
             retire_managed "$dir/fleet-control.json" 9>&- || { echo "fleet-manifest: cannot read $dir/fleet-control.json" >&2; exit 1; }
             retire_sessions
-            rm -f "$work/prs"
+            rm -f "$work/prs" || exit 1
             listed=$'\n'"$(jq -r "$JQ_W"'W[].doc' "$m" 9>&-)"$'\n' || exit 1
             : > "$work/checked"
             while IFS=$'\t' read -r doc label; do
