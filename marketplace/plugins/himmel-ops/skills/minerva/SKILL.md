@@ -165,12 +165,15 @@ returns a table`. Batch every pending lookup into one call. Its prompt lists
 the items, one per line, each with the question and where to look. It returns
 only a cite table, one row per item: `item | found, differs or missing |
 source | one quoted line`. The source is `path:line`, or for a ticket or a
-decision its key or number and the field read. A search that finds nothing
-returns `none (grep: <pattern>)` and the paths searched, which is the Fact
-ownership row's own form. No prose and no file dumps, and it writes nothing:
-you stay the one writer and copy the rows into the spec. Open a file yourself
-only for a `differs` or `missing` row, or where a design choice turns on the
-text. A row with no source of either kind does not go into the spec.
+decision its key or number and the field read; a Fact ownership row also names
+the grep pattern it ran. A completed search that finds nothing returns
+`none (grep: <pattern>)` and the paths searched, which is the Fact ownership
+row's own form; a search that failed or did not finish returns `unsearched`
+and why, never `none`. No prose and no file dumps, and it writes nothing: you
+stay the one writer and copy the rows into the spec. Open a file yourself only
+for a `differs` or `missing` row, or where a design choice turns on the text.
+A row with none of these sources does not go into the spec, and an
+`unsearched` row is looked up again.
 
 **Choose the written-design size yourself.** At its brainstorming step "Size
 the Work", pick brainstorming step "A project" (the full written design) and say so;
