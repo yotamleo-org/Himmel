@@ -776,7 +776,7 @@ res10728="$W10877/DEMO-70-N70-worker-RESUME.md"
 sib10728="${res10728%-RESUME.md}.md"
 printf '# RESUME brief\n' > "$res10728"
 printf '%s\n' '# worker' '## Results' '- 10:00 LIVE — fixture' > "$sib10728"
-touch -d '1 hour ago' "$res10728"  # gnu-ok: Linux-only kit
+touch -t "$(hours_ago95 1)" "$res10728"
 bash "$REPO_REAL/scripts/handover/chief-kit/fleet-manifest.sh" add "${A10877%.md}.fleet.json" "$res10728" --lane native --pending >/dev/null 2>&1
 fk10728="$tmp/flock10728"; mkdir -p "$fk10728"
 printf '#!/bin/sh\n[ "$*" != "-x 9" ] || : > "%s"\nexec %s "$@"\n' "$tmp/second10728.sh.waiting" "$(command -v flock)" > "$fk10728/flock"
