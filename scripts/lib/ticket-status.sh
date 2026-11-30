@@ -60,8 +60,7 @@
 #   D5d as D5c, but the merged PR's remainder names its owner (a deferred -> KEY line, or a Remaining:
 #       line with `owner: KEY` or an arrow to KEY, or naming a chief step, or an `owed -> chief|operator|proof by
 #       YYYY-MM-DD` step, read from the merge row or the PR body): To Do, the owner in TS_D5D_OWNER
-#       (`chief by 2026-11-22` for an owed step); an owner `proof by <date>` keeps an In Progress ticket
-#       In Progress (the merged work waits only on its proof, rule 26a)
+#       (`chief by 2026-11-22` for an owed step)
 #   D5c no PR, the latest merge row contract=no  To Do (a partial: work remains, nobody on it), the wrapped
 #       owner's lock released or not
 #       or, no merge row at all, a merged PR whose first [KEY] is the ticket
