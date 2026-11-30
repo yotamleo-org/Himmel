@@ -38,6 +38,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 
 SUBJECT = re.compile(r"^[a-z]+(\([^)]*\))?!?: \[([A-Z][A-Z0-9]*-\d+)\] .* \(#(\d+)\)$")
 TEST = re.compile(r"(^|/)test-[^/]*\.sh$")
@@ -296,24 +297,37 @@ def scratch_dir(label):
     return tempfile.mkdtemp(prefix=label + ".")
 
 
-def output_tail(path):
-    """What a test printed, bounded: its first OUTPUT_FAILS failing lines, then its last OUTPUT_LINES lines.
+class OutputKeep:
+    """What a test printed, bounded as it is read: its first OUTPUT_FAILS failing lines, then its last OUTPUT_LINES.
 
     Every line is cut to OUTPUT_WIDTH characters and indented four spaces, so no line of it can read as the
-    verdict or the accept line."""
-    fails, tail = [], collections.deque(maxlen=OUTPUT_LINES)
-    with open(path, "rb") as fh:
-        for n, raw in enumerate(iter(lambda: fh.readline(OUTPUT_WIDTH), b"")):
+    verdict or the accept line. Nothing is written to disk."""
+
+    def __init__(self):
+        self.n = 0
+        self.fails = []
+        self.tail = collections.deque(maxlen=OUTPUT_LINES)
+
+    def read(self, stream):
+        for raw in iter(lambda: stream.readline(OUTPUT_WIDTH), b""):
+            if not raw.endswith(b"\n"):
+                while True:
+                    rest = stream.readline(OUTPUT_WIDTH)
+                    if not rest or rest.endswith(b"\n"):
+                        break
             line = raw.decode("utf-8", "replace").rstrip("\r\n")
-            if len(fails) < OUTPUT_FAILS and FAILED.search(line):
-                fails.append((n, line))
-            tail.append((n, line))
-    first = tail[0][0] if tail else 0
-    shown = [l for n, l in fails if n < first]
-    if shown:
-        shown.append("...")
-    shown += [l for _, l in tail]
-    return ["    " + re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "?", l) for l in shown]
+            if len(self.fails) < OUTPUT_FAILS and FAILED.search(line):
+                self.fails.append((self.n, line))
+            self.tail.append((self.n, line))
+            self.n += 1
+
+    def lines(self):
+        first = self.tail[0][0] if self.tail else 0
+        shown = [l for n, l in self.fails if n < first]
+        if shown:
+            shown.append("...")
+        shown += [l for _, l in self.tail]
+        return ["    " + re.sub("[\x00-\x08\x0b-\x1f\x7f-\x9f  ]", "?", l) for l in shown]
 
 
 def run_hidden(task_dir, tree, timeout):
@@ -324,9 +338,9 @@ def run_hidden(task_dir, tree, timeout):
     work = scratch_dir("lq-accept")
     home = os.path.join(work, "home")
     tmp = os.path.join(work, "tmp")
-    os.makedirs(home)
-    os.makedirs(tmp)
     try:
+        os.makedirs(home)
+        os.makedirs(tmp)
         dst = os.path.join(work, "t")
         shutil.copytree(tree, dst, symlinks=True)
         if os.path.isfile(os.path.join(dst, ".git")):
@@ -347,26 +361,30 @@ def run_hidden(task_dir, tree, timeout):
         for rel in task.get("exec", []):
             os.chmod(os.path.join(dst, rel), 0o755)
         passed, out = 0, []
-        for n, t in enumerate(task["tests"]):
-            log = os.path.join(work, "out.%d" % n)
+        for t in task["tests"]:
+            keep = OutputKeep()
             timed_out = False
-            with open(log, "wb") as lf:
-                p = subprocess.Popen(["bash", t], cwd=dst, env=env, stdin=subprocess.DEVNULL,
-                                     stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
+            p = subprocess.Popen(["bash", t], cwd=dst, env=env, stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+            reader = threading.Thread(target=keep.read, args=(p.stdout,), daemon=True)
+            reader.start()
+            try:
+                ok = p.wait(timeout=timeout) == 0
+            except subprocess.TimeoutExpired:
+                ok = False
+                timed_out = True
+            finally:
                 try:
-                    ok = p.wait(timeout=timeout) == 0
-                except subprocess.TimeoutExpired:
-                    ok = False
-                    timed_out = True
-                finally:
-                    try:
-                        os.killpg(p.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                    p.wait()
+                    os.killpg(p.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                p.wait()
+            reader.join(5)
+            if not reader.is_alive():
+                p.stdout.close()
             passed += ok
             out.append("%s %s" % ("ok" if ok else "FAIL", t))
-            out.extend(output_tail(log))
+            out.extend(keep.lines())
             if timed_out:
                 out.append("    (stopped after %d s)" % timeout)
         return passed, len(task["tests"]), out

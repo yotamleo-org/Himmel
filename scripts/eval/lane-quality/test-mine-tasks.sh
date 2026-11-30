@@ -328,7 +328,7 @@ check "a real task's reference fix is checked before its agent runs, and the che
 cp -R "$GB" "$TREE/scripts/eval/lane-quality/tasks/green-bad"
 : >"$TMP/fake.log"
 bash "$RT" run --lane native --model claude-haiku-5-5 --no-judge --tasks green-bad --out "$TMP/out-green" >"$TMP/green-run.log" 2>&1; rc=$?
-check "run.sh refuses a task whose reference fix fails acceptance before the first agent call" '[ "$rc" -eq 64 ] && grep -q "reference fix" "$TMP/green-run.log" && [ ! -s "$TMP/fake.log" ] && [ ! -s "$TMP/out-green/runs.jsonl" ]'
+check "run.sh refuses a task whose reference fix fails acceptance before the first agent call" '[ "$rc" -eq 64 ] && grep -q "reference fix" "$TMP/green-run.log" && [ ! -s "$TMP/fake.log" ] && [ ! -s "$TMP/out-green/runs.jsonl" ] && grep -q "reference: fails" "$TMP/out-green/green-bad.green.log"'
 rm -rf "$TREE/scripts/eval/lane-quality/tasks/green-bad"
 : >"$TMP/fake.log"; rm -f "$TMP/fake.log.jn"
 bash "$RT" judge-pair "$TMP/out-a" "$TMP/out-b" --judge-model opus --judge-effort high >"$TMP/pair.log" 2>&1; rc=$?

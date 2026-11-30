@@ -742,7 +742,7 @@ green_control() {
   for t in $(printf '%s' "$1" | tr ',' ' '); do
     [ -f "$TASKS/$t/task.json" ] || continue
     python3 "$HERE/mine-tasks.py" green "$TASKS/$t" --repo "$REPO" >"$OUT/$t.green.log" 2>&1 \
-      || die "task '$t': its hidden tests fail on the reference fix, so no run of it could be accepted; nothing was called (see $OUT/$t.green.log)"
+      || die "task '$t': the reference fix did not pass its hidden tests (or the check could not run), so no run of it could be accepted; nothing was called (see $OUT/$t.green.log)"
   done
 }
 
