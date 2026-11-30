@@ -6193,14 +6193,16 @@ for dn_n in $(seq 1 21); do
     dn_body="$dn_body- $dn_k paragraph of docs/c$dn_n.md: done
 "
 done
-# shellcheck disable=SC2046  # the word split is the point: one path argument per file
+dn_paths=()
+for dn_n in $(seq 1 21); do dn_paths+=("docs/c$dn_n.md"); done
 dn_commit "$DNC/git" "fix: [OTHER-1] a wide change (#7900)" "## Ticket coverage
 
-$dn_body" $(for dn_n in $(seq 1 21); do printf 'docs/c%s.md ' "$dn_n"; done)
+$dn_body" "${dn_paths[@]}"
 dn10="$(HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DNC/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_GIT_DIR="$DNC/git" \
     bash "$SUT" --resume-only --top 40 --doc "$DNC/b/chief.md" --workers-from "$DNC/b/fleet.json" --workers-dir "$DNC/st/workers" 2>/dev/null)"
 check "11235 DN10: the 21 rows print 20 delivered lines" "20" "$(printf '%s\n' "$dn10" | grep -c "^# pool-done-candidate .* delivered:")"
 check "11235 DN10: the 21st lists as a RESUME row" "1" "$(printf '%s\n' "$dn10" | grep -c "^RESUME${TAB}")"
+has "11235 DN10: the sole RESUME row names the 21st key" "$dn10" "RESUME${TAB}$KP-9721${TAB}"
 check "11235 DN10: the 21st key is the one the cap skipped" "0" "$(printf '%s\n' "$dn10" | grep -c "^# pool-done-candidate $KP-9721 ")"
 check "11235 DN10: one note line says the check was capped at 20 rows" "1" "$(printf '%s\n' "$dn10" | grep -c "^# note delivered check capped at 20 rows\$")"
 check "11235: delivered_elsewhere has one definition and one call site" "2" "$(grep -c "delivered_elsewhere(" "$SUT")"

@@ -10,14 +10,12 @@ changed_elsewhere answers None (unknown), and squash_commit and cited_commit rai
   once later in it; a sentence ends at . ; ! ? or a blank line, never at a soft line wrap. A phrase whose sentence is
   a question is no fold, and a newer not, never or no longer phrase for the same key retracts an older fold. Only
   lines under the exact `## Comments` heading, up to the next `## ` heading, are read.
-- squash_commit(git_dir, ref, pr): the one commit on ref's first-parent line whose subject ends `(#<pr>)`, else None. It is the
-  rule of close-facts.sh's merged_commit_of, which also stops at the newest 2000 commits where this reader runs to the
-  60 s git bound.
+- squash_commit(git_dir, ref, pr): the one commit on ref's first-parent line whose subject ends `(#<pr>)`, else None.
 - cited_commit(git_dir, ref, key): the newest commit on ref whose subject holds `[<key>]`, else None.
 - done_line(body, key): the body has a `## Ticket coverage` item naming key that ends `: done` and is no deferral or
   owed line; when its last `;` clause names another ticket and not key, the `: done` is that ticket's, not key's.
 - changed_elsewhere(git_dir, ref, pr, paths, key): for every path, the newest commit after PR <pr>'s squash that
-  changed it, does not cite [<key>] in its subject, marks key done and was never reverted ->[(path, sha, subject, pr_number)];
+  changed it, does not cite [<key>] in its subject, marks key done and was never reverted -> [(path, sha, subject, pr_number)];
   [] when any path has none; None when unknown (no or over 8 paths, no single squash commit, git failed).
 """
 import os

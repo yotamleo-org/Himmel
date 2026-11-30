@@ -2617,8 +2617,6 @@ DELIVERED_CAP = 20
 delivered_calls = [0, False]  # git-bound checks made this run, and whether one was refused for the cap
 
 def delivered_elsewhere(i, parts):
-    # The ask is already on main without this key's own slice: a comment folds the ticket into a Done key, or the newest remainder's
-    # files were changed by a later commit whose coverage marks the key done. The detail text after `pool-done-candidate`, else None.
     k = i['key']
     if k in disposition_slices:
         return None
