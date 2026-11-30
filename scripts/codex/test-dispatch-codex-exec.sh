@@ -47,6 +47,7 @@ echo "codex" >> "$LOG"
 printf '%s\n' "\$*" > "$TMP/codex.args"
 pwd > "$TMP/codex.cwd"
 printf '%s\n' "\${CODEX_CONTEXT_WINDOW-unset}" > "$TMP/codex.ctx"
+printf '%s\n' "\${HIMMEL_CODEX_DISPATCH-unset}" > "$TMP/codex.marker"
 exit 0
 EOF
 chmod +x "$CODEX_STUB"
@@ -70,6 +71,7 @@ chmod +x "$REAP_STUB"
 LEDGER="$TMP/flow-runs.jsonl"
 
 run_dispatch() {  # run_dispatch <args...> ; sets $RC and $OUT
+  rm -f "$TMP/codex.marker"
   set +e
   OUT="$(CODEX_BIN="$CODEX_STUB" SBL_HELPER="$LOCK_LIB" \
       CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" \
@@ -388,6 +390,7 @@ echo "codex" >> "$LOG"
 printf '%s\n' "\$*" > "$TMP/codex.args"
 pwd > "$TMP/codex.cwd"
 printf '%s\n' "\${CODEX_CONTEXT_WINDOW-unset}" > "$TMP/codex.ctx"
+printf '%s\n' "\${HIMMEL_CODEX_DISPATCH-unset}" > "$TMP/codex.marker"
 exit 0
 EOF
 
@@ -538,6 +541,7 @@ done
 : > "$LOG"
 run_dispatch --worktree "$WT" --context-tier=353k do-it
 if [ "$(cat "$TMP/codex.ctx")" = "353000" ]; then pass "--context-tier=353k equals form"; else fail "ctx-eq env: $(cat "$TMP/codex.ctx")"; fi
+if [ "$(cat "$TMP/codex.marker")" = "1" ]; then pass "the dispatcher sets its marker for the codex child"; else fail "dispatch marker: $(cat "$TMP/codex.marker")"; fi
 : > "$LOG"
 run_dispatch --worktree "$WT" --context-tier 1m do-it
 assert_rc 2 "--context-tier 1m refused" "ctx-bad rc=$RC out=$OUT"
@@ -1216,6 +1220,19 @@ RC=$?
 set -e
 assert_rc 2 "a CODEX_BIN wrapper carrying the hook-trust bypass is refused" "17g rc=$RC out=$OUT"
 if grep -q '^codex$' "$LOG" 2>/dev/null; then fail "17g wrapper was launched"; else pass "17g wrapper not launched"; fi
+
+mkdir -p "$TMP/shimlink" "$TMP/wrapbin"
+ln -sf "$SCRIPT_DIR/codex-exec-shim.sh" "$TMP/shimlink/codex"
+cp "$BYPASS_BIN" "$TMP/wrapbin/codex"
+: > "$LOG"
+set +e
+OUT="$(env -u CODEX_BIN "PATH=$TMP/shimlink:$TMP/wrapbin:$PATH" SBL_HELPER="$LOCK_LIB" \
+    CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER" \
+    bash "$DISPATCH" --worktree "$WT" do-it 2>&1)"
+RC=$?
+set -e
+assert_rc 2 "a wrapper named codex behind the shim is refused too" "17g2 rc=$RC out=$OUT"
+if grep -q '^codex$' "$LOG" 2>/dev/null; then fail "17g2 wrapper was launched"; else pass "17g2 wrapper not launched"; fi
 
 # 17h: CODEX_BIN and the trust-check override are registered chokepoint seams,
 # so an env-prefixed call of the dispatch is denied by block-chokepoint-env-prefix.
