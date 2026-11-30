@@ -74,7 +74,7 @@ printf '%s\n' '{}' > "$W/usage.json"
 state() { printf '{"status":"OK","versions":["v1.1.3"],"lease":null,"requests":{"open":%s,"claimed":[],"oldest_open":null}}\n' "$1" > "$W/state.json"; }
 mkdoc() { printf '# chief\nrelease: %s\n' "$1" > "$W/handover/chief.md"; }
 reset() { rm -f "$W/state-calls" "$W/census-calls"; rm -rf "$W/state"; }
-calls() { if [ -e "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
+calls() { if [ -e "$1" ]; then grep -c '' "$1"; else echo 0; fi; }
 tick() { bash "$SUT" --doc "$W/handover/chief.md" 2>/dev/null; }
 field() {
     printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=//p" | head -n 1
