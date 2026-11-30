@@ -4946,13 +4946,24 @@ check_c46_plugin_enabled_missing() {
     fi
 }
 
-# --- C76: one plugin installed many times ---
-# `claude plugin list --json` listed atlassian@claude-plugins-official 132 times: a
-# local-scope install per worktree. Each copy loads, so startup time and context
-# pay for it. WARN on any plugin id with more than HIMMEL_DOCTOR_DUP_PLUGIN_MAX
-# (default 3) entries across all scopes. Read-only. Shares C46's claude seam.
+# --- C76: plugin installs kept for folders that are gone ---
+# Per plugin, project/local entries whose absolute projectPath no longer exists: WARN from 2,
+# FAIL above HIMMEL_DOCTOR_DUP_PLUGIN_MAX (5); entries for live folders are only reported (INFO).
+# Each copy loads at start. Read-only; shares C46's claude seam.
+c76_path_gone() {
+    local p="$1"
+    if [ -e "$p" ] || [ -L "$p" ]; then return 1; fi
+    p="$(dirname "$p")"
+    while [ "$p" != "/" ] && [ "$p" != "." ]; do
+        if [ -d "$p" ]; then [ -x "$p" ] && return 0; return 1; fi
+        if [ -L "$p" ]; then return 1; fi
+        p="$(dirname "$p")"
+    done
+    return 0
+}
+
 check_c76_duplicate_plugin_installs() {
-    local max="${HIMMEL_DOCTOR_DUP_PLUGIN_MAX:-3}"
+    local max="${HIMMEL_DOCTOR_DUP_PLUGIN_MAX:-5}"
     local bin="${HIMMEL_DOCTOR_CLAUDE_BIN:-claude}"
     if [ "$bin" = claude ]; then bin="$(command -v claude 2>/dev/null || true)"; fi
     if [ -z "$bin" ] || [ ! -x "$bin" ]; then
@@ -4960,22 +4971,28 @@ check_c76_duplicate_plugin_installs() {
         return
     fi
     command -v jq >/dev/null 2>&1 || { emit INFO C76-duplicate-plugin-installs "jq not found -- duplicate plugin install scan skipped"; return; }
-    local list_json dups
-    if ! list_json="$("$bin" plugin list --json 2>/dev/null)" || [ -z "$list_json" ] || ! dups="$(printf '%s' "$list_json" | jq -r --argjson max "$max" 'if type == "array" then group_by(.id)[] | select(length > $max) | "\(.[0].id) x\(length)" else error("not an array") end' 2>/dev/null)"; then
+    local list_json rows
+    if ! list_json="$("$bin" plugin list --json 2>/dev/null)" || [ -z "$list_json" ] || ! rows="$(printf '%s' "$list_json" | jq -r 'if type == "array" then .[] | select((.scope == "project" or .scope == "local") and ((.projectPath // "") | startswith("/"))) | [.id, .projectPath] | @tsv else error("not an array") end' 2>/dev/null)"; then
         emit INFO C76-duplicate-plugin-installs "'claude plugin list --json' failed or was not a JSON array -- scan skipped"
         return
     fi
-    if [ -z "$dups" ]; then
-        emit OK C76-duplicate-plugin-installs "no plugin is installed more than $max times"
+    local id ppath gone_ids="" live_ids=""
+    while IFS=$'\t' read -r id ppath; do
+        [ -n "$id" ] || continue
+        if c76_path_gone "$ppath"; then gone_ids="${gone_ids}${id}"$'\n'; else live_ids="${live_ids}${id}"$'\n'; fi
+    done <<< "$rows"
+    local gone live worst sev=WARN
+    gone="$(printf '%s' "$gone_ids" | sort | uniq -c | awk '$1 >= 2 { c = $1; $1 = ""; sub(/^ /, ""); printf "%s x%d\n", $0, c }')"
+    live="$(printf '%s' "$live_ids" | sort | uniq -c | awk '{ c = $1; $1 = ""; sub(/^ /, ""); printf "%s x%d\n", $0, c }')"
+    [ -z "$live" ] || emit INFO C76-duplicate-plugin-installs "live entries: project/local entries for folders that exist, per plugin (live workers' own, not counted as stale):$(printf '%s' "$live" | tr '\n' ',' | sed 's/,$//; s/,/, /g')"
+    if [ -z "$gone" ]; then
+        emit OK C76-duplicate-plugin-installs "no plugin has 2 or more project/local entries for a folder that is gone"
         return
     fi
-    local line id fix=""
-    while IFS= read -r line; do
-        id="${line% x*}"
-        fix="$fix bash \"$REPO_ROOT/scripts/setup/dedupe-plugin-installs.sh\" --plugin $id (dry-run; add --apply);"
-    done <<< "$dups"
-    emit WARN C76-duplicate-plugin-installs "plugin(s) installed more than $max times: $(printf '%s' "$dups" | tr '\n' ',' | sed 's/,$//; s/,/, /g')" \
-        "each copy loads and costs startup time and context; run:$fix"
+    worst="$(printf '%s\n' "$gone" | sed 's/.* x//' | sort -n | tail -n 1)"
+    [ "$worst" -le "$max" ] || sev=FAIL
+    emit "$sev" C76-duplicate-plugin-installs "plugin(s) with project/local installs for folders that no longer exist (limit $max): $(printf '%s' "$gone" | tr '\n' ',' | sed 's/,$//; s/,/, /g')" \
+        "each copy loads and costs startup time and context; dry-run, then add --apply: bash \"$REPO_ROOT/scripts/setup/dedupe-plugin-installs.sh\" --prune-gone"
 }
 
 # --- C47-runaway-procs: long-lived himmel-shaped process pegging a core ---

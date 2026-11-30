@@ -1992,23 +1992,43 @@ rm -rf "$c75_t"
 
 # --- C76-duplicate-plugin-installs: one plugin installed more than 3 times ---
 c76_t="$(mktemp -d "${TMPDIR:-/tmp}/c76.XXXXXX")" || { echo "FATAL: C76 setup mktemp failed" >&2; exit 1; }; mkdir -p "$c76_t/claude" "$c76_t/home"
+mkdir -p "$c76_t/live-1/.git" "$c76_t/live-2/.git" "$c76_t/live-3/.git" "$c76_t/live-4/.git" "$c76_t/live-5/.git" "$c76_t/live-6/.git" "$c76_t/live-7/.git" "$c76_t/stray"
 cat > "$c76_t/claude-stub" <<'EOF'
 #!/usr/bin/env bash
-if [ "${C76_DUP:-0}" = 1 ]; then
-    echo '[{"id":"atlassian@claude-plugins-official","scope":"user"},{"id":"atlassian@claude-plugins-official","scope":"local","projectPath":"/a"},{"id":"atlassian@claude-plugins-official","scope":"local","projectPath":"/b"},{"id":"atlassian@claude-plugins-official","scope":"local","projectPath":"/c"},{"id":"kept@himmel","scope":"user"}]'
-else
-    echo '[{"id":"atlassian@claude-plugins-official","scope":"user"},{"id":"kept@himmel","scope":"user"},{"id":"kept@himmel","scope":"local","projectPath":"/a"}]'
-fi
+# C76_GONE entries with a vanished path, C76_LIVE entries with a live checkout, C76_STRAY entries for a folder that is no checkout
+ATL=atlassian@claude-plugins-official
+{
+    printf '[{"id":"%s","scope":"user"},{"id":"kept@himmel","scope":"user"}' "$ATL"
+    for i in $(seq 1 "${C76_GONE:-0}"); do printf ',{"id":"%s","scope":"local","projectPath":"/c76-no-such-dir/%s"}' "$ATL" "$i"; done
+    for i in $(seq 1 "${C76_LIVE:-0}"); do printf ',{"id":"kept@himmel","scope":"project","projectPath":"%s/live-%s"}' "$C76_ROOT" "$i"; done
+    for i in $(seq 1 "${C76_STRAY:-0}"); do printf ',{"id":"%s","scope":"project","projectPath":"%s/stray"}' "$ATL" "$C76_ROOT"; done
+    printf ']\n'
+}
 EOF
 chmod +x "$c76_t/claude-stub"
-c76_run() { HIMMEL_DOCTOR_CLAUDE_BIN="$c76_t/claude-stub" DOCTOR_MCP_PLUGINS_GLOB="$c76_t/none/*.mcp.json" CLAUDE_DIR="$c76_t/claude" HOME="$c76_t/home" bash "$DOC" --no-color 2>&1; }
-echo "== C76: a plugin installed more than 3 times -> WARN naming it, its count and the cleanup =="
-out="$(C76_DUP=1 c76_run)"
+c76_run() { C76_ROOT="$c76_t" HIMMEL_DOCTOR_CLAUDE_BIN="$c76_t/claude-stub" DOCTOR_MCP_PLUGINS_GLOB="$c76_t/none/*.mcp.json" CLAUDE_DIR="$c76_t/claude" HOME="$c76_t/home" bash "$DOC" --no-color 2>&1; }
+echo "== C76: 3 stale entries of one plugin -> WARN naming it, its count and the prune cleanup =="
+out="$(C76_GONE=3 C76_LIVE=7 c76_run)"
 c76_line="$(printf '%s' "$out" | grep -F 'C76-duplicate-plugin-installs')"
-if grepq "$out" 'WARN C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassian@claude-plugins-official x4' && grepq "$out" -F 'dedupe-plugin-installs.sh" --plugin atlassian@claude-plugins-official' && [[ "$c76_line" != *kept@himmel* ]]; then pass "C76 duplicate installs -> WARN"; else fail "C76 duplicate -> $(printf '%s' "$out" | grep -A1 C76)"; fi
-echo "== C76: no plugin over the limit -> OK =="
-out="$(C76_DUP=0 c76_run)"
-if grepq "$out" 'OK   C76-duplicate-plugin-installs'; then pass "C76 within the limit -> OK"; else fail "C76 within limit -> $(printf '%s' "$out" | grep -A1 C76)"; fi
+if grepq "$out" 'WARN C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassian@claude-plugins-official x3' && grepq "$out" -F 'dedupe-plugin-installs.sh" --prune-gone' && [[ "$c76_line" != *kept@himmel* ]]; then pass "C76 stale installs -> WARN"; else fail "C76 stale -> $(printf '%s' "$out" | grep -A1 C76)"; fi
+echo "== C76: 6 gone-path entries of one plugin -> FAIL =="
+out="$(C76_GONE=6 c76_run)"
+if grepq "$out" 'FAIL C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassian@claude-plugins-official x6' && grepq "$out" -F 'dedupe-plugin-installs.sh" --prune-gone'; then pass "C76 above 5 gone paths -> FAIL"; else fail "C76 gone x6 -> $(printf '%s' "$out" | grep -A1 C76)"; fi
+echo "== C76: 5 gone-path entries -> WARN, not FAIL =="
+out="$(C76_GONE=5 c76_run)"
+if grepq "$out" 'WARN C76-duplicate-plugin-installs' && ! grepq "$out" 'FAIL C76-duplicate-plugin-installs'; then pass "C76 at 5 gone paths -> WARN"; else fail "C76 gone x5 -> $(printf '%s' "$out" | grep -A1 C76)"; fi
+echo "== C76: only live checkouts, however many -> OK, and an INFO line counts them per plugin =="
+out="$(C76_LIVE=7 c76_run)"
+if grepq "$out" 'OK   C76-duplicate-plugin-installs' && grepq "$out" 'INFO C76-duplicate-plugin-installs' && grepq "$out" -F 'kept@himmel x7'; then pass "C76 live entries -> OK plus INFO count"; else fail "C76 live x7 -> $(printf '%s' "$out" | grep C76)"; fi
+echo "== C76: entries for a folder that exists but is no checkout are live, never stale (the prune could not clear them) =="
+out="$(C76_STRAY=2 c76_run)"
+if grepq "$out" 'OK   C76-duplicate-plugin-installs' && grepq "$out" -F 'atlassian@claude-plugins-official x2'; then pass "C76 existing non-checkout folder -> live, OK"; else fail "C76 stray x2 -> $(printf '%s' "$out" | grep C76)"; fi
+echo "== C76: one gone-path entry (the 2-entry floor) -> OK =="
+out="$(C76_GONE=1 c76_run)"
+if grepq "$out" 'OK   C76-duplicate-plugin-installs'; then pass "C76 one stale entry -> OK"; else fail "C76 gone x1 -> $(printf '%s' "$out" | grep C76)"; fi
+echo "== C76: no project entry at all -> OK =="
+out="$(c76_run)"
+if grepq "$out" 'OK   C76-duplicate-plugin-installs'; then pass "C76 no stale entry -> OK"; else fail "C76 clean -> $(printf '%s' "$out" | grep -A1 C76)"; fi
 rm -rf "$c76_t"
 
 # --- C88-graph-api-optin: the graph cadence's billed API lane needs a station opt-in ---
