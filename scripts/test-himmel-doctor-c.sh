@@ -3359,4 +3359,40 @@ out="$(c121_run "$c121_t/ok.json" "$c121_t/absent.jsonl")"
 if grepq "$out" -F 'OK   C121-reviewer-effort' && grepq "$out" -F 'no run has recorded' && ! grepq "$out" -E 'WARN C121'; then pass "C121 absent ledger -> OK"; else fail "C121 absent ledger -> $(printf '%s' "$out" | head -4)"; fi
 rm -rf "$c121_t"
 
+c122_t="$(mktemp -d "$SUITE_HOME/c122.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+c122_run() { CLAUDE_DIR="$c122_t/home/.claude" HOME="$c122_t/home" bash "$DOC" --root "$REPO_ROOT" --no-color --only C122 2>&1; }
+c122_set() { mkdir -p "$c122_t/home/.claude"; printf '%s' "$1" > "$c122_t/home/.claude/settings.json"; }
+echo "== C122: user scope holds only approved items -> OK =="
+c122_set "{\"env\":{\"HIMMEL_REPO\":\"$REPO_ROOT\"},\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"bash $REPO_ROOT/scripts/hooks/rtk-hook-guard.sh\"}]}]},\"permissions\":{\"allow\":[\"Bash(bash $REPO_ROOT/scripts/lib/qmd-bounded.sh query:*)\"]}}"
+out="$(c122_run)"
+if grepq "$out" -F 'OK   C122-user-scope' && ! grepq "$out" -E '(WARN|INFO) C122'; then pass "C122 approved user scope prints OK"; else fail "C122 clean -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C122: a planted blanket allow -> WARN naming the rule =="
+c122_set '{"permissions":{"allow":["Bash(rtk *)","Bash(kill:*)"]}}'
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'Bash(rtk *)' && grepq "$out" -F 'Bash(kill:*)' && ! grepq "$out" -E 'OK   C122'; then pass "C122 blanket allow -> WARN names each rule"; else fail "C122 blanket allow -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C122: a relative-path allow -> WARN =="
+c122_set '{"permissions":{"allow":["Bash(bash scripts/handover/merge-on-green.sh:*)"]}}'
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'scripts/handover/merge-on-green.sh'; then pass "C122 relative-path allow -> WARN"; else fail "C122 relative allow -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C122: the auto-merge env switch -> WARN =="
+c122_set '{"env":{"ARMAUTOMERGE":"1"}}'
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'ARMAUTOMERGE'; then pass "C122 ARMAUTOMERGE -> WARN"; else fail "C122 env -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C122: a hook script that is not approved -> WARN =="
+c122_set '{"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"bash /opt/x/sneaky-hook.sh"}]}]}}'
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'sneaky-hook.sh'; then pass "C122 unapproved hook -> WARN"; else fail "C122 hook -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C122: an unvetted user skill -> WARN =="
+c122_set '{}'
+mkdir -p "$c122_t/home/.claude/skills/stray-skill"
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F 'stray-skill'; then pass "C122 stray skill -> WARN"; else fail "C122 skill -> $(printf '%s' "$out" | head -4)"; fi
+rm -rf "$c122_t/home/.claude/skills"
+echo "== C122: a lane profile that kept a blanket allow -> WARN naming the profile =="
+mkdir -p "$c122_t/home/.claude-codex"
+printf '%s' '{"permissions":{"allow":["Bash(rtk *)"]}}' > "$c122_t/home/.claude-codex/settings.json"
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F '.claude-codex' && grepq "$out" -F 'Bash(rtk *)'; then pass "C122 lane profile allow -> WARN names the profile"; else fail "C122 profile -> $(printf '%s' "$out" | head -4)"; fi
+rm -rf "$c122_t"
+
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

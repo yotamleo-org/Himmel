@@ -77,8 +77,9 @@ if (settings.env) for (const key of Object.keys(settings.env)) {
 }
 settings.disableAllHooks = true;
 settings.enabledPlugins = profile.enabledPlugins;
+require(process.argv[4]).sanitize(settings, process.argv[5], { dropAllAllow: true });
 fs.writeFileSync(process.argv[3], JSON.stringify(settings, null, 2) + "\n");
-' "$1" "$2" "$3"
+' "$1" "$2" "$3" "$HERE/../lib/user-scope-filter.cjs" "$HERE/../.."
 }
 
 keychain_available() { # rc=0 on macOS with the security CLI

@@ -1,0 +1,31 @@
+{
+  "_comment": "The one list of what may sit at Claude USER scope (~/.claude/settings.json and ~/.claude/skills) and in every himmel-seeded lane profile. himmel-doctor C122 compares user scope with it and WARNs on anything else; the graphify seed and the claude-codex, claude-openrouter and claude-deepseek launchers drop anything else from the settings they mirror. <himmel-path> stands for the himmel checkout. Source of each entry: docs/setup/settings-template.json and docs/setup/new-machine.md section 4b.",
+  "hookScripts": [
+    "rtk-hook-guard.sh",
+    "block-read-secrets.sh",
+    "guardrail-skip-in-himmel.js",
+    "auto-approve-safe-bash.sh",
+    "block-edit-on-main.sh",
+    "inject-initiative.sh",
+    "end-session-wiki.sh",
+    "check-update-available.sh",
+    "refresh-statusline-caches-periodic.sh"
+  ],
+  "allowRules": [
+    "Bash(bash <himmel-path>/scripts/handover/merge-on-green.sh:*)",
+    "Bash(bash <himmel-path>/scripts/handover/chief-kit/append-results.sh:*)",
+    "Bash(bash <himmel-path>/scripts/lib/qmd-bounded.sh query:*)",
+    "Bash(bash <himmel-path>/scripts/lib/qmd-bounded.sh search:*)",
+    "Bash(bash <himmel-path>/scripts/lib/qmd-bounded.sh vsearch:*)",
+    "Bash(bash <himmel-path>/scripts/lib/qmd-bounded.sh get:*)",
+    "Bash(bash <himmel-path>/scripts/lib/qmd-bounded.sh multi-get:*)",
+    "Bash(bash <himmel-path>/scripts/lib/qmd-bounded.sh ls:*)",
+    "Bash(bash <himmel-path>/scripts/lib/qmd-bounded.sh status:*)"
+  ],
+  "forbiddenEnv": [
+    "ARMAUTOMERGE"
+  ],
+  "skills": [
+    "synced"
+  ]
+}
