@@ -3633,7 +3633,7 @@ function chainCeilingProblems({ settings, agents, installer, adapter }) {
     }
   }
   if (agents && existsSync(agents)) {
-    for (const group of JSON.parse(readFileSync(agents, 'utf8'))['himmel-antigravity']?.PreToolUse || []) {
+    for (const group of JSON.parse(readFileSync(agents, 'utf8'))['himmel-antigravity-backstop']?.PreToolUse || []) {
       for (const hook of group.hooks || []) {
         const low = defaultTimeoutProblem(hook.timeout);
         if (low !== null) problems.push(`antigravity config PreToolUse ${low}`);
@@ -3737,10 +3737,10 @@ test('R5: the Antigravity lane stays at its default under its 60 s host timeout'
   const dir = makeTmpDir('chain-ceiling-agy-');
   const agents = join(dir, 'hooks.json');
   const config = JSON.parse(readFileSync(ANTIGRAVITY_CONFIG, 'utf8'));
-  config['himmel-antigravity'].PreToolUse[0].hooks[0].timeout = 30;
+  config['himmel-antigravity-backstop'].PreToolUse[0].hooks[0].timeout = 30;
   writeFileSync(agents, JSON.stringify(config));
   assert.match(chainCeilingProblems({ agents }).join('\n'), /antigravity config PreToolUse timeout 30 is under the 60 s launcher default/);
-  delete config['himmel-antigravity'].PreToolUse[0].hooks[0].timeout;
+  delete config['himmel-antigravity-backstop'].PreToolUse[0].hooks[0].timeout;
   writeFileSync(agents, JSON.stringify(config));
   assert.match(chainCeilingProblems({ agents }).join('\n'), /antigravity config PreToolUse timeout undefined is not a finite number/);
   const installer = join(dir, 'install.sh');

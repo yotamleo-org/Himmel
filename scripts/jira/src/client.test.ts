@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Command } from 'commander';
-import { uploadAttachment, uploadMultipart, downloadTo, normalizeEnv, baseUrl, loadEnvFile, request, requestAt, agileRequest, confluenceV2, requestDeadlineMs, fixVersionLockDir, FIX_VERSION_LOCK_WAIT_MS } from './client.js';
+import { uploadAttachment, uploadMultipart, downloadTo, normalizeEnv, baseUrl, loadEnvFile, request, requestAt, agileRequest, confluenceV2, requestDeadlineMs, fixVersionLockDir, FIX_VERSION_LOCK_WAIT_MS, myself, fleetAssignees } from './client.js';
 import { registerMove } from './commands/move.js';
 import { readVersionWrites } from './release/version-writes.js';
 import { sameJiraBase, stationJiraBaseUrl } from './env-file.js';
@@ -285,6 +285,19 @@ describe('loadEnvFile', () => {
     expect(process.env.JIRA_BASE_URL).toBe('https://from-config.atlassian.net');
     expect(process.env.JIRA_EMAIL).toBe('dummy@example.invalid');
     expect(process.env.JIRA_PROJECT_KEY).toBe('DUMMY');
+  });
+
+  it('reads FLEET_ASSIGNEES from himmel.conf as a list of account ids', () => {
+    vi.stubEnv('FLEET_ASSIGNEES', '');
+    writeFileSync(join(dir, '.himmel', 'himmel.conf'), 'FLEET_ASSIGNEES=acc-one, acc-two ,,acc-three\n');
+    loadEnvFile(file);
+    expect(process.env.FLEET_ASSIGNEES).toBe('acc-one, acc-two ,,acc-three');
+    expect(fleetAssignees()).toEqual(['acc-one', 'acc-two', 'acc-three']);
+  });
+
+  it('FLEET_ASSIGNEES unset gives an empty list', () => {
+    vi.stubEnv('FLEET_ASSIGNEES', '');
+    expect(fleetAssignees()).toEqual([]);
   });
 
   it.skipIf(process.platform === 'darwin')('with a stubbed keyring and no Jira keys in .env, takes the base URL from .env and the credentials from the keyring', () => {
@@ -1813,5 +1826,22 @@ describe('the Jira destination policy', () => {
       await expect(downloadTo(url, join(dir, 'out.bin'))).rejects.toThrow(/destination/);
     }
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('myself', () => {
+  it('asks GET /myself and returns the account id', async () => {
+    const calls: string[] = [];
+    const req = (async (method: string, path: string) => {
+      calls.push(`${method} ${path}`);
+      return { accountId: 'acc-me', displayName: 'Me' };
+    }) as unknown as typeof request;
+    expect((await myself(req)).accountId).toBe('acc-me');
+    expect(calls).toEqual(['GET /myself']);
+  });
+
+  it('a failing call rejects', async () => {
+    const req = (async () => { throw new Error('HTTP 401'); }) as unknown as typeof request;
+    await expect(myself(req)).rejects.toThrow('HTTP 401');
   });
 });
