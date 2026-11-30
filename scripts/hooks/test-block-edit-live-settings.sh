@@ -4702,6 +4702,12 @@ assert_rc "11953-18 a glob word after --body stays judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body $FAKEHOME/.claude/sett*.json" HOME="$FAKEHOME")"
 assert_rc "11953-19 gh pr create --title and --body naming the settings file still allow beside a -f --fill" 0 \
     "$(bash_rc_of "$PRIMARY" "gh pr create -f --title 'x .claude/settings.json' --body 'y .claude/settings.local.json'" HOME="$FAKEHOME")"
+assert_rc "11953-20 a -F field keyed like a glued --raw-field= that reads the live settings file stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql -F --raw-field=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-21 a --field key spelled like a glued --body= that reads the live settings file stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql --field --body=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-22 a guest-exec word with an unquoted glob keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX ~/.claude/sessions/*" HOME="$T3H")"
 assert_rc "11953-14 control: a gh text flag followed by a live dollar word keeps the text judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body 'see .claude/settings.json' \${BASH_COMMAND@P}" HOME="$FAKEHOME")"
 

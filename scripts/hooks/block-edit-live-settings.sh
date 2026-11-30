@@ -1091,9 +1091,14 @@ _host_text_masked() {
             esac
             j=2
             while [ "$j" -lt "$np" ]; do
-                case "${ST_W[pw[j]]}" in
-                    --body=* | --title=* | --message=*) mask[pw[j]]=1 nm=$((nm + 1)) ;;
-                    --raw-field=*) if [ "${ST_LW[pw[1]]}" = api ]; then mask[pw[j]]=1 nm=$((nm + 1)); fi ;;
+                case "${ST_W[pw[j - 1]]}" in
+                    -F | --field) ;;
+                    *)
+                        case "${ST_W[pw[j]]}" in
+                            --body=* | --title=* | --message=*) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                            --raw-field=*) if [ "${ST_LW[pw[1]]}" = api ]; then mask[pw[j]]=1 nm=$((nm + 1)); fi ;;
+                        esac
+                        ;;
                 esac
                 case "${ST_W[pw[j - 1]]}" in
                     -b | --body | -t | --title | --message) mask[pw[j]]=1 nm=$((nm + 1)) ;;
