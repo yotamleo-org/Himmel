@@ -136,8 +136,7 @@ your harness's spawn-depth and concurrency caps, which
 every himmel launcher sets (`scripts/lib/subagent-caps.sh`); the smallest model tier is a leaf and never
 spawns [enforced: guard-subagent-model]; single-writer (many readers, ONE writer); salus dev/impl
 work may route to the six harnesses decision 1375 approved: Gemini, Cursor, xAI/Grok,
-Copilot, Anthropic, OpenAI; Cursor, Grok and Copilot launches stay refused until their
-lane descriptors are complete; never GLM. Salus PHI egress is governed by
+Copilot, Anthropic, OpenAI; never GLM. Salus PHI egress is governed by
 `scripts/guardrails/egress-matrix.json`. Every dispatch
 carries a RETASK block with a fresh nonce; a revision arrives only as a direct
 message quoting it (a narrowing or halt needs no token), never widens
