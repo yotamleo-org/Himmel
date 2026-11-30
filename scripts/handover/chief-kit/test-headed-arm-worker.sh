@@ -198,7 +198,7 @@ if command -v flock >/dev/null 2>&1; then
 else
   echo "SKIP - fleet: A/B arm rows (fleet-manifest.sh needs util-linux flock, absent here)"
 fi
-if [ "${HEADED_ARM_WORKER_FLEET_ROWS_ONLY:-0}" = 1 ]; then
+if [ "${1:-}" = --fleet-rows-only ]; then
   [ "$fails" -eq 0 ] && { echo "PASS - fleet rows"; exit 0; }
   echo "FAIL - fleet rows ($fails failure(s))"; exit 1
 fi
@@ -3357,8 +3357,8 @@ if command -v flock >/dev/null 2>&1; then
   printf '%s\n' '#!/bin/bash' > "$live_census"
   for n in 1 2 3 4 5 6; do printf 'echo "%s claude -n HIMMEL-sim-N%s --autocompact 200000"\n' "$((4194290 + n))" "$n" >> "$live_census"; done
   chmod 755 "$live_census"
-  rc=0; out="$(HEADED_ARM_WORKER_FLEET_ROWS_ONLY=1 WORKER_SESSION_REMOTE_CONTROL=HIMMEL-sim-N1 WORKER_SESSION_DOC="$tmp/live-worker-doc.md" \
-    WORKER_SESSION_ATTEMPT_ID=20261130T000000Z-1-1 HIMMEL_CONSOLE_LEG=1 FLEET_PS_CMD="$live_census" bash "$HERE/test-headed-arm-worker.sh" 2>&1)" || rc=$?
+  rc=0; out="$(WORKER_SESSION_REMOTE_CONTROL=HIMMEL-sim-N1 WORKER_SESSION_DOC="$tmp/live-worker-doc.md" \
+    WORKER_SESSION_ATTEMPT_ID=20261130T000000Z-1-1 HIMMEL_CONSOLE_LEG=1 FLEET_PS_CMD="$live_census" bash "$HERE/test-headed-arm-worker.sh" --fleet-rows-only 2>&1)" || rc=$?
   check 'live worker: the fleet rows pass under a simulated worker session environment' 0 "$rc"
   not_contains 'live worker: no fleet row fails under a simulated worker session environment' "$out" 'FAIL - fleet'
 fi
