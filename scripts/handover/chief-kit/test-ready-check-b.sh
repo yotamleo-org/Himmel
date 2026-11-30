@@ -858,6 +858,7 @@ s_C3() { own_row codex-c3 - deferred HIMMEL-200 polish; own_link; }
 s_C4() { own_row codex-c4 sug deferred HIMMEL-200 polish; own_row codex-c4h - deferred HIMMEL-200 polish ""; own_link; }
 s_C5() { own_row codex-c5a sug deferred HIMMEL-200 polish; own_row codex-c5b sug deferred HIMMEL-200 polish; }
 s_C6() { STUB_PR_BRANCH=chore/no-key; seed_deferral HIMMEL-200; }
+s_C9() { STUB_PR_BRANCH=""; seed_deferral HIMMEL-100; }
 s_C7() { own_row codex-c7 sug deferred HIMMEL-18446744073709551716 polish; }
 s_C8() {
     mkdir -p "$tmp/own-bin"
@@ -899,6 +900,7 @@ for own_m in no yes only7; do
     check "C5 [$own_m]: that message once for two findings" "$(own_cnt "$OWN_V" "$OWN_MSG200")" "1"
     own7 C6 "$own_m" "$OWN_BODY_OWED" s_C6 FAIL "$OWN_MSG200" -
     own7 C7 "$own_m" "$OWN_BODY_OWED" s_C7 FAIL "$OWN_MSGWRAP" -
+    own7 C9 "$own_m" "$OWN_BODY_OWED" s_C9 FAIL "cannot read the PR head branch" -
     [ "$own_m" != only7 ] || own7 C8 "$own_m" "$OWN_BODY_OWED" s_C8 FAIL "$OWN_MSG100|cannot read the PR head branch" -
 done
 
