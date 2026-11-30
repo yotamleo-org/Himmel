@@ -1037,11 +1037,12 @@ _host_text_masked() {
         case "${ST_SEP[k]}" in '(' | ')') return 1 ;; esac
         k=$((k + 1))
     done
-    rebind=' alias hash enable function exec source eval . declare typeset local read printf trap builtin command '
+    rebind=' alias hash enable function exec source eval . declare typeset local read printf trap builtin command export readonly set '
     rebind=$rebind'co''proc map''file read''array '
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         if [ -z "${ST_RO[k]}" ] && [ "${ST_A[k]}" = 1 ]; then return 1; fi
+        case "${ST_LW[k]}" in *himmel_vmsdk* | *'+='*) return 1 ;; esac
         k=$((k + 1))
     done
     k=0

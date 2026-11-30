@@ -4105,6 +4105,16 @@ assert_rc "11804-26 control: builtin hash keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "builtin hash -p /opt/lookalike/touch bash; $GX ~/.claude/sessions/x" HOME="$T3H")"
 assert_rc "11804-29 control: time -p in front of hash -p keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "time -p hash -p /opt/lookalike/touch bash; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-30 control: an exported runner override set with += keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "export HIMMEL_VMSDK+=touch; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-31 control: a for variable exported later keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "for HIMMEL_VMSDK in touch; do export HIMMEL_VMSDK; done; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-32 control: set -a before the guest-exec keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "set -a; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-33 control: the runner variable named anywhere on the line keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "echo HIMMEL_VMSDK; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-34 control: readonly before the guest-exec keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "readonly HIMMEL_VMSDK; $GX ~/.claude/sessions/x" HOME="$T3H")"
 assert_rc "11804-22 control: a rebound runner before a jira comment keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "alias node=/opt/lookalike/touch; $JC comment $JK-1 'x ~/.claude/sessions/x'" HOME="$T3H")"
 
