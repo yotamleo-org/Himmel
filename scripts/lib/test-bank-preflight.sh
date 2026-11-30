@@ -143,7 +143,7 @@ check "explicit CLAUDE_ACCOUNT_CONFIG wins over CLAUDE_CONFIG_DIR -> PROCEED" PR
 check "explicit CLAUDE_ACCOUNT_CONFIG wins over a matching CLAUDE_CONFIG_DIR -> BANK-UNKNOWN" BANK-UNKNOWN \
  "$(CLAUDE_ACCOUNT_CONFIG="$W/cfg-b/.claude.json" CLAUDE_CONFIG_DIR="$W/cfg-a" cfg_verdict)"
 
-home_unset_out=$(env -u HOME CADENCE_USAGE_LEDGER="$W/ledger.jsonl" CADENCE_USAGE_CACHE="$W/gone-home.json" \
+home_unset_out=$(env -u HOME -u CADENCE_USAGE_LEDGER CADENCE_USAGE_CACHE="$W/gone-home.json" \
   CADENCE_USAGE_SKIP_REFRESH=1 FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>/dev/null)
 home_unset_rc=$?
 case "$home_unset_out" in

@@ -117,7 +117,7 @@ emit() {
   _fh_json="${fh:-}"; is_num "$_fh_json" || _fh_json=""
   _sd_json="${sd:-}"; is_num "$_sd_json" || _sd_json=""
   _age_json="${age:-}"; is_int "${_age_json#-}" || _age_json=""
-  if [[ ${2:-} =~ ^0*((0|[1-9][0-9]*)([.][0-9]+)?)$ ]]; then
+  if [[ ${2:-} =~ ^0*((0|[123456789][0123456789]*)([.][0123456789]+)?)$ ]]; then
     printf -v burst_json ',"burst_base":%s' "${BASH_REMATCH[1]}"
   fi
   printf '{"ts":"%s","worker":"%s","verdict":"%s","five_hour":"%s","seven_day":"%s","age":"%s","degraded":%s,"lift":%s,"lift_followed":%s%s}\n' \
