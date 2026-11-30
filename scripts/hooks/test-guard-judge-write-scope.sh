@@ -196,9 +196,10 @@ else
     bad "W12c-no-jq-other-caller: want exit 0 with no output, got rc=$RC: $(head -c 300 "$T/out-W12c")"
 fi
 
-new_root 755
+new_root 700
 U13=$NEW_UID
-JD13=$(judge_dir 9113 "$U13") || { echo "FATAL: no judge dir under the 0755 root"; exit 1; }
+JD13=$(judge_dir 9113 "$U13") || { echo "FATAL: no judge dir under the root"; exit 1; }
+chmod 755 "$HIMMEL_TMP_ROOT/claude-$U13"
 fence_denies W13-root-mode-0755 "$(wpayload judge-ro aj1 Write "$JD13/evidence.md")" FX_UID="$U13"
 mkdir -p "$JD/sub"
 fence_denies W14-nested-subdir "$(wpayload judge-ro aj1 Write "$JD/sub/evidence.md")"

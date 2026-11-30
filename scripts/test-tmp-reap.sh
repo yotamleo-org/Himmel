@@ -366,6 +366,7 @@ echo "== 14. judge-dir.sh =="
 JDS="$HERE/judge-dir.sh"
 jd() { TMP_REAP_TMP_ROOT="$ROOT" TMP_REAP_SESSIONS_DIR="$SESS" bash "$JDS" "$@"; }
 build_tree
+chmod 700 "$JD"
 d="$(jd 9201)"; rc=$?
 check "14. creates and prints the dir" "$d" "$JD/j9201"
 check "14. rc 0" "$rc" 0
@@ -389,7 +390,7 @@ d="$(jd 9a 2>/dev/null)"; rc=$?; check "14. non-numeric PR refused" "$rc" 2; che
 d="$(jd 9201 B 2>/dev/null)"; rc=$?; check "14. suffix outside [a-z] refused" "$rc" 2; check "14. ... and prints no dir" "$d" ""
 d="$(jd 9201 ab 2>/dev/null)"; rc=$?; check "14. multi-char suffix refused" "$rc" 2
 d="$(jd 2>/dev/null)"; rc=$?; check "14. no PR refused" "$rc" 2
-rm -rf "$JD"; build_tree
+rm -rf "$JD"; build_tree; chmod 700 "$JD"
 sleep 300 & OTHER=$!
 mkdir -p "$JD/j9301"; echo "$OTHER $(pstart "$OTHER")" > "$JD/j9301/.holder"
 d="$(jd 9301 2>/dev/null)"; rc=$?; check "14. a live other holder is not overwritten" "$rc" 1; check "14. ... and prints no dir" "$d" ""
@@ -405,7 +406,7 @@ out="$(reap --apply --judge 9303)"; exists "14. ... and tmp-reap keeps the fresh
 # two judges (distinct session wrappers) starting at the same instant with the
 # check-to-write gap forced open: exactly one may win a shared PR+suffix
 conc() { # <judge-dir.sh> <PR> <sufA> <sufB> [PATH for the judge]: rc per worker lands in $ROOT/cc/rc{A,B}
-    rm -rf "$JD" "$ROOT/cc"; build_tree; mkdir -p "$ROOT/cc"
+    rm -rf "$JD" "$ROOT/cc"; build_tree; chmod 700 "$JD"; mkdir -p "$ROOT/cc"
     local w suf pids=""
     for w in A B; do
         [ "$w" = A ] && suf="$3" || suf="$4"
@@ -429,7 +430,7 @@ conc "$JDS" 9602 a b
 check "14. simultaneous, different suffixes: both win (negative control)" "$(cat "$ROOT/cc/rcA" 2>/dev/null)$(cat "$ROOT/cc/rcB" 2>/dev/null)" 00
 # no flock on PATH (macOS): the mkdir lock must give the same one-winner result
 NOFLOCK="$T/noflock-bin"; mkdir -p "$NOFLOCK"
-for t in bash cat id mkdir rmdir sleep; do ln -sf "$(command -v "$t")" "$NOFLOCK/$t"; done
+for t in bash cat id mkdir rmdir sleep stat; do ln -sf "$(command -v "$t")" "$NOFLOCK/$t"; done
 conc "$JDS" 9603 "" "" "$NOFLOCK"
 check "14. no flock, simultaneous same PR+suffix: exactly one wins" "$(printf '%s\n' "$(cat "$ROOT/cc/rcA" 2>/dev/null)" "$(cat "$ROOT/cc/rcB" 2>/dev/null)" | sort | tr '\n' ' ')" "0 1 "
 check "14. ... via the mkdir lock (no .lock file), released on exit" "$([ ! -e "$JD/j9603/.lock" ] && [ ! -e "$JD/j9603/.lock.d" ] && echo clean)" clean

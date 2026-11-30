@@ -34,4 +34,20 @@ check "3. suffix keeps the naming" "$d" "$T/root/claude-$UID_NOW/j9801b"
 d="$(TMP_REAP_TMP_ROOT="$T/ovr" TMP_REAP_SESSIONS_DIR="$T/sessions" bash "$JDS" 9803 2>/dev/null)"
 check "4. TMP_REAP_TMP_ROOT override" "$d" "$T/ovr/claude-$UID_NOW/j9803"
 
+GUARD="$HERE/hooks/guard-judge-write-scope.sh"
+d="$(umask 022; jd HIMMEL_TMP_ROOT="$T/fresh" bash "$JDS" 9810 2>/dev/null)"
+check "5. a missing scratch root is made 0700 under umask 022" "$(stat -c %a "$T/fresh/claude-$UID_NOW" 2>/dev/null || stat -f %Lp "$T/fresh/claude-$UID_NOW")" "700"
+payload="$(jq -cn --arg p "$d/evidence.md" '{agent_type:"judge-ro",agent_id:"a1",tool_name:"Write",tool_input:{file_path:$p,content:"x"}}')"
+printf '%s' "$payload" | env HIMMEL_TMP_ROOT="$T/fresh" bash "$GUARD" >/dev/null 2>&1; rc=$?
+check "5. the write-scope guard accepts a judge dir on a root judge-dir.sh just made" "$rc" "0"
+
+mkdir -p "$T/loose/claude-$UID_NOW"; chmod 755 "$T/loose/claude-$UID_NOW"
+out="$(jd HIMMEL_TMP_ROOT="$T/loose" bash "$JDS" 9811 2>/dev/null)"; rc=$?
+check "6. an existing scratch root that is not 0700 is refused" "$([ "$rc" -ne 0 ] && [ -z "$out" ] && echo yes || echo no)" "yes"
+
+mkdir -p "$T/linked" "$T/elsewhere"
+ln -s "$T/elsewhere" "$T/linked/claude-$UID_NOW"
+out="$(jd HIMMEL_TMP_ROOT="$T/linked" bash "$JDS" 9812 2>/dev/null)"; rc=$?
+check "7. a symlinked scratch root is refused" "$([ "$rc" -ne 0 ] && [ -z "$out" ] && echo yes || echo no)" "yes"
+
 if [ "$fails" = 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
