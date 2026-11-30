@@ -21,7 +21,8 @@
 # number (`bus tip`) advances (a broken log reads 0 and never resets it), because `bus unread` is a 0/1 flag and cannot show a
 # second bus message: the count restarts and `capped` clears. The tip is read before the capping wake is
 # typed; one that cannot be read, or reads 0, leaves no baseline, and the first positive read after it
-# becomes it. A `bus unread` that cannot be read keeps the last count it gave, never 0: it never ends a set.
+# becomes it. A `bus unread` that cannot be read keeps the last count it gave, never 0, so it never ends a
+# set, and types no wake on a count it could not read.
 # Before every wake the screen (getAllDisplayedText) must show the idle input
 # box: a `❯` line between two `─` rules. A permission dialog or any menu
 # replaces that box, and Enter there would confirm its highlighted option, so
@@ -152,13 +153,14 @@ STAT_FAILED="bus-idle-waker: stat failed"
 unread() {
     local b i=0 off
     scan
+    BUS_STALE=0
     # An unreadable count means no wake: sending nothing is the safe side.
     if [ -n "$BUS_STAMP" ] && [ "$BUS_STAMP" = "$last_stamp" ] && [ -n "$last_b" ]; then
         b="$last_b"
     else
         b="$("$BUS" unread "$NAME" 2>/dev/null)" # swallow-ok: an unreadable count keeps the last one read, never wakes on a guess
         if num "$b" && [ -n "$BUS_STAMP" ]; then last_stamp="$BUS_STAMP" last_b="$b"; else last_stamp="" last_b=""; fi
-        num "$b" || b="$bus_seen"
+        num "$b" || { b="$bus_seen"; [ "$b" -gt 0 ] && BUS_STALE=1; }
     fi
     bus_seen="$b"
     if num "$INBOX_SIZE"; then
@@ -169,7 +171,7 @@ unread() {
     fi
     UNREAD_N=$((b + i))
 }
-last_stamp="" last_b="" UNREAD_N=0 bus_seen=0
+last_stamp="" last_b="" UNREAD_N=0 bus_seen=0 BUS_STALE=0
 
 konsole() { # konsole <method> [args]: one Session call into $out; a failure ends the waker
     if ! out="$("$QDBUS" "$SERVICE" "$SESSION" "org.kde.konsole.Session.$1" "${@:2}" 2>&1)"; then
@@ -266,7 +268,7 @@ while :; do
         gap="$(awk -v a="$now" -v b="$last" 'BEGIN{printf "%d", (a-b)*1000}')"
         if [ "$waited" -ge "$(awk -v g="$GRACE" 'BEGIN{printf "%d", g*1000}')" ] \
             && { [ "$last" = 0 ] || [ "$gap" -ge "$(awk -v g="$REWAKE" 'BEGIN{printf "%d", g*1000}')" ]; } \
-            && [ "$wakes" -lt "$MAX_WAKES" ] && at_prompt; then
+            && [ "$wakes" -lt "$MAX_WAKES" ] && [ "$BUS_STALE" -eq 0 ] && at_prompt; then
             named_target
             tip_pre=""
             if [ "$((wakes + 1))" -ge "$MAX_WAKES" ]; then

@@ -238,6 +238,9 @@ wc -c < "$HANDOVER_DIR/inbox/legX.md" | tr -d ' \n' > "$HANDOVER_DIR/inbox/.curs
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=1 BUS_TIP=0 BUS_AFTER_CALLS=6 BUS_N_AFTER=1 BUS_TIP_AFTER=5 run 14 0 --rewake 0 --max-wakes 2
 [ "$(sends)" -eq 2 ] && pass "a tip that reads 0 at the cap is no baseline: the log coming back at its old tip wakes nothing" || fail "tip 0 then 5: wanted 2 wakes, got $(sends)"
+rm -rf "$BUS_WAKER_STATE_DIR"
+BUS_N=1 BUS_TIP=5 BUS_FAIL_FROM=1 BUS_FAIL_TO=100 run 6 0 --rewake 0
+[ "$(sends)" -eq 1 ] && pass "a bus unread that fails after a count of 1 types no wake on the stale count" || fail "failed unread after a count: wanted 1 wake, got $(sends)"
 # Survivors of the first review: the count falling to a smaller non-zero value ends the set and clears the state, and 2 to 0 to 2 starts a new one.
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=3 BUS_AFTER_CALLS=6 BUS_N_AFTER=2 run 7 0 --rewake 0 --max-wakes 2
