@@ -1157,14 +1157,18 @@ jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:34,content:"fina
 post_ok "H33 a step with a RUNNING row carrying a peer fence and a clean DONE row exits 0 with {}" "$(make_post run_command "$(cmd_args 'slow-thing')" conv-h33 34 "$TR_DIR/t33.jsonl")"
 if has_peer_mark conv-h33; then ok "H33 the RUNNING row is scanned beside the DONE row"; else bad "H33 the RUNNING row is scanned beside the DONE row"; fi
 
-bg_bash conv-h34 35
-put_bg_log task 35 "locked log"
-put_bg_log out 35 "clean sibling"
-chmod 000 "$ARTIFACT_DIR/.system_generated/tasks/task-35.log"
-assert_deny "H34 an unreadable task log keeps the step held even beside a readable output file" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h34 "$TR_DIR/conv-h34.jsonl")" HOME="$HP"
-if has_pending_mark conv-h34; then ok "H34 the provisional mark stays"; else bad "H34 the provisional mark stays"; fi
-chmod 600 "$ARTIFACT_DIR/.system_generated/tasks/task-35.log"
-rm_bg_logs
+if [ "$(id -u)" = 0 ]; then
+    ok "H34 skipped: root reads a chmod 000 file"
+else
+    bg_bash conv-h34 35
+    put_bg_log task 35 "locked log"
+    put_bg_log out 35 "clean sibling"
+    chmod 000 "$ARTIFACT_DIR/.system_generated/tasks/task-35.log"
+    assert_deny "H34 an unreadable task log keeps the step held even beside a readable output file" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h34 "$TR_DIR/conv-h34.jsonl")" HOME="$HP"
+    if has_pending_mark conv-h34; then ok "H34 the provisional mark stays"; else bad "H34 the provisional mark stays"; fi
+    chmod 600 "$ARTIFACT_DIR/.system_generated/tasks/task-35.log"
+    rm_bg_logs
+fi
 
 { printf '%s' "$FENCE_GOOD"; head -c 614400 /dev/zero | tr '\0' 'F'; } > "$TR_DIR/big-fence2.txt"
 jq -cn --rawfile c "$TR_DIR/big-fence2.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:36,content:$c}' > "$TR_DIR/t35.jsonl"
@@ -1188,6 +1192,21 @@ jq -cn --arg c "old output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM"
 jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:30,content:"clean"}' >> "$TR_DIR/t38.jsonl"
 post_ok "H38 a read two steps after an old SYSTEM_MESSAGE exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h38 30 "$TR_DIR/t38.jsonl")"
 if has_peer_mark conv-h38; then bad "H38 an old SYSTEM_MESSAGE is not rescanned after a clean step"; else ok "H38 an old SYSTEM_MESSAGE is not rescanned after a clean step"; fi
+
+mk_tr "$TR_DIR/t39.jsonl" 38 "clean read body"
+jq -cn --arg c "background output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:39,content:$c}' >> "$TR_DIR/t39.jsonl"
+post_ok "H39 a read whose record is not written yet exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h39 40 "$TR_DIR/t39.jsonl")"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:40,content:"clean read body"}' >> "$TR_DIR/t39.jsonl"
+assert_deny "H39 a SYSTEM_MESSAGE before a deferred step is scanned when the step resolves" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h39 "$TR_DIR/t39.jsonl")" HOME="$HP"
+if has_peer_mark conv-h39; then ok "H39 the deferred step's SYSTEM_MESSAGE writes the hard taint"; else bad "H39 the deferred step's SYSTEM_MESSAGE writes the hard taint"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t40.jsonl"
+jq -cn --arg c "partial: $FENCE_GOOD" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:45,content:$c}' >> "$TR_DIR/t40.jsonl"
+head -c 614400 /dev/zero | tr '\0' 'F' > "$TR_DIR/big-pad.txt"
+jq -cn --rawfile c "$TR_DIR/big-pad.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:46,content:$c}' >> "$TR_DIR/t40.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:45}' >> "$TR_DIR/t40.jsonl"
+post_ok "H40 a content-less terminal row in the tail beside an older usable row exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h40 45 "$TR_DIR/t40.jsonl")"
+if has_peer_mark conv-h40; then ok "H40 a content-less terminal row does not hide the older usable row"; else bad "H40 a content-less terminal row does not hide the older usable row"; fi
 
 STUB_ROOT="$TMP/stub-root"
 mkdir -p "$STUB_ROOT/scripts"

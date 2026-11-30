@@ -201,7 +201,7 @@ step_lines() {
     tailed="$(tail -c 524288 -- "$tr" 2>/dev/null)" || tailed="" # swallow-ok: both callers tested the file readable; an empty tail finds no record and the step stays held
     printf '%s\n' "$tailed"
     # shellcheck disable=SC2016
-    if ! printf '%s\n' "$tailed" | jq -Rne --argjson s "$step" '[inputs | fromjson? | select(type == "object" and .step_index == $s and (.status == "DONE" or .status == "ERROR"))] | length > 0' >/dev/null 2>&1; then
+    if ! printf '%s\n' "$tailed" | jq -Rne --argjson s "$step" '[inputs | fromjson? | select(type == "object" and .step_index == $s and (.status == "DONE" or .status == "ERROR") and has("content"))] | length > 0' >/dev/null 2>&1; then
         # shellcheck disable=SC2016
         jq -Rc --argjson s "$step" 'fromjson? | select(type == "object" and .step_index == $s)' < "$tr" 2>/dev/null
     fi
@@ -247,7 +247,7 @@ resolve_deferred_taint() {
         art="$(printf '%s' "$INPUT" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || art=""
         # shellcheck disable=SC2016
         payload="$(step_lines "$tr" "$step" "$art" | jq -nRc --argjson s "$step" --arg sid "$sid" --arg k "$STEP_NONCE" "$STEP_JQ"'
-            collect($s; false; $k) | select(.found)
+            collect($s; true; $k) | select(.found)
             | {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
                tool_response: {stdout: .text, error: ""}}')" || continue
         [ -n "$payload" ] || continue
