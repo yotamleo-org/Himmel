@@ -83,7 +83,7 @@ PY
 [ -n "$DOC" ] || die "no JUDGE-REQUEST $PR $HEAD_SHA in a worker document of the fleet manifests under $BUCKET"
 
 GH_READ_BIN="$ANCHOR/scripts/lib/gh-read.sh"
-PRJSON="$("$GH_READ_BIN" pr view "$PR" --json headRefOid,title)" || die "gh pr view $PR failed: cannot read the PR's current head"
+PRJSON="$(cd "$ANCHOR" && "$GH_READ_BIN" pr view "$PR" --json headRefOid,title)" || die "gh pr view $PR failed: cannot read the PR's current head"
 CUR="$(printf '%s' "$PRJSON" | jq -r '.headRefOid // empty')"
 TITLE="$(printf '%s' "$PRJSON" | jq -r '.title // empty')"
 [ "$CUR" = "$HEAD_SHA" ] || die "PR $PR head moved: the request names $HEAD_SHA but the PR is at ${CUR:-an unreadable head}"
