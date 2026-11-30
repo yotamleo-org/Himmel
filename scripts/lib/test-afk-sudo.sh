@@ -638,20 +638,26 @@ assert_contains "needs-you not listed as a reply group: the card goes to the DM"
 echo "== HIMMEL-11851: the Approve card goes to the sudo-asks group first, then needs-you, then the DM =="
 SC=-5333001590
 printf '{"operator_id": 4242, "notice_chat_id": %s}\n' "$SC" > "$tmp/sudo-conf.json"
+printf '{"allowFrom": ["4242"], "groups": {"%s": {"mode": "reply"}, "%s": {"allowFrom": ["4242"]}}}\n' "$NY" "$SC" > "$tmp/sc-access.json"
 : > "$tmp/curl.args"; : > "$tmp/curl.args.all"
-card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/ny-access.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
+card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/sc-access.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
 assert_eq "--card exits 0 once the card is in the sudo-asks group" 0 "$card_rc"
 assert_contains "RED HIMMEL-11851: with notice_chat_id set, the card goes to the sudo-asks group" "chat_id=$SC" "$(cat "$tmp/curl.args")"
 assert_contains "the call log records the send to the sudo-asks group" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
 assert_absent "with notice_chat_id set, the card does not also go to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args.all")"
 : > "$tmp/curl.args"; : > "$tmp/curl.args.all"
-card_out=$(CARD_ERR_CHAT="$SC" CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/ny-access.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
+card_out=$(CARD_ERR_CHAT="$SC" CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/sc-access.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
 assert_eq "the bridge bot not in the sudo-asks group: --card still exits 0" 0 "$card_rc"
 assert_contains "the bridge bot not in the sudo-asks group: the send to it was tried first" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
 assert_contains "the bridge bot not in the sudo-asks group: the card falls back to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args")"
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/ny-access.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
+assert_eq "the sudo-asks group not listed in access.json: --card exits 0" 0 "$card_rc"
+assert_absent "the sudo-asks group not listed in access.json (the bridge would ignore its replies): no send to it" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
+assert_contains "the sudo-asks group not listed in access.json: the card goes to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args")"
 printf '{"operator_id": 4242, "notice_chat_id": "%s"}\n' "$SC" > "$tmp/sudo-str.json"
 : > "$tmp/curl.args"
-card_out=$(CARD_SUDO="$tmp/sudo-str.json" card --card abcdefgh --operator 4242 --session S1)
+card_out=$(CARD_SUDO="$tmp/sudo-str.json" CARD_ACCESS="$tmp/sc-access.json" card --card abcdefgh --operator 4242 --session S1)
 assert_contains "a notice_chat_id written as a string is unset: the card goes to the DM" "chat_id=4242" "$(cat "$tmp/curl.args")"
 
 echo "== HIMMEL-10735: the grant card says in plain words what it grants =="

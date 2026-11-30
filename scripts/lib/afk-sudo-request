@@ -65,8 +65,9 @@ needs_you_chat() {
 
 sudo_chat() {
     local id
-    id=$(jq -r '.notice_chat_id | select(type == "number") | tostring' "${AFK_SUDO_CONFIG:-/etc/himmel/afk-sudo.json}" 2>/dev/null)
+    id=$(jq -r '.notice_chat_id | select(type == "number") | tostring' "${AFK_SUDO_CONFIG:-/etc/himmel/afk-sudo.json}" 2>/dev/null) || return 1
     [[ $id =~ ^-[1-9][0-9]{0,15}$ ]] || return 1
+    jq -e --arg g "$id" '.groups | has($g)' "${TELEGRAM_ACCESS_PATH:-$HOME/.claude/channels/telegram/access.json}" >/dev/null 2>&1 || return 1
     printf '%s' "$id"
 }
 
