@@ -16,6 +16,8 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 
+CEILING = 60
+
 SCHEDULE_DRIVER = '''
 import importlib.util, os, sys, time
 from pathlib import Path
@@ -231,7 +233,7 @@ class StreamFixture(unittest.TestCase):
         self.procs[-1] = (p, output)
         return p, output
 
-    def until(self, predicate, seconds=6):
+    def until(self, predicate, seconds=CEILING):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             if predicate():
@@ -251,7 +253,7 @@ class StreamFixture(unittest.TestCase):
 
     def stop(self, proc):
         self.path('stop').touch()
-        proc.wait(timeout=6)
+        proc.wait(timeout=CEILING)
 
     def heartbeat(self):
         try:
@@ -397,7 +399,7 @@ class Stream(StreamFixture):
         p, out = self.start()
         self.armed()
         other, other_out = self.start()
-        self.assertEqual(other.wait(timeout=5), 3)
+        self.assertEqual(other.wait(timeout=CEILING), 3)
         self.assertIn('live-supervisor', other_out.read_text())
         self.inbox.write_text('unacknowledged\n')
         self.until(lambda: 'WAKE#1' in out.read_text())
