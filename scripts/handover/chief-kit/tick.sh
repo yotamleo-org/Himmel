@@ -134,10 +134,15 @@ rows minus the pool-parked ones) is below the slack: the shortage is startable
 work, not the chief. capacity= itself never changes, chief-wait.sh matches it.
 With --workers-from a manifest that names a fleet control, <cap> is the lower of that census cap and
 the family target a managed launch is refused at, and a target below the policy cap prints as
-fleet=<live>/<target>(policy-cap=<cap>); capacity= is held to the same number.
+fleet=<live>/<target>(policy-cap=<cap>); capacity= is held to the same number. The target comes from the
+same cached read as stale-attempts= below, so it follows a control change at once.
 stale-attempts=<n> follows capacity= (only with such a manifest): the launched or unknown attempt
 records whose session is proven gone, read-only through fleet_runtime.py ack, so the
-tick never settles or edits a record; ? when the control cannot be read. A count above 0 adds one
+tick never settles or edits a record; ? when the control cannot be read. The read is kept in
+tick-fleet-rt-<manifest path> under TICK_STATE_DIR: it is redone at once when the manifest, the
+fleet-control.json beside it, a peer *.fleet.json there or ~/.himmel/launch-refusals.jsonl changes
+(size or change time), else after TICK_FLEET_RT_TTL seconds (default 300) so a session that has
+ended is still found; a read that failed is never kept. A count above 0 adds one
 `ACTION stale-attempts=<n>: ...` line naming fleet-manifest.sh runtime ack. Not in chief-wait's key.
 
 flakes=<rows>/<suites>@<top-suite>*<k> sits between fails= and spare=
@@ -2003,62 +2008,74 @@ ready_mismatch_scan() {
         p == "" && /^pr: [0-9]+[ \t]*$/ { p = $2 }
         v != "" && p != "" && !emitted { print p, h, v; emitted = 1 }' > "$vidx"  # swallow-ok: no verdict files leaves the judge column at none
     mkdir -p "$cache" 2>/dev/null
-    while read -r doc; do
-        model="$(sed -nE 's/^# .*\((claude-[A-Za-z0-9.-]+)[,)].*/\1/p' "$doc" | head -n 1)"
+    local us=$'\x1f' seen=" " vtext re_ready='^.*READY[^0-9a-f]*([0-9]+)[[:space:]]+([0-9a-f]{40}).*$' re_none
+    re_none='no (ci[- ])?trust[- ]paths?|trust[- ]paths?: (none|no)\b|not a trust path|docs[- ]only|touch(es)? no trust|trust[- ]paths?:? (not touched|untouched)|not touch(es)? (a |any )?(ci[- ])?trust'
+    vtext="$(<"$vidx")"
+    # shellcheck disable=SC2016  # the awk program is single-quoted on purpose
+    while IFS="$us" read -r model line; do
         [ -n "$model" ] || model=unknown
-        while read -r line; do
-            pr="$(printf '%s\n' "$line" | sed -nE 's/^.*READY[^0-9a-f]*([0-9]+)[[:space:]]+([0-9a-f]{40}).*$/\1/p')"
-            head="$(printf '%s\n' "$line" | sed -nE 's/^.*READY[^0-9a-f]*([0-9]+)[[:space:]]+([0-9a-f]{40}).*$/\2/p')"
-            if [ -z "$pr" ] || [ -z "$head" ]; then
-                continue
+        if [[ $line =~ $re_ready ]]; then pr="${BASH_REMATCH[1]}"; head="${BASH_REMATCH[2]}"; else pr=""; head=""; fi
+        if [ -z "$pr" ] || [ -z "$head" ]; then
+            continue
+        fi
+        case "$seen" in *" $pr-$head "*) continue ;; esac
+        shopt -s nocasematch
+        if [[ $line =~ $re_none ]]; then claim=none
+        elif [[ $line == *trust* ]]; then claim=named
+        else claim=silent; fi
+        shopt -u nocasematch
+        files=""
+        if [ -r "$cache/$pr-$head" ]; then
+            files="$(<"$cache/$pr-$head")"
+        elif [ -n "$(find "$cache" -maxdepth 1 -name "$pr-$head.fail" -mmin -15 2>/dev/null)" ]; then  # swallow-ok: an unreadable cache means no backoff, the budget still bounds the calls
+            :  # a lookup that failed in the last 15 minutes is not retried, so it cannot starve later READYs
+        elif [ "$budget" -gt 0 ] && [ $((SECONDS - t0)) -ge "$cap" ]; then
+            partial=1  # the wall-clock budget is spent: this READY stays unchecked
+        elif [ "$budget" -gt 0 ]; then
+            budget=$((budget - 1))
+            left=$((cap - (SECONDS - t0)))
+            [ "$left" -gt 10 ] && left=10
+            [ "$left" -ge 1 ] || left=1
+            # the first line is the PR's current head: a list read after a later push is not this READY's diff
+            if files="$(cd "$REPO" && timeout -k 2 "$left" "$ghcmd" pr view "$pr" --json headRefOid,files -q '.headRefOid, .files[].path' 2>/dev/null)" && [ "${files%%$'\n'*}" = "$head" ]; then  # swallow-ok: a failed gh read leaves hit="?", counted unchecked, never clean
+                files="${files#*$'\n'}"
+                printf '%s\n' "$files" > "$cache/$pr-$head" 2>/dev/null
+            else
+                files=""
+                : > "$cache/$pr-$head.fail"
             fi
-            grep -q "^$pr	$head	" "$rec" && continue
-            if printf '%s\n' "$line" | grep -qiE 'no (ci[- ])?trust[- ]paths?|trust[- ]paths?: (none|no)\b|not a trust path|docs[- ]only|touch(es)? no trust|trust[- ]paths?:? (not touched|untouched)|not touch(es)? (a |any )?(ci[- ])?trust'; then claim=none
-            elif printf '%s\n' "$line" | grep -qi 'trust'; then claim=named
-            else claim=silent; fi
-            files=""
-            if [ -r "$cache/$pr-$head" ]; then
-                files="$(cat "$cache/$pr-$head")"
-            elif [ -n "$(find "$cache" -maxdepth 1 -name "$pr-$head.fail" -mmin -15 2>/dev/null)" ]; then  # swallow-ok: an unreadable cache means no backoff, the budget still bounds the calls
-                :  # a lookup that failed in the last 15 minutes is not retried, so it cannot starve later READYs
-            elif [ "$budget" -gt 0 ] && [ $((SECONDS - t0)) -ge "$cap" ]; then
-                partial=1  # the wall-clock budget is spent: this READY stays unchecked
-            elif [ "$budget" -gt 0 ]; then
+        fi
+        if [ -z "$files" ]; then hit="?"
+        elif grep -Eq -f "$pats" <<<"$files"; then hit=1
+        else hit=0; fi
+        if [ "$hit" = 1 ] && [ "$claim" != named ]; then
+            if [ -e "$cache/$pr-$head.merged" ]; then
+                hit=0
+            elif [ "$budget" -gt 0 ] && [ $((SECONDS - t0)) -lt "$cap" ]; then
                 budget=$((budget - 1))
                 left=$((cap - (SECONDS - t0)))
                 [ "$left" -gt 10 ] && left=10
-                [ "$left" -ge 1 ] || left=1
-                # the first line is the PR's current head: a list read after a later push is not this READY's diff
-                if files="$(cd "$REPO" && timeout -k 2 "$left" "$ghcmd" pr view "$pr" --json headRefOid,files -q '.headRefOid, .files[].path' 2>/dev/null)" && [ "${files%%$'\n'*}" = "$head" ]; then  # swallow-ok: a failed gh read leaves hit="?", counted unchecked, never clean
-                    files="${files#*$'\n'}"
-                    printf '%s\n' "$files" > "$cache/$pr-$head" 2>/dev/null
-                else
-                    files=""
-                    : > "$cache/$pr-$head.fail"
-                fi
-            fi
-            if [ -z "$files" ]; then hit="?"
-            elif printf '%s\n' "$files" | grep -Eq -f "$pats"; then hit=1
-            else hit=0; fi
-            if [ "$hit" = 1 ] && [ "$claim" != named ]; then
-                if [ -e "$cache/$pr-$head.merged" ]; then
+                if [ "$(cd "$REPO" && timeout -k 2 "$left" "$ghcmd" pr view "$pr" --json state -q .state 2>/dev/null)" = MERGED ]; then  # swallow-ok: a failed state read leaves the READY flagged, never clean
+                    : > "$cache/$pr-$head.merged" 2>/dev/null
                     hit=0
-                elif [ "$budget" -gt 0 ] && [ $((SECONDS - t0)) -lt "$cap" ]; then
-                    budget=$((budget - 1))
-                    left=$((cap - (SECONDS - t0)))
-                    [ "$left" -gt 10 ] && left=10
-                    if [ "$(cd "$REPO" && timeout -k 2 "$left" "$ghcmd" pr view "$pr" --json state -q .state 2>/dev/null)" = MERGED ]; then  # swallow-ok: a failed state read leaves the READY flagged, never clean
-                        : > "$cache/$pr-$head.merged" 2>/dev/null
-                        hit=0
-                    fi
                 fi
             fi
-            jv=none
-            if grep -qx "$pr $head NO-GO" "$vidx"; then jv=NO-GO
-            elif grep -qx "$pr $head GO" "$vidx"; then jv=GO; fi
-            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pr" "$head" "$model" "$claim" "$hit" "$jv" >> "$rec"
-        done < <(grep -E '^- ([0-9]{1,2}:[0-9]{2}[[:space:]]+)?(\*\*)?READY[^A-Za-z0-9_]' "$doc" 2>/dev/null)
-    done < <(find "$dir" -maxdepth 1 -name '*.md' -mmin "-$window_min" 2>/dev/null | sort)
+        fi
+        jv=none
+        if [[ $'\n'"$vtext"$'\n' == *$'\n'"$pr $head NO-GO"$'\n'* ]]; then jv=NO-GO
+        elif [[ $'\n'"$vtext"$'\n' == *$'\n'"$pr $head GO"$'\n'* ]]; then jv=GO; fi
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pr" "$head" "$model" "$claim" "$hit" "$jv" >> "$rec"
+        seen="$seen$pr-$head "
+    done < <(find "$dir" -maxdepth 1 -name '*.md' -mmin "-$window_min" 2>/dev/null | sort | awk -v us="$us" '
+        { f = $0; mdl = ""; got = 0; n = 0
+          while ((getline l < f) > 0) {
+              if (!got && l ~ /^# .*\(claude-[A-Za-z0-9.-]+[,)]/) {
+                  got = 1; s = l
+                  while (match(s, /\(claude-[A-Za-z0-9.-]+[,)]/)) { mdl = substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + 1) } }
+              if (l ~ /^- ([0-9][0-9]?:[0-9][0-9][[:space:]]+)?(\*\*)?READY[^A-Za-z0-9_]/) ln[++n] = l
+          }
+          close(f)
+          for (i = 1; i <= n; i++) print mdl us ln[i] }' 2>/dev/null)
     awk -F'\t' '
         { r++; m[$3]++; if ($5 == "?") unc++
           if ($6 != "none") { j++; mj[$3]++ }
@@ -4724,6 +4741,18 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
     fl_rows() { [ ! -e "$1" ] || jq -R -c --arg s "$fails_start" 'fromjson? | select(type == "object" and (.ts | type) == "string" and .ts >= $s)' "$1"; }
     if [ -n "$fails_start" ] && command -v jq >/dev/null 2>&1 \
        && fl_ok "$fl_ledger" && fl_ok "$fl_evals" && fl_ok "$fl_routes"; then
+        fl_skips_log="${WORKER_SESSION_DIGEST_STATE_DIR:-$HOME/.himmel/state/leg-digest}/skips.jsonl"
+        fl_key="$({ stat -L -c '%n %s %z %A' "$fl_ledger" "$fl_evals" "$fl_routes" "$fl_skips_log" 2>&1; printf '%s\n' "$fails_start"; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
+        fl_stem="${console_doc##*/}"
+        fl_cache="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-fails-${fl_stem%.md}"
+        fl_hit=""
+        if [ -r "$fl_cache" ]; then
+            read -r fl_ckey fl_hit < "$fl_cache" 2>/dev/null || fl_hit=""  # swallow-ok: an unreadable cache file is a miss
+            [ "${fl_ckey:-}" = "$fl_key" ] || fl_hit=""
+        fi
+        if [ -n "$fl_hit" ]; then
+            fails_summary="$fl_hit"
+        else
         fl_digest="$(fl_rows "$fl_evals" | jq -s -r 'map(select(.eval == "leg-trajectory")) | if length > 0 and (last.meta.digest_error? // null) != null then "failed" else "ok" end' 2>/dev/null)" || fl_digest=""
         fl_recur="$(fl_rows "$fl_routes" | jq -s -r 'map(select((.class | type) == "string" and (.decision | type) == "string" and (.decision | startswith("skipped") | not))) | map(.class) | unique | length' 2>/dev/null)" || fl_recur=""
         fl_counts="$(fl_rows "$fl_ledger" | jq -s -r '
@@ -4739,15 +4768,18 @@ if [ -n "$console_doc" ] && [ -f "$console_doc" ]; then
               end' 2>/dev/null)" || fl_counts=""
         # ~<k> = distinct docs whose wrap digest was skipped this
         # shift (worker-digest-step.sh's skips.jsonl); unreadable reads ? too.
-        fl_skips_log="${WORKER_SESSION_DIGEST_STATE_DIR:-$HOME/.himmel/state/leg-digest}/skips.jsonl"
         fl_skips=""
         fl_ok "$fl_skips_log" && { fl_skips="$(fl_rows "$fl_skips_log" | jq -s -r 'map(.doc) | unique | length' 2>/dev/null)" || fl_skips=""; }
         case "$fl_recur" in ''|*[!0-9]*) fl_counts="" ;; esac
         case "$fl_skips" in ''|*[!0-9]*) fl_counts="" ;; esac
-        if [ "$fl_digest" = ok ] && [ -n "$fl_counts" ]; then
-            fails_summary="$fl_counts"
-            [ "$fl_counts" = none ] || [ "$fl_recur" -eq 0 ] || fails_summary="$fails_summary!$fl_recur"
-            [ "$fl_skips" -eq 0 ] || fails_summary="$fails_summary~$fl_skips"
+        if [ "$fl_digest" = ok ] && [ -n "$fl_counts" ] || [ "$fl_digest" = failed ]; then
+            if [ "$fl_digest" = ok ]; then
+                fails_summary="$fl_counts"
+                [ "$fl_counts" = none ] || [ "$fl_recur" -eq 0 ] || fails_summary="$fails_summary!$fl_recur"
+                [ "$fl_skips" -eq 0 ] || fails_summary="$fails_summary~$fl_skips"
+            fi
+            { mkdir -p "${fl_cache%/*}" && printf '%s %s\n' "$fl_key" "$fails_summary" > "$fl_cache.$$" && mv -f "$fl_cache.$$" "$fl_cache"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
+        fi
         fi
     fi
 fi
@@ -5177,7 +5209,18 @@ fleet_target=""
 stale_attempts=""
 stale_attempts_listing=""
 if [ -n "$WORKERS_FROM" ] && [ -r "$WORKERS_FROM" ]; then
-    fleet_rt="$(timeout -k 2 "$(tick_bound 20)" python3 -I -c '
+    fleet_rt_ttl="${TICK_FLEET_RT_TTL:-300}"; case "$fleet_rt_ttl" in ''|*[!0-9]*) fleet_rt_ttl=300 ;; esac
+    fleet_rt_dir="${WORKERS_FROM%/*}"; [ "$fleet_rt_dir" != "$WORKERS_FROM" ] || fleet_rt_dir=.
+    fleet_rt_key="$({ cksum < "$WORKERS_FROM"; stat -L -c '%n %s %z' "$fleet_rt_dir/fleet-control.json" "$fleet_rt_dir"/*.fleet.json "${HOME:-/nonexistent}/.himmel/launch-refusals.jsonl" 2>&1; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
+    fleet_rt_file="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-fleet-rt-$(printf '%s' "$WORKERS_FROM" | cksum | cut -d' ' -f1)"
+    fleet_rt_age="$(tick_cache_age "$fleet_rt_file")"
+    fleet_rt=""; fleet_rt_hit=0
+    if [ -n "$fleet_rt_age" ] && [ "$fleet_rt_age" -lt "$fleet_rt_ttl" ]; then
+        read -r fleet_rt_ckey fleet_rt < "$fleet_rt_file" 2>/dev/null || true  # swallow-ok: an unreadable cache file is a miss
+        [ "${fleet_rt_ckey:-}" != "$fleet_rt_key" ] || fleet_rt_hit=1
+        [ "$fleet_rt" != - ] || fleet_rt=""
+    fi
+    [ "$fleet_rt_hit" = 1 ] || fleet_rt="$(timeout -k 2 "$(tick_bound 20)" python3 -I -c '
 import importlib.util, json, subprocess, sys, time
 from pathlib import Path
 spec = importlib.util.spec_from_file_location("fleet_runtime", sys.argv[1])
@@ -5194,6 +5237,9 @@ try:
 except (fr.Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
     print("? ?")
 ' "$HERE/../../lib/fleet_runtime.py" "$WORKERS_FROM" 2>/dev/null)" || fleet_rt="? ?"  # gnu-ok: Linux-only kit; swallow-ok: an unreadable control reads ?, never a clean 0
+    if [ "$fleet_rt_hit" != 1 ] && [ "$fleet_rt" != "? ?" ]; then
+        { printf '%s %s\n' "$fleet_rt_key" "${fleet_rt:--}" > "$fleet_rt_file.$$" && mv -f "$fleet_rt_file.$$" "$fleet_rt_file"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
+    fi
     if [ -n "$fleet_rt" ]; then
         fleet_target="${fleet_rt% *}"
         stale_attempts="${fleet_rt#* }"
