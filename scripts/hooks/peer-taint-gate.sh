@@ -131,7 +131,7 @@ project_key() {
     if [ -n "$g" ]; then canon_dir "$g"; return 0; fi
     d=$(canon_dir "$1")
     while [ -n "$d" ]; do
-        if [ -e "$d/.git" ]; then return 1; fi
+        if [ -e "$d/.git" ] || [ -L "$d/.git" ]; then return 1; fi
         if [ "$d" = / ]; then break; fi
         d="${d%/*}"
         [ -n "$d" ] || d=/

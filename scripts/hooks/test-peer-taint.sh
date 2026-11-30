@@ -519,6 +519,10 @@ else
     chmod 700 "$ABS/.git"
     expect "a subdir of a worktree git cannot read binds" 2
 fi
+mkdir -p "$H/dang"
+ln -s "$H/nowhere" "$H/dang/.git"
+set_scope "$(jq -cn --arg o "$OTHER" '{policy:{peer_taint_scope:[$o]}}')"
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$H/dang"; expect "a dangling .git symlink binds" 2
 
 echo
 echo "peer-taint: $PASS passed, $FAIL failed"
