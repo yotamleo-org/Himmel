@@ -81,6 +81,8 @@ if [ "${GHB_STUB_SCAN:-}" = 1 ]; then
     case "${GH_TOKEN:-}" in
         ghp_GHBREADTOKEN) echo read >> "$D/seen" ;;
         ghp_GHBREADTOKEN2) echo read2 >> "$D/seen" ;;
+        "") echo main >> "$D/seen" ;;
+        *) echo other >> "$D/seen" ;;
     esac
 fi
 [ -z "${GHB_STUB_HANG:-}" ] || exec sleep "$GHB_STUB_HANG"

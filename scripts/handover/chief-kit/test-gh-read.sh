@@ -792,13 +792,13 @@ SCAN_LOOP='for _n in $(compgen -e); do
 done'
 mkdir -p "$W/wallet" "$W/wallet-root"
 git init -q "$W/wallet-root" || fail "PH0 the wallet root is a git checkout"
-{ printf '%s\n' '#!/usr/bin/env bash' "SCAN_SINK='$W/wallet/wallet.leak'" "$SCAN_LOOP"; cat <<'STUB'
+{ printf '%s\n' '#!/usr/bin/env bash' "$(printf 'SCAN_SINK=%q' "$W/wallet/wallet.leak")" "$SCAN_LOOP"; cat <<'STUB'
 printf 'busctl %s\n' "$*" >> "$WALLET_LOG"
 [ -z "${WALLET_BUS_LOG:-}" ] || printf '%s\n' "${DBUS_SESSION_BUS_ADDRESS-unset}" >> "$WALLET_BUS_LOG"
 if [ "${WALLET_LOCKED:-}" = 1 ]; then echo "b true"; else echo "b false"; fi
 STUB
 } > "$W/wallet/busctl"
-{ printf '%s\n' '#!/usr/bin/env bash' "SCAN_SINK='$W/wallet/wallet.leak'" "$SCAN_LOOP"; cat <<'STUB'
+{ printf '%s\n' '#!/usr/bin/env bash' "$(printf 'SCAN_SINK=%q' "$W/wallet/wallet.leak")" "$SCAN_LOOP"; cat <<'STUB'
 printf 'secret-tool %s\n' "$*" >> "$WALLET_LOG"
 [ -z "${WALLET_BUS_LOG:-}" ] || printf '%s\n' "${DBUS_SESSION_BUS_ADDRESS-unset}" >> "$WALLET_BUS_LOG"
 v=""
@@ -810,10 +810,12 @@ esac
 printf '%s' "$v"
 STUB
 } > "$W/wallet/secret-tool"
-{ printf '%s\n' '#!/usr/bin/env bash' "SCAN_SINK='$W/wallet/later.leak'" ': > "$SCAN_SINK"' "$SCAN_LOOP"; cat <<'STUB'
+{ printf '%s\n' '#!/usr/bin/env bash' "$(printf 'SCAN_SINK=%q' "$W/wallet/later.leak")" ': > "$SCAN_SINK"' "$SCAN_LOOP"; cat <<'STUB'
 printf '%s|%s|%s\n' "${_GHR_TOK+set}" "${_GHR_TOK2+set}" "$(sort -u "$SCAN_SINK" | tr '\n' ' ' | sed 's/ $//')"
 STUB
 } > "$W/wallet/later-child"
+mkdir -p "$W/wallet-dn"
+{ printf '%s\n' '#!/usr/bin/env bash' "$(printf 'SCAN_SINK=%q' "$W/wallet-dn/first.leak")" 'if [ ! -e "$SCAN_SINK" ]; then : > "$SCAN_SINK"' "$SCAN_LOOP" 'fi' "$(printf 'exec %q "$@"' "$(command -v dirname)")"; } > "$W/wallet-dn/dirname"
 cat > "$W/wallet/gh" <<STUB
 #!/usr/bin/env bash
 compgen -e >> "$W/wallet/gh.env"
@@ -824,7 +826,7 @@ done
 echo checked >> "$W/wallet/gh.checked"
 exec "$W/bin/gh" "\$@"
 STUB
-chmod +x "$W/wallet/busctl" "$W/wallet/secret-tool" "$W/wallet/gh" "$W/wallet/later-child"
+chmod +x "$W/wallet/busctl" "$W/wallet/secret-tool" "$W/wallet/gh" "$W/wallet/later-child" "$W/wallet-dn/dirname"
 WGHLOG="$W/wallet-gh.log"
 in_wallet() {
     : > "$W/wallet.log"; : > "$WGHLOG"; : > "$W/wallet/gh.env"; : > "$W/wallet/gh.leak"; : > "$W/wallet/wallet.leak"; : > "$W/wallet/gh.checked"; : > "$W/bus.log"
@@ -976,6 +978,11 @@ check "X6 set -a, gh_read_rates: no gh child's environment names a token copy" "
 check "X6a a later child sees none" "||" "$(tail -n 1 "$W/out")"
 has "X6b the rate_limit call rode the read token" "tok=$READTOK argv=api rate_limit" "$(cat "$WGHLOG")"
 has "X6c the read line shows the read token's count" "read: 4990/5000" "$(cat "$W/out")"
+
+rm -f "$W/wallet-dn/first.leak"
+LEAK_PROBE=$READTOK WALLET_TOK_vm2=$READTOK WALLET_TOK_vm=$READTOK2 in_wallet env _GHR_TOK=$READTOK _GHR_TOK2=$READTOK2 PATH="$W/wallet-dn:$W/wallet:$PATH" bash "$HELPER" run view 5
+check "X7 both names exported with fixture tokens on entry: the first child gh-read starts names neither (only the LEAK_PROBE control)" "LEAK_PROBE" "$(leaks "$W/wallet-dn/first.leak")"
+check "X7a and the read ran on the read token" "tok=$READTOK argv=run view 5" "$(wglog)"
 
 printf '%s fail\n' "$fails"
 [ "$fails" -eq 0 ]
