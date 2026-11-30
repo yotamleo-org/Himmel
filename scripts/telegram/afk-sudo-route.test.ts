@@ -1251,7 +1251,7 @@ test("button: a tap on the card in the sudo chat asks for the nonce in the sudo 
 });
 
 test("button: the same nonce reply in the sudo chat from a second account, a forward or a caption leaves the request pending", async () => {
-  for (const extra of [{ from: 999 }, { forwarded: true }, { caption: true }, { sender_chat: SUDO }]) {
+  for (const extra of [{ from: 999 }, { from: GROUP_ANONYMOUS_BOT_ID }, { forwarded: true }, { caption: true }, { sender_chat: SUDO }]) {
     const b = sudoChatButtons();
     b.tap(tapOf("afk:deny:abcdefgh", { chat_id: SUDO }));
     await settle();

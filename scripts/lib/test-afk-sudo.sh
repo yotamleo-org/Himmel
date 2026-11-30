@@ -642,10 +642,12 @@ printf '{"operator_id": 4242, "notice_chat_id": %s}\n' "$SC" > "$tmp/sudo-conf.j
 card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/ny-access.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
 assert_eq "--card exits 0 once the card is in the sudo-asks group" 0 "$card_rc"
 assert_contains "RED HIMMEL-11851: with notice_chat_id set, the card goes to the sudo-asks group" "chat_id=$SC" "$(cat "$tmp/curl.args")"
+assert_contains "the call log records the send to the sudo-asks group" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
 assert_absent "with notice_chat_id set, the card does not also go to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args.all")"
-: > "$tmp/curl.args"
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
 card_out=$(CARD_ERR_CHAT="$SC" CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/ny-access.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
 assert_eq "the bridge bot not in the sudo-asks group: --card still exits 0" 0 "$card_rc"
+assert_contains "the bridge bot not in the sudo-asks group: the send to it was tried first" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
 assert_contains "the bridge bot not in the sudo-asks group: the card falls back to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args")"
 printf '{"operator_id": 4242, "notice_chat_id": "%s"}\n' "$SC" > "$tmp/sudo-str.json"
 : > "$tmp/curl.args"
