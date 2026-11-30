@@ -1161,9 +1161,7 @@ if [ "$rc" -ne 0 ] || [ -z "$(printf '%s' "$raw" | tr -d '[:space:]')" ]; then
     exit 1
 fi
 
-# Best-effort ESTIMATED usage telemetry. hermes reports real token usage for a
-# one-shot call only through --usage-file, which invoke.sh passes for a launch
-# receipt (CRITIC_LAUNCH_RECEIPTS); this record does not read it. When CR_USAGE_LOG=1 we log a
+# Best-effort ESTIMATED usage telemetry. When CR_USAGE_LOG=1 we log a
 # chars/4 estimate of the prompt+response as a `usage` ledger record — a cost
 # SIGNAL, not a billed figure. Silent + `|| true`: never affects stdout, the
 # [<slug>-N] contract, or the exit code. Skipped outside a git repo (no head).

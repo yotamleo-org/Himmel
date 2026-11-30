@@ -955,8 +955,6 @@ ATTEMPT_NAME = re.compile(r"(.+)\.([0-9]+)\.([0-9]+)")
 
 
 def _launch_ok(rec, kind, slug, attempt):
-    """True when rec is version 1 content of its kind for that attempt. A launch file is written twice: its
-    second shape adds spawned, reported and usage, all three or none. A spawned record holds a passed block."""
     if not isinstance(rec, dict) or type(rec.get("v")) is not int or rec["v"] != 1:
         return False
     if any(k not in rec for k in LAUNCH_KEYS[kind]):
@@ -980,7 +978,6 @@ def _launch_ok(rec, kind, slug, attempt):
 
 
 def _launch_file(path, kind, slug, attempt):
-    """One attempt file's content when it is valid version 1 JSON of its kind, else None."""
     try:
         with open(path, encoding="utf-8") as fh:
             rec = json.load(fh)
@@ -990,7 +987,6 @@ def _launch_file(path, kind, slug, attempt):
 
 
 def _launches_ok(calls):
-    """True when calls has the shape fold_launches writes."""
     if not isinstance(calls, list):
         return False
     for call in calls:
@@ -1061,9 +1057,6 @@ def usage_sums(receipts):
 
 
 def _critic_config(slug, req, attempts):
-    """(config block, reasons) of one requested critic: every attempt's handed provider, asked settings and path,
-    the passed settings of every attempt that has a launch file and the reported ones of every finished attempt,
-    each against the manifest's request. A null reported value is not a mismatch; a null passed effort is."""
     reasons = set()
     effort = req.get("effort")
     if attempts and effort is None:
