@@ -11,24 +11,12 @@
 # Fail posture (sized for a Bash|PowerShell-wide matcher - a missing dep
 # must never brick every shell call):
 #   1. Raw-substring prefilter, NO jq needed: stdin JSON without both
-#      "codex"+"exec" skips the typed-command check; it still reaches the
-#      script-file scan below, which needs jq and fails OPEN without it.
+#      "codex"+"exec" skips the typed-command check.
 #   2. Tokens present + jq -> precise parse of tool_input.command:
 #      codex/codex.exe in COMMAND POSITION + an `exec` verb -> exit 2.
 #      Tokens inside quoted string data (commit messages, grep patterns) do
 #      NOT block.
 #   3. Tokens present + jq missing/parse failure -> fail CLOSED (exit 2).
-#
-# SCOPE: this hook is the TEXT backstop. The structural refusal is the codex
-# shim (scripts/codex/codex-exec-shim.sh, linked as codex first on a worker's
-# PATH by worker-claude-launcher.sh): `codex exec` fails
-# there unless the dispatcher set HIMMEL_CODEX_DISPATCH, whoever started it.
-# The same TEXTUAL command-position heuristic runs on the typed command and on
-# the text of a script file a command runs (`bash f`, `source f`, a path),
-# one level deep. It catches `VAR=value`, timeout/nohup/sudo/time/if/! prefixes
-# and an `exec` verb ended by a shell metacharacter; it does NOT close
-# `env -S` spellings, a quoted verb or obfuscation, and its parse limits are
-# ceilings in the ledger. CODEX_EXEC_RAW_OK is the documented bypass.
 #
 # Bypass: CODEX_EXEC_RAW_OK=1 (set in the LAUNCHING shell).
 set -uo pipefail
