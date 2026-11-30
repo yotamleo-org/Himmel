@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# scripts/handover/chief/test-chief-next-seed.sh — `chief.sh next` hands over a
-# large Live state, and a failing step names its command.
-#
-# 1: the Live-state readers took a large value through `printf | awk ... exit`; awk quit
-#    at the first terminator, printf got SIGPIPE, pipefail failed the reader and set -e ended
-#    `next` with no message. A 200 KB Live state must hand over and seed `workers:` verbatim.
-# 2: a step that fails under set -e prints its line and command, no unbound-variable
-#    line from the cleanup trap, and the half-written successor doc is removed.
-#
-# `next` runs against a temp handover root and a throwaway fixture repo (same shape as
-# test-chief-handoff-roundtrip.sh).
-#
-# Platform guard: POSIX bash 3.2+; same scope as chief.sh.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
