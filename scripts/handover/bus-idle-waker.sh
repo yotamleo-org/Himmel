@@ -19,7 +19,9 @@
 # (the chief tick reads it). A set ends when the unread count changes (an inbox line
 # raises it, a read lowers it), falls to 0, or, once capped, the newest bus record
 # number (`bus tip`) advances (a broken log reads 0 and never resets it), because `bus unread` is a 0/1 flag and cannot show a
-# second bus message: the count restarts and `capped` clears.
+# second bus message: the count restarts and `capped` clears. The tip is read before the capping wake is
+# typed; one that cannot be read leaves no baseline, and the first good read after it becomes it. A
+# `bus unread` that cannot be read is unknown, not 0: it never ends a set.
 # Before every wake the screen (getAllDisplayedText) must show the idle input
 # box: a `❯` line between two `─` rules. A permission dialog or any menu
 # replaces that box, and Enter there would confirm its highlighted option, so
@@ -150,13 +152,14 @@ STAT_FAILED="bus-idle-waker: stat failed"
 unread() {
     local b i=0 off
     scan
+    BUS_UNKNOWN=0
     # An unreadable count means no wake: sending nothing is the safe side.
     if [ -n "$BUS_STAMP" ] && [ "$BUS_STAMP" = "$last_stamp" ] && [ -n "$last_b" ]; then
         b="$last_b"
     else
         b="$("$BUS" unread "$NAME" 2>/dev/null)" # swallow-ok: unreadable count = 0, never wake on a guess
         if num "$b" && [ -n "$BUS_STAMP" ]; then last_stamp="$BUS_STAMP" last_b="$b"; else last_stamp="" last_b=""; fi
-        num "$b" || b=0
+        num "$b" || { b=0; BUS_UNKNOWN=1; }
     fi
     if num "$INBOX_SIZE"; then
         off=""
@@ -166,7 +169,7 @@ unread() {
     fi
     UNREAD_N=$((b + i))
 }
-last_stamp="" last_b="" UNREAD_N=0
+last_stamp="" last_b="" UNREAD_N=0 BUS_UNKNOWN=0
 
 konsole() { # konsole <method> [args]: one Session call into $out; a failure ends the waker
     if ! out="$("$QDBUS" "$SERVICE" "$SESSION" "org.kde.konsole.Session.$1" "${@:2}" 2>&1)"; then
@@ -252,9 +255,11 @@ while :; do
         if [ "$n" != "$prev_n" ]; then wakes=0; clear_capped; fi
         prev_n="$n"
         # `bus unread` is a 0/1 presence flag, so a second bus message leaves n at 1: once capped, the newest bus record number tells a new message from the old set.
-        if [ "$wakes" -ge "$MAX_WAKES" ] && [ -n "$cap_tip" ]; then
+        if [ "$wakes" -ge "$MAX_WAKES" ]; then
             tip_now="$("$BUS" tip "$NAME" 2>/dev/null)" # swallow-ok: an unreadable tip keeps the set capped, never wakes on a guess
-            if num "$tip_now" && [ "$tip_now" -gt "$cap_tip" ]; then wakes=0; clear_capped; fi
+            if ! num "$tip_now"; then :
+            elif [ -z "$cap_tip" ]; then cap_tip="$tip_now"
+            elif [ "$tip_now" -gt "$cap_tip" ]; then wakes=0; clear_capped; fi
         fi
         [ "$since" = 0 ] && since="$now"
         waited="$(awk -v a="$now" -v b="$since" 'BEGIN{printf "%d", (a-b)*1000}')"
@@ -265,6 +270,11 @@ while :; do
             named_target
             # a dialog can open between the first read and the keystroke: read the screen again right before sending
             if at_prompt; then
+                tip_pre=""
+                if [ "$((wakes + 1))" -ge "$MAX_WAKES" ]; then
+                    tip_pre="$("$BUS" tip "$NAME" 2>/dev/null)" # swallow-ok: an unreadable tip leaves no baseline, the next good read becomes it
+                    num "$tip_pre" || tip_pre=""
+                fi
                 # the TUI treats a \r glued to pasted text as part of the paste, so the Enter is its own call
                 konsole sendText "You have unread himmel messages: call mcp__himmel-bus__read now."
                 sleep 0.3
@@ -272,13 +282,14 @@ while :; do
                 last="$now"
                 wakes=$((wakes + 1))
                 if [ "$wakes" -ge "$MAX_WAKES" ]; then
-                    cap_tip="$("$BUS" tip "$NAME" 2>/dev/null)" # swallow-ok: an unreadable tip leaves cap_tip empty, so only the count can end the set
-                    num "$cap_tip" || cap_tip=""
+                    cap_tip="$tip_pre"
                     echo "bus-idle-waker: rewake cap reached ($MAX_WAKES wakes for the same unread mail), no more wakes until a new message arrives or the unread count changes: $NAME" >&2
                     { mkdir -p "$STATE_DIR" && printf '%s\n' capped > "$STATE_DIR/$NAME"; } 2>/dev/null || true # swallow-ok: the state file is advisory, the stderr line above still reports
                 fi
             fi
         fi
+    elif [ "$BUS_UNKNOWN" -eq 1 ]; then
+        :
     else
         since=0 last=0 wakes=0 prev_n=0
         clear_capped

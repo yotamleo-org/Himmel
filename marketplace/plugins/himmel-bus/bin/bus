@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// himmel-bus CLI: register | bind | rebind | adopt | succeed | status | peers | send | wait | unread | gc
+// himmel-bus CLI: register | bind | rebind | adopt | succeed | status | peers | send | wait | unread | tip | gc
 import { parseArgs } from 'node:util';
 import { constants } from 'node:fs';
 import { readFile, readdir, lstat, mkdtemp, writeFile, rm, stat } from 'node:fs/promises';

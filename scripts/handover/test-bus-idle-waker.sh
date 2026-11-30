@@ -41,14 +41,24 @@ case "$1" in unread|tip) ;; *) exit 0 ;; esac
 # BUS_AFTER_CALLS=<k> BUS_N_AFTER=<m> BUS_TIP_AFTER=<t>: after k unread calls the count turns into m and the
 # newest record number into t (a read, an inbox line, or a new bus message). BUS_AFTER2_CALLS=<k2> BUS_N_AFTER2=<m2>
 # turns the count into m2 after k2 calls (a read to 0, then a new message).
-if [ "$1" = unread ] && [ -n "${BUS_AFTER_CALLS:-}" ]; then
+#
+# BUS_FAIL_FROM=<k> BUS_FAIL_TO=<m>: unread calls k+1 to m print nothing and exit 1 (a bus that cannot be read).
+# BUS_TIP_FAIL=<k>: the first k tip calls print nothing and exit 1.
+# BUS_TIP_AT_SEND=<t> BUS_TIP_SEND_LINES=<l>: once the sendText log holds l lines, tip answers t (a message that lands while the wake is typed).
+if [ "$1" = unread ] && { [ -n "${BUS_AFTER_CALLS:-}" ] || [ -n "${BUS_FAIL_FROM:-}" ]; }; then
   c=$(cat "$QLOG.busn" 2>/dev/null || echo 0); c=$((c + 1)); printf '%s' "$c" > "$QLOG.busn"
 fi
 c=$(cat "$QLOG.busn" 2>/dev/null || echo 0)
 if [ "$1" = tip ]; then
+  if [ -n "${BUS_TIP_FAIL:-}" ]; then
+    t=$(cat "$QLOG.tipn" 2>/dev/null || echo 0); t=$((t + 1)); printf '%s' "$t" > "$QLOG.tipn"
+    [ "$t" -gt "$BUS_TIP_FAIL" ] || exit 1
+  fi
+  if [ -n "${BUS_TIP_AT_SEND:-}" ] && [ "$(wc -l < "$QLOG")" -ge "${BUS_TIP_SEND_LINES:-0}" ]; then printf '%s\n' "$BUS_TIP_AT_SEND"; exit 0; fi
   if [ -n "${BUS_AFTER_CALLS:-}" ] && [ "$c" -gt "$BUS_AFTER_CALLS" ]; then printf '%s\n' "${BUS_TIP_AFTER:-0}"; else printf '%s\n' "${BUS_TIP:-0}"; fi
   exit 0
 fi
+if [ -n "${BUS_FAIL_FROM:-}" ] && [ "$c" -gt "$BUS_FAIL_FROM" ] && [ "$c" -le "${BUS_FAIL_TO:-0}" ]; then exit 1; fi
 if [ -n "${BUS_AFTER2_CALLS:-}" ] && [ "$c" -gt "$BUS_AFTER2_CALLS" ]; then printf '%s\n' "${BUS_N_AFTER2:-0}"; exit 0; fi
 if [ -n "${BUS_AFTER_CALLS:-}" ] && [ "$c" -gt "$BUS_AFTER_CALLS" ]; then printf '%s\n' "${BUS_N_AFTER:-0}"; exit 0; fi
 printf '%s\n' "${BUS_N:-0}"
@@ -64,7 +74,7 @@ FIXED='You have unread himmel messages: call mcp__himmel-bus__read now.'
 
 run() { # run <polls> <grace> [extra args]; env BUS_N / inbox decide the count
   local polls="$1" grace="$2"; shift 2
-  : > "$QLOG"; rm -f "$QLOG.pid" "$QLOG.screen" "$QLOG.busn"
+  : > "$QLOG"; rm -f "$QLOG.pid" "$QLOG.screen" "$QLOG.busn" "$QLOG.tipn"
   BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" \
     bash "$WAKER" --name legX --service org.kde.konsole-1 --session /Sessions/3 \
     --poll 0.2 --grace "$grace" --rewake 100 --max-polls "$polls" "$@" >/dev/null 2>&1
@@ -208,6 +218,18 @@ BUS_N=1 BUS_TIP=5 run 14 0 --rewake 0 --max-wakes 2
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=1 BUS_TIP=5 BUS_AFTER_CALLS=6 BUS_N_AFTER=1 BUS_TIP_AFTER=0 run 14 0 --rewake 0 --max-wakes 2
 [ "$(sends)" -eq 2 ] && pass "a tip that reads 0 (broken or unreadable log) does not reset the cap" || fail "tip 5 to 0: wanted 2 wakes, got $(sends)"
+rm -rf "$BUS_WAKER_STATE_DIR"
+BUS_N=1 BUS_TIP=5 BUS_AFTER_CALLS=6 BUS_N_AFTER=1 BUS_TIP_AFTER=6 run 7 0 --rewake 0 --max-wakes 2
+[ "$(sends)" -eq 3 ] && [ ! -e "$BUS_WAKER_STATE_DIR/legX" ] && pass "a tip that moves after the cap wakes again and clears the capped state" || fail "tip reset state: wanted 3 wakes and no state, got $(sends) / '$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)'"
+rm -rf "$BUS_WAKER_STATE_DIR"
+BUS_N=1 BUS_TIP=5 BUS_TIP_AT_SEND=6 BUS_TIP_SEND_LINES=3 run 3 0 --rewake 0 --max-wakes 2
+[ "$(sends)" -eq 3 ] && pass "a bus message that lands while the capping wake is typed is not swallowed: it wakes again" || fail "message during the capping send: wanted 3 wakes, got $(sends)"
+rm -rf "$BUS_WAKER_STATE_DIR"
+BUS_N=1 BUS_TIP=5 BUS_TIP_FAIL=1 BUS_AFTER_CALLS=6 BUS_N_AFTER=1 BUS_TIP_AFTER=6 run 7 0 --rewake 0 --max-wakes 2
+[ "$(sends)" -eq 3 ] && pass "a failed bus tip at the cap does not freeze the set: the next good read is the baseline and a new message wakes again" || fail "failed tip at the cap: wanted 3 wakes, got $(sends)"
+rm -rf "$BUS_WAKER_STATE_DIR"
+BUS_N=1 BUS_TIP=5 BUS_FAIL_FROM=4 BUS_FAIL_TO=6 run 10 0 --rewake 0 --max-wakes 2
+[ "$(sends)" -eq 2 ] && [ "$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)" = capped ] && pass "a bus unread that fails while capped holds the set: no extra wakes, state still capped" || fail "failed unread while capped: wanted 2 wakes and capped, got $(sends) / '$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)'"
 # Survivors of the first review: the count falling to a smaller non-zero value ends the set and clears the state, and 2 to 0 to 2 starts a new one.
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=3 BUS_AFTER_CALLS=6 BUS_N_AFTER=2 run 7 0 --rewake 0 --max-wakes 2
