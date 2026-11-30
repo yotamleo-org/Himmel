@@ -144,7 +144,7 @@ fi
 # shellcheck disable=SC2016
 _OPERAND='("[^"[:space:]]+"|'"'"'[^'"'"'[:space:]]+'"'"'|[^[:space:]|;&()<>"'"'"'`]+)'
 # shellcheck disable=SC2016
-_INTERP='((([^[:space:]|;&()`]*/)?env[[:space:]]+)?([^[:space:]|;&()`]*/)?(bash|sh|zsh|dash|ksh)|source|\.)([[:space:]]+-[^[:space:]]+)*[[:space:]]+'
+_INTERP='((([^[:space:]|;&()`]*/)?env[[:space:]]+)?([^[:space:]|;&()`]*/)?(bash|sh|zsh|dash|ksh)|source|\.)([[:space:]]+([-+][oO][[:space:]]+[^[:space:]]+|-[^[:space:]]+))*[[:space:]]+'
 # shellcheck disable=SC2016
 _DIRECT='[^[:space:]|;&()<>"'"'"'`]*/[^[:space:]|;&()<>"'"'"'`]+'
 _scan_script() {
@@ -159,11 +159,11 @@ _scan_script() {
         '$HOME/'*) f="$HOME/${f#\$HOME/}" ;;
         '${HOME}/'*) f="$HOME/${f#\$\{HOME\}/}" ;;
     esac
-    case "$f" in *'$'*) return 0 ;; esac
-    [ -f "$f" ] && [ -r "$f" ] || return 0
-    [ "$(wc -c < "$f")" -le 262144 ] || return 0
-    LC_ALL=C grep -Iq . "$f" || return 0
-    body="$(sed -e '/^[[:space:]]*#/d' "$f")" || return 0
+    case "$f" in *'$'*) return 1 ;; esac
+    [ -f "$f" ] && [ -r "$f" ] || return 1
+    [ "$(wc -c < "$f")" -le 262144 ] || return 1
+    LC_ALL=C grep -Iq . "$f" || return 1
+    body="$(sed -e '/^[[:space:]]*#/d' "$f")" || return 1
     case "$(printf '%s' "$body" | tr '[:upper:]' '[:lower:]')" in *codex*exec*) : ;; *) return 0 ;; esac
     if _raw_in_text "$body"; then
         _block "$f"
@@ -175,9 +175,10 @@ OPERANDS="$(printf '%s\n' "$CMD" | grep -Eio "${_SEP}${_ENVPFX}${_INTERP}${_OPER
 _n=0
 while IFS= read -r _m; do
     [ -n "$_m" ] || continue
-    _n=$((_n + 1))
-    [ "$_n" -le 8 ] || break
-    _scan_script "${_m##*[[:space:]]}"
+    if _scan_script "${_m##*[[:space:]]}"; then
+        _n=$((_n + 1))
+        [ "$_n" -le 8 ] || break
+    fi
 done <<EOF_OPERANDS
 $OPERANDS
 EOF_OPERANDS

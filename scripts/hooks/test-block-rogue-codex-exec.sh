@@ -146,6 +146,8 @@ grep -q "dispatch-codex-exec.sh" "$ERR" || fail "script refusal does not name th
 grep -q "CODEX_EXEC_RAW_OK=1" "$ERR" || fail "script refusal does not name the bypass"
 run_hook Bash "sh -e $SD/rogue.sh"
 [ "$RC" -eq 2 ] && pass "sh -e <script> blocked" || fail "script-file raw run allowed via sh -e (rc=$RC)"
+run_hook Bash "bash -O extglob $SD/rogue.sh"
+[ "$RC" -eq 2 ] && pass "bash -O <option> <script> blocked" || fail "script-file raw run allowed via bash -O (rc=$RC)"
 run_hook Bash "source $SD/rogue.sh"
 [ "$RC" -eq 2 ] && pass "source <script> blocked" || fail "script-file raw run allowed via source (rc=$RC)"
 run_hook Bash ". $SD/rogue.sh"
@@ -160,6 +162,7 @@ run_hook Bash "bash \"$SD/rogue.sh\""
 [ "$RC" -eq 2 ] && pass "quoted script path blocked" || fail "script-file raw run allowed via quoted path (rc=$RC)"
 
 { printf '%s\n' 'codex exec do it'; head -c 200000 /dev/zero | tr '\0' 'a' | fold -w 80; } > "$SD/big.sh"
+[ "$(wc -c < "$SD/big.sh")" -gt 65536 ] || fail "big.sh fixture is not over 64 KiB"
 run_hook Bash "bash $SD/big.sh"
 [ "$RC" -eq 2 ] && pass "raw run at the top of a script over 64 KiB blocked" || fail "large script raw run allowed (rc=$RC)"
 HOME="$SD" run_hook Bash 'bash ~/rogue.sh'
