@@ -1912,7 +1912,11 @@ scan_clause() {
         fi
         if is_inplace_token "$tok"; then
             ipc="${cmdtok//[\'\"\\]/}"
-            case "${ipc##*/}" in sed|awk|gawk|mawk|nawk) inplace=1 ;; esac
+            case "${ipc##*/}:$tok" in
+                sed:-i|sed:--in-place|sed:-i.*) inplace=1 ;;
+                awk:inplace|gawk:inplace|mawk:inplace|nawk:inplace) inplace=1 ;;
+                awk:--in-place|gawk:--in-place|mawk:--in-place|nawk:--in-place) inplace=1 ;;
+            esac
         fi
         # scan INSIDE a glued option token. Independent of the
         # exemption chain below (a glued value is never exempt — see header).
