@@ -3341,7 +3341,7 @@ doc_budget_report() {
     local doc="$1" sizes whole outside parts row i=0 budget="${CHIEF_DOC_BUDGET_BYTES:-30720}" limit="${CHIEF_DOC_OUTSIDE_BYTES:-26000}"
     sizes="$(doc_sizes "$doc")"; whole="${sizes% *}"; outside="${sizes#* }"
     doc_budget_check "$whole" "$outside" && return 0
-    parts="$(awk '
+    parts="$(LC_ALL=C awk '
         function flush() { if (name != "") printf "%d\t%s\n", n, name }
         /^## / { flush(); name = substr($0, 4); sub(/ —.*/, "", name); n = 0 }
         { n += length($0) + 1 }
@@ -3351,7 +3351,8 @@ doc_budget_report() {
         row="- doc over budget: $whole/$budget bytes, $outside/$limit outside Current direction; largest: $parts. Shrink it before the next hand-over."
         if ! DB_ROW="$row" awk '
                 function put() { if (!done) { print ENVIRON["DB_ROW"]; done = 1 } }
-                /^- doc over budget: / { next }
+                /^## / && !/^## Must disposition/ { inm = 0 }
+                inm && /^- doc over budget: / { next }
                 /^## Must disposition/ { inm = 1; print; next }
                 inm && /^Rule on each row/ { print; lead = 1; next }
                 inm && lead && /^$/ { print; put(); inm = 0; lead = 0; next }

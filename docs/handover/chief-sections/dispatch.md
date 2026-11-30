@@ -15,3 +15,5 @@ Read on demand from the chief doc's `## On demand`, in the batch of your first d
    `LAUNCH-REFUSED` line in `<log>` and this inbox. `--no-profile` replaces `--profile` when the brief pastes the preface.
 5. Record the launch log path.
 6. File every follow-up with `jira create --follow-up-of <KEY>`.
+
+Decision 850: only `ciguard=OVER:concurrent-jobs` holds a dispatch (`monitors.md`).

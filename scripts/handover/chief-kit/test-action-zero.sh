@@ -303,7 +303,7 @@ sum_out="$(bash "$AZ" --doc "$SDOC" --root "$SUMROOT" --prefix DEMOAZ --summary 
 kill "$p1" "$p2" 2>/dev/null; wait "$p1" "$p2" 2>/dev/null
 sum_plain="$(printf '%s\n' "$sum_plain" | sed -E 's/^[0-9]+ claude /<PID> claude /')"
 check "--summary: the file is byte for byte what a plain run prints, on the same fixtures" "$(az_norm < "$WORK/sum.txt" | sed -E 's/^[0-9]+ claude /<PID> claude /' | cmp -s - <(printf '%s\n' "$sum_plain") && echo same || echo differs)" "same"
-check "--summary: stdout names the flagged lock" "1" "$(printf '%s\n' "$sum_out" | grep -c '^locks: [0-9]* not ok | 1 held at the root | CORRUPT stale')"
+check "--summary: stdout names the flagged lock" "1" "$(printf '%s\n' "$sum_out" | grep -c '^locks: 3 not ok | 1 held at the root | CORRUPT stale')"
 check "--summary: stdout names the manifest row with no lock" "1" "$(printf '%s\n' "$sum_out" | grep -c 'manifest rows with no lock: DEMOAZ-N1-worker-2026-10-21')"
 check "--summary: stdout names the process with no manifest row" "1" "$(printf '%s\n' "$sum_out" | grep -c '^procs: 2 not ok | 2 sessions match DEMOAZ- | no manifest row: DEMOAZ-N2-other-2026-10-21')"
 check "--summary: stdout names the manifest row with no process" "1" "$(printf '%s\n' "$sum_out" | grep -c 'manifest row with no process: DEMOAZ-N9-gone-2026-10-21')"
@@ -314,7 +314,10 @@ sum_ok="$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --prefix NOSUCHPREFIX --summa
 check "--summary: a clean run reads ok on locks and procs" "2" "$(printf '%s\n' "$sum_ok" | grep -cE '^(locks: ok \| 0 held at the root|procs: ok \| 0 sessions match NOSUCHPREFIX- \| manifest: none)$')"
 sum_acq="$(bash "$AZ" --doc "$TDOC" --root "$SUMROOT" --acquire --lock-only --summary "$WORK/sum-acq.txt" 2>&1)"
 check "--summary: the release token is still printed on stdout" "1" "$(printf '%s\n' "$sum_acq" | grep -c '^release-token: ')"
-check "--summary: --lock-only prints the lock line and no other section" "1" "$(printf '%s\n' "$sum_acq" | grep -cE '^lock: ')"
-check "--summary: an unwritable file prints the whole run and warns" "1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/no-such-dir/x.txt" 2>&1 | grep -c '^== LOCKS')"
+check "--summary: --lock-only prints the lock line and no other section" "1/0" "$(printf '%s\n' "$sum_acq" | grep -cE '^lock: ')/$(printf '%s\n' "$sum_acq" | grep -cE '^(locks|head|bank|procs|load): ')"
+check "--summary: an unwritable file prints the whole run and warns" "1/1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/no-such-dir/x.txt" 2>&1 | grep -c '^== LOCKS')/$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/no-such-dir/x.txt" 2>&1 | grep -c '^warning: could not write ')"
+printf 'not json' > "${GDOC%.md}.fleet.json"
+check "--summary: a manifest that cannot be read is not an empty roster" "1" "$(bash "$AZ" --doc "$GDOC" --root "$GROOT" --summary "$WORK/sum-bad.txt" 2>&1 | grep -c 'manifest unreadable')"
+rm -f "${GDOC%.md}.fleet.json"
 
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

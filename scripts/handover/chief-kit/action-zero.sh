@@ -78,9 +78,10 @@ az_cap() {
 }
 az_match() { case "$1" in *"-$2-"*|*"-$2"|"$2"|"$2"-*) return 0 ;; esac; return 1; }
 az_verdicts() {
-    local cap="$1" manifest="${doc%.md}.fleet.json" stems="" mf=0 sec rows held items n nolock stem sess sessions
+    local cap="$1" manifest="${doc%.md}.fleet.json" stems="" mf=0 sec rows held items n nolock stem sess sessions load_avg
     if [ -f "$manifest" ]; then
         mf=1
+        jq -e . "$manifest" >/dev/null 2>&1 || mf=2
         stems="$(jq -r '(.workers // .legs // [])[]? | objects | .doc // empty' "$manifest" 2>/dev/null | sed 's|.*/||; s|\.md$||' | grep -v -e '-nextleg-' || :)"  # swallow-ok: an unreadable manifest names no row
     fi
     if grep -q '^== LOCKS' "$cap"; then
@@ -89,9 +90,11 @@ az_verdicts() {
         held="$(printf '%s' "$rows" | grep -c '^slug=' || :)"  # swallow-ok: grep -c exits 1 on a count of 0
         items="$(printf '%s\n' "$rows" | awk 'NF { st = $0; sub(/.* status=/, "", st); sub(/ .*/, "", st); sl = $1; sub(/^slug=/, "", sl); if (st != "OK" && st != "INDETERMINATE") print st " " sl }')"
         nolock=""
+        [ "$mf" -ne 2 ] || items="${items:+$items
+}manifest unreadable"
         for stem in $stems; do grep -qF -- "$stem" <<< "$rows" || nolock="$nolock$stem
 "; done
-        n="$(printf '%s%s' "$items" "$nolock" | grep -c . || :)"  # swallow-ok: grep -c exits 1 on a count of 0
+        n="$(printf '%s\n%s' "$items" "$nolock" | grep -c . || :)"  # swallow-ok: grep -c exits 1 on a count of 0
         if grep -q '^unavailable' <<< "$sec"; then echo "locks: unavailable"
         elif [ "$n" -eq 0 ]; then echo "locks: ok | $held held at the root"
         else
@@ -115,6 +118,8 @@ az_verdicts() {
         sessions="$(printf '%s\n' "$sec" | awk '/^[0-9]+ / { print $3 }' | grep -v -e '-nextleg-' || :)"  # swallow-ok: no row is the empty list
         n="$(printf '%s\n' "$sec" | grep -c '^[0-9][0-9]* ' || :)"  # swallow-ok: grep -c exits 1 on a count of 0
         items=""
+        [ "$mf" -ne 2 ] || items="manifest unreadable
+"
         if [ "$mf" -eq 1 ]; then
             for sess in $sessions; do
                 for stem in $stems; do az_match "$stem" "$sess" && continue 2; done
@@ -142,7 +147,8 @@ az_verdicts() {
         esac
     fi
     if grep -q '^== LOAD' "$cap"; then
-        echo "load: $(az_section LOAD "$cap" | sed -n 's/.*load averages*: *//p' | head -n 1)"
+        load_avg="$(az_section LOAD "$cap" | sed -n 's/.*load averages*: *//p' | head -n 1)"
+        echo "load: ${load_avg:-unavailable}"
     fi
     if grep -q '^== DOC' "$cap"; then echo "doc: $(az_section DOC "$cap" | head -n 1)"; fi
     sec="$(az_section LOCK "$cap")"
@@ -155,6 +161,7 @@ workers:'
 }
 if [ -n "$summary" ] && [ -z "${AZ_SUMMARY_INNER:-}" ]; then
     cap="$(mktemp "${TMPDIR:-/tmp}/action-zero-capture.XXXXXX")" || { echo "action-zero: mktemp failed, --summary skipped" >&2; exit 2; }
+    trap 'rm -f "$cap"' EXIT
     AZ_SUMMARY_INNER=1 bash "${BASH_SOURCE[0]}" "${inner[@]}" > "$cap" 2>&1; irc=$?
     if cp "$cap" "$summary" 2>/dev/null; then
         az_verdicts "$cap"
