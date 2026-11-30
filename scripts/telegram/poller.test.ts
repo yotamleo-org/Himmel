@@ -4455,9 +4455,9 @@ test("kind groups K11: a fallback row Telegram does not take is queued once to t
   const r = root();
   await appendOutboxLine(r, KG_ALERTS, { text: "alert one", fallback_chat: 7, fallback_group: "alerts", fallback_console: "chief-x" });
   const sent: [number, string][] = [];
-  await flushOutboxes(r, async (c: number, t: string) => { sent.push([c, t]); return undefined; });
+  await flushOutboxes(r, async (c: number, t: string) => { sent.push([c, t]); return undefined; }, undefined, async () => {});
   expect(kgRows(r, "__chat__")).toEqual([{ text: "(the alerts group did not take this) alert one", format: true, console: "chief-x" }]);
-  await flushOutboxes(r, async () => undefined);
+  await flushOutboxes(r, async () => undefined, undefined, async () => {});
   expect(kgRows(r, "__chat__")).toHaveLength(1);
 });
 
@@ -4465,7 +4465,7 @@ test("kind groups K11: the fallback prefix names the group the row was routed to
   for (const [group, prefix] of [["errors", "errors"], ["needs-you", "needs-you"], ["sign-in", "sign-in"], ["Bad Name!", "routed"], [7, "routed"]] as const) {
     const r = root();
     await appendOutboxLine(r, KG_ALERTS, { text: "line", fallback_chat: 7, fallback_group: group });
-    await flushOutboxes(r, async () => undefined);
+    await flushOutboxes(r, async () => undefined, undefined, async () => {});
     expect(kgRows(r, "__chat__").map((x) => x.text), String(group)).toEqual([`(the ${prefix} group did not take this) line`]);
   }
 });
@@ -4475,8 +4475,81 @@ test("kind groups K11: a delivered fallback row and an ordinary failing row add 
   await appendOutboxLine(r, KG_ALERTS, { text: "delivered", fallback_chat: 7, fallback_group: "alerts" });
   await flushOutboxes(r, async () => 11);
   await appendOutboxLine(r, KG_ALERTS, { text: "plain" });
-  await flushOutboxes(r, async () => undefined);
+  await flushOutboxes(r, async () => undefined, undefined, async () => {});
   expect(kgRows(r, "__chat__")).toEqual([]);
+});
+
+const retryRow = async (r: string, extra: Record<string, unknown> = {}) =>
+  appendOutboxLine(r, KG_ALERTS, { text: "go C47JMT", kind: "bypass-ask", fallback_chat: 7, fallback_group: "go-grants", ...extra });
+
+test("re-routed group line: one failed group send then a success delivers to the group only, with no DM copy", async () => {
+  const r = root();
+  await retryRow(r);
+  const calls: number[] = [];
+  const pauses: number[] = [];
+  await flushOutboxes(r, async (c: number) => { calls.push(c); return calls.length === 1 ? undefined : 9901; }, undefined, async (ms: number) => { pauses.push(ms); });
+  expect(calls).toEqual([KG_ALERTS, KG_ALERTS]);
+  expect(pauses).toEqual([1000]);
+  expect(kgRows(r, "__chat__")).toEqual([]);
+});
+
+test("re-routed group line: a group send that throws once is retried the same way", async () => {
+  const r = root();
+  await retryRow(r);
+  let n = 0;
+  await flushOutboxes(r, async () => { if (++n === 1) throw new Error("ECONNRESET"); return 9902; }, undefined, async () => {});
+  expect(n).toBe(2);
+  expect(kgRows(r, "__chat__")).toEqual([]);
+});
+
+test("negative control: a group send that always fails is tried three times, then ONE DM copy with the same prefix", async () => {
+  const r = root();
+  await retryRow(r);
+  let n = 0;
+  const pauses: number[] = [];
+  const send = async () => { n++; return undefined; };
+  await flushOutboxes(r, send, undefined, async (ms: number) => { pauses.push(ms); });
+  expect(n).toBe(3);
+  expect(pauses).toEqual([1000, 2000]);
+  expect(kgRows(r, "__chat__")).toEqual([{ text: "(the go-grants group did not take this) go C47JMT", format: true }]);
+  const second: number[] = [];
+  await flushOutboxes(r, async (c: number) => { second.push(c); return undefined; }, undefined, async () => {});
+  expect(second).not.toContain(KG_ALERTS);
+  expect(kgRows(r, "__chat__")).toHaveLength(1);
+});
+
+test("re-routed group line: when the fallback fires the poller log and route.log name the cause", async () => {
+  const r = root();
+  await retryRow(r);
+  const logs: string[] = [];
+  const origError = console.error;
+  console.error = (...args: unknown[]) => { logs.push(args.join(" ")); };
+  try { await flushOutboxes(r, async () => { throw new Error("ETIMEDOUT reaching api.telegram.org"); }, undefined, async () => {}); }
+  finally { console.error = origError; }
+  expect(logs.some((l) => /group:go-grants/.test(l) && /3 tries/.test(l) && /ETIMEDOUT reaching api\.telegram\.org/.test(l))).toBe(true);
+  const line = readFileSync(join(r, "route.log"), "utf8").trim().split("\n").pop()!;
+  expect(line).toMatch(/^\S+ bypass-ask undelivered group:go-grants 3 .*ETIMEDOUT reaching api\.telegram\.org/);
+  expect(kgRows(r, "__chat__")).toHaveLength(1);
+});
+
+test("re-routed group line: a thrown error is kept as the cause when a later try returns no id", async () => {
+  const r = root();
+  await retryRow(r);
+  let n = 0;
+  await flushOutboxes(r, async () => { if (++n === 1) throw new Error("ECONNRESET"); return undefined; }, undefined, async () => {});
+  expect(readFileSync(join(r, "route.log"), "utf8")).toMatch(/ECONNRESET/);
+});
+
+test("re-routed group line: a no-id send names that as the cause, and a row with no fallback is still sent once", async () => {
+  const r = root();
+  await retryRow(r);
+  await flushOutboxes(r, async () => undefined, undefined, async () => {});
+  expect(readFileSync(join(r, "route.log"), "utf8")).toMatch(/no message id/);
+  const r2 = root();
+  await appendOutboxLine(r2, KG_ALERTS, { text: "plain" });
+  let n = 0;
+  await flushOutboxes(r2, async () => { n++; return undefined; }, undefined, async () => { throw new Error("must not pause"); });
+  expect(n).toBe(1);
 });
 
 test("kind groups K12: the heartbeat, dispatch-failure and monitor-down notices go to the alerts group when set, else the DM", async () => {
