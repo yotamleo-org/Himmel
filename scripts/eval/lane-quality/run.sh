@@ -614,7 +614,7 @@ grant_authorised() {
     [ -n "$row" ] || continue
     row="${row% (verbatim *}"
     if printf '%s\n' "$row" | grep -qiE "(do not|don't|never|not grant|no spend|refus|denied|deny)"; then return 1; fi
-    cap="$(printf '%s\n' "$row" | awk '{ if (match($0, /(^|[^A-Za-z0-9.])([Cc]ap|[Uu]p to)[ ]+(of[ ]+)?[0-9]+(\.[0-9]+)?[ ]?USD([^A-Za-z]|$)/)) { s = substr($0, RSTART, RLENGTH); gsub(/[^0-9.]/, "", s); print s } }')"
+    cap="$(printf '%s\n' "$row" | awk '{ if (match($0, /(^|[^A-Za-z0-9.])([Cc]ap|[Uu]p to)[ ]+(of[ ]+)?[0-9]+(\.[0-9]+)?[ ]?USD([^A-Za-z0-9]|$)/)) { s = substr($0, RSTART, RLENGTH); gsub(/[^0-9.]/, "", s); print s } }')"
     [ -n "$cap" ] || return 1
     awk -v u="$GRANT_USD" -v c="$cap" 'BEGIN{exit !(u + 0 <= c + 0 + 0.000001)}'
     return $?
