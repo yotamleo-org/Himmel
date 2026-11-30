@@ -36,15 +36,15 @@ READ_ERRORS = (OSError, ValueError, RuntimeError)
 
 
 def incoming(path):
-    console = Path(os.environ.get("HIMMEL_CONSOLE_DOC", ""))
-    if path == Path(path.name) and console.is_absolute() and console.name == path.name:
-        path = console
+    chief_doc = Path(os.environ.get("HIMMEL_CONSOLE_DOC", ""))
+    if path == Path(path.name) and chief_doc.is_absolute() and chief_doc.name == path.name:
+        path = chief_doc
     if not path.is_file():
         raise ValueError("incoming chief doc unavailable; pass its absolute path")
     return path.resolve()
 
 
-def predecessor(doc):
+def predecessor(doc, allow_first=False):
     with doc.open(encoding="utf-8") as source:
         preface = []
         for line in source:
@@ -52,6 +52,9 @@ def predecessor(doc):
                 break
             preface.append(line.rstrip("\n"))
     refs = [line for line in preface if line.startswith("> predecessor's learnings")]
+    if (allow_first and refs == ["> predecessor's learnings in **none** win where they"]
+            and re.fullmatch(r"# .+ — CHIEF — successor to none — [^(]+ \(fill signal .+\)", preface[0])):
+        return None
     match = PREFACE.fullmatch(refs[0]) if len(refs) == 1 else None
     title = TITLE.fullmatch(preface[0]) if preface else None
     if not match or not title:
@@ -86,9 +89,15 @@ def verify_ledger_reference(handoff, owed_sections, ledger):
                 raise ValueError("conflicting ledger reference in HANDOFF")
 
 
-def baseline_rows(handoff, ledger):
+def previous_handoff(handoff):
     outgoing = handoff.with_name(handoff.name.removesuffix("-HANDOFF.md") + ".md")
-    baseline = predecessor(outgoing.resolve())
+    return predecessor(outgoing.resolve(), allow_first=True)
+
+
+def baseline_rows(handoff, ledger):
+    baseline = previous_handoff(handoff)
+    if baseline is None:
+        return {}
     if baseline == handoff or baseline.parent != ledger.parent:
         raise ValueError("the previous HANDOFF is not a distinct snapshot of this ledger")
     owed_sections = sections(baseline)
@@ -111,7 +120,11 @@ def baseline_rows(handoff, ledger):
     return old_rows
 
 
-def open_rows(ledger):
+def open_rows(ledger, handoff, owed_sections):
+    if not os.path.lexists(ledger) and not owed_sections:
+        prior = previous_handoff(handoff)
+        if prior is None or prior.parent != ledger.parent or (prior != handoff and not sections(prior)):
+            return {}
     if not ledger.is_file():
         raise ValueError("live ledger is missing or is not a regular file")
     command = ["bash", str(OWE), "list", "--json", "--bucket", str(ledger.parent)]
@@ -210,21 +223,28 @@ def main():
     parser.add_argument("--actor", choices=ACTORS)
     parser.add_argument("--key", help="filter by an exact ledger key")
     parser.add_argument("--changed", action="store_true", help="filter by new or changed rows when a baseline is known")
-    parser.add_argument("--page", type=int, default=1)
+    parser.add_argument("--page", type=int)
     args = parser.parse_args()
+    if (args.full or args.id is not None) and (
+        args.actor is not None or args.key is not None or args.changed or args.page is not None
+    ):
+        parser.error("--id and --full cannot be combined with index filters or --page")
+    if args.page is None:
+        args.page = 1
     ledger = None
     try:
         handoff = predecessor(incoming(args.doc))
         ledger = handoff.parent / "owed.jsonl"
-        verify_ledger_reference(handoff, sections(handoff), ledger)
-        rows = open_rows(ledger)
+        owed_sections = sections(handoff)
+        verify_ledger_reference(handoff, owed_sections, ledger)
+        rows = open_rows(ledger, handoff, owed_sections)
     except READ_ERRORS as error:
         print(f"Owed unavailable: {preview(str(error), 240)}", file=sys.stderr)
         if ledger:
             print(f"After checking the predecessor bucket, run: bash scripts/handover/chief-kit/owe.sh "
                   f"list --json --bucket {shlex.quote(str(ledger.parent))}", file=sys.stderr)
         return 1
-    if args.id:
+    if args.id is not None:
         if args.id not in rows:
             print(f"No open row {preview(args.id, 80)}.", file=sys.stderr)
             return 1

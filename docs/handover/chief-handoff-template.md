@@ -108,7 +108,7 @@ Wrapped with open PR (disposition each: relaunch, GO or close):
 {{WRAPPED_PRS}}
 
 For current open obligations, run `python3 scripts/handover/chief-kit/successor-owed.py "{{SUCCESSOR_DOC}}"`.
-For a bare filename outside the chief console, pass the absolute path to the incoming doc.
+For a bare filename outside the chief session, pass the absolute path to the incoming doc.
 
 Start, plan and design in flight (open an item only when you act on it):
 

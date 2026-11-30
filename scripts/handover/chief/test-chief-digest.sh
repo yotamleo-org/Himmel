@@ -160,12 +160,15 @@ owed_add() {
     bash "$fixture_repo/scripts/handover/chief-kit/owe.sh" add --bucket "$owed_bucket" --chief A "$@" >/dev/null
 }
 owed_read() {
-    local digest_file="$1" console_doc="$2" command
+    local digest_file="$1" chief_doc="$2" command
     shift 2
     command="$(awk -F '\140' '/successor-owed.py/ { print $2 }' "$digest_file")"
     case "$command" in 'python3 scripts/handover/chief-kit/successor-owed.py '*) ;; *) return 1 ;; esac
-    (cd "$fixture_repo" && HIMMEL_CONSOLE_DOC="$console_doc" bash -c "$command \"\$@\"" -- "$@")
+    (cd "$fixture_repo" && HIMMEL_CONSOLE_DOC="$chief_doc" bash -c "$command \"\$@\"" -- "$@")
 }
+
+check "4 first succession before any obligation has an empty live list" \
+    "$(owed_read "${docA2%.md}-DIGEST.md" "$root/tester/dgdst3/DEMO-nextleg-${today}B-chief.md" --full)" "[]"
 
 owed_add --kind ruling --text 'chief must decide before dispatch'
 owed_add --kind step --key DEMO-12 --text 'Proof needs a throwaway repo before dispatch' \
@@ -175,7 +178,7 @@ owed_add --kind step --key DEMO-13 --text 'stage the credentials' \
 owed_add --kind proof --key DEMO-14 --text 'review the proof artifact' \
     --metadata '{"actor":"chief","action":"validate-proof"}'
 chief next --bucket owed-src --doc "$owed_a" >/dev/null 2>&1
-check "4 generated same-bucket command resolves the incoming console doc" \
+check "4 generated same-bucket command resolves the incoming chief doc" \
     "$(owed_read "${owed_a%.md}-DIGEST.md" "$owed_b" --id o3 | jq -r '.actor')" "operator"
 
 owed_add --kind ruling --text 'new chief ruling'
@@ -202,6 +205,12 @@ check "4 proof staging text stays indexed and first-dispatch gate is named" \
 check "4 ID lookup is one complete live row with recorder and actor" \
     "$(owed --id o6 | jq -r '[.id,.chief,.actor,.text] | join("|")')" 'o6|A|operator|new live operator blocker'
 check "4 closed ID returns no row" "$(owed --id o5 2>/dev/null | wc -c | tr -d ' ')" "0"
+for query in '--full --key UNMATCHED' '--id o6 --actor chief' '--full --changed' '--full --page 1'; do
+    rc=0
+    read -r -a query_args <<< "$query"
+    result="$(owed "${query_args[@]}" 2>/dev/null)" || rc=$?
+    check "4 incompatible options $query fail without dumping rows" "$rc/${#result}" "2/0"
+done
 
 owed_baseline="${owed_a%.md}-HANDOFF.md"
 sed 's/learnings in \*\*[^*]*-DIGEST.md\*\* and the full HANDOFF/learnings are in/' "$owed_b" > "$owed_b.new"
