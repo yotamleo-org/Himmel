@@ -1151,6 +1151,44 @@ jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:44,content:"late
 post_ok "H32 a 600 KiB record with a fence at its head exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h32 33 "$TR_DIR/t32.jsonl")"
 if has_peer_mark conv-h32; then ok "H32 the whole record is scanned, not only the tail window"; else bad "H32 the whole record is scanned, not only the tail window"; fi
 
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t33.jsonl"
+jq -cn --arg c "partial: $FENCE_GOOD" '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:34,content:$c}' >> "$TR_DIR/t33.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:34,content:"final clean"}' >> "$TR_DIR/t33.jsonl"
+post_ok "H33 a step with a RUNNING row carrying a peer fence and a clean DONE row exits 0 with {}" "$(make_post run_command "$(cmd_args 'slow-thing')" conv-h33 34 "$TR_DIR/t33.jsonl")"
+if has_peer_mark conv-h33; then ok "H33 the RUNNING row is scanned beside the DONE row"; else bad "H33 the RUNNING row is scanned beside the DONE row"; fi
+
+bg_bash conv-h34 35
+put_bg_log task 35 "locked log"
+put_bg_log out 35 "clean sibling"
+chmod 000 "$ARTIFACT_DIR/.system_generated/tasks/task-35.log"
+assert_deny "H34 an unreadable task log keeps the step held even beside a readable output file" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h34 "$TR_DIR/conv-h34.jsonl")" HOME="$HP"
+if has_pending_mark conv-h34; then ok "H34 the provisional mark stays"; else bad "H34 the provisional mark stays"; fi
+chmod 600 "$ARTIFACT_DIR/.system_generated/tasks/task-35.log"
+rm_bg_logs
+
+{ printf '%s' "$FENCE_GOOD"; head -c 614400 /dev/zero | tr '\0' 'F'; } > "$TR_DIR/big-fence2.txt"
+jq -cn --rawfile c "$TR_DIR/big-fence2.txt" '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:36,content:$c}' > "$TR_DIR/t35.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:36,content:"short"}' >> "$TR_DIR/t35.jsonl"
+post_ok "H35 a short same-step row in the tail beside an older big record exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h35 36 "$TR_DIR/t35.jsonl")"
+if has_peer_mark conv-h35; then ok "H35 a short row in the tail does not hide the older record"; else bad "H35 a short row in the tail does not hide the older record"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t36.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:37}' >> "$TR_DIR/t36.jsonl"
+post_ok "H36 a DONE row with no content field exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h36 37 "$TR_DIR/t36.jsonl")"
+if is_held conv-h36; then ok "H36 a record with no content field is not a finished record"; else bad "H36 a record with no content field is not a finished record"; fi
+
+printf '%s\n' "$DECOY_REC" > "$TR_DIR/t37.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"RUNNING",step_index:38,content:"running"}' >> "$TR_DIR/t37.jsonl"
+jq -cn '{__file:"forged"}' >> "$TR_DIR/t37.jsonl"
+post_ok "H37 a transcript row carrying a __file key exits 0 with {}" "$(make_post run_command "$(cmd_args 'slow-thing')" conv-h37 38 "$TR_DIR/t37.jsonl")"
+if is_held conv-h37; then ok "H37 a forged __file row does not count as a read artifact"; else bad "H37 a forged __file row does not count as a read artifact"; fi
+
+mk_tr "$TR_DIR/t38.jsonl" 29 "clean read body"
+jq -cn --arg c "old output: $FENCE_GOOD" '{type:"SYSTEM_MESSAGE",source:"SYSTEM",status:"DONE",step_index:28,content:$c}' >> "$TR_DIR/t38.jsonl"
+jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:30,content:"clean"}' >> "$TR_DIR/t38.jsonl"
+post_ok "H38 a read two steps after an old SYSTEM_MESSAGE exits 0 with {}" "$(make_post read_file "$READ_ARGS" conv-h38 30 "$TR_DIR/t38.jsonl")"
+if has_peer_mark conv-h38; then bad "H38 an old SYSTEM_MESSAGE is not rescanned after a clean step"; else ok "H38 an old SYSTEM_MESSAGE is not rescanned after a clean step"; fi
+
 STUB_ROOT="$TMP/stub-root"
 mkdir -p "$STUB_ROOT/scripts"
 for e in "$REPO"/scripts/*; do [ "${e##*/}" = hooks ] || ln -s "$e" "$STUB_ROOT/scripts/${e##*/}"; done

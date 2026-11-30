@@ -194,19 +194,22 @@ assume_peer_taint() {
     fi
 }
 
+STEP_NONCE="agy$$x${RANDOM}${RANDOM}"
+
 step_lines() {
     local tr="$1" step="$2" art="$3" tailed="" f=""
     tailed="$(tail -c 524288 -- "$tr" 2>/dev/null)" || tailed="" # swallow-ok: both callers tested the file readable; an empty tail finds no record and the step stays held
     printf '%s\n' "$tailed"
     # shellcheck disable=SC2016
-    if ! printf '%s\n' "$tailed" | jq -Rne --argjson s "$step" '[inputs | fromjson? | select(type == "object" and .step_index == $s)] | length > 0' >/dev/null 2>&1; then
+    if ! printf '%s\n' "$tailed" | jq -Rne --argjson s "$step" '[inputs | fromjson? | select(type == "object" and .step_index == $s and (.status == "DONE" or .status == "ERROR"))] | length > 0' >/dev/null 2>&1; then
         # shellcheck disable=SC2016
         jq -Rc --argjson s "$step" 'fromjson? | select(type == "object" and .step_index == $s)' < "$tr" 2>/dev/null
     fi
     case "$art" in
         /*)
             for f in "$art/.system_generated/tasks/task-$step.log" "$art/.system_generated/steps/$step/output.txt"; do
-                if [ -f "$f" ] && [ -r "$f" ]; then jq -Rsc '{__file: .}' < "$f" 2>/dev/null; fi
+                [ -e "$f" ] || continue
+                if [ -f "$f" ] && [ -r "$f" ] && jq -Rsc --arg k "$STEP_NONCE" '{($k): .}' < "$f" 2>/dev/null; then :; else printf '{"%s-unread":true}\n' "$STEP_NONCE"; fi
             done
             ;;
     esac
@@ -215,14 +218,16 @@ step_lines() {
 
 # shellcheck disable=SC2016
 STEP_JQ='def txt: if . == null then "" elif type == "string" then . else tojson end;
-def collect($s):
+def collect($s; $withsys; $k):
     [inputs | fromjson? | select(type == "object")] as $o
-    | [$o[] | select(.step_index == $s and (.status == "DONE" or .status == "ERROR"))] as $fin
+    | [$o[] | select(.step_index == $s and (.status == "DONE" or .status == "ERROR") and has("content"))] as $fin
     | [$o[] | select(.step_index == $s and .status == "RUNNING")] as $run
-    | [$o[] | select(has("__file")) | .__file] as $files
-    | [$o[] | select(.type == "SYSTEM_MESSAGE" and .content != null) | .content | txt] as $sys
-    | if $s == null then {found: false}
-      elif ($fin | length) > 0 then {found: true, text: ([$fin[] | .content | txt] + $files + $sys | join("\n"))}
+    | [$o[] | select(keys == [$k]) | .[$k] | select(type == "string")] as $files
+    | any($o[]; keys == [$k + "-unread"]) as $unread
+    | ([$o[] | select(.type != "SYSTEM_MESSAGE" and (.step_index | type) == "number" and .step_index < $s) | .step_index] | max // -1) as $prev
+    | [$o[] | select($withsys and .type == "SYSTEM_MESSAGE" and .content != null and (.step_index | type) == "number" and .step_index > $prev and .step_index < $s) | .content | txt] as $sys
+    | if $s == null or $unread then {found: false}
+      elif ($fin | length) > 0 then {found: true, text: ([$fin[] | .content | txt] + [$run[] | .content | txt] + $files + $sys | join("\n"))}
       elif ($run | length) > 0 and ($files | length) > 0 then {found: true, text: ([$run[] | .content | txt] + $files + $sys | join("\n"))}
       else {found: false} end;
 '
@@ -241,8 +246,8 @@ resolve_deferred_taint() {
         case "$step" in '' | *[!0-9]*) continue ;; esac
         art="$(printf '%s' "$INPUT" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || art=""
         # shellcheck disable=SC2016
-        payload="$(step_lines "$tr" "$step" "$art" | jq -nRc --argjson s "$step" --arg sid "$sid" "$STEP_JQ"'
-            collect($s) | select(.found)
+        payload="$(step_lines "$tr" "$step" "$art" | jq -nRc --argjson s "$step" --arg sid "$sid" --arg k "$STEP_NONCE" "$STEP_JQ"'
+            collect($s; false; $k) | select(.found)
             | {hook_event_name: "PostToolUse", session_id: $sid, tool_name: "", tool_input: {},
                tool_response: {stdout: .text, error: ""}}')" || continue
         [ -n "$payload" ] || continue
@@ -266,10 +271,10 @@ run_post_markers() {
     step="$(printf '%s' "$compact" | jq -r '.stepIdx | if type == "number" and . >= 0 and . == floor then tostring else "" end')" || step="" # swallow-ok: an unread step writes the hard taint, the fail-closed side
     art="$(printf '%s' "$compact" | jq -r '.artifactDirectoryPath // "" | if type == "string" then . else "" end')" || art=""
     # shellcheck disable=SC2016
-    built="$({ printf '%s\n' "$compact"; if [ -n "$step" ] && [ -f "$tr" ] && [ -r "$tr" ]; then step_lines "$tr" "$step" "$art"; fi; } | jq -Rc --arg mt "$mapped" "$STEP_JQ"'
+    built="$({ printf '%s\n' "$compact"; if [ -n "$step" ] && [ -f "$tr" ] && [ -r "$tr" ]; then step_lines "$tr" "$step" "$art"; fi; } | jq -Rc --arg mt "$mapped" --arg k "$STEP_NONCE" "$STEP_JQ"'
         fromjson as $in
         | ($in.stepIdx | if type == "number" then . else null end) as $s
-        | collect($s) as $c
+        | collect($s; true; $k) as $c
         | ($in.toolCall.args // {}) as $a
         | (if $mt == "Bash" then {command: ($a.CommandLine // "")}
            elif $mt == "Read" then {file_path: ($a.Path // "")}
