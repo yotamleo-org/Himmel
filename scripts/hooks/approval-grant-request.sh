@@ -108,7 +108,7 @@ command_head() {
                 *\;do | *\;then)
                     pre=${w%\;do}; [ "$pre" != "$w" ] || pre=${w%\;then}
                     _q=$q0; scan_word "$pre"
-                    if [ -z "$_q" ]; then skip=''; else _q=$q0; scan_word "$w"; fi ;;
+                    if [ -z "$_q" ] && [ "${pre%"\\"}" = "$pre" ]; then skip=''; else _q=$q0; scan_word "$w"; fi ;;
                 do | then) if [ -z "$q0" ]; then case "$p" in *\;) skip='' ;; esac; fi ;;
             esac
             continue

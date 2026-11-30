@@ -263,6 +263,9 @@ run Bash 'cd "a\" && b" && npx vitest run'
 has "RED HIMMEL-12009: an escaped quote does not end a quoted cd directory" "had \`npx vitest\` refused" "$BOX"
 run Bash 'for x in "a b";do npx vitest run; done'
 has "RED HIMMEL-12009: a ;do after a closing quote ends the loop header" "had \`npx vitest\` refused" "$BOX"
+run Bash 'for x in "a b"\;do SECRETWORD; do npx vitest run; done'
+has "RED HIMMEL-12009: an escaped semicolon before do does not end the loop header" "had \`npx vitest\` refused" "$BOX"
+lacks "RED HIMMEL-12009: an escaped-semicolon header word never reaches the line" "SECRETWORD" "$BOX"
 run Bash 'time npx vitest run'
 has "control HIMMEL-12009: time names itself" "had \`time\` refused" "$BOX"
 run Bash 'cd x; npx vitest run'
