@@ -21,7 +21,7 @@ It resolves the same `<root>/<user>/<bucket>/verdicts/<qid>/`
 that `go.sh --trust-reviewed` reads, writes the header, a `writer-session:`
 stamp and the `## Verdict` line itself, and appends the evidence file verbatim
 (so the evidence file carries the other sections below). The evidence file
-must be an absolute path under `/tmp/claude-<uid>/` reached without a symlink.
+must be an absolute path under the judge scratch root `claude-<uid>/` (the disk temp root's, or the legacy one) reached without a symlink.
 Every new NO-GO evidence file must carry exactly one `class:` field: a value
 or comma set from `option-parsing, cwd-indirection, shell-parsing, tool-defaults,
 reader-allowlist, other`. A class set naming `other` also needs exactly one

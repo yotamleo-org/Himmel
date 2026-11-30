@@ -20,6 +20,7 @@ done
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/judge-write-scope.XXXXXX") || { echo "FATAL: mktemp -d failed"; exit 1; }
 T=$(cd -P "$T" && pwd -P)
+export HIMMEL_TMP_ROOT="$T/disk"; mkdir -m 700 "$T/disk" || { echo "FATAL: cannot create $T/disk"; exit 1; }
 ROOTS=""
 cleanup() {
     local r
@@ -40,11 +41,11 @@ cp "$T/bin/id" "$T/nojq/id"
 
 NEXT_UID=$((60000 + ($$ % 4000) * 4))
 new_root() {
-    while [ -e "/tmp/claude-$NEXT_UID" ] || [ -L "/tmp/claude-$NEXT_UID" ] || [ "$NEXT_UID" = "$REAL_UID" ]; do
+    while [ -e "$HIMMEL_TMP_ROOT/claude-$NEXT_UID" ] || [ -L "$HIMMEL_TMP_ROOT/claude-$NEXT_UID" ] || [ "$NEXT_UID" = "$REAL_UID" ]; do
         NEXT_UID=$((NEXT_UID + 1))
     done
-    mkdir -m "$1" "/tmp/claude-$NEXT_UID" || { echo "FATAL: cannot create /tmp/claude-$NEXT_UID"; exit 1; }
-    ROOTS="$ROOTS /tmp/claude-$NEXT_UID"
+    mkdir -m "$1" "$HIMMEL_TMP_ROOT/claude-$NEXT_UID" || { echo "FATAL: cannot create $HIMMEL_TMP_ROOT/claude-$NEXT_UID"; exit 1; }
+    ROOTS="$ROOTS $HIMMEL_TMP_ROOT/claude-$NEXT_UID"
     NEW_UID=$NEXT_UID
     NEXT_UID=$((NEXT_UID + 1))
 }
@@ -124,7 +125,7 @@ fence_silent() {
 
 new_root 700
 FXU=$NEW_UID
-FXROOT="/tmp/claude-$FXU"
+FXROOT="$HIMMEL_TMP_ROOT/claude-$FXU"
 mkdir -p "$T/no-sessions" "$T/home"
 judge_dir() {
     env -u TMP_REAP_TMP_ROOT PATH="$T/bin:$PATH" FX_UID="${2:-$FXU}" TMP_REAP_SESSIONS_DIR="$T/no-sessions" \
@@ -195,9 +196,10 @@ else
     bad "W12c-no-jq-other-caller: want exit 0 with no output, got rc=$RC: $(head -c 300 "$T/out-W12c")"
 fi
 
-new_root 755
+new_root 700
 U13=$NEW_UID
-JD13=$(judge_dir 9113 "$U13") || { echo "FATAL: no judge dir under the 0755 root"; exit 1; }
+JD13=$(judge_dir 9113 "$U13") || { echo "FATAL: no judge dir under the root"; exit 1; }
+chmod 755 "$HIMMEL_TMP_ROOT/claude-$U13"
 fence_denies W13-root-mode-0755 "$(wpayload judge-ro aj1 Write "$JD13/evidence.md")" FX_UID="$U13"
 mkdir -p "$JD/sub"
 fence_denies W14-nested-subdir "$(wpayload judge-ro aj1 Write "$JD/sub/evidence.md")"
@@ -407,16 +409,62 @@ mkdir -m 700 "$T/realroot" "$T/realroot/j9120"
 printf -- '- 1\n' > "$T/realroot/j9120/.holder"
 printf 'class: other\nclass-reason: fixture\n- evidence\n' > "$T/realroot/j9120/evidence.md"
 NEXT_UID=$((NEXT_UID + 1))
-while [ -e "/tmp/claude-$NEXT_UID" ] || [ -L "/tmp/claude-$NEXT_UID" ]; do NEXT_UID=$((NEXT_UID + 1)); done
+while [ -e "$HIMMEL_TMP_ROOT/claude-$NEXT_UID" ] || [ -L "$HIMMEL_TMP_ROOT/claude-$NEXT_UID" ]; do NEXT_UID=$((NEXT_UID + 1)); done
 UF=$NEXT_UID
-ln -s "$T/realroot" "/tmp/claude-$UF" || { echo "FATAL: cannot link /tmp/claude-$UF"; exit 1; }
-ROOTS="$ROOTS /tmp/claude-$UF"
-fence_denies F1-fence-symlinked-root "$(wpayload judge-ro aj1 Write "/tmp/claude-$UF/j9120/evidence.md")" FX_UID="$UF"
-wv_out=$(wv "$UF" Hj9120a GO "$HEAD40" --pr 9120 --evidence-file "/tmp/claude-$UF/j9120/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+ln -s "$T/realroot" "$HIMMEL_TMP_ROOT/claude-$UF" || { echo "FATAL: cannot link $HIMMEL_TMP_ROOT/claude-$UF"; exit 1; }
+ROOTS="$ROOTS $HIMMEL_TMP_ROOT/claude-$UF"
+fence_denies F1-fence-symlinked-root "$(wpayload judge-ro aj1 Write "$HIMMEL_TMP_ROOT/claude-$UF/j9120/evidence.md")" FX_UID="$UF"
+wv_out=$(wv "$UF" Hj9120a GO "$HEAD40" --pr 9120 --evidence-file "$HIMMEL_TMP_ROOT/claude-$UF/j9120/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
 RC=$?
 case "$RC:$wv_out" in
     2:*'is not a directory this uid owns (or is a symlink)'*) ok "F1-write-verdict-symlinked-root (exit 2, the root rule)" ;;
     *) bad "F1-write-verdict-symlinked-root: want exit 2 naming the root rule, got rc=$RC: $wv_out" ;;
+esac
+
+echo "=== R: the disk temp root is the judge scratch root; the legacy root still works; nothing wider"
+fence_silent R1-disk-root-evidence "$(wpayload judge-ro aj1 Write "$JD/evidence.md")"
+fence_denies R2-sibling-of-the-root "$(wpayload judge-ro aj1 Write "$HIMMEL_TMP_ROOT/claude-$FXU-x/j9101/evidence.md")"
+fence_denies R3-claude-path-under-the-root "$(wpayload judge-ro aj1 Write "$FXROOT/.claude/evidence.md")"
+fence_denies R4-the-disk-root-itself "$(wpayload judge-ro aj1 Write "$HIMMEL_TMP_ROOT/evidence.md")"
+run_fence R5-dotdot-out-of-the-root "$(wpayload judge-ro aj1 Write "$FXROOT/j9101/../../evidence.md")"
+if [ "$RC" = 2 ]; then ok "R5-dotdot-out-of-the-root (the fence refuses)"; else bad "R5-dotdot-out-of-the-root: want rc 2, got $RC"; fi
+. "$REPO/scripts/lib/himmel-tmp.sh"
+LU=$((NEXT_UID + 1))
+while LEG=$(himmel_judge_scratch_legacy_root "$LU") && { [ -e "$LEG" ] || [ -L "$LEG" ] || [ "$LU" = "$REAL_UID" ]; }; do LU=$((LU + 1)); done
+mkdir -m 700 "$LEG" || { echo "FATAL: cannot create $LEG"; exit 1; }
+ROOTS="$ROOTS $LEG"
+mkdir -m 700 "$LEG/j9140"
+printf '%s\n' "$$ -" > "$LEG/j9140/.holder"
+run_fence R6-legacy-root-evidence "$(wpayload judge-ro aj1 Write "$LEG/j9140/evidence.md")" FX_UID="$LU"
+if [ "$RC" = 0 ] && [ ! -s "$T/out-R6-legacy-root-evidence" ]; then ok "R6-legacy-root-evidence (a judge dir under the legacy root is still accepted)"; else bad "R6-legacy-root-evidence: rc=$RC $(head -c 300 "$T/err-R6-legacy-root-evidence")"; fi
+run_fence R7-legacy-sibling "$(wpayload judge-ro aj1 Write "$LEG-x/j9140/evidence.md")" FX_UID="$LU"
+if [ "$RC" = 2 ]; then ok "R7-legacy-sibling (refused)"; else bad "R7-legacy-sibling: want rc 2, got $RC"; fi
+printf '%s\n' "$P11_BODY" > "$LEG/j9140/evidence.md"
+wv_out=$(wv "$LU" Hj9140a GO "$HEAD40" --pr 9140 --evidence-file "$LEG/j9140/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+RC=$?
+if [ "$RC" = 0 ] && [ -f "$LEG/j9140/.verdict-written" ]; then
+    ok "R8-legacy-write-verdict (write-verdict.sh still takes evidence from a judge dir under the legacy root)"
+else
+    bad "R8-legacy-write-verdict: rc=$RC $wv_out"
+fi
+rm -f "$LEG/j9140/evidence.md" "$LEG/j9140/.holder" "$LEG/j9140/.verdict-written"
+wv_out=$(wv "$FXU" Hj9150a GO "$HEAD40" --pr 9150 --evidence-file "$FXROOT/j9101/../j9101/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+RC=$?
+case "$RC:$wv_out" in
+    2:*'carries a . or .. segment'*) ok "R9-write-verdict-dotdot-evidence (a disk-root evidence path spelled through .. is refused)" ;;
+    *) bad "R9-write-verdict-dotdot-evidence: want exit 2 naming the segment rule, got rc=$RC: $wv_out" ;;
+esac
+wv_out=$(wv "$FXU" Hj9151a GO "$HEAD40" --pr 9151 --evidence-file "$HIMMEL_TMP_ROOT/claude-$FXU-x/j9101/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+RC=$?
+case "$RC:$wv_out" in
+    2:*'must be an absolute path under'*) ok "R10-write-verdict-sibling-root-evidence (a sibling of the disk scratch root is refused)" ;;
+    *) bad "R10-write-verdict-sibling-root-evidence: want exit 2 naming the root rule, got rc=$RC: $wv_out" ;;
+esac
+wv_out=$(wv "$LU" Hj9152a GO "$HEAD40" --pr 9152 --evidence-file "$HIMMEL_TMP_ROOT/claude-$FXU/j9101/evidence.md" --model claude-opus-5-5 --effort high 2>&1)
+RC=$?
+case "$RC:$wv_out" in
+    2:*'must be an absolute path under'*) ok "R11-write-verdict-other-uid-root-evidence (another uid's disk-root evidence is refused)" ;;
+    *) bad "R11-write-verdict-other-uid-root-evidence: want exit 2 naming the root rule, got rc=$RC: $wv_out" ;;
 esac
 
 printf 'test-guard-judge-write-scope: %d passed, %d failed\n' "$pass" "$fail"

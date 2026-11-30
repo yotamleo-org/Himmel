@@ -730,6 +730,10 @@ check    "A1b carried judge: audit qid" "$(q .qid)" "qj"
 check    "A1b carried judge: audit delta none" "$(q .delta)" "none"
 contains "A1b carried judge: the GO file is trust-reviewed by the carried qid" "$(cat "$HANDOVER_DIR/.locks/go/77.$NDOC" 2>/dev/null)" "trust-reviewed=qj"
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."
+HIMMEL_TMP_ROOT=relative/scratch STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC";  esc "A1b a refused judge scratch root stops the carry" 9
+contains "A1b a refused judge scratch root: the answer names the cause and the operator action" "$OUT" "set HIMMEL_TMP_ROOT to a disk directory"
+check    "A1b a refused judge scratch root writes no no-op record" "$([ -e "$VDIR/qj/delta-noop-$NDOC.md" ] && echo yes || echo no)" "no"
+gofresh; verdict qj "**GO** for head \`$JUDGED\`."
 STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NTRUST READY_STUB_HEAD=$NTRUST run 77 "$NTRUST";  esc "A1b a trust-path delta is not carried" 5
 check    "A1b a trust-path delta writes no no-op record" "$([ -e "$VDIR/qj/delta-noop-$NTRUST.md" ] && echo yes || echo no)" "no"
 gofresh; verdict qj "**GO** for head \`$JUDGED\`."; verdict qn "**NO-GO** for head \`$NDOC\`."
