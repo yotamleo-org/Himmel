@@ -497,16 +497,27 @@ if ! { git init -q --separate-git-dir "$H/sep.git" "$H/sepwt" && git -C "$H/sepw
 fi
 set_scope "$(jq -cn --arg o "$H/sepwt" '{policy:{peer_taint_scope:[$o]}}')"
 run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$H/sepwt2"; expect "a worktree of a listed checkout with a separate git dir is in scope" 2
+set_scope "$(jq -cn --arg o "$OTHER" '{policy:{peer_taint_scope:[$o]}}')"
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$H/sepwt2"; expect "control: that worktree resolves, so an unlisted one is not restricted" 0 ""
 set_scope '{"policy":{"peer_taint_scope":null}}'
 run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "an explicit null binds every session" 2
 if [ "$(id -u)" = 0 ]; then
     echo "  SKIP: root reads an unreadable git dir"
 else
+    mkdir -p "$H/wt/sub"
     set_scope "$(jq -cn --arg o "$ABS" '{policy:{peer_taint_scope:[$o]}}')"
+    run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "control: a readable listed checkout leaves an unlisted session unrestricted" 0 ""
     chmod 000 "$ABS/.git"
-    run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$H/wt"
+    if git -C "$ABS" rev-parse --git-common-dir >/dev/null 2>&1; then fail "scope: chmod 000 made the git dir unreadable"; fi
+    run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"
     chmod 700 "$ABS/.git"
-    expect "a listed checkout git cannot read binds its worktree" 2
+    expect "a listed checkout git cannot read binds every session" 2
+    set_scope "$(jq -cn --arg o "$OTHER" '{policy:{peer_taint_scope:[$o]}}')"
+    run_hook "$GATE" "$(jcwd sT 'git status' "$H/wt/sub")"; expect "control: a readable worktree subdir outside the list is not restricted" 0 ""
+    chmod 000 "$ABS/.git"
+    run_hook "$GATE" "$(jcwd sT 'git status' "$H/wt/sub")"
+    chmod 700 "$ABS/.git"
+    expect "a subdir of a worktree git cannot read binds" 2
 fi
 
 echo

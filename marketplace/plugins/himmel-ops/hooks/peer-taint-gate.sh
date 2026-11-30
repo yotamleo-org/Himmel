@@ -122,14 +122,20 @@ himmel_root() {
 }
 
 project_key() {
-    local g=""
+    local g="" d=""
     g=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_COMMON_DIR -u GIT_INDEX_FILE \
         -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX \
         -u GIT_IMPLICIT_WORK_TREE -u GIT_GRAFT_FILE \
         -u GIT_REPLACE_REF_BASE -u GIT_SHALLOW_FILE -u GIT_CONFIG \
         -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || g="" # swallow-ok: outside a checkout the dir is its own project; a checkout git cannot read returns 1
     if [ -n "$g" ]; then canon_dir "$g"; return 0; fi
-    if [ -e "$1/.git" ]; then return 1; fi
+    d=$(canon_dir "$1")
+    while [ -n "$d" ]; do
+        if [ -e "$d/.git" ]; then return 1; fi
+        if [ "$d" = / ]; then break; fi
+        d="${d%/*}"
+        [ -n "$d" ] || d=/
+    done
     canon_dir "$1"
 }
 
