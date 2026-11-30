@@ -173,7 +173,7 @@ check "W5 GH_BUDGET_PREFLIGHT=0 probes nothing" "0 0" "$? $(grep -c . "$STUB_LOG
 q1_leg() {
     fresh "q1.$1.$2"; rm -f "$W/q1.scan"
     env GH_READ_ENV_ROOT="$W/root2" STUB_SCAN=1 STUB_SCAN_FILE="$W/q1.scan" ${3:+LEAK_PROBE=$3} \
-        bash -c '[ "$1" != 1 ] || set -a; . "$2"; ghq_wait_core 60 "$3" "$4"' _ "$1" "$LIB" "$W/nosleep" "$2" 2>/dev/null
+        bash -c '[ "$1" != 1 ] || set -a; . "$2"; ghq_wait_core 60 "$3" "$4"' _ "$1" "$LIB" "$W/nosleep" "$2" 2>/dev/null  # read-sink-ok: the repo's own gh-quota.sh
     sort -u "$W/q1.scan" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'
 }
 q1_called() { grep -c "^$1 api -i user" "$STUB_LOG"; }
