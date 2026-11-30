@@ -44,17 +44,14 @@
 #       also means the chief, or any write-verdict caller, can name a record
 #       `operator`: the name is a recorded claim, not an authenticated one.
 #
-# The --branch form is the same grant for a capped branch that has no PR yet (the
-# round grant would otherwise need the PR that the pending-review marker keeps the
-# worker from opening). It differs from the PR form in three places only:
+# The --branch form grants a capped branch that has no PR yet. It differs from the
+# PR form in three places:
 #   (a) the record is a signed GO written with --branch and no --pr (no `pr:` line;
 #       its `branch:` line must name <branch>);
 #   (b) the branch's local tip and its pushed tip (GRANT_ROUND_REMOTE, default
 #       origin) must both equal <new-head>, read again under the lock; a mismatch
 #       is exit 15, as for a PR whose live head moved;
 #   (c) the audit line carries pr=none.
-# The cap, .head, consumed-qid, round-past-3 policy, lock, backup and audit steps
-# are the PR form's. It takes no --repo (the branch is this checkout's).
 #
 # Refused from a chief worker (HIMMEL_CONSOLE_LEG) and a chief relay
 # (HIMMEL_CONSOLE_RELAY), as write-verdict.sh refuses them: a worker must not buy
