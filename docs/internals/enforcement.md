@@ -675,13 +675,15 @@ implementing inline instead of dispatching a worker.
 
 - **On-switch.** It acts only when the launching shell sets `HIMMEL_CONSOLE=1` or
   `HIMMEL_ORCHESTRATOR_GUARD=1`. It reads no transcript and does not guess the
-  model, so a standalone or T3 session is never gated.
+  model: either switch arms a top-level session whatever its model tier, and a
+  session with neither is never gated.
 - **Scope.** The edited path must be an implementation surface: `scripts/**`,
-  `marketplace/plugins/*/src/**` or `.claude/commands/**` (markdown only there).
-  Docs, handovers, scratchpad, `.git`, ledgers and `*.jsonl` are never gated, and
+  `marketplace/plugins/*/src/**` or `.claude/commands/**` (any file there; elsewhere
+  a markdown file is prose and never gated). Docs, handovers, scratchpad, `.git`, ledgers and `*.jsonl` are never gated, and
   neither is an edit during a merge or rebase.
 - **Budget.** The first implementation edit on a branch is allowed and recorded under
-  `<git-common-dir>/inline-impl-spent/`. A later edit of that same path in the same
+  `<git-common-dir>/inline-impl-spent/` (the default branch is never charged, and if the
+  record cannot be written the edit is still allowed and the spend is not recorded). A later edit of that same path in the same
   session is a retry and is allowed; any other edit is denied (exit 2 and a JSON deny)
   and names the Agent tool, `edit-runner` and the Fable tier as the way out.
 - **Fork child.** A payload with `agent_id` is exempt (fresh leaf or worker) unless its
@@ -690,12 +692,13 @@ implementing inline instead of dispatching a worker.
 - **Knobs** (set in the launching shell): `INLINE_IMPL_OK=1` is an audited override,
   `ORCH_GUARD_DISABLE=1` is a silent kill switch, `ORCH_GUARD_LOG` and
   `ORCH_GUARD_STATE_DIR` redirect the fire log and the budget directory (test seams).
-- **Fire log.** `~/.claude/orchestrator-inline-guard/fires.jsonl` gets one row per
-  decision: `exempt-allow`, `exempt-allow-unrecorded`, `retry-allow`, `deny`,
+- **Fire log.** `~/.claude/orchestrator-inline-guard/fires.jsonl` gets a best-effort row
+  (an append failure is ignored) per decision: `exempt-allow`, `exempt-allow-unrecorded`, `retry-allow`, `deny`,
   `deny-fork`, `override`, `allow-no-branch`, `allow-default-branch`.
 
-Every unresolvable input (no `jq`, no repo, no branch) allows; a deny needs the
-recorded state file, or a fork, as positive evidence.
+Every unresolvable input (no `jq`, no repo, no branch) allows, except that a fork is
+denied before the branch is resolved, so a fork is denied even in a detached
+worktree; a deny needs the recorded state file, or a fork, as positive evidence.
 
 ### Hook timeout policy + latency SLO
 
