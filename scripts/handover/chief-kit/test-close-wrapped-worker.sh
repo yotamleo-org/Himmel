@@ -775,6 +775,7 @@ rc=0; out=$(CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
 CWL_CLEAN_MODE="in-use-once" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
 check "clean-in-use-once: pruned on the second call, no more retries" "$(prune_calls "$WT/.claude/worktrees/demo")" "2"
 check "clean-in-use-once: the record says pruned" "$(rec_field prune)" "pruned"
+check "plugin entries: a sweep whose registry file is absent creates none" "$([ -e "$W/no-such-installed_plugins.json" ] && echo yes || echo no)" "no"
 
 # --- 13. wrap-subtree-check.sh reports WITHHELD -------------
 mkdoc "- 10:00 WRAPPED - done" "worktree: \`$WT/.claude/worktrees/demo\`"
