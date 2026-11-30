@@ -18,7 +18,13 @@ construction; see "PR/CI join" below.
 bash scripts/usage/usage-compute.sh --range PROJ-100..PROJ-120   # append changed records
 bash scripts/usage/usage-compute.sh --tickets PROJ-123 --print      # stdout only, no store
 bash scripts/usage/usage-read.sh [--ticket KEY] [--all]                # latest per ticket / every version
+bash scripts/usage/reread-report.sh --day YYYY-MM-DD [--json]          # cache re-read tokens per session, hour and role
 ```
+
+`reread-report.sh` only reads the transcripts and stores nothing: one row per
+session and local hour with cache-read tokens, turns, average context per turn
+and role, then the shares by role and the top three sources. Its other flags are
+`--projects` and `--top`.
 
 Flags: `--projects` (default `~/.claude/projects`), `--ledger` (default the
 repo's `cr-critic-scores.jsonl`), `--store` (default `~/.himmel/state/usage`,
