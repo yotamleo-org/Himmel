@@ -156,6 +156,7 @@ pruned=0
 gone_tsv=""
 while IFS=$'\t' read -r scope ppath; do
     [ -n "$scope" ] || continue
+    ppath="${ppath//\\\\/\\}"
     n=$((n + 1))
     if [ "$APPLY" -eq 0 ]; then
         if [ -n "$ppath" ] && path_gone "$ppath"; then
