@@ -159,6 +159,17 @@ has "RED HIMMEL-9945 H8: its --desc is empty" "--desc=" "$CALLS"
 lacks "RED HIMMEL-9945 H8: the description's words are not on the argv" "Secret words" "$CALLS"
 lacks "RED HIMMEL-9945 H8: nor on the card" "Secret words" "$SENT"
 quiet "a missing redact library"
+# shellcheck disable=SC2329 # the hook under test would call it, through the exported environment
+redact() { printf 'LEAKED'; }
+export -f redact
+HOOK_RUN="$H8/hooks/approval-grant-request.sh" run Bash "$CMD"
+unset -f redact
+lacks "RED HIMMEL-9945 H8: an inherited redact function never stands in for the library" "LEAKED" "$CALLS"
+printf '#!/bin/sh\nprintf LEAKED\n' > "$TMP/bin/redact"; chmod 0755 "$TMP/bin/redact"
+HOOK_RUN="$H8/hooks/approval-grant-request.sh" run Bash "$CMD"
+rm -f "$TMP/bin/redact"
+lacks "RED HIMMEL-9945 H8: a redact executable on PATH never stands in for the library" "LEAKED" "$CALLS"
+has "RED HIMMEL-9945 H8: the request is still filed with an empty description" "--desc=" "$CALLS"
 GDESC=''
 touch "$TMP/oldhelper"
 GDESC='Prints a thing'
