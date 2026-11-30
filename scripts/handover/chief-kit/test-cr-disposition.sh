@@ -100,7 +100,7 @@ defer_finding() {
 defer_finding census-reset-1 imp "Fleet census rerender recreates source and resets active transcript"
 HDIR="$tmp/root"; mkdir -p "$HDIR"
 export HANDOVER_DIR="$HDIR"
-gos() { rc=0; out="$(bash "$GOSH" "$@" 2>&1)" || rc=$?; }
+gos() { rc=0; out="$(bash "$GOSH" --contract yes "$@" 2>&1)" || rc=$?; }
 nogo() { check "$1 -> nothing written" "$(find "$HDIR/.locks" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"; }
 
 gos 90 "$SHA"
@@ -108,24 +108,24 @@ check    "1: worker-deferred Important -> exit 9" "$rc" "9"
 contains "1: names the finding at its head" "$out" "census-reset-1@$FHEAD"
 nogo     "1: worker-deferred Important"
 
-rc=0; HIMMEL_CONSOLE_LEG=1 bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:$KP-6352 \
+rc=0; HIMMEL_CONSOLE_LEG=1 bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1 || rc=$?
 check "2: record from a chief worker -> exit 3" "$rc" "3"
-rc=0; bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:$KP-6352 \
+rc=0; bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
   --source chief --attest ci-green,no-data-loss >/dev/null 2>&1 || rc=$?
 check "2: follow-up with two attests -> exit 2" "$rc" "2"
 rc=0; bash "$DISP" record 90 "$SHA" "nope-1@$FHEAD" fix-here --source chief >/dev/null 2>&1 || rc=$?
 check "2: record for a finding not in the ledger -> exit 2" "$rc" "2"
 check "2: refusals append nothing" "$(grep -c '"disposition"' "$LEDGER")" "0"
 
-bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:$KP-999999 \
+bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-999999 \
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 gos 90 "$SHA"
 check    "3: follow-up to a missing key -> exit 9" "$rc" "9"
 contains "3: says the key does not exist" "$out" "$KP-999999 does not exist"
 nogo     "3: missing key"
 
-rc=0; CHIEF_SESSION_NAME=chief-x bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:$KP-6352 \
+rc=0; CHIEF_SESSION_NAME=chief-x bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
   --source chief --attest no-weakened-guard --attest ci-green --attest no-data-loss >/dev/null 2>&1 || rc=$?
 check "4: record follow-up with repeated --attest -> exit 0" "$rc" "0"
 contains "4: the source names CHIEF_SESSION_NAME over its old name" "$(cat "$LEDGER")" "console:chief-x"
@@ -153,12 +153,12 @@ nogo     "5: refusals"
 defer_finding codex-9 crit "A deferred Critical"
 gos 90 "$SHA"
 check "6: worker-deferred Critical -> exit 9" "$rc" "9"
-bash "$DISP" record 90 "$SHA" "codex-9@$FHEAD" follow-up:$KP-6352 \
+bash "$DISP" record 90 "$SHA" "codex-9@$FHEAD" follow-up:"$KP"-6352 \
   --source chief --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 gos 90 "$SHA"
 check    "6: chief follow-up on a Critical -> exit 9" "$rc" "9"
 contains "6: says a judge must rule" "$out" "judge"
-rc=0; bash "$DISP" record 90 "$SHA" "codex-9@$FHEAD" follow-up:$KP-6352 \
+rc=0; bash "$DISP" record 90 "$SHA" "codex-9@$FHEAD" follow-up:"$KP"-6352 \
   --source judge:JD1 --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1 || rc=$?
 check "6: record judge source -> exit 0" "$rc" "0"
 gos 90 "$SHA"
@@ -197,7 +197,7 @@ verdict "$HDIR" JT1 "**GO** for head \`$SHA\`." 90 "census-reset-1@$FHEAD follow
 gos --trust-reviewed JT1 90 "$SHA"
 check    "7: chief follow-up on a trust-path Important -> exit 9" "$rc" "9"
 contains "7: names the trust path" "$out" "trust path"
-bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:$KP-6352 \
+bash "$DISP" record 90 "$SHA" "census-reset-1@$FHEAD" follow-up:"$KP"-6352 \
   --source judge:JT1 --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 gos --trust-reviewed JT1 90 "$SHA"
 check "7: judge follow-up on a trust-path Important -> exit 0" "$rc" "0"
@@ -224,7 +224,7 @@ check "8: a signed disproved amend clears it" "$(grep -c 'ledger-gap-1@' <<< "$o
 
 defer_finding adopt-9 crit "A deferred Critical on an adopter PR"
 printf 'class: other\nclass-reason: fixture\n- adopt-9@%s follow-up:'"$KP"'-6352\n\n## Evidence checked\n\n- read the diff\n' "$FHEAD" > "$evd/adopt-ev.md"
-bash "$DISP" record 90 "$SHA" "adopt-9@$FHEAD" follow-up:$KP-6352 \
+bash "$DISP" record 90 "$SHA" "adopt-9@$FHEAD" follow-up:"$KP"-6352 \
   --source judge:JA1 --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 wvout=$(env -u HIMMEL_CONSOLE_LEG -u HIMMEL_CONSOLE_JUDGE -u HIMMEL_CONSOLE_RELAY HANDOVER_DIR="$HDIR" CLAUDE_CODE_SESSION_ID=sess-judge \
   bash "$HERE/write-verdict.sh" JA1 GO "$SHA" --pr 90 --repo o/other-repo --model test-model --effort high --evidence-file "$evd/adopt-ev.md" 2>&1) \
@@ -372,8 +372,8 @@ t14_reset() {
   [ ! -d "$VD" ] || chmod 755 "$VD"
   cp "$tmp/ledger.bak14" "$LEDGER"
   rm -rf "$VD"/JV* "$HDIR/.locks"
-  export READY_STUB_BRANCH=t14 READY_CHECK_ANCHOR="$TA" READY_STUB_TRUST_FILE=scripts/lib/status-marker.sh \
-    JIRA_CMD="$tmp/bin/jira" HANDOVER_DIR="$HDIR"
+  export READY_STUB_BRANCH=t14 READY_CHECK_ANCHOR="$TA" READY_STUB_TRUST_FILE=scripts/lib/env-alias.sh \
+    READY_PASS_JIRA_NEXT="$tmp/bin/jira" HANDOVER_DIR="$HDIR"
   verdict "$HDIR" JV1 "**GO** for head \`$SHA\`." 93
 }
 chk() { rc=0; out="$(bash "$DISP" check "$@" 2>&1)" || rc=$?; }
@@ -388,7 +388,7 @@ jv2() { wv JV2 93 "$evd/jv2-ev.md"; }
 chief_rows() {
   local f
   for f in t14-imp t14-crit; do
-    bash "$DISP" record 93 "$SHA" "$f@$FHEAD" follow-up:$KP-6352 --source chief \
+    bash "$DISP" record 93 "$SHA" "$f@$FHEAD" follow-up:"$KP"-6352 --source chief \
       --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1 || { echo "FAIL - chief row for $f not recorded"; fails=$((fails+1)); }
   done
 }
@@ -491,7 +491,7 @@ check    "14 R6 (a): a fix-here row stays open whatever JV2 rules -> exit 9" "$r
 contains "14 R6 (a): says fix-here" "$out" "[OPEN] imp t14-imp@$FHEAD: the ruling is fix-here"
 nogo     "14 R6 (a)"
 t14_reset
-bash "$DISP" record 93 "$SHA" "t14-imp@$FHEAD" follow-up:$KP-6352 --source chief \
+bash "$DISP" record 93 "$SHA" "t14-imp@$FHEAD" follow-up:"$KP"-6352 --source chief \
   --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 tail -n 1 "$LEDGER" | sed 's/,"mac":"[0-9a-f]*"//' > "$tmp/unsigned14.jsonl"
 check "14 R6 (b): the raw row carries no mac" "$(grep -c '"mac"' "$tmp/unsigned14.jsonl")" "0"
@@ -510,7 +510,7 @@ chk 93 "$SHA" --trust-path yes
 contains "14 R7 (a): the reason names both keys" "$out" "judge JV2 rules follow-up:$KP-6353 but the finding is deferred to $KP-6352"
 t14_reset; jv2
 printf '#!/usr/bin/env bash\nexit 1\n' > "$tmp/bin/jira-miss"; chmod +x "$tmp/bin/jira-miss"
-JIRA_CMD="$tmp/bin/jira-miss" gos --trust-reviewed JV2 93 "$SHA"
+READY_PASS_JIRA_NEXT="$tmp/bin/jira-miss" gos --trust-reviewed JV2 93 "$SHA"
 check    "14 R7 (b): the ruled key is not in Jira -> exit 9" "$rc" "9"
 contains "14 R7 (b): says the key does not exist" "$out" "$KP-6352 does not exist"
 t14_reset
@@ -521,7 +521,7 @@ check    "14 R7 (c): a deferral with no deferred_to gets no verdict route -> exi
 contains "14 R7 (c): it stays open" "$out" "[OPEN] imp t14-nokey@$FHEAD"
 
 t14_reset
-defer_finding t14-spec imp "A spec critic finding sharing the head" t14 $KP-6352 spec
+defer_finding t14-spec imp "A spec critic finding sharing the head" t14 "$KP"-6352 spec
 printf '%s\n%s\n\n## Evidence checked\n\n- read the diff\n' "$D1BOTH" "$(d1 t14-spec)" > "$evd/r14-ev.md"
 wv JV2 93 "$evd/r14-ev.md"
 chk 93 "$SHA" --trust-path yes
@@ -632,7 +632,7 @@ READY_STUB_TRUST_FILE='' gos 95 "$SHA"
 check "14 R11: off a trust path a plain go.sh with JV6 ruling both -> exit 0" "$rc" "0"
 t14_reset
 defer_finding t14b-imp imp "One deferred Important off a trust path" t14b
-READY_STUB_BRANCH=t14b bash "$DISP" record 96 "$SHA" "t14b-imp@$FHEAD" follow-up:$KP-6352 --source chief \
+READY_STUB_BRANCH=t14b bash "$DISP" record 96 "$SHA" "t14b-imp@$FHEAD" follow-up:"$KP"-6352 --source chief \
   --attest ci-green,no-data-loss,no-weakened-guard >/dev/null 2>&1
 rc=0; out="$(READY_STUB_BRANCH=t14b HANDOVER_DIR="$tmp/missing" bash "$DISP" check 96 "$SHA" --trust-path no 2>&1)" || rc=$?
 check "14 R12: a row-route pass reads no verdict, even with no handover root -> exit 0" "$rc" "0"

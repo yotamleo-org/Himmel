@@ -45,6 +45,7 @@ lacks()    { printf '%s' "$2" | grep -qF -e "$3"; case $? in
 # shellcheck disable=SC1091
 . "$HERE/testlib-ready-pass.sh"
 ready_pass_bin "$tmp/ready-bin"
+export READY_STUB_DEFAULT_BODY='## Ticket coverage\n- ask: done\n\nRemaining: the docs follow\n\nRED then GREEN: the new row failed before the change\n'
 
 VBUCKET="$(basename "$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")")"
 ANCHOR="$tmp/anchors/$VBUCKET"
@@ -132,7 +133,7 @@ v="STUB_LABELS_${2//-/_}"
 exit 0
 STUB
 chmod +x "$tmp/jira"
-export JIRA_CMD="$tmp/jira"
+export READY_PASS_JIRA_NEXT="$tmp/jira"
 
 mkdir -p "$tmp/gc"
 cat > "$tmp/cpjira" <<'STUB'
@@ -342,7 +343,7 @@ run --dry-run 77 "$SHA"
 check    "a second run appends a second row" "$(audit_rows)" "2"
 
 export READY_STUB_TITLE='fix(x): ['"$KP"'-1] a partial change'
-run --dry-run 77 "$SHA"
+READY_STUB_BODY=$'## Ticket coverage\n- ask: done\n\nRED then GREEN: the new row failed before the change\n' run --dry-run 77 "$SHA"
 esc      "contract no, no remainder" 3
 contains "contract no, no remainder: the escalation names item 17" "$OUT" "17."
 check    "contract no, no remainder: no verdict record written" "$(find "$VDIR" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
@@ -469,7 +470,7 @@ FHEAD=1080d424a81d7cb754e1abd312fa3d87467863b7
 dout=$(CR_LEDGER="$LEDGER" bash "$LA" finding --branch b --head "$FHEAD" --model gpt-6.1-sol --id census-reset-1 \
     --severity imp --file scripts/x.sh --line 23 --verdict deferred \
     --reason "Pre-existing defect outside the approved scope; a follow-up is linked but not dispositioned" \
-    --deferred-to $KP-6352 --fu-class hardening --fu-why no-check --text "an Important finding the worker deferred itself" 2>&1) \
+    --deferred-to "$KP"-6352 --fu-class hardening --fu-why no-check --text "an Important finding the worker deferred itself" 2>&1) \
     || { echo "FAIL: fixture finding was not written: $dout" >&2; exit 1; }
 run --dry-run 77 "$SHA";  esc "check 6 deferred Important with no disposition" 6
 reset
