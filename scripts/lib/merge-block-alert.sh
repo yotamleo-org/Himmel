@@ -191,7 +191,11 @@ _mba_branch_owner() {
     local branch="$1" root="${MERGE_BLOCK_ALERT_HANDOVER_DIR:-}" want f doc cwd
     # shellcheck source=scripts/lib/handover-path.sh
     [ -n "$root" ] || root=$( . "$_MBA_LIB_DIR/handover-path.sh" 2>/dev/null && handover_root 2>/dev/null ) || root=""
-    [ -n "$branch" ] && [ -d "$root" ] && command -v jq >/dev/null 2>&1 || return 1
+    if [ ! -d "$root" ]; then
+        echo "merge-block-alert: handover root unreadable, branch owner lookup skipped" >&2
+        return 1
+    fi
+    [ -n "$branch" ] && command -v jq >/dev/null 2>&1 || return 1
     want="${branch//\//+}"
     # shellcheck disable=SC2012  # manifest names are chief console names (alnum, - and _), never odd bytes
     while IFS= read -r f; do

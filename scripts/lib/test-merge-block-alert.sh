@@ -51,7 +51,7 @@ EOF
 chmod +x "$TMP/bin/branch-stub"
 export MERGE_BLOCK_ALERT_PR_BRANCH_CMD="$TMP/bin/branch-stub"
 export MERGE_BLOCK_ALERT_HANDOVER_DIR="$TMP/no-handovers"
-unset MBA_STUB_BRANCH
+unset MBA_STUB_BRANCH MBA_HANDOVER_ROOT
 
 ACCESS="$TMP/access.json"
 printf '{"allowFrom":["-100777","555","666"]}\n' > "$ACCESS"
@@ -788,8 +788,9 @@ if command -v timeout >/dev/null 2>&1; then
     new_case t9
     chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
     t3_owner "$CASE" ownerchief N11927 "$BR"
-    MBA_HANDOVER_ROOT='' HANDOVER_DIR="$CASE/handovers" MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
-    eq "T9: with no seam set, the manifests are read from the handover root" 1 "$(chief_lines "$CASE" ownerchief)"
+    git -C "$CASE" init -q
+    ( cd "$CASE" && MBA_HANDOVER_ROOT='' HANDOVER_DIR='' MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV" )
+    eq "T9: with no seam and no HANDOVER_DIR, the manifests are read from the repo's inline handovers" 1 "$(chief_lines "$CASE" ownerchief)"
     eq "T9: and the newer chief is not told" 0 "$(chief_lines "$CASE" opsdesk)"
 else
     echo "  SKIP: R7-R13b, R17, T1-T9 need GNU timeout"
