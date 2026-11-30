@@ -17,7 +17,9 @@ QL="$REPO_REAL/scripts/handover/queue-lock.sh"
 HOST_SYMLINKS_REAL=0; host_symlinks_real && HOST_SYMLINKS_REAL=1
 HOST_MODES_STICK=0; host_modes_stick && HOST_MODES_STICK=1
 
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/chief-test.XXXXXX")" || { echo "test-chief: mktemp -d failed" >&2; exit 1; } # prim-ok: this suite's own fixture root, refused on failure before its EXIT trap exists
+# shellcheck source=../../lib/himmel-tmp.sh
+. "$HERE/../../lib/himmel-tmp.sh"
+tmp="$(himmel_tmp_mkdir chief-test)" || { echo "test-chief: himmel_tmp_mkdir failed" >&2; exit 1; }
 tmp="$(cd "$tmp" && pwd -P)"
 trap 'rm -rf "$tmp"' EXIT
 export HOME="$tmp/home"; mkdir -p "$HOME"

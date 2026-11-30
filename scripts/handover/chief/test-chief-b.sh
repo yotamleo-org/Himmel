@@ -12,7 +12,7 @@
 # PRIMARY, whose path lives under this operator's real home directory, embed
 # it into every doc chief.sh writes and trip the private-string-leak check
 # (case 8). The suite runs chief.sh from the fixture's copy, so the
-# resolved repo path is a clean /tmp path.
+# resolved repo path is a clean temp path.
 #
 # Platform guard: POSIX bash 3.2+; exercises chief.sh, whose --arm
 # launches through konsole (Linux/KDE) or the konsole-macos.sh shim on
