@@ -788,8 +788,8 @@ if command -v timeout >/dev/null 2>&1; then
     new_case t9
     chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
     t3_owner "$CASE" ownerchief N11927 "$BR"
-    clean_git_env() { local v; for v in $(git rev-parse --local-env-vars); do unset "$v"; done; }
-    if ( clean_git_env; git -C "$CASE" init -q ); then
+    clean_git_env() { local v vars; vars=$(git rev-parse --local-env-vars) || return 1; for v in $vars; do unset "$v"; done; }
+    if ( clean_git_env && git -C "$CASE" init -q ); then
         ( cd "$CASE" && clean_git_env && MBA_HANDOVER_ROOT='' HANDOVER_DIR='' MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV" )
     else
         fail "T9: the fixture repo could not be created"

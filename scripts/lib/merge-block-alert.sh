@@ -184,7 +184,7 @@ _mba_pr_branch() {
         out=$($tmo bash "$_MBA_LIB_DIR/gh-read.sh" pr view "$pr" -R "$repo" --json headRefName -q .headRefName 2>/dev/null </dev/null) || return 1
     fi
     out="${out%%$'\n'*}"
-    case "$out" in ''|*[[:cntrl:]]*) return 1 ;; esac
+    [ -n "$out" ] || return 1
     printf '%s\n' "$out"
 }
 
