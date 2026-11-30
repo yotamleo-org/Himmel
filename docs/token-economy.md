@@ -303,10 +303,10 @@ so it recurs. After such a run, re-apply himmel's hook pricing with
 restores the stock four-tool, no-timeout entries. The stock
 section teaches the bare `graphify` command, which failed 35 of 58 times from a
 worktree, and starts every codebase question with a sentence query. So himmel
-keeps the heading and its bullet structure but rewrites the routing bullet: it
-is the one place root `CLAUDE.md` routes graphify (`bash scripts/graphify/worker-graph.sh
-explain|path`), and the Retrieval routing rule above it covers qmd only. A
-reinstall puts the stock text back; `scripts/ci/test-check-taught-search-forms.sh`
+keeps the heading and its bullet structure but rewrites the routing bullet to
+agree with the Retrieval routing rule above it (`bash scripts/graphify/worker-graph.sh
+explain|path`). That rule, outside the section, is the routing a reinstall cannot
+remove. A reinstall puts the stock text back; `scripts/ci/test-check-taught-search-forms.sh`
 fails on a bare form in the section and `scripts/ci/test-check-claude-md-budget.sh`
 on a sentence query, so the rewrite is redone in that PR.
 `scripts/ci/check-taught-search-forms.sh` keeps every other taught file on a working form. Likewise

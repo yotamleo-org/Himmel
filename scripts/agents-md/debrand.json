@@ -10,11 +10,6 @@
     "note": "Claude model name -> tier language. LIVE."
   },
   {
-    "from": "Sonnet at medium",
-    "to": "the next tier up at medium",
-    "note": "Claude model name -> tier language. LIVE."
-  },
-  {
     "from": "names haiku at medium effort",
     "to": "names the smallest model tier at medium effort",
     "note": "Claude model name -> tier language. LIVE."

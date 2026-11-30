@@ -64,25 +64,15 @@ re-measure recipe:
 delegate work you'd finish in a handful of tool calls, and never spawn a
 subagent to verify your own work; both multiply cost without improving the
 result. (Reviewing a diff you did not author is independent review, not
-self-verification.) Brief every fresh child fully: it inherits no conversation.
-A `fork` is the exception, below.
+self-verification.) Brief every child fully: a fresh child inherits no conversation,
+and a `fork` shares the parent's (below).
 
-**Warm fork or fresh child.** Two kinds of child, with separate break-even rules
-(operator cost-burn audit 2026-11-30, decisions 1782 and 1783):
+**Warm fork or fresh child.** Two kinds of child:
 
 | | Warm fork (`subagent_type: "fork"`) | Fresh child (any other type) |
 |---|---|---|
 | Inherits | the parent's conversation, prompt cache and model | no conversation; it still loads `CLAUDE.md`, plugins and its own window |
 | Model and effort | omit both (`guard-subagent-model.sh` exempts fork) | name the model; raise effort before tier |
-| Brief | the task only: the context is already there | full: goal, paths, what is ruled out |
-| Pays off when | a side task of at most 3 turns on a chief (~300k context) or 8 on a worker (~120k): the child reads the warm prefix from cache instead of writing a cold one | the work is scoped: Haiku at medium for scoped reads, extraction under 100k or a specified edit list ending in a machine check; Sonnet at medium for 4 or more tool rounds or 10 or more files you need not keep |
-| Never | when the parent's history holds an inbound RETASK token (the fork would inherit the secret), or for multi-turn chief implementation (the inline guard's concern, carried into a copy of the chief) | for verifying your own work |
-
-The audit's cost basis: a warm cache read costs about 0.05x of input against
-1.25x to 2x for a cold cache write, so a fork wins only while its turns stay few
-on a large parent; Haiku 5.5 under 100k ingests tool output far cheaper than an
-Opus fork reads its cache, and Sonnet wins once the work runs past about 4 rounds
-or 10 files.
 
 A skill's `context: fork` frontmatter is **not** a warm fork. Claude Code starts a
 new subagent of the skill's `agent:` type (default `general-purpose`) with the
@@ -210,7 +200,8 @@ everything while looking scoped); a qmd miss is NOT evidence a fact is absent.
 **graphify explains structure**
 (`bash scripts/graphify/worker-graph.sh explain|path "<symbol>"`; a query on a
 sentence is noise, and the bare `graphify` form fails in a worktree; root
-`CLAUDE.md` carries this routing once, in its `## graphify` section) — only code files, `name()` symbols, glossary terms and `/command`/plugin/skill/hook names
+`CLAUDE.md` carries this routing in Retrieval routing, outside the installer-owned
+`## graphify` section, whose routing bullet agrees with it) — only code files, `name()` symbols, glossary terms and `/command`/plugin/skill/hook names
 merge across files; other same-name concepts, and code symbols defined in 2+ files, stay separate (pick one with `path::symbol`).
 An hourly or incremental refresh can leave a merge stale, so confirm a `graphify path` miss with grep.
 Luna's hot cache

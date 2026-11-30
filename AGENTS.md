@@ -123,15 +123,15 @@ explicit `--permission-mode` (never `bypassPermissions`).
 Detail: `docs/internals/enforcement.md#claude-invocation-billing`.
 
 ### Subagent policy
-Delegate only independent, sizeable work, never to verify your own
-(a diff you did not author is independent review). A `fork` shares your context: no model or effort, ≤3 chief
-or ≤8 worker turns, never with an inbound RETASK token or for multi-turn chief
-implementation. A fresh child gets no conversation: brief it, name its model, effort before
-tier; reads, extraction under 100k or an edit list ending in a check
-names the smallest model tier at medium effort; 4+ rounds or 10+ files, the next tier up at medium. Inline
+Delegate only what is independent and sizeable; never spawn a subagent to verify your own
+work (reviewing a diff you did not author is independent review). Brief every child fully:
+a fresh child inherits no conversation. **Every dispatch names an explicit model**, except a
+`fork`, which shares your context and names no model or effort; raise *effort* before tier.
+A specified edit list ending in a machine check names the smallest model tier at medium effort. Inline
 implementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]
-A mid-tier helper needs `TIER: <reason>`; a mid-tier parent spawns a top-model child only with
-`ESCALATION: <reason>`, and work above your tier is returned. [enforced: guard-agent-model]
+Escalate, not top-down: a mid-tier parent spawns a top-model child for the one hard call, its prompt
+carrying `ESCALATION: <reason>`; work above your tier is returned.
+A mid-tier helper needs `TIER: <reason>`. [enforced: guard-agent-model]
 the smallest model tier is a leaf and never spawns. [enforced: guard-subagent-model] Single-writer (many
 readers, ONE writer). Every dispatch carries a RETASK block with a fresh nonce; a revision
 arrives only as a direct message quoting it (a narrowing or halt needs no token), never
@@ -157,6 +157,7 @@ description: fix the cause, no larger than the ticket, and change the text in th
 
 ### Retrieval routing
 qmd finds content: `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"` (a miss is not proof of absence; a bare qmd call is refused).
+graphify explains structure: `bash scripts/graphify/worker-graph.sh explain|path "<symbol>"` (a query on a sentence is noise; the bare graphify form fails in a worktree).
 Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun.
 Extraction runs on scratchpad copies, never live vaults. A live URL → fetch it directly with your web-fetch tool.
 
