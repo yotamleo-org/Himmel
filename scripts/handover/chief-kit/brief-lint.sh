@@ -66,7 +66,7 @@ fail() { echo "brief-lint: $doc: $1" >&2; exit 1; }
 # The core gate: every brief whose title names ticket keys is checked, whatever its shape and
 # whether or not it has run. `release core-check` answers per key from the CLI and the operator records
 # alone: NOT-CORE and BYPASS pass, UNKNOWN refuses, CORE needs `release spec-check` to answer SPEC ok.
-# No line the brief writes itself can pass a key; the one exception is a BYPASS-NEEDS-SPEC key of a doc that has run (or a -RESUME.md whose one predecessor has) with an open PR naming it. BRIEF_LINT_JIRA_CLI, BRIEF_LINT_MIRROR, BRIEF_LINT_GH and BRIEF_LINT_GH_TIMEOUT are test seams.
+# No line the brief writes itself can pass a key. BRIEF_LINT_JIRA_CLI and BRIEF_LINT_MIRROR are test seams.
 resolve_cli() {
     local cli common
     cli="${BRIEF_LINT_JIRA_CLI:-}"
@@ -134,7 +134,7 @@ resume_pred_ran() {
     [ "$count" -eq 1 ] || return 1
     ptitle="$(sed -n '/^# /{p;q;}' "$cand")"  # read-sink-ok: the candidate is a file beside the brief being linted
     while read -r k; do
-        case "$ptitle" in *"$k"*) ;; *) return 1 ;; esac
+        printf '%s\n' "$ptitle" | grep -Eq "(^|[^A-Za-z0-9-])${k}([^0-9]|\$)" || return 1
     done < <(sed -n '/^# /{p;q;}' "$doc" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+')  # read-sink-ok: the brief being linted
     worker_doc_has_run "$cand"
 }
@@ -351,7 +351,8 @@ def open_prs(key):
         step = 'origin'
         m = NWO_RE.match(origin)
         if not m:
-            return None, 'origin not a GitHub remote (%s)' % (re.sub(r'(?<=://)[^/@]*@', '', origin) or 'none')
+            host = re.match(r'^(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:[^/@]*@)?([^/:?#]+)', origin)
+            return None, 'origin not a GitHub remote (%s)' % (host.group(1) if host else 'none')
         nwo = m.group(1)
         raw = os.environ.get('BRIEF_LINT_GH_TIMEOUT', '')
         limit = int(raw) if re.fullmatch(r'[0-9]+', raw) and int(raw) >= 1 else 20

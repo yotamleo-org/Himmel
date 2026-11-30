@@ -667,6 +667,10 @@ rl_doc "$RL/n1f/HIMMEL-9640-N1-x-2026-11-26.md" 1
 rl_doc "$RL/n1f/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md" 0 HIMMEL-9411; LN1F="$RL/n1f/log"
 rl_run "$RL_KIT" "$LN1F" "$RL/n1f/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md"
 rl_check "N1f a RESUME doc naming a key its predecessor does not name is refused, no gh read" 3 0 "$LN1F" 'no spec-review record'
+rl_doc "$RL/n1g/HIMMEL-9640-N1-x-2026-11-26.md" 1 HIMMEL-94110
+rl_doc "$RL/n1g/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md" 0 HIMMEL-9411; LN1G="$RL/n1g/log"
+rl_run "$RL_KIT" "$LN1G" "$RL/n1g/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "N1g a predecessor naming only a longer key (a key it merely contains) does not cover the RESUME doc's key, no gh read" 3 0 "$LN1G" 'no spec-review record'
 rl_doc "$RL/n2/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN2="$RL/n2/log"
 STUB_JSON='[]' rl_run "$RL_KIT" "$LN2" "$RL/n2/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "N2 no open PR is refused with today's text and no read-failed clause" 3 1 "$LN2" 'no spec-review record' '!open-PR read failed'
@@ -705,6 +709,10 @@ git -C "$RL_KIT" remote set-url origin https://user:s3cretvalue@example.com/x
 rl_doc "$RL/n11/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11="$RL/n11/log"
 rl_run "$RL_KIT" "$LN11" "$RL/n11/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "N11 a refused origin is printed without its credentials" 3 0 "$LN11" 'origin not a GitHub remote' '!s3cretvalue'
+git -C "$RL_KIT" remote set-url origin https://example.com/tok3npath/x?t=q
+rl_doc "$RL/n11b/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11B="$RL/n11b/log"
+rl_run "$RL_KIT" "$LN11B" "$RL/n11b/HIMMEL-9640-N1-x-2026-11-26.md"
+rl_check "N11b a refused origin is printed without its path or query" 3 0 "$LN11B" 'origin not a GitHub remote' '!tok3npath' '!t=q'
 git -C "$RL_KIT" remote set-url origin git@github.com:o/r.git
 mk_raw n7 '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' '# HIMMEL-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)' '- 10:00 LIVE — started'
 mkdir -p "$RL/n7"; cp "$tmp/n7.md" "$RL/n7/HIMMEL-9411-N1-x-2026-11-26.md"; LN7="$RL/n7/log"
