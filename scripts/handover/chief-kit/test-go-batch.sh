@@ -246,7 +246,7 @@ check "4b fixture: the anchor's fetch mapping leaves main out" "$(git -C "$ANCHO
 OUT=$(RACE_SIDE="$RACE_SIDE" PATH="$tmp/shim:$PATH" bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
 git -C "$ANCHOR" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
 check "4b the batch finished" "$RC" "0"
-contains "4b the shim wrote a second for-merge line after the script's own fetch" "$(cat "$ANCHOR/.git/FETCH_HEAD")" "branch feat of other"
+check "4b the shim wrote the side commit as a second for-merge line after the script's own fetch" "$(grep -c -F "$(printf '%s\t\tbranch feat of other' "$RACE_SIDE")" "$ANCHOR/.git/FETCH_HEAD")" 1
 check "4b the anchor holds origin's tip though another fetch rewrote FETCH_HEAD" "$(git -C "$ANCHOR" rev-parse HEAD)" "$NEWTIP"
 check "4b it does not stop on the multiple-branches error" "$(printf '%s\n' "$OUT" | grep -c 'did not fast-forward')" "0"
 
