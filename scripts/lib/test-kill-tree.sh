@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# test-kill-tree.sh. kill_tree on a REAL nested process tree that keeps forking
-# while it is being killed (a synthetic `ps` table cannot reproduce the
-# reparent-to-init escape). Run: bash scripts/lib/test-kill-tree.sh
 set -u
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

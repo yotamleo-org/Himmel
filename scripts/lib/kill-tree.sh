@@ -29,9 +29,6 @@
 # independent of tree size — that bound is the property this ticket cares
 # about.
 #
-# Freeze, then reap: sweeps only SIGSTOP (parent first, so it forks nothing
-# more); then TERM newest-found first and CONT. Not covered: a child a TERM
-# handler forks after the CONT.
 #
 # Bash 3.2 safe: no associative arrays, visited-set membership is a plain
 # space-delimited string tested with a `case` glob.
@@ -95,7 +92,6 @@ _kill_tree_seen() {
 _kill_tree_frozen=""
 _kill_tree_reversed=""
 
-# Pre-order SIGSTOP walk of one snapshot. $1=pid $2=depth $3=snapshot.
 _kill_tree_freeze() {
   local pid="$1" depth="$2" snapshot="$3"
   local cpid ppid
