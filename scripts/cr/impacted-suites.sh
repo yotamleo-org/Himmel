@@ -755,14 +755,32 @@ short_bare_name() {
 }
 short_var_sourced_awk() {
     cat <<'EOF'
+function strip(s,    i, n, c, q, p) {
+    n = length(s); q = ""
+    for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (q != "") {
+            if (c == "\\" && q == "\"") i++
+            else if (c == q) q = ""
+            continue
+        }
+        if (c == "\\") { i++; continue }
+        if (c == "\"" || c == "\047") { q = c; continue }
+        if (c == "#") {
+            p = (i > 1) ? substr(s, i - 1, 1) : " "
+            if (p ~ /[ \t;&|()]/) return substr(s, 1, i - 1)
+        }
+    }
+    return s
+}
 BEGIN { re = ENVIRON["SHORT_RE"] }
-{ t = $0; sub(/[ \t]#.*/, "", t); L[NR] = t }
+{ t = strip($0); L[NR] = t }
 t ~ re { v = t; sub(/^[ \t]*((export|local|readonly)[ \t]+)?/, "", v); sub(/\+?=.*/, "", v); V[v] = 1 }
 END {
     for (i = 1; i <= NR; i++) {
         if (L[i] ~ /^[ \t]*#/) continue
         for (v in V)
-            if (L[i] ~ ("(^|[ \t;&|({])(source|\\.)[ \t]+\"?\\$\\{?" v "([^A-Za-z0-9_.]|$)")) { print 1; exit }
+            if (L[i] ~ ("(^|[ \t;&|({])(source|\\.)[ \t]+\"?(\\$" v "([^A-Za-z0-9_.{}]|$)|\\$\\{" v "\\}([^A-Za-z0-9_.]|$))")) { print 1; exit }
     }
 }
 EOF
