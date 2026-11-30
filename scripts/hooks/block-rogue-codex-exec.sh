@@ -20,7 +20,8 @@
 #   3. Tokens present + jq missing/parse failure -> fail CLOSED (exit 2).
 #
 # SCOPE: this hook is the TEXT backstop. The structural refusal is the codex
-# shim (scripts/codex/shim/codex, first on a worker's PATH): `codex exec` fails
+# shim (scripts/codex/codex-exec-shim.sh, linked as codex first on a worker's
+# PATH by worker-claude-launcher.sh): `codex exec` fails
 # there unless the dispatcher set HIMMEL_CODEX_DISPATCH, whoever started it.
 # The same TEXTUAL command-position heuristic runs on the typed command and on
 # the text of a script file a command runs (`bash f`, `source f`, a path),

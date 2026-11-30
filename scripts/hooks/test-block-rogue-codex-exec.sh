@@ -217,7 +217,9 @@ run_hook Bash "! bash $SD/rogue.sh"
 run_hook Bash 'timeout 600 codex --version'
 [ "$RC" -eq 0 ] && pass "wrapped codex without exec allowed" || fail "wrapped codex --version blocked (rc=$RC)"
 
-SHIM_DIR="$(cd "$SCRIPT_DIR/../codex/shim" && pwd -P)" || exit 1
+SHIM_DIR="$SD/shimbin"
+mkdir -p "$SHIM_DIR"
+ln -s "$SCRIPT_DIR/../codex/codex-exec-shim.sh" "$SHIM_DIR/codex"
 mkdir -p "$SD/real"
 printf '%s\n' '#!/usr/bin/env bash' 'echo "real-codex-ran $*"' > "$SD/real/codex"
 chmod +x "$SD/real/codex"
@@ -244,10 +246,11 @@ mkdir -p "$SD/native"
 printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "$PATH"' > "$SD/native/claude"
 cp "$SD/native/claude" "$SD/claude-lane-stub"
 chmod +x "$SD/native/claude" "$SD/claude-lane-stub"
-LAUNCH_OUT="$(WORKER_SESSION_CLAUDE_BIN="$SD/native/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
-case "$LAUNCH_OUT" in "$SHIM_DIR":*) pass "the worker launcher puts the codex shim first on PATH" ;; *) fail "launcher PATH: $LAUNCH_OUT" ;; esac
-LAUNCH_OUT="$(WORKER_SESSION_CLAUDE_BIN="$SD/claude-lane-stub" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
-case "$LAUNCH_OUT" in "$SHIM_DIR":*) fail "a lane launcher got the shim: $LAUNCH_OUT" ;; *) pass "a lane launcher keeps its PATH" ;; esac
+LAUNCH_OUT="$(HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/native/claude" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
+LAUNCH_FIRST="${LAUNCH_OUT%%:*}"
+case "$LAUNCH_FIRST" in "$SD/shimroot/codex-shim-"*) [ -L "$LAUNCH_FIRST/codex" ] && pass "the worker launcher puts a codex shim dir first on PATH" || fail "no codex link in $LAUNCH_FIRST" ;; *) fail "launcher PATH: $LAUNCH_OUT" ;; esac
+LAUNCH_OUT="$(HIMMEL_TMP_ROOT="$SD/shimroot" WORKER_SESSION_CLAUDE_BIN="$SD/claude-lane-stub" bash "$SCRIPT_DIR/../lanes/worker-claude-launcher.sh" 2>&1)"
+case "$LAUNCH_OUT" in "$SD/shimroot/"*) fail "a lane launcher got the shim: $LAUNCH_OUT" ;; *) pass "a lane launcher keeps its PATH" ;; esac
 
 # A non-Bash tool payload with no .tool_input.command is a no-op, not a block.
 printf '{"tool_name":"Read","tool_input":{"file_path":"scripts/codex/dispatch-codex-exec.sh"}}' | bash "$HOOK" >/dev/null 2>"$ERR"
