@@ -250,6 +250,17 @@ run Bash 'cd "my dir" && npx vitest run'
 has "RED HIMMEL-12009: a quoted cd directory is skipped to the program" "had \`npx vitest\` refused" "$BOX"
 run Bash 'cd -- dir && npx vitest run'
 has "RED HIMMEL-12009: a cd with an option is skipped to the program" "had \`npx vitest\` refused" "$BOX"
+run Bash 'for x in "a;do SECRETWORD b"; do npx vitest run; done'
+has "RED HIMMEL-12009: a quoted ;do in a loop header never ends the header" "had \`npx vitest\` refused" "$BOX"
+lacks "RED HIMMEL-12009: a quoted loop header word never reaches the line" "SECRETWORD" "$BOX"
+run Bash 'cd "a && b" && npx vitest run'
+has "RED HIMMEL-12009: a quoted && in a cd directory is not the operator" "had \`npx vitest\` refused" "$BOX"
+run Bash "cd 'R&D' && npx vitest run"
+has "RED HIMMEL-12009: a quoted & in a cd directory is not a separator" "had \`npx vitest\` refused" "$BOX"
+run Bash 'cd "one two three four five" && npx vitest run'
+has "RED HIMMEL-12009: a long quoted cd directory is skipped to the program" "had \`npx vitest\` refused" "$BOX"
+run Bash 'time npx vitest run'
+has "control HIMMEL-12009: time names itself" "had \`time\` refused" "$BOX"
 run Bash 'cd x; npx vitest run'
 has "control HIMMEL-12009: a cd ended by a semicolon is not skipped past it" "had \`cd\` refused" "$BOX"
 run Bash 'time -p npx vitest run'
