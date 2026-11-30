@@ -26,9 +26,10 @@ for k in sys.argv[2].split("."): v = v[int(k)] if k.isdigit() else v[k]
 print(json.dumps(v))' "$1" "$2"; }
 
 QMD="${PILOT_QMD:-$(command -v qmd || true)}"
-QPKG=""; [ -n "$QMD" ] && QPKG="$(python3 -I "$HERE/pins.py" qmd-root "$QMD" --need-vec0 --check-schema 2>/dev/null)"
+QERR=""; QPKG=""
+if [ -n "$QMD" ]; then QPKG="$(python3 -I "$HERE/pins.py" qmd-root "$QMD" --need-vec0 2>&1)" || { QERR="$QPKG"; QPKG=""; }; fi
 if [ -z "$QPKG" ] || ! command -v node >/dev/null 2>&1 || ! command -v bwrap >/dev/null 2>&1 || ! bwrap --bind / / --unshare-net true 2>/dev/null; then
-  printf 'SKIP - every Q row: a complete pinned qmd install, node or an unprivileged bwrap network namespace is absent on this host (%s)\n' "$([ -n "$QMD" ] && python3 -I "$HERE/pins.py" qmd-root "$QMD" --need-vec0 --check-schema 2>&1 >/dev/null)"
+  printf 'SKIP - every Q row: a complete pinned qmd install, node or an unprivileged bwrap network namespace is absent on this host (%s)\n' "$QERR"
   exit 0
 fi
 QDIST="$QPKG/dist"; VEC0="$QPKG/node_modules/sqlite-vec-linux-x64/vec0.so"
