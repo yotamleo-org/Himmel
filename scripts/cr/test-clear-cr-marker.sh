@@ -4825,7 +4825,8 @@ _disp_row() { printf '{"kind":"amend","ts":"2026-12-01T10:31:00Z","branch":"feat
 mf_case
 write_ledger "$tmp" "$(avail_ok "$sha")" "$(_cm_row feat/x "$sha" ok 1)" "$(_disp_row "$sha" "drift:disproved" "$B")"
 run_clear "$tmp" 0 "14e a chief drift ruling at a clean merge-forward tip keeps the carry -> exit 0"
-if grep -F "\"head\":\"$B\"" "$tmp/.git/cr-critic-scores.jsonl" | grep -qF "trivial-descendant of reviewed head $sha"; then pass; else fail "14e: the cleared tip must carry a row naming the reviewed head"; fi
+_14e_rows=$(grep -F "\"head\":\"$B\"" "$tmp/.git/cr-critic-scores.jsonl")
+if grep -qF "trivial-descendant of reviewed head $sha" <<<"$_14e_rows"; then pass; else fail "14e: the cleared tip must carry a row naming the reviewed head"; fi
 rm -rf "$tmp"
 
 mf_case
