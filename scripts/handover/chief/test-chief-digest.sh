@@ -90,6 +90,8 @@ docA2="$root/tester/dgsrc2/DEMO-nextleg-${today}A-chief.md"
 DIGEST_BUDGET_BYTES=1500 chief next --bucket dgdst3 --doc "$docA2" >/dev/null 2>&1
 check "1 over a tight budget every list falls back to a pointer" "$(grep -c 'over the digest budget' "${docA2%.md}-DIGEST.md" 2>/dev/null | awk '{ print ($1 >= 3) ? "yes" : "no" }')" "yes"
 check "1 over a tight budget the queue line points at the queue, not last GO" "$(grep -c 'Held queue:\*\* over the digest budget — read .queue:. in the Live' "${docA2%.md}-DIGEST.md" 2>/dev/null)" "1"
+check "1 forced overflow uses the successor command before the raw preview" \
+    "$(awk '/^Owed .*successor-owed.py/ { route = NR } /^over the digest budget .* ## Owed / { raw = NR } END { print (route && raw > route ? "yes" : "no") }' "${docA2%.md}-DIGEST.md")" "yes"
 
 tpl="$REPO_REAL/docs/handover/chief-handoff-template.md"
 labels="$(awk '/^<!-- digest-template:/ { exit } /^\*\*[^*]+:\*\*/ { s = $0; sub(/^\*\*/, "", s); sub(/:\*\*.*/, "", s); print s }' "$tpl")"
@@ -148,5 +150,69 @@ ss="$REPO_REAL/docs/handover/chief-sections/successor-start.md"
 check "3 successor-start.md states the single relay once" "$(grep -c 'sends exactly one relay at hand-over' "$ss")" "1"
 check "3 successor-start.md has the successor read the digest" "$(grep -c 'DIGEST' "$ss" | awk '{ print ($1 >= 1) ? "yes" : "no" }')" "yes"
 check "3 the digest says the predecessor relays once" "$(grep -c 'relays once' "$digest")" "1"
+
+chief new --bucket owed-src >/dev/null 2>&1
+owed_bucket="$root/tester/owed-src"
+owed_a="$owed_bucket/DEMO-nextleg-${today}A-chief.md"
+owed_b="$owed_bucket/DEMO-nextleg-${today}B-chief.md"
+owed_c="$root/tester/owed-dst/DEMO-nextleg-${today}C-chief.md"
+owed_add() {
+    bash "$fixture_repo/scripts/handover/chief-kit/owe.sh" add --bucket "$owed_bucket" --chief A "$@" >/dev/null
+}
+owed_add --kind ruling --text 'chief must decide before dispatch'
+owed_add --kind step --key DEMO-12 --text 'DEMO-12 PR #12: inspect the fixture: owed → proof by 2099-12-01' \
+    --metadata '{"actor":"proof","action":"next-step","due":"2099-12-01","capability":"read-only proof worker","wake":"complete the accepted PR #12 remainder"}'
+owed_add --kind step --key DEMO-13 --text 'DEMO-13 PR #13: proof already due: owed → proof by 2020-12-01' \
+    --metadata '{"actor":"proof","action":"next-step","due":"2020-12-01","capability":"read-only proof worker","wake":"complete the accepted PR #13 remainder"}'
+owed_add --kind step --key DEMO-14 --text 'DEMO-14 PR #14: inspect after chief approval: owed → proof by 2099-12-01' \
+    --metadata '{"actor":"proof","action":"next-step","due":"2099-12-01","capability":"read-only proof worker","wake":"complete the accepted PR #14 remainder"}'
+owed_add --kind step --key DEMO-15 --text 'DEMO-15 PR #15: inspect the fixture: owed → proof by 2099-02-30' \
+    --metadata '{"actor":"proof","action":"next-step","due":"2099-02-30","capability":"read-only proof worker","wake":"complete the accepted PR #15 remainder"}'
+chief next --bucket owed-src --doc "$owed_a" >/dev/null 2>&1
+owed_add --kind ruling --text 'new chief ruling'
+for i in 7 8 9; do owed_add --kind step --text "fixture step $i"; done
+DIGEST_BUDGET_BYTES=1500 chief next --bucket owed-dst --doc "$owed_b" >/dev/null 2>&1
+owed_digest="${owed_b%.md}-DIGEST.md"
+check "4 forced overflow uses the successor command before the raw preview" \
+    "$(awk '/^Owed .*successor-owed.py/ { route = NR } /^over the digest budget .* ## Owed / { raw = NR } END { print (route && raw > route ? "yes" : "no") }' "$owed_digest")" "yes"
+check "4 small list stays inline" "$(grep -c '^- o1 ruling.*chief must decide' "${owed_a%.md}-DIGEST.md")" "1"
+owed_read() {
+    local executable script
+    read -r executable script < <(awk -F '\140' '/^Owed / { split($2, args, " "); print args[1], args[2] }' "$owed_digest")
+    [ "$executable" = python3 ] && [ "$script" = scripts/handover/chief-kit/successor-owed.py ] || return 1
+    (cd "$fixture_repo" && "$executable" "$script" "$owed_c" "$@")
+}
+owed_view="$(owed_read 2>&1)"
+check "4 unchanged blocking ruling, due or ambiguous proofs and new ruling stay visible" \
+    "$(printf '%s\n' "$owed_view" | grep -cE '^(- )?o[13456] ')" "5"
+check "4 unchanged delegated future proof is folded" "$(printf '%s\n' "$owed_view" | grep -c '1 unchanged delegated future proof')" "1"
+check "4 folded row is available verbatim by ID" "$(owed_read --id o2 | grep -c '^- o2 step,.*inspect the fixture')" "1"
+check "4 full snapshot retains every row" "$(grep -c '^- o[0-9]' "${owed_b%.md}-HANDOFF.md")" "9"
+owed_baseline="${owed_a%.md}-HANDOFF.md"
+sed 's/learnings in \*\*[^*]*-DIGEST.md\*\* and the full HANDOFF/learnings are in/' "$owed_b" > "$owed_b.new"
+mv "$owed_b.new" "$owed_b"
+check "4 legacy preface follows the same baseline" "$(owed_read | grep -c '1 unchanged delegated future proof')" "1"
+sed 's/proof already due/proof date changed in the successor/' "$owed_baseline" > "$owed_baseline.new"
+mv "$owed_baseline.new" "$owed_baseline"
+check "4 an existing ID with different text counts as changed" \
+    "$(owed_read | grep -c '5 new or changed')" "1"
+mv "$owed_baseline" "$owed_baseline.saved"
+owed_view="$(owed_read 2>&1)"
+check "4 missing baseline is reported and prints every current row" \
+    "$(printf '%s\n' "$owed_view" | grep -cE '^(Owed fallback:|- o[1-9] )')" "10"
+cp "$owed_baseline.saved" "$owed_baseline"
+sed -n '/^- o2 /p' "$owed_baseline.saved" >> "$owed_baseline"
+owed_view="$(owed_read 2>&1)"
+check "4 malformed baseline prints every current row" \
+    "$(printf '%s\n' "$owed_view" | grep -cE '^(Owed fallback:|- o[1-9] )')" "10"
+
+cp "$owed_baseline.saved" "$owed_baseline"
+owed_c="$root/tester/owed-normal/DEMO-nextleg-${today}C-chief.md"
+rm "$owed_digest"
+chief next --bucket owed-normal --doc "$owed_b" >/dev/null 2>&1
+check "4 ordinary capping names the owed overflow" \
+    "$(grep -c '^… +2 more .* ## Owed' "$owed_digest")" "1"
+check "4 the ordinary capped digest runs the helper and keeps the unchanged blocking obligation" \
+    "$(owed_read | grep -c '^o1 .*chief must decide')" "1"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }
