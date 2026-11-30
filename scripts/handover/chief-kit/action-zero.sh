@@ -163,17 +163,17 @@ if [ -n "$summary" ] && [ -z "${AZ_SUMMARY_INNER:-}" ]; then
     # shellcheck source=../../lib/himmel-tmp.sh
     . "$HERE/../../lib/himmel-tmp.sh"
     capdir="$(himmel_tmp_mkdir action-zero)" || { echo "action-zero: no scratch folder, --summary skipped" >&2; exit 2; }
-    cap="$capdir/capture"
+    capfile="$capdir/capture"
     trap 'rm -rf "$capdir"' EXIT
-    AZ_SUMMARY_INNER=1 bash "${BASH_SOURCE[0]}" "${inner[@]}" > "$cap" 2>&1; irc=$?
-    if cp "$cap" "$summary" 2>/dev/null; then
-        az_verdicts "$cap"
+    AZ_SUMMARY_INNER=1 bash "${BASH_SOURCE[0]}" "${inner[@]}" > "$capfile" 2>&1; irc=$?
+    if cp "$capfile" "$summary" 2>/dev/null; then
+        az_verdicts "$capfile"
         echo "full output: $summary"
     else
-        cat "$cap"
+        cat "$capfile"
         echo "warning: could not write $summary; the output above is the whole run" >&2
     fi
-    rm -f "$cap"
+    rm -f "$capfile"
     exit "$irc"
 fi
 ql="$repo/scripts/handover/queue-lock.sh"
