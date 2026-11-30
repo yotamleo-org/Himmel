@@ -81,7 +81,7 @@ find exactly once is refused rather than guessed at.
 
 Exit: 0 ok; 1 invalid spec, template drift or an existing brief; 2 usage.
 """
-import argparse, json, os, re, secrets, subprocess, sys
+import argparse, json, os, re, secrets, stat, subprocess, sys
 from datetime import date as _date
 
 TIER_CATEGORIES = ('design', 'unverified-finding', 'tier-return', 'operator-ruling')
@@ -293,9 +293,11 @@ def nogo_at_head(vdir, pr, head, skip, unread):
             continue
         for name in names:
             p = os.path.join(d, name)
-            if not name.endswith('.md') or name.startswith(('chief-go', 'delta-noop')) or os.path.islink(p) or not os.path.isfile(p):
+            if not name.endswith('.md') or name.startswith(('chief-go', 'delta-noop')):
                 continue
             try:
+                if not stat.S_ISREG(os.lstat(p).st_mode):
+                    continue
                 with open(p, encoding='utf-8', errors='replace') as f:
                     lines = f.read(8192).replace('\r', '').split('\n')
             except OSError:

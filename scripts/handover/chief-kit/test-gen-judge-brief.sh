@@ -669,6 +669,12 @@ else
     chmod 000 "$SROOT/$SSCOPE/verdicts/jn412a/judge.md"
     lspec u2 412 "$HEAD40" jn412b; lok "NO-GO at the head: a lone unreadable record dispatches and says it was not checked" u2
     has "NO-GO at the head: the unreadable record is named on stderr" "$(cat "$WORK/s.err")" "jn412a/judge"
+    printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/413"
+    vrec NO-GO jn413a judge "$HEAD40" 413
+    chmod 600 "$SROOT/$SSCOPE/verdicts/jn413a"
+    vrec NO-GO jn413b judge "$HEAD40" 413
+    lspec u3 413 "$HEAD40" jn413c; lrefused "NO-GO at the head: a qid folder that cannot be searched is named and a readable NO-GO elsewhere still refuses" u3 "jn413b/judge" "jn413a/judge"
+    chmod 700 "$SROOT/$SSCOPE/verdicts/jn413a"
 fi
 vrec NO-GO jx301 judge "$HEAD40" 301
 sspec s11 '["jk301"]'; srun s11
