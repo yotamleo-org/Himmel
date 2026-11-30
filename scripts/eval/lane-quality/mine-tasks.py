@@ -299,11 +299,6 @@ def scratch_dir(label):
 
 
 class OutputKeep:
-    """What a test printed, bounded as it is read: its first OUTPUT_FAILS failing lines, then its last OUTPUT_LINES.
-
-    Every line is cut to OUTPUT_WIDTH characters and indented four spaces, so no line of it can read as the
-    verdict or the accept line. Nothing is written to disk."""
-
     def __init__(self):
         self.n = 0
         self.fails = []
@@ -338,7 +333,6 @@ class OutputKeep:
 
 
 def pump(p, keep, timeout):
-    """Feed p's output to keep until p ends or timeout seconds pass; (ok, timed_out)."""
     fd = p.stdout.fileno()
     deadline = time.monotonic() + timeout
     left = timeout
@@ -369,9 +363,7 @@ def drain(p, keep):
 
 
 def run_hidden(task_dir, tree, timeout):
-    """Copy the tree, lay the hidden files over it, run each hidden test; (passed, total, lines).
-
-    The lines give each test's verdict, then the tail of its own output."""
+    """Copy the tree, lay the hidden files over it, run each hidden test; (passed, total, lines)."""
     task = json.load(open(os.path.join(task_dir, "task.json"), encoding="utf-8"))
     work = scratch_dir("lq-accept")
     home = os.path.join(work, "home")
