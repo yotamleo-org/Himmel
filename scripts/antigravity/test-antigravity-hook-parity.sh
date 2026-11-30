@@ -96,6 +96,8 @@ const hooksJson = read(".agents/hooks.json");
 const specNames = Object.keys(hooksJson);
 if (specNames.length !== 1) lines.push("SPEC-COUNT " + specNames.length + " (" + specNames.join(",") + ")");
 const spec = hooksJson[specNames[0]] || {};
+const installerName = (fs.readFileSync("scripts/antigravity/install-antigravity-backstop.sh", "utf8").match(/^\s*"(himmel-antigravity[a-z-]*)":\s*\{/m) || [])[1];
+if (specNames[0] !== installerName) lines.push("SPEC-NAME " + specNames[0] + " vs installer " + installerName);
 
 for (const ev of ["SessionStart", "Stop"]) {
   const arr = spec[ev] || [];
@@ -198,6 +200,7 @@ console.log(lines.join("\n"));
 field() { printf '%s\n' "$report" | sed -n "s/^$1 //p" | tr '\n' "${2:- }"; }
 
 assert_empty ".agents/hooks.json has exactly one named spec" "$(field SPEC-COUNT '|')"
+assert_empty ".agents/hooks.json spec shares the installer's backstop name, so a call runs once" "$(field SPEC-NAME '|')"
 assert_empty "all four Antigravity lifecycle events are wired" "$(field MISSING-EVENT)"
 assert_empty "every Antigravity hook handler carries an explicit timeout" "$(field NOTIMEOUT)"
 assert_empty "every Antigravity hook invokes antigravity-hook-adapter.sh" "$(field BADCMD)"
