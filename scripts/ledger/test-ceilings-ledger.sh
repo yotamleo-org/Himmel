@@ -150,12 +150,12 @@ lacks "a 5002-file range is never reported as none" "$out" "none for"
 out=$(under claude CLAUDECODE=1 -- --ids --range main...bigfeature); rc=$?
 eq "a 5002-file range with --ids: exit 0" "$rc" 0
 has "a 5002-file range with --ids prints the real rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
-mkdir -p "$work/nowc"
-printf '#!/bin/sh\nexit 1\n' > "$work/nowc/wc"
-chmod +x "$work/nowc/wc"
-out=$(under claude CLAUDECODE=1 PATH="$work/nowc:$PATH" -- "${range[@]}"); rc=$?
-eq "a failed line count: exit 1" "$rc" 1
-has "a failed line count is not read, never none" "$out" "CEILINGS: not read (cannot count the touched files)"
+mkdir -p "$work/noawk"
+printf '#!/bin/sh\ncat >/dev/null\nexit 1\n' > "$work/noawk/awk"
+chmod +x "$work/noawk/awk"
+out=$(under claude CLAUDECODE=1 PATH="$work/noawk:$PATH" -- "${range[@]}"); rc=$?
+eq "a failed row selection: exit 1" "$rc" 1
+has "a failed row selection is not read, never none" "$out" "CEILINGS: not read ("
 
 out=$(under claude CLAUDECODE=1 ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_MODEL=gpt-6.1-sol -- "${range[@]}")
 has "claudex env is withheld" "$out" "CEILINGS: withheld (non-Claude session:"

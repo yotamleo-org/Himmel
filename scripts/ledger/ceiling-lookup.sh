@@ -96,13 +96,10 @@ ledger_resolve "$REPO" || say "not read ($LEDGER_WHY)"
 [ -f "$LEDGER_PATH" ] && [ -r "$LEDGER_PATH" ] || say "not read (ledger unreadable: $LEDGER_PATH)"
 cur=$(ledger_current "$LEDGER_PATH") || say "not read (${cur:-malformed ledger})"
 
-ntlines=0
-[ -z "$TOUCHED" ] || ntlines=$(printf '%s\n' "$TOUCHED" | wc -l | tr -d ' ')
-case "$ntlines" in ''|*[!0-9]*) say "not read (cannot count the touched files)" ;; esac
-open_rows=$({ printf '%s\n' "$ntlines"; [ -z "$TOUCHED" ] || printf '%s\n' "$TOUCHED"; printf '%s\n' "$cur"; } | awk -F '\t' -v all="$ALL" '
-    NR == 1 { nt = $0 + 0; next }
-    NR <= nt + 1 { want[$0] = 1; next }
+open_rows=$({ [ -z "$TOUCHED" ] || printf '%s\n' "$TOUCHED"; printf '\001\n'; printf '%s\n' "$cur"; } | awk -F '\t' -v all="$ALL" '
+    !past { if ($0 == "\001") past = 1; else want[$0] = 1; next }
     $7 == "open" && (all == 1 || ($2 in want)) { print }
+    END { if (!past) exit 3 }
 ') || say "not read (cannot select the open rows)"
 rows=$(printf '%s\n' "$open_rows" | LC_ALL=C sort -t "$(printf '\t')" -k2,2 -s) || say "not read (cannot sort the open rows)"
 nrows=0
