@@ -15,7 +15,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"; SCRIPT="$HERE/headed-arm.sh"
 REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 TEMPLATE="$REPO_ROOT/docs/handover/signer-template.md"
 
-unset HEADED_ARM_LAUNCHER HEADED_ARM_LAUNCHER_ENV HEADED_ARM_LAUNCHER_ENV_LINES HEADED_ARM_RECORDER \
+unset DRY_LAUNCHER HEADED_ARM_LAUNCHER HEADED_ARM_LAUNCHER_ENV HEADED_ARM_LAUNCHER_ENV_LINES HEADED_ARM_RECORDER \
     HEADED_ARM_ALLOW_TICKET_DUP HEADED_ARM_HEADLESS CHIEF_CONTEXT SIGNER_PLUGIN_ROOT HIMMEL_INSTALLED_PLUGINS_JSON \
     HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC HIMMEL_HOLD_LABEL WRITE_HOLD_OK HIMMEL_WORKER_SESSION_TABS HEADED_ARM_HOLDS_PY \
     HIMMEL_CONSOLE HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_BRIDGE_SESSION HIMMEL_CONSOLE_NAME \
@@ -56,12 +56,16 @@ FOUR="HIMMEL_CONSOLE HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_BRIDGE_SES
 
 mk_plugin() {
     mkdir -p "$1/hooks"
-    if [ "$2" = 1 ]; then echo '# mode 3: HIMMEL_SIGNER' > "$1/hooks/guard-rm-writes.sh"; else echo '# mode 2 only' > "$1/hooks/guard-rm-writes.sh"; fi
+    if [ "$2" = 1 ]; then echo 'HIMMEL_SIGNER=1' > "$1/hooks/guard-rm-writes.sh"; else echo '# mode 2 only' > "$1/hooks/guard-rm-writes.sh"; fi
     if [ "$3" = 1 ]; then echo '{"command": "hooks/guard-rm-writes.sh"}' > "$1/hooks/hooks.json"; else echo '{}' > "$1/hooks/hooks.json"; fi
 }
 mk_plugin "$tmp/plug-ok" 1 1
 mk_plugin "$tmp/plug-lag" 0 1
 mk_plugin "$tmp/plug-nowire" 1 0
+mk_plugin "$tmp/plug-comment" 0 1
+echo '# HIMMEL_SIGNER is only named in this comment' > "$tmp/plug-comment/hooks/guard-rm-writes.sh"
+mk_plugin "$tmp/plug-mention" 1 0
+echo '{"note": "guard-rm-writes.sh is not registered here"}' > "$tmp/plug-mention/hooks/hooks.json"
 
 mk_doc() {
     sed -e 's/{{KEY}}/PROJ-9001/g;s/{{RELEASE}}/v9.9.9/g;s#{{SPEC}}#/b/spec.md#g;s#{{PLAN}}#/b/plan.md#g' \
@@ -165,6 +169,7 @@ child_has() { grep -q -E "^$2=" "$1/child-env"; }
 
 assert_child_clean() {
     local label="$1" d="$2" bad=""
+    [ -s "$d/child-env" ] || { echo "FAIL - $label: the child never ran, so its env proves nothing"; fails=$((fails+1)); return 0; }
     for n in $FOUR; do child_has "$d" "$n" && bad="$bad $n"; done
     [ -z "$bad" ] && echo "ok - $label: the child env has none of the four markers" || { echo "FAIL - $label: the child env carries:$bad"; fails=$((fails+1)); }
 }
@@ -184,15 +189,25 @@ for m in $FOUR; do
     d="$tmp/arm-le-$m"; mk_arm_stub "$d" "sgn-le-$m"
     arm "$d" "sgn-le-$m" "HEADED_ARM_LAUNCHER_ENV=$m=1"; wait_child "$d" || true
     assert_child_clean "T1 channel launcher-env $m" "$d"
+    d="$tmp/arm-ln-$m"; mk_arm_stub "$d" "sgn-ln-$m"
+    arm "$d" "sgn-ln-$m" "HEADED_ARM_LAUNCHER_ENV_LINES=$m=1"; wait_child "$d" || true
+    assert_child_clean "T1 channel launcher-env-lines $m" "$d"
     d="$tmp/arm-ks-$m"; mk_arm_stub "$d" "sgn-ks-$m"; echo "$m=1" > "$d/stub-env"
     arm "$d" "sgn-ks-$m"; wait_child "$d" || true
     assert_child_clean "T1 channel konsole-env $m" "$d"
 done
 
+d="$tmp/arm-ovr"; mk_arm_stub "$d" sgn-ovr
+arm "$d" sgn-ovr "HEADED_ARM_LAUNCHER_ENV=HIMMEL_SIGNER=0 HIMMEL_SIGN_KEY=OTHER-1"; rc=$?; wait_child "$d" || true
+check "T1 launcher-env override: exit 0" "$rc" "0"
+grep -q '^HIMMEL_SIGNER=1$' "$d/child-env" && echo "ok - T1 launcher-env override: HIMMEL_SIGNER stays 1" || { echo "FAIL - T1 launcher-env override: HIMMEL_SIGNER stays 1"; fails=$((fails+1)); }
+grep -q '^HIMMEL_SIGN_KEY=PROJ-9001$' "$d/child-env" && echo "ok - T1 launcher-env override: HIMMEL_SIGN_KEY stays the doc's" || { echo "FAIL - T1 launcher-env override: HIMMEL_SIGN_KEY stays the doc's"; fails=$((fails+1)); }
+
 d="$tmp/arm-hold"; mk_arm_stub "$d" sgn-hold
 arm "$d" sgn-hold HIMMEL_HOLD_KEY=PROJ-9001 "HIMMEL_HOLD_DOC=$tmp/doc.md"; rc=$?; wait_child "$d" || true
 check "T1 no holds: exit 0" "$rc" "0"
 [ ! -e "$d/holds.py.called" ] && echo "ok - T1 no holds: holds.py never called" || { echo "FAIL - T1 no holds: holds.py never called"; fails=$((fails+1)); }
+[ -s "$d/child-env" ] && echo "ok - T1 no holds: the child ran (positive control)" || { echo "FAIL - T1 no holds: the child ran (positive control)"; fails=$((fails+1)); }
 child_has "$d" HIMMEL_HOLD_KEY && { echo "FAIL - T1 no holds: HIMMEL_HOLD_KEY reached the child"; fails=$((fails+1)); } || echo "ok - T1 no holds: HIMMEL_HOLD_KEY did not reach the child"
 
 d="$tmp/arm-tab"; mk_arm_stub "$d" sgn-tab
@@ -212,6 +227,10 @@ check "T2 lagging plugin (no HIMMEL_SIGNER in the guard): exit 2" "$rc" "2"
 contains "T2 lagging plugin: names mode 3" "$out" "mode 3"
 out="$(dry "$tmp/plug-nowire" "$tmp/doc.md")"; rc=$?
 check "T2 plugin whose hooks.json does not wire the guard: exit 2" "$rc" "2"
+out="$(dry "$tmp/plug-comment" "$tmp/doc.md")"; rc=$?
+check "T2 guard that names HIMMEL_SIGNER only in a comment: exit 2" "$rc" "2"
+out="$(dry "$tmp/plug-mention" "$tmp/doc.md")"; rc=$?
+check "T2 hooks.json that mentions the guard without registering it: exit 2" "$rc" "2"
 out="$(dry "$tmp/plug-missing" "$tmp/doc.md")"; rc=$?
 check "T2 plugin root that does not exist: exit 2" "$rc" "2"
 
@@ -272,9 +291,9 @@ EOF
     for tok in $envline; do
         case "$tok" in HIMMEL_SIGN*=*|CLAUDE_CODE_EFFORT_LEVEL=*|WORKER_SESSION_JIRA_STATUS=*) sig_kvs+=("$tok") ;; esac
     done
-    r_sig="$(node "$tmp/walk.mjs" "$dist" "${sig_kvs[@]}" 2>&1)"
+    r_sig="$(TMPDIR="$tmp" node "$tmp/walk.mjs" "$dist" "${sig_kvs[@]}" 2>&1)"
     contains "T3 walk: an ancestor with the signer env is allowed" "$r_sig" '"stop":"allow"'
-    r_leg="$(node "$tmp/walk.mjs" "$dist" HIMMEL_CONSOLE_LEG=1 2>&1)"
+    r_leg="$(TMPDIR="$tmp" node "$tmp/walk.mjs" "$dist" HIMMEL_CONSOLE_LEG=1 2>&1)"
     contains "T3 walk: the worker control (HIMMEL_CONSOLE_LEG=1) is refused" "$r_leg" '"stop":"refuse"'
     contains "T3 walk: the refusal names the marker" "$r_leg" 'HIMMEL_CONSOLE_LEG=1'
 fi

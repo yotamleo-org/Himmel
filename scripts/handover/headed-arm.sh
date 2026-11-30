@@ -336,7 +336,7 @@ fi
 # The chief parent defaults to Opus (default parent tier);
 # Fable is the escalation target, reached only via an explicit [model].
 NAME="$1"; DOC="$2"; SIGNAL="$3"; DEADLINE="$4"; LOG="$5"; MODEL="${6:-claude-opus-5-5}"
-[ "$ROLE" != "signer" ] || [ "$#" -ge 6 ] || MODEL="claude-sonnet-5-5"
+[ "$ROLE" != "signer" ] || [ -n "${6:-}" ] || MODEL="claude-sonnet-5-5"
 # --context resolution (shared via scripts/lib/chief-context.sh), arming-time
 # only (see the header comment above). Direct chiefs default to 1m/auto;
 # non-chief wrapper profiles retain their configured mode. A positional
@@ -654,22 +654,6 @@ if [ "$ROLE" = "signer" ]; then
     SIGNER_SCRUB=(HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_BRIDGE_SESSION HIMMEL_CONSOLE HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_WORKDIR HIMMEL_CHIEF_PREDECESSOR HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_NAME)
     for _n in "${SIGNER_SCRUB[@]}"; do ROLE_ENV_UNSET="${ROLE_ENV_UNSET:+$ROLE_ENV_UNSET }-u $_n"; done
     unset -v HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC HIMMEL_HOLD_LABEL WRITE_HOLD_OK
-    _kept_env=""
-    set -f
-    for _tok in $LAUNCHER_ENV; do
-        _drop=0
-        for _n in "${SIGNER_SCRUB[@]}"; do [ "${_tok%%=*}" = "$_n" ] && _drop=1; done
-        [ "$_drop" = 1 ] || _kept_env="${_kept_env:+$_kept_env }$_tok"
-    done
-    set +f
-    LAUNCHER_ENV="$_kept_env"
-    _kept_lines=()
-    for _l in ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"}; do
-        _drop=0
-        for _n in "${SIGNER_SCRUB[@]}"; do [ "${_l%%=*}" = "$_n" ] && _drop=1; done
-        [ "$_drop" = 1 ] || _kept_lines+=("$_l")
-    done
-    LAUNCHER_ENV_LINES=(${_kept_lines[@]+"${_kept_lines[@]}"})
 
     if [ "${LAUNCHER##*/}" != "claude" ]; then
         echo "headed-arm.sh: --role signer needs the native claude launcher, got: $LAUNCHER" >&2
@@ -684,7 +668,6 @@ if [ "$ROLE" = "signer" ]; then
         *)  _signer_doc="$REPO/$DOC" ;;
     esac
     [ -r "$_signer_doc" ] || { echo "headed-arm.sh: signer doc $_signer_doc is not readable" >&2; exit 2; }
-    _signer_lock_token=""
     for _h in key release spec plan spec-return plan-return lock-token; do
         _v=""
         _hit=0
@@ -710,6 +693,24 @@ if [ "$ROLE" = "signer" ]; then
     SIGNER_ENV+=("HIMMEL_SIGNER=1" "HIMMEL_SIGNER_DOC=$_signer_doc" "CLAUDE_CODE_EFFORT_LEVEL=medium" "WORKER_SESSION_JIRA_STATUS=0")
     [ -z "${JIRA_PROJECT_KEY:-}" ] || SIGNER_ENV+=("JIRA_PROJECT_KEY=$JIRA_PROJECT_KEY")
     [ -z "${HANDOVER_DIR:-}" ] || SIGNER_ENV+=("HANDOVER_DIR=$HANDOVER_DIR")
+    SIGNER_DROP=("${SIGNER_SCRUB[@]}")
+    for _kv in "${SIGNER_ENV[@]}"; do SIGNER_DROP+=("${_kv%%=*}"); done
+    _kept_env=""
+    set -f
+    for _tok in $LAUNCHER_ENV; do
+        _drop=0
+        for _n in "${SIGNER_DROP[@]}"; do [ "${_tok%%=*}" = "$_n" ] && _drop=1; done
+        [ "$_drop" = 1 ] || _kept_env="${_kept_env:+$_kept_env }$_tok"
+    done
+    set +f
+    LAUNCHER_ENV="$_kept_env"
+    _kept_lines=()
+    for _l in ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"}; do
+        _drop=0
+        for _n in "${SIGNER_DROP[@]}"; do [ "${_l%%=*}" = "$_n" ] && _drop=1; done
+        [ "$_drop" = 1 ] || _kept_lines+=("$_l")
+    done
+    LAUNCHER_ENV_LINES=(${_kept_lines[@]+"${_kept_lines[@]}"})
 
     _signer_root="${SIGNER_PLUGIN_ROOT:-}"
     if [ -z "$_signer_root" ]; then
@@ -717,8 +718,8 @@ if [ "$ROLE" = "signer" ]; then
         # shellcheck disable=SC2016  # $k is a jq --arg
         _signer_root="$(jq -r --arg k 'himmel-ops@himmel' '(.plugins[$k] // []) | (map(select(.scope == "user"))[0] // .[0]) | .installPath // empty' "$_installed_json" 2>/dev/null)" || _signer_root=""  # swallow-ok: an unreadable installed-plugins state means no plugin; the refusal below names it
     fi
-    if [ -z "$_signer_root" ] || ! grep -q 'HIMMEL_SIGNER' "$_signer_root/hooks/guard-rm-writes.sh" 2>/dev/null \
-        || ! grep -q 'guard-rm-writes\.sh' "$_signer_root/hooks/hooks.json" 2>/dev/null; then
+    if [ -z "$_signer_root" ] || ! grep -v '^[[:space:]]*#' "$_signer_root/hooks/guard-rm-writes.sh" 2>/dev/null | grep -q 'HIMMEL_SIGNER' \
+        || ! jq -e '[.. | objects | .command? | strings | select(contains("guard-rm-writes.sh"))] | length > 0' "$_signer_root/hooks/hooks.json" >/dev/null 2>&1; then
         echo "headed-arm.sh: the installed himmel-ops plugin (${_signer_root:-not found}) lacks guard-rm-writes mode 3 (HIMMEL_SIGNER); run himmel-update first" >&2
         exit 2
     fi
