@@ -640,14 +640,16 @@ exec "$REALGIT" "\$@"
 EOF
 chmod +x "$RACE/shim/git"
 side_of() { "$REALGIT" -C "$1" -c user.name=t -c user.email=t@t commit-tree "$("$REALGIT" -C "$1" rev-parse 'HEAD^{tree}')" -p "$("$REALGIT" -C "$1" rev-parse HEAD)" -m side; }
-pull_out="$(RACE_SIDE="$(side_of "$RACE/p2")" GIT_EXEC_PATH="$RACE/shim" "$REALGIT" -C "$RACE/p2" pull --ff-only 2>&1)"; pull_rc=$?
-check "30 fixture: the side commit exists in the primary" "$(git -C "$RACE/p" cat-file -t "$(side_of "$RACE/p")" 2>/dev/null)" "commit"
+SIDE_P="$(side_of "$RACE/p")"; SIDE_P2="$(side_of "$RACE/p2")"
+check "30 fixture: the primary's side commit exists" "$(git -C "$RACE/p" cat-file -t "$SIDE_P" 2>/dev/null)" "commit"
+check "30 fixture: the control checkout's side commit exists" "$(git -C "$RACE/p2" cat-file -t "$SIDE_P2" 2>/dev/null)" "commit"
+pull_out="$(RACE_SIDE="$SIDE_P2" GIT_EXEC_PATH="$RACE/shim" "$REALGIT" -C "$RACE/p2" pull --ff-only 2>&1)"; pull_rc=$?
 check "30 control: the injected race makes a plain pull fail" "$pull_rc" 128
 contains "30 control: with the multiple-branches error" "$pull_out" "multiple branches"
 check "30 fixture: the primary's fetch mapping leaves main out" "$(git -C "$RACE/p" config remote.origin.fetch)" "+refs/heads/feat:refs/remotes/origin/feat"
 check "30 fixture: the primary sits at its clone commit, behind origin" "$([ -n "$RACE_START" ] && [ "$(git -C "$RACE/p" rev-parse HEAD)" = "$RACE_START" ] && [ "$RACE_START" != "$RACE_TIP" ] && echo behind)" "behind"
 fixture
-RACE_SIDE="$(side_of "$RACE/p")" WM_GIT="$RACE/shim/git" WM_PRIMARY="$RACE/p" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+RACE_SIDE="$SIDE_P" WM_GIT="$RACE/shim/git" WM_PRIMARY="$RACE/p" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "30: a wrap whose pull step overlaps another fetch: rc 0" "$rc" 0
 check "30: the primary holds origin's tip" "$(git -C "$RACE/p" rev-parse HEAD)" "$RACE_TIP"
 contains "30: the shim wrote a second for-merge line after the script's own fetch" "$(cat "$RACE/p/.git/FETCH_HEAD")" "branch feat of other"
