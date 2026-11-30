@@ -101,7 +101,7 @@ them the card has line 1 and the session line only. The bridge bot is same-uid, 
 are the agent's words, marked so; root's notice holds the verified command, the nonce and
 the `Does:` line. The card has no `Does:` line on purpose: a reading on a same-uid card would
 be the agent's text claiming to be root's. The description is redacted in the hook before it
-reaches this card, so a token in it never leaves the host.
+reaches this card, so a secret shape the redactor knows (a token, a key, a password flag) never leaves the host in it.
 It exits 0 once the card is sent, 5 when there is no bridge token or the send fails, and 2
 for an id that is not 8 base32 characters. The sudo kind's card keeps `read the
 notice-bot message, then approve` with the same session and chief words. An Approve tap asks for the nonce and the
@@ -323,7 +323,7 @@ misreads), which is why the notice shows the script text and marks a shell.
 the reading in the record under `does` (so it is in the record's hash and in an attached
 `request.json`, and never in the grant). It never reads session text, the classifier's reason
 or a model: the reading follows the bytes, `/proc`, the passwd database and the signal table.
-It is not redacted, because it quotes only words the command body below it already shows.
+It is not redacted: it quotes words the command body below it already shows unredacted, and for `kill` the process name and owner root read from `/proc` at that moment (a snapshot, read once; the grant binds the exact bytes, not the process).
 
 - **The gate.** One left-to-right scan. Outside quotes only letters, digits, `_ . / : = @ % + , -`,
   space and tab are plain; any other character stops the scan, among them `; & | < > ( ) $`,

@@ -1846,10 +1846,10 @@ new_root gplain; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 out=$(gpl 0 "$GCMD" 'Fetches a demo package and prints a cow' '[Code from External] fetches a package from the web'); id=$(rid "$out")
 text=$(tg notice sendMessage text); n=$(state_nonce "$id")
 assert_eq "RED HIMMEL-10735: line 1 is the reply, with the nonce and the code slot" "approve $id <b>$n</b> &lt;code&gt; → run once · deny $id $n → refuse" "$(printf '%s\n' "$text" | sed -n 1p)"
-assert_eq "RED HIMMEL-10735: line 2 is the agent's own description, marked as its claim" "The agent says: Fetches a demo package and prints a cow" "$(printf '%s\n' "$text" | sed -n 3p)"
-assert_eq "RED HIMMEL-10735: line 3 is the refusal reason in plain words" "The classifier says: Code from External — fetches a package from the web" "$(printf '%s\n' "$text" | sed -n 4p)"
-assert_eq "RED HIMMEL-10735: line 4 is the raw command, marked unverified" "Command (unverified): \$ $GCMD" "$(printf '%s\n' "$text" | sed -n 5p)"
-assert_eq "RED HIMMEL-10735: line 5 says there is no chief view" "Chief: no view" "$(printf '%s\n' "$text" | sed -n 6p)"
+assert_eq "RED HIMMEL-10735: line 3 is the agent's own description, marked as its claim" "The agent says: Fetches a demo package and prints a cow" "$(printf '%s\n' "$text" | sed -n 3p)"
+assert_eq "RED HIMMEL-10735: line 4 is the refusal reason in plain words" "The classifier says: Code from External — fetches a package from the web" "$(printf '%s\n' "$text" | sed -n 4p)"
+assert_eq "RED HIMMEL-10735: line 5 is the raw command, marked unverified" "Command (unverified): \$ $GCMD" "$(printf '%s\n' "$text" | sed -n 5p)"
+assert_eq "RED HIMMEL-10735: line 6 says there is no chief view" "Chief: no view" "$(printf '%s\n' "$text" | sed -n 6p)"
 headlen=$(printf '%s\n' "$text" | sed -n '1,/^Session:/p' | sed '$d' | python3 -I -c 'import sys; print(len(sys.stdin.read()))')
 if [ "$headlen" -gt 0 ] && [ "$headlen" -le 507 ]; then pass "RED HIMMEL-10735: the head above Session is at most 507 characters ($headlen)"; else fail "RED HIMMEL-10735: the head above Session is at most 507 characters" "$headlen"; fi
 assert_absent "RED HIMMEL-10735: TRUNCATED never leads a short ask" "TRUNCATED" "$text"
@@ -2023,9 +2023,9 @@ route = open(sys.argv[2]).read()
 if len(sys.argv) > 4 and sys.argv[4] == "mutate":
     route = route.replace('args[0] === "--doc"', 'args[0] === "--doc" || args[0] === "--new"')
 line = [l for l in route.splitlines() if 'verb === "reply" || verb === "receipt"' in l and "while" in l][0]
-a = set(re.findall(r'args\[0\] === "(--[a-z]+)"', line))
+a = set(re.findall(r'args\[0\] === "(--[a-z0-9-]+)"', line))
 lint = open(sys.argv[3]).read()
-b = set(re.findall(r'"(--[a-z]+)"', re.search(r"FLAGS = \{([^}]*)\}", lint).group(1)))
+b = set(re.findall(r'"(--[a-z0-9-]+)"', re.search(r"FLAGS = \{([^}]*)\}", lint).group(1)))
 c = set(getattr(s, "R1_FLAGS", ()))
 print("equal" if a == b == c and a else "differ")
 T12PY

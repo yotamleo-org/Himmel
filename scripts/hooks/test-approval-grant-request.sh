@@ -47,6 +47,7 @@ CMD='npx --yes cowsay@1.6.0 N4198-probe'
 pending() { printf 'result=pending id=abcdefgh expires=%s operator=4242\n' "$(($(date +%s) + ${1:-600}))" > "$TMP/reply"; }
 pending
 printf 'result=approved\n' > "$TMP/status"
+unset HOOK_RUN
 H_TOK="ghp_$(printf 'Q7XRk3m4p5q6W8e9T2y1U0iOpAsDfGhJkLz')"
 grants() { printf 'result=mode mode=all enabled=%s run_enabled=true classifier_requests=true grant_enabled=%s\n' "$1" "$2" > "$TMP/mode"; }
 grants true true
