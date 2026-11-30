@@ -183,6 +183,16 @@ assert_eq "missing tsv: model_rate_known" "$model_rate_known" "0"
 assert_eq "missing tsv: read_savings_rate" "$read_savings_rate" "0.00000000"
 MODEL_PRICES_TSV="$PRICES_REAL"
 
+PROBE_SH=$'trap \'printf "\\nPRICES=%s\\n" "$MODEL_PRICES_TSV"\' EXIT; source "$1"'
+PROBE_HOME=$(mktemp -d) || exit 1
+STATUSLINE_PRICES=$(printf '%s' '{"model":{"display_name":"T","id":"claude-opus-5-5"},"cwd":"/tmp"}' \
+    | HOME="$PROBE_HOME" bash -c "$PROBE_SH" _ "$STATUSLINE" 2>/dev/null | sed -n 's/^PRICES=//p')
+rm -rf "$PROBE_HOME"
+MODEL_PRICES_TSV="$STATUSLINE_PRICES"
+get_model_savings_rate "claude-opus-5-5"
+assert_eq "the path statusline.sh sets reaches a tsv that prices a known model" "$model_rate_known" "1"
+MODEL_PRICES_TSV="$PRICES_REAL"
+
 # ── compute_cache_ttl tests ────────────────────────────────
 NOW=$(date +%s)
 
@@ -730,8 +740,8 @@ fi
 # ── unknown-model net carries `?`; recognised does not ─────
 # PAIRED on purpose: "mark every net" would pass the unknown half but FAIL
 # the known half — that is the whole point of pairing them. Both calls share
-# the SAME fixture, so the only difference is the marker (an unknown model is
-# priced at Sonnet rates, same as claude-sonnet, so the numbers are identical).
+# the SAME fixture, so the only difference is the marker (an unknown model has
+# no tsv row and is priced at 0; the known one reads a one-row fixture).
 # period=month + a per-window cache touches neither the shared all-stats cache
 # nor spawns a rebuild; the session-row net depends only on the transcript + the
 # rate card, not the all-sessions cache.
