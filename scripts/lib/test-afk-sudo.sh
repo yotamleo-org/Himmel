@@ -576,6 +576,7 @@ printf '%s\n' "$@" > "$CURL_ARGS"
 cat > "$CURL_STDIN"
 # CURL_HTTP_ERR: Telegram answers 400; only curl's --fail turns that into a non-zero exit.
 for a in "$@"; do [ -n "${CURL_HTTP_ERR:-}" ] && [ "$a" = -fsS ] && exit 22; done
+for a in "$@"; do [ -n "${CURL_ERR_CHAT:-}" ] && [ "$a" = "chat_id=$CURL_ERR_CHAT" ] && exit 22; done
 exit 0
 FAKECURL
 chmod +x "$FAKE/sudo" "$FAKE/curl"
@@ -598,6 +599,7 @@ echo "== a grant ask gets its Approve card in the chief's bridge chat =="
 card() {
     PATH="$FAKE:$PATH" TELEGRAM_ENV="${CARD_ENV:-$tmp/bridge.env}" CURL_ARGS="$tmp/curl.args" CURL_STDIN="$tmp/curl.stdin" \
         HIMMEL_CONFIG_DIR="${CARD_CONF:-$tmp/no-conf}" TELEGRAM_ACCESS_PATH="${CARD_ACCESS:-$tmp/no-access.json}" \
+        AFK_SUDO_CONFIG="${CARD_SUDO:-$tmp/no-sudo.json}" CURL_ERR_CHAT="${CARD_ERR_CHAT:-}" \
         HIMMEL_CONSOLE_NAME="${CARD_CHIEF-AO-roadmap-chief}" bash "$REPO_ROOT/scripts/lib/afk-sudo-request" "$@" 2>&1
 }
 card_out=$(card --card abcdefgh --operator 4242 --session S1); card_rc=$?
@@ -631,6 +633,51 @@ printf '{"allowFrom": ["4242"]}\n' > "$tmp/ny-unlisted.json"
 : > "$tmp/curl.args"
 card_out=$(CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/ny-unlisted.json" card --card abcdefgh --operator 4242 --session S1)
 assert_contains "needs-you not listed as a reply group: the card goes to the DM" "chat_id=4242" "$(cat "$tmp/curl.args")"
+
+echo "== HIMMEL-11851: the Approve card goes to the sudo-asks group first, then needs-you, then the DM =="
+SC=-5333001590
+printf '{"operator_id": 4242, "notice_chat_id": %s}\n' "$SC" > "$tmp/sudo-conf.json"
+printf '{"allowFrom": ["4242"], "groups": {"%s": {"mode": "reply"}, "%s": {"allowFrom": ["4242"]}}}\n' "$NY" "$SC" > "$tmp/sc-access.json"
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/sc-access.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
+assert_eq "--card exits 0 once the card is in the sudo-asks group" 0 "$card_rc"
+assert_contains "RED HIMMEL-11851: with notice_chat_id set, the card goes to the sudo-asks group" "chat_id=$SC" "$(cat "$tmp/curl.args")"
+assert_contains "the call log records the send to the sudo-asks group" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
+assert_absent "with notice_chat_id set, the card does not also go to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args.all")"
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+card_out=$(CARD_ERR_CHAT="$SC" CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/sc-access.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
+assert_eq "the bridge bot not in the sudo-asks group: --card still exits 0" 0 "$card_rc"
+assert_contains "the bridge bot not in the sudo-asks group: the send to it was tried first" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
+assert_contains "the bridge bot not in the sudo-asks group: the card falls back to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args")"
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/ny-access.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
+assert_eq "the sudo-asks group not listed in access.json: --card exits 0" 0 "$card_rc"
+assert_absent "the sudo-asks group not listed in access.json (the bridge would ignore its replies): no send to it" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
+assert_contains "the sudo-asks group not listed in access.json: the card goes to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args")"
+printf '{"allowFrom": ["4242"], "groups": {"%s": {"mode": "reply"}, "%s": {"allowFrom": ["999"]}}}\n' "$NY" "$SC" > "$tmp/sc-other.json"
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/sc-other.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
+assert_eq "the sudo-asks group whose allowFrom leaves out the operator: --card still exits 0" 0 "$card_rc"
+assert_absent "the sudo-asks group whose allowFrom leaves out the operator: no send to it" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
+assert_contains "the sudo-asks group whose allowFrom leaves out the operator: the card goes to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args")"
+printf '{"allowFrom": ["4242"], "groups": {"%s": {"mode": "reply"}, "%s": {"allowFrom": "14242"}}}\n' "$NY" "$SC" > "$tmp/sc-str-allow.json"
+: > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/sc-str-allow.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
+assert_eq "an allowFrom written as a string: --card still exits 0" 0 "$card_rc"
+assert_absent "an allowFrom written as a string that merely contains the operator id is not a list: no send to the sudo-asks group" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
+assert_contains "an allowFrom written as a string: the card goes to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args")"
+for bad in false '["4242", 4242]'; do
+    printf '{"allowFrom": ["4242"], "groups": {"%s": {"mode": "reply"}, "%s": {"allowFrom": %s}}}\n' "$NY" "$SC" "$bad" > "$tmp/sc-bad-allow.json"
+    : > "$tmp/curl.args"; : > "$tmp/curl.args.all"
+    card_out=$(CARD_SUDO="$tmp/sudo-conf.json" CARD_CONF="$tmp/ny-conf" CARD_ACCESS="$tmp/sc-bad-allow.json" card --card abcdefgh --operator 4242 --session S1); card_rc=$?
+    assert_eq "an allowFrom of $bad: --card still exits 0" 0 "$card_rc"
+    assert_absent "an allowFrom of $bad is not a list of id strings: no send to the sudo-asks group" "chat_id=$SC" "$(cat "$tmp/curl.args.all")"
+    assert_contains "an allowFrom of $bad: the card goes to needs-you" "chat_id=$NY" "$(cat "$tmp/curl.args")"
+done
+printf '{"operator_id": 4242, "notice_chat_id": "%s"}\n' "$SC" > "$tmp/sudo-str.json"
+: > "$tmp/curl.args"
+card_out=$(CARD_SUDO="$tmp/sudo-str.json" CARD_ACCESS="$tmp/sc-access.json" card --card abcdefgh --operator 4242 --session S1)
+assert_contains "a notice_chat_id written as a string is unset: the card goes to the DM" "chat_id=4242" "$(cat "$tmp/curl.args")"
 
 echo "== HIMMEL-10735: the grant card says in plain words what it grants =="
 card_text() { awk '/^text=/{f=1; sub(/^text=/, "")} /^--data-urlencode$/{f=0} f' "$tmp/curl.args"; }
