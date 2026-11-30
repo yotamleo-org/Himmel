@@ -3268,7 +3268,7 @@ ${_sel_list}
 fi
 pr_cap_set=""
 if [ -n "$impacted_from_base" ]; then
-  if ! pr_cap_set=$(bash "$REPO_ROOT/scripts/cr/impacted-suites.sh" "${impacted_from_base}..HEAD" --shell 2>/dev/null); then
+  if ! pr_cap_set=$(bash "$REPO_ROOT/scripts/cr/impacted-suites.sh" "${impacted_from_base}..HEAD" --shell); then
     echo "run-shell-tests.sh: impacted-suites.sh could not list the suites impacted since ${impacted_from_base} — refusing to guess which cap overruns fail the run" >&2
     exit 2
   fi
