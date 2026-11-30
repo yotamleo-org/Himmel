@@ -49,36 +49,36 @@ export function scanAgentSetup(env: Env, now: number): AgentSetup {
   const home = env.HOME ?? homedir();
   if (!home) return { state: "absent", scanned_at, reason: "HOME is not set, so no user scope can be read", sources: [], rows: [] };
   const repo = env.HIMMEL_REPO || process.cwd();
-  const label = (p: string) => (p.startsWith(home + "/") ? "~" + p.slice(home.length) : p);
+  const label = (p: string) => text(p.startsWith(home + "/") ? "~" + p.slice(home.length) : p);
   const sources: Source[] = [], rows: Row[] = [];
   const source = (harness: string, path: string, state: State) => sources.push({ harness, path: label(path), state });
   const noList = (harness: string, path: string, kind: string, names: string[]) => {
-    for (const item of names.slice(0, MAX_LISTED)) rows.push({ harness, scope: "user", source: label(path), kind, item, verdict: "no-list", fix: "" });
+    for (const item of names.slice(0, MAX_LISTED)) rows.push({ harness, scope: "user", source: label(path), kind, item: text(item), verdict: "no-list", fix: "" });
   };
 
   const profiles = [{ dir: join(home, ".claude"), full: true }, ...PROFILES.map((p) => ({ dir: join(home, p), full: false }))];
-  let claudeState: State = "absent";
+  const addClaude = (items: [string, string, boolean][], from: string) => {
+    for (const [kind, item, approved] of items) rows.push({ harness: "Claude Code", scope: "user", source: label(from), kind, item: text(item), verdict: approved ? "approved" : "unapproved", fix: approved ? "" : FIX[kind] });
+  };
   for (const { dir, full } of profiles) {
     const file = join(dir, "settings.json"), s = readJson(file);
     if (s.state === "absent" && !full) continue;
-    const skills = join(dir, "skills");
     let state: State = s.state;
-    if (s.state === "ok" && isObj(s.v)) {
-      const items = shared.scan(s.v, repo, full ? { skillsDir: skills } : { noHooks: true }) as [string, string, boolean][];
-      for (const [kind, item, approved] of items) rows.push({ harness: "Claude Code", scope: "user", source: label(kind === "skill" ? skills : file), kind, item: text(item), verdict: approved ? "approved" : "unapproved", fix: approved ? "" : FIX[kind] });
-    } else if (s.state === "ok") state = "error";
-    else if (s.state === "absent" && full) {
-      const items = shared.scan({}, repo, { skillsDir: skills }) as [string, string, boolean][];
-      for (const [kind, item, approved] of items) rows.push({ harness: "Claude Code", scope: "user", source: label(skills), kind, item: text(item), verdict: approved ? "approved" : "unapproved", fix: approved ? "" : FIX[kind] });
-      state = existsSync(skills) ? "ok" : "absent";
+    if (s.state === "ok") {
+      if (isObj(s.v)) addClaude(shared.scan(s.v, repo, full ? {} : { noHooks: true }), file);
+      else state = "error";
     }
-    if (state === "ok" || (state === "error" && claudeState === "absent")) claudeState = state;
-    if (full || state !== "absent") source(full ? "Claude Code" : "Claude Code lane profile", file, state);
+    source(full ? "Claude Code" : "Claude Code lane profile", file, state);
+    if (!full) continue;
+    const skills = join(dir, "skills");
+    if (isDir(skills)) {
+      try { addClaude(shared.scan({}, repo, { skillsDir: skills }), skills); source("Claude Code skills", skills, "ok"); } catch { source("Claude Code skills", skills, "error"); }
+    } else source("Claude Code skills", skills, existsSync(skills) ? "error" : "absent");
   }
 
-  const codex = join(home, ".codex", "config.toml"), c = readText(codex);
+  const codex = join(env.CODEX_HOME || join(home, ".codex"), "config.toml"), c = readText(codex);
   source("Codex", codex, c.state);
-  if (c.state === "ok") noList("Codex", codex, "mcp", [...new Set([...c.v!.matchAll(/^\s*\[mcp_servers\.["']?([\w.@:+-]+?)["']?(?:\.[\w-]+)?\]\s*$/gm)].map((m) => m[1]))].filter((n) => NAME.test(n)));
+  if (c.state === "ok") noList("Codex", codex, "mcp", [...new Set([...c.v!.matchAll(/^\s*\[mcp_servers\.["']?([\w.@:+-]+?)["']?(?:\.[\w-]+)?\]\s*(?:#.*)?$/gm)].map((m) => m[1]))].filter((n) => NAME.test(n)));
 
   const gemini = join(home, ".gemini", "settings.json"), g = readJson(gemini);
   source("Gemini", gemini, g.state);

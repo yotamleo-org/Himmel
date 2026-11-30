@@ -4,7 +4,7 @@ import { esc } from "./render.js";
 
 const VERDICT = {
   unapproved: ["unapproved", "not on scripts/lib/approved-user-scope.json"],
-  approved: ["approved", "on scripts/lib/approved-user-scope.json"],
+  approved: ["approved", "on scripts/lib/approved-user-scope.json, or an env key that list does not forbid"],
   "no-list": ["no list", "himmel has no approved list for this harness, so it only shows what is there"],
 };
 const mark = (v) => `<span class="mk ${esc(v)}" title="${esc((VERDICT[v] || [v, ""])[1])}">${esc((VERDICT[v] || [v])[0])}</span>`;
@@ -32,7 +32,7 @@ export function renderAgentSetup(model) {
   const tables = harnesses.map((h) => table(h, model.rows.filter((r) => r.harness === h))).join("");
   const none = model.rows.length ? "" : `<p class="sub">${esc(model.reason || "Nothing was found in the user scope.")}</p>`;
   const bad = model.rows.filter((r) => r.verdict === "unapproved").length;
-  const sum = model.rows.length ? `<p class="sub" id="agent-setup-sum">${bad ? `${bad} unapproved item${bad === 1 ? "" : "s"}` : "No unapproved items"} across ${harnesses.length} harness${harnesses.length === 1 ? "" : "es"}.</p>` : "";
+  const sum = model.rows.length ? `<p class="sub" id="agent-setup-sum">${bad ? `${bad} unapproved item${bad === 1 ? "" : "s"}` : model.sources.some((s) => s.state === "error") ? "No unapproved items among what could be read" : "No unapproved items"} across ${harnesses.length} harness${harnesses.length === 1 ? "" : "es"}.</p>` : "";
   return head + sum + none + tables +
     `<section class="card"><div class="card-h"><h2>What was read</h2></div><ul class="plain">${model.sources.map(srcLine).join("")}</ul>` +
     `<p class="foot">scanned ${esc(model.scanned_at)}</p></section>`;

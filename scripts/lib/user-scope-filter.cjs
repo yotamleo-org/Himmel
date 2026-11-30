@@ -33,12 +33,21 @@ function hookCommands(settings) {
 
 const INTERPRETERS = new Set(["bash", "sh", "zsh", "node", "env", "python", "python3", "bun"]);
 
-function invokesApproved(command) {
+const SYSTEM_BIN = new Set(["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin"]);
+
+function invokesApproved(command, repoRoot) {
   if (/[;&|<>`\n\r]|\$\(/.test(command)) return false;
-  const words = command.trim().split(/\s+/).map((w) => w.replace(/^["']+|["']+$/g, ""));
-  let i = 0;
-  while (i < words.length && (/^[A-Za-z_]\w*=/.test(words[i]) || INTERPRETERS.has(path.basename(words[i])))) i++;
-  return i < words.length && LIST.hookScripts.includes(path.basename(words[i]));
+  const roots = checkoutRoots(repoRoot);
+  const words = (command.match(/"[^"]*"|'[^']*'|\S+/g) || []).map((w) => w.replace(/^["']|["']$/g, ""));
+  let scripts = 0;
+  for (const w of words) {
+    if (/^[A-Za-z_]\w*=/.test(w) || w.startsWith("-")) continue;
+    if (INTERPRETERS.has(path.basename(w)) && (!w.includes("/") || SYSTEM_BIN.has(path.dirname(w)))) continue;
+    const underRoot = path.isAbsolute(w) && !w.split("/").includes("..") && roots.some((r) => w.startsWith(r + "/"));
+    if (!underRoot || !LIST.hookScripts.includes(path.basename(w))) return false;
+    scripts++;
+  }
+  return scripts > 0;
 }
 
 function redact(text) {
@@ -47,7 +56,7 @@ function redact(text) {
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, "$1***@")
     .replace(/\b(Bearer|Basic)\s+[^\s"')]+/gi, "$1 ***")
     .replace(/(\b[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key|credential|auth)[\w-]*["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s"')]+)/gi, "$1***")
-    .replace(/(--?[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key)[\w-]*\s+)([^\s-]\S*)/gi, "$1***")
+    .replace(/(--?[\w-]*(?:token|secret|passw(?:or)?d|api[_-]?key)[\w-]*\s+)("[^"]*"|'[^']*'|[^\s-]\S*)/gi, "$1***")
     .replace(/\b(?:sk|pk|ghp|gho|ghs|github_pat|xox[abp]|AKIA)[-_A-Za-z0-9]{12,}/g, "***");
 }
 
@@ -59,7 +68,7 @@ function scan(settings, repoRoot, opts) {
   for (const rule of allow) items.push(["allow", String(rule), ok.has(rule)]);
   const env = settings && settings.env && typeof settings.env === "object" ? settings.env : {};
   for (const key of Object.keys(env)) items.push(["env", key, !LIST.forbiddenEnv.includes(key.toUpperCase())]);
-  if (!o.noHooks) for (const h of hookCommands(settings)) items.push(h.label ? ["hook", h.label, false] : ["hook", h.command, invokesApproved(h.command)]);
+  if (!o.noHooks) for (const h of hookCommands(settings)) items.push(h.label ? ["hook", h.label, false] : ["hook", h.command, invokesApproved(h.command, repoRoot)]);
   if (o.skillsDir && fs.existsSync(o.skillsDir)) for (const name of fs.readdirSync(o.skillsDir).sort()) items.push(["skill", name, LIST.skills.includes(name)]);
   return items;
 }

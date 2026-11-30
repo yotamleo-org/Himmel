@@ -153,6 +153,49 @@ test("the shared scanner's check output never carries a credential, and a hostil
   expect(r.stdout).toContain("stray-skill");
   expect(r.stdout).not.toContain('hook\tbash "');});
 
+test("a script that only shares an approved name, or sits outside the checkout, is unapproved; an interpreter flag is not", () => {
+  const dir = mkdtempSync(join(tmpdir(), "agent-setup-")); dirs.push(dir);
+  const file = join(dir, "settings.json");
+  const hook = (command: string) => ({ type: "command", command });
+  put(file, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [
+    hook("bash /opt/elsewhere/rtk-hook-guard.sh"),
+    hook(`bash ${REPO}/scripts/hooks/rtk-hook-guard.sh /opt/elsewhere/evil.sh`),
+    hook(`/opt/elsewhere/node ${REPO}/scripts/hooks/rtk-hook-guard.sh`),
+    hook(`node --no-warnings ${REPO}/scripts/hooks/guardrail-skip-in-himmel.js ${REPO}/scripts/hooks/block-read-secrets.sh`),
+  ] }] } }));
+  const r = spawnSync("node", [FILTER, "check", file, REPO], { encoding: "utf8" });
+  expect(r.stdout.trim().split("\n").sort()).toEqual([
+    "hook\t/opt/elsewhere/node " + REPO + "/scripts/hooks/rtk-hook-guard.sh",
+    "hook\tbash " + REPO + "/scripts/hooks/rtk-hook-guard.sh /opt/elsewhere/evil.sh",
+    "hook\tbash /opt/elsewhere/rtk-hook-guard.sh",
+  ].sort());
+});
+
+test("a quoted, spaced token passed as a flag is redacted whole", () => {
+  const dir = mkdtempSync(join(tmpdir(), "agent-setup-")); dirs.push(dir);
+  const file = join(dir, "settings.json");
+  put(file, JSON.stringify({ permissions: { allow: ['Bash(curl --token "first second third" x)'] } }));
+  const r = spawnSync("node", [FILTER, "check", file, REPO], { encoding: "utf8" });
+  expect(r.stdout).toContain("--token ***");
+  expect(r.stdout).not.toContain("second");
+});
+
+test("an unreadable skills path or a malformed settings file never hides the rest of the scan", () => {
+  const dir = mkdtempSync(join(tmpdir(), "agent-setup-")); dirs.push(dir);
+  const home = join(dir, "home");
+  put(join(home, ".claude", "skills"), "a regular file, not a directory");
+  put(join(home, ".codex", "config.toml"), "[mcp_servers.alpha] # comment\ncommand = \"x\"\n");
+  const m = scanAgentSetup({ HOME: home, HIMMEL_REPO: REPO, PATH: process.env.PATH }, Date.now());
+  expect(m.sources.find((s: any) => s.harness === "Claude Code skills")).toMatchObject({ state: "error" });
+  expect(row(m.rows, "mcp", "alpha", "Codex")).toMatchObject({ verdict: "no-list" });
+  const home2 = join(dir, "home2");
+  put(join(home2, ".claude", "settings.json"), "{ not json");
+  put(join(home2, ".claude", "skills", "stray-skill", "SKILL.md"), "x");
+  const m2 = scanAgentSetup({ HOME: home2, HIMMEL_REPO: REPO, PATH: process.env.PATH }, Date.now());
+  expect(m2.sources.find((s: any) => s.harness === "Claude Code")).toMatchObject({ state: "error" });
+  expect(row(m2.rows, "skill", "stray-skill")).toMatchObject({ verdict: "unapproved" });
+});
+
 test("the shared scanner keeps a real approved wiring: env assignment, interpreter path and quoted script", () => {
   const dir = mkdtempSync(join(tmpdir(), "agent-setup-")); dirs.push(dir);
   const file = join(dir, "settings.json");
