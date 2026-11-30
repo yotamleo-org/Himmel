@@ -191,7 +191,7 @@ _mba_branch_owner() {
     local branch="$1" root="${MERGE_BLOCK_ALERT_HANDOVER_DIR:-}" want f doc cwd
     # shellcheck source=scripts/lib/handover-path.sh
     [ -n "$root" ] || root=$( . "$_MBA_LIB_DIR/handover-path.sh" 2>/dev/null && handover_root 2>/dev/null ) || root=""
-    if [ ! -d "$root" ]; then
+    if [ ! -d "$root" ] || [ ! -r "$root" ] || [ ! -x "$root" ]; then
         echo "merge-block-alert: handover root unreadable, branch owner lookup skipped" >&2
         return 1
     fi

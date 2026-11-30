@@ -788,8 +788,11 @@ if command -v timeout >/dev/null 2>&1; then
     new_case t9
     chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
     t3_owner "$CASE" ownerchief N11927 "$BR"
-    git -C "$CASE" init -q
-    ( cd "$CASE" && MBA_HANDOVER_ROOT='' HANDOVER_DIR='' MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV" )
+    if ( unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE; git -C "$CASE" init -q ); then
+        ( cd "$CASE" && unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE && MBA_HANDOVER_ROOT='' HANDOVER_DIR='' MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV" )
+    else
+        fail "T9: the fixture repo could not be created"
+    fi
     eq "T9: with no seam and no HANDOVER_DIR, the manifests are read from the repo's inline handovers" 1 "$(chief_lines "$CASE" ownerchief)"
     eq "T9: and the newer chief is not told" 0 "$(chief_lines "$CASE" opsdesk)"
 else
