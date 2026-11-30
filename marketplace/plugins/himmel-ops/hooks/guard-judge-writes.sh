@@ -41,8 +41,7 @@
 #     segment; or it cannot be resolved (readlink -f, then parent + missing
 #     leaf); or the RESOLVED path is outside every allowed place:
 #       - $HOME/.cache/himmel/verdicts/ (the judge's scratch),
-#       - <disk temp root>/claude-<uid>/ (judge-dir.sh's j<PR> scratch) and the old
-#         /tmp/claude-<uid>/ (the session scratchpad),
+#       - /tmp/claude-<uid>/ (judge-dir.sh's j<PR> scratch, the session scratchpad),
 #       - under $HANDOVER_DIR but not inside any inbox/ there: only
 #         verdicts/$HIMMEL_CONSOLE_JUDGE_QID/ and the one file
 #         $HIMMEL_CONSOLE_JUDGE_DOC (headed-arm-worker.sh --judge exports
@@ -262,10 +261,16 @@ case "$tool" in
         case "$resolved" in
             "$cache"/*) exit 0 ;;
         esac
-        judge_uid=$(id -u 2>/dev/null) || judge_uid=""  # swallow-ok: an empty uid names no scratch root, so nothing under it is allowed
+        tmpscratch=$(resolve "/tmp/claude-$(id -u 2>/dev/null)") || tmpscratch=""
+        if [ -n "$tmpscratch" ]; then
+            case "$resolved" in
+                "$tmpscratch"/*) exit 0 ;;
+            esac
+        fi
+        judge_uid=$(id -u)
         disk_base=${HIMMEL_TMP_ROOT:-}
         if [ -z "$disk_base" ]; then
-            pw_home=$(getent passwd "$judge_uid" 2>/dev/null | cut -d: -f6) || pw_home=""  # swallow-ok: no passwd home falls back to HOME; an empty root allows only the old /tmp root
+            pw_home=$(getent passwd "$judge_uid" | cut -d: -f6)
             [ -n "$pw_home" ] || pw_home=${HOME:-}
             [ -z "$pw_home" ] || disk_base="${pw_home%/}/himmel_tmp"
         fi
@@ -274,17 +279,16 @@ case "$tool" in
             *) disk_base="" ;;
         esac
         case "$disk_base" in
-            *[!A-Za-z0-9._/+-]*|*//*|*/./*|*/../*|*/.|*/..|/dev/shm|/dev/shm/*) disk_base="" ;;
+            *[!A-Za-z0-9._/+-]*|*//*|*/./*|*/../*|*/.|*/..) disk_base="" ;;
         esac
-        for scratch_root in "/tmp/claude-$judge_uid" ${disk_base:+"${disk_base%/}/claude-$judge_uid"}; do
-            [ -n "$judge_uid" ] && [ ! -L "$scratch_root" ] || continue
-            tmpscratch=$(resolve "$scratch_root") || tmpscratch=""
+        if [ -n "$disk_base" ] && [ -n "$judge_uid" ] && [ ! -L "${disk_base%/}/claude-$judge_uid" ]; then
+            tmpscratch=$(resolve "${disk_base%/}/claude-$judge_uid") || tmpscratch=""
             if [ -n "$tmpscratch" ]; then
                 case "$resolved" in
                     "$tmpscratch"/*) exit 0 ;;
                 esac
             fi
-        done
+        fi
         if [ -n "${HANDOVER_DIR:-}" ]; then
             root=$(resolve "$HANDOVER_DIR") || deny "write-outside" "handover root does not resolve"
             # The launched judge's own doc and qid: headed-arm-worker.sh

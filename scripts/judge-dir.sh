@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # scripts/judge-dir.sh <PR> [suffix] - create a judge scratch dir
-# <disk temp root>/claude-<uid>/j<PR>[a-z] (scripts/lib/himmel-tmp.sh, never /tmp) and write its holder file, so tmp-reap.sh can tell a
+# <disk temp root>/claude-<uid>/j<PR>[a-z] (scripts/lib/himmel-tmp.sh) and write its holder file, so tmp-reap.sh can tell a
 # live judge from a dead one. Prints the dir on stdout; on ANY failure prints
 # nothing on stdout, a reason on stderr, and exits non-zero.
 #   .holder = "<pid> <starttime>": pid = the nearest ancestor with a
