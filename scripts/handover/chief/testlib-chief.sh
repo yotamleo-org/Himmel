@@ -1,12 +1,5 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2034  # the names set here are read by the two suites that source this file
-# scripts/handover/chief/testlib-chief.sh — the fixture preamble and shared helpers of
-# test-chief.sh and test-chief-b.sh. Sourced, never run: each suite sets its own
-# `set -uo pipefail`, defines HERE and sources this file first, so every case runs
-# against the same TEMP handover root and throwaway fixture repo the header of
-# test-chief.sh describes. The one 5107-line suite is split at case 79 so no
-# shell-unit shard carries both halves; this file holds what both halves need:
-# the fixture, check, contains, chief, token_of, leak_scan, and the date pin.
+# shellcheck disable=SC2015,SC2034
 # git-env-ok: every git call here runs in a scratch fixture repo under this suite's own temp dir, as test-*.sh suites do
 KP=HIMMEL
 

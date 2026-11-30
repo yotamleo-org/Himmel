@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# shellcheck disable=SC2015,SC2154,SC2034  # the fixture names come from testlib-chief.sh, which this suite sources
-# scripts/handover/chief/test-chief.sh — RED/GREEN suite for chief.sh, cases 0 to 78 (cases 79 on: test-chief-b.sh)
+# shellcheck disable=SC2015,SC2154,SC2034
+# scripts/handover/chief/test-chief.sh — RED/GREEN suite for chief.sh
 #
 # Every case runs against a TEMP handover root AND a throwaway fixture
 # "repo" (a fresh `git init` holding REAL copies of scripts/handover,
@@ -17,9 +17,6 @@
 # Platform guard: POSIX bash 3.2+; exercises chief.sh, whose --arm
 # launches through konsole (Linux/KDE) or the konsole-macos.sh shim on
 # macOS (see chief.sh's own header) — same platform scope.
-#
-# The fixture preamble and the shared helpers live in testlib-chief.sh, which this suite and
-# test-chief-b.sh both source (the one 5107-line suite hit its 600 s cap on CI).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=testlib-chief.sh
