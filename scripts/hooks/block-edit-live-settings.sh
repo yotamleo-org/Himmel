@@ -1030,13 +1030,17 @@ mentions_t3_dir_dest() {
 
 _host_text_masked() {
     local k j script aw np nm=0 out=''
-    local -a pw=() mask=() asg=()
+    local hasasg=0
+    local -a pw=() mask=()
     [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] && [ "$ST_NSEG" = 1 ] && [ -z "${ST_SEP[0]}" ] || return 1
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         [ "${ST_X[k]}" = 0 ] || return 1
         if [ -z "${ST_RO[k]}" ]; then
-            [ "${ST_A[k]}" != 1 ] || { [ "${#pw[@]}" -gt 0 ] && asg[${#asg[@]}]=$k || return 1; }
+            if [ "${ST_A[k]}" = 1 ]; then
+                [ "${#pw[@]}" -gt 0 ] || return 1
+                hasasg=1
+            fi
             pw[${#pw[@]}]=$k
         fi
         k=$((k + 1))
@@ -1079,7 +1083,7 @@ _host_text_masked() {
                 j=$((j + 1))
             done
             ;;
-        gh | */gh)
+        gh)
             [ "$aw" = 1 ] && [ "$np" -gt 2 ] || return 1
             case "${ST_LW[pw[1]]} ${ST_LW[pw[2]]}" in
                 "api "* | "pr comment" | "pr review" | "pr create" | "pr edit" | "issue comment") ;;
@@ -1095,11 +1099,11 @@ _host_text_masked() {
                 esac
                 j=$((j + 1))
             done
-            [ "$nm" -gt 0 ] && HOST_GH=1
+            if [ "$nm" -gt 0 ]; then HOST_GH=1; fi
             ;;
     esac
     [ "$nm" -gt 0 ] || return 1
-    if [ "${#asg[@]}" -gt 0 ] && [ "$HOST_GH" != 1 ]; then return 1; fi
+    if [ "$hasasg" = 1 ] && [ "$HOST_GH" != 1 ]; then return 1; fi
     k=0
     while [ "$k" -lt "$ST_N" ]; do
         if [ -z "${mask[k]-}" ]; then

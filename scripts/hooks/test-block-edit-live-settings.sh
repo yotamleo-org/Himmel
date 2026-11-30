@@ -4688,6 +4688,8 @@ assert_rc "11953-11 control: a gh api endpoint word naming the settings file sta
     "$(bash_rc_of "$PRIMARY" "gh api repos/o/r/contents/.claude/settings.json" HOME="$FAKEHOME")"
 assert_rc "11953-12 control: a gh subcommand outside the text-carrying set keeps its words judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh pr merge 5 --body 'see .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953-13 control: a program that is only named gh by path keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "./gh api graphql -f b='the settings file .claude/settings.json'" HOME="$FAKEHOME")"
 assert_rc "11953-14 control: a gh text flag followed by a live dollar word keeps the text judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body 'see .claude/settings.json' \${BASH_COMMAND@P}" HOME="$FAKEHOME")"
 
