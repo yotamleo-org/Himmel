@@ -133,19 +133,6 @@ unknown. Lane comes only from launch metadata, never from a model name;
 a document fallback reads the assigned worker's title, not sibling mentions. Ledger overrides:
 `HIMMEL_EVAL_RUNS_LEDGER`, `HIMMEL_WORKER_SESSION_FAILURES_LEDGER`.
 
-## Agent setup page (`#/agentsetup`)
-
-How the machine's user-scope agent setup differs from what himmel approves. `GET /api/agent-setup` (token-gated, GET only,
-scanned on every read) runs `agent-setup-scan.ts`, which reads and never writes. Claude Code's `~/.claude/settings.json`
-(allow rules, env keys, hooks) and `~/.claude/skills`, and the lane profiles' allow rules and env, are judged by
-`scripts/lib/user-scope-filter.cjs` against `scripts/lib/approved-user-scope.json`, the same scanner the doctor's C122 runs.
-Each row is **approved**, or **unapproved** with a suggested fix. A hook counts as approved only when it invokes an approved
-script (a chained, piped or redirected command, or one that merely names an approved script, is unapproved). Codex
-(`~/.codex/config.toml` MCP servers), Gemini and Antigravity (MCP server names), T3 (provider directories) and systemd user
-units are listed as **no list**: himmel has no approved list for them. Every text goes through the scanner's `redact`, so an
-inline credential in a rule or hook command never reaches the page, and no value of an env var, argument or URL is read out.
-With no `HOME` the scan reads nothing.
-
 ## Shift page (`#/shift`)
 
 First in the rail, with a badge counting the rows that wait on you. A shift is the whole fleet between cuts, never one
