@@ -230,6 +230,14 @@ BUS_N=1 BUS_TIP=5 BUS_TIP_FAIL=1 BUS_AFTER_CALLS=6 BUS_N_AFTER=1 BUS_TIP_AFTER=6
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=1 BUS_TIP=5 BUS_FAIL_FROM=4 BUS_FAIL_TO=6 run 10 0 --rewake 0 --max-wakes 2
 [ "$(sends)" -eq 2 ] && [ "$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)" = capped ] && pass "a bus unread that fails while capped holds the set: no extra wakes, state still capped" || fail "failed unread while capped: wanted 2 wakes and capped, got $(sends) / '$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)'"
+rm -rf "$BUS_WAKER_STATE_DIR"
+printf '0' > "$HANDOVER_DIR/inbox/.cursor/legX"
+BUS_N=1 BUS_TIP=5 BUS_FAIL_FROM=4 BUS_FAIL_TO=6 run 10 0 --rewake 0 --max-wakes 2
+[ "$(sends)" -eq 2 ] && [ "$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)" = capped ] && pass "a bus unread that fails beside unread inbox lines keeps the capped set too" || fail "failed unread beside an inbox: wanted 2 wakes and capped, got $(sends) / '$(cat "$BUS_WAKER_STATE_DIR/legX" 2>/dev/null)'"
+wc -c < "$HANDOVER_DIR/inbox/legX.md" | tr -d ' \n' > "$HANDOVER_DIR/inbox/.cursor/legX"
+rm -rf "$BUS_WAKER_STATE_DIR"
+BUS_N=1 BUS_TIP=0 BUS_AFTER_CALLS=6 BUS_N_AFTER=1 BUS_TIP_AFTER=5 run 14 0 --rewake 0 --max-wakes 2
+[ "$(sends)" -eq 2 ] && pass "a tip that reads 0 at the cap is no baseline: the log coming back at its old tip wakes nothing" || fail "tip 0 then 5: wanted 2 wakes, got $(sends)"
 # Survivors of the first review: the count falling to a smaller non-zero value ends the set and clears the state, and 2 to 0 to 2 starts a new one.
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=3 BUS_AFTER_CALLS=6 BUS_N_AFTER=2 run 7 0 --rewake 0 --max-wakes 2

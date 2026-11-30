@@ -20,8 +20,8 @@
 # raises it, a read lowers it), falls to 0, or, once capped, the newest bus record
 # number (`bus tip`) advances (a broken log reads 0 and never resets it), because `bus unread` is a 0/1 flag and cannot show a
 # second bus message: the count restarts and `capped` clears. The tip is read before the capping wake is
-# typed; one that cannot be read leaves no baseline, and the first good read after it becomes it. A
-# `bus unread` that cannot be read is unknown, not 0: it never ends a set.
+# typed; one that cannot be read, or reads 0, leaves no baseline, and the first positive read after it
+# becomes it. A `bus unread` that cannot be read keeps the last count it gave, never 0: it never ends a set.
 # Before every wake the screen (getAllDisplayedText) must show the idle input
 # box: a `❯` line between two `─` rules. A permission dialog or any menu
 # replaces that box, and Enter there would confirm its highlighted option, so
@@ -152,15 +152,15 @@ STAT_FAILED="bus-idle-waker: stat failed"
 unread() {
     local b i=0 off
     scan
-    BUS_UNKNOWN=0
     # An unreadable count means no wake: sending nothing is the safe side.
     if [ -n "$BUS_STAMP" ] && [ "$BUS_STAMP" = "$last_stamp" ] && [ -n "$last_b" ]; then
         b="$last_b"
     else
-        b="$("$BUS" unread "$NAME" 2>/dev/null)" # swallow-ok: unreadable count = 0, never wake on a guess
+        b="$("$BUS" unread "$NAME" 2>/dev/null)" # swallow-ok: an unreadable count keeps the last one read, never wakes on a guess
         if num "$b" && [ -n "$BUS_STAMP" ]; then last_stamp="$BUS_STAMP" last_b="$b"; else last_stamp="" last_b=""; fi
-        num "$b" || { b=0; BUS_UNKNOWN=1; }
+        num "$b" || b="$bus_seen"
     fi
+    bus_seen="$b"
     if num "$INBOX_SIZE"; then
         off=""
         [ -f "$HANDOVER_ROOT_ONCE/inbox/.cursor/$NAME" ] && { slurp "$HANDOVER_ROOT_ONCE/inbox/.cursor/$NAME"; off="$READ_OUT"; }
@@ -169,7 +169,7 @@ unread() {
     fi
     UNREAD_N=$((b + i))
 }
-last_stamp="" last_b="" UNREAD_N=0 BUS_UNKNOWN=0
+last_stamp="" last_b="" UNREAD_N=0 bus_seen=0
 
 konsole() { # konsole <method> [args]: one Session call into $out; a failure ends the waker
     if ! out="$("$QDBUS" "$SERVICE" "$SESSION" "org.kde.konsole.Session.$1" "${@:2}" 2>&1)"; then
@@ -257,7 +257,7 @@ while :; do
         # `bus unread` is a 0/1 presence flag, so a second bus message leaves n at 1: once capped, the newest bus record number tells a new message from the old set.
         if [ "$wakes" -ge "$MAX_WAKES" ]; then
             tip_now="$("$BUS" tip "$NAME" 2>/dev/null)" # swallow-ok: an unreadable tip keeps the set capped, never wakes on a guess
-            if ! num "$tip_now"; then :
+            if ! num "$tip_now" || [ "$tip_now" -eq 0 ]; then :
             elif [ -z "$cap_tip" ]; then cap_tip="$tip_now"
             elif [ "$tip_now" -gt "$cap_tip" ]; then wakes=0; clear_capped; fi
         fi
@@ -268,13 +268,13 @@ while :; do
             && { [ "$last" = 0 ] || [ "$gap" -ge "$(awk -v g="$REWAKE" 'BEGIN{printf "%d", g*1000}')" ]; } \
             && [ "$wakes" -lt "$MAX_WAKES" ] && at_prompt; then
             named_target
+            tip_pre=""
+            if [ "$((wakes + 1))" -ge "$MAX_WAKES" ]; then
+                tip_pre="$("$BUS" tip "$NAME" 2>/dev/null)" # swallow-ok: an unreadable tip leaves no baseline, the next good read becomes it
+                { num "$tip_pre" && [ "$tip_pre" -gt 0 ]; } || tip_pre=""
+            fi
             # a dialog can open between the first read and the keystroke: read the screen again right before sending
             if at_prompt; then
-                tip_pre=""
-                if [ "$((wakes + 1))" -ge "$MAX_WAKES" ]; then
-                    tip_pre="$("$BUS" tip "$NAME" 2>/dev/null)" # swallow-ok: an unreadable tip leaves no baseline, the next good read becomes it
-                    num "$tip_pre" || tip_pre=""
-                fi
                 # the TUI treats a \r glued to pasted text as part of the paste, so the Enter is its own call
                 konsole sendText "You have unread himmel messages: call mcp__himmel-bus__read now."
                 sleep 0.3
@@ -288,8 +288,6 @@ while :; do
                 fi
             fi
         fi
-    elif [ "$BUS_UNKNOWN" -eq 1 ]; then
-        :
     else
         since=0 last=0 wakes=0 prev_n=0
         clear_capped
