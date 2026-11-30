@@ -169,6 +169,7 @@ unread() {
         num "$off" || off=0
         [ "$INBOX_SIZE" -gt "$((10#$off))" ] && i="$(tail -c +"$((10#$off + 1))" "$HANDOVER_ROOT_ONCE/inbox/$NAME.md" | wc -l | tr -d ' ')"
     fi
+    [ "$i" -gt 0 ] && BUS_STALE=0
     UNREAD_N=$((b + i))
 }
 last_stamp="" last_b="" UNREAD_N=0 bus_seen=0 BUS_STALE=0

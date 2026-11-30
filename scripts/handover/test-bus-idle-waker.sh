@@ -241,6 +241,11 @@ BUS_N=1 BUS_TIP=0 BUS_AFTER_CALLS=6 BUS_N_AFTER=1 BUS_TIP_AFTER=5 run 14 0 --rew
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=1 BUS_TIP=5 BUS_FAIL_FROM=1 BUS_FAIL_TO=100 run 6 0 --rewake 0
 [ "$(sends)" -eq 1 ] && pass "a bus unread that fails after a count of 1 types no wake on the stale count" || fail "failed unread after a count: wanted 1 wake, got $(sends)"
+rm -rf "$BUS_WAKER_STATE_DIR"
+printf '0' > "$HANDOVER_DIR/inbox/.cursor/legX"
+BUS_N=1 BUS_TIP=5 BUS_FAIL_FROM=1 BUS_FAIL_TO=100 run 6 0 --rewake 0
+[ "$(sends)" -eq 5 ] && pass "unread inbox lines still wake while the bus count is stale" || fail "stale bus count beside an inbox: wanted 5 wakes, got $(sends)"
+wc -c < "$HANDOVER_DIR/inbox/legX.md" | tr -d ' \n' > "$HANDOVER_DIR/inbox/.cursor/legX"
 # Survivors of the first review: the count falling to a smaller non-zero value ends the set and clears the state, and 2 to 0 to 2 starts a new one.
 rm -rf "$BUS_WAKER_STATE_DIR"
 BUS_N=3 BUS_AFTER_CALLS=6 BUS_N_AFTER=2 run 7 0 --rewake 0 --max-wakes 2
