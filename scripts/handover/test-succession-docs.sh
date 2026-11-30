@@ -196,7 +196,7 @@ starts="$(section "$HANDOFF" '^## How .* starts')"
 contains 'handoff "How starts": asks the predecessor to re-brief' "$starts" 're-brief'
 contains 'handoff "How starts": the predecessor wraps right after RELAYED and is sent no LIVE' "$starts" 'send it no LIVE'
 if ! printf '%s\n' "$starts" | grep -qF -- '{{LETTER}} LIVE'; then pass 'handoff "How starts": no LIVE is sent to the predecessor'; else fail 'handoff "How starts": no LIVE is sent to the predecessor (stale text present)'; fi
-contains 'handoff "How starts": LIVE may name the workers that did not quote back (matches ACTION ZERO step 9)' "$starts" 'did not quote back'
+contains 'handoff "How starts": a Results bullet names the workers that did not quote back (matches ACTION ZERO step 9)' "$starts" 'did not quote back'
 
 # --- 5. threat model ------------------------------------------------------------
 retask="$(section "$RETASK" '^## .*[Ss]uccession')"
