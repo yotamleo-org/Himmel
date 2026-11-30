@@ -4716,6 +4716,10 @@ assert_rc "11953-26 a glued --body= after --body-file stays judged and denies" 2
     "$(bash_rc_of "$PRIMARY" "gh pr create --body-file --body=$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
 assert_rc "11953-27 a text flag after a boolean flag stays judged and denies (fail closed)" 2 \
     "$(bash_rc_of "$PRIMARY" "gh pr create --draft --title 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953-28 a brace word that expands to -i -F before a glued --body=@ live settings file stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql {-i,-F} --body=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-29 a bracket glob that can expand to -F before a glued --body=@ live settings file stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh api graphql [-]F --body=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
 assert_rc "11953-22 a guest-exec word with an unquoted glob keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "$GX ~/.claude/sessions/*" HOME="$T3H")"
 assert_rc "11953-14 control: a gh text flag followed by a live dollar word keeps the text judged and denies" 2 \

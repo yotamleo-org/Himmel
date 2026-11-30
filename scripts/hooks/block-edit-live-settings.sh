@@ -1089,6 +1089,11 @@ _host_text_masked() {
                 "api "* | "pr comment" | "pr review" | "pr create" | "pr edit" | "issue comment") ;;
                 *) return 1 ;;
             esac
+            j=0
+            while [ "$j" -lt "$np" ]; do
+                [ "${ST_G[pw[j]]}" != 1 ] || return 1
+                j=$((j + 1))
+            done
             j=2
             while [ "$j" -lt "$np" ]; do
                 cur=${ST_W[pw[j]]} prv=${ST_W[pw[j - 1]]} pp=${ST_W[pw[j - 2]]}
