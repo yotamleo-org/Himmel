@@ -4822,6 +4822,13 @@ assert_rc "11953b-35b fixture: the jira directory of that worktree is a symlink 
     "$([ -L "$SANDBOX/wt4/scripts/jira" ] && [ -f "$SANDBOX/wt4/scripts/jira/dist/index.js" ] && git -C "$SANDBOX/wt4" rev-parse --git-dir >/dev/null 2>&1; echo "$?")"
 assert_rc "11953b-35c control: a jira CLI behind a symlinked directory keeps its text judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "node $SANDBOX/wt4/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+git -C "$PRIMARY" worktree add -q "$SANDBOX/wt5" -b feat/wt5 >/dev/null 2>&1
+mkdir -p "$SANDBOX/wt5/scripts/jira/dist"
+printf 'process.exit(0)\n' > "$SANDBOX/wt5/scripts/jira/dist/index.js"
+assert_rc "11953b-35d a regular jira CLI file in a linked worktree of the checkout allows the same text" 0 \
+    "$(bash_rc_of "$PRIMARY" "node $SANDBOX/wt5/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-35e a chief-kit script spelled with a leading ./ allows the same text" 0 \
+    "$(bash_rc_of "$PRIMARY" "./$T11953B_REC --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
 assert_rc "11953b-22 control: a bash -c body that names the script keeps its text judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "bash -c \"$T11953B_REC --line 'x .claude/settings.json'\"" HOME="$FAKEHOME")"
 
@@ -4835,6 +4842,7 @@ git -C "$SANDBOX/primary" worktree remove --force "$WTDIRECT" 2>/dev/null || tru
 git -C "$SANDBOX/primary" worktree remove --force "$T3WT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt3" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt4" 2>/dev/null || true
+git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt5" 2>/dev/null || true
 rm -rf "$SANDBOX" 2>/dev/null || true
 
 if [ "$FAILED" -gt 0 ]; then
