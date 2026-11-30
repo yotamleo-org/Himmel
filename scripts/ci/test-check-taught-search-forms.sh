@@ -25,8 +25,6 @@ run() { bash "$CHECK" "$@" >/dev/null 2>&1; echo $?; }
 
 # The taught files in this repo pass.
 expect "the taught files pass" 0 "$(run)"
-# CLAUDE.md teaches both wrapper commands (qmd in Retrieval routing, the graph in `## graphify`). This pins it now that the steering-cull
-# suite no longer pins the old l71-qmd-graphify span (that line was rewritten on purpose).
 REPO="$(cd "$(dirname "$CHECK")/../.." && pwd)"
 expect "CLAUDE.md teaches the qmd wrapper form" 0 "$(grep -q -F 'bash scripts/lib/qmd-bounded.sh query -c' "$REPO/CLAUDE.md"; echo $?)"
 expect "CLAUDE.md teaches the graph wrapper form" 0 "$(grep -q -F 'bash scripts/graphify/worker-graph.sh explain|path' "$REPO/CLAUDE.md"; echo $?)"
