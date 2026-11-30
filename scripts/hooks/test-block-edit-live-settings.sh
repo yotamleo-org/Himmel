@@ -4091,6 +4091,18 @@ assert_rc "11804-20 control: a function defined through eval keeps the text judg
     "$(bash_rc_of "$WT2" "eval 'bash(){ echo x; }'; $GX ~/.claude/sessions/x" HOME="$T3H")"
 assert_rc "11804-21 control: a rebound runner before append-results keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "hash -p /opt/lookalike/touch bash; $AR 'LIVE ~/.claude/sessions/x'" HOME="$T3H")"
+assert_rc "11804-27 jira comment --edit masks the body and allows" 0 \
+    "$(bash_rc_of "$WT2" "$JC comment $JK-1 --edit 123 \"read ~/.claude/sessions\"" HOME="$T3H")"
+assert_rc "11804-28 control: jira comment --edit keeps its id word visible and denies" 2 \
+    "$(bash_rc_of "$WT2" "$JC comment $JK-1 --edit ~/.claude/sessions/x \"text\"" HOME="$T3H")"
+assert_rc "11804-23 a harmless cd . before a guest read keeps the guest text masked and allows" 0 \
+    "$(bash_rc_of "$WT2" "cd . ; $GX 'ls ~/.claude/sessions'" HOME="$T3H")"
+assert_rc "11804-24 an unquoted guest read ending in a dot word allows" 0 \
+    "$(bash_rc_of "$WT2" "$GX ls -la ~/.claude/sessions ." HOME="$T3H")"
+assert_rc "11804-25 control: hash -p inside an if keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "if true; then hash -p /opt/lookalike/touch bash; fi; $GX ~/.claude/sessions/x" HOME="$T3H")"
+assert_rc "11804-26 control: builtin hash keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "builtin hash -p /opt/lookalike/touch bash; $GX ~/.claude/sessions/x" HOME="$T3H")"
 assert_rc "11804-22 control: a rebound runner before a jira comment keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "alias node=/opt/lookalike/touch; $JC comment $JK-1 'x ~/.claude/sessions/x'" HOME="$T3H")"
 

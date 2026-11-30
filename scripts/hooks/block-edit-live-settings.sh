@@ -1037,14 +1037,11 @@ _host_text_masked() {
         case "${ST_SEP[k]}" in '(' | ')') return 1 ;; esac
         k=$((k + 1))
     done
-    rebind=' alias hash enable function exec source eval . declare typeset local read printf trap '
+    rebind=' alias hash enable function exec source eval . declare typeset local read printf trap builtin command '
     rebind=$rebind'co''proc map''file read''array '
     k=0
     while [ "$k" -lt "$ST_N" ]; do
-        if [ -z "${ST_RO[k]}" ]; then
-            [ "${ST_A[k]}" != 1 ] || return 1
-            case "$rebind" in *" ${ST_LW[k]} "*) return 1 ;; esac
-        fi
+        if [ -z "${ST_RO[k]}" ] && [ "${ST_A[k]}" = 1 ]; then return 1; fi
         k=$((k + 1))
     done
     k=0
@@ -1053,6 +1050,13 @@ _host_text_masked() {
         [ "$k" -ge "$ST_N" ] || sg=${ST_S[k]}
         if [ "$sg" != "$s" ]; then
             np=${#pw[@]}
+            j=0
+            while [ "$j" -lt "$np" ]; do
+                case "${ST_LW[pw[j]]}" in if | then | else | elif | do | while | until | '!' | '{' | time) j=$((j + 1)) ;; *) break ;; esac
+            done
+            if [ "$j" -lt "$np" ]; then
+                case "$rebind" in *" ${ST_LW[pw[j]]} "*) return 1 ;; esac
+            fi
             if [ "$np" -gt 0 ]; then
                 script=${ST_LW[pw[0]]} aw=1
                 case "$script" in bash | sh | node) if [ "$np" -gt 1 ]; then
