@@ -1070,7 +1070,7 @@ tick_render() {
                 print "O\t" msg "; full line in " ENVIRON["TICK_PTR"]
                 print "C\t1"
             } else print "C\t0"
-        }')" || return 0  # swallow-ok: a failed render prints the full line, never none
+        }')" || return 0
     tick_shown_next="$(printf '%s\n' "$rendered" | sed -n 's/^S\t//p')"
     tick_cut="$(printf '%s\n' "$rendered" | sed -n 's/^C\t//p')"
     tick_out="$(printf '%s\n' "$rendered" | sed -n 's/^O\t//p')"
@@ -1087,9 +1087,9 @@ tick_commit() {
     case "$exit_reason" in wake-*) ;; *) return 0 ;; esac
     [ "$tick_rendered" = 1 ] && [ -e "$tick_flag" ] || return 0
     rm -f "$tick_flag"
-    if [ "$tick_cut" = 1 ] && ! printf '%s\n' "$tick_line" | atomic_write "$tick_full_f" 2>/dev/null; then return 0; fi  # swallow-ok: no saved full line, so the rows stay unmarked and show again
+    if [ "$tick_cut" = 1 ] && ! printf '%s\n' "$tick_line" | atomic_write "$tick_full_f" 2>/dev/null; then return 0; fi
     printf '%s' "${tick_shown_next:+$tick_shown_next
-}" | atomic_write "$tick_shown_f" 2>/dev/null || true  # swallow-ok: an unwritable marker shows closed rows once more, never hides one
+}" | atomic_write "$tick_shown_f" 2>/dev/null || true
 }
 child_stop() { [ -z "$child_pid" ] || kill "$child_pid" 2>/dev/null; return 0; }  # swallow-ok: a child that already ended needs no kill
 trap '[ -z "${marker_carry_on:-}" ] || marker_carry; [ -z "${renudge_sampled:-}" ] || renudge_carry; tick_commit; duty_carry; lookonly_carry; digest_flush; heartbeat exited "$exit_reason"' EXIT
