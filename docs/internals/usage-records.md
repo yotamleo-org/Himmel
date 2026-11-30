@@ -107,7 +107,16 @@ still a row; the Cost page (`scripts/config-ui/cost.ts`) drops it. With no
 **What the Cost page's dollars are.** The collector reads Claude transcripts only (by
 default `$HOME/.claude/projects`), and prices each call at list price, so every figure on
 the page is a list-price equivalent: not an invoice, not cash, and not all-provider spend.
-Native Codex and other provider stores are not collected. In every state (data, no data,
+Native Codex and other provider stores are not collected: the default root is the Claude
+projects directory only, and a `gpt-*` call counts only where it sits in a Claude transcript.
+Two more things are not read, by design: a transcript deeper than
+`<slug>/<session>/subagents/` (the workflow agents under `subagents/workflows/`; on the first
+station 85 files, 0.06 % of the bytes), and a model with no price row (an older model counts
+toward `calls` and tokens, with `mark` `unpriced` and no dollars; no rate is guessed).
+The writer only reads its `--projects` root: every file it writes is under `--store`
+(and its scratch directory), so a full-root run can point `--projects` at the live
+directory. A call that is repeated with different usage counts once, at its final usage, on
+its first day and phase (`usage-read.sh --phase-cost` takes the latest row per key). In every state (data, no data,
 no store) the page says so, with `basis` and `coverageNote` in the model, and says
 "Collection freshness and completeness unknown": it infers no health from a file's age.
 Under the build group, `phase=agent` rows split by class: `build-agent` ("Child sessions")
@@ -144,6 +153,16 @@ runs in windows rather than all at once.
 - **Ticket records** are computed and appended only in the run's last window, once every
   changed session is in. A reader never sees a ticket's partial total. When nothing
   changed, a run still recomputes them, so a new CR ledger row shows up.
+- **An unreadable transcript** (a half-written line in the middle of a file, which a
+  crashed session leaves for good) does not stop the run. `usage-attribution.sh` still prints
+  the table for every readable transcript and exits 2, naming the skipped one. The window
+  goes on: the sessions with such a transcript are left out of their ticket totals (a ticket
+  that only has such a session gets no record, never a guessed one), their phase-cost rows
+  are kept (the Node pass skips only the bad line), the run says
+  `N session(s) with an unreadable transcript in window <day>`, and the checkpoint lists
+  them in `unreadable` with the count in `unreadable_files`. A session whose transcript is
+  whole again drops out of the list when it is read next. Any other failure of the
+  attribution still stops the run.
 - **The budget.** `--budget-seconds` (default 240, `0` = no bound) stops a run from
   starting another window once that time has passed. The window in flight always
   finishes, so every run commits at least one. `--max-windows <n>` stops after `n`

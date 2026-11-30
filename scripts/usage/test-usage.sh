@@ -1105,4 +1105,104 @@ check "route-call: --print shows the rows and writes no store" "7/no" \
   "$(rjrun --print 2>/dev/null | jq -c 'select(.kind == "route-call")' | wc -l | tr -d ' ')/$([ -e "$RJH/.himmel" ] && echo yes || echo no)"
 check "route-call: usage-read still returns only ticket records" "0" "$(bash "$READ" --store "$RJSTORE" | jq -s '[.[] | select(.kind == "route-call")] | length')"
 
+UR="$M1/u"; mkdir -p "$UR/projects/slug"
+UA=aaaaaaaa-6666-4666-8666-00000000000a; UB=aaaaaaaa-6666-4666-8666-00000000000b
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-9931-N1-ok"}'; arow $UA 2026-11-04T10:00:00.000Z a1 $OP 10 1 100 0 0; } > "$UR/projects/slug/$UA.jsonl"
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-9932-N2-cut"}'
+  printf '%s\n' '{"type":"assistant","sessionId":"x","timesta'
+  arow $UB 2026-11-04T10:00:01.000Z b1 $OP 10 1 100 0 0; } > "$UR/projects/slug/$UB.jsonl"
+m1touch "$UR/projects"
+rc=0; m1run "$UR/store" "$UR/projects" || rc=$?
+check "unreadable-transcript: a run with one half-written transcript exits 0" "0" "$rc"
+check "unreadable-transcript: both sessions keep their phase-cost row (the node pass skips only the bad line)" "$UA,$UB" \
+  "$(m1rows "$UR/store" | jq -rs '[.[] | select(.calls == 1) | .session] | sort | join(",")')"
+check "unreadable-transcript: the readable session's ticket record is stored with its turn" "1/1" \
+  "$(jq -s '[.[] | select((.ticket // "") | endswith("-9931"))] | length' "$UR/store/records.jsonl")/$(jq -r 'select((.ticket // "") | endswith("-9931")) | .legs[0].turns' "$UR/store/records.jsonl")"
+check "unreadable-transcript: the unreadable session has no ticket record (its totals are not guessed)" "0" \
+  "$(jq -s '[.[] | select((.ticket // "") | endswith("-9932"))] | length' "$UR/store/records.jsonl")"
+check "unreadable-transcript: the run reports the session" "yes" "$(grep -q '1 session(s) with an unreadable transcript' "$M1/err" && echo yes || echo no)"
+check "unreadable-transcript: the checkpoint names the unit" "1/$UB" "$(jq -r '"\(.unreadable_files)/\(.unreadable | join(","))"' "$UR/store/build-checkpoint.json")"
+ur_h="$(cksum < "$UR/store/records.jsonl")"
+rc=0; m1run "$UR/store" "$UR/projects" || rc=$?
+check "unreadable-transcript: a rerun exits 0 and appends nothing" "0/$ur_h" "$rc/$(cksum < "$UR/store/records.jsonl")"
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-9932-N2-cut"}'; arow $UB 2026-11-04T10:00:01.000Z b1 $OP 10 1 100 0 0; } > "$UR/projects/slug/$UB.jsonl"
+m1touch "$UR/projects"
+m1run "$UR/store" "$UR/projects"
+check "unreadable-transcript: once the transcript is whole it is counted and the checkpoint clears" "0/1" \
+  "$(jq -r '.unreadable_files' "$UR/store/build-checkpoint.json")/$(jq -s '[.[] | select((.ticket // "") | endswith("-9932"))] | length' "$UR/store/records.jsonl")"
+
+CL="$M1/cl"; mkdir -p "$CL/projects/slug"
+m1cls() { m1rows "$1" | jq -rs --arg s "$2" '[.[] | select(.session == $s) | "\(.class)/\(.phase)/\(.mark)/\(.calls)"] | sort | join(",")'; }
+CW=aaaaaaaa-7777-4777-8777-000000000001; CC1=aaaaaaaa-7777-4777-8777-000000000002; CC2=aaaaaaaa-7777-4777-8777-000000000003
+CAI=aaaaaaaa-7777-4777-8777-000000000004; CAC=aaaaaaaa-7777-4777-8777-000000000005; CPR=aaaaaaaa-7777-4777-8777-000000000006
+CPH=aaaaaaaa-7777-4777-8777-000000000007; CSY=aaaaaaaa-7777-4777-8777-000000000008; CUN=aaaaaaaa-7777-4777-8777-000000000009
+CNO=aaaaaaaa-7777-4777-8777-00000000000a
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-9941-N1-cw"}'; arow $CW 2026-11-04T10:00:00.000Z w1 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CW.jsonl"
+mkdir -p "$CL/projects/slug/$CW/subagents"
+for a in jr:judge-ro jd:judge gp:general-purpose; do
+  arow $CW 2026-11-04T10:00:05.000Z "s-${a%%:*}" $OP 10 1 100 0 0 > "$CL/projects/slug/$CW/subagents/agent-${a%%:*}.jsonl"
+  echo "{\"agentType\":\"${a##*:}\"}" > "$CL/projects/slug/$CW/subagents/agent-${a%%:*}.meta.json"
+done
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-9942-N2-cc1"}'
+  arow $CC1 2026-11-04T10:00:00.000Z k1 $OP 10 1 100 0 0 Read '{"file_path":"/x"}'
+  echo '{"type":"system","subtype":"compact_boundary"}'
+  arow $CC1 2026-11-04T10:00:05.000Z k2 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CC1.jsonl"
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-9943-N3-cc2"}'
+  arow $CC2 2026-11-04T10:00:00.000Z k3 $OP 10 1 100 0 0 Read '{"file_path":"/x"}'
+  echo '{"type":"user","isCompactSummary":true,"message":{"content":"x"}}'
+  arow $CC2 2026-11-04T10:00:05.000Z k4 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CC2.jsonl"
+{ echo '{"type":"ai-title","aiTitle":"HIMMEL-9944-N4-ai"}'; arow $CAI 2026-11-04T10:00:00.000Z i1 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CAI.jsonl"
+{ echo '{"type":"ai-title","aiTitle":"HIMMEL-9945-N5-ai"}'; echo '{"type":"custom-title","customTitle":"HIMMEL-nextleg-chief"}'
+  arow $CAC 2026-11-04T10:00:00.000Z i2 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CAC.jsonl"
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-9946-N6-pr"}'; arow $CPR 2026-11-04T10:00:00.000Z i3 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CPR.jsonl"
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-9947-N7-ph"}'
+  n=0
+  while IFS=$'\t' read -r tn ti; do
+    n=$((n + 1)); arow $CPH "2026-11-04T10:00:$(printf '%02d' $n).000Z" "p$n" $OP 10 1 100 0 0 "$tn" "$ti" | jq -c --arg id "toolu_ph$n" '.message.content[0].id = $id'
+  done <<'PH'
+Bash	{"command":"gh pr checks 12"}
+Bash	{"command":"jira create --type Task"}
+Bash	{"command":"jira get X-1"}
+Bash	{"command":"bash scripts/quiet-run.sh suite -- bash t.sh"}
+SendMessage	{"to":"x"}
+Bash	{"command":"qmd query x"}
+Bash	{"command":"bash scripts/vm/up.sh"}
+Skill	{"skill":"himmel-ops:pr-check"}
+Skill	{"skill":"loop"}
+ToolSearch	{"query":"x"}
+Agent	{"prompt":"x"}
+Bash	{"command":"git push"}
+Bash	{"command":"ls"}
+PH
+  arow $CPH 2026-11-04T10:00:30.000Z p99 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CPH.jsonl"
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-9948-N8-sy"}'
+  arow $CSY 2026-11-04T10:00:00.000Z y1 $OP 10 1 100 0 0
+  arow $CSY 2026-11-04T10:00:01.000Z y2 '<synthetic>' 0 0 0 0 0
+  arow $CSY 2026-11-04T10:00:02.000Z y3 '<synthetic>' 0 7 0 0 0; } > "$CL/projects/slug/$CSY.jsonl"
+{ echo '{"type":"custom-title","customTitle":"HIMMEL-9949-N9-un"}'; arow $CUN 2026-11-04T10:00:00.000Z u1 claude-opus-4-1 10 1 100 0 0; } > "$CL/projects/slug/$CUN.jsonl"
+{ arow $CNO 2026-11-04T10:00:00.000Z n1 $OP 10 1 100 0 0; } > "$CL/projects/slug/$CNO.jsonl"
+m1touch "$CL/projects"
+cl_before="$(find "$CL/projects" -printf '%p %y %s %T@\n' | sort | cksum)"
+rc=0; m1run "$CL/store" "$CL/projects" || rc=$?
+check "classes: the run on the input root exits 0" "0" "$rc"
+check "input root: nothing under the input root was created, changed or removed" "$cl_before" "$(find "$CL/projects" -printf '%p %y %s %T@\n' | sort | cksum)"
+check "input root: every row and state the run wrote is under the store" "yes" \
+  "$([ -s "$CL/store/records.jsonl" ] && [ -d "$CL/store/phase-cost-state" ] && echo yes || echo no)"
+check "classes: a judge-ro subagent is the judge phase, counted" "judge/judge/counted/1" "$(m1cls "$CL/store" agent-jr)"
+check "classes: a judge subagent is the judge phase, counted" "judge/judge/counted/1" "$(m1cls "$CL/store" agent-jd)"
+check "classes: a general-purpose subagent of a worker is not a judge" "subagent/agent/counted/1" "$(m1cls "$CL/store" agent-gp)"
+check "compaction: the call after a compact boundary is in the compaction phase" "worker/boot/derived/1,worker/compaction/derived/1" "$(m1cls "$CL/store" $CC1)"
+check "compaction: the call after a compact summary is in the compaction phase" "worker/boot/derived/1,worker/compaction/derived/1" "$(m1cls "$CL/store" $CC2)"
+check "ai-title: a session with only an ai title takes its class from it (worker, not other)" "worker/boot/derived/1" "$(m1cls "$CL/store" $CAI)"
+check "ai-title: a custom title wins over the ai title" "chief/chief-turns/counted/1" "$(m1cls "$CL/store" $CAC)"
+check "ai-title: a session with no title at all is class other" "other/boot/derived/1" "$(m1cls "$CL/store" $CNO)"
+check "phase words: each tool's phase word is taken by the next call (14 phases, one call each)" \
+  "agent,boot,build,ci,comms,retrieval,review,ship,skill,tests,ticket-filing,ticket-read,tool-load,vm" \
+  "$(m1rows "$CL/store" | jq -rs --arg s $CPH '[.[] | select(.session == $s and .calls == 1) | .phase] | sort | join(",")')"
+check "synthetic filter: a zero and a nonzero synthetic message are no call (one call, one row)" "worker/boot/derived/1" "$(m1cls "$CL/store" $CSY)"
+check "synthetic filter: the model that ran is the last real model, never <synthetic>" "claude-opus-5-5" \
+  "$(jq -r --arg s $CSY 'select(.kind == "route-call" and .session == $s and .call == "session") | .effective_model' "$CL/store/records.jsonl")"
+check "unpriced: a model with no price row is marked unpriced with usd null, never another model's rate" "unpriced/null" \
+  "$(m1rows "$CL/store" | jq -rs --arg s $CUN '.[] | select(.session == $s) | "\(.mark)/\(.usd)"')"
+
 if [ "$FAIL" -eq 0 ]; then echo "PASS"; else echo "FAILED" >&2; exit 1; fi
