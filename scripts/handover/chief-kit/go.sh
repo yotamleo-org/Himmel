@@ -783,8 +783,7 @@ if [ "$FIX_SET" -eq 0 ]; then
         GO_SCRATCH=$(himmel_judge_scratch_root) || GO_SCRATCH=""
     fi
     GO_EVD=""
-    # shellcheck disable=SC2174 # the parent is the disk temp root; only the claude-<uid> leaf needs 0700
-    { [ -z "$GO_SCRATCH" ] || [ -d "$GO_SCRATCH" ] || mkdir -p -m 700 "$GO_SCRATCH" 2>/dev/null; } &&
+    { [ -z "$GO_SCRATCH" ] || [ -d "$GO_SCRATCH" ] || { mkdir -p "${GO_SCRATCH%/*}" && mkdir -m 700 "$GO_SCRATCH"; } 2>/dev/null; } &&
         { [ -z "$GO_SCRATCH" ] || GO_EVD=$(mktemp -d "$GO_SCRATCH/go-persist.XXXXXX"); } # prim-ok: write-verdict.sh takes evidence only from the judge scratch root
     if [ -n "$GO_EVD" ] \
        && printf 'chief GO for %s PR #%s\nby: %s\nat: %s\ntrust-reviewed: %s\n' "$NWO" "$PR" "$BY" "$AT" "${TRUST:-none}" > "$GO_EVD/evidence.md" \
