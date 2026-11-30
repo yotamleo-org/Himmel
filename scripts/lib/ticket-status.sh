@@ -58,9 +58,9 @@
 #   D4b no PR, a completes=yes merge row         no-write + miss stage=done-pending
 #   D5  no PR, an owner not provably ended       In Progress
 #   D5d as D5c, but the merged PR's remainder names its owner (a deferred -> KEY line, or a Remaining:
-#       line with `owner: KEY` or an arrow to KEY, or naming a chief step, or an `owed -> chief|operator by
-#       YYYY-MM-DD` step, read from the merge row or the PR body): To Do, the owner in TS_D5D_OWNER
-#       (`chief by 2026-11-22` for an owed step)
+#       line with `owner: KEY` or an arrow to KEY, or naming a chief step, or an `owed -> chief|operator|proof by
+#       YYYY-MM-DD` step, read from the merge row or the PR body): To Do (In Progress for an owner
+#       `proof by <date>` on an In Progress ticket), the owner in TS_D5D_OWNER (`chief by 2026-11-22` for an owed step)
 #   D5c no PR, the latest merge row contract=no  To Do (a partial: work remains, nobody on it), the wrapped
 #       owner's lock released or not
 #       or, no merge row at all, a merged PR whose first [KEY] is the ticket
@@ -967,12 +967,17 @@ ts_derive() {
     fi
 }
 
+_ts_derive_d5d() {
+    TS_DERIVED="To Do"; TS_RULE=D5d
+    case "$TS_D5D_OWNER" in "proof by "*) [ "$TS_J_STATUS" != "In Progress" ] || TS_DERIVED="In Progress" ;; esac
+}
+
 _ts_derive_merged() {
     local rc=0
     ts_partial_merge "$1" || rc=$?
     if [ "$rc" -eq 2 ]; then _ts_no_write miss "" log
     elif [ "$rc" -eq 0 ]; then
-        if _ts_d5d "$1" "$TS_ML_PR" "$TS_ML_REPO" "$TS_ML_OWED" "$TS_ML_OWED_DUE"; then TS_DERIVED="To Do"; TS_RULE=D5d
+        if _ts_d5d "$1" "$TS_ML_PR" "$TS_ML_REPO" "$TS_ML_OWED" "$TS_ML_OWED_DUE"; then _ts_derive_d5d
         else TS_DERIVED="To Do"; TS_RULE=D5c
         fi
     else
@@ -982,7 +987,7 @@ _ts_derive_merged() {
         rc=0; ts_merged_no_row "$1" || rc=$?
         [ "$rc" -ne 2 ] || { _ts_no_write miss "" gh; return 0; }
         [ "$rc" -eq 0 ] || return 1
-        if _ts_d5d "$1" "$TS_MERGED_PR"; then TS_DERIVED="To Do"; TS_RULE=D5d; TS_STAGE=merged-no-row
+        if _ts_d5d "$1" "$TS_MERGED_PR"; then _ts_derive_d5d; TS_STAGE=merged-no-row
         else TS_DERIVED="To Do"; TS_RULE=D5c; TS_STAGE=merged-no-row
         fi
     fi

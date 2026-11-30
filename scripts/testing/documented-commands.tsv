@@ -81,7 +81,6 @@ L71	docs/handover/chief-template.md	anchor	ask	-	bash "@ANCHOR@/scripts/lib/usag
 L72	docs/handover/chief-template.md	anchor	ask	-	bash "@ANCHOR@/scripts/himmel-doctor.sh" | grep C29
 L73	docs/handover/chief-template.md	anchor	ask	-	HANDOVER_DIR="@SB@" bash "@ANCHOR@/scripts/handover/queue-lock.sh" status "@SCRATCH@"
 L74	docs/handover/chief-template.md	anchor	ask	-	bash "@ANCHOR@/scripts/handover/chief-kit/chief-wait.sh" "@SB@/inbox.md" --doc "@SCRATCH@" --token BD-x-1 --workers "@SCRATCH@"
-L75	docs/handover/chief-template.md	anchor	ask	-	node "@ANCHOR@/scripts/handover/chief-kit/board.mjs" --doc "@SCRATCH@" --changed
 L76	docs/handover/chief-template.md	anchor	ask	-	bash scripts/handover/chief-kit/worker-event.sh --doc @SCRATCH@ --fleet @SCRATCH@ @SCRATCH@
 L77	docs/handover/chief-template.md	anchor	ask	-	bash scripts/handover/chief-kit/close-wrapped-worker.sh @SCRATCH@
 L78	docs/handover/chief-template.md	anchor	ask	-	bash scripts/handover/chief/chief.sh wrap "@SCRATCH@" release-token-x 'done'
