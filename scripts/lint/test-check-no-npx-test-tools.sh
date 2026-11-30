@@ -28,6 +28,7 @@ mkrepo() {
     git -C "$R" init -q -b main
     git -C "$R" config user.email t@example.invalid
     git -C "$R" config user.name t
+    git -C "$R" config commit.gpgsign false
     printf 'first\nold = npx vitest run old.test.ts\nlast\n' > "$R/scripts/old.sh"
     printf 'plain\n' > "$R/docs/a.md"
     git -C "$R" add -A
@@ -51,6 +52,10 @@ mkrepo; printf 'npx --yes vitest run x\n' >> "$R/scripts/old.sh"; check; want "n
 mkrepo; printf 'npx -y tsc -p .\n' >> "$R/scripts/old.sh"; check; want "npx -y tsc refused" 1
 mkrepo; printf 'x=$(npx vitest)\n' >> "$R/scripts/old.sh"; check; want "npx vitest at the end of a substitution refused" 1
 mkrepo; printf 'npx   vitest run\n' >> "$R/scripts/old.sh"; check; want "extra spaces between npx and vitest refused" 1
+mkrepo; printf 'npx --package typescript tsc --noEmit\n' >> "$R/scripts/old.sh"; check; want "npx --package <name> tsc refused" 1
+mkrepo; printf 'npx -p typescript tsc\n' >> "$R/scripts/old.sh"; check; want "npx -p <name> tsc refused" 1
+mkrepo; printf 'run npx vitest.\n' >> "$R/docs/a.md"; check; want "a sentence ending in npx vitest. refused" 1
+mkrepo; printf 'npx vitest.mjs\n' >> "$R/scripts/old.sh"; check; want "a file named vitest.mjs is not the tool" 0
 
 echo "== 2. the local binary and other forms pass =="
 mkrepo; printf 'cd scripts/jira && node_modules/.bin/vitest run src/a.test.ts\n' >> "$R/scripts/old.sh"; check; want "node_modules/.bin/vitest passes" 0
@@ -74,6 +79,8 @@ mkrepo; printf 'cmd="cd x && npx vitest run y"\n' > "$R/scripts/cr/test-impacted
 mkrepo; cp "$GATE" "$R/scripts/lint/check-no-npx-test-tools.sh"; check; want "the lint's own text passes its own check" 0
 mkrepo; printf 'npx vitest run x\n' > "$R/other/a.sh"; check; want "a file outside scripts and docs passes" 0
 mkrepo; printf 'npx vitest run x\n' > "$R/scripts/lib/other.sh"; check; want "an unlisted scripts file with the same line fails (control)" 1
+mkrepo; printf '    case "$line" in *"npx vitest"*|*"bunx vitest"*) n=1 ;; esac; npx tsc\n' > "$R/scripts/cr/impacted-suites.sh"; check; want "a real npx tsc after an exempt detection pattern on the same line is refused" 1
+mkrepo; printf '      - run: npx vitest run a.test.ts && npx tsc\n' > "$R/scripts/cr/test-impacted-suites.sh"; check; want "a real npx tsc after the fixture's CI step on the same line is refused" 1
 
 echo "== 5. two hunks report their own lines =="
 mkrepo

@@ -109,9 +109,7 @@
 #   impacted-suites.sh --runner <path>
 #       Print the ONE command CI uses to run a JS/TS suite path,
 #       e.g. `node --test scripts/hooks/foo.test.mjs` or
-#       `cd scripts/jira && node_modules/.bin/vitest run src/foo.test.ts`
-#       (the package's own installed binary: no command fetches code at run
-#       time, so the auto-mode classifier has nothing to refuse). The map is read
+#       `cd scripts/jira && node_modules/.bin/vitest run src/foo.test.ts`. The map is read
 #       off .github/workflows/ci.yml, never guessed — a path CI does not run
 #       (or a runner directory this script does not yet know) refuses non-zero
 #       naming the path, rather than defaulting to `bun test` (a

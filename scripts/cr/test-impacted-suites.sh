@@ -681,7 +681,7 @@ mkdir -p "$FX/scripts/jira/node_modules" "$FX/npx-stub"
 printf '{ "name": "fixture-jira", "version": "1.0.0" }\n' > "$FX/scripts/jira/package.json"
 printf 'x\n' > "$FX/scripts/jira/x.test.ts"
 printf '#!/bin/sh\necho npx-was-called > "%s/npx-called"\n' "$FX" > "$FX/npx-stub/npx"
-chmod +x "$FX/npx-stub/npx"
+chmod +x "$FX/npx-stub/npx" || fail "cannot make the npx stub executable"
 out="$( cd "$FX" && PATH="$FX/npx-stub:$PATH" bash "$IS" --run scripts/jira/x.test.ts 2>&1 )"; rc=$?
 if [ "$rc" -eq 2 ] && grepq "$out" 'scripts/jira/node_modules/.bin/vitest is missing' && grepq "$out" 'never falls back to npx'; then pass "--run: a missing local vitest binary is rc 2 naming the path"; else fail "--run missing vitest binary: rc=$rc out=$out"; fi
 if [ ! -e "$FX/npx-called" ]; then pass "--run: a missing local vitest binary never falls back to npx"; else fail "--run called npx when the vitest binary was missing"; fi

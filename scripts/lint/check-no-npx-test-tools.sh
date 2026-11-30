@@ -9,7 +9,7 @@
 set -uo pipefail
 export LC_ALL=C
 
-TOOL_RE='(^|[^A-Za-z0-9_.-])npx[ \t]+(-[^ \t]+[ \t]+)*(vitest|tsc)([^A-Za-z0-9_-]|$)'
+TOOL_RE='(^|[^A-Za-z0-9_.-])npx[ \t]+((-p|--package)[ \t]+[^ \t]+[ \t]+|-[^ \t]+[ \t]+)*(vitest|tsc)([^A-Za-z0-9_.-]|[.]([^A-Za-z0-9_-]|$)|$)'
 EXEMPT_RE='^scripts/(lint/test-check-no-npx-test-tools\.sh|eval/retrieval-eval/fixtures/census-labelled-2026-11-26\.jsonl)$'
 PLANNER='scripts/cr/impacted-suites.sh'
 PLANNER_SUITE='scripts/cr/test-impacted-suites.sh'
@@ -43,15 +43,16 @@ case $? in
     *) die "grep failed on the changed paths" ;;
 esac
 
-git -c core.quotePath=false diff "$base" "$tip" --src-prefix=a/ --dst-prefix=b/ -U0 --text --no-color --no-ext-diff --diff-filter=ACMRT -- scripts docs > "$W/diff" || die "git diff failed"
+git -c core.quotePath=false diff "$base" "$tip" --src-prefix=a/ --dst-prefix=b/ -U0 --inter-hunk-context=0 --text --no-color --no-ext-diff --diff-filter=ACMRT -- scripts docs > "$W/diff" || die "git diff failed"
 
 TOOL_RE="$TOOL_RE" EXEMPT_RE="$EXEMPT_RE" PLANNER="$PLANNER" PLANNER_SUITE="$PLANNER_SUITE" awk '
     BEGIN { toolre = ENVIRON["TOOL_RE"]; exemptre = ENVIRON["EXEMPT_RE"]; planner = ENVIRON["PLANNER"]; plannersuite = ENVIRON["PLANNER_SUITE"] }
-    function exempt(p, t) {
-        if (p ~ exemptre) return 1
-        if (p == planner && (t ~ /\*"npx[ ]vitest"\*/ || t ~ /npx[ ]vitest[|]bunx[ ]vitest/)) return 1
-        if (p == plannersuite && t ~ /^[ \t]*- run: npx[ ]vitest run /) return 1
-        return 0
+    function offending(p, t,   u) {
+        if (p ~ exemptre) return 0
+        u = t
+        if (p == planner) { gsub(/\*"npx[ ]vitest"\*/, "", u); gsub(/npx[ ]vitest[|]bunx[ ]vitest/, "", u) }
+        if (p == plannersuite) sub(/^[ \t]*- run: npx[ ]vitest run /, "", u)
+        return u ~ toolre
     }
     function span(s,   r) { r = s; sub(/^[^+]*\+/, "", r); sub(/[ ].*/, "", r); return r }
     function count(r,   n, a) { n = split(r, a, ","); return n < 2 ? 1 : a[2] + 0 }
@@ -63,7 +64,7 @@ TOOL_RE="$TOOL_RE" EXEMPT_RE="$EXEMPT_RE" PLANNER="$PLANNER" PLANNER_SUITE="$PLA
             add--
             if (path != "") {
                 t = substr($0, 2)
-                if (t ~ toolre && !exempt(path, t)) { s = t; sub(/^[ \t]+/, "", s); printf "%s:%d: npx test tool: %s\n", path, ln, s; bad = 1 }
+                if (offending(path, t)) { s = t; sub(/^[ \t]+/, "", s); printf "%s:%d: npx test tool: %s\n", path, ln, s; bad = 1 }
             }
             ln++
             next
