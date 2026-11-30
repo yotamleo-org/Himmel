@@ -46,12 +46,13 @@ Hourly cache written on 11-30 runs 2.4 M to 16.1 M tokens, all `normal` growth (
 
 ## Result 1: fleet-wide spikes (the station-transcript check)
 
-The 59 rewriting turns sit in **three clusters** (8 + 36 + 15), each many sessions within about five minutes
-(times UTC+1); no other five-minute bucket holds more than two.
+The 59 rewriting turns sit in **three clusters** (8 + 36 + 15), each a burst of many sessions within about five
+minutes plus a few late wakes (times UTC+1); no five-minute bucket outside them holds more
+than two.
 
 | Cluster | Onset | Rewriting turns | Tokens written | Edit-side event found |
 |---|---|---|---|---|
-| A | 11-27 23:21:57 to 23:33 | 8 (7 sessions) | 3.50 M | none found: no memory, `CLAUDE.md` or settings write; account skills/plugins sync folders last written 23:18:06 and 23:19:19 (about 2.5 min earlier) |
+| A | 11-27 23:21:57 to 23:23:00, and 2 late wakes at 23:30:35 and 23:33:05 | 6 in the burst plus the 2 late wakes (8 in all, 7 sessions) | 3.50 M | none found: no memory, `CLAUDE.md` or settings write; account skills/plugins sync folders last written 23:18:06 and 23:19:19 (about 2.5 min earlier) |
 | B | 11-28 06:36:44 to 06:41:55, and 2 more late wakes at 06:56 and 07:13 | 34 in the burst (about 30 sessions, 7 of them subagents) plus the 2 late wakes (36 in all) | 10.90 M in the burst plus 1.03 M (11.93 M in all) | none found: last memory write 06:31:04; skills sync folder written 06:36:27 |
 | C | 11-29 00:15:04 to 00:19:27 | 15 | 4.47 M | none found: first memory write of that night 00:20; skills sync folder written 00:14:38 |
 
@@ -117,8 +118,9 @@ runs from its first edit to 15 to 35 minutes after its last, cut at the onset of
 cluster where one begins sooner (the 06:00 row); the hook-script row is one
 all-day aggregate (03:58 to 15:31), not a per-edit window.
 
-The memory rows are the strongest: about 820 file writes over five bursts with up to 65
-sessions live, and no rewrite in any window. The rows resting on 2 or 3 sessions say
+The memory rows are the strongest: four bursts (about 800 file writes, up to 36 sessions
+live) with no rewrite in any window. The 06:00 burst is **confounded**, because cluster B
+starts 5.7 minutes after its last write, and counts as no evidence either way. The rows resting on 2 or 3 sessions say
 only that nothing was seen.
 
 The earlier estimate of "one extra cache write of about 4 k tokens per session started
@@ -139,8 +141,10 @@ Proposals, in the order to try:
    only for roles that use them, so a server dropping does not move the block every
    session carries.
 
-For the edit kinds with a row above, no rewrite was seen, so no cache-safe form is
-proposed yet; nested `CLAUDE.md` and local settings stay open until the VM slice.
+For the edit kinds where no rewrite was seen (every row above except the tool-list
+change, the 06:00 memory burst, nested `CLAUDE.md` and local settings), no cache-safe
+form is proposed yet; the last three are not observed negatives and stay open until the
+VM slice.
 
 ## What the VM slice must confirm
 
@@ -149,7 +153,8 @@ Per edit kind, one session with a stable context, one edit, one turn, read
 session picked the edit up (a transcript event shows the reload, or a fresh marker in
 the edited text reaches the turn with no file-read tool in reach, so the model cannot
 have read the file itself); a turn that never loaded the edit proves nothing. Each kind at
-least twice with a no-edit control between: user, project and local settings, root and
+least twice with a no-edit control between: user, project and local settings, the remote
+managed-settings sync, root and
 nested `CLAUDE.md`, memory index and file, a hook script. Plus the two mechanisms found
 here: (a) disconnect and reconnect an MCP server mid-session, once with the same tool list
 and once with fewer tools; (b) rewrite the synced skills manifest. `cache-probe.sh
@@ -159,7 +164,8 @@ invalidation --event` is the reader.
 
 - Transcripts hold the sessions that happened to be live; edit times are not controlled
   and the load of an edited file by a given session is not shown.
-- Clusters are matched to a tool-list change in 23 of 50 rewrites; 27 are unattributed.
+- Clusters are matched to a tool-list change in 23 of the 50 main-session rewrites; the
+  other 27 are unattributed and the 9 subagent rewrites were not joined.
 - The detector flags a large drop in cache read (under half the previous turn's), not a
   proven full-prefix rewrite: the rewrites above kept up to 29,693 tokens of head. A
   partial invalidation that retains more than half of the read, even with a large new
@@ -168,6 +174,7 @@ invalidation --event` is the reader.
   counted as a rewrite under this method even if its read collapsed.
 - The 14.9 % base rate is over all `normal` turns of main sessions, not only turns the
   detector could have flagged (previous read at least 20,000); read it as unmatched.
-- The scan covers 72 hours; account-sync rounds before that left no timestamp (a folder
-  keeps only its last write).
+- The scan covers 72 hours. A sync folder keeps only its last write, so a later write can
+  erase an earlier mtime even inside the window: the sync times above are each folder's
+  last write, read from current mtimes, not rounds recovered from retained history.
 - Subagent transcripts are counted; their short names can collide in the session count.
