@@ -106,7 +106,7 @@ mirror_heal() {
 }
 
 resume_pred_ran() {
-    local doc="$1" key="$2" base stem dir tok letter prev root f fstem p cand="" count=0 ptoks=()
+    local doc="$1" key="$2" base stem dir tok letter prev root f fstem ftok p k cand="" ptitle count=0 ptoks=()
     base="${doc##*/}"; stem="${base%.md}"
     case "$stem" in *-RESUME) ;; *) return 1 ;; esac
     tok="$(printf '%s\n' "$stem" | tr '-' '\n' | grep -E '^[A-Z][0-9]+[a-z]?$' | head -n 1)" || tok=""  # swallow-ok: no worker token means no predecessor, which can only refuse
@@ -123,14 +123,19 @@ resume_pred_ran() {
         [ "$fstem" != "$base" ] || continue
         fstem="${fstem%.md}"
         case "$fstem" in "$key"-*) ;; *) continue ;; esac
+        ftok="$(printf '%s\n' "$fstem" | tr '-' '\n' | grep -E '^[A-Z][0-9]+[a-z]?$' | head -n 1)" || ftok=""  # swallow-ok: no worker token means not a candidate
         for p in "${ptoks[@]}"; do
-            case "-$fstem-" in *"-$p-"*) ;; *) continue ;; esac
+            [ "$ftok" = "$p" ] || continue
             grep -q '^## Results' "$f" || continue  # read-sink-ok: the candidate is a file beside the brief being linted
             count=$((count + 1)); cand="$f"
             break
         done
     done
     [ "$count" -eq 1 ] || return 1
+    ptitle="$(sed -n '/^# /{p;q;}' "$cand")"  # read-sink-ok: the candidate is a file beside the brief being linted
+    while read -r k; do
+        case "$ptitle" in *"$k"*) ;; *) return 1 ;; esac
+    done < <(sed -n '/^# /{p;q;}' "$doc" | grep -oE '[A-Z][A-Z0-9]*-[0-9]+')  # read-sink-ok: the brief being linted
     worker_doc_has_run "$cand"
 }
 
@@ -346,7 +351,7 @@ def open_prs(key):
         step = 'origin'
         m = NWO_RE.match(origin)
         if not m:
-            return None, 'origin not a GitHub remote (%s)' % (origin or 'none')
+            return None, 'origin not a GitHub remote (%s)' % (re.sub(r'(?<=://)[^/@]*@', '', origin) or 'none')
         nwo = m.group(1)
         raw = os.environ.get('BRIEF_LINT_GH_TIMEOUT', '')
         limit = int(raw) if re.fullmatch(r'[0-9]+', raw) and int(raw) >= 1 else 20

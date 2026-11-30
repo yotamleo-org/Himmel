@@ -584,14 +584,14 @@ RL_OPEN='[{"number":5901,"title":"fix: [HIMMEL-9640] x","state":"OPEN"}]'
 RL_WRAP=(); RL_SEAM=1
 rl_doc() {
     mkdir -p "$(dirname "$1")"
-    { printf '%s\n' '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' '# HIMMEL-9640 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
+    { printf '%s\n' '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' "# HIMMEL-9640${3:+ + $3} — a core fix" "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)'
       if [ "$2" = 1 ]; then printf '%s\n' '- 10:00 LIVE — started'; fi; } > "$1"
 }
 rl_run() {
     local kit="$1" log="$2" doc="$3" seam=(BRIEF_LINT_GH="$RL_GH"); shift 3
     [ "$RL_SEAM" -eq 1 ] || seam=(PATH="$RL/ghbin:$PATH")
     rl_rc=0
-    rl_err="$("${RL_WRAP[@]+"${RL_WRAP[@]}"}" env BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" "${seam[@]}" STUB_LOG="$log" STUB_MODE="${STUB_MODE:-ok}" STUB_JSON="${STUB_JSON-$RL_OPEN}" \
+    rl_err="$("${RL_WRAP[@]+"${RL_WRAP[@]}"}" env -u BRIEF_LINT_GH BRIEF_LINT_JIRA_CLI="$tmp/cg-stub/index.js" "${seam[@]}" STUB_LOG="$log" STUB_MODE="${STUB_MODE:-ok}" STUB_JSON="${STUB_JSON-$RL_OPEN}" \
         bash "$kit/scripts/handover/chief-kit/brief-lint.sh" "$@" "$doc" 2>&1 >/dev/null)" || rl_rc=$?
 }
 rl_calls() { local n=0; [ ! -f "$1.argv" ] || n="$(wc -l < "$1.argv" | tr -d ' ')"; printf '%s' "$n"; }
@@ -659,6 +659,14 @@ rl_doc "$RL/n1d/HIMMEL-9640-N1-x-2026-11-26.md" 1
 rl_doc "$RL/n1d/HIMMEL-9640-N1c-x-2026-11-26-RESUME.md" 0; LN1D="$RL/n1d/log"
 rl_run "$RL_KIT" "$LN1D" "$RL/n1d/HIMMEL-9640-N1c-x-2026-11-26-RESUME.md"
 rl_check "N1d a RESUME doc that skipped a letter is refused, no gh read" 3 0 "$LN1D" 'no spec-review record'
+rl_doc "$RL/n1e/HIMMEL-9640-N2-x-N1-y-2026-11-26.md" 1
+rl_doc "$RL/n1e/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md" 0; LN1E="$RL/n1e/log"
+rl_run "$RL_KIT" "$LN1E" "$RL/n1e/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "N1e a doc of another worker that only carries the predecessor token in its slug is no predecessor, no gh read" 3 0 "$LN1E" 'no spec-review record'
+rl_doc "$RL/n1f/HIMMEL-9640-N1-x-2026-11-26.md" 1
+rl_doc "$RL/n1f/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md" 0 HIMMEL-9411; LN1F="$RL/n1f/log"
+rl_run "$RL_KIT" "$LN1F" "$RL/n1f/HIMMEL-9640-N1b-x-2026-11-26-RESUME.md"
+rl_check "N1f a RESUME doc naming a key its predecessor does not name is refused, no gh read" 3 0 "$LN1F" 'no spec-review record'
 rl_doc "$RL/n2/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN2="$RL/n2/log"
 STUB_JSON='[]' rl_run "$RL_KIT" "$LN2" "$RL/n2/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "N2 no open PR is refused with today's text and no read-failed clause" 3 1 "$LN2" 'no spec-review record' '!open-PR read failed'
@@ -693,6 +701,10 @@ git -C "$RL_KIT" remote set-url origin https://example.com/x
 rl_doc "$RL/n5/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN5="$RL/n5/log"
 rl_run "$RL_KIT" "$LN5" "$RL/n5/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "N5 an origin that is not a GitHub remote refuses with no read" 3 0 "$LN5" 'origin not a GitHub remote' 'confirming by hand'
+git -C "$RL_KIT" remote set-url origin https://user:s3cretvalue@example.com/x
+rl_doc "$RL/n11/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11="$RL/n11/log"
+rl_run "$RL_KIT" "$LN11" "$RL/n11/HIMMEL-9640-N1-x-2026-11-26.md"
+rl_check "N11 a refused origin is printed without its credentials" 3 0 "$LN11" 'origin not a GitHub remote' '!s3cretvalue'
 git -C "$RL_KIT" remote set-url origin git@github.com:o/r.git
 mk_raw n7 '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' '# HIMMEL-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)' '- 10:00 LIVE — started'
 mkdir -p "$RL/n7"; cp "$tmp/n7.md" "$RL/n7/HIMMEL-9411-N1-x-2026-11-26.md"; LN7="$RL/n7/log"
