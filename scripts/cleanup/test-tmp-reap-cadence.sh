@@ -142,18 +142,34 @@ grep -q '^not armed' "$W/st-indented.out" && pass "status ignores an indented co
 bash "$CAD" arm --auto >/dev/null 2>&1
 check "arm --auto beside an indented commented-out row adds one active row" 1 "$(rows)"
 
-cat > "$W/delcron" <<'SH'
+cat > "$W/failcron" <<'SH'
 #!/usr/bin/env bash
-if [ "${1:-}" = "-l" ]; then cat "$STUB_DIR/tab"
-else
-    if [ -e "$STUB_DIR/runner/tmp-reap-cadence.sh" ]; then echo present > "$STUB_DIR/at-write"; else echo absent > "$STUB_DIR/at-write"; fi
-    cat > "$STUB_DIR/tab"
-fi
+if [ "${1:-}" = "-l" ]; then cat "$STUB_DIR/tab"; else cat > /dev/null; exit 1; fi
 SH
-chmod +x "$W/delcron"
+cat > "$W/rowcron" <<'SH'
+#!/usr/bin/env bash
+n=$(cat "$STUB_DIR/rowcnt" 2>/dev/null || echo 0)
+if [ "${1:-}" = "-l" ]; then
+    n=$((n+1)); echo "$n" > "$STUB_DIR/rowcnt"
+    cat "$STUB_DIR/tab"
+    [ "$n" -lt 3 ] || echo '25 * * * * "/x/tmp-reap-cadence.sh" # HIMMEL-TmpReap'
+else cat > "$STUB_DIR/tab"; fi
+SH
+chmod +x "$W/failcron" "$W/rowcron"
+rm -f "$W/runner/.operator-disarmed"; : > "$TAB"
 bash "$CAD" arm >/dev/null 2>&1
-TMPREAP_CRONTAB="$W/delcron" bash "$CAD" disarm >/dev/null 2>&1
-check "disarm removes the runner inside the lock, before the crontab write" absent "$(cat "$W/at-write" 2>/dev/null)"
+check "setup arm for the disarm failure rows" 1 "$(rows)"
+[ -x "$W/runner/tmp-reap-cadence.sh" ] && pass "setup arm wrote the runner" || fail "setup arm wrote no runner"
+TMPREAP_CRONTAB="$W/failcron" bash "$CAD" disarm >/dev/null 2>&1
+check "disarm exits 4 when the crontab write fails" 4 $?
+[ -x "$W/runner/tmp-reap-cadence.sh" ] && pass "a failed crontab write leaves the runner the row names" || fail "disarm deleted the runner although the row stays"
+rm -f "$W/rowcnt"
+TMPREAP_CRONTAB="$W/rowcron" bash "$CAD" disarm >/dev/null 2>&1
+check "disarm exits 0 when a row came back after its write" 0 $?
+[ -x "$W/runner/tmp-reap-cadence.sh" ] && pass "disarm keeps the runner when an active row is back under the lock" || fail "disarm deleted the runner of a row that came back"
+bash "$CAD" disarm >/dev/null 2>&1
+check "a plain disarm removes the row" 0 "$(rows)"
+[ ! -e "$W/runner/tmp-reap-cadence.sh" ] && pass "a plain disarm removes the runner" || fail "runner left after a plain disarm"
 rm -f "$W/runner/.operator-disarmed"
 
 rm -f "$W/runner/tmp-reap-cadence.sh"; mkdir "$W/runner/tmp-reap-cadence.sh" || fail "fixture: cannot create the runner directory"
