@@ -299,9 +299,7 @@ export function classifyAgentOutcome(toolResponse: unknown): SubagentOutcome {
 // PAIRING KEY for the two subagent rows.
 //
 // Claude Code's PreToolUse/PostToolUse payloads carry a native `tool_use_id`
-// (verified against the documented hook contract — see the header of
-// scripts/hooks/orchestrator-inline-guard.sh, which enumerates the same
-// payload). When it is present it IS the correlator: exact, no derivation.
+// (verified against the documented hook contract). When it is present it IS the correlator: exact, no derivation.
 //
 // The fallback exists only for a payload that somehow lacks it (an older
 // harness build, a different runner). It hashes ONLY fields both events carry
