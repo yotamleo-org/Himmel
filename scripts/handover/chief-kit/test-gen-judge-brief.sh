@@ -40,6 +40,15 @@ else { console.error('stub jira: unknown command ' + a.join(' ')); process.exit(
 STUBEOF
 export BRIEF_LINT_JIRA_CLI="$WORK/stub-jira/index.js"
 
+mkdir -p "$WORK/stub-gh" "$WORK/gh-live"
+cat > "$WORK/stub-gh/gh" <<'GHEOF'
+#!/usr/bin/env bash
+[ "$1 $2" = "pr view" ] && [ -f "$GH_STUB_DIR/$3" ] && { cat "$GH_STUB_DIR/$3"; exit 0; }
+exit 1
+GHEOF
+chmod +x "$WORK/stub-gh/gh"
+export GEN_JUDGE_BRIEF_GH="$WORK/stub-gh/gh" GH_STUB_DIR="$WORK/gh-live"
+
 cat > "$WORK/spec.json" <<EOF
 {"qid": "j2599a", "ticket": "HIMMEL-3746", "pr": 2599, "head": "$HEAD40",
  "tickets": ["HIMMEL-3746", "HIMMEL-3254"],
@@ -557,8 +566,8 @@ case "$SROOT" in "$WORK"/*) ;; *) fail "supersedes: the brief child's verdict ro
 KF="$(krec jk301 judge "$HEAD40" 301 "nogo-cause: ci")"
 # shellcheck disable=SC2016  # the inner shell expands its own arguments
 KSHA="$(denv bash -c '. "$1/scripts/lib/go-gate.sh"; _go_sha256 < "$2"' _ "$SANCHOR" "$KF")"
-krec jd301 judge "$HEAD40" 301 "nogo-cause: defect" >/dev/null
-krec jn301 judge "$HEAD40" 301 "" >/dev/null
+krec jd301 judge "$HEAD40" 302 "nogo-cause: defect" >/dev/null
+krec jn301 judge "$HEAD40" 303 "" >/dev/null
 krec jo301 judge "0000000000000000000000000000000000000001" 301 "nogo-cause: ci" >/dev/null
 sspec() {
     python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); d["qid"]="js301"; d["supersedes"]=json.loads(sys.argv[3])
@@ -590,9 +599,66 @@ python3 "$SUT" "$WORK/s1.json" --chief "$CHIEF" --bucket "$WORK/sbucket" --date 
 if [ "$rc" = 1 ] && [ ! -e "$WORK/sbucket" ] && grep -q 'supersedes' "$WORK/s.err" && ! grep -q 'unknown spec key' "$WORK/s.err"; then pass "supersedes: the headed RESUME brief refuses the key and writes nothing"; else fail "supersedes headed rc=$rc: $(cat "$WORK/s.err")"; fi
 sspec s7 '["je301"]'; srefused "a qid holding no NO-GO for this head and PR is refused" s7
 sspec s8 '["jo301"]'; srefused "a qid whose only NO-GO is at another head is refused" s8
-sspec s9 '["jd301"]'; srefused "a qid whose NO-GO has cause defect is refused" s9
+sspec s9 '["jd301"]' 302; srefused "a qid whose NO-GO has cause defect is refused" s9
 grep -q "$SROOT/$SSCOPE/verdicts/jd301/judge.md" "$WORK/s.err" && pass "supersedes: the defect refusal names the file" || fail "supersedes: the defect refusal names no file: $(cat "$WORK/s.err")"
-sspec s10 '["jn301"]'; srefused "a qid whose NO-GO carries no cause is refused" s10
+sspec s10 '["jn301"]' 303; srefused "a qid whose NO-GO carries no cause is refused" s10
+
+vrec() {
+    local d="$SROOT/$SSCOPE/verdicts/$2"
+    mkdir -p "$d"
+    # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+    printf '# VERDICT %s - %s\n\nwriter-session: s\nwritten-at: 2026-11-01T00:00:00Z\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\n\n## Evidence checked\n\nclass: other\n' "$2" "$3" "$1" "$4" "$5" > "$d/$3.md"
+}
+MOVED="feedfacefeedfacefeedfacefeedfacefeedface"
+lspec() {
+    python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); d["pr"]=int(sys.argv[3]); d["head"]=sys.argv[4]; d["qid"]=sys.argv[5]
+exec(sys.argv[6])
+json.dump(d,open(sys.argv[2],"w"))' "$WORK/spec.json" "$WORK/$1.json" "$2" "$3" "$4" "${5:-pass}"
+}
+lrefused() {
+    local label=$1 name=$2 frag ok=1
+    shift 2
+    srun "$name"
+    [ "$s_rc" = 1 ] && [ -z "$s_out" ] || ok=0
+    for frag in "$@"; do grep -q -- "$frag" "$WORK/s.err" || ok=0; done
+    if [ "$ok" = 1 ]; then pass "$label"; else fail "$label (rc=$s_rc, out=$s_out, err: $(cat "$WORK/s.err"))"; fi
+}
+lok() {
+    srun "$2"
+    if [ "$s_rc" = 0 ] && [ -n "$s_out" ]; then pass "$1"; else fail "$1 (rc=$s_rc, err: $(cat "$WORK/s.err"))"; fi
+}
+printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/401"
+lspec l1 401 "$MOVED" jl401a;   lrefused "live head: a head that is not the PR's live head is refused, naming the live head" l1 "not the live head of PR 401" "$HEAD40"
+lspec l2 401 "$HEAD40" jl401b;  lok "live head: the PR's live head dispatches"  l2
+python3 "$SUT" "$WORK/l1.json" --chief "$CHIEF" --bucket "$WORK/lbucket" --date 2026-10-13 --handover-root "$WORK/handovers" --scratch-root "$WORK/lverdicts" >/dev/null 2>"$WORK/l.err"; rc=$?
+if [ "$rc" = 1 ] && [ ! -e "$WORK/lbucket" ] && grep -q "not the live head of PR 401" "$WORK/l.err"; then pass "live head: the headed RESUME brief refuses a moved head and writes nothing"; else fail "live head headed rc=$rc: $(cat "$WORK/l.err")"; fi
+lspec l3 402 "$MOVED" jl402a;  lok "live head: a PR gh cannot read is not checked and dispatches" l3
+has "live head: an unreadable PR says so on stderr" "$(cat "$WORK/s.err")" "not checked"
+printf 'not a sha\n' > "$GH_STUB_DIR/403"
+lspec l4 403 "$MOVED" jl403a;  lok "live head: an answer that is not a sha is not checked and dispatches" l4
+
+printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/404"
+vrec NO-GO jn404a judge "$HEAD40" 404
+lspec n1 404 "$HEAD40" jn404b; lrefused "NO-GO at the head: another qid's NO-GO at this PR and head is refused, naming the qid" n1 "jn404a" "NO-GO" "rejudge_reason"
+lspec n2 404 "$HEAD40" jn404b 'd["rejudge_reason"]="the live head merged forward; the earlier NO-GO read a different base"'; lok "NO-GO at the head: a rejudge_reason lets the spec dispatch" n2
+lspec n3 404 "$HEAD40" jn404b 'd["rejudge_reason"]="   "'; lrefused "NO-GO at the head: a blank rejudge_reason does not count" n3 "rejudge_reason must be non-blank"
+lspec n4 404 "$HEAD40" jn404b 'd["rejudge_reason"]=""';  lrefused "NO-GO at the head: an empty rejudge_reason does not count" n4 "rejudge_reason must be non-blank"
+printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/405"
+vrec GO jg405a judge "$HEAD40" 405
+lspec c1g 405 "$HEAD40" jg405b; lok "control: a head with only a GO record from another qid dispatches" c1g
+printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/406"
+vrec NO-GO jo406a judge "$MOVED" 406
+lspec c2g 406 "$HEAD40" jo406b; lok "control: a NO-GO at another head of the PR does not block this head" c2g
+printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/407"
+vrec NO-GO jo407b judge "$HEAD40" 407
+lspec c3g 407 "$HEAD40" jo407b; lok "control: the spec's own qid's NO-GO at the head does not block a rerun" c3g
+printf '%s\n' "$HEAD40" > "$GH_STUB_DIR/408"
+vrec NO-GO jo408a judge "$HEAD40" 409
+lspec c4g 408 "$HEAD40" jo408b; lok "control: a NO-GO at the same head for another PR does not block" c4g
+lspec c5g 410 "$HEAD40" jo410b; lok "control: a live head with no verdict record dispatches" c5g
+vrec NO-GO jx301 judge "$HEAD40" 301
+sspec s11 '["jk301"]'; srun s11
+if [ "$s_rc" = 1 ] && [ -z "$s_out" ] && grep -q 'jx301' "$WORK/s.err"; then pass "supersedes: a NO-GO of a qid the spec does not name still refuses the same head"; else fail "supersedes s11 rc=$s_rc: $(cat "$WORK/s.err")"; fi
 
 python3 "$SUT" >/dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && pass "no arguments is a usage error (rc 2)" || fail "usage rc=$rc"

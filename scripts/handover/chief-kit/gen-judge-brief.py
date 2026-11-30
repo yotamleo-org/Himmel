@@ -44,6 +44,12 @@ cause, and each renders as `--supersedes <qid>/<name>:<sha256>` on the judge's w
 line, with the record's absolute path to read. Every rendered write line carries
 `--cause <ci|outside-code|defect>` with the sentence saying when each applies.
 
+A spec with pr and head is refused when the head is not the PR's live head (`gh pr view <pr> --json
+headRefOid`, run in this checkout; GEN_JUDGE_BRIEF_GH names another gh; an unreadable answer is noted on stderr and
+not a refusal), and when the verdicts folder already holds a NO-GO for that PR at that head from another qid, unless
+the spec carries a non-blank rejudge_reason (the live-head refusal has no override). The spec's own qid and the qids
+it names in supersedes do not count as another qid; the supersedes check judges those.
+
 The delta is classified here. For a spec with pr and head, the generator finds the PR's last
 real judge record on another head in the harness bucket's verdicts (no-op and chief-go records
 skipped; latest written-at wins) and runs delta-class.sh --qid <its qid> <that head> <head> in
@@ -83,7 +89,8 @@ DEFAULT_MODEL = 'claude-opus-5-5'
 DELTA_MODEL = 'claude-sonnet-5-5'
 REQUIRED = ['qid', 'ticket', 'question', 'reason', 'prior', 'tier']
 KNOWN = set(REQUIRED) | {'pr', 'head', 'tickets', 'author_doc', 'attack', 'evidence', 'completion',
-                         'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'supersedes'}
+                         'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'supersedes',
+                         'rejudge_reason'}
 BLIND = ('conclusion', 'verdict', 'disposition', 'recommendation', 'recommended', 'finding_status')
 AGENT_ALIASES = {'claude-opus-5-5': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
                  'claude-fable-5-2': 'fable', 'fable': 'fable'}
@@ -171,7 +178,7 @@ def validate(s):
                 die('supersedes qid %r is not a judge qid ([A-Za-z0-9][A-Za-z0-9._-]*, never go-pr-*)' % (q,))
             if q == s['qid']:
                 die('supersedes names the spec\'s own qid %r: a re-judge meant to supersede takes a fresh qid' % q)
-    for k in ('description', 'completion', 'do_not', 'model'):
+    for k in ('description', 'completion', 'do_not', 'model', 'rejudge_reason'):
         if s.get(k) is not None and (not isinstance(s[k], str) or not s[k].strip()):
             die('%s must be non-blank text when given' % k)
     if dc != 'finding':
@@ -257,6 +264,70 @@ def last_judged(vdir, pr, head):
             if best is None or at > best[0]:
                 best = (at, qid, m.group(2), m.group(1))
     return best
+
+
+GH = os.environ.get('GEN_JUDGE_BRIEF_GH') or 'gh'
+
+
+def live_head(pr):
+    try:
+        r = subprocess.run([GH, 'pr', 'view', str(pr), '--json', 'headRefOid', '--jq', '.headRefOid'], cwd=ANCHOR,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                           timeout=30)
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+    out = r.stdout.strip().lower()
+    return out if r.returncode == 0 and re.fullmatch(r'[0-9a-f]{40}', out) else None
+
+
+def nogo_at_head(vdir, pr, head, skip):
+    found = []
+    for qid in sorted(os.listdir(vdir)):
+        d = os.path.join(vdir, qid)
+        if qid.startswith('go-pr-') or qid in skip or not os.path.isdir(d) or os.path.islink(d):
+            continue
+        for name in sorted(os.listdir(d)):
+            if not name.endswith('.md') or name.startswith(('chief-go', 'delta-noop')):
+                continue
+            with open(os.path.join(d, name), encoding='utf-8', errors='replace') as f:
+                lines = f.read(8192).replace('\r', '').split('\n')
+            if 'pr: %s' % pr not in lines or '## Verdict' not in lines:
+                continue
+            m = VERDICT_HEAD.match(next((l for l in lines[lines.index('## Verdict') + 1:] if l.strip()), ''))
+            if m and m.group(1) == 'NO-GO' and m.group(2) == head:
+                found.append('%s/%s' % (qid, name[:-3]))
+    return found
+
+
+def head_gate(s):
+    """Refuse a PR head that is not the PR's live head, or one that another qid already ruled NO-GO
+    (a rejudge_reason overrides only the second). An unreadable gh answer or verdicts folder is not a refusal."""
+    if not (s.get('pr') and s.get('head')):
+        return
+    live = live_head(s['pr'])
+    if live is None:
+        print('gen-judge-brief: live head: PR %s could not be read through gh; the head is not checked' % s['pr'],
+              file=sys.stderr)
+    elif live != s['head']:
+        die('head %s is not the live head of PR %s: the live head is %s. A judge sent to a moved head repeats an '
+            'earlier verdict; judge the live head' % (s['head'], s['pr'], live))
+    try:
+        vdir = verdicts_dir()
+        found = nogo_at_head(vdir, str(s['pr']), s['head'], {s['qid']} | set(s.get('supersedes') or [])) \
+            if vdir and os.path.isdir(vdir) else []
+    except (OSError, subprocess.SubprocessError, UnicodeError) as e:
+        print('gen-judge-brief: NO-GO check: verdict records unreadable (%s); not checked' % e.__class__.__name__,
+              file=sys.stderr)
+        return
+    if not found:
+        return
+    if s.get('rejudge_reason'):
+        print('gen-judge-brief: rejudge: PR %s head %s already has a NO-GO (%s); judging again because: %s'
+              % (s['pr'], s['head'], ', '.join(found), ' '.join(s['rejudge_reason'].split())), file=sys.stderr)
+        return
+    die('PR %s at head %s already has a NO-GO from %s; a second judge repeats it. Judge the PR\'s live head, or add '
+        'a non-blank rejudge_reason to the spec saying why this head needs another judge'
+        % (s['pr'], s['head'], ', '.join(found)))
 
 
 def classify_delta(s):
@@ -634,6 +705,7 @@ def main():
             die('supersedes is refused with --no-persist (the judge desk): that judge writes no verdict, so it '
                 'cannot carry the pin')
         spec['_supersedes'] = resolve_supersedes(spec)
+    head_gate(spec)
     alias = agent_alias(spec) if a.dispatch_json else None
     letter = a.letter
     if letter is None:
