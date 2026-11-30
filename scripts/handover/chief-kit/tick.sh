@@ -2214,7 +2214,48 @@ tick_title_index() {
         [ -d "$dir" ] && live+=("$dir")
     done
     [ "${#live[@]}" -gt 0 ] || return 0
-    tick_title_idx="$(find "${live[@]}" -maxdepth 2 -name '*.jsonl' -mmin "-${TICK_FORK_WINDOW_MIN:-1440}" -exec grep -aHoE '"customTitle":"([^"\\]|\\.)*"' {} + 2>/dev/null | sort -u)" || true  # gnu-ok: Linux-only kit; swallow-ok: grep exits 1 on a batch with no title and find passes that on, but the lines it did print are kept; an unreadable root leaves the index empty, so no transcript is found
+    local tcache tlist tf tsz tmt tti tk tline tgrep idx="" newc=""
+    local -A tseen=() trawl=() tlines=() tfk=() tfnew=()
+    local -a tfiles=()
+    tcache="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-title-index-$(printf '%s' "${live[*]} ${TICK_FORK_WINDOW_MIN:-1440}" | cksum | cut -d' ' -f1)"
+    if [ -r "$tcache" ]; then
+        while IFS=$'\t' read -r tf tsz tmt tti; do
+            tk="$tf"$'\t'"$tsz"$'\t'"$tmt"; tseen[$tk]=1
+            trawl[$tk]+="$tf"$'\t'"$tsz"$'\t'"$tmt"$'\t'"$tti"$'\n'
+            [ -z "$tti" ] || tlines[$tk]+="$tf:$tti"$'\n'
+        done < "$tcache"
+    fi
+    tlist="$(find "${live[@]}" -maxdepth 2 -name '*.jsonl' -mmin "-${TICK_FORK_WINDOW_MIN:-1440}" -printf '%p\t%s\t%T@\n' 2>/dev/null)" || true  # gnu-ok: Linux-only kit; swallow-ok: an unreadable root leaves the index empty, so no transcript is found
+    while IFS=$'\t' read -r tf tsz tmt; do
+        [ -n "$tf" ] || continue
+        tk="$tf"$'\t'"$tsz"$'\t'"$tmt"
+        if [ -n "${tseen[$tk]:-}" ]; then
+            idx+="${tlines[$tk]:-}"; newc+="${trawl[$tk]}"
+        else
+            tfiles+=("$tf"); tfk[$tf]="$tk"
+        fi
+    done <<<"$tlist"
+    if [ "${#tfiles[@]}" -gt 0 ]; then
+        tgrep="$(printf '%s\0' "${tfiles[@]}" | xargs -0 grep -aHoE '"customTitle":"([^"\\]|\\.)*"' 2>/dev/null)" || true  # swallow-ok: grep exits 1 on a batch with no title, but the lines it did print are kept
+        while IFS= read -r tline; do
+            [ -n "$tline" ] || continue
+            tf="${tline%:\"customTitle\":*}"
+            tfnew[$tf]+="${tline#"$tf":}"$'\n'
+            idx+="$tline"$'\n'
+        done <<<"$tgrep"
+        for tf in "${tfiles[@]}"; do
+            tk="${tfk[$tf]}"
+            if [ -z "${tfnew[$tf]:-}" ]; then
+                newc+="$tk"$'\t\n'
+            else
+                while IFS= read -r tti; do
+                    [ -z "$tti" ] || newc+="$tk"$'\t'"$tti"$'\n'
+                done <<<"${tfnew[$tf]}"
+            fi
+        done
+        { mkdir -p "${tcache%/*}" && printf '%s' "$newc" > "$tcache.$$" && mv -f "$tcache.$$" "$tcache"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
+    fi
+    tick_title_idx="$(sort -u <<<"${idx%$'\n'}")" || true  # swallow-ok: a failed sort leaves the index empty, so no transcript is found
 }
 
 # tick_title_newest <candidate name> [root]: sets tick_title_hit to the newest indexed transcript
@@ -3654,13 +3695,33 @@ rm_launch_run() {
     fi
 }
 if [ "$tick_fast" != 1 ] && [[ "$rm_rel" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
-    rm_cli="${rm_anchor%/.git}/scripts/jira/dist/index.js"
+    rm_cli="${TICK_RMQ_CLI:-${rm_anchor%/.git}/scripts/jira/dist/index.js}"
     rm_pk="$tick_project_key"
     rm_rc=0 rm_json=""
     if [ -n "${TICK_RMQ_PROBE:-}" ]; then
         rm_json="$(timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" bash "$TICK_RMQ_PROBE" "$rm_rel" --json 2>/dev/null)" || rm_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in rm_rc and read below
     elif [ -n "$rm_anchor" ] && [ -f "$rm_cli" ]; then
-        rm_json="$(JIRA_PROJECT_KEY="$rm_pk" timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" node "$rm_cli" release state "$rm_rel" --json 2>/dev/null)" || rm_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in rm_rc and read below
+        rm_cttl="${TICK_RMQ_TTL:-120}"; case "$rm_cttl" in '' | *[!0-9]*) rm_cttl=120 ;; esac
+        rm_ckey="" rm_cfile="" rm_chit=0
+        if [ "$rm_cttl" -gt 0 ] && [ -n "${rm_root:-}" ]; then
+            rm_cdir="$rm_root/$rm_rel"
+            rm_ckey="$({ stat -L -c '%n %s %z' "$rm_cdir/events.jsonl" "$rm_cdir/operator.jsonl" "$rm_cdir/requests.jsonl" "$rm_cdir/rulings.jsonl" "$rm_cdir/lease.json" "$rm_cdir/release.json" "${HIMMEL_RELEASE_KEY_DIR:-${HOME:-/nonexistent}/.config/himmel/release}/$rm_rel.key" "${HOME:-/nonexistent}/.himmel/state/jira-mirror/$rm_pk" "${HOME:-/nonexistent}/.himmel/state/jira-mirror/$rm_pk.versions.tsv" 2>&1; printf '%s %s %s %s' "$rm_cli" "$rm_pk" "$rm_rel" "${HIMMEL_RELEASE_STATE_DIR:-}"; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
+            rm_cfile="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-rm-state-$(printf '%s' "$rm_rel $rm_cli" | cksum | cut -d' ' -f1)"
+            rm_cage="$(tick_cache_age "$rm_cfile")"
+            if [ -n "$rm_cage" ] && [ "$rm_cage" -lt "$rm_cttl" ]; then
+                { rm_cbody="$(<"$rm_cfile")"; } 2>/dev/null || rm_cbody=""  # swallow-ok: an unreadable cache file is a miss
+                if [ "${rm_cbody%%$'\n'*}" = "$rm_ckey" ]; then
+                    rm_cbody="${rm_cbody#*$'\n'}"
+                    case "${rm_cbody%%$'\n'*}" in 0) rm_chit=1; rm_json="${rm_cbody#*$'\n'}" ;; esac
+                fi
+            fi
+        fi
+        if [ "$rm_chit" != 1 ]; then
+            rm_json="$(JIRA_PROJECT_KEY="$rm_pk" timeout -k 2 "$(tick_bound "${TICK_RMQ_TIMEOUT:-30}")" node "$rm_cli" release state "$rm_rel" --json 2>/dev/null)" || rm_rc=$?  # gnu-ok: console kit is Linux-only; swallow-ok: the exit status is kept in rm_rc and read below
+            if [ -n "$rm_cfile" ] && [ "$rm_rc" -eq 0 ] && [ -n "$rm_json" ]; then
+                { printf '%s\n0\n%s\n' "$rm_ckey" "$rm_json" > "$rm_cfile.$$" && mv -f "$rm_cfile.$$" "$rm_cfile"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
+            fi
+        fi
     else
         rm_rc=-1
     fi
@@ -5194,7 +5255,23 @@ fi
 # (a second count here would be the drift this field exists to end). Run as a
 # plain read: CADENCE_USAGE_LAUNCH stays empty so it can never refuse anything,
 # and the ledger goes to /dev/null so a tick writes no cadence-ledger row.
-fleet_out="$(CADENCE_USAGE_LAUNCH='' CADENCE_USAGE_LEDGER=/dev/null bash "$REPO/scripts/lib/usage-preflight.sh" 2>&1)" || fleet_out=""
+fleet_cttl="${TICK_FLEET_CENSUS_TTL:-90}"; case "$fleet_cttl" in '' | *[!0-9]*) fleet_cttl=90 ;; esac
+fleet_ckey="" fleet_cfile="" fleet_chit=0 fleet_out=""
+if [ "$fleet_cttl" -gt 0 ]; then
+    fleet_ckey="$(stat -L -c '%n %s %z' "${CADENCE_USAGE_CACHE:-${CLAUDE_USAGE_CACHE:-/tmp/claude/statusline-usage-cache.json}}" "$REPO/scripts/lib/usage-preflight.sh" 2>&1 | cksum | tr ' ' -)-$(printf '%s' "$REPO ${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-}} ${HIMMEL_FLEET_CAP:-} ${CADENCE_USAGE_CACHE:-} ${CLAUDE_USAGE_CACHE:-}" | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
+    fleet_cfile="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-fleet-census-$(printf '%s' "$REPO" | cksum | cut -d' ' -f1)"
+    fleet_cage="$(tick_cache_age "$fleet_cfile")"
+    if [ -n "$fleet_cage" ] && [ "$fleet_cage" -lt "$fleet_cttl" ]; then
+        { fleet_cbody="$(<"$fleet_cfile")"; } 2>/dev/null || fleet_cbody=""  # swallow-ok: an unreadable cache file is a miss
+        if [ "${fleet_cbody%%$'\n'*}" = "$fleet_ckey" ]; then fleet_chit=1; fleet_out="${fleet_cbody#*$'\n'}"; fi
+    fi
+fi
+if [ "$fleet_chit" != 1 ]; then
+    fleet_out="$(CADENCE_USAGE_LAUNCH='' CADENCE_USAGE_LEDGER=/dev/null bash "$REPO/scripts/lib/usage-preflight.sh" 2>&1)" || fleet_out=""
+    case "$fleet_out" in
+        *'bank-preflight: FLEET '*total=*) [ -z "$fleet_cfile" ] || { printf '%s\n%s\n' "$fleet_ckey" "$fleet_out" > "$fleet_cfile.$$" && mv -f "$fleet_cfile.$$" "$fleet_cfile"; } 2>/dev/null || true ;;  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
+    esac
+fi
 # usage= uses the selected lane's own preflight verdict. Keep
 # or= below informational; it never stands in for the bank admission gate.
 if [ "${CADENCE_USAGE_LANE:-${WORKER_SESSION_LANE:-native}}" = openrouter ]; then
