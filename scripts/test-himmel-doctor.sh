@@ -3019,4 +3019,31 @@ else
 fi
 rm -rf "$t"
 
+echo "== C123-tmp-reap-cadence: the hourly reaper row is present, missing or turned off =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/himmel-doctor-tmpreap.XXXXXX")" || { echo "FAIL: mktemp -d failed"; exit 1; }
+mkdir -p "$t/home" "$t/claude" "$t/runner"
+# shellcheck disable=SC2016  # the stub's own $TAB stays literal
+printf '#!/usr/bin/env bash\ncat "$TAB"\n' > "$t/crontab"; chmod +x "$t/crontab"
+TAB="$t/tab"; export TAB
+c123() { RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" TMPREAP_CRONTAB="$t/crontab" TMPREAP_RUNNER_DIR="$t/runner" \
+    bash "$DOC" --only C123 --no-color 2>&1; }
+: > "$TAB"
+out="$(c123)"
+if grepq "$out" 'WARN C123-tmp-reap-cadence' && grepq "$out" 'tmp-reap-cadence.sh arm'; then pass "C123: no cron row -> WARN naming the arm command"; else fail "C123 missing row -> $out"; fi
+printf '25 * * * * "%s/tmp-reap-cadence.sh" # HIMMEL-TmpReap\n' "$t/runner" > "$TAB"
+out="$(c123)"
+if grepq "$out" 'WARN C123-tmp-reap-cadence' && grepq "$out" 'runner'; then pass "C123: row but no runner -> WARN"; else fail "C123 row without runner -> $out"; fi
+: > "$t/runner/tmp-reap-cadence.sh"
+out="$(c123)"
+if grepq "$out" 'OK   C123-tmp-reap-cadence'; then pass "C123: one row and its runner -> OK"; else fail "C123 armed -> $out"; fi
+printf '25 * * * * "%s/tmp-reap-cadence.sh" # HIMMEL-TmpReap\n40 * * * * "%s/tmp-reap-cadence.sh" # HIMMEL-TmpReap\n' "$t/runner" "$t/runner" > "$TAB"
+out="$(c123)"
+if grepq "$out" 'WARN C123-tmp-reap-cadence' && grepq "$out" 'duplicate'; then pass "C123: two rows -> WARN duplicate"; else fail "C123 duplicate rows -> $out"; fi
+: > "$TAB"; : > "$t/runner/.operator-disarmed"
+out="$(c123)"
+if grepq "$out" 'INFO C123-tmp-reap-cadence' && ! grepq "$out" 'WARN C123'; then pass "C123: operator disarmed -> INFO, no WARN"; else fail "C123 disarmed -> $out"; fi
+js="$(RESOLVE_NODE_PROBE_DIRS="$FAKENODE" CLAUDE_DIR="$t/claude" HOME="$t/home" TMPREAP_CRONTAB="$t/crontab" TMPREAP_RUNNER_DIR="$t/runner" bash "$DOC" --only C123 --json --no-color 2>/dev/null)"
+if [ "$(jq -r 'select(.id | startswith("C123-")) | .scope' <<< "$js" | sort -u)" = "shared" ]; then pass "C123 declares scope shared (a machine cadence)"; else fail "C123 scope -> $js"; fi
+rm -rf "$t"
+
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

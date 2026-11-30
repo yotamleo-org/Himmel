@@ -128,7 +128,7 @@ ledger_registry_path() {
 # answer for every project), "project" = the default. The per-repo index checks (graph freshness, semantic graph)
 # are project rows that name the repo they judge, so a feed saved under another project does not carry them.
 # A check id is its Cn prefix (C40-qmd-vec -> C40).
-DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 "
+DOCTOR_SHARED_CHECKS=" C12 C19 C20 C22 C38 C40 C44 C45 C49 C50 C52 C56 C69 C80 C83 C86 C89 C91 C92 C93 C94 C96 C97 C100 C101 C102 C103 C123 "
 DOCTOR_REPO_CHECKS=" C33 C70 "
 DOCTOR_REPO_NAME="himmel"
 
@@ -6810,6 +6810,41 @@ EOF
     emit OK C122-user-scope "user-scope hooks, allow rules, env and skills are all on scripts/lib/approved-user-scope.json"
 }
 
+check_c123_tmp_reap_cadence() {
+    local cron_bin="${TMPREAP_CRONTAB:-crontab}" rdir="${TMPREAP_RUNNER_DIR:-$HOME/.claude/tmp-reap-cadence}" tab err n
+    local arm="bash scripts/cleanup/tmp-reap-cadence.sh arm"
+    if ! command -v "$cron_bin" >/dev/null 2>&1; then
+        emit INFO C123-tmp-reap-cadence "crontab is not on PATH -- the temp root reaper cadence is not checked"
+        return 0
+    fi
+    if ! tab="$(LC_ALL=C "$cron_bin" -l 2>&1)"; then
+        err="$tab"; tab=""
+        case "$err" in
+            *"no crontab"*) ;;
+            *) emit INFO C123-tmp-reap-cadence "the crontab cannot be read (${err%%$'\n'*}) -- the temp root reaper cadence is not checked"; return 0 ;;
+        esac
+    fi
+    n="$(grep -cF '# HIMMEL-TmpReap' <<< "$tab" || true)"
+    if [ "$n" -eq 0 ]; then
+        if [ -f "$rdir/.operator-disarmed" ]; then
+            emit INFO C123-tmp-reap-cadence "the temp root reaper cadence is turned off (disarmed by the operator); temp files are not reaped on a schedule" "$arm"
+        else
+            emit WARN C123-tmp-reap-cadence "no hourly temp root reaper row (# HIMMEL-TmpReap) in the crontab, so leftover files under the disk temp root pile up" \
+                "$arm  (himmel-update arms it)"
+        fi
+        return 0
+    fi
+    if [ "$n" -gt 1 ]; then
+        emit WARN C123-tmp-reap-cadence "$n duplicate temp root reaper rows (# HIMMEL-TmpReap) in the crontab" "$arm --force"
+        return 0
+    fi
+    if [ ! -f "$rdir/tmp-reap-cadence.sh" ]; then
+        emit WARN C123-tmp-reap-cadence "the temp root reaper row is armed but its runner is missing ($rdir/tmp-reap-cadence.sh), so nothing runs" "$arm --force"
+        return 0
+    fi
+    emit OK C123-tmp-reap-cadence "the hourly temp root reaper row is armed"
+}
+
 # --- check dispatch: --only selector + bounded parallel heavy checks ---
 # Profile (OVERLORD8, 2026-10-14, full cold run 189 s): C42 67 s, C23 60 s, C40 27 s,
 # C7 19 s; the other ~60 checks 8 s together. C42/C23 delegate to scripts that fork
@@ -6991,6 +7026,7 @@ run_check C119 check_c119_unsigned_ready
 run_check C120 check_c120_build_unsigned
 run_check C121 check_c121_reviewer_effort
 run_check C122 check_c122_user_scope
+run_check C123 check_c123_tmp_reap_cadence
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

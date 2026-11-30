@@ -1179,6 +1179,20 @@ EOF
         fi
     fi
 
+    local trc="$ROOT/scripts/cleanup/tmp-reap-cadence.sh" tout trc_rc=0
+    if [ -f "$trc" ]; then
+        if [ "$mode" = "check" ]; then
+            echo "    would run: bash scripts/cleanup/tmp-reap-cadence.sh arm --auto"
+        else
+            tout="$(bash "$trc" arm --auto 2>&1)" || trc_rc=$?
+            if [ "$trc_rc" -eq 0 ]; then
+                echo "    tmp-reap cadence: ${tout##*$'\n'}"
+            else
+                _drift_add "tmp-reap cadence could not be armed: $(printf '%s' "$tout" | tail -n 1)" "bash scripts/cleanup/tmp-reap-cadence.sh arm"
+            fi
+        fi
+    fi
+
     if [ -z "$DRIFT_LINES" ]; then
         echo "    no unconverged drift."
         return 0

@@ -286,6 +286,35 @@ HANDOVER_DIR="$TMP/mr-ho" MORNINGREPORT_CRONTAB="$TMP/mr-crontab" MORNINGREPORT_
 mr_update drift
 [ "$(mr_rows)" -eq 0 ] && assert_pass "apply after an operator disarm does not re-arm" || assert_fail "apply re-armed over a disarm: $OUT"
 
+echo "tmp-reap cadence: one hourly row, armed once, never twice, never over an operator disarm"
+mkdir -p "$CLONE/scripts/cleanup" "$TMP/tr-runner" || exit 1
+cp "$src_scripts/cleanup/tmp-reap-cadence.sh" "$CLONE/scripts/cleanup/tmp-reap-cadence.sh"
+TRTAB="$TMP/tr-tab"; : > "$TRTAB"
+# shellcheck disable=SC2016  # the stub's own ${1:-} stays literal
+printf '#!/usr/bin/env bash\nif [ "${1:-}" = "-l" ]; then cat "%s"; else cat > "%s"; fi\n' "$TRTAB" "$TRTAB" > "$TMP/tr-crontab"
+chmod +x "$TMP/tr-crontab"
+tr_update() {
+    reset_fix; : > "$FIX/hooks/pre-commit"; : > "$FIX/no-cred"
+    RC=0; OUT="$(cd "$CLONE" && HIMMEL_DRIFT_CTL="$CTL" PATH="/usr/bin:/bin:$PATH" HANDOVER_DIR="$TMP/mr-ho" \
+        MORNINGREPORT_CRONTAB="$TMP/mr-crontab" MORNINGREPORT_RUNNER_DIR="$TMP/mr-runner" \
+        TMPREAP_CRONTAB="$TMP/tr-crontab" TMPREAP_RUNNER_DIR="$TMP/tr-runner" \
+        bash scripts/himmel-update.sh --only "$1" 2>&1)" || RC=$?
+}
+tr_rows() { grep -c '# HIMMEL-TmpReap' "$TRTAB"; }
+tr_update drift-check
+[ "$(tr_rows)" -eq 0 ] && assert_pass "check: no tmp-reap row written" || assert_fail "check wrote a tmp-reap row"
+grep -q 'would run: bash scripts/cleanup/tmp-reap-cadence.sh arm --auto' <<< "$OUT" && assert_pass "check: says it would arm the tmp-reap cadence" || assert_fail "check: no would-arm line: $OUT"
+tr_update drift
+[ "$(tr_rows)" -eq 1 ] && assert_pass "apply on a never-armed machine arms one tmp-reap row" || assert_fail "apply left $(tr_rows) tmp-reap rows: $OUT"
+grep '# HIMMEL-TmpReap' "$TRTAB" | grep -Eq '^[0-9]{1,2} \* \* \* \* ' && assert_pass "the tmp-reap row is hourly" || assert_fail "tmp-reap row is not hourly: $(cat "$TRTAB")"
+cp "$TRTAB" "$TMP/tr-tab.before"
+tr_update drift
+[ "$(tr_rows)" -eq 1 ] && cmp -s "$TRTAB" "$TMP/tr-tab.before" && assert_pass "second apply changes nothing" || assert_fail "second apply changed the crontab: $OUT"
+TMPREAP_CRONTAB="$TMP/tr-crontab" TMPREAP_RUNNER_DIR="$TMP/tr-runner" \
+    bash "$CLONE/scripts/cleanup/tmp-reap-cadence.sh" disarm >/dev/null 2>&1 || true
+tr_update drift
+[ "$(tr_rows)" -eq 0 ] && assert_pass "apply after an operator disarm does not re-arm the tmp-reap cadence" || assert_fail "apply re-armed over a disarm: $OUT"
+
 echo ""
 echo "Results: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

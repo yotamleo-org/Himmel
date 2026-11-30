@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# test-tmp-reap-cadence.sh - tmp-reap-cadence.sh: the hourly crontab line that runs
+# scripts/tmp-reap.sh --apply, armed once and never twice.
+# Hermetic: HOME, crontab, runner dir and the reaper are stubs inside a mktemp dir.
+# Never touches the real crontab and never reaps anything.
+# Exit: 0 = all pass, 1 = a case failed.
+# shellcheck disable=SC2015  # `A && pass || fail`: pass always succeeds
+set -uo pipefail
+
+DIR="$(cd "$(dirname "$0")" && pwd)"
+REAL_ROOT="$(cd "$DIR/../.." && pwd)"
+PASSED=0; FAILED=0
+pass() { echo "PASS $1"; PASSED=$((PASSED + 1)); }
+fail() { echo "FAIL $1"; FAILED=$((FAILED + 1)); }
+check() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (want '$2', got '$3')"; fi; }
+
+W="$(mktemp -d "${TMPDIR:-/tmp}/tmpreap-cad.XXXXXX")" || exit 1
+trap 'rm -rf "$W"' EXIT
+export HOME="$W/home"; mkdir -p "$HOME"
+export HIMMEL_CRONTAB_LOCK="$W/crontab.lock"
+
+P="$W/primary"
+mkdir -p "$P/scripts/cleanup" "$P/scripts/lib"
+git init -q "$P"
+cp "$DIR/tmp-reap-cadence.sh" "$P/scripts/cleanup/" 2>/dev/null || true
+for f in git-clean.sh crontab-locked-rmw.sh prim.sh canon-path.sh test-run-guard cadence-format.sh; do
+    cp "$REAL_ROOT/scripts/lib/$f" "$P/scripts/lib/"
+done
+cat > "$P/scripts/tmp-reap.sh" <<'SH'
+#!/usr/bin/env bash
+printf '%s|%s\n' "$PWD" "$*" >> "$STUB_DIR/reaper.log"
+exit "$(cat "$STUB_DIR/reaper.rc" 2>/dev/null || echo 0)"
+SH
+git -C "$P" add -A
+git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
+CAD="$P/scripts/cleanup/tmp-reap-cadence.sh"
+export STUB_DIR="$W"
+
+TAB="$W/tab"
+# shellcheck disable=SC2016  # the stub's own ${1:-} stays literal
+printf '#!/usr/bin/env bash\nif [ "${1:-}" = "-l" ]; then cat "%s"; else cat > "%s"; fi\n' "$TAB" "$TAB" > "$W/crontab"
+chmod +x "$W/crontab"
+export TMPREAP_CRONTAB="$W/crontab"
+export TMPREAP_RUNNER_DIR="$W/runner"
+rows() { grep -c '# HIMMEL-TmpReap' "$TAB"; }
+
+printf '30 3 * * 1 /usr/bin/other-job\n' > "$TAB"
+bash "$CAD" arm --auto >"$W/arm1.out" 2>&1
+check "arm --auto exits 0" 0 $?
+check "arm --auto leaves one tagged row" 1 "$(rows)"
+grep '# HIMMEL-TmpReap' "$TAB" | grep -Eq '^[0-9]{1,2} \* \* \* \* "' && pass "the row fires every hour" || fail "row is not hourly: $(grep '# HIMMEL-TmpReap' "$TAB")"
+grep -qF '/usr/bin/other-job' "$TAB" && pass "the operator's other job is kept" || fail "other job dropped"
+[ -x "$W/runner/tmp-reap-cadence.sh" ] && pass "the runner is written executable" || fail "no executable runner"
+grep -qF 'himmel-cadence-runner-format:' "$W/runner/tmp-reap-cadence.sh" && pass "the runner carries the format stamp" || fail "runner has no format stamp"
+
+cp "$TAB" "$W/tab.before"
+bash "$CAD" arm --auto >"$W/arm2.out" 2>&1
+check "second arm --auto exits 0" 0 $?
+check "second arm --auto leaves one row" 1 "$(rows)"
+cmp -s "$TAB" "$W/tab.before" && pass "second arm --auto leaves the crontab byte-identical" || fail "crontab changed on the second arm"
+
+bash "$CAD" arm >"$W/arm3.out" 2>&1
+check "plain arm over an armed row exits 3" 3 $?
+check "refused arm leaves one row" 1 "$(rows)"
+bash "$CAD" arm --force >"$W/arm4.out" 2>&1
+check "arm --force exits 0" 0 $?
+check "arm --force leaves one row" 1 "$(rows)"
+
+: > "$W/reaper.log"
+bash "$W/runner/tmp-reap-cadence.sh"
+check "the runner exits 0" 0 $?
+check "the reaper is called once, with --apply, in the primary checkout" "$P|--apply" "$(cat "$W/reaper.log")"
+echo 3 > "$W/reaper.rc"
+bash "$W/runner/tmp-reap-cadence.sh"
+check "a failing reaper makes the runner fail with its code" 3 $?
+rm -f "$W/reaper.rc"
+
+bash "$CAD" disarm >/dev/null 2>&1
+rm -rf "$W/runner"
+cp "$TAB" "$W/tab.before"
+bash "$CAD" arm --dry-run --force >"$W/dry.out" 2>&1
+check "arm --dry-run exits 0" 0 $?
+cmp -s "$TAB" "$W/tab.before" && pass "arm --dry-run leaves the crontab alone" || fail "dry-run changed the crontab"
+[ ! -e "$W/runner/tmp-reap-cadence.sh" ] && pass "arm --dry-run writes no runner" || fail "dry-run wrote a runner"
+
+bash "$CAD" arm >/dev/null 2>&1
+check "arm after a disarm re-arms" 1 "$(rows)"
+bash "$CAD" disarm >"$W/dis.out" 2>&1
+check "disarm exits 0" 0 $?
+check "disarm removes the row" 0 "$(rows)"
+grep -qF '/usr/bin/other-job' "$TAB" && pass "disarm keeps the other job" || fail "disarm dropped the other job"
+[ ! -e "$W/runner/tmp-reap-cadence.sh" ] && pass "disarm removes the runner" || fail "runner left behind"
+bash "$CAD" arm --auto >"$W/auto-after.out" 2>&1
+check "arm --auto after a disarm exits 0" 0 $?
+check "arm --auto after an operator disarm adds no row" 0 "$(rows)"
+bash "$CAD" arm >/dev/null 2>&1
+check "a plain arm clears the disarm and arms" 1 "$(rows)"
+
+bash "$CAD" status >"$W/st.out" 2>&1
+grep -q '^ARMED  *HIMMEL-TmpReap' "$W/st.out" && pass "status reports ARMED" || fail "status: $(cat "$W/st.out")"
+bash "$CAD" disarm >/dev/null 2>&1
+bash "$CAD" status >"$W/st2.out" 2>&1
+grep -q '^not armed  *HIMMEL-TmpReap' "$W/st2.out" && pass "status reports not armed" || fail "status: $(cat "$W/st2.out")"
+
+bash "$CAD" bogus >/dev/null 2>&1
+check "an unknown subcommand exits 1" 1 $?
+bash "$CAD" arm --bogus >/dev/null 2>&1
+check "an unknown arm flag exits 1" 1 $?
+
+echo "test-tmp-reap-cadence: $PASSED passed, $FAILED failed"
+[ "$FAILED" -eq 0 ]

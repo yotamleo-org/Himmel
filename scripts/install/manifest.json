@@ -441,6 +441,16 @@
       "offboard": "advise"
     },
     {
+      "id": "tmp-reap-cadence",
+      "kind": "scheduler",
+      "scopes": ["user"],
+      "profiles": ["core", "all"],
+      "deps": [],
+      "probe": { "type": "cmd:cadence_armed", "resolver": "scripts/lib/cadence-format.sh", "envVar": "TMPREAP_RUNNER_DIR", "defaultSubdir": ".claude/tmp-reap-cadence" },
+      "removable": "full-offboard-only",
+      "offboard": "advise"
+    },
+    {
       "id": "cadence-armed",
       "kind": "scheduler",
       "scopes": ["user"],
