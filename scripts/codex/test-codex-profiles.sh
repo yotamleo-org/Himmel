@@ -17,6 +17,7 @@ expect_fail() { local n="$1"; shift; if "$@" >/dev/null 2>&1; then bad "$n"; els
 expect_eq()   { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got: $2 want: $3)"; fi; }
 exists() { if [ -e "$1" ]; then echo yes; else echo no; fi; }
 
+python3 -I -c 'import tomllib' >/dev/null 2>&1 || { echo "SKIP: python3 with tomllib (Python 3.11 or newer) is not available"; exit 0; }
 export HOME="$T/home"
 export CODEX_HOME="$HOME/.codex"
 mkdir -p "$HOME/.himmel" "$CODEX_HOME" "$T/bin"
@@ -340,7 +341,7 @@ for header in "  [plugins.$SQ$SEL_D$SQ] # mine" "[plugins.$SQ$SEL_D$SQ]" "[\"plu
     expect_eq "A10 the header $header left enabled exits 1" "$rc" 1
     out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
     expect_eq "A10 apply does not add a second table beside the header $header: rc 2" "$rc" 2
-    expect_ok "A10 the refusal names the table header" grep -q 'table header other than' <<<"$out"
+    expect_ok "A10 the refusal says the edit could not be verified" grep -q 'did not parse to the same settings plus that one change' <<<"$out"
     expect_ok "A10 and config.toml is left as it was" cmp -s "$CODEX_HOME/config.toml" "$T/config.tricky"
 done
 
@@ -354,17 +355,49 @@ expect_eq "A10 apply sets the plugin's own table before it" "$rc" 0
 expect_eq "A10 and leaves the other table alone" "$(awk '$0 == "[\"other\"]" { f = 1; next } f' "$CODEX_HOME/config.toml")" "enabled = false"
 expect_eq "A10 and the plugin table now reads disabled" "$(section_of "$CODEX_HOME/config.toml" "$SEL_D" | head -n 1)" "enabled = false"
 
-for body in 'args = [\n  ["x"],\n]\n' 'version = "1"\nenabled = true\n'; do
+fresh
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+printf '[plugins."%s"]\nversion = "1"\nenabled = true\n' "$SEL_D" > "$CODEX_HOME/config.toml"
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 a plugin table that holds another key is edited: rc 0" "$rc" 0
+expect_eq "A10 and keeps that key" "$(section_of "$CODEX_HOME/config.toml" "$SEL_D" | tr '\n' ' ')" 'version = "1" enabled = false '
+
+NL='
+'
+for case_name in array multiline dotted; do
     fresh
     bash "$GEN" --apply --profile design >/dev/null 2>&1
-    # shellcheck disable=SC2059 # the body is a fixture format string with \n escapes
-    printf "[plugins.\"%s\"]\n$body" "$SEL_D" > "$CODEX_HOME/config.toml"
+    case "$case_name" in
+        array) printf '[plugins."%s"]\nargs = [\n  ["x"],\n]\n' "$SEL_D" > "$CODEX_HOME/config.toml" ;;
+        multiline) printf 'note = """%s[plugins."%s"]%senabled = true%s"""%s' "$NL" "$SEL_D" "$NL" "$NL" "$NL" > "$CODEX_HOME/config.toml" ;;
+        dotted) printf 'plugins."%s".enabled = true\n' "$SEL_D" > "$CODEX_HOME/config.toml" ;;
+    esac
     cp "$CODEX_HOME/config.toml" "$T/config.tricky"
     out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
-    expect_eq "A10 a plugin table that holds more than enabled exits 2" "$rc" 2
-    expect_ok "A10 the refusal says the table is not edited" grep -q 'holds more than enabled' <<<"$out"
-    expect_ok "A10 and config.toml is left as it was" cmp -s "$CODEX_HOME/config.toml" "$T/config.tricky"
+    expect_eq "A10 a config.toml the edit cannot be verified on ($case_name) exits 2" "$rc" 2
+    expect_ok "A10 ($case_name) the refusal says so" grep -q 'did not parse to the same settings plus that one change' <<<"$out"
+    expect_ok "A10 ($case_name) and config.toml is left as it was" cmp -s "$CODEX_HOME/config.toml" "$T/config.tricky"
 done
+
+fresh
+printf 'plugins."%s".enabled = true\n' "$SEL_D" > "$CODEX_HOME/config.toml"
+out="$(bash "$GEN" --apply --profile design 2>&1)"; rc=$?
+expect_eq "A10 a config.toml apply could not edit afterwards stops it before the install: rc 2" "$rc" 2
+expect_eq "A10 and nothing was installed" "$(calls_of "plugin add")" 0
+expect_eq "A10 and no folder was written" "$(exists "$HIMMEL_CODEX_PROFILE_ROOT")" no
+
+fresh
+mkdir -p "$T/pybad"
+printf '#!/bin/sh\nexit 1\n' > "$T/pybad/python3"; chmod +x "$T/pybad/python3"
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+out="$(env PATH="$T/pybad:$PATH" bash "$GEN" --check --profile design 2>&1)"; rc=$?
+expect_eq "A10 no TOML parser makes check exit 1" "$rc" 1
+expect_ok "A10 and the reason says tomllib is missing" grep -q 'python3 with tomllib' <<<"$out"
+printf '[plugins."%s"]\nenabled = true\n' "$SEL_D" > "$CODEX_HOME/config.toml"
+cp "$CODEX_HOME/config.toml" "$T/config.tricky"
+env PATH="$T/pybad:$PATH" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 no TOML parser stops apply before it edits config.toml: rc 2" "$rc" 2
+expect_ok "A10 and config.toml is left as it was" cmp -s "$CODEX_HOME/config.toml" "$T/config.tricky"
 
 fresh
 bash "$GEN" --apply --profile design >/dev/null 2>&1

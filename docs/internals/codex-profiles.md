@@ -80,9 +80,12 @@ folder under the root, `marketplace.json` (listing every plugin folder present),
 add` when the marketplace is not registered, `codex plugin add` (after `codex plugin remove` when an older
 build is installed) and `[plugins."himmel-<profile>@himmel-codex-profiles"] enabled = false` in
 `${CODEX_HOME:-$HOME/.codex}/config.toml`. The edit keeps the file's mode and goes through a symlinked
-`config.toml` in place. It edits only a plugin table that holds nothing but `enabled`; any other key in
-the table (or a header form it cannot tell from an array item) stops `--apply` with rc 2 and the file as it
-was, and the table is then fixed by hand. Run it from the primary checkout after a merge.
+`config.toml` in place. It is a line edit that is kept only after `python3` (3.11 or newer, `tomllib`)
+parses the old and the new file and finds the new one equal to the old plus `enabled = false` for that one
+plugin; otherwise `--apply` stops with rc 2 and the file as it was, and the table is fixed by hand (a header
+or string form the line edit cannot handle, such as `["plugins"."<id>"]`, lands here). `--check` and
+`--smoke` read the file through the same parser, and report it unreadable without one. Run it from the
+primary checkout after a merge.
 
 `--check` prints `OK codex_<profile>` (rc 0) or `NOT OK codex_<profile>; <reason>...` (rc 1): the plugin
 folder equals what `--apply` would generate now, the marketplace and plugin are installed at that build, and

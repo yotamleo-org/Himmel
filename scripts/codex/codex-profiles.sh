@@ -50,7 +50,9 @@
 # T3_CP_AGY_PROFILES (the Antigravity resolver; default scripts/t3/antigravity-profiles.sh),
 # HIMMEL_CODEX_PROFILE_ROOT (the generated marketplace). Registered in scripts/chokepoints.json: on the
 # anchor checkout a value that differs from the Claude session's launch environment exits 96.
-# Platform: POSIX bash 3.2+, jq, the codex CLI (every mode but --list, --dry-run and --launch-args).
+# Platform: POSIX bash 3.2+, jq, the codex CLI (every mode but --list, --dry-run and --launch-args) and, to read
+# and edit config.toml (--check, --smoke, --apply), python3 3.11+ with tomllib: an edit is kept only when the
+# parsed result equals the old settings plus enabled = false for the one plugin.
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
@@ -356,32 +358,38 @@ plugin_current() {
 
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; } # gnu-ok: BSD fallback on the same line
 
-TOML_AWK='
-    function ishdr(l,   n) { n = l; sub(/#.*$/, "", n); sub(/[ \t\r]+$/, "", n); return n == hdr }'
+have_tomllib() { command -v python3 >/dev/null 2>&1 && python3 -I -c 'import tomllib' >/dev/null 2>&1; }
 
 plugin_state() {
     [ -f "$CFG" ] || return 1
-    awk -v hdr="[plugins.\"$1\"]" "$TOML_AWK"'
-        ishdr($0) { insec = 1; next }
-        /^[ \t]*\[/ { insec = 0 }
-        insec && /^[ \t]*enabled[ \t]*=[ \t]*false[ \t\r]*(#.*)?$/ { ok = 1 }
-        END { exit ok ? 0 : 1 }' "$CFG"
+    have_tomllib || return 2
+    python3 -I -c 'import sys, tomllib; d = tomllib.load(open(sys.argv[1], "rb")); sys.exit(0 if d.get("plugins", {}).get(sys.argv[2], {}).get("enabled") is False else 1)' "$CFG" "$1" >/dev/null 2>&1
+}
+
+disabled_candidate() {
+    local sel="$1" src="$CFG"
+    have_tomllib || die 2 "python3 with tomllib (Python 3.11 or newer) is needed to edit $CFG safely; $CFG is as it was, so set enabled = false in [plugins.\"$sel\"] by hand"
+    [ -f "$CFG" ] || src=/dev/null
+    awk -v hdr="[plugins.\"$sel\"]" '
+        function ishdr(l,   n) { n = l; sub(/#.*$/, "", n); sub(/[ \t\r]+$/, "", n); return n == hdr }
+        ishdr($0) { insec = 1; seen = 1; print; next }
+        /^[ \t]*\[/ { if (insec && !done) { print "enabled = false"; done = 1 } insec = 0 }
+        insec && /^[ \t]*enabled[ \t]*=/ { if (!done) { print "enabled = false"; done = 1 } next }
+        { print }
+        END { if (insec && !done) print "enabled = false"; if (!seen) { if (NR > 0) print ""; print hdr; print "enabled = false" } }' "$src" > "$WORK/config.new" || die 2 "cannot edit $CFG"
+    python3 -I -c 'import sys, tomllib
+old = tomllib.load(open(sys.argv[1], "rb"))
+new = tomllib.load(open(sys.argv[2], "rb"))
+old.setdefault("plugins", {}).setdefault(sys.argv[3], {})["enabled"] = False
+sys.exit(0 if old == new else 1)' "$src" "$WORK/config.new" "$sel" >/dev/null 2>&1 \
+        || die 2 "the edit that sets enabled = false in $CFG did not parse to the same settings plus that one change (the file may use a header form or string this script cannot edit); $CFG is as it was, so set enabled = false in [plugins.\"$sel\"] by hand"
 }
 
 write_disabled() {
-    local sel="$1" mode rc
+    local sel="$1" mode
     mkdir -p "$(dirname "$CFG")" || die 2 "cannot create $(dirname "$CFG")"
     [ -f "$CFG" ] || : > "$CFG" || die 2 "cannot create $CFG"
-    awk -v hdr="[plugins.\"$sel\"]" -v sel="$sel" -v subp="[plugins.\"$sel\"." "$TOML_AWK"'
-        ishdr($0) { insec = 1; seen = 1; print; next }
-        /^[ \t]*\[/ { if (insec && !done) { print "enabled = false"; done = 1 } insec = 0; if (index($0, sel) && index($0, subp) != 1) mention = 1 }
-        insec && $0 !~ /^[ \t]*(enabled[ \t]*=[ \t]*(true|false))?[ \t\r]*(#.*)?$/ { odd = 1 }
-        insec && /^[ \t]*enabled[ \t]*=/ { if (!done) { print "enabled = false"; done = 1 } next }
-        { print }
-        END { if (insec && !done) print "enabled = false"; if (!seen) { if (NR > 0) print ""; print hdr; print "enabled = false" } if (odd) exit 3; if (mention) exit 4 }' "$CFG" > "$WORK/config.new"; rc=$?
-    [ "$rc" != 3 ] || die 2 "the [plugins.\"$sel\"] table in $CFG holds more than enabled, which this script does not edit; $CFG is as it was, so set enabled = false there by hand"
-    [ "$rc" != 4 ] || die 2 "$CFG names $sel in a table header other than [plugins.\"$sel\"], which this script does not edit; $CFG is as it was, so set enabled = false there by hand"
-    [ "$rc" = 0 ] || die 2 "cannot edit $CFG"
+    disabled_candidate "$sel"
     if [ -L "$CFG" ]; then
         cat "$WORK/config.new" > "$CFG" || die 2 "cannot write $CFG"
     else
@@ -416,7 +424,11 @@ check_profile() {
             elif ! row_at "$row" "$(gen_version "$p")"; then WHY="$WHY; plugin $sel is installed at another build"; fi
         fi
     fi
-    plugin_state "$sel" || WHY="$WHY; plugin $sel is not written disabled in $CFG"
+    if have_tomllib; then
+        plugin_state "$sel" || WHY="$WHY; plugin $sel is not written disabled in $CFG"
+    else
+        WHY="$WHY; cannot read $CFG: python3 with tomllib (Python 3.11 or newer) is not on PATH"
+    fi
 }
 
 built() { [ -d "$WORK/gen/plugins/himmel-$1" ] && [ ! -e "$WORK/$1.failed" ]; }
@@ -550,6 +562,7 @@ case "$MODE" in
         [ ! -L "$ROOT" ] && [ ! -L "$ROOT/plugins" ] && [ ! -L "$ROOT/.claude-plugin" ] || die 2 "$ROOT or a folder in it is a symlink; refusing"
         load_codex_state
         [ -z "$CODEX_ERR" ] || die 2 "$CODEX_ERR; nothing written"
+        for p in $SELECTED; do disabled_candidate "$(sel_of "$p")"; done
         mkdir -p "$ROOT/plugins" "$ROOT/.claude-plugin" || die 2 "cannot create $ROOT"
         for p in $SELECTED; do
             pd="$ROOT/plugins/himmel-$p"

@@ -133,6 +133,7 @@ bash scripts/codex/codex-profiles.sh --check                           # OK code
 bash scripts/t3/provider-instances.sh --apply --settings-file ~/.t3/userdata/settings.json
 ```
 
+`codex-profiles.sh` needs `python3` 3.11 or newer (for `tomllib`) to read and edit `~/.codex/config.toml`.
 Paste the `codex_*` lines `provider-instances.sh` prints into `.t3.instance_allowlist` in
 `~/.himmel/config.json`, then start a thread on `codex_creative` in T3 and sign in with ChatGPT (each
 non-default instance has its own `auth.json`; do not copy it). Then:
