@@ -883,7 +883,7 @@ if [ -n "${STUB_PAR_LOG:-}" ]; then
 fi
 if [ -n "${STUB_STORM_DIR:-}" ]; then
   side="${0#*/trees/}"; side="${side%%/*}"; cid="$(basename "$(pwd)")"
-  while :; do timeout 60 sleep 60 & tp=$!; echo "$tp" >> "$STUB_STORM_DIR/pids-$side-$cid"; sleep 0.02; pgrep -P "$tp" >> "$STUB_STORM_DIR/pids-$side-$cid"; done  # gnu-ok: a critic that keeps starting timeout groups while it is stopped
+  while :; do timeout 60 sleep 60 & tp=$!; echo "$tp" >> "$STUB_STORM_DIR/pids-$side-$cid"; sleep 0.02; pgrep -P "$tp" >> "$STUB_STORM_DIR/pids-$side-$cid"; done  # gnu-ok
 fi
 if [ -n "${STUB_HANG_DIR:-}" ]; then
   side="${0#*/trees/}"; side="${side%%/*}"; cid="$(basename "$(pwd)")"
