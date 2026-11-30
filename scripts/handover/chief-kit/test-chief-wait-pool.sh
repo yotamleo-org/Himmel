@@ -454,6 +454,11 @@ carried="$(sed '1,2d' "$WORK/ddcap.out" | wc -c)"
 check "(11942) an over-cap block stays under the wake cap" "0:yes" "$rc:$([ "$carried" -le 2048 ] && echo yes)"
 check "(11942) and ends on a pointer line naming the cap and the full block" "1" "$(grep -c "^# dispatch candidates: [0-9]* more lines over the 2048-byte wake cap, see $I.wait.pool-block\$" "$WORK/ddcap.out")"
 check "(11942) the full block keeps every row" "200" "$(grep -c '^LOCAL' "$I.wait.pool-block" 2>/dev/null)"
+I="$(new_inbox ddwf)"
+mkdir -p "$I.wait.pool-block"
+CHIEF_WAIT_WAKE_CAP=2048 arm "$I" "$WORK/ddwf.out" 8
+carried="$(sed '1,2d' "$WORK/ddwf.out" | wc -c)"
+check "(11942) an unwritable block file still leaves the wake under the cap" "0:yes" "$rc:$([ "$carried" -le 2048 ] && echo yes)"
 rm -f "$STUB/pool.rows"
 
 # Replay 10-25: 52 To Do, 34 dropped (15 collision, 10 BLOCKED, 3 residual,

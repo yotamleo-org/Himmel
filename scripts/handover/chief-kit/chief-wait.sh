@@ -1751,7 +1751,10 @@ pool_block_print() {
     printf '%s\n' "$1" | sed -n '1,2p' || return 1
     rest="$(printf '%s\n' "$1" | sed '1,2d')"
     [ -n "$rest" ] || return 0
-    printf '%s\n' "$rest" | atomic_write "$pool_block_file" || { printf '%s\n' "$rest"; return; }
+    printf '%s\n' "$rest" | atomic_write "$pool_block_file" || {
+        out="$(printf '%s\n' "$rest" | cap_lines "$((carry_left / 2))" '# dispatch candidates: ' " more lines over the $wake_cap-byte wake cap, block file unwritable")" || return 1
+        printf '%s\n' "$out"; carry_spent "$out"; return
+    }
     sig="$({ printf '%s\n' "$rest" | grep -v '^#'; printf '%s\n' "$pool_unresolved"; } | cksum)"
     if [ "$sig" = "$(cat "$pool_shown_file" 2>/dev/null)" ]; then  # swallow-ok: no marker reads empty, so the first wake prints the list
         out="# dispatch candidates unchanged since the last wake that showed them, see $pool_block_file"
