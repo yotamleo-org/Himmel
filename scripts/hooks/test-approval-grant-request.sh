@@ -216,7 +216,7 @@ printf 'result=pending id=abcdefgh expires=%s operator=4242 rule=disk-wipe\n' "$
 GDESC='Removes the build tree'
 run Bash "rm -rf /"
 quiet "a never-remote ask"
-check "RED HIMMEL-11531: a never-remote hit sends one card, not a dead-end notice" "1" "$(printf '%s\n' "$SENT" | grep -c 'chat_id=4242')"
+check "RED HIMMEL-11531: a never-remote hit sends one card, not a dead-end notice" "1" "$(printf '%s\n' "$SENT" | grep -c 'afk:approve:abcdefgh')"
 has "RED HIMMEL-11531: the card leads its description with the rule and the real-risk mark" "never-remote disk-wipe: real risk · Removes the build tree" "$SENT"
 has "RED HIMMEL-11531: the card carries the exact command" 'Command (unverified): $ rm -rf /' "$SENT"
 has "RED HIMMEL-11531: the card carries the Approve button" "afk:approve:abcdefgh" "$SENT"
