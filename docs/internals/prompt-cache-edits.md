@@ -81,7 +81,8 @@ What the rewrites have in common:
   tools and an `mcp_instructions_delta` removed the `qmd` server at 06:36:32, and the next
   turn (06:36:36) **kept the cache**: it read 703,964 and created 1,138. The account row
   follows at 06:36:40, and the collapse (read 7,341, created 698,941) comes at 06:36:54,
-  after it. So the tool-list delta alone did not break that session's cache. The delta
+  after it. That kept turn does not clear the delta: the transcript does not show whether
+  its request carried the changed tool list, and the VM slice's load check settles it. The delta
   precedes the account row by 8 s and the collapse follows both; the row is written when
   the disconnect is noticed, so which change came first is not shown, and the delta may be
   a consequence of the account change.
@@ -197,7 +198,7 @@ holds constant). Plus the mechanisms found
 here, in this order: (a) a signed-in account or organization change mid-session (sign in
 to a different account on the guest, with a warm session across it; needs two logins);
 (b) disconnect and reconnect an MCP server mid-session, once with the same tool list and
-once with fewer tools; (c) rewrite the synced skills manifest. `cache-probe.sh
+once with fewer tools, holding the MCP instructions constant in the first case; (c) rewrite the synced skills manifest. `cache-probe.sh
 invalidation --event` is the reader.
 
 ## Limits
@@ -216,7 +217,10 @@ invalidation --event` is the reader.
 - A turn that created nothing, or whose previous read was under 20,000 tokens, cannot be
   counted as a rewrite under this method even if its read collapsed.
 - The 14.9 % base rate is over all `normal` turns of main sessions, not only turns the
-  detector could have flagged (previous read at least 20,000); read it as unmatched.
+  detector could have flagged (previous read at least 20,000); read it as unmatched. It
+  covers mostly additions, and no removal-only baseline was computed.
+- The TTL cutoff is one value per session (from its last 1-hour write), so a shorter-lived
+  part of the prefix expiring can sit among the unexplained rewrites.
 - The scan covers 72 hours. A sync folder keeps only its last write, so a later write can
   erase an earlier mtime even inside the window: the sync times above are each folder's
   last write, read from current mtimes, not rounds recovered from retained history.
