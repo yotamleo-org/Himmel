@@ -44,6 +44,15 @@ echo "bun $*" >> "$BUN_LOG"
 EOF
 chmod +x "$TMP/bin/bun"
 
+cat > "$TMP/bin/branch-stub" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "${MBA_STUB_BRANCH:-}"
+EOF
+chmod +x "$TMP/bin/branch-stub"
+export MERGE_BLOCK_ALERT_PR_BRANCH_CMD="$TMP/bin/branch-stub"
+export MERGE_BLOCK_ALERT_HANDOVER_DIR="$TMP/no-handovers"
+unset MBA_STUB_BRANCH MBA_HANDOVER_ROOT
+
 ACCESS="$TMP/access.json"
 printf '{"allowFrom":["-100777","555","666"]}\n' > "$ACCESS"
 
@@ -65,6 +74,7 @@ run_alert() {
         # shellcheck disable=SC1090
         . "$LIB"
         MERGE_BLOCK_ALERT_DIR="$c/sentinels" ALERT_LOG="$c/alerts.log" BUN_LOG="$c/bun.log" \
+        MERGE_BLOCK_ALERT_HANDOVER_DIR="${MBA_HANDOVER_ROOT-$c/handovers}" \
         TELEGRAM_ACCESS_PATH="${ACCESS_OVERRIDE:-$ACCESS}" MERGE_WATCH_ALERT_BRIDGE_ROOT="$c/bridge" \
         CLAUDE_SESSIONS_PROC="$c/proc" CLAUDE_SESSIONS_PGREP="${PGREP_OVERRIDE:-$c/pgrep}" \
         merge_block_alert "$@" 2>>"$c/err"
@@ -194,6 +204,7 @@ run_watch_alert() {
         # shellcheck disable=SC1090
         . "$LIB"
         MERGE_BLOCK_ALERT_DIR="$c/sentinels" ALERT_LOG="$c/alerts.log" BUN_LOG="$c/bun.log" \
+        MERGE_BLOCK_ALERT_HANDOVER_DIR="$c/handovers" \
         TELEGRAM_ACCESS_PATH="${ACCESS_OVERRIDE:-$ACCESS}" MERGE_WATCH_ALERT_BRIDGE_ROOT="$c/bridge" \
         CLAUDE_SESSIONS_PROC="$c/proc" CLAUDE_SESSIONS_PGREP="${PGREP_OVERRIDE:-$c/pgrep}" \
         merge_watch_alert "$@" 2>>"$c/err"
@@ -261,7 +272,8 @@ eq "11: still no operator DM" 0 "$(count "$CASE/alerts.log")"
 # a prior watch alert must not suppress a later genuine merge-refusal DM for
 # the SAME (repo, PR, head) -- separate sentinel domains.
 run_alert "$CASE" octo/demo 42 aaaaaaaaaaaa "gh pr merge refused"
-eq "11: a later merge_block_alert for the same head still DMs (separate sentinel from .watch)" 1 "$(count "$CASE/alerts.log")"
+eq "11: a later merge_block_alert for the same head is still delivered (separate sentinel from .watch)" 2 "$(count "$CASE/bridge/consoles/opsdesk.md")"
+eq "11: and it reaches the live chief, not the operator (no console name set)" 0 "$(count "$CASE/alerts.log")"
 
 else
     echo "  SKIP: case 11 needs GNU timeout"
@@ -568,16 +580,16 @@ run_alert "$CASE" octo/demo 42 $H "$RV"
 eq "R16: a second call for one head is still one operator page" 1 "$(count "$CASE/alerts.log")"
 
 new_case r10
-chief_case "$CASE" opsdesk
+chief_inbox "$CASE" opsdesk
 HIMMEL_CONSOLE_LEG=1 run_alert "$CASE" octo/demo 42 $H "$RV"
-eq "R10: a chief worker with no HIMMEL_CONSOLE_NAME pages the operator" 1 "$(count "$CASE/alerts.log")"
-eq "R10: and the chief gets nothing" 0 "$(chief_lines "$CASE")"
+eq "R10: a chief worker with no HIMMEL_CONSOLE_NAME and no live chief pages the operator" 1 "$(count "$CASE/alerts.log")"
+eq "R10: and the unarmed chief gets nothing" 0 "$(chief_lines "$CASE")"
 
 new_case r15
-chief_case "$CASE" opsdesk
+chief_inbox "$CASE" opsdesk
 run_alert "$CASE" octo/demo 42 $H "$RV"
-eq "R15: not a chief worker, one operator page" 1 "$(count "$CASE/alerts.log")"
-eq "R15: the live chief is not told" 0 "$(chief_lines "$CASE")"
+eq "R15: not a chief worker, no live chief, one operator page" 1 "$(count "$CASE/alerts.log")"
+eq "R15: the unarmed chief is not told" 0 "$(chief_lines "$CASE")"
 
 new_case r15b
 chief_inbox "$CASE" opsdesk
@@ -704,8 +716,94 @@ if command -v timeout >/dev/null 2>&1; then
     eq "R17: a pre-GO call without --red pages the operator even with a live chief" 1 "$(count "$CASE/alerts.log")"
     eq "R17: the chief gets nothing" 0 "$(chief_lines "$CASE")"
     eq "R17: no .chief" absent "$([ -e "$CASE/sentinels/octo_demo__42__$H.chief" ] && echo present || echo absent)"
+
+    t3_owner() {
+        mkdir -p "$1/handovers"
+        printf -- '---\nresume_cwd: /x/.claude/worktrees/%s\n---\n# %s\n' "${4//\//+}" "$3" > "$1/handovers/$3.md"
+        printf '{"schema":1,"workers":[{"label":"%s","doc":"%s","lane":"native"}]}\n' "$3" "$1/handovers/$3.md" > "$1/handovers/$2.fleet.json"
+    }
+    BR=fix/himmel-11927-demo
+    age_inbox() { touch -t "$3" "$1/bridge/consoles/$2.md"; }
+
+    new_case t1
+    chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T1: a T3 worker (no console name) block lands in its owning chief's inbox" 1 "$(chief_lines "$CASE" ownerchief)"
+    eq "T1: and not in the newer chief's" 0 "$(chief_lines "$CASE" opsdesk)"
+    eq "T1: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+    eq "T1: .chief holds the owner" ownerchief "$(cat "$CASE/sentinels/octo_demo__42__$H.chief" 2>/dev/null)"
+    if grep -q 'route=owner chief=ownerchief' "$CASE/err"; then pass; else fail "T1: stderr logs the owner route (got: $(cat "$CASE/err"))"; fi
+
+    new_case t2
+    chief_case "$CASE" opsdesk; chief_case "$CASE" newest; age_inbox "$CASE" opsdesk 202001010000
+    t3_owner "$CASE" opsdesk N19999 fix/other-branch
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T2: an unowned PR reaches the newest live chief" 1 "$(chief_lines "$CASE" newest)"
+    eq "T2: not the older one" 0 "$(chief_lines "$CASE" opsdesk)"
+    eq "T2: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+    if grep -q 'route=newest-live-chief chief=newest' "$CASE/err"; then pass; else fail "T2: stderr logs the newest-live-chief route (got: $(cat "$CASE/err"))"; fi
+
+    new_case t3
+    chief_case "$CASE" opsdesk; chief_inbox "$CASE" newest
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T3: the newest inbox is not live, so the live older chief is told" 1 "$(chief_lines "$CASE" opsdesk)"
+
+    new_case t4
+    chief_inbox "$CASE" opsdesk; chief_inbox "$CASE" ownerchief
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T4: owned PR, no live chief at all: one operator page" 1 "$(count "$CASE/alerts.log")"
+    eq "T4: nobody's inbox gets a line" 0 "$(( $(chief_lines "$CASE" opsdesk) + $(chief_lines "$CASE" ownerchief) ))"
+    if grep -q 'route=operator' "$CASE/err"; then pass; else fail "T4: stderr logs the operator route (got: $(cat "$CASE/err"))"; fi
+
+    new_case t5
+    chief_case "$CASE" opsdesk; chief_inbox "$CASE" ownerchief
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T5: the owner is not live, so the newest live chief is told" 1 "$(chief_lines "$CASE" opsdesk)"
+    eq "T5: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+
+    new_case t6
+    chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    MBA_STUB_BRANCH='' run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T6: a PR whose branch cannot be read goes to the newest live chief" 1 "$(chief_lines "$CASE" opsdesk)"
+    eq "T6: the operator gets nothing" 0 "$(count "$CASE/alerts.log")"
+
+    new_case t7
+    chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    CHIEF_NAME=opsdesk MBA_STUB_BRANCH="$BR" as_chief run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T7: a set HIMMEL_CONSOLE_NAME still wins over the branch owner" 1 "$(chief_lines "$CASE" opsdesk)"
+    eq "T7: the branch owner is not told" 0 "$(chief_lines "$CASE" ownerchief)"
+
+    new_case t8
+    chief_case "$CASE" opsdesk
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
+    eq "T8: a failed required check with no chief name set reaches the live chief once" 1 "$(chief_lines "$CASE" opsdesk)"
+    eq "T8: the same block repeated tells no one" 0 "$(count "$CASE/alerts.log")"
+
+    new_case t9
+    chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    clean_git_env() { local v vars; vars=$(git rev-parse --local-env-vars) || return 1; for v in $vars; do unset "$v"; done; }
+    if ( clean_git_env && git -C "$CASE" init -q ); then
+        ( cd "$CASE" && clean_git_env && MBA_HANDOVER_ROOT='' HANDOVER_DIR='' MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV" )
+    else
+        fail "T9: the fixture repo could not be created"
+    fi
+    eq "T9: with no seam and no HANDOVER_DIR, the manifests are read from the repo's inline handovers" 1 "$(chief_lines "$CASE" ownerchief)"
+    eq "T9: and the newer chief is not told" 0 "$(chief_lines "$CASE" opsdesk)"
+
+    new_case t10
+    chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
+    t3_owner "$CASE" ownerchief N11927 'fix/team@v2%2'
+    MBA_STUB_BRANCH='fix/team@v2%2' run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T10: a branch name carrying an @ and a % still reaches its owning chief" 1 "$(chief_lines "$CASE" ownerchief)"
 else
-    echo "  SKIP: R7-R13b, R17 need GNU timeout"
+    echo "  SKIP: R7-R13b, R17, T1-T10 need GNU timeout"
 fi
 
 echo
