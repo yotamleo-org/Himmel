@@ -133,6 +133,50 @@ run_hook Bash 'codex --version && echo codex exec'
 CODEX_EXEC_RAW_OK=1 run_hook Bash 'codex exec do it'
 [ "$RC" -eq 0 ] && pass "CODEX_EXEC_RAW_OK=1 bypasses the guard" || fail "bypass env ignored (rc=$RC)"
 
+SD="$(mktemp -d "${TMPDIR:-/tmp}/rogue-codex.XXXXXX")" || exit 1
+trap 'rm -f "$ERR"; rm -rf "$SD"' EXIT
+printf '%s\n' '#!/usr/bin/env bash' 'set -e' 'for i in 1 2; do' '  codex exec --sandbox workspace-write "do the thing"' 'done' > "$SD/rogue.sh"
+printf '%s\n' 'FOO=1 codex exec do it' > "$SD/rogue-env.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'bash scripts/codex/dispatch-codex-exec.sh --worktree .claude/worktrees/wt do-it' 'codex --version' > "$SD/chokepoint.sh"
+printf '%s\n' '#!/usr/bin/env bash' '# codex exec is guarded; use the dispatcher' 'echo "codex exec is now guarded"' 'git commit -m "codex exec do it"' 'echo codex exec' > "$SD/benign.sh"
+
+run_hook Bash "bash $SD/rogue.sh"
+[ "$RC" -eq 2 ] && pass "bash <script with raw codex exec> blocked" || fail "script-file raw run allowed via bash (rc=$RC)"
+grep -q "dispatch-codex-exec.sh" "$ERR" || fail "script refusal does not name the chokepoint"
+grep -q "CODEX_EXEC_RAW_OK=1" "$ERR" || fail "script refusal does not name the bypass"
+run_hook Bash "sh -e $SD/rogue.sh"
+[ "$RC" -eq 2 ] && pass "sh -e <script> blocked" || fail "script-file raw run allowed via sh -e (rc=$RC)"
+run_hook Bash "source $SD/rogue.sh"
+[ "$RC" -eq 2 ] && pass "source <script> blocked" || fail "script-file raw run allowed via source (rc=$RC)"
+run_hook Bash ". $SD/rogue.sh"
+[ "$RC" -eq 2 ] && pass ". <script> blocked" || fail "script-file raw run allowed via dot (rc=$RC)"
+run_hook Bash "$SD/rogue.sh"
+[ "$RC" -eq 2 ] && pass "direct path run of a script blocked" || fail "script-file raw run allowed via direct path (rc=$RC)"
+run_hook Bash "true && /usr/bin/env bash $SD/rogue.sh arg"
+[ "$RC" -eq 2 ] && pass "script run after a separator via env bash blocked" || fail "script-file raw run allowed via env bash (rc=$RC)"
+run_hook Bash "bash $SD/rogue-env.sh"
+[ "$RC" -eq 2 ] && pass "script with an env-prefixed raw run blocked" || fail "script env-prefixed raw run allowed (rc=$RC)"
+run_hook Bash "bash \"$SD/rogue.sh\""
+[ "$RC" -eq 2 ] && pass "quoted script path blocked" || fail "script-file raw run allowed via quoted path (rc=$RC)"
+
+HOME="$SD" run_hook Bash 'bash ~/rogue.sh'
+[ "$RC" -eq 2 ] && pass "tilde script path blocked" || fail "script-file raw run allowed via ~ path (rc=$RC)"
+HOME="$SD" run_hook Bash 'bash $HOME/rogue.sh'
+[ "$RC" -eq 2 ] && pass "\$HOME script path blocked" || fail "script-file raw run allowed via \$HOME path (rc=$RC)"
+
+run_hook Bash "bash $SD/chokepoint.sh"
+[ "$RC" -eq 0 ] && pass "script that uses the chokepoint allowed" || fail "chokepoint script blocked (rc=$RC)"
+run_hook Bash "bash $SD/benign.sh"
+[ "$RC" -eq 0 ] && pass "script with codex/exec only in comments, quoted data and args allowed" || fail "benign script false-positive blocked (rc=$RC)"
+run_hook Bash "cat $SD/rogue.sh"
+[ "$RC" -eq 0 ] && pass "cat of a script not blocked" || fail "cat of a script blocked (rc=$RC)"
+run_hook Bash "grep exec $SD/rogue.sh"
+[ "$RC" -eq 0 ] && pass "grep over a script not blocked" || fail "grep over a script blocked (rc=$RC)"
+run_hook Bash "bash $SD/missing.sh"
+[ "$RC" -eq 0 ] && pass "missing script file allowed" || fail "missing script blocked (rc=$RC)"
+CODEX_EXEC_RAW_OK=1 run_hook Bash "bash $SD/rogue.sh"
+[ "$RC" -eq 0 ] && pass "CODEX_EXEC_RAW_OK=1 bypasses the script scan" || fail "bypass env ignored for a script (rc=$RC)"
+
 # A non-Bash tool payload with no .tool_input.command is a no-op, not a block.
 printf '{"tool_name":"Read","tool_input":{"file_path":"scripts/codex/dispatch-codex-exec.sh"}}' | bash "$HOOK" >/dev/null 2>"$ERR"
 [ "$?" -eq 0 ] && pass "payload without a command field allowed" || fail "command-less payload blocked"

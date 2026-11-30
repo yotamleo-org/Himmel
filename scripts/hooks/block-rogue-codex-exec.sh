@@ -29,6 +29,12 @@
 # preflight/pins/registry/ledger/watchdog - and CODEX_EXEC_RAW_OK is the
 # documented bypass.
 #
+# SCRIPT FILES: a command that runs a script file (`bash f`, `sh -e f`,
+# `source f`, `. f`, `env bash f`, or a path in command position) is judged on
+# that file's text by the same rule (comment lines dropped), so a raw run hidden
+# in a script is refused like a typed one. That scan fails OPEN on its own
+# infrastructure (no jq, unparseable payload, unreadable/oversized/binary file).
+#
 # Bypass: CODEX_EXEC_RAW_OK=1 (set in the LAUNCHING shell).
 set -uo pipefail
 
@@ -41,26 +47,29 @@ INPUT="$(cat 2>/dev/null || true)"
 # (Codex.exe == codex.exe), so an uppercased raw dispatch must not slip the
 # prefilter. The original INPUT is preserved for the jq parse below.
 INPUT_LC="$(printf '%s' "$INPUT" | tr '[:upper:]' '[:lower:]')"
+HAVE_TOKENS=1
 case "$INPUT_LC" in
     *codex*) : ;;
-    *) exit 0 ;;
+    *) HAVE_TOKENS=0 ;;
 esac
 case "$INPUT_LC" in
     *exec*) : ;;
-    *) exit 0 ;;
+    *) HAVE_TOKENS=0 ;;
 esac
 
 _block() {
-    echo "block-rogue-codex-exec: raw 'codex exec' refused - dispatch through the chokepoint: bash scripts/codex/dispatch-codex-exec.sh --worktree <path> [--shared-branch <branch>] [args...] (ACL preflight, model/sandbox pins, job registry, watchdog timebox + flow-run-ledger rows). Bypass for a deliberate one-off: CODEX_EXEC_RAW_OK=1 in the launching shell." >&2
+    echo "block-rogue-codex-exec: raw 'codex exec' refused${1:+ (found in script $1)} - dispatch through the chokepoint: bash scripts/codex/dispatch-codex-exec.sh --worktree <path> [--shared-branch <branch>] [args...] (ACL preflight, model/sandbox pins, job registry, watchdog timebox + flow-run-ledger rows). Bypass for a deliberate one-off: CODEX_EXEC_RAW_OK=1 in the launching shell." >&2
     exit 2
 }
 
 if ! command -v jq >/dev/null 2>&1; then
+    [ "$HAVE_TOKENS" = "1" ] || exit 0
     echo "block-rogue-codex-exec: jq missing while the command carries codex+exec tokens - failing closed (install jq, or CODEX_EXEC_RAW_OK=1 for a deliberate raw run)" >&2
     exit 2
 fi
 
 CMD="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)" || {
+    [ "$HAVE_TOKENS" = "1" ] || exit 0
     echo "block-rogue-codex-exec: hook stdin unparseable while carrying codex+exec tokens - failing closed" >&2
     exit 2
 }
@@ -72,11 +81,6 @@ CMD="$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty' 2>/dev/null)"
 # command position there (the `codex` inside the DIRECTORY name is followed by
 # `/`, and the one inside the script NAME by `-`, so neither ends a token),
 # so the command-position rule below already allows it.
-
-# Strip quoted string DATA so tokens inside commit messages / grep patterns
-# never put codex in command position. This also erases a quoted command NAME
-# ('codex' ...), so the quoted-name checks below run on the ORIGINAL text.
-STRIPPED="$(printf '%s' "$CMD" | sed -e 's/"[^"]*"//g' -e "s/'[^']*'//g")"
 
 # Command-position detection composed from shared fragments
 # (case-INSENSITIVE, Codex.exe == codex.exe on Windows):
@@ -118,13 +122,63 @@ _ENVPFX='([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*'
 # shellcheck disable=SC2016
 _CODEX_BASE='([^[:space:]|;&()`]*[/\\])?(codex|codex\.exe)'
 _VERB='([[:space:]]+[^|;&]*)?[[:space:]]exec([[:space:];&|<>()]|$)'
-# Three arms: a bare command name on the quote-stripped text, and a quoted
-# command NAME on the ORIGINAL (a quoted string whose ENTIRE content is
-# (path-)codex(.exe), which a quoted DATA string like "codex exec x" never
-# matches - its close quote does not fall right after the basename).
-if printf '%s' "$STRIPPED" | grep -Eiq "${_SEP}${_ENVPFX}${_CODEX_BASE}${_VERB}" \
-   || printf '%s' "$CMD" | grep -Eiq "${_SEP}${_ENVPFX}'${_CODEX_BASE}'${_VERB}" \
-   || printf '%s' "$CMD" | grep -Eiq "${_SEP}${_ENVPFX}\"${_CODEX_BASE}\"${_VERB}"; then
+_raw_in_text() {
+    local text="$1" stripped
+    # Strip quoted string DATA so tokens inside commit messages / grep patterns
+    # never put codex in command position. This also erases a quoted command
+    # NAME ('codex' ...), so the quoted-name arms run on the ORIGINAL text.
+    stripped="$(printf '%s' "$text" | sed -e 's/"[^"]*"//g' -e "s/'[^']*'//g")"
+    # Three arms: a bare command name on the quote-stripped text, and a quoted
+    # command NAME on the ORIGINAL (a quoted string whose ENTIRE content is
+    # (path-)codex(.exe), which a quoted DATA string like "codex exec x" never
+    # matches - its close quote does not fall right after the basename).
+    printf '%s' "$stripped" | grep -Eiq "${_SEP}${_ENVPFX}${_CODEX_BASE}${_VERB}" \
+        || printf '%s' "$text" | grep -Eiq "${_SEP}${_ENVPFX}'${_CODEX_BASE}'${_VERB}" \
+        || printf '%s' "$text" | grep -Eiq "${_SEP}${_ENVPFX}\"${_CODEX_BASE}\"${_VERB}"
+}
+
+if [ "$HAVE_TOKENS" = "1" ] && _raw_in_text "$CMD"; then
     _block
 fi
+
+# shellcheck disable=SC2016
+_OPERAND='("[^"[:space:]]+"|'"'"'[^'"'"'[:space:]]+'"'"'|[^[:space:]|;&()<>"'"'"'`]+)'
+# shellcheck disable=SC2016
+_INTERP='((([^[:space:]|;&()`]*/)?env[[:space:]]+)?([^[:space:]|;&()`]*/)?(bash|sh|zsh|dash|ksh)|source|\.)([[:space:]]+-[^[:space:]]+)*[[:space:]]+'
+# shellcheck disable=SC2016
+_DIRECT='[^[:space:]|;&()<>"'"'"'`]*/[^[:space:]|;&()<>"'"'"'`]+'
+_scan_script() {
+    local f="$1" body
+    case "$f" in
+        \"*\") f="${f#\"}"; f="${f%\"}" ;;
+        \'*\') f="${f#\'}"; f="${f%\'}" ;;
+    esac
+    # shellcheck disable=SC2088,SC2016 # the hook sees the RAW text, so ~ and $HOME are literal patterns to expand by hand.
+    case "$f" in
+        '~/'*) f="$HOME/${f#\~/}" ;;
+        '$HOME/'*) f="$HOME/${f#\$HOME/}" ;;
+        '${HOME}/'*) f="$HOME/${f#\$\{HOME\}/}" ;;
+    esac
+    case "$f" in *'$'*) return 0 ;; esac
+    [ -f "$f" ] && [ -r "$f" ] || return 0
+    [ "$(wc -c < "$f")" -le 262144 ] || return 0
+    LC_ALL=C grep -Iq . "$f" || return 0
+    body="$(sed -e '/^[[:space:]]*#/d' "$f")" || return 0
+    case "$(printf '%s' "$body" | tr '[:upper:]' '[:lower:]')" in *codex*exec*) : ;; *) return 0 ;; esac
+    if _raw_in_text "$body"; then
+        _block "$f"
+    fi
+    return 0
+}
+
+OPERANDS="$(printf '%s\n' "$CMD" | grep -Eio "${_SEP}${_ENVPFX}${_INTERP}${_OPERAND}"; printf '%s\n' "$CMD" | grep -Eio "${_SEP}${_ENVPFX}${_DIRECT}")"
+_n=0
+while IFS= read -r _m; do
+    [ -n "$_m" ] || continue
+    _n=$((_n + 1))
+    [ "$_n" -le 8 ] || break
+    _scan_script "${_m##*[[:space:]]}"
+done <<EOF_OPERANDS
+$OPERANDS
+EOF_OPERANDS
 exit 0
