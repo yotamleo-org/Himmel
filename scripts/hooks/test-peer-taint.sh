@@ -492,9 +492,22 @@ set_scope ' '
 run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "an empty config binds every session" 2
 set_scope '{"policy":{"peer_taint_scope":["relative/dir"]}}'
 run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "a relative list entry binds every session" 2
-git init -q --separate-git-dir "$H/sep.git" "$H/sepwt" || fail "scope: a checkout with a separate git dir"
+if ! { git init -q --separate-git-dir "$H/sep.git" "$H/sepwt" && git -C "$H/sepwt" -c user.email=t@example.invalid -c user.name=t commit -q --allow-empty -m init && git -C "$H/sepwt" worktree add -q "$H/sepwt2"; }; then
+    fail "scope: a checkout with a separate git dir and a linked worktree"
+fi
 set_scope "$(jq -cn --arg o "$H/sepwt" '{policy:{peer_taint_scope:[$o]}}')"
-run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$H/sepwt"; expect "a listed checkout with a separate git dir is in scope" 2
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$H/sepwt2"; expect "a worktree of a listed checkout with a separate git dir is in scope" 2
+set_scope '{"policy":{"peer_taint_scope":null}}'
+run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$OTHER"; expect "an explicit null binds every session" 2
+if [ "$(id -u)" = 0 ]; then
+    echo "  SKIP: root reads an unreadable git dir"
+else
+    set_scope "$(jq -cn --arg o "$ABS" '{policy:{peer_taint_scope:[$o]}}')"
+    chmod 000 "$ABS/.git"
+    run_hook "$GATE" "$(jb sT Bash 'git status')" CLAUDE_PROJECT_DIR="$H/wt"
+    chmod 700 "$ABS/.git"
+    expect "a listed checkout git cannot read binds its worktree" 2
+fi
 
 echo
 echo "peer-taint: $PASS passed, $FAIL failed"

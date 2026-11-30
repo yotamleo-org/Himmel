@@ -127,16 +127,18 @@ project_key() {
         -u GIT_OBJECT_DIRECTORY -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX \
         -u GIT_IMPLICIT_WORK_TREE -u GIT_GRAFT_FILE \
         -u GIT_REPLACE_REF_BASE -u GIT_SHALLOW_FILE -u GIT_CONFIG \
-        -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || g="" # swallow-ok: outside a checkout the dir is its own project
-    if [ -n "$g" ]; then canon_dir "$g"; else canon_dir "$1"; fi
+        -u GIT_CONFIG_PARAMETERS -u GIT_CONFIG_COUNT git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || g="" # swallow-ok: outside a checkout the dir is its own project; a checkout git cannot read returns 1
+    if [ -n "$g" ]; then canon_dir "$g"; return 0; fi
+    if [ -e "$1/.git" ]; then return 1; fi
+    canon_dir "$1"
 }
 
 in_scope() {
     local cfg="${HOME:-}/.himmel/config.json" sc='["himmel"]' pd="" proj="" e="" entries=""
     if [ -e "$cfg" ]; then
         sc=$(jq -cs 'if length != 1 then error("one value") else .[0] end
-            | (.policy // {}) | .peer_taint_scope
-            | if . == null then ["himmel"] elif . == "off" or . == "all" then .
+            | (.policy // {}) | if has("peer_taint_scope") then .peer_taint_scope else ["himmel"] end
+            | if . == "off" or . == "all" then .
               elif type == "array" and all(.[]; type == "string" and (. == "himmel" or startswith("/"))) then .
               else error("bad scope") end' "$cfg" 2>/dev/null) || return 0 # swallow-ok: an unreadable scope binds every session, the deny side
     fi
@@ -145,7 +147,7 @@ in_scope() {
     [ -n "$pd" ] || return 0
     e=$(canon_dir "$pd")
     if under "$e" "$(canon_dir "$S")" || under "$e" "$(canon_dir "$C")"; then return 0; fi
-    proj=$(project_key "$pd")
+    proj=$(project_key "$pd") || return 0
     [ -n "$proj" ] || return 0
     entries=$(printf '%s' "$sc" | jq -r '.[]') || return 0
     while IFS= read -r e; do
@@ -154,7 +156,8 @@ in_scope() {
             e=$(himmel_root)
             [ -n "$e" ] || return 0
         fi
-        if [ "$(project_key "$e")" = "$proj" ]; then return 0; fi
+        e=$(project_key "$e") || return 0
+        if [ "$e" = "$proj" ]; then return 0; fi
     done <<EOF
 $entries
 EOF
