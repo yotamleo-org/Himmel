@@ -57,14 +57,19 @@ FOUR="HIMMEL_CONSOLE HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_BRIDGE_SES
 mk_plugin() {
     mkdir -p "$1/hooks"
     if [ "$2" = 1 ]; then echo 'HIMMEL_SIGNER=1' > "$1/hooks/guard-rm-writes.sh"; else echo '# mode 2 only' > "$1/hooks/guard-rm-writes.sh"; fi
-    if [ "$3" = 1 ]; then echo '{"command": "hooks/guard-rm-writes.sh"}' > "$1/hooks/hooks.json"; else echo '{}' > "$1/hooks/hooks.json"; fi
+    if [ "$3" = 1 ]; then echo '{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "hooks/guard-rm-writes.sh"}]}]}}' > "$1/hooks/hooks.json"; else echo '{}' > "$1/hooks/hooks.json"; fi
 }
 mk_plugin "$tmp/plug-ok" 1 1
 mk_plugin "$tmp/plug-lag" 0 1
 mk_plugin "$tmp/plug-nowire" 1 0
 mk_plugin "$tmp/plug-comment" 0 1
 echo '# HIMMEL_SIGNER is only named in this comment' > "$tmp/plug-comment/hooks/guard-rm-writes.sh"
+mk_plugin "$tmp/plug-top" 1 0
+echo '{"command": "hooks/guard-rm-writes.sh"}' > "$tmp/plug-top/hooks/hooks.json"
 mk_plugin "$tmp/plug-mention" 1 0
+for _f in plug-ok plug-lag plug-nowire plug-comment plug-top plug-mention; do
+    [ -f "$tmp/$_f/hooks/guard-rm-writes.sh" ] && [ -f "$tmp/$_f/hooks/hooks.json" ] || { echo "FAIL - fixture $_f was not written"; exit 1; }
+done
 echo '{"note": "guard-rm-writes.sh is not registered here"}' > "$tmp/plug-mention/hooks/hooks.json"
 
 mk_doc() {
@@ -82,6 +87,9 @@ dry() {
 
 out="$(dry "$tmp/plug-ok" "$tmp/doc.md")"; rc=$?
 check "T1 dry run: exit 0" "$rc" "0"
+out_empty="$(HEADED_ARM_LAUNCHER=claude SIGNER_PLUGIN_ROOT="$tmp/plug-ok" HEADED_ARM_REPO="$tmp/repo" HEADED_ARM_LOCK_DIR="$tmp/dlocks" \
+    bash "$SCRIPT" --dry-run --role signer HIMMEL-sgn-dry "$tmp/doc.md" "$tmp/sig-never" "$PAST" "$tmp/dlog" '' 2>&1)"
+contains "T1 an empty model argument still selects Sonnet" "$out_empty" "claude-sonnet-5-5"
 contains "T1 argv: the signer profile's --settings" "$out" "signer.json"
 contains "T1 argv: --strict-mcp-config" "$out" "--strict-mcp-config"
 contains "T1 argv: --disallowedTools Edit Agent" "$out" "--disallowedTools Edit Agent"
@@ -229,6 +237,8 @@ out="$(dry "$tmp/plug-nowire" "$tmp/doc.md")"; rc=$?
 check "T2 plugin whose hooks.json does not wire the guard: exit 2" "$rc" "2"
 out="$(dry "$tmp/plug-comment" "$tmp/doc.md")"; rc=$?
 check "T2 guard that names HIMMEL_SIGNER only in a comment: exit 2" "$rc" "2"
+out="$(dry "$tmp/plug-top" "$tmp/doc.md")"; rc=$?
+check "T2 a hooks.json command outside hooks.PreToolUse: exit 2" "$rc" "2"
 out="$(dry "$tmp/plug-mention" "$tmp/doc.md")"; rc=$?
 check "T2 hooks.json that mentions the guard without registering it: exit 2" "$rc" "2"
 out="$(dry "$tmp/plug-missing" "$tmp/doc.md")"; rc=$?
