@@ -453,7 +453,7 @@ fn "$K" --event wrapped --doc "$DOC"
 check "11931 proof owed: WRAPPED after a completes-ticket-no merge leaves the ticket In Progress" "$(ntrans)" 0
 check "11931 proof owed: the row is a D5d noop naming the proof" "$(row result)/$(row rule)/$(row owner)" "noop/D5d/proof by 2026-12-10"
 fn "$K" --event sweep
-check "11931 proof owed: the next sweep keeps it In Progress too" "$(ntrans)/$(row result)/$(row rule)" 0/noop/D5d
+check "11931 proof owed: the next sweep keeps it In Progress too" "$(ntrans)/$(row event)/$(row result)/$(row rule)" 0/sweep/noop/D5d
 reset "In Progress"; owned WRAPPED 11; owed_merge proof 2026-12-10
 fn "$K" --event wrapped --doc "$DOC"
 check "11931 proof owed: a wrapped lock still held keeps it In Progress" "$(ntrans)" 0
