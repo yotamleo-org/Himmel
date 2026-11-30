@@ -795,12 +795,7 @@ cmd_overflow() {
     doc="$2"
     [ -f "$doc" ] || { echo "console: no chief doc $doc" >&2; exit 1; }
     dir="$(dirname "$doc")"
-    files=""
-    for f in "$dir"/specs/decisions/chief-history-*.md "$dir"/specs/history/chief-live-state-*.md; do
-        if [ -f "$f" ]; then files="$files$f
-"; fi
-    done
-    if [ -n "$files" ]; then files="$(printf '%s' "$files" | tr '\n' '\0' | xargs -0 ls -1t)"; fi
+    files="$(ls -1t "$dir"/specs/decisions/chief-history-*.md "$dir"/specs/history/chief-live-state-*.md 2>/dev/null || :)"  # swallow-ok: no history file lists nothing
     [ -n "$files" ] || { echo "no queue segments were shortened, moved or pruned beside $doc"; return 0; }
     # shellcheck disable=SC2016
     printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 awk '
@@ -3313,7 +3308,7 @@ precompute_action_zero() {
         else
             printf '%s\n' "$out" > "$sumf"
         fi
-        out="$(printf '%s\n' "$out" | awk '!/^(c29:|doc:|full output: )/')"
+        out="$(printf '%s\n' "$out" | grep -v -e '^c29:' -e '^doc:' -e '^full output: ' || :)"  # swallow-ok: an empty result is the unavailable line below
         { printf '\n== JUDGES OWED\n'; printf '%s\n' "$jall"; } >> "$sumf" 2>/dev/null || err "warning: could not append the judges owed to $sumf"
         case "$jall" in
             "JUDGE-OWED: "*) ;;
@@ -3705,9 +3700,8 @@ cmd_next() {
     local seed_manifest="" read_manifest="$successor_manifest"
     if [ -f "$staged_manifest" ]; then seed_manifest="$staged_manifest"; read_manifest="$predecessor_manifest"; fi
     seed_live_fields "$doc" "$predecessor_live_state" "$predecessor_stem" "$predecessor_doc" "$seed_manifest" "$successor_letter"
-    if ! bash "$kit/queue-prune.sh" --doc "$doc" --apply >/dev/null; then
-        err "warning: queue-prune.sh did not run; dead queue segments stay"
-    fi
+    bash "$kit/queue-prune.sh" --doc "$doc" --apply >/dev/null 2>"$doc.qp" || err "warning: queue-prune.sh did not run ($(head -n 1 "$doc.qp" 2>/dev/null)); dead queue segments stay"  # swallow-ok: a failed prune is named on stderr and leaves the line as seeded
+    rm -f "$doc.qp"
     cap_queue_line "$doc" "$predecessor_stem"
     check_workers_carried "$doc" "$LIVE_WORKER_ROWS" || exit 1
     local dead_rows

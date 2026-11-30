@@ -1,4 +1,19 @@
 #!/usr/bin/env python3
+"""Shape a chief predecessor doc and its seams like the measured 28 November recovery chief.
+
+usage: build-fixture.py <doc> <seam dir> <handover root> <session id>
+
+<doc> is a chief doc `chief.sh new` wrote: its Live state and Current direction are rewritten.
+<seam dir> receives the files the suite points chief.sh at (the env names are in the suite):
+  mirror/            the Jira mirror: operator-directed To Do tickets, and Done tickets for priority:
+  open-notes.sh      a stub for CHIEF_OPEN_NOTES (RESUME docs)
+  resume-rows.sh     a stub for CHIEF_MUST_RESUME_ROWS
+  prs.json           the open PRs, for ORPHAN_PR_CHECK_PRS and ORPHAN_PR_CHECK_PRS_ALL
+  facts-prs.sh       a stub for HANDOFF_FACTS_PRS
+  az-stub.sh         a stub for ACTION_ZERO_SCRIPT: raw rows plain, one verdict line each with --summary
+  cfg/               a CLAUDE_CONFIG_DIR holding nine judge-ro subagents of <session id>
+  expected-direction.txt, expected-live.txt   what the doc must carry byte for byte
+"""
 import json
 import os
 import sys
