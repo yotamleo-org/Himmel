@@ -27,15 +27,11 @@ CHIEF="HIMMEL-nextleg-2026-11-29FU-test-chief"
 cat > "$WORK/bin/gh" <<'SH'
 #!/usr/bin/env bash
 if [ "${1:-}" = pr ] && [ "${2:-}" = view ] && [ -f "$GH_FIXTURE_DIR/pr-${3:-}.json" ]; then
-    if [ "$3" = 6524 ]; then
-        if [ "$(git rev-parse --show-toplevel)" != "$GH_FIXTURE_REPO" ]; then
-            printf 'Could not resolve to a PullRequest with the number of 6524.\n' >&2
-            exit 1
-        fi
-        if [ "${6:-}" = --jq ]; then
-            jq -r "$7" "$GH_FIXTURE_DIR/pr-$3.json"
-            exit $?
-        fi
+    if [ -n "${GH_REPO:-}" ] || [ "$(git rev-parse --show-toplevel)" != "$GH_FIXTURE_REPO" ]; then
+        exit 1
+    fi
+    if [ "${6:-}" = --jq ]; then
+        exec jq -r "$7" "$GH_FIXTURE_DIR/pr-$3.json"
     fi
     cat "$GH_FIXTURE_DIR/pr-${3:-}.json"
     exit 0
@@ -58,8 +54,9 @@ printf '{"headRefOid":"%s","title":"feat(x): [HIMMEL-9002] a moved head"}\n' "$H
 printf '{"headRefOid":"%s","title":"feat(x): no ticket key here"}\n' "$H1" > "$WORK/pr-6503.json"
 printf '{"headRefOid":"%s","title":"feat(x): [HIMMEL-9004] no request"}\n' "$H1" > "$WORK/pr-6504.json"
 printf '## Results\n\n- 14:06 LIVE JUDGE-REQUEST 6503 %s\n' "$H1" >> "$B/other.md"
-printf -- '- 14:07 LIVE JUDGE-REQUEST 6524 %s\n' "$H1" >> "$DOC"
-printf '{"headRefOid":"%s","title":"fix(x): [HIMMEL-9001] a fixture change"}\n' "$H1" > "$WORK/pr-6524.json"
+himmel_head="$(git -C "$REPO_ROOT" rev-parse HEAD)" || exit 1
+printf -- '- 14:07 LIVE JUDGE-REQUEST 6524 %s\n' "$himmel_head" >> "$DOC"
+printf '{"headRefOid":"%s","title":"fix(x): [HIMMEL-9001] a fixture change"}\n' "$himmel_head" > "$WORK/pr-6524.json"
 
 printf '{"workers": 1}\n' > "$B/bad.fleet.json"
 printf 'desk-runs-row\n' > "$B/judge-desk/desk-runs.jsonl"
@@ -100,12 +97,35 @@ brief2="$(printf '%s\n' "$so" | sed -n 's/^brief: //p')"
 if [ -n "$brief2" ] && [ "$brief2" != "$brief" ] && [ -s "$brief" ]; then pass "a second call gets its own run directory and leaves the first brief"; else fail "second call reused '$brief' ('$brief2')"; fi
 eq "a manifest whose workers is not a list is skipped without a traceback" "$(printf '%s\n' "$se" | grep -c Traceback)" 0
 
-PREP_CWD="$LUNA" prep 6524 "$H1"
+PREP_REAL_GIT="$(command -v git)"
+export PREP_REAL_GIT
+cat > "$WORK/bin/git" <<'SH'
+#!/usr/bin/env bash
+if [ "${1:-}" = merge-base ] && [ -n "${PREP_CLASS_REPO_LOG:-}" ]; then
+    "$PREP_REAL_GIT" rev-parse --show-toplevel >> "$PREP_CLASS_REPO_LOG"
+fi
+exec "$PREP_REAL_GIT" "$@"
+SH
+chmod +x "$WORK/bin/git"
+judge_route() {
+    sed -n 's/^agent-input: //p' "$WORK/stdout" | jq -r '[.model,.effort] | @tsv'
+    sed -n '/^class: /p' "$WORK/stdout"
+}
+PREP_CWD="$REPO_ROOT" prep 6524 "$himmel_head"
+eq "checkout cwd: reference dispatch succeeds" "$rc" 0
+checkout_route="$(judge_route)"
+PREP_CWD="$LUNA" B=../bucket OUT=../out GH_REPO=fixture/luna GIT_DIR="$LUNA/.git" \
+    PREP_CLASS_REPO_LOG="$WORK/class-repo" prep 6524 "$himmel_head"
 if [ "$rc" != 0 ]; then
     fail "Luna cwd: prep exited $rc ($se)"
 else
     has "Luna cwd: prepares the Himmel PR" "$so" "JUDGE-PREP j6524a"
+    eq "Luna cwd: same class, model and effort as the checkout" "$(judge_route)" "$checkout_route"
+    luna_brief="$(printf '%s\n' "$so" | sed -n 's/^brief: //p')"
+    [ -s "$luna_brief" ] || fail "Luna cwd: relative output directory lost the brief"
 fi
+eq "Luna cwd: brief classification uses the Himmel checkout" \
+    "$(sort -u "$WORK/class-repo" 2>/dev/null)" "$REPO_ROOT"
 
 has "the PR read rides scripts/lib/gh-read.sh, not a bare gh call" "$(cat "$SUT")" "\"\$GH_READ_BIN\" pr view"
 lacks "no bare gh pr view in the script" "$(grep -v '^#' "$SUT")" 'gh pr view "'

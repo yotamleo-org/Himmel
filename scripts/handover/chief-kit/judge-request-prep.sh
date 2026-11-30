@@ -44,6 +44,13 @@ case "$HEAD_SHA" in *[!0-9a-f]*|'') die "head '$HEAD_SHA' is not a full 40-hex s
 [ -n "$CHIEF" ] || die "no chief session: pass --chief <your session> (HIMMEL_BUS_NAME is unset)" 2
 command -v jq >/dev/null 2>&1 || die "jq is not on PATH" 2
 
+. "$ANCHOR/scripts/lib/git-clean.sh" || die "cannot load git environment helper"
+git_env_scrub
+unset GH_REPO
+case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
+case "$BUCKET" in ''|/*) ;; *) BUCKET="$PWD/$BUCKET" ;; esac
+cd "$ANCHOR" || die "cannot enter the judge checkout"
+
 if [ -z "$BUCKET" ]; then
     BUCKET="$(bash -c '. "$1/scripts/lib/go-gate.sh" && . "$1/scripts/lib/handover-path.sh" && r=$(go_resolve_root "$1") && s=$(go_verdict_scope "$1" "") && printf "%s/%s" "$r" "$s"' _ "$ANCHOR")"
     case "$BUCKET" in /*) ;; *) die "cannot resolve the handover bucket; pass --bucket <dir>" 2 ;; esac
@@ -83,7 +90,7 @@ PY
 [ -n "$DOC" ] || die "no JUDGE-REQUEST $PR $HEAD_SHA in a worker document of the fleet manifests under $BUCKET"
 
 GH_READ_BIN="$ANCHOR/scripts/lib/gh-read.sh"
-PRJSON="$(cd "$ANCHOR" && "$GH_READ_BIN" pr view "$PR" --json headRefOid,title)" || die "gh pr view $PR failed: cannot read the PR's current head"
+PRJSON="$("$GH_READ_BIN" pr view "$PR" --json headRefOid,title)" || die "gh pr view $PR failed: cannot read the PR's current head"
 CUR="$(printf '%s' "$PRJSON" | jq -r '.headRefOid // empty')"
 TITLE="$(printf '%s' "$PRJSON" | jq -r '.title // empty')"
 [ "$CUR" = "$HEAD_SHA" ] || die "PR $PR head moved: the request names $HEAD_SHA but the PR is at ${CUR:-an unreadable head}"
