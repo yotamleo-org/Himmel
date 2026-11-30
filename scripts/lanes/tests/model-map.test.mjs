@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { decide, loadTable, lintInputs, lintTable, rankedModels, resolveModel } from '../route.mjs';
+import { classOfModel, decide, loadTable, lintInputs, lintTable, rankedModels, resolveModel } from '../route.mjs';
 import { classTable, mergeLocalOverlay } from '../resolve.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -164,6 +164,15 @@ test('a local overlay cannot change the class, chains or evidence of a model', (
   const mine = merged.find((m) => m.id === 'mine');
   assert.equal(mine.model_class, undefined);
   assert.equal(rankedModels(mergeLocalOverlay(REG, local), 'antigravity-t3', 'top', 'impl').length, 0);
+});
+
+test('the lint reports a chains value that is not a list instead of crashing, and a caller model is classed by the model its alias names', () => {
+  const reg = clone(REG);
+  laneOf(reg, 'sonnet').models[0].chains = {};
+  assert.match(lintTable(REAL, { ...INPUTS, registry: reg }).join('\n'), /ranked model claude-sonnet-5-5 on lane sonnet is ranked for no chain/);
+  const second = clone(REG);
+  laneOf(second, 'sonnet').models.unshift({ id: 'claude-sonnet-first', model_class: 'deep', chains: ['impl'], evidence: 'x' });
+  assert.equal(classOfModel(REAL, 'claude-sonnet-5-5', second), 'standard');
 });
 
 test('a local overlay that lists a model by id keeps the efforts the lane list gives it', () => {

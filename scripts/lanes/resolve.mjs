@@ -483,7 +483,7 @@ export function classTable(registry, classes) {
   const out = ['| Class | Provider | Lane | Model | Chains | Efforts | Evidence |', '|---|---|---|---|---|---|---|'];
   for (const cls of classes) {
     for (const { lane, m } of ranked.filter((r) => r.m.model_class === cls)) {
-      out.push(`| ${cls} | ${lane.provider ?? ''} | ${lane.id} | ${m.id} | ${(m.chains ?? []).join(', ')} | ${(m.efforts ?? []).join(', ')} | ${m.evidence ?? ''} |`);
+      out.push(`| ${cls} | ${lane.provider ?? ''} | ${lane.id} | ${m.id} | ${(Array.isArray(m.chains) ? m.chains : []).join(', ')} | ${(m.efforts ?? []).join(', ')} | ${m.evidence ?? ''} |`);
     }
   }
   const unranked = held.filter((r) => !classes.includes(r.m.model_class));

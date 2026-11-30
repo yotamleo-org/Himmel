@@ -40,6 +40,7 @@ const NATIVE_ENTRIES = ['native', 'parent', 'api'];
 const EFFORT_ORDER = ['low', 'medium', 'high', 'xhigh'];
 const claudeLanes = (registry) => (registry.lanes ?? []).filter((l) => l.class === 'claude-tier');
 const rankedClass = (m) => (present(m?.model_class) && m.model_class !== 'none' ? m.model_class : null);
+const onChain = (m, chainName) => Array.isArray(m?.chains) && m.chains.includes(chainName);
 
 export function classOfModel(table, model, registry) {
   const alias = aliasOfModel(table, model);
@@ -50,7 +51,7 @@ export function classOfModel(table, model, registry) {
 export function rankedModels(registry, entry, cls, chainName) {
   const lanes = NATIVE_ENTRIES.includes(entry) ? claudeLanes(registry) : (registry.lanes ?? []).filter((l) => l.id === entry);
   return lanes.flatMap((lane) => (lane.models ?? [])
-    .filter((m) => rankedClass(m) === cls && (m.chains ?? []).includes(chainName))
+    .filter((m) => rankedClass(m) === cls && onChain(m, chainName))
     .map((model) => ({ lane, model })));
 }
 
@@ -76,7 +77,7 @@ export function resolveModel(registry, { lane, modelClass, chain, effort = null,
       return refusal(`lane ${lane} has no ranked ${modelClass} model for the ${chain} chain${tickets.length ? `; ${tickets.join(', ')} measures it` : ''}`);
     }
   }
-  const isRanked = rankedClass(hit.model) === modelClass && (hit.model.chains ?? []).includes(chain);
+  const isRanked = rankedClass(hit.model) === modelClass && onChain(hit.model, chain);
   if (!isRanked && (!named || rankedClass(hit.model))) return refusal(`model ${hit.model.id} is not ranked for ${modelClass} on the ${chain} chain${rankedClass(hit.model) ? '' : ', so it runs only when its lane is named'}`);
   const asked = clampEffort(hit.model, effort);
   if (asked === undefined) return refusal(`model ${hit.model.id} accepts no effort at or below ${effort}`);
