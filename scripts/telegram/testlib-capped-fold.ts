@@ -1,13 +1,13 @@
 import { lstat, mkdir, readFile, realpath, stat, utimes, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
-import { closureMarker, ledgerVerify, returnSha, roundCritical, roundOverride, roundReset, roundSeed, sealRound } from './chief-route.ts';
+import { closureMarker, ledgerVerify, parseFindings, returnSha, roundCritical, roundOverride, roundReset, roundSeed, sealRound } from './chief-route.ts';
 import { ledgerDirOf, ledgerEntryNames } from '../jira/src/release/pinned.ts';
 
 type FixtureRead = string | { path: string; text: string };
 export type FixtureStep =                                                          // runs after returns[after] (0-based) is sealed
   | { after: number; step: 'override'; findings: string[]; why: string; chief: string }   // roundOverride; HIMMEL_CONSOLE=1 only around the call
-  | { after: number; step: 'closure'; kind: 'spec'; round: number; decision: string; quote: string }
+  | { after: number; step: 'closure'; kind?: 'spec'; round?: number; decision: string; quote: string; findings: string[] }
   | { after: number; step: 'reset'; decision: string; quote: string;                      // the new-stem history reset
       documents: { specStem: string; specText: string; planText: string } }
   | { after: number; step: 'reset-in-place'; decision: string; quote: string };          // the existing helpers' recipe: the N8 negative only
@@ -19,6 +19,7 @@ export type RoundFixtureRequest = {
   returns: { kind: 'spec' | 'plan'; round: number; text: string; reads: FixtureRead[];
     quote?: 'sha-path' | 'sha-path-two-space' | 'legacy-path-sha';                // default 'sha-path', today's lines
     closure?: boolean;                        // the builder writes the real CLOSURE-CHECK marker of the previous round of this kind
+    named?: { id: string; open?: string }[];
     rewrite?: { spec?: string; plan?: string } }[];                               // file text written before this round is sealed
 };
 export type RoundFixture = { specsRoot: string; spec: string; plan: string; verdicts: string[]; ledgerPath: string };   // after a `reset` step, spec and plan are the new-stem documents
@@ -26,8 +27,8 @@ export type RoundFixture = { specsRoot: string; spec: string; plan: string; verd
 export type GroupOptions = { reset?: 'new-stem' | 'in-place' | 'none'; citation?: string };   // reset defaults to 'new-stem'; citation: one path as a `## Fact ownership` row
 export type KnownSingleVariant = 'refusedCap' | 'overrideAdmitted' | 'admittedNextRound';
 export type KnownSingleOptions = { variant: KnownSingleVariant; citation?: string };
-export type ClosureCarryVariant = 'carry' | 'findingsClosure' | 'writerBetween' | 'unsealedClosure' | 'bodyChanged' | 'noAnchor' | 'keysChanged';
-export type ClosureCarryOptions = { variant: ClosureCarryVariant };
+export type ClosureCarryVariant = 'carry' | 'findingsClosure' | 'writerBetween' | 'unsealedClosure' | 'bodyChanged' | 'noAnchor' | 'keysChanged' | 'carryUnanswered' | 'orderedFix' | 'orderedUnopened';
+export type ClosureCarryOptions = { variant: ClosureCarryVariant; rulings?: string[] };
 export type GroupFixture = RoundFixture & { keys: string[]; anchor: string; members: string[];
   earlier: string[];                          // the earlier-epoch return paths ('new-stem' only), else []
   decision: string | null };                  // the reset decision file; null for reset 'none'
@@ -112,8 +113,12 @@ export async function buildRoundFixture(request: RoundFixtureRequest): Promise<R
     if (!new RegExp(`^${r.kind.toUpperCase()} (CLEAN|FINDINGS [0-9]+)$`).test(last ?? '')) throw new Error('fixture return needs a final verdict');
     const seals = await Promise.all(reads.map(async path => ({ path, sha: sha(await readFile(path)), rel: relative(dirname(verdict), path) })));
     const quote = (s: { path: string; sha: string }) => r.quote === 'sha-path-two-space' ? `READ-SHA256 ${s.sha}  ${s.path}` : r.quote === 'legacy-path-sha' ? `READ-SHA256 ${s.path} ${s.sha}` : `READ-SHA256 ${s.sha} ${s.path}`;
+    const prior = r.closure ? previous[r.kind]! : '';
+    const parsed = parseFindings(prior, r.kind, r.round - 1);
+    const answered = r.named ?? (r.closure ? [...parsed.findings.map(f => ({ id: f.id })), ...parsed.unrated_ids.map(id => ({ id }))] : []);
+    const answers = answered.map(a => a.open ? `NAMED-OPEN ${a.id} ${returnSha(prior).slice(0, 12)} -> ${a.open}` : `NAMED-FIXED ${a.id} ${returnSha(prior).slice(0, 12)}`);
     const lines = [...(request.declarations === false ? [] : [`Key: ${request.key}`, `Reviewed: spec ${sha(await readFile(spec))}`]), `Fixture: ${r.kind} round ${r.round}`,
-      ...seals.map(quote), ...(r.closure ? [closureMarker(request.key, r.kind, r.round, returnSha(previous[r.kind]!))] : []), ...body, ...seals.map(s => `CONTENT-SHA256 ${s.sha} ${s.rel}`), last!, ''];
+      ...seals.map(quote), ...(r.closure ? [closureMarker(request.key, r.kind, r.round, returnSha(prior))] : []), ...body, ...answers, ...seals.map(s => `CONTENT-SHA256 ${s.sha} ${s.rel}`), last!, ''];
     await write(verdict, lines.join('\n'));
     for (const read of reads) await sealRound(verdict, read);
     await ledgerVerify(verdict, { spec });
@@ -122,7 +127,7 @@ export async function buildRoundFixture(request: RoundFixtureRequest): Promise<R
       if (s.step === 'override') { const quote = 'open one more review round for this ticket'; await decide('7311', quote); await underConsole(() => roundOverride(specsRoot, request.key, { findings: s.findings, why: s.why, chief: s.chief, decision: '7311', quote })); continue; }
       if (s.step === 'closure') {
         await decide(s.decision, s.quote);
-        await underConsole(() => roundCritical(specsRoot, request.key, { finding: '', decision: s.decision, quote: s.quote, noRound: false, closure: true, round: `${s.kind}:${s.round}` }));
+        await underConsole(() => roundCritical(specsRoot, request.key, { finding: s.findings.join(','), decision: s.decision, quote: s.quote, noRound: false, closure: true, ...(s.kind ? { round: `${s.kind}:${s.round}` } : {}) }));
         continue;
       }
       await decide(s.decision, s.quote);
@@ -220,7 +225,9 @@ export async function buildFreshSingleFixture(scratchRoot: string): Promise<Roun
     declarations: false, returns });
 }
 
-const CLOSURE_VARIANTS: ClosureCarryVariant[] = ['carry', 'findingsClosure', 'writerBetween', 'unsealedClosure', 'bodyChanged', 'noAnchor', 'keysChanged'];
+const CLOSURE_VARIANTS: ClosureCarryVariant[] = ['carry', 'findingsClosure', 'writerBetween', 'unsealedClosure', 'bodyChanged', 'noAnchor', 'keysChanged', 'carryUnanswered', 'orderedFix', 'orderedUnopened'];
+const ORDERED = (key: string, rulings: string[]) => specDocument(`${key} (the ordered fix)`, `${key} closure carry`, SPEC_CHANGED)
+  + `\n## Critic rounds\n\n- Round 6: ${key}-fixture.md.critic-spec-r6.md and ${key}-fixture.md.critic-plan-r6.md\n${rulings.map(r => `  - ${r}: ASSUMPTION A1\n`).join('')}`;
 export async function buildClosureCarryFixture(scratchRoot: string, opts: ClosureCarryOptions): Promise<RoundFixture> {
   if (!opts || !CLOSURE_VARIANTS.includes(opts.variant)) throw new Error(`fixture closure-carry variant must be one of ${CLOSURE_VARIANTS.join(', ')}`);
   const key = fixtureKey(9831); const v = opts.variant;
@@ -234,10 +241,15 @@ export async function buildClosureCarryFixture(scratchRoot: string, opts: Closur
   const early = [1, 2, 3, 4].flatMap(round => [spec(round), plan(round)]);
   const returns = v === 'writerBetween' ? [...early, plan(5), spec(5, { rewrite: { spec: specOf('the writer edit') } }), closure(6, '')]
     : v === 'unsealedClosure' ? [...early, spec(5), plan(5), closure(6, '', { rewrite: { spec: specOf('the first closure edit') } }), closure(7, '')]
-    : [...early, spec(5), plan(5, v === 'noAnchor' ? { rewrite: { spec: A } } : {}), closure(6, v === 'findingsClosure' ? '- **C1** (minor) a closure note' : '')];
+    : v === 'orderedFix' || v === 'orderedUnopened' ? [...early, issue('spec', 5, ['- **F40** (medium) the tests are not hermetic', '- **F41** (medium) the placement wording contradicts itself'], late), plan(5),
+      issue('spec', 6, ['- **C1** (minor) the placement fix leaves one wording gap'], { ...late, closure: true, rewrite: { spec: ORDERED(key, opts.rulings ?? ['R6-C1', 'P6-Q1']) }, named: [{ id: 'F40' }, { id: 'F41', open: 'C1' }] }),
+      issue('plan', 6, ['- **Q1** (minor) the plan task order still reads the old placement'], { reads: ['plan', 'spec', ESTIMATE], closure: true, rewrite: { plan: planDocument(`${key} ordered fix plan`, 'Task 1: build the ordered fix.') }, named: [{ id: 'P5', open: 'Q1' }] })]
+    : [...early, spec(5), plan(5, v === 'noAnchor' ? { rewrite: { spec: A } } : {}), closure(6, v === 'findingsClosure' ? '- **C1** (minor) a closure note' : '', v === 'carryUnanswered' ? { named: [] } : {})];
   const opened = returns.findIndex(r => r.kind === 'spec' && r.round === 6) - 1;
-  const steps: FixtureStep[] = [{ after: opened, step: 'closure', kind: 'spec', round: 6, decision: '1601', quote: 'open the spec closure round for this ticket' }];
-  if (v === 'unsealedClosure') steps.push({ after: opened + 1, step: 'closure', kind: 'spec', round: 7, decision: '1602', quote: 'open a second spec closure round for this ticket' });
+  const steps: FixtureStep[] = v === 'orderedUnopened' ? []
+    : v === 'orderedFix' ? [{ after: opened, step: 'closure', decision: '1603', quote: 'fix F40 and F41 now before you sign it', findings: ['spec:F40', 'spec:F41', 'plan:P5'] }]
+    : [{ after: opened, step: 'closure', kind: 'spec', round: 6, decision: '1601', quote: 'open the spec closure round for this ticket', findings: ['spec:S5'] }];
+  if (v === 'unsealedClosure') steps.push({ after: opened + 1, step: 'closure', kind: 'spec', round: 7, decision: '1602', quote: 'open a second spec closure round for this ticket', findings: [] });
   return buildRoundFixture({ scratchRoot, key, specText: v === 'noAnchor' ? specOf('the first draft') : A,
     planText: planDocument(`${key} closure carry plan`, 'Task 1: build the closure carry fixture.'), declarations: false, returns, steps });
 }

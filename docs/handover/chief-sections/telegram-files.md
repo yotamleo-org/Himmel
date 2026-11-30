@@ -75,8 +75,17 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
   | Round of a kind | Sealed when |
   |---|---|
   | 1 to 5 | always, as a full round |
-  | 6 | round 5 of either kind left a blocking finding (major, unrated, `reopens` or `regression`), or a `round-critical` record without `--restores` (a finding ruling or a `--closure` round) opens it; it is a closure check, built with `closure-pack <KEY> <spec\|plan> --specs <bucket>/specs` |
-  | 7 and on | only a `round-critical` record opens it: under standing decision 1418 the chief writes the verbatim-decision file itself (it names the ticket, quotes the operator's words of 1418 and gives the chief's own reason; decision 1419 is the worked example), then runs `round-critical <KEY> --decision <d> --quote "<operator words>" --closure` (or `--finding <id>` for an operator-critical finding); the chief never skips the file |
+  | 6 | round 5 of either kind left a blocking finding (major, unrated, `reopens` or `regression`), or a `round-critical` record without `--restores` (a finding ruling or a `--closure --finding <list>` round, the route when a ruling ordered the bytes changed after a minors-only round 5) opens it; it is a closure check, built with `closure-pack <KEY> <spec\|plan> --specs <bucket>/specs` |
+  | 7 and on | only a `round-critical` record opens it: under standing decision 1418 the chief writes the verbatim-decision file itself (it names the ticket, quotes the operator's words of 1418 and gives the chief's own reason; decision 1419 is the worked example), then runs `round-critical <KEY> --decision <d> --quote "<operator words>" --closure --finding <list>` (or `--finding <id>` without `--closure` for an operator-critical finding); the chief never skips the file |
+
+  At every round past the cap, `--closure --finding <list>` names every finding of the opened kinds' latest returns,
+  of every severity, kind-qualified (`spec:F40,spec:F41,plan:P31`); a bare id, an omitted or unknown one, or a bare
+  `--closure` over a non-empty set is refused with the list to type, and nothing is written. `closure-pack` ends with
+  `## findings the round must answer`: each finding's sealed block and a `NAMED-CHECK <id> <token>` line. Whatever
+  record opened the round, its seal refuses a return that does not answer each one exactly once with
+  `NAMED-FIXED <id> <token>` or `NAMED-OPEN <id> <token> -> <new id>` (a finding heading of that return); the capped
+  carry never carries a `<new id>`, so it signs only with its `R<n>-`/`P<n>-` ruling line. `round-status --json` adds
+  `changed_since_seal`, the sealed files whose bytes changed since their seal.
 
   The cap was 3 before decision 1420. A ledger row sealed or recorded under that cap (a closure round 4 or 5, a record
   opening one) still reads.
@@ -92,7 +101,7 @@ bun scripts/telegram/chief-route.ts send-file <chat_id> <path> ["<caption>"]
   `closure-pack` and `round-status`, and each is checked again on every read: `round-override <KEY> --findings <id,...> --why "<line>" --chief <session> --decision <d> --quote "<operator words>"`, once per ticket, ever, naming
   open blocking ids, with the same decision file and quote as `round-critical` (a call without them is refused; an old ledger row without them still reads); `round-reclass <KEY> --round <spec|plan>:<n> --why "<line>" --chief <session>`, once per closure round, which re-classes a closure round stored before a classifier fix towards blocking and is refused once a `reset`, `critical`, `override` or `extension` record, or a later round or re-class of the same critic, follows that round; `round-critical <KEY> --finding <id> --decision <d> --quote "<operator words>" [--no-round]`, the
   operator's ruling on an operator-critical finding, which closes it and, without `--no-round`, also opens one
-  further writer round; `round-critical <KEY> --decision <d> --quote "<operator words>" --closure [--round <spec|plan>:<n>]`, with no `--finding`,
+  further writer round; `round-critical <KEY> --decision <d> --quote "<operator words>" --closure --finding <list> [--round <spec|plan>:<n>]`,
   the operator's yes to one more round when no finding is operator-critical, which opens the next refused round as a
   closure check, for the kinds whose next round it is (`--round` names the one refused target to open, and is required when
   the targets sit at different rounds; refused when that round needs no record, and once per decision: a decision any record already used is refused); and `round-reset <KEY> --decision <d> --quote "<operator words>"`, the operator's order to
