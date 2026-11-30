@@ -119,6 +119,27 @@ run_hook "$GATE" "$(jb sT Monitor 'ls')"; expect "tainted: Monitor running ls" 2
 run_hook "$GATE" "$(jb sT Bash 'git status')"; expect "tainted: git status" 2
 : > "$S/taint/sP.pending.123-abc"
 run_hook "$GATE" "$(jf sP Read file_path x)"; expect "a provisional mark restricts the session" 2
+OLD_DENY="peer-taint-gate: this session has read peer text or is a peer desk: only read.ts and one-line send.ts commands run (a human clears it with scripts/peer-bridge/untaint.sh)"
+if [ "$ERR" = "$OLD_DENY" ]; then pass "control: a mark-hook provisional mark (Claude and Codex lanes) keeps today's deny text"; else fail "control: a mark-hook provisional mark (Claude and Codex lanes) keeps today's deny text" "$ERR"; fi
+run_hook "$GATE" "$(jf sT Read file_path x)"
+if [ "$RC" = 2 ] && [ "$ERR" = "$OLD_DENY" ]; then pass "control: a hard taint keeps today's deny text"; else fail "control: a hard taint keeps today's deny text" "rc=$RC err=$ERR"; fi
+: > "$S/taint/sA.pending.agy-24"
+run_hook "$GATE" "$(jf sA Read file_path x)"
+case "$RC:$ERR" in
+    2:*"step 24 of this Antigravity session"*"untaint.sh sA"*) pass "an Antigravity provisional mark's deny names its step and the untaint line" ;;
+    *) fail "an Antigravity provisional mark's deny names its step and the untaint line" "rc=$RC err=$ERR" ;;
+esac
+: > "$S/taint/sB.pending.agy-24"; : > "$S/taint/sB.pending.agy-zz"
+run_hook "$GATE" "$(jf sB Read file_path x)"
+case "$RC:$ERR" in
+    2:*"step 24 of this Antigravity session"*) pass "a malformed Antigravity mark after a valid one keeps the step in the deny" ;;
+    *) fail "a malformed Antigravity mark after a valid one keeps the step in the deny" "rc=$RC err=$ERR" ;;
+esac
+: > "$S/taint/sA"
+run_hook "$GATE" "$(jf sA Read file_path x)"
+if [ "$RC" = 2 ] && [ "$ERR" = "$OLD_DENY" ]; then pass "a hard taint beside an Antigravity mark keeps today's deny text"; else fail "a hard taint beside an Antigravity mark keeps today's deny text" "rc=$RC err=$ERR"; fi
+run_hook "$GATE" "$(jb sD Bash 'git status')" PEER_DESK=goomal
+if [ "$RC" = 2 ] && [ "$ERR" = "$OLD_DENY" ]; then pass "control: a desk keeps today's deny text"; else fail "control: a desk keeps today's deny text" "rc=$RC err=$ERR"; fi
 
 echo "== the root comes from peers.json, never the project dir =="
 D="$tmp/desk-empty"; mkdir -p "$D"
