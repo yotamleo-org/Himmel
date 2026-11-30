@@ -22,7 +22,7 @@
 #                 the window is gone, so the entry is retired with
 #                 `fleet-manifest.sh remove` (rc 1 if that fails) and the run
 #                 goes on. <worker doc> is resolved to its absolute physical path.
-#   3. pull       git -C <primary> pull --ff-only (rc 5).
+#   3. pull       git -C <primary> fetch origin main into refs/remotes/origin/main, then merge --ff-only that ref (rc 5).
 #   4. log        one chief-doc bullet, skipped when `MERGED #<n> → <sha8>`
 #                 is already in the doc (rc 6):
 #                 MERGED #<n> → <sha8> (<label>, <ticket> <status>). <label> WRAPPED, window closed.
@@ -146,7 +146,8 @@ else
 fi
 
 # 3. pull
-"$GIT" -C "$PRIMARY" pull --ff-only || fail pull "git -C $PRIMARY pull --ff-only" 5
+{ "$GIT" -C "$PRIMARY" fetch origin +refs/heads/main:refs/remotes/origin/main && "$GIT" -C "$PRIMARY" merge --ff-only refs/remotes/origin/main; } \
+    || fail pull "git -C $PRIMARY fetch origin +refs/heads/main:refs/remotes/origin/main, then merge --ff-only refs/remotes/origin/main" 5
 
 # 4. log
 if grep -Fq "MERGED #$PR → $sha8" "$DOC"; then

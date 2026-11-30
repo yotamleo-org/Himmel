@@ -219,6 +219,39 @@ check "4 the anchor holds origin's tip afterwards" "$(git -C "$ANCHOR" rev-parse
 check "4 every go.sh call saw the fast-forwarded anchor" "$(sed -n 's/.* anchor=//p' "$FIX/go.log" | sort -u | tr '\n' ' ')" "$NEWTIP "
 
 reset
+git -C "$tmp/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m second-b
+git -C "$tmp/other" push -q origin HEAD:main 2>/dev/null
+NEWTIP=$(git -C "$tmp/other" rev-parse HEAD)
+REALGIT="$(command -v git)"
+mkdir -p "$tmp/shim"
+cat > "$tmp/shim/git" <<EOF
+#!/usr/bin/env bash
+repo=.; sub="\${1:-}"
+if [ "\$sub" = -C ]; then repo="\$2"; sub="\${3:-}"; fi
+if [ "\$sub" = fetch ]; then
+    "$REALGIT" "\$@"; rc=\$?
+    gd="\$("$REALGIT" -C "\$repo" rev-parse --absolute-git-dir)"
+    printf '%s\t\tbranch feat of other\n' "\$RACE_SIDE" >> "\$gd/FETCH_HEAD"
+    exit \$rc
+fi
+exec "$REALGIT" "\$@"
+EOF
+chmod +x "$tmp/shim/git"
+RACE_SIDE=$(git -C "$ANCHOR" -c user.name=t -c user.email=t@t commit-tree "$(git -C "$ANCHOR" rev-parse 'HEAD^{tree}')" -p "$(git -C "$ANCHOR" rev-parse HEAD)" -m side)
+check "4b fixture: the side commit exists" "$(git -C "$ANCHOR" cat-file -t "$RACE_SIDE" 2>/dev/null)" "commit"
+ANCHOR_START=$(git -C "$ANCHOR" rev-parse HEAD 2>/dev/null)
+check "4b fixture: the anchor sits at a commit behind origin" "$([ -n "$ANCHOR_START" ] && [ "$ANCHOR_START" != "$NEWTIP" ] && echo behind)" "behind"
+git -C "$ANCHOR" config remote.origin.fetch '+refs/heads/feat:refs/remotes/origin/feat'
+check "4b fixture: the anchor's fetch mapping leaves main out" "$(git -C "$ANCHOR" config remote.origin.fetch)" "+refs/heads/feat:refs/remotes/origin/feat"
+OUT=$(RACE_SIDE="$RACE_SIDE" PATH="$tmp/shim:$PATH" bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
+git -C "$ANCHOR" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+check "4b the batch finished" "$RC" "0"
+check "4b FETCH_HEAD holds the script's own record then the side record" "$(wc -l < "$ANCHOR/.git/FETCH_HEAD" | tr -d ' ')" 2
+check "4b the last FETCH_HEAD line is exactly the side record" "$(tail -n 1 "$ANCHOR/.git/FETCH_HEAD")" "$(printf '%s\t\tbranch feat of other' "$RACE_SIDE")"
+check "4b the anchor holds origin's tip though another fetch rewrote FETCH_HEAD" "$(git -C "$ANCHOR" rev-parse HEAD)" "$NEWTIP"
+check "4b it does not stop on the multiple-branches error" "$(printf '%s\n' "$OUT" | grep -c 'did not fast-forward')" "0"
+
+reset
 git -C "$ANCHOR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m local-only
 git -C "$tmp/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m third
 git -C "$tmp/other" push -q origin HEAD:main 2>/dev/null
