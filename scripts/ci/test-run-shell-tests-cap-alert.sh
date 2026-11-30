@@ -170,6 +170,50 @@ else
   fail "CA13: rc=$rc (want rc 1, no CAP-ALERT) out: $out"
 fi
 
+src15="$(cd "$RST_FIXTURE_DIR/../.." && pwd)"
+sb15="$sb/prrepo"
+mkdir -p "$sb15/scripts/ci" "$sb15/scripts/lib" "$sb15/scripts/cr"
+git -C "$sb15" init -q && git -C "$sb15" config user.email t@e && git -C "$sb15" config user.name t
+cp "$RUNNER" "$sb15/scripts/ci/run-shell-tests.sh"
+cp "$src15/scripts/ci/suite-ledger.sh" "$sb15/scripts/ci/"
+cp "$src15/scripts/cr/impacted-suites.sh" "$src15/scripts/cr/anchor-handoff.sh" "$sb15/scripts/cr/"
+for lib15 in portable-timeout.sh chokepoint-seam-guard.sh proc-tree.sh git-test-env.sh override-env.sh runtime-preflight.sh suite-semaphore.sh himmel-tmp.sh; do
+  cp "$src15/scripts/lib/$lib15" "$sb15/scripts/lib/$lib15"
+done
+printf '# thing\n' > "$sb15/scripts/lib/thing.sh"
+printf '#!/usr/bin/env bash\n# drives scripts/lib/thing.sh\nsleep 30\n' > "$sb15/scripts/test-hit.sh"
+printf '#!/usr/bin/env bash\n# drives nothing that changed\nsleep 30\n' > "$sb15/scripts/test-miss.sh"
+: > "$sb15/scripts/ci/suite-tiers.tsv"
+git -C "$sb15" add -A && git -C "$sb15" commit -q -m "chore: base"
+base15=$(git -C "$sb15" rev-parse HEAD)
+printf 'echo changed\n' >> "$sb15/scripts/lib/thing.sh"
+git -C "$sb15" commit -q -am "fix: thing"
+run15() {
+  out=$(cd "$sb15" && env FAIL_LOG_DIR="$sb/logs/pr15" SUITE_FLAKE_LEDGER="$sb/flake15.jsonl" SUITE_TIMEOUT=2 "$@" bash scripts/ci/run-shell-tests.sh --scan-repo-of-script 2>&1)
+  rc=$?
+}
+run15 SUITE_TIER_MODE=pr SUITE_IMPACTED_FROM_BASE="$base15"
+if [ "$rc" -eq 1 ] && grepq "$out" -E '^CAP-FAIL [^ ]*test-hit\.sh' && grepq "$out" -E '\[CAP EXCEEDED\] [^ ]*test-hit\.sh' &&! grepq "$out" -E '^CAP-ALERT [^ ]*test-hit\.sh' \
+    && grepq "$out" -E '^CAP-ALERT [^ ]*test-miss\.sh'; then
+  pass "CA15: on a PR run a cap overrun twice of an impacted suite fails the run and names it; a suite the diff does not impact stays a CAP-ALERT"
+else
+  fail "CA15: rc=$rc (want rc 1, CAP EXCEEDED for test-hit.sh, CAP-ALERT only for test-miss.sh) out: $out"
+fi
+run15 SUITE_TIER_MODE=all
+if [ "$rc" -eq 0 ] && grepq "$out" -E '^CAP-ALERT [^ ]*test-hit\.sh' && grepq "$out" -E '^CAP-ALERT [^ ]*test-miss\.sh' \
+    && ! grepq "$out" -F '[CAP EXCEEDED]'; then
+  pass "CA16: a run with no PR base (daily, main) keeps both overruns as CAP-ALERT, rc 0"
+else
+  fail "CA16: rc=$rc (want rc 0, a CAP-ALERT for each suite) out: $out"
+fi
+
+run15 SUITE_TIER_MODE=pr SUITE_IMPACTED_FROM_BASE=0000000000000000000000000000000000000001
+if [ "$rc" -eq 2 ] && grepq "$out" -F 'refusing to guess which cap overruns fail the run' && ! grepq "$out" -E '^CAP-ALERT'; then
+  pass "CA17: a PR run whose impacted suites cannot be listed is refused rc 2, never read as alert-only"
+else
+  fail "CA17: rc=$rc (want rc 2, a refusal, no CAP-ALERT) out: $out"
+fi
+
 ci_yml="$RST_FIXTURE_DIR/../../.github/workflows/ci.yml"
 ci_step() { awk -v n="$1" '$0 == "      - name: " n { f = 1; print; next } f && /^      - name:/ { exit } f' "$ci_yml"; }
 cap_upload=$(ci_step 'Upload cap alerts')
