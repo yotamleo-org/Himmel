@@ -50,7 +50,6 @@ case "$v" in
   hold) echo ready >"$FAKE_HOLD.ready"; read -r _ <"$FAKE_HOLD.go"; v="$FAKE_COST_SONNET" ;;
   timeout) status='"timeout"'; state=timeout; v="$cap" ;;
   refuse|refuse-529)
-    # run.sh's answer to a provider refusal: a status api-error row at cost 0, exit 78
     if [ "$v" = refuse ]; then est=400; emsg="Credit balance is too low"; else est=529; emsg="Overloaded"; fi
     mkdir -p "$out"
     jq -nc --arg task "$task" --arg model "$model" --argjson est "$est" --arg emsg "$emsg" \
