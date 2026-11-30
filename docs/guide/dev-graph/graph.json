@@ -2858,7 +2858,7 @@
       "id": "m.p.plan.again",
       "source": {
         "file": "marketplace/plugins/himmel-ops/skills/minerva/SKILL.md",
-        "line": 563,
+        "line": 572,
         "text": "fix → re-critic until clean, **cap 5 rounds**"
       },
       "from": "p.plan",
