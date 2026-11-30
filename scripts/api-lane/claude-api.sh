@@ -468,7 +468,8 @@ if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
   fi
   if [ "$CHAIN_SUB" = 1 ]; then HIMMEL_API_FALLBACK=on; else HIMMEL_API_FALLBACK=off; fi
   [ -n "$CHAIN_ACCTS" ] || CHAIN_SUB_ONLY=1
-  HIMMEL_API_ACCOUNT=auto
+  CHAIN_ROUTE=auto
+  HIMMEL_API_ACCOUNT="$CHAIN_ROUTE"
 fi
 
 if [ "$CHAIN_SUB_ONLY" = 1 ]; then
