@@ -127,6 +127,27 @@ out=$(under claude CLAUDECODE=1 ANTHROPIC_BASE_URL=http://127.0.0.1:8787 -- "${r
 has "the headroom proxy URL (R32) shows rows" "$out" "C-0001 a.sh"
 out=$(under claude CLAUDECODE=1 ANTHROPIC_BASE_URL=https://api.anthropic.com -- "${range[@]}")
 has "the Anthropic API host shows rows" "$out" "C-0001 a.sh"
+bigidx="$work/big.idx"
+bigblob=$(cd "$fx" && printf 'x\n' | git hash-object -w --stdin)
+(
+    cd "$fx" || exit 1
+    export GIT_INDEX_FILE="$bigidx"
+    git read-tree feature
+    seq 1 5000 | awk -v b="$bigblob" '{ printf "100644 %s\t0\tbig/a-path-long-enough-to-pass-the-env-string-limit-%05d.txt\n", b, $1 }' | git update-index --add --index-info
+    git update-ref refs/heads/bigfeature "$(git commit-tree "$(git write-tree)" -p feature -m big)"
+) || bad "big-range fixture setup"
+bigcount=$(cd "$fx" && git diff --name-only --no-renames main...bigfeature | wc -l | tr -d ' ')
+eq "the big range touches 5002 files" "$bigcount" 5002
+bigpaths=$(cd "$fx" && git diff --name-only --no-renames main...bigfeature | wc -c | tr -d ' ')
+[ "$bigpaths" -gt 262144 ] && ok "the big range path list is over 256 KiB" || bad "the big range path list is only $bigpaths bytes"
+out=$(under claude CLAUDECODE=1 -- --range main...bigfeature); rc=$?
+eq "a 5002-file range: exit 0" "$rc" 0
+has "a 5002-file range counts the touched files" "$out" "CEILINGS: 4 open rows for 2 of 5002 touched files"
+has "a 5002-file range prints the real rows" "$out" "C-0001 a.sh [do_a] ceiling: $SECRET"
+lacks "a 5002-file range is never reported as none" "$out" "none for"
+out=$(under claude CLAUDECODE=1 -- --ids --range main...bigfeature)
+has "a 5002-file range with --ids prints the real rows" "$out" "$(printf 'C-0001\ta.sh\tdo_a\tHIMMEL-1')"
+
 out=$(under claude CLAUDECODE=1 ANTHROPIC_BASE_URL=http://127.0.0.1:8317 ANTHROPIC_MODEL=gpt-6.1-sol -- "${range[@]}")
 has "claudex env is withheld" "$out" "CEILINGS: withheld (non-Claude session:"
 lacks "claudex env shows no ceiling" "$out" "$SECRET"
@@ -207,14 +228,14 @@ eq "no ledger: exit 0" "$rc" 0
 has "no ledger: not read" "$out" "CEILINGS: not read (no ledger for"
 mkdir -p "$work/unreadable.tsv"
 out=$(cd "$fx" && HIMMEL_CEILINGS_LEDGER="$work/unreadable.tsv" bash "$LOOKUP" --ids "${range[@]}"); rc=$?
-eq "unreadable ledger: exit 0" "$rc" 0
+eq "unreadable ledger: exit 1" "$rc" 1
 has "unreadable ledger: not read" "$out" "CEILINGS: not read (ledger unreadable"
 printf 'id\tfile\tanchor\tceiling\ttrigger\tticket\tstate\tdate\tpr\tnote\nC-0001\ta.sh\tshort row\n' > "$work/malformed.tsv"
 out=$(cd "$fx" && HIMMEL_CEILINGS_LEDGER="$work/malformed.tsv" bash "$LOOKUP" --ids "${range[@]}"); rc=$?
-eq "malformed row: exit 0" "$rc" 0
+eq "malformed row: exit 1" "$rc" 1
 has "malformed row: not read" "$out" "CEILINGS: not read (malformed row at line 2)"
 out=$(cd "$fx" && HIMMEL_CEILINGS_LEDGER="$work/many.tsv" bash "$LOOKUP" --ids --range main...no-such-branch); rc=$?
-eq "bad range: exit 0" "$rc" 0
+eq "bad range: exit 1" "$rc" 1
 eq "bad range: not read" "$out" "CEILINGS: not read (bad range)"
 
 cp "$work/many.tsv" "$work/torn.tsv"
