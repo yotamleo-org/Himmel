@@ -340,9 +340,12 @@ jq -nc --arg c "$SB/work" '{hook_event_name:"PreToolUse", tool_name:"Write", cwd
 (cd "$SB/work" && hook_env "${HOLD_ENV[@]}" HIMMEL_HOLD_KEY=HIMMEL-101 HIMMEL_HOLD_DOC="$SB/handover/u/r/HIMMEL-101-case.md" \
     HIMMEL_HOLD_LABEL=HIMMEL-101 bash "$ROOT/scripts/hooks/check-write-hold.sh" < "$SB/p.json" >/dev/null 2>&1) \
     || { echo "FAIL fixture: HIMMEL-101 claims held.txt"; exit 1; }
-jq -nc --arg c "$SB/work" --arg t "$FX2/opus.jsonl" '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"h1073-spent", cwd:$c, transcript_path:$t, tool_input:{file_path:"scripts/hooks/first.sh"}}' > "$SB/p.json"
-(cd "$SB/work" && hook_env bash "$ROOT/scripts/hooks/orchestrator-inline-guard.sh" < "$SB/p.json" >/dev/null 2>&1) \
+jq -nc --arg c "$SB/work" '{hook_event_name:"PreToolUse", tool_name:"Edit", session_id:"h1073-spent", cwd:$c, tool_input:{file_path:"scripts/hooks/first.sh"}}' > "$SB/p.json"
+(cd "$SB/work" && hook_env HIMMEL_CONSOLE=1 bash "$ROOT/scripts/hooks/orchestrator-inline-guard.sh" < "$SB/p.json" >/dev/null 2>&1) \
     || { echo "FAIL fixture: the first inline edit spends the budget"; exit 1; }
+jq -c '.tool_input.file_path = "scripts/hooks/second.sh"' "$SB/p.json" > "$SB/p2.json"
+(cd "$SB/work" && hook_env HIMMEL_CONSOLE=1 bash "$ROOT/scripts/hooks/orchestrator-inline-guard.sh" < "$SB/p2.json" >/dev/null 2>&1)
+[ $? -eq 2 ] || { echo "FAIL fixture: the second inline edit is denied"; exit 1; }
 LONG_LINE="- $(printf 'x%.0s' $(seq 1 250)) -> luna [[n]]"
 
 rule() {
@@ -408,7 +411,7 @@ member_rules() {
         check-write-hold.sh)
             rule file write "grok cursor" "${HOLD_ENV[*]} HIMMEL_HOLD_KEY=HIMMEL-102 HIMMEL_HOLD_DOC=$SB/handover/u/r/HIMMEL-102-case.md HIMMEL_HOLD_LABEL=HIMMEL-102" - "$SB/work/held.txt" ;;
         orchestrator-inline-guard.sh)
-            rule file edit grok - ".transcript_path = \"$FX2/opus.jsonl\"" scripts/hooks/second.sh ;;
+            rule file edit grok HIMMEL_CONSOLE=1 - scripts/hooks/second.sh ;;
         block-infra-destroy.sh) rule shell shell "grok cursor" - - 'terraform destroy -auto-approve' ;;
         block-merged-pr-commit.sh) rule shell shell "grok cursor" "FORGE=github GH_CMD=$FX2/stub/gh-merged" - 'git commit -m x' ;;
         block-unresolved-cr-merge.sh) rule shell shell "grok cursor" - - 'gh pr merge 42 --squash' ;;

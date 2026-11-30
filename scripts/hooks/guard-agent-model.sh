@@ -22,9 +22,9 @@
 # SONNET DEFAULT (a deny): a general-purpose or untyped dispatch (the types listed in
 # default_sonnet_agent_types) whose `model` matches warn_model_patterns (today: Opus)
 # is denied and steered to model: sonnet unless the prompt has a usable `TIER:` or
-# `ESCALATION:` line. Named helpers (ticket-auditor, page-reviewer, ...) keep the warn below.
+# `ESCALATION:` line.
 #
-# TIER WARN (never a deny): any other non-judge dispatch (a typed helper such as brief-drafter, whose frontmatter a call's `model` overrides) whose
+# TIER WARN (never a deny): any other non-judge dispatch whose
 # `model` matches warn_model_patterns in the policy file (today: Opus) and whose
 # prompt has no `TIER: <reason>` line (same reason-quality test as ESCALATION)
 # gets one additionalContext line naming the cheaper tier per helper kind
@@ -32,12 +32,20 @@
 # permissionDecision. It fires for any session, not only a chief: the payload
 # carries no role, and a worker's Opus helper is the same spend.
 #
-# EFFORT WARN (never a deny): any Agent dispatch whose `effort` is
+# OPUS HIGH DENY (operator decision 1777): a non-judge dispatch on an Opus model
+# whose `effort` is high, xhigh or max and whose prompt has no usable
+# `EFFORT: <reason>` or `ESCALATION: <reason>` line is denied, before the TIER
+# branch, so a `TIER:` line alone no longer keeps Opus at high.
+#
+# EFFORT WARN (never a deny): any other Agent dispatch whose `effort` is
 # high, xhigh or max and whose prompt has no `EFFORT: <reason>` line (same
 # reason-quality test) gets one additionalContext line; it joins the TIER warn
-# when both fire. A dispatch a deny, an ESCALATION rescue or a DELTA-JUDGE rescue
-# already handles gets no effort warn. A missing or non-string `effort` warns on nothing, and so does
-# an effort equal to the named agent's own `effort:` frontmatter (judge at high).
+# when both fire. An Opus dispatch with NO `effort` at all (it inherits the
+# session's) warns too, unless the named agent's own `effort:` frontmatter is
+# low or medium. A dispatch a deny, an ESCALATION rescue or a DELTA-JUDGE rescue
+# already handles gets no effort warn. A non-string `effort` on a non-Opus
+# dispatch warns on nothing, and so does an effort equal to the named agent's
+# own `effort:` frontmatter (judge at high).
 #
 # Allow prints NOTHING (no stdout, no stderr) unless a marker just rescued a
 # deny or a WARN above fired: zero context cost. A missing `model` is allowed here
@@ -136,7 +144,10 @@ verdict=$(printf '%s' "$input" | jq -r --slurpfile pol "$policy" --arg fe "$agen
     | [$ti.prompt | s | split("\n")[] | capture("^[ \\t]*EFFORT:[ \\t]*(?<r>.*)$")? | .r | clean
        | select(length >= $min and norm != "" and (norm as $n | $ph | any(. == $n) | not))] as $egood
     | ($tool == "Agent" and ($e | test("^(high|xhigh|max)$")) and ($egood | length) == 0
-       and $e != ($fe | ascii_downcase | clean)) as $ewarn
+       and $e != ($fe | ascii_downcase | clean)) as $ewarn_hi
+    | ($tool == "Agent" and (try ($wpats | any(. as $r | $m | test($r))) catch false) and ($isj | not) and $e == "" and ($egood | length) == 0
+       and (($fe | ascii_downcase | clean) | test("^(low|medium)$") | not)) as $enone
+    | ($ewarn_hi or $enone) as $ewarn
     | (if $tool != "Agent" then "allow"
        elif $iscrit then "critic"
        elif $m == "" then "allow"
@@ -146,6 +157,8 @@ verdict=$(printf '%s' "$input" | jq -r --slurpfile pol "$policy" --arg fe "$agen
        elif ($t | test("(^|:)(console-)?judge(-[a-z0-9-]+)?$")) and ($dj | length) > 0
             and ($m | test("^(claude-)?sonnet(-[0-9][0-9a-z.-]*)?(\\[[^\\]]*\\])?$")) then "delta"
        elif ($t | test("(^|:)(console-)?judge(-[a-z0-9-]+)?$")) and ($m | test("^(claude-)?opus(-[0-9][0-9a-z.-]*)?(\\[[^\\]]*\\])?$") | not) then "judge"
+       elif ($isj | not) and ($wpats | any(. as $r | $m | test($r))) and ($e | test("^(high|xhigh|max)$"))
+            and ($egood | length) == 0 and $status != "ok" then "opushigh"
        elif ($t | test("(^|:)(console-)?judge(-[a-z0-9-]+)?$") | not) and ($tgood | length) == 0 and ($wpats | any(. as $r | $m | test($r))) then
             (if $dflt and $status == "ok" then "allow" elif $dflt then "tierdeny" else "warn" end)
        else "allow" end) as $kind
@@ -174,7 +187,11 @@ if [ "$kind" = "warn" ] || [ "$kind" = "allow" ]; then
     warn_msg=""
     [ "$kind" = "warn" ] && warn_msg="agent-model-warn: a helper dispatch on '${model}' with no TIER: line. Name the cheapest tier that can do the job (CLAUDE.md: raise effort before tier): sonnet for workers.json drafting, wave prep, ticket audits and per-page docs reviews; haiku at medium effort for a specified edit list ending in a machine check. Opus only for the one hard call: re-dispatch on a cheaper model, or add a prompt line 'TIER: <reason>' with a real reason (docs/handover/running-a-chief.md, helper table)."
     [ "$jbflag" = "jb" ] && warn_msg="${warn_msg:+$warn_msg }$jb_msg"
-    [ "$eflag" = "effort" ] && warn_msg="${warn_msg:+$warn_msg }agent-model-effort-warn: a dispatch at effort '${effort}' with no EFFORT: line. Each helper kind has a default effort (docs/handover/running-a-chief.md, helper table): drop the effort override, or add a prompt line 'EFFORT: <reason>' with a real reason."
+    if [ "$eflag" = "effort" ] && [ "$effort" = "-" ]; then
+        warn_msg="${warn_msg:+$warn_msg }agent-model-effort-warn: an Opus dispatch with no effort set takes the effort it inherits, which can be high. Set effort to medium on the call (raise effort only for the one hard call), or add a prompt line 'EFFORT: <reason>' with a real reason (docs/handover/running-a-chief.md, helper table)."
+    elif [ "$eflag" = "effort" ]; then
+        warn_msg="${warn_msg:+$warn_msg }agent-model-effort-warn: a dispatch at effort '${effort}' with no EFFORT: line. Each helper kind has a default effort (docs/handover/running-a-chief.md, helper table): drop the effort override, or add a prompt line 'EFFORT: <reason>' with a real reason."
+    fi
     [ -n "$warn_msg" ] || exit 0
     jq -nc --arg ctx "$warn_msg" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$ctx}}' 2>/dev/null
     exit 0
@@ -191,8 +208,10 @@ if [ "$kind" = "delta" ]; then
     exit 0
 fi
 
-if [ "$kind" = "tierdeny" ]; then
-    deny_msg="agent-model-deny: a '${model}' dispatch of a general-purpose or untyped helper with no usable TIER: line. These helpers default to Sonnet 5.5: re-dispatch with model: sonnet (raise effort before tier). For ONE genuinely hard call keep the model and add a prompt line 'TIER: <reason>' (or 'ESCALATION: <reason>') with a real reason (docs/handover/running-a-chief.md, helper table). Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
+if [ "$kind" = "opushigh" ]; then
+    deny_msg="agent-model-deny: a '${model}' dispatch at effort '${effort}' with no usable EFFORT: line. No helper runs on Opus at high effort by default (operator decision 1777): re-dispatch at effort medium (raise effort before tier, and tier only for the one hard call), or keep it and add a prompt line of its own 'EFFORT: <reason>' (or 'ESCALATION: <reason>') with a real reason, not empty and not a placeholder such as 'test' or 'n/a'. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
+elif [ "$kind" = "tierdeny" ]; then
+    deny_msg="agent-model-deny: a '${model}' dispatch of a helper (general-purpose, untyped or a named Sonnet or Haiku helper) with no usable TIER: line. These helpers default to Sonnet 5.5: re-dispatch with model: sonnet (model: haiku for edit-runner and haiku-worker; raise effort before tier). For ONE genuinely hard call keep the model and add a prompt line 'TIER: <reason>' (or 'ESCALATION: <reason>') with a real reason (docs/handover/running-a-chief.md, helper table). Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
 elif [ "$kind" = "clwdeny" ]; then
     deny_msg="agent-model-deny: a closure-writer dispatch on '${model}'. The closure-writer is pinned to Sonnet (operator decision 1613 R6) and no marker rescues another model: re-dispatch with model: sonnet. Never leave the model out: guard-subagent-model.sh denies a dispatch with no model."
 elif [ "$kind" = "ccdeny" ]; then
