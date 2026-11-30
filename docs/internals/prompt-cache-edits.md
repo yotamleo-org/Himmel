@@ -80,7 +80,8 @@ What the rewrites have in common:
 - **A tool-list change also precedes some (second candidate).** In the cluster-B session
   read turn by turn (`be6b49b1`), a `deferred_tools_delta` removed the five `qmd` MCP
   tools and an `mcp_instructions_delta` removed the `qmd` server at 06:36:32, and the next
-  turn (06:36:36) **kept the cache**: it read 703,964 and created 1,138. The account row
+  turn (06:36:36) kept its cache after the delta was recorded (not shown to be across a
+  verified tool-list change): it read 703,964 and created 1,138. The account row
   follows at 06:36:40, and the collapse (read 7,341, created 698,941) comes at 06:36:54,
   after it. That kept turn does not clear the delta: the transcript does not show whether
   its request carried the changed tool list, and the VM slice's load check settles it. The delta
@@ -151,7 +152,7 @@ runs from its first edit to 15 to 35 minutes after its last, cut at 06:36:00 for
 06:00 row (44 s before cluster B began); the hook-script row is one
 all-day aggregate (03:58 to 15:31), not a per-edit window.
 
-The memory rows are the strongest: four events (about 800 file
+The memory rows are the strongest: four non-index memory events (about 800 file
 writes, two of them single-file edits, up to 42 sessions live) with no rewrite in any window. The 06:00 burst is **confounded**, because cluster B
 starts 5.7 minutes after its last write, and counts as no evidence either way. The rows resting on 2 or 3 sessions say
 only that nothing was seen.
@@ -201,9 +202,9 @@ that the edited hook ran; a marker put in the prompt would change the input the 
 holds constant). Plus the mechanisms found
 here, in this order: (a) a signed-in account or organization change mid-session (sign in
 to a different account on the guest, with a warm session across it; needs two logins);
-(b) disconnect and reconnect an MCP server mid-session, once with the same tool list and
-once with fewer tools, changing the tool list alone in both cases and, as a third trial,
-the MCP instructions alone, so a miss is credited to the right change; (c) rewrite the synced skills manifest. `cache-probe.sh
+(b) disconnect and reconnect an MCP server mid-session, first with the same tool list
+as the control, then with fewer tools (the tool list alone changes), then, as a third
+trial, the MCP instructions alone, so a miss is credited to the right change; (c) rewrite the synced skills manifest. `cache-probe.sh
 invalidation --event` is the reader.
 
 ## Limits
@@ -226,8 +227,9 @@ invalidation --event` is the reader.
 - The 14.9 % base rate is over all `normal` turns of main sessions, not only turns the
   detector could have flagged (previous read at least 20,000); read it as unmatched. It
   covers mostly additions, and no removal-only baseline was computed.
-- The TTL cutoff is one value per session (from its last 1-hour write), so a shorter-lived
-  part of the prefix expiring can sit among the unexplained rewrites.
+- The TTL cutoff switches from 300 s to 3600 s at a session's first 1-hour write and stays
+  there, so a shorter-lived part of the prefix expiring can sit among the unexplained
+  rewrites.
 - The scan covers 72 hours. A sync folder keeps only its last write, so a later write can
   erase an earlier mtime even inside the window: the sync times above are each folder's
   last write, read from current mtimes, not rounds recovered from retained history.
