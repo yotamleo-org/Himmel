@@ -1,5 +1,5 @@
 skip	scripts/test-install-symmetry-vm.sh	drives a real VM over SSH
-skip	scripts/test-luna-upgrade-vm.sh	drives a real (Ubuntu or Windows) VM over SSH
+skip	scripts/test-luna-upgrade-vm.sh	drives a real VM over SSH
 skip	scripts/test-tarball-install-vm.sh	drives a real VM over SSH (tarball-vs-clone acceptance)
 skip	packaging/aur/test-pkgbuild.sh	not run in CI (needs an Arch container + a release-tarball download); the aur-package job is to un-skip it
 skip	scripts/test-himmel-update.sh	one case needs this station's real marketplace registration (--only marketplace vs. a throwaway HOME); the rest is hermetic and runs in scripts/test-himmel-update-check.sh

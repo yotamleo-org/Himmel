@@ -195,10 +195,10 @@
       "# cmd /c, powershell/pwsh -c/-command — plus one optional quote before the",
       "# `c:/windows/system32/shutdown.exe` (quoted or not; norm() folds \"\\\" to \"/\")",
       "# `/usr/bin/sudo shutdown` / `c:/windows/system32/cmd.exe /c shutdown` are",
-      "    ((r\"cmd(?:\\.exe)?\",), (r\"/\\w+(?::\\w+)?\",), (r\"\\s+/c\",)),   # cmd accepts /d /s /e:on … before /c (CR r3)",
+      "    ((r\"cmd(?:\\.exe)?\",), (r\"/\\w+(?::\\w+)?\",), (r\"\\s+/c\",)),",
       "    ((r\"(?:powershell|pwsh)(?:\\.exe)?\",), (r\"-\\S+\",), (r\"\\s+-c\\w*\",)),",
       "    + r\"(?:(?:format|diskpart|bcdedit)(?:\\.exe)?(?:[^A-Za-z0-9_.-]|$)|mkfs)\"",
-      "    + r\"|schtasks(?:\\.exe)?\\s+(/create|/change|/delete|/end|/run|/config)(?:[^A-Za-z0-9_.-]|$)\"    # protects scheduled jobs (mutations only)",
+      "    + r\"|schtasks(?:\\.exe)?\\s+(/create|/change|/delete|/end|/run|/config)(?:[^A-Za-z0-9_.-]|$)\"",
       "    + r\"|(?:taskkill|stop-process|pskill)(?:\\.exe)?(?:[^A-Za-z0-9_.-]|$)\"",
       "    + r\"|(?:shutdown|reboot|logoff)(?:\\.exe)?(?:[^A-Za-z0-9_.-]|$)\"",
       "    + r\"|(?:icacls|takeown)(?:\\.exe)?(?:[^A-Za-z0-9_.-]|$)\"",
@@ -518,7 +518,7 @@
       "# Two classes, both scoped to a tool_input.command (Bash/PowerShell payloads):",
       "#       it. The git-commit and PowerShell-writer (Set-Content/Out-File/",
       "# `.exe` suffix on the Windows lane (`git.exe push`, `curl.exe`) IS handled.",
-      "    Bash|PowerShell|\"\") ;;   # \"\" = tolerate a payload with no tool_name",
+      "    Bash|PowerShell|\"\") ;;",
       "    # `git(\\.exe)?` etc: a Windows lane invokes git.exe/curl.exe/gh.exe — the",
       "    # `.exe`. Flag atom is `-[^[:space:];&|]+` (spec parity: parity_guard uses",
       "    gp_shape='git(\\.exe)?([[:space:]]+-[^[:space:];&|]+([[:space:]]+[^[:space:];&|]+)?)*[[:space:]]+push([[:space:]]|$)'",
@@ -825,8 +825,8 @@
   "scripts/lib/render-lease.sh": {
     "reason": "one-release compatibility reader for existing msys registry-lock owners; new locks write POSIX pid tags",
     "lines": [
-      "            pid:*|msys:*) # Read legacy tags for one release.",
-      "    if [ \"$owner\" = \"pid:$$\" ] || [ \"$owner\" = \"msys:$$\" ]; then # Legacy reader."
+      "            pid:*|msys:*)",
+      "    if [ \"$owner\" = \"pid:$$\" ] || [ \"$owner\" = \"msys:$$\" ]; then"
     ]
   },
   "scripts/lib/session-transcript.sh": {
