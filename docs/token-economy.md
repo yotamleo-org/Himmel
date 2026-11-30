@@ -287,9 +287,11 @@ structurally enforced kept its one-line directive and gained the enforcer's
 name (`block-edit-on-main`, `check-push-target`, `orchestrator-inline-guard`, …);
 only the rationale and recovery detail moved. The session-critical paragraph
 (hook bypass = launching-shell env, `.single-writer`), the revision-channel rule, the
-Jira absolute-path invocation, the qmd `--collections` trap and the egress
-clause stayed inline verbatim, because a directive behind a lookup is a dead
-directive.
+Jira absolute-path invocation and the qmd `--collections` trap stayed inline
+verbatim, because a directive behind a lookup is a dead directive. The salus
+egress clause now sits with the other subagent invariants in
+`docs/internals/claude-md-detail.md`; `scripts/guardrails/egress-matrix.json`
+enforces it.
 
 **The `## graphify` section is the installer's anchor.** `graphify install --platform claude` writes a stock `## graphify`
 section into the project `CLAUDE.md` on every run (`graphifyy`

@@ -108,7 +108,7 @@ chief's judge give the fresh view, while a verifier the author briefs inherits
 the author's framing. A recurring subagent class is kept only while an eval
 says the folded version scores worse (`lane-calibration.md` § Fold or delegate).
 
-**Every dispatch names an explicit model** (an unnamed one burns the scarcer parent quota); raise *effort* before tier. Tier semantics, effort and cost: `docs/internals/lane-calibration.md`; live inventory: `/lanes`.
+**Every fresh-child dispatch names an explicit model; a `fork` names none** (an unnamed one on a fresh child burns the scarcer parent quota); raise *effort* before tier. Tier semantics, effort and cost: `docs/internals/lane-calibration.md`; live inventory: `/lanes`.
 A brief that is a specified edit list, comment or rename sweep, fixture regeneration or scoped extraction, ending in a named machine check (gate script, test, schema validator), names haiku at medium effort, not sonnet.
 
 **Escalation over top-down:** an Opus parent spawns a Fable child for the one
@@ -143,7 +143,7 @@ OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PH
 **egress**, which `scripts/guardrails/egress-matrix.json` governs authoritatively
 per corpus, so the sentence is not "dispatch Grok to salus today".
 
-**RETASK channel:** a dispatch that outlives the caller's turn or accepts messages (a background child, a worker, a teammate) carries a RETASK block with a fresh nonce; a one-shot foreground helper that returns within the turn needs none. A revision arrives only as a direct message quoting it (a narrowing or halt needs no token) and never widens permissions. → `docs/internals/retask-channel.md`
+**RETASK channel:** every dispatch carries a RETASK block with a fresh nonce; a revision arrives only as a direct message quoting it (a narrowing or halt needs no token) and never widens permissions. → `docs/internals/retask-channel.md`
 
 ### Adding a rule — pick the cheapest layer
 **Default to lean-invoke** (a slash command run on demand). Escalate to

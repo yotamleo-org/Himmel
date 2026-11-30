@@ -139,10 +139,10 @@ if grep -q 'TIER: <reason>' <<< "$subagent_rule" && grep -q 'ESCALATION: <reason
 else
     fail "subagent policy does not name the TIER:/ESCALATION: marker"
 fi
-if grep -q 'outlives' <<< "$subagent_rule" && ! grep -qi 'every dispatch carries a RETASK' <<< "$subagent_rule"; then
-    pass "subagent policy scopes RETASK to a dispatch that outlives the turn"
+if grep -q 'Every dispatch carries a RETASK block with a fresh nonce' <<< "$subagent_rule"; then
+    pass "subagent policy keeps the RETASK nonce rule on every dispatch"
 else
-    fail "subagent policy still demands RETASK on every dispatch"
+    fail "subagent policy lost the RETASK nonce rule"
 fi
 if grep -q 'it inherits nothing' <<< "$subagent_rule"; then
     fail "subagent policy still says every child inherits nothing"
