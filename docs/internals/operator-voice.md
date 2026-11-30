@@ -44,7 +44,9 @@ The chief carries these rules as its reply style (`docs/handover/chief-adhd-brie
    `Needs you:` block to the operator as an owed `chief-route.ts reply --kind chief-ask`
    send, once per distinct block, with the code or command sent alone, as a code block,
    right after it. A command is a fenced block, a single backticked line, a `!` line, an
-   indented block, or a bare code on its own line after a blank line.
+   indented block, or a bare code on its own line after a blank line (4 to 64 letters, digits,
+   dots or dashes, with a digit or all capitals joined by dashes; a ticket key is not a code).
+   Any other shape of code goes in a fenced block.
    `chief-route.ts reply` splits a `Needs you:` text the same way when a chief sends it itself. Worker and judge replies post nothing. A post with no Telegram
    delivery receipt becomes an `owe.sh` step row in the chief's bucket, so the tick shows it.
    A numbered answer that comes from Telegram uses the phone's numbers: the chief matches

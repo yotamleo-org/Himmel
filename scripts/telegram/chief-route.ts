@@ -2619,7 +2619,7 @@ function singleCode(line: string, afterBlank: boolean): string | null {
   const span = SPAN_RE.exec(line);
   if (span) return span[1].trim();
   const t = line.trim();
-  return afterBlank && BARE_RE.test(t) && (/\d/.test(t) || /^[A-Z]+(?:-[A-Z]+)+$/.test(t)) ? t : null;
+  return afterBlank && BARE_RE.test(t) && !/^HIMMEL-\d+$/.test(t) && (/\d/.test(t) || /^[A-Z]+(?:-[A-Z]+)+$/.test(t)) ? t : null;
 }
 function asFence(code: string): string {
   const longest = Math.max(0, ...(code.match(/`+/g) ?? []).map((m) => m.length));
@@ -2635,7 +2635,7 @@ function fenceEnd(lines: string[], open: number, ticks: number): number {
 function nextIsCode(lines: string[], from: number): boolean {
   let k = from;
   while (k < lines.length && lines[k].trim() === "") k++;
-  return k < lines.length && !ASK_LINE_RE.test(lines[k]) && (singleCode(lines[k], true) !== null || INDENT_RE.test(lines[k]) || FENCE_OPEN_RE.test(lines[k]));
+  return k < lines.length && !ASK_LINE_RE.test(lines[k]) && (singleCode(lines[k], false) !== null || INDENT_RE.test(lines[k]) || FENCE_OPEN_RE.test(lines[k]));
 }
 export function splitAskCode(text: string): string[] {
   const lines = text.split("\n");
@@ -2664,9 +2664,10 @@ export function splitAskCode(text: string): string[] {
       if (nextIsCode(lines, i)) { if (run) code.push(""); prevBlank = true; continue; }
       closeCode(); ask.push(line); prevBlank = true; continue;
     }
-    const single = seenAsk ? singleCode(line, prevBlank) : null;
-    const indented = seenAsk && !isAsk && INDENT_RE.test(line) && (run || (prevBlank && !LIST_ITEM_RE.test(line)));
-    if (single !== null || indented) { openCode(); code.push(single ?? line.replace(/^(?: {4}|\t)/, "")); run = single === null; prevBlank = false; continue; }
+    const cont = seenAsk && !isAsk && run && INDENT_RE.test(line);
+    const single = seenAsk && !cont ? singleCode(line, prevBlank) : null;
+    const start = seenAsk && !isAsk && single === null && prevBlank && INDENT_RE.test(line) && !LIST_ITEM_RE.test(line);
+    if (cont || start || single !== null) { openCode(); code.push(single ?? line.replace(/^(?: {4}|\t)/, "")); run = true; prevBlank = false; continue; }
     closeCode(); ask.push(line); prevBlank = line.trim() === "";
   }
   closeCode(); flushAsk();

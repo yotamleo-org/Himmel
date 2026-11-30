@@ -278,6 +278,18 @@ check "R25 bare code goes alone" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator
 run chief-sid $'Needs you: R25 prose only.\n\nDone for now.'
 check "R25 a prose line after the ask is not code" "$(ncalls)" "1"
 
+echo "R26: a backticked line inside an indented block, a bang continuation and a ticket key after a command"
+run chief-sid $'Needs you: R26 paste the block below.\n\n    cat <<EOF\n    `literal`\n    EOF'
+check "R26 two posts" "$(ncalls)" "2"
+check "R26 the block keeps its backticked line" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\ncat <<EOF\n`literal`\nEOF\n```'
+run chief-sid $'Needs you: R26 continued.\n\n! bash /home/u/r26.sh \\\n    --apply'
+check "R26 the continuation stays in the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r26.sh \\n--apply\n```'
+run chief-sid $'Needs you: R26 ticket.\n\n! bash /home/u/r26b.sh\n\nHIMMEL-11941'
+check "R26 a ticket key is not appended to the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r26b.sh\n```'
+
+run chief-sid $'Needs you: R26 direct.\n! bash /home/u/r26c.sh \\\n    --apply'
+check "R26 a continuation straight under a bang line stays in the command" "$(sed -n 2p "$CALLS" | sed -E 's/^.*\|operator\|//')" '```\n! bash /home/u/r26c.sh \\n--apply\n```'
+
 for f in "$TMP"/xdg/himmel-queue-lock/* "$TMP"/handover/.locks/queue/*/owner.json; do rm -f "$f"; done
 echo "ask-mirror: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -86,15 +86,18 @@ span = re.compile(r"^\s*`([^`]+)`\s*$")
 def cmd(l, cont, blank):
     if mark.match(l):
         return None
+    ind = re.match(r"^(?: {4}|\t)[ \t]*\S", l)
+    if cont and ind:
+        return re.sub(r"^(?: {4}|\t)", "", l).rstrip()
     if bang.match(l):
         return l.strip()
     sp = span.match(l)
     if sp:
         return sp.group(1).strip()
-    if re.match(r"^(?: {4}|\t)[ \t]*\S", l) and (cont or not item.match(l)):
+    if ind and not item.match(l):
         return re.sub(r"^(?: {4}|\t)", "", l).rstrip()
     t = l.strip()
-    if blank and re.match(r"^[A-Za-z0-9._-]{4,64}$", t) and (re.search(r"\d", t) or re.match(r"^[A-Z]+(-[A-Z]+)+$", t)):
+    if blank and re.match(r"^[A-Za-z0-9._-]{4,64}$", t) and not re.match(r"^HIMMEL-\d+$", t) and (re.search(r"\d", t) or re.match(r"^[A-Z]+(-[A-Z]+)+$", t)):
         return t
     return None
 def wrap(c):
@@ -112,14 +115,17 @@ while i < n:
     first_n = squeeze(first[cut:])
     first_p = num.group(1) + " " + first_n if num else first_n
     more, codes = [], []
+    incont = False
     i += 1
     while i < n and lines[i].strip() and not mark.match(lines[i]):
         if lines[i].lstrip().startswith("```"):
-            c, i = fence(i); codes.append(c)
+            c, i = fence(i); codes.append(c); incont = False
         elif bang.match(lines[i]) or span.match(lines[i]):
-            codes.append(cmd(lines[i], False, False)); i += 1
+            codes.append(cmd(lines[i], False, False)); i += 1; incont = True
+        elif incont and cmd(lines[i], True, False) is not None:
+            codes[-1] += "\n" + cmd(lines[i], True, False); i += 1
         else:
-            more.append(squeeze(lines[i])); i += 1
+            more.append(squeeze(lines[i])); i += 1; incont = False
     j = i
     while j < n and not lines[j].strip():
         j += 1
@@ -135,8 +141,8 @@ while i < n:
             k = j
             while k < n and not lines[k].strip():
                 k += 1
-            if k > j and k < n and cmd(lines[k], True, True) is not None:
-                run.extend([""] * (k - j)); j = k; bl = True; continue
+            if k > j and k < n and cmd(lines[k], True, False) is not None:
+                run.extend([""] * (k - j)); j = k; bl = False; continue
             break
         codes.append("\n".join(run)); i = j
     p = "\n".join([first_p] + more).strip()

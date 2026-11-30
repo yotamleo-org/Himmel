@@ -10321,6 +10321,19 @@ test("K14: a multi-line command renders byte-exact as code, not as prose", async
   expect(toTelegramHtml(parts[1])).toBe("<pre>cat &lt;&lt;EOF\n- a *b* _c_\nEOF</pre>");
 });
 
+test("K15: a backticked line inside an indented block keeps its backticks, and the block stays one message", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n    cat <<EOF\n    \`literal\`\n    EOF`)).toEqual([ASK_LINE, FZ("cat <<EOF\n`literal`\nEOF")]);
+});
+
+test("K16: an indented continuation line under a bang line stays in the command", async () => {
+  expect(await askParts("chief-reply", `${ASK_LINE}\n\n! bash /a.sh \\\n    --apply`)).toEqual([ASK_LINE, FZ("! bash /a.sh \\\n--apply")]);
+});
+
+test("K17: a ticket key alone after a command is not added to it and is not a code", async () => {
+  const text = `${ASK_LINE}\n\n! bash /a.sh\n\nHIMMEL-11941`;
+  expect(await askParts("chief-reply", text)).toEqual([ASK_LINE, FZ("! bash /a.sh"), "HIMMEL-11941"]);
+});
+
 test("K4: an ask with no command, a numbered list and a reply with a fence but no ask each stay as sent", async () => {
   const plain = "Needs you: say yes to start the build.";
   expect(await askParts("chief-reply", plain)).toEqual([plain]);
