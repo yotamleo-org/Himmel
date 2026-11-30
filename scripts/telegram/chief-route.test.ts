@@ -10192,7 +10192,7 @@ test("C7 a member's ledger file or snapshot folder among 4,200 unrelated ledger 
   }
 });
 
-import { mintKey, appendChain } from "../jira/src/release/ledger.ts";
+import { mintKey, appendChain, loadKey } from "../jira/src/release/ledger.ts";
 
 const SIGNED_ID = "O-v1-1";
 const statusEnv = (dir: string) => ({ ...process.env, HIMMEL_RELEASE_STATE_DIR: join(dir, "release"), HIMMEL_RELEASE_KEY_DIR: join(dir, "keys") });
@@ -10201,10 +10201,10 @@ const statusCli = async (dir: string, ...args: string[]) => {
   const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
   return { code: await p.exited, out, err };
 };
-const signedRecord = (dir: string, t: { a: string; plan: string }, decision = "1457") => {
+const signedRecord = (dir: string, t: { a: string; plan: string }, decision = "1457", id = SIGNED_ID, ts = "2026-11-29T10:00:00.000Z") => {
   const rel = join(dir, "release", "v1"); mkdirSync(rel, { recursive: true }); writeFileSync(join(rel, "release.json"), "{}\n");
-  const key = mintKey(join(dir, "keys", "v1.key"));
-  appendChain(join(rel, "operator.jsonl"), key, { id: SIGNED_ID, ts: "2026-11-29T10:00:00.000Z", kind: "spec", decision, keys: [CAP_KEY], spec_path: t.a, spec_sha256: sha(readFileSync(t.a, "utf8")), plan_path: t.plan, plan_sha256: sha(readFileSync(t.plan, "utf8")), verdicts: [] });
+  const keyFile = join(dir, "keys", "v1.key"); const key = existsSync(keyFile) ? loadKey(keyFile) : mintKey(keyFile);
+  appendChain(join(rel, "operator.jsonl"), key, { id, ts, kind: "spec", decision, keys: [CAP_KEY], spec_path: t.a, spec_sha256: sha(readFileSync(t.a, "utf8")), plan_path: t.plan, plan_sha256: sha(readFileSync(t.plan, "utf8")), verdicts: [] });
 };
 const OPEN = ["- **M1** (major) still open"];
 
@@ -10228,6 +10228,12 @@ test("S2: a key whose spec and plan bytes on disk are the signed bytes prints ne
 test("S4: a signature whose spec sits under another specs root does not make this tree's key next=signed", async () => {
   const t = await roundTree(OPEN, []); const other = await roundTree(OPEN, []); const dir = dirname(t.specs); signedRecord(dir, other);
   expect((await statusCli(dir, CAP_KEY, "--specs", t.specs)).out).toContain("next=closure");
+});
+
+test("S4b: a newer signature of the same key under another specs root does not mask this tree's own signature", async () => {
+  const t = await roundTree(OPEN, []); const other = await roundTree(OPEN, []); const dir = dirname(t.specs);
+  signedRecord(dir, t); signedRecord(dir, other, "1500", "O-v1-2", "2026-11-30T10:00:00.000Z");
+  expect((await statusCli(dir, CAP_KEY, "--specs", t.specs)).out).toContain(`signed by ${SIGNED_ID}, decision 1457`);
 });
 
 test("S5: release records that cannot be read say so on stderr and leave the ledger state", async () => {

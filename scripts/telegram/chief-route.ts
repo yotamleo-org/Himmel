@@ -1228,8 +1228,9 @@ async function editedSinceSeal(rows: Rows): Promise<string[]> {
 
 export async function roundStatus(specsRoot: string, key: string, sig: Signatures | null = readSignatures()): Promise<RoundStatus> {
   const rows = await loadLedger(specsRoot, key); const s = stateOf(key, rows);
-  const line = sig ? specCheck(process.env, [key], null, { records: sig.records, signer: sig.signer, issues: null }).lines[0] : "";
-  const rec = line.startsWith(`SPEC ok ${key} `) ? sig!.records.find(r => r.id === line.split(" ").at(-1) && resolve(String(r.spec_path)).startsWith(join(specsRoot, "/"))) : undefined;
+  const records = (sig?.records ?? []).filter(r => resolve(String(r.spec_path)).startsWith(join(specsRoot, "/")));
+  const line = sig ? specCheck(process.env, [key], null, { records, signer: sig.signer, issues: null }).lines[0] : "";
+  const rec = line.startsWith(`SPEC ok ${key} `) ? records.find(r => r.id === line.split(" ").at(-1)) : undefined;
   if (rec) {
     const signed = { id: rec.id, decision: rec.decision ?? null, release: rec.release, spec_path: String(rec.spec_path), plan_path: rec.plan_path ?? null };
     return { ...s, next: "signed", why: `signed by ${rec.id}${rec.decision ? `, decision ${rec.decision}` : ""}: the spec${rec.plan_path ? " and plan" : ""} on disk are the signed bytes; ledger: ${s.why}`, signed };
