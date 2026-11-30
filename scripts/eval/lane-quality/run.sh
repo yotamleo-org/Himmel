@@ -668,7 +668,8 @@ grant_settle() {
 # plan and the exact command. Spends nothing, starts nothing, prints no key.
 api_dry_run() {
   [ "${LQ_API_LANE:-}" = on ] || die "api lane is OFF (set HIMMEL_API_LANE=on)"
-  case "${LQ_API_ACCOUNT:-}" in A|B|C|D|auto) ;; *) die "HIMMEL_API_ACCOUNT must be A, B, C, D or auto" ;; esac
+  # shellcheck source=../../lib/llm-backend.sh
+  [ "${LQ_API_ACCOUNT:-}" = auto ] || { . "$HERE/../../lib/llm-backend.sh" && llm_backend_api_account_ok "${LQ_API_ACCOUNT:-}"; } || die "HIMMEL_API_ACCOUNT must be A, B, C, D or auto"
   [ -x "$AGENT_BIN" ] || die "launcher '$AGENT_BIN' is not executable"
   local n; n="$(printf '%s' "$1" | tr ',' '\n' | grep -c .)"
   echo "lane-quality: api dry-run (nothing launched, nothing spent)"

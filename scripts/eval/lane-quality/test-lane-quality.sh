@@ -198,6 +198,7 @@ cp -R "$(dirname "$RUN")" "$TREE/scripts/eval/lane-quality"
 cp -R "$(dirname "$RUN")/../lib" "$TREE/scripts/eval/lib"
 cp "$(dirname "$RUN")/../../lib/native-auth-pin.sh" "$TREE/scripts/lib/native-auth-pin.sh"
 cp "$(dirname "$RUN")/../../lib/prim.sh" "$TREE/scripts/lib/prim.sh"
+cp "$(dirname "$RUN")/../../lib/llm-backend.sh" "$TREE/scripts/lib/llm-backend.sh"
 cp "$(dirname "$RUN")/../../api-lane/strip-env.sh" "$TREE/scripts/api-lane/strip-env.sh"
 RUN_API="$TREE/scripts/eval/lane-quality/run.sh"
 cat >"$TREE/scripts/api-lane/claude-api.sh" <<'FAKE'
