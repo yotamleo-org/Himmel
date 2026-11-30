@@ -267,7 +267,7 @@ if [ "${WORKER_SESSION_PROFILE_NO_SETTING_SOURCES:-}" != 1 ]; then
                 PATH="$_shim_dir:$PATH"
                 export PATH
             else
-                echo "worker-claude-launcher: WARN the codex shim could not be set up; a raw codex exec is refused by the hook text scan only" >&2
+                echo "worker-claude-launcher: WARN the codex shim could not be set up; only the hook text scan stands behind it" >&2
             fi
             unset -v _shim_src _shim_tmp_lib _shim_root _shim_dir ;;
     esac
