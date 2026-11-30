@@ -258,7 +258,7 @@ if [ ! -s "$WORK/golist" ]; then
     exit 0
 fi
 
-if ! PULL=$(cf_git "$ANCHOR" pull --ff-only 2>&1); then
+if ! PULL=$(cf_git "$ANCHOR" fetch origin main 2>&1 && cf_git "$ANCHOR" merge --ff-only origin/main 2>&1); then
     echo "go-batch: the primary checkout $ANCHOR did not fast-forward ($(printf '%s\n' "$PULL" | tail -n 1 | cut -c1-200)); no GO written. Fix it by hand, then re-run." >&2
     exit 1
 fi

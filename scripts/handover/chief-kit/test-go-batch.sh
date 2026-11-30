@@ -219,6 +219,29 @@ check "4 the anchor holds origin's tip afterwards" "$(git -C "$ANCHOR" rev-parse
 check "4 every go.sh call saw the fast-forwarded anchor" "$(sed -n 's/.* anchor=//p' "$FIX/go.log" | sort -u | tr '\n' ' ')" "$NEWTIP "
 
 reset
+git -C "$tmp/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m second-b
+git -C "$tmp/other" push -q origin HEAD:main 2>/dev/null
+NEWTIP=$(git -C "$tmp/other" rev-parse HEAD)
+REALGIT="$(command -v git)"
+mkdir -p "$tmp/shim"
+for f in "$("$REALGIT" --exec-path)"/*; do ln -sf "$f" "$tmp/shim/${f##*/}"; done
+rm -f "$tmp/shim/git"
+cat > "$tmp/shim/git" <<EOF
+#!/usr/bin/env bash
+if [ "\${1:-}" = fetch ]; then
+    "$REALGIT" "\$@"; rc=\$?
+    gd="\$("$REALGIT" rev-parse --git-dir)"
+    printf '%s\t\tbranch feat of other\n' "\$("$REALGIT" rev-parse refs/remotes/origin/main)" >> "\$gd/FETCH_HEAD"
+    exit \$rc
+fi
+exec "$REALGIT" "\$@"
+EOF
+chmod +x "$tmp/shim/git"
+OUT=$(GIT_EXEC_PATH="$tmp/shim" bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
+check "4b the anchor holds origin's tip though another fetch rewrote FETCH_HEAD" "$(git -C "$ANCHOR" rev-parse HEAD)" "$NEWTIP"
+check "4b it does not stop on the multiple-branches error" "$(printf '%s\n' "$OUT" | grep -c 'did not fast-forward')" "0"
+
+reset
 git -C "$ANCHOR" -c user.name=t -c user.email=t@t commit -q --allow-empty -m local-only
 git -C "$tmp/other" -c user.name=t -c user.email=t@t commit -q --allow-empty -m third
 git -C "$tmp/other" push -q origin HEAD:main 2>/dev/null
