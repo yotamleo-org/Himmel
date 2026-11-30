@@ -79,7 +79,9 @@ reads as prose.
 folder under the root, `marketplace.json` (listing every plugin folder present), `codex plugin marketplace
 add` when the marketplace is not registered, `codex plugin add` (after `codex plugin remove` when an older
 build is installed) and `[plugins."himmel-<profile>@himmel-codex-profiles"] enabled = false` in
-`${CODEX_HOME:-$HOME/.codex}/config.toml`. Run it from the primary checkout after a merge.
+`${CODEX_HOME:-$HOME/.codex}/config.toml`. The edit keeps the file's mode, goes through a symlinked
+`config.toml` in place and, when `python3` has `tomllib`, must parse as TOML before it replaces the file.
+Run it from the primary checkout after a merge.
 
 `--check` prints `OK codex_<profile>` (rc 0) or `NOT OK codex_<profile>; <reason>...` (rc 1): the plugin
 folder equals what `--apply` would generate now, the marketplace and plugin are installed at that build, and
@@ -91,9 +93,12 @@ folder equals what `--apply` would generate now, the marketplace and plugin are 
 - `skills`: `codex debug prompt-input` with the launch arguments must list every profile skill and every
   himmel-ops skill, and no "skills context budget was exceeded" warning. Codex caps the skill list by a token
   budget, so a profile that grows too large drops skills; trim `dropSkills` or the source profile.
-- `hooks`: a control read of the shadow `auth.json` through `.codex/codex-hook-adapter.sh` must be denied.
+- `hooks`: `.codex/hooks.json` must have a PreToolUse entry whose matcher accepts `Read` and that runs
+  `block-read-secrets.sh`, and a control read of the shadow `auth.json` through
+  `.codex/codex-hook-adapter.sh` must be denied.
 - `instance` and `allowlist`: T3's `settings.json` has an enabled `codex_<profile>` with this profile's
   launch arguments, and `.t3.instance_allowlist` in `~/.himmel/config.json` names it.
+- `plugin` (INFO, one per `enablePlugins` entry): whether `codex plugin list` shows it installed.
 - `login` (INFO): whether the instance already has its own sign-in. The file is never opened.
 
 ## The instance

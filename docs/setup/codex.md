@@ -141,7 +141,8 @@ non-default instance has its own `auth.json`; do not copy it). Then:
 bash scripts/codex/codex-profiles.sh --smoke --profile creative
 ```
 
-Every line must be PASS (the sign-in line is INFO). The skills line fails when Codex's skill budget drops a
+Every line must be PASS or INFO (INFO covers the sign-in and the companion plugins, such as the Higgsfield
+app, that a profile enables). The skills line fails when Codex's skill budget drops a
 skill. For the CLI, `bash scripts/codex/codex-profiles.sh --exec creative -- exec "<prompt>"` runs Codex on
 the profile.
 

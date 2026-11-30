@@ -246,7 +246,7 @@ strip_hooks() {
          NR == 1 && line == "---" { fm = 1; print; next }
          fm && line == "---" { fm = 0; skip = 0; print; next }
          fm && line ~ /^["\047]?hooks["\047]?[ \t]*:/ { skip = 1; next }
-         fm && skip && line ~ /^[ \t]/ { next }
+         fm && skip && (line ~ /^[ \t]/ || line ~ /^$/ || line ~ /^#/) { next }
          { skip = 0; print }' "$1" > "$1.new" && cat "$1.new" > "$1" && rm -f "$1.new"
 }
 
@@ -316,7 +316,10 @@ build_all() {
         if [ "$rc" = 3 ]; then cat "$WORK/$p.build.err" >&2; exit 3; fi
         if [ "$STRICT_BUILD" = 1 ]; then cat "$WORK/$p.build.err" >&2; fi
         if [ "$rc" != 0 ] && [ "$STRICT_BUILD" = 1 ]; then exit "$rc"; fi
-        [ "$rc" = 0 ] || rm -rf "$WORK/gen/plugins/himmel-$p"
+        if [ "$rc" != 0 ]; then
+            rm -rf "$WORK/gen/plugins/himmel-$p"
+            [ ! -e "$WORK/gen/plugins/himmel-$p" ] || die 2 "cannot discard the partial build of '$p'"
+        fi
     done
 }
 
@@ -348,7 +351,11 @@ row_at() {
     re="$(printf '%s' "$2" | sed 's/\./\\./g')"
     printf '%s\n' "$1" | grep -Eq "(^|[^0-9.])${re}([^0-9.]|\$)"
 }
-plugin_current() { [ -d "$1" ] && [ -z "$(find "$1" -type l | head -n 1)" ] && diff -r "$2" "$1" >/dev/null 2>&1; }
+exec_files() { (cd "$1" && find . -type f -perm -u+x | LC_ALL=C sort); }
+plugin_current() {
+    [ -d "$1" ] && [ -z "$(find "$1" -type l | head -n 1)" ] && diff -r "$2" "$1" >/dev/null 2>&1 \
+        && [ "$(exec_files "$1")" = "$(exec_files "$2")" ]
+}
 
 mode_of() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; } # gnu-ok: BSD fallback on the same line
 
@@ -373,10 +380,14 @@ write_disabled() {
         insec && /^[ \t]*enabled[ \t]*=/ { if (!done) { print "enabled = false"; done = 1 } next }
         { print }
         END { if (insec && !done) print "enabled = false"; if (!seen) { if (NR > 0) print ""; print hdr; print "enabled = false" } }' "$CFG" > "$WORK/config.new" || die 2 "cannot edit $CFG"
+    if command -v python3 >/dev/null 2>&1 && python3 -I -c 'import tomllib' >/dev/null 2>&1; then
+        python3 -I -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$WORK/config.new" >/dev/null 2>&1 \
+            || die 2 "the edited $CFG would not parse as TOML; nothing written (set enabled = false in the [plugins.\"$sel\"] table by hand)"
+    fi
     if [ -L "$CFG" ]; then
         cat "$WORK/config.new" > "$CFG" || die 2 "cannot write $CFG"
     else
-        mode="$(mode_of "$CFG")"
+        mode="$(mode_of "$CFG")" || die 2 "cannot read the mode of $CFG; nothing written"
         atomic_write "$CFG" < "$WORK/config.new" || die 2 "cannot write $CFG"
         chmod "$mode" "$CFG" || die 2 "cannot restore the mode of $CFG"
     fi
@@ -462,7 +473,7 @@ run_smoke() {
         auth="$shadow/auth.json"
         if [ ! -f "$ADAPTER" ]; then
             smoke_line FAIL hooks "the Codex hook adapter $ADAPTER is missing"
-        elif ! jq -e '[.hooks.PreToolUse[]? | select((.matcher // "") | test("Read")) | .hooks[]?.command] | any(contains("block-read-secrets.sh"))' "$REPO_ROOT/.codex/hooks.json" >/dev/null 2>&1; then
+        elif ! jq -e '[.hooks.PreToolUse[]? | select((.matcher // "") as $m | "Read" | test($m)) | .hooks[]?.command] | any(contains("block-read-secrets.sh"))' "$REPO_ROOT/.codex/hooks.json" >/dev/null 2>&1; then
             smoke_line FAIL hooks ".codex/hooks.json has no PreToolUse Read entry that runs block-read-secrets.sh, so the read fence does not fire in a Codex thread"
         else
             payload="$(jq -cn --arg p "$auth" '{hook_event_name: "PreToolUse", tool_name: "Read", tool_input: {file_path: $p}}')"

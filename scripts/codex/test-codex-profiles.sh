@@ -282,10 +282,23 @@ bash "$GEN" --apply --profile design >/dev/null 2>&1
 D="$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design"
 rm "$D/skills/beta/references/r.md"
 ln -s "$S1/beta/references/r.md" "$D/skills/beta/references/r.md"
+expect_eq "A10 the planted symlink is there" "$(find "$HIMMEL_CODEX_PROFILE_ROOT" -type l | wc -l | tr -d ' ')" 1
 bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
 expect_eq "A10 a symlink planted in the plugin folder exits 1 even with the same contents" "$rc" 1
-bash "$GEN" --apply --profile design >/dev/null 2>&1
+bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 apply after the planted symlink exits 0" "$rc" 0
 expect_eq "A10 apply replaces the planted symlink with a copy" "$(find "$HIMMEL_CODEX_PROFILE_ROOT" -type l | wc -l | tr -d ' ')" 0
+expect_ok "A10 and the copied file is there" test -f "$D/skills/beta/references/r.md" -a ! -L "$D/skills/beta/references/r.md"
+
+fresh
+chmod +x "$S1/beta/references/r.md"
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+chmod -x "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design/skills/beta/references/r.md"
+bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
+expect_eq "A10 an installed script that lost its exec bit makes check exit 1" "$rc" 1
+bash "$GEN" --apply --profile design >/dev/null 2>&1
+expect_ok "A10 apply makes it executable again" test -x "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design/skills/beta/references/r.md"
+chmod -x "$S1/beta/references/r.md"
 
 fresh
 bash "$GEN" --apply --profile design >/dev/null 2>&1
@@ -306,12 +319,12 @@ expect_eq "A10 and its target is left empty" "$(find "$T/real-target" -mindepth 
 
 fresh
 mkdir -p "$T/crlf-src/skills/crlf"
-printf -- '---\r\nname: crlf\r\ndescription: d\r\n"hooks":\r\n  Stop:\r\n    - x\r\n---\r\nbody\r\n' > "$T/crlf-src/skills/crlf/SKILL.md"
+printf -- '---\r\nname: crlf\r\ndescription: d\r\n"hooks":\r\n  Stop:\r\n\r\n# a comment\r\n    - x\r\n---\r\nbody\r\n' > "$T/crlf-src/skills/crlf/SKILL.md"
 tsv "$T/agy/hooky.tsv" "$T/crlf-src/skills" crlf
 jq '.profiles.design.fromAgy = "hooky"' "$T/registry.json" > "$T/registry-hooky.json"
 env T3_CP_REGISTRY="$T/registry-hooky.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
 expect_eq "A10 a CRLF skill with a quoted hooks key applies" "$rc" 0
-expect_eq "A10 its hooks block is removed" "$(grep -c hooks "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design/skills/crlf/SKILL.md")" 0
+expect_eq "A10 its hooks block is removed, blank and comment lines inside it too" "$(grep -c -E 'hooks|Stop|- x|comment' "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design/skills/crlf/SKILL.md")" 0
 expect_eq "A10 its name line is kept" "$(grep -c '^name: crlf' "$HIMMEL_CODEX_PROFILE_ROOT/plugins/himmel-design/skills/crlf/SKILL.md")" 1
 
 fresh
@@ -323,6 +336,16 @@ bash "$GEN" --apply --profile design >/dev/null 2>&1
 expect_eq "A10 apply edits that table in place instead of appending a second one" "$(grep -c 'plugins' "$CODEX_HOME/config.toml")" 1
 bash "$GEN" --check --profile design >/dev/null 2>&1; rc=$?
 expect_eq "A10 and the plugin then reads as disabled" "$rc" 0
+
+if python3 -I -c 'import tomllib' >/dev/null 2>&1; then
+    fresh
+    bash "$GEN" --apply --profile design >/dev/null 2>&1
+    printf '[plugins."%s"]\nargs = [\n  ["x"],\n]\n' "$SEL_D" > "$CODEX_HOME/config.toml"
+    cp "$CODEX_HOME/config.toml" "$T/config.tricky"
+    bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+    expect_eq "A10 an edit that would not parse as TOML exits 2" "$rc" 2
+    expect_ok "A10 and config.toml is left as it was" cmp -s "$CODEX_HOME/config.toml" "$T/config.tricky"
+fi
 
 fresh
 bash "$GEN" --apply --profile design >/dev/null 2>&1
@@ -527,6 +550,10 @@ smoke_ready
 out="$(bash "$FAKE/scripts/codex/codex-profiles.sh" --smoke --profile creative 2>&1)"; rc=$?
 expect_eq "SM7 a checkout whose .codex/hooks.json does not run the read fence exits 1" "$rc" 1
 expect_ok "SM7 the hooks line fails and names hooks.json" grep -q '^FAIL hooks: .codex/hooks.json has no PreToolUse Read entry' <<<"$out"
+printf '{"hooks":{"PreToolUse":[{"matcher":"^ReadOnly$","hooks":[{"type":"command","command":"x block-read-secrets.sh"}]}]}}\n' > "$FAKE/.codex/hooks.json"
+out="$(bash "$FAKE/scripts/codex/codex-profiles.sh" --smoke --profile creative 2>&1)"; rc=$?
+expect_eq "SM7 a matcher that merely contains Read does not count" "$rc" 1
+expect_ok "SM7 and the hooks line fails" grep -q '^FAIL hooks: .codex/hooks.json has no PreToolUse Read entry' <<<"$out"
 
 fresh
 bash "$GEN" --bogus >/dev/null 2>&1; rc=$?
