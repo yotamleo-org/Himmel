@@ -42,7 +42,7 @@
 #     leaf); or the RESOLVED path is outside every allowed place:
 #       - $HOME/.cache/himmel/verdicts/ (the judge's scratch),
 #       - <disk temp root>/claude-<uid>/ (judge-dir.sh's j<PR> scratch) and the old
-#         /tmp/claude-<uid>/ (the session scratchpad, a judge dir made before the switch),
+#         /tmp/claude-<uid>/ (the session scratchpad),
 #       - under $HANDOVER_DIR but not inside any inbox/ there: only
 #         verdicts/$HIMMEL_CONSOLE_JUDGE_QID/ and the one file
 #         $HIMMEL_CONSOLE_JUDGE_DOC (headed-arm-worker.sh --judge exports
