@@ -107,11 +107,8 @@ Wrapped with open PR (disposition each: relaunch, GO or close):
 
 {{WRAPPED_PRS}}
 
-Owed — for any overflow or unreadable preview below, including a HANDOFF pointer, run `python3 scripts/handover/chief-kit/successor-owed.py "<absolute path to your chief doc>"`. Add `--id o<N>` for a full row. On failure read `{{HANDOFF_REF}}` § Owed.
-
-```text
-{{OWED}}
-```
+For current open obligations, run `python3 scripts/handover/chief-kit/successor-owed.py "{{SUCCESSOR_DOC}}"`.
+For a bare filename outside the chief console, pass the absolute path to the incoming doc.
 
 Start, plan and design in flight (open an item only when you act on it):
 
