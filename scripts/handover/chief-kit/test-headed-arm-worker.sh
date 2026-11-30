@@ -580,7 +580,7 @@ contains "dry-run --relay, explicit opus model: refusal is the tier gate" "$out"
 # existing tier gate, so this uses a fixture doc carrying a Tier line rather
 # than some/doc.md.
 
-rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
+rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "dry-run --judge: exit 0" "$rc" "0"
 contains "dry-run --judge: reports HIMMEL_CONSOLE_LEG=1" "$out" "HIMMEL_CONSOLE_LEG=1"
 contains "dry-run --judge: forces profile=console-judge" "$out" "profile=console-judge"
@@ -589,10 +589,10 @@ contains "dry-run --judge: defaults the effort to medium" "$out" "CLAUDE_CODE_EF
 not_contains "dry-run --judge: no Effort exception line, so no high" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
 doc_judge_exc="$tmp/tier-doc-judge-exc.md"
 fx_brief '# fixture brief' '> **Tier:** opus — design: judge adjudication' '> **Effort exception:** high — trust-path judge' > "$doc_judge_exc"
-rc=0; out_jx="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_judge_exc" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
+rc=0; out_jx="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_judge_exc" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "dry-run --judge, Effort exception line: exit 0" "$rc" "0"
 contains "dry-run --judge, Effort exception line: effort high" "$out_jx" "CLAUDE_CODE_EFFORT_LEVEL=high"
-rc=0; out_jh="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_CONSOLE_JUDGE_EFFORT=high bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
+rc=0; out_jh="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_CONSOLE_JUDGE_EFFORT=high bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "dry-run --judge, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: exit 0" "$rc" "0"
 contains "dry-run --judge, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: the explicit high wins" "$out_jh" "CLAUDE_CODE_EFFORT_LEVEL=high"
 contains "dry-run --judge: withholds IMPL_GUARD_OK" "$out" "IMPL_GUARD_OK=<unset>"
@@ -687,7 +687,7 @@ contains "dry-run release-manager: the marker rides the launcher env" "$out" "HI
 rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_RM_EFFORT=max bash "$SCRIPT" --dry-run --profile release-manager --rm-release v1.1.3 PROJ-9999-rm "$doc_tier_rm" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "dry-run release-manager, HIMMEL_RM_EFFORT=max: exit 0" "$rc" "0"
 contains "dry-run release-manager, HIMMEL_RM_EFFORT=max: overrides the effort" "$out" "CLAUDE_CODE_EFFORT_LEVEL=max"
-rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_RM_EFFORT=high bash "$SCRIPT" --dry-run --profile release-manager --rm-release v1.1.3 PROJ-9999-rm "$doc_tier_rm" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
+rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_RM_EFFORT=high bash "$SCRIPT" --dry-run --profile release-manager --rm-release v1.1.3 PROJ-9999-rm "$doc_tier_rm" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "dry-run release-manager, HIMMEL_RM_EFFORT=high: exit 0" "$rc" "0"
 contains "dry-run release-manager, HIMMEL_RM_EFFORT=high: the explicit high wins" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
 
