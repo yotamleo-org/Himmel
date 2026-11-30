@@ -207,6 +207,13 @@ else
   fail "CA16: rc=$rc (want rc 0, a CAP-ALERT for each suite) out: $out"
 fi
 
+run15 SUITE_TIER_MODE=pr SUITE_IMPACTED_FROM_BASE=0000000000000000000000000000000000000001
+if [ "$rc" -eq 2 ] && grepq "$out" -F 'refusing to guess which cap overruns fail the run' && ! grepq "$out" -E '^CAP-ALERT'; then
+  pass "CA17: a PR run whose impacted suites cannot be listed is refused rc 2, never read as alert-only"
+else
+  fail "CA17: rc=$rc (want rc 2, a refusal, no CAP-ALERT) out: $out"
+fi
+
 ci_yml="$RST_FIXTURE_DIR/../../.github/workflows/ci.yml"
 ci_step() { awk -v n="$1" '$0 == "      - name: " n { f = 1; print; next } f && /^      - name:/ { exit } f' "$ci_yml"; }
 cap_upload=$(ci_step 'Upload cap alerts')
