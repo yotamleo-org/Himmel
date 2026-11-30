@@ -783,7 +783,16 @@ case "$RAW_TOOL" in
         emit_deny "antigravity-hook-adapter: '$RAW_TOOL' is denied on the Antigravity lane (mutating the subagent registry is disallowed)"
         ;;
     manage_task)
-        emit_deny "antigravity-hook-adapter: 'manage_task' is denied on the Antigravity lane"
+        MT_ACTION="$(printf '%s' "$INPUT" | jq -r '.toolCall.args | if type == "object" and (.Action | type == "string") and (.Action | IN("list", "status", "kill")) then .Action else "other" end')" || emit_deny "antigravity-hook-adapter: failed to parse manage_task Action — fail closed"
+        case "$MT_ACTION" in
+            list|status|kill) ;;
+            *)
+                emit_deny "antigravity-hook-adapter: manage_task Action must be exactly list, status or kill; any other Action is denied on the Antigravity lane"
+                ;;
+        esac
+        PAYLOAD="$(build_claude_payload manage_task raw)" || emit_deny "antigravity-hook-adapter: failed to translate manage_task payload"
+        run_chain_with_payload gate "$PAYLOAD" peer-taint-gate.sh
+        exit 0
         ;;
     run_command)
         CMD_LINE="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.CommandLine // empty')" || emit_deny "antigravity-hook-adapter: failed to parse CommandLine — fail closed"
@@ -868,17 +877,41 @@ case "$RAW_TOOL" in
         exit 0
         ;;
     invoke_subagent)
-        SUB_MODEL="$(printf '%s' "$INPUT" | jq -r '(.toolCall.args.Model // "") | if type == "string" then ascii_downcase | gsub("^\\s+|\\s+$"; "") else "" end')" || emit_deny "antigravity-hook-adapter: failed to parse invoke_subagent Model — fail closed"
-        SUB_TYPE="$(printf '%s' "$INPUT" | jq -r 'if .toolCall.args.TypeName == "research" then "research" else "other" end')" || emit_deny "antigravity-hook-adapter: failed to parse invoke_subagent TypeName — fail closed"
-        case "$SUB_MODEL" in
-            ""|inherit|inherited|parent|default)
-                emit_deny "antigravity-hook-adapter: invoke_subagent must name its model: an empty or inherited Model bills the parent's tier. Set Model to the cheapest model that fits the task"
-                ;;
-        esac
-        case "$SUB_TYPE" in
-            research) ;;
+        # shellcheck disable=SC2016
+        SUB_META="$(printf '%s' "$INPUT" | jq -r '
+            .toolCall.args as $a
+            | if ($a | type) != "object" then error("shape") else . end
+            | ($a.TypeName | if . == "research" or . == "image-generator" then . else "other" end) as $t
+            | ($a.Workspace | if . == null or . == "" then "default" elif type == "string" and IN("share", "branch", "inherit") then . else "unknown" end) as $w
+            | @sh "SUB_TYPE=\($t) SUB_WS=\($w)"
+        ' 2>/dev/null)" || emit_deny "antigravity-hook-adapter: malformed invoke_subagent args (want an object) — fail closed"
+        SUB_TYPE="" SUB_WS=""
+        eval "$SUB_META"
+        [ "$SUB_WS" != unknown ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace must be exactly share, branch or inherit when given"
+        if [ "$SUB_WS" = branch ]; then
+            case "$AGENT_CWD" in
+                /*) ;;
+                *) emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch needs an absolute session folder to stay inside the guarded tree" ;;
+            esac
+            SUB_TOP="$(git -C "$AGENT_CWD" rev-parse --show-toplevel 2>/dev/null)" || SUB_TOP="" # swallow-ok: a non-git session folder is refused just below
+            [ -n "$SUB_TOP" ] || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: the session folder is not a git checkout, so its copy is outside the guarded tree"
+            SUB_TOP="$(canon_path "$SUB_TOP")" || emit_deny "antigravity-hook-adapter: cannot canonicalize the session checkout — fail closed"
+            # shellcheck disable=SC2016
+            SUB_WSP="$(printf '%s' "$INPUT" | jq -r '(.workspacePaths // [])[] | if type == "string" then . else error("type") end')" || emit_deny "antigravity-hook-adapter: malformed workspacePaths — fail closed"
+            while IFS= read -r SUB_P; do
+                [ -n "$SUB_P" ] || continue
+                case "$SUB_P" in
+                    /*) ;;
+                    *) emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: relative workspace path '$SUB_P' is outside the guarded tree" ;;
+                esac
+                SUB_P="$(canon_path "$SUB_P")" || emit_deny "antigravity-hook-adapter: cannot canonicalize a workspace path — fail closed"
+                is_under_dir "$SUB_P" "$SUB_TOP" || emit_deny "antigravity-hook-adapter: invoke_subagent Workspace branch is refused: workspace path $SUB_P is outside the guarded tree $SUB_TOP"
+            done <<<"$SUB_WSP"
+        fi
+        case "$SUB_TYPE:$SUB_WS" in
+            research:*|image-generator:*|other:branch) ;;
             *)
-                emit_deny "antigravity-hook-adapter: invoke_subagent TypeName must be exactly research: any other type may write, and a subagent always works in the parent's folder (it takes no workspace argument), so it would break one writer per checkout. Use a research subagent, or start the writer as its own worker in its own worktree"
+                emit_deny "antigravity-hook-adapter: invoke_subagent TypeName must be research or image-generator unless Workspace is branch: any other type may write, and without Workspace branch the subagent works in the parent's folder, so it would break one writer per checkout. Use a research subagent, Workspace branch (its own copy of the checkout), or start the writer as its own worker in its own worktree"
                 ;;
         esac
         PAYLOAD="$(build_claude_payload Agent raw)" || emit_deny "antigravity-hook-adapter: failed to translate invoke_subagent payload"
