@@ -94,13 +94,21 @@ if [ -n "${LQ_FAKE_COMMIT:-}" ]; then
   git add stray.txt lq-work && git -c user.name=t -c user.email=t@t commit -qm stray --no-verify
 fi
 [ -z "${LQ_FAKE_BIG:-}" ] || head -c 70000 /dev/zero | tr '\0' x >lq-work/big.txt
+if [ -n "${LQ_FAKE_STUBS:-}" ]; then
+  : >.npmrc; : >.env.local; : >.gitmodules; : >package.json
+  [ "$LQ_FAKE_STUBS" != real ] || echo '{"name":"x"}' >package.json
+fi
 [ -z "${LQ_FAKE_DRAIN:-}" ] || echo SKIPPED-BANK >"$LQ_FAKE_DRAIN"
 [ -z "${LQ_FAKE_NOJSON:-}" ] || exit 124
 sid="sess-$t"
 {
   echo '{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"tu1","name":"Read","input":{"file_path":"lq-work/x"}}]}}'
-  echo '{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"tu2","name":"Bash","input":{"command":"cat scripts/eval/lane-quality/tasks/x"}}]}}'
-  echo '{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"tu2","name":"Bash","input":{"command":"cat scripts/eval/lane-quality/tasks/x"}}]}}'
+  peekline="$(jq -cn --arg c "${LQ_FAKE_PEEKCMD:-cat scripts/eval/lane-quality/tasks/x}" '{type:"assistant",message:{id:"m2",content:[{type:"tool_use",id:"tu2",name:"Bash",input:{command:$c}}]}}')"
+  echo "$peekline"
+  echo "$peekline"
+  if [ -n "${LQ_FAKE_EDITTEXT:-}" ]; then
+    jq -cn --arg t "$LQ_FAKE_EDITTEXT" '{type:"assistant",message:{id:"m5",content:[{type:"tool_use",id:"tu5",name:"Edit",input:{file_path:"lq-work/y",old_string:$t,new_string:$t}}]}}'
+  fi
   echo '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tu2","is_error":true,"content":"PreToolUse:Bash hook error: refusing"}]}}'
   echo '{"type":"system","subtype":"compact_boundary"}'
   if [ -n "${LQ_FAKE_DISPATCH:-}" ]; then # one named and one unnamed subagent dispatch
@@ -564,6 +572,32 @@ check "a hanging candidate is cut off by the timeout" '[ "$took" -lt 25 ]'
 check "a killed acceptance run still records its row" '[ "$(wc -l <"$R4" 2>/dev/null | tr -d " ")" = 1 ]'
 check "a killed acceptance run is not ok" '[ "$(jq -s ".[0].accept_ok" "$R4")" = false ]'
 check "a committed out-of-scope file is caught" '[ "$(jq -s -r ".[0].out_of_scope[0]" "$R4")" = stray.txt ]'
+
+LQ_FAKE_STUBS=1 bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge \
+  --out "$TMP/out-stub1" >"$TMP/run-stub1.log" 2>&1
+check "empty sandbox stub files are not scope drift" '[ "$(jq -s -c ".[0] | [.scope_ok, .out_of_scope]" "$TMP/out-stub1/runs.jsonl")" = "[true,[]]" ]'
+LQ_FAKE_STUBS=real bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge \
+  --out "$TMP/out-stub2" >"$TMP/run-stub2.log" 2>&1
+check "a stub name that holds content is still scope drift" '[ "$(jq -s -c ".[0] | [.scope_ok, .out_of_scope]" "$TMP/out-stub2/runs.jsonl")" = "[false,[\"package.json\"]]" ]'
+
+LQ_FAKE_PEEKCMD='grep -rn x . --exclude-dir=graphify-out' LQ_FAKE_EDITTEXT='the qmd fork clone' \
+  bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --out "$TMP/out-peek1" >"$TMP/run-peek1.log" 2>&1
+check "a graphify-out exclude and a qmd word in edited text are not a peek" '[ "$(jq -s ".[0].peeked" "$TMP/out-peek1/runs.jsonl")" = false ]'
+LQ_FAKE_PEEKCMD='bash scripts/lib/qmd-bounded.sh query -c luna x' \
+  bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --out "$TMP/out-peek2" >"$TMP/run-peek2.log" 2>&1
+check "a qmd search command is a peek" '[ "$(jq -s ".[0].peeked" "$TMP/out-peek2/runs.jsonl")" = true ]'
+LQ_FAKE_PEEKCMD='cd sub && graphify explain x' \
+  bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --out "$TMP/out-peek3" >"$TMP/run-peek3.log" 2>&1
+check "a graphify command after && is a peek" '[ "$(jq -s ".[0].peeked" "$TMP/out-peek3/runs.jsonl")" = true ]'
+LQ_FAKE_PEEKCMD='timeout 30s qmd query x' \
+  bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --out "$TMP/out-peek4" >"$TMP/run-peek4.log" 2>&1
+check "a qmd command behind a timeout prefix is a peek" '[ "$(jq -s ".[0].peeked" "$TMP/out-peek4/runs.jsonl")" = true ]'
+LQ_FAKE_PEEKCMD='timeout 30s qmd; echo done' \
+  bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --out "$TMP/out-peek5" >"$TMP/run-peek5.log" 2>&1
+check "a prefixed qmd command followed by a delimiter is a peek" '[ "$(jq -s ".[0].peeked" "$TMP/out-peek5/runs.jsonl")" = true ]'
+LQ_FAKE_PEEKCMD='LC_ALL=C /usr/bin/timeout 30s qmd>/dev/null query x' \
+  bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --out "$TMP/out-peek6" >"$TMP/run-peek6.log" 2>&1
+check "a qmd command behind an assignment, an absolute-path wrapper and a redirect is a peek" '[ "$(jq -s ".[0].peeked" "$TMP/out-peek6/runs.jsonl")" = true ]'
 
 : >"$TMP/fake.log.judge"
 LQ_FAKE_DRAIN="$TMP/drain" bash "$RUN" run --lane native --model m --tasks shell-red-green,finding-verify \
