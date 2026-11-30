@@ -9,7 +9,7 @@
 #                      [--effort E] [--timeout SECS] [--judge NAME]
 # Env:   whatever claude-api.sh needs (HIMMEL_API_LANE=on, HIMMEL_API_ACCOUNT, ...); HIMMEL_API_TOOLS and
 #        HIMMEL_API_KIND are set here and a caller's value is ignored.
-# Out:   stdout = the artifact path (JSON, mode 600, under the judge dir /tmp/claude-<uid>/j<PR>[a-z]).
+# Out:   stdout = the artifact path (JSON, mode 600, under the judge dir <disk temp root>/claude-<uid>/j<PR>[a-z]).
 #        status RECORDED (exit 0) | STALE | MISSING | DENIED | ERROR | UNRECORDED | REFUSED | TIMEOUT (exit 3);
 #        exit 2 = a usage refusal before any call. A refused or failed API call alerts inside claude-api.sh and
 #        never runs on the subscription: the fallback is off by default, and only HIMMEL_API_FALLBACK=on opts in.

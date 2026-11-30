@@ -7,19 +7,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'judge-call.sh');
 const T = mkdtempSync(join(tmpdir(), 'judge-call-'));
-const SCRATCH = `/tmp/claude-${process.getuid()}`;
+mkdirSync(join(userInfo().homedir, 'himmel_tmp'), { recursive: true, mode: 0o700 });
+const DISK = mkdtempSync(join(userInfo().homedir, 'himmel_tmp', 'judge-call-test-'));
+const SCRATCH = join(DISK, `claude-${process.getuid()}`);
 const made = [];
 // write-verdict.sh wants the judge scratch root private; a runner that made it with umask 022 would refuse every record
 mkdirSync(SCRATCH, { recursive: true, mode: 0o700 });
 chmodSync(SCRATCH, 0o700);
-process.on('exit', () => { rmSync(T, { recursive: true, force: true }); for (const d of made) rmSync(d, { recursive: true, force: true }); });
+process.on('exit', () => { rmSync(T, { recursive: true, force: true }); rmSync(DISK, { recursive: true, force: true }); for (const d of made) rmSync(d, { recursive: true, force: true }); });
 const DUMMY = 'sk-ant-dummy-not-a-real-key-0000';
 const HEAD = 'a'.repeat(40);
 const OLD = 'b'.repeat(40);
@@ -68,7 +70,7 @@ function fixture() {
   const root = join(dir, 'root');
   mkdirSync(root);
   const pr = nextPr++;
-  const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, USER_SLUG: 'tuser', HANDOVER_DIR: root,
+  const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_TMP_ROOT: DISK, USER_SLUG: 'tuser', HANDOVER_DIR: root,
     HIMMEL_API_CREDIT_CONFIG: p.config, HIMMEL_API_CREDIT_SNAPSHOT: p.snapshot,
     HIMMEL_API_CREDIT_STATE: state, HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'A',
     HIMMEL_API_KEY_ID: 'key-a', ANTHROPIC_API_KEY: DUMMY, HIMMEL_API_CLAUDE_BIN: p.stub,
@@ -114,7 +116,7 @@ test('a recorded GO: artifact names the verdict file, the cost and a bounded exc
   assert.match(seen, /--permission-mode dontAsk/);
   assert.match(seen, /--model claude-opus-5-5/);
   assert.match(seen, /--max-budget-usd 0\.10/);
-  assert.doesNotMatch(seen, /^cwd=.*himmel/m);
+  assert.doesNotMatch(seen, /^cwd=.*himmel(?!_tmp)/m);
   assert.match(readFileSync(join(f.dir, 'launches.jsonl'), 'utf8'), /"kind":"judge"/);
 });
 

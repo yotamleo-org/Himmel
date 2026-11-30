@@ -7,18 +7,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'bulk-call.sh');
 const T = mkdtempSync(join(tmpdir(), 'bulk-call-'));
-const SCRATCH = `/tmp/claude-${process.getuid()}`;
+mkdirSync(join(userInfo().homedir, 'himmel_tmp'), { recursive: true, mode: 0o700 });
+const DISK = mkdtempSync(join(userInfo().homedir, 'himmel_tmp', 'bulk-call-test-'));
+const SCRATCH = join(DISK, `claude-${process.getuid()}`);
 const made = [];
 mkdirSync(SCRATCH, { recursive: true, mode: 0o700 });
 chmodSync(SCRATCH, 0o700);
-process.on('exit', () => { rmSync(T, { recursive: true, force: true }); for (const d of made) rmSync(d, { recursive: true, force: true }); });
+process.on('exit', () => { rmSync(T, { recursive: true, force: true }); rmSync(DISK, { recursive: true, force: true }); for (const d of made) rmSync(d, { recursive: true, force: true }); });
 const DUMMY = 'sk-ant-dummy-not-a-real-key-0000';
 let nextId = process.pid * 10;
 
@@ -65,7 +67,7 @@ function fixture() {
   writeFileSync(p.b, 'echo two\n');
   writeFileSync(p.paths, `${p.a}\n${p.b}\n`);
   const id = `t${nextId++}`;
-  const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, USER_SLUG: 'tuser',
+  const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_TMP_ROOT: DISK, USER_SLUG: 'tuser',
     HIMMEL_API_CREDIT_CONFIG: p.config, HIMMEL_API_CREDIT_SNAPSHOT: p.snapshot,
     HIMMEL_API_CREDIT_STATE: state, HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'A',
     HIMMEL_API_KEY_ID: 'key-a', ANTHROPIC_API_KEY: DUMMY, HIMMEL_API_CLAUDE_BIN: p.stub,
@@ -105,7 +107,7 @@ test('an OK call: sites kept, cost and model in the artifact, grant is Read,Glob
   assert.match(seen, /--permission-mode dontAsk/);
   assert.match(seen, /--model claude-haiku-5-5/);
   assert.match(seen, /--max-budget-usd 0\.05/);
-  assert.doesNotMatch(seen, /^cwd=.*himmel/m);
+  assert.doesNotMatch(seen, /^cwd=.*himmel(?!_tmp)/m);
   assert.match(readFileSync(join(f.dir, 'launches.jsonl'), 'utf8'), /"kind":"bulk"/);
 });
 
