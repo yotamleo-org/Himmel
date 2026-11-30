@@ -4190,8 +4190,6 @@ while :; do
                 # relay-batch may deliver a claudex worker by inbox-send (never re-run it: a retry
                 # would resend), so a failure still wakes, carrying its rc and output for the chief.
                 rol_out="$(timeout -k 2 60 bash "${CHIEF_WAIT_RELAY:-$HERE/relay-batch.sh}" "$console_doc" --successor "$rol_succ" </dev/null 2>&1 9>&-)"; rol_brc=$?  # gnu-ok: Linux-only kit
-                # The second line is the whole tail: send the relays and RELAYED, then one chief.sh wrap.
-                # No re-arm and no wait for the successor's LIVE: a late bus record reaches the live successor.
                 rol_tail="AFTER RELAYED: send each SENDMESSAGE line, then RELAYED to the successor, then run chief.sh wrap <your doc> <release-token> '<one line>', then stop"
                 if [ "$rol_brc" -eq 0 ]; then
                     printf 'WAKE relay-on-live successor=%s\n%s\n%s\n' "$rol_succ" "$rol_tail" "$rol_out"
