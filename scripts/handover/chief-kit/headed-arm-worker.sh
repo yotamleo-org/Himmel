@@ -1318,7 +1318,7 @@ if [ "$RELAY" -eq 1 ]; then
     export WORKER_SESSION_EFFORT
 fi
 
-# --judge defaults MODEL to the Opus tier at medium effort (high only for a brief with an Effort exception line), but ONLY on the
+# --judge defaults MODEL to the Opus tier at high effort, but ONLY on the
 # native lane - the tier gate below matches a claude-* prefix, so a claudex
 # judge would carry no cost gate at all under a borrowed default. --judge
 # --lane claudex is left to fall through to the claudex lane's own gpt-6.1-sol
@@ -1371,8 +1371,6 @@ if [ "$RM" -eq 1 ]; then
     [ -z "$MODEL" ] && MODEL=claude-opus-5-5
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_RM_EFFORT:-medium}"
 fi
-# A native launch that names no model runs Sonnet; Opus needs a model argument
-# and its Tier line at the gate below.
 [ "$LANE" != "native" ] || MODEL="${MODEL:-claude-sonnet-5-5}"
 # The model the chief asked for, defaults applied; the check before the exec
 # refuses a native launch whose --model to claude has drifted from it.

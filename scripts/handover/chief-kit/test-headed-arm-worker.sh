@@ -2618,8 +2618,6 @@ check "tier gate (k): opus-5-5 without a Tier line is still refused with exit 2"
 contains "tier gate (k): missing-line refusal lists the four category tags" "$out" "design|unverified-finding|tier-return|operator-ruling"
 contains "tier gate (k): missing-line refusal names the operator-ruling reason" "$out" "a standing operator ruling on model choice"
 
-# A native launch that names no model runs claude-sonnet-5-5, so the gate must
-# see the resolved model, not the empty argument.
 rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_no_tier" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "tier gate (l): a native launch with no model and no Tier line runs Sonnet (dry-run exit 0)" "$rc" "0"
 contains "tier gate (l): the no-model launch names claude-sonnet-5-5" "$out" "claude-sonnet-5-5"
