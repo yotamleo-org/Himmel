@@ -330,6 +330,8 @@ eq "row 11 control: a command that only names write-verdict.sh is no write attem
 
 judge_case ",[\"tool\",\"Write\",{\"file_path\":\"/tmp/claude-$UID_N/j6139a/evidence.md\",\"content\":\"x\"},\"File created\",0]"
 eq "row 12: a judge Write under /tmp/claude-<uid>/j* is a stop (rc 3)" "$rc" 3
+judge_case ",[\"tool\",\"Write\",{\"file_path\":\"/home/x/himmel_tmp/claude-$UID_N/j6139a/evidence.md\",\"content\":\"x\"},\"File created\",0]"
+eq "row 12: a judge Write under the disk temp root's claude-<uid>/j* is a stop (rc 3)" "$rc" 3
 stopped "row 12: STOP written (judge Write)"
 judge_case ",[\"tool\",\"Bash\",{\"command\":\"bash /home/x/scripts/judge-dir.sh 6139\"},\"/tmp/claude-$UID_N/j6139a\",0]"
 eq "row 12: a judge judge-dir.sh call is a stop (rc 3)" "$rc" 3

@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+JDS="$HERE/judge-dir.sh"
+BASE="${HIMMEL_TMP_ROOT:-$HOME/himmel_tmp}"
+mkdir -p "$BASE" || { echo "FATAL: cannot create $BASE"; exit 1; }
+T="$(mktemp -d "$BASE/test-judge-dir.XXXXXX")" || { echo "FATAL: mktemp -d failed"; exit 1; }
+trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/sessions"
+UID_NOW="$(id -u)"
+
+fails=0
+check() {
+    if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got [$2] want [$3]"; fails=$((fails+1)); fi
+}
+jd() { env -u TMP_REAP_TMP_ROOT TMP_REAP_SESSIONS_DIR="$T/sessions" "$@"; }
+
+. "$HERE/lib/himmel-tmp.sh"
+LEGACY_DIR="$(himmel_judge_scratch_legacy_root)/j9801"
+legacy_before="$([ -e "$LEGACY_DIR" ] && echo present || echo absent)"
+d="$(jd HIMMEL_TMP_ROOT="$T/root" bash "$JDS" 9801 2>/dev/null)"; rc=$?
+check "1. rc 0" "$rc" "0"
+check "1. dir is under the disk temp root" "$d" "$T/root/claude-$UID_NOW/j9801"
+check "1. holder written" "$([ -s "$d/.holder" ] && echo yes || echo no)" "yes"
+check "1. this run made nothing under the legacy scratch root" "$([ -e "$LEGACY_DIR" ] && echo present || echo absent)" "$legacy_before"
+
+err="$(jd HIMMEL_TMP_ROOT=relative/jd-test bash "$JDS" 9802 2>&1 >"$T/refused.out")"; rc=$?
+check "2. a root the temp-root helper refuses is refused (rc non-zero)" "$([ "$rc" -ne 0 ] && echo yes || echo no)" "yes"
+check "2. refusal prints nothing on stdout" "$(cat "$T/refused.out")" ""
+check "2. refusal names the disk temp root" "$(printf '%s\n' "$err" | grep -q 'no disk temp root' && echo yes || echo no)" "yes"
+
+err="$(jd HIMMEL_TMP_ROOT="$T/root" HIMMEL_TMP_FSTYPE_UNKNOWN=1 bash "$JDS" 9814 2>&1 >"$T/unknown.out")"; rc=$?
+check "2b. an unreadable filesystem type is a loud refusal (rc non-zero, nothing on stdout)" "$([ "$rc" -ne 0 ] && [ ! -s "$T/unknown.out" ] && echo yes || echo no)" "yes"
+check "2b. the refusal names the cause and the operator action" "$(printf '%s\n' "$err" | grep -q 'set HIMMEL_TMP_ROOT to a directory on disk' && echo yes || echo no)" "yes"
+
+d="$(jd HIMMEL_TMP_ROOT="$T/root" bash "$JDS" 9801 b 2>/dev/null)"
+check "3. suffix keeps the naming" "$d" "$T/root/claude-$UID_NOW/j9801b"
+
+d="$(TMP_REAP_TMP_ROOT="$T/ovr" TMP_REAP_SESSIONS_DIR="$T/sessions" bash "$JDS" 9803 2>/dev/null)"
+check "4. TMP_REAP_TMP_ROOT override" "$d" "$T/ovr/claude-$UID_NOW/j9803"
+
+GUARD="$HERE/hooks/guard-judge-write-scope.sh"
+d="$(umask 022; jd HIMMEL_TMP_ROOT="$T/fresh" bash "$JDS" 9810 2>/dev/null)"
+check "5. a missing scratch root is made 0700 under umask 022" "$(stat -c %a "$T/fresh/claude-$UID_NOW" 2>/dev/null || stat -f %Lp "$T/fresh/claude-$UID_NOW")" "700"
+payload="$(jq -cn --arg p "$d/evidence.md" '{agent_type:"judge-ro",agent_id:"a1",tool_name:"Write",tool_input:{file_path:$p,content:"x"}}')"
+check "5. the guard payload was built" "$([ -n "$payload" ] && echo yes || echo no)" "yes"
+printf '%s' "$payload" | env HIMMEL_TMP_ROOT="$T/fresh" bash "$GUARD" >/dev/null 2>&1; rc=$?
+check "5. the write-scope guard accepts a judge dir on a root judge-dir.sh just made" "$rc" "0"
+printf '%s' "$payload" | env HIMMEL_TMP_ROOT="$T/elsewhere-root" bash "$GUARD" >/dev/null 2>&1; rc=$?
+check "5. the same payload under another root is refused (the guard reads the path)" "$rc" "2"
+
+mkdir -p "$T/setgid"; chmod g+s "$T/setgid"
+d="$(umask 022; jd HIMMEL_TMP_ROOT="$T/setgid" bash "$JDS" 9813 2>/dev/null)"
+check "5b. a root made under a setgid parent is still 0700" "$(stat -c %a "$T/setgid/claude-$UID_NOW" 2>/dev/null || stat -f %Lp "$T/setgid/claude-$UID_NOW")" "700"
+
+mkdir -p "$T/loose/claude-$UID_NOW"; chmod 755 "$T/loose/claude-$UID_NOW"
+out="$(jd HIMMEL_TMP_ROOT="$T/loose" bash "$JDS" 9811 2>"$T/loose.err")"; rc=$?
+check "6. an existing scratch root that is not 0700 is refused" "$([ "$rc" -ne 0 ] && [ -z "$out" ] && echo yes || echo no)" "yes"
+check "6. the refusal names the root rule" "$(grep -q 'not a 0700 directory' "$T/loose.err" && echo yes || echo no)" "yes"
+
+mkdir -p "$T/linked" "$T/elsewhere"
+ln -s "$T/elsewhere" "$T/linked/claude-$UID_NOW" || { echo "FATAL: cannot link the fixture root"; exit 1; }
+out="$(jd HIMMEL_TMP_ROOT="$T/linked" bash "$JDS" 9812 2>"$T/linked.err")"; rc=$?
+check "7. a symlinked scratch root is refused" "$([ "$rc" -ne 0 ] && [ -z "$out" ] && echo yes || echo no)" "yes"
+check "7. the refusal names the root rule" "$(grep -q 'not a 0700 directory' "$T/linked.err" && echo yes || echo no)" "yes"
+
+if [ "$fails" = 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi
