@@ -813,5 +813,21 @@ $C2"; aged ci-masked 14@1234567 -; aged ci-masked 15@2345678 -
     lacks 'TK4 the closed ones, shown once, are gone' "$(tick_of)" 'X1:'
 fi
 
+if want TK5; then
+    reset TK5; lists "$C"; aged ci-masked 14@1234567 -
+    lw=""; lt=""; la=""; i=0
+    while [ "$i" -lt 300 ]; do
+        i=$((i + 1)); lw="${lw}L$i:FRESH,"; lt="${lt}L$i:LIVE,"; la="${la}L$i:READY#$i,"
+    done
+    tk_line 0 "${lw%,}" "${lt%,}" "${la%,}" > "$STUB/tick.line"
+    woke 1 'a line over the cap with 300 live workers and no closed one'
+    tb=$(tick_bytes)
+    if [ "$tb" -le 6144 ]; then pass "TK5 the TICK block is $tb bytes, under 6 KB"; else fail "TK5 the TICK block is $tb bytes, over 6144"; fi
+    contains 'TK5 the pointer names the cut fields, largest first' "$OUT" "tick: over the 6144-byte wake cap, left out fields acts,workers; full line in $inbox.wait.tick"
+    lacks 'TK5 no closed workers are claimed' "$OUT" 'closed workers'
+    contains 'TK5 a small field stays' "$(tick_of)" ' capacity=ok '
+    check 'TK5 the pointer file holds the live rows' 1 "$(grep -c 'L300:READY#300' "$inbox.wait.tick" 2>/dev/null)"
+fi
+
 if [ "$fails" -ne 0 ]; then printf '%s FAILED\n' "$fails"; exit 1; fi
 echo ALL PASS
