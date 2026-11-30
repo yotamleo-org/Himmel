@@ -200,12 +200,14 @@ letters, optionally ending in `sub`:
   runs, even with `HIMMEL_API_FALLBACK=on` (the alert says `fallback: off (HIMMEL_API_CHAIN allows no subscription
   step)`). With `sub` it runs when `HIMMEL_API_FALLBACK` is unset or any value but `off`.
 - **An explicit `HIMMEL_API_FALLBACK=off` wins over a chain.** A caller that pins it (the graph refresh and the
-  lane-quality run do) never gets the subscription from an ambient chain: `sub` is dropped from the chain, and a
-  chain of `sub` alone is refused.
+  lane-quality run do) never gets the subscription from an ambient chain: for a kind that may name `sub`, it is
+  dropped from the chain, and a chain of `sub` alone is refused (a judge, critic or eval call is refused a chain
+  naming `sub` before this check, as above).
 - **Order is the list's order**, not the credit grant's expiry. An account marked exhausted or with no room for the
   budget is passed over, and a marked one is taken only when no other account has room. Each account reads its own
-  key file: a caller's `ANTHROPIC_API_KEY` cannot follow the walk, so with a chain set it is refused before any
-  request, and the subscription does not run for that refusal.
+  key file: a caller's `ANTHROPIC_API_KEY` cannot follow the walk, so with a chain that names an account it is
+  refused before any request, and the subscription does not run for that refusal. A chain of `sub` alone makes no
+  API call: its subscription run has every API key variable removed, the caller's included.
 - **The walk stops at the first account that answers**, including with an error that is not about credit: the call
   failed on its own account, not the account's credit, so the next account would fail the same way. Only the end of
   the chain (every account out of credit or rejected, or a failed call) reaches `sub`.
