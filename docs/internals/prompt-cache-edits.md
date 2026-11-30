@@ -46,14 +46,14 @@ Hourly cache written on 11-30 runs 2.4 M to 16.1 M tokens, all `normal` growth (
 
 ## Result 1: fleet-wide spikes (the station-transcript check)
 
-The 59 rewrites sit in **three clusters**, each many sessions within about five minutes
+The 59 rewriting turns sit in **three clusters** (8 + 36 + 15), each many sessions within about five minutes
 (times UTC+1); no other five-minute bucket holds more than two.
 
 | Cluster | Onset | Rewriting turns | Tokens written | Edit-side event found |
 |---|---|---|---|---|
-| A | 11-27 23:21:57 to 23:33 | 8 (7 sessions) | 3.50 M | none: no memory, `CLAUDE.md` or settings write; account skills/plugins sync folders last written 23:18:06 and 23:19:19 (about 2.5 min earlier) |
-| B | 11-28 06:36:44 to 06:41:55 (+2 late wakes at 06:56, 07:13) | 34 (about 30 sessions, 7 of them subagents) | 10.90 M (+1.03 M) | none: last memory write 06:31:04; skills sync folder written 06:36:27 |
-| C | 11-29 00:15:04 to 00:19:27 | 15 | 4.47 M | none: first memory write of that night 00:20; skills sync folder written 00:14:38 |
+| A | 11-27 23:21:57 to 23:33 | 8 (7 sessions) | 3.50 M | none found: no memory, `CLAUDE.md` or settings write; account skills/plugins sync folders last written 23:18:06 and 23:19:19 (about 2.5 min earlier) |
+| B | 11-28 06:36:44 to 06:41:55, and 2 more late wakes at 06:56 and 07:13 | 34 in the burst (about 30 sessions, 7 of them subagents) plus the 2 late wakes (36 in all) | 10.90 M in the burst plus 1.03 M (11.93 M in all) | none found: last memory write 06:31:04; skills sync folder written 06:36:27 |
+| C | 11-29 00:15:04 to 00:19:27 | 15 | 4.47 M | none found: first memory write of that night 00:20; skills sync folder written 00:14:38 |
 
 What the rewrites have in common:
 
@@ -107,10 +107,12 @@ session with a turn in the window (an upper bound on the sessions that loaded th
 | hook scripts | at least 60 primary pulls 11-30 03:58 to 15:24 | 166 across the day | 0 | no rewrite seen (indirect: hook text never enters the prompt) |
 | nested `CLAUDE.md` | commit 11-29 20:21 (hooks folder) | no session shown to load it | n/a | **unmeasured** |
 | local settings (`settings.local.json`) | no edit seen | n/a | n/a | **unmeasured** |
-| a tool-list change mid-session (for example an MCP server dropping its tools) | clusters A, B, C | 7 to 34 per cluster | 59 rewriting turns in the three clusters; a tool-list change precedes 23 of the 50 main-session ones | **breaks (associated, not reproduced)**, see Result 1 |
+| a tool-list change mid-session (for example an MCP server dropping its tools) | clusters A, B, C | n/a (no live-session count: see the cluster table) | 59 rewriting turns in the three clusters; a tool-list change precedes 23 of the 50 main-session ones | **breaks (associated, not reproduced)**, see Result 1 |
 
-"No rewrite seen" means no full-prefix rewrite: a partial invalidation that keeps at
-least half of the previous read is not flagged (see Limits).
+"No rewrite seen" means no large drop in cache read: a partial invalidation that keeps
+at least half of the previous read is not flagged (see Limits). Each memory row's window
+runs from its first edit to 15 to 35 minutes after its last; the hook-script row is one
+all-day aggregate (03:58 to 15:31), not a per-edit window.
 
 The memory rows are the strongest: about 820 file writes over five bursts with up to 65
 sessions live, and no rewrite in any window. The rows resting on 2 or 3 sessions say
@@ -122,7 +124,8 @@ a new session's first turn is not separable from a normal start in these transcr
 
 ## Proposed cache-safe forms (named, not built)
 
-Only one kind breaks the cache in these data. Proposals, in the order to try:
+Only one kind is associated with a rewrite in these data (not yet shown to cause it).
+Proposals, in the order to try:
 
 1. **Hold the `qmd` daemon still while sessions run.** Restart or replace it only at a
    session boundary (a fleet pause, a compaction, a hand-over); batch every daemon
@@ -139,7 +142,9 @@ proposed yet; nested `CLAUDE.md` and local settings stay open until the VM slice
 ## What the VM slice must confirm
 
 Per edit kind, one session with a stable context, one edit, one turn, read
-`cache_read_input_tokens` and `cache_creation_input_tokens` from that turn; each kind at
+`cache_read_input_tokens` and `cache_creation_input_tokens` from that turn, and prove the
+session picked the edit up (the turn quotes the new text, or the transcript shows the
+reload); a turn that never loaded the edit proves nothing. Each kind at
 least twice with a no-edit control between: user, project and local settings, root and
 nested `CLAUDE.md`, memory index and file, a hook script. Plus the two mechanisms found
 here: (a) disconnect and reconnect an MCP server mid-session, once with the same tool list
@@ -151,9 +156,14 @@ invalidation --event` is the reader.
 - Transcripts hold the sessions that happened to be live; edit times are not controlled
   and the load of an edited file by a given session is not shown.
 - Clusters are matched to a tool-list change in 23 of 50 rewrites; 27 are unattributed.
-- The detector flags full-prefix rewrites only (a read under half the previous turn's); a
+- The detector flags a large drop in cache read (under half the previous turn's), not a
+  proven full-prefix rewrite: the rewrites above kept up to 29,693 tokens of head. A
   partial invalidation that retains more than half of the read, even with a large new
   write, reads as kept, as in `prompt-cache.md` Limits.
+- A turn that created nothing, or whose previous read was under 20,000 tokens, cannot be
+  counted as a rewrite under this method even if its read collapsed.
+- The 14.9 % base rate is over all `normal` turns of main sessions, not only turns the
+  detector could have flagged (previous read at least 20,000); read it as unmatched.
 - The scan covers 72 hours; account-sync rounds before that left no timestamp (a folder
   keeps only its last write).
 - Subagent transcripts are counted; their short names can collide in the session count.
