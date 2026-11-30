@@ -820,7 +820,11 @@ test('table lint (I7): the real files carry the paragraphs, and removing one is 
   assert.deepEqual(lintTable(REAL, { ...INPUTS, agents: withoutParagraph('ticket-auditor', PARAGRAPHS.check) }), [], 'a read-only helper needs only the keep-working paragraph');
   const metaOnly = withoutParagraph('ticket-auditor', PARAGRAPHS.keep).map((a) => (a.name === 'ticket-auditor' ? { ...a, description: PARAGRAPHS.keep } : a));
   assert.match(lintTable(REAL, { ...INPUTS, agents: metaOnly })[0], /ticket-auditor.*keep-working paragraph/);
-  assert.ok(INPUTS.agents.every((a) => !a.body.includes('description:')), 'agent bodies exclude the frontmatter');
+  for (const a of INPUTS.agents) {
+    const lines = readFileSync(a.path, 'utf8').split('\n');
+    assert.equal(a.body, lines.slice(lines.indexOf('---', 1) + 1).join('\n'), `${a.name}: the body is exactly what follows the frontmatter`);
+  }
+  assert.equal(stripFrontmatter('---\n---\nbody\n---\nmore\n'), 'body\n---\nmore\n', 'an empty block does not swallow the body up to a later rule');
   assert.equal(stripFrontmatter('---\nname: x\n---\nbody\n'), 'body\n');
   assert.equal(stripFrontmatter('---\n---\nbody\n'), 'body\n', 'an empty frontmatter block is stripped');
   assert.equal(stripFrontmatter('---\nname: x\n---\n---\nrule above\n'), '---\nrule above\n', 'a body that opens with a horizontal rule keeps it');
