@@ -214,7 +214,7 @@ assert_deny "block-backend-tier wired on MCP chain" "block-backend-tier" \
     "$(make_pre mcp_t3-code_getJiraIssue '{}')" BACKENDS_REGISTRY="$FAKE_BACKENDS"
 
 echo "== 3. Frozen tool inventory, unlisted MCP, and malformed input =="
-for dt in schedule swarm run_workflow define_subagent manage_subagents manage_task; do
+for dt in schedule swarm run_workflow define_subagent manage_subagents; do
     assert_deny "denied built-in tool $dt" "denied" "$(make_pre "$dt" '{}')"
 done
 assert_deny "unknown tool fails closed" "unrecognized" "$(make_pre unknown_tool_xyz '{}')"
@@ -362,22 +362,100 @@ assert_deny "a research TypeName with padding is refused, not guessed at" "workt
     "$(make_pre invoke_subagent "$(sub_args flash ' research ')")"
 assert_deny "a research TypeName with a trailing newline is refused (command substitution must not strip it)" "worktree" \
     "$(make_pre invoke_subagent "$(sub_args flash $'research\n')")"
-assert_deny "invoke_subagent with an empty Model denied" "model" \
+assert_pass "invoke_subagent with an empty Model passes (Antigravity's default is inherit)" \
     "$(make_pre invoke_subagent "$(sub_args '' research)")"
-assert_deny "invoke_subagent with a blank Model denied" "model" \
+assert_pass "invoke_subagent with a blank Model passes" \
     "$(make_pre invoke_subagent "$(sub_args '   ' research)")"
-assert_deny "invoke_subagent with no Model key denied" "model" \
+assert_pass "invoke_subagent with no Model key passes" \
     "$(make_pre invoke_subagent '{"Prompt":"x","Role":"r","TypeName":"research"}')"
-assert_deny "invoke_subagent with an inherited Model denied" "model" \
+assert_pass "invoke_subagent with an inherited Model passes" \
     "$(make_pre invoke_subagent "$(sub_args inherit research)")"
-assert_deny "invoke_subagent with an inherited Model in any case denied" "model" \
-    "$(make_pre invoke_subagent "$(sub_args ' Inherited ' research)")"
 assert_deny "write-capable subagent in the parent's folder denied" "worktree" \
     "$(make_pre invoke_subagent "$(sub_args flash general)")"
 assert_deny "subagent with no TypeName denied as write-capable" "worktree" \
     "$(make_pre invoke_subagent '{"Model":"flash","Prompt":"x","Role":"r"}')"
 assert_deny "invoke_subagent with non-object args denied" "" \
     "$(make_pre invoke_subagent '"flash"')"
+
+echo "== 6b. manage_task admits list, status and kill behind the peer-taint gate (HIMMEL-11975) =="
+mt_args() { jq -cn --arg a "$1" '{Action:$a, TaskId:"task-1"}'; }
+for act in list status kill; do
+    assert_pass "manage_task $act admitted on a clean session" \
+        "$(make_pre manage_task "$(mt_args "$act")")"
+    assert_deny "manage_task $act refused when the session is peer-tainted" "peer-taint-gate" \
+        "$(make_pre manage_task "$(mt_args "$act")")" HOME="$TAINT_HOME"
+done
+assert_deny "manage_task with an unknown Action refused" "Action" \
+    "$(make_pre manage_task "$(mt_args delete)")"
+assert_deny "manage_task Action in another case refused, not guessed at" "Action" \
+    "$(make_pre manage_task "$(mt_args KILL)")"
+assert_deny "manage_task Action with padding refused, not guessed at" "Action" \
+    "$(make_pre manage_task "$(mt_args ' list ')")"
+assert_deny "manage_task Action with a trailing newline refused (command substitution must not strip it)" "Action" \
+    "$(make_pre manage_task "$(mt_args $'list\n')")"
+assert_deny "manage_task with no Action refused" "Action" \
+    "$(make_pre manage_task '{}')"
+assert_deny "manage_task with a non-string Action refused" "Action" \
+    "$(make_pre manage_task '{"Action":["list"]}')"
+assert_deny "manage_task with non-object args refused" "" \
+    "$(make_pre manage_task '"list"')"
+
+echo "== 6c. invoke_subagent judges Workspace, TypeName and a missing Model (HIMMEL-11976) =="
+ws_args() { jq -cn --arg t "$1" --arg w "$2" '{Prompt:"p", Role:"r", TypeName:$t} + (if $w == "-" then {} else {Workspace:$w} end)'; }
+for w in share inherit branch; do
+    assert_pass "research subagent with Workspace $w passes" \
+        "$(make_pre invoke_subagent "$(ws_args research "$w")")"
+    assert_pass "image-generator subagent with Workspace $w and no Model passes" \
+        "$(make_pre invoke_subagent "$(ws_args image-generator "$w")")"
+done
+assert_pass "image-generator subagent with no Workspace and no Model passes" \
+    "$(make_pre invoke_subagent "$(ws_args image-generator -)")"
+for w in share inherit; do
+    assert_deny "write-capable subagent with Workspace $w denied (it shares a writer's folder)" "worktree" \
+        "$(make_pre invoke_subagent "$(ws_args general "$w")")"
+done
+assert_pass "write-capable subagent with Workspace branch passes inside the guarded tree" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)")"
+assert_pass "subagent with no TypeName and Workspace branch passes inside the guarded tree" \
+    "$(make_pre invoke_subagent '{"Prompt":"p","Role":"r","Workspace":"branch"}')"
+for w in fork Branch ' share' $'branch\n' none; do
+    assert_deny "Workspace value outside the known set ($(printf '%s' "$w" | tr '\n' '~')) refused" "Workspace" \
+        "$(make_pre invoke_subagent "$(ws_args research "$w")")"
+done
+assert_deny "a non-string Workspace refused" "Workspace" \
+    "$(make_pre invoke_subagent '{"Prompt":"p","Role":"r","TypeName":"research","Workspace":["branch"]}')"
+PLAIN_DIR="$TMP/plain-dir"
+mkdir -p "$PLAIN_DIR"
+if [ ! -d "$PLAIN_DIR" ] || git -C "$PLAIN_DIR" rev-parse --show-toplevel >/dev/null 2>&1; then
+    bad "6c precondition: the plain directory exists and is not inside a git checkout"
+else
+    ok "6c precondition: the plain directory exists and is not inside a git checkout"
+fi
+assert_deny "Workspace branch refused when the session folder is not a git checkout" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$PLAIN_DIR")"
+assert_deny "Workspace branch refused when the session has no cwd" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" | jq -c '.cwd = ""')"
+assert_pass "Workspace branch passes when every workspace path is inside the session checkout" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$WT_REPO/.agents" '[$a,$b]')")"
+assert_deny "Workspace branch refused when a workspace path sits outside the session checkout" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")"
+for badws in '"/x"' 'false' '{"a":"/x"}' '["/x",""]' '["\u0000"]' '["/x\u0009y"]' "[$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '$a + "\n" + $b')]"; do
+    assert_deny "Workspace branch refused for a malformed workspacePaths ($(printf '%s' "$badws" | cut -c1-24 | tr '\n' '~'))" "workspacePaths" \
+        "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$badws")"
+done
+ln -s "$MAIN_REPO" "$WT_REPO/lnk-main"
+assert_deny "Workspace branch refused when a workspace path is a symlink out of the session checkout" "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-main" '[$a]')")"
+assert_deny "Workspace branch refused when a workspace path climbs out of the session checkout with .." "guarded" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/../main-repo" '[$a]')")"
+assert_pass "Workspace branch passes when a workspace path is a symlink that stays inside the session checkout" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO/lnk-hooks" '[$a]')")"
+assert_pass "Workspace branch passes when workspacePaths is an empty array" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)" "$WT_REPO" '[]')"
+assert_pass "control: research Workspace share still passes with a workspace path outside the session checkout" \
+    "$(make_pre invoke_subagent "$(ws_args research share)" "$WT_REPO" "$(jq -cn --arg a "$WT_REPO" --arg b "$MAIN_REPO" '[$a,$b]')")"
+assert_deny "invoke_subagent refused when the session is peer-tainted, whatever the Workspace" "peer-taint-gate" \
+    "$(make_pre invoke_subagent "$(ws_args general branch)")" HOME="$TAINT_HOME"
 
 run_adapter "$(jq --arg c "$WT_REPO" '.cwd = $c' "$FIX/session-start.json")" >"$TMP/last.out"; rc_ss=$?
 if [ "$rc_ss" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "SessionStart exits 0 cleanly"; else bad "SessionStart (rc=$rc_ss out=<$(cat "$TMP/last.out")>)"; fi
