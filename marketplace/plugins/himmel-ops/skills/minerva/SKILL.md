@@ -394,8 +394,11 @@ The critic writes its return to the verdict file itself and hands back only the
 verdict file path, its `READ-SHA256` lines and its verdict line, so you never copy
 the return into your own context to save it. Read the file only to fix findings
 (a `CLEAN` return needs no read). Its last line is the verdict: `SPEC CLEAN`, or
-`SPEC FINDINGS <count>`. Check it with `tail -n 1 <verdict-file>`: if the critic
-did not end the file with the line it handed back, append that line yourself
+`SPEC FINDINGS <count>`. Check it with `tail -n 1 <verdict-file>`. A missing file
+means the Write failed: ask the same critic to write it again, else the round
+does not count. A last line naming a different verdict than the one handed back
+is an unreliable return: run the round again. Only when the file ends in the
+findings with no verdict line at all, append the line the critic handed back
 (`<count>` = the count the critic handed back). Never edit the critic's text. `jira release operator spec`
 signs the spec with the last round's file and hashes it. It refuses a last line
 in any other form. The normal `FINDINGS` path requires the spec's
@@ -418,7 +421,8 @@ bash <himmel>/scripts/handover/chief-kit/critic-seal.sh <verdict-file> <file und
 It adds `CONTENT-SHA256 <sha> <relative path>` above the verdict line, and
 send-file re-hashes that file. Never hash a file yourself to fill a gap, and never
 write that line by hand. A return with no quote line for a file: ask the same
-critic for it if that run still answers, and have it add its reply verbatim to its verdict file.
+critic for it if that run still answers, and have it insert its reply verbatim
+above the verdict line in its verdict file, and hand the quote back.
 If it no longer answers, that file gets no seal and the next round reads it. At
 the cap there is no next round: the page stays refused, and a further round
 needs a record (At the cap, below).
