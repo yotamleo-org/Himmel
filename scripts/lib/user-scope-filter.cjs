@@ -26,7 +26,7 @@ function hookCommands(settings) {
   const hooks = settings && settings.hooks && typeof settings.hooks === "object" ? settings.hooks : {};
   for (const groups of Object.values(hooks)) {
     if (!Array.isArray(groups)) continue;
-    for (const group of groups) for (const h of (group && Array.isArray(group.hooks) ? group.hooks : [])) if (h) out.push(typeof h.command === "string" ? { command: h.command } : { label: "non-command hook of type " + String(h.type) });
+    for (const group of groups) for (const h of (group && Array.isArray(group.hooks) ? group.hooks : [])) if (h) out.push((h.type === undefined || h.type === "command") && typeof h.command === "string" ? { command: h.command } : { label: "non-command hook of type " + (typeof h.type === "string" ? h.type : "unknown") });
   }
   return out;
 }
