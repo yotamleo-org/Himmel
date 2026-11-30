@@ -628,19 +628,20 @@ for f in "$("$REALGIT" --exec-path)"/*; do ln -sf "$f" "$RACE/shim/${f##*/}"; do
 rm -f "$RACE/shim/git"
 cat > "$RACE/shim/git" <<EOF
 #!/usr/bin/env bash
-repo=.; [ "\${1:-}" = -C ] && repo="\$2"
-case " \$* " in
-    *" fetch "*)
-        "$REALGIT" "\$@"; rc=\$?
-        gd="\$("$REALGIT" -C "\$repo" rev-parse --absolute-git-dir)"
-        printf '%s\t\tbranch feat of other\n' "\$RACE_SIDE" >> "\$gd/FETCH_HEAD"
-        exit \$rc ;;
-esac
+repo=.; sub="\${1:-}"
+if [ "\$sub" = -C ]; then repo="\$2"; sub="\${3:-}"; fi
+if [ "\$sub" = fetch ]; then
+    "$REALGIT" "\$@"; rc=\$?
+    gd="\$("$REALGIT" -C "\$repo" rev-parse --absolute-git-dir)"
+    printf '%s\t\tbranch feat of other\n' "\$RACE_SIDE" >> "\$gd/FETCH_HEAD"
+    exit \$rc
+fi
 exec "$REALGIT" "\$@"
 EOF
 chmod +x "$RACE/shim/git"
 side_of() { "$REALGIT" -C "$1" -c user.name=t -c user.email=t@t commit-tree "$("$REALGIT" -C "$1" rev-parse 'HEAD^{tree}')" -p "$("$REALGIT" -C "$1" rev-parse HEAD)" -m side; }
 pull_out="$(RACE_SIDE="$(side_of "$RACE/p2")" GIT_EXEC_PATH="$RACE/shim" "$REALGIT" -C "$RACE/p2" pull --ff-only 2>&1)"; pull_rc=$?
+check "30 fixture: the side commit exists in the primary" "$(git -C "$RACE/p" cat-file -t "$(side_of "$RACE/p")" 2>/dev/null)" "commit"
 check "30 control: the injected race makes a plain pull fail" "$pull_rc" 128
 contains "30 control: with the multiple-branches error" "$pull_out" "multiple branches"
 check "30 fixture: the primary's fetch mapping leaves main out" "$(git -C "$RACE/p" config remote.origin.fetch)" "+refs/heads/feat:refs/remotes/origin/feat"
