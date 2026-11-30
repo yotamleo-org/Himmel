@@ -2602,7 +2602,7 @@ next120() {
         bash -c 'cd "$1" && HANDOVER_DIR="$2" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$3" bash "$4" next --bucket "$5" ${6:+--doc "$6"}' _ "$fixture_repo" "$root" "$tmp/work120" "$C" "$1" "${2:-}"
 }
 doc_outside() { LC_ALL=C awk '{ b = length($0) + 1; w += b } $0 == "## Current direction" { d = 1; db += b; next } d && /^## / { d = 0 } d { db += b } END { print w - db }' "$1"; }
-doc_whole() { wc -c < "$1" | tr -d ' '; }
+doc_whole() { wc -c "$1" | awk '{ print $1 }'; }
 section_of() { awk -v h="## $2" '$0 == h { f = 1; next } f && /^## / { exit } f' "$1"; }
 seg_of() { printf '%s\n' "$1" | sed -n 's/^queue: //p' | tr '|' '\n' | grep -F -- "$2" | head -n 1 | sed 's/^ *//; s/ *$//'; }
 
