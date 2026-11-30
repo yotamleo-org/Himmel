@@ -752,7 +752,7 @@ the grade to `passed`. A `started` or `begun` attempt does not fail the run by
 itself; its settings are checked as far as its files give them.
 
 **Tokens.** The unit is tokens: a codex call on the subscription has no dollar
-price (`cost_usd` is null and `cost_status` says why). `config` gives the sums
+price (`cost_usd` is 0 or null and `cost_status` says why). `config` gives the sums
 per critic for the run, and `score --json` gives `usage_by_case`, the same sums
 per case and critic. Each of `input_tokens`, `output_tokens`,
 `reasoning_tokens`, `cache_read_tokens`, `total_tokens`,

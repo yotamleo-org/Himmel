@@ -455,8 +455,7 @@ fi
 # from the interpreter's own site-packages (legacy venv) or the trusted
 # checkout inserted below (PM-managed); neither found fails visibly.
 run_hermes() {
-    [ -z "$usage_tmp" ] || export HERMES_ONESHOT_USAGE_FILE="$usage_tmp"
-    HERMES_PROMPT_FILE="$pf_native" HERMES_ONESHOT_MODEL="$model" HERMES_ONESHOT_PROVIDER="$provider" HERMES_ONESHOT_PROFILE="$profile_arg" HERMES_ONESHOT_TOOLSETS="$toolsets" HERMES_ONESHOT_REASONING="$reasoning" HIMMEL_HERMES_SRC="$hermes_src" \
+    HERMES_ONESHOT_USAGE_FILE="$usage_tmp" HERMES_PROMPT_FILE="$pf_native" HERMES_ONESHOT_MODEL="$model" HERMES_ONESHOT_PROVIDER="$provider" HERMES_ONESHOT_PROFILE="$profile_arg" HERMES_ONESHOT_TOOLSETS="$toolsets" HERMES_ONESHOT_REASONING="$reasoning" HIMMEL_HERMES_SRC="$hermes_src" \
     "$py" -I -c '
 import os, sys, io
 with io.open(os.environ["HERMES_PROMPT_FILE"], encoding="utf-8") as fh:

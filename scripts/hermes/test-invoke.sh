@@ -607,6 +607,11 @@ done
 { [ -s "$stub_dir/i6-new.json" ] && cmp -s "$stub_dir/i6-new.json" "$stub_dir/i6-base.json"; } \
     || fail "I6: argv differs: new $(cat "$stub_dir/i6-new.json") base $(cat "$stub_dir/i6-base.json")"
 [ "$(jget "$stub_dir/i6-new.json" '"--usage-file" in d')" = "false" ] || fail "I6: --usage-file is on the argv without --receipt-file"
+STANDIN_ARGV="$stub_dir/i6-inherit.json" HERMES_ONESHOT_USAGE_FILE="$stub_dir/i6-inherit.usage" HERMES_PY="$rc_py" HERMES_HOME="$rc_home" \
+    bash "$INVOKE" --model gpt-6.2-sol --provider openai-codex --profile himmel_agent --reasoning high "ping" >/dev/null 2>"$stub_dir/i6-inherit.err" \
+    || fail "I6: invoke.sh exited non-zero under an inherited usage-file variable ($(cat "$stub_dir/i6-inherit.err"))"
+cmp -s "$stub_dir/i6-inherit.json" "$stub_dir/i6-base.json" \
+    || fail "I6: an inherited usage-file variable changed the argv without --receipt-file: $(cat "$stub_dir/i6-inherit.json")"
 stray=""
 for _f in "$rc_dir"/* "$rc_dir"/.[!.]*; do
     [ -e "$_f" ] || continue

@@ -886,6 +886,11 @@ def read_manifest(outputs):
             raise ValueError("%s has a missing or malformed %s" % (path, k))
     if not all(isinstance(c, dict) for c in m.get("critics", [])):
         raise ValueError("%s has a malformed critics entry" % path)
+    if m["v"] == 2:
+        if not all(isinstance(c.get("slug"), str) and isinstance(c.get("requested") or {}, dict) for c in m["critics"]):
+            raise ValueError("%s has a malformed critics entry" % path)
+        if not all(isinstance(c, dict) and _launches_ok(c.get("launches") or []) for c in m["cases"].values()):
+            raise ValueError("%s has a malformed launches block" % path)
     for sect in ("inputs", "cases"):
         bad = [c for c in m[sect] if not MANIFEST_CASE.match(str(c))]
         if bad:
@@ -949,32 +954,59 @@ USAGE_METRICS = ("input_tokens", "output_tokens", "reasoning_tokens", "cache_rea
 ATTEMPT_NAME = re.compile(r"(.+)\.([0-9]+)\.([0-9]+)")
 
 
+def _launch_ok(rec, kind, slug, attempt):
+    """True when rec is version 1 content of its kind for that attempt. A launch file is written twice: its
+    second shape adds spawned, reported and usage, all three or none. A spawned record holds a passed block."""
+    if not isinstance(rec, dict) or type(rec.get("v")) is not int or rec["v"] != 1:
+        return False
+    if any(k not in rec for k in LAUNCH_KEYS[kind]):
+        return False
+    if kind == "launch" and sum(k in rec for k in LAUNCH_SECOND) not in (0, len(LAUNCH_SECOND)):
+        return False
+    if kind != "launch" and (rec["slug"] != slug or rec["attempt"] != attempt):
+        return False
+    if rec.get("spawned") is not None and not isinstance(rec["spawned"], bool):
+        return False
+    if any(rec.get(k) is not None and not isinstance(rec[k], dict) for k in ("asked", "passed", "reported", "usage")):
+        return False
+    if rec.get("spawned") is True and rec.get("passed") is None:
+        return False
+    for k in USAGE_METRICS:
+        v = (rec.get("usage") or {}).get(k)
+        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))
+                              or (isinstance(v, float) and not math.isfinite(v))):
+            return False
+    return True
+
+
 def _launch_file(path, kind, slug, attempt):
-    """One attempt file's content when it is valid version 1 JSON of its kind, else None. A launch file is
-    written twice: its second shape adds spawned, reported and usage, all three or none."""
+    """One attempt file's content when it is valid version 1 JSON of its kind, else None."""
     try:
         with open(path, encoding="utf-8") as fh:
             rec = json.load(fh)
     except (OSError, ValueError):
         return None
-    if not isinstance(rec, dict) or type(rec.get("v")) is not int or rec["v"] != 1:
-        return None
-    if any(k not in rec for k in LAUNCH_KEYS[kind]):
-        return None
-    if kind == "launch" and sum(k in rec for k in LAUNCH_SECOND) not in (0, len(LAUNCH_SECOND)):
-        return None
-    if kind != "launch" and (rec["slug"] != slug or rec["attempt"] != attempt):
-        return None
-    if rec.get("spawned") is not None and not isinstance(rec["spawned"], bool):
-        return None
-    if any(rec.get(k) is not None and not isinstance(rec[k], dict) for k in ("asked", "passed", "reported", "usage")):
-        return None
-    for k in USAGE_METRICS:
-        v = (rec.get("usage") or {}).get(k)
-        if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))
-                              or (isinstance(v, float) and not math.isfinite(v))):
-            return None
-    return rec
+    return rec if _launch_ok(rec, kind, slug, attempt) else None
+
+
+def _launches_ok(calls):
+    """True when calls has the shape fold_launches writes."""
+    if not isinstance(calls, list):
+        return False
+    for call in calls:
+        if not isinstance(call, dict) or not isinstance(call.get("unreadable"), list) \
+                or not isinstance(call.get("attempts"), list):
+            return False
+        for a in call["attempts"]:
+            name = a.get("attempt") if isinstance(a, dict) else None
+            named = ATTEMPT_NAME.fullmatch(name) if isinstance(name, str) else None
+            if not named or any(k not in a for k in ("state", "begin", "launch", "receipt")) \
+                    or (a["state"] == "finished") != (a["receipt"] is not None):
+                return False
+            if any(a[k] is not None and not _launch_ok(a[k], k, named.group(1), name)
+                   for k in ("begin", "launch", "receipt")):
+                return False
+    return True
 
 
 def fold_launches(outputs, case):

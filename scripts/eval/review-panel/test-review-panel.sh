@@ -1217,6 +1217,11 @@ eq "fold: a receipt whose passed is a list is listed as unreadable, gives launch
   "$(lu 'r["passed"]=[]; w("codex.7.1.json", r)')" "$UNREAD"
 eq "fold: a receipt whose usage.cost_usd is a string is listed as unreadable, gives launch-receipt-unreadable, and stamp --recheck exits 0" \
   "$(lu 'r["usage"]={"cost_usd": "free"}; w("codex.7.1.json", r)')" "$UNREAD"
+eq "fold: a receipt with spawned true and no passed block is listed as unreadable, gives launch-receipt-unreadable, and stamp --recheck exits 0" \
+  "$(lu 'r["spawned"]=True; r["passed"]=None; w("codex.7.1.json", r)')" "$UNREAD"
+BADM='print("run-manifest-unreadable" in score.provenance_reasons(sys.argv[3]))'
+eq "provenance: a version 2 manifest whose launches block is malformed is unreadable, not a crash" \
+  "$(lnew; lman 'm["cases"]["case-01"]["launches"]=[{"call": 1, "attempts": [{"attempt": "codex"}]}]'; pyscore "$BADM" "$LB")|$(lnew; lman 'm["cases"]["case-01"]["launches"]=[{"call": 1, "unreadable": [], "attempts": [{"attempt": "codex.1.1", "state": "finished", "begin": None, "launch": None, "receipt": None}]}]'; pyscore "$BADM" "$LB")|$(lnew; att 1 codex 1 blr >/dev/null; pyscore "$BADM" "$LB")" "True|True|False"
 eq "fold: a leftover .tmp file is ignored" \
   "$(lnew; att 1 codex 1 blr; printf 'x' > "$LB/case-01.launches/1/codex.4242.1.json.tmp"; lfold '(len(a), u)')" "(1, [])"
 eq "fold: a receipt whose slug is not its file name's, and one whose spawned is the string yes, are each listed as unreadable" \

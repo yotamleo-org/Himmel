@@ -87,7 +87,8 @@ CRITIC_LAUNCH_RECEIPTS=<dir>: every launch attempt leaves <slug>.<pid>.<n>.begin
 .launch.json and .json there (what was asked, what was put on the command
 line, what the tool reported). Unset: no file, the same command lines.
 Exit: 0 = findings emitted (or prompt printed); 1 = invoke failed/malformed
-(fail-open); 2 = usage error. Never call on an empty diff — guard at call site.
+(fail-open); 2 = usage error, or a begin mark that cannot be written. Never
+call on an empty diff — guard at call site.
 EOF
 }
 
