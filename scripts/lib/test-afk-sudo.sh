@@ -2085,13 +2085,20 @@ echo "== HIMMEL-7686: the two hooks reach the helper through sudo -n, end to end
 # A fake sudo on PATH takes the hooks' exact `sudo -n <installed helper> ...` and runs the repo helper in the sandbox.
 mkdir -p "$tmp/fakesudo"
 # shellcheck disable=SC2016 # the fake's own $1 / $2 / $@, not this shell's
-printf '#!/bin/sh\n[ "$1" = -n ] || exit 1\n[ "$2" = /usr/local/libexec/himmel/afk-sudo ] || exit 1\nshift 2\nexec python3 -I "%s" "$@"\n' "$HELPER" > "$tmp/fakesudo/sudo"
+printf '#!/bin/sh\nprintf "%%s\\n" "$HOME" >> "%s/fakesudo/home"\n[ "$1" = -n ] || exit 1\n[ "$2" = /usr/local/libexec/himmel/afk-sudo ] || exit 1\nshift 2\nexec python3 -I "%s" "$@"\n' "$tmp" "$HELPER" > "$tmp/fakesudo/sudo"
 chmod 0755 "$tmp/fakesudo/sudo"
+cat > "$tmp/fakesudo/outbox" <<'STUB'
+#!/bin/sh
+printf '%s\n' "$1" >> "${0%/*}/outbox.log"
+STUB
+chmod 0755 "$tmp/fakesudo/outbox"
+mkdir -p "$tmp/ghome" "$tmp/bridge/consoles"
 # ghook <now-offset> <hook> <command>: feed the hook a Bash payload from a file (GS / GC override session / cwd).
 ghook() {
     jq -n --arg c "$3" --arg s "${GS:-S1}" --arg d "${GC:-$GW}" --arg desc "${GD:-}" \
         '{hook_event_name:"x",tool_name:"Bash",tool_input:({command:$c}+(if $desc == "" then {} else {description:$desc} end)),session_id:$s,cwd:$d,reason:"[Code from External] fetches a package"}' > "$tmp/gpay.json"
-    PATH="$tmp/fakesudo:$PATH" AFK_GRANT_DIR="$R/var/lib/himmel/afk-grants" AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) \
+    HOME="$tmp/ghome" BRIDGE_ROOT="$tmp/bridge" MERGE_BLOCK_ALERT_CMD="$tmp/fakesudo/outbox" \
+        PATH="$tmp/fakesudo:$PATH" AFK_GRANT_DIR="$R/var/lib/himmel/afk-grants" AFK_SUDO_ROOT="$R" AFK_SUDO_NOW=$((T0 + $1)) \
         HIMMEL_CONSOLE_NAME=chief-A TELEGRAM_ENV="$tmp/no-bridge.env" AFK_SUDO_CONFIG="$tmp/no-config.json" \
         bash "$REPO_ROOT/scripts/hooks/$2" < "$tmp/gpay.json" 2>&1
 }
@@ -2100,6 +2107,7 @@ ALLOW='"permissionDecision":"allow"'
 
 new_root ghooks; cfg_grant true; mkdir -p "$R/var/lib/himmel/afk-grants"
 assert_eq "the PermissionDenied hook prints nothing" "" "$(ghook 0 approval-grant-request.sh "$GCMD")"
+assert_eq "RED HIMMEL-12009: the hook runs with the suite's temp HOME, never the real one" "$tmp/ghome" "$(sort -u "$tmp/fakesudo/home" 2>/dev/null)"
 id=$(pending_id)
 assert_contains "the PermissionDenied hook filed the command with root" "$GCMD" "$(tg notice sendMessage text)"
 assert_contains "the hook passed the classifier's reason, shown in plain words" "The classifier says: Code from External — fetches a package" "$(tg notice sendMessage text)"

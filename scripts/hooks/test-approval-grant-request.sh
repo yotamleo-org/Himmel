@@ -14,7 +14,7 @@ FAILED=0
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/approval-grant-request.XXXXXX")" || { echo "FAIL mktemp"; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 
-mkdir -p "$TMP/bin" "$TMP/marks" "$TMP/bridge/consoles"
+mkdir -p "$TMP/bin" "$TMP/marks" "$TMP/bridge/consoles" "$TMP/home"
 cat > "$TMP/bin/sudo" <<STUB
 #!/bin/sh
 case "\$3" in
@@ -32,6 +32,7 @@ cat > "$TMP/bin/curl" <<STUB
 cat > /dev/null
 [ -f "$TMP/slow" ] && sleep 5
 printf '%s\n' "\$*" >> "$TMP/curl"
+printf '%s\n' "\$HOME" >> "$TMP/curl.home"
 STUB
 cat > "$TMP/bin/outbox" <<STUB
 #!/bin/sh
@@ -58,11 +59,12 @@ run() {
     local tool=$1 command=$2 marks=${3:-$TMP/marks} reason=${4:-[Code from External] fetches a package}
     jq -n --arg t "$tool" --arg c "$command" --arg r "$reason" --arg d "${GDESC:-}" \
         '{tool_name:$t,tool_input:({command:$c}+(if $d == "" then {} else {description:$d} end)),session_id:"S1",cwd:"/w",reason:$r}' > "$TMP/payload.json"
-    : > "$TMP/argv"; : > "$TMP/curl"; : > "$TMP/outbox"; rm -f "$TMP/stdin"
+    : > "$TMP/argv"; : > "$TMP/curl"; : > "$TMP/curl.home"; : > "$TMP/outbox"; rm -f "$TMP/stdin"
     for f in "$TMP"/bridge/consoles/*.md; do : > "$f"; done
     printf 'claude\0-n\0%s\0' "$SESSION_N_NAME" > "$TMP/cmdline"
     OUT=$(env -u HIMMEL_CONSOLE_NAME -u CLAUDE_PID ${CHIEF_ENV:+HIMMEL_CONSOLE_NAME=$CHIEF_ENV} \
         ${SESSION_N_NAME:+CLAUDE_PID=1 SESSION_NAME_CMDLINE_FILE=$TMP/cmdline} \
+        HOME="$TMP/home" HIMMEL_CONFIG_DIR="$TMP/home/.himmel" TELEGRAM_ACCESS_PATH="$TMP/home/access.json" CLAUDE_CONFIG_DIR="$TMP/home/.claude" \
         PATH="$TMP/bin:$PATH" AFK_GRANT_DIR="$marks" BRIDGE_ROOT="$TMP/bridge" AFK_SUDO_CONFIG="$TMP/afk-sudo.json" \
         TELEGRAM_ENV="$TMP/bridge.env" AFK_SUDO_POLL_S=0.2 AFK_SUDO_WATCH_MARGIN_S="$MARGIN" \
         MERGE_BLOCK_ALERT_CMD="$TMP/bin/outbox" \
@@ -95,6 +97,7 @@ check "root gets the exact command bytes on stdin" "$(printf '%s' "$CMD" | sha25
 quiet "a pending grant"
 check "a pending grant: one bridge send" "1" "$(printf '%s\n' "$SENT" | grep -c 'chat_id=4242')"
 has "a pending grant: the card goes to the helper's operator chat" "chat_id=4242" "$SENT"
+check "RED HIMMEL-12009: a pending grant: the hook and its waiter run with a temp HOME, never the real one" "$TMP/home" "$(sort -u "$TMP/curl.home")"
 has "RED HIMMEL-10735: a pending grant: the card's line 1 is the exact reply" "text=AFK grant abcdefgh: approve abcdefgh <nonce> <code> → run once · deny abcdefgh <nonce> → refuse" "$SENT"
 has "a pending grant: the card names the session and chief" "session S1 · chief chief-A" "$SENT"
 has "RED HIMMEL-10735: a pending grant: the card shows the command, marked unverified" "Command (unverified): \$ $CMD" "$SENT"
@@ -227,6 +230,65 @@ run Bash "TOKEN=SECRET_VALUE env OTHER=SECRET_VALUE curl https://h/x"
 lacks "RED HIMMEL-10845: an assignment never reaches the line" "SECRET_VALUE" "$BOX"
 has "RED HIMMEL-10845: assignments are skipped to the program" "had \`env curl\`" "$BOX"
 has "RED HIMMEL-10845: a refused request: the chief's bridge inbox gets the same line" "[afk-grant-refused] AFK grant refused" "$(inbox chief-A)"
+run Bash "cd x && npx cowsay run"
+has "RED HIMMEL-12009: a cd <dir> && prefix is skipped to the program" "had \`npx cowsay\` refused" "$BOX"
+run Bash "for f in a b; do npx cowsay \"\$f\"; done"
+has "RED HIMMEL-12009: a for loop names the loop body's program" "had \`npx cowsay\` refused" "$BOX"
+lacks "RED HIMMEL-12009: a for loop is never named for" "had \`for" "$BOX"
+run Bash 'while true; do npx cowsay run; done'
+has "RED HIMMEL-12009: a while loop names the loop body's program" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'for x in do SECRETWORD; do npx cowsay run; done'
+has "RED HIMMEL-12009: a literal do in a loop header never ends the header" "had \`npx cowsay\` refused" "$BOX"
+lacks "RED HIMMEL-12009: a loop header word never reaches the line" "SECRETWORD" "$BOX"
+run Bash 'for f in a b;do npx cowsay run; done'
+has "RED HIMMEL-12009: a compact ;do ends the loop header" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'cd "my dir" && npx cowsay run'
+has "RED HIMMEL-12009: a quoted cd directory is skipped to the program" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'cd -- dir && npx cowsay run'
+has "RED HIMMEL-12009: a cd with an option is skipped to the program" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'for x in "a;do SECRETWORD b"; do npx cowsay run; done'
+has "RED HIMMEL-12009: a loop header with a quote names no program" "had \`unknown\` refused" "$BOX"
+lacks "RED HIMMEL-12009: a quoted loop header word never reaches the line" "SECRETWORD" "$BOX"
+run Bash 'cd "a && b" && npx cowsay run'
+has "RED HIMMEL-12009: a quoted && in a cd directory is not the operator" "had \`npx cowsay\` refused" "$BOX"
+run Bash "cd 'R&D' && npx cowsay run"
+has "RED HIMMEL-12009: a quoted & in a cd directory is not a separator" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'cd "one two three four five" && npx cowsay run'
+has "RED HIMMEL-12009: a long quoted cd directory is skipped to the program" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'cd "a\" && b" && npx cowsay run'
+has "RED HIMMEL-12009: an escaped quote does not end a quoted cd directory" "had \`npx cowsay\` refused" "$BOX"
+run Bash 'for x in "a b";do npx cowsay run; done'
+has "RED HIMMEL-12009: a quoted loop header followed by ;do names no program" "had \`unknown\` refused" "$BOX"
+run Bash 'for x in "a b"\;do SECRETWORD; do npx cowsay run; done'
+has "RED HIMMEL-12009: a loop header with an escape names no program" "had \`unknown\` refused" "$BOX"
+lacks "RED HIMMEL-12009: an escaped-semicolon header word never reaches the line" "SECRETWORD" "$BOX"
+run Bash 'for x in a\\;do npx cowsay run; done'
+has "RED HIMMEL-12009: a loop header with a doubled backslash names no program" "had \`unknown\` refused" "$BOX"
+run Bash "for x in \$(echo a;do SECRETWORD b); do npx cowsay run; done"
+has "RED HIMMEL-12009: a ;do inside a command substitution names no program" "had \`unknown\` refused" "$BOX"
+lacks "RED HIMMEL-12009: a command-substitution header word never reaches the line" "SECRETWORD" "$BOX"
+run Bash 'for x in a #;do SECRETWORD b'
+has "RED HIMMEL-12009: a ;do inside a comment names no program" "had \`unknown\` refused" "$BOX"
+lacks "RED HIMMEL-12009: a comment header word never reaches the line" "SECRETWORD" "$BOX"
+run Bash 'time npx cowsay run'
+has "control HIMMEL-12009: time names itself" "had \`time\` refused" "$BOX"
+run Bash 'cd x; npx cowsay run'
+has "control HIMMEL-12009: a cd ended by a semicolon is not skipped past it" "had \`cd\` refused" "$BOX"
+run Bash 'time -p npx cowsay run'
+has "RED HIMMEL-12009: time names itself, never its option" "had \`time\` refused" "$BOX"
+run Bash "FOO=1 npx cowsay run"
+has "RED HIMMEL-12009: an env-assignment prefix is skipped to the program" "had \`npx cowsay\` refused" "$BOX"
+run Bash "cd x && FOO=1 npx cowsay run"
+has "RED HIMMEL-12009: a cd prefix then an assignment names the program" "had \`npx cowsay\` refused" "$BOX"
+run Bash "npx cowsay run"
+has "control HIMMEL-12009: a plain npx command still names npx" "had \`npx cowsay\` refused" "$BOX"
+run Bash "curl https://h/x"
+has "control HIMMEL-12009: a keyword-free command is unchanged" "had \`curl\` refused" "$BOX"
+run Bash "for"
+has "RED HIMMEL-12009: a command that is only a keyword names no program" "had \`unknown\` refused" "$BOX"
+run Bash "for f in SECRET_VALUE"
+has "RED HIMMEL-12009: a loop header with no body names no program" "had \`unknown\` refused" "$BOX"
+lacks "RED HIMMEL-12009: a loop header never reaches the line" "SECRET_VALUE" "$BOX"
 
 printf 'result=notice-failed id=abcdefgh\n' > "$TMP/reply"
 run Bash "$CMD"
