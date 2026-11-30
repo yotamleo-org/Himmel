@@ -26,7 +26,7 @@ function hookCommands(settings) {
   const hooks = settings && settings.hooks && typeof settings.hooks === "object" ? settings.hooks : {};
   for (const groups of Object.values(hooks)) {
     if (!Array.isArray(groups)) continue;
-    for (const group of groups) for (const h of (group && Array.isArray(group.hooks) ? group.hooks : [])) if (h && typeof h.command === "string") out.push(h.command);
+    for (const group of groups) for (const h of (group && Array.isArray(group.hooks) ? group.hooks : [])) if (h) out.push(typeof h.command === "string" ? h.command : JSON.stringify(h));
   }
   return out;
 }
@@ -64,5 +64,5 @@ if (require.main === module) {
     try { settings = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { console.error("not valid JSON: " + file); process.exit(3); }
   }
   const i = rest.indexOf("--skills");
-  for (const [kind, item] of findings(settings, repoRoot, { noHooks: rest.includes("--no-hooks"), skillsDir: i >= 0 ? rest[i + 1] : "" })) console.log(kind + "\t" + item.replace(/[\t\n]/g, " "));
+  for (const [kind, item] of findings(settings, repoRoot, { noHooks: rest.includes("--no-hooks"), skillsDir: i >= 0 ? rest[i + 1] : "" })) console.log(kind + "\t" + item.replace(/[\u0000-\u001f\u007f]/g, " "));
 }
