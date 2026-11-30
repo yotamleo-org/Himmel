@@ -756,11 +756,13 @@ if want TK1; then
     woke 1 'a wake whose manifest holds 400 closed workers'
     tb=$(tick_bytes)
     if [ "$tb" -le 6144 ]; then pass "TK1 the TICK block is $tb bytes (the full line is $base_bytes), under 6 KB"; else fail "TK1 the TICK block is $tb bytes (the full line is $base_bytes), over 6144"; fi
+    tl=$(tick_of)
+    if [ "${#tl}" -le 4096 ]; then pass "TK1 the TICK line itself is ${#tl} bytes, within its 4096-byte cap"; else fail "TK1 the TICK line is ${#tl} bytes, over 4096"; fi
     contains 'TK1 the live worker stays in workers=' "$(tick_of)" ' workers=N1:FRESH '
     contains 'TK1 the live worker stays in tails=' "$(tick_of)" ' tails=N1:LIVE '
     contains 'TK1 the live worker stays in acts=' "$(tick_of)" ' acts=N1:READY#7 '
     lacks 'TK1 no closed worker is printed' "$OUT" 'X1:WRAPPED'
-    contains 'TK1 the pointer line names the cap, the count and the file' "$OUT" "tick: over the 6144-byte wake cap, left out 400 closed workers; full line in $inbox.wait.tick"
+    contains 'TK1 the pointer line names the cap, the count and the file' "$OUT" "tick: over the 4096-byte TICK cap, left out 400 closed workers; full line in $inbox.wait.tick"
     check 'TK1 the pointer file holds the full line' 1 "$(grep -c 'X400:MERGED#6400' "$inbox.wait.tick" 2>/dev/null)"
 fi
 
@@ -769,7 +771,7 @@ if want TK2; then
 $C2"; aged ci-masked 14@1234567 -; aged ci-masked 15@2345678 -
     tk_line 400 "$TK_L" "$TK_T" "$TK_A" > "$STUB/tick.line"
     woke 1 'the first wake'
-    contains 'TK2 the first wake carries the pointer' "$OUT" 'tick: over the 6144-byte wake cap, left out 400 closed workers'
+    contains 'TK2 the first wake carries the pointer' "$OUT" 'tick: over the 4096-byte TICK cap, left out 400 closed workers'
     woke 2 'the second wake, the same TICK line'
     lacks 'TK2 the second wake prints no closed worker' "$OUT" 'X1:WRAPPED'
     lacks 'TK2 the second wake has no pointer line' "$OUT" 'left out'
@@ -823,10 +825,23 @@ if want TK5; then
     woke 1 'a line over the cap with 300 live workers and no closed one'
     tb=$(tick_bytes)
     if [ "$tb" -le 6144 ]; then pass "TK5 the TICK block is $tb bytes, under 6 KB"; else fail "TK5 the TICK block is $tb bytes, over 6144"; fi
-    contains 'TK5 the pointer names the cut fields, largest first' "$OUT" "tick: over the 6144-byte wake cap, left out fields acts,workers; full line in $inbox.wait.tick"
+    tl=$(tick_of)
+    if [ "${#tl}" -le 4096 ]; then pass "TK5 the TICK line itself is ${#tl} bytes, within its 4096-byte cap"; else fail "TK5 the TICK line is ${#tl} bytes, over 4096"; fi
+    contains 'TK5 the pointer names the cut fields, largest first' "$OUT" "tick: over the 4096-byte TICK cap, left out fields acts,workers; full line in $inbox.wait.tick"
     lacks 'TK5 no closed workers are claimed' "$OUT" 'closed workers'
     contains 'TK5 a small field stays' "$(tick_of)" ' capacity=ok '
     check 'TK5 the pointer file holds the live rows' 1 "$(grep -c 'L300:READY#300' "$inbox.wait.tick" 2>/dev/null)"
+fi
+
+if want TK6; then
+    reset TK6; lists "$C" "$C
+$C2"; aged ci-masked 15@2345678 -
+    tk_line 3 "$TK_L" "$TK_T" "$TK_A" > "$STUB/tick.line"
+    after_sweep 1 'a telegram wake that prints no TICK line'
+    lacks 'TK6 the telegram wake prints no TICK line' "$OUT" 'TICK 03:00'
+    check 'TK6 and marks no closed worker as shown' 0 "$(wc -c < "$inbox.wait.tick-shown" 2>/dev/null || echo 0)"
+    woke 2 'the next wake that prints the TICK line'
+    contains 'TK6 the closed workers are still shown there' "$(tick_of)" ' workers=X1:WRAPPED,X2:WRAPPED,X3:WRAPPED,N1:FRESH '
 fi
 
 if [ "$fails" -ne 0 ]; then printf '%s FAILED\n' "$fails"; exit 1; fi
