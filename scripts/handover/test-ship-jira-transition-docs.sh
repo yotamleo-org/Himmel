@@ -83,9 +83,12 @@ contains 'brief template: no means the ticket spans further PRs' "$brief" 'furth
 contains 'brief template explains why the line is load-bearing' "$brief" 'five were closed by hand'
 
 # --- 4. the chief docs restate the merge: keep them in step ---------------
-for pair in "chief-template.md Merges:$CHIEF" "running-a-chief.md Merges:$RUNNING"; do
+for pair in "chief-sections/merge-go.md Merges:$DOCS/handover/chief-sections/merge-go.md" "running-a-chief.md Merges:$RUNNING"; do
     label="${pair%%:*}"; file="${pair#*:}"
-    merges="$(section "$file" '^## Merges')"
+    case "$file" in
+        */merge-go.md) merges="$(cat "$file")" ;;
+        *) merges="$(section "$file" '^## Merges')" ;;
+    esac
     contains "$label names completes-ticket" "$merges" 'completes-ticket'
     contains "$label names --jira-transition" "$merges" '--jira-transition'
     contains "$label keeps the post-merge re-read of a multi-key PR" "$merges" 're-read'

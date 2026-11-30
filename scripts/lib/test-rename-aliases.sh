@@ -665,9 +665,9 @@ python3 -I - "$ROOT/scripts/handover/chief-kit/action-zero.sh" "$FT/action-zero/
 import pathlib
 import sys
 source = pathlib.Path(sys.argv[1]).read_text()
-arm = '        --render-workers) render=1; shift ;;'
+arm = '        --render-workers) render=1; inner+=("$1"); shift ;;'
 assert source.count(arm) == 1
-pathlib.Path(sys.argv[2]).write_text(source.replace(arm, '        --render-workers|--render-legs) render=1; shift ;;'))
+pathlib.Path(sys.argv[2]).write_text(source.replace(arm, '        --render-workers|--render-legs) render=1; inner+=("$1"); shift ;;'))
 PY
 check "action-zero silent-alias mutant was built" 0 "$?"
 action_zero_rejects() {

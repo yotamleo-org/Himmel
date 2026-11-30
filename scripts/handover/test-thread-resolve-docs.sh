@@ -67,7 +67,7 @@ contains 'shell section: one literal call per thread' "$shell" 'one literal call
 contains 'shell section: the chief resolves a denied thread itself' "$shell" 'the chief verifies each thread against the head and resolves it itself'
 
 # --- 3. chief template + merges section: the chief resolves, never the operator
-merges_tpl="$(section "$CHIEF" '^## Merges')"
+merges_tpl="$(cat "$DOCS/handover/chief-sections/merge-go.md")"
 contains 'chief template Merges names BLOCKED resolve' "$merges_tpl" 'BLOCKED resolve'
 contains 'chief template Merges: never the operator' "$merges_tpl" 'never the operator'
 merges="$(cat "$MERGES")"

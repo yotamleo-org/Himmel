@@ -287,3 +287,7 @@ under the anchor's specs root makes every key of the record read `SPEC-STALE`, t
 cannot be re-signed while it exists: a supersession is itself a fresh group signing, so it must keep every key of the old
 record and releases no member. The check covers only the anchor's specs root; a member ledger under another specs root
 is not seen. No ledger is deleted to recover signability, and no automatic recovery is described or built.
+
+## Inbox routing
+
+Moved from ACTION ZERO step 11. `/chief` or `chief:<project>` reaches the newest chief, who owns it, asking older ones by bus. The bridge appends only to an existing inbox, so the waiter makes it first. A Stop hook stops the turn once when a Telegram line got no `reply`.
