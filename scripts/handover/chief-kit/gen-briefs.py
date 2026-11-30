@@ -1321,6 +1321,49 @@ def folded_block(k, path, label):
     return '> **Folded critic findings:** none recorded (%s has no round ledger)' % key
 
 
+def _open_blocking(kind, row):
+    out = []
+    closure = row.get('mode') == 'closure'
+    for f in row.get('findings') or []:
+        if not isinstance(f, dict) or not f.get('id'):
+            continue
+        if closure:
+            blocking = f.get('class') in ('reopens', 'regression', 'regression-unverified')
+        else:
+            blocking = f.get('severity') == 'major' or bool(f.get('reopens')) or bool(f.get('regression'))
+        if blocking:
+            out.append('%s (%s, %s round %s)' % (f['id'], f.get('severity') or f.get('class') or 'unrated', kind, row.get('round')))
+    out.extend('%s (unrated, %s round %s)' % (i, kind, row.get('round')) for i in row.get('unrated_ids') or [])
+    return out
+
+
+def handoff_block(key, s):
+    latest = s.get('latest') if isinstance(s.get('latest'), dict) else {}
+    returns, open_found, sealed = [], [], []
+    for kind in ('spec', 'plan'):
+        rows = latest.get(kind)
+        rows = [rows] if isinstance(rows, dict) else rows if isinstance(rows, list) else []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            rnd = row.get('round') or s.get(kind)
+            if row.get('verdict_path'):
+                returns.append('%s round %s: %s' % (kind, rnd, row['verdict_path']))
+            open_found.extend(_open_blocking(kind, dict(row, round=rnd)))
+            for seal in [row] if row.get('read_path') else row.get('seals') or []:
+                if isinstance(seal, dict) and seal.get('read_path') and seal.get('read_sha'):
+                    sealed.append('sha256sum %s (sealed at %s)' % (shlex.quote(seal['read_path']), seal['read_sha']))
+    if not returns:
+        return None
+    return ('> **Round hand-off:** %s is at writer round %s (spec %s, plan %s), next round: %s. Start from this block instead of reading the ticket, spec and plan in full; read the ticket comments newer than the last return.\n'
+            '> - Last returns: %s\n'
+            '> - Open blocking findings: %s\n'
+            '> - Diff since the last seal: a file whose sha256 differs from the sealed one changed after its seal: %s\n'
+            '> The critic still reads the whole file in every full round; this block shortens your start, not the critic\'s read.'
+            % (key, s.get('writer'), s.get('spec'), s.get('plan'), s.get('next'),
+               '; '.join(returns), '; '.join(open_found) or 'none', '; '.join(sealed) or 'none recorded'))
+
+
 def writer_round_gate(l, ctx):
     label = l['label']
     sp = l.get('series_plan')
@@ -1341,7 +1384,7 @@ def writer_round_gate(l, ctx):
             die("worker %s: a writer leg writes only its own keys' specs: %s is %s" % (label, tok, key))
         if (key, '/'.join(parts[:i + 1])) not in legs:
             legs.append((key, '/'.join(parts[:i + 1])))
-    lines = []
+    lines, handoffs, handed, bare = [], [], set(), set()
     for key, root in legs:
         out = run_route(label, ['round-status', key, '--specs', root, '--json'])
         try:
@@ -1365,6 +1408,17 @@ def writer_round_gate(l, ctx):
             lines.append('> **Round:** %s writer round %s is a closure check: dispatch the critic with chief-route.ts closure-pack as general-purpose on sonnet at high effort with an EFFORT: line, never a judge agent' % (key, m.group(1)))
         elif nxt != 'full':
             die('worker %s: chief-route.ts round-status %s gave next=%r, not full, closure or none' % (label, key, nxt))
+        if l.get('leg_kind') == 'design' and isinstance(s.get('writer'), int) and s['writer'] >= 1:
+            block = handoff_block(key, s)
+            if block:
+                handoffs.append((key, block))
+                handed.add(key)
+                continue
+        bare.add(key)
+    handoffs = [b for k, b in handoffs if k not in bare]
+    if handoffs:
+        l['handoff_block'] = '\n\n'.join(handoffs) + '\n\n'
+        l['handoff_covers_all'] = set(keys) <= handed - bare
     if lines:
         l['core_lines'] = (l.get('core_lines') or '\n') + '\n'.join(lines) + '\n'
 
@@ -2514,9 +2568,9 @@ template_version: 3
 > - **Reporting:** BLOCKED / permission prompt / question → the chief first (SendMessage). Never stop on AskUserQuestion. Doc bullets record plain facts; token quote-backs go in your SendMessage reply.
 > - **Shape denials:** rewrite as one literal command, retry once. Edit files with the Edit tool; a script that must name a seam variable, `unset` or `-u` goes in a file run as `python3 -I <file>`, never a heredoc or `perl -pi` on the command line.
 {abline}{ctx1mline}{maintline}{tierline}{legline}{liveline}{ctline}{seriesline}{coreline}{gatelines}{proofline}
-> **Why (read the ticket(s) first, including comments: {gets}):** {why}
+> **Why ({whyhead}: {gets}):** {why}
 
-> **Prior art:** {prior}
+{handoffblock}> **Prior art:** {prior}
 > {search}
 
 {partialblock}""", """> **Contract:**
@@ -2539,7 +2593,9 @@ template_version: 3
 
 {foldblock}## Results (newest at the bottom)
 """]
-    kw = dict(foldblock=l.get('fold_block', ''),wt=l['wt'], desc=fm_scalar(l['desc']), keystr=' + '.join(keys), title=l['title'], n=n, model=l['model'], lane=l.get('lane', 'native'), date=ctx['date'],
+    kw = dict(foldblock=l.get('fold_block', ''), handoffblock=l.get('handoff_block', ''),
+           whyhead='start from the round hand-off below, then the ticket(s) comments newer than the last return' if l.get('handoff_covers_all') else 'read the ticket(s) first, including comments',
+           wt=l['wt'], desc=fm_scalar(l['desc']), keystr=' + '.join(keys), title=l['title'], n=n, model=l['model'], lane=l.get('lane', 'native'), date=ctx['date'],
            branch=l['branch'], cutline=('resumes at `%s` (%s)' % l['resumed']) if l.get('resumed') else 'cut from `%s`' % ctx['base'], nonce=l['nonce'], chief=ctx['chief'], hroot=ctx['hroot'], doc=shlex.quote(os.path.join(ctx['bucket'], l['stem'] + '.md')),
            hookline=HOOK_LINE if l['hook'] else PLAIN_LINE, gets=gets, why=l['why'], prior=l['prior'], search=search_directive(l, ctx),
            extra=l.get('extra', ''), envline=(' ' + ENV_LINE) if l.get('env') else '', commit=l['commit'], judge=JUDGE_LINE if l['judge'] else TRUST_LINE,

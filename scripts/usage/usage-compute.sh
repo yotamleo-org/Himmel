@@ -573,7 +573,7 @@ build_window() {
     echo "usage-compute: note: $(wc -l < "$WORK/pending.txt" | tr -d ' ') unit(s) pending in window $day: a transcript of an old-format state is gone, their rows stay as they were" >&2
   fi
 
-  rm -rf "$WORK/shim"; mkdir -p "$WORK/shim"; : > "$WORK/wtable.md"
+  rm -rf "$WORK/shim"; mkdir -p "$WORK/shim"; : > "$WORK/wtable.md"; echo '[]' > "$WORK/unreadable.json"
   if [ "$nu" -gt 0 ]; then
     jq -r 'to_entries[] | .key as $i | .value.unit as $u | .value.files[]
       | (.rel | split("/") | last) as $b
@@ -583,11 +583,25 @@ build_window() {
     done < "$WORK/shimlist"
     BA_ARGS=("$WORK/shim")
     [ -z "$SINCE" ] || BA_ARGS+=(--since "$SINCE")
-    bash "$BANK" "${BA_ARGS[@]}" > "$WORK/wtable.md" || die "bank-attribution failed in window $day (incomplete totals refused)"
+    rc=0
+    bash "$BANK" "${BA_ARGS[@]}" > "$WORK/wtable.md" 2> "$WORK/bank.err" || rc=$?
+    cat "$WORK/bank.err" >&2
+    if [ "$rc" = 2 ]; then
+      { grep -a '^bank-attribution: skipped unreadable' "$WORK/bank.err" || true; } > "$WORK/unr-lines.txt"
+      sed -n 's|.*/shim/u\([0-9][0-9]*\)-.*|\1|p' "$WORK/unr-lines.txt" > "$WORK/unr.txt"
+      if [ ! -s "$WORK/unr.txt" ] || [ "$(wc -l < "$WORK/unr-lines.txt" | tr -d ' ')" != "$(wc -l < "$WORK/unr.txt" | tr -d ' ')" ]; then
+        die "bank-attribution skipped a transcript it did not name in window $day (incomplete totals refused)"
+      fi
+      jq -Rn --slurpfile wu "$WORK/wunits.json" '[inputs | tonumber | $wu[0][.].unit] | unique' "$WORK/unr.txt" > "$WORK/unreadable.json" \
+        || die "cannot name the unreadable sessions in window $day"
+      echo "usage-compute: note: $(jq 'length' "$WORK/unreadable.json") session(s) with an unreadable transcript in window $day: their ticket totals leave that transcript out, their phase-cost rows are kept" >&2
+    elif [ "$rc" != 0 ]; then
+      die "bank-attribution failed in window $day (incomplete totals refused)"
+    fi
   fi
   # shellcheck disable=SC2016  # jq's own $vars
   jq -n --rawfile table "$WORK/wtable.md" --slurpfile ck "$WORK/ck-in.json" --slurpfile wu "$WORK/wunits.json" \
-    --slurpfile gone "$WORK/wgone.json" --slurpfile pend "$WORK/pending.json" --arg day "$day" '
+    --slurpfile gone "$WORK/wgone.json" --slurpfile pend "$WORK/pending.json" --slurpfile unr "$WORK/unreadable.json" --arg day "$day" '
     $wu[0] as $units
     | ( [ $table | split("\n")[] | select(startswith("| ") and (startswith("| session |") | not) and (startswith("| **total") | not))
           | . as $l | (.[2:-2] | split(" | ")[1] | capture("^u(?<i>[0-9]+)-").i | tonumber) as $i | { u: $units[$i].unit, l: $l } ]
@@ -596,6 +610,8 @@ build_window() {
     | .units = ((.units | delpaths([ $gone[0][] | [.] ])) + ($units | map({ key: .unit, value: { fp: .fp, rows: ($rows[.unit] // []) } }) | from_entries))
     | .pending_legacy = ((((.pending_legacy // []) - ($units | map(.unit)) - $gone[0]) + $pend[0]) | unique)
     | .pending_legacy_files = (.pending_legacy | length)
+    | .unreadable = ((((.unreadable // []) - ($units | map(.unit)) - $gone[0]) + $unr[0]) | unique)
+    | .unreadable_files = (.unreadable | length)
     | if $day == "none" then . else .last_window = $day end' > "$WORK/ck-new.json" || die "cannot update the checkpoint in window $day"
 
   rm -rf "$WORK/wst"; mkdir "$WORK/wst"

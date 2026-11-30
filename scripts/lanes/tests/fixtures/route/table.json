@@ -1,11 +1,6 @@
 {
   "version": "fixture-1",
   "classes": ["leaf", "standard", "deep", "top"],
-  "class_table": {
-    "native": { "leaf": "haiku", "standard": "sonnet", "deep": "opus", "top": "fable" },
-    "ext-a": { "standard": ["a1"], "deep": ["a2"] },
-    "ext-b": { "standard": ["b1"] }
-  },
   "alias": { "haiku": "claude-haiku-5-5", "sonnet": "claude-sonnet-5-5", "opus": "claude-opus-5-5", "fable": "claude-fable-5-2" },
   "efforts": ["low", "medium", "high", "xhigh"],
   "ladder": ["leaf:low", "leaf:medium", "standard:medium", "standard:high", "deep:medium", "deep:high", "top:medium", "top:high", "top:xhigh"],

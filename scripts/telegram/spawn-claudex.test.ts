@@ -44,6 +44,7 @@ import {
   MAX_UNPERSISTED_LOG_BYTES,
   detectNonPrimaryCwd,
   refuseNonPrimaryCwd,
+  CODEX_MODELS,
 } from "./spawn-claudex";
 import { BASH_BIN } from "./run";
 import { resolveFailfastWindowMs, resolveProfileSettings, transcriptDirFor } from "./spawn-common";
@@ -2359,4 +2360,10 @@ test("claudex session root: default is outside any .claude dir (a worker cannot 
     expect(out(["primary"])).toBe("/x/env/claudex-sessions");
     expect(out(["primary", "--no-env"])).toBe(claudexSessionRoots().primary);
   } finally { if (prev !== undefined) process.env.BRIDGE_ROOT = prev; }
+});
+
+test("the claudex model list is the model list of the claudex lane in the lane list", () => {
+  const lanes = JSON.parse(readFileSync(join(import.meta.dir, "..", "lanes", "lanes.json"), "utf8")).lanes;
+  const held = lanes.find((l: { id: string }) => l.id === "claudex").models.map((m: { id: string }) => m.id);
+  expect([...CODEX_MODELS]).toEqual(held);
 });
