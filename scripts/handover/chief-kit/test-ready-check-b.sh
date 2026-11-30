@@ -811,6 +811,7 @@ OWN_BODY_91='## Ticket coverage\n- codex-9: deferred -> HIMMEL-200\n'
 OWN_PASS='[PASS] 7. ticket coverage: every ask is done or deferred to an open ticket'
 OWN_OLD='no coverage line defers to it'
 OWN_MSG200='HIMMEL-200 is deferred in the CR ledger'
+OWN_MSG100='HIMMEL-100 is deferred in the CR ledger'
 OWN_MSGWRAP='HIMMEL-18446744073709551716 is deferred in the CR ledger'
 own7() {
     local name="$1" mode="$2" out m
@@ -858,6 +859,13 @@ s_C4() { own_row codex-c4 sug deferred HIMMEL-200 polish; own_row codex-c4h - de
 s_C5() { own_row codex-c5a sug deferred HIMMEL-200 polish; own_row codex-c5b sug deferred HIMMEL-200 polish; }
 s_C6() { STUB_PR_BRANCH=chore/no-key; seed_deferral HIMMEL-200; }
 s_C7() { own_row codex-c7 sug deferred HIMMEL-18446744073709551716 polish; }
+s_C8() {
+    mkdir -p "$tmp/own-bin"
+    printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *"--json headRefName"*) printf "feat/himmel-100-partial"; exit 1 ;; esac' "exec \"$tmp/bin/gh\" \"\$@\"" > "$tmp/own-bin/gh"
+    chmod +x "$tmp/own-bin/gh"
+    PATH="$tmp/own-bin:$PATH"
+    seed_deferral HIMMEL-100
+}
 for own_m in no yes only7; do
     own7 D1 "$own_m" "$OWN_BODY_OWED" s_D1 PASS codex-HIMMEL-100 -; own_polish_line "D1 [$own_m]"; check "D1 [$own_m]: the PASS line is today's" "$OWN_V" "$OWN_PASS"
     own7 D1b "$own_m" "$OWN_BODY_OWED" s_D1b PASS codex-1 -; own_polish_line "D1b [$own_m]"; check "D1b [$own_m]: the PASS line is today's" "$OWN_V" "$OWN_PASS"
@@ -891,6 +899,7 @@ for own_m in no yes only7; do
     check "C5 [$own_m]: that message once for two findings" "$(own_cnt "$OWN_V" "$OWN_MSG200")" "1"
     own7 C6 "$own_m" "$OWN_BODY_OWED" s_C6 FAIL "$OWN_MSG200" -
     own7 C7 "$own_m" "$OWN_BODY_OWED" s_C7 FAIL "$OWN_MSGWRAP" -
+    [ "$own_m" != only7 ] || own7 C8 "$own_m" "$OWN_BODY_OWED" s_C8 FAIL "$OWN_MSG100" -
 done
 
 echo "---"

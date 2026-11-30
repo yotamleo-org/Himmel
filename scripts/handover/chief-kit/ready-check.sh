@@ -1306,10 +1306,11 @@ else
     cov_bad=""; cov_shape=0; cov_body_keys=""; cov_wdues=""; cov_adm=""
     # A deferral must land on a residual-verb ticket or one that predates this PR's own.
     if [ "$ONLY7" -eq 1 ]; then
-        cov_pr_branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName' | tr -d '\r')
+        if ! cov_pr_branch=$("$GH" pr view "$PR" --repo "$nwo" --json headRefName --jq '.headRefName'); then cov_pr_branch=""; fi
     else
-        cov_pr_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty')
+        if ! cov_pr_branch=$(printf '%s' "$snapshot" | jq -r '.[0].headRefName // empty'); then cov_pr_branch=""; fi
     fi
+    cov_pr_branch=${cov_pr_branch//$'\r'/}
     cov_own=$(cov_own_of "$cov_pr_branch")
     # an owed line is decided by the anchor's reader alone (the one grammar owner, as item 17 reads it): item 7 checks only its window
     cov_reader="${READY_CHECK_ANCHOR:-$(cd "$SELF_DIR/../../.." && pwd)}/scripts/lib/pr_remainder.py"
