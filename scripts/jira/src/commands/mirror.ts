@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { request, projectKey } from '../client.js';
+import { request, projectKey, myself, fleetAssignees } from '../client.js';
 import { adfToPlainText } from '../adf-render.js';
 import type { ADFDocument } from '../adf-render.js';
 import { fetchAllComments } from './comments.js';
@@ -19,7 +19,7 @@ const OVERLAP_MINUTES = 10;
 const COLLECTION = 'jira-himmel';
 const DELETE_SAFETY_RATIO = 0.5;
 const BASE_FIELDS =
-  'summary,status,issuetype,priority,labels,fixVersions,parent,created,updated,resolution,resolutiondate,issuelinks,description,comment';
+  'summary,status,issuetype,priority,labels,fixVersions,parent,created,updated,resolution,resolutiondate,issuelinks,description,comment,assignee';
 const fieldList = (): string => BASE_FIELDS + (sectorField() ? `,${sectorField()}` : '');
 
 interface Named { name?: string; displayName?: string }
@@ -33,6 +33,7 @@ export interface MirrorIssue {
     labels?: string[];
     fixVersions?: Named[];
     parent?: { key?: string } | null;
+    assignee?: { accountId?: string } | null;
     created?: string;
     updated?: string;
     resolution?: Named | null;
@@ -92,8 +93,8 @@ function linkGroups(issue: MirrorIssue): { blocks: string[]; blocked_by: string[
   return g;
 }
 
-export interface PriorLinks { blockedBy: string[]; linkSeen: Record<string, string> }
-export interface RunContext { now: Date; lastSync: string | null }
+export interface PriorLinks { blockedBy: string[]; linkSeen: Record<string, string>; holder: string | null }
+export interface RunContext { now: Date; lastSync: string | null; me?: string | null; fleetIds?: string[] }
 
 const isoSeconds = (d: Date): string => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
 
@@ -108,10 +109,18 @@ export function readPriorLinks(text: string): PriorLinks | null {
     const seen = seenLine ? (JSON.parse(seenLine[1]) as Record<string, unknown>) : {};
     const linkSeen: Record<string, string> = {};
     for (const [key, at] of Object.entries(seen)) if (typeof at === 'string') linkSeen[key] = at;
-    return { blockedBy: blockedBy.map(String), linkSeen };
+    const holder = /^holder: "(fleet|other)"$/m.exec(head)?.[1] ?? null;
+    return { blockedBy: blockedBy.map(String), linkSeen, holder };
   } catch {
     return null;
   }
+}
+
+function holderOf(accountId: string | undefined, prior: PriorLinks | null | undefined, ctx: RunContext | undefined): string | null {
+  if (!accountId) return null;
+  if (accountId === ctx?.me || ctx?.fleetIds?.includes(accountId)) return 'fleet';
+  if (ctx?.me) return 'other';
+  return prior?.holder === 'other' ? 'other' : null;
 }
 
 function linkSeenOf(blockedBy: string[], prior: PriorLinks | null | undefined, ctx: RunContext | undefined, created: string | undefined): Record<string, string> {
@@ -135,6 +144,7 @@ export function renderIssue(
 ): string {
   const f = issue.fields;
   const links = linkGroups(issue);
+  const holder = holderOf(f.assignee?.accountId, prior, ctx);
   const fm = [
     '---',
     `key: ${q(issue.key)}`,
@@ -150,6 +160,7 @@ export function renderIssue(
     `resolution: ${q(f.resolution?.name)}`,
     `resolved: ${q(f.resolutiondate)}`,
     ...(sectorField() ? [`sector: ${q(sectorOf(f as Record<string, unknown>))}`] : []),
+    ...(holder ? [`holder: ${q(holder)}`] : []),
     'links:',
     `  blocks: ${list(links.blocks)}`,
     `  blocked_by: ${list(links.blocked_by)}`,
@@ -249,6 +260,8 @@ export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorRe
     mode, fetched: 0, written: 0, unchanged: 0, deleted: 0, deleteSkipped: null, mirrorCount: 0, jiraTotal: null,
   };
   const fullKeys = new Set<string>();
+  const me = await myself(req).then((m) => m.accountId || null, () => null);
+  const fleetIds = fleetAssignees();
   const chunk = Math.max(1, Math.floor(opts.concurrency || 5));
 
   const writeIssue = async (issue: MirrorIssue): Promise<void> => {
@@ -259,7 +272,7 @@ export async function runMirror(opts: MirrorOptions, req: Req): Promise<MirrorRe
       (c?.total ?? 0) === 0 ? [] : embedded.length >= (c?.total ?? 0) ? embedded : await fetchAllComments(issue.key, req);
     const path = join(root, `${issue.key}.md`);
     const old = existsSync(path) ? readFileSync(path, 'utf8') : null;
-    const md = renderIssue(issue, comments, old === null ? null : readPriorLinks(old), { now: now(), lastSync });
+    const md = renderIssue(issue, comments, old === null ? null : readPriorLinks(old), { now: now(), lastSync, me, fleetIds });
     if (old === md) res.unchanged++;
     else {
       writeFileAtomic(path, md);

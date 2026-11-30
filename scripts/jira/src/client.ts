@@ -15,7 +15,7 @@ const DOTENV_KEYS = new Set([
   'JIRA_SEVERITY_FIELD', 'JIRA_BOARD_ID', 'CONFLUENCE_EMAIL', 'CONFLUENCE_API_TOKEN',
 ]);
 
-const CONFIG_KEYS = new Set(['JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_PROJECT_KEY', 'JIRA_ALLOW_HOST']);
+const CONFIG_KEYS = new Set(['JIRA_BASE_URL', 'JIRA_EMAIL', 'JIRA_PROJECT_KEY', 'JIRA_ALLOW_HOST', 'FLEET_ASSIGNEES']);
 
 // The credentials a station secrets move takes out of .env. The one resolver is asked before
 // .env is read (environment, credentials directory, keyring, then .env), so a
@@ -441,6 +441,14 @@ export async function downloadTo(fullUrl: string, outPath: string, auth: string 
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${buf.toString('utf8', 0, 500)}`);
   writeFileSync(outPath, buf);
   return buf.length;
+}
+
+export const myself = (req: typeof request = request): Promise<{ accountId: string }> =>
+  req<{ accountId: string }>('GET', '/myself');
+
+export function fleetAssignees(): string[] {
+  ensureEnvLoaded();
+  return (process.env.FLEET_ASSIGNEES ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 }
 
 // Jira accountIds are 24-hex or "<provider>:<uuid>"; an '@' means it's an email.

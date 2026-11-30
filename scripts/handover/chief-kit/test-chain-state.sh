@@ -30,7 +30,7 @@ reg() {
 reset() { rm -rf "$M" "$S"; mkdir -p "$M" "$S"; reg; }
 
 issue() {
-    local key="$1" status="$2" type=Task parent=null labels='[]' versions='["v1"]' bb='[]' seen='{}' title='' resolved=null cat kv
+    local key="$1" status="$2" type=Task parent=null labels='[]' versions='["v1"]' bb='[]' seen='{}' title='' resolved=null hline='' cat kv
     shift 2
     for kv in "$@"; do
         case "$kv" in
@@ -42,12 +42,13 @@ issue() {
             seen=*) seen="${kv#*=}" ;;
             title=*) title="${kv#*=}" ;;
             resolved=*) resolved="\"${kv#*=}\"" ;;
+            holder=*) hline=$'\n'"holder: \"${kv#*=}\"" ;;
         esac
     done
     [ -n "$title" ] || title="title of $key"
     case "$status" in Done) cat=Done ;; "To Do") cat="To Do" ;; *) cat="In Progress" ;; esac
-    printf -- '---\nkey: "%s"\ntype: "%s"\nstatus: "%s"\nstatusCategory: "%s"\nlabels: %s\nfixVersions: %s\nparent: %s\nresolved: %s\nlinks:\n  blocks: []\n  blocked_by: %s\n  link_seen: %s\n  relates: []\n---\n\n# %s: %s\n' \
-        "$key" "$type" "$status" "$cat" "$labels" "$versions" "$parent" "$resolved" "$bb" "$seen" "$key" "$title" > "$M/$key.md"
+    printf -- '---\nkey: "%s"\ntype: "%s"\nstatus: "%s"\nstatusCategory: "%s"\nlabels: %s\nfixVersions: %s\nparent: %s\nresolved: %s%s\nlinks:\n  blocks: []\n  blocked_by: %s\n  link_seen: %s\n  relates: []\n---\n\n# %s: %s\n' \
+        "$key" "$type" "$status" "$cat" "$labels" "$versions" "$parent" "$resolved" "$hline" "$bb" "$seen" "$key" "$title" > "$M/$key.md"
 }
 ev() { printf '%s\n' "$1" >> "$S/status-events.jsonl"; }
 cl() { printf '%s\n' "$1" >> "$S/chain-log.jsonl"; }
@@ -381,6 +382,19 @@ check "P5 order: a link with no time reads link-age-unknown" "$(tk "$KP"-331 .ch
 check "P5 order: all blockers complete at the merge reads order-held whatever the link time" "$(tk "$KP"-341 .check.result)" "order-held"
 check "P5 order: order-held reads done, order held" "$(tk "$KP"-341 .state)" "done · order held"
 check "P5 order: every derived chain has source links" "$(q '[.chains[].source] | unique | join(",")')" "links"
+
+reset
+reg chain-hold=1,2,3,4
+issue HIMMEL-1 "To Do" labels='["chain-hold"]' holder=other
+issue HIMMEL-2 "To Do" labels='["chain-hold"]' holder=fleet
+issue HIMMEL-3 "To Do" labels='["chain-hold"]'
+issue HIMMEL-4 "To Do" labels='["chain-hold"]' holder=somebody
+cs
+check "P7 holder: a ticket another contributor holds carries holder other" "$(tk "$KP"-1 .holder)" "other"
+check "P7 holder: a ticket the fleet holds carries holder fleet" "$(tk "$KP"-2 .holder)" "fleet"
+check "P7 holder: a ticket with no holder line carries an empty holder" "$(tk "$KP"-3 .holder)" ""
+check "P7 holder: an unknown holder word reads as empty" "$(tk "$KP"-4 .holder)" ""
+check "P7 holder: the state word is unchanged by the holder" "$(tk "$KP"-1 .state)" "can launch"
 
 KH="$tmp/key-home" KC="$tmp/key-conf" KCACHE="$tmp/key-cache" K2=HIMMEL-2
 mkdir -p "$KH/.himmel/state/jira-mirror/CONFKEY" "$KC" "$KCACHE"
