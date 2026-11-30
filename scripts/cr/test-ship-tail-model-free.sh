@@ -142,7 +142,7 @@ launch_state() {
     out="$(launch_argv "$1")"
     n="$(printf '%s\n' "$out" | grep -c .)"
     if [ "$n" -lt 2 ]; then echo "found-$n-launches"; return; fi
-    if printf '%s\n' "$out" | grep -Eiq -- '(--[a-z-]*(model|judge)|[A-Z_]*(MODEL|JUDGE)[A-Z_]*=)'; then echo model-flag; else echo clean; fi
+    if grep -Eiq -- '(--[a-z-]*(model|judge)|[A-Z_]*(MODEL|JUDGE)[A-Z_]*=)' <<<"$out"; then echo model-flag; else echo clean; fi
 }
 
 REL_TS="$REPO/scripts/jira/src/commands/release.ts"
