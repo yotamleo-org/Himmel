@@ -52,6 +52,28 @@ test('(d) control: an Opus call still costs the Opus rate to the cent', () => {
   assert.equal(opus.output, 20);
 });
 
+test('a Haiku 5.5 turn of 100k prompt tokens or fewer is priced at the low tier, a larger one at the over-100k rates', () => {
+  const small = priceCall({ model: 'claude-haiku-5-5', usage: { input_tokens: 25_000, output_tokens: 10_000 } }, rows);
+  assert.ok(Math.abs(small.usd - (25_000 * 0.10 + 10_000 * 0.50) / M) < 1e-12, `small ${small.usd}`);
+  const big = priceCall({ model: 'claude-haiku-5-5', usage: { input_tokens: 120_000, output_tokens: 10_000 } }, rows);
+  assert.ok(Math.abs(big.usd - (120_000 * 0.50 + 10_000 * 2.50) / M) < 1e-12, `big ${big.usd}`);
+  const cached = priceCall({ model: 'claude-haiku-5-5', usage: { input_tokens: 1_000, output_tokens: 0, cache_read_input_tokens: 98_000, cache_creation_input_tokens: 1_000 } }, rows);
+  assert.ok(Math.abs(cached.usd - (1_000 * 0.10 + 98_000 * 0.01 + 1_000 * 0.125) / M) < 1e-12, `cached ${cached.usd}`);
+  const over = priceCall({ model: 'claude-haiku-5-5', usage: { input_tokens: 1_000, cache_read_input_tokens: 99_000, cache_creation_input_tokens: 1_001 } }, rows);
+  assert.ok(Math.abs(over.usd - (1_000 * 0.50 + 99_000 * 0.05 + 1_001 * 0.625) / M) < 1e-12, `over ${over.usd}`);
+});
+
+test('transcripts mode prices a small Haiku 5.5 turn at the low tier', () => {
+  const root = mkdtempSync(join(tmpdir(), 'model-price-'));
+  try {
+    writeTranscript(join(root, 'proj'), 's1.jsonl', [rec(1, 'claude-haiku-5-5', { input_tokens: 25_000, output_tokens: 10_000 })]);
+    const res = priceTranscripts(root, rows);
+    assert.ok(Math.abs(res.perModel['claude-haiku-5-5'].usd - (25_000 * 0.10 + 10_000 * 0.50) / M) < 1e-12);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('(e) a Fable 5.2 call is priced at its own row, not unpriced and not at the Fable 5.1 rate', () => {
   const fable52 = priceFor('claude-fable-5-2', rows);
   assert.ok(fable52, 'no claude-fable-5-2 row');
