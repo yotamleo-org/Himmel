@@ -151,7 +151,7 @@ unread() {
     local b i=0 off
     scan
     BUS_STALE=0
-    # A bus count that cannot be read types no wake on its own: sending nothing is the safe side.
+    # An unreadable count means no wake: sending nothing is the safe side.
     if [ -n "$BUS_STAMP" ] && [ "$BUS_STAMP" = "$last_stamp" ] && [ -n "$last_b" ]; then
         b="$last_b"
     else
