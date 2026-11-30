@@ -16,7 +16,7 @@
 
 Exit 0 ok, 2 usage, 3 refusal (with a one-line reason on stderr).
 """
-import argparse, hashlib, json, os, re, shutil, sqlite3, subprocess, sys, tempfile, time
+import argparse, hashlib, json, os, re, shlex, shutil, sqlite3, subprocess, sys, tempfile, time
 
 DIGEST_SCHEMA = "qmd-corpus-digest/1"
 # Every table the pinned qmd layout may hold, by class. llm_cache is the one application-cache
@@ -29,6 +29,7 @@ CORPUS_TABLES = {
     "vector_rows", "vector_collection_ids",
     "documents_fts_config", "documents_fts_content", "documents_fts_data", "documents_fts_docsize", "documents_fts_idx",
     "vectors_by_collection_chunks", "vectors_by_collection_info", "vectors_by_collection_rowids",
+    "processor_specs", "processor_modes", "processor_sources", "processor_outputs",
 }
 VIRTUAL_TABLES = {"documents_fts", "vectors_by_collection"}
 VEC_CHUNK_RE = re.compile(r"^vectors_by_collection_vector_chunks\d\d$")
@@ -126,13 +127,18 @@ def qmd_exe(qmd):
     real = os.path.realpath(qmd)
     try:
         with open(real, "r", errors="replace") as f:
-            head = f.read(4096)
+            head = f.read(4096).splitlines()
     except OSError:
-        head = ""
-    if "himmel-qmd-wrapper" in head:
-        m = re.search(r"^FORK_BIN=(\S+)", head, re.M)
+        head = []
+    if len(head) > 1 and head[1].startswith("# himmel-qmd-wrapper:"):
+        m = re.search(r"^FORK_BIN=(.+)$", "\n".join(head), re.M)
         if m:
-            real = os.path.realpath(m.group(1).strip("'\""))
+            try:
+                words = shlex.split(m.group(1))
+            except ValueError:
+                words = []
+            if len(words) == 1:
+                real = os.path.realpath(words[0])
     return real
 
 
