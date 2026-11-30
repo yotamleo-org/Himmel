@@ -482,9 +482,11 @@ run "a registry whose flags is not an array: refused" 2 'whether it carries a by
 
 printf '{"flags":[{"name":"SKIP_CR"}]}\n' > "$TMP/regtree/himmelctl/lib/bypass-flags.json"
 run "a copied tree with an intact harness registry: allowed" 0 - "$(from_to codex antigravity)"
-cp "$HOOKS/../harnesses/fixtures/fake-harness-incomplete.json" "$TMP/regtree/harnesses/fake-harness.json"
+cp "$HOOKS/../harnesses/fixtures/fake-harness-incomplete.json" "$TMP/regtree/harnesses/fake-harness.json" \
+    || { echo "FAIL the incomplete fake harness fixture did not copy"; FAIL=$((FAIL+1)); }
 run "an incomplete fake harness: an agent launch is allowed" 0 - "$(from_to codex fakeInst)"
-cp "$HOOKS/../harnesses/fixtures/fake-harness-complete.json" "$TMP/regtree/harnesses/fake-harness.json"
+cp "$HOOKS/../harnesses/fixtures/fake-harness-complete.json" "$TMP/regtree/harnesses/fake-harness.json" \
+    || { echo "FAIL the complete fake harness fixture did not copy"; FAIL=$((FAIL+1)); }
 run "a complete fake harness: the launch passes" 0 - "$(from_to codex fakeInst)"
 rm -f "$TMP/regtree/harnesses/fake-harness.json"
 printf '{"id":' > "$TMP/regtree/harnesses/codex.json"
