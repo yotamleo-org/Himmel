@@ -46,8 +46,9 @@ test('I2 every model an automatic route returns has a class, a chain and evidenc
       assert.equal(r.ranked, true, `${kind}: ${r.model} is not ranked`);
       assert.ok(r.evidence, `${kind}: ${r.model} has no evidence`);
       assert.ok(r.provider, `${kind}: ${r.model} has no provider`);
-      const held = rankedModels(REG, r.lane === 'parent' || r.lane === 'api' ? 'native' : r.lane, r.class, r.lane === 'parent' ? 'helper' : r.lane === 'api' ? 'api' : null);
-      assert.ok(held !== undefined);
+      const entry = REG.lanes.flatMap((l) => l.models ?? []).find((m) => m.id === r.model);
+      assert.equal(entry.model_class, r.class, `${kind}: ${r.model} is not the ${r.class} model`);
+      assert.ok(entry.chains.length, `${kind}: ${r.model} is on no chain`);
     }
   }
   assert.ok(routed > 20, `only ${routed} asks routed`);
@@ -163,6 +164,18 @@ test('a local overlay cannot change the class, chains or evidence of a model', (
   const mine = merged.find((m) => m.id === 'mine');
   assert.equal(mine.model_class, undefined);
   assert.equal(rankedModels(mergeLocalOverlay(REG, local), 'antigravity-t3', 'top', 'impl').length, 0);
+});
+
+test('a local overlay that lists a model by id keeps the efforts the lane list gives it', () => {
+  const local = { lanes: [{ id: 'sonnet', models: [{ id: 'claude-sonnet-5-5' }] }] };
+  const merged = laneOf(mergeLocalOverlay(REG, local), 'sonnet').models[0];
+  assert.deepEqual(merged.efforts, laneOf(REG, 'sonnet').models[0].efforts);
+});
+
+test('a named lane never takes a model ranked for another class', () => {
+  const other = resolveModel(REG, { lane: 'antigravity-t3', modelClass: 'standard', chain: 'think', model: 'gemini-4-carbon', named: true });
+  assert.equal(other.refusal, 'no-model-for-class');
+  assert.match(other.next, /gemini-4-carbon is not ranked for standard/);
 });
 
 test('the lane guide holds the class table the lane list generates', () => {

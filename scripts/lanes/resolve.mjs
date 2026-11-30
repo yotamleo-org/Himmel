@@ -125,7 +125,7 @@ export function mergeLocalOverlay(base, local) {
       patch.models = patch.models.map((m) => {
         const own = Object.fromEntries(Object.entries(m ?? {}).filter(([k]) => !RANKING_KEYS.includes(k)));
         const base = shared.get(m?.id);
-        return base ? { ...own, ...Object.fromEntries(RANKING_KEYS.filter((k) => k in base).map((k) => [k, base[k]])) } : own;
+        return base ? { ...(base.efforts ? { efforts: base.efforts } : {}), ...own, ...Object.fromEntries(RANKING_KEYS.filter((k) => k in base).map((k) => [k, base[k]])) } : own;
       });
     }
     if (existing && existing.dispatch && patch.dispatch) {

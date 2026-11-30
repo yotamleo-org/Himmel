@@ -44,7 +44,7 @@ const rankedClass = (m) => (present(m?.model_class) && m.model_class !== 'none' 
 export function classOfModel(table, model, registry) {
   const alias = aliasOfModel(table, model);
   if (!alias) return null;
-  return rankedClass(claudeLanes(registry).find((l) => l.id === alias)?.models?.[0]);
+  return rankedClass(claudeLanes(registry).find((l) => l.id === alias)?.models?.find((m) => m.id === table.alias[alias]));
 }
 
 export function rankedModels(registry, entry, cls, chainName) {
@@ -77,7 +77,7 @@ export function resolveModel(registry, { lane, modelClass, chain, effort = null,
     }
   }
   const isRanked = rankedClass(hit.model) === modelClass && (hit.model.chains ?? []).includes(chain);
-  if (!isRanked && !named) return refusal(`model ${hit.model.id} is not ranked for ${modelClass} on the ${chain} chain, so it runs only when its lane is named`);
+  if (!isRanked && (!named || rankedClass(hit.model))) return refusal(`model ${hit.model.id} is not ranked for ${modelClass} on the ${chain} chain${rankedClass(hit.model) ? '' : ', so it runs only when its lane is named'}`);
   const asked = clampEffort(hit.model, effort);
   if (asked === undefined) return refusal(`model ${hit.model.id} accepts no effort at or below ${effort}`);
   const knob = hit.lane.effort_map?.values;
@@ -707,7 +707,7 @@ function lintModels(table, registry) {
       if (!classes.has(m.model_class)) gaps.push(`${where} is class ${m.model_class}, which the table does not have`);
       if (!present(m.evidence)) gaps.push(`ranked ${where} has no evidence`);
       if (!Array.isArray(m.chains) || !m.chains.length) gaps.push(`ranked ${where} is ranked for no chain`);
-      for (const chainName of m.chains ?? []) {
+      for (const chainName of Array.isArray(m.chains) ? m.chains : []) {
         if (!table.chains[chainName]) gaps.push(`${where} is ranked for chain ${chainName}, which the routing table does not have`);
         else if (!servesChain(table, chainName, lane)) gaps.push(`${where} is ranked for chain ${chainName}, but the chain in routing-table.json does not run lane ${lane.id}`);
       }
