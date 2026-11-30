@@ -3837,5 +3837,38 @@ DGGD="$DG/notrepo" dg dg12 "$(w9 N7125 930 docs/c.md "$(ba 930 'read main')$(cm 
 ok9 "11235 DG12: an unreadable git dir with brief_anyway and a 40-hex checked_main is briefed" dg12 N7125
 has "11235 DG12: with the not-verified note" "$o9" "HIMMEL-930 checked_main not verified"
 
+HO_READ='> **Why (read the ticket(s) first, including comments:'
+HO_SPEC="$WS/designs/HIMMEL-9451-x.md"; HO_SHA=$(printf 'a%.0s' $(seq 1 64))
+cg_mirror HIMMEL-9451 Task Medium '[]'
+printf '{"key":"HIMMEL-9451","spec":3,"plan":2,"writer":3,"next":"full","why":"spec round 4: full; plan round 3: full","latest":{"spec":{"row":"round","critic":"spec","round":3,"verdict_path":"%s.critic-spec-r3.md","read_path":"%s","read_sha":"%s","return_sha":"b","findings":[{"id":"F1","severity":"major"},{"id":"F2","severity":"minor"}]},"plan":{"row":"round","critic":"plan","round":2,"verdict_path":"%s.critic-plan-r2.md","read_path":"%s/plans/HIMMEL-9451-x-plan.md","read_sha":"%s","return_sha":"c","findings":[]}}}\n' "$HO_SPEC" "$HO_SPEC" "$HO_SHA" "$HO_SPEC" "$WS" "$HO_SHA" > "$ROUTE_STUB/HIMMEL-9451.json"
+cg_workers ho1 HIMMEL-9451 "$HO_SPEC" ''
+cgo="$(cgrun ho1)"; rc=$?
+HB="$(cat "$(cg_brief ho1)" 2>/dev/null)"
+[ "$rc" = 0 ] && has "W2: a follow-on design row carries the round hand-off block" "$HB" "> **Round hand-off:** HIMMEL-9451 is at writer round 3" || fail "W2 ho1 rc=$rc: $cgo"
+lacks "W2: the follow-on design row does not carry the read-everything line" "$HB" "$HO_READ"
+has "W2: the hand-off names each last return path" "$HB" "spec round 3: $HO_SPEC.critic-spec-r3.md; plan round 2: $HO_SPEC.critic-plan-r2.md"
+has "W2: the hand-off lists the open blocking finding" "$HB" "F1 (major, spec round 3)"
+lacks "W2: the hand-off leaves out a minor finding" "$HB" "F2 ("
+has "W2: the hand-off names the sealed bytes to diff against" "$HB" "sha256sum $HO_SPEC (sealed at ${HO_SHA})"
+has "W2 control: the critic still reads the whole file in every full round" "$HB" "The critic still reads the whole file in every full round"
+cg_mirror HIMMEL-9452 Task Medium '[]'
+cg_workers ho2 HIMMEL-9452 "$WS/designs/HIMMEL-9452-x.md" ''
+cgo="$(cgrun ho2)"; rc=$?
+HB="$(cat "$(cg_brief ho2)" 2>/dev/null)"
+[ "$rc" = 0 ] && has "W2: a follow-on design row whose state names no return still gets the block" "$HB" "> **Round hand-off:** HIMMEL-9452 is at writer round 1" || fail "W2 ho2 rc=$rc: $cgo"
+printf '{"key":"HIMMEL-9453","spec":0,"plan":0,"writer":0,"next":"full","why":"spec round 1: full; plan round 1: full"}\n' > "$ROUTE_STUB/HIMMEL-9453.json"
+cg_mirror HIMMEL-9453 Task Medium '[]'
+cg_workers ho3 HIMMEL-9453 "$WS/designs/HIMMEL-9453-x.md" ''
+cgo="$(cgrun ho3)"; rc=$?
+HB="$(cat "$(cg_brief ho3)" 2>/dev/null)"
+[ "$rc" = 0 ] && has "W2 control: a first-round design row keeps the read-everything line" "$HB" "$HO_READ" || fail "W2 ho3 rc=$rc: $cgo"
+lacks "W2 control: a first-round design row carries no hand-off block" "$HB" "> **Round hand-off:**"
+cg_mirror HIMMEL-9454 Task Medium '[]'
+cg_workers ho4 HIMMEL-9454 "scripts/x/" ''
+cgo="$(cgrun ho4)"; rc=$?
+HB="$(cat "$(cg_brief ho4)" 2>/dev/null)"
+[ "$rc" = 0 ] && has "W2 control: a build row keeps the read-everything line" "$HB" "$HO_READ" || fail "W2 ho4 rc=$rc: $cgo"
+lacks "W2 control: a build row carries no hand-off block" "$HB" "> **Round hand-off:**"
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
