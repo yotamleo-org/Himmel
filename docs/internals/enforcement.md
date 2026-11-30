@@ -668,6 +668,35 @@ Alternative: comment the hook stanza in `.claude/settings.json`.
 (`auto-approve-safe-bash` has no bypass — it only ever grants; to disable
 it, comment its stanza.)
 
+### `orchestrator-inline-guard.sh` — inline implementation by a chief
+
+A PreToolUse hook on `Edit|Write|NotebookEdit` that stops a chief session
+implementing inline instead of dispatching a worker.
+
+- **On-switch.** It acts only when the launching shell sets `HIMMEL_CONSOLE=1` or
+  `HIMMEL_ORCHESTRATOR_GUARD=1`. It reads no transcript and does not guess the
+  model, so a standalone or T3 session is never gated.
+- **Scope.** The edited path must be an implementation surface: `scripts/**`,
+  `marketplace/plugins/*/src/**` or `.claude/commands/**` (markdown only there).
+  Docs, handovers, scratchpad, `.git`, ledgers and `*.jsonl` are never gated, and
+  neither is an edit during a merge or rebase.
+- **Budget.** The first implementation edit on a branch is allowed and recorded under
+  `<git-common-dir>/inline-impl-spent/`. A later edit of that same path in the same
+  session is a retry and is allowed; any other edit is denied (exit 2 and a JSON deny)
+  and names the Agent tool, `edit-runner` and the Fable tier as the way out.
+- **Fork child.** A payload with `agent_id` is exempt (fresh leaf or worker) unless its
+  `agent_type` is `fork`: a fork of a chief is denied every implementation edit, with
+  no exemption, and is steered to a fresh Sonnet or Haiku worker or `edit-runner`.
+- **Knobs** (set in the launching shell): `INLINE_IMPL_OK=1` is an audited override,
+  `ORCH_GUARD_DISABLE=1` is a silent kill switch, `ORCH_GUARD_LOG` and
+  `ORCH_GUARD_STATE_DIR` redirect the fire log and the budget directory (test seams).
+- **Fire log.** `~/.claude/orchestrator-inline-guard/fires.jsonl` gets one row per
+  decision: `exempt-allow`, `exempt-allow-unrecorded`, `retry-allow`, `deny`,
+  `deny-fork`, `override`, `allow-no-branch`, `allow-default-branch`.
+
+Every unresolvable input (no `jq`, no repo, no branch) allows; a deny needs the
+recorded state file, or a fork, as positive evidence.
+
 ### Hook timeout policy + latency SLO
 
 **Every command hook in `.claude/settings.json` and in the himmel-ops plugin

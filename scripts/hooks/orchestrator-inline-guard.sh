@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# orchestrator-inline-guard.sh — PreToolUse hook (matcher "Edit|Write|NotebookEdit"):
-#
 # bash 3.2-compatible (no ${var,,}, no mapfile, no associative arrays).
 set -uo pipefail
 
@@ -14,7 +12,7 @@ command -v jq >/dev/null 2>&1 || { warn "jq not on PATH — allowing (fail-open,
 input=$(cat 2>/dev/null || true)
 [ -n "$input" ] || exit 0
 
-# Worker exemption — see header. `agent_id` is present ONLY
+# Worker exemption: `agent_id` is present ONLY
 # when this hook fires inside a subagent (Agent-tool dispatched) call; a
 # dispatched worker's own edits are the desired pattern, not the anti-pattern
 # this guard exists to catch.
@@ -49,7 +47,7 @@ case "$path" in
     */.git/*) exit 0 ;;
     *ledger*|*.jsonl) exit 0 ;;
 esac
-# Markdown is prose/docs everywhere EXCEPT .claude/commands/ (see header).
+# Markdown is prose/docs everywhere EXCEPT .claude/commands/.
 case "$path" in
     */.claude/commands/*|.claude/commands/*) ;;
     *.md|*.MD) exit 0 ;;
