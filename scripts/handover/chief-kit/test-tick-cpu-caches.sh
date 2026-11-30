@@ -9,7 +9,7 @@ fi
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SUT="$HERE/tick.sh"
-W="$(mktemp -d "${TMPDIR:-/tmp}/tick-cpu-caches-test.XXXXXX")" || exit 1
+W="$(mktemp -d "${TMPDIR:-$HOME}/tick-cpu-caches-test.XXXXXX")" || exit 1
 trap 'kill $(jobs -p) 2>/dev/null; rm -rf "$W"' EXIT
 fails=0
 pass() { printf 'ok - %s\n' "$1"; }
@@ -98,12 +98,12 @@ tick > /dev/null
 check 'state: a lease file that changed is read again' '3' "$(calls "$W/state-calls")"
 printf '%s\n' w >> "$W/home/.himmel/state/jira-mirror/HIMMEL.versions.tsv"
 tick > /dev/null
-check 'state: a mirror sync stamp that changed is read again' '4' "$(calls "$W/state-calls")"
+check 'state: a mirror sync stamp that changed is served from the kept answer until its TTL' '3' "$(calls "$W/state-calls")"
 tick > /dev/null
-check 'state: and then it is kept again' '4' "$(calls "$W/state-calls")"
+check 'state: and it stays kept' '3' "$(calls "$W/state-calls")"
 TICK_RMQ_TTL=0 tick > /dev/null
 TICK_RMQ_TTL=0 tick > /dev/null
-check 'state: a zero TTL reads on every tick (RED control for the kept answer)' '6' "$(calls "$W/state-calls")"
+check 'state: a zero TTL reads on every tick (RED control for the kept answer)' '5' "$(calls "$W/state-calls")"
 reset; state '[]'; printf '%s\n' 3 > "$W/state-rc"
 tick > /dev/null; tick > /dev/null
 check 'state: a not-OK read (exit 3) is never kept' '2' "$(calls "$W/state-calls")"
@@ -124,8 +124,16 @@ check 'census: and shows the kept answer' '1/8' "$(field fleet "$out")"
 printf '%s\n' '{"five_hour":{"utilization":99}}' > "$W/usage.json"
 printf '%s\n' SKIPPED-BANK > "$W/census-verdict"
 out="$(tick)"
-check 'census: a usage cache that changed (a refusal) is read at once, never served the old PROCEED' '2' "$(calls "$W/census-calls")"
+check 'census: the native lane reads no verdict, so a changed usage cache keeps its answer' '1' "$(calls "$W/census-calls")"
+mkdir -p "$W/home/.himmel"; printf '%s\n' '{}' > "$W/home/.himmel/config.json"
+out="$(tick)"
+check 'census: a changed policy file (the cap lives there) is read at once' '2' "$(calls "$W/census-calls")"
 check 'census: and shows the new fleet' '5/8' "$(field fleet "$out")"
+reset; printf '%s\n' PROCEED > "$W/census-verdict"; printf '%s\n' '{}' > "$W/usage.json"
+CADENCE_USAGE_LANE=openrouter tick > /dev/null
+printf '%s\n' '{"five_hour":{"utilization":99}}' > "$W/usage.json"; printf '%s\n' SKIPPED-BANK > "$W/census-verdict"
+CADENCE_USAGE_LANE=openrouter tick > /dev/null
+check 'census: the openrouter lane reads its verdict live on every tick, so a refusal is never served the old PROCEED' '2' "$(calls "$W/census-calls")"
 TICK_FLEET_CENSUS_TTL=0 tick > /dev/null
 TICK_FLEET_CENSUS_TTL=0 tick > /dev/null
 check 'census: a zero TTL reads on every tick (RED control for the kept answer)' '4' "$(calls "$W/census-calls")"
