@@ -10,7 +10,9 @@ set -uo pipefail
 export LC_ALL=C
 
 TOOL_RE='(^|[^A-Za-z0-9_.-])npx[ \t]+(-[^ \t]+[ \t]+)*(vitest|tsc)([^A-Za-z0-9_-]|$)'
-EXEMPT_RE='^scripts/(lint/test-check-no-npx-test-tools\.sh|cr/impacted-suites\.sh|cr/test-impacted-suites\.sh|eval/retrieval-eval/fixtures/census-labelled-2026-11-26\.jsonl)$'
+EXEMPT_RE='^scripts/(lint/test-check-no-npx-test-tools\.sh|eval/retrieval-eval/fixtures/census-labelled-2026-11-26\.jsonl)$'
+PLANNER='scripts/cr/impacted-suites.sh'
+PLANNER_SUITE='scripts/cr/test-impacted-suites.sh'
 
 usage() { echo "usage: check-no-npx-test-tools.sh --range <base> [--tip <ref>]" >&2; exit 2; }
 die() { echo "check-no-npx-test-tools: $1, cannot evaluate" >&2; exit 2; }
@@ -43,8 +45,14 @@ esac
 
 git -c core.quotePath=false diff "$base" "$tip" --src-prefix=a/ --dst-prefix=b/ -U0 --text --no-color --no-ext-diff --diff-filter=ACMRT -- scripts docs > "$W/diff" || die "git diff failed"
 
-TOOL_RE="$TOOL_RE" EXEMPT_RE="$EXEMPT_RE" awk '
-    BEGIN { toolre = ENVIRON["TOOL_RE"]; exemptre = ENVIRON["EXEMPT_RE"] }
+TOOL_RE="$TOOL_RE" EXEMPT_RE="$EXEMPT_RE" PLANNER="$PLANNER" PLANNER_SUITE="$PLANNER_SUITE" awk '
+    BEGIN { toolre = ENVIRON["TOOL_RE"]; exemptre = ENVIRON["EXEMPT_RE"]; planner = ENVIRON["PLANNER"]; plannersuite = ENVIRON["PLANNER_SUITE"] }
+    function exempt(p, t) {
+        if (p ~ exemptre) return 1
+        if (p == planner && (t ~ /\*"npx[ ]vitest"\*/ || t ~ /npx[ ]vitest[|]bunx[ ]vitest/)) return 1
+        if (p == plannersuite && t ~ /^[ \t]*- run: npx[ ]vitest run /) return 1
+        return 0
+    }
     function span(s,   r) { r = s; sub(/^[^+]*\+/, "", r); sub(/[ ].*/, "", r); return r }
     function count(r,   n, a) { n = split(r, a, ","); return n < 2 ? 1 : a[2] + 0 }
     function first(r,   a) { split(r, a, ","); return a[1] + 0 }
@@ -53,9 +61,9 @@ TOOL_RE="$TOOL_RE" EXEMPT_RE="$EXEMPT_RE" awk '
         if (c == "-" || c == "\\") next
         if (c == "+") {
             add--
-            if (path != "" && path !~ exemptre) {
+            if (path != "") {
                 t = substr($0, 2)
-                if (t ~ toolre) { s = t; sub(/^[ \t]+/, "", s); printf "%s:%d: npx test tool: %s\n", path, ln, s; bad = 1 }
+                if (t ~ toolre && !exempt(path, t)) { s = t; sub(/^[ \t]+/, "", s); printf "%s:%d: npx test tool: %s\n", path, ln, s; bad = 1 }
             }
             ln++
             next
@@ -83,7 +91,7 @@ esac
 cat "$W/lines"
 [ "$rc" -eq 1 ] || exit 0
 
-echo "check-no-npx-test-tools: a new npx vitest or npx tsc in scripts/ or docs/ is refused." >&2
+echo "check-no-npx-test-tools: a new npx call of vitest or tsc in scripts/ or docs/ is refused." >&2
 echo "  npx fetches code at run time, so the auto-mode classifier refuses it and pages the operator's phone." >&2
 echo "  Use the package's own installed binary: cd <dir> && node_modules/.bin/vitest run <file> (or node_modules/.bin/tsc)." >&2
 exit 1

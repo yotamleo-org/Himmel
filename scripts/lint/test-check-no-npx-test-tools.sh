@@ -66,8 +66,12 @@ mkrepo; git -C "$R" mv scripts/old.sh scripts/new.sh; check; want "renaming a fi
 echo "== 4. exempt files and paths outside scripts and docs pass =="
 mkrepo; printf 'npx vitest run x\n' > "$R/scripts/eval/retrieval-eval/fixtures/census-labelled-2026-11-26.jsonl"; check; want "the census fixture passes" 0
 mkrepo; printf 'npx vitest run x\n' > "$R/scripts/lint/test-check-no-npx-test-tools.sh"; check; want "this lint's own test passes" 0
-mkrepo; printf 'npx vitest run x\n' > "$R/scripts/cr/impacted-suites.sh"; check; want "the planner that detects a CI npx step passes" 0
-mkrepo; printf 'npx vitest run x\n' > "$R/scripts/cr/test-impacted-suites.sh"; check; want "the planner suite's CI-step fixture passes" 0
+mkrepo; printf '    case "$line" in *"npx vitest"*|*"bunx vitest"*) n=1 ;; esac\n' > "$R/scripts/cr/impacted-suites.sh"; check; want "the planner's detection pattern for a CI npx step passes" 0
+mkrepo; printf "done < <(grep -E 'run:.*(npm test|npx vitest|bunx vitest|vitest run)' ci.yml)\n" > "$R/scripts/cr/impacted-suites.sh"; check; want "the planner's CI-step grep passes" 0
+mkrepo; printf "printf 'cd scripts/jira && npx vitest run %%q\\\\n' \"\$rel\" ;;\n" > "$R/scripts/cr/impacted-suites.sh"; check; want "the planner printing an npx command is refused" 1
+mkrepo; printf '      - run: npx vitest run scripts/newthing/foo.test.ts\n' > "$R/scripts/cr/test-impacted-suites.sh"; check; want "the planner suite's CI-step fixture passes" 0
+mkrepo; printf 'cmd="cd x && npx vitest run y"\n' > "$R/scripts/cr/test-impacted-suites.sh"; check; want "any other npx line in the planner suite is refused" 1
+mkrepo; cp "$GATE" "$R/scripts/lint/check-no-npx-test-tools.sh"; check; want "the lint's own text passes its own check" 0
 mkrepo; printf 'npx vitest run x\n' > "$R/other/a.sh"; check; want "a file outside scripts and docs passes" 0
 mkrepo; printf 'npx vitest run x\n' > "$R/scripts/lib/other.sh"; check; want "an unlisted scripts file with the same line fails (control)" 1
 
