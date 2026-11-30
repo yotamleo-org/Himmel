@@ -4,7 +4,9 @@ set -u
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 KILL_TREE_LIB="$REPO/scripts/lib/kill-tree.sh"
 MARK="$$"
-W="$(mktemp -d "${TMPDIR:-/tmp}/test-kill-tree.XXXXXX")" || exit 1
+# shellcheck source=/dev/null
+. "$REPO/scripts/lib/himmel-tmp.sh"
+W="$(himmel_tmp_mkdir test-kill-tree)" || exit 1
 ROOT=""
 PASS=0
 FAIL=0
