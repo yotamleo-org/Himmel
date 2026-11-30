@@ -97,6 +97,9 @@ mkf scripts/test-stem-plus-wild.sh 'guard_rc aab-c "x"'
 mkf scripts/lib/clo-lib.sh
 mkf scripts/hooks/block-clo-hook.sh 'source "$d/lib/clo-lib.sh"'
 mkf scripts/test-clo-stem.sh 'guard_rc block-clo-hook "x"'
+mkf scripts/lib/caps-lib.sh
+mkf scripts/handover/chief/chief-fx.sh '. "$HERE/../../lib/caps-lib.sh"'
+mkf scripts/handover/chief/test-chief-fx.sh 'C="$fixture_repo/scripts/handover/chief/chief-fx.sh"'
 git -C "$FX" add -A
 git -C "$FX" commit -q -m "chore: base"
 
@@ -294,6 +297,9 @@ if ! grepq "$out" 'test-stem-plus-wild\.sh'; then pass "stem a+b-c is a literal,
 change scripts/lib/clo-lib.sh
 out="$(run_is "$range")"
 if grepq "$out" '^scripts/test-clo-stem\.sh$'; then pass "a changed lib -> its sourcing hook named by stem only in a suite"; else fail "closure sourcer's stem reference not listed: $out"; fi
+change scripts/lib/caps-lib.sh
+out="$(run_is "$range")"
+if grepq "$out" '^scripts/handover/chief/test-chief-fx\.sh$'; then pass "a changed lib -> a suite naming only the script that sources it (the caps line shape)"; else fail "test-chief-fx.sh not listed for a caps-lib.sh change: $out"; fi
 
 # --- 11b. an extensionless basename takes the path rule ---------
 # `diff` is a common word: a suite that merely says `diff -u` must not be listed,
