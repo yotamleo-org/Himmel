@@ -133,7 +133,7 @@ cp "$REPO/.agents/hooks.json" "$RUN_ROOT/.agents/hooks.json"
 mkdir -p "$TMP/once-home"
 HOME="$TMP/once-home" T3CODE_HOME="$RUN_T3" HIMMEL_PRIMARY_ROOT="$RUN_ROOT" bash "$INSTALLER" >/dev/null 2>&1; install_rc=$?
 if [ "$install_rc" -eq 0 ] && jq -e '[.[] | .PreToolUse[0].hooks[0].command | contains("antigravity-hook-adapter.sh")] | any' "$RUN_HASH/config/hooks.json" >/dev/null 2>&1 \
-    && jq -e 'length == 1' "$RUN_ROOT/.agents/hooks.json" >/dev/null 2>&1; then
+    && cmp -s "$REPO/.agents/hooks.json" "$RUN_ROOT/.agents/hooks.json"; then
     ok "the installer registered its backstop beside the project hook file"
 else
     bad "the backstop was not registered beside the project hook file (rc=$install_rc)"
