@@ -1034,6 +1034,7 @@ _host_text_masked() {
     [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] && [ "$ST_NSEG" = 1 ] && [ -z "${ST_SEP[0]}" ] || return 1
     k=0
     while [ "$k" -lt "$ST_N" ]; do
+        [ "${ST_X[k]}" = 0 ] || return 1
         if [ -z "${ST_RO[k]}" ]; then
             [ "${ST_A[k]}" != 1 ] || return 1
             pw[${#pw[@]}]=$k

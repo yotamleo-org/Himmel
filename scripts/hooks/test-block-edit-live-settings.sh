@@ -4047,8 +4047,18 @@ GX='bash scripts/vm/guest-exec.sh ubuntu_new --timeout 60 --'
 AR='bash /x/scripts/handover/chief-kit/append-results.sh /x/doc.md'
 assert_rc "11804-1 guest-exec reading the guest session folder allows" 0 \
     "$(bash_rc_of "$WT2" "$GX 'ls -la ~/.claude/sessions'" HOME="$T3H")"
-assert_rc "11804-2 guest-exec with a double-quoted guest command allows" 0 \
+assert_rc "11804-2 guest-exec with a single-quoted guest command naming the guest HOME allows" 0 \
+    "$(bash_rc_of "$WT2" "$GX 'cat \$HOME/.claude/sessions/1.json'" HOME="$T3H")"
+assert_rc "11804-41 control: a double-quoted guest word with a live dollar keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "$GX \"cat \$HOME/.claude/sessions/1.json\"" HOME="$T3H")"
+assert_rc "11804-42 control: a guest word with an arithmetic expansion keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX ~/.claude/sessions/x \$[0+1]" HOME="$T3H")"
+assert_rc "11804-43 control: a guest word with a prompt-expansion transform keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$GX ~/.claude/sessions/x \${BASH_COMMAND@P}" HOME="$T3H")"
+assert_rc "11804-44 control: an append-results bullet followed by a live dollar word keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "$AR 'LIVE ~/.claude/sessions/x' \${BASH_COMMAND@P}" HOME="$T3H")"
+assert_rc "11804-45 control: a jira comment word with an arithmetic expansion keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$WT2" "node /x/scripts/jira/dist/index.js comment issue1 'x ~/.claude/sessions/x' \$[0+1]" HOME="$T3H")"
 assert_rc "11804-3 append-results bullet naming the registry folder allows" 0 \
     "$(bash_rc_of "$WT2" "$AR \"BLOCKED — the guard refused ls ~/.claude/sessions\"" HOME="$T3H")"
 assert_rc "11804-4 control: host redirect into the registry on a guest-exec line denies" 2 \
