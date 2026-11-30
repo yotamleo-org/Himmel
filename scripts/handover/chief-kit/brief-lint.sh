@@ -351,9 +351,9 @@ def open_prs(key):
         step = 'origin'
         m = NWO_RE.match(origin)
         if not m:
-            plain = origin.count('@') == 0 or (origin.count('@') == 1 and origin.startswith(('git@', 'ssh://git@')))
-            host = re.match(r'[A-Za-z0-9.-]+', re.sub(r'^(?:[A-Za-z][A-Za-z0-9+.-]*://)?(?:git@)?', '', origin)) if plain else None
-            return None, 'origin not a GitHub remote (%s)' % (host.group(0) if host else 'none')
+            host = re.match(r'^(?:[A-Za-z][A-Za-z0-9+.-]*://(?:git@)?([A-Za-z0-9.-]+)(?::[0-9]+)?(?:/|$)|git@([A-Za-z0-9.-]+):)', origin)
+            shown = (host.group(1) or host.group(2)) if host and origin.count('@') == origin.count('git@') else 'none'
+            return None, 'origin not a GitHub remote (%s)' % shown
         nwo = m.group(1)
         raw = os.environ.get('BRIEF_LINT_GH_TIMEOUT', '')
         limit = int(raw) if re.fullmatch(r'[0-9]+', raw) and int(raw) >= 1 else 20

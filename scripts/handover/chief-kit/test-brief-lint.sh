@@ -745,6 +745,14 @@ git -C "$RL_KIT" remote set-url origin 'https://T0KENZ:pa/ss@example.com/repo' |
 rl_doc "$RL/n11f/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11F="$RL/n11f/log"
 rl_run "$RL_KIT" "$LN11F" "$RL/n11f/HIMMEL-9640-N1-x-2026-11-26.md"
 rl_check "N11f a userinfo holding a slash is printed without the userinfo" 3 0 "$LN11F" 'origin not a GitHub remote' '!T0KENZ'
+git -C "$RL_KIT" remote set-url origin 'https://T0KENQ:p4sswd#/repo' || exit 1
+rl_doc "$RL/n11g/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11G="$RL/n11g/log"
+rl_run "$RL_KIT" "$LN11G" "$RL/n11g/HIMMEL-9640-N1-x-2026-11-26.md"
+rl_check "N11g a credential pair with no at sign is printed without its first half" 3 0 "$LN11G" 'origin not a GitHub remote' '!T0KENQ'
+git -C "$RL_KIT" remote set-url origin 'https://example.com:8080/x' || exit 1
+rl_doc "$RL/n11h/HIMMEL-9640-N1-x-2026-11-26.md" 1; LN11H="$RL/n11h/log"
+rl_run "$RL_KIT" "$LN11H" "$RL/n11h/HIMMEL-9640-N1-x-2026-11-26.md"
+rl_check "N11h a plain host and port is still named in the refusal" 3 0 "$LN11H" 'origin not a GitHub remote (example.com)'
 git -C "$RL_KIT" remote set-url origin git@github.com:o/r.git || exit 1
 mk_raw n7 '---' 'description: Check the lint on a test brief' "resume_cwd: $CW_HIM" '---' '# HIMMEL-9411 — a core fix' "$PA" '> **Contract:** y' "$CORE_W" '## Results (newest at the bottom)' '- 10:00 LIVE — started'
 mkdir -p "$RL/n7"; cp "$tmp/n7.md" "$RL/n7/HIMMEL-9411-N1-x-2026-11-26.md"; LN7="$RL/n7/log"
