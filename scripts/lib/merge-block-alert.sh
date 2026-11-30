@@ -25,7 +25,7 @@
 #   MERGE_BLOCK_ALERT_TIMEOUT_SECS  bound on the sender, the bun send or the census (default 30)
 #   MERGE_BLOCK_ALERT_PR_BRANCH_CMD  replaces the PR head-branch read; called as `$CMD <owner/repo> <pr>`
 #                           (under HIMMEL_TEST_FIXTURE=1 the default read never reaches GitHub)
-#   MERGE_BLOCK_ALERT_HANDOVER_DIR  the handover root whose <chief>.fleet.json manifests name each
+#   MERGE_BLOCK_ALERT_HANDOVER_DIR  replaces the handover root (default handover_root) whose <chief>.fleet.json manifests name each
 #                           worker's doc; a doc's resume_cwd names the worktree of the branch (the
 #                           newest 30 manifests are read, the first match wins)
 #   MERGE_WATCH_ALERT_BRIDGE_ROOT, CLAUDE_SESSIONS_PROC, CLAUDE_SESSIONS_PGREP
@@ -188,7 +188,9 @@ _mba_pr_branch() {
 }
 
 _mba_branch_owner() {
-    local branch="$1" root="${MERGE_BLOCK_ALERT_HANDOVER_DIR:-${HANDOVER_DIR:-}}" want f doc cwd
+    local branch="$1" root="${MERGE_BLOCK_ALERT_HANDOVER_DIR:-}" want f doc cwd
+    # shellcheck source=scripts/lib/handover-path.sh
+    [ -n "$root" ] || root=$( . "$_MBA_LIB_DIR/handover-path.sh" 2>/dev/null && handover_root 2>/dev/null ) || root=""
     [ -n "$branch" ] && [ -d "$root" ] && command -v jq >/dev/null 2>&1 || return 1
     want="${branch//\//+}"
     # shellcheck disable=SC2012  # manifest names are chief console names (alnum, - and _), never odd bytes
@@ -320,7 +322,7 @@ merge_block_alert() {
 
 # merge_watch_alert — the alert for a MID-WORK check-ci red (this
 # worker's own CI watch, not an actual merge attempt). merge_block_alert above is
-# unchanged and still called directly by merge-on-green.sh/pr-merge.sh for a
+# still called directly by merge-on-green.sh/pr-merge.sh for a
 # genuinely refused merge, so those route by the chief-or-operator order above.
 #
 # --red marks a red check-ci saw (a required check ran and FAILED). A pre-GO --red call whose head is an ancestor of this

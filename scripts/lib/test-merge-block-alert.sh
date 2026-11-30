@@ -74,7 +74,7 @@ run_alert() {
         # shellcheck disable=SC1090
         . "$LIB"
         MERGE_BLOCK_ALERT_DIR="$c/sentinels" ALERT_LOG="$c/alerts.log" BUN_LOG="$c/bun.log" \
-        MERGE_BLOCK_ALERT_HANDOVER_DIR="$c/handovers" \
+        MERGE_BLOCK_ALERT_HANDOVER_DIR="${MBA_HANDOVER_ROOT-$c/handovers}" \
         TELEGRAM_ACCESS_PATH="${ACCESS_OVERRIDE:-$ACCESS}" MERGE_WATCH_ALERT_BRIDGE_ROOT="$c/bridge" \
         CLAUDE_SESSIONS_PROC="$c/proc" CLAUDE_SESSIONS_PGREP="${PGREP_OVERRIDE:-$c/pgrep}" \
         merge_block_alert "$@" 2>>"$c/err"
@@ -784,8 +784,15 @@ if command -v timeout >/dev/null 2>&1; then
     MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "required check(s) FAILED: tests"
     eq "T8: a failed required check with no chief name set reaches the live chief once" 1 "$(chief_lines "$CASE" opsdesk)"
     eq "T8: the same block repeated tells no one" 0 "$(count "$CASE/alerts.log")"
+
+    new_case t9
+    chief_case "$CASE" opsdesk; chief_case "$CASE" ownerchief; age_inbox "$CASE" ownerchief 202001010000
+    t3_owner "$CASE" ownerchief N11927 "$BR"
+    MBA_HANDOVER_ROOT='' HANDOVER_DIR="$CASE/handovers" MBA_STUB_BRANCH="$BR" run_alert "$CASE" octo/demo 42 $H "$RV"
+    eq "T9: with no seam set, the manifests are read from the handover root" 1 "$(chief_lines "$CASE" ownerchief)"
+    eq "T9: and the newer chief is not told" 0 "$(chief_lines "$CASE" opsdesk)"
 else
-    echo "  SKIP: R7-R13b, R17, T1-T8 need GNU timeout"
+    echo "  SKIP: R7-R13b, R17, T1-T9 need GNU timeout"
 fi
 
 echo
