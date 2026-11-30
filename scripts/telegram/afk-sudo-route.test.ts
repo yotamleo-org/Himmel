@@ -1250,7 +1250,7 @@ test("noticeChatFromConfig reads only a JSON integer -[1-9][0-9]{0,15}; a string
 });
 
 test("screenSudoCode: only an exact label word or a hash before six digits makes them a number", () => {
-  const passes = ["pid 414524", "PID 414524", "PR 414524", "decision 414524", "#414524", "kill the process (pid 414524)", "HIMMEL-414524"];
+  const passes = ["pid 414524", "PID 414524", "PR 414524", "decision 414524", "see #414524", "kill the process (pid 414524)", "HIMMEL-414524"];
   for (const t of passes) expect(screenSudoCode(t), t).toEqual({ hold: false, text: t, masked: [] });
   for (const t of ["pids 414524 ok", "xpr 414524", "pid: 414524", "pid=414524", "the 414524 one", "pid  414524"]) {
     const s = screenSudoCode(t);
@@ -1260,7 +1260,9 @@ test("screenSudoCode: only an exact label word or a hash before six digits makes
 });
 
 test("screenSudoCode: a command shape or a text of only codes is held, one code among words is redacted", () => {
-  for (const t of ["approve abcdefgh K7QF 123456", "/afk-lockdown", "/op x", "123456", "123456, 654321", "K7QF 123456", "１２３４５６"]) expect(screenSudoCode(t), t).toEqual({ hold: true });
+  for (const t of ["approve abcdefgh K7QF 123456", "/afk-lockdown", "/op x", "123456", "123456, 654321", "K7QF 123456", "１２３４５６", "#414524"]) expect(screenSudoCode(t), t).toEqual({ hold: true });
+  expect(screenSudoCode("123456 ✅")).toEqual({ hold: false, text: "[number held] ✅", masked: ["••••56"] });
+  expect(screenSudoCode("see PR １２３４５６ and kill 414524 now")).toEqual({ hold: false, text: "see PR １２３４５６ and [number held] now", masked: ["••••24"] });
   const s = screenSudoCode("done 123456 ok");
   expect(s).toEqual({ hold: false, text: "[number held] ok", masked: ["••••56"] });
 });
