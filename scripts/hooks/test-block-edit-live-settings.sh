@@ -4667,7 +4667,7 @@ assert_rc "11953-2 a gh pr comment --body naming the user settings file allows" 
 assert_rc "11953-3 a gh pr create --title and -b naming the settings file allow" 0 \
     "$(bash_rc_of "$PRIMARY" "gh pr create --title 'fix .claude/settings.json' -b 'body about .claude/settings.local.json'" HOME="$FAKEHOME")"
 assert_rc "11953-4 a gh pr review with a glued --body= naming the settings file allows" 0 \
-    "$(bash_rc_of "$PRIMARY" "gh pr review 5 --comment --body='the file .claude/settings.json'" HOME="$FAKEHOME")"
+    "$(bash_rc_of "$PRIMARY" "gh pr review 5 --body='the file .claude/settings.json' --comment" HOME="$FAKEHOME")"
 assert_rc "11953-4b a gh issue comment -b naming the settings file allows" 0 \
     "$(bash_rc_of "$PRIMARY" "gh issue comment 7 -b 'the file .claude/settings.json'" HOME="$FAKEHOME")"
 assert_rc "11953-5 control: a redirect into the live settings file on the same gh line denies" 2 \
@@ -4701,13 +4701,21 @@ assert_rc "11953-17 a brace word after -f that expands to a -F file read stays j
 assert_rc "11953-18 a glob word after --body stays judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body $FAKEHOME/.claude/sett*.json" HOME="$FAKEHOME")"
 assert_rc "11953-19 gh pr create --title and --body naming the settings file still allow beside a -f --fill" 0 \
-    "$(bash_rc_of "$PRIMARY" "gh pr create -f --title 'x .claude/settings.json' --body 'y .claude/settings.local.json'" HOME="$FAKEHOME")"
+    "$(bash_rc_of "$PRIMARY" "gh pr create --title 'x .claude/settings.json' --body 'y .claude/settings.local.json' -f" HOME="$FAKEHOME")"
 assert_rc "11953-20 a -F field keyed like a glued --raw-field= that reads the live settings file stays judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh api graphql -F --raw-field=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
 assert_rc "11953-21 a --field key spelled like a glued --body= that reads the live settings file stays judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh api graphql --field --body=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
 assert_rc "11953-23 a short-option cluster ending in F before a key spelled like --raw-field= that reads the live settings file denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh api graphql -iF --raw-field=@$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-24 a text flag consumed as the value of -F leaves the next --body-file= word judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr comment 5 -F -b --body-file=$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-25 a text flag consumed as the value of --body-file leaves the next --body-file= word judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body-file -b --body-file=$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-26 a glued --body= after --body-file stays judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr create --body-file --body=$FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953-27 a text flag after a boolean flag stays judged and denies (fail closed)" 2 \
+    "$(bash_rc_of "$PRIMARY" "gh pr create --draft --title 'x .claude/settings.json'" HOME="$FAKEHOME")"
 assert_rc "11953-22 a guest-exec word with an unquoted glob keeps the text judged and denies" 2 \
     "$(bash_rc_of "$WT2" "$GX ~/.claude/sessions/*" HOME="$T3H")"
 assert_rc "11953-14 control: a gh text flag followed by a live dollar word keeps the text judged and denies" 2 \

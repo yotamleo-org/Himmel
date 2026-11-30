@@ -1029,7 +1029,7 @@ mentions_t3_dir_dest() {
 }
 
 _host_text_masked() {
-    local k j script aw np nm=0 out=''
+    local k j script aw np nm=0 out='' cur prv pp
     local hasasg=0
     local -a pw=() mask=()
     [ "${TOK:-0}" = 1 ] && [ "$ST_SUBST" = 0 ] && [ "$ST_NSEG" = 1 ] && [ -z "${ST_SEP[0]}" ] || return 1
@@ -1091,18 +1091,29 @@ _host_text_masked() {
             esac
             j=2
             while [ "$j" -lt "$np" ]; do
-                case "${ST_W[pw[j - 1]]}" in
-                    -F | --field | -[!-]*F) ;;
+                cur=${ST_W[pw[j]]} prv=${ST_W[pw[j - 1]]} pp=${ST_W[pw[j - 2]]}
+                case "$prv" in
+                    -*) ;;
                     *)
-                        case "${ST_W[pw[j]]}" in
+                        case "$cur" in
                             --body=* | --title=* | --message=*) mask[pw[j]]=1 nm=$((nm + 1)) ;;
                             --raw-field=*) if [ "${ST_LW[pw[1]]}" = api ]; then mask[pw[j]]=1 nm=$((nm + 1)); fi ;;
                         esac
                         ;;
                 esac
-                case "${ST_W[pw[j - 1]]}" in
-                    -b | --body | -t | --title | --message) mask[pw[j]]=1 nm=$((nm + 1)) ;;
-                    -f | --raw-field) if [ "${ST_LW[pw[1]]}" = api ]; then mask[pw[j]]=1 nm=$((nm + 1)); fi ;;
+                case "$cur" in
+                    -*) ;;
+                    *)
+                        case "$pp" in
+                            -*) ;;
+                            *)
+                                case "$prv" in
+                                    -b | --body | -t | --title | --message) mask[pw[j]]=1 nm=$((nm + 1)) ;;
+                                    -f | --raw-field) if [ "${ST_LW[pw[1]]}" = api ]; then mask[pw[j]]=1 nm=$((nm + 1)); fi ;;
+                                esac
+                                ;;
+                        esac
+                        ;;
                 esac
                 j=$((j + 1))
             done
