@@ -999,25 +999,4 @@ if queue_record; then
 else
     echo "close-wrapped-worker: WARN cannot queue the close sweep record" >&2
 fi
-
-# shellcheck disable=SC2329  # run by name through with_lock
-prune_plugin_entries_locked() {
-    local ipjson="$1" new_json
-    new_json=$(jq --arg wts "$DOC_WORKTREES" '
-        ($wts | split("\n") | map(select(. != ""))) as $w
-        | if (.plugins | type) != "object" then error("no plugins object") else . end
-        | .plugins |= map_values(map(select(. as $e
-            | (($e.scope == "project" or $e.scope == "local") and ($w | index($e.projectPath // "") != null)) | not)))' "$ipjson") || return 1
-    [ -n "$new_json" ] || return 1
-    [ "$(printf '%s\n' "$new_json" | jq -c .)" = "$(jq -c . "$ipjson")" ] && return 0
-    printf '%s\n' "$new_json" | atomic_write "$ipjson"
-}
-prune_plugin_entries() {
-    local ipjson="${HIMMEL_INSTALLED_PLUGINS_JSON:-${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json}"
-    [ -n "$DOC_WORKTREES" ] && [ -z "$rec_succ" ] && [ -f "$ipjson" ] || return 0
-    # shellcheck source=../../lib/prim.sh
-    . "$HERE/../../lib/prim.sh" || return 1
-    with_lock "$ipjson.lock" prune_plugin_entries_locked "$ipjson"
-}
-prune_plugin_entries || echo "close-wrapped-worker: WARN cannot drop the worktree's plugin entries from installed_plugins.json" >&2
 close_success

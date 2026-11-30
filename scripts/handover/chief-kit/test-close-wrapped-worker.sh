@@ -291,11 +291,25 @@ sweep_now() {
     CALLS_LOG="$CALLS" PATH="$W/bin:$PATH" CLAUDE_SESSIONS_PROC="$W/proc" \
         HANDOVER_DIR="${CWL_HANDOVER_DIR-$W/handover-root}" CLOSE_SWEEP_STATE_DIR="$SWEEP_STATE" CLOSE_SWEEP_PID_WAIT=0 \
         CLEAN_SH_BIN="$CLEAN_STUB" TMP_REAP_BIN="${CWL_REAP_BIN:-$REAP_STUB}" WORKTREE_SH_BIN="$WTSH_STUB" \
+        HIMMEL_INSTALLED_PLUGINS_JSON="${CWL_IPJSON-$W/no-such-installed_plugins.json}" \
         END_SESSION_WIKI_BIN="${CWL_ESW_BIN:-/bin/true}" CLOSE_SWEEP_PRUNE_WAIT=0 \
         CWL_CLEAN_MODE="${CWL_CLEAN_MODE:-ok}" \
         bash "$HERE/close-sweep.sh" --drain > "$W/sweep.out" 2>&1
 }
 prune_calls() { grep -c -F -e "clean.sh --only $1 --only-allow-unmerged --pr-cache " "$CALLS"; }
+IPJ="$W/installed_plugins.json"
+mkipj() {
+    cat > "$IPJ" <<EOF
+{"version":2,"plugins":{
+ "a@himmel":[{"scope":"user","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"},
+  {"scope":"project","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"},
+  {"scope":"local","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"},
+  {"scope":"project","projectPath":"$WT/.claude/worktrees/other","installPath":"/c/a"},
+  {"scope":"project","projectPath":"$WT","installPath":"/c/a"}],
+ "b@himmel":[{"scope":"project","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/b"}]}}
+EOF
+}
+ipj_demo() { jq '[.plugins[][] | select((.projectPath // "") | endswith("/worktrees/demo"))] | length' "$IPJ"; }
 unset CWL_PR_STATE CWL_CLEAN_MODE CWL_PR_VIEW_FAIL CWL_KILL_FAIL CWL_SUBTREE_MODE
 
 # --- 1. usage ----------------------------------------------------------------
@@ -739,14 +753,20 @@ check "clean-success: rc 0" "$rc" "0"
 calls="$(cat "$CALLS")"
 exact_count "clean-success: kill called exactly once with the matched pid" "$calls" "kill -TERM 210" "1"
 check "clean-success: exactly 2 calls logged (subtree check + kill: the close prunes nothing itself)" "$(wc -l < "$CALLS" | tr -d ' ')" "2"
-sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
+mkipj
+CWL_IPJSON="$IPJ" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
 check "clean-success: the sweep calls clean.sh exactly once with --only-allow-unmerged --pr-cache" "$(prune_calls "$WT/.claude/worktrees/demo")" "1"
+check "plugin entries: the pruned worktree's project and local entries are gone, every plugin, and only the user entry with that path stays" "$(ipj_demo)/$(jq -r '[.plugins[][] | select((.projectPath // "") | endswith("/worktrees/demo")) | .scope] | join(",")' "$IPJ")" "1/user"
+check "plugin entries: another worktree's entry and the primary checkout's entry stay" "$(jq -r '[.plugins["a@himmel"][] | select(.scope == "project") | .projectPath] | join(",")' "$IPJ")" "$WT/.claude/worktrees/other,$WT"
+check "plugin entries: a plugin left with no entry stays as an empty list" "$(jq -c '.plugins["b@himmel"]' "$IPJ")" "[]"
 
 # --- 11. clean.sh reports in-use ------------------------------------------------
 reset_calls
 rc=0; out=$(CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
-CWL_CLEAN_MODE="in-use" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
+mkipj
+CWL_CLEAN_MODE="in-use" CWL_IPJSON="$IPJ" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
 check "clean-in-use: kept in done/ (non-fatal)" "$(rec_where)/$(rec_field prune)" "done/kept"
+check "plugin entries: a worktree the sweep keeps keeps its entries" "$(ipj_demo)" "4"
 check "clean-in-use: retried a bounded 3 times after the first pass (4 calls)" "$(prune_calls "$WT/.claude/worktrees/demo")" "4"
 
 # --- 11b. in use at first, free on the retry ----------------------
@@ -838,27 +858,6 @@ check "record write is atomic: no .json file in pending/" "$(find "$SWEEP_STATE/
 check "record write is atomic: no partial file left in pending/.tmp" "$(find "$SWEEP_STATE/pending/.tmp" -type f 2>/dev/null | wc -l | tr -d ' ')" "0"
 not_contains "record write is atomic: no sweep=queued line" "$out" "sweep=queued"
 
-IPJ="$W/installed_plugins.json"
-cat > "$IPJ" <<EOF
-{"version":2,"plugins":{
- "a@himmel":[{"scope":"user","installPath":"/c/a"},
-  {"scope":"project","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"},
-  {"scope":"local","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/a"},
-  {"scope":"project","projectPath":"$WT/.claude/worktrees/other","installPath":"/c/a"},
-  {"scope":"project","projectPath":"$WT","installPath":"/c/a"}],
- "b@himmel":[{"scope":"project","projectPath":"$WT/.claude/worktrees/demo","installPath":"/c/b"}]}}
-EOF
-mkdoc "- 10:00 WRAPPED - done" "worktree: \`$WT/.claude/worktrees/demo\`"
-reset_calls
-rc=0; out=$(CWL_IPJSON="$IPJ" run "$DOC" 2>&1) || rc=$?
-check "plugin entries: rc 0" "$rc" "0"
-check "plugin entries: the wrapped worktree's entries are gone, every plugin" "$(jq '[.plugins[][] | select(.projectPath // "" | endswith("/worktrees/demo"))] | length' "$IPJ")" "0"
-check "plugin entries: the user entry, another worktree's entry and the primary checkout's entry stay" "$(jq -r '[.plugins["a@himmel"][] | .projectPath // "user"] | join(",")' "$IPJ")" "user,$WT/.claude/worktrees/other,$WT"
-check "plugin entries: a plugin left with no entry stays as an empty list" "$(jq -c '.plugins["b@himmel"]' "$IPJ")" "[]"
-rc=0; out=$(CWL_IPJSON="$W/no-such.json" run "$DOC" 2>&1) || rc=$?
-check "plugin entries: no installed_plugins.json is not an error" "$rc" "0"
-check "plugin entries: and creates none" "$([ -e "$W/no-such.json" ] && echo yes || echo no)" "no"
-
 RR="$W/adopter-git"; mkdir -p "$RR"
 git -C "$RR" init -q -b main
 git -C "$RR" -c user.email=t@t -c user.name=t -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m base
@@ -872,6 +871,12 @@ mkdoc "- 10:00 WRAPPED - done" "worktree: \`$W/gone-repo/.claude/worktrees/x\`"
 reset_calls
 rc=0; out=$(cd "$HERE" && run "$DOC" 2>&1) || rc=$?
 check "record repo: a worktree whose repo is gone gives an empty repo, never the cwd" "$(rec_field repo)" ""
+mkdoc "- 10:00 WRAPPED - done" "worktree: \`$RR/.claude/worktrees/gone-wt\`"
+printf '{"version":2,"plugins":{"a@himmel":[{"scope":"user","installPath":"/c/a"},{"scope":"project","projectPath":"%s","installPath":"/c/a"}]}}\n' "$RR/.claude/worktrees/gone-wt" > "$IPJ"
+reset_calls
+rc=0; out=$(cd "$HERE" && CWL_KILL_REMOVES_PROC=1 run "$DOC" 2>&1) || rc=$?
+CWL_IPJSON="$IPJ" sweep_now; mkcmdline 210 claude -n "$SESSION_NAME" work
+check "plugin entries: a worktree already gone is recorded gone and its entry is dropped" "$(rec_field prune)/$(jq '.plugins["a@himmel"] | length' "$IPJ")" "gone/1"
 
 MS_SID=4670c3a0-0000-4000-8000-0000000000c2
 MS_PROJ="$W/ms-projects"; mkdir -p "$MS_PROJ/-p"
@@ -2015,9 +2020,11 @@ reset_calls
 rc=0; out=$(CWL_KILL_REMOVES_PROC=1 run "$HP" 2>&1) || rc=$?
 check "handoff worktree: the predecessor still closes" "$rc" "0"
 exact_count "handoff worktree: the predecessor is signaled" "$(cat "$CALLS")" "kill -TERM 389" "1"
-sweep_now
+mkipj
+CWL_IPJSON="$IPJ" sweep_now
 not_contains "handoff worktree: the live successor's worktree is not pruned" "$(cat "$CALLS")" "clean.sh"
 check "handoff worktree: the sweep records prune=kept-successor" "$(rec_field prune)" "kept-successor"
+check "handoff worktree: the live successor keeps the worktree's plugin entries" "$(ipj_demo)" "4"
 mkcmdline 389 claude -n HIMMEL-9-N90-demo-2026-01-01 work
 [ -z "$token" ] || HANDOVER_DIR="$W/handover-root" bash "$QL" release "$HS" "$token" >/dev/null 2>&1
 rm -f "$HP" "$HS"
