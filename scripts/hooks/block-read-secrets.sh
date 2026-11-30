@@ -1744,7 +1744,7 @@ scan_clause() {
     local interp_val=0      # the NEXT token is an interpreter option's value (-o x)
     local body_state=0      # 0 = no body yet, 1 = collecting, 2 = closed
     local body="" bodyq=""  # the body's text, and its outer quote char (' or ")
-    local tok dtok this_at_pos0 t ti=0 rest_lt=0
+    local tok dtok this_at_pos0 t ti=0 rest_lt=0 ipc
     local find_cmd=0 find_in=0 find_body="" fi_k
     local -a toks find_bodies
     if [ "$depth" -gt "$SCAN_MAX_DEPTH" ]; then block=1; return 0; fi
@@ -1910,7 +1910,10 @@ scan_clause() {
                 -?*) at_pos0=1 ;;
             esac
         fi
-        if is_inplace_token "$tok"; then inplace=1; fi
+        if is_inplace_token "$tok"; then
+            ipc="${cmdtok//[\'\"\\]/}"
+            case "${ipc##*/}" in sed|awk|gawk|mawk|nawk) inplace=1 ;; esac
+        fi
         # scan INSIDE a glued option token. Independent of the
         # exemption chain below (a glued value is never exempt — see header).
         # Gated on expect_pattern_val/expect_file_val (still holding the
