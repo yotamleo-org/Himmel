@@ -767,9 +767,9 @@ count is null, never zero.
 **Version 1 bundles and the sweeps already on file.** A version 1 or absent
 manifest gains none of these reasons and scores as before; its row says
 `config: {"status": "unrecorded"}`. The codex sweeps behind the rows of
-`results.jsonl` that carry no `config` ran codex through hermes with no effort
-passed, which on this station meant the hermes profile's medium. That is
-inferred from the profile and from PR 6384; it is not recorded in any bundle.
+`results.jsonl` that carry no `config` ran codex through hermes with
+no effort passed, which on this station meant the hermes profile's medium. That
+is inferred from the profile and from PR 6384; it is not recorded in any bundle.
 The eligibility of those rows was about the code under test and never said
 anything about effort.
 
