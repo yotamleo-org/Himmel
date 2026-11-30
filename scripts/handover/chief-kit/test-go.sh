@@ -216,6 +216,11 @@ for helper in "status" "append" "next-id"; do
   check "signer helper $helper: exits 0 without the marker" "$sg_without_rc" "0"
   check "signer helper $helper: exits 0 with the marker" "$sg_with_rc" "0"
 done
+for sv in "" 1; do
+  sgd="$SGROOT/append-${sv:-plain}.md"; printf '# d\n\n## Results\n' > "$sgd"
+  HIMMEL_SIGNER="$sv" bash "$HERE/append-results.sh" "$sgd" "LIVE y" >/dev/null 2>&1
+  check "signer helper append: the bullet lands (marker=[$sv])" "$(grep -c 'LIVE y' "$sgd")" "1"
+done
 rm -rf "$SGROOT"
 
 # --- 6. HIMMEL_CONSOLE_RELAY refuses on its own, nothing written.

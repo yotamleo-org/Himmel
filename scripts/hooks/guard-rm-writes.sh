@@ -338,9 +338,10 @@ sg_sign_ok() {
     [ "${14}" = --decision ] && [ "${16}" = --verbatim-file ] || return 1
     dec="${15}"; file="${17}"
     case "$dec" in "" | *[!0-9]*) return 1 ;; esac
-    prefix="$doc_dir/specs/decisions/verbatim-decision-$dec-"
-    case "$file" in "$prefix"?*.txt) ;; *) return 1 ;; esac
-    name="${file#"$prefix"}"; name="${name%.txt}"
+    case "$file" in /*) ;; *) return 1 ;; esac
+    prefix="verbatim-decision-$dec-"
+    case "${file##*/}" in "$prefix"?*.txt) ;; *) return 1 ;; esac
+    name="${file##*/}"; name="${name#"$prefix"}"; name="${name%.txt}"
     case "$name" in "" | *[!A-Za-z0-9-]*) return 1 ;; esac
     [ ! -L "$file" ] || return 1
     [ "$(resolve "${file%/*}")" = "$doc_dir/specs/decisions" ] || return 1

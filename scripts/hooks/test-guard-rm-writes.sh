@@ -243,7 +243,15 @@ sg_row "a sign verb whose --verbatim-file is a symlink" 2 "$(bash_payload "$SG_L
 SG_B2="$TMP/bucket2"
 mkdir -p "$SG_B2/specs" "$TMP/elsewhere"
 ln -s "$TMP/elsewhere" "$SG_B2/specs/decisions" || { echo "FATAL: symlink fixture failed" >&2; exit 1; }
-: > "$TMP/elsewhere/verbatim-decision-1800-signer-11-30-x.txt"
+: > "$TMP/elsewhere/verbatim-decision-1800-signer-11-30-x.txt" || { echo "FATAL: fixture file failed" >&2; exit 1; }
+mkdir -p "$TMP/x/elsewhere"
+SG_ROOTLINK="$TMP/rootlink"
+ln -s "$SG_BUCKET" "$SG_ROOTLINK" || { echo "FATAL: symlink fixture failed" >&2; exit 1; }
+SG_RL_VF="$SG_ROOTLINK/specs/decisions/verbatim-decision-1803-signer-11-30-x.txt"
+SG_RL_SIGN="${SG_SIGN/--decision 1800/--decision 1803}"
+SG_RL_SIGN="${SG_RL_SIGN/$SG_VF/$SG_RL_VF}"
+sg_row "the sign verb through a symlinked state root" 0 "$(bash_payload "$SG_RL_SIGN")" HIMMEL_SIGNER_DOC="$SG_ROOTLINK/${SG_DOC##*/}"
+sg_row "a Write of a new decision file through a symlinked state root" 0 "$(file_payload Write "$SG_RL_VF")" HIMMEL_SIGNER_DOC="$SG_ROOTLINK/${SG_DOC##*/}"
 SG_DOC2="$SG_B2/PROJ-123-S2-sign-2026-11-30.md"
 : > "$SG_DOC2"
 SG_DIR_SIGN="${SG_SIGN/$SG_VF/$SG_B2/specs/decisions/verbatim-decision-1800-signer-11-30-x.txt}"
