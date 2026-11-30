@@ -1853,10 +1853,10 @@ scan_clause() {
                 if|while|until|then|else|elif|"!")  prev="$tok"; continue ;;
             esac
             cmdtok="$tok"
-            if is_reader_cmd "$dtok"; then reader=1; fi
+            if is_reader_cmd "${dtok##*/}"; then reader=1; fi
             if is_interp_cmd "$dtok"; then interp=1; fi
-            if is_pattern_arg_cmd "$dtok"; then pattern_cmd=1; fi
-            case "$dtok" in grep|egrep|fgrep) grep_cmd=1 ;; find) find_cmd=1 ;; esac
+            if is_pattern_arg_cmd "${dtok##*/}"; then pattern_cmd=1; fi
+            case "${dtok##*/}" in grep|egrep|fgrep) grep_cmd=1 ;; find) find_cmd=1 ;; esac
             at_pos0=1
             prev="$tok"
             continue
