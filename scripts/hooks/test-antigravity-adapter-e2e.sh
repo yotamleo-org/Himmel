@@ -463,6 +463,48 @@ if [ "$rc_ss" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "SessionStart exits 0
 out_post="$(run_adapter "$(jq --arg c "$WT_REPO" '.cwd = $c' "$FIX/post-run-command.json")")"; rc_post=$?
 if [ "$rc_post" -eq 0 ] && [ "$out_post" = "{}" ]; then ok "PostToolUse exits 0 with {}"; else bad "PostToolUse (rc=$rc_post out=<$out_post>)"; fi
 
+echo "== 6d. A PostToolUse repeat of one tool call runs the chain once (HIMMEL-11977) =="
+DD_HOME="$TMP/dd-home"
+mkdir -p "$DD_HOME/.himmel/peer-bridge" "$DD_HOME/.config/himmel/peer-bridge"
+printf 'k\n' > "$DD_HOME/.config/himmel/peer-bridge/hmac.key"
+dd_post() {
+    jq --arg c "$WT_REPO" --arg id "$1" '.cwd = $c | .toolCall.id = $id' "$FIX/post-run-command.json"
+}
+dd_count() {
+    local n
+    n="$(grep -c 'peer taint assumed for session' "$TMP/last.err")" || n=0
+    printf '%s' "$n"
+}
+dd_total=0
+for _dd_i in 1 2; do
+    run_adapter "$(dd_post call_dd_same)" HOME="$DD_HOME" >"$TMP/last.out"
+    dd_total=$((dd_total + $(dd_count)))
+done
+if [ "$dd_total" -eq 1 ]; then ok "the same toolCall.id twice writes one taint mark"; else bad "the same toolCall.id twice wrote $dd_total taint marks, wanted 1"; fi
+run_adapter "$(dd_post call_dd_other)" HOME="$DD_HOME" >"$TMP/last.out"
+dd_total=$((dd_total + $(dd_count)))
+if [ "$dd_total" -eq 2 ]; then ok "a distinct toolCall.id still runs the chain"; else bad "a distinct toolCall.id left $dd_total taint marks in total, wanted 2"; fi
+run_adapter "$(dd_post call_dd_same)" HOME="$DD_HOME" >"$TMP/last.out"
+if [ "$(cat "$TMP/last.out")" = "{}" ]; then ok "the repeat still answers {}"; else bad "the repeat answered <$(cat "$TMP/last.out")>"; fi
+
+DD_BAD="$TMP/dd-bad-home"
+mkdir -p "$DD_BAD/.himmel/peer-bridge" "$DD_BAD/.config/himmel/peer-bridge"
+printf 'k\n' > "$DD_BAD/.config/himmel/peer-bridge/hmac.key"
+printf 'file\n' > "$DD_BAD/.himmel/state"
+dd_bad_total=0
+for _dd_i in 1 2; do
+    run_adapter "$(dd_post call_dd_same)" HOME="$DD_BAD" >"$TMP/last.out"
+    dd_bad_total=$((dd_bad_total + $(dd_count)))
+done
+if [ "$dd_bad_total" -eq 2 ]; then ok "an unwritable dedupe dir fails closed: the chain runs each time"; else bad "an unwritable dedupe dir gave $dd_bad_total taint marks, wanted 2"; fi
+
+dd_pre_rc=0
+for _dd_i in 1 2; do
+    run_adapter "$(make_pre run_command '{"CommandLine":"git status"}')" HOME="$DD_HOME" >"$TMP/last.out" || dd_pre_rc=1
+    [ ! -s "$TMP/last.out" ] || dd_pre_rc=1
+done
+if [ "$dd_pre_rc" -eq 0 ]; then ok "a repeated PreToolUse is not deduped and still passes"; else bad "a repeated PreToolUse changed"; fi
+
 run_adapter "$(cat "$FIX/stop.json")" >"$TMP/last.out"; rc_stop=$?
 if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "Stop exits 0 cleanly"; else bad "Stop (rc=$rc_stop out=<$(cat "$TMP/last.out")>)"; fi
 
