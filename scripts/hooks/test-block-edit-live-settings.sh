@@ -4725,6 +4725,117 @@ assert_rc "11953-22 a guest-exec word with an unquoted glob keeps the text judge
 assert_rc "11953-14 control: a gh text flag followed by a live dollar word keeps the text judged and denies" 2 \
     "$(bash_rc_of "$PRIMARY" "gh pr comment 5 --body 'see .claude/settings.json' \${BASH_COMMAND@P}" HOME="$FAKEHOME")"
 
+mkdir -p "$PRIMARY/scripts/handover/chief-kit" "$PRIMARY/scripts/jira/dist" "$SANDBOX/other/scripts/handover/chief-kit"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/rulings-in-force.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/modified.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$SANDBOX/other/scripts/handover/chief-kit/rulings-in-force.sh"
+printf 'process.exit(0)\n' > "$PRIMARY/scripts/jira/dist/index.js"
+git -C "$PRIMARY" add scripts/handover/chief-kit/rulings-in-force.sh scripts/handover/chief-kit/modified.sh
+git -C "$PRIMARY" -c user.email=t@t -c user.name=t commit -q -m kit
+printf 'echo changed\n' >> "$PRIMARY/scripts/handover/chief-kit/modified.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$PRIMARY/scripts/handover/chief-kit/planted.sh"
+mkrepo "$SANDBOX/other"
+git -C "$SANDBOX/other" add scripts/handover/chief-kit/rulings-in-force.sh
+git -C "$SANDBOX/other" -c user.email=t@t -c user.name=t commit -q -m kit
+assert_rc "11953b-0 fixture: the other repository tracks its chief-kit script" 0 \
+    "$(git -C "$SANDBOX/other" ls-files --error-unmatch -- scripts/handover/chief-kit/rulings-in-force.sh >/dev/null 2>&1; echo "$?")"
+assert_rc "11953b-0a fixture: the other repository's chief-kit script is committed and unchanged" 0 \
+    "$(git -C "$SANDBOX/other" diff --quiet HEAD -- scripts/handover/chief-kit/rulings-in-force.sh >/dev/null 2>&1; echo "$?")"
+assert_rc "11953b-0b fixture: the primary tracks its chief-kit script" 0 \
+    "$(git -C "$PRIMARY" ls-files --error-unmatch -- scripts/handover/chief-kit/rulings-in-force.sh >/dev/null 2>&1; echo "$?")"
+T11953B_RIF="scripts/handover/chief-kit/rulings-in-force.sh"
+T11953B_REC="$T11953B_RIF record --bucket b --id r1 --status active --date 2026-11-30 --path p"
+T11953B_JIRA="node $PRIMARY/scripts/jira/dist/index.js"
+T11953B_CREATE="$T11953B_JIRA create --type Task --title 'cache work' --decision 9"
+assert_rc "11953b-1 a rulings-in-force record whose --line text names settings.json allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "bash $T11953B_REC --line 'Operator: measure whether editing settings.json, CLAUDE.md or memory nullifies the caching'" HOME="$FAKEHOME")"
+assert_rc "11953b-2 a jira create whose --words text names settings.json allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words '...if cahnging settings.json/claude.md/memory nullify the caching...'" HOME="$FAKEHOME")"
+assert_rc "11953b-3 the same --line run as the script itself allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'see .claude/settings.json and ~/.claude/settings.local.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-4 a glued --words= value naming the settings file allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words='the file .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-5 a jira create with JIRA_PROJECT_KEY set before the node word allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "JIRA_PROJECT_KEY=HIMMEL $T11953B_CREATE --words 'the file .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-6 each text flag of the set allows: --why --desc --comment --title" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_JIRA create --type Task --title 'a .claude/settings.json' --desc 'b .claude/settings.json' --why 'c .claude/settings.json' --comment 'd .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-7 control: a redirect into the live settings file on the same line denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json' > $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-8 control: a tee into the live settings file after the script denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json' | tee $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-9 control: a cp onto the live settings file beside a --line text denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json'; cp a $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-10 control: an mv onto the live settings file beside a --words text denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words 'x .claude/settings.json' && mv a $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-11 control: an in-place sed of the live settings file beside a --line text denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json'; $T11804_SEDI 's/a/b/' $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-12 control: an operand outside a text flag naming the live settings file denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x' --path $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-13 control: a --body-file reading the live settings file beside a --words text denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words 'x .claude/settings.json' --body-file $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-14 control: a command substitution inside a --line value keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line \"x \$(cp a $FAKEHOME/.claude/settings.json) .claude/settings.json\"" HOME="$FAKEHOME")"
+assert_rc "11953b-15 control: an ANSI-C quoted --words value keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_CREATE --words \$'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-16 control: a script outside chief-kit and the jira CLI keeps its --line text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "scripts/other/rulings-in-force.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-17 control: a program only named like the jira CLI by a different path keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "node $PRIMARY/scripts/jira/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-18 control: a text flag after another flag stays judged and denies (fail closed)" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --apply --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-19 control: a glob word beside a --line text keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line 'x .claude/settings.json' $FAKEHOME/.claude/sett*.json" HOME="$FAKEHOME")"
+assert_rc "11953b-20 control: a flag whose value is a text-flag name leaves the next word judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --file --line $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-21 control: a --line-file flag is not a text flag and keeps its path judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_REC --line-file $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-23 control: a runner-override assignment before the node word keeps the text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "NODE_OPTIONS=--require=x $T11953B_CREATE --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-24 control: JIRA_PROJECT_KEY before the node word does not hide a redirect into the live settings file" 2 \
+    "$(bash_rc_of "$PRIMARY" "JIRA_PROJECT_KEY=HIMMEL $T11953B_CREATE --words 'x' > $FAKEHOME/.claude/settings.json" HOME="$FAKEHOME")"
+assert_rc "11953b-25 control: a tracked chief-kit script with uncommitted edits keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "scripts/handover/chief-kit/modified.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-26 control: an untracked chief-kit script keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "scripts/handover/chief-kit/planted.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-27 control: a chief-kit script of another repository keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "bash $SANDBOX/other/scripts/handover/chief-kit/rulings-in-force.sh record --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-29 a glued --type= flag before a split --title text allows" 0 \
+    "$(bash_rc_of "$PRIMARY" "$T11953B_JIRA create --type=Task --title 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-30 control: JIRA_PROJECT_KEY before a chief-kit script keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "JIRA_PROJECT_KEY=HIMMEL $T11953B_REC --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+mkdir -p "$PRIMARY/lk/scripts/jira/dist"
+printf 'process.exit(0)\n' > "$PRIMARY/lk/scripts/jira/dist/index.js"
+assert_rc "11953b-34a fixture: the lookalike jira CLI exists" 0 \
+    "$(if [ -f "$PRIMARY/lk/scripts/jira/dist/index.js" ]; then echo 0; else echo 1; fi)"
+assert_rc "11953b-34 control: a jira CLI lookalike under a subdirectory of the checkout keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "node $PRIMARY/lk/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+git -C "$PRIMARY" worktree add -q "$SANDBOX/wt3" -b feat/wt3 >/dev/null 2>&1
+mkdir -p "$SANDBOX/wt3/scripts/jira/dist"
+ln -s "$PRIMARY/scripts/jira/dist/index.js" "$SANDBOX/wt3/scripts/jira/dist/index.js"
+assert_rc "11953b-35a fixture: the symlinked jira CLI sits in a worktree of the primary and points at a real file" 0 \
+    "$([ -L "$SANDBOX/wt3/scripts/jira/dist/index.js" ] && [ -f "$SANDBOX/wt3/scripts/jira/dist/index.js" ] && git -C "$SANDBOX/wt3" rev-parse --git-dir >/dev/null 2>&1; echo "$?")"
+assert_rc "11953b-35 control: a symlinked jira CLI keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "node $SANDBOX/wt3/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+git -C "$PRIMARY" worktree add -q "$SANDBOX/wt4" -b feat/wt4 >/dev/null 2>&1
+ln -s "$PRIMARY/scripts/jira" "$SANDBOX/wt4/scripts/jira"
+assert_rc "11953b-35b fixture: the jira directory of that worktree is a symlink to a real file" 0 \
+    "$([ -L "$SANDBOX/wt4/scripts/jira" ] && [ -f "$SANDBOX/wt4/scripts/jira/dist/index.js" ] && git -C "$SANDBOX/wt4" rev-parse --git-dir >/dev/null 2>&1; echo "$?")"
+assert_rc "11953b-35c control: a jira CLI behind a symlinked directory keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "node $SANDBOX/wt4/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+git -C "$PRIMARY" worktree add -q "$SANDBOX/wt5" -b feat/wt5 >/dev/null 2>&1
+mkdir -p "$SANDBOX/wt5/scripts/jira/dist"
+printf 'process.exit(0)\n' > "$SANDBOX/wt5/scripts/jira/dist/index.js"
+assert_rc "11953b-35c2 fixture: the worktree holding the regular jira CLI exists and the file is not a symlink" 0 \
+    "$(if [ -f "$SANDBOX/wt5/scripts/jira/dist/index.js" ] && [ ! -L "$SANDBOX/wt5/scripts/jira/dist/index.js" ] && git -C "$SANDBOX/wt5" rev-parse --git-dir >/dev/null 2>&1; then echo 0; else echo 1; fi)"
+assert_rc "11953b-35d a regular jira CLI file in a linked worktree of the checkout allows the same text" 0 \
+    "$(bash_rc_of "$PRIMARY" "node $SANDBOX/wt5/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-35e a chief-kit script spelled with a leading ./ allows the same text" 0 \
+    "$(bash_rc_of "$PRIMARY" "./$T11953B_REC --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-35f regression for the .// strip: ./ glued to an absolute checkout path is not vouched as the absolute path left after the strip and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "./$PRIMARY/$T11953B_REC --line 'x .claude/settings.json'" HOME="$FAKEHOME")"
+assert_rc "11953b-22 control: a bash -c body that names the script keeps its text judged and denies" 2 \
+    "$(bash_rc_of "$PRIMARY" "bash -c \"$T11953B_REC --line 'x .claude/settings.json'\"" HOME="$FAKEHOME")"
+
 # Clean up worktree registrations before removing the sandbox (avoids
 # dangling `git worktree` admin records under SANDBOX/primary).
 git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/primary/.claude/worktrees/feat+x" 2>/dev/null || true
@@ -4733,6 +4844,9 @@ git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/prim" 2>/dev/null ||
 git -C "$SANDBOX/primary" worktree remove --force "$HOMEWT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$WTDIRECT" 2>/dev/null || true
 git -C "$SANDBOX/primary" worktree remove --force "$T3WT" 2>/dev/null || true
+git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt3" 2>/dev/null || true
+git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt4" 2>/dev/null || true
+git -C "$SANDBOX/primary" worktree remove --force "$SANDBOX/wt5" 2>/dev/null || true
 rm -rf "$SANDBOX" 2>/dev/null || true
 
 if [ "$FAILED" -gt 0 ]; then
