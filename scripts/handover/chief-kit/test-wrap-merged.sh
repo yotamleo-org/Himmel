@@ -628,24 +628,28 @@ for f in "$("$REALGIT" --exec-path)"/*; do ln -sf "$f" "$RACE/shim/${f##*/}"; do
 rm -f "$RACE/shim/git"
 cat > "$RACE/shim/git" <<EOF
 #!/usr/bin/env bash
-if [ "\${1:-}" = fetch ]; then
-    "$REALGIT" "\$@"; rc=\$?
-    gd="\$("$REALGIT" rev-parse --git-dir)"
-    printf '%s\t\tbranch feat of other\n' "\$("$REALGIT" rev-parse refs/remotes/origin/main)" >> "\$gd/FETCH_HEAD"
-    exit \$rc
-fi
+repo=.; [ "\${1:-}" = -C ] && repo="\$2"
+case " \$* " in
+    *" fetch "*)
+        "$REALGIT" "\$@"; rc=\$?
+        gd="\$("$REALGIT" -C "\$repo" rev-parse --absolute-git-dir)"
+        printf '%s\t\tbranch feat of other\n' "\$RACE_SIDE" >> "\$gd/FETCH_HEAD"
+        exit \$rc ;;
+esac
 exec "$REALGIT" "\$@"
 EOF
 chmod +x "$RACE/shim/git"
-pull_out="$(GIT_EXEC_PATH="$RACE/shim" "$REALGIT" -C "$RACE/p2" pull --ff-only 2>&1)"; pull_rc=$?
+side_of() { "$REALGIT" -C "$1" -c user.name=t -c user.email=t@t commit-tree "$("$REALGIT" -C "$1" rev-parse 'HEAD^{tree}')" -p "$("$REALGIT" -C "$1" rev-parse HEAD)" -m side; }
+pull_out="$(RACE_SIDE="$(side_of "$RACE/p2")" GIT_EXEC_PATH="$RACE/shim" "$REALGIT" -C "$RACE/p2" pull --ff-only 2>&1)"; pull_rc=$?
 check "30 control: the injected race makes a plain pull fail" "$pull_rc" 128
 contains "30 control: with the multiple-branches error" "$pull_out" "multiple branches"
 check "30 fixture: the primary's fetch mapping leaves main out" "$(git -C "$RACE/p" config remote.origin.fetch)" "+refs/heads/feat:refs/remotes/origin/feat"
 check "30 fixture: the primary sits at its clone commit, behind origin" "$([ -n "$RACE_START" ] && [ "$(git -C "$RACE/p" rev-parse HEAD)" = "$RACE_START" ] && [ "$RACE_START" != "$RACE_TIP" ] && echo behind)" "behind"
 fixture
-GIT_EXEC_PATH="$RACE/shim" WM_GIT="$REALGIT" WM_PRIMARY="$RACE/p" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+RACE_SIDE="$(side_of "$RACE/p")" WM_GIT="$RACE/shim/git" WM_PRIMARY="$RACE/p" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "30: a wrap whose pull step overlaps another fetch: rc 0" "$rc" 0
 check "30: the primary holds origin's tip" "$(git -C "$RACE/p" rev-parse HEAD)" "$RACE_TIP"
+contains "30: the shim wrote a second for-merge line after the script's own fetch" "$(cat "$RACE/p/.git/FETCH_HEAD")" "branch feat of other"
 contains "30: the bullet is logged" "$(tail -n 1 "$CHIEF")" "MERGED #777"
 git -C "$RACE/p2" -c user.name=t -c user.email=t@t commit -q --allow-empty -m local-only
 printf 'c\n' > "$RACE/s/f"; git -C "$RACE/s" commit -q -a -m c; git -C "$RACE/s" push -q origin main 2>/dev/null

@@ -228,22 +228,26 @@ for f in "$("$REALGIT" --exec-path)"/*; do ln -sf "$f" "$tmp/shim/${f##*/}"; don
 rm -f "$tmp/shim/git"
 cat > "$tmp/shim/git" <<EOF
 #!/usr/bin/env bash
-if [ "\${1:-}" = fetch ]; then
-    "$REALGIT" "\$@"; rc=\$?
-    gd="\$("$REALGIT" rev-parse --git-dir)"
-    printf '%s\t\tbranch feat of other\n' "\$("$REALGIT" rev-parse refs/remotes/origin/main)" >> "\$gd/FETCH_HEAD"
-    exit \$rc
-fi
+repo=.; [ "\${1:-}" = -C ] && repo="\$2"
+case " \$* " in
+    *" fetch "*)
+        "$REALGIT" "\$@"; rc=\$?
+        gd="\$("$REALGIT" -C "\$repo" rev-parse --absolute-git-dir)"
+        printf '%s\t\tbranch feat of other\n' "\$RACE_SIDE" >> "\$gd/FETCH_HEAD"
+        exit \$rc ;;
+esac
 exec "$REALGIT" "\$@"
 EOF
 chmod +x "$tmp/shim/git"
+RACE_SIDE=$(git -C "$ANCHOR" -c user.name=t -c user.email=t@t commit-tree "$(git -C "$ANCHOR" rev-parse 'HEAD^{tree}')" -p "$(git -C "$ANCHOR" rev-parse HEAD)" -m side)
 ANCHOR_START=$(git -C "$ANCHOR" rev-parse HEAD 2>/dev/null)
 check "4b fixture: the anchor sits at a commit behind origin" "$([ -n "$ANCHOR_START" ] && [ "$ANCHOR_START" != "$NEWTIP" ] && echo behind)" "behind"
 git -C "$ANCHOR" config remote.origin.fetch '+refs/heads/feat:refs/remotes/origin/feat'
 check "4b fixture: the anchor's fetch mapping leaves main out" "$(git -C "$ANCHOR" config remote.origin.fetch)" "+refs/heads/feat:refs/remotes/origin/feat"
-OUT=$(GIT_EXEC_PATH="$tmp/shim" bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
+OUT=$(RACE_SIDE="$RACE_SIDE" PATH="$tmp/shim:$PATH" bash "$SCRIPT" --doc "$tmp/chief.md" --fleet "$tmp/fleet.json" 2>&1); RC=$?
 git -C "$ANCHOR" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
 check "4b the batch finished" "$RC" "0"
+contains "4b the shim wrote a second for-merge line after the script's own fetch" "$(cat "$ANCHOR/.git/FETCH_HEAD")" "branch feat of other"
 check "4b the anchor holds origin's tip though another fetch rewrote FETCH_HEAD" "$(git -C "$ANCHOR" rev-parse HEAD)" "$NEWTIP"
 check "4b it does not stop on the multiple-branches error" "$(printf '%s\n' "$OUT" | grep -c 'did not fast-forward')" "0"
 
