@@ -185,7 +185,7 @@ MODEL_PRICES_TSV="$PRICES_REAL"
 
 PROBE_SH=$'trap \'printf "\\nPRICES=%s\\n" "$MODEL_PRICES_TSV"\' EXIT; source "$1"'
 PROBE_HOME=$(mktemp -d) || exit 1
-STATUSLINE_PRICES=$(printf '%s' '{"model":{"display_name":"T","id":"claude-opus-5-5"},"cwd":"/tmp"}' \
+STATUSLINE_PRICES=$(printf '%s' '{"model":{"display_name":"T","id":"claude-opus-5-5"}}' \
     | HOME="$PROBE_HOME" bash -c "$PROBE_SH" _ "$STATUSLINE" 2>/dev/null | sed -n 's/^PRICES=//p')
 rm -rf "$PROBE_HOME"
 MODEL_PRICES_TSV="$STATUSLINE_PRICES"
