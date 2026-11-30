@@ -812,6 +812,7 @@ OWN_PASS='[PASS] 7. ticket coverage: every ask is done or deferred to an open ti
 OWN_OLD='no coverage line defers to it'
 OWN_MSG200='HIMMEL-200 is deferred in the CR ledger'
 OWN_MSG100='HIMMEL-100 is deferred in the CR ledger'
+OWN_MSGABC='ABC-100 is deferred in the CR ledger'
 OWN_MSGWRAP='HIMMEL-18446744073709551716 is deferred in the CR ledger'
 own7() {
     local name="$1" mode="$2" out m
@@ -858,6 +859,9 @@ s_C3() { own_row codex-c3 - deferred HIMMEL-200 polish; own_link; }
 s_C4() { own_row codex-c4 sug deferred HIMMEL-200 polish; own_row codex-c4h - deferred HIMMEL-200 polish ""; own_link; }
 s_C5() { own_row codex-c5a sug deferred HIMMEL-200 polish; own_row codex-c5b sug deferred HIMMEL-200 polish; }
 s_C6() { STUB_PR_BRANCH=chore/no-key; seed_deferral HIMMEL-200; }
+s_D16() { own_row codex-16 sug deferred HIMMEL-100 polish; own_amend codex-16 '{"severity":"imp"}'; }
+s_D16b() { own_row codex-16 sug deferred HIMMEL-100 polish; own_row codex-16 imp deferred HIMMEL-100 polish; }
+s_C10() { own_row codex-c10 sug deferred ABC-100 polish; }
 s_C9() { STUB_PR_BRANCH=""; seed_deferral HIMMEL-100; }
 s_C7() { own_row codex-c7 sug deferred HIMMEL-18446744073709551716 polish; }
 s_C8() {
@@ -901,6 +905,9 @@ for own_m in no yes only7; do
     own7 C6 "$own_m" "$OWN_BODY_OWED" s_C6 FAIL "$OWN_MSG200" -
     own7 C7 "$own_m" "$OWN_BODY_OWED" s_C7 FAIL "$OWN_MSGWRAP" -
     own7 C9 "$own_m" "$OWN_BODY_OWED" s_C9 FAIL "cannot read the PR head branch" -
+    own7 D16 "$own_m" "$OWN_BODY_OWED" s_D16 FAIL codex-16 "$OWN_OLD"
+    own7 D16b "$own_m" "$OWN_BODY_OWED" s_D16b FAIL codex-16 "$OWN_OLD"
+    own7 C10 "$own_m" "$OWN_BODY_OWED" s_C10 FAIL "$OWN_MSGABC" -
     [ "$own_m" != only7 ] || own7 C8 "$own_m" "$OWN_BODY_OWED" s_C8 FAIL "$OWN_MSG100|cannot read the PR head branch" -
 done
 
