@@ -730,7 +730,7 @@ const INVARIANTS = {
 };
 
 const BREAKERS = {
-  I2(t) { t.reason_rules.min_reason_chars = 3; },
+  I2(t) { t.class_table.native.deep = 'opus-9'; },
   I3(t) { t.chains.impl.fallback = { native: 'native-spent' }; },
   I4(t) { t.ladder = t.ladder.filter((rung) => rung !== 'standard:medium'); },
   I5(t) { t.rows.find((r) => r.id === 'J1').proposed.class = 'leaf'; t.rows.find((r) => r.id === 'J1').today.class = 'leaf'; },
