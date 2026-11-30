@@ -183,8 +183,10 @@ main() {
         if [ -e "$S/taint/$sid" ]; then restricted=1; hard=1; fi
         for f in "$S/taint/$sid".pending.*; do
             if [ -e "$f" ]; then restricted=1; fi
-            case "$f" in *.pending.agy-*) if [ -e "$f" ]; then pstep="${f##*.pending.agy-}"; fi ;; esac
-            case "$pstep" in *[!0-9]*) pstep="" ;; esac
+            case "$f" in
+                *.pending.agy-*[!0-9]*) ;;
+                *.pending.agy-?*) if [ -e "$f" ]; then pstep="${f##*.pending.agy-}"; fi ;;
+            esac
         done
     fi
     if [ -n "${PEER_DESK:-}" ]; then restricted=1; fi # guard:desk

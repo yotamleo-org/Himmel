@@ -129,6 +129,12 @@ case "$RC:$ERR" in
     2:*"step 24 of this Antigravity session"*"untaint.sh sA"*) pass "an Antigravity provisional mark's deny names its step and the untaint line" ;;
     *) fail "an Antigravity provisional mark's deny names its step and the untaint line" "rc=$RC err=$ERR" ;;
 esac
+: > "$S/taint/sB.pending.agy-24"; : > "$S/taint/sB.pending.agy-zz"
+run_hook "$GATE" "$(jf sB Read file_path x)"
+case "$RC:$ERR" in
+    2:*"step 24 of this Antigravity session"*) pass "a malformed Antigravity mark after a valid one keeps the step in the deny" ;;
+    *) fail "a malformed Antigravity mark after a valid one keeps the step in the deny" "rc=$RC err=$ERR" ;;
+esac
 : > "$S/taint/sA"
 run_hook "$GATE" "$(jf sA Read file_path x)"
 if [ "$RC" = 2 ] && [ "$ERR" = "$OLD_DENY" ]; then pass "a hard taint beside an Antigravity mark keeps today's deny text"; else fail "a hard taint beside an Antigravity mark keeps today's deny text" "rc=$RC err=$ERR"; fi
