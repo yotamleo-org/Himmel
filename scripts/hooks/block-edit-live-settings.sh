@@ -1034,7 +1034,8 @@ _hf_is() {
 }
 
 _host_script_vouched() {
-    local p=${1#./} root rel a b
+    local p=$1 root rel a b
+    case "$p" in ./[!/]*) p=${p#./} ;; esac
     case "$p" in /*) ;; *) p=$cwd/$p ;; esac
     case "$p" in */../* | */..) return 1 ;; esac
     root=${p%%/scripts/*}

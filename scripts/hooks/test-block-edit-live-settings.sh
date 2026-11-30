@@ -4825,6 +4825,8 @@ assert_rc "11953b-35c control: a jira CLI behind a symlinked directory keeps its
 git -C "$PRIMARY" worktree add -q "$SANDBOX/wt5" -b feat/wt5 >/dev/null 2>&1
 mkdir -p "$SANDBOX/wt5/scripts/jira/dist"
 printf 'process.exit(0)\n' > "$SANDBOX/wt5/scripts/jira/dist/index.js"
+assert_rc "11953b-35c2 fixture: the worktree holding the regular jira CLI exists and the file is not a symlink" 0 \
+    "$(if [ -f "$SANDBOX/wt5/scripts/jira/dist/index.js" ] && [ ! -L "$SANDBOX/wt5/scripts/jira/dist/index.js" ] && git -C "$SANDBOX/wt5" rev-parse --git-dir >/dev/null 2>&1; then echo 0; else echo 1; fi)"
 assert_rc "11953b-35d a regular jira CLI file in a linked worktree of the checkout allows the same text" 0 \
     "$(bash_rc_of "$PRIMARY" "node $SANDBOX/wt5/scripts/jira/dist/index.js create --words 'x .claude/settings.json'" HOME="$FAKEHOME")"
 assert_rc "11953b-35e a chief-kit script spelled with a leading ./ allows the same text" 0 \
