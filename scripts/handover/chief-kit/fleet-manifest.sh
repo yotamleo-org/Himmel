@@ -448,7 +448,7 @@ retire_prs_load() {
     [ ! -e "$RETIRE_WORK/prs" ] || return 0
     if [ -z "$RETIRE_REPO" ]; then out='!repo-unknown'
     elif [ -n "${FLEET_RETIRE_OPEN_PRS+x}" ]; then out=$FLEET_RETIRE_OPEN_PRS
-    else out=$(cd "$RETIRE_REPO" && _ts_gh pr list --state open --limit 500 --json headRefName -q '.[].headRefName' 2>"$RETIRE_WORK/prs.err") || out='!unreadable'; fi
+    else out=$(cd "$RETIRE_REPO" && unset GH_REPO && _ts_gh pr list --state open --limit 500 --json headRefName -q '.[].headRefName' 2>"$RETIRE_WORK/prs.err") || out='!unreadable'; fi
     n=$(printf '%s\n' "$out" | grep -c .)
     [ "$n" -lt 500 ] || out='!unreadable'
     printf '%s\n' "$out" > "$RETIRE_WORK/prs.new" && mv -f "$RETIRE_WORK/prs.new" "$RETIRE_WORK/prs"
@@ -503,7 +503,7 @@ fleet_retire() (
     if [ -f "$HOME/.claude/handover/registry.json" ]; then
         bdir=$(cd -P -- "$dir" && pwd -P) || bdir=$dir
         RETIRE_REPO=$(jq -r --arg b "${bdir##*/}" --arg u "$(basename -- "${bdir%/*}")" \
-            '[.repos | to_entries[] | select(.key == $b and .value.user == $u) | .value.path][0] // empty' "$HOME/.claude/handover/registry.json")
+            '[.repos | to_entries[] | select(.key == $b and .value.user == $u) | .value.path][0] // empty' "$HOME/.claude/handover/registry.json") || RETIRE_REPO=""
         [ -d "$RETIRE_REPO" ] || RETIRE_REPO=""
     fi
     : > "$work/manifests"; : > "$work/docs"; : > "$work/out"
@@ -537,7 +537,7 @@ fleet_retire() (
             jq -e -s "$VALID" "$m" >/dev/null 2>&1 || { echo "fleet-manifest: refusing to rewrite an invalid manifest: $m" >&2; exit 1; }
             retire_managed "$dir/fleet-control.json" 9>&- || { echo "fleet-manifest: cannot read $dir/fleet-control.json" >&2; exit 1; }
             retire_sessions
-            if [ -e "$work/prs" ] && [ -z "$(find "$work/prs" -mmin -1)" ]; then rm -f "$work/prs" || exit 1; fi
+            rm -f "$work/prs" || exit 1
             listed=$'\n'"$(jq -r "$JQ_W"'W[].doc' "$m" 9>&-)"$'\n' || exit 1
             : > "$work/checked"
             while IFS=$'\t' read -r doc label; do

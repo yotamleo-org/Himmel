@@ -692,10 +692,10 @@ m14="$d14/chief.fleet.json"
 printf '# w\n\n## Results\n\n- 11:00 BLOCKED — waiting\n' > "$d14/TKT-41-N1401-pr.md"; touch -d '5 days ago' "$d14/TKT-41-N1401-pr.md"
 printf '# w\n\n## Results\n\n- 11:00 WRAPPED — done\n' > "$d14/TKT-42-N1402-wrapped.md"; touch -d '5 days ago' "$d14/TKT-42-N1402-wrapped.md"
 printf '{"schema":1,"workers":[{"doc":"%s","label":"N1401"},{"doc":"%s","label":"N1402"}]}\n' "$d14/TKT-41-N1401-pr.md" "$d14/TKT-42-N1402-wrapped.md" > "$m14"
-dry="$(FLEET_RETIRE_OPEN_PRS='' TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m14" 2>/dev/null)"
+dry="$(FLEET_RETIRE_STALE_DAYS=3 FLEET_RETIRE_OPEN_PRS='' TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m14" 2>/dev/null)"
 check '14. a bucket with no registered repo keeps a row whose PRs cannot be checked' 1 "$(grep -c "^keep	$m14	N1401	$d14/TKT-41-N1401-pr.md	repo unknown$" <<<"$dry")"
 check '14. and a wrapped row there is still retired by its marker' 1 "$(grep -c "^would-retire	$m14	N1402	" <<<"$dry")"
-out="$(FLEET_RETIRE_OPEN_PRS='' TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m14" --apply 2>/dev/null)"
+out="$(FLEET_RETIRE_STALE_DAYS=3 FLEET_RETIRE_OPEN_PRS='' TICKET_STATUS_QUEUE_LOCK="$free" bash "$SCRIPT" retire "$m14" --apply 2>/dev/null)"
 check '14. the apply leaves the unchecked row in the manifest' "$d14/TKT-41-N1401-pr.md" "$(jq -r '.workers[].doc' "$m14")"
 HOME="$real_home"; export HOME
 
