@@ -1301,7 +1301,7 @@ else
             git -C "$pc_repo" add mcp-inventory.txt
             connector_out=$(cd "$pc_repo" && GIT_CONFIG_GLOBAL="$WS/gitconfig-empty" GIT_CONFIG_SYSTEM="$WS/gitconfig-empty" HIMMEL_LEAK_DENYLIST="$WS/no-such-denylist.txt" pre-commit run leak-classes --files mcp-inventory.txt 2>&1)
             connector_rc=$?
-            if [ "$connector_rc" -eq 1 ] && grepq "$connector_out" -F 'app-connector mcp-inventory.txt:1:'; then
+            if [ "$connector_rc" -eq 1 ] && grepq "$connector_out" -F 'app-connector [connector inventory]:1:'; then
                 pass "T10c real pre-commit hook rejects the connector inventory line"
             else
                 fail "T10c real pre-commit hook missed the connector inventory line (rc=$connector_rc out=$connector_out)"
@@ -1803,7 +1803,7 @@ printf '%s\n' \
     'app-fedcba9876543210fedcba9876543210:invented-moon-ledger' > "$r/mcp-inventory.txt"
 git -C "$r" add mcp-inventory.txt
 scan "$r" --staged
-if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector mcp-inventory.txt:1:'; then
+if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector [connector inventory]:1:'; then
     pass "connector inventory is rejected in the index"
 else
     fail "connector inventory passed the index scan (rc=$SCAN_RC out=$SCAN_OUT)"
@@ -1820,9 +1820,9 @@ awk '
 ci_out=$(cd "$r" && RUNNER_TEMP="$WS" HIMMEL_LEAK_DENYLIST="$WS/no-such-denylist.txt" bash "$WS/leak-pr-step.sh" 2>&1)
 ci_rc=$?
 if [ "$ci_rc" -eq 1 ] && grepq "$ci_out" -Fx 'leak-classes scope: files' &&
-    grepq "$ci_out" -F 'app-connector mcp-inventory.txt:1:' &&
-    grepq "$ci_out" -F 'app-connector mcp-inventory.txt:2:' &&
-    grepq "$ci_out" -Fx 'app-connector mcp-inventory.txt:3: [connector inventory entry redacted]' &&
+    grepq "$ci_out" -F 'app-connector [connector inventory]:1:' &&
+    grepq "$ci_out" -F 'app-connector [connector inventory]:2:' &&
+    grepq "$ci_out" -Fx 'app-connector [connector inventory]:3: [connector inventory entry redacted]' &&
     ! grepq "$ci_out" -i 'invented[_-]*moon'; then
     pass "CI PR range rejects and names all three connector inventory lines"
     grep '^app-connector ' <<< "$ci_out"
@@ -1847,7 +1847,7 @@ else
     fail "owned connector names or ordinary prose were flagged (rc=$SCAN_RC out=$SCAN_OUT)"
 fi
 
-printf '%s\n' 'The user-facing inventory explains how to connect servers.' '- user-facing documentation' > "$r/inventory.md"
+printf '%s\n' 'The user-facing inventory explains how to connect servers.' '- user-facing documentation' '- user-facing: documentation' > "$r/inventory.md"
 printf '%s\n' '- user-InventedMoonLedger' > "$r/mcp-probe.txt"
 git -C "$r" add inventory.md mcp-probe.txt || exit 2
 scan "$r" --files inventory.md
@@ -1857,10 +1857,31 @@ else
     fail "inventory prose was flagged (rc=$SCAN_RC out=$SCAN_OUT)"
 fi
 scan "$r" --files mcp-probe.txt
-if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector mcp-probe.txt:1:'; then
+if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector [connector inventory]:1:'; then
     pass "MCP probe rejects a user-prefixed server entry"
 else
     fail "MCP probe missed the user-prefixed server entry (rc=$SCAN_RC out=$SCAN_OUT)"
+fi
+
+printf 'user-InventedMoonLedger\tconnected\nuser-InventedSunLedger    installed\n' > "$r/mcp-inventory.tsv"
+dl="$WS/denylist-connector-filename.txt"
+printf 'invented-station-fixture\n' > "$dl"
+printf '%s\n' 'mcp__codex_apps__invented_moon_ledger__read' 'invented-station-fixture' > "$r/user-InventedMoonLedger.inventory.json"
+git -C "$r" add mcp-inventory.tsv user-InventedMoonLedger.inventory.json || exit 2
+scan "$r" --files mcp-inventory.tsv
+if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector [connector inventory]:1:' &&
+    grepq "$SCAN_OUT" -F 'app-connector [connector inventory]:2:'; then
+    pass "tab-separated and space-separated MCP server entries are rejected"
+else
+    fail "whitespace-separated MCP server entries were missed (rc=$SCAN_RC out=$SCAN_OUT)"
+fi
+SCAN_OUT="$(cd "$r" && HIMMEL_LEAK_DENYLIST="$dl" bash "$SCRIPT" --files user-InventedMoonLedger.inventory.json 2>&1)"; SCAN_RC=$?
+if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector [connector inventory]:1:' &&
+    grepq "$SCAN_OUT" -F 'hostname [connector path redacted]:2:' &&
+    ! grepq "$SCAN_OUT" -i 'invented[_-]*moon'; then
+    pass "neither connector nor other findings expose the connector filename"
+else
+    fail "a diagnostic exposed the connector filename (rc=$SCAN_RC out=$SCAN_OUT)"
 fi
 
 echo

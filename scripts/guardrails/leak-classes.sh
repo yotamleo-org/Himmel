@@ -166,6 +166,15 @@ usage() {
     exit 2
 }
 
+diagnostic_path() {
+    local identifiers='mcp__codex_apps__[[:alnum:]_-]+|app-[[:xdigit:]]{32}|user-[[:alnum:]_-]+'
+    if [[ "$1" =~ $identifiers ]]; then
+        DIAGNOSTIC_PATH='[connector path redacted]'
+    else
+        DIAGNOSTIC_PATH="$1"
+    fi
+}
+
 MODE=""
 TREE_PATHS=()
 FILES_MODE=0
@@ -207,7 +216,8 @@ if [ "$FILES_MODE" -eq 1 ]; then
         # The listing must be exactly the operand: a directory operand lists its
         # tracked files and a missing one lists nothing.
         if ! printf '%s\0' "${_p#:(literal)}" | cmp -s - <(git ls-files -z -- "$_p"); then
-            echo "leak-classes: --files: not a tracked file: ${_p#:(literal)}" >&2
+            diagnostic_path "${_p#:(literal)}"
+            echo "leak-classes: --files: not a tracked file: $DIAGNOSTIC_PATH" >&2
             exit 2
         fi
     done
@@ -637,14 +647,21 @@ check_app_connector() {
         *) return 1 ;;
     esac
     local identifier_re="(^|[^[:alnum:]_-])($connector|$plugin)"
-    local server_re="" re
+    local server_re="" server_row_re="" re
     case "$file" in
         *inventory*|*mcp*probe*|*probe*mcp*|mcp-servers.*|mcp-tools.*)
             local quote='["`'\'']?'
-            server_re="(^[[:space:]]*|^[[:space:]]*[-*+][[:space:]]+|[][{},:=|][[:space:]]*)${quote}($server)(${quote}[[:space:]]*($|[][{},:=|]))"
+            local entry_start='^[[:space:]]*|^[[:space:]]*[-*+][[:space:]]+'
+            local field_separators='[][{},:=|]' columns='[[:blank:]]+[^[:space:]]'
+            if [[ "$file" == *.md ]]; then
+                field_separators='[][{},=|]'
+                columns=$'\t''|[[:blank:]]+(connected|disconnected|installed|enabled|disabled|failed|pending|ready|error)([[:space:]]|$)'
+            fi
+            server_re="($entry_start|${field_separators}[[:space:]]*)${quote}($server)(${quote}[[:space:]]*($|$field_separators))"
+            server_row_re="($entry_start)${quote}($server)(${quote}($columns))"
             ;;
     esac
-    for re in "$identifier_re" "$server_re"; do
+    for re in "$identifier_re" "$server_re" "$server_row_re"; do
         [ -n "$re" ] || continue
         remaining="$2"
         while [[ "$remaining" =~ $re ]]; do
@@ -701,14 +718,17 @@ scan_line() {
     [ "${#hit_classes[@]}" -eq 0 ] && return 0
 
     local redacted i
+    diagnostic_path "$file"
     if [ "$connector_hit" -eq 1 ]; then
         redacted="[connector inventory entry redacted]"
-        check_app_connector "$file" "$file" && file="[connector path redacted]"
+        DIAGNOSTIC_PATH="[connector inventory]"
+    elif [ "$lineno" -eq 0 ] && [ "$DIAGNOSTIC_PATH" != "$file" ]; then
+        redacted="$DIAGNOSTIC_PATH"
     else
         redacted="$(redact_spans "$content" "${hit_matches[@]}")"
     fi
     for i in "${!hit_classes[@]}"; do
-        printf '%s %s:%s: %s\n' "${hit_classes[$i]}" "$file" "$lineno" "$redacted"
+        printf '%s %s:%s: %s\n' "${hit_classes[$i]}" "$DIAGNOSTIC_PATH" "$lineno" "$redacted"
     done
     HITS=1
 }
@@ -961,8 +981,9 @@ run_tree() {
         # would transparently follow the link and scan whatever it points
         # at, which can be outside the repo entirely.
         if [ -L "$f" ]; then
-            if ! link_target="$(readlink -- "$f")"; then
-                echo "leak-classes: $f: cannot read symlink target -- failing closed" >&2
+            if ! link_target="$(readlink -- "$f" 2>/dev/null)"; then
+                diagnostic_path "$f"
+                echo "leak-classes: $DIAGNOSTIC_PATH: cannot read symlink target -- failing closed" >&2
                 exit 2
             fi
             scan_line "$f" 1 "$link_target"
@@ -976,7 +997,8 @@ run_tree() {
         # gate rather than let the run report success having silently
         # scanned less than the whole tree.
         if [ ! -e "$f" ] || [ ! -r "$f" ]; then
-            echo "leak-classes: $f: tracked but missing or unreadable on disk -- cannot verify it, failing closed" >&2
+            diagnostic_path "$f"
+            echo "leak-classes: $DIAGNOSTIC_PATH: tracked but missing or unreadable on disk -- cannot verify it, failing closed" >&2
             exit 2
         fi
         grep -Iq '' -- "$f" 2>/dev/null || continue
