@@ -17,8 +17,7 @@ const STRIP = join(HERE, 'strip-env.sh');
 const MEASURE = join(HERE, 'measure-credit.sh');
 const STATE = join(HERE, '..', 'lib', 'api-credit-state.mjs');
 const guardAcceptedScratchDir = (prefix) => {
-  const root = join(userInfo().homedir, 'himmel_tmp');
-  try { mkdirSync(root, { recursive: true, mode: 0o700 }); return mkdtempSync(join(root, `run.${prefix}`)); }
+  try { const root = join(userInfo().homedir, 'himmel_tmp'); mkdirSync(root, { recursive: true, mode: 0o700 }); return mkdtempSync(join(root, `run.${prefix}`)); }
   catch { return mkdtempSync(join(tmpdir(), prefix)); }
 };
 const T = guardAcceptedScratchDir('claude-api-');
@@ -642,10 +641,10 @@ test('the alert-routing tests give the same answer under a hostile caller enviro
   mkdirSync(join(fake, 'consoles'), { recursive: true });
   writeFileSync(join(fake, 'consoles', 'live-chief.md'), '');
   writeFileSync(join(fake, 'consoles', 'live-chief.md.wait'), `hb=${Math.floor(Date.now() / 1000)} pid=1 key=k tick=ok state=waiting\n`);
-  const r = spawnSync(process.execPath, ['--test', '--test-name-pattern=^(a budget-capped judge call alerts|a stale named chief hands)', join(HERE, 'claude-api.test.mjs')], {
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=spec', '--test-name-pattern=^(a budget-capped judge call alerts|a stale named chief hands)', join(HERE, 'claude-api.test.mjs')], {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: '/tmp', HIMMEL_CONSOLE_NAME: 'live-chief', BRIDGE_ROOT: fake,
       TELEGRAM_ACCESS_PATH: join(fake, 'access.json') }, encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stdout.slice(-2000));
+  assert.equal(r.status, 0, `${r.error ?? ''}${r.stderr ?? ''}${(r.stdout ?? '').slice(-2000)}`);
   assert.match(r.stdout, /ℹ pass 2\b/);
   assert.equal(readFileSync(join(fake, 'consoles', 'live-chief.md'), 'utf8'), '', 'a test wrote the live chief inbox');
 });
