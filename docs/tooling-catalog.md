@@ -1316,9 +1316,9 @@ committed.
 Scripts for luna vault maintenance and session import. Operator-invoked
 on demand; nothing here runs automatically.
 
-- `scripts/luna/backfill-sessions.sh` — Render historical Claude session
-  transcripts into the luna vault as structured session notes (same schema as
-  the live `end-session-wiki` hook, with `source: claude-backfill`). CREATE-only
+- `scripts/luna/backfill-sessions.sh` — Render historical Claude and Codex session
+  transcripts (`--source claude|codex|antigravity|all`; Antigravity step logs fail closed until folder lookup is wired) into the luna vault as structured session notes (same schema as
+  the live `end-session-wiki` hook, with `source: <harness>-backfill`). CREATE-only
   (never overwrites); idempotent via ledger at `~/.claude/luna-backfill-state.json`.
   Scope flags: default = current project, `--all` = every project, `--project
   <path>` (repeatable) = specific repo(s). `--dry-run` prints counts without

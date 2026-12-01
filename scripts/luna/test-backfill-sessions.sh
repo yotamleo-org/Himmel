@@ -1895,6 +1895,707 @@ else
     fail "bleed-discriminator: wrong note counts (vaultA=$CNT34A vaultB=$CNT34B, expected 1/1)" "$out34"
 fi
 
+_sha256_str() {
+    local sum
+    if command -v sha256sum >/dev/null 2>&1; then
+        sum="$(printf '%s' "$1" | sha256sum)"
+    else
+        sum="$(printf '%s' "$1" | shasum -a 256)"
+    fi
+    printf '%s' "${sum%% *}"
+}
+
+write_codex_rollout() {
+    local path="$1" sid="$2" cwd="$3" reply="$4" cmd="${5:-git status --short}" extra_cwd="${6:-}" profile="${7:-}"
+    mkdir -p "$(dirname "$path")"
+    jq -cn --arg id "$sid" --arg cwd "$cwd" --arg prof "$profile" '
+        {
+            timestamp: "2026-06-20T06:00:00Z",
+            type: "session_meta",
+            payload: (
+                {id: $id, timestamp: "2026-06-20T06:00:00Z", originator: "codex_cli_rs"}
+                + (if $cwd == "__OMIT__" then {} else {cwd: $cwd} end)
+                + (if $prof == "" then {} else {profile: $prof} end)
+            )
+        }
+    ' > "$path"
+    if [ -n "$extra_cwd" ]; then
+        jq -cn --arg cwd "$extra_cwd" '{timestamp:"2026-06-20T06:01:00Z",type:"turn_context",payload:{cwd:$cwd}}' >> "$path"
+    fi
+    jq -cn --arg cmd "$cmd" '
+        {
+            timestamp: "2026-06-20T06:02:00Z",
+            type: "response_item",
+            payload: {
+                type: "custom_tool_call",
+                name: "exec",
+                input: ("const result = await tools.exec_command({cmd:" + ($cmd | tojson) + "});"),
+                call_id: "call_fixture"
+            }
+        }
+    ' >> "$path"
+    jq -cn --arg reply "$reply" '
+        {
+            timestamp: "2026-06-20T06:05:00Z",
+            type: "response_item",
+            payload: {
+                type: "message",
+                role: "assistant",
+                content: [{type: "output_text", text: $reply}],
+                phase: "final_answer"
+            }
+        }
+    ' >> "$path"
+}
+
+write_agy_transcript() {
+    local path="$1" cwd="$2" reply="$3" cmd="${4:-git status --short}" ws_json="${5:-}"
+    mkdir -p "$(dirname "$path")"
+    jq -cn --arg cwd "$cwd" --arg ws "$ws_json" '
+        {
+            created_at: "2026-06-20T06:00:00Z",
+            type: "USER_INPUT",
+            source: "USER_EXPLICIT",
+            status: "DONE",
+            step_index: 0,
+            content: "Fixture prompt."
+        }
+        + (if $cwd == "__OMIT__" then {} else {cwd: $cwd} end)
+        + (if $ws == "" then {} else {workspacePaths: ($ws | fromjson)} end)
+    ' > "$path"
+    jq -cn --arg cmd "$cmd" '
+        {
+            created_at: "2026-06-20T06:02:00Z",
+            type: "PLANNER_RESPONSE",
+            source: "MODEL",
+            status: "DONE",
+            step_index: 1,
+            tool_calls: [{name: "run_command", args: {CommandLine: $cmd}}]
+        }
+    ' >> "$path"
+    jq -cn --arg reply "$reply" '
+        {
+            created_at: "2026-06-20T06:05:00Z",
+            type: "PLANNER_RESPONSE",
+            source: "MODEL",
+            status: "DONE",
+            step_index: 2,
+            content: $reply
+        }
+    ' >> "$path"
+}
+
+echo ""
+echo "Case 35: Codex backfill (dry-run, import, idempotency, live-note dedup)"
+
+SB="$TMP_ROOT/case35"
+HOME35="$SB/home"; VAULT35="$SB/vault"; REPO35="$SB/repo-clean"
+CODEX35="$SB/codex-sessions"; STATE35="$SB/state.json"
+mkdir -p "$HOME35" "$VAULT35" "$REPO35/.claude" "$CODEX35"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT35" > "$REPO35/.claude/end-session-wiki.json"
+
+write_codex_rollout \
+    "$CODEX35/2026/06/20/rollout-2026-06-20T06-00-00-codex-sess-001.jsonl" \
+    "codex-sess-001" "$REPO35" "Codex backfill fixture reply." "git log --oneline -n 1"
+
+rc35d=0
+out35d=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME35" bash "$BACKFILL" \
+    --source codex --all --dry-run \
+    --codex-sessions-dir "$CODEX35" \
+    --state-file "$STATE35" \
+    --vault-registry /dev/null 2>&1) || rc35d=$?
+if [ "$rc35d" -eq 0 ]; then pass "codex(dry): exits 0"; else fail "codex(dry): exited $rc35d" "$out35d"; fi
+assert_contains "codex(dry): per-harness count reported" "backfill[codex]: new=1" "$out35d"
+if [ -z "$(find "$VAULT35/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
+    pass "codex(dry): writes no notes"
+else
+    fail "codex(dry): wrote a note during dry-run" "$out35d"
+fi
+
+rc35r=0
+out35r=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME35" bash "$BACKFILL" \
+    --source codex --all \
+    --codex-sessions-dir "$CODEX35" \
+    --state-file "$STATE35" \
+    --vault-registry /dev/null 2>&1) || rc35r=$?
+if [ "$rc35r" -eq 0 ]; then pass "codex(real): exits 0"; else fail "codex(real): exited $rc35r" "$out35r"; fi
+assert_contains "codex(real): per-harness new=1 matches dry-run" "backfill[codex]: new=1" "$out35r"
+NOTE35="$(find "$VAULT35/sessions" -type f -name '*.md' 2>/dev/null | head -1)"
+if [ -n "$NOTE35" ] && [ -f "$NOTE35" ]; then
+    pass "codex(real): wrote one note"
+    NOTE35_BODY="$(cat "$NOTE35")"
+    assert_contains "codex(real): session_id from session_meta.payload.id" "session_id: codex-sess-001" "$NOTE35_BODY"
+    assert_contains "codex(real): source is codex-backfill" "source: codex-backfill" "$NOTE35_BODY"
+    assert_contains "codex(real): assistant reply captured" "Codex backfill fixture reply." "$NOTE35_BODY"
+    assert_contains "codex(real): shell command captured" "git log --oneline -n 1" "$NOTE35_BODY"
+else
+    fail "codex(real): no note written" "$out35r"
+fi
+
+rc35_2=0
+out35_2=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME35" bash "$BACKFILL" \
+    --source codex --all \
+    --codex-sessions-dir "$CODEX35" \
+    --state-file "$STATE35" \
+    --vault-registry /dev/null 2>&1) || rc35_2=$?
+if [ "$rc35_2" -eq 0 ]; then pass "codex(2nd): exits 0"; else fail "codex(2nd): exited $rc35_2" "$out35_2"; fi
+assert_contains "codex(2nd): new=0 on repeat" "backfill[codex]: new=0" "$out35_2"
+assert_contains "codex(2nd): already-in-ledger=1" "already-in-ledger=1" "$out35_2"
+if [ "$(find "$VAULT35/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')" = "1" ]; then
+    pass "codex(2nd): still exactly 1 note in vault"
+else
+    fail "codex(2nd): duplicate note created" "$out35_2"
+fi
+
+STATE35_FRESH="$SB/state-fresh.json"
+rc35_v=0
+out35_v=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME35" bash "$BACKFILL" \
+    --source codex --all \
+    --codex-sessions-dir "$CODEX35" \
+    --state-file "$STATE35_FRESH" \
+    --vault-registry /dev/null 2>&1) || rc35_v=$?
+if [ "$rc35_v" -eq 0 ]; then pass "codex(vault-dedup): exits 0"; else fail "codex(vault-dedup): exited $rc35_v" "$out35_v"; fi
+assert_contains "codex(vault-dedup): already-in-vault=1 with fresh ledger" "already-in-vault=1" "$out35_v"
+assert_contains "codex(vault-dedup): new=0 with fresh ledger" "backfill[codex]: new=0" "$out35_v"
+
+echo ""
+echo "Case 36: Antigravity backfill (bare + design profile, transcript_full, idempotency)"
+
+SB="$TMP_ROOT/case36"
+HOME36="$SB/home"; VAULT36="$SB/vault"; REPO36="$SB/repo-clean"
+AGY36="$SB/antigravity"; STATE36="$SB/state.json"
+mkdir -p "$HOME36" "$VAULT36" "$REPO36/.claude" "$AGY36"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT36" > "$REPO36/.claude/end-session-wiki.json"
+
+BARE_HEX36="$(_sha256_str "antigravity")"
+DESIGN_HEX36="$(_sha256_str "antigravity_design")"
+
+CONV36A="$AGY36/$BARE_HEX36/antigravity-acp/brain/agy-conv-001/.system_generated/logs"
+write_agy_transcript "$CONV36A/transcript.jsonl" "$REPO36" "Compact reply should lose." "git status"
+write_agy_transcript "$CONV36A/transcript_full.jsonl" "$REPO36" "Full Antigravity fixture reply." "git diff --stat"
+
+CONV36B="$AGY36/$DESIGN_HEX36/antigravity-acp/brain/agy-conv-002/.system_generated/logs"
+write_agy_transcript "$CONV36B/transcript.jsonl" "$REPO36" "Design profile fixture reply." "git rev-parse HEAD"
+
+rc36d=0
+out36d=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME36" bash "$BACKFILL" \
+    --source antigravity --all --dry-run \
+    --antigravity-dir "$AGY36" \
+    --state-file "$STATE36" \
+    --vault-registry /dev/null 2>&1) || rc36d=$?
+if [ "$rc36d" -eq 0 ]; then pass "agy(dry): exits 0"; else fail "agy(dry): exited $rc36d" "$out36d"; fi
+assert_contains "agy(dry): per-harness new=2" "backfill[antigravity]: new=2" "$out36d"
+if [ -z "$(find "$VAULT36/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
+    pass "agy(dry): writes no notes"
+else
+    fail "agy(dry): wrote a note during dry-run" "$out36d"
+fi
+
+rc36r=0
+out36r=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME36" bash "$BACKFILL" \
+    --source antigravity --all \
+    --antigravity-dir "$AGY36" \
+    --state-file "$STATE36" \
+    --vault-registry /dev/null 2>&1) || rc36r=$?
+if [ "$rc36r" -eq 0 ]; then pass "agy(real): exits 0"; else fail "agy(real): exited $rc36r" "$out36r"; fi
+assert_contains "agy(real): per-harness new=2 matches dry-run" "backfill[antigravity]: new=2" "$out36r"
+CNT36="$(find "$VAULT36/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$CNT36" = "2" ]; then
+    pass "agy(real): wrote exactly 2 notes (transcript_full deduped sibling transcript)"
+else
+    fail "agy(real): expected 2 notes, got $CNT36" "$out36r"
+fi
+ALL36="$(cat "$VAULT36"/sessions/*/*/*.md 2>/dev/null || true)"
+assert_contains "agy(real): conv-001 session_id from brain dir" "session_id: agy-conv-001" "$ALL36"
+assert_contains "agy(real): conv-002 session_id from brain dir" "session_id: agy-conv-002" "$ALL36"
+assert_contains "agy(real): source is antigravity-backfill" "source: antigravity-backfill" "$ALL36"
+assert_contains "agy(real): transcript_full preferred over compact transcript" "Full Antigravity fixture reply." "$ALL36"
+assert_not_contains "agy(real): compact sibling not imported" "Compact reply should lose." "$ALL36"
+assert_contains "agy(real): design profile reply captured" "Design profile fixture reply." "$ALL36"
+
+rc36_2=0
+out36_2=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME36" bash "$BACKFILL" \
+    --source antigravity --all \
+    --antigravity-dir "$AGY36" \
+    --state-file "$STATE36" \
+    --vault-registry /dev/null 2>&1) || rc36_2=$?
+if [ "$rc36_2" -eq 0 ]; then pass "agy(2nd): exits 0"; else fail "agy(2nd): exited $rc36_2" "$out36_2"; fi
+assert_contains "agy(2nd): new=0 on repeat" "backfill[antigravity]: new=0" "$out36_2"
+assert_contains "agy(2nd): already-in-ledger=2" "already-in-ledger=2" "$out36_2"
+
+rc36_v=0
+out36_v=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME36" bash "$BACKFILL" \
+    --source antigravity --all \
+    --antigravity-dir "$AGY36" \
+    --state-file "$SB/state-fresh.json" \
+    --vault-registry /dev/null 2>&1) || rc36_v=$?
+if [ "$rc36_v" -eq 0 ]; then pass "agy(vault-dedup): exits 0"; else fail "agy(vault-dedup): exited $rc36_v" "$out36_v"; fi
+assert_contains "agy(vault-dedup): already-in-vault=2 with fresh ledger" "already-in-vault=2" "$out36_v"
+assert_contains "agy(vault-dedup): new=0 with fresh ledger" "backfill[antigravity]: new=0" "$out36_v"
+
+echo ""
+echo "Case 37: multi-harness --source all (per-harness counts) + bad --source guard"
+
+SB="$TMP_ROOT/case37"
+HOME37="$SB/home"; VAULT37="$SB/vault"; REPO37="$SB/repo-clean"
+PROJ37="$SB/projects"; CODEX37="$SB/codex"; AGY37="$SB/agy"; STATE37="$SB/state.json"
+mkdir -p "$HOME37" "$VAULT37" "$REPO37" "$PROJ37" "$CODEX37" "$AGY37"
+setup_projects_dir "$PROJ37" "$REPO37" "$VAULT37"
+write_codex_rollout "$CODEX37/2026/06/20/rollout-2026-06-20T06-00-00-m1.jsonl" "multi-codex-1" "$REPO37" "Multi codex reply."
+write_agy_transcript "$AGY37/$(_sha256_str "antigravity")/antigravity-acp/brain/multi-agy-1/.system_generated/logs/transcript_full.jsonl" "$REPO37" "Multi agy reply."
+
+out37d=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME37" bash "$BACKFILL" \
+    --source all --all --dry-run \
+    --projects-dir "$PROJ37" \
+    --codex-sessions-dir "$CODEX37" \
+    --antigravity-dir "$AGY37" \
+    --state-file "$STATE37" \
+    --vault-registry /dev/null 2>&1) || true
+assert_contains "multi(dry): claude count=1" "backfill[claude]: new=1" "$out37d"
+assert_contains "multi(dry): codex count=1" "backfill[codex]: new=1" "$out37d"
+assert_contains "multi(dry): antigravity count=1" "backfill[antigravity]: new=1" "$out37d"
+assert_contains "multi(dry): total new=3" "backfill: new=3" "$out37d"
+
+out37r=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME37" bash "$BACKFILL" \
+    --source all --all \
+    --projects-dir "$PROJ37" \
+    --codex-sessions-dir "$CODEX37" \
+    --antigravity-dir "$AGY37" \
+    --state-file "$STATE37" \
+    --vault-registry /dev/null 2>&1) || true
+CNT37="$(find "$VAULT37/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$CNT37" = "3" ]; then
+    pass "multi(real): wrote 3 notes matching dry-run total"
+else
+    fail "multi(real): expected 3 notes, got $CNT37" "$out37r"
+fi
+
+rc37_bad=0
+out37_bad=$(bash "$BACKFILL" --source bogus --dry-run 2>&1) || rc37_bad=$?
+if [ "$rc37_bad" -ne 0 ]; then pass "bad-source: exits non-zero"; else fail "bad-source: accepted bogus source" "$out37_bad"; fi
+
+echo ""
+echo "Case 38: scope check negative controls (salus, PHI, unknown folder/profile)"
+
+SB="$TMP_ROOT/case38"
+HOME38="$SB/home"; VAULT38="$SB/vault"; STATE38="$SB/state.json"
+PROJ38="$SB/projects"; CODEX38="$SB/codex"; AGY38="$SB/agy"
+CLEAN38="$SB/repo-clean"
+DOT_SALUS="$SB/marked-a"
+DOT_PROFILE="$SB/marked-b"
+LISTED_NEUTRAL="$SB/marked-c"
+LISTED_GLM="$SB/marked-d"
+NAME_SALUS="$SB/salus-notes"
+NAME_PHI="$SB/patient-phi"
+PRIMARY_SALUS="$SB/primary-marked"
+WT_OF_SALUS="$SB/wt-of-marked"
+mkdir -p "$HOME38/.config/himmel/phi" "$HOME38/.config/claude-glm" \
+    "$VAULT38" "$PROJ38" "$CODEX38" "$AGY38" \
+    "$CLEAN38/.claude" "$DOT_SALUS/.claude" "$DOT_PROFILE/.claude" \
+    "$LISTED_NEUTRAL/.claude" "$LISTED_GLM/.claude" \
+    "$NAME_SALUS/.claude" "$NAME_PHI/.claude" "$PRIMARY_SALUS"
+
+touch "$DOT_SALUS/.salus"
+touch "$DOT_PROFILE/.salus-profile"
+printf '%s\n' "$LISTED_NEUTRAL" > "$HOME38/.config/himmel/phi/phi-roots"
+printf '%s\n' "$LISTED_GLM" > "$HOME38/.config/claude-glm/phi-roots"
+
+git -C "$PRIMARY_SALUS" init -q -b main
+git -C "$PRIMARY_SALUS" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+touch "$PRIMARY_SALUS/.salus"
+git -C "$PRIMARY_SALUS" worktree add -q -b feat/x "$WT_OF_SALUS"
+
+for _r in "$CLEAN38" "$DOT_SALUS" "$DOT_PROFILE" "$LISTED_NEUTRAL" "$LISTED_GLM" "$NAME_SALUS" "$NAME_PHI" "$WT_OF_SALUS"; do
+    mkdir -p "$_r/.claude"
+    printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT38" > "$_r/.claude/end-session-wiki.json"
+done
+
+write_codex_rollout "$CODEX38/2026/06/20/rollout-01.jsonl" "neg-c-dotsalus" "$DOT_SALUS" "Private salus text 1"
+write_codex_rollout "$CODEX38/2026/06/20/rollout-02.jsonl" "neg-c-dotprof" "$DOT_PROFILE" "Private salus text 2"
+write_codex_rollout "$CODEX38/2026/06/20/rollout-03.jsonl" "neg-c-neutral" "$LISTED_NEUTRAL" "Private PHI text 3"
+write_codex_rollout "$CODEX38/2026/06/20/rollout-04.jsonl" "neg-c-glm" "$LISTED_GLM" "Private PHI text 4"
+write_codex_rollout "$CODEX38/2026/06/20/rollout-05.jsonl" "neg-c-namesalus" "$NAME_SALUS" "Private salus text 5"
+write_codex_rollout "$CODEX38/2026/06/20/rollout-06.jsonl" "neg-c-namephi" "$NAME_PHI" "Private PHI text 6"
+write_codex_rollout "$CODEX38/2026/06/20/rollout-07.jsonl" "neg-c-wt" "$WT_OF_SALUS" "Private wt salus text 7"
+write_codex_rollout "$CODEX38/2026/06/20/rollout-08.jsonl" "neg-c-multicwd" "$CLEAN38" "Mixed cwd salus text 8" "git status" "$DOT_SALUS"
+write_codex_rollout "$CODEX38/2026/06/20/rollout-09.jsonl" "neg-c-nocwd" "__OMIT__" "Unknown cwd text 9"
+write_codex_rollout "$CODEX38/2026/06/20/rollout-10.jsonl" "neg-c-relcwd" "../relative" "Relative cwd text 10"
+write_codex_rollout "$CODEX38/2026/06/20/rollout-11.jsonl" "neg-c-salusprof" "$CLEAN38" "Salus profile text 11" "git status" "" "salus"
+
+BARE38="$(_sha256_str "antigravity")"
+UNKNOWN_HEX38="$(_sha256_str "antigravity_mystery")"
+SALUS_HEX38="$(_sha256_str "antigravity_salus")"
+write_agy_transcript "$AGY38/$BARE38/antigravity-acp/brain/neg-a-dotsalus/.system_generated/logs/transcript_full.jsonl" "$DOT_SALUS" "Agy salus reply 1"
+write_agy_transcript "$AGY38/$BARE38/antigravity-acp/brain/neg-a-ws/.system_generated/logs/transcript_full.jsonl" "$CLEAN38" "Agy ws salus reply 2" "git status" "$(jq -cn --arg a "$CLEAN38" --arg b "$DOT_SALUS" '[$a,$b]')"
+write_agy_transcript "$AGY38/$BARE38/antigravity-acp/brain/neg-a-nocwd/.system_generated/logs/transcript_full.jsonl" "__OMIT__" "Agy missing cwd reply 3"
+write_agy_transcript "$AGY38/$UNKNOWN_HEX38/antigravity-acp/brain/neg-a-unkprof/.system_generated/logs/transcript_full.jsonl" "$CLEAN38" "Agy unknown profile reply 4"
+write_agy_transcript "$AGY38/$SALUS_HEX38/antigravity-acp/brain/neg-a-salusprof/.system_generated/logs/transcript_full.jsonl" "$CLEAN38" "Agy salus profile reply 5"
+
+setup_projects_dir "$PROJ38" "$DOT_SALUS" "$VAULT38"
+
+out38=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME38" bash "$BACKFILL" \
+    --source all --all --include-orphaned \
+    --projects-dir "$PROJ38" \
+    --codex-sessions-dir "$CODEX38" \
+    --antigravity-dir "$AGY38" \
+    --state-file "$STATE38" \
+    --vault-registry /dev/null \
+    --luna-vault-path "$VAULT38" 2>&1) || true
+
+assert_contains "scope-neg: zero new across all harnesses" "backfill: new=0" "$out38"
+assert_contains "scope-neg: codex scope-skip=11" "backfill[codex]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=11" "$out38"
+assert_contains "scope-neg: antigravity scope-skip=5" "backfill[antigravity]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=5" "$out38"
+assert_contains "scope-neg: claude scope-skip=1" "backfill[claude]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out38"
+if [ -z "$(find "$VAULT38/sessions" -type f -name '*.md' 2>/dev/null | head -1)" ]; then
+    pass "scope-neg: zero notes written to vault"
+else
+    fail "scope-neg: a restricted session leaked into the vault" "$out38"
+fi
+
+CUSTOM_PROFS38="$SB/profiles-with-salus.json"
+printf '{"laneMcpServers":["t3-code"],"profiles":{"salus":{}}}\n' > "$CUSTOM_PROFS38"
+AGY38_CLEAN="$SB/agy-clean"
+write_agy_transcript "$AGY38_CLEAN/$SALUS_HEX38/antigravity-acp/brain/neg-a-regsalus/.system_generated/logs/transcript_full.jsonl" "$CLEAN38" "Registered salus profile reply"
+write_agy_transcript "$AGY38_CLEAN/$BARE38/antigravity-acp/brain/pos-a-bare/.system_generated/logs/transcript_full.jsonl" "$CLEAN38" "Clean bare agy reply"
+out38p=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME38" bash "$BACKFILL" \
+    --source antigravity --all --dry-run \
+    --antigravity-dir "$AGY38_CLEAN" \
+    --antigravity-profiles "$CUSTOM_PROFS38" \
+    --state-file "$SB/state38p.json" \
+    --vault-registry /dev/null 2>&1) || true
+assert_contains "scope-neg(custom-prof): bare passes (new=1), registered salus profile skipped (scope-skip=1)" "backfill[antigravity]: new=1 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out38p"
+
+out38badp=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME38" bash "$BACKFILL" \
+    --source antigravity --all --dry-run \
+    --antigravity-dir "$AGY38_CLEAN" \
+    --antigravity-profiles "$SB/missing-profiles.json" \
+    --state-file "$SB/state38badp.json" \
+    --vault-registry /dev/null 2>&1) || true
+assert_contains "scope-neg(missing-prof-json): fails closed (new=0, scope-skip=2)" "backfill[antigravity]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=2" "$out38badp"
+
+if [ "$(id -u)" -ne 0 ]; then
+    HOME38_LOCK="$SB/home-locked"
+    CODEX38_CLEAN="$SB/codex-clean"
+    VAULT38_LOCK="$SB/vault-locked"
+    mkdir -p "$HOME38_LOCK/.config/himmel/phi" "$CODEX38_CLEAN" "$VAULT38_LOCK"
+    printf '%s\n' "/some/other/path" > "$HOME38_LOCK/.config/himmel/phi/phi-roots"
+    chmod 000 "$HOME38_LOCK/.config/himmel/phi/phi-roots"
+    write_codex_rollout "$CODEX38_CLEAN/2026/06/20/rollout-clean.jsonl" "clean-locked-1" "$CLEAN38" "Should not backfill when phi-roots unreadable"
+    out38_lock=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME38_LOCK" bash "$BACKFILL" \
+        --source codex --all \
+        --codex-sessions-dir "$CODEX38_CLEAN" \
+        --state-file "$SB/state-locked.json" \
+        --vault-registry /dev/null 2>&1) || true
+    chmod 600 "$HOME38_LOCK/.config/himmel/phi/phi-roots"
+    assert_contains "scope-neg(unreadable-phi-roots): fails closed (new=0)" "backfill[codex]: new=0" "$out38_lock"
+    assert_contains "scope-neg(unreadable-phi-roots): scope-skip=1" "scope-skip=1" "$out38_lock"
+fi
+
+echo ""
+echo "Case 39: --project scoping on Codex and Antigravity"
+
+SB="$TMP_ROOT/case39"
+HOME39="$SB/home"; VAULT39="$SB/vault"; STATE39="$SB/state.json"
+REPO39A="$SB/repo-one"; REPO39B="$SB/repo-two"
+CODEX39="$SB/codex"; AGY39="$SB/agy"
+mkdir -p "$HOME39" "$VAULT39" "$REPO39A/.claude" "$REPO39B/.claude" "$CODEX39" "$AGY39"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT39" > "$REPO39A/.claude/end-session-wiki.json"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT39" > "$REPO39B/.claude/end-session-wiki.json"
+
+write_codex_rollout "$CODEX39/2026/06/20/rollout-a.jsonl" "p-codex-a" "$REPO39A" "Codex repo one."
+write_codex_rollout "$CODEX39/2026/06/20/rollout-b.jsonl" "p-codex-b" "$REPO39B" "Codex repo two."
+BARE39="$(_sha256_str "antigravity")"
+write_agy_transcript "$AGY39/$BARE39/antigravity-acp/brain/p-agy-a/.system_generated/logs/transcript_full.jsonl" "$REPO39A" "Agy repo one."
+write_agy_transcript "$AGY39/$BARE39/antigravity-acp/brain/p-agy-b/.system_generated/logs/transcript_full.jsonl" "$REPO39B" "Agy repo two."
+
+rc39=0
+out39=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME39" bash "$BACKFILL" \
+    --source codex,antigravity --project "$REPO39A" \
+    --codex-sessions-dir "$CODEX39" \
+    --antigravity-dir "$AGY39" \
+    --state-file "$STATE39" \
+    --vault-registry /dev/null 2>&1) || rc39=$?
+if [ "$rc39" -eq 0 ]; then pass "project-scope: exits 0"; else fail "project-scope: exited $rc39" "$out39"; fi
+assert_contains "project-scope: codex imports only repo-one (new=1)" "backfill[codex]: new=1" "$out39"
+assert_contains "project-scope: antigravity imports only repo-one (new=1)" "backfill[antigravity]: new=1" "$out39"
+CNT39="$(find "$VAULT39/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$CNT39" = "2" ]; then
+    pass "project-scope: wrote exactly 2 notes (one per harness for repo-one)"
+else
+    fail "project-scope: expected 2 notes, got $CNT39" "$out39"
+fi
+
+echo ""
+echo "Case 40: scope hardening (newline/NUL cwd, multi-profile, malformed JSON, POSIX backslash, subdirs/nested-repo, relative/lexical-salus dirs, empty claude dir, conv marker, secondary opt-out, unreadable subtree)"
+
+SB="$TMP_ROOT/case40"
+HOME40="$SB/home"; VAULT40="$SB/vault"; STATE40="$SB/state.json"
+REPO40="$SB/repo-main"; REPO40_SUB="$REPO40/packages/app"
+REPO40_NESTED="$REPO40/submodules/child-repo"
+REPO40_OPTOUT="$SB/repo-optout"
+BS_CLEAN="$SB/foo/bar"
+BS_SALUS="$SB/foo\\bar"
+CODEX40="$SB/codex"; AGY40="$SB/agy"; PROJ40_EMPTY="$SB/projects-empty"
+mkdir -p "$HOME40" "$VAULT40" "$REPO40/.claude" "$REPO40_SUB" "$REPO40_NESTED/.claude" "$REPO40_OPTOUT/.claude" \
+    "$BS_CLEAN/.claude" "$BS_SALUS/.claude" "$CODEX40/2026/06/20" "$AGY40" "$PROJ40_EMPTY/empty-slug"
+git -C "$REPO40" init -q -b main
+git -C "$REPO40_NESTED" init -q -b main
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$REPO40/.claude/end-session-wiki.json"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$REPO40_NESTED/.claude/end-session-wiki.json"
+printf '{"enabled":false,"vault_path":"%s"}\n' "$VAULT40" > "$REPO40_OPTOUT/.claude/end-session-wiki.json"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$BS_CLEAN/.claude/end-session-wiki.json"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$BS_SALUS/.claude/end-session-wiki.json"
+touch "$BS_SALUS/.salus"
+
+jq -cn --arg c "${REPO40}
+" '{timestamp:"2026-06-20T09:00:00Z",type:"session_meta",payload:{id:"c40-nl-cwd",cwd:$c}}' > "$CODEX40/2026/06/20/rollout-nl.jsonl"
+jq -cn '{timestamp:"2026-06-20T09:05:00Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:"Newline cwd text."}]}}' >> "$CODEX40/2026/06/20/rollout-nl.jsonl"
+
+jq -cn --arg c "$REPO40" '{timestamp:"2026-06-20T09:00:00Z",type:"session_meta",payload:{id:"c40-nul-cwd",cwd:($c + "\u0000suffix")}}' > "$CODEX40/2026/06/20/rollout-nul.jsonl"
+jq -cn '{timestamp:"2026-06-20T09:05:00Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:"NUL cwd text."}]}}' >> "$CODEX40/2026/06/20/rollout-nul.jsonl"
+
+jq -cn --arg c "$REPO40" '{timestamp:"2026-06-20T09:00:00Z",type:"session_meta",payload:{id:"c40-prof2",cwd:$c,profile:"default"}}' > "$CODEX40/2026/06/20/rollout-prof2.jsonl"
+jq -cn --arg c "$REPO40" '{timestamp:"2026-06-20T09:02:00Z",type:"session_meta",payload:{id:"c40-prof2",cwd:$c,profile:"salus"}}' >> "$CODEX40/2026/06/20/rollout-prof2.jsonl"
+jq -cn '{timestamp:"2026-06-20T09:05:00Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:"Second profile salus text."}]}}' >> "$CODEX40/2026/06/20/rollout-prof2.jsonl"
+
+jq -cn --arg c "$REPO40" '{timestamp:"2026-06-20T09:00:00Z",type:"session_meta",payload:{id:"c40-badjson",cwd:$c}}' > "$CODEX40/2026/06/20/rollout-badjson.jsonl"
+printf '{truncated-json\n' >> "$CODEX40/2026/06/20/rollout-badjson.jsonl"
+jq -cn '{timestamp:"2026-06-20T09:05:00Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:"Malformed json text."}]}}' >> "$CODEX40/2026/06/20/rollout-badjson.jsonl"
+
+write_codex_rollout "$CODEX40/2026/06/20/rollout-bs.jsonl" "c40-bs" "$BS_SALUS" "POSIX backslash salus text."
+write_codex_rollout "$CODEX40/2026/06/20/rollout-optout2.jsonl" "c40-opt2" "$REPO40" "Mixed optout text." "git status" "$REPO40_OPTOUT"
+
+BARE40="$(_sha256_str "antigravity")"
+CONV40_MARKED="$AGY40/$BARE40/antigravity-acp/brain/c40-conv-marked"
+write_agy_transcript "$CONV40_MARKED/.system_generated/logs/transcript_full.jsonl" "$REPO40" "Conv marker reply."
+touch "$CONV40_MARKED/.salus"
+
+rc40_neg=0
+out40_neg=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKFILL" \
+    --source all --all \
+    --projects-dir "$PROJ40_EMPTY" \
+    --codex-sessions-dir "$CODEX40" \
+    --antigravity-dir "$AGY40" \
+    --state-file "$STATE40" \
+    --vault-registry /dev/null 2>&1) || rc40_neg=$?
+if [ "$rc40_neg" -eq 0 ]; then pass "hardening(neg+empty-claude): exits 0"; else fail "hardening(neg+empty-claude): exited $rc40_neg" "$out40_neg"; fi
+assert_contains "hardening(neg): codex 5 scope-skip + 1 opt-out-skip" "backfill[codex]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=1 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=5" "$out40_neg"
+assert_contains "hardening(neg): antigravity conv marker scope-skip=1" "backfill[antigravity]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out40_neg"
+assert_contains "hardening(empty-claude): empty project dir succeeds with new=0" "backfill[claude]: new=0" "$out40_neg"
+
+CODEX40_POS="$SB/codex-pos"; AGY40_POS="$SB/agy-pos"; VAULT40_POS="$SB/vault-pos"
+mkdir -p "$CODEX40_POS" "$AGY40_POS" "$VAULT40_POS"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40_POS" > "$REPO40/.claude/end-session-wiki.json"
+write_codex_rollout "$CODEX40_POS/2026/06/20/rollout-sub.jsonl" "c40-sub-codex" "$REPO40_SUB" "Subdir codex reply."
+write_codex_rollout "$CODEX40_POS/2026/06/20/rollout-nested.jsonl" "c40-nested-codex" "$REPO40_NESTED" "Nested repo codex reply."
+write_agy_transcript "$AGY40_POS/$BARE40/antigravity-acp/brain/c40-sub-agy/.system_generated/logs/transcript_full.jsonl" "$REPO40_SUB" "Subdir agy reply."
+
+rc40_sub=0
+out40_sub=$(cd "$SB" && env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKFILL" \
+    --source codex,antigravity --project "$REPO40" \
+    --codex-sessions-dir "./codex-pos" \
+    --antigravity-dir "./agy-pos" \
+    --state-file "$SB/state-pos.json" \
+    --vault-registry /dev/null 2>&1) || rc40_sub=$?
+if [ "$rc40_sub" -eq 0 ]; then pass "hardening(sub+rel+nested): exits 0"; else fail "hardening(sub+rel+nested): exited $rc40_sub" "$out40_sub"; fi
+assert_contains "hardening(sub+rel+nested): codex imports subdir only (skips nested repo)" "backfill[codex]: new=1" "$out40_sub"
+assert_contains "hardening(sub+rel+nested): antigravity subdir + relative dir imported" "backfill[antigravity]: new=1" "$out40_sub"
+CNT40_POS="$(find "$VAULT40_POS/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$CNT40_POS" = "2" ]; then
+    pass "hardening(sub+rel+nested): both notes landed in git-root vault"
+else
+    fail "hardening(sub+rel+nested): expected 2 notes in git-root vault, got $CNT40_POS" "$out40_sub"
+fi
+ALL40_POS="$(cat "$VAULT40_POS"/sessions/*/*/*.md 2>/dev/null || true)"
+assert_contains "hardening(sub+rel+nested): subdir codex note in vault" "session_id: c40-sub-codex" "$ALL40_POS"
+assert_contains "hardening(sub+rel+nested): subdir agy note in vault" "session_id: c40-sub-agy" "$ALL40_POS"
+assert_not_contains "hardening(sub+rel+nested): nested repo note excluded" "c40-nested-codex" "$ALL40_POS"
+
+mkdir -p "$SB/clean-wrap/sessions"
+write_codex_rollout "$SB/clean-wrap/sessions/2026/06/20/rollout-lex.jsonl" "c40-lex" "$REPO40" "Lexical salus text."
+ln -s "$SB/clean-wrap" "$SB/salus-wrap"
+rc40_lex=0
+out40_lex=$(cd "$SB" && env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKFILL" \
+    --source codex --all --dry-run \
+    --codex-sessions-dir "./salus-wrap/sessions" \
+    --state-file "$SB/state-lex.json" \
+    --vault-registry /dev/null 2>&1) || rc40_lex=$?
+if [ "$rc40_lex" -eq 0 ]; then
+    pass "hardening(lexical-salus-link): intermediate symlink root exits 0"
+else
+    fail "hardening(lexical-salus-link): exited $rc40_lex" "$out40_lex"
+fi
+assert_contains "hardening(lexical-salus-link): lexical salus preserved and scope-skipped" "backfill[codex]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out40_lex"
+
+if [ "$(id -u)" -ne 0 ]; then
+    CODEX40_LOCK="$SB/codex-locked"
+    mkdir -p "$CODEX40_LOCK/2026/06/20"
+    write_codex_rollout "$CODEX40_LOCK/2026/06/20/rollout-ok.jsonl" "c40-lock-1" "$REPO40" "Locked subtree."
+    chmod 000 "$CODEX40_LOCK/2026/06/20"
+    rc40_lock=0
+    out40_lock=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKFILL" \
+        --source codex --all \
+        --codex-sessions-dir "$CODEX40_LOCK" \
+        --state-file "$SB/state-lock.json" \
+        --vault-registry /dev/null 2>&1) || rc40_lock=$?
+    chmod 700 "$CODEX40_LOCK/2026/06/20"
+    if [ "$rc40_lock" -ne 0 ]; then
+        pass "hardening(unreadable-subtree): exits non-zero"
+    else
+        fail "hardening(unreadable-subtree): silently exited 0 on unreadable codex subtree" "$out40_lock"
+    fi
+    assert_contains "hardening(unreadable-subtree): emits scan-failure diagnostic" "failed scanning codex sessions dir" "$out40_lock"
+fi
+
+echo ""
+echo "Case 41: delta-round fixes (jq 1.6 NUL safety, resolver exit propagation, symlink dotdot, trailing slash root, dir_fd guard, nested bare repo)"
+
+SB="$TMP_ROOT/case41"
+HOME41="$SB/home"; VAULT41="$SB/vault"; REPO41="$SB/repo-main"
+PROJ41="$SB/projects"; CODEX41="$SB/codex"; STATE41="$SB/state.json"
+BARE_NESTED="$REPO41/nested-bare.git"
+mkdir -p "$HOME41" "$VAULT41" "$REPO41/.claude" "$PROJ41" "$CODEX41/2026/06/20" "$BARE_NESTED"
+git -C "$REPO41" init -q -b main
+git -C "$BARE_NESTED" init -q --bare
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT41" > "$REPO41/.claude/end-session-wiki.json"
+setup_projects_dir "$PROJ41" "$REPO41" "$VAULT41"
+
+if ! grep -q 'contains("\\u0000")' "$BACKFILL"; then
+    pass "delta(codex-1): backfill-sessions.sh avoids jq 1.6 contains(\\u0000) bug"
+else
+    fail "delta(codex-1): backfill-sessions.sh still calls contains(\\u0000)" ""
+fi
+
+rc41_nl=0
+out41_nl=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source codex --all --dry-run \
+    --codex-sessions-dir "${CODEX41}
+" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null 2>&1) || rc41_nl=$?
+if [ "$rc41_nl" -ne 0 ]; then
+    pass "delta(codex-2): newline in source root exits non-zero"
+else
+    fail "delta(codex-2): newline in source root exited 0" "$out41_nl"
+fi
+
+mkdir -p "$SB/real-parent/real-child" "$SB/real-parent/target-sessions"
+ln -s "$SB/real-parent/real-child" "$SB/link-dir"
+rc41_dd=0
+out41_dd=$(cd "$SB" && env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source codex --all --dry-run \
+    --codex-sessions-dir "link-dir/../target-sessions" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null 2>&1) || rc41_dd=$?
+if [ "$rc41_dd" -ne 0 ]; then
+    pass "delta(codex-3): relative .. across symlink exits non-zero"
+else
+    fail "delta(codex-3): relative .. across symlink silently accepted" "$out41_dd"
+fi
+
+rc41_ts=0
+out41_ts=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source claude --all --dry-run \
+    --projects-dir "${PROJ41}/" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null 2>&1) || rc41_ts=$?
+if [ "$rc41_ts" -eq 0 ]; then pass "delta(codex-4): trailing slash projects-dir exits 0"; else fail "delta(codex-4): exited $rc41_ts" "$out41_ts"; fi
+assert_contains "delta(codex-4): trailing slash projects-dir imports session" "backfill[claude]: new=1" "$out41_ts"
+
+CODEX41_DFD="$SB/codex-dirfd"; VAULT41_DFD="$SB/vault-dirfd"
+mkdir -p "$CODEX41_DFD/2026/06/20" "$VAULT41_DFD"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT41_DFD" > "$REPO41/.claude/end-session-wiki.json"
+write_codex_rollout "$CODEX41_DFD/2026/06/20/rollout-dirfd.jsonl" "c41-dirfd-1" "$REPO41" "Dir-fd behavioral reply."
+rc41_dfd=0
+out41_dfd=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source codex --all \
+    --codex-sessions-dir "$CODEX41_DFD" \
+    --state-file "$SB/state-dfd.json" \
+    --vault-registry /dev/null 2>&1) || rc41_dfd=$?
+if [ "$rc41_dfd" -eq 0 ]; then pass "judge(J1): dir_fd snapshot behavioral import exits 0"; else fail "judge(J1): exited $rc41_dfd" "$out41_dfd"; fi
+assert_contains "judge(J1): dir_fd snapshot imports note (new=1)" "backfill[codex]: new=1" "$out41_dfd"
+if [ "$(find "$VAULT41_DFD/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')" = "1" ]; then
+    pass "judge(J1): wrote 1 note via dir_fd snapshot"
+else
+    fail "judge(J1): expected 1 note in vault" "$out41_dfd"
+fi
+PY312_BIN=""
+for _p in "${HOME:-}"/.local/share/uv/python/cpython-3.12*/bin/python3; do
+    if [ -x "$_p" ]; then
+        PY312_BIN="$(dirname "$_p")"
+        break
+    fi
+done
+if [ -n "$PY312_BIN" ]; then
+    VAULT41_PY312="$SB/vault-py312"
+    mkdir -p "$VAULT41_PY312"
+    printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT41_PY312" > "$REPO41/.claude/end-session-wiki.json"
+    rc41_312=0
+    out41_312=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" PATH="$PY312_BIN:$PATH" bash "$BACKFILL" \
+        --source codex --all \
+        --codex-sessions-dir "$CODEX41_DFD" \
+        --state-file "$SB/state-py312.json" \
+        --vault-registry /dev/null 2>&1) || rc41_312=$?
+    if [ "$rc41_312" -eq 0 ]; then pass "judge(J1-py312): exits 0 under Python 3.12"; else fail "judge(J1-py312): exited $rc41_312" "$out41_312"; fi
+    assert_contains "judge(J1-py312): imports note under Python 3.12 (new=1)" "backfill[codex]: new=1" "$out41_312"
+    if [ "$(find "$VAULT41_PY312/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')" = "1" ]; then
+        pass "judge(J1-py312): wrote 1 note under Python 3.12"
+    else
+        fail "judge(J1-py312): expected 1 note under Python 3.12" "$out41_312"
+    fi
+fi
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT41" > "$REPO41/.claude/end-session-wiki.json"
+
+write_codex_rollout "$CODEX41/2026/06/20/rollout-bare.jsonl" "c41-bare" "$BARE_NESTED" "Nested bare repo reply."
+rc41_bare=0
+out41_bare=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source codex --project "$REPO41" --dry-run \
+    --codex-sessions-dir "$CODEX41" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null 2>&1) || rc41_bare=$?
+if [ "$rc41_bare" -eq 0 ]; then pass "delta(codex-6): bare nested check exits 0"; else fail "delta(codex-6): exited $rc41_bare" "$out41_bare"; fi
+assert_contains "delta(codex-6): nested bare repo excluded from outer --project" "backfill[codex]: new=0" "$out41_bare"
+
+rc41_miss=0
+out41_miss=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source codex --all --dry-run \
+    --codex-sessions-dir "$SB/missing-parent/../codex" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null 2>&1) || rc41_miss=$?
+if [ "$rc41_miss" -ne 0 ]; then
+    pass "judge(B2-codex-3): .. across missing directory exits non-zero"
+else
+    fail "judge(B2-codex-3): .. across missing directory silently accepted" "$out41_miss"
+fi
+
+rc41_badenv=0
+out41_badenv=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" CODEX_HOME="${SB}/bad
+home" bash "$BACKFILL" \
+    --source claude --all --dry-run \
+    --projects-dir "$PROJ41" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null 2>&1) || rc41_badenv=$?
+if [ "$rc41_badenv" -eq 0 ]; then
+    pass "judge(codex-4): bad CODEX_HOME does not break Claude-only run"
+else
+    fail "judge(codex-4): bad CODEX_HOME aborted Claude-only run (rc=$rc41_badenv)" "$out41_badenv"
+fi
+
+AGY41_REAL="$SB/agy-realshape"
+BARE41="$(_sha256_str "antigravity")"
+AGY41_LOGS="$AGY41_REAL/$BARE41/antigravity-acp/brain/realshape-conv-1/.system_generated/logs"
+mkdir -p "$AGY41_LOGS"
+cp "$TRANSCRIPT_FIXTURES/antigravity-steps.jsonl" "$AGY41_LOGS/transcript_full.jsonl"
+rc41_agy=0
+out41_agy=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source antigravity --all --dry-run \
+    --antigravity-dir "$AGY41_REAL" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null \
+    --luna-vault-path "$VAULT41" 2>&1) || rc41_agy=$?
+if [ "$rc41_agy" -eq 0 ]; then pass "judge(B1): antigravity-steps.jsonl fixture exits 0"; else fail "judge(B1): exited $rc41_agy" "$out41_agy"; fi
+assert_contains "judge(B1): real-shape antigravity-steps.jsonl without folder field scope-skips fail-closed" "backfill[antigravity]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out41_agy"
+
 # ============================================================================
 # Summary
 # ============================================================================
