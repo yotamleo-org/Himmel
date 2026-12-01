@@ -93,6 +93,14 @@ contains "banner gives the first row date" "$out" "since 2026-01-01"
 bb_out="$(CR_LEDGER="$L" bash "$CS" --by-branch 2>&1)"
 contains "by-branch carries the banner too" "$bb_out" "machine-local"
 
+lineage_ledger="$tmp/with-lineage.jsonl"
+{
+  printf '%s\n' '{"kind":"lineage","branch":"b","kind_of":"model","family":"google","model":"gemini-4-neon","source":"t3:fixture","actor":"launcher"}'
+  cat "$L"
+} > "$lineage_ledger"
+lineage_out="$(CR_LEDGER="$lineage_ledger" CR_SCORES_DROP_BELOW=40 CR_SCORES_MIN_N=10 bash "$CS" 2>&1)"
+check "lineage changes neither the scorecard banner nor the scores" "${lineage_out//"$lineage_ledger"/"$L"}" "$out"
+
 not_contains "no drop advice for beta" "$out" "consider dropping beta"
 contains "the all-time table is labelled history" "$out" "=== History: all-time"
 

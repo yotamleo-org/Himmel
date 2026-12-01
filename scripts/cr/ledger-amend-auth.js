@@ -85,4 +85,25 @@ function sign(rec) {
   return rec;
 }
 
-module.exports = { filterLines, filterRows, sign };
+function lineageMac(row, key) {
+  const fields = Object.keys(row).filter(name => name !== "lineage_mac").sort();
+  const message = "himmel-lineage-v1|" + JSON.stringify(fields.map(name => [name, row[name]]));
+  return crypto.createHmac("sha256", key).update(message).digest("hex");
+}
+
+function signLineage(row) {
+  const key = readKey();
+  if (!key) return null;
+  row.lineage_mac = lineageMac(row, key);
+  return row;
+}
+
+function verifyLineage(row) {
+  if (row?.kind !== "lineage" || typeof row.lineage_mac !== "string" ||
+      !/^[0-9a-f]{64}$/.test(row.lineage_mac)) return false;
+  const key = readKey();
+  return key !== null && crypto.timingSafeEqual(
+    Buffer.from(row.lineage_mac, "hex"), Buffer.from(lineageMac(row, key), "hex"));
+}
+
+module.exports = { filterLines, filterRows, sign, signLineage, verifyLineage };

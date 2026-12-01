@@ -10,6 +10,69 @@
 # Writes <git-common-dir>/cr-impl-family/<branch>. No record = gate 3c is off.
 # git-env-ok: the only git calls are rev-parse for the branch and --git-common-dir; a caller's GIT_DIR is the intended repo
 set -uo pipefail
+
+if [[ "${1:-}" == --* ]]; then
+    here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 12
+    model="" source="" actor="" worktree="" kind=model
+    while [ "$#" -gt 0 ]; do
+        [ "$#" -ge 2 ] || { echo "set-impl-family: $1 requires a value" >&2; exit 2; }
+        case "$1" in
+            --model) model="$2" ;;
+            --source) source="$2" ;;
+            --actor) actor="$2" ;;
+            --worktree) worktree="$2" ;;
+            --author) [ "$2" = none ] || exit 2; kind=none ;;
+            --void) source="$2"; kind=void ;;
+            *) echo "set-impl-family: unknown option $1" >&2; exit 2 ;;
+        esac
+        shift 2
+    done
+    [ -n "$worktree" ] && [ -d "$worktree" ] || { echo "set-impl-family: missing worktree" >&2; exit 12; }
+    unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
+    cd -- "$worktree" || exit 12
+    gd=$(git rev-parse --path-format=absolute --git-common-dir) || exit 12
+    branch=$(git symbolic-ref --quiet --short HEAD) || exit 11
+    # shellcheck source=scripts/guardrails/lib.sh
+    . "$here/../guardrails/lib.sh" || exit 12
+    default=$(default_branch "$PWD") || exit 12
+    [ "$branch" != "$default" ] || exit 11
+    case "$kind:$actor:$model" in
+        model:launcher:?*|model:sweep:?*|model:chief:?*|void:chief:?*|none:chief:) ;;
+        *) echo "set-impl-family: invalid author kind, model or actor" >&2; exit 2 ;;
+    esac
+    [ -n "$source" ] || { echo "set-impl-family: missing source" >&2; exit 2; }
+    module="$here/../lib/model-family.cjs"
+    rc=0
+    family=$(node "$module" family "$model") || rc=$?
+    case "$rc" in 0) ;; 3) family=unknown ;; *) exit "$rc" ;; esac
+    result=0
+    if [ "$kind" = model ] && [ "$family" = unknown ]; then result=10; fi
+    export CR_LEDGER="${CR_LEDGER:-$gd/cr-critic-scores.jsonl}"
+    if [ "$kind" = model ]; then
+        state=$(node "$module" source-state "$branch") || exit 13
+        if node -e '
+            const [text, source, model, family] = process.argv.slice(1);
+            const state = JSON.parse(text);
+            const row = Object.hasOwn(state, source) ? state[source] : null;
+            process.exit(row?.kind_of === "model" && row.model === model && row.family === family ? 0 : 1);
+        ' "$state" "$source" "$model" "$family"; then
+            exit "$result"
+        fi
+    fi
+    row=$(bash "$here/ledger-append.sh" lineage --branch "$branch" --kind-of "$kind" \
+        --family "$family" --model "$model" --source "$source" --actor "$actor") || exit $?
+    if ! node -e '
+        const [auth, row] = process.argv.slice(1);
+        const { verifyLineage } = require(auth);
+        const lines = require("node:fs").readFileSync(process.env.CR_LEDGER, "utf8").split("\n");
+        process.exit(lines.includes(row) && verifyLineage(JSON.parse(row)) ? 0 : 1);
+    ' "$here/ledger-amend-auth.js" "$row"; then
+        echo "set-impl-family: appended lineage did not verify" >&2
+        exit 13
+    fi
+    exit "$result"
+fi
+
 family=$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')
 case "$family" in
     ""|*[!a-z0-9_.]*) echo "usage: set-impl-family.sh <family> [<branch>]  (family: lowercase a-z 0-9 _ .)" >&2; exit 10 ;;

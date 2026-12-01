@@ -52,6 +52,10 @@ Gate-policy keys, read by `load_policy` in `scripts/lib/load-dotenv.sh`:
 Then the project file is checked: a policy key it sets replaces the value
 above only when it is stricter (next section).
 
+`CR_IMPL_FAMILY_SINCE` is an operator-only policy key. It sets the UTC cutoff
+date for family-aware review in `YYYY-MM-DD` format. A project file cannot
+set the cutoff. Leaving the key unset keeps legacy review.
+
 The process environment is **not** in the policy list. A gate-policy key can
 only change by editing a file the operator owns, so
 `CR_FLOOR_FALLBACK=claude-only bash scripts/cr/clear-review-marker.sh` does not

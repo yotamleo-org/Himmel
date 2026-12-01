@@ -3,6 +3,8 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; LA="$HERE/ledger-append.sh"
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; L="$tmp/ledger.jsonl"
+export HOME="$tmp/home"
+mkdir -p "$HOME"
 fails=0; check(){ [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 
 CR_LEDGER="$L" bash "$LA" finding --branch b --head H1 --model m --id m-1 --severity critical --file f --line 3 --verdict agreed
@@ -2066,5 +2068,21 @@ CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>"$tmp/batch-fail.err" || b
 check "a failing batch row makes the batch exit non-zero" "$([ "$batch_fail_rc" -ne 0 ] && echo nonzero)" "nonzero"
 check "the failing row is named by number" "$(grep -c 'batch row 1' "$tmp/batch-fail.err")" "1"
 check "a row after a failing row is still written" "$(grep -c '"finding_id":"codex-1".*"verdict":"agreed"' "$BM")" "1"
+
+lineage="$tmp/lineage.jsonl"
+mkdir -p "$HOME/.config/himmel"
+printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
+lineage_rc=0
+CR_LEDGER="$lineage" bash "$LA" lineage --branch feat/x --kind-of model --family google \
+  --model gemini-4-neon --source t3:fixture --actor launcher || lineage_rc=$?
+check 'E1 appends a signed lineage row' "$lineage_rc" 0
+if [ "$lineage_rc" -eq 0 ]; then
+  check 'E1 actor and MAC bind the whole row' "$(node -e '
+    const r = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+    const { verifyLineage } = require(process.argv[1]);
+    console.log(r.actor === "launcher" && verifyLineage(r) &&
+      Object.keys(r).every(key => !verifyLineage({ ...r, [key]: r[key] + "x" })));
+  ' "$HERE/ledger-amend-auth.js" "$lineage")" true
+fi
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

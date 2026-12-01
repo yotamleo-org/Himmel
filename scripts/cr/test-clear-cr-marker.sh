@@ -156,6 +156,8 @@ build_repo_template() {
 # ~/.himmel/cr-floor-key (the gate reads CR_FLOOR_KEY_DIR).
 FLOOR_KEYS=$(fixture_mktemp_dir) || { echo "FAIL: mktemp for the floor key dir failed" >&2; exit 1; }
 export CR_FLOOR_KEY_DIR="$FLOOR_KEYS/keys"
+export HOME="$FLOOR_KEYS/home"
+mkdir -p "$HOME"
 trap '[ -n "$REPO_TEMPLATE" ] && rm -rf "$REPO_TEMPLATE"; rm -rf "$FLOOR_KEYS"' EXIT
 node "$FLOOR_MJS" init-key >/dev/null || { echo "FAIL: floor key init failed" >&2; exit 1; }
 # The Claude-only-clear operator alert must never reach a real
@@ -4893,6 +4895,32 @@ for mfc_kind in next own rename pick keep; do
     rm -rf "$tmp"
 done
 CM_ANCHOR_SELF=
+
+legacy_gate_text() {
+    printf '%s\n' "$1" | sed -E 's/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:?[0-9]{2})/<TS>/g'
+}
+for legacy_slot in codex coderabbit; do
+    make_repo || exit 1
+    write_marker "$tmp" "$sha"
+    stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+    write_ledger "$tmp" "$(avail_reason "$sha" "$legacy_slot" ok)"
+    legacy_home="$tmp/legacy-home"
+    mkdir -p "$legacy_home/.config/himmel"
+    printf '%064d\n' 1 > "$legacy_home/.config/himmel/go-hmac.key"
+    HOME="$legacy_home" run_clear "$tmp" 0 "C4 legacy $legacy_slot, before lineage" --dry-run
+    legacy_clear=$(legacy_gate_text "$LAST_CLEAR_OUT")
+    HOME="$legacy_home" CR_LEDGER="$tmp/.git/cr-critic-scores.jsonl" bash "$LEDGER_APPEND" lineage \
+        --branch feat/x --kind-of model --family google --model gemini-4-neon --source t3:fixture --actor launcher >/dev/null || exit 1
+    HOME="$legacy_home" run_clear "$tmp" 0 "C4 legacy $legacy_slot, with lineage" --dry-run
+    stamped_clear=$(legacy_gate_text "$LAST_CLEAR_OUT")
+    if [ "$stamped_clear" = "$legacy_clear" ]; then
+        pass
+    else
+        fail "C4 changed the key-unset gate output for $legacy_slot"
+        printf 'before:\n%s\nafter:\n%s\n' "$legacy_clear" "$stamped_clear" >&2
+    fi
+    rm -rf "$tmp"
+done
 
 echo
 echo "clear-cr-marker: $PASS passed, $FAIL failed"

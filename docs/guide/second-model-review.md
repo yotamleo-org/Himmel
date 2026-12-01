@@ -129,6 +129,32 @@ of the configuration page:
 `bash scripts/cr/critic-panel.sh --check` prints every reviewer with its mode
 and state.
 
+### Cross-family review
+
+The operator can set `CR_IMPL_FAMILY_SINCE` to a `YYYY-MM-DD` date in UTC.
+With the key unset, the gate runs in legacy mode. With the key set, a branch
+with lineage or whose merge-base with the remote default branch is dated on or
+after the cutoff enters family mode. An invalid date or a missing merge-base
+for an unstamped branch is `uncomputable` and holds review.
+
+In family mode, an `accepted` answer is an OK review at the reviewed head
+from a slot member whose `responding_model` comes from a known family
+outside the author set. The Claude floor can clear only for an all-Anthropic
+author set, with the existing provenance and exhaustion checks.
+
+Each signed lineage row records its source and `actor`. If the gate reports
+`no-impl-family`, the chief can stamp the model with `--model` or use
+`--author none` for a human or bot branch. To retire a wrong stamp, the chief
+uses `--void` for its source and model. The commands belong to
+`scripts/cr/set-impl-family.sh` and take `--worktree`.
+
+Families follow the model ID. Claude, Opus, Sonnet, Haiku and Fable map to
+Anthropic. GPT, Codex, o1, o3 and o4 map to OpenAI. Gemini and Gemma map to
+Google. Grok and Composer map to xAI. DeepSeek, Qwen, GLM, Kimi, Llama and
+Mistral map to DeepSeek, Alibaba, Zhipu, Moonshot, Meta and Mistral,
+respectively. To add a model whose ID does not map, update `familyOf` in
+`scripts/lib/model-family.cjs` and add a mapping test.
+
 ## Where it runs
 
 - **In your own project.** The install copies in the merge gate's reviewer
