@@ -191,16 +191,18 @@ printf '{"surfaces":{}}\n' > "$tmp/targets.json"
 run claude-opus-5-5 "$ROOT/$A"
 expect "surfaces is not a list" 2
 printf '{"surfaces":[]}\n' > "$tmp/targets.json"
+[ "$(jq '.surfaces | length' "$tmp/targets.json")" = 0 ] && ok "the fixture has no surface" || bad "the fixture has no surface"
 run claude-opus-5-5 "$ROOT/$A"
 expect "surfaces is empty" 2
 write_record
 jq '.surfaces[0].targets = {opsu: {tuned_for: "5.5", checked: "5.5"}}' "$tmp/targets.json" > "$tmp/t2" && mv "$tmp/t2" "$tmp/targets.json"
+[ "$(jq -r '.surfaces[0].targets | keys[]' "$tmp/targets.json")" = opsu ] && ok "the fixture has the misspelled family" || bad "the fixture has the misspelled family"
 run claude-opus-5 "$ROOT/$A"
 expect "a misspelled family" 2
-{ printf '{"surfaces":[]}\n'; cat "$tmp/targets.json"; } > "$tmp/t2"
 write_record
-cat "$tmp/targets.json" >> "$tmp/t2"
-mv "$tmp/t2" "$tmp/targets.json"
+cp "$tmp/targets.json" "$tmp/t2"
+cat "$tmp/t2" >> "$tmp/targets.json"
+[ "$(jq -s length "$tmp/targets.json")" = 2 ] && ok "the fixture holds two records" || bad "the fixture holds two records"
 run claude-opus-5-5 "$ROOT/$A"
 expect "two JSON objects in the record" 2
 rm -f "$tmp/targets.json"

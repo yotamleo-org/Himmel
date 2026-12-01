@@ -52,7 +52,8 @@ per-family compaction ceiling, a price, or a tier-to-model map.
 - `kind` is not `prose`, `code-comment` or `code`;
 - a family is not one of the six listed above;
 - a row has no `guide` key, the value is malformed, its family is not one of the
-  row's `families`, or a non-null `guide` has a source that is not a prompting guide;
+  row's `families`, or a non-null `guide` has a source that does not mention prompting
+  (whether a source is a prompting guide is for the reviewer to judge);
 - `restates` names no data source, or a data source path is not a file. So an
 edit to an anchored line fails CI until its row is checked and updated.
 

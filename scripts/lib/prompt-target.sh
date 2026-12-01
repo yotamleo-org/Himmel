@@ -24,14 +24,15 @@ stop() {
 need_record() {
     command -v jq > /dev/null 2>&1 || stop "cannot compare: jq is required"
     [ -r "$RECORD" ] || stop "cannot compare: $RECORD cannot be read"
-    jq -e -s '
+    SNAPSHOT="$(jq -c -e -s '
         def version: type == "string" and test("^[0-9]{1,5}([.][0-9]{1,5})?$");
-        length == 1 and (.[0].surfaces | type == "array" and length > 0) and all(.[0].surfaces[];
+        .[0] as $record | length == 1 and (.[0].surfaces | type == "array" and length > 0) and all(.[0].surfaces[];
             (.file | type == "string" and . != "")
             and ((.copies // []) | type == "array" and all(.[]; type == "string"))
             and (.targets | type == "object" and length > 0 and all(keys[]; IN("haiku", "sonnet", "opus", "fable", "gpt", "gemini")))
             and all(.targets[]; type == "object" and (.tuned_for | version) and (.checked | version)))
-    ' "$RECORD" > /dev/null 2>&1 || stop "cannot compare: $RECORD is malformed"
+        | if . then $record else empty end
+    ' "$RECORD" 2>/dev/null)" || stop "cannot compare: $RECORD is malformed"
 }
 
 rel_path() {
@@ -46,7 +47,7 @@ rel_path() {
 
 rows() {
     jq -r --arg f "$1" '.surfaces[] | select(.file == $f or ((.copies // []) | index([$f]) != null))
-        | .targets | to_entries[] | [.key, .value.tuned_for, .value.checked] | @tsv' "$RECORD"
+        | .targets | to_entries[] | [.key, .value.tuned_for, .value.checked] | @tsv' <<< "$SNAPSHOT"
 }
 
 num() {
