@@ -9,13 +9,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 lane='^(_Templates/|_?CLAUDE\.md$|docs/|\.gitignore$|\.obsidian/)'
 churn='^\.obsidian/(plugins/[^/]+/data\.json|app\.json|appearance\.json|workspace(-mobile)?\.json)$'
 
+staged="$(mktemp -t pr-lane-staged.XXXXXX)" || exit 1
+trap 'rm -f "$staged"' EXIT
+if ! git diff --cached --name-only --no-renames -z > "$staged"; then
+    echo "ERROR: pr-lane-isolation could not list the staged paths. Refusing to allow commit." >&2
+    exit 1
+fi
+
 matched=()
-while IFS= read -r path; do
-    [ -n "$path" ] || continue
+while IFS= read -r -d '' path; do
     if [[ "$path" =~ $lane ]] && ! [[ "$path" =~ $churn ]]; then
         matched+=("$path")
     fi
-done < <(git -c core.quotepath=off diff --cached --name-only --no-renames)
+done < "$staged"
 
 [ "${#matched[@]}" -gt 0 ] || exit 0
-exec bash "$SCRIPT_DIR/check-pr-lane-isolation.sh" "${matched[@]}"
+bash "$SCRIPT_DIR/check-pr-lane-isolation.sh" "${matched[@]}"

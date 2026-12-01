@@ -134,12 +134,29 @@ else
   printf 'note control\n' >"$VA/00-Inbox/n-control.md"
   (cd "$VA" && git add 00-Inbox/n-control.md && git commit -q -m "chore: content control") >/dev/null 2>&1
   assert_ok "A6d control: a vault content note commit on main still passes" "$?"
+  tabname=$(printf 'docs/tab\there.md')
   printf 'seed\n' >"$VA/docs/del.md"
-  (cd "$VA" && git add docs/del.md && SKIP=pr-lane-isolation git commit -q -m "chore: seed docs file") >/dev/null 2>&1
-  assert_ok "A6e seeding a docs/ file with the deliberate SKIP passes" "$?"
-  (cd "$VA" && git rm -q docs/del.md && git commit -q -m "chore: delete docs file") >/dev/null 2>&1
-  assert_nz "A6f .single-writer present: deleting a docs/ file on main is refused" "$?"
+  printf 'seed\n' >"$VA/docs/mv.md"
+  printf 'seed\n' >"$VA/$tabname"
+  (cd "$VA" && git add docs && SKIP=pr-lane-isolation git commit -q -m "chore: seed docs files") >/dev/null 2>&1
+  assert_ok "A6e seeding docs/ files with the deliberate SKIP passes" "$?"
+  (cd "$VA" && git rm -q docs/del.md) >/dev/null 2>&1
+  assert_ok "A6f staging the docs/ deletion succeeds" "$?"
+  del_out=$(cd "$VA" && git commit -q -m "chore: delete docs file" 2>&1); del_rc=$?
+  assert_nz "A6g .single-writer present: deleting a docs/ file on main is refused" "$del_rc"
+  case "$del_out" in *"Two-lane rule"*) pass "A6h the deletion refusal names the two-lane rule" ;; *) fail "A6h the deletion refusal names the two-lane rule" "got: $del_out" ;; esac
   (cd "$VA" && git restore --staged docs/del.md && git restore docs/del.md) >/dev/null 2>&1
+  (cd "$VA" && git mv docs/mv.md 00-Inbox/mv.md) >/dev/null 2>&1
+  assert_ok "A6i staging the move out of docs/ succeeds" "$?"
+  (cd "$VA" && git commit -q -m "chore: move docs file") >/dev/null 2>&1
+  assert_nz "A6j moving a docs/ file out on main is refused" "$?"
+  (cd "$VA" && git reset -q) >/dev/null 2>&1
+  (cd "$VA" && git checkout -q -- docs && rm -f 00-Inbox/mv.md) >/dev/null 2>&1
+  (cd "$VA" && git rm -q "$tabname") >/dev/null 2>&1
+  assert_ok "A6k staging the deletion of a tab-named docs/ file succeeds" "$?"
+  (cd "$VA" && git commit -q -m "chore: delete tab file") >/dev/null 2>&1
+  assert_nz "A6l deleting a docs/ file whose name holds a tab is refused" "$?"
+  (cd "$VA" && git reset -q && git checkout -q -- docs) >/dev/null 2>&1
 
   # Remove marker → next on-main commit blocked again.
   rm -f "$VA/.single-writer"

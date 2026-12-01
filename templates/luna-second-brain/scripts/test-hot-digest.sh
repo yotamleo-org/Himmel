@@ -56,7 +56,8 @@ V="$TMP/v3"; mkdir -p "$V"
 printf -- '---\ntype: meta\n---\n\n## Last Updated\n2026-11-30\n\n## Active Threads\n- a thread\n' > "$V/hot.md"
 cp "$V/hot.md" "$TMP/legacy.before"
 bash "$HOT_DIGEST" "$V" "$TMP/body.md" 2026-12-02
-if [ "$(head -c "$(wc -c < "$TMP/legacy.before")" "$V/hot.md")" = "$(cat "$TMP/legacy.before")" ]; then pass "H9 legacy hot.md: the old bytes are a prefix of the new file"; else fail "H9 legacy hot.md: the old bytes are a prefix of the new file" "an old byte changed"; fi
+head -c "$(wc -c < "$TMP/legacy.before")" "$V/hot.md" > "$TMP/legacy.prefix"
+if cmp -s "$TMP/legacy.before" "$TMP/legacy.prefix"; then pass "H9 legacy hot.md: the old bytes are a prefix of the new file"; else fail "H9 legacy hot.md: the old bytes are a prefix of the new file" "an old byte changed"; fi
 assert_eq "H10 legacy hot.md gains the digest section" "1" "$(grep -c '^## Pipeline Digest$' "$V/hot.md")"
 
 V="$TMP/v4"; mkdir -p "$V"
@@ -70,6 +71,13 @@ bash "$HOT_DIGEST" "$V" "$TMP/body.md" 2026-12-02; rc=$?
 assert_eq "H13 CRLF hot.md: rc" "0" "$rc"
 assert_eq "H14 CRLF hot.md: one digest heading, no duplicate" "1" "$(grep -c '^## Pipeline Digest' "$V/hot.md")"
 assert_eq "H15 CRLF hot.md: updated: refreshed" "1" "$(grep -c '^updated: 2026-12-02$' "$V/hot.md")"
+
+V="$TMP/v6"; mkdir -p "$V"
+printf -- '---\nupdated: 2026-11-30\n---\n## Pipeline Digest\n- old\n' > "$V/real.md"
+ln -s real.md "$V/hot.md"
+bash "$HOT_DIGEST" "$V" "$TMP/body.md" 2026-12-02 2>/dev/null; rc=$?
+assert_eq "H16 a symlinked hot.md is refused" "1" "$rc"
+assert_eq "H17 the symlink is still a symlink" "yes" "$([ -L "$V/hot.md" ] && echo yes || echo no)"
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All hot-digest tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi

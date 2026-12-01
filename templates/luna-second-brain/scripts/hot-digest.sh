@@ -19,6 +19,10 @@ if [ -z "$vault" ] || [ ! -f "$body" ]; then
 fi
 hot="$vault/hot.md"
 [ -f "$hot" ] || exit 0
+if [ -L "$hot" ]; then
+    echo "hot-digest.sh: $hot is a symlink; refusing to replace it" >&2
+    exit 1
+fi
 
 tmp="$(mktemp "$hot.digest-tmp.XXXXXX")" || exit 1
 trap 'rm -f "$tmp"' EXIT
