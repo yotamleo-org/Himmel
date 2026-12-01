@@ -546,7 +546,7 @@ echo "ROW: a prune that fails after the worktree is gone still drops its plugin 
 reset_logs
 cat > "$W/stubs/clean-fail-gone.sh" <<'STUB'
 #!/usr/bin/env bash
-rm -rf "$2"
+case "$2" in *wm1) rm -rf "$2" ;; esac
 echo "ERR clean-garden: boom"
 exit 1
 STUB
@@ -558,9 +558,12 @@ jq -n --arg a "$R/.claude/worktrees/wm1" --arg b "$R/.claude/worktrees/wm2" --ar
     '{version:2,plugins:{"p@himmel":[{scope:"user",installPath:"/x"},{scope:"project",projectPath:$a},{scope:"local",projectPath:$a},{scope:"project",projectPath:$b},{scope:"project",projectPath:$live}]}}' \
     > "$HIMMEL_INSTALLED_PLUGINS_JSON"
 rc=0; run_sweep "$S" || rc=$?
+check "failed prune, path gone: the drain returns 0" "$rc" "0"
 check "failed prune, path gone: both records are in failed/" "$(njson "$S/failed")/$(njson "$S/pending")" "2/0"
-check "failed prune, path gone: no project/local row names the gone worktrees" "$(jq -r --arg a "$R/.claude/worktrees/wm1" --arg b "$R/.claude/worktrees/wm2" '[.plugins[][] | select(.projectPath == $a or .projectPath == $b)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "0"
-check "failed prune, path gone: the user row and the live path's row stay" "$(jq -r '[.plugins[][]] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "2"
+check "failed prune, path gone: no project/local row names the removed worktree" "$(jq -r --arg a "$R/.claude/worktrees/wm1" '[.plugins[][] | select(.projectPath == $a)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "0"
+exists "failed prune, path kept: the other worktree is still on disk" "$R/.claude/worktrees/wm2"
+check "failed prune, path kept: the other worktree's row stays" "$(jq -r --arg b "$R/.claude/worktrees/wm2" '[.plugins[][] | select(.projectPath == $b)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "1"
+check "failed prune: the user row and the live path's row stay" "$(jq -r '[.plugins[][] | select(.scope == "user" or .projectPath == "'"$R"'")] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "2"
 unset HIMMEL_INSTALLED_PLUGINS_JSON
 export CLEAN_SH_BIN="$W/stubs/clean-fail.sh"
 reset_logs
