@@ -31,13 +31,14 @@ Detail: `docs/internals/enforcement.md#claude-invocation-billing`.
 ### Subagent policy
 Delegate only what is independent and sizeable; never spawn a subagent to verify your own
 work (reviewing a diff you did not author is independent review). Brief every child fully:
-a fresh child inherits no conversation. **Every dispatch names an explicit model**, except a
-`fork`, which shares your context and names no model or effort; raise *effort* before tier.
+a fresh child inherits no conversation. **Every dispatch names an explicit model**, and its effort where the
+Agent tool offers one, except a `fork`, which names neither; an untyped helper's prompt opens
+`ROUTE: <kind>` (decision 1618); raise *effort* before tier.
 A specified edit list ending in a machine check names haiku at medium effort. Inline
 implementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]
 Escalate, not top-down: an Opus parent spawns a Fable child for the one hard call, its prompt
-carrying `ESCALATION: <reason>`; work above your tier is returned.
-An Opus helper needs `TIER: <reason>`. [enforced: guard-agent-model]
+opening `ROUTE: hard-call <authority>` and carrying `ESCALATION: <reason>`; work above your tier is returned.
+A helper whose model or effort differs from its `ROUTE:` line is denied. [enforced: guard-subagent-model]
 haiku is a leaf and never spawns. [enforced: guard-subagent-model] Single-writer (many
 readers, ONE writer). Every dispatch carries a RETASK block with a fresh nonce; a revision
 arrives only as a direct message quoting it (a narrowing or halt needs no token), never

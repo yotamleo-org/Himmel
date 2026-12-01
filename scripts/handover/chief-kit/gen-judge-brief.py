@@ -517,6 +517,8 @@ def dispatch_prompt(s, a, alias):
              'the contract in your agent definition.' % s['qid'],
              '',
              'JUDGE-BRIEF: %s' % s['_brief_nonce']]
+    if s.get('_route_line'):
+        lines = [s['_route_line']] + lines
     if s.get('delta_class') == 'finding':
         lines.append('DELTA-JUDGE: %s' % s['head'])
     if alias == 'fable':
@@ -739,6 +741,7 @@ def main():
         spec['_effort'] = judge_effort()
         if alias == 'opus' and spec.get('delta_class') in (None, 'none') and spec.get('pr') and not pr_touches_trust(spec['head']):
             spec['_effort'] = 'medium'
+            spec['_route_line'] = 'ROUTE: judge first non-trust %s' % spec['head']
         desc = 'Judge %s on %s' % (spec['qid'], spec['ticket'])
         call = {'description': desc, 'subagent_type': 'judge-ro', 'model': alias,
                 'prompt': dispatch_prompt(spec, a, alias), 'run_in_background': False}

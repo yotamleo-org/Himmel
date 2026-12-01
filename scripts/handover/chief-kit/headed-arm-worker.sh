@@ -2469,6 +2469,31 @@ if [ "$LANE" = "native" ]; then
         worker_propagate_env HIMMEL_ROUTE_EFFORT_FIELD 1
         if [ "$JUDGE" -eq 1 ] || [ "$RM" -eq 1 ]; then worker_propagate_env HIMMEL_VERDICT_EFFORT "$NATIVE_EFFORT_FLAG"; fi
     fi
+    _route_ticket=""
+    [[ "$NAME" =~ ^([A-Za-z][A-Za-z0-9]*-[0-9]+) ]] && _route_ticket="${BASH_REMATCH[1]}"
+    if [ -n "$_route_ticket" ]; then
+        _route_leg="${NAME#"$_route_ticket"-}"
+        worker_propagate_env HIMMEL_ROUTE_TICKET "$_route_ticket"
+        [ "$_route_leg" = "$NAME" ] || worker_propagate_env HIMMEL_ROUTE_LEG "${_route_leg%%-*}"
+    fi
+    _route_files=""
+    if [ -f "$DOC" ]; then
+        _route_files="$(awk '
+            /^> \*\*Writes:\*\*/ { sub(/^> \*\*Writes:\*\*/, ""); printf "%s ", $0; on = 1; next }
+            on && /^> / && !/^> \*\*/ { sub(/^> /, ""); printf "%s ", $0; next }
+            on { exit }
+        ' "$DOC" | tr -s ' ,`\t' '\n' | grep -v '^$' | paste -sd, - || true)"
+    fi
+    if [ -n "$_route_files" ] && [ "$_route_files" != "none,named" ]; then
+        if _route_facts="$(node "$HERE/../../lanes/route.mjs" facts --files "$_route_files" --repo "${HEADED_ARM_REPO:-$HERE/../../..}")" \
+            && _route_trust="$(printf '%s' "$_route_facts" | jq -er '.trust')" \
+            && _route_class="$(printf '%s' "$_route_facts" | jq -er '.class // ""')"; then
+            worker_propagate_env HIMMEL_ROUTE_TRUST "$_route_trust"
+            [ -z "$_route_class" ] || worker_propagate_env HIMMEL_ROUTE_CLASS "$_route_class"
+        else
+            echo "headed-arm-worker: WARNING: route facts failed; the launch goes on with no HIMMEL_ROUTE_TRUST or HIMMEL_ROUTE_CLASS" >&2
+        fi
+    fi
 fi
 
 # Propagate the resolved registry values, including DeepSeek's existing
