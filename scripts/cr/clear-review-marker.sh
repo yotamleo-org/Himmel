@@ -674,7 +674,7 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
             _jg_hit="assumed-go"
             _jg_rc=0
         else
-            if ! _jg_err=$(mktemp "${TMPDIR:-/tmp}/clear-cr-marker-jg.XXXXXX" 2>/dev/null); then _jg_err=""; fi
+            if ! _jg_err=$(mktemp -t clear-cr-marker-jg.XXXXXX 2>/dev/null); then _jg_err=""; fi
             _jg_rc=0
             _jg_hit=$(bash "$SCRIPT_DIR/review-round.sh" judge-go --branch "$branch" --head "$tip" 2>"${_jg_err:-/dev/null}") || _jg_rc=$?
             [ "$_jg_rc" -eq 0 ] || judge_go_refused
