@@ -73,8 +73,6 @@ def _live_answers(answers):
 
 
 def needs_for_row(row_text, staging_line=''):
-    """The staging one owed proof row needs: its own text plus the ticket's explicit `Staging:` line, never the
-    ticket's DoD or Proof text. [(name, who, words)] in NEEDS order."""
     found = {}
     _scan(row_text, found)
     free = []

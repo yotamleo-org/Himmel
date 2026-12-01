@@ -249,8 +249,6 @@ def spool_main(argv):
 
 
 def drain(owe, bucket, spool, project, chief, handover_root, key=None, pr=None, label=None):
-    """Add the spooled rows of `project` to the ledger. `key` and `pr` narrow it to one ticket or one merge; each added
-    row carries the `source_pr` of its spool row, and `source_label` when `label` is given for the rows of `pr`."""
     if not (spool and project and handover_root):
         return []
     real_bucket, real_root = os.path.realpath(bucket), os.path.realpath(handover_root)

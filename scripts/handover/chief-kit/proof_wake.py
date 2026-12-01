@@ -68,7 +68,6 @@ def parse_day(text):
 
 
 def validate_wake(wake):
-    """The schema of one proof_wake object; returns an error text, or None when it is well formed."""
     if not isinstance(wake, dict):
         return 'proof_wake is not an object'
     kind = wake.get('kind')
@@ -104,7 +103,6 @@ def _owner(row, label):
 
 
 def replaced_ids(rows):
-    """The ids a later rewake replaced: only a row that carries a proof_wake, which owe.sh rewake alone writes, replaces another."""
     return {r['rewake_of'] for r in rows if r.get('rewake_of') and is_proof_row(r) and isinstance(r.get('proof_wake'), dict)}
 
 
@@ -116,9 +114,6 @@ def holds_line(row_text, line):
 
 
 def owned(rows, pr, label=None):
-    """The proof rows, open and closed, that the wrap of PR `pr` owns, each followed to the newest generation of its
-    rewake chain (a row a later rewake replaced is dropped). `rows` is `owe.sh list --all --json`. The first rule that applies to a row
-    decides it: its source_pr; else a legacy wake text naming the PR; else, for a legacy row with neither, the doc's label."""
     proof = [r for r in rows if is_proof_row(r)]
     replaced = replaced_ids(rows)
     mine = []
@@ -134,7 +129,6 @@ class GhUnreadable(Exception):
 
 
 def bounded(cmd, timeout, stdin=None, env=None):
-    """Run cmd in its own process group; kill the group when it outlives `timeout`. Returns (rc, stdout)."""
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, start_new_session=True, env=env)
     try:
@@ -201,7 +195,6 @@ class Unreadable(Exception):
 
 
 def pull(bucket, key, pr, label, spool, chief='', rebuild=False, repo=''):
-    """Returns the ids added to the ledger; raises Unreadable (exit 13) for a missing input or an unreadable PR."""
     project = key.split('-')[0] if re.fullmatch(r'[A-Za-z][A-Za-z0-9]*-[0-9]+', key or '') else ''
     root = handover_root()
     if not (spool and project and label and root and bucket and os.path.isdir(bucket)):
@@ -244,7 +237,6 @@ def pull(bucket, key, pr, label, spool, chief='', rebuild=False, repo=''):
 
 
 def validation_hold(rows):
-    """The ids of the rows an open validate-proof row names: the chief is ruling on them, so no second paid run."""
     return {ref for r in rows if r.get('action') == 'validate-proof' and not r.get('closed') for ref in r.get('owed_refs', [])}
 
 
@@ -285,7 +277,6 @@ def load_staging():
 
 
 def check(bucket, doc, prs, spool, repo, bullet_text='', pull_label='', backstop=False):
-    """prs: [(pr, merge sha, merge ts)]. Returns (exit code, stderr lines)."""
     label = worker_label(doc)
     if not re.fullmatch(r'N[0-9]+[a-z]*', label) or not prs:
         return 0, []

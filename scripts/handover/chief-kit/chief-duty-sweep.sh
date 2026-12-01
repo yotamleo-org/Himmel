@@ -706,7 +706,8 @@ stale_secs="${OWED_STALE_SECS:-14400}"
 case "$stale_secs" in ''|*[!0-9]*) stale_secs=14400 ;; esac
 if [ -s "$bucket/owed.jsonl" ]; then
     if rows=$(bash "$owe_bin" list --bucket "$bucket" 2>/dev/null); then  # swallow-ok: a failed list is reported as unread in the else branch
-        proof_ids=" $(bash "$owe_bin" list --bucket "$bucket" --json 2>/dev/null | python3 "$kit/proof_wake.py" proof-row-ids 2>/dev/null | tr '\n' ' ') "  # swallow-ok: no list means no proof hint, the generic one prints
+        proof_json="$(bash "$owe_bin" list --bucket "$bucket" --json)" || proof_json='[]'
+        proof_ids=" $(printf '%s' "$proof_json" | python3 "$kit/proof_wake.py" proof-row-ids | tr '\n' ' ') "
         while IFS=$'\t' read -r oid okind oepoch okey _ otext; do
             [ -n "$oid" ] || continue
             case "$oepoch" in ''|*[!0-9]*) continue ;; esac

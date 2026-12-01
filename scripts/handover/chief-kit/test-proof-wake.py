@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""proof_wake.py and proof_staging.needs_for_row: the wrap decision, scratch only."""
 import importlib.util
 import json
 import os
@@ -22,7 +21,6 @@ def load(name, filename):
 
 class NeedsForRow(unittest.TestCase):
     def test_needs_for_row_negatives(self):
-        """row needs-for-row-negatives"""
         staging = load('proof_staging', 'proof_staging.py')
         names = lambda text, line='': [n for n, _, _ in staging.needs_for_row(text, line)]
         self.assertEqual(names('run it on a fresh test VM'), ['vm'])
@@ -41,7 +39,6 @@ class NeedsForRow(unittest.TestCase):
 
 
 class Fixture(unittest.TestCase):
-    """A handover root with one bucket, a spool, a stub gh and the real owe.sh / owed-events.py / proof_wake.py."""
     NOW = 1796126400
 
     def setUp(self):
@@ -98,7 +95,6 @@ class Pull(Fixture):
                          '--spool', str(self.spool if spool is None else spool), *extra, env=env)
 
     def test_pull_labels_only_own_pr(self):
-        """row pull-labels-only-own-pr"""
         self.spool_put('HIMMEL-9101', 9001, [OWED])
         self.spool_put('HIMMEL-9101', 9002, ['proof\t2026-12-06\tother\tother: owed → proof by 2026-12-06'])
         self.spool_put('HIMMEL-9102', 9003, [OWED])
@@ -110,7 +106,6 @@ class Pull(Fixture):
         self.assertEqual(self.pull(pr=9002, label='N7').stdout.split(), [])
 
     def test_pull_missing_input_13(self):
-        """row pull-missing-input-13"""
         self.spool_put('HIMMEL-9101', 9001, [OWED])
         self.assertEqual(self.pull(spool='').returncode, 13)
         self.assertEqual(self.pull(key='NOKEY').returncode, 13)
@@ -121,7 +116,6 @@ class Pull(Fixture):
         self.assertEqual([x for x in self.ledger() if x['kind'] == 'step'], [])
 
     def test_pull_rebuild_from_body(self):
-        """row pull-rebuild-from-body"""
         self.body(9001, '## Ticket coverage\n- run the live proof: owed → proof by 2026-12-05\n- sign: owed → chief by 2026-12-06\n')
         r = self.pull(extra=('--rebuild-from-body', '--repo', 'owner/repo'))
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -147,7 +141,6 @@ TS = '2026-12-01T10:00:00Z'
 
 class Predicate(unittest.TestCase):
     def test_predicate_table(self):
-        """row predicate-table"""
         pw = load('proof_wake', 'proof_wake.py')
         table = [
             ({'kind': 'proof'}, True),
@@ -168,7 +161,6 @@ class Predicate(unittest.TestCase):
                 self.assertEqual(r.returncode, 0 if want else 1)
 
     def test_owned_by_source_pr(self):
-        """row owned-by-source-pr"""
         pw = load('proof_wake', 'proof_wake.py')
         rows = [{'id': 'o1', 'kind': 'step', 'actor': 'proof', 'source_pr': 9001, 'closed': False},
                 {'id': 'o2', 'kind': 'step', 'actor': 'proof', 'source_pr': 9002, 'closed': False},
@@ -177,7 +169,6 @@ class Predicate(unittest.TestCase):
         self.assertEqual([r['id'] for r in pw.owned(rows, 9001)], ['o1', 'o4'])
 
     def test_owned_by_legacy_wake_text(self):
-        """row owned-by-legacy-wake-text"""
         pw = load('proof_wake', 'proof_wake.py')
         rows = [{'id': 'o1', 'kind': 'step', 'actor': 'proof', 'wake': 'complete the accepted PR #9001 remainder', 'closed': False},
                 {'id': 'o2', 'kind': 'step', 'actor': 'proof', 'wake': 'complete the accepted PR #9002 remainder', 'source_label': 'N1', 'closed': False},
@@ -186,7 +177,6 @@ class Predicate(unittest.TestCase):
         self.assertEqual([r['id'] for r in pw.owned(rows, 9001, 'N1')], ['o1', 'o3'], 'explicit PR evidence beats the label')
 
     def test_superseded_row_not_double(self):
-        """row superseded-row-not-double"""
         pw = load('proof_wake', 'proof_wake.py')
         rows = [{'id': 'o1', 'kind': 'step', 'actor': 'proof', 'source_pr': 9001, 'closed': True},
                 {'id': 'o2', 'kind': 'step', 'actor': 'proof', 'source_pr': 9001, 'rewake_of': 'o1', 'proof_wake': {'kind': 'now'}, 'closed': False}]
@@ -200,7 +190,6 @@ class Predicate(unittest.TestCase):
         self.assertEqual([r['id'] for r in pw.owned(rows, 9001)], ['o1', 'o3'], 'only a row carrying a proof_wake replaces another')
 
     def test_validation_hold_row_level(self):
-        """row validation-hold-row-level"""
         pw = load('proof_wake', 'proof_wake.py')
         rows = [{'id': 'o1', 'kind': 'step', 'actor': 'proof', 'closed': False},
                 {'id': 'o2', 'kind': 'step', 'actor': 'proof', 'closed': False},
@@ -286,14 +275,12 @@ class Check(Fixture):
         self.assertEqual(self.check().returncode, 0)
 
     def test_pass_closed(self):
-        """row pass-closed"""
         rid = self.row()
         self.assertEqual(self.check().returncode, 12)
         self.close_pass(rid)
         self.assertEqual(self.check().returncode, 0)
 
     def test_pass_closed_pass_with_body_line(self):
-        """row pass-closed-pass-with-body-line (R5-F73)"""
         self.body(9001, '## Ticket coverage\n- run the live proof: owed \u2192 proof by 2026-12-05\n')
         rid = self.row(text='HIMMEL-9101 PR #9001: run the live proof: owed \u2192 proof by 2026-12-05')
         self.close_pass(rid)
@@ -301,13 +288,11 @@ class Check(Fixture):
         self.assertEqual((r.returncode, r.stderr), (0, ''))
 
     def test_pass_woken_date(self):
-        """row pass-woken-date"""
         rid = self.row()
         self.rewake(rid, 'date:2026-12-05')
         self.assertEqual(self.check().returncode, 0)
 
     def test_merges_blocks_in_s1(self):
-        """row merges-blocks-in-s1"""
         wake = {'kind': 'merges', 'arg': '20', 'reason': 'r', 'attempt': 1, 'origin_ts': TS, 'expires': '2026-12-14', 'since': {'sha': SHA, 'ts': TS}}
         self.raw(proof_wake=wake)
         r = self.check()
@@ -315,26 +300,22 @@ class Check(Fixture):
         self.assertIn('BLOCKING o1 HIMMEL-9101', r.stderr)
 
     def test_now_blocks(self):
-        """row now-blocks"""
         rid = self.row()
         self.rewake(rid, 'now', 'run it')
         self.assertEqual(self.check().returncode, 12)
 
     def test_expired_blocks(self):
-        """row expired-blocks"""
         rid = self.row()
         self.rewake(rid, 'date:2026-11-20', env={'OWE_NOW_EPOCH': str(self.NOW - 20 * 86400)}, since=True)
         r = self.check(env={'PROOF_WAKE_NOW': str(self.NOW + 30 * 86400)})
         self.assertEqual(r.returncode, 12)
 
     def test_attempt_4_blocks(self):
-        """row attempt-4-blocks"""
         wake = {'kind': 'date', 'arg': '2026-12-05', 'reason': 'r', 'attempt': 4, 'origin_ts': TS, 'expires': '2026-12-14', 'since': {'sha': SHA, 'ts': TS}}
         self.raw(proof_wake=wake)
         self.assertEqual(self.check().returncode, 12)
 
     def test_staged_vm_passes_and_no_vm_blocks(self):
-        """row staged"""
         self.row(text='run it on a fresh test VM')
         self.assertEqual(self.check().returncode, 0)
         self.row(text='there is no VM for this')
@@ -343,21 +324,18 @@ class Check(Fixture):
         self.assertIn('BLOCKING o2', r.stderr)
 
     def test_backstop_escaped_now_passes(self):
-        """row backstop-escaped-now-passes"""
         rid = self.row()
         self.rewake(rid, 'now', 'escaped the wrap gate (N19101)', since=False)
         self.assertEqual(self.check().returncode, 12)
         self.assertEqual(self.check(backstop=True).returncode, 0)
 
     def test_not_owned_also_open(self):
-        """row not-owned-also-open"""
         self.row(pr=9002, text='another merge owes this')
         r = self.check()
         self.assertEqual(r.returncode, 0)
         self.assertIn('ALSO-OPEN o1 HIMMEL-9101', r.stderr)
 
     def test_prose_unowned_id_blocks(self):
-        """row prose-unowned-id-blocks"""
         rid = self.row()
         self.close_pass(rid)
         for bullet in ('WRAPPED merged; owed \u2192 proof by 2026-12-05', 'WRAPPED merged; owed \u2192 proof o999', 'WRAPPED; owed -> operator'):
@@ -368,25 +346,21 @@ class Check(Fixture):
         self.assertEqual(self.check(bullet='WRAPPED merged; owed \u2192 proof o1 (closed PASS)').returncode, 0)
 
     def test_benign_oid_mention_not_judged(self):
-        """row benign-oid-mention-not-judged"""
         rid = self.row()
         self.close_pass(rid)
         self.assertEqual(self.check(bullet='WRAPPED; o148 met earlier, o999 is another wrap').returncode, 0)
 
     def test_body_line_without_row_blocks(self):
-        """row body-line-without-row-blocks"""
         self.body(9001, '## Ticket coverage\n- run the live proof: owed \u2192 proof by 2026-12-05\n')
         r = self.check()
         self.assertEqual(r.returncode, 12)
         self.assertIn('owed line not in the ledger: run the live proof', r.stderr)
 
     def test_completing_merge_checked(self):
-        """row completing-merge-checked"""
         self.body(9001, '## Ticket coverage\n- the code: done\n- run the live proof: owed \u2192 proof by 2026-12-05\n')
         self.assertEqual(self.check().returncode, 12)
 
     def test_body_line_rebuilt_then_blocks_until_run(self):
-        """row body-line-rebuilt-then-blocks-until-run (R5-F73)"""
         self.body(9001, '## Ticket coverage\n- run the live proof: owed \u2192 proof by 2026-12-05\n')
         r = self.check(pull=True)
         self.assertEqual(r.returncode, 12)
@@ -396,17 +370,14 @@ class Check(Fixture):
         self.assertEqual(self.check(pull=True).returncode, 0)
 
     def test_body_unreadable_13(self):
-        """row body-unreadable-13"""
         (self.t / 'fail-9001').write_text('')
         self.assertEqual(self.check().returncode, 13)
 
     def test_body_read_hangs_13(self):
-        """row body-read-hangs-13"""
         (self.t / 'hang-9001').write_text('')
         self.assertEqual(self.check().returncode, 13)
 
     def test_remedy_prints_since_ts(self):
-        """row remedy-prints-since-ts (R5-F75)"""
         self.row()
         r = self.check()
         self.assertEqual(r.returncode, 12)
@@ -419,7 +390,6 @@ class Check(Fixture):
         self.assertEqual(self.check().returncode, 0)
 
     def test_two_prs_one_run(self):
-        """row two-prs-one-run"""
         woken = self.row(pr=9001)
         self.row(pr=9002, text='second merge proof')
         self.rewake(woken, 'date:2026-12-05')
@@ -429,7 +399,6 @@ class Check(Fixture):
         self.assertNotIn('BLOCKING o3', r.stderr)
 
     def test_worker_identity_resume_and_leg(self):
-        """row worker-identity-resume-and-leg"""
         self.row()
         for name in ('HIMMEL-9101-N19101-fixture-2026-12-01-RESUME.md', 'HIMMEL-9101-leg7-2026-12-01.md'):
             with self.subTest(name=name):
@@ -438,25 +407,21 @@ class Check(Fixture):
                 self.assertEqual(self.check(doc=doc).returncode, 12)
 
     def test_chief_doc_not_worker(self):
-        """row chief-doc-not-worker"""
         self.row()
         doc = self.bucket / 'HIMMEL-nextleg-2026-12-01HC-chief.md'
         doc.write_text('## Results\n')
         self.assertEqual(self.check(doc=doc).returncode, 0)
 
     def test_no_merge_sha_passes(self):
-        """row no-merge-sha-passes"""
         self.row()
         self.assertEqual(self.check(nopr=True).returncode, 0)
 
     def test_unreadable_13(self):
-        """row unreadable-13"""
         (self.bucket / 'owed.jsonl').write_text('not json\n')
         self.assertEqual(self.check().returncode, 13)
         self.assertEqual(self.wake('check', '--bucket', str(self.bucket), '--doc', str(self.doc)).returncode, 2, 'a missing --spool is a usage error')
 
     def test_check_no_pull_writes_nothing(self):
-        """row check-no-pull-writes-nothing"""
         self.spool_put('HIMMEL-9101', 9001, [OWED])
         r = self.check()
         self.assertEqual(r.returncode, 12)
@@ -472,7 +437,6 @@ class Check(Fixture):
 
 class OneRule(unittest.TestCase):
     def test_one_rule_grep(self):
-        """row one-rule-grep: a tripwire over the known copies of the proof-row predicate, not a proof"""
         kit, handover = HERE, HERE.parent
         forbidden = {
             handover / 'wrap-subtree-check.sh': ['def dated:', 'has("actor") | not'],
