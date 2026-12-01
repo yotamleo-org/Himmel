@@ -1,6 +1,3 @@
-// A close that drops scope on a ticket the operator acted on needs a disposition recorded for that one ticket.
-// It reads two sources (the signed operator ledger and the ticket's comments). A source that is there and cannot
-// be read refuses, because it could hold a newer record than the ruling was checked against.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -167,7 +164,6 @@ function resolveRuling(key: string, ref: string, newest: Dated | undefined): Res
   return { ok: true, date, line: hit.slice(`${ref} ${date} ${status} `.length, hit.lastIndexOf(' (verbatim ')) };
 }
 
-/** Returns what let a drop close of `key` through; throws KeepRecordRefused, or KeepUsage on a malformed --ruling. */
 export async function keepCheck(
   named: string,
   t: DropMatch,

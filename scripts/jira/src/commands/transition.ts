@@ -39,9 +39,7 @@ export interface TransitionResult {
   unstamped?: string;
   /** The phase label(s) a Done-category close could not remove; the WARN is already printed. */
   phaseLeft?: string;
-  /** Set when --dry-run ran the checks and sent nothing. */
   dryRun?: boolean;
-  /** The line saying which operator disposition let a scope-dropping close through. */
   cleared?: string;
 }
 

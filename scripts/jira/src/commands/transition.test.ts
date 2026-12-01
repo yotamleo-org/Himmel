@@ -38,16 +38,15 @@ import { appendChain, mintKey } from '../release/ledger.js';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-/** A drop close reads the operator ledger: every row of this file gets an empty one, never the station's own. */
-let isolation: string;
+let emptyLedgerRoot: string;
 beforeEach(() => {
-  isolation = mkdtempSync(join(tmpdir(), 'transition-isolation-'));
-  vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(isolation, 'release'));
-  vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(isolation, 'keys'));
+  emptyLedgerRoot = mkdtempSync(join(tmpdir(), 'transition-isolation-'));
+  vi.stubEnv('HIMMEL_RELEASE_STATE_DIR', join(emptyLedgerRoot, 'release'));
+  vi.stubEnv('HIMMEL_RELEASE_KEY_DIR', join(emptyLedgerRoot, 'keys'));
 });
 afterEach(() => {
   vi.unstubAllEnvs();
-  rmSync(isolation, { recursive: true, force: true });
+  rmSync(emptyLedgerRoot, { recursive: true, force: true });
 });
 
 const transitions: JiraTransition[] = [
@@ -933,7 +932,6 @@ describe('keep record gate', () => {
     ].join('\n'));
   });
 
-  /** One CLI close on a fresh mock: its exit code, stderr, stdout and transition POSTs. */
   async function close(wired: Parameters<typeof wireKeep>[0], ...args: string[]) {
     mockRequest.mockClear();
     errs.length = 0;
