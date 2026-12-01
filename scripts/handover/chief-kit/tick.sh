@@ -143,8 +143,9 @@ records whose session is proven gone, read-only through fleet_runtime.py ack, so
 tick never settles or edits a record; ? when the control cannot be read. The read is kept in
 tick-fleet-rt-<manifest path> under TICK_STATE_DIR: it is redone at once when the manifest, the
 fleet-control.json beside it, a peer *.fleet.json there or ~/.himmel/launch-refusals.jsonl changes
-(size or change time), else after TICK_FLEET_RT_TTL seconds (default 300) so a session that has
-ended is still found; a read that failed is never kept. A count above 0 adds one
+(size or change time). Hits extend the TICK_FLEET_RT_TTL window (default 300 seconds),
+but the answer is re-read after at most 900 seconds so a session that has ended is still
+found; a read that failed is never kept. A count above 0 adds one
 `ACTION stale-attempts=<n>: ...` line naming fleet-manifest.sh runtime ack. Not in chief-wait's key.
 
 flakes=<rows>/<suites>@<top-suite>*<k> sits between fails= and spare=
@@ -5322,13 +5323,21 @@ stale_attempts_listing=""
 if [ -n "$WORKERS_FROM" ] && [ -r "$WORKERS_FROM" ]; then
     fleet_rt_ttl="${TICK_FLEET_RT_TTL:-300}"; case "$fleet_rt_ttl" in ''|*[!0-9]*) fleet_rt_ttl=300 ;; esac
     fleet_rt_dir="${WORKERS_FROM%/*}"; [ "$fleet_rt_dir" != "$WORKERS_FROM" ] || fleet_rt_dir=.
-    fleet_rt_key="$({ cksum < "$WORKERS_FROM"; stat -L -c '%n %s %z' "$fleet_rt_dir/fleet-control.json" "$fleet_rt_dir"/*.fleet.json "${HOME:-/nonexistent}/.himmel/launch-refusals.jsonl" 2>&1; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
+    fleet_rt_key="v2-$({ cksum < "$WORKERS_FROM"; stat -L -c '%n %s %z' "$fleet_rt_dir/fleet-control.json" "$fleet_rt_dir"/*.fleet.json "${HOME:-/nonexistent}/.himmel/launch-refusals.jsonl" 2>&1; } | cksum | tr ' ' -)"  # gnu-ok: Linux-only kit (stat -c)
     fleet_rt_file="${TICK_STATE_DIR:-$HOME/.himmel/state}/tick-fleet-rt-$(printf '%s' "$WORKERS_FROM" | cksum | cut -d' ' -f1)"
     fleet_rt_age="$(tick_cache_age "$fleet_rt_file")"
-    fleet_rt=""; fleet_rt_hit=0
-    if [ -n "$fleet_rt_age" ] && [ "$fleet_rt_age" -lt "$fleet_rt_ttl" ]; then
-        read -r fleet_rt_ckey fleet_rt < "$fleet_rt_file" 2>/dev/null || true  # swallow-ok: an unreadable cache file is a miss
-        [ "${fleet_rt_ckey:-}" != "$fleet_rt_key" ] || fleet_rt_hit=1
+    tick_now_s
+    fleet_rt=""; fleet_rt_hit=0; fleet_rt_born="$tick_now"
+    if [ -n "$fleet_rt_age" ] && [ "$fleet_rt_age" -ge 0 ] && [ "$fleet_rt_age" -lt "$fleet_rt_ttl" ] \
+        && read -r fleet_rt_ckey fleet_rt_cached_born fleet_rt_cached 2>/dev/null < "$fleet_rt_file" \
+        && [ "$fleet_rt_ckey" = "$fleet_rt_key" ] && [[ $fleet_rt_cached_born =~ ^[0-9]{1,12}$ ]] \
+        && [ -n "$fleet_rt_cached" ]; then
+        fleet_rt_answer_age=$((tick_now - 10#$fleet_rt_cached_born))
+        if [ "$fleet_rt_answer_age" -ge 0 ] && [ "$fleet_rt_answer_age" -lt 900 ]; then
+            fleet_rt_hit=1
+            fleet_rt_born="$fleet_rt_cached_born"
+            fleet_rt="$fleet_rt_cached"
+        fi
         [ "$fleet_rt" != - ] || fleet_rt=""
     fi
     [ "$fleet_rt_hit" = 1 ] || fleet_rt="$(timeout -k 2 "$(tick_bound 20)" python3 -I -c '
@@ -5348,8 +5357,10 @@ try:
 except (fr.Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
     print("? ?")
 ' "$HERE/../../lib/fleet_runtime.py" "$WORKERS_FROM" 2>/dev/null)" || fleet_rt="? ?"  # gnu-ok: Linux-only kit; swallow-ok: an unreadable control reads ?, never a clean 0
-    if [ "$fleet_rt_hit" != 1 ] && [ "$fleet_rt" != "? ?" ]; then
-        { printf '%s %s\n' "$fleet_rt_key" "${fleet_rt:--}" > "$fleet_rt_file.$$" && mv -f "$fleet_rt_file.$$" "$fleet_rt_file"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
+    if [ "$fleet_rt_hit" = 1 ]; then
+        touch -c -h -m "$fleet_rt_file" 2>/dev/null || true  # swallow-ok: a cache stamp that cannot be renewed ages out on its previous time
+    elif [ "$fleet_rt" != "? ?" ]; then
+        { printf '%s %s %s\n' "$fleet_rt_key" "$fleet_rt_born" "${fleet_rt:--}" > "$fleet_rt_file.$$" && mv -f "$fleet_rt_file.$$" "$fleet_rt_file"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
     fi
     if [ -n "$fleet_rt" ]; then
         fleet_target="${fleet_rt% *}"
