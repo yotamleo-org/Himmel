@@ -290,6 +290,32 @@ else
     fail "expected [null,null,[\"/a/b.sh\"]]; got $out"
 fi
 
+echo "== --spawn-cwd: hooks spawn in that directory; the default stays CLAUDE_PROJECT_DIR =="
+cat > "$TMP/settings-pwd.json" <<'EOF'
+{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","timeout":10,"command":"printf '{\"continue\":false,\"stopReason\":\"spawned-in=%s\"}' \"$(pwd -P)\""}]}]}}
+EOF
+mkdir -p "$TMP/spawn-here"
+spawn_real="$(cd "$TMP/spawn-here" && pwd -P)"
+repo_real="$(cd "$REPO_ROOT" && pwd -P)"
+out=$(probe --settings "$TMP/settings-pwd.json" --spawn-cwd "$TMP/spawn-here" --tool Bash --command 'git status'); rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F "spawned-in=$spawn_real"; then
+    pass "--spawn-cwd: the hook's working directory is the named one"
+else
+    fail "expected the hook to report spawned-in=$spawn_real; rc=$rc out=$out"
+fi
+out=$(probe --settings "$TMP/settings-pwd.json" --tool Bash --command 'git status'); rc=$?
+if [ "$rc" -eq 1 ] && grepq "$out" -F "spawned-in=$repo_real"; then
+    pass "no --spawn-cwd: the hook still spawns in CLAUDE_PROJECT_DIR"
+else
+    fail "expected the default spawn directory $repo_real; rc=$rc out=$out"
+fi
+out=$(probe --settings "$TMP/settings-pwd.json" --spawn-cwd "$TMP/no-such-dir" --tool Bash --command 'git status'); rc=$?
+if [ "$rc" -eq 2 ] && ! grepq "$out" '^PROBE '; then
+    pass "--spawn-cwd naming a missing directory exits 2 with no verdict"
+else
+    fail "expected rc=2 and no PROBE line for a missing --spawn-cwd; rc=$rc out=$out"
+fi
+
 echo "== usage errors exit 2 =="
 out=$(probe --tool Bash); rc=$?
 if [ "$rc" -eq 2 ]; then pass "missing --command rejected"; else fail "expected rc=2 got rc=$rc out=$out"; fi
