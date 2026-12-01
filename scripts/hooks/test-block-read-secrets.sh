@@ -2288,7 +2288,7 @@ assert_rc "11913 ctl /usr/bin/grep '.env' notes.txt allowed" 0 "$(run_case "$(j_
 assert_rc "11913 ctl /usr/bin/find -exec /bin/cat README.md allowed" 0 "$(run_case "$(j_bash '/usr/bin/find . -exec /bin/cat README.md \;')")"
 }
 
-CC_ROOT=$(mktemp -d "${TMPDIR:-/tmp}/cloud-cred.XXXXXX") || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
+CC_ROOT=$(mktemp -d "${TMPDIR:-$HOME}/cloud-cred.XXXXXX") || { echo "FATAL: mktemp -d failed" >&2; exit 1; }
 CC_HOME="$CC_ROOT/home"
 CC_STATE="$CC_HOME/.himmel/state"
 CC_GC="$CC_HOME/.config/gcloud"
