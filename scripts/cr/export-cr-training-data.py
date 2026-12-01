@@ -646,6 +646,27 @@ def _ledger_key(head, fid, artifact, perspective):
     return SEP.join([str(head or ""), str(fid or ""), str(artifact or "diff"), str(perspective or "off")])
 
 
+def _path_aliases(path):
+    return {os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.realpath(path))}
+
+
+def validate_export_paths(out_dir, protected_paths):
+    destinations = [(os.path.join(out_dir, "colab_export"), True)]
+    destinations.extend((os.path.join(out_dir, name), False)
+                        for name in ("manifest.json", "train.jsonl", "val.jsonl", "test_pr.jsonl"))
+    for source in filter(None, protected_paths):
+        source_paths = _path_aliases(source)
+        for destination, recursive in destinations:
+            overlap = any(
+                src == dst or (recursive and src.startswith(dst + os.sep))
+                for src in source_paths for dst in _path_aliases(destination)
+            )
+            if not overlap and os.path.isfile(source) and os.path.isfile(destination):
+                overlap = os.path.samefile(source, destination)
+            if overlap:
+                raise ExportError("input/output overlap: refusing export before cleanup")
+
+
 def export_dataset(
     repo,
     ledger_path,
@@ -655,12 +676,14 @@ def export_dataset(
     run_gitleaks=True,
 ):
     """Write enriched local splits, then reject claims without proven egress authorization."""
+    validate_export_paths(out_dir, (repo, ledger_path, seeds_key_path, known_findings_path))
     os.makedirs(out_dir, exist_ok=True)
     final_colab_dir = os.path.join(out_dir, "colab_export")
     stale_manifest = os.path.join(out_dir, "manifest.json")
     if os.path.isfile(stale_manifest):
         os.unlink(stale_manifest)
     if os.path.islink(final_colab_dir):
+        os.unlink(final_colab_dir)
         raise ExportError(f"refusing symlinked export directory: {final_colab_dir}")
     if os.path.isdir(final_colab_dir):
         shutil.rmtree(final_colab_dir)
