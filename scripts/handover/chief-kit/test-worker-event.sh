@@ -1001,6 +1001,10 @@ doc21 no '- 10:00 LIVE — READY 77 abc' '- 10:10 WRAPPED — PR #77 partial mer
 run21 "WRAPPED N6021"
 contains "21c partial merge wrap: the owed row names the next slice" "$(owed21 "$step21 | .text")" "launch the next slice"
 lacks "21c and asks for no signature" "$(owed21 "$step21 | .text")" "sign the design"
+check "WE1 the step row's identity is sha256 of 'worker-event-next-step <stem>'" "$(owed21 "$step21 | .identity")" "$(printf '%s' "worker-event-next-step ${w21##*/}" | sed 's/\.md$//' | python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
+contains "WE1 the step row's text holds the full phrase" "$(owed21 "$step21 | .text")" "HIMMEL-21 next step: launch the next slice, or close HIMMEL-21 by hand when nothing remains"
+check "WE1 the step row carries its source doc and the worker label" "$(owed21 "$step21 | .source_doc + \"|\" + .source_label")" "$w21|N6021"
+check "WE1 the ruling row is a notify step-due row whose source_id is the step row" "$(owed21 'map(select(.kind == "ruling")) | .[0] | .action + "/" + .event + "/" + .source_id')" "notify/step-due/$(owed21 "$step21 | .id")"
 
 doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: spec sha256 abcdef0123456789, the operator signs this one' '- 10:10 WRAPPED — design leg'
 run21 "WRAPPED N6021"

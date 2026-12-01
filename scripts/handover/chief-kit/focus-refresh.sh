@@ -48,7 +48,10 @@
 #             one, else over the published focus-drift.txt, bounded 30 s. Its `unowned` keys go to <stage>/stale.tsv
 #             (line 1 `state<TAB>complete|partial|unknown`, then one key a line) and to focus-state's stale= line.
 #             partial = the summary's unknown or stale flag is true; unknown = no drift file, or the summary failed
-#             or printed nothing parseable. Never a FAILED stage and never a WARN.
+#             or printed nothing parseable. Never a FAILED stage and never a WARN. The same run writes focus-state's
+#             delivered= line from the summary's `delivered` list, in the same form (also partial when the summary says
+#             the delivered class did not check every candidate); a summary with no such list reads delivered=unknown
+#             and leaves stale= alone.
 #   render    tracker.py --version --stale-file <stage>/stale.tsv, staged
 #   publish   the page and its fingerprint (.vfp) replace the old ones unless the page on
 #             disk already carries `<meta name="himmel-focus" content="<version> <fp>">`
@@ -62,7 +65,8 @@
 # focus-state (<doc dir>/focus-state, key=value): status (ok|FAILED), stage, gen,
 # dirty (epoch of the first unrefreshed ship event), sha8 (page fingerprint), sdrift, stale, ver (the version the page shows)
 # (the drift line; stale = <n>:<K1,...,K8>[,+<m>] | partial:<n>:<...> | unknown, the keys of the STALE feed, at most
-# eight named), warn (chains <reason>, drift <why>, cycle <keys>, unknown <keys> of the last good run, else empty), drain-unchained (the drain line's
+# eight named; delivered = the same form for the DELIVERED rows of the drift pass, which is handed this doc's directory
+# as its --owed-bucket), warn (chains <reason>, drift <why>, cycle <keys>, unknown <keys> of the last good run, else empty), drain-unchained (the drain line's
 # unchained count; a WARN on stderr when above 0), ts. A refresh marks the state dirty when it starts and clears
 # that only on success, so a run that dies midway reads as DIRTY.
 # --status prints focus=ok | focus=DIRTY:<minutes>m | focus=FAILED:<stage> |
@@ -150,15 +154,15 @@ AGAIN="$DIR/focus-state.again"
 OUT="$DIR/roadmap-tracker.html"
 now() { date +%s; }
 
-S_status="" S_stage="" S_gen=0 S_dirty="" S_sha8="" S_sdrift="" S_stale="" S_ver="" S_warn="" S_dunch=""
+S_status="" S_stage="" S_gen=0 S_dirty="" S_sha8="" S_sdrift="" S_stale="" S_delivered="" S_ver="" S_warn="" S_dunch=""
 load_state() {
     local k v
-    S_status="" S_stage="" S_gen=0 S_dirty="" S_sha8="" S_sdrift="" S_stale="" S_ver="" S_warn="" S_dunch=""
+    S_status="" S_stage="" S_gen=0 S_dirty="" S_sha8="" S_sdrift="" S_stale="" S_delivered="" S_ver="" S_warn="" S_dunch=""
     if [ -f "$STATEF" ]; then
         while IFS='=' read -r k v || [ -n "$k" ]; do
             case "$k" in
                 status) S_status=$v ;; stage) S_stage=$v ;; gen) S_gen=$v ;;
-                dirty) S_dirty=$v ;; sha8) S_sha8=$v ;; sdrift) S_sdrift=$v ;; stale) S_stale=$v ;; ver) S_ver=$v ;;
+                dirty) S_dirty=$v ;; sha8) S_sha8=$v ;; sdrift) S_sdrift=$v ;; stale) S_stale=$v ;; delivered) S_delivered=$v ;; ver) S_ver=$v ;;
                 warn) S_warn=$v ;; drain-unchained) S_dunch=$v ;;
             esac
         done < "$STATEF"
@@ -167,8 +171,8 @@ load_state() {
 }
 save_state() {
     local t="$STATEF.tmp.$$"
-    printf 'status=%s\nstage=%s\ngen=%s\ndirty=%s\nsha8=%s\nsdrift=%s\nstale=%s\nver=%s\nwarn=%s\ndrain-unchained=%s\nts=%s\n' \
-        "$S_status" "$S_stage" "$S_gen" "$S_dirty" "$S_sha8" "$S_sdrift" "$S_stale" "$S_ver" "$S_warn" "$S_dunch" "$(now)" > "$t" && mv -f "$t" "$STATEF"
+    printf 'status=%s\nstage=%s\ngen=%s\ndirty=%s\nsha8=%s\nsdrift=%s\nstale=%s\ndelivered=%s\nver=%s\nwarn=%s\ndrain-unchained=%s\nts=%s\n' \
+        "$S_status" "$S_stage" "$S_gen" "$S_dirty" "$S_sha8" "$S_sdrift" "$S_stale" "$S_delivered" "$S_ver" "$S_warn" "$S_dunch" "$(now)" > "$t" && mv -f "$t" "$STATEF"
 }
 load_state
 
@@ -386,7 +390,7 @@ fi
 # published; a pass that printed none leaves the last drift file as it was. It runs before the render, so the page
 # reads the drift result of its own pass (the STALE feed below).
 rc=0 DRIFT_WARN="" DRIFT_PUBLISH=""
-bounded 120 "${DRIFT[@]}" --repo "$REPO" --snapshot "$stage/snap" > "$stage/drift.txt" 2>/dev/null || rc=$?
+bounded 120 "${DRIFT[@]}" --repo "$REPO" --snapshot "$stage/snap" --owed-bucket "$DIR" > "$stage/drift.txt" 2>/dev/null || rc=$?
 sdrift=unknown
 case "$rc" in
     0)
@@ -418,7 +422,7 @@ stale_src=""
 if [ -n "$DRIFT_PUBLISH" ]; then stale_src="$stage/drift.txt"
 elif [ -f "$DIR/focus-drift.txt" ]; then stale_src="$DIR/focus-drift.txt"; fi
 printf 'state\tunknown\n' > "$stage/stale.tsv"
-S_STALE_NEW=unknown
+S_STALE_NEW=unknown S_DELIVERED_NEW=unknown
 if [ -n "$stale_src" ]; then
     # swallow-ok: a summary that fails or prints nothing usable leaves the feed at state unknown, which the tracker and the tick both show
     if stale_json=$(bounded 30 "${DSUM[@]}" --json --drift "$stale_src" --mirror-dir "$MIR" 2>/dev/null) \
@@ -431,8 +435,15 @@ partial = d["unknown"] or d["stale"]
 with open(sys.argv[1], "w") as f:
     f.write("state\t%s\n" % ("partial" if partial else "complete") + "".join(k + "\n" for k in keys))
 body = ",".join(keys[:8]) + (",+%d" % (len(keys) - 8) if len(keys) > 8 else "")
-print(("partial:" if partial else "") + "%d:%s" % (len(keys), body))' "$stage/stale.tsv" 2>/dev/null); then
-        S_STALE_NEW=$stale_line
+print(("partial:" if partial else "") + "%d:%s" % (len(keys), body))
+dl = d.get("delivered")
+if isinstance(dl, list) and all(isinstance(k, str) and re.fullmatch(r"[A-Z][A-Z0-9]*-[0-9]+", k) for k in dl):
+    dpart = partial or d.get("deliveredPartial") is True
+    print(("partial:" if dpart else "") + "%d:%s" % (len(dl), ",".join(dl[:8]) + (",+%d" % (len(dl) - 8) if len(dl) > 8 else "")))
+else:
+    print("unknown")' "$stage/stale.tsv" 2>/dev/null); then
+        S_STALE_NEW=${stale_line%%$'\n'*}
+        S_DELIVERED_NEW=${stale_line#*$'\n'}
     fi
 fi
 
@@ -464,7 +475,7 @@ if [ "$ksync_left" -ge 5 ]; then
 else
     echo "focus-refresh: WARN: known-bugs-sync skipped; too little of the refresh budget is left" >&2
 fi
-S_status=ok S_stage="" S_gen=$NEWGEN S_dirty="" S_sha8="${vfp:0:8}" S_sdrift="${sdrift#sdrift=}" S_stale="$S_STALE_NEW" S_ver="$VER" S_warn="$CHAINS_WARN" S_dunch="$DRAIN_UNCHAINED"
+S_status=ok S_stage="" S_gen=$NEWGEN S_dirty="" S_sha8="${vfp:0:8}" S_sdrift="${sdrift#sdrift=}" S_stale="$S_STALE_NEW" S_delivered="$S_DELIVERED_NEW" S_ver="$VER" S_warn="$CHAINS_WARN" S_dunch="$DRAIN_UNCHAINED"
 if [ "${DRAIN_UNCHAINED:-0}" -gt 0 ]; then
     echo "focus-refresh: WARN drain-unchained=$DRAIN_UNCHAINED: open tickets of $VER that sit in no chain and are not labelled standalone" >&2
 fi
