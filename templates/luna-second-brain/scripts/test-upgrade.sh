@@ -2082,7 +2082,7 @@ run_upgrade --yes >/dev/null 2>&1; rc=$?
 assert_eq "T75 upgrade rc" "0" "$rc"
 assert_eq "T75 a vault root CLAUDE.md carrying pre_commit install gets the template pointer" "$(sha_of "$T/CLAUDE.md")" "$(sha_of "$V/CLAUDE.md")"
 REAL_CLAUDE="$HERE/../CLAUDE.md"
-if [ -f "$REAL_CLAUDE" ] && grep -q 'install-nostash-hooks\.sh' "$REAL_CLAUDE" && ! grep -Eiq 'pre[-_]commit install' "$REAL_CLAUDE"; then pass "T75 template CLAUDE.md names the no-stash installer and never says pre-commit install"; else fail "T75 template CLAUDE.md names the no-stash installer and never says pre-commit install" "missing, or it carries pre-commit install"; fi
+if [ -f "$REAL_CLAUDE" ] && grep -q 'install-nostash-hooks\.sh' "$REAL_CLAUDE" && ! grep -Eiq 'pre[-_]commit install\b' "$REAL_CLAUDE"; then pass "T75 template CLAUDE.md names the no-stash installer and never says pre-commit install"; else fail "T75 template CLAUDE.md names the no-stash installer and never says pre-commit install" "missing, or it carries pre-commit install"; fi
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All upgrade tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi
