@@ -173,7 +173,11 @@ pdiff() {
   ( cd "$prepo" && git add -A && git commit -qm "$name" ) || { echo "FAIL - py fixture $name commit"; return 1; }
   ( cd "$prepo" && bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1 )
 }
+prange() { ( cd "$prepo" && bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1 ); }
 not_contains "diff7: foo.py with test-foo.py pairs" "$(pdiff py-pair x/foo.py x/test-foo.py)" "[test-coverage-gap]"
+: > "$prepo/scripts/x/test-foo.test.py"
+not_contains "diff7: an untracked suite does not change a range verdict" "$(prange)" "[test-coverage-gap]"
+rm "$prepo/scripts/x/test-foo.test.py"
 not_contains "diff7: baz.py with test_baz.py pairs" "$(pdiff py-under x/baz.py x/test_baz.py)" "[test-coverage-gap]"
 not_contains "diff7: foo.mjs with test-foo.mjs pairs" "$(pdiff mjs-pair x/foo.mjs x/test-foo.mjs)" "[test-coverage-gap]"
 contains "diff7: foo.py with no changed test is flagged" "$(pdiff py-alone x/foo.py)" "scripts/x/foo.py"
@@ -182,6 +186,9 @@ contains "diff7: an unrelated test does not pair" "$(pdiff py-unrelated x/foo.py
 rm "$prepo/scripts/x/test-gone.py"
 contains "diff7: a deleted test does not pair" "$(pdiff py-deleted x/gone.py)" "scripts/x/gone.py"
 contains "diff7: a test-*.mjs library with its own suite is still a source" "$(pdiff lib-alone lib/test-tmpdir.mjs)" "scripts/lib/test-tmpdir.mjs"
+rm "$prepo/scripts/lib/test-tmpdir.test.mjs"
+contains "diff7: a locally deleted suite does not change a range verdict" "$(prange)" "scripts/lib/test-tmpdir.mjs"
+( cd "$prepo" && git checkout -q -- scripts/lib/test-tmpdir.test.mjs ) || { echo "FAIL - py fixture suite restore"; fails=$((fails+1)); }
 not_contains "diff7: that library with its suite pairs" "$(pdiff lib-pair lib/test-tmpdir.mjs lib/test-tmpdir.test.mjs)" "[test-coverage-gap]"
 nout="$(pdiff new-hook-test hooks/test-thing.mjs)"
 not_contains "diff7: a new test-*.mjs hook test needs no fail-direction header" "$nout" "[hook-fail-direction]"

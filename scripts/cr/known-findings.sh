@@ -232,8 +232,14 @@ const matchesAny = (globs, f) => (globs || []).some(g => globRe(g).test(f));
 const ere = (p) => new RegExp(p.replace(/\[:space:\]/g, "\\s").replace(/\[:alnum:\]/g, "A-Za-z0-9").replace(/\[:alpha:\]/g, "A-Za-z").replace(/\[:digit:\]/g, "0-9"));
 // A test-<stem> or test_<stem> script is a test, unless it has its own
 // <name>.test.<ext> suite beside it: then it is a library (test-tmpdir.mjs).
+// The suite is looked up at the tip of the range, never in the checkout, unless
+// the range is a single ref (a diff against the working tree).
+const rangeTip = (/\.\.\.?([^.].*)?$/.exec(process.env.RANGE || "") || null);
+const hasFile = (p) => rangeTip
+  ? require("child_process").spawnSync("git", ["cat-file", "-e", `${rangeTip[1] || "HEAD"}:${p}`], { cwd: ROOT }).status === 0
+  : fs.existsSync(path.join(ROOT, p));
 const isTestFile = (f) => /(^|\/)test-[^/]*\.(sh|ps1)$|\.test\.[a-z]+$|(^|\/)tests?\/|(^|\/)testdata\//.test(f) ||
-  (/(^|\/)test[-_][^/]*\.(sh|ps1|py|mjs|js|ts)$/.test(f) && !fs.existsSync(path.join(ROOT, f.replace(/\.([^./]+)$/, ".test.$1"))));
+  (/(^|\/)test[-_][^/]*\.(sh|ps1|py|mjs|js|ts)$/.test(f) && !hasFile(f.replace(/\.([^./]+)$/, ".test.$1")));
 const baseName = (f) => f.split("/").pop();
 // A real verdict is one the finding was acted on: agreed, confirmed or fixed.
 const isReal = (v) => v === "agreed" || v === "confirmed" || v === "fixed";
