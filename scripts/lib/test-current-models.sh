@@ -118,5 +118,23 @@ grep -q -E "$re" <<< 'claude-haiku-5-5' && ok "the regex matches a Claude id" ||
 grep -q -E "$re" <<< 'gpt-6.2-astra' && ok "the regex matches a gpt id" || bad "the regex matches a gpt id"
 grep -q -E "$re" <<< 'a Linux host' && bad "the regex matches plain prose" || ok "the regex ignores plain prose"
 
+echo "== family and version of an id"
+ver() {
+  local got
+  got="$(printf '%s\n' "$2" | current_models_versions 2>&1)"
+  [ "$got" = "$3" ] && ok "$1" || bad "$1: got [$got], want [$3]"
+}
+ver "a Claude id with a minor" "claude-opus-5-5" "claude-opus-5-5	opus	5	5"
+ver "a Claude id with no minor" "claude-opus-5" "claude-opus-5	opus	5	0"
+ver "a date suffix is not a minor" "claude-opus-4-20250514" "claude-opus-4-20250514	opus	4	0"
+ver "a dotted Claude id" "claude-fable-5.2" "claude-fable-5-2	fable	5	2"
+ver "a gpt tier id" "gpt-6.2-sol" "gpt-6.2-sol	gpt	6	2"
+ver "a gpt tier id with no minor" "gpt-6-astra" "gpt-6-astra	gpt	6	0"
+ver "a prose name" "Opus 5" "claude-opus-5	opus	5	0"
+ver "two ids on one line" "claude-haiku-5-5 and gpt-6.1-terra" "claude-haiku-5-5	haiku	5	5
+gpt-6.1-terra	gpt	6	1"
+ver "a line with no id" "deepseek" ""
+ver "a two-digit minor" "claude-sonnet-5-12" "claude-sonnet-5-12	sonnet	5	12"
+
 echo "# fails=$fails"
 [ "$fails" -eq 0 ]
