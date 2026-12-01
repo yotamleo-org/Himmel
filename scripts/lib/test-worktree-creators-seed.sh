@@ -53,8 +53,8 @@ lint() {
       seeded)
         code=$(grep -vE '^[[:space:]]*(#|//)' "$root/$f")
         case "$f" in
-          *.ts) [ "$(printf '%s\n' "$code" | grep -c 'seedWorktreeLocal(absCwd, worktree)')" -gt 0 ] && printf '%s\n' "$code" | grep -qF '"seed-worktree-local.sh"' ;;
-          *) printf '%s\n' "$code" | grep -qE '(bash|^[[:space:]]*) .*seed-worktree-local\.sh' ;;
+          *.ts) grep -qF 'seedWorktreeLocal(absCwd, worktree)' <<<"$code" && grep -qF '"seed-worktree-local.sh"' <<<"$code" ;;
+          *) grep -qE '(bash|^[[:space:]]*) .*seed-worktree-local\.sh' <<<"$code" ;;
         esac || { echo "seeded but no seed call: $f"; bad=1; } ;;
       *' '*|*$'\n'*) echo "classed twice: $f"; bad=1 ;;
     esac
