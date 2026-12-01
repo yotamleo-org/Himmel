@@ -667,7 +667,12 @@ check_c "CHECKPOINT clean of a stale sha -> block" block "$LS"
 doc "- 10:01 LIVE — CHECKPOINT $HEAD2 clean"
 printf 'u\n' > "$REPO/untracked"
 check_c "CHECKPOINT clean, untracked file -> block" block "$LS"
+g config status.showUntrackedFiles no
+check_c "CHECKPOINT clean, untracked file hidden by Git config -> block" block "$LS"
+check_c "PreCompact, untracked file hidden by Git config -> block" block "$(pc_call)"
 rm -f "$REPO/untracked"
+check_c "CHECKPOINT clean, same Git config without untracked work -> allow" allow "$LS"
+g config --unset status.showUntrackedFiles
 printf 'a2\n' > "$REPO/a"
 check_c "CHECKPOINT clean, modified file -> block" block "$LS"
 g checkout -q -- a

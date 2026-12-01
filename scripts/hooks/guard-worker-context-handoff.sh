@@ -575,7 +575,7 @@ checkpoint_ok() {
     # the pre-push CR gate refuses an empty push (N1386). It needs a clean tree
     # and nothing unpushed: HEAD is its upstream, or HEAD is already in
     # origin/main (a fresh branch at its base).
-    porcelain=$(git -C "$wd" status --porcelain 2>/dev/null) || return 1
+    porcelain=$(git -C "$wd" status --porcelain --untracked-files=all 2>/dev/null) || return 1
     [ -z "$porcelain" ] || return 1
     [ -n "$up" ] && [ "$up" = "$head" ] && return 0
     git -C "$wd" merge-base --is-ancestor HEAD refs/remotes/origin/main 2>/dev/null
