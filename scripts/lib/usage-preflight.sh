@@ -1548,8 +1548,13 @@ fi
 
 if is_num "$sd"; then
   _burst_file="$(dirname -- "$CACHE")/usage-burst-history.tsv"
-  _burst_cap="${CADENCE_USAGE_BURST_CAP:-3}"
-  is_num "$_burst_cap" || _burst_cap=3
+  _burst_default=3
+  _burst_cap="${CADENCE_USAGE_BURST_CAP-$_burst_default}"
+  if [ "$_burst_cap" != off ] && ! is_num "$_burst_cap"; then
+    printf 'bank-preflight: warning: invalid CADENCE_USAGE_BURST_CAP=%q, using default %s points\n' \
+      "$_burst_cap" "$_burst_default" >&2
+    _burst_cap="$_burst_default"
+  fi
   _burst_now=$(date +%s)
   _burst_base="$(awk -v lo="$((_burst_now - 3600))" -v hi="$_burst_now" \
     '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+(\.[0-9]+)?$/ && $1 >= lo && $1 <= hi { if (m == "" || $2 + 0 < m + 0) m = $2 } END { print m }' "$_burst_file" 2>/dev/null)"
@@ -1558,7 +1563,7 @@ if is_num "$sd"; then
       '$1 ~ /^[0-9]+$/ && $2 ~ /^[0-9]+(\.[0-9]+)?$/ && $1 >= lo && $1 <= hi' "$_burst_file" 2>/dev/null
     printf '%s %s\n' "$_burst_now" "$sd"
   } | { . "$REPO/scripts/lib/prim.sh" && atomic_write "$_burst_file"; } 2>/dev/null || true
-  if ! is_num "$fh" && [ -n "$_burst_base" ] &&
+  if [ "$_burst_cap" != off ] && ! is_num "$fh" && [ -n "$_burst_base" ] &&
      awk -v a="$sd" -v b="$_burst_base" -v c="$_burst_cap" 'BEGIN{exit !(a-b>c)}'; then
     echo "bank-preflight: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — skipping worker=$WORKER" >&2
     emit SKIPPED-BANK "$_burst_base"
