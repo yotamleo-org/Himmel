@@ -830,7 +830,7 @@ class ColabRuntimeSession:
                 method="PUT",
             )
             try:
-                with urllib.request.urlopen(dir_req, timeout=60) as resp:
+                with _NO_REDIRECT_OPENER.open(dir_req, timeout=60) as resp:
                     resp.read()
             except urllib.error.HTTPError as exc:
                 exc.close()
@@ -852,7 +852,7 @@ class ColabRuntimeSession:
                 method="PUT",
             )
             try:
-                with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                with _NO_REDIRECT_OPENER.open(req, timeout=timeout_s) as resp:
                     resp.read()
             except urllib.error.HTTPError as exc:
                 detail = ""
@@ -885,7 +885,7 @@ class ColabRuntimeSession:
                 method="PUT",
             )
             try:
-                with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+                with _NO_REDIRECT_OPENER.open(req, timeout=timeout_s) as resp:
                     resp.read()
             except urllib.error.HTTPError as exc:
                 detail = ""
@@ -907,7 +907,7 @@ class ColabRuntimeSession:
             method="GET",
         )
         try:
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            with _NO_REDIRECT_OPENER.open(req, timeout=timeout_s) as resp:
                 chunks = []
                 while True:
                     buf = resp.read(1024 * 1024)
