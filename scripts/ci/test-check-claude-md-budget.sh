@@ -140,7 +140,7 @@ else
     fail "subagent policy does not name the ROUTE: line check and the ESCALATION: marker"
 fi
 tier_rc=0
-grep -q 'TIER: <reason>' <<< "$subagent_rule" || tier_rc=$?
+grep -q 'TIER:' <<< "$subagent_rule" || tier_rc=$?
 if [ "$tier_rc" -eq 0 ]; then
     fail "subagent policy still names the retired TIER: marker"
 elif [ "$tier_rc" -eq 1 ]; then
