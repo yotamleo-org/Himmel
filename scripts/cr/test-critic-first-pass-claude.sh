@@ -606,7 +606,8 @@ bank 10; RF_RC=7 rrun rc7 claude-subscription
 check "receipt: a non-zero exit that carries a result envelope keeps its counts and its rc" \
     '1|[true,1000,200,0.1234,7]' "$RC|$(rj '[d.spawned,d.usage.input_tokens,d.usage.output_tokens,d.usage.cost_usd,d.rc]')"
 
-bank 10; RF_OUT="$W/plain.txt" rrun notjson claude-subscription
+bank 10
+RF_OUT="$W/plain.txt" rrun notjson claude-subscription
 check "receipt: stdout that is not JSON gives usage null" '1|[true,null,null]' "$RC|$(rj '[d.spawned,d.usage,d.reported.model_usage_keys]')"
 
 rrun api claude-api
