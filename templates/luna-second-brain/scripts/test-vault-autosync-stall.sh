@@ -318,7 +318,7 @@ run_sync
 assert_eq "S14b second refused push in a row: one alert" "$((base + 1))" "$(alert_count)"
 pmsg="$(tail -n 1 "$ALERTS")"
 assert_has "S14c alert says the push failed" "push to origin/main failed" "$pmsg"
-assert_has "S14d alert says what to do, with a pull that works on diverged branches" "git pull --no-rebase origin main), then push" "$pmsg"
+assert_has "S14d alert says what to do, with a pull that works on diverged branches" "check out main, pull the remote main (git pull --no-rebase --ff origin main), then push" "$pmsg"
 assert_has "S14e alert dates the episode, so a later one is not the same finding" "since 20" "$pmsg"
 run_sync
 assert_eq "S14f third refused push: no second alert" "$((base + 1))" "$(alert_count)"
@@ -345,7 +345,9 @@ remote_moves other-three
 printf 'mine\n' >"$V/mine-four.md"
 run_sync
 git -C "$V" checkout -q -b side
+before="$(alert_count)"
 run_sync
+assert_eq "S17a the stalled branch is still retried from another branch" "$((before + 1))" "$(alert_count)"
 assert_eq "S17 a retry on another branch does not publish that branch" "no" "$(on_remote side)"
 assert_eq "S17b the stall stays recorded" "yes" "$([ -e "$PSTATE" ] && echo yes || echo no)"
 printf 'side\n' >"$V/side-note.md"
@@ -366,6 +368,16 @@ printf 'g\n' >"$V/gone-note.md"
 run_sync
 assert_eq "S17f control: the push on that branch is recorded as stalled" "yes" "$([ -e "$PSTATE" ] && echo yes || echo no)"
 git -C "$V" checkout -q main
+main_alerts() { grep -c 'push to origin/main failed' "$ALERTS"; }
+before_main="$(main_alerts)"
+remote_moves other-five
+printf 'mine\n' >"$V/mine-five.md"
+run_sync
+run_sync
+assert_eq "S18 another branch's open stall does not hide a stall on main" "$((before_main + 1))" "$(main_alerts)"
+git -C "$V" pull -q --no-rebase --no-edit origin main
+run_sync
+assert_eq "S18b main recovers and the other branch's stall stays" "gone" "$(cut -d' ' -f1 "$PSTATE" 2>/dev/null)"
 git -C "$V" branch -q -D gone
 run_sync
 assert_eq "S17g a deleted branch's episode is dropped" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"

@@ -27,9 +27,9 @@
 # exit 77 means the sink refused to send from a test, and is logged as that.
 #
 # Push stall: a push that fails on two runs in a row alerts through the same sink,
-# ONCE per episode, saying to pull the remote branch and then push. The episode is
-# kept in <git-dir>/vault-autosync-push-stall, and while it exists a run with
-# nothing to commit pushes that branch. It ends when the branch pushes or is gone.
+# ONCE per episode, saying to pull the remote branch and then push. Each branch has
+# its own line in <git-dir>/vault-autosync-push-stall, and a run with nothing to
+# commit pushes each one. An episode ends when its branch pushes or is gone.
 #
 # Stall reason + tool-state self-heal: every refused run records
 # `<hook id>:<first file>` in <git-dir>/vault-autosync-reason (cleared with the
@@ -192,21 +192,33 @@ _send_alert() {
   return 1
 }
 
-_stalled_branch() { sed -n 4p "$_push_file" 2>/dev/null; }
+_push_state() {
+  awk -v b="$1" '$1 == b { print $2, $3, $4 }' "$_push_file" 2>/dev/null
+}
+
+_push_record() {
+  local b="$1"
+  shift
+  {
+    awk -v b="$b" '$1 != b' "$_push_file" 2>/dev/null
+    [ "$#" -eq 0 ] || echo "$b $*"
+  } >"$_push_file.tmp"
+  if [ -s "$_push_file.tmp" ]; then
+    mv -f "$_push_file.tmp" "$_push_file"
+  else
+    rm -f "$_push_file.tmp" "$_push_file"
+  fi
+}
 
 _branch_live() {
   [ "$1" = "$(git rev-parse --abbrev-ref HEAD)" ] || git show-ref -q --verify "refs/heads/$1"
 }
 
 _push_stall_note() {
-  local since="" n="" alerted="" stalled=""
-  if [ -f "$_push_file" ]; then
-    { IFS= read -r since; IFS= read -r n; IFS= read -r alerted; IFS= read -r stalled; } <"$_push_file"
-  fi
-  if [ -n "$stalled" ] && [ "$stalled" != "$2" ]; then
-    ! _branch_live "$stalled" || return 0
-    n=""
-  fi
+  local since="" n="" alerted=""
+  read -r since n alerted <<EOF
+$(_push_state "$2")
+EOF
   case "$n" in '' | *[!0-9]*)
     since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     n=0
@@ -214,21 +226,20 @@ _push_stall_note() {
     ;;
   esac
   n=$((n + 1))
-  printf '%s\n%s\n%s\n%s\n' "$since" "$n" "$alerted" "$2" >"$_push_file"
+  _push_record "$2" "$since" "$n" ${alerted:+"$alerted"}
   [ "$alerted" != "alerted" ] && [ "$n" -ge 2 ] || return 0
-  if _send_alert "vault-autosync STALL: push to $1/$2 failed on $n runs in a row since $since in $REPO_ROOT - commits are not reaching the remote. To fix: pull the remote $2 (git pull --no-rebase $1 $2), then push."; then
-    printf '%s\n%s\nalerted\n%s\n' "$since" "$n" "$2" >"$_push_file"
+  if _send_alert "vault-autosync STALL: push to $1/$2 failed $n times in a row since $since in $REPO_ROOT - commits are not reaching the remote. To fix: check out $2, pull the remote $2 (git pull --no-rebase --ff $1 $2), then push."; then
+    _push_record "$2" "$since" "$n" alerted
   fi
   return 0
 }
 
 _push() {
-  local remote branch="${1:-}" stalled
+  local remote branch="${1:-}"
   remote="$(git remote | head -n1)"
   [ -n "$branch" ] || branch="$(git rev-parse --abbrev-ref HEAD)"
   if git push "$remote" "$branch"; then
-    stalled="$(_stalled_branch)"
-    if [ -z "$stalled" ] || [ "$stalled" = "$branch" ]; then rm -f "$_push_file"; fi
+    [ ! -f "$_push_file" ] || _push_record "$branch"
     log "pushed to $remote/$branch."
     return 0
   fi
@@ -241,14 +252,17 @@ _done_nothing_to_commit() {
   _stall_clear
   log "$1"
   [ -f "$_push_file" ] || exit 0
-  local stalled
-  stalled="$(_stalled_branch)"
-  if [ -z "$stalled" ] || ! _branch_live "$stalled"; then
-    rm -f "$_push_file"
-    exit 0
-  fi
-  _push "$stalled"
-  exit $?
+  local branch rc=0
+  while read -r branch <&3; do
+    if _branch_live "$branch"; then
+      _push "$branch" || rc=1
+    else
+      _push_record "$branch"
+    fi
+  done 3<<EOF
+$(awk '{ print $1 }' "$_push_file")
+EOF
+  exit "$rc"
 }
 
 # --- flag gate (default OFF) -------------------------------------------------
