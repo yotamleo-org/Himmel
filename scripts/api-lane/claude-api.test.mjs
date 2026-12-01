@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -642,7 +642,7 @@ test('the alert-routing tests give the same answer under a hostile caller enviro
   writeFileSync(join(fake, 'consoles', 'live-chief.md'), '');
   writeFileSync(join(fake, 'consoles', 'live-chief.md.wait'), `hb=${Math.floor(Date.now() / 1000)} pid=1 key=k tick=ok state=waiting\n`);
   const r = spawnSync(process.execPath, ['--test', '--test-reporter=spec', '--test-name-pattern=^(a budget-capped judge call alerts|a stale named chief hands)', join(HERE, 'claude-api.test.mjs')], {
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: '/tmp', HIMMEL_CONSOLE_NAME: 'live-chief', BRIDGE_ROOT: fake,
+    env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: join(sep, 'tmp'), HIMMEL_CONSOLE_NAME: 'live-chief', BRIDGE_ROOT: fake,
       TELEGRAM_ACCESS_PATH: join(fake, 'access.json') }, encoding: 'utf8' });
   assert.equal(r.status, 0, `${r.error ?? ''}${r.stderr ?? ''}${(r.stdout ?? '').slice(-2000)}`);
   assert.match(r.stdout, /ℹ pass 2\b/);
