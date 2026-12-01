@@ -10,12 +10,14 @@ if [ -n "${PROOF_BUCKET:-}" ] && [ -f "$PROOF_BUCKET/chief-load.jsonl" ]; then
     evidence=$(jq -ser --arg start "$start" --arg end "$end" '
       def stamp:
         strings | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"))
+        | (.[0:19] + "Z") as $whole | select(($whole | fromdateiso8601 | todateiso8601) == $whole)
         | sub("(?<seconds>:[0-9]{2})Z$"; "\(.seconds).0Z")
         | rtrimstr("Z") | sub("0+$"; "") | rtrimstr(".");
-      def overlaps: .a != null and .b != null and .a < $end and .b > $start and .a < .b;
+      def overlaps: .a < $end and (.b > $start or (.a == .b and .a == $start));
       [.[] | select(.backfill != true) |
         {shift, a: (.started_at | stamp // null), b: (.ended_at | stamp // null),
          n: .milestone_msgs, source: .transcript}]
+      | if any(.[]; .a == null or .b == null or .a > .b) then error("unreadable shift interval") else . end
       | group_by(.shift)
       | map(select(any(.[]; overlaps)) | unique
           | if length == 1 and (.[0].shift | type == "string" and length > 0) then .[0]
