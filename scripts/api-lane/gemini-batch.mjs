@@ -15,7 +15,8 @@
 //        batch output price and an upper bound of all the inputs. A cached input token is billed at the batch input
 //        rate (the price page states no batch cache rate), so the cost is never understated.
 // Exit:  0 the batch succeeded (a request may still be ok false); 1 the batch failed or its usage is unusable (cost
-//        unknown, the reservation is marked unknown); 2 a refusal before any request; 6 the key was rejected;
+//        unknown, the reservation is marked unknown; a create the API refused with a non-key 4xx settles at zero);
+//        2 a refusal before any request; 6 the key was rejected;
 //        124 the wait timed out.
 import { readFileSync, statSync } from 'node:fs';
 import { creditState } from '../lib/api-credit-state.mjs';
@@ -31,7 +32,8 @@ function parseArgs(argv) {
   const o = { file: '', model: '', budget: '' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    const flag = { '--requests-file': 'file', '--model': 'model', '--max-budget-usd': 'budget' }[a];
+    const flags = { '--requests-file': 'file', '--model': 'model', '--max-budget-usd': 'budget' };
+    const flag = Object.hasOwn(flags, a) ? flags[a] : undefined;
     if (!flag) refuse(`unsupported flag ${a.slice(0, 40)}`);
     const v = argv[++i];
     if (v === undefined || v.startsWith('--')) refuse(`${a} needs a value`);
@@ -88,7 +90,7 @@ async function main() {
   const deadline = Date.now() + timeoutS * 1000;
   const headers = { 'x-goog-api-key': key, 'Content-Type': 'application/json' };
   const call = async (method, url, body) => {
-    const res = await fetch(url, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}),
+    const res = await fetch(url, { method, headers, redirect: 'error', ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) });
     const text = await res.text();
     let data = null;
@@ -141,7 +143,7 @@ async function main() {
     await sleep(Math.min(pollMs, Math.max(0, deadline - Date.now())));
   }
   if (!done) {
-    try { await fetch(`${baseUrl(env)}/${name}:cancel`, { method: 'POST', headers, body: '{}', signal: AbortSignal.timeout(5000) }); } catch { process.stderr.write('gemini-batch: the cancel request failed\n'); }
+    try { await fetch(`${baseUrl(env)}/${name}:cancel`, { method: 'POST', headers, body: '{}', redirect: 'error', signal: AbortSignal.timeout(5000) }); } catch { process.stderr.write('gemini-batch: the cancel request failed\n'); }
     creditState('unknown', { id: jobId }, ledgerEnv);
     process.stderr.write(`gemini-batch: batch ${name} still running after ${timeoutS}s; cancel requested; its cost is unknown and the reservation is marked unknown\n`);
     return 124;
@@ -154,6 +156,9 @@ async function main() {
   const list = done.response?.inlinedResponses?.inlinedResponses;
   if (!Array.isArray(list)) return unknown('the batch carried no inlined responses');
   const byKey = new Map(list.map((r) => [r?.metadata?.key, r]));
+  if (list.length !== items.length || byKey.size !== items.length || items.some((it) => !byKey.has(it.key))) {
+    return unknown(`the batch answered ${list.length} of ${items.length} requests, not one per key`);
+  }
   let nano = 0n, okCount = 0;
   const lines = [];
   for (const it of items) {

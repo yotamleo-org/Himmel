@@ -36,8 +36,8 @@ async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, keyText,
     req.on('data', (c) => { raw += c; });
     req.on('end', () => {
       requests.push({ method: req.method, url: req.url, headers: req.headers, body: raw ? JSON.parse(raw) : null });
-      const [status, payload] = responder ? responder(requests.at(-1), requests) : [200, answer()];
-      res.writeHead(status, { 'Content-Type': 'application/json' });
+      const [status, payload, extra] = responder ? responder(requests.at(-1), requests) : [200, answer()];
+      res.writeHead(status, { 'Content-Type': 'application/json', ...extra });
       res.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
     });
   });
@@ -471,4 +471,53 @@ test('batch: a batch still running at the timeout is cancelled, exits 124 and st
   assert.equal(r.code, 124);
   assert.ok(f.requests.some((q) => q.method === 'POST' && q.url === '/v1beta/batches/b1:cancel'));
   assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+}));
+
+async function withRedirect(fn) {
+  const hits = [];
+  const other = createServer((req, res) => { hits.push(req.url); res.end('{}'); });
+  await new Promise((r) => other.listen(0, '127.0.0.1', r));
+  try { await fn(hits, [307, {}, { Location: `http://127.0.0.1:${other.address().port}/elsewhere` }]); } finally { other.close(); }
+}
+
+test('a redirect is never followed, so the key and the prompt go nowhere else', () => withRedirect((hits, redirect) => withFixture({
+  responder: () => redirect,
+}, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 1);
+  assert.deepEqual(hits, []);
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+})));
+
+test('batch: a redirect is never followed', () => withRedirect((hits, redirect) => withBatch({
+  responder: () => redirect,
+}, ['x'], async (f, file) => {
+  const r = await f.batch(bargs(file));
+  assert.equal(r.code, 1);
+  assert.deepEqual(hits, []);
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+})));
+
+test('an effort for a model that takes a thinking budget refuses before any request', () => withFixture({}, async (f) => {
+  const r = await f.run(args(['--effort', 'low'], 'gemini-2.5-flash-lite'));
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /refused: --effort is not supported for model gemini-2.5-flash-lite/);
+  assert.equal(f.requests.length, 0);
+}));
+
+test('batch: a batch that answers fewer requests than were sent leaves the reservation unknown', () => withBatch({
+  responder: batchResponder(inlined(1)),
+}, ['a', 'b'], async (f, file) => {
+  const r = await f.batch(bargs(file));
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /gemini-batch: the batch answered 1 of 2 requests, not one per key; its cost is unknown/);
+  assert.equal(r.stdout, '');
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+}));
+
+test('batch: an inherited property name is not a flag', () => withBatch({}, ['x'], async (f, file) => {
+  const r = await f.batch(['constructor', file]);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /refused: unsupported flag constructor/);
+  assert.equal(f.requests.length, 0);
 }));

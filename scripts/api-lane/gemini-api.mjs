@@ -119,7 +119,7 @@ function priceOf(model) {
   if (!table?.models || !Object.hasOwn(table.models, model)) refuse(`no price for model ${model}`);
   const p = table.models[model];
   return { input: nanoPerToken(p.input), cached: nanoPerToken(p.cached_input), output: nanoPerToken(p.output),
-    batchInput: nanoPerToken(p.batch_input), batchOutput: nanoPerToken(p.batch_output) };
+    batchInput: nanoPerToken(p.batch_input), batchOutput: nanoPerToken(p.batch_output), effort: p.effort !== false };
 }
 
 export const microText = (m) => `${m / 1000000n}.${String(m % 1000000n).padStart(6, '0')}`;
@@ -188,6 +188,7 @@ async function main() {
   }
 
   const { ledgerEnv, key, price } = ctx.load();
+  if (o.effort && !price.effort) refuse(`--effort is not supported for model ${o.model}`);
   const inputUpper = BigInt(Buffer.byteLength(system) + Buffer.byteLength(prompt) + 256);
   const room = o.budgetMicro * 1000n - inputUpper * price.input;
   let maxOut = room > 0n && price.output > 0n ? room / price.output : 0n;
@@ -210,6 +211,7 @@ async function main() {
       method: 'POST',
       headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
+      redirect: 'error',
       signal: ctl.signal,
     });
     status = res.status;
