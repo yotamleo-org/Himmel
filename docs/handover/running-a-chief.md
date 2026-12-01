@@ -639,7 +639,8 @@ opens, on its first line, `ROUTE: <kind>`, and the call carries that kind's mode
 effort (pass the effort on the call where the Agent tool offers it): `research` and
 `draft` on `sonnet` at medium, `implement` on `sonnet` at medium, `review` on `sonnet`
 at high, `audit` on `opus` at high, `docs`, `critic-spec` and `critic-plan` on `sonnet`
-at high. A hard call's first line is `ROUTE: hard-call tier-line:operator-ruling:
+at high (while the spec critic's class is open, a `critic-spec` call on `opus` under the
+class ruling below also passes). A hard call's first line is `ROUTE: hard-call tier-line:operator-ruling:
 <reason>`, with its `ESCALATION:` line below. A named agent needs no ROUTE line. The
 `TIER:`, `EFFORT:` and `ESCALATION:` lines described here go below the ROUTE line.
 A non-judge dispatch on an Opus model that sets effort to `high`, `xhigh` or `max` with no

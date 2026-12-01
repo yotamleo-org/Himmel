@@ -2024,6 +2024,10 @@ cg_workers r14closure HIMMEL-9437 "$WS/designs/HIMMEL-9437-x.md" ''
 cgo="$(cgrun r14closure)"; rc=$?
 [ "$rc" = 0 ] && has "R14: next=closure adds the Round line" "$(cat "$(cg_brief r14closure)" 2>/dev/null)" "> **Round:** HIMMEL-9437 writer round 6 is a closure check: dispatch the critic with chief-route.ts closure-pack" || fail "R14 closure rc=$rc: $cgo"
 [ "$rc" = 0 ] && has "R14: the closure-check Round line names ROUTE: critic-spec" "$(cat "$(cg_brief r14closure)" 2>/dev/null)" "with a ROUTE: critic-spec first line" || fail "R14 route rc=$rc: $cgo"
+printf '{"key":"HIMMEL-9437","spec":5,"plan":5,"writer":5,"next":"closure","why":"spec round 6: HIMMEL-9437 spec round 6 needs a blocking finding in round 5 of either kind; plan round 6: closure"}\n' > "$ROUTE_STUB/HIMMEL-9437.json"
+cg_workers r14planclosure HIMMEL-9437 "$WS/designs/HIMMEL-9437-x.md" ''
+cgo="$(cgrun r14planclosure)"; rc=$?
+[ "$rc" = 0 ] && has "R14: a plan closure Round line names ROUTE: critic-plan" "$(cat "$(cg_brief r14planclosure)" 2>/dev/null)" "with a ROUTE: critic-plan first line" || fail "R14 plan route rc=$rc: $cgo"
 
 cg_mirror HIMMEL-9687 Task Medium '[]'
 cg_workers r14b HIMMEL-9687 "$WS/designs/HIMMEL-96870-x.md" ''

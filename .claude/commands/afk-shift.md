@@ -143,7 +143,8 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
      check or inventory surface is routed through `/minerva` instead. It needs
      a lint-clean Fact ownership matrix before dispatch (the
      worker-brief-template's item (g)).
-   - `model`: the `model` `fanout-plan.mjs` resolved for this ticket's item id.
+   - `model`: the `model` `fanout-plan.mjs` resolved for this ticket's item id
+     (in a himmel session, `sonnet`: the model of the route below).
    - `isolation`: `worktree` (each subagent gets its own copy of the
      repo on the target branch).
    - `prompt`: Opens with the line `ROUTE: implement` (that route is `sonnet` at
