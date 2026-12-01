@@ -4481,7 +4481,7 @@ chains of `.claude/settings.json` and on the `edit_file`, `write_file` and `read
 chains of `scripts/hooks/antigravity-hook-adapter.sh`, and a `MUST_RUN_CHAIN_MEMBERS`
 entry, so a timeout, kill or crash of it denies the chain. Claude Code rewrites a
 `file_path` or `notebook_path` (trim, `~` expansion, normalisation) before the hooks
-see it only when it is at most 4096 UTF-16 units, and a Grok, Cursor or Antigravity
+see it only when it is at most 4096 UTF-16 units, and a Grok, Grok Build or Antigravity
 call gets no rewrite at all. A raw path then reaches the guards behind this one, while
 the tool still trims and expands it before it writes or reads.
 

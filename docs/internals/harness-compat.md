@@ -25,6 +25,12 @@ to **other coding harnesses** — Codex first — so an operator can decide what
 > (official docs + superpowers' shipped cross-harness manifests); a few cells with
 > no authoritative source are marked *unverified* inline.
 >
+> **Cursor became Grok Build (operator, 2026-11-30).** The station runs Grok
+> Build 3.32.23, the same app renamed (its `product.json` keeps the old
+> internal name, it installs to `/usr/share/cursor/` and it keeps
+> `~/.cursor`). The Grok Build column and deep-dive below carry the
+> 2026-06-21 audit of that app, not re-run.
+>
 > This doc is the deliverable of the multi-harness support effort. The ports it
 > recommends are the guardrail hook port, AGENTS.md generation, the
 > Cursor / Copilot audit and per-critic prompt adaptation. The audit
@@ -41,7 +47,7 @@ to **other coding harnesses** — Codex first — so an operator can decide what
   duplicate injection. The warning budget is 24000 bytes; regenerate after
   changing `CLAUDE.md` or the preamble.
 
-| Surface | Claude Code | Codex | Antigravity (T3 Code) | Cursor | Copilot CLI |
+| Surface | Claude Code | Codex | Antigravity (T3 Code) | Grok Build | Copilot CLI |
 |---|---|---|---|---|---|
 | **PreToolUse guardrail hooks** | native | ✅ Claude-compatible engine (`ClaudeHooksEngine`); same stdin schema, but blocks via JSON `permissionDecision:"deny"` **not exit 2** — himmel bridges via `.codex/run-hook.sh`→`codex-hook-adapter.sh` | ✅ `.agents/hooks.json` (single named spec, camelCase protojson stdin); **fails CLOSED** on error/timeout/`{}`; clean pass = empty stdout + exit 0, deny = `{"decision":"deny","reason":"..."}` + exit 0 — bridged via `scripts/hooks/antigravity-hook-adapter.sh` (primary-resolved, `*_OK` stripped) | ✅ `.cursor/hooks.json`; events **camelCase** (`preToolUse`, `beforeShellExecution`); **fails OPEN** unless `failClosed:true` | ✅ `.github/hooks/*.json`; camel/Pascal; **fails CLOSED**; ⚠️ headless `-p` disables repo hooks unless `GITHUB_COPILOT_PROMPT_MODE_REPO_HOOKS=true` |
 | **pre-commit / pre-push git gates** | ✅ | ✅ harness-independent (git runs them) | ✅ harness-independent (git runs them) | ✅ | ✅ |
@@ -59,15 +65,15 @@ to **other coding harnesses** — Codex first — so an operator can decide what
 > and `COPILOT_CLI` env vars are **unverified / non-existent** in current docs.
 
 **Headline.** Two facts dominate the port decisions:
-1. **The rule file is nearly free.** **Codex, Copilot CLI, and Cursor read
+1. **The rule file is nearly free.** **Codex, Copilot CLI, and Grok Build read
    `AGENTS.md`** — so the generated repo `AGENTS.md` now carries
    himmel's rules for those harnesses, with freshness enforced by the
    `agents-md-fresh` gate.
-2. **Skills + subagents are near drop-in; hooks are not.** Cursor and Copilot
+2. **Skills + subagents are near drop-in; hooks are not.** Grok Build and Copilot
    read `.claude/skills` and `.claude/agents` directly, so himmel's skills +
    subagents largely carry. But each harness's **hook schema differs** —
-   event-name casing (camel vs Pascal), fail posture (Cursor fails OPEN, Copilot
-   fails CLOSED), and payload transport (Cursor env vars incl. a `CLAUDE_PROJECT_DIR`
+   event-name casing (camel vs Pascal), fail posture (Grok Build fails OPEN, Copilot
+   fails CLOSED), and payload transport (Grok Build env vars incl. a `CLAUDE_PROJECT_DIR`
    alias; Copilot stdin JSON). himmel's guardrail *scripts* are reusable
    but the *wiring* is per-harness. As under Codex, the **git gates survive on
    every harness** — the safety net.
@@ -460,17 +466,25 @@ gated off) and `session-run-hook.ts` (the session-runs census is Claude-scoped,
 and the adapter resolves `scripts/hooks/<name>.sh` only — a `bun` `.ts`
 entrypoint has no adapter shape).
 
-**Caveats (do not overclaim).** (1) `end-session-wiki.sh` self-guards out on
-`msys*/cygwin*/Windows_NT`, so
-under Codex on **Windows it captures nothing** —
-only `refresh-where-are-we-on-end` + `jira-nudge-on-end` (no platform guard) fire
-there (2/3). end-session-wiki capture works on **Linux/macOS/VM Codex**. (2) Even
-where it fires, its config path (`$CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json`)
+**Session notes on Linux and macOS.** Claude Code captures assistant text and
+shell commands from its JSONL transcript once per `SessionEnd`.
+Codex captures assistant messages, literal commands in recorded
+`tools.exec_command` calls, and older structured shell calls from its rollout
+on each `Stop`. The Antigravity adapter forwards `Stop` and captures model
+planner replies from the conversation transcript. The live transcripts sampled
+during vault-capture review contained no `run_command` rows. A fixture covers
+the expected `args.CommandLine` shape.
+Both Stop paths refresh one raw note in place per session and leave
+crystallization to a separate run. They use `python3` to serialize captures
+for the same session.
+
+**Caveats.** (1) The capture config path
+(`$CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json`)
 may be Codex-blind (the Codex setup writes elsewhere), so it can capture to a
-default/possibly-wrong vault rather than the configured one (separate gap). (3)
+default/possibly-wrong vault rather than the configured one (separate gap). (2)
 Side effects need a `workspace-write` sandbox (Codex suppresses hook writes under
-`-s read-only`). (4) `end-session-wiki` runs synchronously (transcript scan + a
-`curl` with no `-m` timeout) and can block teardown to its `timeout: 30`. (5)
+`-s read-only`). (3) `end-session-wiki` runs synchronously (transcript scan + a
+`curl` with no `-m` timeout) and can block teardown to its `timeout: 30`. (4)
 **Probed 2026-08-21 (codex-cli 0.149.0, `codex exec`):** `Stop` DOES fire at the
 end of the exec turn, followed by `SessionEnd` — see the event matrix below. Keep
 the Stop wiring (SessionEnd's 1–3s cap cannot carry `end-session-wiki`).
@@ -857,7 +871,7 @@ the project root, concatenating root→local (local wins), capped at
 
 Himmel now generates a real repo `AGENTS.md` from
 `CLAUDE.md`, adapted to GPT anatomy (see §Prompt anatomy). `CLAUDE.md` remains
-the source of truth; `AGENTS.md` is the Codex/Copilot/Cursor-facing generated
+the source of truth; `AGENTS.md` is the Codex/Copilot/Grok Build-facing generated
 artifact with a generated-file banner, explicit precedence ladder, and
 non-Claude-harness reading note. Freshness is enforced by the pre-commit
 `agents-md-fresh` gate, and the direct check is:
@@ -981,7 +995,7 @@ question it answers and the no-token preconditions that must pass first.
 `AskUserQuestion` is a **Claude-Code-only interactive multiple-choice tool**, not
 a lifecycle hook event — so unlike the SessionStart/Stop ports (596/599) there is
 **nothing to wire** in `.codex/hooks.json`; Codex's 10-event set (and
-Cursor/Copilot) has no question-tool equivalent. When a skill that says
+Grok Build/Copilot) has no question-tool equivalent. When a skill that says
 "ask via `AskUserQuestion`" runs under Codex, the tool is simply absent and the
 model **degrades to asking the same question as plain conversational prose**. What
 is lost is the structured-choice UI, **not** the question/answer exchange — no
@@ -1029,22 +1043,26 @@ lane verdict, `write-verdict.sh … --lane`). Absence is never inferred as cheap
 branch is indistinguishable from ordinary Claude work. For a marked himmel PR,
 item 22 requires a signed lane verdict for the exact head before the chief's GO.
 
-## Cursor / Copilot deep-dive
+<a id="cursor--copilot-deep-dive"></a>
+
+## Grok Build / Copilot deep-dive
 
 Audited 2026-06-21 (official docs + superpowers' shipped `hooks-cursor.json`,
 `.cursor-plugin/`, `.codex-plugin/`). Per-harness
 port/guard/accept:
 
-### Cursor (priority: second after Codex)
-- **Rule file — ACCEPT (covered by the generated `AGENTS.md`).** Cursor reads
+<a id="cursor-priority-second-after-codex"></a>
+
+### Grok Build (priority: second after Codex)
+- **Rule file — ACCEPT (covered by the generated `AGENTS.md`).** Grok Build reads
   `AGENTS.md`, so the generated file works as-is. Optional upside: a
   `.cursor/rules/*.mdc` variant for glob-scoped rules (defer).
-- **Skills / subagents — ACCEPT.** Cursor reads `.claude/skills` and
+- **Skills / subagents — ACCEPT.** Grok Build reads `.claude/skills` and
   `.claude/agents` directly → near drop-in.
 - **Hooks — PORT.** `.cursor/hooks.json`, **camelCase** events
   (`preToolUse`/`beforeShellExecution`), and **fails OPEN** by default — himmel's
   fail-closed posture needs explicit `failClosed:true`. Reuse the guardrail
-  scripts; new wiring file. Cursor injects `CURSOR_PROJECT_DIR` (+ a
+  scripts; new wiring file. Grok Build injects `CURSOR_PROJECT_DIR` (+ a
   `CLAUDE_PROJECT_DIR` alias) so the project-dir resolution is easier than Codex's.
 - **Marketplace — ACCEPT** (exists, contrary to the earlier "no marketplace" note).
 
@@ -1086,10 +1104,10 @@ gate fails closed with a message naming the remedy (re-run the installer);
 |---|---|
 | Git gates (pre-commit/push) | **Accept** — fire on every harness |
 | PreToolUse guardrails (Codex) | **Ported** — tracked `.codex/hooks.json` through `run-hook.sh` + adapter |
-| Rule file (CLAUDE.md → AGENTS.md) | **Port** — covers Codex **+ Copilot + Cursor** |
-| Hooks → Cursor (`.cursor/hooks.json`, fail-open) | **Port** (priority 2) |
+| Rule file (CLAUDE.md → AGENTS.md) | **Port** — covers Codex **+ Copilot + Grok Build** |
+| Hooks → Grok Build (`.cursor/hooks.json`, fail-open) | **Port** (priority 2) |
 | Hooks → Copilot | **Port, SOFT-DEFER** (no free usage) |
-| Skills / subagents (Cursor, Copilot) | **Accept** — read `.claude/*` directly |
+| Skills / subagents (Grok Build, Copilot) | **Accept** — read `.claude/*` directly |
 | Driver commands → Codex skills | **Ported (delivered)** — thin tracked `.agents/skills/` wrappers (worktree, clean, pr-check, the handover commands and more) shelling existing `scripts/`; live-verified under codex-cli 0.142.0 |
 | Automated review skill for Codex | **Ported (panel-only)** — Codex `pr-check` skill runs the shell panel + clears the review-owed marker on clean; native `/review` participation deferred until the shared context assembler lands |
 | where-are-we / status context for Codex | **Port** — use Codex-native advisory context, not Claude `statusLine.command` |

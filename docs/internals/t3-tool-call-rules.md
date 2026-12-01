@@ -115,12 +115,15 @@ not for the step between opening the PR and READY.
 The other pull-request tools stay allowed. No shell hook refuses `gh pr edit`, a thread resolve or `gh run
 rerun`, so `pull_request_update`, `pull_request_respond` and `ci_rerun` keep parity with the shell route. The read,
 list, link and watch tools change nothing a gate guards. `scripts/guardrails/mcp-policy.json` lists the three T3
-server keys with the same 18-tool map, so audit rows carry a class; its destructive tools are all in
-`allow_destructive`, so the guard, not the policy, decides.
+server keys with the same tool map so audit rows carry a class. Its destructive pull-request tools
+are in `allow_destructive` and remain subject to the T3 guard.
+
+The MCP policy refuses `t3_mcp_server_update` as destructive under `t3-code`, `t3_code`, and
+`t3_code_direct`. The unlisted `t3_mcp_servers_read` tool can still run in observe mode.
 
 **Bypass.** `T3_THREAD_TOOLS_OK=1` lifts the refusal, as it does every rule of the guard, and prints the allow to
 stderr. It also lifts a merge that the shell route's GO and trust-path gates would refuse. It reaches a hook three
-ways: the T3 app's own launching shell (every thread of that T3 run on Claude, Codex, Grok and Cursor), a provider
+ways: the T3 app's own launching shell (every thread of that T3 run on Claude, Codex, Grok and Grok Build), a provider
 instance whose environment carries it (picked by the operator in the T3 UI, never by an agent), and a terminal
 session launched with it. The Antigravity adapter scrubs every `*_OK` variable, so there nothing lifts it.
 

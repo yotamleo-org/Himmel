@@ -278,7 +278,7 @@ const T3_TURNS: T3Turn[] = [
   { thread: "th-acp", driver: "acpRegistry", at: `${T3_DAY}T16:00:00.000Z`, usage: UNAVAILABLE },
   { thread: "th-claude", driver: "claudeAgent", model: "claude-opus-5-5", at: "2026-11-23T10:00:00.000Z", usage: use(100_000, 0, 0, 1_000) },
 ];
-const T3_TITLES = { "th-claude": "Build HIMMEL-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Cursor thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
+const T3_TITLES = { "th-claude": "Build HIMMEL-123 the thing", "th-codex": "Codex thread", "th-agy": "Antigravity thread", "th-cursor": "Grok Build thread", "th-grok": "Grok thread", "th-acp": "ACP thread" };
 
 test("cost: T3 Code rows list usage, tokens and cost per provider for the day, from T3's own store, and name every provider T3 reports", () => {
   const { env } = makeT3Home(T3_TURNS, T3_TITLES);
@@ -293,6 +293,7 @@ test("cost: T3 Code rows list usage, tokens and cost per provider for the day, f
   expect(t3.providers[0]).toMatchObject({ in: 100_000, out: 20_000, cache_read: 400_000, cache_write: 0 });
   expect(t3.usd).toBe(0.44);
   expect(t3.mark).toBe("unpriced");
+  expect(t3.providers.find((p) => p.id === "cursor")!.name).toBe("Grok Build");
   expect(t3.providers.find((p) => p.id === "grok")!.note).toContain("1 of 1 turns carry no usage");
 });
 
@@ -300,7 +301,7 @@ test("cost: T3 Code rows list the day's threads biggest first, with the thread's
   const { env } = makeT3Home(T3_TURNS, T3_TITLES);
   const t3 = readCost(env).t3!;
   expect(t3.threads.map((t) => [t.name, t.usd, t.turns])).toEqual([
-    ["Codex thread", 0.44, 1], ["Antigravity thread", null, 1], ["Build the thing", null, 2], ["Cursor thread", null, 1], ["ACP thread", null, 1], ["Grok thread", null, 1],
+    ["Codex thread", 0.44, 1], ["Antigravity thread", null, 1], ["Build the thing", null, 2], ["Grok Build thread", null, 1], ["ACP thread", null, 1], ["Grok thread", null, 1],
   ]);
   expect(JSON.stringify(t3)).not.toMatch(/[A-Z][A-Z0-9]*-\d+/);
 });
@@ -331,7 +332,10 @@ test("cost: the page renders the T3 Code card per provider and per thread, as te
   expect(html).toContain("T3 Code");
   expect(html).toContain("By provider");
   expect(html).toContain("By thread");
-  for (const name of ["Claude", "Codex", "Antigravity", "Cursor", "Grok", "ACP registry"]) expect(html).toContain(name);
+  const providerTable = html.match(/<table[^>]*aria-label="T3 Code usage by provider"[^>]*>[\s\S]*?<\/table>/);
+  expect(providerTable).not.toBeNull();
+  const providers = providerTable![0];
+  for (const name of ["Claude", "Codex", "Antigravity", "Grok Build", "Grok", "ACP registry"]) expect(providers).toContain(`<td>${name}</td>`);
   expect(html).toContain("Build the thing");
   expect(html).toContain("$0.4");
   expect(html).not.toContain("<script>");

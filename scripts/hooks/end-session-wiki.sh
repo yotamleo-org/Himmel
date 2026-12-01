@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# end-session-wiki.sh — Claude Code SessionEnd hook (Linux/macOS bash)
+# end-session-wiki.sh — session note capture (Linux/macOS bash)
 #
 # Epic #7 — end-session-wiki-hook, tasks #26 (vault-write-integration) +
 # #27 (opt-out-and-failure-handling).
 #
-# Reads SessionEnd JSON payload from stdin, gathers session metadata + a
+# Reads a SessionEnd or Stop JSON payload from stdin, gathers session metadata + a
 # verbatim slice of the transcript, renders a Markdown note matching the
 # schema in docs/luna/end-session-wiki-schema.md, and PUTs it into the
 # Luna Obsidian vault via the Local REST API.
@@ -127,9 +127,16 @@ flag_degraded_fallback() {
 # Obsidian picks up on-disk changes automatically, so a direct write produces
 # the same note without depending on the plugin being running.
 write_note_to_file() {
-    local path="$1" content="$2" dir
+    local path="$1" content="$2" dir prim_lib
     dir="$(dirname "$path")"
     mkdir -p "$dir" 2>/dev/null || return 1
+    if [ -n "${STOP_NOTE_RECORD:-}" ]; then
+        prim_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/prim.sh"
+        # shellcheck source=/dev/null
+        { [ -r "$prim_lib" ] && . "$prim_lib"; } 2>/dev/null || return 1
+        printf '%s' "$content" | atomic_write "$path"
+        return $?
+    fi
     printf '%s' "$content" > "$path" 2>/dev/null || return 1
     return 0
 }
@@ -195,6 +202,7 @@ _esw_release_early() {
 # fully detaches crystallize-note.sh so it outlives this hook's process-group
 # teardown. Fire-and-forget: never blocks, never affects the hook's exit.
 spawn_crystallizer() {
+    [ -n "${STOP_NOTE_RECORD:-}" ] && return 0
     [ "${CFG_CRYSTALLIZE:-true}" = "false" ] && return 0
     # Guarantee on-disk even on the REST-PUT path (idempotent — same content).
     write_note_to_file "$ABS_PATH" "$MARKDOWN" 2>/dev/null || return 0
@@ -355,8 +363,6 @@ if [ "$CFG_ENABLED" = "false" ]; then
     exit 0
 fi
 
-# ---------- 1. Read SessionEnd payload from stdin ----------------------------
-
 PAYLOAD="$(cat)"
 if [ -z "$PAYLOAD" ]; then
     log_msg "ERROR: empty stdin payload"
@@ -378,17 +384,61 @@ SESSION_CWD="$(echo "$PAYLOAD"     | jq -r '.cwd // empty')"
 SESSION_ID="$(echo "$PAYLOAD"      | jq -r '.session_id // empty')"
 # shellcheck disable=SC2034
 REASON="$(echo "$PAYLOAD"          | jq -r '.reason // "other"')"
+HOOK_EVENT="$(echo "$PAYLOAD"      | jq -r '.hook_event_name // "SessionEnd"')"
 
 # ---------- Dedup guard ----------------------------------------
 # A pre-signal capture (close-wrapped-worker.sh) and this hook's own normal
 # SessionEnd run can both fire for the same session_id; skip the second one
 # rather than writing or PUTting the note twice.
-if ! claim_capture "$SESSION_ID"; then
+STOP_NOTE_RECORD=""
+STOP_SUFFIX=""
+if [ "$HOOK_EVENT" = "Stop" ] && [ -n "$SESSION_ID" ]; then
+    SESSION_SLUG="$(_esw_sid_slug "$SESSION_ID")"
+    LEGACY_CAPTURE_SLOT="$CAPTURED_DIR/$SESSION_SLUG"
+    STOP_STATE="$LOG_DIR/updating"
+    STOP_NOTE_RECORD="$STOP_STATE/$SESSION_SLUG.path"
+    if [ "${1:-}" != "--locked-stop" ]; then
+        if mkdir -p "$STOP_STATE"; then
+            printf '%s' "$PAYLOAD" | python3 -B -c '
+import fcntl
+import hashlib
+import os
+import signal
+import sys
+
+with open(sys.argv[1], "a", encoding="utf-8") as lock:
+    signal.signal(signal.SIGALRM, lambda *_: sys.exit(75))
+    signal.alarm(10)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    signal.alarm(0)
+    os.set_inheritable(lock.fileno(), True)
+    digest = hashlib.sha256(sys.argv[3].encode()).hexdigest()[:20]
+    os.execvp("bash", ["bash", sys.argv[2], "--locked-stop", digest])
+            ' "$STOP_STATE/$SESSION_SLUG.lock" "${BASH_SOURCE[0]}" "$SESSION_ID"
+            case "$?" in
+                0) ;;
+                75) log_msg "ERROR: timed out waiting for Stop capture lock for session $SESSION_ID" ;;
+                *) log_msg "ERROR: could not lock Stop capture for session $SESSION_ID" ;;
+            esac
+        else
+            log_msg "ERROR: could not lock Stop capture for session $SESSION_ID"
+        fi
+        HOOK_OK=1
+        exit 0
+    fi
+    if [[ ! "${2:-}" =~ ^[0-9a-f]{20}$ ]]; then
+        log_msg "ERROR: invalid suffix for Stop capture"
+        HOOK_OK=1
+        exit 0
+    fi
+    STOP_SUFFIX="-$2"
+elif claim_capture "$SESSION_ID"; then
+    CLAIMED=1
+else
     log_msg "skipped: session $SESSION_ID already captured"
     HOOK_OK=1
     exit 0
 fi
-CLAIMED=1
 
 if [ -z "$SESSION_CWD" ]; then
     log_msg "ERROR: payload missing 'cwd'"
@@ -615,10 +665,11 @@ slugify() {
 
 RAW_SLUG="$(slugify "${REPO_NAME}-${BRANCH}")"
 # Cap at 80, prefer dash boundary
-if [ "${#RAW_SLUG}" -gt 80 ]; then
-    CUT="${RAW_SLUG:0:80}"
+MAX_RAW_SLUG=$(( 80 - ${#STOP_SUFFIX} ))
+if [ "${#RAW_SLUG}" -gt "$MAX_RAW_SLUG" ]; then
+    CUT="${RAW_SLUG:0:$MAX_RAW_SLUG}"
     LAST_DASH="${CUT%-*}"
-    if [ -n "$LAST_DASH" ] && [ "${#LAST_DASH}" -gt 0 ] && [ "${#LAST_DASH}" -lt 80 ]; then
+    if [ -n "$LAST_DASH" ] && [ "${#LAST_DASH}" -gt 0 ] && [ "${#LAST_DASH}" -lt "$MAX_RAW_SLUG" ]; then
         RAW_SLUG="$LAST_DASH"
     else
         RAW_SLUG="$CUT"
@@ -655,16 +706,68 @@ fi
 case "$VAULT_ROOT" in "~/"*) VAULT_ROOT="$HOME/${VAULT_ROOT#\~/}" ;; esac
 
 REL_DIR="sessions/${YEAR}/${MONTH}"
-BASE_NAME="${DATE_STR}-${HHMM}-${RAW_SLUG}"
+BASE_NAME="${DATE_STR}-${HHMM}-${RAW_SLUG}${STOP_SUFFIX}"
 REL_PATH="${REL_DIR}/${BASE_NAME}.md"
 ABS_PATH="${VAULT_ROOT}/${REL_PATH}"
 
+note_matches_session() {
+    local note_path="$1"
+    [ -f "$note_path" ] || return 1
+    require_ok "end-session-wiki: read note frontmatter" sed -n '1{/^---$/!q;d;}; /^---$/q; p' "$note_path" || return 2
+    printf '%s\n' "$RESULT_OUT" | grep -Fx -- "session_id: $SESSION_ID" >/dev/null
+}
+
+STOP_NOTE_PATH=""
+if [ -n "$STOP_NOTE_RECORD" ] && [ "$CFG_DRY_RUN" != "true" ]; then
+    _RESULT_LIB="$(dirname "${BASH_SOURCE[0]}")/../lib/result.sh"
+    # shellcheck source=/dev/null
+    if ! { [ -r "$_RESULT_LIB" ] && . "$_RESULT_LIB"; }; then
+        log_msg "ERROR: could not load note read helper"
+        HOOK_OK=1
+        exit 0
+    fi
+    NOTE_PATH_PATTERN='^sessions/[0-9]{4}/[0-9]{2}/[0-9-]+[a-z0-9-]*\.md$'
+    if [ -e "$STOP_NOTE_RECORD" ]; then
+        if ! STOP_NOTE_PATH="$(cat "$STOP_NOTE_RECORD")"; then
+            log_msg "ERROR: could not read note path for session $SESSION_ID"
+            HOOK_OK=1
+            exit 0
+        fi
+        if [[ ! "$STOP_NOTE_PATH" =~ $NOTE_PATH_PATTERN ]]; then
+            STOP_NOTE_PATH=""
+        elif [ -e "$VAULT_ROOT/$STOP_NOTE_PATH" ]; then
+            note_matches_session "$VAULT_ROOT/$STOP_NOTE_PATH"
+            case "$?" in
+                0) ;;
+                1) STOP_NOTE_PATH="" ;;
+                *)
+                    log_msg "ERROR: could not read saved note for session $SESSION_ID"
+                    HOOK_OK=1
+                    exit 0
+                    ;;
+            esac
+        fi
+    fi
+    if [ -z "$STOP_NOTE_PATH" ] && { [ -e "$LEGACY_CAPTURE_SLOT" ] || [ -e "$STOP_NOTE_RECORD" ]; }; then
+        while IFS= read -r -d '' candidate; do
+            candidate_path="${candidate#"$VAULT_ROOT"/}"
+            [[ "$candidate_path" =~ $NOTE_PATH_PATTERN ]] || continue
+            note_matches_session "$candidate" || continue
+            STOP_NOTE_PATH="$candidate_path"
+            break
+        done < <(find "${VAULT_ROOT}/sessions" -type f -name '*.md' -print0 2>/dev/null)
+    fi
+fi
+
 # Collision -> -2, -3, ...  (skip in dry-run; we don't actually write to vault)
-if [ "$CFG_DRY_RUN" != "true" ]; then
+if [ -n "$STOP_NOTE_PATH" ]; then
+    REL_PATH="$STOP_NOTE_PATH"
+    ABS_PATH="${VAULT_ROOT}/${REL_PATH}"
+elif [ "$CFG_DRY_RUN" != "true" ]; then
     SUFFIX=2
     while [ -e "$ABS_PATH" ]; do
         SUFFIX_STR="-${SUFFIX}"
-        MAX_SLUG=$(( 80 - ${#SUFFIX_STR} ))
+        MAX_SLUG=$(( MAX_RAW_SLUG - ${#SUFFIX_STR} ))
         SLUG_C="$RAW_SLUG"
         if [ "${#SLUG_C}" -gt "$MAX_SLUG" ]; then
             CUT="${SLUG_C:0:$MAX_SLUG}"
@@ -675,12 +778,21 @@ if [ "$CFG_DRY_RUN" != "true" ]; then
                 SLUG_C="$CUT"
             fi
         fi
-        BASE_NAME="${DATE_STR}-${HHMM}-${SLUG_C}${SUFFIX_STR}"
+        BASE_NAME="${DATE_STR}-${HHMM}-${SLUG_C}${STOP_SUFFIX}${SUFFIX_STR}"
         REL_PATH="${REL_DIR}/${BASE_NAME}.md"
         ABS_PATH="${VAULT_ROOT}/${REL_PATH}"
         SUFFIX=$((SUFFIX + 1))
         [ "$SUFFIX" -gt 100 ] && break
     done
+fi
+if [ -n "$STOP_NOTE_RECORD" ] && [ "$CFG_DRY_RUN" != "true" ] &&
+    { [ "$REL_PATH" != "$STOP_NOTE_PATH" ] || [ ! -e "$STOP_NOTE_RECORD" ]; }; then
+    if ! write_note_to_file "$STOP_NOTE_RECORD" "$REL_PATH"; then
+        log_msg "ERROR: could not reserve note path for session $SESSION_ID"
+        _esw_release_early "$SESSION_ID"
+        HOOK_OK=1
+        exit 0
+    fi
 fi
 
 # ---------- 5. Render markdown ----------------------------------------------

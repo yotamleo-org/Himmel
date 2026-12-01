@@ -277,7 +277,10 @@ is correct).
 **Where a worker's current token lives.** For a worker whose brief `gen-briefs.py` or `drift-brief.py`
 wrote, `chief-kit/worker-token.sh` is the one owner. Its record (`worker-tokens.jsonl` in the worker
 doc's bucket) holds generations only, never a token or a digest of one: each token is derived from the
-chief's GO key per worker doc and generation, so the GO key is the secret to guard. A rotation becomes
+chief's GO key per worker doc and generation, so the GO key is the secret to guard. A `v:2` generation
+uses the bucket's physical absolute path and never reads `HANDOVER_DIR` for derivation; a `v:1`
+generation keeps its old key until its next rotation. Moving or re-cloning the handover root at a
+different physical path requires relaunching its live workers. A rotation becomes
 current only through the worker's own `SUCCESSION accepted` bullet naming its chief, or the chief's
 `set` after a quote-back it saw. `relay-batch.sh`, `go-batch.sh` and `auto-go.sh` ask
 `worker-token.sh current` first and fall back to the `## Live state` span and the brief only when the

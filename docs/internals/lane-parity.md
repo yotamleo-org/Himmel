@@ -22,7 +22,7 @@ this index makes it drift loudly instead of silently.
 
 **One ruleset, N adapted projections.** Root `CLAUDE.md` is the single source.
 Each runtime reads an ADAPTED projection: Claude Code reads `CLAUDE.md` native;
-Codex / Cursor / Copilot read the generated
+Codex / Grok Build / Copilot read the generated
 `AGENTS.md` (freshness-gated by `agents-md-fresh`); hermes reads `SOUL.md`
 (identity) plus a per-context `AGENTS.md` / `CLAUDE.md`. The projections are
 not all kept in lockstep today; the two tested columns (rule-projection

@@ -212,8 +212,6 @@ docs/internals/harness-compat.md	`cmd.exe` hits the **WSL `System32\bash.exe` st
 docs/internals/harness-compat.md	**Setup options / live-verification caveats (codex-cli 0.141.0, Windows):**
 docs/internals/harness-compat.md	former WSL twin wrote them, `outcome` ∈ `complete|timeout|error`; and the
 docs/internals/harness-compat.md	**1.6 s** end to end on this Windows box through `run-hook.sh` + the adapter
-docs/internals/harness-compat.md	`msys*/cygwin*/Windows_NT`, so
-docs/internals/harness-compat.md	under Codex on **Windows it captures nothing** —
 docs/internals/harness-compat.md	#### Windows hook runner = `pwsh -Command` — the two traps
 docs/internals/harness-compat.md	**Live finding (2026-08-21, codex-cli 0.149.0, native Windows, no WSL).** A
 docs/internals/harness-compat.md	`pwsh.exe -NoProfile -Command "<hook command>"`. Two consequences:
