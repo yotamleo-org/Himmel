@@ -1424,6 +1424,18 @@ test('console-judge resolves via resolveProfileByName/resolveProfile to the floo
   assert.ok(!REG.profiles['console-judge'].gateAllow, 'console-judge must not set gateAllow');
 });
 
+test('signer resolves to the floor only: no MCP server, no lean-skills, no allow rules, the listed deny tools', () => {
+  const settings = resolveProfileByName('signer', {}, REGISTRY_PATH);
+  const enabled = Object.entries(settings.enabledPlugins).filter(([, v]) => v).map(([id]) => id);
+  assert.deepEqual(enabled.sort(), [...REG.floor].sort());
+  assert.ok(!enabled.includes('lean-skills@himmel'));
+  assert.deepEqual(mcpServersForProfile(REG, 'signer'), []);
+  assert.equal(settings.permissions?.allow, undefined, 'signer must not emit gateAllow or chiefAllow permissions');
+  assert.deepEqual(settings.permissions.deny, REG.profiles.signer.denyTools);
+  for (const t of ['Edit', 'Agent']) assert.ok(!settings.permissions.deny.includes(t), `${t} is trimmed on the argv, not here`);
+  assert.equal(settings.disableWorkflows, true);
+});
+
 // ── release-manager ───────────────────────────────────────────
 // Judge-shaped role session (headed-arm-worker.sh --profile release-manager):
 // floor plus qmd, no gateAllow, never composed into a profile list.
@@ -2222,7 +2234,7 @@ for (const name of BUS_PROFILES) {
 test('no shipped profile denies a tool a worker needs, and non-worker profiles carry no trim', () => {
   for (const [name, spec] of Object.entries(REG.profiles)) {
     for (const t of spec?.denyTools ?? []) assert.ok(!TRIM_NEVER.includes(t), `${name} denies ${t}`);
-    if (!BUS_PROFILES.includes(name) && name !== 'chief') {
+    if (!BUS_PROFILES.includes(name) && name !== 'chief' && name !== 'signer') {
       assert.equal(spec?.denyTools, undefined, `${name} must not carry denyTools (the Artifact default is the resolver's, HIMMEL-8384)`);
       assert.equal(spec?.disableWorkflows, undefined, `${name} must not carry disableWorkflows`);
     }

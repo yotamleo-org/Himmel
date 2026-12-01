@@ -25,7 +25,9 @@
 // cannot be read keeps its rows REAL. `unowned` is the sorted unique keys of the REAL UNOWNED rows
 // (the STALE list focus-refresh.sh hands the tracker and the tick), with the keys of the REAL
 // CLOSE-OR-DISPATCH rows (that row replaces the key's UNOWNED row, so the key stays on the list);
-// `closeOrDispatch` is the sorted unique keys of those rows alone; `unknown` and `stale` say how
+// `closeOrDispatch` is the sorted unique keys of those rows alone; `delivered` is the sorted unique keys of the REAL
+// DELIVERED rows, and `deliveredPartial` is true when the pass printed a `HEALTH - delivered:` row (the class was
+// skipped or did not check every candidate, so the list is not the whole set); `unknown` and `stale` say how
 // complete it is.
 //
 // Platform guard: Node only (shell-only harness).
@@ -119,7 +121,7 @@ const out = {
   sdrift: null, unknown: false, stale: false,
   ...readMode(),
   real: [], known: [], transient: [], waiting: [], exempt: [],
-  checkers: [], unowned: [], closeOrDispatch: [],
+  checkers: [], unowned: [], closeOrDispatch: [], delivered: [], deliveredPartial: false,
 };
 
 const raw = driftFile ? readText(driftFile) : null;
@@ -142,6 +144,7 @@ if (raw !== null) {
     const r = line.match(/^([A-Z][A-Z-]*) (\S+)(?: |$)/);
     if (!r) continue;
     const row = { class: r[1], key: r[2], line };
+    if (line.startsWith('HEALTH - delivered:')) out.deliveredPartial = true;
     if (r[1] === 'AWAITING' && WAIT_ROW.test(line)) {
       out.waiting.push(row);
       continue;
@@ -163,6 +166,7 @@ if (raw !== null) {
   out.checkers = [...new Set(out.known.map((k) => k.checker))];
   out.unowned = [...new Set(out.real.filter((r) => r.class === 'UNOWNED' || r.class === 'CLOSE-OR-DISPATCH').map((r) => r.key))].sort();
   out.closeOrDispatch = [...new Set(out.real.filter((r) => r.class === 'CLOSE-OR-DISPATCH').map((r) => r.key))].sort();
+  out.delivered = [...new Set(out.real.filter((r) => r.class === 'DELIVERED').map((r) => r.key))].sort();
 }
 out.counts = { real: out.real.length, known: out.known.length, transient: out.transient.length, waiting: out.waiting.length, exempt: out.exempt.length };
 
