@@ -833,6 +833,36 @@ else
     fail "per-fire log missing/does not carry the refusal" "$log7d: $(cat "$log7d" 2>/dev/null || echo ABSENT)"
 fi
 
+echo "TEST: broken HANDOVER_DIR (no ledger-root seam) -> rc 2, prints/logs no placeholder value"
+REPO7d2="$TMP_ROOT/t7d2-primary"; BARE7d2="$TMP_ROOT/t7d2-origin.git"
+HOME7d2="$TMP_ROOT/t7d2-home"
+FLOW_LEDGER7d2="$TMP_ROOT/t7d2-flow-runs.jsonl"
+DOTENV_ROOT7d2="$TMP_ROOT/t7d2-dotenv-empty"
+mkdir -p "$HOME7d2" "$DOTENV_ROOT7d2"
+seed_repo "$REPO7d2" "$BARE7d2" 20
+rc=0
+out=$(unset GRAPH_CADENCE_LEDGER_ROOT
+        HOME="$HOME7d2" \
+        HIMMEL_CONFIG_DIR="$DOTENV_ROOT7d2" \
+        HIMMELCTL_CACHE_DIR="$DOTENV_ROOT7d2" \
+        GRAPH_CADENCE_HIMMEL_ROOT="$REPO7d2" \
+        GRAPH_CADENCE_DOTENV_ROOT="$DOTENV_ROOT7d2" \
+        HIMMEL_FLOW_RUNS_LEDGER="$FLOW_LEDGER7d2" \
+        HANDOVER_DIR="PLACEHOLDER-NOT-A-DIR" \
+        run_gc --threshold 10 2>&1) || rc=$?
+assert_eq "broken HANDOVER_DIR refusal exits 2" "2" "$rc"
+assert_contains "broken HANDOVER_DIR refusal keeps usable-root wording" "HANDOVER_DIR is set but does not resolve to a usable handover root" "$out"
+assert_contains "broken HANDOVER_DIR refusal keeps resolver diagnostic" "HANDOVER_DIR is set but is not a directory" "$out"
+assert_not_contains "broken HANDOVER_DIR refusal prints no placeholder value" "PLACEHOLDER-NOT-A-DIR" "$out"
+flow_content7d2=$(cat "$FLOW_LEDGER7d2" 2>/dev/null || echo MISSING)
+assert_contains "broken HANDOVER_DIR flow-run ledger keeps refusal text" "usable handover root" "$flow_content7d2"
+assert_not_contains "broken HANDOVER_DIR flow-run ledger carries no placeholder value" "PLACEHOLDER-NOT-A-DIR" "$flow_content7d2"
+CORPUS_SLUG7d2=$(corpus_slug_of "$REPO7d2")
+log7d2="$HOME7d2/.claude/graph-cadence/${CORPUS_SLUG7d2}.log"
+log_content7d2=$(cat "$log7d2" 2>/dev/null || echo MISSING)
+assert_contains "broken HANDOVER_DIR per-fire log keeps refusal text" "usable handover root" "$log_content7d2"
+assert_not_contains "broken HANDOVER_DIR per-fire log carries no placeholder value" "PLACEHOLDER-NOT-A-DIR" "$log_content7d2"
+
 # --- HANDOVER_DIR set to a real (temp) dir, no ledger-root seam -------------
 # The twin control: with HANDOVER_DIR actually resolvable, the SAME env -i
 # scenario completes normally and the ledger lands under it.
