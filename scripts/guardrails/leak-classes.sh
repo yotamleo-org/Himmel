@@ -57,7 +57,7 @@
 #                         from scan_sensitive() in propagate-public.sh (that
 #                         file is being retired — copying
 #                         the regex text, not sourcing it).
-#
+#   app-connector          connector, plugin and file-scoped MCP server IDs.
 # Same-line allow convention (mirrors gitleaks:allow): a trailing
 #   # leak-allow: <class> <reason>          (shell/python/yaml/etc.)
 #   // leak-allow: <class> <reason>          (js/ts)
@@ -378,7 +378,7 @@ line_allows() {
     # home-path" cannot also exempt an unrelated class whose name happens to
     # start with the same prefix (e.g. a typo'd "leak-allow: home-pathology"
     # must NOT silently suppress a home-path finding). $class is always one
-    # of this script's own five fixed class-name literals, never user input.
+    # of this script's own fixed class-name literals, never user input.
     local re="leak-allow:[[:space:]]*${class}([[:space:]]|\$)"
     [[ "$content" =~ $re ]]
 }
@@ -386,7 +386,7 @@ line_allows() {
 redact_spans() {
     local content="$1"; shift
     # \x1f (unit separator) joins the match list for awk's split() -- none of
-    # the five leak classes ever produce it, unlike printable delimiters.
+    # the leak classes ever produce it, unlike printable delimiters.
     local sep joined
     sep=$(printf '\x1f')
     joined=$(printf '%s\x1f' "$@")
@@ -637,47 +637,66 @@ check_hostname_hits() {
     return 0
 }
 
+SERVER_IDS_IN_FILE=0
+set_server_id_scope() {
+    local file="$1" source="$2" basename="${1##*/}"
+    SERVER_IDS_IN_FILE=0
+    case "$basename" in
+        *inventory*|*mcp*probe*|*probe*mcp*|mcp-servers.*|mcp-tools.*)
+            SERVER_IDS_IN_FILE=1
+            return 0
+            ;;
+        *.json|*.jsonl|*.yaml|*.yml|*.toml) ;;
+        *) return 0 ;;
+    esac
+
+    local quote='["'\'']?' content="${3-}" rc=0
+    local field="${quote}mcp_?servers${quote}"
+    local key="(^[[:space:]]*|[{,][[:space:]]*)${field}[[:space:]]*[:=]|^[[:space:]]*[[]*([[:alnum:]_\"'-]+[[:space:]]*[.][[:space:]]*)*${field}[[:space:]]*[].=]"
+    if [ "$source" = tree ]; then
+        grep -iE "$key" -- "$file" >/dev/null 2>&1 || rc=$?
+    elif [ "$source" = index ] && ! content="$(git show ":$file" 2>/dev/null)"; then
+        rc=2
+    else
+        grep -iE "$key" >/dev/null <<< "$content" || rc=$?
+    fi
+    case "$rc" in
+        0) SERVER_IDS_IN_FILE=1 ;;
+        1) ;;
+        *)
+            diagnostic_path "$file"
+            echo "leak-classes: $DIAGNOSTIC_PATH: cannot check MCP server scope -- failing closed" >&2
+            exit 2
+            ;;
+    esac
+}
+
 check_app_connector() {
     local file="${1##*/}" remaining token name matched_prefix
     local connector='mcp__codex_apps__[[:alnum:]_-]+'
-    local plugin='app-[[:xdigit:]]{32}:[[:alnum:]_-]+' structured=0
+    local plugin='app-[[:xdigit:]]{32}:[[:alnum:]_-]+'
     local server='user-[[:alnum:]_-]+'
     case "$file" in
-        *.json|*.jsonl|*.yaml|*.yml|*.toml) structured=1; plugin='app-[[:xdigit:]]{32}(:[[:alnum:]_-]+)?' ;;
+        *.json|*.jsonl|*.yaml|*.yml|*.toml) plugin='app-[[:xdigit:]]{32}(:[[:alnum:]_-]+)?' ;;
         *inventory*.txt|*inventory*.md|*inventory*.log|*inventory*.tsv|*probe*.txt|*probe*.md|*probe*.log|*probe*.tsv|mcp-servers.*|mcp-tools.*) ;;
-        *) return 1 ;;
+        *) [ "$SERVER_IDS_IN_FILE" -eq 1 ] || return 1 ;;
     esac
     local identifier_re="(^|[^[:alnum:]_-])($connector|$plugin)($|[^[:alnum:]_-])"
-    local server_re="" server_row_re="" re
-    if [ "$structured" -eq 1 ]; then
-        local quoted='["'\'']'
-        local mcp_key="${quoted}?mcp_?[Ss]ervers${quoted}?[[:space:]]*[:=][[:space:]]*"
-        server_re="(^[[:space:]]*|[[,{][[:space:]]*|^[[:space:]]*$mcp_key|[[:space:]{,]$mcp_key)${quoted}($server)(${quoted}[[:space:]]*($|[]},:=]))"
-        case "$file" in
-            *.yaml|*.yml)
-                server_row_re="(^[[:space:]]*-[[:space:]]+|^[[:space:]]*|^[[:space:]]*${mcp_key}[[]?[[:space:]]*)${quoted}?($server)(${quoted}?[[:space:]]*($|[],:]))"
-                ;;
-            *.toml)
-                server_row_re="(^[[:space:]]*\[+mcp_?[Ss]ervers[.][[:space:]]*${quoted}?)($server)(${quoted}?[[:space:]]*[].])"
-                ;;
-        esac
-    else
-        case "$file" in
-            *inventory*|*mcp*probe*|*probe*mcp*|mcp-servers.*|mcp-tools.*)
-                local quote='["`'\'']?'
-                local entry_start='^[[:space:]]*|^[[:space:]]*[-*+][[:space:]]+'
-                local field_separators='[][{},:=|]' columns='[[:blank:]]+[^[:space:]]'
-                if [[ "$file" == *.md ]]; then
-                    entry_start="$entry_start|^[[:space:]]*[0-9]+[.)][[:space:]]+"
-                    field_separators='[|]'
-                    columns=$'\t''|(:[[:blank:]]*|[[:blank:]]+)(connected|disconnected|installed|enabled|disabled|failed|pending|ready|error)([[:space:]]|$)'
-                fi
-                server_re="($entry_start|${field_separators}[[:space:]]*)${quote}($server)(${quote}[[:space:]]*($|$field_separators))"
-                server_row_re="($entry_start)${quote}($server)(${quote}($columns))"
-                ;;
-        esac
+    local server_re="" server_row_re="" markdown_quoted_re="" re
+    if [ "$SERVER_IDS_IN_FILE" -eq 1 ]; then
+        local quote='["`'\'']'
+        local entry_start='^[[:space:]]*|^[[:space:]]*[-*+][[:space:]]+'
+        local separators=$'[][{},:=|.\t]' columns='[[:blank:]]+[^[:space:]]'
+        if [[ "$file" == *.md ]]; then
+            entry_start="$entry_start|^[[:space:]]*[0-9]+[.)][[:space:]]+"
+            separators='[|]'
+            columns=$'\t''|(:[[:blank:]]*|[[:blank:]]+)(connected|disconnected|installed|enabled|disabled|failed|pending|ready|error)([[:space:]]|$)'
+            markdown_quoted_re="($entry_start|[][{},=][[:space:]]*)${quote}($server)(${quote}[[:space:]]*($|[][{},:=|.]))"
+        fi
+        server_re="($entry_start|${separators}[[:space:]]*)${quote}?($server)(${quote}?[[:space:]]*($|$separators))"
+        server_row_re="($entry_start)${quote}?($server)(${quote}?($columns))"
     fi
-    for re in "$identifier_re" "$server_re" "$server_row_re"; do
+    for re in "$identifier_re" "$server_re" "$server_row_re" "$markdown_quoted_re"; do
         [ -n "$re" ] || continue
         remaining="$2"
         while [[ "$remaining" =~ $re ]]; do
@@ -726,7 +745,7 @@ scan_line() {
             hit_classes+=("hostname"); hit_matches+=("$tok")
         done
     fi
-    if [ "$lineno" -gt 0 ] && check_app_connector "$file" "$content"; then
+    if [ "$lineno" -gt 0 ] && check_app_connector "$file" "$content" && ! line_allows "$content" app-connector; then
         hit_classes+=("app-connector")
         connector_hit=1
     fi
@@ -905,6 +924,7 @@ run_staged() {
                         skip_current=1
                     else
                         skip_current=0
+                        set_server_id_scope "$current_file" index
                     fi
                 else
                     if [ "$skip_current" -eq 0 ] && [ -n "$current_file" ]; then
@@ -966,6 +986,7 @@ scan_unignored_full() {
         # exemption swap would make --staged reject files --tree still exempts).
         skip_path "$f" && continue
         content="$(git show ":$f" 2>/dev/null)" || continue
+        set_server_id_scope "$f" content "$content"
         lineno=1
         while IFS= read -r line || [ -n "$line" ]; do
             scan_line "$f" "$lineno" "$line"
@@ -1001,6 +1022,7 @@ run_tree() {
                 echo "leak-classes: $DIAGNOSTIC_PATH: cannot read symlink target -- failing closed" >&2
                 exit 2
             fi
+            set_server_id_scope "$f" content "$link_target"
             scan_line "$f" 1 "$link_target"
             continue
         fi
@@ -1017,6 +1039,7 @@ run_tree() {
             exit 2
         fi
         grep -Iq '' -- "$f" 2>/dev/null || continue
+        set_server_id_scope "$f" tree
         lineno=0
         # shellcheck disable=SC2094 # $f is only read as a string value here (the
         # file it names), never opened for writing -- false positive.

@@ -1831,7 +1831,7 @@ else
 fi
 
 run_class_red_control "RED-app-connector" "app-connector" \
-    '&& check_app_connector "$file" "$content"; then' \
+    '&& check_app_connector "$file" "$content" && ! line_allows "$content" app-connector; then' \
     '&& false; then' "$r"
 
 r=$(new_repo)
@@ -1918,6 +1918,55 @@ if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector [connector path r
     pass "neither connector nor other findings expose the connector filename"
 else
     fail "a diagnostic exposed the connector filename (rc=$SCAN_RC out=$SCAN_OUT)"
+fi
+
+r=$(new_repo)
+printf '%s\n' '{"name":"user-InventedMoonLedger","status":"connected"}' > "$r/name-inventory.json"
+printf '%s\n' 'name: user-InventedMoonLedger' 'status: connected' > "$r/name-inventory.yaml"
+printf '%s\n' 'name = "user-InventedMoonLedger"' 'status = "connected"' > "$r/name-inventory.toml"
+printf '%s\n' '{"name":"user-InventedMoonLedger","status":"connected"}' > "$r/name-inventory.jsonl"
+printf 'server\tuser-InventedMoonLedger\tconnected\n' > "$r/mcp-inventory.tsv"
+printf '%s\n' 'MCP_SERVERS: [user-qmd, user-InventedMoonLedger]' > "$r/flow-list.yml"
+printf '%s\n' 'mcpServers: {user-qmd: ready, user-InventedMoonLedger: connected}' > "$r/flow-map.yaml"
+printf '%s\n' 'mcp_servers.user-InventedMoonLedger.command = "fixture"' > "$r/dotted.toml"
+printf '%s\n' '[profiles.dev.mcp_Servers.user-InventedMoonLedger]' > "$r/profile.toml"
+printf '%s\n' 'mcpServers = { name = "user-InventedMoonLedger", status = "connected" }' > "$r/inline.toml"
+printf '%s\n' '{"mcpServers":[{"name":"user-InventedMoonLedger","status":"connected"}]}' > "$r/records.json"
+printf '%s\n' '```json' '{"servers":["user-qmd","user-InventedMoonLedger"]}' '```' > "$r/fenced-inventory.md"
+printf '%s\n' '{"user-agent":"fixture","user-data":true,"id":"user-InventedMoonLedger"}' > "$r/preferences.json"
+printf '%s\n' '"user-agent": fixture' 'user-data: true' > "$r/preferences.yaml"
+printf '%s\n' '- user-InventedMoonLedger # leak-allow: app-connector test fixture' > "$r/allowed-inventory.txt"
+git -C "$r" add . || exit 2
+for target in name-inventory.json:1 name-inventory.yaml:1 name-inventory.toml:1 name-inventory.jsonl:1 \
+    mcp-inventory.tsv:1 flow-list.yml:1 flow-map.yaml:1 dotted.toml:1 profile.toml:1 inline.toml:1 records.json:1 fenced-inventory.md:2; do
+    scan "$r" --files "${target%:*}"
+    if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F "app-connector $target:"; then
+        pass "file-scoped server ID rejected at $target"
+    else
+        fail "file-scoped server ID missed at $target (rc=$SCAN_RC out=$SCAN_OUT)"
+    fi
+done
+for control in preferences.json preferences.yaml allowed-inventory.txt; do
+    scan "$r" --files "$control"
+    if [ "$SCAN_RC" -eq 0 ]; then
+        pass "non-MCP or explicitly allowed content passes in $control"
+    else
+        fail "non-MCP or explicitly allowed content was flagged in $control (rc=$SCAN_RC out=$SCAN_OUT)"
+    fi
+done
+
+r=$(new_repo)
+printf '%s\n' '{"mcpServers":[' '  "user-qmd"' ']}' > "$r/records.json"
+git -C "$r" add records.json || exit 2
+git -C "$r" -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -qm base || exit 2
+printf '%s\n' '{"mcpServers":[' '  "user-qmd",' '  {"name":"user-InventedMoonLedger","status":"connected"}' ']}' > "$r/records.json"
+git -C "$r" add records.json || exit 2
+printf '%s\n' '{"unrelated":true}' > "$r/records.json"
+scan "$r" --staged
+if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector records.json:3:'; then
+    pass "staged scope uses the unchanged MCP key in the full index blob"
+else
+    fail "staged scope missed the unchanged MCP key (rc=$SCAN_RC out=$SCAN_OUT)"
 fi
 
 echo
