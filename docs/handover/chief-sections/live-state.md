@@ -23,7 +23,10 @@ Read on demand from `chief-template.md` `## Live state`. Moved verbatim from the
 > is seeded whole in three cases: no readable manifest, a manifest row with no label, or a block
 > holding no worker span. If the history write fails, `workers:` and `last GO:` are both seeded
 > whole (a warning names the file). `last GO:` is otherwise always cut to the last GO. A malformed span of an open
-> worker is kept, so the tick reads MALFORMED. A `pool-disposition:` line inside the block is kept. A line whose every
+> worker is kept, so the tick reads MALFORMED. Every `pool-disposition:` line of the Live state is seeded after
+`workers:`, wherever it sat, except one whose key is Done or whose `wake=pr:<n>` PR is merged or `wake=done:<KEY>`
+key is Done: `next` names each on stderr and appends it to the same history file (an unreadable Jira mirror or
+merged-PR list, or a failed history write, keeps the line). A line whose every
 > target is gone (each PR it names closed or merged, each project key Done) counts as unresolved until it is rewritten, unless the
 > ticket is owned, held or blocked, and a dated PR fact written in a line is a target. A line whose open
 > parent ticket merged a slice since the line was written (after its `@<sha>` or its newest `(<LL> <MM-DD>)`

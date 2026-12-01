@@ -2424,7 +2424,7 @@ update_luna_template() {
         return 0
     fi
     if [ ! -d "$vault" ]; then
-        STATUS_luna_template="skipped"; DETAIL_luna_template="vault dir not found ($vault)$note"
+        STATUS_luna_template="skipped"; DETAIL_luna_template="LUNA_VAULT_PATH is set but is not a directory$note"
         return 0
     fi
     if [ ! -f "$upgrade" ]; then

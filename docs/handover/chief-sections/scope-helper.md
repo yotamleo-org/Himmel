@@ -11,8 +11,8 @@ are also partial-merge rows (`NEEDS-CHIEF-NOTE … merged PR`): those stay hand 
    make the file by hand) writes the best-ranked no-scope tickets (25 by default) to `<FILE>`, one JSON
    object per line: `batch` (`<UTC yyyymmddThhmm>-<first key>`, the same on every row), `key`, `rank`,
    `title`, `excerpt`. Put `<FILE>` in your scratch or bucket, never in the repo.
-2. **Helper.** Spawn one Agent per batch, `model: sonnet`, medium effort, with this section as its brief and
-   `<FILE>` as its input. It adds five fields to each row and writes nothing else (below).
+2. **Helper.** Spawn one Agent per batch, `model: sonnet`, medium effort, its prompt opening
+   `ROUTE: research`, with this section as its brief and `<FILE>` as its input. It adds five fields to each row and writes nothing else (below).
 3. **Review.** Every row defaults to `"approve": "yes"`. Edit a row's `writes`, set its `approve` to anything
    else, or delete the line. That edit and the next call are your review: an approved row is posted.
 4. **Dry run.** `bash <kit>/scope-approve.sh --dry-run --chief <session> <FILE>` prints each comment it would
