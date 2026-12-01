@@ -15,7 +15,7 @@ export function handoverRoot(
 ): string {
   const resolved = behaviourKey('HANDOVER_DIR', env, dotenvPath);
   if (resolved) {
-    if (!isDirectory(resolved)) throw new Error(`handover-path: HANDOVER_DIR='${resolved}' is not a directory`);
+    if (!isDirectory(resolved)) throw new Error('handover-path: HANDOVER_DIR is set but is not a directory');
     return resolved;
   }
   return join(primaryCheckout(), 'handovers');

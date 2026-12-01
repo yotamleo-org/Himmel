@@ -414,8 +414,13 @@ class ChiefDecision(unittest.TestCase):
     def test_a_second_declared_artifact_is_judged_beside_the_ticket_named_one(self):
         good = self.evidence.read_text()
         table = '| row | Result | Sha | Evidence |\n|---|---|---|---|\n| station check | %s | main=' + 'a'*40 + ' | timed out |\n'
-        for name, other, refusal in (('a failed row and a KEEP verdict', table % 'NOT MET' + 'VERDICT KEEP\n', 'unbound/unresolved proof'),
-                                     ('a failed row under a CLOSE verdict', table % 'NOT MET' + 'VERDICT CLOSE\n', 'unmet/skipped/error proof row'),
+        kept = self.b / 'station-control.md'
+        kept.write_text(table % 'NOT MET' + 'VERDICT KEEP\n')
+        self.write(evidence=good, tail=' evidence=' + str(kept), stamp=self.module().requirements(self.mirror / 'HIMMEL-9848.md'))
+        before = self.rows()
+        self.assertIn('PROOF-NOT-RECORDED HIMMEL-9848 recommendation=unknown', self.run_record().stdout)
+        self.assertEqual(self.rows(), before, 'a CLOSE and KEEP conflict writes no row')
+        for name, other, refusal in (('a failed row under a CLOSE verdict', table % 'NOT MET' + 'VERDICT CLOSE\n', 'unmet/skipped/error proof row'),
                                      ('a failed list item under a CLOSE verdict', good + '- **OWED** station check: needs the operator\n', 'unmet/skipped/error proof row'),
                                      ('an artifact that does not exist', None, 'No such file or directory')):
             with self.subTest(name):
