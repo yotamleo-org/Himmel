@@ -403,6 +403,9 @@ check "K8 a session doc named in a himmel file reports MOVE" yes "$(yn has_move 
 fresh; mk chains.json 8h; mkd "$D" 8h; seal; out="$(LH_HIM="$W/no-such-himmel" lib)"
 check "a missing himmel checkout keeps every non-session file (K8)" yes "$(yn has_keep chains.json K8)"
 check "a missing himmel checkout still moves a session doc" yes "$(yn has_move "$D")"
+out="$(LH_HIM="$W/no-such-himmel" lib --apply)"
+check "apply with a missing himmel checkout: the non-session control stays" yes "$(here "$FB/chains.json")"
+check "apply with a missing himmel checkout: the session doc moved" no "$(here "$FB/$D")"
 
 fresh; mk owed.jsonl 2d; mk roadmap-drift.tsv 2d; mk silent-act.state 2d; mk table.tsv 8d; seal; out="$(lib)"
 check "K9 a ledger appended within 7 days stays (owed.jsonl)" yes "$(yn has_keep owed.jsonl K9)"
@@ -417,6 +420,8 @@ check "K10 a lock file held by another process stays" yes "$(yn has_keep x.lock 
 if [ "$NOROOT" = 1 ]; then
   fresh; mk x.lock 8h; seal; chmod 000 "$FB/x.lock"; out="$(lib)"; chmod 644 "$FB/x.lock"
   check "a lock file that cannot be opened keeps its group (K10)" yes "$(yn has_keep x.lock K10)"
+  fresh; mk x.lock 8h; mkd "$D" 8h; seal; chmod 000 "$FB/x.lock"; out="$(lib --apply)"; chmod 644 "$FB/x.lock"
+  check "apply with an unopenable lock file: it stays" yes "$(here "$FB/x.lock")"
 fi
 
 fresh; mkd "$D" 8h; mk wave-w1.json 8h; mk other-wave.json 8h; mkd PROJ-5-named-2026-01-01.md 8h
@@ -429,6 +434,8 @@ check "K11 a worker doc named only in that text reports MOVE" yes "$(yn has_move
 if [ "$NOROOT" = 1 ]; then
   chmod 000 "$FB/$D"; out="$(lib)"; chmod 644 "$FB/$D"
   check "an unreadable pinned doc keeps every non-session file (K11)" yes "$(yn has_keep other-wave.json K11)"
+  chmod 000 "$FB/$D"; out="$(lib --apply)"; chmod 644 "$FB/$D"
+  check "apply with an unreadable pinned doc: the non-session control stays" yes "$(here "$FB/other-wave.json")"
 fi
 
 now_iso() { python3 -I -c 'import sys,time; print(time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time()+int(sys.argv[1]))))' "$1"; }
@@ -442,6 +449,8 @@ check "K12 and one recorded under the folder path stays (basename match)" yes "$
 check "K12 a brief whose route row is 10 days old reports MOVE" yes "$(yn has_move cloud-brief-PROJ-8.md)"
 fresh; mk cloud-brief-PROJ-7.md 8h; printf 'garbage\n' > "$FB/cloud-route.jsonl"; setat 2026-01-01 "$FB/cloud-route.jsonl"; seal; out="$(lib)"
 check "a malformed cloud-route row keeps every cloud brief" yes "$(yn has_keep cloud-brief-PROJ-7.md K12)"
+out="$(lib --apply)"
+check "apply with a malformed cloud-route row: the brief stays" yes "$(here "$FB/cloud-brief-PROJ-7.md")"
 fresh; mk cloud-brief-PROJ-7.md 8h; seal; out="$(lib)"
 check "an absent cloud-route.jsonl pins nothing" yes "$(yn has_move cloud-brief-PROJ-7.md)"
 

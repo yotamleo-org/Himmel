@@ -36,17 +36,14 @@
 # A check that cannot be read keeps what it could pin and prints `SKIP unreadable K<n>`;
 # an unreadable K1, K2 or K3 stops the bucket pass. The bucket pass needs Linux (/proc)
 # and util-linux flock, else it prints `SKIP platform` and moves nothing there.
-# Before a group's first move the librarian re-reads K1, K2, K3, K6 and K10 for each
-# member; K4, K5, K8 and K11 stay as the pass snapshot read them. A group moves whole or
-# is put back; a present .git/index.lock makes it `SKIP busy` (a member git mv refused on
-# the lock is retried every second for LIBRARIAN_BUSY_WAIT seconds, 60 by default).
-# A destination that exists gets <name>.dup-<n>. Each group's _index.md rows
-# (reason wrapped, halted, ticket-done, unfinished, chief, file, duplicate) are written
-# right after its move and a pass first gives every un-indexed file of a month folder a
-# `recovered` row. Relative links in a moved doc are rewritten; a doc that stays never is.
-# A pass holds flock on <archive>/.librarian.lock; a second pass prints `SKIP running`.
+# A group moves whole or is put back; a present .git/index.lock makes it `SKIP busy` (a
+# member git mv refused on the lock is retried every second for LIBRARIAN_BUSY_WAIT
+# seconds, 60 by default). A destination that exists gets <name>.dup-<n>. Each group's
+# _index.md rows (reason wrapped, halted, ticket-done, unfinished, chief, file, duplicate)
+# are written right after its move. A pass holds flock on <archive>/.librarian.lock; a
+# second pass prints `SKIP running`.
 #
-# Also moved, as before: <sessions-dir>/*.md older than --sessions-days (30) to
+# Also moved: <sessions-dir>/*.md older than --sessions-days (30) to
 # sessions/_archive/YYYY-MM/ and <root>/auto-arm-status-*.md older than --auto-arm-days
 # (7) to <root>/archive/auto-arm-status/YYYY-MM/; an untracked file or an existing
 # destination there is skipped with a SKIP line, a held queue lock too.

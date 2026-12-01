@@ -7,11 +7,8 @@
 #   librarian-cadence.sh status
 #   librarian-cadence.sh disarm [--dry-run]
 #
-# Cadence is every 15 minutes (cron 8,23,38,53 * * * *, registered as 900 seconds)
-# unless --every-days N says otherwise (cron 23 4 */N * *, registered as N * 86400
-# seconds). The generated runner loads HANDOVER_DIR and USER_SLUG from the checkout's
-# .env (a live value wins), unsets every LIBRARIAN_* test seam, then runs the
-# librarian. The runner is a DRY RUN (it logs the move list) unless armed with --apply: arming never makes
+# Cadence is every 15 minutes unless --every-days N says otherwise. The runner is a
+# DRY RUN (it logs the move list) unless armed with --apply: arming never makes
 # the librarian move anything by itself. Arming at all is an operator act; the
 # first live --apply needs the luna auto-committer and the Obsidian sync paused.
 #
