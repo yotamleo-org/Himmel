@@ -238,6 +238,7 @@ chief_context_worker_env_unset_names() {
         HIMMEL_ROUTE_CLASS \
         HIMMEL_ROUTE_TICKET \
         HIMMEL_ROUTE_LEG \
+        HIMMEL_VERDICT_EFFORT \
         CLAUDEX_LANE_OK \
         WORKER_SESSION_LANE \
         CADENCE_USAGE_LANE \

@@ -30,6 +30,8 @@
 SUBAGENT_CAPS_ENV=(
     "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=2"
     "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=20"
+    "CLAUDE_CODE_SUBAGENT_MODEL=sonnet"
+    "CLAUDE_CODE_SUBAGENT_EFFORT=medium"
 )
 _sc_tmp=""
 case "${BASH_SOURCE[0]}" in */*) _sc_dir="${BASH_SOURCE[0]%/*}" ;; *) _sc_dir=. ;; esac
