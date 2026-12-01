@@ -7,7 +7,7 @@
     "verdicts": {
       "allow": "permitted, no ledger requirement",
       "allow+log": "permitted; the executing tool MUST append a ledger line (JSONL: ts, corpus, provider, purpose, path, tool)",
-      "conditional": "permitted ONLY when the rule's `condition` holds; otherwise treat as deny",
+      "conditional": "permitted ONLY when the rule's `condition` holds; otherwise treat as deny. A row with `grant` is permitted only when the station switch it names is set, and its ledger line omits the path and carries no content",
       "pending-operator": "evaluates as DENY. A named operator decision is required to flip this cell; flipping it is a one-line PR on this file",
       "deny": "refused; enforcing guards fail closed"
     },
@@ -45,11 +45,11 @@
     "openrouter": { "region": "US", "note": "OpenRouter metered aggregation (scripts/claude-openrouter — Claude 1M tier on the metered path). Declared as its OWN provider, same capability slot as the other cloud engines but a DIFFERENT provider and trust boundary: content transits OpenRouter before the model vendor, so reaching a Claude model through it is NOT covered by the anthropic cell. The launcher consults this matrix as a HARD gate (no --force bypass) and requires an EXPLICIT provider:\"openrouter\" rule — a wildcard allow does not authorize the lane" },
     "alibaba": { "region": "CN-account, ap-southeast-1 endpoint", "note": "DE-LISTED 2026-07-22: not pursuing the Alibaba pilot — bad results. Vault/handover cells demoted to explicit deny; himmel-code wildcard unaffected (public code)." },
     "google-gemini": { "region": "US", "note": "DE-LISTED; keys deliberately unset" },
-    "google-gemini-api": { "region": "US", "note": "Dedicated Gemini API route; decision 1865 permits himmel-code inference only. Distinct from the hard-denied legacy google-gemini provider and the interactive google-antigravity harness." },
-    "google-gemini-batch": { "region": "US", "note": "Dedicated Gemini Batch API route; decision 1865 permits himmel-code inference only. Batch is an execution mode, not a separate purpose or permission for private content." },
+    "google-gemini-api": { "region": "US", "note": "Dedicated Gemini API route; decision 1865 permits himmel-code inference, and decision 1866 adds station-granted conditional rows (egress.google_private_corpora_ok) for salus inference, gmail inference, and voice-audio stt and inference. Distinct from the hard-denied legacy google-gemini provider and the interactive google-antigravity harness." },
+    "google-gemini-batch": { "region": "US", "note": "Dedicated Gemini Batch API route; decision 1865 permits himmel-code inference, and decision 1866 adds station-granted conditional rows (egress.google_private_corpora_ok) for salus inference, gmail inference, and voice-audio stt and inference. Batch is an execution mode, not a separate purpose." },
     "openai-api": { "region": "US", "note": "Dedicated OpenAI API route; decision 1865 permits himmel-code inference only. Separate from openai-codex and openai-chatgpt; their corpus permissions do not carry over." },
-    "google-colab": { "region": "Google-hosted", "note": "Google Colab runtime; decision 1865 permits himmel-code inference only. Running a model inside Colab is hosted content egress, not the local-ollama zero-egress route." },
-    "google-antigravity": { "region": "US", "note": "Interactive Antigravity / agy via Google trusted route (T3 Code and CLI). Distinct from API-key/hermes google-gemini, which stays de-listed and hard-denied (Decisions 1246 & 1259). Operator ruling 2026-11-28: the same verdict as anthropic on every corpus and purpose (salus stays inference only, voice-audio and gmail stay denied, adopter-repo extraction stays denied pending reviewer confirmation)" },
+    "google-colab": { "region": "Google-hosted", "note": "Google Colab runtime; decision 1865 permits himmel-code inference, and decision 1866 adds station-granted conditional rows (egress.google_private_corpora_ok) for salus inference, gmail inference, and voice-audio stt and inference. Running a model inside Colab is hosted content egress, not the local-ollama zero-egress route." },
+    "google-antigravity": { "region": "US", "note": "Interactive Antigravity / agy via Google trusted route (T3 Code and CLI). Distinct from API-key/hermes google-gemini, which stays de-listed and hard-denied (Decisions 1246 & 1259). Operator ruling 2026-11-28: the same verdict as anthropic on every corpus and purpose (salus stays inference only, adopter-repo extraction stays denied pending reviewer confirmation), plus decision 1866 station-granted conditional rows (egress.google_private_corpora_ok) for gmail inference and voice-audio stt and inference." },
     "firecrawl": { "region": "US", "note": "Web scrape/search API (api.firecrawl.dev, or a self-hosted FIRECRAWL_BASE_URL). Receives the URL (scrape) or the search query. Metered free plan; every call is ledgered in ~/.himmel/state/firecrawl-ledger.jsonl" },
     "jina-reader": { "region": "US", "note": "Keyless Jina Reader scrape (r.jina.ai/<url>). Receives the URL being fetched; no key, no metering" },
     "jina": { "region": "EU (Berlin)", "note": "Operator ruling 2026-10-14: Jina AI (owned by Elastic since 2025-10) as the remote qmd embedding and rerank backend. Full content leaves the machine (embedding documents, rerank query plus candidates). Jina legal 10.4: \"Jina AI does not use Customer request data, inputs, prompts, or uploaded content to train its models\". Distinct from jina-reader (US, keyless URL scrape). This matrix only permits; the live use stays off until the qmd fork backend is installed" },
@@ -144,9 +144,30 @@
       "why": "Operator ruling 2026-11-26 (decision 1375 R2): the GitHub Copilot CLI harness (provider copilot-cli) may take salus work, inference only. This opens the egress fence only. Every other purpose stays on the hard salus wildcard below"
     },
     {
+      "corpus": "salus", "provider": "google-gemini-api", "purpose": "inference",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Google Gemini API may take salus inference only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the salus wildcard hard deny"
+    },
+    {
+      "corpus": "salus", "provider": "google-gemini-batch", "purpose": "inference",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Google Gemini Batch may take salus inference only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the salus wildcard hard deny"
+    },
+    {
+      "corpus": "salus", "provider": "google-colab", "purpose": "inference",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Google Colab may take salus inference only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the salus wildcard hard deny"
+    },
+    {
       "corpus": "salus", "provider": "*", "purpose": "*",
       "verdict": "deny", "hard": true,
-      "why": "PHI never leaves the machine. No override exists; no operator decision can be recorded here that flips this row"
+      "why": "PHI stays denied on every other provider and purpose: only the explicit allow and conditional rows above (including the three decision 1866 station-granted Google inference rows) open specific cells, and this wildcard stays hard"
     },
     {
       "corpus": "voice-audio", "provider": "local-speech", "purpose": "stt",
@@ -164,9 +185,65 @@
       "why": "Operator ruling: captured audio never reaches OpenRouter. DEFAULT stays deny; `hard` was deliberately REMOVED per the 2026-08-15 operator ruling (A-tier provider, adopter portability) — the cell is operator-CONFIGURABLE, a deliberate ratification decision and NOT guardrail drift. Explicit row placed BEFORE the wildcard hard deny below (audio has no path for a corpus classifier, so the transit vendor is irrelevant — it stays denied)"
     },
     {
+      "corpus": "voice-audio", "provider": "google-antigravity", "purpose": "stt",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Antigravity may take voice-audio stt only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the voice-audio wildcard hard deny"
+    },
+    {
+      "corpus": "voice-audio", "provider": "google-antigravity", "purpose": "inference",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Antigravity may take voice-audio inference only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the voice-audio wildcard hard deny"
+    },
+    {
+      "corpus": "voice-audio", "provider": "google-gemini-api", "purpose": "stt",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Google Gemini API may take voice-audio stt only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the voice-audio wildcard hard deny"
+    },
+    {
+      "corpus": "voice-audio", "provider": "google-gemini-api", "purpose": "inference",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Google Gemini API may take voice-audio inference only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the voice-audio wildcard hard deny"
+    },
+    {
+      "corpus": "voice-audio", "provider": "google-gemini-batch", "purpose": "stt",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Google Gemini Batch may take voice-audio stt only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the voice-audio wildcard hard deny"
+    },
+    {
+      "corpus": "voice-audio", "provider": "google-gemini-batch", "purpose": "inference",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Google Gemini Batch may take voice-audio inference only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the voice-audio wildcard hard deny"
+    },
+    {
+      "corpus": "voice-audio", "provider": "google-colab", "purpose": "stt",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Google Colab may take voice-audio stt only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the voice-audio wildcard hard deny"
+    },
+    {
+      "corpus": "voice-audio", "provider": "google-colab", "purpose": "inference",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Google Colab may take voice-audio inference only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the voice-audio wildcard hard deny"
+    },
+    {
       "corpus": "voice-audio", "provider": "*", "purpose": "*",
       "verdict": "deny", "hard": true,
-      "why": "The salus PHI deny keys on FILE PATHS, and speech has none — a mic streaming to a cloud API bypasses the PHI perimeter entirely, because there is no path for the guard to inspect. Audio cannot be classified before it is heard, so ALL captured audio is held at the salus tier. Flipping this needs a mechanism that can prove PHI is absent from speech BEFORE it is sent; no such mechanism exists, so no operator decision can be recorded here that opens it"
+      "why": "The salus PHI deny keys on FILE PATHS, and speech has none — a mic streaming to a cloud API bypasses the PHI perimeter entirely, because there is no path for the guard to inspect. Audio cannot be classified before it is heard, so ALL captured audio is held at the salus tier: only local-speech and the eight decision 1866 station-granted Google stt and inference rows above open specific cells, openrouter keeps its configurable non-hard deny above, and every other cell stays on this hard deny"
     },
     {
       "corpus": "*", "provider": "google-gemini", "purpose": "*",
@@ -179,9 +256,37 @@
       "why": "Operator-ratified read policy (operator ruling 2026-11-27): Grokbot (xai-grokbot) may search and read gmail through the audited qmd MCP read service, scoped per key by the service's allowed collections; the service searches gmail on its own index and never as part of a default search. Full result text leaves the machine, so the executing service MUST append a ledger line per call. Read only: no write purpose is declared. Placed ahead of the gmail wildcard deny below and of every wildcard-corpus row except the hard google-gemini deny, which is a different provider."
     },
     {
+      "corpus": "gmail", "provider": "google-antigravity", "purpose": "inference",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Antigravity may take gmail inference only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the gmail wildcard deny"
+    },
+    {
+      "corpus": "gmail", "provider": "google-gemini-api", "purpose": "inference",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Google Gemini API may take gmail inference only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the gmail wildcard deny"
+    },
+    {
+      "corpus": "gmail", "provider": "google-gemini-batch", "purpose": "inference",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Google Gemini Batch may take gmail inference only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the gmail wildcard deny"
+    },
+    {
+      "corpus": "gmail", "provider": "google-colab", "purpose": "inference",
+      "verdict": "conditional",
+      "grant": "egress.google_private_corpora_ok",
+      "condition": "station opt-in: egress.google_private_corpora_ok is the JSON literal true in <passwd-home>/.himmel/config.json (absent, unreadable, malformed or symlinked = deny; no env override), evaluated via evaluateOnStation and logged without path or content",
+      "why": "Decision 1866 (2026-12-01): Google Colab may take gmail inference only on a station whose owner sets egress.google_private_corpora_ok to true; shipped default is deny. Placed directly above the gmail wildcard deny"
+    },
+    {
       "corpus": "gmail", "provider": "*", "purpose": "*",
       "verdict": "deny",
-      "why": "Every other cell for the mail archive stays closed; mail stays on local models. Placed after the hard `* x google-gemini` deny and before every other wildcard-corpus row (the `* x ollama-cloud x extraction` allow below would otherwise open it). Not hard: a future operator decision may widen it by editing one cell"
+      "why": "Every cell for the mail archive outside the xai-grokbot luna-mcp-read row and the four decision 1866 station-granted Google inference rows above stays closed. Placed after the hard `* x google-gemini` deny and before every other wildcard-corpus row (the `* x ollama-cloud x extraction` allow below would otherwise open it)"
     },
     {
       "corpus": "adopter-repo", "provider": "anthropic", "purpose": "extraction",
