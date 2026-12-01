@@ -1008,3 +1008,72 @@ test('validate-no-source-reread: neither validation path touches the projection 
   assert.equal(cli.status, 0, 'the CLI validates with the transcript sources gone');
   assert.equal(cli.v.state, 'complete');
 }));
+
+const ACTIVE = [
+  ['claude-opus-5', 4, 20, 0.20, 5, 8],
+  ['claude-sonnet-5', 2, 10, 0.10, 2.50, 4],
+  ['claude-fable-5', 8, 40, 0.20, 10, 16],
+  ['claude-mythos-5-2', 8, 40, 0.20, 10, 16],
+  ['claude-mythos-5-1', 10, 50, 0.25, 12.50, 20],
+  ['claude-opus-4-8', 5, 25, 0.50, 6.25, 10],
+  ['claude-opus-4-7', 5, 25, 0.50, 6.25, 10],
+  ['claude-sonnet-4-6', 3, 15, 0.30, 3.75, 6],
+  ['claude-haiku-4-5', 1, 5, 0.10, 1.25, 2],
+  ['gpt-daybreak-blue-latest', 4, 20, 0.40, 5, 10],
+  ['gpt-5.4-mini', 0.75, 4.50, 0.075, 0.75, 0.75],
+  ['gpt-5.4-nano', 0.20, 1.25, 0.02, 0.20, 0.20],
+  ['gpt-5-mini', 0.25, 2, 0.025, 0.25, 0.25],
+  ['gpt-5-nano', 0.05, 0.40, 0.005, 0.05, 0.05],
+  ['gemini-pro-orchestrator-neon', 3, 15, 0.15, 3, 3],
+  ['gemini-pro-orchestrator-argon', 4, 20, 0.20, 4, 4],
+  ['gemini-pro-orchestrator', 4, 20, 0.20, 4, 4],
+  ['gemini-3.5-flash', 1.50, 9, 0.15, 1.50, 1.50],
+  ['grok-4.6', 4, 12, 1, 4, 4],
+  ['grok-4.5', 4, 12, 0.60, 4, 4],
+  ['composer-2.5', 0.50, 2.50, 0.05, 0.50, 0.50],
+];
+
+for (const [model, input, output, read, w5, w1h] of ACTIVE) {
+  test(`${model} is priced at its listed rates`, () => {
+    const row = priceFor(model, rows);
+    assert.ok(row, `${model} is unpriced`);
+    assert.deepEqual([row.input, row.output, row.cacheRead, row.cacheWrite5m, row.cacheWrite1h], [input, output, read, w5, w1h]);
+  });
+}
+
+const rateOf = (model, promptTokens) => {
+  const r = priceFor(model, rows, promptTokens);
+  return r && [r.input, r.output, r.cacheRead];
+};
+
+test('a longer, more specific model id wins over its shorter prefix', () => {
+  assert.deepEqual(rateOf('claude-fable-5-1'), [10, 50, 0.25]);
+  assert.deepEqual(rateOf('claude-fable-5-2'), [8, 40, 0.20]);
+  assert.deepEqual(rateOf('claude-fable-5'), [8, 40, 0.20]);
+  assert.deepEqual(rateOf('claude-opus-5-5'), [4, 20, 0.20]);
+  assert.deepEqual(rateOf('grok-4.7-build-fast'), [6, 18, 1.50]);
+  assert.deepEqual(rateOf('grok-4.7'), [4, 12, 1]);
+  assert.deepEqual(rateOf('gemini-pro-orchestrator-neon'), [3, 15, 0.15]);
+  assert.deepEqual(rateOf('gemini-pro-orchestrator'), [4, 20, 0.20]);
+});
+
+test('xAI and Gemini 3.1 Pro tiers switch at 200,000 prompt tokens', () => {
+  assert.deepEqual(rateOf('grok-4.7', 199_999), [2, 6, 0.50]);
+  assert.deepEqual(rateOf('grok-4.7', 200_000), [4, 12, 1]);
+  assert.deepEqual(rateOf('grok-4.7-build-fast', 199_999), [4, 12, 1]);
+  assert.deepEqual(rateOf('grok-4.7-build-fast', 200_000), [6, 18, 1.50]);
+  assert.deepEqual(rateOf('grok-4.6', 199_999), [2, 6, 0.50]);
+  assert.deepEqual(rateOf('grok-4.5', 199_999), [2, 6, 0.30]);
+  assert.deepEqual(rateOf('gemini-3.1-pro', 200_000), [2, 12, 0.20]);
+  assert.deepEqual(rateOf('gemini-3.1-pro', 200_001), [4, 18, 0.40]);
+});
+
+test('every model in the OpenAI API price file is priced by the table', () => {
+  const file = JSON.parse(readFileSync(fileURLToPath(new URL('../../api-lane/openai-prices.json', import.meta.url)), 'utf8'));
+  for (const [id, p] of Object.entries(file.models)) {
+    const row = priceFor(id, rows);
+    assert.ok(row, `${id} is unpriced`);
+    assert.deepEqual([row.input, row.cacheRead, row.output], [p.input, p.cached_input, p.output], id);
+  }
+  assert.ok('gpt-daybreak-blue-latest' in file.models);
+});

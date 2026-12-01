@@ -294,3 +294,15 @@ test('an ambient OPENAI_API_KEY is not used', () => withFixture({}, async (f) =>
   assert.equal(r.code, 0, r.stderr);
   assert.equal(f.requests[0].headers.authorization, `Bearer ${KEY}`);
 }));
+
+test('prices file: every model it lists is priced by the lanes table at the same rates', async () => {
+  const { loadPrices, priceFor } = await import('../lanes/model-price.mjs');
+  const rows = loadPrices();
+  const file = JSON.parse(readFileSync(join(dirname(SUT), 'openai-prices.json'), 'utf8'));
+  assert.ok('gpt-daybreak-blue-latest' in file.models, 'gpt-daybreak-blue-latest is listed');
+  for (const [id, p] of Object.entries(file.models)) {
+    const row = priceFor(id, rows);
+    assert.ok(row, `${id} is not priced by model-prices.tsv`);
+    assert.deepEqual([row.input, row.cacheRead, row.output], [p.input, p.cached_input, p.output], id);
+  }
+});
