@@ -2439,6 +2439,10 @@ if [ "$LANE" = "native" ]; then
     case "${WORKER_SESSION_EFFORT:-}" in
         low | medium | high | xhigh | max) EFFORT_ASKED="$WORKER_SESSION_EFFORT" ;;
     esac
+    case "$NATIVE_EFFORT_FLAG" in
+        '' | low | medium | high | xhigh | max) ;;
+        *) echo "headed-arm-worker: WARNING: effort '$NATIVE_EFFORT_FLAG' is not low, medium, high, xhigh or max; the launch passes no --effort flag" >&2; NATIVE_EFFORT_FLAG="" ;;
+    esac
     EFFORT_EFFECTIVE="$NATIVE_EFFORT_FLAG"
     if [ -n "$EFFORT_ASKED" ] && [ "$EFFORT_SOURCE" != "CLAUDE_CODE_EFFORT_LEVEL" ] && [ "$EFFORT_SOURCE" != "HEADED_ARM_LAUNCHER_ENV" ] && [ "$EFFORT_EFFECTIVE" != "$EFFORT_ASKED" ]; then
         echo "headed-arm-worker: refusing launch: asked effort=$EFFORT_ASKED (WORKER_SESSION_EFFORT) but the worker would run effort=$EFFORT_EFFECTIVE (source=${EFFORT_SOURCE:-none}); set CLAUDE_CODE_EFFORT_LEVEL explicitly if that is intended" >&2

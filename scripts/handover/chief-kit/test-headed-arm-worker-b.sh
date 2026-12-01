@@ -586,6 +586,7 @@ wait_record "$d34i" || true
 env34i="$(cat "$d34i/env-record" 2>/dev/null || true)"
 check "34i full native launch, WORKER_SESSION_EFFORT=high: exit 0" "$rc" "0"
 contains "34i full native launch, WORKER_SESSION_EFFORT=high: the armed argv carries --effort high" "$(cat "$d34i/record" 2>/dev/null || true)" "--effort high"
+contains "34i full native launch, WORKER_SESSION_EFFORT=high: the env capture exists" "$env34i" "HIMMEL_CONSOLE_LEG=1"
 not_contains "34i full native launch, WORKER_SESSION_EFFORT=high: the armed process env no longer carries the effort token" "$env34i" "CLAUDE_CODE_EFFORT_LEVEL=high"
 contains "launch identity: native prompt carries resolved effort and model" \
   "$(cat "$d34i/PROJ-9999-worker-34i.worker-preface.md" 2>/dev/null || true)" \
