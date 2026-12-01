@@ -332,7 +332,9 @@ test("cost: the page renders the T3 Code card per provider and per thread, as te
   expect(html).toContain("T3 Code");
   expect(html).toContain("By provider");
   expect(html).toContain("By thread");
-  const providers = html.match(/<table[^>]*aria-label="T3 Code usage by provider"[^>]*>[\s\S]*?<\/table>/)![0];
+  const providerTable = html.match(/<table[^>]*aria-label="T3 Code usage by provider"[^>]*>[\s\S]*?<\/table>/);
+  expect(providerTable).not.toBeNull();
+  const providers = providerTable![0];
   for (const name of ["Claude", "Codex", "Antigravity", "Grok Build", "Grok", "ACP registry"]) expect(providers).toContain(`<td>${name}</td>`);
   expect(html).toContain("Build the thing");
   expect(html).toContain("$0.4");
