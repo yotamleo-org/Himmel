@@ -82,7 +82,7 @@ test('an ask row records the class, provider, effort sent and whether the model 
 
 test('a bypass row comes from record --bypass', () => {
   const ledger = fresh();
-  const r = run(ledger, ['record', '--bypass', '--kind', 'research', '--caller', 'headed-arm-worker']);
+  const r = run(ledger, ['record', '--bypass', '--route-line', 'ROUTE: research', '--caller', 'headed-arm-worker']);
   assert.equal(r.status, 0, r.stderr);
   const got = rows(ledger);
   assert.equal(got.length, 1);
@@ -192,14 +192,14 @@ test('a forged row opens nothing', () => {
 });
 
 const KEYS = new Set(['event', 'route_id', 'rule', 'table_version', 'asked', 'authority', 'pointer', 'model', 'effort', 'session', 'tool_use_id', 'key', 'time', 'refusal', 'differs', 'caller', 'recorded', 'class', 'provider', 'effort_sent', 'clamped', 'ranked']);
-const ASKED = new Set(['kind', 'ticket', 'leg', 'repo', 'phase', 'delta_class', 'head', 'model', 'effort', 'lane', 'step', 'estimate', 'agent_type']);
+const ASKED = new Set(['kind', 'ticket', 'leg', 'repo', 'phase', 'delta_class', 'head', 'model', 'effort', 'lane', 'step', 'estimate', 'agent_type', 'need_effort']);
 
 test('no row holds prompt text: every field is one the ledger names, and a Tier line keeps only its word', () => {
   const ledger = fresh();
   const prev = legDoc('PROJ-77-N1-second-2026-11-28.md');
   run(ledger, ['ask', '--no-lanes', '--kind', 'build', '--caller-model', 'opus', '--authority', 'tier-line:design: PROMPT-TEXT-ONE', '--record']);
   run(ledger, ['ask', '--no-lanes', '--kind', 'nope', '--ticket', 'PROJ-77']);
-  run(ledger, ['record', '--bypass', '--kind', 'research', '--caller', 'x']);
+  run(ledger, ['record', '--bypass', '--route-line', 'ROUTE: research', '--caller', 'x']);
   helper(ledger, stepLine(prev), ['--tool-use-id', 'toolu_p', '--session', 's']);
   helper(ledger, 'ROUTE: research PROMPT-TEXT-TWO', ['--tool-use-id', 'toolu_q', '--session', 's']);
   const text = readFileSync(ledger, 'utf8');
