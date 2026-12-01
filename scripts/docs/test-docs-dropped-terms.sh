@@ -227,7 +227,6 @@ docs/internals/harness-compat.md	command text is **PowerShell** (`Get-Content`, 
 docs/internals/harness-compat.md	is itself a Codex compat alias (Claude-engine), which is why the `PowerShell`
 docs/internals/harness-compat.md	runs hooks through Git Bash (`bash -c`) with `CLAUDE_PROJECT_DIR`/`CLAUDE_PLUGIN_ROOT`
 docs/internals/harness-compat.md	himmel-ops / codex / qmd) on this Windows box: 51 replayed, **every one ≤1.0s**,
-docs/internals/harness-compat.md	| `end-session-wiki.sh` | NA by choice | self-guards off on Windows and its config path is Claude-scoped (see the Codex caveats above) |
 docs/internals/harness-compat.md	  stderr is forwarded, the chain always exits 0. It also resolves Git Bash
 docs/internals/harness-compat.md	  itself, which a bare `bash` spawned by hermes on Windows would not (the
 docs/internals/harness-compat.md	  `System32\bash.exe` WSL-stub trap).
