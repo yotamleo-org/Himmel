@@ -17,7 +17,9 @@ set -uo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 WATCH="$SCRIPT_DIR/upstream-watch.sh"
 
-fixture=$(mktemp -d "${TMPDIR:-/tmp}/upstream-watch-code.XXXXXX") || exit 1
+# shellcheck source=../lib/himmel-tmp.sh
+. "$SCRIPT_DIR/../lib/himmel-tmp.sh" || exit 1
+fixture=$(himmel_tmp_mkdir upstream-watch-code) || exit 1
 trap 'rm -rf "$fixture"' EXIT
 mkdir -p "$fixture/upstreams" "$fixture/lib" || exit 1
 cp "$WATCH" "$fixture/upstreams/upstream-watch.sh" || exit 1
