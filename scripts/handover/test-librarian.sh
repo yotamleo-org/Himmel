@@ -551,6 +551,11 @@ out="$(lib --apply)"; rc=$?
 check "an archive month folder that is a symlink is refused: the doc stays" yes "$(here "$FB/$D")"
 check "and nothing lands outside the bucket" 0 "$(count_top "$W/outside$FN")"
 check "and the refusal exits 1" 1 "$rc"
+fresh; mkd "$D" 8h; seal; mkdir -p "$W/outside$FN"; ln -s "$W/outside$FN" "$FB/archive"
+out="$(lib --apply)"; rc=$?
+check "an archive folder that is a symlink stops the bucket pass: SKIP unreadable archive" yes "$(yn has_line '^SKIP unreadable archive')"
+check "and the doc stays with nothing written outside the bucket" "yes 0" "$(here "$FB/$D") $(count_top "$W/outside$FN")"
+check "and the pass exits 0" 0 "$rc"
 fresh; mkd "$D" 8h; mk "${D%.md}.out" 8h; seal
 printf '#!/usr/bin/env bash\ncase " $* " in *" ls-files "*) echo "stub: refused" >&2; exit 1 ;; esac\nexec %q "$@"\n' "$REAL_GIT" > "$W/gitls$FN.sh"; chmod +x "$W/gitls$FN.sh"; LH_GIT="$W/gitls$FN.sh"
 out="$(lib --apply)"

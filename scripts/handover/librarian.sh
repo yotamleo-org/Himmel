@@ -229,7 +229,7 @@ def git(args):
 def tracked_set(d):
     r = git(["-C", d, "ls-files", "-z"])
     if r.returncode != 0:
-        if git(["-C", d, "rev-parse", "--git-dir"]).returncode != 0:
+        if "not a git repository" in git(["-C", d, "rev-parse", "--git-dir"]).stderr:
             return set()
         return None
     return set(x for x in r.stdout.split("\0") if x)
@@ -391,6 +391,9 @@ class F:
 
 
 pass_lock_fd = None
+if bucket_pass and any(os.path.islink(d) for d in (archive_dir, launch_dir, brief_dir)):
+    say_unreadable("archive")
+    bucket_pass = False
 if apply:
     if bucket_pass:
         try:
@@ -830,7 +833,7 @@ if bucket_pass:
         g["members"] = sorted(g["members"] + aux)
     if joined_by:
         single_groups = [sg for sg in single_groups if sg["members"][0] not in joined_by]
-    pinned_labels = set(row_label[s] for s in primaries if s in row_label and group_base.get(s))
+    pinned_labels = set(row_label[s] for s in primaries if s in row_label and (group_base.get(s) or s in uncited_keys))
     for sg in single_groups:
         path = sg["members"][0]
         lab = label_of_aux(files[path].name)
@@ -952,16 +955,12 @@ def git_retry(args):
 
 
 def rename_noreplace(src, dst):
+    os.link(src, dst)
     try:
-        os.link(src, dst)
-    except FileExistsError:
-        raise
+        os.unlink(src)
     except OSError:
-        if os.path.lexists(dst):
-            raise FileExistsError(dst)
-        os.rename(src, dst)
-        return
-    os.unlink(src)
+        os.unlink(dst)
+        raise
 
 
 def move_one(src, dst, tracked):
