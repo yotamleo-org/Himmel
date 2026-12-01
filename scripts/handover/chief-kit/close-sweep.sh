@@ -308,12 +308,23 @@ drop_plugin_entries() {
     printf '%s\n' "$new_json" | atomic_write "$ipjson"
 }
 
+drop_gone_entries() {
+    local w
+    while IFS= read -r w; do
+        [ -n "$w" ] || continue
+        ! path_gone "$w" || drop_plugin_entries "$w" || log "WARN cannot drop the plugin entries of $w from installed_plugins.json"
+    done <<EOF2
+$1
+EOF2
+}
+
 phase_b() {
     local repos repo rec n plan wt branch tip doc row cache res_count all wts wt_count idx=0 pr_rc kind
     while IFS= read -r rec; do
         [ -n "$rec" ] || continue
         if [ -z "$(rf "$rec" repo)" ]; then
             log "$(basename "$rec" .json): the record names no repo - prune skipped"
+            drop_gone_entries "$(rf "$rec" worktrees)"
             finish "$rec" "done" prune skipped-no-repo
         fi
     done < "$READY"
@@ -331,6 +342,7 @@ phase_b() {
             wt_count=$(printf '%s\n' "$wts" | awk 'NF { n++ } END { print n + 0 }')
             if [ "$wt_count" -ne 1 ]; then
                 log "$(basename "$rec" .json): the doc names $wt_count worktree path(s) - prune skipped, never guessing"
+                drop_gone_entries "$wts"
                 finish "$rec" "done" prune "skipped:worktrees=$wt_count"
                 continue
             fi
@@ -378,6 +390,7 @@ phase_b() {
             case "$PRUNE_RESULT" in
                 failed)
                     log "PRUNE-FAILED $wt"
+                    ! path_gone "$wt" || drop_plugin_entries "$wt" || log "WARN cannot drop the plugin entries of $wt from installed_plugins.json"
                     sed 's/^/close-sweep:   /' "$RUN_DIR/prune.out"
                     finish "$rec" failed prune failed ;;
                 kept:pr-cache-refused)
