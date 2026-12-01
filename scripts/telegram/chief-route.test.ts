@@ -4129,8 +4129,11 @@ test("J11676 restore leaves the sealed kind's sources and restores the other kin
   s2Append(t.html, 1);
   s2Append(t.plan, 1);
   expect((await s2Pack(t)).err).toBe("");
-  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
-  const verdict = `${t.a}.critic-spec-r6.md`;
+  const verdict = `${t.a}.critic-r6-spec.md`;
+  const token = namedTokenOf(t.specs, "spec", 5);
+  preSeal(verdict, [t.a], "SPEC FINDINGS 1", [markerFor(t.specs, CAP_KEY, "spec", 6),
+    "- **M2** (major; reopens M1) still open", `NAMED-OPEN M1 ${token} -> M2`]);
+  expect((await routeCli("critic-round-check", verdict, t.a)).err).toBe("");
   s2Append(t.a, 1);
   const kept = [t.a, t.html, verdict].map(path => readFileSync(path, "utf8"));
   expect((await s2Pack(t, "--after-check")).err).toContain("--restore");

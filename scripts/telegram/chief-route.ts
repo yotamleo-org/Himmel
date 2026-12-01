@@ -2380,7 +2380,8 @@ async function countClosure(specs: string, scope: ClosureScope): Promise<Closure
 }
 
 function sealedClosureSources(rows: Rows, scope: ClosureScope, rounds: LedgerRow[]): string[] {
-  const completed = rounds.filter(r => Number(r.round) === scope.round && scope.verdicts.includes(String(r.verdict_path)) &&
+  const kinds = new Set(scope.verdicts.map(path => CRITIC_FILE.exec(basename(path))?.[2]));
+  const completed = rounds.filter(r => Number(r.round) === scope.round && kinds.has(r.critic) &&
     (scope.epoch === undefined || (Number(r.epoch) || 0) === scope.epoch));
   const seals = completed.flatMap(r => {
     const epoch = Number(r.epoch) || 0;
