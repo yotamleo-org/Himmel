@@ -1,0 +1,599 @@
+{
+  "version": 1,
+  "about": "Paths describe candidate homes and configuration sources. Identical link and target paths denote direct discovery. Reported results are model-visible lists from the named T3 threads. The version strings identify station CLI binaries on 2026-12-01. The live harness versions were not visible. A source marked not visible has no reported skill from that folder.",
+  "antigravityFence": "Owed: in an Antigravity profile thread, open a linked SKILL.md and run a linked skill script using a scratch Gemini-shaped home.",
+  "harnesses": [
+    {
+      "id": "claude",
+      "home": "~/.claude",
+      "rulesHome": "~/.claude",
+      "skills": [
+        {
+          "link": "~/.claude/skills",
+          "target": "~/.claude/skills"
+        },
+        {
+          "link": ".claude/skills",
+          "target": ".claude/skills"
+        },
+        {
+          "link": ".claude/commands",
+          "target": ".claude/commands"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "~/.claude.json",
+          "note": "User configuration."
+        },
+        {
+          "path": "<plugin>/.mcp.json",
+          "note": "Enabled plugin configuration."
+        },
+        {
+          "path": "--mcp-config <profile-file>",
+          "note": "With --strict-mcp-config, the profile uses its own list."
+        },
+        {
+          "path": "T3-injected t3-code",
+          "note": "Server supplied by T3."
+        }
+      ],
+      "probe": {
+        "date": "2026-12-01",
+        "sessionId": "mcp:db238cda-317d-4b78-8152-b9b13408f9ae",
+        "harnessVersion": "Claude Code 2.1.333",
+        "status": "reported",
+        "results": {
+          "modelSessionId": "f8a48916-e141-4846-bb16-eb6afc118af2",
+          "skills": [
+            "graphify",
+            "test-audit",
+            "backlog-reconcile",
+            "check-ci",
+            "chief",
+            "claude-md-audit",
+            "clean_garden",
+            "cr-scores",
+            "drift-fix",
+            "fork-resync",
+            "handover-flush",
+            "handover-link",
+            "handover-resume-armed",
+            "lanes",
+            "obsidian-health",
+            "pr-check",
+            "prose-audit",
+            "quiet-run",
+            "retitle",
+            "shell-lint",
+            "skill-find",
+            "worktree",
+            "adversarial-verify",
+            "himmel-ops:chief",
+            "himmel-ops:himmel-doctor",
+            "lean-skills:brainstorming",
+            "lean-skills:context7-mcp",
+            "lean-skills:executing-plans",
+            "lean-skills:finishing-a-development-branch",
+            "lean-skills:grilling",
+            "lean-skills:receiving-code-review",
+            "lean-skills:requesting-code-review",
+            "lean-skills:subagent-driven-development",
+            "lean-skills:systematic-debugging",
+            "lean-skills:test-driven-development",
+            "lean-skills:using-git-worktrees",
+            "lean-skills:verification-before-completion",
+            "lean-skills:writing-plans",
+            "lean-skills:writing-skills",
+            "qmd:qmd",
+            "handover:handover",
+            "himmel-ops:docs-reviewer",
+            "himmel-ops:effort-assess",
+            "himmel-ops:memory-compound",
+            "himmel-ops:minerva",
+            "himmel-ops:pr-check",
+            "himmel-ops:release-manager",
+            "himmel-ops:stuck-playbook",
+            "himmel-ops:ticket-standard",
+            "himmel-ops:vm",
+            "find-docs:find-docs",
+            "graphify:graphify",
+            "dataviz",
+            "artifact-design",
+            "artifact-diagramming",
+            "artifact-capabilities",
+            "update-config",
+            "keybindings-help",
+            "code-review",
+            "simplify",
+            "fewer-permission-prompts",
+            "claude-approvals",
+            "loop",
+            "schedule",
+            "claude-api",
+            "workflow-authoring",
+            "run",
+            "plugin-authoring",
+            "init",
+            "security-review",
+            "anthropic-skills:built-in-browser",
+            "anthropic-skills:chrome-browser",
+            "anthropic-skills:computer-use",
+            "anthropic-skills:deep-research",
+            "anthropic-skills:docs",
+            "anthropic-skills:docx",
+            "anthropic-skills:google-workspace",
+            "anthropic-skills:import-memory",
+            "anthropic-skills:morning",
+            "anthropic-skills:pdf",
+            "anthropic-skills:pptx",
+            "anthropic-skills:setup-writing-style",
+            "anthropic-skills:skill-creator",
+            "anthropic-skills:xlsx"
+          ],
+          "duplicateSkillNames": "No exact duplicates. Shared base names: graphify, pr-check, chief.",
+          "mcpServers": [
+            "obsidian-vault",
+            "plugin:qmd:qmd",
+            "t3-code"
+          ],
+          "rules": [
+            "CLAUDE.md",
+            "~/.claude/CLAUDE.md",
+            "~/.claude/RTK.md",
+            "~/.claude/projects/<project>/memory/MEMORY.md"
+          ],
+          "skillSources": {
+            "~/.agents/skills": "not visible",
+            "~/.gemini/config/skills": "not visible",
+            "~/.gemini/antigravity-cli/skills": "not visible",
+            "~/.codex/skills": "not visible",
+            "~/.cursor": "not visible",
+            ".agents/skills": "not visible",
+            ".claude/skills": "not visible"
+          }
+        }
+      }
+    },
+    {
+      "id": "codex",
+      "home": "~/.codex",
+      "rulesHome": "~/.codex",
+      "skills": [
+        {
+          "link": ".agents/skills",
+          "target": ".agents/skills"
+        },
+        {
+          "link": "~/.agents/skills",
+          "target": "~/.agents/skills"
+        },
+        {
+          "link": "~/.codex/skills",
+          "target": "~/.codex/skills"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "~/.codex/config.toml",
+          "note": "[mcp_servers.*] user configuration."
+        },
+        {
+          "path": "T3-injected t3-code",
+          "note": "Server supplied by T3."
+        }
+      ],
+      "probe": {
+        "date": "2026-12-01",
+        "sessionId": "mcp:8057bf8d-ee06-4d60-a266-cd04b581135d",
+        "harnessVersion": "codex-cli 0.172.0",
+        "status": "reported",
+        "results": {
+          "skills": [
+            "imagegen",
+            "openai-docs",
+            "skill-creator",
+            "skill-installer",
+            "clean",
+            "clean-garden",
+            "context-hop",
+            "cr-scores",
+            "handover-arm-resume",
+            "handover-commit",
+            "handover-flush",
+            "handover-link",
+            "handover-pr-merge",
+            "handover-pr-open",
+            "luna-backfill",
+            "pipeline-cadence",
+            "pr-check",
+            "quiet-run",
+            "retitle",
+            "shell-lint",
+            "skill-find",
+            "worktree",
+            "app-6982cfb482bc81918416ec35e7cc90e5:shop",
+            "app-6a3293e129088191abf0875820e839da:higgsfield",
+            "app-6a3293e129088191abf0875820e839da:website-builder",
+            "app-6a83901dde988191b3f3cefdcc19acfa:capture-tasks-from-meeting-notes",
+            "app-6a83901dde988191b3f3cefdcc19acfa:generate-status-report",
+            "app-6a83901dde988191b3f3cefdcc19acfa:jira-sprint-dashboard",
+            "app-6a83901dde988191b3f3cefdcc19acfa:search-company-knowledge",
+            "app-6a83901dde988191b3f3cefdcc19acfa:spec-to-backlog",
+            "app-6a83901dde988191b3f3cefdcc19acfa:triage-issue",
+            "deep-research",
+            "documents:documents",
+            "find-skills",
+            "google-drive:google-docs",
+            "google-drive:google-drive",
+            "google-drive:google-drive-comments",
+            "google-drive:google-sheets",
+            "google-drive:google-slides",
+            "graphify",
+            "handover:handover",
+            "himmel-ops:docs-reviewer",
+            "himmel-ops:effort-assess",
+            "himmel-ops:memory-compound",
+            "himmel-ops:minerva",
+            "himmel-ops:pr-check",
+            "himmel-ops:release-manager",
+            "himmel-ops:stuck-playbook",
+            "himmel-ops:ticket-standard",
+            "himmel-ops:vm",
+            "obsidian-triage:contra",
+            "obsidian-triage:grow-feed-log",
+            "obsidian-triage:luna-ingest",
+            "obsidian-triage:luna-upgrade",
+            "obsidian-triage:luna-upgrade-all",
+            "obsidian-triage:luna-vitals-extract",
+            "obsidian-triage:roadmap-clips",
+            "obsidian-triage:source-command-deepen-subject",
+            "obsidian-triage:source-command-read-link",
+            "obsidian-triage:source-command-watch-youtube",
+            "obsidian-triage:telegram-clip",
+            "obsidian-triage:vault-lint",
+            "obsidian:defuddle",
+            "obsidian:json-canvas",
+            "obsidian:knap",
+            "obsidian:obsidian-bases",
+            "obsidian:obsidian-cli",
+            "obsidian:obsidian-headless",
+            "obsidian:obsidian-markdown",
+            "pages:maintain-space",
+            "pages:manage-schedules",
+            "pages:organize-space",
+            "pages:write-page",
+            "pdf:pdf",
+            "plugin-management:plugin-management",
+            "presentations:Presentations",
+            "sites:sites",
+            "sites:sites-remix",
+            "skill-creator:skill-creator",
+            "spreadsheets:Spreadsheets",
+            "spreadsheets:excel-live-control",
+            "superpowers:brainstorming",
+            "superpowers:diagnosing-superpowers",
+            "superpowers:dispatching-parallel-agents",
+            "superpowers:executing-plans",
+            "superpowers:finishing-a-development-branch",
+            "superpowers:receiving-code-review",
+            "superpowers:requesting-code-review",
+            "superpowers:subagent-driven-development",
+            "superpowers:systematic-debugging",
+            "superpowers:test-driven-development",
+            "superpowers:using-git-worktrees",
+            "superpowers:using-superpowers",
+            "superpowers:verification-before-completion",
+            "superpowers:writing-plans",
+            "superpowers:writing-skills",
+            "tailscale:tailscale",
+            "template-creator:template-creator",
+            "visualize:visualize",
+            "work-pets:create-pet",
+            "work-pets:pets",
+            "work-pets:update-pet"
+          ],
+          "duplicateSkillNames": "skill-creator and skill-creator:skill-creator were reported as a shared base name.",
+          "mcpServers": [
+            "mcp__codex_apps__atlassian",
+            "mcp__codex_apps__chatgpt_space",
+            "mcp__codex_apps__codex_document_control",
+            "mcp__codex_apps__github",
+            "mcp__codex_apps__gmail",
+            "mcp__codex_apps__google_calendar",
+            "mcp__codex_apps__google_contacts",
+            "mcp__codex_apps__google_drive",
+            "mcp__codex_apps__higgsfield",
+            "mcp__codex_apps__home_connect",
+            "mcp__codex_apps__hotline",
+            "mcp__codex_apps__kleinanzeigen",
+            "mcp__codex_apps__pets",
+            "mcp__codex_apps__plugin_management",
+            "mcp__codex_apps__safety_settings",
+            "mcp__codex_apps__search_service",
+            "mcp__codex_apps__shop",
+            "mcp__codex_apps__sites",
+            "mcp__codex_apps__slack",
+            "mcp__node_repl",
+            "mcp__obsidian_vault",
+            "mcp__qmd",
+            "mcp__t3_code"
+          ],
+          "rules": [
+            "AGENTS.md"
+          ],
+          "skillSources": {
+            "~/.agents/skills": "not visible",
+            "~/.gemini/config/skills": "not visible",
+            "~/.gemini/antigravity-cli/skills": "not visible",
+            "~/.codex/skills": "reported",
+            "~/.cursor": "not visible",
+            ".agents/skills": "reported",
+            ".claude/skills": "not visible"
+          }
+        }
+      }
+    },
+    {
+      "id": "grok-build",
+      "home": "~/.cursor",
+      "rulesHome": null,
+      "skills": [
+        {
+          "link": "~/.cursor",
+          "target": "~/.cursor"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "~/.cursor/mcp.json",
+          "note": "Cursor SDK configuration path from the design inventory."
+        },
+        {
+          "path": "T3-injected t3-code",
+          "note": "Server supplied by T3."
+        }
+      ],
+      "probe": {
+        "date": "2026-12-01",
+        "sessionId": "mcp:1f6ee2ea-7d0d-4e02-b72c-d45686c792db",
+        "status": "not run",
+        "failure": "Cursor Agent SDK worker.register failed"
+      }
+    },
+    {
+      "id": "grok",
+      "home": "~/.grok",
+      "rulesHome": null,
+      "skills": [
+        {
+          "link": "~/.agents/skills",
+          "target": "~/.agents/skills"
+        },
+        {
+          "link": ".agents/skills",
+          "target": ".agents/skills"
+        },
+        {
+          "link": ".claude/skills",
+          "target": ".claude/skills"
+        },
+        {
+          "link": "~/.grok/bundled/skills",
+          "target": "~/.grok/bundled/skills"
+        },
+        {
+          "link": "~/.grok/managed-skills",
+          "target": "~/.grok/managed-skills"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "T3-injected t3-code",
+          "note": "Server supplied by T3."
+        }
+      ],
+      "probe": {
+        "date": "2026-12-01",
+        "sessionId": "mcp:d5ffe672-c847-43a8-b6b2-1155fd72e15e",
+        "harnessVersion": "grok 2.0.6 (build 945b2101f8a1)",
+        "status": "reported",
+        "results": {
+          "skills": [
+            "graphify",
+            "test-audit",
+            "clean-garden",
+            "clean",
+            "context-hop",
+            "cr-scores",
+            "handover-arm-resume",
+            "handover-commit",
+            "handover-flush",
+            "handover-link",
+            "handover-pr-merge",
+            "handover-pr-open",
+            "luna-backfill",
+            "pipeline-cadence",
+            "pr-check",
+            "quiet-run",
+            "retitle",
+            "shell-lint",
+            "skill-find",
+            "worktree",
+            "built-in-browser",
+            "chrome-browser",
+            "computer-use",
+            "docs",
+            "google-workspace",
+            "import-memory",
+            "morning",
+            "setup-writing-style",
+            "artifact-emulator",
+            "deep-research",
+            "find-skills",
+            "create-workflow",
+            "imagine",
+            "imagine-video",
+            "learn",
+            "long-running-background-tasks",
+            "migrate-workflow",
+            "build-with-ai",
+            "create-skill",
+            "docx",
+            "pdf",
+            "pptx",
+            "resume-claude",
+            "resume-codex",
+            "resume-cursor",
+            "resume-grok",
+            "skill-design-principles",
+            "statusline",
+            "threejs-frame-conventions",
+            "loop",
+            "graphify",
+            "handover",
+            "docs-reviewer",
+            "effort-assess",
+            "memory-compound",
+            "minerva",
+            "release-manager",
+            "stuck-playbook",
+            "ticket-standard",
+            "vm",
+            "brainstorming",
+            "context7-mcp",
+            "executing-plans",
+            "finishing-a-development-branch",
+            "grilling",
+            "receiving-code-review",
+            "requesting-code-review",
+            "subagent-driven-development",
+            "systematic-debugging",
+            "test-driven-development",
+            "using-git-worktrees",
+            "verification-before-completion",
+            "writing-plans",
+            "writing-skills",
+            "qmd"
+          ],
+          "duplicateSkillNames": "graphify and pr-check, each reported twice.",
+          "mcpServers": [
+            "qmd",
+            "obsidian-vault",
+            "context7",
+            "user-Gmail",
+            "user-Google-calendar",
+            "user-Google-drive",
+            "user-Atlassian",
+            "user-Google-docs",
+            "user-Google-sheets",
+            "user-X",
+            "user-Higgsfield",
+            "user-Firecrawl",
+            "user-Sonos",
+            "user-Slack",
+            "user-Vercel",
+            "user-Cloudflare",
+            "t3-code",
+            "cursor"
+          ],
+          "rules": [
+            "CLAUDE.md",
+            "AGENTS.md"
+          ],
+          "skillSources": {
+            "~/.agents/skills": "reported",
+            "~/.gemini/config/skills": "not visible",
+            "~/.gemini/antigravity-cli/skills": "not visible",
+            "~/.codex/skills": "not visible",
+            "~/.cursor": "not visible",
+            ".agents/skills": "reported",
+            ".claude/skills": "reported"
+          }
+        }
+      }
+    },
+    {
+      "id": "antigravity",
+      "home": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>",
+      "rulesHome": "~/.gemini",
+      "skills": [
+        {
+          "link": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>/config/skills",
+          "target": "~/.gemini/config/skills"
+        },
+        {
+          "link": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>/antigravity-cli/skills",
+          "target": "~/.gemini/antigravity-cli/skills"
+        },
+        {
+          "link": ".agents/skills",
+          "target": ".agents/skills"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>/config/mcp_config.json",
+          "note": "Profile configuration written by himmel-update."
+        },
+        {
+          "path": "T3-injected t3-code",
+          "note": "Server supplied by T3."
+        }
+      ],
+      "probe": {
+        "date": "2026-12-01",
+        "sessionId": "mcp:87e98a0c-374c-4090-8fca-7186a14821d6",
+        "harnessVersion": "agy 1.5.21",
+        "status": "reported",
+        "results": {
+          "modelSessionId": "f9a11d98-3bf9-4ae1-847c-cd6444df636e",
+          "skills": [
+            "agy-customizations",
+            "antigravity-guide",
+            "clean",
+            "clean-garden",
+            "context-hop",
+            "conversations",
+            "cr-scores",
+            "deep-research",
+            "handover-arm-resume",
+            "handover-commit",
+            "handover-flush",
+            "handover-link",
+            "handover-pr-merge",
+            "handover-pr-open",
+            "luna-backfill",
+            "pipeline-cadence",
+            "quiet-run",
+            "retitle",
+            "run-workflow",
+            "shell-lint",
+            "skill-find",
+            "swarm_monitor",
+            "swarm_pane",
+            "worktree"
+          ],
+          "duplicateSkillNames": "No duplicate names reported.",
+          "mcpServers": [
+            "t3-code"
+          ],
+          "rules": [
+            "AGENTS.md",
+            ".agents/rules/himmel-lane.md"
+          ],
+          "skillSources": {
+            "~/.agents/skills": "reported",
+            "~/.gemini/config/skills": "not visible",
+            "~/.gemini/antigravity-cli/skills": "not visible",
+            "~/.codex/skills": "not visible",
+            "~/.cursor": "not visible",
+            ".agents/skills": "reported",
+            ".claude/skills": "not visible"
+          }
+        }
+      }
+    }
+  ]
+}
