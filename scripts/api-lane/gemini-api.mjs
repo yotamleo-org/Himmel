@@ -4,31 +4,42 @@
 // HIMMEL_GEMINI_ACCOUNT, under the same cap / reserve / settle ledger as the Anthropic and OpenAI API lanes
 // (scripts/lib/api-credit-state.mjs), kept on its own roster so the three never share an account.
 //
-// Usage: node gemini-api.mjs -p [prompt] --model M --max-budget-usd N [--output-format text|json]
-//                            [--effort minimal|low|medium|high] [--append-system-prompt-file F]  (no other flags)
+// Usage: node gemini-api.mjs -p [prompt] --model M --max-budget-usd N --corpus C --purpose P
+//                            [--output-format text|json] [--effort minimal|low|medium|high]
+//                            [--append-system-prompt-file F]  (no other flags)
 //        With no prompt after -p the prompt is read from stdin (a TTY and a prompt over 8 MiB are refused).
 // Env:   HIMMEL_API_LANE=on  HIMMEL_GEMINI_ACCOUNT=<A|B|C|D>   (auto is not supported)
 //        [HIMMEL_GEMINI_CREDIT_CONFIG=<roster>] default ~/.himmel/state/api-credit-gemini/config.json
-//        [HIMMEL_GEMINI_BASE_URL=<url>] test seam, default https://generativelanguage.googleapis.com/v1beta
+//        [HIMMEL_GEMINI_BASE_URL=<url>] loopback-only test seam, default https://generativelanguage.googleapis.com/v1beta
 //        [HIMMEL_API_CALL_TIMEOUT_S=<seconds>] the call is aborted at this age (default 3600)
 //        The key is read only from key-<account>.env beside the roster's ledger (one line, GEMINI_API_KEY=<key>,
-//        a regular file, mode 600, owned by the caller). GEMINI_API_KEY and GOOGLE_API_KEY in the environment are
-//        never used. The key travels only in the x-goog-api-key header: never in a URL, a log, a command line or a file.
-//        The roster should set enforce_budget true and a cap_usd under the AI Studio project spend cap.
+//        a regular file opened without following symlinks, mode 600, owned by the caller). GEMINI_API_KEY and
+//        GOOGLE_API_KEY in the environment are never used. The key travels only in the x-goog-api-key header: never
+//        in a URL, a log, a command line or a file.
+//        The roster must set enforce_budget true and cap_usd at or under 75.000000 (the AI Studio spend cap).
+//        Both launchers check --corpus and --purpose and the full outbound payload against scripts/guardrails/egress-matrix.json
+//        before reading the key or reserving credit.
 // The spend is bounded before the request: maxOutputTokens (thinking tokens count toward it) is derived from the
 //        budget, the model's output price and an upper bound of the input size, so a call cannot cost more than
 //        --max-budget-usd. Cached input (implicit caching) is billed at the cached rate, thinking tokens as output.
 // Exit:  0 the response completed; 1 the call failed or the response was incomplete (cost settled where known);
 //        2 a refusal before any request; 6 the account's key was rejected;
 //        124 the call timed out (cost unknown, the reservation is marked unknown).
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, constants as fsConstants, existsSync, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 import { configuredAccount, creditState } from '../lib/api-credit-state.mjs';
+
+const require = createRequire(import.meta.url);
+const { phiListPaths } = require('../guardrails/phi-list-paths.cjs');
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const MAX_PROMPT = 8 * 1024 * 1024;
+const MAX_GOOGLE_CAP = 75000000n;
+const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 const MAX_OUT_CAP = 65536;
 const MIN_OUT = 16;
 const EFFORTS = ['minimal', 'low', 'medium', 'high'];
@@ -56,7 +67,7 @@ export function checkModel(model) {
 }
 
 function parseArgs(argv) {
-  const o = { prompt: undefined, model: '', budget: '', format: 'text', effort: '', sysFile: '', p: false };
+  const o = { prompt: undefined, model: '', budget: '', corpus: '', purpose: '', format: 'text', effort: '', sysFile: '', p: false };
   const value = (i, flag) => {
     const v = argv[i + 1];
     if (v === undefined || v.startsWith('--')) refuse(`${flag} needs a value`);
@@ -69,12 +80,16 @@ function parseArgs(argv) {
       if (argv[i + 1] !== undefined && !argv[i + 1].startsWith('--')) o.prompt = argv[++i];
     } else if (a === '--model') o.model = value(i++, a);
     else if (a === '--max-budget-usd') o.budget = value(i++, a);
+    else if (a === '--corpus') o.corpus = value(i++, a);
+    else if (a === '--purpose') o.purpose = value(i++, a);
     else if (a === '--output-format') o.format = value(i++, a);
     else if (a === '--effort') o.effort = value(i++, a);
     else if (a === '--append-system-prompt-file') o.sysFile = value(i++, a);
     else refuse(`unsupported flag ${a.slice(0, 40)}`);
   }
   if (!o.p) refuse('-p is required');
+  if (!o.corpus) refuse('--corpus is required');
+  if (!o.purpose) refuse('--purpose is required');
   if (!['text', 'json'].includes(o.format)) refuse('--output-format must be text or json');
   if (o.effort && !EFFORTS.includes(o.effort)) refuse(`--effort must be one of ${EFFORTS.join(', ')}`);
   checkModel(o.model);
@@ -96,13 +111,26 @@ async function readStdin() {
 
 function readKey(dir, letter) {
   const path = join(dir, `key-${letter}.env`);
-  let st;
-  try { st = lstatSync(path); } catch { refuse(`no key file for account ${letter}`); }
-  if (!st.isFile()) refuse(`key file for account ${letter} is not a regular file`);
-  if ((st.mode & 0o777) !== 0o600) refuse(`key file for account ${letter} must be mode 600`);
-  if (st.uid !== process.getuid()) refuse(`key file for account ${letter} is not owned by the caller`);
+  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
+  let fd;
+  try { fd = openSync(path, flags); } catch (e) {
+    if (e?.code === 'ELOOP') refuse(`key file for account ${letter} is a symlink`);
+    if (e?.code === 'ENOENT') refuse(`no key file for account ${letter}`);
+    refuse(`key file for account ${letter} is unreadable`);
+  }
   let text;
-  try { text = readFileSync(path, 'utf8'); } catch { refuse(`key file for account ${letter} is unreadable`); }
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) refuse(`key file for account ${letter} is not a regular file`);
+    if ((st.mode & 0o777) !== 0o600) refuse(`key file for account ${letter} must be mode 600`);
+    if (st.uid !== process.getuid()) refuse(`key file for account ${letter} is not owned by the caller`);
+    text = readFileSync(fd, 'utf8');
+  } catch (e) {
+    if (e instanceof Refusal) throw e;
+    refuse(`key file for account ${letter} is unreadable`);
+  } finally {
+    try { closeSync(fd); } catch { }
+  }
   const m = /^GEMINI_API_KEY=([\x21-\x7e]+)\n?$/.exec(text);
   if (!m) refuse(`key file for account ${letter} is not one GEMINI_API_KEY=<key> line`);
   return m[1];
@@ -131,29 +159,176 @@ export function redact(text, key) {
 }
 export const oneLine = (text, key) => redact(text, key).replace(/\s+/g, ' ').trim().slice(0, 200);
 
+function normPath(raw) {
+  const folded = String(raw).trim().replace(/\\/g, '/').replace(/\/+$/, '');
+  return folded || '/';
+}
+function canonPath(p) {
+  let cur = normPath(p);
+  const rest = [];
+  while (cur) {
+    try {
+      const real = realpathSync(cur);
+      return rest.length ? normPath(join(real, ...rest)) : normPath(real);
+    } catch { }
+    const up = dirname(cur);
+    if (up === cur) break;
+    rest.unshift(cur.slice(up.length).replace(/^\/+/, ''));
+    cur = up;
+  }
+  return normPath(p);
+}
+const pathUnder = (p, root) => root === '/' || p === root || p.startsWith(`${root}/`);
+
+function hasSalusMarker(p) {
+  let d = p;
+  for (;;) {
+    if (existsSync(join(d, '.salus'))) return true;
+    const up = dirname(d);
+    if (up === d) return false;
+    d = up;
+  }
+}
+
+function collectPhiRoots(env) {
+  const roots = new Set();
+  for (const name of ['phi-roots', 'egress-denylist']) {
+    const { rc, paths, unprovable } = phiListPaths(name, env);
+    if (rc === 2) refuse(`egress: PHI list directory is unprovable (${unprovable || name})`);
+    if (rc !== 0) continue;
+    for (const file of paths) {
+      let content;
+      try { content = readFileSync(file, 'utf8'); } catch { refuse(`egress: PHI list ${name} is unreadable`); }
+      for (const rawLine of content.split('\n')) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#')) continue;
+        const expanded = line.startsWith('~/') && env.HOME ? join(env.HOME, line.slice(2)) : line;
+        const n = normPath(expanded);
+        roots.add(n);
+        roots.add(canonPath(n));
+      }
+    }
+  }
+  return [...roots];
+}
+
+function rootPair(raw) {
+  if (!raw) return null;
+  const n = normPath(raw);
+  return { raw: n, real: canonPath(n) };
+}
+
+export function checkEgress({ corpus, purpose, provider, texts, files = [], env = process.env }) {
+  if (!corpus) refuse('--corpus is required');
+  if (!purpose) refuse('--purpose is required');
+  let matrix;
+  try { matrix = loadMatrix(); } catch { refuse('egress: matrix is unreadable'); }
+  if (!matrix?.corpora || !Object.hasOwn(matrix.corpora, corpus)) refuse(`egress: unknown corpus ${corpus}`);
+  if (!Array.isArray(matrix.purposes) || !matrix.purposes.includes(purpose)) refuse(`egress: unknown purpose ${purpose}`);
+  const checkCell = (c, why = '') => {
+    const { verdict, note } = evaluate(matrix, c, provider, purpose);
+    if (verdict !== 'allow') {
+      refuse(`egress denied${why ? ` (${why})` : ''}: ${c} x ${provider} x ${purpose} is ${verdict}${note ? ` (${note.slice(0, 120)})` : ''}`);
+    }
+  };
+  checkCell(corpus);
+
+  const phiRoots = collectPhiRoots(env);
+  const luna = rootPair(env.LUNA_VAULT || env.LUNA_VAULT_PATH);
+  const handover = rootPair(env.HANDOVER_DIR);
+  const classify = (raw) => {
+    const expanded = raw.startsWith('~/') && env.HOME ? join(env.HOME, raw.slice(2)) : raw;
+    const n = normPath(expanded);
+    const c = canonPath(n);
+    if (hasSalusMarker(c) || (n !== c && hasSalusMarker(n))) return 'salus';
+    for (const r of phiRoots) {
+      if (pathUnder(n, r) || pathUnder(c, r) || pathUnder(r, n) || pathUnder(r, c)) return 'salus';
+    }
+    if (luna && (pathUnder(n, luna.raw) || pathUnder(c, luna.real))) {
+      return (pathUnder(n, `${luna.raw}/Clippings`) || pathUnder(c, `${luna.real}/Clippings`)) ? 'luna-clippings' : 'luna-personal';
+    }
+    if (handover && (pathUnder(n, handover.raw) || pathUnder(c, handover.real))) return 'handover-state';
+    return null;
+  };
+
+  const cwdCorpus = classify(process.cwd());
+  if (cwdCorpus) checkCell(cwdCorpus, 'working directory');
+  for (const f of files) {
+    if (!f) continue;
+    const fc = classify(resolve(f));
+    if (fc) checkCell(fc, 'input file');
+  }
+
+  const seenPaths = new Set();
+  const pathRe = /(?:^|[\s"'`(,=])((?:~\/|\/)[A-Za-z0-9._@+-][^\s"'`<>|),;]*)/g;
+  const salusTagRe = /(?:^|\n)\s*(?:repo|corpus)\s*:\s*["']?salus["']?(?:\s|$)/i;
+  const salusSegRe = /(?:^|[\s"'`(,=])[^\s"'`<>|]*\/\.salus(?:\/|$|[\s"'`),:;])/m;
+  for (const text of texts) {
+    if (!text) continue;
+    if (salusTagRe.test(text)) checkCell('salus', 'payload marker');
+    if (salusSegRe.test(text)) checkCell('salus', 'payload .salus path');
+    for (const r of phiRoots) {
+      if (r !== '/' && text.includes(r)) checkCell('salus', 'payload PHI root');
+    }
+    if (luna && luna.raw !== '/' && (text.includes(luna.raw) || text.includes(luna.real))) {
+      const onlyClippings = !text.replaceAll(`${luna.raw}/Clippings`, '').includes(luna.raw)
+        && !text.replaceAll(`${luna.real}/Clippings`, '').includes(luna.real);
+      checkCell(onlyClippings ? 'luna-clippings' : 'luna-personal', 'payload luna root');
+    }
+    if (handover && handover.raw !== '/' && (text.includes(handover.raw) || text.includes(handover.real))) {
+      checkCell('handover-state', 'payload handover root');
+    }
+    pathRe.lastIndex = 0;
+    let m;
+    while ((m = pathRe.exec(text)) !== null) {
+      const cand = m[1].replace(/[.:;)]+$/, '');
+      if (!cand || seenPaths.has(cand)) continue;
+      seenPaths.add(cand);
+      const pc = classify(cand);
+      if (pc) checkCell(pc, 'payload path');
+    }
+  }
+}
+
+export function baseUrl(env) {
+  const raw = env.HIMMEL_GEMINI_BASE_URL;
+  if (!raw) return DEFAULT_BASE_URL;
+  let u;
+  try { u = new URL(raw); } catch { refuse('HIMMEL_GEMINI_BASE_URL does not parse'); }
+  if (u.username || u.password) refuse('HIMMEL_GEMINI_BASE_URL must not carry credentials');
+  if (u.search || u.hash) refuse('HIMMEL_GEMINI_BASE_URL must not carry a query or fragment');
+  if (!['http:', 'https:'].includes(u.protocol) || !['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) {
+    refuse('HIMMEL_GEMINI_BASE_URL must be a loopback URL; the key is never sent anywhere else');
+  }
+  return `${u.origin}${u.pathname}`.replace(/\/+$/, '');
+}
+
 export function launchContext(env, model) {
   if (env.HIMMEL_API_LANE !== 'on') refuse('api lane is OFF (set HIMMEL_API_LANE=on)');
   const letter = env.HIMMEL_GEMINI_ACCOUNT;
   if (letter === 'auto') refuse('HIMMEL_GEMINI_ACCOUNT=auto is not supported; name one account');
   if (!['A', 'B', 'C', 'D'].includes(letter)) refuse('HIMMEL_GEMINI_ACCOUNT must be A, B, C or D');
+  const apiBase = baseUrl(env);
   const timeoutRaw = env.HIMMEL_API_CALL_TIMEOUT_S;
   const timeoutS = /^[1-9][0-9]{0,5}$/.test(timeoutRaw ?? '') ? Number(timeoutRaw) : 3600;
-  return { letter, timeoutS, load() {
+  return { letter, timeoutS, apiBase, load() {
     const configPath = env.HIMMEL_GEMINI_CREDIT_CONFIG || join(homedir(), '.himmel/state/api-credit-gemini/config.json');
     const base = { ...env, HIMMEL_API_ACCOUNT: letter, HIMMEL_API_CREDIT_CONFIG: configPath, HIMMEL_API_SNAPSHOT_OPTIONAL: '1' };
     delete base.HIMMEL_API_CREDIT_STATE;
     const roster = configuredAccount(base);
     if (roster.verdict) refuse(`roster: ${roster.reason}`);
+    if (roster.enforce_budget !== true) refuse('roster: enforce_budget must be true for the Google lane');
+    const capMicro = parseBudget(roster.cap_usd);
+    if (capMicro > MAX_GOOGLE_CAP) refuse('roster: cap_usd must be at most 75.000000 for the Google lane');
     const stateDir = dirname(roster.ledger_path);
     const ledgerEnv = { ...base, HIMMEL_API_CREDIT_SNAPSHOT: join(stateDir, 'snapshot.json') };
     return { ledgerEnv, key: readKey(stateDir, letter), price: priceOf(model) };
   } };
 }
-export const baseUrl = (env) => (env.HIMMEL_GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta').replace(/\/+$/, '');
 
-export function reserve(ledgerEnv, jobId, budgetMicro) {
-  const reserved = creditState('reserve', { id: jobId, usd: microText(budgetMicro) }, ledgerEnv);
-  if (reserved.verdict !== 'PROCEED') refuse(`ledger: ${reserved.reason ?? reserved.verdict}`);
+export function reserve(ledgerEnv, jobId, budgetMicro, extra = {}) {
+  const reserved = creditState('reserve', { id: jobId, usd: microText(budgetMicro), ...extra }, ledgerEnv);
+  if (reserved.verdict !== 'PROCEED') refuse(`ledger: ${reserved.reason ?? reserved.verdict}${reserved.detail ? ` (${reserved.detail})` : ''}`);
   if (reserved.over_estimate) {
     creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv);
     refuse('ledger: insufficient-headroom');
@@ -177,7 +352,7 @@ async function main() {
   const o = parseArgs(process.argv.slice(2));
   const env = process.env;
   const ctx = launchContext(env, o.model);
-  const { letter, timeoutS } = ctx;
+  const { letter, timeoutS, apiBase } = ctx;
 
   const prompt = o.prompt ?? await readStdin();
   if (Buffer.byteLength(prompt) > MAX_PROMPT) refuse('prompt over 8 MiB');
@@ -186,6 +361,11 @@ async function main() {
   if (o.sysFile) {
     try { system = readFileSync(o.sysFile, 'utf8'); } catch { refuse('--append-system-prompt-file is unreadable'); }
   }
+
+  checkEgress({
+    corpus: o.corpus, purpose: o.purpose, provider: 'google-gemini-api',
+    texts: [system, prompt], files: o.sysFile ? [o.sysFile] : [], env,
+  });
 
   const { ledgerEnv, key, price } = ctx.load();
   if (o.effort && !price.effort) refuse(`--effort is not supported for model ${o.model}`);
@@ -207,7 +387,7 @@ async function main() {
   const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutS * 1000);
   let status, text;
   try {
-    const res = await fetch(`${baseUrl(env)}/models/${o.model}:generateContent`, {
+    const res = await fetch(`${apiBase}/models/${o.model}:generateContent`, {
       method: 'POST',
       headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),

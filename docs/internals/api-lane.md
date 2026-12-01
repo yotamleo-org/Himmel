@@ -74,7 +74,8 @@ A named account never rotates. When no unmarked
 account is left, the failure path below runs as usual.
 
 A crashed ledger transaction can leave the lock directory behind. A waiter reclaims it only
-when it is empty, older than the call timeout plus the kill grace, and no recorded holder
+when it is empty, older than the mutex reclaim age (60 seconds by default, `HIMMEL_API_LOCK_RECLAIM_S`,
+decoupled from `HIMMEL_API_CALL_TIMEOUT_S` so a 24 hour batch timeout cannot wedge a crashed lock), and no recorded holder
 (`<lock>.pid`, beside the lock) is running, whether the pid is dead or was never recorded (a
 kill between the lock's `mkdir` and the pid write, or between the pid removal and the lock's
 `rmdir`, records none). A lock with contents, a young lock or a running holder is never
@@ -85,6 +86,15 @@ mid-way leaves its guard; once the guard meets the same rule, the next waiter ta
 instead of removing it, so a slow waiter never removes a newer guard, and the spent guards go
 once the lock is gone. A crashed unnumbered `<lock>.reclaim` never blocks and is removed with
 the lock.
+
+Batch reservations (`reserve --kind batch --intent <digest>`) hold `maximum_usd` until explicitly
+reconciled and are never zero-swept past `HIMMEL_API_CALL_TIMEOUT_S`, so a 24 hour batch can settle late
+without an `already-settled` refusal. A duplicate unsettled `intent` is refused before any remote create,
+and `operation --id <job_id> --operation <op_id>` records the provider operation name beside the reservation
+immediately on create. Monthly grant-cycle rollover is explicit through `rollover --cycle <new_cycle_id>`
+after the operator updates `config.json`: it refuses any account with unsettled jobs or an unresolved
+discrepancy, archives the closed cycle's settled spend in `prior_cycles`, and opens the new cycle cleanly;
+implicit calendar edits still refuse with `identity-or-cycle-mismatch`.
 
 For every other failure the launcher:
 
@@ -526,51 +536,72 @@ record row. A caller names one account, and a failure shows only as the exit cod
 ## The Gemini lane
 
 `scripts/api-lane/gemini-api.mjs` is the OpenAI launcher's twin for the Gemini Developer API
-(`generateContent`): the same flags (`--effort` takes `minimal|low|medium|high` and is sent as the thinking
-level; a model the price table marks `effort: false` takes a thinking budget instead, and the launcher refuses an effort for it), the same cap / reserve / settle ledger, exit codes and `-p` rules, on its own roster so a Google, an
-OpenAI and an Anthropic account never share a ledger. It is OFF unless the launching shell sets `HIMMEL_API_LANE=on`.
+(`generateContent`): it requires `--corpus` and `--purpose` alongside `-p`, `--model` and `--max-budget-usd`
+(`--effort` takes `minimal|low|medium|high` and is sent as the thinking level; a model the price table marks
+`effort: false` takes a thinking budget instead, and the launcher refuses an effort for it), using the same cap /
+reserve / settle ledger and exit codes on its own roster so a Google, an OpenAI and an Anthropic account never share
+a ledger. It is OFF unless the launching shell sets `HIMMEL_API_LANE=on`.
+
+```text
+node scripts/api-lane/gemini-api.mjs -p [prompt] --model M --max-budget-usd N --corpus C --purpose P \
+    [--output-format text|json] [--effort minimal|low|medium|high] [--append-system-prompt-file F]
+```
 
 | Env | Meaning |
 |---|---|
 | `HIMMEL_GEMINI_ACCOUNT=A\|B\|C\|D` | the account to bill; `auto` is refused |
 | `HIMMEL_GEMINI_CREDIT_CONFIG` | the roster, default `~/.himmel/state/api-credit-gemini/config.json` |
-| `HIMMEL_GEMINI_BASE_URL` | test seam, default `https://generativelanguage.googleapis.com/v1beta` |
+| `HIMMEL_GEMINI_BASE_URL` | loopback-only test seam (`127.0.0.1`, `localhost`, `[::1]`; non-loopback hosts, credentials and query strings are refused), default `https://generativelanguage.googleapis.com/v1beta` |
 | `HIMMEL_GEMINI_POLL_MS` | the batch runner's poll interval, default 30000 |
 
-The key lives beside the ledger in `key-<letter>.env`: one line, `GEMINI_API_KEY=<key>`, a regular file, mode 600,
-owned by the caller. `GEMINI_API_KEY` and `GOOGLE_API_KEY` in the environment are never used. The key travels only
-in the `x-goog-api-key` header, never in a URL, and a provider error line is redacted before it is shown. Set
-`enforce_budget` to true and `cap_usd` under the AI Studio project spend cap in the roster: a Cloud billing budget
-only alerts, so the spend cap and the cap in the roster are the stops.
+Before reading the key file or reserving credit, both launchers evaluate `--corpus` and `--purpose` and scan the full
+outbound payload (plus any input file path and the working directory for `.salus`, PHI roots, luna vault and handover
+paths) through `scripts/guardrails/egress-matrix-eval.mjs` against `google-gemini-api` or `google-gemini-batch`. Only
+cells with verdict `allow` proceed (today `himmel-code` x `inference`); any other corpus, purpose or detected private
+payload refuses with exit 2 and leaves no reservation.
+
+The key lives beside the ledger in `key-<letter>.env`: one line, `GEMINI_API_KEY=<key>`, a regular file opened
+without following symlinks (`O_NOFOLLOW`, verified via `fstat` and read through the same descriptor), mode 600, owned
+by the caller. `GEMINI_API_KEY` and `GOOGLE_API_KEY` in the environment are never used. The key travels only in the
+`x-goog-api-key` header, never in a URL, and a provider error line is redacted before it is shown. The launcher
+requires the Google roster to set `"enforce_budget": true` and `cap_usd` at or under `"75.000000"` (under the AI
+Studio project spend cap; a Cloud billing budget only alerts, so the spend cap and the enforced roster cap are the
+hard stops).
 
 `maxOutputTokens` (which thinking tokens count toward) is set to what the budget buys at the output rate, at
 most 65536. The call settles at the priced usage: cached input (implicit caching, `cachedContentTokenCount`) at the
 cached rate, thinking tokens as output. A 429 settles at zero and marks nothing; a 401, a 403, or the 400 Google
 answers an unknown key with, marks the key rejected (exit 6).
 
-`scripts/api-lane/gemini-prices.json` holds the Paid-tier Standard and Batch rates in USD per 1M tokens, copied
-from [the Gemini API pricing page](https://aistudio.google.com/docs/pricing), with `as_of`. Only models with one
-text rate that does not change on a later date are listed, and a model not listed is refused.
+`scripts/api-lane/gemini-prices.json` holds the Paid-tier Standard and Batch text rates in USD per 1M tokens, copied
+from [the Gemini API pricing page](https://aistudio.google.com/docs/pricing), with `as_of`. Only text rates are
+listed (the launchers send text only); models whose text price changes on a later date or is tiered by prompt size
+are left out, and a model not listed is refused.
 
-`scripts/api-lane/gemini-batch.mjs` runs many prompts as ONE `batchGenerateContent` job at the batch rate, for
+`scripts/api-lane/gemini-batch.mjs` runs many prompts as ONE inline `batchGenerateContent` job at the batch rate, for
 non-interactive callers:
 
 ```text
-node scripts/api-lane/gemini-batch.mjs --requests-file F --model M --max-budget-usd N
+node scripts/api-lane/gemini-batch.mjs --requests-file F --model M --max-budget-usd N --corpus C --purpose P
 ```
 
-`F` is JSONL, one `{"key": "<id>", "prompt": "<text>"}` per line. The run waits for the batch, prints one
-`{"key", "ok", "result"|"error"}` line per request in file order, and settles the summed cost. A cached input token is
-billed at the batch input rate, because the page states no batch cache rate. The wait is `HIMMEL_API_CALL_TIMEOUT_S`
-(default 3600); a batch still running then is cancelled, exits 124 and stays unknown. The ledger releases a reservation
-at that same age, so a wait up to the 24 hour Batch turnaround needs a ledger job kind that holds its maximum until
-reconciled.
+`F` is JSONL, one `{"key": "<id>", "prompt": "<text>"}` per line. The runner reserves under the ledger's `batch` job
+kind with a submission-intent digest before creating the batch (blocking duplicate unsettled submissions), persists
+the provider batch name (`batches/...`) beside the reservation on create, polls to completion, prints one
+`{"key", "ok", "result"|"error"}` line per request in file order, and settles the summed cost. A key rejection (401,
+403, or 400 `API_KEY_INVALID`) during polling marks the account key-rejected, keeps the reservation unknown and exits
+6. A cached input token is billed at the batch input rate, because the page states no batch cache rate. The wait is
+`HIMMEL_API_CALL_TIMEOUT_S` (default 3600); a batch still running then gets a best-effort cancel request, exits 124
+and stays unknown, and because it is a `batch` reservation the ledger holds `maximum_usd` until reconciled instead of
+zero-sweeping it. The runner stays inline-only and never uploads to the Gemini Files API; if a batch response ever
+references a `files/...` resource, it sends a best-effort `DELETE` in `finally` and reports any failed delete on
+stderr (never silent).
 
 ### Not in this lane yet
 
-The egress matrix still denies `google-gemini`: opening it is the operator's call, and the audit asks for
-distinct `google-gemini-api` and `google-gemini-batch` provider IDs, a corpus and purpose check before the
-reserve, and the batch job kind above. Until then the launchers send what a caller gives them to Google.
+There is no `auto` account routing, no role map, no subscription fallback, no Telegram alert and no launch record row.
+Sender-side `--corpus` / `--purpose` enforcement on `claude-api.sh` and `openai-api.mjs`, live station Google roster
+provisioning, and the one live capped Gemini receipt remain owed on the tracking ticket.
 
 ## Test seams
 

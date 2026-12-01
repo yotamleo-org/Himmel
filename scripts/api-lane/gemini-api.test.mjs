@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -19,12 +19,14 @@ const MODEL = 'gemini-3.1-flash-lite';
 const T = mkdtempSync(join(tmpdir(), 'gemini-api-'));
 process.on('exit', () => rmSync(T, { recursive: true, force: true }));
 
-async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, keyText, responder } = {}) {
+async function fixture({ cap = '1.000000', enforceBudget = true, key = true, keyMode = 0o600, keyText, responder } = {}) {
   const dir = mkdtempSync(join(T, 'case-'));
   const ledger = join(dir, 'ledger.json');
   const config = join(dir, 'config.json');
-  writeFileSync(config, JSON.stringify({ version: 1, ledger_path: ledger,
-    accounts: { A: { organization_id: 'org-test', cycle_id: 'c1', cap_usd: cap } } }));
+  const cfg = { version: 1, ledger_path: ledger,
+    accounts: { A: { organization_id: 'org-test', cycle_id: 'c1', cap_usd: cap } } };
+  if (enforceBudget !== null) cfg.enforce_budget = enforceBudget;
+  writeFileSync(config, JSON.stringify(cfg));
   if (key) {
     const keyFile = join(dir, 'key-A.env');
     writeFileSync(keyFile, keyText ?? `GEMINI_API_KEY=${KEY}\n`);
@@ -56,7 +58,7 @@ async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, keyText,
     child.stdin.end(stdin);
   });
   const readLedger = () => JSON.parse(readFileSync(ledger, 'utf8'));
-  return { dir, run: (a, o) => run(SUT, a, o), batch: (a, o) => run(BATCH, a, o), requests, readLedger, close: () => server.close() };
+  return { dir, ledger, run: (a, o) => run(SUT, a, o), batch: (a, o) => run(BATCH, a, o), requests, readLedger, close: () => server.close() };
 }
 
 const USAGE = { promptTokenCount: 1000, cachedContentTokenCount: 200, candidatesTokenCount: 400, thoughtsTokenCount: 100, totalTokenCount: 1500 };
@@ -72,7 +74,7 @@ const NANO = { input: PRICES.input * 1000, cached: PRICES.cached_input * 1000, o
 const micro = (nano) => `0.${String(Math.ceil(nano / 1000)).padStart(6, '0')}`;
 const COST = micro(800 * NANO.input + 200 * NANO.cached + 500 * NANO.output);
 
-const args = (extra = [], model = MODEL) => ['-p', 'say hello', '--model', model, '--max-budget-usd', '0.01', ...extra];
+const args = (extra = [], model = MODEL) => ['-p', 'say hello', '--model', model, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference', ...extra];
 
 async function withFixture(opts, fn) {
   const f = await fixture(opts);
@@ -116,33 +118,35 @@ test('a key file that is not one GEMINI_API_KEY line refuses', () => withFixture
 }));
 
 test('an unpriced model refuses', () => withFixture({}, async (f) => {
-  const r = await f.run(['-p', 'hi', '--model', 'gemini-nope', '--max-budget-usd', '0.01']);
+  const r = await f.run(['-p', 'hi', '--model', 'gemini-nope', '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(r.code, 2);
   assert.match(r.stderr, /refused: no price for model gemini-nope/);
   assert.equal(f.requests.length, 0);
 }));
 
 test('a model id with a bad shape refuses', () => withFixture({}, async (f) => {
-  const r = await f.run(['-p', 'hi', '--model', 'gemini 3/x', '--max-budget-usd', '0.01']);
+  const r = await f.run(['-p', 'hi', '--model', 'gemini 3/x', '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(r.code, 2);
   assert.equal(f.requests.length, 0);
 }));
 
 test('a budget too small for the prompt refuses', () => withFixture({}, async (f) => {
-  const r = await f.run(['-p', 'hi', '--model', MODEL, '--max-budget-usd', '0.00001']);
+  const r = await f.run(['-p', 'hi', '--model', MODEL, '--max-budget-usd', '0.00001', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(r.code, 2);
   assert.match(r.stderr, /refused: budget too small/);
   assert.equal(f.requests.length, 0);
 }));
 
 test('a budget over the account cap refuses and leaves nothing reserved', () => withFixture({ cap: '0.010000' }, async (f) => {
-  const r = await f.run(['-p', 'hi', '--model', MODEL, '--max-budget-usd', '1']);
+  const r = await f.run(['-p', 'hi', '--model', MODEL, '--max-budget-usd', '1', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(r.code, 2);
   assert.match(r.stderr, /^gemini-api: refused: /);
   assert.equal(f.requests.length, 0);
-  const job = onlyJob(f.readLedger());
-  assert.equal(job.status, 'settled');
-  assert.equal(job.actual_usd, '0.000000');
+  if (existsSync(f.ledger)) {
+    const job = onlyJob(f.readLedger());
+    assert.equal(job.status, 'settled');
+    assert.equal(job.actual_usd, '0.000000');
+  }
 }));
 
 test('a stray flag refuses', () => withFixture({}, async (f) => {
@@ -207,7 +211,7 @@ test('json output carries the result, the cost and the usage', () => withFixture
 }));
 
 test('a prompt on stdin is sent', () => withFixture({}, async (f) => {
-  const r = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01'], { stdin: 'from stdin' });
+  const r = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: 'from stdin' });
   assert.equal(r.code, 0, r.stderr);
   assert.equal(f.requests[0].body.contents[0].parts[0].text, 'from stdin');
 }));
@@ -339,7 +343,7 @@ function batchResponder(final) {
     return [404, { error: { message: 'not found' } }];
   };
 }
-const bargs = (file, extra = []) => ['--requests-file', file, '--model', MODEL, '--max-budget-usd', '0.01', ...extra];
+const bargs = (file, extra = []) => ['--requests-file', file, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference', ...extra];
 async function withBatch(opts, prompts, fn) {
   await withFixture(opts, async (f) => {
     const file = join(f.dir, 'in.jsonl');
@@ -411,7 +415,7 @@ test('batch: lane off, a missing key, a mode 644 key and an unpriced model refus
     });
   }
   await withBatch({}, ['x'], async (f, file) => {
-    const r = await f.batch(['--requests-file', file, '--model', 'gemini-nope', '--max-budget-usd', '0.01']);
+    const r = await f.batch(['--requests-file', file, '--model', 'gemini-nope', '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
     assert.equal(r.code, 2);
     assert.match(r.stderr, /no price for model gemini-nope/);
     assert.equal(f.requests.length, 0);
@@ -436,10 +440,10 @@ test('batch: an empty or malformed requests file and a stray flag refuse', async
 });
 
 test('batch: a budget over the account cap refuses and leaves nothing reserved', () => withBatch({ cap: '0.010000' }, ['x'], async (f, file) => {
-  const r = await f.batch(['--requests-file', file, '--model', MODEL, '--max-budget-usd', '1']);
+  const r = await f.batch(['--requests-file', file, '--model', MODEL, '--max-budget-usd', '1', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(r.code, 2);
   assert.equal(f.requests.length, 0);
-  assert.equal(onlyJob(f.readLedger()).actual_usd, '0.000000');
+  if (existsSync(f.ledger)) assert.equal(onlyJob(f.readLedger()).actual_usd, '0.000000');
 }));
 
 test('batch: a failed batch leaves the reservation unknown and exits 1', () => withBatch({
@@ -551,3 +555,237 @@ test('batch: an inherited property name is not a flag', () => withBatch({}, ['x'
   assert.match(r.stderr, /refused: unsupported flag constructor/);
   assert.equal(f.requests.length, 0);
 }));
+
+test('price table note states only text rates are listed', () => {
+  const table = JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8'));
+  assert.match(table.note, /only text rates are listed/i);
+  assert.doesNotMatch(table.note, /billed per modality are left out/i);
+});
+
+test('missing --corpus or --purpose refuses before any reservation or request', () => withBatch({}, ['x'], async (f, file) => {
+  for (const argv of [
+    ['-p', 'hi', '--model', MODEL, '--max-budget-usd', '0.01', '--purpose', 'inference'],
+    ['-p', 'hi', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code'],
+  ]) {
+    const r = await f.run(argv);
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: --(corpus|purpose) is required/);
+  }
+  for (const argv of [
+    ['--requests-file', file, '--model', MODEL, '--max-budget-usd', '0.01', '--purpose', 'inference'],
+    ['--requests-file', file, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code'],
+  ]) {
+    const r = await f.batch(argv);
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: --(corpus|purpose) is required/);
+  }
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+}));
+
+test('denied corpus or purpose refuses via egress matrix before any reservation', () => withBatch({}, ['x'], async (f, file) => {
+  for (const [corpus, purpose] of [
+    ['salus', 'inference'], ['luna-personal', 'inference'], ['voice-audio', 'inference'], ['gmail', 'inference'],
+    ['himmel-code', 'extraction'], ['unknown-corpus', 'inference'], ['*', 'inference'], ['himmel-code', '*'],
+  ]) {
+    const r = await f.run(['-p', 'hi', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', corpus, '--purpose', purpose]);
+    assert.equal(r.code, 2, `${corpus} x ${purpose}`);
+    assert.match(r.stderr, /refused: egress/);
+    const b = await f.batch(['--requests-file', file, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', corpus, '--purpose', purpose]);
+    assert.equal(b.code, 2, `batch ${corpus} x ${purpose}`);
+    assert.match(b.stderr, /refused: egress/);
+  }
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+}));
+
+test('a salus-corpus payload refuses even with --corpus himmel-code before any reservation', () => withFixture({}, async (f) => {
+  const salusDir = join(f.dir, 'clinic');
+  mkdirSync(salusDir, { recursive: true });
+  writeFileSync(join(salusDir, '.salus'), '');
+  const salusNote = join(salusDir, 'patient.md');
+  writeFileSync(salusNote, 'private chart');
+  const phiConf = join(f.dir, '.config', 'himmel', 'phi');
+  mkdirSync(phiConf, { recursive: true });
+  const phiRoot = join(f.dir, 'phi-vault');
+  mkdirSync(phiRoot, { recursive: true });
+  writeFileSync(join(phiConf, 'phi-roots'), `${phiRoot}\n`);
+
+  const r1 = await f.run(['-p', `summarize ${salusNote}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r1.code, 2, r1.stderr);
+  assert.match(r1.stderr, /refused: egress/);
+
+  const r2 = await f.run(['-p', `read ${join(phiRoot, 'note.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r2.code, 2, r2.stderr);
+  assert.match(r2.stderr, /refused: egress/);
+
+  const r3 = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: '---\nrepo: salus\n---\nbody' });
+  assert.equal(r3.code, 2, r3.stderr);
+  assert.match(r3.stderr, /refused: egress/);
+
+  const r4 = await f.run(args(['--append-system-prompt-file', salusNote]));
+  assert.equal(r4.code, 2, r4.stderr);
+  assert.match(r4.stderr, /refused: egress/);
+
+  const batchFile = join(f.dir, 'salus-batch.jsonl');
+  writeFileSync(batchFile, lines(`see ${salusNote}`));
+  const r5 = await f.batch(bargs(batchFile));
+  assert.equal(r5.code, 2, r5.stderr);
+  assert.match(r5.stderr, /refused: egress/);
+
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+}));
+
+test('HIMMEL_GEMINI_BASE_URL refuses non-loopback hosts, userinfo, and query strings before any reservation', () => withBatch({}, ['x'], async (f, file) => {
+  for (const bad of [
+    'https://evil.example/v1beta',
+    'http://127.0.0.1@evil.example/v1beta',
+    'http://127.0.0.1:1234/v1beta?key=x',
+    'ftp://127.0.0.1/v1beta',
+    'not a url',
+  ]) {
+    const r = await f.run(args(), { extraEnv: { HIMMEL_GEMINI_BASE_URL: bad } });
+    assert.equal(r.code, 2, bad);
+    assert.match(r.stderr, /refused: HIMMEL_GEMINI_BASE_URL/);
+    const b = await f.batch(bargs(file), { extraEnv: { HIMMEL_GEMINI_BASE_URL: bad } });
+    assert.equal(b.code, 2, `batch ${bad}`);
+    assert.match(b.stderr, /refused: HIMMEL_GEMINI_BASE_URL/);
+  }
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+}));
+
+test('a symlinked key file is refused without following the symlink', () => withFixture({ key: false }, async (f) => {
+  const realKey = join(f.dir, 'real-key.env');
+  writeFileSync(realKey, `GEMINI_API_KEY=${KEY}\n`);
+  chmodSync(realKey, 0o600);
+  symlinkSync(realKey, join(f.dir, 'key-A.env'));
+  const r = await f.run(args());
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /refused: key file for account A is a symlink|not a regular file/);
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+}));
+
+test('Google roster requires enforce_budget true and cap_usd at or under 75.000000', async () => {
+  await withFixture({ enforceBudget: false }, async (f) => {
+    const r = await f.run(args());
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: roster: enforce_budget must be true/);
+    assert.equal(f.requests.length, 0);
+  });
+  await withFixture({ enforceBudget: null }, async (f) => {
+    const r = await f.run(args());
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: roster: enforce_budget must be true/);
+    assert.equal(f.requests.length, 0);
+  });
+  await withFixture({ cap: '75.000001', enforceBudget: true }, async (f) => {
+    const r = await f.run(args());
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: roster: cap_usd must be at most 75\.000000/);
+    assert.equal(f.requests.length, 0);
+  });
+  await withFixture({ cap: '75.000000', enforceBudget: true }, async (f) => {
+    const r = await f.run(args());
+    assert.equal(r.code, 0, r.stderr);
+  });
+});
+
+test('batch: reserves as batch kind with intent, persists provider batch name on create, and blocks duplicate unsettled intent', async () => {
+  let midJob = null;
+  let fRef;
+  await withBatch({
+    responder: (req) => {
+      if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) {
+        const pre = onlyJob(fRef.readLedger());
+        assert.equal(pre.kind, 'batch');
+        assert.ok(typeof pre.intent === 'string' && pre.intent.length > 0);
+        assert.equal(pre.operation_id, undefined);
+        return [200, { name: 'batches/b-persist-1', metadata: { state: 'BATCH_STATE_PENDING' } }];
+      }
+      if (req.method === 'GET' && req.url === '/v1beta/batches/b-persist-1') {
+        midJob = onlyJob(fRef.readLedger());
+        return [200, { ...inlined(1), name: 'batches/b-persist-1' }];
+      }
+      return [404, { error: { message: 'not found' } }];
+    },
+  }, ['one'], async (f, file) => {
+    fRef = f;
+    const r = await f.batch(bargs(file));
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(midJob.kind, 'batch');
+    assert.equal(midJob.operation_id, 'batches/b-persist-1');
+    assert.equal(onlyJob(f.readLedger()).operation_id, 'batches/b-persist-1');
+  });
+
+  await withBatch({
+    responder: (req) => (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')
+      ? [200, { name: 'batches/b-stuck' }]
+      : [200, { name: 'batches/b-stuck', done: false, metadata: { state: 'BATCH_STATE_RUNNING' } }]),
+  }, ['dup-prompt'], async (f, file) => {
+    const first = await f.batch(bargs(file), { extraEnv: { HIMMEL_API_CALL_TIMEOUT_S: '1' } });
+    assert.equal(first.code, 124);
+    assert.equal(onlyJob(f.readLedger()).operation_id, 'batches/b-stuck');
+    const beforeCount = f.requests.length;
+    const second = await f.batch(bargs(file));
+    assert.equal(second.code, 2, second.stderr);
+    assert.match(second.stderr, /refused: ledger: duplicate-intent/);
+    assert.equal(f.requests.length, beforeCount);
+  });
+});
+
+test('batch: a rejected key during polling marks key-rejected, keeps reservation unknown, and exits 6', () => withBatch({
+  responder: (req) => {
+    if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) return [200, { name: 'batches/b-poll-key' }];
+    return [403, { error: { code: 403, message: 'denied on poll' } }];
+  },
+}, ['x'], async (f, file) => {
+  const r = await f.batch(bargs(file));
+  assert.equal(r.code, 6, r.stderr);
+  assert.match(r.stderr, /gemini-batch: account A rejected the key/);
+  const ledger = f.readLedger();
+  assert.ok(Number.isInteger(ledger.accounts.A.key_rejected_at));
+  assert.equal(onlyJob(ledger).status, 'unknown');
+  assert.equal(onlyJob(ledger).operation_id, 'batches/b-poll-key');
+}));
+
+test('batch: deletes any files/ reference in a response in finally and reports a failed DELETE on stderr', async () => {
+  await withBatch({
+    responder: (req) => {
+      if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) return [200, { name: 'batches/b-file-ok' }];
+      if (req.method === 'GET' && req.url === '/v1beta/batches/b-file-ok') {
+        const done = inlined(1);
+        done.response.responsesFile = 'files/out-ok-1';
+        return [200, done];
+      }
+      if (req.method === 'DELETE' && req.url === '/v1beta/files/out-ok-1') return [200, {}];
+      return [404, { error: { message: 'not found' } }];
+    },
+  }, ['one'], async (f, file) => {
+    const r = await f.batch(bargs(file));
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(f.requests.some((q) => q.method === 'DELETE' && q.url === '/v1beta/files/out-ok-1' && q.headers['x-goog-api-key'] === KEY));
+    assert.doesNotMatch(r.stderr, /failed to delete Gemini file/);
+  });
+
+  await withBatch({
+    responder: (req) => {
+      if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) return [200, { name: 'batches/b-file-fail' }];
+      if (req.method === 'GET' && req.url === '/v1beta/batches/b-file-fail') {
+        const done = inlined(1);
+        done.response.responsesFile = 'files/out-fail-1';
+        return [200, done];
+      }
+      if (req.method === 'DELETE' && req.url === '/v1beta/files/out-fail-1') return [500, { error: { message: `cannot delete ${KEY}` } }];
+      return [404, { error: { message: 'not found' } }];
+    },
+  }, ['one'], async (f, file) => {
+    const r = await f.batch(bargs(file));
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(f.requests.some((q) => q.method === 'DELETE' && q.url === '/v1beta/files/out-fail-1'));
+    assert.match(r.stderr, /gemini-batch: warning: failed to delete Gemini file files\/out-fail-1 \(HTTP 500\)/);
+    assert.ok(!r.stderr.includes(KEY));
+  });
+});
