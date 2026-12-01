@@ -230,6 +230,59 @@ resolve_plugins() {
             add_skill_dirs "$out" "$spec" "$ip"
         done < "$WORK/specs"
     done
+    filter_skills "$p" "$out"
+}
+
+name_list() {
+    local p="$1" key="$2"
+    jq -e --arg p "$p" --arg k "$key" '.profiles[$p] | if has($k) then (.[$k] | type == "array" and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))) else true end' "$REGISTRY" >/dev/null 2>&1 \
+        || die 2 "profile '$p': $key must be a list of skill names made of letters, digits, . _ -"
+    jq -r --arg p "$p" --arg k "$key" '.profiles[$p][$k] // [] | .[]' "$REGISTRY"
+}
+
+warn_unmatched() {
+    awk -F'\t' -v p="$1" -v k="$2" 'FILENAME == ARGV[1] { want[++c] = $0; next } { have[$2] = 1 } END { for (i = 1; i <= c; i++) if (!(want[i] in have)) printf "antigravity-profiles: profile %c%s%c: %s name %c%s%c matched no skill\n", 39, p, 39, k, 39, want[i], 39 > "/dev/stderr" }' "$WORK/skill-names" "$3"
+}
+
+filter_skills() {
+    local p="$1" out="$2"
+    : > "$WORK/skill-names"
+    if jq -e --arg p "$p" '.profiles[$p] | has("skillAllow")' "$REGISTRY" >/dev/null 2>&1; then
+        name_list "$p" skillAllow > "$WORK/skill-names"
+        warn_unmatched "$p" skillAllow "$out"
+        awk -F'\t' 'FILENAME == ARGV[1] { keep[$0] = 1; next } ($2 in keep)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered" || die 2 "profile '$p': skillAllow filter failed"
+        cat "$WORK/skill-filtered" > "$out"
+    fi
+    name_list "$p" excludeSkills > "$WORK/skill-names"
+    warn_unmatched "$p" excludeSkills "$out"
+    awk -F'\t' 'FILENAME == ARGV[1] { drop[$0] = 1; next } !($2 in drop)' "$WORK/skill-names" "$out" > "$WORK/skill-filtered" || die 2 "profile '$p': excludeSkills filter failed"
+    cat "$WORK/skill-filtered" > "$out"
+}
+
+resolve_locals() {
+    local p="$1" out="$2" US row rpath names dir name n i=0
+    US="$(printf '\037')"
+    jq -e --arg p "$p" '.profiles[$p] | if has("localSkills") then (.localSkills | type == "array" and all(.[]; type == "object" and (.path | type == "string") and (.include | type == "array" and length > 0 and all(.[]; type == "string" and test("^[A-Za-z0-9._-]+$"))))) else true end' "$REGISTRY" >/dev/null 2>&1 \
+        || die 2 "profile '$p': localSkills must be a list of {path, include:[names]}"
+    n="$(jq -r --arg p "$p" '(.profiles[$p].localSkills // []) | length' "$REGISTRY")" || die 2 "malformed localSkills for '$p'"
+    while [ "$i" -lt "$n" ]; do
+        row="$(jq -r --arg p "$p" --argjson i "$i" '.profiles[$p].localSkills[$i] | [.path, (.include | join(","))] | join("\u001f")' "$REGISTRY")" || die 2 "malformed localSkills[$i] for '$p'"
+        i=$((i+1))
+        IFS="$US" read -r rpath names <<EOF
+$row
+EOF
+        case "$rpath" in ''|/*|.|..|*/../*|../*|*/..) die 2 "profile '$p': localSkills path must be a relative path inside the repo without '..': $rpath" ;; esac
+        dir="$REPO_ROOT/$rpath"
+        [ -d "$dir" ] || die 2 "profile '$p': localSkills path is not a directory: $dir"
+        dir="$(cd -P "$dir" && pwd -P)" || die 2 "cannot resolve $dir"
+        case "$dir" in "$REPO_ROOT"/*) ;; *) die 2 "profile '$p': localSkills path resolves outside the repo: $dir" ;; esac
+        for name in $(printf '%s' "$names" | tr ',' ' '); do
+            case "$name" in ''|.|..|*[!A-Za-z0-9._-]*) die 2 "profile '$p': bad local skill name '$name'" ;; esac
+            [ -f "$dir/$name/SKILL.md" ] || die 2 "profile '$p': local skill '$name' has no SKILL.md under $dir"
+            [ ! -L "$dir/$name" ] && [ ! -L "$dir/$name/SKILL.md" ] || die 2 "profile '$p': local skill '$name' must not be a symlink"
+            printf '%s\t%s\n' "$dir" "$name" >> "$out"
+        done
+    done
 }
 
 fetch_pin() {
@@ -300,12 +353,33 @@ build_mcp_json() {
         | select((($pp[0].mcpCatalog // {})[$n]) == null or ((($pp[0].mcpCatalog // {})[$n] | tostring) | contains("${"))) | $n' "$REGISTRY"); do
         echo "antigravity-profiles: skip optional MCP server '$n': not in mcpCatalog, or it needs a checkout path" >&2
     done
-    jq -S --arg p "$p" --slurpfile pp "$PLUGIN_PROFILES" '
+    local tmp_root=""
+    if jq -e --arg p "$p" --slurpfile pp "$PLUGIN_PROFILES" '
+        .profiles[$p] as $prof | ($pp[0].mcpCatalog // {}) as $cat
+        | ([($prof.optionalMcpServers // [])[] | select($cat[.] != null and (($cat[.] | tostring) | contains("${") | not))] + (($prof.mcpServers // {}) | keys)) as $on
+        | [($prof.mcpEnv // {}) | to_entries[] | select(.key as $k | ($on | index($k)) != null) | .value[]] | any(contains("@HIMMEL_TMP@"))' "$REGISTRY" >/dev/null 2>&1; then
+        local sock_probe
+        # shellcheck source=../lib/himmel-tmp.sh
+        . "$HERE/../lib/himmel-tmp.sh" || die 2 "cannot load himmel-tmp.sh"
+        tmp_root="$(himmel_tmp_root)" || die 2 "profile '$p': mcpEnv uses @HIMMEL_TMP@ but himmel_tmp_root is not a usable disk-backed path"
+        sock_probe="$tmp_root/pw/com.google.Chrome.XXXXXX/SingletonSocket"
+        [ "$(printf '%s' "$sock_probe" | LC_ALL=C wc -c | tr -d ' ')" -lt 107 ] \
+            || die 2 "profile '$p': the playwright socket path under $tmp_root/pw would pass Chrome's 108-byte limit; set HIMMEL_TMP_ROOT to a shorter folder"
+        if [ "$MODE" = "apply" ]; then
+            mkdir -p "$tmp_root" || die 2 "cannot create $tmp_root"
+            if ! mkdir -m 700 "$tmp_root/pw" 2>/dev/null; then
+                [ -d "$tmp_root/pw" ] && [ ! -L "$tmp_root/pw" ] || die 2 "$tmp_root/pw is a symlink or not a directory; refusing to use it as a TMPDIR"
+            fi
+        else
+            [ ! -L "$tmp_root/pw" ] || die 2 "$tmp_root/pw is a symlink; refusing to use it as a TMPDIR"
+        fi
+    fi
+    jq -S --arg p "$p" --arg tmp "$tmp_root" --slurpfile pp "$PLUGIN_PROFILES" '
         .profiles[$p] as $prof
         | (($pp[0].mcpCatalog // {}) as $cat
            | [($prof.optionalMcpServers // [])[] | select($cat[.] != null and (($cat[.] | tostring) | contains("${") | not)) | {(.): $cat[.]}] | add // {})
           + ($prof.mcpServers // {})
-        | with_entries(.key as $k | if (($prof.mcpEnv // {}) | has($k)) then .value.env = ((.value.env // {}) + $prof.mcpEnv[$k]) else . end)
+        | with_entries(.key as $k | if (($prof.mcpEnv // {}) | has($k)) then .value.env = ((.value.env // {}) + ($prof.mcpEnv[$k] | map_values(gsub("@HIMMEL_TMP@"; $tmp)))) else . end)
         | if ($prof | has("mcpServers") or has("optionalMcpServers")) then {mcpServers: .} else empty end' "$REGISTRY" > "$out" || die 2 "cannot build mcp_config.json for '$p'"
 }
 
@@ -509,6 +583,7 @@ for p in $SELECTED; do
     fence_pairs "$WORK/$p.pairs"
     : > "$WORK/$p.notes"
     resolve_pins "$p" "$WORK/$p.pairs" "$WORK/$p.notes"
+    resolve_locals "$p" "$WORK/$p.pairs"
     fence_pairs "$WORK/$p.pairs"
     build_skills_json "$WORK/$p.pairs" > "$WORK/$p.skills.json" || die 2 "cannot build skills.json for '$p'"
     build_mcp_json "$p" "$WORK/$p.mcp.json"
