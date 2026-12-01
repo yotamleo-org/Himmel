@@ -83,6 +83,19 @@ write_atomic() {
   return 0
 }
 
+write_keys_out() {
+  [ -n "${USAGE_PRODUCER_KEYS_OUT:-}" ] || return 0
+  local answer="${1:-}" keys
+  printf '%s' "$answer" | jq -e 'type=="object"' >/dev/null 2>&1 || answer="{}"
+  keys=$(jq -n --argjson a "$answer" --argjson i "$(printf '%s' "$input" | jq -c 'if type=="object" then . else {} end' 2>/dev/null || echo '{}')" '
+    def leaves: paths(type != "object" and type != "array") | map(tostring) | join(".");
+    [ ($a | leaves),
+      ((($i.rate_limits // {}) | if type=="object" then . else {} end) | leaves | "rate_limits." + .) ]
+  ' 2>/dev/null)
+  [ -n "$keys" ] && write_atomic "$USAGE_PRODUCER_KEYS_OUT" "$keys" || echo "WARN usage-cache-producer: key-path write failed" >&2
+  return 0
+}
+
 # Build the hud snapshot from a consumer-cache JSON object ($1). five_hour /
 # seven_day carry EXACTLY {used_percentage, resets_at}; used_percentage is the
 # clamped, rounded integer of utilization (or used_percentage). balance_label
@@ -205,6 +218,7 @@ stdin_five_present=$(printf '%s' "$input" | jq -r 'if ((.rate_limits | type) == 
 # Either window qualifies (CR codex-1: a seven_day-only payload must still be
 # mirrored, not dropped to the OAuth branch).
 if [ -n "$stdin_five" ] || [ -n "$stdin_seven" ]; then
+  write_keys_out ""
   # Throttle: a fresh-enough consumer cache short-circuits the rewrite.
   # Bypassed by USAGE_FORCE_REFRESH=1 (item 4).
   if [ -f "$CACHE_FILE" ] && [ "${USAGE_FORCE_REFRESH:-}" != "1" ]; then
@@ -337,6 +351,8 @@ if [ -z "$fetched" ] || ! printf '%s' "$fetched" | jq -e 'type=="object"' >/dev/
   echo "WARN usage-cache-producer: usage fetch failed; keeping previous cache" >&2
   exit 0
 fi
+
+write_keys_out "$fetched"
 
 # The pre-fetch guard
 # above leaves a window -- the identity can flip DURING the fetch. Re-check
