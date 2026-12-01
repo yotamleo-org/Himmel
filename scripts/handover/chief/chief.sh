@@ -3205,7 +3205,12 @@ split_pool_lines() {
     us="$(printf '\037')"
     POOL_KEPT="$lines"; POOL_DROPPED=""
     [ -n "$lines" ] || return 0
-    keys="$(printf '%s\n' "$lines" | grep -oE '(^pool-disposition:[[:space:]]*|done:)[A-Z][A-Z0-9_]*-[0-9]+' | sed -E 's/^(pool-disposition:[[:space:]]*|done:)//' | sort -u)" || keys=""  # swallow-ok: no key is nothing to probe
+    keys="$(printf '%s\n' "$lines" | awk '{
+        s = $0; sub(/^pool-disposition:[ \t]*/, "done:", s)
+        while (match(s, /done:[A-Z][A-Z0-9_]*-[0-9]+/)) {
+            k = substr(s, RSTART + 5, RLENGTH - 5); if (!seen[k]++) print k
+            s = substr(s, RSTART + RLENGTH)
+        } }')"
     if [ -n "$keys" ]; then
         if { echo '## Live state'; printf '%s\n' "$keys" | sed 's/.*/pool-disposition: & hold probe/'; } > "$probe" &&
             done_keys="$(bash "$HERE/../chief-kit/orphan-pr-check.sh" --stale-report --doc "$probe")"; then
@@ -3219,7 +3224,7 @@ split_pool_lines() {
         if [ -n "${ORPHAN_PR_CHECK_PRS_ALL:-}" ]; then
             json="$(cat "$ORPHAN_PR_CHECK_PRS_ALL")" || json=""
         elif [ -z "${ORPHAN_PR_CHECK_PRS:-}" ]; then
-            tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh" 2>/dev/null)" # swallow-ok: no timeout binary = an unbounded run
+            tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh")"
             json="$(cd "${project_dir:-$repo}" && GH_READ_NO_MAIN_FALLBACK=1 ${tb:+"$tb" -k 2 30} "$HERE/../../lib/gh-read.sh" pr list --state merged --limit 1000 --json number,state)" || json=""
         fi
         if [ -z "$json" ] || ! merged="$(jq -r '.[] | select(.state == "MERGED") | .number' <<< "$json")"; then
@@ -3297,7 +3302,7 @@ seed_live_fields() {
         new_legs="$(carry_live_workers "$new_legs" "$LIVE_WORKER_ROWS" "$workers" "${6:-}")"
     fi
     local pools key why line
-    pools="$(printf '%s\n' "$live" | grep '^pool-disposition:')" || pools=""  # swallow-ok: no pool-disposition line is the common case
+    pools="$(printf '%s\n' "$live" | sed -n '/^pool-disposition:/p')"
     split_pool_lines "$pools" "$doc"
     if [ -n "$POOL_DROPPED" ]; then
         hdir="$(dirname "$doc")/specs/history"
@@ -3315,7 +3320,7 @@ seed_live_fields() {
         fi
     fi
     if [ -n "$pools" ]; then
-        new_legs="$(printf '%s\n' "$new_legs" | grep -v '^pool-disposition:')" || new_legs=""  # swallow-ok: a block of pool lines alone leaves nothing
+        new_legs="$(printf '%s\n' "$new_legs" | sed '/^pool-disposition:/d')"
     fi
     # queue: only the newest segment (queue_newest_segment names the markers of an earlier chief's);
     # the older ones are kept byte for byte in the dated history file and the line points at it.
