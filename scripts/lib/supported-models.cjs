@@ -42,7 +42,7 @@ function cmpVersion(a, b) {
 }
 
 function verScore(v) {
-  return v[0] * 1000 + v[1];
+  return v[0] * 1_000_000 + v[1];
 }
 
 function resolveListPath(opts) {
@@ -101,7 +101,13 @@ function validateSchema(data) {
 
     if (typeof entry.family !== 'string' || !entry.family) return 'is malformed';
     if (typeof entry.line !== 'string' || !entry.line) return 'is malformed';
-    if (entry.version !== null && parseVersionTuple(entry.version) === null) return 'is malformed';
+    if (entry.version === null) {
+      if (/^(?:claude-(?:haiku|sonnet|opus|fable)-\d|gpt-\d|gemini-\d)/.test(entry.id)) {
+        return 'is malformed';
+      }
+    } else if (parseVersionTuple(entry.version) === null) {
+      return 'is malformed';
+    }
     if (entry.status !== 'current' && entry.status !== 'selectable') return 'is malformed';
 
     if (entry.lanes !== undefined) {
@@ -169,7 +175,7 @@ function loadAliases(opts) {
     raw = fs.readFileSync(file, 'utf8');
   } catch (err) {
     if (!explicit && err && err.code === 'ENOENT') {
-      return { ok: true, aliases: {} };
+      return { ok: true, aliases: Object.create(null) };
     }
     return { ok: false, path: file, reason: 'cannot be read' };
   }
@@ -180,9 +186,9 @@ function loadAliases(opts) {
     return { ok: false, path: file, reason: 'is malformed' };
   }
   if (!isPlainObject(parsed)) return { ok: false, path: file, reason: 'is malformed' };
-  if (parsed.alias === undefined) return { ok: true, aliases: {} };
+  if (parsed.alias === undefined) return { ok: true, aliases: Object.create(null) };
   if (!isPlainObject(parsed.alias)) return { ok: false, path: file, reason: 'is malformed' };
-  const aliases = {};
+  const aliases = Object.create(null);
   for (const [k, v] of Object.entries(parsed.alias)) {
     if (typeof v === 'string' && v) aliases[k.toLowerCase()] = v.toLowerCase();
   }

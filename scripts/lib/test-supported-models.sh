@@ -54,23 +54,32 @@ expect_rc "path exits 0" 0
 expect_eq "path prints repo-relative list path" "scripts/models/supported-models.json"
 
 echo "== R5 control loop: every listed id exits 0 silent on cjs and sh =="
-while IFS=$'\t' read -r id lane; do
-  if [ -n "$lane" ]; then
-    run_cjs check --model "$id" --lane "$lane"
-    expect_rc "R5 cjs $id (--lane $lane)" 0
-    expect_silent "R5 cjs $id (--lane $lane)"
-    run_sh check --model "$id" --lane "$lane"
-    expect_rc "R5 sh $id (--lane $lane)" 0
-    expect_silent "R5 sh $id (--lane $lane)"
-  else
-    run_cjs check --model "$id"
-    expect_rc "R5 cjs $id" 0
-    expect_silent "R5 cjs $id"
-    run_sh check --model "$id"
-    expect_rc "R5 sh $id" 0
-    expect_silent "R5 sh $id"
-  fi
-done <<< "$(jq -r '.models[] | [.id, ((.lanes // [""])[0])] | @tsv' "$LIST")"
+r5_rows="$(jq -r '.models[] | [.id, ((.lanes // [""])[0])] | @tsv' "$LIST")" || { bad "R5 jq failed reading $LIST"; r5_rows=""; }
+r5_count=0
+if [ -z "$r5_rows" ]; then
+  bad "R5 returned no model rows from $LIST"
+else
+  while IFS=$'\t' read -r id lane; do
+    [ -n "$id" ] || continue
+    r5_count=$((r5_count + 1))
+    if [ -n "$lane" ]; then
+      run_cjs check --model "$id" --lane "$lane"
+      expect_rc "R5 cjs $id (--lane $lane)" 0
+      expect_silent "R5 cjs $id (--lane $lane)"
+      run_sh check --model "$id" --lane "$lane"
+      expect_rc "R5 sh $id (--lane $lane)" 0
+      expect_silent "R5 sh $id (--lane $lane)"
+    else
+      run_cjs check --model "$id"
+      expect_rc "R5 cjs $id" 0
+      expect_silent "R5 cjs $id"
+      run_sh check --model "$id"
+      expect_rc "R5 sh $id" 0
+      expect_silent "R5 sh $id"
+    fi
+  done <<< "$r5_rows"
+fi
+if [ "$r5_count" -gt 0 ]; then ok "R5 checked $r5_count listed models"; else bad "R5 checked 0 models"; fi
 
 echo "== empty / unnamed model =="
 run_sh check --model ""
@@ -169,7 +178,26 @@ out="$(SUPPORTED_MODELS_FILE="$tmp/stepb-tie.json" bash "$SH_READER" nearest --m
 expect_rc "Step B tie-breaker exits 0" 0
 expect_eq "Step B tie-breaker prefers higher version" "gpt-5.8-sol"
 
+cat > "$tmp/stepb-5digit.json" <<'JSON'
+{
+  "version": 1,
+  "updated": "2026-12-01",
+  "family_defaults": { "gpt": "gpt-6.2-astra" },
+  "models": [
+    { "id": "gpt-6.2-astra",   "family": "gpt", "line": "gpt:astra", "version": "6.2",    "status": "current" },
+    { "id": "gpt-5.1001-sol",  "family": "gpt", "line": "gpt:sol",   "version": "5.1001", "status": "selectable" },
+    { "id": "gpt-6.1-sol",     "family": "gpt", "line": "gpt:sol",   "version": "6.1",    "status": "selectable" }
+  ]
+}
+JSON
+out="$(SUPPORTED_MODELS_FILE="$tmp/stepb-5digit.json" bash "$SH_READER" nearest --model gpt-5.1000-sol 2>&1)"; rc=$?
+expect_rc "Step B 5-digit minor exits 0" 0
+expect_eq "Step B 5-digit minor prefers 5.1001 over 6.1" "gpt-5.1001-sol"
+
 echo "== Case B: unknown family =="
+run_sh check --model constructor
+expect_rc "Object prototype key constructor refuses exit 3" 3
+expect_contains "constructor not shadowed by Object.prototype" "(no supported model in family constructor)"
 run_sh check --model grok-4.7
 expect_rc "Case B unknown family exits 3" 3
 expect_contains "Case B names family grok" "(no supported model in family grok)"

@@ -13,7 +13,6 @@ CRITICS="$TREE/scripts/cr/critics.json"
 ROUTING="$TREE/scripts/lanes/routing-table.json"
 READER_CJS="$REAL/scripts/lib/supported-models.cjs"
 PRICE_SCRIPT="$TREE/scripts/lanes/model-price.mjs"
-[ -f "$PRICE_SCRIPT" ] || PRICE_SCRIPT="$REAL/scripts/lanes/model-price.mjs"
 
 unset SUPPORTED_MODEL_OK SUPPORTED_MODELS_FILE
 
@@ -43,6 +42,7 @@ NODE_BIN="$(resolve_node)" || { bad "node runtime not found"; finish; }
 for f in "$LIST" "$LANES" "$CRITICS" "$ROUTING"; do
   jq -e -s 'length == 1 and (.[0] | type == "object")' "$f" > /dev/null 2>&1 || { bad "${f#"$TREE"/} is missing or malformed"; finish; }
 done
+[ -f "$PRICE_SCRIPT" ] || { bad "scripts/lanes/model-price.mjs is missing in $TREE"; finish; }
 
 out="$(jq -r '
   def ver_ok: . == null or (type == "string" and test("^[0-9]{1,5}([.][0-9]{1,5})?$"));
@@ -94,31 +94,51 @@ else
   bad "reader load: $reader_out"
 fi
 
-out="$(jq -r '.models[] | select(.version != null) | "\(.id)\t\(.version)"' "$LIST" | while IFS=$'\t' read -r id ver; do
-  vmaj="${ver%%.*}"
-  case "$ver" in *.*) vmin="${ver#*.}" ;; *) vmin=0 ;; esac
-  case "$id" in
-    claude-*|gpt-*)
-      parsed="$(printf '%s\n' "$id" | current_models_versions | awk -F '\t' 'NR == 1 { print $3, $4 }')"
-      if [ -z "$parsed" ]; then
-        printf '%s: current_models_versions did not parse version\n' "$id"
-        continue
-      fi
-      read -r pmaj pmin <<< "$parsed"
-      if [ "$((10#$pmaj))" -ne "$((10#$vmaj))" ] || [ "$((10#$pmin))" -ne "$((10#$vmin))" ]; then
-        printf '%s: id version %s.%s disagrees with version field %s\n' "$id" "$pmaj" "$pmin" "$ver"
-      fi ;;
-    gemini-*)
-      gver="${id#gemini-}"
-      gver="${gver%%-*}"
-      gmaj="${gver%%.*}"
-      case "$gver" in *.*) gmin="${gver#*.}" ;; *) gmin=0 ;; esac
-      if [ "$((10#$gmaj))" -ne "$((10#$vmaj))" ] || [ "$((10#$gmin))" -ne "$((10#$vmin))" ]; then
-        printf '%s: id version %s.%s disagrees with version field %s\n' "$id" "$gmaj" "$gmin" "$ver"
-      fi ;;
-  esac
-done 2>&1)"
-report "id-version" "$out"
+if ! id_ver_rows="$(jq -r '.models[] | "\(.id)\t\(.version // "null")"' "$LIST" 2>&1)" || [ -z "$id_ver_rows" ]; then
+  bad "id-version: failed to read models from $LIST"
+else
+  out="$(while IFS=$'\t' read -r id ver; do
+    [ -n "$id" ] || continue
+    case "$id" in
+      claude-*|gpt-*)
+        parsed="$(printf '%s\n' "$id" | current_models_versions | awk -F '\t' 'NR == 1 { print $3, $4 }')"
+        if [ "$ver" = "null" ]; then
+          if [ -n "$parsed" ]; then
+            printf '%s: versioned id has null version field\n' "$id"
+          fi
+          continue
+        fi
+        if [ -z "$parsed" ]; then
+          printf '%s: current_models_versions did not parse version\n' "$id"
+          continue
+        fi
+        vmaj="${ver%%.*}"
+        case "$ver" in *.*) vmin="${ver#*.}" ;; *) vmin=0 ;; esac
+        read -r pmaj pmin <<< "$parsed"
+        if [ "$((10#$pmaj))" -ne "$((10#$vmaj))" ] || [ "$((10#$pmin))" -ne "$((10#$vmin))" ]; then
+          printf '%s: id version %s.%s disagrees with version field %s\n' "$id" "$pmaj" "$pmin" "$ver"
+        fi ;;
+      gemini-*)
+        gver="${id#gemini-}"
+        gver="${gver%%-*}"
+        case "$gver" in
+          [0-9]*)
+            if [ "$ver" = "null" ]; then
+              printf '%s: versioned id has null version field\n' "$id"
+              continue
+            fi
+            vmaj="${ver%%.*}"
+            case "$ver" in *.*) vmin="${ver#*.}" ;; *) vmin=0 ;; esac
+            gmaj="${gver%%.*}"
+            case "$gver" in *.*) gmin="${gver#*.}" ;; *) gmin=0 ;; esac
+            if [ "$((10#$gmaj))" -ne "$((10#$vmaj))" ] || [ "$((10#$gmin))" -ne "$((10#$vmin))" ]; then
+              printf '%s: id version %s.%s disagrees with version field %s\n' "$id" "$gmaj" "$gmin" "$ver"
+            fi ;;
+        esac ;;
+    esac
+  done <<< "$id_ver_rows" 2>&1)"
+  report "id-version" "$out"
+fi
 
 out="$(jq -r --slurpfile sm "$LIST" '
   ($sm[0].models | map({(.id): .}) | add) as $map
@@ -135,10 +155,13 @@ report "lanes.json" "$out"
 
 out="$(jq -r --slurpfile sm "$LIST" '
   ($sm[0].models | map({(.id): .}) | add) as $map
-  | (if .claude_floor.model then [{slot: "claude_floor", id: .claude_floor.model}] else [] end)
-    + [(.panel // [])[] | select(.model != null and .model != "") | {slot: (.slug // "panel"), id: .model}]
+  | (if .claude_floor.model then [{slot: "claude_floor", id: .claude_floor.model, provider: (.claude_floor.provider // "")}] else [] end)
+    + [(.panel // [])[] | select(.model != null and .model != "") | {slot: (.slug // "panel"), id: .model, provider: (.provider // "")}]
   | .[] | . as $ref
-  | if $map[$ref.id] == null then "slot \($ref.slot) names unsupported model \($ref.id)" else empty end
+  | ($map[$ref.id]) as $hit
+  | if $hit == null then "slot \($ref.slot) names unsupported model \($ref.id)"
+    elif ($hit.lanes != null and (($hit.lanes | index($ref.provider)) == null)) then "slot \($ref.slot) uses lane-restricted model \($ref.id)"
+    else empty end
 ' "$CRITICS" 2>&1)"
 report "critics.json" "$out"
 
@@ -153,32 +176,55 @@ out="$(jq -r --slurpfile sm "$LIST" '
 ' "$ROUTING" 2>&1)"
 report "routing-table.json" "$out"
 
-out="$(jq -r '.models[] | select(.priced != false) | .id' "$LIST" | while IFS= read -r id; do
-  [ -n "$id" ] || continue
-  if ! "$NODE_BIN" "$PRICE_SCRIPT" call --model "$id" --input 1 >/dev/null 2>&1; then
-    printf '%s is unpriced in model-prices.tsv\n' "$id"
-  fi
-done 2>&1)"
-report "model-price" "$out"
+if ! priced_ids="$(jq -r '.models[] | select(.priced != false) | .id' "$LIST" 2>&1)"; then
+  bad "model-price: jq failed reading priced models: $priced_ids"
+elif [ -z "$priced_ids" ]; then
+  bad "model-price: no priced models returned from $LIST"
+else
+  out="$(while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    if ! "$NODE_BIN" "$PRICE_SCRIPT" call --model "$id" --input 1 >/dev/null 2>&1; then
+      printf '%s is unpriced in model-prices.tsv\n' "$id"
+    fi
+  done <<< "$priced_ids" 2>&1)"
+  report "model-price" "$out"
+fi
 
 if [ "$#" -eq 0 ]; then
-  code_files="$(git -C "$TREE" ls-files -- '*.sh' '*.mjs' '*.ts' '*.js' '*.py' '*.cjs')"
+  code_files="$(git -C "$TREE" ls-files -- '*.sh' '*.mjs' '*.ts' '*.js' '*.py' '*.cjs' 2>&1)"
+  scan_rc=$?
 else
-  code_files="$(cd "$TREE" && find . -type f \( -name '*.sh' -o -name '*.mjs' -o -name '*.ts' -o -name '*.js' -o -name '*.py' -o -name '*.cjs' \) | sed 's|^\./||' | sort)"
+  code_files="$(cd "$TREE" && find . -type f \( -name '*.sh' -o -name '*.mjs' -o -name '*.ts' -o -name '*.js' -o -name '*.py' -o -name '*.cjs' \) 2>&1 | sed 's|^\./||' | sort)"
+  scan_rc=$?
 fi
-out=""
-while IFS= read -r f; do
-  [ -n "$f" ] || continue
-  case "$f" in
-    scripts/lib/supported-models.cjs) continue ;;
-    test-*|*/test-*|*.test.*) continue ;;
-  esac
-  if grep -q -F 'supported-models.json' "$TREE/$f" 2>/dev/null; then
-    out="$out${out:+
+if [ "$scan_rc" -ne 0 ] || [ -z "$code_files" ]; then
+  bad "one-reader: file scan failed or returned empty (rc=$scan_rc)"
+else
+  out=""
+  scanned_count=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    case "$f" in
+      scripts/lib/supported-models.cjs) continue ;;
+      test-*|*/test-*|*.test.*) continue ;;
+    esac
+    scanned_count=$((scanned_count + 1))
+    grep -q -F 'supported-models.json' "$TREE/$f" 2>/dev/null
+    g_rc=$?
+    if [ "$g_rc" -eq 0 ]; then
+      out="$out${out:+
 }$f names supported-models.json outside scripts/lib/supported-models.cjs"
+    elif [ "$g_rc" -ne 1 ]; then
+      out="$out${out:+
+}$f could not be read by grep (rc=$g_rc)"
+    fi
+  done <<< "$code_files"
+  if [ "$scanned_count" -eq 0 ]; then
+    bad "one-reader: scanned 0 non-test code files"
+  else
+    report "one-reader" "$out"
   fi
-done <<< "$code_files"
-report "one-reader" "$out"
+fi
 
 [ "$#" -eq 0 ] || finish
 [ "$fail" -eq 0 ] || finish
@@ -240,6 +286,10 @@ edit "$CR" '.panel[0].model = "gpt-5.5"'
 rejects "R3b critics.json with gpt-5.5 fails" "gpt-5.5"
 
 fresh
+edit "$CR" '.claude_floor.model = "claude-fable-5-1"'
+rejects "R3d critics.json claude_floor with openrouter-only fable-5-1 fails" "lane-restricted model claude-fable-5-1"
+
+fresh
 edit "$RT" '.alias.opus = "claude-opus-5"'
 rejects "R3c routing-table.json alias targeting claude-opus-5 fails" "claude-opus-5"
 
@@ -258,6 +308,10 @@ rejects "R4c1 two current models in one line fails" "line gpt:sol has 2 current 
 fresh
 edit "$SM" '(.models[] | select(.id == "claude-opus-5-5") | .version) = "5.4"'
 rejects "R4c2 id/version mismatch fails" "claude-opus-5-5: id version 5.5 disagrees with version field 5.4"
+
+fresh
+edit "$SM" '(.models[] | select(.id == "gpt-6.2-sol") | .version) = null'
+rejects "R4c5 null version on versioned id fails" "gpt-6.2-sol: versioned id has null version field"
 
 fresh
 edit "$SM" '.extra_key = 1'

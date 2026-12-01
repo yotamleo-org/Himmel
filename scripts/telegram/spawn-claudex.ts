@@ -341,13 +341,16 @@ function loadSupportedModelsReader(readerPath: string = SUPPORTED_MODELS_READER_
 
 const supportedModelsReader: SupportedModelsReader | null = loadSupportedModelsReader();
 
-function loadCodexModels(reader: SupportedModelsReader | null = supportedModelsReader): readonly CodexModelTier[] {
-  if (!reader) return [];
-  const supported = reader.list({ lane: "claudex" });
-  if (!supported.ok || !supported.ids) return [];
-  const allowed = new Set(supported.ids);
+function loadCodexModels(
+  reader: SupportedModelsReader | null = supportedModelsReader,
+  lanesPath: string = LANES_JSON_PATH,
+): readonly CodexModelTier[] {
   try {
-    const lanes = JSON.parse(readFileSync(LANES_JSON_PATH, "utf8"))?.lanes;
+    if (!reader || typeof reader.list !== "function") return [];
+    const supported = reader.list({ lane: "claudex" });
+    if (!supported.ok || !supported.ids) return [];
+    const allowed = new Set(supported.ids);
+    const lanes = JSON.parse(readFileSync(lanesPath, "utf8"))?.lanes;
     const claudex = Array.isArray(lanes) ? lanes.find((l: { id?: string }) => l?.id === "claudex") : undefined;
     if (!claudex || !Array.isArray(claudex.models)) return [];
     return claudex.models
@@ -367,19 +370,20 @@ export function checkClaudexModel(
     env?: Record<string, string | undefined>;
     reader?: SupportedModelsReader | null;
     readerPath?: string;
+    lanesPath?: string;
     writeStderr?: (msg: string) => void;
   },
-): { ok: true } | { ok: false; error: string } {
+): { ok: true; id: CodexModelTier } | { ok: false; error: string } {
   const env = opts?.env ?? process.env;
   const writeStderr = opts?.writeStderr ?? ((msg: string) => console.error(msg));
   if (env.SUPPORTED_MODEL_OK === "1") {
     writeStderr(`supported-models: off (SUPPORTED_MODEL_OK=1): ${model} bypassed (caller-first override)`);
-    return { ok: true };
+    return { ok: true, id: model };
   }
   const reader = opts && "reader" in opts
     ? opts.reader
     : (opts?.readerPath ? loadSupportedModelsReader(opts.readerPath) : supportedModelsReader);
-  if (!reader) {
+  if (!reader || typeof reader.check !== "function") {
     const rp = opts?.readerPath ?? SUPPORTED_MODELS_READER_PATH;
     return {
       ok: false,
@@ -390,16 +394,23 @@ export function checkClaudexModel(
   if (!res.ok) {
     return { ok: false, error: res.message ?? `supported-models: refused: ${model} is not a supported model.` };
   }
-  const laneModels = loadCodexModels(reader);
+  const lanesPath = opts?.lanesPath ?? LANES_JSON_PATH;
+  const laneModels = loadCodexModels(reader, lanesPath);
+  if (laneModels.length === 0) {
+    return {
+      ok: false,
+      error: `supported-models: refused: cannot verify ${model}: ${lanesPath} cannot be read or lists no claudex models. Fix the list, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway.`,
+    };
+  }
   const canonical = res.id ?? model;
-  if (laneModels.length > 0 && !laneModels.includes(canonical)) {
+  if (!laneModels.includes(canonical)) {
     const nearestCodex = laneModels[0];
     return {
       ok: false,
       error: `supported-models: refused: ${model} is not a supported model on lane claudex. Nearest supported model: ${nearestCodex}. Launch ${nearestCodex}, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway.`,
     };
   }
-  return { ok: true };
+  return { ok: true, id: canonical };
 }
 // Per-dispatch context tier: maps to the launcher's CODEX_CONTEXT_WINDOW. Input
 // past 272k bills at a higher rate, so 272k is the cheapest tier and the default.
@@ -452,7 +463,7 @@ const CLAUDEX_FLAG_TABLE: FlagTable<ClaudexParsedArgs> = {
     apply: (s, v) => {
       const verdict = checkClaudexModel(v);
       if (!verdict.ok) return verdict.error;
-      s.model = v as CodexModelTier;
+      s.model = verdict.id;
       return undefined;
     },
   },
