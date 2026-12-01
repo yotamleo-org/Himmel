@@ -223,7 +223,7 @@ def child_env():
 
 
 def git(args):
-    return subprocess.run([git_bin] + args, capture_output=True, text=True)
+    return subprocess.run([git_bin] + args, capture_output=True, text=True, env=dict(E, LC_ALL="C"))
 
 
 def tracked_set(d):
@@ -391,7 +391,7 @@ class F:
 
 
 pass_lock_fd = None
-if bucket_pass and any(os.path.islink(d) for d in (archive_dir, launch_dir, brief_dir)):
+if bucket_pass and any(os.path.realpath(d) != os.path.normpath(d) for d in (archive_dir, launch_dir, brief_dir)):
     say_unreadable("archive")
     bucket_pass = False
 if apply:
@@ -454,7 +454,7 @@ for n in top_names:
             manifests[stem] = rows
         except (OSError, ValueError, AttributeError, UnicodeDecodeError):
             manifests[stem] = None
-row_label, label_docs, t3_docs, t3_stems = {}, {}, set(), set()
+row_label, label_docs, t3_docs, t3_stems, doc_labels = {}, {}, set(), set(), {}
 for stem, rows in manifests.items():
     for r in rows or []:
         doc = os.path.basename(str(r.get("doc", "")))
@@ -463,6 +463,7 @@ for stem, rows in manifests.items():
             row_label[doc] = str(label)
         if doc and label:
             label_docs.setdefault(str(label), set()).add(doc)
+            doc_labels.setdefault(doc, set()).add(str(label))
         if r.get("t3_thread"):
             t3_docs.add(os.path.join(bucket, doc))
             t3_stems.add(stem)
@@ -833,7 +834,10 @@ if bucket_pass:
         g["members"] = sorted(g["members"] + aux)
     if joined_by:
         single_groups = [sg for sg in single_groups if sg["members"][0] not in joined_by]
-    pinned_labels = set(row_label[s] for s in primaries if s in row_label and (group_base.get(s) or s in uncited_keys))
+    pinned_labels = set()
+    for s in primaries:
+        if group_base.get(s) or s in uncited_keys:
+            pinned_labels |= doc_labels.get(s, set())
     for sg in single_groups:
         path = sg["members"][0]
         lab = label_of_aux(files[path].name)
@@ -959,7 +963,8 @@ def rename_noreplace(src, dst):
     try:
         os.unlink(src)
     except OSError:
-        os.unlink(dst)
+        if os.path.exists(src) and os.path.samestat(os.lstat(src), os.lstat(dst)):
+            os.unlink(dst)
         raise
 
 
