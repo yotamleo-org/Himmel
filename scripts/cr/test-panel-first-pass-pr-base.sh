@@ -24,6 +24,10 @@ cat > "$A/scripts/cr/critic-panel.sh" <<'WRAP'
 #!/usr/bin/env bash
 here="$(cd "$(dirname "$0")" && pwd)"
 case " $* " in *" refs/himmel/outside/0..0 "*) exec bash "$here/critic-panel.real.sh" "$@" ;; esac
+if [ -n "${PANEL_ONCE:-}" ] && [ -f "$PANEL_ONCE" ]; then
+    bash "$PANEL_ONCE" || exit 99
+    rm -f "$PANEL_ONCE"
+fi
 case "${PANEL_FORCE:-}" in
     7) cat >/dev/null; echo "critic-panel.sh: REFUSING (forced abort of the fixture)" >&2; exit 7 ;;
     record7)
@@ -48,6 +52,12 @@ chmod +x "$A/scripts/cr/critic-panel.sh"
 CRIT="$tmp/stub-critic.sh"
 cat > "$CRIT" <<'EOS'
 #!/usr/bin/env bash
+if [ -n "${CRIT_FAIL_ONCE:-}" ] && [ ! -e "$CRIT_FAIL_ONCE" ]; then
+    : > "$CRIT_FAIL_ONCE"
+    cat > /dev/null
+    [ -z "${CRIT_ON_FAIL:-}" ] || bash "$CRIT_ON_FAIL" || exit 99
+    exit 1
+fi
 if [ -n "${PIN_DIFF_DUMP:-}" ]; then cat > "$PIN_DIFF_DUMP"; else cat > /dev/null; fi
 printf '# pin First-Pass Review\n\n## Critical Issues (0 found)\n\n## Important Issues (0 found)\n\n## Suggestions (0 found)\n'
 EOS
@@ -62,10 +72,27 @@ if [ "${1:-}" = pr ] && [ "${2:-}" = view ]; then
         | { _q=""; for _a in "$@"; do [ "${_prev:-}" = "--jq" ] && _q="$_a"; _prev="$_a"; done; if [ -n "$_q" ]; then jq -r "$_q"; else cat; fi; }
     exit 0
 fi
+if [ "${1:-}" = api ]; then
+    case "${2:-}" in
+        repos/*/compare/*)
+            if [ "${2##*...}" = main ]; then printf 'ahead\n'; else printf 'identical\n'; fi
+            exit 0 ;;
+        'repos/{owner}/{repo}') printf 'main\n'; exit 0 ;;
+    esac
+fi
 printf 'unexpected gh invocation\n' >&2
 exit 1
 STUB
 chmod +x "$tmp/bin/gh"
+
+mkdir -p "$tmp/rtkbin"
+cat > "$tmp/rtkbin/rtk" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-}" = proxy ] || exit 1
+shift
+exec "$@"
+STUB
+chmod +x "$tmp/rtkbin/rtk"
 
 O="$tmp/origin.git"; W="$tmp/work"; P="$tmp/primary"
 git init -q --bare -b main "$O"
@@ -146,13 +173,93 @@ git -C "$BR" config user.email t@t.test
 git -C "$BR" config user.name tester
 git -C "$BR" config commit.gpgsign false
 git -C "$BR" checkout -q -b feature "$H"
-BR_ERR="$(cd "$BR" && CRITICS_JSON="$tmp/critics.json" CRITIC_FIRST_PASS="$CRIT" CR_LEDGER="$tmp/br-ledger.jsonl" CRITIC_LEDGER_APPEND="$A/scripts/cr/ledger-append.sh" \
+rm -f "$tmp/diff-dump"
+BR_ERR="$(cd "$BR" && CRITICS_JSON="$tmp/critics.json" CRITIC_FIRST_PASS="$CRIT" CR_LEDGER="$tmp/br-ledger.jsonl" CRITIC_LEDGER_APPEND="$A/scripts/cr/ledger-append.sh" PIN_DIFF_DUMP="$tmp/diff-dump" \
     bash -c 'git diff "$1...HEAD" | bash "$2" --head "$3" --branch feature --base main --base-sha "$1"' _ "$MB" "$A/scripts/cr/critic-panel.real.sh" "$H" 2>&1 >/dev/null)"; br_rc=$?
-eq "$br_rc" "7" "b: a branch-route run whose base moved past the captured sha is still refused (exit 7)"
-has "$BR_ERR" "the base branch moved since the caller captured its inputs" "b: with the moved-base refusal"
-has "$BR_ERR" "$MB" "b: naming the captured base"
-has "$BR_ERR" "$TIP" "b: and the live base"
-eq "$(test -s "$tmp/br-ledger.jsonl" && echo rows || echo none)" "none" "b: nothing stamped on the refused run"
+eq "$br_rc" "0" "b: a branch-route run whose base advanced past the captured sha runs (got: $BR_ERR)"
+eq "$(cat "$tmp/diff-dump" 2>/dev/null)" "$(git -C "$BR" diff "$MB...$H")" "b: the critic read the pinned range"
+eq "$(test -s "$tmp/br-ledger.jsonl" && echo rows || echo none)" "rows" "b: the run is recorded"
+
+branch_fixture() {
+    local bo="$tmp/$1-origin.git"
+    BR="$tmp/$1"
+    git clone -q --bare "$O" "$bo"
+    git clone -q "$bo" "$BR"
+    git -C "$BR" config user.email t@t.test
+    git -C "$BR" config user.name tester
+    git -C "$BR" config commit.gpgsign false
+    git -C "$BR" checkout -q -b feature origin/main
+    echo one > "$BR/one.txt"; git -C "$BR" add one.txt; git -C "$BR" commit -q -m one
+    F1="$(git -C "$BR" rev-parse HEAD)"
+    echo two > "$BR/two.txt"; git -C "$BR" add two.txt; git -C "$BR" commit -q -m two
+    BH="$(git -C "$BR" rev-parse HEAD)"
+    OMB="$(git -C "$BR" rev-parse origin/main)"
+    BLEDGER="$BR/.git/cr-critic-scores.jsonl"
+    ADVANCE="$tmp/$1-advance.sh"
+    cat > "$ADVANCE" <<EOS
+set -e
+m="\$(git -C '$BR' commit-tree '$F1^{tree}' -p '$OMB' -p '$F1' -m advance)"
+git -C '$BR' push -q origin "\$m:refs/heads/main"
+git -C '$BR' fetch -q origin
+EOS
+    (cd "$BR" && CR_LEDGER="$BLEDGER" bash "$A/scripts/cr/ledger-append.sh" preflight --branch feature --head "$BH" --duration-secs 1 >/dev/null) \
+        || fail "fixture $1: could not record the preflight row"
+}
+bpfp() {
+    rm -f "$tmp/diff-dump"
+    bout="$(cd "$BR" && env HIMMEL_REPO="$A" HOME="$HOMEDIR" PATH="$tmp/rtkbin:$tmp/bin:$PATH" CR_PROFILE=free \
+        CRITICS_JSON="$tmp/critics.json" CRITIC_FIRST_PASS="$CRIT" PIN_DIFF_DUMP="$tmp/diff-dump" CR_LEDGER="$BLEDGER" "$@" \
+        bash "$A/scripts/cr/panel-first-pass.sh" --branch feature --head "$BH" 2>"$tmp/err")"; brc=$?
+    berr="$(cat "$tmp/err")"
+}
+broundof() { cat "$BR/.git/cr-review-rounds/feature.round" 2>/dev/null || echo 0; }
+reviewed_pinned_base() {
+    eq "$brc" "0" "$1: the run completes (got: $berr)"
+    has "$bout" "captured diff base: main ($OMB)" "$1: the base was captured at start"
+    eq "$(git -C "$BR" merge-base origin/main "$BH")" "$F1" "$1: the live merge base moved"
+    eq "$(cat "$tmp/diff-dump" 2>/dev/null)" "$(git -C "$BR" diff "$OMB...$BH")" "$1: the critic read both commits, from the merge base at start"
+    if [ "$(cat "$tmp/diff-dump" 2>/dev/null)" = "$(git -C "$BR" diff "origin/main...$BH")" ]; then
+        fail "$1: the reviewed diff is the live main's"
+    else
+        pass "$1: the reviewed diff differs from the live main's"
+    fi
+    eq "$(broundof)" "1" "$1: the round count rises by exactly one"
+}
+
+branch_fixture bwindow
+bpfp PANEL_ONCE="$ADVANCE"
+reviewed_pinned_base "B.window"
+
+branch_fixture bretry
+bpfp CRIT_FAIL_ONCE="$tmp/bretry-failed" CRIT_ON_FAIL="$ADVANCE"
+eq "$(test -e "$tmp/bretry-failed" && echo failed || echo none)" "failed" "B.retry: attempt 1 failed"
+reviewed_pinned_base "B.retry"
+
+branch_fixture bcommit
+printf "git -C '%s' commit -q --allow-empty -m moved\n" "$BR" > "$tmp/bcommit-once.sh"
+bpfp PANEL_ONCE="$tmp/bcommit-once.sh"
+eq "$brc" "7" "B.commit: a checkout that moved still aborts (exit 7)"
+has "$berr" "critic-panel.sh exit 7" "B.commit: and it is the panel's pin abort"
+has "$berr" "the aborted round was given back" "B.commit: and gives the round back"
+eq "$(broundof)" "0" "B.commit: the round count is unchanged"
+
+direct_panel() {
+    DP_ERR="$(cd "$BR" && CRITICS_JSON="$tmp/critics.json" CRITIC_FIRST_PASS="$CRIT" CR_LEDGER="$tmp/dp-ledger.jsonl" CRITIC_LEDGER_APPEND="$A/scripts/cr/ledger-append.sh" \
+        bash -c 'git diff "origin/main...HEAD" | bash "$1" --head "$2" --branch feature --base main --base-sha "$3"' _ "$A/scripts/cr/critic-panel.real.sh" "$BH" "$1" 2>&1 >/dev/null)"; dp_rc=$?
+}
+
+branch_fixture boff
+rm -f "$tmp/dp-ledger.jsonl"
+direct_panel "$F1"
+eq "$dp_rc" "7" "B.off-history: a pin that is not on the base's history is refused (exit 7; got: $DP_ERR)"
+eq "$(test -s "$tmp/dp-ledger.jsonl" && echo rows || echo none)" "none" "B.off-history: nothing stamped"
+
+branch_fixture brewritten
+git -C "$BR" update-ref refs/remotes/origin/main "$MB"
+rm -f "$tmp/dp-ledger.jsonl"
+direct_panel "$OMB"
+eq "$dp_rc" "7" "B.rewritten: a base rewritten below the pin is refused (exit 7; got: $DP_ERR)"
+eq "$(test -s "$tmp/dp-ledger.jsonl" && echo rows || echo none)" "none" "B.rewritten: nothing stamped"
 
 reset; preflight
 PANEL_FORCE=7 pfp

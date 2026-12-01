@@ -93,7 +93,10 @@
 #       resolves to another commit than the record's, or the record (or cr-step0-head) is not a
 #       plain well-formed record and no typed --head of the live HEAD was given, each before a
 #       preflight or a round; (b)
-#       pin MISMATCH reported by critic-panel.sh, on the FIRST attempt or
+#       pin MISMATCH reported by critic-panel.sh (the checkout moved, or the
+#       captured base is not on the base branch's history; --pr: not its merge
+#       base with the ref. A base that only advanced is no mismatch), on the
+#       FIRST attempt or
 #       independently on the rtk retry; (c) the diff base cannot be fetched or
 #       resolved; (d) (--pr only) critic-panel.sh does not refuse a --pin-ref ref name git cannot hold
 #       (the probe runs the panel once; no member runs), the PR's base branch name is outside the
@@ -598,14 +601,15 @@ GUEOF
     panel_rc=$?
     panel_avail_lines=$(cat "$panel_tmp"); rm -f "$panel_tmp"
     if [ "$panel_rc" -eq 7 ]; then
-        # the checkout or the base branch moved
-        # since step 1. Every later step is keyed to the captured
+        # the checkout moved since step 1, or a pin is not on the
+        # base's history. Every later step is keyed to the captured
         # branch/SHA/base, so continuing would certify a review of code
         # nobody reviewed. ABORT the whole run; do NOT degrade to claude-only.
         cat >&2 <<'PINABORT'
-/pr-check ABORT - critic-panel.sh exit 7: the checkout or the diff base moved since
-step 1, so the review inputs no longer match the branch/SHA/base the ledger would
-stamp. Nothing was reviewed and nothing was recorded.
+/pr-check ABORT - critic-panel.sh exit 7: the checkout moved since step 1, or the
+captured diff base is not on the base branch's history (--pr: is not its merge base
+with the PR ref), so the review inputs no longer match the branch/SHA/base the
+ledger would stamp. Nothing was reviewed and nothing was recorded.
 Re-run /pr-check from step 1.
 PINABORT
         give_back 7
@@ -642,9 +646,10 @@ PINABORT
                 # inputs.
                 if [ "$panel_rc" -eq 7 ]; then
                     cat >&2 <<'PINABORTRETRY'
-/pr-check ABORT - critic-panel.sh exit 7 on the rtk retry: the checkout or the
-diff base moved mid-run, so the review inputs no longer match the branch/SHA/base
-the ledger would stamp. Nothing was reviewed. Re-run
+/pr-check ABORT - critic-panel.sh exit 7 on the rtk retry: the checkout moved
+mid-run, or the captured diff base is not on the base branch's history (--pr: is
+not its merge base with the PR ref), so the review inputs no longer match the
+branch/SHA/base the ledger would stamp. Nothing was reviewed. Re-run
 /pr-check from step 1.
 PINABORTRETRY
                     give_back 7
