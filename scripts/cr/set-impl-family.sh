@@ -46,7 +46,7 @@ if [[ "${1:-}" == --* ]]; then
     case "$rc" in 0) ;; 3) family=unknown ;; *) exit "$rc" ;; esac
     result=0
     if [ "$kind" = model ] && [ "$family" = unknown ]; then result=10; fi
-    export CR_LEDGER="${CR_LEDGER:-$gd/cr-critic-scores.jsonl}"
+    export CR_LEDGER="$gd/cr-critic-scores.jsonl"
     if [ "$kind" = model ]; then
         state=$(node "$module" source-state "$branch") || exit 13
         if node -e '

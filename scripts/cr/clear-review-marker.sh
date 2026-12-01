@@ -1013,9 +1013,11 @@ verdict=$(JG_FIXED_OK="$jg_fixed_ok" IMPL_FAMILY="$impl_family" LEDGER="$ledger"
               });
           }
           if (o.status === "ok") {
-              if (familyMode === "family" && !familyError &&
-                  familyOwner.accepted({ ...o, head: e.FULL_SHA }, authorSet.families, slot, { head: e.FULL_SHA }))
-                  familyAnswers.set(model, familyOwner.familyOf(o.responding_model));
+              if (familyMode === "family" && !familyError) {
+                  if (familyOwner.accepted({ ...o, head: e.FULL_SHA }, authorSet.families, slot, { head: e.FULL_SHA }))
+                      familyAnswers.set(model, familyOwner.familyOf(o.responding_model));
+                  else familyAnswers.delete(model);
+              }
               responders++;
               const tally = okTally.get(model) || { n: 0, nc: 0, of: 0 };
               tally.n++; okTally.set(model, tally);

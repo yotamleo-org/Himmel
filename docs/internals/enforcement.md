@@ -1490,10 +1490,12 @@ unknown author models, an unavailable family module, or missing qualifying
 review evidence.
 
 The ledger writer signs lineage with the GO key and binds the `actor`
-(`launcher`, `sweep` or `chief`), branch, source and model in the MAC. The
+(`launcher`, `sweep` or `chief`), branch, source, model and a generated row ID
+in the MAC. The reducer uses the first occurrence of each authenticated row,
+so a duplicate does not change lineage history. The
 chief can stamp a model with `--model`, mark a human or bot branch with
 `--author none`, or retire earlier rows for one source and model with
-`--void`. These forms take `--worktree`. Unknown sources and unverified rows
+`--void`. These forms take `--worktree`. Unmapped author models and unverified rows
 hold the gate. A branch without active verified lineage reports
 `no-impl-family`. A signed void retires earlier rows for that source and model.
 The signed writer exits 10 after stamping an unmappable model, 11 for a

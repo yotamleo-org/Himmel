@@ -31,14 +31,22 @@ function isLineage(row, branch) {
 }
 
 function activeLineage(rows, branch) {
+  const signedRows = new Set();
+  const events = [];
+  for (const row of rows) {
+    if (!isLineage(row, branch)) continue;
+    const verified = verifyLineage(row);
+    if (verified) {
+      if (signedRows.has(row.lineage_mac)) continue;
+      signedRows.add(row.lineage_mac);
+    }
+    events.push({ row, verified });
+  }
   const retired = new Set();
   const active = [];
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const row = rows[i];
-    if (!isLineage(row, branch)) continue;
+  for (const { row, verified } of events.reverse()) {
     const key = JSON.stringify([row.source, row.model]);
     if (retired.has(key)) continue;
-    const verified = verifyLineage(row);
     if (verified && row.kind_of === "void") retired.add(key);
     else active.push({ row, verified });
   }

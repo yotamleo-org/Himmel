@@ -94,6 +94,7 @@ function lineageMac(row, key) {
 function signLineage(row) {
   const key = readKey();
   if (!key) return null;
+  row.lineage_id = crypto.randomBytes(16).toString("hex");
   row.lineage_mac = lineageMac(row, key);
   return row;
 }

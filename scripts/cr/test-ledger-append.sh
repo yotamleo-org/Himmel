@@ -2,7 +2,8 @@
 # shellcheck disable=SC2015  # A && B || C intentional in check() and final assert
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; LA="$HERE/ledger-append.sh"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; L="$tmp/ledger.jsonl"
+tmp="$(mktemp -d -t cr-ledger-fixture.XXXXXX)" || exit 1
+trap 'rm -rf "$tmp"' EXIT; L="$tmp/ledger.jsonl"
 export HOME="$tmp/home"
 mkdir -p "$HOME"
 fails=0; check(){ [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
@@ -2091,7 +2092,7 @@ mkdir -p "$tmp/rr-plain" "$tmp/rr-lineage"
 for rr_dir in rr-plain rr-lineage; do
   if [ "$rr_dir" = rr-lineage ]; then
     CR_LEDGER="$tmp/$rr_dir/cr-critic-scores.jsonl" bash "$LA" lineage --branch feat/x --kind-of model --family google \
-      --model gemini-4-neon --source t3:fixture --actor launcher
+      --model gemini-4-neon --source t3:fixture --actor launcher || exit 1
   fi
   CR_LEDGER="$tmp/$rr_dir/cr-critic-scores.jsonl" bash "$LA" avail --branch feat/x --head "$rr_head" --model codex --status ok
   CR_LEDGER="$tmp/$rr_dir/cr-critic-scores.jsonl" bash "$LA" finding --branch feat/x --head "$rr_head" --model codex \

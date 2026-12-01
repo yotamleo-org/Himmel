@@ -5190,6 +5190,12 @@ family_refuses "$tmp" "C13b a re-stamp after the void counts" "reason=no-cross-m
 rm -rf "$tmp"
 
 family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gemini-4-neon)" "$(family_slot codex gpt-6.2-sol)"
+family_stamp t3:x gpt-6.2-sol
+family_refuses "$tmp" "the latest slot response replaces earlier acceptance" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
 write_impl_family "$tmp" codex
 write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
 family_stamp t3:x claude-opus-5-5
