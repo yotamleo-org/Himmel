@@ -342,7 +342,7 @@ request_checkpoint_compact() {
     local transcript wd doc first first_text started_iso spaced
     [ "$MODE" = compact ] && [ "$GATE" = 1 ] || return 0
     [ -n "$dir" ] || return 0
-    . "$HERE/../lanes/lib/context-defaults.sh" || return 0
+    . "$HERE/../lib/context-defaults.sh" || return 0
     context_compact_dir_ok "$dir" || return 0
     command="$(jq -er 'select(.tool_name == "Bash" and .tool_response.interrupted != true) | .tool_input.command | strings' <<< "$input")" || return 0
     is_bare_command "$command" && is_handoff_script_call "$command" &&
