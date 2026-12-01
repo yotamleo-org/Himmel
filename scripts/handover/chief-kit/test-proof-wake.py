@@ -164,7 +164,7 @@ class Predicate(unittest.TestCase):
         for row, want in table:
             with self.subTest(row=row):
                 self.assertEqual(pw.is_proof_row(row), want)
-                r = subprocess.run(['python3', str(HERE / 'proof_wake.py'), 'is-proof-row'], input=json.dumps(row), text=True)
+                r = subprocess.run(['python3', str(HERE / 'proof_wake.py'), 'is-proof-row'], input=json.dumps(row), text=True, capture_output=True)
                 self.assertEqual(r.returncode, 0 if want else 1)
 
     def test_owned_by_source_pr(self):
