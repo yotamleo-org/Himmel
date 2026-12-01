@@ -439,7 +439,7 @@ function openGrant(pointer) {
       return { open: true, ticket, [scope]: value, rule, rung };
     }
   } catch (error) {
-    if (error.code !== 'ENOENT') return { open: false, why: 'the operator grant file cannot be read' };
+    if (error.code !== 'ENOENT') return { open: false, why: `the operator grant file cannot be read: ${error.code ?? error.message}` };
   }
   return { open: false, why: 'the operator grant was not found' };
 }

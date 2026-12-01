@@ -68,7 +68,8 @@ if [ -n "$MANAGED" ]; then
     if [ "$(uname -s)" = Darwin ]; then PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin; else PATH=/usr/local/bin:/usr/bin:/bin; fi
     export PATH LC_ALL=C TZ=UTC
     unset POSIXLY_CORRECT TMOUT LOCPATH GCONV_PATH BYPASSD_LAUNCHER BYPASSD_SEND BYPASSD_POLL BYPASSD_SETTLE BYPASSD_TTL BYPASSD_CALL_TIMEOUT \
-        BYPASSD_WATCHDOG_SECS BYPASSD_WATCHDOG_TICK BYPASSD_CHILD_PASS TELEGRAM_ACCESS_PATH BRIDGE_ROOT HANDOVER_DIR HIMMEL_CONFIG_DIR HIMMEL_ROUTE_GRANTS
+        BYPASSD_WATCHDOG_SECS BYPASSD_WATCHDOG_TICK BYPASSD_CHILD_PASS TELEGRAM_ACCESS_PATH BRIDGE_ROOT HANDOVER_DIR HIMMEL_CONFIG_DIR \
+        HIMMEL_ROUTE_GRANTS HIMMEL_TEST_FIXTURE
     set +o posix
     if [ "$(uname -s)" = Darwin ]; then unset XDG_RUNTIME_DIR; else XDG_RUNTIME_DIR="/run/user/$(id -u)"; export XDG_RUNTIME_DIR; fi
 fi
@@ -79,7 +80,10 @@ if [ -n "$SERVICE" ]; then
     [ -z "$MANAGED" ] || [ "${HOME:-}" = "$PW_HOME" ] || die "HOME (${HOME:-unset}) differs from the passwd home ($PW_HOME); the unit pins HOME, so the manager's environment was changed"
 fi
 HOMEDIR="${PW_HOME:-$HOME}"
-ROUTE_GRANTS="${HIMMEL_ROUTE_GRANTS:-$HOMEDIR/.himmel/state/bypass-service/route-grants.log}"
+ROUTE_GRANTS="$HOMEDIR/.himmel/state/bypass-service/route-grants.log"
+if [ "${HIMMEL_TEST_FIXTURE:-}" = 1 ] && [ -n "${HIMMEL_ROUTE_GRANTS:-}" ]; then
+    ROUTE_GRANTS="$HIMMEL_ROUTE_GRANTS"
+fi
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 KIT="$REPO/scripts/handover/chief-kit"
@@ -297,11 +301,50 @@ preflight() {
     return 1
 }
 
-route_grant_exists() {
-    [ -f "$ROUTE_GRANTS" ] && awk -v id="grant:$1" '
-        $1 == "STEP-GRANT" && ("grant:" $2) == id && NF == 7 && $7 ~ /^go=[A-Z2-9]+$/ && length($7) == 9 { found=1; exit }
-        END { exit !found }
-    ' "$ROUTE_GRANTS"
+route_grant_status() {
+    GRANT_ERROR=$(python3 -I -c '
+import errno
+import os
+import re
+import stat
+import sys
+
+try:
+    with open(sys.argv[1], "rb", opener=lambda path, flags: os.open(path, flags | os.O_NONBLOCK)) as grants:
+        if not stat.S_ISREG(os.fstat(grants.fileno()).st_mode):
+            raise OSError(errno.EINVAL, "grant log must be a regular file")
+        lines = grants.read().splitlines()
+except FileNotFoundError:
+    sys.exit(3)
+except OSError as error:
+    print(errno.errorcode.get(error.errno, type(error).__name__))
+    sys.exit(2)
+
+record = re.compile(rb"STEP-GRANT (\S+) ticket=\S+ (?:leg|session)=\S+ rule=\S+ rung=\S+ go=[A-Z2-9]{6}")
+grant_id = os.fsencode(sys.argv[2])
+for line in lines:
+    match = record.fullmatch(line)
+    if match is not None and match.group(1) == grant_id:
+        sys.exit(0)
+sys.exit(3)
+' "$ROUTE_GRANTS" "$1" 2>&1)
+    local status=$?
+    case $status in
+        0) return 0 ;;
+        3) return 1 ;;
+    esac
+    GRANT_ERROR="route-step grant file cannot be read: ${GRANT_ERROR:-status $status}"
+    return 2
+}
+
+require_unused_route_grant() {
+    local status=0
+    route_grant_status "$1" || status=$?
+    case $status in
+        0) REASON="route-step grant ID already issued"; return 1 ;;
+        1) return 0 ;;
+        *) REASON="$GRANT_ERROR"; return 1 ;;
+    esac
 }
 
 check_route_step() {
@@ -310,7 +353,7 @@ check_route_step() {
     rule=$(field rule); rung=$(field rung); reason=$(field reason); chief=$(field chief)
     base=${1##*/}; base=${base%.req}
     if ! [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$ ]]; then field_name=request-id
-    elif route_grant_exists "$base"; then REASON="route-step grant ID already issued"; return 1
+    elif ! require_unused_route_grant "$base"; then return 1
     elif ! [[ "$ticket" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]]; then field_name=ticket
     elif ! [[ "$rule" =~ ^[A-Z][0-9]+$ ]]; then field_name=rule
     elif ! gitd cat-file blob "$HEAD_SHA:scripts/lanes/routing-table.json" |
@@ -502,11 +545,13 @@ for pend in "$Q"/*.req.pending; do
     fi
     if req_load "$pend" && [ "$(field kind)" = route-step ]; then
         route_id=${req##*/}; route_id=${route_id%.req}
-        if route_grant_exists "$route_id"; then
-            mv "$pend" "$req.done"; log "RECOVERED ${req##*/} (route-step grant already recorded)"
-        else
-            mv "$pend" "$req.failed"; log "INTERRUPTED ${req##*/} (route-step request in flight at restart; file a new request)"
-        fi
+        grant_status=0
+        route_grant_status "$route_id" || grant_status=$?
+        case $grant_status in
+            0) mv "$pend" "$req.done"; log "RECOVERED ${req##*/} (route-step grant already recorded)" ;;
+            1) mv "$pend" "$req.failed"; log "INTERRUPTED ${req##*/} (route-step request in flight at restart; file a new request)" ;;
+            *) log "REFUSED recovery ${req##*/} ($GRANT_ERROR)" ;;
+        esac
     elif grep -q '^granted_at=' "$pend" 2>/dev/null; then
         mv "$pend" "$req.failed"; log "INTERRUPTED ${req##*/} (a go was granted before the restart and the launch may have run; file a new request)"
         send bypass-failed "bypass request ${req##*/}: the daemon restarted after your go, the launch may have run. It was not re-run; check the fleet and file a new request if needed." # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
@@ -527,9 +572,9 @@ after_route_go() {
         send bypass-result "Route step $base: your go was not used. The request waits for a restart."
         hold; return 3
     fi
-    if route_grant_exists "$base"; then
-        mv "$req.pending" "$req.refused"; log "REFUSED after go $base (route-step grant ID already issued)"
-        send bypass-result "Route step $base: grant ID already issued."; return 0
+    if ! require_unused_route_grant "$base"; then
+        mv "$req.pending" "$req.refused"; log "REFUSED after go $base ($REASON)"
+        send bypass-result "Route step $base: $REASON."; return 0
     fi
     if ! (umask 077; mkdir -p "$(dirname "$ROUTE_GRANTS")" &&
         printf 'STEP-GRANT %s ticket=%s %s rule=%s rung=%s go=%s\n' "$base" "$ticket" "$scope" "$rule" "$rung" "$code" >>"$ROUTE_GRANTS"); then

@@ -401,6 +401,14 @@ test('operator grant override needs the test fixture flag', () => {
   assert.match(refused.stderr.trim(), /^route: ignoring HIMMEL_ROUTE_GRANTS without HIMMEL_TEST_FIXTURE=1$/);
 });
 
+test('operator grant lookup names a read error instead of reporting a missing grant', () => {
+  const { dir, grants, ask } = grantFixture();
+  mkdirSync(grants);
+  const refused = ask(join(dir, 'brief.md'));
+  assert.equal(refused.status, 3, refused.stdout);
+  assert.match(out(refused).next, /grant file cannot be read: EISDIR/);
+});
+
 test('a brief can key the route before its parent directory exists', () => {
   const { dir, grants, ask, run } = grantFixture();
   const alias = join(dir, 'alias');

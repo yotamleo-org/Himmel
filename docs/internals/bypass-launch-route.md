@@ -109,6 +109,11 @@ or restart during the ask leaves no grant. If the daemon restarts after
 writing the grant, it uses the grant log to archive the pending request as
 done. A stale daemon holds queued requests until it restarts.
 
+The daemon and router use the same fixed grant path. Tests can supply
+`HIMMEL_ROUTE_GRANTS` with `HIMMEL_TEST_FIXTURE=1`. A grant-file read error
+refuses the request, and restart recovery leaves the pending request in place
+if it cannot read the grant file.
+
 ## How the flag list is built
 
 The list of hook flags is `scripts/himmelctl/lib/bypass-flags.json`, the

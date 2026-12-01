@@ -1568,10 +1568,13 @@ route_code() {
     wait_for "$D/sent" " → grant route step · no " || return 1
     sed -n 's/^go \([A-Z2-9]\{6\}\) → grant route step · no .*$/\1/p' "$D/sent" | tail -n 1
 }
+start_route() {
+    start HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" "$@"
+}
 
 setup_repo step-go
 route_request leg=N1 top:medium "review a difficult design"
-start HIMMEL_ROUTE_GRANTS="$D/route-grants.log"
+start_route
 CODE=$(route_code)
 assert_contains "route-step ask repeats the ticket, scope, rule and rung" "HIMMEL-11704 leg=N1 W5 top:medium" "$(last_ask)"
 assert_contains "route-step ask names the reason" "review a difficult design" "$(last_ask)"
@@ -1594,7 +1597,7 @@ setup_repo step-recover
 route_request leg=N1 top:medium "recover an issued grant"
 mv "$Q/step.req" "$Q/step.req.pending"
 printf '%s\n' 'STEP-GRANT step ticket=HIMMEL-11704 leg=N1 rule=W5 rung=top:medium go=ABC234' > "$D/route-grants.log"
-start HIMMEL_ROUTE_GRANTS="$D/route-grants.log"
+start_route
 wait_for "$Q/daemon.log" "RECOVERED step.req"
 assert_eq "restart archives an already issued route-step as done" yes "$([ -f "$Q/step.req.done" ] && echo yes || echo no)"
 assert_eq "restart leaves the issued grant intact" 1 "$(n_lines 'STEP-GRANT step ' "$D/route-grants.log")"
@@ -1606,13 +1609,13 @@ for outcome in no expired restart; do
     route_request session=s1 top:medium "review a difficult design"
     ttl=21600
     [ "$outcome" != expired ] || ttl=1
-    start HIMMEL_ROUTE_GRANTS="$D/route-grants.log" BYPASSD_TTL="$ttl"
+    start_route BYPASSD_TTL="$ttl"
     CODE=$(route_code)
     if [ "$outcome" = no ]; then
         reply "$OPERATOR" "$OPERATOR" "no $CODE"
     elif [ "$outcome" = restart ]; then
         kill "$DPID"; wait "$DPID" 2>/dev/null; DPID=""
-        start HIMMEL_ROUTE_GRANTS="$D/route-grants.log"
+        start_route
         reply "$OPERATOR" "$OPERATOR" "go $CODE"
         wait_for "$Q/daemon.log" "INTERRUPTED step.req"
     fi
@@ -1625,7 +1628,7 @@ for outcome in no expired restart; do
 done
 
 setup_repo step-stale
-start HIMMEL_ROUTE_GRANTS="$D/route-grants.log"
+start_route
 wait_for "$Q/daemon.log" "start pid="
 commit_tiers "change tiers before a route-step request"
 route_request leg=N1 top:medium "review a difficult design"
@@ -1635,7 +1638,7 @@ assert_eq "a stale daemon sends no route-step ask" 0 "$(n_lines bypass-ask "$D/k
 stop
 
 setup_repo step-invalid
-start HIMMEL_ROUTE_GRANTS="$D/route-grants.log"
+start_route
 route_request leg=N1 top:medium ""
 wait_for "$Q/daemon.log" "malformed route-step: reason"
 assert_contains "route-step missing reason is refused" "malformed route-step: reason" "$(cat "$Q/daemon.log")"
@@ -1644,6 +1647,37 @@ route_request leg=N1 top:other "off the ladder"
 wait_for "$Q/daemon.log" "malformed route-step: rung"
 assert_contains "route-step off the ladder is refused" "malformed route-step: rung" "$(cat "$Q/daemon.log")"
 assert_eq "malformed route-step requests are never asked" 0 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+setup_repo step-fixed-path
+route_request leg=N1 top:medium "use the fixed grant file"
+start HOME="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log"
+CODE=$(route_code)
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_for "$Q/daemon.log" "GRANT step"
+assert_eq "the daemon ignores the grant override without the fixture flag" yes "$([ -s "$D/home/.himmel/state/bypass-service/route-grants.log" ] && [ ! -e "$D/override.log" ] && echo yes || echo no)"
+out=$(HOME="$D/home" USERPROFILE="$D/home" HIMMEL_TEST_FIXTURE='' HIMMEL_ROUTE_GRANTS="$D/override.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket HIMMEL-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
+assert_eq "the router and daemon use the same fixed grant file" "0 top:medium" "$? $(jq -r '.step.to' <<<"$out")"
+stop
+
+setup_repo step-unreadable-at-lookup
+mkdir "$D/route-grants.log"
+start_route
+route_request leg=N1 top:medium "a grant file read fails"
+wait_for "$Q/daemon.log" "grant file cannot be read: EISDIR"
+assert_contains "lookup refuses and names the grant file error" "REFUSED route-step grant file cannot be read: EISDIR" "$(cat "$Q/daemon.log")"
+assert_eq "an unreadable grant file is never asked" 0 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+setup_repo step-unreadable-at-append
+route_request leg=N1 top:medium "a grant file read fails after the ask"
+start_route
+CODE=$(route_code)
+mkdir "$D/route-grants.log"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_for "$Q/daemon.log" "grant file cannot be read: EISDIR"
+assert_contains "append refuses and names the grant file error" "REFUSED after go step (route-step grant file cannot be read: EISDIR" "$(cat "$Q/daemon.log")"
+assert_eq "a read error at append issues no grant" 0 "$(n_lines 'GRANT step' "$Q/daemon.log")"
 stop
 
 echo "bypass-launchd: $PASS passed, $FAIL failed"
