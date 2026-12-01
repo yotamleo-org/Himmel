@@ -37,6 +37,12 @@ def directory_fd(path):
 
 
 def snapshot(home, destination, expected):
+    if (os.open not in os.supports_dir_fd or os.stat not in os.supports_dir_fd
+            or os.stat not in os.supports_follow_symlinks
+            or not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY")):
+        print("backfill: Hermes snapshots require POSIX directory-relative, no-follow opens",
+              file=sys.stderr)
+        return 2
     fd = directory_fd(home)
     files = {}
     try:
@@ -110,15 +116,15 @@ def main(mode, filename, argument, parent_id=None):
         session_id, _, _, started, ended, _ = row
         if not re.fullmatch(r"[a-zA-Z0-9_:.\-]+", session_id):
             return 2
-        reply = db.execute(
+        replies = db.execute(
             """SELECT content, timestamp FROM messages
                 WHERE session_id = ? AND role = 'assistant' AND active = 1
                   AND typeof(content) = 'text'
-                  AND trim(content, char(9,10,11,12,13,32)) <> ''
                   AND (tool_calls IS NULL OR tool_calls IN ('', '[]'))
-                ORDER BY id DESC LIMIT 1""",
+                ORDER BY id DESC""",
             (session_id,),
-        ).fetchone()
+        )
+        reply = next((candidate for candidate in replies if candidate[0].strip()), None)
         print(json.dumps({"timestamp": timestamp(started)}))
         if reply:
             content, replied = reply
@@ -130,5 +136,5 @@ def main(mode, filename, argument, parent_id=None):
 if __name__ == "__main__":
     try:
         sys.exit(main(*sys.argv[1:]))
-    except (OSError, sqlite3.Error, TypeError, ValueError, OverflowError, AttributeError):
+    except (OSError, sqlite3.Error, TypeError, ValueError, OverflowError):
         sys.exit(2)

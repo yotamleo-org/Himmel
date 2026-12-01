@@ -336,7 +336,7 @@ fi
 # ---------------------------------------------------------------------------
 # Temp files (cleaned up on exit)
 # ---------------------------------------------------------------------------
-TMP_JSONL_LIST="$(mktemp 2>/dev/null)" || {
+TMP_JSONL_LIST="$(mktemp -t backfill-jl.XXXXXXXX 2>/dev/null)" || {
     if [ "$SRC_HERMES" = true ]; then
         printf 'backfill: cannot create private Hermes scratch file\n' >&2
         exit 1

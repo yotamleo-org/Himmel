@@ -28,7 +28,8 @@ for profile in ("himmel_agent", "unknown", "salus", "phi"):
     db = sqlite3.connect(home / "state.db")
     if profile == "himmel_agent":
         wal_db = db
-        wal_db.execute("PRAGMA journal_mode = WAL")
+        if wal_db.execute("PRAGMA journal_mode = WAL").fetchone() != ("wal",):
+            raise RuntimeError("fixture requires WAL mode")
     with db:
         db.executescript("""
             CREATE TABLE sessions (id TEXT PRIMARY KEY, cwd TEXT, profile_name TEXT,
@@ -46,11 +47,15 @@ for profile in ("himmel_agent", "unknown", "salus", "phi"):
                        (session, str(root / cwd), owner, 1700000000 + i, 1700001000 + i, None))
             db.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)",
                        (session, "assistant", f"Invented final reply {session}", 1700000900 + i))
+            db.execute("INSERT INTO messages (session_id, role, content, timestamp) VALUES (?, ?, ?, ?)",
+                       (session, "assistant", "\u00a0\n", 1700000901 + i))
     if profile != "himmel_agent":
         db.close()
 alias = profiles / "link"
 alias.mkdir()
 (alias / "state.db").symlink_to(profiles / "himmel_agent/state.db")
+if (profiles / "himmel_agent/state.db-wal").stat().st_size <= 32:
+    raise RuntimeError("fixture WAL has no frames")
 os._exit(0)
 PY
 
