@@ -12,6 +12,15 @@
 
 ^scripts/guardrails/(phi-egress-lib\.sh|phi-list-paths\.cjs|phi_list_paths\.py|phi-dir-cases\.tsv|testlib-phi-dirs\.sh|test-phi-list-paths\.sh)$
 ^marketplace/plugins/himmel-ops/hooks/phi-egress-lib\.sh$
+^scripts/guardrails/egress-matrix\.json$
+^scripts/guardrails/egress-matrix-eval\.mjs$
+^scripts/guardrails/lib\.sh$
+^scripts/api-lane/
+^scripts/lanes/lanes\.json$
+^scripts/lanes/routing-table\.json$
+^scripts/lanes/route\.mjs$
+^scripts/cr/set-impl-family\.sh$
+^scripts/t3/impl-family-sweep\.sh$
 
 # CI definitions and every script CI runs outside a suite (H2).
 ^\.github/
