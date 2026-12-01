@@ -22,8 +22,8 @@ and the MCP server's `read` (`server/index.mjs`) forward `notice` to the reader'
 console; the primitive does not print to stdout. A halted log makes `bin/bus wait` time out (exit 3); a log about to halt wakes it (exit 0), and the session's next hook run or `read()` persists the halt and prints the notice.
 
 After investigating/repairing the cause, call `unhalt(root, name)` explicitly.
-It clears only the halt flag under the same lock, preserving a valid committed
-position. For an unreadable cursor, that position is the beginning, so recovery
+It clears the halt flag and removes the session's read-by-hand marks
+(`seen/<name>`) under the same lock, preserving a valid committed position. For an unreadable cursor, that position is the beginning, so recovery
 can replay already-delivered records: consumers must deduplicate. Unhalt does not
 approve corrupted log bytes; the next read verifies the chain and halts again
 if the damage remains. Ordinary delivery commits cannot clear a halt.

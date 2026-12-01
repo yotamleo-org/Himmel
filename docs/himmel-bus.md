@@ -47,7 +47,7 @@ Run `node marketplace/plugins/himmel-bus/bin/bus <verb>`.
 | `adopt <new-chief>` | Run as the worker: adopt a successor chief, only when the old one is gone or its own record names the new one |
 | `succeed <new-chief>` | Run as the outgoing chief: stamp the successor chief, whose registered predecessor must be the caller |
 | `status <name>` | Print `live`, `gone` or `unbound` |
-| `unread <name>` | Print `1` when a record is undelivered and not read by hand, else `0` (read-only, for the idle waker) |
+| `unread <name>` | Print `1` when a record is undelivered and not read by hand, or the log is about to halt, else `0` (read-only, for the idle waker) |
 | `tip <name>` | Print the newest record number, `0` for an empty log (read-only, for the idle waker) |
 | `peers` | Print the caller's own edges |
 | `send <to> <body-file> [--re <n>] [--summary <text>] [--doc <handover doc>]` | Send a message; the sender is never an argument. A record a non-chief sends to a chief that stamped its successor lands with the newest live chief on that stamp chain and prints `sent #<n> to <successor> (for <to>)` |
