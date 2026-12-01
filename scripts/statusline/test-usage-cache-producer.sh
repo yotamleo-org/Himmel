@@ -872,7 +872,7 @@ run_test "(25e) proof: a seven_day of 24 with no five_hour, through either branc
 '
 
 run_test "(26a) HIMMEL-11695: USAGE_PRODUCER_KEYS_OUT holds key paths only, no value and no token string" '
-  W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-26a.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; export USAGE_FORCE_REFRESH=1;
   stub="$W/stub.sh";
   printf "%s\n" "#!/usr/bin/env bash" "cat <<JSON" "{\"five_hour\":{\"utilization\":11,\"resets_at\":\"VALUE-RESET-5H\"},\"seven_day\":{\"utilization\":22,\"resets_at\":\"VALUE-RESET-7D\"},\"seven_day_fable\":null,\"extra_usage\":{\"is_enabled\":true,\"used_credits\":987654}}" "JSON" > "$stub";
@@ -894,7 +894,7 @@ run_test "(26a) HIMMEL-11695: USAGE_PRODUCER_KEYS_OUT holds key paths only, no v
 '
 
 run_test "(26b) HIMMEL-11695: with the seam unset no keys file is written and the cache bytes equal the seam-set run" '
-  W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-26b.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  W=$(mktemp -d) || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
   export HUD_USAGE_SNAPSHOT="$W/hud.json"; export USAGE_FORCE_REFRESH=1;
   stub="$W/stub.sh";
   printf "%s\n" "#!/usr/bin/env bash" "cat <<JSON" "{\"five_hour\":{\"utilization\":11,\"resets_at\":\"R5\"},\"seven_day\":{\"utilization\":22,\"resets_at\":\"R7\"},\"extra_usage\":{\"used_credits\":5}}" "JSON" > "$stub";
