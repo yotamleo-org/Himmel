@@ -172,6 +172,7 @@ check_ci() {
     grep -qE '^  pull_request:' <<< "$on_block" || echo "ci-no-pull-request"
     grep -qE '^[[:space:]]+paths(-ignore)?:' <<< "$on_block" && echo "ci-trigger-path-filter"
     quick=$(job_of ci-quick <<< "$s")
+    grep -qE '^    if: \$\{\{ !cancelled\(\) \}\}$' <<< "$quick" || echo "ci-quick-job-gated"
     gstep=$(step_of "id: $GATE\\n" <<< "$quick")
     [ -n "$gstep" ] || { echo "no-docs-links-step"; return; }
     grep -qE '^        if: \$\{\{ !cancelled\(\) \}\}$' <<< "$gstep" || echo "docs-links-step-gated"
@@ -200,6 +201,7 @@ ci_mutate() {
 }
 ci_mutate ci-no-pull-request "s#^  pull_request:#  pull_request_x:#"
 ci_mutate ci-trigger-path-filter "s#^  pull_request:#  pull_request:\n    paths-ignore: ['docs/**']#"
+ci_mutate ci-quick-job-gated "/^  ci-quick:/,/^    steps:/s#^    if: .*#    if: \${{ github.event_name != 'pull_request' }}#"
 ci_mutate no-docs-links-step "s#id: $GATE\$#id: doc-invariants__other#"
 ci_mutate docs-links-step-gated "/id: $GATE\$/,/run:/s#if: .*#if: \${{ !cancelled() \&\& github.event_name != 'pull_request' }}#"
 ci_mutate docs-links-step-soft "s#id: $GATE\$#id: $GATE\n        continue-on-error: true#"
@@ -234,7 +236,7 @@ gate_run() {
     { fxgit add -A && fxgit commit -qm "$1"; } || exit 1
     rm -rf "$fx/site/dist"
     : > "$ctmp/npm.log"
-    gate_out=$(cd "$fx" && PATH="$ctmp/bin:$PATH" NPM_LOG="$ctmp/npm.log" PR_BASE_SHA="$4" bash -e -c "$script" 2>&1)
+    gate_out=$(cd "$fx" && PATH="$ctmp/bin:$PATH" NPM_LOG="$ctmp/npm.log" NPM_BUILD_FAILS="${5:-}" PR_BASE_SHA="$4" bash -e -c "$script" 2>&1)
     gate_rc=$?
 }
 if [ -z "$script" ]; then
@@ -253,12 +255,10 @@ else
     gate_run other scripts/other.sh x "$base_sha"
     if [ "$gate_rc" -eq 0 ] && [ ! -s "$ctmp/npm.log" ]; then ok "a diff with no docs, site or docs-site path skips the build"; else bad "an unrelated diff: rc=$gate_rc npm: $(cat "$ctmp/npm.log") out: $gate_out"; fi
     gate_run unreadable scripts/other.sh x 0000000000000000000000000000000000000000
-    if [ -s "$ctmp/npm.log" ]; then ok "an unreadable base builds (fail closed)"; else bad "an unreadable base skipped the build: $gate_out"; fi
+    if [ "$gate_rc" -eq 0 ] && grep -qx 'run build' "$ctmp/npm.log"; then ok "an unreadable base builds (fail closed)"; else bad "an unreadable base: rc=$gate_rc out: $gate_out"; fi
     gate_run nobase scripts/other.sh x ""
-    if [ -s "$ctmp/npm.log" ]; then ok "a run with no PR base (cron, dispatch) builds"; else bad "a no-base run skipped the build: $gate_out"; fi
-    export NPM_BUILD_FAILS=1
-    gate_run buildfail docs/page.html x "$base_sha"
-    unset NPM_BUILD_FAILS
+    if [ "$gate_rc" -eq 0 ] && grep -qx 'run build' "$ctmp/npm.log"; then ok "a run with no PR base (cron, dispatch) builds"; else bad "a no-base run: rc=$gate_rc out: $gate_out"; fi
+    gate_run buildfail docs/page.html x "$base_sha" 1
     if [ "$gate_rc" -ne 0 ]; then ok "a failing site build fails the gate"; else bad "a failing build passed the gate: $gate_out"; fi
 fi
 
