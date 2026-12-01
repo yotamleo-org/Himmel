@@ -2823,8 +2823,8 @@ check "DV16 the ledger and the spool are byte-identical after the pass" "$(cmp -
 check "DV16 and the Jira stub records no write" "$(nwrites)" 0
 
 dv_many() {
-    local i k
-    for ((i = 0; i < $1; i++)); do
+    local i k count=$1
+    for ((i = 0; i < count; i++)); do
         k="HIMMEL-$(($2 + i))"
         dv_card "$k"
         [ -z "$3" ] || dv_comment "$k" "$(dv_after)" "see $3/$((i + 1))"
