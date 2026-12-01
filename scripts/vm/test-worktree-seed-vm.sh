@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # billed-opt-in: --billed|HIMMEL_BILLED_OK
+# selector: tree-scan
 #
 # Usage: bash scripts/vm/test-worktree-seed-vm.sh [--billed <vm>]
 #   --billed  required with a VM (or HIMMEL_BILLED_OK=1): the guest probe is a real claude -p call
