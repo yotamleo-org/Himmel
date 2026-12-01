@@ -12,7 +12,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 
 SEP = "\x1f"
 
@@ -646,27 +645,6 @@ def _ledger_key(head, fid, artifact, perspective):
     return SEP.join([str(head or ""), str(fid or ""), str(artifact or "diff"), str(perspective or "off")])
 
 
-def _path_aliases(path):
-    return {os.path.normcase(os.path.abspath(path)), os.path.normcase(os.path.realpath(path))}
-
-
-def validate_export_paths(out_dir, protected_paths):
-    destinations = [(os.path.join(out_dir, "colab_export"), True)]
-    destinations.extend((os.path.join(out_dir, name), False)
-                        for name in ("manifest.json", "train.jsonl", "val.jsonl", "test_pr.jsonl"))
-    for source in filter(None, protected_paths):
-        source_paths = _path_aliases(source)
-        for destination, recursive in destinations:
-            overlap = any(
-                src == dst or (recursive and src.startswith(dst + os.sep))
-                for src in source_paths for dst in _path_aliases(destination)
-            )
-            if not overlap and os.path.isfile(source) and os.path.isfile(destination):
-                overlap = os.path.samefile(source, destination)
-            if overlap:
-                raise ExportError("input/output overlap: refusing export before cleanup")
-
-
 def export_dataset(
     repo,
     ledger_path,
@@ -676,17 +654,11 @@ def export_dataset(
     run_gitleaks=True,
 ):
     """Write enriched local splits, then reject claims without proven egress authorization."""
-    validate_export_paths(out_dir, (repo, ledger_path, seeds_key_path, known_findings_path))
-    os.makedirs(out_dir, exist_ok=True)
-    final_colab_dir = os.path.join(out_dir, "colab_export")
-    stale_manifest = os.path.join(out_dir, "manifest.json")
-    if os.path.isfile(stale_manifest):
-        os.unlink(stale_manifest)
-    if os.path.islink(final_colab_dir):
-        os.unlink(final_colab_dir)
-        raise ExportError(f"refusing symlinked export directory: {final_colab_dir}")
-    if os.path.isdir(final_colab_dir):
-        shutil.rmtree(final_colab_dir)
+    try:
+        os.makedirs(os.path.dirname(os.fspath(out_dir).rstrip(os.sep)) or ".", exist_ok=True)
+        os.mkdir(out_dir, mode=0o700)
+    except FileExistsError:
+        raise ExportError("a fresh output directory is required; the existing path was not changed") from None
 
     if not os.path.isfile(ledger_path):
         raise ExportError(f"CR ledger not found: {ledger_path}")
@@ -903,22 +875,17 @@ def export_dataset(
     rationale_split_counts = {"train": 0, "val": 0, "test_pr": 0}
     tier_counts = collections.Counter()
 
-    local_handles = {
-        sp: open(os.path.join(out_dir, f"{sp}.jsonl"), "w", encoding="utf-8")
-        for sp in ("train", "val", "test_pr")
-    }
-    try:
-        for rec in exported:
-            sp = rec["split"]
-            split_counts[sp] += 1
-            if rec["rationale_backed"]:
-                rationale_split_counts[sp] += 1
-            tier_counts[rec["label_tier"]] += 1
-            local_handles[sp].write(json.dumps(rec, ensure_ascii=False) + "\n")
-
-    finally:
-        for fh in local_handles.values():
-            fh.close()
+    for sp in ("train", "val", "test_pr"):
+        with open(os.path.join(out_dir, f"{sp}.jsonl"), "x", encoding="utf-8",
+                  opener=lambda path, flags: os.open(path, flags, 0o600)) as fh:
+            for rec in exported:
+                if rec["split"] != sp:
+                    continue
+                split_counts[sp] += 1
+                if rec["rationale_backed"]:
+                    rationale_split_counts[sp] += 1
+                tier_counts[rec["label_tier"]] += 1
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
     if exported:
         raise ExportError(
@@ -927,17 +894,13 @@ def export_dataset(
             "An allowed citation path and a secret scan do not authorize claim egress."
         )
 
-    colab_dir = tempfile.mkdtemp(prefix=".colab_export.", dir=out_dir)
-    try:
-        for sp in ("train", "val", "test_pr"):
-            with open(os.path.join(colab_dir, f"{sp}.jsonl"), "w", encoding="utf-8"):
-                pass
-        if run_gitleaks:
-            run_gitleaks_check(colab_dir)
-        os.replace(colab_dir, final_colab_dir)
-    finally:
-        if os.path.lexists(colab_dir):
-            shutil.rmtree(colab_dir)
+    colab_dir = os.path.join(out_dir, "colab_export")
+    os.mkdir(colab_dir, mode=0o700)
+    for sp in ("train", "val", "test_pr"):
+        with open(os.path.join(colab_dir, f"{sp}.jsonl"), "x", encoding="utf-8"):
+            pass
+    if run_gitleaks:
+        run_gitleaks_check(colab_dir)
 
     manifest = {
         "total_findings_scanned": stats["total_findings"],
@@ -953,14 +916,14 @@ def export_dataset(
         "excluded_undecided_or_deferred": stats["excluded_undecided_or_deferred"],
         "gitleaks_verified": bool(run_gitleaks),
     }
-    with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as fh:
+    with open(os.path.join(out_dir, "manifest.json"), "x", encoding="utf-8") as fh:
         json.dump(manifest, fh, indent=2, sort_keys=True)
     return manifest
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out-dir", required=True, help="Output directory for JSONL splits and manifest.")
+    ap.add_argument("--out-dir", required=True, help="Fresh output directory for JSONL splits and manifest; must not exist.")
     ap.add_argument("--repo", default=None, help="Git repository root.")
     ap.add_argument("--ledger", default=None, help="Path to cr-critic-scores.jsonl.")
     ap.add_argument("--seeds-key", default=None, help="Path to frozen review-panel seeds.json for exclusion.")
