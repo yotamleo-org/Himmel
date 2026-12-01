@@ -75,7 +75,7 @@ truth for presence; named profiles can still opt in. Full detail:
 | `animejs-skills` | Anime.js skills (root-skill repo, `skills: ["./"]`, install shape UNPROVEN, add-on only) | ON-DEMAND, `design-motion` profile; catalog id `@himmel` |
 | `gsap-skills` | GSAP skills (8 skills, sha-pinned) | ON-DEMAND, `design-motion` profile; catalog id `@himmel` |
 | `lottie-motion-design` | Lottie motion-design skill (sha-pinned) | ON-DEMAND, `design-motion` profile; catalog id `@himmel` |
-| `motion-lexicon` | Motion vocabulary skill, tag `v8.2.0` | ON-DEMAND, `design-motion` profile; catalog id `@himmel` |
+| `motion-lexicon` | Motion vocabulary skill, tag `v6.0.0` | ON-DEMAND, `design-motion` profile; catalog id `@himmel` |
 | `threejs-skills` | Three.js skills (10 skills, sha-pinned) | ON-DEMAND, `design-3d` profile; catalog id `@himmel` |
 | `ai-image-prompts` | AI image prompt library (root-skill repo, UNPROVEN shape, add-on only) | ON-DEMAND, `design-imagegen` profile; catalog id `@himmel` |
 | `higgsfield-skills` | Higgsfield image and video skills (higgsfield-ai/skills, MIT, 8 root-dir skills listed (upstream ships 9; the website deployer is withheld), `strict:true` as upstream's own entry, sha-pinned); they run the `higgsfield` CLI through Bash, no MCP | ON-DEMAND, `design-imagegen` profile; egress to Higgsfield (prompts and uploaded files), a `higgsfield` Bash call is denied in salus by `block-agent-native-egress.sh`. Operator, once per machine: `npm i -g @higgsfield/cli@1.2.2`, then `higgsfield auth login` (browser); catalog id `@himmel` |

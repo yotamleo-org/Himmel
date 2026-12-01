@@ -19,7 +19,7 @@
   "motion-lexicon": {
     "upstream_repo": "Ryan-yang125/motion-lexicon",
     "track": "release",
-    "synced_base": "v8.2.0"
+    "synced_base": "v6.0.0"
   },
   "frontend-slides": {
     "upstream_repo": "zarazhangrui/frontend-slides",

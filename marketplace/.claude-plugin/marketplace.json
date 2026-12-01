@@ -328,9 +328,9 @@
       "source": {
         "source": "url",
         "url": "https://github.com/Ryan-yang125/motion-lexicon.git",
-        "ref": "v8.2.0"
+        "ref": "v6.0.0"
       },
-      "description": "[Ryan-yang125/motion-lexicon, MIT, vendor + attribution only, no carried delta] Motion vocabulary skill (feeling to recipe); complements the emil skills. Explicit HTTPS git url, pinned to a release tag v8.2.0 per himmel supply-chain policy. Design kit, design-motion profile.",
+      "description": "[Ryan-yang125/motion-lexicon, MIT, vendor + attribution only, no carried delta] Motion vocabulary skill (feeling to recipe); complements the emil skills. Explicit HTTPS git url, pinned to a release tag v6.0.0 per himmel supply-chain policy. Design kit, design-motion profile.",
       "strict": false,
       "author": {
         "name": "Ryan-yang125",
