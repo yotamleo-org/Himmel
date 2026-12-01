@@ -99,7 +99,6 @@ def fmt_ranges(nums):
 
 
 class Bundle(object):
-    """Reads only prs.json, runs.json, jobs/, verdicts/, docs/ and ledger.jsonl from one directory."""
 
     def __init__(self, d):
         self.d = d
@@ -158,7 +157,6 @@ class Bundle(object):
 
 
 class Live(object):
-    """Read-only gh calls, the CR ledger, and the bucket through handover_root."""
 
     def __init__(self, repo, suite_sample, cache=None):
         self.cache = cache
@@ -241,7 +239,8 @@ query($q: String!, $after: String) {
         if cp and os.path.exists(cp):
             with open(cp) as f:
                 return json.load(f)
-        rows = json.loads(self.gh("run", "view", str(rid), "--repo", self.repo, "--json", "jobs"))["jobs"]
+        rows = json.loads(self.gh("run", "view", str(rid), "--attempt", str(attempt), "--repo", self.repo,
+                                  "--json", "jobs"))["jobs"]
         if cp:
             os.makedirs(self.cache, exist_ok=True)
             tmp = "%s.%d.tmp" % (cp, os.getpid())
@@ -251,19 +250,16 @@ query($q: String!, $after: String) {
         return rows
 
     def job_times(self, run):
-        """Job rows of any completed run, for heavy-job minutes."""
         rid = run["databaseId"]
         if rid not in self._jobs:
             self._jobs[rid] = self._job_rows(rid, run.get("attempt") or 1) if run.get("conclusion") else None
         return self._jobs[rid]
 
     def jobs(self, run):
-        """Red is read from job rows for cancelled runs only. Failed suites stay unread (None) until sampled."""
         rows = self.job_times(run) if run.get("conclusion") == "cancelled" else None
         return rows, None
 
     def failed_suites(self, run, rows, red_ids):
-        """The [FAIL] suites in the failed shard jobs of a sampled red run; None when they were not read."""
         if self._sample is None:
             ids = sorted(red_ids)
             random.Random(11957).shuffle(ids)
@@ -334,7 +330,6 @@ query($q: String!, $after: String) {
         return None if len(files) >= 300 else files
 
     def compare(self, pr, frm):
-        """The files changed since frm, kept to the PR-authored paths so a merge-forward adds no main-only path."""
         own = self._compare_files(pr, pr.get("baseRefOid"))
         if frm == "base" or own is None:
             return own
@@ -350,7 +345,6 @@ query($q: String!, $after: String) {
 
 
 def pr_runs(pr, runs_by_branch):
-    """A PR's CI runs: ci.yml pull_request runs on the PR's head branch, created from 2 h before the PR opened to its merge."""
     created, merged = parse_ts(pr["createdAt"]), parse_ts(pr["mergedAt"])
     out = []
     for r in runs_by_branch.get(pr["headRefName"], []):
@@ -369,7 +363,6 @@ def run_wall_s(r):
 
 
 def is_superseded(r, runs):
-    """Superseded: cancelled within 90 s of a newer run of the PR starting."""
     if r.get("conclusion") != "cancelled":
         return False
     end, made = run_end(r), parse_ts(r["createdAt"])
@@ -383,14 +376,12 @@ def is_superseded(r, runs):
 
 
 def is_red(r, jobs):
-    """Red: a run with a failed job other than a fail-fast twin (a run with no job rows is red when it failed)."""
     if not jobs:
         return r.get("conclusion") == "failure"
     return any(j.get("conclusion") == "failure" and not j.get("name", "").startswith("fail-fast") for j in jobs)
 
 
 def first_green_by_head(runs):
-    """First green: the end of the first success run (per head, the earliest end)."""
     g = {}
     for r in runs:
         if r.get("conclusion") == "success":
@@ -405,7 +396,6 @@ REQUEST_RE = re.compile(r"^- (\d\d):(\d\d)(?: \d\d:\d\d)? .*?JUDGE-REQUEST (\d+)
 
 
 def resolve_ready(hh, mm, anchor):
-    """First READY: HH:MM is station time (UTC+1); it resolves to the first matching instant from 10 min before the head's first green to 36 h after."""
     a = anchor.astimezone(STATION_UTC_PLUS_1)
     for d in range(-1, 3):
         c = (a.replace(hour=hh, minute=mm, second=0, microsecond=0) + timedelta(days=d)).astimezone(UTC)
@@ -418,8 +408,6 @@ VERDICT_RE = re.compile(r"\*\*(GO|NO-GO)\*\* for head `([0-9a-f]{40})`")
 
 
 def read_verdicts(src):
-    """Judge verdict: a record outside go-pr-* with pr:, written-at: and a GO/NO-GO line, and no `delta: no-op` line
-    (a file named auto-go is the chief's carry, not a judge, as in the baseline)."""
     by_pr = defaultdict(list)
     for qid, name, text in src.verdict_texts():
         m = VERDICT_RE.search(text)
@@ -452,7 +440,6 @@ def read_docs(src):
 
 
 def nogo_heads(verdicts):
-    """A NO-GO counts once per head: the first NO-GO written at each head."""
     out = {}
     for v in verdicts:
         if v["v"] == "NO-GO" and v["head"] not in out:
@@ -461,7 +448,6 @@ def nogo_heads(verdicts):
 
 
 def later_run(nogo, runs):
-    """The first CI run on another head created after the NO-GO was written."""
     for r in runs:
         if r["headSha"] != nogo["head"] and parse_ts(r["createdAt"]) > nogo["at"]:
             return r
@@ -469,7 +455,6 @@ def later_run(nogo, runs):
 
 
 def adds_non_merge_commit(commits, frm, to):
-    """The later head descends from H (H is on the PR's commit list before it) and adds a non-merge commit."""
     oids = [c["commit"]["oid"] for c in commits]
     if frm not in oids or to not in oids or oids.index(to) <= oids.index(frm):
         return False
@@ -477,7 +462,6 @@ def adds_non_merge_commit(commits, frm, to):
 
 
 def judge_wait_min(v, pr, requests):
-    """J: the verdict's written-at minus the newest JUDGE-REQUEST bullet for that pr and head, within 6 h."""
     best = None
     for hh, mm in requests.get((pr, v["head"]), []):
         for d in (-1, 0):
@@ -499,7 +483,6 @@ def is_test_path(path):
 
 
 def unread_nontest_lines(files):
-    """Non-test lines of the merged diff no judge verdict read; test lines are uncounted up to 400 and all count past it."""
     nontest = test = 0
     for f in files:
         n = int(f.get("additions", 0)) + int(f.get("deletions", 0))
@@ -573,8 +556,6 @@ def analyse(pr, runs, src, verdicts, ready, requests, red_ids):
 
 
 def g1_rounds(ledger, branches, until):
-    """G1: a /pr-check round is a branch and head with a round-scope row; its time is the slowest critic attempt;
-    it has a finding when a finding row names that head."""
     dur, rounds, finds = defaultdict(int), set(), set()
     for o in ledger:
         if o.get("branch") not in branches or not o.get("ts") or parse_ts(o["ts"]) > until:
@@ -590,8 +571,6 @@ def g1_rounds(ledger, branches, until):
 
 
 def adoption(ledger, branches, until):
-    """Adoption: the pushes whose range reaches at least one suite, and of those the ones where at least one suite ran
-    (the newest `impacted` row per branch and head)."""
     last = {}
     for o in ledger:
         if o.get("kind") == "impacted" and o.get("branch") in branches and o.get("ts") and parse_ts(o["ts"]) <= until:
@@ -601,9 +580,6 @@ def adoption(ledger, branches, until):
 
 
 def catch_rate(adopted, results):
-    """Catch rate: the share of adoption pushes whose CI then had no red in a suite the local run passed
-    (only pushes with a CI run at that head count). Without a miss, a push with a red run whose suites were not
-    read is unknown. Returns seen, missed, unknown."""
     failed_at, unread = {}, set()
     for p in results:
         for i in p["runs"]:
@@ -628,7 +604,6 @@ def catch_rate(adopted, results):
 
 
 def shared_red(results):
-    """Shared red: the share of red runs (with a named failing suite) whose suite also failed in a run of another PR within 24 h."""
     reds = [(p["n"], i) for p in results for i in p["runs"] if i["red"]]
     named = [(n, i) for n, i in reds if i["suites"]]
     shared = 0
@@ -644,8 +619,6 @@ def shared_red(results):
 
 
 def heavy_minutes(results):
-    """Heavy-job runner minutes per PR and the gate's idle minutes, from job rows that carry start and end times.
-    HEAVY is the heavy set of scripts/ci/test-ci-go-gate.sh; heavy-gate is the S2b gate itself."""
     heavy = gate = 0.0
     runs_with = 0
     for p in results:
@@ -667,8 +640,6 @@ def heavy_minutes(results):
 
 
 def hold_replay(results, cap):
-    """Hold replay: a run on a head a judge NO-GO'd is avoided by a hold with cap N only when the PR's next run on
-    another head was created within N min of the run's creation. The loose figure counts every re-pushed head."""
     nogo_h = av = av_first = loose = 0.0
     for p in results:
         runs = [i["r"] for i in p["runs"]]

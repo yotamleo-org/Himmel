@@ -136,6 +136,18 @@ def m38():
     return got == 0 or got
 
 
+def m39():
+    seen = []
+
+    def gh(a):
+        seen.append(a)
+        return json.dumps({"jobs": ROWS})
+    fake(gh).job_times({"databaseId": 80, "conclusion": "success", "attempt": 2})
+    return ("--attempt", "2") in zip(seen[0], seen[0][1:]) or seen[0]
+
+
+row("M39", m39)
+
 for n, f in (("M27", m27), ("M28", m28), ("M29", m29), ("M30", m30), ("M31", m31), ("M32", m32), ("M33", m33),
              ("M34", m34), ("M35", m35), ("M36", m36), ("M37", m37), ("M38", m38)):
     row(n, f)

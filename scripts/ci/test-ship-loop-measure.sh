@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# scripts/ci/test-ship-loop-measure.sh — rows M1-M38 for scripts/ci/ship-loop-measure.py (slice S0 of the ship-loop gate graph).
-#
-# Rows M1-M23 run the script with --bundle over scripts/ci/fixtures/ship-loop-measure/bundle
-# (PRs 9001-9006) with a `gh` stub first on PATH that records a call and exits 99, so
-# row M18 can assert the bundle path never reached GitHub. Rows M24-M38 are live-mode
-# probes beside the bundle. SLM_SCRIPT points the suite at a scratch copy of the script
-# (the negative-control run).
-#
-#   M1   9001: two strict NO-GO-then-CI round trips            M13  9005: a merge-forward head is no round trip
-#   M2   9003: 2 red and 1 superseded                          M14  cancellations 89 s / 91 s apart: superseded / red
-#   M3   READY resolution inside and outside the window        M15  run-hours on NO-GO'd heads
-#   M4   a `delta: no-op` record is no verdict                 M16  G1 round time and finding rate
-#   M5   a go-pr-* record is no judge verdict                  M17  --tsv
-#   M6   a verdict more than 6 h after its request has no J    M18  the gh stub was never called
-#   M7   9004: a NO-GO with no later head is same-head         M19  NO-GO to next green, median
-#   M8   adoption                                              M20  first READY to merge, median
-#   M9   non-test merged lines after the newest judged head    M21  the next-push hold replay
-#   M10  verdicts per PR, and the regime cut                   M22  the catch rate
-#   M11  the shared-red share (24 h, not 30 h)                 M23  heavy-job runner minutes and the gate's idle minutes
-#   M12  --next 2 --after <sha>
 #
 # Platform guard: bash 3.2-safe; needs python3 only.
 # Usage: bash scripts/ci/test-ship-loop-measure.sh
@@ -141,6 +121,7 @@ has "M35 a PR past 100 commits or review threads is flagged truncated" "$WORK/li
 has "M36 a rerun attempt does not reuse the first attempt's cached job rows" "$WORK/live.out" '^M36-OK$'
 has "M37 a failed shard with no job id is unread" "$WORK/live.out" '^M37-OK$'
 has "M38 red is read from job rows: a lone fail-fast failure is not red" "$WORK/live.out" '^M38-OK$'
+has "M39 job rows are fetched for the listed attempt, not the latest" "$WORK/live.out" '^M39-OK$'
 
 if [ ! -e "$GHLOG" ]; then ok "M18 the gh stub was never called"; else fail "M18 the gh stub was never called" "gh called: $(head -c 200 "$GHLOG")"; fi
 
