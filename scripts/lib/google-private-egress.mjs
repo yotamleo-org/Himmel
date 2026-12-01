@@ -11,14 +11,14 @@ const classifier = fileURLToPath(new URL('../handover/chief-kit/salus_marked.py'
 export function stationEgressEnv(env, baseUrl, refuse, passwdHome) {
   const home = stationHome(env, baseUrl, passwdHome);
   if (!home || !isAbsolute(home) || home.includes('\0')) refuse('egress: invalid station home');
-  const stationEnv = { ...env, HOME: home };
-  delete stationEnv.CLAUDE_GLM_CONFIG_DIR;
-  return stationEnv;
+  return { ...env, HOME: home };
 }
 
 export function admitPrivate({ corpora, provider, purpose, account, bytes, items, jobId, baseUrl, inputDirs, env, passwdHome, refuse }) {
   const stationEnv = stationEgressEnv(env, baseUrl, refuse, passwdHome);
-  const marked = spawnSync('python3', [classifier, 'salus', ...inputDirs], { env: stationEnv, stdio: 'ignore' });
+  const classifierEnv = { ...stationEnv };
+  delete classifierEnv.CLAUDE_GLM_CONFIG_DIR;
+  const marked = spawnSync('python3', ['-I', classifier, 'salus', ...inputDirs], { env: classifierEnv, stdio: 'ignore' });
   if (marked.status === 0 && !corpora.includes('salus')) refuse('egress: marked input requires --corpus salus');
   if (marked.status !== 0 && marked.status !== 10) refuse('egress: marked-input classifier failed');
   if (purpose !== 'inference') refuse('egress: Gemini senders require purpose inference');

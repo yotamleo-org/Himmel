@@ -559,6 +559,7 @@ node scripts/api-lane/gemini-api.mjs -p [prompt] --model M --max-budget-usd N --
 Both launchers require `--purpose inference` and at least one `--corpus`. Repeat
 `--corpus` for mixed inputs. Every declared corpus must be permitted for that
 sender. A salus-marked input file or working directory requires `--corpus salus`.
+With the station switch on, the `salus` inference cell admits salus-marked content inside the salus vault.
 The senders also scan the outbound payload for salus markers and protected paths.
 
 `himmel-code` is allowed. `salus` and `gmail` require

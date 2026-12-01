@@ -411,7 +411,7 @@ function resolveGuardRoots(env) {
   return { lunaRoots, handoverRoots };
 }
 
-export function checkEgress({ corpora, purpose, provider, texts, files = [], env }) {
+export function checkEgress({ corpora, purpose, provider, texts, files = [], env, stationEnv }) {
   let matrix;
   try { matrix = loadMatrix(); } catch { refuse('egress: matrix is unreadable'); }
   if (!Array.isArray(matrix.purposes) || !matrix.purposes.includes(purpose)) refuse(`egress: unknown purpose ${purpose}`);
@@ -425,6 +425,13 @@ export function checkEgress({ corpora, purpose, provider, texts, files = [], env
     checkCell(corpus);
   }
 
+  checkEgressPaths({ texts, files, env }, checkCell);
+  if (stationEnv.HOME !== env.HOME) {
+    checkEgressPaths({ texts, files, env: stationEnv }, checkCell);
+  }
+}
+
+function checkEgressPaths({ texts, files, env }, checkCell) {
   const phiRoots = collectPhiRoots(env);
   const { lunaRoots, handoverRoots } = resolveGuardRoots(env);
   const homeRaw = env.HOME ? stripTrailingSlash(env.HOME) : '';
@@ -632,8 +639,8 @@ async function main() {
   const ctx = launchContext(env, o.model);
   const { letter, timeoutS, apiBase } = ctx;
   const stationBase = env.HIMMEL_GEMINI_BASE_URL || DEFAULT_BASE_URL;
-  const guard = { corpora: o.corpora, purpose: o.purpose, provider: 'google-gemini-api',
-    env: stationEgressEnv(env, stationBase, refuse) };
+  const egress = { corpora: o.corpora, purpose: o.purpose, provider: 'google-gemini-api', env };
+  const guard = { ...egress, stationEnv: stationEgressEnv(env, stationBase, refuse) };
 
   const prompt = o.prompt ?? await readStdin();
   if (Buffer.byteLength(prompt) > MAX_PROMPT) refuse('prompt over 8 MiB');
@@ -653,8 +660,8 @@ async function main() {
 
   const bytes = Buffer.byteLength(system) + Buffer.byteLength(prompt);
   const jobId = `gemini-${Date.now()}-${process.pid}`;
-  admitPrivate({ ...guard, account: letter, bytes, items: 1, jobId, baseUrl: stationBase,
-    inputDirs: [process.cwd(), ...files.map((file) => dirname(resolve(file)))], env, refuse });
+  admitPrivate({ ...egress, account: letter, bytes, items: 1, jobId, baseUrl: stationBase,
+    inputDirs: [process.cwd(), ...files.map((file) => dirname(resolve(file)))], refuse });
 
   const { ledgerEnv, key, price } = ctx.load();
   if (o.effort && !price.effort) refuse(`--effort is not supported for model ${o.model}`);

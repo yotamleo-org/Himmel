@@ -52,10 +52,11 @@ async function fixture({ cap = '1.000000', enforceBudget = true, key = true, key
   const base = `http://127.0.0.1:${server.address().port}/v1beta`;
   const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_API_LANE: 'on', HIMMEL_GEMINI_ACCOUNT: 'A',
     HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: base, HIMMEL_GEMINI_POLL_MS: '20' };
-  const run = (script, args, { stdin = '', extraEnv = {}, dropEnv = [], timeout, cwd } = {}) => new Promise((resolve) => {
+  const run = (script, args, { stdin = '', extraEnv = {}, dropEnv = [], timeout, cwd, preload } = {}) => new Promise((resolve) => {
     const e = { ...env, ...extraEnv };
     for (const k of dropEnv) delete e[k];
-    const child = spawn(process.execPath, [script, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'], cwd: cwd ?? defaultCwd, ...(timeout ? { timeout } : {}) });
+    const nodeArgs = preload ? ['--import', preload] : [];
+    const child = spawn(process.execPath, [...nodeArgs, script, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'], cwd: cwd ?? defaultCwd, ...(timeout ? { timeout } : {}) });
     let stdout = '', stderr = '';
     child.stdout.on('data', (c) => { stdout += c; });
     child.stderr.on('data', (c) => { stderr += c; });
@@ -63,7 +64,7 @@ async function fixture({ cap = '1.000000', enforceBudget = true, key = true, key
     child.stdin.end(stdin);
   });
   const readLedger = () => JSON.parse(readFileSync(ledger, 'utf8'));
-  return { dir, ledger, run: (a, o) => run(SUT, a, o), batch: (a, o) => run(BATCH, a, o), requests, readLedger, close: () => server.close() };
+  return { dir, ledger, base, run: (a, o) => run(SUT, a, o), batch: (a, o) => run(BATCH, a, o), requests, readLedger, close: () => server.close() };
 }
 
 const USAGE = { promptTokenCount: 1000, cachedContentTokenCount: 200, candidatesTokenCount: 400, thoughtsTokenCount: 100, totalTokenCount: 1500 };
@@ -628,6 +629,7 @@ for (const sender of ['api', 'batch']) {
     { name: 'refuses voice-audio with a grant', corpora: ['voice-audio'], code: 2 },
     { name: 'refuses voice-audio without a grant', corpora: ['voice-audio'], code: 2, off: true },
     { name: 'refuses when the ledger cannot be appended', corpora: ['salus'], code: 2, unwritable: true },
+    { name: 'refuses a symlink at the ledger path', corpora: ['salus'], code: 2, symlinkLedger: true },
     { name: 'refuses an undeclared marked file with a grant', corpora: ['himmel-code'], code: 2, markedFile: true },
     { name: 'refuses an undeclared marked file without a grant', corpora: ['himmel-code'], code: 2, markedFile: true, off: true },
     { name: 'refuses an undeclared marked cwd with a grant', corpora: ['himmel-code'], code: 2, markedCwd: true },
@@ -650,6 +652,11 @@ for (const sender of ['api', 'batch']) {
         if (!row.off) grantFixtureHome(T, f.dir);
         ledgerPath = privateLedger(f.dir);
         if (row.unwritable) mkdirSync(ledgerPath);
+        const ledgerTarget = join(f.dir, 'invented-ledger-target');
+        if (row.symlinkLedger) {
+          writeFileSync(ledgerTarget, 'invented sentinel\n');
+          symlinkSync(ledgerTarget, ledgerPath);
+        }
         const marked = join(f.dir, 'invented-marked');
         mkdirSync(marked);
         writeFileSync(join(marked, '.salus'), '');
@@ -659,7 +666,7 @@ for (const sender of ['api', 'batch']) {
         if (row.crash) {
           const bin = join(f.dir, 'bin');
           mkdirSync(bin);
-          writeFileSync(join(bin, 'python3'), '#!/bin/sh\nexit 42\n', { mode: 0o700 });
+          writeFileSync(join(bin, 'python3'), '#!/bin/sh\n[ "$1" = -I ] && exit 42\nexit 10\n', { mode: 0o700 });
           extraEnv.PATH = `${bin}:${process.env.PATH}`;
         }
         const common = ['--model', MODEL, '--max-budget-usd', '0.01', '--purpose', row.purpose ?? 'inference',
@@ -670,11 +677,12 @@ for (const sender of ['api', 'batch']) {
         assert.equal(result.code, row.code, result.stderr);
         if (row.code === 2) {
           assert.match(result.stderr, /refused: egress/);
-          if (row.unwritable) assert.match(result.stderr, /ledger/);
+          if (row.unwritable || row.symlinkLedger) assert.match(result.stderr, /ledger/);
           if (row.crash) assert.match(result.stderr, /classifier/);
           assert.equal(f.requests.length, 0);
           assert.equal(existsSync(f.ledger), false);
-          if (!row.unwritable) assert.equal(existsSync(ledgerPath), false);
+          if (row.symlinkLedger) assert.equal(readFileSync(ledgerTarget, 'utf8'), 'invented sentinel\n');
+          else if (!row.unwritable) assert.equal(existsSync(ledgerPath), false);
           return;
         }
         assert.ok(f.requests.length > 0);
@@ -698,6 +706,50 @@ for (const sender of ['api', 'batch']) {
         }
       });
     });
+  }
+
+  for (const source of ['GLM override', 'caller HOME']) {
+    for (const surface of ['input file', 'payload path']) {
+      test(`${provider}: refuses a protected ${surface} listed only in ${source} with the switch off`, async () => {
+        const final = inlined(1);
+        final.response.inlinedResponses.inlinedResponses[0].metadata.key = REQUEST_CANARY;
+        await withFixture({ responder: isBatch ? batchResponder(final) : undefined }, async (f) => {
+          const protectedDir = join(f.dir, 'invented-protected');
+          mkdirSync(protectedDir);
+          const fromOverride = source === 'GLM override';
+          const listDir = fromOverride ? join(f.dir, 'glm-override') : join(f.dir, '.config', 'claude-glm');
+          mkdirSync(listDir, { recursive: true });
+          writeFileSync(join(listDir, 'phi-roots'), `${protectedDir}\n`);
+
+          const extraEnv = {};
+          let preload;
+          if (fromOverride) {
+            extraEnv.CLAUDE_GLM_CONFIG_DIR = listDir;
+          } else {
+            const accountHome = mkdtempSync(join(T, 'account-'));
+            mkdirSync(join(accountHome, '.claude', 'himmel'), { recursive: true });
+            writeFileSync(join(accountHome, '.claude', 'himmel', '.env'), '');
+            preload = join(f.dir, 'account-home.mjs');
+            writeFileSync(preload, `import os from 'node:os'; os.userInfo = () => ({ homedir: ${JSON.stringify(accountHome)} });\n`);
+            const loopbackOutsideStationSeam = f.base.replace('127.0.0.1', '127.1');
+            extraEnv.HIMMEL_GEMINI_BASE_URL = loopbackOutsideStationSeam;
+          }
+
+          const file = join(surface === 'input file' ? protectedDir : f.dir, 'invented-input');
+          const prompt = surface === 'payload path' ? `read ${join(protectedDir, 'invented-note')}` : PROMPT_CANARY;
+          writeFileSync(file, isBatch ? JSON.stringify({ key: REQUEST_CANARY, prompt }) : SYSTEM_CANARY);
+          const opts = { extraEnv, preload };
+          const result = isBatch ? await f.batch(bargs(file), opts)
+            : await f.run(['-p', prompt, ...args().slice(2), '--append-system-prompt-file', file], opts);
+
+          assert.equal(result.code, 2, result.stderr);
+          assert.match(result.stderr, /refused: egress denied/);
+          assert.deepEqual(f.requests, []);
+          assert.equal(existsSync(f.ledger), false);
+          assert.equal(existsSync(privateLedger(f.dir)), false);
+        });
+      });
+    }
   }
 }
 

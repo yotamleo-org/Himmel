@@ -94,8 +94,8 @@ async function main() {
   const ctx = launchContext(env, o.model);
   const { letter, timeoutS, apiBase } = ctx;
   const stationBase = env.HIMMEL_GEMINI_BASE_URL || DEFAULT_BASE_URL;
-  const guard = { corpora: o.corpora, purpose: o.purpose, provider: 'google-gemini-batch',
-    env: stationEgressEnv(env, stationBase, refuse) };
+  const egress = { corpora: o.corpora, purpose: o.purpose, provider: 'google-gemini-batch', env };
+  const guard = { ...egress, stationEnv: stationEgressEnv(env, stationBase, refuse) };
   const { real: realFile, text: reqText } = readInputFile(o.file, '--requests-file', (real) => {
     checkEgress({ ...guard, texts: [], files: [o.file, real] });
   });
@@ -103,8 +103,8 @@ async function main() {
   checkEgress({ ...guard, texts: items.flatMap((it) => [it.key, it.prompt]), files: [o.file, realFile] });
   const bytes = items.reduce((total, item) => total + Buffer.byteLength(item.prompt), 0);
   const jobId = `gemini-batch-${Date.now()}-${process.pid}`;
-  admitPrivate({ ...guard, account: letter, bytes, items: items.length, jobId, baseUrl: stationBase,
-    inputDirs: [process.cwd(), dirname(resolve(o.file)), dirname(realFile)], env, refuse });
+  admitPrivate({ ...egress, account: letter, bytes, items: items.length, jobId, baseUrl: stationBase,
+    inputDirs: [process.cwd(), dirname(resolve(o.file)), dirname(realFile)], refuse });
   const { ledgerEnv, key, price } = ctx.load();
 
   const inputUpper = BigInt(bytes + items.length * 256);
