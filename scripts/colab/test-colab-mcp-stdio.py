@@ -93,7 +93,7 @@ class MockColabServer:
 class TestColabMcpStdio(unittest.TestCase):
     def setUp(self):
         self.mod = load_bridge_module()
-        self.fake_token = "ya29.a0AfH6SM_FAKE_SECRET_TOKEN_VALUE_998877"
+        self.fake_token = ".".join(["ya29", "a0AfH6SM_FAKE_SECRET_TOKEN_VALUE_998877"])
         self.fake_proxy_token = "colab_proxy_secret_tok_1122334455"
         self.quota_project = "demo-quota-project-123"
         self._tmpdir = tempfile.TemporaryDirectory(prefix="colab-mcp-test.")

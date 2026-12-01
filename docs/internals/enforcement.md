@@ -2162,7 +2162,15 @@ Bypass:
 Fires on Bash/PowerShell/Read/Grep. Refuses any tool call that would
 print or grep the contents of a secret file (`.env`, `.env.*`,
 `.envrc`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `*.p12`, `*.pfx`,
-`credentials.json`, `secrets.y[a]ml`). Bypass: `READ_SECRETS_OK=1`.
+`credentials.json`, `secrets.y[a]ml`, the API-credit account files
+`key-<letter>.env`, and gcloud's `adc.json`,
+`application_default_credentials.json`, `credentials.db` and
+`access_tokens.db`). It also refuses everything under `~/.config/gcloud`, any
+`legacy_credentials/` directory wherever it sits, `api-credit*/key-*.env` and
+the three API-credit state directories themselves (their json files stay
+readable by name), and the gcloud commands that print a token
+(`print-access-token`, `print-identity-token`, `config config-helper`).
+Bypass: `READ_SECRETS_OK=1`.
 
 **Environment dumps.** Two GitHub tokens
 reached 33 and 29 transcripts through shapes this guard did not know. It now
@@ -5614,16 +5622,21 @@ path).
 
 Spec: `scripts/hooks/test-detect-dirty-primary.sh`.
 
-### `detect-token-in-output.sh` — GitHub token in a tool call or result
+### `detect-token-in-output.sh` — GitHub or Google token in a tool call or result
 
 PostToolUse and PostToolUseFailure on every tool (`*` here; PostToolUse `.*`
 in `.codex/hooks.json`, which has no failure event), so a failed call's
 error text is scanned too. The
-DETECTION half of the GitHub-token pair; `block-read-secrets.sh` is the
+DETECTION half of the token pair; `block-read-secrets.sh` is the
 PREVENTION half. It scans the whole hook input as text for the gitleaks GitHub
 shapes (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` + 36 alphanumerics, `github_pat_` +
-82), so a token in `tool_input` (a Write body) counts as much as one in the
-result. On a hit it emits `systemMessage` plus `additionalContext` and sends
+82), Google API keys (`AIzaSy` + 33) and Google OAuth access tokens (the
+`ya29` dot prefix), so a token in `tool_input` (a Write body) counts as much as
+one in the result. The GitHub shapes get their own pass over the whole input
+and each Google shape gets another: an `AIzaSy` pass rescans the inside of its
+matches, and an OAuth match ends where a second complete Google token starts.
+So a GitHub token or a Google token glued after a Google-shaped run is still
+found. On a hit it emits `systemMessage` plus `additionalContext` and sends
 one Telegram DM through `merge-block-alert.sh`'s sender, naming the tool, the
 token kind and the variable it was assigned to when the text shows one, never
 the value. The alert says LIVE or PLACEHOLDER and shows only the prefix and the
@@ -5631,7 +5644,11 @@ last four characters: a 40-char `ghp_`-family value that fails the GitHub CRC32
 checksum, a longer one (an 80-char `ghr_`) with fewer than 8 distinct
 characters, or a `github_pat_` body with fewer than 8 distinct characters or a
 run of 8 consecutive alphabet characters, is a PLACEHOLDER (a test fixture) and
-gets one `systemMessage` line, no agent report and no DM; only LIVE pages.
+gets one `systemMessage` line, no agent report and no DM; only LIVE pages. A
+Google match carries no checksum: it is a PLACEHOLDER when its body after the
+prefix is shorter than 20 characters, has fewer than 8 distinct ones or holds
+such a run. The `himmel-ops` WebSearch/WebFetch guard refuses the same shapes,
+real or not.
 **Writing a fixture:** start a made-up token with `ghp_HIMMELFIXTURE`. A match
 that starts with that prefix is a PLACEHOLDER whatever its checksum or length.
 The exemption applies only at the start of a `ghp_` body, not to the other kinds
