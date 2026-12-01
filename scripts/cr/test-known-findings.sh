@@ -202,6 +202,7 @@ contains "diff7: a locally deleted suite does not change a range verdict" "$(pra
 contains "diff7: that library with its suite pairs" "$(pdiff lib-pair lib/test-tmpdir.mjs lib/test-tmpdir.test.mjs)" "$clean"
 contains "diff7: a new test-*.mjs hook test needs no fail-direction header or bypass" "$(pdiff new-hook-test hooks/test-thing.mjs)" "$clean"
 ( cd "$prepo" && git checkout -q -b side && printf 'side\n' >> scripts/x/foo.py && printf 'side\n' >> scripts/x/test-foo.py && printf 'side\n' > scripts/x/test-foo.test.py && git add -A && git commit -qm side && git checkout -q - && git merge -q --no-ff side -m merge ) || { echo "FAIL - py fixture merge"; fails=$((fails+1)); }
+rm "$prepo/scripts/x/test-foo.test.py"
 contains "diff7: two plain revisions read the suite at the second one" "$(cd "$prepo" && bash "$SCRIPT" --diff "HEAD^@" 2>&1)" "scripts/x/foo.py"
 
 # Empty / clean diff
