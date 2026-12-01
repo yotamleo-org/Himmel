@@ -570,15 +570,31 @@ reset_logs
 
 echo "ROW: a record with no repo and a gone worktree still drops its plugin rows"
 reset_logs
-S="$W/state-norepo"; DD="$W/docs-norepo"; GW="$W/gone-wt/.claude/worktrees/wx"
+S="$W/state-norepo"; DD="$W/docs-norepo"; GW="$W/gone-wt/.claude/worktrees/wx"; LW="$W/live-wt/.claude/worktrees/wy"
+mkdir -p "$LW"
 mk_doc "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" ""
-mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$GW" ""
+mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$GW"$'\n'"$LW" ""
 export HIMMEL_INSTALLED_PLUGINS_JSON="$W/installed_plugins-n.json"
-jq -n --arg a "$GW" --arg live "$W" \
+jq -n --arg a "$GW" --arg live "$LW" \
     '{version:2,plugins:{"p@himmel":[{scope:"project",projectPath:$a},{scope:"project",projectPath:$live}]}}' > "$HIMMEL_INSTALLED_PLUGINS_JSON"
 run_sweep "$S"
 check "no repo: the record is skipped-no-repo" "$(rec_field "$S" N1 prune)" "skipped-no-repo"
-check "no repo: the gone worktree's row is dropped, the live path's row stays" "$(jq -r '[.plugins[][].projectPath] | join(",")' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "$W"
+check "no repo: the gone worktree's row is dropped, the existing folder's row stays" "$(jq -r '[.plugins[][].projectPath] | join(",")' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "$LW"
+unset HIMMEL_INSTALLED_PLUGINS_JSON
+reset_logs
+
+echo "ROW: a record naming several worktrees drops the rows of the gone ones only"
+reset_logs
+RM="$W/repo-multi"; S="$W/state-multi"; DD="$W/docs-multi"; GW="$W/gone-wt2/.claude/worktrees/wx"; LW="$W/live-wt2/.claude/worktrees/wy"
+mk_repo "$RM" owner/repo; mkdir -p "$LW"
+mk_doc "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" ""
+mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$GW"$'\n'"$LW" "$RM"
+export HIMMEL_INSTALLED_PLUGINS_JSON="$W/installed_plugins-m.json"
+jq -n --arg a "$GW" --arg live "$LW" \
+    '{version:2,plugins:{"p@himmel":[{scope:"project",projectPath:$a},{scope:"project",projectPath:$live}]}}' > "$HIMMEL_INSTALLED_PLUGINS_JSON"
+run_sweep "$S"
+check "several worktrees: the record is skipped:worktrees=2" "$(rec_field "$S" N1 prune)" "skipped:worktrees=2"
+check "several worktrees: the gone worktree's row is dropped, the existing folder's row stays" "$(jq -r '[.plugins[][].projectPath] | join(",")' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "$LW"
 unset HIMMEL_INSTALLED_PLUGINS_JSON
 reset_logs
 
