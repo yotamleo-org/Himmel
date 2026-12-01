@@ -81,8 +81,11 @@ def checkpoint(doc, worktree):
     if not worktree or not Path(worktree).is_absolute():
         refuse(12, "worker worktree is missing")
     git = ["git", "--no-optional-locks", "-C", worktree]
+    top = subprocess.run([*git, "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    if top.returncode or Path(top.stdout.rstrip("\n")).resolve() != Path(worktree).resolve():
+        refuse(12, "recorded worktree is not a Git worktree root")
     head = subprocess.run([*git, "rev-parse", "--verify", "HEAD"], capture_output=True, text=True)
-    status = subprocess.run([*git, "status", "--porcelain", "--untracked-files=all"],
+    status = subprocess.run([*git, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"],
                             capture_output=True, text=True)
     sha = head.stdout.strip()
     if head.returncode or status.returncode or status.stdout or not re.fullmatch(r"[a-f0-9]{40}", sha):
@@ -92,10 +95,18 @@ def checkpoint(doc, worktree):
     return sha
 
 
-def transcript(driver, native_id, items):
+def transcript(driver, native_id, items, thread):
     if driver == "antigravity":
         if items is None:
             refuse(13, "Antigravity requires --t3-items")
+        try:
+            exported = json.loads(items.read_text())
+        except (OSError, ValueError):
+            refuse(3, "cannot read Antigravity transcript JSON")
+        if not isinstance(exported, dict) or not isinstance(exported.get("thread"), dict):
+            refuse(13, "Antigravity transcript has no thread metadata")
+        if exported["thread"].get("threadId") != thread:
+            refuse(13, "Antigravity transcript belongs to a different thread")
         return items.resolve()
     if driver not in ("claudeAgent", "codex"):
         refuse(13, "no transcript adapter")
@@ -121,17 +132,22 @@ def hop(handover, args):
         refuse(result.returncode, f"hop-brief {args[0]} failed (rc={result.returncode})")
 
 
-def prepare(handover, root, args):
-    doc = worker_doc(args.doc, args.thread, root)
-    row = thread_details(args.thread)
-    worktree = row["worktree"]
-    sha = checkpoint(doc, worktree)
-    tr = transcript(row["driver"], row["native_id"], args.t3_items)
+def worker_generation(handover, doc):
     gen = subprocess.run(["bash", str(handover / "chief-kit/worker-token.sh"), "gen", str(doc)],
                          capture_output=True, text=True)
     generation = re.match(r"current=(\d+|-) ", gen.stdout)
     if gen.returncode not in (0, 1) or generation is None:
         refuse(2, "cannot read worker generation")
+    return generation[1]
+
+
+def prepare(handover, root, args):
+    doc = worker_doc(args.doc, args.thread, root)
+    row = thread_details(args.thread)
+    worktree = row["worktree"]
+    sha = checkpoint(doc, worktree)
+    tr = transcript(row["driver"], row["native_id"], args.t3_items, args.thread)
+    generation = worker_generation(handover, doc)
 
     packing = args.upto is not None
     out = doc.with_name(doc.stem + ("-PACK.md" if packing else "-RESUME.md"))
@@ -143,11 +159,13 @@ def prepare(handover, root, args):
                        "--worktree", worktree, "--out", staged, *pack_args])
         verify_args = pack_args if packing else ["--fresh", "--worktree", worktree]
         hop(handover, ["verify", "--pack" if packing else "--brief", staged, *common, *verify_args])
+        if worker_generation(handover, doc) != generation:
+            refuse(12, "worker generation changed while preparing the artifact")
         if checkpoint(doc, worktree) != sha:
             refuse(12, "worker HEAD moved while preparing the artifact")
         os.replace(staged, out)
     print("hop-brief: ok")
-    print(f"RESUME {out} generation={generation[1]}")
+    print(f"RESUME {out} generation={generation}")
 
 
 parser = argparse.ArgumentParser(description="Prepare a verified T3 resume brief or pack")

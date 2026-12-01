@@ -13,7 +13,7 @@ doc="$HANDOVER_DIR/PROJ-1-worker.md"
 resume="${doc%.md}-RESUME.md"
 pack="${doc%.md}-PACK.md"
 mkdir -p "$HANDOVER_DIR" "$HOME/.claude/projects/fixture" "$HOME/.codex/sessions/2000/01/01" || exit 1
-git init -q "$wt" || exit 1
+git init -q --object-format=sha1 "$wt" || exit 1
 git -C "$wt" -c user.name=Fixture -c user.email=fixture@example.invalid \
     -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m fixture || exit 1
 head="$(git -C "$wt" rev-parse HEAD)" || exit 1
@@ -35,7 +35,8 @@ adapters="$here/../handover/fixtures/hop-brief-adapters"
 printf '%s\n' '{"type":"user","message":{"role":"user","content":"INVENTED-CLAUDE-DELIVERY"}}' \
     >"$HOME/.claude/projects/fixture/fixture-native.jsonl" || exit 1
 cp "$adapters/codex-rollout.jsonl" "$HOME/.codex/sessions/2000/01/01/rollout-fixture-fixture-native.jsonl" || exit 1
-items="$adapters/t3-thread-items.json"
+items="$fixture/items.json"
+jq '.thread.threadId = "fixture-thread"' "$adapters/t3-thread-items.json" >"$items" || exit 1
 
 failures=0
 check() {
@@ -46,8 +47,8 @@ check() {
         printf 'FAIL %s: expected rc=%s, got rc=%s\n%s\n' "$label" "$expected" "$rc" "$output"
         failures=$((failures + 1))
     elif [[ "$expected" == 0 ]]; then
-        if [[ "$output" == "hop-brief: ok"$'\n'"RESUME "* && "$output" != *INVENTED-CLAUDE-DELIVERY* ]] &&
-            { [[ -s "$resume" ]] || [[ -s "$pack" ]]; }; then
+        if { [[ "$output" == "hop-brief: ok"$'\n'"RESUME $resume generation=-" ]] && [[ -s "$resume" ]]; } ||
+            { [[ "$output" == "hop-brief: ok"$'\n'"RESUME $pack generation=-" ]] && [[ -s "$pack" ]]; }; then
             printf 'PASS %s: hop-brief: ok\n' "$label"
         else
             printf 'FAIL %s: unexpected successful output\n' "$label"
@@ -69,10 +70,15 @@ printf '\nCHECKPOINT %s clean\n' "$head" >>"$doc" || exit 1
 touch "$wt/untracked" || exit 1
 check 'A2.1 dirty worktree' 12
 rm "$wt/untracked" || exit 1
+mkdir "$wt/subdir" || exit 1
+sqlite3 "$T3_CTX_DB" "UPDATE orchestration_v2_projection_threads SET payload_json = json_set(payload_json, '$.worktreePath', '$wt/subdir')" || exit 1
+check 'A2.1 recorded path must be the worktree root' 12
+sqlite3 "$T3_CTX_DB" "UPDATE orchestration_v2_projection_threads SET payload_json = json_set(payload_json, '$.worktreePath', '$wt')" || exit 1
 
 check 'A2.2 unsupported Grok adapter' 13
 driver antigravity
 check 'A2.2 Antigravity needs items' 13
+check 'A2.2 Antigravity rejects another thread export' 13 --t3-items "$adapters/t3-thread-items.json"
 touch "$HANDOVER_DIR/.context-defaults-off" || exit 1
 check 'A2.2 shared opt-out' 10
 rm "$HANDOVER_DIR/.context-defaults-off" || exit 1
