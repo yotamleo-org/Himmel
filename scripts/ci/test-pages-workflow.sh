@@ -192,7 +192,7 @@ gate_script() {
 got=$(check_ci "$CI_WF")
 if [ -z "$got" ]; then ok "ci.yml runs the docs link check on a pull request"; else bad "ci.yml violates: ${got//$'\n'/ }"; fi
 
-ctmp=$(mktemp -d "${TMPDIR:-/tmp}/pages-ci.XXXXXX") || exit 1
+ctmp=$(mktemp -d -t pages-ci.XXXXXX) || exit 1
 trap 'rm -rf "$ctmp" "${tmp:-}"' EXIT
 ci_mutate() {
     sed -e "$2" "$CI_WF" > "$ctmp/ci.yml"
