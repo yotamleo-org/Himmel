@@ -102,8 +102,16 @@ arm_quiet() {
     bash "$WAIT" "$1" --workers "N1.md" > "$2" 2>/dev/null &
     pid=$!
     while kill -0 "$pid" 2>/dev/null && [ "$i" -lt "$(( $3 * 10 ))" ] && [ "$(( $(ticks) - t0 ))" -lt 3 ]; do sleep 0.1; i=$((i + 1)); done
-    if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rc=124
-    else wait "$pid"; rc=$?; fi
+    if ! kill -0 "$pid" 2>/dev/null; then wait "$pid"; rc=$?; return; fi
+    kill "$pid" 2>/dev/null; rc=124; i=0
+    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+    if kill -0 "$pid" 2>/dev/null; then
+        printf 'arm_quiet: waiter %s survived TERM for 10 s (inbox %s)\n' "$pid" "$1"
+        grep -E '^(State|SigPnd|ShdPnd|SigBlk|SigIgn|SigCgt):' "/proc/$pid/status"
+        ps -A -o pid,ppid,stat,wchan,args | awk -v p="$pid" '$1 == p || $2 == p'
+        kill -KILL "$pid" 2>/dev/null; rc=99
+    fi
+    wait "$pid" 2>/dev/null
 }
 
 run_to_wake() {
