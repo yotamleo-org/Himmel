@@ -169,8 +169,10 @@
 #      posted. Never a FAIL, never the marker or the exit code; nothing prints for any
 #      other state or an unreadable status. Not part of `--only 7`.
 # 19. suite evidence: every suite the anchor's impacted-suites.sh lists for
-#      merge-base..SHA has proof. Local proof is the head's `impacted` ledger row
-#      (`local_pass`; a `ruled_skip` is counted and named apart from it); CI proof is an exact `ran 0 <path>` manifest
+#      merge-base..SHA has proof. Local proof is `local_pass` from the head's
+#      `impacted` row or from an ancestor whose delta neither reaches nor
+#      changes the suite. A `ruled_skip` counts separately at its own head.
+#      CI proof is an exact `ran 0 <path>` manifest
 #      line of the run behind the latest SUCCESS `shell-unit (ubuntu-latest)`
 #      check-run, whose run head_sha equals SHA: a shell shard manifest
 #      (`shell-unit-manifest-ubuntu-latest-shard*`) or, for a suite no shard line
@@ -2708,7 +2710,7 @@ check_open_findings() {
 check_open_findings
 
 # --- 19. suite evidence. Each impacted suite needs local proof (the head's
-# `impacted` ledger row) or, unless the PR changed it, CI proof (an exact
+# `impacted` ledger row or a qualifying ancestor PASS) or, unless the PR changed it, CI proof (an exact
 # `ran 0 <path>` line in a shard manifest, or in a JS suite manifest whose
 # producing job concluded success in that run, read from the run's jobs list, of
 # the run behind the latest `shell-unit (ubuntu-latest)` check-run in
@@ -2868,6 +2870,44 @@ s17_recorded() {
     fi
     mv "$d/imp.rec" "$d/imp.raw" || { s17_cond="list file missing or altered"; return 1; }
 }
+s17_carry() {
+    local d="$1" anchor="$2" branch="$3" ledger="$4" old passes s s17_why
+    [ -n "$branch" ] && [ -n "${common_dir:-}" ] && [ -r "$ledger" ] || return 0
+    sort -u "$d/lp" "$d/rs" > "$d/proved" || return 0
+    comm -23 "$d/imp" "$d/proved" > "$d/unproven" || return 0
+    [ -s "$d/unproven" ] || return 0
+
+    jq -Rn -r --arg b "$branch" --arg h "$SHA" --argjson p "$PR" '
+        [inputs | fromjson? | select(type == "object" and .kind == "impacted" and .status == "ok"
+            and .branch == $b and (.pr == null or .pr == $p) and .head != $h)
+        | select(.head | strings | test("^[0-9a-f]{40}([0-9a-f]{24})?\\z"))
+        | {head, passes: [(.local_pass | arrays[]) | strings | select(test("[\\r\\n]") | not)]}
+        | select(.passes | length > 0)]
+        | group_by(.head)[]
+        | [.[0].head, (map(.passes[]) | unique | tojson)] | join("\t")' "$ledger" > "$d/ancestors" 2>/dev/null || return 0
+    while IFS=$'\t' read -r old passes; do
+        printf '%s\n' "$passes" | jq -r '.[]' | sort -u > "$d/old-pass" || continue
+        comm -12 "$d/unproven" "$d/old-pass" > "$d/candidates" || continue
+        [ -s "$d/candidates" ] || continue
+        pr_mb_git merge-base --is-ancestor "$old" "$SHA" 2>/dev/null || continue
+        s17_run "impacted-suites.sh (${old:0:8}..${SHA:0:8})" "$(s17_bound 30)" "$d/delta" \
+            bash "$anchor/scripts/cr/impacted-suites.sh" "$old..$SHA" || continue
+        grep -Fvx -f "$d/delta" "$d/candidates" > "$d/unchanged" || continue
+        : > "$d/carried" || return 0
+        while IFS= read -r s; do
+            GIT_LITERAL_PATHSPECS=1 pr_mb_git diff --quiet --no-ext-diff "$old" "$SHA" -- "$s" 2>/dev/null || continue
+            printf '%s\n' "$s" >> "$d/carried" || return 0
+        done < "$d/unchanged"
+        [ -s "$d/carried" ] || continue
+        cat "$d/carried" >> "$d/lp" || return 0
+        while IFS= read -r s; do
+            printf '       note: %s carried from %s\n' "$s" "${old:0:8}"
+        done < "$d/carried"
+        comm -23 "$d/unproven" "$d/carried" > "$d/remaining" || return 0
+        mv "$d/remaining" "$d/unproven" || return 0
+        [ -s "$d/unproven" ] || break
+    done < "$d/ancestors"
+}
 s17_body() {
     local d="$1" anchor n_imp branch ledger row="" have_row=0 run_id="" agg n_ci=0 n_local=0 n_ruled=0 s why bad=0 reasons="" ruled_names="" grc
     local js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb=""
@@ -2932,6 +2972,7 @@ s17_body() {
         return 0
     fi
     printf '%s\n' "$files_json" | tr -d '\r' | sort -u > "$d/files"
+    s17_carry "$d" "$anchor" "$branch" "$ledger"
 
     # `Local suites: <path>` body lines, one path each (the body is item 7's, CR-stripped)
     printf '%s\n' "${cov_body:-}" | sed -e 's/[[:space:]]*$//' | sed -n 's/^Local suites: \(..*\)$/\1/p' | sort -u > "$d/ls"

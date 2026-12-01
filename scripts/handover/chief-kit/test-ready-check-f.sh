@@ -21,9 +21,10 @@ git -C "$S17R" config user.email t@example.com
 git -C "$S17R" config user.name tester
 mkdir -p "$S17R/scripts/lib"
 printf 'v1\n' > "$S17R/scripts/lib/s17-lib.sh"
+printf 'v1\n' > "$S17R/scripts/lib/s17-b-dep.sh"
 printf 'v1\n' > "$S17R/scripts/lib/s17-dep.mjs"
 printf '#!/usr/bin/env bash\n. scripts/lib/s17-lib.sh\n' > "$S17R/$S17_A"
-printf '#!/usr/bin/env bash\n. scripts/lib/s17-lib.sh\n' > "$S17R/$S17_B"
+printf '#!/usr/bin/env bash\n. scripts/lib/s17-lib.sh\n. scripts/lib/s17-b-dep.sh\n' > "$S17R/$S17_B"
 printf "import './s17-dep.mjs';\n" > "$S17R/$S17_JS"
 git -C "$S17R" add -A
 git -C "$S17R" commit -q -m "chore: base"
@@ -158,6 +159,58 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; S17_RUNBOOK_CMD="$S17_RUN_CMD"
 s17_at "$S17_H1"
 check "19 T8b the row the runbook fence wrote: exit 0" "$rc" "0"
 contains "19 T8b: item 19 reads that row (both suites local, nothing left to CI)" "$out" "[PASS] 19. suite evidence: 2 impacted, 0 from CI run -, 2 local"
+
+git -C "$S17R" checkout -q "$S17_H1"
+printf 'v2\n' > "$S17R/scripts/lib/s17-b-dep.sh"
+git -C "$S17R" commit -q -am "feat: change suite B's dependency"
+S17_H2=$(git -C "$S17R" rev-parse HEAD)
+printf 'docs\n' > "$S17R/README.md"
+git -C "$S17R" add README.md
+git -C "$S17R" commit -q -m "docs: add a readme"
+S17_H3=$(git -C "$S17R" rev-parse HEAD)
+printf '\n# updated suite\n' >> "$S17R/$S17_B"
+git -C "$S17R" commit -q -am "test: update suite B"
+S17_H4=$(git -C "$S17R" rev-parse HEAD)
+git -C "$S17R" checkout -q "$S17_H2"
+git -C "$S17R" commit -q --allow-empty -m "docs: another head"
+S17_SIBLING=$(git -C "$S17R" rev-parse HEAD)
+
+s17_clear; S17_ROLLUP='[]'
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json
+               S17_ROW_HEAD="$S17_H2" S17_LP="[\"$S17_B\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6e: the third head carries both ancestor PASS results" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 0 from CI run -, 2 local"
+contains "19 B6e: suite A names its proof head" "$out" "$S17_A carried from ${S17_H1:0:8}"
+contains "19 B6e: suite B names its proof head" "$out" "$S17_B carried from ${S17_H2:0:8}"
+
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_B\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B5: one ancestor PASS and one current PASS are enough" "$(line17 "$out")" "2 impacted, 0 from CI run -, 2 local"
+notcontains "19 B5: the current PASS does not need a carry" "$out" "$S17_B carried from"
+
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_A\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_B\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6: a changed dependency invalidates proof" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_A\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_SIBLING" S17_LP="[\"$S17_B\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6b: a sibling head cannot prove the suite" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_A\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H2" S17_LP='[]' S17_RS="[\"$S17_B\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6c: a ruled SKIP cannot carry" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+
+S17_OMIT="$tmp/s17-omit.sh"
+printf "#!/usr/bin/env bash\n[ \"\$1\" != %q ] || exit 0\nexec bash %q \"\$@\"\n" "$S17_H3..$S17_H4" "$S17_REAL" > "$S17_OMIT"
+s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_A\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H3" S17_LP="[\"$S17_B\"]" s17_row_json)
+S17_REAL="$S17_OMIT" s17_at "$S17_H4"
+contains "19 B6d: a changed suite cannot carry even if the delta selector omits it" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+git -C "$S17R" checkout -q "$S17_H1"
 
 # shellcheck source=scripts/lib/timeout-bin.sh
 . "$HERE/../../lib/timeout-bin.sh"
