@@ -265,6 +265,7 @@ lacks "ceilings: a spec with no pr carries no ceilings item" "$nb" "Recorded cei
 
 # --dispatch-json: one native Agent input object on stdout, no bucket, lock or RESUME write.
 HOOKS_DIR="$(cd "$HERE/../../hooks" && pwd)"
+export HIMMEL_ROUTE_LEDGER="$WORK/route-ledger.jsonl"
 DBUCKET="$WORK/dbucket"; DSCRATCH="$WORK/dverdicts"
 dj() { # <spec name>: run dispatch mode; stdout -> $dj_out, stderr -> $WORK/dj.err, rc -> $dj_rc
     dj_out="$(python3 "$SUT" "$WORK/$1.json" --chief "$CHIEF" --dispatch-json --bucket "$DBUCKET" --date 2026-10-13 \
@@ -517,8 +518,16 @@ dspec r8 108 "$NDOC" - 1;      drun r8
 has "delta: a PR with no records says a first judge" "$(cat "$WORK/dj.err")" "a first judge"
 dspec e1 201 "$NDOC" - 1;      drun e1
 [ "$dj_rc" = 0 ] && [ "$(jf effort)" = "medium" ] && has "effort: a first judge of a PR touching no trust path runs at medium" "$(jf prompt)" "--effort medium" || fail "effort docs-only rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
+[ "$(jf prompt | head -n 1)" = "ROUTE: judge first non-trust $NDOC" ] && pass "route: a first judge with no trust path opens with the J3 line" || fail "route: the J3 line is not the first line: $(jf prompt | head -n 1)"
+g="$(guards "$(as_call "$dj_out")")"
+[ "$g" = "0 0 0" ] && pass "route: a first judge with no trust path passes both hooks" || fail "route: J3 call guards: $g"
+routed="$(cd "$HERE/../../.." && node scripts/lanes/route.mjs ask --kind judge --phase first --delta-class non-trust --no-lanes | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["effort"])')"
+[ "$routed" = "$(jf effort)" ] && pass "route: the effort the generator sets for J3 equals the router's answer ($routed)" || fail "route: generator effort $(jf effort) vs router $routed"
 dspec e2 202 "$NCI" - 1;       drun e2
 [ "$dj_rc" = 0 ] && [ "$(jf effort)" = "null" ] && has "effort: a first judge of a trust-path PR keeps no effort key and --effort high" "$(jf prompt)" "--effort high" || fail "effort trust path rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
+lacks "route: a trust-path first judge carries no ROUTE line" "$(jf prompt)" "ROUTE:"
+g="$(guards "$(as_call "$dj_out")")"
+[ "$g" = "0 0 0" ] && pass "route: a trust-path first judge passes both hooks at high" || fail "route: trust-path first judge guards: $g"
 dspec e3 203 "$NHOOK" - 1;     drun e3
 [ "$dj_rc" = 0 ] && [ "$(jf effort)" = "null" ] && has "effort: a first judge of a PR adding a hooks/ file keeps high" "$(jf prompt)" "--effort high" || fail "effort hooks rc=$dj_rc effort=$(jf effort): $(cat "$WORK/dj.err")"
 dspec e5 205 "$HEAD40" - 1;    drun e5
