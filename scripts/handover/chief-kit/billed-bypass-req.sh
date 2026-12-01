@@ -5,12 +5,13 @@
 # A billed or API-lane command the auto-mode classifier refuses can never be approved from the phone
 # (the never-remote guards-off floor). The route is a go code: the worker wraps with a resume brief, the
 # chief runs this helper, and the operator answers one code. The refused line is read only for its
-# markers (HIMMEL_BILLED_OK, HIMMEL_API_ACCOUNT=<A|B|C|D|auto>); it is never run and never copied.
+# marker words (HIMMEL_BILLED_OK and the API-lane names); it is never run, never parsed for a value and
+# never copied. An API-lane run names its account with --api-account, which the chief reads off the line.
 #
-# Usage: billed-bypass-req.sh [--bucket <dir>] --brief <absolute brief, directly in the bucket> --chief <name>
-#            --model <claude-(opus|sonnet|haiku)-5-5> --decision <operator decision number>
-#            --line "<the refused line>" [--effort low|medium|high|xhigh] [--blocks "#<n> #<n>"]
-#            [--recommend go|no|no:<reason>]
+# Usage: billed-bypass-req.sh [--bucket <absolute dir>] --brief <absolute brief, directly in the bucket>
+#            --chief <name> --model <claude-(opus|sonnet|haiku)-5-5> --decision <operator decision number>
+#            --line "<the refused line>" [--api-account A|B|C|D|auto] [--effort low|medium|high|xhigh]
+#            [--blocks "#<n> #<n>"] [--recommend go|no|no:<reason>]
 #
 # --bucket defaults to handover_root. Prints the .req path. Exit 0 filed; 2 usage or a field the daemon
 # would refuse; 3 the brief fails brief-lint; 4 the worker or ticket is still owned (a live worker or the
@@ -26,15 +27,15 @@ HERE="$(cd "$(dirname "$0")" && pwd)" || exit 2
 LIB="$HERE/../../lib"
 LINT="${BILLED_BYPASS_BRIEF_LINT:-$HERE/brief-lint.sh}"
 
-bucket='' brief='' chief='' model='' decision='' line='' effort='' blocks='' recommend=go
+bucket='' brief='' chief='' model='' decision='' line='' effort='' blocks='' recommend=go api_account=''
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --bucket | --brief | --chief | --model | --decision | --line | --effort | --blocks | --recommend)
+        --bucket | --brief | --chief | --model | --decision | --line | --effort | --blocks | --recommend | --api-account)
             [ "$#" -ge 2 ] || { echo "billed-bypass-req: $1 needs a value" >&2; exit 2; }
             case "$1" in
                 --bucket) bucket=$2 ;; --brief) brief=$2 ;; --chief) chief=$2 ;; --model) model=$2 ;;
                 --decision) decision=$2 ;; --line) line=$2 ;; --effort) effort=$2 ;; --blocks) blocks=$2 ;;
-                --recommend) recommend=$2 ;;
+                --recommend) recommend=$2 ;; --api-account) api_account=$2 ;;
             esac
             shift 2 ;;
         *) echo "billed-bypass-req: unknown argument $1" >&2; exit 2 ;;
@@ -66,13 +67,9 @@ case "$line" in
     *) die 2 "the refused line carries no HIMMEL_BILLED_OK or API-lane marker, so it is not a billed call" ;;
 esac
 [[ "$decision" =~ ^[0-9]+$ ]] || die 2 "a billed run needs --decision <operator decision number>"
-api_account=''
-account_re="(^|[^A-Za-z0-9_])HIMMEL_API_ACCOUNT=[\"']?(A|B|C|D|auto)[\"']?([[:space:]]|\$)"
-[[ $line =~ $account_re ]] && api_account=${BASH_REMATCH[2]}
-assignments=$(printf '%s\n' "$line" | grep -o 'HIMMEL_API_ACCOUNT=' | wc -l)
-[ "$assignments" -le 1 ] || die 2 "the refused line assigns HIMMEL_API_ACCOUNT more than once, so its account is ambiguous"
+[[ -z "$api_account" || "$api_account" =~ ^([ABCD]|auto)$ ]] || die 2 "api account $api_account is not A, B, C, D or auto"
 case "$line" in
-    *HIMMEL_API_ACCOUNT* | *HIMMEL_API_LANE* | *WORKER_SESSION_API_LANE*) [ -n "$api_account" ] || die 2 "the refused line names the API lane without HIMMEL_API_ACCOUNT set to A, B, C, D or auto, so the lane cannot be filed" ;;
+    *HIMMEL_API_ACCOUNT* | *HIMMEL_API_LANE* | *WORKER_SESSION_API_LANE*) [ -n "$api_account" ] || die 2 "the refused line names the API lane: read its account off the worker's line and pass --api-account A, B, C, D or auto" ;;
 esac
 
 req="$bucket/bypass-queue/$base.req"

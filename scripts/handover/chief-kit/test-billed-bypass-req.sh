@@ -74,10 +74,10 @@ if [ -f "$REQ" ]; then
 fi
 
 mv "$REQ" "$REQ.moved"
-run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --effort high --blocks '#5700 #5699' \
+run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --effort high --blocks '#5700 #5699' --api-account B \
     --line 'HIMMEL_API_ACCOUNT=B HIMMEL_BILLED_OK=1 bash scripts/eval/review-panel/run.sh'
 check "an API-lane line: exit 0" "0" "$RC"
-has "an API-lane line: api_account from the line" "api_account=B" "$(cat "$REQ" 2>/dev/null)"
+has "an API-lane line: api_account is the one the chief named" "api_account=B" "$(cat "$REQ" 2>/dev/null)"
 has "an API-lane line: effort passes through" "effort=high" "$(cat "$REQ" 2>/dev/null)"
 has "an API-lane line: blocks passes through" "blocks=#5700 #5699" "$(cat "$REQ" 2>/dev/null)"
 
@@ -86,26 +86,17 @@ check "an existing .req is never overwritten: exit 5" "5" "$RC"
 has "an existing .req is never overwritten: it says so" "already exists" "$OUT"
 rm -f "$REQ" "$REQ.moved"
 
-run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'HIMMEL_API_ACCOUNT="auto" HIMMEL_BILLED_OK=1 bash run.sh'
-check "RED a quoted API-lane account: exit 0" "0" "$RC"
-has "RED a quoted API-lane account: the account is kept" "api_account=auto" "$(cat "$REQ" 2>/dev/null)"
+run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --api-account auto --line "$LINE"
+check "an explicit account on a billed line: exit 0" "0" "$RC"
+has "an explicit account on a billed line: the account is the one named" "api_account=auto" "$(cat "$REQ" 2>/dev/null)"
 rm -f "$REQ"
-run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line "HIMMEL_API_ACCOUNT=\$ACCT HIMMEL_BILLED_OK=1 bash run.sh"
-check "RED an API-lane account that cannot be read: exit 2, never a request without the lane" "2" "$RC"
-check "an API-lane account that cannot be read: no .req" "0" "$(reqs)"
-run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'HIMMEL_API_ACCOUNT="A-prod" HIMMEL_BILLED_OK=1 bash run.sh'
-check "RED an account that only starts with a valid one: exit 2" "2" "$RC"
-run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'OTHER_HIMMEL_API_ACCOUNT=A HIMMEL_API_ACCOUNT= HIMMEL_BILLED_OK=1 bash run.sh'
-check "RED a longer variable name ending in the account name never supplies it: exit 2" "2" "$RC"
-run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'HIMMEL_API_ACCOUNT=A HIMMEL_API_ACCOUNT=B HIMMEL_BILLED_OK=1 bash run.sh'
-check "RED two account assignments, which bash resolves to the last: exit 2, never a guess" "2" "$RC"
-check "the refused account lines file no .req" "0" "$(reqs)"
-run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'HIMMEL_BILLED_OK=1 bash run.sh --WORKER_SESSION_API_NOTE x'
-check "RED an argument that only shares the worker API prefix is not the lane: exit 0" "0" "$RC"
-rm -f "$REQ"
-run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'HIMMEL_API_LANE=on HIMMEL_BILLED_OK=1 bash run.sh'
-check "an API-lane marker with no account: exit 2" "2" "$RC"
-check "an API-lane marker with no account: no .req" "0" "$(reqs)"
+run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'HIMMEL_API_ACCOUNT="A prod" HIMMEL_API_ACCOUNT=B HIMMEL_BILLED_OK=1 bash run.sh'
+check "RED an API-lane line with no --api-account: exit 2, the line is never parsed for a value" "2" "$RC"
+has "an API-lane line with no --api-account: the reason names --api-account" "--api-account" "$OUT"
+check "an API-lane line with no --api-account: no .req" "0" "$(reqs)"
+run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --api-account A-prod --line 'HIMMEL_API_LANE=on HIMMEL_BILLED_OK=1 bash run.sh'
+check "RED an account that is not A, B, C, D or auto: exit 2" "2" "$RC"
+check "an account that is not A, B, C, D or auto: no .req" "0" "$(reqs)"
 (cd "$B" && BILLED_BYPASS_BRIEF_LINT="$TMP/lint.sh" BILLED_BYPASS_ADMIT="$TMP/admit-free.sh" \
     bash "$HELPER" --bucket . --brief ./TEST-7-N7-eval-sweep.md --chief chief-A --model claude-sonnet-5-5 --decision 921 --line "$LINE" > "$TMP/rel.out" 2>&1)
 check "RED a relative bucket and brief: exit 2, the request names absolute paths only" "2" "$?"
