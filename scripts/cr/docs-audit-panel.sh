@@ -185,10 +185,10 @@ else
         docs_audit_panel_avail_lines=$(cat "$panel_tmp"); rm -f "$panel_tmp"
         if [ "$panel_rc" -eq 7 ]; then
             cat >&2 <<'PINABORT'
-/pr-check ABORT - docs-audit critic-panel.sh exit 7: the checkout or the diff
-base moved since step 1, so the review inputs no longer match the branch/SHA/base
-the ledger would stamp. Nothing was reviewed and
-nothing was recorded. Re-run /pr-check from step 1.
+/pr-check ABORT - docs-audit critic-panel.sh exit 7: the checkout moved since
+step 1, or the captured diff base is not on the base branch's history, so the
+review inputs no longer match the branch/SHA/base the ledger would stamp. Nothing
+was reviewed and nothing was recorded. Re-run /pr-check from step 1.
 PINABORT
             exit 7
         fi
@@ -202,9 +202,9 @@ PINABORT
                 if [ "$panel_rc" -eq 7 ]; then
                     cat >&2 <<'PINABORTRETRY'
 /pr-check ABORT - docs-audit critic-panel.sh exit 7 on the rtk retry: the
-checkout or diff base moved mid-run, so the review inputs no longer match the
-branch/SHA/base the ledger would stamp. Nothing was reviewed. Re-run /pr-check
-from step 1.
+checkout moved mid-run, or the captured diff base is not on the base branch's
+history, so the review inputs no longer match the branch/SHA/base the ledger
+would stamp. Nothing was reviewed. Re-run /pr-check from step 1.
 PINABORTRETRY
                     exit 7
                 fi

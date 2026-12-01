@@ -1258,13 +1258,6 @@ check_contains "PIN5: refusal names the branch mismatch" "$(cat "$tmp/pin5-err")
 check "PIN5: NO ledger rows stamped on a refused run" "$(wc -l < "$PIN5_LEDGER" | tr -d ' ')" "0"
 git -C "$WT_REPO" checkout -q main
 
-# ── --base-sha pins the OTHER end of the reviewed range ─────────
-# --head froze the tip, but the BASE was still resolved LIVE at review time, so
-# the caller captured one base commit and the panel could review against
-# another. PIN6 = a matching base pin runs and the critic sees the PINNED range.
-# PIN7/PIN8 = a base that moved past the pin REFUSES (exit 7) in the --worktree
-# and the stdin lane, with nothing reviewed and nothing stamped. PIN9 = a
-# revision expression is not a pin.
 git -C "$WT_REPO" checkout -q feature
 pin_base="$(git -C "$WT_REPO" rev-parse main)"
 PIN6_LEDGER="$tmp/pin6-ledger.jsonl"
@@ -1281,13 +1274,8 @@ check "PIN6: --base-sha matching the live base runs" "$pin6_rc" "0"
 check "PIN6: the critic saw the diff of the PINNED base range" \
     "$(cat "$PIN6_DUMP" 2>/dev/null)" "$(git -C "$WT_REPO" diff "$pin_base...$wt_moved_head")"
 
-# The base branch moves on past the captured SHA. The branch tip is untouched,
-# so the --head/--branch halves still pass: only the base pin catches this.
 git -C "$WT_REPO" checkout -q main
-printf 'base moved after capture\n' > "$WT_REPO/base-moved.txt"
-git -C "$WT_REPO" add base-moved.txt
-git -C "$WT_REPO" commit -q -m "base moved"
-pin_live_base="$(git -C "$WT_REPO" rev-parse main)"
+git -C "$WT_REPO" merge -q --no-ff -m "base moved" "$wt_head"
 git -C "$WT_REPO" checkout -q feature
 PIN7_LEDGER="$tmp/pin7-ledger.jsonl"
 : > "$PIN7_LEDGER"
@@ -1299,18 +1287,12 @@ CR_LEDGER="$PIN7_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
     PIN_DIFF_DUMP="$PIN7_DUMP" \
     bash "$PANEL" --worktree "$WT_REPO" --head "$wt_moved_head" --branch feature \
     --base-sha "$pin_base" > "$tmp/pin7-out" 2> "$tmp/pin7-err" || pin7_rc=$?
-check "PIN7: --worktree stale base pin uses the head-pin exit" "$pin7_rc" "7"
-check_contains "PIN7: refusal names the moved base" "$(cat "$tmp/pin7-err")" \
-    "the base branch moved since the caller captured its inputs"
-check_contains "PIN7: refusal prints the captured base SHA" "$(cat "$tmp/pin7-err")" "$pin_base"
-check_contains "PIN7: refusal prints the current base SHA" "$(cat "$tmp/pin7-err")" "$pin_live_base"
-check "PIN7: NO ledger rows stamped on a refused run" "$(wc -l < "$PIN7_LEDGER" | tr -d ' ')" "0"
-check "PIN7: no critic ran (the diff was never handed out)" \
-    "$([ -f "$PIN7_DUMP" ] && echo yes || echo no)" "no"
+check "PIN7: --worktree runs against a base that advanced past the pin" "$pin7_rc" "0"
+check "PIN7: the critic saw the diff of the PINNED base range" \
+    "$(cat "$PIN7_DUMP" 2>/dev/null)" "$(git -C "$WT_REPO" diff "$pin_base...$wt_moved_head")"
+check "PIN7: that range differs from the live base's" \
+    "$([ "$(cat "$PIN7_DUMP" 2>/dev/null)" = "$(git -C "$WT_REPO" diff "main...$wt_moved_head")" ] && echo same || echo differs)" "differs"
 
-# Stdin lane: the diff is already frozen, so a moved base cannot change what
-# THIS lane reviews — but the caller's captured base is stale and the sibling
-# lanes of the same run would review a different range, so refuse at the first.
 PIN8_LEDGER="$tmp/pin8-ledger.jsonl"
 : > "$PIN8_LEDGER"
 pin8_rc=0
@@ -1318,8 +1300,31 @@ pin8_rc=0
     | CR_LEDGER="$PIN8_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
       CRITICS_JSON="$tmp/critics-pin.json" CRITIC_FIRST_PASS="$PIN_STUB" \
       bash "$PANEL" --base-sha "$pin_base" > "$tmp/pin8-out" 2> "$tmp/pin8-err" ) || pin8_rc=$?
-check "PIN8: stdin lane stale base pin refuses" "$pin8_rc" "7"
-check "PIN8: NO ledger rows stamped on a refused stdin run" "$(wc -l < "$PIN8_LEDGER" | tr -d ' ')" "0"
+check "PIN8: stdin lane runs against a base that advanced past the pin" "$pin8_rc" "0"
+
+PIN12_LEDGER="$tmp/pin12-ledger.jsonl"
+: > "$PIN12_LEDGER"
+pin12_rc=0
+( cd "$WT_REPO" && printf '%s' "$DIFF" \
+    | CR_LEDGER="$PIN12_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
+      CRITICS_JSON="$tmp/critics-pin.json" CRITIC_FIRST_PASS="$PIN_STUB" \
+      bash "$PANEL" --base main --base-sha "$wt_moved_head" > "$tmp/pin12-out" 2> "$tmp/pin12-err" ) || pin12_rc=$?
+check "PIN12: a pin on the feature branch only refuses" "$pin12_rc" "7"
+check_contains "PIN12: the refusal names the pin" "$(cat "$tmp/pin12-err")" "$wt_moved_head"
+check "PIN12: NO ledger rows stamped on a refused run" "$(wc -l < "$PIN12_LEDGER" | tr -d ' ')" "0"
+
+pin13_pin="$(git -C "$WT_REPO" rev-parse main)"
+git -C "$WT_REPO" branch -q -f main "$pin_base"
+PIN13_LEDGER="$tmp/pin13-ledger.jsonl"
+: > "$PIN13_LEDGER"
+pin13_rc=0
+( cd "$WT_REPO" && printf '%s' "$DIFF" \
+    | CR_LEDGER="$PIN13_LEDGER" CRITIC_LEDGER_APPEND="$HERE/ledger-append.sh" \
+      CRITICS_JSON="$tmp/critics-pin.json" CRITIC_FIRST_PASS="$PIN_STUB" \
+      bash "$PANEL" --base main --base-sha "$pin13_pin" > "$tmp/pin13-out" 2> "$tmp/pin13-err" ) || pin13_rc=$?
+git -C "$WT_REPO" branch -q -f main "$pin13_pin"
+check "PIN13: a base reset below the pin refuses" "$pin13_rc" "7"
+check "PIN13: NO ledger rows stamped on a refused run" "$(wc -l < "$PIN13_LEDGER" | tr -d ' ')" "0"
 
 # PIN9: same as PIN4 for the base half — `main` resolves dynamically, so it
 # would follow the very move the pin exists to catch.
@@ -1367,8 +1372,7 @@ check "PIN10: control — an unnamed base cannot be verified on a master-only re
 # different branch entirely and refuse a base that never moved.
 PIN11_LEDGER="$tmp/pin11-ledger.jsonl"
 : > "$PIN11_LEDGER"
-git -C "$MASTER_REPO" branch -q elsewhere master
-git -C "$MASTER_REPO" checkout -q elsewhere
+git -C "$MASTER_REPO" checkout -q --orphan elsewhere
 printf 'divergent\n' >> "$MASTER_REPO/f.txt"
 git -C "$MASTER_REPO" add f.txt
 git -C "$MASTER_REPO" commit -q -m elsewhere

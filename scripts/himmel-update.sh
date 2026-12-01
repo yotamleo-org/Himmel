@@ -427,6 +427,60 @@ update_hermes() {
     return 0
 }
 
+review_panels_in_flight() {
+    local rows pid args word exact i script line proc="${HIMMEL_UPDATE_PROC_ROOT:-/proc}"
+    local -a argv
+    rows=$(ps -ww -eo pid=,args= 2>/dev/null) || return 1
+    while read -r pid args; do
+        case "$args" in *critic-panel.sh*|*panel-first-pass.sh*|*critic-first-pass.sh*) ;; *) continue ;; esac
+        argv=() exact=0
+        if [ -r "$proc/$pid/cmdline" ]; then
+            while IFS= read -r -d '' word; do argv+=("$word"); exact=1; done 2>/dev/null < "$proc/$pid/cmdline"
+        fi
+        [ "$exact" = 1 ] || read -r -a argv <<< "$args"
+        case "${argv[0]##*/}" in bash|sh) ;; *) continue ;; esac
+        i=1
+        while [[ ${argv[i]-} == [-+]* ]]; do
+            [[ ${argv[i]} =~ ^-[a-zA-Z]*c ]] && continue 2
+            [[ ${argv[i]} =~ ^([-+][a-zA-Z]*[oO]|--rcfile|--init-file)$ ]] && i=$((i + 1))
+            i=$((i + 1))
+        done
+        if [ "$exact" = 0 ]; then
+            while [ "$i" -lt "${#argv[@]}" ] && [[ ! ${argv[i]} =~ (^|/)(critic-panel|panel-first-pass|critic-first-pass)\.sh$ ]]; do i=$((i + 1)); done
+        fi
+        script=${argv[i]-}; script=${script##*/}
+        case "$script" in critic-panel.sh|panel-first-pass.sh|critic-first-pass.sh) ;; *) continue ;; esac
+        line="pid $pid $script"
+        for ((i = i + 1; i < ${#argv[@]}; i++)); do
+            case "${argv[i]}" in --branch|--head) line="$line ${argv[i]} ${argv[i + 1]-}" ;; esac
+        done
+        printf '%s\n' "$line"
+    done <<< "$rows"
+    return 0
+}
+
+wait_for_review_panels() {
+    local bound="${HIMMEL_UPDATE_GATEWAY_WAIT_SECS:-300}" waited=0 step panels
+    case "$bound" in ''|*[!0-9]*) bound=300 ;; esac
+    bound=$((10#$bound))
+    while :; do
+        if ! panels=$(review_panels_in_flight); then
+            GATEWAY_HELD_FOR="could not read the process list, so a running review cannot be ruled out"
+            return 1
+        fi
+        [ -z "$panels" ] && return 0
+        panels=${panels//$'\n'/; }
+        if [ "$waited" -ge "$bound" ]; then
+            GATEWAY_HELD_FOR="waited ${waited}s for the review panel still running: $panels"
+            return 1
+        fi
+        [ "$waited" -eq 0 ] && echo "    waiting up to ${bound}s for a running review panel before the gateway restart: $panels"
+        step=$((bound - waited)); [ "$step" -gt 10 ] && step=10
+        sleep "$step"
+        waited=$((waited + step))
+    done
+}
+
 # restart_hermes_gateways <old_head> <new_head> — a
 # running hermes-gateway unit keeps stale modules in memory until restarted.
 # Stations run either the per-profile shape (hermes-gateway-<profile>.service)
@@ -454,8 +508,14 @@ restart_hermes_gateways() {
     units=$(printf '%s\n' "$units" | awk '{print $1}')
     [ -z "$units" ] && return 0
     echo "    hermes checkout moved — restarting running hermes-gateway units..."
+    local left="${units//$'\n'/ }"
     while IFS= read -r unit; do
         [ -z "$unit" ] && continue
+        if ! wait_for_review_panels; then
+            echo "    pending: hermes-gateway restart NOT done (these units still run pre-pull code) — $GATEWAY_HELD_FOR — after that review ends, run: systemctl --user restart $left"
+            return 0
+        fi
+        left="${left#"$unit"}"; left="${left# }"
         if systemctl --user restart "$unit" >/dev/null 2>&1; then
             echo "    restarted $unit"
         else
