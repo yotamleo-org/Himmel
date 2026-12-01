@@ -37,6 +37,55 @@ The launchers share a convention:
 Every launcher is `bash` 3.2-safe. Keys come from the process environment
 first, then the primary checkout's `.env`; never put them in `settings.json`.
 
+## Prompt targets
+
+Some prompts are written for one model version. `scripts/models/prompt-targets.json`
+records that version for each of them, and these launchers compare it with the
+model they are about to run:
+
+- `scripts/handover/chief-kit/headed-arm-worker.sh`: the worker preface and the
+  lane preface
+- `scripts/handover/arm-resume.sh`: the Launch preamble of `docs/handover/afk-mode.md`
+- `scripts/cr/claude-floor-review.sh`: the floor reviewer's prompt
+- `scripts/eval/retrieval-eval/answer-ab.py`: the worker preface, in its session arms
+
+The comparison is within one model family and has three outcomes:
+
+| Launched model | Result |
+|---|---|
+| Older than the version the prompt was written for | Refused |
+| That version, up to the newest guide the prompt was checked against | Launches, nothing printed |
+| Newer than that guide | Launches with one `prompt-target: note:` line |
+
+A model of another family, or a prompt with no record, launches with nothing
+printed. An alias such as `opus` is compared as the id in the `alias` table of
+`scripts/lanes/routing-table.json`; the launch still passes the alias. A launch
+whose model names no version prints a note that nothing was compared. A record
+that cannot be read refuses the launch.
+
+A refusal names both versions:
+
+```text
+prompt-target: refused: docs/handover/afk-mode.md is written for Fable 5.2 and this launch runs claude-fable-5-1 (Fable 5.1). Launch claude-fable-5-2, or start the launching shell with PROMPT_TARGET_OK=1 to run it anyway.
+```
+
+| Launcher | Exit code of a refusal |
+|---|---|
+| `headed-arm-worker.sh` | 2 |
+| `arm-resume.sh` | 25 |
+| `claude-floor-review.sh` | 3, nothing spent |
+| `answer-ab.py` | 2, before the first call |
+
+**Off switch.** Set `PROMPT_TARGET_OK=1` in the shell that starts the session. The
+launch then goes ahead and prints what would have been refused. A running session
+cannot set it for its own launches, and an interactive session a launcher starts does
+not inherit it. For one `answer-ab.py` run, set it on that command line.
+
+To see a prompt's record, run `bash scripts/lib/prompt-target.sh read <file>`. It prints
+one line per family: the family, the version the prompt was written for, and
+the newest guide it was checked against. The record's schema and how a guide
+change updates it are in `scripts/models/README.md`.
+
 ## `claude-codex`
 
 Runs Claude Code on the Codex subscription through a local CLIProxyAPI proxy
