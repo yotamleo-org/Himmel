@@ -542,6 +542,7 @@ copy_seed_script() {
       "$HIMMEL_ROOT/$f" > "$built" && grep -q "^SEED_HOOK_SET_JSON='\[" "$built" && chmod +x "$built"; then
     COPY_SRC="$built" copy_recorded "$f" exec || rc=$?
   else
+    echo "ERROR: cannot write the hook-set list into $f (no SEED_HOOK_SET_JSON line was rewritten)" >&2
     rc=1
   fi
   rm -f "$built"

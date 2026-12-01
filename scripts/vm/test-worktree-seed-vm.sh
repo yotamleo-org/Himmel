@@ -5,6 +5,7 @@
 # Usage: bash scripts/vm/test-worktree-seed-vm.sh [--billed <vm>]
 #   --billed  required with a VM (or HIMMEL_BILLED_OK=1): the guest probe is a real claude -p call
 #   <vm>  a himmel-ar-N / himmel-ci-N clone (never the golden image)
+#   no argument: the dry shape check against stub vmsdk and guest-exec, no VM and no model call
 #
 # Env (test seams): HIMMEL_WT_SEED_VMSDK, HIMMEL_WT_SEED_GUEST_EXEC, HIMMEL_WT_SEED_PREFLIGHT,
 #   HIMMEL_VM_LOCK_DIR, HIMMEL_WT_SEED_SNAPSHOT (default suite-ready-v4).
