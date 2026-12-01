@@ -583,12 +583,13 @@ update_codex() {
 
 update_antigravity_backstop() {
     local mode="$1"
-    local t3_home="${T3CODE_HOME:-$HOME/.t3}"
     local installer="$ROOT/scripts/antigravity/install-antigravity-backstop.sh"
-    [ -f "$installer" ] || return 0
-    if [ ! -d "$t3_home/userdata/providers/antigravity" ] && [ ! -d "$HOME/.gemini" ] && ! command -v agy >/dev/null 2>&1; then
-        return 0
-    fi
+    local setup_lib="$ROOT/scripts/t3/harness-setup.sh"
+    [ -f "$installer" ] && [ -f "$setup_lib" ] || return 0
+    # shellcheck source=scripts/t3/harness-setup.sh
+    # shellcheck disable=SC1091
+    . "$setup_lib"
+    harness_setup antigravity || return 0
     echo ""
     echo "==> antigravity user-scope hook backstop"
     if [ "$mode" = "check" ]; then
@@ -1632,6 +1633,35 @@ sync_t3_providers() {
     return 0
 }
 
+sync_harness_links() {
+    local script="$ROOT/scripts/t3/harness-links.sh" out rc=0
+    if [ ! -f "$script" ]; then
+        echo "==> Harness skill links: skipped (scripts/t3/harness-links.sh is not in this checkout)"
+        STATUS_harness_links="skipped"; DETAIL_harness_links="script missing"
+        return 0
+    fi
+    if ! command -v jq >/dev/null 2>&1; then
+        echo "==> Harness skill links: skipped (jq is not on PATH)"
+        STATUS_harness_links="skipped"; DETAIL_harness_links="jq missing"
+        return 0
+    fi
+    echo ""
+    echo "==> Harness skill links"
+    out=$(bash "$script" --apply 2>&1) || rc=$?
+    printf '%s\n' "$out" | sed 's/^/    /'
+    if [ "$rc" -ne 0 ]; then
+        STATUS_harness_links="failed"; DETAIL_harness_links="see the report above"
+        return 1
+    fi
+    case "$out" in
+        *"(no change)"*)
+            STATUS_harness_links="up-to-date"; DETAIL_harness_links="every set-up harness home already linked" ;;
+        *)
+            STATUS_harness_links="updated"; DETAIL_harness_links="linked skills into set-up harness homes" ;;
+    esac
+    return 0
+}
+
 # run_cron_runner_migration check|apply — the installed failure-review runner bakes the path of the
 # script it calls; the leg-to-worker rename moved that script (scripts/lib/rename-aliases.tsv, kind
 # directory), so a runner armed before it fails every night with "No such file or directory".
@@ -1741,6 +1771,7 @@ STATUS_env_migration="";              DETAIL_env_migration=""
 STATUS_cron_runner_migration="";      DETAIL_cron_runner_migration=""
 STATUS_t3_providers="";               DETAIL_t3_providers=""
 STATUS_agy_profiles="";               DETAIL_agy_profiles=""
+STATUS_harness_links="";              DETAIL_harness_links=""
 # The config UI rebuild + service restart is advisory too: its row prints only when the pulled range touched scripts/config-ui.
 STATUS_config_ui="";                  DETAIL_config_ui=""
 STATUS_luna_mcp="";                   DETAIL_luna_mcp=""
@@ -2548,6 +2579,9 @@ EOF
     fi
     if [ -n "$STATUS_t3_providers" ]; then
         printf '    %-14s %-14s %s\n' "t3_providers" "$STATUS_t3_providers" "$DETAIL_t3_providers"
+    fi
+    if [ -n "$STATUS_harness_links" ]; then
+        printf '    %-14s %-14s %s\n' "harness_links" "$STATUS_harness_links" "$DETAIL_harness_links"
     fi
     local pt_name pt_status pt_detail
     while IFS='|' read -r pt_name pt_status pt_detail; do
@@ -3983,6 +4017,8 @@ USAGE
                       profile in T3's settings file; skipped without T3)
                       agy_profiles (Antigravity profile homes before that sync,
                       behind the agy_design_profile flag, default off)
+                      harness_links (link shared user skills into set-up
+                      harness homes)
   --graphify-only     alias for --only graphify: clear a graphify pin-sync skip
                       from a slot with no live Claude session
   --plugins-check     just the plugin install-state report; no git, no network
@@ -4108,7 +4144,7 @@ fi
 if [ "${1:-}" = "--only" ]; then
     only_item="${2:-}"
     if [ -z "$only_item" ]; then
-        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+        echo "update --only: needs an item — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
         exit 2
     fi
     branch=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")
@@ -4156,8 +4192,9 @@ if [ "${1:-}" = "--only" ]; then
         env_migration) run_env_migration apply || only_rc=1 ;;
         t3_providers)  sync_t3_providers || only_rc=1 ;;
         agy_profiles)  sync_agy_profiles || only_rc=1 ;;
+        harness_links) sync_harness_links || only_rc=1 ;;
         *)
-            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
+            echo "update --only: unknown item '$only_item' — one of: pull marketplace jira_cli config_ui bypass_daemon qmd_fork hermes luna_template graphify graph cli_proxy marketplaces toolchain clis plugins plugin-refresh tools drift drift-check env_migration t3_providers agy_profiles harness_links" >&2 # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
             exit 2 ;;
     esac
     report_qmd_daemon_restart
@@ -4480,6 +4517,7 @@ report_qmd_daemon_restart
 report_drift apply
 sync_agy_profiles || true
 sync_t3_providers || true
+sync_harness_links || true
 
 print_status_table
 
