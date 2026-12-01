@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Unit tests for scripts/colab/colab-mcp-stdio.py."""
 
 import importlib.util
 import io
@@ -23,6 +24,7 @@ def load_bridge_module():
 
 
 class MockColabServer:
+    """Local HTTP server simulating colaboratory.googleapis.com/mcp."""
 
     def __init__(self):
         self.requests = []

@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# Test suite for scripts/cr/prefilter-rerank.py and companion Python unit suites.
+# Exercises fresh-clone graceful no-op fallback, post-critic shadow-mode confidence
+# annotation, hard protection of crit/imp/escape-class findings, panel-markdown
+# parsing, re-raise suppression on suggestions, and companion unit suites.
+# Usage: bash scripts/cr/test-prefilter-rerank.sh
 
 set -uo pipefail
 

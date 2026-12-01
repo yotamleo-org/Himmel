@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+"""Unit tests for scripts/cr/export-cr-training-data.py."""
 
 import importlib.util
 import json
