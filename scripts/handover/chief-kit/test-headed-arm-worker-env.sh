@@ -317,8 +317,13 @@ contains "W16 an unknown explicit effort still plans a launch" "$out" "headed-ar
 contains "W16 an unknown explicit effort is named in a warning" "$out" "is not low, medium, high, xhigh or max"
 contains "W16 ... and the asked effort is the one passed" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
 not_contains "W16 ... and the unknown value is not passed on" "$out" "WORKER_SESSION_EFFORT_FLAG=banana"
-printf '%s\n' '{"lanes":[]}' >"$T/nolanes.json"
-out="$(HEADED_ARM_WORKER_LANES_JSON="$T/nolanes.json" CLAUDE_CODE_EFFORT_LEVEL=banana dry)"
+nolanes_rc=0
+printf '%s\n' '{"lanes":[]}' >"$T/nolanes.json" || nolanes_rc=$?
+check "W16 the empty lane registry fixture was written" "$nolanes_rc" "0"
+check "W16 the empty lane registry fixture holds no lanes" "$(jq -c '.lanes' "$T/nolanes.json")" "[]"
+rc=0; out="$(HEADED_ARM_WORKER_LANES_JSON="$T/nolanes.json" CLAUDE_CODE_EFFORT_LEVEL=banana dry)" || rc=$?
+check "W16 an unknown explicit effort with no fallback exits 0" "$rc" "0"
+contains "W16 ... and still plans a launch" "$out" "headed-arm-worker: lane="
 not_contains "W16 an unknown explicit effort with no fallback does not reach the worker" "$out" "CLAUDE_CODE_EFFORT_LEVEL=banana"
 not_contains "W16 ... and no effort flag is passed" "$out" "WORKER_SESSION_EFFORT_FLAG="
 out="$(CLAUDE_CODE_EFFORT_LEVEL=xhigh WORKER_SESSION_EFFORT=high dry)"
