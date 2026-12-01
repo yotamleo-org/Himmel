@@ -163,6 +163,7 @@ bash "$HERE/../launch-record.sh" i6-other native native judge "$I6_OTHER" opus "
 printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$HOME/.claude/projects/i6/$I6_OTHER.jsonl"
 rc=0; out=$(i6_go 2>&1) || rc=$?
 check "I6: a second run under the same route also has to pass" "$rc" 5
+contains "I6: the additional run refused because its effective model is Sonnet" "$out" "effective model sonnet is below"
 rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/i6-other.log"
 mkdir -p "$tmp/i6-date"
 cat > "$tmp/i6-date/date" <<'STUB'
@@ -171,12 +172,23 @@ if [ "$*" = '-u +%F' ]; then printf '%s\n' "$I6_DATE"; else exec "$I6_REAL_DATE"
 STUB
 chmod +x "$tmp/i6-date/date"
 I6_REAL_DATE=$(command -v date)
-VPR=77 verdict "$I6_ROOT" i6 "**GO** for head \`$SHA\`." judge.md
+cp "$I6_FILE" "$tmp/i6-routed-verdict"
+VPR=77 verdict "$I6_ROOT" i6 "**GO** for head \`$SHA\`." judge
 rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-14 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
 check "I6 cutover: legacy verdict retains its handling before the cutover" "$rc" 0
 rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
 check "I6 cutover: legacy verdict is refused from the cutover day" "$rc" 5
 contains "I6 cutover: the refusal names the cutover" "$out" "2026-12-15 UTC cutover"
+I6_NOOP="${I6_FILE%/*}/no-op.md"
+awk '/^mac: / { next } { print } /^pr: 77$/ { print "delta: no-op\ndelta-judged: " head }' head="$SHA" "$I6_FILE" > "$I6_NOOP"
+vsign i6 "$I6_NOOP" || exit 1
+rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
+check "I6 cutover: a no-op cannot qualify an ineligible legacy real GO" "$rc" 5
+rm "$I6_NOOP" || exit 1
+sed '$d' "$tmp/i6-routed-verdict" > "${I6_FILE%/*}/z-routed.md"
+vsign i6 "${I6_FILE%/*}/z-routed.md" || exit 1
+rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
+check "I6 cutover: a fresh routed GO qualifies beside a legacy GO" "$rc" 0
 
 # --- 2a. CHIEF_SESSION_NAME is the by= name; the retired console session-name variable is ignored
 ROOT2A="$tmp/root2a"; mkdir -p "$ROOT2A"

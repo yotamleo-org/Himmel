@@ -1463,6 +1463,8 @@ check "route id: writer accepts an unrouted verdict" "$rc" 0
 contains "route id: absent route is recorded as none" "$(cat "$scope_dir/qroutenone/judge.md" 2>/dev/null)" "route_id: none"
 rc=0; HIMMEL_ROUTE_ID='' wv qroute GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "route id: an unrouted rewrite cannot remove existing route evidence" "$rc" 4
+rc=0; HIMMEL_ROUTE_ID=bbbbbbbbbbbb wv qroute GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+check "route id: stale environment route cannot replace a different signed route" "$rc" 4
 contains "route id: the signed record keeps its route" "$(cat "$scope_dir/qroute/judge.md" 2>/dev/null)" "route_id: aaaaaaaaaaaa"
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }

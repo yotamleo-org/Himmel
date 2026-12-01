@@ -188,7 +188,7 @@
 #      qid binding, a session listed in judge-desk/sessions, or that registry unreadable);
 #      a dsk qid; a GO with no readable GO key; a helper library that cannot load; or the
 #      root / <user>/<bucket> scope is unresolved
-#   4  refused: symlink, conflicting or unparsed verdict, or replacing a routed GO with an unrouted GO at the same head
+#   4  refused: symlink, conflicting or unparsed verdict, or changing the route of an existing routed GO at the same head
 #   5  write failed
 #   6  refused (--bind only): the PR's head is not the verdict's head
 #   7  refused (--bind only): the PR's head could not be read from gh
@@ -892,9 +892,13 @@ for f in "$dir"/*.md; do
         echo "write-verdict: refusing - '$f' already rules NO-GO for head $HEAD; a GO never overrides a veto" >&2
         exit 4
     fi
-    if [ "$head" = "$HEAD" ] && [ "$f" = "$TARGET" ] && [ "$ROUTE_ID" = none ]; then
-        if ! go_verdict_snapshot "$f" || ! old_route=$(go_verdict_route_id "$GO_VERDICT_SNAP") || [ "$old_route" != none ]; then
-            echo "write-verdict: refusing to replace the existing route evidence for head $HEAD with an unrouted GO" >&2
+    if [ "$head" = "$HEAD" ] && [ "$f" = "$TARGET" ]; then
+        if ! go_verdict_snapshot "$f" || ! old_route=$(go_verdict_route_id "$GO_VERDICT_SNAP"); then
+            echo "write-verdict: cannot read the existing route evidence for head $HEAD" >&2
+            exit 4
+        fi
+        if [ "$old_route" != none ] && [ "$old_route" != "$ROUTE_ID" ]; then
+            echo "write-verdict: refusing to change the existing route id for head $HEAD; write a separate verdict for the new run" >&2
             exit 4
         fi
     fi

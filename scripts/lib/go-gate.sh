@@ -260,6 +260,7 @@ go_trust_verdict() {
     # bracket ranges and case mapping must not follow the caller's locale
     local LC_ALL=C
     local root="$1" qid="$2" sha="$3" anchor="${4:-}" pr="${5:-}" nwo="${6:-}" f line word head go=0 scope vpr vrepo name snap
+    local noop=0 legacy_route_reason='' route_rc route_result
     case "$qid" in
         [A-Za-z0-9]*) ;;
         *) qid="" ;;
@@ -335,15 +336,22 @@ go_trust_verdict() {
             printf 'the verdict in %s is for repo '"'"'%s'"'"', not '"'"'%s'"'"' (empty: the harness repo itself) - the judge writes it with write-verdict.sh --repo <owner/name> for an adopted repo, without it otherwise.\n' "$f" "$vrepo" "$nwo"
             return 2
         fi
-        if ! go_check_verdict_route "$snap" "$anchor" "$sha"; then
-            return 2
-        fi
-        go=1
+        route_rc=0
+        route_result=$(go_check_verdict_route "$snap" "$anchor" "$sha") || route_rc=$?
+        case "$route_rc" in
+            0) if [ "$route_result" = no-op ]; then noop=1; else go=1; fi ;;
+            3) legacy_route_reason=$route_result ;;
+            *) printf '%s\n' "$route_result"; return 2 ;;
+        esac
     done
-    if [ "$go" -ne 1 ]; then
-        printf 'no verdict under %s/%s/verdicts/%s/ rules **GO** for head `%s` — the judge writes that verdict before a trust-reviewed GO.\n' "$root" "$scope" "$qid" "$sha"
+    [ "$go" -ne 1 ] || return 0
+    if [ -n "$legacy_route_reason" ]; then
+        printf '%s\n' "$legacy_route_reason"
         return 2
     fi
+    [ "$noop" -ne 1 ] || return 0
+    printf 'no verdict under %s/%s/verdicts/%s/ rules **GO** for head `%s` — the judge writes that verdict before a trust-reviewed GO.\n' "$root" "$scope" "$qid" "$sha"
+    return 2
 }
 
 # --- the no-op GO carry rule --------------------------------------------------
@@ -448,17 +456,21 @@ go_check_verdict_route() {
     fi
     if [ "$route" = none ]; then
         header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
-        if grep -qx 'delta: no-op' <<< "$header"; then return 0; fi
-        if today=$(date -u +%F) && [[ $today < 2026-12-15 ]]; then return 0; fi
+        if grep -qx 'delta: no-op' <<< "$header"; then printf 'no-op\n'; return 0; fi
+        if ! today=$(date -u +%F) || ! [[ $today =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+            printf 'cannot determine the UTC date for the verdict route cutover.\n'
+            return 2
+        fi
+        if [[ $today < 2026-12-15 ]]; then return 0; fi
         printf 'a real trust verdict needs a route id after the 2026-12-15 UTC cutover.\n'
-        return 2
+        return 3
     fi
     session=$(printf '%s' "$1" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
     header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
     if grep -q '^bound-from: ' <<< "$header"; then
         session=$(printf '%s\n' "$header" | sed -n 's/^route-session: //p')
     fi
-    node "$2/scripts/lib/verify-judge-route.mjs" "$route" "$3" "$session" 2>&1
+    node "$2/scripts/lib/verify-judge-route.mjs" "$route" "$3" "$session" 2>&1 || return 2
 }
 
 go_record_sha256() {
