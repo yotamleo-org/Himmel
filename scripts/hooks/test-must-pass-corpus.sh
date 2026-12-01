@@ -12,7 +12,8 @@
 # The probe never runs a probed command: it only appears as a string in the payload.
 # Hooks run with a scratch HOME and HIMMEL_REPO = the scratch PRIMARY.
 set -uo pipefail
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
+for git_local_var in $(git rev-parse --local-env-vars); do unset "$git_local_var"; done
+unset GIT_TEMPLATE_DIR
 unset EDIT_ON_MAIN_OK EDIT_LIVE_SETTINGS_OK
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
@@ -92,9 +93,10 @@ export HIMMEL_REPO="$PRIMARY"
 export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@example.invalid
 export GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@example.invalid
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null XDG_CONFIG_HOME="$SHOME/.config"
-if ! { git -C "$PRIMARY" init -q \
+if ! { git -C "$PRIMARY" init -q --template= \
         && git -C "$PRIMARY" symbolic-ref HEAD refs/heads/main \
         && git -C "$PRIMARY" config --local core.hooksPath /dev/null \
+        && mkdir -p "$PRIMARY/.git/info" \
         && printf '.claude/worktrees/\n' >> "$PRIMARY/.git/info/exclude" \
         && git -C "$PRIMARY" add -A \
         && git -C "$PRIMARY" commit -q -m fixture \
