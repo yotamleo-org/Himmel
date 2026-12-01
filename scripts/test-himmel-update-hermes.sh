@@ -156,6 +156,7 @@ echo "ok: sentinel — systemctl resolves to the suite stub"
 
 cat > "$suite_systemctl_dir/ps" <<'EOF'
 #!/bin/sh
+[ "$*" = "-ww -eo pid=,args=" ] || exit 2
 [ -n "${PS_STUB_FAIL:-}" ] && exit 1
 [ -n "${PS_STUB_FILE:-}" ] || exit 0
 cat "$PS_STUB_FILE" # read-sink-ok: a test stub reads the fixture file its suite names
@@ -794,6 +795,17 @@ check "the exact-argv panel is named in the pending step" "pending: .*pid 4305 c
 run_gw_case rel23g 0 " 4306 bash ./My Work/scripts/cr/critic-panel.sh --branch feat/nop"
 expect_restarts "relative script path with a space, argv unreadable -> no restart" 0
 check "the unreadable-argv panel is named in the pending step" "pending: .*pid 4306 critic-panel\\.sh --branch feat/nop" "$out"
+mk_proc_argv 4307 bash --rcfile /dev/null /w/scripts/cr/critic-panel.sh --branch feat/rc
+mk_proc_argv 4308 bash --init-file /dev/null /w/scripts/cr/critic-panel.sh --branch feat/init
+run_gw_case rc23h 0 " 4307 bash --rcfile /dev/null /w/scripts/cr/critic-panel.sh --branch feat/rc"
+expect_restarts "--rcfile takes its filename -> no restart" 0
+check "the --rcfile panel is named in the pending step" "pending: .*pid 4307 critic-panel\\.sh --branch feat/rc" "$out"
+run_gw_case init23i 0 " 4308 bash --init-file /dev/null /w/scripts/cr/critic-panel.sh --branch feat/init"
+expect_restarts "--init-file takes its filename -> no restart" 0
+check "the --init-file panel is named in the pending step" "pending: .*pid 4308 critic-panel\\.sh --branch feat/init" "$out"
+run_gw_case dotsh23j 0 " 4309 bash /srv/Work.sh Trees/scripts/cr/critic-panel.sh --branch feat/dotsh"
+expect_restarts "spaced path with an earlier .sh word, argv unreadable -> no restart" 0
+check "the .sh-word path is named in the pending step" "pending: .*pid 4309 critic-panel\\.sh --branch feat/dotsh" "$out"
 run_gw_case idle24 600 \
   " 5007 bash /opt/deploy scripts/cr/critic-panel.sh" \
   " 5001 vim scripts/cr/critic-panel.sh" \

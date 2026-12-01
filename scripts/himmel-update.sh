@@ -442,11 +442,11 @@ review_panels_in_flight() {
         i=1
         while [[ ${argv[i]-} == [-+]* ]]; do
             [[ ${argv[i]} =~ ^-[a-zA-Z]*c ]] && continue 2
-            [[ ${argv[i]} =~ ^[-+][a-zA-Z]*[oO]$ ]] && i=$((i + 1))
+            [[ ${argv[i]} =~ ^([-+][a-zA-Z]*[oO]|--rcfile|--init-file)$ ]] && i=$((i + 1))
             i=$((i + 1))
         done
         if [ "$exact" = 0 ]; then
-            while [ "$i" -lt "${#argv[@]}" ] && [[ ${argv[i]} != *.sh ]]; do i=$((i + 1)); done
+            while [ "$i" -lt "${#argv[@]}" ] && [[ ! ${argv[i]} =~ (^|/)(critic-panel|panel-first-pass|critic-first-pass)\.sh$ ]]; do i=$((i + 1)); done
         fi
         script=${argv[i]-}; script=${script##*/}
         case "$script" in critic-panel.sh|panel-first-pass.sh|critic-first-pass.sh) ;; *) continue ;; esac
