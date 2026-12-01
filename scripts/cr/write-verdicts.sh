@@ -16,6 +16,11 @@
 #
 # Usage:
 #   bash scripts/cr/write-verdicts.sh <prior-blocking|aggregate|sweep> [--branch <branch>] [--from-file <path>]
+#   bash scripts/cr/write-verdicts.sh batch [--branch <branch>] [--from-file <path>]
+#     (one call for a step's several files: the input is the same lines under
+#     `@prior-blocking`, `@aggregate` and `@sweep` header lines, each section
+#     written exactly as its single call writes it, in file order; see the
+#     batch block below.)
 #   Verdict lines come from STDIN by default, or from --from-file <path> when
 #   given (the guard's regex-matched inline heredoc/`<`
 #   redirect shapes were cut after repeated real bypasses — see
@@ -91,13 +96,15 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 
 mode="${1:-}"; shift || true
 case "$mode" in
-  prior-blocking|aggregate|sweep) ;;
-  *) echo "write-verdicts.sh: first arg must be prior-blocking|aggregate|sweep (got '$mode')" >&2; exit 2 ;;
+  prior-blocking|aggregate|sweep|batch) ;;
+  *) echo "write-verdicts.sh: first arg must be prior-blocking|aggregate|sweep|batch (got '$mode')" >&2; exit 2 ;;
 esac
 
 branch=""
 from_file=""
+check_only=0
 while [ $# -gt 0 ]; do case "$1" in
+  --check) check_only=1; shift ;;
   # Check $# BEFORE consuming "$2" — a trailing
   # `--branch` with nothing after it must hit this rc=2 usage error, not a
   # `set -u` crash on "$2" NOR (the ${2:-}-only fix's own bug) a `shift 2`
@@ -131,6 +138,41 @@ if [ -n "$from_file" ]; then
     echo "write-verdicts.sh: --from-file path is not readable: $from_file" >&2; exit 2
   fi
   exec < "$from_file"
+fi
+
+if [ "$mode" = batch ]; then
+  case "${BASH_SOURCE[0]}" in */*) _bt_dir="${BASH_SOURCE[0]%/*}" ;; *) _bt_dir=. ;; esac
+  _bt_self=$(cd "$_bt_dir" && pwd) || exit 2
+  _bt_self="$_bt_self/${BASH_SOURCE[0]##*/}"
+  _bt=$(mktemp -d "${TMPDIR:-/tmp}/write-verdicts-batch.XXXXXX") || { echo "write-verdicts.sh: cannot create a scratch directory" >&2; exit 2; }  # prim-ok: this script sources no prim.sh (the sweep check below makes its scratch file the same way)
+  trap 'rm -rf "$_bt"' EXIT
+  _n=0; _cur=""; nr=0; _modes=()
+  while IFS= read -r line || [ -n "$line" ]; do
+    nr=$((nr + 1))
+    case "$line" in
+      @prior-blocking|@aggregate|@sweep)
+        _n=$((_n + 1)); _modes[_n]="${line#@}"; _cur="$_bt/$_n"; : > "$_cur"
+        _k=1; while [ "$_k" -lt "$nr" ]; do printf '\n' >> "$_cur"; _k=$((_k + 1)); done
+        printf '\n' >> "$_cur"
+        continue ;;
+      @*) echo "write-verdicts.sh: unknown section header at line $nr (want @prior-blocking, @aggregate or @sweep) — refusing the whole write" >&2; exit 2 ;;
+    esac
+    case "$line" in *[![:space:]]*) ;; *) [ -z "$_cur" ] || printf '\n' >> "$_cur"; continue ;; esac
+    [ -n "$_cur" ] || { echo "write-verdicts.sh: batch line $nr comes before any @prior-blocking, @aggregate or @sweep header — refusing the whole write" >&2; exit 2; }
+    printf '%s\n' "$line" >> "$_cur"
+  done
+  [ "$_n" -gt 0 ] || { echo "write-verdicts.sh: batch input holds no @prior-blocking, @aggregate or @sweep section — nothing written" >&2; exit 2; }
+  _bt_i=1
+  while [ "$_bt_i" -le "$_n" ]; do
+    bash "$_bt_self" "${_modes[_bt_i]}" ${branch:+--branch "$branch"} --from-file "$_bt/$_bt_i" --check || exit $?
+    _bt_i=$((_bt_i + 1))
+  done
+  _bt_i=1
+  while [ "$_bt_i" -le "$_n" ]; do
+    bash "$_bt_self" "${_modes[_bt_i]}" ${branch:+--branch "$branch"} --from-file "$_bt/$_bt_i" || exit $?
+    _bt_i=$((_bt_i + 1))
+  done
+  exit 0
 fi
 
 # Derived EXACTLY like the runbook fences: $(git rev-parse --git-common-dir)
@@ -256,6 +298,8 @@ if [ "$mode" = sweep ] && [ -n "$lines" ] && [ -n "$_sw_dir" ] && [ -f "$_sw_dir
     fi
   fi
 fi
+
+[ "$check_only" -eq 0 ] || exit 0
 
 mkdir -p "$(dirname "$target")"
 if [ "$mode" = sweep ]; then

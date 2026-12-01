@@ -30,6 +30,16 @@
    parses pasted text. Recording only a verdict removes the last reviewer-authored
    byte from these fences: an id and a closed-vocabulary word, nothing else.
 
+   **Write every row of this step in ONE call.** A review makes about 16 of the single `ledger-append.sh` calls below (an `amend` per adjudicated finding, an `avail` per critic, a deferral), and every call re-reads the whole conversation. Write the rows of this pass to one scratch file with the Write tool, one JSON array of strings per line, each the exact argv of the single call with the kind first, then run `batch`. The values are the same fixed literals the single calls take (an id, a closed-vocabulary word, your own reason text; never reviewer text), and a JSON string needs no shell quoting:
+   ```json
+   ["amend","--head","<head>","--id","<slug>-N","--set","verdict=agreed","--reason","adjudicated by /pr-check step 4.5"]
+   ["avail","--branch","<branch>","--head","<head>","--model","<slug>","--status","ok"]
+   ```
+   ```bash
+   bash "<himmel_dir>/scripts/cr/ledger-append.sh" batch --ops-file <scratch-path>
+   ```
+   Each row is run through the same code as the single call, in file order, so the ledger rows are the same (only the clock time of each row differs). One malformed line refuses the whole file with nothing written (rc 2; the line number is named, the line is not). A row that fails to write does not stop the rows after it: the call prints `batch row <line> (<kind>) exited rc=<n>` and exits non-zero with the first failing row's code, and that is a failed append like any other (next paragraphs): do NOT clear. The single calls below stay valid for one-off rows; the rules about them (what `amend` refuses, what a deferral needs, the head to record) apply to a batch row unchanged.
+
    For each `[<slug>-N]` Critical,
    Important or Suggestion finding you adjudicated, call — `<head>` from step 0,
    `<slug>-N` single-quoted (the id embeds a reviewer-supplied slug), the

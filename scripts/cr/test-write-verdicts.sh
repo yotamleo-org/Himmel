@@ -286,4 +286,54 @@ absent 'SWEEP \[' "$tmp/err22b.txt" || { echo "FAIL: T22b a covered finding was 
 ( cd "$repo" && printf 'VERDICT [t22-2] = agreed\n' | bash "$SCRIPT" prior-blocking --branch feat/t22 ) 2>"$tmp/err22c.txt"
 absent 'SWEEP \[' "$tmp/err22c.txt" || { echo "FAIL: T22c prior-blocking named a sweep (only the step-4 aggregate write does)"; fail=1; }
 
+vb_files() { cat "$git_dir/cr-prior-blocking/$1" "$git_dir/cr-aggregate-verdicts/$1" "$git_dir/cr-class-sweeps/$1" 2>/dev/null | sha256sum | cut -d' ' -f1; }
+( cd "$repo" \
+  && printf 'VERDICT [codex-1] = agreed\nVERDICT [codex-2] = disproved\n' | bash "$SCRIPT" prior-blocking --branch feat/t23a \
+  && printf 'SWEEP [codex-1@abc1234] class=x :: sites=a.sh:1, b.sh:4\nSWEEP [codex-2@abc1234] class=y :: single-site search=git grep -n y\n' | bash "$SCRIPT" sweep --branch feat/t23a \
+  && printf 'VERDICT [codex-1] = agreed\nVERDICT [codex-2] = disproved\n' | bash "$SCRIPT" aggregate --branch feat/t23a )
+cat > "$tmp/batch23.txt" <<'B23'
+@prior-blocking
+VERDICT [codex-1] = agreed
+VERDICT [codex-2] = disproved
+@sweep
+SWEEP [codex-1@abc1234] class=x :: sites=a.sh:1, b.sh:4
+
+SWEEP [codex-2@abc1234] class=y :: single-site search=git grep -n y
+@aggregate
+VERDICT [codex-1] = agreed
+VERDICT [codex-2] = disproved
+B23
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23b --from-file "$tmp/batch23.txt" ) 2>"$tmp/err23.txt"
+check "$?" "0" "T23 batch rc"
+check "$(vb_files feat/t23b)" "$(vb_files feat/t23a)" "T23 batch files are byte-identical to the separate calls"
+check "$(wc -l <"$git_dir/cr-class-sweeps/feat/t23b" | tr -d ' ')" "2" "T23 both sweep lines landed"
+
+printf '@prior-blocking\n@aggregate\n' >"$tmp/batch23b.txt"
+mkdir -p "$git_dir/cr-prior-blocking/feat" && printf 'VERDICT [z-1] = agreed\n' >"$git_dir/cr-prior-blocking/feat/t23c"
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23c --from-file "$tmp/batch23b.txt" )
+check "$?" "0" "T23b rc"
+[ -f "$git_dir/cr-aggregate-verdicts/feat/t23c" ] && [ ! -s "$git_dir/cr-prior-blocking/feat/t23c" ] || { echo "FAIL: T23b an empty section did not write an empty file"; fail=1; }
+
+mkdir -p "$git_dir/cr-prior-blocking/feat" && printf 'SENTINEL' >"$git_dir/cr-prior-blocking/feat/t23d"
+printf '@prior-blocking\nVERDICT [x-1] = agreed\n@aggregate\nVERDICT SECRET-TOKEN\n' >"$tmp/batch23c.txt"
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23d --from-file "$tmp/batch23c.txt" ) 2>"$tmp/err23c.txt"
+check "$?" "2" "T23c rc"
+check "$(cat "$git_dir/cr-prior-blocking/feat/t23d")" "SENTINEL" "T23c an earlier valid section was not written"
+[ ! -e "$git_dir/cr-aggregate-verdicts/feat/t23d" ] || { echo "FAIL: T23c the aggregate file was written"; fail=1; }
+grep -q 'line 4' "$tmp/err23c.txt" || { echo "FAIL: T23c the diagnostic does not name the line"; fail=1; }
+absent 'SECRET-TOKEN' "$tmp/err23c.txt" || { echo "FAIL: T23c the diagnostic leaked the line's content"; fail=1; }
+
+printf 'VERDICT [x-1] = agreed\n' >"$tmp/batch23d.txt"
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23e --from-file "$tmp/batch23d.txt" ) 2>/dev/null
+check "$?" "2" "T23d a line before any section header is refused"
+printf '@elsewhere\nVERDICT [x-1] = agreed\n' >"$tmp/batch23e.txt"
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23e --from-file "$tmp/batch23e.txt" ) 2>/dev/null
+check "$?" "2" "T23d an unknown section is refused"
+printf '@batch\nVERDICT [x-1] = agreed\n' >"$tmp/batch23f.txt"
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23e --from-file "$tmp/batch23f.txt" ) 2>/dev/null
+check "$?" "2" "T23d a nested batch section is refused"
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23e ) 2>/dev/null </dev/null
+check "$?" "2" "T23d a batch with no input and no sections is refused"
+[ ! -e "$git_dir/cr-prior-blocking/feat/t23e" ] || { echo "FAIL: T23d a refused batch wrote a file"; fail=1; }
+
 [ "$fail" -eq 0 ] && echo "PASS test-write-verdicts" || exit 1
