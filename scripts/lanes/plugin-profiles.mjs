@@ -551,8 +551,11 @@ function validatePreviewBrowserTools(errors, tools) {
 // Registry-integrity check (design follow-up: a pre-commit floor-present guard).
 // Returns an array of human-readable problems ([] === valid). Kept separate from
 // resolveProfile so a resolve stays cheap and a validator can gate the JSON.
-export function validateRegistry(registry) {
+export function validateRegistry(registry, { requireT3RoleLimits = false } = {}) {
   const errors = [];
+  if (requireT3RoleLimits || registry?.t3RoleLimits !== undefined) {
+    validateT3RoleLimits(errors, registry?.t3RoleLimits);
+  }
   validateGateAllow(errors, registry?.gateAllow);
   validateVmLaunchAllow(errors, registry?.vmLaunchAllow);
   validateChiefAllow(errors, registry?.chiefAllow);
@@ -583,6 +586,22 @@ export function validateRegistry(registry) {
   validateMcpAllow(errors, registry?.mcpAllow, registry?.mcpCatalog);
   if (profilesOk) validateProfiles(errors, registry, profiles, catalogSet, floorSet);
   return errors;
+}
+
+function validateT3RoleLimits(errors, limits) {
+  if (limits === null || typeof limits !== 'object' || Array.isArray(limits)) {
+    errors.push('t3RoleLimits must be an object');
+    return;
+  }
+  const roles = [
+    'chief', 'coordinator', 'design', 'claude_worker', 'claude_standard',
+    'codex_worker', 'antigravity_worker', 'grok_worker', 'default',
+  ];
+  for (const role of new Set([...roles, ...Object.keys(limits)])) {
+    if (!Number.isSafeInteger(limits[role]) || limits[role] <= 0) {
+      errors.push(`t3RoleLimits.${role} must be a positive integer`);
+    }
+  }
 }
 
 // Resolve a profile into a settings object, or null for the operator sentinel
@@ -1087,7 +1106,7 @@ if (isMain(import.meta.url)) {
     }
     if (argv[0] === '--validate') {
       if (argv.length > 1) die(2, `plugin-profiles: unknown argument "${argv[1]}"`);
-      const errs = validateRegistry(loadRegistry());
+      const errs = validateRegistry(loadRegistry(), { requireT3RoleLimits: true });
       if (errs.length) die(1, 'plugin-profiles: registry invalid:\n  - ' + errs.join('\n  - '));
       process.stdout.write('plugin-profiles: registry valid\n');
       process.exit(0);

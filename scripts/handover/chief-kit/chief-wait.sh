@@ -205,6 +205,10 @@
 #                               State files: <inbox>.wait.t3waiting.seen (`<threadId> <runId>` per woken pair, never pruned),
 #                               .pending (`<threadId> <runId> <first-seen epoch> <misses>`; a pair absent for three passes in
 #                               a row is dropped), .fail (the failure streak), .off (the digest marker).
+#   WAKE t3-ctx <TICKET> <threadId> pth=<id> model=<driver>/<model> role=<role> used=<tokens> limit=<tokens> reread=<tokens>
+#                               An unsettled fleet thread exceeds its context limit. Reminds after 900 s by default.
+#                               A provider-thread change starts a fresh interval. The .context-defaults-off switch disables it.
+#   WAKE t3-ctx skipped=timeout|error timeout_s=<seconds> rc=<code>  the bounded context read failed.
 #   WAKE worker-renudge <label> <go-owed|answer-owed> waited=<m>m n=<k> hold=<hold id> [id=<id> head=<sha>] [t3=ask]
 #                               with --workers-from: a worker still owed a GO or an answer (chief_owed_state, scripts/lib/
 #                               chief-owed.sh), again once per 30-minute slot of this inbox, with no cap on k. A slot
@@ -656,6 +660,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ "${1:-}" = --rules ]; then cat "$HERE/wake-rules.tsv"; exit 0; fi
 cw_tick_repo=""; [ -z "${REPO:-}" ] || cw_tick_repo="$(CDPATH='' cd -- "$REPO" 2>/dev/null && pwd)" || cw_tick_repo=""  # swallow-ok: a REPO that names no directory keeps the waiter's own checkout, as before
 REPO="$(cd "$HERE/../../.." && pwd)"
+. "$REPO/scripts/lib/context-defaults-switch.sh"
 GH_READ_BIN="$REPO/scripts/lib/gh-read.sh"; [ -f "$GH_READ_BIN" ] || GH_READ_BIN=gh
 # shellcheck source=../../lib/prim.sh
 . "$REPO/scripts/lib/prim.sh" || exit 2
@@ -3735,6 +3740,59 @@ t3w_seen="$inbox.wait.t3waiting.seen"
 t3w_pending="$inbox.wait.t3waiting.pending"
 t3w_fail="$inbox.wait.t3waiting.fail"
 t3w_off="$inbox.wait.t3waiting.off"
+t3_context_step() {
+    local out rc now tmo repeat last state fail tk id pth model role used limit reread old_id old_pth
+    local next="" wakes="" previous
+    [ -n "$console_doc" ] || return 1
+    [ -z "${CHIEF_WAIT_TICK:-}" ] || [ -n "${CHIEF_WAIT_T3_CTX:-}" ] || return 1
+    context_defaults_off && return 1
+    local ctx_args=(--doc "$console_doc" --over-limit)
+    [ -z "$legs_from" ] || ctx_args+=(--manifest "$legs_from")
+    state="$inbox.wait.t3ctx.state"
+    fail="$inbox.wait.t3ctx.fail"
+    now="$(stuck_now)"
+    tmo="${CHIEF_WAIT_T3_CTX_TIMEOUT:-5}"
+    case "$tmo" in ''|*[!0-9]*) tmo=5 ;; esac
+    [ "$tmo" -gt 0 ] || tmo=5
+    repeat="${CHIEF_WAIT_T3_CTX_REPEAT_SEC:-900}"
+    case "$repeat" in ''|*[!0-9]*) repeat=900 ;; esac
+    if [ -f "$fail" ]; then
+        read -r last < "$fail" || last=0
+        case "$last" in ''|*[!0-9]*) last=0 ;; esac
+        [ "$((now - last))" -ge 900 ] || return 1
+    fi
+    out="$(timeout -k 2 "$tmo" bash "${CHIEF_WAIT_T3_CTX:-$REPO/scripts/t3/thread-context-table.sh}" "${ctx_args[@]}" </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code is handled below
+    case "$rc" in
+        0) rm -f "$fail" ;;
+        3|4) return 1 ;;
+        *)
+            printf '%s\n' "$now" > "$fail" || return 1
+            case "$rc" in 124|137) previous=timeout ;; *) previous=error ;; esac
+            printf 'WAKE t3-ctx skipped=%s timeout_s=%s rc=%s\n' "$previous" "$tmo" "$rc"
+            return 0
+            ;;
+    esac
+    while IFS=$'\t' read -r tk id pth model role used limit reread; do
+        [[ "$tk" =~ ^[A-Z][A-Z0-9_]*-[0-9]+$ && "$id" =~ ^[A-Za-z0-9:._-]+$ && "$pth" =~ ^[A-Za-z0-9:._-]+$ ]] || continue
+        [[ "$model" =~ ^[A-Za-z0-9:/._+@%-]+$ && "$role" =~ ^[a-z_]+$ ]] || continue
+        [[ "$used" =~ ^[0-9]+$ && "$limit" =~ ^[0-9]+$ && "$reread" =~ ^([0-9]+|unavailable)$ ]] || continue
+        previous=""
+        [ ! -f "$state" ] || previous="$(awk -v id="$id" '$1 == id {print; exit}' "$state")"
+        read -r old_id old_pth last <<< "$previous"
+        case "$last" in ''|*[!0-9]*) last=0 ;; esac
+        if [ -n "$old_id" ] && [ "$old_pth" != "$pth" ]; then
+            last="$now"
+        elif [ -z "$old_id" ] || [ "$((now - last))" -ge "$((10#$repeat))" ]; then
+            wakes="${wakes}WAKE t3-ctx $tk $id pth=$pth model=$model role=$role used=$used limit=$limit reread=$reread"$'\n'
+            last="$now"
+        fi
+        next="${next}$id $pth $last"$'\n'
+    done <<< "$out"
+    printf '%s' "$next" | atomic_write "$state" || return 1
+    [ -n "$wakes" ] || return 1
+    printf '%s' "$wakes"
+}
+
 t3_waiting_step() {
     local out rc tmo floor now n line tk id run upd first misses base ue pair
     local listed=$'\n' wakes="" newseen="" newpend=""
@@ -4449,6 +4507,10 @@ while :; do
         fi
     fi
     if [ -z "$handover_live" ] && [ "$(date +%s)" -ge "$next_tick" ]; then
+        if t3ctx_out="$(t3_context_step)"; then
+            printf '%s\n' "$t3ctx_out"
+            exit_reason='wake-t3-ctx'; exit 0
+        fi
         stream_tick_turn=""
         idle_passes=0
         next_tick=$(( $(date +%s) + interval ))
