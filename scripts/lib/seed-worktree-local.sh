@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# seed-worktree-local.sh -- give a new worktree of an adopted project the primary's
-# himmel-owned local keys (.claude/settings.local.json is gitignored, so a new checkout
-# lacks it). The one owner of the himmel-owned local key set.
-#
 # Usage:
 #   seed-worktree-local.sh <primary> <worktree>   merge the primary's himmel-owned keys into the
 #       worktree's local file (older copies replaced, every other key kept) and copy the
@@ -10,9 +6,6 @@
 #       atlassian MCP plugin off. No-op when the primary's local file holds no --print-keys key.
 #   seed-worktree-local.sh --print-keys           the owned key set as JSON
 #   seed-worktree-local.sh --strip <worktree>     delete the owned keys, keep everything else
-#
-# Requires jq. adopt.sh ships this file into the adopter's tree with SEED_HOOK_SET_JSON filled
-# in, so the copy needs no himmel tree.
 set -uo pipefail
 
 SEED_HOOK_SET_JSON=''

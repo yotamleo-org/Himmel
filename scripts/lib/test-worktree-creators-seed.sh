@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-worktree-creators-seed.sh - given scopes, slice S2b-2: every file under scripts/ that adds a
-# git worktree is in exactly one class below, and every seeded one calls seed-worktree-local.sh.
-# An early finder, not the guard: a worktree without the trio fails launch-guard. Prompt text
-# outside scripts/ is not linted.
 set -uo pipefail
 
 W=$(cd "$(dirname "$0")/../.." && pwd) || exit 1

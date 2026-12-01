@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-repo-facts.sh - given scopes, slice S2b-2: repo-facts.js names the default branch ref
-# after a fetch and lists a repo's worktrees. Sandboxes only, a bare repo as origin.
 set -uo pipefail
 
 W=$(cd "$(dirname "$0")/../../.." && pwd) || exit 1

@@ -539,7 +539,7 @@ copy_seed_script() {
   set=$(bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --print-hook-set) || return 1
   built=$(mktemp "${TMPDIR:-/tmp}/adopt-seed.XXXXXX") || return 1
   if SEED_SET="$set" awk '/^SEED_HOOK_SET_JSON=/ { print "SEED_HOOK_SET_JSON=\047" ENVIRON["SEED_SET"] "\047"; next } { print }' \
-      "$HIMMEL_ROOT/$f" > "$built" && chmod +x "$built"; then
+      "$HIMMEL_ROOT/$f" > "$built" && grep -q "^SEED_HOOK_SET_JSON='\[" "$built" && chmod +x "$built"; then
     COPY_SRC="$built" copy_recorded "$f" exec || rc=$?
   else
     rc=1

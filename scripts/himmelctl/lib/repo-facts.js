@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// repo-facts.js: facts about a repo that himmel reads in more than one place.
 //   node repo-facts.js defaultBranchRef <dir>  -> origin/<default branch>, after a fetch of it
 //   node repo-facts.js worktrees <dir>         -> one worktree path per line
 'use strict';

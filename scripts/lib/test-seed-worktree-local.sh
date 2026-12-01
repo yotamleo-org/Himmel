@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
-# test-seed-worktree-local.sh - given scopes, slice S2b-2: a new worktree of an adopted project
-# gets the primary's himmel-owned local keys, keeping its own other keys. Everything lives under
-# mktemp -d; the claude CLI is not used.
 set -uo pipefail
 
 W=$(cd "$(dirname "$0")/../.." && pwd) || exit 1

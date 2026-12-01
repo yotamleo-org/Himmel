@@ -1,20 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
 # billed-opt-in: --billed|HIMMEL_BILLED_OK
-# test-worktree-seed-vm.sh - VM proof that a worktree of an adopted project gets himmel's local
-# keys (given scopes slice S2b-2, spec A18 and A26).
-#
-# With no argument it is the dry shape check CI runs: the refusals, and the VM lifecycle against
-# stub vmsdk and guest-exec. No VM and no model call.
-#
-# With a VM it takes the vm-lock, restores the clean snapshot, stages THIS worktree's tracked tree
-# and, on the guest, adopts a sandbox repo, makes a worktree with the sandbox's own
-# scripts/worktree.sh, adds a fixture SessionStart hook to that worktree's local file, and runs one
-# live-session probe there: the init message must list himmel-ops, the fixture hook's marker must
-# appear, and the worktree's local file must carry the statusLine command. The guest must be a VM
-# that never had a user-scope plugin enablement. The VM is restored and powered off, and the lock
-# released, on every exit path. If himmel-ops does not load, apply A26's fallback (per-worktree
-# `claude plugin install --scope local` in the seed script) and re-run.
 #
 # Usage: bash scripts/vm/test-worktree-seed-vm.sh [--billed <vm>]
 #   --billed  required with a VM (or HIMMEL_BILLED_OK=1): the guest probe is a real claude -p call
