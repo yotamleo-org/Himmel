@@ -1586,7 +1586,7 @@ _hermes_store() {
     if [[ ! "$profile" =~ ^[a-zA-Z0-9_-]+$ ]] ||
         _name_is_restricted_scope "$profile" ||
         ! _folder_is_allowed "$home" ||
-        ! printf '%s\n' "${HERMES_PROFILES[@]}" | grep -Fxq -- "$profile"; then
+        ! printf '%s\n' "${HERMES_PROFILES[@]}" | grep -Fx -- "$profile" >/dev/null; then
         _bump_counter hermes scope
         return 0
     fi
