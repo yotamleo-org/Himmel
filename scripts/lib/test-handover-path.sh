@@ -112,6 +112,23 @@ HANDOVER_DIR="$TMP/does-not-exist"
 ( handover_root >/dev/null 2>&1 )
 assert_rc "T3 missing HANDOVER_DIR fails closed" 2 "$?"
 
+HANDOVER_DIR="$TMP/PLACEHOLDER-NOT-A-DIR"
+got=$(handover_root 2>"$TMP/t3b-stderr")
+assert_rc "T3b invalid HANDOVER_DIR fails closed" 2 "$?"
+assert_eq "T3b invalid HANDOVER_DIR prints no stdout" "" "$got"
+assert_eq "T3b diagnostic names the key without its value" \
+    "handover-path: HANDOVER_DIR is set but is not a directory" "$(cat "$TMP/t3b-stderr")"
+
+got=$(
+    # shellcheck disable=SC1091
+    . "${LIB%/*}/../../templates/luna-second-brain/scripts/lib/handover-path.sh" || exit 1
+    handover_root 2>"$TMP/t3c-stderr"
+)
+assert_rc "T3c template invalid HANDOVER_DIR fails closed" 2 "$?"
+assert_eq "T3c template invalid HANDOVER_DIR prints no stdout" "" "$got"
+assert_eq "T3c template diagnostic names the key without its value" \
+    "handover-path: HANDOVER_DIR is set but is not a directory" "$(cat "$TMP/t3c-stderr")"
+
 # T4: HANDOVER_DIR set to a file (not dir) → fail-closed rc=2
 touch "$TMP/not-a-dir"
 HANDOVER_DIR="$TMP/not-a-dir"
