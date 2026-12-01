@@ -1656,6 +1656,105 @@ exit 1''')
         p = self.admit_same_doc(self.listing_env(current), False)
         self.assertIn('family already owns worker or ticket', p.stderr)
 
+    def boot_env(self, journal='true'):
+        fr = self.runtime_module()
+        fr._PAST_BOOTS.clear()
+        self.addCleanup(fr._PAST_BOOTS.clear)
+        return mock.patch.dict(os.environ, dict(HOME=str(self.bucket), HIMMEL_POLICY_FOLLOWS_HOME='1', FLEET_JOURNAL_BOOTS_CMD=journal))
+
+    def boot_owner(self, boot, host=None):
+        return {'host': host or socket.gethostname(), 'boot': boot, 'pid': 1, 'start': '1'}
+
+    def boot_record(self):
+        return self.bucket / '.himmel/station-boots.jsonl'
+
+    def write_boot_record(self, *rows):
+        self.boot_record().parent.mkdir(exist_ok=True)
+        self.boot_record().write_text(''.join(json.dumps(row) + '\n' for row in rows))
+
+    def test_a_past_boot_missing_from_the_journal_but_in_the_station_record_reads_dead(self):
+        self.write_boot_record({'host': socket.gethostname(), 'boot': self.PAST_BOOT})
+        with self.boot_env():
+            self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'dead')
+
+    def test_a_past_boot_in_neither_the_journal_nor_the_station_record_stays_unknown(self):
+        self.write_boot_record({'host': socket.gethostname(), 'boot': '99999999-2222-3333-4444-555555555555'})
+        with self.boot_env():
+            self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'unknown')
+
+    def test_a_station_record_row_of_another_host_does_not_prove_a_past_boot(self):
+        self.write_boot_record({'host': 'another-host', 'boot': self.PAST_BOOT})
+        with self.boot_env():
+            self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'unknown')
+
+    def test_the_current_boot_in_the_station_record_is_never_dead_for_a_live_owner(self):
+        fr = self.runtime_module()
+        current = fr.identity(os.getpid())
+        self.write_boot_record({'host': current['host'], 'boot': current['boot']})
+        with self.boot_env():
+            self.assertFalse(fr.past_boot_of_matched_host(current['boot']))
+            self.assertEqual(fr.process_state(current), 'live')
+
+    def test_a_missing_or_corrupt_station_record_leaves_the_journal_answer_unchanged(self):
+        listed = "echo ' -1 %s Sun x Mon y'" % self.PAST_BOOT.replace('-', '')
+        for damage in (None, b'\xff\xfe not json\n', b'[1, 2]\n"x"\n{"host": ["a"], "boot": 3}\n{"host": "h"}\n', b'{"host": "'):
+            if damage is None:
+                self.assertFalse(self.boot_record().exists())
+            else:
+                self.boot_record().parent.mkdir(exist_ok=True)
+                self.boot_record().write_bytes(damage)
+            with self.boot_env():
+                self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'unknown', damage)
+            with self.boot_env(listed):
+                self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'dead', damage)
+
+    def test_a_station_record_row_after_invalid_bytes_still_proves_a_past_boot_and_is_not_rewritten(self):
+        fr = self.runtime_module()
+        current = fr.identity(os.getpid())
+        self.boot_record().parent.mkdir(exist_ok=True)
+        rows = [{'host': current['host'], 'boot': self.PAST_BOOT}, {'host': current['host'], 'boot': current['boot']}]
+        self.boot_record().write_bytes(b'\xff\xfe\n' + ''.join(json.dumps(row) + '\n' for row in rows).encode())
+        with self.boot_env():
+            self.assertEqual(fr.process_state(self.boot_owner(self.PAST_BOOT)), 'dead')
+            before = self.boot_record().read_bytes()
+            fr.note_boots()
+            self.assertEqual(self.boot_record().read_bytes(), before)
+
+    def test_a_station_record_row_with_a_malformed_boot_id_proves_nothing(self):
+        self.write_boot_record({'host': socket.gethostname(), 'boot': '1111111-12222-3333-4444-555555555555'})
+        with self.boot_env():
+            self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'unknown')
+
+    def test_the_station_record_is_seeded_from_host_matched_well_formed_receipts_and_never_twice(self):
+        fr = self.runtime_module()
+        host, other = socket.gethostname(), '33333333-2222-3333-4444-555555555555'
+        seeded, session = 'aaaaaaaa-2222-3333-4444-555555555555', 'bbbbbbbb-2222-3333-4444-555555555555'
+        receipts = self.bucket / '.himmel/launch-refusals.jsonl'
+        receipts.parent.mkdir(exist_ok=True)
+        rows = [{'v': 2, 'owner': self.boot_owner(seeded)}, {'v': 2, 'owner': self.boot_owner(seeded)},
+                {'v': 2, 'owner': None, 'session': self.boot_owner(session)},
+                {'v': 2, 'owner': self.boot_owner(other, host='another-host')},
+                {'v': 2, 'owner': self.boot_owner('not-a-uuid')}, {'v': 2, 'owner': self.boot_owner(seeded.upper())},
+                {'v': 1, 'host': host, 'boot': '44444444-2222-3333-4444-555555555555'}]
+        receipts.write_bytes(b'garbage line\n\xff\xfe\n' + ''.join(json.dumps(row) + '\n' for row in rows).encode())
+        with self.boot_env():
+            fr.note_boots()
+            first = self.boot_record().read_text()
+            fr.note_boots()
+            self.assertEqual(self.boot_record().read_text(), first)
+        recorded = [json.loads(line) for line in first.splitlines()]
+        self.assertEqual(sorted(r['boot'] for r in recorded), sorted([seeded, session, fr.identity(os.getpid())['boot']]))
+        self.assertEqual({r['host'] for r in recorded}, {host})
+
+    def test_a_managed_write_records_the_current_boot_once_and_a_read_only_admit_records_nothing(self):
+        self.active()
+        self.admit_same_doc(self.env, True)
+        self.assertFalse(self.boot_record().exists())
+        self.rt('begin')
+        self.rt('commit')
+        recorded = [json.loads(line) for line in self.boot_record().read_text().splitlines()]
+        self.assertEqual(recorded, [{'host': socket.gethostname(), 'boot': Path('/proc/sys/kernel/random/boot_id').read_text().strip()}])
+
     def ended_launched_attempt(self):
         self.active()
         self.rt('begin')
