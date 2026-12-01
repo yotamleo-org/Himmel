@@ -386,7 +386,7 @@ compact_step() {
     if [ "$prior" != "$head" ]; then
         [ "$state" = clean ] && git_clean -C "$COMPACT_WORKTREE" merge-base --is-ancestor HEAD refs/remotes/origin/main || return 5
     fi
-    status="$(git_clean -C "$COMPACT_WORKTREE" status --porcelain)" || return 5
+    status="$(git_clean -C "$COMPACT_WORKTREE" status --porcelain --untracked-files=all)" || return 5
     [ -z "$status" ] || return 5
     line="/compact Keep worker role, $ticket, branch $branch, worktree $COMPACT_WORKTREE, HEAD $head $state. Keep review-owed marker, open findings and remaining steps in order. Nonce location: Token and console in $doc. Honor the restored chief and generation."
     [ "${#line}" -le 600 ] || return 5
@@ -400,7 +400,7 @@ compact_step() {
     fi
     compact_named_target "$sid" || return 5
     compact_git_matches "$head" "$branch" || return 5
-    status="$(git_clean -C "$COMPACT_WORKTREE" status --porcelain)" || return 5
+    status="$(git_clean -C "$COMPACT_WORKTREE" status --porcelain --untracked-files=all)" || return 5
     [ -z "$status" ] || return 5
     at_prompt && context_defaults_enabled || return 5
     mkdir -- "$claim" || return 5

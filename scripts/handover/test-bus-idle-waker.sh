@@ -606,7 +606,7 @@ compact_sent() {
         grep -qF "$SEND /compact " "$QLOG" && grep -qF "$compact_head" "$QLOG" &&
         ! grep -q 'TOKEN_SHOULD_STAY_IN_DOC' "$QLOG"
 }
-for reason in off expired moved-head wrong-branch foreign-session dirty draft dialog menu boundary malformed unknown subagent grammar cap; do
+for reason in off expired moved-head wrong-branch foreign-session dirty hidden-untracked draft dialog menu boundary malformed unknown subagent grammar cap; do
     request
     original_doc="$compact_doc"
     case "$reason" in
@@ -617,7 +617,8 @@ for reason in off expired moved-head wrong-branch foreign-session dirty draft di
             compact_git update-ref refs/remotes/origin/main HEAD ;;
         wrong-branch) request "$(date +%s)" other ;;
         foreign-session) printf 'claude\0-n\0legX\0--session-id\0%s\0' 9c330cbc-0476-4f41-9913-b90caae905aa > "$tmp/proc/4242/cmdline" ;;
-        dirty)
+        dirty|hidden-untracked)
+            if [ "$reason" = hidden-untracked ]; then compact_git config status.showUntrackedFiles no; fi
             compact_git update-ref refs/remotes/origin/worker HEAD
             compact_git config branch.worker.remote origin
             compact_git config branch.worker.merge refs/heads/worker
@@ -661,9 +662,10 @@ for reason in off expired moved-head wrong-branch foreign-session dirty draft di
     rm -f "$HANDOVER_DIR/.context-defaults-off" "$compact_repo/untracked"
     printf '%s\n' '{"type":"user","version":"2.1.332"}' > "$compact_tr"
     request
-    [ "$reason" != dirty ] || cp "$tmp/pushed-doc" "$compact_doc"
+    case "$reason" in dirty|hidden-untracked) cp "$tmp/pushed-doc" "$compact_doc" ;; esac
     compact_run
     compact_sent && pass "$reason control sends exactly one instructed compact" || fail "$reason control did not send"
+    if [ "$reason" = hidden-untracked ]; then compact_git config --unset status.showUntrackedFiles; fi
     compact_git commit -q --allow-empty -m "$reason"
     compact_git update-ref refs/remotes/origin/main HEAD
     compact_head="$(compact_git rev-parse HEAD)"

@@ -574,7 +574,8 @@ compact_request() {
         '.head == $h and .doc == $d and .session == $s and .boundary == -1' "$COMPACT_DIR/request.json" >/dev/null 2>&1
 }
 doc "$(printf '\n## Chief Rulings\n\n- 10:01 LIVE — CHECKPOINT %s pushed' "$HEAD1")"
-for case_name in failed foreign stale off; do
+for case_name in failed foreign stale off hidden-untracked; do
+    if [ "$case_name" = hidden-untracked ]; then g config status.showUntrackedFiles no; fi
     rm -f "$COMPACT_DIR/request.json"
     compact_post PostToolUse "$DOC" "$HEAD1" "append-results: appended to $DOC"
     if compact_request; then ok "matching append arms a request ($case_name control)"
@@ -584,6 +585,11 @@ for case_name in failed foreign stale off; do
         failed) compact_post PostToolUseFailure "$DOC" "$HEAD1" "append-results: appended to $DOC" ;;
         foreign) compact_post PostToolUse "$RESUME" "$HEAD1" "append-results: appended to $DOC" ;;
         stale) compact_post PostToolUse "$DOC" 1111111111111111111111111111111111111111 "append-results: appended to $DOC" ;;
+        hidden-untracked)
+            touch "$REPO/hidden-untracked"
+            compact_post PostToolUse "$DOC" "$HEAD1" "append-results: appended to $DOC"
+            rm -f "$REPO/hidden-untracked"
+            g config --unset status.showUntrackedFiles ;;
         off)
             touch "$T/handovers/.context-defaults-off"
             compact_post PostToolUse "$DOC" "$HEAD1" "append-results: appended to $DOC"

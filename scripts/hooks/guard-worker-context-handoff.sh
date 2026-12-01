@@ -409,7 +409,7 @@ write_checkpoint_request() {
         *" CHECKPOINT $sha $state"|*" CHECKPOINT \`$sha\` $state") ;;
         *) return 0 ;;
     esac
-    porcelain="$(git_clean -C "$wd" status --porcelain)" || return 0
+    porcelain="$(git_clean -C "$wd" status --porcelain --untracked-files=all)" || return 0
     [ -z "$porcelain" ] || return 0
     run_or_unknown git_clean -C "$wd" for-each-ref --format='%(upstream)' --count=1 "refs/heads/$branch" || return 0
     upstream="$RESULT_OUT"
