@@ -89,7 +89,7 @@
 {"id":"h089","query":"the 1Password ssh agent hangs unattended runs","lex":"1Password SSH agent unattended","collections":["himmel"],"expect":["himmel/docs/internals/environment-gotchas.md"]}
 {"id":"h090","query":"timeout in Git Bash leaves grandchild processes running","lex":"timeout grandchildren pipe","collections":["himmel"],"expect":["himmel/docs/internals/environment-gotchas.md"]}
 {"id":"h091","query":"a pruned worktree directory silently runs in the primary repo","lex":"pruned git worktree primary repo","collections":["himmel"],"expect":["himmel/docs/internals/environment-gotchas.md"]}
-{"id":"h092","query":"rtk rewrites my top-level Bash commands","lex":"rtk token-proxy rewrites","collections":["himmel"],"expect":["himmel/docs/internals/environment-gotchas.md","himmel/docs/setup/rtk-md.md"]}
+{"id":"h092","query":"rtk rewrites my top-level Bash commands","lex":"rtk token-proxy rewrites","collections":["himmel"],"expect":["himmel/docs/internals/environment-gotchas.md","himmel/docs/setup/new-machine.md"]}
 {"id":"h093","query":"gitleaks allowlist regexes must be anchored and the pre-push scan reads the index","lex":"gitleaks anchor allowlist staged","collections":["himmel"],"expect":["himmel/docs/internals/environment-gotchas.md"]}
 {"id":"h094","query":"claude --bare does not read OAuth, how do I run without hooks","lex":"claude bare safe-mode OAuth keychain","collections":["himmel"],"expect":["himmel/docs/internals/environment-gotchas.md"]}
 {"id":"h095","query":"what are the standing habits for the Jira CLI","lex":"Jira CLI habits","collections":["himmel"],"expect":["himmel/docs/operator-conventions.md","himmel/docs/internals/jira-plugin.md"]}
