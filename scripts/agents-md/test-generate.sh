@@ -124,6 +124,11 @@ Keep this line.
 Send each search as its own tool call, with no other call in the same response.
 Keep this too.
 
+```text
+### Subagent policy
+```
+Fence survivor.
+
 ## graphify
 
 Run graphify things.
@@ -136,6 +141,8 @@ if grep -q 'Keep this line.' "$TGT" && grep -q 'Keep this too.' "$TGT"; then ok 
 else bad "neighbouring lines survive the omission"; fi
 if grep -q 'spawn_agent' "$TGT" && grep -q 'invoke_subagent' "$TGT" && grep -q 'delegate_task' "$TGT"; then ok "portable delegation block replaces the subagent policy"
 else bad "portable delegation block replaces the subagent policy"; fi
+if grep -q 'Fence survivor.' "$TGT"; then ok "a heading inside a fenced example does not open an omission"
+else bad "a heading inside a fenced example does not open an omission"; fi
 run 0 "omission fixture check is deterministic" -- --check
 SRC="$SAVED_SRC"; TGT="$SAVED_TGT"
 
@@ -262,9 +269,9 @@ astra_has "read-what-the-task-needs scoping reaches AGENTS.md" \
 astra_has "standing test-suite permission reaches AGENTS.md" \
   "bash scripts/quiet-run.sh suite -- bash <suite>"
 astra_has "the approval carve-out survives beside that permission" \
-  "Stop for approval only on pushes"
+  "blast radius outside the worktree"
 astra_has "testing calibration reaches AGENTS.md" \
-  "Do not repeat passing checks"
+  "Do not repeat checks whose inputs are unchanged"
 
 gemini_repo="$TMP/gemini-repo"
 mkdir -p "$gemini_repo/scripts/agents-md"

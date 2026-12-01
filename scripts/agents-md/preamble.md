@@ -14,8 +14,8 @@ Before editing under a folder below, read its rule file (Antigravity loads only 
 | `scripts/jira/` | `scripts/jira/CLAUDE.md` |
 | `templates/luna-second-brain/` | `templates/luna-second-brain/_CLAUDE.md` |
 
-**Testing:** read what the task needs, not the repo. Run the impacted suites: find them with `bash scripts/cr/impacted-suites.sh`, run each as `bash scripts/quiet-run.sh suite -- bash <suite>`. Do not repeat passing checks or add tests that restate the implementation.
+**Testing:** read what the task needs, not the repo. Run the impacted suites: find them with `bash scripts/cr/impacted-suites.sh`, run each as `bash scripts/quiet-run.sh suite -- bash <suite>`. Do not repeat checks whose inputs are unchanged or add tests that restate the implementation.
 
-**Scope:** the user's instructions win, then the nearest folder rule file, then this file; "use judgement" is a default. Stop for approval only on pushes, PR or Jira writes, and anything a hook denies. State reversible assumptions and go on; report the result, checks run and blockers.
+**Scope:** the user's instructions win, then the nearest folder rule file, then this file; "use judgement" is a default. Stop for approval on anything with a blast radius outside the worktree (pushes, PR or Jira writes) and on anything a hook or gate denies. State reversible assumptions and go on; report the result, checks run and blockers.
 
 ---
