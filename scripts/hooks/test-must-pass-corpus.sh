@@ -12,6 +12,7 @@
 # The probe never runs a probed command: it only appears as a string in the payload.
 # Hooks run with a scratch HOME and HIMMEL_REPO = the scratch PRIMARY.
 set -uo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS
 for git_local_var in $(git rev-parse --local-env-vars); do unset "$git_local_var"; done
 unset GIT_TEMPLATE_DIR
 unset EDIT_ON_MAIN_OK EDIT_LIVE_SETTINGS_OK
