@@ -38,6 +38,8 @@ report() {
 NODE_BIN="$(resolve_node)" || { bad "node runtime not found"; finish; }
 # shellcheck source=scripts/lib/current-models.sh
 . "$REAL/scripts/lib/current-models.sh" || { bad "current-models.sh does not source"; finish; }
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$REAL/scripts/lib/himmel-tmp.sh" || { bad "himmel-tmp.sh does not source"; finish; }
 
 for f in "$LIST" "$LANES" "$CRITICS" "$ROUTING"; do
   jq -e -s 'length == 1 and (.[0] | type == "object")' "$f" > /dev/null 2>&1 || { bad "${f#"$TREE"/} is missing or malformed"; finish; }
@@ -192,7 +194,10 @@ else
   report "model-price" "$out"
 fi
 
-scan_tmp="$(mktemp "${TMPDIR:-/tmp}/sm-scan.XXXXXX")" || { bad "one-reader: mktemp failed"; finish; }
+scan_dir="$(himmel_tmp_mkdir supported-models-scan)" || { bad "one-reader: himmel_tmp_mkdir failed"; finish; }
+scan_tmp="$scan_dir/files.nul"
+tmp=""
+trap 'rm -rf "$scan_dir" "$tmp"' EXIT
 if [ "$#" -eq 0 ]; then
   git -C "$TREE" ls-files -z -- '*.sh' '*.mjs' '*.ts' '*.js' '*.py' '*.cjs' > "$scan_tmp" 2>/dev/null
   scan_rc=$?
@@ -201,7 +206,7 @@ else
   scan_rc=$?
 fi
 if [ "$scan_rc" -ne 0 ] || [ ! -s "$scan_tmp" ]; then
-  rm -f "$scan_tmp"
+  rm -rf "$scan_dir"
   bad "one-reader: file scan failed or returned empty (rc=$scan_rc)"
 else
   out=""
@@ -224,7 +229,7 @@ else
 }$f could not be read by grep (rc=$g_rc)"
     fi
   done < "$scan_tmp"
-  rm -f "$scan_tmp"
+  rm -rf "$scan_dir"
   if [ "$scanned_count" -eq 0 ]; then
     bad "one-reader: scanned 0 non-test code files"
   else
@@ -235,10 +240,7 @@ fi
 [ "$#" -eq 0 ] || finish
 [ "$fail" -eq 0 ] || finish
 
-# shellcheck source=scripts/lib/himmel-tmp.sh
-. "$REAL/scripts/lib/himmel-tmp.sh" || exit 1
 tmp="$(himmel_tmp_mkdir supported-models-test)" || exit 1
-trap 'rm -rf "$tmp"' EXIT
 
 base="$tmp/base"
 for rel in \

@@ -94,7 +94,7 @@ test("composeClaudexWorkerPrompt embeds minted session paths + the no-push/no-PR
 });
 
 test("composeClaudexWorkerPrompt carries a named dispatch model into the identity correction", () => {
-  const p = composeClaudexWorkerPrompt("do X", "/tmp/cs/claudex-a-1", "claudex/a", { model: "gpt-6.1-terra" });
+  const p = composeClaudexWorkerPrompt("do X", join(tmpdir(), "cs", "claudex-a-1"), "claudex/a", { model: "gpt-6.1-terra" });
   expect(p).toContain("Your backend model is gpt-6.1-terra");
   expect(p).not.toContain("Your backend model is gpt-6.2-sol");
   expect(p).toContain("slug-recognition artifact");
@@ -1128,7 +1128,7 @@ test("parseClaudexArgs: --model accepts every allowed codex tier and refuses eve
     expect(launcherModel).toBeTruthy();
     const current = parseClaudexArgs(["p", "--model", launcherModel!]);
     expect(current.ok).toBe(true);
-    expect(composeClaudexWorkerPrompt("do X", "/tmp/cs/test", "claudex/test")).toContain(`Your backend model is ${launcherModel}`);
+    expect(composeClaudexWorkerPrompt("do X", join(tmpdir(), "cs", "test"), "claudex/test")).toContain(`Your backend model is ${launcherModel}`);
 
     const retired = parseClaudexArgs(["p", "--model", "gpt-5.6-sol"]);
     expect(retired.ok).toBe(false);
