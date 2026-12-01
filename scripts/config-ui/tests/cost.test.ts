@@ -510,6 +510,22 @@ function seedStore(rows: object[]) {
   return { store, env: { HIMMEL_USAGE_STORE: store, PATH: process.env.PATH, HOME: join(dir, "h") } };
 }
 
+test("the cost page shows one unranked claudex launch", () => {
+  const launch = call({
+    session: "claudex-fixture", call: "session", tool_use_id: "",
+    asked_model: "gpt-6.2-sol", effective_model: "gpt-6.2-sol",
+    asked_effort: "medium", effective_effort: "unknown", drift: "unknown",
+  });
+  const { store, env } = seedStore([launch]);
+  writeFileSync(join(store, "route-ledger.jsonl"), JSON.stringify(lrow({ ranked: false })) + "\n");
+
+  const model = readCost(env, DAY);
+  expect(model.route).toMatchObject({ launches: 1, unranked: 1 });
+  const html = renderCost(model);
+  expect(html).toContain("1 unranked launch</p>");
+  expect(html).not.toMatch(/HIMMEL-\d+/);
+});
+
 test("cost once: one call reads the store once, the same day again reads nothing, a changed store is read again", () => {
   const { store, env } = seedStore(ROWS);
   const before = storeScans();
