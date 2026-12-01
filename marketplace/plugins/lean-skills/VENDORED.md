@@ -113,3 +113,20 @@ HIMMEL-11569: upstream's template teaches `name: Skill-Name-With-Hyphens` and
 directory, and the standard allows lowercase only, name at most 64 characters
 and description at most 1024. The template name is lowercase and the two limit
 lines are split per field. A re-vendor copies upstream over it.
+
+deviation=skills/subagent-driven-development/SKILL.md,skills/subagent-driven-development/implementer-prompt.md,skills/subagent-driven-development/task-reviewer-prompt.md,skills/subagent-driven-development/re-review-prompt.md,skills/subagent-driven-development/references/final-review.md,skills/requesting-code-review/SKILL.md,skills/requesting-code-review/code-reviewer.md,skills/brainstorming/SKILL.md,skills/brainstorming/builder-check-prompt.md,skills/executing-plans/SKILL.md,skills/writing-plans/SKILL.md marker=ROUTE:
+
+HIMMEL-11703: a helper call in a himmel session must match its route, and an
+untyped helper's prompt opens `ROUTE: <kind>`. The implementer prompt opens
+`ROUTE: implement`, the task reviewer, re-review and code reviewer prompts
+`ROUTE: review`, and the builder check `ROUTE: critic-spec`; the dispatch lines
+that name them say so. A re-vendor copies upstream over them: redo all of it.
+
+deviation=skills/subagent-driven-development/SKILL.md,skills/subagent-driven-development/implementer-prompt.md,skills/subagent-driven-development/references/final-review.md,skills/subagent-driven-development/references/fix-loop.md,skills/subagent-driven-development/references/handling-reports.md,skills/executing-plans/SKILL.md,skills/writing-plans/SKILL.md marker=router
+
+HIMMEL-11703: the model advice (the lines that name a top tier or a tier above)
+said the caller picks the model. In a himmel session the router picks it and a
+rung up is a `+1` step; each such line now says so and keeps the upstream advice
+for sessions with no router. Both deviation rows of this change are checked by
+`hooks/test-note-superpowers-prefix.sh`. A re-vendor copies upstream over them:
+redo all of it.
