@@ -43,7 +43,9 @@ if . "$SCRIPT_DIR/../lib/load-dotenv.sh" 2>/dev/null; then
   if [ -n "${HANDOVER_DIR-}" ]; then
     env_hd="$( unset HANDOVER_DIR; load_dotenv HANDOVER_DIR 2>/dev/null; printf '%s' "${HANDOVER_DIR-}" )"  # swallow-ok: advisory comparison only, an unreadable .env just skips the warning
     if [ -n "$env_hd" ] && [ "${env_hd%/}" != "${HANDOVER_DIR%/}" ]; then
-      echo "resume.sh: warning: exported HANDOVER_DIR ($HANDOVER_DIR) overrides the configured root ($env_hd); unset it to follow the root /handover-setup chose" >&2
+      if [ -d "$HANDOVER_DIR" ]; then hd_show="$HANDOVER_DIR"; else hd_show="<not-a-directory>"; fi
+      if [ -d "$env_hd" ]; then env_hd_show="$env_hd"; else env_hd_show="<not-a-directory>"; fi
+      echo "resume.sh: warning: exported HANDOVER_DIR ($hd_show) overrides the configured root ($env_hd_show); unset it to follow the root /handover-setup chose" >&2
     fi
   fi
   load_dotenv HANDOVER_DIR 2>/dev/null || true

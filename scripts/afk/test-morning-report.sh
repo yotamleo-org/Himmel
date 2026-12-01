@@ -270,6 +270,21 @@ else
     pass "no fallback on broken HANDOVER_DIR"
 fi
 
+echo "TEST: broken HANDOVER_DIR (real run) prints no value"
+rc=0
+out=$(HANDOVER_DIR="PLACEHOLDER-NOT-A-DIR" bash "$SCRIPT" --rows "$ROWS" 2>&1) || rc=$?
+case "$rc" in
+    2) pass "exit 2 on placeholder HANDOVER_DIR (real run)" ;;
+    *) fail "expected rc=2 on placeholder HANDOVER_DIR (real run), got $rc" "$out" ;;
+esac
+assert_contains "real run keeps unusable phrase" "HANDOVER_DIR is set but unusable" "$out"
+assert_contains "real run keeps resolver diagnostic" "HANDOVER_DIR is set but is not a directory" "$out"
+if grepq "$out" -F -- "PLACEHOLDER-NOT-A-DIR"; then
+    fail "real run printed placeholder HANDOVER_DIR value" "$out"
+else
+    pass "real run omits placeholder HANDOVER_DIR value"
+fi
+
 # Test 13: Mode A default path lands under <repo>/handovers/ ------------
 
 echo "TEST: Mode A (HANDOVER_DIR unset) default path under <repo>/handovers/"
@@ -323,6 +338,21 @@ case "$rc" in
 esac
 assert_contains "fail-closed diagnostic (dry-run)" "fix HANDOVER_DIR or pass --out" "$out"
 assert_contains "resolver diagnostic not suppressed" "is not a directory" "$out"
+
+echo "TEST: broken HANDOVER_DIR (--dry-run) prints no value"
+rc=0
+out=$(HANDOVER_DIR="PLACEHOLDER-NOT-A-DIR" bash "$SCRIPT" --rows "$ROWS" --dry-run 2>&1) || rc=$?
+case "$rc" in
+    2) pass "exit 2 on placeholder HANDOVER_DIR (--dry-run)" ;;
+    *) fail "expected rc=2 on placeholder HANDOVER_DIR (--dry-run), got $rc" "$out" ;;
+esac
+assert_contains "dry-run keeps unusable phrase" "HANDOVER_DIR is set but unusable" "$out"
+assert_contains "dry-run keeps resolver diagnostic" "HANDOVER_DIR is set but is not a directory" "$out"
+if grepq "$out" -F -- "PLACEHOLDER-NOT-A-DIR"; then
+    fail "dry-run printed placeholder HANDOVER_DIR value" "$out"
+else
+    pass "dry-run omits placeholder HANDOVER_DIR value"
+fi
 
 # Test 16: empty KEY / empty BRANCH rows -> exit 1 -----------------------
 

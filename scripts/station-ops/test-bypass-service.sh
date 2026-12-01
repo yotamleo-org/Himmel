@@ -157,6 +157,11 @@ mk handover-gone
 out=$(HANDOVER_DIR="$D/no-such-handovers" svc_run on --bucket "$B"); rc=$?
 assert_eq "RED 11031 CR: a HANDOVER_DIR that is not a directory refuses the on (exit 2)" 2 "$rc"
 assert_eq "RED 11031 CR: and installs no unit" no "$([ -e "$U/$UNIT" ] && echo yes || echo no)"
+out=$(HANDOVER_DIR="PLACEHOLDER-NOT-A-DIR" svc_run on --bucket "$B"); rc=$?
+assert_eq "broken HANDOVER_DIR refuses on (exit 2)" 2 "$rc"
+assert_contains "broken HANDOVER_DIR keeps is not a directory wording" "HANDOVER_DIR is set but is not a directory" "$out"
+assert_contains "broken HANDOVER_DIR keeps cannot be pinned wording" "cannot be pinned" "$out"
+assert_absent "broken HANDOVER_DIR prints no placeholder value" "PLACEHOLDER-NOT-A-DIR" "$out"
 mk lingerfail
 out=$(STUB_LINGER_FAIL=1 svc_run on --bucket "$B"); rc=$?
 assert_eq "on with a refused enable-linger still exits 0" 0 "$rc"
