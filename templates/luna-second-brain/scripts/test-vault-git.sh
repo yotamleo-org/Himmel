@@ -134,6 +134,12 @@ else
   printf 'note control\n' >"$VA/00-Inbox/n-control.md"
   (cd "$VA" && git add 00-Inbox/n-control.md && git commit -q -m "chore: content control") >/dev/null 2>&1
   assert_ok "A6d control: a vault content note commit on main still passes" "$?"
+  printf 'seed\n' >"$VA/docs/del.md"
+  (cd "$VA" && git add docs/del.md && SKIP=pr-lane-isolation git commit -q -m "chore: seed docs file") >/dev/null 2>&1
+  assert_ok "A6e seeding a docs/ file with the deliberate SKIP passes" "$?"
+  (cd "$VA" && git rm -q docs/del.md && git commit -q -m "chore: delete docs file") >/dev/null 2>&1
+  assert_nz "A6f .single-writer present: deleting a docs/ file on main is refused" "$?"
+  (cd "$VA" && git restore --staged docs/del.md && git restore docs/del.md) >/dev/null 2>&1
 
   # Remove marker → next on-main commit blocked again.
   rm -f "$VA/.single-writer"
