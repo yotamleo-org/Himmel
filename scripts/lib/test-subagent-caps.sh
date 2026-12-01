@@ -31,6 +31,7 @@ lacks() { case "$2" in *"$3"*) bad "$1" "unexpected [$3] in: $2" ;; *) ok "$1" ;
 
 DEPTH="CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=2"
 CONC="CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS=20"
+BACK="CLAUDE_CODE_SUBAGENT_MODEL=sonnet CLAUDE_CODE_SUBAGENT_EFFORT=medium"
 TROOT="$TMP/troot"
 export HIMMEL_TMP_ROOT="$TROOT"
 SESS="TMPDIR=$TROOT/session."
@@ -40,27 +41,29 @@ echo "=== 1. helper ==="
 # shellcheck source=subagent-caps.sh
 . "$LIB"
 check "helper: SUBAGENT_CAPS_ENV starts with the two caps" "${SUBAGENT_CAPS_ENV[0]} ${SUBAGENT_CAPS_ENV[1]}" "$DEPTH $CONC"
-has "helper: the third pair is a session TMPDIR under the temp root" "${SUBAGENT_CAPS_ENV[2]-}" "$SESS"
-check "helper: the fourth pair keeps claude's own scratch in /tmp" "${SUBAGENT_CAPS_ENV[3]-}" "$CCTMP"
-sdir="${SUBAGENT_CAPS_ENV[2]#TMPDIR=}"
+check "helper: the third and fourth pairs are the two helper backstops" "${SUBAGENT_CAPS_ENV[2]-} ${SUBAGENT_CAPS_ENV[3]-}" "CLAUDE_CODE_SUBAGENT_MODEL=sonnet CLAUDE_CODE_SUBAGENT_EFFORT=medium"
+lacks "helper: the caps array never holds the force switch" "${SUBAGENT_CAPS_ENV[*]}" "CLAUDE_CODE_SUBAGENT_MODEL_FORCE"
+has "helper: the fifth pair is a session TMPDIR under the temp root" "${SUBAGENT_CAPS_ENV[4]-}" "$SESS"
+check "helper: the sixth pair keeps claude's own scratch in /tmp" "${SUBAGENT_CAPS_ENV[5]-}" "$CCTMP"
+sdir="${SUBAGENT_CAPS_ENV[4]#TMPDIR=}"
 check "helper: the session dir exists, mode 700" "$(stat -c %a "$sdir" 2>/dev/null || stat -f %Lp "$sdir" 2>/dev/null)" "700"
-got=$(TMPDIR="$sdir" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[2]}"' _ "$LIB")
+got=$(TMPDIR="$sdir" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[4]}"' _ "$LIB")
 check "helper: a launch line that already set a session dir keeps it" "$got" "TMPDIR=$sdir"
 check "helper: that reuse makes no second session dir" "$(find "$TMP/troot" -mindepth 1 -maxdepth 1 -name 'session.*' | wc -l | tr -d ' ')" "1"
 got=$(HIMMEL_TMP_ROOT="rel/root" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
-check "helper: an unusable temp root adds no TMPDIR pair" "$got" "$DEPTH $CONC"
+check "helper: an unusable temp root adds no TMPDIR pair" "$got" "$DEPTH $CONC $BACK"
 got=$(HIMMEL_TMP_ROOT="/" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
-check "helper: a bare / temp root is unusable too" "$got" "$DEPTH $CONC"
+check "helper: a bare / temp root is unusable too" "$got" "$DEPTH $CONC $BACK"
 for r in // /./ /tmp/../ /x/. /tmp /tmp/himmel /dev/shm/x ; do
     got=$(HIMMEL_TMP_FSTYPE_UNKNOWN=1 HIMMEL_TMP_ROOT="$r" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
-    check "helper: the temp root $r is unusable" "$got" "$DEPTH $CONC"
+    check "helper: the temp root $r is unusable" "$got" "$DEPTH $CONC $BACK"
 done
 if [ -d /dev/shm ]; then
     ln -s /dev/shm "$TMP/ramlink"
     got=$(HIMMEL_TMP_ROOT="$TMP/ramlink" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
-    check "helper: a temp root that is a symlink into /dev/shm is unusable" "$got" "$DEPTH $CONC"
+    check "helper: a temp root that is a symlink into /dev/shm is unusable" "$got" "$DEPTH $CONC $BACK"
     got=$(HIMMEL_TMP_ROOT="$TMP/ramlink/not-yet" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
-    check "helper: a missing temp root below a symlink into /dev/shm is unusable" "$got" "$DEPTH $CONC"
+    check "helper: a missing temp root below a symlink into /dev/shm is unusable" "$got" "$DEPTH $CONC $BACK"
     HIMMEL_TMP_ROOT="$TMP/ramlink/not-yet" bash -c '. "$1"; himmel_tmp_root' _ "$HERE/himmel-tmp.sh" >/dev/null 2>&1
     check "helper: himmel_tmp_root itself refuses that root" "$?" "1"
 else
@@ -68,10 +71,10 @@ else
 fi
 ln -s / "$TMP/rootlink"
 got=$(HIMMEL_TMP_ROOT="$TMP/rootlink" bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
-check "helper: a temp root that is a symlink to / is unusable" "$got" "$DEPTH $CONC"
+check "helper: a temp root that is a symlink to / is unusable" "$got" "$DEPTH $CONC $BACK"
 if [ "$(stat -f -c %T /tmp 2>/dev/null)" = tmpfs ]; then
     got=$(HIMMEL_TMP_ROOT=/tmp/himmel-caps-probe bash -c '. "$1"; printf "%s" "${SUBAGENT_CAPS_ENV[*]}"' _ "$LIB")
-    check "helper: a temp root on the tmpfs /tmp is unusable" "$got" "$DEPTH $CONC"
+    check "helper: a temp root on the tmpfs /tmp is unusable" "$got" "$DEPTH $CONC $BACK"
 fi
 got=$(HIMMEL_TMP_ROOT="$TMP/diskroot" bash -c '. "$1"; himmel_tmp_root' _ "$HERE/himmel-tmp.sh")
 check "helper: a disk temp root is usable" "$got" "$TMP/diskroot"
@@ -207,7 +210,7 @@ cline="$( cd "$CFX" && env -u CHIEF_CONTEXT HOME="$TMP/chief-home" HANDOVER_DIR=
 has "chief: the printed launch line exports the spawn depth" "$cline" "$DEPTH"
 has "chief: the printed launch line exports the concurrency cap" "$cline" "$CONC"
 check "chief: both claude commands (bus-exec and direct) carry the caps in their env prefix" \
-    "$(printf '%s\n' "$cline" | grep -oE -- "-u NO_COLOR $DEPTH $CONC ${SESS}[A-Za-z0-9]+ $CCTMP CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude " | wc -l | tr -d ' ')" "2"
+    "$(printf '%s\n' "$cline" | grep -oE -- "-u NO_COLOR $DEPTH $CONC $BACK ${SESS}[A-Za-z0-9]+ $CCTMP CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 claude " | wc -l | tr -d ' ')" "2"
 
 echo ""
 echo "=== 3c. arm-resume.sh's relaunch entry (cron backend, dry run) ==="
@@ -224,7 +227,7 @@ arm_dry() {
         bash "$ROOT/scripts/handover/arm-resume.sh" --time "$soon" --handover "$AFX/ho/h.md" --dry-run "$@" 2>&1
 }
 aout="$(arm_dry)"
-has "arm-resume: the relaunch entry exports both caps and the session TMPDIR" "$aout" "export $DEPTH $CONC $SESS"
+has "arm-resume: the relaunch entry exports both caps and the session TMPDIR" "$aout" "export $DEPTH $CONC $BACK $SESS"
 has "arm-resume: the relaunch entry keeps claude's own scratch in /tmp" "$aout" "$CCTMP && export CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1"
 lacks "arm-resume: an Opus relaunch keeps the Agent tool" "$aout" "--disallowedTools"
 aout="$(arm_dry --model haiku)"
@@ -242,7 +245,7 @@ pc_runner() {
       emit_runner health /vault claude prompt /log /settings "" "$1" health "" "" "" "" "" ) 2>/dev/null
 }
 prun="$(pc_runner haiku)"
-has "cadence: the Haiku health runner starts claude with both caps" "$prun" "env $DEPTH $CONC $SESS"
+has "cadence: the Haiku health runner starts claude with both caps" "$prun" "env $DEPTH $CONC $BACK $SESS"
 has "cadence: the Haiku health runner keeps claude's own scratch in /tmp" "$prun" "$CCTMP claude --model haiku"
 has "cadence: the Haiku health runner starts with the Agent tool disallowed" "$prun" "--model haiku --disallowedTools Agent --permission-mode acceptEdits --settings"
 prun="$(pc_runner claude-sonnet-5-5)"

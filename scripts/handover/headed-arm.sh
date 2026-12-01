@@ -727,7 +727,17 @@ fi
 # below the floor rejects at parse time -- refuse here, naming the version,
 # instead of arming a session that never starts.
 claude_floor_gate headed-arm.sh "$DRY_RUN" "$CLAUDE_CLI" || exit 2
-LAUNCH_ARGV=("$LAUNCHER" --model "$MODEL" --autocompact "$AUTOCOMPACT" -n "$NAME" "load $DOC and continue")
+_effort_flag="${WORKER_SESSION_EFFORT_FLAG:-}"
+set -f
+for _l in $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"}; do
+    case "$_l" in WORKER_SESSION_EFFORT_FLAG=?*) _effort_flag="${_l#*=}" ;; esac
+done
+set +f
+case "$ROLE" in chief) _effort_flag="" ;; esac
+case "$_effort_flag" in '' | low | medium | high | xhigh | max) ;; *) _effort_flag="" ;; esac
+_effort_args=()
+[ -z "$_effort_flag" ] || _effort_args=(--effort "$_effort_flag")
+LAUNCH_ARGV=("$LAUNCHER" --model "$MODEL" ${_effort_args[@]+"${_effort_args[@]}"} --autocompact "$AUTOCOMPACT" -n "$NAME" "load $DOC and continue")
 # A chief arm runs under the lean `chief` plugin profile (the
 # floor only, trimmed tools). A worker arm reaches here through
 # worker-claude-launcher.sh, which already prepends its own --settings, so only
@@ -781,7 +791,7 @@ if [ "$HEADLESS" = "1" ]; then
     # user settings), declared here because an unattended launch must never
     # rely on the default (CLAUDE.md "Claude invocation billing").
     # Chief-armed worker; headed-arm-worker.sh ran the bank/fleet preflight
-    LAUNCH_ARGV=("$LAUNCHER" --bg --permission-mode auto --model "$MODEL" --autocompact "$AUTOCOMPACT" -n "$NAME" "load $DOC and continue")
+    LAUNCH_ARGV=("$LAUNCHER" --bg --permission-mode auto --model "$MODEL" ${_effort_args[@]+"${_effort_args[@]}"} --autocompact "$AUTOCOMPACT" -n "$NAME" "load $DOC and continue")
     # The rebuild above would drop the chief profile --settings.
     if [ "$ROLE" = "chief" ]; then
         LAUNCH_ARGV=("$LAUNCHER" "${_chief_profile_args[@]}" "${LAUNCH_ARGV[@]:1}")

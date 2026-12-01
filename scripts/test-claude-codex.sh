@@ -551,6 +551,10 @@ run_launcher "classifier flag gateway: launch succeeds" --classifier-model gatew
 grep -qxF 'ANTHROPIC_DEFAULT_SONNET_MODEL=gpt-6.1-sol' "$FAKEHOME/child-env.txt" || { echo "FAIL: --classifier-model gateway must keep the codex classifier"; FAILS=$((FAILS + 1)); }
 cp "$FAKEHOME/.claude-codex/settings.json" "$MODELS_FIXTURE_DIR/settings-default.json"
 
+setup; write_child_mocks; MODEL="gpt-6.1-sol"
+CLAUDE_CODE_SUBAGENT_MODEL=sonnet CLAUDE_CODE_SUBAGENT_EFFORT=medium run_launcher "an ambient helper backstop: launch succeeds"
+grep -qxF 'CLAUDE_CODE_SUBAGENT_MODEL=gpt-6.1-sol' "$FAKEHOME/child-env.txt" || { echo "FAIL: an ambient CLAUDE_CODE_SUBAGENT_MODEL=sonnet replaced the lane's own helper model"; FAILS=$((FAILS + 1)); }
+
 # flag on: only the Sonnet alias moves; main, haiku, opus, subagent and the
 # auto-mode switch are unchanged, and the seeded deny rules are
 # identical to the default launch's.

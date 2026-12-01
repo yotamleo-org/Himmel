@@ -735,14 +735,14 @@ dispatch surfaces, both keyed off the same `lanes.json` `effort` field
 - **Chief-launched native worker** (`79b205218`):
   the native-lane effort block of `scripts/handover/chief-kit/headed-arm-worker.sh` mirrors the same
   match rule (exact model id, or `claude-<tier-id>-` prefix) for `LANE=native`
-  — an explicit ambient `CLAUDE_CODE_EFFORT_LEVEL` always wins (checked before
-  the lookup); otherwise it resolves the row via
-  `jq` against `lanes.json` and exports it. `scripts/handover/chief-kit/
-  test-headed-arm-worker.sh` and its part `test-headed-arm-worker-b.sh` carry 18 assertions on `CLAUDE_CODE_EFFORT_LEVEL`
-  (including cases 34a-34c, in the `-b` part: tier-row export, no-row leaves it unset, ambient
-  value survives the lookup), all passing on current main
-  (`bash scripts/quiet-run.sh suite -- bash scripts/handover/chief-kit/
-  test-headed-arm-worker.sh`, and the same for `test-headed-arm-worker-b.sh`).
+  — an explicit ambient `CLAUDE_CODE_EFFORT_LEVEL` wins over the lookup;
+  otherwise `WORKER_SESSION_EFFORT`, then the row read with `jq` from
+  `lanes.json`. The launcher does not export the variable: it passes the value
+  as `claude --effort`, clears the variable, and propagates
+  `WORKER_SESSION_EFFORT_FLAG` and `HIMMEL_ROUTE_EFFORT_FIELD=1` (a judge or
+  release manager also gets `HIMMEL_VERDICT_EFFORT`). The rows are in
+  `scripts/handover/chief-kit/test-headed-arm-worker.sh` and its part
+  `test-headed-arm-worker-b.sh` (cases 34a-34n).
 
 A third, related mechanism — the tier-reason gate that requires a sanctioned
 `> **Tier:** opus|fable — <category>: <reason>` line before an Opus/Fable worker
@@ -1225,8 +1225,8 @@ above, is what scarcity looks like). Prefer `--lane claudex` for routine worker
 implementation work; fall back to native only when the work needs something
 claudex structurally cannot provide (next section).
 
-**Effort ladder.** `WORKER_SESSION_EFFORT` maps onto `CLAUDE_CODE_EFFORT_LEVEL`, exported
-into the launched process via `HEADED_ARM_LAUNCHER_ENV` — the same
+**Effort ladder.** On the claudex lane `WORKER_SESSION_EFFORT` maps onto `CLAUDE_CODE_EFFORT_LEVEL`, exported
+into the launched process via `HEADED_ARM_LAUNCHER_ENV` (a native launch passes it as `claude --effort`) — the same
 low/medium/high/xhigh scale as [Effort calibration](#effort-calibration)
 above, not a separate claudex-only scale:
 
