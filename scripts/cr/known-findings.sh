@@ -230,7 +230,7 @@ const matchesAny = (globs, f) => (globs || []).some(g => globRe(g).test(f));
 // scripts/lint/shell-lint.sh, so its regexes port verbatim); JS lacks the
 // bracket classes, so translate them before compiling.
 const ere = (p) => new RegExp(p.replace(/\[:space:\]/g, "\\s").replace(/\[:alnum:\]/g, "A-Za-z0-9").replace(/\[:alpha:\]/g, "A-Za-z").replace(/\[:digit:\]/g, "0-9"));
-const rangeTip = (/\.\.\.?([^.].*)?$/.exec(process.env.RANGE || "") || null);
+const rangeTip = /^(?:\{[^}]*\}|[^{])*?\.\.\.?((?:\{[^}]*\}|[^{])*)$/.exec(process.env.RANGE || "");
 const existsAtDiffTip = (p) => rangeTip
   ? require("child_process").spawnSync("git", ["cat-file", "-e", `${rangeTip[1] || "HEAD"}:${p}`], { cwd: ROOT }).status === 0
   : fs.existsSync(path.join(ROOT, p));

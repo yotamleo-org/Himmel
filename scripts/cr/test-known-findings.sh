@@ -174,12 +174,18 @@ pdiff() {
   ( cd "$prepo" && bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1 )
 }
 prange() { ( cd "$prepo" && bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1 ); }
-not_contains "diff7: foo.py with test-foo.py pairs" "$(pdiff py-pair x/foo.py x/test-foo.py)" "[test-coverage-gap]"
+clean="no known class matches"
+contains "diff7: foo.py with test-foo.py pairs" "$(pdiff py-pair x/foo.py x/test-foo.py)" "$clean"
+pairtip="$(cd "$prepo" && git rev-parse HEAD)"
 : > "$prepo/scripts/x/test-foo.test.py"
-not_contains "diff7: an untracked suite does not change a range verdict" "$(prange)" "[test-coverage-gap]"
-rm "$prepo/scripts/x/test-foo.test.py"
-not_contains "diff7: baz.py with test_baz.py pairs" "$(pdiff py-under x/baz.py x/test_baz.py)" "[test-coverage-gap]"
-not_contains "diff7: foo.mjs with test-foo.mjs pairs" "$(pdiff mjs-pair x/foo.mjs x/test-foo.mjs)" "[test-coverage-gap]"
+contains "diff7: an untracked suite does not change a range verdict" "$(prange)" "$clean"
+( cd "$prepo" && git add -A && git commit -qm "mark a..b" ) || { echo "FAIL - py fixture later suite commit"; fails=$((fails+1)); }
+contains "diff7: the suite is read at the range tip, not at HEAD" "$(cd "$prepo" && bash "$SCRIPT" --diff "$pairtip~1...$pairtip" 2>&1)" "$clean"
+printf 'wt\n' >> "$prepo/scripts/x/foo.py"; printf 'wt\n' >> "$prepo/scripts/x/test-foo.py"
+contains "diff7: dots inside a ^{/...} revision are not a range" "$(cd "$prepo" && bash "$SCRIPT" --diff "HEAD^{/mark a..b}" 2>&1)" "scripts/x/foo.py"
+( cd "$prepo" && git checkout -q -- scripts && git rm -q scripts/x/test-foo.test.py && git commit -qm drop-later-suite ) || { echo "FAIL - py fixture suite drop"; fails=$((fails+1)); }
+contains "diff7: baz.py with test_baz.py pairs" "$(pdiff py-under x/baz.py x/test_baz.py)" "$clean"
+contains "diff7: foo.mjs with test-foo.mjs pairs" "$(pdiff mjs-pair x/foo.mjs x/test-foo.mjs)" "$clean"
 contains "diff7: foo.py with no changed test is flagged" "$(pdiff py-alone x/foo.py)" "scripts/x/foo.py"
 contains "diff7: a same-named test elsewhere does not pair" "$(pdiff py-elsewhere x/foo.py y/test-foo.py)" "scripts/x/foo.py"
 contains "diff7: an unrelated test does not pair" "$(pdiff py-unrelated x/foo.py x/test-bar.py)" "scripts/x/foo.py"
@@ -189,10 +195,8 @@ contains "diff7: a test-*.mjs library with its own suite is still a source" "$(p
 rm "$prepo/scripts/lib/test-tmpdir.test.mjs"
 contains "diff7: a locally deleted suite does not change a range verdict" "$(prange)" "scripts/lib/test-tmpdir.mjs"
 ( cd "$prepo" && git checkout -q -- scripts/lib/test-tmpdir.test.mjs ) || { echo "FAIL - py fixture suite restore"; fails=$((fails+1)); }
-not_contains "diff7: that library with its suite pairs" "$(pdiff lib-pair lib/test-tmpdir.mjs lib/test-tmpdir.test.mjs)" "[test-coverage-gap]"
-nout="$(pdiff new-hook-test hooks/test-thing.mjs)"
-not_contains "diff7: a new test-*.mjs hook test needs no fail-direction header" "$nout" "[hook-fail-direction]"
-not_contains "diff7: a new test-*.mjs hook test needs no bypass" "$nout" "[hook-no-bypass-row]"
+contains "diff7: that library with its suite pairs" "$(pdiff lib-pair lib/test-tmpdir.mjs lib/test-tmpdir.test.mjs)" "$clean"
+contains "diff7: a new test-*.mjs hook test needs no fail-direction header or bypass" "$(pdiff new-hook-test hooks/test-thing.mjs)" "$clean"
 
 # Empty / clean diff
 out3="$(cd "$repo" && bash "$SCRIPT" --diff "HEAD...HEAD" 2>&1)"; rc3=$?
