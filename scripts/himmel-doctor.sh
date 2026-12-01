@@ -6265,7 +6265,7 @@ check_c87_stub_handover_state() {
         return 0
     fi
     if ! root="$(doctor_handover_root 2>/dev/null)" || [ -z "$root" ]; then
-        emit INFO C87-stub-handover-state "HANDOVER_DIR=$HANDOVER_DIR is not a directory -- stub folder not checked"
+        emit INFO C87-stub-handover-state "HANDOVER_DIR is set but is not a directory -- stub folder not checked"
         return 0
     fi
     if [ ! -d "$stub" ]; then

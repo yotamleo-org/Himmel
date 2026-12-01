@@ -9,7 +9,8 @@ naming an old path stays and gains the renamed rule beside it. A script name the
 removal (remove-at X) whose file is gone from this checkout is renamed the same way. Any other FILE is an env file: a line
 that assigns an old slice W `env` name (`NAME=` or `export NAME=`) is renamed to the new name, value kept.
   --check    print "<count>\t<file>" for each file with old names; exit 1 when any is pending.
-  --dry-run  print the unified diff it would make; change nothing. (default)
+  --dry-run  print the lines it would change as a diff with no context; change nothing. (default) An env
+             file's values, and a settings file's "env" values, print as <masked>.
   --apply    copy FILE to FILE.bak-renamed-names first, then rewrite it in place.
 A missing FILE is skipped. Exit 0 done or nothing pending, 1 --check found work, 2 usage or a bad registry.
 """
@@ -117,6 +118,26 @@ def rewrite_env(text, envs):
     return text, n
 
 
+def mask_env(text):
+    """The preview form of an env file: a NAME= line keeps only its name, any other line keeps nothing."""
+    out = []
+    for line in text.splitlines():
+        m = re.match(r"\s*(?:export\s+)?[A-Za-z_]\w*=", line)
+        out.append((m.group(0) if m else "") + "<masked>\n")
+    return "".join(out)
+
+
+def mask_settings(text):
+    """The preview form of a settings file: every value under an "env" key is hidden, at any depth."""
+    def walk(v, hidden):
+        if isinstance(v, dict):
+            return {k: walk(x, hidden or k == "env") for k, x in v.items()}
+        if isinstance(v, list):
+            return [walk(x, hidden) for x in v]
+        return "<masked>" if hidden else v
+    return json.dumps(walk(json.loads(text), False), indent=2, ensure_ascii=False) + "\n"
+
+
 def main(argv):
     usage = "usage: migrate-renamed-names.py [--check | --dry-run | --apply] [--registry FILE] FILE..."
     mode, registry, files = "dry-run", os.path.join(HERE, "..", "lib", "rename-aliases.tsv"), []
@@ -159,7 +180,9 @@ def main(argv):
         if mode == "check":
             print(f"{n}\t{f}")
         elif mode == "dry-run":
-            sys.stdout.writelines(difflib.unified_diff(before.splitlines(True), after.splitlines(True), f, f + " (renamed)"))
+            mask = mask_settings if f.endswith(".json") else mask_env
+            old, new = mask(before).splitlines(True), mask(after).splitlines(True)
+            sys.stdout.writelines(difflib.unified_diff(old, new, f, f + " (renamed)", n=0))
         else:
             shutil.copy2(f, f + ".bak-renamed-names")
             with open(f, "w", encoding="utf-8") as fh:

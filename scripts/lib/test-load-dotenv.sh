@@ -736,6 +736,24 @@ got=$( cd "$PREPO" && unset JIRA_TEST_PROJECT && HIMMEL_CONFIG_DIR="$TMP/k-confi
 assert_eq "KT JIRA_TEST_PROJECT is a config key and a project.conf line is not loaded" "config|<unset>" "$got"
 rm -f "$PCONF"
 
+GREPO="$TMP/g-repo"
+mkdir -p "$GREPO"
+git -C "$GREPO" init --quiet
+cp "$(dirname "$LIB")/../../.gitignore" "$GREPO/.gitignore"
+gignored() {
+    if GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$GREPO" -c core.excludesFile=/dev/null check-ignore -q --no-index -- "$1"; then
+        echo ignored
+    else
+        echo tracked
+    fi
+}
+for g in .env .env.before .env.bak .env.bak-renamed-names .env.migrate.1 sub/.env.before; do
+    assert_eq "G $g is git-ignored" "ignored" "$(gignored "$g")"
+done
+for g in .env.example templates/luna-second-brain/.env.example; do
+    assert_eq "G $g stays trackable" "tracked" "$(gignored "$g")"
+done
+
 echo
 if [ "$FAILED" -eq 0 ]; then
     echo "All load-dotenv tests passed."

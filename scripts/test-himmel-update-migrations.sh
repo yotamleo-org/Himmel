@@ -141,6 +141,39 @@ else
     assert_fail "renamed-names: --apply left this install's own script unrenamed ($(cat "$own_settings"))"
 fi
 
+masked_env="$TMP/masked.env"
+old_name="$(awk -F'\t' '$2 == "CHIEF_CONTEXT" && $3 == "env" { print $1; exit }' "$ROOT/scripts/lib/rename-aliases.tsv")"
+printf '%s\n' 'himmel_github_token_vm=PLACEHOLDER-CONTEXT-ONE' "export $old_name=PLACEHOLDER-CHANGED" 'PLACEHOLDER-BARE-LINE' \
+    'himmel_github_token_vm2: PLACEHOLDER-COLON' >"$masked_env"
+masked_rc=0
+preview="$(python3 -I "$migrator" --dry-run "$masked_env" 2>&1)" || masked_rc=$?
+assert_eq 'renamed-names: env preview succeeds' 0 "$masked_rc"
+if [ -n "$old_name" ] && grep -Fxq -- "-export $old_name=<masked>" <<< "$preview" && grep -Fxq '+export CHIEF_CONTEXT=<masked>' <<< "$preview"; then
+    assert_pass 'renamed-names: env preview shows both names, values masked'
+else
+    assert_fail 'renamed-names: env preview does not show the masked rename'
+fi
+leaked="$(grep -oE 'PLACEHOLDER-(CONTEXT-ONE|CHANGED|BARE-LINE|COLON)' <<< "$preview" | sort -u | tr '\n' ' ')"
+assert_eq 'renamed-names: env preview prints no value' '' "$leaked"
+masked_settings="$TMP/masked-settings.json"
+jq -c '. + {env: {himmel_github_token_vm: "PLACEHOLDER-SETTINGS"}}' "$SETTINGS" >"$masked_settings"
+preview="$(python3 -I "$migrator" --dry-run "$masked_settings" 2>&1)" || preview="preview failed"
+if grep -Eq '^[+].*guard-chief-foreground' <<< "$preview"; then
+    assert_pass 'renamed-names: settings preview shows the renamed hook'
+else
+    assert_fail 'renamed-names: settings preview does not show the renamed hook'
+fi
+leaked="$(grep -oF 'PLACEHOLDER-SETTINGS' <<< "$preview" | sort -u)"
+assert_eq 'renamed-names: settings preview prints no env value' '' "$leaked"
+apply_rc=0
+python3 -I "$migrator" --apply "$masked_env" >/dev/null 2>&1 || apply_rc=$?
+if [ "$apply_rc" = 0 ] && grep -Fxq 'export CHIEF_CONTEXT=PLACEHOLDER-CHANGED' "$masked_env" \
+    && grep -Fxq 'himmel_github_token_vm=PLACEHOLDER-CONTEXT-ONE' "$masked_env"; then
+    assert_pass 'renamed-names: --apply keeps every value unmasked in the file'
+else
+    assert_fail "renamed-names: --apply lost a value (rc $apply_rc)"
+fi
+
 # The printed commands must actually target these installs, even with spaces.
 if [ "$fail" -eq 0 ]; then
     while IFS= read -r line; do
