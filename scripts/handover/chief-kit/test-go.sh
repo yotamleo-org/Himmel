@@ -271,6 +271,13 @@ contains "relay: correctly names the chief as the GO writer" "$out" "only the ch
 rc=0; HANDOVER_DIR="$tmp/absent" bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$?
 check "no root: exit 1" "$rc" "1"
 
+rc=0; out=$(HANDOVER_DIR="$tmp/PLACEHOLDER-NOT-A-DIR" bash "$SCRIPT" --contract yes 77 "$SHA" 2>&1) || rc=$?
+check "invalid root: exit 1" "$rc" "1"
+contains "invalid root: resolver names the key" "$out" "HANDOVER_DIR is set but is not a directory"
+contains "invalid root: GO refusal names the failure" "$out" "cannot resolve the handover root merge-on-green reads"
+contains "invalid root: no GO written" "$out" "no GO written"
+check "invalid root: no value disclosed" "$(grep -cF 'PLACEHOLDER-NOT-A-DIR' <<< "$out")" "0"
+
 # --- 9. relative entry hands off to the $HIMMEL_REPO anchor -----
 # The same mechanism scripts/cr/anchor-handoff.sh gives the scripts/cr/
 # writers, generalized to reach this depth-3 entry too
@@ -355,6 +362,14 @@ printf 'HANDOVER_DIR=%s\n' "$tmp/s10-missing" > "$S10/.env"
 rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>&1) || rc=$?
 [ "$rc" -ne 0 ] && echo "ok - 3572: configured root missing -> non-zero ($rc)" || { echo "FAIL - 3572: configured root missing -> rc=0 (GO written where the gate cannot see it)"; fails=$((fails+1)); }
 check "3572: configured root missing -> nothing under the repo stub" "$(find "$S10/handovers" -type f | wc -l | tr -d ' ')" "0"
+
+printf 'HANDOVER_DIR=%s\n' "$tmp/PLACEHOLDER-NOT-A-DIR" > "$S10/.env"
+rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>&1) || rc=$?
+check "invalid configured root: exit 1" "$rc" "1"
+contains "invalid configured root: resolver names the key" "$out" "HANDOVER_DIR is set but is not a directory"
+contains "invalid configured root: GO refusal names the failure" "$out" "cannot resolve the handover root merge-on-green reads"
+contains "invalid configured root: no GO written" "$out" "no GO written"
+check "invalid configured root: no value disclosed" "$(grep -cF 'PLACEHOLDER-NOT-A-DIR' <<< "$out")" "0"
 
 # --- 11. nwo unresolvable -> refuse, no GO written -------------
 # The mac binds the repo; a `gh repo view` failure must never fall back to

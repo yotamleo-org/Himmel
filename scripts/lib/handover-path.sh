@@ -81,7 +81,7 @@ handover_root() {
             ( cd "$HANDOVER_DIR" && pwd )
             return 0
         fi
-        echo "handover-path: HANDOVER_DIR='$HANDOVER_DIR' is not a directory" >&2
+        echo "handover-path: HANDOVER_DIR is set but is not a directory" >&2
         return 2
     fi
 
