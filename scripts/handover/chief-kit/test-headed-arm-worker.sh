@@ -586,6 +586,7 @@ contains "dry-run --judge: reports HIMMEL_CONSOLE_LEG=1" "$out" "HIMMEL_CONSOLE_
 contains "dry-run --judge: forces profile=console-judge" "$out" "profile=console-judge"
 contains "dry-run --judge: defaults the model to claude-opus-5-5" "$out" "claude-opus-5-5"
 contains "dry-run --judge: defaults the effort to medium" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
+contains "dry-run --judge: the verdict effort reaches the judge" "$out" "HIMMEL_VERDICT_EFFORT=medium"
 not_contains "dry-run --judge: no Effort exception line, so no high" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
 doc_judge_exc="$tmp/tier-doc-judge-exc.md"
 fx_brief '# fixture brief' '> **Tier:** opus — design: judge adjudication' '> **Effort exception:** high — trust-path judge' > "$doc_judge_exc"
@@ -678,6 +679,7 @@ contains "dry-run release-manager: withholds IMPL_GUARD_OK" "$out" "IMPL_GUARD_O
 contains "dry-run release-manager: withholds INLINE_IMPL_OK" "$out" "INLINE_IMPL_OK=<unset>"
 contains "dry-run release-manager: defaults the model to claude-opus-5-5" "$out" "claude-opus-5-5"
 contains "dry-run release-manager: defaults the effort to medium" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
+contains "dry-run release-manager: the verdict effort reaches the release manager" "$out" "HIMMEL_VERDICT_EFFORT=medium"
 not_contains "dry-run release-manager: no default high" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
 contains "dry-run release-manager: raises the read-clamp line limit" "$out" "read-clamp-lines=4000"
 contains "dry-run release-manager: preface source is rm-preface.md" "$out" "docs/handover/rm-preface.md"
@@ -695,6 +697,8 @@ contains "dry-run release-manager, HIMMEL_RM_EFFORT=high: the explicit high wins
 rc=0; out="$(HIMMEL_RELEASE_MANAGER=1 HIMMEL_RM_RELEASE=v1.1.3 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
 check "dry-run ordinary worker, ambient RM marker: exit 0" "$rc" "0"
 not_contains "dry-run ordinary worker, ambient RM marker: never reaches the worker" "$out" "HIMMEL_RELEASE_MANAGER=1"
+contains "dry-run ordinary worker: the launch carries an effort flag" "$out" "WORKER_SESSION_EFFORT_FLAG="
+not_contains "dry-run ordinary worker: no verdict effort" "$out" "HIMMEL_VERDICT_EFFORT="
 
 rm_refuses() {  # <label> <want-substring> <args...>
     local label="$1" want="$2"; shift 2
