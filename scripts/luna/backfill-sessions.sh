@@ -6,10 +6,10 @@
 #
 # Source flags (default = claude):
 #   --source <list>                Harnesses: claude, codex, antigravity, hermes, or all
+#                                  (comma-separated or repeatable; default: claude)
 #   --hermes-dir <dir>             Hermes root (default: ~/.hermes)
 #   --hermes-profile <name>        Allow this Hermes profile (repeatable)
 #   --hermes-finalize              Read one on_session_finalize shell-hook event from stdin
-#                                  (comma-separated or repeatable; default: claude)
 #   --codex-sessions-dir <dir>     Override Codex sessions root (default: ${CODEX_HOME:-~/.codex}/sessions)
 #   --antigravity-dir <dir>        Override Antigravity homes root
 #                                  (default: ${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity)
@@ -192,6 +192,10 @@ while [ $# -gt 0 ]; do
             if [ "$option" = "--hermes-dir" ]; then
                 HERMES_DIR="$2"
             else
+                if [[ ! "$2" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+                    printf 'backfill: --hermes-profile requires one profile name\n' >&2
+                    exit 1
+                fi
                 HERMES_PROFILES+=("$2")
             fi
             shift 2 ;;
@@ -332,10 +336,23 @@ fi
 # ---------------------------------------------------------------------------
 # Temp files (cleaned up on exit)
 # ---------------------------------------------------------------------------
-TMP_JSONL_LIST="$(mktemp 2>/dev/null)" || TMP_JSONL_LIST="/tmp/backfill-jl-$$"
+TMP_JSONL_LIST="$(mktemp 2>/dev/null)" || {
+    if [ "$SRC_HERMES" = true ]; then
+        printf 'backfill: cannot create private Hermes scratch file\n' >&2
+        exit 1
+    fi
+    TMP_JSONL_LIST="/tmp/backfill-jl-$$"
+}
 # Per-vault session_id set cache: one file per resolved vault_hash,
 # holding the session_id of every note already in that vault's sessions/ tree.
-TMP_VAULTSETS_DIR="$(tmpdir 2>/dev/null)" || TMP_VAULTSETS_DIR="/tmp/backfill-vsets-$$"
+TMP_VAULTSETS_DIR="$(tmpdir 2>/dev/null)" || {
+    if [ "$SRC_HERMES" = true ]; then
+        rm -f "$TMP_JSONL_LIST"
+        printf 'backfill: cannot create private Hermes scratch directory\n' >&2
+        exit 1
+    fi
+    TMP_VAULTSETS_DIR="/tmp/backfill-vsets-$$"
+}
 # The literal fallback path must actually EXIST (tmpdir creates its dir; the
 # fallback string does not) — otherwise every set-file write fails silently and
 # the dedup no-ops for the whole run.
@@ -1580,18 +1597,35 @@ EOF
 
 _hermes_store() {
     local profile="$1" home="$2" requested_id="${3:-}" row id cwd repo owner
-    local db="$home/state.db" rows="$TMP_VAULTSETS_DIR/hermes-rows"
+    local store_dir parent_id allowed
+    local rows="$TMP_VAULTSETS_DIR/hermes-rows"
     local snap="$TMP_VAULTSETS_DIR/snap.jsonl"
     local helper="$SCRIPT_DIR/hermes-session-store.py"
-    if [[ ! "$profile" =~ ^[a-zA-Z0-9_-]+$ ]] ||
-        _name_is_restricted_scope "$profile" ||
-        ! _folder_is_allowed "$home" ||
-        ! printf '%s\n' "${HERMES_PROFILES[@]}" | grep -Fx -- "$profile" >/dev/null; then
+    for allowed in ${HERMES_PROFILES[@]+"${HERMES_PROFILES[@]}"}; do
+        [ "$allowed" != "$profile" ] || break
+    done
+    parent_id="$(python3 -I -c 'import os, stat, sys
+st = os.lstat(sys.argv[1])
+if not stat.S_ISDIR(st.st_mode):
+    sys.exit(1)
+print(f"{st.st_dev}:{st.st_ino}")' "$home" 2>/dev/null)" || parent_id=""
+    if [ "${allowed:-}" != "$profile" ] || _name_is_restricted_scope "$profile" ||
+        [ -z "$parent_id" ] || ! _folder_is_allowed "$home"; then
         _bump_counter hermes scope
         return 0
     fi
-    if ! python3 -I "$helper" list "$db" "$requested_id" > "$rows" ||
-        { [ -n "$requested_id" ] && [ ! -s "$rows" ]; }; then
+    store_dir="$TMP_VAULTSETS_DIR/hermes-store"
+    mkdir -m 700 "$store_dir" || exit 1
+    local db="$store_dir/state.db"
+    if ! python3 -I "$helper" snapshot "$home" "$store_dir" "$parent_id" ||
+        ! python3 -I "$helper" list "$db" "$requested_id" > "$rows"; then
+        printf 'backfill: Hermes store unavailable for profile %s\n' "$profile" >&2
+        rm -rf "$store_dir"
+        _bump_counter hermes scope
+        return 0
+    fi
+    if [ -n "$requested_id" ] && [ ! -s "$rows" ]; then
+        rm -rf "$store_dir"
         _bump_counter hermes scope
         return 0
     fi
@@ -1618,10 +1652,11 @@ _hermes_store() {
         _write_session hermes "$id" "$cwd" "$cwd" "$cwd" "$snap"
     done < "$rows"
     rm -f "$rows" "$snap"
+    rm -rf "$store_dir"
 }
 
 _process_hermes() {
-    local profile home session event
+    local profile home session event routed_home="${HERMES_HOME:-}"
     if [ "$HERMES_FINALIZE" = true ]; then
         if ! event="$(jq -s -e -r '
             if length == 1 then .[0] else empty end
@@ -1636,7 +1671,7 @@ _process_hermes() {
         IFS=$'\t' read -r profile session <<< "$event"
         home="$HERMES_DIR"
         [ "$profile" = default ] || home="$home/profiles/$profile"
-        if [ "${HERMES_HOME:-}" != "$home" ]; then
+        if [ "${routed_home%/}" != "$home" ]; then
             _bump_counter hermes scope
             return 0
         fi

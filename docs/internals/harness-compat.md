@@ -491,7 +491,7 @@ crystallization to a separate run. They use `python3` to serialize captures
 for the same session.
 
 **Backfill (`scripts/luna/backfill-sessions.sh`).** `--source` accepts
-`claude` (default), `codex`, `antigravity`, or `all` (comma-separated or
+`claude` (default), `codex`, `antigravity`, `hermes`, or `all` (comma-separated or
 repeatable) and prints per-harness counts (`backfill[<harness>]: ...`) plus the
 aggregate summary on both `--dry-run` and real runs. Every harness shares
 `scripts/lib/session-transcript.sh`, the same note path rules, the same
@@ -503,11 +503,11 @@ already-in-vault `session_id` dedup, and the same ledger (`source:` is
 | **Claude Code** | `~/.claude/projects/<slug>/*.jsonl` (`--projects-dir`) | `<basename>` | assistant text, shell commands |
 | **Codex** | `${CODEX_HOME:-~/.codex}/sessions/**/rollout-*.jsonl` (`--codex-sessions-dir`) | `session_meta.payload.id` | assistant messages, `tools.exec_command` and legacy shell calls |
 | **Antigravity** | `${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/<hash>/antigravity-acp/brain/<conv-id>/.system_generated/logs/{transcript_full.jsonl,transcript.jsonl}` (`--antigravity-dir`, prefers `transcript_full.jsonl`) | `<conv-id>` | model `PLANNER_RESPONSE` replies, `run_command` `args.CommandLine`; real step transcripts carry no folder field (workspace lives in the profile SQLite/T3 store), so `--source antigravity` fails closed (`scope-skip`) until folder lookup is wired in a follow-up |
-| **Hermes** | per-profile SQLite `<profile-dir>/state.db` (`~/.hermes/state.db` for `default`, `~/.hermes/profiles/<profile>/state.db` for named profiles) | `on_session_finalize` capture available for operator wiring | `--source hermes` reads ended sessions from explicitly allowed profiles |
+| **Hermes** | per-profile SQLite `<profile-dir>/state.db` (`~/.hermes/state.db` for `default`, `~/.hermes/profiles/<profile>/state.db` for named profiles) | `sessions.id` | last persisted assistant reply at `on_session_finalize` or from ended sessions with `--source hermes` |
 
 Set the finalize shell-hook command to `bash /path/to/himmel/scripts/luna/backfill-sessions.sh --hermes-finalize --hermes-profile himmel_agent` for an approved `himmel_agent` profile. Use `--hermes-dir` for a non-default store root and provide the normal Luna vault configuration. The adapter checks the event's profile against Hermes' routed `HERMES_HOME` and uses the stored session folder for scope checks. On CLI `/new`, Hermes can fire finalize before flushing an interrupted turn, so capture uses the latest eligible reply it has already persisted.
 
-For past sessions, run `bash scripts/luna/backfill-sessions.sh --source hermes --all --hermes-profile himmel_agent --dry-run` with the approved profile names. Repeat `--hermes-profile` for each approved profile. The Hermes summary counts a refused store once without opening it and counts refused rows in allowed stores individually. Sessions missing trustworthy owner or folder metadata are refused. Both routes use the shared note writer and ledger and produce mechanical notes.
+For past sessions, run `bash scripts/luna/backfill-sessions.sh --source hermes --all --hermes-profile himmel_agent --dry-run` with the approved profile names. Repeat `--hermes-profile` for each approved profile. The Hermes summary counts a refused store once and counts refused rows in allowed stores individually. Sessions missing trustworthy owner or folder metadata are refused. On Linux and macOS, the adapter reads a private temporary snapshot of the approved database and WAL. It skips a store when either file changes during the copy. Both routes use the shared note writer and ledger and produce mechanical notes.
 
 The scope check runs first and fails closed (`scope-skip`): any session whose
 folder (including linked git worktree primaries, symlinks, `turn_context.cwd`,
