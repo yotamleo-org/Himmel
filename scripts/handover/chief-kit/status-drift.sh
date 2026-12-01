@@ -86,7 +86,8 @@
 #                     cited from another repo, read under a budget and the DELIVERED_MAX cap (a read that fails leaves the
 #                     key unchecked: no row, one HEALTH row). Gates 1-5 are one jq pass each over every candidate. The
 #                     ledger is --owed-bucket, else <handover root>/<USER_SLUG>/<repo name>; a missing or unreadable
-#                     ledger or spool is a HEALTH row, never an empty one
+#                     ledger, or an unreadable spool, is a HEALTH row, never an empty one; a spool file that does not exist
+#                     is an empty spool (owed-closed tickets then wait for their spool row)
 #   HEALTH            an input is unreadable or saturated, the log is unwritable
 #                     or carries a disabled row, or a status is unknown
 # The last line is `sdrift=<n>:<sig8>` (n rows that are not wait rows, sig8 over every sorted row), or
