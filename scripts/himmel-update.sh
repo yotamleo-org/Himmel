@@ -4529,3 +4529,4 @@ case "$STATUS_luna_template" in
 esac
 gap_audit_offer_safe
 report_session_restart_required
+[ ! -f "$ROOT/scripts/proof/run.sh" ] || bash "$ROOT/scripts/proof/run.sh" </dev/null || true
