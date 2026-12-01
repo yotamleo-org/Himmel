@@ -175,6 +175,28 @@ test("a fixture run reaches no tracker of its own, only a stub it names", () => 
   expect(named).toContain("Fleet orchestration");
 });
 
+const SLOW_CALLS = join(scratch, "slow-calls.log");
+const SLOW = stub("slow.js", `
+require("node:fs").appendFileSync(${JSON.stringify(SLOW_CALLS)}, process.argv.slice(3).join(" ") + "\\n");
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+console.log(process.argv[3] + "\\tBug\\tTo Do\\tTitle of " + process.argv[3]);`);
+
+test("nine keys the mirror lacks all get their titles inside the default budget", () => {
+  rmSync(SLOW_CALLS, { force: true });
+  const keys = Array.from({ length: 9 }, (_, i) => `HIMMEL-${7011 + i}`);
+  const r = withCli(SLOW, () => briefTextCounted(`Filed ${keys.join(" ")} for you`, MIRROR, "PR"));
+  expect(r.unresolved).toEqual([]);
+  for (const k of keys) expect(r.text).toContain(`${k} (Title of ${k})`);
+  expect(readFileSync(SLOW_CALLS, "utf8").split("\n").filter(Boolean).sort()).toEqual(keys.map((k) => `${k} --short`));
+});
+
+test("a key the budget ran out on is told apart from a key the tracker failed on", () => {
+  expect(withCli(DEAD, () => briefTextCounted("HIMMEL-7002 is stuck", MIRROR, "PR")).timedOut).toEqual([]);
+  expect(withCli(WRONG_KEY, () => briefTextCounted("HIMMEL-7007 is stuck", MIRROR, "PR")).timedOut).toEqual([]);
+  expect(withCli(HANG, () => briefTextCounted("HIMMEL-7008 is stuck", MIRROR, "PR", 300)).timedOut).toEqual(["HIMMEL-7008"]);
+  expect(withCli(DEAD, () => briefTextCounted("HIMMEL-7004 and HIMMEL-7005", MIRROR, "PR", 0)).timedOut).toEqual(["HIMMEL-7004", "HIMMEL-7005"]);
+});
+
 test("a spent tracker budget stops the lookups: the remaining keys stay bare and no call is made", () => {
   rmSync(CALLS, { force: true });
   const r = withCli(RECORDING, () => briefTextCounted("HIMMEL-7004 and HIMMEL-7005", MIRROR, "PR", 0));

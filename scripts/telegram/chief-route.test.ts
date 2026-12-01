@@ -1033,6 +1033,19 @@ test("HIMMEL-10583 controls: resolved keys report nothing, two unresolved keys m
   expect(routeLog(r).some((l) => / title-unresolved report-failed /.test(l))).toBe(true);
 });
 
+test("a CLI error asks for a mirror and login check, a lookup that ran out of time says so and goes to the monitor only", async () => {
+  const failed = await route(["operator", "HIMMEL-7002 is stuck"], { env: { HIMMEL_JIRA_CLI: DEAD_CLI } });
+  expect(reports(failed.r)[0].text).toContain("check the Jira mirror sync and the Jira CLI login");
+  expect(reports(failed.r)[0].text).not.toContain("ran out of time");
+
+  const slow = await route(["operator", "HIMMEL-7002 is stuck"], { env: { HIMMEL_JIRA_CLI: HANG_CLI } });
+  expect(reports(slow.r)).toHaveLength(1);
+  expect(reports(slow.r)[0].text).toContain("HIMMEL-7002");
+  expect(reports(slow.r)[0].text).toContain("ran out of time");
+  expect(reports(slow.r)[0].text).not.toMatch(/mirror sync|login/);
+  expect(operatorOutbox(slow.r).map((m) => m.text)).toEqual(["HIMMEL-7002 is stuck"]);
+});
+
 test("HIMMEL-10583 a report that names a salus key goes to the operator chat, never the monitoring group", async () => {
   const x = await route(["operator", "SALUS-1 is stuck"], { env: { HIMMEL_JIRA_CLI: DEAD_CLI, JIRA_PROJECT_KEY: "SALUS" } });
   expect(x.code).toBe(0);
