@@ -9,6 +9,8 @@
 #   [enforced: <name>]   <name> is a row of the generated table
 #                        (scripts/lint/list-enforced-rules.sh --names)
 #   [prose]              nothing enforces it: the escalation backlog
+# Beyond the bullets: every `[enforced: <name>]` token anywhere else outside a code fence
+# and the `## graphify` section (a paragraph rule, a table cell) must also name a row.
 # Why: an agent cannot tell a hard rule from a soft one, and an operator cannot prune
 # prose safely; the tag makes both answers a grep. Doctrine: docs/internals/context-architecture.md.
 #
@@ -54,17 +56,22 @@ fail=0
 for f in "${FILES[@]}"; do
     out="$(LC_ALL=C awk -v file="$f" -v namesfile="$names" '
         BEGIN { while ((getline n < namesfile) > 0) known[n] = 1 }
-        function check(   tag, name) {
+        function check() {
             if (start == 0) return
             if (last !~ /\[(prose|enforced:[^]]*)\][[:space:]]*$/) {
                 printf "%s:%d: rule line has no [enforced: <name>] or [prose] tag: %s\n", file, start, first; bad = 1
-            } else if (match(last, /\[enforced:[^]]*\][[:space:]]*$/)) {
-                tag = substr(last, RSTART, RLENGTH); name = tag
-                sub(/^\[enforced:[[:space:]]*/, "", name); sub(/\][[:space:]]*$/, "", name)
-                if (name == "") { printf "%s:%d: empty [enforced: ] tag: %s\n", file, start, first; bad = 1 }
-                else if (!(name in known)) { printf "%s:%d: [enforced: %s] is not a row of the enforced-rule table\n", file, start, name; bad = 1 }
             }
             start = 0
+        }
+        function tokens(line,   rest, tag, name) {
+            rest = line
+            while (match(rest, /\[enforced:[^]]*\]/)) {
+                tag = substr(rest, RSTART, RLENGTH); name = tag
+                sub(/^\[enforced:[[:space:]]*/, "", name); sub(/[[:space:]]*\]$/, "", name)
+                if (name == "") { printf "%s:%d: empty [enforced: ] tag\n", file, NR; bad = 1 }
+                else if (!(name in known)) { printf "%s:%d: [enforced: %s] is not a row of the enforced-rule table\n", file, NR, name; bad = 1 }
+                rest = substr(rest, RSTART + RLENGTH)
+            }
         }
         /^```/ { check(); fence = !fence; next }
         fence { next }
@@ -74,6 +81,7 @@ for f in "${FILES[@]}"; do
             next
         }
         skip { next }
+        { tokens($0) }
         /^[[:space:]]*$/ { check(); next }
         /^[-*][[:space:]]/ { check(); start = NR; first = substr($0, 1, 70); last = $0; next }
         start { last = $0 }

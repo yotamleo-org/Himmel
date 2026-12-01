@@ -12,6 +12,8 @@
 #   8. empty tag name [enforced: ]                              -> exit 1
 #   9. missing file                                             -> exit 2
 #  10. the real tagged files pass
+#  11. a paragraph rule tagged with an unknown hook -> 1; with a real hook -> 0 (control)
+#  12. an unknown tag mid-line in a bullet -> 1; fenced or graphify paragraph tags stay ignored (cases 5, 6)
 #
 # Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
@@ -74,6 +76,7 @@ put fence.md '# t
 
 ```text
 - an example bullet in a fence
+A fenced paragraph. [enforced: no-such-hook]
 ```'
 run "$T/fence.md"
 if [ "$RC" -eq 0 ]; then pass "fenced bullets ignored -> 0"; else fail "fence exit $RC: $OUT"; fi
@@ -85,6 +88,8 @@ put graphify.md '## rules
 ## graphify
 
 - upstream owned, untagged
+
+Upstream paragraph. [enforced: no-such-hook]
 
 ## after
 
@@ -99,6 +104,22 @@ if [ "$RC" -eq 1 ] && has "no-such-hook"; then pass "unknown hook name -> 1"; el
 put empty.md '- Rule. [enforced: ]'
 run "$T/empty.md"
 if [ "$RC" -eq 1 ]; then pass "empty tag name -> 1"; else fail "empty tag exit $RC: $OUT"; fi
+
+put para-bad.md '# t
+
+A paragraph rule that no bullet carries. [enforced: no-such-hook]'
+run "$T/para-bad.md"
+if [ "$RC" -eq 1 ] && has "para-bad.md:3"&& has "no-such-hook"; then pass "paragraph rule, unknown hook -> 1"; else fail "paragraph unknown exit $RC: $OUT"; fi
+
+put para-ok.md '# t
+
+A paragraph rule naming a real hook. [enforced: block-alpha]'
+run "$T/para-ok.md"
+if [ "$RC" -eq 0 ]; then pass "paragraph rule, real hook -> 0"; else fail "paragraph real exit $RC: $OUT"; fi
+
+put mid-bad.md '- A bullet that names a hook mid-line [enforced: no-such-hook] and then ends tagged. [prose]'
+run "$T/mid-bad.md"
+if [ "$RC" -eq 1 ] && has "no-such-hook"; then pass "mid-line unknown tag in a bullet -> 1"; else fail "mid-line exit $RC: $OUT"; fi
 
 run "$T/nope.md"
 if [ "$RC" -eq 2 ]; then pass "missing file -> 2"; else fail "missing file exit $RC"; fi

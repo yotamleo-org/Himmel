@@ -37,6 +37,17 @@ cat > "$T/hooks.json" <<'EOF'
 }}
 EOF
 
+cat > "$T/plugin-hooks.json" <<'EOF'
+{"hooks": {
+  "PreToolUse": [
+    {"matcher": "Bash", "hooks": [{"type": "command",
+      "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" \"${CLAUDE_PLUGIN_ROOT}/hooks/block-gamma.sh\""}]},
+    {"matcher": "Bash", "hooks": [{"type": "command",
+      "command": "command -p sh \"${CLAUDE_PLUGIN_ROOT}/hooks/run-node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/run-hook-with-bash.js\" --optional \"$CLAUDE_PROJECT_DIR/scripts/hooks/guard-delta.sh\""}]}
+  ]
+}}
+EOF
+
 cat > "$T/precommit.yaml" <<'EOF'
 repos:
   - repo: local
@@ -58,12 +69,14 @@ EXPECT='| name | event | matcher |
 | block-beta | PreToolUse | Bash |
 | block-alpha | PreToolUse | Edit|Write |
 | session-run-hook | PostToolUse | Agent |
+| block-gamma | PreToolUse | Bash |
+| guard-delta | PreToolUse | Bash |
 | gate-one | pre-commit | - |
 | gate-two | pre-push | - |
 | gate-two | commit-msg | - |
 | gate-three | pre-commit | - |'
 
-OUT="$(bash "$GEN" --settings "$T/hooks.json" --precommit "$T/precommit.yaml" 2>&1)"; RC=$?
+OUT="$(bash "$GEN" --settings "$T/hooks.json" --plugin-hooks "$T/plugin-hooks.json" --precommit "$T/precommit.yaml" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ]; then pass "fixture config exits 0"; else fail "fixture config exit $RC: $OUT"; fi
 if [ "$OUT" = "$EXPECT" ]; then
     pass "fixture table matches expected"
@@ -72,15 +85,21 @@ else
     printf '%s\n%s\n%s\n%s\n' '--- expected' "$EXPECT" '--- got' "$OUT"
 fi
 
-OUT2="$(bash "$GEN" --settings "$T/hooks.json" --precommit "$T/precommit.yaml" 2>&1)"
+OUT2="$(bash "$GEN" --settings "$T/hooks.json" --plugin-hooks "$T/plugin-hooks.json" --precommit "$T/precommit.yaml" 2>&1)"
 if [ "$OUT" = "$OUT2" ]; then pass "output is deterministic"; else fail "output differs between runs"; fi
 
-OUT="$(bash "$GEN" --settings "$T/missing.json" --precommit "$T/precommit.yaml" 2>&1)"; RC=$?
+OUT="$(bash "$GEN" --settings "$T/missing.json" --plugin-hooks "$T/plugin-hooks.json" --precommit "$T/precommit.yaml" 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ]; then pass "missing settings file fails closed (exit 2)"; else fail "missing settings exit $RC"; fi
 
 echo '{ not json' > "$T/bad.json"
-OUT="$(bash "$GEN" --settings "$T/bad.json" --precommit "$T/precommit.yaml" 2>&1)"; RC=$?
+OUT="$(bash "$GEN" --settings "$T/bad.json" --plugin-hooks "$T/plugin-hooks.json" --precommit "$T/precommit.yaml" 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ]; then pass "malformed settings fails closed (exit 2)"; else fail "malformed settings exit $RC"; fi
+
+OUT="$(bash "$GEN" --settings "$T/hooks.json" --plugin-hooks "$T/bad.json" --precommit "$T/precommit.yaml" 2>&1)"; RC=$?
+if [ "$RC" -eq 2 ]; then pass "malformed plugin hooks fails closed (exit 2)"; else fail "malformed plugin hooks exit $RC"; fi
+
+OUT="$(bash "$GEN" --names 2>&1 | grep -x guard-subagent-model)"
+if [ "$OUT" = "guard-subagent-model" ]; then pass "real names list the plugin-only guard-subagent-model"; else fail "guard-subagent-model missing from the real names"; fi
 
 OUT="$(bash "$GEN" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ]; then pass "real tree config parses"; else fail "real tree exit $RC: $OUT"; fi
