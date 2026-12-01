@@ -1,6 +1,5 @@
 /.claude/worktrees
 .env
-# Every copy made beside .env holds its secrets; only the example is tracked.
 .env.*
 !.env.example
 scripts/jira/dist/

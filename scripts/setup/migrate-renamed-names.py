@@ -119,7 +119,6 @@ def rewrite_env(text, envs):
 
 
 def mask_env(text):
-    """The preview form of an env file: a NAME= line keeps only its name, any other line keeps nothing."""
     out = []
     for line in text.splitlines():
         m = re.match(r"\s*(?:export\s+)?[A-Za-z_]\w*=", line)
@@ -128,7 +127,6 @@ def mask_env(text):
 
 
 def mask_settings(text):
-    """The preview form of a settings file: every value under an "env" key is hidden, at any depth."""
     def walk(v, hidden):
         if isinstance(v, dict):
             return {k: walk(x, hidden or k == "env") for k, x in v.items()}
