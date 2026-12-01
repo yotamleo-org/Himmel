@@ -97,6 +97,10 @@ run 'claude-opus-5-5[1m]' "$ROOT/$A"
 silent "an id with a suffix"
 run 'claude-opus-5[1m]' "$ROOT/$A"
 expect "an older id with a suffix" 3
+run Claude-Opus-5 "$ROOT/$A"
+expect "a mixed-case older id" 3
+run OPUS "$ROOT/$A"
+silent "a mixed-case alias"
 run anthropic/claude-opus-5.5 "$ROOT/$A"
 silent "a vendor prefix"
 run anthropic/claude-opus-5 "$ROOT/$A"

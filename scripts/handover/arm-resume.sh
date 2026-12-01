@@ -259,6 +259,10 @@
 #      replay of a (handover, reset) pair whose arm already FIRED is NOT an
 #      error: it exits 0 without arming (the limit-resume key). A pair whose
 #      arm never fired (cancelled, reaped) re-arms.
+#   25 prompt-target refused — the model is older than the version the Launch
+#      preamble of docs/handover/afk-mode.md is written for, or the record of
+#      target versions cannot be read. Launch the model the message names, or
+#      set PROMPT_TARGET_OK=1 in the launching shell to arm it anyway.
 #   77 test-run refused — a test on the station tried to install a real crontab
 #      entry or at job, or (hard removal only) to remove a superseded one
 #      (scripts/lib/test-run-guard, exit 77); nothing was scheduled or removed.
@@ -986,6 +990,12 @@ fi
 # exits before the banner, and the tests inspect the dry-run output). stdout,
 # not stderr -- this is a report, not an error.
 echo "arm-resume: $MODEL_REASON"
+
+if ! _pt_out="$(bash "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lib/prompt-target.sh" check --model "$MODEL" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../docs/handover/afk-mode.md" 2>&1)"; then
+    echo "ERR arm-resume: ${_pt_out:-prompt-target.sh gave no answer}" >&2
+    exit 25
+fi
+[ -z "$_pt_out" ] || echo "arm-resume: $_pt_out"
 
 # --context resolution (default re-pinned):
 # the ONLY structural fix for a station silently running a 1M window on

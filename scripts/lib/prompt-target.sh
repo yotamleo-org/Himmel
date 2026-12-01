@@ -86,7 +86,8 @@ cmd_check() {
     need_record
     # shellcheck source=scripts/lib/current-models.sh
     . "$HERE/current-models.sh" || stop "cannot compare: current-models.sh cannot be loaded"
-    value="${model%\[1m\]}"
+    value="$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]')"
+    value="${value%\[1m\]}"
     value="${value##*/}"
     case "$value" in
         opus|sonnet|haiku|fable)
