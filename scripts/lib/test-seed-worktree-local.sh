@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2015
+# selector: tree-scan
 set -uo pipefail
 
 W=$(cd "$(dirname "$0")/../.." && pwd) || exit 1
@@ -165,6 +166,17 @@ env -u HIMMEL_REPO PATH="$core_bin:$isolated" bash "$copy" "$adopted" "$wt" >"$w
 [ "$rc" = 0 ] && [ "$(trio_n "$wt" 2>/dev/null)" = 3 ] && pass "the adopter's copy seeds with no himmel tree on PATH or HIMMEL_REPO" \
   || fail "the adopter's copy seeds with no himmel tree on PATH or HIMMEL_REPO" "rc=$rc $(cat "$work/o")"
 [ ! -e "$adopted/scripts/lib/wire-pretooluse-hooks.sh" ] && pass "control: the adopter tree has no hook-set source to fall back to" || fail "control: the adopter tree has a hook-set source"
+
+dry_adopt() { ( cd "$adopted" && PATH="$nd:$core_bin:$rest" env -u CLAUDECODE bash "$W/scripts/adopt.sh" --scope project --target "$adopted" --profile core --skip-hooks --dry-run ) 2>&1; }
+replace_line='would replace scripts/lib/seed-worktree-local.sh '
+out=$(dry_adopt); rc=$?
+[ "$rc" = 0 ] && ! grep -qF "$replace_line" <<<"$out" && pass "a dry run on an adopted sandbox reports no replacement of the seed script" \
+  || fail "a dry run on an adopted sandbox reports no replacement of the seed script" "rc=$rc $(grep -F "$replace_line" <<<"$out")"
+cp "$copy" "$work/seed.installed" && cp "$SEED" "$copy" || die "swap the installed seed script"
+out=$(dry_adopt); rc=$?
+[ "$rc" = 0 ] && grep -qF "$replace_line" <<<"$out" && pass "a dry run reports a replacement when the installed copy is the raw source" \
+  || fail "a dry run reports a replacement when the installed copy is the raw source" "rc=$rc"
+cp "$work/seed.installed" "$copy" || die "restore the installed seed script"
 
 ( cd "$adopted" && git add -A >/dev/null 2>&1; git commit -q --no-verify -m install >/dev/null 2>&1 || true )
 if ( cd "$adopted" && PATH="$nd:$core_bin:$rest" bash scripts/worktree.sh feat/seeded --no-install ) >"$work/wtsh.log" 2>&1; then

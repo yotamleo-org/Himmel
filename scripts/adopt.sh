@@ -487,7 +487,7 @@ copy_recorded() {
     fi
   elif [ "$op" = replace ]; then
     if [[ $DRY_RUN -eq 1 ]]; then
-      cmp -s "${COPY_SRC:-$HIMMEL_ROOT/$f}" "$dest" || echo "  would replace $f (backed up to $(prov_dir)/provenance-backups/)"
+      copy_matches "$f" "$dest" || echo "  would replace $f (backed up to $(prov_dir)/provenance-backups/)"
     else
       # the ledger stores the canonical path (/private/var on macOS), $dest the logical one: match the canonical path
       phys="$(_prov_abs_path "$dest" 2>/dev/null || printf '%s' "$dest")"
@@ -534,13 +534,25 @@ copy_portable() {
   done
 }
 
-copy_seed_script() {
-  local f="$1" set built rc=0
-  if [[ $DRY_RUN -eq 1 ]]; then copy_recorded "$f" exec; return; fi
+render_seed_script() {
+  local set
   set=$(bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --print-hook-set) || return 1
+  SEED_SET="$set" awk '/^SEED_HOOK_SET_JSON=/ { print "SEED_HOOK_SET_JSON=\047" ENVIRON["SEED_SET"] "\047"; next } { print }' \
+    "$HIMMEL_ROOT/$1"
+}
+
+copy_matches() {
+  case "$1" in
+    scripts/lib/seed-worktree-local.sh) render_seed_script "$1" | cmp -s - "$2" ;;
+    *) cmp -s "$HIMMEL_ROOT/$1" "$2" ;;
+  esac
+}
+
+copy_seed_script() {
+  local f="$1" built rc=0
+  if [[ $DRY_RUN -eq 1 ]]; then copy_recorded "$f" exec; return; fi
   built=$(mktemp "${TMPDIR:-/tmp}/adopt-seed.XXXXXX") || return 1
-  if SEED_SET="$set" awk '/^SEED_HOOK_SET_JSON=/ { print "SEED_HOOK_SET_JSON=\047" ENVIRON["SEED_SET"] "\047"; next } { print }' \
-      "$HIMMEL_ROOT/$f" > "$built" && grep -q "^SEED_HOOK_SET_JSON='\[" "$built" && chmod +x "$built"; then
+  if render_seed_script "$f" > "$built" && grep -q "^SEED_HOOK_SET_JSON='\[" "$built" && chmod +x "$built"; then
     COPY_SRC="$built" copy_recorded "$f" exec || rc=$?
   else
     echo "ERROR: cannot write the hook-set list into $f (no SEED_HOOK_SET_JSON line was rewritten)" >&2
