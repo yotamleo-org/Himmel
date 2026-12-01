@@ -336,29 +336,14 @@ fi
 # ---------------------------------------------------------------------------
 # Temp files (cleaned up on exit)
 # ---------------------------------------------------------------------------
-TMP_JSONL_LIST="$(mktemp -t backfill-jl.XXXXXXXX 2>/dev/null)" || {
-    if [ "$SRC_HERMES" = true ]; then
-        printf 'backfill: cannot create private Hermes scratch file\n' >&2
-        exit 1
-    fi
-    TMP_JSONL_LIST="/tmp/backfill-jl-$$"
-}
 # Per-vault session_id set cache: one file per resolved vault_hash,
 # holding the session_id of every note already in that vault's sessions/ tree.
 TMP_VAULTSETS_DIR="$(tmpdir 2>/dev/null)" || {
-    if [ "$SRC_HERMES" = true ]; then
-        rm -f "$TMP_JSONL_LIST"
-        printf 'backfill: cannot create private Hermes scratch directory\n' >&2
-        exit 1
-    fi
-    TMP_VAULTSETS_DIR="/tmp/backfill-vsets-$$"
+    printf 'backfill: cannot create private scratch directory\n' >&2
+    exit 1
 }
-# The literal fallback path must actually EXIST (tmpdir creates its dir; the
-# fallback string does not) — otherwise every set-file write fails silently and
-# the dedup no-ops for the whole run.
-[ -d "$TMP_VAULTSETS_DIR" ] || mkdir -p "$TMP_VAULTSETS_DIR" 2>/dev/null || true
+TMP_JSONL_LIST="$TMP_VAULTSETS_DIR/entries"
 _cleanup() {
-    rm -f "$TMP_JSONL_LIST" 2>/dev/null || true
     rm -rf "$TMP_VAULTSETS_DIR" 2>/dev/null || true
 }
 trap _cleanup EXIT
