@@ -4579,9 +4579,12 @@ variable names a lane, and a Claude payload never carries the key. The
 Antigravity chain also runs `check-cr-marker-on-pr-create.sh` and
 `block-fork-sync-pr.sh`, so a granted `gh pr create` meets the same review marker
 and fork-sync checks as on Codex. In a salus (patient-data) scope
-`block-agy-salus-egress.sh` refuses a push whatever the grant says. The T3 PR
-tools stay refused; a grant opens only the shell shape. A grant lifts the hook,
-not a sandbox. On the Codex **exec lane** the `workspace-write` sandbox keeps the
+`block-agy-salus-egress.sh` refuses a push and a `gh pr create`, however many
+blanks or tabs separate the words, whatever the grant says. Naming the
+lane also makes `net-read` grantable on Antigravity: default off, the operator's
+own switch, the same one shape and host lists as on Codex. The T3 PR tools stay
+refused; a grant opens only the shell shape. A grant lifts the hook, not a
+sandbox. On the Codex **exec lane** the `workspace-write` sandbox keeps the
 network off and the checkout's git directory read-only, so a granted push or
 fetch still fails there. A full-access T3 Codex thread runs `dangerFullAccess`,
 with no such sandbox, so do not treat a Codex grant as inert there.

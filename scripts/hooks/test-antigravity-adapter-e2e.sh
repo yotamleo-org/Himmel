@@ -1483,6 +1483,21 @@ jq --arg n acme/fixture '. += [{nwo:$n, upstream:"up/fixture", himmel_branch:"ma
 assert_deny "LG8 a fork-sync gh pr create is refused (head names another owner)" "block-fork-sync-pr" \
     "$(lg_cmd 'gh pr create --head up:main --title T')" "${LGENV[@]}"
 cp "$TMP/adapters.saved" "$LGFIX/scripts/guardrails/himmel-adapters.json"
+
+LG_FETCH='curl -q -g -sS https://example.com/a'
+lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
+mkdir -p "$TMP/salus-ws"; : > "$TMP/salus-ws/.salus"
+for c in "$LG_PUSH" "$LG_CREATE"; do
+    assert_deny "LG10 grants on, a salus workspace: $c stays denied" "block-agy-salus-egress" \
+        "$(make_pre run_command "$(jq -cn --arg c "$c" '{CommandLine:$c}')" "$LGWT" "$(jq -cn --arg w "$TMP/salus-ws" '[$w]')")" "${LGENV[@]}"
+done
+assert_deny "LG9 net-read not granted: the exact fetch shape is denied" "network CLIs are refused" "$(lg_cmd "$LG_FETCH")" "${LGENV[@]}"
+printf '{"lane_grants":{"antigravity":["net-read"]},"lane_grants_hosts":{"antigravity":{"allow":["example.com"]}}}\n' > "$LGCFG"
+assert_pass "LG9 net-read granted: the exact shape on a listed host passes" "$(lg_cmd "$LG_FETCH")" "${LGENV[@]}"
+assert_deny "LG9 net-read granted: an unlisted host is denied" "network CLIs are refused" \
+    "$(lg_cmd 'curl -q -g -sS https://other.example.net/a')" "${LGENV[@]}"
+assert_deny "LG9 net-read granted: another shape is denied" "network CLIs are refused" \
+    "$(lg_cmd 'curl -q -g -sSL https://example.com/a')" "${LGENV[@]}"
 rm -f "$LGCFG"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
