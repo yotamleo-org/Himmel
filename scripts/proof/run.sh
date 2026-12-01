@@ -169,16 +169,16 @@ run_check() {
 }
 
 run_all() {
-    local tickets key rows failed=0
+    local tickets failed=0
+    local -a ticket
     ROWS="$(bash "$OWE" list --bucket "$BUCKET" --all --json)" || return 1
     tickets="$(jq -r '[.[] | select((.closed | not) and ((.key // "") | test("^[A-Z][A-Z0-9]*-[0-9]+$"))
             and ((.kind == "proof" and (.action // "") == "") or (.kind == "step" and .actor == "proof")))]
         | group_by(.key)[] | [.[0].key, (map(select(.kind == "proof")) + map(select(.kind != "proof")) | map(.id + ":" + .kind) | join(" "))]
         | join(" ")' <<< "$ROWS")" || return 1
-    while read -r key rows <&3; do
-        [ -n "$key" ] || continue
-        # shellcheck disable=SC2086
-        run_ticket "$key" $rows || failed=1
+    while read -r -a ticket <&3; do
+        [ "${#ticket[@]}" -gt 1 ] || continue
+        run_ticket "${ticket[@]}" || failed=1
     done 3<<< "$tickets"
     return "$failed"
 }
