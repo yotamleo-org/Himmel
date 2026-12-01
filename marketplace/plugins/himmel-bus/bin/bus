@@ -15,7 +15,7 @@ import * as edges from '../lib/edges.mjs';
 const USAGE = `usage: bus register <name> --role worker|chief|judge|consult [--chief <c>] [--pair <worker>] [--predecessor <old>]
        bus bind <name> <pid> | rebind <name> <pid> | adopt <new-chief> | succeed <new-chief> | status <name> | peers
        bus send <to> <body-file> [--re <n>] [--summary <text>] [--doc <handover doc>]
-       bus wait [--timeout <seconds, default 300>]   (prints {"event":"bus-wake"} and exits 0 when a record is undelivered and not read by hand; exit 3 on timeout)
+       bus wait [--timeout <seconds, default 300>]   (prints {"event":"bus-wake"} and exits 0 when a record is undelivered and not read by hand, or the log is about to halt; exit 3 on timeout)
        bus unread <name>   (1 when a record is undelivered and not read by hand, or the log is about to halt, else 0; a presence flag, read-only, for the idle waker)
        bus tip <name>      (the newest record number, 0 for an empty log; read-only, for the idle waker)
        bus status [--unacked] [--for <chief>] | gc`;

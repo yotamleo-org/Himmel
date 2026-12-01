@@ -457,7 +457,7 @@ c="$(ncalls)"
 : > "$BROOT/log/legX.jsonl"; : > "$BROOT/cur/legX"; rm -rf "$BROOT/seen"
 printf '1\n' > "$BUSV"
 brun 25 100 "$BROOT" bg
-sleep 0.5
+w=0; while [ "$(ncalls)" -lt 1 ] && [ "$w" -lt 100 ]; do sleep 0.1; w=$((w + 1)); done
 mkdir -p "$BROOT/seen"; printf '[1]' > "$BROOT/seen/legX"
 wait "$BPID"
 c="$(ncalls)"
