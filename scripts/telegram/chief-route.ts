@@ -2394,13 +2394,15 @@ function sealedClosureSources(rows: Rows, scope: ClosureScope, rounds: LedgerRow
 async function restoreClosure(specs: string, scope: ClosureScope, rows: Rows): Promise<void> {
   const files = await closureFiles(specs, scope.key, true, scope.preimage);
   const rounds = rows.filter(r => r.row === "round");
-  const sealed = new Set(rounds.map(r => String(r.return_sha)));
-  const kept = new Set([...rounds.map(r => String(r.verdict_path)), ...sealedClosureSources(rows, scope, rounds)]);
+  const isReturn = (path: string) => CRITIC_NAME.test(basename(path)) || CRITIC_FILE.test(basename(path));
+  const kept = new Set(sealedClosureSources(rows, scope, rounds).filter(path => !isReturn(path)));
   for (const path of files) {
-    if (kept.has(path) || !CRITIC_NAME.test(basename(path)) && !CRITIC_FILE.test(basename(path))) continue;
-    if (!(await lstat(path)).isFile()) continue;
+    if (!isReturn(path) || !(await lstat(path)).isFile()) continue;
     const read = pinnedRead(path);
-    if ("bytes" in read && sealed.has(returnSha(read.bytes.toString("utf8")))) kept.add(path);
+    if (!("bytes" in read)) continue;
+    const sum = returnSha(read.bytes.toString("utf8"));
+    const tracked = Object.hasOwn(scope.preimage, path);
+    if (rounds.some(r => r.return_sha === sum && (!tracked || r.verdict_path === path))) kept.add(path);
   }
   const originals = new Map<string, Uint8Array>();
   for (const [path, sum] of Object.entries(scope.preimage)) {

@@ -4161,6 +4161,43 @@ test("J11676 restore keeps a sealed return from before a reset", async () => {
   expect(existsSync(s2Scope(t))).toBe(false);
 });
 
+test.each(["appended", "deleted", "replaced with another return"])("K11676 restores every pre-image hash when a return is %s", async (damage) => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const scope = JSON.parse(readFileSync(s2Scope(t), "utf8"));
+  const verdict = `${t.a}.critic-spec-r5.md`;
+  if (damage === "appended") s2Append(verdict, 1);
+  else if (damage === "deleted") unlinkSync(verdict);
+  else cpSync(`${t.a}.critic-plan-r5.md`, verdict);
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(existsSync(verdict)).toBe(true);
+  for (const [path, hash] of Object.entries(scope.preimage)) expect(sha(readFileSync(path, "utf8")), path).toBe(hash);
+  const writer = await s2Pack(t, "--writer");
+  expect(writer.err).toBe("");
+  expect(writer.out).toContain(`CLOSURE-FIX ${CAP_KEY} spec r6`);
+});
+
+test("K11676 a sealed round six from epoch zero does not protect epoch one's unsealed edits", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
+  const quote = "start this ticket over from scratch";
+  decide(t.specs, 906, `${CAP_KEY} operator: ${quote}\n`);
+  expect((await verb(true, "round-reset", CAP_KEY, "--decision", "906", "--quote", quote, "--specs", t.specs)).err).toBe("");
+  for (const n of [1, 2, 3, 4, 5]) {
+    const findings = n === 5 ? MAJOR : [];
+    expect((await sealOn(`${t.a}.critic-r${n}-spec.md`, [t.a], verdictFor("SPEC", findings), ...findings)).err).toBe("");
+  }
+  expect(await status(t.specs)).toMatchObject({ epoch: 1, spec: 5 });
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const scope = JSON.parse(readFileSync(s2Scope(t), "utf8"));
+  expect(scope).toMatchObject({ epoch: 1, round: 6 });
+  s2Append(t.a, 41);
+  expect((await s2Pack(t)).err).toContain(`${t.a}: 41 changed lines`);
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  for (const [path, hash] of Object.entries(scope.preimage)) expect(sha(readFileSync(path, "utf8")), path).toBe(hash);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
 test("J11676 reprints a pack after the other critic writes its allowed return", async () => {
   const t = await roundTree(MAJOR, MAJOR);
   expect((await s2Pack(t, "--writer")).err).toBe("");
