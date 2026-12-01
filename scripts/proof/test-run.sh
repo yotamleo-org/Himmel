@@ -165,7 +165,7 @@ check "... closes nothing" 1 "$(open_n PRJ-12)"
 check "... and is never a FAIL" 0 "$(lines_n PRJ-12 ' FAIL ')"
 rmdir "$LATEST"
 run_proofs
-check "a later PASS on the same day keeps its own output file" 2 "$(sed -n 's/^PROOF .* //p' "$JIRA_DIR/PRJ-12" | sort -u | grep -c .)"
+check "a later PASS on the same day keeps its own output file" 2 "$(sed -n 's/^PROOF .* //p' "$JIRA_DIR/PRJ-12" | sort -u | while read -r f; do cat "$f"; done | grep -c '^ok$')"
 
 OWE_NOW_EPOCH=$((OWE_NOW_EPOCH + 86400))
 run_proofs
@@ -182,8 +182,8 @@ HIMMEL_BUCKET_DIR="$W/none" bash "$P/scripts/proof/run.sh" >/dev/null 2>&1
 check "a station with no bucket exits 0" 0 "$?"
 mkdir -p "$W/empty"
 : > "$W/empty/owed.jsonl"
-HIMMEL_BUCKET_DIR="$W/empty" bash "$P/scripts/proof/run.sh" >/dev/null 2>&1
-check "a ledger with no proof obligation exits 0" 0 "$?"
+out="$(HIMMEL_BUCKET_DIR="$W/empty" bash "$P/scripts/proof/run.sh" 2>&1)"
+check "a ledger with no proof obligation exits 0 and says nothing" "0 " "$? $out"
 HANDOVER_DIR="$W/state" USER_SLUG=tester bash "$P/scripts/proof/run.sh" >/dev/null 2>&1
 check "the bucket is found from the handover root and the user slug" 0 "$(open_n PRJ-11)"
 
