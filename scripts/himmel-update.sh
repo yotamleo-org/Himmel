@@ -436,27 +436,35 @@ update_hermes() {
 # restart failure (a stale-but-running gateway beats an aborted update).
 
 review_panels_in_flight() {
-    local rows
+    local rows pid args word exact i script line proc="${HIMMEL_UPDATE_PROC_ROOT:-/proc}"
+    local -a argv
     rows=$(ps -ww -eo pid=,args= 2>/dev/null) || return 1
-    awk '
-        $2 !~ /(^|\/)(ba)?sh$/ { next }
-        {
-            i = 3
-            while (i <= NF && $i ~ /^[-+]/) {
-                if ($i ~ /^-[a-zA-Z]*c/) next
-                i += ($i ~ /^[-+][a-zA-Z]*[oO]$/) ? 2 : 1
-            }
-            if ($i ~ /^\//)
-                while (i < NF && $i !~ /\.sh$/ && $(i + 1) !~ /^[-\/.]/) i++
-        }
-        $i !~ /(^|\/)(critic-panel|panel-first-pass|critic-first-pass)\.sh$/ { next }
-        {
-            n = split($i, part, "/"); line = "pid " $1 " " part[n]
-            for (j = i + 1; j < NF; j++)
-                if ($j == "--branch" || $j == "--head") line = line " " $j " " $(j + 1)
-            print line
-        }
-    ' <<< "$rows"
+    while read -r pid args; do
+        case "$args" in *critic-panel.sh*|*panel-first-pass.sh*|*critic-first-pass.sh*) ;; *) continue ;; esac
+        argv=() exact=0
+        if [ -r "$proc/$pid/cmdline" ]; then
+            while IFS= read -r -d '' word; do argv+=("$word"); exact=1; done 2>/dev/null < "$proc/$pid/cmdline"
+        fi
+        [ "$exact" = 1 ] || read -r -a argv <<< "$args"
+        case "${argv[0]##*/}" in bash|sh) ;; *) continue ;; esac
+        i=1
+        while [[ ${argv[i]-} == [-+]* ]]; do
+            [[ ${argv[i]} =~ ^-[a-zA-Z]*c ]] && continue 2
+            [[ ${argv[i]} =~ ^[-+][a-zA-Z]*[oO]$ ]] && i=$((i + 1))
+            i=$((i + 1))
+        done
+        if [ "$exact" = 0 ]; then
+            while [ "$i" -lt "${#argv[@]}" ] && [[ ${argv[i]} != *.sh ]]; do i=$((i + 1)); done
+        fi
+        script=${argv[i]-}; script=${script##*/}
+        case "$script" in critic-panel.sh|panel-first-pass.sh|critic-first-pass.sh) ;; *) continue ;; esac
+        line="pid $pid $script"
+        for ((i = i + 1; i < ${#argv[@]}; i++)); do
+            case "${argv[i]}" in --branch|--head) line="$line ${argv[i]} ${argv[i + 1]-}" ;; esac
+        done
+        printf '%s\n' "$line"
+    done <<< "$rows"
+    return 0
 }
 
 wait_for_review_panels() {

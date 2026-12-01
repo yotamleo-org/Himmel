@@ -163,6 +163,7 @@ cat "$PS_STUB_FILE"
 exit 0
 EOF
 chmod +x "$suite_systemctl_dir/ps"
+export HIMMEL_UPDATE_PROC_ROOT="$tmp/proc"; mkdir -p "$HIMMEL_UPDATE_PROC_ROOT"
 if [ "$(command -v ps)" != "$suite_systemctl_dir/ps" ]; then
   echo "FAIL: sentinel — ps resolved to '$(command -v ps)', not the suite stub"
   echo "FAILED"
@@ -779,7 +780,20 @@ restarts=$(grep -c -- '--user restart' "$tmp/stub-between23e/systemctl.log" 2>/d
 expect_restarts "panel starting between two unit restarts -> the second is held" 1
 check "only the unit not yet restarted is left pending" "run: systemctl --user restart $GW1\$" "$(printf '%s\n' "$out" | tail -n 1)"
 
+mk_proc_argv() {
+  local pid="$1"; shift
+  mkdir -p "$HIMMEL_UPDATE_PROC_ROOT/$pid"
+  printf '%s\0' "$@" > "$HIMMEL_UPDATE_PROC_ROOT/$pid/cmdline"
+}
+mk_proc_argv 5006 bash ./deploy scripts/cr/critic-panel.sh
+mk_proc_argv 5007 bash /opt/deploy scripts/cr/critic-panel.sh
+mk_proc_argv 4305 bash "./My Work/scripts/cr/critic-panel.sh" --branch feat/rel
+run_gw_case rel23f 0 " 4305 bash ./My Work/scripts/cr/critic-panel.sh --branch feat/rel"
+expect_restarts "relative script path with a space (exact argv) -> no restart" 0
+run_gw_case rel23g 0 " 4306 bash ./My Work/scripts/cr/critic-panel.sh --branch feat/nop"
+expect_restarts "relative script path with a space, argv unreadable -> no restart" 0
 run_gw_case idle24 600 \
+  " 5007 bash /opt/deploy scripts/cr/critic-panel.sh" \
   " 5001 vim scripts/cr/critic-panel.sh" \
   " 5002 grep -n x scripts/cr/panel-first-pass.sh" \
   " 5003 claude --model m run bash scripts/cr/critic-panel.sh and report" \
