@@ -120,7 +120,7 @@ server keys with the same 18-tool map, so audit rows carry a class; its destruct
 
 **Bypass.** `T3_THREAD_TOOLS_OK=1` lifts the refusal, as it does every rule of the guard, and prints the allow to
 stderr. It also lifts a merge that the shell route's GO and trust-path gates would refuse. It reaches a hook three
-ways: the T3 app's own launching shell (every thread of that T3 run on Claude, Codex, Grok and Cursor), a provider
+ways: the T3 app's own launching shell (every thread of that T3 run on Claude, Codex, Grok and Grok Build), a provider
 instance whose environment carries it (picked by the operator in the T3 UI, never by an agent), and a terminal
 session launched with it. The Antigravity adapter scrubs every `*_OK` variable, so there nothing lifts it.
 

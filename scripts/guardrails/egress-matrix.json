@@ -60,7 +60,7 @@
     "atlassian-mcp": { "region": "US", "note": "The hosted Atlassian remote MCP server (https://mcp.atlassian.com/v1/mcp). Only the initialize handshake and tools/list are permitted; every tools/call stays denied" },
     "openai-chatgpt": { "region": "US", "note": "Dots, the operator's external personal assistant on OpenAI ChatGPT, reaching the qmd MCP read service. Receives the full text of every search result and document it reads. Distinct from openai-codex (the codex claudex lane): no codex cell carries over to this provider" },
     "xai-grokbot": { "region": "US", "note": "Grokbot, the operator's external personal assistant on xAI, reaching the qmd MCP read service. Receives the full text of every search result and document it reads" },
-    "cursor": { "region": "US", "note": "The Cursor harness (T3 driver `cursor`, Cursor agent sessions). Receives whatever its session reads or writes. Opened for salus inference only by decision 1375 R2, and for the same verdict as anthropic on every other corpus and purpose by the operator ruling of 2026-11-28 (gmail, voice-audio and adopter-repo extraction stay denied)" },
+    "cursor": { "region": "US", "note": "The Grok Build harness (provider id and T3 driver `cursor`, Grok Build agent sessions). Receives whatever its session reads or writes. Opened for salus inference only by decision 1375 R2, and for the same verdict as anthropic on every other corpus and purpose by the operator ruling of 2026-11-28 (gmail, voice-audio and adopter-repo extraction stay denied)" },
     "grok-harness": { "region": "US", "note": "The xAI Grok harness (T3 driver `grok`, xAI Grok agent sessions). The id is deliberately not `grok`: hermes resolves `--provider grok` to its xai API provider, so a `grok` salus allow would let `invoke.sh --provider grok` reach xAI through the hermes lane. Receives whatever its session reads or writes. Distinct from xai-grokbot, the external assistant that reaches the qmd MCP read service: no xai-grokbot cell carries over. Opened for salus inference only by decision 1375 R2, and for the same verdict as anthropic on every other corpus and purpose by the operator ruling of 2026-11-28 (gmail, voice-audio and adopter-repo extraction stay denied)" },
     "copilot-cli": { "region": "US", "note": "The GitHub Copilot CLI harness (lane id copilot-cli, dispatched through scripts/copilot/dispatch-copilot.sh). Receives whatever its session reads or writes. Opened for salus inference only by decision 1375 R2, and for the same verdict as anthropic on every other corpus and purpose by the operator ruling of 2026-11-28 (gmail, voice-audio and adopter-repo extraction stay denied)" }
   },
@@ -131,7 +131,7 @@
     {
       "corpus": "salus", "provider": "cursor", "purpose": "inference",
       "verdict": "allow",
-      "why": "Operator ruling 2026-11-26 (decision 1375 R2): the Cursor harness may take salus work, inference only. This opens the egress fence only. Every other purpose stays on the hard salus wildcard below"
+      "why": "Operator ruling 2026-11-26 (decision 1375 R2): the Cursor harness, now Grok Build (provider cursor), may take salus work, inference only. This opens the egress fence only. Every other purpose stays on the hard salus wildcard below"
     },
     {
       "corpus": "salus", "provider": "grok-harness", "purpose": "inference",
@@ -572,7 +572,7 @@
     {
       "corpus": "handover-state", "provider": "cursor", "purpose": "*",
       "verdict": "allow",
-      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The Cursor harness gets the anthropic verdict on handover-state for every purpose. Opens the egress fence only"
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The Cursor harness, now Grok Build (provider cursor), gets the anthropic verdict on handover-state for every purpose. Opens the egress fence only"
     },
     {
       "corpus": "handover-state", "provider": "grok-harness", "purpose": "*",
@@ -635,7 +635,7 @@
     {
       "corpus": "luna-clippings", "provider": "cursor", "purpose": "*",
       "verdict": "allow",
-      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The Cursor harness gets the anthropic verdict on luna-clippings for every purpose. Opens the egress fence only"
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The Cursor harness, now Grok Build (provider cursor), gets the anthropic verdict on luna-clippings for every purpose. Opens the egress fence only"
     },
     {
       "corpus": "luna-clippings", "provider": "grok-harness", "purpose": "*",
@@ -714,7 +714,7 @@
     {
       "corpus": "luna-personal", "provider": "cursor", "purpose": "*",
       "verdict": "allow",
-      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The Cursor harness gets the anthropic verdict on luna-personal for every purpose. Opens the egress fence only"
+      "why": "Operator ruling 2026-11-28: \"yes everywhree, and this should be true for all provides that are: agy, claude, copilot, cursor, grok, gpt\", then \"no, i want all of the provider above to be able to run full himmel inside t3code\". The Cursor harness, now Grok Build (provider cursor), gets the anthropic verdict on luna-personal for every purpose. Opens the egress fence only"
     },
     {
       "corpus": "luna-personal", "provider": "grok-harness", "purpose": "*",

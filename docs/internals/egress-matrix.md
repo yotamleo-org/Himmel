@@ -84,7 +84,7 @@ Semantics.)*
   receipts remain separate work; these matrix cells do not provision keys,
   start sessions or prove that a launcher enforces the policy.
 - **Provider policy — T3 provider parity (operator ruling
-  2026-11-28).** `google-antigravity`, `openai-codex`, `copilot-cli`, `cursor`
+  2026-11-28).** `google-antigravity`, `openai-codex`, `copilot-cli`, `cursor` (Grok Build)
   and `grok-harness` get the **same verdict as `anthropic` on every corpus and
   purpose**, so a worker on any of them runs a normal himmel task inside T3
   Code. Operator ruling, verbatim: "yes everywhree, and this should be true for
