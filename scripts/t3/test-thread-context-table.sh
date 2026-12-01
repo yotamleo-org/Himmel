@@ -81,4 +81,32 @@ if [[ "$rows" != "$expected" ]]; then
     printf 'FAIL: fleet entry from a foreign project can wake the chief\n' >&2
     fails=$((fails + 1))
 fi
+printf '%s\n' '{"workers":[{"t3_thread":"t3"},{"t3_thread":"foreign-1"}]}' > "$work/explicit.fleet.json" || exit 1
+rows=$(bash "$HERE/thread-context-table.sh" --doc "$T3_SEND_PROJECT/chief.md" --over-limit --manifest "$work/explicit.fleet.json") || rows=""
+if [[ "$rows" != $'HIMMEL-1\tt3\t3\tcodex/fixture\tcodex_worker\t285000\t250000\t0' ]]; then
+    printf 'FAIL: explicit fleet manifest did not override the sibling\n' >&2
+    fails=$((fails + 1))
+fi
+
+mkdir "$work/no-flock" || exit 1
+for tool in bash python3 sqlite3 dirname sh cat rm; do
+    bin=$(command -v "$tool") || exit 1
+    ln -s "$bin" "$work/no-flock/$tool" || exit 1
+done
+for expected in 'scanned_threads=7 cached_threads=0' 'scanned_threads=0 cached_threads=7'; do
+    if ! PATH="$work/no-flock" T3_CTX_CACHE="$work/portable.json" bash "$HERE/thread-context-table.sh" --json --stats > "$work/rows" 2> "$work/stats" ||
+       ! grep -Fx "$expected" "$work/stats" || ! jq -e 'length == 7' "$work/rows"; then
+        cat "$work/stats" >&2
+        printf 'FAIL: project cache cannot be used without the flock executable\n' >&2
+        fails=$((fails + 1))
+        break
+    fi
+done
+mkdir "$work/fenced.json.cache-lock" || exit 1
+if ! T3_CTX_CACHE="$work/fenced.json" bash "$HERE/thread-context-table.sh" --json --stats > "$work/rows" 2> "$work/stats" ||
+   ! grep -Fx 'scanned_threads=7 cached_threads=0' "$work/stats" || ! jq -e 'length == 7' "$work/rows" ||
+   [ -e "$work/fenced.json" ]; then
+    printf 'FAIL: a lock failure must return fresh rows without writing the cache\n' >&2
+    fails=$((fails + 1))
+fi
 exit "$fails"

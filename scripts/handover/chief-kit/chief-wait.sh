@@ -3746,6 +3746,8 @@ t3_context_step() {
     [ -n "$console_doc" ] || return 1
     [ -z "${CHIEF_WAIT_TICK:-}" ] || [ -n "${CHIEF_WAIT_T3_CTX:-}" ] || return 1
     context_defaults_off && return 1
+    local ctx_args=(--doc "$console_doc" --over-limit)
+    [ -z "$legs_from" ] || ctx_args+=(--manifest "$legs_from")
     state="$inbox.wait.t3ctx.state"
     fail="$inbox.wait.t3ctx.fail"
     now="$(stuck_now)"
@@ -3759,7 +3761,7 @@ t3_context_step() {
         case "$last" in ''|*[!0-9]*) last=0 ;; esac
         [ "$((now - last))" -ge 900 ] || return 1
     fi
-    out="$(timeout -k 2 "$tmo" bash "${CHIEF_WAIT_T3_CTX:-$REPO/scripts/t3/thread-context-table.sh}" --doc "$console_doc" --over-limit </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code is handled below
+    out="$(timeout -k 2 "$tmo" bash "${CHIEF_WAIT_T3_CTX:-$REPO/scripts/t3/thread-context-table.sh}" "${ctx_args[@]}" </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code is handled below
     case "$rc" in
         0) rm -f "$fail" ;;
         3|4) return 1 ;;

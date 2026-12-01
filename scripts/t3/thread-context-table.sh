@@ -7,11 +7,14 @@ project="$(bash "$HERE/thread-list.sh" --project)" || exit 2
 command -v python3 >/dev/null 2>&1 || exit 2
 exec python3 - "$HERE/../lanes/plugin-profiles.json" "$project" "$@" <<'PY'
 import argparse
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import re
+import select
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -87,11 +90,13 @@ ORDER BY t.updated_at DESC, t.thread_id
 """)
 
 
-def fleet_ids(doc):
-    manifest = doc.with_suffix(".fleet.json")
-    if not manifest.exists():
+def fleet_ids(doc, manifest):
+    try:
+        fleet = json.loads((manifest or doc.with_suffix(".fleet.json")).read_text())
+    except FileNotFoundError:
+        if manifest is not None:
+            raise
         return set()
-    fleet = json.loads(manifest.read_text())
     workers = fleet.get("workers")
     if workers is None:
         workers = fleet.get("legs", [])
@@ -138,44 +143,86 @@ def project_scope(project):
     )"""
 
 
-def project_rows(scope):
-    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    cache = Path(os.environ.get("T3_CTX_CACHE") or state / "himmel/t3-context-cache.json")
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    with cache.with_name(cache.name + ".lock").open("a") as lock:
-        subprocess.run(["flock", "-w", "2", str(lock.fileno())], pass_fds=(lock.fileno(),), check=True)
+@contextmanager
+def cache_lock(cache):
+    prim = Path(sys.argv[1]).parent.parent / "lib/prim.sh"
+    lock_path = cache.with_name(cache.name + ".cache-lock")
+    # with_lock owns the mutex until its callback sees EOF. The readiness byte
+    # lets the Python caller bound acquisition without timing out the scan.
+    command = '. "$1" && with_lock "$2" bash -c \'printf 1; read -r line || :\''
+    try:
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        holder = subprocess.Popen(
+            ["bash", "-c", command, "context-cache-lock", str(prim), str(lock_path)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        yield False
+        return
+    with holder:
+        acquired = False
+        try:
+            readable, _, _ = select.select([holder.stdout], [], [], 2)
+            acquired = bool(readable and holder.stdout.read(1) == b"1")
+            if acquired:
+                yield True
+                return
+        finally:
+            holder.stdin.close()
+            if not acquired and holder.poll() is None:
+                try:
+                    os.killpg(holder.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+    yield False
+
+
+def scan_project(scope, cache):
+    cached = {}
+    if cache is not None:
         try:
             data = json.loads(cache.read_text())
             cached = data["rows"] if data["db"] == str(db.resolve()) else {}
-        except (FileNotFoundError, ValueError, KeyError, TypeError):
-            cached = {}
-        catalog = query(f"""SELECT t.thread_id, t.updated_at, t.active_provider_thread_id AS provider_thread_id,
-                                  {REVISIONS}
-                           FROM {THREADS} t
-                           LEFT JOIN {PROVIDERS} pth ON pth.provider_thread_id = t.active_provider_thread_id
-                           WHERE {VISIBLE} AND {scope}
-                           ORDER BY t.updated_at DESC, t.thread_id""")
-        current_ids = {row["thread_id"] for row in catalog}
-        cached = {key: value for key, value in cached.items() if key in current_ids}
-        scanned = 0
-        hits = 0
-        for offset in range(0, len(catalog), 50):
-            changed = []
-            for entry in catalog[offset:offset + 50]:
-                key = entry["thread_id"]
-                if key in cached and all(field in cached[key] and cached[key][field] == value
-                                         for field, value in entry.items()):
-                    hits += 1
-                else:
-                    changed.append(key)
-                    cached.pop(key, None)
-            if changed:
-                batch = details(f"{scope} AND t.thread_id IN ({ids(changed)})", cache_revisions=True)
-                cached.update((row["thread_id"], row) for row in batch)
-                scanned += len(batch)
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    catalog = query(f"""SELECT t.thread_id, t.updated_at, t.active_provider_thread_id AS provider_thread_id,
+                               {REVISIONS}
+                        FROM {THREADS} t
+                        LEFT JOIN {PROVIDERS} pth ON pth.provider_thread_id = t.active_provider_thread_id
+                        WHERE {VISIBLE} AND {scope}
+                        ORDER BY t.updated_at DESC, t.thread_id""")
+    current_ids = {row["thread_id"] for row in catalog}
+    cached = {key: value for key, value in cached.items() if key in current_ids}
+    scanned = 0
+    hits = 0
+    for offset in range(0, len(catalog), 50):
+        changed = []
+        for entry in catalog[offset:offset + 50]:
+            key = entry["thread_id"]
+            if key in cached and all(field in cached[key] and cached[key][field] == value
+                                     for field, value in entry.items()):
+                hits += 1
+            else:
+                changed.append(key)
+                cached.pop(key, None)
+        if changed:
+            batch = details(f"{scope} AND t.thread_id IN ({ids(changed)})", cache_revisions=True)
+            cached.update((row["thread_id"], row) for row in batch)
+            scanned += len(batch)
+            if cache is not None:
                 save_cache(cache, cached)
-        rows = [cached[key] for entry in catalog if (key := entry["thread_id"]) in cached]
+    rows = [cached[key] for entry in catalog if (key := entry["thread_id"]) in cached]
     return rows, scanned, hits
+
+
+def project_rows(scope):
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    cache = Path(os.environ.get("T3_CTX_CACHE") or state / "himmel/t3-context-cache.json")
+    with cache_lock(cache) as acquired:
+        if not acquired:
+            print("thread-context-table: cache lock unavailable; reading without cache", file=sys.stderr)
+        return scan_project(scope, cache if acquired else None)
 
 
 def render(rows, args, registry, owned):
@@ -216,11 +263,14 @@ def main():
     mode.add_argument("--table", action="store_true")
     mode.add_argument("--json", action="store_true")
     parser.add_argument("--doc", type=Path)
+    parser.add_argument("--manifest", type=Path)
     parser.add_argument("--over-limit", action="store_true")
     parser.add_argument("--stats", action="store_true")
     args = parser.parse_args(sys.argv[3:])
     if args.over_limit and (not args.doc or args.table or args.json):
         parser.error("--over-limit requires --doc and emits wake rows")
+    if args.manifest and not args.doc:
+        parser.error("--manifest requires --doc")
     project = Path(sys.argv[2])
     if args.doc:
         if not args.doc.is_file():
@@ -232,7 +282,7 @@ def main():
     if not shutil.which(sqlite) or not db.is_file():
         return 3
     registry = json.loads(Path(sys.argv[1]).read_text())
-    owned = fleet_ids(args.doc) if args.doc else set()
+    owned = fleet_ids(args.doc, args.manifest) if args.doc else set()
     scope = project_scope(project)
     if args.doc:
         rows = details(f"{scope} AND t.thread_id IN ({ids(sorted(owned))})") if owned else []
