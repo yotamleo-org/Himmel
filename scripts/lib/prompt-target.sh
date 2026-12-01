@@ -24,9 +24,9 @@ stop() {
 need_record() {
     command -v jq > /dev/null 2>&1 || stop "cannot compare: jq is required"
     [ -r "$RECORD" ] || stop "cannot compare: $RECORD cannot be read"
-    jq -e '
+    jq -e -s '
         def version: type == "string" and test("^[0-9]{1,5}([.][0-9]{1,5})?$");
-        (.surfaces | type == "array" and length > 0) and all(.surfaces[];
+        length == 1 and (.[0].surfaces | type == "array" and length > 0) and all(.[0].surfaces[];
             (.file | type == "string" and . != "")
             and ((.copies // []) | type == "array" and all(.[]; type == "string"))
             and (.targets | type == "object" and length > 0 and all(keys[]; IN("haiku", "sonnet", "opus", "fable", "gpt", "gemini")))

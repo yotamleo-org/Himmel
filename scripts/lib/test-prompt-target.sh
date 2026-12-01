@@ -197,6 +197,12 @@ write_record
 jq '.surfaces[0].targets = {opsu: {tuned_for: "5.5", checked: "5.5"}}' "$tmp/targets.json" > "$tmp/t2" && mv "$tmp/t2" "$tmp/targets.json"
 run claude-opus-5 "$ROOT/$A"
 expect "a misspelled family" 2
+{ printf '{"surfaces":[]}\n'; cat "$tmp/targets.json"; } > "$tmp/t2"
+write_record
+cat "$tmp/targets.json" >> "$tmp/t2"
+mv "$tmp/t2" "$tmp/targets.json"
+run claude-opus-5-5 "$ROOT/$A"
+expect "two JSON objects in the record" 2
 rm -f "$tmp/targets.json"
 run claude-opus-5-5 "$ROOT/$A"
 expect "a missing record" 2

@@ -27,7 +27,7 @@ report() {
 . "$HERE/../lib/current-models.sh" || { bad "current-models.sh does not source"; finish; }
 
 for f in "$RECORD" "$SITES" "$ALIASES"; do
-  jq -e . "$f" > /dev/null 2>&1 || { bad "${f#"$TREE"/} is missing or malformed"; finish; }
+  jq -e -s 'length == 1 and (.[0] | type == "object")' "$f" > /dev/null 2>&1 || { bad "${f#"$TREE"/} is missing or malformed"; finish; }
 done
 
 # shellcheck disable=SC2016
@@ -224,6 +224,10 @@ rejects "an alias table that moves fable to 5.1 fails" "rule 5: docs/handover/af
 fresh
 sed 's/^model: haiku$/model: sonnet/' "$base/.claude/agents/edit-runner.md" > "$tmp/root/.claude/agents/edit-runner.md"
 rejects "a copies file on another family's alias fails" "rule 5: .claude/agents/edit-runner.md: model sonnet is not a family of its row"
+
+fresh
+cat "$base/$REC" >> "$tmp/root/$REC"
+rejects "two JSON objects in the record fail" "scripts/models/prompt-targets.json is missing or malformed"
 
 fresh
 edit $REC '.surfaces[0].sent_by = []'
