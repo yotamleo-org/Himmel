@@ -117,6 +117,12 @@ out="$(jq -r '.surfaces[] | (.targets | keys | join(",")) as $fams | (.copies //
 done 2>&1)"
 report "rule 5" "$out"
 
+out="$(jq -r '.surfaces[].sent_by[] | select(. != "agent-tool")' "$RECORD" | sort -u | while IFS= read -r f; do
+  if [ ! -f "$TREE/$f" ]; then printf '%s is not a file\n' "$f"
+  elif ! grep -q -F 'prompt-target.sh' "$TREE/$f"; then printf '%s does not name prompt-target.sh\n' "$f"; fi
+done 2>&1)"
+report "rule 6" "$out"
+
 if [ "$#" -eq 0 ]; then
   named="$(git -C "$TREE" grep -l -F 'prompt-targets.json')"
 else
@@ -218,6 +224,12 @@ rejects "checked below tuned_for fails" "rule 1: docs/handover/worker-preface.md
 fresh
 rm -f "$tmp/root/scripts/cr/floor-reviewer.md"
 rejects "a row whose file is gone fails" "rule 1: scripts/cr/floor-reviewer.md is gone"
+
+fresh
+printf '#!/bin/sh\n' > "$tmp/root/scripts/cr/claude-floor-review.sh"
+rejects "a sent_by script that does not name the reader fails" "rule 6: scripts/cr/claude-floor-review.sh does not name prompt-target.sh"
+rm -f "$tmp/root/scripts/cr/claude-floor-review.sh"
+rejects "a sent_by script that is gone fails" "rule 6: scripts/cr/claude-floor-review.sh is not a file"
 
 fresh
 printf '#!/bin/sh\njq . scripts/models/prompt-targets.json\n' > "$tmp/root/scripts/lib/second-reader.sh"
