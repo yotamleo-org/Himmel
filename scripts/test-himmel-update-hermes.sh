@@ -763,8 +763,10 @@ expect_restarts "critic-first-pass.sh in flight -> no restart" 0
 check "critic-first-pass.sh is named in the pending step" "pending: .*pid 4301 critic-first-pass\\.sh" "$out"
 run_gw_case space23c 0 " 4302 bash /srv/J Smith/himmel/scripts/cr/critic-panel.sh --branch feat/sp"
 expect_restarts "script path with a space -> no restart" 0
+check "the spaced path is named in the pending step" "pending: .*pid 4302 critic-panel\\.sh --branch feat/sp" "$out"
 run_gw_case opt23d 0 " 4303 bash -O extglob -o pipefail scripts/cr/critic-panel.sh --branch feat/o"
 expect_restarts "shell options that take an argument -> no restart" 0
+check "the optioned shell is named in the pending step" "pending: .*pid 4303 critic-panel\\.sh --branch feat/o" "$out"
 
 mk_moved_checkout between23e
 mk_systemctl_stub "$tmp/stub-between23e" "$GW3" "$GW1"
@@ -782,7 +784,8 @@ run_gw_case idle24 600 \
   " 5002 grep -n x scripts/cr/panel-first-pass.sh" \
   " 5003 claude --model m run bash scripts/cr/critic-panel.sh and report" \
   " 5004 bash /w/scripts/cr/test-critic-panel.sh" \
-  " 5005 bash -c cd /w && ls scripts/cr/critic-panel.sh"
+  " 5005 bash -c cd /w && ls scripts/cr/critic-panel.sh" \
+  " 5006 bash ./deploy scripts/cr/critic-panel.sh"
 expect_restarts "no panel in flight -> restart happens (control)" 1
 if [ ! -s "$sleepstub/sleep.log" ]; then echo "ok: no panel in flight -> no wait"; else echo "FAIL: waited with no panel in flight"; fail=1; fi
 

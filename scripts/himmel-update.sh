@@ -446,7 +446,8 @@ review_panels_in_flight() {
                 if ($i ~ /^-[a-zA-Z]*c/) next
                 i += ($i ~ /^[-+][a-zA-Z]*[oO]$/) ? 2 : 1
             }
-            while (i <= NF && $i !~ /\.sh$/) i++
+            if ($i ~ /^\//)
+                while (i < NF && $i !~ /\.sh$/ && $(i + 1) !~ /^[-\/.]/) i++
         }
         $i !~ /(^|\/)(critic-panel|panel-first-pass|critic-first-pass)\.sh$/ { next }
         {
