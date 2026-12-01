@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PLATFORM GUARD: The chief kit is Linux-only
-# (pgrep, atq, /tmp suite locks, and claudex/konsole); this Bash 3.2 suite
+# (pgrep, atq, suite locks, and claudex/konsole); this Bash 3.2 suite
 # exercises that platform-specific script.
 # shellcheck disable=SC2154  # fails is set by the sourced tick-test-fixture.sh
 # test-tick-forks.sh -- the per-document loops of a tick fork a bounded number of external

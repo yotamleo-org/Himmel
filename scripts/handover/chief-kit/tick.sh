@@ -3718,7 +3718,7 @@ rm_launch_run() {
 }
 rf_stem="${console_doc##*/}"
 rf_stem="${rf_stem%.md}"
-rf_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
+rf_dir="${TICK_STATE_DIR:-${HOME:-${TMPDIR:-.}}/.himmel/state}"
 rf_files=0
 [ -z "$rf_stem" ] || rf_files=1
 if [ "$tick_fast" != 1 ] && [[ "$rm_rel" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
