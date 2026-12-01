@@ -116,9 +116,9 @@ operator-chain row), `MAIN_REF_TRANSACTION_OK` (a commit on local main),
 primary checkout, which holds the daemon and the live hooks) and
 `UNEXPANDED_FILE_PATH_OK` (it turns off the raw-path check every file guard behind
 it relies on, so a go would grant the other floor guards' targets by a padded
-path). Six more floor rows
+path). Seven more floor rows
 name switches outside the registry: `GH_ADMIN_MERGE_OK`,
-`GRAPHIFY_SALUS_LOCAL_OK` and the four offline-mode switches
+`GRAPHIFY_SALUS_LOCAL_OK`, `PROMPT_TARGET_OK` and the four offline-mode switches
 `SECURITY_REVIEW_NO_FETCH`, `PLATFORMS_TESTED_NO_FETCH`,
 `TEMPLATE_VERSION_NO_FETCH` and `DOC_GUARD_NO_FETCH`, which skip a push gate when
 no base ref resolves. They are not registered, so a request naming one is refused

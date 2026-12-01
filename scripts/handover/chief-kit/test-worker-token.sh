@@ -40,17 +40,25 @@ bucket() {
 }
 mkdoc() { printf '# worker\n\n## Results (newest at the bottom)\n\n- 09:00 LIVE — started\n' > "$1"; }
 bullet() { printf -- '- 10:00 SUCCESSION accepted: %s replaces X\n' "$2" >> "$1"; }
-rows() { [ -f "$REC" ] && wc -l < "$REC" | tr -d ' ' || echo 0; }
-nev() { [ -f "$REC" ] && jq -R 'fromjson? | select(.event == "'"$1"'")' -c "$REC" 2>/dev/null | wc -l | tr -d ' ' || echo 0; }
+events() {
+    jq -Rsc '[split("\n")[] | fromjson?] as $rows | $rows[] | . as $row
+        | select((.event == "confirm" and .gen == 1 and .v == 1
+            and any($rows[]; .stem == $row.stem and .event == "mint" and .v == 2)) | not)' "$REC"
+}
+rows() { [ -f "$REC" ] && events | wc -l | tr -d ' ' || echo 0; }
+nev() { [ -f "$REC" ] && events | jq -c --arg e "$1" 'select(.event == $e)' | wc -l | tr -d ' ' || echo 0; }
 
 bucket
 t1="$(wt mint "$D" Y-N1)"; rc=$?
 eq "WT1b: mint succeeds before the doc exists (rc 0)" "$rc" 0
 matches "WT1b: the token is the dispatch prefix plus 8 hex" "$t1" 'Y-N1-[0-9a-f]{8}'
+eq "WT1b: dispatch writes two raw rows" "$(wc -l < "$REC" | tr -d ' ')" 2
 t1b="$(wt mint "$D" Y-N1)"; rc=$?
 eq "WT1b: a second mint with no doc is rc 0" "$rc" 0
 eq "WT1b: and prints the same token" "$t1b" "$t1"
 eq "WT1b: and writes one row only" "$(rows)" 1
+eq "WT1b: repeat keeps two raw rows" "$(wc -l < "$REC" | tr -d ' ')" 2
+eq "WT1b: fence precedes the v2 dispatch" "$(jq -r '[.v,.event,.gen,(.kind // "-")] | @tsv' "$REC")" "$(printf '1\tconfirm\t1\t-\n2\tmint\t1\tdispatch')"
 mkdoc "$D"
 wt mint "$D" Y-N1 >/dev/null; rc=$?
 eq "WT1d: mint once the doc exists is refused (rc 4)" "$rc" 4
@@ -215,7 +223,7 @@ wt current "$D" >/dev/null
 eq "WT9c: a clean record prints no note" "$(err)" ""
 printf '{"v":1,"stem":"HIMMEL-1-N2-torn' >> "$REC"
 eq "WT9: a torn last line is skipped and the other stems read" "$(wt current "$D")" "$t1"
-has "WT9: with a note naming its line" "$(err)" "line 2"
+has "WT9: with a note naming its line" "$(err)" "line 3"
 D2="$B/HIMMEL-2-N2-other-2026-01-01.md"
 u1="$(wt mint "$D2" Y-N2)"; rc=$?
 eq "WT9b: mint after a torn line is rc 0" "$rc" 0
@@ -238,9 +246,10 @@ eq "WT13c: and the token is keyed on the bucket's absolute path, not the root" "
 bucket; t1="$(wt mint "$D" Y-N1)"; mkdoc "$D"; t2="$(wt rotate "$D" --to "$S")"; bullet "$D" "$S"
 wt current "$D" >/dev/null; wt set "$D" 1 >/dev/null
 eq "WT5b: the history holds all four row kinds" \
-    "$(jq -r '.event + ":" + (.kind // "")' "$REC" 2>/dev/null | tr '\n' ' ')" "mint:dispatch mint:rotate confirm: set: "
+    "$(jq -r '.event + ":" + (.kind // "")' "$REC" 2>/dev/null | tr '\n' ' ')" "confirm: mint:dispatch mint:rotate confirm: set: "
 bad_keys="$(jq -r '
     (if .event == "mint" then ["at","event","gen","keyid","kind","prefix","stem","to","v"]
+     elif .event == "confirm" and .gen == 1 and .v == 1 then ["at","event","gen","keyid","prefix","stem","v"]
      elif .event == "confirm" then ["at","event","gen","keyid","stem","v"]
      else ["at","by","event","gen","keyid","stem","v"] end) as $want
     | select((keys | sort) != $want) | .event' "$REC" 2>&1)"
@@ -262,7 +271,10 @@ eq "WT6: block-read-secrets.sh denies a Read of the GO key" "$rc" 2
 hook "$B/worker-tokens.jsonl"; rc=$?
 eq "WT6c: a Read of the record is allowed" "$rc" 0
 
-writers() { (cd "$1" && git grep "$2" -l -F 'worker-tokens.jsonl' -- scripts) 2>/dev/null | sort; }
+OLDER_FIXTURE="scripts/handover/chief-kit/fixtures/red-control/worker-token.pre-v2.sh"
+writers() {
+    (cd "$1" && git grep "$2" -l -F 'worker-tokens.jsonl' -- scripts ":(exclude,literal)$OLDER_FIXTURE") 2>/dev/null | sort
+}
 eq "WT4: only worker-token.sh and its suite name the record" "$(writers "$REPO" --untracked)" \
     "scripts/handover/chief-kit/test-worker-token.sh
 scripts/handover/chief-kit/worker-token.sh"
@@ -320,6 +332,186 @@ wt rotate "$D" >/dev/null; eq "rotate without --to is a usage error (rc 2)" "$?"
 wt rotate "$D" --to 'a b' >/dev/null; eq "a chief name with a space is a usage error (rc 2)" "$?" 2
 wt mint "$D" 'x"y' >/dev/null; eq "a prefix with a quote is a usage error (rc 2)" "$?" 2
 wt set "$D" 01 >/dev/null; eq "a malformed generation is a usage error (rc 2)" "$?" 2
+
+fixture_mac() {
+    bash -c '. "$1"; go_msg_mac "$2" "$3"' _ "$REPO/scripts/lib/go-gate.sh" "$@"
+}
+mac8() { local h; h="$(fixture_mac himmel-retask-v1 "$1")" || return 1; printf '%s' "${h:0:8}"; }
+kid_of() { local h; h="$(fixture_mac himmel-retask-keyid-v1 -)" || return 1; printf '%s' "${h:0:8}"; }
+v1row() {
+    jq -cn --arg s "${D##*/}" --arg k "$(kid_of)" --argjson g "$1" --arg kind "$2" --arg to "$3" \
+        '{v:1,stem:($s|rtrimstr(".md")),gen:$g,event:"mint",kind:$kind,prefix:"Y-N1",to:$to,keyid:$k}'
+}
+fence() {
+    jq -cn --arg s "${D##*/}" --arg k "$1" --arg p "$2" \
+        '{v:1,stem:($s|rtrimstr(".md")),gen:1,event:"confirm",prefix:$p,keyid:$k}'
+}
+ROOT20="$HANDOVER_DIR"
+mkdir -p "$WORK/inline/handovers" "$WORK/unrelated" "$WORK/nowhere"
+git init -q "$WORK/inline" || exit 1
+ln -s "$ROOT20" "$WORK/root-link"
+forms=(unset "$ROOT20" "$ROOT20/u" bucket "$WORK/unrelated" "$WORK/root-link")
+form() (
+    local root="$1"; shift
+    cd "$WORK/inline" || exit 1
+    case "$root" in
+        unset) env -u HANDOVER_DIR bash "$SUT" "$@" 2>"$WORK/err" ;;
+        bucket) HANDOVER_DIR="$B" wt "$@" ;;
+        *) HANDOVER_DIR="$root" wt "$@" ;;
+    esac
+)
+legacy() {
+    local root="$1" key="$B" stem="${D##*/}"
+    case "$root" in
+        bucket) key=. ;;
+        "$ROOT20"|"$WORK/root-link") key="${B#"$ROOT20"/}" ;;
+        "$ROOT20/u") key="${B#"$ROOT20/u"/}" ;;
+    esac
+    printf 'Y-N1-%s' "$(mac8 "$key/${stem%.md}|$2")"
+}
+physical() { local stem="${D##*/}"; printf 'Y-N1-%s' "$(mac8 "$B/${stem%.md}|$1")"; }
+
+for mintform in "${forms[@]}"; do
+    bucket
+    expected="$(physical 1)"
+    eq "WT20: mint under $mintform uses the physical bucket" "$(form "$mintform" mint "$D" Y-N1)" "$expected"
+    mkdoc "$D"
+    ln -s "$B" "$WORK/bucket-link-$n"
+    for readform in "${forms[@]}"; do
+        eq "WT20: $mintform -> $readform" "$(form "$readform" current "$D")" "$expected"
+        eq "WT20: parent path under $readform" "$(form "$readform" current "$B/../${B##*/}/${D##*/}")" "$expected"
+        eq "WT20: symlink path under $readform" "$(form "$readform" current "$WORK/bucket-link-$n/${D##*/}")" "$expected"
+    done
+done
+
+bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"
+t1="$(physical 1)"; t2="$(physical 2)"
+eq "WT21: rotation uses the physical bucket" "$(wt rotate "$D" --to "$S")" "$t2"
+before="$(cksum "$REC")"
+for readform in "${forms[@]}"; do
+    eq "WT21: repeated rotation under $readform" "$(form "$readform" rotate "$D" --to "$S")" "$t2"
+    eq "WT21: repeated rotation writes nothing" "$(cksum "$REC")" "$before"
+    eq "WT21: tokens under $readform" "$(form "$readform" tokens "$D")" "1 $t1
+2 $t2"
+done
+bullet "$D" "$S"
+for readform in "${forms[@]}"; do eq "WT21: confirmed current under $readform" "$(form "$readform" current "$D")" "$t2"; done
+eq "WT21: confirm follows mint version" "$(jq -r 'select(.event=="confirm" and .gen==2)|.v' "$REC")" 2
+wt set "$D" 1 >/dev/null
+eq "WT22c: set follows mint version" "$(jq -r 'select(.event=="set")|.v' "$REC")" 2
+
+bucket; v1row 1 dispatch - > "$REC"; mkdoc "$D"
+for readform in "${forms[@]}"; do eq "WT22: legacy current under $readform" "$(form "$readform" current "$D")" "$(legacy "$readform" 1)"; done
+v1row 2 rotate "$S" >> "$REC"
+before="$(cksum "$REC")"
+for readform in "$ROOT20" unset "$WORK/unrelated"; do
+    eq "WT21b: legacy pending repeat under $readform" "$(form "$readform" rotate "$D" --to "$S")" "$(legacy "$readform" 2)"
+    eq "WT21b: legacy pending repeat writes nothing" "$(cksum "$REC")" "$before"
+done
+bullet "$D" "$S"
+for readform in "${forms[@]}"; do eq "WT22b: legacy confirmation under $readform" "$(form "$readform" current "$D")" "$(legacy "$readform" 2)"; done
+eq "WT22b: confirm retains v1" "$(jq -r 'select(.event=="confirm")|.v' "$REC")" 1
+eq "WT21b: next chief gets physical generation 3" "$(wt rotate "$D" --to T)" "$(physical 3)"
+eq "WT21b: next chief has a v2 mint" "$(jq -r 'select(.event=="mint" and .gen==3)|.v' "$REC")" 2
+
+bucket; v1row 1 dispatch - > "$REC"; mkdoc "$D"
+eq "WT23: legacy rotation heals" "$(wt rotate "$D" --to "$S")" "$(physical 2)"
+eq "WT23: rotation writes v2" "$(jq -r 'select(.event=="mint" and .gen==2)|.v' "$REC")" 2
+bullet "$D" "$S"
+for readform in "${forms[@]}"; do eq "WT23: healed current under $readform" "$(form "$readform" current "$D")" "$(physical 2)"; done
+HEALED_D="$D"; HEALED_LEGACY="$(legacy "$ROOT20" 1)"
+
+OLDER="$WORK/older/scripts/handover/chief-kit/worker-token.sh"
+mkdir -p "${OLDER%/*}"
+ln -s "$REPO/scripts/lib" "$WORK/older/scripts/lib"
+cp "$REPO/$OLDER_FIXTURE" "$OLDER" || { fail "WT24: required older script fixture is missing"; exit 1; }
+older() { bash "$OLDER" "$@" 2>"$WORK/older.err"; }
+bucket; v1row 1 dispatch - > "$REC"; mkdoc "$D"
+o="$(older current "$D")"; rc=$?
+eq "WT24 control: older v1 reader succeeds" "$rc|$o" "0|$(legacy "$ROOT20" 1)"
+o="$(older current "$HEALED_D")"; rc=$?
+eq "WT24b: older reader keeps the legacy generation" "$rc|$o" "0|$HEALED_LEGACY"
+eq "WT24b: older gen never reads none" "$(older gen "$HEALED_D")" "current=1 pending=-:- state=ok"
+bucket; wt mint "$D" Y-N1 >/dev/null
+before="$(cksum "$REC")"
+cp "$REC" "$WORK/fenced-record"
+for sub in current gen tokens set rotate mint; do
+    args=(); case "$sub" in set) args=(1) ;; rotate) args=(--to "$S") ;; mint) args=(Y-N1) ;; esac
+    o="$(older "$sub" "$D" "${args[@]}")"; rc=$?
+    eq "WT24: older $sub fails closed" "$rc" 6
+    if [ "$sub" = gen ]; then eq "WT24: older gen says bad" "$o" "current=- pending=-:- state=bad"
+    else eq "WT24: older $sub prints no token" "$o" ""; fi
+    eq "WT24: older $sub writes nothing" "$(cksum "$REC")" "$before"
+    cp "$WORK/fenced-record" "$REC"
+done
+jq -c 'select(.event=="mint") | .v=2' "$REC" > "$WORK/no-fence"
+cp "$WORK/no-fence" "$REC"
+older current "$D" >/dev/null; eq "WT24 control: without fence older reads none" "$?" 1
+
+bucket; v1row 1 dispatch - > "$REC"; v1row 1 dispatch - | jq -c '.v=2' >> "$REC"; mkdoc "$D"
+before="$(cksum "$REC")"; o="$(wt current "$D")"; rc=$?
+eq "WT25: mixed mint versions fail closed without writes" "$rc|$o|$(cksum "$REC")" "6||$before"
+for ver in 1 2; do
+    v1row 1 dispatch - | jq -c --argjson v "$ver" '.v=$v' > "$REC"
+    expected="$(physical 1)"; [ "$ver" != 1 ] || expected="$(legacy "$ROOT20" 1)"
+    eq "WT25 control: mint version $ver alone reads" "$(wt current "$D")" "$expected"
+done
+fence "$(kid_of)" Y-N1 > "$REC"
+before="$(cksum "$REC")"; o="$(wt current "$D")"; rc=$?
+eq "WT25: orphan confirm fails closed without writes" "$rc|$o|$(cksum "$REC")" "6||$before"
+
+bucket; wt mint "$D" Y-N1 >/dev/null; mkdoc "$D"
+o="$(cd "$WORK/nowhere" && unset HANDOVER_DIR && wt current "$D")"; rc=$?
+eq "WT26: v2 current needs no git checkout or root" "$rc|$o" "0|$(physical 1)"
+o="$(cd "$WORK/nowhere" && unset HANDOVER_DIR && wt gen "$D")"; rc=$?
+eq "WT26: v2 gen needs no git checkout or root" "$rc|$o" "0|current=1 pending=-:- state=ok"
+v1row 1 dispatch - > "$REC"
+(cd "$WORK/nowhere" && unset HANDOVER_DIR && wt current "$D") >/dev/null
+eq "WT26: legacy current still requires a root" "$?" 6
+
+bucket; fence "$(kid_of)" Y-N1 > "$REC"
+eq "WT27: fence-only mint completes" "$(wt mint "$D" Y-N1)" "$(physical 1)"
+eq "WT27: completed mint is two rows" "$(wc -l < "$REC" | tr -d ' ')" 2
+before="$(cksum "$REC")"
+eq "WT27: completed mint repeats" "$(wt mint "$D" Y-N1)" "$(physical 1)"
+eq "WT27: repeat writes nothing" "$(cksum "$REC")" "$before"
+o="$(wt mint "$D" other)"; rc=$?
+eq "WT27: complete mint rejects another prefix without writes" "$rc|$o|$(cksum "$REC")" "4||$before"
+setkey "$K2"; o="$(wt mint "$D" Y-N1)"; rc=$?; setkey "$K1"
+eq "WT27: complete mint rejects another key without writes" "$rc|$o|$(cksum "$REC")" "4||$before"
+for shape in key prefix doc history; do
+    bucket; fk="$(kid_of)"; fp=Y-N1
+    case "$shape" in key) fk=00000000 ;; prefix) fp=other ;; esac
+    fence "$fk" "$fp" > "$REC"
+    case "$shape" in doc) mkdoc "$D" ;; history) fence "$fk" "$fp" >> "$REC" ;; esac
+    before="$(cksum "$REC")"; o="$(wt mint "$D" Y-N1)"; rc=$?
+    eq "WT27: fence $shape refuses without writes" "$rc|$o|$(cksum "$REC")" "4||$before"
+done
+bucket
+bash "$SUT" mint "$D" Y-N1 > "$WORK/mint1" 2>/dev/null & p1=$!
+bash "$SUT" mint "$D" Y-N1 > "$WORK/mint2" 2>/dev/null & p2=$!
+wait "$p1"; eq "WT27: concurrent mint one succeeds" "$?" 0
+wait "$p2"; eq "WT27: concurrent mint two succeeds" "$?" 0
+eq "WT27: concurrent mints give one token" "$(cat "$WORK/mint1")|$(cat "$WORK/mint2")" "$(physical 1)|$(physical 1)"
+eq "WT27: concurrent mints write one fence and one mint" "$(jq -sr '[length,([.[]|select(.event=="confirm" and .v==1)]|length),([.[]|select(.event=="mint" and .v==2)]|length)]|@tsv' "$REC")" "$(printf '2\t1\t1')"
+bucket; v1row 1 dispatch - > "$REC"; before="$(cksum "$REC")"
+for readform in "$ROOT20" unset; do
+    eq "WT27b: v1 dispatch repeat under $readform" "$(form "$readform" mint "$D" Y-N1)" "$(legacy "$readform" 1)"
+    eq "WT27b: v1 repeat writes nothing" "$(cksum "$REC")" "$before"
+done
+
+bucket; v1row 1 dispatch - | sed 's/"v":1,/"v":1.0,/' > "$REC"
+eq "WT22d: fixture supplies the decimal spelling" "$(grep -cF '"v":1.0,' "$REC")" 1
+eq "WT22d: numeric v1 spelling preserves the legacy token" "$(wt current "$D")" "$(legacy "$ROOT20" 1)"
+before="$(cksum "$REC")"
+eq "WT22d: numeric v1 spelling permits the existing repeat" "$(wt mint "$D" Y-N1)" "$(legacy "$ROOT20" 1)"
+eq "WT22d: numeric v1 repeat writes nothing" "$(cksum "$REC")" "$before"
+bucket; wt mint "$D" Y-N1 >/dev/null
+sed -e 's/"v":1,/"v":1.0,/' -e 's/"v":2,/"v":2.0,/' "$REC" > "$WORK/numeric-versions"
+cp "$WORK/numeric-versions" "$REC"; before="$(cksum "$REC")"
+eq "WT27c: fixture supplies both decimal spellings" "$(grep -cE '"v":[12]\.0,' "$REC")" 2
+eq "WT27c: numeric fence and mint versions repeat" "$(wt mint "$D" Y-N1)" "$(physical 1)"
+eq "WT27c: numeric repeat writes nothing" "$(cksum "$REC")" "$before"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

@@ -279,7 +279,7 @@ assert_not_contains "b: no [1m] suffix anywhere in output" '[1m]' "$out"
 #     the unescaped, human-readable report; assert both.
 # ---------------------------------------------------------------------------
 HO_C=$(make_handover)
-out=$(run_arm --time "$(future_time)" --handover "$HO_C" --model claude-opus-4-6 --context 1m --dry-run 2>&1)
+out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_C" --model claude-opus-4-6 --context 1m --dry-run 2>&1)
 rc=$?
 assert_rc "c: 1m + --model claude-opus-4-6 exits 0" 0 "$rc"
 assert_contains "c: guard line reports the suffixed model" 'context=1m (explicit); model=claude-opus-4-6[1m]' "$out"
@@ -296,7 +296,7 @@ assert_not_contains "c: relaunch command carries no --autocompact 200000" '--aut
 #     presence of the explanatory log line.
 # ---------------------------------------------------------------------------
 HO_D=$(make_handover)
-out=$(run_arm --time "$(future_time)" --handover "$HO_D" --model claude-fable-5-1 --fable-ok "judgment lane" --context 1m --dry-run 2>&1)
+out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_D" --model claude-fable-5-1 --fable-ok "judgment lane" --context 1m --dry-run 2>&1)
 rc=$?
 assert_rc "d: 1m + Fable-family model exits 0" 0 "$rc"
 assert_contains "d: guard line explains the Fable no-op" 'model=claude-fable-5-1 is Fable-family -- the CLI silently strips a [1m] suffix there, so it is NOT applied' "$out"

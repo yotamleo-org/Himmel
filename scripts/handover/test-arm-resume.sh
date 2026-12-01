@@ -1440,6 +1440,8 @@ cp "$(dirname "$ARM")/../lib"/*.sh "$(dirname "$ARM")/../lib"/*.mjs "$(dirname "
 # arm-resume resolves its plugin profile through ../lanes (fail-closed).
 mkdir -p "$FAILOPEN/lanes"
 cp "$(dirname "$ARM")/../lanes"/* "$FAILOPEN/lanes/" 2>/dev/null || true
+mkdir -p "$TMP/scripts/models"
+cp "$(dirname "$ARM")/../models/prompt-targets.json" "$TMP/scripts/models/prompt-targets.json"
 # telemetry.sh is the SUBJECT of this test — it must be the only thing missing.
 rm -f "$FAILOPEN/lib/telemetry.sh"
 # (a) lib ABSENT — dedup must still block rc 3 with the ERR text intact.
@@ -2413,6 +2415,8 @@ mkdir -p "$T32S_TREE/handover" "$T32S_TREE/lib" "$T32S_TREE/lanes"
 cp "$(dirname "$ARM")"/*.sh "$T32S_TREE/handover/" 2>/dev/null || true
 cp "$(dirname "$ARM")/../lib"/*.sh "$(dirname "$ARM")/../lib"/*.mjs "$(dirname "$ARM")/../lib"/*.py "$T32S_TREE/lib/" 2>/dev/null || true
 cp "$(dirname "$ARM")/../lanes"/* "$T32S_TREE/lanes/" 2>/dev/null || true
+mkdir -p "$TMP/scripts/models"
+cp "$(dirname "$ARM")/../models/prompt-targets.json" "$TMP/scripts/models/prompt-targets.json"
 T32S_REG="$T32S_TREE/chokepoints.json"
 t32s_arm() {
     : > "$T32R_AT_LOG"
