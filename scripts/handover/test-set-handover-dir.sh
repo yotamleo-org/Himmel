@@ -157,14 +157,15 @@ assert_eq "T16 target updated" "HANDOVER_DIR=$HDIR_CANON" "$(grep '^HANDOVER_DIR
 # order the prose relies on to put a project pin over a conf root.
 T17_REPO="$TMP/t17repo"
 T17_CONF="$TMP/t17conf"
-mkdir -p "$T17_REPO" "$T17_CONF" "$TMP/t17home"
+T17_CONF_ROOT="$TMP/t17conf-vault/handovers"
+mkdir -p "$T17_REPO" "$T17_CONF" "$T17_CONF_ROOT" "$TMP/t17home"
 git -C "$T17_REPO" init -q
-printf 'HANDOVER_DIR=/conf/vault/handovers\n' > "$T17_CONF/himmel.conf"
+printf 'HANDOVER_DIR=%s\n' "$T17_CONF_ROOT" > "$T17_CONF/himmel.conf"
 bash "$SCRIPT" "$HDIR" --env-file "$T17_REPO/.env" >/dev/null 2>&1
 t17_read=$(cd "$T17_REPO" && unset HANDOVER_DIR && export HOME="$TMP/t17home" HIMMEL_CONFIG_DIR="$T17_CONF" && . "$LIB/load-dotenv.sh" && _himmel_config_layers HANDOVER_DIR)
-assert_eq "T17 config read finds the conf root" "HANDOVER_DIR=/conf/vault/handovers" "$t17_read"
+assert_eq "T17 config read finds the conf root" "HANDOVER_DIR=$T17_CONF_ROOT" "$t17_read"
 t17_conf_wins=$(cd "$T17_REPO" && unset HANDOVER_DIR && export HOME="$TMP/t17home" HIMMEL_CONFIG_DIR="$T17_CONF" && . "$LIB/load-dotenv.sh" && load_dotenv --root "$T17_REPO" HANDOVER_DIR 2>/dev/null && printf '%s' "$HANDOVER_DIR")
-assert_eq "T17 conf root beats the .env choice" "/conf/vault/handovers" "$t17_conf_wins"
+assert_eq "T17 conf root beats the .env choice" "$T17_CONF_ROOT" "$t17_conf_wins"
 t17_pin_wins=$(cd "$T17_REPO" && export HANDOVER_DIR="$HDIR_CANON" HOME="$TMP/t17home" HIMMEL_CONFIG_DIR="$T17_CONF" && . "$LIB/load-dotenv.sh" && load_dotenv --root "$T17_REPO" HANDOVER_DIR 2>/dev/null && printf '%s' "$HANDOVER_DIR")
 assert_eq "T17 a settings-env pin beats the conf root" "$HDIR_CANON" "$t17_pin_wins"
 
@@ -204,8 +205,26 @@ t18_cfg() {  # t18_cfg <config-dir>
     [ -n "$cmd" ] || { echo "NO --read-config COMMAND IN THE PROSE"; return 99; }
     (cd "$T18_REPO" && env -u HANDOVER_DIR HOME="$TMP/t17home" HIMMEL_CONFIG_DIR="$1" bash -c "$cmd")
 }
-assert_eq "T18 config read prints the conf root" "HANDOVER_DIR=/conf/vault/handovers" "$(t18_cfg "$T17_CONF")"
+assert_eq "T18 config read prints the conf root" "HANDOVER_DIR=$T17_CONF_ROOT" "$(t18_cfg "$T17_CONF")"
 assert_eq "T18 config read with no conf prints unset" "unset" "$(t18_cfg /nonexistent)"
+printf 'HANDOVER_DIR=PLACEHOLDER-NOT-A-DIR\n' > "$T18_REPO/.env"
+t18_bad_env=$(t18_run "$CLONE" 2>&1); t18_bad_env_rc=$?
+assert_rc "T18 --read-env on broken value rc=0" 0 "$t18_bad_env_rc"
+assert_eq "T18 --read-env on broken value masks it" "HANDOVER_DIR=<not-a-directory>" "$t18_bad_env"
+case "$t18_bad_env" in
+    *"PLACEHOLDER-NOT-A-DIR"*) echo "FAIL T18 --read-env printed placeholder value"; FAILED=$((FAILED + 1)) ;;
+    *) echo "PASS T18 --read-env omits placeholder value" ;;
+esac
+T18_BAD_CONF="$TMP/t18badconf"
+mkdir -p "$T18_BAD_CONF"
+printf 'HANDOVER_DIR=PLACEHOLDER-NOT-A-DIR\n' > "$T18_BAD_CONF/himmel.conf"
+t18_bad_cfg=$(t18_cfg "$T18_BAD_CONF" 2>&1); t18_bad_cfg_rc=$?
+assert_rc "T18 --read-config on broken value rc=0" 0 "$t18_bad_cfg_rc"
+assert_eq "T18 --read-config on broken value masks it" "HANDOVER_DIR=<not-a-directory>" "$t18_bad_cfg"
+case "$t18_bad_cfg" in
+    *"PLACEHOLDER-NOT-A-DIR"*) echo "FAIL T18 --read-config printed placeholder value"; FAILED=$((FAILED + 1)) ;;
+    *) echo "PASS T18 --read-config omits placeholder value" ;;
+esac
 # the writer prints the canonical path the prose reads from its OK line
 t18_ok=$(bash "$SCRIPT" "$HDIR/" --env-file "$T18_REPO/.env" 2>&1)
 case "$t18_ok" in
