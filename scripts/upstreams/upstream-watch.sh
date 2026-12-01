@@ -115,6 +115,7 @@ gh_read_init
 
 watch_gate() {
     local route="$1" bucket="$2" token tokens=main
+    WATCH_GATE_RESET=""
     [ "$bucket" != search ] || bucket=core
     if [ "$route" != main ]; then
         [ -z "$_GHR_TOK" ] || tokens="read $tokens"
@@ -122,22 +123,27 @@ watch_gate() {
     fi
     for token in $tokens; do
         if ghq_scan_gate "$token" "$bucket" upstream-watch.sh >"$TMP/gate.err"; then return 0; fi
+        if ghb_reset_sane "$GHQ_RESET" && { [ -z "$WATCH_GATE_RESET" ] || [ "$GHQ_RESET" -lt "$WATCH_GATE_RESET" ]; }; then
+            WATCH_GATE_RESET="$GHQ_RESET"
+        fi
     done
     cat "$TMP/gate.err" >&2
     return 75
 }
 
 watch_wait() {
-    local route="$1" bucket="$2" reset="" seconds=60 now token=main secret="" retry_after=""
+    local route="$1" bucket="$2" reset="${3:-}" seconds=60 now token=main secret="" retry_after=""
     if [ "${WATCH_DISPOSITION:-0}" = 1 ]; then
         [ ! -f "$TMP/disposition-waited" ] || return 1
         : > "$TMP/disposition-waited"
     fi
     now=$(date +%s)
-    if [ "$bucket" = search ]; then
-        reset=$(awk -F': *' 'tolower($1)=="x-ratelimit-reset" {gsub(/\r/, "", $2); r=$2} END {print r}' "$TMP/read.out")
-        retry_after=$(awk -F': *' 'tolower($1)=="retry-after" {gsub(/\r/, "", $2); r=$2} END {print r}' "$TMP/read.out")
-        case "$retry_after" in ''|*[!0-9]*) ;; *) reset=$((now + retry_after)) ;; esac
+    if [ -n "$reset" ]; then
+        :
+    elif [ "$bucket" = search ]; then
+        reset=$(awk -F': *' '/^HTTP\// {r=""; split($0, status, " "); refused=(status[2] >= 400)} refused && tolower($1)=="x-ratelimit-reset" {gsub(/\r/, "", $2); r=$2} END {print r}' "$TMP/read.out")
+        retry_after=$(awk -F': *' '/^HTTP\// {r=""; split($0, status, " "); refused=(status[2] >= 400)} refused && tolower($1)=="retry-after" {gsub(/\r/, "", $2); r=$2} END {print r}' "$TMP/read.out")
+        case "$retry_after" in ''|*[!0-9]*) ;; *) reset=$((now + 10#$retry_after)) ;; esac
     else
         if [ "$route" != main ]; then
             [ -z "$_GHR_TOK" ] || token="read"
@@ -147,20 +153,23 @@ watch_wait() {
         export -n secret
         reset=$(_ghb_bounded 10 "$secret" api rate_limit --jq ".resources.$bucket.reset" 2>/dev/null) || reset=""
     fi
-    if ghb_reset_sane "$reset" && [ "$reset" -gt "$now" ]; then seconds=$((reset - now + 2)); fi
+    if ghb_reset_sane "$reset"; then
+        seconds=$((reset - now + 2))
+        [ "$seconds" -ge 2 ] || seconds=2
+    fi
     echo "upstream-watch: rate limit ($bucket); waiting ${seconds}s before one retry" >&2
     "${UPSTREAM_WATCH_SLEEP:-sleep}" "$seconds"
 }
 
 watch_gh() {
-    local route="$1" bucket="$2" rc=0 attempt gate_bucket="$2" GH_READ_USED_FILE="$TMP/read.used"
+    local route="$1" bucket="$2" rc=0 attempt gate_bucket="$2" GH_READ_USED_FILE="$TMP/read.used" main_rc
     shift 2
     : > "$GH_READ_USED_FILE"
     for attempt in 1 2; do
         rc=0
         if [ "$attempt" -eq 1 ] && ! watch_gate "$route" "$bucket"; then
             [ "$gate_bucket" != search ] || gate_bucket=core
-            watch_wait "$route" "$gate_bucket" || return 1
+            watch_wait "$route" "$gate_bucket" "$WATCH_GATE_RESET" || return 1
             continue
         fi
         if [ "$route" != read ]; then
@@ -171,14 +180,20 @@ watch_gh() {
         if [ "$route" = search ] && [ "$rc" -ne 0 ] \
             && { ghq_is_rate_limited "$(cat "$TMP/read.err")" || grep -qiE 'HTTP (401|403)|bad credentials|requires authentication' "$TMP/read.err"; }; then
             cp "$TMP/read.out" "$TMP/search-main.out" || return 1
+            cp "$TMP/read.err" "$TMP/search-main.err" || return 1
+            main_rc="$rc"
             if [ ! -f "$TMP/public-only" ]; then
                 echo 'WARN upstream-watch: main search refused; falling back to a public-only upstream list' >&2
                 : > "$TMP/public-only"
             fi
             rc=0
-            GH_READ_NO_MAIN_FALLBACK=1 gh_read "$@" >"$TMP/read.out" 2>"$TMP/read.err" || rc=$?
-            if [ "$rc" -ne 0 ] && ! grep -qi '^x-ratelimit-reset:' "$TMP/read.out"; then
-                cat "$TMP/search-main.out" >> "$TMP/read.out"
+            GH_READ_NO_MAIN_FALLBACK=1 gh_read "$1" "${2}%20is%3Apublic" "${@:3}" >"$TMP/read.out" 2>"$TMP/read.err" || rc=$?
+            if [ "$rc" -ne 0 ] && ghq_is_rate_limited "$(cat "$TMP/search-main.err")" \
+                && ! ghq_is_rate_limited "$(cat "$TMP/read.err")"; then
+                cat "$TMP/read.err" >&2
+                cp "$TMP/search-main.out" "$TMP/read.out" || return 1
+                cp "$TMP/search-main.err" "$TMP/read.err" || return 1
+                rc="$main_rc"
             fi
         fi
         if [ "$rc" -eq 0 ]; then
@@ -232,7 +247,7 @@ run_gh_search() {
     err="$TMP/search-$kind.err"
     [ "$kind" != prs ] || type="pr"
     query=$(jq -rn --arg q "author:$ME is:open is:$type" '$q | @uri')
-    if ! out=$(watch_gh search search api "search/issues?q=$query&per_page=100" --paginate --include 2>"$err"); then
+    if ! out=$(watch_gh search search api "search/issues?per_page=100&q=$query" --paginate --include 2>"$err"); then
         echo "ERR upstream-watch: gh search $kind failed — instrument failure:" >&2
         cat "$err" >&2
         exit 2
@@ -245,7 +260,7 @@ run_gh_search() {
         ' | jq -s 'if length == 0 or any(.[]; .incomplete_results != false or (.items | type) != "array")
             then error("incomplete or invalid search results")
             else [.[].items[] | {repository:{nameWithOwner:(.repository_url | split("/repos/")[1])}, number,title,url:.html_url,updatedAt:.updated_at,state}] end'); then
-        echo "ERR upstream-watch: gh search $kind did not return a JSON array — instrument failure" >&2
+        echo "ERR upstream-watch: incomplete or invalid search results for $kind — instrument failure" >&2
         exit 2
     fi
     printf '%s' "$out"
@@ -398,6 +413,9 @@ if [ -s "$CURRENT_JSONL" ]; then
     CURRENT_SNAPSHOT=$(jq -s 'map({(.key): .item}) | add' "$CURRENT_JSONL")
 else
     CURRENT_SNAPSHOT="{}"
+fi
+if [ -f "$TMP/public-only" ]; then
+    CURRENT_SNAPSHOT=$(jq -n --argjson old "$OLD_ITEMS" --argjson cur "$CURRENT_SNAPSHOT" '$old + $cur')
 fi
 
 # --- delta detection -----------------------------------------------------------

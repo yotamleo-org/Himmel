@@ -90,7 +90,13 @@ echo "$lane $*" >> "$state/routes"
 fail_call() { echo "fake gh: simulated failure for $1" >&2; exit 1; }
 rate_limit() {
   case " $* " in *' --include '*)
-    printf 'HTTP/2 403\nx-ratelimit-resource: search\nx-ratelimit-reset: %s\n\n{}\n' "$(( $(date +%s) + 2 ))" ;;
+    if [ -f "$state/missing_reset" ]; then
+      printf 'HTTP/2 200\nx-ratelimit-reset: %s\n\n{}\nHTTP/2 403\n\n{}\n' "$(( $(date +%s) + 100 ))"
+    else
+      printf 'HTTP/2 403\nx-ratelimit-resource: search\nx-ratelimit-reset: %s\n' "$(( $(date +%s) + 2 ))"
+      [ ! -f "$state/retry_after_zero" ] || printf 'Retry-After: 08\n'
+      printf '\n{}\n'
+    fi ;;
   esac
   echo 'API rate limit exceeded' >&2
   exit 1
@@ -101,6 +107,7 @@ if [ "$1 $2" = 'api rate_limit' ]; then
   extra=0
   [ ! -f "$state/refuse_reads_once" ] || extra=100
   if [ -f "$state/parked_read2" ] && [ "$lane" != read2 ]; then extra=100; fi
+  if [ -f "$state/staggered_gate" ] && [ "$lane" != main ]; then extra=100; fi
   jq -n --argjson reset "$(( $(date +%s) + 2 ))" --argjson extra "$extra" \
     '{resources:{core:{reset:($reset+$extra)},search:{reset:$reset},graphql:{reset:$reset}}}' | jq -r "${4}"
   exit 0
@@ -110,8 +117,10 @@ if [ "$1 $2" = 'api -i' ]; then
   if [ -f "$state/gate_low" ] && [ ! -f "$state/slept" ]; then remaining=0; fi
   if [ "$lane" = main ] && [ -f "$state/main_gate_low" ]; then remaining=0; fi
   if [ "$lane" = read2 ] && [ "$3" = user ] && [ -f "$state/parked_read2" ]; then remaining=0; fi
+  delay=2
+  if [ -f "$state/staggered_gate" ] && [ "$lane" != main ]; then delay=102; fi
   printf 'HTTP/2 200\nx-ratelimit-remaining: %s\nx-ratelimit-limit: 5000\nx-ratelimit-reset: %s\n\n{}\n' \
-    "$remaining" "$(( $(date +%s) + 2 ))"
+    "$remaining" "$(( $(date +%s) + delay ))"
   exit 0
 fi
 
@@ -125,6 +134,7 @@ fi
 
 [ ! -f "$state/refuse_all" ] || rate_limit "$@"
 if [ "$lane" = main ] && [ -f "$state/refuse_main" ]; then rate_limit "$@"; fi
+if [ "$lane" = main ] && [ -f "$state/refuse_main_once" ] && [ ! -f "$state/slept" ]; then rate_limit "$@"; fi
 if [ "$lane" = read ] && [ -f "$state/refuse_read" ]; then rate_limit "$@"; fi
 if [ -f "$state/refuse_reads_once" ] && [ ! -f "$state/slept" ]; then rate_limit "$@"; fi
 
@@ -133,14 +143,20 @@ if [ "$1" = api ]; then
     kind=issues
     case "$2" in *is%3Apr*) kind=prs ;; esac
     [ ! -f "$state/fail_search_$kind" ] || fail_call "search $kind"
-    slurp=0; filter=0
-    for arg in "$@"; do case "$arg" in --slurp) slurp=1 ;; --jq|-q|--template) filter=1 ;; esac; done
+    if [ "$lane" != main ] && [ -f "$state/pool_stall" ]; then echo 'pool read timed out' >&2; exit 124; fi
+    slurp=0; filter=0; paginate=false; public=false; shared=false; include=false
+    for arg in "$@"; do case "$arg" in --slurp) slurp=1 ;; --jq|-q|--template) filter=1 ;; --paginate) paginate=true ;; --include) include=true ;; esac; done
     if [ "$slurp" -eq 1 ] && [ "$filter" -eq 1 ]; then fail_call 'slurp cannot be combined with jq'; fi
-    case " $* " in *' --include '*) printf 'HTTP/2 200\n\n' ;; esac
+    case "$2" in *is%3Apublic*) public=true ;; esac
+    [ ! -f "$state/pool_private" ] || shared=true
     incomplete=false
     [ ! -f "$state/incomplete_search" ] || incomplete=true
-    jq -c --arg k "$kind" --arg lane "$lane" --argjson incomplete "$incomplete" \
-      '[.[$k][] | select($lane == "main" or (.private // false | not)) | {repository_url:("https://api.github.com/repos/" + .repository.nameWithOwner),number,title,html_url:.url,updated_at:.updatedAt,state}] | {items: .[:1], incomplete_results:$incomplete}, {items: .[1:], incomplete_results:$incomplete}' "$world"
+    while IFS= read -r page; do
+      [ "$include" != true ] || printf 'HTTP/2 200\n\n'
+      printf '%s\n' "$page"
+    done < <(jq -c --arg k "$kind" --arg lane "$lane" --argjson incomplete "$incomplete" \
+      --argjson paginate "$paginate" --argjson public "$public" --argjson shared "$shared" \
+      '[.[$k][] | select((.private // false | not) or (($lane == "main" or $shared) and ($public | not))) | {repository_url:("https://api.github.com/repos/" + .repository.nameWithOwner),number,title,html_url:.url,updated_at:.updatedAt,state}] | [{items: .[:1], incomplete_results:$incomplete}, {items: .[1:], incomplete_results:$incomplete}] | if $paginate then .[] else .[0] end' "$world")
     exit 0 ;;
   esac
 fi
@@ -202,6 +218,7 @@ if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
   done
   if [ -z "$nwo" ]; then fail_call "pr view missing --repo"; fi
   key="$nwo#$num"
+  if [ "$lane" != main ] && [ ! -f "$state/pool_private" ] && jq -e --arg k "$key" '.pr_views[$k].private // false' "$world" >/dev/null; then fail_call 'HTTP 404 private PR'; fi
   if [ -f "$state/fail_prview_$num" ]; then fail_call "pr view $num"; fi
   case "$jsonfields" in
     *headRefOid*) jq -c --arg k "$key" '.pr_views[$k]' "$world" ;;
@@ -220,6 +237,7 @@ if [ "$1" = "issue" ] && [ "$2" = "view" ]; then
   done
   if [ -z "$nwo" ]; then fail_call "issue view missing --repo"; fi
   key="$nwo#$num"
+  if [ "$lane" != main ] && [ ! -f "$state/pool_private" ] && jq -e --arg k "$key" '.issue_views[$k].private // false' "$world" >/dev/null; then fail_call 'HTTP 404 private issue'; fi
   case "$jsonfields" in
     *mergedAt*) fail_call "issue view requested invalid field mergedAt" ;;
     *comments*) jq -c --arg k "$key" '.issue_views[$k]' "$world" ;;
@@ -365,11 +383,55 @@ assert_has "$out" 'public-only' "main search refused: public-only fallback is lo
 
 echo "== test: main search preserves private upstream inventory =="
 state=$(new_scratch)
-base_world | jq '.prs[0].private = true' > "$state/world.json"
+base_world | jq '.prs[0].private = true | .pr_views["acme/widget#12"].private = true' > "$state/world.json"
 out=$(run_watch "$state" 2>&1); rc=$?
 assert_eq 10 "$rc" "main search: private upstream still reported"
 assert_has "$(cat "$(report_path "$state")" 2>/dev/null)" 'fix thing' "main search keeps main-only visibility"
 assert_not_has "$out" 'public-only' "main search success: no fallback warning"
+assert_has "$(cat "$state/routes")" 'main pr view' "private enrichment falls back to main"
+
+echo "== test: partial fallback retains previously visible private items =="
+touch "$state/refuse_main"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 0 "$rc" "partial fallback does not invent a vanished item"
+assert_eq 2 "$(jq '.items | length' "$state/himmel-state/last_seen.json")" "partial fallback preserves the private baseline item"
+
+echo "== test: pool fallback explicitly excludes pool-visible private items =="
+state=$(new_scratch)
+base_world | jq '.prs[0].private = true | .pr_views["acme/widget#12"].private = true' > "$state/world.json"
+touch "$state/refuse_main" "$state/pool_private"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "public fallback reports the public issue"
+assert_eq 1 "$(jq '.items | length' "$state/himmel-state/last_seen.json" 2>/dev/null)" "public fallback excludes pool-visible private PR"
+
+echo "== test: pool timeout does not erase main's rate-limit retry =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+touch "$state/refuse_main_once" "$state/pool_stall"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "main retry survives unrelated pool failure"
+assert_eq 1 "$(cat "$state/waits" 2>/dev/null | wc -l | tr -d ' ')" "main refusal still waits once"
+
+for header_case in retry_after_zero missing_reset; do
+  echo "== test: refused response header $header_case =="
+  state=$(new_scratch)
+  base_world > "$state/world.json"
+  touch "$state/refuse_reads_once" "$state/$header_case"
+  out=$(run_watch "$state" 2>&1); rc=$?
+  assert_eq 10 "$rc" "$header_case: retry completes"
+  want=10
+  [ "$header_case" != missing_reset ] || want=60
+  assert_eq "$want" "$(cat "$state/waits" 2>/dev/null)" "$header_case: only the refused response determines the wait"
+done
+
+echo "== test: all parked lanes wait for the earliest shared-gate reset =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+touch "$state/gate_low" "$state/staggered_gate"
+out=$(UPSTREAM_WATCH_ME=me run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "all parked: completes after first lane returns"
+waited=$(cat "$state/waits" 2>/dev/null)
+if [ "${waited:-999}" -le 5 ] 2>/dev/null; then pass "all parked: earliest gate reset"; else fail "all parked: waited ${waited:-nothing}"; fi
 
 echo "== test: parked token reset does not shorten a refused lane's wait =="
 state=$(new_scratch)
