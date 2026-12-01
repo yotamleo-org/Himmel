@@ -192,7 +192,7 @@ without an operator dismissing it.
 
 ## rtk token-proxy rewrites top-level Bash-tool commands
 
-If you run [rtk](../setup/rtk-md.md) as a Claude Code PreToolUse rewrite hook, be
+If you run [rtk](../setup/new-machine.md#3-rtk-rust-token-killer) as a Claude Code PreToolUse rewrite hook, be
 aware it rewrites **top-level** Bash-tool commands (not commands inside a script
 file). Notably `git diff` becomes a compressed stat summary rather than a unified
 diff, and `grep`/`cat`/`tail` with a file redirection can write rtk's summary text
