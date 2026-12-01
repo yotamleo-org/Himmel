@@ -296,6 +296,27 @@ done
 run_hook "$(j_post Bash s14 "A=${fixtures[0]} B=$TOK_GHP")"
 if grep -q 'a GitHub token (' "$TMP/out" && grep -q 'variable B' "$TMP/out"; then pass "fixture beside a real token: only the real one is named"; else fail "mixed fixture+real: $(head -c 200 "$TMP/out")"; fi
 
+fx_pre="ghp""_HIMMELFIXTURE"
+j_write() { jq -cn --arg s "$1" --arg c "$2" \
+    '{session_id:$s,tool_name:"Write",tool_input:{file_path:"/home/u/proof.sh",content:$c},tool_response:{}}'; }
+before=$(sent_count)
+fx_sum=$(mk_tok "ghp""_" "HIMMELFIXTURE$(rep Z 17)")
+fx_over="$fx_pre${pat_body:0:30}"
+for fx in "$fx_sum" "$fx_over"; do
+    run_hook "$(j_write s15 "export T=$fx")"
+    if is_placeholder "$TMP/out" "${fx:0:40}" && [ "$(sent_count)" = "$before" ]; then pass "fixture prefix, ${#fx} chars: PLACEHOLDER, not paged"; else fail "fixture prefix, ${#fx} chars (count=$(sent_count), before=$before)"; fi
+done
+if [ -z "$(find "$TMP/alerts" -name 's15__*' 2>/dev/null)" ]; then pass "the fixture prefix leaves no sentinel"; else fail "fixture prefix sentinel written"; fi
+no_pre_over="ghp""_${pat_body:0:43}"
+late_pre=$(mk_tok "ghp""_" "xHIMMELFIXTURE$(rep Z 16)")
+other_kind=$(mk_tok "gho""_" "HIMMELFIXTURE$(rep Z 17)")
+n=0
+for real in "$no_pre_over" "$late_pre" "$other_kind" "$fx_over $TOK_GHP" "$fx_sum$TOK_GHP"; do
+    n=$((n + 1)); before=$(sent_count)
+    run_hook "$(j_write "s16-$n" "export T=$real")"
+    if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then pass "control $n without a leading fixture prefix still pages LIVE"; else fail "control $n silent (count=$(sent_count), before=$before)"; fi
+done
+
 # 14. No suite under scripts/ holds a token-shaped literal: a value the hook
 # can page on must be built at run time (prefix + repeated char) and named in
 # labels, never printed. git grep exits 1 on a clean "no match".

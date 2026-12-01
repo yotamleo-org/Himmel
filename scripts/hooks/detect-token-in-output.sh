@@ -15,6 +15,10 @@
 # array, Codex or Claude) does not matter, and a token in tool_input (a Write
 # body) counts too: it lands in the transcript all the same.
 #
+# FIXTURE PREFIX: a made-up test token starts `ghp_HIMMELFIXTURE`. A match that
+# starts with it is a PLACEHOLDER whatever its checksum or length, so it never
+# pages. Only at the start of a ghp_ body; the text after it is still scanned.
+#
 # On a LIVE hit it emits ONE JSON object on stdout: `systemMessage` for the
 # operator's screen and `additionalContext` telling the agent to report it, and
 # sends one Telegram DM to the operator through merge-block-alert.sh's bridge
@@ -46,6 +50,7 @@ tok_re='(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82})'
 b62="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 is_live_token() {
     local t="$1" body seen="" ch c i j b n sum="" k prev=-1 run=0
+    case "$t" in ghp_HIMMELFIXTURE*) return 1 ;; esac
     case "$t" in github_pat_*) body="${t#github_pat_}" ;; *) body="${t:4}" ;; esac
     n=${#body}
     for ((i = 0; i < n; i++)); do
@@ -136,7 +141,7 @@ if [[ $session =~ $tok_re ]]; then session=""; fi
 if [ "${#tokens[@]}" -eq 0 ]; then
     what="a GitHub-token-shaped value"
     if [ "${#fakes[@]}" -gt 1 ]; then what="${#fakes[@]} GitHub-token-shaped values"; fi
-    pmsg="TOKEN-IN-OUTPUT PLACEHOLDER: ${what} ($(describe "${fakes[@]}")) in a ${tool} tool call or result${session:+ in session ${session}} is a test fixture (no GitHub checksum, or a repeated or sequential body), not a credential. Nothing to rotate; the operator was not paged."
+    pmsg="TOKEN-IN-OUTPUT PLACEHOLDER: ${what} ($(describe "${fakes[@]}")) in a ${tool} tool call or result${session:+ in session ${session}} is a test fixture (the fixture prefix, no GitHub checksum, or a repeated or sequential body), not a credential. Nothing to rotate; the operator was not paged."
     if command -v jq >/dev/null 2>&1; then
         jq -cn --arg m "$pmsg" '{systemMessage: $m}'
     else
