@@ -440,7 +440,7 @@ lane_grants_report() {
             if lane_grant_has "$lane" "$cap"; then caps="${caps:+$caps, }$cap"; fi
         done
         case "$lane" in
-            antigravity) state='not wired until S2' ;;
+            antigravity) state='hook only; the adapter names the lane on run_command' ;;
             codex) state='hook only; the exec-lane sandbox blocks network and the git dir, a full-access T3 thread has no sandbox' ;;
         esac
         printf '%s: %s (%s)\n' "$lane" "${caps:-none}" "$state"

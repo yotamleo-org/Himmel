@@ -369,7 +369,7 @@ record never taints them.
 | `guard:block-docker-privesc.sh` | has | has | has |
 | `guard:block-edit-live-settings.sh` | has | has | has |
 | `guard:block-edit-on-main.sh` | has | has | has |
-| `guard:block-fork-sync-pr.sh` | has | has | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add block-fork-sync-pr.sh to the run_command chain |
+| `guard:block-fork-sync-pr.sh` | has | has | has |
 | `guard:block-git-stash.sh` | has | has | has |
 | `guard:block-graphify-egress.sh` | has | gap-ticketed: .codex/hooks.json: add block-graphify-egress.sh to the Bash chain | has |
 | `guard:block-himmel-config-writes.sh` | has | has | has |
@@ -393,7 +393,7 @@ record never taints them.
 | `guard:block-worker-askuserquestion.sh` | has | structural: AskUserQuestion is a Claude tool the other lanes do not have | structural: AskUserQuestion is a Claude tool; the adapter denies an unlisted tool |
 | `guard:block-worker-write-fence.sh` | has | gap-ticketed: .codex/hooks.json: add block-worker-write-fence.sh to the Bash chain | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add block-worker-write-fence.sh to the run_command chain |
 | `guard:block-write-into-main-checkout.sh` | has | gap-ticketed: .codex/hooks.json: add block-write-into-main-checkout.sh to the Bash chain | has |
-| `guard:check-cr-marker-on-pr-create.sh` | has | has | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add check-cr-marker-on-pr-create.sh to the run_command chain |
+| `guard:check-cr-marker-on-pr-create.sh` | has | has | has |
 | `guard:check-write-hold.sh` | has | gap-ticketed: .codex/hooks.json: add check-write-hold.sh to the Bash chain | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: add check-write-hold.sh to the run_command chain |
 | `guard:guard-agent-model.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | gap-ticketed: scripts/hooks/antigravity-hook-adapter.sh: the invoke_subagent arm does not refuse a blocked model or a tier override: add that check once every Antigravity model has a tier (the open Antigravity model-tier ticket) |
 | `guard:guard-bus-store.sh` | has | gap-ticketed: .codex/hooks.json: add guard-bus-store.sh to the Bash chain | has |
@@ -435,10 +435,7 @@ Reading the gaps:
   `block-write-into-main-checkout`, `guard-bus-store`, `guard-merge-compound`), and
   six that only Claude Code carries. The fix is one edit to the Bash chain in
   `.codex/hooks.json`.
-- **Antigravity** lacks `block-fork-sync-pr` and `check-cr-marker-on-pr-create`,
-  which Claude Code and Codex both carry. The fix is one edit to the `run_command`
-  chain in `scripts/hooks/antigravity-hook-adapter.sh`.
-- **Antigravity** also lacks the blocked-model and tier rule of `guard-agent-model` and
+- **Antigravity** lacks the blocked-model and tier rule of `guard-agent-model` and
   the Haiku-leaf rule of `guard-subagent-model`: its `invoke_subagent` arm admits a missing or inherited model
   and gates a write-capable subagent on Workspace branch in its own code; the open
   Antigravity model-tier ticket owns the rest.
