@@ -276,7 +276,8 @@
       "probe": "conversation:34cef91e-e93a-459e-af88-148767f98adc",
       "probe_date": "2026-12-01",
       "harness_version": "agy 1.5.20",
-      "session": "checkout"
+      "session": "checkout",
+      "note": "probed with `trigger: always_on` frontmatter only; other triggers were not probed"
     },
     {
       "harness": "antigravity",
@@ -303,7 +304,8 @@
       "probe": "session:77f459ec-97ae-44dd-86dc-ea986850eab6",
       "probe_date": "2026-12-01",
       "harness_version": "agy acp 1.5.21",
-      "session": "t3-home"
+      "session": "t3-home",
+      "note": "probed with `trigger: always_on` frontmatter only; other triggers were not probed"
     },
     {
       "harness": "antigravity",

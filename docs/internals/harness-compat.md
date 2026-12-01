@@ -81,8 +81,9 @@ leave them low-priority until there's demand.
 
 ## Turn-0 load (probed 2026-12-01)
 
-A scratch repo held one canary string per candidate file, and each harness was
-asked to repeat the canaries it already held. The machine-readable form is
+A scratch repo held one canary string per candidate file. Claude Code, Grok and
+Antigravity were asked to repeat the canaries they already held; for Codex the
+model-visible prompt input was searched instead. The machine-readable form is
 [`policy/load-map.json`](../../policy/load-map.json). Paths are relative to the
 launch directory unless they start with `~`. A `sub/` instruction file was not
 loaded by any harness.
