@@ -4,7 +4,7 @@
 2. Run `/pr-check` on the increment. Apply the [local-test rules](shell-and-tests.md)
    to suites that cover the feature or fix. When a fix changes a test, run that
    suite before review, using the VM route if it touches the host.
-3. Push after review clears. For a first push, open the PR with
+3. Push after review clears. Clear the review marker after the first push, then open the PR with
    `bash scripts/lanes/worker-pr-open.sh <title-file> <body-file>`.
    Include all fixes found while CI runs in one push.
 4. After the PR opens and after each later push, run
