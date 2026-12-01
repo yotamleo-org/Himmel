@@ -4,7 +4,8 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="$REPO/scripts/lib/usage-preflight.sh"
 PASS=0; FAIL=0
-W="$(mktemp -d -t bank-preflight.XXXXXX)"; trap 'rm -rf "$W"' EXIT
+W="$(mktemp -d -t bank-preflight.XXXXXX)" || exit 1
+trap 'rm -rf "$W"' EXIT
 cd "$W" || exit 1
 unset FLEET_LAUNCH_WORKER_INTENT FLEET_LAUNCH_ATTEMPT FLEET_LAUNCH_DOC FLEET_LAUNCH_MANIFEST \
   HIMMEL_CONSOLE_LEG WORKER_SESSION_PROFILE WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID \
@@ -1200,10 +1201,11 @@ check "a non-numeric CADENCE_USAGE_MAX_PCT -> BANK-UNKNOWN" BANK-UNKNOWN \
   "$(CADENCE_USAGE_MAX_PCT=abc verdict_new "$(fx 10 20 "$NOW" "")")"
 check "CADENCE_USAGE_MAX_AGE is read" BANK-STALE \
   "$(CADENCE_USAGE_MAX_AGE=5 verdict_new "$(fx 10 20 "$((NOW-60))" "")")"
+_new_slots="$(mktemp -d "$W/slots.XXXXXX")" || exit 1
 check "CADENCE_USAGE_LAUNCH=1 with the fleet at cap -> SKIPPED-FLEET" SKIPPED-FLEET \
   "$(printf '%s' "$(stamp_account "$(fx 10 20 "$NOW" "")")" > "$W/c.json"; CADENCE_USAGE_CACHE="$W/c.json" CADENCE_USAGE_SKIP_REFRESH=1 \
      CADENCE_USAGE_LEDGER="$W/ledger-new.jsonl" CADENCE_USAGE_WORKER=newleg CADENCE_USAGE_LAUNCH=1 HIMMEL_FLEET_CAP=4 \
-     FLEET_PS_CMD="$p4/ps" FLEET_PROC="$p4/proc" HIMMEL_FLEET_SLOTS="$(mktemp -d "$W/slots.XXXXXX")" \
+     FLEET_PS_CMD="$p4/ps" FLEET_PROC="$p4/proc" HIMMEL_FLEET_SLOTS="$_new_slots" \
      env -u FLEET_CAP_OK bash -o pipefail "$SUT" </dev/null 2>"$W/err.log")"
 _new_stub="$W/claudex-status-new.sh"
 printf '%s\n' '#!/usr/bin/env bash' "printf '%s\n' 'claudex spent measured weekly used=99% free=1%'" > "$_new_stub"; chmod +x "$_new_stub"
