@@ -92,6 +92,7 @@ helpers.
   checks before touching either project (`--dry-run` runs them too).
 - `transition` always reads the status back, against the transition's `to` status or
   its name when the payload has none; a failed read-back is reported as unconfirmed.
+  A `wont do`, `wont fix` or `Closed` close of an open ticket the operator kept is refused with exit 4 unless `--ruling <ref>` names a recorded disposition bound to it (`src/commands/keep-gate.ts`).
 - `jira mcp` is a thin bridge: each tool runs one fixed CLI verb with an argv array
   (`src/mcp-cli.ts`, no shell) and holds no rule or REST call of its own. Himmel Jira
   work is CLI-only: `block-backend-tier.sh` denies every Atlassian Jira MCP method,
