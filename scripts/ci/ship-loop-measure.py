@@ -195,7 +195,7 @@ query($q: String!, $after: String) {
     def prs(self, lo, hi):
         q = "repo:%s is:pr is:merged merged:%s..%s" % (self.repo, lo.strftime("%Y-%m-%d"), hi.strftime("%Y-%m-%d"))
         out, after = [], None
-        while True:
+        for _ in range(25):
             args = ["api", "graphql", "-f", "query=" + self.PR_QUERY, "-f", "q=" + q]
             if after:
                 args += ["-f", "after=" + after]
@@ -206,6 +206,7 @@ query($q: String!, $after: String) {
             if not d["pageInfo"]["hasNextPage"]:
                 return out
             after = d["pageInfo"]["endCursor"]
+        raise SystemExit("PR search still has pages after 25 of 40: the result is incomplete")
 
     def runs(self, prs):
         if not prs:
