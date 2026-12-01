@@ -36,9 +36,10 @@ Check both signals:
   bash <himmel-clone>/scripts/handover/set-handover-dir.sh --read-env --root <repo-root>
   ```
 
-  It prints `HANDOVER_DIR=<value>` or `unset`. `<env-value>` is the value:
-  `unset` means no line, an empty value means inline. A non-zero exit (for
-  example a wrong clone path) is a failed read, not `unset`.
+  It prints `HANDOVER_DIR=<value>`, `HANDOVER_DIR=<not-a-directory>` (when the
+  line holds a non-empty value that is not an existing directory), or `unset`.
+  `<env-value>` is the value: `unset` means no line, an empty value means inline.
+  A non-zero exit (for example a wrong clone path) is a failed read, not `unset`.
 - **Registry:** does `~/.claude/handover/registry.json` already contain an entry
   whose `path` canonicalises to `<repo-root>`?
 
@@ -177,9 +178,11 @@ himmel clone's copy (`$HIMMEL_REPO/scripts/handover/set-handover-dir.sh`) with
      bash <himmel-clone>/scripts/handover/set-handover-dir.sh --read-config
      ```
 
-     It prints `HANDOVER_DIR=<value>` or `unset`; a non-zero exit is a failed
-     read. If `<outer>` is empty, a value here becomes `<outer>`. (A settings `env` value still beats these
-     files, so a pin written below wins over them.)
+     It prints `HANDOVER_DIR=<value>`, `HANDOVER_DIR=<not-a-directory>` (when the
+     layer holds a non-empty value that is not an existing directory), or `unset`;
+     a non-zero exit is a failed read. If `<outer>` is empty, a value here becomes
+     `<outer>`. (A settings `env` value still beats these files, so a pin written
+     below wins over them.)
   4. **Apply**, only where something differs from `<choice>`:
      - `<outer>` is non-empty and differs from `<choice>`: this project needs its
        own pin, even when it had none, because a project setting beats a user

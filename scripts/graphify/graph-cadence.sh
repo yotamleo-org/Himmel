@@ -556,7 +556,7 @@ if [ -n "${GRAPH_CADENCE_LEDGER_ROOT:-}" ]; then
 elif LEDGER_ROOT="$(cd "$REPO_ROOT" && handover_root_ensure)" && [ -n "$LEDGER_ROOT" ]; then
     :
 else
-    _msg="HANDOVER_DIR='$HANDOVER_DIR' is set but does not resolve to a usable handover root -- cannot write the ledger row"
+    _msg="HANDOVER_DIR is set but does not resolve to a usable handover root -- cannot write the ledger row"
     echo "ERR graph-cadence: $_msg" >&2
     mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || true
     printf '[%s] ERR graph-cadence: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_msg" >> "$LOG_FILE" 2>/dev/null || true

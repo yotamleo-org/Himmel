@@ -1070,6 +1070,14 @@ gen_in "$HIM_REPO" env HANDOVER_DIR="$RT_DIR/typo" bash "$SCRIPT"
 check "typo root: exit 1" "got rc=$GEN_RC" rc_is 1
 check "typo root: nothing created in the checkout" "handovers/ exists" gone "$HIM_REPO/handovers"
 
+GEN_RC=0
+GEN_ALL=$(cd "$HIM_REPO" && env -u HANDOVER_DIR HOME="$RT_DIR/home" HIMMEL_CONFIG_DIR="$RT_DIR/conf" HIMMELCTL_CACHE_DIR="$RT_DIR/cache" GH_CMD="$FAKE_GH" JIRA_CMD="$FAKE_JIRA" MORNING_TODAY=2026-10-29 HANDOVER_DIR="PLACEHOLDER-NOT-A-DIR" bash "$SCRIPT" 2>&1) || GEN_RC=$?
+check "placeholder root: exit 1" "got rc=$GEN_RC" rc_is 1
+assert_contains "placeholder root: keeps usable handover root phrase" "HANDOVER_DIR is not a usable handover root" "$GEN_ALL"
+assert_contains "placeholder root: keeps no report was written" "no report was written" "$GEN_ALL"
+assert_contains "placeholder root: keeps resolver diagnostic" "HANDOVER_DIR is set but is not a directory" "$GEN_ALL"
+assert_absent "placeholder root: prints no placeholder value" "PLACEHOLDER-NOT-A-DIR" "$GEN_ALL"
+
 echo "TEST: controls — HANDOVER_DIR, --out and an adopter checkout still write"
 mkdir -p "$RT_DIR/root"
 gen_in "$HIM_REPO" env HANDOVER_DIR="$RT_DIR/root" bash "$SCRIPT"

@@ -50,10 +50,31 @@ out=$(HANDOVER_DIR="$TMP/ext" bash "$CLI" status 2>&1)
 rc=$?
 assert_rc "T2 status mode B" 0 "$rc"
 assert_stdout_has "T2 reports mode B" "mode:       B" "$out"
+assert_stdout_has "T2 prints good HANDOVER_DIR value" "HANDOVER_DIR=$TMP/ext" "$out"
 
 # T3: doctor on misconfigured HANDOVER_DIR → rc=1
 HANDOVER_DIR="$TMP/does-not-exist" bash "$CLI" doctor >/dev/null 2>&1
 assert_rc "T3 doctor fails on missing HANDOVER_DIR" 1 "$?"
+
+out=$(HANDOVER_DIR="PLACEHOLDER-NOT-A-DIR" bash "$CLI" status 2>&1)
+rc=$?
+assert_rc "T3b status on broken HANDOVER_DIR" 0 "$rc"
+assert_stdout_has "T3b status masks HANDOVER_DIR" "HANDOVER_DIR=<not-a-directory>" "$out"
+assert_stdout_has "T3b status keeps resolver diagnostic" "HANDOVER_DIR is set but is not a directory" "$out"
+case "$out" in
+    *"PLACEHOLDER-NOT-A-DIR"*) echo "FAIL T3b status printed placeholder value"; FAILED=$((FAILED + 1)) ;;
+    *) echo "PASS T3b status omits placeholder value" ;;
+esac
+
+out=$(HANDOVER_DIR="PLACEHOLDER-NOT-A-DIR" bash "$CLI" doctor 2>&1)
+rc=$?
+assert_rc "T3c doctor on broken HANDOVER_DIR" 1 "$rc"
+assert_stdout_has "T3c doctor masks HANDOVER_DIR" "HANDOVER_DIR=<not-a-directory>" "$out"
+assert_stdout_has "T3c doctor keeps resolver diagnostic" "HANDOVER_DIR is set but is not a directory" "$out"
+case "$out" in
+    *"PLACEHOLDER-NOT-A-DIR"*) echo "FAIL T3c doctor printed placeholder value"; FAILED=$((FAILED + 1)) ;;
+    *) echo "PASS T3c doctor omits placeholder value" ;;
+esac
 
 # T4: doctor when HANDOVER_DIR is inside the repo → rc=1 (defeats externalisation)
 REPO=$(git rev-parse --show-toplevel)
