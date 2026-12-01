@@ -41,6 +41,8 @@ dry_shape() {
   trap "rm -rf '$work'" EXIT
   HIMMEL_BILLED_OK='' bash "$SELF" himmel-ci-1 >/dev/null 2>&1; rc=$?
   [ "$rc" = 2 ] && pass "a VM run without the billed opt-in is refused" || fail "billed refusal" "rc=$rc"
+  HIMMEL_BILLED_OK='' HIMMEL_WT_SEED_GUEST=1 bash "$SELF" "$work" >/dev/null 2>&1; rc=$?
+  [ "$rc" = 2 ] && pass "guest mode without the billed opt-in is refused" || fail "guest billed refusal" "rc=$rc"
   bash "$SELF" --billed himmel-golden >/dev/null 2>&1; rc=$?
   [ "$rc" = 2 ] && pass "a VM name outside himmel-ar-N / himmel-ci-N is refused" || fail "vm name refusal" "rc=$rc"
   log="$work/calls"
@@ -61,6 +63,7 @@ dry_shape() {
 }
 
 if [ "${HIMMEL_WT_SEED_GUEST:-}" = 1 ]; then
+  [ "${HIMMEL_BILLED_OK:-}" = 1 ] || { echo "test-worktree-seed-vm: refusing: the guest probe is a real billed model call" >&2; exit 2; }
   clone="${1:?guest mode needs the staged clone dir}"
   fails=0
   pass() { echo "ok - $1"; }
@@ -71,8 +74,7 @@ if [ "${HIMMEL_WT_SEED_GUEST:-}" = 1 ]; then
     echo "FAIL: this guest already has a user-scope plugin enablement" >&2
     exit 1
   fi
-  sbx="$HOME/worktree-seed-sbx"
-  rm -rf "$sbx"; mkdir -p "$sbx"
+  sbx=$(mktemp -d "$HOME/worktree-seed-sbx.XXXXXX") || { echo "FAIL: cannot create the sandbox folder" >&2; exit 1; }
   git -C "$sbx" init -q -b main && git -C "$sbx" config user.name t && git -C "$sbx" config user.email t@example.invalid \
     && git -C "$sbx" commit -q --allow-empty -m init || { echo "FAIL: cannot create the sandbox repo" >&2; exit 1; }
   ( cd "$sbx" && bash "$clone/scripts/adopt.sh" --profile core --scope project --target "$sbx" --commit-install ) > "$HOME/worktree-seed-adopt.log" 2>&1 \
@@ -165,7 +167,7 @@ vmsdk up >/dev/null || { echo "test-worktree-seed-vm: up failed" >&2; exit 3; }
 
 TARBALL="$(mktemp "${TMPDIR:-/tmp}/worktree-seed-tree.XXXXXX")" || exit 3
 tar_excl=(); while IFS= read -r _x; do tar_excl+=("$_x"); done < <(vm_guest_tar_excludes)
-{ git -C "$REPO" ls-files -z --cached --others --exclude-standard -- "${STAGE_PATHS[@]}" \
+{ git -C "$REPO" ls-files -z --cached -- "${STAGE_PATHS[@]}" \
     | while IFS= read -r -d '' _f; do [ -L "$REPO/$_f" ] || printf '%s\0' "$_f"; done; } \
   | tar -C "$REPO" "${tar_excl[@]}" -czf "$TARBALL" --null -T - \
   || { echo "test-worktree-seed-vm: could not build the stage tarball" >&2; exit 3; }

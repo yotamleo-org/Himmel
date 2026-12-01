@@ -431,6 +431,7 @@ require_tools() {
 # never left overwritten: it is skipped (restored from the snapshot), added to
 # COPY_REFUSED, and the run exits non-zero at the end.
 COPY_REFUSED=()
+COPY_SRC=""
 copy_recorded() {
   local f="$1" exec="${2:-}" dest="$TARGET/$1" snap="" tmp="" op=create bk=""
   local -a pre=(--pre-absent)
@@ -547,6 +548,10 @@ copy_seed_script() {
   return "$rc"
 }
 
+git_common_dir() {
+  ( cd "$1" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P )
+}
+
 reseed_worktrees() {
   [[ -e "$TARGET/.git" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
   if [[ $DRY_RUN -eq 1 ]]; then
@@ -557,13 +562,18 @@ reseed_worktrees() {
     echo "  WARNING: node not found -- existing worktrees of $TARGET were not re-seeded; re-run adopt once node is installed" >&2
     return 0
   fi
-  local list wt
+  local list wt common
+  common=$(git_common_dir "$TARGET") || return 0
   list=$(node "$HIMMEL_ROOT/scripts/himmelctl/lib/repo-facts.js" worktrees "$TARGET") || {
     echo "  WARNING: existing worktrees of $TARGET were not re-seeded" >&2
     return 0
   }
   while IFS= read -r wt; do
     [[ -d "$wt" && ! "$wt" -ef "$TARGET" ]] || continue
+    if ! { [[ "$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null)" -ef "$wt" ]] && [[ "$(git_common_dir "$wt")" -ef "$common" ]]; }; then
+      echo "  WARNING: $wt is listed but is not a worktree of $TARGET -- not seeded (git worktree prune)" >&2
+      continue
+    fi
     bash "$HIMMEL_ROOT/scripts/lib/seed-worktree-local.sh" "$TARGET" "$wt" \
       || echo "  WARNING: worktree $wt was not seeded (see above)" >&2
   done <<< "$list"

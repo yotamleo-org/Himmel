@@ -51,13 +51,25 @@ SEED_JQ='
         else . end)
     else . end;
   def prune($key): if .[$key] == {} then del(.[$key]) else . end;
+  def strip_owned:
+    (if (.env | type) == "object" then reduce $k.env[] as $e (.; del(.env[$e])) | prune("env") else . end)
+    | (if ownsl then del(.statusLine) else . end)
+    | reduce $k.marketplaces[] as $n (.; if ownmkt($n) then del(.extraKnownMarketplaces[$n]) | prune("extraKnownMarketplaces") else . end)
+    | strip_hooks | prune("hooks");
 '
 
+refuse_linked_folder() {
+  [ ! -L "$1/.claude" ] || die "$1/.claude is a symlink -- nothing written through it"
+}
+
 write_json() {
-  local f="$1" tmp
+  local f="$1" tmp now
   mkdir -p "$(dirname "$f")" || die "cannot create the folder of $f"
   tmp=$(mktemp "$f.seed.XXXXXX") || die "mktemp beside $f"
   if [ -f "$f" ]; then cp -p "$f" "$tmp" || { rm -f "$tmp"; die "cannot copy $f"; }; fi
+  now=$(read_json "$f") || { rm -f "$tmp"; exit 1; }
+  [ "$(printf '%s' "$now" | jq -cS .)" = "$(printf '%s' "$3" | jq -cS .)" ] \
+    || { rm -f "$tmp"; die "$f changed while seeding -- re-run"; }
   # prim-ok: the temp is a sibling of the target, so the rename is atomic
   if ! { printf '%s\n' "$2" > "$tmp" && mv "$tmp" "$f"; }; then
     rm -f "$tmp"
@@ -80,17 +92,13 @@ case "${1:-}" in
     exit 0 ;;
   --strip)
     [ "$#" -eq 2 ] || die "usage: --strip <worktree>"
+    refuse_linked_folder "$2"
     f="$2/.claude/settings.local.json"
     [ -f "$f" ] || exit 0
     cur=$(read_json "$f") || exit 1
     keys=$(seed_keys) || exit 1
-    out=$(jq -n --argjson k "$keys" --argjson w "$cur" "$SEED_JQ"'
-      $w
-      | if (.env | type) == "object" then reduce $k.env[] as $e (.; del(.env[$e])) | prune("env") else . end
-      | if ownsl then del(.statusLine) else . end
-      | reduce $k.marketplaces[] as $n (.; if ownmkt($n) then del(.extraKnownMarketplaces[$n]) | prune("extraKnownMarketplaces") else . end)
-      | strip_hooks | prune("hooks")') || die "cannot strip $f"
-    [ "$(printf '%s' "$out" | jq -cS .)" = "$(printf '%s' "$cur" | jq -cS .)" ] || write_json "$f" "$out"
+    out=$(jq -n --argjson k "$keys" --argjson w "$cur" "$SEED_JQ"'$w | strip_owned') || die "cannot strip $f"
+    [ "$(printf '%s' "$out" | jq -cS .)" = "$(printf '%s' "$cur" | jq -cS .)" ] || write_json "$f" "$out" "$cur"
     exit 0 ;;
   -*|'')
     die "usage: <primary> <worktree> | --print-keys | --strip <worktree>" ;;
@@ -116,22 +124,23 @@ case "$has_rc" in
   *) die "cannot read the himmel keys of $pf" ;;
 esac
 
+refuse_linked_folder "$worktree"
 wf="$worktree/.claude/settings.local.json"
 new=false
 [ -e "$wf" ] || new=true
 cur=$(read_json "$wf") || exit 1
 out=$(jq -n --argjson k "$keys" --argjson p "$pj" --argjson w "$cur" --argjson new "$new" "$SEED_JQ"'
   ($w | if $new then .enabledPlugins = {"atlassian@claude-plugins-official": false} else . end) as $base
-  | $base
+  | $base | strip_owned
   | reduce $k.env[] as $e (.; if ($p.env | obj | has($e)) then .env[$e] = $p.env[$e] else . end)
-  | if ($p | ownsl) and ((.statusLine == null) or ownsl) then .statusLine = $p.statusLine else . end
+  | if ($p | ownsl) and (.statusLine == null) then .statusLine = $p.statusLine else . end
   | reduce $k.marketplaces[] as $n (.; if ($p | ownmkt($n)) then .extraKnownMarketplaces[$n] = $p.extraKnownMarketplaces[$n] else . end)
   | reduce ($k.hooks | keys[]) as $ev (.;
       (($p.hooks[$ev]? // []) | keep($ev; true)) as $mine
-      | if ($mine | length) > 0 then .hooks[$ev] = (((.hooks[$ev]? // []) | keep($ev; false)) + $mine) else . end)
+      | if ($mine | length) > 0 then .hooks[$ev] = ((.hooks[$ev]? // []) + $mine) else . end)
   | if ($p.enabledPlugins | type) == "object" then .enabledPlugins = ($p.enabledPlugins + (.enabledPlugins // {})) else . end
 ') || die "cannot merge $pf into $wf"
 if [ "$new" = true ] || [ "$(printf '%s' "$out" | jq -cS .)" != "$(printf '%s' "$cur" | jq -cS .)" ]; then
-  write_json "$wf" "$out"
+  write_json "$wf" "$out" "$cur"
   echo "  seeded the himmel local keys -> $wf" >&2
 fi

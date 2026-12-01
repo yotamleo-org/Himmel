@@ -117,6 +117,20 @@ wt=$(new_wt wt-badjson); echo '{nope' > "$(lf "$wt")"
 bash "$SEED" "$primary" "$wt" >/dev/null 2>&1; rc=$?
 [ "$rc" != 0 ] && [ "$(cat "$(lf "$wt")")" = '{nope' ] && pass "an unreadable worktree file is refused and left as it is" || fail "an unreadable worktree file is refused" "rc=$rc"
 
+wt=$(new_wt wt-dropped-event)
+printf '{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"bash \\"/old/scripts/hooks/end-session-wiki.sh\\""},{"type":"command","command":"own-end"}]}]}}\n' > "$(lf "$wt")"
+bash "$SEED" "$primary" "$wt" >/dev/null 2>&1
+jq -e '[.hooks.SessionEnd[]?.hooks[].command] == ["own-end"]' "$(lf "$wt")" >/dev/null \
+  && pass "a himmel hook the primary no longer has is removed, the worktree's own hook kept" || fail "a dropped himmel hook is removed" "$(cat "$(lf "$wt")")"
+
+outside="$work/outside"; mkdir -p "$outside" "$work/wt-linked"; ln -s "$outside" "$work/wt-linked/.claude"
+bash "$SEED" "$primary" "$work/wt-linked" >/dev/null 2>&1; rc=$?
+[ "$rc" != 0 ] && [ ! -e "$outside/settings.local.json" ] && pass "a symlinked .claude folder is refused, nothing written through it" || fail "a symlinked .claude folder is refused" "rc=$rc"
+printf '{"statusLine":{"type":"command","command":"scripts/statusline/bin/statusline.sh"}}\n' > "$outside/settings.local.json"
+before=$(cat "$outside/settings.local.json")
+bash "$SEED" --strip "$work/wt-linked" >/dev/null 2>&1; rc=$?
+[ "$rc" != 0 ] && [ "$(cat "$outside/settings.local.json")" = "$before" ] && pass "--strip refuses a symlinked .claude folder" || fail "--strip refuses a symlinked .claude folder" "rc=$rc"
+
 keys=$(bash "$SEED" --print-keys 2>/dev/null)
 jq -e '(.env | index("HANDOVER_DIR") != null and index("HIMMEL_REPO") != null and index("LUNA_VAULT_PATH") != null)
   and (.hooks.PreToolUse | contains("block-read-secrets"))' <<<"$keys" >/dev/null 2>&1 \
@@ -132,12 +146,16 @@ nd="$work/nodebin"; mkdir -p "$nd"; ln -s "$(command -v node)" "$nd/node"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$nd/npm"; chmod +x "$nd/npm"
 rest=$(scrub_path "$PATH" node npm bun qmd uv pipx pre-commit graphify claude)
 git -C "$adopted" worktree add -q "$work/old-wt" -b old >/dev/null 2>&1 || die "old worktree"
-( cd "$adopted" && PATH="$nd:$core_bin:$rest" env -u CLAUDECODE bash "$W/scripts/adopt.sh" --scope project --target "$adopted" --profile core --skip-hooks ) >"$work/adopt.log" 2>&1 \
+git -C "$adopted" worktree add -q "$work/reused" -b reused >/dev/null 2>&1 || die "reused worktree"
+rm -rf "$work/reused"; mkdir -p "$work/reused"; echo unrelated > "$work/reused/file"
+( cd "$adopted" && COPY_SRC="$SEED" PATH="$nd:$core_bin:$rest" env -u CLAUDECODE bash "$W/scripts/adopt.sh" --scope project --target "$adopted" --profile core --skip-hooks ) >"$work/adopt.log" 2>&1 \
   || { cat "$work/adopt.log" >&2; die "adopt failed"; }
 alf="$(lf "$adopted")"
 [ "$(trio_n "$adopted")" = 3 ] || die "adopt left no trio in $alf"
 [ "$(trio_n "$work/old-wt" 2>/dev/null)" = 3 ] && jq -e .statusLine "$(lf "$work/old-wt")" >/dev/null \
   && pass "adopt re-seeds an existing worktree" || fail "adopt re-seeds an existing worktree" "$(tail -5 "$work/adopt.log")"
+[ ! -e "$work/reused/.claude" ] && pass "adopt writes nothing into a stale worktree path that another folder reuses" || fail "adopt wrote into a reused stale path"
+cmp -s "$W/scripts/worktree.sh" "$adopted/scripts/worktree.sh" && pass "an inherited COPY_SRC does not change what adopt copies" || fail "an inherited COPY_SRC changed an adopted file"
 copy="$adopted/scripts/lib/seed-worktree-local.sh"
 [ -x "$copy" ] && pass "adopt ships the seed script" || fail "adopt ships the seed script"
 wt=$(new_wt wt-adopter)
