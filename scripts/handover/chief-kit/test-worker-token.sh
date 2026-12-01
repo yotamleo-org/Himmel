@@ -271,7 +271,10 @@ eq "WT6: block-read-secrets.sh denies a Read of the GO key" "$rc" 2
 hook "$B/worker-tokens.jsonl"; rc=$?
 eq "WT6c: a Read of the record is allowed" "$rc" 0
 
-writers() { (cd "$1" && git grep "$2" -l -F 'worker-tokens.jsonl' -- scripts) 2>/dev/null | sort; }
+OLDER_FIXTURE="scripts/handover/chief-kit/fixtures/red-control/worker-token.pre-v2.sh"
+writers() {
+    (cd "$1" && git grep "$2" -l -F 'worker-tokens.jsonl' -- scripts ":(exclude,literal)$OLDER_FIXTURE") 2>/dev/null | sort
+}
 eq "WT4: only worker-token.sh and its suite name the record" "$(writers "$REPO" --untracked)" \
     "scripts/handover/chief-kit/test-worker-token.sh
 scripts/handover/chief-kit/worker-token.sh"
@@ -421,7 +424,7 @@ HEALED_D="$D"; HEALED_LEGACY="$(legacy "$ROOT20" 1)"
 OLDER="$WORK/older/scripts/handover/chief-kit/worker-token.sh"
 mkdir -p "${OLDER%/*}"
 ln -s "$REPO/scripts/lib" "$WORK/older/scripts/lib"
-git -C "$REPO" show d33184593:scripts/handover/chief-kit/worker-token.sh > "$OLDER" || { fail "WT24: required older script object is missing"; exit 1; }
+cp "$REPO/$OLDER_FIXTURE" "$OLDER" || { fail "WT24: required older script fixture is missing"; exit 1; }
 older() { bash "$OLDER" "$@" 2>"$WORK/older.err"; }
 bucket; v1row 1 dispatch - > "$REC"; mkdoc "$D"
 o="$(older current "$D")"; rc=$?
