@@ -428,9 +428,6 @@ docs/tooling-catalog.md	  full-history copy); still, every subagent turn is a se
 docs/tooling-catalog.md	`gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6.1-terra`,
 docs/tooling-catalog.md	override, so a per-dispatch effort **downgrade does reach `gpt-6.1-sol`** (proxy
 README.md	| **Required reviewer agreement** | **80.1%** | Author agreed with 5,584 of 6,968 ruled `codex:gpt-6.1-sol` findings across 2,053 PRs (95% CI 78.7–81.5%, [`evals`](docs/evals/README.md)). |
-docs/internals/lane-calibration.md	| claudex | gpt-5.6-luna | ticket 4940 |
-docs/internals/lane-calibration.md	| claudex | gpt-5.6-sol | ticket 4940 |
-docs/internals/lane-calibration.md	| claudex | gpt-5.6-terra | ticket 4940 |
 docs/internals/lane-calibration.md	| claudex | gpt-6.1-sol | ticket 4940 |
 docs/internals/lane-calibration.md	| claudex | gpt-6-astra | ticket 4940 |
 docs/internals/lane-calibration.md	| claudex | gpt-6-sol | ticket 4940 |

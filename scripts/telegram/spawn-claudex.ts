@@ -26,8 +26,10 @@
 // there is no v2-subagent-history-copy and no fast-mode toggle to carry or
 // disable here; nothing to implement for that requirement.
 import { existsSync, mkdirSync, chmodSync, writeFileSync, appendFileSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawn } from "bun";
 import { BASH_BIN, REPO_ROOT, killTree, detectContentFilter, NON_INTERACTIVE_EDITOR_ENV, type PermissionMode } from "./run";
 import { SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
@@ -71,12 +73,12 @@ export function claudexSessionRoot(): string {
 export function composeClaudexWorkerPrompt(task: string, sessionDir: string, branch: string, opts?: { shared?: boolean; model?: string; base?: string }): string {
   const outbox = join(sessionDir, "outbox.jsonl");
   const context = join(sessionDir, "context.md");
-  const rawModel = opts?.model ?? CODEX_MODELS[0];
+  const rawModel = opts?.model ?? CODEX_MODELS[0] ?? "an unrecognized codex slug";
   // opts.model is exported/programmatic-caller-facing (the
-  // CLI --model path is already restricted to a fixed enum at parse time,
+  // CLI --model path is validated against the supported-model list at parse time,
   // see parseClaudexArgs below), so a newline-bearing value must not land
   // verbatim in the dispatched worker's prompt. Degrade to a generic phrase
-  // outside a plain slug shape; gpt-5.6-sol/terra/luna are unaffected.
+  // outside a plain slug shape; supported codex slugs are unaffected.
   const resolvedModel = /^[A-Za-z0-9._-]+$/.test(rawModel) ? rawModel : "an unrecognized codex slug";
   // shared mode's ONE sanctioned base-integration verb is
   // `git merge main`. An earlier revision of this PR permitted `git rebase
@@ -306,13 +308,99 @@ export function revalidateSharedWorktree(deps: {
 // ── args parsing ──────────────────────────────────────────────────────────
 
 export type EffortLevel = "low" | "medium" | "high" | "xhigh";
-export const CODEX_MODELS = [
-  "gpt-6.2-sol", "gpt-6.2-astra",
-  "gpt-6.1-sol", "gpt-6.1-terra",
-  "gpt-6-sol", "gpt-6-astra", "gpt-6-luna",
-  "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna",
-] as const;
-export type CodexModelTier = typeof CODEX_MODELS[number];
+export type CodexModelTier = string;
+
+type SupportedModelsReader = {
+  check: (model: string, opts?: { lane?: string; file?: string }) => {
+    ok: boolean;
+    id?: string | null;
+    exitCode: number;
+    nearest?: string | null;
+    message?: string;
+  };
+  list: (opts?: { lane?: string; current?: boolean; file?: string }) => {
+    ok: boolean;
+    ids?: string[];
+    exitCode: number;
+    message?: string;
+  };
+};
+
+const THIS_DIR = dirname(fileURLToPath(import.meta.url));
+const SUPPORTED_MODELS_READER_PATH = resolve(THIS_DIR, "../lib/supported-models.cjs");
+const LANES_JSON_PATH = resolve(THIS_DIR, "../lanes/lanes.json");
+
+function loadSupportedModelsReader(readerPath: string = SUPPORTED_MODELS_READER_PATH): SupportedModelsReader | null {
+  try {
+    const req = createRequire(import.meta.url);
+    return req(readerPath) as SupportedModelsReader;
+  } catch {
+    return null;
+  }
+}
+
+const supportedModelsReader: SupportedModelsReader | null = loadSupportedModelsReader();
+
+function loadCodexModels(reader: SupportedModelsReader | null = supportedModelsReader): readonly CodexModelTier[] {
+  if (!reader) return [];
+  const supported = reader.list({ lane: "claudex" });
+  if (!supported.ok || !supported.ids) return [];
+  const allowed = new Set(supported.ids);
+  try {
+    const lanes = JSON.parse(readFileSync(LANES_JSON_PATH, "utf8"))?.lanes;
+    const claudex = Array.isArray(lanes) ? lanes.find((l: { id?: string }) => l?.id === "claudex") : undefined;
+    if (!claudex || !Array.isArray(claudex.models)) return [];
+    return claudex.models
+      .map((m: { id?: string }) => m?.id)
+      .filter((id: unknown): id is string => typeof id === "string" && allowed.has(id));
+  } catch {
+    return [];
+  }
+}
+
+export const CODEX_MODELS: readonly CodexModelTier[] = Object.freeze(loadCodexModels());
+
+// supported-models-gate: caller-first SUPPORTED_MODEL_OK=1 before loading reader
+export function checkClaudexModel(
+  model: string,
+  opts?: {
+    env?: Record<string, string | undefined>;
+    reader?: SupportedModelsReader | null;
+    readerPath?: string;
+    writeStderr?: (msg: string) => void;
+  },
+): { ok: true } | { ok: false; error: string } {
+  const env = opts?.env ?? process.env;
+  const writeStderr = opts?.writeStderr ?? ((msg: string) => console.error(msg));
+  if (env.SUPPORTED_MODEL_OK === "1") {
+    writeStderr(`supported-models: off (SUPPORTED_MODEL_OK=1): ${model} bypassed (caller-first override)`);
+    return { ok: true };
+  }
+  const reader = opts && "reader" in opts
+    ? opts.reader
+    : (opts?.readerPath ? loadSupportedModelsReader(opts.readerPath) : supportedModelsReader);
+  if (!reader) {
+    const rp = opts?.readerPath ?? SUPPORTED_MODELS_READER_PATH;
+    return {
+      ok: false,
+      error: `supported-models: refused: cannot verify ${model}: ${rp} cannot be read. Fix the list, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway.`,
+    };
+  }
+  const res = reader.check(model, { lane: "claudex" });
+  if (!res.ok) {
+    return { ok: false, error: res.message ?? `supported-models: refused: ${model} is not a supported model.` };
+  }
+  const laneModels = loadCodexModels(reader);
+  const canonical = res.id ?? model;
+  if (laneModels.length > 0 && !laneModels.includes(canonical)) {
+    const nearestCodex = laneModels[0];
+    return {
+      ok: false,
+      error: `supported-models: refused: ${model} is not a supported model on lane claudex. Nearest supported model: ${nearestCodex}. Launch ${nearestCodex}, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway.`,
+    };
+  }
+  return { ok: true };
+}
 // Per-dispatch context tier: maps to the launcher's CODEX_CONTEXT_WINDOW. Input
 // past 272k bills at a higher rate, so 272k is the cheapest tier and the default.
 export type CodexContextTier = "272k" | "353k" | "900k";
@@ -357,14 +445,13 @@ const CLAUDEX_FLAG_TABLE: FlagTable<ClaudexParsedArgs> = {
       return undefined;
     },
   },
-  // per-dispatch codex tier pin (e.g. to bench gpt-5.6-luna).
-  // Sets CODEX_MODEL in the worker's child env, validated ONLY here, not by
-  // scripts/claude-codex (its CODEX_MODEL knob stays unvalidated by design;
-  // see the CodexModelTier comment above).
+  // per-dispatch codex model pin validated synchronously against
+  // supported-models.cjs intersected with the claudex lane in lanes.json.
   "--model": {
     kind: "value",
     apply: (s, v) => {
-      if (!CODEX_MODELS.includes(v as CodexModelTier)) return `--model must be one of ${CODEX_MODELS.join("|")} (got "${v}"); see docs/tooling-catalog.md#claude-codex`;
+      const verdict = checkClaudexModel(v);
+      if (!verdict.ok) return verdict.error;
       s.model = v as CodexModelTier;
       return undefined;
     },
