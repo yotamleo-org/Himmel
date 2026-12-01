@@ -217,6 +217,16 @@ config loud and recoverable:
   `python3 scripts/telegram/config-restore.py enroll`. The restore runs in the
   bridge's process, never in a session: the guard refuses the restore, accept
   and enroll verbs from a Claude session.
+- **One key, one file, and dropped keys.** At the operator's own prompt,
+  `restore <id> --file NAME` puts back one file of the set and
+  `restore <id> --key NAME` puts back one key (a dotted name in `config.json`;
+  add `--file` when two files hold the key). Both are backed up and logged like
+  a whole restore, and a `--key` restore never runs `migrate-env.sh`. Every
+  restore prints the key names it removes and changes before it writes. When it
+  would remove any, or replace a `config.json` it cannot parse, it writes
+  nothing without `--yes`. From Telegram that is
+  `/config restore <id> <code> yes`, with a fresh code. The phone route has no
+  `--key` or `--file`: it restores the whole set.
 
 Limit: the seed, backups and audit log are owned by the same uid as every
 session, so a session can read the seed or plant a backup. The TOTP defends

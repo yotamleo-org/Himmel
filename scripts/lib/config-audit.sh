@@ -16,7 +16,13 @@
 #                                                    drop those names' lines from every backup's .env
 #                                                    copy, keeping the manifest sha256 and digest true;
 #                                                    names only (migrate-env.sh, after a keyring move)
-#   config-audit.sh restore <id> [--script NAME]     put a backup's set back (audited, backed up)
+#   config-audit.sh restore <id> [--file NAME] [--key NAME] [--yes] [--script NAME]
+#                                                    put a backup's set back, one file of it, or one
+#                                                    key (a dotted name in JSON; --file picks one when
+#                                                    two files hold it); audited, backed up. Prints the
+#                                                    key names it removes and changes before it writes,
+#                                                    and without --yes writes nothing when it would
+#                                                    remove any
 #   config-audit.sh watch                            alert on a deleted, truncated or key-losing file, once a
 #                                                    re-read agrees on the same loss;
 #                                                    on a healthy read keep a value backup of the config files;
@@ -41,7 +47,7 @@
 # load_dotenv reads, ~/.himmel/himmel.conf, himmel.conf.local and config.json
 # (plus the written file when it is none of these, e.g. a settings.json). So a
 # restore brings back every key, including keys that lived in .env before the
-# split. A restore writes back the four set files a backup holds and nothing
+# split. A whole restore writes back the four set files a backup holds and nothing
 # else: it never deletes a file the backup lacks, and a settings.json copy under
 # extra/ is for recovery by hand (restoring hook wiring remotely could unwire a
 # newer guard). When a restored .env still holds behaviour or gate keys (a pre-split
@@ -436,21 +442,93 @@ function backupRows() {
   return rows;
 }
 
-function restore(id) {
+// The key a line of an env-style file sets ("" for a comment or a bare line).
+function keyOf(line) {
+  const l = line.replace(/\r$/, "");
+  if (/^\s*#/.test(l)) return "";
+  const i = l.indexOf("=");
+  return i < 1 ? "" : l.slice(0, i).trim().replace(/^export\s+/, "");
+}
+const isObject = (v) => Boolean(v && typeof v === "object" && !Array.isArray(v));
+const parseObject = (buf) => { try { const d = JSON.parse(buf.toString("utf8")); return isObject(d) ? d : null; } catch { return null; } };
+// The path segments of every node of a JSON object whose dotted name is <name>:
+// a leaf or a whole sub-object. Two results mean a dot inside a key.
+function jsonPaths(o, name, segs = [], out = []) {
+  for (const k of Object.keys(o)) {
+    const s = segs.concat(k);
+    if (s.join(".") === name) out.push(s);
+    if (isObject(o[k])) jsonPaths(o[k], name, s, out);
+  }
+  return out;
+}
+const hasKey = (n, buf, key) => {
+  if (!n.endsWith(".json")) { const k = keys(n, buf); return k.has(key); }
+  const d = parseObject(buf);
+  return Boolean(d && jsonPaths(d, key).length);
+};
+// The live file with only <key> taken from the backup copy. null = the live JSON
+// cannot be parsed, so one key cannot be put into it.
+function withKey(n, live, copy, key) {
+  if (!n.endsWith(".json")) {
+    const mine = copy.toString("latin1").split("\n").filter((l) => keyOf(l) === key);
+    const lines = (live === null ? "" : live.toString("latin1")).split("\n");
+    const at = lines.findIndex((l) => keyOf(l) === key);
+    const kept = lines.filter((l) => keyOf(l) !== key);
+    kept.splice(at >= 0 ? at : kept[kept.length - 1] === "" ? kept.length - 1 : kept.length, 0, ...mine);
+    return Buffer.from(kept.join("\n"), "latin1");
+  }
+  const doc = live === null || !live.length ? {} : parseObject(live);
+  if (!doc) return null;
+  const from = parseObject(copy), segs = jsonPaths(from, key)[0], last = segs[segs.length - 1];
+  const value = segs.reduce((o, s) => o[s], from);
+  let to = doc;
+  for (const s of segs.slice(0, -1)) {
+    if (!Object.prototype.hasOwnProperty.call(to, s) || !isObject(to[s])) to[s] = {};
+    to = to[s];
+  }
+  if (live !== null && Object.prototype.hasOwnProperty.call(to, last) && JSON.stringify(to[last]) === JSON.stringify(value)) return live;
+  to[last] = value;
+  return Buffer.from(JSON.stringify(doc, null, 2) + "\n");
+}
+
+function restore(id, key, file, yes) {
   const x = manifests().find((m) => m.id === id);
   if (!ID.test(id) || !x) { console.log(`result=no-backup id=${id}`); process.exit(1); }
+  const stop = (line) => { console.log(line); process.exit(1); };
   // Every member is checked before the first file is written.
-  const todo = [];
+  let todo = [];
   for (const [n, p] of Object.entries(SET)) {
+    if (file && n !== file) continue;
     if (!p || !x.files || !x.files[n] || !x.files[n].sha256) continue;
     const b = read(path.join(x.dir, n));
-    if (b === null || sha(b) !== x.files[n].sha256) { console.log(`result=corrupt id=${id} file=${n}`); process.exit(1); }
+    if (b === null || sha(b) !== x.files[n].sha256) stop(`result=corrupt id=${id} file=${n}`);
     todo.push([n, p, b]);
   }
+  if (file && !todo.length) stop(`result=no-file id=${id} file=${file}`);
+  if (key) {
+    todo = todo.filter(([n, , b]) => hasKey(n, b, key));
+    if (!todo.length) stop(`result=no-key id=${id} key=${key}`);
+    if (todo.length > 1) stop(`result=ambiguous-key id=${id} key=${key} files=${todo.map((t) => t[0]).join(",")} (nothing was written; pass --file)`);
+    const [n, p, b] = todo[0];
+    if (n.endsWith(".json") && jsonPaths(parseObject(b), key).length > 1) stop(`result=ambiguous-key id=${id} key=${key} files=${n} (nothing was written; the name matches two places; pass --file alone)`);
+    const merged = withKey(n, read(p), b, key);
+    if (merged === null) stop(`result=unparseable id=${id} file=${n} (the live file cannot be parsed, so one key cannot be put into it; nothing was written)`);
+    todo = [[n, p, merged]];
+  }
+  // The key names this restore removes and changes, printed before the first write.
+  // A restore that would remove any key, or replace a file whose keys cannot be
+  // read, needs --yes.
+  let drops = false;
+  todo = todo.map(([n, p, b]) => [n, p, b, read(p)]).filter(([, , b, live]) => live === null || !live.equals(b));
+  for (const [n, , b, live] of todo) {
+    const was = keys(n, live), d = diff(was, keys(n, b));
+    if (was === null && live.length) { drops = true; console.log(`plan ${n} remove: unknown (the live file cannot be parsed)`); }
+    if (d.keys_removed.length) { drops = true; console.log(`plan ${n} remove: ${d.keys_removed.join(",")}`); }
+    if (d.keys_changed.length) console.log(`plan ${n} change: ${d.keys_changed.join(",")}`);
+  }
+  if (drops && !yes) stop(`result=refused-removes-keys id=${id} (nothing was written; to remove them run it again with --yes, or from Telegram send the next code followed by the word yes)`);
   const out = [];
-  for (const [n, p, b] of todo) {
-    const live = read(p);
-    if (live !== null && live.equals(b)) continue;
+  for (const [n, p, b, live] of todo) {
     let real = p;
     try { real = fs.realpathSync(p); } catch { /* absent: write at the path itself */ }
     mkdir(path.dirname(real));
@@ -474,12 +552,6 @@ function restore(id) {
 // secret-named line left. Names only.
 function scrub(dry, drop, secrets) {
   const dropSet = new Set(drop.split(/\s+/).filter(Boolean)), secSet = new Set(secrets.split(/\s+/).filter(Boolean));
-  const keyOf = (line) => {
-    const l = line.replace(/\r$/, "");
-    if (/^\s*#/.test(l)) return "";
-    const i = l.indexOf("=");
-    return i < 1 ? "" : l.slice(0, i).trim().replace(/^export\s+/, "");
-  };
   for (const x of manifests()) {
     const f = x.files && x.files[".env"];
     if (!f || !f.sha256) continue;
@@ -544,7 +616,7 @@ try {
   if (verb === "pre") console.log(pre(argv[0], opt("--script", "")));
   else if (verb === "post") post(argv[0], argv[1], argv[2], opt("--script", ""), opt("--pid", ""));
   else if (verb === "list") list();
-  else if (verb === "restore") restore(argv[0]);
+  else if (verb === "restore") restore(argv[0], argv[1], argv[2], argv[3] === "yes");
   else if (verb === "scrub") { const dry = argv[0] === "--dry-run", a = dry ? argv.slice(1) : argv; scrub(dry, a[0] || "", a[1] || ""); }
   else if (verb === "watch") watch(false);
   else if (verb === "denied") appendRow(path.join(STATE, "audit.jsonl"), {
@@ -693,19 +765,24 @@ _ca_map_forward() {
 }
 
 _ca_restore() {
-    local id="$1" script="$2" out rc n f bid
+    local id="$1" script="$2" key="$3" file="$4" yes="$5" out rc n f bid
     case "$id" in [0-9]*T[0-9]*Z-*) ;; *) echo "result=no-backup id=$id"; return 1 ;; esac
     # The live set first, so the restore itself can be undone; no undo backup, no restore.
     bid="$(_ca_node pre "$(_himmel_config_dir)/config.json" --script "$script")" \
         || { echo "result=no-undo-backup id=$id (the live set could not be backed up; nothing was written)"; return 1; }
-    out="$(_ca_node restore "$id")"; rc=$?
+    out="$(_ca_node restore "$id" "$key" "$file" "$yes")"; rc=$?
     printf '%s\n' "$out" | grep -v '^restored '
     # A write that failed midway still audits the files it already replaced.
     while IFS= read -r n; do
         case "$n" in "restored "*) ;; *) continue ;; esac
         f="${n#restored * }"
         _ca_node post "$bid" "$f" restore --script "$script" --pid "$$" || echo "config-audit: WARN: no audit row for $f" >&2
-        case "$n" in "restored .env "*) _ca_map_forward ;; esac
+        case "$n" in "restored .env "*)
+            if [ -z "$key" ]; then _ca_map_forward
+            else case "$(_himmel_key_class "$key")" in config|policy)
+                echo "restore: $key is a behaviour or gate key and is back in .env only; migrate-env.sh was not run, because it moves other keys too" ;;
+            esac; fi ;;
+        esac
     done <<EOF
 $out
 EOF
@@ -732,7 +809,20 @@ config_audit_main() {
         post) [ "$#" -eq 3 ] || _ca_usage; _ca_node post "$1" "$2" "$3" --script "$script" --pid "$pid" ;;
         list) _ca_node list ;;
         scrub) _ca_node scrub "$@" ;;
-        restore) [ "$#" -eq 1 ] || _ca_usage; _ca_restore "$1" "${script:-config-audit restore}" ;;
+        restore)
+            local rid="" rkey="" rfile="" ryes=""
+            while [ "$#" -gt 0 ]; do
+                case "$1" in
+                    --key) [ -z "$rkey" ] && [ -n "${2:-}" ] || _ca_usage; rkey="$2"; shift ;;
+                    --file) [ -z "$rfile" ] && [ -n "${2:-}" ] || _ca_usage; rfile="$2"; shift ;;
+                    --yes) ryes=yes ;;
+                    -*) _ca_usage ;;
+                    *) [ -z "$rid" ] || _ca_usage; rid="$1" ;;
+                esac
+                shift
+            done
+            [ -n "$rid" ] || _ca_usage
+            _ca_restore "$rid" "${script:-config-audit restore}" "$rkey" "$rfile" "$ryes" ;;
         watch) _ca_watch ;;
         accept) [ "$#" -eq 0 ] || [ "$*" = --live ] || _ca_usage; _ca_node accept "$@" ;;
         denied) [ "$#" -eq 2 ] || _ca_usage; _ca_node denied "$1" "$2" --script "$script" --pid "$pid" ;;
