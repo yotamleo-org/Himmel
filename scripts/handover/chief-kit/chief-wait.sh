@@ -19,8 +19,6 @@
 #
 #   WAKE housekeeping kinds=<sorted kinds>  one window of buffered housekeeping,
 #   <kind> <detail>...                       no additional WAKE lines in its body.
-#   WAKE housekeeping at=arm-end kinds=...   the same block, once, for a buffer that no wake exit
-#                                            emptied 10 minutes before the arm's 2-hour kill.
 #
 #
 #   WAKE telegram               unread lines in <inbox-file> (the bridge's
