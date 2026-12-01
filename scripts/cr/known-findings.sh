@@ -230,7 +230,10 @@ const matchesAny = (globs, f) => (globs || []).some(g => globRe(g).test(f));
 // scripts/lint/shell-lint.sh, so its regexes port verbatim); JS lacks the
 // bracket classes, so translate them before compiling.
 const ere = (p) => new RegExp(p.replace(/\[:space:\]/g, "\\s").replace(/\[:alnum:\]/g, "A-Za-z0-9").replace(/\[:alpha:\]/g, "A-Za-z").replace(/\[:digit:\]/g, "0-9"));
-const isTestFile = (f) => /(^|\/)test-[^/]*\.(sh|ps1)$|\.test\.[a-z]+$|(^|\/)tests?\/|(^|\/)testdata\//.test(f);
+// A test-<stem> or test_<stem> script is a test, unless it has its own
+// <name>.test.<ext> suite beside it: then it is a library (test-tmpdir.mjs).
+const isTestFile = (f) => /(^|\/)test-[^/]*\.(sh|ps1)$|\.test\.[a-z]+$|(^|\/)tests?\/|(^|\/)testdata\//.test(f) ||
+  (/(^|\/)test[-_][^/]*\.(sh|ps1|py|mjs|js|ts)$/.test(f) && !fs.existsSync(path.join(ROOT, f.replace(/\.([^./]+)$/, ".test.$1"))));
 const baseName = (f) => f.split("/").pop();
 // A real verdict is one the finding was acted on: agreed, confirmed or fixed.
 const isReal = (v) => v === "agreed" || v === "confirmed" || v === "fixed";

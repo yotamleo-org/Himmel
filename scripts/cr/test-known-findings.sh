@@ -161,6 +161,32 @@ printf '#!/usr/bin/env bash\necho v2\n' > "$rootrepo/test/test-root.sh"
 out6="$(cd "$rootrepo" && KNOWN_FINDINGS_FILE="$tmp/root-bin-kf.json" bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1)"
 not_contains "diff6: a ROOT-level bin.js (dir \".\") is paired by any changed test/ dir file" "$out6" "bin.js"
 
+prepo="$tmp/pyrepo"; mkdir -p "$prepo/scripts/x" "$prepo/scripts/y" "$prepo/scripts/lib" "$prepo/scripts/hooks"
+( cd "$prepo" && git init -q . && git config user.email t@t && git config user.name t && git config commit.gpgsign false ) || { echo "FAIL - py fixture init"; exit 1; }
+for f in x/foo.py x/test-foo.py x/test-bar.py x/gone.py x/test-gone.py x/baz.py x/test_baz.py y/test-foo.py x/foo.mjs x/test-foo.mjs lib/test-tmpdir.mjs lib/test-tmpdir.test.mjs; do
+  printf 'v1\n' > "$prepo/scripts/$f"
+done
+( cd "$prepo" && git add -A && git commit -qm base ) || { echo "FAIL - py fixture base commit"; exit 1; }
+pdiff() {
+  local name="$1" f; shift
+  for f in "$@"; do printf '%s\n' "$name" >> "$prepo/scripts/$f"; done
+  ( cd "$prepo" && git add -A && git commit -qm "$name" ) || { echo "FAIL - py fixture $name commit"; return 1; }
+  ( cd "$prepo" && bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1 )
+}
+not_contains "diff7: foo.py with test-foo.py pairs" "$(pdiff py-pair x/foo.py x/test-foo.py)" "[test-coverage-gap]"
+not_contains "diff7: baz.py with test_baz.py pairs" "$(pdiff py-under x/baz.py x/test_baz.py)" "[test-coverage-gap]"
+not_contains "diff7: foo.mjs with test-foo.mjs pairs" "$(pdiff mjs-pair x/foo.mjs x/test-foo.mjs)" "[test-coverage-gap]"
+contains "diff7: foo.py with no changed test is flagged" "$(pdiff py-alone x/foo.py)" "scripts/x/foo.py"
+contains "diff7: a same-named test elsewhere does not pair" "$(pdiff py-elsewhere x/foo.py y/test-foo.py)" "scripts/x/foo.py"
+contains "diff7: an unrelated test does not pair" "$(pdiff py-unrelated x/foo.py x/test-bar.py)" "scripts/x/foo.py"
+rm "$prepo/scripts/x/test-gone.py"
+contains "diff7: a deleted test does not pair" "$(pdiff py-deleted x/gone.py)" "scripts/x/gone.py"
+contains "diff7: a test-*.mjs library with its own suite is still a source" "$(pdiff lib-alone lib/test-tmpdir.mjs)" "scripts/lib/test-tmpdir.mjs"
+not_contains "diff7: that library with its suite pairs" "$(pdiff lib-pair lib/test-tmpdir.mjs lib/test-tmpdir.test.mjs)" "[test-coverage-gap]"
+nout="$(pdiff new-hook-test hooks/test-thing.mjs)"
+not_contains "diff7: a new test-*.mjs hook test needs no fail-direction header" "$nout" "[hook-fail-direction]"
+not_contains "diff7: a new test-*.mjs hook test needs no bypass" "$nout" "[hook-no-bypass-row]"
+
 # Empty / clean diff
 out3="$(cd "$repo" && bash "$SCRIPT" --diff "HEAD...HEAD" 2>&1)"; rc3=$?
 check "clean diff exits 0" "$rc3" "0"
