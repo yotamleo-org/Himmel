@@ -7,7 +7,7 @@ Reference guide for running bounded fine-tuning jobs on Google Colab Pro+ GPU co
 The lane separates offline GPU model training from zero-network, zero-VRAM local CPU inference:
 
 1. **Colab MCP Stdio Bridge (`scripts/colab/colab-mcp-stdio.py`)** — Speaks Streamable HTTP JSON-RPC (`application/json` and `text/event-stream` SSE) to `https://colaboratory.googleapis.com/mcp`, resolves short-lived OAuth tokens strictly in memory via `gcloud auth application-default print-access-token`, reconciles orphaned runtimes across interrupted processes, reattaches kernel executions across transient HTTP `502`/`503`/`504` or `DEADLINE_EXCEEDED` stream cuts, and guarantees `delete_runtime` teardown on exit.
-2. **Context-Aware CR Dataset Exporter (`scripts/cr/export-cr-training-data.py`)** — Reconstructs the reviewed diff hunk and surrounding file prologue/function context strictly at the reviewed commit `head` (never post-review fix commits), separates rationale-backed labels (`real_defect`, `nit_concession`, `disproved_with_reason`) from boilerplate dispositions, groups records by whole PR, branch ticket chain, and critic-agnostic claim fingerprint before splitting chronologically (`train` / `val` / `test_pr`), excludes all commits and hunks overlapping the frozen `scripts/eval/review-panel/` benchmark, and certifies the sanitized `colab_export/` bundle with `gitleaks`.
+2. **Context-Aware CR Dataset Exporter (`scripts/cr/export-cr-training-data.py`)** — Reconstructs the reviewed diff hunk and surrounding file prologue/function context strictly at the reviewed commit `head` (never post-review fix commits), separates rationale-backed labels (`real_defect`, `nit_concession`, `disproved_with_reason`) from boilerplate dispositions, groups records by whole PR, branch ticket chain, and critic-agnostic claim fingerprint before splitting chronologically (`train` / `val` / `test_pr`), excludes all commits and hunks overlapping the frozen `scripts/eval/review-panel/` benchmark, and writes enriched local splits. Any nonempty remote export refuses with exit `2`.
 3. **Post-Critic Shadow Annotator (`scripts/cr/prefilter-rerank.py`)** — Runs quantized INT8 ONNX cross-encoder inference locally on CPU (`CUDA_VISIBLE_DEVICES=""`, outbound sockets blocked) after a critic produces findings and before author triage. Blocking findings (`crit`, `imp`) and escape-tagged findings (`escape_class`, `fu_class`) are structurally protected (`keep_blocking` / `keep_protected`); only suggestion-tier (`sug`) findings can receive `shadow_demote_sug` or `shadow_suppress_reraise` annotations.
 
 ## Authentication and Quota Hygiene
@@ -35,9 +35,9 @@ python3 scripts/colab/colab-mcp-stdio.py --delete-all-runtimes
 
 ## Corpus and Egress Rules
 
-- Only public-propagated `himmel-code` repository paths (`scripts/`, `docs/`, `marketplace/`, `plugins/`, `templates/`, `packaging/`, `.github/`, `.claude/`, `.agents/`, `.codex/`) may be exported for Colab training.
+- A public repository path or a successful secret scan does not authorize free-form claim prose for remote export. Restoring remote export requires a separate corpus ruling, egress-matrix permission and claim scanning.
 - Never export `salus`, `voice-audio`, `gmail`, `luna-personal`, or `handovers/` content to Colab.
-- `scripts/cr/export-cr-training-data.py` strips critic model slugs, severities, branch names, and disposition rationales from `colab_export/*.jsonl` and runs `gitleaks detect --no-git` before exiting `0`:
+- `scripts/cr/export-cr-training-data.py` requires an output directory that does not already exist. It creates that directory with mode `0700` and writes local splits with mode `0600`. Nonempty splits get no manifest and must stay local; the invocation below then exits `2`. Only an empty dataset can produce an empty bundle and a success manifest:
 
 ```bash
 python3 scripts/cr/export-cr-training-data.py --out-dir "$TMPDIR/cr-training-export"
