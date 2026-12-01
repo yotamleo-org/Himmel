@@ -139,10 +139,14 @@ if grep -q 'ROUTE:. line is denied. \[enforced: guard-subagent-model\]' <<< "$su
 else
     fail "subagent policy does not name the ROUTE: line check and the ESCALATION: marker"
 fi
-if grep -q 'TIER: <reason>' <<< "$subagent_rule"; then
+tier_rc=0
+grep -q 'TIER: <reason>' <<< "$subagent_rule" || tier_rc=$?
+if [ "$tier_rc" -eq 0 ]; then
     fail "subagent policy still names the retired TIER: marker"
-else
+elif [ "$tier_rc" -eq 1 ]; then
     pass "subagent policy no longer names the retired TIER: marker"
+else
+    fail "the TIER: marker check could not run (grep exit $tier_rc)"
 fi
 if grep -q 'Every dispatch carries a RETASK block with a fresh nonce' <<< "$subagent_rule"; then
     pass "subagent policy keeps the RETASK nonce rule on every dispatch"

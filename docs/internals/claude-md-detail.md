@@ -83,8 +83,9 @@ rules it is a fresh child.
 **The prompt markers.** `guard-agent-model.sh` reads lines of their own in the
 dispatch prompt, each with a real reason (not empty, not a placeholder such as
 `test` or `n/a`). A Fable dispatch, and a judge whose model is overridden off
-Opus, are denied without `ESCALATION: <reason>`; a Sonnet judge re-judging a later
-push carries `DELTA-JUDGE: <head sha>`. Which model and effort a helper runs at is
+Opus, are denied without `ESCALATION: <reason>` (a Fable dispatch also opens
+`ROUTE: hard-call <authority>`); a Sonnet judge re-judging a later push whose delta
+class is finding carries `DELTA-JUDGE: <head sha>`. Which model and effort a helper runs at is
 no longer a marker question: the route line below answers it, and the old `TIER:`
 and `EFFORT:` lines are not read. [enforced: guard-agent-model]
 

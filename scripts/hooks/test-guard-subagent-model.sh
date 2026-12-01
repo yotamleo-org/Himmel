@@ -599,6 +599,8 @@ RC=$(run_hook rt-ask "$(payload_full '' sonnet medium "$(RP research)")" HIMMEL_
 assert_rc "an allowed call leaves one ask row" 1 "$(rows_in "$TMP/led-ask.jsonl")"
 assert_contains "the ask row carries the session id and tool_use_id" "ask sess-test toolu_test" "$(jq -r '[.event, .session, .tool_use_id] | join(" ")' "$TMP/led-ask.jsonl")"
 printf '%s' "$(payload_full '' sonnet medium "$(RP research)")" | env -u HIMMEL_ROUTE_CLASS -u HIMMEL_ROUTE_TRUST -u HIMMEL_ROUTE_TICKET -u HIMMEL_ROUTE_LEG HIMMEL_ROUTE_LEDGER="$TMP/led-ask.jsonl" bash "$SCRIPT_DIR/guard-agent-model.sh" >/dev/null 2>&1
+agent_rc=$?
+assert_rc "guard-agent-model.sh allowed the same call" 0 "$agent_rc"
 assert_rc "guard-agent-model.sh run on the same call writes no row" 1 "$(rows_in "$TMP/led-ask.jsonl")"
 assert_rc "the hook script holds no kind name of the table (critic-plan)" 0 "$(grep -c 'critic-plan' "$HOOK")"
 

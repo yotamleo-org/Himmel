@@ -4981,7 +4981,7 @@ replacement), no `ROUTE: <kind>` first line in the prompt (the deny lists the ki
 refusal, or no effort where the Agent tool offers the field (`HIMMEL_ROUTE_EFFORT_FIELD=1` with `CLAUDE_CODE_EFFORT_LEVEL` empty: a session whose effort variable is set sets every helper's effort, so the field is not required there). It
 never rewrites the call. A fork, an unmapped plugin type and a judge carrying `ESCALATION:` are not
 checked. A router that cannot run allows the call and writes one `unchecked` ledger row. Every deny
-names `ROUTE_GUARD_OK=1`, which skips the check and records one bypass row. The launcher
+names `ROUTE_GUARD_OK=1`, which skips the check and records one bypass row (a warning on stderr when the router could not record it). The launcher
 propagates the session facts the check reads (`HIMMEL_ROUTE_TRUST`, `HIMMEL_ROUTE_CLASS`,
 `HIMMEL_ROUTE_TICKET`, `HIMMEL_ROUTE_LEG`, `HIMMEL_ROUTE_EFFORT_FIELD`).
 Suite: `scripts/hooks/test-guard-subagent-model.sh`.
