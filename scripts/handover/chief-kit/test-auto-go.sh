@@ -1226,10 +1226,11 @@ EXPROOT=$( . "$HERE/../../lib/handover-path.sh" && . "$HERE/../../lib/go-gate.sh
 check    "11407 AG4 auto-go.sh hands gd_worker_token its own resolved GO root" "$(sort -u "$tmp/spy-root.log" 2>/dev/null)|$([ -n "$EXPROOT" ] && echo resolved)" "$EXPROOT|resolved"
 gofresh
 
-# shellcheck source=scripts/lib/go-gate.sh
-. "$HERE/../../lib/go-gate.sh"
+ag5_mac() {
+    bash -c '. "$1"; go_msg_mac "$2" "$3"' _ "$HERE/../../lib/go-gate.sh" "$@"
+}
 v1row5() {
-    local k; k="$(go_msg_mac himmel-retask-keyid-v1 -)" || return 1
+    local k; k="$(ag5_mac himmel-retask-keyid-v1 -)" || return 1
     jq -cn --arg s "${WORKER##*/}" --arg k "${k:0:8}" \
         '{v:1,stem:($s|rtrimstr(".md")),gen:1,event:"mint",kind:"dispatch",prefix:"CJ-N1",to:"-",keyid:$k}'
 }
@@ -1237,13 +1238,13 @@ mkdir -p "$tmp/ag5-unrelated"
 for mint5 in other unset legacy; do
     mkdir -p "$HANDOVER_DIR/u/ag5-$mint5"
     WORKER="$HANDOVER_DIR/u/ag5-$mint5/HIMMEL-1-N1-feature-2026-10-31.md"
-    if [ "$mint5" = unset ]; then REC5="$(unset HANDOVER_DIR; bash "$WT" mint "$WORKER" CJ-N1 2>/dev/null)"
+    if [ "$mint5" = unset ]; then REC5="$(env -u HANDOVER_DIR bash "$WT" mint "$WORKER" CJ-N1 2>/dev/null)"
     else REC5="$(HANDOVER_DIR="$tmp/ag5-unrelated" bash "$WT" mint "$WORKER" CJ-N1 2>/dev/null)"; fi
     gofresh; write_fixtures native "" "$STALE_LINE"; chief_token NONCE-UNKNOWN
     if [ "$mint5" = legacy ]; then
         v1row5 > "$(find "${WORKER%/*}" -name '*.jsonl')"
         stem5="${WORKER##*/}"; stem5="${stem5%.md}"
-        h5="$(go_msg_mac himmel-retask-v1 "u/ag5-legacy/$stem5|1")"; held5="CJ-N1-${h5:0:8}"
+        h5="$(ag5_mac himmel-retask-v1 "u/ag5-legacy/$stem5|1")"; held5="CJ-N1-${h5:0:8}"
         # shellcheck disable=SC2016
         printf '# worker\n\n> **Completes ticket:** no\n> **RETASK:** your nonce is `%s`.\n\n## Results\n' "$held5" > "$WORKER"
         relay5="$(HANDOVER_DIR="$tmp/ag5-unrelated" HIMMEL_BUS_NAME='' RELAY_BATCH_CENSUS="$tmp/census" bash "$HERE/relay-batch.sh" "$CHIEF" --successor AG5-successor --fresh N1 2>&1)"
