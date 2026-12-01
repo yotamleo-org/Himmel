@@ -3035,7 +3035,7 @@ c102_want "no config -> INFO none" 'INFO C102-lane-grants: no lane grants'
 c102_cfg '{}'; out="$(c102_run)"
 c102_want "no key -> INFO none" 'INFO C102-lane-grants: no lane grants'
 c102_cfg "{\"lane_grants\":{\"codex\":[\"git-push-branch\",\"net-read\"],\"antigravity\":[\"manage-task-own\"]},$c102_pin}"; out="$(c102_run)"
-c102_want "grants -> INFO list with each lane's wiring state" 'INFO C102-lane-grants: antigravity: manage-task-own (not wired until S2); codex: git-push-branch, net-read (hook only; the exec-lane sandbox blocks network and the git dir, a full-access T3 thread has no sandbox)'
+c102_want "grants -> INFO list with each lane's wiring state" 'INFO C102-lane-grants: antigravity: manage-task-own (hook only; the adapter names the lane on run_command); codex: git-push-branch, net-read (hook only; the exec-lane sandbox blocks network and the git dir, a full-access T3 thread has no sandbox)'
 c102_lacks "clean grants -> no WARN" 'WARN C102'
 c102_cfg '{"lane_grants":'; out="$(c102_run)"
 c102_want "malformed -> WARN" 'WARN C102-lane-grants: config.json cannot be read as one JSON object'

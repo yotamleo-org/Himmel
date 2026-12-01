@@ -814,9 +814,12 @@ case "$RAW_TOOL" in
         CMD_LINE="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.CommandLine // empty')" || emit_deny "antigravity-hook-adapter: failed to parse CommandLine — fail closed"
         check_self_protect_cmd "$CMD_LINE"
         PAYLOAD="$(build_claude_payload Bash bash)" || emit_deny "antigravity-hook-adapter: failed to translate run_command payload"
+        PAYLOAD="$(printf '%s' "$PAYLOAD" | jq -c '. + {himmel_lane: "antigravity"}')" && [ -n "$PAYLOAD" ] || emit_deny "antigravity-hook-adapter: failed to name the lane on the run_command payload — fail closed"
         run_chain_with_payload gate "$PAYLOAD" \
             guard-identical-denied-retry.sh \
             guard-merge-compound.sh \
+            check-cr-marker-on-pr-create.sh \
+            block-fork-sync-pr.sh \
             block-jira-compound-write.sh \
             block-tail-pipe-on-gates.sh \
             block-antigravity-read-fence.sh \
