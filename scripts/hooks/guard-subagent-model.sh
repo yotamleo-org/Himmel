@@ -144,7 +144,7 @@ note_unchecked() {
 run_router() {
     local outf pid dog
     route_out=""; route_rc=1
-    outf=$(mktemp "${TMPDIR:-/tmp}/guard-subagent-route.XXXXXX") || return 1
+    outf=$(mktemp -t guard-subagent-route.XXXXXX) || return 1
     node "$route_js" "$@" >"$outf" 2>/dev/null &
     pid=$!
     ( n=0; while [ "$n" -lt 100 ] && kill -0 "$pid" 2>/dev/null; do sleep 0.1; n=$((n + 1)); done; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &  # swallow-ok: the watchdog only stops a hung router
