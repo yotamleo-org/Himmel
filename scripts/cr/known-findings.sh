@@ -232,13 +232,16 @@ const matchesAny = (globs, f) => (globs || []).some(g => globRe(g).test(f));
 const ere = (p) => new RegExp(p.replace(/\[:space:\]/g, "\\s").replace(/\[:alnum:\]/g, "A-Za-z0-9").replace(/\[:alpha:\]/g, "A-Za-z").replace(/\[:digit:\]/g, "0-9"));
 const git = (...a) => require("child_process").spawnSync("git", a, { cwd: ROOT, encoding: "utf8" });
 let revs = null;
-const existsAtDiffTip = (p) => {
+const existsOnEitherSideOfDiff = (p) => {
   revs = revs || git("rev-parse", process.env.RANGE).stdout.trim().split("\n");
-  const tip = revs.some((r) => r.startsWith("^")) ? revs[0] : revs[1];
-  return tip ? git("cat-file", "-e", `${tip}:${p}`).status === 0 : fs.existsSync(path.join(ROOT, p));
+  const excluded = revs.find((r) => r.startsWith("^"));
+  const base = excluded ? excluded.slice(1) : revs[0];
+  const tip = excluded ? revs[0] : revs[1];
+  const at = (rev) => git("cat-file", "-e", `${rev}:${p}`).status === 0;
+  return at(base) || (tip ? at(tip) : fs.existsSync(path.join(ROOT, p)));
 };
 const isPrefixedTestScript = (f) => /(^|\/)test[-_][^/]*\.(sh|ps1|py|mjs|js|ts)$/.test(f);
-const isLibraryWithOwnSuite = (f) => existsAtDiffTip(f.replace(/\.([^./]+)$/, ".test.$1"));
+const isLibraryWithOwnSuite = (f) => existsOnEitherSideOfDiff(f.replace(/\.([^./]+)$/, ".test.$1"));
 const isTestFile = (f) => /(^|\/)test-[^/]*\.(sh|ps1)$|\.test\.[a-z]+$|(^|\/)tests?\/|(^|\/)testdata\//.test(f) ||
   (isPrefixedTestScript(f) && !isLibraryWithOwnSuite(f));
 const baseName = (f) => f.split("/").pop();
