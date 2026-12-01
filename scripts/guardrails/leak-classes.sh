@@ -167,7 +167,7 @@ usage() {
 }
 
 diagnostic_path() {
-    local identifiers='mcp__codex_apps__[[:alnum:]_-]+|app-[[:xdigit:]]{32}|user-[[:alnum:]_-]+'
+    local identifiers='mcp__codex_apps__[[:alnum:]_-]+|app-[[:xdigit:]]{32}|(^|/)user-[[:alnum:]_-]+[._-](inventory|servers?|mcp[-_]probe)([._/-]|$)'
     if [[ "$1" =~ $identifiers ]]; then
         DIAGNOSTIC_PATH='[connector path redacted]'
     else
@@ -640,27 +640,43 @@ check_hostname_hits() {
 check_app_connector() {
     local file="${1##*/}" remaining token name matched_prefix
     local connector='mcp__codex_apps__[[:alnum:]_-]+'
-    local plugin='app-[[:xdigit:]]{32}:[[:alnum:]_-]+'
+    local plugin='app-[[:xdigit:]]{32}:[[:alnum:]_-]+' structured=0
     local server='user-[[:alnum:]_-]+'
     case "$file" in
-        *.json|*.jsonl|*.yaml|*.yml|*.toml|*inventory*.txt|*inventory*.md|*inventory*.log|*inventory*.tsv|*probe*.txt|*probe*.md|*probe*.log|*probe*.tsv|mcp-servers.*|mcp-tools.*) ;;
+        *.json|*.jsonl|*.yaml|*.yml|*.toml) structured=1; plugin='app-[[:xdigit:]]{32}(:[[:alnum:]_-]+)?' ;;
+        *inventory*.txt|*inventory*.md|*inventory*.log|*inventory*.tsv|*probe*.txt|*probe*.md|*probe*.log|*probe*.tsv|mcp-servers.*|mcp-tools.*) ;;
         *) return 1 ;;
     esac
-    local identifier_re="(^|[^[:alnum:]_-])($connector|$plugin)"
+    local identifier_re="(^|[^[:alnum:]_-])($connector|$plugin)($|[^[:alnum:]_-])"
     local server_re="" server_row_re="" re
-    case "$file" in
-        *inventory*|*mcp*probe*|*probe*mcp*|mcp-servers.*|mcp-tools.*)
-            local quote='["`'\'']?'
-            local entry_start='^[[:space:]]*|^[[:space:]]*[-*+][[:space:]]+'
-            local field_separators='[][{},:=|]' columns='[[:blank:]]+[^[:space:]]'
-            if [[ "$file" == *.md ]]; then
-                field_separators='[][{},=|]'
-                columns=$'\t''|(:[[:blank:]]*|[[:blank:]]+)(connected|disconnected|installed|enabled|disabled|failed|pending|ready|error)([[:space:]]|$)'
-            fi
-            server_re="($entry_start|${field_separators}[[:space:]]*)${quote}($server)(${quote}[[:space:]]*($|$field_separators))"
-            server_row_re="($entry_start)${quote}($server)(${quote}($columns))"
-            ;;
-    esac
+    if [ "$structured" -eq 1 ]; then
+        local quoted='["'\'']'
+        local mcp_key="${quoted}?mcp_?[Ss]ervers${quoted}?[[:space:]]*[:=][[:space:]]*"
+        server_re="(^[[:space:]]*|[[,{][[:space:]]*|^[[:space:]]*$mcp_key|[[:space:]{,]$mcp_key)${quoted}($server)(${quoted}[[:space:]]*($|[]},:=]))"
+        case "$file" in
+            *.yaml|*.yml)
+                server_row_re="(^[[:space:]]*-[[:space:]]+|^[[:space:]]*|^[[:space:]]*${mcp_key}[[]?[[:space:]]*)${quoted}?($server)(${quoted}?[[:space:]]*($|[],:]))"
+                ;;
+            *.toml)
+                server_row_re="(^[[:space:]]*\[+mcp_?[Ss]ervers[.][[:space:]]*${quoted}?)($server)(${quoted}?[[:space:]]*[].])"
+                ;;
+        esac
+    else
+        case "$file" in
+            *inventory*|*mcp*probe*|*probe*mcp*|mcp-servers.*|mcp-tools.*)
+                local quote='["`'\'']?'
+                local entry_start='^[[:space:]]*|^[[:space:]]*[-*+][[:space:]]+'
+                local field_separators='[][{},:=|]' columns='[[:blank:]]+[^[:space:]]'
+                if [[ "$file" == *.md ]]; then
+                    entry_start="$entry_start|^[[:space:]]*[0-9]+[.)][[:space:]]+"
+                    field_separators='[|]'
+                    columns=$'\t''|(:[[:blank:]]*|[[:blank:]]+)(connected|disconnected|installed|enabled|disabled|failed|pending|ready|error)([[:space:]]|$)'
+                fi
+                server_re="($entry_start|${field_separators}[[:space:]]*)${quote}($server)(${quote}[[:space:]]*($|$field_separators))"
+                server_row_re="($entry_start)${quote}($server)(${quote}($columns))"
+                ;;
+        esac
+    fi
     for re in "$identifier_re" "$server_re" "$server_row_re"; do
         [ -n "$re" ] || continue
         remaining="$2"
@@ -721,7 +737,6 @@ scan_line() {
     diagnostic_path "$file"
     if [ "$connector_hit" -eq 1 ]; then
         redacted="[connector inventory entry redacted]"
-        DIAGNOSTIC_PATH="[connector inventory]"
     elif [ "$lineno" -eq 0 ] && [ "$DIAGNOSTIC_PATH" != "$file" ]; then
         redacted="$DIAGNOSTIC_PATH"
     else
