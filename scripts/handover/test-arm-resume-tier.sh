@@ -296,7 +296,7 @@ assert_rc "b3: Claude-Fable-5 (mixed case) pin refused" 20 "$rc"
 # (c) same pin WITH --fable-ok -> allowed, reason echoed, model passed through.
 # ---------------------------------------------------------------------------
 HO_C=$(make_handover)
-out=$(run_arm --time "$(future_time)" --handover "$HO_C" --model claude-fable-5 --fable-ok "operator ruling: judgment lane" --dry-run 2>&1)
+out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_C" --model claude-fable-5 --fable-ok "operator ruling: judgment lane" --dry-run 2>&1)
 rc=$?
 assert_rc "c: justified fable pin exits 0" 0 "$rc"
 assert_contains "c: guard line echoes the reason" "arm-resume: model=claude-fable-5 (fable pinned; reason: operator ruling: judgment lane)" "$out"
@@ -341,7 +341,7 @@ assert_contains "d1: guard line reports operator default kept" "arm-resume: mode
 assert_not_matches "d1: relaunch command carries no --model flag" '(^|[[:space:]])--model([[:space:]=]|$)' "$out"
 
 HO_D2=$(make_handover "arm-guard-CHIEF.MD")
-out=$(run_arm --time "$(future_time)" --handover "$HO_D2" --model claude-fable-5 --dry-run 2>&1)
+out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_D2" --model claude-fable-5 --dry-run 2>&1)
 rc=$?
 assert_rc "d2: chief arm with fable pin, no --fable-ok, is exempt" 0 "$rc"
 assert_contains "d2: guard line names the chief-arm exemption" "arm-resume: model=claude-fable-5 (fable pinned; chief arm, exempt from --fable-ok)" "$out"
@@ -356,7 +356,7 @@ rc=$?
 assert_rc "d3: unpinned chief arm exits 0" 0 "$rc"
 assert_contains "d3: guard line reports operator default kept" "arm-resume: model=<operator default> (chief arm, unpinned" "$out"
 HO_D4=$(make_handover "arm-guard-chief.md")
-out=$(run_arm --time "$(future_time)" --handover "$HO_D4" --model claude-fable-5 --dry-run 2>&1)
+out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_D4" --model claude-fable-5 --dry-run 2>&1)
 rc=$?
 assert_rc "d4: chief arm with fable pin, no --fable-ok, is exempt" 0 "$rc"
 assert_contains "d4: guard line names the chief-arm exemption" "arm-resume: model=claude-fable-5 (fable pinned; chief arm, exempt from --fable-ok)" "$out"
@@ -403,6 +403,35 @@ out=$(run_arm --time "$(future_time)" --handover "$HO_E5" --model claude-fable-5
 rc=$?
 assert_rc "e5: --fable-ok=<value> spelling refuses a newline too" 2 "$rc"
 assert_contains "e5: refusal names the single-printable-line rule" 'must be a single printable line' "$out"
+
+HO_F1=$(make_handover)
+out=$(run_arm --time "$(future_time)" --handover "$HO_F1" --model claude-fable-5-1 --fable-ok "judgment lane" --dry-run 2>&1)
+rc=$?
+assert_rc "f1: a resume on claude-fable-5-1 is refused" 25 "$rc"
+assert_contains "f1: the refusal names Fable 5.2 and Fable 5.1" "prompt-target: refused: docs/handover/afk-mode.md is written for Fable 5.2 and this launch runs claude-fable-5-1 (Fable 5.1). Launch claude-fable-5-2" "$out"
+assert_not_contains "f1: nothing armed (no dry-run completion line)" "dry-run complete" "$out"
+out=$(cd "$TMP" && run_arm --time "$(future_time)" --handover "$HO_F1" --model claude-fable-5-1 --fable-ok "judgment lane" --dry-run 2>&1)
+rc=$?
+assert_rc "f2: refused from a working directory outside the checkout too" 25 "$rc"
+assert_contains "f2: the refusal names Fable 5.2" "is written for Fable 5.2" "$out"
+out=$(PROMPT_TARGET_OK=1 run_arm --time "$(future_time)" --handover "$HO_F1" --model claude-fable-5-1 --fable-ok "judgment lane" --dry-run 2>&1)
+rc=$?
+assert_rc "f3: PROMPT_TARGET_OK=1 arms the refused one" 0 "$rc"
+assert_contains "f3: it says off" "prompt-target: off (PROMPT_TARGET_OK=1):" "$out"
+assert_model_flag "f3: the relaunch command carries the model unchanged" claude-fable-5-1 "$out"
+out=$(run_arm --time "$(future_time)" --handover "$HO_F1" --model claude-fable-5-2 --fable-ok "judgment lane" --dry-run 2>&1)
+rc=$?
+assert_rc "f4: claude-fable-5-2 --fable-ok arms" 0 "$rc"
+assert_not_contains "f4: nothing printed" "prompt-target:" "$out"
+out=$(run_arm --time "$(future_time)" --handover "$HO_F1" --model claude-fable-6 --fable-ok "judgment lane" --dry-run 2>&1)
+rc=$?
+assert_rc "f5: claude-fable-6 --fable-ok arms" 0 "$rc"
+assert_contains "f5: with a note" "prompt-target: note: docs/handover/afk-mode.md was checked up to Fable 5.2 and this launch runs claude-fable-6 (Fable 6)." "$out"
+HO_F6=$(make_handover "arm-target-chief.md")
+out=$(run_arm --time "$(future_time)" --handover "$HO_F6" --dry-run 2>&1)
+rc=$?
+assert_rc "f6: a chief arm with no --model arms" 0 "$rc"
+assert_contains "f6: and says nothing was compared" "nothing was compared: no model was named." "$out"
 
 echo "---"
 echo "Run scripts/handover/test-arm-resume.sh and scripts/handover/test-arm-resume-identity.sh"
