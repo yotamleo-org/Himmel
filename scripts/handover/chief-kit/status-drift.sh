@@ -137,6 +137,9 @@ fi
 # shellcheck source=../../lib/env-value.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/env-value.sh"
+# shellcheck source=../../lib/prim.sh
+# shellcheck disable=SC1091
+. "$HERE/../../lib/prim.sh"
 # shellcheck source=../../lib/handover-path.sh
 # shellcheck disable=SC1091
 . "$HERE/../../lib/handover-path.sh"
@@ -622,7 +625,7 @@ dv_run() {
     [ -d "$MIRROR_DIR" ] || return 0
     local k reason ts pr m bucket spool spbad=0 nbad n urls u row t left tk checked open dcom d nown proof earlier detail fix pk rk
     local -a files=()
-    DV_TMP=$(mktemp -d "${TMPDIR:-/tmp}/status-drift-delivered.XXXXXX" 2>/dev/null) || { dv_health "no scratch directory; the class did not run" "check TMPDIR"; return 0; } # swallow-ok: a failed mktemp is the HEALTH row beside it # prim-ok: the pass makes its scratch this way already (the owner rows file above)
+    DV_TMP=$(tmpdir 2>/dev/null) || { dv_health "no scratch directory; the class did not run" "check TMPDIR"; return 0; } # swallow-ok: a failed tmpdir is the HEALTH row beside it
     trap 'rm -f "${OWN_ROWS:-}"; rm -rf "${DV_TMP:-}"' EXIT
     printf '%s\n' "$dv_cands" > "$DV_TMP/cands.tsv"
     while IFS=$'\t' read -r k _; do
