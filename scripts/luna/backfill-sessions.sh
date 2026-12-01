@@ -229,6 +229,32 @@ done
 [ -n "$PROJECTS_DIR_OVERRIDE" ] && PROJECTS_DIR="$PROJECTS_DIR_OVERRIDE"
 [ "$SRC_EXPLICIT" = "true" ] || SRC_CLAUDE=true
 
+_resolve_abs_preserve_link() {
+    local p="$1" d b
+    case "$p" in
+        /*) printf '%s' "$p"; return 0 ;;
+    esac
+    if [ -L "$p" ]; then
+        printf '%s/%s' "$PWD" "${p#./}"
+        return 0
+    fi
+    if [ -d "$p" ]; then
+        (cd -P "$p" 2>/dev/null && pwd -P) || printf '%s/%s' "$PWD" "${p#./}"
+    else
+        d="$(dirname "$p")"
+        b="$(basename "$p")"
+        if [ -d "$d" ]; then
+            printf '%s/%s' "$( (cd -P "$d" 2>/dev/null && pwd -P) || printf '%s' "$PWD" )" "$b"
+        else
+            printf '%s/%s' "$PWD" "${p#./}"
+        fi
+    fi
+}
+
+PROJECTS_DIR="$(_resolve_abs_preserve_link "$PROJECTS_DIR")"
+CODEX_SESSIONS_DIR="$(_resolve_abs_preserve_link "$CODEX_SESSIONS_DIR")"
+ANTIGRAVITY_DIR="$(_resolve_abs_preserve_link "$ANTIGRAVITY_DIR")"
+
 # --refresh is a recrystallize-only modifier (re-consolidate already-crystallized
 # notes); it is meaningless without --recrystallize.
 if [ "$REFRESH" = "true" ] && [ "$RECRYSTALLIZE" != "true" ]; then
@@ -286,9 +312,13 @@ _path_to_slug() {
 _jsonl_in_dir() {
     local pd="$1"
     [ -d "$pd" ] || return 0
+    if [ ! -r "$pd" ] || [ ! -x "$pd" ]; then
+        printf 'backfill: ERROR: unreadable project dir: %s\n' "$pd" >&2
+        return 1
+    fi
     local f
     for f in "$pd"/*.jsonl; do
-        [ -f "$f" ] && printf '%s\n' "$f"
+        [ -f "$f" ] && printf 'claude|%s\0' "$f"
     done
 }
 
@@ -297,22 +327,30 @@ _jsonl_in_dir() {
 # ---------------------------------------------------------------------------
 _collect_jsonl_paths() {
     if [ -n "$EXPLICIT_PROJECTS_LIST" ]; then
-        printf '%s' "$EXPLICIT_PROJECTS_LIST" | while IFS= read -r repo_path; do
+        local repo_path slug pdir
+        while IFS= read -r repo_path; do
             [ -n "$repo_path" ] || continue
-            local slug pdir
             slug="$(_path_to_slug "$repo_path")"
             pdir="$PROJECTS_DIR/$slug"
             if [ -d "$pdir" ]; then
-                _jsonl_in_dir "$pdir"
+                _jsonl_in_dir "$pdir" || return 1
             else
                 printf 'backfill: warning: no project dir for %s (slug=%s)\n' \
                     "$repo_path" "$slug" >&2
             fi
-        done
+        done <<EOF
+$EXPLICIT_PROJECTS_LIST
+EOF
     elif [ "$SCOPE_ALL" = "true" ]; then
+        [ -e "$PROJECTS_DIR" ] || return 0
+        if [ ! -d "$PROJECTS_DIR" ] || [ ! -r "$PROJECTS_DIR" ] || [ ! -x "$PROJECTS_DIR" ]; then
+            printf 'backfill: ERROR: unreadable projects dir: %s\n' "$PROJECTS_DIR" >&2
+            return 1
+        fi
         local d
         for d in "$PROJECTS_DIR"/*/; do
-            [ -d "$d" ] && _jsonl_in_dir "${d%/}"
+            [ -d "$d" ] || continue
+            _jsonl_in_dir "${d%/}" || return 1
         done
     else
         local current_repo slug pdir
@@ -320,7 +358,7 @@ _collect_jsonl_paths() {
         slug="$(_path_to_slug "$current_repo")"
         pdir="$PROJECTS_DIR/$slug"
         if [ -d "$pdir" ]; then
-            _jsonl_in_dir "$pdir"
+            _jsonl_in_dir "$pdir" || return 1
         else
             printf 'backfill: warning: no project dir for current repo (slug=%s)\n' \
                 "$slug" >&2
@@ -329,29 +367,65 @@ _collect_jsonl_paths() {
 }
 
 _collect_codex_paths() {
-    [ -d "$CODEX_SESSIONS_DIR" ] || return 0
-    [ ! -L "$CODEX_SESSIONS_DIR" ] || return 0
-    find "$CODEX_SESSIONS_DIR" -type f -name 'rollout-*.jsonl' 2>/dev/null \
-        | LC_ALL=C sort \
-        | awk '{print "codex|" $0}'
+    [ -e "$CODEX_SESSIONS_DIR" ] || return 0
+    if [ -L "$CODEX_SESSIONS_DIR" ] || [ ! -d "$CODEX_SESSIONS_DIR" ] || [ ! -r "$CODEX_SESSIONS_DIR" ] || [ ! -x "$CODEX_SESSIONS_DIR" ]; then
+        printf 'backfill: ERROR: unreadable or invalid codex sessions dir: %s\n' "$CODEX_SESSIONS_DIR" >&2
+        return 1
+    fi
+    local tmp_raw="$TMP_VAULTSETS_DIR/codex-raw.nul"
+    if ! find "$CODEX_SESSIONS_DIR" -type f -name 'rollout-*.jsonl' -print0 > "$tmp_raw"; then
+        rm -f "$tmp_raw" 2>/dev/null || true
+        printf 'backfill: ERROR: failed scanning codex sessions dir: %s\n' "$CODEX_SESSIONS_DIR" >&2
+        return 1
+    fi
+    if [ -s "$tmp_raw" ]; then
+        python3 -I -c 'import sys; items = sorted(x for x in sys.stdin.buffer.read().split(b"\0") if x); sys.stdout.buffer.write(b"".join(b"codex|" + x + b"\0" for x in items))' < "$tmp_raw" || {
+            rm -f "$tmp_raw" 2>/dev/null || true
+            return 1
+        }
+    fi
+    rm -f "$tmp_raw" 2>/dev/null || true
 }
 
 _collect_antigravity_paths() {
-    [ -d "$ANTIGRAVITY_DIR" ] || return 0
-    [ ! -L "$ANTIGRAVITY_DIR" ] || return 0
+    [ -e "$ANTIGRAVITY_DIR" ] || return 0
+    if [ -L "$ANTIGRAVITY_DIR" ] || [ ! -d "$ANTIGRAVITY_DIR" ] || [ ! -r "$ANTIGRAVITY_DIR" ] || [ ! -x "$ANTIGRAVITY_DIR" ]; then
+        printf 'backfill: ERROR: unreadable or invalid antigravity dir: %s\n' "$ANTIGRAVITY_DIR" >&2
+        return 1
+    fi
     local pdir acp brain conv sysgen logs pick
     for pdir in "$ANTIGRAVITY_DIR"/*; do
         [ -d "$pdir" ] && [ ! -L "$pdir" ] || continue
+        if [ ! -r "$pdir" ] || [ ! -x "$pdir" ]; then
+            printf 'backfill: ERROR: unreadable antigravity profile dir: %s\n' "$pdir" >&2
+            return 1
+        fi
         acp="$pdir/antigravity-acp"
         [ -d "$acp" ] && [ ! -L "$acp" ] || continue
+        if [ ! -r "$acp" ] || [ ! -x "$acp" ]; then
+            printf 'backfill: ERROR: unreadable antigravity acp dir: %s\n' "$acp" >&2
+            return 1
+        fi
         brain="$acp/brain"
         [ -d "$brain" ] && [ ! -L "$brain" ] || continue
+        if [ ! -r "$brain" ] || [ ! -x "$brain" ]; then
+            printf 'backfill: ERROR: unreadable antigravity brain dir: %s\n' "$brain" >&2
+            return 1
+        fi
         for conv in "$brain"/*; do
             [ -d "$conv" ] && [ ! -L "$conv" ] || continue
+            if [ ! -r "$conv" ] || [ ! -x "$conv" ]; then
+                printf 'backfill: ERROR: unreadable antigravity conversation dir: %s\n' "$conv" >&2
+                return 1
+            fi
             sysgen="$conv/.system_generated"
             [ -d "$sysgen" ] && [ ! -L "$sysgen" ] || continue
             logs="$sysgen/logs"
             [ -d "$logs" ] && [ ! -L "$logs" ] || continue
+            if [ ! -r "$logs" ] || [ ! -x "$logs" ]; then
+                printf 'backfill: ERROR: unreadable antigravity logs dir: %s\n' "$logs" >&2
+                return 1
+            fi
             if [ -f "$logs/transcript_full.jsonl" ] && [ ! -L "$logs/transcript_full.jsonl" ]; then
                 pick="$logs/transcript_full.jsonl"
             elif [ -f "$logs/transcript.jsonl" ] && [ ! -L "$logs/transcript.jsonl" ]; then
@@ -359,20 +433,20 @@ _collect_antigravity_paths() {
             else
                 continue
             fi
-            printf 'antigravity|%s\n' "$pick"
+            printf 'antigravity|%s\0' "$pick"
         done
     done
 }
 
 _collect_all_entries() {
     if [ "$SRC_CLAUDE" = "true" ]; then
-        _collect_jsonl_paths | awk '{print "claude|" $0}'
+        _collect_jsonl_paths || return 1
     fi
     if [ "$SRC_CODEX" = "true" ]; then
-        _collect_codex_paths
+        _collect_codex_paths || return 1
     fi
     if [ "$SRC_ANTIGRAVITY" = "true" ]; then
-        _collect_antigravity_paths
+        _collect_antigravity_paths || return 1
     fi
 }
 
@@ -508,7 +582,21 @@ _slugify() {
 
 # Normalize path separators to /
 _norm_path() {
-    printf '%s' "$1" | awk '{gsub(/\\/, "/"); print}'
+    case "$1" in
+        [A-Za-z]:\\*|\\\\*)
+            printf '%s' "$1" | awk '{gsub(/\\/, "/"); print}'
+            ;;
+        *)
+            case "$(uname -s 2>/dev/null || true)" in
+                MINGW*|MSYS*|CYGWIN*)
+                    printf '%s' "$1" | awk '{gsub(/\\/, "/"); print}'
+                    ;;
+                *)
+                    printf '%s' "$1"
+                    ;;
+            esac
+            ;;
+    esac
 }
 
 # Get min_duration_seconds from config (default 60)
@@ -543,7 +631,7 @@ _name_is_restricted_scope() {
     [ -n "$v" ] || return 1
     printf '%s' "$v" | awk '{
         s = tolower($0)
-        if (s ~ /(^|[\/._-])(salus|phi)($|[\/._-])/) exit 0
+        if (s ~ /(^|[\/\\._-])(salus|phi)($|[\/\\._-])/) exit 0
         exit 1
     }'
 }
@@ -569,11 +657,33 @@ _folder_is_allowed() {
     _name_is_restricted_scope "$p" && return 1
     real_p="$(_guard_phi_canon "$p")"
     [ -n "$real_p" ] && _name_is_restricted_scope "$real_p" && return 1
+    [ -r "$_SALUS_MARKED_PY" ] || return 1
+    command -v python3 >/dev/null 2>&1 || return 1
     if [ -d "$p" ]; then
-        common_git="$(git -C "$p" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
-        if [ -n "$common_git" ]; then
+        local git_out="" git_rc=0
+        git_out="$(git -C "$p" rev-parse --git-common-dir 2>&1)" || git_rc=$?
+        if [ "$git_rc" -eq 0 ] && [ -n "$git_out" ]; then
+            case "$git_out" in
+                /*) common_git="$git_out" ;;
+                *)  common_git="$(_canon_dir "$p/$git_out")" ;;
+            esac
             primary_dir="$(dirname "$common_git")"
             _name_is_restricted_scope "$primary_dir" && return 1
+            if [ "$primary_dir" != "$p" ] && [ "$primary_dir" != "$real_p" ]; then
+                local p_phi_rc=0 p_salus_rc=0
+                _guard_phi_decision "$primary_dir" >/dev/null 2>&1 || p_phi_rc=$?
+                case "$p_phi_rc" in
+                    0|3) ;;
+                    *) return 1 ;;
+                esac
+                python3 -I "$_SALUS_MARKED_PY" salus "$primary_dir" </dev/null >/dev/null 2>&1 || p_salus_rc=$?
+                [ "$p_salus_rc" -eq 10 ] || return 1
+            fi
+        else
+            case "$git_out" in
+                *"not a git repository"*) ;;
+                *) return 1 ;;
+            esac
         fi
     fi
     _guard_phi_decision "$p" >/dev/null 2>&1 || phi_rc=$?
@@ -581,8 +691,6 @@ _folder_is_allowed() {
         0|3) ;;
         *) return 1 ;;
     esac
-    [ -r "$_SALUS_MARKED_PY" ] || return 1
-    command -v python3 >/dev/null 2>&1 || return 1
     python3 -I "$_SALUS_MARKED_PY" salus "$p" </dev/null >/dev/null 2>&1 || salus_rc=$?
     [ "$salus_rc" -eq 10 ] || return 1
     return 0
@@ -597,11 +705,12 @@ _load_agy_profiles() {
     AGY_PROFILES_LOADED=1
     AGY_PROFILES_OK=0
     AGY_ALLOWED_HASHES=""
-    [ -f "$ANTIGRAVITY_PROFILES_JSON" ] && [ -r "$ANTIGRAVITY_PROFILES_JSON" ] || return 1
+    [ ! -L "$ANTIGRAVITY_PROFILES_JSON" ] && [ -f "$ANTIGRAVITY_PROFILES_JSON" ] && [ -r "$ANTIGRAVITY_PROFILES_JSON" ] || return 1
     local names bare_h p h
     names="$(jq -r '
         if (type == "object") and (.profiles | type == "object") then
-            .profiles | keys[]
+            if ([.profiles | keys[] | test("[\\n\\r]")] | any) then error("invalid")
+            else .profiles | keys[] end
         else error("invalid") end
     ' "$ANTIGRAVITY_PROFILES_JSON" 2>/dev/null)" || return 1
     bare_h="$(printf '%s' "antigravity" | _sha256 | awk '{print $1}')"
@@ -656,6 +765,16 @@ _canon_dir() {
     fi
 }
 
+_path_within_target() {
+    local p="$1" t="$2"
+    [ "$p" = "$t" ] && return 0
+    case "$t" in
+        /) case "$p" in /*) return 0 ;; esac ;;
+        *) case "$p" in "$t"/*) return 0 ;; esac ;;
+    esac
+    return 1
+}
+
 _matches_project_scope() {
     local cwd_norm="$1" target target_canon cwd_canon
     [ "$SCOPE_ALL" = "true" ] && return 0
@@ -665,7 +784,7 @@ _matches_project_scope() {
         while IFS= read -r target; do
             [ -n "$target" ] || continue
             target_canon="$(_canon_dir "$target")"
-            if [ "$cwd_canon" = "$target_canon" ]; then
+            if _path_within_target "$cwd_canon" "$target_canon"; then
                 matched=0
                 break
             fi
@@ -676,90 +795,169 @@ EOF
     fi
     target="$(git rev-parse --show-toplevel 2>/dev/null || printf '%s' "$PWD")"
     target_canon="$(_canon_dir "$target")"
-    [ "$cwd_canon" = "$target_canon" ]
+    _path_within_target "$cwd_canon" "$target_canon"
+}
+
+_snapshot_transcript() {
+    local src="$1" dst="$2"
+    python3 -I -c '
+import os, shutil, stat, sys
+src, dst = sys.argv[1], sys.argv[2]
+flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+fd = os.open(src, flags)
+try:
+    st = os.fstat(fd)
+    if not stat.S_ISREG(st.st_mode):
+        sys.exit(1)
+    with os.fdopen(fd, "rb") as fin, open(dst, "wb") as fout:
+        fd = -1
+        shutil.copyfileobj(fin, fout)
+finally:
+    if fd >= 0:
+        os.close(fd)
+' "$src" "$dst" 2>/dev/null
+}
+
+_cwd_is_opted_out() {
+    local p="$1" cfg="" git_top="" enabled=""
+    [ -n "$p" ] && [ -d "$p" ] || return 1
+    cfg="$p/.claude/end-session-wiki.json"
+    if [ -r "$cfg" ]; then
+        enabled="$(jq -r 'if has("enabled") then .enabled else true end' "$cfg" 2>/dev/null)"
+        [ "$enabled" = "false" ] && return 0
+    fi
+    git_top="$(git -C "$p" rev-parse --show-toplevel 2>/dev/null || true)"
+    if [ -n "$git_top" ] && [ "$git_top" != "$p" ]; then
+        cfg="$git_top/.claude/end-session-wiki.json"
+        if [ -r "$cfg" ]; then
+            enabled="$(jq -r 'if has("enabled") then .enabled else true end' "$cfg" 2>/dev/null)"
+            [ "$enabled" = "false" ] && return 0
+        fi
+    fi
+    return 1
 }
 
 _extract_session_meta() {
-    local harness="$1" jl="$2" after_brain
+    local harness="$1" orig_jl="$2" snap_jl="$3" after_brain
     META_SESSION_ID=""
     META_PRIMARY_CWD=""
     META_ALL_CWDS=""
-    META_PROFILE=""
+    META_ALL_PROFILES=""
 
     case "$harness" in
         claude)
-            META_SESSION_ID="$(basename "$jl" .jsonl)"
-            META_ALL_CWDS="$(jq -Rr '
-                fromjson? | objects
-                | select(has("cwd") and .cwd != null and .cwd != "")
-                | if (.cwd | type) == "string" then .cwd else "__BAD_CWD__" end
-            ' "$jl" 2>/dev/null | awk '!seen[$0]++')"
+            META_SESSION_ID="$(basename "$orig_jl" .jsonl)"
+            case "$META_SESSION_ID" in
+                *$'\n'*|*$'\r'*) META_SESSION_ID="" ;;
+            esac
+            if ! META_ALL_CWDS="$(jq -Rr '
+                select(test("^\\s*$") | not)
+                | (try fromjson catch "__BAD_JSON__")
+                | if type != "object" then "__BAD_CWD__"
+                  elif has("cwd") and .cwd != null and .cwd != "" then
+                      (if (.cwd | type) == "string" and (.cwd | test("[\\n\\r]") | not) then .cwd else "__BAD_CWD__" end)
+                  else empty end
+            ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
+                META_ALL_CWDS="__BAD_CWD__"
+            fi
             ;;
         codex)
             META_SESSION_ID="$(jq -Rnr '
                 first(
-                    inputs | fromjson? | objects
+                    inputs | select(test("^\\s*$") | not)
+                    | (try fromjson catch empty) | objects
                     | select(.type == "session_meta" and (.payload | type) == "object")
-                    | (.payload.id // .payload.session_id) | strings | select(length > 0)
+                    | (.payload.id // .payload.session_id) | strings
+                    | select(length > 0 and (test("[\\n\\r]") | not))
                 ) // empty
-            ' "$jl" 2>/dev/null)"
-            [ -n "$META_SESSION_ID" ] || META_SESSION_ID="$(basename "$jl" .jsonl)"
+            ' "$snap_jl" 2>/dev/null || true)"
+            [ -n "$META_SESSION_ID" ] || META_SESSION_ID="$(basename "$orig_jl" .jsonl)"
             case "$META_SESSION_ID" in
                 *$'\n'*|*$'\r'*) META_SESSION_ID="" ;;
             esac
-            META_PROFILE="$(jq -Rnr '
-                first(
-                    inputs | fromjson? | objects
-                    | select(.type == "session_meta" and (.payload | type) == "object")
-                    | if (.payload | has("profile")) and .payload.profile != null then
-                          (if (.payload.profile | type) == "string" then .payload.profile else "__BAD_PROFILE__" end)
-                      elif has("profile") and .profile != null then
-                          (if (.profile | type) == "string" then .profile else "__BAD_PROFILE__" end)
-                      else empty end
-                    | select(length > 0)
-                ) // empty
-            ' "$jl" 2>/dev/null)"
-            META_ALL_CWDS="$(jq -Rr '
-                fromjson? | objects
-                | (if .type == "session_meta" and (.payload | type) == "object" and (.payload | has("cwd")) and .payload.cwd != null and .payload.cwd != "" then
-                      (if (.payload.cwd | type) == "string" then .payload.cwd else "__BAD_CWD__" end)
-                   else empty end),
-                  (if .type == "turn_context" and (.payload | type) == "object" and (.payload | has("cwd")) and .payload.cwd != null and .payload.cwd != "" then
-                      (if (.payload.cwd | type) == "string" then .payload.cwd else "__BAD_CWD__" end)
-                   else empty end),
-                  (if has("cwd") and .cwd != null and .cwd != "" then
-                      (if (.cwd | type) == "string" then .cwd else "__BAD_CWD__" end)
-                   else empty end)
-            ' "$jl" 2>/dev/null | awk '!seen[$0]++')"
+            if ! META_ALL_PROFILES="$(jq -Rr '
+                select(test("^\\s*$") | not)
+                | (try fromjson catch "__BAD_JSON__")
+                | if type != "object" then "__BAD_PROFILE__"
+                  else
+                    (if (.payload | type) == "object" and (.payload | has("profile")) and .payload.profile != null and .payload.profile != "" then
+                        (if (.payload.profile | type) == "string" and (.payload.profile | test("[\\n\\r]") | not) then .payload.profile else "__BAD_PROFILE__" end)
+                     else empty end),
+                    (if has("profile") and .profile != null and .profile != "" then
+                        (if (.profile | type) == "string" and (.profile | test("[\\n\\r]") | not) then .profile else "__BAD_PROFILE__" end)
+                     else empty end)
+                  end
+            ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
+                META_ALL_PROFILES="__BAD_PROFILE__"
+            fi
+            if ! META_ALL_CWDS="$(jq -Rr '
+                select(test("^\\s*$") | not)
+                | (try fromjson catch "__BAD_JSON__")
+                | if type != "object" then "__BAD_CWD__"
+                  else
+                    (if (.payload | type) == "object" and (.payload | has("cwd")) and .payload.cwd != null and .payload.cwd != "" then
+                        (if (.payload.cwd | type) == "string" and (.payload.cwd | test("[\\n\\r]") | not) then .payload.cwd else "__BAD_CWD__" end)
+                     else empty end),
+                    (if has("cwd") and .cwd != null and .cwd != "" then
+                        (if (.cwd | type) == "string" and (.cwd | test("[\\n\\r]") | not) then .cwd else "__BAD_CWD__" end)
+                     else empty end)
+                  end
+            ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
+                META_ALL_CWDS="__BAD_CWD__"
+            fi
             ;;
         antigravity)
-            after_brain="${jl#*/antigravity-acp/brain/}"
+            after_brain="${orig_jl#*/antigravity-acp/brain/}"
             META_SESSION_ID="${after_brain%%/*}"
             case "$META_SESSION_ID" in
                 ''|.|..|*/*|*$'\n'*|*$'\r'*) META_SESSION_ID="" ;;
             esac
-            META_ALL_CWDS="$(jq -Rr '
-                fromjson? | objects
-                | (if has("cwd") and .cwd != null and .cwd != "" then
-                      (if (.cwd | type) == "string" then .cwd else "__BAD_CWD__" end)
-                   else empty end),
-                  (if (.metadata | type) == "object" and (.metadata | has("cwd")) and .metadata.cwd != null and .metadata.cwd != "" then
-                      (if (.metadata.cwd | type) == "string" then .metadata.cwd else "__BAD_CWD__" end)
-                   else empty end),
-                  (if (.payload | type) == "object" and (.payload | has("cwd")) and .payload.cwd != null and .payload.cwd != "" then
-                      (if (.payload.cwd | type) == "string" then .payload.cwd else "__BAD_CWD__" end)
-                   else empty end),
-                  (if has("workspacePaths") and .workspacePaths != null then
-                      (if (.workspacePaths | type) == "array" then
-                          (.workspacePaths[] | if type == "string" and length > 0 then . else "__BAD_CWD__" end)
-                       else "__BAD_CWD__" end)
-                   else empty end),
-                  (if has("workspace_paths") and .workspace_paths != null then
-                      (if (.workspace_paths | type) == "array" then
-                          (.workspace_paths[] | if type == "string" and length > 0 then . else "__BAD_CWD__" end)
-                       else "__BAD_CWD__" end)
-                   else empty end)
-            ' "$jl" 2>/dev/null | awk '!seen[$0]++')"
+            if ! META_ALL_PROFILES="$(jq -Rr '
+                select(test("^\\s*$") | not)
+                | (try fromjson catch "__BAD_JSON__")
+                | if type != "object" then "__BAD_PROFILE__"
+                  else
+                    (if has("profile") and .profile != null and .profile != "" then
+                        (if (.profile | type) == "string" and (.profile | test("[\\n\\r]") | not) then .profile else "__BAD_PROFILE__" end)
+                     else empty end),
+                    (if (.metadata | type) == "object" and (.metadata | has("profile")) and .metadata.profile != null and .metadata.profile != "" then
+                        (if (.metadata.profile | type) == "string" and (.metadata.profile | test("[\\n\\r]") | not) then .metadata.profile else "__BAD_PROFILE__" end)
+                     else empty end),
+                    (if (.payload | type) == "object" and (.payload | has("profile")) and .payload.profile != null and .payload.profile != "" then
+                        (if (.payload.profile | type) == "string" and (.payload.profile | test("[\\n\\r]") | not) then .payload.profile else "__BAD_PROFILE__" end)
+                     else empty end)
+                  end
+            ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
+                META_ALL_PROFILES="__BAD_PROFILE__"
+            fi
+            if ! META_ALL_CWDS="$(jq -Rr '
+                select(test("^\\s*$") | not)
+                | (try fromjson catch "__BAD_JSON__")
+                | if type != "object" then "__BAD_CWD__"
+                  else
+                    (if has("cwd") and .cwd != null and .cwd != "" then
+                        (if (.cwd | type) == "string" and (.cwd | test("[\\n\\r]") | not) then .cwd else "__BAD_CWD__" end)
+                     else empty end),
+                    (if (.metadata | type) == "object" and (.metadata | has("cwd")) and .metadata.cwd != null and .metadata.cwd != "" then
+                        (if (.metadata.cwd | type) == "string" and (.metadata.cwd | test("[\\n\\r]") | not) then .metadata.cwd else "__BAD_CWD__" end)
+                     else empty end),
+                    (if (.payload | type) == "object" and (.payload | has("cwd")) and .payload.cwd != null and .payload.cwd != "" then
+                        (if (.payload.cwd | type) == "string" and (.payload.cwd | test("[\\n\\r]") | not) then .payload.cwd else "__BAD_CWD__" end)
+                     else empty end),
+                    (if has("workspacePaths") and .workspacePaths != null then
+                        (if (.workspacePaths | type) == "array" then
+                            (.workspacePaths[] | if type == "string" and length > 0 and (test("[\\n\\r]") | not) then . else "__BAD_CWD__" end)
+                         else "__BAD_CWD__" end)
+                     else empty end),
+                    (if has("workspace_paths") and .workspace_paths != null then
+                        (if (.workspace_paths | type) == "array" then
+                            (.workspace_paths[] | if type == "string" and length > 0 and (test("[\\n\\r]") | not) then . else "__BAD_CWD__" end)
+                         else "__BAD_CWD__" end)
+                     else empty end)
+                  end
+            ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
+                META_ALL_CWDS="__BAD_CWD__"
+            fi
             ;;
     esac
 
@@ -855,28 +1053,50 @@ _process_one() {
         return 0
     fi
 
+    if ! _folder_is_allowed "$(dirname "$jl")"; then
+        _bump_counter "$harness" scope 1
+        return 0
+    fi
+
     if [ "$harness" = "antigravity" ]; then
         if ! _agy_profile_allowed "$jl"; then
             _bump_counter "$harness" scope 1
             return 0
         fi
-    elif [ "$harness" = "codex" ]; then
-        if ! _folder_is_allowed "$(dirname "$jl")"; then
+    fi
+
+    local snap="$TMP_VAULTSETS_DIR/snap.jsonl"
+    rm -f "$snap" 2>/dev/null || true
+    if ! _snapshot_transcript "$jl" "$snap"; then
+        rm -f "$snap" 2>/dev/null || true
+        _bump_counter "$harness" scope 1
+        return 0
+    fi
+
+    _extract_session_meta "$harness" "$jl" "$snap"
+    local session_id="$META_SESSION_ID"
+    if [ -z "$session_id" ]; then
+        rm -f "$snap" 2>/dev/null || true
+        _bump_counter "$harness" scope 1
+        return 0
+    fi
+
+    if [ -n "$META_ALL_PROFILES" ]; then
+        local prof_ok=1 prof_val
+        while IFS= read -r prof_val; do
+            [ -n "$prof_val" ] || continue
+            if [ "$prof_val" = "__BAD_PROFILE__" ] || _name_is_restricted_scope "$prof_val"; then
+                prof_ok=0
+                break
+            fi
+        done <<EOF
+$META_ALL_PROFILES
+EOF
+        if [ "$prof_ok" -ne 1 ]; then
+            rm -f "$snap" 2>/dev/null || true
             _bump_counter "$harness" scope 1
             return 0
         fi
-    fi
-
-    _extract_session_meta "$harness" "$jl"
-    local session_id="$META_SESSION_ID"
-    if [ -z "$session_id" ]; then
-        _bump_counter "$harness" scope 1
-        return 0
-    fi
-
-    if [ -n "$META_PROFILE" ] && { [ "$META_PROFILE" = "__BAD_PROFILE__" ] || _name_is_restricted_scope "$META_PROFILE"; }; then
-        _bump_counter "$harness" scope 1
-        return 0
     fi
 
     local cwd_raw="$META_PRIMARY_CWD" cwd="" p_norm=""
@@ -884,7 +1104,7 @@ _process_one() {
         local scope_ok=1 p_raw
         while IFS= read -r p_raw; do
             [ -n "$p_raw" ] || continue
-            if [ "$p_raw" = "__BAD_CWD__" ]; then
+            if [ "$p_raw" = "__BAD_CWD__" ] || _name_is_restricted_scope "$p_raw"; then
                 scope_ok=0
                 break
             fi
@@ -897,12 +1117,14 @@ _process_one() {
 $META_ALL_CWDS
 EOF
         if [ "$scope_ok" -ne 1 ]; then
+            rm -f "$snap" 2>/dev/null || true
             _bump_counter "$harness" scope 1
             return 0
         fi
         cwd="$(_norm_path "$cwd_raw")"
     else
         if [ "$harness" != "claude" ]; then
+            rm -f "$snap" 2>/dev/null || true
             _bump_counter "$harness" scope 1
             return 0
         fi
@@ -910,12 +1132,14 @@ EOF
 
     if [ "$harness" != "claude" ]; then
         if ! _matches_project_scope "$cwd"; then
+            rm -f "$snap" 2>/dev/null || true
             return 0
         fi
     fi
 
     # Parse transcript (sets FIRST_TS, LAST_TS, LAST_ASSISTANT, COMMANDS, TRANSCRIPT_READABLE)
-    parse_session_transcript "$jl"
+    parse_session_transcript "$snap"
+    rm -f "$snap" 2>/dev/null || true
     # shellcheck disable=SC2153  # globals set by the sourced session-transcript.sh lib
     local first_ts="$FIRST_TS" last_ts="$LAST_TS"
     # shellcheck disable=SC2153
@@ -940,13 +1164,26 @@ EOF
     fi
 
     # Resolve repo context
-    local repo_path="" repo_config="" repo_name="" worktree_abs=""
+    local repo_path="" repo_config="" repo_name="" worktree_abs="" git_top=""
     if [ -n "$cwd" ] && [ -d "$cwd" ]; then
         repo_path="$cwd"
+        git_top="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null || true)"
         repo_name="$(git -C "$cwd" remote get-url origin 2>/dev/null \
             | awk -F'/' '{p=$NF; sub(/\.git$/, "", p); print p}' || true)"
-        [ -z "$repo_name" ] && repo_name="$(basename "$cwd")"
-        repo_config="$cwd/.claude/end-session-wiki.json"
+        if [ -z "$repo_name" ]; then
+            if [ -n "$git_top" ]; then
+                repo_name="$(basename "$git_top")"
+            else
+                repo_name="$(basename "$cwd")"
+            fi
+        fi
+        if [ -f "$cwd/.claude/end-session-wiki.json" ]; then
+            repo_config="$cwd/.claude/end-session-wiki.json"
+        elif [ -n "$git_top" ] && [ -f "$git_top/.claude/end-session-wiki.json" ]; then
+            repo_config="$git_top/.claude/end-session-wiki.json"
+        else
+            repo_config="$cwd/.claude/end-session-wiki.json"
+        fi
         worktree_abs="$cwd"
     else
         # Orphaned cwd
@@ -966,14 +1203,20 @@ EOF
     fi
 
     # Opt-out: enabled:false
-    if [ -n "$repo_config" ] && [ -r "$repo_config" ]; then
-        local enabled
-        enabled="$(jq -r 'if has("enabled") then .enabled else true end' \
-            "$repo_config" 2>/dev/null)"
-        if [ "$enabled" = "false" ]; then
-            _bump_counter "$harness" optout 1
-            return 0
+    local opted_out=0 opt_p_raw opt_p_norm
+    while IFS= read -r opt_p_raw; do
+        [ -n "$opt_p_raw" ] || continue
+        opt_p_norm="$(_norm_path "$opt_p_raw")"
+        if _cwd_is_opted_out "$opt_p_norm"; then
+            opted_out=1
+            break
         fi
+    done <<EOF
+$META_ALL_CWDS
+EOF
+    if [ "$opted_out" -eq 1 ]; then
+        _bump_counter "$harness" optout 1
+        return 0
     fi
 
     # Vault resolution.
@@ -1027,8 +1270,10 @@ EOF
 
     # Count new
     _bump_counter "$harness" new 1
-    _seen_in_run_add "$vhash" "$session_id"
-    [ "$DRY_RUN" = "true" ] && return 0
+    if [ "$DRY_RUN" = "true" ]; then
+        _seen_in_run_add "$vhash" "$session_id"
+        return 0
+    fi
 
     # Compute output path
     local date_str year_str month_str hhmm_str
@@ -1065,6 +1310,7 @@ EOF
     while [ -e "$abs_path" ]; do
         if grep -Fxq -- "session_id: ${session_id}" "$abs_path" 2>/dev/null; then
             _ledger_add "$vault_root" "$session_id"
+            _seen_in_run_add "$vhash" "$session_id"
             _bump_counter "$harness" new -1
             _bump_counter "$harness" ledger 1
             return 0
@@ -1114,6 +1360,7 @@ EOF
     mkdir -p "${vault_root}/${rel_dir}" 2>/dev/null || true
     if printf '%s' "$markdown" > "$abs_path"; then
         _ledger_add "$vault_root" "$session_id"
+        _seen_in_run_add "$vhash" "$session_id"
     else
         printf 'backfill: ERROR: write failed: %s\n' "$abs_path" >&2
         _bump_counter "$harness" new -1
@@ -1498,9 +1745,9 @@ fi
 # ---------------------------------------------------------------------------
 # Main: collect paths to temp file, then loop in main shell (no pipe!)
 # ---------------------------------------------------------------------------
-_collect_all_entries > "$TMP_JSONL_LIST"
+_collect_all_entries > "$TMP_JSONL_LIST" || exit 1
 
-while IFS= read -r entry; do
+while IFS= read -r -d '' entry; do
     [ -n "$entry" ] || continue
     _entry_harness="${entry%%|*}"
     _entry_path="${entry#*|}"

@@ -2032,11 +2032,13 @@ else
     fail "codex(real): no note written" "$out35r"
 fi
 
+rc35_2=0
 out35_2=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME35" bash "$BACKFILL" \
     --source codex --all \
     --codex-sessions-dir "$CODEX35" \
     --state-file "$STATE35" \
-    --vault-registry /dev/null 2>&1) || true
+    --vault-registry /dev/null 2>&1) || rc35_2=$?
+if [ "$rc35_2" -eq 0 ]; then pass "codex(2nd): exits 0"; else fail "codex(2nd): exited $rc35_2" "$out35_2"; fi
 assert_contains "codex(2nd): new=0 on repeat" "backfill[codex]: new=0" "$out35_2"
 assert_contains "codex(2nd): already-in-ledger=1" "already-in-ledger=1" "$out35_2"
 if [ "$(find "$VAULT35/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')" = "1" ]; then
@@ -2046,11 +2048,13 @@ else
 fi
 
 STATE35_FRESH="$SB/state-fresh.json"
+rc35_v=0
 out35_v=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME35" bash "$BACKFILL" \
     --source codex --all \
     --codex-sessions-dir "$CODEX35" \
     --state-file "$STATE35_FRESH" \
-    --vault-registry /dev/null 2>&1) || true
+    --vault-registry /dev/null 2>&1) || rc35_v=$?
+if [ "$rc35_v" -eq 0 ]; then pass "codex(vault-dedup): exits 0"; else fail "codex(vault-dedup): exited $rc35_v" "$out35_v"; fi
 assert_contains "codex(vault-dedup): already-in-vault=1 with fresh ledger" "already-in-vault=1" "$out35_v"
 assert_contains "codex(vault-dedup): new=0 with fresh ledger" "backfill[codex]: new=0" "$out35_v"
 
@@ -2109,19 +2113,23 @@ assert_contains "agy(real): transcript_full preferred over compact transcript" "
 assert_not_contains "agy(real): compact sibling not imported" "Compact reply should lose." "$ALL36"
 assert_contains "agy(real): design profile reply captured" "Design profile fixture reply." "$ALL36"
 
+rc36_2=0
 out36_2=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME36" bash "$BACKFILL" \
     --source antigravity --all \
     --antigravity-dir "$AGY36" \
     --state-file "$STATE36" \
-    --vault-registry /dev/null 2>&1) || true
+    --vault-registry /dev/null 2>&1) || rc36_2=$?
+if [ "$rc36_2" -eq 0 ]; then pass "agy(2nd): exits 0"; else fail "agy(2nd): exited $rc36_2" "$out36_2"; fi
 assert_contains "agy(2nd): new=0 on repeat" "backfill[antigravity]: new=0" "$out36_2"
 assert_contains "agy(2nd): already-in-ledger=2" "already-in-ledger=2" "$out36_2"
 
+rc36_v=0
 out36_v=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME36" bash "$BACKFILL" \
     --source antigravity --all \
     --antigravity-dir "$AGY36" \
     --state-file "$SB/state-fresh.json" \
-    --vault-registry /dev/null 2>&1) || true
+    --vault-registry /dev/null 2>&1) || rc36_v=$?
+if [ "$rc36_v" -eq 0 ]; then pass "agy(vault-dedup): exits 0"; else fail "agy(vault-dedup): exited $rc36_v" "$out36_v"; fi
 assert_contains "agy(vault-dedup): already-in-vault=2 with fresh ledger" "already-in-vault=2" "$out36_v"
 assert_contains "agy(vault-dedup): new=0 with fresh ledger" "backfill[antigravity]: new=0" "$out36_v"
 
@@ -2300,12 +2308,14 @@ BARE39="$(_sha256_str "antigravity")"
 write_agy_transcript "$AGY39/$BARE39/antigravity-acp/brain/p-agy-a/.system_generated/logs/transcript_full.jsonl" "$REPO39A" "Agy repo one."
 write_agy_transcript "$AGY39/$BARE39/antigravity-acp/brain/p-agy-b/.system_generated/logs/transcript_full.jsonl" "$REPO39B" "Agy repo two."
 
+rc39=0
 out39=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME39" bash "$BACKFILL" \
     --source codex,antigravity --project "$REPO39A" \
     --codex-sessions-dir "$CODEX39" \
     --antigravity-dir "$AGY39" \
     --state-file "$STATE39" \
-    --vault-registry /dev/null 2>&1) || true
+    --vault-registry /dev/null 2>&1) || rc39=$?
+if [ "$rc39" -eq 0 ]; then pass "project-scope: exits 0"; else fail "project-scope: exited $rc39" "$out39"; fi
 assert_contains "project-scope: codex imports only repo-one (new=1)" "backfill[codex]: new=1" "$out39"
 assert_contains "project-scope: antigravity imports only repo-one (new=1)" "backfill[antigravity]: new=1" "$out39"
 CNT39="$(find "$VAULT39/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
@@ -2313,6 +2323,92 @@ if [ "$CNT39" = "2" ]; then
     pass "project-scope: wrote exactly 2 notes (one per harness for repo-one)"
 else
     fail "project-scope: expected 2 notes, got $CNT39" "$out39"
+fi
+
+echo ""
+echo "Case 40: scope hardening (newline cwd, multi-profile, malformed JSON, POSIX backslash, subdirs, relative dirs, conv marker, secondary opt-out, unreadable subtree)"
+
+SB="$TMP_ROOT/case40"
+HOME40="$SB/home"; VAULT40="$SB/vault"; STATE40="$SB/state.json"
+REPO40="$SB/repo-main"; REPO40_SUB="$REPO40/packages/app"
+REPO40_OPTOUT="$SB/repo-optout"
+BS_CLEAN="$SB/foo/bar"
+BS_SALUS="$SB/foo\\bar"
+CODEX40="$SB/codex"; AGY40="$SB/agy"
+mkdir -p "$HOME40" "$VAULT40" "$REPO40/.claude" "$REPO40_SUB" "$REPO40_OPTOUT/.claude" \
+    "$BS_CLEAN/.claude" "$BS_SALUS/.claude" "$CODEX40/2026/06/20" "$AGY40"
+git -C "$REPO40" init -q -b main
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$REPO40/.claude/end-session-wiki.json"
+printf '{"enabled":false,"vault_path":"%s"}\n' "$VAULT40" > "$REPO40_OPTOUT/.claude/end-session-wiki.json"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$BS_CLEAN/.claude/end-session-wiki.json"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$BS_SALUS/.claude/end-session-wiki.json"
+touch "$BS_SALUS/.salus"
+
+jq -cn --arg c "${REPO40}
+" '{timestamp:"2026-06-20T09:00:00Z",type:"session_meta",payload:{id:"c40-nl-cwd",cwd:$c}}' > "$CODEX40/2026/06/20/rollout-nl.jsonl"
+jq -cn '{timestamp:"2026-06-20T09:05:00Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:"Newline cwd text."}]}}' >> "$CODEX40/2026/06/20/rollout-nl.jsonl"
+
+jq -cn --arg c "$REPO40" '{timestamp:"2026-06-20T09:00:00Z",type:"session_meta",payload:{id:"c40-prof2",cwd:$c,profile:"default"}}' > "$CODEX40/2026/06/20/rollout-prof2.jsonl"
+jq -cn --arg c "$REPO40" '{timestamp:"2026-06-20T09:02:00Z",type:"session_meta",payload:{id:"c40-prof2",cwd:$c,profile:"salus"}}' >> "$CODEX40/2026/06/20/rollout-prof2.jsonl"
+jq -cn '{timestamp:"2026-06-20T09:05:00Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:"Second profile salus text."}]}}' >> "$CODEX40/2026/06/20/rollout-prof2.jsonl"
+
+jq -cn --arg c "$REPO40" '{timestamp:"2026-06-20T09:00:00Z",type:"session_meta",payload:{id:"c40-badjson",cwd:$c}}' > "$CODEX40/2026/06/20/rollout-badjson.jsonl"
+printf '{truncated-json\n' >> "$CODEX40/2026/06/20/rollout-badjson.jsonl"
+jq -cn '{timestamp:"2026-06-20T09:05:00Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:"Malformed json text."}]}}' >> "$CODEX40/2026/06/20/rollout-badjson.jsonl"
+
+write_codex_rollout "$CODEX40/2026/06/20/rollout-bs.jsonl" "c40-bs" "$BS_SALUS" "POSIX backslash salus text."
+write_codex_rollout "$CODEX40/2026/06/20/rollout-optout2.jsonl" "c40-opt2" "$REPO40" "Mixed optout text." "git status" "$REPO40_OPTOUT"
+
+BARE40="$(_sha256_str "antigravity")"
+CONV40_SALUS="$AGY40/$BARE40/antigravity-acp/brain/c40-conv-salus"
+write_agy_transcript "$CONV40_SALUS/.system_generated/logs/transcript_full.jsonl" "$REPO40" "Conv salus marker reply."
+touch "$CONV40_SALUS/.salus"
+
+rc40_neg=0
+out40_neg=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKFILL" \
+    --source codex,antigravity --all \
+    --codex-sessions-dir "$CODEX40" \
+    --antigravity-dir "$AGY40" \
+    --state-file "$STATE40" \
+    --vault-registry /dev/null 2>&1) || rc40_neg=$?
+if [ "$rc40_neg" -eq 0 ]; then pass "hardening(neg): exits 0"; else fail "hardening(neg): exited $rc40_neg" "$out40_neg"; fi
+assert_contains "hardening(neg): codex 4 scope-skip + 1 opt-out-skip" "backfill[codex]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=1 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=4" "$out40_neg"
+assert_contains "hardening(neg): antigravity conv marker scope-skip=1" "backfill[antigravity]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out40_neg"
+
+CODEX40_POS="$SB/codex-pos"; AGY40_POS="$SB/agy-pos"; VAULT40_POS="$SB/vault-pos"
+mkdir -p "$CODEX40_POS" "$AGY40_POS" "$VAULT40_POS"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40_POS" > "$REPO40/.claude/end-session-wiki.json"
+write_codex_rollout "$CODEX40_POS/2026/06/20/rollout-sub.jsonl" "c40-sub-codex" "$REPO40_SUB" "Subdir codex reply."
+write_agy_transcript "$AGY40_POS/$BARE40/antigravity-acp/brain/c40-sub-agy/.system_generated/logs/transcript_full.jsonl" "$REPO40_SUB" "Subdir agy reply."
+
+rc40_sub=0
+out40_sub=$(cd "$SB" && env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKFILL" \
+    --source codex,antigravity --project "$REPO40" \
+    --codex-sessions-dir "./codex-pos" \
+    --antigravity-dir "./agy-pos" \
+    --state-file "$SB/state-pos.json" \
+    --vault-registry /dev/null 2>&1) || rc40_sub=$?
+if [ "$rc40_sub" -eq 0 ]; then pass "hardening(sub+rel): exits 0"; else fail "hardening(sub+rel): exited $rc40_sub" "$out40_sub"; fi
+assert_contains "hardening(sub+rel): codex subdir + relative dir imported" "backfill[codex]: new=1" "$out40_sub"
+assert_contains "hardening(sub+rel): antigravity subdir + relative dir imported" "backfill[antigravity]: new=1" "$out40_sub"
+
+if [ "$(id -u)" -ne 0 ]; then
+    CODEX40_LOCK="$SB/codex-locked"
+    mkdir -p "$CODEX40_LOCK/2026/06/20"
+    write_codex_rollout "$CODEX40_LOCK/2026/06/20/rollout-ok.jsonl" "c40-lock-1" "$REPO40" "Locked subtree."
+    chmod 000 "$CODEX40_LOCK/2026/06/20"
+    rc40_lock=0
+    out40_lock=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKFILL" \
+        --source codex --all \
+        --codex-sessions-dir "$CODEX40_LOCK" \
+        --state-file "$SB/state-lock.json" \
+        --vault-registry /dev/null 2>&1) || rc40_lock=$?
+    chmod 700 "$CODEX40_LOCK/2026/06/20"
+    if [ "$rc40_lock" -ne 0 ]; then
+        pass "hardening(unreadable-subtree): exits non-zero"
+    else
+        fail "hardening(unreadable-subtree): silently exited 0 on unreadable codex subtree" "$out40_lock"
+    fi
 fi
 
 # ============================================================================
