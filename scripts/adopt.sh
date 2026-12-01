@@ -549,7 +549,7 @@ copy_seed_script() {
 }
 
 git_common_dir() {
-  ( cd "$1" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P )
+  ( CDPATH=''; cd "$1" 2>/dev/null && cd "$(git rev-parse --git-common-dir 2>/dev/null)" 2>/dev/null && pwd -P )
 }
 
 reseed_worktrees() {

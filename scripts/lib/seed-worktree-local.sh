@@ -60,6 +60,8 @@ SEED_JQ='
 
 refuse_linked_folder() {
   [ ! -L "$1/.claude" ] || die "$1/.claude is a symlink -- nothing written through it"
+  [ ! -L "$1/.claude/settings.local.json" ] && [ ! -d "$1/.claude/settings.local.json" ] \
+    || die "$1/.claude/settings.local.json is a symlink or a folder -- nothing written through it"
 }
 
 write_json() {

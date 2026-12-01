@@ -131,6 +131,10 @@ before=$(cat "$outside/settings.local.json")
 bash "$SEED" --strip "$work/wt-linked" >/dev/null 2>&1; rc=$?
 [ "$rc" != 0 ] && [ "$(cat "$outside/settings.local.json")" = "$before" ] && pass "--strip refuses a symlinked .claude folder" || fail "--strip refuses a symlinked .claude folder" "rc=$rc"
 
+wt=$(new_wt wt-file-link); mkdir -p "$work/outside-dir"; ln -s "$work/outside-dir" "$(lf "$wt")"
+bash "$SEED" "$primary" "$wt" >/dev/null 2>&1; rc=$?
+[ "$rc" != 0 ] && [ -z "$(ls -A "$work/outside-dir")" ] && pass "a local file symlinked to a folder is refused, nothing written into it" || fail "a local file symlinked to a folder is refused" "rc=$rc $(ls -A "$work/outside-dir")"
+
 keys=$(bash "$SEED" --print-keys 2>/dev/null)
 jq -e '(.env | index("HANDOVER_DIR") != null and index("HIMMEL_REPO") != null and index("LUNA_VAULT_PATH") != null)
   and (.hooks.PreToolUse | contains("block-read-secrets"))' <<<"$keys" >/dev/null 2>&1 \
@@ -148,7 +152,7 @@ rest=$(scrub_path "$PATH" node npm bun qmd uv pipx pre-commit graphify claude)
 git -C "$adopted" worktree add -q "$work/old-wt" -b old >/dev/null 2>&1 || die "old worktree"
 git -C "$adopted" worktree add -q "$work/reused" -b reused >/dev/null 2>&1 || die "reused worktree"
 rm -rf "$work/reused"; mkdir -p "$work/reused"; echo unrelated > "$work/reused/file"
-( cd "$adopted" && COPY_SRC="$SEED" PATH="$nd:$core_bin:$rest" env -u CLAUDECODE bash "$W/scripts/adopt.sh" --scope project --target "$adopted" --profile core --skip-hooks ) >"$work/adopt.log" 2>&1 \
+( cd "$adopted" && CDPATH=. COPY_SRC="$SEED" PATH="$nd:$core_bin:$rest" env -u CLAUDECODE bash "$W/scripts/adopt.sh" --scope project --target "$adopted" --profile core --skip-hooks ) >"$work/adopt.log" 2>&1 \
   || { cat "$work/adopt.log" >&2; die "adopt failed"; }
 alf="$(lf "$adopted")"
 [ "$(trio_n "$adopted")" = 3 ] || die "adopt left no trio in $alf"
