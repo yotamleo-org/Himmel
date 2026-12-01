@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """Unit tests for scripts/cr/export-cr-training-data.py."""
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD_PATH = os.path.join(HERE, "export-cr-training-data.py")
@@ -303,17 +309,15 @@ class TestExportCrTrainingData(unittest.TestCase):
                 fh.write(json.dumps(r) + "\n")
 
         out_dir = os.path.join(self.root, "out")
-        manifest = self.mod.export_dataset(
-            repo=self.repo,
-            ledger_path=ledger_path,
-            seeds_key_path=self.seeds_path,
-            known_findings_path=self.kf_path,
-            out_dir=out_dir,
-            run_gitleaks=False,
-        )
-
-        self.assertEqual(manifest["excluded_benchmark_overlap"], 1)
-        self.assertGreaterEqual(manifest["excluded_non_repo_path"], 1)
+        with self.assertRaisesRegex(self.mod.ExportError, "unproven claim prose"):
+            self.mod.export_dataset(
+                repo=self.repo,
+                ledger_path=ledger_path,
+                seeds_key_path=self.seeds_path,
+                known_findings_path=self.kf_path,
+                out_dir=out_dir,
+                run_gitleaks=False,
+            )
 
         all_rows = []
         for split_name in ("train", "val", "test_pr"):
@@ -342,20 +346,380 @@ class TestExportCrTrainingData(unittest.TestCase):
         self.assertEqual(by_fid["codex-2"]["group_id"], by_fid["codex-9"]["group_id"])
         self.assertEqual(by_fid["codex-2"]["split"], by_fid["codex-9"]["split"])
 
-        colab_rows = []
-        for split_name in ("train", "val", "test_pr"):
-            cp = os.path.join(out_dir, "colab_export", f"{split_name}.jsonl")
-            if os.path.isfile(cp):
-                with open(cp, encoding="utf-8") as fh:
-                    colab_rows.extend(json.loads(ln) for ln in fh if ln.strip())
+        self.assertEqual(sorted(os.listdir(out_dir)), ["test_pr.jsonl", "train.jsonl", "val.jsonl"])
 
-        self.assertTrue(len(colab_rows) > 0)
-        for crow in colab_rows:
-            self.assertNotIn("critic_model", crow)
-            self.assertNotIn("severity", crow)
-            self.assertNotIn("reason", crow)
-            self.assertNotIn("branch", crow)
-            self.assertTrue(crow["file_path"].startswith("scripts/"))
+    def test_public_citation_does_not_authorize_private_claim_export(self):
+        sentinels = (
+            "The amber hedgehog sleeps beside eleven blue lanterns.",
+            "The violet otter counted nineteen silver pebbles.",
+        )
+        public_claim = "The guard allows the operator role despite strict policy."
+        claims = (sentinels[0], public_claim + " " + sentinels[1], public_claim)
+        ledger_path = os.path.join(self.root, "private-ledger.jsonl")
+        with open(ledger_path, "w", encoding="utf-8") as fh:
+            for idx, claim in enumerate(claims):
+                fh.write(json.dumps({
+                    "kind": "finding",
+                    "head": self.commits[0][0],
+                    "branch": "feat/PROJ-100-alpha",
+                    "finding_id": f"codex-{idx + 1}",
+                    "model": "codex",
+                    "severity": "imp",
+                    "verdict": "agreed",
+                    "file": "scripts/hooks/guard_demo.py",
+                    "line": 8,
+                    "text": claim,
+                    "public": True,
+                    "reason": "The operator role passes even under strict policy.",
+                }) + "\n")
+
+        local_names = {f"{sp}.jsonl" for sp in ("train", "val", "test_pr")}
+        for scan in (False, True):
+            with self.subTest(run_gitleaks=scan):
+                out_dir = os.path.join(self.root, f"private-claims-out-{scan}")
+                remote_artifacts = []
+
+                def scan_staging(directory):
+                    for filename in os.listdir(directory):
+                        with open(os.path.join(directory, filename), encoding="utf-8") as fh:
+                            remote_artifacts.append(fh.read())
+
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with mock.patch.object(self.mod, "run_gitleaks_check", scan_staging), \
+                        contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    with self.assertRaisesRegex(self.mod.ExportError, "unproven claim prose") as refusal:
+                        self.mod.export_dataset(
+                            repo=self.repo,
+                            ledger_path=ledger_path,
+                            seeds_key_path=self.seeds_path,
+                            known_findings_path=self.kf_path,
+                            out_dir=out_dir,
+                            run_gitleaks=scan,
+                        )
+                    remote_artifacts.append(str(refusal.exception))
+                remote_artifacts.extend((stdout.getvalue(), stderr.getvalue()))
+                self.assertEqual(sorted(os.listdir(out_dir)), sorted(local_names))
+
+                local_rows = []
+                for name in sorted(local_names):
+                    with open(os.path.join(out_dir, name), encoding="utf-8") as fh:
+                        local_rows.extend(json.loads(line) for line in fh if line.strip())
+                self.assertEqual({row["claim_text"] for row in local_rows}, set(claims))
+                control = next(row for row in local_rows if row["claim_text"] == public_claim)
+                self.assertEqual(control["label_tier"], "real_defect")
+                self.assertIn("+    return role in ('admin', 'operator')", control["diff_hunk"])
+                self.assertIn("POLICY_MODE = 'strict'", control["surrounding_context"])
+
+                for directory, _, filenames in os.walk(out_dir):
+                    for filename in filenames:
+                        if directory == out_dir and filename in local_names:
+                            continue
+                        with open(os.path.join(directory, filename), encoding="utf-8") as fh:
+                            remote_artifacts.append(fh.read())
+                for sentinel in (*sentinels, public_claim):
+                    with self.subTest(sentinel=sentinel):
+                        self.assertTrue(all(sentinel not in text for text in remote_artifacts),
+                                        "Unproven claim prose reached a remote artifact or diagnostic")
+
+        proc = subprocess.run(
+            [sys.executable, "-I", MOD_PATH, "--repo", self.repo, "--ledger", ledger_path,
+             "--seeds-key", self.seeds_path, "--known-findings", self.kf_path,
+             "--out-dir", os.path.join(self.root, "cli-claims-out"), "--no-gitleaks"],
+            cwd=self.repo, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(proc.returncode, 2)
+        self.assertEqual(proc.stdout, "")
+        self.assertIn("unproven claim prose", proc.stderr)
+        self.assertTrue(all(sentinel not in proc.stderr for sentinel in (*sentinels, public_claim)))
+
+    def test_existing_output_directory_is_refused_without_mutation(self):
+        ledger_path = os.path.join(self.root, "ledger.jsonl")
+        with open(ledger_path, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "kind": "finding", "head": self.commits[0][0], "finding_id": "codex-1",
+                "file": "scripts/hooks/guard_demo.py", "line": 8, "verdict": "agreed",
+                "text": "The guard allows the operator role despite strict policy.",
+            }) + "\n")
+        out_dir = os.path.join(self.root, "stale-out")
+        os.makedirs(os.path.join(out_dir, "colab_export"))
+        for path in ("manifest.json", "colab_export/train.jsonl"):
+            with open(os.path.join(out_dir, path), "w", encoding="utf-8") as fh:
+                fh.write('{"stale": true}\n')
+
+        with self.assertRaisesRegex(self.mod.ExportError, "fresh output directory"):
+            self.mod.export_dataset(self.repo, ledger_path, self.seeds_path,
+                                    self.kf_path, out_dir, run_gitleaks=False)
+        self.assertEqual(sorted(os.listdir(out_dir)), ["colab_export", "manifest.json"])
+        for path in ("manifest.json", "colab_export/train.jsonl"):
+            with open(os.path.join(out_dir, path), encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), '{"stale": true}\n')
+
+    def test_empty_ledger_can_publish_an_empty_bundle(self):
+        ledger_path = os.path.join(self.root, "empty-ledger.jsonl")
+        with open(ledger_path, "w", encoding="utf-8"):
+            pass
+        out_dir = os.path.join(self.root, "nested", "empty-out", "")
+        manifest = self.mod.export_dataset(self.repo, ledger_path, self.seeds_path,
+                                           self.kf_path, out_dir, run_gitleaks=False)
+        self.assertEqual(manifest["exported_total"], 0)
+        for split in ("train", "val", "test_pr"):
+            with open(os.path.join(out_dir, "colab_export", f"{split}.jsonl"), encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), "")
+
+    def test_local_output_is_private_with_permissive_umask(self):
+        ledger_path = os.path.join(self.root, "permissions-ledger.jsonl")
+        with open(ledger_path, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "kind": "finding", "head": self.commits[0][0], "finding_id": "codex-1",
+                "file": "scripts/hooks/guard_demo.py", "line": 8, "verdict": "agreed",
+                "text": "The guard allows the operator role despite strict policy.",
+            }) + "\n")
+        out_dir = os.path.join(self.root, "private-permissions")
+        previous_umask = os.umask(0)
+        try:
+            with self.assertRaisesRegex(self.mod.ExportError, "unproven claim prose"):
+                self.mod.export_dataset(self.repo, ledger_path, self.seeds_path,
+                                        self.kf_path, out_dir, run_gitleaks=False)
+        finally:
+            os.umask(previous_umask)
+        for path in (out_dir, *(os.path.join(out_dir, f"{sp}.jsonl")
+                                for sp in ("train", "val", "test_pr"))):
+            self.assertEqual(os.stat(path).st_mode & 0o077, 0, path)
+
+    def test_existing_artifacts_survive_invalid_inputs(self):
+        for failure in ("missing-ledger", "malformed-seeds"):
+            with self.subTest(failure=failure):
+                out_dir = os.path.join(self.root, failure)
+                os.makedirs(os.path.join(out_dir, "colab_export"))
+                for path in ("manifest.json", "colab_export/train.jsonl"):
+                    with open(os.path.join(out_dir, path), "w", encoding="utf-8") as fh:
+                        fh.write('{"claim_text": "Old amber heron fixture prose."}\n')
+                other_staging = os.path.join(out_dir, ".colab_export.other-run")
+                os.makedirs(other_staging)
+                other_file = os.path.join(other_staging, "train.jsonl")
+                with open(other_file, "w", encoding="utf-8") as fh:
+                    fh.write("other run fixture\n")
+                ledger_path = os.path.join(self.root, f"{failure}.jsonl")
+                seeds_path = self.seeds_path
+                if failure == "malformed-seeds":
+                    with open(ledger_path, "w", encoding="utf-8"):
+                        pass
+                    seeds_path = os.path.join(self.root, "invalid-seeds.json")
+                    with open(seeds_path, "w", encoding="utf-8") as fh:
+                        fh.write("{")
+                with self.assertRaisesRegex(self.mod.ExportError, "fresh output directory"):
+                    self.mod.export_dataset(self.repo, ledger_path, seeds_path,
+                                            self.kf_path, out_dir, run_gitleaks=False)
+                self.assertEqual(sorted(os.listdir(out_dir)),
+                                 [".colab_export.other-run", "colab_export", "manifest.json"])
+                for path in ("manifest.json", "colab_export/train.jsonl"):
+                    with open(os.path.join(out_dir, path), encoding="utf-8") as fh:
+                        self.assertEqual(fh.read(), '{"claim_text": "Old amber heron fixture prose."}\n')
+                with open(other_file, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read(), "other run fixture\n")
+
+    def test_scan_failure_and_interrupt_never_delete_or_certify(self):
+        ledger_path = os.path.join(self.root, "empty-ledger.jsonl")
+        with open(ledger_path, "w", encoding="utf-8"):
+            pass
+        for error in (self.mod.ExportError, KeyboardInterrupt, SystemExit):
+            with self.subTest(error=error.__name__):
+                out_dir = os.path.join(self.root, error.__name__)
+                with mock.patch.object(self.mod, "run_gitleaks_check", side_effect=error("fixture stop")), \
+                        mock.patch.object(self.mod.shutil, "rmtree", side_effect=AssertionError("deletion forbidden")), \
+                        mock.patch.object(self.mod.os, "unlink", side_effect=AssertionError("deletion forbidden")):
+                    with self.assertRaises(error):
+                        self.mod.export_dataset(self.repo, ledger_path, self.seeds_path,
+                                                self.kf_path, out_dir)
+                self.assertFalse(os.path.exists(os.path.join(out_dir, "manifest.json")))
+                for directory, _, filenames in os.walk(out_dir):
+                    for filename in filenames:
+                        with open(os.path.join(directory, filename), encoding="utf-8") as fh:
+                            self.assertEqual(fh.read(), "")
+                with self.assertRaisesRegex(self.mod.ExportError, "fresh output directory"):
+                    self.mod.export_dataset(self.repo, ledger_path, self.seeds_path,
+                                            self.kf_path, out_dir, run_gitleaks=False)
+
+    def test_existing_output_links_are_preserved(self):
+        out_dir = os.path.join(self.root, "linked-out")
+        target = os.path.join(self.root, "other-output")
+        os.makedirs(out_dir)
+        os.makedirs(target)
+        target_file = os.path.join(target, "train.jsonl")
+        with open(target_file, "w", encoding="utf-8") as fh:
+            fh.write("unrelated target fixture\n")
+        os.symlink(target, os.path.join(out_dir, "colab_export"))
+        manifest_path = os.path.join(out_dir, "manifest.json")
+        with open(manifest_path, "w", encoding="utf-8") as fh:
+            fh.write('{"gitleaks_verified": true}\n')
+        with self.assertRaisesRegex(self.mod.ExportError, "fresh output directory"):
+            self.mod.export_dataset(self.repo, os.path.join(self.root, "missing-ledger"),
+                                    self.seeds_path, self.kf_path, out_dir)
+        with open(manifest_path, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), '{"gitleaks_verified": true}\n')
+        self.assertTrue(os.path.isdir(target))
+        self.assertTrue(os.path.islink(os.path.join(out_dir, "colab_export")))
+        with open(target_file, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "unrelated target fixture\n")
+
+    def test_input_output_overlap_is_rejected_before_any_mutation(self):
+        cases = (
+            ("ledger_path", "colab_export/ledger.jsonl", "direct"),
+            ("seeds_key_path", "colab_export/seeds.json", "direct"),
+            ("known_findings_path", "colab_export/known.json", "direct"),
+            ("ledger_path", "manifest.json", "direct"),
+            ("seeds_key_path", "train.jsonl", "direct"),
+            ("known_findings_path", "val.jsonl", "direct"),
+            ("ledger_path", "test_pr.jsonl", "direct"),
+            ("ledger_path", "colab_export/ledger.jsonl", "input-symlink"),
+            ("known_findings_path", "val.jsonl", "output-parent-symlink"),
+            ("ledger_path", "train.jsonl", "output-symlink"),
+            ("ledger_path", "test_pr.jsonl", "output-hardlink"),
+            ("repo", "colab_export/repo", "direct"),
+            ("repo", "colab_export/repo", "input-symlink"),
+        )
+        for idx, (field, destination, alias) in enumerate(cases):
+            with self.subTest(field=field, destination=destination, alias=alias):
+                case_dir = os.path.join(self.root, f"overlap-{idx}")
+                out_dir = os.path.join(case_dir, "out")
+                final = os.path.join(out_dir, "colab_export")
+                os.makedirs(final)
+                ledger_path = os.path.join(case_dir, "ledger.jsonl")
+                with open(ledger_path, "w", encoding="utf-8") as fh:
+                    fh.write("\n\n")
+                args = dict(repo=self.repo, ledger_path=ledger_path,
+                            seeds_key_path=self.seeds_path, known_findings_path=self.kf_path,
+                            out_dir=out_dir, run_gitleaks=False)
+                manifest = os.path.join(out_dir, "manifest.json")
+                old_bundle = os.path.join(final, "old.jsonl")
+                for path in (manifest, old_bundle):
+                    with open(path, "w", encoding="utf-8") as fh:
+                        fh.write('{"stale": true}\n')
+                target = os.path.join(out_dir, destination)
+                if field == "repo":
+                    os.makedirs(target)
+                    run_git(target, "init", "-q")
+                    args[field] = target
+                elif alias == "output-symlink":
+                    os.symlink(args[field], target)
+                elif alias == "output-hardlink":
+                    os.link(args[field], target)
+                else:
+                    shutil.copyfile(args[field], target)
+                    args[field] = target
+                if alias == "input-symlink":
+                    link = os.path.join(case_dir, "input-alias")
+                    os.symlink(target, link, target_is_directory=field == "repo")
+                    args[field] = link
+                elif alias == "output-parent-symlink":
+                    link = os.path.join(case_dir, "output-alias")
+                    os.symlink(out_dir, link, target_is_directory=True)
+                    args["out_dir"] = link
+                protected = [args[key] for key in ("ledger_path", "seeds_key_path", "known_findings_path")]
+                protected.extend((os.path.join(args["repo"], ".git", "HEAD"), manifest, old_bundle))
+                before = {}
+                for path in protected:
+                    with open(path, "rb") as fh:
+                        before[path] = fh.read()
+                caught = None
+                try:
+                    self.mod.export_dataset(**args)
+                except Exception as exc:
+                    caught = exc
+                for path, content in before.items():
+                    self.assertTrue(os.path.isfile(path), f"protected fixture removed: {path}")
+                    with open(path, "rb") as fh:
+                        self.assertEqual(fh.read(), content)
+                self.assertIsInstance(caught, self.mod.ExportError)
+                self.assertIn("fresh output directory", str(caught))
+
+    def test_adjacent_inputs_are_preserved(self):
+        parent_dir = os.path.join(self.root, "adjacent")
+        os.makedirs(parent_dir)
+        out_dir = os.path.join(parent_dir, "fresh-out")
+        ledger = os.path.join(parent_dir, "colab_export-ledger.jsonl")
+        seeds = os.path.join(parent_dir, "train.jsonl.seeds")
+        known = os.path.join(parent_dir, "manifest.json.rules")
+        contents = {ledger: "\n\n", seeds: '{"cases": {}}', known: '{"classes": []}'}
+        for path, content in contents.items():
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(content)
+        result = self.mod.export_dataset(self.repo, ledger, seeds, known, out_dir, run_gitleaks=False)
+        self.assertEqual(result["exported_total"], 0)
+        self.assertTrue(os.path.isdir(os.path.join(out_dir, "colab_export")))
+        for path, content in contents.items():
+            with open(path, encoding="utf-8") as fh:
+                self.assertEqual(fh.read(), content)
+
+    def test_missing_ledger_does_not_delete_anything(self):
+        out_dir = os.path.join(self.root, "missing-ledger-out")
+        with mock.patch.object(self.mod.shutil, "rmtree", side_effect=AssertionError("deletion forbidden")), \
+                mock.patch.object(self.mod.os, "unlink", side_effect=AssertionError("deletion forbidden")):
+            with self.assertRaisesRegex(self.mod.ExportError, "CR ledger not found"):
+                self.mod.export_dataset(self.repo, os.path.join(self.root, "absent-ledger"),
+                                        self.seeds_path, self.kf_path, out_dir)
+        self.assertFalse(os.path.exists(os.path.join(out_dir, "manifest.json")))
+
+    def test_existing_output_paths_and_local_aliases_are_never_written(self):
+        target = os.path.join(self.root, "unrelated.jsonl")
+        with open(target, "w", encoding="utf-8") as fh:
+            fh.write("unrelated fixture content\n")
+        for kind in ("directory", "file", "symlink", "dangling-symlink", "split-symlink", "split-hardlink"):
+            with self.subTest(kind=kind):
+                out_dir = os.path.join(self.root, kind)
+                if kind in ("directory", "split-symlink", "split-hardlink"):
+                    os.mkdir(out_dir)
+                    if kind == "split-symlink":
+                        os.symlink(target, os.path.join(out_dir, "train.jsonl"))
+                    elif kind == "split-hardlink":
+                        os.link(target, os.path.join(out_dir, "train.jsonl"))
+                elif kind == "file":
+                    shutil.copyfile(target, out_dir)
+                else:
+                    os.symlink(target if kind == "symlink" else target + ".absent", out_dir)
+                with self.assertRaisesRegex(self.mod.ExportError, "fresh output directory"):
+                    self.mod.export_dataset(self.repo, target, self.seeds_path,
+                                            self.kf_path, out_dir, run_gitleaks=False)
+                with open(target, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read(), "unrelated fixture content\n")
+                self.assertTrue(os.path.lexists(out_dir))
+
+    def test_traversal_dependent_input_survives_existing_output_refusal(self):
+        out_dir = os.path.join(self.root, "traversal-out")
+        os.makedirs(os.path.join(out_dir, "colab_export"))
+        ledger_path = os.path.join(out_dir, "colab_export", "..", "ledger.jsonl")
+        with open(ledger_path, "w", encoding="utf-8") as fh:
+            fh.write("\n")
+        with self.assertRaisesRegex(self.mod.ExportError, "fresh output directory"):
+            self.mod.export_dataset(self.repo, ledger_path, self.seeds_path,
+                                    self.kf_path, out_dir, run_gitleaks=False)
+        with open(ledger_path, encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), "\n")
+
+    def test_only_one_export_can_claim_a_fresh_directory(self):
+        ledger_path = os.path.join(self.root, "empty-ledger.jsonl")
+        with open(ledger_path, "w", encoding="utf-8"):
+            pass
+        out_dir = os.path.join(self.root, "concurrent-out")
+        start = Barrier(2)
+
+        def export():
+            start.wait(timeout=10)
+            try:
+                return self.mod.export_dataset(self.repo, ledger_path, self.seeds_path,
+                                               self.kf_path, out_dir, run_gitleaks=False)
+            except Exception as exc:
+                return exc
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda _: export(), range(2)))
+        self.assertEqual(sum(isinstance(result, dict) for result in results), 1)
+        errors = [result for result in results if isinstance(result, Exception)]
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], self.mod.ExportError)
+        self.assertIn("fresh output directory", str(errors[0]))
+        with open(os.path.join(out_dir, "manifest.json"), encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["exported_total"], 0)
 
     @unittest.skipUnless(shutil.which("gitleaks"), "gitleaks not on PATH")
     def test_gitleaks_scan_ignores_inline_allow_comment(self):
