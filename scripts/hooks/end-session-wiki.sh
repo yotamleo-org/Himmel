@@ -398,19 +398,29 @@ if [ "$HOOK_EVENT" = "Stop" ] && [ -n "$SESSION_ID" ]; then
     STOP_STATE="$LOG_DIR/updating"
     STOP_NOTE_RECORD="$STOP_STATE/$SESSION_SLUG.path"
     if [ "${1:-}" != "--locked-stop" ]; then
-        if ! mkdir -p "$STOP_STATE" ||
-            ! printf '%s' "$PAYLOAD" | python3 -B -c '
+        if mkdir -p "$STOP_STATE"; then
+            printf '%s' "$PAYLOAD" | python3 -B -c '
 import fcntl
 import hashlib
 import os
+import signal
 import sys
 
 with open(sys.argv[1], "a", encoding="utf-8") as lock:
+    signal.signal(signal.SIGALRM, lambda *_: sys.exit(75))
+    signal.alarm(10)
     fcntl.flock(lock, fcntl.LOCK_EX)
+    signal.alarm(0)
     os.set_inheritable(lock.fileno(), True)
     digest = hashlib.sha256(sys.argv[3].encode()).hexdigest()[:20]
     os.execvp("bash", ["bash", sys.argv[2], "--locked-stop", digest])
-            ' "$STOP_STATE/$SESSION_SLUG.lock" "${BASH_SOURCE[0]}" "$SESSION_ID"; then
+            ' "$STOP_STATE/$SESSION_SLUG.lock" "${BASH_SOURCE[0]}" "$SESSION_ID"
+            case "$?" in
+                0) ;;
+                75) log_msg "ERROR: timed out waiting for Stop capture lock for session $SESSION_ID" ;;
+                *) log_msg "ERROR: could not lock Stop capture for session $SESSION_ID" ;;
+            esac
+        else
             log_msg "ERROR: could not lock Stop capture for session $SESSION_ID"
         fi
         HOOK_OK=1
@@ -701,24 +711,44 @@ REL_PATH="${REL_DIR}/${BASE_NAME}.md"
 ABS_PATH="${VAULT_ROOT}/${REL_PATH}"
 
 note_matches_session() {
-    sed -n '1{/^---$/!q;d;}; /^---$/q; p' "$1" | grep -Fx -- "session_id: $SESSION_ID" >/dev/null
+    local note_path="$1"
+    [ -f "$note_path" ] || return 1
+    require_ok "end-session-wiki: read note frontmatter" sed -n '1{/^---$/!q;d;}; /^---$/q; p' "$note_path" || return 2
+    printf '%s\n' "$RESULT_OUT" | grep -Fx -- "session_id: $SESSION_ID" >/dev/null
 }
 
 STOP_NOTE_PATH=""
 if [ -n "$STOP_NOTE_RECORD" ] && [ "$CFG_DRY_RUN" != "true" ]; then
+    _RESULT_LIB="$(dirname "${BASH_SOURCE[0]}")/../lib/result.sh"
+    # shellcheck source=/dev/null
+    if ! { [ -r "$_RESULT_LIB" ] && . "$_RESULT_LIB"; }; then
+        log_msg "ERROR: could not load note read helper"
+        HOOK_OK=1
+        exit 0
+    fi
     NOTE_PATH_PATTERN='^sessions/[0-9]{4}/[0-9]{2}/[0-9-]+[a-z0-9-]*\.md$'
     if [ -e "$STOP_NOTE_RECORD" ]; then
-        if ! STOP_NOTE_PATH="$(cat "$STOP_NOTE_RECORD")" ||
-            [[ ! "$STOP_NOTE_PATH" =~ $NOTE_PATH_PATTERN ]]; then
+        if ! STOP_NOTE_PATH="$(cat "$STOP_NOTE_RECORD")"; then
             log_msg "ERROR: could not read note path for session $SESSION_ID"
             HOOK_OK=1
             exit 0
         fi
-        if [ -e "$VAULT_ROOT/$STOP_NOTE_PATH" ] &&
-            ! note_matches_session "$VAULT_ROOT/$STOP_NOTE_PATH"; then
+        if [[ ! "$STOP_NOTE_PATH" =~ $NOTE_PATH_PATTERN ]]; then
             STOP_NOTE_PATH=""
+        elif [ -e "$VAULT_ROOT/$STOP_NOTE_PATH" ]; then
+            note_matches_session "$VAULT_ROOT/$STOP_NOTE_PATH"
+            case "$?" in
+                0) ;;
+                1) STOP_NOTE_PATH="" ;;
+                *)
+                    log_msg "ERROR: could not read saved note for session $SESSION_ID"
+                    HOOK_OK=1
+                    exit 0
+                    ;;
+            esac
         fi
-    elif [ -e "$LEGACY_CAPTURE_SLOT" ]; then
+    fi
+    if [ -z "$STOP_NOTE_PATH" ] && { [ -e "$LEGACY_CAPTURE_SLOT" ] || [ -e "$STOP_NOTE_RECORD" ]; }; then
         while IFS= read -r -d '' candidate; do
             candidate_path="${candidate#"$VAULT_ROOT"/}"
             [[ "$candidate_path" =~ $NOTE_PATH_PATTERN ]] || continue
