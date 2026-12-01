@@ -26,6 +26,7 @@ import re
 import statistics
 import subprocess
 import sys
+import time
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -164,10 +165,15 @@ class Live(object):
         self._sample = None
 
     def gh(self, *args):
-        r = subprocess.run(["gh"] + list(args), capture_output=True, text=True)
-        if r.returncode:
-            raise SystemExit("gh %s failed: %s" % (" ".join(args[:3]), r.stderr.strip()[:200]))
-        return r.stdout
+        pause = float(os.environ.get("SLM_GH_RETRY_SLEEP", "5"))
+        for attempt in range(4):
+            r = subprocess.run(["gh"] + list(args), capture_output=True, text=True)
+            if not r.returncode:
+                return r.stdout
+            if attempt == 3 or not re.search(r"HTTP 5\d\d", r.stderr):
+                break
+            time.sleep(pause * (attempt + 1))
+        raise SystemExit("gh %s failed: %s" % (" ".join(args[:3]), r.stderr.strip()[:200]))
 
     PR_QUERY = """
 query($q: String!, $after: String) {

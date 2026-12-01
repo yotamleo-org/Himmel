@@ -110,6 +110,13 @@ has "M21 cap 60: the 30 min case is avoided too" "$R9" '^REPLAY regime=post cap=
 has "M21 all six at cap 60 (a 35 min case on 9005)" "$ALL" '^REPLAY regime=post cap=60 avoided_h=1.16 of_nogo_h=1.49 share_pct=24.6 first_heads_h=1.09 loose_h=2.42$'
 has "M21 all six at cap 12 (loose ceiling adds the 9003 and 9006 re-pushes)" "$ALL" '^REPLAY regime=post cap=12 avoided_h=0.07 of_nogo_h=1.49 share_pct=1.4 first_heads_h=0.00 loose_h=0.38$'
 
+RSTUB="$WORK/retry-stub"
+mkdir -p "$RSTUB"
+printf '#!/bin/sh\nif [ -e "%s/n" ]; then echo second-call-output; exit 0; fi\n: > "%s/n"\necho "HTTP 502: Server Error" >&2\nexit 1\n' "$RSTUB" "$RSTUB" > "$RSTUB/gh"
+chmod +x "$RSTUB/gh"
+PATH="$RSTUB:$PATH" SLM_GH_RETRY_SLEEP=0 python3 -I "$FIX/../retry_probe.py" "$SCRIPT" > "$WORK/retry.out" 2>&1
+has "M24 a transient HTTP 502 from gh is retried, not fatal" "$WORK/retry.out" '^RETRY-OK$'
+
 if [ ! -e "$GHLOG" ]; then ok "M18 the gh stub was never called"; else fail "M18 the gh stub was never called" "gh called: $(head -c 200 "$GHLOG")"; fi
 
 echo "ship-loop-measure: $PASS passed, $FAILN failed"
