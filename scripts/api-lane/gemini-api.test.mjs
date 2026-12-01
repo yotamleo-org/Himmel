@@ -931,7 +931,7 @@ test('egress bounded path scan handles nested quotes, 8 MiB spaces, candidate ca
   assert.match(rCap.stderr, /refused: egress: too many path candidates/);
 
   const t0 = Date.now();
-  const spacesPrompt = `/tmp/ok${' '.repeat(8 * 1024 * 1024 - 16)}`;
+  const spacesPrompt = `/opt/ok${' '.repeat(8 * 1024 * 1024 - 16)}`;
   const rSpaces = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: spacesPrompt, timeout: 5000 });
   const elapsedMs = Date.now() - t0;
   assert.equal(rSpaces.code, 2, rSpaces.stderr);
@@ -1039,7 +1039,7 @@ test('egress F1-F5: delimiters, home expansions, .salus-profile, dotenv/default 
   for (const [label, body] of [
     ['2MiB-tag', `repo${' '.repeat(2 * 1024 * 1024)}`],
     ['2MiB-seg', 'a/'.repeat(1024 * 1024)],
-    ['2MiB-punct', `/tmp/ok${'.'.repeat(2 * 1024 * 1024)}`],
+    ['2MiB-punct', `/opt/ok${'.'.repeat(2 * 1024 * 1024)}`],
   ]) {
     const t0 = Date.now();
     const r = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: body, timeout: 5000 });
