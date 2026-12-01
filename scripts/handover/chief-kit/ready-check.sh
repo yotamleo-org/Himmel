@@ -2748,7 +2748,7 @@ s17_download_settled_manifests() {
     cache="${READY_CHECK_MANIFEST_CACHE_DIR:-${HOME:-/tmp}/.himmel/state/suite-evidence/manifests}/$owner/$repo/$run/$SHA"
     s17_run "gh api actions/runs/$run/artifacts" "$bound" "$dest/artifacts" \
         "$GH" api --paginate "repos/$owner/$repo/actions/runs/$run/artifacts?per_page=100" \
-        --jq '.artifacts[] | [.id, .name] | @tsv' || return 1
+        --jq '.artifacts[] | select(.expired != true) | [.id, .name] | @tsv' || return 1
     while IFS=$'\t' read -r id name; do
         [[ "$name" == "$prefix"* ]] || continue
         s17_why="run $run: invalid or duplicate manifest artifact ($name)"
