@@ -944,18 +944,17 @@ def run_hook(g, point):
 
 
 def git_retry(args):
+    r = git(args)
     waited = 0
-    while True:
+    while r.returncode != 0 and "index.lock" in r.stderr and waited < busy_wait:
+        time.sleep(1)
+        waited += 1
         r = git(args)
-        if r.returncode == 0:
-            return "ok", ""
-        if "index.lock" in r.stderr:
-            if waited >= busy_wait:
-                return "busy", r.stderr.strip()
-            time.sleep(1)
-            waited += 1
-            continue
-        return "fail", r.stderr.strip()
+    if r.returncode == 0:
+        return "ok", ""
+    if "index.lock" in r.stderr:
+        return "busy", r.stderr.strip()
+    return "fail", r.stderr.strip()
 
 
 def rename_noreplace(src, dst):
