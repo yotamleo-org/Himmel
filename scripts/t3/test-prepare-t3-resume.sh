@@ -48,6 +48,9 @@ check() {
     if [[ "$rc" != "$expected" ]]; then
         printf 'FAIL %s: expected rc=%s, got rc=%s\n%s\n' "$label" "$expected" "$rc" "$output"
         failures=$((failures + 1))
+    elif [[ -n "${fixture_diagnostic:-}" && "$output" != "$fixture_diagnostic" ]]; then
+        printf 'FAIL %s: expected diagnostic %s\n' "$label" "$fixture_diagnostic"
+        failures=$((failures + 1))
     elif [[ "$expected" == 0 ]]; then
         if { [[ "$output" == "hop-brief: ok"$'\n'"RESUME $resume generation=-" ]] && [[ -s "$resume" ]]; } ||
             { [[ "$output" == "hop-brief: ok"$'\n'"RESUME $pack generation=-" ]] && [[ -s "$pack" ]]; }; then
@@ -104,6 +107,13 @@ partial_items="$fixture/partial-items.json"
 jq '.hasMore = true' "$items" >"$partial_items" || exit 1
 check 'hop-brief partial input exits 3' 3 --t3-items "$partial_items"
 check 'hop-brief deadline passes through' 4 --t3-items "$items" --deadline 0.000000001
+for control in $'\n' $'\t'; do
+    control_items="$fixture/control-items.json$control"
+    cp "$items" "$control_items" || exit 1
+    fixture_diagnostic='prepare-t3-resume: Antigravity export path contains a control character' \
+        check 'Antigravity rejects control characters in export path' 3 --t3-items "$control_items"
+    rm -f "$resume" || exit 1
+done
 fixture_scripts="$fixture/scripts"
 mkdir -p "$fixture_scripts/t3" "$fixture_scripts/handover" || exit 1
 cp "$here/prepare-t3-resume.sh" "$fixture_scripts/t3/" || exit 1

@@ -33,6 +33,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 
 
 def refuse(code, message):
@@ -103,7 +104,10 @@ def transcript(driver, native_id, items):
     if driver == "antigravity":
         if items is None:
             refuse(13, "Antigravity requires --t3-items")
-        return items.resolve()
+        resolved = items.resolve()
+        if any(unicodedata.category(char) == "Cc" for path in (items, resolved) for char in str(path)):
+            refuse(3, "Antigravity export path contains a control character")
+        return resolved
     if driver not in ("claudeAgent", "codex"):
         refuse(13, "no transcript adapter")
     if not isinstance(native_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", native_id):
@@ -204,12 +208,16 @@ def prepare(handover, root, args):
         read_from = tr
         descriptors = ()
         if row["driver"] == "antigravity":
-            if len(str(tr).splitlines()) != 1:
-                refuse(3, "Antigravity export path must fit on one line")
+            if sys.platform != "linux" or not hasattr(os, "memfd_create") or not Path("/proc/self/fd").is_dir():
+                refuse(2, "Antigravity resume requires Linux with memfd and /proc/self/fd")
             data = read_export(tr)
             validate_items(data, args.thread)
             pin = export_pin(data)
-            buffer = stack.enter_context(os.fdopen(os.memfd_create("t3-items"), "wb"))
+            try:
+                fd = os.memfd_create("t3-items")
+            except OSError:
+                refuse(2, "cannot create the Linux memfd for the Antigravity export")
+            buffer = stack.enter_context(os.fdopen(fd, "wb"))
             buffer.write(data)
             buffer.flush()
             descriptors = (buffer.fileno(),)
