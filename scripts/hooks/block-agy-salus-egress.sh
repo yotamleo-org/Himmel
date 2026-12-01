@@ -18,6 +18,7 @@ refuse() {
 }
 
 input=""
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-agy-salus-egress.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 IFS= read -r -d '' input || true # swallow-ok: read -d '' returns 1 at end of input after reading all of it; an empty payload fails the jq read below
 
 # shellcheck disable=SC2016

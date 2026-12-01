@@ -14,6 +14,7 @@ command -v python3 >/dev/null 2>&1 || exit 0
 payload=""
 IFS= read -r -t 5 -d '' payload
 [ -n "$payload" ] || exit 0
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "ask-mirror.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 fields="$(printf '%s' "$payload" | jq -r '[(.session_id // ""), (.transcript_path // "")] | @tsv' 2>/dev/null)" || exit 0  # swallow-ok: junk payload posts nothing
 IFS='	' read -r session_id transcript <<EOF
 $fields
