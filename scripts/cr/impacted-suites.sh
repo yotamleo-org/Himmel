@@ -842,6 +842,7 @@ scripts/lanes/*.ts scripts/guardrails/test-lint-fail-open.sh
 scripts/hooks/* scripts/lib/test-override-env.sh
 scripts/hooks/* scripts/hooks/test-wired-hooks-integrity-resolution.sh
 scripts/lib/* scripts/hooks/test-wired-hooks-integrity-resolution.sh
+scripts/lanes/lib/* scripts/hooks/test-wired-hooks-integrity-resolution.sh
 scripts/guardrails/* scripts/hooks/test-wired-hooks-integrity-resolution.sh
 scripts/handover/queue-lock.sh scripts/hooks/test-wired-hooks-integrity-resolution.sh
 .claude/settings.json scripts/hooks/test-wired-hooks-integrity-resolution.sh
