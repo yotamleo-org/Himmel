@@ -1963,6 +1963,8 @@ csv_add() {
 
 tick_read_text() {
     local __t=""
+    case "$2" in "$root/inbox/"*) ;; *) return 1 ;; esac
+    case "$2" in */../*|*/..) return 1 ;; esac
     [ -r "$2" ] || return 1
     ! IFS= read -r -d '' __t < "$2" || return 1
     while [ "${__t%$'\n'}" != "$__t" ]; do __t="${__t%$'\n'}"; done

@@ -67,6 +67,18 @@ unread_out="$out"; unread_forks="$nforks"
 same 'every unread inbox is listed with its size and cursor, one named with a newline and one whose cursor file holds a NUL included' "$(printf '%s\n' "$unread_out" | tr ',' '\n' | "$REAL_GREP" -c ':6/0')" 14
 at_most 'an unread inbox forks at most 3 external commands (the tail, its label; 12 calls of slack for poll noise)' "$((unread_forks - read_forks))" 54
 
+eval "$(sed -n '/^tick_read_text() {$/,/^}$/p' "$SUT")"
+# shellcheck disable=SC2034  # root is read by the function eval'd above
+root="$W/handover"
+printf '7\n\n' > "$W/handover/inbox/.cursor/T1"
+printf 'outside\n' > "$W/outside.txt"
+tick_read_text got "$W/handover/inbox/.cursor/T1"; rc_in=$?
+same 'tick_read_text reads a file under the inbox without its trailing newlines' "$rc_in:$got" '0:7'
+tick_read_text got2 "$W/outside.txt"; rc_out=$?
+same 'tick_read_text refuses a path outside the inbox' "$rc_out:${got2:-}" '1:'
+tick_read_text got3 "$W/handover/inbox/../outside.txt"; rc_dd=$?
+same 'tick_read_text refuses a path that climbs out of the inbox with ..' "$rc_dd:${got3:-}" '1:'
+
 more_rows=""
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do more_rows="${more_rows}70$i\\tfix/ZZZ-70$i-x\\tfalse\\tme\\tfalse\\t2026-01-01T00:00:00Z\\n"; done
 one_row='5001\tfix/ZZZ-5001-x\tfalse\tme\tfalse\t2026-01-01T00:00:00Z\n'
