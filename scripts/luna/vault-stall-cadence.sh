@@ -534,7 +534,7 @@ lane_moves() {
 }
 in_list() {
     local x
-    while IFS= read -r -d '' x; do [ "$x" != "$1" ] || return 0; done <"$2"
+    while IFS= read -r -d '' x; do [ "$x" != "$1" ] || return 0; done
     return 1
 }
 
@@ -554,7 +554,7 @@ autocommit_vault() {
     while IFS= read -r -d '' p; do
         case "$p" in handovers/*) continue ;; esac
         [[ "$p" =~ $FOCUS_STAGE_RE ]] && continue
-        if is_lane "$p" || in_list "$p" "$moves"; then
+        if is_lane "$p" || in_list "$p" <"$moves"; then
             shown="$p"
             case "$p" in *[[:cntrl:]]*) shown="$(printf '%q' "$p")" ;; esac
             held="${held:+$held, }$shown"
