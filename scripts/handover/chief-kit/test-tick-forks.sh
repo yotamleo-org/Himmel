@@ -58,10 +58,14 @@ same 'read inboxes change no field of the tick line' "$read_out" "$base_out"
 at_most 'a read inbox forks no external command of its own (12 more inboxes, under 12 more calls; the loop forked 3 each)' "$((read_forks - base_forks))" 11
 
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf 'hello\n' > "$W/handover/inbox/U$i.md"; done
+printf 'hello\n' > "$W/handover/inbox/W1
+9 W2.md"
+printf 'hello\n' > "$W/handover/inbox/C1.md"
+printf '3\0zz\n' > "$W/handover/inbox/.cursor/C1"
 tick_counted
 unread_out="$out"; unread_forks="$nforks"
-same 'every unread inbox is listed with its size and cursor' "$(printf '%s\n' "$unread_out" | tr ',' '\n' | "$REAL_GREP" -c ':6/0')" 12
-at_most 'an unread inbox forks at most 3 external commands (the tail, its label; 12 calls of slack for poll noise)' "$((unread_forks - read_forks))" 48
+same 'every unread inbox is listed with its size and cursor, one named with a newline and one whose cursor file holds a NUL included' "$(printf '%s\n' "$unread_out" | tr ',' '\n' | "$REAL_GREP" -c ':6/0')" 14
+at_most 'an unread inbox forks at most 3 external commands (the tail, its label; 12 calls of slack for poll noise)' "$((unread_forks - read_forks))" 54
 
 more_rows=""
 for i in 1 2 3 4 5 6 7 8 9 10 11 12; do more_rows="${more_rows}70$i\\tfix/ZZZ-70$i-x\\tfalse\\tme\\tfalse\\t2026-01-01T00:00:00Z\\n"; done

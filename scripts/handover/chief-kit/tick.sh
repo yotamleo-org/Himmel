@@ -1964,7 +1964,7 @@ csv_add() {
 tick_read_text() {
     local __t=""
     [ -r "$2" ] || return 1
-    IFS= read -r -d '' __t < "$2" || :  # swallow-ok: read -d '' ends with rc 1 at EOF on a text file and has filled the text
+    ! IFS= read -r -d '' __t < "$2" || return 1
     while [ "${__t%$'\n'}" != "$__t" ]; do __t="${__t%$'\n'}"; done
     printf -v "$1" '%s' "$__t"
 }
@@ -5252,7 +5252,7 @@ case "$fill" in ''|*[!0-9]*) fill='?' ;; esac
 
 inbox_summary=""
 if [ -n "$root" ] && [ -d "$root/inbox" ]; then
-    while IFS= read -r inbox_row; do
+    while IFS= read -r -d '' inbox_row; do
         inbox_size="${inbox_row%% *}"
         inbox_file="${inbox_row#* }"
         [ -f "$inbox_file" ] && [ -r "$inbox_file" ] || continue
@@ -5275,7 +5275,7 @@ if [ -n "$root" ] && [ -d "$root/inbox" ]; then
         case "$inbox_unread" in *$'\n'*) ;; *) continue ;; esac
         inbox_label="$(worker_label "$inbox_name")"
         inbox_summary="${inbox_summary:+$inbox_summary,}$inbox_label:$inbox_size/$cursor"
-    done < <(stat -L -c '%s %n' -- "$root"/inbox/*.md 2>/dev/null)  # gnu-ok: Linux-only kit; swallow-ok: no inbox file leaves nothing to read
+    done < <(stat -L --printf='%s %n\0' -- "$root"/inbox/*.md 2>/dev/null)  # gnu-ok: Linux-only kit; swallow-ok: no inbox file leaves nothing to read
 fi
 [ -n "$inbox_summary" ] || inbox_summary=none
 
