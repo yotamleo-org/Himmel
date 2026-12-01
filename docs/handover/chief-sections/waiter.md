@@ -94,6 +94,10 @@ are still owed. Offline fixtures do not establish them.
 Per-field policy is `chief-wait.sh --rules` (`wake-rules.tsv`): station BEHIND
 entry and 60-minute reminders, CLI repair-off states with the persisted remedy,
 RM queue older than twice its launch gap, `mon-down` once per down streak, and a settled new Dependabot PR set, once per set, with a 24 h reminder.
+The `ride` rows of that table name the reasons that do not wake you: `station`, `rm-queue`,
+`doctor`, `pool-unresolved` at exactly `capacity=ok`, and a look-only `tick` change. Each joins
+`<inbox>.wait.housekeeping` and shows on your next wake exit (see "Housekeeping digest"); the
+repair and `mon-down` rows still wake at once.
 Open-count/residual-cap and persistent underfill retain their existing semantics.
 `rm-blocked=` is a plain key field: one wake per distinct set of blocked unfinished
 rulings, `?` keeps the last known set, and the wake is the shared `WAKE tick` line
@@ -180,7 +184,8 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     `WAKE tick-fail samples=<n>` when 3 samples in a row failed (the tick or
     the usage read is broken: fix it, then restart the waiter; it wakes once per
     failure streak; look-only, so it joins the housekeeping digest and rides the next
-    wake as a `look-only since last wake:` block, as do `unowned-prs` and a prs-only tick change),
+    wake as a `look-only since last wake:` block, as do `unowned-prs` and a prs-only tick change;
+    that block now holds every buffered line, after the chief-duty list),
     or, on a successor's first arm only (ACTION ZERO step 9,
     `--succession <your session> [--silent-min T]`), `WAKE succession complete
     <k/n>` plus the printed LIVE bullet command when every inherited worker's `SUCCESSION
@@ -221,15 +226,19 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     `usage-preflight.sh` verdict word. `board=` is in no key: it never wakes a chief. Heartbeat, procs, fill, fleet, gql and
     orphans never wake (`capacity=` wakes only through `WAKE underfilled`). An idle chief therefore takes **zero** turns.
 
-    **`WAKE doctor <new ids>`**: the tick runs `himmel-doctor.sh`
+    **`doctor <new ids>`**: the tick runs `himmel-doctor.sh`
     about every 30 min (cached; `TICK_DOCTOR_TTL_MIN`, 0 = off) and reports the
-    WARN/FAIL check ids as `doctor=<id,id>`. The waiter wakes only when that set
-    gains an id it has not shown you, naming just the new ones; an unchanged or
-    shrinking set never wakes, and an id that leaves and comes back wakes again.
+    WARN/FAIL check ids as `doctor=<id,id>`. When that set gains an id it has not
+    shown you, the waiter queues a `doctor <new ids>` line (just the new ones) that
+    shows in the `look-only since last wake:` block of your next wake exit; it does
+    not wake you by itself (`HOUSEKEEPING_DIGEST_SECS=0` restores `WAKE doctor`). An
+    unchanged or shrinking set queues nothing, an id that leaves and comes back is new
+    again, and an id that left `<inbox>.wait.doctor` before the block prints is not shown.
     `doctor=?` (the doctor failed with nothing cached) keeps the saved set. A WARN
-    usually means a real issue, so work each new id the turn it wakes you: **fix
+    usually means a real issue, so work each new id the turn it reaches you: **fix
     it, ticket it, or record a ruling** that it is acceptable. Never leave it
-    unread because the next wake will not repeat it.
+    unread because the next wake will not repeat it. A FAIL waits for your next wake
+    exit, at most until the arm-end flush (110 minutes into the arm).
 
     **`WAKE cadence <workflow> run=<id> <RED|SKIP|MISSED> <run url> cause: <why>`**: the
     tick reads the last *scheduled* run of every workflow with a `schedule:` trigger (about every 30 min,
@@ -375,11 +384,24 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     with the operator's words, and a `pr:` or `done:` hold once `age_days` reaches 7.
 
     **Housekeeping digest.** `status-sweep`, and informational `tails=`/`acts=` changes to LIVE, ACK,
-    WRAPPED or MERGED wait in `<inbox>.wait.housekeeping`. The first buffered
-    event starts a `HOUSEKEEPING_DIGEST_SECS` window (default **900 seconds**).
-    When it ends, one `WAKE housekeeping kinds=<sorted kinds>` block carries
-    the buffered `<kind> <detail>` lines. `HOUSEKEEPING_DIGEST_SECS=0` disables
-    batching and preserves the original wake lines. An urgent wake leaves the
+    WRAPPED or MERGED wait in `<inbox>.wait.housekeeping`, with the five **ride** kinds of
+    `wake-rules.tsv`: `station`, `rm-queue`, `doctor`, `pool-unresolved` at exactly
+    `capacity=ok` (an underfilled, `unknown` or `?` pool block still wakes), and a look-only
+    `tick` change. A `station`, `rm-queue` or `pool-unresolved` line is a level: a newer one
+    replaces the older, and a line whose source marker is gone (`rule-station`,
+    `rule-rmqueue`, `poolhk`) is dropped, so a cleared level is never shown.
+    **Every wake exit carries the whole buffer**, any kind, as the `look-only since last wake:`
+    block after the chief-duty list, then empties it. A ride line has no window of its own.
+    The first buffered line of any other kind starts a `HOUSEKEEPING_DIGEST_SECS` window
+    (default **900 seconds**, timed from that line, never from a ride line); when it ends, one
+    `WAKE housekeeping kinds=<sorted kinds>` block carries the buffered `<kind> <detail>`
+    lines, so `quota-back`, `board-stale`, `status-sweep`, `t3-relay`, `unowned-prs` and
+    `tick-fail` still wake after 900 seconds with no other wake exit. A buffer of ride lines alone
+    is flushed once, as `WAKE housekeeping at=arm-end kinds=<kinds>`, 10 minutes before the
+    2-hour arm would be killed (`CHIEF_WAIT_ARM_SEC`, default 7200, the `timeout: 7200000` of the
+    arm line above). `HOUSEKEEPING_DIGEST_SECS=0` disables
+    batching and preserves the original wake lines, and the stream service keeps today's
+    output. An urgent wake leaves the
     buffer and its original deadline intact for the next arm; a due digest can
     still emit when a tick fails. Handover mode mutes the digest with the tick.
     **Telegram, actionable worker events (including READY, FINDING and BLOCKED),

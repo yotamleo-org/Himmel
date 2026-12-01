@@ -396,7 +396,7 @@ wait_hb "$I" || fail "(8934) no baseline heartbeat"
 printf -- '- 03:10 [telegram from=1 chat=2] hello\n' >> "$I"
 wait_exit "$WPID"
 check "(8934) the telegram wake is first and carries the three look-only lines" "WAKE telegram:1:1:1" "$(head -n1 "$WORK/d4.out"):$(grep -c 'tick-fail samples=3 step=tick-timeout:120s' "$WORK/d4.out"):$(grep -c 'unowned-prs #2575:120m' "$WORK/d4.out"):$(grep -c 'tick changed=prs' "$WORK/d4.out")"
-check "(8934) the carried lines leave the buffer, status-sweep stays" "status-sweep status-sweep moved=1 wake=1" "$(cat "$I.wait.housekeeping")"
+check "(8934) the whole buffer is carried, status-sweep too, and leaves" "1:no" "$(grep -c '^status-sweep status-sweep moved=1 wake=1' "$WORK/d4.out"):$([ -s "$I.wait.housekeeping" ] && echo yes || echo no)"
 
 reset_stub
 I="$(new_inbox d5)"
