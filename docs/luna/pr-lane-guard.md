@@ -54,7 +54,10 @@ clones with the operator's normal git credentials):
         exclude: ^\.obsidian/(plugins/[^/]+/data\.json|app\.json|appearance\.json|workspace(-mobile)?\.json)$
 ```
 
-Then `pre-commit install` (if hooks aren't already installed) and verify:
+A vault built from `templates/luna-second-brain/` already ships this hook as a local hook
+(`scripts/hooks/check-pr-lane-isolation.sh`), and `.single-writer` does not exempt it.
+Install the hooks with `bash scripts/hooks/install-nostash-hooks.sh`, never the stock pre-commit
+installer: its pre-commit stage stashes unstaged work and rolls back other sessions' edits. Then verify:
 
 ```bash
 # on main, should BLOCK:
@@ -69,7 +72,10 @@ git restore --staged docs/probe.md && rm docs/probe.md
 ## Acceptance mapping
 
 - Commit to luna `main` touching a PR-lane path → refused, message points
-  at the two-lane rule. Met: gate blocks + prints "Two-lane rule: …".
+  at the two-lane rule. Met in a vault built from the template, which wires
+  the hook locally and ignores `.single-writer`: gate blocks + prints
+  "Two-lane rule: …" (`test-vault-git.sh` A6a-A6d). A vault with its own
+  `.pre-commit-config.yaml` gets it only through `/luna-upgrade`.
 - Vault-content commits to luna `main` (plugin lane) → still pass. Met:
   no `files:` match → hook not invoked.
 

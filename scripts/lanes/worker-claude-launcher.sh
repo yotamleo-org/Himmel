@@ -193,6 +193,8 @@ if (c.session_scope !== process.argv[3]) why("the private startup config binds a
         if [ -n "$_expect_value" ]; then
             if [ "$_expect_value" = --permission-mode ]; then
                 [ "$_a" = auto ] || _ready_refuse "--permission-mode must be exactly auto"
+            elif [ "$_expect_value" = --effort ]; then
+                case "$_a" in low|medium|high|xhigh) ;; *) _ready_refuse "--effort must be low, medium, high or xhigh" ;; esac
             else
                 case "$_a" in ''|-*) _ready_refuse "$_expect_value requires a non-option value" ;; esac
             fi
@@ -203,9 +205,10 @@ if (c.session_scope !== process.argv[3]) why("the private startup config binds a
             --permission-mode) _caller_modes=$((_caller_modes + 1)); _expect_value=--permission-mode ;;
             --permission-mode=auto) _caller_modes=$((_caller_modes + 1)) ;;
             --permission-mode=*) _ready_refuse "--permission-mode must be exactly auto" ;;
-            --model|--autocompact|-n) _expect_value="$_a" ;;
+            --model|--autocompact|-n|--effort) _expect_value="$_a" ;;
+            --effort=*) case "${_a#*=}" in low|medium|high|xhigh) ;; *) _ready_refuse "--effort must be low, medium, high or xhigh" ;; esac ;;
             --model=*|--autocompact=*) case "${_a#*=}" in ''|-*) _ready_refuse "${_a%%=*} requires a non-option value" ;; esac ;;
-            -*) _ready_refuse "the caller's argv names unsupported option $_a: readiness permits only model, autocompact, name and auto mode" ;;
+            -*) _ready_refuse "the caller's argv names unsupported option $_a: readiness permits only model, autocompact, name, effort and auto mode" ;;
         esac
     done
     [ -z "$_expect_value" ] || _ready_refuse "$_expect_value has no value"

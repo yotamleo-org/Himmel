@@ -657,6 +657,14 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
+      - id: check-rule-tags
+        name: rule tags - every rule line is tagged and every enforced tag names a table row
+        entry: bash scripts/lint/check-rule-tags.sh
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+
       - id: commands-catalog-drift
         name: commands-catalog.md Description column matches command frontmatter
         language: system

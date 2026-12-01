@@ -4577,3 +4577,74 @@ test("kind groups K12: the heartbeat, dispatch-failure and monitor-down notices 
     } finally { for (const [k, v] of saved) { if (v === undefined) Reflect.deleteProperty(process.env, k); else process.env[k] = v; } }
   }
 });
+
+import { makeNoModelRoute, type AutoGate } from "./poller";
+import { makeAfkSudoGate } from "./afk-sudo-route";
+import type { ClipRun } from "./reply-chat";
+
+function clipRoute(locked = false) {
+  const clips: string[] = []; const helper: string[] = []; const said: string[] = []; let gateCalls = 0;
+  const root = mkdtempSync(join(tmpdir(), "clip-afk-"));
+  if (locked) writeFileSync(join(root, "lockdown"), "locked\n");
+  const clip: ClipRun = async (_a, text) => { clips.push(text); return { code: 0, out: "", title: "t" }; };
+  const access = { allowFrom: ["1"] } as any;
+  const realGate = makeAfkSudoGate({ access: () => access, installed: () => true, runHelper: async (a) => { helper.push(a.join(" ")); return { code: 0, stdout: "" }; }, reply: async () => {}, log: () => {}, sudoChat: () => null });
+  const afkSudo = (m: any) => { gateCalls++; return realGate(m); };
+  const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo };
+  const gate = { authorize: () => true, reply: async (_c: number, text: string) => { said.push(text); } };
+  const route = makeNoModelRoute({
+    root, auto, consoleRoute: gate as any,
+    replyDeps: { root, access: () => access, routes: () => [], gate: gate as any, locked: () => locked, log: () => {} } as any,
+    profileOf: () => ({ name: "clips", handler: "clip" }) as any, vaultOf: () => null, clip,
+  });
+  const msg = (text: string) => ({ from: 1, chat_id: -100, text, ts: 1, caption: false, forwarded: false, message_id: 7 }) as any;
+  return { route, msg, clips, helper, said, calls: () => gateCalls, done: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+test("an approve line sent in the clippings chat is consumed by the real gate, never saved, and answered with a notice", async () => {
+  const c = clipRoute();
+  try {
+    expect(await c.route(c.msg("approve abcdefgh K7QF 123456"))).toBe(true);
+    expect(c.clips).toEqual([]);
+    expect(c.helper).toEqual([]);
+    expect(c.calls()).toBe(1);
+    expect(c.said.some((s) => s.includes("private chat"))).toBe(true);
+  } finally { c.done(); }
+});
+
+test("a bare code sent in the clippings chat is never saved", async () => {
+  const c = clipRoute();
+  try {
+    expect(await c.route(c.msg("123456"))).toBe(true);
+    expect(c.clips).toEqual([]);
+    expect(c.helper).toEqual([]);
+  } finally { c.done(); }
+});
+
+test("a code inside other text in the clippings chat is saved masked, never raw", async () => {
+  const c = clipRoute();
+  try {
+    expect(await c.route(c.msg("nonce K7QF code 123456, thanks"))).toBe(true);
+    expect(c.clips).toHaveLength(1);
+    expect(c.clips[0]).toBe("nonce K7QF [number held], thanks");
+  } finally { c.done(); }
+});
+
+test("ordinary text in the clippings chat is still saved unchanged", async () => {
+  const c = clipRoute();
+  try {
+    expect(await c.route(c.msg("https://example.com/post"))).toBe(true);
+    expect(c.clips).toEqual(["https://example.com/post"]);
+  } finally { c.done(); }
+});
+
+test("under lockdown the clippings chat saves nothing and the gate is not consulted", async () => {
+  const c = clipRoute(true);
+  try {
+    expect(await c.route(c.msg("approve abcdefgh K7QF 123456"))).toBe(true);
+    expect(await c.route(c.msg("https://example.com/post"))).toBe(true);
+    expect(c.clips).toEqual([]);
+    expect(c.helper).toEqual([]);
+    expect(c.calls()).toBe(0);
+  } finally { c.done(); }
+});

@@ -1,0 +1,469 @@
+#!/usr/bin/env python3
+"""Post-critic shadow-mode confidence annotator for code-review findings."""
+
+import argparse
+import collections
+import importlib.util
+import json
+import math
+import os
+import re
+import socket
+import sys
+import time
+
+os.environ["CUDA_VISIBLE_DEVICES"] = ""
+os.environ["ORT_DISABLE_ALL_TELEMETRY"] = "1"
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+SEVERITY_MAP = {
+    "crit": "crit",
+    "critical": "crit",
+    "imp": "imp",
+    "important": "imp",
+    "major": "imp",
+    "sug": "sug",
+    "minor": "sug",
+    "suggestion": "sug",
+}
+
+PANEL_SECTION_RE = re.compile(r"^##\s+(Critical Issues|Important Issues|Suggestions)\b")
+PANEL_SECTION_SEV = {
+    "Critical Issues": "crit",
+    "Important Issues": "imp",
+    "Suggestions": "sug",
+}
+PANEL_BULLET_RE = re.compile(
+    r"^-\s*\[([A-Za-z0-9._-]+)-(\d+)\]:\s*(.*?)\s*\[([^\]\s]+):(\d+(?:-\d+)?)\]\s*$"
+)
+
+
+def block_outbound_network():
+    """Block all outbound socket connections to enforce strict zero-network execution."""
+
+    def _denied(*_args, **_kwargs):
+        raise OSError("prefilter-rerank: outbound network access is forbidden at runtime")
+
+    socket.create_connection = _denied
+
+
+def default_model_dir():
+    """Return the local directory holding gitignored prefilter ONNX weights."""
+    env = (os.environ.get("HIMMEL_CR_PREFILTER_DIR") or "").strip()
+    if env:
+        return env
+    return os.path.join(os.path.expanduser("~"), ".himmel", "models", "cr-prefilter")
+
+
+def maybe_reexec_into_model_venv(model_dir):
+    """Re-exec into <model_dir>/.venv/bin/python once when system Python lacks onnxruntime."""
+    if os.environ.get("_HIMMEL_PREFILTER_REEXEC") == "1":
+        return
+    if (
+        importlib.util.find_spec("onnxruntime") is not None
+        and importlib.util.find_spec("tokenizers") is not None
+    ):
+        return
+    venv_py = os.path.join(model_dir, ".venv", "bin", "python")
+    if os.path.isfile(venv_py) and os.access(venv_py, os.X_OK):
+        os.environ["_HIMMEL_PREFILTER_REEXEC"] = "1"
+        os.execv(venv_py, [venv_py, os.path.abspath(__file__), *sys.argv[1:]])
+
+
+def load_exporter_helpers():
+    """Load shared claim-normalization and git-context helpers from export-cr-training-data.py."""
+    exp_path = os.path.join(HERE, "export-cr-training-data.py")
+    if not os.path.isfile(exp_path):
+        return None
+    spec = importlib.util.spec_from_file_location("export_cr_training_data", exp_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def strip_claim(raw_text):
+    """Strip critic slug bullet prefix and trailing [file:line] citation."""
+    txt = str(raw_text or "").replace("\r\n", "\n").strip()
+    txt = re.sub(r"^\s*-\s*\[[^\]]+\]\s*:\s*", "", txt)
+    txt = re.sub(r"\s*\[[^\]\r\n]+:\d+(?:-\d+)?\]\s*$", "", txt)
+    return txt.strip()
+
+
+def normalize_claim_pair_key(file_path, claim_text, exp_mod=None):
+    """Return canonical (file, normalized_claim) tuple for deterministic re-raise matching."""
+    if exp_mod is not None:
+        return (
+            exp_mod.normalize_file_anchor(file_path),
+            exp_mod.normalize_claim_for_cluster(claim_text),
+        )
+    fp = str(file_path or "").strip().lstrip("./")
+    cl = re.sub(r"\s+", " ", strip_claim(claim_text).lower()).strip()
+    return (fp, cl)
+
+
+def parse_panel_markdown(md_path):
+    """Parse findings from critic-panel.sh Markdown output."""
+    rows = []
+    cur_sev = None
+    with open(md_path, encoding="utf-8") as fh:
+        for raw_line in fh:
+            line = raw_line.rstrip("\r\n")
+            sec_m = PANEL_SECTION_RE.match(line)
+            if sec_m:
+                cur_sev = PANEL_SECTION_SEV[sec_m.group(1)]
+                continue
+            if line.startswith("## "):
+                cur_sev = None
+                continue
+            if cur_sev is None:
+                continue
+            bm = PANEL_BULLET_RE.match(line)
+            if not bm:
+                continue
+            slug, num, body, fpath, line_tok = bm.groups()
+            first_line = int(line_tok.split("-")[0])
+            rows.append(
+                {
+                    "finding_id": f"{slug}-{num}",
+                    "severity": cur_sev,
+                    "file_path": fpath,
+                    "line": first_line,
+                    "claim_text": body.strip(),
+                }
+            )
+    return rows
+
+
+def enrich_rows_from_git(rows, repo, head_sha, exp_mod):
+    """Populate missing diff_hunk and surrounding_context from repo at head_sha."""
+    if not repo or not head_sha or exp_mod is None:
+        return
+    resolved = exp_mod.batch_resolve_commits(repo, [head_sha]).get(head_sha)
+    if not resolved:
+        return
+    with exp_mod.GitBatchReader(repo) as reader:
+        parent_sha = reader.first_parent(resolved)
+        for r in rows:
+            if r.get("diff_hunk") and r.get("surrounding_context"):
+                continue
+            fp = exp_mod.normalize_file_anchor(r.get("file_path") or r.get("file") or "")
+            if not fp:
+                continue
+            h_blob = reader.read_text_blob(resolved, fp)
+            b_blob = reader.read_text_blob(parent_sha, fp) if parent_sha else None
+            if h_blob is None and b_blob is None:
+                continue
+            tline = int(r.get("line") or 1)
+            if not r.get("diff_hunk"):
+                r["diff_hunk"] = exp_mod.extract_diff_hunk(b_blob, h_blob, fp, tline)
+            if not r.get("surrounding_context"):
+                r["surrounding_context"] = exp_mod.extract_surrounding_context(
+                    h_blob if h_blob is not None else b_blob,
+                    tline,
+                )
+
+
+def format_encoder_inputs(row):
+    """Build provenance-free (query, document) strings for cross-encoder scoring."""
+    fpath = str(row.get("file_path") or row.get("file") or "").strip()
+    line_no = int(row.get("line") or 1)
+    claim = strip_claim(row.get("claim_text") or row.get("text") or "")
+    diff_hunk = str(row.get("diff_hunk") or "")[:1300]
+    surrounding = str(row.get("surrounding_context") or "")[:1500]
+    query = f"Code review claim on {fpath} (line {line_no}): {claim}"
+    doc = (
+        f"File: {fpath}\n"
+        f"Reviewed Diff Hunk:\n{diff_hunk}\n\n"
+        f"Surrounding File Context:\n{surrounding}"
+    )
+    return query, doc
+
+
+class StubBackend:
+    """Deterministic linear keyword scorer for hermetic unit testing."""
+
+    def __init__(self, model_dir, threshold_override=None):
+        cfg_path = os.path.join(model_dir, "stub_weights.json")
+        cfg = {}
+        if os.path.isfile(cfg_path):
+            with open(cfg_path, encoding="utf-8") as fh:
+                cfg = json.load(fh)
+        self.model_id = cfg.get("model_id", "linear_stub")
+        self.threshold = (
+            float(threshold_override)
+            if threshold_override is not None
+            else float(cfg.get("threshold", 0.45))
+        )
+        self.bias = float(cfg.get("bias", 0.0))
+        self.pos_terms = [t.lower() for t in cfg.get("positive_terms", [])]
+        self.neg_terms = [t.lower() for t in cfg.get("negative_terms", [])]
+
+    def score_one(self, row):
+        q, d = format_encoder_inputs(row)
+        combined = f"{q}\n{d}".lower()
+        logit = self.bias
+        for t in self.pos_terms:
+            if t in combined:
+                logit += 1.2
+        for t in self.neg_terms:
+            if t in combined:
+                logit -= 1.5
+        return 1.0 / (1.0 + math.exp(-logit))
+
+
+class OnnxCrossEncoderBackend:
+    """Local INT8 ONNX CPU cross-encoder backend."""
+
+    def __init__(self, model_dir, threshold_override=None, max_threads=8):
+        import numpy as np
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+
+        self._np = np
+        cal_path = os.path.join(model_dir, "calibration.json")
+        cal = {}
+        if os.path.isfile(cal_path):
+            with open(cal_path, encoding="utf-8") as fh:
+                cal = json.load(fh)
+
+        self.model_id = cal.get("model_id", "local-int8-onnx")
+        self.max_length = int(cal.get("max_length", 768))
+        self.threshold = (
+            float(threshold_override)
+            if threshold_override is not None
+            else float(cal.get("threshold", 0.35))
+        )
+
+        tok_path = os.path.join(model_dir, "tokenizer.json")
+        onnx_path = os.path.join(model_dir, "model_int8.onnx")
+        self.tokenizer = Tokenizer.from_file(tok_path)
+        self.tokenizer.enable_truncation(max_length=self.max_length)
+
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = max(1, min(int(max_threads), os.cpu_count() or 4))
+        opts.inter_op_num_threads = 1
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        self.session = ort.InferenceSession(
+            onnx_path,
+            sess_options=opts,
+            providers=["CPUExecutionProvider"],
+        )
+        self.input_names = {inp.name for inp in self.session.get_inputs()}
+
+    def score_one(self, row):
+        np = self._np
+        q, d = format_encoder_inputs(row)
+        enc = self.tokenizer.encode(q, d)
+        ids = np.array([enc.ids], dtype=np.int64)
+        mask = np.array([enc.attention_mask], dtype=np.int64)
+        feed = {"input_ids": ids}
+        if "attention_mask" in self.input_names:
+            feed["attention_mask"] = mask
+        if "token_type_ids" in self.input_names:
+            feed["token_type_ids"] = np.zeros_like(ids)
+        logits = self.session.run(None, feed)[0]
+        flat = np.asarray(logits, dtype=np.float64).reshape(-1)
+        if flat.size == 1:
+            val = float(flat[0])
+            return 1.0 / (1.0 + math.exp(-max(-40.0, min(40.0, val))))
+        e0 = math.exp(float(flat[0]) - float(max(flat[0], flat[1])))
+        e1 = math.exp(float(flat[1]) - float(max(flat[0], flat[1])))
+        return e1 / (e0 + e1)
+
+
+def is_escape_protected(row):
+    """Return True when finding carries an escape-class or deferred-escape tag."""
+    for key in ("escape_class", "fu_class", "deferred_escape"):
+        val = row.get(key)
+        if isinstance(val, bool) and val:
+            return True
+        if isinstance(val, str) and val.strip():
+            return True
+    tags = row.get("tags") or row.get("labels") or []
+    if isinstance(tags, list):
+        for t in tags:
+            s = str(t).lower()
+            if "escape" in s or s.startswith("class-"):
+                return True
+    return False
+
+
+def decide_shadow_action(sev, escape_flag, is_reraise, score, threshold, backend_active):
+    """Apply hard blocking/escape protection and shadow-only sug annotation rules."""
+    if sev in ("crit", "imp"):
+        return "keep_blocking", "blocking_severity"
+    if escape_flag:
+        return "keep_protected", "escape_class"
+    if not backend_active or score is None:
+        return "keep_unscored", None
+    if is_reraise and score < threshold:
+        return "shadow_suppress_reraise", None
+    if score < threshold:
+        return "shadow_demote_sug", None
+    return "keep_sug", None
+
+
+def percentile(sorted_vals, pct):
+    if not sorted_vals:
+        return 0.0
+    idx = min(len(sorted_vals) - 1, max(0, int(math.ceil((pct / 100.0) * len(sorted_vals))) - 1))
+    return round(float(sorted_vals[idx]), 3)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--input-jsonl", default=None, help="Input findings JSONL file (or - for stdin).")
+    ap.add_argument("--panel-markdown", default=None, help="Parse findings from critic-panel Markdown file.")
+    ap.add_argument("--output-jsonl", required=True, help="Output path for shadow-annotated JSONL (or -).")
+    ap.add_argument("--model-dir", default=None, help="Override model weights directory.")
+    ap.add_argument("--backend", choices=("auto", "onnx", "stub"), default="auto")
+    ap.add_argument("--threshold", type=float, default=None, help="Override confidence threshold for sug.")
+    ap.add_argument("--repo", default=None, help="Optional git repo root for context enrichment.")
+    ap.add_argument("--head", default=None, help="Optional reviewed commit SHA for context enrichment.")
+    ap.add_argument(
+        "--prior-disproved-claim",
+        action="append",
+        default=[],
+        help="Prior disproved 'file_path|claim_text' entry for re-raise tagging.",
+    )
+    ap.add_argument(
+        "--prior-disproved-jsonl",
+        default=None,
+        help="Optional JSONL of prior disproved findings for re-raise tagging.",
+    )
+    args = ap.parse_args(argv)
+
+    if not args.input_jsonl and not args.panel_markdown:
+        sys.stderr.write("prefilter-rerank: one of --input-jsonl or --panel-markdown is required\n")
+        return 2
+
+    model_dir = args.model_dir or default_model_dir()
+    onnx_file = os.path.join(model_dir, "model_int8.onnx")
+    tok_file = os.path.join(model_dir, "tokenizer.json")
+    if args.backend in ("auto", "onnx") and os.path.isfile(onnx_file) and os.path.isfile(tok_file):
+        maybe_reexec_into_model_venv(model_dir)
+
+    block_outbound_network()
+    exp_mod = load_exporter_helpers()
+
+    if args.panel_markdown:
+        rows = parse_panel_markdown(args.panel_markdown)
+    elif args.input_jsonl == "-":
+        rows = [json.loads(ln) for ln in sys.stdin if ln.strip()]
+    else:
+        with open(args.input_jsonl, encoding="utf-8") as fh:
+            rows = [json.loads(ln) for ln in fh if ln.strip()]
+
+    if args.repo and args.head:
+        enrich_rows_from_git(rows, args.repo, args.head, exp_mod)
+
+    prior_disproved = set()
+    for raw_pair in args.prior_disproved_claim:
+        if "|" in raw_pair:
+            fp, cl = raw_pair.split("|", 1)
+            prior_disproved.add(normalize_claim_pair_key(fp, cl, exp_mod))
+    if args.prior_disproved_jsonl and os.path.isfile(args.prior_disproved_jsonl):
+        with open(args.prior_disproved_jsonl, encoding="utf-8") as fh:
+            for ln in fh:
+                if ln.strip():
+                    pr = json.loads(ln)
+                    if pr.get("verdict") == "disproved" or pr.get("label") == 0:
+                        prior_disproved.add(
+                            normalize_claim_pair_key(
+                                pr.get("file_path") or pr.get("file"),
+                                pr.get("claim_text") or pr.get("text"),
+                                exp_mod,
+                            )
+                        )
+
+    backend = None
+    backend_status = "noop_missing_weights"
+
+    if args.backend == "stub":
+        backend = StubBackend(model_dir, threshold_override=args.threshold)
+        backend_status = "active_stub"
+    elif args.backend in ("auto", "onnx"):
+        if os.path.isfile(onnx_file) and os.path.isfile(tok_file):
+            if (
+                importlib.util.find_spec("onnxruntime") is not None
+                and importlib.util.find_spec("tokenizers") is not None
+            ):
+                backend = OnnxCrossEncoderBackend(model_dir, threshold_override=args.threshold)
+                backend_status = "active_onnx_int8_cpu"
+            elif args.backend == "onnx":
+                sys.stderr.write("prefilter-rerank: onnxruntime/tokenizers unavailable\n")
+                return 2
+            else:
+                backend_status = "noop_missing_runtime"
+        elif args.backend == "onnx":
+            sys.stderr.write(f"prefilter-rerank: missing model_int8.onnx or tokenizer.json in {model_dir}\n")
+            return 2
+
+    latencies_ms = []
+    action_counts = collections.Counter()
+    annotated = []
+
+    for row in rows:
+        out_row = dict(row)
+        raw_sev = str(row.get("severity") or "sug").lower()
+        sev = SEVERITY_MAP.get(raw_sev, "sug")
+        out_row["severity"] = sev
+        fpath = row.get("file_path") or row.get("file") or ""
+        ctext = row.get("claim_text") or row.get("text") or ""
+        is_reraise = normalize_claim_pair_key(fpath, ctext, exp_mod) in prior_disproved
+        esc_flag = is_escape_protected(row)
+
+        score = None
+        if backend is not None:
+            t0 = time.perf_counter()
+            score = round(float(backend.score_one(row)), 6)
+            latencies_ms.append((time.perf_counter() - t0) * 1000.0)
+
+        action, prot_reason = decide_shadow_action(
+            sev=sev,
+            escape_flag=esc_flag,
+            is_reraise=is_reraise,
+            score=score,
+            threshold=backend.threshold if backend is not None else None,
+            backend_active=(backend is not None),
+        )
+        action_counts[action] += 1
+        out_row["confidence_score"] = score
+        out_row["shadow_mode"] = True
+        out_row["shadow_action"] = action
+        out_row["protected_reason"] = prot_reason
+        out_row["prior_disproved_reraise"] = is_reraise
+        out_row["backend_status"] = backend_status
+        annotated.append(out_row)
+
+    if args.output_jsonl == "-":
+        for r in annotated:
+            sys.stdout.write(json.dumps(r, ensure_ascii=False) + "\n")
+    else:
+        with open(args.output_jsonl, "w", encoding="utf-8") as fh:
+            for r in annotated:
+                fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+        sorted_lat = sorted(latencies_ms)
+        summary = {
+            "backend_status": backend_status,
+            "model_id": backend.model_id if backend is not None else None,
+            "threshold": backend.threshold if backend is not None else None,
+            "shadow_mode": True,
+            "total_findings": len(annotated),
+            "actions": dict(action_counts),
+            "latency_ms": {
+                "scored_count": len(sorted_lat),
+                "total_ms": round(sum(sorted_lat), 2),
+                "p50_ms": percentile(sorted_lat, 50),
+                "p95_ms": percentile(sorted_lat, 95),
+            },
+        }
+        sys.stdout.write(json.dumps(summary, indent=2, sort_keys=True) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

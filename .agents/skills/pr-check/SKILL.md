@@ -444,15 +444,17 @@ the bypass.
     # `[ "$panel_rc" -eq 7 ]` raised "integer expression expected" instead of
     # stopping — so the run continued on inputs already known to be stale.
     if [ "$panel_rc" -eq 7 ]; then
-        echo "review inputs stale — the checkout or the diff base moved since step 0; nothing was reviewed, marker retained — re-run /pr-check" >&2
+        echo "review inputs stale — the checkout moved since step 0, or the captured diff base is not on the base branch's history; nothing was reviewed, marker retained (the driver's stderr says whether the round was given back) — re-run /pr-check" >&2
         exit 7
     fi
 
 **Panel exit 7 = input-pin mismatch. STOP HERE — do not
 continue.** The checkout is no longer at the SHA step 0 captured, or the
-diff BASE no longer resolves to the commit this step captured, so the diff, the
-review, and the ledger stamp would describe three different things. Nothing was
-reviewed and nothing was recorded: **retain** the marker, report it, and stop —
+diff base this step captured is not on the base branch's history (a base that
+only advanced is not a mismatch), so the diff, the review, and the ledger stamp
+would describe different things. Nothing was reviewed and nothing was recorded:
+the driver's stderr says whether the round was given back. **Retain** the marker,
+report it, and stop —
 step 0 re-captures branch + HEAD on the next run. It is not a critic drop-out and
 never records an availability row. Stopping HERE rather than at step 5 is the
 point: every later step would otherwise record a review of inputs already known

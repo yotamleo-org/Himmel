@@ -42,10 +42,14 @@ else
   # repo's first tracked state already carries the ignore rules.
   git add .gitignore 2>/dev/null || true
   for _p in .env.example .gitattributes .pre-commit-config.yaml .vault-template.json \
-            README.md _CLAUDE.md AGENTS.md index.md log.md scripts marketplace docs _Templates \
+            README.md _CLAUDE.md CLAUDE.md AGENTS.md index.md log.md scripts marketplace docs _Templates \
             00-Inbox 10-Projects 20-Areas 30-Resources 40-Archive 50-Journal 60-Maps; do
     [ -e "$REPO_ROOT/$_p" ] && git add "$_p"
   done
+  if [ -d "$REPO_ROOT/.obsidian" ]; then
+    git add -- .obsidian ':(exclude).obsidian/plugins/*/data.json' \
+      || echo "[0/6] WARNING: could not stage .obsidian into the scaffold commit." >&2
+  fi
   touch "$REPO_ROOT/.single-writer"
   # Report the scaffold commit honestly — on a fresh machine git identity may be
   # unset, which aborts the commit. Don't claim "committed" when HEAD is unborn.
@@ -53,8 +57,10 @@ else
     echo "[0/6] Initialized git repo (main) + committed scaffold; created .single-writer marker."
   else
     echo "[0/6] Initialized git repo (main) + created .single-writer, but the scaffold commit did NOT land" >&2
-    echo "      (git user.name/email unset, or a hook blocked it). Set a git identity and run" >&2
-    echo "      'git add -A && git commit -m \"initial scaffold\"' before enabling autosync." >&2
+    echo "      (git user.name/email unset, or a hook blocked it). The scaffold is still staged." >&2
+    echo "      Set a git identity before enabling autosync. SKIP= is needed because the" >&2
+    echo "      scaffold holds PR-lane paths and this first commit belongs on main." >&2
+    echo "      Then run: SKIP=pr-lane-isolation git commit -m \"chore: initial luna-brain scaffold\"" >&2
   fi
 fi
 

@@ -1,0 +1,15 @@
+{
+ "jobs": [
+  {
+   "name": "fail-fast-lint",
+   "conclusion": "cancelled"
+  },
+  {
+   "name": "lint",
+   "conclusion": "failure"
+  }
+ ],
+ "failed_suites": [
+  "scripts/only3/test-only3.sh"
+ ]
+}

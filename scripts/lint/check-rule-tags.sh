@@ -54,17 +54,28 @@ fail=0
 for f in "${FILES[@]}"; do
     out="$(LC_ALL=C awk -v file="$f" -v namesfile="$names" '
         BEGIN { while ((getline n < namesfile) > 0) known[n] = 1 }
-        function check(   tag, name) {
+        function check() {
             if (start == 0) return
             if (last !~ /\[(prose|enforced:[^]]*)\][[:space:]]*$/) {
                 printf "%s:%d: rule line has no [enforced: <name>] or [prose] tag: %s\n", file, start, first; bad = 1
-            } else if (match(last, /\[enforced:[^]]*\][[:space:]]*$/)) {
-                tag = substr(last, RSTART, RLENGTH); name = tag
-                sub(/^\[enforced:[[:space:]]*/, "", name); sub(/\][[:space:]]*$/, "", name)
-                if (name == "") { printf "%s:%d: empty [enforced: ] tag: %s\n", file, start, first; bad = 1 }
-                else if (!(name in known)) { printf "%s:%d: [enforced: %s] is not a row of the enforced-rule table\n", file, start, name; bad = 1 }
             }
             start = 0
+        }
+        function tokens(line,   rest, tag, body, n, parts, i, name, pos, len) {
+            rest = line
+            while (match(rest, /\[enforced:[^]]*\]/)) {
+                pos = RSTART; len = RLENGTH
+                tag = substr(rest, pos, len); body = tag
+                sub(/^\[enforced:[[:space:]]*/, "", body); sub(/[[:space:]]*\]$/, "", body)
+                if (body == "") { printf "%s:%d: empty [enforced: ] tag\n", file, NR; bad = 1 }
+                n = split(body, parts, ",")
+                for (i = 1; i <= n; i++) {
+                    name = parts[i]; sub(/^[[:space:]]+/, "", name); sub(/[[:space:]]+$/, "", name)
+                    if (name == "") { printf "%s:%d: empty name in %s\n", file, NR, tag; bad = 1 }
+                    else if (!(name in known)) { printf "%s:%d: [enforced: %s] is not a row of the enforced-rule table\n", file, NR, name; bad = 1 }
+                }
+                rest = substr(rest, pos + len)
+            }
         }
         /^```/ { check(); fence = !fence; next }
         fence { next }
@@ -74,6 +85,7 @@ for f in "${FILES[@]}"; do
             next
         }
         skip { next }
+        { tokens($0) }
         /^[[:space:]]*$/ { check(); next }
         /^[-*][[:space:]]/ { check(); start = NR; first = substr($0, 1, 70); last = $0; next }
         start { last = $0 }
