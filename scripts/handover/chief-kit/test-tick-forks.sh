@@ -109,6 +109,12 @@ case "$out" in *' rm-queue=1,'*) pass 'control: the release state reaches the ti
 case "$out" in *' rm-blocked=1:ZZZ-1@R-1'*) pass 'control: the blocked ruling shows' ;; *) fail "control: rm-blocked (out='$out')" ;; esac
 at_most 'the release state costs the tick one python3 call, not one per field (plus the one that reads the unplaced list)' "$((py_rel - py_none))" 2
 
+dir_writer="$(unset HOME TICK_STATE_DIR; TMPDIR="$W/other"; eval "$(sed -n '/^pool_holds_file() {$/,/^}$/p;/^rf_dir=/p' "$SUT")"; printf '%s' "${rf_dir:-}")"
+# shellcheck disable=SC2016
+dir_reader="$(unset HOME TICK_STATE_DIR; TMPDIR="$W/other"; eval "$(sed -n 's/^    \(rm_dir="\${TICK_STATE_DIR.*\)$/\1/p' "$SUT")"; printf '%s' "${rm_dir:-}")"
+case "$dir_reader" in *'/.himmel/state') pass 'control: the state dir a reader names is found' ;; *) fail "control: reader state dir (got '$dir_reader')" ;; esac
+same 'with HOME and TICK_STATE_DIR unset the release state is written where its readers look' "$dir_writer" "$dir_reader"
+
 echo
 if [ "$fails" -eq 0 ]; then echo "PASS: all tick fork budget checks"; exit 0; fi
 echo "FAILED: $fails"
