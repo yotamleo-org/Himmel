@@ -573,9 +573,18 @@ compact_request() {
     jq -e --arg h "$HEAD1" --arg d "$DOC" --arg s "$compact_sid" \
         '.head == $h and .doc == $d and .session == $s and .boundary == -1' "$COMPACT_DIR/request.json" >/dev/null 2>&1
 }
+assert_untracked_fixture_hidden() {
+    local path="$1" visible
+    if [ ! -f "$REPO/$path" ] || ! visible="$(g status --porcelain -- "$path")" || [ -n "$visible" ]; then
+        bad "ordinary Git status must hide the present $path fixture"
+        exit 1
+    fi
+}
 doc "$(printf '\n## Chief Rulings\n\n- 10:01 LIVE — CHECKPOINT %s pushed' "$HEAD1")"
 for case_name in failed foreign stale off hidden-untracked; do
-    if [ "$case_name" = hidden-untracked ]; then g config status.showUntrackedFiles no; fi
+    if [ "$case_name" = hidden-untracked ]; then
+        g config status.showUntrackedFiles no || { bad "cannot configure hidden untracked fixture"; exit 1; }
+    fi
     rm -f "$COMPACT_DIR/request.json"
     compact_post PostToolUse "$DOC" "$HEAD1" "append-results: appended to $DOC"
     if compact_request; then ok "matching append arms a request ($case_name control)"
@@ -587,6 +596,7 @@ for case_name in failed foreign stale off hidden-untracked; do
         stale) compact_post PostToolUse "$DOC" 1111111111111111111111111111111111111111 "append-results: appended to $DOC" ;;
         hidden-untracked)
             touch "$REPO/hidden-untracked"
+            assert_untracked_fixture_hidden hidden-untracked
             compact_post PostToolUse "$DOC" "$HEAD1" "append-results: appended to $DOC"
             rm -f "$REPO/hidden-untracked"
             g config --unset status.showUntrackedFiles ;;
@@ -605,8 +615,14 @@ for case_name in expired malformed; do
     else bad "$case_name cleanup control did not arm"; fi
     case "$case_name" in
         expired)
-            jq '.written_at -= 3601' "$COMPACT_DIR/request.json" > "$COMPACT_DIR/old.json"
-            mv "$COMPACT_DIR/old.json" "$COMPACT_DIR/request.json" ;;
+            expired_at="$(date +%s)" || exit 1
+            expired_at=$((expired_at - 3601))
+            if ! jq --argjson at "$expired_at" '.written_at = $at' "$COMPACT_DIR/request.json" > "$COMPACT_DIR/old.json" ||
+                ! mv "$COMPACT_DIR/old.json" "$COMPACT_DIR/request.json" ||
+                ! jq -e --argjson at "$expired_at" '.written_at == $at' "$COMPACT_DIR/request.json" >/dev/null; then
+                bad "could not prepare valid expired request"
+                exit 1
+            fi ;;
         malformed) printf 'invalid\n' > "$COMPACT_DIR/request.json" ;;
     esac
     compact_post PostToolUse "$DOC" 1111111111111111111111111111111111111111 "append-results: appended to $DOC"
@@ -667,7 +683,8 @@ check_c "CHECKPOINT clean of a stale sha -> block" block "$LS"
 doc "- 10:01 LIVE — CHECKPOINT $HEAD2 clean"
 printf 'u\n' > "$REPO/untracked"
 check_c "CHECKPOINT clean, untracked file -> block" block "$LS"
-g config status.showUntrackedFiles no
+g config status.showUntrackedFiles no || { bad "cannot configure legacy hidden untracked fixture"; exit 1; }
+assert_untracked_fixture_hidden untracked
 check_c "CHECKPOINT clean, untracked file hidden by Git config -> block" block "$LS"
 check_c "PreCompact, untracked file hidden by Git config -> block" block "$(pc_call)"
 rm -f "$REPO/untracked"

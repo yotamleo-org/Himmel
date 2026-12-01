@@ -1872,7 +1872,11 @@ for compact_case in on off; do
   fi
   compact_settings="$compact_launch/$compact_name.leg-settings.json"
   compact_hook="$(jq -r '[.hooks.PostToolUse[]? | select(.matcher == "Bash") | .hooks[]?.command | select(contains("guard-worker-context-handoff.sh"))] | length' "$compact_settings")"
-  compact_env="$(cat "$compact_launch/env-restore")"
+  if ! compact_env="$(cat "$compact_launch/env-restore")" ||
+    ! grep -Fxq 'HIMMEL_WORKER_RESTORE_GATE=1' <<< "$compact_env"; then
+    check "checkpoint $compact_case: worker environment captured with restore gate" "missing" "present"
+    continue
+  fi
   not_contains "checkpoint $compact_case: caller's binding is scrubbed" "$compact_env" "/stale-"
   contains "checkpoint $compact_case: ceiling remains 850000" "$(cat "$compact_launch/record")" "--autocompact 850000"
   case "$compact_case" in

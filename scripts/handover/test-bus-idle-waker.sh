@@ -603,6 +603,7 @@ compact_run() {
 }
 compact_sent() {
     [ "$RUN_RC" -eq 0 ] && [ "$(wc -l < "$QLOG")" -eq 2 ] &&
+        [ "$(tail -n 1 "$QLOG")" = "$SEND "$'\r' ] &&
         grep -qF "$SEND /compact " "$QLOG" && grep -qF "$compact_head" "$QLOG" &&
         ! grep -q 'TOKEN_SHOULD_STAY_IN_DOC' "$QLOG"
 }
@@ -633,7 +634,7 @@ for reason in off expired moved-head wrong-branch foreign-session dirty hidden-u
             mkdir -p "${compact_tr%.jsonl}/subagents"
             printf '%s\n' '{"toolUseId":"toolu_1","requestShape":"background","agentType":"general-purpose"}' > "${compact_tr%.jsonl}/subagents/agent-1.meta.json" ;;
         grammar)
-            compact_doc="$HANDOVER_DIR/HIMMEL-9-N77-with space.md"
+            compact_doc="$HANDOVER_DIR/"'HIMMEL-9-N77-unsafe$.md'
             request ;;
         cap)
             compact_doc="$HANDOVER_DIR/HIMMEL-9-N77-$(printf '%0170d' 0).md"
@@ -710,6 +711,34 @@ for failure in wide-runtime lock; do
     compact_run
     compact_sent && pass "$failure control sends after correcting only the bad state" || fail "$failure control did not send"
 done
+
+new_compact_head spaced-doc
+original_doc="$compact_doc"
+compact_doc="$HANDOVER_DIR/HIMMEL-9-N77-with space.md"
+request
+compact_run
+compact_sent && grep -qF "$compact_doc" "$QLOG" &&
+    pass "spaced handover doc reaches the terminal" || fail "spaced handover doc did not reach the terminal"
+compact_doc="$original_doc"
+
+new_compact_head near-expiry
+request "$(( $(date +%s) - 3590 ))"
+compact_run
+compact_sent && pass "fresh request near expiry can send" || fail "near-expiry request did not send"
+request "$(( $(date +%s) - 3601 ))"
+printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr"
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ "$(wc -l < "$QLOG")" -eq 2 ] && grep -qFx "$SEND $FIXED" "$QLOG" &&
+    pass "sent request wakes after the original request expires" || fail "sent request lost its post-boundary wake at original expiry"
+
+new_compact_head expired-sent
+compact_run
+compact_sent && pass "sent expiry control can dispatch" || fail "sent expiry control did not dispatch"
+printf '%s\n' "$(( $(date +%s) - 3601 ))" > "$compact_dir/claim.$compact_head/sent"
+printf '%s\n' '{"type":"system","subtype":"compact_boundary","isSidechain":false}' >> "$compact_tr"
+compact_run
+[ "$RUN_RC" -eq 0 ] && [ ! -s "$QLOG" ] && [ ! -e "$compact_dir/request.json" ] &&
+    pass "stale sent claim is no longer tracked" || fail "stale sent claim still triggers a wake"
 
 new_compact_head ambiguous
 QFAIL_COMPACT=1 compact_run

@@ -1837,7 +1837,10 @@ WAKER_EOF
     wait_record "$compact_fixture/waker" || true
     check "checkpoint $binding: launcher exits 0" "$compact_rc" "0"
     compact_argv="$(cat "$compact_fixture/waker/record")"
-    contains "checkpoint $binding: regular waker starts" "$compact_argv" "$compact_name"
+    compact_pid="$(sed -n '8p' <<< "$compact_argv")"
+    check "checkpoint $binding: waker PID is numeric" "$(if [[ $compact_pid =~ ^[1-9][0-9]*$ ]]; then printf valid; fi)" "valid"
+    check "checkpoint $binding: regular terminal arguments" "$(sed -n '1,8p' <<< "$compact_argv")" \
+      "$(printf '%s\n' --name "$compact_name" --service "org.kde.konsole-$compact_pid" --session /Sessions/1 --pid "$compact_pid")"
     if [ "$binding" = paired ]; then
       contains "checkpoint paired: sends private directory to waker" "$compact_argv" $'--compact-dir\n'"$compact_fixture/request"
       contains "checkpoint paired: sends doc to waker" "$compact_argv" $'--compact-doc\n'"$compact_doc"

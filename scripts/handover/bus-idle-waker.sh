@@ -311,14 +311,15 @@ read_compact_request() {
             and (.head | strings | test("^[a-f0-9]{40}$"))
             and (.branch | strings | length > 0)
             and (.boundary | type == "number" and . >= -1 and floor == .)
-            and (.written_at | type == "number" and floor == . and . <= $now and . > ($now - 3600)))
-        | [.session, .doc, .branch, .head, .boundary] | @tsv
+            and (.written_at | type == "number" and floor == . and . >= 0 and . <= $now))
+        | [.session, .doc, .branch, .head, .boundary, .written_at] | @tsv
     ' "$2"
 }
 
 compact_step() {
-    local request="$COMPACT_DIR/request.json" fields sid doc branch head boundary
+    local request="$COMPACT_DIR/request.json" fields sid doc branch head boundary request_at
     local file transcript="" now latest ticket state prior checkpoint claim line status
+    local doc_pattern='^/[-A-Za-z0-9._/ ]{1,249}$'
     if ! context_defaults_enabled || [ -L "$request" ]; then
         rm -f -- "$request"
         return 5
@@ -329,8 +330,16 @@ compact_step() {
         return 5
     fi
     fields="$RESULT_OUT"
-    IFS=$'\t' read -r sid doc branch head boundary <<< "$fields"
+    IFS=$'\t' read -r sid doc branch head boundary request_at <<< "$fields"
     claim="$COMPACT_DIR/claim.$head"
+    if [ -f "$claim/sent" ]; then
+        request_at="$(cat -- "$claim/sent")" || return 5
+    fi
+    if ! [[ $request_at =~ ^[0-9]{1,12}$ ]] ||
+        [ "$request_at" -le "$((now - 3600))" ] || [ "$request_at" -gt "$now" ]; then
+        rm -f -- "$request"
+        return 5
+    fi
     if ! compact_git_matches "$head" "$branch" ||
         { [ -d "$claim" ] && [ ! -f "$claim/sent" ]; }; then
         rm -f -- "$request"
@@ -365,7 +374,7 @@ compact_step() {
     fi
     [ ! -d "$claim" ] || return 5
     [[ $branch =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,149}$ &&
-        $doc =~ ^/[A-Za-z0-9._/-]{1,249}$ &&
+        $doc =~ $doc_pattern &&
         $COMPACT_WORKTREE =~ ^/[A-Za-z0-9._/-]{1,249}$ ]] || return 5
     [[ ${doc##*/} =~ ^([A-Z][A-Z0-9]{0,15}-[0-9]{1,10})- ]] || return 5
     ticket=${BASH_REMATCH[1]}
@@ -404,8 +413,9 @@ compact_step() {
     [ -z "$status" ] || return 5
     at_prompt && context_defaults_enabled || return 5
     mkdir -- "$claim" || return 5
+    now="$(date +%s)" || return 5
     type_line "$line"
-    : > "$claim/sent" || return 5
+    printf '%s\n' "$now" | atomic_write "$claim/sent" || return 5
 }
 
 compact_step_result() {
