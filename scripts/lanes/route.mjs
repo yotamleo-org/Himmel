@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCtx, loadRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
@@ -129,6 +129,7 @@ function computeFacts(table, snapshot, ask) {
     large: guard || (top >= 0 && top >= sizeIndex(table, table.effort_rules.large_from)),
     small: est !== null && top >= 0 && top <= sizeIndex(table, table.effort_rules.small_top) && !guard && trust !== 'yes',
     finding: ask.phase === 're-judge' && ask.delta_class === 'finding',
+    first_non_trust: ask.phase === 'first' && ask.delta_class === 'non-trust',
   };
 }
 
@@ -249,7 +250,8 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
   }
   if (present(ask.agent_type)) {
     const mapped = own(table.agent_types, ask.agent_type);
-    if (mapped && mapped !== ask.kind) return refuse('kind-mismatch', `agent type ${ask.agent_type} is kind ${mapped}, not ${ask.kind}`);
+    const leafToResearch = ask.kind === 'research' && table.rows.some((r) => r.kinds.includes(mapped) && fieldOf(r, 'class') === 'leaf');
+    if (mapped && mapped !== ask.kind && !leafToResearch) return refuse('kind-mismatch', `agent type ${ask.agent_type} is kind ${mapped}, not ${ask.kind}`);
   }
 
   const facts = computeFacts(table, snapshot, ask);
@@ -303,7 +305,7 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
 
   const leafForbidden = snapshot?.session_trust === 'yes' || facts.trust === 'yes' || (table.leaf_exclusions.classes ?? []).includes(snapshot?.class);
   if (cls === 'leaf' && leafForbidden) {
-    return refuse('kind-mismatch', `a leaf route is never returned in a trust-path, vault or PHI session; ask kind research (Sonnet at medium) instead`, base.id);
+    return refuse('kind-mismatch', `a leaf route is never returned in a trust-path, vault or PHI session; ask kind research (Sonnet at medium) instead: open the prompt with ROUTE: research, model: sonnet, effort: medium, keeping this agent type or using general-purpose`, base.id);
   }
 
   let chainName = base.chain;
@@ -468,7 +470,7 @@ export function parseFrontmatter(path) {
   return out;
 }
 
-const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint', 'record']);
+const BOOLEAN_FLAGS = new Set(['no-lanes', 'helper', 'bypass', 'api', 'lint', 'record', 'need-effort', 'escalation']);
 
 export function parseArgs(argv) {
   const pos = [];
@@ -593,7 +595,7 @@ export function appendLedger(path, rows) {
   const fresh = [];
   for (const row of rows) {
     if (row.key && [...seen, ...fresh].some((r) => sameRow(r, row))) continue;
-    fresh.push(row);
+    fresh.push({ v: 1, ts: row.time, host: hostname(), source: 'route', kind: row.event, ...row });
   }
   if (!fresh.length) return 0;
   mkdirSync(dirname(path), { recursive: true });
@@ -605,12 +607,12 @@ export function pointerUsed(rows, authority, pointer, key) {
   return rows.some((r) => r.event === 'step' && r.authority === authority && r.pointer === short(pointer) && (r.key ?? '') !== short(key));
 }
 
-const ASKED_FIELDS = [['kind', 'kind'], ['ticket', 'ticket'], ['leg', 'leg'], ['repo', 'repo'], ['phase', 'phase'], ['delta_class', 'delta_class'], ['head', 'head'], ['caller_model', 'model'], ['caller_effort', 'effort'], ['named_lane', 'lane'], ['agent_type', 'agent_type']];
+const ASKED_FIELDS = [['kind', 'kind'], ['ticket', 'ticket'], ['leg', 'leg'], ['repo', 'repo'], ['phase', 'phase'], ['delta_class', 'delta_class'], ['head', 'head'], ['caller_model', 'model'], ['caller_effort', 'effort'], ['named_lane', 'lane'], ['agent_type', 'agent_type'], ['need_effort', 'need_effort']];
 const short = (v) => String(v).slice(0, 200);
 
 function askedOf(ask) {
   const asked = {};
-  for (const [from, to] of ASKED_FIELDS) if (present(ask[from])) asked[to] = short(ask[from]);
+  for (const [from, to] of ASKED_FIELDS) if (present(ask[from])) asked[to] = typeof ask[from] === 'boolean' ? ask[from] : short(ask[from]);
   if (ask.estimate) asked.estimate = 'recorded';
   return asked;
 }
@@ -659,16 +661,88 @@ function verifyBrief(table, flags, deps) {
   return { ask, result: outcome(table, collect(ask, { lanes: true, deps }), ask, { kind: brief.kind, model: flags.model, effort: flags.effort, lane: flags.lane }) };
 }
 
+const helperKinds = (table) => {
+  const kinds = table.rows.filter((r) => r.family === 'helper' || r.family === 'judge').flatMap((r) => r.kinds);
+  return [...new Set(kinds.length ? kinds : table.rows.flatMap((r) => r.kinds))].sort();
+};
+
+const NAME_PART = /^[A-Za-z0-9_-]+$/;
+
+function agentFiles(dir) {
+  let entries;
+  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  return entries.sort((a, b) => (a.name < b.name ? -1 : 1)).flatMap((e) => {
+    const path = join(dir, e.name);
+    if (e.isDirectory()) return agentFiles(path);
+    return e.name.endsWith('.md') ? [path] : [];
+  });
+}
+
+export function agentPin(type, env = process.env) {
+  const parts = String(type ?? '').split(':');
+  if (parts.length > 2 || !parts.every((p) => NAME_PART.test(p))) return null;
+  if (parts.length === 2) {
+    const file = join(REPO_ROOT, 'marketplace', 'plugins', parts[0], 'agents', `${parts[1]}.md`);
+    return existsSync(file) ? parseFrontmatter(file).effort ?? null : null;
+  }
+  const roots = [present(env.CLAUDE_PROJECT_DIR) ? join(env.CLAUDE_PROJECT_DIR, '.claude', 'agents') : null, join(env.HOME || homedir(), '.claude', 'agents')].filter(Boolean);
+  for (const root of roots) {
+    for (const file of agentFiles(root)) {
+      const fm = parseFrontmatter(file);
+      if ((fm.name ?? basename(file, '.md')) === type) return fm.effort ?? null;
+    }
+  }
+  return null;
+}
+
+export function walkupClass(path) {
+  const fence = join(REPO_ROOT, 'scripts', 'guardrails', 'graphify-fence.sh');
+  if (!existsSync(fence)) return 'unreadable';
+  const r = spawnSync(resolveBash(), [fence, '--classify-walkup', path], { encoding: 'utf8' });
+  if (r.error || r.status !== 0) return 'unreadable';
+  return r.stdout.trim().split('\n')[0];
+}
+
+function refused(table, refusal, next, rule = refusal) {
+  const route = { refusal, next, rule, table_version: table.version };
+  return { ok: false, route, differences: [{ field: 'refusal', route: refusal, given: next }] };
+}
+
 function verifyHelper(table, flags, deps) {
-  const parsed = parseRouteLine(flags['route-line']);
-  const kind = parsed?.kind ?? (flags['agent-type'] ? own(table.agent_types, flags['agent-type']) : null);
-  if (!kind) return null;
-  const ask = { ...parsed, kind, caller_model: flags.model, caller_effort: flags.effort };
+  const type = flags['agent-type'];
+  const mapped = present(type) ? own(table.agent_types, type) : undefined;
+  const need = Boolean(flags['need-effort']);
+  let parsed = parseRouteLine(flags['route-line']);
+  if (!parsed && mapped === 'judge') {
+    if (present(flags['delta-judge'])) parsed = parseRouteLine(`ROUTE: judge re-judge finding ${flags['delta-judge']}`);
+    else if (flags.escalation) return { ask: null, result: { ok: true, route: null, escalation: true } };
+  }
+  if (!parsed && typeof mapped === 'string') parsed = { kind: mapped };
+  if (!parsed && present(type) && mapped === undefined) return { ask: null, result: { ok: true, route: null, unmapped: type } };
+  const ask = { ...parsed, caller_model: flags.model, caller_effort: flags.effort, need_effort: need };
+  if (present(type)) ask.agent_type = type;
+  if (!parsed) {
+    const next = `no ROUTE line and no agent type that names a kind: open the prompt with ROUTE: <kind>; the kinds are ${helperKinds(table).join(', ')}`;
+    return { ask, result: refused(table, 'no-route', next) };
+  }
   for (const key of ['ticket', 'leg', 'pr', 'repo']) if (present(flags[key])) ask[key] = flags[key];
   if (flags['session-trust']) ask.session_trust = flags['session-trust'];
   if (flags.class) ask.class = flags.class;
-  if (flags['agent-type']) ask.agent_type = flags['agent-type'];
-  return { ask, result: outcome(table, collect(ask, { lanes: false, deps }), ask, { model: flags.model, effort: flags.effort }) };
+  const given = { model: flags.model, effort: flags.effort };
+  if (need && !present(given.effort) && present(type)) given.effort = ask.caller_effort = agentPin(type) ?? undefined;
+  const decideOnce = () => outcome(table, collect(ask, { lanes: false, deps }), ask, given);
+  let result = decideOnce();
+  if (!present(ask.class) && present(flags.cwd) && !result.route.refusal && result.route.class === 'leaf') {
+    ask.class = walkupClass(flags.cwd);
+    result = decideOnce();
+  }
+  if (need && result.ok && !present(given.effort)) {
+    result = refused(table, 'no-effort', `this session offers the effort field; pass effort: ${result.route.effort}`, result.route.rule);
+  }
+  const route = result.route;
+  const at = route.refusal ? -1 : table.ladder.indexOf(`${route.class}:${route.effort}`);
+  const nextRung = at >= 0 && at + 1 <= table.ladder.indexOf(route.top_rung) ? table.ladder[at + 1] : null;
+  return { ask, result: { ...result, kind: ask.kind, ...(nextRung ? { next_rung: nextRung } : {}) } };
 }
 
 export const stripFrontmatter = (text) => text.replace(/^---\r?\n(?:---|[\s\S]*?\r?\n---)[ \t]*(?:\r?\n|$)/, '');
@@ -883,9 +957,10 @@ export function main(argv) {
         let done;
         if (flags.helper) done = verifyHelper(table, flags, deps);
         else if (flags.brief && flags.kind) done = verifyBrief(table, flags, deps);
-        if (!done) { fail('verify needs --helper with a ROUTE line or an agent type, or --brief with --kind'); return 2; }
+        if (!done) { fail('verify needs --helper, or --brief with --kind'); return 2; }
         const { result, ask } = done;
         print(result);
+        if (result.route === null) return 0;
         writeLedger(path, ledgerRows(table, ask, result.route, result.differences.filter((d) => d.field !== 'refusal'), who, true));
         for (const d of result.differences) fail(`${d.field}: the route says ${JSON.stringify(d.route)}, the launch has ${JSON.stringify(d.given)}`);
         return result.ok ? 0 : 1;
@@ -901,9 +976,15 @@ export function main(argv) {
         process.stdout.write(`Routes (scripts/lanes/route.mjs, table ${table.version}; a pending field returns today's value):\n${routeLines(table).join('\n')}\n`);
         return 0;
       }
+      case 'facts': {
+        if (!isAbsolute(String(flags.repo ?? ''))) { fail('facts needs --repo <abs path>'); return 2; }
+        const { trust } = collect({ files: (flags.files ?? '').split(',').filter(Boolean) }, { lanes: false, deps });
+        process.stdout.write(`${JSON.stringify({ trust, class: walkupClass(flags.repo) })}\n`);
+        return 0;
+      }
       case 'record': {
         if (!flags.bypass) { fail('record needs --bypass'); return 2; }
-        const row = { event: 'bypass', table_version: table.version, asked: askedOf({ kind: flags.kind }), time: new Date().toISOString(), key: short(who.key) };
+        const row = { event: 'bypass', table_version: table.version, asked: askedOf({ kind: parseRouteLine(flags['route-line'])?.kind }), time: new Date().toISOString(), key: short(who.key) };
         if (present(flags.caller)) row.caller = short(flags.caller);
         for (const k of ['session', 'tool_use_id']) if (present(who[k])) row[k] = short(who[k]);
         writeLedger(path, [row]);
@@ -916,7 +997,7 @@ export function main(argv) {
         return 0;
       }
       default:
-        fail('usage: route.mjs <ask|verify|record|explain> [flags]');
+        fail('usage: route.mjs <ask|verify|facts|record|explain> [flags]');
         return 2;
     }
   } catch (e) {
