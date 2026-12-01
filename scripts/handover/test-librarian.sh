@@ -477,6 +477,16 @@ fresh; mkd "PROJ-5-a-2026-01-01.md" 8h; mk launch-N9.sh 8h
 manifest "HIMMEL-nextleg-2026-01-01HA-z" "PROJ-5-a-2026-01-01.md" N9; setage "$(secs 8h)" "$FB/HIMMEL-nextleg-2026-01-01HA-z.fleet.json"; seal
 out="$(lib --apply)"; MM="$FB/archive/$YM8"
 check "membership from the snapshot still joins the launcher after its chief's manifest moved" yes "$(here "$MM/launch-N9.sh")"
+fresh; mkd "PROJ-5-a-2026-01-01.md" 8h; mk launch/launch-N1.sh 8h; mk launch/launch-N2.sh 8h
+manifest "HIMMEL-nextleg-2026-01-01HA-z" "PROJ-5-a-2026-01-01.md" N1; manifest "HIMMEL-nextleg-2026-01-01HB-z" "PROJ-5-a-2026-01-01.md" N2
+setage "$(secs 8h)" "$FB/HIMMEL-nextleg-2026-01-01HA-z.fleet.json" "$FB/HIMMEL-nextleg-2026-01-01HB-z.fleet.json"; ql_acquire "$FB/PROJ-5-a-2026-01-01.md"; seal; out="$(lib)"
+check "a pinned doc carrying two fleet labels keeps the launcher of its first label (K4)" yes "$(yn has_keep launch/launch-N1.sh K4)"
+check "a pinned doc carrying two fleet labels keeps the launcher of its second label (K4)" yes "$(yn has_keep launch/launch-N2.sh K4)"
+fresh; mkd "PROJ-5-a-2026-01-01.md" 8h; mk launch/launch-N9.sh 8h; mkdir -p "$W/cit-empty"
+manifest "HIMMEL-nextleg-2026-01-01HA-z" "PROJ-5-a-2026-01-01.md" N9; setage "$(secs 8h)" "$FB/HIMMEL-nextleg-2026-01-01HA-z.fleet.json"; seal
+out="$(lib --require-cited "$W/cit-empty")"
+check "with --require-cited an uncited doc stays: SKIP uncited" yes "$(yn has_line '^SKIP uncited ')"
+check "with --require-cited the launcher of an uncited doc's label keeps K4" yes "$(yn has_keep launch/launch-N9.sh K4)"
 
 fresh; mkd "$CH.md" 8h; mkd "$CH-HANDOFF.md" 8h; mk "$CH-DIGEST.md" 8h
 printf '{"schema":1,"workers":[]}\n' > "$FB/$CH.fleet.json"
