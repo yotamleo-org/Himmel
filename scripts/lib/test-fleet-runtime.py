@@ -1736,7 +1736,7 @@ exit 1''')
                 {'v': 2, 'owner': self.boot_owner(other, host='another-host')},
                 {'v': 2, 'owner': self.boot_owner('not-a-uuid')}, {'v': 2, 'owner': self.boot_owner(seeded.upper())},
                 {'v': 1, 'host': host, 'boot': '44444444-2222-3333-4444-555555555555'}]
-        receipts.write_text('garbage line\n' + ''.join(json.dumps(row) + '\n' for row in rows))
+        receipts.write_bytes(b'garbage line\n\xff\xfe\n' + ''.join(json.dumps(row) + '\n' for row in rows).encode())
         with self.boot_env():
             fr.note_boots()
             first = self.boot_record().read_text()
