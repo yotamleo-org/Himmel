@@ -185,7 +185,7 @@ check_ci() {
 }
 
 gate_script() {
-    job_of ci-quick < "$1" | step_of "id: $GATE\\n" |
+    job_of ci-quick < "$CI_WF" | step_of "id: $GATE\\n" |
         awk '/^        run: \|$/ { r = 1; next } r && /^          / { print substr($0, 11); next } r && /^[[:space:]]*$/ { print ""; next } { r = 0 }'
 }
 
@@ -209,7 +209,7 @@ ci_mutate docs-links-no-base "/id: $GATE\$/,/run:/s#PR_BASE_SHA:#OTHER_SHA:#"
 ci_mutate docs-links-not-in-group-output "s#steps\.$GATE\.outcome#steps.x.outcome#"
 ci_mutate docs-links-after-orphan-checkout "s#id: doc-invariants__stage\$#id: doc-invariants__x#"
 
-script=$(gate_script "$CI_WF")
+script=$(gate_script)
 fx="$ctmp/repo"
 mkdir -p "$fx/docs" "$fx/site" "$fx/scripts/docs-site" "$ctmp/bin" || exit 1
 cp "$ROOT/scripts/docs-site/check-built-links.mjs" "$fx/scripts/docs-site/" || exit 1
