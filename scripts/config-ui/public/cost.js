@@ -53,7 +53,11 @@ function renderT3(t3) {
 }
 
 export function renderCost(model, view = {}) {
-  return renderCostPhases(model, view) + (model ? renderT3(model.t3) : "");
+  const unranked = model?.route?.unranked;
+  const routes = unranked > 0
+    ? `<section class="card"><h2>Routing</h2><p class="sub">${esc(tok(unranked))} unranked launch${unranked === 1 ? "" : "es"}</p></section>`
+    : "";
+  return renderCostPhases(model, view) + routes + (model ? renderT3(model.t3) : "");
 }
 
 function renderCostPhases(model, view) {
