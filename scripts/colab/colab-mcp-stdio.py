@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 
@@ -300,8 +301,13 @@ class ColabMcpClient:
         quota_project=None,
         token_provider=None,
         timeout_s=900,
+        allow_loopback_http=False,
     ):
         self.url = (url or os.environ.get("COLAB_MCP_URL") or DEFAULT_COLAB_MCP_URL).strip()
+        parts = urllib.parse.urlsplit(self.url)
+        loopback_http = parts.scheme == "http" and parts.hostname in ("127.0.0.1", "::1", "localhost")
+        if parts.scheme != "https" and not (allow_loopback_http and loopback_http):
+            raise ColabMcpError("Colab MCP endpoint must use https; refusing to send a bearer in cleartext")
         self.quota_project = resolve_quota_project(quota_project)
         self._token_provider = token_provider or AdcTokenProvider()
         self.timeout_s = float(os.environ.get("COLAB_MCP_TIMEOUT_S", timeout_s))

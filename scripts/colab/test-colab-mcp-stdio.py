@@ -8,6 +8,7 @@ import os
 import tempfile
 import threading
 import unittest
+from unittest import mock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -101,6 +102,23 @@ class TestColabMcpStdio(unittest.TestCase):
     def tearDown(self):
         self._tmpdir.cleanup()
 
+    def test_plaintext_endpoint_is_refused_before_any_bearer(self):
+        calls = []
+
+        def provider():
+            calls.append(1)
+            return self.fake_token
+
+        for url in ("http://colab.example.invalid/mcp", "http://127.0.0.1:9/mcp"):
+            with self.assertRaises(self.mod.ColabMcpError):
+                self.mod.ColabMcpClient(
+                    url=url, quota_project=self.quota_project, token_provider=provider
+                )
+        with mock.patch.dict(os.environ, {"COLAB_MCP_URL": "http://colab.example.invalid/mcp"}):
+            with self.assertRaises(self.mod.ColabMcpError):
+                self.mod.ColabMcpClient(quota_project=self.quota_project, token_provider=provider)
+        self.assertEqual(calls, [])
+
     def test_json_response_and_headers(self):
         with MockColabServer() as srv:
             srv.enqueue(
@@ -134,6 +152,7 @@ class TestColabMcpStdio(unittest.TestCase):
             )
             client = self.mod.ColabMcpClient(
                 url=srv.url,
+                allow_loopback_http=True,
                 quota_project=self.quota_project,
                 token_provider=lambda: self.fake_token,
             )
@@ -183,6 +202,7 @@ class TestColabMcpStdio(unittest.TestCase):
             )
             client = self.mod.ColabMcpClient(
                 url=srv.url,
+                allow_loopback_http=True,
                 quota_project=self.quota_project,
                 token_provider=lambda: self.fake_token,
             )
@@ -213,6 +233,7 @@ class TestColabMcpStdio(unittest.TestCase):
             )
             client = self.mod.ColabMcpClient(
                 url=srv.url,
+                allow_loopback_http=True,
                 quota_project=self.quota_project,
                 token_provider=lambda: self.fake_token,
             )
@@ -273,6 +294,7 @@ class TestColabMcpStdio(unittest.TestCase):
             )
             client = self.mod.ColabMcpClient(
                 url=srv.url,
+                allow_loopback_http=True,
                 quota_project=self.quota_project,
                 token_provider=lambda: self.fake_token,
             )
@@ -423,6 +445,7 @@ class TestColabMcpStdio(unittest.TestCase):
                 srv.enqueue(handle_rpc)
             client = self.mod.ColabMcpClient(
                 url=srv.url,
+                allow_loopback_http=True,
                 quota_project=self.quota_project,
                 token_provider=lambda: self.fake_token,
             )
@@ -553,6 +576,7 @@ class TestColabMcpStdio(unittest.TestCase):
                 srv.enqueue(handle_rpc)
             client = self.mod.ColabMcpClient(
                 url=srv.url,
+                allow_loopback_http=True,
                 quota_project=self.quota_project,
                 token_provider=lambda: self.fake_token,
             )

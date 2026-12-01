@@ -4,6 +4,7 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -355,6 +356,18 @@ class TestExportCrTrainingData(unittest.TestCase):
             self.assertNotIn("reason", crow)
             self.assertNotIn("branch", crow)
             self.assertTrue(crow["file_path"].startswith("scripts/"))
+
+    @unittest.skipUnless(shutil.which("gitleaks"), "gitleaks not on PATH")
+    def test_gitleaks_scan_ignores_inline_allow_comment(self):
+        staged = os.path.join(self.root, "staged-allow")
+        os.makedirs(staged)
+        fixture = "ghp_" + "x7Kq2mVn9TzRb4LpWc8JdYf3HsGa6UeN1oQi"
+        marker = "gitleaks" + ":allow"
+        row = {"diff_hunk": f'token = "{fixture}"', "claim": f"see {marker}"}
+        with open(os.path.join(staged, "train.jsonl"), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(row) + "\n")
+        with self.assertRaises(self.mod.ExportError):
+            self.mod.run_gitleaks_check(staged)
 
     def test_allowlist_rejects_doubly_prefixed_path(self):
         self.assertTrue(self.mod.is_allowed_himmel_code_path("scripts/foo.sh"))

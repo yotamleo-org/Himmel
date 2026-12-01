@@ -608,7 +608,7 @@ def run_gitleaks_check(target_dir):
     if not binary:
         raise ExportError("gitleaks binary not found on PATH; cannot certify Colab export")
     proc = subprocess.run(
-        [binary, "detect", "--no-git", "--source", target_dir, "--no-banner"],
+        [binary, "detect", "--no-git", "--source", target_dir, "--no-banner", "--ignore-gitleaks-allow"],
         capture_output=True,
         text=True,
         check=False,
