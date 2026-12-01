@@ -1,13 +1,21 @@
 #!/usr/bin/env bash
 # billed-exempt: no model call of its own; it sources the backend resolver to decide whether crystallize-note.sh can run, and that script makes the billed call
-# backfill-sessions.sh — Render old Claude transcripts into the luna vault.
+# backfill-sessions.sh — Render past Claude, Codex, and Antigravity transcripts into the luna vault.
 #
 # Usage: bash scripts/luna/backfill-sessions.sh [OPTIONS]
 #
+# Source flags (default = claude):
+#   --source <list>                Harnesses to backfill: claude, codex, antigravity, or all
+#                                  (comma-separated or repeatable; default: claude)
+#   --codex-sessions-dir <dir>     Override Codex sessions root (default: ${CODEX_HOME:-~/.codex}/sessions)
+#   --antigravity-dir <dir>        Override Antigravity homes root
+#                                  (default: ${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity)
+#   --antigravity-profiles <file>  Override Antigravity profile registry JSON
+#
 # Scope flags (default = current project):
-#   --all                  Process every project under ~/.claude/projects
+#   --all                  Process every project under the selected source roots
 #   --project <path>       Process the project for the given repo path (repeatable)
-#   --projects-dir <dir>   Override the projects root (default: ~/.claude/projects)
+#   --projects-dir <dir>   Override the Claude projects root (default: ~/.claude/projects)
 #
 # Filter flags:
 #   --include-orphaned     Also import sessions whose cwd no longer exists on disk
@@ -71,8 +79,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _ST_LIB="$SCRIPT_DIR/../lib/session-transcript.sh"
 _SN_LIB="$SCRIPT_DIR/../lib/session-note.sh"
 _VR_LIB="$SCRIPT_DIR/../lib/vault-resolve.sh"
+_PHI_LIB="$SCRIPT_DIR/../guardrails/phi-egress-lib.sh"
+_SALUS_MARKED_PY="$SCRIPT_DIR/../handover/chief-kit/salus_marked.py"
 
-for _lib in "$_ST_LIB" "$_SN_LIB" "$_VR_LIB"; do
+for _lib in "$_ST_LIB" "$_SN_LIB" "$_VR_LIB" "$_PHI_LIB"; do
     # shellcheck source=/dev/null
     . "$_lib" || { printf 'backfill: cannot source %s\n' "$_lib" >&2; exit 1; }
 done
@@ -92,6 +102,10 @@ RECRYS_STOPPED=false   # a real recrystallize run found the crystallizer unavail
 BACKEND_WARNED=false   # the unknown-backend reason is printed once per run, not per note
 REFRESH=false
 RULES_FILE=""
+SRC_CLAUDE=false
+SRC_CODEX=false
+SRC_ANTIGRAVITY=false
+SRC_EXPLICIT=false
 
 # Progress cadence: print a periodic scan heartbeat to stderr every
 # N notes during the reheal/recrystallize loop so a long run on a large vault
@@ -109,6 +123,9 @@ else
 fi
 
 PROJECTS_DIR="$_HOME/.claude/projects"
+CODEX_SESSIONS_DIR="${CODEX_HOME:-$_HOME/.codex}/sessions"
+ANTIGRAVITY_DIR="${T3CODE_HOME:-$_HOME/.t3}/userdata/providers/antigravity"
+ANTIGRAVITY_PROFILES_JSON="$SCRIPT_DIR/../t3/antigravity-profiles.json"
 STATE_FILE="$_HOME/.claude/luna-backfill-state.json"
 VAULT_REGISTRY="$_HOME/.claude/luna-vaults.json"
 
@@ -116,11 +133,51 @@ VAULT_REGISTRY="$_HOME/.claude/luna-vaults.json"
 EXPLICIT_PROJECTS_LIST=""
 PROJECTS_DIR_OVERRIDE=""
 
+_add_sources() {
+    local raw="${1:-}" item rest
+    [ -n "$raw" ] || { printf 'backfill: --source needs a value\n' >&2; exit 1; }
+    rest="$raw"
+    while :; do
+        case "$rest" in
+            *,*) item="${rest%%,*}"; rest="${rest#*,}" ;;
+            *)   item="$rest"; rest="" ;;
+        esac
+        case "$item" in
+            claude)      SRC_CLAUDE=true ;;
+            codex)       SRC_CODEX=true ;;
+            antigravity) SRC_ANTIGRAVITY=true ;;
+            all)         SRC_CLAUDE=true; SRC_CODEX=true; SRC_ANTIGRAVITY=true ;;
+            *)
+                printf 'backfill: unknown --source value: %s (expected claude, codex, antigravity, or all)\n' "$item" >&2
+                exit 1
+                ;;
+        esac
+        [ -n "$rest" ] || break
+    done
+    SRC_EXPLICIT=true
+}
+
 # ---------------------------------------------------------------------------
 # Argument parsing
 # ---------------------------------------------------------------------------
 while [ $# -gt 0 ]; do
     case "$1" in
+        --source)
+            shift
+            _add_sources "${1:-}"
+            shift ;;
+        --codex-sessions-dir)
+            shift
+            case "${1:-}" in "") printf 'backfill: --codex-sessions-dir needs a value\n' >&2; exit 1 ;; *) CODEX_SESSIONS_DIR="$1" ;; esac
+            shift ;;
+        --antigravity-dir)
+            shift
+            case "${1:-}" in "") printf 'backfill: --antigravity-dir needs a value\n' >&2; exit 1 ;; *) ANTIGRAVITY_DIR="$1" ;; esac
+            shift ;;
+        --antigravity-profiles)
+            shift
+            case "${1:-}" in "") printf 'backfill: --antigravity-profiles needs a value\n' >&2; exit 1 ;; *) ANTIGRAVITY_PROFILES_JSON="$1" ;; esac
+            shift ;;
         --all)
             SCOPE_ALL=true; shift ;;
         --project)
@@ -170,6 +227,7 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$PROJECTS_DIR_OVERRIDE" ] && PROJECTS_DIR="$PROJECTS_DIR_OVERRIDE"
+[ "$SRC_EXPLICIT" = "true" ] || SRC_CLAUDE=true
 
 # --refresh is a recrystallize-only modifier (re-consolidate already-crystallized
 # notes); it is meaningless without --recrystallize.
@@ -270,6 +328,54 @@ _collect_jsonl_paths() {
     fi
 }
 
+_collect_codex_paths() {
+    [ -d "$CODEX_SESSIONS_DIR" ] || return 0
+    [ ! -L "$CODEX_SESSIONS_DIR" ] || return 0
+    find "$CODEX_SESSIONS_DIR" -type f -name 'rollout-*.jsonl' 2>/dev/null \
+        | LC_ALL=C sort \
+        | awk '{print "codex|" $0}'
+}
+
+_collect_antigravity_paths() {
+    [ -d "$ANTIGRAVITY_DIR" ] || return 0
+    [ ! -L "$ANTIGRAVITY_DIR" ] || return 0
+    local pdir acp brain conv sysgen logs pick
+    for pdir in "$ANTIGRAVITY_DIR"/*; do
+        [ -d "$pdir" ] && [ ! -L "$pdir" ] || continue
+        acp="$pdir/antigravity-acp"
+        [ -d "$acp" ] && [ ! -L "$acp" ] || continue
+        brain="$acp/brain"
+        [ -d "$brain" ] && [ ! -L "$brain" ] || continue
+        for conv in "$brain"/*; do
+            [ -d "$conv" ] && [ ! -L "$conv" ] || continue
+            sysgen="$conv/.system_generated"
+            [ -d "$sysgen" ] && [ ! -L "$sysgen" ] || continue
+            logs="$sysgen/logs"
+            [ -d "$logs" ] && [ ! -L "$logs" ] || continue
+            if [ -f "$logs/transcript_full.jsonl" ] && [ ! -L "$logs/transcript_full.jsonl" ]; then
+                pick="$logs/transcript_full.jsonl"
+            elif [ -f "$logs/transcript.jsonl" ] && [ ! -L "$logs/transcript.jsonl" ]; then
+                pick="$logs/transcript.jsonl"
+            else
+                continue
+            fi
+            printf 'antigravity|%s\n' "$pick"
+        done
+    done
+}
+
+_collect_all_entries() {
+    if [ "$SRC_CLAUDE" = "true" ]; then
+        _collect_jsonl_paths | awk '{print "claude|" $0}'
+    fi
+    if [ "$SRC_CODEX" = "true" ]; then
+        _collect_codex_paths
+    fi
+    if [ "$SRC_ANTIGRAVITY" = "true" ]; then
+        _collect_antigravity_paths
+    fi
+}
+
 # ---------------------------------------------------------------------------
 # Cross-platform ISO 8601 -> Unix epoch (jq; bash 3.2-safe)
 # ---------------------------------------------------------------------------
@@ -277,7 +383,7 @@ _ts_to_epoch() {
     local ts="$1"
     [ -z "$ts" ] && { printf '0'; return; }
     printf '%s' "$ts" \
-        | jq -Rr 'gsub("[.][0-9]+Z$";"Z") | strptime("%Y-%m-%dT%H:%M:%SZ") | mktime' \
+        | jq -Rr 'sub("[.][0-9]+";"") | sub("\\+00:00$";"Z") | strptime("%Y-%m-%dT%H:%M:%SZ") | mktime' \
         2>/dev/null \
     || printf '0'
 }
@@ -325,7 +431,7 @@ _ledger_has() {
     [ -f "$STATE_FILE" ] || return 1
     local vhash
     vhash="$(_vault_hash "$vault_root")"
-    grep -qF "${vhash}:${session_id}" "$STATE_FILE" 2>/dev/null
+    grep -qxF -- "${vhash}:${session_id}" "$STATE_FILE" 2>/dev/null
 }
 
 _ledger_add() {
@@ -400,11 +506,6 @@ _slugify() {
     }'
 }
 
-# Parse first non-null cwd from JSONL
-_parse_first_cwd() {
-    jq -r 'select(.cwd != null and .cwd != "") | .cwd' "$1" 2>/dev/null | head -n1
-}
-
 # Normalize path separators to /
 _norm_path() {
     printf '%s' "$1" | awk '{gsub(/\\/, "/"); print}'
@@ -437,6 +538,251 @@ _should_include_repo() {
     return 0
 }
 
+_name_is_restricted_scope() {
+    local v="$1"
+    [ -n "$v" ] || return 1
+    printf '%s' "$v" | awk '{
+        s = tolower($0)
+        if (s ~ /(^|[\/._-])(salus|phi)($|[\/._-])/) exit 0
+        exit 1
+    }'
+}
+
+_path_is_valid_abs() {
+    local p="$1"
+    case "$p" in
+        /*) ;;
+        *) return 1 ;;
+    esac
+    case "$p/" in
+        */../*) return 1 ;;
+    esac
+    case "$p" in
+        *$'\n'*|*$'\r'*) return 1 ;;
+    esac
+    return 0
+}
+
+_folder_is_allowed() {
+    local p="$1" real_p="" common_git="" primary_dir="" phi_rc=0 salus_rc=0
+    _path_is_valid_abs "$p" || return 1
+    _name_is_restricted_scope "$p" && return 1
+    real_p="$(_guard_phi_canon "$p")"
+    [ -n "$real_p" ] && _name_is_restricted_scope "$real_p" && return 1
+    if [ -d "$p" ]; then
+        common_git="$(git -C "$p" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+        if [ -n "$common_git" ]; then
+            primary_dir="$(dirname "$common_git")"
+            _name_is_restricted_scope "$primary_dir" && return 1
+        fi
+    fi
+    _guard_phi_decision "$p" >/dev/null 2>&1 || phi_rc=$?
+    case "$phi_rc" in
+        0|3) ;;
+        *) return 1 ;;
+    esac
+    [ -r "$_SALUS_MARKED_PY" ] || return 1
+    command -v python3 >/dev/null 2>&1 || return 1
+    python3 -I "$_SALUS_MARKED_PY" salus "$p" </dev/null >/dev/null 2>&1 || salus_rc=$?
+    [ "$salus_rc" -eq 10 ] || return 1
+    return 0
+}
+
+AGY_PROFILES_LOADED=0
+AGY_PROFILES_OK=0
+AGY_ALLOWED_HASHES=""
+
+_load_agy_profiles() {
+    [ "$AGY_PROFILES_LOADED" -eq 1 ] && return 0
+    AGY_PROFILES_LOADED=1
+    AGY_PROFILES_OK=0
+    AGY_ALLOWED_HASHES=""
+    [ -f "$ANTIGRAVITY_PROFILES_JSON" ] && [ -r "$ANTIGRAVITY_PROFILES_JSON" ] || return 1
+    local names bare_h p h
+    names="$(jq -r '
+        if (type == "object") and (.profiles | type == "object") then
+            .profiles | keys[]
+        else error("invalid") end
+    ' "$ANTIGRAVITY_PROFILES_JSON" 2>/dev/null)" || return 1
+    bare_h="$(printf '%s' "antigravity" | _sha256 | awk '{print $1}')"
+    [ "${#bare_h}" -eq 64 ] || return 1
+    AGY_ALLOWED_HASHES="${bare_h}:antigravity
+"
+    while IFS= read -r p; do
+        [ -n "$p" ] || continue
+        _name_is_restricted_scope "$p" && continue
+        h="$(printf '%s' "antigravity_${p}" | _sha256 | awk '{print $1}')"
+        [ "${#h}" -eq 64 ] || continue
+        AGY_ALLOWED_HASHES="${AGY_ALLOWED_HASHES}${h}:${p}
+"
+    done <<EOF
+$names
+EOF
+    AGY_PROFILES_OK=1
+    return 0
+}
+
+_agy_profile_allowed() {
+    local jl="$1" pdir phex
+    _load_agy_profiles || return 1
+    [ "$AGY_PROFILES_OK" -eq 1 ] || return 1
+    case "$jl" in
+        */antigravity-acp/brain/*/.system_generated/logs/*) ;;
+        *) return 1 ;;
+    esac
+    pdir="${jl%%/antigravity-acp/brain/*}"
+    phex="$(basename "$pdir")"
+    case "$phex" in
+        ''|*[!0-9a-f]*) return 1 ;;
+    esac
+    [ "${#phex}" -eq 64 ] || return 1
+    case "
+$AGY_ALLOWED_HASHES" in
+        *"
+${phex}:"*) ;;
+        *) return 1 ;;
+    esac
+    _folder_is_allowed "$pdir" || return 1
+    return 0
+}
+
+_canon_dir() {
+    local p="$1"
+    [ -n "$p" ] || return 0
+    if [ -d "$p" ]; then
+        (cd -P "$p" 2>/dev/null && pwd -P) || printf '%s' "${p%/}"
+    else
+        printf '%s' "${p%/}"
+    fi
+}
+
+_matches_project_scope() {
+    local cwd_norm="$1" target target_canon cwd_canon
+    [ "$SCOPE_ALL" = "true" ] && return 0
+    cwd_canon="$(_canon_dir "$cwd_norm")"
+    if [ -n "$EXPLICIT_PROJECTS_LIST" ]; then
+        local matched=1
+        while IFS= read -r target; do
+            [ -n "$target" ] || continue
+            target_canon="$(_canon_dir "$target")"
+            if [ "$cwd_canon" = "$target_canon" ]; then
+                matched=0
+                break
+            fi
+        done <<EOF
+$EXPLICIT_PROJECTS_LIST
+EOF
+        return "$matched"
+    fi
+    target="$(git rev-parse --show-toplevel 2>/dev/null || printf '%s' "$PWD")"
+    target_canon="$(_canon_dir "$target")"
+    [ "$cwd_canon" = "$target_canon" ]
+}
+
+_extract_session_meta() {
+    local harness="$1" jl="$2" after_brain
+    META_SESSION_ID=""
+    META_PRIMARY_CWD=""
+    META_ALL_CWDS=""
+    META_PROFILE=""
+
+    case "$harness" in
+        claude)
+            META_SESSION_ID="$(basename "$jl" .jsonl)"
+            META_ALL_CWDS="$(jq -Rr '
+                fromjson? | objects
+                | select(has("cwd") and .cwd != null and .cwd != "")
+                | if (.cwd | type) == "string" then .cwd else "__BAD_CWD__" end
+            ' "$jl" 2>/dev/null | awk '!seen[$0]++')"
+            ;;
+        codex)
+            META_SESSION_ID="$(jq -Rnr '
+                first(
+                    inputs | fromjson? | objects
+                    | select(.type == "session_meta" and (.payload | type) == "object")
+                    | (.payload.id // .payload.session_id) | strings | select(length > 0)
+                ) // empty
+            ' "$jl" 2>/dev/null)"
+            [ -n "$META_SESSION_ID" ] || META_SESSION_ID="$(basename "$jl" .jsonl)"
+            case "$META_SESSION_ID" in
+                *$'\n'*|*$'\r'*) META_SESSION_ID="" ;;
+            esac
+            META_PROFILE="$(jq -Rnr '
+                first(
+                    inputs | fromjson? | objects
+                    | select(.type == "session_meta" and (.payload | type) == "object")
+                    | if (.payload | has("profile")) and .payload.profile != null then
+                          (if (.payload.profile | type) == "string" then .payload.profile else "__BAD_PROFILE__" end)
+                      elif has("profile") and .profile != null then
+                          (if (.profile | type) == "string" then .profile else "__BAD_PROFILE__" end)
+                      else empty end
+                    | select(length > 0)
+                ) // empty
+            ' "$jl" 2>/dev/null)"
+            META_ALL_CWDS="$(jq -Rr '
+                fromjson? | objects
+                | (if .type == "session_meta" and (.payload | type) == "object" and (.payload | has("cwd")) and .payload.cwd != null and .payload.cwd != "" then
+                      (if (.payload.cwd | type) == "string" then .payload.cwd else "__BAD_CWD__" end)
+                   else empty end),
+                  (if .type == "turn_context" and (.payload | type) == "object" and (.payload | has("cwd")) and .payload.cwd != null and .payload.cwd != "" then
+                      (if (.payload.cwd | type) == "string" then .payload.cwd else "__BAD_CWD__" end)
+                   else empty end),
+                  (if has("cwd") and .cwd != null and .cwd != "" then
+                      (if (.cwd | type) == "string" then .cwd else "__BAD_CWD__" end)
+                   else empty end)
+            ' "$jl" 2>/dev/null | awk '!seen[$0]++')"
+            ;;
+        antigravity)
+            after_brain="${jl#*/antigravity-acp/brain/}"
+            META_SESSION_ID="${after_brain%%/*}"
+            case "$META_SESSION_ID" in
+                ''|.|..|*/*|*$'\n'*|*$'\r'*) META_SESSION_ID="" ;;
+            esac
+            META_ALL_CWDS="$(jq -Rr '
+                fromjson? | objects
+                | (if has("cwd") and .cwd != null and .cwd != "" then
+                      (if (.cwd | type) == "string" then .cwd else "__BAD_CWD__" end)
+                   else empty end),
+                  (if (.metadata | type) == "object" and (.metadata | has("cwd")) and .metadata.cwd != null and .metadata.cwd != "" then
+                      (if (.metadata.cwd | type) == "string" then .metadata.cwd else "__BAD_CWD__" end)
+                   else empty end),
+                  (if (.payload | type) == "object" and (.payload | has("cwd")) and .payload.cwd != null and .payload.cwd != "" then
+                      (if (.payload.cwd | type) == "string" then .payload.cwd else "__BAD_CWD__" end)
+                   else empty end),
+                  (if has("workspacePaths") and .workspacePaths != null then
+                      (if (.workspacePaths | type) == "array" then
+                          (.workspacePaths[] | if type == "string" and length > 0 then . else "__BAD_CWD__" end)
+                       else "__BAD_CWD__" end)
+                   else empty end),
+                  (if has("workspace_paths") and .workspace_paths != null then
+                      (if (.workspace_paths | type) == "array" then
+                          (.workspace_paths[] | if type == "string" and length > 0 then . else "__BAD_CWD__" end)
+                       else "__BAD_CWD__" end)
+                   else empty end)
+            ' "$jl" 2>/dev/null | awk '!seen[$0]++')"
+            ;;
+    esac
+
+    META_PRIMARY_CWD="$(printf '%s\n' "$META_ALL_CWDS" | head -n1)"
+}
+
+_seen_in_run_file() {
+    printf '%s/seen-%s' "$TMP_VAULTSETS_DIR" "$1"
+}
+
+_seen_in_run_has() {
+    local sf
+    sf="$(_seen_in_run_file "$1")"
+    [ -f "$sf" ] || return 1
+    grep -qxF -- "$2" "$sf" 2>/dev/null
+}
+
+_seen_in_run_add() {
+    local sf
+    sf="$(_seen_in_run_file "$1")"
+    printf '%s\n' "$2" >> "$sf"
+}
+
 # ---------------------------------------------------------------------------
 # Counters (must live in the main shell, not a pipe subshell)
 # ---------------------------------------------------------------------------
@@ -447,14 +793,126 @@ CNT_OPTOUT=0
 CNT_ORPHANED=0
 CNT_UNDERMIN=0
 CNT_HUSK=0
+CNT_SCOPE=0
+
+CNT_CLAUDE_NEW=0; CNT_CLAUDE_LEDGER=0; CNT_CLAUDE_INVAULT=0; CNT_CLAUDE_OPTOUT=0
+CNT_CLAUDE_ORPHANED=0; CNT_CLAUDE_UNDERMIN=0; CNT_CLAUDE_HUSK=0; CNT_CLAUDE_SCOPE=0
+
+CNT_CODEX_NEW=0; CNT_CODEX_LEDGER=0; CNT_CODEX_INVAULT=0; CNT_CODEX_OPTOUT=0
+CNT_CODEX_ORPHANED=0; CNT_CODEX_UNDERMIN=0; CNT_CODEX_HUSK=0; CNT_CODEX_SCOPE=0
+
+CNT_AGY_NEW=0; CNT_AGY_LEDGER=0; CNT_AGY_INVAULT=0; CNT_AGY_OPTOUT=0
+CNT_AGY_ORPHANED=0; CNT_AGY_UNDERMIN=0; CNT_AGY_HUSK=0; CNT_AGY_SCOPE=0
+
+_bump_counter() {
+    local h="$1" f="$2" d="${3:-1}"
+    case "$f" in
+        new)      CNT_NEW=$((CNT_NEW + d)) ;;
+        ledger)   CNT_LEDGER=$((CNT_LEDGER + d)) ;;
+        invault)  CNT_INVAULT=$((CNT_INVAULT + d)) ;;
+        optout)   CNT_OPTOUT=$((CNT_OPTOUT + d)) ;;
+        orphaned) CNT_ORPHANED=$((CNT_ORPHANED + d)) ;;
+        undermin) CNT_UNDERMIN=$((CNT_UNDERMIN + d)) ;;
+        husk)     CNT_HUSK=$((CNT_HUSK + d)) ;;
+        scope)    CNT_SCOPE=$((CNT_SCOPE + d)) ;;
+    esac
+    case "${h}:${f}" in
+        claude:new)      CNT_CLAUDE_NEW=$((CNT_CLAUDE_NEW + d)) ;;
+        claude:ledger)   CNT_CLAUDE_LEDGER=$((CNT_CLAUDE_LEDGER + d)) ;;
+        claude:invault)  CNT_CLAUDE_INVAULT=$((CNT_CLAUDE_INVAULT + d)) ;;
+        claude:optout)   CNT_CLAUDE_OPTOUT=$((CNT_CLAUDE_OPTOUT + d)) ;;
+        claude:orphaned) CNT_CLAUDE_ORPHANED=$((CNT_CLAUDE_ORPHANED + d)) ;;
+        claude:undermin) CNT_CLAUDE_UNDERMIN=$((CNT_CLAUDE_UNDERMIN + d)) ;;
+        claude:husk)     CNT_CLAUDE_HUSK=$((CNT_CLAUDE_HUSK + d)) ;;
+        claude:scope)    CNT_CLAUDE_SCOPE=$((CNT_CLAUDE_SCOPE + d)) ;;
+        codex:new)       CNT_CODEX_NEW=$((CNT_CODEX_NEW + d)) ;;
+        codex:ledger)    CNT_CODEX_LEDGER=$((CNT_CODEX_LEDGER + d)) ;;
+        codex:invault)   CNT_CODEX_INVAULT=$((CNT_CODEX_INVAULT + d)) ;;
+        codex:optout)    CNT_CODEX_OPTOUT=$((CNT_CODEX_OPTOUT + d)) ;;
+        codex:orphaned)  CNT_CODEX_ORPHANED=$((CNT_CODEX_ORPHANED + d)) ;;
+        codex:undermin)  CNT_CODEX_UNDERMIN=$((CNT_CODEX_UNDERMIN + d)) ;;
+        codex:husk)      CNT_CODEX_HUSK=$((CNT_CODEX_HUSK + d)) ;;
+        codex:scope)     CNT_CODEX_SCOPE=$((CNT_CODEX_SCOPE + d)) ;;
+        antigravity:new)      CNT_AGY_NEW=$((CNT_AGY_NEW + d)) ;;
+        antigravity:ledger)   CNT_AGY_LEDGER=$((CNT_AGY_LEDGER + d)) ;;
+        antigravity:invault)  CNT_AGY_INVAULT=$((CNT_AGY_INVAULT + d)) ;;
+        antigravity:optout)   CNT_AGY_OPTOUT=$((CNT_AGY_OPTOUT + d)) ;;
+        antigravity:orphaned) CNT_AGY_ORPHANED=$((CNT_AGY_ORPHANED + d)) ;;
+        antigravity:undermin) CNT_AGY_UNDERMIN=$((CNT_AGY_UNDERMIN + d)) ;;
+        antigravity:husk)     CNT_AGY_HUSK=$((CNT_AGY_HUSK + d)) ;;
+        antigravity:scope)    CNT_AGY_SCOPE=$((CNT_AGY_SCOPE + d)) ;;
+    esac
+}
 
 # ---------------------------------------------------------------------------
 # Process one JSONL file (called from main shell loop — counters propagate)
 # ---------------------------------------------------------------------------
 _process_one() {
-    local jl="$1"
-    local session_id
-    session_id="$(basename "$jl" .jsonl)"
+    local harness="$1" jl="$2"
+
+    if [ -L "$jl" ] || [ ! -f "$jl" ] || [ ! -r "$jl" ]; then
+        _bump_counter "$harness" scope 1
+        return 0
+    fi
+
+    if [ "$harness" = "antigravity" ]; then
+        if ! _agy_profile_allowed "$jl"; then
+            _bump_counter "$harness" scope 1
+            return 0
+        fi
+    elif [ "$harness" = "codex" ]; then
+        if ! _folder_is_allowed "$(dirname "$jl")"; then
+            _bump_counter "$harness" scope 1
+            return 0
+        fi
+    fi
+
+    _extract_session_meta "$harness" "$jl"
+    local session_id="$META_SESSION_ID"
+    if [ -z "$session_id" ]; then
+        _bump_counter "$harness" scope 1
+        return 0
+    fi
+
+    if [ -n "$META_PROFILE" ] && { [ "$META_PROFILE" = "__BAD_PROFILE__" ] || _name_is_restricted_scope "$META_PROFILE"; }; then
+        _bump_counter "$harness" scope 1
+        return 0
+    fi
+
+    local cwd_raw="$META_PRIMARY_CWD" cwd="" p_norm=""
+    if [ -n "$META_ALL_CWDS" ]; then
+        local scope_ok=1 p_raw
+        while IFS= read -r p_raw; do
+            [ -n "$p_raw" ] || continue
+            if [ "$p_raw" = "__BAD_CWD__" ]; then
+                scope_ok=0
+                break
+            fi
+            p_norm="$(_norm_path "$p_raw")"
+            if ! _folder_is_allowed "$p_norm"; then
+                scope_ok=0
+                break
+            fi
+        done <<EOF
+$META_ALL_CWDS
+EOF
+        if [ "$scope_ok" -ne 1 ]; then
+            _bump_counter "$harness" scope 1
+            return 0
+        fi
+        cwd="$(_norm_path "$cwd_raw")"
+    else
+        if [ "$harness" != "claude" ]; then
+            _bump_counter "$harness" scope 1
+            return 0
+        fi
+    fi
+
+    if [ "$harness" != "claude" ]; then
+        if ! _matches_project_scope "$cwd"; then
+            return 0
+        fi
+    fi
 
     # Parse transcript (sets FIRST_TS, LAST_TS, LAST_ASSISTANT, COMMANDS, TRANSCRIPT_READABLE)
     parse_session_transcript "$jl"
@@ -472,14 +930,14 @@ _process_one() {
     # always 0 in backfill, so the live hook's files_touched term doesn't apply).
     # Skip it — this is what kills the same-minute collision flood.
     if [ "${has_content:-0}" -eq 0 ]; then
-        CNT_HUSK=$((CNT_HUSK + 1))
+        _bump_counter "$harness" husk 1
         return 0
     fi
 
-    # Parse cwd
-    local cwd_raw cwd
-    cwd_raw="$(_parse_first_cwd "$jl")"
-    cwd="$(_norm_path "$cwd_raw")"
+    if [ -z "$cwd" ]; then
+        _bump_counter "$harness" scope 1
+        return 0
+    fi
 
     # Resolve repo context
     local repo_path="" repo_config="" repo_name="" worktree_abs=""
@@ -493,7 +951,7 @@ _process_one() {
     else
         # Orphaned cwd
         if [ "$INCLUDE_ORPHANED" = "false" ]; then
-            CNT_ORPHANED=$((CNT_ORPHANED + 1))
+            _bump_counter "$harness" orphaned 1
             return 0
         fi
         repo_name="$(printf '%s' "$cwd_raw" | awk -F'[/\\\\]' '{print $NF}')"
@@ -513,7 +971,7 @@ _process_one() {
         enabled="$(jq -r 'if has("enabled") then .enabled else true end' \
             "$repo_config" 2>/dev/null)"
         if [ "$enabled" = "false" ]; then
-            CNT_OPTOUT=$((CNT_OPTOUT + 1))
+            _bump_counter "$harness" optout 1
             return 0
         fi
     fi
@@ -535,9 +993,12 @@ _process_one() {
     # shellcheck disable=SC2088
     case "$vault_root" in "~/"*) vault_root="$_HOME/${vault_root#\~/}" ;; esac
 
+    local vhash
+    vhash="$(_vault_hash "$vault_root")"
+
     # Idempotency
-    if _ledger_has "$vault_root" "$session_id"; then
-        CNT_LEDGER=$((CNT_LEDGER + 1))
+    if _ledger_has "$vault_root" "$session_id" || _seen_in_run_has "$vhash" "$session_id"; then
+        _bump_counter "$harness" ledger 1
         return 0
     fi
 
@@ -548,11 +1009,9 @@ _process_one() {
     # via the cheap ledger check without re-hitting the scan path (NOT under
     # --dry-run — _ledger_add is dry-run-guarded, but the read-only scan still runs
     # so --dry-run counts already-in-vault correctly).
-    local vhash
-    vhash="$(_vault_hash "$vault_root")"
     _vault_set_build "$vault_root" "$vhash"
     if _vault_set_has "$vhash" "$session_id"; then
-        CNT_INVAULT=$((CNT_INVAULT + 1))
+        _bump_counter "$harness" invault 1
         _ledger_add "$vault_root" "$session_id"
         return 0
     fi
@@ -562,12 +1021,13 @@ _process_one() {
     min_dur="$(_get_min_duration "${repo_config:-}")"
     _compute_backfill_duration "$first_ts" "$last_ts"
     if [ -n "$first_ts" ] && [ "$DURATION_SECONDS" -lt "$min_dur" ] 2>/dev/null; then
-        CNT_UNDERMIN=$((CNT_UNDERMIN + 1))
+        _bump_counter "$harness" undermin 1
         return 0
     fi
 
     # Count new
-    CNT_NEW=$((CNT_NEW + 1))
+    _bump_counter "$harness" new 1
+    _seen_in_run_add "$vhash" "$session_id"
     [ "$DRY_RUN" = "true" ] && return 0
 
     # Compute output path
@@ -601,22 +1061,14 @@ _process_one() {
     local abs_path="${vault_root}/${rel_dir}/${base_name}.md"
 
     # CREATE-only — resolve filename collision with suffix-dedup loop.
-    # If the candidate path already exists, check whether it belongs to THIS
-    # session (grep for "session_id: <id>" in the frontmatter).  If it does,
-    # treat it as already-imported (don't write).  If it belongs to a DIFFERENT
-    # session (or has no session_id line), advance to -2, -3, … (up to 100)
-    # just like end-session-wiki.sh, so two sessions that share the same
-    # date+minute don't silently lose one note.
     local suffix=2
     while [ -e "$abs_path" ]; do
-        if grep -q "^session_id: ${session_id}$" "$abs_path" 2>/dev/null; then
-            # This file already contains our session — genuinely already imported.
+        if grep -Fxq -- "session_id: ${session_id}" "$abs_path" 2>/dev/null; then
             _ledger_add "$vault_root" "$session_id"
-            CNT_NEW=$((CNT_NEW - 1))
-            CNT_LEDGER=$((CNT_LEDGER + 1))
+            _bump_counter "$harness" new -1
+            _bump_counter "$harness" ledger 1
             return 0
         fi
-        # Different session occupies this path — try the next suffix.
         local suffix_str="-${suffix}"
         local max_slug
         max_slug=$(( 80 - ${#suffix_str} ))
@@ -635,7 +1087,7 @@ _process_one() {
         suffix=$((suffix + 1))
         if [ "$suffix" -gt 100 ]; then
             printf 'backfill: ERROR: >100 collisions for %s, skipping\n' "$session_id" >&2
-            CNT_NEW=$((CNT_NEW - 1))
+            _bump_counter "$harness" new -1
             return 0
         fi
     done
@@ -652,7 +1104,7 @@ _process_one() {
         NOW_ISO="${first_ts}" \
         DURATION_MINUTES="$DURATION_MINUTES" \
         SESSION_ID="$session_id" \
-        SOURCE="claude-backfill" \
+        SOURCE="${harness}-backfill" \
         LAST_ASSISTANT="$last_assistant" \
         TRANSCRIPT_READABLE="$transcript_readable" \
         KEPT_COMMANDS="${KEPT_COMMANDS:-}" \
@@ -664,7 +1116,7 @@ _process_one() {
         _ledger_add "$vault_root" "$session_id"
     else
         printf 'backfill: ERROR: write failed: %s\n' "$abs_path" >&2
-        CNT_NEW=$((CNT_NEW - 1))
+        _bump_counter "$harness" new -1
     fi
 }
 
@@ -1046,18 +1498,33 @@ fi
 # ---------------------------------------------------------------------------
 # Main: collect paths to temp file, then loop in main shell (no pipe!)
 # ---------------------------------------------------------------------------
-_collect_jsonl_paths > "$TMP_JSONL_LIST"
+_collect_all_entries > "$TMP_JSONL_LIST"
 
-while IFS= read -r jl; do
-    [ -n "$jl" ] || continue
-    _process_one "$jl"
+while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    _entry_harness="${entry%%|*}"
+    _entry_path="${entry#*|}"
+    [ -n "$_entry_path" ] || continue
+    _process_one "$_entry_harness" "$_entry_path"
 done < "$TMP_JSONL_LIST"
 
 # ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
-printf 'backfill: new=%d already-in-ledger=%d already-in-vault=%d opt-out-skip=%d orphaned-skip=%d under-min=%d husk-skip=%d\n' \
-    "$CNT_NEW" "$CNT_LEDGER" "$CNT_INVAULT" "$CNT_OPTOUT" "$CNT_ORPHANED" "$CNT_UNDERMIN" "$CNT_HUSK"
+if [ "$SRC_CLAUDE" = "true" ]; then
+    printf 'backfill[claude]: new=%d already-in-ledger=%d already-in-vault=%d opt-out-skip=%d orphaned-skip=%d under-min=%d husk-skip=%d scope-skip=%d\n' \
+        "$CNT_CLAUDE_NEW" "$CNT_CLAUDE_LEDGER" "$CNT_CLAUDE_INVAULT" "$CNT_CLAUDE_OPTOUT" "$CNT_CLAUDE_ORPHANED" "$CNT_CLAUDE_UNDERMIN" "$CNT_CLAUDE_HUSK" "$CNT_CLAUDE_SCOPE"
+fi
+if [ "$SRC_CODEX" = "true" ]; then
+    printf 'backfill[codex]: new=%d already-in-ledger=%d already-in-vault=%d opt-out-skip=%d orphaned-skip=%d under-min=%d husk-skip=%d scope-skip=%d\n' \
+        "$CNT_CODEX_NEW" "$CNT_CODEX_LEDGER" "$CNT_CODEX_INVAULT" "$CNT_CODEX_OPTOUT" "$CNT_CODEX_ORPHANED" "$CNT_CODEX_UNDERMIN" "$CNT_CODEX_HUSK" "$CNT_CODEX_SCOPE"
+fi
+if [ "$SRC_ANTIGRAVITY" = "true" ]; then
+    printf 'backfill[antigravity]: new=%d already-in-ledger=%d already-in-vault=%d opt-out-skip=%d orphaned-skip=%d under-min=%d husk-skip=%d scope-skip=%d\n' \
+        "$CNT_AGY_NEW" "$CNT_AGY_LEDGER" "$CNT_AGY_INVAULT" "$CNT_AGY_OPTOUT" "$CNT_AGY_ORPHANED" "$CNT_AGY_UNDERMIN" "$CNT_AGY_HUSK" "$CNT_AGY_SCOPE"
+fi
+printf 'backfill: new=%d already-in-ledger=%d already-in-vault=%d opt-out-skip=%d orphaned-skip=%d under-min=%d husk-skip=%d scope-skip=%d\n' \
+    "$CNT_NEW" "$CNT_LEDGER" "$CNT_INVAULT" "$CNT_OPTOUT" "$CNT_ORPHANED" "$CNT_UNDERMIN" "$CNT_HUSK" "$CNT_SCOPE"
 
 # Crystallization nudge: plain backfill writes
 # MECHANICAL notes (crystallized: false) — only the live end-session hook and the

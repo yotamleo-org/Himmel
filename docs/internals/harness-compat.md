@@ -472,6 +472,28 @@ Both Stop paths refresh one raw note in place per session and leave
 crystallization to a separate run. They use `python3` to serialize captures
 for the same session.
 
+**Backfill (`scripts/luna/backfill-sessions.sh`).** `--source` accepts
+`claude` (default), `codex`, `antigravity`, or `all` (comma-separated or
+repeatable) and prints per-harness counts (`backfill[<harness>]: ...`) plus the
+aggregate summary on both `--dry-run` and real runs. Every harness shares
+`scripts/lib/session-transcript.sh`, the same note path rules, the same
+already-in-vault `session_id` dedup, and the same ledger (`source:` is
+`<harness>-backfill`):
+
+| Harness | Default store | `session_id` | Captures |
+|---|---|---|---|
+| **Claude Code** | `~/.claude/projects/<slug>/*.jsonl` (`--projects-dir`) | `<basename>` | assistant text, shell commands |
+| **Codex** | `${CODEX_HOME:-~/.codex}/sessions/**/rollout-*.jsonl` (`--codex-sessions-dir`) | `session_meta.payload.id` | assistant messages, `tools.exec_command` and legacy shell calls |
+| **Antigravity** | `${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/<hash>/antigravity-acp/brain/<conv-id>/.system_generated/logs/{transcript_full.jsonl,transcript.jsonl}` (`--antigravity-dir`, prefers `transcript_full.jsonl`) | `<conv-id>` | model `PLANNER_RESPONSE` replies, `run_command` `args.CommandLine` |
+| **Hermes** | per-profile SQLite `<profile-dir>/state.db` (`~/.hermes/state.db` for `default`, `~/.hermes/profiles/<profile>/state.db` for named profiles) | not yet wired | live capture and backfill pending follow-up |
+
+The scope check runs first and fails closed (`scope-skip`): any session whose
+folder (including linked git worktree primaries, symlinks, `turn_context.cwd`,
+or `workspacePaths`) or profile is `salus`, PHI-marked (`.salus`,
+`.salus-profile`, `phi-roots`, or `egress-denylist`), or unknown (missing or
+relative `cwd`, unrecognized Antigravity profile hash, or unreadable PHI/profile
+config) is skipped and writes no note.
+
 **Caveats.** (1) The capture config path
 (`$CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json`)
 may be Codex-blind (the Codex setup writes elsewhere), so it can capture to a
