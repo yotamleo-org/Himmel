@@ -24,7 +24,8 @@ W="$(cd "$W" && pwd -P)" || exit 1
 trap 'rm -rf "$W"' EXIT
 export HOME="$W/home"
 mkdir -p "$HOME"
-unset HANDOVER_DIR USER_SLUG HIMMEL_BUCKET_DIR
+unset HANDOVER_DIR USER_SLUG HIMMEL_BUCKET_DIR HIMMEL_PROOF_STATE_DIR
+export PROOF_CHECK_TIMEOUT=2
 
 P="$W/primary"
 KIT="$P/scripts/handover/chief-kit"
@@ -62,7 +63,7 @@ put_check PRJ-4 2026-11-30 station 'echo marker-old; exit 2'
 put_check PRJ-6 2026-12-20 vm 'echo ran > ~/vm-ran; exit 0'
 put_check PRJ-7 2026-12-20 mac 'echo ran > ~/mac-ran; exit 0'
 put_check PRJ-8 2026-12-20 station 'sleep 30; exit 0'
-put_check PRJ-9 2026-12-20 station 'echo ran > ~/edited-ran; exit 0'
+put_check PRJ-9 2026-12-20 station 'echo committed; exit 2'
 put_check PRJ-11 2026-12-20 station 'echo ok; exit 0'
 put_check PRJ-12 2026-12-20 station 'echo ok; exit 0'
 put_check PRJ-13 2026-12-20 operator 'echo ran > ~/operator-ran; exit 0'
@@ -72,7 +73,7 @@ git init -q "$P"
 git -C "$P" add -A
 git -C "$P" -c user.name=t -c user.email=t@t commit -q -m fixture
 git -C "$P" update-ref refs/remotes/origin/main HEAD
-echo 'exit 0' >> "$CHECKS/PRJ-9.sh"
+put_check PRJ-9 2026-12-20 station 'echo ran > ~/edited-ran; exit 0'
 put_check PRJ-10 2026-12-20 station 'echo ran > ~/untracked-ran; exit 0'
 
 add_proof() { bash "$KIT/owe-real.sh" add --bucket "$BUCKET" --chief tester --kind proof --key "$1" --text "$1 live proof" >/dev/null; }
@@ -103,13 +104,13 @@ chief_n() {
         '[.[] | select(.key == $k and .chief == "proof-runner")] | length'
 }
 lines_n() { if [ -f "$JIRA_DIR/$1" ]; then grep -c "$2" "$JIRA_DIR/$1"; else echo 0; fi; }
-run_proofs() { (cd "$W" && HIMMEL_BUCKET_DIR="$BUCKET" PROOF_CHECK_TIMEOUT=2 LEAKED_SETTING=leak bash "$P/scripts/proof/run.sh" > "$W/out" 2>&1); }
+run_proofs() { (cd "$W" && HIMMEL_BUCKET_DIR="$BUCKET" LEAKED_SETTING=leak bash "$P/scripts/proof/run.sh" > "$W/out" 2>&1); }
 
 run_proofs
 check "the run exits 0" 0 "$?"
 check "PASS closes every proof row of the ticket" 0 "$(open_n PRJ-1)"
 check "PASS posts one PROOF line" 1 "$(lines_n PRJ-1 '^PROOF ')"
-check "the PROOF line names the kind-proof row, PASS and the kept output" 1 "$(lines_n PRJ-1 "^PROOF o2 PASS 2026-12-01 $HOME/.himmel/state/proof/runs/PRJ-1-2026-12-01-[0-9a-f]*-PASS\.log$")"
+check "the PROOF line names the kind-proof row, PASS and the kept output" 1 "$(lines_n PRJ-1 "^PROOF o2 PASS 2026-12-01 $HOME/.himmel/state/proof/runs/PRJ-1-o2-2026-12-01-[0-9a-f]*-PASS\.log$")"
 check "PASS leaves the chief step and the validate-proof row" "o4 o5" "$(bash "$KIT/owe-real.sh" list --bucket "$BUCKET" --json | jq -r '[.[] | select(.key == "PRJ-1") | .id] | join(" ")')"
 art="$(sed -n 's/^PROOF o2 PASS [^ ]* //p' "$JIRA_DIR/PRJ-1")"
 check "the kept output holds what the check printed" 1 "$(grep -c '^marker-pass$' "$art")"
@@ -143,12 +144,13 @@ done
 check "a vm, mac or operator check is never attempted" 0 "$(compgen -G "$HOME/*-ran" | grep -c .)"
 check "a check past its timeout closes nothing" 1 "$(open_n PRJ-8)"
 check "... and posts nothing" 0 "$(lines_n PRJ-8 .)"
-check "an edited check is not run" 1 "$(open_n PRJ-9)"
+check "an edited check is not run: the committed one is" 1 "$(open_n PRJ-9)"
 check "an untracked check is not run" 1 "$(open_n PRJ-10)"
 check "a check with no expires line is not run" 1 "$(open_n PRJ-14)"
 
 before="$(cksum < "$BUCKET/owed.jsonl")"
 run_proofs
+check "a second run exits 0" 0 "$?"
 check "a second run leaves the ledger as it was" "$before" "$(cksum < "$BUCKET/owed.jsonl")"
 check "a second FAIL posts no second line" 1 "$(lines_n PRJ-2 '^PROOF ')"
 OWE_NOW_EPOCH=$((OWE_NOW_EPOCH + 86400))
@@ -156,6 +158,18 @@ run_proofs
 check "a FAIL on the next day posts and wakes nothing more" "1 1" "$(lines_n PRJ-2 '^PROOF ') $(chief_n PRJ-2)"
 check "a check that expired since then puts its line on the chief's list" 1 "$(chief_n PRJ-3)"
 check "an older expired check keeps its one line" 1 "$(chief_n PRJ-4)"
+
+add_proof PRJ-12
+LATEST="$HOME/.himmel/state/proof/runs/PRJ-12-latest.log"
+rm -f "$LATEST"
+mkdir "$LATEST"
+run_proofs
+check "output that cannot be kept makes the run exit 1" 1 "$?"
+check "... closes nothing" 1 "$(open_n PRJ-12)"
+check "... and is never a FAIL" 0 "$(lines_n PRJ-12 ' FAIL ')"
+rmdir "$LATEST"
+run_proofs
+check "a later PASS keeps its own output file" 2 "$(sed -n 's/^PROOF .* //p' "$JIRA_DIR/PRJ-12" | sort -u | grep -c .)"
 
 add_step PRJ-11 proof
 add_step PRJ-11 proof

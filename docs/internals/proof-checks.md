@@ -36,8 +36,9 @@ A check runs from the primary checkout's root with a 60 second limit
 
 A proof obligation is an open row of `<bucket>/owed.jsonl` with a ticket key: kind `proof`
 with no action, or kind `step` with actor `proof`. Rows of a ticket with no check file are
-left untouched. A check runs only when the primary checkout's HEAD is on `origin/main` and
-the file is exactly the committed one.
+left untouched. Checks run only when the primary checkout's HEAD is on `origin/main`. The
+check is read from that commit, never from the worktree, and runs from a temporary copy: call
+repo files by their path from the checkout root, never from `$0`.
 
 | Result | Ticket | Owed rows |
 |---|---|---|
@@ -52,5 +53,5 @@ the expired report once per ticket and check content: change the check and it ca
 again. A result that could not be recorded leaves its row open and is tried on the next run.
 
 Output is kept under `~/.himmel/state/proof/runs/` (`HIMMEL_PROOF_STATE_DIR`), readable by
-the owner only: `<KEY>-<day>-<blob>-PASS|FAIL.log`, and `<KEY>-latest.log` for the newest
-run. The runner's own lines name the ticket and the result, never what a check printed.
+the owner only: `<KEY>-<row>-<day>-<blob>-PASS|FAIL|expired.log` for a reported result, and
+`<KEY>-latest.log` for the newest run. The runner's own lines name the ticket and the result, never what a check printed.
