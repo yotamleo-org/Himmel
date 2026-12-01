@@ -62,8 +62,7 @@
 # Defaults: root = handover_root; bucket = <root>/<user_slug>/himmel; sessions-dir
 # = <root>/../sessions; mirror = $HIMMEL_JIRA_MIRROR, else
 # ~/.himmel/state/jira-mirror/${JIRA_PROJECT_KEY:-HIMMEL}. --days is accepted and
-# ignored by the bucket pass. The archive, launch and cloud-briefs folders come from
-# scripts/lib/handover-path.sh (handover_subdir), never from a literal name here.
+# ignored by the bucket pass.
 # Test seams, each honoured only when LIBRARIAN_TEST_MODE=1: LIBRARIAN_PROC_DIR (/proc),
 # LIBRARIAN_HIMMEL_DIR (the primary checkout), LIBRARIAN_PRE_MOVE_HOOK (run as
 # `<hook> <group> <point>`: point 0 just before the group's recheck, n just before its
