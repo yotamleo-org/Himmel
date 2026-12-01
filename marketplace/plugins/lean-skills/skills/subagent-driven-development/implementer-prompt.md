@@ -8,8 +8,6 @@ Subagent (general-purpose):
   model: [MODEL — REQUIRED: choose per SKILL.md Model Selection; an omitted
          model silently inherits the session's most expensive one]
   prompt: |
-    ROUTE: implement
-
     You are implementing Task N: [task name]
 
     ## Task Description
@@ -88,7 +86,7 @@ Subagent (general-purpose):
 
     **How to escalate:** Report back with status BLOCKED or NEEDS_CONTEXT. Describe
     specifically what you're stuck on, what you've tried, and what kind of help you need.
-    The controller can provide more context, re-dispatch one rung up (the router's `+1` step in a himmel session),
+    The controller can provide more context, re-dispatch with a more capable model,
     or break the task into smaller pieces.
 
     ## Before Reporting Back: Self-Review

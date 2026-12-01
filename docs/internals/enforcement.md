@@ -4952,9 +4952,8 @@ Denies (exit 2, structured `permissionDecision: deny`) any dispatch whose
 `subagent_type` except `fork` (a fork inherits the parent model and ignores
 `model`). A typed agent (`Explore`, `Plan`, `judge-ro`, a plugin agent)
 is no longer exempt: an unnamed model silently bills the parent tier. This
-hook owns "a model must be named" and the route check (below); `guard-agent-model.sh` owns "the named model
-must not be blocked" and the judge and critic checks it keeps. The route check is the one question
-that needs the router, and only this hook asks it. The old
+hook owns "a model must be named"; `guard-agent-model.sh` owns "the named model
+must not be blocked" — neither repeats the other's check. The old
 `HIMMEL_REQUIRE_SUBAGENT_MODEL=1` opt-in is gone (deny is the default). It
 also denies a Haiku child on a type that keeps the Agent tool:
 a `model` naming Haiku (`haiku`, `claude-haiku-5-5`, any case) with
@@ -4973,17 +4972,6 @@ agent with no Agent tool (`edit-runner`, `Explore`) passes. Bypass for both:
 unparseable or empty stdin, a non-`Agent` tool, a non-object `tool_input` or a
 wrong-typed `model` / `subagent_type`. Not covered: a `Workflow` script's
 `agent()` dispatches (same seam gap as above).
-
-**The route check.** For an untyped, `general-purpose` or router-mapped typed helper this hook
-asks `node scripts/lanes/route.mjs verify --helper` (10 s watchdog) and denies only on a JSON
-answer that says the call differs from its route: a different model or effort (the deny names the
-replacement), no `ROUTE: <kind>` first line in the prompt (the deny lists the kinds), a router
-refusal, or no effort where the Agent tool offers the field (`HIMMEL_ROUTE_EFFORT_FIELD=1` with `CLAUDE_CODE_EFFORT_LEVEL` empty: a session whose effort variable is set sets every helper's effort, so the field is not required there). It
-never rewrites the call. A fork, an unmapped plugin type and a judge carrying `ESCALATION:` are not
-checked. A router that cannot run allows the call and writes one `unchecked` ledger row. Every deny
-names `ROUTE_GUARD_OK=1`, which skips the check and records one bypass row (a warning on stderr when the router could not record it). The launcher
-propagates the session facts the check reads (`HIMMEL_ROUTE_TRUST`, `HIMMEL_ROUTE_CLASS`,
-`HIMMEL_ROUTE_TICKET`, `HIMMEL_ROUTE_LEG`, `HIMMEL_ROUTE_EFFORT_FIELD`).
 Suite: `scripts/hooks/test-guard-subagent-model.sh`.
 
 ### `read-clamp.sh` — read-clamp PreToolUse hook

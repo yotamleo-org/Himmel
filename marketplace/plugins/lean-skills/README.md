@@ -84,17 +84,6 @@ hook or a CLAUDE.md rule that layers on top (see `inject-minerva-critic.sh`'s
 namespace-agnostic `grilling` routing for a worked example), not an edit to
 the copied file.
 
-### Fork delta: the ROUTE lines
-
-A himmel session denies an untyped helper call whose model or effort differs from its
-route (`guard-subagent-model.sh`, the route check), so the dispatch templates carry the
-route line a helper needs. The implementer prompt opens `ROUTE: implement`; the task
-reviewer, re-review and code reviewer prompts open `ROUTE: review`; the builder check
-opens `ROUTE: critic-spec`. The model advice in `subagent-driven-development`,
-`executing-plans` and `writing-plans` says that in a himmel session the router picks the
-model and a rung up is a `+1` step. Each file is a recorded `deviation=` row in
-`VENDORED.md`; a re-vendor must redo them.
-
 ### Known limitation: vendored prose still cites `superpowers:<name>`
 
 Several vendored `SKILL.md` files hand off to sibling skills using the

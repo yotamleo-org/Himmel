@@ -629,31 +629,32 @@ Dispatch a helper by its agent name (`subagent_type`) and still pass its
 `edit-runner` without `model: haiku` loses the Haiku exemption in
 `guard-implementor-dispatch.sh`. A named agent's row matches the `model:` and `effort:` lines in its
 `.claude/agents/<name>.md` frontmatter (`test-guard-agent-model.sh` checks it).
-Only the hard-call row of this table stays on `general-purpose`. A spec or plan critic round or a closure check is not a judge call: dispatch it as `general-purpose` on `sonnet` at high, its prompt opening `ROUTE: critic-spec` or `ROUTE: critic-plan` (minerva Stage 2 and Stage 4); `guard-agent-model.sh` denies one sent as `judge` or `judge-ro` on any model. The Fable deny in
+Only the hard-call row of this table stays on `general-purpose`. A spec or plan critic round or a closure check is not a judge call: dispatch it as `general-purpose` on `sonnet` at high (minerva Stage 2 and Stage 4); `guard-agent-model.sh` denies one sent as `judge` or `judge-ro` on any model. The Fable deny in
 `guard-agent-model.sh` reads the dispatch's `model`, so a `model: fable` agent
 definition would skip the `ESCALATION:` check. Pass `model: fable` and the
 `ESCALATION:` line on each such dispatch.
-An untyped or `general-purpose` helper opens its prompt with a first line `ROUTE: <kind>`
-(`node scripts/lanes/route.mjs routes` lists the kinds with the model and effort each runs at).
-`guard-subagent-model.sh` asks the router and denies a call whose model or effort differs from
-its route, naming the replacement; a call with no ROUTE line is denied with the kind list. Where
-the Agent tool offers an effort field, pass the effort the route names. One rung more than the
-route needs the step form `ROUTE: <kind> +1 evidence:<absolute path of a failed check or of
-this ticket's previous leg document>`. An effort equal to the named agent's own `effort:`
-frontmatter, such as `judge` at `high`, is the route.
+A non-judge dispatch on an Opus model that sets effort to `high`, `xhigh` or `max` with no
+`EFFORT: <reason>` (or `ESCALATION: <reason>`) line in its prompt is denied by
+`guard-agent-model.sh` (same reason test as `TIER:`); a `TIER:` line alone does not rescue it.
+A dispatch on any other model at those efforts with no `EFFORT:` line draws a warning only,
+and so does an Opus dispatch with no effort set at all (it inherits the session's effort): set
+`effort: medium` on the call. An effort equal to the named agent's own `effort:` frontmatter,
+such as `judge` at `high`, draws no warning.
 
-A `general-purpose`, `claude` (the catch-all) or untyped helper runs the model its ROUTE line
-names, Sonnet (Sonnet 5.5) for most kinds. The hard call is the exception: `ROUTE: hard-call`
-needs an authority, and a Fable dispatch still carries `ESCALATION: <reason>`. The
-types under the old Sonnet default are the `default_sonnet_agent_types` list in
+A `general-purpose`, `claude` (the catch-all) or untyped helper defaults to `sonnet` (Sonnet 5.5). Dispatched
+on an Opus model with no escalation line (`TIER: <reason>` or `ESCALATION: <reason>`
+in its prompt), `guard-agent-model.sh` denies it and names `model: sonnet`; the
+reason must pass the same length and placeholder test as `ESCALATION:`. The types
+under this default are the `default_sonnet_agent_types` list in
 `scripts/guardrails/agent-model-policy.json`; it names the helpers `brief-drafter`,
-`ticket-auditor`, `page-reviewer`, `comment-sicko`, `edit-runner` and `haiku-worker`. A typed
-agent the table maps needs no ROUTE line: its own pin is its route. The operator's audit and
-docs rulings below keep those classes on Opus through their ROUTE kinds (`audit`, `docs`,
-`critic-spec`), not through a default.
+`ticket-auditor`, `page-reviewer`, `comment-sicko`, `edit-runner` and `haiku-worker`
+too, so an Opus dispatch of any of them with no `TIER:` or `ESCALATION:` line is
+denied. The operator's audit and docs rulings below keep those classes on Opus
+through a usable `TIER:` line, not through a default.
 
-Any other helper type (`Explore`, `Plan` and the like) is not checked by the route check; Opus
-is for the one hard call.
+Any other helper type (`Explore`, `Plan` and the like) dispatched on an Opus model with no
+`TIER: <reason>` line draws a warning from `guard-agent-model.sh` (warn only, never a deny).
+Opus is for the one hard call: put the reason on that line.
 
 **Operator-ruled Opus classes.** The table is not the whole rule.
 Standing operator rulings keep four helper classes on Opus at high effort, and
@@ -671,18 +672,20 @@ The rules:
    `general-purpose`, not as a named agent. The named agents' rows above stay as
    they are: 9 of 29 Opus helper dispatches from 2026-11-01 to 2026-11-05 were a named agent
    (`ticket-auditor`, `page-reviewer`, `brief-drafter`, `edit-runner`) passed
-   `model: opus`, which contradicts its own row. Open the prompt with the ROUTE line of the class (`ROUTE: audit`, `ROUTE: docs`,
-   `ROUTE: critic-spec`), which the router already runs at Opus and high.
+   `model: opus`, which contradicts its own row. Put `TIER: operator-ruling
+   <decision or ruling> (<class>)` and `EFFORT: operator-ruling, <class> runs at
+   high` in the prompt so both warnings pass with a real reason.
 2. **One audit per question per window.** Before dispatching an audit, list
    the state repo's `specs/audits/` and query it for the same question and
    window. If another chief already has a report, read it and do not dispatch a
    second. On 2026-11-02 two chiefs each paid for a spend audit of overlapping
    windows (7.14 and 6.73 $-eq).
 3. **A research read that is not an audit, docs work, a mockup or a spec
-   critic goes to `general-purpose` and opens `ROUTE: research`.** Reading a Slack
-   thread and an upstream repo to judge a proposal cost 7.70 $-eq on Opus (2026-11-04).
-   The router runs it on Sonnet at medium; one rung more needs the `+1 evidence:` form.
-   Opus stays for the one hard call.
+   critic goes to `general-purpose` on `sonnet` at high.** Reading a Slack
+   thread and an upstream repo to judge a proposal cost 7.70 $-eq on Opus with
+   no `TIER:` line (2026-11-04). Add `EFFORT: high, a research read needs depth`
+   (or a better reason) because high effort draws its own warning. Opus stays
+   for the one hard call.
 
 A native worker launched with no model runs `claude-sonnet-5-5`; a named Opus launch needs its Tier line, and a
 release manager runs at `medium` (`HIMMEL_RM_EFFORT` overrides) and a `--judge` launch at `medium` unless its brief

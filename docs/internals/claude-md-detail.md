@@ -82,27 +82,11 @@ rules it is a fresh child.
 
 **The prompt markers.** `guard-agent-model.sh` reads lines of their own in the
 dispatch prompt, each with a real reason (not empty, not a placeholder such as
-`test` or `n/a`). A Fable dispatch, and a judge whose model is overridden off
-Opus, are denied without `ESCALATION: <reason>` (a Fable dispatch also opens
-`ROUTE: hard-call <authority>`); a Sonnet judge re-judging a later push whose delta
-class is finding carries `DELTA-JUDGE: <head sha>`. Which model and effort a helper runs at is
-no longer a marker question: the route line below answers it, and the old `TIER:`
-and `EFFORT:` lines are not read. [enforced: guard-agent-model]
-
-**The route line (decision 1618).** An untyped or `general-purpose` helper's prompt opens, on
-its first line, `ROUTE: <kind>`; `node scripts/lanes/route.mjs routes` lists the kinds
-and the model and effort each one runs at. `guard-subagent-model.sh` asks the router
-and denies a call whose model or effort differs from its route, never rewriting the
-call; the deny names the replacement. A call with no ROUTE line is denied with the
-kind list. A fork, a typed agent the table maps (it needs no ROUTE line, its own pin
-is its route), an unmapped plugin type and a judge carrying `ESCALATION:` are not
-checked. The judge and hard-call forms keep their markers (`DELTA-JUDGE:` for a
-judge's delta pass, `ESCALATION:` for a hard call). One rung up is the step form
-`ROUTE: <kind> +1 evidence:<absolute path of a failed check or of this ticket's
-previous leg document>`. Where the Agent tool has no effort field the check skips the
-effort. The check fails open: a router that cannot run allows the call and leaves one
-`unchecked` row. `ROUTE_GUARD_OK=1` in the launching shell skips it and records one
-bypass row. [enforced: guard-subagent-model, guard-agent-model]
+`test` or `n/a`). A general-purpose or untyped helper on Opus is denied without
+`TIER: <reason>` or `ESCALATION: <reason>`; a Fable dispatch, and a judge whose
+model is overridden off Opus, are denied without `ESCALATION: <reason>`; an Opus
+dispatch at high effort or above is denied without `EFFORT: <reason>` or
+`ESCALATION: <reason>`. [enforced: guard-agent-model]
 
 **A subagent earns its place by isolation, parallelism or a fresh view** —
 nothing else pays for its context, tokens and lossy hand-off. Signal to
