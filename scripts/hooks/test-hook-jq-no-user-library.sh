@@ -66,6 +66,11 @@ SKIP=0
 ok() { PASS=$((PASS + 1)); echo "ok   $1"; }
 bad() { FAILN=$((FAILN + 1)); echo "FAIL $1: $2"; }
 skip() { SKIP=$((SKIP + 1)); echo "skip $1: $2"; }
+has_text() {
+    local text=$1
+    shift
+    grep -q "$@" <<<"$text"
+}
 
 want() {
     [ -z "$ONLY" ] && return 0
@@ -1064,7 +1069,7 @@ w_rows() {
         new_home; home=$HOME_OUT
         out=$(env -i HOME="$home" PATH="$T/nojq" "$BASH_BIN" "$RUN_ROOT/scripts/hooks/block-git-stash.sh" < "$T/payloads/pre-bash-stash.json" 2>&1)
         local nrc=$?
-        if [ "$nrc" = 2 ] && printf '%s' "$out" | grep -q 'jq not on PATH'; then
+        if [ "$nrc" = 2 ] && has_text "$out" 'jq not on PATH'; then
             ok "N1 block-git-stash.sh with no jq on PATH prints its own jq-missing text and exits 2"
         else
             bad N1 "rc=$nrc out=$out"
@@ -1208,7 +1213,7 @@ m_rows() {
             grep -v -F "$FRAGMENT" "$m1/$scg" > "$m1/$scg.tmp" && mv "$m1/$scg.tmp" "$m1/$scg"
             if s_check Sc "$m1" "$scg" pre-bash-stash - - dynamic; then
                 bad Sc "the copy with its load line removed still passes"
-            elif printf '%s' "$S_WHY" | grep -q "saw HOME=$T/homes/"; then
+            elif has_text "$S_WHY" "saw HOME=$T/homes/"; then
                 ok "Sc the S row passes on an unmodified copy and fails with the scratch HOME in its spy log once the load line is removed"
             else
                 bad Sc "the stripped copy failed, but not with the scratch HOME in its spy log: $S_WHY"
@@ -1229,7 +1234,7 @@ r6_problems() {
             [ -n "$sp" ] || continue
             case "$sp" in \#*) continue ;; esac
             [ "$sr" = pending ] && continue
-            if printf '%s\n' "$list" | grep -q -x -F "$sp" && ! printf '%s\n' "$list" | grep -q -x -F "$wrapper"; then
+            if has_text "$list" -x -F "$sp" && ! has_text "$list" -x -F "$wrapper"; then
                 echo "R6 $sp is on the $lname list and the wrapper is not"
             fi
         done < "$T/sites.tsv"
@@ -1248,7 +1253,7 @@ r6_rows() {
         grep -v -F 'scripts/hooks/lib/hook-jq.sh' "$RUN_ROOT/scripts/adopt.sh" | sed 's#^PORTABLE_FILES=($#PORTABLE_FILES=(\n  scripts/hooks/block-git-stash.sh#' > "$a"
         grep -v -F 'scripts/hooks/lib/hook-jq.sh' "$RUN_ROOT/scripts/himmelctl/lib/standalone-bundle.js" | sed "s#^const BUNDLE_FILES_POSIX = \[\$#const BUNDLE_FILES_POSIX = [\n  'scripts/hooks/block-git-stash.sh',#" > "$b"
         out=$(r6_problems "$a" "$b")
-        if printf '%s' "$out" | grep -q 'on the adopt list' && printf '%s' "$out" | grep -q 'on the bundle list'; then
+        if has_text "$out" 'on the adopt list' && has_text "$out" 'on the bundle list'; then
             ok "R6c a routed file on a copy of each list with no wrapper line is refused on both"
         else
             bad R6c "the control did not refuse both lists: $out"
@@ -1349,7 +1354,7 @@ lc_l2_hits() {
     want "Lc:$2" || return 0
     local out
     out=$(lint_at "$FXR" l2 "scripts/hooks/$1.sh")
-    if printf '%s' "$out" | grep -q ":$3:"; then ok "Lc:$2 L2 shape $3 matches it"; else bad "Lc:$2" "L2 shape $3 did not match scripts/hooks/$1.sh (got: $out)"; fi
+    if has_text "$out" ":$3:"; then ok "Lc:$2 L2 shape $3 matches it"; else bad "Lc:$2" "L2 shape $3 did not match scripts/hooks/$1.sh (got: $out)"; fi
 }
 lc_l2_clean() {
     want "Lc:$2" || return 0
@@ -1424,7 +1429,7 @@ lc_rows() {
     printf '%s\n' "import { spawnSync } from 'node:child_process';" "spawnSync('jq', ['-n', '1']);" | fx scripts/hooks/mjs-spawn.mjs
     if want Lc:mjs-spawn; then
         out=$(lint_at "$FXR" l2js scripts/hooks/mjs-spawn.mjs)
-        if printf '%s' "$out" | grep -q ':js:'; then ok "Lc:mjs-spawn L2 matches an .mjs that spawns jq"; else bad Lc:mjs-spawn "no match: $out"; fi
+        if has_text "$out" ':js:'; then ok "Lc:mjs-spawn L2 matches an .mjs that spawns jq"; else bad Lc:mjs-spawn "no match: $out"; fi
     fi
     printf '%s\n' 'for w in "xargs jq" '"'"'env jq'"'"'; do :; done' 'echo "xargs jq"' 'v=$(jq -n 1)' 'command -v jq >/dev/null' 'jq -r . <<<"$v"' | mk wordlist
     lc_l2_clean wordlist wordlist-no-match
@@ -1442,7 +1447,7 @@ lc_rows() {
         want "Lc:$1" || return 0
         local o
         o=$(lint_at "$2" l5 "$2/children.tsv" "$2/sites.tsv")
-        if printf '%s' "$o" | grep -q "$3"; then ok "Lc:$1 L5 refuses it"; else bad "Lc:$1" "L5 output did not match '$3': $o"; fi
+        if has_text "$o" "$3"; then ok "Lc:$1 L5 refuses it"; else bad "Lc:$1" "L5 output did not match '$3': $o"; fi
     }
     l56_tree "$FXR/t-literal" <<'EOF'
 bash scripts/x/child.sh
@@ -1469,7 +1474,7 @@ EOF
     { good_head other; echo 'jq -n 1 >/dev/null'; } > "$FXR/t-unlisted/scripts/hooks/other.sh"
     if want Lc:l6-unlisted; then
         o=$(lint_at "$FXR/t-unlisted" l6 "$FXR/t-unlisted/sites.tsv" "$FXR/t-unlisted/children.tsv")
-        if printf '%s' "$o" | grep -q 'no SITES row scripts/hooks/other.sh'; then ok "Lc:l6-unlisted L6 refuses an in-scope file with no SITES row"; else bad Lc:l6-unlisted "got: $o"; fi
+        if has_text "$o" 'no SITES row scripts/hooks/other.sh'; then ok "Lc:l6-unlisted L6 refuses an in-scope file with no SITES row"; else bad Lc:l6-unlisted "got: $o"; fi
     fi
     l56_tree "$FXR/t-clean" <<'EOF'
 :
@@ -1498,7 +1503,7 @@ q1_row() {
     grep -v -F "$FRAGMENT" "$ROOT/$g" > "$q/$g.tmp"
     mv "$q/$g.tmp" "$q/$g"
     out1=$(HOOKJQ_NESTED=1 bash "$SELF" --root "$q" --only "L1,S:$g" 2>&1)
-    if printf '%s' "$out1" | grep -q "^FAIL L1: .*$g" && printf '%s' "$out1" | grep -q "^FAIL S:$g" && ! printf '%s' "$out2" | grep -q '^FAIL'; then
+    if has_text "$out1" "^FAIL L1: .*$g" && has_text "$out1" "^FAIL S:$g" && ! has_text "$out2" '^FAIL'; then
         ok "Q1 --root on a copy with one load line removed fails L1 and that file's S row; the intact copy stays green"
     else
         bad Q1 "stripped copy: $(echo "$out1" | tr '\n' ';') / intact copy: $(echo "$out2" | tr '\n' ';')"
