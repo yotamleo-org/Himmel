@@ -87,6 +87,7 @@ mutated=yes
 if cmp -s "$SCRIPT" "$CHECKOUT_DIR/scripts/himmel-update.sh"; then mutated=no; fi
 assert_eq "the mutation changed the copy" "yes" "$mutated"
 run_only_marketplace
+assert_eq "mutated copy: runs to a clean exit" "0" "$rc"
 assert_eq "mutated copy: no marketplace update call is recorded" "" "$calls"
 
 echo
