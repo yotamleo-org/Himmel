@@ -146,8 +146,13 @@ bash scripts/t3/provider-instances.sh --apply --settings-file ~/.t3/userdata/set
 The default `--dry-run` prints a diff and the ids to add to
 `.t3.instance_narrow` in `~/.himmel/config.json`: each `claudeAgent_<profile>` the settings carry,
 each `_relay` copy, and every other enabled non-`claudeAgent` instance in the proposed
-settings (the script never writes that
-file; `guard-t3-thread-tools.sh` refuses bypass instances, ids off the optional
+settings. It also names the built-ins `codex` and `claudeAgent`, once each, with or
+without an entry: T3 enables exactly those two when unconfigured
+(`DEFAULT_ENABLED_DEFAULT_INSTANCES` in pingdotgg/t3code `c621d5fe`,
+`packages/contracts/src/settings.ts`). One is left off only when its entry has
+`enabled: false` or `config.enabled: false` (`resolveProviderInstanceEnabled`, same file);
+no `codex` entry is written for the list (the script never writes the
+config file; `guard-t3-thread-tools.sh` refuses bypass instances, ids off the optional
 `.t3.instance_narrow`, and every id when its config,
 T3's settings or the harness registry cannot be read; see `docs/internals/enforcement.md`).
 `--apply` first copies the file to `<file>.bak.<UTC stamp>`, then replaces it
