@@ -650,7 +650,9 @@ fi
 # below the floor rejects at parse time -- refuse here, naming the version,
 # instead of arming a session that never starts.
 claude_floor_gate headed-arm.sh "$DRY_RUN" "$CLAUDE_CLI" || exit 2
-LAUNCH_ARGV=("$LAUNCHER" --model "$MODEL" --autocompact "$AUTOCOMPACT" -n "$NAME" "load $DOC and continue")
+_effort_args=()
+[ -z "${WORKER_SESSION_EFFORT_FLAG:-}" ] || _effort_args=(--effort "$WORKER_SESSION_EFFORT_FLAG")
+LAUNCH_ARGV=("$LAUNCHER" --model "$MODEL" ${_effort_args[@]+"${_effort_args[@]}"} --autocompact "$AUTOCOMPACT" -n "$NAME" "load $DOC and continue")
 # A chief arm runs under the lean `chief` plugin profile (the
 # floor only, trimmed tools). A worker arm reaches here through
 # worker-claude-launcher.sh, which already prepends its own --settings, so only
