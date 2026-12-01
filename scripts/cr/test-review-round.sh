@@ -485,6 +485,7 @@ assert_has "$err" "$s4_prompt" "R1 an agreed crit prints the R8 prompt too"
 s4_open s4-settled imp fixed
 TW_SEV=crit; real_row s4-settled "$head_a" s4-b disproved; shapes
 s4_start s4-settled
+assert_eq "$rc" "0" "R2 the start itself succeeds"
 assert_lacks "$err" "ROUND-3 CAP" "R2 only fixed and disproved findings: no prompt"
 
 s4_open s4-amend imp ""
@@ -492,11 +493,13 @@ s4_start s4-amend
 assert_has "$err" "$s4_prompt" "R4 an open imp prints the prompt before the amend"
 s4_amend s4-amend verdict=fixed
 s4_start s4-amend
+assert_eq "$rc" "0" "R4 the start after the amend succeeds"
 assert_lacks "$err" "ROUND-3 CAP" "R4 a signed amend to fixed: no prompt after it"
 
 s4_open s4-lower imp ""
 s4_amend s4-lower severity=sug
 s4_start s4-lower
+assert_eq "$rc" "0" "R5 the start itself succeeds"
 assert_lacks "$err" "ROUND-3 CAP" "R5 a signed amend lowering the imp to sug: no prompt"
 git -C "$repo" checkout -q main 2>/dev/null
 
