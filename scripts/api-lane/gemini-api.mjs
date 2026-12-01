@@ -33,6 +33,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { evaluate, loadMatrix } from '../guardrails/egress-matrix-eval.mjs';
 import { configuredAccount, creditState } from '../lib/api-credit-state.mjs';
+import { admitPrivate, DEFAULT_BASE_URL, stationEgressEnv } from '../lib/google-private-egress.mjs';
 
 const require = createRequire(import.meta.url);
 const { phiListPaths } = require('../guardrails/phi-list-paths.cjs');
@@ -40,7 +41,6 @@ const { phiListPaths } = require('../guardrails/phi-list-paths.cjs');
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const MAX_PROMPT = 8 * 1024 * 1024;
 const MAX_GOOGLE_CAP = 75000000n;
-const DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta';
 const MAX_OUT_CAP = 65536;
 const MIN_OUT = 16;
 const EFFORTS = ['minimal', 'low', 'medium', 'high'];
@@ -68,7 +68,7 @@ export function checkModel(model) {
 }
 
 function parseArgs(argv) {
-  const o = { prompt: undefined, model: '', budget: '', corpus: '', purpose: '', format: 'text', effort: '', sysFile: '', p: false };
+  const o = { prompt: undefined, model: '', budget: '', corpora: [], purpose: '', format: 'text', effort: '', sysFile: '', p: false };
   const value = (i, flag) => {
     const v = argv[i + 1];
     if (v === undefined || v.startsWith('--')) refuse(`${flag} needs a value`);
@@ -81,7 +81,7 @@ function parseArgs(argv) {
       if (argv[i + 1] !== undefined && !argv[i + 1].startsWith('--')) o.prompt = argv[++i];
     } else if (a === '--model') o.model = value(i++, a);
     else if (a === '--max-budget-usd') o.budget = value(i++, a);
-    else if (a === '--corpus') o.corpus = value(i++, a);
+    else if (a === '--corpus') o.corpora.push(value(i++, a));
     else if (a === '--purpose') o.purpose = value(i++, a);
     else if (a === '--output-format') o.format = value(i++, a);
     else if (a === '--effort') o.effort = value(i++, a);
@@ -89,7 +89,8 @@ function parseArgs(argv) {
     else refuse(`unsupported flag ${a.slice(0, 40)}`);
   }
   if (!o.p) refuse('-p is required');
-  if (!o.corpus) refuse('--corpus is required');
+  if (!o.corpora.length) refuse('--corpus is required');
+  o.corpora = [...new Set(o.corpora)];
   if (!o.purpose) refuse('--purpose is required');
   if (!['text', 'json'].includes(o.format)) refuse('--output-format must be text or json');
   if (o.effort && !EFFORTS.includes(o.effort)) refuse(`--effort must be one of ${EFFORTS.join(', ')}`);
@@ -410,20 +411,19 @@ function resolveGuardRoots(env) {
   return { lunaRoots, handoverRoots };
 }
 
-export function checkEgress({ corpus, purpose, provider, texts, files = [], env = process.env }) {
-  if (!corpus) refuse('--corpus is required');
-  if (!purpose) refuse('--purpose is required');
+export function checkEgress({ corpora, purpose, provider, texts, files = [], env }) {
   let matrix;
   try { matrix = loadMatrix(); } catch { refuse('egress: matrix is unreadable'); }
-  if (!matrix?.corpora || !Object.hasOwn(matrix.corpora, corpus)) refuse(`egress: unknown corpus ${corpus}`);
   if (!Array.isArray(matrix.purposes) || !matrix.purposes.includes(purpose)) refuse(`egress: unknown purpose ${purpose}`);
   const checkCell = (c, why = '') => {
     const { verdict, note } = evaluate(matrix, c, provider, purpose);
-    if (verdict !== 'allow') {
-      refuse(`egress denied${why ? ` (${why})` : ''}: ${c} x ${provider} x ${purpose} is ${verdict}${note ? ` (${note.slice(0, 120)})` : ''}`);
-    }
+    if (verdict === 'allow' || (verdict === 'conditional' && corpora.includes(c))) return;
+    refuse(`egress denied${why ? ` (${why})` : ''}: ${c} x ${provider} x ${purpose} is ${verdict}${note ? ` (${note.slice(0, 120)})` : ''}`);
   };
-  checkCell(corpus);
+  for (const corpus of corpora) {
+    if (!matrix?.corpora || !Object.hasOwn(matrix.corpora, corpus)) refuse(`egress: unknown corpus ${corpus}`);
+    checkCell(corpus);
+  }
 
   const phiRoots = collectPhiRoots(env);
   const { lunaRoots, handoverRoots } = resolveGuardRoots(env);
@@ -631,6 +631,9 @@ async function main() {
   const env = process.env;
   const ctx = launchContext(env, o.model);
   const { letter, timeoutS, apiBase } = ctx;
+  const stationBase = env.HIMMEL_GEMINI_BASE_URL || DEFAULT_BASE_URL;
+  const guard = { corpora: o.corpora, purpose: o.purpose, provider: 'google-gemini-api',
+    env: stationEgressEnv(env, stationBase, refuse) };
 
   const prompt = o.prompt ?? await readStdin();
   if (Buffer.byteLength(prompt) > MAX_PROMPT) refuse('prompt over 8 MiB');
@@ -639,26 +642,28 @@ async function main() {
   let sysReal = '';
   if (o.sysFile) {
     const read = readInputFile(o.sysFile, '--append-system-prompt-file', (real) => {
-      checkEgress({ corpus: o.corpus, purpose: o.purpose, provider: 'google-gemini-api', texts: [], files: [o.sysFile, real], env });
+      checkEgress({ ...guard, texts: [], files: [o.sysFile, real] });
     });
     sysReal = read.real;
     system = read.text;
   }
 
-  checkEgress({
-    corpus: o.corpus, purpose: o.purpose, provider: 'google-gemini-api',
-    texts: [system, prompt], files: o.sysFile ? [o.sysFile, sysReal] : [], env,
-  });
+  const files = o.sysFile ? [o.sysFile, sysReal] : [];
+  checkEgress({ ...guard, texts: [system, prompt], files });
+
+  const bytes = Buffer.byteLength(system) + Buffer.byteLength(prompt);
+  const jobId = `gemini-${Date.now()}-${process.pid}`;
+  admitPrivate({ ...guard, account: letter, bytes, items: 1, jobId, baseUrl: stationBase,
+    inputDirs: [process.cwd(), ...files.map((file) => dirname(resolve(file)))], env, refuse });
 
   const { ledgerEnv, key, price } = ctx.load();
   if (o.effort && !price.effort) refuse(`--effort is not supported for model ${o.model}`);
-  const inputUpper = BigInt(Buffer.byteLength(system) + Buffer.byteLength(prompt) + 256);
+  const inputUpper = BigInt(bytes + 256);
   const room = o.budgetMicro * 1000n - inputUpper * price.input;
   let maxOut = room > 0n && price.output > 0n ? room / price.output : 0n;
   if (maxOut > BigInt(MAX_OUT_CAP)) maxOut = BigInt(MAX_OUT_CAP);
   if (maxOut < BigInt(MIN_OUT)) refuse('budget too small for this prompt and model');
 
-  const jobId = `gemini-${Date.now()}-${process.pid}`;
   reserve(ledgerEnv, jobId, o.budgetMicro);
 
   const body = { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: Number(maxOut) } };

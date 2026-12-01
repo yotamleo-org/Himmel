@@ -24,7 +24,9 @@
 //        2 a refusal before any request; 6 the key was rejected (on create or poll);
 //        124 the wait timed out.
 import { createHash } from 'node:crypto';
+import { dirname, resolve } from 'node:path';
 import { creditState } from '../lib/api-credit-state.mjs';
+import { admitPrivate, DEFAULT_BASE_URL, stationEgressEnv } from '../lib/google-private-egress.mjs';
 import {
   Refusal, checkEgress, checkModel, finish, keyRejected, launchContext, microText, oneLine, out, parseBudget,
   readInputFile, refuse, reserve, textOf, unknownNote, usageOf, warnLedger, warnSettle,
@@ -35,18 +37,20 @@ const MIN_OUT = 16;
 const FILE_REF_RE = /^files\/[A-Za-z0-9_-]{1,128}$/;
 
 function parseArgs(argv) {
-  const o = { file: '', model: '', budget: '', corpus: '', purpose: '' };
+  const o = { file: '', model: '', budget: '', corpora: [], purpose: '' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    const flags = { '--requests-file': 'file', '--model': 'model', '--max-budget-usd': 'budget', '--corpus': 'corpus', '--purpose': 'purpose' };
+    const flags = { '--requests-file': 'file', '--model': 'model', '--max-budget-usd': 'budget', '--corpus': 'corpora', '--purpose': 'purpose' };
     const flag = Object.hasOwn(flags, a) ? flags[a] : undefined;
     if (!flag) refuse(`unsupported flag ${a.slice(0, 40)}`);
     const v = argv[++i];
     if (v === undefined || v.startsWith('--')) refuse(`${a} needs a value`);
-    o[flag] = v;
+    if (flag === 'corpora') o.corpora.push(v);
+    else o[flag] = v;
   }
   if (!o.file) refuse('--requests-file is required');
-  if (!o.corpus) refuse('--corpus is required');
+  if (!o.corpora.length) refuse('--corpus is required');
+  o.corpora = [...new Set(o.corpora)];
   if (!o.purpose) refuse('--purpose is required');
   checkModel(o.model);
   o.budgetMicro = parseBudget(o.budget);
@@ -89,25 +93,29 @@ async function main() {
   const env = process.env;
   const ctx = launchContext(env, o.model);
   const { letter, timeoutS, apiBase } = ctx;
+  const stationBase = env.HIMMEL_GEMINI_BASE_URL || DEFAULT_BASE_URL;
+  const guard = { corpora: o.corpora, purpose: o.purpose, provider: 'google-gemini-batch',
+    env: stationEgressEnv(env, stationBase, refuse) };
   const { real: realFile, text: reqText } = readInputFile(o.file, '--requests-file', (real) => {
-    checkEgress({ corpus: o.corpus, purpose: o.purpose, provider: 'google-gemini-batch', texts: [], files: [o.file, real], env });
+    checkEgress({ ...guard, texts: [], files: [o.file, real] });
   });
   const items = parseRequests(reqText);
-  checkEgress({
-    corpus: o.corpus, purpose: o.purpose, provider: 'google-gemini-batch',
-    texts: items.flatMap((it) => [it.key, it.prompt]), files: [o.file, realFile], env,
-  });
+  checkEgress({ ...guard, texts: items.flatMap((it) => [it.key, it.prompt]), files: [o.file, realFile] });
+  const bytes = items.reduce((total, item) => total + Buffer.byteLength(item.prompt), 0);
+  const jobId = `gemini-batch-${Date.now()}-${process.pid}`;
+  admitPrivate({ ...guard, account: letter, bytes, items: items.length, jobId, baseUrl: stationBase,
+    inputDirs: [process.cwd(), dirname(resolve(o.file)), dirname(realFile)], env, refuse });
   const { ledgerEnv, key, price } = ctx.load();
 
-  const inputUpper = items.reduce((n, it) => n + BigInt(Buffer.byteLength(it.prompt) + 256), 0n);
+  const inputUpper = BigInt(bytes + items.length * 256);
   const room = o.budgetMicro * 1000n - inputUpper * price.batchInput;
   let maxOut = room > 0n && price.batchOutput > 0n ? room / (BigInt(items.length) * price.batchOutput) : 0n;
   if (maxOut > BigInt(MAX_OUT_CAP)) maxOut = BigInt(MAX_OUT_CAP);
   if (maxOut < BigInt(MIN_OUT)) refuse('budget too small for these prompts and model');
 
-  const jobId = `gemini-batch-${Date.now()}-${process.pid}`;
+  const corpus = o.corpora.length === 1 ? o.corpora[0] : [...o.corpora].sort();
   const intent = createHash('sha256')
-    .update(JSON.stringify({ model: o.model, corpus: o.corpus, purpose: o.purpose, items }))
+    .update(JSON.stringify({ model: o.model, corpus, purpose: o.purpose, items }))
     .digest('hex');
   reserve(ledgerEnv, jobId, o.budgetMicro, { kind: 'batch', intent });
 

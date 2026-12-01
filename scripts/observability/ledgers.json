@@ -82,6 +82,19 @@
       "grandfathered": true
     },
     {
+      "id": "google-private-egress",
+      "default_path": "~/.himmel/google-private-egress.jsonl",
+      "override_env": "",
+      "writer": "scripts/lib/google-private-egress.mjs",
+      "readers": [],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded (audit trail)",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false
+    },
+    {
       "id": "classifier-denials",
       "default_path": "~/.himmel/state/classifier-denials.jsonl",
       "override_env": "HIMMEL_CLASSIFIER_DENIALS_LOG",
