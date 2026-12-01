@@ -661,6 +661,14 @@ test('a salus-corpus payload refuses even with --corpus himmel-code before any r
   assert.equal(r8.code, 2, r8.stderr);
   assert.match(r8.stderr, /refused: egress/);
 
+  const r8b = await f.run(['-p', `say "don't" then '${spacedNote}'`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r8b.code, 2, r8b.stderr);
+  assert.match(r8b.stderr, /refused: egress/);
+
+  const r8c = await f.run(['-p', `don't read "${aposNote}"`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r8c.code, 2, r8c.stderr);
+  assert.match(r8c.stderr, /refused: egress/);
+
   const bsPhi = join(f.dir, 'phi\\vault');
   mkdirSync(bsPhi, { recursive: true });
   writeFileSync(join(phiConf, 'phi-roots'), `${phiRoot}\n${bsPhi}\n`);
@@ -713,6 +721,12 @@ test('a symlinked key file is refused without following the symlink', () => with
   const rBatch = await f.batch(bargs(dirPath));
   assert.equal(rBatch.code, 2);
   assert.match(rBatch.stderr, /refused: --requests-file is not a regular file/);
+
+  const badUtf8 = join(f.dir, 'bad-utf8.txt');
+  writeFileSync(badUtf8, Buffer.from([0xff, 0xfe, 0xfd]));
+  const rBadUtf8 = await f.run([...args(), '--append-system-prompt-file', badUtf8]);
+  assert.equal(rBadUtf8.code, 2);
+  assert.match(rBadUtf8.stderr, /refused: --append-system-prompt-file is not valid UTF-8/);
 }));
 
 test('Google roster requires enforce_budget true and cap_usd at or under 75.000000', async () => {
@@ -868,7 +882,7 @@ test('batch: deletes any files/ reference in a response in finally and reports a
   await withBatch({
     responder: (req) => {
       if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) {
-        return [400, { error: { code: 400, message: 'bad request', details: [{ responsesFile: 'files/not-ours-400' }] } }];
+        return [400, { error: { code: 400, message: 'bad request' }, response: { responsesFile: 'files/not-ours-400' } }];
       }
       return [404, { error: { message: 'not found' } }];
     },

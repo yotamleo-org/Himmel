@@ -25,7 +25,7 @@
 // Exit:  0 the response completed; 1 the call failed or the response was incomplete (cost settled where known);
 //        2 a refusal before any request; 6 the account's key was rejected;
 //        124 the call timed out (cost unknown, the reservation is marked unknown).
-import { closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readlinkSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -109,6 +109,20 @@ async function readStdin() {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+function readFdBounded(fd, maxBytes, overMsg) {
+  const chunks = [];
+  let total = 0;
+  const scratch = Buffer.allocUnsafe(Math.min(65536, maxBytes + 1));
+  for (;;) {
+    const n = readSync(fd, scratch, 0, Math.min(scratch.length, maxBytes + 1 - total), null);
+    if (n === 0) break;
+    total += n;
+    if (total > maxBytes) refuse(overMsg);
+    chunks.push(Buffer.from(scratch.subarray(0, n)));
+  }
+  return Buffer.concat(chunks, total);
+}
+
 function readKey(dir, letter) {
   const path = join(dir, `key-${letter}.env`);
   if (typeof fsConstants.O_NOFOLLOW !== 'number' || fsConstants.O_NOFOLLOW === 0) {
@@ -127,7 +141,7 @@ function readKey(dir, letter) {
     if (!st.isFile()) refuse(`key file for account ${letter} is not a regular file`);
     if ((st.mode & 0o777) !== 0o600) refuse(`key file for account ${letter} must be mode 600`);
     if (st.uid !== process.getuid()) refuse(`key file for account ${letter} is not owned by the caller`);
-    text = readFileSync(fd, 'utf8');
+    text = readFdBounded(fd, 4096, `key file for account ${letter} is over 4 KiB`).toString('utf8');
   } catch (e) {
     if (e instanceof Refusal) throw e;
     refuse(`key file for account ${letter} is unreadable`);
@@ -206,14 +220,26 @@ export function readInputFile(file, flagName, beforeOpen) {
     const st = fstatSync(fd);
     if (!st.isFile()) refuse(`${flagName} is not a regular file`);
     if (st.size > MAX_PROMPT) refuse(`${flagName} over 8 MiB`);
-    const buf = readFileSync(fd);
-    if (buf.length > MAX_PROMPT) refuse(`${flagName} over 8 MiB`);
-    let afterReal, afterStat;
-    try { afterReal = nativeRealpath(file); afterStat = lstatSync(real); } catch { refuse(`${flagName} changed during read`); }
-    if (afterReal !== real || afterStat.dev !== st.dev || afterStat.ino !== st.ino) {
-      refuse(`${flagName} changed during read`);
+    if (process.platform === 'linux') {
+      let fdPath;
+      try { fdPath = readlinkSync(`/proc/self/fd/${fd}`); } catch { refuse(`${flagName} could not verify opened descriptor`); }
+      if (fdPath !== real) refuse(`${flagName} changed during open`);
+      if (beforeOpen) beforeOpen(fdPath);
     }
-    text = buf.toString('utf8');
+    const buf = readFdBounded(fd, MAX_PROMPT, `${flagName} over 8 MiB`);
+    if (process.platform === 'linux') {
+      let afterFdPath;
+      try { afterFdPath = readlinkSync(`/proc/self/fd/${fd}`); } catch { refuse(`${flagName} changed during read`); }
+      if (afterFdPath !== real) refuse(`${flagName} changed during read`);
+    } else {
+      let afterReal, afterStat;
+      try { afterReal = nativeRealpath(file); afterStat = lstatSync(real); } catch { refuse(`${flagName} changed during read`); }
+      if (afterReal !== real || afterStat.dev !== st.dev || afterStat.ino !== st.ino) {
+        refuse(`${flagName} changed during read`);
+      }
+    }
+    try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { refuse(`${flagName} is not valid UTF-8`); }
+    if (Buffer.byteLength(text, 'utf8') > MAX_PROMPT) refuse(`${flagName} over 8 MiB`);
   } catch (e) {
     if (e instanceof Refusal) throw e;
     refuse(`${flagName} is unreadable`);
@@ -316,7 +342,8 @@ export function checkEgress({ corpus, purpose, provider, texts, files = [], env 
 
   const seenPaths = new Set();
   const pathRe = /(?:^|[\s"'`(,=])((?:~\/|\/)[A-Za-z0-9._@+-][^\s"'`<>|),;]*)/g;
-  const quotedRes = [/"((?:~\/|\/)[^"\n\r]+)"/g, /'((?:~\/|\/)[^'\n\r]+)'/g, /`((?:~\/|\/)[^`\n\r]+)`/g];
+  const quoteRe = /"([^"\n\r]*)"|(?:^|(?<=[\s(,=[{]))'([^'\n\r]*)'|`([^`\n\r]*)`/g;
+  const spanPathRe = /(?:^|[\s"'`(,=[{])((?:~\/|\/)[^\n\r"'`<>|;]+?)(?=$|[\n\r"'`<>|;]|\s+(?:~\/|\/))/g;
   const salusTagRe = /(?:^|\n)\s*(?:repo|corpus)\s*:\s*["']?salus["']?(?:\s|$)/i;
   const salusSegRe = /(?:^|[\s"'`(,=])[^\s"'`<>|]*\/\.salus(?:\/|$|[\s"'`),:;])/m;
   const checkCandidate = (cand) => {
@@ -341,10 +368,13 @@ export function checkEgress({ corpus, purpose, provider, texts, files = [], env 
       checkCell('handover-state', 'payload handover root');
     }
     let m;
-    for (const qre of quotedRes) {
-      qre.lastIndex = 0;
-      while ((m = qre.exec(text)) !== null) checkCandidate(m[1]);
+    quoteRe.lastIndex = 0;
+    while ((m = quoteRe.exec(text)) !== null) {
+      const inner = m[1] ?? m[2] ?? m[3] ?? '';
+      if (inner.startsWith('/') || inner.startsWith('~/')) checkCandidate(inner);
     }
+    spanPathRe.lastIndex = 0;
+    while ((m = spanPathRe.exec(text)) !== null) checkCandidate(m[1].trim().replace(/[.:;)]+$/, ''));
     pathRe.lastIndex = 0;
     while ((m = pathRe.exec(text)) !== null) checkCandidate(m[1].replace(/[.:;)]+$/, ''));
   }

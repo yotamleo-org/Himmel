@@ -12,13 +12,15 @@
 //        cancel is sent and the reservation stays unknown. Batch reservations use the ledger's `batch` job kind, so
 //        they hold maximum_usd until reconciled, never zero-sweep, persist submission intent before create and the
 //        provider batch name on create, and remain inline-only (no Gemini Files uploads; output files/ refs from
-//        create or poll are deleted best-effort in finally once settled, failed DELETE is reported on stderr,
-//        unsettled files are retained with a stderr note for reconciliation, and input file refs are never deleted).
+//        validated 2xx create or poll responses are deleted best-effort in finally once settled, failed DELETE is
+//        reported on stderr, unsettled files are retained with a stderr note for reconciliation, and input file refs
+//        are never deleted).
 // The spend is bounded before the request: every request gets the same maxOutputTokens, derived from the budget, the
 //        batch output price and an upper bound of all the inputs. A cached input token is billed at the batch input
 //        rate (the price page states no batch cache rate), so the cost is never understated.
-// Exit:  0 the batch succeeded (a request may still be ok false); 1 the batch failed or its usage is unusable (cost
-//        unknown, the reservation is marked unknown; a create the API refused with a non-key 4xx settles at zero);
+// Exit:  0 the batch succeeded (a request may still be ok false); 1 the batch failed, its usage is unusable, or ledger
+//        settlement failed after emitting results (cost unknown, the reservation is marked unknown; a create the API
+//        refused with a non-key 4xx settles at zero);
 //        2 a refusal before any request; 6 the key was rejected (on create or poll);
 //        124 the wait timed out.
 import { createHash } from 'node:crypto';
@@ -228,7 +230,7 @@ async function main() {
     creditState('key-ok', {}, ledgerEnv);
     await out(process.stdout, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
     if (!settled) {
-      process.stderr.write(`gemini-batch: ${okCount} of ${items.length} requests ok, cost ${microText(costMicro)} USD (warning: ledger settlement failed; reservation ${jobId} remains held)\n`);
+      process.stderr.write(`gemini-batch: ${okCount} of ${items.length} requests ok, cost ${microText(costMicro)} USD (warning: ledger settlement failed for reservation ${jobId})\n`);
       return 1;
     }
     process.stderr.write(`gemini-batch: ${okCount} of ${items.length} requests ok, cost ${microText(costMicro)} USD\n`);

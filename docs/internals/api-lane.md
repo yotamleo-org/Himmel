@@ -94,7 +94,7 @@ and `operation --id <job_id> --operation <op_id>` records the provider operation
 immediately on create. Monthly grant-cycle rollover is explicit through `rollover --cycle <new_cycle_id>`
 after the operator updates `config.json`: rolling over to the already-active cycle is a no-op
 (`already-current`) when the account has no unresolved discrepancy, while advancing to a new cycle refuses
-any account with unsettled jobs, an unresolved discrepancy, or a cycle ID already archived in `prior_cycles`,
+any account with unsettled jobs, an unresolved discrepancy, or a target cycle ID already archived in `prior_cycles`,
 then archives the closed cycle's settled spend in `prior_cycles` and opens the new cycle cleanly; implicit
 calendar edits still refuse with `identity-or-cycle-mismatch`.
 
@@ -595,7 +595,7 @@ the provider batch name (`batches/...`) beside the reservation on create, polls 
 6. A cached input token is billed at the batch input rate, because the page states no batch cache rate. The wait is
 `HIMMEL_API_CALL_TIMEOUT_S` (default 3600); a batch still running then gets a best-effort cancel request, exits 124
 and stays unknown, and because it is a `batch` reservation the ledger holds `maximum_usd` until reconciled instead of
-zero-sweeping it. The runner stays inline-only and never uploads to the Gemini Files API; if any create or poll response carries an
+zero-sweeping it. The runner stays inline-only and never uploads to the Gemini Files API; if any validated 2xx create or poll response carries an
 output `files/...` reference, it sends a best-effort `DELETE` in `finally` once the reservation is settled (reporting
 any failed delete on stderr, never silent), and keeps the file with a stderr note when the reservation remains
 unsettled so reconciliation retains its evidence. Input file references are never deleted.
