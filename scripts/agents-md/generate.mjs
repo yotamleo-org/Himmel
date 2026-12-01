@@ -35,6 +35,42 @@ const HARD_BYTES = 32768; // 32 KiB — Codex project_doc_max_bytes; never emit 
 const lf = (s) => s.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
 const die = (code, msg) => { process.stderr.write(msg + '\n'); process.exit(code); };
 
+const OMIT_SECTIONS = ['Claude invocation billing', 'Subagent policy', 'graphify'];
+const OMIT_LINE = /^Send each search as its own tool call/;
+const PORTABLE_DELEGATION = [
+  '### Delegation and parallel batching',
+  'Delegate only independent, sizeable work; never spawn a subagent to verify your own work.',
+  'Brief a fresh child fully, because it inherits nothing. One writer per file, many readers.',
+  'Give each dispatch a fresh nonce: a revision arrives only as a direct message quoting it (a narrowing or halt needs none) and never widens permissions.',
+  'Send independent tool calls in one batch.',
+  '- Codex: `spawn_agent` (`fork_turns` shares your context). Antigravity: `invoke_subagent` for research.',
+  '  T3: `delegate_task` with an isolation worktree.',
+  '',
+];
+
+function portable(text) {
+  const out = [];
+  let skip = 0;
+  let fence = '';
+  for (const line of text.split('\n')) {
+    const f = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (f && !fence && !(f[1][0] === '`' && f[2].includes('`'))) fence = f[1];
+    else if (f && f[1][0] === fence[0] && f[1].length >= fence.length && f[2].trim() === '') fence = '';
+    const h = fence || f ? null : /^(#{1,6})\s+(.*?)\s*$/.exec(line);
+    if (h) {
+      if (skip && h[1].length <= skip) skip = 0;
+      if (!skip && OMIT_SECTIONS.includes(h[2])) {
+        skip = h[1].length;
+        if (h[2] === 'Subagent policy') out.push(...PORTABLE_DELEGATION);
+        continue;
+      }
+    }
+    if (skip || OMIT_LINE.test(line)) continue;
+    out.push(line);
+  }
+  return out.join('\n');
+}
+
 function build() {
   const gemini = spawnSync('git', ['-C', REPO_ROOT, 'ls-files', '--', 'GEMINI.md'], { encoding: 'utf8' });
   if (gemini.status !== 0) die(2, 'agents-md: cannot evaluate tracked root GEMINI.md inventory (git ls-files failed).');
@@ -45,7 +81,7 @@ function build() {
     if (!existsSync(p)) die(2, `agents-md: cannot evaluate — missing ${label}: ${p}`);
   }
 
-  const body = lf(readFileSync(SOURCE, 'utf8'));
+  const body = portable(lf(readFileSync(SOURCE, 'utf8')));
   // Reject Claude-Code @include directives Codex cannot resolve (would inline a dead token).
   if (/^@\S/m.test(body)) {
     die(2, `agents-md: cannot evaluate — ${SOURCE} contains an @include directive.\n` +
