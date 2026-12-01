@@ -1847,14 +1847,21 @@ else
     fail "owned connector names or ordinary prose were flagged (rc=$SCAN_RC out=$SCAN_OUT)"
 fi
 
-printf '%s\n' 'The user-facing inventory explains how to connect servers.' '- user-facing documentation' '- user-facing: documentation' > "$r/inventory.md"
+printf '%s\n' 'The user-facing inventory explains how to connect servers.' '- user-facing documentation' '- user-facing: documentation' '- user-research: notes from interviews' > "$r/inventory.md"
+printf '%s\n' '- user-InventedMoonLedger: connected' > "$r/status-inventory.md"
 printf '%s\n' '- user-InventedMoonLedger' > "$r/mcp-probe.txt"
-git -C "$r" add inventory.md mcp-probe.txt || exit 2
+git -C "$r" add inventory.md status-inventory.md mcp-probe.txt || exit 2
 scan "$r" --files inventory.md
 if [ "$SCAN_RC" -eq 0 ]; then
     pass "inventory prose containing user-facing passes"
 else
     fail "inventory prose was flagged (rc=$SCAN_RC out=$SCAN_OUT)"
+fi
+scan "$r" --files status-inventory.md
+if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector [connector inventory]:1:'; then
+    pass "Markdown inventory rejects a list server entry with connection status"
+else
+    fail "Markdown inventory missed a list server entry with connection status (rc=$SCAN_RC out=$SCAN_OUT)"
 fi
 scan "$r" --files mcp-probe.txt
 if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector [connector inventory]:1:'; then

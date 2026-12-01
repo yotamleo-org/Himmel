@@ -655,7 +655,7 @@ check_app_connector() {
             local field_separators='[][{},:=|]' columns='[[:blank:]]+[^[:space:]]'
             if [[ "$file" == *.md ]]; then
                 field_separators='[][{},=|]'
-                columns=$'\t''|[[:blank:]]+(connected|disconnected|installed|enabled|disabled|failed|pending|ready|error)([[:space:]]|$)'
+                columns=$'\t''|(:[[:blank:]]*|[[:blank:]]+)(connected|disconnected|installed|enabled|disabled|failed|pending|ready|error)([[:space:]]|$)'
             fi
             server_re="($entry_start|${field_separators}[[:space:]]*)${quote}($server)(${quote}[[:space:]]*($|$field_separators))"
             server_row_re="($entry_start)${quote}($server)(${quote}($columns))"
