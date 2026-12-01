@@ -238,7 +238,7 @@ export function readInputFile(file, flagName, beforeOpen) {
         refuse(`${flagName} changed during read`);
       }
     }
-    try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { refuse(`${flagName} is not valid UTF-8`); }
+    try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(buf); } catch { refuse(`${flagName} is not valid UTF-8`); }
     if (Buffer.byteLength(text, 'utf8') > MAX_PROMPT) refuse(`${flagName} over 8 MiB`);
   } catch (e) {
     if (e instanceof Refusal) throw e;
@@ -340,14 +340,23 @@ export function checkEgress({ corpus, purpose, provider, texts, files = [], env 
     }
   }
 
+  const MAX_EGRESS_CANDIDATES = 20000;
+  const MAX_PATH_SCAN_LEN = 4096;
+  const MAX_PATH_PREFIXES = 32;
+  const isPathIdentChar = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+    || c === 46 || c === 95 || c === 64 || c === 43 || c === 47 || c === 45;
+  const isHorizSpace = (c) => c === 32 || c === 9 || c === 11 || c === 12;
+  const isPrefixBreak = (c) => isHorizSpace(c) || c === 34 || c === 39 || c === 96
+    || c === 60 || c === 62 || c === 124 || c === 41 || c === 44 || c === 59 || c === 93 || c === 125;
   const seenPaths = new Set();
-  const pathRe = /(?:^|[\s"'`(,=])((?:~\/|\/)[A-Za-z0-9._@+-][^\s"'`<>|),;]*)/g;
-  const quoteRe = /"([^"\n\r]*)"|(?:^|(?<=[\s(,=[{]))'([^'\n\r]*)'|`([^`\n\r]*)`/g;
-  const spanPathRe = /(?:^|[\s"'`(,=[{])((?:~\/|\/)[^\n\r"'`<>|;]+?)(?=$|[\n\r"'`<>|;]|\s+(?:~\/|\/))/g;
   const salusTagRe = /(?:^|\n)\s*(?:repo|corpus)\s*:\s*["']?salus["']?(?:\s|$)/i;
   const salusSegRe = /(?:^|[\s"'`(,=])[^\s"'`<>|]*\/\.salus(?:\/|$|[\s"'`),:;])/m;
-  const checkCandidate = (cand) => {
+  const checkCandidate = (rawCand) => {
+    const cand = rawCand.replace(/[.:;)]+$/, '');
     if (!cand || seenPaths.has(cand)) return;
+    if (seenPaths.size >= MAX_EGRESS_CANDIDATES) {
+      refuse(`egress: too many path candidates in payload (>${MAX_EGRESS_CANDIDATES})`);
+    }
     seenPaths.add(cand);
     const pc = classify(cand);
     if (pc) checkCell(pc, 'payload path');
@@ -367,16 +376,30 @@ export function checkEgress({ corpus, purpose, provider, texts, files = [], env 
     if (handover && handover.raw !== '/' && (text.includes(handover.raw) || text.includes(handover.real))) {
       checkCell('handover-state', 'payload handover root');
     }
-    let m;
-    quoteRe.lastIndex = 0;
-    while ((m = quoteRe.exec(text)) !== null) {
-      const inner = m[1] ?? m[2] ?? m[3] ?? '';
-      if (inner.startsWith('/') || inner.startsWith('~/')) checkCandidate(inner);
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text.charCodeAt(i);
+      const isStart = (ch === 47 || (ch === 126 && text.charCodeAt(i + 1) === 47))
+        && (i === 0 || !isPathIdentChar(text.charCodeAt(i - 1)));
+      if (!isStart) continue;
+      const cap = Math.min(text.length, i + MAX_PATH_SCAN_LEN);
+      let lineEnd = i;
+      while (lineEnd < cap && text.charCodeAt(lineEnd) !== 10 && text.charCodeAt(lineEnd) !== 13) lineEnd += 1;
+      let prefixes = 0;
+      for (let j = i + (ch === 126 ? 2 : 1); j < lineEnd && prefixes < MAX_PATH_PREFIXES; j += 1) {
+        const c = text.charCodeAt(j);
+        if (!isPrefixBreak(c)) continue;
+        checkCandidate(text.slice(i, j));
+        prefixes += 1;
+        if (isHorizSpace(c)) {
+          while (j + 1 < lineEnd && isHorizSpace(text.charCodeAt(j + 1))) j += 1;
+        }
+      }
+      if (prefixes < MAX_PATH_PREFIXES) {
+        let end = lineEnd;
+        while (end > i && isHorizSpace(text.charCodeAt(end - 1))) end -= 1;
+        if (end > i) checkCandidate(text.slice(i, end));
+      }
     }
-    spanPathRe.lastIndex = 0;
-    while ((m = spanPathRe.exec(text)) !== null) checkCandidate(m[1].trim().replace(/[.:;)]+$/, ''));
-    pathRe.lastIndex = 0;
-    while ((m = pathRe.exec(text)) !== null) checkCandidate(m[1].replace(/[.:;)]+$/, ''));
   }
 }
 

@@ -18,9 +18,9 @@
 // The spend is bounded before the request: every request gets the same maxOutputTokens, derived from the budget, the
 //        batch output price and an upper bound of all the inputs. A cached input token is billed at the batch input
 //        rate (the price page states no batch cache rate), so the cost is never understated.
-// Exit:  0 the batch succeeded (a request may still be ok false); 1 the batch failed, its usage is unusable, or ledger
-//        settlement failed after emitting results (cost unknown, the reservation is marked unknown; a create the API
-//        refused with a non-key 4xx settles at zero);
+// Exit:  0 the batch succeeded (a request may still be ok false); 1 the batch failed or its usage is unusable (cost
+//        unknown, the reservation is marked unknown; a create the API refused with a non-key 4xx settles at zero),
+//        or ledger settlement failed after emitting priced results (reported on stderr for reconciliation);
 //        2 a refusal before any request; 6 the key was rejected (on create or poll);
 //        124 the wait timed out.
 import { createHash } from 'node:crypto';

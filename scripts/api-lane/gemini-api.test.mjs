@@ -47,10 +47,10 @@ async function fixture({ cap = '1.000000', enforceBudget = true, key = true, key
   const base = `http://127.0.0.1:${server.address().port}/v1beta`;
   const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_API_LANE: 'on', HIMMEL_GEMINI_ACCOUNT: 'A',
     HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: base, HIMMEL_GEMINI_POLL_MS: '20' };
-  const run = (script, args, { stdin = '', extraEnv = {}, dropEnv = [] } = {}) => new Promise((resolve) => {
+  const run = (script, args, { stdin = '', extraEnv = {}, dropEnv = [], timeout } = {}) => new Promise((resolve) => {
     const e = { ...env, ...extraEnv };
     for (const k of dropEnv) delete e[k];
-    const child = spawn(process.execPath, [script, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [script, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'], ...(timeout ? { timeout } : {}) });
     let stdout = '', stderr = '';
     child.stdout.on('data', (c) => { stdout += c; });
     child.stderr.on('data', (c) => { stderr += c; });
@@ -893,3 +893,56 @@ test('batch: deletes any files/ reference in a response in finally and reports a
     assert.equal(onlyJob(f.readLedger()).status, 'settled');
   });
 });
+
+test('egress bounded path scan handles nested quotes, 8 MiB spaces, candidate cap, BOM preservation, and plain prompts', () => withFixture({}, async (f) => {
+  const spacedDir = join(f.dir, 'my clinic');
+  mkdirSync(spacedDir, { recursive: true });
+  writeFileSync(join(spacedDir, '.salus'), '');
+  const spacedNote = join(spacedDir, 'chart 1.md');
+  writeFileSync(spacedNote, 'private');
+
+  const aposDir = join(f.dir, "O'Brien clinic");
+  mkdirSync(aposDir, { recursive: true });
+  writeFileSync(join(aposDir, '.salus'), '');
+  const aposNote = join(aposDir, 'chart.md');
+  writeFileSync(aposNote, 'private');
+
+  const rSpaced = await f.run(['-p', `check ${spacedNote} please`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rSpaced.code, 2, rSpaced.stderr);
+  assert.match(rSpaced.stderr, /refused: egress/);
+
+  const rNestedDouble = await f.run(['-p', `say 'outer "${aposNote}" suffix'`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rNestedDouble.code, 2, rNestedDouble.stderr);
+  assert.match(rNestedDouble.stderr, /refused: egress/);
+
+  const rOuterOpen = await f.run(['-p', `say 'outer "open' "${aposNote}"`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rOuterOpen.code, 2, rOuterOpen.stderr);
+  assert.match(rOuterOpen.stderr, /refused: egress/);
+
+  const rInsideSingle = await f.run(['-p', `say "don't" then '${aposNote}'`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rInsideSingle.code, 2, rInsideSingle.stderr);
+  assert.match(rInsideSingle.stderr, /refused: egress/);
+
+  const manyPaths = Array.from({ length: 20005 }, (_, i) => `/p/${i}`).join('\n');
+  const rCap = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: manyPaths });
+  assert.equal(rCap.code, 2, rCap.stderr);
+  assert.match(rCap.stderr, /refused: egress: too many path candidates/);
+
+  const t0 = Date.now();
+  const spacesPrompt = `/tmp/ok${' '.repeat(8 * 1024 * 1024 - 16)}`;
+  const rSpaces = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: spacesPrompt, timeout: 5000 });
+  const elapsedMs = Date.now() - t0;
+  assert.equal(rSpaces.code, 2, rSpaces.stderr);
+  assert.match(rSpaces.stderr, /budget too small/);
+  assert.ok(elapsedMs < 5000, `8 MiB spaces took ${elapsedMs}ms`);
+
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+
+  const bomFile = join(f.dir, 'bom-sys.txt');
+  writeFileSync(bomFile, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('be brief')]));
+  const rPlain = await f.run(['-p', 'hello plain prompt with no paths', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference', '--append-system-prompt-file', bomFile]);
+  assert.equal(rPlain.code, 0, rPlain.stderr);
+  assert.equal(rPlain.stdout, 'hello from the stub\n');
+  assert.equal(f.requests[0].body.systemInstruction.parts[0].text, '\uFEFFbe brief');
+}));
