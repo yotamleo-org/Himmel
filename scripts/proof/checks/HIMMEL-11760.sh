@@ -8,10 +8,16 @@ evidence=
 if [ -n "${PROOF_BUCKET:-}" ] && [ -f "$PROOF_BUCKET/chief-load.jsonl" ]; then
     # shellcheck disable=SC2016
     evidence=$(jq -ser --arg start "$start" --arg end "$end" '
-      def stamp: strings | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$")) | rtrimstr("Z");
+      def stamp:
+        strings | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"))
+        | sub("(?<seconds>:[0-9]{2})Z$"; "\(.seconds).0Z")
+        | rtrimstr("Z") | sub("0+$"; "") | rtrimstr(".");
       [.[] | select(.backfill != true) |
-        {a: (.started_at | stamp), b: (.ended_at | stamp), n: .milestone_msgs, source: .transcript}
+        {shift, a: (.started_at | stamp), b: (.ended_at | stamp), n: .milestone_msgs, source: .transcript}
         | select(.a < $end and .b > $start and .a < .b)]
+      | group_by(.shift)
+      | map(unique | if length == 1 and (.[0].shift | type == "string" and length > 0) then .[0]
+                     else error("missing shift key or conflicting shift evidence") end)
       | sort_by(.a)
       | reduce .[] as $r ({through: $start, lower: 0, upper: 0};
           if $r.a > .through or $r.source != "read" or ($r.n | type) != "number"
