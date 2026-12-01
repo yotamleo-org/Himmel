@@ -23,7 +23,7 @@
       "optionalMcpServers": ["playwright"],
       "mcpEnv": {
         "playwright": {
-          "TMPDIR": "/tmp"
+          "TMPDIR": "@HIMMEL_TMP@/pw"
         }
       },
       "pinnedSkills": [
@@ -64,7 +64,7 @@
       "optionalMcpServers": ["playwright"],
       "mcpEnv": {
         "playwright": {
-          "TMPDIR": "/tmp"
+          "TMPDIR": "@HIMMEL_TMP@/pw"
         }
       },
       "pinnedSkills": [

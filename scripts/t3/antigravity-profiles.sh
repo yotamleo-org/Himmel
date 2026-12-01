@@ -353,12 +353,19 @@ build_mcp_json() {
         | select((($pp[0].mcpCatalog // {})[$n]) == null or ((($pp[0].mcpCatalog // {})[$n] | tostring) | contains("${"))) | $n' "$REGISTRY"); do
         echo "antigravity-profiles: skip optional MCP server '$n': not in mcpCatalog, or it needs a checkout path" >&2
     done
-    jq -S --arg p "$p" --slurpfile pp "$PLUGIN_PROFILES" '
+    local tmp_root=""
+    if jq -e --arg p "$p" '(.profiles[$p].mcpEnv // {}) | tostring | contains("@HIMMEL_TMP@")' "$REGISTRY" >/dev/null 2>&1; then
+        # shellcheck source=../lib/himmel-tmp.sh
+        . "$HERE/../lib/himmel-tmp.sh" || die 2 "cannot load himmel-tmp.sh"
+        tmp_root="$(himmel_tmp_root)" || die 2 "profile '$p': mcpEnv uses @HIMMEL_TMP@ but himmel_tmp_root is not a usable disk-backed path"
+        [ "$MODE" != "apply" ] || { mkdir -p "$tmp_root/pw" && chmod 700 "$tmp_root/pw"; } || die 2 "cannot create $tmp_root/pw"
+    fi
+    jq -S --arg p "$p" --arg tmp "$tmp_root" --slurpfile pp "$PLUGIN_PROFILES" '
         .profiles[$p] as $prof
         | (($pp[0].mcpCatalog // {}) as $cat
            | [($prof.optionalMcpServers // [])[] | select($cat[.] != null and (($cat[.] | tostring) | contains("${") | not)) | {(.): $cat[.]}] | add // {})
           + ($prof.mcpServers // {})
-        | with_entries(.key as $k | if (($prof.mcpEnv // {}) | has($k)) then .value.env = ((.value.env // {}) + $prof.mcpEnv[$k]) else . end)
+        | with_entries(.key as $k | if (($prof.mcpEnv // {}) | has($k)) then .value.env = ((.value.env // {}) + ($prof.mcpEnv[$k] | map_values(gsub("@HIMMEL_TMP@"; $tmp)))) else . end)
         | if ($prof | has("mcpServers") or has("optionalMcpServers")) then {mcpServers: .} else empty end' "$REGISTRY" > "$out" || die 2 "cannot build mcp_config.json for '$p'"
 }
 
