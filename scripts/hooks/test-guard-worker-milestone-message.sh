@@ -137,12 +137,13 @@ deny "M8 bare READY -> deny" "$(sm 'READY')" HIMMEL_CONSOLE_LEG=1
 allow "M8 READY-TO-SIGN -> allow" "$(sm 'READY-TO-SIGN spec=x')" HIMMEL_CONSOLE_LEG=1
 allow "M8 ready (lowercase) -> allow" "$(sm 'ready to merge?')" HIMMEL_CONSOLE_LEG=1
 allow "M8 pasted bullet -> allow" "$(sm '- 21:30 READY 1 abc GREEN')" HIMMEL_CONSOLE_LEG=1
+allow "M8 READY on a later line -> allow" "$(sm "$(printf 'FINDING details\nREADY copied from the log')")" HIMMEL_CONSOLE_LEG=1
 allow "M8 READYX -> allow" "$(sm 'READYX')" HIMMEL_CONSOLE_LEG=1
 allow "M8 READY_2 -> allow" "$(sm 'READY_2 x')" HIMMEL_CONSOLE_LEG=1
 
 echo "== M9: the wiring =="
 if jq -e '[.hooks.PreToolUse[] | select(any(.hooks[]?; (.command // "") | contains("guard-worker-milestone-message.sh")))
-         | .matcher | split("|")] | any(index("SendMessage") != null and index("mcp__himmel-bus__send") != null)' \
+         | .matcher | split("|")] | any(index("SendMessage") != null and index("mcp__himmel-bus__send") != null and index("mcp__plugin_himmel-bus_himmel-bus__send") != null)' \
     "$SETTINGS_FILE" >/dev/null 2>&1; then ok "M9 a matcher names SendMessage and $BUS"; else
     bad "M9 no PreToolUse entry running the hook names SendMessage and $BUS"; fi
 if jq -e '[.hooks.PreToolUse[] | select(any(.hooks[]?; (.command // "") | contains("guard-worker-milestone-message.sh")))

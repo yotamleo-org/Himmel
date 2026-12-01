@@ -347,13 +347,14 @@ sent "C7 a release manager's READY is sent" "$tmp/m-rm" HIMMEL_CONSOLE_LEG=1 HIM
 sent "C7 a judge's LIVE is sent" "$tmp/m-live" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1
 refused "C7 a judge's READY is refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1
 printf 'rule\n' > "$tmp/m-rule"
-as mC send mW2 "$tmp/m-rule" >/dev/null 2>&1
+out=$(as mC send mW2 "$tmp/m-rule" 2>&1); seed_rc=$?
+[ "$seed_rc" -eq 0 ] || fail "C8 setup: the seed send failed (rc=$seed_rc): $out"
 ackfile="$XDG_STATE_HOME/himmel/bus/ack/mW2.jsonl"
 ackhash() { cat "$ackfile" 2>/dev/null | cksum; }
 a0=$(ackhash); t0=$("$BUS" tip mC 2>&1)
 out=$( export HIMMEL_CONSOLE_LEG=1; as mW2 send mC "$tmp/m-quoted" --re 1 2>&1 ); rc=$?
 a1=$(ackhash); t1=$("$BUS" tip mC 2>&1)
-if [ "$rc" -eq 1 ] && [ "$t0" = "$t1" ] && [ "$a0" = "$a1" ] && ! grep -q '"re"' "$ackfile" 2>/dev/null; then pass "C8 a refused --re reply writes neither a record nor an ack"; else fail "C8 (rc=$rc, tip $t0 -> $t1, ack $a0 -> $a1): $out"; fi
+if [ "$rc" -eq 1 ] && grep -qF "$APPEND_SH" <<< "$out" && [ "$t0" = "$t1" ] && [ "$a0" = "$a1" ] && ! grep -q '"re"' "$ackfile" 2>/dev/null; then pass "C8 a refused --re reply writes neither a record nor an ack"; else fail "C8 (rc=$rc, tip $t0 -> $t1, ack $a0 -> $a1): $out"; fi
 else skip_section "the milestone refusal" "$NOPROC_WHY $NOFLOCK_WHY"; fi
 
 [ "$failures" -eq 0 ] || { echo "FAILED: $failures"; exit 1; }
