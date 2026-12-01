@@ -227,6 +227,19 @@ out="$(unset HANDOVER_DIR LUNA_VAULT_PATH; bash "$ROOT/scripts/himmel-update.sh"
 assert_eq 'unset inputs: updater succeeds' 0 "$rc"
 if grep -q 'migration needed' <<< "$out"; then assert_fail 'unset inputs: silent'; else assert_pass 'unset inputs: silent'; fi
 
+printf '%s=glued_name=PLACEHOLDER-GLUED-%s\n' HANDOVER_DIR ONE LUNA_VAULT_PATH TWO HIMMEL_UPDATE_AUTOSTASH THREE > "$HIMMELCTL_CACHE_DIR/.env"
+rc=0
+out="$(unset HANDOVER_DIR LUNA_VAULT_PATH HIMMEL_UPDATE_AUTOSTASH; bash "$ROOT/scripts/himmel-update.sh" --check 2>&1)" || rc=$?
+rm -f "$HIMMELCTL_CACHE_DIR/.env"
+assert_eq 'glued env lines: updater succeeds' 0 "$rc"
+if grep -Fq 'LUNA_VAULT_PATH is set but is not a directory' <<< "$out"; then
+    assert_pass 'glued env lines: the vault row names the key'
+else
+    assert_fail 'glued env lines: no vault row naming the key'
+fi
+leaked="$(grep -oE 'PLACEHOLDER-GLUED-(ONE|TWO|THREE)' <<< "$out" | sort -u | tr '\n' ' ')"
+assert_eq 'glued env lines: --check prints no value' '' "$leaked"
+
 # Both engines failing must remain an advisory-only no-op, not an update failure.
 printf '#!/usr/bin/env bash\nexit 2\n' > "$ROOT/marketplace/plugins/handover/scripts/migrate-v1-to-v2.sh"
 printf 'process.exit(2);\n' > "$ROOT/marketplace/plugins/obsidian-triage/tools/migrate-clip-lifecycle.mjs"
