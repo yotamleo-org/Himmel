@@ -52,6 +52,7 @@ fi
 [ -n "$brief" ] && [ -n "$chief" ] && [ -n "$model" ] && [ -n "$line" ] || die 2 "--brief, --chief, --model and --line are required"
 
 base=$(basename "$brief" .md)
+[ "${bucket#/}" != "$bucket" ] && [ "${brief#/}" != "$brief" ] || die 2 "--bucket and --brief must be absolute paths"
 [ "$brief" = "$bucket/$base.md" ] && [ -f "$brief" ] && [ ! -L "$brief" ] || die 2 "the brief must be a regular file directly in the bucket: $bucket/<name>.md"
 [[ "$base" =~ ^[A-Z][A-Z0-9]+-[0-9]+-[A-Z]{1,2}[0-9]+[a-z]?-[A-Za-z0-9.-]+$ ]] || die 2 "brief name $base is not <TICKET>-<n>-N<n>-<slug>"
 [[ "$model" =~ ^claude-(opus|sonnet|haiku)-5-5$ ]] || die 2 "model $model is not claude-(opus|sonnet|haiku)-5-5"
@@ -65,7 +66,12 @@ case "$line" in
     *) die 2 "the refused line carries no HIMMEL_BILLED_OK or API-lane marker, so it is not a billed call" ;;
 esac
 [[ "$decision" =~ ^[0-9]+$ ]] || die 2 "a billed run needs --decision <operator decision number>"
-api_account=$(printf '%s\n' "$line" | sed -n 's/.*HIMMEL_API_ACCOUNT=\(A\|B\|C\|D\|auto\)\([^A-Za-z0-9_].*\)\{0,1\}$/\1/p' | head -n 1)
+api_account=''
+account_re="HIMMEL_API_ACCOUNT=[\"']?(A|B|C|D|auto)([^A-Za-z0-9_]|\$)"
+[[ $line =~ $account_re ]] && api_account=${BASH_REMATCH[1]}
+case "$line" in
+    *HIMMEL_API_ACCOUNT* | *HIMMEL_API_LANE* | *WORKER_SESSION_API_*) [ -n "$api_account" ] || die 2 "the refused line names the API lane without HIMMEL_API_ACCOUNT set to A, B, C, D or auto, so the lane cannot be filed" ;;
+esac
 
 req="$bucket/bypass-queue/$base.req"
 [ ! -e "$req" ] && [ ! -e "$req.pending" ] || die 5 "a request $req already exists"

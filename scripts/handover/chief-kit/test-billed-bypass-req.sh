@@ -68,7 +68,9 @@ check "a valid resume brief: the refused line's arguments never reach the .req" 
 DAEMON="$HERE/../../station-ops/bypass-launchd.sh"
 if [ -f "$REQ" ]; then
     CHK=$(bash "$DAEMON" --check --bucket "$B" --request "$REQ" 2>&1)
-    has "a valid resume brief: the daemon's own request check accepts it" "accepted" "$CHK"
+    CHK_RC=$?
+    check "a valid resume brief: the daemon's own request check exits 0" "0" "$CHK_RC"
+    check "a valid resume brief: the daemon's own request check answers accepted" "accepted" "$(printf '%s\n' "$CHK" | sed -n 1p)"
 fi
 
 mv "$REQ" "$REQ.moved"
@@ -83,6 +85,21 @@ run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --l
 check "an existing .req is never overwritten: exit 5" "5" "$RC"
 has "an existing .req is never overwritten: it says so" "already exists" "$OUT"
 rm -f "$REQ" "$REQ.moved"
+
+run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'HIMMEL_API_ACCOUNT="auto" HIMMEL_BILLED_OK=1 bash run.sh'
+check "RED a quoted API-lane account: exit 0" "0" "$RC"
+has "RED a quoted API-lane account: the account is kept" "api_account=auto" "$(cat "$REQ" 2>/dev/null)"
+rm -f "$REQ"
+run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line "HIMMEL_API_ACCOUNT=\$ACCT HIMMEL_BILLED_OK=1 bash run.sh"
+check "RED an API-lane account that cannot be read: exit 2, never a request without the lane" "2" "$RC"
+check "an API-lane account that cannot be read: no .req" "0" "$(reqs)"
+run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'HIMMEL_API_LANE=on HIMMEL_BILLED_OK=1 bash run.sh'
+check "an API-lane marker with no account: exit 2" "2" "$RC"
+check "an API-lane marker with no account: no .req" "0" "$(reqs)"
+(cd "$B" && BILLED_BYPASS_BRIEF_LINT="$TMP/lint.sh" BILLED_BYPASS_ADMIT="$TMP/admit-free.sh" \
+    bash "$HELPER" --bucket . --brief ./TEST-7-N7-eval-sweep.md --chief chief-A --model claude-sonnet-5-5 --decision 921 --line "$LINE" > "$TMP/rel.out" 2>&1)
+check "RED a relative bucket and brief: exit 2, the request names absolute paths only" "2" "$?"
+check "a relative bucket and brief: no .req" "0" "$(reqs)"
 
 run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'bash scripts/eval/review-panel/run.sh --sweep'
 check "a line with no billed or API-lane marker: exit 2" "2" "$RC"
@@ -114,6 +131,6 @@ check "a brief outside the bucket: no .req" "0" "$(reqs)"
 
 run --brief "$GOOD" --chief chief-A --model gpt-4 --decision 921 --line "$LINE"
 check "a model the daemon refuses: exit 2" "2" "$RC"
-check "the real bypass queue was never touched: nothing was written outside the temp bucket" "0" "$(reqs)"
+check "the fixture queue holds no request after the refusals" "0" "$(reqs)"
 
 exit "$FAILED"
