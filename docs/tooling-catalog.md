@@ -1554,20 +1554,23 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   It also ignores the librarian's cold trees (`handovers/**/archive/**`, `sessions/_archive/**`)
   in `luna` and adds the `luna-archive` qmd collection over them, so `qmd -c luna-archive`
   still finds an archived doc.
-- `scripts/handover/librarian.sh` — archives finished handover docs, old session notes and
-  one-shot `auto-arm-status-*.md` notes. A bucket-root doc is finished when no queue lock
-  covers it or its siblings, its newest marker is WRAPPED or HALTED (or its ticket is Done
-  in the Jira mirror) and the group is older than `--days` (30). The doc, its `-RESUME*`,
-  `-HANDOFF*`, `-judge-*` and `<stem>.*` siblings `git mv` into `<bucket>/archive/YYYY-MM/`
-  with one `_index.md` line each; relative links are rewritten in the same pass. Chief
-  docs, the `specs/` tree and the ledgers are never read. Sessions older than 30 days go to
+- `scripts/handover/librarian.sh` — keeps the bucket top level short. A group of top-level
+  files (a chief doc with its manifest, sidecars and lock files; a worker doc with its
+  `-RESUME*`, `-HANDOFF*`, `-judge-*`, `<stem>.*` siblings and label-joined launcher; or
+  one file) moves into `<bucket>/archive/YYYY-MM/` with one `_index.md` line each when no
+  member is pinned (K1 to K12: a held queue lock, a pending arm, a live process, a live
+  chief's manifest, an open T3 binding, a 30 minute grace, a fixed-path reader in himmel,
+  a ledger in use, a held flock, a doc a live session names, a recent cloud route). The
+  dry run prints `KEEP <pins> <file>` or `MOVE <file> -> <dir>/` per file and the
+  `top-level: now= projected=` counts. Relative links are rewritten in a moved doc, never
+  in one that stays. The `specs/` tree and other folders are never read. Sessions older than 30 days go to
   `sessions/_archive/YYYY-MM/`, auto-arm notes older than 7 days to
   `<root>/archive/auto-arm-status/YYYY-MM/`. Moves only, never a delete or an overwrite; an
-  untracked file or an existing destination is skipped with a `SKIP` line. Dry run unless
+  untracked bucket file moves by rename; a clash takes a `.dup-<n>` name. Dry run unless
   `--apply`: `bash scripts/handover/librarian.sh` prints the move list. The first live
   `--apply` needs the luna auto-committer and Obsidian sync paused. Test `test-librarian.sh`.
 - `scripts/handover/librarian-cadence.sh arm|status|disarm` — the cron schedule around the
-  librarian (daily 04:23; `--every-days N` to change it), with a flow-run row per fire and a
+  librarian (every 15 minutes; `--every-days N` for daily 04:23 every N days), with a flow-run row per fire and a
   cadence alert on failure. The runner is a dry run unless armed with `--apply`. Arming is an
   operator act. Test `test-librarian-cadence.sh`.
 - `scripts/handover/librarian.sh --require-cited DIR` — the opt-in compounding gate (off by
