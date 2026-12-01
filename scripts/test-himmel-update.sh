@@ -1,14 +1,10 @@
 #!/usr/bin/env bash
-# test-himmel-update.sh — the one non-hermetic case for scripts/himmel-update.sh
-# (split out of what used to be a single monolith).
+# test-himmel-update.sh — the --only marketplace case for scripts/himmel-update.sh.
 #
-# Every OTHER case that used to live here is hermetic and now runs in CI as
-# scripts/test-himmel-update-check.sh (not on SKIP_LIST). This file keeps only
-# the sub-case that genuinely cannot run hermetically: `claude plugin
-# marketplace update himmel` only succeeds against THIS STATION's real
-# marketplace registration, so it needs the real $HOME rather than a
-# throwaway sandbox — there is no local-fixture substitute for a real
-# marketplace registry. That is why this file, alone, stays on SKIP_LIST.
+# The other cases of this scenario run in scripts/test-himmel-update-check.sh.
+# This one runs `--only marketplace` against a stubbed marketplace registration:
+# a throwaway HOME holds the registry and a stub claude reads it, so the real
+# claude is never called.
 #
 # himmel-update.sh resolves its own repo root via BASH_SOURCE/.. and cd's there,
 # so we test it by COPYING it into a throwaway mock clone and running it from
@@ -36,39 +32,62 @@ export HIMMELCTL_CACHE_DIR="$TMP/himmelctl-cache"
 mkdir -p "$HIMMELCTL_CACHE_DIR"
 unset HIMMEL_UPDATE_CHANNEL
 
-# this suite still pins a throwaway CLAUDE_CONFIG_DIR/HERMES_HOME
-# floor for setup (make_repo_channel, --plugins-check) so nothing but the one
-# marketplace assertion below ever touches real host state — that assertion
-# deliberately overrides HOME back to the real one (below) because it is the
-# one case that needs it.
-REAL_HOME="$HOME"
+# throwaway HOME, CLAUDE_CONFIG_DIR and HERMES_HOME for the whole suite.
 export USERPROFILE=''
 export HOME="$TMP/suite-home"
 export CLAUDE_CONFIG_DIR="$TMP/suite-no-claude-config"
 export HERMES_HOME="$TMP/suite-no-hermes"
-mkdir -p "$HOME/.claude"
+mkdir -p "$HOME/.claude/plugins"
+printf '{"himmel":{"source":{"source":"directory","path":"/stub/marketplace"}}}\n' \
+    > "$HOME/.claude/plugins/known_marketplaces.json"
+
+# The stub claude succeeds only for `plugin marketplace update himmel`, and only
+# when the throwaway HOME's registry names himmel. It logs every call.
+export STUB_CALLS="$TMP/claude-calls.log"
+export HIMMEL_UPDATE_CLAUDE_BIN="$TMP/stub-claude"
+cat > "$HIMMEL_UPDATE_CLAUDE_BIN" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$STUB_CALLS"
+[ "$*" = "plugin marketplace update himmel" ] || exit 2
+grep -q '"himmel"' "$HOME/.claude/plugins/known_marketplaces.json"
+STUB
+chmod +x "$HIMMEL_UPDATE_CLAUDE_BIN"
 
 # shellcheck source=lib/himmel-update-fixtures.sh
 . "$(cd "$(dirname "$0")" && pwd)/lib/himmel-update-fixtures.sh"
 
-# ─── Test 19 — the one sub-case of ──
-# this scenario that needs the real station HOME/marketplace registration.
-# The rest of Test 19 (--plugins-check and --only pull) is hermetic and runs
-# in test-himmel-update-check.sh instead.
+# ─── Test 19, the --only marketplace sub-case ──
+# The rest of Test 19 (--plugins-check and --only pull) runs in
+# test-himmel-update-check.sh.
 echo "Test 19 (residual): malformed profile channel does not abort an unrelated --only marketplace item"
 make_repo_channel
 PROFILE_DIR="$TMP/th19-profile"
 mkdir -p "$PROFILE_DIR"
 printf '{"channel":false}\n' > "$PROFILE_DIR/install-profile.json"
-rc=0
-# Pre-existing, out-of-scope gap: `claude plugin
-# marketplace update himmel` only succeeds against this station's real
-# marketplace registration, so this one case needs the real HOME rather than
-# the suite-level throwaway — `--only marketplace` never reaches
-# rewire_statusline/update_hermes, so this does not reopen the leak the
-# suite-level sandbox above exists to close.
-env -u CLAUDE_CONFIG_DIR HIMMELCTL_CACHE_DIR="$PROFILE_DIR" HOME="$REAL_HOME" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only marketplace >/dev/null 2>&1 || rc=$?
+
+# Sets rc and calls from the mock clone's himmel-update.sh. CLAUDE_CONFIG_DIR is
+# unset so the registry is read from the throwaway HOME.
+run_only_marketplace() {
+    : > "$STUB_CALLS"
+    rc=0
+    env -u CLAUDE_CONFIG_DIR HIMMELCTL_CACHE_DIR="$PROFILE_DIR" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only marketplace >/dev/null 2>&1 || rc=$?
+    calls="$(cat "$STUB_CALLS")"
+}
+
+run_only_marketplace
 assert_eq "malformed channel: --only marketplace (unrelated item) still exits 0" "0" "$rc"
+assert_eq "--only marketplace calls the marketplace update once" "plugin marketplace update himmel" "$calls"
+
+# RED control: a copy with the marketplace update cut records no call, so the
+# call assertion above fails against it.
+echo "Test 19 RED control: himmel-update.sh without the marketplace update"
+# shellcheck disable=SC2016 # the sed pattern matches the literal $claude_bin
+sed 's/"$claude_bin" plugin marketplace update himmel ||/true ||/' "$SCRIPT" > "$CHECKOUT_DIR/scripts/himmel-update.sh"
+mutated=yes
+if cmp -s "$SCRIPT" "$CHECKOUT_DIR/scripts/himmel-update.sh"; then mutated=no; fi
+assert_eq "the mutation changed the copy" "yes" "$mutated"
+run_only_marketplace
+assert_eq "mutated copy: no marketplace update call is recorded" "" "$calls"
 
 echo
 # shellcheck disable=SC2154 # pass/fail assigned by the sourced fixtures lib

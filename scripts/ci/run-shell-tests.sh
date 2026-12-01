@@ -838,7 +838,6 @@ scripts/test-install-symmetry-vm.sh  # drives a real VM over SSH
 scripts/test-luna-upgrade-vm.sh      # drives a real (Ubuntu or Windows) VM over SSH
 scripts/test-tarball-install-vm.sh   # drives a real VM over SSH (tarball-vs-clone acceptance)
 packaging/aur/test-pkgbuild.sh       # not run in CI (needs an Arch container + a release-tarball download); the aur-package job is to un-skip it
-scripts/test-himmel-update.sh        # one case needs this station's real marketplace registration (--only marketplace vs. a throwaway HOME); the rest is hermetic and runs in scripts/test-himmel-update-check.sh
 scripts/test-himmel-update-hermes.sh  # needs the hermes runtime
 scripts/hermes/test-invoke.sh        # needs the hermes runtime
 scripts/cr/test-hermes-critic.sh     # integration: needs the hermes runtime (no keys on CI) — VM e2e covers it

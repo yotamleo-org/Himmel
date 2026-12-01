@@ -8,9 +8,8 @@
 # Every case here is hermetic under the CI runner: local bare-git-repo
 # fixtures under its own $TMP, PATH-independent (no real network, no station
 # marketplace/plugin registration), and HOME/CLAUDE_CONFIG_DIR/HERMES_HOME are
-# pinned to throwaway dirs below. The one case that genuinely needs the real
-# station HOME (the `--only marketplace` sub-case of Test 19) stays behind in
-# test-himmel-update.sh, which stays on SKIP_LIST for that reason alone.
+# pinned to throwaway dirs below. The `--only marketplace` sub-case of Test 19
+# runs in test-himmel-update.sh, against a stubbed marketplace registration.
 #
 # himmel-update.sh resolves its own repo root via BASH_SOURCE/.. and cd's there,
 # so we test it by COPYING it into a throwaway mock clone and running it from
@@ -695,10 +694,8 @@ printf '{"channel":false}\n' > "$PROFILE_DIR/install-profile.json"
 rc=0
 out=$(HIMMELCTL_CACHE_DIR="$PROFILE_DIR" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --plugins-check 2>&1) || rc=$?
 assert_eq "malformed channel: --plugins-check still exits 0" "0" "$rc"
-# The `--only marketplace` sub-case of this scenario
-# needs the real station HOME/marketplace registration to pass, so it is not
-# hermetic under CI and lives in test-himmel-update.sh
-# (SKIP_LIST) instead of here.
+# The `--only marketplace` sub-case of this scenario lives in
+# test-himmel-update.sh.
 rc=0
 out=$(HIMMELCTL_CACHE_DIR="$PROFILE_DIR" bash "$CHECKOUT_DIR/scripts/himmel-update.sh" --only pull 2>&1) || rc=$?
 assert_eq "malformed channel: --only pull (the item that DOES need it) still fails" "1" "$rc"
