@@ -256,4 +256,7 @@ test("dispatchClip holds a line that is only a code and saves a code inside othe
   await dispatchClip(deps, msg("done 123456 ok", { chat_id: OP }), null, clip);
   expect(clips).toHaveLength(1);
   expect(clips[0]).not.toContain("123456");
+  await dispatchClip(deps, msg("see file", { chat_id: OP, document_path: "/x/a.pdf", document_name: "approve abcdefgh K7QF 123456.pdf" }), null, clip);
+  expect(clips).toHaveLength(2);
+  expect(clips[1]).not.toContain("123456");
 });

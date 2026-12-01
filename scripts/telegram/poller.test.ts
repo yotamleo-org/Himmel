@@ -4583,12 +4583,13 @@ import { makeAfkSudoGate } from "./afk-sudo-route";
 import type { ClipRun } from "./reply-chat";
 
 function clipRoute(locked = false) {
-  const clips: string[] = []; const helper: string[] = []; const said: string[] = [];
+  const clips: string[] = []; const helper: string[] = []; const said: string[] = []; let gateCalls = 0;
   const root = mkdtempSync(join(tmpdir(), "clip-afk-"));
   if (locked) writeFileSync(join(root, "lockdown"), "locked\n");
   const clip: ClipRun = async (_a, text) => { clips.push(text); return { code: 0, out: "", title: "t" }; };
   const access = { allowFrom: ["1"] } as any;
-  const afkSudo = makeAfkSudoGate({ access: () => access, installed: () => true, runHelper: async (a) => { helper.push(a.join(" ")); return { code: 0, stdout: "" }; }, reply: async () => {}, log: () => {}, sudoChat: () => null });
+  const realGate = makeAfkSudoGate({ access: () => access, installed: () => true, runHelper: async (a) => { helper.push(a.join(" ")); return { code: 0, stdout: "" }; }, reply: async () => {}, log: () => {}, sudoChat: () => null });
+  const afkSudo = (m: any) => { gateCalls++; return realGate(m); };
   const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo };
   const gate = { authorize: () => true, reply: async (_c: number, text: string) => { said.push(text); } };
   const route = makeNoModelRoute({
@@ -4597,7 +4598,7 @@ function clipRoute(locked = false) {
     profileOf: () => ({ name: "clips", handler: "clip" }) as any, vaultOf: () => null, clip,
   });
   const msg = (text: string) => ({ from: 1, chat_id: -100, text, ts: 1, caption: false, forwarded: false, message_id: 7 }) as any;
-  return { route, msg, clips, helper, said, done: () => rmSync(root, { recursive: true, force: true }) };
+  return { route, msg, clips, helper, said, calls: () => gateCalls, done: () => rmSync(root, { recursive: true, force: true }) };
 }
 
 test("an approve line sent in the clippings chat is consumed by the real gate, never saved, and answered with a notice", async () => {
@@ -4606,6 +4607,7 @@ test("an approve line sent in the clippings chat is consumed by the real gate, n
     expect(await c.route(c.msg("approve abcdefgh K7QF 123456"))).toBe(true);
     expect(c.clips).toEqual([]);
     expect(c.helper).toEqual([]);
+    expect(c.calls()).toBe(1);
     expect(c.said.some((s) => s.includes("private chat"))).toBe(true);
   } finally { c.done(); }
 });
@@ -4624,7 +4626,7 @@ test("a code inside other text in the clippings chat is saved masked, never raw"
   try {
     expect(await c.route(c.msg("nonce K7QF code 123456, thanks"))).toBe(true);
     expect(c.clips).toHaveLength(1);
-    expect(c.clips[0]).not.toContain("123456");
+    expect(c.clips[0]).toBe("nonce K7QF [number held], thanks");
   } finally { c.done(); }
 });
 
@@ -4643,5 +4645,6 @@ test("under lockdown the clippings chat saves nothing and the gate is not consul
     expect(await c.route(c.msg("https://example.com/post"))).toBe(true);
     expect(c.clips).toEqual([]);
     expect(c.helper).toEqual([]);
+    expect(c.calls()).toBe(0);
   } finally { c.done(); }
 });
