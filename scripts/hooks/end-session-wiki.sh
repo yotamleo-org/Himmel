@@ -416,6 +416,11 @@ with open(sys.argv[1], "a", encoding="utf-8") as lock:
         HOOK_OK=1
         exit 0
     fi
+    if [[ ! "${2:-}" =~ ^[0-9a-f]{20}$ ]]; then
+        log_msg "ERROR: invalid suffix for Stop capture"
+        HOOK_OK=1
+        exit 0
+    fi
     STOP_SUFFIX="-$2"
 elif claim_capture "$SESSION_ID"; then
     CLAIMED=1
