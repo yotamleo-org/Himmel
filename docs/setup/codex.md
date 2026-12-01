@@ -9,8 +9,9 @@ This guide is the operational checklist; that doc is the reference.
 > **Status:** Codex is the primary non-Claude harness. The hook adapter,
 > AGENTS.md rule file, plugins, `.agents/skills` driver wrappers, and the two
 > plugin-delivered security guards are all live-verified under **codex-cli
-> 0.142.0**. Grok Build/Copilot/Gemini are audited but lower-priority; see
-> harness-compat.md.
+> 0.142.0**. Grok Build/Copilot/Gemini are lower-priority; see harness-compat.md.
+> Grok Build's compatibility claims carry the 2026-06-21 audit under its former
+> name; the installed Grok Build version was not re-audited.
 
 ## 1. Prerequisites
 

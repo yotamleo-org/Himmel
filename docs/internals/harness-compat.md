@@ -1035,11 +1035,15 @@ lane verdict, `write-verdict.sh … --lane`). Absence is never inferred as cheap
 branch is indistinguishable from ordinary Claude work. For a marked himmel PR,
 item 22 requires a signed lane verdict for the exact head before the chief's GO.
 
+<a id="cursor--copilot-deep-dive"></a>
+
 ## Grok Build / Copilot deep-dive
 
 Audited 2026-06-21 (official docs + superpowers' shipped `hooks-cursor.json`,
 `.cursor-plugin/`, `.codex-plugin/`). Per-harness
 port/guard/accept:
+
+<a id="cursor-priority-second-after-codex"></a>
 
 ### Grok Build (priority: second after Codex)
 - **Rule file — ACCEPT (covered by the generated `AGENTS.md`).** Grok Build reads
