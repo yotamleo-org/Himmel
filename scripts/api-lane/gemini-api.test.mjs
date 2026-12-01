@@ -1,0 +1,474 @@
+// Gemini API launcher and batch runner fixtures: a local stub server, dummy keys and a temp roster. No live call.
+// Breaks caught: a request without the roster, key-file or bound checks, a cost that is not the priced usage
+// (cached input and thinking tokens included), a batch not priced at the table's batch rate, a key in any output,
+// on a URL, or taken from the environment, a rejected key left unmarked.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const SUT = join(HERE, 'gemini-api.mjs');
+const BATCH = join(HERE, 'gemini-batch.mjs');
+const KEY = 'AIzaSyDUMMYDUMMYDUMMYDUMMYDUMMY0000000';
+const MODEL = 'gemini-3.1-flash-lite';
+const T = mkdtempSync(join(tmpdir(), 'gemini-api-'));
+process.on('exit', () => rmSync(T, { recursive: true, force: true }));
+
+async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, keyText, responder } = {}) {
+  const dir = mkdtempSync(join(T, 'case-'));
+  const ledger = join(dir, 'ledger.json');
+  const config = join(dir, 'config.json');
+  writeFileSync(config, JSON.stringify({ version: 1, ledger_path: ledger,
+    accounts: { A: { organization_id: 'org-test', cycle_id: 'c1', cap_usd: cap } } }));
+  if (key) {
+    const keyFile = join(dir, 'key-A.env');
+    writeFileSync(keyFile, keyText ?? `GEMINI_API_KEY=${KEY}\n`);
+    chmodSync(keyFile, keyMode);
+  }
+  const requests = [];
+  const server = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      requests.push({ method: req.method, url: req.url, headers: req.headers, body: raw ? JSON.parse(raw) : null });
+      const [status, payload] = responder ? responder(requests.at(-1), requests) : [200, answer()];
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(typeof payload === 'string' ? payload : JSON.stringify(payload));
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}/v1beta`;
+  const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_API_LANE: 'on', HIMMEL_GEMINI_ACCOUNT: 'A',
+    HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: base, HIMMEL_GEMINI_POLL_MS: '20' };
+  const run = (script, args, { stdin = '', extraEnv = {}, dropEnv = [] } = {}) => new Promise((resolve) => {
+    const e = { ...env, ...extraEnv };
+    for (const k of dropEnv) delete e[k];
+    const child = spawn(process.execPath, [script, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', (c) => { stdout += c; });
+    child.stderr.on('data', (c) => { stderr += c; });
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+    child.stdin.end(stdin);
+  });
+  const readLedger = () => JSON.parse(readFileSync(ledger, 'utf8'));
+  return { dir, run: (a, o) => run(SUT, a, o), batch: (a, o) => run(BATCH, a, o), requests, readLedger, close: () => server.close() };
+}
+
+const USAGE = { promptTokenCount: 1000, cachedContentTokenCount: 200, candidatesTokenCount: 400, thoughtsTokenCount: 100, totalTokenCount: 1500 };
+function answer(text = 'hello from the stub', { usage = USAGE, finishReason = 'STOP' } = {}) {
+  return {
+    candidates: [{ content: { role: 'model', parts: [{ text: 'thought', thought: true }, { text }] }, finishReason }],
+    usageMetadata: usage, modelVersion: MODEL, responseId: 'resp_test_1',
+  };
+}
+const PRICES = JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8')).models[MODEL];
+const NANO = { input: PRICES.input * 1000, cached: PRICES.cached_input * 1000, output: PRICES.output * 1000,
+  bInput: PRICES.batch_input * 1000, bOutput: PRICES.batch_output * 1000 };
+const micro = (nano) => `0.${String(Math.ceil(nano / 1000)).padStart(6, '0')}`;
+const COST = micro(800 * NANO.input + 200 * NANO.cached + 500 * NANO.output);
+
+const args = (extra = [], model = MODEL) => ['-p', 'say hello', '--model', model, '--max-budget-usd', '0.01', ...extra];
+
+async function withFixture(opts, fn) {
+  const f = await fixture(opts);
+  try { await fn(f); } finally { f.close(); }
+}
+const onlyJob = (ledger) => Object.values(ledger.accounts.A.jobs).at(-1);
+
+test('the price table batch rate is half the standard rate for every model', () => {
+  for (const [name, p] of Object.entries(JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8')).models)) {
+    assert.equal(p.batch_input * 2, p.input, `${name} input`);
+    assert.equal(p.batch_output * 2, p.output, `${name} output`);
+  }
+});
+
+test('lane off refuses and sends nothing', () => withFixture({}, async (f) => {
+  const r = await f.run(args(), { dropEnv: ['HIMMEL_API_LANE'] });
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /^gemini-api: refused: api lane is OFF \(set HIMMEL_API_LANE=on\)/);
+  assert.equal(f.requests.length, 0);
+}));
+
+test('a missing key file refuses', () => withFixture({ key: false }, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /refused: no key file/);
+  assert.equal(f.requests.length, 0);
+}));
+
+test('a key file with mode 644 refuses', () => withFixture({ keyMode: 0o644 }, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /refused: .*mode 600/);
+  assert.equal(f.requests.length, 0);
+}));
+
+test('a key file that is not one GEMINI_API_KEY line refuses', () => withFixture({ keyText: `OPENAI_API_KEY=${KEY}\n` }, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /refused: .*not one GEMINI_API_KEY=<key> line/);
+  assert.equal(f.requests.length, 0);
+}));
+
+test('an unpriced model refuses', () => withFixture({}, async (f) => {
+  const r = await f.run(['-p', 'hi', '--model', 'gemini-nope', '--max-budget-usd', '0.01']);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /refused: no price for model gemini-nope/);
+  assert.equal(f.requests.length, 0);
+}));
+
+test('a model id with a bad shape refuses', () => withFixture({}, async (f) => {
+  const r = await f.run(['-p', 'hi', '--model', 'gemini 3/x', '--max-budget-usd', '0.01']);
+  assert.equal(r.code, 2);
+  assert.equal(f.requests.length, 0);
+}));
+
+test('a budget too small for the prompt refuses', () => withFixture({}, async (f) => {
+  const r = await f.run(['-p', 'hi', '--model', MODEL, '--max-budget-usd', '0.00001']);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /refused: budget too small/);
+  assert.equal(f.requests.length, 0);
+}));
+
+test('a budget over the account cap refuses and leaves nothing reserved', () => withFixture({ cap: '0.010000' }, async (f) => {
+  const r = await f.run(['-p', 'hi', '--model', MODEL, '--max-budget-usd', '1']);
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /^gemini-api: refused: /);
+  assert.equal(f.requests.length, 0);
+  const job = onlyJob(f.readLedger());
+  assert.equal(job.status, 'settled');
+  assert.equal(job.actual_usd, '0.000000');
+}));
+
+test('a stray flag refuses', () => withFixture({}, async (f) => {
+  const r = await f.run(args(['--dangerously-skip-permissions']));
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /refused: unsupported flag/);
+  assert.equal(f.requests.length, 0);
+}));
+
+test('auto is refused', () => withFixture({}, async (f) => {
+  const r = await f.run(args(), { extraEnv: { HIMMEL_GEMINI_ACCOUNT: 'auto' } });
+  assert.equal(r.code, 2);
+  assert.equal(f.requests.length, 0);
+}));
+
+test('success prints the text, bounds the request and settles the exact cost', () => withFixture({}, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(r.stdout.trim(), 'hello from the stub');
+  assert.equal(f.requests.length, 1);
+  const q = f.requests[0];
+  assert.equal(q.method, 'POST');
+  assert.equal(q.url, `/v1beta/models/${MODEL}:generateContent`);
+  assert.equal(q.headers['x-goog-api-key'], KEY);
+  assert.ok(!q.url.includes('key=') && !q.url.includes(KEY));
+  assert.equal(q.headers.authorization, undefined);
+  assert.deepEqual(q.body.contents, [{ role: 'user', parts: [{ text: 'say hello' }] }]);
+  assert.equal('systemInstruction' in q.body, false);
+  const budgetNano = 0.01 * 1e9, inputBound = Buffer.byteLength('say hello') + 256;
+  assert.equal(q.body.generationConfig.maxOutputTokens, Math.floor((budgetNano - inputBound * NANO.input) / NANO.output));
+  const job = onlyJob(f.readLedger());
+  assert.equal(job.status, 'settled');
+  assert.equal(job.actual_usd, COST);
+  assert.equal(job.maximum_usd, '0.010000');
+  assert.ok(!r.stdout.includes(KEY) && !r.stderr.includes(KEY));
+}));
+
+test('the system prompt file is sent as systemInstruction and counted toward the bound', () => withFixture({}, async (f) => {
+  const file = join(f.dir, 'sys.txt');
+  writeFileSync(file, 'be brief');
+  const r = await f.run(args(['--append-system-prompt-file', file]));
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(f.requests[0].body.systemInstruction, { parts: [{ text: 'be brief' }] });
+  assert.equal(f.requests[0].body.generationConfig.maxOutputTokens, Math.floor((10000000 - (8 + 9 + 256) * NANO.input) / NANO.output));
+}));
+
+test('effort maps to the thinking level', () => withFixture({}, async (f) => {
+  const r = await f.run(args(['--effort', 'low']));
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(f.requests[0].body.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+}));
+
+test('json output carries the result, the cost and the usage', () => withFixture({}, async (f) => {
+  const r = await f.run(args(['--output-format', 'json']));
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), {
+    type: 'result', subtype: 'success', is_error: false, result: 'hello from the stub', model: MODEL,
+    total_cost_usd: Number(COST),
+    usage: { input_tokens: 1000, cached_input_tokens: 200, output_tokens: 400, reasoning_tokens: 100 },
+    response_id: 'resp_test_1', account: 'A',
+  });
+}));
+
+test('a prompt on stdin is sent', () => withFixture({}, async (f) => {
+  const r = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01'], { stdin: 'from stdin' });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests[0].body.contents[0].parts[0].text, 'from stdin');
+}));
+
+test('an ambient GEMINI_API_KEY or GOOGLE_API_KEY is not used', () => withFixture({}, async (f) => {
+  const r = await f.run(args(), { extraEnv: { GEMINI_API_KEY: 'AIzaAmbient0000000000000000000000', GOOGLE_API_KEY: 'AIzaAmbient1111111111111111111111' } });
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(f.requests[0].headers['x-goog-api-key'], KEY);
+}));
+
+test('a rejected key (400 API_KEY_INVALID) is marked and exits 6', () => withFixture({
+  responder: () => [400, { error: { code: 400, status: 'INVALID_ARGUMENT', message: 'API key not valid.', details: [{ reason: 'API_KEY_INVALID' }] } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 6);
+  assert.match(r.stderr, /gemini-api: account A rejected the key/);
+  const ledger = f.readLedger();
+  assert.ok(Number.isInteger(ledger.accounts.A.key_rejected_at));
+  assert.equal(onlyJob(ledger).actual_usd, '0.000000');
+}));
+
+test('403 marks the key rejected and exits 6', () => withFixture({
+  responder: () => [403, { error: { code: 403, status: 'PERMISSION_DENIED', message: 'denied' } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 6);
+  assert.ok(Number.isInteger(f.readLedger().accounts.A.key_rejected_at));
+}));
+
+test('a 500 that echoes the key is redacted, one line, and leaves the reservation unknown', () => withFixture({
+  responder: () => [500, { error: { message: `server broke\nfor key ${KEY} and AIzaSyOTHERSECRET000000000000000000 and ya29.a0AfOtherToken_123 ${'x'.repeat(400)}` } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /^gemini-api: call failed \(HTTP 500\): server broke for key \[redacted\] and \[redacted\] and \[redacted\] x+; its cost is unknown and the reservation is marked unknown\n$/);
+  assert.ok(!r.stderr.includes(KEY) && !r.stderr.includes('AIzaSyOTHER') && !r.stderr.includes('ya29'));
+  assert.ok(r.stderr.length < 400);
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+}));
+
+test('a 429 is settled at zero and does not mark the account exhausted', () => withFixture({
+  responder: () => [429, { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'slow down' } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /^gemini-api: call failed \(HTTP 429\): slow down\n$/);
+  const ledger = f.readLedger();
+  assert.equal(onlyJob(ledger).actual_usd, '0.000000');
+  assert.equal('exhausted_at' in ledger.accounts.A, false);
+}));
+
+test('a 400 is settled at zero', () => withFixture({
+  responder: () => [400, { error: { message: 'bad request' } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /^gemini-api: call failed \(HTTP 400\): bad request\n$/);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, '0.000000');
+}));
+
+test('a response cut at the token limit settles its cost, prints what exists and exits 1', () => withFixture({
+  responder: () => [200, answer('partial', { finishReason: 'MAX_TOKENS' })],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 1);
+  assert.equal(r.stdout.trim(), 'partial');
+  assert.match(r.stderr, /gemini-api: incomplete: MAX_TOKENS/);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, COST);
+}));
+
+test('a blocked prompt with usage settles its cost and exits 1', () => withFixture({
+  responder: () => [200, { promptFeedback: { blockReason: 'SAFETY' }, usageMetadata: { promptTokenCount: 1000, totalTokenCount: 1000 } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /gemini-api: blocked: SAFETY/);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, micro(1000 * NANO.input));
+}));
+
+test('a response with no usable usage leaves the reservation unknown', () => withFixture({
+  responder: () => [200, { candidates: [{ content: { parts: [{ text: 'x' }] }, finishReason: 'STOP' }] }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /no usable usage/);
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+}));
+
+test('an unreachable server leaves the reservation unknown', () => withFixture({}, async (f) => {
+  const r = await f.run(args(), { extraEnv: { HIMMEL_GEMINI_BASE_URL: 'http://127.0.0.1:1/v1beta' } });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /cost is unknown/);
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+}));
+
+test('a timeout exits 124 and leaves the reservation unknown', () => withFixture({}, async (f) => {
+  const hung = createServer(() => {});
+  await new Promise((r) => hung.listen(0, '127.0.0.1', r));
+  try {
+    const r = await f.run(args(), { extraEnv: { HIMMEL_GEMINI_BASE_URL: `http://127.0.0.1:${hung.address().port}/v1beta`, HIMMEL_API_CALL_TIMEOUT_S: '1' } });
+    assert.equal(r.code, 124);
+    assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+  } finally { hung.closeAllConnections(); hung.close(); }
+}));
+
+const lines = (...prompts) => `${prompts.map((p, i) => JSON.stringify({ key: `k${i + 1}`, prompt: p })).join('\n')}\n`;
+const inlined = (n, usage = USAGE) => ({
+  name: 'batches/b1', done: true,
+  metadata: { state: 'BATCH_STATE_SUCCEEDED' },
+  response: { inlinedResponses: { inlinedResponses: Array.from({ length: n }, (_, i) => ({
+    metadata: { key: `k${i + 1}` }, response: answer(`answer ${i + 1}`, { usage }) })) } },
+});
+function batchResponder(final) {
+  let polls = 0;
+  return (req) => {
+    if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) return [200, { name: 'batches/b1', metadata: { state: 'BATCH_STATE_PENDING' } }];
+    if (req.method === 'GET' && req.url === '/v1beta/batches/b1') {
+      polls += 1;
+      return polls < 2 ? [200, { name: 'batches/b1', done: false, metadata: { state: 'BATCH_STATE_RUNNING' } }] : [200, final];
+    }
+    return [404, { error: { message: 'not found' } }];
+  };
+}
+const bargs = (file, extra = []) => ['--requests-file', file, '--model', MODEL, '--max-budget-usd', '0.01', ...extra];
+async function withBatch(opts, prompts, fn) {
+  await withFixture(opts, async (f) => {
+    const file = join(f.dir, 'in.jsonl');
+    writeFileSync(file, typeof prompts === 'string' ? prompts : lines(...prompts));
+    await fn(f, file);
+  });
+}
+const BATCH_ONE = 1000 * NANO.bInput + 500 * NANO.bOutput;
+
+test('batch: submits every request, polls to done, prints one result line per request and settles at the batch rate', () => withBatch({
+  responder: batchResponder(inlined(2)),
+}, ['first', 'second'], async (f, file) => {
+  const r = await f.batch(bargs(file));
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(r.stdout.trim().split('\n').map((l) => JSON.parse(l)), [
+    { key: 'k1', ok: true, result: 'answer 1' }, { key: 'k2', ok: true, result: 'answer 2' }]);
+  const create = f.requests[0];
+  assert.equal(create.method, 'POST');
+  assert.equal(create.url, `/v1beta/models/${MODEL}:batchGenerateContent`);
+  assert.equal(create.headers['x-goog-api-key'], KEY);
+  assert.ok(!create.url.includes('key='));
+  const reqs = create.body.batch.input_config.requests.requests;
+  assert.equal(reqs.length, 2);
+  assert.deepEqual(reqs[0].request.contents, [{ role: 'user', parts: [{ text: 'first' }] }]);
+  assert.deepEqual(reqs[0].metadata, { key: 'k1' });
+  const inputBound = Buffer.byteLength('first') + 256 + Buffer.byteLength('second') + 256;
+  const each = Math.floor((10000000 - inputBound * NANO.bInput) / (2 * NANO.bOutput));
+  assert.equal(reqs[0].request.generationConfig.maxOutputTokens, each);
+  assert.ok(f.requests.slice(1).every((q) => q.method === 'GET' && q.headers['x-goog-api-key'] === KEY));
+  assert.ok(f.requests.length >= 3);
+  const job = onlyJob(f.readLedger());
+  assert.equal(job.status, 'settled');
+  assert.equal(job.actual_usd, micro(2 * BATCH_ONE));
+  assert.equal(job.maximum_usd, '0.010000');
+  assert.ok(!r.stdout.includes(KEY) && !r.stderr.includes(KEY));
+}));
+
+test('batch: the settled cost is half the standard price of the same usage without cached input', () => withBatch({
+  responder: batchResponder(inlined(1, { promptTokenCount: 1000, candidatesTokenCount: 400, thoughtsTokenCount: 100 })),
+}, ['one'], async (f, file) => {
+  const r = await f.batch(bargs(file));
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, micro((1000 * NANO.input + 500 * NANO.output) / 2));
+}));
+
+test('batch: an errored request prints ok false and costs nothing', () => withBatch({
+  responder: batchResponder({ ...inlined(2), response: { inlinedResponses: { inlinedResponses: [
+    { metadata: { key: 'k1' }, response: answer('answer 1') },
+    { metadata: { key: 'k2' }, error: { code: 3, message: 'bad prompt' } }] } } }),
+}, ['a', 'b'], async (f, file) => {
+  const r = await f.batch(bargs(file));
+  assert.equal(r.code, 0, r.stderr);
+  assert.deepEqual(r.stdout.trim().split('\n').map((l) => JSON.parse(l)), [
+    { key: 'k1', ok: true, result: 'answer 1' }, { key: 'k2', ok: false, error: 'bad prompt' }]);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, micro(BATCH_ONE));
+}));
+
+test('batch: lane off, a missing key, a mode 644 key and an unpriced model refuse before any request', async () => {
+  for (const [opts, run, want] of [
+    [{}, { dropEnv: ['HIMMEL_API_LANE'] }, /api lane is OFF/],
+    [{ key: false }, {}, /no key file/],
+    [{ keyMode: 0o644 }, {}, /mode 600/],
+  ]) {
+    await withBatch(opts, ['x'], async (f, file) => {
+      const r = await f.batch(bargs(file), run);
+      assert.equal(r.code, 2);
+      assert.match(r.stderr, want);
+      assert.equal(f.requests.length, 0);
+    });
+  }
+  await withBatch({}, ['x'], async (f, file) => {
+    const r = await f.batch(['--requests-file', file, '--model', 'gemini-nope', '--max-budget-usd', '0.01']);
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /no price for model gemini-nope/);
+    assert.equal(f.requests.length, 0);
+  });
+});
+
+test('batch: an empty or malformed requests file and a stray flag refuse', async () => {
+  for (const [text, want] of [['', /no requests/], ['not json\n', /line 1 is not/], [`${JSON.stringify({ key: 'a' })}\n`, /line 1 needs/],
+    [lines('a').repeat(2), /duplicate key k1/]]) {
+    await withBatch({}, text, async (f, file) => {
+      const r = await f.batch(bargs(file));
+      assert.equal(r.code, 2);
+      assert.match(r.stderr, want);
+      assert.equal(f.requests.length, 0);
+    });
+  }
+  await withBatch({}, ['x'], async (f, file) => {
+    const r = await f.batch(bargs(file, ['--dangerously-skip-permissions']));
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /unsupported flag/);
+  });
+});
+
+test('batch: a budget over the account cap refuses and leaves nothing reserved', () => withBatch({ cap: '0.010000' }, ['x'], async (f, file) => {
+  const r = await f.batch(['--requests-file', file, '--model', MODEL, '--max-budget-usd', '1']);
+  assert.equal(r.code, 2);
+  assert.equal(f.requests.length, 0);
+  assert.equal(onlyJob(f.readLedger()).actual_usd, '0.000000');
+}));
+
+test('batch: a failed batch leaves the reservation unknown and exits 1', () => withBatch({
+  responder: batchResponder({ name: 'batches/b1', done: true, metadata: { state: 'BATCH_STATE_FAILED' }, error: { code: 13, message: 'internal' } }),
+}, ['x'], async (f, file) => {
+  const r = await f.batch(bargs(file));
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /gemini-batch: batch ended BATCH_STATE_FAILED/);
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+}));
+
+test('batch: a rejected key marks the account and exits 6', () => withBatch({
+  responder: () => [403, { error: { code: 403, message: 'denied' } }],
+}, ['x'], async (f, file) => {
+  const r = await f.batch(bargs(file));
+  assert.equal(r.code, 6);
+  assert.ok(Number.isInteger(f.readLedger().accounts.A.key_rejected_at));
+  assert.equal(onlyJob(f.readLedger()).actual_usd, '0.000000');
+}));
+
+test('batch: a 500 on create is redacted and leaves the reservation unknown', () => withBatch({
+  responder: () => [500, { error: { message: `boom ${KEY}` } }],
+}, ['x'], async (f, file) => {
+  const r = await f.batch(bargs(file));
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /gemini-batch: create failed \(HTTP 500\): boom \[redacted\]; its cost is unknown/);
+  assert.ok(!r.stderr.includes(KEY));
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+}));
+
+test('batch: a batch still running at the timeout is cancelled, exits 124 and stays unknown', () => withBatch({
+  responder: (req) => (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')
+    ? [200, { name: 'batches/b1' }]
+    : [200, { name: 'batches/b1', done: false, metadata: { state: 'BATCH_STATE_RUNNING' } }]),
+}, ['x'], async (f, file) => {
+  const r = await f.batch(bargs(file), { extraEnv: { HIMMEL_API_CALL_TIMEOUT_S: '1' } });
+  assert.equal(r.code, 124);
+  assert.ok(f.requests.some((q) => q.method === 'POST' && q.url === '/v1beta/batches/b1:cancel'));
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+}));
