@@ -1,46 +1,4 @@
 #!/usr/bin/env bash
-# Suite for scripts/hooks/lib/hook-jq.sh: a hook's jq must never load the
-# user's $HOME/.jq. That file is jq program text, so a definition in it
-# replaces a builtin (def has($k): false;) and opens a guard. The wrapper
-# defines a jq function that runs the real binary with HOME=/dev/null; every
-# file a hook reaches that runs jq loads it itself.
-#
-# What this suite holds:
-#   * three scans that find the in-scope files: the line scan (a file's own jq
-#     lines), the source walk (hook-integrity.js sourcedClosure) and the child
-#     scan (scripts a hook starts as a new process);
-#   * SITES, CHILDREN and PAYLOADS, the tables the scans are checked against;
-#   * rows: H (harness), Q1 (--root), E1 (event payloads), W (the wrapper), N1,
-#     M (missing wrapper), G (the guards under a hostile ~/.jq), R6 (the lists
-#     that ship files), L (the routing lint) with its controls, and one S row
-#     per routed file (run twice under a spy jq, and diffed).
-#
-# Usage:
-#   bash scripts/hooks/test-hook-jq-no-user-library.sh [--root <dir>] [--only <glob,glob>]
-#   bash scripts/hooks/test-hook-jq-no-user-library.sh --probe [--only <glob>]
-#
-# --root points every scan, run path and lint read at <dir> instead of the repo.
-# --only runs the rows whose id matches a glob (ids: H1 H2 H3 Q1 E1 W1 W3 W4 N1
-# M1 M2 G1 G2 R6 R6c TBL L1 L2 L5 L6 Lc:<name> S:<path> Sc).
-# --probe runs every SITES row against every payload with no ~/.jq and prints
-# one line per row: <path> TAB <best payload|none|error:why> TAB <distinct jq
-# argument vectors>.
-#
-# Tables (literal rows below, pasted from the scans; L5 and L6 hold them equal
-# to the scans in both directions):
-#   SITES     <path> TAB <payload | spy-only:<payload>:<reason> | static:<reason> | pending> TAB <setup | -> TAB <args | ->
-#             args "call:<function>" runs a library through a driver that sources
-#             it and calls the function with the payload's command as its argument
-#   CHILDREN  <target> TAB run|text TAB <caller:line>; run = the caller starts the
-#             target as a new process, text = the path is only in a message;
-#             L5 keys on the target and the caller's path
-#   PAYLOADS  <name> TAB <json>, one per hook event shape (E1 checks that every
-#             event name the in-scope files mention has a row)
-#
-# Every run gets a scratch HOME, cwd, project dir and TMPDIR; nothing here
-# reads or writes the real HOME. Outward commands are stubbed. Each run leads
-# its own process group and a watchdog kills it after 20 s.
-# The generated spy, stub, driver and fixture text is single-quoted on purpose.
 # shellcheck disable=SC2016
 set -uo pipefail
 
@@ -77,8 +35,12 @@ want() {
     local g oldifs=$IFS
     IFS=,
     for g in $ONLY; do
-        # shellcheck disable=SC2254
-        case "$1" in $g) IFS=$oldifs; return 0 ;; esac
+        case "$1" in
+            "$g"*)
+                IFS=$oldifs
+                return 0
+                ;;
+        esac
     done
     IFS=$oldifs
     return 1
@@ -311,9 +273,6 @@ done < "$T/payloads.tsv"
 write_lint_js() {
 cat > "$T/lint.js" <<'LINT_JS'
 'use strict';
-// Lint engine for test-hook-jq-no-user-library.sh: the three scans (line scan,
-// source walk, child scan) and the L1, L2, L5, L6 rules. Run by the suite as
-//   node lint.js --root <dir> [--integrity <hook-integrity.js>] <command> [args]
 const fs = require('fs');
 const path = require('path');
 
@@ -340,7 +299,6 @@ function listDir(rel) {
   try { return fs.readdirSync(path.join(ROOT, rel)).sort(); } catch (_e) { return []; }
 }
 
-// Tree files: the non-test .sh files directly inside the four hook directories.
 function treeFiles(ext) {
   const out = [];
   for (const d of TREE_DIRS) {
@@ -353,8 +311,6 @@ function treeFiles(ext) {
   return out;
 }
 
-// Per-line view of a shell file: raw text, masked code (quoted text blanked,
-// command substitutions kept), and whether the line is a comment or heredoc body.
 function analyze(text) {
   const lines = text.split('\n');
   const out = [];
@@ -456,7 +412,6 @@ function isTreePath(rel) {
   return TREE_DIRS.some((d) => path.posix.dirname(rel) === d);
 }
 
-// The source walk: every file reachable through sourcedClosure from any tree file.
 function walkLibs() {
   const sc = sourcedClosureFn();
   const seen = new Set();
@@ -533,8 +488,6 @@ function childHits(callerRel, scopeSet) {
   return hits;
 }
 
-// The in-scope set: tree files with a jq line, libraries the walk reaches that run jq,
-// and children a scan finds (followed through `run` rows of the CHILDREN table only).
 function discover(childRows) {
   const tree = treeFiles(/\.sh$/).filter((r) => jqLines(r).length > 0);
   const treeAll = new Set(treeFiles(/\.sh$/));
@@ -860,17 +813,21 @@ run_once() {
     [ "$payload" = - ] || payfile=$T/payloads/$payload.json
     case "$path" in /*) target=$path ;; *) target=$RUN_ROOT/$path ;; esac
     [ "$args" = - ] && args=''
-    # shellcheck disable=SC2086
+    local -a argv=()
     case "$args" in
-        call:*) set -- "$T/fx/driver.sh" "$target" "${args#call:}" ;;
-        *) set -- "$target" $args ;;
+        call:*) argv=("$T/fx/driver.sh" "$target" "${args#call:}") ;;
+        '') argv=("$target") ;;
+        *)
+            read -r -a argv <<<"$args"
+            argv=("$target" "${argv[@]}")
+            ;;
     esac
     rm -f "$d/killed" "$d/rc"
     (
         set -m
         cd "$d/proj" || exit 1
         env -i HOME="$home" PATH="$T/spy:$PATH" CLAUDE_PROJECT_DIR="$d/proj" TMPDIR="$d/tmp" LANG=C.UTF-8 SPYLOG="$RO_LOG" \
-            "$BASH_BIN" "$@" <"$payfile" >"$RO_OUT" 2>"$RO_ERR" &
+            "$BASH_BIN" "${argv[@]}" <"$payfile" >"$RO_OUT" 2>"$RO_ERR" &
         pid=$!
         (sleep "$WATCHDOG"; : > "$d/killed"; kill -9 -- "-$pid" 2>/dev/null) &
         wd=$!
@@ -990,8 +947,9 @@ h_rows() {
         else
             bad H2 "killed=$RO_KILLED pids='$p1 $p2' still-alive='$alive' took=$((t1 - t0))s"
         fi
-        # shellcheck disable=SC2086
-        [ -n "$alive" ] && kill -9 $alive 2>/dev/null
+        for p1 in $alive; do
+            kill -9 "$p1" 2>/dev/null
+        done
     fi
     if want H3; then
         write_fx h3.sh ':'
