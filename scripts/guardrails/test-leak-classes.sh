@@ -1822,7 +1822,7 @@ ci_rc=$?
 if [ "$ci_rc" -eq 1 ] && grepq "$ci_out" -Fx 'leak-classes scope: files' &&
     grepq "$ci_out" -F 'app-connector mcp-inventory.txt:1:' &&
     grepq "$ci_out" -F 'app-connector mcp-inventory.txt:2:' &&
-    grepq "$ci_out" -F 'app-connector mcp-inventory.txt:3:' &&
+    grepq "$ci_out" -Fx 'app-connector mcp-inventory.txt:3: [connector inventory entry redacted]' &&
     ! grepq "$ci_out" -i 'invented[_-]*moon'; then
     pass "CI PR range rejects and names all three connector inventory lines"
     grep '^app-connector ' <<< "$ci_out"
@@ -1839,12 +1839,28 @@ printf '%s\n' \
     '["mcp__codex_apps__qmd__query", "mcp__codex_apps__obsidian-vault__read"]' \
     '["user-t3-code", "user-context7"]' > "$r/mcp-inventory.jsonl"
 printf 'Prose mentioning user-InventedMoonLedger and mcp__codex_apps__invented_moon_ledger.\n' > "$r/README.md"
-git -C "$r" add mcp-inventory.jsonl README.md
+git -C "$r" add mcp-inventory.jsonl README.md || exit 2
 scan "$r" --staged
 if [ "$SCAN_RC" -eq 0 ]; then
     pass "owned connector names and ordinary prose pass"
 else
     fail "owned connector names or ordinary prose were flagged (rc=$SCAN_RC out=$SCAN_OUT)"
+fi
+
+printf '%s\n' 'The user-facing inventory explains how to connect servers.' '- user-facing documentation' > "$r/inventory.md"
+printf '%s\n' '- user-InventedMoonLedger' > "$r/mcp-probe.txt"
+git -C "$r" add inventory.md mcp-probe.txt || exit 2
+scan "$r" --files inventory.md
+if [ "$SCAN_RC" -eq 0 ]; then
+    pass "inventory prose containing user-facing passes"
+else
+    fail "inventory prose was flagged (rc=$SCAN_RC out=$SCAN_OUT)"
+fi
+scan "$r" --files mcp-probe.txt
+if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector mcp-probe.txt:1:'; then
+    pass "MCP probe rejects a user-prefixed server entry"
+else
+    fail "MCP probe missed the user-prefixed server entry (rc=$SCAN_RC out=$SCAN_OUT)"
 fi
 
 echo

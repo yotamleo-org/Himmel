@@ -628,31 +628,39 @@ check_hostname_hits() {
 }
 
 check_app_connector() {
-    local file="${1##*/}" remaining="$2" patterns="" token name
+    local file="${1##*/}" remaining token name matched_prefix
     local connector='mcp__codex_apps__[[:alnum:]_-]+'
     local plugin='app-[[:xdigit:]]{32}:[[:alnum:]_-]+'
     local server='user-[[:alnum:]_-]+'
     case "$file" in
-        *.json|*.jsonl|*.yaml|*.yml|*.toml|*inventory*.txt|*inventory*.md|*inventory*.log|*inventory*.tsv|*probe*.txt|*probe*.md|*probe*.log|*probe*.tsv|mcp-servers.*|mcp-tools.*)
-            patterns="$connector|$plugin" ;;
+        *.json|*.jsonl|*.yaml|*.yml|*.toml|*inventory*.txt|*inventory*.md|*inventory*.log|*inventory*.tsv|*probe*.txt|*probe*.md|*probe*.log|*probe*.tsv|mcp-servers.*|mcp-tools.*) ;;
         *) return 1 ;;
     esac
+    local identifier_re="(^|[^[:alnum:]_-])($connector|$plugin)"
+    local server_re="" re
     case "$file" in
-        *inventory*|mcp-servers.*|mcp-tools.*) patterns="$patterns|$server" ;;
+        *inventory*|*mcp*probe*|*probe*mcp*|mcp-servers.*|mcp-tools.*)
+            local quote='["`'\'']?'
+            server_re="(^[[:space:]]*|^[[:space:]]*[-*+][[:space:]]+|[][{},:=|][[:space:]]*)${quote}($server)(${quote}[[:space:]]*($|[][{},:=|]))"
+            ;;
     esac
-    local re="(^|[^[:alnum:]_-])($patterns)"
-    while [[ "$remaining" =~ $re ]]; do
-        token="${BASH_REMATCH[2]}"
-        remaining="${remaining#*"${BASH_REMATCH[0]}"}"
-        case "$token" in
-            mcp__codex_apps__*) name="${token#mcp__codex_apps__}"; name="${name%%__*}" ;;
-            user-*) name="${token#user-}" ;;
-            *) return 0 ;;
-        esac
-        case "$name" in
-            qmd|obsidian-vault|t3-code|context7) ;;
-            *) return 0 ;;
-        esac
+    for re in "$identifier_re" "$server_re"; do
+        [ -n "$re" ] || continue
+        remaining="$2"
+        while [[ "$remaining" =~ $re ]]; do
+            token="${BASH_REMATCH[2]}"
+            matched_prefix="${BASH_REMATCH[0]%"${BASH_REMATCH[3]:-}"}"
+            remaining="${remaining#*"$matched_prefix"}"
+            case "$token" in
+                mcp__codex_apps__*) name="${token#mcp__codex_apps__}"; name="${name%%__*}" ;;
+                user-*) name="${token#user-}" ;;
+                *) return 0 ;;
+            esac
+            case "$name" in
+                qmd|obsidian-vault|t3-code|context7) ;;
+                *) return 0 ;;
+            esac
+        done
     done
     return 1
 }
@@ -695,6 +703,7 @@ scan_line() {
     local redacted i
     if [ "$connector_hit" -eq 1 ]; then
         redacted="[connector inventory entry redacted]"
+        check_app_connector "$file" "$file" && file="[connector path redacted]"
     else
         redacted="$(redact_spans "$content" "${hit_matches[@]}")"
     fi
