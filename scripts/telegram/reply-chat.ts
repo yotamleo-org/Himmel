@@ -81,15 +81,19 @@ export async function dispatchClip(d: ReplyChatDeps, msg: ClipMsg, vault: string
   const access = d.access();
   const op = operatorChatId(access);
   if (op === null || msg.from !== op || !isAllowed(access, msg.from) || msg.sender_chat !== undefined || d.locked()) return;
+  const say = async (line: string) => { try { await d.gate.reply(msg.chat_id, line, undefined, msg.message_id); } catch (e) { d.log(`[clip] reply not delivered: ${e}`); } };
+  const screen = screenSudoCode(msg.text ?? "");
+  if (screen.hold) { await say("⚠️ held: a line with a code in it is never saved as a clipping; nothing was filed. An afk-sudo approval goes in your private chat with the bot."); return; }
   const files = [msg.image_path, msg.document_path].filter((f): f is string => typeof f === "string" && f !== "");
-  const text = [msg.text, ...files.map((f) => `attachment: ${f}${f === msg.document_path && msg.document_name ? ` (${msg.document_name})` : ""}`)].filter(Boolean).join("\n") || "(an empty message)";
+  const text = [screen.masked.length > 0 ? screen.text : msg.text, ...files.map((f) => `attachment: ${f}${f === msg.document_path && msg.document_name ? ` (${msg.document_name})` : ""}`)].filter(Boolean).join("\n") || "(an empty message)";
   const id = msg.message_id ?? msg.update_id;
   const args = ["--sender", String(msg.from), "--msg-id", String(id ?? Date.now()), "--ts", new Date((msg.ts ?? 0) * 1000).toISOString(), "--chat-id", String(msg.chat_id), ...(vault ? ["--vault", vault] : [])];
   const res = await clip(args, text);
   const line = res.code === 0
     ? (/skipped/.test(res.out) ? `already saved: ${res.title ?? "this message"}` : `saved: ${res.title ?? "this message"}`)
     : `⚠️ not saved: ${res.out.split("\n").find((l) => l.trim()) ?? `telegram-clip exited ${res.code}`}`;
-  try { await d.gate.reply(msg.chat_id, line, undefined, msg.message_id); } catch (e) { d.log(`[clip] reply not delivered: ${e}`); }
+  await say(line);
+  await sayRedacted(say, screen);
 }
 
 const CLIP_TOOLS = join(import.meta.dir, "..", "..", "marketplace", "plugins", "obsidian-triage", "tools");

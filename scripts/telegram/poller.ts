@@ -518,7 +518,11 @@ export function makeNoModelRoute(d: NoModelRouteDeps): (msg: DeliveredMsg) => Pr
   return async (msg) => {
     const p = d.profileOf(msg.chat_id);
     if (!p || p.handler === "run") return false;
-    if (await takenBeforeRouting(d.root, d.auto, msg, d.consoleRoute)) return true;
+    if (await takenBeforeRouting(d.root, d.auto, msg, d.consoleRoute)) {
+      try { await d.replyDeps.gate.reply(msg.chat_id, "⚠️ held: a line with a code in it is never saved or sent to a chief. An afk-sudo approval goes in your private chat with the bot.", undefined, msg.message_id); }
+      catch (e) { d.replyDeps.log(`[profile-chat] notice not delivered: ${e}`); }
+      return true;
+    }
     if (p.handler === "chief-inbox") await dispatchChiefInbox(d.replyDeps, msg);
     else if (p.handler === "clip") await dispatchClip(d.replyDeps, msg, d.vaultOf(msg.chat_id), d.clip);
     else await refuseProfile(d.replyDeps, msg, p.name);
