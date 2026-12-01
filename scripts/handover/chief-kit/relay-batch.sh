@@ -472,6 +472,7 @@ if [ "$t3w_t" -ge 2 ]; then
     t3w_out="$(timeout -k 2 "$t3w_t" bash "${RELAY_BATCH_T3_WAITING:-$HERE/../../t3/waiting-threads.sh}" --doc "$doc" </dev/null 2>/dev/null)"; t3w_rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the helper's exit code is read below, stderr carries no list text by design
 fi
 t3w_suffix=""
+t3w_unread=""
 case "$t3w_rc" in
     0)
         while IFS=$'\t' read -r t3w_tk t3w_id t3w_run t3w_upd; do
@@ -483,7 +484,7 @@ $t3w_out
 EOF
         ;;
     3|4) ;;
-    *) echo "T3-WAITING-UNREAD rc=$t3w_rc" ;;
+    *) t3w_unread="T3-WAITING-UNREAD rc=$t3w_rc" ;;
 esac
 . "$HERE/../../lib/context-defaults-switch.sh"
 if ! context_defaults_off; then
@@ -507,6 +508,7 @@ if ! context_defaults_off; then
         *) printf 'T3-CTX-SKIPPED rc=%s\n' "$t3ctx_rc" ;;
     esac
 fi
+[ -z "$t3w_unread" ] || printf '%s\n' "$t3w_unread"
 if [ -n "$t3w_suffix" ]; then
     echo "RELAYED $sent of $total t3-waiting=$t3w_suffix"
 else
