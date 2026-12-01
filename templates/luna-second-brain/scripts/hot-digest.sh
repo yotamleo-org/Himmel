@@ -22,6 +22,7 @@ hot="$vault/hot.md"
 
 tmp="$(mktemp "$hot.digest-tmp.XXXXXX")" || exit 1
 trap 'rm -f "$tmp"' EXIT
+cp -p "$hot" "$tmp" || exit 1
 
 awk -v bodyfile="$body" -v today="$today" '
 function emit_digest(   line) {
@@ -30,12 +31,13 @@ function emit_digest(   line) {
     while ((getline line < bodyfile) > 0) print line
     close(bodyfile)
 }
-NR == 1 && $0 == "---" { fm = 1; print; next }
-fm && $0 == "---" { fm = 0; print; next }
-fm && today != "" && /^updated:/ { print "updated: " today; next }
+{ l = $0; sub(/\r$/, "", l) }
+NR == 1 && l == "---" { fm = 1; print; next }
+fm && l == "---" { fm = 0; print; next }
+fm && today != "" && l ~ /^updated:/ { print "updated: " today; next }
 fm { print; next }
-$0 == "## Pipeline Digest" && !done { emit_digest(); done = 1; skipping = 1; next }
-skipping && /^## / { skipping = 0; print ""; print; next }
+l == "## Pipeline Digest" && !done { emit_digest(); done = 1; skipping = 1; next }
+skipping && l ~ /^## / { skipping = 0; print ""; print; next }
 skipping { next }
 { print }
 END {
@@ -46,4 +48,4 @@ END {
 }
 ' "$hot" > "$tmp" || exit 1
 
-cmp -s "$tmp" "$hot" || cat "$tmp" > "$hot"
+cmp -s "$tmp" "$hot" || mv "$tmp" "$hot" # prim-ok: the vault ships no scripts/lib/prim.sh; tmp is a same-directory cp -p copy, so the rename is atomic and keeps the mode

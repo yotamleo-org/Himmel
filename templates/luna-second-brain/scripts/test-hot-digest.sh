@@ -42,25 +42,34 @@ if grep -q 'stale digest line' "$V/hot.md"; then fail "H4 the old digest body is
 assert_eq "H5 frontmatter updated: is set" "1" "$(grep -c '^updated: 2026-12-02$' "$V/hot.md")"
 assert_eq "H6 one digest heading" "1" "$(grep -c '^## Pipeline Digest$' "$V/hot.md")"
 first=$(sha_of "$V/hot.md")
-bash "$HOT_DIGEST" "$V" "$TMP/body.md" 2026-12-02
+bash "$HOT_DIGEST" "$V" "$TMP/body.md" 2026-12-02; rc=$?
+assert_eq "H7a second run rc" "0" "$rc"
 assert_eq "H7 a second run with the same body is a no-op" "$first" "$(sha_of "$V/hot.md")"
 
 V="$TMP/v2"; mkdir -p "$V"
 printf -- '---\nupdated: 2026-11-30\n---\n## Pipeline Digest\n- old\n\n## Notes\nkeep me\n' > "$V/hot.md"
-bash "$HOT_DIGEST" "$V" "$TMP/body.md" 2026-12-02
+bash "$HOT_DIGEST" "$V" "$TMP/body.md" 2026-12-02; rc=$?
+assert_eq "H8a rc" "0" "$rc"
 assert_eq "H8 a section after the digest is byte-identical" "$(printf '## Notes\nkeep me\n')" "$(section "$V/hot.md" '## Notes')"
 
 V="$TMP/v3"; mkdir -p "$V"
 printf -- '---\ntype: meta\n---\n\n## Last Updated\n2026-11-30\n\n## Active Threads\n- a thread\n' > "$V/hot.md"
 cp "$V/hot.md" "$TMP/legacy.before"
 bash "$HOT_DIGEST" "$V" "$TMP/body.md" 2026-12-02
-if cmp -s -n "$(wc -c < "$TMP/legacy.before")" "$TMP/legacy.before" "$V/hot.md"; then pass "H9 legacy hot.md: the old bytes are a prefix of the new file"; else fail "H9 legacy hot.md: the old bytes are a prefix of the new file" "an old byte changed"; fi
+if [ "$(head -c "$(wc -c < "$TMP/legacy.before")" "$V/hot.md")" = "$(cat "$TMP/legacy.before")" ]; then pass "H9 legacy hot.md: the old bytes are a prefix of the new file"; else fail "H9 legacy hot.md: the old bytes are a prefix of the new file" "an old byte changed"; fi
 assert_eq "H10 legacy hot.md gains the digest section" "1" "$(grep -c '^## Pipeline Digest$' "$V/hot.md")"
 
 V="$TMP/v4"; mkdir -p "$V"
 bash "$HOT_DIGEST" "$V" "$TMP/body.md" 2026-12-02; rc=$?
 assert_eq "H11 no hot.md: rc 0" "0" "$rc"
 assert_eq "H12 no hot.md: none is created" "MISSING" "$(sha_of "$V/hot.md")"
+
+V="$TMP/v5"; mkdir -p "$V"
+printf -- '---\r\nupdated: 2026-11-30\r\n---\r\n## Pipeline Digest\r\n- old\r\n' > "$V/hot.md"
+bash "$HOT_DIGEST" "$V" "$TMP/body.md" 2026-12-02; rc=$?
+assert_eq "H13 CRLF hot.md: rc" "0" "$rc"
+assert_eq "H14 CRLF hot.md: one digest heading, no duplicate" "1" "$(grep -c '^## Pipeline Digest' "$V/hot.md")"
+assert_eq "H15 CRLF hot.md: updated: refreshed" "1" "$(grep -c '^updated: 2026-12-02$' "$V/hot.md")"
 
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All hot-digest tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi

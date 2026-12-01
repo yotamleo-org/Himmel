@@ -264,7 +264,7 @@ After the run, append one line to `<vault>/log.md` (if it exists), substituting 
 
 ### Update hot.md (the Tier-2 hot cache)
 
-After Tracking, update the pipeline-owned `## Pipeline Digest` section of `<vault>/hot.md` (the Tier-2 hot cache — see the vault `_CLAUDE.md` "Active Context" section). **Never rewrite the whole file**: `## Active Context` and every other section belong to agents and stay byte-identical. Write the refreshed digest body (Last Updated / Key Recent Facts / Recent Changes / Active Threads reflecting this run, under `###` headings — a `## ` heading would end the section; under ~300 words) to a temp file, then run `bash <vault>/scripts/hot-digest.sh <vault> <temp-file> TODAY`. It replaces only the digest section and sets the frontmatter `updated:` line. Skip when `DRY_RUN=1` or `hot.md` does not exist.
+After Tracking, update the pipeline-owned `## Pipeline Digest` section of `<vault>/hot.md` (the Tier-2 hot cache — see the vault `_CLAUDE.md` "Active Context" section). **Never rewrite the whole file**: `## Active Context` and every other section belong to agents and stay byte-identical. Write the refreshed digest body (Last Updated / Key Recent Facts / Recent Changes / Active Threads reflecting this run, under `###` headings — a `## ` heading would end the section; under ~300 words) to a temp file, then run `bash <vault>/scripts/hot-digest.sh <vault> <temp-file> TODAY`. It replaces only the digest section and refreshes the frontmatter `updated:` line when one exists. If `<vault>/scripts/hot-digest.sh` is missing, skip this update (never rewrite the file) and tell the operator to run `/luna-upgrade`. Skip when `DRY_RUN=1` or `hot.md` does not exist.
 
 ### Notes for the agent
 
