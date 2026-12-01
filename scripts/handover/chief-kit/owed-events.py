@@ -35,6 +35,8 @@ import tempfile
 import time
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from proof_wake import is_proof_row  # noqa: E402
 SPOOL_FIELDS = dict(owed=('ts', 'key', 'pr', 'repo', 'who', 'due', 'ask', 'text', 'identity', 'metadata'),
                     unread=('ts', 'key', 'pr', 'repo', 'identity'), claim=('ts', 'identity', 'bucket'))
 UNREAD_TEXT = 'the owed lines of this partial merge could not be read: read the PR body and add a row per owed line'
@@ -247,7 +249,9 @@ def spool_main(argv):
     return 0
 
 
-def drain(owe, bucket, spool, project, chief, handover_root):
+def drain(owe, bucket, spool, project, chief, handover_root, key=None, pr=None, label=None):
+    """Add the spooled rows of `project` to the ledger. `key` and `pr` narrow it to one ticket or one merge; each added
+    row carries the `source_pr` of its spool row, and `source_label` when `label` is given for the rows of `pr`."""
     if not (spool and project and handover_root):
         return []
     real_bucket, real_root = os.path.realpath(bucket), os.path.realpath(handover_root)
@@ -276,6 +280,8 @@ def drain(owe, bucket, spool, project, chief, handover_root):
                 continue
             if row['kind'] == 'claim' or not row['key'].startswith(project + '-'):
                 continue
+            if (key is not None and row['key'] != key) or (pr is not None and row['pr'] != pr):
+                continue
             identity = row['identity']
             owner = next((b for b in claims.get(identity, []) if b == real_bucket or os.path.isdir(b)), None)
             if owner not in (None, real_bucket):
@@ -296,6 +302,9 @@ def drain(owe, bucket, spool, project, chief, handover_root):
                 merged = datetime.datetime.strptime(row['ts'], '%Y-%m-%dT%H:%M:%SZ').date()
                 text = UNREAD_TEXT
                 metadata = dict(actor='chief', due=str(merged - datetime.timedelta(days=1)), action='next-step')
+            metadata = dict(metadata, source_pr=row['pr'])
+            if label and pr is not None:
+                metadata['source_label'] = label
             try:
                 owe('add', '--chief', chief or 'chief', '--kind', 'step', '--key', row['key'],
                     '--text', '%s PR #%s: %s' % (row['key'], row['pr'], text), '--identity', identity,
@@ -361,7 +370,7 @@ def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, c
 
     today = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).date()
     for row in opened:
-        if (row['kind'] == 'proof' and 'actor' not in row) or (row['kind'] == 'step' and row.get('actor') == 'proof'):
+        if is_proof_row(row):
             proof_wake(row)
         if row['kind'] == 'ticket' and not row.get('key') and now - row['epoch'] > stale_seconds:
             out['stale_ids'].append(row['id'])

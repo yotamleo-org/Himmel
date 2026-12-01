@@ -6,6 +6,11 @@
 #   doc_ready_head <doc> <pr>                  newest `READY <pr> <40-hex> GREEN` head
 #   doc_pr <doc>                               the PR of the newest READY or MERGED bullet
 #   merged_commit_of <repo> <pr>               the one first-parent commit on origin/main ending (#<pr>)
+#   is_pr_subject <subject> <pr>               rc 0 when the subject ends "(#<pr>)"
+#   pr_merged_commit <repo> <pr>               GitHub's "<merge sha> <merged-at> <head oid>" when merged, nothing when not, rc 1 unreadable
+#   doc_merged_prs <repo> <doc>                one "<pr> <sha> <merged-at>" line per merged READY PR of the doc, rc 1 unreadable
+#   doc_repo <doc>                             the repo that holds the doc's worktree, or its bucket's registry repo
+# pr_merged_commit and doc_merged_prs are the only functions here that call gh (bounded, CLOSE_FACTS_GH).
 #   merged_proof <repo> <doc> <branch> <tip>   one cache row when M1 to M4 all hold
 #   no_work_proof <repo> <doc> <branch> <tip>  a 0-row branch cache when the branch holds nothing to lose
 #   write_branch_cache <repo> <branch> [<row>] a branch-scoped `worktree.sh --pr-cache` file
@@ -64,13 +69,102 @@ doc_pr() {
     grep -E '^- ([0-9:]+ )?(\*\*)?(READY|MERGED)' "$1" | grep -oE '(READY|MERGED)[ #-]+(PR[ #]+)?[0-9]+' | tail -n 1 | grep -oE '[0-9]+$' || true
 }
 
+is_pr_subject() {
+    case "$1" in
+        *"(#$2)") return 0 ;;
+    esac
+    return 1
+}
+
 merged_commit_of() {
-    local hits count
-    hits=$(cf_git "$1" log --first-parent -2000 --format='%H%x09%s' refs/remotes/origin/main 2>/dev/null \
-        | awk -F'\t' -v pat="(#$2)" 'length($2) >= length(pat) && substr($2, length($2) - length(pat) + 1) == pat { print $1 }') || return 0
-    [ -n "$hits" ] || return 0
-    count=$(printf '%s\n' "$hits" | wc -l | tr -d ' ')
-    if [ "$count" = "1" ]; then printf '%s\n' "$hits"; fi
+    local hits="" sha subj n=0
+    while IFS=$'\t' read -r sha subj; do
+        is_pr_subject "$subj" "$2" || continue
+        hits="$sha"
+        n=$((n + 1))
+    done < <(cf_git "$1" log --first-parent -2000 --format='%H%x09%s' refs/remotes/origin/main 2>/dev/null)
+    if [ "$n" = "1" ]; then printf '%s\n' "$hits"; fi
+    return 0
+}
+
+cf_bounded() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout -k 5 "${CLOSE_FACTS_GH_TIMEOUT:-30}" "$@"
+    else
+        "$@"
+    fi
+}
+
+pr_merged_commit() {
+    local repo="$1" pr="$2" gh nwo json parsed state sha ts head
+    gh="${CLOSE_FACTS_GH:-${CLOSE_WRAPPED_WORKER_GH:-$_CF_HERE/../../lib/gh-read.sh}}"
+    [ -e "$gh" ] || gh=gh
+    nwo=$(origin_nwo "$repo") || return 1
+    json=$(GH_READ_QUIET=1 cf_bounded "$gh" pr view "$pr" --repo "$nwo" --json state,mergeCommit,mergedAt,headRefOid) || return 1
+    parsed=$(printf '%s' "$json" | jq -r '[.state, (.mergeCommit.oid // ""), (.mergedAt // ""), (.headRefOid // "")] | join("\u001f")') || return 1
+    IFS=$'\037' read -r state sha ts head <<< "$parsed"
+    case "$state" in
+        MERGED) [ -n "$sha" ] && [ -n "$ts" ] || return 1
+                printf '%s %s %s\n' "$sha" "$ts" "$head" ;;
+        OPEN|CLOSED) ;;
+        *) return 1 ;;
+    esac
+    return 0
+}
+
+doc_ready_prs() {
+    local line rest seen=" "
+    [ -f "$1" ] || return 0
+    while IFS= read -r line; do
+        rest=$(printf '%s\n' "$line" | sed -E 's/^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?//')
+        if [[ $rest =~ ^READY[[:space:]]+#?([0-9]+)[[:space:]]+([0-9a-f]{40})[[:space:]]+GREEN([^A-Za-z0-9_]|$) ]]; then
+            case "$seen" in *" ${BASH_REMATCH[1]} "*) continue ;; esac
+            seen="$seen${BASH_REMATCH[1]} "
+            printf '%s\n' "${BASH_REMATCH[1]}"
+        fi
+    done < <(grep -E '^- ([0-9]{1,2}:[0-9]{2} )?(\*\*)?READY' "$1")
+    return 0
+}
+
+doc_merged_prs() {
+    local repo="$1" pr res sha ts head
+    while IFS= read -r pr; do
+        res=$(pr_merged_commit "$repo" "$pr") || return 1
+        [ -n "$res" ] || continue
+        read -r sha ts head <<< "$res"
+        printf '%s %s %s\n' "$pr" "$sha" "$ts"
+    done < <(doc_ready_prs "$2")
+    return 0
+}
+
+doc_repo() {
+    local doc="$1" cand common above="" abs rel bucket reg path
+    [ -f "$doc" ] || return 0
+    while IFS= read -r cand; do
+        [ -n "$cand" ] && [ -d "$cand" ] || continue
+        common=$(cf_git "$cand" rev-parse --path-format=absolute --git-common-dir) || continue
+        case "$common" in
+            */.git) printf '%s\n' "${common%/.git}"; return 0 ;;
+        esac
+    done < <({
+        sed -n '1,20s/^resume_cwd:[[:space:]]*//p' "$doc" | head -n 1
+        grep -oE "/[^\` ]*/\.claude/worktrees/[^\`) ]+" "$doc" | sed 's/[.,;:]*$//' | awk '!seen[$0]++'
+        grep -oE "/[^\` ]*/\.t3/worktrees/[^\`) ]+" "$doc" | sed 's/[.,;:]*$//' | awk '!seen[$0]++'
+    })
+    cand=$(grep -oE "/[^\` ]*/\.claude/worktrees/[^\`) ]+" "$doc" | sed 's/[.,;:]*$//' | head -n 1)
+    if [ -n "$cand" ]; then
+        above="${cand%/.claude/worktrees/*}"
+        if [ -d "$above" ]; then printf '%s\n' "$above"; return 0; fi
+    fi
+    abs="$(cd "$(dirname "$doc")" && pwd)/$(basename "$doc")"
+    case "$abs" in
+        */handovers/*) rel="${abs#*/handovers/}"; rel="${rel#*/}"; bucket="${rel%%/*}" ;;
+        *) return 0 ;;
+    esac
+    reg="${HANDOVER_REGISTRY:-$HOME/.claude/handover/registry.json}"
+    [ -n "$bucket" ] && [ -f "$reg" ] || return 0
+    path=$(jq -r --arg b "$bucket" '[(.repos // {}) | to_entries[] | select((.value.bucket_name // .key) == $b) | (.value.path // "")][0] // ""' "$reg") || return 0
+    if [ -n "$path" ] && [ -d "$path" ]; then printf '%s\n' "$path"; fi
     return 0
 }
 

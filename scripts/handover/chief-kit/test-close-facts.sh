@@ -196,6 +196,83 @@ check "no_work_proof: doc names a PR in a MERGED bullet: nothing" "$(no_work_pro
 printf -- '- 10:40 READY soon\n' > "$W/d10d.md"
 check "no_work_proof: doc has a READY bullet with no number: nothing" "$(no_work_proof "$R" "$W/d10d.md" nw "$TIP")" ""
 
+cat > "$W/gh-stub" <<'STUB'
+#!/usr/bin/env bash
+echo "gh $*" >> "$STUB_LOG"
+case "$(cat "$STUB_DIR/mode-$3" 2>/dev/null)" in
+    merged) printf '{"state":"MERGED","mergeCommit":{"oid":"%s"},"mergedAt":"2026-12-01T10:00:00Z","headRefOid":"%s"}\n' "$STUB_SHA" "$STUB_HEAD" ;;
+    open) printf '{"state":"OPEN","mergeCommit":null,"mergedAt":null,"headRefOid":"%s"}\n' "$STUB_HEAD" ;;
+    hang) sleep 60 ;;
+    *) exit 1 ;;
+esac
+STUB
+chmod +x "$W/gh-stub"
+export STUB_DIR="$W" STUB_LOG="$W/stub-gh.log" CLOSE_FACTS_GH="$W/gh-stub"
+SHA1=$(printf 'a%.0s' $(seq 1 40)); HEAD1=$(printf 'b%.0s' $(seq 1 40)); HEAD2=$(printf 'c%.0s' $(seq 1 40))
+export STUB_SHA="$SHA1" STUB_HEAD="$HEAD1"
+
+echo "ROW: 11532-pr-merged-commit-gh"
+R="$W/r11"; mk_repo "$R"
+echo merged > "$W/mode-101"; echo open > "$W/mode-102"; echo fail > "$W/mode-103"; echo hang > "$W/mode-104"
+rm -f "$STUB_LOG"
+check "pr_merged_commit: merged prints sha, merged-at and head oid" "$(pr_merged_commit "$R" 101)" "$SHA1 2026-12-01T10:00:00Z $HEAD1"
+contains "pr_merged_commit asks gh for the merge time and head" "$(cat "$STUB_LOG")" "--json state,mergeCommit,mergedAt,headRefOid"
+contains "pr_merged_commit names the repo from origin" "$(cat "$STUB_LOG")" "--repo owner/repo"
+out=$(pr_merged_commit "$R" 102); rc=$?
+check "pr_merged_commit: an open PR prints nothing, rc 0" "$out:$rc" ":0"
+out=$(pr_merged_commit "$R" 103); rc=$?
+check "pr_merged_commit: gh failing is rc 1 and prints nothing" "$out:$rc" ":1"
+t0=$(date +%s)
+out=$(CLOSE_FACTS_GH_TIMEOUT=1 pr_merged_commit "$R" 104); rc=$?
+t1=$(date +%s)
+check "pr_merged_commit: a hung gh is rc 1 and prints nothing" "$out:$rc" ":1"
+if [ $((t1 - t0)) -lt 20 ]; then ok "pr_merged_commit: a hung gh is cut off by the bound"; else bad "pr_merged_commit: a hung gh is cut off by the bound" "took $((t1 - t0))s"; fi
+unset CLOSE_FACTS_GH
+export CLOSE_WRAPPED_WORKER_GH="$W/gh-stub"
+check "pr_merged_commit: CLOSE_WRAPPED_WORKER_GH is the fallback seam" "$(pr_merged_commit "$R" 101)" "$SHA1 2026-12-01T10:00:00Z $HEAD1"
+unset CLOSE_WRAPPED_WORKER_GH
+export CLOSE_FACTS_GH="$W/gh-stub"
+
+echo "ROW: 11532-doc-merged-prs"
+printf -- '- 10:00 LIVE - go\n- 10:20 READY 101 %s GREEN\n- 10:30 READY 102 %s GREEN\n- 10:40 READY 101 %s GREEN\n' "$HEAD1" "$HEAD2" "$HEAD2" > "$W/dm.md"
+check "doc_merged_prs: two READY PRs, one merged: one line, the merged one once" "$(doc_merged_prs "$R" "$W/dm.md")" "101 $SHA1 2026-12-01T10:00:00Z"
+cp "$W/dm.md" "$W/dm-RESUME.md"
+check "doc_merged_prs: a RESUME doc reads the same" "$(doc_merged_prs "$R" "$W/dm-RESUME.md")" "101 $SHA1 2026-12-01T10:00:00Z"
+printf -- '- 10:20 READY 103 %s GREEN\n' "$HEAD1" > "$W/dm-fail.md"
+out=$(doc_merged_prs "$R" "$W/dm-fail.md"); rc=$?
+check "doc_merged_prs: an unreadable gh is rc 1" "$out:$rc" ":1"
+printf -- '- 10:20 READY 102 %s GREEN\n' "$HEAD1" > "$W/dm-open.md"
+out=$(doc_merged_prs "$R" "$W/dm-open.md"); rc=$?
+check "doc_merged_prs: only an open PR prints nothing, rc 0" "$out:$rc" ":0"
+printf -- '- 10:00 LIVE - go\n- 10:40 MERGED 101 abc\n' > "$W/dm-nready.md"
+check "doc_merged_prs: a MERGED bullet is not a READY bullet" "$(doc_merged_prs "$R" "$W/dm-nready.md")" ""
+
+echo "ROW: 11532-doc-repo-moved"
+AD="$W/adopter"; mk_repo "$AD"; g "$AD" worktree add -q "$AD/.claude/worktrees/wt1" -b wt1 >/dev/null 2>&1
+printf -- '- 10:00 LIVE in %s/.claude/worktrees/wt1\n' "$AD" > "$W/dr1.md"
+check "doc_repo: an adopter worktree resolves its own repo" "$(doc_repo "$W/dr1.md")" "$AD"
+printf -- '---\nresume_cwd: %s/.claude/worktrees/wt1\n---\n# x\n' "$AD" > "$W/dr2.md"
+check "doc_repo: resume_cwd in the front matter resolves" "$(doc_repo "$W/dr2.md")" "$AD"
+g "$AD" worktree add -q "$AD/.t3/worktrees/t1" -b t1 >/dev/null 2>&1
+printf -- '- 10:00 LIVE in %s/.t3/worktrees/t1\n' "$AD" > "$W/dr3.md"
+check "doc_repo: a live T3 worktree resolves" "$(doc_repo "$W/dr3.md")" "$AD"
+mkdir -p "$W/handovers/u/bk" "$W/handovers/u/nobk"
+printf -- '- 10:00 LIVE in %s/gone/.t3/worktrees/pruned\n' "$W" > "$W/handovers/u/bk/dr4.md"
+printf '{"repos":{"bk":{"path":"%s"},"other":{"path":"%s","bucket_name":"nobk"}}}\n' "$AD" "$R" > "$W/registry.json"
+check "doc_repo: a pruned T3 worktree resolves through the registry, key as the default bucket name" "$(HANDOVER_REGISTRY="$W/registry.json" doc_repo "$W/handovers/u/bk/dr4.md")" "$AD"
+cp "$W/handovers/u/bk/dr4.md" "$W/handovers/u/nobk/dr5.md"
+check "doc_repo: the registry's bucket_name wins when set" "$(HANDOVER_REGISTRY="$W/registry.json" doc_repo "$W/handovers/u/nobk/dr5.md")" "$R"
+printf '{"repos":{"bk":{"path":"%s/missing"}}}\n' "$W" > "$W/registry-missing.json"
+check "doc_repo: a registry path that is no directory is no repo" "$(HANDOVER_REGISTRY="$W/registry-missing.json" doc_repo "$W/handovers/u/bk/dr4.md")" ""
+check "doc_repo: none of the above resolves to nothing" "$(HANDOVER_REGISTRY="$W/none.json" doc_repo "$W/handovers/u/bk/dr4.md")" ""
+printf -- '- 10:00 LIVE in %s/.claude/worktrees/pruned\n' "$AD" > "$W/dr6.md"
+check "doc_repo: a pruned .claude worktree keeps the path above it" "$(doc_repo "$W/dr6.md")" "$AD"
+
+echo "ROW: 11532-is-pr-subject"
+is_pr_subject "feat: x (#41)" 41; check "is_pr_subject: ends (#41)" "$?" "0"
+is_pr_subject "feat: x (#41) more" 41; check "is_pr_subject: not at the end" "$?" "1"
+is_pr_subject "feat: x (#141)" 41; check "is_pr_subject: another PR number" "$?" "1"
+
 echo
 echo "test-close-facts: $pass passed, $fails failed"
 [ "$fails" -eq 0 ]

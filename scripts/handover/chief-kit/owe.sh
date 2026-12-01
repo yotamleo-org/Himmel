@@ -9,6 +9,8 @@
 #                [--proof-result PASS|FAIL --proof-artifact <path|doc:line> [--ticket <KEY>]]
 #   owe.sh correct --bucket <dir> --id <oN> --field key --value <ticket key | sha | decision id> --reason <one line>
 #   owe.sh close-confirm --bucket <dir> --id <oN>   (exit 0 once the closed row is synced under the lock; 1 if it is not closed)
+#   owe.sh rewake --bucket <dir> --id <oN> --wake <now|date:YYYY-MM-DD> --reason <why it cannot run now>
+#                [--since-sha <40 hex> --since-ts <UTC ISO>] [--expect-text-sha <sha256 of the row text>]
 #   owe.sh list  --bucket <dir> [--all] [--json]
 # add also accepts --identity <full sha256> and --metadata <allowlisted JSON>,
 # or --metadata-stdin (one JSON value, at most 1 MiB, mutually exclusive).
@@ -28,13 +30,20 @@
 # `list` prints each open row as TAB-separated id, kind, epoch, key, chief, text (a tab or
 # newline in the text becomes a space); --all adds the closed rows, the key being the closing
 # one (the newest correction's value when the row was corrected). OWE_NOW_EPOCH replaces the clock (tests).
-# A close of a proof row (kind proof, no action: a live proof the chief owes) needs --proof-result
-# and --proof-artifact, and writes the ticket comment `PROOF <row-id> PASS|FAIL <YYYY-MM-DD> <artifact>`
-# itself (proof-comment.sh, read back before the row closes); the ticket is --ticket, else the row's
-# key. A validate-proof row and a close with outcome metadata are the chief's decision path and need none;
-# any other row takes the flags too and then writes the same comment. OWE_JIRA_CLI replaces the Jira CLI.
+# A proof row is `kind proof` with no action, or `kind step` with actor proof (proof_wake.py is-proof-row).
+# Its close needs --proof-result and --proof-artifact, and writes the ticket comment
+# `PROOF <row-id> PASS|FAIL <YYYY-MM-DD> <artifact>` itself (proof-comment.sh, read back before the row
+# closes); the ticket is --ticket, else the row's key. Or its key is `validated:<vid>`, where <vid> is a
+# validate-proof row of this ledger that names the row in its owed_refs (the chief's decision discharge). Any
+# other close of a proof row exits 2, outcome metadata on it included (only the validate-proof row takes an
+# outcome), and so does a `rewake:` key on any row (only `rewake` writes one). Any other row takes the PROOF flags
+# too and then writes the same comment. OWE_JIRA_CLI replaces the Jira CLI.
+# `add` of a proof row needs a due until the launcher exists, and refuses a caller-supplied proof_wake.
+# `rewake` replaces an open proof row with a successor that carries the wake (proof_wake.py rewake-plan decides),
+# one add and one close under one lock, and prints the successor's id. A replay prints the same id and finishes a
+# half rewake; a row already settled another way, or already holding another successor, exits 1.
 #
-# Exit codes: 0 done, 1 close of an unknown or already closed id, 2 usage or a refused value,
+# Exit codes: 0 done, 1 close or rewake of an unknown, already closed or already rewaked id, 2 usage or a refused value,
 # 3 the bucket directory is absent, 4 the ledger is unreadable, cannot be opened for append or cannot be flocked,
 # 5 a proof close whose ticket comment could not be written or read back (the row stays open).
 # Without flock (macOS) the ledger is locked by with_lock (scripts/lib/prim.sh) on <bucket>/owed.jsonl.lock,
@@ -48,6 +57,7 @@ usage() {
     echo "       owe.sh close --bucket <dir> --id <oN> --key <key|sha|decision id> [--proof-result PASS|FAIL --proof-artifact <path|doc:line> [--ticket <KEY>]]" >&2
     echo "       owe.sh correct --bucket <dir> --id <oN> --field key --value <key|sha|decision id> --reason <text>" >&2
     echo "       owe.sh close-confirm --bucket <dir> --id <oN>" >&2
+    echo "       owe.sh rewake --bucket <dir> --id <oN> --wake <now|date:YYYY-MM-DD> --reason <text> [--since-sha <sha> --since-ts <iso>] [--expect-text-sha <sha>]" >&2
     echo "       owe.sh list --bucket <dir> [--all] [--json]" >&2
     exit 2
 }
@@ -59,6 +69,7 @@ BUCKET=""; CHIEF=""; KIND=""; TEXT=""; KEY=""; ID=""; ALL=0; HAVE_TEXT=0; HAVE_K
 IDENTITY=""; METADATA='{}'; JSON=0; METADATA_STDIN=0; HAVE_METADATA=0
 PROOF_RESULT=""; PROOF_ARTIFACT=""; TICKET=""
 FIELD=""; VALUE=""; REASON=""
+WAKE=""; SINCE_SHA=""; SINCE_TS=""; EXPECT_SHA=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --bucket) [ "$#" -ge 2 ] || usage; BUCKET="$2"; shift 2 ;;
@@ -73,6 +84,10 @@ while [ "$#" -gt 0 ]; do
         --field) [ "$#" -ge 2 ] || usage; FIELD="$2"; shift 2 ;;
         --value) [ "$#" -ge 2 ] || usage; VALUE="$2"; shift 2 ;;
         --reason) [ "$#" -ge 2 ] || usage; REASON="$2"; shift 2 ;;
+        --wake) [ "$#" -ge 2 ] || usage; WAKE="$2"; shift 2 ;;
+        --since-sha) [ "$#" -ge 2 ] || usage; SINCE_SHA="$2"; shift 2 ;;
+        --since-ts) [ "$#" -ge 2 ] || usage; SINCE_TS="$2"; shift 2 ;;
+        --expect-text-sha) [ "$#" -ge 2 ] || usage; EXPECT_SHA="$2"; shift 2 ;;
         --all) ALL=1; shift ;;
         --json) JSON=1; shift ;;
         --identity) [ "$#" -ge 2 ] || usage; IDENTITY="$2"; shift 2 ;;
@@ -97,6 +112,7 @@ fi
 [ -n "$BUCKET" ] || usage
 [ -d "$BUCKET" ] || { echo "owe: bucket directory '$BUCKET' does not exist" >&2; exit 3; }
 F="$BUCKET/owed.jsonl"
+KIT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../../lib/prim.sh
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../../lib/prim.sh" || { echo "owe: cannot load primitives" >&2; exit 4; }
 # shellcheck source=../../lib/git-clean.sh
@@ -159,7 +175,9 @@ case "$CMD" in
         printf '%s' "$METADATA" | jq -e -s --arg kind "$KIND" '
               length == 1 and (.[0] | type == "object" and all(to_entries[];
                 . as $e | if (["evidence_path","source_doc","source_label","next_action","wake","capability","source_id","actual_status"] | index($e.key)) then ($e.value | type == "string")
-                elif $e.key == "event" then (["step-due","step-due-invalid","proof-wake","readiness-d24h","operator-digest"] | index($e.value)) != null
+                elif $e.key == "event" then (["step-due","step-due-invalid","proof-wake","readiness-d24h","operator-digest","proof-staged","proof-wake-expired","proof-launch-failed","proof-wake-read-failed"] | index($e.value)) != null
+                elif $e.key == "source_pr" then ($e.value | type == "number" and . >= 1 and floor == .)
+                elif $e.key == "rewake_of" then ($e.value | type == "string" and test("^o[1-9][0-9]*$"))
                 elif $e.key == "due" then ($e.value | type == "string" and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$"))
                 elif (["issues","proof_rows"] | index($e.key)) then ($e.value | type == "array" and all(.[]; type == "string"))
                 elif $e.key == "owed_refs" then ($e.value | type == "array" and all(.[]; type == "string" and test("^o[1-9][0-9]*$")))
@@ -180,6 +198,10 @@ case "$CMD" in
                 elif $e.key == "binding" then (["matched","unknown","mismatch"] | index($e.value)) != null
                 elif (["evidence_hash","requirements_digest","original_requirements_digest","decision_hash"] | index($e.key)) then ($e.value | type == "string" and test("^[0-9a-f]{64}$"))
                 else false end))' >/dev/null 2>&1 || { echo "owe: refused metadata field or value" >&2; exit 2; }
+        if jq -nc --arg kind "$KIND" --argjson m "$METADATA" '$m + {kind: $kind}' | python3 "$KIT/proof_wake.py" is-proof-row; then
+            printf '%s' "$METADATA" | jq -e '(.due // "") != ""' >/dev/null 2>&1 \
+                || { echo "owe: a proof row needs a due until the launcher exists: --metadata '{\"due\":\"YYYY-MM-DD\"}'" >&2; exit 2; }
+        fi
         lock_ledger
         ledger_ok || { echo "owe: $F is unreadable" >&2; exit 4; }
         if [ -n "$IDENTITY" ]; then
@@ -252,17 +274,26 @@ case "$CMD" in
         [ -n "$ID" ] || usage
         case "$KEY" in ''|*[[:space:]]*|*$'\037'*) echo "owe: close needs --key (a ticket key, sha or decision id), one word" >&2; exit 2 ;; esac
         ! not_a_commit "$KEY" || refuse_not_a_commit "$KEY"
-        prow=""
+        case "$KEY" in rewake:*) echo "owe: a 'rewake:' key is written only by owe.sh rewake" >&2; exit 2 ;; esac
+        prow=""; is_proof=0
         if [ -s "$F" ]; then
             ledger_ok || { echo "owe: $F is unreadable" >&2; exit 4; }
-            prow="$(jq -rs --arg id "$ID" '([.[] | select(.op == "close") | .ref]) as $c
-                | [.[] | select(.op == "add" and .id == $id and ($c | index($id) | not))] | .[0] // empty
-                | [.kind, (.action // ""), (.key // "")] | join("\u001f")' "$F")" || { echo "owe: $F is unreadable" >&2; exit 4; }
+            prow="$(jq -cs --arg id "$ID" '([.[] | select(.op == "close") | .ref]) as $c
+                | [.[] | select(.op == "add" and .id == $id and ($c | index($id) | not))] | .[0] // empty' "$F")" || { echo "owe: $F is unreadable" >&2; exit 4; }
         fi
         if [ -n "$prow" ]; then
-            IFS=$'\037' read -r pkind pact pkey <<< "$prow"
+            pkey="$(printf '%s' "$prow" | jq -r '.key // ""')"
+            if printf '%s' "$prow" | python3 "$KIT/proof_wake.py" is-proof-row; then is_proof=1; fi
             needs=0
-            if [ "$pkind" = proof ] && [ -z "$pact" ] && ! printf '%s' "$METADATA" | jq -e 'has("outcome")' >/dev/null 2>&1; then needs=1; fi
+            if [ "$is_proof" -eq 1 ]; then
+                if printf '%s' "$METADATA" | jq -e 'has("outcome")' >/dev/null 2>&1; then
+                    echo "owe: proof row $ID takes no outcome metadata: only the validate-proof row does" >&2; exit 2
+                fi
+                case "$KEY" in
+                    validated:o[1-9]*) ;;
+                    *) needs=1 ;;
+                esac
+            fi
             if [ "$needs" -eq 1 ] || [ -n "$PROOF_RESULT$PROOF_ARTIFACT$TICKET" ]; then
                 if [ -z "$PROOF_RESULT" ] || [ -z "$PROOF_ARTIFACT" ]; then
                     echo "owe: closing proof row $ID needs --proof-result PASS|FAIL and --proof-artifact <path|doc:line>; the close writes the ticket comment 'PROOF <row-id> PASS|FAIL <YYYY-MM-DD> <artifact>' itself" >&2
@@ -279,10 +310,36 @@ case "$CMD" in
         [ -s "$F" ] || { echo "owe: no open row '$ID'" >&2; exit 1; }
         open="$(jq -s --arg id "$ID" '([.[] | select(.op == "close") | .ref]) as $c | [.[] | select(.op == "add" and .id == $id and ($c | index($id) | not))] | length' "$F")"
         [ "$open" = 1 ] || { echo "owe: no open row '$ID'" >&2; exit 1; }
+        if [ "$is_proof" -eq 1 ]; then
+            case "$KEY" in
+                validated:o[1-9]*)
+                    jq -e -s --arg vid "${KEY#validated:}" --arg id "$ID" '[.[] | select(.op == "add" and .id == $vid and .action == "validate-proof" and ((.owed_refs // []) | index($id)))] | length == 1' "$F" >/dev/null \
+                        || { echo "owe: ${KEY#validated:} is no validate-proof row that names $ID in its owed_refs" >&2; exit 2; } ;;
+            esac
+        fi
         row="$(printf '%s' "$METADATA" | jq -c --arg ref "$ID" --argjson e "$NOW" --arg chief "${CHIEF:-}" --arg key "$KEY" \
             '{op: "close", ref: $ref, ts: ($e | todate), epoch: $e, chief: $chief, key: $key} + .')" || exit 4
         printf '%s\n' "$row" >> "$F" || exit 4
         persist
+        ;;
+    rewake)
+        [ -n "$ID" ] && [ -n "$WAKE" ] || usage
+        [ -f "$F" ] || { echo "owe: no row '$ID'" >&2; exit 1; }
+        lock_ledger
+        ledger_ok || { echo "owe: $F is unreadable" >&2; exit 4; }
+        plan="$(python3 "$KIT/proof_wake.py" rewake-plan --ledger "$F" --id "$ID" --wake "$WAKE" --reason "$REASON" --now "$NOW" \
+            --since-sha "$SINCE_SHA" --since-ts "$SINCE_TS" --expect-text-sha "$EXPECT_SHA")"; prc=$?
+        case "$prc" in
+            0) ;;
+            1|2) exit "$prc" ;;
+            *) exit 4 ;;
+        esac
+        new_id="${plan%%$'\n'*}"
+        case "$plan" in
+            *$'\n'*) printf '%s\n' "${plan#*$'\n'}" >> "$F" || exit 4 ;;
+        esac
+        persist
+        printf '%s\n' "$new_id"
         ;;
     correct)
         [ -n "$ID" ] || usage

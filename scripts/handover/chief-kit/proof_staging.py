@@ -24,6 +24,8 @@ NEEDS = tuple(Need(*row) for row in (
     ('throwaway-repo', 'operator', r'\bthrowaway\b[^.\n]{0,40}?\b(?:repo(?:sitory)?|PR|pull request)\b', re.I),
     ('operator-step', 'operator', r"\boperator(?:'s)?\s+(?:approv\w*|launch\w*|stag\w*|logs? in|login)\b", re.I),
     ('go-file', 'chief', r'\bGO file\b', 0),
+    ('vm', 'vm', r'\b(?:test|fresh) VMs?\b|\bvm-e2e\b', re.I),
+    ('mac', 'operator', r'\bmacOS (?:run|rows?|station)\b|\bMac station\b|\bGoomal\b', re.I),
 ))
 _COMPILED = tuple((n, w, re.compile(p, f)) for n, w, p, f in NEEDS)
 _ORDER = []
@@ -68,6 +70,25 @@ def _live_answers(answers):
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod.live_answers(list(answers))
+
+
+def needs_for_row(row_text, staging_line=''):
+    """The staging one owed proof row needs: its own text plus the ticket's explicit `Staging:` line, never the
+    ticket's DoD or Proof text. [(name, who, words)] in NEEDS order."""
+    found = {}
+    _scan(row_text, found)
+    free = []
+    for t in (t.strip() for t in staging_line.split(',')):
+        if not t or t.lower() == 'none':
+            continue
+        if t in _WHO:
+            found.setdefault(t, (_WHO[t], 'Staging: ' + t))
+        else:
+            free.append(t)
+    if free:
+        matched = found.get('operator-step', ('operator', ''))[1]
+        found['operator-step'] = ('operator', '; '.join(([matched] if matched else []) + free))
+    return [(n, found[n][0], found[n][1]) for n in _ORDER if n in found]
 
 
 def needs(mirror_text, answers=(), unread=(), cli=None):

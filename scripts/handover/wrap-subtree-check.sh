@@ -21,14 +21,13 @@
 # (status rc 11/12) is `WITHHELD: queue lock still held for <doc>` rc 1, any
 # other answer or a status error is `WITHHELD: cannot read the queue lock` rc 2
 # (fail-closed). Without the flag nothing about the queue lock is read.
-# With the lock free and the doc's newest marker bullet a WRAPPED, an owed live proof
-# with no window end date and no outside actor is `WITHHELD: an owed proof has no
-# window end date or outside actor: <row>` rc 1. Read are that WRAPPED bullet (each
-# `owed → WHO`, any case, → or ->, needs ` by YYYY-MM-DD`, or WHO operator, Mac or VM) and the open rows of
-# <dir of the doc>/owed.jsonl keyed to the doc's ticket that owe a proof (kind proof
-# with no actor, or kind step with actor proof), each needing a calendar due, else one by-date in its
-# text. An absent ledger is no rows; an unreadable doc or ledger is `WITHHELD: cannot read`
-# rc 2 (fail-closed).
+# With the lock free and the doc's newest marker bullet a WRAPPED, a worker doc with a merged READY PR is read
+# through `chief-kit/proof_wake.py check` (read-only, no --pull; the rule append-results.sh enforces at the
+# WRAPPED append): a proof row the merge owns that has not run, holds no live wake and needs no outside
+# actor, a proof owed line of the PR body with no row, or an `owed →` phrase naming no owned row id is
+# `WITHHELD: an owed proof is not settled: <BLOCKING line>` rc 1. A doc with no READY bullet or no merged
+# PR (a chief doc always) is not gated. A repo, a merge state or a ledger that cannot be read is
+# `WITHHELD: cannot read ...` rc 2 (fail-closed).
 # Without a pid the session is the nearest ancestor of this script whose argv0
 # is `claude`. The subtree is every descendant of that session EXCEPT this
 # script's own chain (its tool-call wrapper, itself, and its own children) and
@@ -310,41 +309,44 @@ if [ "$count" -eq 0 ] && [ -n "$qdoc" ]; then
         printf 'WITHHELD: cannot read the queue lock for %s (status rc=%s) — not declaring CLOSABLE\n' "$qdoc" "$qrc"
         exit 2
     fi
-    owed_refusal() {
-        printf 'WITHHELD: an owed proof has no window end date or outside actor: %s — run the proof in this session, or name its window (owed → proof by YYYY-MM-DD) or its outside actor (operator, Mac, VM); not declaring CLOSABLE\n' "$1"
-        exit 1
-    }
     [ -r "$qdoc" ] || { printf 'WITHHELD: cannot read %s — not declaring CLOSABLE\n' "$qdoc"; exit 2; }
     newest="$(sed -n '/^## Results/,$p' "$qdoc" | grep -E '^- [0-9]{2}:[0-9]{2} (LIVE|FINDING|RESOLVED|READY|BLOCKED|HALTED|WRAPPED|PARKED-USAGE|PARKED-BANK|RESUMED)( |$)' | tail -n 1)"
     case "$newest" in
         "- "[0-9][0-9]:[0-9][0-9]" WRAPPED"*)
-            owed="$(printf '%s\n' "$newest" | grep -oiE '(^|[^[:alnum:]_])owed[[:blank:]]*(→|->)[[:blank:]]*[[:alpha:]][[:alnum:]-]*([[:blank:]]+by[[:blank:]]+[0-9]{4}-[0-9]{2}-[0-9]{2})?')"
-            while IFS= read -r o; do
-                [ -n "$o" ] || continue
-                o="${o#"${o%%[Oo]*}"}"
-                who="$(printf '%s\n' "$o" | sed -E 's/.*(→|->)[[:blank:]]*//; s/[[:blank:]].*//' | tr '[:upper:]' '[:lower:]')"
-                d="$(printf '%s\n' "$o" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}$')"
-                if [ -n "$d" ]; then
-                    jq -en --arg d "$d" '(try (($d + "T00:00:00Z") | fromdateiso8601 | todate[0:10]) catch "") == $d' >/dev/null || owed_refusal "$o"
-                else
-                    case "$who" in operator|mac|vm) ;; *) owed_refusal "$o" ;; esac
-                fi
-            done <<EOF
-$owed
+            kit="$(dirname "${BASH_SOURCE[0]}")/chief-kit"
+            # shellcheck source=chief-kit/close-facts.sh
+            . "$kit/close-facts.sh" || { printf 'WITHHELD: cannot load close-facts.sh — not declaring CLOSABLE\n'; exit 2; }
+            if [ -n "$(doc_ready_prs "$qdoc")" ]; then
+                orepo="$(doc_repo "$qdoc")"
+                [ -n "$orepo" ] || { printf 'WITHHELD: cannot resolve the repo of %s — not declaring CLOSABLE\n' "$qdoc"; exit 2; }
+                omerged="$(doc_merged_prs "$orepo" "$qdoc")" || { printf 'WITHHELD: cannot read the merge state of the PRs in %s — not declaring CLOSABLE\n' "$qdoc"; exit 2; }
+                if [ -n "$omerged" ]; then
+                    onwo="$(origin_nwo "$orepo")" || { printf 'WITHHELD: %s has no GitHub origin — not declaring CLOSABLE\n' "$orepo"; exit 2; }
+                    ospool="$(. "$(dirname "${BASH_SOURCE[0]}")/../lib/ticket-status.sh" && ts_state_dir)/owe-spool.jsonl" \
+                        || { printf 'WITHHELD: cannot resolve the spool path — not declaring CLOSABLE\n'; exit 2; }
+                    obullet="$(mktemp "${TMPDIR:-/tmp}/wrap-subtree-bullet.XXXXXX")" || { printf 'WITHHELD: cannot write a temp file — not declaring CLOSABLE\n'; exit 2; }
+                    printf '%s\n' "$newest" | sed -E 's/^- [0-9]{2}:[0-9]{2} //' > "$obullet"
+                    opr=()
+                    while read -r on osha ots; do
+                        [ -n "$on" ] || continue
+                        opr+=(--pr "$on" --merge-sha "$osha" --merge-ts "$ots")
+                    done <<EOF
+$omerged
 EOF
-            okey="$(basename "$qdoc" | grep -oE '^[A-Za-z][A-Za-z0-9]*-[0-9]+')"
-            if [ -n "$okey" ]; then
-                if ! olist="$(bash "$(dirname "${BASH_SOURCE[0]}")/chief-kit/owe.sh" list --bucket "$(dirname "$qdoc")" --json)" \
-                    || ! orows="$(printf '%s' "$olist" | jq -r --arg k "$okey" '
-                        def calendar: . as $d | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") and (try (($d + "T00:00:00Z") | fromdateiso8601 | todate[0:10]) catch "") == $d;
-                        def dated: (if (.due // "") != "" then .due
-                            else [(.text // "") | scan("\\bby ([0-9]{4}-[0-9]{2}-[0-9]{2})\\b") | .[0]] | (if length == 1 then .[0] else "" end) end) | calendar;
-                        .[] | select(.key == $k and ((.kind == "proof" and (has("actor") | not)) or (.kind == "step" and .actor == "proof")) and (dated | not))
-                        | .id + " " + (.text | gsub("[\t\n]"; " "))')"; then
-                    printf 'WITHHELD: cannot read the owed ledger for %s — not declaring CLOSABLE\n' "$qdoc"
-                    exit 2
+                    ocheck="$("${PROOF_WAKE_PYTHON:-python3}" "$kit/proof_wake.py" check --bucket "$(cd "$(dirname "$qdoc")" && pwd)" --doc "$qdoc" \
+                        --repo "$onwo" --spool "$ospool" --bullet-text "$obullet" "${opr[@]}" 2>&1)"; orc=$?
+                    rm -f "$obullet"
+                    case "$orc" in
+                        0) ;;
+                        12)
+                            printf 'WITHHELD: an owed proof is not settled: %s — run it in this session, or name what it waits on (owe.sh rewake); not declaring CLOSABLE\n' \
+                                "$(printf '%s\n' "$ocheck" | grep -m1 '^BLOCKING')"
+                            exit 1 ;;
+                        *)
+                            printf 'WITHHELD: cannot read the owed proof state of %s (rc=%s): %s — not declaring CLOSABLE\n' "$qdoc" "$orc" "$(printf '%s\n' "$ocheck" | head -n 1)"
+                            exit 2 ;;
+                    esac
                 fi
-                [ -z "$orows" ] || owed_refusal "$(printf '%s\n' "$orows" | head -n 1)"
             fi ;;
     esac
 fi

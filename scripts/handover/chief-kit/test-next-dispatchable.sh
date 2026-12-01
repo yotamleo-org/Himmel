@@ -2633,6 +2633,8 @@ mkps HIMMEL-10408 "To Do" "Writes: none (chief-run proof, no code)" "- the row i
 mkps HIMMEL-10409 "To Do" "Writes: none (chief-run proof, no code)" "- the row is green" "The operator approves the run." "Staging: rotate the key"
 mkps HIMMEL-10431 "To Do" "Writes: none (chief-run proof, no code)" "- the row is green" "A pat on the back and Go file names."
 mkps HIMMEL-10432 "To Do" "Writes: none (chief-run proof, no code)" "- the row is green" "A Go code review and pat the cache."
+mkps HIMMEL-10440 "To Do" "Writes: none (chief-run proof, no code)" "- the row is green" "Run it on a fresh test VM."
+mkps HIMMEL-10441 "To Do" "Writes: none (chief-run proof, no code)" "- the row is green" "There is no VM for this; run it on the station."
 printf 'Remaining: S3 (chief-run, no code)\n' > "$PR_BODY_DIR/10403"
 printf 'Remaining: S3 (chief-run, no code)\n\n## Ticket coverage\n\n- a throwaway PR run: owed → chief by 2026-11-25\n' > "$PR_BODY_DIR/10404"
 printf '## Ticket coverage\n\n- a throwaway PR run: owed → chief by 2026-11-25\n' > "$PR_BODY_DIR/10406"
@@ -2643,10 +2645,10 @@ for pair in 10403:10403 10404:10404 10406:10406 10406:10416; do
 done
 runst() { NEXT_DISPATCH_MIRROR="$MSG" NEXT_DISPATCH_GH_CMD="$WORK/gh" NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify-p" bash "$SUT" --top 40 --workers-dir "$WORK/s10203/workers" --workers-from "$WORK/fleet5.json" "$@"; }
 rp="$(runst --why 2>/dev/null)"
-S9556_ALL='proof-staging=guest-credential,throwaway-repo,go-file'
+S9556_ALL='proof-staging=guest-credential,throwaway-repo,go-file,vm'
 [ "$(lastf "$(prow LOCAL 10401)")" = "$S9556_ALL" ] && pass "S1: a proof row needing staging ends in proof-staging=<needs>" || fail "S1: last field of '$(prow LOCAL 10401)'"
 has "S1: --why names the go-file need" "$rp" '# staging HIMMEL-10401 go-file (chief): "GO file"'
-[ "$(lastf "$(prow LOCAL 10402)")" = 'proof-staging=guest-credential,gh-token,bypass-launch,throwaway-repo,go-file' ] && pass "S2: a Staging: line adds its needs in table order" || fail "S2: last field of '$(prow LOCAL 10402)'"
+[ "$(lastf "$(prow LOCAL 10402)")" = 'proof-staging=guest-credential,gh-token,bypass-launch,throwaway-repo,go-file,vm' ] && pass "S2: a Staging: line adds its needs in table order" || fail "S2: last field of '$(prow LOCAL 10402)'"
 [ "$(lastf "$(prow RESUME 10403)")" = "$S9556_ALL" ] && pass "S10: a RESUME row with a no-write remainder carries the field" || fail "S10: last field of '$(prow RESUME 10403)'"
 [ "$(lastf "$(prow RESUME 10404)")" = "proof-staging=$(cat "$HERE/fixtures/proof-staging-expected.txt")" ] && pass "S4: Staging: none drops the DoD needs and keeps a chief-owed need (shared expected list)" || fail "S4: last field of '$(prow RESUME 10404)'"
 [ "$(lastf "$(prow LOCAL 10405)")" = proof ] && pass "S8: Go code style and pat the cache are no need" || fail "S8: last field of '$(prow LOCAL 10405)'"
@@ -2661,6 +2663,8 @@ for n in 1 2; do
     [ "$(lastf "$(prow LOCAL "1043$n")")" = proof ] && pass "S14 ($n): a case control yields no need" || fail "S14 ($n): last field of '$(prow LOCAL "1043$n")'"
 done
 [ "$(lastf "$(prow LOCAL 10408)")" = "proof-staging=operator-step" ] && pass "S15: free-text Staging tokens list as one operator-step need" || fail "S15: last field of '$(prow LOCAL 10408)'"
+[ "$(lastf "$(prow LOCAL 10440)")" = "proof-staging=vm" ] && pass "11532-proof-staging-vm: a proof naming a fresh test VM ends in proof-staging=vm" || fail "11532-proof-staging-vm: last field of '$(prow LOCAL 10440)'"
+[ "$(lastf "$(prow LOCAL 10441)")" = proof ] && pass "11532-proof-staging-vm: no VM is no need" || fail "11532-proof-staging-vm: last field of '$(prow LOCAL 10441)'"
 has "S15: and --why keeps every token" "$rp" '# staging HIMMEL-10408 operator-step (operator): "sudoedit the config; rotate the key"'
 has "S15: a free-text token beside a matched operator-step keeps both" "$rp" '# staging HIMMEL-10409 operator-step (operator): "operator approves; rotate the key"'
 cat > "$WORK/s6-staging.py" <<'EOF'
@@ -5502,9 +5506,9 @@ printf 'v1.0.1\tfalse\t\n' > "$PD/m/HIMMEL.versions.tsv"
 )
 printf '# chief\n\n## Live state\n\npool-disposition: %s question decision 977\n' "$KP-9702" > "$PDB/chief.md"
 mkfleet "$PDB/fleet.json"
-bash "$HERE/owe.sh" add --bucket "$PDB" --chief fixture --kind proof --key "$KP-9701" --text 'run the 11-16 replay' >/dev/null \
+bash "$HERE/owe.sh" add --bucket "$PDB" --chief fixture --kind proof --key "$KP-9701" --text 'run the 11-16 replay' --metadata '{"due":"2026-11-16"}' >/dev/null \
     || fail "10257: could not seed the owed proof of 9701"
-bash "$HERE/owe.sh" add --bucket "$PDB" --chief fixture --kind proof --key "$KP-9707" --text 'run the reader replay' >/dev/null \
+bash "$HERE/owe.sh" add --bucket "$PDB" --chief fixture --kind proof --key "$KP-9707" --text 'run the reader replay' --metadata '{"due":"2026-11-16"}' >/dev/null \
     || fail "10257: could not seed the owed proof of 9707"
 mkdir -p "$PD/st/workers" "$PD/state"
 printf '{"ts":"t","event":"merge","key":"%s","pr":"5707","contract":"no","result":"noop"}\n' "$KP-9707" > "$PD/st/status-events.jsonl"
@@ -6140,7 +6144,7 @@ dn_commit "$DA/git" "fix: [OTHER-3] later edit (#7102)" "$(dn_cov "$KP-9806 the 
 dn_commit "$DA/git" "fix: [OTHER-4] later edit (#7103)" "$(printf '## Not in scope\n\n- %s paragraph of docs/f7.md: done\n' "$KP-9807")" docs/f7.md
 printf '# chief\n\n## Live state\n\n' > "$DA/b/chief.md"
 printf '{"schema":1,"legs":[]}\n' > "$DA/b/fleet.json"
-bash "$HERE/owe.sh" add --bucket "$DA/b" --chief fixture --kind proof --key "$KP-9810" --text 'run the replay' >/dev/null || fail "dn: could not seed the owed proof of 9810"
+bash "$HERE/owe.sh" add --bucket "$DA/b" --chief fixture --kind proof --key "$KP-9810" --text 'run the replay' --metadata '{"due":"2026-11-16"}' >/dev/null || fail "dn: could not seed the owed proof of 9810"
 dn_run() { HIMMEL_RELEASE_STATE_DIR="$DN/rel" TICK_STATE_DIR="$DN/state" NEXT_DISPATCH_JIRA_CMD="$PD/jira" NEXT_DISPATCH_MIRROR="$DA/m/HIMMEL" NEXT_DISPATCH_GH_CMD="$WORK/gh" \
     NEXT_DISPATCH_CLASSIFY_CMD="$WORK/classify" NEXT_DISPATCH_GIT_DIR="${DN_GIT:-$DA/git}" bash "$SUT" ${DN_RO:+--resume-only} --top 40 --doc "$DA/b/chief.md" --workers-from "$DA/b/fleet.json" --workers-dir "$DA/st/workers" 2>/dev/null; }
 dn_line() { printf '%s\n' "$2" | grep "^# pool-done-candidate $1 delivered:" || true; }
