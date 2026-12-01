@@ -11,11 +11,33 @@
 // `allow+log` collapses to effective "allow" but rule.verdict retains
 // "allow+log": consumers MUST honor its ledger obligation (a JSONL line per
 // run — see semantics.verdicts in the JSON), not just the allow.
-import { readFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { evaluate as evaluatePolicy } from "./egress-matrix-eval.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import * as ev from "./egress-matrix-eval.mjs";
+
+const evaluatePolicy = ev.evaluate;
+const GRANTED = [
+  ["salus", "google-gemini-api", "inference"],
+  ["salus", "google-gemini-batch", "inference"],
+  ["salus", "google-colab", "inference"],
+  ["gmail", "google-antigravity", "inference"],
+  ["gmail", "google-gemini-api", "inference"],
+  ["gmail", "google-gemini-batch", "inference"],
+  ["gmail", "google-colab", "inference"],
+  ["voice-audio", "google-antigravity", "stt"],
+  ["voice-audio", "google-antigravity", "inference"],
+  ["voice-audio", "google-gemini-api", "stt"],
+  ["voice-audio", "google-gemini-api", "inference"],
+  ["voice-audio", "google-gemini-batch", "stt"],
+  ["voice-audio", "google-gemini-batch", "inference"],
+  ["voice-audio", "google-colab", "stt"],
+  ["voice-audio", "google-colab", "inference"],
+];
+const GRANTED_SET = new Set(GRANTED.map(([c, p, u]) => `${c} x ${p} x ${u}`));
+const isGranted = (c, p, u) => GRANTED_SET.has(`${c} x ${p} x ${u}`);
 
 const matrixPath = join(dirname(fileURLToPath(import.meta.url)), "egress-matrix.json");
 const m = JSON.parse(readFileSync(matrixPath, "utf8"));
@@ -108,6 +130,10 @@ for (const p of providers) {
       assert(effective === "allow" && rule && rule.corpus === "salus" && rule.provider === p &&
         rule.purpose === "inference" && rule.hard === undefined,
         `salus x ${p} x ${u} must be allow via its OWN ${p} row (decision 1375 R2), got ${effective}`);
+    } else if (isGranted("salus", p, u)) {
+      assert(effective === "conditional" && rule && rule.corpus === "salus" && rule.provider === p &&
+        rule.purpose === u && rule.grant === "egress.google_private_corpora_ok" && rule.hard === undefined,
+        `salus x ${p} x ${u} must be conditional via its OWN granted row, got ${effective}`);
     } else if (p === "openrouter") {
       assert(effective === "deny", `salus x ${p} x ${u} must stay deny by default (configurable ≠ open), got ${effective}`);
       // embedding, rerank and query-expansion are HARD (pinned in blocks 6e and 6f); every other purpose stays configurable.
@@ -151,6 +177,10 @@ for (const p of providers) {
       } else {
         assert(effective === "deny", `voice-audio x ${p} x ${u} must be deny — local-speech is STT/TTS only, got ${effective}`);
       }
+    } else if (isGranted("voice-audio", p, u)) {
+      assert(effective === "conditional" && rule && rule.corpus === "voice-audio" && rule.provider === p &&
+        rule.purpose === u && rule.grant === "egress.google_private_corpora_ok" && rule.hard === undefined,
+        `voice-audio x ${p} x ${u} must be conditional via its OWN granted row, got ${effective}`);
     } else if (p === "openrouter") {
       assert(effective === "deny", `voice-audio x ${p} x ${u} must stay deny by default (configurable ≠ open), got ${effective}`);
       assert(rule && rule.provider === "openrouter" && rule.hard === undefined,
@@ -196,10 +226,18 @@ for (const p of ["google-gemini-api", "google-gemini-batch", "openai-api", "goog
   for (const c of corpora.filter(c => c !== "himmel-code")) {
     for (const u of [...purposes, ...unregisteredPurposes]) {
       const denied = evaluate(c, p, u);
-      assert(denied.effective === "deny" && evaluatePolicy(m, c, p, u).verdict === "deny",
-        `${c} x ${p} x ${u} must stay deny (only himmel-code is authorized)`);
-      if (c === "salus" || c === "voice-audio") {
-        assert(denied.rule?.hard === true, `${c} x ${p} x ${u} deny must stay hard`);
+      if (isGranted(c, p, u)) {
+        assert(denied.effective === "conditional" && denied.rule?.corpus === c &&
+          denied.rule.provider === p && denied.rule.purpose === u &&
+          denied.rule.grant === "egress.google_private_corpora_ok" && denied.rule.hard === undefined &&
+          evaluatePolicy(m, c, p, u).verdict === "conditional",
+          `${c} x ${p} x ${u} must be conditional via its OWN granted row`);
+      } else {
+        assert(denied.effective === "deny" && evaluatePolicy(m, c, p, u).verdict === "deny",
+          `${c} x ${p} x ${u} must stay deny (only himmel-code is authorized)`);
+        if (c === "salus" || c === "voice-audio") {
+          assert(denied.rule?.hard === true, `${c} x ${p} x ${u} deny must stay hard`);
+        }
       }
     }
   }
@@ -695,13 +733,24 @@ assert(providers.includes("google-antigravity"), "google-antigravity provider mu
   }
   for (const u of purposes) {
     const res = evaluate("voice-audio", "google-antigravity", u);
-    assert(res.effective === "deny" && res.rule && res.rule.hard === true,
-      `voice-audio x google-antigravity x ${u} must be HARD deny`);
+    if (isGranted("voice-audio", "google-antigravity", u)) {
+      assert(res.effective === "conditional" && res.rule?.grant === "egress.google_private_corpora_ok" && res.rule.hard === undefined,
+        `voice-audio x google-antigravity x ${u} must be conditional via its OWN granted row`);
+    } else {
+      assert(res.effective === "deny" && res.rule && res.rule.hard === true,
+        `voice-audio x google-antigravity x ${u} must be HARD deny`);
+    }
   }
   for (const c of corpora.filter(x => !agyAllowed.includes(x))) {
     for (const u of purposes) {
-      assert(evaluate(c, "google-antigravity", u).effective === "deny",
-        `${c} x google-antigravity x ${u} must deny`);
+      const res = evaluate(c, "google-antigravity", u);
+      if (isGranted(c, "google-antigravity", u)) {
+        assert(res.effective === "conditional" && res.rule?.grant === "egress.google_private_corpora_ok" && res.rule.hard === undefined,
+          `${c} x google-antigravity x ${u} must be conditional via its OWN granted row`);
+      } else {
+        assert(res.effective === "deny",
+          `${c} x google-antigravity x ${u} must deny`);
+      }
     }
   }
 }
@@ -730,7 +779,13 @@ assert(providers.includes("google-antigravity"), "google-antigravity provider mu
     `salus allow rows must name exactly the six ruled providers, got ${JSON.stringify(salusAllowProviders)}`);
   for (const p of providers.filter(x => !salusSix.includes(x) && x !== "local-ollama" && x !== "ollama-cloud").concat(["brand-new-provider", "xai", "grok", "github-copilot"])) {
     for (const u of purposes) {
-      assert(evaluate("salus", p, u).effective === "deny", `salus x ${p} x ${u} must deny (not one of the six ruled harnesses)`);
+      const res = evaluate("salus", p, u);
+      if (isGranted("salus", p, u)) {
+        assert(res.effective === "conditional" && res.rule?.grant === "egress.google_private_corpora_ok" && res.rule.hard === undefined,
+          `salus x ${p} x ${u} must be conditional via its OWN granted row`);
+      } else {
+        assert(res.effective === "deny", `salus x ${p} x ${u} must deny (not one of the six ruled harnesses)`);
+      }
     }
   }
   assert(evaluate("salus", "brand-new-provider", "inference").rule?.hard === true,
@@ -824,14 +879,21 @@ assert(!m.rules.some(r => r.purpose === "luna-mcp-write"), "no rule may name lun
 }
 
 assert(corpora.includes("gmail"), "corpus gmail must be declared");
-assert(m.rules.filter(r => r.corpus === "gmail").length === 2, "gmail must have exactly the grokbot read row and the wildcard deny");
+assert(m.rules.filter(r => r.corpus === "gmail").length === 2 + GRANTED.filter(([c]) => c === "gmail").length,
+  "gmail must have the grokbot read row, its four granted inference rows, and the wildcard deny");
 for (const p of providers) {
   for (const u of purposes) {
     const open = p === "xai-grokbot" && u === "luna-mcp-read";
     const { effective, rule } = evaluate("gmail", p, u);
-    assert(effective === (open ? "allow" : "deny"), `gmail x ${p} x ${u} must ${open ? "allow" : "deny"}, got ${effective}`);
-    if (open) assert(rule && rule.corpus === "gmail" && rule.provider === p && rule.purpose === u && rule.hard === undefined,
-      `gmail x ${p} x ${u} must be open via its OWN literal row`);
+    if (isGranted("gmail", p, u)) {
+      assert(effective === "conditional" && rule && rule.corpus === "gmail" && rule.provider === p &&
+        rule.purpose === u && rule.grant === "egress.google_private_corpora_ok" && rule.hard === undefined,
+        `gmail x ${p} x ${u} must be conditional via its OWN granted row, got ${effective}`);
+    } else {
+      assert(effective === (open ? "allow" : "deny"), `gmail x ${p} x ${u} must ${open ? "allow" : "deny"}, got ${effective}`);
+      if (open) assert(rule && rule.corpus === "gmail" && rule.provider === p && rule.purpose === u && rule.hard === undefined,
+        `gmail x ${p} x ${u} must be open via its OWN literal row`);
+    }
   }
 }
 {
@@ -854,8 +916,13 @@ for (const p of providers) {
         if (parityOpen.has(`${c} x ${u}`)) continue;
         const want = evaluate(c, "anthropic", u);
         const got = evaluate(c, p, u);
-        assert(got.effective === want.effective && (got.rule?.hard === true) === (want.rule?.hard === true),
-          `${c} x ${p} x ${u} must match anthropic (${want.effective}${want.rule?.hard ? " hard" : ""}), got ${got.effective}${got.rule?.hard ? " hard" : ""}`);
+        if (isGranted(c, p, u)) {
+          assert(got.effective === "conditional" && got.rule?.grant === "egress.google_private_corpora_ok" && got.rule.hard === undefined,
+            `${c} x ${p} x ${u} must be conditional via its OWN granted row, got ${got.effective}`);
+        } else {
+          assert(got.effective === want.effective && (got.rule?.hard === true) === (want.rule?.hard === true),
+            `${c} x ${p} x ${u} must match anthropic (${want.effective}${want.rule?.hard ? " hard" : ""}), got ${got.effective}${got.rule?.hard ? " hard" : ""}`);
+        }
       }
     }
   }
@@ -869,8 +936,19 @@ for (const p of providers) {
     }
     for (const u of purposes) {
       const res = evaluate("voice-audio", p, u);
-      assert(res.effective === "deny" && res.rule?.hard === true, `voice-audio x ${p} x ${u} must stay HARD deny`);
-      assert(evaluate("gmail", p, u).effective === "deny", `gmail x ${p} x ${u} must stay deny (open question, out of scope)`);
+      if (isGranted("voice-audio", p, u)) {
+        assert(res.effective === "conditional" && res.rule?.grant === "egress.google_private_corpora_ok" && res.rule.hard === undefined,
+          `voice-audio x ${p} x ${u} must be conditional via its OWN granted row`);
+      } else {
+        assert(res.effective === "deny" && res.rule?.hard === true, `voice-audio x ${p} x ${u} must stay HARD deny`);
+      }
+      const gm = evaluate("gmail", p, u);
+      if (isGranted("gmail", p, u)) {
+        assert(gm.effective === "conditional" && gm.rule?.grant === "egress.google_private_corpora_ok" && gm.rule.hard === undefined,
+          `gmail x ${p} x ${u} must be conditional via its OWN granted row`);
+      } else {
+        assert(gm.effective === "deny", `gmail x ${p} x ${u} must stay deny (open question, out of scope)`);
+      }
     }
   }
   for (const c of corpora) for (const u of purposes) {
@@ -881,6 +959,344 @@ for (const p of providers) {
     for (const c of ["handover-state", "luna-personal", "luna-clippings"]) {
       assert(evaluate(c, p, "inference").effective === "deny", `${c} x ${p} x inference must stay deny (external assistants, not T3 workers)`);
     }
+  }
+}
+
+{
+  const grantedRows = m.rules.filter(r => Object.prototype.hasOwnProperty.call(r, "grant"));
+  assert(grantedRows.length === GRANTED.length,
+    `I1: expected ${GRANTED.length} rows with grant, got ${grantedRows.length}`);
+  for (const r of grantedRows) {
+    assert(r.corpus !== "*" && r.provider !== "*" && r.purpose !== "*",
+      `I1: granted row ${r.corpus} x ${r.provider} x ${r.purpose} must not use '*' wildcard`);
+    assert(r.verdict === "conditional" && r.grant === "egress.google_private_corpora_ok" &&
+      r.hard === undefined && typeof r.condition === "string" && r.condition.length > 0 &&
+      typeof r.why === "string" && r.why.length > 0,
+      `I1: granted row ${r.corpus} x ${r.provider} x ${r.purpose} must be non-hard conditional with grant egress.google_private_corpora_ok`);
+  }
+  const actualGranted = grantedRows.map(r => `${r.corpus} x ${r.provider} x ${r.purpose}`).sort();
+  const wantGranted = [...GRANTED_SET].sort();
+  assert(JSON.stringify(actualGranted) === JSON.stringify(wantGranted),
+    `I1: granted rows must equal GRANTED, got ${JSON.stringify(actualGranted)}`);
+  for (const [c, p, u] of GRANTED) {
+    const { effective, rule } = evaluate(c, p, u);
+    const ruleIdx = m.rules.findIndex(r => r.corpus === c && r.provider === p && r.purpose === u && r.grant === "egress.google_private_corpora_ok");
+    const wildIdx = m.rules.findIndex(r => r.corpus === c && r.provider === "*" && r.purpose === "*");
+    assert(effective === "conditional" && rule && rule.grant === "egress.google_private_corpora_ok" &&
+      ruleIdx >= 0 && wildIdx > ruleIdx,
+      `I1: ${c} x ${p} x ${u} must match its own granted row ahead of the ${c} wildcard`);
+  }
+
+  for (const wc of ["salus", "voice-audio", "gmail"]) {
+    const w = m.rules.find(r => r.corpus === wc && r.provider === "*" && r.purpose === "*");
+    const why = w?.why || "";
+    assert(why.includes("1866"), `text: ${wc} wildcard why must cite 1866`);
+    assert(!why.includes("no operator decision can be recorded here"),
+      `text: ${wc} wildcard why must drop old no-operator-decision closing sentence`);
+    assert(!why.includes("mail stays on local models") &&
+      !why.includes("Not hard: a future operator decision may widen it by editing one cell"),
+      `text: ${wc} wildcard why must drop old closing sentence`);
+  }
+  for (const gp of ["google-gemini-api", "google-gemini-batch", "google-colab", "google-antigravity"]) {
+    assert((m.providers[gp]?.note || "").includes("1866"), `text: provider ${gp} note must cite 1866`);
+  }
+  assert(JSON.stringify(m.semantics?.verdicts || {}).includes("grant"),
+    "text: semantics.verdicts must mention grant");
+
+  const hereDir = dirname(fileURLToPath(import.meta.url));
+  const repoRoot = join(hereDir, "..", "..");
+  const evalPath = join(hereDir, "egress-matrix-eval.mjs");
+  const fencePath = join(hereDir, "graphify-fence.sh");
+  const ws = mkdtempSync(join(tmpdir(), "egress-s1-"));
+  const modeRestore = [];
+  try {
+    const writeCfg = (tag, text) => {
+      const h = join(ws, tag);
+      mkdirSync(join(h, ".himmel"), { recursive: true });
+      writeFileSync(join(h, ".himmel", "config.json"), text);
+      return h;
+    };
+    const goodHome = writeCfg("good", JSON.stringify({ egress: { google_private_corpora_ok: true } }));
+    const noFileHome = join(ws, "nofile");
+    mkdirSync(join(noFileHome, ".himmel"), { recursive: true });
+    const noDirHome = join(ws, "nodir");
+    mkdirSync(noDirHome, { recursive: true });
+
+    for (const [c, p, u] of GRANTED) {
+      const got = ev.evaluateOnStation?.(m, c, p, u, goodHome);
+      assert(got?.verdict === "allow+log",
+        `good home: ${c} x ${p} x ${u} must return allow+log, got ${got?.verdict}`);
+    }
+
+    const realTargetCfg = join(ws, "real-target-cfg.json");
+    writeFileSync(realTargetCfg, JSON.stringify({ egress: { google_private_corpora_ok: true } }));
+    const linkedCfgHome = join(ws, "linked-cfg");
+    mkdirSync(join(linkedCfgHome, ".himmel"), { recursive: true });
+    symlinkSync(realTargetCfg, join(linkedCfgHome, ".himmel", "config.json"));
+
+    const realDotHimmel = join(ws, "real-dot-himmel");
+    mkdirSync(realDotHimmel, { recursive: true });
+    writeFileSync(join(realDotHimmel, "config.json"), JSON.stringify({ egress: { google_private_corpora_ok: true } }));
+    const linkedDirHome = join(ws, "linked-dir");
+    mkdirSync(linkedDirHome, { recursive: true });
+    symlinkSync(realDotHimmel, join(linkedDirHome, ".himmel"));
+
+    const dirCfgHome = join(ws, "dir-cfg");
+    mkdirSync(join(dirCfgHome, ".himmel", "config.json"), { recursive: true });
+
+    const mode000Home = writeCfg("mode-000", JSON.stringify({ egress: { google_private_corpora_ok: true } }));
+    const mode000Cfg = join(mode000Home, ".himmel", "config.json");
+    chmodSync(mode000Cfg, 0o000);
+    modeRestore.push(mode000Cfg);
+    let canRead000 = false;
+    try { readFileSync(mode000Cfg); canRead000 = true; } catch {}
+
+    const badHomes = [
+      ["no-dir", noDirHome, true],
+      ["no-file", noFileHome, true],
+      ["empty-obj", writeCfg("empty-obj", "{}"), true],
+      ["egress-true", writeCfg("egress-true", '{"egress":true}'), true],
+      ["egress-array", writeCfg("egress-array", '{"egress":[]}'), true],
+      ["val-false", writeCfg("val-false", '{"egress":{"google_private_corpora_ok":false}}'), true],
+      ["val-str-true", writeCfg("val-str-true", '{"egress":{"google_private_corpora_ok":"true"}}'), true],
+      ["val-yes", writeCfg("val-yes", '{"egress":{"google_private_corpora_ok":"yes"}}'), true],
+      ["val-one", writeCfg("val-one", '{"egress":{"google_private_corpora_ok":1}}'), true],
+      ["val-null", writeCfg("val-null", '{"egress":{"google_private_corpora_ok":null}}'), true],
+      ["val-arr-true", writeCfg("val-arr-true", '{"egress":{"google_private_corpora_ok":[true]}}'), true],
+      ["top-array", writeCfg("top-array", '[{"egress":{"google_private_corpora_ok":true}}]'), true],
+      ["malformed", writeCfg("malformed", '{"egress":{"google_private_corpora_ok":true'), true],
+      ["dir-config", dirCfgHome, true],
+      ["linked-config", linkedCfgHome, true],
+      ["linked-dot-himmel", linkedDirHome, true],
+      ["empty-home", "", false],
+      ["relative-home", "relative/home", false],
+      ["non-string-null", null, false],
+      ["non-string-num", 123, false],
+      ["non-string-obj", {}, false],
+    ];
+    if (!canRead000) badHomes.push(["mode-000", mode000Home, true]);
+
+    for (const [label, bh, wantPathNote] of badHomes) {
+      for (const [c, p, u] of GRANTED) {
+        const got = ev.evaluateOnStation?.(m, c, p, u, bh);
+        assert(got?.verdict === "deny",
+          `I2 (${label}): ${c} x ${p} x ${u} must deny, got ${got?.verdict}`);
+        if (wantPathNote) {
+          const expectedCfg = join(bh, ".himmel", "config.json");
+          assert(typeof got?.note === "string" && got.note.includes(expectedCfg),
+            `I2 (${label}): denial note must name ${expectedCfg}, got ${JSON.stringify(got?.note)}`);
+        }
+      }
+    }
+
+    const preloadPath = join(ws, "stub-userinfo.cjs");
+    writeFileSync(preloadPath, [
+      'const os = require("node:os");',
+      'const { syncBuiltinESMExports } = require("node:module");',
+      'const orig = os.userInfo.bind(os);',
+      'os.userInfo = (opts) => ({ ...orig(opts), homedir: process.env.STUB_PASSWD_HOME });',
+      'syncBuiltinESMExports();',
+    ].join("\n"));
+    const childCode = `import * as ev from ${JSON.stringify(pathToFileURL(evalPath).href)}; const r = ev.evaluateOnStation?.(ev.loadMatrix(), "salus", "google-gemini-api", "inference"); process.stdout.write(String(r?.verdict));`;
+    const plantedDeny = spawnSync(process.execPath, ["--require", preloadPath, "--input-type=module", "-e", childCode], {
+      encoding: "utf8",
+      env: { ...process.env, STUB_PASSWD_HOME: noFileHome, HOME: goodHome, HIMMEL_CONFIG_DIR: join(goodHome, ".himmel") },
+    });
+    assert(plantedDeny.status === 0 && plantedDeny.stdout === "deny",
+      `default home: planted grant under HOME must deny when passwd home has none, got status=${plantedDeny.status} out=${JSON.stringify(plantedDeny.stdout)}`);
+    const stubbedAllow = spawnSync(process.execPath, ["--require", preloadPath, "--input-type=module", "-e", childCode], {
+      encoding: "utf8",
+      env: { ...process.env, STUB_PASSWD_HOME: goodHome, HOME: noFileHome, HIMMEL_CONFIG_DIR: join(noFileHome, ".himmel") },
+    });
+    assert(stubbedAllow.status === 0 && stubbedAllow.stdout === "allow+log",
+      `default home: grant in stubbed passwd home must return allow+log, got status=${stubbedAllow.status} out=${JSON.stringify(stubbedAllow.stdout)}`);
+
+    assert(ev.stationHome?.({ HOME: "/env/home" }, "http://127.0.0.1:8080", "/pw/home") === "/env/home",
+      "stationHome: loopback root returns env.HOME");
+    assert(ev.stationHome?.({ HOME: "/env/home" }, "http://127.0.0.1:18080/v1beta", "/pw/home") === "/env/home",
+      "stationHome: loopback plain path returns env.HOME");
+    for (const nonLoop of [
+      "https://generativelanguage.googleapis.com",
+      undefined,
+      "",
+      "http://127.0.0.1.evil.example",
+      "http://127.0.0.1@evil.example",
+      "http://user@127.0.0.1:8080",
+      "http://localhost:8080",
+      "http://[::1]:8080",
+      "https://127.0.0.1:8080",
+      "http://127.0.0.1:8080?x=1",
+      "http://127.0.0.1:8080#frag",
+      "http://127.0.0.1:0",
+      "http://127.0.0.1:70000",
+    ]) {
+      assert(ev.stationHome?.({ HOME: "/env/home" }, nonLoop, "/pw/home") === "/pw/home",
+        `stationHome: ${JSON.stringify(nonLoop)} must return passwdHome`);
+    }
+
+    const pSalusNotes = join(ws, "p-salus", "notes");
+    mkdirSync(pSalusNotes, { recursive: true });
+    writeFileSync(join(ws, "p-salus", ".salus"), "");
+    const pLuna = join(ws, "p-luna");
+    mkdirSync(join(pLuna, "Clippings"), { recursive: true });
+    const pHand = join(ws, "p-hand");
+    mkdirSync(pHand, { recursive: true });
+    const pHimmel = join(ws, "p-himmel");
+    mkdirSync(pHimmel, { recursive: true });
+    const pPhi = join(ws, "p-phi");
+    mkdirSync(pPhi, { recursive: true });
+    const pLedger = join(ws, "p-ledger.jsonl");
+
+    const bothTrueJson = JSON.stringify({
+      egress: { google_private_corpora_ok: true },
+      graphify: { salus_ollama_cloud_ok: true },
+    });
+    const pRealCfg = join(ws, "p-real-cfg.json");
+    writeFileSync(pRealCfg, bothTrueJson);
+    const pLinkedCfg = join(ws, "p-linked-cfg");
+    mkdirSync(join(pLinkedCfg, ".himmel"), { recursive: true });
+    symlinkSync(pRealCfg, join(pLinkedCfg, ".himmel", "config.json"));
+
+    const pRealDir = join(ws, "p-real-dir");
+    mkdirSync(pRealDir, { recursive: true });
+    writeFileSync(join(pRealDir, "config.json"), bothTrueJson);
+    const pLinkedDir = join(ws, "p-linked-dir");
+    mkdirSync(pLinkedDir, { recursive: true });
+    symlinkSync(pRealDir, join(pLinkedDir, ".himmel"));
+
+    const pDirCfg = join(ws, "p-dir-cfg");
+    mkdirSync(join(pDirCfg, ".himmel", "config.json"), { recursive: true });
+
+    const pMode000 = writeCfg("p-mode-000", bothTrueJson);
+    const pMode000Cfg = join(pMode000, ".himmel", "config.json");
+    chmodSync(pMode000Cfg, 0o000);
+    modeRestore.push(pMode000Cfg);
+
+    const parityRows = [
+      ...[true, false, "true", "yes", 1, null, [true]].map((v, idx) => [
+        `val-${idx}-${JSON.stringify(v)}`,
+        writeCfg(`p-val-${idx}`, JSON.stringify({ egress: { google_private_corpora_ok: v }, graphify: { salus_ollama_cloud_ok: v } })),
+        v === true,
+      ]),
+      ["no-file", noFileHome, false],
+      ["dir-config", pDirCfg, false],
+      ["linked-config", pLinkedCfg, false],
+      ["linked-dot-himmel", pLinkedDir, false],
+      ["malformed", writeCfg("p-malformed", '{"egress":{"google_private_corpora_ok":true'), false],
+      ["top-array", writeCfg("p-top-array", `[${bothTrueJson}]`), false],
+    ];
+    if (!canRead000) parityRows.push(["mode-000", pMode000, false]);
+
+    const cleanBaseEnv = { ...process.env };
+    for (const k of [
+      "GRAPHIFY_SALUS_LOCAL_OK", "GRAPHIFY_CLIPPINGS_GLM_OK", "GRAPHIFY_TOOL_CWD",
+      "GRAPHIFY_DECLARED_BACKEND", "OPENAI_BASE_URL", "DEEPSEEK_BASE_URL", "ANTHROPIC_BASE_URL",
+      "LUNA_VAULT", "OLLAMA_HOST", "OLLAMA_BASE_URL", "BASH_ENV",
+    ]) delete cleanBaseEnv[k];
+
+    for (const [label, ph, wantPermit] of parityRows) {
+      rmSync(pLedger, { force: true });
+      const fenceRes = spawnSync("bash", [fencePath, "--eval", "salus", "ollama", pSalusNotes, "semantic-update"], {
+        encoding: "utf8",
+        env: {
+          ...cleanBaseEnv,
+          HOME: ph,
+          OLLAMA_MODEL: "x-cloud",
+          GRAPHIFY_LEDGER: pLedger,
+          LUNA_VAULT_PATH: pLuna,
+          HANDOVER_DIR: pHand,
+          CLAUDE_GLM_CONFIG_DIR: pPhi,
+          GRAPHIFY_HIMMEL_ROOT: pHimmel,
+        },
+      });
+      const evalRes = ev.evaluateOnStation?.(m, "salus", "google-gemini-api", "inference", ph);
+      const fencePermit = fenceRes.status === 0;
+      const evalPermit = evalRes?.verdict === "allow+log";
+      assert((fenceRes.status === 0 || fenceRes.status === 2) &&
+        (evalRes?.verdict === "allow+log" || evalRes?.verdict === "deny") &&
+        fencePermit === wantPermit && evalPermit === wantPermit,
+        `parity (${label}): fence status=${fenceRes.status} eval=${evalRes?.verdict}, expected permit=${wantPermit}`);
+    }
+
+    for (const c of [...corpora, "unknown-corpus"]) {
+      for (const p of [...providers, "unknown-provider"]) {
+        for (const u of [...purposes, "batch", "eval", "training", "unknown-purpose"]) {
+          if (isGranted(c, p, u)) continue;
+          const base = ev.evaluate(m, c, p, u);
+          const ref = evaluate(c, p, u);
+          const gotGood = ev.evaluateOnStation?.(m, c, p, u, goodHome);
+          const gotEmpty = ev.evaluateOnStation?.(m, c, p, u, noFileHome);
+          const collapse = v => (v === "allow+log" ? "allow" : v);
+          assert(gotGood?.verdict === base.verdict && gotEmpty?.verdict === base.verdict &&
+            collapse(base.verdict) === ref.effective,
+            `I3: ${c} x ${p} x ${u} must match evaluate() (${base.verdict}/${ref.effective}), got good=${gotGood?.verdict} empty=${gotEmpty?.verdict}`);
+        }
+      }
+    }
+    for (const [c, p, u] of GRANTED) {
+      assert(ev.evaluate(m, c, p, u).verdict === "conditional",
+        `I3: evaluate() on ${c} x ${p} x ${u} must return conditional`);
+      const cli = spawnSync(process.execPath, [evalPath, c, p, u], {
+        encoding: "utf8",
+        env: { ...process.env, HOME: goodHome, HIMMEL_CONFIG_DIR: join(goodHome, ".himmel") },
+      });
+      assert(cli.status === 0 && cli.stdout.split("\t")[0] === "conditional",
+        `I3: CLI on ${c} x ${p} x ${u} with good HOME must stay conditional, got status=${cli.status} out=${JSON.stringify(cli.stdout)}`);
+    }
+
+    const synUnknownGrant = {
+      default: "deny",
+      rules: [{ corpus: "salus", provider: "google-gemini-api", purpose: "inference", verdict: "conditional", condition: "c", grant: "x" }],
+    };
+    assert(ev.evaluateOnStation?.(synUnknownGrant, "salus", "google-gemini-api", "inference", goodHome)?.verdict === "deny" &&
+      ev.evaluateOnStation?.(synUnknownGrant, "salus", "google-gemini-api", "inference", noFileHome)?.verdict === "deny",
+      'synthetic: conditional row with grant "x" must deny');
+    const synAllowGrant = {
+      default: "deny",
+      rules: [
+        { corpus: "himmel-code", provider: "google-gemini-api", purpose: "inference", verdict: "allow", grant: "egress.google_private_corpora_ok" },
+        { corpus: "himmel-code", provider: "openai-api", purpose: "inference", verdict: "allow", grant: "x" },
+      ],
+    };
+    assert(ev.evaluateOnStation?.(synAllowGrant, "himmel-code", "google-gemini-api", "inference", noFileHome)?.verdict === "allow" &&
+      ev.evaluateOnStation?.(synAllowGrant, "himmel-code", "openai-api", "inference", noFileHome)?.verdict === "allow",
+      "synthetic: grant on an allow row must stay allow");
+    const synShadowed = {
+      default: "deny",
+      rules: [
+        { corpus: "salus", provider: "google-gemini-api", purpose: "inference", verdict: "deny", why: "earlier" },
+        { corpus: "salus", provider: "google-gemini-api", purpose: "inference", verdict: "conditional", condition: "c", grant: "egress.google_private_corpora_ok" },
+      ],
+    };
+    assert(ev.evaluateOnStation?.(synShadowed, "salus", "google-gemini-api", "inference", goodHome)?.verdict === "deny" &&
+      ev.evaluateOnStation?.(synShadowed, "salus", "google-gemini-api", "inference", noFileHome)?.verdict === "deny",
+      "synthetic: a granted row that is not the first match changes nothing");
+
+    for (const p of ["openai-api", "google-gemini"]) {
+      for (const c of ["salus", "gmail", "voice-audio"]) {
+        for (const u of purposes) {
+          assert(ev.evaluateOnStation?.(m, c, p, u, goodHome)?.verdict === "deny" &&
+            ev.evaluateOnStation?.(m, c, p, u, noFileHome)?.verdict === "deny",
+            `I4: ${c} x ${p} x ${u} must deny in both homes`);
+        }
+      }
+    }
+    assert(ev.evaluateOnStation?.(m, "salus", "google-antigravity", "inference", goodHome)?.verdict === "allow" &&
+      ev.evaluateOnStation?.(m, "salus", "google-antigravity", "inference", noFileHome)?.verdict === "allow",
+      "I5: salus x google-antigravity x inference must stay allow in both homes");
+
+    const grepRes = spawnSync("git", ["grep", "-l", "evaluateOnStation", "--", "scripts", "marketplace"], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+    const codeHits = (grepRes.stdout || "").split("\n").map(s => s.trim()).filter(s => /\.(mjs|js|ts|sh|py)$/.test(s)).sort();
+    assert(JSON.stringify(codeHits) === JSON.stringify(["scripts/guardrails/egress-matrix-eval.mjs", "scripts/guardrails/test-egress-matrix.mjs"]),
+      `file list: unexpected evaluateOnStation references: ${JSON.stringify(codeHits)}`);
+  } finally {
+    for (const p of modeRestore) {
+      try { chmodSync(p, 0o600); } catch {}
+    }
+    rmSync(ws, { recursive: true, force: true });
   }
 }
 
