@@ -101,6 +101,7 @@ fi
 case "${LQ_FAKE_BUNFIG:-}" in
   empty) : >bunfig.toml ;;
   real) echo '[install]' >bunfig.toml ;;
+  symlinked) : >lq-work/empty.txt; ln -s lq-work/empty.txt bunfig.toml ;;
 esac
 [ -z "${LQ_FAKE_DRAIN:-}" ] || echo SKIPPED-BANK >"$LQ_FAKE_DRAIN"
 [ -z "${LQ_FAKE_NOJSON:-}" ] || exit 124
@@ -589,6 +590,9 @@ check "an empty sandbox bunfig.toml is not scope drift" '[ "$(jq -s -c ".[0] | [
 LQ_FAKE_BUNFIG=real bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge \
   --out "$TMP/out-bun2" >"$TMP/run-bun2.log" 2>&1
 check "a bunfig.toml that holds content is still scope drift" '[ "$(jq -s -c ".[0] | [.scope_ok, .out_of_scope]" "$TMP/out-bun2/runs.jsonl")" = "[false,[\"bunfig.toml\"]]" ]'
+LQ_FAKE_BUNFIG=symlinked bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge \
+  --out "$TMP/out-bun3" >"$TMP/run-bun3.log" 2>&1
+check "a bunfig.toml symlink to an empty file is still scope drift" '[ "$(jq -s -c ".[0].out_of_scope | index(\"bunfig.toml\") != null" "$TMP/out-bun3/runs.jsonl")" = true ]'
 
 LQ_FAKE_PEEKCMD='grep -rn x . --exclude-dir=graphify-out' LQ_FAKE_EDITTEXT='the qmd fork clone' \
   bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --out "$TMP/out-peek1" >"$TMP/run-peek1.log" 2>&1
