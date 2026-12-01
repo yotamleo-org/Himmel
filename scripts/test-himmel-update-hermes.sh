@@ -98,6 +98,7 @@ if [ "\$1" = "--user" ] && [ "\$2" = "list-units" ]; then
     [ "\$matched" = 1 ] && printf '%s\n' "\$line"
   done < "$dir/units.txt"
 elif [ "\$1" = "--user" ] && [ "\$2" = "restart" ]; then
+  [ -n "\${SYSTEMCTL_STUB_ARRIVAL:-}" ] && printf '%s\n' "\$SYSTEMCTL_STUB_ARRIVAL" > "\$PS_STUB_FILE"
   [ "\$3" = "\${SYSTEMCTL_STUB_FAIL_UNIT:-}" ] && exit 1
 fi
 exit 0
@@ -756,8 +757,25 @@ if grepq "$out" -F "skip:"; then echo "FAIL: pending output carries 'skip:' (run
 
 run_gw_case panel23a 0 " 4300 /usr/bin/bash scripts/cr/panel-first-pass.sh --branch feat/y"
 expect_restarts "panel-first-pass.sh in flight -> no restart" 0
+check "panel-first-pass.sh is named in the pending step" "pending: .*pid 4300 panel-first-pass\\.sh" "$out"
 run_gw_case panel23b 0 " 4301 bash /w/y/scripts/cr/critic-first-pass.sh --model m"
 expect_restarts "critic-first-pass.sh in flight -> no restart" 0
+check "critic-first-pass.sh is named in the pending step" "pending: .*pid 4301 critic-first-pass\\.sh" "$out"
+run_gw_case space23c 0 " 4302 bash /srv/J Smith/himmel/scripts/cr/critic-panel.sh --branch feat/sp"
+expect_restarts "script path with a space -> no restart" 0
+run_gw_case opt23d 0 " 4303 bash -O extglob -o pipefail scripts/cr/critic-panel.sh --branch feat/o"
+expect_restarts "shell options that take an argument -> no restart" 0
+
+mk_moved_checkout between23e
+mk_systemctl_stub "$tmp/stub-between23e" "$GW3" "$GW1"
+: > "$tmp/ps-between23e.txt"
+rc=0
+out=$(PATH="$tmp/stub-between23e:$sleepstub:$PATH" HERMES_HOME="$tmp/between23e" PS_STUB_FILE="$tmp/ps-between23e.txt" \
+  SYSTEMCTL_STUB_ARRIVAL=" 4304 bash scripts/cr/critic-panel.sh --branch feat/late" \
+  HIMMEL_UPDATE_GATEWAY_WAIT_SECS=0 update_hermes apply 2>&1) || rc=$?
+restarts=$(grep -c -- '--user restart' "$tmp/stub-between23e/systemctl.log" 2>/dev/null) || true
+expect_restarts "panel starting between two unit restarts -> the second is held" 1
+check "only the unit not yet restarted is left pending" "run: systemctl --user restart $GW1\$" "$(printf '%s\n' "$out" | tail -n 1)"
 
 run_gw_case idle24 600 \
   " 5001 vim scripts/cr/critic-panel.sh" \

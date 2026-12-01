@@ -440,7 +440,14 @@ review_panels_in_flight() {
     rows=$(ps -ww -eo pid=,args= 2>/dev/null) || return 1
     awk '
         $2 !~ /(^|\/)(ba)?sh$/ { next }
-        { i = 3; while (i <= NF && $i ~ /^-/ && $i !~ /^-[a-z]*c/) i++ }
+        {
+            i = 3
+            while (i <= NF && $i ~ /^[-+]/) {
+                if ($i ~ /^-[a-zA-Z]*c/) next
+                i += ($i ~ /^[-+][a-zA-Z]*[oO]$/) ? 2 : 1
+            }
+            while (i <= NF && $i !~ /\.sh$/) i++
+        }
         $i !~ /(^|\/)(critic-panel|panel-first-pass|critic-first-pass)\.sh$/ { next }
         {
             n = split($i, part, "/"); line = "pid " $1 " " part[n]
@@ -492,13 +499,15 @@ restart_hermes_gateways() {
     [ -n "$errfile" ] && rm -f "$errfile"
     units=$(printf '%s\n' "$units" | awk '{print $1}')
     [ -z "$units" ] && return 0
-    if ! wait_for_review_panels; then
-        echo "    pending: hermes-gateway restart NOT done (units still run pre-pull code) — $GATEWAY_HELD_FOR — after that review ends, run: systemctl --user restart ${units//$'\n'/ }"
-        return 0
-    fi
     echo "    hermes checkout moved — restarting running hermes-gateway units..."
+    local left="${units//$'\n'/ }"
     while IFS= read -r unit; do
         [ -z "$unit" ] && continue
+        if ! wait_for_review_panels; then
+            echo "    pending: hermes-gateway restart NOT done (these units still run pre-pull code) — $GATEWAY_HELD_FOR — after that review ends, run: systemctl --user restart $left"
+            return 0
+        fi
+        left="${left#"$unit"}"; left="${left# }"
         if systemctl --user restart "$unit" >/dev/null 2>&1; then
             echo "    restarted $unit"
         else
