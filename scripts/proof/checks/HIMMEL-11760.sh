@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# expires: 2026-12-15
+# needs: station
+
+start=2026-12-01T05:36:06
+end=2026-12-02T05:36:06
+evidence=
+if [ -n "${PROOF_BUCKET:-}" ] && [ -f "$PROOF_BUCKET/chief-load.jsonl" ]; then
+    # shellcheck disable=SC2016
+    evidence=$(jq -ser --arg start "$start" --arg end "$end" '
+      def stamp: strings | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$")) | rtrimstr("Z");
+      [.[] | select(.backfill != true) |
+        {a: (.started_at | stamp), b: (.ended_at | stamp), n: .milestone_msgs, source: .transcript}
+        | select(.a < $end and .b > $start and .a < .b)]
+      | sort_by(.a)
+      | reduce .[] as $r ({through: $start, lower: 0, upper: 0};
+          if $r.a > .through or $r.source != "read" or ($r.n | type) != "number"
+             or $r.n < 0 or ($r.n | floor) != $r.n
+          then error("incomplete shift evidence")
+          else .through = ([.through, $r.b] | max)
+            | .upper += $r.n
+            | if $r.a >= $start and $r.b <= $end then .lower += $r.n else . end
+          end)
+      | select(.through >= $end)
+      | (if .upper < 18 then "pass " elif .lower >= 18 then "fail " else "wait " end)
+        + "First post-merge day: \(.lower)–\(.upper) milestone messages vs 18/day baseline"
+    ' "$PROOF_BUCKET/chief-load.jsonl" 2>/dev/null) || evidence=
+fi
+case "$evidence" in
+    pass\ *) printf '%s\n' "${evidence#pass }"; exit 0 ;;
+    fail\ *) printf '%s\n' "${evidence#fail }"; exit 1 ;;
+    wait\ *) printf '%s\n' "${evidence#wait }"; exit 2 ;;
+esac
+echo "First post-merge day lacks complete chief-load evidence"
+exit 2
