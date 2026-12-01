@@ -10,7 +10,7 @@ fail() { echo "FAIL - $1${2:+: $2}"; fails=$((fails+1)); }
 die() { echo "FAIL: $1" >&2; exit 1; }
 command -v node >/dev/null 2>&1 || die "node required"
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/repo-facts.XXXXXX") || die "mktemp"
+work=$(mktemp -d -t repo-facts.XXXXXX) || die "mktemp"
 work=$(cd "$work" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home"; mkdir -p "$HOME"

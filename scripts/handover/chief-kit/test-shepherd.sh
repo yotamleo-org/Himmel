@@ -259,7 +259,8 @@ setup yes ok 0
 echo '.claude/' > "$WORK/excludes"
 mkdir -p "$WORK/repo/.claude"
 cp "$WORK/seeded-copy" "$WORK/repo/.claude/settings.local.json"
-run >/dev/null
+run >/dev/null; ignored_rc=$?
+check "seed: the ignored-folder run exits 0" 0 "$ignored_rc"
 check "seed: an ignored .claude folder holding only the seeded file does not keep the tree" "" "$([ -d "$WORK/repo/.claude/worktrees/shepherd-7" ] && echo yes)"
 
 printf '\n%s failure(s)\n' "$fails"

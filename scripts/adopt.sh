@@ -551,7 +551,7 @@ copy_matches() {
 copy_seed_script() {
   local f="$1" built rc=0
   if [[ $DRY_RUN -eq 1 ]]; then copy_recorded "$f" exec; return; fi
-  built=$(mktemp "${TMPDIR:-/tmp}/adopt-seed.XXXXXX") || return 1
+  built=$(mktemp -t adopt-seed.XXXXXX) || return 1
   if render_seed_script "$f" > "$built" && grep -q "^SEED_HOOK_SET_JSON='\[" "$built" && chmod +x "$built"; then
     COPY_SRC="$built" copy_recorded "$f" exec || rc=$?
   else

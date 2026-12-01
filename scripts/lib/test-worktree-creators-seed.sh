@@ -67,7 +67,7 @@ out=$(lint "$W" "$CLASSES") && pass "every worktree creator is classed and every
   || fail "the tree: $out"
 echo "classified list:"; printf '%s' "$CLASSES" | grep .
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/wt-lint.XXXXXX") || exit 1
+work=$(mktemp -d -t wt-lint.XXXXXX) || exit 1
 trap 'rm -rf "$work"' EXIT
 unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE
 git init -q "$work"; mkdir -p "$work/scripts"

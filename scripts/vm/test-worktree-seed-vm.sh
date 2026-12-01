@@ -18,13 +18,16 @@ set -uo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd -- "$HERE/../.." && pwd)"
 SELF="$HERE/$(basename -- "${BASH_SOURCE[0]}")"
-REMOTE_DIR="/tmp/himmel-worktree-seed-vm"
+# shellcheck disable=SC2088  # the tilde is meant literally: the GUEST shell expands it
+REMOTE_DIR='~/himmel-worktree-seed-vm'
+# shellcheck disable=SC2088  # as above
+REMOTE_TGZ='~/himmel-worktree-seed-tree.tgz'
 
 dry_shape() {
   local fails=0 work rc log
   pass() { echo "ok - $1"; }
   fail() { echo "FAIL - $1${2:+: $2}"; fails=$((fails + 1)); }
-  work=$(mktemp -d "${TMPDIR:-/tmp}/wt-seed-dry.XXXXXX") || return 1
+  work=$(mktemp -d -t wt-seed-dry.XXXXXX) || return 1
   # shellcheck disable=SC2064
   trap "rm -rf '$work'" EXIT
   HIMMEL_BILLED_OK='' bash "$SELF" himmel-ci-1 >/dev/null 2>&1; rc=$?
@@ -160,14 +163,14 @@ BOOTED=1
 vmsdk restore "$SNAPSHOT" >/dev/null || { echo "test-worktree-seed-vm: restore $SNAPSHOT failed" >&2; exit 3; }
 vmsdk up >/dev/null || { echo "test-worktree-seed-vm: up failed" >&2; exit 3; }
 
-TARBALL="$(mktemp "${TMPDIR:-/tmp}/worktree-seed-tree.XXXXXX")" || exit 3
+TARBALL="$(mktemp -t worktree-seed-tree.XXXXXX)" || exit 3
 tar_excl=(); while IFS= read -r _x; do tar_excl+=("$_x"); done < <(vm_guest_tar_excludes)
 { git -C "$REPO" ls-files -z --cached -- "${STAGE_PATHS[@]}" \
     | while IFS= read -r -d '' _f; do [ -L "$REPO/$_f" ] || printf '%s\0' "$_f"; done; } \
   | tar -C "$REPO" "${tar_excl[@]}" -czf "$TARBALL" --null -T - \
   || { echo "test-worktree-seed-vm: could not build the stage tarball" >&2; exit 3; }
-vmsdk push "$TARBALL" /tmp/himmel-worktree-seed-tree.tgz >/dev/null || { echo "test-worktree-seed-vm: push failed" >&2; exit 3; }
-gx -- "rm -rf $REMOTE_DIR && mkdir -p $REMOTE_DIR && tar -xzf /tmp/himmel-worktree-seed-tree.tgz -C $REMOTE_DIR && rm -f /tmp/himmel-worktree-seed-tree.tgz" >/dev/null \
+vmsdk push "$TARBALL" "$REMOTE_TGZ" >/dev/null || { echo "test-worktree-seed-vm: push failed" >&2; exit 3; }
+gx -- "rm -rf $REMOTE_DIR && mkdir -p $REMOTE_DIR && tar -xzf $REMOTE_TGZ -C $REMOTE_DIR && rm -f $REMOTE_TGZ" >/dev/null \
   || { echo "test-worktree-seed-vm: could not unpack the tree on $VM" >&2; exit 3; }
 vm_guest_assert_clean gx_run "$REMOTE_DIR" full || exit 3
 

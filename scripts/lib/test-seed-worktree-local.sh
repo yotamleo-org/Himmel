@@ -14,7 +14,7 @@ die() { echo "FAIL: $1" >&2; exit 1; }
 command -v jq >/dev/null 2>&1 || die "jq required"
 command -v node >/dev/null 2>&1 || die "node required"
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/seed-wt.XXXXXX") || die "mktemp"
+work=$(mktemp -d -t seed-wt.XXXXXX) || die "mktemp"
 work=$(cd "$work" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home" CLAUDE_CONFIG_DIR="$work/home/.claude" USERPROFILE="$work/home"
