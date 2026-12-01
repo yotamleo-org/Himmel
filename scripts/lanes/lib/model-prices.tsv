@@ -39,7 +39,9 @@
 # grok-*: xAI pricing page https://docs.x.ai/docs/models. Long context starts at 200,000 prompt tokens, so the
 #   short-context row holds 199999 in the 7th column. Implicit caching has no write surcharge, so both write columns
 #   hold the input rate. grok-4.7-build-fast precedes grok-4.7 so the longer prefix wins.
-# composer-2.5: the Grok Build Standard rate; no write charge, so both write columns hold the input rate.
+# composer-2.5-fast, composer-2.5: Grok Build. composer-2.5-fast ($3 / $15 / $0.50, Fast tier) precedes composer-2.5
+#   ($0.50 / $2.50 / $0.20, Standard tier) so the longer prefix wins. No cache-write fee, so both write columns hold
+#   the input rate.
 claude-opus-5-5	4	20	0.20	5	8
 claude-opus-5	4	20	0.20	5	8
 claude-sonnet-5-5	2	10	0.10	2.50	4
@@ -89,4 +91,5 @@ grok-4.6	2	6	0.50	2	2	199999
 grok-4.6	4	12	1	4	4
 grok-4.5	2	6	0.30	2	2	199999
 grok-4.5	4	12	0.60	4	4
-composer-2.5	0.50	2.50	0.05	0.50	0.50
+composer-2.5-fast	3	15	0.50	3	3
+composer-2.5	0.50	2.50	0.20	0.50	0.50

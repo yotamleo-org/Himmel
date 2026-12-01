@@ -1030,7 +1030,8 @@ const ACTIVE = [
   ['gemini-3.5-flash', 1.50, 9, 0.15, 1.50, 1.50],
   ['grok-4.6', 4, 12, 1, 4, 4],
   ['grok-4.5', 4, 12, 0.60, 4, 4],
-  ['composer-2.5', 0.50, 2.50, 0.05, 0.50, 0.50],
+  ['composer-2.5', 0.50, 2.50, 0.20, 0.50, 0.50],
+  ['composer-2.5-fast', 3, 15, 0.50, 3, 3],
 ];
 
 for (const [model, input, output, read, w5, w1h] of ACTIVE) {
@@ -1055,6 +1056,8 @@ test('a longer, more specific model id wins over its shorter prefix', () => {
   assert.deepEqual(rateOf('grok-4.7'), [4, 12, 1]);
   assert.deepEqual(rateOf('gemini-pro-orchestrator-neon'), [3, 15, 0.15]);
   assert.deepEqual(rateOf('gemini-pro-orchestrator'), [4, 20, 0.20]);
+  assert.deepEqual(rateOf('composer-2.5-fast'), [3, 15, 0.50]);
+  assert.deepEqual(rateOf('composer-2.5'), [0.50, 2.50, 0.20]);
 });
 
 test('xAI and Gemini 3.1 Pro tiers switch at 200,000 prompt tokens', () => {
