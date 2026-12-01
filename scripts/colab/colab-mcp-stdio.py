@@ -275,10 +275,7 @@ def stream_sse_messages(byte_stream, on_message=None):
             if on_message is not None:
                 on_message(item)
 
-    while True:
-        raw_line = byte_stream.readline()
-        if not raw_line:
-            break
+    for raw_line in iter(byte_stream.readline, b""):
         line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
         if line == "":
             flush_event()
@@ -916,13 +913,7 @@ class ColabRuntimeSession:
         )
         try:
             with _NO_REDIRECT_OPENER.open(req, timeout=timeout_s) as resp:
-                chunks = []
-                while True:
-                    buf = resp.read(1024 * 1024)
-                    if not buf:
-                        break
-                    chunks.append(buf)
-                return b"".join(chunks)
+                return b"".join(iter(lambda: resp.read(1024 * 1024), b""))
         except urllib.error.HTTPError as exc:
             detail = ""
             try:
