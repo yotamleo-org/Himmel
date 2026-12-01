@@ -134,10 +134,15 @@ if grep -q 'fork' <<< "$subagent_rule" && grep -q 'fresh child' <<< "$subagent_r
 else
     fail "subagent policy has no fork-versus-fresh routing"
 fi
-if grep -q 'TIER: <reason>' <<< "$subagent_rule" && grep -q 'ESCALATION: <reason>' <<< "$subagent_rule"; then
-    pass "subagent policy names the TIER:/ESCALATION: marker"
+if grep -q 'ROUTE:. line is denied. \[enforced: guard-subagent-model\]' <<< "$subagent_rule" && grep -q 'ESCALATION: <reason>' <<< "$subagent_rule"; then
+    pass "subagent policy names the ROUTE: line check and the ESCALATION: marker"
 else
-    fail "subagent policy does not name the TIER:/ESCALATION: marker"
+    fail "subagent policy does not name the ROUTE: line check and the ESCALATION: marker"
+fi
+if grep -q 'TIER: <reason>' <<< "$subagent_rule"; then
+    fail "subagent policy still names the retired TIER: marker"
+else
+    pass "subagent policy no longer names the retired TIER: marker"
 fi
 if grep -q 'Every dispatch carries a RETASK block with a fresh nonce' <<< "$subagent_rule"; then
     pass "subagent policy keeps the RETASK nonce rule on every dispatch"

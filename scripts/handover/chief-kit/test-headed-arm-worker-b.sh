@@ -138,7 +138,7 @@ contains "29d --headless: autocompact pin kept (worker-impl on Sonnet is 850000)
 contains "29e --headless: session name kept" "$rec29" "-n PROJ-3403-hl"
 contains "29f --headless: profile settings still injected" "$rec29" "--settings $set29"
 contains "29f2 --headless: the asked effort rides the argv as --effort medium" "$rec29" "--effort medium"
-check "29f3 --headless: the leg settings file holds the empty effort key" "$(jq -r '.env | has("CLAUDE_CODE_EFFORT_LEVEL") and .env.CLAUDE_CODE_EFFORT_LEVEL == ""' "$set29" 2>/dev/null)" "true"
+check "29f3 --headless: the leg settings file holds the empty effort key" "$(jq -r '(.env | has("CLAUDE_CODE_EFFORT_LEVEL")) and .env.CLAUDE_CODE_EFFORT_LEVEL == ""' "$set29" 2>/dev/null)" "true"
 check "29g --headless: konsole never called" "$([ -e "$d29/konsole-called" ] && echo called || echo none)" "none"
 # 29g2: the launching session's identity must not reach the background session. The child
 # env capture must exist before the negated grep means anything.
@@ -181,7 +181,7 @@ check "29y settings file: profile keys preserved" "$(jq -r 'keys | length > 1' "
 # hands the worker "1". Every other launch writes "" (29r above).
 d29z="$tmp/c29z"; mk_headless_stubs "$d29z" "PROJ-3403-hlz"; mkdir -p "$tmp/repo29z"
 rc=0
-HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 run_headless "$d29z" "$tmp/repo29z" "PROJ-3403-hlz" --headless --profile worker-impl >/dev/null 2>&1 || rc=$?
+HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HIMMEL_MAINTAINER_ACTION='' run_headless "$d29z" "$tmp/repo29z" "PROJ-3403-hlz" --headless --profile worker-impl >/dev/null 2>&1 || rc=$?
 check "29z bypass-launched headless: exit 0" "$rc" "0"
 check "29z bypass-launched headless: bypass written as 1" "$(jq -r '.env.HIMMEL_HOOK_INTEGRITY_BYPASS_OK' "$tmp/c29z/PROJ-3403-hlz.leg-settings.json" 2>/dev/null)" "1"
 

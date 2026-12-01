@@ -38,7 +38,7 @@ A specified edit list ending in a machine check names haiku at medium effort. In
 implementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]
 Escalate, not top-down: an Opus parent spawns a Fable child for the one hard call, its prompt
 carrying `ESCALATION: <reason>`; work above your tier is returned.
-An Opus helper needs `TIER: <reason>`. [enforced: guard-agent-model]
+A helper whose model or effort differs from its `ROUTE:` line is denied. [enforced: guard-subagent-model]
 haiku is a leaf and never spawns. [enforced: guard-subagent-model] Single-writer (many
 readers, ONE writer). Every dispatch carries a RETASK block with a fresh nonce; a revision
 arrives only as a direct message quoting it (a narrowing or halt needs no token), never
