@@ -150,7 +150,7 @@ uses `--void` for its source and model. The commands belong to
 
 Families follow the model ID. Claude, Opus, Sonnet, Haiku and Fable map to
 Anthropic. GPT, Codex, o1, o3 and o4 map to OpenAI. Gemini and Gemma map to
-Google. Grok and Composer map to xAI. DeepSeek, Qwen, GLM, Kimi, Llama and
+Google. Grok and Composer map to xAI. In the `familyOf` table, entries from DeepSeek through
 Mistral map to DeepSeek, Alibaba, Zhipu, Moonshot, Meta and Mistral,
 respectively. To add a model whose ID does not map, update `familyOf` in
 `scripts/lib/model-family.cjs` and add a mapping test.

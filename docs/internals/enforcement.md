@@ -1511,7 +1511,7 @@ author set.
 
 `familyOf` groups Claude, Opus, Sonnet, Haiku and Fable under Anthropic.
 GPT, Codex, o1, o3 and o4 map to OpenAI. Gemini and Gemma map to Google.
-Grok and Composer map to xAI. DeepSeek, Qwen, GLM, Kimi, Llama and Mistral map
+Grok and Composer map to xAI. In the `familyOf` table, entries from DeepSeek through Mistral map
 to DeepSeek, Alibaba, Zhipu, Moonshot, Meta and Mistral, respectively.
 To add a model, update the owner’s alias or token table when the existing
 tokens cannot identify it, and add a mapping case to `test-model-family.sh`.
