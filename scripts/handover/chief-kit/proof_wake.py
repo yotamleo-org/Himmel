@@ -147,8 +147,9 @@ def bounded(cmd, timeout, stdin=None, env=None):
 
 
 def gh_bound():
-    m = re.fullmatch(r'([0-9]+)([smhd]?)', os.environ.get('PROOF_WAKE_GH_TIMEOUT', '30'))
-    return float(int(m.group(1)) * {'': 1, 's': 1, 'm': 60, 'h': 3600, 'd': 86400}[m.group(2)]) if m else 30.0
+    value = os.environ.get('PROOF_WAKE_GH_TIMEOUT', '30')
+    m = re.fullmatch(r'([0-9]+(?:\.[0-9]+)?)s?', value)
+    return float(m.group(1)) if m and float(m.group(1)) > 0 else 30.0
 
 
 def pr_body(repo, pr):

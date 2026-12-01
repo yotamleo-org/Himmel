@@ -88,12 +88,9 @@ merged_commit_of() {
 }
 
 cf_bounded() {
-    local bound="${CLOSE_FACTS_GH_TIMEOUT:-30}" n unit
-    n="${bound%[smhd]}"
-    unit="${bound#"$n"}"
-    case "$n" in ''|*[!0-9]*) n=30; unit=s ;; esac
-    case "$unit" in m) n=$((n * 60)) ;; h) n=$((n * 3600)) ;; d) n=$((n * 86400)) ;; esac
-    bound="$n"
+    local bound="${CLOSE_FACTS_GH_TIMEOUT:-30}"
+    bound="${bound%s}"
+    [[ $bound =~ ^[0-9]+(\.[0-9]+)?$ ]] && [[ ! $bound =~ ^0+(\.0+)?$ ]] || bound=30
     if [ -z "${CLOSE_FACTS_NO_TIMEOUT:-}" ] && command -v timeout >/dev/null 2>&1; then
         timeout -k 5 "$bound" "$@"
         return

@@ -579,10 +579,8 @@ check "11532-close-predicate-crash: and writes nothing" "$(cat "$F2")" "$before"
 PROOF_WAKE_PYTHON="$WORK/py-crash" bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key "$PK" --text undated --metadata '{"actor":"proof"}' >/dev/null 2>&1; rc=$?
 check "11532-add-predicate-crash: an add whose proof-row check crashes exits 4, never an undated proof row" "$rc" "4"
 check "11532-add-predicate-crash: and writes nothing" "$(cat "$F2")" "$before"
-printf '{"actor":"proof","action":"next-step","proof_rows":["%s"]}' "$(head -c 150000 /dev/zero | tr '\0' x)" | bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key "$PK" --text big --metadata-stdin >/dev/null 2>&1; rc=$?
-check "11532-add-big-metadata-needs-due: an undated proof row with 150 KB of metadata on stdin is refused (exit 2)" "$rc" "2"
 out="$(printf '{"actor":"proof","action":"next-step","proof_rows":["%s"]}' "$(head -c 150000 /dev/zero | tr '\0' x)" | bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key "$PK" --text big --metadata-stdin 2>&1)"; rc=$?
-check "11532-add-big-metadata-needs-due: the second try exits 2" "$rc" "2"
+check "11532-add-big-metadata-needs-due: an undated proof row with 150 KB of metadata on stdin is refused (exit 2)" "$rc" "2"
 contains "11532-add-big-metadata-needs-due: and the refusal is the missing-due one" "$out" "needs a due"
 printf '#!/bin/sh\nexit 1\n' > "$WORK/py-exit1"; chmod +x "$WORK/py-exit1"
 before="$(cat "$F2")"

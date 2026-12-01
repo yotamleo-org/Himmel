@@ -232,14 +232,20 @@ out=$(CLOSE_FACTS_NO_TIMEOUT=1 CLOSE_FACTS_GH_TIMEOUT=1 pr_merged_commit "$R" 10
 t1=$(date +%s)
 check "pr_merged_commit: with no timeout binary a hung gh is still rc 1" "$out:$rc" ":1"
 if [ $((t1 - t0)) -lt 20 ]; then ok "pr_merged_commit: with no timeout binary a hung gh is still cut off"; else bad "pr_merged_commit: with no timeout binary a hung gh is still cut off" "took $((t1 - t0))s"; fi
-check "pr_merged_commit: a bound with a minute suffix (2m) still lets a healthy gh answer" "$(CLOSE_FACTS_NO_TIMEOUT=1 CLOSE_FACTS_GH_TIMEOUT=2m pr_merged_commit "$R" 101)" "$SHA1 2026-12-01T10:00:00Z $HEAD1"
 t0=$(date +%s)
 out=$(CLOSE_FACTS_NO_TIMEOUT=1 CLOSE_FACTS_GH_TIMEOUT=1s pr_merged_commit "$R" 104); rc=$?
 t1=$(date +%s)
 check "pr_merged_commit: a 1s bound cuts off a hung gh with no timeout binary" "$out:$rc" ":1"
 if [ $((t1 - t0)) -lt 20 ]; then ok "pr_merged_commit: and the suffixed bound is not read as the 30 s default"; else bad "pr_merged_commit: and the suffixed bound is not read as the 30 s default" "took $((t1 - t0))s"; fi
-out=$(CLOSE_FACTS_NO_TIMEOUT=1 CLOSE_FACTS_GH_TIMEOUT=1..2 pr_merged_commit "$R" 101); rc=$?
-check "pr_merged_commit: a malformed bound falls back to 30 s and a healthy gh still answers" "$out:$rc" "$SHA1 2026-12-01T10:00:00Z $HEAD1:0"
+for bad_bound in 1..2 0 0m 0.0s 08m abc; do
+    out=$(CLOSE_FACTS_NO_TIMEOUT=1 CLOSE_FACTS_GH_TIMEOUT=$bad_bound pr_merged_commit "$R" 101); rc=$?
+    check "pr_merged_commit: a bound of '$bad_bound' falls back to 30 s and a healthy gh still answers" "$out:$rc" "$SHA1 2026-12-01T10:00:00Z $HEAD1:0"
+done
+t0=$(date +%s)
+out=$(CLOSE_FACTS_NO_TIMEOUT=1 CLOSE_FACTS_GH_TIMEOUT=0.5 pr_merged_commit "$R" 104); rc=$?
+t1=$(date +%s)
+check "pr_merged_commit: a fractional bound (0.5) is kept and cuts off a hung gh" "$out:$rc" ":1"
+if [ $((t1 - t0)) -lt 20 ]; then ok "pr_merged_commit: and the fractional bound is not the 30 s default"; else bad "pr_merged_commit: and the fractional bound is not the 30 s default" "took $((t1 - t0))s"; fi
 check "pr_merged_commit: with no timeout binary a healthy gh still answers" "$(CLOSE_FACTS_NO_TIMEOUT=1 pr_merged_commit "$R" 101)" "$SHA1 2026-12-01T10:00:00Z $HEAD1"
 unset CLOSE_FACTS_GH
 export CLOSE_WRAPPED_WORKER_GH="$W/gh-stub"
