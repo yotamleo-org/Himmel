@@ -12,7 +12,7 @@ Before running the block:
 2. Build a `--title "..." --body "..."` invocation — do NOT call without those flags (the runner will hang on interactive prompts).
 3. Run the block with `"$@"` replaced by the constructed args: `--title "..." --body "..." [--base BRANCH] [--head BRANCH]`.
 
-```
+```bash
 ARGV_FILE=$(mktemp -t guard-argv.XXXXXX) || { echo "gh-pr-create: mktemp failed" >&2; exit 2; }
 trap 'rm -f "$ARGV_FILE"' EXIT
 GUARD_OUT=$(bash scripts/guardrails/guard-gh.sh pr-create "$@" 2>&1 >"$ARGV_FILE")

@@ -5,11 +5,11 @@ description: File/create a new Jira ticket ("file a jira for X", "create a bug t
 
 Parse the user's request for type (Story/Bug/Task/Epic) and title; ask in plain text if either is unclear. Run the first block with the type in place of `"$1"`; it lists the type's required fields. If a required field is missing from the user's request, ask for it in plain text. Then run the second block with the type, the title and the other flags in place of `"$1"`, `"$2"` and `"${@:3}"`.
 
-```
+```bash
 node <himmel>/plugins/himmel-jira/lib/check-required.mjs --type "$1"
 ```
 
-```
+```bash
 himmel-run jira \
   --summary-regex '^Created ([A-Z]+-\d+)' \
   --on-stderr-match 'field .* is required' \

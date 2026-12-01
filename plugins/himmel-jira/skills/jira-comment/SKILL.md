@@ -5,7 +5,7 @@ description: Add a comment to a Jira issue ("comment on PROJ-46 saying ..."). Ne
 
 Run this block with the key and the body text the user wants to post in place of `"$1"` and `"$2"`. If the user didn't provide the body verbatim, ask in plain text. Replace `"${@:3}"` with each `--attach <path>` the user named (repeatable), or with nothing.
 
-```
+```bash
 himmel-run jira --summary-regex '(comment added|OK)' -- node <himmel>/scripts/jira/dist/index.js comment "$1" "$2" "${@:3}"
 ```
 

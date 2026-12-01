@@ -5,7 +5,7 @@ description: Refresh the Jira metadata cache ("refresh jira metadata", "jira cac
 
 Run this block. It re-fetches projects, issue types, and transitions into `himmel-cli/jira/metadata.json` under `$XDG_CACHE_HOME` (default `~/.cache`).
 
-```
+```bash
 node <himmel>/plugins/himmel-jira/lib/init-cli.mjs --discover
 ```
 

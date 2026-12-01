@@ -5,7 +5,7 @@ description: Show/view a single Jira issue by key ("show me PROJ-46"). Needs a J
 
 Run this block with the exact key the user mentioned in place of `"$1"`:
 
-```
+```bash
 himmel-run jira --summary-regex '^([A-Z]+-\d+\s+\S+\s+\S+\s+.*)$' -- node <himmel>/scripts/jira/dist/index.js get "$1"
 ```
 

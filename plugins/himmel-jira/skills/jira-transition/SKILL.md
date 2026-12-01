@@ -5,7 +5,7 @@ description: Move/transition a Jira issue status ("move PROJ-46 to In Progress")
 
 Run this block with the key and target status from the user's message in place of `"$1"` and `"$2"`. The block resolves the transition ID from the metadata cache.
 
-```
+```bash
 TID=$(node <himmel>/plugins/himmel-jira/lib/transition-resolver.mjs --key "$1" --status "$2")
 himmel-run jira --summary-regex '^Transitioned ' -- node <himmel>/scripts/jira/dist/index.js transition "$1" "$TID"
 ```

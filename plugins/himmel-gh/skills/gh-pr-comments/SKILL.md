@@ -11,7 +11,7 @@ Extract the PR number from the user's message and run this block with it in plac
 
 Variables the block reads and does not set: `owner` and `name` (set by the `eval` line).
 
-```
+```bash
 eval "$(node <himmel>/plugins/himmel-gh/lib/repo-context-cli.mjs)"
 himmel-run gh --summary-regex 'threads=(\d+ unresolved=\d+)' -- node <himmel>/plugins/himmel-gh/lib/threads-list-cli.mjs --owner "$owner" --repo "$name" --number "$1"
 ```

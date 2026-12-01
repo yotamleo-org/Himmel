@@ -5,7 +5,7 @@ description: List/enumerate Jira issues ("what jira tickets are open", "list HIM
 
 Run this block with the project and (optional) status the user mentioned in place of `"$1"` and `"$2"`; drop a `${n:+…}` group whose value was not given. When no project is given, the CLI falls back to `JIRA_PROJECT_KEY`.
 
-```
+```bash
 himmel-run jira --summary-regex '^(\d+) issues?' -- node <himmel>/scripts/jira/dist/index.js list ${1:+--project "$1"} ${2:+--status "$2"}
 ```
 

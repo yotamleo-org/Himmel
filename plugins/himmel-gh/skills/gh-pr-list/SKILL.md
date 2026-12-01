@@ -9,7 +9,7 @@ The user wants a count + summary of open PRs in the current repo.
 
 Run this block. Replace `$@` with `--author "@me"` if the user said "my" / "mine" / "I opened" (gh has no `--mine` flag; `--author "@me"` is the idiomatic substitute), else with nothing:
 
-```
+```bash
 himmel-run gh --summary-jq 'length | tostring + " open PR(s)"' -- gh pr list --json number,title,state,author --limit 30 $@
 ```
 

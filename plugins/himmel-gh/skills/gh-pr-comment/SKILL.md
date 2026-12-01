@@ -9,7 +9,7 @@ The user wants to add a general comment to a PR (top-level, not a thread reply).
 
 Extract the PR number and body from the user's message. If the user is replying to a specific reviewer's thread, use the gh-pr-reply skill instead. Otherwise run this block with the number and body in place of `"$1"` and `"$2"`:
 
-```
+```bash
 himmel-run gh --summary-regex 'https?://\S+' -- gh pr comment "$1" --body "$2"
 ```
 

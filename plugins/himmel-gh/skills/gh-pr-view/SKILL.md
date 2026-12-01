@@ -9,7 +9,7 @@ The user wants a one-line summary for a specific GitHub PR.
 
 Extract the PR number from the user's message (e.g. "PR 97" → `97`, "#42" → `42`) and run this block with it in place of `"$1"`:
 
-```
+```bash
 himmel-run gh --summary-jq '.title + " | " + .state + " | " + (.mergeable // "?")' -- gh pr view "$1" --json state,title,url,mergeable
 ```
 

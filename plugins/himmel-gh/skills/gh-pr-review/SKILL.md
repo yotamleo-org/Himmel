@@ -9,7 +9,7 @@ The user wants to submit a review on a specific PR.
 
 Extract the PR number and the verdict (approve / request-changes / comment) from the user's message; if the verdict is unclear, ask in plain text. Then run this block with the PR number in place of `"$1"` and `--<verdict> --body "<body>"` in place of `"${@:2}"`:
 
-```
+```bash
 himmel-run gh --summary-regex 'review (added|posted|submitted)|Reviewed' -- gh pr review "$1" "${@:2}"
 ```
 

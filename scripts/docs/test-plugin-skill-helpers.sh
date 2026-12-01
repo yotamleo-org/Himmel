@@ -147,19 +147,20 @@ for p in $PLUGINS; do
             fail "$name" b "its block is not its command's block(s) joined in order"
         fi
 
-        if printf '%s\n' "$cmd_blocks" | grep -q '<himmel>'; then
+        if grep -q '<himmel>' <<<"$cmd_blocks"; then
             has_line "$skill_file" "$S_HIMMEL" || fail "$name" e "lacks the <himmel> sentence"
         else
             has_text "$skill_file" 'is the absolute path of the himmel primary checkout' && fail "$name" e "carries the <himmel> sentence but its block holds no <himmel>"
         fi
-        if printf '%s\n' "$cmd_blocks" | grep -q 'himmel-run'; then
+        if grep -q 'himmel-run' <<<"$cmd_blocks"; then
             has_line "$skill_file" "$S_RUN" || fail "$name" e "lacks the himmel-run sentence"
         else
             has_text "$skill_file" 'only shortens the output' && fail "$name" e "carries the himmel-run sentence but its block runs no himmel-run"
         fi
         has_line "$skill_file" "The rules around the block (what to ask for, what the output means) are in \`$cmd_rel\`: read it before running the block." \
             || fail "$name" e "lacks the command-pointer sentence for $cmd_rel"
-        if ! grep -E '^Positionals: ' "$skill_file" | grep -qF -- "$S_POS"; then
+        pos_line=$(grep -E '^Positionals: ' "$skill_file")
+        if ! grep -qF -- "$S_POS" <<<"$pos_line"; then
             fail "$name" e "lacks a Positionals line that ends with the quoting rule"
         fi
         if [ "$name" = gh-pr-create ]; then

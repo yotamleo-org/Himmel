@@ -9,7 +9,7 @@ The user wants CI check status for a specific PR.
 
 Extract the PR number from the user's message and run this block with it in place of `"$1"`:
 
-```
+```bash
 himmel-run gh --summary-jq '[.[] | .bucket] | group_by(.) | map("\(length) \(.[0])") | join(", ")' -- gh pr checks "$1" --json bucket
 ```
 

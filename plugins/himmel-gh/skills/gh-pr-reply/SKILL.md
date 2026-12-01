@@ -11,7 +11,7 @@ Extract the prefix and the reply body from the user's message. If the user has n
 
 Variables the block reads and does not set: `owner` and `name` (set by the `eval` line); `pr_n` (ask in plain text for the PR number if it is not known, and put `pr_n=<number>` as the block's first line).
 
-```
+```bash
 eval "$(node <himmel>/plugins/himmel-gh/lib/repo-context-cli.mjs)"
 himmel-run gh --summary-regex 'reply: ok' -- node <himmel>/plugins/himmel-gh/lib/thread-reply-cli.mjs --owner "$owner" --repo "$name" --number "$pr_n" --prefix "$1" --body "$2"
 ```

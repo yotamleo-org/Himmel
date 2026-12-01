@@ -11,7 +11,7 @@ Extract the prefix from the user's message, and a reason (`fixed <sha>`, `follow
 
 Variables the block reads and does not set: `owner` and `name` (set by the `eval` line); `pr_n` (ask in plain text for the PR number if it is not known, and put `pr_n=<number>` as the block's first line).
 
-```
+```bash
 eval "$(node <himmel>/plugins/himmel-gh/lib/repo-context-cli.mjs)"
 himmel-run gh --summary-regex 'resolved: ok' -- node "<himmel>/plugins/himmel-gh/lib/thread-resolve-action-cli.mjs" --owner "$owner" --repo "$name" --number "$pr_n" --prefix "$1" --reason "$2"
 ```
