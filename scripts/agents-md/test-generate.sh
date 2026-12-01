@@ -124,9 +124,12 @@ Keep this line.
 Send each search as its own tool call, with no other call in the same response.
 Keep this too.
 
-```text
-### Subagent policy
+````text
 ```
+### Graphify
+```
+### Subagent policy
+````
 Fence survivor.
 
 ## graphify
