@@ -17,7 +17,7 @@ eq() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (got '$2', want '$3')";
 WORK="$(mktemp -d -t judge-request-prep-test.XXXXXX)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HIMMEL_TEST_FIXTURE=1 HANDOVER_DIR="$WORK/handovers" USER_SLUG=u
-unset HIMMEL_BUCKET_DIR HIMMEL_BUS_NAME
+unset HIMMEL_BUCKET_DIR HIMMEL_BUS_NAME GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
 mkdir -p "$WORK/handovers" "$WORK/bin"
 
 H1=1111111111111111111111111111111111111111
