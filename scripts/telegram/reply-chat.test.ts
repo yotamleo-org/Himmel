@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleInbound, routeInbound, replyViaOutbox, flushOutboxes, type ChatRoutes } from "./poller";
 import { rememberSent, sentRecord, pruneSentLedger, sentLedgerPath, SENT_LEDGER_MAX_RECORDS, type ConsoleRouteGate } from "./chief-route";
-import { dispatchChiefInbox, dispatchReplyChat, replyGroupOf } from "./reply-chat";
+import { dispatchChiefInbox, dispatchClip, dispatchReplyChat, replyGroupOf, type ClipRun } from "./reply-chat";
 import type { Access } from "./gate";
 import type { Routes } from "./routes";
 
@@ -243,4 +243,20 @@ test("a record appended while the ledger is being pruned is kept", async () => {
   await Promise.all([pruneSentLedger(r, now), ...appended]);
   const ids = readFileSync(sentLedgerPath(r), "utf8").trim().split("\n").map((l) => JSON.parse(l).message_id);
   for (let i = 0; i < 5; i++) expect(ids).toContain(90_000 + i);
+});
+
+test("dispatchClip holds a line that is only a code and saves a code inside other text masked", async () => {
+  const said: string[] = []; const clips: string[] = [];
+  const gate: ConsoleRouteGate = { authorize: () => true, reply: async (_c, text) => { said.push(text); return 1; } } as any;
+  const clip: ClipRun = async (_a, text) => { clips.push(text); return { code: 0, out: "", title: "t" }; };
+  const deps = { root: "/nonexistent-clip-root", access: () => ACCESS, routes: () => ROUTES(), gate, locked: () => false, log: () => {} };
+  await dispatchClip(deps, msg("K7QF 123456", { chat_id: OP }), null, clip);
+  expect(clips).toEqual([]);
+  expect(said.some((s) => s.includes("never saved"))).toBe(true);
+  await dispatchClip(deps, msg("done 123456 ok", { chat_id: OP }), null, clip);
+  expect(clips).toHaveLength(1);
+  expect(clips[0]).not.toContain("123456");
+  await dispatchClip(deps, msg("see file", { chat_id: OP, document_path: "/x/a.pdf", document_name: "approve abcdefgh K7QF 123456.pdf" }), null, clip);
+  expect(clips).toHaveLength(2);
+  expect(clips[1]).toBe("see file\nattachment: /x/a.pdf (approve abcdefgh [number held].pdf)");
 });
