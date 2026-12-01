@@ -11,8 +11,9 @@
 //        HIMMEL_API_CALL_TIMEOUT_S is how long the run waits for the batch (default 3600); at that age a best-effort
 //        cancel is sent and the reservation stays unknown. Batch reservations use the ledger's `batch` job kind, so
 //        they hold maximum_usd until reconciled, never zero-sweep, persist submission intent before create and the
-//        provider batch name on create, and remain inline-only (no Gemini Files uploads; any files/ ref in a batch
-//        response is deleted best-effort in finally and a failed DELETE is reported on stderr).
+//        provider batch name on create, and remain inline-only (no Gemini Files uploads; output files/ refs from
+//        create or poll are deleted best-effort in finally once settled, failed DELETE is reported on stderr,
+//        unsettled files are retained with a stderr note for reconciliation, and input file refs are never deleted).
 // The spend is bounded before the request: every request gets the same maxOutputTokens, derived from the budget, the
 //        batch output price and an upper bound of all the inputs. A cached input token is billed at the batch input
 //        rate (the price page states no batch cache rate), so the cost is never understated.
@@ -21,11 +22,10 @@
 //        2 a refusal before any request; 6 the key was rejected (on create or poll);
 //        124 the wait timed out.
 import { createHash } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
 import { creditState } from '../lib/api-credit-state.mjs';
 import {
-  MAX_PROMPT, Refusal, checkEgress, checkModel, finish, keyRejected, launchContext, microText, oneLine, out, parseBudget,
-  refuse, reserve, resolveInputFile, textOf, usageOf, warnLedger, warnSettle,
+  Refusal, checkEgress, checkModel, finish, keyRejected, launchContext, microText, oneLine, out, parseBudget,
+  readInputFile, refuse, reserve, textOf, unknownNote, usageOf, warnLedger, warnSettle,
 } from './gemini-api.mjs';
 
 const MAX_OUT_CAP = 65536;
@@ -51,13 +51,7 @@ function parseArgs(argv) {
   return o;
 }
 
-function readRequests(file) {
-  let text;
-  try {
-    if (statSync(file).size > MAX_PROMPT) refuse('requests file over 8 MiB');
-    text = readFileSync(file, 'utf8');
-    if (Buffer.byteLength(text) > MAX_PROMPT) refuse('requests file over 8 MiB');
-  } catch (e) { if (e instanceof Refusal) throw e; refuse('--requests-file is unreadable'); }
+function parseRequests(text) {
   const items = [];
   const seen = new Set();
   text.split('\n').forEach((raw, i) => {
@@ -93,8 +87,10 @@ async function main() {
   const env = process.env;
   const ctx = launchContext(env, o.model);
   const { letter, timeoutS, apiBase } = ctx;
-  const realFile = resolveInputFile(o.file, '--requests-file');
-  const items = readRequests(realFile);
+  const { real: realFile, text: reqText } = readInputFile(o.file, '--requests-file', (real) => {
+    checkEgress({ corpus: o.corpus, purpose: o.purpose, provider: 'google-gemini-batch', texts: [], files: [o.file, real], env });
+  });
+  const items = parseRequests(reqText);
   checkEgress({
     corpus: o.corpus, purpose: o.purpose, provider: 'google-gemini-batch',
     texts: items.flatMap((it) => [it.key, it.prompt]), files: [o.file, realFile], env,
@@ -124,8 +120,8 @@ async function main() {
     return { status: res.status, data, text };
   };
   const unknown = (why) => {
-    const ok = warnLedger('gemini-batch', 'unknown', creditState('unknown', { id: jobId }, ledgerEnv));
-    process.stderr.write(`gemini-batch: ${why}; its cost is unknown${ok ? ' and the reservation is marked unknown' : ' (failed to mark reservation unknown)'}\n`);
+    const note = unknownNote('gemini-batch', jobId, ledgerEnv);
+    process.stderr.write(`gemini-batch: ${why}; ${note}\n`);
     return 1;
   };
 
@@ -142,20 +138,19 @@ async function main() {
         { batch: { display_name: jobId, input_config: { requests: { requests } } } });
     } catch (e) {
       if (e?.name === 'TimeoutError') {
-        warnLedger('gemini-batch', 'unknown', creditState('unknown', { id: jobId }, ledgerEnv));
-        process.stderr.write(`gemini-batch: create timed out after ${timeoutS}s; its cost is unknown and the reservation is marked unknown\n`);
+        const note = unknownNote('gemini-batch', jobId, ledgerEnv);
+        process.stderr.write(`gemini-batch: create timed out after ${timeoutS}s; ${note}\n`);
         return 124;
       }
       return unknown(`create failed before a response (${oneLine(e?.cause?.code || e?.name || 'network error', key)})`);
     }
-    collectFileRefs(created.data, fileRefs);
     if (created.status < 200 || created.status >= 300) {
       const message = oneLine(created.data?.error?.message ?? created.text, key);
       if (created.status >= 500) return unknown(`create failed (HTTP ${created.status}): ${message}`);
       settled = warnSettle('gemini-batch', creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
       if (keyRejected(created.status, created.data)) {
-        warnLedger('gemini-batch', 'key-rejected', creditState('key-rejected', {}, ledgerEnv));
-        process.stderr.write(`gemini-batch: account ${letter} rejected the key\n`);
+        const rejOk = warnLedger('gemini-batch', 'key-rejected', creditState('key-rejected', {}, ledgerEnv));
+        process.stderr.write(`gemini-batch: account ${letter} rejected the key${rejOk ? '' : ' (failed to mark key rejected)'}\n`);
         return 6;
       }
       process.stderr.write(`gemini-batch: create failed (HTTP ${created.status}): ${message}\n`);
@@ -163,6 +158,7 @@ async function main() {
     }
     const name = created.data?.name;
     if (typeof name !== 'string' || !/^batches\/[A-Za-z0-9_-]{1,128}$/.test(name)) return unknown('create returned no batch name');
+    collectFileRefs(created.data, fileRefs);
     let opRecorded = false;
     const recordOp = () => {
       if (opRecorded) return;
@@ -177,12 +173,12 @@ async function main() {
     while (Date.now() < deadline) {
       recordOp();
       const r = await call('GET', `${apiBase}/${name}`).catch(() => null);
-      if (r?.data) collectFileRefs(r.data, fileRefs);
+      if (r && r.status >= 200 && r.status < 300 && r.data) collectFileRefs(r.data, fileRefs);
       if (r && r.status >= 200 && r.status < 300 && r.data?.done === true) { done = r.data; break; }
       if (r && keyRejected(r.status, r.data)) {
-        const unkOk = warnLedger('gemini-batch', 'unknown', creditState('unknown', { id: jobId }, ledgerEnv));
+        const note = unknownNote('gemini-batch', jobId, ledgerEnv);
         const rejOk = warnLedger('gemini-batch', 'key-rejected', creditState('key-rejected', {}, ledgerEnv));
-        process.stderr.write(`gemini-batch: account ${letter} rejected the key during poll; batch ${name} cost is unknown${unkOk ? ' and the reservation is marked unknown' : ' (failed to mark reservation unknown)'}${rejOk ? '' : ' (failed to mark key rejected)'}\n`);
+        process.stderr.write(`gemini-batch: account ${letter} rejected the key during poll; batch ${name}: ${note}${rejOk ? '' : ' (failed to mark key rejected)'}\n`);
         return 6;
       }
       if (r && r.status >= 400 && r.status < 500 && r.status !== 429) return unknown(`poll failed (HTTP ${r.status}): ${oneLine(r.data?.error?.message ?? r.text, key)}`);
@@ -195,8 +191,8 @@ async function main() {
         const c = await fetch(`${apiBase}/${name}:cancel`, { method: 'POST', headers, body: '{}', redirect: 'error', signal: AbortSignal.timeout(5000) });
         cancel = c.ok ? 'cancel requested' : `the cancel request was refused (HTTP ${c.status})`;
       } catch (e) { cancel = `the cancel request failed (${oneLine(e?.cause?.code || e?.name || 'network error', key)})`; }
-      const unkOk = warnLedger('gemini-batch', 'unknown', creditState('unknown', { id: jobId }, ledgerEnv));
-      process.stderr.write(`gemini-batch: batch ${name} still running after ${timeoutS}s; ${cancel}; its cost is unknown${unkOk ? ' and the reservation is marked unknown' : ' (failed to mark reservation unknown)'}\n`);
+      const note = unknownNote('gemini-batch', jobId, ledgerEnv);
+      process.stderr.write(`gemini-batch: batch ${name} still running after ${timeoutS}s; ${cancel}; ${note}\n`);
       return 124;
     }
 
@@ -227,9 +223,14 @@ async function main() {
       } else return unknown(`the answer for ${it.key} carried neither a response nor an error`);
     }
     const costMicro = (nano + 999n) / 1000n;
+    recordOp();
     settled = warnSettle('gemini-batch', creditState('settle', { id: jobId, usd: microText(costMicro), completion: 'verified' }, ledgerEnv));
     creditState('key-ok', {}, ledgerEnv);
     await out(process.stdout, lines.map((l) => `${JSON.stringify(l)}\n`).join(''));
+    if (!settled) {
+      process.stderr.write(`gemini-batch: ${okCount} of ${items.length} requests ok, cost ${microText(costMicro)} USD (warning: ledger settlement failed; reservation ${jobId} remains held)\n`);
+      return 1;
+    }
     process.stderr.write(`gemini-batch: ${okCount} of ${items.length} requests ok, cost ${microText(costMicro)} USD\n`);
     return 0;
   } finally {

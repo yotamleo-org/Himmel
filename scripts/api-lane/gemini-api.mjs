@@ -25,7 +25,7 @@
 // Exit:  0 the response completed; 1 the call failed or the response was incomplete (cost settled where known);
 //        2 a refusal before any request; 6 the account's key was rejected;
 //        124 the call timed out (cost unknown, the reservation is marked unknown).
-import { closeSync, constants as fsConstants, existsSync, fstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -170,6 +170,9 @@ function normListEntry(raw) {
   const folded = String(raw).trim().replace(/\\/g, '/').replace(/\/+$/, '');
   return folded || '/';
 }
+function expandTilde(raw, env) {
+  return raw.startsWith('~/') && env.HOME ? `${stripTrailingSlash(env.HOME)}/${raw.slice(2)}` : raw;
+}
 const nativeRealpath = (p) => (realpathSync.native ? realpathSync.native(p) : realpathSync(p));
 function canonPath(p) {
   try { return stripTrailingSlash(nativeRealpath(p)); } catch { }
@@ -187,8 +190,37 @@ function canonPath(p) {
   }
   return stripTrailingSlash(p);
 }
-export function resolveInputFile(file, flagName) {
-  try { return nativeRealpath(file); } catch { refuse(`${flagName} is unreadable`); }
+export function readInputFile(file, flagName, beforeOpen) {
+  let real;
+  try { real = nativeRealpath(file); } catch { refuse(`${flagName} is unreadable`); }
+  if (beforeOpen) beforeOpen(real);
+  if (typeof fsConstants.O_NOFOLLOW !== 'number' || fsConstants.O_NOFOLLOW === 0) {
+    refuse('O_NOFOLLOW is required to open input files safely');
+  }
+  let fd;
+  try { fd = openSync(real, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | (fsConstants.O_NONBLOCK ?? 0)); } catch {
+    refuse(`${flagName} is unreadable`);
+  }
+  let text;
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile()) refuse(`${flagName} is not a regular file`);
+    if (st.size > MAX_PROMPT) refuse(`${flagName} over 8 MiB`);
+    const buf = readFileSync(fd);
+    if (buf.length > MAX_PROMPT) refuse(`${flagName} over 8 MiB`);
+    let afterReal, afterStat;
+    try { afterReal = nativeRealpath(file); afterStat = lstatSync(real); } catch { refuse(`${flagName} changed during read`); }
+    if (afterReal !== real || afterStat.dev !== st.dev || afterStat.ino !== st.ino) {
+      refuse(`${flagName} changed during read`);
+    }
+    text = buf.toString('utf8');
+  } catch (e) {
+    if (e instanceof Refusal) throw e;
+    refuse(`${flagName} is unreadable`);
+  } finally {
+    try { closeSync(fd); } catch { }
+  }
+  return { real, text };
 }
 const pathUnder = (p, root) => root === '/' || p === root || p.startsWith(`${root}/`);
 
@@ -214,10 +246,13 @@ function collectPhiRoots(env) {
       for (const rawLine of content.split('\n')) {
         const line = rawLine.trim();
         if (!line || line.startsWith('#')) continue;
-        const expanded = line.startsWith('~/') && env.HOME ? join(env.HOME, line.slice(2)) : line;
-        const n = normListEntry(expanded);
-        roots.add(n);
-        roots.add(canonPath(n));
+        const expanded = expandTilde(line, env);
+        const rawEntry = stripTrailingSlash(expanded);
+        const foldedEntry = normListEntry(expanded);
+        roots.add(rawEntry);
+        roots.add(canonPath(rawEntry));
+        roots.add(foldedEntry);
+        roots.add(canonPath(foldedEntry));
       }
     }
   }
@@ -249,12 +284,15 @@ export function checkEgress({ corpus, purpose, provider, texts, files = [], env 
   const luna = rootPair(env.LUNA_VAULT || env.LUNA_VAULT_PATH);
   const handover = rootPair(env.HANDOVER_DIR);
   const classify = (raw) => {
-    const expanded = raw.startsWith('~/') && env.HOME ? join(env.HOME, raw.slice(2)) : raw;
+    const expanded = expandTilde(raw, env);
     const n = stripTrailingSlash(expanded);
     const c = canonPath(expanded);
+    const nf = stripTrailingSlash(expanded.replace(/\\/g, '/'));
+    const cf = stripTrailingSlash(c.replace(/\\/g, '/'));
     if (hasSalusMarker(c) || (n !== c && hasSalusMarker(n))) return 'salus';
     for (const r of phiRoots) {
-      if (pathUnder(n, r) || pathUnder(c, r) || pathUnder(r, n) || pathUnder(r, c)) return 'salus';
+      if (pathUnder(n, r) || pathUnder(c, r) || pathUnder(r, n) || pathUnder(r, c)
+        || pathUnder(nf, r) || pathUnder(cf, r)) return 'salus';
     }
     if (luna && (pathUnder(n, luna.raw) || pathUnder(c, luna.real))) {
       return (pathUnder(n, `${luna.raw}/Clippings`) || pathUnder(c, `${luna.real}/Clippings`)) ? 'luna-clippings' : 'luna-personal';
@@ -278,7 +316,7 @@ export function checkEgress({ corpus, purpose, provider, texts, files = [], env 
 
   const seenPaths = new Set();
   const pathRe = /(?:^|[\s"'`(,=])((?:~\/|\/)[A-Za-z0-9._@+-][^\s"'`<>|),;]*)/g;
-  const quotedPathRe = /(["'`])((?:~\/|\/)[^"'`\n\r]+)\1/g;
+  const quotedRes = [/"((?:~\/|\/)[^"\n\r]+)"/g, /'((?:~\/|\/)[^'\n\r]+)'/g, /`((?:~\/|\/)[^`\n\r]+)`/g];
   const salusTagRe = /(?:^|\n)\s*(?:repo|corpus)\s*:\s*["']?salus["']?(?:\s|$)/i;
   const salusSegRe = /(?:^|[\s"'`(,=])[^\s"'`<>|]*\/\.salus(?:\/|$|[\s"'`),:;])/m;
   const checkCandidate = (cand) => {
@@ -302,9 +340,11 @@ export function checkEgress({ corpus, purpose, provider, texts, files = [], env 
     if (handover && handover.raw !== '/' && (text.includes(handover.raw) || text.includes(handover.real))) {
       checkCell('handover-state', 'payload handover root');
     }
-    quotedPathRe.lastIndex = 0;
     let m;
-    while ((m = quotedPathRe.exec(text)) !== null) checkCandidate(m[2]);
+    for (const qre of quotedRes) {
+      qre.lastIndex = 0;
+      while ((m = qre.exec(text)) !== null) checkCandidate(m[1]);
+    }
     pathRe.lastIndex = 0;
     while ((m = pathRe.exec(text)) !== null) checkCandidate(m[1].replace(/[.:;)]+$/, ''));
   }
@@ -358,6 +398,10 @@ export function warnLedger(tool, op, r) {
   if (r.verdict !== 'PROCEED') process.stderr.write(`${tool}: warning: ledger ${op} returned ${r.verdict} (${r.reason ?? 'no reason'})\n`);
   return r.verdict === 'PROCEED';
 }
+export function unknownNote(tool, jobId, ledgerEnv) {
+  const ok = warnLedger(tool, 'unknown', creditState('unknown', { id: jobId }, ledgerEnv));
+  return ok ? 'its cost is unknown and the reservation is marked unknown' : 'its cost is unknown (failed to mark reservation unknown)';
+}
 export function warnSettle(tool, r) {
   return warnLedger(tool, 'settle', r);
 }
@@ -384,8 +428,11 @@ async function main() {
   let system = '';
   let sysReal = '';
   if (o.sysFile) {
-    sysReal = resolveInputFile(o.sysFile, '--append-system-prompt-file');
-    try { system = readFileSync(sysReal, 'utf8'); } catch { refuse('--append-system-prompt-file is unreadable'); }
+    const read = readInputFile(o.sysFile, '--append-system-prompt-file', (real) => {
+      checkEgress({ corpus: o.corpus, purpose: o.purpose, provider: 'google-gemini-api', texts: [], files: [o.sysFile, real], env });
+    });
+    sysReal = read.real;
+    system = read.text;
   }
 
   checkEgress({
@@ -423,12 +470,12 @@ async function main() {
     status = res.status;
     text = await res.text();
   } catch (e) {
-    warnLedger('gemini-api', 'unknown', creditState('unknown', { id: jobId }, ledgerEnv));
+    const note = unknownNote('gemini-api', jobId, ledgerEnv);
     if (timedOut) {
-      process.stderr.write(`gemini-api: call timed out after ${timeoutS}s; its cost is unknown and the reservation is marked unknown\n`);
+      process.stderr.write(`gemini-api: call timed out after ${timeoutS}s; ${note}\n`);
       return 124;
     }
-    process.stderr.write(`gemini-api: call failed before a response (${oneLine(e?.cause?.code || e?.name || 'network error', key)}); its cost is unknown and the reservation is marked unknown\n`);
+    process.stderr.write(`gemini-api: call failed before a response (${oneLine(e?.cause?.code || e?.name || 'network error', key)}); ${note}\n`);
     return 1;
   } finally { clearTimeout(timer); }
 
@@ -437,14 +484,14 @@ async function main() {
 
   if (status < 200 || status >= 300) {
     if (status >= 500) {
-      warnLedger('gemini-api', 'unknown', creditState('unknown', { id: jobId }, ledgerEnv));
-      process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}; its cost is unknown and the reservation is marked unknown\n`);
+      const note = unknownNote('gemini-api', jobId, ledgerEnv);
+      process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}; ${note}\n`);
       return 1;
     }
     warnSettle('gemini-api', creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
     if (keyRejected(status, data)) {
-      warnLedger('gemini-api', 'key-rejected', creditState('key-rejected', {}, ledgerEnv));
-      process.stderr.write(`gemini-api: account ${letter} rejected the key\n`);
+      const rejOk = warnLedger('gemini-api', 'key-rejected', creditState('key-rejected', {}, ledgerEnv));
+      process.stderr.write(`gemini-api: account ${letter} rejected the key${rejOk ? '' : ' (failed to mark key rejected)'}\n`);
       return 6;
     }
     process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}\n`);
@@ -453,8 +500,8 @@ async function main() {
 
   const t = data && typeof data === 'object' ? usageOf(data.usageMetadata) : null;
   if (!t) {
-    warnLedger('gemini-api', 'unknown', creditState('unknown', { id: jobId }, ledgerEnv));
-    process.stderr.write('gemini-api: the response carried no usable usage; its cost is unknown and the reservation is marked unknown\n');
+    const note = unknownNote('gemini-api', jobId, ledgerEnv);
+    process.stderr.write(`gemini-api: the response carried no usable usage; ${note}\n`);
     return 1;
   }
   const nanoCost = BigInt(t.prompt - t.cached) * price.input + BigInt(t.cached) * price.cached + BigInt(t.answer + t.thinking) * price.output;

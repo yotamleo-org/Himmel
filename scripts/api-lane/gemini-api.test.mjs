@@ -652,6 +652,24 @@ test('a salus-corpus payload refuses even with --corpus himmel-code before any r
   assert.equal(r7.code, 2, r7.stderr);
   assert.match(r7.stderr, /refused: egress/);
 
+  const aposSalus = join(f.dir, "O'Brien clinic");
+  mkdirSync(aposSalus, { recursive: true });
+  writeFileSync(join(aposSalus, '.salus'), '');
+  const aposNote = join(aposSalus, 'chart.md');
+  writeFileSync(aposNote, 'private');
+  const r8 = await f.run(['-p', `check "${aposNote}" now`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r8.code, 2, r8.stderr);
+  assert.match(r8.stderr, /refused: egress/);
+
+  const bsPhi = join(f.dir, 'phi\\vault');
+  mkdirSync(bsPhi, { recursive: true });
+  writeFileSync(join(phiConf, 'phi-roots'), `${phiRoot}\n${bsPhi}\n`);
+  const bsNote = join(bsPhi, 'record.md');
+  writeFileSync(bsNote, 'private');
+  const r9 = await f.run(args(['--append-system-prompt-file', bsNote]));
+  assert.equal(r9.code, 2, r9.stderr);
+  assert.match(r9.stderr, /refused: egress/);
+
   assert.equal(f.requests.length, 0);
   assert.equal(existsSync(f.ledger), false);
 }));
@@ -685,6 +703,16 @@ test('a symlinked key file is refused without following the symlink', () => with
   assert.match(r.stderr, /refused: key file for account A is a symlink|not a regular file/);
   assert.equal(f.requests.length, 0);
   assert.equal(existsSync(f.ledger), false);
+
+  const dirPath = join(f.dir, 'not-a-file');
+  mkdirSync(dirPath, { recursive: true });
+  const rSys = await f.run([...args(), '--append-system-prompt-file', dirPath]);
+  assert.equal(rSys.code, 2);
+  assert.match(rSys.stderr, /refused: --append-system-prompt-file is not a regular file/);
+
+  const rBatch = await f.batch(bargs(dirPath));
+  assert.equal(rBatch.code, 2);
+  assert.match(rBatch.stderr, /refused: --requests-file is not a regular file/);
 }));
 
 test('Google roster requires enforce_budget true and cap_usd at or under 75.000000', async () => {
@@ -835,5 +863,19 @@ test('batch: deletes any files/ reference in a response in finally and reports a
     assert.ok(!f.requests.some((q) => q.method === 'DELETE'));
     assert.match(r.stderr, /keeping Gemini file files\/keep-for-reconcile for reconciliation/);
     assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+  });
+
+  await withBatch({
+    responder: (req) => {
+      if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) {
+        return [400, { error: { code: 400, message: 'bad request', details: [{ responsesFile: 'files/not-ours-400' }] } }];
+      }
+      return [404, { error: { message: 'not found' } }];
+    },
+  }, ['one'], async (f, file) => {
+    const r = await f.batch(bargs(file));
+    assert.equal(r.code, 1, r.stderr);
+    assert.ok(!f.requests.some((q) => q.method === 'DELETE'));
+    assert.equal(onlyJob(f.readLedger()).status, 'settled');
   });
 });

@@ -93,10 +93,10 @@ without an `already-settled` refusal. A duplicate unsettled `intent` is refused 
 and `operation --id <job_id> --operation <op_id>` records the provider operation name beside the reservation
 immediately on create. Monthly grant-cycle rollover is explicit through `rollover --cycle <new_cycle_id>`
 after the operator updates `config.json`: rolling over to the already-active cycle is a no-op
-(`already-current`), while advancing to a new cycle refuses any account with unsettled jobs, an unresolved
-discrepancy, or a cycle ID already archived in `prior_cycles`, then archives the closed cycle's settled spend
-in `prior_cycles` and opens the new cycle cleanly; implicit calendar edits still refuse with
-`identity-or-cycle-mismatch`.
+(`already-current`) when the account has no unresolved discrepancy, while advancing to a new cycle refuses
+any account with unsettled jobs, an unresolved discrepancy, or a cycle ID already archived in `prior_cycles`,
+then archives the closed cycle's settled spend in `prior_cycles` and opens the new cycle cleanly; implicit
+calendar edits still refuse with `identity-or-cycle-mismatch`.
 
 For every other failure the launcher:
 
