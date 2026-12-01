@@ -383,6 +383,7 @@ materialize_real() {
     -c commit.gpgsign=false commit -q --no-verify -m "lane-quality task base" || die "$task: cannot commit the base tree"
   git -C "$src" update-ref refs/remotes/origin/main HEAD || die "$task: cannot name the default branch"
   git -C "$src" worktree add -q -b lq-task "$dir" main || die "$task: cannot add the task worktree"
+  bash "$HERE/../../lib/seed-worktree-local.sh" "$REPO" "$dir" || die "$task: cannot seed the himmel local keys"
   git -C "$dir" rev-parse HEAD
 }
 
@@ -429,6 +430,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
     wt="$WORK_ROOT/lq-$RUN_ID-$stem"
     mkdir -p "$WORK_ROOT"
     git -C "$REPO" worktree add -q --detach "$wt" "$BASE_SHA" || die "worktree add failed for $task"
+    bash "$HERE/../../lib/seed-worktree-local.sh" "$REPO" "$wt" || die "$task: cannot seed the himmel local keys"
     fix="$(materialize "$task" "$wt")" || die "fixture for $task failed"
   fi
   if [ -n "$VARIANT_FILE" ]; then

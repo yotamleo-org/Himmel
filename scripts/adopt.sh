@@ -269,6 +269,7 @@ PORTABLE_FILES=(
   scripts/worktree.sh
   scripts/clean.sh
   scripts/_new-worktree.sh
+  scripts/lib/seed-worktree-local.sh
   scripts/handover/resume.sh
   scripts/handover/resume-context.sh
   scripts/handover/bug.sh
@@ -448,7 +449,7 @@ copy_recorded() {
     fi
     pre=(--pre-file "$snap" --backup)
   fi
-  if ! run cp "$HIMMEL_ROOT/$f" "$dest"; then
+  if ! run cp "${COPY_SRC:-$HIMMEL_ROOT/$f}" "$dest"; then
     # a failed cp may have truncated the destination: put the user's file back, keep the snapshot if that fails too
     if [ "$op" = replace ] && [ -n "$tmp" ]; then
       if cp -p "$tmp" "$dest"; then
@@ -485,7 +486,7 @@ copy_recorded() {
     fi
   elif [ "$op" = replace ]; then
     if [[ $DRY_RUN -eq 1 ]]; then
-      cmp -s "$HIMMEL_ROOT/$f" "$dest" || echo "  would replace $f (backed up to $(prov_dir)/provenance-backups/)"
+      cmp -s "${COPY_SRC:-$HIMMEL_ROOT/$f}" "$dest" || echo "  would replace $f (backed up to $(prov_dir)/provenance-backups/)"
     else
       # the ledger stores the canonical path (/private/var on macOS), $dest the logical one: match the canonical path
       phys="$(_prov_abs_path "$dest" 2>/dev/null || printf '%s' "$dest")"
@@ -524,11 +525,48 @@ copy_portable() {
   local f
   for f in "${PORTABLE_FILES[@]}"; do
     case "$f" in
+      scripts/lib/seed-worktree-local.sh) copy_seed_script "$f" ;;
       *.sh) copy_recorded "$f" exec ;;
       *)    copy_recorded "$f" ;;
     esac
     echo "  $f"
   done
+}
+
+copy_seed_script() {
+  local f="$1" set built rc=0
+  set=$(bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --print-hook-set) || return 1
+  built=$(mktemp "${TMPDIR:-/tmp}/adopt-seed.XXXXXX") || return 1
+  if SEED_SET="$set" awk '/^SEED_HOOK_SET_JSON=/ { print "SEED_HOOK_SET_JSON=\047" ENVIRON["SEED_SET"] "\047"; next } { print }' \
+      "$HIMMEL_ROOT/$f" > "$built" && chmod +x "$built"; then
+    COPY_SRC="$built" copy_recorded "$f" exec || rc=$?
+  else
+    rc=1
+  fi
+  rm -f "$built"
+  return "$rc"
+}
+
+reseed_worktrees() {
+  [[ -e "$TARGET/.git" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
+  if [[ $DRY_RUN -eq 1 ]]; then
+    echo "DRY: seed the local keys into each worktree of $TARGET"
+    return 0
+  fi
+  if [[ "${NODE_AVAILABLE:-1}" -eq 0 ]]; then
+    echo "  WARNING: node not found -- existing worktrees of $TARGET were not re-seeded; re-run adopt once node is installed" >&2
+    return 0
+  fi
+  local list wt
+  list=$(node "$HIMMEL_ROOT/scripts/himmelctl/lib/repo-facts.js" worktrees "$TARGET") || {
+    echo "  WARNING: existing worktrees of $TARGET were not re-seeded" >&2
+    return 0
+  }
+  while IFS= read -r wt; do
+    [[ -d "$wt" && ! "$wt" -ef "$TARGET" ]] || continue
+    bash "$HIMMEL_ROOT/scripts/lib/seed-worktree-local.sh" "$TARGET" "$wt" \
+      || echo "  WARNING: worktree $wt was not seeded (see above)" >&2
+  done <<< "$list"
 }
 
 wire_local_trio() {
@@ -1823,6 +1861,7 @@ do_core() {
     ensure_worktreeinclude
     strip_shared_station_items || echo "  WARNING: the shared settings strip did not complete; re-run adopt" >&2
     strip_mcp_json_graphify || echo "  WARNING: the .mcp.json graphify strip did not complete; re-run adopt" >&2
+    reseed_worktrees
     commit_install
     given_items_from_files
     record_given_project

@@ -514,4 +514,14 @@ contains "11: a set GH_CMD seam still wins (the shim answers, no stub log)" "$ou
 check "11: a set GH_CMD seam never reaches the two-token stub" "$(wc -l < "$TTLOG" | tr -d ' ')" 0
 : > "$GH_PRS"
 
+echo '.claude/settings.local.json' >> "$REPO/.git/info/exclude"
+mkdir -p "$REPO/.claude"
+jq -n '{enabledPlugins:{"p@x":true},hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"node \"/a/scripts/hooks/guardrail-skip-in-himmel.js\" \"/a/scripts/hooks/block-read-secrets.sh\""}]}]}}' > "$REPO/.claude/settings.local.json"
+L9="$tmp/ledgers/s9seed.json"; mk "$L9" "$A" K1 || { echo "FAIL: seed fixture ledger"; exit 1; }
+sn start --ledger "$L9" --doc "$A" K1
+check "seed: start rc 0" "$rc" 0
+check "seed: the item worktree carries the trio and enabledPlugins" \
+    "$(jq -r '"\(.hooks.PreToolUse[0].hooks[0].command | test("block-read-secrets")) \(.enabledPlugins["p@x"])"' "$(wtp s9seed K1)/.claude/settings.local.json" 2>&1)" "true true"
+rm -f "$REPO/.claude/settings.local.json"
+
 [ "$fails" -eq 0 ] && echo "ALL OK" || { echo "$fails FAILED"; exit 1; }
