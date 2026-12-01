@@ -104,7 +104,6 @@ silent "general-purpose + opusfake -> no output" "$(agent general-purpose opusfa
 check "general-purpose + fable, no marker -> still denied" block "$(agent general-purpose fable 'x')"
 
 echo "== effort never warns or denies here (the route check owns it) =="
-# agent_e <subagent_type> <model> <effort> <prompt> - agent() plus an effort key.
 agent_e() { agent "$1" "$2" "$4" | jq -c --arg e "$3" '.tool_input.effort = $e'; }
 for e in high xhigh max HIGH medium low highest; do
     silent "sonnet + effort $e, no EFFORT line -> allowed silently" "$(agent_e general-purpose sonnet "$e" 'x')"
@@ -400,7 +399,7 @@ both() { # <label> <allow|block> <json>: the verdict of the two guards in a row
     if [ "$rc1" = 0 ] && [ "$rc2" = 0 ]; then got=allow; else got=block; fi
     if [ "$got" = "$2" ]; then ok "$1"; else bad "$1 - expected $2 got $got (agent-model rc=$rc1, subagent-model rc=$rc2)"; fi
 }
-subonly() { # <label> <json>: guard-agent-model.sh allows the call and guard-subagent-model.sh denies it
+subonly() {
     local rc1 rc2
     printf '%s' "$2" | bash "$HOOK" >/dev/null 2>&1; rc1=$?
     printf '%s' "$2" | env -u SUBAGENT_MODEL_OK -u ROUTE_GUARD_OK bash "$SUBGUARD" >/dev/null 2>&1; rc2=$?

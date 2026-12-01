@@ -34,17 +34,8 @@
 # outside [A-Za-z0-9_-]), passes. A hook cannot see the CALLER's model, so a
 # Haiku main session is the launcher's half: scripts/lib/subagent-caps.sh.
 #
-# ROUTE CHECK (after the denies; a fork is exempt): the ROUTE line is the
-# prompt's first line, when it starts with `ROUTE: `. With none, a whole-line
-# `DELTA-JUDGE: <sha>` or `ESCALATION: <reason>` is passed on in the grammar of
-# guard-agent-model.sh. The hook runs `route.mjs verify --helper` under a 10 s
-# watchdog: exit 0 allows, exit 1 with a JSON answer that says ok false denies
-# naming the replacement and ROUTE_GUARD_OK, anything else allows with one stderr
-# line and one `unchecked` ledger row. It never rewrites a call.
-#
 # Escape hatches (set in the shell that LAUNCHED Claude Code; session-sticky):
 #   SUBAGENT_MODEL_OK=1  lets the two model denies through; the route check runs.
-#   ROUTE_GUARD_OK=1     skips the route check and records one bypass row.
 #
 # FAIL-OPEN ON EVERYTHING ELSE: unreadable/unparseable stdin, a non-Agent tool,
 # missing tool_input, a wrong-typed model/subagent_type, any jq failure — all

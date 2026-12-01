@@ -553,9 +553,7 @@ if [ "$DO_EXTRACT" -eq 1 ]; then
     # 30-Resources/Concepts/"Effort-vs-Tier Tradeoff") called extraction a
     # low-reasoning workload, but `low` drew ~1 fact per doc against 4-18 before
     # (a 14-doc sample at high with an 8000-token chunk drew 45.6 per doc),
-    # so `high` is the default. `:-high`: an operator override wins;
-    # an empty value (a worker launched with an effort flag has none)
-    # also gives high.
+    # so `high` is the default.
     _GRAPHIFY_ENV=(CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL:-high}")
     # Chunk cap: graphify packs 60000 tokens of docs into one
     # call by default, and one call over a whole directory returns a few facts

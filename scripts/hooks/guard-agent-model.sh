@@ -19,9 +19,6 @@
 # (`agent-model-escalation: …`, exit 0) so the override is auditable; the reason
 # also stays in the dispatch prompt.
 #
-# The model and effort a helper runs on are checked against its ROUTE line by
-# guard-subagent-model.sh (scripts/lanes/route.mjs); this hook never runs the router.
-#
 # Allow prints NOTHING (no stdout, no stderr) unless a marker just rescued a
 # deny or the JUDGE-BRIEF warn fired: zero context cost. A missing `model` is allowed here
 # (guard-subagent-model.sh owns that refusal, so no deny text here may suggest omitting it). The judge tier is hardcoded to opus;
