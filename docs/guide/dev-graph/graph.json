@@ -293,7 +293,7 @@
       "id": "p.design",
       "source": {
         "file": "scripts/lanes/plugin-profiles.json",
-        "line": 291,
+        "line": 302,
         "text": "\"design\": {"
       },
       "lane": "leg",
@@ -3625,6 +3625,7 @@
         "ready-mismatch": "a READY whose judge or trust-path claim the diff contradicts went ALERT: the chief reads the tick.sh --ready-mismatch rows and re-rules the PR, operational triage",
         "t3-relay": "a T3 thread binding event (an ask thread with a linked PR, a bind given up or refused, a relay owner takeover, a failed thread list) or a READY or resolve bullet on a T3 ask row that nothing acts on: the chief reads it and answers the thread, operational triage",
         "t3-waiting": "an idle T3 work thread that names a ticket and sits outside the fleet manifests, or the third failed read of that list in a row: the chief reads the thread and its siblings, answers it or retires its run, operational triage",
+        "t3-ctx": "an active fleet thread crossed its context limit or the bounded read failed: the chief checks the named thread or investigates the failed read, operational triage",
         "chief-duty": "the chief-duty sweep lists an owed chief action the chief has not been shown: the chief runs the line's printed next command, operational triage",
         "held-priority": "a High, operator-directed or old versioned ticket the dispatcher holds: the chief applies the printed fix line or closes it, operational triage"
       }

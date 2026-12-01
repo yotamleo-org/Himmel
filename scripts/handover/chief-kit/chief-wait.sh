@@ -205,6 +205,10 @@
 #                               State files: <inbox>.wait.t3waiting.seen (`<threadId> <runId>` per woken pair, never pruned),
 #                               .pending (`<threadId> <runId> <first-seen epoch> <misses>`; a pair absent for three passes in
 #                               a row is dropped), .fail (the failure streak), .off (the digest marker).
+#   WAKE t3-ctx <TICKET> <threadId> pth=<id> model=<driver>/<model> role=<role> used=<tokens> limit=<tokens> reread=<tokens>
+#                               An unsettled fleet thread exceeds its context limit. Reminds after 900 s by default.
+#                               A provider-thread change starts a fresh interval. The .context-defaults-off switch disables it.
+#   WAKE t3-ctx skipped=timeout|error timeout_s=<seconds> rc=<code>  the bounded context read failed.
 #   WAKE worker-renudge <label> <go-owed|answer-owed> waited=<m>m n=<k> hold=<hold id> [id=<id> head=<sha>] [t3=ask]
 #                               with --workers-from: a worker still owed a GO or an answer (chief_owed_state, scripts/lib/
 #                               chief-owed.sh), again once per 30-minute slot of this inbox, with no cap on k. A slot

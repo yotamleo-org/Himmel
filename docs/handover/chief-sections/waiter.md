@@ -767,6 +767,8 @@ recorded included. An ask on settings or `.github/`
     `WAKE t3-waiting unread rc=<n>` means the helper failed on three passes in a row (a list, a manifest or the retired file could not be read, or it timed out): run the helper by hand to see which. It wakes once per streak.
     The digest line `t3-waiting off bucket=<b> project=<p>` is look-only: the bucket and the checkout names differ, so no thread wakes you.
 
+    `WAKE t3-ctx <TICKET> <threadId> pth=<id> model=<driver>/<model> role=<role> used=<tokens> limit=<tokens> reread=<tokens>` names an unsettled fleet thread over its context limit. Check the named thread before sending more work. The reminder repeats after 900 seconds by default. A provider-thread change starts a fresh reminder interval. If the read times out or fails, `WAKE t3-ctx skipped=timeout|error timeout_s=<seconds> rc=<code>` reports the failed read. The handover-root `.context-defaults-off` switch disables these wakes.
+
     **A silent worker wakes you once, and the operator is already told** (a later helper result for the same write time can wake you again, as below).
     `WAKE worker-silent <worker> signal=<capped-waker|succession-partial> [silent=<n>m]`
     means no turn is coming from that worker: the tick lists `wakerstate=<worker>:capped`

@@ -71,6 +71,8 @@
 # RELAY_BATCH_BUS_TIMEOUT is the one deadline for all bus sends (seconds, default 15).
 # The waiting-threads read: RELAY_BATCH_T3_WAITING replaces the helper, RELAY_BATCH_T3_TIMEOUT bounds it (default 15 s)
 # and RELAY_BATCH_T3_BUDGET (default 55) minus the seconds already spent caps that bound; under 2 s it is skipped as rc 124.
+# The context read uses RELAY_BATCH_T3_CTX and RELAY_BATCH_T3_CTX_TIMEOUT (default 5 s) within that same budget,
+# reserving its 2 s termination grace. It reports T3-CTX-SKIPPED rc=124 if there is no time left to probe.
 # Exit: 0 ok (skips are not errors); 1 a claudex delivery failed; 2 usage.
 # PLATFORM GUARD: Linux-only kit, bash 3.2-safe; needs jq.
 set -uo pipefail
@@ -488,8 +490,13 @@ if ! context_defaults_off; then
     t3ctx_tmo="${RELAY_BATCH_T3_CTX_TIMEOUT:-5}"
     case "$t3ctx_tmo" in ''|*[!0-9]*) t3ctx_tmo=5 ;; esac
     [ "$t3ctx_tmo" -gt 0 ] || t3ctx_tmo=5
-    t3ctx_rc=0
-    t3ctx_out="$(timeout -k 2 "$t3ctx_tmo" bash "${RELAY_BATCH_T3_CTX:-$HERE/../../t3/thread-context-table.sh}" --doc "$doc" --over-limit </dev/null)" || t3ctx_rc=$?  # gnu-ok: Linux-only kit
+    t3ctx_t=$((10#$t3w_budget - SECONDS - 2))
+    [ "$t3ctx_t" -le "$((10#$t3ctx_tmo))" ] || t3ctx_t="$((10#$t3ctx_tmo))"
+    t3ctx_rc=124
+    if [ "$t3ctx_t" -ge 1 ]; then
+        t3ctx_rc=0
+        t3ctx_out="$(timeout -k 2 "$t3ctx_t" bash "${RELAY_BATCH_T3_CTX:-$HERE/../../t3/thread-context-table.sh}" --doc "$doc" --over-limit </dev/null)" || t3ctx_rc=$?  # gnu-ok: Linux-only kit
+    fi
     case "$t3ctx_rc" in
         0)
             while IFS= read -r row; do

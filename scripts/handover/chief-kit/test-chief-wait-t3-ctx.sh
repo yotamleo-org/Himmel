@@ -44,18 +44,19 @@ assert_absent '^WAKE t3-ctx' "$work/out" || exit 1
 sample 1901 || exit 1
 grep -q '^WAKE t3-ctx HIMMEL-1 t1 ' "$work/out" || exit 1
 printf 'HIMMEL-1\tt1\tp2\tcodex/model\tcodex_worker\t260000\t250000\t10\n' > "$work/rows" || exit 1
-sample 2000 || exit 1
+sample 2802 || exit 1
 assert_absent '^WAKE t3-ctx' "$work/out" || exit 1
 touch "$work/slow" || exit 1
-sample 2100 || exit 1
+sample 2900 || exit 1
 grep -Fx 'WAKE t3-ctx skipped=timeout timeout_s=1 rc=124' "$work/out" || exit 1
 touch "$work/.context-defaults-off" || exit 1
-sample 3100 || exit 1
+sample 3900 || exit 1
 assert_absent '^WAKE t3-ctx' "$work/out" || exit 1
 
 printf '%s\n' '{"workers":[{"label":"N1","lockless":true,"lane":"t3","doc":"fixture.md"}]}' > "$work/chief.fleet.json" || exit 1
 export BRIDGE_ROOT="$work/bridge" RELAY_BATCH_CENSUS="$work/no-op" RELAY_BATCH_T3_WAITING="$work/no-op"
 export RELAY_BATCH_T3_CTX="$work/ctx" RELAY_BATCH_T3_CTX_TIMEOUT=1
+export RELAY_BATCH_T3_BUDGET=55
 relay() {
     bash "$HERE/relay-batch.sh" "$work/chief.md" --successor fixture-chief > "$work/relay.out"
 }
@@ -68,7 +69,9 @@ rm "$work/slow" || exit 1
 relay || exit 1
 grep -Fx $'T3-CTX HIMMEL-1\tt1\tp2\tcodex/model\tcodex_worker\t260000\t250000\t10' "$work/relay.out" || exit 1
 touch "$work/broken" || exit 1
-sample 3200 || exit 1
+sample 4000 || exit 1
 grep -Fx 'WAKE t3-ctx skipped=error timeout_s=1 rc=127' "$work/out" || exit 1
 relay || exit 1
-grep -Fx 'T3-CTX-SKIPPED rc=127' "$work/relay.out"
+grep -Fx 'T3-CTX-SKIPPED rc=127' "$work/relay.out" || exit 1
+RELAY_BATCH_T3_BUDGET=1 relay || exit 1
+grep -Fx 'T3-CTX-SKIPPED rc=124' "$work/relay.out" || { cat "$work/relay.out"; exit 1; }
