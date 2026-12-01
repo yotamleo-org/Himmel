@@ -33,26 +33,33 @@ run() { bash "$SUT" "$@" 2>&1; }
 # --- not armed, dry-run arm installs nothing ----------------------------------
 check "status before arming" "not armed  HIMMEL-Librarian" "$(run status | head -1)"
 out="$(run arm --dry-run)"
-check "arm --dry-run names the daily entry" 0 "$(grep -q '23 4 \* \* \* ' <<< "$out" && echo 0 || echo 1)"
+check "arm --dry-run names the 15-minute entry" 0 "$(grep -q '8,23,38,53 \* \* \* \* ' <<< "$out" && echo 0 || echo 1)"
 check "arm --dry-run writes no crontab" no "$([ -e "$TAB" ] && echo yes || echo no)"
 
 # --- arm: daily, dry-run runner, other cron lines kept ------------------------
 printf '0 1 * * * /usr/bin/true # other-job\n' > "$TAB"
 run arm >/dev/null; check "arm exits 0" 0 "$?"
 check "the other cron line survives" 1 "$(grep -c '# other-job' "$TAB")"
-check "one librarian entry, daily 04:23" 1 "$(grep -c '^23 4 \* \* \* .* # HIMMEL-Librarian$' "$TAB")"
+check "arm with no schedule flag writes 8,23,38,53 * * * * (one librarian entry)" 1 "$(grep -c '^8,23,38,53 \* \* \* \* .* # HIMMEL-Librarian$' "$TAB")"
 R="$LIBRARIAN_RUNNER_DIR/librarian-cadence.sh"
 check "the runner exists and is executable" yes "$([ -x "$R" ] && echo yes || echo no)"
 check "the default runner is a dry run (no --apply)" 0 "$(grep -q -- '--apply' "$R" && echo 1 || echo 0)"
 check "the runner calls librarian.sh" 1 "$(grep -c 'scripts/handover/librarian.sh' "$R")"
-check "the registry holds a daily cadence" 1 "$(grep -c '"librarian"' "$HIMMEL_OBSERVABILITY_CONFIG")"
-check "status reads ARMED" "ARMED      HIMMEL-Librarian (23 4 * * *)" "$(run status | head -1)"
+check "the registry holds the librarian flow" 1 "$(grep -c '"librarian"' "$HIMMEL_OBSERVABILITY_CONFIG")"
+check "and registers 900 seconds" 900 "$(jq -r '.flows[] | select(.name == "librarian") | .cadence_seconds' "$HIMMEL_OBSERVABILITY_CONFIG")"
+check "status reads ARMED" "ARMED      HIMMEL-Librarian (8,23,38,53 * * * *)" "$(run status | head -1)"
 run arm >/dev/null; check "a second arm without --force exits 3" 3 "$?"
 
 # --- configurable cadence, explicit --apply -----------------------------------
 run arm --force --every-days 3 --apply >/dev/null; check "arm --force --every-days 3 --apply exits 0" 0 "$?"
 check "every 3 days is */3 on day-of-month" 1 "$(grep -c '^23 4 \*/3 \* \* ' "$TAB")"
 check "still exactly one librarian entry" 1 "$(grep -c '# HIMMEL-Librarian$' "$TAB")"
+run arm --force --every-days 7 >/dev/null
+check "arm --every-days 7 still writes its daily line" 1 "$(grep -c '^23 4 \*/7 \* \* ' "$TAB")"
+check "and registers 604800 seconds" 604800 "$(jq -r '.flows[] | select(.name == "librarian") | .cadence_seconds' "$HIMMEL_OBSERVABILITY_CONFIG")"
+run arm --force --every-days 1 >/dev/null
+check "arm --every-days 1 writes the plain daily line" 1 "$(grep -c '^23 4 \* \* \* ' "$TAB")"
+run arm --force --every-days 3 --apply >/dev/null
 check "--apply is baked into the runner" 1 "$(grep -c -- 'librarian.sh.* --apply' "$R")"
 check "the dry-run preview names the mode plainly" 1 "$(run arm --force --apply --dry-run | grep -c ' (apply) and install')"
 check "and the dry-run mode reads dry-run" 1 "$(run arm --force --dry-run | grep -c ' (dry-run) and install')"
@@ -99,6 +106,26 @@ H2="$W/handovers2"; mk_bucket "$H2"
 run arm --force --apply >/dev/null
 HANDOVER_DIR="$H2" bash "$R" >/dev/null 2>&1
 check "an --apply fire moves the finished doc" no "$([ -e "$H2/u/himmel/$KP-9-x-2026-01-01.md" ] && echo yes || echo no)"
+
+check "the --apply fire logs the top-level count after the move" 1 "$(grep -c '^top-level: after=' "$LIBRARIAN_RUNNER_DIR/librarian.log")"
+
+FAKE="$W/fake"; mkdir -p "$FAKE/scripts"
+for d in handover lib luna; do ln -s "$REPO/scripts/$d" "$FAKE/scripts/$d"; done
+H3="$W/handovers3"; mk_bucket "$H3"
+printf 'HANDOVER_DIR=%s\nUSER_SLUG=u\n' "$H3" > "$FAKE/.env"
+env -u HANDOVER_DIR -u USER_SLUG bash "$FAKE/scripts/handover/librarian-cadence.sh" arm --force >/dev/null
+env -u HANDOVER_DIR -u USER_SLUG bash "$R" >/dev/null 2>&1
+check "the generated runner resolves the root with HANDOVER_DIR only in .env: exit rc=0" 1 "$(grep -c '^\[exit rc=0\]' "$LIBRARIAN_RUNNER_DIR/librarian.log")"
+check "and its log names the .env bucket in the dry-run count" 1 "$(grep -c "^MOVE $H3/u/himmel/" "$LIBRARIAN_RUNNER_DIR/librarian.log")"
+printf '# stale\n' >> "$R"
+run arm --force >/dev/null
+check "arm --force regenerates an armed runner" 0 "$(grep -c '^# stale' "$R")"
+H4="$W/handovers4"; mk_bucket "$H4"
+printf '#!/usr/bin/env bash\n: > "%s/hook-ran"\n' "$W" > "$W/hook.sh"; chmod +x "$W/hook.sh"
+run arm --force --apply >/dev/null
+LIBRARIAN_TEST_MODE=1 LIBRARIAN_PRE_MOVE_HOOK="$W/hook.sh" LIBRARIAN_GIT=false HANDOVER_DIR="$H4" bash "$R" >/dev/null 2>&1
+check "the generated runner unsets LIBRARIAN_PRE_MOVE_HOOK, LIBRARIAN_GIT and LIBRARIAN_TEST_MODE: the hook never ran" no "$([ -e "$W/hook-ran" ] && echo yes || echo no)"
+check "and the group moved with the real git" no "$([ -e "$H4/u/himmel/$KP-9-x-2026-01-01.md" ] && echo yes || echo no)"
 
 # --- disarm -------------------------------------------------------------------
 run disarm >/dev/null; check "disarm exits 0" 0 "$?"
