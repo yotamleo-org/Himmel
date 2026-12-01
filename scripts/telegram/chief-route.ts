@@ -2860,7 +2860,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     queued = parts.length;
     if ((kind === "chief-reply" || kind === "chief-ask") && !o.receiptOnly) for (const part of parts) await recordAsk(root, chatId, part, o.consoleName, askGroup);
   }
-  if (unresolved.length) await reportUnresolved(root, chatId, unresolved, unresolved.every((k) => timedOut.includes(k)), o.consoleName, replyViaOutbox);
+  if (unresolved.length) await reportUnresolved(root, chatId, unresolved, timedOut, o.consoleName, replyViaOutbox);
   if (o.receiptOnly) return { cls, parts: queued, requests, owedChat: owedTo };
   const dest = cls === "escalate" ? groupDest ?? o.dest : cls === "monitor" ? "monitor" : "none";
   try {
@@ -2870,10 +2870,13 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
   return { cls, parts: queued, requests, owedChat: owedTo };
 }
 
-async function reportUnresolved(root: string, chatId: number, unresolved: string[], outOfTime: boolean, consoleName: string | undefined, replyViaOutbox: (root: string, chat: number, text: string, consoleName?: string) => Promise<unknown>): Promise<void> {
-  const named = unresolved.slice(0, 10).join(", ") + (unresolved.length > 10 ? ` and ${unresolved.length - 10} more` : "");
+async function reportUnresolved(root: string, chatId: number, unresolved: string[], timedOut: string[], consoleName: string | undefined, replyViaOutbox: (root: string, chat: number, text: string, consoleName?: string) => Promise<unknown>): Promise<void> {
+  const names = (keys: string[]) => keys.slice(0, 10).join(", ") + (keys.length > 10 ? ` and ${keys.length - 10} more` : "");
+  const named = names(unresolved);
   const word = unresolved.length > 1 ? "keys" : "key";
-  const why = outOfTime ? "the title lookup ran out of time on the station" : "the title could not be read from the Jira mirror or the Jira CLI on the station";
+  const outOfTime = unresolved.every((k) => timedOut.includes(k));
+  const slow = timedOut.length ? ` (the lookup ran out of time for ${names(timedOut)}, the rest failed)` : "";
+  const why = outOfTime ? "the title lookup ran out of time on the station" : `the title could not be read from the Jira mirror or the Jira CLI on the station${slow}`;
   const step = outOfTime ? "nothing, unless this report repeats" : "check the Jira mirror sync and the Jira CLI login on the station";
   const text = `A Telegram line went out with ticket ${word} ${named} and no title: ${why}, so the line was sent with the bare ${word}. Blocks: nothing. Do: ${step}`;
   try {
