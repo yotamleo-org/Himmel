@@ -6,7 +6,11 @@ REAL_REGISTRY="$HERE/antigravity-profiles.json"
 REAL_PLUGIN_PROFILES="$HERE/../lanes/plugin-profiles.json"
 T="$(mktemp -d "${TMPDIR:-/tmp}/t3ap.XXXXXX")" || exit 1
 T="$(cd "$T" && pwd -P)"
-trap 'rm -rf "$T"' EXIT
+# shellcheck source=../lib/himmel-tmp.sh
+. "$HERE/../lib/himmel-tmp.sh"
+HT="" HT2=""
+trap 'rm -rf "$T" "$HT" "$HT2"' EXIT
+HT="$(himmel_tmp_mkdir t3ap-pw)" || { echo "no disk-backed himmel_tmp root"; exit 1; }
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
@@ -279,7 +283,7 @@ expect_ok "18 the refusal says the state cannot be read" grep -q 'cannot read th
 out="$(bash "$GEN" --list 2>"$T/err-l1")"; rc=$?
 expect_eq "L1 --list exits 0" "$rc" 0
 expect_eq "L1 --list prints the registry's profile names" "$out" design
-expect_eq "L1 --list on the shipped registry prints design" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null)" design
+expect_eq "L1 --list on the shipped registry prints design and creative" "$(env T3_AP_REGISTRY="$REAL_REGISTRY" bash "$GEN" --list 2>/dev/null | tr '\n' ' ')" "design creative "
 env T3_AP_REGISTRY="$T/badreg.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
 expect_eq "L1 --list on a malformed registry exits 2" "$rc" 2
 env T3_AP_REGISTRY="$T/none.json" bash "$GEN" --list >/dev/null 2>&1; rc=$?
@@ -509,6 +513,54 @@ jq '.profiles.design.excludePlugins = "b@mp"' "$REG_ORIG" > "$T/registry-exbad.j
 env T3_AP_REGISTRY="$T/registry-exbad.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
 expect_eq "36 a non-list excludePlugins exits 2" "$rc" 2
 
+names_of() { jq -r '[.entries[] | .include_only[]] | sort | join(",")' "$1"; }
+jq '.profiles.design.skillAllow = ["a1","b1","ghost-skill"]' "$REG_ORIG" > "$T/registry-allow.json"
+fresh
+out="$(env T3_AP_REGISTRY="$T/registry-allow.json" bash "$GEN" --apply --profile design 2>&1)"; rc=$?
+S="$(home_of)/config/skills.json"
+expect_eq "38 apply with skillAllow exits 0" "$rc" 0
+expect_eq "38 only the allowed plugin skills and the pin stay" "$(names_of "$S")" "a1,b1,gemini-frontend-design"
+expect_ok "38 an allowed name that matches no skill is noted" grep -q "skillAllow name 'ghost-skill' matched no skill" <<<"$out"
+jq '.profiles.design.excludeSkills = ["a2","g1"]' "$REG_ORIG" > "$T/registry-excl.json"
+fresh
+env T3_AP_REGISTRY="$T/registry-excl.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+S="$(home_of)/config/skills.json"
+expect_eq "38 apply with excludeSkills exits 0" "$rc" 0
+expect_eq "38 excluded names are gone, others and the pin stay" "$(names_of "$S")" "a1,b1,design-artifact,e-root,gemini-frontend-design,higgsfield-generate,higgsfield-soul-id,html"
+jq '.profiles.design.skillAllow = ["a1"] | .profiles.design.excludeSkills = ["a1"]' "$REG_ORIG" > "$T/registry-both.json"
+fresh
+env T3_AP_REGISTRY="$T/registry-both.json" bash "$GEN" --apply --profile design >/dev/null 2>&1
+expect_eq "38 a name in both lists is excluded (the pin stays)" "$(names_of "$(home_of)/config/skills.json")" "gemini-frontend-design"
+for bad in '"a1"' '[1]' '["a/b"]' '[""]'; do
+    jq --argjson v "$bad" '.profiles.design.skillAllow = $v' "$REG_ORIG" > "$T/registry-allowbad.json"
+    env T3_AP_REGISTRY="$T/registry-allowbad.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+    expect_eq "38 skillAllow $bad exits 2" "$rc" 2
+    jq --argjson v "$bad" '.profiles.design.excludeSkills = $v' "$REG_ORIG" > "$T/registry-exclbad.json"
+    env T3_AP_REGISTRY="$T/registry-exclbad.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+    expect_eq "38 excludeSkills $bad exits 2" "$rc" 2
+done
+
+jq '.profiles.design.localSkills = [{path:"scripts/t3/agy-skills/skills",include:["gemini-prompting"]}]' "$REG_ORIG" > "$T/registry-local.json"
+fresh
+env T3_AP_REGISTRY="$T/registry-local.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+S="$(home_of)/config/skills.json"
+expect_eq "39 apply with localSkills exits 0" "$rc" 0
+expect_eq "39 the repo skill's directory is listed with its name" "$(entry_of "$S" "$(cd "$HERE/../.." && pwd -P)/scripts/t3/agy-skills/skills")" '["gemini-prompting"]'
+jq '.profiles.design.localSkills = [{path:"scripts/t3/agy-skills/skills",include:["no-such-skill"]}]' "$REG_ORIG" > "$T/registry-localbad.json"
+env T3_AP_REGISTRY="$T/registry-localbad.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+expect_eq "39 a local skill with no SKILL.md exits 2" "$rc" 2
+jq '.profiles.design.localSkills = [{path:"../outside",include:["x"]}]' "$REG_ORIG" > "$T/registry-localdots.json"
+env T3_AP_REGISTRY="$T/registry-localdots.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+expect_eq "39 a local skill path with .. exits 2" "$rc" 2
+jq '.profiles.design.localSkills = [{path:"/etc",include:["x"]}]' "$REG_ORIG" > "$T/registry-localabs.json"
+env T3_AP_REGISTRY="$T/registry-localabs.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+expect_eq "39 an absolute local skill path exits 2" "$rc" 2
+for bad in '""' '"a,b"' '"*"' '".."'; do
+    jq --argjson b "$bad" '.profiles.design.localSkills = [{path:"scripts/t3/agy-skills/skills",include:[$b]}]' "$REG_ORIG" > "$T/registry-localname.json"
+    env T3_AP_REGISTRY="$T/registry-localname.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+    expect_eq "39 a local skill name $bad exits 2" "$rc" 2
+done
+
 jq '.mcpCatalog = {playwright:{command:"sh",args:["-c","true"]},needsrepo:{command:"npm",args:["--prefix","${HIMMEL_REPO}/x"]}}' "$T/plugin-profiles.json" > "$T/plugin-profiles-mcp.json"
 jq '.profiles.design.mcpServers = {ctx:{command:"sh",args:["-c","true"]}} | .profiles.design.optionalMcpServers = ["playwright","ghost","needsrepo"]' "$REG_ORIG" > "$T/registry-mcp.json"
 mcp_env() { env T3_AP_REGISTRY="$T/registry-mcp.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" "$@"; }
@@ -635,8 +687,29 @@ T3_LONG_TMPDIR="$(printf '/%066d' 0)"
 chrome_sock_len() { local s="$1/com.google.Chrome.XXXXXX/SingletonSocket"; echo "${#s}"; }
 jq --slurpfile real "$HERE/antigravity-profiles.json" '.profiles.design.mcpEnv = ($real[0].profiles.design.mcpEnv // {})' "$T/registry-mcp.json" > "$T/registry-sock.json"
 fresh
-env T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+env HIMMEL_TMP_ROOT="$HT" T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
 expect_eq "41 apply with the design mcpEnv exits 0" "$rc" 0
+expect_eq "41 the token resolves under himmel_tmp_root" "$(jq -r '.mcpServers.playwright.env.TMPDIR' "$(home_of)/config/mcp_config.json")" "$HT/pw"
+expect_ok "41 apply creates the TMPDIR directory" test -d "$HT/pw"
+env HIMMEL_TMP_ROOT="$HT" HIMMEL_TMP_FSTYPE_UNKNOWN=1 T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+expect_eq "41 a RAM-backed himmel_tmp root exits 2" "$rc" 2
+HT2="$(himmel_tmp_mkdir t3ap-sym)"; sym_ok=no
+if [ -n "$HT2" ] && ln -s "$T" "$HT2/pw"; then sym_ok=yes; fi
+expect_eq "41 the symlink fixture was created" "$sym_ok" yes
+out="$(env HIMMEL_TMP_ROOT="$HT2" T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --apply --profile design 2>&1 >/dev/null)"; rc=$?
+expect_eq "41 a symlinked <root>/pw exits 2" "$rc" 2
+expect_ok "41 the symlink refusal says symlink" grep -q "symlink" <<<"$out"
+rm -rf "$HT2"; HT2=""
+LONGROOT="$HT/$(printf 'a%.0s' $(seq 1 70))"
+out="$(env HIMMEL_TMP_ROOT="$LONGROOT" T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --dry-run --profile design 2>&1 >/dev/null)"; rc=$?
+expect_eq "41 a himmel_tmp root that overflows Chrome's socket path exits 2" "$rc" 2
+expect_ok "41 the overflow refusal names the socket path" grep -q "socket path" <<<"$out"
+jq '.profiles.design.mcpEnv = {ghost:{TMPDIR:"@HIMMEL_TMP@/pw"}}' "$T/registry-mcp.json" > "$T/registry-ghost.json"
+env HIMMEL_TMP_ROOT="$HT" HIMMEL_TMP_FSTYPE_UNKNOWN=1 T3_AP_REGISTRY="$T/registry-ghost.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+expect_eq "41 a token on a server the profile does not enable needs no temp root" "$rc" 0
+jq '.profiles.design.mcpEnv = {ctx:{TMPDIR:"@HIMMEL_TMP@/pw"}}' "$T/registry-mcp.json" > "$T/registry-ctxtok.json"
+env HIMMEL_TMP_ROOT="$HT" HIMMEL_TMP_FSTYPE_UNKNOWN=1 T3_AP_REGISTRY="$T/registry-ctxtok.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+expect_eq "41 control: a token on an enabled server still needs a usable temp root" "$rc" 2
 sock_tmp="$(jq -r --arg inherited "$T3_LONG_TMPDIR" '.mcpServers.playwright.env.TMPDIR // $inherited' "$(home_of)/config/mcp_config.json")"
 expect_eq "41 the generated config yields a TMPDIR to measure" "$([ -n "$sock_tmp" ] && echo yes || echo no)" yes
 sock_len="$(chrome_sock_len "$sock_tmp")"
