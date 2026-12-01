@@ -563,7 +563,8 @@ one_line "14 R8 (b)" "$VD/JV7/empty.md"
 t14_reset; jv2
 rc=0; out="$(HANDOVER_DIR="$tmp/missing" bash "$DISP" check 93 "$SHA" --trust-path yes 2>&1)" || rc=$?
 check   "14 R8 (c): an unresolved handover root -> exit 2" "$rc" "2"
-one_line "14 R8 (c)" "$tmp/missing"
+one_line "14 R8 (c)" "handover-path: HANDOVER_DIR is set but is not a directory"
+check "14 R8 (c): the missing path is omitted" "$(grep -cF -e "$tmp/missing" <<< "$out")" "0"
 t14_reset; jv2
 chk 93 "$SHA" --trust-path yes --repo -bad/x
 check   "14 R8 (d): a repo with no verdict scope -> exit 2" "$rc" "2"
