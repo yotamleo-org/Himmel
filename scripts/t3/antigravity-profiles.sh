@@ -354,12 +354,25 @@ build_mcp_json() {
         echo "antigravity-profiles: skip optional MCP server '$n': not in mcpCatalog, or it needs a checkout path" >&2
     done
     local tmp_root=""
-    if jq -e --arg p "$p" '(.profiles[$p].mcpEnv // {}) | tostring | contains("@HIMMEL_TMP@")' "$REGISTRY" >/dev/null 2>&1; then
+    if jq -e --arg p "$p" --slurpfile pp "$PLUGIN_PROFILES" '
+        .profiles[$p] as $prof | ($pp[0].mcpCatalog // {}) as $cat
+        | ([($prof.optionalMcpServers // [])[] | select($cat[.] != null and (($cat[.] | tostring) | contains("${") | not))] + (($prof.mcpServers // {}) | keys)) as $on
+        | [($prof.mcpEnv // {}) | to_entries[] | select(.key as $k | ($on | index($k)) != null) | .value[]] | any(contains("@HIMMEL_TMP@"))' "$REGISTRY" >/dev/null 2>&1; then
+        local sock_probe
         # shellcheck source=../lib/himmel-tmp.sh
         . "$HERE/../lib/himmel-tmp.sh" || die 2 "cannot load himmel-tmp.sh"
         tmp_root="$(himmel_tmp_root)" || die 2 "profile '$p': mcpEnv uses @HIMMEL_TMP@ but himmel_tmp_root is not a usable disk-backed path"
-        [ ! -L "$tmp_root/pw" ] || die 2 "$tmp_root/pw is a symlink; refusing to use it as a TMPDIR"
-        [ "$MODE" != "apply" ] || { mkdir -p "$tmp_root/pw" && chmod 700 "$tmp_root/pw"; } || die 2 "cannot create $tmp_root/pw"
+        sock_probe="$tmp_root/pw/com.google.Chrome.XXXXXX/SingletonSocket"
+        [ "$(printf '%s' "$sock_probe" | LC_ALL=C wc -c | tr -d ' ')" -lt 107 ] \
+            || die 2 "profile '$p': the playwright socket path under $tmp_root/pw would pass Chrome's 108-byte limit; set HIMMEL_TMP_ROOT to a shorter folder"
+        if [ "$MODE" = "apply" ]; then
+            mkdir -p "$tmp_root" || die 2 "cannot create $tmp_root"
+            if ! mkdir -m 700 "$tmp_root/pw" 2>/dev/null; then
+                [ -d "$tmp_root/pw" ] && [ ! -L "$tmp_root/pw" ] || die 2 "$tmp_root/pw is a symlink or not a directory; refusing to use it as a TMPDIR"
+            fi
+        else
+            [ ! -L "$tmp_root/pw" ] || die 2 "$tmp_root/pw is a symlink; refusing to use it as a TMPDIR"
+        fi
     fi
     jq -S --arg p "$p" --arg tmp "$tmp_root" --slurpfile pp "$PLUGIN_PROFILES" '
         .profiles[$p] as $prof

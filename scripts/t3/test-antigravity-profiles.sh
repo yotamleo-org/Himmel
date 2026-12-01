@@ -8,8 +8,9 @@ T="$(mktemp -d "${TMPDIR:-/tmp}/t3ap.XXXXXX")" || exit 1
 T="$(cd "$T" && pwd -P)"
 # shellcheck source=../lib/himmel-tmp.sh
 . "$HERE/../lib/himmel-tmp.sh"
+HT="" HT2=""
+trap 'rm -rf "$T" "$HT" "$HT2"' EXIT
 HT="$(himmel_tmp_mkdir t3ap-pw)" || { echo "no disk-backed himmel_tmp root"; exit 1; }
-trap 'rm -rf "$T" "$HT"' EXIT
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "ok   $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL $1"; }
@@ -692,10 +693,23 @@ expect_eq "41 the token resolves under himmel_tmp_root" "$(jq -r '.mcpServers.pl
 expect_ok "41 apply creates the TMPDIR directory" test -d "$HT/pw"
 env HIMMEL_TMP_ROOT="$HT" HIMMEL_TMP_FSTYPE_UNKNOWN=1 T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
 expect_eq "41 a RAM-backed himmel_tmp root exits 2" "$rc" 2
-HT2="$(himmel_tmp_mkdir t3ap-sym)" && ln -s "$T" "$HT2/pw"
-env HIMMEL_TMP_ROOT="$HT2" T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+HT2="$(himmel_tmp_mkdir t3ap-sym)"; sym_ok=no
+if [ -n "$HT2" ] && ln -s "$T" "$HT2/pw"; then sym_ok=yes; fi
+expect_eq "41 the symlink fixture was created" "$sym_ok" yes
+out="$(env HIMMEL_TMP_ROOT="$HT2" T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --apply --profile design 2>&1 >/dev/null)"; rc=$?
 expect_eq "41 a symlinked <root>/pw exits 2" "$rc" 2
-rm -rf "$HT2"
+expect_ok "41 the symlink refusal says symlink" grep -q "symlink" <<<"$out"
+rm -rf "$HT2"; HT2=""
+LONGROOT="$HT/$(printf 'a%.0s' $(seq 1 70))"
+out="$(env HIMMEL_TMP_ROOT="$LONGROOT" T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --dry-run --profile design 2>&1 >/dev/null)"; rc=$?
+expect_eq "41 a himmel_tmp root that overflows Chrome's socket path exits 2" "$rc" 2
+expect_ok "41 the overflow refusal names the socket path" grep -q "socket path" <<<"$out"
+jq '.profiles.design.mcpEnv = {ghost:{TMPDIR:"@HIMMEL_TMP@/pw"}}' "$T/registry-mcp.json" > "$T/registry-ghost.json"
+env HIMMEL_TMP_ROOT="$HT" HIMMEL_TMP_FSTYPE_UNKNOWN=1 T3_AP_REGISTRY="$T/registry-ghost.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+expect_eq "41 a token on a server the profile does not enable needs no temp root" "$rc" 0
+jq '.profiles.design.mcpEnv = {ctx:{TMPDIR:"@HIMMEL_TMP@/pw"}}' "$T/registry-mcp.json" > "$T/registry-ctxtok.json"
+env HIMMEL_TMP_ROOT="$HT" HIMMEL_TMP_FSTYPE_UNKNOWN=1 T3_AP_REGISTRY="$T/registry-ctxtok.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
+expect_eq "41 control: a token on an enabled server still needs a usable temp root" "$rc" 2
 sock_tmp="$(jq -r --arg inherited "$T3_LONG_TMPDIR" '.mcpServers.playwright.env.TMPDIR // $inherited' "$(home_of)/config/mcp_config.json")"
 expect_eq "41 the generated config yields a TMPDIR to measure" "$([ -n "$sock_tmp" ] && echo yes || echo no)" yes
 sock_len="$(chrome_sock_len "$sock_tmp")"

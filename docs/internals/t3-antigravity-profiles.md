@@ -38,8 +38,9 @@ Optional registry fields per profile:
 - `mcpEnv`: `{"<server>": {"<VARIABLE>": "<string>"}}`, merged into the `env` of that server's generated
   entry (a catalog server too, since `mcpCatalog` refuses literal `env` values). A name with no
   generated entry adds nothing; any other shape exits 2. The token `@HIMMEL_TMP@` in a value becomes `himmel_tmp_root` (a disk-backed
-  path, never `/tmp`; the generator exits 2 when none is usable) and `--apply` creates `<root>/pw`
-  (mode 700). The `design` and `creative` profiles set `TMPDIR=@HIMMEL_TMP@/pw` for `playwright`:
+  path, never `/tmp`; the generator exits 2 when none is usable, or when the resulting Chrome socket path
+  would pass 107 bytes) and `--apply` creates `<root>/pw` (mode 700) in one step, refusing a symlink. The
+  token counts only under a server the profile enables. The `design` and `creative` profiles set `TMPDIR=@HIMMEL_TMP@/pw` for `playwright`:
   T3's long `TMPDIR` pushes Chrome's `SingletonSocket` path past Linux's 108-byte socket limit, and
   Chrome aborts with `Socket path too long`; the short path keeps it near 75 bytes.
 
