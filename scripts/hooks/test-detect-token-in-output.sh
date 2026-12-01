@@ -306,7 +306,14 @@ for fx in "$fx_sum" "$fx_over"; do
     run_hook "$(j_write s15 "export T=$fx")"
     if is_placeholder "$TMP/out" "${fx:0:40}" && [ "$(sent_count)" = "$before" ]; then pass "fixture prefix, ${#fx} chars: PLACEHOLDER, not paged"; else fail "fixture prefix, ${#fx} chars (count=$(sent_count), before=$before)"; fi
 done
-if [ -z "$(find "$TMP/alerts" -name 's15__*' 2>/dev/null)" ]; then pass "the fixture prefix leaves no sentinel"; else fail "fixture prefix sentinel written"; fi
+if s15=$(find "$TMP/alerts" -name 's15__*') && [ -z "$s15" ]; then pass "the fixture prefix leaves no sentinel"; else fail "fixture prefix sentinel written, or the sentinel dir is unreadable"; fi
+if command -v timeout >/dev/null 2>&1; then
+    mixed="ghp""_HimmelFixture$(rep Z 23)"
+    j_write s18 "export T=$mixed $fx_over" | timeout 20 env BASHOPTS=nocasematch HIMMEL_TEST_FIXTURE=1 TOKEN_ALERT_DIR="$TMP/alerts" \
+        MERGE_BLOCK_ALERT_CMD="$TMP/send.sh" TELEGRAM_ACCESS_PATH="$TMP/access.json" SENT_LOG="$TMP/sent.log" bash "$HOOK" >"$TMP/out" 2>"$TMP/err"
+    rc=$?
+    if [ "$rc" = 0 ]; then pass "under nocasematch the scan still ends"; else fail "scan under nocasematch (rc=$rc)"; fi
+fi
 no_pre_over="ghp""_${pat_body:0:43}"
 late_pre=$(mk_tok "ghp""_" "xHIMMELFIXTURE$(rep Z 16)")
 other_kind=$(mk_tok "gho""_" "HIMMELFIXTURE$(rep Z 17)")
@@ -314,7 +321,8 @@ n=0
 for real in "$no_pre_over" "$late_pre" "$other_kind" "$fx_over $TOK_GHP" "$fx_sum$TOK_GHP"; do
     n=$((n + 1)); before=$(sent_count)
     run_hook "$(j_write "s16-$n" "export T=$real")"
-    if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then pass "control $n without a leading fixture prefix still pages LIVE"; else fail "control $n silent (count=$(sent_count), before=$before)"; fi
+    case "$real" in *"$TOK_GHP") want=$(masked "$TOK_GHP") ;; *) want='TOKEN-IN-OUTPUT LIVE' ;; esac
+    if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$want" "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then pass "control $n without a leading fixture prefix still pages LIVE"; else fail "control $n silent (count=$(sent_count), before=$before)"; fi
 done
 for k in 20 21 22; do
     before=$(sent_count)

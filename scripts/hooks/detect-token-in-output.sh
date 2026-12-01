@@ -50,7 +50,7 @@ tok_re='(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82})'
 b62="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 is_live_token() {
     local t="$1" body seen="" ch c i j b n sum="" k prev=-1 run=0
-    case "$t" in ghp_HIMMELFIXTURE*) return 1 ;; esac
+    [ "${t#ghp_HIMMELFIXTURE}" = "$t" ] || return 1
     case "$t" in github_pat_*) body="${t#github_pat_}" ;; *) body="${t:4}" ;; esac
     n=${#body}
     for ((i = 0; i < n; i++)); do
@@ -92,7 +92,8 @@ while [[ $rest =~ $tok_re ]]; do
     m="${BASH_REMATCH[1]}"
     t=$m
     rest="${rest#*"$m"}"
-    case "$m" in ghp_HIMMELFIXTURE*) rest="${m#ghp_HIMMELFIXTURE}$rest" ;; esac
+    tail="${m#ghp_HIMMELFIXTURE}"
+    [ "$tail" = "$m" ] || rest="$tail$rest"
     long=0
     case "$rest" in [0-9A-Za-z]*) long=1 ;; esac
     if [[ $rest =~ ^(gh[opusr]_|github_pat_) ]]; then long=0; fi
