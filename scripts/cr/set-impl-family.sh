@@ -5,8 +5,8 @@
 #        set-impl-family.sh --void <source> --model <id> --actor chief --worktree <path>
 # The positional form writes the legacy record and defaults to the current branch.
 # Exit: 0 success, 2 invalid flags, 10 invalid legacy family or unmappable model
-# (stamped unknown), 11 detached/default branch, 12 bad path/repository, unreadable
-# policy or unwritable legacy record, 13 failed verification, 14 no readable signing key.
+# (stamped unknown), 11 detached/default branch, 12 bad path/repository, failed
+# policy or family lookup, or unwritable legacy record, 13 failed verification, 14 no readable signing key.
 # git-env-ok: the positional form uses the caller's repository; --worktree clears repo selectors before resolving its own.
 set -uo pipefail
 
@@ -87,9 +87,27 @@ if [ -f "$here/../lib/load-dotenv.sh" ]; then
         echo "set-impl-family: could not read the author-family cutover policy" >&2
         exit 12
     fi
-    if [ "${CR_IMPL_FAMILY_SINCE+set}" = set ] && ! node "$here/../lib/model-family.cjs" family "$family" >/dev/null; then
-        echo "set-impl-family: unmapped positional family '$family' after cutover" >&2
-        exit 10
+    if [ "${CR_IMPL_FAMILY_SINCE+set}" = set ]; then
+        module="$here/../lib/model-family.cjs"
+        rc=0
+        node "$module" family "$family" >/dev/null || rc=$?
+        case "$rc" in
+            0) ;;
+            3)
+                tip=$(git rev-parse --verify "refs/heads/$branch^{commit}") || exit 12
+                default=$(BASH_ENV='' bash -c '. "$1" && default_branch "$2"' _ "$here/../guardrails/lib.sh" "$PWD") || default=""
+                branch_mode=$(CR_LEDGER="$gd/cr-critic-scores.jsonl" node "$module" mode "$branch" "$tip" --default "$default") || exit 12
+                case "$branch_mode" in
+                    '{"mode":"legacy","reason":""}') ;;
+                    '{"mode":"family","reason":""}')
+                        echo "set-impl-family: unmapped positional family '$family' after cutover" >&2
+                        exit 10 ;;
+                    *)
+                        echo "set-impl-family: could not determine the review mode for '$branch'" >&2
+                        exit 12 ;;
+                esac ;;
+            *) exit 12 ;;
+        esac
     fi
 fi
 mkdir -p "$gd/cr-impl-family/$(dirname "$branch")" || exit 12

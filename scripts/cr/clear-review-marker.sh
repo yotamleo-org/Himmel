@@ -633,7 +633,7 @@ command -v node >/dev/null 2>&1 || {
 ledger="$git_dir/cr-critic-scores.jsonl"
 family_default=""
 if [ -n "$family_key" ]; then
-    family_default=$(bash -c '. "$1" && default_branch "$2"' _ "$SCRIPT_DIR/../guardrails/lib.sh" "$PWD") || family_default=""
+    family_default=$(BASH_ENV='' bash -c '. "$1" && default_branch "$2"' _ "$SCRIPT_DIR/../guardrails/lib.sh" "$PWD") || family_default=""
 fi
 # A pre-PR commit after the last allowed review round has no round
 # of its own to buy (a judge NO-GO binds only to an open PR, and gh pr create

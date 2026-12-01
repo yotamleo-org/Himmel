@@ -5024,6 +5024,12 @@ rm -rf "$tmp"
 family_repo 2099-12-31 || exit 1
 git -C "$tmp" push -q origin main
 write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_positional hermes || fail "C5 old unstamped branch must accept an unmapped positional family"
+if [ -f "$tmp/.git/cr-impl-family/feat/x" ] && grep -Fxq hermes "$tmp/.git/cr-impl-family/feat/x"; then
+    pass
+else
+    fail "C5 old unstamped branch must retain the legacy family record"
+fi
 family_clear "$tmp" 0 "C5 key after the merge-base, no lineage"
 if grepq "$LAST_CLEAR_OUT" -F "mode=family"; then fail "C5 a legacy branch must not clear in family mode"; else pass; fi
 rm -rf "$tmp"
