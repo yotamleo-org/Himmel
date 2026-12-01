@@ -2744,7 +2744,7 @@ s17_download_settled_manifests() {
     local dest="$1" run="$2" prefix="$3" file_prefix="$4"
     local bound deadline left id name file cache attempt stage saved
     bound=$(s17_bound 30)
-    deadline=$((SECONDS + bound))
+    deadline=$((SECONDS + 10#$bound))
     cache="${READY_CHECK_MANIFEST_CACHE_DIR:-${HOME:-/tmp}/.himmel/state/suite-evidence/manifests}/$owner/$repo/$run/$SHA"
     s17_run "gh api actions/runs/$run/artifacts" "$bound" "$dest/artifacts" \
         "$GH" api --paginate "repos/$owner/$repo/actions/runs/$run/artifacts?per_page=100" \
