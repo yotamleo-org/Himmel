@@ -293,23 +293,61 @@ expected = {
                   "scripts/observability"},
 }
 witness = "scripts/ci/test-root-vitest-sandbox.sh"
+PARTITION_IFS = (
+    "${{ matrix.pkg == 'telegram' }}",
+    "${{ matrix.pkg == 'config-ui' }}",
+    "${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}",
+)
 errors = []
 def check(condition, message):
     if not condition: errors.append(message)
 
-def enabled(step, part):
+def enabled(step, part, prior_success=True):
     cond = step.get("if")
-    if cond is None: return True
-    if isinstance(cond, bool): return cond
+    if cond is None: return prior_success
+    if isinstance(cond, bool): return prior_success and cond
     expr = cond.removeprefix("${{").removesuffix("}}").strip()
+    if not prior_success and not re.search(r"\b(always|cancelled|failure|success)\s*\(", expr):
+        return False
     expr = re.sub(r"!(?!=)", " not ", expr.replace("&&", " and ").replace("||", " or "))
     return bool(eval(expr, {"__builtins__": {}}, {
         "matrix": SimpleNamespace(pkg=part, os="ubuntu-latest"), "cancelled": lambda: False,
-        "always": lambda: True, "job": SimpleNamespace(container=SimpleNamespace(id="")),
+        "always": lambda: True, "success": lambda: prior_success, "failure": lambda: not prior_success,
+        "job": SimpleNamespace(container=SimpleNamespace(id="")),
     }))
 
 def command(step):
     return str(step.get("run", "")).strip()
+
+def runner_suites(step):
+    return re.findall(r"run-bun-tests\.sh (\S+)", command(step))
+
+def functional_condition_safe(step):
+    return "if" not in step or step["if"] in PARTITION_IFS
+
+def functional_step_errors(step, witnesses):
+    issues = []
+    if not functional_condition_safe(step):
+        issues.append("functional condition is not an approved success-gated partition")
+    if witnesses != 1:
+        issues.append("functional step needs exactly one preceding sandbox witness")
+    if len(runner_suites(step)) != 1:
+        issues.append("functional step must have exactly one recognized runner command")
+    return issues
+
+functional_fixture = next(step for step in steps if runner_suites(step))
+check(not functional_step_errors(functional_fixture, 1), "the real functional step is rejected")
+for cond in ("${{ always() }}", "${{ failure() }}", "${{ !cancelled() }}",
+             "${{ always() && matrix.pkg == 'config-ui' }}", "${{ true }}"):
+    check(bool(functional_step_errors({**functional_fixture, "if": cond}, 1)),
+          f"functional condition {cond} is not rejected")
+duplicate = {**functional_fixture, "run": command(functional_fixture) + " && " + command(functional_fixture)}
+check(bool(functional_step_errors(duplicate, 1)), "two recognized runners in one step are not rejected")
+check(bool(functional_step_errors({**functional_fixture, "run": "true"}, 1)),
+      "zero recognized runners in a functional step are not rejected")
+check(bool(functional_step_errors(functional_fixture, 0)), "a functional step before the witness is not rejected")
+check(enabled({"if": "${{ always() }}"}, "telegram", prior_success=False),
+      "failure-model control: always() must stay true so the condition guard detects its bypass")
 
 def is_witness(step):
     expected_command = ('bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run '
@@ -351,15 +389,25 @@ os.environ["BASH_ENV"] = str(startup)
 
 seen = collections.Counter()
 for part, suites in expected.items():
-    active = [step for step in steps if enabled(step, part)]
+    active, after_failure = [], []
+    for step in steps:
+        functional = "run-bun-tests.sh" in command(step)
+        if functional and not functional_condition_safe(step):
+            check(False, f"{part}: functional condition is not an approved success-gated partition")
+            continue
+        if enabled(step, part): active.append(step)
+        if functional and enabled(step, part, prior_success=False): after_failure.append(step)
+    check(not after_failure, f"{part}: functional steps can run after a failed sandbox witness")
     ran, destinations, writers = [], [], []
     witnesses = 0
     for step in active:
         cmd = command(step)
-        suite = re.search(r"run-bun-tests\.sh (\S+)", cmd)
-        if suite:
-            check(witnesses == 1, f"{part}: functional suite starts without exactly one preceding sandbox witness")
-            ran.append(suite.group(1))
+        matches = runner_suites(step)
+        if "run-bun-tests.sh" in cmd:
+            for issue in functional_step_errors(step, witnesses):
+                check(False, f"{part}: {issue}")
+            ran.extend(matches)
+            if len(matches) != 1: continue
             report = re.search(r'--reporter-outfile="([^"]+)"', cmd)
             check(report is not None, f"{part}: suite has no report destination")
             if report:
