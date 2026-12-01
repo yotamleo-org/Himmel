@@ -1073,6 +1073,19 @@ assert_deny "D7 the list behind a symlinked claude-glm, edited at its target" "s
 assert_deny "D7 run_command rm .salus in the vault" "self-protect" "$(make_pre run_command "$(cmd_args 'rm .salus')" "$SALUS_VAULT")"
 assert_deny "D7 run_command mv ~/.config/claude-glm ~/old" "self-protect" "$(make_pre run_command "$(cmd_args 'mv ~/.config/claude-glm ~/old')")"
 
+inbox_cmd='bash scripts/handover/chief-kit/inbox-send.sh chief "Handoff / next steps"'
+assert_pass "D8 inbox send with a slash in its message" \
+    "$(make_pre run_command "$(cmd_args "$inbox_cmd")")" HOME="$HD7"
+assert_deny "D8 a configured scope directory at / still matches by name" '(/;' \
+    "$(make_pre run_command "$(cmd_args "$inbox_cmd")")" HOME="$HD7" CLAUDE_GLM_CONFIG_DIR=/
+assert_deny "D8 the list directly under a configured / is protected" 'PHI root list or its directory (/' \
+    "$(make_pre edit_file '{"Path":"/phi-roots","Target":"a","Replacement":"b"}')" \
+    HOME="$HD7" CLAUDE_GLM_CONFIG_DIR=/
+for path in "$HD7/.config/claude-glm/phi-roots" "$HD7/.config/claude-glm"; do
+    assert_deny "D8 inbox send followed by moving ${path##*/} names its target" "($path;" \
+        "$(make_pre run_command "$(cmd_args "$inbox_cmd && mv '$path' '$HD7/old'")")" HOME="$HD7"
+done
+
 for t in search_web send_message ask_question; do
     assert_pass "C1 $t outside salus allowed" "$(make_pre "$t" '{}')"
 done

@@ -84,6 +84,7 @@ SECURITY_REVIEW_NO_FETCH	floor	scripts/hooks/check-security-reviewed.sh:114	offl
 PLATFORMS_TESTED_NO_FETCH	floor	scripts/hooks/check-platforms-tested.sh:100	offline mode skips the platforms push gate
 TEMPLATE_VERSION_NO_FETCH	floor	scripts/hooks/check-template-version.sh:106	offline mode skips the template-version push gate
 DOC_GUARD_NO_FETCH	floor	scripts/hooks/check-doc-guard.sh:44	offline mode skips the doc guard
+PROMPT_TARGET_OK	floor	scripts/lib/prompt-target.sh:16	launches a prompt written for a newer model version on an older one; not registered
 GLM_EXTERNAL_WRITES_OK	none	scripts/lib/override-env.sh:49	a list entry with no reader anywhere
 HIMMEL_CONSOLE_LEG	none	scripts/lib/override-env.sh:50	a worker marker the launcher sets itself
 CLAUDE_CODE_CHILD_SESSION	none	scripts/lib/override-env.sh:50	a marker Claude Code sets itself

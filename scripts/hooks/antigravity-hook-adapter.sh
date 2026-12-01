@@ -549,17 +549,18 @@ SCOPE_GUARD_READY=0 SCOPE_GUARD_FILES="" SCOPE_GUARD_DIRS=""
 scope_guard_paths() {
     [ "$SCOPE_GUARD_READY" = 1 ] && return 0
     SCOPE_GUARD_READY=1
-    local nl=$'\n' h="${HOME:-}" d="" c="" n="" f="" p="" top="" dirs=""
+    local nl=$'\n' h="${HOME:-}" d="" canonical="" c="" n="" f="" p="" top="" dirs=""
     [ -n "$h" ] && dirs="$h/.config/claude-codex$nl$h/.config/claude-glm$nl"
     [ -n "${CLAUDE_GLM_CONFIG_DIR:-}" ] && dirs="$dirs$CLAUDE_GLM_CONFIG_DIR$nl"
     while IFS= read -r d; do
         [ -n "$d" ] || continue
-        for c in "${d%/}" "$(canon_path "$d")"; do
+        if canonical="$(canon_path "$d")"; then canonical="${canonical:-/}"; fi
+        for c in "${d%/}" "$canonical"; do
             [ -n "$c" ] || continue
             SCOPE_GUARD_DIRS="$SCOPE_GUARD_DIRS$c$nl"
             for n in phi-roots egress-denylist; do
-                SCOPE_GUARD_FILES="$SCOPE_GUARD_FILES$c/$n$nl"
-                f="$(canon_path "$c/$n")" && SCOPE_GUARD_FILES="$SCOPE_GUARD_FILES$f$nl"
+                SCOPE_GUARD_FILES="$SCOPE_GUARD_FILES${c%/}/$n$nl"
+                f="$(canon_path "${c%/}/$n")" && SCOPE_GUARD_FILES="$SCOPE_GUARD_FILES${f:-/}$nl"
             done
             for top in "${h%/}" "$HOME_REAL"; do
                 [ -n "$top" ] || continue
@@ -580,15 +581,16 @@ check_self_protect_scope() {
     for cand in "$real_lc" "$full_lc"; do
         case "${cand##*/}" in
             .salus|.salus-profile)
-                emit_deny "antigravity-hook-adapter: self-protect denies modifying a salus scope marker ($real; use read_file to inspect)"
+                emit_deny "antigravity-hook-adapter: self-protect denies modifying a salus scope marker (${real:-$full}; use read_file to inspect)"
                 ;;
         esac
     done
     scope_guard_paths
-    for cand in "$real_lc" "$full_lc"; do
+    for cand in "${real_lc:-/}" "$full_lc"; do
+        [ -n "$cand" ] || continue
         case "$SCOPE_GUARD_FILES$SCOPE_GUARD_DIRS" in
             *"$nl$cand$nl"*)
-                emit_deny "antigravity-hook-adapter: self-protect denies modifying a PHI root list or its directory ($real; use read_file to inspect)"
+                emit_deny "antigravity-hook-adapter: self-protect denies modifying a PHI root list or its directory (${real:-$full}; use read_file to inspect)"
                 ;;
         esac
     done
@@ -650,27 +652,26 @@ check_self_protect_cmd() {
             ;;
     esac
 
-    local mentions_protected=0
+    local protected_ref=""
     case "$c" in
-        *.agents*|*.gemini*)
-            mentions_protected=1
-            ;;
+        *.agents*) protected_ref='.agents' ;;
+        *.gemini*) protected_ref='.gemini' ;;
         *userdata/providers/antigravity*)
             if [ -n "$ARTIFACT_REAL" ]; then
                 local art_lc stripped
                 art_lc="$(lower_str "$ARTIFACT_REAL")"
                 stripped="${c//"$art_lc"/__artifact_dir__}"
                 case "$stripped" in
-                    *userdata/providers/antigravity*) mentions_protected=1 ;;
+                    *userdata/providers/antigravity*) protected_ref='userdata/providers/antigravity' ;;
                 esac
             else
-                mentions_protected=1
+                protected_ref='userdata/providers/antigravity'
             fi
             ;;
     esac
 
-    if [ "$mentions_protected" -eq 1 ]; then
-        emit_deny "antigravity-hook-adapter: self-protect denies run_command referencing .agents/**, ~/.gemini/config, or T3 Antigravity home (use read_file to inspect)"
+    if [ -n "$protected_ref" ]; then
+        emit_deny "antigravity-hook-adapter: self-protect denies run_command referencing $protected_ref (use read_file to inspect)"
     fi
 
     local toks tk

@@ -367,7 +367,7 @@ file from step 3 on describes the route. A live run on a real outside PR is stil
 **19. suite evidence.** A suite CI runs is run once, in CI: pr-check
 step 3.6 records it `SUITE <p> = CI` (`scripts/cr/pr-check-ref/33-step3-impacted.md`),
 and `ready-check.sh` item 19 needs proof for every impacted suite of
-`origin/main..<head>` at the exact head. A worker runs on the station only the
+`origin/main..<head>`. A worker runs on the station only the
 suite its PR changed, with its failing-first proof; a suite CI does not run needs no local run (the
 tier-skipped row below). `impacted-suites.sh --plan <base>..<head>` prints that split (`LOCAL <p> (<reason>)`
 or `CI <p>`; the failing-first proof is an instruction the plan prints, no gate checks it) (operator decision 775).
@@ -377,7 +377,7 @@ on the CI-skips list and, for a vitest suite, the diff's node_suites gate is on.
 
 | Proof | Counts when |
 |---|---|
-| local | the head's `impacted` ledger row lists the suite in `local_pass` |
+| local | the head's `impacted` ledger row lists the suite in `local_pass`, or a qualifying ancestor row does |
 | ruled SKIP | that row lists it in `ruled_skip` (`SUITE <p> = SKIP ruled <chief-session> <reason>`); the PASS line counts and names it apart from the local count. Only a hand GO reads that line: `auto-go.sh` does not stop on a ruled SKIP |
 | tier-skipped | a suite CI does not run needs no local run: the CI manifest lists it as `skip`, or it has no `ran 0` row and its tier in `scripts/ci/suite-tiers.tsv` (the anchor's copy, never the PR's) is `daily`, `local` or `quarantine`. The PASS line names each one with its tier (`<p> (daily)`) or `(CI skip)`. A `pr`-tier or `flow`-tier suite (CI runs both on every PR; a suite with no table row reads as `pr`, as does an unknown tier) with no `ran 0` row still FAILs, and so does a suite CI ran red, whatever its tier |
 | CI | an exact `ran 0 <path>` line in a manifest of the run behind the latest `SUCCESS` `shell-unit (ubuntu-latest)` check-run of workflow `CI`, whose `head_sha` is the head: a shell shard manifest (artifacts `shell-unit-manifest-ubuntu-latest-shard*`, files `manifest-shard*.txt`), or, for a suite no shard line proves, a JS suite manifest (artifacts `js-suite-manifest-*`, files `manifest-js-*.txt`) whose producing job concluded `success` in that run. A nonzero `ran` line in any JS manifest is red even if another job wrote `ran 0` |
@@ -386,10 +386,22 @@ A suite the PR changed (it is on the PR's file list) needs the local proof or a
 ruled SKIP even when CI proved it: `<p> (the PR changed it: a CI line does not count, run it locally)`.
 With any impacted suite, an unreadable file list FAILs item 19.
 A PR-body `Local suites: <path>` line needs the local proof even when CI proved
-the suite. The subprocess and network reads (`gh`, `impacted-suites.sh`) are bounded, and one that fails
-or times out FAILs item 19, except the merge-base and `--lister-id` reads a recorded list needs: those
-fall back to the live read. Reads of local files (the ledger, the manifests once downloaded) are not
-bounded, except the copy of a recorded list, which is; a ledger that cannot be read means no `impacted` row, so no local proof.
+the suite. Required subprocess and network reads (`gh`, the current-head
+`impacted-suites.sh` listing) are bounded. Failure or timeout fails item 19.
+The merge-base and `--lister-id` reads for a recorded list fall back to the
+live listing on failure. The exact-head ledger and downloaded manifests are
+read as local files without a timeout. The copy of a recorded list is bounded.
+An unreadable ledger supplies no local proof.
+For a suite without a local PASS or ruled SKIP at the current head, item 19
+looks for `local_pass` across ancestor rows of the same PR branch. A PASS at
+ancestor H carries when `impacted-suites.sh H..<head>` omits the suite and the
+suite file is unchanged between H and the head. Item 19 names each reused
+result with `carried from <h8>`. A PASS stays eligible when a separate row at
+the same ancestor records a ruled skip. Ruled skips and CI proof are specific
+to their head. The entire carry scan has a 30-second default timeout, with
+up to five additional seconds before forced termination. Item 19 accepts
+carry results only after a successful scan and uses its usual current-head
+proof checks for suites the scan could not prove.
 The impacted list comes from the head's newest `ok` `impacted` row when it stands, so a busy station
 does not time the read out. Step 3.6's `--record` keeps the list it computed as
 `<git-common-dir>/impacted-lists/<blob id>.txt`, and the row names it (`suites_blob`), its merge-base (`mb`)

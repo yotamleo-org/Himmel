@@ -63,9 +63,11 @@ function parse(id, p,   rest, a, b) {
   if (id ~ /^gpt-/) {
     split(substr(id, 5), a, "-"); split(a[1], b, ".")
     p["key"] = "gpt:" a[2]; p["v"] = b[1] * 1000 + b[2]
+    p["family"] = "gpt"; p["major"] = b[1] + 0; p["minor"] = b[2] + 0
   } else {
     split(substr(id, 8), a, "-")
     p["key"] = "claude:" a[1]; p["v"] = a[2] * 1000000000 + a[3]
+    p["family"] = a[1]; p["major"] = a[2] + 0; p["minor"] = (length(a[3]) >= 6) ? 0 : a[3] + 0
   }
 }
 BEGIN {
@@ -82,6 +84,13 @@ function bare_current(id,   p) {
   if (id !~ /^gpt-[0-9]+(\.[0-9]+)?$/) return 0
   parse(id, p)
   return (p["v"] + 0 == newest)
+}
+mode == "versions" {
+  m = ids_in($0, got)
+  for (i = 1; i <= m; i++) {
+    delete p; parse(got[i], p)
+    printf "%s\t%s\t%d\t%d\n", got[i], p["family"], p["major"], p["minor"]
+  }
 }
 mode == "ids" {
   m = ids_in($0, got)
@@ -153,4 +162,8 @@ current_models_stale() {
     cur="$(current_models_ids)" || return 2
     [ "$#" -gt 0 ] || set -- -
     CM_RE="$(current_models_family_regex)" CM_CURRENT="$cur" awk -v mode=scan "$_CM_AWK" "$@"
+}
+
+current_models_versions() {
+    CM_RE="$(current_models_family_regex)" awk -v mode=versions "$_CM_AWK"
 }

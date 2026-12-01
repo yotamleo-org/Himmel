@@ -817,6 +817,16 @@ def run_warm(sw, a, real, qsel):
             break
 
 
+def check_prompt_target(model):
+    r = subprocess.run(["bash", os.path.join(REPO, "scripts", "lib", "prompt-target.sh"), "check", "--model", model, PREFACE],
+                       capture_output=True, text=True)
+    out = (r.stdout + r.stderr).strip()
+    if r.returncode != 0:
+        raise Refuse(out or "prompt-target.sh gave no answer")
+    if out:
+        print("answer-ab: %s" % out, file=sys.stderr)
+
+
 def cmd_run(a):
     arms = [x for x in a.arms.split(",") if x]
     if not arms:
@@ -843,6 +853,8 @@ def cmd_run(a):
     if subprocess.run(["git", "-C", repo, "rev-parse", "--verify", "--quiet", a.rev + "^{commit}"],
                       capture_output=True).returncode != 0:
         raise Usage("--rev %s is not a commit of %s" % (a.rev, repo))
+    if real:
+        check_prompt_target(a.model)
     os.makedirs(a.out, exist_ok=True)
     if os.path.exists(os.path.join(a.out, "STOPPED")):
         os.remove(os.path.join(a.out, "STOPPED"))

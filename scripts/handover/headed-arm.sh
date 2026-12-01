@@ -941,7 +941,7 @@ if [ "$_lg_rc" -ne 0 ]; then
     fi
 fi
 # The check has used both names; the session this launches must not inherit the opt-out or the WARN marker.
-unset UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED
+unset UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED PROMPT_TARGET_OK
 
 # Everything above this point is pure argument resolution and
 # validation (usage-arity, --role, context, the placeholder-name refusal,

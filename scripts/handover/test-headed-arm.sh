@@ -3328,14 +3328,16 @@ dgo="$tmp/go"; mk_stub "$dgo" 1 alive "PROJ-9026-go"
 cat > "$dgo/konsole" <<KONSOLE_EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >> "$dgo/record"
+printf '%s\n' "\${PROMPT_TARGET_OK-absent}" > "$dgo/childenv-target"
 printf '%s|%s\n' "\${UNGUARDED_LAUNCH_OK-absent}" "\${HIMMEL_LAUNCH_GUARD_WARNED-absent}" > "$dgo/childenv"
 : > "$dgo/confirmable"
 sleep 5
 KONSOLE_EOF
 chmod 755 "$dgo/konsole"
-glaunch "$dgo" PROJ-9026-go UNGUARDED_LAUNCH_OK=1 HIMMEL_LAUNCH_GUARD_WARNED=/elsewhere >/dev/null; grcgo=$?
+glaunch "$dgo" PROJ-9026-go UNGUARDED_LAUNCH_OK=1 HIMMEL_LAUNCH_GUARD_WARNED=/elsewhere PROMPT_TARGET_OK=1 >/dev/null; grcgo=$?
 wait_record "$dgo" || true
 n=0; while [ ! -s "$dgo/childenv" ] && [ "$n" -lt 40 ]; do sleep 0.05; n=$((n+1)); done
 check "guard_optout_not_inherited: launch proceeds, child env carries neither name" "$grcgo|$(cat "$dgo/childenv" 2>/dev/null)" "0|absent|absent"
+check "the launched command's environment has no PROMPT_TARGET_OK" "$(cat "$dgo/childenv-target" 2>/dev/null)" "absent"
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }
