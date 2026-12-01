@@ -329,8 +329,15 @@ check "RED HIMMEL-12092: a refused billed call still sends no direct Telegram ca
 
 run Bash 'HIMMEL_API_ACCOUNT=A bash scripts/lanes/run-api-worker.sh SECRETWORD' "$TMP/marks" "[Safety Bypass Flag] sets an API-lane account"
 quiet "a refused API-lane call"
-has "RED HIMMEL-12092: a refused API-lane call names the go-code route" "go code from the bypass queue" "$BOX"
+lacks "RED HIMMEL-12092: a refused API-lane call without the billed flag names no go-code route" "go code from the bypass queue" "$BOX"
 lacks "RED HIMMEL-12092: a refused API-lane call never carries the command's arguments" "SECRETWORD" "$BOX"
+
+pending
+run Bash 'HIMMEL_API_ACCOUNT=A bash scripts/lanes/run-api-worker.sh SECRETWORD' "$TMP/marks" "[Safety Bypass Flag] sets an API-lane account"
+quiet "an API-lane call the floor lets through"
+has "RED HIMMEL-12092: an API-lane call the floor lets through is a phone card the chief's inbox names" "[afk-grant-request] AFK grant abcdefgh asked on the phone" "$(inbox chief-B)"
+lacks "RED HIMMEL-12092: that inbox line names no go-code route" "go code from the bypass queue" "$(inbox chief-B)"
+printf 'result=never-remote rule=guards-off\n' > "$TMP/reply"
 
 pending
 run Bash "$CMD"

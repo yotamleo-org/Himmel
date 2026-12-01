@@ -64,8 +64,8 @@ base=$(basename "$brief" .md)
 [[ "$recommend" =~ ^(go|no)$ || "$recommend" =~ ^no:[[:print:]]{1,60}$ ]] || die 2 "recommend must be go, no or no:<reason of at most 60 characters>"
 
 case "$line" in
-    *HIMMEL_BILLED_OK* | *HIMMEL_API_ACCOUNT* | *HIMMEL_API_LANE* | *WORKER_SESSION_API_LANE*) ;;
-    *) die 2 "the refused line carries no HIMMEL_BILLED_OK or API-lane marker, so it is not a billed call" ;;
+    *HIMMEL_BILLED_OK*) ;;
+    *) die 2 "the refused line carries no HIMMEL_BILLED_OK, so it is not a billed call: an API-lane call alone may have a phone card pending, so file no second ask" ;;
 esac
 [[ "$decision" =~ ^[0-9]+$ ]] || die 2 "a billed run needs --decision <operator decision number>"
 [[ -z "$api_account" || "$api_account" =~ ^([ABCD]|auto)$ ]] || die 2 "api account $api_account is not A, B, C, D or auto"

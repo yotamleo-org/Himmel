@@ -41,7 +41,7 @@ cat > "$GOOD" <<'EOF'
 description: "fixture resume brief"
 ---
 
-# TEST-7 fixture resume brief
+# fixture resume brief
 
 > **Prior art:** none found (fixture query)
 EOF
@@ -106,8 +106,12 @@ check "RED a relative bucket and brief: exit 2, the request names absolute paths
 check "a relative bucket and brief: no .req" "0" "$(reqs)"
 
 run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'bash scripts/eval/review-panel/run.sh --sweep'
-check "a line with no billed or API-lane marker: exit 2" "2" "$RC"
-check "a line with no billed or API-lane marker: no .req" "0" "$(reqs)"
+check "a line with no billed marker: exit 2" "2" "$RC"
+check "a line with no billed marker: no .req" "0" "$(reqs)"
+run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --api-account A --line 'HIMMEL_API_ACCOUNT=A bash scripts/lanes/run-api-worker.sh'
+check "RED an API-lane line without the billed flag: exit 2, it may have a phone card pending" "2" "$RC"
+has "an API-lane line without the billed flag: the reason says to file no second ask" "no second ask" "$OUT"
+check "an API-lane line without the billed flag: no .req" "0" "$(reqs)"
 
 run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --line "$LINE"
 check "a billed line with no decision: exit 2" "2" "$RC"
