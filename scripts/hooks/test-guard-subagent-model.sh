@@ -631,6 +631,41 @@ for t in himmel-ops:comment-review ticket-auditor; do
     assert_rc "a $t call on haiku in a vault working directory is DENIED" 2 "$RC"
     assert_contains "the $t vault deny names the Sonnet replacement" "research (Sonnet at medium)" "$(errof "hk-$n-vault")"
 done
+echo "--- the replacement a leaf deny names passes when dispatched"
+FORM='open the prompt with ROUTE: research, model: sonnet, effort: medium'
+for t in himmel-ops:comment-review ticket-auditor edit-runner haiku-worker; do
+    n=${t##*:}
+    RC=$(run_hook "rp-$n-deny" "$(payload_full "$t" haiku medium x "$REPO_ROOT")" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}")
+    assert_rc "trust=yes: a $t leaf call is DENIED" 2 "$RC"
+    assert_contains "the $t refusal names the passing form" "$FORM" "$(errof "rp-$n-deny")"
+    RC=$(run_hook "rp-$n-yes" "$(payload_full "$t" sonnet medium "$(RP research)" "$REPO_ROOT")" HIMMEL_ROUTE_TRUST=yes "${EF[@]}" "${REPO_DEFS[@]}")
+    assert_rc "trust=yes: the named $t replacement is allowed" 0 "$RC"
+    RC=$(run_hook "rp-$n-gp" "$(payload_full general-purpose sonnet medium "$(RP research)" "$REPO_ROOT")" HIMMEL_ROUTE_TRUST=yes "${EF[@]}")
+    assert_rc "trust=yes: the same form on general-purpose is allowed" 0 "$RC"
+    RC=$(run_hook "rp-$n-vault" "$(payload_full "$t" sonnet medium "$(RP research)" "$TMP/vault/notes")" HIMMEL_ROUTE_CLASS= "${NOVAULT[@]}" "${REPO_DEFS[@]}")
+    assert_rc "in a vault working directory the $t replacement is allowed" 0 "$RC"
+    if [ "$t" = haiku-worker ]; then
+        RC=$(run_hook "rp-$n-pending" "$(payload_full "$t" sonnet medium x "$REPO_ROOT")" HIMMEL_ROUTE_CLASS= "${NOVAULT[@]}" "${REPO_DEFS[@]}")
+        assert_rc "with trust unset a $t call on sonnet passes while its row's class is pending" 0 "$RC"
+        continue
+    fi
+    for trust in '' no; do
+        RC=$(run_hook "rp-$n-off$trust" "$(payload_full "$t" sonnet medium x "$REPO_ROOT")" HIMMEL_ROUTE_TRUST="$trust" HIMMEL_ROUTE_CLASS= "${NOVAULT[@]}" "${REPO_DEFS[@]}")
+        assert_rc "trust='$trust': a $t call on sonnet with no ROUTE line is DENIED" 2 "$RC"
+        assert_contains "its deny names the passing form for a trust diff" "$FORM" "$(errof "rp-$n-off$trust")"
+        RC=$(run_hook "rp-$n-ok$trust" "$(payload_full "$t" sonnet medium "$(RP research)" "$REPO_ROOT")" HIMMEL_ROUTE_TRUST="$trust" HIMMEL_ROUTE_CLASS= "${NOVAULT[@]}" "${EF[@]}" "${REPO_DEFS[@]}")
+        assert_rc "trust='$trust': the named $t replacement is allowed" 0 "$RC"
+    done
+done
+RC=$(run_hook rp-haiku "$(payload_full ticket-auditor haiku medium "$(RP research)")" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}")
+assert_rc "a leaf type opening ROUTE: research on haiku stays DENIED" 2 "$RC"
+RC=$(run_hook rp-otherkind "$(payload_full ticket-auditor opus high "$(RP audit)")" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}")
+assert_rc "a leaf type opening another kind stays DENIED" 2 "$RC"
+RC=$(run_hook rp-notleaf "$(payload_full brief-drafter sonnet medium "$(RP research)")" "${REPO_DEFS[@]}")
+assert_rc "a type that is not a leaf type stays DENIED on ROUTE: research" 2 "$RC"
+RC=$(run_hook rp-cw "$(payload_full closure-writer sonnet '' x)" "${EF[@]}" "${REPO_DEFS[@]}")
+assert_rc "a closure-writer call with no effort is allowed from its file's pin" 0 "$RC"
+
 RC=$(run_hook hk-spawner "$(payload_full ticket-auditor haiku medium x)" CLAUDE_PROJECT_DIR="$TMP/spawner" HOME="$TMP/spawner")
 assert_rc "a ticket-auditor definition that keeps the Agent tool is DENIED the Haiku row" 2 "$RC"
 assert_contains "the spawn-tool deny says a Haiku child never spawns" "never spawns" "$(errof hk-spawner)"

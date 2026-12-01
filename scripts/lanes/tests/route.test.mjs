@@ -1187,6 +1187,25 @@ test('a typed ticket-auditor with ROUTE: audit is refused as kind-mismatch', () 
   assert.equal(out(r).route.refusal, 'kind-mismatch');
 });
 
+test('a leaf type opening ROUTE: research runs the research route on Sonnet; other kinds and other types stay mismatched', () => {
+  for (const type of ['ticket-auditor', 'himmel-ops:comment-review', 'edit-runner', 'haiku-worker', 'web-fetch']) {
+    const r = helperCli(['--agent-type', type, '--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium', '--session-trust', 'yes']);
+    assert.equal(r.status, 0, `${type}: ${r.stdout}${r.stderr}`);
+    assert.equal(out(r).route.rule, 'H3', type);
+  }
+  assert.equal(helperCli(['--agent-type', 'ticket-auditor', '--route-line', 'ROUTE: draft', '--model', 'sonnet', '--effort', 'medium']).status, 1);
+  const notLeaf = helperCli(['--agent-type', 'brief-drafter', '--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium']);
+  assert.equal(out(notLeaf).route.refusal, 'kind-mismatch');
+});
+
+test('with --need-effort a closure-writer call with no effort takes its file pin, with or without a model', () => {
+  for (const model of [['--model', 'sonnet'], []]) {
+    const r = helperCli(['--agent-type', 'closure-writer', ...model, '--need-effort'], { CLAUDE_PROJECT_DIR: REPO });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(out(r).route.effort, 'medium');
+  }
+});
+
 test('I5: an H2 route is returned with --cwd in a himmel worktree and refused below an .obsidian folder, with class unreadable, and with a class given', () => {
   const edit = ['--route-line', 'ROUTE: edit-list', '--model', 'haiku', '--effort', 'medium'];
   const ok = helperCli([...edit, '--cwd', REPO], NO_VAULT);

@@ -239,6 +239,9 @@ route_check() {
             + (if $step == 1 and .next_rung != null and .kind != "judge" and .kind != "hard-call"
                then "A step up of one rung (to \(.next_rung)) opens the prompt with ROUTE: \(.kind) +1 evidence:<absolute path of a failed check or of this ticket'"'"'s previous leg document>. "
                else "" end)
+            + (if .route.class == "leaf"
+               then "On a trust-path, vault or PHI diff keep the type and open the prompt with ROUTE: research, model: sonnet, effort: medium. "
+               else "" end)
             + "\($routes) \($over)"
           end' 2>/dev/null)
     [ -n "$deny_msg" ] || { note_unchecked "the router answer could not be read"; return 0; }

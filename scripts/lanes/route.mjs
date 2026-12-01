@@ -250,7 +250,8 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
   }
   if (present(ask.agent_type)) {
     const mapped = own(table.agent_types, ask.agent_type);
-    if (mapped && mapped !== ask.kind) return refuse('kind-mismatch', `agent type ${ask.agent_type} is kind ${mapped}, not ${ask.kind}`);
+    const leafToResearch = ask.kind === 'research' && table.rows.some((r) => r.kinds.includes(mapped) && fieldOf(r, 'class') === 'leaf');
+    if (mapped && mapped !== ask.kind && !leafToResearch) return refuse('kind-mismatch', `agent type ${ask.agent_type} is kind ${mapped}, not ${ask.kind}`);
   }
 
   const facts = computeFacts(table, snapshot, ask);
@@ -304,7 +305,7 @@ export function decide(table, snapshot, ask, registry = loadRegistry()) {
 
   const leafForbidden = snapshot?.session_trust === 'yes' || facts.trust === 'yes' || (table.leaf_exclusions.classes ?? []).includes(snapshot?.class);
   if (cls === 'leaf' && leafForbidden) {
-    return refuse('kind-mismatch', `a leaf route is never returned in a trust-path, vault or PHI session; ask kind research (Sonnet at medium) instead`, base.id);
+    return refuse('kind-mismatch', `a leaf route is never returned in a trust-path, vault or PHI session; ask kind research (Sonnet at medium) instead: open the prompt with ROUTE: research, model: sonnet, effort: medium, keeping this agent type or using general-purpose`, base.id);
   }
 
   let chainName = base.chain;
@@ -728,7 +729,7 @@ function verifyHelper(table, flags, deps) {
   if (flags['session-trust']) ask.session_trust = flags['session-trust'];
   if (flags.class) ask.class = flags.class;
   const given = { model: flags.model, effort: flags.effort };
-  if (need && !present(given.effort) && present(type)) given.effort = agentPin(type) ?? undefined;
+  if (need && !present(given.effort) && present(type)) given.effort = ask.caller_effort = agentPin(type) ?? undefined;
   const decideOnce = () => outcome(table, collect(ask, { lanes: false, deps }), ask, given);
   let result = decideOnce();
   if (!present(ask.class) && present(flags.cwd) && !result.route.refusal && result.route.class === 'leaf') {
