@@ -26,6 +26,11 @@
 # sink that exits non-zero leaves the episode un-alerted, so the next run retries;
 # exit 77 means the sink refused to send from a test, and is logged as that.
 #
+# Push stall: a push that fails on two runs in a row alerts through the same sink,
+# ONCE per episode, saying to pull the remote branch and then push. The episode is
+# kept in <git-dir>/vault-autosync-push-stall, and while that file exists a run
+# with nothing to commit still pushes. It ends at the next push that works.
+#
 # Stall reason + tool-state self-heal: every refused run records
 # `<hook id>:<first file>` in <git-dir>/vault-autosync-reason (cleared with the
 # episode) so vault-status.sh can print STALL:<age>,<n>,<reason>. When EVERY file
@@ -167,19 +172,66 @@ _stall_note() {
   hook="$(printf '%s\n' "$out" | sed -n 's/^- hook id: //p' | head -n1)"
   file="$(_refused_files "$out" | head -n1)"
   msg="vault-autosync STALL: commit refused (hook: ${hook:-none reported}, file: ${file:-none reported}, reason: $(_refusal_reason "$out")) for $(((now - first) / 60)) min in $REPO_ROOT - pending changes are not being committed."
-  log "$msg" >&2
+  if _send_alert "$msg"; then printf '%s\nalerted\n' "$first" >"$_stall_file"; fi
+  return 0
+}
+
+_send_alert() {
+  local sink_rc=0
+  log "$1" >&2
   if [ -z "${LUNA_VAULT_ALERT_CMD:-}" ]; then
     log "LUNA_VAULT_ALERT_CMD is not set - no operator alert sent." >&2
-  else
-    local sink_rc=0
-    "$LUNA_VAULT_ALERT_CMD" "$msg" || sink_rc=$?
-    case "$sink_rc" in
-      0) printf '%s\nalerted\n' "$first" >"$_stall_file" ;;
-      77) log "alert sink refused - nothing sent, will retry next run." >&2 ;;
-      *) log "alert sink failed - will retry next run." >&2 ;;
-    esac
+    return 1
+  fi
+  "$LUNA_VAULT_ALERT_CMD" "$1" || sink_rc=$?
+  case "$sink_rc" in
+    0) return 0 ;;
+    77) log "alert sink refused - nothing sent, will retry next run." >&2 ;;
+    *) log "alert sink failed - will retry next run." >&2 ;;
+  esac
+  return 1
+}
+
+_push_stall_note() {
+  local since="" n="" alerted=""
+  if [ -f "$_push_file" ]; then
+    { IFS= read -r since; IFS= read -r n; IFS= read -r alerted; } <"$_push_file"
+  fi
+  case "$n" in '' | *[!0-9]*)
+    since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    n=0
+    alerted=""
+    ;;
+  esac
+  n=$((n + 1))
+  printf '%s\n%s\n%s\n' "$since" "$n" "$alerted" >"$_push_file"
+  [ "$alerted" != "alerted" ] && [ "$n" -ge 2 ] || return 0
+  if _send_alert "vault-autosync STALL: push to $1/$2 failed on $n runs in a row since $since in $REPO_ROOT - commits are not reaching the remote. To fix: pull the remote $2 (git pull $1 $2), then push."; then
+    printf '%s\n%s\nalerted\n' "$since" "$n" >"$_push_file"
   fi
   return 0
+}
+
+_push() {
+  local remote branch
+  remote="$(git remote | head -n1)"
+  branch="$(git rev-parse --abbrev-ref HEAD)"
+  if git push "$remote" "$branch"; then
+    rm -f "$_push_file"
+    log "pushed to $remote/$branch."
+    return 0
+  fi
+  log "push to $remote/$branch failed." >&2
+  _push_stall_note "$remote" "$branch"
+  return 1
+}
+
+_done_nothing_to_commit() {
+  _stall_clear
+  log "$1"
+  [ -f "$_push_file" ] || exit 0
+  _push
+  exit $?
 }
 
 # --- flag gate (default OFF) -------------------------------------------------
@@ -200,6 +252,7 @@ REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || {
 cd "$REPO_ROOT" || exit 1
 _stall_file="$(git rev-parse --git-dir 2>/dev/null)/vault-autosync-stall"
 _reason_file="$(git rev-parse --git-dir 2>/dev/null)/vault-autosync-reason"
+_push_file="$(git rev-parse --git-dir 2>/dev/null)/vault-autosync-push-stall"
 
 # github-sync races this script's own commits — both stage,
 # commit and push the same vault on their own schedules. Mutually exclusive;
@@ -217,9 +270,7 @@ fi
 
 # Nothing staged/unstaged/untracked → nothing to do.
 if [ -z "$(git status --porcelain)" ]; then
-  _stall_clear
-  log "working tree clean — nothing to commit."
-  exit 0
+  _done_nothing_to_commit "working tree clean — nothing to commit."
 fi
 
 # The commit lands on `main` (a vault is single-writer by design); the
@@ -246,9 +297,7 @@ if ! _stage_all; then
   exit 1
 fi
 if _nothing_staged; then
-  _stall_clear
-  log "nothing to commit outside the PR lane — no-op."
-  exit 0
+  _done_nothing_to_commit "nothing to commit outside the PR lane — no-op."
 fi
 
 # Commit THROUGH pre-commit (NEVER --no-verify): the gitleaks/secret hooks are
@@ -272,9 +321,7 @@ _commit() {
 }
 if ! _commit; then
   if [ -z "$(git status --porcelain)" ]; then
-    _stall_clear
-    log "nothing to commit after hooks ran — no-op."
-    exit 0
+    _done_nothing_to_commit "nothing to commit after hooks ran — no-op."
   fi
   # A hook auto-fixed files — re-stage and retry once.
   if ! _stage_all; then
@@ -283,17 +330,13 @@ if ! _commit; then
   fi
   if ! _commit; then
     if _nothing_staged; then
-      _stall_clear
-      log "nothing to commit after retry — no-op."
-      exit 0
+      _done_nothing_to_commit "nothing to commit after retry — no-op."
     fi
     # Tool state only (a browser profile)? Quarantine it and commit the rest, once.
     _blocked=1
     if _heal_tool_state "$_commit_out"; then
       if _nothing_staged; then
-        _stall_clear
-        log "nothing left to commit after the quarantine — no-op."
-        exit 0
+        _done_nothing_to_commit "nothing left to commit after the quarantine — no-op."
       fi
       ! _commit || _blocked=0
     fi
@@ -308,11 +351,4 @@ fi
 _stall_clear
 log "committed."
 
-_remote="$(git remote | head -n1)"
-_branch="$(git rev-parse --abbrev-ref HEAD)"
-if git push "$_remote" "$_branch"; then
-  log "pushed to $_remote/$_branch."
-else
-  log "push to $_remote/$_branch failed." >&2
-  exit 1
-fi
+_push

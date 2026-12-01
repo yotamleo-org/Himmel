@@ -299,6 +299,47 @@ assert_has "S12g the alert names pre-commit's exit code as the reason" "reason: 
 rm -f "$V/notes/silent-x.md"
 run_sync
 
+PSTATE="$V/.git/vault-autosync-push-stall"
+OTHER="$TMP/other"
+git clone -q "$BARE" "$OTHER"
+remote_moves() {
+  git -C "$OTHER" pull -q --no-rebase origin main
+  printf '%s\n' "$1" >"$OTHER/$1.md"
+  git -C "$OTHER" add -A
+  git -C "$OTHER" commit -q -m "$1" --no-verify
+  git -C "$OTHER" push -q origin main
+}
+base="$(alert_count)"
+remote_moves other-one
+printf 'mine\n' >"$V/mine-one.md"
+run_sync
+assert_eq "S14 first refused push: no alert yet" "$base" "$(alert_count)"
+run_sync
+assert_eq "S14b second refused push in a row: one alert" "$((base + 1))" "$(alert_count)"
+pmsg="$(tail -n 1 "$ALERTS")"
+assert_has "S14c alert says the push failed" "push to origin/main failed" "$pmsg"
+assert_has "S14d alert says what to do" "git pull origin main), then push" "$pmsg"
+assert_has "S14e alert dates the episode, so a later one is not the same finding" "since 20" "$pmsg"
+run_sync
+assert_eq "S14f third refused push: no second alert" "$((base + 1))" "$(alert_count)"
+
+git -C "$V" pull -q --no-rebase --no-edit origin main
+run_sync
+assert_eq "S15 the pending commits reach the remote" "$(git -C "$V" rev-parse HEAD)" "$(git -C "$BARE" rev-parse main)"
+assert_eq "S15b push-stall state cleared" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+
+remote_moves other-two
+printf 'mine\n' >"$V/mine-two.md"
+run_sync
+printf 'more\n' >"$V/mine-three.md"
+SINK_OVERRIDE="$TMP/failing-sink.sh" run_sync
+assert_eq "S16 failing sink: nothing delivered" "$((base + 1))" "$(alert_count)"
+run_sync
+assert_eq "S16b the next run delivers the new episode's alert" "$((base + 2))" "$(alert_count)"
+git -C "$V" pull -q --no-rebase --no-edit origin main
+run_sync
+assert_eq "S16c recovery clears the state again" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+
 # --- S13: the template .gitignore hides tool state, not ordinary notes -------
 G="$TMP/gi"
 git init -q -b main "$G"
