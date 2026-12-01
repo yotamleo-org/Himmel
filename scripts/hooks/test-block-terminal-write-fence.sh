@@ -374,5 +374,24 @@ rm -f "$LGH/.gitconfig"
 git -C "$LGP" remote set-url origin 'https://github.com/acme/fixture.git'
 rm -f "$LGC"
 
+echo "== antigravity lane push and PR grants (HIMMEL-12195) =="
+LG_AGY_PR='gh pr create --head feat/x --title T'
+for st in none empty; do
+    if [ "$st" = empty ]; then
+        lg_cfg '{"lane_grants":{"antigravity":[]},"lane_grants_origin":"github.com/acme/fixture"}'
+    fi
+    lg "A1 $st grant: antigravity push denied" block 'git push origin feat/x' "$LGW" antigravity
+    lg "A1 $st grant: antigravity pr create denied" block "$LG_AGY_PR" "$LGW" antigravity
+done
+lg_cfg '{"lane_grants":{"antigravity":["git-push-branch","gh-pr-create"]},"lane_grants_origin":"github.com/acme/fixture"}'
+lg "A2 both grants: antigravity push allowed" allow 'git push origin feat/x' "$LGW" antigravity
+lg "A2 both grants: antigravity pr create allowed" allow "$LG_AGY_PR" "$LGW" antigravity
+for c in 'git push origin main' 'git push -f origin feat/x' 'git push origin feat/other' \
+    'git push upstream feat/x' 'gh pr merge' 'gh pr create --repo o/r --head feat/x --title T' \
+    'gh pr create --head feat/x --title T --web'; do
+    lg "A3 grants on, floor: $c" block "$c" "$LGW" antigravity
+done
+rm -f "$LGC"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
