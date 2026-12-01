@@ -38,7 +38,7 @@ export HIMMEL_UPDATE_CLAUDE_BIN="$TMP/stub-claude"
 cat > "$HIMMEL_UPDATE_CLAUDE_BIN" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_CALLS"
-[ "$*" = "plugin marketplace update himmel" ] || exit 2
+[ "$#" -eq 4 ] && [ "$*" = "plugin marketplace update himmel" ] || exit 2
 grep -q '"himmel"' "$HOME/.claude/plugins/known_marketplaces.json"
 STUB
 chmod +x "$HIMMEL_UPDATE_CLAUDE_BIN"
@@ -65,7 +65,7 @@ assert_eq "--only marketplace calls the marketplace update once" "plugin marketp
 
 echo "Test 19 RED control: himmel-update.sh without the marketplace update"
 # shellcheck disable=SC2016 # the sed pattern matches the literal $claude_bin
-sed 's/"$claude_bin" plugin marketplace update himmel ||/true ||/' "$SCRIPT" > "$CHECKOUT_DIR/scripts/himmel-update.sh"
+sed 's/"$claude_bin"  *plugin  *marketplace  *update  *himmel/true/' "$SCRIPT" > "$CHECKOUT_DIR/scripts/himmel-update.sh"
 mutated=yes
 if cmp -s "$SCRIPT" "$CHECKOUT_DIR/scripts/himmel-update.sh"; then mutated=no; fi
 assert_eq "the mutation changed the copy" "yes" "$mutated"
