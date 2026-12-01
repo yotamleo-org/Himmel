@@ -169,10 +169,11 @@ function resolveRuling(key: string, ref: string, newest: Dated | undefined): Res
 
 /** Returns what let a drop close of `key` through; throws KeepRecordRefused, or KeepUsage on a malformed --ruling. */
 export async function keepCheck(
-  key: string,
+  named: string,
   t: DropMatch,
   options: { ruling?: string; req: typeof request; env: Env },
 ): Promise<{ records: string[]; cleared?: string }> {
+  const key = named.toUpperCase();
   const { ruling } = options;
   if (ruling !== undefined) checkRefForm(key, ruling);
   const ledger = ledgerRecords(key, options.env);

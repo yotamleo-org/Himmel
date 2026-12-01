@@ -1016,6 +1016,26 @@ describe('keep record gate', () => {
     expect(r.err).toContain('  keep record: O-v1.1.3-0001 (v1.1.3, ');
   });
 
+  it.each([
+    ['himmel-1', undefined],
+    ['OLD-7', 'HIMMEL-1'],
+  ])('K6: a ticket typed as %s is gated under the key Jira resolves it to', async (typed, resolved) => {
+    const { appendOp } = keepFixture();
+    const id = appendOp(placed);
+    mockRequest.mockClear();
+    wireKeep({ comments: [note(`see ${id}`)] });
+    const base = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (method: string, path: string, body?: unknown) => {
+      const answer = await base(method, path, body);
+      return resolved && path.endsWith('?fields=status') ? { key: resolved, ...(answer as object) } : answer;
+    });
+    await run(typed, 'wont do');
+    expect(moves()).toHaveLength(0);
+    expect(process.exitCode).toBe(4);
+    expect(errs.join('\n')).toContain(`  keep record: ${id} (v1.1.3, `);
+    expect(errs.join('\n')).toContain(`cites ${id}`);
+  });
+
   it('K6: a row naming only another ticket does not refuse', async () => {
     const { appendOp } = keepFixture();
     appendOp({ ...placed, keys: ['HIMMEL-9'] });

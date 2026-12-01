@@ -261,11 +261,12 @@ export function registerMove(program: Command): void {
             process.exit(2);
           }
           if (drop) {
-            const now = (await request<{ fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>(
-              'GET', `/issue/${srcKey}?fields=status`)).fields?.status;
+            const issue = await request<{ key?: string; fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>(
+              'GET', `/issue/${srcKey}?fields=status`);
+            const now = issue.fields?.status;
             if (now?.statusCategory?.key !== 'done') {
               try {
-                await keepCheck(srcKey, drop, { ruling: options.ruling, req: request, env: process.env });
+                await keepCheck(issue.key ?? srcKey, drop,{ ruling: options.ruling, req: request, env: process.env });
               } catch (e) {
                 if (e instanceof KeepRecordRefused) {
                   console.error(`jira move: ${srcKey} carries an operator keep record, nothing was written:\n${e.message}`);

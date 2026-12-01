@@ -62,7 +62,7 @@ export async function transitionIssue(
   // `recover` is set only by `jira transition --proof`: the chief's decision settles after the status is actually where it asked,
   // so a ticket already there (a lost response, a restart, a KEEP on a To Do ticket) is not transitioned again. Every other caller
   // keeps the original behavior: a status the transitions list lacks is TransitionNotFound and a POST error is the error.
-  const readStatus = () => req<{ fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>('GET', `/issue/${key}?fields=status`);
+  const readStatus = () => req<{ key?: string; fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>('GET', `/issue/${key}?fields=status`);
   const before = options.recover ? await readStatus() : undefined;
   const already = before?.fields?.status?.name?.toLowerCase() === status.toLowerCase();
   const { transitions } = await req<{ transitions: JiraTransition[] }>('GET', `/issue/${key}/transitions`);
@@ -72,9 +72,10 @@ export async function transitionIssue(
   if ((options.ruling !== undefined || options.dryRun) && !drop) throw new KeepUsage(DROP_ONLY);
   let cleared: string | undefined;
   if (drop && !already) {
-    const now = (before ?? await readStatus()).fields?.status;
+    const issue = before ?? await readStatus();
+    const now = issue.fields?.status;
     if (now?.statusCategory?.key !== 'done') {
-      cleared = (await keepCheck(key, match, { ruling: options.ruling, req, env: process.env })).cleared;
+      cleared = (await keepCheck(issue.key ?? key, match, { ruling: options.ruling, req, env: process.env })).cleared;
     } else if (options.ruling !== undefined) {
       throw new KeepUsage(openOnly(key, now.name));
     }
