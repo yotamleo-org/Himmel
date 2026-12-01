@@ -898,7 +898,7 @@ for f in "$dir"/*.md; do
             exit 4
         fi
         if [ "$old_route" != none ] && [ "$old_route" != "$ROUTE_ID" ]; then
-            echo "write-verdict: refusing to change the existing route id for head $HEAD; write a separate verdict for the new run" >&2
+            echo "write-verdict: refusing to change the existing route id for head $HEAD; have an independent judge record a fresh verdict under a new qid, then pass that qid to go.sh --trust-reviewed" >&2
             exit 4
         fi
     fi

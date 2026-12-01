@@ -1463,8 +1463,9 @@ check "route id: writer accepts an unrouted verdict" "$rc" 0
 contains "route id: absent route is recorded as none" "$(cat "$scope_dir/qroutenone/judge.md" 2>/dev/null)" "route_id: none"
 rc=0; HIMMEL_ROUTE_ID='' wv qroute GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
 check "route id: an unrouted rewrite cannot remove existing route evidence" "$rc" 4
-rc=0; HIMMEL_ROUTE_ID=bbbbbbbbbbbb wv qroute GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+rc=0; out=$(HIMMEL_ROUTE_ID=bbbbbbbbbbbb wv qroute GO "$SHA_A" --evidence-file "$ev" 2>&1) || rc=$?
 check "route id: stale environment route cannot replace a different signed route" "$rc" 4
+contains "route id: conflict names a new judge qid and the trust-reviewed option" "$out" "have an independent judge record a fresh verdict under a new qid, then pass that qid to go.sh --trust-reviewed"
 contains "route id: the signed record keeps its route" "$(cat "$scope_dir/qroute/judge.md" 2>/dev/null)" "route_id: aaaaaaaaaaaa"
 
 [ "$fails" -eq 0 ] && { echo "PASS: test-write-verdict.sh"; exit 0; }
