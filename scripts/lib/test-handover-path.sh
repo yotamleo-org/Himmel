@@ -654,6 +654,14 @@ assert_eq "T12g a seeded table with launch<TAB>launch-x prints <bucket>/launch-x
 assert_eq "T12g the CLI form reads the seeded table too" "$T12_B/briefs-x" "$(HANDOVER_LAYOUT_TABLE="$TMP/t12/table.tsv" bash "$LIB" subdir "$T12_B" cloud-brief 2>/dev/null)"
 HANDOVER_LAYOUT_TABLE="$TMP/t12/missing.tsv" handover_subdir "$T12_B" launch >/dev/null 2>&1
 assert_rc "T12h an unreadable table is rc 2" 2 "$?"
+printf 'launch\t../outside\n' > "$TMP/t12/up.tsv"
+HANDOVER_LAYOUT_TABLE="$TMP/t12/up.tsv" handover_subdir "$T12_B" launch >/dev/null 2>&1
+assert_rc "T12i a table folder with a parent component is rc 2" 2 "$?"
+printf 'launch\t/abs/place\n' > "$TMP/t12/abs.tsv"
+HANDOVER_LAYOUT_TABLE="$TMP/t12/abs.tsv" handover_subdir "$T12_B" launch >/dev/null 2>&1
+assert_rc "T12i a table folder that is an absolute path is rc 2" 2 "$?"
+mkdir -p "$T12_B/launch/launch-N7.sh"; : > "$T12_B/launch-N7.sh"
+assert_eq "T12j a directory in the launch folder does not mask the legacy file" "$T12_B/launch-N7.sh" "$(handover_launcher "$T12_B" N7 2>/dev/null)"
 
 if [ "$FAILED" -gt 0 ]; then
     echo "---"

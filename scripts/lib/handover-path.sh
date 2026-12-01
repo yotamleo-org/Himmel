@@ -146,6 +146,11 @@ handover_subdir() {
     while IFS=$'\t' read -r _hs_k _hs_f || [ -n "$_hs_k" ]; do
         case "$_hs_k" in ''|'#'*) continue ;; esac
         if [ "$_hs_k" = "$_hs_kind" ] && [ -n "$_hs_f" ]; then
+            case "/$_hs_f/" in
+                /./*|*/../*|//*)
+                    echo "handover-path: layout folder '$_hs_f' must be a relative name inside the bucket" >&2
+                    return 2 ;;
+            esac
             printf '%s/%s\n' "${_hs_bucket%/}" "$_hs_f"
             return 0
         fi
@@ -161,9 +166,9 @@ handover_launcher() {
         return 2
     fi
     _hl_dir="$(handover_subdir "$_hl_bucket" launch)" || return 2
-    if [ -e "$_hl_dir/launch-$_hl_label.sh" ]; then
+    if [ -f "$_hl_dir/launch-$_hl_label.sh" ]; then
         printf '%s\n' "$_hl_dir/launch-$_hl_label.sh"
-    elif [ -e "${_hl_bucket%/}/launch-$_hl_label.sh" ]; then
+    elif [ -f "${_hl_bucket%/}/launch-$_hl_label.sh" ]; then
         printf '%s\n' "${_hl_bucket%/}/launch-$_hl_label.sh"
     else
         printf '%s\n' "$_hl_dir/launch-$_hl_label.sh"
@@ -177,9 +182,9 @@ handover_cloud_brief() {
         return 2
     fi
     _hc_dir="$(handover_subdir "$_hc_bucket" cloud-brief)" || return 2
-    if [ -e "$_hc_dir/cloud-brief-$_hc_key.md" ]; then
+    if [ -f "$_hc_dir/cloud-brief-$_hc_key.md" ]; then
         printf '%s\n' "$_hc_dir/cloud-brief-$_hc_key.md"
-    elif [ -e "${_hc_bucket%/}/cloud-brief-$_hc_key.md" ]; then
+    elif [ -f "${_hc_bucket%/}/cloud-brief-$_hc_key.md" ]; then
         printf '%s\n' "${_hc_bucket%/}/cloud-brief-$_hc_key.md"
     else
         printf '%s\n' "$_hc_dir/cloud-brief-$_hc_key.md"

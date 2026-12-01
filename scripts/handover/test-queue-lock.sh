@@ -4047,8 +4047,8 @@ else
     fail "S1.1b: slugs line shape (out='$SL_OUT')"
 fi
 SL_EMPTY="$TMPDIR_ROOT/slugs-empty"; mkdir -p "$SL_EMPTY"
-HANDOVER_DIR="$SL_EMPTY" bash "$LIB" slugs "$SL_EMPTY" "$SL_EMPTY/a.md" >/dev/null 2>&1
-if [ ! -e "$SL_EMPTY/.locks" ]; then
+HANDOVER_DIR="$SL_EMPTY" bash "$LIB" slugs "$SL_EMPTY" "$SL_EMPTY/a.md" >/dev/null 2>&1; SL_RC3=$?
+if [ "$SL_RC3" -eq 0 ] && [ ! -e "$SL_EMPTY/.locks" ]; then
     pass "S1.1b: slugs writes nothing under .locks"
 else
     fail "S1.1b: slugs created .locks"

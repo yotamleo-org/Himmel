@@ -145,7 +145,7 @@ export LB_BUCKET_PASS LB_ARCHIVE LB_LAUNCH LB_BRIEF LB_HIMMEL LB_QUEUE_LOCK="$HE
 TAILS="$(mktemp -t librarian-tails.XXXXXX)" || exit 1
 trap 'rm -f "$TAILS"' EXIT
 for f in "$BUCKET"/*.md; do
-  [ -f "$f" ] || continue
+  [ -f "$f" ] && [ ! -L "$f" ] || continue
   case "${f##*/}" in HIMMEL-nextleg-*) continue ;; esac
   printf '%s\t%s\n' "${f##*/}" "$(worker_tail_status "$f")"
 done > "$TAILS"
@@ -229,7 +229,9 @@ def git(args):
 def tracked_set(d):
     r = git(["-C", d, "ls-files", "-z"])
     if r.returncode != 0:
-        return set()
+        if git(["-C", d, "rev-parse", "--git-dir"]).returncode != 0:
+            return set()
+        return None
     return set(x for x in r.stdout.split("\0") if x)
 
 
@@ -309,14 +311,16 @@ def load_arms(at):
         try:
             row = json.loads(ln)
             fire = time.mktime(time.strptime(row["fire-at"], "%Y%m%d%H%M"))
-            row.get("handover")
+            handover, key = row.get("handover", ""), row.get("handover-key", "")
+            if not isinstance(handover, str) or not isinstance(key, str):
+                raise ValueError("field type")
         except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
             raise Unreadable("K2")
         if fire > at - ARM_WINDOW:
-            if row.get("handover"):
-                paths.add(os.path.normpath(row["handover"]))
-            if row.get("handover-key"):
-                keys.add(row["handover-key"])
+            if handover:
+                paths.add(os.path.normpath(handover))
+            if key:
+                keys.add(key)
     return paths, keys
 
 
@@ -371,11 +375,11 @@ def load_routes(at):
         try:
             row = json.loads(ln)
             t = calendar.timegm(time.strptime(row["time"][:19], "%Y-%m-%dT%H:%M:%S"))
-            brief = row["brief"]
+            brief = os.path.basename(row["brief"])
         except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
             raise Unreadable("K12")
         if t > at - ROUTE_WINDOW:
-            names.add(os.path.basename(brief))
+            names.add(brief)
     return names
 
 
@@ -386,7 +390,38 @@ class F:
         self.path, self.name, self.rel, self.mtime, self.tracked = path, os.path.basename(path), rel, mtime, tracked
 
 
+pass_lock_fd = None
+if apply:
+    if bucket_pass:
+        try:
+            for d in (archive_dir, launch_dir, brief_dir):
+                os.makedirs(d, exist_ok=True)
+        except OSError as exc:
+            print("FAIL mkdir %s: %s" % (d, exc), file=sys.stderr)
+            sys.exit(1)
+        pass_lock_fd = os.open(os.path.join(archive_dir, ".librarian.lock"), os.O_RDWR | os.O_CREAT, 0o644)
+        try:
+            fcntl.flock(pass_lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("SKIP running")
+            sys.exit(0)
+elif bucket_pass and os.path.exists(os.path.join(archive_dir, ".librarian.lock")):
+    try:
+        fd = os.open(os.path.join(archive_dir, ".librarian.lock"), os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("SKIP running")
+            sys.exit(0)
+        os.close(fd)
+    except OSError:
+        pass
+
 bucket_tracked = tracked_set(bucket)
+if bucket_tracked is None:
+    say_unreadable("git")
+    bucket_pass = False
+    bucket_tracked = set()
 files, top_links, top_count = {}, [], 0
 for e in sorted(os.scandir(bucket), key=lambda e: e.name):
     top_count += 1
@@ -485,10 +520,6 @@ for stem in sorted(chief_stems):
     groups.append({"kind": "chief", "key": stem + ".md", "stem": stem, "members": sorted(chief_members[stem]), "reason": "chief"})
 for p in sorted(primaries):
     groups.append({"kind": "doc", "key": p, "stem": p[:-3], "members": sorted(doc_members[p]), "reason": None})
-group_of = {}
-for g in groups:
-    for m in g["members"]:
-        group_of[m] = g
 single_groups = []
 for p in sorted(singles):
     single_groups.append({"kind": "file", "key": files[p].name, "stem": None, "members": [p], "reason": "file"})
@@ -520,7 +551,6 @@ k11_text, k11_tokens, k11_unreadable = "", set(), False
 route_names, route_unreadable = set(), False
 live_stems, k4_paths = set(), {}
 kept_chiefs = set()
-live_docs_paths = set()
 
 
 def chief_live(stem, ctx):
@@ -675,13 +705,9 @@ def newest_month(g):
 
 
 moves = []          # sessions and auto-arm single moves: (src, dst_dir, reason, ticket)
-plan = []           # (group, pins, joined members)
-stopped = False
 kept_total = 0
-pass_lock_fd = None
 
-doc_paths = [p for p in files if files[p].name.endswith(".md") and os.path.dirname(p) == bucket]
-extra_cands = []
+doc_paths = [p for p in files if files[p].name.endswith(".md")]
 sess_files = []
 if sessions:
     sess_files = [e.path for e in os.scandir(sessions) if e.is_file(follow_symlinks=False) and e.name.endswith(".md") and not e.name.startswith("_")]
@@ -696,32 +722,6 @@ except Unreadable as u:
     k1_ok = False
     say_unreadable(u.check)
     held_set = set()
-
-if apply:
-    if bucket_pass:
-        try:
-            for d in (archive_dir, launch_dir, brief_dir):
-                os.makedirs(d, exist_ok=True)
-        except OSError as exc:
-            print("FAIL mkdir %s: %s" % (d, exc), file=sys.stderr)
-            sys.exit(1)
-        pass_lock_fd = os.open(os.path.join(archive_dir, ".librarian.lock"), os.O_RDWR | os.O_CREAT, 0o644)
-        try:
-            fcntl.flock(pass_lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            print("SKIP running")
-            sys.exit(0)
-elif bucket_pass and os.path.exists(os.path.join(archive_dir, ".librarian.lock")):
-    try:
-        fd = os.open(os.path.join(archive_dir, ".librarian.lock"), os.O_RDONLY)
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            print("SKIP running")
-            sys.exit(0)
-        os.close(fd)
-    except OSError:
-        pass
 
 if bucket_pass and not k1_ok:
     bucket_pass = False
@@ -767,9 +767,12 @@ if bucket_pass:
     except Unreadable as u:
         say_unreadable(u.check)
         bad_manifests.append("live")
+    for g in groups:
+        if g["kind"] == "chief" and group_pins(g, plan_ctx, None):
+            keep_chief(g["stem"])
     live_docs = set()
     for g in groups:
-        chief_live_now = g["kind"] == "chief" and (g["stem"] in live_stems or g["stem"] in bad_manifests or g["stem"] in t3_stems)
+        chief_live_now = g["kind"] == "chief" and (g["stem"] in live_stems or g["stem"] in kept_chiefs or g["stem"] in bad_manifests or g["stem"] in t3_stems)
         for m in g["members"]:
             if m.endswith(".md") and is_session(files[m].name):
                 if chief_live_now or own_pins(m, plan_ctx, None) & {"K1", "K2", "K3", "K4", "K5"}:
@@ -785,9 +788,10 @@ if bucket_pass:
     k11_text = "\n".join(texts)
     for tok in re.findall(r"[^\s\"'`<>()\[\]{},;|]+", k11_text):
         k11_tokens.add(tok)
-        k11_tokens.add(tok.rstrip(".:*"))
-        if "/" in tok:
-            k11_tokens.add(tok.rsplit("/", 1)[1].rstrip(".:*"))
+        for variant in (tok, tok.split("#")[0].split("?")[0]):
+            k11_tokens.add(variant.rstrip(".:*"))
+            if "/" in variant:
+                k11_tokens.add(variant.rsplit("/", 1)[1].rstrip(".:*"))
 
 
 if bucket_pass:
@@ -800,6 +804,13 @@ if bucket_pass:
     for g in groups:
         if g["kind"] == "doc":
             group_base[g["key"]] = group_pins(g, plan_ctx, None)
+    uncited_keys = set()
+    if cited_dir:
+        for g in groups:
+            if g["kind"] == "doc":
+                tk = ticket_done(g["key"])
+                if not tk or tk[0] not in cited_keys:
+                    uncited_keys.add(g["key"])
     joined_by = {}
     for g in groups:
         if g["kind"] != "doc":
@@ -808,7 +819,7 @@ if bucket_pass:
         if not label:
             continue
         sibs = label_docs.get(label, set())
-        if not all(s in primaries and not group_base.get(s) for s in sibs):
+        if not all(s in primaries and not group_base.get(s) and s not in uncited_keys for s in sibs):
             continue
         aux = [p for p in (os.path.join(launch_dir, "launch-%s.sh" % label), os.path.join(bucket, "launch-%s.sh" % label),
                            os.path.join(bucket, "%s-PR-BODY.md" % label), os.path.join(bucket, "%s-PR-TITLE.txt" % label)) if p in files]
@@ -825,10 +836,6 @@ if bucket_pass:
         lab = label_of_aux(files[path].name)
         sg["extra"] = {"K4"} if lab and lab in pinned_labels and lab in label_docs else set()
     for g in groups:
-        for m in g["members"]:
-            group_of[m] = g
-
-    for g in groups:
         if g["kind"] == "doc":
             if g["key"] in tails and tails[g["key"]] in ("WRAPPED", "HALTED"):
                 g["reason"] = tails[g["key"]].lower()
@@ -841,10 +848,7 @@ if bucket_pass:
         sg["pins"] = group_pins(sg, plan_ctx, None) | sg.get("extra", set())
     all_groups = groups + single_groups
     for g in all_groups:
-        g["uncited"] = False
-        if cited_dir and g["kind"] == "doc":
-            tk = ticket_done(g["key"])
-            g["uncited"] = not tk or tk[0] not in cited_keys
+        g["uncited"] = g["kind"] == "doc" and g["key"] in uncited_keys
         g["will_move"] = not g["pins"] and not g["uncited"]
 else:
     all_groups = []
@@ -947,11 +951,24 @@ def git_retry(args):
         return "fail", r.stderr.strip()
 
 
+def rename_noreplace(src, dst):
+    try:
+        os.link(src, dst)
+    except FileExistsError:
+        raise
+    except OSError:
+        if os.path.lexists(dst):
+            raise FileExistsError(dst)
+        os.rename(src, dst)
+        return
+    os.unlink(src)
+
+
 def move_one(src, dst, tracked):
     if tracked:
         return git_retry(["-C", os.path.dirname(src), "mv", "--", os.path.basename(src), dst])
     try:
-        os.rename(src, dst)
+        rename_noreplace(src, dst)
         return "ok", ""
     except OSError as exc:
         return "fail", str(exc)
@@ -961,13 +978,16 @@ def put_back(src, dst, tracked):
     if tracked:
         return git_retry(["-C", os.path.dirname(src), "mv", "--", os.path.relpath(dst, os.path.dirname(src)), os.path.basename(src)])
     try:
-        os.rename(dst, src)
+        rename_noreplace(dst, src)
         return "ok", ""
     except OSError as exc:
         return "fail", str(exc)
 
 
 def append_index(idx, rows):
+    if os.path.islink(idx) or os.path.islink(os.path.dirname(idx)):
+        print("FAIL index %s is a symlink" % idx, file=sys.stderr)
+        return False
     new = not os.path.exists(idx)
     with open(idx, "a", encoding="utf-8") as fh:
         if new:
@@ -1049,6 +1069,8 @@ def process_group(g):
         return
     dst_dir = os.path.join(archive_dir, month_of(max(os.lstat(m).st_mtime for m in g["members"])))
     try:
+        if os.path.islink(dst_dir):
+            raise OSError("is a symlink")
         os.makedirs(dst_dir, exist_ok=True)
     except OSError as exc:
         print("FAIL mkdir %s: %s" % (dst_dir, exc), file=sys.stderr)
@@ -1127,6 +1149,9 @@ def plan_flat(d, days_n, dst_root, reason, pat):
     if not d or not k1_ok:
         return
     tr = tracked_set(d)
+    if tr is None:
+        say_unreadable("git")
+        return
     for e in sorted(os.scandir(d), key=lambda e: e.name):
         if not e.is_file(follow_symlinks=False) or not pat(e.name):
             continue
@@ -1201,10 +1226,19 @@ if apply:
     for idx, rows in flat_rows.items():
         if not append_index(idx, rows):
             failed += 1
+    all_moved = dict(done_map)
+    all_moved.update(flat_done)
+    all_target = lambda t: all_moved.get(t, t)
     for src, dst in flat_done.items():
         if dst.endswith(".md"):
             s = read(dst)
-            n = rewrite(s, os.path.dirname(src), os.path.dirname(dst), lambda t: flat_done.get(t, t))
+            n = rewrite(s, os.path.dirname(src), os.path.dirname(dst), all_target)
+            if n != s:
+                write(dst, n)
+    for src, dst in done_map.items():
+        if dst.endswith(".md") and os.path.exists(dst):
+            s = read(dst)
+            n = rewrite(s, os.path.dirname(dst), os.path.dirname(dst), all_target)
             if n != s:
                 write(dst, n)
     n_moved += len(flat_done)
