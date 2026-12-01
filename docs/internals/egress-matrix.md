@@ -61,6 +61,28 @@ Semantics.)*
     (the claude-only adopter story). GLM is a per-run opt-in for an
     operator who has a Coding Plan; an adopter without one is never expected to
     have it.
+- **Provider policy — dedicated API and Colab routes (decision 1865,
+  2026-12-01).** `google-gemini-api`, `google-gemini-batch`, `openai-api` and
+  `google-colab` each have one explicit `himmel-code × inference` allow cell.
+  Batch and eval are ways of running inference on the same public code:
+  callers evaluate those operations with purpose `inference`. They are not
+  new purpose IDs, and the evaluator does not translate literal `batch` or
+  `eval` inputs. Those unknown purpose strings are denied. Extraction, training and
+  fine-tuning are not inference and stay closed on all four routes.
+  Each allow is followed by a same-provider, `himmel-code`-only fallback deny
+  before the existing public-code wildcard. Every other or unknown purpose
+  is therefore denied for these four IDs; the global wildcard is unchanged.
+  Every other corpus stays denied on these routes, including `salus`,
+  `voice-audio`, `gmail`, `adopter-repo`, `handover-state` and both `luna-*`
+  corpora. The legacy `google-gemini` hard deny and the separate harness
+  permissions are unchanged. Colab is hosted egress even when it runs a
+  locally installed model.
+
+  This is public-code policy only. It does not establish that private ledger
+  content is public or authorize exporting it. Sender checks, credit and
+  Batch reservation handling, account limits, remote-file cleanup and live
+  receipts remain separate work; these matrix cells do not provision keys,
+  start sessions or prove that a launcher enforces the policy.
 - **Provider policy — T3 provider parity (operator ruling
   2026-11-28).** `google-antigravity`, `openai-codex`, `copilot-cli`, `cursor`
   and `grok-harness` get the **same verdict as `anthropic` on every corpus and
