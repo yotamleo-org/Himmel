@@ -382,17 +382,13 @@ expect_has "R1-4 stderr names rules file" "rules file" "$(cat "$T/r1d.err")"
 fresh_sandbox
 mkdir -p "$HOME/.gemini" "$HOME/.agents/skills" "$T/racebin"
 for f in "$CLEANBIN"/*; do ln -sf "$f" "$T/racebin/$(basename "$f")"; done
-rm -f "$T/racebin/mkdir"
-cat > "$T/racebin/mkdir" <<SHIM
+rm -f "$T/racebin/node"
+cat > "$T/racebin/node" <<SHIM
 #!/usr/bin/env bash
-"$CLEANBIN/mkdir" "\$@" || exit \$?
-for arg in "\$@"; do
-    if [ "\$arg" = "$HOME/.gemini/config" ]; then
-        "$CLEANBIN/mkdir" -p "$HOME/.gemini/config/skills"
-    fi
-done
+"$CLEANBIN/mkdir" -p "$HOME/.gemini/config/skills"
+exec "$CLEANBIN/node" "\$@"
 SHIM
-chmod +x "$T/racebin/mkdir"
+chmod +x "$T/racebin/node"
 R1E_RC=0
 R1E_OUT="$(PATH="$T/racebin" bash "$HL" --apply 2>&1)" || R1E_RC=$?
 expect_eq "R1-5 concurrent directory at link destination exits 0" "$R1E_RC" 0
@@ -411,7 +407,7 @@ cat > "$T/jqracebin/jq" <<SHIM
 #!/usr/bin/env bash
 n=\$(( \$("$CLEANBIN/cat" "$T/jq-count") + 1 ))
 printf '%s\n' "\$n" > "$T/jq-count"
-if [ "\$n" -ge 4 ]; then
+if [ "\$n" -eq 1 ]; then
     printf 'corrupt-json\n' > "$T/reg-mut.json"
 fi
 exec "$CLEANBIN/jq" "\$@"
@@ -419,6 +415,7 @@ SHIM
 chmod +x "$T/jqracebin/jq"
 R1G_RC=0
 R1G_OUT="$(PATH="$T/jqracebin" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-mut.json" bash "$T/primary/scripts/t3/harness-links.sh" --check 2>&1)" || R1G_RC=$?
+expect_eq "R1-7 shim corrupted on-disk registry during run" "$(cat "$T/reg-mut.json")" "corrupt-json"
 expect_eq "R1-7 registry mutated after initial read cannot spoof native paths OK" "$R1G_RC" 1
 expect_has "R1-7 preflight-captured pair still reports missing skills link" "WARN grok-build:" "$R1G_OUT"
 
@@ -455,6 +452,9 @@ fresh_sandbox
 mkdir -p "$HOME/.claude"
 mkskill "$HOME/.agents/skills/unvetted-skill"
 run_upd --only harness_links
+expect_eq "R1-15 updater exits 0" "$UPD_RC" 0
+expect_has "R1-15 updater output includes NEEDS-APPROVAL" "NEEDS-APPROVAL" "$UPD_OUT"
+expect_has "R1-15 updater summary notes warnings" "no links changed; see warnings above" "$UPD_OUT"
 expect_eq "R1-15 updater does not claim all linked when NEEDS-APPROVAL warning fired" "$(grep -qF 'every set-up harness home already linked' <<< "$UPD_OUT" && echo bad || echo clean)" "clean"
 
 fresh_sandbox
@@ -471,6 +471,75 @@ ln -s "$T/home" "$T/sym-home-slash"
 HOME="$T/sym-home-slash/" run_hl --apply
 expect_eq "R1-21 trailing-slash symlinked HOME refused rc 2" "$HL_RC" 2
 rm -f "$T/sym-home-slash"
+
+echo "== R2 regressions: delimiter-free pairs, O_NOFOLLOW parents, newline symlinks, and stderr =="
+fresh_sandbox
+mkdir -p "$HOME/.cursor" "$HOME/.agents/skills"
+cat > "$T/reg-tab.json" <<'JSON'
+{"version":1,"harnesses":[{"id":"grok-build","home":"~/.cursor","rulesHome":null,"skills":[{"link":"~/.cursor/tab\tlink","target":"~/.agents/skills"}],"mcp":[]}]}
+JSON
+R2A_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-tab.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>"$T/r2a.err" || R2A_RC=$?
+expect_eq "R2-1 tab in registry link path applies cleanly rc 0" "$R2A_RC" 0
+expect_eq "R2-1 tab-containing link destination created without TSV split" "$(readlink "$HOME/.cursor/tab"$'\t'"link" 2>/dev/null || echo none)" "$HOME/.agents/skills"
+
+fresh_sandbox
+mkdir -p "$HOME/.claude" "$HOME/.gemini" "$T/outside-gem" "$T/pnodebin"
+mkskill "$HOME/.agents/skills/synced"
+for f in "$CLEANBIN"/*; do ln -sf "$f" "$T/pnodebin/$(basename "$f")"; done
+rm -f "$T/pnodebin/node"
+printf '0\n' > "$T/node-count"
+cat > "$T/pnodebin/node" <<SHIM
+#!/usr/bin/env bash
+n=\$(( \$("$CLEANBIN/cat" "$T/node-count") + 1 ))
+printf '%s\n' "\$n" > "$T/node-count"
+"$CLEANBIN/node" "\$@"
+rc=\$?
+if [ "\$n" -eq 1 ]; then
+    "$CLEANBIN/rm" -rf "$HOME/.gemini"
+    "$CLEANBIN/ln" -s "$T/outside-gem" "$HOME/.gemini"
+fi
+exit "\$rc"
+SHIM
+chmod +x "$T/pnodebin/node"
+R2C_RC=0
+PATH="$T/pnodebin" bash "$HL" --apply >/dev/null 2>"$T/r2c.err" || R2C_RC=$?
+expect_eq "R2-3 parent swapped to symlink after preflight refused rc 2" "$R2C_RC" 2
+expect_eq "R2-3 symlink never created inside swapped outside directory" "$([ -e "$T/outside-gem/config/skills" ] || [ -L "$T/outside-gem/config/skills" ] && echo leaked || echo clean)" "clean"
+
+fresh_sandbox
+mkdir -p "$HOME/.claude/skills" "$HOME/.agents/skills"
+ln -s "$HOME/.agents/skills/missing-leaf" "$HOME/.agents/skills/synced"
+ln -s "$HOME/.agents/skills/synced" "$HOME/.claude/skills/synced"
+run_hl --check
+expect_eq "R2-4 source skill that is itself a dangling symlink fails --check rc 1" "$HL_RC" 1
+
+fresh_sandbox
+mkdir -p "$HOME/.claude/skills" "$HOME/.agents/skills"
+ln -s "$HOME/.agents/skills/synced"$'\n' "$HOME/.claude/skills/synced"
+run_hl --apply
+expect_eq "R2-5 foreign symlink target with trailing newline is preserved" "$([ -L "$HOME/.claude/skills/synced" ] && echo kept || echo deleted)" "kept"
+
+fresh_sandbox
+mkdir -p "$T/nonodebin"
+for f in "$CLEANBIN"/*; do
+    [ "$(basename "$f")" = "node" ] && continue
+    ln -sf "$f" "$T/nonodebin/$(basename "$f")"
+done
+R2G_RC=0
+PATH="$T/nonodebin" bash "$HL" --check >/dev/null 2>&1 || R2G_RC=$?
+expect_eq "R2-7 --check succeeds without node on PATH" "$R2G_RC" 0
+
+fresh_sandbox
+cat > "$T/mixed-hl.sh" <<'SHIM'
+#!/usr/bin/env bash
+echo "INFO claude: not set up"
+echo "harness-links: fatal boom on stderr" >&2
+exit 2
+SHIM
+chmod +x "$T/mixed-hl.sh"
+DOC_MIX_OUT="$(PATH="$CLEANBIN" HIMMEL_DOCTOR_HARNESS_LINKS="$T/mixed-hl.sh" CLAUDE_DIR="$HOME/.claude" bash "$DOC" --no-color --only C123 --root "$REPO_ROOT" 2>&1)"
+expect_has "R2-9 C123 reports helper stderr rather than earlier stdout line" "fatal boom on stderr" "$DOC_MIX_OUT"
 
 echo "== S-LIST and S-GATE: chokepoint seams for harness-links.sh =="
 CHOKEPOINTS="$REPO_ROOT/scripts/chokepoints.json"

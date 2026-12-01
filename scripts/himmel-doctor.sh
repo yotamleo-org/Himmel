@@ -6826,14 +6826,24 @@ EOF
 
 check_c123_harness_sources() {
     local prog="${HIMMEL_DOCTOR_HARNESS_LINKS:-$REPO_ROOT/scripts/t3/harness-links.sh}"
-    local out rc=0 line sev rest remedy
+    local out err err_line rc=0 line sev rest remedy
     if [ ! -f "$prog" ]; then
         emit INFO C123-harness-sources "check not run: $prog is missing"
         return 0
     fi
-    out="$(bash "$prog" --check 2>&1)" || rc=$?
+    out="$(
+        {
+            err="$(bash "$prog" --check 2>&1 1>&3)"
+            rc=$?
+            if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+                printf '\037%s' "${err%%$'\n'*}" >&3
+            fi
+            exit "$rc"
+        } 3>&1
+    )" || rc=$?
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
-        emit WARN C123-harness-sources "harness-links.sh --check exited rc=$rc: ${out%%$'\n'*}" "run: bash $prog --check"
+        err_line="${out##*$'\037'}"
+        emit WARN C123-harness-sources "harness-links.sh --check exited rc=$rc: $err_line" "run: bash $prog --check"
         return 0
     fi
     while IFS= read -r line; do

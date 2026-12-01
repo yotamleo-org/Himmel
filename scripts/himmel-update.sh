@@ -1664,7 +1664,7 @@ sync_harness_links() {
             esac
             ;;
         *)
-            STATUS_harness_links="updated"; DETAIL_harness_links="linked skills into set-up harness homes" ;;
+            STATUS_harness_links="updated"; DETAIL_harness_links="reconciled skill links in set-up harness homes" ;;
     esac
     return 0
 }

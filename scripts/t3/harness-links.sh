@@ -16,7 +16,7 @@
 #   96 chokepoint seam guard refusal
 # Seams (registered in scripts/chokepoints.json):
 #   T3_HL_REGISTRY, T3_HL_MANIFEST, T3_HL_APPROVED_SCOPE, HIMMEL_PRIMARY_ROOT.
-# Platform: POSIX bash 3.2+, jq, node.
+# Platform: POSIX bash 3.2+, jq (and node on --apply).
 set -u
 case "${BASH_SOURCE[0]}" in */*) _csg_dir="${BASH_SOURCE[0]%/*}" ;; *) _csg_dir=. ;; esac
 _csg_lib="$_csg_dir/../lib/chokepoint-seam-guard.sh"
@@ -48,7 +48,7 @@ done
 MODE="${MODE:-dry-run}"
 
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
-command -v node >/dev/null 2>&1 || die 2 "node is required"
+[ "$MODE" != "apply" ] || command -v node >/dev/null 2>&1 || die 2 "node is required for --apply"
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || die 2 "cannot resolve script directory"
 REPO_ROOT="$(cd "$HERE/../.." && pwd -P)" || die 2 "cannot resolve repo root"
@@ -90,33 +90,42 @@ ensure_real_dir_or_absent() {
 }
 
 is_rules_basename() {
-    case "$(basename "$1")" in
+    case "${1##*/}" in
         AGENTS.md|GEMINI.md|CLAUDE.md) return 0 ;;
     esac
     return 1
 }
 
+symlink_points_to() {
+    local raw=""
+    [ -L "$1" ] || return 1
+    raw="$(readlink "$1" && printf x)" || return 1
+    raw="${raw%$'\n'x}"
+    [ "$raw" = "$2" ]
+}
+
 resolve_follow() {
     local p="$1" dir link hops=0 rest=""
     while [ ! -e "$p" ] && [ ! -L "$p" ] && [ "$p" != "/" ] && [ "$p" != "." ]; do
-        rest="/$(basename "$p")$rest"
+        rest="/${p##*/}$rest"
         p="$(dirname "$p")"
     done
     while [ -L "$p" ]; do
         [ "$hops" -lt 40 ] || return 1
         hops=$((hops + 1))
         dir="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)" || return 1
-        link="$(readlink "$p")" || return 1
+        link="$(readlink "$p" && printf x)" || return 1
+        link="${link%$'\n'x}"
         case "$link" in /*) p="$link" ;; *) p="$dir/$link" ;; esac
         while [ ! -e "$p" ] && [ ! -L "$p" ] && [ "$p" != "/" ] && [ "$p" != "." ]; do
-            rest="/$(basename "$p")$rest"
+            rest="/${p##*/}$rest"
             p="$(dirname "$p")"
         done
     done
     if [ -d "$p" ]; then
         p="$(cd -P "$p" 2>/dev/null && pwd -P)" || return 1
     else
-        p="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)/$(basename "$p")" || return 1
+        p="$(cd -P "$(dirname "$p")" 2>/dev/null && pwd -P)/${p##*/}" || return 1
     fi
     printf '%s%s' "${p%/}" "$rest"
 }
@@ -126,6 +135,9 @@ validate_link_dest() {
     case "$dst" in
         /*) ;;
         *) die 2 "link path must expand to an absolute path: $dst" ;;
+    esac
+    case "$dst" in
+        *[$'\n\r']*) die 2 "refusing newline in link path" ;;
     esac
     case "$dst/" in
         *//*|*/./*|*/../*) die 2 "refusing dot or empty segment in link path: $dst" ;;
@@ -200,6 +212,7 @@ is_worktree_path() {
 validate_target() {
     local raw="$1" real=""
     case "$raw" in /*) ;; *) die 2 "target must expand to an absolute path: $raw" ;; esac
+    case "$raw" in *[$'\n\r']*) die 2 "refusing newline in target path" ;; esac
     real="$(resolve_follow "$raw")" || die 2 "cannot resolve target path: $raw"
     if is_rules_basename "$raw" || is_rules_basename "$real"; then
         die 2 "refusing rules file link target: $raw"
@@ -261,8 +274,9 @@ jq -es '
 ' <<< "$REGISTRY_JSON" >/dev/null 2>&1 || die 2 "malformed harness registry: $REGISTRY"
 
 [ -f "$MANIFEST_FILE" ] && [ -r "$MANIFEST_FILE" ] || die 2 "manifest file not readable: $MANIFEST_FILE"
-spare_all="$(grep -c '^SPARE=' "$MANIFEST_FILE" || true)"
-spare_line="$(grep -E '^SPARE=[0-9]{1,6}$' "$MANIFEST_FILE" || true)"
+MANIFEST_TEXT="$(cat "$MANIFEST_FILE")" || die 2 "cannot read manifest file: $MANIFEST_FILE"
+spare_all="$(grep -c '^SPARE=' <<< "$MANIFEST_TEXT" || true)"
+spare_line="$(grep -E '^SPARE=[0-9]{1,6}$' <<< "$MANIFEST_TEXT" || true)"
 spare_ok="$(printf '%s\n' "$spare_line" | grep -c '^SPARE=[0-9][0-9]*$' || true)"
 if [ "$spare_all" -ne 1 ] || [ "$spare_ok" -ne 1 ]; then
     die 2 "expected one ^SPARE=[0-9]{1,6}$ line in $MANIFEST_FILE"
@@ -296,21 +310,32 @@ if [ -d "$AGENTS_SKILLS" ]; then
     LC_COLLATE=C
     for entry in "$AGENTS_SKILLS"/*; do
         [ -e "$entry" ] || [ -L "$entry" ] || continue
-        ename="$(basename "$entry")"
+        ename="${entry##*/}"
         case "$ename" in .*|*'/'*) continue ;; esac
         case "$ename" in *[$'\n\r\t']*) die 2 "refusing control character in skill name" ;; esac
         validate_target "$entry"
+        [ -e "$entry" ] || continue
         SHARED_SKILL_ARR+=("$ename")
     done
     SKILL_COUNT="${#SHARED_SKILL_ARR[@]}"
 fi
 
-HARNESS_ROWS="$(jq -r '.harnesses[] | [.id, .home, (.rulesHome // "")] | @tsv' <<< "$REGISTRY_JSON")" || die 2 "cannot read harnesses"
-RAW_SKILL_PAIRS="$(jq -r '.harnesses[] | .id as $id | .skills[] | [$id, .link, .target] | @tsv' <<< "$REGISTRY_JSON")" || die 2 "cannot read skill pairs"
-VALIDATED_PAIRS=""
-
-while IFS=$'\t' read -r hid hhome hrules; do
+HR_ID=()
+HR_HOME=()
+HR_RULES=()
+while IFS= read -r -d '' hid && IFS= read -r -d '' hhome && IFS= read -r -d '' hrules; do
     [ -n "$hid" ] || continue
+    HR_ID+=("$hid")
+    HR_HOME+=("$hhome")
+    HR_RULES+=("$hrules")
+done < <(jq -j '.harnesses[] | .id, "\u0000", .home, "\u0000", (.rulesHome // ""), "\u0000"' <<< "$REGISTRY_JSON")
+
+[ "${#HR_ID[@]}" -gt 0 ] || die 2 "cannot read harnesses"
+
+for idx in "${!HR_ID[@]}"; do
+    hid="${HR_ID[$idx]}"
+    hhome="${HR_HOME[$idx]}"
+    hrules="${HR_RULES[$idx]}"
     case "$hhome" in
         *'<'*|*'>'*)
             if [ "$hid" = "antigravity" ]; then
@@ -334,11 +359,12 @@ while IFS=$'\t' read -r hid hhome hrules; do
     elif [ "$hid" = "claude" ]; then
         ensure_real_dir_or_absent "$HOME/.claude/skills"
     fi
-done <<EOF_HARNESSES
-$HARNESS_ROWS
-EOF_HARNESSES
+done
 
-while IFS=$'\t' read -r phid slink starget; do
+VP_HID=()
+VP_LINK=()
+VP_TARGET=()
+while IFS= read -r -d '' phid && IFS= read -r -d '' slink && IFS= read -r -d '' starget; do
     [ -n "$phid" ] || continue
     if is_rules_basename "$slink" || is_rules_basename "$starget"; then
         die 2 "refusing rules file link in $phid: $slink -> $starget"
@@ -357,11 +383,10 @@ while IFS=$'\t' read -r phid slink starget; do
     exp_target="$(expand_reg_path "$starget")"
     validate_link_dest "$exp_link"
     validate_target "$exp_target"
-    VALIDATED_PAIRS="${VALIDATED_PAIRS:+$VALIDATED_PAIRS
-}$phid	$exp_link	$exp_target"
-done <<EOF_PAIRS
-$RAW_SKILL_PAIRS
-EOF_PAIRS
+    VP_HID+=("$phid")
+    VP_LINK+=("$exp_link")
+    VP_TARGET+=("$exp_target")
+done < <(jq -j '.harnesses[] | .id as $id | .skills[] | $id, "\u0000", .link, "\u0000", .target, "\u0000"' <<< "$REGISTRY_JSON")
 
 CHANGED=0
 CHECK_RC=0
@@ -370,27 +395,99 @@ LINK_STATE=""
 atomic_symlink() {
     node -e '
         const fs = require("fs");
-        const target = process.argv[1], linkPath = process.argv[2];
-        try {
-            fs.symlinkSync(target, linkPath);
-            process.stdout.write("linked");
-        } catch (e) {
-            if (e && e.code === "EEXIST") {
-                try {
-                    const st = fs.lstatSync(linkPath);
-                    if (st.isSymbolicLink() && fs.readlinkSync(linkPath) === target) {
-                        process.stdout.write("unchanged");
-                    } else {
-                        process.stdout.write("kept");
+        const home = process.argv[1], target = process.argv[2], linkPath = process.argv[3];
+        if (!linkPath.startsWith(home + "/")) process.exit(2);
+        const rel = linkPath.slice(home.length + 1);
+        const parts = rel.split("/");
+        const leaf = parts.pop();
+        if (!leaf || parts.some((p) => !p || p === "." || p === "..")) process.exit(2);
+        const flags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW;
+        const hasProcFd = fs.existsSync("/proc/self/fd");
+        if (hasProcFd) {
+            let dfd = -1;
+            try {
+                dfd = fs.openSync(home, flags);
+                for (const seg of parts) {
+                    const segPath = "/proc/self/fd/" + dfd + "/" + seg;
+                    let nextFd = -1;
+                    try {
+                        nextFd = fs.openSync(segPath, flags);
+                    } catch (e) {
+                        if (e && e.code === "ENOENT") {
+                            try {
+                                fs.mkdirSync(segPath, 0o755);
+                            } catch (me) {
+                                if (!me || me.code !== "EEXIST") process.exit(2);
+                            }
+                            nextFd = fs.openSync(segPath, flags);
+                        } else {
+                            process.exit(2);
+                        }
                     }
-                } catch {
-                    process.exit(2);
+                    fs.closeSync(dfd);
+                    dfd = nextFd;
                 }
-            } else {
+                const dstPath = "/proc/self/fd/" + dfd + "/" + leaf;
+                try {
+                    fs.symlinkSync(target, dstPath);
+                    process.stdout.write("linked");
+                } catch (e) {
+                    if (e && e.code === "EEXIST") {
+                        const st = fs.lstatSync(dstPath);
+                        if (st.isSymbolicLink() && fs.readlinkSync(dstPath) === target) {
+                            process.stdout.write("unchanged");
+                        } else {
+                            process.stdout.write("kept");
+                        }
+                    } else {
+                        process.exit(2);
+                    }
+                }
+            } catch {
+                process.exit(2);
+            } finally {
+                if (dfd >= 0) {
+                    try { fs.closeSync(dfd); } catch {}
+                }
+            }
+        } else {
+            try {
+                let cur = home;
+                if (fs.lstatSync(cur).isSymbolicLink()) process.exit(2);
+                for (const seg of parts) {
+                    cur = cur + "/" + seg;
+                    try {
+                        const st = fs.lstatSync(cur);
+                        if (st.isSymbolicLink() || !st.isDirectory()) process.exit(2);
+                    } catch (e) {
+                        if (e && e.code === "ENOENT") {
+                            fs.mkdirSync(cur, 0o755);
+                        } else {
+                            process.exit(2);
+                        }
+                    }
+                }
+                if (fs.realpathSync(cur) !== cur) process.exit(2);
+                try {
+                    fs.symlinkSync(target, linkPath);
+                    process.stdout.write("linked");
+                } catch (e) {
+                    if (e && e.code === "EEXIST") {
+                        const st = fs.lstatSync(linkPath);
+                        if (st.isSymbolicLink() && fs.readlinkSync(linkPath) === target) {
+                            process.stdout.write("unchanged");
+                        } else {
+                            process.stdout.write("kept");
+                        }
+                    } else {
+                        process.exit(2);
+                    }
+                }
+            } catch {
                 process.exit(2);
             }
         }
-    ' "$1" "$2"
+    ' "$HOME" "$1" "$2"
 }
 
 handle_one_link() {
@@ -398,7 +495,7 @@ handle_one_link() {
     dlink="$(pretty_path "$lpath")"
     dtarget="$(pretty_path "$tpath")"
     LINK_STATE=""
-    if [ -L "$lpath" ] && [ "$(readlink "$lpath")" = "$tpath" ]; then
+    if symlink_points_to "$lpath" "$tpath"; then
         LINK_STATE="linked"
         [ "$MODE" = "check" ] || printf 'UNCHANGED %s: %s -> %s\n' "$hid" "$dlink" "$dtarget"
         return 0
@@ -414,7 +511,6 @@ handle_one_link() {
             printf 'WOULD-LINK %s: %s -> %s\n' "$hid" "$dlink" "$dtarget"
             ;;
         apply)
-            mkdir -p "$(dirname "$lpath")" || die 2 "cannot create directory for $lpath"
             res="$(atomic_symlink "$tpath" "$lpath")" || die 2 "cannot create symlink $lpath -> $tpath"
             case "$res" in
                 linked)
@@ -440,8 +536,9 @@ handle_one_link() {
     esac
 }
 
-while IFS=$'\t' read -r hid hhome hrules; do
-    [ -n "$hid" ] || continue
+for idx in "${!HR_ID[@]}"; do
+    hid="${HR_ID[$idx]}"
+    hhome="${HR_HOME[$idx]}"
     exp_home=""
     case "$hhome" in
         *'<'*|*'>'*) ;;
@@ -461,7 +558,7 @@ while IFS=$'\t' read -r hid hhome hrules; do
         agy_link="$HOME/.gemini/config/skills"
         agy_target="$AGENTS_SKILLS"
         if [ "$SKILL_COUNT" -gt "$SPARE" ]; then
-            if [ -L "$agy_link" ] && [ "$(readlink "$agy_link")" = "$agy_target" ]; then
+            if symlink_points_to "$agy_link" "$agy_target"; then
                 case "$MODE" in
                     apply)
                         rm -f "$agy_link" || die 2 "cannot remove own link $agy_link"
@@ -514,7 +611,7 @@ while IFS=$'\t' read -r hid hhome hrules; do
                         missing) cl_missing="${cl_missing:+$cl_missing, }$sname" ;;
                     esac
                 else
-                    if [ -L "$cl_link" ] && [ "$(readlink "$cl_link")" = "$cl_target" ]; then
+                    if symlink_points_to "$cl_link" "$cl_target"; then
                         case "$MODE" in
                             apply)
                                 rm -f "$cl_link" || die 2 "cannot remove unapproved own link $cl_link"
@@ -537,10 +634,10 @@ while IFS=$'\t' read -r hid hhome hrules; do
         if [ -d "$HOME/.claude/skills" ]; then
             for cl_entry in "$HOME/.claude/skills"/*; do
                 [ -L "$cl_entry" ] || continue
-                cname="$(basename "$cl_entry")"
+                cname="${cl_entry##*/}"
                 expected_src="$AGENTS_SKILLS/$cname"
-                [ "$(readlink "$cl_entry")" = "$expected_src" ] || continue
-                if [ ! -e "$expected_src" ] && [ ! -L "$expected_src" ]; then
+                symlink_points_to "$cl_entry" "$expected_src" || continue
+                if [ ! -e "$expected_src" ]; then
                     case "$MODE" in
                         apply)
                             rm -f "$cl_entry" || die 2 "cannot remove dangling own link $cl_entry"
@@ -577,20 +674,18 @@ while IFS=$'\t' read -r hid hhome hrules; do
     else
         other_found=0
         other_missing=0
-        if [ -n "$VALIDATED_PAIRS" ]; then
-            while IFS=$'\t' read -r phid exp_link exp_target; do
-                [ "$phid" = "$hid" ] || continue
-                other_found=1
-                handle_one_link "$hid" "$exp_link" "$exp_target"
-                if [ "$MODE" = "check" ] && [ "$LINK_STATE" = "missing" ]; then
-                    printf 'WARN %s: missing skills link %s -> %s\n' "$hid" "$(pretty_path "$exp_link")" "$(pretty_path "$exp_target")"
-                    other_missing=1
-                    CHECK_RC=1
-                fi
-            done <<EOF_OTHER
-$VALIDATED_PAIRS
-EOF_OTHER
-        fi
+        for pidx in "${!VP_HID[@]}"; do
+            [ "${VP_HID[$pidx]}" = "$hid" ] || continue
+            other_found=1
+            exp_link="${VP_LINK[$pidx]}"
+            exp_target="${VP_TARGET[$pidx]}"
+            handle_one_link "$hid" "$exp_link" "$exp_target"
+            if [ "$MODE" = "check" ] && [ "$LINK_STATE" = "missing" ]; then
+                printf 'WARN %s: missing skills link %s -> %s\n' "$hid" "$(pretty_path "$exp_link")" "$(pretty_path "$exp_target")"
+                other_missing=1
+                CHECK_RC=1
+            fi
+        done
         if [ "$other_found" -eq 0 ]; then
             if [ "$MODE" = "check" ]; then
                 printf 'OK %s: native skills paths current\n' "$hid"
@@ -601,9 +696,7 @@ EOF_OTHER
             printf 'OK %s: skills links current\n' "$hid"
         fi
     fi
-done <<EOF_RUN
-$HARNESS_ROWS
-EOF_RUN
+done
 
 if [ "$MODE" = "check" ]; then
     exit "$CHECK_RC"
