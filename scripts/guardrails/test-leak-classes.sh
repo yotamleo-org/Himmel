@@ -1936,10 +1936,12 @@ printf '%s\n' '```json' '{"servers":["user-qmd","user-InventedMoonLedger"]}' '``
 printf '%s\n' '{"user-agent":"fixture","user-data":true,"id":"user-InventedMoonLedger"}' > "$r/preferences.json"
 printf '%s\n' '"user-agent": fixture' 'user-data: true' > "$r/preferences.yaml"
 printf '%s\n' '- user-InventedMoonLedger # leak-allow: app-connector test fixture' > "$r/allowed-inventory.txt"
+printf '%s\n' '- user-InventedMoonLedger' > "$r/mcp-inventory"
 printf '%s\n' 'const entries = ["user-InventedMoonLedger"];' > "$r/x-inventory.test.ts"
+printf '%s\n' 'const entries = ["user-InventedMoonLedger"];' > "$r/mcp-tools.test.ts"
 git -C "$r" add . || exit 2
 for target in name-inventory.json:1 name-inventory.yaml:1 name-inventory.toml:1 name-inventory.jsonl:1 \
-    mcp-inventory.tsv:1 flow-list.yml:1 flow-map.yaml:1 dotted.toml:1 profile.toml:1 inline.toml:1 records.json:1 fenced-inventory.md:2; do
+    mcp-inventory.tsv:1 mcp-inventory:1 flow-list.yml:1 flow-map.yaml:1 dotted.toml:1 profile.toml:1 inline.toml:1 records.json:1 fenced-inventory.md:2; do
     scan "$r" --files "${target%:*}"
     if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F "app-connector $target:"; then
         pass "file-scoped server ID rejected at $target"
@@ -1947,7 +1949,7 @@ for target in name-inventory.json:1 name-inventory.yaml:1 name-inventory.toml:1 
         fail "file-scoped server ID missed at $target (rc=$SCAN_RC out=$SCAN_OUT)"
     fi
 done
-for control in preferences.json preferences.yaml allowed-inventory.txt x-inventory.test.ts; do
+for control in preferences.json preferences.yaml allowed-inventory.txt x-inventory.test.ts mcp-tools.test.ts; do
     scan "$r" --files "$control"
     if [ "$SCAN_RC" -eq 0 ]; then
         pass "non-MCP or explicitly allowed content passes in $control"
