@@ -144,7 +144,7 @@ bash scripts/t3/provider-instances.sh --apply --settings-file ~/.t3/userdata/set
 ```
 
 The default `--dry-run` prints a diff and the ids to add to
-`.t3.instance_narrow` in `~/.himmel/config.json`: the `claudeAgent_<profile>` of each current profile,
+`.t3.instance_narrow` in `~/.himmel/config.json`: each `claudeAgent_<profile>` the settings carry,
 each `_relay` copy, and every other enabled non-`claudeAgent` instance in the proposed
 settings (the script never writes that
 file; `guard-t3-thread-tools.sh` refuses bypass instances, ids off the optional
