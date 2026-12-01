@@ -82,6 +82,9 @@ git -C "$repo" checkout -qb feat/fixture || exit 1
 test "$(cd "$repo" && CR_IMPL_FAMILY_SINCE=2000-01-01 node "$module" mode feat/fixture HEAD --default main)" = '{"mode":"family","reason":""}' || exit 1
 test "$(cd "$repo" && CR_IMPL_FAMILY_SINCE=2999-01-01 node "$module" mode feat/fixture HEAD --default main)" = '{"mode":"legacy","reason":""}' || exit 1
 rc=0
+bash "$writer" --model gpt-6.2-sol --source t3:fixture --actor launcher || rc=$?
+test "$rc" -eq 12 || exit 1
+rc=0
 bash "$writer" --model gpt-6.2-sol --source t3:fixture --actor launcher --worktree "$WORK/missing" || rc=$?
 test "$rc" -eq 12 || exit 1
 mkdir -p "$WORK/no-key" || exit 1
