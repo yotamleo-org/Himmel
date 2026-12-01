@@ -180,6 +180,10 @@ check "a refused close makes the run exit 1" 1 "$?"
 check "... and leaves the rows open" 2 "$(open_n PRJ-11)"
 HIMMEL_BUCKET_DIR="$W/none" bash "$P/scripts/proof/run.sh" >/dev/null 2>&1
 check "a station with no bucket exits 0" 0 "$?"
+mkdir -p "$W/empty"
+: > "$W/empty/owed.jsonl"
+HIMMEL_BUCKET_DIR="$W/empty" bash "$P/scripts/proof/run.sh" >/dev/null 2>&1
+check "a ledger with no proof obligation exits 0" 0 "$?"
 HANDOVER_DIR="$W/state" USER_SLUG=tester bash "$P/scripts/proof/run.sh" >/dev/null 2>&1
 check "the bucket is found from the handover root and the user slug" 0 "$(open_n PRJ-11)"
 

@@ -176,8 +176,8 @@ run_all() {
             and ((.kind == "proof" and (.action // "") == "") or (.kind == "step" and .actor == "proof")))]
         | group_by(.key)[] | [.[0].key, (map(select(.kind == "proof")) + map(select(.kind != "proof")) | map(.id + ":" + .kind) | join(" "))]
         | join(" ")' <<< "$ROWS")" || return 1
+    [ -n "$tickets" ] || return 0
     while read -r -a ticket <&3; do
-        [ "${#ticket[@]}" -gt 1 ] || continue
         run_ticket "${ticket[@]}" || failed=1
     done 3<<< "$tickets"
     return "$failed"
