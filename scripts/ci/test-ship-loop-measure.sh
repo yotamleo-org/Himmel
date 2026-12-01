@@ -117,6 +117,10 @@ chmod +x "$RSTUB/gh"
 PATH="$RSTUB:$PATH" SLM_GH_RETRY_SLEEP=0 python3 -I "$FIX/../retry_probe.py" "$SCRIPT" > "$WORK/retry.out" 2>&1
 has "M24 a transient HTTP 502 from gh is retried, not fatal" "$WORK/retry.out" '^RETRY-OK$'
 
+mkdir -p "$WORK/hroot"
+python3 -I "$FIX/../bucket_probe.py" "$SCRIPT" "$WORK/hroot" > "$WORK/bucket.out" 2>&1
+has "M25 the live verdict bucket is <root>/<user>/<repo bucket>" "$WORK/bucket.out" '^BUCKET-OK$'
+
 if [ ! -e "$GHLOG" ]; then ok "M18 the gh stub was never called"; else fail "M18 the gh stub was never called" "gh called: $(head -c 200 "$GHLOG")"; fi
 
 echo "ship-loop-measure: $PASS passed, $FAILN failed"

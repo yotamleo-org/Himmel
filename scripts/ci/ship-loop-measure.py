@@ -253,9 +253,11 @@ query($q: String!, $after: String) {
         return sorted(suites)
 
     def _bucket(self):
-        r = subprocess.run(["bash", "-c", 'source "$1/scripts/lib/handover-path.sh" && handover_root', "_", self.root],
-                           capture_output=True, text=True)
-        if r.returncode or not r.stdout.strip():
+        r = subprocess.run(["bash", "-c",
+                            'source "$1/scripts/lib/handover-path.sh" && source "$1/scripts/lib/go-gate.sh" '
+                            '&& printf "%s/%s" "$(go_resolve_root "$1")" "$(go_verdict_scope "$1")"',
+                            "_", self.root], capture_output=True, text=True)
+        if r.returncode or not r.stdout.strip() or r.stdout.endswith("/"):
             raise SystemExit("handover_root failed: %s" % r.stderr.strip()[:200])
         return r.stdout.strip()
 
