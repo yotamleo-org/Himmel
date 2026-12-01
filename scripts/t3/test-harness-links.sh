@@ -18,8 +18,8 @@ trap 'rm -rf "$T"' EXIT
 
 PASS=0
 FAIL=0
-ok() { PASS=$((PASS + 1)); echo "ok   $1"; }
-bad() { FAIL=$((FAIL + 1)); echo "FAIL $1"; }
+ok() { PASS=$((10#$PASS + 1)); echo "ok   $1"; }
+bad() { FAIL=$((10#$FAIL + 1)); echo "FAIL $1"; }
 expect_eq() {
     if [ "$2" = "$3" ]; then
         ok "$1"

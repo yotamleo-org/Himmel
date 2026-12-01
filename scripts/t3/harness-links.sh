@@ -232,6 +232,7 @@ if [ "$spare_all" -ne 1 ] || [ "$spare_ok" -ne 1 ]; then
     die 2 "expected one ^SPARE=[0-9]+$ line in $MANIFEST_FILE"
 fi
 SPARE="${spare_line#SPARE=}"
+SPARE=$((10#$SPARE))
 
 [ -f "$APPROVED_SCOPE" ] && [ -r "$APPROVED_SCOPE" ] || die 2 "approved user scope not readable: $APPROVED_SCOPE"
 APPROVED_SKILLS="$(jq -er '
@@ -246,7 +247,10 @@ APPROVED_SKILLS="$(jq -er '
 }
 
 is_approved_skill() {
-    [ -n "$APPROVED_SKILLS" ] && printf '%s\n' "$APPROVED_SKILLS" | grep -qxF -- "$1"
+    case $'\n'"$APPROVED_SKILLS"$'\n' in
+        *$'\n'"$1"$'\n'*) return 0 ;;
+    esac
+    return 1
 }
 
 ensure_real_dir_or_absent "$HOME/.agents"
@@ -351,7 +355,7 @@ handle_one_link() {
         apply)
             mkdir -p "$(dirname "$lpath")" || die 2 "cannot create directory for $lpath"
             ln -s "$tpath" "$lpath" || die 2 "cannot create symlink $lpath -> $tpath"
-            CHANGED=$((CHANGED + 1))
+            CHANGED=$((10#$CHANGED + 1))
             LINK_STATE="linked"
             printf 'LINKED %s: %s -> %s\n' "$hid" "$dlink" "$dtarget"
             ;;
@@ -385,7 +389,7 @@ while IFS=$'\t' read -r hid hhome hrules; do
                 case "$MODE" in
                     apply)
                         rm -f "$agy_link" || die 2 "cannot remove own link $agy_link"
-                        CHANGED=$((CHANGED + 1))
+                        CHANGED=$((10#$CHANGED + 1))
                         printf 'WARN antigravity: ~/.agents/skills has %s skills (> SPARE=%s); REMOVED own link ~/.gemini/config/skills\n' "$SKILL_COUNT" "$SPARE"
                         ;;
                     dry-run)
@@ -437,7 +441,7 @@ while IFS=$'\t' read -r hid hhome hrules; do
                     if [ -L "$cl_link" ] && [ "$(readlink "$cl_link")" = "$cl_target" ]; then
                         if [ "$MODE" = "apply" ]; then
                             rm -f "$cl_link" || die 2 "cannot remove unapproved own link $cl_link"
-                            CHANGED=$((CHANGED + 1))
+                            CHANGED=$((10#$CHANGED + 1))
                         fi
                     fi
                     if [ "$MODE" = "check" ]; then
