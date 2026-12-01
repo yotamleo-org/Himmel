@@ -88,5 +88,54 @@ def m33():
     return exits(lambda: live.prs(day, day))
 
 
-for n, f in (("M27", m27), ("M28", m28), ("M29", m29), ("M30", m30), ("M31", m31), ("M32", m32), ("M33", m33)):
+def m34():
+    runs = [{"databaseId": n} for n in range(1000)]
+    live = fake(lambda a: json.dumps(runs))
+    pr = {"createdAt": "2026-11-26T00:00:00Z", "mergedAt": "2026-11-26T01:00:00Z"}
+    return exits(lambda: live.runs([pr]))
+
+
+def m35():
+    def pr(commits, threads):
+        return {"commits": {"totalCount": commits, "nodes": [{}] * 100},
+                "reviewThreads": {"totalCount": threads, "nodes": [{}] * 100}}
+    got = (mod.truncated(pr(101, 100)), mod.truncated(pr(100, 101)), mod.truncated(pr(100, 100)))
+    return got == (True, True, False) or got
+
+
+def m36():
+    cache = os.path.join(work, "attempts")
+    os.makedirs(cache, exist_ok=True)
+    with open(os.path.join(cache, "79.json"), "w") as f:
+        json.dump([{"name": "first-attempt"}], f)
+    live = fake(lambda a: json.dumps({"jobs": ROWS}))
+    live.cache = cache
+    got = live.job_times({"databaseId": 79, "conclusion": "success", "attempt": 2})
+    return got == ROWS or got
+
+
+def m37():
+    rows = [{"name": "shell-unit-shard (2)", "conclusion": "failure"}]
+    got = fake(refuse).failed_suites({"databaseId": 1}, rows, {1})
+    return got is None or got
+
+
+def m38():
+    class Src(object):
+        def jobs(self, run):
+            return None, None
+
+        def job_times(self, run):
+            return [{"name": "fail-fast (1)", "conclusion": "failure"}]
+
+    pr = {"number": 1, "createdAt": "2026-11-26T00:00:00Z", "mergedAt": "2026-11-26T01:00:00Z",
+          "commits": {"totalCount": 0, "nodes": []}}
+    run = {"databaseId": 1, "headSha": "s", "conclusion": "failure",
+           "createdAt": "2026-11-26T00:10:00Z", "updatedAt": "2026-11-26T00:20:00Z"}
+    got = mod.analyse(pr, [run], Src(), {}, {}, {}, set())["red"]
+    return got == 0 or got
+
+
+for n, f in (("M27", m27), ("M28", m28), ("M29", m29), ("M30", m30), ("M31", m31), ("M32", m32), ("M33", m33),
+             ("M34", m34), ("M35", m35), ("M36", m36), ("M37", m37), ("M38", m38)):
     row(n, f)

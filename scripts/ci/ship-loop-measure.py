@@ -218,10 +218,13 @@ query($q: String!, $after: String) {
         while t < hi:
             u = min(t + timedelta(hours=12), hi)
             rng = "%s..%s" % (t.strftime("%Y-%m-%dT%H:%M:%SZ"), u.strftime("%Y-%m-%dT%H:%M:%SZ"))
-            out += json.loads(self.gh(
+            got = json.loads(self.gh(
                 "run", "list", "--repo", self.repo, "--workflow", "ci.yml", "--event", "pull_request",
                 "--created", rng, "--limit", "1000",
                 "--json", "databaseId,headBranch,headSha,status,conclusion,createdAt,startedAt,updatedAt,attempt"))
+            if len(got) >= 1000:
+                raise SystemExit("run list %s returned its 1000 limit: the slice is truncated" % rng)
+            out += got
             t = u
         seen, uniq = set(), []
         for r in out:
@@ -230,25 +233,28 @@ query($q: String!, $after: String) {
                 uniq.append(r)
         return uniq
 
-    def _job_rows(self, rid):
-        """One completed run's job rows, from the --cache dir when it has them."""
-        cp = os.path.join(self.cache, "%s.json" % rid) if self.cache else None
+    def _job_rows(self, rid, attempt):
+        """One completed run's job rows, from the --cache dir when it has them. A rerun keeps its run id, so a
+        later attempt has its own cache file."""
+        name = "%s-a%d.json" % (rid, attempt) if attempt > 1 else "%s.json" % rid
+        cp = os.path.join(self.cache, name) if self.cache else None
         if cp and os.path.exists(cp):
             with open(cp) as f:
                 return json.load(f)
         rows = json.loads(self.gh("run", "view", str(rid), "--repo", self.repo, "--json", "jobs"))["jobs"]
         if cp:
             os.makedirs(self.cache, exist_ok=True)
-            with open(cp + ".tmp", "w") as f:
+            tmp = "%s.%d.tmp" % (cp, os.getpid())
+            with open(tmp, "w") as f:
                 json.dump(rows, f)
-            os.replace(cp + ".tmp", cp)
+            os.replace(tmp, cp)
         return rows
 
     def job_times(self, run):
         """Job rows of any completed run, for heavy-job minutes."""
         rid = run["databaseId"]
         if rid not in self._jobs:
-            self._jobs[rid] = self._job_rows(rid) if run.get("conclusion") else None
+            self._jobs[rid] = self._job_rows(rid, run.get("attempt") or 1) if run.get("conclusion") else None
         return self._jobs[rid]
 
     def jobs(self, run):
@@ -266,7 +272,9 @@ query($q: String!, $after: String) {
             return None
         suites = set()
         for j in rows:
-            if j.get("conclusion") == "failure" and j.get("name", "").startswith("shell-unit-shard") and j.get("databaseId"):
+            if j.get("conclusion") == "failure" and j.get("name", "").startswith("shell-unit-shard"):
+                if not j.get("databaseId"):
+                    return None
                 try:
                     log = self.gh("api", "--allow-escape-sequences",
                                   "repos/%s/actions/jobs/%s/logs" % (self.repo, j["databaseId"]))
@@ -376,7 +384,7 @@ def is_superseded(r, runs):
 
 def is_red(r, jobs):
     """Red: a run with a failed job other than a fail-fast twin (a run with no job rows is red when it failed)."""
-    if jobs is None:
+    if not jobs:
         return r.get("conclusion") == "failure"
     return any(j.get("conclusion") == "failure" and not j.get("name", "").startswith("fail-fast") for j in jobs)
 
@@ -502,15 +510,21 @@ def unread_nontest_lines(files):
     return nontest + (test if test > TEST_LINES_UNCOUNTED_UP_TO else 0)
 
 
+def truncated(pr):
+    """The PR search returns at most 100 commits and 100 review threads."""
+    return any((pr.get(k) or {}).get("totalCount", 0) > 100 for k in ("commits", "reviewThreads"))
+
+
 def analyse(pr, runs, src, verdicts, ready, requests, red_ids):
     n = pr["number"]
     created, merged = parse_ts(pr["createdAt"]), parse_ts(pr["mergedAt"])
     info, heads = [], []
     for r in runs:
         rows, suites = src.jobs(r)
+        times = src.job_times(r)
         info.append({"r": r, "id": r["databaseId"], "sha": r["headSha"], "jobs": rows, "suites": suites,
-                     "times": src.job_times(r),
-                     "sup": is_superseded(r, runs), "red": is_red(r, rows), "wall": run_wall_s(r)})
+                     "times": times,
+                     "sup": is_superseded(r, runs), "red": is_red(r, times), "wall": run_wall_s(r)})
         if r["headSha"] not in heads:
             heads.append(r["headSha"])
     for i in info:
@@ -696,6 +710,10 @@ def report(results, src, args, cut, until, requests):
     emit("WINDOW %s cut=%s prs=%d" % (args.window or "next=%s after=%s" % (args.next, args.after),
                                       cut.strftime("%Y-%m-%dT%H:%M:%SZ"), len(results)))
     emit("PRS: %s" % fmt_ranges([p["n"] for p in results]))
+    cut_off = [p["n"] for p in results if truncated(p["pr"])]
+    if cut_off:
+        emit("TRUNCATED prs=%s: past 100 commits or review threads, so strict round trips and cr_threads "
+             "may be undercounted" % fmt_ranges(cut_off))
     for p in results:
         emit("PR %d created=%s merged=%s runs=%d heads=%d success=%d cancelled=%d red=%d superseded=%d "
              "verdicts=%d nogo=%d same_head=%d rt_strict=%d rt_loose=%d first_green=%s first_ready=%s "
@@ -792,7 +810,7 @@ def main(argv):
     ap.add_argument("--prs", help="PR number ranges, e.g. '5699, 5722, 5728-5729'")
     ap.add_argument("--bundle", help="read only prs.json, runs.json, jobs/, verdicts/, docs/, ledger.jsonl from this dir")
     ap.add_argument("--tsv", help="write the per-PR rows here")
-    ap.add_argument("--cache", help="a directory holding each cancelled run's job rows, so a rerun after a gh rate limit resumes")
+    ap.add_argument("--cache", help="a directory holding each completed run's job rows, so a rerun after a gh rate limit resumes")
     ap.add_argument("--regime-cut", default=PR_5941_MERGE, help="ISO instant; default PR 5941's merge")
     ap.add_argument("--repo", help="owner/name; default: the repository gh resolves for this checkout")
     ap.add_argument("--suite-sample", type=int, default=30,

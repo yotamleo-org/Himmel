@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# scripts/ci/test-ship-loop-measure.sh — rows M1-M33 for scripts/ci/ship-loop-measure.py (slice S0 of the ship-loop gate graph).
+# scripts/ci/test-ship-loop-measure.sh — rows M1-M38 for scripts/ci/ship-loop-measure.py (slice S0 of the ship-loop gate graph).
 #
 # Rows M1-M23 run the script with --bundle over scripts/ci/fixtures/ship-loop-measure/bundle
 # (PRs 9001-9006) with a `gh` stub first on PATH that records a call and exits 99, so
-# row M18 can assert the bundle path never reached GitHub. Rows M24-M33 are live-mode
+# row M18 can assert the bundle path never reached GitHub. Rows M24-M38 are live-mode
 # probes beside the bundle. SLM_SCRIPT points the suite at a scratch copy of the script
 # (the negative-control run).
 #
@@ -39,6 +39,7 @@ GHLOG="$WORK/gh-called"
 mkdir -p "$STUB"
 printf '#!/bin/sh\necho "$@" >> "%s"\nexit 99\n' "$GHLOG" > "$STUB/gh"
 chmod +x "$STUB/gh"
+[ -x "$STUB/gh" ] || { echo "FAIL setup: no gh stub"; exit 1; }
 
 PASS=0
 FAILN=0
@@ -135,6 +136,11 @@ has "M30 unread lines skip the paths only main changed after the judged head" "$
 has "M31 a compare cut at 300 files is unknown" "$WORK/live.out" '^M31-OK$'
 has "M32 an unresolvable git common dir is fatal, not an empty ledger" "$WORK/live.out" '^M32-OK$'
 has "M33 a PR search past 1000 results is fatal, not truncated" "$WORK/live.out" '^M33-OK$'
+has "M34 a full 1000-run slice is fatal, not truncated" "$WORK/live.out" '^M34-OK$'
+has "M35 a PR past 100 commits or review threads is flagged truncated" "$WORK/live.out" '^M35-OK$'
+has "M36 a rerun attempt does not reuse the first attempt's cached job rows" "$WORK/live.out" '^M36-OK$'
+has "M37 a failed shard with no job id is unread" "$WORK/live.out" '^M37-OK$'
+has "M38 red is read from job rows: a lone fail-fast failure is not red" "$WORK/live.out" '^M38-OK$'
 
 if [ ! -e "$GHLOG" ]; then ok "M18 the gh stub was never called"; else fail "M18 the gh stub was never called" "gh called: $(head -c 200 "$GHLOG")"; fi
 
