@@ -231,9 +231,13 @@ done
 for t in pull_request_merge pull_request_create pull_request_review; do echo "PRF ran: $t (refused rows)"; done
 run_codex pull_request_merge "$PRM1" deny "PRD-1 direct-server pull_request_merge denied" t3-pr-route mcp__t3_code_direct__
 run_codex pull_request_create "$PRC1" deny "PRD-2 direct-server pull_request_create denied" t3-pr-route mcp__t3_code_direct__
+run_codex t3_mcp_server_update '{}' deny "PRF MCP server update refused by policy" 'mcp-policy: refusing'
+run_codex t3_mcp_server_update '{}' deny "PRF direct-server MCP server update refused by policy" 'mcp-policy: refusing' mcp__t3_code_direct__
+run_antigravity t3_mcp_server_update '{}' deny "PRF MCP server update refused by policy" 'mcp-policy: refusing'
+echo "PRF ran: t3_mcp_server_update (policy refusal rows)"
 
 for tool in $(jq -r '.servers["t3-code"].tools | keys[]' "$POLICY"); do
-    case "$tool" in pull_request_create | pull_request_review | pull_request_merge | unwatch_pull_request) continue ;; esac
+    case "$tool" in pull_request_create | pull_request_review | pull_request_merge | unwatch_pull_request | t3_mcp_server_update) continue ;; esac
     for id in $HARNESS_IDS; do
         run_harness "$id" "$tool" '{"number":7}' allow "PRF $tool allowed"
     done
