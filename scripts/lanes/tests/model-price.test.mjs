@@ -1010,9 +1010,9 @@ test('validate-no-source-reread: neither validation path touches the projection 
 }));
 
 const ACTIVE = [
-  ['claude-opus-5', 4, 20, 0.20, 5, 8],
-  ['claude-sonnet-5', 2, 10, 0.10, 2.50, 4],
-  ['claude-fable-5', 8, 40, 0.20, 10, 16],
+  ['claude-opus-5', 5, 25, 0.50, 6.25, 10],
+  ['claude-sonnet-5', 2, 10, 0.20, 2.50, 4],
+  ['claude-fable-5', 10, 50, 1, 12.50, 20],
   ['claude-mythos-5-2', 8, 40, 0.20, 10, 16],
   ['claude-mythos-5-1', 10, 50, 0.25, 12.50, 20],
   ['claude-opus-4-8', 5, 25, 0.50, 6.25, 10],
@@ -1024,9 +1024,7 @@ const ACTIVE = [
   ['gpt-5.4-nano', 0.20, 1.25, 0.02, 0.20, 0.20],
   ['gpt-5-mini', 0.25, 2, 0.025, 0.25, 0.25],
   ['gpt-5-nano', 0.05, 0.40, 0.005, 0.05, 0.05],
-  ['gemini-pro-orchestrator-neon', 3, 15, 0.15, 3, 3],
-  ['gemini-pro-orchestrator-argon', 4, 20, 0.20, 4, 4],
-  ['gemini-pro-orchestrator', 4, 20, 0.20, 4, 4],
+  ['gemini-3.5-flash-lite', 0.30, 2.50, 0.03, 0.30, 0.30],
   ['gemini-3.5-flash', 1.50, 9, 0.15, 1.50, 1.50],
   ['grok-4.6', 4, 12, 1, 4, 4],
   ['grok-4.5', 4, 12, 0.60, 4, 4],
@@ -1050,14 +1048,21 @@ const rateOf = (model, promptTokens) => {
 test('a longer, more specific model id wins over its shorter prefix', () => {
   assert.deepEqual(rateOf('claude-fable-5-1'), [10, 50, 0.25]);
   assert.deepEqual(rateOf('claude-fable-5-2'), [8, 40, 0.20]);
-  assert.deepEqual(rateOf('claude-fable-5'), [8, 40, 0.20]);
+  assert.deepEqual(rateOf('claude-fable-5'), [10, 50, 1]);
   assert.deepEqual(rateOf('claude-opus-5-5'), [4, 20, 0.20]);
+  assert.deepEqual(rateOf('claude-sonnet-5-5'), [2, 10, 0.10]);
   assert.deepEqual(rateOf('grok-4.7-build-fast'), [6, 18, 1.50]);
   assert.deepEqual(rateOf('grok-4.7'), [4, 12, 1]);
-  assert.deepEqual(rateOf('gemini-pro-orchestrator-neon'), [3, 15, 0.15]);
-  assert.deepEqual(rateOf('gemini-pro-orchestrator'), [4, 20, 0.20]);
-  assert.deepEqual(rateOf('composer-2.5-fast'), [3, 15, 0.50]);
+  assert.deepEqual(rateOf('gemini-3.5-flash-lite'), [0.30, 2.50, 0.03]);
+  assert.deepEqual(rateOf('gemini-3.5-flash'), [1.50, 9, 0.15]);
+  assert.deepEqual(rateOf('composer-2.5-fast-xhigh'), [3, 15, 0.50]);
   assert.deepEqual(rateOf('composer-2.5'), [0.50, 2.50, 0.20]);
+});
+
+test('an Antigravity orchestrator pair has no list price and stays unpriced', () => {
+  for (const id of ['gemini-pro-orchestrator', 'gemini-pro-orchestrator-neon', 'gemini-pro-orchestrator-argon']) {
+    assert.ok(!priceFor(id, rows), `${id} is priced`);
+  }
 });
 
 test('xAI and Gemini 3.1 Pro tiers switch at 200,000 prompt tokens', () => {

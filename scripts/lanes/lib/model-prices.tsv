@@ -28,27 +28,36 @@
 # Further sources, each read 2026-12-01:
 # claude-mythos-*, claude-opus-4-*, claude-sonnet-4-6, claude-haiku-4-5, and the bare claude-opus-5, claude-sonnet-5 and
 #   claude-fable-5 rows: the Anthropic pricing page above. A dated or aliased id falls to the bare row only when no
-#   longer prefix above it matches, so the -5-5, -5-2 and -5-1 rows stay first. Cache multipliers are 0.05x read on
-#   Opus 5 and Sonnet 5, 0.025x on Fable 5 and Mythos 5, 0.1x on the 4.x models (5m write 1.25x, 1h write 2x).
+#   longer prefix above it matches, so the -5-5, -5-2 and -5-1 rows stay first. Cache multipliers are 0.025x read on
+#   Mythos 5.2 and 5.1, and the page's standard 0.1x on Opus 5, Sonnet 5, Fable 5 and the 4.x models (5m write 1.25x,
+#   1h write 2x).
 # gpt-daybreak-blue-latest, gpt-5.4-mini, gpt-5.4-nano, gpt-5-mini, gpt-5-nano: the OpenAI pricing page above, Standard
 #   speed. The 5.x models cache automatically with no write fee, so both write columns hold the input rate.
-# gemini-pro-orchestrator-neon, gemini-pro-orchestrator-argon, gemini-pro-orchestrator, gemini-3.1-pro, gemini-3.5-flash:
-#   the Google pricing page above, paid Standard tier. Implicit caching has no write charge, so both write columns hold
-#   the input rate. Gemini 3.1 Pro is tiered: the first row (7th column 200000) prices a prompt of 200K tokens or fewer,
-#   the second a larger one.
-# grok-*: xAI pricing page https://docs.x.ai/docs/models. Long context starts at 200,000 prompt tokens, so the
-#   short-context row holds 199999 in the 7th column. Implicit caching has no write surcharge, so both write columns
-#   hold the input rate. grok-4.7-build-fast precedes grok-4.7 so the longer prefix wins.
-# composer-2.5-fast, composer-2.5: Grok Build. composer-2.5-fast ($3 / $15 / $0.50, Fast tier) precedes composer-2.5
-#   ($0.50 / $2.50 / $0.20, Standard tier) so the longer prefix wins. No cache-write fee, so both write columns hold
-#   the input rate.
+# gemini-3.1-pro, gemini-3.5-flash-lite: vendor price, the Google pricing page above, paid Standard tier. Implicit
+#   caching has no write charge, so both write columns hold the input rate. Gemini 3.1 Pro is tiered: the first row
+#   (7th column 200000) prices a prompt of 200K tokens or fewer, the second a larger one. The flash-lite row precedes
+#   gemini-3.5-flash so the longer prefix wins.
+# The Antigravity gemini-pro-orchestrator* ids are planner and executor pairs with no published per-token price, so
+#   they have no row and stay UNPRICED.
+# grok-4.7, grok-4.6, grok-4.5: vendor price, the xAI pricing page https://docs.x.ai/docs/models. Long context starts
+#   at 200,000 prompt tokens, so the short-context row holds 199999 in the 7th column. Implicit caching has no write
+#   surcharge, so both write columns hold the input rate.
+# gemini-3.5-flash, grok-4.7-build-fast, composer-2.5-fast, composer-2.5: Cursor-billed (Grok Build) price, not a
+#   model vendor's API list price: https://docs.grok.com/build/agents-window/models-and-pricing . The page charges no
+#   cache write on them, so both write columns hold the input rate.
+#   gemini-3.5-flash: the line "Gemini 3.5 Flash" under "Older models"; the Google pricing page lists no such model.
+#   grok-4.7-build-fast: the first row is the line "Grok 4.7 (Fast)", the second "Grok 4.7 500k (Fast)". That page
+#   names no token boundary; the 199999 is the xAI page's 200,000 long-context threshold. It precedes grok-4.7 so the
+#   longer prefix wins.
+#   composer-2.5-fast and composer-2.5: the lines "Composer 2.5 (Fast)" and "Composer 2.5". The fast row precedes the
+#   standard row so the longer prefix wins.
 claude-opus-5-5	4	20	0.20	5	8
-claude-opus-5	4	20	0.20	5	8
+claude-opus-5	5	25	0.50	6.25	10
 claude-sonnet-5-5	2	10	0.10	2.50	4
-claude-sonnet-5	2	10	0.10	2.50	4
+claude-sonnet-5	2	10	0.20	2.50	4
 claude-fable-5-2	8	40	0.20	10	16
 claude-fable-5-1	10	50	0.25	12.50	20
-claude-fable-5	8	40	0.20	10	16
+claude-fable-5	10	50	1	12.50	20
 claude-mythos-5-2	8	40	0.20	10	16
 claude-mythos-5-1	10	50	0.25	12.50	20
 claude-opus-4-8	5	25	0.50	6.25	10
@@ -77,11 +86,9 @@ gemini-4-carbon	4	20	0.20	4	4
 gemini-4-argon	4	20	0.20	4	4
 gemini-4-hydrogen	1.50	7.50	0.075	1.50	1.50
 gemini-3.8-flash	0.75	3.75	0.075	0.75	0.75
-gemini-pro-orchestrator-neon	3	15	0.15	3	3
-gemini-pro-orchestrator-argon	4	20	0.20	4	4
-gemini-pro-orchestrator	4	20	0.20	4	4
 gemini-3.1-pro	2	12	0.20	2	2	200000
 gemini-3.1-pro	4	18	0.40	4	4
+gemini-3.5-flash-lite	0.30	2.50	0.03	0.30	0.30
 gemini-3.5-flash	1.50	9	0.15	1.50	1.50
 grok-4.7-build-fast	4	12	1	4	4	199999
 grok-4.7-build-fast	6	18	1.50	6	6

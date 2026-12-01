@@ -127,13 +127,13 @@ check "malformed: TOTAL line is all-zero with no surviving rows" \
 # session-a: 2 calls x (input=1000,cache_read=3000,cache_creation=500,output=200)
 # session-b: 3 calls x (input=500,cache_read=1000,cache_creation=0,output=100)
 # -> input=3.5k cache-read=9.0k cache-create=1.0k output=0.7k
-#    cost-eq = 3500*1 + 9000*0.05 + 1000*1.25 + 700*5 = 8700 -> "8.7k"
+#    cost-eq = 3500*1 + 9000*0.1 + 1000*1.25 + 700*5 = 9150 -> "9.2k"
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/agg-burn/totals"
 TOTALS_OUT=$("$AGG_BURN" --since 2026-01-01T00:00:00Z 2>/dev/null)
 check_exit "totals: exits 0" "$?" "0"
 check "totals: cross-session TOTAL cost-eq line" \
     "$(printf '%s\n' "$TOTALS_OUT" | grep '^TOTAL cache-read=')" \
-    "TOTAL cache-read=9.0k cache-create=1.0k input=3.5k output=0.7k cost-eq=8.7k"
+    "TOTAL cache-read=9.0k cache-create=1.0k input=3.5k output=0.7k cost-eq=9.2k"
 
 # --- (j) TOTAL sums mix sub-1000 (exact) and >=1000 per-session
 # magnitudes and must sum the EXACT raw counts (worker-burn.sh --raw), not
@@ -153,13 +153,13 @@ check "totals: cross-session TOTAL cost-eq line" \
 #   cache-read = 567 + 1800 + 3456 = 5823 -> 5.823 -> 5.8k
 #   cache-create = 89 + 1400 + 1234 = 2723 -> 2.723 -> 2.7k
 #   output     = 345 + 1200 + 4567 = 6112 -> 6.112 -> 6.1k
-#   cost-eq = 4179*1 + 5823*0.05 + 2723*1.25 + 6112*5 = 38433.90 -> 38.4k
+#   cost-eq = 4179*1 + 5823*0.1 + 2723*1.25 + 6112*5 = 38725.05 -> 38.7k
 export SCORECARD_PROJECTS_DIR="$HERE/fixtures/agg-burn/totals-mixed"
 MIXED_OUT=$("$AGG_BURN" --since 2026-01-01T00:00:00Z 2>/dev/null)
 check_exit "totals-mixed: exits 0" "$?" "0"
 check "totals-mixed: TOTAL line sums exact raw counts, not per-session rounded" \
     "$(printf '%s\n' "$MIXED_OUT" | grep '^TOTAL cache-read=')" \
-    "TOTAL cache-read=5.8k cache-create=2.7k input=4.2k output=6.1k cost-eq=38.4k"
+    "TOTAL cache-read=5.8k cache-create=2.7k input=4.2k output=6.1k cost-eq=38.7k"
 
 # --- (k) an unreadable subtree / transcript must FAIL LOUDLY, not
 # yield a successful-looking partial total. A plain `find ... 2>/dev/null
