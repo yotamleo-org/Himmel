@@ -184,7 +184,7 @@ EOF
     unset HOUSEKEEPING_DIGEST_SECS
     rm -f "$STUB/urgent" "$STUB/samples"
     I="$(new_inbox defaultwindow)"
-    timeout 3 bash "$WAIT" "$I" --workers N1.md > "$WORK/default.out" 2> "$WORK/default.err"; digest_rc=$?
+    timeout 10 bash "$WAIT" "$I" --workers N1.md > "$WORK/default.out" 2> "$WORK/default.err"; digest_rc=$?
     check '(8197) the default window buffers housekeeping instead of waking at once' '124:0:yes' "$digest_rc:$(grep -c '^WAKE ' "$WORK/default.out"):$([ -s "$I.wait.housekeeping" ] && echo yes)"
     printf '%s\n' 'status-sweep status-sweep moved=1 wake=1' >> "$I.wait.housekeeping"
     printf '%s\n' "$(( $(date +%s) - 901 ))" > "$I.wait.housekeeping.since"
