@@ -9,8 +9,12 @@
 # `bus unread`, inbox file vs its byte cursor) and, once mail has sat unread for
 # --grace seconds (a busy session's hook consumes it first), types ONE fixed
 # sentence plus Enter into its konsole through
-# org.kde.konsole.Session.sendText. The sentence is a constant with no digit:
-# message content never reaches the terminal, so a message cannot type commands.
+# org.kde.konsole.Session.sendText. The only submitted lines are the fixed
+# read-mail sentence and a locally rendered, validated /compact instruction
+# for an accepted checkpoint. Mail content never supplies any terminal text.
+# --compact-dir, --compact-doc and --compact-worktree bind the optional
+# checkpoint route to a single worker launch. After its compaction, the fixed
+# sentence starts a turn if no background task will notify the worker.
 # One wake per streak, again every --rewake seconds while mail stays unread, at most
 # --max-wakes (default 5) per unread set: a worker that cannot read its mail (over
 # the context fill line, finished) would otherwise be re-woken every --rewake seconds
@@ -67,6 +71,7 @@ BUS="${BUS_WAKER_BUS:-$HERE/../../marketplace/plugins/himmel-bus/bin/bus}"
 PROC="${BUS_WAKER_PROC:-/proc}"
 BUS_ROOT="${BUS_WAKER_BUS_ROOT:-${XDG_STATE_HOME:-${HOME:-/nonexistent}/.local/state}/himmel/bus}"
 NAME="" SERVICE="" SESSION="" PID="" POLL=5 GRACE=20 REWAKE=120 MAX=0 MAX_WAKES=5
+COMPACT_DIR="" COMPACT_DOC="" COMPACT_WORKTREE=""
 while [ $# -gt 0 ]; do
     [ $# -ge 2 ] || { echo "bus-idle-waker: $1 needs a value" >&2; exit 64; }
     case "$1" in
@@ -79,6 +84,9 @@ while [ $# -gt 0 ]; do
         --rewake) REWAKE="${2:-}"; shift 2 ;;
         --max-polls) MAX="${2:-}"; shift 2 ;;
         --max-wakes) MAX_WAKES="${2:-}"; shift 2 ;;
+        --compact-dir) COMPACT_DIR="$2"; shift 2 ;;
+        --compact-doc) COMPACT_DOC="$2"; shift 2 ;;
+        --compact-worktree) COMPACT_WORKTREE="$2"; shift 2 ;;
         *) echo "bus-idle-waker: unknown argument: $1" >&2; exit 64 ;;
     esac
 done
@@ -211,7 +219,7 @@ named_target() { # exactly one process, the session's or up to 3 levels below it
         for p in $layer; do
             num "$p" || continue
             [ "$level" -eq 0 ] || in_foreground "$p" || continue
-            if is_named_claude "$p"; then matches=$((matches + 1)); fi
+            if is_named_claude "$p"; then matches=$((matches + 1)); named_pid="$p"; fi
             next="$next $(cat "$PROC/$p"/task/*/children 2>/dev/null)" # swallow-ok: no children file = a leaf, nothing below it to match
         done
         layer="$next"
@@ -239,12 +247,185 @@ at_prompt() { # the screen shows the idle, empty input box (a bare ❯ line betw
         }'
 }
 
+WAKE_TEXT='You have unread himmel messages: call mcp__himmel-bus__read now.'
+type_line() {
+    konsole sendText "$1"
+    sleep 0.3
+    konsole sendText $'\r'
+}
+
+compact_named_target() {
+    local sid="$1" arg
+    named_target
+    in_foreground "$named_pid" || return 1
+    while IFS= read -r -d '' arg; do
+        if [ "$arg" = --session-id ]; then
+            IFS= read -r -d '' arg && [ "$arg" = "$sid" ]
+            return
+        fi
+    done 2>/dev/null < "$PROC/$named_pid/cmdline"
+    return 1
+}
+
+if [ -n "$COMPACT_DIR" ]; then
+    . "$HERE/../lanes/lib/context-defaults.sh"
+    . "$HERE/../lib/git-clean.sh"
+    . "$HERE/../lib/prim.sh"
+    . "$HERE/../lib/result.sh"
+fi
+
+compact_has_wake() {
+    jq -nRr --argjson boundary "$2" '
+        reduce inputs as $input ({offset:0, tasks:{}, waking:false};
+            .offset as $offset | .offset += ($input | utf8bytelength + 1) |
+            ($input | fromjson? // {}) as $row |
+            reduce [($row.toolUseResult | objects | (.backgroundTaskId // .taskId) | strings)][] as $id
+                (. ; .tasks[$id] = true) |
+            reduce ([($row.toolUseResult | objects | .task_id | strings)]
+                + [(if $row.type == "user" then $row.message.content
+                    elif $row.type == "queue-operation" then $row.content
+                    elif $row.type == "attachment" then $row.attachment.prompt else empty end)
+                    | strings | split("<task-notification>")[1:][] | select(contains("<status>"))
+                    | capture("<task-id>(?<id>[^<]+)</task-id>").id])[] as $id
+                (. ; del(.tasks[$id]) | if $offset > $boundary then .waking = true else . end) |
+            if $offset > $boundary and $row.type == "assistant" and $row.isSidechain != true
+                then .waking = true else . end)
+        | if .waking or (.tasks | length > 0) then "yes" else "no" end
+    ' "$1"
+}
+
+compact_git_matches() {
+    run_or_unknown git_clean -C "$COMPACT_WORKTREE" rev-parse --show-toplevel 2>/dev/null &&
+        [ "$RESULT_OUT" = "$COMPACT_WORKTREE" ] &&
+        run_or_unknown git_clean -C "$COMPACT_WORKTREE" rev-parse HEAD 2>/dev/null &&
+        [ "$RESULT_OUT" = "$1" ] &&
+        run_or_unknown git_clean -C "$COMPACT_WORKTREE" symbolic-ref --short HEAD 2>/dev/null &&
+        [ "$RESULT_OUT" = "$2" ]
+}
+
+read_compact_request() {
+    jq -er --arg doc "$COMPACT_DOC" --argjson now "$1" '
+        select(.doc == $doc
+            and (.session | strings | test("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"))
+            and (.head | strings | test("^[a-f0-9]{40}$"))
+            and (.branch | strings | length > 0)
+            and (.boundary | type == "number" and . >= -1 and floor == .)
+            and (.written_at | type == "number" and floor == . and . <= $now and . > ($now - 3600)))
+        | [.session, .doc, .branch, .head, .boundary] | @tsv
+    ' "$2"
+}
+
+compact_step() {
+    local request="$COMPACT_DIR/request.json" fields sid doc branch head boundary
+    local file transcript="" now latest ticket state prior checkpoint claim line status
+    if ! context_defaults_enabled || [ -L "$request" ]; then
+        rm -f -- "$request"
+        return 5
+    fi
+    now="$(date +%s)" || return 5
+    if ! run_or_unknown read_compact_request "$now" "$request" 2>/dev/null; then
+        rm -f -- "$request"
+        return 5
+    fi
+    fields="$RESULT_OUT"
+    IFS=$'\t' read -r sid doc branch head boundary <<< "$fields"
+    claim="$COMPACT_DIR/claim.$head"
+    if ! compact_git_matches "$head" "$branch" ||
+        { [ -d "$claim" ] && [ ! -f "$claim/sent" ]; }; then
+        rm -f -- "$request"
+        return 5
+    fi
+    [ -d "$claim" ] || at_prompt || return 5
+    for file in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"/*/"$sid.jsonl"; do
+        [ -f "$file" ] || continue
+        [ -z "$transcript" ] || return 5
+        transcript="$file"
+    done
+    [ -n "$transcript" ] && [ -r "$transcript" ] || return 5
+    latest="$({ grep -bF 'compact_boundary' "$transcript" || [ "$?" -eq 1 ]; } |
+        jq -Rr 'capture("^(?<offset>[0-9]+):(?<row>.*)$") |
+            select(.row | fromjson? | .type == "system" and .subtype == "compact_boundary" and .isSidechain == false) | .offset' |
+        tail -n 1)" || return 5
+    latest="${latest:--1}"
+    if [ "$latest" != "$boundary" ]; then
+        if [ -f "$claim/sent" ] && [ "$latest" -gt "$boundary" ]; then
+            status="$(compact_has_wake "$transcript" "$latest")" || return 5
+            if [ "$status" = no ]; then
+                at_prompt || return 5
+                compact_named_target "$sid" || return 5
+                at_prompt && context_defaults_enabled || return 5
+                rm -f -- "$request" || return 5
+                type_line "$WAKE_TEXT"
+                return 0
+            fi
+        fi
+        rm -f -- "$request"
+        return 5
+    fi
+    [ ! -d "$claim" ] || return 5
+    [[ $branch =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,149}$ &&
+        $doc =~ ^/[A-Za-z0-9._/-]{1,249}$ &&
+        $COMPACT_WORKTREE =~ ^/[A-Za-z0-9._/-]{1,249}$ ]] || return 5
+    [[ ${doc##*/} =~ ^([A-Z][A-Z0-9]{0,15}-[0-9]{1,10})- ]] || return 5
+    ticket=${BASH_REMATCH[1]}
+    checkpoint="$(awk '/^## / { results = ($0 ~ /^## (Results|Chief Rulings|Console Rulings)([[:space:]]|$)/) }
+        results && /^- [0-9][0-9]:[0-9][0-9] LIVE (— |– |- )?CHECKPOINT / { line = $0 }
+        END { print line }' "$doc")" || return 5
+    case "$checkpoint" in
+        *" CHECKPOINT $head pushed"|*" CHECKPOINT \`$head\` pushed") state=pushed ;;
+        *" CHECKPOINT $head clean"|*" CHECKPOINT \`$head\` clean") state=clean ;;
+        *) return 5 ;;
+    esac
+    run_or_unknown git_clean -C "$COMPACT_WORKTREE" for-each-ref --format='%(upstream)' --count=1 "refs/heads/$branch" || return 5
+    prior="$RESULT_OUT"
+    if [ -n "$prior" ]; then
+        run_or_unknown git_clean -C "$COMPACT_WORKTREE" rev-parse --verify "$prior" || return 5
+        prior="$RESULT_OUT"
+    fi
+    if [ "$prior" != "$head" ]; then
+        [ "$state" = clean ] && git_clean -C "$COMPACT_WORKTREE" merge-base --is-ancestor HEAD refs/remotes/origin/main || return 5
+    fi
+    status="$(git_clean -C "$COMPACT_WORKTREE" status --porcelain)" || return 5
+    [ -z "$status" ] || return 5
+    line="/compact Keep worker role, $ticket, branch $branch, worktree $COMPACT_WORKTREE, HEAD $head $state. Keep review-owed marker, open findings and remaining steps in order. Nonce location: Token and console in $doc. Honor the restored chief and generation."
+    [ "${#line}" -le 600 ] || return 5
+    status=0
+    bash "$HERE/chief-kit/live-subagents.sh" --session "$sid" >/dev/null 2>&1 || status=$?
+    if [ "$status" -ne 0 ]; then
+        if [ "$status" -ne 1 ] && mkdir "$COMPACT_DIR/unknown.$head" 2>/dev/null; then
+            echo "bus-idle-waker: subagent liveness unknown for checkpoint $head, no compact sent" >&2
+        fi
+        return 5
+    fi
+    compact_named_target "$sid" || return 5
+    compact_git_matches "$head" "$branch" || return 5
+    status="$(git_clean -C "$COMPACT_WORKTREE" status --porcelain)" || return 5
+    [ -z "$status" ] || return 5
+    at_prompt && context_defaults_enabled || return 5
+    mkdir -- "$claim" || return 5
+    type_line "$line"
+    : > "$claim/sent"
+}
+
 since=0 last=0 polls=0 wakes=0 prev_n=-1 cap_tip=""
 while :; do
     polls=$((polls + 1))
     if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
         echo "bus-idle-waker: konsole pid $PID gone, stopping: $NAME" >&2
         exit 0
+    fi
+    if [ -n "$COMPACT_DIR" ] && { [ -f "$COMPACT_DIR/request.json" ] || [ -L "$COMPACT_DIR/request.json" ]; } &&
+        context_compact_dir_ok "$COMPACT_DIR"; then
+        compact_rc=0
+        with_lock "$COMPACT_DIR/lock" compact_step || compact_rc=$?
+        case "$compact_rc" in
+            0)
+                [ "$MAX" -gt 0 ] && [ "$polls" -ge "$MAX" ] && exit 0
+                sleep "$POLL"
+                continue ;;
+            5) ;;
+            *) exit "$compact_rc" ;;
+        esac
     fi
     unread
     n="$UNREAD_N"
@@ -276,9 +457,7 @@ while :; do
             # a dialog can open between the first read and the keystroke: read the screen again right before sending
             if at_prompt; then
                 # the TUI treats a \r glued to pasted text as part of the paste, so the Enter is its own call
-                konsole sendText "You have unread himmel messages: call mcp__himmel-bus__read now."
-                sleep 0.3
-                konsole sendText $'\r'
+                type_line "$WAKE_TEXT"
                 last="$now"
                 wakes=$((wakes + 1))
                 if [ "$wakes" -ge "$MAX_WAKES" ]; then

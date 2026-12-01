@@ -194,6 +194,7 @@ for needle in "90 %" "$DIR/HIMMEL-9-N77b-thing-2026-10-06-RESUME.md" T-chief \
         *) bad "deny text lacks '$needle' - got: $reason" ;;
     esac
 done
+
 case "$reason" in
     *'"BLOCKED — context 90 %, RESUME written: <path>"'*) ok "handoff ends with a BLOCKED marker naming its successor, which keeps the lock" ;;
     *) bad "handoff must name its successor in a final BLOCKED marker, not a WRAPPED that frees every tool" ;;
@@ -553,6 +554,60 @@ check_c "CHECKPOINT of the pushed HEAD -> allow" allow "$LS"
 check_c "explicit HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact -> allow" allow "$LS" HIMMEL_WORKER_SESSION_CONTEXT_MODE=compact
 doc "- 10:01 LIVE — CHECKPOINT \`$HEAD1\` pushed"
 check_c "backticked CHECKPOINT sha -> allow" allow "$LS"
+
+echo "== successful checkpoint append requests headed compaction =="
+COMPACT_DIR="$T/compact"
+mkdir -m 700 "$COMPACT_DIR"
+compact_sid=8c330cbc-0476-4f41-9913-b90caae905aa
+compact_post() {
+    local event="$1" target="$2" head="$3" response="$4"
+    local command="bash scripts/handover/chief-kit/append-results.sh '$target' \"LIVE — CHECKPOINT $head pushed\""
+    jq -cn --arg c "$command" --arg e "$event" --arg t "$TR" --arg w "$REPO" \
+        --arg sid "$compact_sid" --arg out "$response" \
+        '{hook_event_name:$e,tool_name:"Bash",tool_input:{command:$c},tool_response:{stdout:$out},
+          session_id:$sid,transcript_path:$t,cwd:$w}' |
+        WORKER_SESSION_MODE=compact run_worker env HIMMEL_WORKER_RESTORE_GATE=1 \
+        HIMMEL_WORKER_COMPACT_DIR="$COMPACT_DIR" bash "$HOOK" >/dev/null 2>&1
+}
+compact_request() {
+    jq -e --arg h "$HEAD1" --arg d "$DOC" --arg s "$compact_sid" \
+        '.head == $h and .doc == $d and .session == $s and .boundary == -1' "$COMPACT_DIR/request.json" >/dev/null 2>&1
+}
+doc "$(printf '\n## Chief Rulings\n\n- 10:01 LIVE — CHECKPOINT %s pushed' "$HEAD1")"
+for case_name in failed foreign stale off; do
+    rm -f "$COMPACT_DIR/request.json"
+    compact_post PostToolUse "$DOC" "$HEAD1" "append-results: appended to $DOC"
+    if compact_request; then ok "matching append arms a request ($case_name control)"
+    else bad "matching append did not arm ($case_name control)"; fi
+    rm -f "$COMPACT_DIR/request.json"
+    case "$case_name" in
+        failed) compact_post PostToolUseFailure "$DOC" "$HEAD1" "append-results: appended to $DOC" ;;
+        foreign) compact_post PostToolUse "$RESUME" "$HEAD1" "append-results: appended to $DOC" ;;
+        stale) compact_post PostToolUse "$DOC" 1111111111111111111111111111111111111111 "append-results: appended to $DOC" ;;
+        off)
+            touch "$T/handovers/.context-defaults-off"
+            compact_post PostToolUse "$DOC" "$HEAD1" "append-results: appended to $DOC"
+            rm -f "$T/handovers/.context-defaults-off" ;;
+    esac
+    if [ ! -e "$COMPACT_DIR/request.json" ]; then ok "$case_name append arms nothing"
+    else bad "$case_name append armed a request"; fi
+done
+for case_name in expired malformed; do
+    rm -f "$COMPACT_DIR/request.json"
+    compact_post PostToolUse "$DOC" "$HEAD1" "append-results: appended to $DOC"
+    if compact_request; then ok "$case_name cleanup control writes a valid request"
+    else bad "$case_name cleanup control did not arm"; fi
+    case "$case_name" in
+        expired)
+            jq '.written_at -= 3601' "$COMPACT_DIR/request.json" > "$COMPACT_DIR/old.json"
+            mv "$COMPACT_DIR/old.json" "$COMPACT_DIR/request.json" ;;
+        malformed) printf 'invalid\n' > "$COMPACT_DIR/request.json" ;;
+    esac
+    compact_post PostToolUse "$DOC" 1111111111111111111111111111111111111111 "append-results: appended to $DOC"
+    if [ ! -e "$COMPACT_DIR/request.json" ]; then ok "next checkpoint drops $case_name request"
+    else bad "$case_name request stayed"; fi
+done
+
 # A BLOCKED after a valid CHECKPOINT is still a hand-off: the checkpoint unlock
 # must not reopen ordinary work, though a safe auto-compaction may proceed.
 doc "$(printf -- '- 10:01 LIVE — CHECKPOINT %s pushed\n- 10:02 BLOCKED — waiting on chief' "$HEAD1")"

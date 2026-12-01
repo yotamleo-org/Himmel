@@ -169,6 +169,7 @@ is_handoff_script_call() {
         *) return 1 ;;
     esac
     HANDOFF_SCRIPT=${word##*/}
+    HANDOFF_ARGS=$rest
     return 0
 }
 
@@ -232,7 +233,7 @@ find_doc() {
     started_iso=${first%%	*}
     first_text=${first#*	}
     doc=$(printf '%s' "$first_text" | grep -oE '/[^[:space:]"'"'"'`]+\.md' | head -n 1)
-    if [ -z "$doc" ] || [ ! -f "$doc" ]; then
+    if [ -z "$doc" ] || [ ! -f "$doc" ] || [ ! -r "$doc" ]; then
         # the launcher's `load <doc> and continue` names a doc whose
         # path may carry spaces, which the space-free match above truncates.
         spaced=$(printf '%s' "$first_text" | sed -nE 's/^load (\/.*\.md) and continue.*$/\1/p' | head -n 1)
@@ -335,6 +336,104 @@ EOF
     esac
 }
 
+request_checkpoint_compact() {
+    local dir="${HIMMEL_WORKER_COMPACT_DIR:-}" command sid args sha state re
+    local branch current now
+    local transcript wd doc first first_text started_iso spaced
+    [ "$MODE" = compact ] && [ "$GATE" = 1 ] || return 0
+    [ -n "$dir" ] || return 0
+    . "$HERE/../lanes/lib/context-defaults.sh" || return 0
+    context_compact_dir_ok "$dir" || return 0
+    command="$(jq -er 'select(.tool_name == "Bash" and .tool_response.interrupted != true) | .tool_input.command | strings' <<< "$input")" || return 0
+    is_bare_command "$command" && is_handoff_script_call "$command" &&
+        [ "$HANDOFF_SCRIPT" = append-results.sh ] || return 0
+    sid="$(jq -er '.session_id | strings | select(test("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$"))' <<< "$input")" || return 0
+    transcript="$(jq -er '.transcript_path | strings' <<< "$input")" || return 0
+    wd="$(jq -er '.cwd | strings' <<< "$input")" || return 0
+    find_doc
+    [ -f "$doc" ] && [ -r "$doc" ] && [ -d "$wd" ] || return 0
+    args="${HANDOFF_ARGS#"${HANDOFF_ARGS%%[![:space:]]*}"}"
+    case "$args" in
+        "'$doc' "*) args=${args#"'$doc' "} ;;
+        "\"$doc\" "*) args=${args#"\"$doc\" "} ;;
+        "$doc "*) args=${args#"$doc "} ;;
+        *) return 0 ;;
+    esac
+    # shellcheck disable=SC2016  # Markdown backticks are literal.
+    re='^["'\'']LIVE (— |– |- )?CHECKPOINT `?([0-9a-f]{40})`? (pushed|clean)["'\''][[:space:]]*$'
+    [[ $args =~ $re ]] || return 0
+    sha=${BASH_REMATCH[2]} state=${BASH_REMATCH[3]}
+    jq -er '.tool_response.stdout | strings' <<< "$input" |
+        grep -Fxq -- "append-results: appended to $doc" || return 0
+
+    . "$HERE/../lib/git-clean.sh"
+    . "$HERE/../lib/prim.sh"
+    . "$HERE/../lib/result.sh"
+    wd="$(git_clean -C "$wd" rev-parse --show-toplevel)" || return 0
+    current="$(git_clean -C "$wd" rev-parse HEAD)" || return 0
+    branch="$(git_clean -C "$wd" symbolic-ref --short HEAD)" || return 0
+    now="$(date +%s)" || return 0
+    with_lock "$dir/lock" write_checkpoint_request "$dir" "$sid" "$branch" "$current" "$sha" "$state" "$now" "$wd" "$doc" "$transcript"
+}
+
+# shellcheck disable=SC2329  # Called by run_or_unknown.
+read_pending_checkpoint() {
+    jq -er --arg sid "$1" --arg doc "$2" --arg branch "$3" --arg head "$4" --argjson now "$5" '
+        select(.session == $sid and .doc == $doc and .branch == $branch and .head == $head
+            and (.boundary | type == "number" and . >= -1 and floor == .)
+            and (.written_at | type == "number" and floor == . and . <= $now and . > ($now - 3600))) | .head
+    ' "$6"
+}
+
+# shellcheck disable=SC2329  # Called by with_lock.
+write_checkpoint_request() {
+    local dir="$1" sid="$2" branch="$3" current="$4" sha="$5" state="$6" now="$7"
+    local wd="$8" doc="$9" transcript="${10}"
+    local checkpoint boundary temp porcelain upstream
+    if ! context_defaults_enabled; then rm -f -- "$dir/request.json"; return 0; fi
+    if [ -L "$dir/request.json" ]; then
+        rm -f -- "$dir/request.json"
+    elif [ -e "$dir/request.json" ]; then
+        if run_or_unknown read_pending_checkpoint "$sid" "$doc" "$branch" "$current" "$now" "$dir/request.json" 2>/dev/null; then
+            [ "$RESULT_OUT" != "$sha" ] || return 0
+        else
+            rm -f -- "$dir/request.json" || return 0
+        fi
+    fi
+    [ "$sha" = "$current" ] && [ ! -e "$dir/claim.$sha" ] || return 0
+    [ -r "$doc" ] || return 0
+    checkpoint="$(awk '/^## / { results = ($0 ~ /^## (Results|Chief Rulings|Console Rulings)([[:space:]]|$)/) }
+        results && /^- [0-9][0-9]:[0-9][0-9] LIVE (— |– |- )?CHECKPOINT / { line = $0 }
+        END { print line }' "$doc")" || return 0
+    case "$checkpoint" in
+        *" CHECKPOINT $sha $state"|*" CHECKPOINT \`$sha\` $state") ;;
+        *) return 0 ;;
+    esac
+    porcelain="$(git_clean -C "$wd" status --porcelain)" || return 0
+    [ -z "$porcelain" ] || return 0
+    run_or_unknown git_clean -C "$wd" for-each-ref --format='%(upstream)' --count=1 "refs/heads/$branch" || return 0
+    upstream="$RESULT_OUT"
+    if [ -n "$upstream" ]; then
+        run_or_unknown git_clean -C "$wd" rev-parse --verify "$upstream" || return 0
+        upstream="$RESULT_OUT"
+    fi
+    if [ "$upstream" != "$sha" ]; then
+        [ "$state" = clean ] && git_clean -C "$wd" merge-base --is-ancestor HEAD refs/remotes/origin/main || return 0
+    fi
+    [ -r "$transcript" ] || return 0
+    boundary="$({ grep -bF 'compact_boundary' "$transcript" || [ "$?" -eq 1 ]; } |
+        jq -Rr 'capture("^(?<offset>[0-9]+):(?<row>.*)$") |
+            select(.row | fromjson? | .type == "system" and .subtype == "compact_boundary" and .isSidechain == false) | .offset' |
+        tail -n 1)" || return 0
+    temp="$(mktemp "$dir/.request.XXXXXX")" || return 0
+    if ! jq -cn --arg doc "$doc" --arg session "$sid" --arg branch "$branch" --arg head "$sha" \
+        --argjson boundary "${boundary:--1}" --argjson written_at "$now" \
+        '{doc:$doc,session:$session,branch:$branch,head:$head,boundary:$boundary,written_at:$written_at}' > "$temp" ||
+        ! mv -f -- "$temp" "$dir/request.json"; then
+        rm -f -- "$temp"
+    fi
+}
+
 if ! command -v jq >/dev/null 2>&1; then
     [ "$GATE" = 1 ] && gate_log "jq not on PATH"
     warn_allow "jq not on PATH"
@@ -349,6 +448,10 @@ if printf '%s' "$input" | jq -e '(.agent_id | type) == "string" and .agent_id !=
     exit 0
 fi
 event=$(printf '%s' "$input" | jq -r '.hook_event_name // empty' 2>/dev/null) || warn_allow "unparseable hook input"
+case "$event" in
+    PostToolUse) request_checkpoint_compact; exit 0 ;;
+    PostToolUseFailure) exit 0 ;;
+esac
 if [ "$event" = "PreCompact" ]; then
     # An operator's own /compact is never refused.
     [ "$(printf '%s' "$input" | jq -r '.trigger // empty' 2>/dev/null)" = "manual" ] && exit 0
