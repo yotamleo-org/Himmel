@@ -114,7 +114,6 @@ BOOT_ID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 
 def station_boots():
-    """{(host, dashless boot id)} this station recorded; a missing, unreadable or damaged record reads as empty."""
     found = set()
     try:
         with (Path.home() / '.himmel' / BOOT_RECORD).open(errors='replace') as stream:
@@ -131,7 +130,6 @@ def station_boots():
 
 
 def seeded_boots(host):
-    """Boot ids of this host named by an identity in the local receipt history."""
     found = {}
     try:
         deadline = time.monotonic() + 3
@@ -154,7 +152,6 @@ def seeded_boots(host):
 
 
 def note_boots():
-    """Append the current boot to the station record, once; a record still empty is first seeded from the receipt history. Never raises."""
     try:
         local = identity(os.getpid())
         path = Path.home() / '.himmel' / BOOT_RECORD
