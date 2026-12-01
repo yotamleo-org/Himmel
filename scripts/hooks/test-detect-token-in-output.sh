@@ -316,6 +316,11 @@ for real in "$no_pre_over" "$late_pre" "$other_kind" "$fx_over $TOK_GHP" "$fx_su
     run_hook "$(j_write "s16-$n" "export T=$real")"
     if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then pass "control $n without a leading fixture prefix still pages LIVE"; else fail "control $n silent (count=$(sent_count), before=$before)"; fi
 done
+for k in 20 21 22; do
+    before=$(sent_count)
+    run_hook "$(j_write "s17-$k" "export T=$fx_pre$(rep Z "$k")$TOK_GHP")"
+    if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$(masked "$TOK_GHP")" "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then pass "a real token glued into a short fixture ($k) is still named and paged"; else fail "short fixture $k swallowed the real token (count=$(sent_count), before=$before)"; fi
+done
 
 # 14. No suite under scripts/ holds a token-shaped literal: a value the hook
 # can page on must be built at run time (prefix + repeated char) and named in

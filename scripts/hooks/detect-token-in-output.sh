@@ -17,7 +17,7 @@
 #
 # FIXTURE PREFIX: a made-up test token starts `ghp_HIMMELFIXTURE`. A match that
 # starts with it is a PLACEHOLDER whatever its checksum or length, so it never
-# pages. Only at the start of a ghp_ body; the text after it is still scanned.
+# pages. Only at the start of a ghp_ body; all text after the prefix is scanned.
 #
 # On a LIVE hit it emits ONE JSON object on stdout: `systemMessage` for the
 # operator's screen and `additionalContext` telling the agent to report it, and
@@ -91,7 +91,10 @@ rest=$input
 while [[ $rest =~ $tok_re ]]; do
     m="${BASH_REMATCH[1]}"
     t=$m
-    rest="${rest#*"$m"}"
+    case "$m" in
+        ghp_HIMMELFIXTURE*) rest="${rest#*ghp_HIMMELFIXTURE}" ;;
+        *) rest="${rest#*"$m"}" ;;
+    esac
     long=0
     case "$rest" in [0-9A-Za-z]*) long=1 ;; esac
     if [[ $rest =~ ^(gh[opusr]_|github_pat_) ]]; then long=0; fi
