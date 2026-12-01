@@ -28,8 +28,8 @@
 #
 # Push stall: a push that fails on two runs in a row alerts through the same sink,
 # ONCE per episode, saying to pull the remote branch and then push. The episode is
-# kept in <git-dir>/vault-autosync-push-stall, and while that file exists a run
-# with nothing to commit still pushes. It ends at the next push that works.
+# kept in <git-dir>/vault-autosync-push-stall, and while it exists a run with
+# nothing to commit pushes that branch. It ends when the branch pushes or is gone.
 #
 # Stall reason + tool-state self-heal: every refused run records
 # `<hook id>:<first file>` in <git-dir>/vault-autosync-reason (cleared with the
@@ -192,10 +192,20 @@ _send_alert() {
   return 1
 }
 
+_stalled_branch() { sed -n 4p "$_push_file" 2>/dev/null; }
+
+_branch_live() {
+  [ "$1" = "$(git rev-parse --abbrev-ref HEAD)" ] || git show-ref -q --verify "refs/heads/$1"
+}
+
 _push_stall_note() {
-  local since="" n="" alerted=""
+  local since="" n="" alerted="" stalled=""
   if [ -f "$_push_file" ]; then
-    { IFS= read -r since; IFS= read -r n; IFS= read -r alerted; } <"$_push_file"
+    { IFS= read -r since; IFS= read -r n; IFS= read -r alerted; IFS= read -r stalled; } <"$_push_file"
+  fi
+  if [ -n "$stalled" ] && [ "$stalled" != "$2" ]; then
+    ! _branch_live "$stalled" || return 0
+    n=""
   fi
   case "$n" in '' | *[!0-9]*)
     since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -204,20 +214,21 @@ _push_stall_note() {
     ;;
   esac
   n=$((n + 1))
-  printf '%s\n%s\n%s\n' "$since" "$n" "$alerted" >"$_push_file"
+  printf '%s\n%s\n%s\n%s\n' "$since" "$n" "$alerted" "$2" >"$_push_file"
   [ "$alerted" != "alerted" ] && [ "$n" -ge 2 ] || return 0
-  if _send_alert "vault-autosync STALL: push to $1/$2 failed on $n runs in a row since $since in $REPO_ROOT - commits are not reaching the remote. To fix: pull the remote $2 (git pull $1 $2), then push."; then
-    printf '%s\n%s\nalerted\n' "$since" "$n" >"$_push_file"
+  if _send_alert "vault-autosync STALL: push to $1/$2 failed on $n runs in a row since $since in $REPO_ROOT - commits are not reaching the remote. To fix: pull the remote $2 (git pull --no-rebase $1 $2), then push."; then
+    printf '%s\n%s\nalerted\n%s\n' "$since" "$n" "$2" >"$_push_file"
   fi
   return 0
 }
 
 _push() {
-  local remote branch
+  local remote branch="${1:-}" stalled
   remote="$(git remote | head -n1)"
-  branch="$(git rev-parse --abbrev-ref HEAD)"
+  [ -n "$branch" ] || branch="$(git rev-parse --abbrev-ref HEAD)"
   if git push "$remote" "$branch"; then
-    rm -f "$_push_file"
+    stalled="$(_stalled_branch)"
+    if [ -z "$stalled" ] || [ "$stalled" = "$branch" ]; then rm -f "$_push_file"; fi
     log "pushed to $remote/$branch."
     return 0
   fi
@@ -230,7 +241,13 @@ _done_nothing_to_commit() {
   _stall_clear
   log "$1"
   [ -f "$_push_file" ] || exit 0
-  _push
+  local stalled
+  stalled="$(_stalled_branch)"
+  if [ -z "$stalled" ] || ! _branch_live "$stalled"; then
+    rm -f "$_push_file"
+    exit 0
+  fi
+  _push "$stalled"
   exit $?
 }
 

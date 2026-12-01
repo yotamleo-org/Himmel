@@ -318,7 +318,7 @@ run_sync
 assert_eq "S14b second refused push in a row: one alert" "$((base + 1))" "$(alert_count)"
 pmsg="$(tail -n 1 "$ALERTS")"
 assert_has "S14c alert says the push failed" "push to origin/main failed" "$pmsg"
-assert_has "S14d alert says what to do" "git pull origin main), then push" "$pmsg"
+assert_has "S14d alert says what to do, with a pull that works on diverged branches" "git pull --no-rebase origin main), then push" "$pmsg"
 assert_has "S14e alert dates the episode, so a later one is not the same finding" "since 20" "$pmsg"
 run_sync
 assert_eq "S14f third refused push: no second alert" "$((base + 1))" "$(alert_count)"
@@ -339,6 +339,36 @@ assert_eq "S16b the next run delivers the new episode's alert" "$((base + 2))" "
 git -C "$V" pull -q --no-rebase --no-edit origin main
 run_sync
 assert_eq "S16c recovery clears the state again" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+
+on_remote() { if git -C "$BARE" show-ref -q --verify "refs/heads/$1"; then echo yes; else echo no; fi; }
+remote_moves other-three
+printf 'mine\n' >"$V/mine-four.md"
+run_sync
+git -C "$V" checkout -q -b side
+run_sync
+assert_eq "S17 a retry on another branch does not publish that branch" "no" "$(on_remote side)"
+assert_eq "S17b the stall stays recorded" "yes" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+printf 'side\n' >"$V/side-note.md"
+run_sync
+assert_eq "S17c a commit on the other branch pushes as before" "yes" "$(on_remote side)"
+assert_eq "S17d and leaves the stalled branch's episode open" "yes" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+git -C "$V" checkout -q main
+git -C "$V" pull -q --no-rebase --no-edit origin main
+run_sync
+assert_eq "S17e the stalled branch then pushes and clears" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+
+remote_moves other-four
+git -C "$V" checkout -q -b gone
+git -C "$V" push -q origin gone
+git -C "$OTHER" fetch -q origin
+git -C "$OTHER" push -q origin "$(git -C "$OTHER" commit-tree -p origin/gone -m diverge 'origin/gone^{tree}'):refs/heads/gone"
+printf 'g\n' >"$V/gone-note.md"
+run_sync
+assert_eq "S17f control: the push on that branch is recorded as stalled" "yes" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+git -C "$V" checkout -q main
+git -C "$V" branch -q -D gone
+run_sync
+assert_eq "S17g a deleted branch's episode is dropped" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
 
 # --- S13: the template .gitignore hides tool state, not ordinary notes -------
 G="$TMP/gi"
