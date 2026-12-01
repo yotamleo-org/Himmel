@@ -119,6 +119,18 @@ put mid-bad.md '- A bullet that names a hook mid-line [enforced: no-such-hook] a
 run "$T/mid-bad.md"
 if [ "$RC" -eq 1 ] && has "no-such-hook"; then pass "mid-line unknown tag in a bullet -> 1"; else fail "mid-line exit $RC: $OUT"; fi
 
+put multi-names.md '- Two enforcers for one clause. [enforced: block-alpha, block-beta]'
+run "$T/multi-names.md"
+if [ "$RC" -eq 0 ]; then pass "comma list of known names -> 0"; else fail "multi-names exit $RC: $OUT"; fi
+
+put multi-unknown.md '- Two enforcers, one unknown. [enforced: block-alpha, no-such]'
+run "$T/multi-unknown.md"
+if [ "$RC" -eq 1 ] && has "no-such"; then pass "comma list with an unknown name -> 1"; else fail "multi-unknown exit $RC: $OUT"; fi
+
+put multi-empty.md '- Trailing comma. [enforced: block-alpha, ]'
+run "$T/multi-empty.md"
+if [ "$RC" -eq 1 ]; then pass "comma list with an empty name -> 1"; else fail "multi-empty exit $RC: $OUT"; fi
+
 run "$T/nope.md"
 if [ "$RC" -eq 2 ]; then pass "missing file -> 2"; else fail "missing file exit $RC"; fi
 
