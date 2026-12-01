@@ -172,6 +172,9 @@ without_runner=$(git -C "$R" rev-parse HEAD) || exit 1
 printf '%s\n' 'CHECKS=scripts/another-directory' > "$R/scripts/proof/run.sh" || exit 1
 git -C "$R" add -A && git -C "$R" commit -qm "feat: add runner for another directory" || exit 1
 wrong_directory=$(git -C "$R" rev-parse HEAD) || exit 1
+printf '# CHECKS=%s\n' "$proof" > "$R/scripts/proof/run.sh" || exit 1
+git -C "$R" add -A && git -C "$R" commit -qm "fix: comment out the proof directory" || exit 1
+commented_directory=$(git -C "$R" rev-parse HEAD) || exit 1
 printf 'CHECKS=%s\n' "$proof" > "$R/scripts/proof/run.sh" || exit 1
 git -C "$R" add -A && git -C "$R" commit -qm "fix: point runner at proof checks" || exit 1
 
@@ -191,6 +194,7 @@ unwired_proof_case HEAD "$proof/$ticket.mjs" "P4 a non-shell script is still UNW
 unwired_proof_case "$without_runner" "$proof/$ticket.sh" "P5 a check without a runner at the ref is still UNWIRED"
 unwired_proof_case HEAD "$ordinary" "P6 an ordinary unwired script is still UNWIRED"
 unwired_proof_case "$wrong_directory" "$proof/$ticket.sh" "P7 a runner for a different directory leaves the check UNWIRED"
+unwired_proof_case "$commented_directory" "$proof/$ticket.sh" "P8 a commented runner directory leaves the check UNWIRED"
 
 echo
 echo "pass=$pass fail=$fail"
