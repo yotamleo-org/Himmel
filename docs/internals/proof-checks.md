@@ -1,0 +1,56 @@
+# Proof checks
+
+A proof that code can run is a check script merged with the fix:
+`scripts/proof/checks/<KEY>.sh`, one per ticket. `scripts/proof/run.sh` runs the checks of
+the tickets that still owe a proof and records each result. It runs at the end of a
+successful `scripts/himmel-update.sh` and once a day in `scripts/doctor-cadence.sh run`. It
+starts no Claude session and makes no paid call; a check must not either.
+
+## The check file
+
+```bash
+#!/usr/bin/env bash
+# expires: 2026-12-20
+# needs: station
+grep -q 'expected line' "$HOME/.himmel/state/some.log" && { echo "seen"; exit 0; }
+echo "not seen yet"
+exit 2
+```
+
+| Part | Meaning |
+|---|---|
+| `# expires: YYYY-MM-DD` | the last day (UTC) a check may still say "not yet" |
+| `# needs: station\|vm\|mac` | where it can run; the runner runs `station` only and skips the rest |
+| exit 0 | PASS |
+| exit 1 | FAIL |
+| exit 2 | not yet: the event or the count is not there |
+
+Print the evidence: the output is kept and is the artifact of the PROOF line. A check without
+both comment lines is skipped. Any other exit code, a timeout included, counts as "not yet".
+
+A check runs from the primary checkout's root with a 60 second limit
+(`PROOF_CHECK_TIMEOUT`), no input, and an environment of `PATH`, `HOME`, `LANG`, `TMPDIR`
+(removed after the run) and `PROOF_BUCKET` (the state bucket) only.
+
+## What the runner does
+
+A proof obligation is an open row of `<bucket>/owed.jsonl` with a ticket key: kind `proof`
+with no action, or kind `step` with actor `proof`. Rows of a ticket with no check file are
+left untouched. A check runs only when the primary checkout's HEAD is on `origin/main` and
+the file is exactly the committed one.
+
+| Result | Ticket | Owed rows |
+|---|---|---|
+| PASS | one `PROOF <row> PASS <day> <output file>` line | every proof obligation of the ticket is closed through `owe.sh` |
+| FAIL | one `PROOF <row> FAIL <day> <output file>` line | all stay open; one chief step row, already due, so the chief wakes once |
+| not yet, up to the expires day | nothing | nothing |
+| not yet, after the expires day | nothing | one chief step row: induce the event, re-aim the check or drop it by ruling |
+
+A ticket with more than one open `proof` row gets one PASS line per such row, because
+`owe.sh` asks for one. The FAIL report is made once per ticket, row and check content, and
+the expired report once per ticket and check content: change the check and it can report
+again. A result that could not be recorded leaves its row open and is tried on the next run.
+
+Output is kept under `~/.himmel/state/proof/runs/` (`HIMMEL_PROOF_STATE_DIR`), readable by
+the owner only: `<KEY>-<day>-<blob>-PASS|FAIL.log`, and `<KEY>-latest.log` for the newest
+run. The runner's own lines name the ticket and the result, never what a check printed.
