@@ -214,18 +214,23 @@ S17_REAL="$S17_OMIT" s17_at "$S17_H4"
 check "19 B6d: the delta selector returned an empty list for the expected range" "$([ -f "$S17_OMITTED" ] && printf yes)" yes
 contains "19 B6d: a changed suite cannot carry even if the delta selector omits it" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
 
-S17_CARRY_SELECTOR="$tmp/s17-carry-selector.sh"
-S17_CARRY_CALLS="$tmp/s17-carry-calls"
+S17_CARRY_BIN="$tmp/s17-carry-bin"
+S17_CARRY_STARTED="$tmp/s17-carry-started"
+S17_CARRY_ESCAPED="$tmp/s17-carry-escaped"
 S17_CARRY_FIFO="$tmp/s17-carry-wait"
-: > "$S17_CARRY_CALLS"
-mkfifo "$S17_CARRY_FIFO"
-printf "#!/usr/bin/env bash\ncase \"\$1\" in %q|%q) printf '%%s\\n' \"\$1\" >> %q; read -r unused < %q;; esac\nexec bash %q \"\$@\"\n" \
-    "$S17_H1..$S17_H3" "$S17_H2..$S17_H3" "$S17_CARRY_CALLS" "$S17_CARRY_FIFO" "$S17_REAL" > "$S17_CARRY_SELECTOR"
-s17_clear; READY_CHECK_ITEM19_BOUND=3; STUB_MANIFEST_DIR="$S17_MAN_AB"
+if ! mkdir "$S17_CARRY_BIN" || ! mkfifo "$S17_CARRY_FIFO"; then
+    echo "FAIL - 19 B6f: cannot set up the carry-scan stall"
+    exit 1
+fi
+printf "#!/usr/bin/env bash\nif [ \"\$#\" -eq 2 ] && [ \"\$1\" = -r ] && [ \"\$2\" = '.[]' ]; then\n  : > %q\n  exec 3<> %q\n  read -r -t 25 unused <&3\n  : > %q\nfi\nexec %q \"\$@\"\n" \
+    "$S17_CARRY_STARTED" "$S17_CARRY_FIFO" "$S17_CARRY_ESCAPED" "$(command -v jq)" > "$S17_CARRY_BIN/jq"
+chmod +x "$S17_CARRY_BIN/jq"
+s17_clear; READY_CHECK_ITEM19_BOUND=15; STUB_MANIFEST_DIR="$S17_MAN_AB"
 S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json
                S17_ROW_HEAD="$S17_H2" S17_LP="[\"$S17_B\"]" s17_row_json)
-S17_REAL="$S17_CARRY_SELECTOR" s17_at "$S17_H3"
-check "19 B6f: one stalled ancestor spends the shared carry budget" "$(wc -l < "$S17_CARRY_CALLS" | tr -d ' ')" 1
+PATH="$S17_CARRY_BIN:$PATH" s17_at "$S17_H3"
+check "19 B6f: the ancestor list subprocess started" "$([ -f "$S17_CARRY_STARTED" ] && printf yes)" yes
+check "19 B6f: the scan timed out before the subprocess could recover" "$([ -f "$S17_CARRY_ESCAPED" ] && printf yes)" ""
 contains "19 B6f: after carry times out CI proof still counts" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
 
 s17_clear; READY_CHECK_ITEM19_BOUND=08; S17_ROLLUP='[]'; S17_LP="[\"$S17_B\"]"

@@ -389,17 +389,19 @@ A PR-body `Local suites: <path>` line needs the local proof even when CI proved
 the suite. Required subprocess and network reads (`gh`, the current-head
 `impacted-suites.sh` listing) are bounded. Failure or timeout fails item 19.
 The merge-base and `--lister-id` reads for a recorded list fall back to the
-live listing on failure. Reads of local files (the ledger, the manifests once downloaded) are not
-bounded, except the copy of a recorded list, which is; a ledger that cannot be read means no `impacted` row, so no local proof.
+live listing on failure. The exact-head ledger and downloaded manifests are
+read as local files without a timeout. The copy of a recorded list is bounded.
+An unreadable ledger supplies no local proof.
 For a suite without a local PASS or ruled SKIP at the current head, item 19
 looks for `local_pass` across ancestor rows of the same PR branch. A PASS at
 ancestor H carries when `impacted-suites.sh H..<head>` omits the suite and the
 suite file is unchanged between H and the head. Item 19 names each reused
 result with `carried from <h8>`. A PASS stays eligible when a separate row at
 the same ancestor records a ruled skip. Ruled skips and CI proof are specific
-to their head. The carry scan shares one 30-second budget. Item 19 uses its
-usual current-head proof checks for suites the scan could not prove, including
-when a commit is missing or a delta read fails.
+to their head. The entire carry scan has a 30-second default timeout, with
+up to five additional seconds before forced termination. Item 19 accepts
+carry results only after a successful scan and uses its usual current-head
+proof checks for suites the scan could not prove.
 The impacted list comes from the head's newest `ok` `impacted` row when it stands, so a busy station
 does not time the read out. Step 3.6's `--record` keeps the list it computed as
 `<git-common-dir>/impacted-lists/<blob id>.txt`, and the row names it (`suites_blob`), its merge-base (`mb`)

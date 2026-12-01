@@ -2870,55 +2870,56 @@ s17_recorded() {
     fi
     mv "$d/imp.rec" "$d/imp.raw" || { s17_cond="list file missing or altered"; return 1; }
 }
-s17_carry_run() {
-    local remaining=$((carry_deadline - SECONDS))
-    [ "$remaining" -gt 0 ] || return 1
-    "$_TIMEOUT_BIN" -k 5 "$remaining" "$@" < /dev/null
-}
-s17_carry() {
-    local d="$1" anchor="$2" branch="$3" ledger="$4" old passes s budget carry_deadline
-    [ -n "$branch" ] && [ -n "${common_dir:-}" ] && [ -r "$ledger" ] || return 0
-    sort -u "$d/lp" "$d/rs" > "$d/proved" || return 0
-    comm -23 "$d/imp" "$d/proved" > "$d/unproven" || return 0
-    [ -s "$d/unproven" ] || return 0
-
-    budget=$(s17_bound 30)
-    carry_deadline=$((SECONDS + 10#$budget))
-    # shellcheck disable=SC2016  # jq program text, expanded by jq
-    s17_carry_run jq -Rn -r --arg b "$branch" --arg h "$SHA" --argjson p "$PR" '
+# shellcheck disable=SC2329  # invoked by the bounded child shell
+s17_carry_scan() {
+    local d="$1" anchor="$2" branch="$3" ledger="$4" sha="$5" pr="$6" old passes s
+    [ -r "$ledger" ] || return 1
+    sort -u "$d/lp" "$d/rs" > "$d/proved" || return 1
+    comm -23 "$d/imp" "$d/proved" > "$d/unproven" || return 1
+    [ -s "$d/unproven" ] || return 1
+    cp "$d/lp" "$d/carry-pass" || return 1
+    jq -Rn -r --arg b "$branch" --arg h "$sha" --argjson p "$pr" '
         [inputs | fromjson? | select(type == "object" and .kind == "impacted" and .status == "ok"
             and .branch == $b and (.pr == null or .pr == $p) and .head != $h)
         | select(.head | strings | test("^[0-9a-f]{40}([0-9a-f]{24})?\\z"))
         | {head, passes: [(.local_pass | arrays[]) | strings | select(test("[\\r\\n]") | not)]}
         | select(.passes | length > 0)]
         | group_by(.head)[]
-        | [.[0].head, (map(.passes[]) | unique | tojson)] | join("\t")' "$ledger" > "$d/ancestors" 2>/dev/null || return 0
+        | [.[0].head, (map(.passes[]) | unique | tojson)] | join("\t")' "$ledger" > "$d/ancestors" 2>/dev/null || return 1
     while IFS=$'\t' read -r old passes; do
-        [ "$SECONDS" -lt "$carry_deadline" ] || break
         printf '%s\n' "$passes" | jq -r '.[]' | sort -u > "$d/old-pass" || continue
         comm -12 "$d/unproven" "$d/old-pass" > "$d/candidates" || continue
         [ -s "$d/candidates" ] || continue
-        s17_carry_run git merge-base --is-ancestor "$old" "$SHA" 2>/dev/null || continue
-        s17_carry_run bash "$anchor/scripts/cr/impacted-suites.sh" "$old..$SHA" > "$d/delta" 2>/dev/null || continue
+        git merge-base --is-ancestor "$old" "$sha" 2>/dev/null || continue
+        bash "$anchor/scripts/cr/impacted-suites.sh" "$old..$sha" > "$d/delta" 2>/dev/null || continue
         grep -Fvx -f "$d/delta" "$d/candidates" > "$d/unchanged" || continue
-        : > "$d/carried" || return 0
+        : > "$d/carried" || return 1
         while IFS= read -r s; do
-            GIT_LITERAL_PATHSPECS=1 s17_carry_run git diff --quiet --no-ext-diff "$old" "$SHA" -- "$s" 2>/dev/null || continue
-            printf '%s\n' "$s" >> "$d/carried" || return 0
+            GIT_LITERAL_PATHSPECS=1 git diff --quiet --no-ext-diff "$old" "$sha" -- "$s" 2>/dev/null || continue
+            printf '%s\n' "$s" >> "$d/carried" || return 1
         done < "$d/unchanged"
         [ -s "$d/carried" ] || continue
-        cat "$d/carried" >> "$d/lp" || return 0
+        cat "$d/carried" >> "$d/carry-pass" || return 1
         while IFS= read -r s; do
             printf '       note: %s carried from %s\n' "$s" "${old:0:8}"
         done < "$d/carried"
-        comm -23 "$d/unproven" "$d/carried" > "$d/remaining" || return 0
-        mv "$d/remaining" "$d/unproven" || return 0
+        comm -23 "$d/unproven" "$d/carried" > "$d/remaining" || return 1
+        mv "$d/remaining" "$d/unproven" || return 1
         [ -s "$d/unproven" ] || break
     done < "$d/ancestors"
+    return 0
 }
+s17_carry() (
+    local budget
+    [ -n "$3" ] && [ -n "${common_dir:-}" ] || return 1
+    budget=$(s17_bound 30)
+    export -f s17_carry_scan
+    # shellcheck disable=SC2016  # the child shell expands its own arguments
+    "$_TIMEOUT_BIN" -k 5 "$((10#$budget))" bash -o pipefail -c 's17_carry_scan "$@"' ready-check-carry "$@" "$SHA" "$PR" < /dev/null
+)
 s17_body() {
     local d="$1" anchor n_imp branch ledger row="" have_row=0 run_id="" agg n_ci=0 n_local=0 n_ruled=0 s why bad=0 reasons="" ruled_names="" grc
-    local js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb=""
+    local js_names="" job tier n_tskip=0 tskip_names="" s17_cond="" s17_mb="" local_pass_file carry_notes
     s17_why=""
     _TIMEOUT_BIN=""
     # shellcheck source=../../lib/timeout-bin.sh
@@ -2980,7 +2981,11 @@ s17_body() {
         return 0
     fi
     printf '%s\n' "$files_json" | tr -d '\r' | sort -u > "$d/files"
-    s17_carry "$d" "$anchor" "$branch" "$ledger"
+    local_pass_file="$d/lp"
+    if carry_notes=$(s17_carry "$d" "$anchor" "$branch" "$ledger" 2>/dev/null); then  # swallow-ok: a failed scan leaves the current-head proof checks in place
+        local_pass_file="$d/carry-pass"
+        [ -z "$carry_notes" ] || printf '%s\n' "$carry_notes"
+    fi
 
     # `Local suites: <path>` body lines, one path each (the body is item 7's, CR-stripped)
     printf '%s\n' "${cov_body:-}" | sed -e 's/[[:space:]]*$//' | sed -n 's/^Local suites: \(..*\)$/\1/p' | sort -u > "$d/ls"
@@ -2991,8 +2996,8 @@ s17_body() {
     : > "$d/need"
     while IFS= read -r s; do
         if grep -Fxq -- "$s" "$d/ls"; then
-            if grep -Fxq -- "$s" "$d/lp"; then n_local=$((n_local + 1)); else reasons="$reasons, $s (Local suites line, no local PASS)"; bad=$((bad + 1)); fi
-        elif grep -Fxq -- "$s" "$d/lp"; then
+            if grep -Fxq -- "$s" "$local_pass_file"; then n_local=$((n_local + 1)); else reasons="$reasons, $s (Local suites line, no local PASS)"; bad=$((bad + 1)); fi
+        elif grep -Fxq -- "$s" "$local_pass_file"; then
             n_local=$((n_local + 1))
         elif grep -Fxq -- "$s" "$d/rs"; then
             n_ruled=$((n_ruled + 1)); ruled_names="$ruled_names, $s"
