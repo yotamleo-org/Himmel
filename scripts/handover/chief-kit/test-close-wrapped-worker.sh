@@ -2901,10 +2901,16 @@ check "no-leak: this suite left no handovers/ dir behind in the repo root" "$pos
 echo "----"
 PKEY=HIMMEL-9848
 PDOC="$W/$PKEY-N990-proof.md"; PFLEET="$W/proof-fleet.json"
-printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s verdict=KEEP evidence=%s\n' "$PKEY" "$W/absent-proof.md" > "$PDOC"
 jq -n --arg d "$PDOC" '{schema:1,workers:[{doc:$d,label:"N990"}]}' > "$PFLEET"
 pgrep_x_stub
 export PROOF_MIRROR_DIR="$W/absent-mirror"
+printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s verdict=KEEP evidence=%s\n' "$PKEY" "$W/absent-proof.md" > "$PDOC"
+before_proof="$(cat "$W/owed.jsonl" 2>/dev/null)"
+out=$(run --fleet "$PFLEET" "$PDOC" 2>&1); rc=$?
+check "9848 a KEEP wrap retires" "$rc/$(jq '.workers | length' "$PFLEET")" 0/0
+check "9848 a KEEP wrap writes no ledger row" "$(cat "$W/owed.jsonl" 2>/dev/null)" "$before_proof"
+printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s verdict=CLOSE evidence=%s\n' "$PKEY" "$W/absent-proof.md" > "$PDOC"
+jq -n --arg d "$PDOC" '{schema:1,workers:[{doc:$d,label:"N990"}]}' > "$PFLEET"
 before_proof="$(cat "$W/owed.jsonl" 2>/dev/null)"
 out=$(run --check --fleet "$PFLEET" "$PDOC" 2>&1); rc=$?
 check "9848 check rc" "$rc" 0

@@ -41,17 +41,19 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   keyed `step` past its due date, add `ACTION owed-stale=<n>:<ids>`, then one clause per kind naming
   its own ids. A ticket row: file the ticket, then close the row with its key. A step row: do the
   step and close the row with its evidence (a commit sha or a decision id), or re-date it with a new
-  `owe.sh add` row and close this one with the decision id. A step stays in the stale count until
-  its `step-due` wake is delivered (one wake per due date; a re-dated step gets a new one), and stays
-  in `owed=` while it is open. The waiter wakes you once (`WAKE tick changed=owed`) when that stale
+  `owe.sh add` row and close this one with the decision id. A past-due step stays in the stale count
+  and in `owed=` while it is open. The waiter wakes you (`WAKE tick changed=owed`) when that stale
   count rises; closing the row ends it, and the age or an open row that is not stale never wakes.
 - **A wrap that leaves its ticket open owes the next step.** When `worker-event.sh` handles a `WRAPPED` whose
   worker doc says `Completes ticket: no`, it writes a keyed `step` row due today (after any
   `READY-TO-SIGN`: `sign the design if it is not signed yet, then dispatch the build`, with the operator's
   `actor` when a request says the operator signs; the row does not read whether it was signed. Else
-  `launch the next slice`) and one chief notification row, so the waiter prints `WAKE owed-actions`. Do the
-  step, then close the row. A started ticket with no worker, no open PR, no open row and no `queue:` entry is
-  named in the tick's `unowned=<n>:<KEY>,...` field, which wakes the waiter.
+  `launch the next slice`) and no other row; the tick names it once its date has passed. A ticket holds
+  one open row of this kind: a later wrap writes none while it is open, and writes a new one after it is
+  closed. A proof worker (a `> **Proof leg:**` header, or a `WRAPPED — proof <KEY>` tail) and a ticket the
+  local mirror shows Done get none. Do the step, then close the row. A started ticket with no worker, no
+  open PR, no open row and no `queue:` entry is named in the tick's `unowned=<n>:<KEY>,...` field, which
+  wakes the waiter.
 - **A delivered ticket is a `DELIVERED` drift row.** `status-drift.sh` raises `DELIVERED <KEY> completes|owed-closed`
   when the ticket's newest merge row says the last PR completes it (`completes`), or left only owed steps that
   are all closed in the ledger (`owed-closed`), and nothing open names it: no PR, no owed row other than the
@@ -77,10 +79,14 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   unreadable input or a `--bucket` that is not a directory. Run it before you tell the operator nothing
   is waiting on them.
 
-Wrapped proof workers record a `kind: proof`, `action: validate-proof`, `actor: chief`
-obligation before worker-event cleanup or direct/sweep close. A writer failure refuses
-cleanup (direct close exit 9); `--check` and recorder `--dry-run` write nothing. The
-shared `proof-validate.py --bucket <dir> --doc <worker doc>` only records observations.
+A wrapped proof worker whose recommendation is `CLOSE` records a `kind: proof`,
+`action: validate-proof`, `actor: chief` obligation before worker-event cleanup or
+direct/sweep close. A `KEEP` or `unknown` recommendation (an artifact conflict included)
+writes no row and prints `PROOF-NOT-RECORDED <KEY> recommendation=<value>`: the
+`PROOF VERDICT` comment on the ticket and the still-open proof rows are the record.
+A writer failure refuses cleanup (direct close exit 9); `--check` and recorder
+`--dry-run` write nothing. The shared
+`proof-validate.py --bucket <dir> --doc <worker doc>` only records observations.
 `CLOSE` and `KEEP` are worker recommendations; `validation: pending` never authorizes
 a Jira transition or discharges the action. Coverage, positive controls and candidate
 ancestry remain chief work, even when every observed row says MET.
@@ -208,12 +214,25 @@ keeps its existing four-hour clock. A live readiness decision `d` emits
 interval creates a distinct chief reminder, with one operator digest item per
 unchanged ruling. These reminders have no dispatch or hold effect.
 
-Notification rows are `kind=ruling`, `action=notify`, with `actor`, `event`
-(`step-due`, `step-due-invalid`, `readiness-d24h`, `operator-digest`), `source_id`,
-`capability` and `wake`; their normal identity prevents reopening after acknowledgement.
-Tick emits `ACTION owed-notify=<chief notification ids>`, `ACTION readiness-d24h=<ids>`
-and one `ACTION operator-digest=<ids>` input. The waiter prints `WAKE owed-actions`
-then acknowledges chief delivery through `owe.sh close --key wake-delivered`.
-The operator delivery service closes digest ids only after delivery; this unit
-does not send messages. Pending/acknowledged state survives chief succession in
-`owed.jsonl`; no parallel queue or attempt history is introduced.
+A past-due step, a step with a missing or invalid date and a proof row at its window
+end date get no row of their own (no `step-due`, `step-due-invalid` or `proof-wake`
+notice is written; older ones may still be in the ledger). `ACTION owed-notify=<ids>`
+names those source rows themselves, so never close one of them as a delivery
+acknowledgement: it is the debt. The waiter prints `WAKE owed-actions` for them; its
+`<inbox>.wait.notify` file is the only re-wake clock (a new id wakes at once, an
+unchanged list again after `CHIEF_WAIT_NOTIFY_REWAKE_MIN`, default 60 minutes). A
+proof wake still writes its brief, `<bucket>/proof-wakes/<KEY>-<row-id>.md`. The
+stream service reads ledger rows, not this line: a stream chief learns of a past-due
+step when the `ACTION owed-stale` count rises (`WAKE tick changed=owed`), and gets no
+wake yet for a step with a missing or invalid date or for a `kind: proof` row reaching
+its window date, so stream mode stays unactivated until it does.
+
+Readiness and operator reminders are still notification rows: `kind=ruling`,
+`action=notify`, with `actor`, `event` (`readiness-d24h`, `operator-digest`),
+`source_id`, `capability` and `wake`; their normal identity prevents reopening after
+acknowledgement. Their chief ids join `ACTION owed-notify=`; tick also emits
+`ACTION readiness-d24h=<ids>` and one `ACTION operator-digest=<ids>` input. Only these
+`action=notify` rows are closed as received. The operator delivery service closes digest
+ids only after delivery; this unit does not send messages. Pending/acknowledged state
+survives chief succession in `owed.jsonl`; no parallel queue or attempt history is
+introduced.

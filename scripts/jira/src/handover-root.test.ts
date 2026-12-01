@@ -33,6 +33,11 @@ describe('handoverRoot', () => {
     expect(() => handoverRoot({ HANDOVER_DIR: join(dir, 'missing') }, dotenv)).toThrow(/is not a directory/);
   });
 
+  it('does not disclose an invalid HANDOVER_DIR from the env', () => {
+    expect(() => handoverRoot({ HANDOVER_DIR: join(dir, 'PLACEHOLDER-NOT-A-DIR') }, dotenv))
+      .toThrow(new Error('handover-path: HANDOVER_DIR is set but is not a directory'));
+  });
+
   it('falls back to the HANDOVER_DIR line of the .env when the env is unset', () => {
     const root = join(dir, 'from-dotenv');
     mkdirSync(root);
@@ -43,6 +48,12 @@ describe('handoverRoot', () => {
   it('a HANDOVER_DIR from the .env that is not a directory throws', () => {
     writeFileSync(dotenv, 'HANDOVER_DIR=/missing/from/dotenv\n');
     expect(() => handoverRoot({}, dotenv)).toThrow(/is not a directory/);
+  });
+
+  it('does not disclose an invalid HANDOVER_DIR from the .env', () => {
+    writeFileSync(dotenv, `HANDOVER_DIR=${join(dir, 'PLACEHOLDER-NOT-A-DIR')}\n`);
+    expect(() => handoverRoot({}, dotenv))
+      .toThrow(new Error('handover-path: HANDOVER_DIR is set but is not a directory'));
   });
 
   it('strips surrounding quotes from the .env value', () => {
