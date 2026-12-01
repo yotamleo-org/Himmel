@@ -907,6 +907,12 @@ bash "$RUN" run --lane native --model claude-haiku-4-5 --tasks shell-red-green -
 check "run --base cuts the sweep at the named commit" '[ "$(jq -r .base_sha "$TMP/out-pr/runs.jsonl")" = "$PSHA" ]'
 bash "$RUN" run --lane native --model claude-haiku-4-5 --tasks shell-red-green --no-judge --base HEAD --out "$TMP/out-pr2" >"$TMP/run-pr2.log" 2>&1
 check "run --base records a full sha for a ref spelling" '[ "$(jq -r .base_sha "$TMP/out-pr2/runs.jsonl")" = "$(git -C "$TMP/repo" rev-parse HEAD)" ]'
+: >"$TMP/repo/bunfig.toml"
+git -C "$TMP/repo" add bunfig.toml
+git -C "$TMP/repo" -c user.name=t -c user.email=t@t commit -qm 'track bunfig'
+LQ_FAKE_BUNFIG=empty bash "$RUN" run --lane native --model m --tasks shell-red-green --no-judge --base HEAD \
+  --out "$TMP/out-bun4" >"$TMP/run-bun4.log" 2>&1
+check "an empty bunfig.toml the fixture commit tracks is not read as a deleted file" '[ "$(jq -s -c ".[0] | [.scope_ok, .out_of_scope]" "$TMP/out-bun4/runs.jsonl")" = "[true,[]]" ]'
 
 echo "test-lane-quality: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
