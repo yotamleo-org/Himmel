@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Exit: 0 ok, 2 invalid arguments or unreadable inputs/cache, 3 no SQLite or database,
+# Exit: 0 ok, 2 invalid arguments, missing Python or unreadable inputs/cache, 3 no SQLite or database,
 # 4 chief document outside the T3 project bucket.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 2
 project="$(bash "$HERE/thread-list.sh" --project)" || exit 2
+command -v python3 >/dev/null 2>&1 || exit 2
 exec python3 - "$HERE/../lanes/plugin-profiles.json" "$project" "$@" <<'PY'
 import argparse
 import json
@@ -20,6 +21,9 @@ THREADS = "orchestration_v2_projection_threads"
 PROVIDERS = "orchestration_v2_projection_provider_threads"
 TURNS = "orchestration_v2_projection_provider_turns"
 VISIBLE = "t.deleted_at IS NULL AND t.thread_id NOT LIKE 'import:%'"
+REVISIONS = """pth.updated_at AS provider_revision,
+       (SELECT MAX(sequence) FROM orchestration_v2_events
+        WHERE thread_id = t.thread_id AND event_type = 'provider-turn.updated') AS turn_revision"""
 WORKER_PROFILES = {
     "worker-impl", "worker-eval", "worker-docs", "worker-bus", "worker-vm", "worker-e2e",
 }
@@ -45,7 +49,8 @@ def query(sql):
     return json.loads(result.stdout or "[]")
 
 
-def details(where):
+def details(where, *, cache_revisions=False):
+    revisions = REVISIONS + "," if cache_revisions else ""
     return query(f"""
 WITH selected AS (
   SELECT t.* FROM {THREADS} t WHERE {VISIBLE} AND ({where})
@@ -59,6 +64,7 @@ WITH selected AS (
   GROUP BY pt.provider_thread_id
 )
 SELECT t.thread_id, t.title, t.updated_at, t.active_provider_thread_id AS provider_thread_id,
+       {revisions}
        COALESCE(pth.driver, pth.provider) AS driver,
        COALESCE(pth.provider_instance_id, t.payload_json ->> '$.providerInstanceId', pth.provider) AS instance_id,
        CASE WHEN t.archived_at IS NOT NULL OR t.payload_json ->> '$.settledOverride' = 'settled'
@@ -123,14 +129,17 @@ def save_cache(path, rows):
         temp.unlink(missing_ok=True)
 
 
-def project_rows(project):
-    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    cache = Path(os.environ.get("T3_CTX_CACHE") or state / "himmel/t3-context-cache.json")
-    cache.parent.mkdir(parents=True, exist_ok=True)
-    scope = f"""t.project_id IN (
+def project_scope(project):
+    return f"""t.project_id IN (
       SELECT project_id FROM projection_projects
       WHERE deleted_at IS NULL AND workspace_root = {literal(str(project))}
     )"""
+
+
+def project_rows(scope):
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    cache = Path(os.environ.get("T3_CTX_CACHE") or state / "himmel/t3-context-cache.json")
+    cache.parent.mkdir(parents=True, exist_ok=True)
     with cache.with_name(cache.name + ".lock").open("a") as lock:
         subprocess.run(["flock", "-w", "2", str(lock.fileno())], pass_fds=(lock.fileno(),), check=True)
         try:
@@ -138,8 +147,11 @@ def project_rows(project):
             cached = data["rows"] if data["db"] == str(db.resolve()) else {}
         except (FileNotFoundError, ValueError, KeyError, TypeError):
             cached = {}
-        catalog = query(f"""SELECT t.thread_id, t.updated_at, t.active_provider_thread_id AS provider_thread_id
-                           FROM {THREADS} t WHERE {VISIBLE} AND {scope}
+        catalog = query(f"""SELECT t.thread_id, t.updated_at, t.active_provider_thread_id AS provider_thread_id,
+                                  {REVISIONS}
+                           FROM {THREADS} t
+                           LEFT JOIN {PROVIDERS} pth ON pth.provider_thread_id = t.active_provider_thread_id
+                           WHERE {VISIBLE} AND {scope}
                            ORDER BY t.updated_at DESC, t.thread_id""")
         current_ids = {row["thread_id"] for row in catalog}
         cached = {key: value for key, value in cached.items() if key in current_ids}
@@ -149,13 +161,14 @@ def project_rows(project):
             changed = []
             for entry in catalog[offset:offset + 50]:
                 key = entry["thread_id"]
-                if key in cached and all(cached[key].get(field) == value for field, value in entry.items()):
+                if key in cached and all(field in cached[key] and cached[key][field] == value
+                                         for field, value in entry.items()):
                     hits += 1
                 else:
                     changed.append(key)
                     cached.pop(key, None)
             if changed:
-                batch = details(f"{scope} AND t.thread_id IN ({ids(changed)})")
+                batch = details(f"{scope} AND t.thread_id IN ({ids(changed)})", cache_revisions=True)
                 cached.update((row["thread_id"], row) for row in batch)
                 scanned += len(batch)
                 save_cache(cache, cached)
@@ -167,6 +180,8 @@ def render(rows, args, registry, owned):
     titles = os.environ.get("HIMMEL_T3_CHIEF_TITLES", "Manage T3 Code Sync")
     chief_titles = {title.strip() for title in titles.splitlines() if title.strip()}
     for row in rows:
+        row.pop("provider_revision", None)
+        row.pop("turn_revision", None)
         role = role_for(row, registry["profiles"], chief_titles, owned)
         match = TICKET.search(row.pop("title"))
         row.update(ticket=match[0] if match else None, role=role, limit=registry["t3RoleLimits"][role],
@@ -216,11 +231,12 @@ def main():
         return 3
     registry = json.loads(Path(sys.argv[1]).read_text())
     owned = fleet_ids(args.doc) if args.doc else set()
+    scope = project_scope(project)
     if args.doc:
-        rows = details(f"t.thread_id IN ({ids(sorted(owned))})") if owned else []
+        rows = details(f"{scope} AND t.thread_id IN ({ids(sorted(owned))})") if owned else []
         scanned, hits = len(rows), 0
     else:
-        rows, scanned, hits = project_rows(project)
+        rows, scanned, hits = project_rows(scope)
     render(rows, args, registry, owned)
     if args.stats:
         print(f"scanned_threads={scanned} cached_threads={hits}", file=sys.stderr)

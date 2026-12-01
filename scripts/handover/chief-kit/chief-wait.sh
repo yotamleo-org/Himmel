@@ -3758,13 +3758,13 @@ t3_context_step() {
     out="$(timeout -k 2 "$tmo" bash "${CHIEF_WAIT_T3_CTX:-$REPO/scripts/t3/thread-context-table.sh}" --doc "$console_doc" --over-limit </dev/null 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code is handled below
     case "$rc" in
         0) rm -f "$fail" ;;
-        124|137|2)
+        3|4) return 1 ;;
+        *)
             printf '%s\n' "$now" > "$fail" || return 1
-            case "$rc" in 2) previous=error ;; *) previous=timeout ;; esac
+            case "$rc" in 124|137) previous=timeout ;; *) previous=error ;; esac
             printf 'WAKE t3-ctx skipped=%s timeout_s=%s rc=%s\n' "$previous" "$tmo" "$rc"
             return 0
             ;;
-        *) return 1 ;;
     esac
     while IFS=$'\t' read -r tk id pth model role used limit reread; do
         [[ "$tk" =~ ^[A-Z][A-Z0-9_]*-[0-9]+$ && "$id" =~ ^[A-Za-z0-9:._-]+$ && "$pth" =~ ^[A-Za-z0-9:._-]+$ ]] || continue

@@ -4,14 +4,17 @@ HERE="$(cd "$(dirname "$0")" && pwd)" || exit 1
 work="$(mktemp -d "${HIMMEL_TEST_TMPDIR:-${TMPDIR:-${HOME}/himmel_tmp}}/thread-context-table.XXXXXX")" || exit 1
 trap 'rm -rf "$work"' EXIT
 export T3_CTX_DB="$work/fixture.db" T3_CTX_CACHE="$work/cache.json" T3_SEND_PROJECT="$work/himmel"
+unset T3_CTX_SQLITE3 HIMMEL_T3_CHIEF_TITLES
 mkdir "$T3_SEND_PROJECT" || exit 1
 sqlite3 "$T3_CTX_DB" <<'SQL' || exit 1
 CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT, deleted_at TEXT);
 INSERT INTO projection_projects VALUES ('project', '', NULL);
 CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, active_provider_thread_id TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
-CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, provider TEXT, driver TEXT, provider_instance_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, provider TEXT, driver TEXT, provider_instance_id TEXT, payload_json TEXT, updated_at TEXT DEFAULT '2026-12-01');
 CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, provider_thread_id TEXT, ordinal INTEGER, payload_json TEXT);
-INSERT INTO orchestration_v2_projection_provider_threads VALUES
+CREATE TABLE orchestration_v2_events (sequence INTEGER PRIMARY KEY, thread_id TEXT, event_type TEXT);
+CREATE INDEX turn_events ON orchestration_v2_events (thread_id, event_type, sequence);
+INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, provider, driver, provider_instance_id, payload_json) VALUES
   ('1','claudeAgent_worker-docs','claudeAgent','claudeAgent_worker-docs','{}'),
   ('2','claudeAgent_claude_design','claudeAgent','claudeAgent_claude_design','{}'),
   ('3','codex','codex',NULL,'{}'),('4','antigravity','antigravity',NULL,'{}'),
@@ -43,4 +46,33 @@ jq -e 'length == 7 and
 touch "$T3_SEND_PROJECT/chief.md" || exit 1
 printf '%s\n' '{"workers":[{"t3_thread":"t2"}]}' > "$T3_SEND_PROJECT/chief.fleet.json" || exit 1
 rows=$(bash "$HERE/thread-context-table.sh" --doc "$T3_SEND_PROJECT/chief.md" --over-limit) || exit 1
-[[ "$rows" == $'HIMMEL-1\tt2\t2\tclaudeAgent/fixture\tclaude_standard\t250002\t200000\t0' ]]
+expected=$'HIMMEL-1\tt2\t2\tclaudeAgent/fixture\tclaude_standard\t250002\t200000\t0'
+[[ "$rows" == "$expected" ]] || exit 1
+
+sqlite3 "$T3_CTX_DB" <<'SQL' || exit 1
+BEGIN;
+UPDATE orchestration_v2_projection_provider_turns
+SET payload_json = json_set(payload_json, '$.tokenUsage.usedTokens', 285000)
+WHERE provider_turn_id = '3';
+INSERT INTO orchestration_v2_events VALUES (1, 't3', 'provider-turn.updated');
+COMMIT;
+INSERT INTO projection_projects VALUES ('foreign', '/elsewhere', NULL);
+INSERT INTO orchestration_v2_projection_threads VALUES
+  ('foreign-1','foreign','HIMMEL-2 foreign','8','2026-12-01',NULL,NULL,'{}');
+INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, provider, driver, payload_json)
+VALUES ('8', 'codex', 'codex', '{"contextUsage":{"usedTokens":300000}}');
+SQL
+bash "$HERE/thread-context-table.sh" --json --stats > "$work/rows" 2> "$work/stats" || exit 1
+fails=0
+if ! grep -Fx 'scanned_threads=1 cached_threads=6' "$work/stats" ||
+   ! jq -e 'any(.[]; .thread_id == "t3" and .used_tokens == 285000)' "$work/rows"; then
+    printf 'FAIL: projected turn revision did not invalidate its cache entry\n' >&2
+    fails=$((fails + 1))
+fi
+printf '%s\n' '{"workers":[{"t3_thread":"t2"},{"t3_thread":"foreign-1"}]}' > "$T3_SEND_PROJECT/chief.fleet.json" || exit 1
+rows=$(bash "$HERE/thread-context-table.sh" --doc "$T3_SEND_PROJECT/chief.md" --over-limit) || exit 1
+if [[ "$rows" != "$expected" ]]; then
+    printf 'FAIL: fleet entry from a foreign project can wake the chief\n' >&2
+    fails=$((fails + 1))
+fi
+exit "$fails"

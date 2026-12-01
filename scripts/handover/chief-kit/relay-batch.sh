@@ -496,7 +496,8 @@ if ! context_defaults_off; then
                 [ -z "$row" ] || printf 'T3-CTX %s\n' "$row"
             done <<< "$t3ctx_out"
             ;;
-        124|137|2) printf 'T3-CTX-SKIPPED rc=%s\n' "$t3ctx_rc" ;;
+        3|4) ;;
+        *) printf 'T3-CTX-SKIPPED rc=%s\n' "$t3ctx_rc" ;;
     esac
 fi
 if [ -n "$t3w_suffix" ]; then

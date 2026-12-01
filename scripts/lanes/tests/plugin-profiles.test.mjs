@@ -28,6 +28,8 @@ test('T3 role limits are positive integers and independent of profile resolution
   }
   const original = { ...registry };
   delete original.t3RoleLimits;
+  assert.ok(validateRegistry(original, { requireT3RoleLimits: true })
+    .some((error) => error.includes('t3RoleLimits')));
   assert.deepEqual(resolveProfile(registry, 'chief'), resolveProfile(original, 'chief'));
   assert.deepEqual(PP.contextForProfile(registry, 'chief'), PP.contextForProfile(original, 'chief'));
 });
