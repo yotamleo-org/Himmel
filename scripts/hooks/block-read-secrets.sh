@@ -181,6 +181,7 @@ if ! { [ -r "$SCRIPT_DIR/../guardrails/lib.sh" ] && . "$SCRIPT_DIR/../guardrails
     exit 2
 fi
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-read-secrets.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-read-secrets: jq not on PATH — refusing to evaluate; install jq or comment the hook in .claude/settings.json" >&2
     exit 2
@@ -791,7 +792,7 @@ rs_unroll() {
     tmo=$( { [ -r "$tb" ] && . "$tb"; } 2>/dev/null && printf '%s' "$_TIMEOUT_BIN") # swallow-ok: no bound means no loop render, so the command is judged as written
     [ -n "$tmo" ] || return 1
     tree=$(printf '%s' "$2" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) || return 1 # swallow-ok: a command shfmt cannot read is judged as written
-    out=$(printf '%s' "$tree" | "$tmo" 5 jq -c --arg mode "$mode" --argjson cap "$cap" --argjson progs "$RS_UNROLL_PROGS" "$RS_UNROLL_JQ" 2>/dev/null) || # swallow-ok: the failure sets RS_UNROLL_WHY, which denies
+    out=$(printf '%s' "$tree" | HOME=/dev/null "$tmo" 5 jq -c --arg mode "$mode" --argjson cap "$cap" --argjson progs "$RS_UNROLL_PROGS" "$RS_UNROLL_JQ" 2>/dev/null) || # swallow-ok: the failure sets RS_UNROLL_WHY, which denies
         { RS_UNROLL_WHY='the loop could not be written out per item'; return 1; }
     case "$out" in
         '' | null) return 1 ;;
@@ -802,7 +803,7 @@ rs_unroll() {
     [ "${#RS_UNROLLED}" -le "$max" ] || { RS_UNROLL_WHY=over; return 1; }
     [ "$mode" = prove ] || return 0
     if ! back=$(printf '%s' "$RS_UNROLLED" | "$tmo" 5 shfmt -ln bash --to-json 2>/dev/null) || # swallow-ok: a failed re-parse sets RS_UNROLL_WHY, which denies
-        ! printf '%s\n%s\n' "$out" "$back" | "$tmo" 5 jq -se --arg mode same --argjson cap 0 --argjson progs '[]' "$RS_UNROLL_JQ" >/dev/null 2>&1; then
+        ! printf '%s\n%s\n' "$out" "$back" | HOME=/dev/null "$tmo" 5 jq -se --arg mode same --argjson cap 0 --argjson progs '[]' "$RS_UNROLL_JQ" >/dev/null 2>&1; then
         RS_UNROLL_WHY='the loop written out per item does not parse back to itself'
         return 1
     fi

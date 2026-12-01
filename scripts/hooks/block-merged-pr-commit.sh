@@ -30,6 +30,7 @@ fi
 # ─── Read stdin ───────────────────────────────────────────────────────────────
 input=$(cat)
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-merged-pr-commit.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 raw_cmd=$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)
 
 # Strip carriage returns at the CAPTURE boundary. CRLF command

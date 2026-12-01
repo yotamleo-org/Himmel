@@ -44,6 +44,9 @@ F42	scripts/cr/pr-check-ref/33-step3-impacted.md	wt	ask	bash "<himmel_dir>/scrip
 F44	scripts/cr/pr-check-ref/34-step3-comments.md	wt	ask	git diff -U0 --no-color --no-ext-diff <db_sha> <head> #719437296	git diff -U0 --no-color --no-ext-diff @HEAD@ @HEAD@
 F45	scripts/cr/pr-check-ref/34-step3-comments.md	wt	ask	bash "<himmel_dir>/scripts/cr/ledger-append.sh" comments --head <head> --count <n> --status ok #2537418512	bash scripts/cr/ledger-append.sh comments --head @HEAD@ --count 3 --status ok
 F46	scripts/cr/pr-check-ref/34-step3-comments.md	wt	ask	bash "<himmel_dir>/scripts/cr/ledger-append.sh" comments --head <head> --status off --reason codex-lane #2953643290	bash scripts/cr/ledger-append.sh comments --head @HEAD@ --status off --reason codex-lane
+F47	scripts/cr/pr-check-ref/31-step3-adjudicate.md	wt	ask	bash "<himmel_dir>/scripts/cr/write-verdicts.sh" batch --branch '<branch>' --from-file <scratch-path> #3605358399	bash scripts/cr/write-verdicts.sh batch --branch '@BRANCH@' --from-file @SCRATCH@
+F48	scripts/cr/pr-check-ref/40-step4-crosscheck.md	wt	ask	bash "<himmel_dir>/scripts/cr/write-verdicts.sh" batch --branch '<branch>' --from-file <scratch-path> #3605358399	bash scripts/cr/write-verdicts.sh batch --branch '@BRANCH@' --from-file @SCRATCH@
+F49	scripts/cr/pr-check-ref/45-step4.5-ledger.md	wt	ask	bash "<himmel_dir>/scripts/cr/ledger-append.sh" batch --ops-file <scratch-path> #3435944493	bash scripts/cr/ledger-append.sh batch --ops-file @SCRATCH@
 L37	docs/handover/worker-preface.md	wt	ask	-	bash @ANCHOR@/scripts/handover/chief-kit/append-results.sh @SCRATCH@ "LIVE — ok"
 L38	docs/handover/worker-preface.md	wt	ask	-	bash @WT@/scripts/handover/chief-kit/append-results.sh @SCRATCH@ "LIVE — ok"
 L40	docs/handover/worker-preface.md	wt	ask	-	bash @ANCHOR@/scripts/handover/queue-lock.sh acquire @SCRATCH@

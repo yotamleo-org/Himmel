@@ -5619,6 +5619,10 @@ checksum, a longer one (an 80-char `ghr_`) with fewer than 8 distinct
 characters, or a `github_pat_` body with fewer than 8 distinct characters or a
 run of 8 consecutive alphabet characters, is a PLACEHOLDER (a test fixture) and
 gets one `systemMessage` line, no agent report and no DM; only LIVE pages.
+**Writing a fixture:** start a made-up token with `ghp_HIMMELFIXTURE`. A match
+that starts with that prefix is a PLACEHOLDER whatever its checksum or length.
+The exemption applies only at the start of a `ghp_` body, not to the other kinds
+or to a token printed beside or after the fixture.
 One DM per (session, token); the sentinel under
 `~/.himmel/state/token-in-output` is a sha256 prefix, never the token, and a
 failed send removes it so a later call retries; a sent DM writes `sent` into
