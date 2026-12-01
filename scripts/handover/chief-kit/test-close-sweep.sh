@@ -542,6 +542,43 @@ check "failed prune: PRUNE-FAILED is logged for each" "$(sweep_out | grep -c 'cl
 contains "failed prune: the helper output is logged" "$(sweep_out)" "ERR clean-garden: boom"
 reset_logs
 
+echo "ROW: a prune that fails after the worktree is gone still drops its plugin rows"
+reset_logs
+cat > "$W/stubs/clean-fail-gone.sh" <<'STUB'
+#!/usr/bin/env bash
+rm -rf "$2"
+echo "ERR clean-garden: boom"
+exit 1
+STUB
+chmod +x "$W/stubs/clean-fail-gone.sh"
+export CLEAN_SH_BIN="$W/stubs/clean-fail-gone.sh"
+build_world plg 2 0
+export HIMMEL_INSTALLED_PLUGINS_JSON="$W/installed_plugins-plg.json"
+jq -n --arg a "$R/.claude/worktrees/wm1" --arg b "$R/.claude/worktrees/wm2" --arg live "$R" \
+    '{version:2,plugins:{"p@himmel":[{scope:"user",installPath:"/x"},{scope:"project",projectPath:$a},{scope:"local",projectPath:$a},{scope:"project",projectPath:$b},{scope:"project",projectPath:$live}]}}' \
+    > "$HIMMEL_INSTALLED_PLUGINS_JSON"
+rc=0; run_sweep "$S" || rc=$?
+check "failed prune, path gone: both records are in failed/" "$(njson "$S/failed")/$(njson "$S/pending")" "2/0"
+check "failed prune, path gone: no project/local row names the gone worktrees" "$(jq -r --arg a "$R/.claude/worktrees/wm1" --arg b "$R/.claude/worktrees/wm2" '[.plugins[][] | select(.projectPath == $a or .projectPath == $b)] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "0"
+check "failed prune, path gone: the user row and the live path's row stay" "$(jq -r '[.plugins[][]] | length' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "2"
+unset HIMMEL_INSTALLED_PLUGINS_JSON
+export CLEAN_SH_BIN="$W/stubs/clean-fail.sh"
+reset_logs
+
+echo "ROW: a record with no repo and a gone worktree still drops its plugin rows"
+reset_logs
+S="$W/state-norepo"; DD="$W/docs-norepo"; GW="$W/gone-wt/.claude/worktrees/wx"
+mk_doc "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" ""
+mk_rec "$S" 1 "$DD/HIMMEL-9-N1-sweep-2026-11-10.md" "$GW" ""
+export HIMMEL_INSTALLED_PLUGINS_JSON="$W/installed_plugins-n.json"
+jq -n --arg a "$GW" --arg live "$W" \
+    '{version:2,plugins:{"p@himmel":[{scope:"project",projectPath:$a},{scope:"project",projectPath:$live}]}}' > "$HIMMEL_INSTALLED_PLUGINS_JSON"
+run_sweep "$S"
+check "no repo: the record is skipped-no-repo" "$(rec_field "$S" N1 prune)" "skipped-no-repo"
+check "no repo: the gone worktree's row is dropped, the live path's row stays" "$(jq -r '[.plugins[][].projectPath] | join(",")' "$HIMMEL_INSTALLED_PLUGINS_JSON")" "$W"
+unset HIMMEL_INSTALLED_PLUGINS_JSON
+reset_logs
+
 echo "ROW: a record that cannot be saved stays in pending/"
 reset_logs
 build_world s 1 0

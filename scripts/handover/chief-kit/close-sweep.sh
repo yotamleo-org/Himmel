@@ -314,6 +314,12 @@ phase_b() {
         [ -n "$rec" ] || continue
         if [ -z "$(rf "$rec" repo)" ]; then
             log "$(basename "$rec" .json): the record names no repo - prune skipped"
+            while IFS= read -r nrw; do
+                [ -n "$nrw" ] || continue
+                ! path_gone "$nrw" || drop_plugin_entries "$nrw" || log "WARN cannot drop the plugin entries of $nrw from installed_plugins.json"
+            done <<EOF2
+$(rf "$rec" worktrees)
+EOF2
             finish "$rec" "done" prune skipped-no-repo
         fi
     done < "$READY"
@@ -378,6 +384,7 @@ phase_b() {
             case "$PRUNE_RESULT" in
                 failed)
                     log "PRUNE-FAILED $wt"
+                    ! path_gone "$wt" || drop_plugin_entries "$wt" || log "WARN cannot drop the plugin entries of $wt from installed_plugins.json"
                     sed 's/^/close-sweep:   /' "$RUN_DIR/prune.out"
                     finish "$rec" failed prune failed ;;
                 kept:pr-cache-refused)
