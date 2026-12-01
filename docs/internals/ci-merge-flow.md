@@ -172,3 +172,11 @@ main-linux=<run> <sha8> <conclusion>   main-macos=<run> <sha8> <conclusion>
 
 Verify the newest run and its head sha before relaying "main red" from a handoff: the
 red a reader sees may be a macOS run, or a Linux run at an older head.
+
+## Measuring the ship loop
+
+`python3 -I scripts/ci/ship-loop-measure.py --window <from>..<to> --prs <ranges> --tsv <file>`
+reads merged PRs through read-only `gh` and reports, per PR, the NO-GO round trips, the
+time from a NO-GO to the next green and the CI minutes. Run it before and after a change
+to the ship loop to show the gain on real PRs; `--bundle <dir>` replays saved data
+without calling `gh`.

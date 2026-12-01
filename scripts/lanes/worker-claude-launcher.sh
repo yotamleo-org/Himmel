@@ -208,7 +208,7 @@ if (c.session_scope !== process.argv[3]) why("the private startup config binds a
             --model|--autocompact|-n|--effort) _expect_value="$_a" ;;
             --effort=*) case "${_a#*=}" in low|medium|high|xhigh) ;; *) _ready_refuse "--effort must be low, medium, high or xhigh" ;; esac ;;
             --model=*|--autocompact=*) case "${_a#*=}" in ''|-*) _ready_refuse "${_a%%=*} requires a non-option value" ;; esac ;;
-            -*) _ready_refuse "the caller's argv names unsupported option $_a: readiness permits only model, autocompact, name and auto mode" ;;
+            -*) _ready_refuse "the caller's argv names unsupported option $_a: readiness permits only model, autocompact, name, effort and auto mode" ;;
         esac
     done
     [ -z "$_expect_value" ] || _ready_refuse "$_expect_value has no value"

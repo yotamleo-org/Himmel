@@ -586,7 +586,8 @@ wait_record "$d34i" || true
 env34i="$(cat "$d34i/env-record" 2>/dev/null || true)"
 check "34i full native launch, WORKER_SESSION_EFFORT=high: exit 0" "$rc" "0"
 contains "34i full native launch, WORKER_SESSION_EFFORT=high: the armed argv carries --effort high" "$(cat "$d34i/record" 2>/dev/null || true)" "--effort high"
-not_contains "34i full native launch, WORKER_SESSION_EFFORT=high: the armed process env no longer carries the effort token" "$env34i" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "34i full native launch, WORKER_SESSION_EFFORT=high: the env capture exists" "$env34i" "HIMMEL_CONSOLE_LEG=1"
+not_contains "34i full native launch, WORKER_SESSION_EFFORT=high: the armed process env no longer carries the effort token" "$env34i" "CLAUDE_CODE_EFFORT_LEVEL="
 contains "launch identity: native prompt carries resolved effort and model" \
   "$(cat "$d34i/PROJ-9999-worker-34i.worker-preface.md" 2>/dev/null || true)" \
   "Worker launch: effort=high model=claude-sonnet-5"
@@ -709,6 +710,15 @@ rc34n=0
 CLAUDE_CODE_EFFORT_LEVEL=xhigh WORKER_SESSION_EFFORT=high HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" e2e_worker "$tree34n/scripts/handover/chief-kit/headed-arm-worker.sh" "$d34n" "PROJ-9999-worker-34n-explicit" >/dev/null 2>&1 || rc34n=$?
 check "34n explicit CLAUDE_CODE_EFFORT_LEVEL=xhigh: the launcher exits 0" "$rc34n" "0"
 check "34n explicit CLAUDE_CODE_EFFORT_LEVEL=xhigh: the claude process gets xhigh" "$(e2e_effort "$d34n")" "xhigh"
+check "34n explicit CLAUDE_CODE_EFFORT_LEVEL=xhigh: the claude process has no effort variable" "$(e2e_seen "$d34n" claude-env)" "CLAUDE_CODE_EFFORT_LEVEL=<unset>"
+
+nolanes34n="$tmp/nolanes34n.json"; printf '{"lanes":[]}\n' > "$nolanes34n"
+d34n="$tmp/c34n-unknown"; mk_exec_stubs "$d34n" "PROJ-9999-worker-34n-unknown"
+rc34n=0
+CLAUDE_CODE_EFFORT_LEVEL=banana HEADED_ARM_WORKER_LANES_JSON="$nolanes34n" e2e_worker "$tree34n/scripts/handover/chief-kit/headed-arm-worker.sh" "$d34n" "PROJ-9999-worker-34n-unknown" >/dev/null 2>&1 || rc34n=$?
+check "34n unknown explicit effort, no fallback: the launcher exits 0" "$rc34n" "0"
+check "34n unknown explicit effort, no fallback: the claude process has no effort variable" "$(e2e_seen "$d34n" claude-env)" "CLAUDE_CODE_EFFORT_LEVEL=<unset>"
+check "34n unknown explicit effort, no fallback: claude gets no --effort flag" "$(e2e_effort "$d34n")" ""
 
 d34n="$tmp/c34n-token"; mk_exec_stubs "$d34n" "PROJ-9999-worker-34n-token"
 rc34n=0

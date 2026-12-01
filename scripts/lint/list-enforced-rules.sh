@@ -9,9 +9,12 @@
 #
 # A hook "name" is the basename, without extension, of each script under scripts/
 # that a hook command runs; the dispatcher and node launcher are plumbing, not rules.
+# The plugin hook config (marketplace/plugins/himmel-ops/hooks/hooks.json) also runs
+# plugin-local scripts as ${CLAUDE_PLUGIN_ROOT}/hooks/<name>.sh, so there a script
+# under hooks/ counts too.
 #
 # Usage:
-#   list-enforced-rules.sh [--settings <file>] [--precommit <file>] [--names]
+#   list-enforced-rules.sh [--settings <file>] [--plugin-hooks <file>] [--precommit <file>] [--names]
 #     --names   print only the distinct names, one per line (the lint's input)
 # Exit: 0 ok · 2 cannot evaluate (missing or malformed config; fail-closed)
 
@@ -20,33 +23,41 @@ set -uo pipefail
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 REPO_ROOT="$(cd "$SELF_DIR/../.." && pwd)"
 SETTINGS="$REPO_ROOT/.claude/settings"".json"
+PLUGIN_HOOKS="$REPO_ROOT/marketplace/plugins/himmel-ops/hooks/hooks.json"
 PRECOMMIT="$REPO_ROOT/.pre-commit-config.yaml"
 NAMES_ONLY=0
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --settings)  [ $# -ge 2 ] || { echo "list-enforced-rules: --settings needs a file" >&2; exit 2; }; SETTINGS="$2"; shift 2 ;;
+        --plugin-hooks) [ $# -ge 2 ] || { echo "list-enforced-rules: --plugin-hooks needs a file" >&2; exit 2; }; PLUGIN_HOOKS="$2"; shift 2 ;;
         --precommit) [ $# -ge 2 ] || { echo "list-enforced-rules: --precommit needs a file" >&2; exit 2; }; PRECOMMIT="$2"; shift 2 ;;
         --names)     NAMES_ONLY=1; shift ;;
-        *) echo "usage: list-enforced-rules.sh [--settings <file>] [--precommit <file>] [--names]" >&2; exit 2 ;;
+        *) echo "usage: list-enforced-rules.sh [--settings <file>] [--plugin-hooks <file>] [--precommit <file>] [--names]" >&2; exit 2 ;;
     esac
 done
 
 [ -f "$SETTINGS" ] || { echo "list-enforced-rules: no such file: $SETTINGS" >&2; exit 2; }
+[ -f "$PLUGIN_HOOKS" ] || { echo "list-enforced-rules: no such file: $PLUGIN_HOOKS" >&2; exit 2; }
 [ -f "$PRECOMMIT" ] || { echo "list-enforced-rules: no such file: $PRECOMMIT" >&2; exit 2; }
 
 # name<TAB>event<TAB>matcher, in config order, first sighting of a (name,event,matcher) kept.
-hook_rows="$(jq -r '
-    (.hooks // {}) | to_entries[] | .key as $ev
-    | .value[] | (.matcher // "*") as $m
-    | .hooks[].command
-    | [scan("scripts/[A-Za-z0-9_./-]+\\.(?:sh|mjs|ts)")]
-    | map(select(test("run-node\\.sh$") | not))
-    | .[]
-    | sub("^.*/"; "") | sub("\\.[a-z]+$"; "")
-    | [., $ev, $m] | @tsv' "$SETTINGS" 2>/dev/null)" \
+hook_rows_of() {
+    jq -r --arg re "$2" '
+        (.hooks // {}) | to_entries[] | .key as $ev
+        | .value[] | (.matcher // "*") as $m
+        | .hooks[] | if .type == "command" or has("command") then .command else "" end
+        | [scan($re)]
+        | map(select(test("(run-node\\.sh|run-hook-with-bash\\.js)$") | not))
+        | .[]
+        | sub("^.*/"; "") | sub("\\.[a-z]+$"; "")
+        | [., $ev, $m] | @tsv' "$1" 2>/dev/null
+}
+hook_rows="$(hook_rows_of "$SETTINGS" 'scripts/[A-Za-z0-9_./-]+\.(?:sh|mjs|ts)')" \
     || { echo "list-enforced-rules: cannot parse $SETTINGS" >&2; exit 2; }
-hook_rows="$(printf '%s\n' "$hook_rows" | awk 'NF && !seen[$0]++')"
+plugin_rows="$(hook_rows_of "$PLUGIN_HOOKS" '(?:scripts|hooks)/[A-Za-z0-9_./-]+\.(?:sh|mjs|ts|js)')" \
+    || { echo "list-enforced-rules: cannot parse $PLUGIN_HOOKS" >&2; exit 2; }
+hook_rows="$(printf '%s\n%s\n' "$hook_rows" "$plugin_rows" | awk 'NF && !seen[$0]++')"
 
 gate_rows="$(LC_ALL=C awk '
     function flush(   n, i, parts) {

@@ -611,6 +611,14 @@ of every message is built from our own values only. A failed verification sends
 one alert and stops delivery until the poller restarts. A message Telegram
 refuses outright is skipped with one fallback line.
 
+A `group-hint` record is written when the operator posts in a configured peer
+group and admission drops the post at the allowed-sender rule: at most one per
+peer per 6 hours, counted from `notify.jsonl`, so a restart keeps it. The peer
+bridge bot sends it to `operatorDmChatId` as one fixed line, "this group is
+bot-only; talk to your operator bot instead". Nothing is sent to the group, and
+no byte of the post is stored in the record. A post made as an anonymous admin
+carries another sender id and gets no hint.
+
 The peer poller is the only program that polls the peer bridge bot, so it is
 the only one that ever receives the operator's replies and taps in that chat. No
 Claude session, plugin or operator-bridge process can poll it, and nothing waits

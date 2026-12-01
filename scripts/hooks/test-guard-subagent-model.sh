@@ -467,7 +467,7 @@ echo ""
 echo "=== route check: a helper call must match its route ==="
 RP() { printf 'ROUTE: %s\nx' "$1"; }
 errof() { cat "$TMP/err-$1"; }
-rows_in() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
+rows_in() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; } # read-sink-ok: the suite passes only ledger paths under its own temp dir
 EF=(HIMMEL_ROUTE_EFFORT_FIELD=1 CLAUDE_CODE_EFFORT_LEVEL=)
 NOVAULT=(LUNA_VAULT_PATH= LUNA_VAULT=)
 
@@ -613,6 +613,27 @@ RC=$(run_hook rt-tree "$(payload_full edit-runner haiku medium x "$REPO_ROOT")" 
 assert_rc "the same call in a himmel worktree is allowed" 0 "$RC"
 RC=$(run_hook rt-phi "$(payload_full edit-runner haiku medium x "$REPO_ROOT")" HIMMEL_ROUTE_CLASS=salus "${REPO_DEFS[@]}")
 assert_rc "an exported PHI class denies the Haiku edit-list call" 2 "$RC"
+
+echo "--- the two Haiku helper rows: comment-review and ticket-auditor"
+mkdir -p "$TMP/spawner/.claude/agents"
+printf -- '---\nname: ticket-auditor\nmodel: haiku\neffort: medium\n---\nbody\n' > "$TMP/spawner/.claude/agents/ticket-auditor.md"
+for t in himmel-ops:comment-review ticket-auditor; do
+    n=${t##*:}
+    RC=$(run_hook "hk-$n" "$(payload_full "$t" haiku medium x "$REPO_ROOT")" HIMMEL_ROUTE_CLASS= "${NOVAULT[@]}" "${REPO_DEFS[@]}")
+    assert_rc "a $t call on haiku is allowed" 0 "$RC"
+    RC=$(run_hook "hk-$n-sonnet" "$(payload_full "$t" sonnet medium x "$REPO_ROOT")" HIMMEL_ROUTE_CLASS= "${NOVAULT[@]}" "${REPO_DEFS[@]}")
+    assert_rc "a $t call on sonnet is DENIED" 2 "$RC"
+    assert_contains "the $t sonnet deny names the Haiku replacement" "model: haiku" "$(errof "hk-$n-sonnet")"
+    RC=$(run_hook "hk-$n-trust" "$(payload_full "$t" haiku medium x "$REPO_ROOT")" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}")
+    assert_rc "a $t call on haiku in a trust-path session is DENIED" 2 "$RC"
+    assert_contains "the $t trust deny names the Sonnet replacement" "research (Sonnet at medium)" "$(errof "hk-$n-trust")"
+    RC=$(run_hook "hk-$n-vault" "$(payload_full "$t" haiku medium x "$TMP/vault/notes")" HIMMEL_ROUTE_CLASS= "${NOVAULT[@]}" "${REPO_DEFS[@]}")
+    assert_rc "a $t call on haiku in a vault working directory is DENIED" 2 "$RC"
+    assert_contains "the $t vault deny names the Sonnet replacement" "research (Sonnet at medium)" "$(errof "hk-$n-vault")"
+done
+RC=$(run_hook hk-spawner "$(payload_full ticket-auditor haiku medium x)" CLAUDE_PROJECT_DIR="$TMP/spawner" HOME="$TMP/spawner")
+assert_rc "a ticket-auditor definition that keeps the Agent tool is DENIED the Haiku row" 2 "$RC"
+assert_contains "the spawn-tool deny says a Haiku child never spawns" "never spawns" "$(errof hk-spawner)"
 
 echo "--- the router cannot run, or hangs"
 make_repo() {

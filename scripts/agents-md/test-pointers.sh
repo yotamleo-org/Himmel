@@ -55,6 +55,7 @@ if [ -f "$F/café/AGENTS.md" ]; then ok "non-ASCII directory gets its pointer"; 
 L="$TMP/lunarepo"; mkdir -p "$L/templates/luna-second-brain"; git -C "$L" init -q
 printf '# manual\n' > "$L/templates/luna-second-brain/_CLAUDE.md"
 printf 'pointer plus the Antigravity addendum\n' > "$L/templates/luna-second-brain/AGENTS.md"
+printf '# vault pointer\n' > "$L/templates/luna-second-brain/CLAUDE.md"
 git -C "$L" add -A
 expect 0 "check leaves the luna template's hand-owned AGENTS.md alone" env POINTERS_ROOT="$L" bash "$PTR" --check
 POINTERS_ROOT="$L" bash "$PTR" --write >/dev/null 2>&1

@@ -21,7 +21,7 @@
 #              and the shared login when the bare login exists. Writes and fetches nothing.
 #   --smoke    one PASS or FAIL line per link a thread on the profile needs: login, himmel hooks (a control
 #              read of the login file must be denied), skills, MCP servers, the T3 instance and its
-#              .t3.instance_allowlist entry. rc 0 iff every line is PASS. Writes and fetches nothing, never
+#              .t3.instance_narrow entry. rc 0 iff every line is PASS. Writes and fetches nothing, never
 #              opens the login file, and curls only an http(s) MCP server URL.
 #   --flag-on  rc 0 when the agy_design_profile flag is on, 1 off, 2 on a bad value (himmel-update reads it here).
 #   --profile  limit to one registry profile (repeatable); default is every profile.
@@ -554,10 +554,10 @@ run_smoke() {
             smoke_line FAIL instance "T3's settings has no enabled $id (run himmel-update with the agy_design_profile flag on, or provider-instances.sh --apply)"
         fi
         t="$HOME/.himmel/config.json"
-        if [ -f "$t" ] && jq -e --arg i "$id" '(.t3.instance_allowlist // null) | type == "array" and index($i) != null' "$t" >/dev/null 2>&1; then
-            smoke_line PASS allowlist "$id is in .t3.instance_allowlist"
+        if [ -f "$t" ] && jq -e --arg i "$id" '(.t3.instance_narrow // null) | type == "array" and index($i) != null' "$t" >/dev/null 2>&1; then
+            smoke_line PASS allowlist "$id is in .t3.instance_narrow"
         else
-            smoke_line FAIL allowlist "$id is not in .t3.instance_allowlist of ~/.himmel/config.json (paste the line himmel-update printed)"
+            smoke_line FAIL allowlist "$id is not in .t3.instance_narrow of ~/.himmel/config.json (paste the line himmel-update printed)"
         fi
     done
     echo "== local CLIs (optional, INFO only)"

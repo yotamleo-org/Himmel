@@ -103,6 +103,11 @@ knowledge.
 **Current top priority:** [update me]
 **Active projects:** See `[[10-Projects/_index]]`
 
+- **Hot cache ownership:** `hot.md` (vault root) has two owners. Agents own `## Active Context` and every
+  section outside the digest; the clip pipeline (`/triage-clips`, `/synthesize-clips`, `/archive-clips`)
+  owns only `## Pipeline Digest` and replaces just that section through `scripts/hot-digest.sh`. Never
+  rewrite the whole file, and never put agent notes in the digest; [[log]] is the history.
+
 ## Auto-Save Rules
 
 Claude should auto-save the following **without asking**:

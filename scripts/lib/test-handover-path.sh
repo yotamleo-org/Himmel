@@ -626,6 +626,43 @@ else
 fi
 if [ "$T11_ALIAS_MADE" = 1 ]; then rm -f "$T11_ALIAS"; rmdir -p "$T11_ALIAS_PARENT" 2>/dev/null || true; fi
 
+T12_B="$TMP/t12/bucket"; mkdir -p "$T12_B"
+assert_eq "T12a subdir launch prints <bucket>/launch" "$T12_B/launch" "$(handover_subdir "$T12_B" launch 2>/dev/null)"
+assert_eq "T12a subdir cloud-brief prints <bucket>/cloud-briefs" "$T12_B/cloud-briefs" "$(handover_subdir "$T12_B" cloud-brief 2>/dev/null)"
+assert_eq "T12a subdir archive prints <bucket>/archive" "$T12_B/archive" "$(handover_subdir "$T12_B" archive 2>/dev/null)"
+handover_subdir "$T12_B" no-such-kind >/dev/null 2>&1
+assert_rc "T12b subdir unknown kind" 2 "$?"
+assert_eq "T12c pure subdir creates nothing" "0" "$(find "$T12_B" -mindepth 1 | wc -l | tr -d ' ')"
+assert_eq "T12d CLI form prints the same path as the function" \
+    "$(handover_subdir "$T12_B" launch 2>/dev/null)" "$(bash "$LIB" subdir "$T12_B" launch 2>/dev/null)"
+bash "$LIB" subdir "$T12_B" no-such-kind >/dev/null 2>&1
+assert_rc "T12d CLI form unknown kind" 2 "$?"
+assert_eq "T12e launcher names launch/ when no file exists" "$T12_B/launch/launch-N9.sh" "$(handover_launcher "$T12_B" N9 2>/dev/null)"
+mkdir -p "$T12_B/launch"; : > "$T12_B/launch/launch-N9.sh"; : > "$T12_B/launch-N9.sh"
+assert_eq "T12e launcher prefers launch/ over a legacy top-level file" "$T12_B/launch/launch-N9.sh" "$(handover_launcher "$T12_B" N9 2>/dev/null)"
+: > "$T12_B/launch-N9-CA.sh"
+assert_eq "T12e launcher falls back to a suffixed legacy top-level file" "$T12_B/launch-N9-CA.sh" "$(handover_launcher "$T12_B" N9-CA 2>/dev/null)"
+assert_eq "T12e CLI launcher prints the same path" "$T12_B/launch-N9-CA.sh" "$(bash "$LIB" launcher "$T12_B" N9-CA 2>/dev/null)"
+assert_eq "T12f cloud-brief names cloud-briefs/ when no file exists" "$T12_B/cloud-briefs/cloud-brief-PROJ-5.md" "$(handover_cloud_brief "$T12_B" PROJ-5 2>/dev/null)"
+: > "$T12_B/cloud-brief-PROJ-5.md"
+assert_eq "T12f cloud-brief falls back to a legacy top-level brief" "$T12_B/cloud-brief-PROJ-5.md" "$(handover_cloud_brief "$T12_B" PROJ-5 2>/dev/null)"
+mkdir -p "$T12_B/cloud-briefs"; : > "$T12_B/cloud-briefs/cloud-brief-PROJ-5.md"
+assert_eq "T12f cloud-brief prefers cloud-briefs/ over a legacy file" "$T12_B/cloud-briefs/cloud-brief-PROJ-5.md" "$(handover_cloud_brief "$T12_B" PROJ-5 2>/dev/null)"
+assert_eq "T12f CLI cloud-brief prints the same path" "$T12_B/cloud-briefs/cloud-brief-PROJ-5.md" "$(bash "$LIB" cloud-brief "$T12_B" PROJ-5 2>/dev/null)"
+printf 'launch\tlaunch-x\ncloud-brief\tbriefs-x\narchive\tarchive-x\n' > "$TMP/t12/table.tsv"
+assert_eq "T12g a seeded table with launch<TAB>launch-x prints <bucket>/launch-x" "$T12_B/launch-x" "$(HANDOVER_LAYOUT_TABLE="$TMP/t12/table.tsv" handover_subdir "$T12_B" launch 2>/dev/null)"
+assert_eq "T12g the CLI form reads the seeded table too" "$T12_B/briefs-x" "$(HANDOVER_LAYOUT_TABLE="$TMP/t12/table.tsv" bash "$LIB" subdir "$T12_B" cloud-brief 2>/dev/null)"
+HANDOVER_LAYOUT_TABLE="$TMP/t12/missing.tsv" handover_subdir "$T12_B" launch >/dev/null 2>&1
+assert_rc "T12h an unreadable table is rc 2" 2 "$?"
+printf 'launch\t../outside\n' > "$TMP/t12/up.tsv"
+HANDOVER_LAYOUT_TABLE="$TMP/t12/up.tsv" handover_subdir "$T12_B" launch >/dev/null 2>&1
+assert_rc "T12i a table folder with a parent component is rc 2" 2 "$?"
+printf 'launch\t/abs/place\n' > "$TMP/t12/abs.tsv"
+HANDOVER_LAYOUT_TABLE="$TMP/t12/abs.tsv" handover_subdir "$T12_B" launch >/dev/null 2>&1
+assert_rc "T12i a table folder that is an absolute path is rc 2" 2 "$?"
+mkdir -p "$T12_B/launch/launch-N7.sh"; : > "$T12_B/launch-N7.sh"
+assert_eq "T12j a directory in the launch folder does not mask the legacy file" "$T12_B/launch-N7.sh" "$(handover_launcher "$T12_B" N7 2>/dev/null)"
+
 if [ "$FAILED" -gt 0 ]; then
     echo "---"
     echo "FAIL $FAILED case(s)"

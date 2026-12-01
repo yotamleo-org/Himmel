@@ -1234,6 +1234,7 @@ command -v jq >/dev/null 2>&1 || exit 0
 # (malformed input, trailing garbage) must not reach the block path on
 # half-read values. Strip a stray CR off $tool defensively (same shape as
 # require-quiet-run.sh).
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-jira-compound-write.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 result=$(jq -r '(.tool_name // "") + "\n" + (.tool_input.command // "")' <<<"$input" 2>/dev/null) || exit 0
 tool="${result%%$'\n'*}"
 tool="${tool%$'\r'}"

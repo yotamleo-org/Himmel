@@ -2075,5 +2075,32 @@ if grep -E 'README\.md.*_CLAUDE\.md' "$SETUP_SH" | grep -q 'AGENTS\.md'; then pa
 if grep -q '_CLAUDE\.md' "$REAL_AGENTS" && grep -q 'scripts/lib/qmd-bounded\.sh' "$REAL_AGENTS" && grep -qi 'antigravity' "$REAL_AGENTS"; then pass "T74 template AGENTS.md keeps the _CLAUDE.md pointer and has the Antigravity addendum"; else fail "T74 template AGENTS.md keeps the _CLAUDE.md pointer and has the Antigravity addendum" "missing pointer, qmd-bounded or Antigravity"; fi
 if [ ! -e "$HERE/../.agents/hooks.json" ]; then pass "T74 the template ships no .agents/hooks.json"; else fail "T74 the template ships no .agents/hooks.json" "present"; fi
 
+T="$TMP/t75-tmpl"; V="$TMP/t75-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.9.0"
+printf '# Pointer\n\nRead _CLAUDE.md first.\n' > "$T/CLAUDE.md"
+printf '# Luna\n\nNew machine: python -m pre_commit install\n' > "$V/CLAUDE.md"
+run_upgrade --yes >/dev/null 2>&1; rc=$?
+assert_eq "T75 upgrade rc" "0" "$rc"
+assert_eq "T75 a vault root CLAUDE.md carrying pre_commit install gets the template pointer" "$(sha_of "$T/CLAUDE.md")" "$(sha_of "$V/CLAUDE.md")"
+REAL_CLAUDE="$HERE/../CLAUDE.md"
+if [ -f "$REAL_CLAUDE" ] && grep -q 'install-nostash-hooks\.sh' "$REAL_CLAUDE" && ! grep -Eiq 'pre[-_]commit install\b' "$REAL_CLAUDE"; then pass "T75 template CLAUDE.md names the no-stash installer and never says pre-commit install"; else fail "T75 template CLAUDE.md names the no-stash installer and never says pre-commit install" "missing, or it carries pre-commit install"; fi
+
+for t76_case in untracked committed warns; do
+    T="$TMP/t76-$t76_case-tmpl"; V="$TMP/t76-$t76_case-vault"; make_template "$T" "1.0.0"; mkdir -p "$V"; stamp_vault "$V" "0.9.0"
+    printf '# Pointer\n\nRead _CLAUDE.md first.\n' > "$T/CLAUDE.md"
+    printf '# My rules\n\nAlways answer in Hebrew.\n' > "$V/CLAUDE.md"
+    [ "$t76_case" != warns ] || printf 'Never run pre-commit install here.\n' >> "$V/CLAUDE.md"
+    if [ "$t76_case" = committed ]; then
+        git -C "$V" init -q && git -C "$V" add -A && git -C "$V" -c user.email=t@t -c user.name=t commit -qm stamp
+    fi
+    mine="$(sha_of "$V/CLAUDE.md")"
+    out="$(run_upgrade --yes 2>&1)"; rc=$?
+    assert_eq "T76 $t76_case: the run needs a reconcile" "3" "$rc"
+    assert_eq "T76 $t76_case: the user's CLAUDE.md is byte-identical" "$mine" "$(sha_of "$V/CLAUDE.md")"
+    case "$out" in *"LOCAL-EDIT"*"CLAUDE.md"*"--keep CLAUDE.md"*) pass "T76 $t76_case: the plan names the file and how to keep it" ;; *) fail "T76 $t76_case: the plan names the file and how to keep it" "got: $out" ;; esac
+    run_upgrade --yes --keep CLAUDE.md >/dev/null 2>&1; rc=$?
+    assert_eq "T76 $t76_case: --keep finishes the upgrade" "0" "$rc"
+    assert_eq "T76 $t76_case: the kept file is byte-identical" "$mine" "$(sha_of "$V/CLAUDE.md")"
+done
+
 echo
 if [ "$FAILED" -eq 0 ]; then echo "All upgrade tests passed."; else echo "$FAILED test(s) failed."; exit 1; fi

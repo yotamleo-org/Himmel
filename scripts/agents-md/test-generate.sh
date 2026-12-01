@@ -321,7 +321,7 @@ AGENTS12="$TMP/AGENTS-real12.md"
 AGENTS_MD_SOURCE="$REAL_CLAUDE" AGENTS_MD_TARGET="$AGENTS12" \
   AGENTS_MD_PREAMBLE="$PREAMBLE" AGENTS_MD_DEBRAND="$DEBRAND" \
   node "$GEN" --write >"$TMP/out" 2>"$TMP/err" || bad "real preamble over real CLAUDE.md generates: $(cat "$TMP/err")"
-rulefiles12="$(git -C "$SCRIPT_DIR/../.." ls-files | grep -E '(^|/)_?CLAUDE\.md$' | grep -v '^CLAUDE\.md$')" || rulefiles12=""
+rulefiles12="$(git -C "$SCRIPT_DIR/../.." ls-files | grep -E '(^|/)_?CLAUDE\.md$' | grep -v '^CLAUDE\.md$' | grep -v '^templates/luna-second-brain/CLAUDE\.md$')" || rulefiles12=""
 table12="$(grep '^|' "$AGENTS12")"
 missing12=""
 while IFS= read -r rf; do

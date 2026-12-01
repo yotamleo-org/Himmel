@@ -275,9 +275,9 @@ check_c3() {
         # shellcheck source=scripts/lib/vault-sync.sh
         . "$SELF_DIR/lib/vault-sync.sh"
         if vault_has_sync "$v"; then
-            emit WARN C3-luna "luna vault ($v) has non-handover change(s) dirty over ${dirty_min} min: $stale — the vault sweeper (scripts/luna/vault-sweep-cadence.sh) owns its commits, so a stall here means the sweep is stuck" "check bash $(printf %q "$REPO_ROOT/scripts/luna/vault-sweep-cadence.sh") status and scripts/luna/vault-stall-cadence.sh status (a vault still on the github-sync plugin: check the plugin); do not hand-commit"
+            emit WARN C3-luna "luna vault ($v) has non-handover change(s) dirty over ${dirty_min} min: $stale — the vault sweeper (scripts/luna/vault-sweep-cadence.sh) owns its commits, so a stall here means the sweep is stuck" "check bash $(printf %q "$REPO_ROOT/scripts/luna/vault-sweep-cadence.sh") status and scripts/luna/vault-stall-cadence.sh status (a vault still on the github-sync plugin: check the plugin); do not hand-commit (except a PR-lane path such as docs/ or _CLAUDE.md, which is never auto-committed on main: that one goes on a branch)"
         else
-            emit WARN C3-luna "luna vault ($v) has non-handover change(s) dirty over ${dirty_min} min: $stale — the vault has no git remote and no sync plugin, so nothing commits it" "commit it (git add -A && git commit in the vault), or let the stall cadence commit it: set LUNA_VAULT_AUTOCOMMIT=1 in ~/.himmel/himmel.conf, then arm it with bash $(printf %q "$REPO_ROOT/scripts/luna/vault-stall-cadence.sh") arm --vault $(printf %q "$v") (or add a remote / sync plugin)"
+            emit WARN C3-luna "luna vault ($v) has non-handover change(s) dirty over ${dirty_min} min: $stale — the vault has no git remote and no sync plugin, so nothing commits it" "commit it in the vault (a note on main: git add <path> && git commit; a PR-lane path — CLAUDE.md, _CLAUDE.md, docs/, _Templates/, .gitignore, .obsidian/ — on a branch: git switch -c chore/<slug> first), or let the stall cadence commit the notes: set LUNA_VAULT_AUTOCOMMIT=1 in ~/.himmel/himmel.conf, then arm it with bash $(printf %q "$REPO_ROOT/scripts/luna/vault-stall-cadence.sh") arm --vault $(printf %q "$v") (or add a remote / sync plugin)"
         fi
     elif [ "$fresh" = 1 ]; then
         emit OK C3-luna "luna vault has only fresh (under ${dirty_min} min) non-handover changes — sync tick pending"
@@ -6518,12 +6518,12 @@ check_c105_memory_truth() {
     case "$rc" in
         0) emit OK C105-memory-truth "no memory note names a repo path missing on main or waits on a closed ticket" ;;
         1)
-            n="$(printf '%s\n' "$out" | grep -cE '^(dead-path|closed-wait) ')"
+            n="$(printf '%s\n' "$out" | grep -cE '^(dead-path|closed-wait|stale-model) ')"
             unchecked=""
             if grep -q '^memory-truth: Jira mirror missing or unreadable' <<< "$out"; then
                 unchecked="; the waited-on tickets were not checked (Jira mirror missing or unreadable)"
             fi
-            emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, or a wait on a ticket the Jira mirror shows Done$unchecked" \
+            emit WARN C105-memory-truth "$n memory note finding(s): a repo path missing on main, a wait on a ticket the Jira mirror shows Done, or a model name no longer current$unchecked" \
                 "bash $script lists them; correct each note against main and set its verified: date (docs/operator-conventions.md, Memory & CLAUDE.md hygiene)" ;;
         *) emit INFO C105-memory-truth "check not run: ${out%%$'\n'*}" ;;
     esac

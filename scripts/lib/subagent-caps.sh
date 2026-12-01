@@ -6,7 +6,7 @@
 # On source it sets:
 #   SUBAGENT_CAPS_ENV              the NAME=VALUE pairs, an array, for an
 #                                  `env NAME=VALUE ... claude` launch line: the
-#                                  two caps, then TMPDIR=<a new session dir
+#                                  four caps, then TMPDIR=<a new session dir
 #                                  under the disk temp root> (lib/himmel-tmp.sh)
 #                                  and CLAUDE_CODE_TMPDIR=/tmp, which keeps
 #                                  claude's own scratch where the guards allow

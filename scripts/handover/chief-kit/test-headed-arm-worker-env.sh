@@ -310,7 +310,25 @@ check "W16 a native launch with an asked effort: exit 0" "$rc" "0"
 contains "W16 the effort flag reaches the worker" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
 contains "W16 the effort field fact reaches the worker" "$out" "HIMMEL_ROUTE_EFFORT_FIELD=1"
 not_contains "W16 the worker environment has no CLAUDE_CODE_EFFORT_LEVEL" "$out" "CLAUDE_CODE_EFFORT_LEVEL="
-out="$(CLAUDE_CODE_EFFORT_LEVEL=xhigh WORKER_SESSION_EFFORT=high dry)"
+guarded_repo="$(cd "$HERE/../../.." && pwd -P)"
+dry_marked() { env -u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME WORKER_SESSION_REPO="$guarded_repo" "$@" bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker some/doc.md "$T/nosig" 99999999999 "$T/worker.log" claude-sonnet-5 2>&1; }
+rc=0; out="$(dry_marked CLAUDE_CODE_EFFORT_LEVEL=banana WORKER_SESSION_EFFORT=high)" || rc=$?
+check "W16 an unknown explicit effort exits 0" "$rc" "0"
+not_contains "W16 ... and its variable does not reach the worker" "$out" "CLAUDE_CODE_EFFORT_LEVEL=banana"
+contains "W16 an unknown explicit effort still plans a launch" "$out" "headed-arm-worker: lane="
+contains "W16 an unknown explicit effort is named in a warning" "$out" "is not low, medium, high, xhigh or max"
+contains "W16 ... and the asked effort is the one passed" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
+not_contains "W16 ... and the unknown value is not passed on" "$out" "WORKER_SESSION_EFFORT_FLAG=banana"
+nolanes_rc=0
+printf '%s\n' '{"lanes":[]}' >"$T/nolanes.json" || nolanes_rc=$?
+check "W16 the empty lane registry fixture was written" "$nolanes_rc" "0"
+check "W16 the empty lane registry fixture holds no lanes" "$(jq -c '.lanes' "$T/nolanes.json")" "[]"
+rc=0; out="$(dry_marked HEADED_ARM_WORKER_LANES_JSON="$T/nolanes.json" CLAUDE_CODE_EFFORT_LEVEL=banana)" || rc=$?
+check "W16 an unknown explicit effort with no fallback exits 0" "$rc" "0"
+contains "W16 ... and still plans a launch" "$out" "headed-arm-worker: lane="
+not_contains "W16 an unknown explicit effort with no fallback does not reach the worker" "$out" "CLAUDE_CODE_EFFORT_LEVEL=banana"
+not_contains "W16 ... and no effort flag is passed" "$out" "WORKER_SESSION_EFFORT_FLAG="
+out="$(dry_marked CLAUDE_CODE_EFFORT_LEVEL=xhigh WORKER_SESSION_EFFORT=high)"
 contains "W16 a parent shell's effort variable is the value propagated as the flag" "$out" "WORKER_SESSION_EFFORT_FLAG=xhigh"
 not_contains "W16 ... and it does not reach the worker as a variable" "$out" "CLAUDE_CODE_EFFORT_LEVEL="
 out="$(HEADED_ARM_LAUNCHER_ENV='CLAUDE_CODE_EFFORT_LEVEL=medium' WORKER_SESSION_EFFORT=high dry)"
@@ -322,10 +340,10 @@ not_contains "W16 ... and propagates no effort flag" "$out" "WORKER_SESSION_EFFO
 out="$(WORKER_SESSION_EFFORT_FLAG=stale HIMMEL_ROUTE_EFFORT_FIELD=stale HIMMEL_ROUTE_TRUST=stale HIMMEL_ROUTE_CLASS=stale HIMMEL_ROUTE_TICKET=stale HIMMEL_ROUTE_LEG=stale WORKER_SESSION_EFFORT=high dry)"
 contains "W16 a stale flag inherited from a worker is replaced by the fresh one" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
 not_contains "W16 ... and no stale value survives" "$out" "=stale"
-rc=0; out="$(WORKER_SESSION_EFFORT=medium HOME="$HOME" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-worker some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1)" || rc=$?
+rc=0; out="$(WORKER_SESSION_EFFORT=medium HOME="$HOME" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-worker some/doc.md "$T/nosig" 99999999999 "$T/worker.log" claude-sonnet-5-5 2>&1)" || rc=$?
 contains "W16 a profiled launch also propagates the flag" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
 printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"high"}}\n' >"$HOME/.claude/settings.json"
-out="$(WORKER_SESSION_EFFORT=medium bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-worker some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1)"
+out="$(WORKER_SESSION_EFFORT=medium bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-worker some/doc.md "$T/nosig" 99999999999 "$T/worker.log" claude-sonnet-5-5 2>&1)"
 contains "W16 a user env pin under a profiled launch is reported as overridden by the empty key" "$out" "overrides that pin"
 out="$(WORKER_SESSION_EFFORT=medium dry)"
 contains "W16 a --no-profile launch keeps today's pin warning" "$out" "overrides the asked effort=medium"
@@ -337,7 +355,7 @@ fxw() { printf '%s\n' '---' 'description: fixture brief' '---' '> **Prior art:**
 fxw '> **Writes:** scripts/ci/x.sh docs/y.md' >"$T/doc-w-trust.md"
 fxw '> **Writes:** docs/y.md docs/z.md' >"$T/doc-w-docs.md"
 fxw >"$T/doc-w-none.md"
-dryw() { WORKER_SESSION_EFFORT=high bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker "$1" /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1; }
+dryw() { WORKER_SESSION_EFFORT=high bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker "$1" "$T/nosig" 99999999999 "$T/worker.log" claude-sonnet-5-5 2>&1; }
 out="$(WORKER_SESSION_REPO="$WT" dryw "$T/doc-w-trust.md")"
 contains "W17 a brief writing a trust path propagates trust yes" "$out" "HIMMEL_ROUTE_TRUST=yes"
 contains "W17 a himmel worktree propagates its class" "$out" "HIMMEL_ROUTE_CLASS=himmel-code"
@@ -356,7 +374,8 @@ contains "W17 ... but still the ticket" "$out" "HIMMEL_ROUTE_TICKET=PROJ-9999"
 contains "W17 ... the leg" "$out" "HIMMEL_ROUTE_LEG=worker"
 contains "W17 ... and the effort field" "$out" "HIMMEL_ROUTE_EFFORT_FIELD=1"
 out="$(WORKER_SESSION_REPO="$WT" HIMMEL_ROUTE_TRUST=stale HIMMEL_ROUTE_CLASS=stale HIMMEL_ROUTE_TICKET=stale HIMMEL_ROUTE_LEG=stale dryw "$T/doc-w-docs.md")"
-not_contains "W17 a worker's stale route facts are replaced, none survives" "$out" "=stale"
+contains "W17 over a worker's stale route facts the fresh trust is propagated" "$out" "HIMMEL_ROUTE_TRUST=no"
+not_contains "W17 ... and none of the stale ones survives" "$out" "=stale"
 mkdir -p "$T/failnode"
 printf '%s\n' '#!/usr/bin/env bash' 'case "$*" in *route.mjs*facts*) exit 1 ;; esac' "exec $(command -v node) \"\$@\"" >"$T/failnode/node"
 chmod 755 "$T/failnode/node"
@@ -367,7 +386,7 @@ contains "W17 ... warns once" "$out" "route facts failed"
 contains "W17 ... and the launch goes on" "$out" "headed-arm-worker: lane="
 
 names="$(bash -c '. "$1"; chief_context_worker_env_unset_names' _ "$HERE/../../lib/chief-context.sh")"
-for v in WORKER_SESSION_EFFORT_FLAG HIMMEL_ROUTE_EFFORT_FIELD HIMMEL_ROUTE_TRUST HIMMEL_ROUTE_CLASS HIMMEL_ROUTE_TICKET HIMMEL_ROUTE_LEG; do
+for v in WORKER_SESSION_EFFORT_FLAG HIMMEL_VERDICT_EFFORT HIMMEL_ROUTE_EFFORT_FIELD HIMMEL_ROUTE_TRUST HIMMEL_ROUTE_CLASS HIMMEL_ROUTE_TICKET HIMMEL_ROUTE_LEG; do
     check "W16 $v is on the scrub list" "$(printf '%s\n' "$names" | grep -cx "$v")" "1"
 done
 for v in HIMMEL_WORKER_CONTRACT HIMMEL_WORKER_CONTRACT_SHA256 HIMMEL_WORKER_RESTORE_DIR HIMMEL_WORKER_RESTORE_GATE; do

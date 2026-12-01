@@ -2374,13 +2374,6 @@ export HEADED_ARM_REQUIRED_AUTOCOMPACT="$RESOLVED_AUTOCOMPACT"
 # a direct dependency of this file (the --profile settings merge below).
 # Precedence: an explicit CLAUDE_CODE_EFFORT_LEVEL, then a valid WORKER_SESSION_EFFORT,
 # then the registry row; the winner and its source print as one stderr line.
-# An explicit CLAUDE_CODE_EFFORT_LEVEL from the LAUNCHING shell always wins
-# over the registry - checked here, before the lookup, because
-# worker_propagate_env's own `export` would otherwise silently overwrite it with
-# the registry's value. It still needs the SAME worker_propagate_env call as the
-# registry path (re-propagating a value already in the environment is a
-# no-op), so it reaches HEADED_ARM_LAUNCHER_ENV's token list and shows up in
-# the dry-run report the same way a registry-resolved value does.
 if [ "$LANE" = "native" ]; then
     EFFORT_SOURCE=""
     # A caller-preset launcher token wins over worker_propagate_env, so the print
@@ -2396,9 +2389,14 @@ if [ "$LANE" = "native" ]; then
     done
     set +f
     NATIVE_EFFORT_FLAG=""
-    if [ -n "${CLAUDE_CODE_EFFORT_LEVEL:-}" ]; then
+    _explicit_effort="${CLAUDE_CODE_EFFORT_LEVEL:-}"
+    case "$_explicit_effort" in
+        '' | low | medium | high | xhigh | max) ;;
+        *) echo "headed-arm-worker: WARNING: CLAUDE_CODE_EFFORT_LEVEL='$_explicit_effort' is not low, medium, high, xhigh or max; it is ignored" >&2; _explicit_effort=""; unset CLAUDE_CODE_EFFORT_LEVEL; worker_env_drop_token CLAUDE_CODE_EFFORT_LEVEL ;;
+    esac
+    if [ -n "$_explicit_effort" ]; then
         EFFORT_SOURCE="CLAUDE_CODE_EFFORT_LEVEL"
-        NATIVE_EFFORT_FLAG="$CLAUDE_CODE_EFFORT_LEVEL"
+        NATIVE_EFFORT_FLAG="$_explicit_effort"
     else
         case "${WORKER_SESSION_EFFORT:-}" in
             low | medium | high | xhigh | max)
@@ -2431,13 +2429,13 @@ if [ "$LANE" = "native" ]; then
         EFFORT_SHOWN="$NATIVE_EFFORT_FLAG"
     fi
     [ -z "$EFFORT_SOURCE" ] || echo "headed-arm-worker: effort=$EFFORT_SHOWN source=$EFFORT_SOURCE" >&2
-    # Asked equals effective: a valid WORKER_SESSION_EFFORT is what the worker must run at
-    # unless an explicit CLAUDE_CODE_EFFORT_LEVEL or launcher token names the
-    # override (the line above prints that source). Effective is read back from
-    # the final token list, last token wins, as `env` applies it.
     EFFORT_ASKED=""
     case "${WORKER_SESSION_EFFORT:-}" in
         low | medium | high | xhigh | max) EFFORT_ASKED="$WORKER_SESSION_EFFORT" ;;
+    esac
+    case "$NATIVE_EFFORT_FLAG" in
+        '' | low | medium | high | xhigh | max) ;;
+        *) echo "headed-arm-worker: WARNING: effort '$NATIVE_EFFORT_FLAG' is not low, medium, high, xhigh or max; the launch passes no --effort flag" >&2; NATIVE_EFFORT_FLAG="" ;;
     esac
     EFFORT_EFFECTIVE="$NATIVE_EFFORT_FLAG"
     if [ -n "$EFFORT_ASKED" ] && [ "$EFFORT_SOURCE" != "CLAUDE_CODE_EFFORT_LEVEL" ] && [ "$EFFORT_SOURCE" != "HEADED_ARM_LAUNCHER_ENV" ] && [ "$EFFORT_EFFECTIVE" != "$EFFORT_ASKED" ]; then

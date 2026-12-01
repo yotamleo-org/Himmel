@@ -650,11 +650,11 @@ else case "$ext40c" in *"--token-budget 8000"*) pass "T40 claude-cli caps the ch
 C40D="$WS/c40d"; new_corpus "$C40D"; : > "$WS/calls.log"; : > "$WS/env.log"
 out=$(GRAPHIFY_TOKEN_BUDGET=4000 CLAUDE_CODE_EFFORT_LEVEL=medium run --name t40d --corpus-root "$C40D" --corpus-class himmel-code --backend claude-cli); rc=$?
 case "$(grep '^graphify extract' "$WS/calls.log")" in *"--token-budget 4000"*) pass "T40 GRAPHIFY_TOKEN_BUDGET wins on claude-cli" ;; *) fail "T40 claude-cli override (rc=$rc): $(grep '^graphify extract' "$WS/calls.log") $out" ;; esac
-[ "$(grep '^EFFORT=' "$WS/env.log" | sort -u)" = "EFFORT=medium" ] && pass "T40 an operator CLAUDE_CODE_EFFORT_LEVEL wins" || fail "T40 effort override: $(grep '^EFFORT=' "$WS/env.log")"
+[ "$rc" = 0 ] && [ "$(grep '^EFFORT=' "$WS/env.log" | sort -u)" = "EFFORT=medium" ] && pass "T40 an operator CLAUDE_CODE_EFFORT_LEVEL wins" || fail "T40 effort override (rc=$rc): $(grep '^EFFORT=' "$WS/env.log")"
 
 C40E="$WS/c40e"; new_corpus "$C40E"; : > "$WS/calls.log"; : > "$WS/env.log"
 out=$(CLAUDE_CODE_EFFORT_LEVEL='' run --name t40e --corpus-root "$C40E" --corpus-class himmel-code --backend claude-cli); rc=$?
-[ "$(grep '^EFFORT=' "$WS/env.log" | sort -u)" = "EFFORT=high" ] && pass "T40 an empty CLAUDE_CODE_EFFORT_LEVEL still gives effort high" || fail "T40 empty effort (rc=$rc): $(grep '^EFFORT=' "$WS/env.log") $out"
+[ "$rc" = 0 ] && [ "$(grep '^EFFORT=' "$WS/env.log" | sort -u)" = "EFFORT=high" ] && pass "T40 an empty CLAUDE_CODE_EFFORT_LEVEL still gives effort high" || fail "T40 empty effort (rc=$rc): $(grep '^EFFORT=' "$WS/env.log") $out"
 
 echo "T41: a failed lane call shows its result and exit code on the shim's stderr (what graphify prints in the chunk-failed line)"
 C41="$WS/c41"; new_corpus "$C41"; : > "$WS/calls.log"; : > "$WS/claude.out"

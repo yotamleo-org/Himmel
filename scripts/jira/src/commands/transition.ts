@@ -12,6 +12,7 @@ import { isPhaseLabel, phaseSwap } from '../phase.js';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { renderIssue, type MirrorIssue } from './mirror.js';
+import { DROP_ONLY, isDropClose, keepCheck, KeepRecordRefused, KeepUsage, openOnly } from './keep-gate.js';
 
 // Jira's transitions list names the status each one lands on; the shared
 // JiraTransition type does not declare it.
@@ -38,6 +39,8 @@ export interface TransitionResult {
   unstamped?: string;
   /** The phase label(s) a Done-category close could not remove; the WARN is already printed. */
   phaseLeft?: string;
+  dryRun?: boolean;
+  cleared?: string;
 }
 
 /**
@@ -51,19 +54,31 @@ export interface TransitionResult {
 export async function transitionIssue(
   key: string,
   status: string,
-  options: { version: boolean; recover?: boolean },
+  options: { version: boolean; recover?: boolean; ruling?: string; dryRun?: boolean },
   req: typeof request = request,
 ): Promise<TransitionResult> {
   // `recover` is set only by `jira transition --proof`: the chief's decision settles after the status is actually where it asked,
   // so a ticket already there (a lost response, a restart, a KEEP on a To Do ticket) is not transitioned again. Every other caller
   // keeps the original behavior: a status the transitions list lacks is TransitionNotFound and a POST error is the error.
-  const before = options.recover
-    ? await req<{ fields?: { status?: { name?: string } } }>('GET', `/issue/${key}?fields=status`)
-    : undefined;
+  const readStatus = () => req<{ key?: string; fields?: { status?: { name?: string; statusCategory?: { key?: string } } } }>('GET', `/issue/${key}?fields=status`);
+  const before = options.recover ? await readStatus() : undefined;
   const already = before?.fields?.status?.name?.toLowerCase() === status.toLowerCase();
   const { transitions } = await req<{ transitions: JiraTransition[] }>('GET', `/issue/${key}/transitions`);
   const match = findTransition(transitions, status) ?? (already ? { id: '', name: before?.fields?.status?.name ?? status } : undefined);
   if (!match) throw new TransitionNotFound(status, transitions.map((t) => t.name));
+  const drop = isDropClose(match);
+  if ((options.ruling !== undefined || options.dryRun) && !drop) throw new KeepUsage(DROP_ONLY);
+  let cleared: string | undefined;
+  if (drop && !already) {
+    const issue = before ?? await readStatus();
+    const now = issue.fields?.status;
+    if (now?.statusCategory?.key !== 'done') {
+      cleared = (await keepCheck(issue.key ?? key, match, { ruling: options.ruling, req, env: process.env })).cleared;
+    } else if (options.ruling !== undefined) {
+      throw new KeepUsage(openOnly(key, now.name));
+    }
+  }
+  if (options.dryRun) return { name: match.name, dryRun: true };
   let unstamped: string | undefined;
   if (options.version && match.name.toLowerCase() === 'done') {
     const fixVersions = (
@@ -123,7 +138,7 @@ export async function transitionIssue(
   }
   writeJiraBreadcrumb(key);
   const phaseLeft = category === 'done' ? await clearPhase(key, labels, req) : undefined;
-  return { name: match.name, unstamped, phaseLeft };
+  return { name: match.name, unstamped, phaseLeft, cleared };
 }
 
 // A POST that got no answer: a deadline, a dropped connection. An HTTP status, a refused token or a refused write is an answer.
@@ -226,7 +241,9 @@ export function registerTransition(program: Command): void {
     .option('--proof <id>', 'Bind a chief proof decision to an existing owed validation action')
     .option('--proof-bucket <path>', 'Existing owed bucket for --proof')
     .option('--proof-decision <path>', 'Explicit chief evidence decision JSON; grants no permission')
-    .action(async (key: string, status: string, options: { version: boolean; proof?: string; proofBucket?: string; proofDecision?: string }) => {
+    .option('--ruling <ref>', 'The operator disposition ref that lets a wont do, wont fix or Closed close of a kept ticket through')
+    .option('--dry-run', 'Run the checks of a wont do, wont fix or Closed close and send nothing')
+    .action(async (key: string, status: string, options: { version: boolean; proof?: string; proofBucket?: string; proofDecision?: string; ruling?: string; dryRun?: boolean }) => {
       const proofArgs = [options.proof, options.proofBucket, options.proofDecision];
       if (proofArgs.some(Boolean) && !proofArgs.every(Boolean)) throw new Error('--proof, --proof-bucket and --proof-decision are required together');
       const proof = async (mode: '--check' | '--settle', unstamped?: string, decisionHash?: string) => {
@@ -250,13 +267,23 @@ export function registerTransition(program: Command): void {
       }
       let result: TransitionResult;
       try {
-        result = await transitionIssue(key, status, { version: options.version, recover: Boolean(options.proof) });
+        result = await transitionIssue(key, status, { version: options.version, recover: Boolean(options.proof), ruling: options.ruling, dryRun: options.dryRun });
       } catch (e) {
+        if (e instanceof KeepRecordRefused || e instanceof KeepUsage) {
+          console.error(e.message);
+          process.exitCode = e instanceof KeepUsage ? 2 : 4;
+          return;
+        }
         if (!(e instanceof TransitionNotFound)) throw e;
         console.error(`Transition "${e.status}" not found. Available:`);
         for (const name of e.available) console.error(`- ${name}`);
         process.exit(1);
       }
+      if (result.dryRun) {
+        console.log(`DRY-RUN ${key} → ${result.name}: would transition`);
+        return;
+      }
+      if (result.cleared) console.log(result.cleared);
       console.log(`${key} → ${result.name}`);
       if (options.proof) {
         let settled: Awaited<ReturnType<typeof proof>>;
