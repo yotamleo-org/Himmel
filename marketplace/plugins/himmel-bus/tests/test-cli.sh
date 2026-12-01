@@ -200,15 +200,18 @@ if [ "$rc" -eq 3 ] && [ $((t1 - t0)) -le 5 ]; then pass "wait on an empty inbox 
 printf 'wake up rule\n' > "$tmp/wbody"
 as con send waiter "$tmp/wbody" >/dev/null 2>&1
 out=$(as waiter wait --timeout 5 2>&1); rc=$?
-if [ "$rc" -eq 0 ] && grep -q 'from con' <<< "$out" && grep -q 'wake up rule' <<< "$out"; then pass "wait prints a pending message and exits 0"; else fail "wait receive (rc=$rc): $out"; fi
+if [ "$rc" -eq 0 ] && [ "$out" = '{"event":"bus-wake"}' ] && [ ! -e "$XDG_STATE_HOME/himmel/bus/cur/waiter" ]; then pass "HIMMEL-11590 wait prints only the wake line and leaves the cursor"; else fail "wait wake line (rc=$rc): $out"; fi
+out=$(as waiter wait --timeout 5 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = '{"event":"bus-wake"}' ]; then pass "HIMMEL-11590 a second wake while unmarked"; else fail "second wake (rc=$rc): $out"; fi
+lib "await store.markRead(root, 'waiter', 1);" >/dev/null 2>&1 && marked=1 || marked=0
 out=$(as waiter wait --timeout 1 2>&1); rc=$?
-if [ "$rc" -eq 3 ]; then pass "a printed message is consumed: the next wait times out"; else fail "wait re-delivered (rc=$rc): $out"; fi
+if [ "$marked" = 1 ] && [ "$rc" -eq 3 ]; then pass "HIMMEL-11590 wait times out after a mark"; else fail "wait after a mark (rc=$rc): $out"; fi
 ( sleep 1; as con send waiter "$tmp/wbody" >/dev/null 2>&1 ) &
 t0=$(date +%s)
 out=$(as waiter wait --timeout 20 2>&1); rc=$?
 t1=$(date +%s)
 wait
-if [ "$rc" -eq 0 ] && [ $((t1 - t0)) -le 10 ] && grep -q 'wake up rule' <<< "$out"; then pass "wait blocks, then wakes on a later send"; else fail "wait wake (rc=$rc, $((t1 - t0))s): $out"; fi
+if [ "$rc" -eq 0 ] && [ $((t1 - t0)) -le 10 ] && [ "$out" = '{"event":"bus-wake"}' ]; then pass "wait blocks, then wakes on a later send"; else fail "wait wake (rc=$rc, $((t1 - t0))s): $out"; fi
 out=$("$BUS" wait --timeout 1 2>&1); rc=$?
 if [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ] && grep -q 'identity unbound' <<< "$out"; then pass "wait from an unbound process is refused, not a timeout"; else fail "unbound wait (rc=$rc): $out"; fi
 out=$(as waiter wait --timeout abc 2>&1); rc=$?
@@ -256,6 +259,10 @@ if [ "$("$BUS" tip idler 2>&1)" = 2 ]; then pass "tip prints the newest record n
 as con send idler "$tmp/wbody" >/dev/null 2>&1
 if [ "$("$BUS" tip idler 2>&1)" = 3 ] && [ "$("$BUS" unread idler 2>&1)" = 1 ]; then pass "a third message moves tip while unread stays the flag 1"; else fail "tip after a third message: $("$BUS" tip idler 2>&1) / unread $("$BUS" unread idler 2>&1)"; fi
 if [ "$("$BUS" tip nobody-here 2>&1)" = 0 ]; then pass "tip of a log with no records is 0"; else fail "tip of an empty log: $("$BUS" tip nobody-here 2>&1)"; fi
+before=$("$BUS" unread idler 2>&1)
+lib "for (const n of [1, 2, 3]) await store.markRead(root, 'idler', n);"
+after=$("$BUS" unread idler 2>&1)
+if [ "$before" = 1 ] && [ "$after" = 0 ]; then pass "HIMMEL-11590 unread 1 then 0 across a mark"; else fail "unread across a mark: $before then $after"; fi
 else skip_section "unread of undelivered records" "$NOPROC_WHY"; fi
 # A corrupt cursor must still reach the delivery hook's read(), which persists the halt and its notice.
 if [ "$HAVE_FLOCK" = 1 ]; then
@@ -264,6 +271,19 @@ printf 'not json' > "$curdir/idler"; chmod 600 "$curdir/idler"
 out=$("$BUS" unread idler 2>&1)
 if [ "$out" = 1 ] && [ "$(cat "$curdir/idler")" = 'not json' ]; then pass "unread leaves a corrupt cursor for the hook to halt with its notice"; else fail "unread on a corrupt cursor: $out / $(cat "$curdir/idler")"; fi
 else skip_section "unread on a corrupt cursor" "$NOFLOCK_WHY"; fi
+
+echo "== a log broken at #1 =="
+if [ "$HAVE_PROC" = 1 ] && [ "$HAVE_FLOCK" = 1 ]; then
+for brk in brkU brkW; do
+  "$BUS" register "$brk" --role worker --chief con >/dev/null 2>&1
+  lib "await store.append(root, '$brk', { i: 'b1', t: Date.now(), f: 'con', r: '$brk', b: 'hello', c: 1 });"
+  lib "const fs = await import('node:fs/promises'); const file = root + '/log/$brk.jsonl'; await fs.writeFile(file, (await fs.readFile(file, 'utf8')).replace('hello', 'jello'));"
+done
+out=$("$BUS" unread brkU 2>&1)
+if [ "$out" = 1 ] && [ ! -e "$XDG_STATE_HOME/himmel/bus/cur/brkU" ]; then pass "HIMMEL-11590 unread on a log broken at #1"; else fail "unread on a log broken at #1: $out"; fi
+out=$(as brkW wait --timeout 3 2>&1); rc=$?
+if [ "$rc" -eq 0 ] && [ "$out" = '{"event":"bus-wake"}' ] && [ ! -e "$XDG_STATE_HOME/himmel/bus/cur/brkW" ]; then pass "HIMMEL-11590 wait on a log broken at #1"; else fail "wait on a log broken at #1 (rc=$rc): $out"; fi
+else skip_section "a log broken at #1" "$NOPROC_WHY $NOFLOCK_WHY"; fi
 
 echo "== send to a chief that stamped its successor =="
 if [ "$HAVE_PROC" = 1 ] && [ "$HAVE_FLOCK" = 1 ]; then
