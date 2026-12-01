@@ -569,8 +569,9 @@ reseed_worktrees() {
     echo "  WARNING: existing worktrees of $TARGET were not re-seeded" >&2
     return 0
   }
+  local main_checkout="${list%%$'\n'*}"
   while IFS= read -r wt; do
-    [[ -d "$wt" && ! "$wt" -ef "$TARGET" ]] || continue
+    [[ -d "$wt" && ! "$wt" -ef "$TARGET" && ! "$wt" -ef "$main_checkout" ]] || continue
     if ! { [[ "$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null)" -ef "$wt" ]] && [[ "$(git_common_dir "$wt")" -ef "$common" ]]; }; then
       echo "  WARNING: $wt is listed but is not a worktree of $TARGET -- not seeded (git worktree prune)" >&2
       continue

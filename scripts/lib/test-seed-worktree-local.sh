@@ -184,6 +184,14 @@ sessionend_n() { jq '[.hooks.SessionEnd[]?.hooks[].command | select(test("end-se
 [ "$(sessionend_n "$work/every-wt")" = 1 ] && pass "a first --profile all adopt gives an existing worktree the SessionEnd hook" \
   || fail "a first --profile all adopt gives an existing worktree the SessionEnd hook" "$(jq -c .hooks "$(lf "$work/every-wt")" 2>&1 | head -c 300)"
 
+main="$work/main-co"; mkdir -p "$main/.claude"; git -C "$main" init -q; git -C "$main" commit -q --allow-empty -m init
+printf '{"env":{"HANDOVER_DIR":"/mains-own"}}\n' > "$(lf "$main")"
+git -C "$main" worktree add -q "$work/linked-target" -b linked >/dev/null 2>&1 || die "linked target"
+( cd "$work/linked-target" && PATH="$nd:$core_bin:$rest" env -u CLAUDECODE bash "$W/scripts/adopt.sh" --scope project --target "$work/linked-target" --profile core --skip-hooks ) >"$work/linked.log" 2>&1 \
+  || { cat "$work/linked.log" >&2; die "adopt of a linked worktree failed"; }
+[ "$(jq -cS . "$(lf "$main")")" = '{"env":{"HANDOVER_DIR":"/mains-own"}}' ] \
+  && pass "adopting a linked worktree leaves the main checkout's local file as it was" || fail "adopting a linked worktree rewrote the main checkout" "$(jq -c . "$(lf "$main")" | head -c 300)"
+
 tree="$work/himtree"; mkdir -p "$tree"
 git -C "$W" ls-files -z --cached | while IFS= read -r -d '' f; do [ -L "$W/$f" ] || printf '%s\0' "$f"; done \
   | tar -C "$W" --null -cf - -T - | tar -C "$tree" -xf - || die "copy the himmel tree"
