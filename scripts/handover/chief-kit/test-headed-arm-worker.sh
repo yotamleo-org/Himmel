@@ -3231,7 +3231,7 @@ lr_form="$(sed -n '/^setsid nohup bash scripts\/handover\/chief-kit\/headed-arm-
 contains "29e the documented launch form passes --fleet" "$lr_form" "--fleet"
 not_contains "29e the documented launch form no longer sends stderr to /dev/null" "$lr_form" ">/dev/null 2>&1"
 contains "29e the documented launch form logs stderr" "$lr_form" "2>&1 &"
-lr_tpl="$(sed -n '/^4\. Launch:/,/^5\. /p' "$HERE/../../../docs/handover/chief-template.md")"
+lr_tpl="$(sed -n '/^4\. Launch:/,/^5\. /p' "$HERE/../../../docs/handover/chief-sections/dispatch.md")"
 contains "29e the chief template's launch line passes --fleet" "$lr_tpl" "--fleet"
 contains "29e the chief template's launch line runs launch-confirm.sh" "$lr_tpl" "launch-confirm.sh"
 not_contains "29e the chief template's launch line no longer sends stderr to /dev/null" "$lr_tpl" ">/dev/null 2>&1"

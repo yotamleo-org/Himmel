@@ -132,7 +132,11 @@ usage: chief.sh new  [--name <slug>] [--arm] [--dry-run] [--model <m>]
                        [--context <1m|standard>] [--no-relay-on-live]
                        [--reason <text>]
        chief.sh wrap <chief-doc> <release-token> [<text>]
+       chief.sh overflow --doc <chief-doc>
        chief.sh -h|--help
+
+overflow (read-only) lists the queue: segments that next shortened or moved out of the
+doc, and that queue-prune.sh dropped, from the history files beside the doc.
 
 wrap (the predecessor's last step, run from its own session) writes the
 WRAPPED bullet and releases the lock, and refuses (exit 4, nothing written)
@@ -276,6 +280,8 @@ render_template() {
     done
     RT_N=$n awk '
         BEGIN { n = ENVIRON["RT_N"] + 0 }
+        /^<!-- needed-to-act/ { skip = 1 }
+        skip { if ($0 ~ /-->$/) skip = 0; next }
         {
             line = $0
             for (i = 0; i < n; i++) {
@@ -783,10 +789,26 @@ EOF_ROWS
     fi
 }
 
+cmd_overflow() {
+    local doc dir files
+    { [ "${1:-}" = --doc ] && [ -n "${2:-}" ]; } || { echo "usage: chief.sh overflow --doc <chief doc>" >&2; exit 1; }
+    doc="$2"
+    [ -f "$doc" ] || { echo "console: no chief doc $doc" >&2; exit 1; }
+    dir="$(dirname "$doc")"
+    files="$(ls -1t "$dir"/specs/decisions/chief-history-*.md "$dir"/specs/history/chief-live-state-*.md 2>/dev/null || :)"  # swallow-ok: no history file lists nothing
+    [ -n "$files" ] || { echo "no queue segments were shortened, moved or pruned beside $doc"; return 0; }
+    # shellcheck disable=SC2016
+    printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 awk '
+        FNR == 1 { on = 0 }
+        /^#+ / { on = ($0 ~ /^## queue: / || $0 ~ /^# Live state pruned by queue-prune\.sh/); if (on) { print ""; print $0; print "(" FILENAME ")" } next }
+        on && NF && !seen[$0]++ { print }'
+}
+
 CMD="${1:-}"
 case "$CMD" in
     -h|--help) usage; exit 0 ;;
     wrap) shift; cmd_wrap "$@"; exit 0 ;;
+    overflow) shift; cmd_overflow "$@"; exit 0 ;;
     new|next) shift ;;
     "") usage >&2; exit 1 ;;
     *) err "unknown command: $CMD"; usage >&2; exit 1 ;;
@@ -1739,6 +1761,7 @@ cmd_new() {
     render_template "$console_template" "$doc" \
         FLEET_MANIFEST "${doc%.md}.fleet.json" \
         FLEET_MANIFEST_NOTE "none carried (first console of the chain); create it with fleet-manifest.sh add" \
+        AZ_FLAGS "--acquire --render-workers --summary \"${doc%.md}.action-zero.txt\"" \
         LETTER "$letter" \
         PREDECESSOR "none — first console of the chain" \
         PREDECESSOR_HANDOFF "none" \
@@ -1761,6 +1784,7 @@ $(declared_release_line)" \
         CARRIED_DIRECTION "Chain order: none yet (first console of the chain). In work: nothing. Waits on the operator: nothing." \
         MODEL "$model" \
         PROJECT "$project_doc_value"
+    doc_budget_report "$doc"
 
     console_metadata "$inbox"
     printf '%s\n' "$lock_out"
@@ -2956,7 +2980,7 @@ EOF_ROWS
             ttl="$(sed -n 's/^# [A-Z][A-Z0-9]*-[0-9]*: //p' "$f" | head -n 1)"
             nop=$((nop + 1))
             if [ "$nop" -le "$cap" ]; then printf -- '- operator-directed %s (%s, no worker): %s\n' "$key" "${prio:-no priority}" "$ttl"; fi
-            if { [ -n "$pdate" ] && [ -n "$created" ] && [[ ! "$created" < "$pdate" ]]; } || grep -qwF "$key" "$pdoc"; then
+            if { [ -n "$pdate" ] && [ -n "$created" ] && [[ ! "$created" < "$pdate" ]]; }; then
                 OPERATOR_DIRECTED_KEYS="$OPERATOR_DIRECTED_KEYS$key "
             fi
         done < <(grep -l '"operator-directed"' "$mirror"/*.md 2>/dev/null | sort)
@@ -2970,6 +2994,35 @@ EOF_ROWS
     if [ -n "$dead" ]; then
         printf -- '- retired from the fleet manifests (no live worker, nothing to relaunch from the row): %s\n' "$(printf '%s\n' "$dead" | awk -F'\t' 'NF { printf "%s%s", sep, $1; sep = ", " }')"
     fi
+}
+
+must_cap_cut() {
+    MCAP="$1" MCUT="$2" MADD="$3" awk '
+        function kind_of(l) {
+            if (l ~ /not checked \(/) return ""
+            if (l ~ /^- RESUME doc `/) return "open RESUME doc"
+            if (l ~ /^- PR [#]/) return "open PR"
+            if (l ~ /^- RESUME row /) return "RESUME row"
+            if (l ~ /^- operator-directed /) return "operator-directed ticket"
+            return ""
+        }
+        { line[++n] = $0; k = kind_of($0); kind[n] = k; if (k != "") total[k]++ }
+        END {
+            cap = ENVIRON["MCAP"] + 0; cut = ENVIRON["MCUT"] + 0; added = 0
+            for (i = 1; i <= n; i++) {
+                l = line[i]; k = kind[i]
+                if (k != "") {
+                    seen[k]++
+                    if (seen[k] > cap) {
+                        if (seen[k] == cap + 1) print "- +" (total[k] - cap) " more " k " rows (.must.txt)"
+                        continue
+                    }
+                }
+                if (cut && l ~ /^- / && length(l) > 140 && l !~ /unavailable|incomplete|bash |re-run:|check it:|check before relaunch|^- \+[0-9]+ more /) l = substr(l, 1, 140) " …"
+                print l
+                if (!added && i > 1 && line[i] == "" && line[i - 1] ~ /^Rule on each row/) { added = 1; if (ENVIRON["MADD"] != "") print ENVIRON["MADD"] }
+            }
+        }'
 }
 
 carry_operator_priority() {
@@ -3007,6 +3060,144 @@ superseded_direction_paras() {
         END { flush() }'
 }
 
+capq_awk() {
+    cat <<'CAPQ_AWK_END'
+function trim(s) { sub(/^[ \t]+/, "", s); sub(/[ \t]+$/, "", s); return s }
+function balanced(s,   d, i, c) {
+    d = 0
+    for (i = 1; i <= length(s); i++) {
+        c = substr(s, i, 1)
+        if (c == "(") d++
+        else if (c == ")") { if (d == 0) return 0; d-- }
+    }
+    return d == 0
+}
+function drop_clause(v, marker,   p, rest, q) {
+    p = index(v, marker)
+    if (!p) return v
+    rest = substr(v, p + length(marker))
+    q = index(rest, " || ")
+    return substr(v, 1, p - 1) (q ? substr(rest, q) : "")
+}
+function is_hold_tok(tok,   w, n, a, i) {
+    w = tok; gsub(/[^A-Za-z0-9_]/, " ", w)
+    n = split(w, a, " ")
+    for (i = 1; i <= n; i++) if (tolower(a[i]) == "held" || tolower(a[i]) == "hold") return 1
+    return 0
+}
+function hold_end(s,   pos, rest, tok) {
+    pos = 0; rest = s
+    while (match(rest, /[^ \t]+/)) {
+        tok = substr(rest, RSTART, RLENGTH)
+        pos = pos + RSTART + RLENGTH - 1
+        rest = substr(rest, RSTART + RLENGTH)
+        if (tok ~ /^(wake|resume)=/) continue
+        if (is_hold_tok(tok)) return pos
+    }
+    return 0
+}
+function is_held(s,   n, a, i) {
+    n = split(s, a, /[ \t]+/)
+    for (i = 1; i <= n; i++) if (a[i] !~ /^(wake|resume)=/ && is_hold_tok(a[i])) return 1
+    return 0
+}
+BEGIN {
+    seglim = ENVIRON["QSEG"] + 0; othlim = ENVIRON["QOTH"] + 0
+    owed = "operator[ -](sign-?off|runs?|words|signs?|decides?|on telegram|only)|telegram ask|operator-owed"
+    prev_a = 0; prev_m = 0; prev_k = 0
+}
+{
+    v = $0
+    if (match(v, / \|\| chief\.sh next queue overflow: older [0-9]+, shortened [0-9]+, moved [0-9]+/)) {
+        split(substr(v, RSTART, RLENGTH), nn, /[^0-9]+/)
+        prev_a = nn[2] + 0; prev_m = nn[3] + 0; prev_k = nn[4] + 0
+        had = 1
+        old = substr(v, RSTART)
+        rest = old
+        while (match(rest, /earlier: chief\.sh overflow --doc [^ ;]+/)) {
+            earl[++ne] = substr(rest, RSTART + 33, RLENGTH - 33)
+            rest = substr(rest, RSTART + RLENGTH)
+        }
+        if (match(old, /list: chief\.sh overflow --doc [^ ;]+/)) {
+            oldlist = substr(old, RSTART + 30, RLENGTH - 30)
+            d_old = oldlist; sub(/\/[^\/]*$/, "", d_old)
+            d_new = ENVIRON["QDOC"]; sub(/\/[^\/]*$/, "", d_new)
+            if (d_old != d_new) earl[++ne] = oldlist
+        }
+    }
+    v = drop_clause(v, " || chief.sh next queue overflow:")
+    if (index(v, " || older segments of this line:")) { had = 1; prev_a = prev_a + ENVIRON["QOLDER"] }
+    v = drop_clause(v, " || older segments of this line:")
+    t = index(v, "||")
+    head = t ? substr(v, 1, t - 1) : v
+    sub(/[ \t]+$/, "", head)
+    tail = t ? " " substr(v, t) : ""
+    n = split(head, seg, "|")
+    oth = 0; shorten_n = 0; moved_n = 0; out = ""; hist = ""
+    for (i = 1; i <= n; i++) {
+        s = seg[i]; tt = trim(s)
+        keep = s
+        if (tt == "" || tolower(tt) ~ owed || !balanced(tt)) {
+        } else if (is_held(tt)) {
+            if (length(tt) > seglim && tt !~ / …$/) {
+                he = hold_end(tt)
+                pre = he ? substr(tt, 1, he) : ""
+                if (he && balanced(pre)) {
+                    short = pre
+                    m = split(tt, tk, /[ \t]+/)
+                    for (j = 1; j <= m; j++) if (tk[j] ~ /^(wake|resume)=/ && index(pre, tk[j]) == 0) short = short " " tk[j]
+                    short = short " …"
+                    if (length(short) < length(tt)) {
+                        lead = s; sub(/[^ \t].*$/, "", lead)
+                        keep = lead short
+                        hist = hist "shortened: " tt "\n"; shorten_n++
+                    }
+                }
+            }
+        } else {
+            oth += length(tt)
+            if (i > 1 && oth > othlim) { hist = hist "moved: " tt "\n"; moved_n++; continue }
+        }
+        out = out (i == 1 ? "" : "|") keep
+    }
+    line = out tail
+    earlier_clauses = ""
+    for (i = 1; i <= ne; i++) earlier_clauses = earlier_clauses "; earlier: chief.sh overflow --doc " earl[i]
+    if (had || shorten_n + moved_n > 0) line = line " || chief.sh next queue overflow: older " (prev_a) ", shortened " (prev_m + shorten_n) ", moved " (prev_k + moved_n) "; list: chief.sh overflow --doc " ENVIRON["QDOC"] earlier_clauses
+    printf "%s\n", line
+    printf "%s", hist > ENVIRON["QHIST"]
+    printf "%d %d\n", shorten_n, moved_n > ENVIRON["QCNT"]
+}
+CAPQ_AWK_END
+}
+cap_queue_line() {
+    local doc="$1" stem="$2" line new tmp
+    line="$(awk '$0 == "## Live state" { f = 1; next } f && /^## / { exit } f && index($0, "queue:") == 1 { print; exit }' "$doc")"
+    case "$line" in "queue: "*) ;; *) return 0 ;; esac
+    tmp="$doc.cq"
+    capq_awk > "$tmp.awk"
+    new="$(printf '%s\n' "${line#queue: }" | LC_ALL=C QSEG="${CHIEF_QUEUE_SEGMENT_BYTES:-160}" QOTH="${CHIEF_QUEUE_OTHER_BYTES:-400}" QOLDER="${SEED_QUEUE_OLDER_N:-0}" QDOC="$doc" QHIST="$tmp.hist" QCNT="$tmp.cnt" awk -f "$tmp.awk")" \
+        || { rm -f "$tmp.hist" "$tmp.cnt" "$tmp.awk"; err "warning: could not bound the queue: line of $doc; left as seeded"; return 0; }
+    rm -f "$tmp.awk"
+    if [ -s "$tmp.hist" ]; then
+        if ! hist_file_append "$(dirname "$doc")" "queue: segments shortened or moved by chief.sh next from $stem" "$(cat "$tmp.hist")"; then
+            rm -f "$tmp.hist" "$tmp.cnt"; err "warning: could not write the queue history; left the queue: line as seeded"; return 0
+        fi
+    fi
+    rm -f "$tmp.hist" "$tmp.cnt"
+    [ "$new" != "${line#queue: }" ] || return 0
+    if CQ_NEW="queue: $new" awk '
+        $0 == "## Live state" { f = 1; print; next }
+        f && /^## / { f = 0 }
+        f && !d && index($0, "queue:") == 1 { print ENVIRON["CQ_NEW"]; d = 1; next }
+        { print }' "$doc" > "$tmp"; then
+        atomic_write "$doc" < "$tmp" || err "warning: could not write the bounded queue: line into $doc"
+        rm -f "$tmp"
+    else
+        rm -f "$tmp"; err "warning: could not write the bounded queue: line into $doc"
+    fi
+}
+
 # seed_live_fields <doc> <predecessor live state> <predecessor stem> [<predecessor doc>]: replace each
 # `<field>: <...>` placeholder line in the doc's `## Live state` with the
 # predecessor's value, verbatim; a field the predecessor lacks keeps its
@@ -3017,6 +3208,7 @@ superseded_direction_paras() {
 # to move shift history to, so earlier content survives), named in LS_HISTORY_REF
 # for the HANDOFF; a failed write seeds both whole.
 LS_HISTORY_REF=""
+SEED_QUEUE_OLDER_N=0
 CHAIN_RENAMED=0
 seed_live_fields() {
     local doc="$1" live="$2" stem="$3" workers go new_legs new_go hdir hfile sep="" wkey=workers
@@ -3052,9 +3244,10 @@ seed_live_fields() {
     newest="$(queue_newest_segment "$queue")"
     if [ "$newest" != "$queue" ]; then
         moved=""; kept=""
+        SEED_QUEUE_OLDER_N=0
         while IFS= read -r seg; do
             [ -n "$seg" ] || continue
-            if queue_segment_owed "$seg"; then kept="$kept$seg"; else moved="$moved$seg"; fi
+            if queue_segment_owed "$seg"; then kept="$kept$seg"; else moved="$moved$seg"; SEED_QUEUE_OLDER_N=$((SEED_QUEUE_OLDER_N + 1)); fi
         done < <(queue_older_segments "${queue#"$newest"}")
         if [ -z "$moved" ]; then
             queue="$newest$kept"
@@ -3096,31 +3289,98 @@ seed_live_fields() {
 # which does not exist yet. A failing run, or one cut at ACTION_ZERO_SECS
 # (default 300), leaves an unavailable line, never stops next.
 precompute_action_zero() {
-    local doc="$1" az="${ACTION_ZERO_SCRIPT:-$kit/action-zero.sh}" out arc=0 tb
+    local doc="$1" az="${ACTION_ZERO_SCRIPT:-$kit/action-zero.sh}" out arc=0 tb jall jline jn jitems full_note="" sumf
+    sumf="${doc%.md}.action-zero.txt"
     tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh" 2>/dev/null)" # swallow-ok: no timeout binary = an unbounded run
-    out="$(${tb:+"$tb" -k 2 "${ACTION_ZERO_SECS:-300}"} bash "$az" --doc "$doc" --root "$root" --prefix "$prefix" --repo "$repo" 2>&1)" || arc=$?
-    out="$(printf '%s\n' "$out" | awk '/^== (DOC|C29)$/ { s = 1; next } /^== / { s = 0 } !s')"
+    jall="$(judges_owed_now)"
+    jline="$jall"
+    if [ "${CHIEF_AZ_SUMMARY:-1}" = 0 ]; then
+        out="$(${tb:+"$tb" -k 2 "${ACTION_ZERO_SECS:-300}"} bash "$az" --doc "$doc" --root "$root" --prefix "$prefix" --repo "$repo" 2>&1)" || arc=$?
+        out="$(printf '%s\n' "$out" | awk '/^== (DOC|C29)$/ { s = 1; next } /^== / { s = 0 } !s')"
+    else
+        out="$(${tb:+"$tb" -k 2 "${ACTION_ZERO_SECS:-300}"} bash "$az" --doc "$doc" --root "$root" --prefix "$prefix" --repo "$repo" --summary "$sumf" 2>&1)" || arc=$?
+        if [ -f "$sumf" ]; then
+            if awk '/^== (DOC|C29)$/ { s = 1; next } /^== / { s = 0 } !s' "$sumf" > "$sumf.tmp"; then
+                mv "$sumf.tmp" "$sumf" || rm -f "$sumf.tmp"
+            else
+                rm -f "$sumf.tmp"
+            fi
+        else
+            printf '%s\n' "$out" > "$sumf"
+        fi
+        out="$(printf '%s\n' "$out" | grep -v -e '^c29:' -e '^doc:' -e '^full output: ' || :)"  # swallow-ok: an empty result is the unavailable line below
+        { printf '\n== JUDGES OWED\n'; printf '%s\n' "$jall"; } >> "$sumf" 2>/dev/null || err "warning: could not append the judges owed to $sumf"
+        case "$jall" in
+            "JUDGE-OWED: "*) ;;
+            *) jn="$(printf '%s\n' "$jall" | grep -c '^JUDGE-OWED ' || :)"  # swallow-ok: grep -c exits 1 on a count of 0
+               jitems="$(printf '%s\n' "$jall" | awk -F' — ' '/^JUDGE-OWED / { q = $1; sub(/^JUDGE-OWED /, "", q); sub(/ .*/, "", q); k = $2; sub(/.* on /, "", k); if (q == "unknown") k = ""; printf "%s%s%s", (n++ ? ", " : ""), q, (k == "" ? "" : " " k) }')"
+               jline="judges owed: $jn | $jitems" ;;
+        esac
+        full_note=" Everything the call printed, and each judge's brief path, beside this doc: \`${sumf##*/}\`."
+    fi
     [ "$arc" -eq 0 ] || out="$out
 unavailable (action-zero.sh exited $arc): run it yourself"
     AZ_BLOCK="### Pre-computed by chief.sh next at $(date -u +%Y-%m-%dT%H:%MZ)
 
-Steps 2–6 ran when \`next\` wrote this doc: verify these results, do not re-run them.
-Re-run action-zero.sh only if they are over 15 minutes old or a section reads
-unavailable. C29 is left out (it must see your own session). Run these two calls
-after the parallel reads, each as its own call alone in its turn (auto mode drops a batched call's verdict),
-never inside the step 1 or step 8 batch:
+Steps 2–6 ran when \`next\` wrote this doc: verify these results, do not re-run them.${full_note}
+Re-run action-zero.sh only if they are over 15 minutes old or a line reads unavailable.
+C29 is left out (it must see your own session): after the parallel reads, run it as its own call alone in its turn
+(auto mode drops a batched call's verdict), never inside the step 1 or step 8 batch, then step 1's call:
 \`bash \"$repo/scripts/himmel-doctor.sh\" --only C29\`
-\`timeout 90 bash \"$kit/action-zero.sh\" --doc \"$doc\" --root \"$root\" --acquire --lock-only\`
 
 \`\`\`text
 $out
 \`\`\`
 
 Judges owed (chief-sections/judge.md):
-$(judges_owed_now)" awk '{ print } !d && /^## ACTION ZERO/ { print ""; print ENVIRON["AZ_BLOCK"]; d = 1 }
+$jline" awk '{ print } !d && /^## ACTION ZERO/ { print ""; print ENVIRON["AZ_BLOCK"]; d = 1 }
         END { if (!d) { print ""; print ENVIRON["AZ_BLOCK"] } }' "$doc" > "$doc.az" \
         || { rm -f "$doc.az"; err "could not write the pre-computed ACTION ZERO into $doc"; return 0; }
     mv "$doc.az" "$doc"
+}
+
+doc_sizes() {
+    LC_ALL=C awk '
+        { b = length($0) + 1; whole += b }
+        $0 == "## Current direction" { dir = 1; dirb += b; next }
+        dir && /^## / { dir = 0 }
+        dir { dirb += b }
+        END { print whole, whole - dirb }' "$1"
+}
+
+doc_budget_check() {
+    [ "$1" -le "${CHIEF_DOC_BUDGET_BYTES:-30720}" ] && [ "$2" -le "${CHIEF_DOC_OUTSIDE_BYTES:-26000}" ]
+}
+
+doc_budget_report() {
+    local doc="$1" sizes whole outside parts row i=0 budget="${CHIEF_DOC_BUDGET_BYTES:-30720}" limit="${CHIEF_DOC_OUTSIDE_BYTES:-26000}"
+    sizes="$(doc_sizes "$doc")"; whole="${sizes% *}"; outside="${sizes#* }"
+    doc_budget_check "$whole" "$outside" && return 0
+    parts="$(LC_ALL=C awk '
+        function flush() { if (name != "") printf "%d\t%s\n", n, name }
+        /^## / { flush(); name = substr($0, 4); sub(/ —.*/, "", name); n = 0 }
+        { n += length($0) + 1 }
+        END { flush() }' "$doc" | sort -rn | sed -n '1,3p' | awk -F'\t' '{ printf "%s%s %s", (NR > 1 ? ", " : ""), $2, $1 }')"
+    while [ "$i" -lt 3 ]; do
+        i=$((i + 1))
+        row="- doc over budget: $whole/$budget bytes, $outside/$limit outside Current direction; largest: $parts. Shrink it before the next hand-over."
+        if ! DB_ROW="$row" awk '
+                function put() { if (!done) { print ENVIRON["DB_ROW"]; done = 1 } }
+                /^## / && !/^## Must disposition/ { inm = 0 }
+                inm && /^- doc over budget: / { next }
+                /^## Must disposition/ { inm = 1; print; next }
+                inm && /^Rule on each row/ { print; lead = 1; next }
+                inm && lead && /^$/ { print; put(); lead = 0; next }
+                /^## Current direction/ && !done && !inm { print "## Must disposition"; print ""; print "Rule on each row (relaunch, GO, park or close) before dispatching."; print ""; print ENVIRON["DB_ROW"]; print ""; done = 1 }
+                { print }' "$doc" > "$doc.db"; then
+            rm -f "$doc.db"; err "warning: could not write the over-budget row into $doc"; break
+        fi
+        mv "$doc.db" "$doc" || { err "warning: could not write the over-budget row into $doc"; break; }
+        sizes="$(doc_sizes "$doc")"
+        [ "$whole $outside" != "$sizes" ] || break
+        whole="${sizes% *}"; outside="${sizes#* }"
+    done
+    echo "chief.sh: doc-over-budget $whole/$budget outside-direction $outside/$limit: $parts" >&2
 }
 
 # The HANDOFF's "Start, plan and design in flight" section: one pointer line per
@@ -3416,6 +3676,7 @@ cmd_next() {
     render_template "$console_template" "$doc" \
         FLEET_MANIFEST "$successor_manifest" \
         FLEET_MANIFEST_NOTE "$manifest_note" \
+        AZ_FLAGS "--acquire --lock-only" \
         LETTER "$successor_letter" \
         PREDECESSOR "$predecessor_base" \
         PREDECESSOR_HANDOFF "$predecessor_digest_ref** and the full HANDOFF **$predecessor_handoff_ref" \
@@ -3439,11 +3700,28 @@ cmd_next() {
     local seed_manifest="" read_manifest="$successor_manifest"
     if [ -f "$staged_manifest" ]; then seed_manifest="$staged_manifest"; read_manifest="$predecessor_manifest"; fi
     seed_live_fields "$doc" "$predecessor_live_state" "$predecessor_stem" "$predecessor_doc" "$seed_manifest" "$successor_letter"
+    bash "$kit/queue-prune.sh" --doc "$doc" --apply >/dev/null 2>"$doc.qp" || err "warning: queue-prune.sh did not run ($(head -n 1 "$doc.qp" 2>/dev/null)); dead queue segments stay"  # swallow-ok: a failed prune is named on stderr and leaves the line as seeded
+    rm -f "$doc.qp"
+    cap_queue_line "$doc" "$predecessor_stem"
     check_workers_carried "$doc" "$LIVE_WORKER_ROWS" || exit 1
     local dead_rows
     dead_rows="$(dead_manifest_rows "$predecessor_manifest")"
-    must_disposition_section "$predecessor_doc" "$(dirname "$predecessor_doc")" "$LIVE_WORKER_ROWS" "$dead_rows" "$successor_manifest" "$read_manifest" > "$doc.must"
+    local must_txt="${doc%.md}.must.txt" must_added="" prune_count prune_closed prune_total printed_keys
+    CHIEF_MUST_CAP=1000000 must_disposition_section "$predecessor_doc" "$(dirname "$predecessor_doc")" "$LIVE_WORKER_ROWS" "$dead_rows" "$successor_manifest" "$read_manifest" > "$doc.must"
     if grep -q '^- ' "$doc.must"; then
+        if awk -v p="${must_txt##*/}" '/^Rule on each row/ && !d { print $0 " Every row, uncut, beside this doc: " p; d = 1; next } { print }' "$doc.must" > "$doc.mustfull" && cp "$doc.mustfull" "$must_txt"; then
+            if ! prune_count="$(bash "$kit/priority-prune.sh" --doc "$doc" ${NEXT_DISPATCH_MIRROR:+--mirror "$NEXT_DISPATCH_MIRROR"} --count)"; then
+                err "warning: priority-prune.sh could not count the closed priority keys; the Must disposition has no prune row"
+                prune_count=""
+            fi
+            prune_closed="${prune_count%/*}"; prune_total="${prune_count#*/}"
+            case "$prune_closed" in ''|*[!0-9]*|0) ;; *) must_added="- priority: $prune_closed/$prune_total keys closed; prune with an operator OK: bash $kit/priority-prune.sh --doc \"<this file>\" --apply" ;; esac
+            must_cap_cut "${CHIEF_MUST_CAP:-3}" "${CHIEF_MUST_CUT:-1}" "$must_added" < "$doc.mustfull" > "$doc.must"
+        else
+            err "warning: could not write $must_txt; the Must disposition section carries every row"
+        fi
+        printed_keys="$(sed -n 's/^- operator-directed \([A-Za-z][A-Za-z0-9]*-[0-9][0-9]*\) .*/\1/p' "$doc.must" | tr '\n' ' ')"
+        OPERATOR_DIRECTED_KEYS="$(printf '%s %s\n' "$OPERATOR_DIRECTED_KEYS" "$printed_keys" | tr -s ' ' '\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ')"
         if awk -v mf="$doc.must" '
             /^## Current direction/ && !d { while ((getline l < mf) > 0) print l; print ""; d = 1 }
             { print }
@@ -3453,7 +3731,7 @@ cmd_next() {
             err "warning: could not build the Must disposition section for $doc"
         fi
     fi
-    rm -f "$doc.must" "$doc.m"
+    rm -f "$doc.must" "$doc.m" "$doc.mustfull"
     rulings_report_paragraph "$state_dir" > "$doc.rep"
     if [ -s "$doc.rep" ]; then
         if awk -v rf="$doc.rep" '
@@ -3467,6 +3745,7 @@ cmd_next() {
     rm -f "$doc.rep" "$doc.r"
     carry_operator_priority "$doc" "$OPERATOR_DIRECTED_KEYS"
     precompute_action_zero "$doc"
+    doc_budget_report "$doc"
 
     echo "doc: $doc"
     echo "session: $session"

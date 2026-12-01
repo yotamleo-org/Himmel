@@ -308,17 +308,23 @@ stands with `bun <himmel>/scripts/telegram/chief-route.ts round-status <KEY> --s
 - **Round 6 is a closure check.** Build the critic's input with
   `bun <himmel>/scripts/telegram/chief-route.ts closure-pack <KEY> <spec|plan> --specs <bucket>/specs`:
   a `CLOSURE-CHECK` marker line, the open blocking findings, the sha of each file
-  round 5 sealed and the diff of each since. The critic gets the pack and the
+  round 5 sealed and the diff of each since, then `## findings the round must answer`:
+  every finding of the kind's latest return, each with a `NAMED-CHECK <id> <token>` line.
+  The critic gets the pack and the
   charter's Closure mode, never the whole file. Dispatch it like a writer round: `general-purpose` on `sonnet`, never a judge agent. The seal refuses a round-6 return
-  without the marker line, or one that reads a file round 5 did not seal.
+  without the marker line, one that reads a file round 5 did not seal, or one that does not answer
+  each `NAMED-CHECK` once with `NAMED-FIXED <id> <token>` or `NAMED-OPEN <id> <token> -> <new id>`.
+  This holds for every closure round past the cap, whatever opened it.
 - **Minors and mediums never buy a round.** The ledger keeps every finding, and
   the build brief gets the ones no later round answered, through `fold-list`, as
   `## Folded critic findings`. Coverage is kind-scoped: `spec:F1` and `plan:F1`
   are separate. After a minors-only round 5, use the signing route below: do not
   ask for round 6.
 - **Past round 6.** Write the verbatim-decision file and
-  run `round-critical <KEY> --decision <d> --quote "<operator words>" --closure [--round <spec|plan>:<n>] --specs <bucket>/specs`
-  (`--round` opens a lagging critic's own round). Under standing decision 1418 the chief asks no one: it
+  run `round-critical <KEY> --decision <d> --quote "<operator words>" --closure --finding <list> [--round <spec|plan>:<n>] --specs <bucket>/specs`
+  (`--round` opens a lagging critic's own round). `<list>` names every finding of the opened
+  kinds' latest returns, kind-qualified (`spec:F40,plan:P31`); the refusal prints the list to type.
+  The same record opens round 6 when a ruling ordered the bytes changed after a minors-only round 5. Under standing decision 1418 the chief asks no one: it
   writes that decision file itself, quoting 1418 and giving its reason.
 - **Operator-critical.** A finding tagged `operator-critical: <class>`, with one
   of the four classes (`spend-grant`, `account-or-terms`, `public-policy`,
@@ -458,9 +464,14 @@ A refused seal names its cause, and each has one next step:
   seal for that file once more, the earlier ones too.
 - `already seals`: that file is done; go on to the next.
 - `needs a blocking finding in round 5`: round 5 left no blockers; use the
-  frozen nonblocking carry route below if eligible.
+  frozen nonblocking carry route below if eligible. If a ruling ordered the
+  bytes changed after the seal, the carry no longer matches: stop for the chief,
+  who opens round 6 with the `round-critical … --closure --finding <list>` line
+  the refusal prints.
 - `is a closure check`: the return lacks the pack's marker line, or read a file
   round 5 did not seal; dispatch the critic again with `closure-pack`.
+- `answers <id> nowhere`, `more than once` or `with token`: the return does not
+  answer the pack's `NAMED-CHECK` lines; dispatch the critic again with the pack.
 - `needs a round-critical record with the operator's words`: stop; see At the cap.
 - anything else: report it; the page stays refused.
 

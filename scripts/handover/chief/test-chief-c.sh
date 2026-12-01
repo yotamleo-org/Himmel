@@ -147,13 +147,15 @@ touch -t 202001010000 "$root/tester/repo/verdicts/j9844e/judge.md"
 out97="$(chief new --bucket p97)"
 CLAUDE_CONFIG_DIR="$cfg97" CLAUDE_CODE_SESSION_ID="$sid97" chief next --bucket p97 >/dev/null 2>&1
 doc97B="$root/tester/p97/DEMO-nextleg-${today}B-chief.md"
-check "97 a judge qid dispatched with no verdict file is listed JUDGE-OWED" "$(grep -c '^JUDGE-OWED j9844a — Judge j9844a on DEMO-9844 — brief: ' "$doc97B")" "1"
-check "97 control: a judge qid with a verdict file is not listed" "$(grep -c 'JUDGE-OWED j9844b' "$doc97B")" "0"
-check "97 a reused qid whose only verdict predates the dispatch is still owed" "$(grep -c '^JUDGE-OWED j9844e — ' "$doc97B")" "1"
-check "97 a judge-ro child with no qid is listed unknown" "$(grep -c '^JUDGE-OWED unknown (a97c: Delta judge PR 3579)' "$doc97B")" "1"
-check "97 a child that is not judge-ro is not listed" "$(grep -c 'j9844d' "$doc97B")" "0"
+full97="${doc97B%.md}.action-zero.txt"
+check "97 a judge qid dispatched with no verdict file is listed JUDGE-OWED, with its brief, in the full output file" "$(grep -c '^JUDGE-OWED j9844a — Judge j9844a on DEMO-9844 — brief: ' "$full97")" "1"
+check "97 the doc names the owed judges by qid and key" "$(grep -c '^judges owed: 3 | j9844a DEMO-9844, unknown, j9844e DEMO-9844$' "$doc97B")" "1"
+check "97 control: a judge qid with a verdict file is not listed" "$(cat "$doc97B" "$full97" | grep -c 'j9844b')" "0"
+check "97 a reused qid whose only verdict predates the dispatch is still owed" "$(grep -c '^JUDGE-OWED j9844e — ' "$full97")" "1"
+check "97 a judge-ro child with no qid is listed unknown" "$(grep -c '^JUDGE-OWED unknown (a97c: Delta judge PR 3579)' "$full97")" "1"
+check "97 a child that is not judge-ro is not listed" "$(cat "$doc97B" "$full97" | grep -c 'j9844d')" "0"
 check "97 the owed list sits inside the pre-computed ACTION ZERO block" \
-    "$(awk '/^### Pre-computed by chief.sh next/ {b = NR} /^JUDGE-OWED j9844a / {o = NR} $0 == "## Live state" {c = NR} END {print (b && b < o && o < c) ? "yes" : "no"}' "$doc97B")" "yes"
+    "$(awk '/^### Pre-computed by chief.sh next/ {b = NR} /^judges owed: 3 \|/ {o = NR} $0 == "## Live state" {c = NR} END {print (b && b < o && o < c) ? "yes" : "no"}' "$doc97B")" "yes"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/p97/DEMO-nextleg-${today}A-chief.md" "$(token_of "$out97")" >/dev/null 2>&1
 out97n="$(chief new --bucket p97none)"
 mkdir -p "$cfg97/projects/-fixture/0a1b2c3d-4e5f-4a6b-8c7d-000000000000"
@@ -174,7 +176,7 @@ ow_file=' || prior XE queue: (XE 06:5xZ; READY 5005) 5055 delta to file after th
 mkq own10006a "$q_new$ow_plain1$ow_owed$ow_hold$ow_plain2$ow_file"; run91 own10006a
 check "10006 a queue with owed, HOLD and to-file segments: next exits 0" "$rc91" "0"
 check "10006 the owed, HOLD and to-file segments stay on the live queue: line, the plain ones move" \
-    "$(sed -n 's/^queue: //p' "$root/tester/own10006a/DEMO-nextleg-${today}C-chief.md")" "$q_new$ow_owed$ow_hold$ow_file || older segments of this line: specs/decisions/chief-history-$today.md"
+    "$(sed -n 's/^queue: //p' "$root/tester/own10006a/DEMO-nextleg-${today}C-chief.md")" "$q_new$ow_owed$ow_hold$ow_file || chief.sh next queue overflow: older 2, shortened 0, moved 0; list: chief.sh overflow --doc $root/tester/own10006a/DEMO-nextleg-${today}C-chief.md"
 printf '## queue: older segments, trimmed by chief.sh next from DEMO-nextleg-%sB-chief\n\n%s\n\n' "$today" "$ow_plain1$ow_plain2" > "$tmp/own10006a.want-hist"
 check "10006 the history file holds the plain segments, byte for byte, and no owed one" "$(cmp -s "$tmp/own10006a.want-hist" "$root/tester/own10006a/specs/decisions/chief-history-$today.md" && echo same || echo differs)" "same"
 mkq own10006b "$q_new$ow_owed$ow_hold"; run91 own10006b
@@ -431,8 +433,8 @@ awk '/^priority:/ { next } /^board:/ { print "priority: DEMO-5"; print "focus-ve
 NEXT_DISPATCH_MIRROR="$mir10877" CHIEF_MUST_RESUME_ROWS="$tmp/resume-rows10877.sh" chief next --bucket q10877dst --doc "$Aq10877" >/dev/null 2>&1
 Bq10877="$root/tester/q10877dst/DEMO-nextleg-${today}B-chief.md"
 mustq10877="$(awk '$0 == "## Must disposition" { f = 1; next } f && /^## / { exit } f' "$Bq10877" 2>/dev/null)"
-check "10877 the priority: line starts with the operator-directed ticket filed this shift" "$(grep -c '^priority: DEMO-31 | DEMO-5$' "$Bq10877")" "1"
-check "10877 an operator-directed ticket filed long ago and never named is not put on the priority: line" "$(grep '^priority:' "$Bq10877" | grep -c 'DEMO-32')" "0"
+check "10877 the priority: line starts with the operator-directed tickets filed this shift or printed as a Must row" "$(grep -c '^priority: DEMO-31 DEMO-32 | DEMO-5$' "$Bq10877")" "1"
+check "10877 an operator-directed ticket not printed as a Must row and filed long ago is not put on the priority: line" "$(grep '^priority:' "$Bq10877" | grep -c 'DEMO-33')" "0"
 check "10877 Must disposition lists the operator-directed To Do ticket with no worker" "$(printf '%s\n' "$mustq10877" | grep -c 'operator-directed DEMO-31 ')" "1"
 check "10877 Must disposition lists every operator-directed To Do ticket of the focus version" "$(printf '%s\n' "$mustq10877" | grep -c 'operator-directed DEMO-32 ')" "1"
 check "10877 Must disposition leaves out a ticket without the operator-directed label" "$(printf '%s\n' "$mustq10877" | grep -c 'DEMO-33')" "0"
@@ -483,7 +485,7 @@ must11333() {
     mkdir -p "$root/tester/$tag"
     tok="$(token_of "$(chief new --bucket "$tag")")"
     A="$root/tester/$tag/DEMO-nextleg-${today}A-chief.md"
-    CHIEF_OPEN_NOTES="$seam" chief next --bucket "${tag}dst" --doc "$A" >/dev/null 2>&1
+    CHIEF_MUST_CUT=0 CHIEF_OPEN_NOTES="$seam" chief next --bucket "${tag}dst" --doc "$A" >/dev/null 2>&1
     B="$root/tester/${tag}dst/DEMO-nextleg-${today}B-chief.md"
     check "11333 $tag chief next wrote the successor doc" "$([ -f "$B" ] && echo yes || echo no)" "yes"
     MUST11333="$(awk '$0 == "## Must disposition" { f = 1; next } f && /^## / { exit } f' "$B" 2>/dev/null)"
@@ -515,8 +517,9 @@ check "11333 the incomplete row is the first Must row" "$(printf '%s\n' "$rows4_
 check "11333 the incomplete row says not to relaunch until a complete read" "$(printf '%s\n' "$rows4_11333" | sed -n 1p | grep -c 'do not relaunch until a complete read')" "1"
 check "11333 the incomplete row carries merge_hidden" "$(printf '%s\n' "$rows4_11333" | sed -n 1p | grep -c 'merge_hidden=2')" "1"
 check "11333 one NOTE row follows under the cap" "$(printf '%s\n' "$rows4_11333" | sed -n 2p | grep -c 'RESUME doc .*DEMO-45a-N1-w-RESUME.md')" "1"
-check "11333 the +N more row names the owner command with --mirror" "$(printf '%s\n' "$rows4_11333" | sed -n 3p | grep -c '+2 more open RESUME docs: list them with bash .*open-resume-notes.sh --bucket .* --mirror ')" "1"
-check "11333 the +N more row carries merge_hidden" "$(printf '%s\n' "$rows4_11333" | sed -n 3p | grep -c 'merge_hidden=2')" "1"
+check "11333 the +N more row is one line naming .must.txt" "$(printf '%s\n' "$rows4_11333" | sed -n 3p | grep -c '^- +2 more open RESUME doc rows (.must.txt)$')" "1"
+check "11333 the incomplete row names the owner command with --mirror" "$(printf '%s\n' "$rows4_11333" | sed -n 1p | grep -c 're-run: bash .*open-resume-notes.sh --bucket .* --mirror ')" "1"
+check "11333 the rows past the cap are in .must.txt" "$(grep -c 'DEMO-45[bc]-N1-w-RESUME.md' "$root/tester/r4-11333dst/DEMO-nextleg-${today}B-chief.must.txt")" "2"
 
 bk11333="$root/tester/r5-11333"; mkdir -p "$bk11333"
 seam11333 "$tmp/n5-11333.sh" "NOTE\tDEMO-46a\t$bk11333/DEMO-46a-N1-w-RESUME.md\t$t1h11333\tstatus=To Do\torig=-\nNOTE\tDEMO-46b\t$bk11333/DEMO-46b-N1-w-RESUME.md\t$t3h11333\tstatus=To Do\torig=-\nUNVERIFIED\tDEMO-44\t$bk11333/DEMO-44-N1-w-RESUME.md\t$t5h11333\treason=no-mirror-file\n$(trailer11333 2 1)"
