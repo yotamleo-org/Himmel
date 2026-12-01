@@ -12,11 +12,13 @@ if [ -n "${PROOF_BUCKET:-}" ] && [ -f "$PROOF_BUCKET/chief-load.jsonl" ]; then
         strings | select(test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$"))
         | sub("(?<seconds>:[0-9]{2})Z$"; "\(.seconds).0Z")
         | rtrimstr("Z") | sub("0+$"; "") | rtrimstr(".");
+      def overlaps: .a != null and .b != null and .a < $end and .b > $start and .a < .b;
       [.[] | select(.backfill != true) |
-        {shift, a: (.started_at | stamp), b: (.ended_at | stamp), n: .milestone_msgs, source: .transcript}
-        | select(.a < $end and .b > $start and .a < .b)]
+        {shift, a: (.started_at | stamp // null), b: (.ended_at | stamp // null),
+         n: .milestone_msgs, source: .transcript}]
       | group_by(.shift)
-      | map(unique | if length == 1 and (.[0].shift | type == "string" and length > 0) then .[0]
+      | map(select(any(.[]; overlaps)) | unique
+          | if length == 1 and (.[0].shift | type == "string" and length > 0) then .[0]
                      else error("missing shift key or conflicting shift evidence") end)
       | sort_by(.a)
       | reduce .[] as $r ({through: $start, lower: 0, upper: 0};
