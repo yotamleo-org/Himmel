@@ -70,7 +70,7 @@ The chief renders its board, one static page, from its own state and
 re-renders it locally as it changes: the fleet against its cap, each worker's stage,
 and what needs a decision. The same board shows on the Fleet page of
 `himmelctl ui` when you start it with `HANDOVER_DIR` set. Both are in
-[The local dashboard](../ui.md#the-chiefs-board-and-roadmap-tracker).
+[The local dashboard](../ui.md#the-chief-board-and-roadmap-tracker).
 
 For a fixed list of well-scoped tickets you want done unattended in one
 session, an AFK shift is simpler: [AFK (unattended) runs](afk-mode.md).
