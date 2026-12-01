@@ -86,7 +86,7 @@ the Claude entries go ahead.
 
 A relay-marked instance is the one-click switch for a thread to reach the chief.
 The operator lists base instance ids in `~/.himmel/config.json`,
-beside `.t3.instance_allowlist`:
+beside `.t3.instance_narrow`:
 
 ```json
 { "t3": { "relay_instances": ["claudeAgent_worker-impl", "antigravity"] } }
@@ -101,8 +101,8 @@ beside `.t3.instance_allowlist`:
 - Off by default: an absent field, `[]` or no config file generates nothing. The file is
   read only from `$HOME/.himmel/config.json`; no env variable moves it.
 - An id that names no instance warns and is skipped (rc 0). The bypass-flag refusal
-  (rc 3) covers the copies. The printed allowlist block lists the `_relay` ids; adding
-  them to `.t3.instance_allowlist` is the operator's.
+  (rc 3) covers the copies. The printed narrow-list block lists the `_relay` ids; adding
+  them to `.t3.instance_narrow` is the operator's.
 - `codex` is a built-in with no entry. A driver-only `codex_relay` is written only with
   `T3_PI_BUILTIN_RELAY=1`; the default is off, with a warning, until a read-only
   check shows T3 lists such an entry.
@@ -144,7 +144,7 @@ bash scripts/t3/provider-instances.sh --apply --settings-file ~/.t3/userdata/set
 ```
 
 The default `--dry-run` prints a diff and the ids to add to
-`.t3.instance_narrow` in `~/.himmel/config.json`: each new `claudeAgent_<profile>`,
+`.t3.instance_narrow` in `~/.himmel/config.json`: the `claudeAgent_<profile>` of each current profile,
 each `_relay` copy, and every other enabled non-`claudeAgent` instance in the proposed
 settings (the script never writes that
 file; `guard-t3-thread-tools.sh` refuses bypass instances, ids off the optional

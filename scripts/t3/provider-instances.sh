@@ -4,8 +4,8 @@
 #
 # Usage: provider-instances.sh [--dry-run | --apply] --settings-file <path>
 #   --dry-run  (default) print a diff of providerInstances against <path>, then the
-#              ids to add to .t3.instance_narrow in ~/.himmel/config.json: each new
-#              claudeAgent_<profile>, each _relay copy, and every other enabled
+#              ids to add to .t3.instance_narrow in ~/.himmel/config.json: the
+#              claudeAgent_<profile> of each current profile, each _relay copy, and every other enabled
 #              non-claudeAgent instance the settings carry (guard-t3-thread-tools.sh
 #              refuses an id missing from that list once it exists).
 #   --apply    back <path> up to <path>.bak.<UTC stamp>, then replace it atomically.
