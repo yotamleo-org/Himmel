@@ -502,6 +502,9 @@ for m in sonnet opus; do
 done
 RC=$(run_hook rt-critic-haiku "$(payload_full '' haiku high "$(RP critic-spec)")")
 assert_rc "a ROUTE: critic-spec call on haiku is DENIED" 2 "$RC"
+RC=$(run_hook rt-critic-med "$(payload_full '' sonnet medium "$(RP critic-spec)")")
+assert_rc "a ROUTE: critic-spec call on sonnet at medium is DENIED by the router, not by the leaf check" 2 "$RC"
+assert_contains "the router's deny names the route's effort" "high" "$(cat "$TMP/err-rt-critic-med")"
 
 echo "--- fork, unmapped types and the markers leave no row"
 for case_name in fork:fork unmapped:some-plugin:agent; do
@@ -595,7 +598,7 @@ rm -f "$TMP/led-ask.jsonl"
 RC=$(run_hook rt-ask "$(payload_full '' sonnet medium "$(RP research)")" HIMMEL_ROUTE_LEDGER="$TMP/led-ask.jsonl")
 assert_rc "an allowed call leaves one ask row" 1 "$(rows_in "$TMP/led-ask.jsonl")"
 assert_contains "the ask row carries the session id and tool_use_id" "ask sess-test toolu_test" "$(jq -r '[.event, .session, .tool_use_id] | join(" ")' "$TMP/led-ask.jsonl")"
-printf '%s' "$(payload_full '' sonnet medium "$(RP research)")" | HIMMEL_ROUTE_LEDGER="$TMP/led-ask.jsonl" bash "$SCRIPT_DIR/guard-agent-model.sh" >/dev/null 2>&1
+printf '%s' "$(payload_full '' sonnet medium "$(RP research)")" | env -u HIMMEL_ROUTE_CLASS -u HIMMEL_ROUTE_TRUST -u HIMMEL_ROUTE_TICKET -u HIMMEL_ROUTE_LEG HIMMEL_ROUTE_LEDGER="$TMP/led-ask.jsonl" bash "$SCRIPT_DIR/guard-agent-model.sh" >/dev/null 2>&1
 assert_rc "guard-agent-model.sh run on the same call writes no row" 1 "$(rows_in "$TMP/led-ask.jsonl")"
 assert_rc "the hook script holds no kind name of the table (critic-plan)" 0 "$(grep -c 'critic-plan' "$HOOK")"
 
@@ -621,7 +624,7 @@ make_repo() {
 }
 run_copy() {
     local name="$1" repo="$2" json="$3"; shift 3
-    printf '%s' "$json" | env -u ROUTE_GUARD_OK -u HIMMEL_ROUTE_EFFORT_FIELD HIMMEL_ROUTE_LEDGER="$TMP/led-$name.jsonl" "$@" "$BASH_ABS" "$repo/scripts/hooks/guard-subagent-model.sh" >"$TMP/out-$name" 2>"$TMP/err-$name"
+    printf '%s' "$json" | env -u ROUTE_GUARD_OK -u HIMMEL_ROUTE_EFFORT_FIELD -u HIMMEL_ROUTE_TRUST -u HIMMEL_ROUTE_CLASS -u HIMMEL_ROUTE_TICKET -u HIMMEL_ROUTE_LEG -u CLAUDE_CODE_EFFORT_LEVEL HIMMEL_ROUTE_LEDGER="$TMP/led-$name.jsonl" "$@" "$BASH_ABS" "$repo/scripts/hooks/guard-subagent-model.sh" >"$TMP/out-$name" 2>"$TMP/err-$name"
     echo "$?"
 }
 unchecked_row() { jq -r 'select(.event == "unchecked") | [.tool_use_id, .session] | join(" ")' "$TMP/led-$1.jsonl" 2>/dev/null; }

@@ -426,6 +426,10 @@ case "$fdeny" in
     *) ok "blocked-model deny never recommends dropping the model" ;;
 esac
 case "$fdeny" in
+    *"ROUTE: hard-call"*) ok "blocked-model deny names the ROUTE: hard-call line the retry needs" ;;
+    *) bad "blocked-model deny does not name ROUTE: hard-call - got: $fdeny" ;;
+esac
+case "$fdeny" in
     *"model: opus"*"model: sonnet"*) ok "blocked-model deny names explicit permitted aliases" ;;
     *) bad "blocked-model deny names no explicit alias - got: $fdeny" ;;
 esac

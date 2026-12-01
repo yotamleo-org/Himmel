@@ -4978,7 +4978,7 @@ wrong-typed `model` / `subagent_type`. Not covered: a `Workflow` script's
 asks `node scripts/lanes/route.mjs verify --helper` (10 s watchdog) and denies only on a JSON
 answer that says the call differs from its route: a different model or effort (the deny names the
 replacement), no `ROUTE: <kind>` first line in the prompt (the deny lists the kinds), a router
-refusal, or no effort where the Agent tool offers the field (`HIMMEL_ROUTE_EFFORT_FIELD=1`). It
+refusal, or no effort where the Agent tool offers the field (`HIMMEL_ROUTE_EFFORT_FIELD=1` with `CLAUDE_CODE_EFFORT_LEVEL` empty: a session whose effort variable is set sets every helper's effort, so the field is not required there). It
 never rewrites the call. A fork, an unmapped plugin type and a judge carrying `ESCALATION:` are not
 checked. A router that cannot run allows the call and writes one `unchecked` ledger row. Every deny
 names `ROUTE_GUARD_OK=1`, which skips the check and records one bypass row. The launcher

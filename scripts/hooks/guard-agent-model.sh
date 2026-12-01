@@ -180,7 +180,7 @@ else
         if [ "$isj" = "judge" ]; then
             remedy="Re-dispatch with model: opus (the judge's frontmatter tier): the first full judge of a PR and a delta that delta-class.sh prints as trust keep Opus. Only the re-judge of a LATER push whose delta-class.sh prints finding may use model: sonnet, with a line of its own 'DELTA-JUDGE: <head sha>' (7 to 40 lowercase hex; it rescues Sonnet only, never haiku or fable)"
         elif [ "$kind" = "blocked" ]; then
-            remedy="Re-dispatch with an explicit permitted model (model: opus, model: sonnet or model: haiku), or keep model: fable for the one hard call (general-purpose, high effort) by adding a line of its own 'ESCALATION: <reason>' to the prompt, a real reason, not empty and not a placeholder such as 'test' or 'n/a'"
+            remedy="Re-dispatch with an explicit permitted model (model: opus, model: sonnet or model: haiku), or keep model: fable for the one hard call (general-purpose, high effort) by adding a line of its own 'ESCALATION: <reason>' to the prompt and opening the prompt with 'ROUTE: hard-call <authority>' (guard-subagent-model.sh names the authority forms), a real reason, not empty and not a placeholder such as 'test' or 'n/a'"
             escalate="the marker is the only way to keep a blocked model"
         else
             remedy="Re-dispatch with an explicit permitted model (model: opus, model: sonnet or model: haiku)"

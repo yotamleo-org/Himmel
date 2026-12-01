@@ -82,11 +82,11 @@ rules it is a fresh child.
 
 **The prompt markers.** `guard-agent-model.sh` reads lines of their own in the
 dispatch prompt, each with a real reason (not empty, not a placeholder such as
-`test` or `n/a`). A general-purpose or untyped helper on Opus is denied without
-`TIER: <reason>` or `ESCALATION: <reason>`; a Fable dispatch, and a judge whose
-model is overridden off Opus, are denied without `ESCALATION: <reason>`; an Opus
-dispatch at high effort or above is denied without `EFFORT: <reason>` or
-`ESCALATION: <reason>`. [enforced: guard-agent-model]
+`test` or `n/a`). A Fable dispatch, and a judge whose model is overridden off
+Opus, are denied without `ESCALATION: <reason>`; a Sonnet judge re-judging a later
+push carries `DELTA-JUDGE: <head sha>`. Which model and effort a helper runs at is
+no longer a marker question: the route line below answers it, and the old `TIER:`
+and `EFFORT:` lines are not read. [enforced: guard-agent-model]
 
 **The route line (decision 1618).** An untyped or `general-purpose` helper's prompt opens, on
 its first line, `ROUTE: <kind>`; `node scripts/lanes/route.mjs routes` lists the kinds

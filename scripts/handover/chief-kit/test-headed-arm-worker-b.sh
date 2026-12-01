@@ -138,7 +138,7 @@ contains "29d --headless: autocompact pin kept (worker-impl on Sonnet is 850000)
 contains "29e --headless: session name kept" "$rec29" "-n PROJ-3403-hl"
 contains "29f --headless: profile settings still injected" "$rec29" "--settings $set29"
 contains "29f2 --headless: the asked effort rides the argv as --effort medium" "$rec29" "--effort medium"
-check "29f3 --headless: the leg settings file holds the empty effort key" "$(jq -r '.env.CLAUDE_CODE_EFFORT_LEVEL' "$set29" 2>/dev/null)" ''
+check "29f3 --headless: the leg settings file holds the empty effort key" "$(jq -r '.env | has("CLAUDE_CODE_EFFORT_LEVEL") and .env.CLAUDE_CODE_EFFORT_LEVEL == ""' "$set29" 2>/dev/null)" "true"
 check "29g --headless: konsole never called" "$([ -e "$d29/konsole-called" ] && echo called || echo none)" "none"
 # 29g2: the launching session's identity must not reach the background session. The child
 # env capture must exist before the negated grep means anything.
