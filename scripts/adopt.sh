@@ -536,6 +536,7 @@ copy_portable() {
 
 copy_seed_script() {
   local f="$1" set built rc=0
+  if [[ $DRY_RUN -eq 1 ]]; then copy_recorded "$f" exec; return; fi
   set=$(bash "$HIMMEL_ROOT/scripts/lib/wire-pretooluse-hooks.sh" --print-hook-set) || return 1
   built=$(mktemp "${TMPDIR:-/tmp}/adopt-seed.XXXXXX") || return 1
   if SEED_SET="$set" awk '/^SEED_HOOK_SET_JSON=/ { print "SEED_HOOK_SET_JSON=\047" ENVIRON["SEED_SET"] "\047"; next } { print }' \
