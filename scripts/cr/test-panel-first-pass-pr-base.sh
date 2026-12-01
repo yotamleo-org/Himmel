@@ -252,6 +252,7 @@ branch_fixture boff
 rm -f "$tmp/dp-ledger.jsonl"
 direct_panel "$F1"
 eq "$dp_rc" "7" "B.off-history: a pin that is not on the base's history is refused (exit 7; got: $DP_ERR)"
+has "$DP_ERR" "pinned to base $F1" "B.off-history: the base pin is what refused"
 eq "$(test -s "$tmp/dp-ledger.jsonl" && echo rows || echo none)" "none" "B.off-history: nothing stamped"
 
 branch_fixture brewritten
@@ -259,6 +260,7 @@ git -C "$BR" update-ref refs/remotes/origin/main "$MB"
 rm -f "$tmp/dp-ledger.jsonl"
 direct_panel "$OMB"
 eq "$dp_rc" "7" "B.rewritten: a base rewritten below the pin is refused (exit 7; got: $DP_ERR)"
+has "$DP_ERR" "pinned to base $OMB" "B.rewritten: the base pin is what refused"
 eq "$(test -s "$tmp/dp-ledger.jsonl" && echo rows || echo none)" "none" "B.rewritten: nothing stamped"
 
 reset; preflight

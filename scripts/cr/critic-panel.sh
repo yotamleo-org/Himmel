@@ -708,11 +708,10 @@ _resolve_base_ref() {
 # --head froze the tip, but the BASE was still resolved live here: the caller
 # captured one base commit and this run could review against another. The diff
 # is taken from the pin, so a base ref that only advanced is accepted: the pin
-# must be on its history. With --pin-ref the pin is a merge base, which an
-# advance does not change, so it must equal the live one. Same refusal semantics
-# and exit code as --head: BEFORE the diff and before any critic runs, so a
-# wrong-input run costs nothing and stamps nothing. $1 = resolved repository
-# root ("" when there is none).
+# must be on its history. With --pin-ref the pin is a merge base and must equal
+# the live one. Same refusal semantics and exit code as --head: BEFORE the diff
+# and before any critic runs, so a wrong-input run costs nothing and stamps
+# nothing. $1 = resolved repository root ("" when there is none).
 _verify_base_pin() {
     [ -n "$BASE_PIN" ] || return 0
     if [ -z "$1" ]; then
