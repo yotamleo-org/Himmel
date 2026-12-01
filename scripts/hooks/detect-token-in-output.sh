@@ -96,9 +96,10 @@ is_live_token() {
 # on must not hide a new one printed after it.
 tokens=()
 fakes=()
+for scan_re in 'gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}' 'AIzaSy[A-Za-z0-9_-]{33}' 'ya29\.[A-Za-z0-9._-]+'; do
 rest=$input
-while [[ $rest =~ $tok_re ]]; do
-    m="${BASH_REMATCH[1]}"
+while [[ $rest =~ $scan_re ]]; do
+    m="${BASH_REMATCH[0]}"
     t=$m
     rest="${rest#*"$m"}"
     tail="${m#ghp_HIMMELFIXTURE}"
@@ -115,6 +116,11 @@ while [[ $rest =~ $tok_re ]]; do
                case " ${fakes[*]-} " in *" $t "*) ;; *) fakes+=("$t") ;; esac
            fi ;;
     esac
+    case "$m" in
+        AIzaSy*) rest="${m#AIzaSy}$rest" ;;
+        ya29.*) rest="${m#ya29.}$rest" ;;
+    esac
+done
 done
 
 # Names are read from the DECODED string values (jq), so an escaped `\n` before
