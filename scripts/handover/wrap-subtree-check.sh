@@ -325,9 +325,12 @@ if [ "$count" -eq 0 ] && [ -n "$qdoc" ]; then
                     onwo="$(origin_nwo "$orepo")" || { printf 'WITHHELD: %s has no GitHub origin — not declaring CLOSABLE\n' "$orepo"; exit 2; }
                     ospool="$(. "$(dirname "${BASH_SOURCE[0]}")/../lib/ticket-status.sh" && ts_state_dir)/owe-spool.jsonl" \
                         || { printf 'WITHHELD: cannot resolve the spool path — not declaring CLOSABLE\n'; exit 2; }
-                    obullet="$(mktemp "${TMPDIR:-/tmp}/wrap-subtree-bullet.XXXXXX")" || { printf 'WITHHELD: cannot write a temp file — not declaring CLOSABLE\n'; exit 2; }
+                    # shellcheck source=../lib/himmel-tmp.sh
+                    . "$(dirname "${BASH_SOURCE[0]}")/../lib/himmel-tmp.sh" || { printf 'WITHHELD: cannot load himmel-tmp.sh — not declaring CLOSABLE\n'; exit 2; }
+                    obdir="$(himmel_tmp_mkdir wrap-subtree-bullet)" || { printf 'WITHHELD: cannot make a temp dir — not declaring CLOSABLE\n'; exit 2; }
+                    obullet="$obdir/bullet"
                     printf '%s\n' "$newest" | sed -E 's/^- [0-9]{2}:[0-9]{2} //' > "$obullet" \
-                        || { rm -f "$obullet"; printf 'WITHHELD: cannot write a temp file — not declaring CLOSABLE\n'; exit 2; }
+                        || { rm -f "$obullet"; rmdir "$obdir"; printf 'WITHHELD: cannot write a temp file — not declaring CLOSABLE\n'; exit 2; }
                     opr=()
                     while read -r on osha ots; do
                         [ -n "$on" ] || continue
@@ -338,6 +341,7 @@ EOF
                     ocheck="$("${PROOF_WAKE_PYTHON:-python3}" "$kit/proof_wake.py" check --bucket "$(cd "$(dirname "$qdoc")" && pwd)" --doc "$qdoc" \
                         --repo "$onwo" --spool "$ospool" --bullet-text "$obullet" "${opr[@]}" 2>&1)"; orc=$?
                     rm -f "$obullet"
+                    rmdir "$obdir"
                     case "$orc" in
                         0) ;;
                         12)

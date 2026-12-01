@@ -183,7 +183,7 @@ if [ "$is_worker" -eq 1 ]; then
 fi
 
 wrap_gate() {
-    local kit label repo merged nwo bullet_file spool pr sha ts rc
+    local kit label repo merged nwo bullet_file bullet_dir spool pr sha ts rc
     local -a pr_args
     kit="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     # shellcheck source=scripts/handover/chief-kit/close-facts.sh
@@ -203,8 +203,11 @@ wrap_gate() {
     [ -n "$merged" ] || return 0
     nwo="$(origin_nwo "$repo")" || { echo "append-results: '$repo' has no GitHub origin; send BLOCKED to your chief - nothing written" >&2; exit 13; }
     spool="$(. "$kit/../../lib/ticket-status.sh" && ts_state_dir)/owe-spool.jsonl" || { echo "append-results: cannot resolve the spool path; send BLOCKED to your chief - nothing written" >&2; exit 13; }
-    bullet_file="$(mktemp "${TMPDIR:-/tmp}/append-results-wrap.XXXXXX")" || { echo "append-results: cannot write a temp file; send BLOCKED to your chief - nothing written" >&2; exit 13; }
-    printf '%s\n' "$TEXT" > "$bullet_file" || { rm -f "$bullet_file"; echo "append-results: cannot write a temp file; send BLOCKED to your chief - nothing written" >&2; exit 13; }
+    # shellcheck source=scripts/lib/himmel-tmp.sh
+    . "$kit/../../lib/himmel-tmp.sh" || { echo "append-results: cannot load himmel-tmp.sh; send BLOCKED to your chief - nothing written" >&2; exit 13; }
+    bullet_dir="$(himmel_tmp_mkdir append-results-wrap)" || { echo "append-results: cannot make a temp dir; send BLOCKED to your chief - nothing written" >&2; exit 13; }
+    bullet_file="$bullet_dir/bullet"
+    printf '%s\n' "$TEXT" > "$bullet_file" || { rm -f "$bullet_file"; rmdir "$bullet_dir"; echo "append-results: cannot write a temp file; send BLOCKED to your chief - nothing written" >&2; exit 13; }
     pr_args=()
     while read -r pr sha ts; do
         [ -n "$pr" ] || continue
@@ -216,6 +219,7 @@ EOF
         --label "$label" --spool "$spool" --bullet-text "$bullet_file" "${pr_args[@]}"
     rc=$?
     rm -f "$bullet_file"
+    rmdir "$bullet_dir"
     case "$rc" in
         0) return 0 ;;
         12) echo "append-results: a proof this merge owes is not settled - nothing written; run it, or name what it waits on (owe.sh rewake), then write WRAPPED again" >&2; exit 12 ;;
