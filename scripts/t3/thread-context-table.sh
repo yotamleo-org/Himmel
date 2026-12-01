@@ -22,8 +22,10 @@ PROVIDERS = "orchestration_v2_projection_provider_threads"
 TURNS = "orchestration_v2_projection_provider_turns"
 VISIBLE = "t.deleted_at IS NULL AND t.thread_id NOT LIKE 'import:%'"
 REVISIONS = """pth.updated_at AS provider_revision,
-       (SELECT MAX(sequence) FROM orchestration_v2_events
-        WHERE thread_id = t.thread_id AND event_type = 'provider-turn.updated') AS turn_revision"""
+       (SELECT MAX(sequence) FROM orchestration_events
+        WHERE stream_id = t.thread_id AND aggregate_kind = 'thread'
+          AND application_event_version = 2 AND event_type = 'provider-turn.updated')
+       AS application_turn_revision"""
 WORKER_PROFILES = {
     "worker-impl", "worker-eval", "worker-docs", "worker-bus", "worker-vm", "worker-e2e",
 }
@@ -181,7 +183,7 @@ def render(rows, args, registry, owned):
     chief_titles = {title.strip() for title in titles.splitlines() if title.strip()}
     for row in rows:
         row.pop("provider_revision", None)
-        row.pop("turn_revision", None)
+        row.pop("application_turn_revision", None)
         role = role_for(row, registry["profiles"], chief_titles, owned)
         match = TICKET.search(row.pop("title"))
         row.update(ticket=match[0] if match else None, role=role, limit=registry["t3RoleLimits"][role],

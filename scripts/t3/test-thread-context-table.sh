@@ -13,7 +13,13 @@ CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, pr
 CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, provider TEXT, driver TEXT, provider_instance_id TEXT, payload_json TEXT, updated_at TEXT DEFAULT '2026-12-01');
 CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, provider_thread_id TEXT, ordinal INTEGER, payload_json TEXT);
 CREATE TABLE orchestration_v2_events (sequence INTEGER PRIMARY KEY, thread_id TEXT, event_type TEXT);
-CREATE INDEX turn_events ON orchestration_v2_events (thread_id, event_type, sequence);
+INSERT INTO orchestration_v2_events VALUES (1, 't3', 'provider-turn.updated');
+CREATE TABLE orchestration_events (
+  sequence INTEGER PRIMARY KEY, aggregate_kind TEXT, stream_id TEXT,
+  application_event_version INTEGER, event_type TEXT
+);
+CREATE INDEX idx_orchestration_events_agent_stream_sequence ON orchestration_events(stream_id, sequence)
+WHERE application_event_version = 2 AND aggregate_kind = 'thread';
 INSERT INTO orchestration_v2_projection_provider_threads (provider_thread_id, provider, driver, provider_instance_id, payload_json) VALUES
   ('1','claudeAgent_worker-docs','claudeAgent','claudeAgent_worker-docs','{}'),
   ('2','claudeAgent_claude_design','claudeAgent','claudeAgent_claude_design','{}'),
@@ -54,7 +60,7 @@ BEGIN;
 UPDATE orchestration_v2_projection_provider_turns
 SET payload_json = json_set(payload_json, '$.tokenUsage.usedTokens', 285000)
 WHERE provider_turn_id = '3';
-INSERT INTO orchestration_v2_events VALUES (1, 't3', 'provider-turn.updated');
+INSERT INTO orchestration_events VALUES (2, 'thread', 't3', 2, 'provider-turn.updated');
 COMMIT;
 INSERT INTO projection_projects VALUES ('foreign', '/elsewhere', NULL);
 INSERT INTO orchestration_v2_projection_threads VALUES
