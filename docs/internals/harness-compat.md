@@ -490,7 +490,7 @@ already-in-vault `session_id` dedup, and the same ledger (`source:` is
 |---|---|---|---|
 | **Claude Code** | `~/.claude/projects/<slug>/*.jsonl` (`--projects-dir`) | `<basename>` | assistant text, shell commands |
 | **Codex** | `${CODEX_HOME:-~/.codex}/sessions/**/rollout-*.jsonl` (`--codex-sessions-dir`) | `session_meta.payload.id` | assistant messages, `tools.exec_command` and legacy shell calls |
-| **Antigravity** | `${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/<hash>/antigravity-acp/brain/<conv-id>/.system_generated/logs/{transcript_full.jsonl,transcript.jsonl}` (`--antigravity-dir`, prefers `transcript_full.jsonl`) | `<conv-id>` | model `PLANNER_RESPONSE` replies, `run_command` `args.CommandLine` |
+| **Antigravity** | `${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/<hash>/antigravity-acp/brain/<conv-id>/.system_generated/logs/{transcript_full.jsonl,transcript.jsonl}` (`--antigravity-dir`, prefers `transcript_full.jsonl`) | `<conv-id>` | model `PLANNER_RESPONSE` replies, `run_command` `args.CommandLine`; real step transcripts carry no folder field (workspace lives in the profile SQLite/T3 store), so `--source antigravity` fails closed (`scope-skip`) until folder lookup is wired in a follow-up |
 | **Hermes** | per-profile SQLite `<profile-dir>/state.db` (`~/.hermes/state.db` for `default`, `~/.hermes/profiles/<profile>/state.db` for named profiles) | not yet wired | live capture and backfill pending follow-up |
 
 The scope check runs first and fails closed (`scope-skip`): any session whose

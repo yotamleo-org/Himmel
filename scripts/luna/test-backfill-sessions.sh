@@ -2518,6 +2518,46 @@ out41_bare=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
 if [ "$rc41_bare" -eq 0 ]; then pass "delta(codex-6): bare nested check exits 0"; else fail "delta(codex-6): exited $rc41_bare" "$out41_bare"; fi
 assert_contains "delta(codex-6): nested bare repo excluded from outer --project" "backfill[codex]: new=0" "$out41_bare"
 
+rc41_miss=0
+out41_miss=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source codex --all --dry-run \
+    --codex-sessions-dir "$SB/missing-parent/../codex" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null 2>&1) || rc41_miss=$?
+if [ "$rc41_miss" -ne 0 ]; then
+    pass "judge(B2-codex-3): .. across missing directory exits non-zero"
+else
+    fail "judge(B2-codex-3): .. across missing directory silently accepted" "$out41_miss"
+fi
+
+rc41_badenv=0
+out41_badenv=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" CODEX_HOME="${SB}/bad
+home" bash "$BACKFILL" \
+    --source claude --all --dry-run \
+    --projects-dir "$PROJ41" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null 2>&1) || rc41_badenv=$?
+if [ "$rc41_badenv" -eq 0 ]; then
+    pass "judge(codex-4): bad CODEX_HOME does not break Claude-only run"
+else
+    fail "judge(codex-4): bad CODEX_HOME aborted Claude-only run (rc=$rc41_badenv)" "$out41_badenv"
+fi
+
+AGY41_REAL="$SB/agy-realshape"
+BARE41="$(_sha256_str "antigravity")"
+AGY41_LOGS="$AGY41_REAL/$BARE41/antigravity-acp/brain/realshape-conv-1/.system_generated/logs"
+mkdir -p "$AGY41_LOGS"
+cp "$TRANSCRIPT_FIXTURES/antigravity-steps.jsonl" "$AGY41_LOGS/transcript_full.jsonl"
+rc41_agy=0
+out41_agy=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source antigravity --all --dry-run \
+    --antigravity-dir "$AGY41_REAL" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null \
+    --luna-vault-path "$VAULT41" 2>&1) || rc41_agy=$?
+if [ "$rc41_agy" -eq 0 ]; then pass "judge(B1): antigravity-steps.jsonl fixture exits 0"; else fail "judge(B1): exited $rc41_agy" "$out41_agy"; fi
+assert_contains "judge(B1): real-shape antigravity-steps.jsonl without folder field scope-skips fail-closed" "backfill[antigravity]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out41_agy"
+
 # ============================================================================
 # Summary
 # ============================================================================

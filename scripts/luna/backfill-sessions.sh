@@ -259,6 +259,9 @@ for c in segs:
         if os.path.islink(cur):
             sys.stderr.write(f"backfill: ERROR: cannot collapse .. across symlink: {raw}\n")
             sys.exit(1)
+        if not os.path.isdir(cur):
+            sys.stderr.write(f"backfill: ERROR: cannot collapse .. across missing or non-directory component: {raw}\n")
+            sys.exit(1)
         if re.search(r"(^|[/.\\_-])(salus|phi)($|[/.\\_-])", acc[-1], re.I):
             sys.stderr.write(f"backfill: ERROR: cannot collapse .. across restricted path component: {raw}\n")
             sys.exit(1)
@@ -269,9 +272,15 @@ print("/" + "/".join(acc), end="")
 ' "$PWD" "$p"
 }
 
-PROJECTS_DIR="$(_resolve_abs_preserve_link "$PROJECTS_DIR")" || exit 1
-CODEX_SESSIONS_DIR="$(_resolve_abs_preserve_link "$CODEX_SESSIONS_DIR")" || exit 1
-ANTIGRAVITY_DIR="$(_resolve_abs_preserve_link "$ANTIGRAVITY_DIR")" || exit 1
+if [ "$SRC_CLAUDE" = "true" ] || [ "$REHEAL" = "true" ] || [ "$RECRYSTALLIZE" = "true" ]; then
+    PROJECTS_DIR="$(_resolve_abs_preserve_link "$PROJECTS_DIR")" || exit 1
+fi
+if [ "$SRC_CODEX" = "true" ]; then
+    CODEX_SESSIONS_DIR="$(_resolve_abs_preserve_link "$CODEX_SESSIONS_DIR")" || exit 1
+fi
+if [ "$SRC_ANTIGRAVITY" = "true" ]; then
+    ANTIGRAVITY_DIR="$(_resolve_abs_preserve_link "$ANTIGRAVITY_DIR")" || exit 1
+fi
 
 # --refresh is a recrystallize-only modifier (re-consolidate already-crystallized
 # notes); it is meaningless without --recrystallize.
@@ -874,93 +883,44 @@ def check_markers_fd(dfd):
         except OSError as e:
             if e.errno != errno.ENOENT:
                 sys.exit(2)
-def check_markers_path(dpath):
-    for m in (".salus", ".salus-profile"):
-        try:
-            os.lstat(os.path.join(dpath, m))
-            sys.exit(2)
-        except OSError as e:
-            if e.errno != errno.ENOENT:
-                sys.exit(2)
 use_dir_fd = (os.open in getattr(os, "supports_dir_fd", set())) and (os.lstat in getattr(os, "supports_dir_fd", set()))
+if not use_dir_fd:
+    sys.exit(2)
 cur_fd = -1
 leaf_fd = -1
 try:
-    if use_dir_fd:
+    try:
+        cur_fd = os.open(root, o_dir)
+    except OSError as e:
+        if e.errno in policy_errnos:
+            sys.exit(2)
+        sys.stderr.write(f"backfill: ERROR: snapshot open root failed: {e}\n")
+        sys.exit(1)
+    check_markers_fd(cur_fd)
+    for part in parts[:-1]:
         try:
-            cur_fd = os.open(root, o_dir)
+            nxt = os.open(part, o_dir, dir_fd=cur_fd)
         except OSError as e:
             if e.errno in policy_errnos:
                 sys.exit(2)
-            sys.stderr.write(f"backfill: ERROR: snapshot open root failed: {e}\n")
+            sys.stderr.write(f"backfill: ERROR: snapshot open dir failed: {e}\n")
             sys.exit(1)
+        os.close(cur_fd)
+        cur_fd = nxt
         check_markers_fd(cur_fd)
-        for part in parts[:-1]:
-            try:
-                nxt = os.open(part, o_dir, dir_fd=cur_fd)
-            except OSError as e:
-                if e.errno in policy_errnos:
-                    sys.exit(2)
-                sys.stderr.write(f"backfill: ERROR: snapshot open dir failed: {e}\n")
-                sys.exit(1)
-            os.close(cur_fd)
-            cur_fd = nxt
-            check_markers_fd(cur_fd)
-        st_parent = os.fstat(cur_fd)
-        if f"{st_parent.st_dev}:{st_parent.st_ino}" != exp_parent:
+    st_parent = os.fstat(cur_fd)
+    if f"{st_parent.st_dev}:{st_parent.st_ino}" != exp_parent:
+        sys.exit(2)
+    try:
+        leaf_fd = os.open(parts[-1], o_leaf, dir_fd=cur_fd)
+    except OSError as e:
+        if e.errno in policy_errnos:
             sys.exit(2)
-        try:
-            leaf_fd = os.open(parts[-1], o_leaf, dir_fd=cur_fd)
-        except OSError as e:
-            if e.errno in policy_errnos:
-                sys.exit(2)
-            sys.stderr.write(f"backfill: ERROR: snapshot open file failed: {e}\n")
-            sys.exit(1)
-        st_leaf = os.fstat(leaf_fd)
-        if not stat.S_ISREG(st_leaf.st_mode):
-            sys.exit(2)
-    else:
-        cur = root
-        try:
-            st_cur = os.lstat(cur)
-            if not stat.S_ISDIR(st_cur.st_mode):
-                sys.exit(2)
-        except OSError as e:
-            if e.errno in policy_errnos:
-                sys.exit(2)
-            sys.stderr.write(f"backfill: ERROR: snapshot stat root failed: {e}\n")
-            sys.exit(1)
-        check_markers_path(cur)
-        for part in parts[:-1]:
-            cur = os.path.join(cur, part)
-            try:
-                st_cur = os.lstat(cur)
-                if not stat.S_ISDIR(st_cur.st_mode):
-                    sys.exit(2)
-            except OSError as e:
-                if e.errno in policy_errnos:
-                    sys.exit(2)
-                sys.stderr.write(f"backfill: ERROR: snapshot stat dir failed: {e}\n")
-                sys.exit(1)
-            check_markers_path(cur)
-        if f"{st_cur.st_dev}:{st_cur.st_ino}" != exp_parent:
-            sys.exit(2)
-        leaf_path = os.path.join(cur, parts[-1])
-        try:
-            st_pre = os.lstat(leaf_path)
-            if not stat.S_ISREG(st_pre.st_mode):
-                sys.exit(2)
-            leaf_fd = os.open(leaf_path, o_leaf)
-        except OSError as e:
-            if e.errno in policy_errnos:
-                sys.exit(2)
-            sys.stderr.write(f"backfill: ERROR: snapshot open file failed: {e}\n")
-            sys.exit(1)
-        st_leaf = os.fstat(leaf_fd)
-        if not stat.S_ISREG(st_leaf.st_mode):
-            sys.exit(2)
-        if st_pre.st_ino and (st_leaf.st_dev != st_pre.st_dev or st_leaf.st_ino != st_pre.st_ino):
-            sys.exit(2)
+        sys.stderr.write(f"backfill: ERROR: snapshot open file failed: {e}\n")
+        sys.exit(1)
+    st_leaf = os.fstat(leaf_fd)
+    if not stat.S_ISREG(st_leaf.st_mode):
+        sys.exit(2)
     try:
         with os.fdopen(leaf_fd, "rb") as fin, open(dst, "wb") as fout:
             leaf_fd = -1
