@@ -93,6 +93,16 @@ rm -f "$REQ"
 run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line "HIMMEL_API_ACCOUNT=\$ACCT HIMMEL_BILLED_OK=1 bash run.sh"
 check "RED an API-lane account that cannot be read: exit 2, never a request without the lane" "2" "$RC"
 check "an API-lane account that cannot be read: no .req" "0" "$(reqs)"
+run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'HIMMEL_API_ACCOUNT="A-prod" HIMMEL_BILLED_OK=1 bash run.sh'
+check "RED an account that only starts with a valid one: exit 2" "2" "$RC"
+run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'OTHER_HIMMEL_API_ACCOUNT=A HIMMEL_API_ACCOUNT= HIMMEL_BILLED_OK=1 bash run.sh'
+check "RED a longer variable name ending in the account name never supplies it: exit 2" "2" "$RC"
+run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'HIMMEL_API_ACCOUNT=A HIMMEL_API_ACCOUNT=B HIMMEL_BILLED_OK=1 bash run.sh'
+check "RED two account assignments, which bash resolves to the last: exit 2, never a guess" "2" "$RC"
+check "the refused account lines file no .req" "0" "$(reqs)"
+run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'HIMMEL_BILLED_OK=1 bash run.sh --WORKER_SESSION_API_NOTE x'
+check "RED an argument that only shares the worker API prefix is not the lane: exit 0" "0" "$RC"
+rm -f "$REQ"
 run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --line 'HIMMEL_API_LANE=on HIMMEL_BILLED_OK=1 bash run.sh'
 check "an API-lane marker with no account: exit 2" "2" "$RC"
 check "an API-lane marker with no account: no .req" "0" "$(reqs)"

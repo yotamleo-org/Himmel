@@ -67,10 +67,12 @@ case "$line" in
 esac
 [[ "$decision" =~ ^[0-9]+$ ]] || die 2 "a billed run needs --decision <operator decision number>"
 api_account=''
-account_re="HIMMEL_API_ACCOUNT=[\"']?(A|B|C|D|auto)([^A-Za-z0-9_]|\$)"
-[[ $line =~ $account_re ]] && api_account=${BASH_REMATCH[1]}
+account_re="(^|[^A-Za-z0-9_])HIMMEL_API_ACCOUNT=[\"']?(A|B|C|D|auto)[\"']?([[:space:]]|\$)"
+[[ $line =~ $account_re ]] && api_account=${BASH_REMATCH[2]}
+assignments=$(printf '%s\n' "$line" | grep -o 'HIMMEL_API_ACCOUNT=' | wc -l)
+[ "$assignments" -le 1 ] || die 2 "the refused line assigns HIMMEL_API_ACCOUNT more than once, so its account is ambiguous"
 case "$line" in
-    *HIMMEL_API_ACCOUNT* | *HIMMEL_API_LANE* | *WORKER_SESSION_API_*) [ -n "$api_account" ] || die 2 "the refused line names the API lane without HIMMEL_API_ACCOUNT set to A, B, C, D or auto, so the lane cannot be filed" ;;
+    *HIMMEL_API_ACCOUNT* | *HIMMEL_API_LANE* | *WORKER_SESSION_API_LANE*) [ -n "$api_account" ] || die 2 "the refused line names the API lane without HIMMEL_API_ACCOUNT set to A, B, C, D or auto, so the lane cannot be filed" ;;
 esac
 
 req="$bucket/bypass-queue/$base.req"
