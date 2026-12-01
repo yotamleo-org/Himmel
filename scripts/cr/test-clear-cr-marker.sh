@@ -5008,6 +5008,7 @@ for slot in codex coderabbit; do
 done
 
 family_set() { HOME="$tmp/home" bash "$tmp/scripts/cr/set-impl-family.sh" "$@" --worktree "$tmp" >/dev/null 2>&1; }
+family_positional() { (cd "$tmp" && HOME="$tmp/home" bash "$tmp/scripts/cr/set-impl-family.sh" "$1" feat/x); }
 forge_last() {
     sed -E "\$ s/\"actor\":\"[a-z]+\"/\"actor\":\"$1\"/" "$tmp/.git/cr-critic-scores.jsonl" > "$tmp/forged.jsonl" \
         && mv "$tmp/forged.jsonl" "$tmp/.git/cr-critic-scores.jsonl"
@@ -5107,11 +5108,12 @@ rm -rf "$tmp"
 family_repo 2020-01-01 1 || exit 1
 write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
 ledger_file="$tmp/.git/cr-critic-scores.jsonl"
-family_set --model gemini-4-neon --source t3:x --actor launcher
+family_set --model gemini-4-neon --source t3:x --actor launcher || fail "C8 initial writer call must succeed"
 rc=0; family_set --model auto --source t3:x --actor launcher || rc=$?
+[ "$rc" -eq 10 ] || fail "C8 intervening unknown model must exit 10, got $rc"
 earlier_rows=$(grep '"kind":"lineage"' "$ledger_file")
-family_set --model gemini-4-neon --source t3:x --actor launcher
-family_set --model gemini-4-neon --source t3:x --actor launcher
+family_set --model gemini-4-neon --source t3:x --actor launcher || fail "C8 replacement writer call must succeed"
+family_set --model gemini-4-neon --source t3:x --actor launcher || fail "C8 repeated writer call must succeed"
 if [ "$(grep -c '"kind":"lineage"' "$ledger_file")" -eq 3 ]; then pass; else fail "C8 Y, auto, Y must leave three rows and a repeat none"; fi
 if [ "$(grep '"kind":"lineage"' "$ledger_file" | head -n 2)" = "$earlier_rows" ]; then pass; else fail "C8 earlier rows must stay byte-identical"; fi
 family_clears "$tmp" "C8 Y, auto, Y clears" "responder=openai"
@@ -5139,7 +5141,7 @@ family_refuses "$tmp" "C10 openai author, worker claude ok and a carry row" "rea
 rm -rf "$tmp"
 
 family_repo "" || exit 1
-write_impl_family "$tmp" hermes
+family_positional hermes || fail "C11 key unset must accept the legacy positional family"
 write_ledger "$tmp" "$(avail_reason "$sha" hermes-x ok)"
 family_clear "$tmp" 14 "C11 key unset, hermes record, hermes-x responder"
 golden_check "C11 hermes-x refusal" "$(golden_for hermes-refused)"
@@ -5168,7 +5170,7 @@ rm -rf "$tmp"
 
 family_repo 2020-01-01 1 || exit 1
 write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
-family_set --author none --source t3:x --actor chief
+family_set --author none --source t3:x --actor chief || fail "C13 author-none writer call must succeed"
 family_clears "$tmp" "C13 --author none and a codex slot row" "author=none"
 rm -rf "$tmp"
 
@@ -5196,10 +5198,21 @@ family_refuses "$tmp" "the latest slot response replaces earlier acceptance" "re
 rm -rf "$tmp"
 
 family_repo 2020-01-01 1 || exit 1
-write_impl_family "$tmp" codex
+family_positional codex || fail "C14 key set must accept a mapped positional family"
 write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
 family_stamp t3:x claude-opus-5-5
 family_refuses "$tmp" "C14 record codex plus lineage anthropic" "reason=no-cross-model author=anthropic,openai"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+family_stamp t3:x claude-opus-5-5
+rc=0
+family_positional hermes || rc=$?
+if [ "$rc" -eq 10 ] && [ ! -e "$tmp/.git/cr-impl-family/feat/x" ]; then
+    pass
+else
+    fail "an unmapped positional family must exit 10 without writing after cutover, got $rc"
+fi
 rm -rf "$tmp"
 
 family_repo 2020-01-01 1 || exit 1

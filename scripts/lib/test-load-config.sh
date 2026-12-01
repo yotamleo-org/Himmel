@@ -147,12 +147,21 @@ out=$(run 'unset CR_IMPL_FAMILY_SINCE; load_policy --root "$PWD" CR_IMPL_FAMILY_
 assert_has "(K1) the key loads from config.json policy" "[2026-12-01|rc=0]" "$out"
 out=$(run 'export CR_IMPL_FAMILY_SINCE=2020-01-01; load_policy --root "$PWD" CR_IMPL_FAMILY_SINCE; printf "[%s|rc=%s]" "${CR_IMPL_FAMILY_SINCE-}" "$?"')
 assert_has "(K1) a process-env value does not override the file" "[2026-12-01|rc=0]" "$out"
-reset
+reset || exit 1
+(
+    trap 'exit 1' ERR
 printf '{"version":1}\n' > "$HOME/.himmel/config.json"
 mkdir -p "$REPO/.himmel"
 printf 'CR_IMPL_FAMILY_SINCE=2020-01-01\n' > "$REPO/.himmel/project.conf"
 printf 'CR_IMPL_FAMILY_SINCE=2020-01-01\n' > "$HOME/.himmel/himmel.conf"
 printf 'CR_IMPL_FAMILY_SINCE=2020-01-01\n' > "$HOME/.himmel/himmel.conf.local"
+    grep -Fxq '{"version":1}' "$HIMMEL_CONFIG_DIR/config.json"
+    for fixture in "$(run '_himmel_project_conf')" "$HIMMEL_CONFIG_DIR/himmel.conf" "$HIMMEL_CONFIG_DIR/himmel.conf.local"; do
+        grep -Fxq 'CR_IMPL_FAMILY_SINCE=2020-01-01' "$fixture"
+    done
+)
+setup_rc=$?
+[ "$setup_rc" -eq 0 ] || { echo "FAIL (K1) forbidden-layer fixture setup failed" >&2; exit 1; }
 out=$(run 'unset CR_IMPL_FAMILY_SINCE; load_policy --root "$PWD" CR_IMPL_FAMILY_SINCE; printf "[%s|rc=%s]" "${CR_IMPL_FAMILY_SINCE-}" "$?"')
 assert_has "(K1) a project file and himmel.conf cannot set the key" "[|rc=0]" "$out"
 rm -rf "$REPO/.himmel"

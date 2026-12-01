@@ -5,8 +5,8 @@
 #        set-impl-family.sh --void <source> --model <id> --actor chief --worktree <path>
 # The positional form writes the legacy record and defaults to the current branch.
 # Exit: 0 success, 2 invalid flags, 10 invalid legacy family or unmappable model
-# (stamped unknown), 11 detached/default branch, 12 bad path/repository or legacy
-# record, 13 failed verification, 14 no readable signing key.
+# (stamped unknown), 11 detached/default branch, 12 bad path/repository, unreadable
+# policy or unwritable legacy record, 13 failed verification, 14 no readable signing key.
 # git-env-ok: the positional form uses the caller's repository; --worktree clears repo selectors before resolving its own.
 set -uo pipefail
 
@@ -79,6 +79,19 @@ esac
 branch="${2:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null)}" # swallow-ok: an empty branch is refused two lines below
 gd=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "set-impl-family: not in a git repo" >&2; exit 12; } # swallow-ok: failure exits 12 here
 case "$branch" in ""|HEAD|*..*|/*) echo "set-impl-family: bad branch '$branch'" >&2; exit 12 ;; esac
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd) || exit 12
+if [ -f "$here/../lib/load-dotenv.sh" ]; then
+    # shellcheck source=scripts/lib/load-dotenv.sh
+    . "$here/../lib/load-dotenv.sh" || exit 12
+    if ! load_policy --root "$(_load_dotenv_primary_for "$here/../..")" CR_IMPL_FAMILY_SINCE >/dev/null 2>&1; then
+        echo "set-impl-family: could not read the author-family cutover policy" >&2
+        exit 12
+    fi
+    if [ "${CR_IMPL_FAMILY_SINCE+set}" = set ] && ! node "$here/../lib/model-family.cjs" family "$family" >/dev/null; then
+        echo "set-impl-family: unmapped positional family '$family' after cutover" >&2
+        exit 10
+    fi
+fi
 mkdir -p "$gd/cr-impl-family/$(dirname "$branch")" || exit 12
 printf '%s\n' "$family" > "$gd/cr-impl-family/$branch" || exit 12
 echo "set-impl-family: $branch implemented by '$family'"
