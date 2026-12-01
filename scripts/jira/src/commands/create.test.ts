@@ -37,7 +37,7 @@ vi.mock('../release/fence-ancestry.js', async (orig) => {
   return { ...m, walk, ancestorValue: (name: string) => (ancestry.procRoot === undefined ? null : m.ancestorValue(name, { procRoot: ancestry.procRoot })) };
 });
 
-import { resolveTitle, registerCreate, agentDetailOf, agentDetailOfAdf, pathsIn, bridgePointer, topicTerms } from './create.js';
+import { resolveTitle, registerCreate, agentDetailOf, agentDetailOfAdf, pathsIn, bridgePointer, topicTerms, topicOverlap } from './create.js';
 import { registerRelease } from './release.js';
 import { request } from '../client.js';
 import { PLAIN_BLOCK_TEMPLATE } from '../plain-block.js';
@@ -59,6 +59,7 @@ beforeEach(async () => {
   vi.stubEnv('HIMMEL_RELEASE_MANAGER', '');
   vi.stubEnv('HIMMEL_CONSOLE_LEG', '');
   vi.stubEnv('HIMMEL_ADMISSIONS_LEDGER', join(baseRoot, 'adm.jsonl'));
+  vi.stubEnv('HIMMEL_TOPIC_LEDGER', join(baseRoot, 'topic-check.jsonl'));
   // create posts to Jira; a loopback Jira is a stub, so the post door stays open.
   vi.stubEnv('JIRA_BASE_URL', 'http://127.0.0.1:9');
   vi.stubEnv('JIRA_ALLOW_HOST', '127.0.0.1:9');
@@ -3104,6 +3105,120 @@ describe('create — topic search over open tickets', () => {
     await fileTopic(NEW_TITLE, NEW_WHAT);
     expect(created()).toBe(true);
     expect(stderr()).toMatch(/duplicate search failed.*search boom.*filed unchecked/s);
+  });
+
+  const CASE_1_TITLE = 'Safety & enforcement: the live-settings guard refuses a read-only command that names no settings file';
+  const CASE_1_WHAT = 'block-edit-live-settings stops refusing a Bash command that names no path under .claude/ and no settings file.';
+  const CASE_1_HELD: Held[] = [
+    {
+      key: 'HIMMEL-11802',
+      summary: 'impacted-suites.sh --runner has no mapping for scripts/api-lane/*.test.mjs although pr-check step 3.6 lists node --test for them',
+      what: 'impacted-suites.sh --runner refuses claude-api.test.mjs with exit 2 ("no CI-runner mapping ... refusing to guess"), while the --plan output lists that suite as LOCAL ("CI has no runner for it") and pr-check step 3.6\'s local-only table names node --test <path> for the api-lane suites. The two disagree. Make --runner print the table\'s command for that suite family, or make the plan and the table stop naming it.',
+      labels: ['backlog', 'residual', 'standalone'],
+    },
+    {
+      key: 'HIMMEL-11803',
+      summary: 'Safety & enforcement: a shell command cannot write a memory note around the memory guard',
+      what: 'guard-memory-capture.sh is wired on Edit/Write only. A Bash redirect, sed -i, cp, mv or a python3 script that writes into the auto-memory dir reaches the file unseen (the SessionStart state check says so itself). Add the Bash-side twin: refuse a write-shaped command whose target resolves into the memory dir, the way block-write-into-main-checkout.sh does for the primary checkout. Allow the snapshot tool (memory-snapshot.sh) by literal path.',
+      labels: ['core'],
+    },
+    {
+      key: 'HIMMEL-11594',
+      summary: 'Safety & enforcement: each shell guard runs only for the commands it is about',
+      what: 'One structural round, then stop: (1) give each guard its own hook entry with an "if" filter, so most guards never start for most commands and the rest run side by side; (2) move the fences that are really about files (live settings, main checkout, secrets, config) to permission deny rules and the sandbox, which judge the file touched, not the command text; (3) one shared corpus of commands that must pass, run against every guard in CI, seeded with the refusals from this audit; (4) set fail-closed-on-timeout only on the true security fences.',
+      labels: ['core', 'operator-directed', 'phase:design', 'standalone'],
+    },
+  ];
+  const CASE_2_TITLE = 'Fleet orchestration: dependency chains order the work, files never hold it';
+  const CASE_2_WHAT = 'One design, then its build: the dispatcher lists a ticket whose file scope is unknown; every dependency lives in a dependency chain that is checked again before a merge and measured; a merge conflict is solved as a step (mechanical conflicts by code, an ownerless conflicted PR by a resume worker). The file-hold barrier\'s removal stays with its own spec.';
+  const CASE_2_HELD: Held[] = [
+    {
+      key: 'HIMMEL-10690',
+      summary: 'Fleet orchestration: a scoped worker\'s Ticket and Owns keys stay out of the dispatch list',
+      what: 'Make the listing hold the ticket keys a scoped worker declares in its > **Ticket:** and > **Owns:** lines, the same as it does for a worker with no write scope.',
+      labels: ['residual', 'standalone'],
+    },
+    {
+      key: 'HIMMEL-10689',
+      summary: 'Fleet orchestration: a worker in another chain\'s manifest keeps its family out of the list',
+      what: 'Decide whether the next-dispatchable listing should read manifests of other chains in the same folder, and if so make it hold those workers\' family tickets.',
+      labels: ['residual', 'standalone'],
+    },
+  ];
+
+  it('case 1 (11804): open tickets that share only a few generic words do not refuse the filing', async () => {
+    held = CASE_1_HELD;
+    play();
+    await fileTopic(CASE_1_TITLE, CASE_1_WHAT);
+    expect(created()).toBe(true);
+    expect(stderr()).not.toMatch(/already hold this topic/);
+  });
+
+  it('case 2 (11805): open tickets in the same sector with a few shared words do not refuse the filing', async () => {
+    held = CASE_2_HELD;
+    play();
+    await fileTopic(CASE_2_TITLE, CASE_2_WHAT);
+    expect(created()).toBe(true);
+    expect(stderr()).not.toMatch(/already hold this topic/);
+  });
+
+  it('a shared Sector is no evidence of the same subject: it counts as no shared term', () => {
+    const a = topicTerms('the guard refuses commands', 'the guard refuses commands naming nothing', [], 'Safety');
+    const b = topicTerms('the guard refuses commands', 'the guard refuses commands naming nothing', [], 'Safety');
+    const plainA = topicTerms('the guard refuses commands', 'the guard refuses commands naming nothing');
+    expect(topicOverlap(a, b).shared).toBe(topicOverlap(plainA, plainA).shared);
+  });
+
+  it('the refusal names the words the new ticket and the open one share', async () => {
+    held = [HELD_11001];
+    play();
+    await expect(fileTopic(NEW_TITLE, NEW_WHAT)).rejects.toThrow('exit');
+    expect(stderr()).toMatch(/HIMMEL-11001 \("[^"]*", To Do\) on the words [^;\n]*\bplacement\b[^;\n]*\boperator\b/);
+  });
+
+  describe('the counted ledger', () => {
+    let ledger: string;
+    const rows = () => (existsSync(ledger) ? readFileSync(ledger, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>) : []);
+    beforeEach(() => {
+      ledger = join(baseRoot, 'topic-check.jsonl');
+      vi.stubEnv('HIMMEL_TOPIC_LEDGER', ledger);
+    });
+
+    it('a refusal appends one row: the title, the matched keys and no override', async () => {
+      held = [HELD_11001];
+      play();
+      await expect(fileTopic(NEW_TITLE, NEW_WHAT)).rejects.toThrow('exit');
+      const all = rows();
+      expect(all).toHaveLength(1);
+      expect(all[0]).toMatchObject({ kind: 'refused', title: NEW_TITLE, keys: ['HIMMEL-11001'], override: false });
+    });
+
+    it('an override appends one row for the same title with override set', async () => {
+      held = [HELD_11001];
+      play();
+      await fileTopic(NEW_TITLE, NEW_WHAT, '--new-reason', 'it retires the helper scripts, 11001 only files');
+      const all = rows();
+      expect(all).toHaveLength(1);
+      expect(all[0]).toMatchObject({ kind: 'override', title: NEW_TITLE, override: true });
+    });
+
+    it('a filing the check lets through appends no row', async () => {
+      held = [UNRELATED];
+      play();
+      await fileTopic(NEW_TITLE, NEW_WHAT);
+      expect(created()).toBe(true);
+      expect(rows()).toEqual([]);
+    });
+
+    it('a ledger that cannot be written does not stop the filing', async () => {
+      writeFileSync(join(baseRoot, 'a-file'), '');
+      vi.stubEnv('HIMMEL_TOPIC_LEDGER', join(baseRoot, 'a-file', 'x.jsonl'));
+      held = [UNRELATED];
+      play();
+      await fileTopic(NEW_TITLE, NEW_WHAT, '--new-reason', 'a reason');
+      expect(created()).toBe(true);
+      expect(stderr()).toMatch(/topic ledger.*not written/);
+    });
   });
 });
 
