@@ -1961,6 +1961,14 @@ csv_add() {
     fi
 }
 
+tick_read_text() {
+    local __t=""
+    [ -r "$2" ] || return 1
+    IFS= read -r -d '' __t < "$2" || :  # swallow-ok: read -d '' ends with rc 1 at EOF on a text file and has filled the text
+    while [ "${__t%$'\n'}" != "$__t" ]; do __t="${__t%$'\n'}"; done
+    printf -v "$1" '%s' "$__t"
+}
+
 # worker_tail_status is shared with close-wrapped-worker.sh's WRAPPED
 # gate, so the two readers can never accept different marker-bullet shapes.
 # shellcheck source=../../lib/worker-tail-status.sh
@@ -3109,7 +3117,15 @@ fi
 # no worker this tick reads holds (a held or lockless lock), and no cloud session
 # covers, has no one working it. Fork PRs are listed apart, drafts and PRs younger than
 # the grace period never. Built from the one gh read above: no per-PR call.
-ticket_key() { printf '%s\n' "$1" | grep -oiE '[a-z][a-z0-9]*-[0-9]+' | head -n 1 | tr '[:lower:]' '[:upper:]'; }
+ticket_key() {
+    local ticket_re='[A-Za-z][A-Za-z0-9]*-[0-9]+' ticket_s ticket_p
+    [[ $1 =~ $ticket_re ]] || return 1
+    ticket_s="${BASH_REMATCH[0]}"
+    for ticket_p in aA bB cC dD eE fF gG hH iI jJ kK lL mM nN oO pP qQ rR sS tT uU vV wW xX yY zZ; do
+        ticket_s="${ticket_s//${ticket_p:0:1}/${ticket_p:1:1}}"
+    done
+    printf '%s\n' "$ticket_s"
+}
 owner_keys=" "
 while IFS=$'\t' read -r o_label o_lock _; do
     case "$o_lock" in FRESH|STALE|NOLOCK|UNVERIFIED) ;; *) continue ;; esac
@@ -3161,9 +3177,9 @@ while IFS=$'\t' read -r pr pr_branch pr_draft pr_author pr_fork pr_updated pr_re
     pr_key="$(ticket_key "$pr_branch")"
     if [ -n "$pr_key" ]; then
         case "$owner_keys" in *" $pr_key "*) continue ;; esac
-        if grep -qxF -- "$pr_key" <<< "$held_names"; then continue; fi
+        [[ $'\n'"$held_names"$'\n' != *$'\n'"$pr_key"$'\n'* ]] || continue
     fi
-    if grep -qxF -- "$pr" <<< "$held_names"; then continue; fi
+    [[ $'\n'"$held_names"$'\n' != *$'\n'"$pr"$'\n'* ]] || continue
     pr_at="$(date -d "$pr_updated" +%s 2>/dev/null)" || continue  # gnu-ok: Linux-only kit
     pr_age=$(( ($(date +%s) - pr_at) / 60 ))
     [ "$pr_age" -ge "$unowned_grace_min" ] || continue
@@ -3698,6 +3714,11 @@ rm_launch_run() {
         fi
     fi
 }
+rf_stem="${console_doc##*/}"
+rf_stem="${rf_stem%.md}"
+rf_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
+rf_files=0
+[ -z "$rf_stem" ] || rf_files=1
 if [ "$tick_fast" != 1 ] && [[ "$rm_rel" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
     rm_cli="${TICK_RMQ_CLI:-${rm_anchor%/.git}/scripts/jira/dist/index.js}"
     rm_pk="$tick_project_key"
@@ -3730,25 +3751,90 @@ if [ "$tick_fast" != 1 ] && [[ "$rm_rel" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; the
         rm_rc=-1
     fi
     rm_n="" rm_age="" rm_lease="" rm_status="" rm_claimed="" rm_replay=""
+    rm_got_blocked="" rm_got_refused="" rm_got_lists="" rm_have_blocked=0 rm_have_refused=0 rm_have_lists=0
     # exit 3 is the CLI's not-OK status and still prints the state
     if [ "$rm_rc" -eq 0 ] || [ "$rm_rc" -eq 3 ]; then
         # shellcheck disable=SC2016  # the python program is single-quoted on purpose
-        read -r rm_n rm_age rm_lease rm_status rm_claimed rm_replay < <(printf '%s' "$rm_json" | python3 -I -c '
-import datetime, json, sys
+        rm_batch="$(printf '%s' "$rm_json" | python3 -I -c '
+import datetime, json, os, re, sys, tempfile
+out, stem, files = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 d = json.load(sys.stdin)
-r = d["requests"]
-n = len(r["open"])
-age = 0
-if n and r.get("oldest_open"):
-    t = datetime.datetime.fromisoformat(r["oldest_open"].replace("Z", "+00:00"))
-    age = max(0, int((datetime.datetime.now(datetime.timezone.utc) - t).total_seconds() // 60))
-ls = d.get("lease")
-# an interrupted ruling a normal rm-run finishes (a blocked move is the chief repair, never a launch)
-replay = sum(1 for u in d.get("unfinished_rulings") or [] if isinstance(u, dict) and u.get("status") == "replay")
-# gone: the CLI proved the held lease owner process is absent on this host (owner_gone is literally true); the tick judges no pid itself
-lease = "free" if not ls or ls.get("released") else ("gone" if ls.get("owner_gone") is True else "held")
-print(n, age, lease, d.get("status") or "UNKNOWN", len(r.get("claimed", [])), replay)
-' 2>/dev/null) || true  # swallow-ok: an unparseable state leaves the fields empty and the summary reads off
+def summary():
+    r = d["requests"]
+    n = len(r["open"])
+    age = 0
+    if n and r.get("oldest_open"):
+        t = datetime.datetime.fromisoformat(r["oldest_open"].replace("Z", "+00:00"))
+        age = max(0, int((datetime.datetime.now(datetime.timezone.utc) - t).total_seconds() // 60))
+    ls = d.get("lease")
+    # an interrupted ruling a normal rm-run finishes (a blocked move is the chief repair, never a launch)
+    replay = sum(1 for u in d.get("unfinished_rulings") or [] if isinstance(u, dict) and u.get("status") == "replay")
+    # gone: the CLI proved the held lease owner process is absent on this host (owner_gone is literally true); the tick judges no pid itself
+    lease = "free" if not ls or ls.get("released") else ("gone" if ls.get("owner_gone") is True else "held")
+    return "%s %s %s %s %s %s" % (n, age, lease, d.get("status") or "UNKNOWN", len(r.get("claimed", [])), replay)
+def blocked():
+    clean = lambda s: re.sub(r"[^A-Za-z0-9._@-]", "_", s)
+    u = d.get("unfinished_rulings", [])
+    if (d.get("inputs") or {}).get("mirror") == "UNKNOWN" or not isinstance(u, list) or not all(isinstance(r, dict) and isinstance(r.get("key"), str) and r["key"] and isinstance(r.get("ruling"), str) and r["ruling"] for r in u):
+        return "?"
+    rows = sorted({"%s@%s" % (clean(r["key"]), clean(r["ruling"])) for r in u if r.get("status") == "blocked"})
+    return "%d:%s" % (len(rows), ",".join(rows)) if rows else ""
+def refused():
+    asks = [a for a in d.get("refused_asks") or [] if isinstance(a, dict)]
+    # one line per field: tabs, newlines and every other control character flatten to a space
+    clean = lambda s: " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", str(s)).split())
+    if (d.get("inputs") or {}).get("mirror") == "UNKNOWN":
+        try:
+            os.remove(os.path.join(out, "release-state-%s.json" % stem))
+        except FileNotFoundError:
+            pass
+        return ""
+    os.makedirs(out, exist_ok=True)
+    def put(name, text):
+        fd, tmp = tempfile.mkstemp(dir=out, prefix="." + name + ".")
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.replace(tmp, os.path.join(out, name))
+    flag = lambda a: {True: "1", False: "0"}.get(a.get("asks_operator"), "?")
+    # key, ruling, reason, asks_operator, then the ground and the exact remedy (bounded); chief-wait reads these six columns and the four of an older tsv
+    put("rm-refused-%s.tsv" % stem, "".join("%s\t%s\t%s\t%s\t%s\t%s\n" % (clean(a.get("key")), clean(a.get("ruling")), clean(a.get("reason"))[:400], flag(a), clean(a.get("ground", ""))[:80], clean(a.get("remedy", ""))[:600]) for a in asks))
+    ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    put("release-state-%s.json" % stem, json.dumps({"ts": ts, "status": d.get("status"), "release": d.get("release"), "words_records": d.get("words_records") or [], "asks_operator_keys": d.get("asks_operator_keys") or []}) + "\n")
+    if asks:
+        return "%d:%s" % (len(asks), ",".join("%s@%s" % (clean(a.get("key")), clean(a.get("ruling"))) for a in asks if a.get("asks_operator") is True))
+    return ""
+def lists():
+    clean = lambda s: re.sub(r"[^A-Za-z0-9._-]", "_", str(s))
+    flat = lambda s: " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", str(s)).split())
+    def rows(name):
+        v = d.get(name)
+        return [r for r in v if isinstance(r, dict) and r.get("key")] if isinstance(v, list) else []
+    p, c, a = rows("priority_review"), rows("chief_placements"), rows("asks_apart")
+    os.makedirs(out, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=out, prefix=".rm-lists-%s.tsv." % stem)
+    with os.fdopen(fd, "w") as f:
+        f.write("".join("chief\t%s\t%s\t%s\t\t\n" % (clean(r["key"]), clean(r.get("ruling")), flat(r.get("reason", ""))[:300]) for r in c))
+        f.write("".join("apart\t%s\t%s\t%s\t%s\t%s\n" % (clean(r["key"]), clean(r.get("ruling")), clean(r.get("version")), clean(r.get("parent")), clean(r.get("parent_version"))) for r in a))
+    os.replace(tmp, os.path.join(out, "rm-lists-%s.tsv" % stem))
+    return "%s %s %s" % ("%d:%s" % (len(p), clean(p[0]["key"])) if p else "-", "%d:%s" % (len(c), ",".join(clean(r["key"]) for r in c)) if c else "-", "%d:%s" % (len(a), ",".join(clean(r["key"]) for r in a)) if a else "-")
+print("S " + summary())
+if (d.get("status") or "UNKNOWN") == "OK":
+    for tag, fn, needs_files in (("B", blocked, False), ("R", refused, True), ("L", lists, True)):
+        if needs_files and not files:
+            continue
+        try:
+            print(tag + " " + fn())
+        except Exception:
+            pass
+' "$rf_dir" "$rf_stem" "$rf_files" 2>/dev/null)" || rm_batch=""  # swallow-ok: an unparseable state leaves the fields empty and the summary reads off
+        while IFS= read -r rm_line; do
+            case "${rm_line%% *}" in
+                S) read -r rm_n rm_age rm_lease rm_status rm_claimed rm_replay <<< "${rm_line#S }" ;;
+                B) rm_have_blocked=1; rm_got_blocked="${rm_line#B}"; rm_got_blocked="${rm_got_blocked# }" ;;
+                R) rm_have_refused=1; rm_got_refused="${rm_line#R}"; rm_got_refused="${rm_got_refused# }" ;;
+                L) rm_have_lists=1; rm_got_lists="${rm_line#L }" ;;
+            esac
+        done <<< "$rm_batch"
     fi
     [ "$rm_status" = OK ] || rm_n=""
     case "$rm_replay" in '' | *[!0-9]*) rm_replay=0 ;; esac
@@ -3782,57 +3868,13 @@ fi
 rm_blocked=""
 if [ "$tick_fast" != 1 ] && [ -n "$rm_rel" ]; then
     rm_blocked='?'
-    if [ "${rm_status:-}" = OK ]; then
-        # shellcheck disable=SC2016  # the python program is single-quoted on purpose
-        rm_blocked="$(printf '%s' "$rm_json" | python3 -I -c '
-import json, re, sys
-d = json.load(sys.stdin)
-u = d.get("unfinished_rulings", [])
-if (d.get("inputs") or {}).get("mirror") == "UNKNOWN" or not isinstance(u, list) or not all(isinstance(r, dict) and isinstance(r.get("key"), str) and r["key"] and isinstance(r.get("ruling"), str) and r["ruling"] for r in u):
-    print("?")
-    sys.exit(0)
-clean = lambda s: re.sub(r"[^A-Za-z0-9._@-]", "_", s)
-rows = sorted({"%s@%s" % (clean(r["key"]), clean(r["ruling"])) for r in u if r.get("status") == "blocked"})
-if rows:
-    print("%d:%s" % (len(rows), ",".join(rows)))
-' 2>/dev/null)" || rm_blocked='?'  # swallow-ok: an unparseable state is unknown, never an empty set
-    fi
+    if [ "${rm_status:-}" = OK ] && [ "$rm_have_blocked" = 1 ]; then rm_blocked="$rm_got_blocked"; fi
 fi
 
 rm_refused=""
-rf_stem="${console_doc##*/}"
-rf_stem="${rf_stem%.md}"
-rf_dir="${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}"
 if [ "$tick_fast" != 1 ] && [ -n "$rf_stem" ]; then
     if [ "${rm_status:-}" = OK ]; then
-        # shellcheck disable=SC2016  # the python program is single-quoted on purpose
-        rm_refused="$(printf '%s' "$rm_json" | python3 -I -c '
-import datetime, json, os, re, sys, tempfile
-d = json.load(sys.stdin)
-out, stem = sys.argv[1], sys.argv[2]
-asks = [a for a in d.get("refused_asks") or [] if isinstance(a, dict)]
-# one line per field: tabs, newlines and every other control character flatten to a space
-clean = lambda s: " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", str(s)).split())
-if (d.get("inputs") or {}).get("mirror") == "UNKNOWN":
-    try:
-        os.remove(os.path.join(out, "release-state-%s.json" % stem))
-    except FileNotFoundError:
-        pass
-    sys.exit(0)
-os.makedirs(out, exist_ok=True)
-def put(name, text):
-    fd, tmp = tempfile.mkstemp(dir=out, prefix="." + name + ".")
-    with os.fdopen(fd, "w") as f:
-        f.write(text)
-    os.replace(tmp, os.path.join(out, name))
-flag = lambda a: {True: "1", False: "0"}.get(a.get("asks_operator"), "?")
-# key, ruling, reason, asks_operator, then the ground and the exact remedy (bounded); chief-wait reads these six columns and the four of an older tsv
-put("rm-refused-%s.tsv" % stem, "".join("%s\t%s\t%s\t%s\t%s\t%s\n" % (clean(a.get("key")), clean(a.get("ruling")), clean(a.get("reason"))[:400], flag(a), clean(a.get("ground", ""))[:80], clean(a.get("remedy", ""))[:600]) for a in asks))
-ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-put("release-state-%s.json" % stem, json.dumps({"ts": ts, "status": d.get("status"), "release": d.get("release"), "words_records": d.get("words_records") or [], "asks_operator_keys": d.get("asks_operator_keys") or []}) + "\n")
-if asks:
-    print("%d:%s" % (len(asks), ",".join("%s@%s" % (clean(a.get("key")), clean(a.get("ruling"))) for a in asks if a.get("asks_operator") is True)))
-' "$rf_dir" "$rf_stem" 2>/dev/null)" || rm_refused=""  # swallow-ok: an unparseable state or a failed write leaves the field off
+        [ "$rm_have_refused" != 1 ] || rm_refused="$rm_got_refused"
     else
         rm -f "$rf_dir/release-state-$rf_stem.json" "$rf_dir/rm-refused-$rf_stem.tsv"
     fi
@@ -3840,24 +3882,7 @@ fi
 
 prio_review="" chief_placed="" ask_apart=""
 if [ -n "$rm_rel" ] && [ "${rm_status:-}" = OK ] && [ -n "$rf_stem" ]; then
-    read -r prio_review chief_placed ask_apart < <(printf '%s' "$rm_json" | python3 -I -c '
-import json, os, re, sys, tempfile
-d = json.load(sys.stdin)
-out, stem = sys.argv[1], sys.argv[2]
-clean = lambda s: re.sub(r"[^A-Za-z0-9._-]", "_", str(s))
-flat = lambda s: " ".join(re.sub(r"[\x00-\x1f\x7f]", " ", str(s)).split())
-def rows(name):
-    v = d.get(name)
-    return [r for r in v if isinstance(r, dict) and r.get("key")] if isinstance(v, list) else []
-p, c, a = rows("priority_review"), rows("chief_placements"), rows("asks_apart")
-os.makedirs(out, exist_ok=True)
-fd, tmp = tempfile.mkstemp(dir=out, prefix=".rm-lists-%s.tsv." % stem)
-with os.fdopen(fd, "w") as f:
-    f.write("".join("chief\t%s\t%s\t%s\t\t\n" % (clean(r["key"]), clean(r.get("ruling")), flat(r.get("reason", ""))[:300]) for r in c))
-    f.write("".join("apart\t%s\t%s\t%s\t%s\t%s\n" % (clean(r["key"]), clean(r.get("ruling")), clean(r.get("version")), clean(r.get("parent")), clean(r.get("parent_version"))) for r in a))
-os.replace(tmp, os.path.join(out, "rm-lists-%s.tsv" % stem))
-print("%d:%s" % (len(p), clean(p[0]["key"])) if p else "-", "%d:%s" % (len(c), ",".join(clean(r["key"]) for r in c)) if c else "-", "%d:%s" % (len(a), ",".join(clean(r["key"]) for r in a)) if a else "-")
-' "$rf_dir" "$rf_stem" 2>/dev/null) || true  # swallow-ok: an unparseable state prints none of the three fields
+    [ "$rm_have_lists" != 1 ] || read -r prio_review chief_placed ask_apart <<< "$rm_got_lists"
     [ "$prio_review" != - ] || prio_review=""
     [ "$chief_placed" != - ] || chief_placed=""
     [ "$ask_apart" != - ] || ask_apart=""
@@ -5227,29 +5252,30 @@ case "$fill" in ''|*[!0-9]*) fill='?' ;; esac
 
 inbox_summary=""
 if [ -n "$root" ] && [ -d "$root/inbox" ]; then
-    for inbox_file in "$root"/inbox/*.md; do
-        [ -f "$inbox_file" ] || continue
+    while IFS= read -r inbox_row; do
+        inbox_size="${inbox_row%% *}"
+        inbox_file="${inbox_row#* }"
+        [ -f "$inbox_file" ] && [ -r "$inbox_file" ] || continue
         inbox_name="${inbox_file##*/}"
         inbox_name="${inbox_name%.md}"
-        inbox_size="$(wc -c < "$inbox_file" 2>/dev/null | tr -d '[:space:]')"
         case "$inbox_size" in ''|*[!0-9]*) continue ;; esac
         # Hook delivery and native followers have different cursors. A wake
         # follower must never hide rulings the hook has not delivered yet.
         if [ -f "$root/inbox/.cursor/$inbox_name" ]; then
-            cursor="$(cat "$root/inbox/.cursor/$inbox_name" 2>/dev/null)" || cursor=0  # swallow-ok: a missing/unreadable cursor conservatively treats the inbox as unread
+            tick_read_text cursor "$root/inbox/.cursor/$inbox_name" || cursor=0  # swallow-ok: a missing/unreadable cursor conservatively treats the inbox as unread
             case "$cursor" in ''|*[!0-9]*|????????????????*) cursor=0 ;; esac
         else
-            cursor="$(cat "$inbox_file.cursor" 2>/dev/null)" || cursor=0  # swallow-ok: a missing/unreadable cursor conservatively treats the inbox as unread
+            tick_read_text cursor "$inbox_file.cursor" || cursor=0  # swallow-ok: a missing/unreadable cursor conservatively treats the inbox as unread
             case "$cursor" in ''|*[!0-9]*|0?*|????????????????*) cursor=0 ;; esac
             [ "$cursor" -le "$inbox_size" ] || cursor=0
         fi
         [ "$inbox_size" -gt "$((10#$cursor))" ] || continue
         # A partial final line is not deliverable by inbox-follow.sh yet.
-        unread_lines="$(tail -c +$((10#$cursor + 1)) "$inbox_file" 2>/dev/null | tr -cd '\n' | wc -c | tr -d '[:space:]')"  # swallow-ok: unreadable inboxes are not proven unread and are omitted
-        [ "${unread_lines:-0}" -gt 0 ] || continue
+        inbox_unread="$(tail -c +$((10#$cursor + 1)) "$inbox_file" 2>/dev/null; printf x)"  # swallow-ok: unreadable inboxes are not proven unread and are omitted
+        case "$inbox_unread" in *$'\n'*) ;; *) continue ;; esac
         inbox_label="$(worker_label "$inbox_name")"
-        inbox_summary="$(csv_add "$inbox_summary" "$inbox_label:$inbox_size/$cursor")"
-    done
+        inbox_summary="${inbox_summary:+$inbox_summary,}$inbox_label:$inbox_size/$cursor"
+    done < <(stat -L -c '%s %n' -- "$root"/inbox/*.md 2>/dev/null)  # gnu-ok: Linux-only kit; swallow-ok: no inbox file leaves nothing to read
 fi
 [ -n "$inbox_summary" ] || inbox_summary=none
 
