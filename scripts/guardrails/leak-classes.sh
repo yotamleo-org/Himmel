@@ -679,7 +679,7 @@ check_app_connector() {
     case "$file" in
         *.json|*.jsonl|*.yaml|*.yml|*.toml) plugin='app-[[:xdigit:]]{32}(:[[:alnum:]_-]+)?' ;;
         *inventory*.txt|*inventory*.md|*inventory*.log|*inventory*.tsv|*probe*.txt|*probe*.md|*probe*.log|*probe*.tsv|mcp-servers.*|mcp-tools.*) ;;
-        *) [ "$SERVER_IDS_IN_FILE" -eq 1 ] || return 1 ;;
+        *) return 1 ;;
     esac
     local identifier_re="(^|[^[:alnum:]_-])($connector|$plugin)($|[^[:alnum:]_-])"
     local server_re="" server_row_re="" markdown_quoted_re="" re
