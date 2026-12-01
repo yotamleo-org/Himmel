@@ -424,6 +424,20 @@
       "envelope": ["v", "ts", "host", "source", "kind"],
       "grandfathered": false,
       "_note": "One final row per merge that touches a file the himmel collection indexes: merge, merged_at, first_in_at (null when the merge was still unconfirmed 24 hours after merged_at). Written by the post-merge tick's sampler; keyword-lag.py --report is the one reader and owns the share and its Wilson interval."
+    },
+    {
+      "id": "route",
+      "default_path": "~/.himmel/state/usage/route-ledger.jsonl",
+      "override_env": "HIMMEL_ROUTE_LEDGER",
+      "writer": "scripts/lanes/route.mjs",
+      "readers": ["scripts/lanes/route.mjs", "scripts/hooks/guard-subagent-model.sh"],
+      "format": "jsonl",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false,
+      "_note": "One row per router answer that is recorded (ask, step, refusal, bypass), and one unchecked row the helper hook appends when the router cannot answer. kind repeats event. HIMMEL_USAGE_STORE moves the default folder."
     }
   ]
 }

@@ -60,6 +60,7 @@ QMD_UNBOUNDED_OK	grant	registry	-
 QUIET_RUN_BYPASS	grant	registry	-
 READ_SECRETS_OK	floor	registry	never_remote.py rule secret-read refuses secret reads remotely
 ROGUE_SCHEDULE_OK	floor	registry	arms a scheduler entry that launches claude; that launch outlives this one with no go code
+ROUTE_GUARD_OK	grant	registry	-
 SKIP_CR	decision	registry	push past the CR-before-push marker gate
 SKIP_FORCE_PUSH_GATE	grant	registry	-
 SKIP_PR_MERGEABLE	decision	registry	merge past the conflict check

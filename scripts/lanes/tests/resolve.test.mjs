@@ -882,5 +882,5 @@ test('the lane list prints a route per kind of the routing table, each with its 
   const kinds = [...new Set(table.rows.flatMap((r) => r.kinds))];
   assert.ok(kinds.length > 20);
   for (const kind of kinds) assert.match(text, new RegExp(`^- ${kind}: .*\\(rule [A-Z][0-9]`, 'm'), `no route line for ${kind}`);
-  assert.match(text, /^- critic-spec: opus at high \(rule H7\)$/m);
+  assert.match(text, /^- critic-spec: opus at high \(rule H7, pending class\)$/m);
 });
