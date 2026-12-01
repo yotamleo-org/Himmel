@@ -188,8 +188,10 @@ arm "$d" sgn-plain; rc=$?
 wait_child "$d" || true
 check "T1 arm (plain): exit 0" "$rc" "0"
 [ -s "$d/child-env" ] && echo "ok - T1 arm (plain): the child ran (positive control)" || { echo "FAIL - T1 arm (plain): the child ran (positive control)"; fails=$((fails+1)); }
-child_has "$d" HIMMEL_SIGNER && echo "ok - T1 arm (plain): the child carries HIMMEL_SIGNER" || { echo "FAIL - T1 arm (plain): the child carries HIMMEL_SIGNER"; fails=$((fails+1)); }
-child_has "$d" HIMMEL_SIGN_KEY && echo "ok - T1 arm (plain): the child carries HIMMEL_SIGN_KEY" || { echo "FAIL - T1 arm (plain): the child carries HIMMEL_SIGN_KEY"; fails=$((fails+1)); }
+for kv in HIMMEL_SIGNER=1 HIMMEL_SIGN_KEY=PROJ-9001 HIMMEL_SIGN_RELEASE=v9.9.9 HIMMEL_SIGN_SPEC=/b/spec.md HIMMEL_SIGN_PLAN=/b/plan.md \
+    HIMMEL_SIGN_SPEC_RETURN=/b/sr.md HIMMEL_SIGN_PLAN_RETURN=/b/pr.md; do
+    grep -q -x -F "$kv" "$d/child-env" && echo "ok - T1 arm (plain): the child carries $kv" || { echo "FAIL - T1 arm (plain): the child carries $kv"; fails=$((fails+1)); }
+done
 
 for m in $FOUR; do
     d="$tmp/arm-sh-$m"; mk_arm_stub "$d" "sgn-sh-$m"

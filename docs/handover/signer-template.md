@@ -25,13 +25,15 @@ Every BLOCKED below: write the bullet with `append-results.sh`, release the lock
    `BLOCKED — NEEDS-OPERATOR <class> <file:line>[; <class> <file:line> ...]` naming every uncovered hit.
 4. `release sign-check` with the four paths. If either sha differs from the doc's, or it refuses, write
    `BLOCKED — <its text>`.
-5. `rulings-in-force.sh next-id`. Write `specs/decisions/verbatim-decision-<id>-<name>.txt` (new file; `<name>`
-   is `[A-Za-z0-9-]+`): this session, "for chief {{CHIEF}}", decision 1775, standing rule 18, the
-   signer-check line, both shas, the seven class answers. Then `rulings-in-force.sh record --kind disposition
-   --tickets {{KEY}}`.
+5. `rulings-in-force.sh next-id --bucket {{BUCKET}}`. Write `specs/decisions/verbatim-decision-<id>-<name>.txt`
+   (new file; `<name>` is `[A-Za-z0-9-]+`): this session, "for chief {{CHIEF}}", decision 1775, standing
+   rule 18, the signer-check line, both shas, the seven class answers. Then `rulings-in-force.sh record
+   --bucket {{BUCKET}} --id <id> --status in-force --date <today> --line <one line naming this signing>
+   --path <the verbatim file> --kind disposition --tickets {{KEY}}`.
 6. `release operator spec {{RELEASE}} --keys {{KEY}} --spec {{SPEC}} --plan {{PLAN}} --verdict {{SPEC_RETURN}}
-   --verdict {{PLAN_RETURN}} --decision <id> --verbatim-file <the file>`, nothing added.
-7. `release spec-check {{KEY}}` must print `SPEC ok {{KEY}}`; `sha256sum` the spec and the plan, both must
+   --verdict {{PLAN_RETURN}} --decision <id> --verbatim-file <the file>`, nothing added. If it exits
+   non-zero, write `BLOCKED — <its text>` and stop; do not run steps 7 or 8.
+7. `release spec-check {{KEY}}` must print `SPEC ok {{KEY}}`; `shasum -a 256` the spec and the plan, both must
    equal the shas above. Else `BLOCKED — signed bytes moved`.
-8. Write `WRAPPED — SIGNED {{KEY}} O-<id> decision <id> spec-sha <first 12>`, release the lock, run
-   `wrap-subtree-check.sh`, stop.
+8. Write `WRAPPED — SIGNED {{KEY}} O-<row> decision <id> spec-sha <first 12>`, where `<row>` is the operator
+   row id step 6 printed (not the decision id), release the lock, run `wrap-subtree-check.sh`, stop.
