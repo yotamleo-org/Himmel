@@ -329,8 +329,13 @@ check "RED HIMMEL-12092: a refused billed call still sends no direct Telegram ca
 
 run Bash 'HIMMEL_API_ACCOUNT=A bash scripts/lanes/run-api-worker.sh SECRETWORD' "$TMP/marks" "[Safety Bypass Flag] sets an API-lane account"
 quiet "a refused API-lane call"
+has "a refused API-lane call: the generic refusal notice is delivered" "AFK grant refused, no ask was sent and nothing ran" "$BOX"
 lacks "RED HIMMEL-12092: a refused API-lane call without the billed flag names no go-code route" "go code from the bypass queue" "$BOX"
 lacks "RED HIMMEL-12092: a refused API-lane call never carries the command's arguments" "SECRETWORD" "$BOX"
+
+run Bash 'HIMMEL_BILLED_FOO=1 bash scripts/eval/review-panel/run.sh SECRETWORD' "$TMP/marks" "[Safety Bypass Flag] sets a flag"
+has "a refused call naming another billed word: the generic refusal notice is delivered" "AFK grant refused, no ask was sent and nothing ran" "$BOX"
+lacks "RED HIMMEL-12092: a word that only starts like the billed flag names no go-code route, which the helper would refuse" "go code from the bypass queue" "$BOX"
 
 pending
 run Bash 'HIMMEL_API_ACCOUNT=A bash scripts/lanes/run-api-worker.sh SECRETWORD' "$TMP/marks" "[Safety Bypass Flag] sets an API-lane account"

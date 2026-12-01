@@ -2,11 +2,12 @@
 # scripts/handover/chief-kit/billed-bypass-req.sh — turn a worker's refused billed line plus its resume
 # brief into a go-code request in the bypass queue (docs/internals/bypass-launch-route.md).
 #
-# A billed or API-lane command the auto-mode classifier refuses can never be approved from the phone
-# (the never-remote guards-off floor). The route is a go code: the worker wraps with a resume brief, the
-# chief runs this helper, and the operator answers one code. The refused line is read only for its
-# marker words (HIMMEL_BILLED_OK and the API-lane names); it is never run, never parsed for a value and
-# never copied. An API-lane run names its account with --api-account, which the chief reads off the line.
+# A billed command (HIMMEL_BILLED_OK) the auto-mode classifier refuses can never be approved from the
+# phone (the never-remote guards-off floor). The route is a go code: the worker wraps with a resume
+# brief, the chief runs this helper, and the operator answers one code. An API-lane call without that
+# flag is refused here: it may have a phone card pending. The refused line is read only for its marker
+# words; it is never run, never parsed for a value and never copied. A billed run on the API lane names
+# its account with --api-account, which the chief reads off the line.
 #
 # Usage: billed-bypass-req.sh [--bucket <absolute dir>] --brief <absolute brief, directly in the bucket>
 #            --chief <name> --model <claude-(opus|sonnet|haiku)-5-5> --decision <operator decision number>
