@@ -117,11 +117,12 @@ def station_boots():
     """{(host, dashless boot id)} this station recorded; a missing, unreadable or damaged record reads as empty."""
     found = set()
     try:
-        with (Path.home() / '.himmel' / BOOT_RECORD).open() as stream:
+        with (Path.home() / '.himmel' / BOOT_RECORD).open(errors='replace') as stream:
             for line in stream:
                 try:
                     row = json.loads(line)
-                    found.add((row['host'], row['boot'].replace('-', '')))
+                    if BOOT_ID.fullmatch(row['boot']):
+                        found.add((row['host'], row['boot'].replace('-', '')))
                 except (ValueError, KeyError, TypeError, AttributeError):
                     continue
     except (OSError, ValueError):
@@ -134,7 +135,7 @@ def seeded_boots(host):
     found = {}
     try:
         deadline = time.monotonic() + 3
-        with (Path.home() / '.himmel/launch-refusals.jsonl').open() as stream:
+        with (Path.home() / '.himmel/launch-refusals.jsonl').open(errors='replace') as stream:
             while time.monotonic() < deadline:
                 line = stream.readline(1048576)
                 if not line:

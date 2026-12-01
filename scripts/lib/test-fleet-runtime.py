@@ -1708,6 +1708,23 @@ exit 1''')
             with self.boot_env(listed):
                 self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'dead', damage)
 
+    def test_a_station_record_row_after_invalid_bytes_still_proves_a_past_boot_and_is_not_rewritten(self):
+        fr = self.runtime_module()
+        current = fr.identity(os.getpid())
+        self.boot_record().parent.mkdir(exist_ok=True)
+        rows = [{'host': current['host'], 'boot': self.PAST_BOOT}, {'host': current['host'], 'boot': current['boot']}]
+        self.boot_record().write_bytes(b'\xff\xfe\n' + ''.join(json.dumps(row) + '\n' for row in rows).encode())
+        with self.boot_env():
+            self.assertEqual(fr.process_state(self.boot_owner(self.PAST_BOOT)), 'dead')
+            before = self.boot_record().read_bytes()
+            fr.note_boots()
+            self.assertEqual(self.boot_record().read_bytes(), before)
+
+    def test_a_station_record_row_with_a_malformed_boot_id_proves_nothing(self):
+        self.write_boot_record({'host': socket.gethostname(), 'boot': '1111111-12222-3333-4444-555555555555'})
+        with self.boot_env():
+            self.assertEqual(self.runtime_module().process_state(self.boot_owner(self.PAST_BOOT)), 'unknown')
+
     def test_the_station_record_is_seeded_from_host_matched_well_formed_receipts_and_never_twice(self):
         fr = self.runtime_module()
         host, other = socket.gethostname(), '33333333-2222-3333-4444-555555555555'
