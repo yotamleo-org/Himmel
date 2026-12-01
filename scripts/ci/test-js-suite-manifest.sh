@@ -278,20 +278,15 @@ for job in lanes-and-trust-suites bun-suites node-suites; do
 done
 [ "$w2_n" = 3 ] || bad "W2: $w2_n of 3 JS jobs checked"
 
-if python3 -I - "$CI_YML" "$T" <<'PY'
-import collections, os, re, subprocess, sys
+if python3 -I - "$CI_YML" "$T" "$ROOT/scripts/ci/fixtures/js-suite-manifest/expected-suites.json" <<'PY'
+import collections, json, os, re, subprocess, sys
 from pathlib import Path
 from types import SimpleNamespace
 import yaml
 
 text = Path(sys.argv[1]).read_text()
 steps = yaml.safe_load(text)["jobs"]["bun-suites"]["steps"]
-expected = {
-    "telegram": {"scripts/telegram", "scripts/peer-bridge"},
-    "config-ui": {"scripts/luna-vitals", "scripts/vault/tests", "scripts/config-ui",
-                  "marketplace/plugins/luna-correlate", "marketplace/plugins/telegram-himmel",
-                  "scripts/observability"},
-}
+expected = {part: set(suites) for part, suites in json.loads(Path(sys.argv[3]).read_text()).items()}
 witness = "scripts/ci/test-root-vitest-sandbox.sh"
 PARTITION_IFS = (
     "${{ matrix.pkg == 'telegram' }}",

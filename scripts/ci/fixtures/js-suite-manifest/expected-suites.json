@@ -1,0 +1,14 @@
+{
+  "telegram": [
+    "scripts/telegram",
+    "scripts/peer-bridge"
+  ],
+  "config-ui": [
+    "scripts/luna-vitals",
+    "scripts/vault/tests",
+    "scripts/config-ui",
+    "marketplace/plugins/luna-correlate",
+    "marketplace/plugins/telegram-himmel",
+    "scripts/observability"
+  ]
+}
