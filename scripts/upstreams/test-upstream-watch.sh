@@ -19,14 +19,14 @@ WATCH="$SCRIPT_DIR/upstream-watch.sh"
 
 fixture=$(mktemp -d "${TMPDIR:-/tmp}/upstream-watch-code.XXXXXX") || exit 1
 trap 'rm -rf "$fixture"' EXIT
-mkdir -p "$fixture/upstreams" "$fixture/lib"
-cp "$WATCH" "$fixture/upstreams/upstream-watch.sh"
+mkdir -p "$fixture/upstreams" "$fixture/lib" || exit 1
+cp "$WATCH" "$fixture/upstreams/upstream-watch.sh" || exit 1
 for lib in "$SCRIPT_DIR"/../lib/*.sh; do
-  ln -s "$lib" "$fixture/lib/${lib##*/}"
+  [ "${lib##*/}" != gh-read.sh ] || continue
+  ln -s "$lib" "$fixture/lib/${lib##*/}" || exit 1
 done
-rm "$fixture/lib/gh-read.sh"
-printf '. %q\n' "$SCRIPT_DIR/../lib/gh-read.sh" > "$fixture/lib/gh-read.sh"
-cat >> "$fixture/lib/gh-read.sh" <<'LOADER'
+printf '. %q\n' "$SCRIPT_DIR/../lib/gh-read.sh" > "$fixture/lib/gh-read.sh" || exit 1
+cat >> "$fixture/lib/gh-read.sh" <<'LOADER' || exit 1
 _ghr_fetch() {
   printf 'fixture_read\nfixture_read2\nend'
 }
@@ -88,12 +88,19 @@ case "${GH_TOKEN:-}" in fixture_read) lane=read ;; fixture_read2) lane=read2 ;; 
 echo "$lane $*" >> "$state/routes"
 
 fail_call() { echo "fake gh: simulated failure for $1" >&2; exit 1; }
-rate_limit() { echo 'API rate limit exceeded' >&2; exit 1; }
+rate_limit() {
+  case " $* " in *' --include '*)
+    printf 'HTTP/2 403\nx-ratelimit-resource: search\nx-ratelimit-reset: %s\n\n{}\n' "$(( $(date +%s) + 2 ))" ;;
+  esac
+  echo 'API rate limit exceeded' >&2
+  exit 1
+}
 
 if [ "$1 $2" = 'api rate_limit' ]; then
   echo "$*" >> "$state/rate_queries"
   extra=0
   [ ! -f "$state/refuse_reads_once" ] || extra=100
+  if [ -f "$state/parked_read2" ] && [ "$lane" != read2 ]; then extra=100; fi
   jq -n --argjson reset "$(( $(date +%s) + 2 ))" --argjson extra "$extra" \
     '{resources:{core:{reset:($reset+$extra)},search:{reset:$reset},graphql:{reset:$reset}}}' | jq -r "${4}"
   exit 0
@@ -102,6 +109,7 @@ if [ "$1 $2" = 'api -i' ]; then
   remaining=5000
   if [ -f "$state/gate_low" ] && [ ! -f "$state/slept" ]; then remaining=0; fi
   if [ "$lane" = main ] && [ -f "$state/main_gate_low" ]; then remaining=0; fi
+  if [ "$lane" = read2 ] && [ "$3" = user ] && [ -f "$state/parked_read2" ]; then remaining=0; fi
   printf 'HTTP/2 200\nx-ratelimit-remaining: %s\nx-ratelimit-limit: 5000\nx-ratelimit-reset: %s\n\n{}\n' \
     "$remaining" "$(( $(date +%s) + 2 ))"
   exit 0
@@ -115,19 +123,24 @@ if [ "$1" = "api" ] && [ "$2" = "user" ]; then
   exit 0
 fi
 
-[ ! -f "$state/refuse_all" ] || rate_limit
-if [ "$lane" = main ] && [ -f "$state/refuse_main" ]; then rate_limit; fi
-if [ "$lane" = read ] && [ -f "$state/refuse_read" ]; then rate_limit; fi
-if [ -f "$state/refuse_reads_once" ] && [ ! -f "$state/slept" ]; then rate_limit; fi
+[ ! -f "$state/refuse_all" ] || rate_limit "$@"
+if [ "$lane" = main ] && [ -f "$state/refuse_main" ]; then rate_limit "$@"; fi
+if [ "$lane" = read ] && [ -f "$state/refuse_read" ]; then rate_limit "$@"; fi
+if [ -f "$state/refuse_reads_once" ] && [ ! -f "$state/slept" ]; then rate_limit "$@"; fi
 
 if [ "$1" = api ]; then
   case "$2" in search/issues\?*)
     kind=issues
     case "$2" in *is%3Apr*) kind=prs ;; esac
     [ ! -f "$state/fail_search_$kind" ] || fail_call "search $kind"
-    expr=""; prev=""
-    for a in "$@"; do [ "$prev" != --jq ] || expr="$a"; prev="$a"; done
-    jq -c --arg k "$kind" '[{items: [.[$k][] | {repository_url:("https://api.github.com/repos/" + .repository.nameWithOwner),number,title,html_url:.url,updated_at:.updatedAt,state}]}]' "$world" | jq -c "$expr"
+    slurp=0; filter=0
+    for arg in "$@"; do case "$arg" in --slurp) slurp=1 ;; --jq|-q|--template) filter=1 ;; esac; done
+    if [ "$slurp" -eq 1 ] && [ "$filter" -eq 1 ]; then fail_call 'slurp cannot be combined with jq'; fi
+    case " $* " in *' --include '*) printf 'HTTP/2 200\n\n' ;; esac
+    incomplete=false
+    [ ! -f "$state/incomplete_search" ] || incomplete=true
+    jq -c --arg k "$kind" --arg lane "$lane" --argjson incomplete "$incomplete" \
+      '[.[$k][] | select($lane == "main" or (.private // false | not)) | {repository_url:("https://api.github.com/repos/" + .repository.nameWithOwner),number,title,html_url:.url,updated_at:.updatedAt,state}] | {items: .[:1], incomplete_results:$incomplete}, {items: .[1:], incomplete_results:$incomplete}' "$world"
     exit 0 ;;
   esac
 fi
@@ -153,6 +166,7 @@ if [ "$1" = "api" ]; then
       nwo="${rest%%/commits/*}"
       sha="${rest#*/commits/}"; sha="${sha%%/check-runs}"
       key="$nwo@$sha"
+      if [ -f "$state/parked_read2" ] && [ ! -f "$state/slept" ]; then rate_limit "$@"; fi
       [ -f "$state/fail_checkruns" ] && fail_call checkruns
       jq -c --arg k "$key" '(.check_runs[$k] // [])[]' "$world" 2>/dev/null
       exit 0
@@ -191,7 +205,8 @@ if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
   if [ -f "$state/fail_prview_$num" ]; then fail_call "pr view $num"; fi
   case "$jsonfields" in
     *headRefOid*) jq -c --arg k "$key" '.pr_views[$k]' "$world" ;;
-    *) jq -c --arg k "$key" '.dispositions[$k]' "$world" ;;
+    *) [ ! -f "$state/refuse_disposition" ] || rate_limit "$@"
+       jq -c --arg k "$key" '.dispositions[$k]' "$world" ;;
   esac
   exit 0
 fi
@@ -346,6 +361,24 @@ assert_has "$(cat "$(report_path "$state")" 2>/dev/null)" "fix thing" "pool repo
 assert_has "$(cat "$state/routes")" 'main api user --jq .login' "identity uses main with pool configured"
 assert_not_has "$(cat "$state/routes")" 'read api user --jq .login' "pool does not supply identity"
 assert_not_has "$(cat "$state/routes")" 'read2 api user --jq .login' "second pool token does not supply identity"
+assert_has "$out" 'public-only' "main search refused: public-only fallback is loud"
+
+echo "== test: main search preserves private upstream inventory =="
+state=$(new_scratch)
+base_world | jq '.prs[0].private = true' > "$state/world.json"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "main search: private upstream still reported"
+assert_has "$(cat "$(report_path "$state")" 2>/dev/null)" 'fix thing' "main search keeps main-only visibility"
+assert_not_has "$out" 'public-only' "main search success: no fallback warning"
+
+echo "== test: parked token reset does not shorten a refused lane's wait =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+touch "$state/parked_read2"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "parked early reset: completes after wait"
+waited=$(cat "$state/waits" 2>/dev/null)
+if [ "${waited:-0}" -ge 100 ] 2>/dev/null; then pass "parked early reset: wait belongs to the attempted lane"; else fail "parked early reset: waited ${waited:-nothing}"; fi
 
 echo "== test: first read token refused, second read token reports =="
 state=$(new_scratch)
@@ -378,7 +411,7 @@ base_world > "$state/world.json"
 touch "$state/refuse_reads_once"
 out=$(run_watch "$state" 2>&1); rc=$?
 assert_eq 10 "$rc" "search rate limit: completes after reset"
-assert_has "$(cat "$state/rate_queries" 2>/dev/null)" '.resources.search.reset' "search waits on its own bucket"
+assert_not_has "$(cat "$state/rate_queries" 2>/dev/null)" '.resources.search.reset' "search uses refusal header rather than another token's reset"
 waited=$(cat "$state/waits" 2>/dev/null)
 if [ "${waited:-999}" -le 5 ] 2>/dev/null; then pass "search does not wait for core's later reset"; else fail "search waited ${waited:-nothing}"; fi
 
@@ -411,6 +444,27 @@ assert_eq 10 "$rc" "quota gate: completes after reset"
 if [ -f "$state/slept" ]; then pass "quota gate: waited"; else fail "quota gate: did not wait"; fi
 waited=$(cat "$state/waits" 2>/dev/null)
 if [ "${waited:-999}" -le 5 ] 2>/dev/null; then pass "quota gate: uses actual reset while core reads are parked"; else fail "quota gate: waited ${waited:-nothing} instead of the reset"; fi
+
+echo "== test: incomplete search preserves the previous baseline =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+seed_baseline "$state"
+before=$(cat "$state/himmel-state/last_seen.json")
+touch "$state/incomplete_search"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 2 "$rc" "incomplete search: instrument failure"
+assert_eq "$before" "$(cat "$state/himmel-state/last_seen.json")" "incomplete search: state untouched"
+
+echo "== test: multiple pages and vanished lookups share one reset wait =="
+state=$(new_scratch)
+base_world | jq '.prs += [.prs[0] | .number = 14] | .pr_views["acme/widget#14"] = .pr_views["acme/widget#12"]' > "$state/world.json"
+seed_baseline "$state"
+assert_eq 3 "$(jq '.items | length' "$state/himmel-state/last_seen.json" 2>/dev/null)" "multiple pages: both PRs and the issue recorded"
+base_world | jq '.prs = []' > "$state/world.json"
+touch "$state/refuse_disposition"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "vanished failures retain best-effort report"
+assert_eq 1 "$(cat "$state/waits" 2>/dev/null | wc -l | tr -d ' ')" "vanished failures: one shared reset wait"
 
 echo "== test: first-run delta =="
 state=$(new_scratch)

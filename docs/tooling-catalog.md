@@ -1706,8 +1706,8 @@ no resident poller and no tokens. Pure bash + `gh` +
 `jq`, delta-gated, zero tokens on a no-delta day — it never invokes `claude`.
 
 - `scripts/upstreams/upstream-watch.sh` (no args) — inventories open
-  PRs/issues authored by the operator (paginated `GET search/issues` with
-  `author:<me> is:open is:pr|issue`), excluding the operator's own repos. Per item:
+  PRs/issues authored by the operator (paginated `GET search/issues`, main first;
+  public-only pool fallback on refusal), excluding the operator's own repos. Per item:
   comment count + most recent non-self comment, review count, CI conclusion
   read at the item's CURRENT head SHA (never a possibly-stale rollup field,
   the same method the earlier upstream-sweep report used),
