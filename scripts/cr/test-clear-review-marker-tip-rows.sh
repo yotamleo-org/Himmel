@@ -358,12 +358,12 @@ jg_case() {
         cp "$LIB_DIR/$f" "$tmp/scripts/lib/$f" || { echo "FAIL: cp $f into the judge-go case failed" >&2; exit 1; }
     done
     git -C "$tmp" add scripts/lib
-    git -C "$tmp" commit -qm "scaffold" >/dev/null 2>&1
-    git -C "$tmp" branch -f main feat/x
+    { git -C "$tmp" commit -qm "scaffold" >/dev/null 2>&1 && git -C "$tmp" branch -f main feat/x; } \
+        || { echo "FAIL: judge-go case scaffold commit or main move failed" >&2; exit 1; }
     sha=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
     echo 'echo added' >> "$tmp/g.sh"
-    git -C "$tmp" commit -qam "non-test work past the reviewed head"
-    git -C "$tmp" push -q origin feat/x >/dev/null 2>&1
+    { git -C "$tmp" commit -qam "non-test work past the reviewed head" && git -C "$tmp" push -q origin feat/x >/dev/null 2>&1; } \
+        || { echo "FAIL: judge-go case work commit or push failed" >&2; exit 1; }
     B=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
     write_marker "$tmp" "$B"
     write_ledger "$tmp" "$(printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"codex","status":"ok"}' "$sha")"
@@ -446,11 +446,11 @@ rm -rf "$tmp"
 
 jg_case
 jg_open_thread
-jg_read_out=$(cd "$tmp" && jg_env bash "$tmp/scripts/cr/clear-review-marker.sh" --check-findings --tip "$B" feat/x 2>&1)
-case "$jg_read_out" in *stand-in*) fail "8g --check-findings must print no stand-in line (got: $jg_read_out)" ;; *) pass ;; esac
+jg_clear 0 "8g --check-findings runs to its end" --check-findings --tip "$B" feat/x
+case "$LAST_CLEAR_OUT" in *stand-in*) fail "8g --check-findings must print no stand-in line (got: $LAST_CLEAR_OUT)" ;; *) pass ;; esac
 : > "$jg_home/sweeps"
-jg_read_out=$(cd "$tmp" && jg_env bash "$tmp/scripts/cr/clear-review-marker.sh" --check-sweeps "$jg_home/sweeps" feat/x 2>&1)
-case "$jg_read_out" in *stand-in*) fail "8g --check-sweeps must print no stand-in line (got: $jg_read_out)" ;; *) pass ;; esac
+jg_clear 0 "8g --check-sweeps runs to its end" --check-sweeps "$jg_home/sweeps" feat/x
+case "$LAST_CLEAR_OUT" in *stand-in*) fail "8g --check-sweeps must print no stand-in line (got: $LAST_CLEAR_OUT)" ;; *) pass ;; esac
 if [ -z "$(jg_refused_audit)" ]; then pass; else fail "8g a read mode must write no JUDGE-GO-NOT-TAKEN line"; fi
 rm -rf "$tmp"
 

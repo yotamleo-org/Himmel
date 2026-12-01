@@ -674,9 +674,9 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
             _jg_hit="assumed-go"
             _jg_rc=0
         else
-            _jg_err=$(mktemp "${TMPDIR:-/tmp}/clear-cr-marker-jg.XXXXXX" 2>/dev/null || true) # swallow-ok: no temp file only loses the reason text, never the verdict
+            if ! _jg_err=$(mktemp "${TMPDIR:-/tmp}/clear-cr-marker-jg.XXXXXX"); then _jg_err=""; fi
             _jg_rc=0
-            _jg_hit=$(bash "$SCRIPT_DIR/review-round.sh" judge-go --branch "$branch" --head "$tip" 2>"${_jg_err:-/dev/null}") || _jg_rc=$? # swallow-ok: a failing verb is the no-GO case, the gates below refuse at the tip
+            _jg_hit=$(bash "$SCRIPT_DIR/review-round.sh" judge-go --branch "$branch" --head "$tip" 2>"${_jg_err:-/dev/null}") || _jg_rc=$?
             [ "$_jg_rc" -eq 0 ] || judge_go_refused
             [ -z "$_jg_err" ] || rm -f "$_jg_err"
         fi
