@@ -11,10 +11,8 @@
 #        HIMMEL_API_KIND are set here and a caller's value is ignored.
 # Out:   stdout = the artifact path (JSON, mode 600, under the judge dir <disk temp root>/claude-<uid>/j<PR>[a-z]).
 #        status RECORDED (exit 0) | STALE | MISSING | DENIED | ERROR | UNRECORDED | REFUSED | TIMEOUT (exit 3);
-#        exit 2 = a usage refusal before any call. A refused or failed API call alerts inside claude-api.sh and
-#        never runs on the subscription: the fallback is off by default, and only HIMMEL_API_FALLBACK=on opts in.
-#        A HIMMEL_API_CHAIN (read by claude-api.sh) names only the accounts to try in order: a chain naming sub is
-#        refused for this kind, so a chain never sends a judge to the subscription.
+#        exit 2 = a usage refusal before any call. The launcher reads HIMMEL_API_CHAIN and handles alerts.
+#        A judge chain ending in sub requires the station's operator grant.
 set -u
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
