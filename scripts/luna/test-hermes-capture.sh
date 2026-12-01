@@ -73,7 +73,7 @@ fi
 
 result="$(finalize one)" || fail
 [[ "$result" == *'backfill[hermes]: new=1 '* ]] || fail
-rg -q 'Invented final reply one' "$fixture/vault/sessions" || fail
+grep -rq -F 'Invented final reply one' "$fixture/vault/sessions" || fail
 result="$(finalize one)" || fail
 [[ "$result" == *'backfill[hermes]: new=0 already-in-ledger=1 '* ]] || fail
 for rejected in private medical missing foreign; do
@@ -87,7 +87,7 @@ dry="$(bash "$backfill" --source hermes --all --dry-run "${common[@]}")" || fail
 [[ "$(find "$fixture/vault" -name '*.md' | wc -l)" -eq 1 ]] || fail
 real="$(bash "$backfill" --source hermes --all "${common[@]}")" || fail
 [[ "$dry" == "$(printf '%s\n' "$real" | head -n 2)" ]] || fail
-rg -q 'Invented final reply two' "$fixture/vault/sessions" || fail
+grep -rq -F 'Invented final reply two' "$fixture/vault/sessions" || fail
 again="$(bash "$backfill" --source hermes --all "${common[@]}")" || fail
 [[ "$again" == *'backfill[hermes]: new=0 already-in-ledger=2 '* ]] || fail
 [[ "$(find "$fixture/vault" -name '*.md' | wc -l)" -eq 2 ]] || fail
