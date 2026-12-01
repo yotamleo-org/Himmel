@@ -1458,7 +1458,13 @@ lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
 assert_pass "LG3 both grants: the push of the own branch passes" "$(lg_cmd "$LG_PUSH")" "${LGENV[@]}"
 assert_pass "LG3 both grants: gh pr create of the own branch passes" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
 assert_pass "LG4 a payload that already holds himmel_lane codex ends up antigravity" \
-    "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"} | .toolCall.args.himmel_lane = "codex"')" "${LGENV[@]}"
+    "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"}')" "${LGENV[@]}"
+assert_pass "LG11 the recorded args keys WaitMsBeforeAsync and toolSummary keep the grant" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {WaitMsBeforeAsync:5000, toolSummary:"x"}')" "${LGENV[@]}"
+for extra in workdir cwd himmel_lane; do
+    assert_deny "LG11 an extra args key $extra leaves the lane unnamed: push denied" "git push is refused" \
+        "$(lg_cmd "$LG_PUSH" | jq -c --arg k "$extra" '.toolCall.args[$k] = "/elsewhere"')" "${LGENV[@]}"
+done
 for c in 'git push origin main' 'git push -f origin feat/x' 'git push origin feat/other' 'git push upstream feat/x'; do
     assert_deny "LG5 grants on: $c stays denied" "refused" "$(lg_cmd "$c")" "${LGENV[@]}"
 done
@@ -1468,7 +1474,7 @@ for c in 'gh pr merge' 'gh pr merge 1' 'gh pr create --repo o/r --head feat/x --
 done
 lg_grant '{"codex":["git-push-branch","gh-pr-create"]}'
 assert_deny "LG6 a codex grant gives antigravity nothing, even with himmel_lane codex in the input" "git push is refused" \
-    "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"} | .toolCall.args.himmel_lane = "codex"')" "${LGENV[@]}"
+    "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"}')" "${LGENV[@]}"
 
 lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
 mkdir -p "$LGFIX/.git/cr-pending/feat"

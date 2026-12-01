@@ -4574,7 +4574,10 @@ types. `git-push-branch` and `gh-pr-create` also need `lane_grants_origin`.
 **The Codex and Antigravity lanes.** `.codex/codex-hook-adapter.sh` writes
 `himmel_lane: "codex"` into the payload, over whatever it held.
 `scripts/hooks/antigravity-hook-adapter.sh` writes `himmel_lane: "antigravity"`
-into its `run_command` payload and denies the call if it cannot. No environment
+into its `run_command` payload and denies the call if it cannot. It names the
+lane only when the call's arguments are within `CommandLine`,
+`WaitMsBeforeAsync` and `toolSummary`; any other argument (a per-call directory
+would be one) leaves the lane unnamed, so no grant applies. No environment
 variable names a lane, and a Claude payload never carries the key. The
 Antigravity chain also runs `check-cr-marker-on-pr-create.sh` and
 `block-fork-sync-pr.sh`, so a granted `gh pr create` meets the same review marker
