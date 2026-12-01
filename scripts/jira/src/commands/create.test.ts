@@ -3113,13 +3113,13 @@ describe('create — topic search over open tickets', () => {
     {
       key: 'HIMMEL-11802',
       summary: 'impacted-suites.sh --runner has no mapping for scripts/api-lane/*.test.mjs although pr-check step 3.6 lists node --test for them',
-      what: 'impacted-suites.sh --runner refuses scripts/api-lane/claude-api.test.mjs with exit 2 ("no CI-runner mapping ... refusing to guess"), while the --plan output lists that suite as LOCAL ("CI has no runner for it") and pr-check step 3.6\'s local-only table names node --test <path> for scripts/api-lane/*.test.mjs. The two disagree. Make --runner print the table\'s command for that suite family, or make the plan and the table stop naming it.',
+      what: 'impacted-suites.sh --runner refuses claude-api.test.mjs with exit 2 ("no CI-runner mapping ... refusing to guess"), while the --plan output lists that suite as LOCAL ("CI has no runner for it") and pr-check step 3.6\'s local-only table names node --test <path> for the api-lane suites. The two disagree. Make --runner print the table\'s command for that suite family, or make the plan and the table stop naming it.',
       labels: ['backlog', 'residual', 'standalone'],
     },
     {
       key: 'HIMMEL-11803',
       summary: 'Safety & enforcement: a shell command cannot write a memory note around the memory guard',
-      what: 'guard-memory-capture.sh is wired on Edit/Write only. A Bash redirect, sed -i, cp, mv or a python3 script that writes into the auto-memory dir reaches the file unseen (the SessionStart state check says so itself). Add the Bash-side twin: refuse a write-shaped command whose target resolves into the memory dir, the way block-write-into-main-checkout.sh does for the primary checkout. Allow the snapshot tool (scripts/memory/memory-snapshot.sh) by literal path.',
+      what: 'guard-memory-capture.sh is wired on Edit/Write only. A Bash redirect, sed -i, cp, mv or a python3 script that writes into the auto-memory dir reaches the file unseen (the SessionStart state check says so itself). Add the Bash-side twin: refuse a write-shaped command whose target resolves into the memory dir, the way block-write-into-main-checkout.sh does for the primary checkout. Allow the snapshot tool (memory-snapshot.sh) by literal path.',
       labels: ['core'],
     },
     {
