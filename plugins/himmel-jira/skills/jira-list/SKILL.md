@@ -3,7 +3,7 @@ name: jira-list
 description: List/enumerate Jira issues ("what jira tickets are open", "list HIMMEL stories"). Not PR lists or unscoped issues.
 ---
 
-Run this block with the project and (optional) status the user mentioned in place of `"$1"` and `"$2"`; drop a `${n:+…}` group whose value was not given. When no project is given, the CLI falls back to `JIRA_PROJECT_KEY`.
+Run this block with the project and (optional) status the user mentioned. For each of the groups `${1:+--project "$1"}` and `${2:+--status "$2"}`: when its value was given, write the group's text with `"$1"` or `"$2"` replaced by the value as the rule below says (for example `--project 'HIMMEL'`); when it was not given, drop the whole group. When no project is given, the CLI falls back to `JIRA_PROJECT_KEY`.
 
 ```bash
 himmel-run jira --summary-regex '^(\d+) issues?' -- node <himmel>/scripts/jira/dist/index.js list ${1:+--project "$1"} ${2:+--status "$2"}

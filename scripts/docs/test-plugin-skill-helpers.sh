@@ -132,6 +132,7 @@ for p in $PLUGINS; do
         case "$name" in gh-pr-comments|gh-pr-reply|gh-pr-resolve) join=1 ;; esac
         raw_count=$(blocks_of "$cmd_file" "## Your task" 0 | grep -c '^@@BLOCK@@$')
         if [ "$raw_count" -eq 0 ]; then
+            fail "$name" d "its command holds no fenced block under '## Your task'"
             continue
         fi
         expected=$((expected + 1))
