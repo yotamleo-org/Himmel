@@ -181,8 +181,12 @@ pairtip="$(cd "$prepo" && git rev-parse HEAD)"
 contains "diff7: an untracked suite does not change a range verdict" "$(prange)" "$clean"
 ( cd "$prepo" && git add -A && git commit -qm "mark a..b" ) || { echo "FAIL - py fixture later suite commit"; fails=$((fails+1)); }
 contains "diff7: the suite is read at the range tip, not at HEAD" "$(cd "$prepo" && bash "$SCRIPT" --diff "$pairtip~1...$pairtip" 2>&1)" "$clean"
+( cd "$prepo" && git branch "topic{draft" "$pairtip" ) || { echo "FAIL - py fixture brace branch"; fails=$((fails+1)); }
+contains "diff7: a brace in a branch name still reads the range tip" "$(cd "$prepo" && bash "$SCRIPT" --diff "$pairtip~1...topic{draft" 2>&1)" "$clean"
 printf 'wt\n' >> "$prepo/scripts/x/foo.py"; printf 'wt\n' >> "$prepo/scripts/x/test-foo.py"
-contains "diff7: dots inside a ^{/...} revision are not a range" "$(cd "$prepo" && bash "$SCRIPT" --diff "HEAD^{/mark a..b}" 2>&1)" "scripts/x/foo.py"
+wtout="$(cd "$prepo" && bash "$SCRIPT" --diff "HEAD^{/mark a..b}" 2>&1)"
+contains "diff7: dots inside a ^{/...} revision are not a range" "$wtout" "[test-coverage-gap]"
+contains "diff7: the working-tree gap names the library-shaped test's source" "$wtout" "scripts/x/foo.py"
 ( cd "$prepo" && git checkout -q -- scripts && git rm -q scripts/x/test-foo.test.py && git commit -qm drop-later-suite ) || { echo "FAIL - py fixture suite drop"; fails=$((fails+1)); }
 contains "diff7: baz.py with test_baz.py pairs" "$(pdiff py-under x/baz.py x/test_baz.py)" "$clean"
 contains "diff7: foo.mjs with test-foo.mjs pairs" "$(pdiff mjs-pair x/foo.mjs x/test-foo.mjs)" "$clean"
