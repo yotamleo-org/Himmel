@@ -1,9 +1,9 @@
 // scripts/lanes/tests/route.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTmpDir } from '../../lib/test-tmpdir.mjs';
 import { BASH_BIN } from './lib/resolve-bash.mjs';
@@ -374,6 +374,71 @@ const brief = (dir, lines) => {
   return p;
 };
 const verify = (dir, p, flags) => cli(['verify', '--brief', p, ...flags], { PATH: `${shimBin(dir, `printf '${FULL_STATUS}'`)}:${process.env.PATH}` });
+
+function grantFixture() {
+  const dir = makeTmpDir('route-operator-');
+  const grants = join(dir, 'route-grants.log');
+  const ledger = join(dir, 'route-ledger.jsonl');
+  const env = {
+    ...process.env, HIMMEL_ROUTE_GRANTS: grants, HIMMEL_ROUTE_LEDGER: ledger,
+    PATH: `${shimBin(dir, `printf '${FULL_STATUS}'`)}:${process.env.PATH}`,
+  };
+  const run = (args) => spawnSync(process.execPath, [ROUTE, ...args], { encoding: 'utf8', cwd: REPO, env, timeout: 30000 });
+  const ask = (path, authority = 'operator:worker') => run([
+    'ask', '--no-lanes', '--kind', 'design', '--ticket', 'PROJ-77', '--leg', 'N2',
+    '--step', '+1', '--authority', authority, '--brief', path,
+  ]);
+  return { dir, grants, ledger, run, ask };
+}
+
+test('operator grant steps W5 past its top rung and binds both spellings of a brief to one key', () => {
+  const { dir, grants, ledger, run, ask } = grantFixture();
+  const path = join(dir, 'brief.md');
+  const alias = join(dir, 'alias');
+  writeFileSync(grants, 'STEP-GRANT worker ticket=PROJ-77 leg=N2 rule=W5 rung=top:medium go=ABC234\n');
+  const asked = ask(relative(REPO, path));
+  assert.equal(asked.status, 0, asked.stdout);
+  assert.deepEqual(out(asked).step, { from: 'deep:high', to: 'top:medium', authority: 'operator', pointer: 'worker' });
+  writeFileSync(path, 'Route-step: +1 operator:worker\n');
+  symlinkSync(dir, alias, 'junction');
+  const checked = run(['verify', '--brief', join(alias, 'brief.md'), '--kind', 'design', '--ticket', 'PROJ-77', '--leg', 'N2']);
+  assert.equal(checked.status, 0, checked.stdout);
+  const rows = readFileSync(ledger, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const keys = rows.filter((row) => row.event === 'step').map((row) => row.key);
+  assert.ok(keys.length > 0);
+  assert.equal(new Set(keys).size, 1);
+  assert.equal(ask(path).status, 0);
+  assert.match(out(ask(join(dir, 'other.md'))).next, /already used/);
+});
+
+test('operator grant refuses mismatched fields, absent grants, bucket logs and chief rulings', () => {
+  const { dir, grants, ask } = grantFixture();
+  const path = join(dir, 'brief.md');
+  const line = 'STEP-GRANT worker ticket=PROJ-77 leg=N2 rule=W5 rung=top:medium go=ABC234\n';
+  writeFileSync(join(dir, 'daemon.log'), line);
+  assert.equal(out(ask(path)).refusal, 'no-authority');
+  for (const [field, from, to] of [
+    ['ticket', 'PROJ-77', 'PROJ-78'], ['leg', 'N2', 'N3'], ['rule', 'W5', 'W6'],
+    ['rung', 'top:medium', 'top:high'],
+  ]) {
+    writeFileSync(grants, line.replace(from, to));
+    const refused = out(ask(path));
+    assert.equal(refused.refusal, 'no-authority');
+    assert.match(refused.next, new RegExp(`grant ${field}`));
+  }
+  writeFileSync(grants, line);
+  assert.equal(out(ask(path, 'chief-ruling:worker')).refusal, 'no-authority');
+});
+
+test('operator grant opens a helper step only in its session', () => {
+  const { grants, run } = grantFixture();
+  writeFileSync(grants, 'STEP-GRANT helper ticket=PROJ-77 session=s1 rule=H3 rung=standard:high go=ABC234\n');
+  const verifySession = (session) => run(['verify', '--helper', '--route-line', 'ROUTE: research +1 operator:helper',
+    '--session', session, '--tool-use-id', 't1', '--model', 'sonnet', '--effort', 'high']);
+  const ok = verifySession('s1');
+  assert.equal(ok.status, 0, ok.stdout);
+  assert.match(out(verifySession('s2')).route.next, /grant session/);
+});
 
 test('verify --brief refuses a mismatch on each of model, effort, lane and kind, naming the field', () => {
   const dir = makeTmpDir('route-verify-');
