@@ -12,12 +12,11 @@ import { openChainFile, withChainLock } from '../../../../scripts/telegram/bus.t
 import * as store from '../lib/store.mjs';
 import * as identity from '../lib/identity.mjs';
 import * as edges from '../lib/edges.mjs';
-import { formatRecord } from '../lib/deliver.mjs';
 const USAGE = `usage: bus register <name> --role worker|chief|judge|consult [--chief <c>] [--pair <worker>] [--predecessor <old>]
        bus bind <name> <pid> | rebind <name> <pid> | adopt <new-chief> | succeed <new-chief> | status <name> | peers
        bus send <to> <body-file> [--re <n>] [--summary <text>] [--doc <handover doc>]
-       bus wait [--timeout <seconds, default 300>]   (exit 3 on timeout)
-       bus unread <name>   (1 when a record is undelivered, else 0; a presence flag, read-only, for the idle waker)
+       bus wait [--timeout <seconds, default 300>]   (prints {"event":"bus-wake"} and exits 0 when a record is undelivered and not read by hand, or the log is about to halt; exit 3 on timeout)
+       bus unread <name>   (1 when a record is undelivered and not read by hand, or the log is about to halt, else 0; a presence flag, read-only, for the idle waker)
        bus tip <name>      (the newest record number, 0 for an empty log; read-only, for the idle waker)
        bus status [--unacked] [--for <chief>] | gc`;
 
@@ -105,28 +104,23 @@ async function send(root, to, file, { re, summary, doc }) {
   }
 }
 
-// Blocks until the caller's inbox has a pending message, prints it and consumes
-// it (commit after the print, the delivery hook's at-least-once rule). Exit 3 is
-// a timeout, distinct from every error.
+// Blocks until the caller has a record the delivery hook has not delivered and
+// nothing has marked read, then prints one wake line and exits. It prints no
+// record and writes no cursor: only the delivery hook advances it. Exit 3 is a
+// timeout, distinct from every error.
 async function wait(root, timeoutArg) {
   const arg = timeoutArg ?? String(WAIT_DEFAULT_S);
   if (!/^[1-9]\d*$/.test(arg)) throw new Error('--timeout must be a positive number of seconds');
   const seconds = Number(arg);
   if (!Number.isSafeInteger(seconds) || seconds > WAIT_MAX_S) throw new Error(`--timeout must be at most ${WAIT_MAX_S} seconds`);
   const me = await caller(root);
-  const peers = await identity.loadPeers(root);
-  const owner = peers[me]?.role === 'chief' ? undefined : peers[me]?.console;
   const deadline = Date.now() + seconds * 1000;
+  let prev;
   for (;;) {
-    if (await store.pending(root, me)) {
-      const { records, next, notice } = await store.read(root, me);
-      if (notice) throw new Error(`${notice}; ${me} is halted`);
-      if (records.length) {
-        const text = records.map(rec => formatRecord(rec, { console: owner })).join('\n');
-        await new Promise((resolve, reject) => process.stdout.write(`${text}\n`, err => (err ? reject(err) : resolve())));
-        await store.commit(root, me, next);
-        return;
-      }
+    prev = await store.wake(root, me, prev);
+    if (prev.wake) {
+      await new Promise((resolve, reject) => process.stdout.write('{"event":"bus-wake"}\n', err => (err ? reject(err) : resolve())));
+      return;
     }
     if (Date.now() >= deadline) { console.error(`bus: wait timed out after ${seconds}s`); process.exit(EXIT_TIMEOUT); }
     await new Promise(resolve => setTimeout(resolve, Math.min(WAIT_POLL_MS, Math.max(1, deadline - Date.now()))));
@@ -212,8 +206,8 @@ async function main() {
     case 'wait': await wait(root, values.timeout); return;
     case 'gc': await gc(root); return;
     case 'unread':
-      // Read-only presence flag: store.read would persist a halt and swallow its notice, so use pending.
-      console.log((await store.pending(root, need(name))) ? 1 : 0);
+      // Read-only presence flag: store.read would persist a halt and swallow its notice, so use wake.
+      console.log((await store.wake(root, need(name))).wake ? 1 : 0);
       return;
     case 'tip':
       // Read-only: scan verifies the chain and writes nothing; a broken or unreadable log reads as 0.

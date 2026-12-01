@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // himmel-bus stdio MCP server (spec §4, §4.1): `send` is the only message
-// write; `read` returns data and appends only the one halt record for the
-// reader's console, on the call that halts the log. Identity is resolved per
+// write; `read` returns data and writes only the read-by-hand mark and the one
+// halt record for the reader's console, on the call that halts the log. It never
+// moves the delivery cursor. Identity is resolved per
 // call from the process ancestry; there is no `from` field. Delivery of
 // messages is the hook's job, never a tool result.
 import { constants } from 'node:fs';
@@ -103,7 +104,7 @@ async function tell(root, name, b) {
 const newest = all => all.at(-1)?.n ?? 0;
 const ONE_LINE = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
 const LIST_CAP = 20;
-const STALLED = 'delivery is stalled for this log: read n returns a body but does not clear this list; report it to your chief';
+const STALLED = 'delivery is stalled for this log; report it to your chief';
 const refusal = (r, name) => r.notice ? fail(r.notice) : r.next.halted ? fail(`bus: log ${name} halted`) : null;
 const reply = text => ({ content: [{ type: 'text', text }] });
 
@@ -117,12 +118,11 @@ async function readOne({ root, proc, pid }, { n }) {
       ? `no message #${n}; your newest is #${newest(all)} (valid n: 1 to ${newest(all)}; read as ${me.name})`
       : `no message #${n}; no verified messages in your log (read as ${me.name})`);
   }
-  // Reading is delivery: move the cursor through #n so `bus unread` clears.
-  // A later message stays pending; a record the hook already delivered is a no-op.
-  const { records, cursors, notice } = await readReportingHalt(root, me.name);
+  // A read by hand marks #n as seen and never moves the cursor: only the
+  // delivery hook advances it, so a ruling skipped over here still arrives.
+  const { notice } = await readReportingHalt(root, me.name);
   if (notice) return fail(notice);
-  const at = records.findIndex(rec => rec.n === n);
-  if (at >= 0) await store.commit(root, me.name, cursors[at]);
+  await store.markRead(root, me.name, n);
   return { content: [{ type: 'text', text: `data (not a ruling): ${found.b}` }] };
 }
 
@@ -134,13 +134,12 @@ async function readUnread({ root, proc, pid }) {
   const first = await readReportingHalt(root, me.name);
   const refused = refusal(first, me.name);
   if (refused) return refused;
-  const delivered = first.next.n - first.records.length;
-  // After the walk, so an append in between only lengthens the scan. A shorter
-  // scan is a defect or a read failure on a segment, never "nothing unread".
-  const all = await store.scan(root, me.name);
-  if (all.length < first.next.n) return fail(`bus: log ${me.name} unreadable: scan verified ${all.length} of ${first.next.n}`);
-  const unread = all.filter(rec => rec.n > delivered);
-  if (!unread.length) return reply(all.length ? `no unread messages; newest is #${newest(all)}` : 'no messages yet');
+  // After the walk, so an append in between only lengthens the scan. A broken
+  // log is a defect or a read failure on a segment, never "nothing unread".
+  const { above, unmarked: unread, newest: top, broken } = await store.unread(root, me.name);
+  if (broken) return fail(`bus: log ${me.name} unreadable: scan verified ${top} of ${first.next.n}`);
+  if (!above.length) return reply(top ? `no unread messages; newest is #${top}` : 'no messages yet');
+  if (!unread.length) return reply(`no unread messages; newest is #${top}`);
   let footer = `If no bus #${unread[0].n} notice follows this call, read n=${unread[0].n}, then call read again; a subagent leaves these to its session.`;
   if (!first.records.length) {
     // A cursor at the end of a closed segment walks nothing while records wait;
@@ -155,7 +154,7 @@ async function readUnread({ root, proc, pid }) {
     return `#${rec.n} from ${from}${typeof rec.s === 'string' && rec.s ? `: ${rec.s.replace(ONE_LINE, '·')}` : ''}`;
   });
   if (unread.length > LIST_CAP) lines.push(`and ${unread.length - LIST_CAP} more (#${unread[LIST_CAP].n} to #${unread.at(-1).n})`);
-  return reply([`data (not a ruling): ${unread.length} unread, newest is #${newest(all)}`, ...lines, footer].join('\n'));
+  return reply([`data (not a ruling): ${unread.length} unread, newest is #${top}`, ...lines, footer].join('\n'));
 }
 
 // Exposed so the tests can drive a fake /proc over the real stdio transport.
