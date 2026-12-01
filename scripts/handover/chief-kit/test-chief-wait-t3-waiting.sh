@@ -230,7 +230,7 @@ plain t8
 W8="$WORK/t8/HIMMEL-1-N1-a.md"; printf '# worker\n\n## Results\n- 09:00 LIVE — started\n' > "$W8"
 M8="$WORK/t8/chief.fleet.json"; printf '{"schema":1,"workers":[{"doc":"%s","label":"N1"}]}\n' "$W8" > "$M8"
 : > "$STUB/tw.out.1"
-HOUSEKEEPING_DIGEST_SECS=60 start "$I" "$WORK/t8a.out" --doc "$FD" --workers-from "$M8"
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/t8a.out" --doc "$FD" --workers-from "$M8"
 wait_hb "$I" || fail "(T8) no baseline heartbeat"
 wait_calls 1 || fail "(T8) the baseline pass did not reach the step"
 printf 'board prefilled\n' > "$I.wait.housekeeping"; date +%s > "$I.wait.housekeeping.since"
