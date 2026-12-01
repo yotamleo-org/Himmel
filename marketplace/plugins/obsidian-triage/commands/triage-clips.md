@@ -264,7 +264,7 @@ After the run, append one line to `<vault>/log.md` (if it exists), substituting 
 
 ### Update hot.md (the Tier-2 hot cache)
 
-After Tracking, rewrite `<vault>/hot.md` (the Tier-2 hot cache — see the vault `_CLAUDE.md` "Active Context" section): **overwrite the whole file** (never append; log.md is the history) with refreshed Last Updated / Key Recent Facts / Recent Changes / Active Threads reflecting this run. Keep it under ~500 words; keep frontmatter `type: meta`, `ai-first: true`, and set `updated: TODAY`. Skip when `DRY_RUN=1` or `hot.md` does not exist.
+After Tracking, update the pipeline-owned `## Pipeline Digest` section of `<vault>/hot.md` (the Tier-2 hot cache — see the vault `_CLAUDE.md` "Active Context" section). **Never rewrite the whole file**: `## Active Context` and every other section belong to agents and stay byte-identical. Write the refreshed digest body (Last Updated / Key Recent Facts / Recent Changes / Active Threads reflecting this run, under `###` headings — a `## ` heading would end the section; under ~300 words) to a temp file, then run `bash <vault>/scripts/hot-digest.sh <vault> <temp-file> TODAY`. It replaces only the digest section and sets the frontmatter `updated:` line. Skip when `DRY_RUN=1` or `hot.md` does not exist.
 
 ### Notes for the agent
 

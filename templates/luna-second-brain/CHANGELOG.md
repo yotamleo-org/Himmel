@@ -8,6 +8,13 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.125] — 2026-12-01
+
+### Fixed
+- A vault's root `CLAUDE.md` is now a short pointer the template owns, so `/luna-upgrade` replaces a stale one that told agents to run the stock pre-commit installer. That installer's stash rolls back other sessions' unsaved work; the pointer names `scripts/hooks/install-nostash-hooks.sh` instead.
+- The clip pipeline (`/triage-clips`, `/archive-clips`, `/synthesize-clips`) no longer rewrites the whole of `hot.md` each run. It replaces only `## Pipeline Digest`, through the new `scripts/hot-digest.sh`; `## Active Context` and every other section stay byte-identical. `_CLAUDE.md` states the split. A `hot.md` that has no digest section gets one appended.
+- `.pre-commit-config.yaml` runs a `pr-lane-isolation` hook (`scripts/hooks/check-pr-lane-isolation.sh`). A commit on `main` that touches `_Templates/`, `_CLAUDE.md`, `CLAUDE.md`, `docs/`, `.gitignore` or `.obsidian/` config is refused even when `.single-writer` is present; vault content commits are unaffected. After an upgrade, commit the changed PR-lane files on a branch, not on `main`, or the next autosync commit is refused.
+
 ## [0.4.124] — 2026-11-28
 
 ### Changed

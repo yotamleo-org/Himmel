@@ -109,6 +109,18 @@ repos:
         always_run: true
         stages: [pre-commit]
 
+      # PR-lane paths (docs/pr-lane-guard.md in himmel) stay refused on main even
+      # with a .single-writer marker, which only exempts worktree-isolation
+      # above. Vault content paths match no `files:` entry, so they keep
+      # committing to main. Needs filenames: no always_run, no pass_filenames.
+      - id: pr-lane-isolation
+        name: PR-lane isolation (refuse PR-lane paths on main)
+        language: system
+        entry: bash scripts/hooks/check-pr-lane-isolation.sh
+        files: ^(_Templates/|_?CLAUDE\.md$|docs/|\.gitignore$|\.obsidian/)
+        exclude: ^\.obsidian/(plugins/[^/]+/data\.json|app\.json|appearance\.json|workspace(-mobile)?\.json)$
+        stages: [pre-commit]
+
       - id: no-push-to-main
         name: Block direct push to main
         language: system

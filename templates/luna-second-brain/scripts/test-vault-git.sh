@@ -122,6 +122,19 @@ else
   assert_eq "A6 commit count >= 2 (bootstrap + marker commit)" "yes" \
     "$(yn "$([ "$(git_in "$VA" rev-list --count HEAD)" -ge 2 ] && echo 0 || echo 1)")"
 
+  mkdir -p "$VA/docs"
+  printf 'probe\n' >"$VA/docs/probe.md"
+  (cd "$VA" && git add docs/probe.md) >/dev/null 2>&1
+  assert_ok "A6a staging the docs/ probe succeeds" "$?"
+  probe_out=$(cd "$VA" && git commit -q -m "chore: probe" 2>&1); probe_rc=$?
+  assert_nz "A6b .single-writer present: a docs/ commit on main is refused" "$probe_rc"
+  case "$probe_out" in *"Two-lane rule"*) pass "A6c the refusal names the two-lane rule" ;; *) fail "A6c the refusal names the two-lane rule" "got: $probe_out" ;; esac
+  (cd "$VA" && git restore --staged docs/probe.md) >/dev/null 2>&1
+  rm -f "$VA/docs/probe.md"
+  printf 'note control\n' >"$VA/00-Inbox/n-control.md"
+  (cd "$VA" && git add 00-Inbox/n-control.md && git commit -q -m "chore: content control") >/dev/null 2>&1
+  assert_ok "A6d control: a vault content note commit on main still passes" "$?"
+
   # Remove marker → next on-main commit blocked again.
   rm -f "$VA/.single-writer"
   printf 'note two\n' >"$VA/00-Inbox/n2.md"
