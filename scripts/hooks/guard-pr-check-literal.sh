@@ -297,6 +297,7 @@ deny_anchor_var() {
 # shellcheck disable=SC2016 # regex, matched as text
 FROM_FILE_TOKEN_RE='--from-file[[:space:]]+([^[:space:]]+)'
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "guard-pr-check-literal.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 input=""
 IFS= read -r -d '' input 2>/dev/null || true
 case "$input" in
