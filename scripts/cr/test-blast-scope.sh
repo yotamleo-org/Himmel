@@ -33,14 +33,16 @@ check scripts/guardrails/egress-matrix.json true true
 check scripts/handover/merge-on-green.sh true true
 check scripts/lib/model-family.cjs true true
 check scripts/lib/review-merge-gate.sh true true
-check scripts/guardrails/egress-matrix-eval.mjs false true
+check scripts/guardrails/egress-matrix-eval.mjs true true
+check scripts/guardrails/test-egress-matrix.mjs false false
 check scripts/guardrails/lib.sh false true
 check scripts/api-lane/gemini-api.mjs false true
 check scripts/lanes/lanes.json false true
 check scripts/lanes/routing-table.json false true
 check scripts/lanes/route.mjs false true
-check scripts/cr/set-impl-family.sh false true
-check scripts/t3/impl-family-sweep.sh false true
+check scripts/cr/set-impl-family.sh true true
+check scripts/t3/impl-family-sweep.sh true true
+check scripts/t3/impl-family-sweep.sh.bak false false
 check scripts/guardrails/egress-matrix.json.bak false false
 check scripts/api-lane-extra/gemini-api.mjs false false
 
