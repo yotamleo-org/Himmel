@@ -146,7 +146,6 @@ else
 fi
 export LB_BUCKET_PASS LB_ARCHIVE LB_LAUNCH LB_BRIEF LB_HIMMEL LB_QUEUE_LOCK="$HERE/queue-lock.sh"
 
-# The marker parser is the shared bash one; ask it once for every worker doc at the top level.
 TAILS="$(mktemp -t librarian-tails.XXXXXX)" || exit 1
 trap 'rm -f "$TAILS"' EXIT
 for f in "$BUCKET"/*.md; do
@@ -268,7 +267,6 @@ if cited_dir:
                     cited_keys.update(key_re.findall(fh.read()))
 
 
-# ---- queue locks (K1) ----------------------------------------------------------------
 def sweep_held():
     r = subprocess.run(["bash", queue_lock, "status", "--sweep", root], capture_output=True, text=True, env=child_env())
     if r.returncode not in (0, 20):
@@ -299,7 +297,6 @@ def lockdir(slug):
     return os.path.join(root, ".locks", "queue", slug + ".lock")
 
 
-# ---- arms (K2), processes (K3), cloud routes (K12) --------------------------------------
 def load_arms(at):
     p = os.path.join(root, ".locks", "arms.jsonl")
     paths, keys = set(), set()
@@ -386,7 +383,6 @@ def load_routes(at):
     return names
 
 
-# ---- the snapshot -------------------------------------------------------------------------------
 class F:
     __slots__ = ("path", "name", "rel", "mtime", "tracked")
 
@@ -502,7 +498,6 @@ for p in sorted(singles):
     single_groups.append({"kind": "file", "key": files[p].name, "stem": None, "members": [p], "reason": "file"})
 
 
-# ---- the pin context ------------------------------------------------------------------------------
 class Ctx:
     def __init__(self, fresh, held=None):
         self.fresh, self.held, self.now = fresh, held, clock()
@@ -683,7 +678,6 @@ def newest_month(g):
     return month_of(max(ts)) if ts else month_of(clock())
 
 
-# ---- the plan ---------------------------------------------------------------------------------------
 moves = []          # sessions and auto-arm single moves: (src, dst_dir, reason, ticket)
 plan = []           # (group, pins, joined members)
 stopped = False
@@ -892,7 +886,6 @@ def print_dry_lines():
         kept_total += 1
 
 
-# ---- moving ------------------------------------------------------------------------------------------
 LINK = re.compile(r"(\]\()([^)\s]+)(\))")
 
 
@@ -1129,7 +1122,6 @@ def process_group(g):
         os.close(fd)
 
 
-# ---- sessions and auto-arm-status notes (age based, as before) ------------------------------------
 def locked(p):
     s = slugs.get(p)
     return s is not None and os.path.isdir(lockdir(s))

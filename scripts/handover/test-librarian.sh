@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # test-librarian.sh — hermetic: a scratch handover root that is its own git repo,
 # a scratch Jira mirror and a scratch sessions dir. Never touches the live vault.
-# Every row that needs a seam (LIBRARIAN_*) sets LIBRARIAN_TEST_MODE=1 through lib().
 # shellcheck disable=SC2016  # the generated stub scripts keep their $1 and $rc literal
 set -uo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -257,7 +256,7 @@ FN=0; D="PROJ-5-doc-2026-01-01.md"
 fresh() {
   FN=$((FN+1)); FR="$W/f$FN"; FB="$FR/u/himmel"; FP="$FR.proc"
   mkdir -p "$FB" "$FR/.locks/queue" "$FP"; git -C "$FR" init -q .
-  LH_HOOK=""; LH_GIT=""; LH_WAIT=""; LH_PROC=""; LH_HIM=""; LH_SUT=""; out=""
+  LH_HOOK=""; LH_GIT=""; LH_WAIT=""; LH_PROC=""; LH_HIM=""; LH_SUT=""; LH_NOW=""; out=""
 }
 secs() { case "$1" in *h) echo $((${1%h} * 3600)) ;; *m) echo $((${1%m} * 60)) ;; *d) echo $((${1%d} * 86400)) ;; esac; }
 mk() { mkdir -p "$(dirname "$FB/$1")"; printf '%s\n' "${3:-body}" > "$FB/$1"; setage "$(secs "$2")" "$FB/$1"; }
@@ -265,7 +264,7 @@ mkd() { mkdir -p "$(dirname "$FB/$1")"; printf '# t\n\n## Results\n\n- 10:00 LIV
 seal() { git -C "$FR" add -A; git -C "$FR" -c user.email=t@t -c user.name=t commit -q -m seed; }
 lib() {
   env LIBRARIAN_TEST_MODE=1 LIBRARIAN_HIMMEL_DIR="${LH_HIM:-$HIM}" LIBRARIAN_PROC_DIR="${LH_PROC:-$FP}" \
-    ${LH_HOOK:+LIBRARIAN_PRE_MOVE_HOOK="$LH_HOOK"} ${LH_GIT:+LIBRARIAN_GIT="$LH_GIT"} ${LH_WAIT:+LIBRARIAN_BUSY_WAIT="$LH_WAIT"} \
+    ${LH_HOOK:+LIBRARIAN_PRE_MOVE_HOOK="$LH_HOOK"} ${LH_GIT:+LIBRARIAN_GIT="$LH_GIT"} ${LH_WAIT:+LIBRARIAN_BUSY_WAIT="$LH_WAIT"} ${LH_NOW:+LIBRARIAN_NOW="$LH_NOW"} \
     bash "${LH_SUT:-$SUT}" --root "$FR" --bucket "$FB" --sessions-dir "$NOSES" --mirror "$MIR" "$@" 2>&1
 }
 has_keep() { awk -v f="$FB/$1" -v p="$2" '$1=="KEEP" && $3==f {n=split($2,a,","); for(i=1;i<=n;i++) if(a[i]==p) ok=1} END{exit !ok}' <<< "$out"; }
@@ -538,6 +537,20 @@ exec 7<>"$W/p1.go"; printf 'go\n' >&7; exec 7>&-; wait "$P1"
 check "a second pass while one runs prints SKIP running" yes "$(yn has_line '^SKIP running')"
 check "a second pass while one runs exits 0" 0 "$rc"
 
+fresh; mkd "$D" 8h; mkd PROJ-5-ctl-2026-01-01.md 8h; seal
+mkhook "[ \"\$2\" = 0 ] && mkdir -p '$FR/.locks/arms.jsonl'"
+out="$(lib --apply)"
+check "recheck: an arms file that becomes unreadable at index 0 keeps the group" yes "$(here "$FB/$D")"
+check "recheck: an unreadable arms file keeps the other group too" yes "$(here "$FB/PROJ-5-ctl-2026-01-01.md")"
+check "recheck: an unreadable arms file writes no index" no "$(here "$FB/archive/$YM8/_index.md")"
+fresh; mkd "$D" 8h; seal
+mkhook "[ \"\$2\" = 0 ] && mkdir -p '$FP/105/cmdline'"
+out="$(lib --apply)"
+check "recheck: a proc dir that turns unreadable at index 0 keeps the group" yes "$(here "$FB/$D")"
+fresh; mkd "$D" 20m; seal; out="$(lib)"
+check "LIBRARIAN_NOW control: a 20 minute old doc is kept by K6 on the real clock" yes "$(yn has_keep "$D" K6)"
+LH_NOW="$(python3 -I -c 'import time; print(int(time.time()) + 7200)')"; out="$(lib)"
+check "LIBRARIAN_NOW: the same doc reports MOVE when the clock is two hours later" yes "$(yn has_move "$D")"
 fresh; mkd "$D" 8h; mkd PROJ-5-b-2026-01-01.md 8h; mkd PROJ-5-c-2026-01-01.md 10m; mkdir -p "$FB/keepdir"; seal
 out="$(lib)"
 check "dry run prints top-level: now=N projected=M (3 files + keepdir = 4 now; 2 moves, +3 new folders = 5)" "top-level: now=4 projected=5" "$(grep '^top-level: now=' <<< "$out")"

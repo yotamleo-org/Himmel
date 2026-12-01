@@ -126,6 +126,12 @@ run arm --force --apply >/dev/null
 LIBRARIAN_TEST_MODE=1 LIBRARIAN_PRE_MOVE_HOOK="$W/hook.sh" LIBRARIAN_GIT=false HANDOVER_DIR="$H4" bash "$R" >/dev/null 2>&1
 check "the generated runner unsets LIBRARIAN_PRE_MOVE_HOOK, LIBRARIAN_GIT and LIBRARIAN_TEST_MODE: the hook never ran" no "$([ -e "$W/hook-ran" ] && echo yes || echo no)"
 check "and the group moved with the real git" no "$([ -e "$H4/u/himmel/$KP-9-x-2026-01-01.md" ] && echo yes || echo no)"
+H5="$W/handovers5"; mk_bucket "$H5"; rm -f "$W/hook-ran"
+printf 'HANDOVER_DIR=%s\nUSER_SLUG=u\nLIBRARIAN_TEST_MODE=1\nLIBRARIAN_PRE_MOVE_HOOK=%s\n' "$H5" "$W/hook.sh" > "$FAKE/.env"
+env -u HANDOVER_DIR -u USER_SLUG bash "$FAKE/scripts/handover/librarian-cadence.sh" arm --force --apply >/dev/null
+env -u HANDOVER_DIR -u USER_SLUG bash "$R" >/dev/null 2>&1
+check "test variables set in .env do not switch the seams on: the hook never ran" no "$([ -e "$W/hook-ran" ] && echo yes || echo no)"
+check "and the .env bucket's group moved" no "$([ -e "$H5/u/himmel/$KP-9-x-2026-01-01.md" ] && echo yes || echo no)"
 
 # --- disarm -------------------------------------------------------------------
 run disarm >/dev/null; check "disarm exits 0" 0 "$?"
