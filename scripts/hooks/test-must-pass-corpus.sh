@@ -42,6 +42,11 @@ bad() { printf '  FAIL  %s\n' "$1"; failures=$((failures+1)); }
 
 TMP="$(fixture_mktemp_dir)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
+case "$TMP" in
+    *[!A-Za-z0-9_./-]*)
+        echo "FAIL: the temp root '$TMP' holds a character outside A-Za-z0-9_./-; the rows substitute it unquoted"
+        exit 1 ;;
+esac
 
 PRIMARY="$TMP/primary"
 WORKTREE="$PRIMARY/.claude/worktrees/wt"
@@ -86,8 +91,10 @@ export HOME="$SHOME"
 export HIMMEL_REPO="$PRIMARY"
 export GIT_AUTHOR_NAME=fixture GIT_AUTHOR_EMAIL=fixture@example.invalid
 export GIT_COMMITTER_NAME=fixture GIT_COMMITTER_EMAIL=fixture@example.invalid
+export GIT_CONFIG_NOSYSTEM=1
 if ! { git -C "$PRIMARY" init -q \
         && git -C "$PRIMARY" symbolic-ref HEAD refs/heads/main \
+        && git -C "$PRIMARY" config core.hooksPath /dev/null \
         && printf '.claude/worktrees/\n' >> "$PRIMARY/.git/info/exclude" \
         && git -C "$PRIMARY" add -A \
         && git -C "$PRIMARY" commit -q -m fixture \
@@ -110,11 +117,12 @@ const command = raw
 writeFileSync(out, JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd }));
 EOF
 cat > "$TMP/judge.mjs" <<'EOF'
-// judge.mjs <probe-json-file> — prints `<VERDICT> <deny hooks, comma-joined>`.
+// judge.mjs <probe-json-file> — prints `<VERDICT> <deny hooks, comma-joined>`, or `ERROR <hooks>` when a hook errored (an errored guard decided nothing, so no verdict stands).
 import { readFileSync } from 'node:fs';
 const j = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const errored = j.hooks.filter((h) => h.decision === 'error').map((h) => h.hook);
 const denied = j.hooks.filter((h) => h.decision === 'deny').map((h) => h.hook);
-process.stdout.write(`${j.verdict} ${denied.join(',')}\n`);
+process.stdout.write(errored.length ? `ERROR ${errored.join(',')}\n` : `${j.verdict} ${denied.join(',')}\n`);
 EOF
 cat > "$TMP/wiring.mjs" <<'EOF'
 // wiring.mjs <settings> <order-file> <repo> — W0: each name is in exactly one Bash handler member list.
@@ -131,6 +139,7 @@ for (const name of names) {
   const seen = handlers.reduce((n, h) => n + (chainMembers(h.command, '') || []).filter((m) => basename(m) === name).length, 0);
   if (seen !== 1) problems.push(`${name} appears ${seen} times`);
 }
+if (names.length === 0) problems.push('the order file names no guard');
 process.stdout.write(problems.length ? `FAIL ${problems.join('; ')}\n` : `ok ${names.length} names\n`);
 EOF
 cat > "$TMP/isolation.mjs" <<'EOF'
@@ -154,7 +163,7 @@ esac
 
 echo "== rows =="
 header=1
-while IFS=$'\t' read -r id cwdname state command source owner denier note; do
+while IFS=$'\t' read -r id cwdname state command source owner denier note || [ -n "$id" ]; do
     if [ "$header" -eq 1 ]; then
         header=0
         if [ "$id|$cwdname|$state|$command|$source|$owner|$denier|$note" != 'id|cwd|state|command|source|owner|denier|note' ]; then
@@ -191,7 +200,9 @@ while IFS=$'\t' read -r id cwdname state command source owner denier note; do
     verdict=$(node "$TMP/judge.mjs" "$result")
     seen_verdict="${verdict%% *}"
     seen_deniers="${verdict#* }"
-    if [ "$denier" = "-" ]; then
+    if [ "$seen_verdict" = "ERROR" ]; then
+        bad "$id ($state, $cwdname) a guard errored instead of deciding: $seen_deniers"
+    elif [ "$denier" = "-" ]; then
         if [ "$seen_verdict" = "ALLOW" ]; then
             ok "$id ($state, $cwdname) allowed"
         else
@@ -207,8 +218,9 @@ while IFS=$'\t' read -r id cwdname state command source owner denier note; do
 done < "$TSV"
 
 echo "== rule isolation =="
-n=$(node "$TMP/isolation.mjs" "$SETTINGS" "$REPO_ROOT" 2>&1)
-if [ "$n" = "0" ]; then
+if ! n=$(node "$TMP/isolation.mjs" "$SETTINGS" "$REPO_ROOT" 2>&1); then
+    bad "isolation: the helper failed: $n"
+elif [ "$n" = "0" ]; then
     echo "isolation: no filtered handlers"
 else
     echo "isolation: $n filtered handlers; this suite does not judge them yet"
