@@ -296,7 +296,7 @@ def cmd_brief(args):
     if combined != (args.prs_file is not None):
         args.parser.error("--dependabot-prs and --prs-file are given together")
     root = os.path.realpath(os.path.join(primary_checkout(), ".claude", "worktrees"))
-    if not (os.path.realpath(args.worktree) + os.sep).startswith(root + os.sep):
+    if not (os.path.isabs(args.worktree) and os.path.realpath(args.worktree).startswith(root + os.sep)):
         print("drift-brief: --worktree %s is outside the worktree root; use a folder under %s/" % (args.worktree, root),
               file=sys.stderr)
         return 2
