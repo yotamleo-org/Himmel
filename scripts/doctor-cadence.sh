@@ -5,10 +5,11 @@
 # WHY: himmel-doctor flagged the missing pre-commit/commit-msg hooks (C16) for
 # nine days and nobody saw it, because nothing ran the doctor on a
 # schedule. This is the visibility half; repair is `himmel-update`'s drift pass.
-# The one thing a run does besides look: it prunes the holds registers with
+# A run does two things besides look: it prunes the holds registers with
 # `holds.py gc` before the doctor reads them (holds_maintenance below: holds-gc.log
 # holds the run's passes and ends with its summary, which `status` shows;
-# holds-gc.next names the register to serve first). Nothing else here fixes anything.
+# holds-gc.next names the register to serve first), and it calls
+# scripts/proof/run.sh. Nothing else here fixes anything.
 #
 #   doctor-cadence.sh run                  one pass (what cron fires)
 #   doctor-cadence.sh arm [--time HH:MM] [--force] [--dry-run]
@@ -230,6 +231,7 @@ cmd_run() (
     [ "$lock_rc" -eq 1 ] && return 0
     [ "$lock_rc" -eq 0 ] || { echo "doctor-cadence: cannot acquire the run lock" >&2; return 2; }
     holds_maintenance "$root"
+    [ ! -f "$root/scripts/proof/run.sh" ] || bash "$root/scripts/proof/run.sh" </dev/null 9>&- || true
     out="$STATE_DIR/last-run.log"
     (cd "$root" && bash "$root/scripts/himmel-doctor.sh" --no-color </dev/null) > "$out" 2>&1
     if ! grep -q '^Summary: ' "$out"; then
