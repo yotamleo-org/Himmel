@@ -19,7 +19,7 @@ fi
 command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not on PATH"; exit 0; }
 
 BASH_BIN="$(command -v bash)"
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/milestone-msg.XXXXXX")" || exit 1
+TMP="$(mktemp -d -t milestone-msg.XXXXXX)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 run() {
