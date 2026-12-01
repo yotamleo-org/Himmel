@@ -14,16 +14,16 @@ SCORER="$SCRIPT_DIR/prefilter-rerank.py"
 WORK="$(mktemp -d "${TMPDIR:-.}/test-prefilter-rerank.XXXXXX")" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
-PASS=0
-FAIL=0
+pass_cnt=0
+fail_cnt=0
 
 ok() {
-    PASS=$((PASS + 1))
+    pass_cnt=$((pass_cnt + 1))
     printf 'ok - %s\n' "$1"
 }
 
 fail() {
-    FAIL=$((FAIL + 1))
+    fail_cnt=$((fail_cnt + 1))
     printf 'not ok - %s\n' "$1" >&2
 }
 
@@ -146,5 +146,5 @@ else
     fail "companion suite scripts/cr/test-export-cr-training-data.py failed"
 fi
 
-printf 'summary: %d passed, %d failed\n' "$PASS" "$FAIL"
-[ "$FAIL" -eq 0 ]
+printf 'summary: %d passed, %d failed\n' "$pass_cnt" "$fail_cnt"
+[ "$fail_cnt" -eq 0 ]
