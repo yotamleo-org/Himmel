@@ -46,4 +46,9 @@ rm-queue	older-than-2x-rmrun-gap	positive	60	rmqueue	zero-or-young
 rm-blocked	whole-retain-unknown	change	0	key	absent
 mon-down	down-since	enter	0	mon	confirmed-ok
 dependabot	pr-set-settled:5	enter	1440	dependabot	absent
+wake:station	replace	ride	0	ride	rule-station
+wake:rm-queue	replace	ride	0	ride	rule-rmqueue
+wake:pool-unresolved	replace	ride	0	ride	poolhk
+wake:doctor	append	ride	0	ride	next-wake-exit
+wake:tick	append	ride	0	ride	next-wake-exit
 # Other tick fields are observations and never enter the action key.

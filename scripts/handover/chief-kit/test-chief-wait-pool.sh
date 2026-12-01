@@ -102,8 +102,16 @@ arm_quiet() {
     bash "$WAIT" "$1" --workers "N1.md" > "$2" 2>/dev/null &
     pid=$!
     while kill -0 "$pid" 2>/dev/null && [ "$i" -lt "$(( $3 * 10 ))" ] && [ "$(( $(ticks) - t0 ))" -lt 3 ]; do sleep 0.1; i=$((i + 1)); done
-    if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; rc=124
-    else wait "$pid"; rc=$?; fi
+    if ! kill -0 "$pid" 2>/dev/null; then wait "$pid"; rc=$?; return; fi
+    kill "$pid" 2>/dev/null; rc=124; i=0
+    while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+    if kill -0 "$pid" 2>/dev/null; then
+        printf 'arm_quiet: waiter %s survived TERM for 10 s (inbox %s)\n' "$pid" "$1"
+        grep -E '^(State|SigPnd|ShdPnd|SigBlk|SigIgn|SigCgt):' "/proc/$pid/status"
+        ps -A -o pid,ppid,stat,wchan,args | awk -v p="$pid" '$1 == p || $2 == p'
+        kill -KILL "$pid" 2>/dev/null; rc=99
+    fi
+    wait "$pid" 2>/dev/null
 }
 
 run_to_wake() {
@@ -167,7 +175,8 @@ EOF
     date +%s > "$I.wait.housekeeping.since"
     timeout 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/urgent.out" 2> "$WORK/urgent.err"; digest_rc=$?
     check '(8197) a BLOCKED event wakes on its first changed sample, not after the housekeeping window' '0:1' "$digest_rc:$(grep -c '^WAKE tick .*tails' "$WORK/urgent.out")"
-    check '(8197) an urgent exit retains the queued housekeeping' yes "$([ -s "$I.wait.housekeeping" ] && echo yes)"
+    check '(8197) an urgent exit carries the queued housekeeping and empties the buffer' '1:no' "$(grep -c '^status-sweep status-sweep moved=1 wake=1' "$WORK/urgent.out"):$([ -s "$I.wait.housekeeping" ] && echo yes || echo no)"
+    printf '%s\n' 'status-sweep status-sweep moved=1 wake=1' > "$I.wait.housekeeping"
     printf '%s\n' "$(( $(date +%s) - 31 ))" > "$I.wait.housekeeping.since"
     timeout 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/resume.out" 2> "$WORK/resume.err"; digest_rc=$?
     check '(8197) a re-arm emits the due retained digest even when the tick fails' '0:1:1' "$digest_rc:$(grep -c '^WAKE housekeeping' "$WORK/resume.out"):$(grep -c '^status-sweep status-sweep moved=1 wake=1' "$WORK/resume.out")"
@@ -175,8 +184,9 @@ EOF
     unset HOUSEKEEPING_DIGEST_SECS
     rm -f "$STUB/urgent" "$STUB/samples"
     I="$(new_inbox defaultwindow)"
-    timeout 3 bash "$WAIT" "$I" --workers N1.md > "$WORK/default.out" 2> "$WORK/default.err"; digest_rc=$?
+    timeout 10 bash "$WAIT" "$I" --workers N1.md > "$WORK/default.out" 2> "$WORK/default.err"; digest_rc=$?
     check '(8197) the default window buffers housekeeping instead of waking at once' '124:0:yes' "$digest_rc:$(grep -c '^WAKE ' "$WORK/default.out"):$([ -s "$I.wait.housekeeping" ] && echo yes)"
+    printf '%s\n' 'status-sweep status-sweep moved=1 wake=1' >> "$I.wait.housekeeping"
     printf '%s\n' "$(( $(date +%s) - 901 ))" > "$I.wait.housekeeping.since"
     timeout 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/defaultdue.out" 2> "$WORK/defaultdue.err"; digest_rc=$?
     check '(8197) the default window expires after 900 seconds' '0:1' "$digest_rc:$(grep -c '^WAKE housekeeping' "$WORK/defaultdue.out")"
@@ -200,7 +210,7 @@ EOF
             deadline) digest_kind=tick ;;
         esac
         rm -f "$STUB/stall" "$STUB/stalled"
-        if [ "$digest_case" = deadline ]; then mkdir "$I.wait.housekeeping.since"; printf '2\n' > "$STUB/stall"
+        if [ "$digest_case" = deadline ]; then mkdir "$I.wait.housekeeping"; printf '2\n' > "$STUB/stall"
         else mkdir "$I.wait.housekeeping"; fi
         run_to_wake "$WORK/write-$digest_case.out" "$WORK/write-$digest_case.err" "$I" --doc "$WORK/digest-chief.md" --workers N1.md
         rm -f "$STUB/stall"
@@ -225,7 +235,7 @@ EOF
         printf '%s\n' "$(( $(date +%s) - 61 ))" > "$I.wait.sweep"
         timeout 4 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/focus-$focus_state.out" 2> "$WORK/focus-$focus_state.err"; digest_rc=$?
         check "(8197) $focus_state wakes immediately when a status sweep is buffered" "0:WAKE focus $focus_state" "$digest_rc:$(head -n 1 "$WORK/focus-$focus_state.out")"
-        check "(8197) $focus_state leaves the simultaneous status sweep queued" 1 "$(grep -c '^status-sweep status-sweep moved=1 wake=1' "$I.wait.housekeeping")"
+        check "(8197) $focus_state carries the simultaneous status sweep and empties the buffer" '1:no' "$(grep -c '^status-sweep status-sweep moved=1 wake=1' "$WORK/focus-$focus_state.out"):$([ -s "$I.wait.housekeeping" ] && echo yes || echo no)"
     done
 
     export WAIT_SWEEP_CMD="$STUB/off.sh"
@@ -257,7 +267,7 @@ EOF
     export WAIT_FOCUS_CMD="$STUB/off.sh" WAIT_SWEEP_CMD="$STUB/off.sh" WAIT_SWEEP_SEC=1
 
     I="$(new_inbox readfailure)"
-    printf 'tick changed=tails usage=PROCEED retained-payload\n' > "$I.wait.housekeeping"
+    printf 'status-sweep moved=1 retained-payload\n' > "$I.wait.housekeeping"
     printf '%s\n' "$(( $(date +%s) - 31 ))" > "$I.wait.housekeeping.since"
     mkdir "$STUB/readfail"
     DIGEST_REAL_CAT="$(command -v cat)"
@@ -272,7 +282,7 @@ EOF
     PATH="$STUB/readfail:$PATH" timeout 2 bash "$WAIT" "$I" --workers N1.md > "$WORK/readfailure.out" 2> "$WORK/readfailure.err"; digest_rc=$?
     check '(8197) a failed payload read emits no wake and retains the queue' '124:0:yes' "$digest_rc:$(grep -c '^WAKE ' "$WORK/readfailure.out"):$([ -s "$I.wait.housekeeping" ] && echo yes)"
     timeout 4 bash "$WAIT" "$I" --workers N1.md > "$WORK/readrecover.out" 2> "$WORK/readrecover.err"; digest_rc=$?
-    check '(8197) the next arm delivers the retained payload after reads recover' '0:1:1' "$digest_rc:$(grep -c '^WAKE housekeeping' "$WORK/readrecover.out"):$(grep -c '^tick .*retained-payload' "$WORK/readrecover.out")"
+    check '(8197) the next arm delivers the retained payload after reads recover' '0:1:1' "$digest_rc:$(grep -c '^WAKE housekeeping' "$WORK/readrecover.out"):$(grep -c '^status-sweep .*retained-payload' "$WORK/readrecover.out")"
 
     # A pool-unresolved or unowned-prs wake is housekeeping unless its value changed since the last
     # digest: first sight and a changed set wake at once, an unchanged repeat joins the digest.
@@ -285,15 +295,14 @@ EOF
     printf '# disposition HIMMEL-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
     I="$(new_inbox poolhk)"
     timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk1.out" 2>/dev/null; digest_rc=$?
-    check '(8197) the first sight of an unresolved pool wakes at once' '0:1' "$digest_rc:$(grep -c '^WAKE pool-unresolved' "$WORK/poolhk1.out")"
+    check '(8197) the first sight of an unresolved pool at capacity=ok rides the next wake, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolhk1.out"):$(grep -c '^pool-unresolved capacity=ok' "$I.wait.housekeeping")"
     timeout 6 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk2.out" 2>/dev/null; digest_rc=$?
     check '(8197) an unchanged unresolved pool does not wake again, it joins the digest' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolhk2.out"):$(grep -c '^pool-unresolved ' "$I.wait.housekeeping")"
     printf '# disposition HIMMEL-16 classification BLOCKED: needs slicing\n# disposition HIMMEL-17 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
     timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk3.out" 2>/dev/null; digest_rc=$?
-    check '(8197) a changed unresolved set wakes at once' '0:1' "$digest_rc:$(grep -c '^WAKE pool-unresolved' "$WORK/poolhk3.out")"
-    printf '%s\n' "$(( $(date +%s) - 31 ))" > "$I.wait.housekeeping.since"
-    timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk4.out" 2>/dev/null; digest_rc=$?
-    check '(8197) the digest carries the buffered pool-unresolved line' '0:1' "$digest_rc:$(grep -c '^WAKE housekeeping kinds=pool-unresolved' "$WORK/poolhk4.out")"
+    check '(8197) a changed unresolved set at capacity=ok replaces the queued line, no wake' '124:0:1:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolhk3.out"):$(grep -c '^pool-unresolved ' "$I.wait.housekeeping"):$(grep -c "$KP-17" "$I.wait.housekeeping")"
+    CHIEF_WAIT_ARM_SEC=603 timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk4.out" 2>/dev/null; digest_rc=$?
+    check '(8197) the arm-end flush carries the buffered pool-unresolved line' '0:1' "$digest_rc:$(grep -c '^WAKE housekeeping at=arm-end kinds=pool-unresolved' "$WORK/poolhk4.out")"
     HOUSEKEEPING_DIGEST_SECS=0 timeout 6 bash "$WAIT" "$(new_inbox poolhk0)" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolhk0.out" 2>/dev/null; digest_rc=$?
     check '(8197) zero keeps the unbatched pool-unresolved wake' '0:1' "$digest_rc:$(grep -c '^WAKE pool-unresolved' "$WORK/poolhk0.out")"
     rm -f "$STUB/dispositions"
@@ -333,7 +342,7 @@ EOF
     check '(8197) setup: the unchanged pool and unresolved set join the digest' '124:0' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolkey2.out")"
     printf 'LOCAL\tHIMMEL-9001\tMedium\tv1\tfirst\tfiles=a.sh\nLOCAL\tHIMMEL-9002\tMedium\tv1\tsecond\tfiles=b.sh\n' > "$STUB/pool.rows"
     timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolkey3.out" 2>/dev/null; digest_rc=$?
-    check '(8197) a new dispatchable key with stale unresolved lines wakes at once' '0:1' "$digest_rc:$(grep -c '^WAKE pool-unresolved' "$WORK/poolkey3.out")"
+    check '(8197) a new dispatchable key with stale unresolved lines at capacity=ok replaces the queued line, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolkey3.out"):$(grep -c '^pool-unresolved capacity=ok' "$I.wait.housekeeping")"
     rm -f "$STUB/pool.rows"
 
     I="$(new_inbox poolreturn)"
@@ -343,7 +352,7 @@ EOF
     check '(8197) a resolved pool clears the digest signature' '124:no' "$digest_rc:$([ -e "$I.wait.poolhk" ] && echo yes || echo no)"
     printf '# disposition HIMMEL-16 classification BLOCKED: needs slicing\n' > "$STUB/dispositions"
     timeout 8 bash "$WAIT" "$I" --doc "$WORK/digest-chief.md" --workers N1.md > "$WORK/poolret3.out" 2>/dev/null; digest_rc=$?
-    check '(8197) a returning unresolved set wakes again at once' '0:1' "$digest_rc:$(grep -c '^WAKE pool-unresolved' "$WORK/poolret3.out")"
+    check '(8197) a returning unresolved set at capacity=ok is queued again, no wake' '124:0:1' "$digest_rc:$(grep -c '^WAKE ' "$WORK/poolret3.out"):$(grep -c '^pool-unresolved capacity=ok' "$I.wait.housekeeping")"
     rm -f "$STUB/dispositions"
     [ "$fails" -eq 0 ]
 )
@@ -492,7 +501,7 @@ check '(replay) an unchanged unresolved set joins the digest on the bounded cade
 sed 's/ capacity=[^ ]*/ capacity=ok/' "$STUB/tick.line" > "$STUB/tick.line.tmp" && mv "$STUB/tick.line.tmp" "$STUB/tick.line"
 I="$(new_inbox replayfull)"
 timeout 12 bash "$WAIT" "$I" --doc "$WORK/replay-chief.md" --workers N1.md > "$WORK/replayfull.out" 2>/dev/null; rc=$?
-check '(replay) a full fleet still wakes on an unresolved version pool' 1 "$(grep -c '^WAKE pool-unresolved' "$WORK/replayfull.out")"
+check '(replay) a full fleet still reports an unresolved version pool: queued for the next wake, no wake' '0:1' "$(grep -c '^WAKE ' "$WORK/replayfull.out"):$(grep -c '^pool-unresolved capacity=ok' "$I.wait.housekeeping")"
 # Explicit chief decisions clear only keys they actually name.
 {
     printf '# chief\n\n## Live state\n'
