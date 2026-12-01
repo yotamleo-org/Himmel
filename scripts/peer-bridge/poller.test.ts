@@ -2171,3 +2171,47 @@ test("a replayed card takes no rate charge from another message", async () => {
   await e.poller.processBatch([u]);
   expect([(e.poller as any).gate.rate.get("example").length, offersOf(e).length]).toEqual([charged, 1]);
 });
+
+const HINT = "this group is bot-only; talk to me here";
+const operatorPost = (from = Number(OP)) => rootUpdate("hello there", { from: { id: from, is_bot: false } });
+const groupHints = (e: Env) => (readChain(notifyFile(e.stateDir)) as any[]).filter(r => r.type === "group-hint");
+
+test("group_hint_once_per_6h: one record per peer per 6 hours, counted across a restart", async () => {
+  const e = await setup({ operatorDm: true });
+  await e.poller.processBatch([operatorPost(), operatorPost()]);
+  expect(groupHints(e)).toHaveLength(1);
+  expect(groupHints(e)[0]).toMatchObject({ kind: "notify", type: "group-hint", peer: "example", ts: T0 });
+  const again = await setup({ operatorDm: true, stateDir: e.stateDir, configDir: e.configDir });
+  again.c.t = T0 + 6 * 3_600_000 - 1;
+  await again.poller.processBatch([operatorPost()]);
+  expect(groupHints(again)).toHaveLength(1);
+  again.c.t = T0 + 6 * 3_600_000;
+  await again.poller.processBatch([operatorPost()]);
+  expect(groupHints(again)).toHaveLength(2);
+});
+
+test("other_sender_no_hint: a rule-4 drop from anyone but the operator writes no record", async () => {
+  const e = await setup({ operatorDm: true });
+  await e.poller.processBatch([operatorPost(777)]);
+  expect(groupHints(e)).toHaveLength(0);
+  await e.poller.processBatch([rootUpdate("hello", { from: { id: Number(OP), is_bot: false }, chat: { id: CHAT - 1, type: "supergroup" } })]);
+  expect(groupHints(e)).toHaveLength(0);
+  await e.poller.processBatch([operatorPost()]);
+  expect(groupHints(e)).toHaveLength(1);
+});
+
+test("group_hint_zero_group_sends: the hint sends nothing to the group", async () => {
+  const e = await setup({ operatorDm: true });
+  await e.poller.processBatch([operatorPost()]);
+  await e.poller.tick();
+  expect(e.sent.map(s => s.text)).toContain(HINT);
+  expect(e.sent.filter(s => s.chat === CHAT)).toEqual([]);
+});
+
+test("hint_to_operator_chat_only: one fixed DM, to the operator chat, with nothing of the post in it", async () => {
+  const e = await setup({ operatorDm: true });
+  await e.poller.processBatch([operatorPost()]);
+  await e.poller.tick();
+  expect(e.sent).toEqual([{ chat: Number(OP), text: HINT, replyTo: undefined }]);
+  expect(readFileSync(notifyFile(e.stateDir), "utf8")).not.toContain("hello there");
+});

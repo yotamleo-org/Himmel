@@ -153,3 +153,9 @@ test("pair-result and pair-alert render their lines", () => {
   expect(renderNotify({ kind: "notify", type: "pair-alert", peer: "example", ts: 1 } as any, "/h").text)
     .toBe("peer example · two different keys were offered for example within 30 minutes; nothing was trusted; pair at the terminal with the fingerprint their operator reads to you");
 });
+
+test("a group-hint renders the one fixed line, and a bad peer does not render", () => {
+  const rec = { kind: "notify", type: "group-hint", peer: "example", ts: 1 } as NotifyRec;
+  expect(renderNotify(rec, ROOT)).toEqual({ text: "this group is bot-only; talk to me here" });
+  expect(() => renderNotify({ ...rec, peer: "Evil Peer" }, ROOT)).toThrow();
+});
