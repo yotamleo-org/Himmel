@@ -448,14 +448,14 @@ go_check_verdict_route() {
     fi
     if [ "$route" = none ]; then
         header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
-        if printf '%s\n' "$header" | grep -qx 'delta: no-op'; then return 0; fi
+        if grep -qx 'delta: no-op' <<< "$header"; then return 0; fi
         if today=$(date -u +%F) && [[ $today < 2026-12-15 ]]; then return 0; fi
         printf 'a real trust verdict needs a route id after the 2026-12-15 UTC cutover.\n'
         return 2
     fi
     session=$(printf '%s' "$1" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
     header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
-    if printf '%s\n' "$header" | grep -q '^bound-from: '; then
+    if grep -q '^bound-from: ' <<< "$header"; then
         session=$(printf '%s\n' "$header" | sed -n 's/^route-session: //p')
     fi
     node "$2/scripts/lib/verify-judge-route.mjs" "$route" "$3" "$session" 2>&1

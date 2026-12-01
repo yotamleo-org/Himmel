@@ -188,7 +188,7 @@
 #      qid binding, a session listed in judge-desk/sessions, or that registry unreadable);
 #      a dsk qid; a GO with no readable GO key; a helper library that cannot load; or the
 #      root / <user>/<bucket> scope is unresolved
-#   4  refused: symlink, conflicting or unparsed verdict
+#   4  refused: symlink, conflicting or unparsed verdict, or replacing a routed GO with an unrouted GO at the same head
 #   5  write failed
 #   6  refused (--bind only): the PR's head is not the verdict's head
 #   7  refused (--bind only): the PR's head could not be read from gh
