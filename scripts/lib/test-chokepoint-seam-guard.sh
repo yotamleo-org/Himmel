@@ -134,6 +134,12 @@ assert_eq "R_unguarded_worker headed-arm-worker.sh enforces the opt-out seam" "y
     "$(case " $(_csg_registry_seams "$REGISTRY" scripts/handover/chief-kit/headed-arm-worker.sh) " in (*" UNGUARDED_LAUNCH_OK "*) echo yes ;; (*) echo no ;; esac)"
 assert_eq "R_unguarded_arm arm-resume.sh enforces the opt-out seam" "yes" \
     "$(case " $(_csg_registry_seams "$REGISTRY" scripts/handover/arm-resume.sh) " in (*" UNGUARDED_LAUNCH_OK "*) echo yes ;; (*) echo no ;; esac)"
+for key in scripts/handover/chief-kit/headed-arm-worker.sh scripts/handover/arm-resume.sh scripts/cr/claude-floor-review.sh; do
+    for name in PROMPT_TARGET_OK PROMPT_TARGETS_FILE PROMPT_TARGETS_ALIASES; do
+        assert_eq "R_prompt_target $key: $name set by a session and differing from its launch environment is refused" "1|$name" \
+            "$(export "$name=1"; v "$E" "$A" "$A" "$(for s in $(_csg_registry_seams "$REGISTRY" "$key"); do if [ "$s" = "$name" ]; then printf '%s' "$s"; fi; done)")"
+    done
+done
 USAGE_PREFLIGHT_SEAMS="CADENCE_USAGE_MAX_PCT CADENCE_USAGE_BURST_CAP CADENCE_USAGE_STATUS_CMD CADENCE_USAGE_CACHE FLEET_ADMIT_TEST_HOOK HIMMEL_API_MAX_CONCURRENT FLEET_ADMIT_STALE_SECS CLAUDE_USAGE_CACHE CADENCE_USAGE_PRODUCER"
 up_have=" $(_csg_registry_seams "$REGISTRY" scripts/lib/usage-preflight.sh) "
 up_missing=""
