@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Export context-enriched, leak-free code-review training and evaluation splits."""
 
 import argparse
 import collections
@@ -35,7 +34,6 @@ GIT_ENV_SCRUB_VARS = (
 
 
 def clean_git_env():
-    """Return a copy of os.environ with all repository-redirecting GIT_* variables removed."""
     env = dict(os.environ)
     for k in GIT_ENV_SCRUB_VARS:
         env.pop(k, None)
@@ -121,11 +119,10 @@ SECRET_PATTERNS = (
 
 
 class ExportError(RuntimeError):
-    """Raised when an export or safety invariant fails."""
+    pass
 
 
 def scrub_text(text):
-    """Remove local filesystem user paths and credential-shaped tokens from text."""
     if not text:
         return ""
     cleaned = HOME_PATH_RE.sub("$HOME", str(text))
@@ -135,7 +132,6 @@ def scrub_text(text):
 
 
 def normalize_file_anchor(path):
-    """Canonicalize a repository-relative file path."""
     val = str(path or "").strip().replace("\\", "/")
     while val.startswith("./"):
         val = val[2:]
@@ -146,7 +142,6 @@ def normalize_file_anchor(path):
 
 
 def is_allowed_himmel_code_path(path):
-    """Return True only if path belongs strictly to the public himmel-code tree."""
     norm = normalize_file_anchor(path)
     if not norm or norm != str(path) or norm.startswith("/") or ".." in norm.split("/"):
         return False
@@ -160,7 +155,6 @@ def is_allowed_himmel_code_path(path):
 
 
 def strip_finding_decorations(raw_text):
-    """Strip critic bullet prefix and trailing [file:line] coordinate from finding text."""
     txt = scrub_text(raw_text or "").replace("\r\n", "\n").strip()
     txt = re.sub(r"^\s*-\s*\[[^\]]+\]\s*:\s*", "", txt)
     txt = re.sub(r"\s*\[[^\]\r\n]+:\d+(?:-\d+)?\]\s*$", "", txt)
@@ -179,7 +173,6 @@ def _is_code_token(token):
 
 
 def normalize_claim_for_cluster(raw_text):
-    """Critic-agnostic normalized claim text matching finding-fingerprint semantics."""
     claim = strip_finding_decorations(raw_text)
     parts = re.split(r"(`[^`]*`)", claim)
     folded = []
@@ -198,7 +191,6 @@ def normalize_claim_for_cluster(raw_text):
 
 
 def claim_cluster_digest(file_path, raw_text):
-    """Compute a critic-independent SHA-256 digest over file anchor and normalized claim."""
     anchor = normalize_file_anchor(file_path)
     norm_claim = normalize_claim_for_cluster(raw_text)
     if not norm_claim:
@@ -207,7 +199,6 @@ def claim_cluster_digest(file_path, raw_text):
 
 
 def is_substantive_reason(reason):
-    """Return True when a disposition reason carries human/author technical rationale."""
     rsn = str(reason or "").strip()
     if not rsn:
         return False
@@ -220,7 +211,6 @@ def is_substantive_reason(reason):
 
 
 class GitBatchReader:
-    """Persistent git cat-file --batch reader for fast, hermetic historical blob reads."""
 
     def __init__(self, repo):
         self.repo = repo
@@ -253,7 +243,6 @@ class GitBatchReader:
         self.close()
 
     def read_object(self, spec):
-        """Return (obj_type, data_bytes) or (None, None) when missing."""
         if spec in self._cache:
             return self._cache[spec]
         self._proc.stdin.write((spec + "\n").encode("utf-8"))
@@ -277,7 +266,6 @@ class GitBatchReader:
         return res
 
     def first_parent(self, commit_sha):
-        """Extract the first parent SHA from a commit object."""
         otype, raw = self.read_object(f"{commit_sha}^{{commit}}")
         if otype != "commit" or not raw:
             return None
@@ -289,7 +277,6 @@ class GitBatchReader:
         return None
 
     def read_text_blob(self, commit_sha, rel_path):
-        """Read UTF-8 text of rel_path at commit_sha, or None if absent."""
         if not commit_sha or not rel_path:
             return None
         otype, raw = self.read_object(f"{commit_sha}:{rel_path}")
@@ -299,7 +286,6 @@ class GitBatchReader:
 
 
 def batch_resolve_commits(repo, candidates):
-    """Return dict mapping candidate commit refs to verified 40-char commit SHAs."""
     clean = sorted(
         {
             c.strip()
@@ -329,7 +315,6 @@ def batch_resolve_commits(repo, candidates):
 
 
 def extract_surrounding_context(file_text, target_line, max_chars=4200):
-    """Build numbered prologue + enclosing function context around target_line."""
     if not file_text:
         return ""
     lines = file_text.splitlines()
@@ -363,7 +348,6 @@ def extract_surrounding_context(file_text, target_line, max_chars=4200):
 
 
 def extract_diff_hunk(base_text, head_text, rel_path, target_line, max_chars=3600):
-    """Compute unified diff between base_text and head_text, focusing near target_line."""
     b_lines = (base_text or "").splitlines()
     h_lines = (head_text or "").splitlines()
     diff_lines = list(
@@ -414,7 +398,6 @@ def extract_diff_hunk(base_text, head_text, rel_path, target_line, max_chars=360
 
 
 def load_benchmark_exclusions(seeds_key_path):
-    """Load commit SHAs, canary token, and added-line fingerprints from the frozen benchmark."""
     forbidden_shas = set()
     forbidden_added_lines = set()
     canary = ""
@@ -450,7 +433,6 @@ def load_benchmark_exclusions(seeds_key_path):
 
 
 def load_known_findings_rules(known_findings_path):
-    """Load deterministic known-findings classes for baseline matching."""
     if not known_findings_path or not os.path.isfile(known_findings_path):
         return []
     with open(known_findings_path, encoding="utf-8") as fh:
@@ -473,7 +455,6 @@ def load_known_findings_rules(known_findings_path):
 
 
 def match_known_findings(rules, file_path, claim_text):
-    """Return matching known-findings class ids and kinds for (file_path, claim_text)."""
     hits = []
     for rule in rules:
         if rule["globs"] and not any(_glob_match(file_path, g) for g in rule["globs"]):
@@ -492,7 +473,6 @@ def _glob_match(path, pattern):
 
 
 class UnionFind:
-    """Disjoint-set structure for leak-free PR, ticket-chain, and fingerprint clustering."""
 
     def __init__(self, n):
         self.parent = list(range(n))
@@ -513,7 +493,6 @@ class UnionFind:
 
 
 def assign_chronological_clusters(records, train_frac=0.70, val_frac=0.15):
-    """Group records by PR, branch ticket, and claim fingerprint, then split chronologically."""
     n = len(records)
     if n == 0:
         return
@@ -589,7 +568,6 @@ def assign_chronological_clusters(records, train_frac=0.70, val_frac=0.15):
 
 
 def verify_zero_cluster_leakage(records):
-    """Raise ExportError if any group_id, branch, or claim_cluster_id spans multiple splits."""
     for field in ("group_id", "claim_cluster_id"):
         seen = {}
         for rec in records:
@@ -603,7 +581,6 @@ def verify_zero_cluster_leakage(records):
 
 
 def run_gitleaks_check(target_dir):
-    """Run gitleaks detect --no-git on target_dir and fail closed on any finding."""
     binary = shutil.which("gitleaks")
     if not binary:
         raise ExportError("gitleaks binary not found on PATH; cannot certify Colab export")
@@ -620,7 +597,6 @@ def run_gitleaks_check(target_dir):
 
 
 def default_paths():
-    """Resolve repository root, default CR ledger, seeds key, and known-findings paths."""
     git_env = clean_git_env()
     top = subprocess.run(
         ["git", "rev-parse", "--show-toplevel"],
@@ -654,7 +630,6 @@ def export_dataset(
     out_dir,
     run_gitleaks=True,
 ):
-    """Export PR-clustered, context-aware CR datasets and sanitized Colab JSONL splits."""
     if not os.path.isfile(ledger_path):
         raise ExportError(f"CR ledger not found: {ledger_path}")
 

@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-"""Post-critic shadow-mode confidence annotator for code-review findings."""
 
 import argparse
 import collections
@@ -42,7 +41,6 @@ PANEL_BULLET_RE = re.compile(
 
 
 def block_outbound_network():
-    """Block all outbound socket connections to enforce strict zero-network execution."""
 
     def _denied(*_args, **_kwargs):
         raise OSError("prefilter-rerank: outbound network access is forbidden at runtime")
@@ -51,7 +49,6 @@ def block_outbound_network():
 
 
 def default_model_dir():
-    """Return the local directory holding gitignored prefilter ONNX weights."""
     env = (os.environ.get("HIMMEL_CR_PREFILTER_DIR") or "").strip()
     if env:
         return env
@@ -59,7 +56,6 @@ def default_model_dir():
 
 
 def maybe_reexec_into_model_venv(model_dir):
-    """Re-exec into <model_dir>/.venv/bin/python once when system Python lacks onnxruntime."""
     if os.environ.get("_HIMMEL_PREFILTER_REEXEC") == "1":
         return
     if (
@@ -74,7 +70,6 @@ def maybe_reexec_into_model_venv(model_dir):
 
 
 def load_exporter_helpers():
-    """Load shared claim-normalization and git-context helpers from export-cr-training-data.py."""
     exp_path = os.path.join(HERE, "export-cr-training-data.py")
     if not os.path.isfile(exp_path):
         return None
@@ -85,7 +80,6 @@ def load_exporter_helpers():
 
 
 def strip_claim(raw_text):
-    """Strip critic slug bullet prefix and trailing [file:line] citation."""
     txt = str(raw_text or "").replace("\r\n", "\n").strip()
     txt = re.sub(r"^\s*-\s*\[[^\]]+\]\s*:\s*", "", txt)
     txt = re.sub(r"\s*\[[^\]\r\n]+:\d+(?:-\d+)?\]\s*$", "", txt)
@@ -93,7 +87,6 @@ def strip_claim(raw_text):
 
 
 def normalize_claim_pair_key(file_path, claim_text, exp_mod=None):
-    """Return canonical (file, normalized_claim) tuple for deterministic re-raise matching."""
     if exp_mod is not None:
         return (
             exp_mod.normalize_file_anchor(file_path),
@@ -105,7 +98,6 @@ def normalize_claim_pair_key(file_path, claim_text, exp_mod=None):
 
 
 def parse_panel_markdown(md_path):
-    """Parse findings from critic-panel.sh Markdown output."""
     rows = []
     cur_sev = None
     with open(md_path, encoding="utf-8") as fh:
@@ -138,7 +130,6 @@ def parse_panel_markdown(md_path):
 
 
 def enrich_rows_from_git(rows, repo, head_sha, exp_mod):
-    """Populate missing diff_hunk and surrounding_context from repo at head_sha."""
     if not repo or not head_sha or exp_mod is None:
         return
     resolved = exp_mod.batch_resolve_commits(repo, [head_sha]).get(head_sha)
@@ -167,7 +158,6 @@ def enrich_rows_from_git(rows, repo, head_sha, exp_mod):
 
 
 def format_encoder_inputs(row):
-    """Build provenance-free (query, document) strings for cross-encoder scoring."""
     fpath = str(row.get("file_path") or row.get("file") or "").strip()
     line_no = int(row.get("line") or 1)
     claim = strip_claim(row.get("claim_text") or row.get("text") or "")
@@ -183,7 +173,6 @@ def format_encoder_inputs(row):
 
 
 class StubBackend:
-    """Deterministic linear keyword scorer for hermetic unit testing."""
 
     def __init__(self, model_dir, threshold_override=None):
         cfg_path = os.path.join(model_dir, "stub_weights.json")
@@ -215,7 +204,6 @@ class StubBackend:
 
 
 class OnnxCrossEncoderBackend:
-    """Local INT8 ONNX CPU cross-encoder backend."""
 
     def __init__(self, model_dir, threshold_override=None, max_threads=8):
         import numpy as np
@@ -275,7 +263,6 @@ class OnnxCrossEncoderBackend:
 
 
 def is_escape_protected(row):
-    """Return True when finding carries an escape-class or deferred-escape tag."""
     for key in ("escape_class", "fu_class", "deferred_escape"):
         val = row.get(key)
         if isinstance(val, bool) and val:
@@ -292,7 +279,6 @@ def is_escape_protected(row):
 
 
 def decide_shadow_action(sev, escape_flag, is_reraise, score, threshold, backend_active):
-    """Apply hard blocking/escape protection and shadow-only sug annotation rules."""
     if sev in ("crit", "imp"):
         return "keep_blocking", "blocking_severity"
     if escape_flag:
