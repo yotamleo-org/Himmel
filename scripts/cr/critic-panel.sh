@@ -13,8 +13,9 @@
 #     REFUSED, fail-closed: no review emitted, no ledger rows appended.
 # (exit 4 also covers stdin mode: an empty piped/null diff.)
 # 7 = --head / --base-sha / --pin-ref pin mismatch: the checkout
-#     or the base branch moved since the caller captured its review inputs, or
-#     the --pin-ref ref is missing or is not at --head — run
+#     moved since the caller captured its review inputs, the --base-sha pin is not
+#     on the base's history (with --pin-ref: is not the base's merge base with
+#     the ref), or the --pin-ref ref is missing or is not at --head — run
 #     REFUSED, no review emitted, no ledger rows appended, so a stamp can never
 #     certify a SHA nobody reviewed, nor a diff nobody computed.
 # Bash 3.2-safe.
@@ -115,9 +116,9 @@ usage: critic-panel.sh [--worktree <path>] [--head <sha>] [--branch <name>] [--p
                            CR_BASE_BRANCH and the auto-resolution, so --base-sha
                            is verified against the base the caller actually used
   --base-sha <sha>         pin the DIFF BASE to the caller's captured base SHA
-                           (7-64 hex chars): exit 7 unless <base> still resolves
-                           to it, so a base branch that moved between capture and
-                           review cannot change the reviewed diff
+                           (7-64 hex chars): exit 7 unless it is on <base>'s
+                           history, so a <base> that only advanced passes; with
+                           --pin-ref it must be <base>'s merge base with the ref
   --check [--all-tiers]    probe registry health without reviewing a diff
   --context-file <f>       code beyond the diff, forwarded to every member's
                            critic-first-pass.sh --context-file ("" = none)
@@ -126,9 +127,10 @@ exit 3: --worktree path is not a git worktree
 exit 4: --worktree <base>...HEAD diff is empty, or stdin mode got no piped diff (review refused)
 exit 5: git metadata, diff computation, or CR-ledger persistence failed
 exit 6: citation-guard id not computable (SHA-256 unavailable or failing) - run refused
-exit 7: --head/--branch/--base-sha/--pin-ref pin mismatch - the checkout or the base
-        branch moved since capture, or the --pin-ref ref is missing or not at --head
-        (review refused)
+exit 7: --head/--branch/--base-sha/--pin-ref pin mismatch - the checkout moved
+        since capture, the --base-sha pin is not on the base's history (--pin-ref:
+        not its merge base with the ref), or the --pin-ref ref is missing or not
+        at --head (review refused)
 USAGE
 }
 
@@ -702,14 +704,6 @@ _resolve_base_ref() {
     cr_resolve_base_ref "$1" "$_rb"
 }
 
-# --base-sha input pinning, the other end of the reviewed range.
-# --head froze the tip, but the BASE was still resolved live here: the caller
-# captured one base commit and this run could review against another. The check
-# is on the base REF resolving to the captured commit, not on the diff bytes —
-# that is the input the caller controls and the one both lanes of a /pr-check
-# run must agree on. Same refusal semantics and exit code as --head: BEFORE the diff
-# and before any critic runs, so a stale-input run costs nothing and stamps
-# nothing. $1 = resolved repository root ("" when there is none).
 _verify_base_pin() {
     [ -n "$BASE_PIN" ] || return 0
     if [ -z "$1" ]; then
@@ -722,15 +716,15 @@ _verify_base_pin() {
         exit 7
     fi
     _base_ref="$(_resolve_base_ref "$1")"
-    _bwhat="base $_base_ref"
     if [ -n "$PIN_REF" ]; then
         _blive="$(git -C "$1" merge-base "$_base_ref" "$PIN_REF")" || _blive=""
-        _bwhat="the merge base of $_base_ref with $PIN_REF"
-    else
+        if [ "$_blive" != "$_bpin" ]; then
+            echo "critic-panel.sh: REFUSING — the merge base of $_base_ref with $PIN_REF is at ${_blive:-<unresolvable>} but the review was pinned to base $_bpin; the base branch moved since the caller captured its inputs, so the reviewed diff is not the one the caller computed. Re-run /pr-check from step 1." >&2
+            exit 7
+        fi
+    elif ! git -C "$1" merge-base --is-ancestor "$_bpin" "$_base_ref" 2>/dev/null; then
         _blive="$(git -C "$1" rev-parse --verify --quiet "$_base_ref^{commit}" 2>/dev/null)" || _blive=""
-    fi
-    if [ "$_blive" != "$_bpin" ]; then
-        echo "critic-panel.sh: REFUSING — $_bwhat is at ${_blive:-<unresolvable>} but the review was pinned to base $_bpin; the base branch moved since the caller captured its inputs, so the reviewed diff is not the one the caller computed. Re-run /pr-check from step 1." >&2
+        echo "critic-panel.sh: REFUSING — the review was pinned to base $_bpin, which is not on the history of $_base_ref (at ${_blive:-<unresolvable>}). Re-run /pr-check from step 1." >&2
         exit 7
     fi
 }
@@ -847,11 +841,6 @@ else
     # /pr-check, the fact that the caller computed that diff against this same
     # SHA. A pin with no worktree to verify against refuses.
     _verify_head_pin "$REVIEW_ROOT" "$_head"
-    # The stdin diff is already frozen, so a moved base cannot change what THIS
-    # lane reviews — but it means the caller's captured base is stale, and the
-    # sibling lanes of the same /pr-check run (CodeRabbit, the rtk retry) would
-    # review a different range. Refuse here too, at the first lane, rather than
-    # letting the run reach a later one.
     _verify_base_pin "$REVIEW_ROOT"
     if [ -z "$REVIEW_ROOT" ]; then
         # Back-compat: the stdin path used to work anywhere; it

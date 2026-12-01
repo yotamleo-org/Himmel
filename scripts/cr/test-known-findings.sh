@@ -161,6 +161,56 @@ printf '#!/usr/bin/env bash\necho v2\n' > "$rootrepo/test/test-root.sh"
 out6="$(cd "$rootrepo" && KNOWN_FINDINGS_FILE="$tmp/root-bin-kf.json" bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1)"
 not_contains "diff6: a ROOT-level bin.js (dir \".\") is paired by any changed test/ dir file" "$out6" "bin.js"
 
+prepo="$tmp/pyrepo"; mkdir -p "$prepo/scripts/x" "$prepo/scripts/y" "$prepo/scripts/lib" "$prepo/scripts/hooks"
+( cd "$prepo" && git init -q . && git config user.email t@t && git config user.name t && git config commit.gpgsign false ) || { echo "FAIL - py fixture init"; exit 1; }
+for f in x/foo.py x/test-foo.py x/test-bar.py x/gone.py x/test-gone.py x/baz.py x/test_baz.py y/test-foo.py x/foo.mjs x/test-foo.mjs lib/test-tmpdir.mjs lib/test-tmpdir.test.mjs; do
+  printf 'v1\n' > "$prepo/scripts/$f"
+done
+( cd "$prepo" && git add -A && git commit -qm base ) || { echo "FAIL - py fixture base commit"; exit 1; }
+pdiff() {
+  local name="$1" f; shift
+  for f in "$@"; do printf '%s\n' "$name" >> "$prepo/scripts/$f"; done
+  ( cd "$prepo" && git add -A && git commit -qm "$name" ) || { echo "FAIL - py fixture $name commit"; return 1; }
+  ( cd "$prepo" && bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1 )
+}
+prange() { ( cd "$prepo" && bash "$SCRIPT" --diff "HEAD~1...HEAD" 2>&1 ); }
+clean="no known class matches"
+contains "diff7: foo.py with test-foo.py pairs" "$(pdiff py-pair x/foo.py x/test-foo.py)" "$clean"
+pairtip="$(cd "$prepo" && git rev-parse HEAD)"
+: > "$prepo/scripts/x/test-foo.test.py"
+contains "diff7: an untracked suite does not change a range verdict" "$(prange)" "$clean"
+( cd "$prepo" && git add -A && git commit -qm "mark a..b" ) || { echo "FAIL - py fixture later suite commit"; fails=$((fails+1)); }
+contains "diff7: the suite is read at the range tip, not at HEAD" "$(cd "$prepo" && bash "$SCRIPT" --diff "$pairtip~1...$pairtip" 2>&1)" "$clean"
+( cd "$prepo" && git branch "topic{draft" "$pairtip" ) || { echo "FAIL - py fixture brace branch"; fails=$((fails+1)); }
+contains "diff7: a brace in a branch name still reads the range tip" "$(cd "$prepo" && bash "$SCRIPT" --diff "$pairtip~1...topic{draft" 2>&1)" "$clean"
+printf 'wt\n' >> "$prepo/scripts/x/foo.py"; printf 'wt\n' >> "$prepo/scripts/x/test-foo.py"
+wtout="$(cd "$prepo" && bash "$SCRIPT" --diff "HEAD^{/mark a..b}" 2>&1)"
+contains "diff7: dots inside a ^{/...} revision are not a range" "$wtout" "[test-coverage-gap]"
+contains "diff7: the working-tree gap names the library-shaped test's source" "$wtout" "scripts/x/foo.py"
+( cd "$prepo" && git checkout -q -- scripts && git rm -q scripts/x/test-foo.test.py && git commit -qm drop-later-suite ) || { echo "FAIL - py fixture suite drop"; fails=$((fails+1)); }
+contains "diff7: baz.py with test_baz.py pairs" "$(pdiff py-under x/baz.py x/test_baz.py)" "$clean"
+contains "diff7: foo.mjs with test-foo.mjs pairs" "$(pdiff mjs-pair x/foo.mjs x/test-foo.mjs)" "$clean"
+contains "diff7: foo.py with no changed test is flagged" "$(pdiff py-alone x/foo.py)" "scripts/x/foo.py"
+contains "diff7: a same-named test elsewhere does not pair" "$(pdiff py-elsewhere x/foo.py y/test-foo.py)" "scripts/x/foo.py"
+contains "diff7: an unrelated test does not pair" "$(pdiff py-unrelated x/foo.py x/test-bar.py)" "scripts/x/foo.py"
+rm "$prepo/scripts/x/test-gone.py"
+contains "diff7: a deleted test does not pair" "$(pdiff py-deleted x/gone.py)" "scripts/x/gone.py"
+contains "diff7: a test-*.mjs library with its own suite is still a source" "$(pdiff lib-alone lib/test-tmpdir.mjs)" "scripts/lib/test-tmpdir.mjs"
+rm "$prepo/scripts/lib/test-tmpdir.test.mjs"
+contains "diff7: a locally deleted suite does not change a range verdict" "$(prange)" "scripts/lib/test-tmpdir.mjs"
+( cd "$prepo" && git checkout -q -- scripts/lib/test-tmpdir.test.mjs ) || { echo "FAIL - py fixture suite restore"; fails=$((fails+1)); }
+contains "diff7: that library with its suite pairs" "$(pdiff lib-pair lib/test-tmpdir.mjs lib/test-tmpdir.test.mjs)" "$clean"
+rm "$prepo/scripts/lib/test-tmpdir.test.mjs"
+contains "diff7: a library stays a source when the diff deletes its suite" "$(pdiff lib-suite-deleted lib/test-tmpdir.mjs)" "scripts/lib/test-tmpdir.mjs"
+( cd "$prepo" && git checkout -q HEAD~1 -- scripts/lib/test-tmpdir.test.mjs && git commit -qm suite-back && git mv scripts/lib/test-tmpdir.test.mjs scripts/lib/renamed.test.mjs ) || { echo "FAIL - py fixture suite rename"; fails=$((fails+1)); }
+contains "diff7: a library stays a source when the diff renames its suite away" "$(pdiff lib-suite-renamed lib/test-tmpdir.mjs)" "scripts/lib/test-tmpdir.mjs"
+contains "diff7: a new test-*.mjs hook test needs no fail-direction header or bypass" "$(pdiff new-hook-test hooks/test-thing.mjs)" "$clean"
+( cd "$prepo" && printf 'v1\n' > scripts/lib/test-two.mjs && printf 'v1\n' > scripts/lib/test-two.test.mjs && git add -A && git commit -qm fork && git checkout -q -b left && git rm -q scripts/lib/test-two.test.mjs && git commit -qm left && git checkout -q -b right HEAD~1 && git rm -q scripts/lib/test-two.test.mjs && printf 'right\n' >> scripts/lib/test-two.mjs && git add -A && git commit -qm right && git checkout -q - && git checkout -q - ) || { echo "FAIL - py fixture divergent"; fails=$((fails+1)); }
+contains "diff7: a three-dot range reads the suite at the merge base" "$(cd "$prepo" && bash "$SCRIPT" --diff "left...right" 2>&1)" "scripts/lib/test-two.mjs"
+( cd "$prepo" && git checkout -q -b side && printf 'side\n' >> scripts/x/foo.py && printf 'side\n' >> scripts/x/test-foo.py && printf 'side\n' > scripts/x/test-foo.test.py && git add -A && git commit -qm side && git checkout -q - && git merge -q --no-ff side -m merge ) || { echo "FAIL - py fixture merge"; fails=$((fails+1)); }
+rm "$prepo/scripts/x/test-foo.test.py"
+contains "diff7: two plain revisions read the suite at the second one" "$(cd "$prepo" && bash "$SCRIPT" --diff "HEAD^@" 2>&1)" "scripts/x/foo.py"
+
 # Empty / clean diff
 out3="$(cd "$repo" && bash "$SCRIPT" --diff "HEAD...HEAD" 2>&1)"; rc3=$?
 check "clean diff exits 0" "$rc3" "0"

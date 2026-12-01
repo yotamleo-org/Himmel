@@ -299,6 +299,231 @@ run_clear "$tmp" 14 "7d a delegation row on a merge-forward with its own code ch
 if [ "$(carry_rows_at "$tmp" "$B")" = 0 ]; then pass; else fail "7d: a refused non-carry clear must leave no carry row"; fi
 rm -rf "$tmp"
 
+jg_home=$(fixture_mktemp_dir) || { echo "FAIL: mktemp for the judge-go home failed" >&2; exit 1; }
+trap '[ -n "$REPO_TEMPLATE" ] && rm -rf "$REPO_TEMPLATE"; rm -rf "$FLOOR_KEYS" "$jg_home"' EXIT
+mkdir -p "$jg_home/home/.config/himmel" "$jg_home/root" "$jg_home/tmp"
+printf '%064d\n' 7 > "$jg_home/home/.config/himmel/go-hmac.key"
+chmod 600 "$jg_home/home/.config/himmel/go-hmac.key"
+
+jg_env() {
+    env HOME="$jg_home/home" HANDOVER_DIR="$jg_home/root" USER_SLUG=tuser HIMMEL_REPO="$tmp" \
+        TMPDIR="${JG_TMPDIR:-$jg_home/tmp}" PATH="$tmp/bin:$PATH" \
+        JG_PRS="$JG_PRS" JG_PR_RC="$JG_PR_RC" JG_THREADS="$JG_THREADS" "$@"
+}
+
+stub_gh_jg() {
+    cat > "$1/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+json="" q="" prev=""
+for a in "$@"; do
+    case "$prev" in
+        --json) json="$a" ;;
+        -q|--jq) q="$a" ;;
+    esac
+    prev="$a"
+done
+case "$1 $2" in
+    "pr list")
+        [ "$json" = number ] || exit 0
+        [ "$JG_PR_RC" = 0 ] || exit "$JG_PR_RC"
+        printf '%s' "$JG_PRS" | jq -r "$q" ;;
+    "api graphql") printf '%s' "$JG_THREADS" | jq -r "$q" ;;
+    *) exit 1 ;;
+esac
+STUB
+    chmod +x "$1/bin/gh"
+}
+
+jg_threads() { printf '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[%s]}}}}}' "${1:-}"; }
+jg_thread() { printf '{"isResolved":%s,"path":"%s","line":3,"originalLine":3,"comments":{"nodes":[{"author":{"login":"coderabbitai"},"createdAt":"2026-11-29T04:19:29Z"}]}}' "$1" "$2"; }
+
+jg_record() {
+    local qid="$1" scope body mac
+    # shellcheck disable=SC2016  # $1 expands in the child shell
+    scope=$(jg_env bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_scope "$1"' _ "$tmp") || { fail "jg_record: scope"; return 1; }
+    jg_bucket="$jg_home/root/$scope/verdicts"
+    # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+    body=$(printf '# VERDICT %s - judge\n\nwriter-session: judge-sess-1\nwritten-at: 2026-11-29T04:18:42Z\n\n## Verdict\n\n**GO** for head `%s`.\n\npr: 1\n' "$qid" "$B"; printf x)
+    body="${body%x}"
+    # shellcheck disable=SC2016  # $1 to $3 expand in the child shell
+    mac=$(printf '%s' "$body" | jg_env bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_mac "$2" "$3" judge' _ "$tmp" "$scope" "$qid") || { fail "jg_record: mac"; return 1; }
+    mkdir -p "$jg_bucket/$qid"
+    { printf '%s' "$body"; printf 'mac: %s\n' "$mac"; } > "$jg_bucket/$qid/judge.md"
+}
+
+jg_case() {
+    local f
+    make_repo || exit 1
+    for f in go-gate.sh handover-path.sh user-slug.sh forge.sh forge-github.sh forge-bitbucket.sh git-clean.sh gate-repo-resolver.sh load-dotenv.sh open-review-threads.sh; do
+        cp "$LIB_DIR/$f" "$tmp/scripts/lib/$f" || { echo "FAIL: cp $f into the judge-go case failed" >&2; exit 1; }
+    done
+    git -C "$tmp" add scripts/lib
+    { git -C "$tmp" commit -qm "scaffold" >/dev/null 2>&1 && git -C "$tmp" branch -f main feat/x; } \
+        || { echo "FAIL: judge-go case scaffold commit or main move failed" >&2; exit 1; }
+    sha=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+    echo 'echo added' >> "$tmp/g.sh"
+    { git -C "$tmp" commit -qam "non-test work past the reviewed head" && git -C "$tmp" push -q origin feat/x >/dev/null 2>&1; } \
+        || { echo "FAIL: judge-go case work commit or push failed" >&2; exit 1; }
+    B=$(git -C "$tmp" rev-parse --verify refs/heads/feat/x)
+    write_marker "$tmp" "$B"
+    write_ledger "$tmp" "$(printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"codex","status":"ok"}' "$sha")"
+    mkdir -p "$tmp/.git/cr-review-rounds/feat"
+    printf '%s\n' "$sha" > "$tmp/.git/cr-review-rounds/feat/x.head"
+    printf '3\n' > "$tmp/.git/cr-review-rounds/feat/x.round"
+    rm -rf "$jg_home/root" "$jg_home/tmp"
+    mkdir -p "$jg_home/root" "$jg_home/tmp"
+    JG_PRS='[{"number":1}]' JG_PR_RC=0 JG_TMPDIR=""
+    JG_THREADS=$(jg_threads)
+    stub_gh_jg "$tmp"; stub_check_ci "$tmp"
+    jg_record j8
+}
+
+jg_open_thread() { JG_THREADS=$(jg_threads "$(jg_thread false "${1:-f.txt}")"); }
+
+jg_hand() {
+    jg_rc=0
+    jg_out=$(cd "$tmp" && jg_env bash "$tmp/scripts/cr/review-round.sh" judge-go --branch feat/x --head "$B" "$@" 2>"$jg_home/hand.err") || jg_rc=$?
+}
+
+jg_clear() {
+    local expected="$1" name="$2" rc=0; shift 2
+    LAST_CLEAR_OUT=$(cd "$tmp" && jg_env bash "$tmp/scripts/cr/clear-review-marker.sh" "$@" 2>&1) || rc=$?
+    if [ "$rc" -eq "$expected" ]; then pass; else
+        fail "$name (expected rc=$expected, got $rc)"; echo "    out: $LAST_CLEAR_OUT" >&2
+    fi
+}
+
+jg_log() { cat "$tmp/.git/clear-cr-marker.log" 2>/dev/null; }
+jg_refused_audit() { jg_log | grep -F ' JUDGE-GO-NOT-TAKEN '; }
+jg_audit_has() {
+    case "$(jg_refused_audit)" in
+        *"$2"*) pass ;;
+        *) fail "$1 (audit lines: $(jg_refused_audit))" ;;
+    esac
+}
+jg_out_has() {
+    case "$LAST_CLEAR_OUT" in
+        *"$2"*) pass ;;
+        *) fail "$1 (got: $LAST_CLEAR_OUT)" ;;
+    esac
+}
+
+jg_case
+jg_hand
+if [ "$jg_rc" -eq 0 ] && [ "$jg_out" = "j8/judge" ] && grep -qF "\"kind\":\"judge-go\"" "$tmp/.git/cr-critic-scores.jsonl"; then pass; else
+    fail "8a the real verb accepts the signed GO by hand and records the judge-go row (rc=$jg_rc out=$jg_out err=$(cat "$jg_home/hand.err"))"
+fi
+
+jg_open_thread
+jg_clear 14 "8b a thread opened after the hand run accepted -> exit 14"
+jg_out_has "8b stderr names the open thread count" "1 unresolved review thread(s)"
+jg_out_has "8b stderr names the thread" "f.txt:3 by coderabbitai"
+jg_audit_has "8b the audit line names the verb's refusal" "sha=$B rc=8 reason=review-round: 1 unresolved review thread(s)"
+if [ -z "$(ls -A "$jg_home/tmp")" ]; then pass; else fail "8b the clear must leave no temp file (left: $(ls -A "$jg_home/tmp"))"; fi
+
+JG_THREADS=$(jg_threads "$(jg_thread true f.txt)")
+jg_clear 0 "8c the same GO clears once the thread is resolved -> exit 0"
+jg_out_has "8c the accept line is unchanged" "JUDGE-GO branch=feat/x sha=$B reviewed_head=$sha source=judge:j8/judge"
+rm -rf "$tmp"
+
+jg_case
+JG_PR_RC=1
+jg_clear 14 "8d a failed PR lookup -> exit 14"
+jg_audit_has "8d the audit reason is the refusal, not the warning" "reason=review-round: cannot resolve the one open PR"
+rm -rf "$tmp"
+
+jg_case
+JG_PRS='[{"number":1},{"number":2}]'
+jg_clear 14 "8e two open PRs -> exit 14"
+jg_audit_has "8e the audit reason names the PR lookup" "reason=review-round: cannot resolve the one open PR"
+rm -rf "$tmp"
+
+jg_case
+mkdir -p "$jg_bucket/a0"; : > "$jg_bucket/a0/judge.md"
+jg_clear 14 "8f an empty record in the bucket -> exit 14"
+jg_audit_has "8f the audit reason names the unreadable record" "reason=review-round: a0/judge.md cannot be read whole"
+rm -rf "$tmp"
+
+jg_case
+jg_open_thread
+jg_clear 0 "8g --check-findings runs to its end" --check-findings --tip "$B" feat/x
+case "$LAST_CLEAR_OUT" in *stand-in*) fail "8g --check-findings must print no stand-in line (got: $LAST_CLEAR_OUT)" ;; *) pass ;; esac
+: > "$jg_home/sweeps"
+jg_clear 0 "8g --check-sweeps runs to its end" --check-sweeps "$jg_home/sweeps" feat/x
+case "$LAST_CLEAR_OUT" in *stand-in*) fail "8g --check-sweeps must print no stand-in line (got: $LAST_CLEAR_OUT)" ;; *) pass ;; esac
+if [ -z "$(jg_refused_audit)" ]; then pass; else fail "8g a read mode must write no JUDGE-GO-NOT-TAKEN line"; fi
+JG_TMPDIR="$jg_home/no-such-dir"
+jg_clear 0 "8g --check-sweeps with no temp dir runs to its end" --check-sweeps "$jg_home/sweeps" feat/x
+case "$LAST_CLEAR_OUT" in *mktemp*) fail "8g a read mode must print no temp-file error (got: $LAST_CLEAR_OUT)" ;; *) pass ;; esac
+rm -rf "$tmp"
+
+jg_case
+jg_open_thread 'x\nreview-round: forged reason\u001b[2J'
+jg_clear 14 "8h a thread path from GitHub -> exit 14"
+jg_audit_has "8h the audit reason is the verb's own line" "reason=review-round: 1 unresolved review thread(s)"
+jg_forged=0
+case "$(jg_log)" in *forged*) jg_forged=1 ;; esac
+if [ "$(jg_refused_audit | wc -l)" -eq 1 ] && [ "$jg_forged" -eq 0 ]; then pass; else
+    fail "8h exactly one not-taken line and no forged text in the audit log (log: $(jg_log))"
+fi
+jg_out_has "8h stderr holds the thread path with its bracket text" "forged reason[2J"
+case "$LAST_CLEAR_OUT" in *$'\033'*) fail "8h stderr must hold no escape byte" ;; *) pass ;; esac
+rm -rf "$tmp"
+
+jg_case
+jg_open_thread
+printf '{"kind":"avail","branch":"feat/x","head":"%s","model":"codex","status":"ok"}\n' "$B" >> "$tmp/.git/cr-critic-scores.jsonl"
+jg_clear 0 "8i a tip with its own review still clears -> exit 0"
+if [ "$(jg_log | grep -oE ' (JUDGE-GO-NOT-TAKEN|CLEARED) ' | tr -d ' ' | tr '\n' ' ')" = "JUDGE-GO-NOT-TAKEN CLEARED " ]; then pass; else
+    fail "8i the not-taken line comes before CLEARED (log: $(jg_log))"
+fi
+jg_out_has "8i stderr says the stand-in was not taken" "was not taken, the gates run at the tip"
+rm -rf "$tmp"
+
+jg_case
+rm -rf "$jg_bucket"
+jg_clear 14 "8j no verdict folder -> exit 14"
+jg_audit_has "8j the audit reason carries the verb's exit 1" "rc=1 reason=review-round: no signed judge GO at $B"
+rm -rf "$tmp"
+
+jg_case
+jg_open_thread
+JG_TMPDIR="$jg_home/no-such-dir"
+jg_clear 14 "8k no temp file to capture into -> exit 14"
+jg_audit_has "8k the audit line says the reason was not captured" "rc=8 reason=not captured"
+rm -rf "$tmp"
+
+jg_case
+jg_open_thread
+mkdir "$tmp/-scratch"
+JG_TMPDIR="-scratch"
+jg_clear 14 "8n a temp dir whose name starts with a dash -> exit 14"
+jg_audit_has "8n the audit line still names the verb's refusal" "rc=8 reason=review-round: 1 unresolved review thread(s)"
+if [ -z "$(ls -A "$tmp/-scratch")" ]; then pass; else fail "8n the clear must leave no temp file (left: $(ls -A "$tmp/-scratch"))"; fi
+rm -rf "$tmp"
+
+jg_case
+jg_open_thread
+jg_hand --open-threads-ok "chief ruled it answered"
+if [ "$jg_rc" -eq 0 ] && [ "$jg_out" = "j8/judge" ]; then pass; else fail "8m the hand run with the override accepts (rc=$jg_rc out=$jg_out)"; fi
+jg_clear 14 "8m the clear passes no override -> exit 14"
+case "$LAST_CLEAR_OUT" in
+    *"the clear passes no --open-threads-ok"*"1 unresolved review thread(s)"*) pass ;;
+    *) fail "8m stderr says the override does not reach the clear, then the verb's refusal (got: $LAST_CLEAR_OUT)" ;;
+esac
+rm -rf "$tmp"
+
+jg_case
+cat > "$tmp/scripts/cr/review-round.sh" <<'STUB'
+#!/usr/bin/env bash
+[ "$1" = judge-go ] || exit 1
+echo "  x:1 by a at t" >&2
+exit 5
+STUB
+jg_clear 14 "8l a verb that prints no line of its own -> exit 14"
+jg_audit_has "8l the audit reason is unparsed, never another line" "rc=5 reason=unparsed"
+rm -rf "$tmp"
+
 echo
 echo "clear-review-marker tip rows: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

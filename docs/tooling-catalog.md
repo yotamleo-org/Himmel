@@ -1782,7 +1782,10 @@ no resident poller and no tokens. Pure bash + `gh` +
   (one writer). A refused commit older than `LUNA_VAULT_STALL_THRESHOLD_MIN`
   (default 45) goes through `scripts/luna/vault-stall-chief.sh` as one line
   naming hook, file and reason: the live chief's inbox first, Telegram only when
-  no chief is live. Test: `scripts/luna/test-vault-sweep-cadence.sh`.
+  no chief is live. A push that fails on two runs in a row goes through the same
+  sink once per episode, saying to pull the remote branch and then push; while
+  that episode is open, a run with nothing new to commit still retries the push.
+  Test: `scripts/luna/test-vault-sweep-cadence.sh`.
 - `scripts/luna/vault-stall-cadence.sh run [--vault <p>] [--dry-run]|arm|status|disarm`
   — every 15 min, catches a vault auto-commit stall (staged paths
   plus a last commit older than `VAULT_STALL_MIN`, default 25 min) and
