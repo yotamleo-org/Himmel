@@ -191,7 +191,7 @@ test('a forged row opens nothing', () => {
   assert.equal(other.status, 1);
 });
 
-const KEYS = new Set(['event', 'route_id', 'rule', 'table_version', 'asked', 'authority', 'pointer', 'model', 'effort', 'session', 'tool_use_id', 'key', 'time', 'refusal', 'differs', 'caller', 'recorded', 'class', 'provider', 'effort_sent', 'clamped', 'ranked']);
+const KEYS = new Set(['event', 'route_id', 'rule', 'table_version', 'asked', 'authority', 'pointer', 'model', 'effort', 'session', 'tool_use_id', 'key', 'time', 'refusal', 'differs', 'caller', 'recorded', 'class', 'provider', 'effort_sent', 'clamped', 'ranked', 'v', 'ts', 'host', 'source', 'kind']);
 const ASKED = new Set(['kind', 'ticket', 'leg', 'repo', 'phase', 'delta_class', 'head', 'model', 'effort', 'lane', 'step', 'estimate', 'agent_type', 'need_effort']);
 
 test('no row holds prompt text: every field is one the ledger names, and a Tier line keeps only its word', () => {
@@ -207,6 +207,7 @@ test('no row holds prompt text: every field is one the ledger names, and a Tier 
   assert.ok(!text.includes('PROMPT-TEXT'));
   for (const row of rows(ledger)) {
     for (const k of Object.keys(row)) assert.ok(KEYS.has(k), `row field ${k} is not a ledger field`);
+    for (const k of ['v', 'ts', 'host', 'source', 'kind']) assert.ok(Object.hasOwn(row, k), `row lacks the envelope field ${k}`);
     for (const k of Object.keys(row.asked ?? {})) assert.ok(ASKED.has(k), `asked field ${k} is not a ledger field`);
   }
 });

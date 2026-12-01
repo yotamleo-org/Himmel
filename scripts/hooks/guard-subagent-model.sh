@@ -137,8 +137,8 @@ note_unchecked() {
     path=$(ledger_file)
     mkdir -p "$(dirname "$path")" 2>/dev/null || return 0  # swallow-ok: the row is a trace, a failed append never changes the answer
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    jq -nc --arg t "$now" --arg s "$session_id" --arg u "$tool_use_id" --arg r "$1" \
-        '{event:"unchecked",time:$t,session:$s,tool_use_id:$u,key:$u,reason:$r}' >> "$path" 2>/dev/null || return 0  # swallow-ok: the row is a trace, a failed append never changes the answer
+    jq -nc --arg t "$now" --arg s "$session_id" --arg u "$tool_use_id" --arg r "$1" --arg h "${HOSTNAME:-}" \
+        '{v:1,ts:$t,host:$h,source:"guard-subagent-model",kind:"unchecked",event:"unchecked",time:$t,session:$s,tool_use_id:$u,key:$u,reason:$r}' >> "$path" 2>/dev/null || return 0  # swallow-ok: the row is a trace, a failed append never changes the answer
 }
 
 run_router() {

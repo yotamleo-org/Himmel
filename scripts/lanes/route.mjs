@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildCtx, loadRegistry, resolveLanes, runBankStatus } from './resolve.mjs';
@@ -595,7 +595,7 @@ export function appendLedger(path, rows) {
   const fresh = [];
   for (const row of rows) {
     if (row.key && [...seen, ...fresh].some((r) => sameRow(r, row))) continue;
-    fresh.push(row);
+    fresh.push({ v: 1, ts: row.time, host: hostname(), source: 'route', kind: row.event, ...row });
   }
   if (!fresh.length) return 0;
   mkdirSync(dirname(path), { recursive: true });

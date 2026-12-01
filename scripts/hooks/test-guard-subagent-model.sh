@@ -695,6 +695,7 @@ RC=$(run_copy gone-bypass "$TMP/r-gone" "$CALL" ROUTE_GUARD_OK=1)
 assert_rc "ROUTE_GUARD_OK=1 with a router that is missing allows the call" 0 "$RC"
 assert_contains "the bypass says its row could not be recorded" "could not be recorded" "$(cat "$TMP/err-gone-bypass")"
 assert_contains "one unchecked row carries the tool_use_id" "toolu_test sess-test" "$(unchecked_row gone)"
+assert_contains "the unchecked row carries the ledger envelope" "true" "$(jq -r 'select(.event == "unchecked") | has("v") and has("ts") and has("host") and has("source") and has("kind")' "$TMP/led-gone.jsonl")"
 make_repo "$TMP/r-syn"; printf '\nthis is not javascript(\n' >> "$TMP/r-syn/scripts/lanes/route.mjs"; rm -f "$TMP/led-syn.jsonl"
 RC=$(run_copy syn "$TMP/r-syn" "$CALL")
 assert_rc "a router with a syntax error allows the call" 0 "$RC"
