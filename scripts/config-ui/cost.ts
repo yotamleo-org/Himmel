@@ -151,7 +151,7 @@ export const T3_BASIS = "T3 Code's own stored turn usage, read-only, at list pri
   "A turn with no model, or a model with no price row, has tokens and no dollars; a provider that reports no usage has neither. " +
   "Usage T3 Code keeps for subagents apart is not added. T3's Claude sessions write the transcripts the phase table already counts, " +
   "so the Claude line shows tokens only and no dollars are added twice. Days are UTC.";
-const T3_LABEL: Record<string, string> = { claudeAgent: "Claude", codex: "Codex", antigravity: "Antigravity", cursor: "Cursor", grok: "Grok", acpRegistry: "ACP registry" };
+const T3_LABEL: Record<string, string> = { claudeAgent: "Claude", codex: "Codex", antigravity: "Antigravity", cursor: "Grok Build", grok: "Grok", acpRegistry: "ACP registry" };
 const T3_THREAD_CAP = 30;
 
 export type T3Turn = { day: string; thread: string; title: string; driver: string; model: string | null; avail: boolean; in: number; out: number; cache_read: number; cache_write: number; ttl1h: boolean };
