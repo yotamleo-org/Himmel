@@ -157,7 +157,8 @@ class Bundle(object):
 class Live(object):
     """Read-only gh calls, the CR ledger, and the bucket through handover_root."""
 
-    def __init__(self, repo, suite_sample):
+    def __init__(self, repo, suite_sample, cache=None):
+        self.cache = cache
         self.repo = repo or self.gh("repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner").strip()
         self.root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         self._jobs = {}
@@ -229,7 +230,15 @@ query($q: String!, $after: String) {
         if rid not in self._jobs:
             rows = None
             if run.get("conclusion") == "cancelled":
-                rows = json.loads(self.gh("run", "view", str(rid), "--repo", self.repo, "--json", "jobs"))["jobs"]
+                cp = os.path.join(self.cache, "%s.json" % rid) if self.cache else None
+                if cp and os.path.exists(cp):
+                    with open(cp) as f:
+                        rows = json.load(f)
+                else:
+                    rows = json.loads(self.gh("run", "view", str(rid), "--repo", self.repo, "--json", "jobs"))["jobs"]
+                    if cp:
+                        with open(cp, "w") as f:
+                            json.dump(rows, f)
             self._jobs[rid] = (rows, [])
         return self._jobs[rid]
 
@@ -746,6 +755,7 @@ def main(argv):
     ap.add_argument("--prs", help="PR number ranges, e.g. '5699, 5722, 5728-5729'")
     ap.add_argument("--bundle", help="read only prs.json, runs.json, jobs/, verdicts/, docs/, ledger.jsonl from this dir")
     ap.add_argument("--tsv", help="write the per-PR rows here")
+    ap.add_argument("--cache", help="a directory holding each cancelled run's job rows, so a rerun after a gh rate limit resumes")
     ap.add_argument("--regime-cut", default=PR_5941_MERGE, help="ISO instant; default PR 5941's merge")
     ap.add_argument("--repo", help="owner/name; default: the repository gh resolves for this checkout")
     ap.add_argument("--suite-sample", type=int, default=30,
@@ -757,7 +767,7 @@ def main(argv):
         ap.error("--next needs --after <sha>")
 
     cut = parse_ts(args.regime_cut)
-    src = Bundle(args.bundle) if args.bundle else Live(args.repo, args.suite_sample)
+    src = Bundle(args.bundle) if args.bundle else Live(args.repo, args.suite_sample, args.cache)
     only = parse_ranges(args.prs) if args.prs else None
 
     if args.window:

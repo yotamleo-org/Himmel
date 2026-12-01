@@ -121,6 +121,10 @@ mkdir -p "$WORK/hroot"
 python3 -I "$FIX/../bucket_probe.py" "$SCRIPT" "$WORK/hroot" > "$WORK/bucket.out" 2>&1
 has "M25 the live verdict bucket is <root>/<user>/<repo bucket>" "$WORK/bucket.out" '^BUCKET-OK$'
 
+mkdir -p "$WORK/jobcache"
+PATH="$STUB:$PATH" python3 -I "$FIX/../cache_probe.py" "$SCRIPT" "$WORK/jobcache" > "$WORK/cache.out" 2>&1
+has "M26 a cancelled run's job rows come from the --cache dir, not gh" "$WORK/cache.out" '^CACHE-OK$'
+
 if [ ! -e "$GHLOG" ]; then ok "M18 the gh stub was never called"; else fail "M18 the gh stub was never called" "gh called: $(head -c 200 "$GHLOG")"; fi
 
 echo "ship-loop-measure: $PASS passed, $FAILN failed"
