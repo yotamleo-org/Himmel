@@ -91,10 +91,8 @@ rest=$input
 while [[ $rest =~ $tok_re ]]; do
     m="${BASH_REMATCH[1]}"
     t=$m
-    case "$m" in
-        ghp_HIMMELFIXTURE*) rest="${rest#*ghp_HIMMELFIXTURE}" ;;
-        *) rest="${rest#*"$m"}" ;;
-    esac
+    rest="${rest#*"$m"}"
+    case "$m" in ghp_HIMMELFIXTURE*) rest="${m#ghp_HIMMELFIXTURE}$rest" ;; esac
     long=0
     case "$rest" in [0-9A-Za-z]*) long=1 ;; esac
     if [[ $rest =~ ^(gh[opusr]_|github_pat_) ]]; then long=0; fi
