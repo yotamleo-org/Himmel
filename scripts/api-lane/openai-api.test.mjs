@@ -280,6 +280,15 @@ test('an sk- key holding a Google-shaped run is redacted whole', () => withFixtu
   assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] end; /);
 }));
 
+for (const [label, head] of [['sk-', ['sk-', 'q'.repeat(12)].join('')], ['AIza', ['AIza', 'q'.repeat(24)].join('')]]) {
+  test(`an OAuth token glued after an ${label} run is redacted whole`, () => withFixture({
+    responder: () => [500, { error: { message: `boom ${head}${G_TOKEN} end` } }],
+  }, async (f) => {
+    const r = await f.run(args());
+    assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] end; /);
+  }));
+}
+
 test('a 400 is settled at zero', () => withFixture({
   responder: () => [400, { error: { message: 'bad request' } }],
 }, async (f) => {
