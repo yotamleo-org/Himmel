@@ -355,8 +355,8 @@ _fp_plain_file() {
         c="$_CP_OUT"; _FP_CANON="$c"
         if shopt -q nocasematch; then nc=1; fi
         shopt -s nocasematch
-        case "$d" in *.ssh*|*config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*api-credit*) hit=1 ;; esac
-        case "$c" in *config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*api-credit*) hit=1 ;; esac
+        case "$d" in *.ssh*|*config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
+        case "$c" in *config-audit*|*.himmel*|*peer-bridge*|*gcloud*|*legacy_credentials*|*api-credit*) hit=1 ;; esac
         [ "$nc" = 1 ] || shopt -u nocasematch
         [ "$hit" = 1 ] || _FP_OK=1
         hit=0; nc=0
@@ -368,7 +368,7 @@ _fp_plain_file() {
         *.env*|*id_rsa*|*id_ed25519*|*credentials*|*secrets*|*.pem*|*.key*|*.p12*|*.pfx*) hit=1 ;;
         *.netrc*|*_netrc*|*.npmrc*|*.pgpass*|*.pypirc*|*terraform.tfstate*) hit=1 ;;
         *.ssh*|*.aws*|*.kube*|*.gnupg*|*config*|*hosts.yml*|*environ*) hit=1 ;;
-        *auth.json*|*oauth*|*token*) hit=1 ;;
+        *auth.json*|*oauth*|*token*|*adc.json*) hit=1 ;;
     esac
     local g
     for g in ${HARNESS_TOKEN_GLOBS[@]+"${HARNESS_TOKEN_GLOBS[@]}"}; do
@@ -409,6 +409,7 @@ login_token_path() {
 cloud_cred_path() {
     case "$1" in
         */.config/gcloud|*/.config/gcloud/*) return 0 ;;
+        */legacy_credentials|*/legacy_credentials/*) return 0 ;;
         */api-credit*/key-*.env) return 0 ;;
         */.himmel/state/api-credit|*/.himmel/state/api-credit-openai|*/.himmel/state/api-credit-gemini) return 0 ;;
     esac
@@ -693,11 +694,11 @@ rs_needs_glob() {
 # 0 when a reader segment (or a `<` redirect) carries an unquoted glob whose
 # last path component could match a secret name. Reads the guard-unwrap
 # tokens (GU_*, ST_*); with none, any glob beside a reader word counts.
-RS_SECRET_PROBES='.env .env.local .envrc id_rsa id_ed25519 credentials.json secrets.yaml secrets.yml x.pem x.key x.p12 x.pfx key-a.env application_default_credentials.json credentials.db access_tokens.db'
+RS_SECRET_PROBES='.env .env.local .envrc id_rsa id_ed25519 credentials.json secrets.yaml secrets.yml x.pem x.key x.p12 x.pfx adc.json application_default_credentials.json credentials.db access_tokens.db'
 rs_glob_could_be_secret() {
     local p=${1##*/} n
     case "$p" in *'{'*) return 0 ;; esac
-    for n in $RS_SECRET_PROBES; do
+    for n in $RS_SECRET_PROBES key-{a..z}.env; do
         case "$n" in .*) case "$p" in .*) ;; *) continue ;; esac ;; esac
         # shellcheck disable=SC2053 # $p is the glob pattern on purpose
         if [[ $n == $p ]]; then return 0; fi
@@ -2283,7 +2284,7 @@ EOF
             if [ "${#normalized}" -le 30000 ]; then _rs_skip="${GU_TOKENIZED:-0} $g4_interp"$'\n'$normalized; fi
             _rs_gee=$cmd
             if [ "$tool" = Bash ] && rs_unroll prove "$cmd"; then _rs_gee=$RS_UNROLLED; fi
-            RS_SKIP_CLAUSES=$_rs_skip guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$_rs_gee" '\.env|\.pem|\.key|\.p12|\.pfx|id_rsa|id_ed25519|credentials|secrets\.ya?ml|\.netrc|\.npmrc|\.aws|\.kube|hosts\.yml|tfstate|auth token|docker/config|gcloud|print-access-token|print-identity-token|config-helper|api-credit|access_tokens' || exit 2
+            RS_SKIP_CLAUSES=$_rs_skip guard_expansion_recheck "${BASH_SOURCE[0]}" "$input" "$_rs_gee" '\.env|\.pem|\.key|\.p12|\.pfx|id_rsa|id_ed25519|credentials|secrets\.ya?ml|\.netrc|\.npmrc|\.aws|\.kube|hosts\.yml|tfstate|auth token|docker/config|gcloud|print-access-token|print-identity-token|config-helper|api-credit|access_tokens|adc\.json' || exit 2
         fi
 
         if [ "$block" = "1" ]; then

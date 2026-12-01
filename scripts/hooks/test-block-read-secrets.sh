@@ -2333,6 +2333,10 @@ assert_rc "12142 cd then cat key-A.env refuses"        2 "$(cc_rc "$(j_bash "cd 
 assert_rc "12142 cd then cat credentials.db refuses"   2 "$(cc_rc "$(j_bash "cd $CC_GC && cat credentials.db")")"
 assert_rc "12142 cd then cat access_tokens.db refuses" 2 "$(cc_rc "$(j_bash "cd $CC_GC && cat access_tokens.db")")"
 assert_rc "12142 cd then cat a *.db glob refuses"      2 "$(cc_rc "$(j_bash "cd $CC_GC && cat *.db")")"
+printf 'fixture\n' >"$CC_STATE/api-credit/key-B.env"
+for _cc_g in 'key-[b-d].env' 'key-[!a].env' 'key-?.env' 'key-B.*'; do
+    assert_rc "12142 cd then cat $_cc_g refuses"       2 "$(cc_rc "$(j_bash "cd $CC_STATE/api-credit && cat $_cc_g")")"
+done
 assert_rc "12142 gcloud auth print-access-token"       2 "$(cc_rc "$(j_bash 'gcloud auth print-access-token')")"
 assert_rc "12142 gcloud application-default print-access-token" 2 "$(cc_rc "$(j_bash 'gcloud auth application-default print-access-token')")"
 assert_rc "12142 gcloud beta auth print-access-token"  2 "$(cc_rc "$(j_bash 'gcloud beta auth print-access-token')")"
@@ -2369,6 +2373,23 @@ assert_rc "12142 ctl gcloud auth list allowed"         0 "$(cc_rc "$(j_bash 'gcl
 assert_rc "12142 ctl gcloud config list allowed"       0 "$(cc_rc "$(j_bash 'gcloud config list')")"
 assert_rc "12142 ctl commit message naming the mint verb allowed" 0 "$(cc_rc "$(j_bash 'git commit -m "deny gcloud auth print-access-token"')")"
 assert_rc "12142 ctl a repo file about gcloud allowed" 0 "$(cc_rc "$(j_bash 'cat docs/gcloud.md')")"
+CC_MOVED="$CC_ROOT/moved-sdk"
+mkdir -p "$CC_MOVED/legacy_credentials/u" "$CC_ROOT/plain"
+for _cc in "$CC_MOVED/legacy_credentials/u/adc.json" "$CC_MOVED/legacy_credentials/u/.boto" "$CC_ROOT/plain/adc.json"; do
+    printf 'fixture\n' >"$_cc"
+    assert_rc "12142 relocated Read $_cc refuses"     2 "$(cc_rc "$(j_read "$_cc")")"
+    assert_rc "12142 relocated Grep $_cc refuses"     2 "$(cc_rc "$(j_grep "$_cc")")"
+    assert_rc "12142 relocated Bash cat $_cc refuses" 2 "$(cc_rc "$(j_bash "cat $_cc")")"
+done
+ln -s "$CC_MOVED/legacy_credentials/u" "$CC_ROOT/work/legacy-link"
+assert_rc "12142 relocated alias of a legacy_credentials dir refuses" 2 "$(cc_rc "$(j_bash "cat $CC_ROOT/work/legacy-link/.boto")")"
+assert_rc "12142 relocated Grep the legacy_credentials dir refuses"   2 "$(cc_rc "$(j_grep "$CC_MOVED/legacy_credentials")")"
+assert_rc "12142 relocated cd then cat adc.json refuses"              2 "$(cc_rc "$(j_bash "cd $CC_MOVED/legacy_credentials/u && cat adc.json")")"
+assert_rc "12142 relocated cd then cat an adc glob refuses"           2 "$(cc_rc "$(j_bash "cd $CC_ROOT/plain && cat ad?.json")")"
+printf '{"fixture":true}\n' >"$CC_MOVED/settings.json"
+assert_rc "12142 relocated ctl Read a neighbour file allowed"         0 "$(cc_rc "$(j_read "$CC_MOVED/settings.json")")"
+assert_rc "12142 relocated ctl cat a neighbour file allowed"          0 "$(cc_rc "$(j_bash "cat $CC_MOVED/settings.json")")"
+assert_rc "12142 relocated ctl cat a file merely ending in adc.json"  0 "$(cc_rc "$(j_bash "cat $CC_MOVED/readadc.json")")"
 rm -rf "$CC_ROOT"
 
 echo ""

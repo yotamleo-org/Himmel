@@ -118,8 +118,8 @@ const microText = (m) => `${m / 1000000n}.${String(m % 1000000n).padStart(6, '0'
 function redact(text, key) {
   let t = String(text);
   if (key) t = t.split(key).join('[redacted]');
-  return t.replace(/sk-[A-Za-z0-9_-]{8,}/g, '[redacted]')
-    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[redacted]').replace(/ya29\.[0-9A-Za-z_.-]{8,}/g, '[redacted]');
+  return t.replace(/AIza[0-9A-Za-z_-]{20,}/g, '[redacted]').replace(/ya29\.[0-9A-Za-z_.-]{8,}/g, '[redacted]')
+    .replace(/sk-[A-Za-z0-9_-]{8,}/g, '[redacted]');
 }
 const oneLine = (text, key) => redact(text, key).replace(/\s+/g, ' ').trim().slice(0, 200);
 

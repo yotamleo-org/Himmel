@@ -264,6 +264,14 @@ test('a 500 that echoes a Google key or OAuth token is redacted', () => withFixt
   assert.ok(!r.stderr.includes(G_KEY) && !r.stderr.includes(G_TOKEN));
 }));
 
+const G_KEY_SK = ['AIza', 'q'.repeat(8), 'sk-', 'q'.repeat(24)].join('');
+test('a Google key holding an sk- run is redacted whole', () => withFixture({
+  responder: () => [500, { error: { message: `boom ${G_KEY_SK} end` } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] end; /);
+}));
+
 test('a 400 is settled at zero', () => withFixture({
   responder: () => [400, { error: { message: 'bad request' } }],
 }, async (f) => {
