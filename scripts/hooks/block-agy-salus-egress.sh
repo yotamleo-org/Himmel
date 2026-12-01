@@ -37,10 +37,13 @@ WS=()
 eval "$meta"
 
 if [ "$TOOL" = "Bash" ]; then
-    case "$CMD" in
+    FLAT="${CMD//$'\t'/ }"
+    while [[ $FLAT == *"  "* ]]; do FLAT="${FLAT//  / }"; done
+    case "$FLAT" in
         *"git push"*|*"git remote add"*|*"git remote set-url"*|*"curl "*|*"curl.exe"*|*"wget "*|*"Invoke-WebRequest"*|*"Invoke-RestMethod"*|*"scp "*|*"rclone "*) CLASS="network/push command" ;;
-        *) exit 0 ;;
+        *) [[ $FLAT == *"gh pr create"* ]] || exit 0 ;;
     esac
+    CLASS="network/push command"
 else
     CLASS="${TOOL:-unnamed tool}"
 fi

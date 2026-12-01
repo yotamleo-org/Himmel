@@ -127,7 +127,7 @@ export const microText = (m) => `${m / 1000000n}.${String(m % 1000000n).padStart
 export function redact(text, key) {
   let t = String(text);
   if (key) t = t.split(key).join('[redacted]');
-  return t.replace(/AIza[0-9A-Za-z_-]{20,}/g, '[redacted]').replace(/ya29\.[0-9A-Za-z_.-]{8,}/g, '[redacted]');
+  return t.replace(/(?:AIza[0-9A-Za-z_-]*)?ya29\.[0-9A-Za-z_.-]{8,}|AIza[0-9A-Za-z_-]{20,}/g, '[redacted]');
 }
 export const oneLine = (text, key) => redact(text, key).replace(/\s+/g, ' ').trim().slice(0, 200);
 

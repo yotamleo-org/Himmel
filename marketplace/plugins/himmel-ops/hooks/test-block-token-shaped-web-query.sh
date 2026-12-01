@@ -112,6 +112,19 @@ tok="ghr_$(printf 'A%.0s' $(seq 1 36))"
 run_case "$(fetch_payload "https://example.com/$tok")"
 refused "WebFetch url with a repeated-character ghr_ body"
 
+g_key_body=$(printf 'A%.0s' $(seq 1 33))
+g_tok_body=$(printf 'B%.0s' $(seq 1 40))
+for g in "AIzaSy:$g_key_body" "ya29.:$g_tok_body"; do
+    pre="${g%%:*}" body="${g#*:}"
+    tok="$pre$body"
+    PROJ="$TMP/no-checkout" run_case "$(search_payload "what is $tok for")"
+    refused "WebSearch query with a Google $pre shape"
+    assert_contains "Google $pre: message names Google" "Google-token-shaped" "$ERR"
+    assert_lacks "Google $pre: message omits the token body" "$body" "$ERR"
+    PROJ="$TMP/no-checkout" run_case "$(fetch_payload "https://example.com/lookup?q=$tok")"
+    refused "WebFetch url with a Google $pre shape"
+done
+
 tok=$(gh_token r "$good_sum")
 PROJ="$TMP/no-checkout" run_case "$(search_payload "x $tok")"
 refused "a checkout without detect-token-in-output.sh still refuses (built-in regex)"

@@ -1427,5 +1427,84 @@ jq -cn '{type:"GENERIC",source:"MODEL",status:"DONE",step_index:7,content:"just 
 assert_deny "H21 when the marker run on the late record fails, the next call is refused" "peer text" "$(pre_in read_file "$READ_ARGS" conv-h21 "$TR_DIR/t21.jsonl")" HOME="$HP" HIMMEL_ANTIGRAVITY_PROJECT_DIR="$STUB_ROOT"
 if has_pending_mark conv-h21; then ok "H21 the provisional mark stays"; else bad "H21 the provisional mark stays"; fi
 
+echo "== 12. Lane grants through the adapter (HIMMEL-12195) =="
+LGFIX="$(cd "$TMP" && pwd -P)/grant-fix"; LGWT="$LGFIX-wt"
+mkdir -p "$LGFIX/scripts" "$TMP/grant-home/.himmel"
+chmod 700 "$TMP/grant-home/.himmel"
+cp -R "$REPO/scripts/hooks" "$REPO/scripts/guardrails" "$REPO/scripts/lib" "$REPO/scripts/harnesses" "$LGFIX/scripts/"
+mkdir -p "$LGFIX/scripts/handover"
+cp -R "$REPO/scripts/handover/chief-kit" "$LGFIX/scripts/handover/"
+git init -q -b main "$LGFIX"
+git -C "$LGFIX" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+git -C "$LGFIX" remote add origin 'https://github.com/acme/fixture.git'
+git -C "$LGFIX" worktree add -q -b feat/x "$LGWT"
+LGCFG="$TMP/grant-home/.himmel/config.json"
+LGENV=(HOME="$TMP/grant-home" XDG_CONFIG_HOME="$TMP/grant-home/.config" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_ANTIGRAVITY_PROJECT_DIR="$LGFIX" HIMMEL_REPO="$LGFIX" GIT_CONFIG_NOSYSTEM=1)
+lg_grant() {
+    printf '{"lane_grants":%s,"lane_grants_origin":"github.com/acme/fixture"}\n' "$1" > "$LGCFG"
+    chmod 600 "$LGCFG"
+}
+lg_cmd() { make_pre run_command "$(jq -cn --arg c "$1" '{CommandLine:$c}')" "$LGWT"; }
+LG_PUSH='git push origin feat/x'
+LG_CREATE='gh pr create --head feat/x --title T --body B'
+
+rm -f "$LGCFG"
+assert_deny "LG1 no config: the push of the own branch is denied" "git push is refused" "$(lg_cmd "$LG_PUSH")" "${LGENV[@]}"
+assert_deny "LG1 no config: gh pr create is denied" "gh is limited" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+lg_grant '{"antigravity":[]}'
+assert_deny "LG2 an empty antigravity grant: push denied" "git push is refused" "$(lg_cmd "$LG_PUSH")" "${LGENV[@]}"
+assert_deny "LG2 an empty antigravity grant: gh pr create denied" "gh is limited" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
+assert_pass "LG3 both grants: the push of the own branch passes" "$(lg_cmd "$LG_PUSH")" "${LGENV[@]}"
+assert_pass "LG3 both grants: gh pr create of the own branch passes" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+assert_pass "LG4 a payload that already holds himmel_lane codex ends up antigravity" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"}')" "${LGENV[@]}"
+assert_pass "LG11 the recorded args keys WaitMsBeforeAsync and toolSummary keep the grant" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '.toolCall.args += {WaitMsBeforeAsync:5000, toolSummary:"x"}')" "${LGENV[@]}"
+for extra in workdir cwd himmel_lane; do
+    assert_deny "LG11 an extra args key $extra leaves the lane unnamed: push denied" "git push is refused" \
+        "$(lg_cmd "$LG_PUSH" | jq -c --arg k "$extra" '.toolCall.args[$k] = "/elsewhere"')" "${LGENV[@]}"
+done
+for c in 'git push origin main' 'git push -f origin feat/x' 'git push origin feat/other' 'git push upstream feat/x'; do
+    assert_deny "LG5 grants on: $c stays denied" "refused" "$(lg_cmd "$c")" "${LGENV[@]}"
+done
+for c in 'gh pr merge' 'gh pr merge 1' 'gh pr create --repo o/r --head feat/x --title T' \
+    'gh pr create --head feat/x --title T --web' 'gh pr create --head feat/other --title T'; do
+    assert_deny "LG5 grants on: $c stays denied" "gh is limited" "$(lg_cmd "$c")" "${LGENV[@]}"
+done
+lg_grant '{"codex":["git-push-branch","gh-pr-create"]}'
+assert_deny "LG6 a codex grant gives antigravity nothing, even with himmel_lane codex in the input" "git push is refused" \
+    "$(lg_cmd "$LG_PUSH" | jq -c '. + {himmel_lane:"codex"}')" "${LGENV[@]}"
+
+lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
+mkdir -p "$LGFIX/.git/cr-pending/feat"
+git -C "$LGWT" rev-parse HEAD > "$LGFIX/.git/cr-pending/feat/x"
+assert_deny "LG7 a pending review marker refuses a granted gh pr create" "Automated review pending for feat/x" \
+    "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+rm -rf "$LGFIX/.git/cr-pending"
+assert_pass "LG7 no marker: the same granted gh pr create passes" "$(lg_cmd "$LG_CREATE")" "${LGENV[@]}"
+cp "$LGFIX/scripts/guardrails/himmel-adapters.json" "$TMP/adapters.saved"
+jq --arg n acme/fixture '. += [{nwo:$n, upstream:"up/fixture", himmel_branch:"main"}]' \
+    "$TMP/adapters.saved" > "$LGFIX/scripts/guardrails/himmel-adapters.json"
+assert_deny "LG8 a fork-sync gh pr create is refused (head names another owner)" "block-fork-sync-pr" \
+    "$(lg_cmd 'gh pr create --head up:main --title T')" "${LGENV[@]}"
+cp "$TMP/adapters.saved" "$LGFIX/scripts/guardrails/himmel-adapters.json"
+
+LG_FETCH='curl -q -g -sS https://example.com/a'
+lg_grant '{"antigravity":["git-push-branch","gh-pr-create"]}'
+mkdir -p "$TMP/salus-ws"; : > "$TMP/salus-ws/.salus"
+for c in "$LG_PUSH" "$LG_CREATE"; do
+    assert_deny "LG10 grants on, a salus workspace: $c stays denied" "block-agy-salus-egress" \
+        "$(make_pre run_command "$(jq -cn --arg c "$c" '{CommandLine:$c}')" "$LGWT" "$(jq -cn --arg w "$TMP/salus-ws" '[$w]')")" "${LGENV[@]}"
+done
+assert_deny "LG9 net-read not granted: the exact fetch shape is denied" "network CLIs are refused" "$(lg_cmd "$LG_FETCH")" "${LGENV[@]}"
+printf '{"lane_grants":{"antigravity":["net-read"]},"lane_grants_hosts":{"antigravity":{"allow":["example.com"]}}}\n' > "$LGCFG"
+assert_pass "LG9 net-read granted: the exact shape on a listed host passes" "$(lg_cmd "$LG_FETCH")" "${LGENV[@]}"
+assert_deny "LG9 net-read granted: an unlisted host is denied" "network CLIs are refused" \
+    "$(lg_cmd 'curl -q -g -sS https://other.example.net/a')" "${LGENV[@]}"
+assert_deny "LG9 net-read granted: another shape is denied" "network CLIs are refused" \
+    "$(lg_cmd 'curl -q -g -sSL https://example.com/a')" "${LGENV[@]}"
+rm -f "$LGCFG"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
