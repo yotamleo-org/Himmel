@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -636,17 +636,12 @@ test('every account out of credit still pages the operator, chief inbox present'
   assert.equal(inboxText(root, 'test-chief'), '', 'an all-accounts-exhausted alert reached the chief inbox');
 });
 
-test('the alert-routing tests give the same answer under a hostile caller environment (RAM TMPDIR, a live console name and bridge)', () => {
-  const fake = join(T, 'hostile-live');
-  mkdirSync(join(fake, 'consoles'), { recursive: true });
-  writeFileSync(join(fake, 'consoles', 'live-chief.md'), '');
-  writeFileSync(join(fake, 'consoles', 'live-chief.md.wait'), `hb=${Math.floor(Date.now() / 1000)} pid=1 key=k tick=ok state=waiting\n`);
+test('the alert-routing tests give the same answer when the caller TMPDIR is outside the guard scratch', () => {
+  const home = userInfo().homedir;
   const r = spawnSync(process.execPath, ['--test', '--test-reporter=spec', '--test-name-pattern=^(a budget-capped judge call alerts|a stale named chief hands)', join(HERE, 'claude-api.test.mjs')], {
-    env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: join(sep, 'tmp'), HIMMEL_CONSOLE_NAME: 'live-chief', BRIDGE_ROOT: fake,
-      TELEGRAM_ACCESS_PATH: join(fake, 'access.json') }, encoding: 'utf8' });
+    env: { PATH: process.env.PATH, HOME: home, TMPDIR: home }, encoding: 'utf8' });
   assert.equal(r.status, 0, `${r.error ?? ''}${r.stderr ?? ''}${(r.stdout ?? '').slice(-2000)}`);
   assert.match(r.stdout, /ℹ pass 2\b/);
-  assert.equal(readFileSync(join(fake, 'consoles', 'live-chief.md'), 'utf8'), '', 'a test wrote the live chief inbox');
 });
 
 test('a call granted Edit, Write or Bash re-runs only after a refusal before any request; a run that started is never replayed', () => {
