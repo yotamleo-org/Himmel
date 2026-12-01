@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# scripts/handover/chief-kit/billed-bypass-req.sh — turn a worker's refused billed line plus its resume
+# brief into a go-code request in the bypass queue (docs/internals/bypass-launch-route.md).
+#
+# A billed or API-lane command the auto-mode classifier refuses can never be approved from the phone
+# (the never-remote guards-off floor). The route is a go code: the worker wraps with a resume brief, the
+# chief runs this helper, and the operator answers one code. The refused line is read only for its
+# markers (HIMMEL_BILLED_OK, HIMMEL_API_ACCOUNT=<A|B|C|D|auto>); it is never run and never copied.
+#
+# Usage: billed-bypass-req.sh [--bucket <dir>] --brief <absolute brief, directly in the bucket> --chief <name>
+#            --model <claude-(opus|sonnet|haiku)-5-5> --decision <operator decision number>
+#            --line "<the refused line>" [--effort low|medium|high|xhigh] [--blocks "#<n> #<n>"]
+#            [--recommend go|no|no:<reason>]
+#
+# --bucket defaults to handover_root. Prints the .req path. Exit 0 filed; 2 usage or a field the daemon
+# would refuse; 3 the brief fails brief-lint; 4 the worker or ticket is still owned (a live worker or the
+# family manifest); 5 a request of that name already exists.
+#
+# Test seams: BILLED_BYPASS_BRIEF_LINT (command run on the brief) and BILLED_BYPASS_ADMIT (command run
+# as `<cmd> admit --manifest M --doc D --name N`, as fleet_runtime.py is).
+#
+# bash 3.2-compatible.
+set -u
+
+HERE="$(cd "$(dirname "$0")" && pwd)" || exit 2
+LIB="$HERE/../../lib"
+LINT="${BILLED_BYPASS_BRIEF_LINT:-$HERE/brief-lint.sh}"
+
+bucket='' brief='' chief='' model='' decision='' line='' effort='' blocks='' recommend=go
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --bucket | --brief | --chief | --model | --decision | --line | --effort | --blocks | --recommend)
+            [ "$#" -ge 2 ] || { echo "billed-bypass-req: $1 needs a value" >&2; exit 2; }
+            case "$1" in
+                --bucket) bucket=$2 ;; --brief) brief=$2 ;; --chief) chief=$2 ;; --model) model=$2 ;;
+                --decision) decision=$2 ;; --line) line=$2 ;; --effort) effort=$2 ;; --blocks) blocks=$2 ;;
+                --recommend) recommend=$2 ;;
+            esac
+            shift 2 ;;
+        *) echo "billed-bypass-req: unknown argument $1" >&2; exit 2 ;;
+    esac
+done
+
+die() { echo "billed-bypass-req: $2" >&2; exit "$1"; }
+
+if [ -z "$bucket" ]; then
+    # shellcheck source=scripts/lib/handover-path.sh
+    { [ -r "$LIB/handover-path.sh" ] && . "$LIB/handover-path.sh"; } 2>/dev/null || die 2 "cannot read handover-path.sh"
+    bucket=$(handover_root) || die 2 "no handover root; pass --bucket"
+fi
+[ -d "$bucket" ] || die 2 "bucket $bucket is not a directory"
+[ -n "$brief" ] && [ -n "$chief" ] && [ -n "$model" ] && [ -n "$line" ] || die 2 "--brief, --chief, --model and --line are required"
+
+base=$(basename "$brief" .md)
+[ "$brief" = "$bucket/$base.md" ] && [ -f "$brief" ] && [ ! -L "$brief" ] || die 2 "the brief must be a regular file directly in the bucket: $bucket/<name>.md"
+[[ "$base" =~ ^[A-Z][A-Z0-9]+-[0-9]+-[A-Z]{1,2}[0-9]+[a-z]?-[A-Za-z0-9.-]+$ ]] || die 2 "brief name $base is not <TICKET>-<n>-N<n>-<slug>"
+[[ "$model" =~ ^claude-(opus|sonnet|haiku)-5-5$ ]] || die 2 "model $model is not claude-(opus|sonnet|haiku)-5-5"
+[[ "$chief" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,119}$ ]] || die 2 "chief name $chief is not a session name"
+[[ -z "$effort" || "$effort" =~ ^(low|medium|high|xhigh)$ ]] || die 2 "effort $effort is not low, medium, high or xhigh"
+[[ -z "$blocks" || "$blocks" =~ ^#[0-9]+([ ]#[0-9]+)*$ ]] || die 2 "blocks must be #<n> tokens separated by single spaces"
+[[ "$recommend" =~ ^(go|no)$ || "$recommend" =~ ^no:[[:print:]]{1,60}$ ]] || die 2 "recommend must be go, no or no:<reason of at most 60 characters>"
+
+case "$line" in
+    *HIMMEL_BILLED_OK* | *HIMMEL_API_ACCOUNT* | *HIMMEL_API_LANE* | *WORKER_SESSION_API_LANE*) ;;
+    *) die 2 "the refused line carries no HIMMEL_BILLED_OK or API-lane marker, so it is not a billed call" ;;
+esac
+[[ "$decision" =~ ^[0-9]+$ ]] || die 2 "a billed run needs --decision <operator decision number>"
+api_account=$(printf '%s\n' "$line" | sed -n 's/.*HIMMEL_API_ACCOUNT=\(A\|B\|C\|D\|auto\)\([^A-Za-z0-9_].*\)\{0,1\}$/\1/p' | head -n 1)
+
+req="$bucket/bypass-queue/$base.req"
+[ ! -e "$req" ] && [ ! -e "$req.pending" ] || die 5 "a request $req already exists"
+
+out=$(bash "$LINT" "$brief" 2>&1) || die 3 "the brief fails brief-lint, so no request was filed: $(printf '%s' "$out" | tail -n 1 | cut -c1-300)"
+
+fleet="$bucket/$chief.fleet.json"
+if [ -f "$fleet" ]; then
+    if [ -n "${BILLED_BYPASS_ADMIT:-}" ]; then admit=("$BILLED_BYPASS_ADMIT"); else admit=(python3 "$LIB/fleet_runtime.py"); fi
+    out=$("${admit[@]}" admit --manifest "$fleet" --doc "$brief" --name "$base" 2>&1) \
+        || die 4 "the worker or ticket is still owned, so no request was filed: $(printf '%s' "$out" | tail -n 1 | cut -c1-300)"
+fi
+
+mkdir -p "$bucket/bypass-queue" || die 2 "cannot create $bucket/bypass-queue"
+# shellcheck source=scripts/lib/prim.sh
+{ [ -r "$LIB/prim.sh" ] && . "$LIB/prim.sh"; } 2>/dev/null || die 2 "cannot read prim.sh"
+{
+    printf 'brief=%s\n' "$brief"
+    printf 'model=%s\n' "$model"
+    printf 'chief=%s\n' "$chief"
+    printf 'flags=HIMMEL_BILLED_OK\n'
+    [ -z "$effort" ] || printf 'effort=%s\n' "$effort"
+    printf 'decision=%s\n' "$decision"
+    [ -z "$api_account" ] || printf 'api_account=%s\n' "$api_account"
+    [ -z "$blocks" ] || printf 'blocks=%s\n' "$blocks"
+    printf 'recommend=%s\n' "$recommend"
+} | atomic_write "$req" || die 2 "cannot write $req"
+printf '%s\n' "$req"

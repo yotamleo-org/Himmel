@@ -320,6 +320,12 @@ template_version: 3
 >    `round-critical <KEY> --decision <d> --quote "<operator words>" --closure` (or `--finding <id>` for
 >    an operator-critical finding); under standing decision 1418 the chief writes that decision file itself,
 >    quoting 1418 and giving its reason; the chief never skips the file.
+>    **A billed or API-lane call the auto-mode classifier refuses**
+>    (`HIMMEL_BILLED_OK`, an API-lane account) can never be approved from the phone: wrap at once
+>    with a resume brief and send your chief its absolute path with the refused line, never a paste
+>    line for the operator. The chief files it with
+>    `scripts/handover/chief-kit/billed-bypass-req.sh` and the operator answers one go code
+>    (`docs/internals/bypass-launch-route.md`).
 >    <Anything else unusual: a PR body that must carry other
 >    specific numbers, a public-CI wait, a second ticket to comment on but
 >    leave open.>

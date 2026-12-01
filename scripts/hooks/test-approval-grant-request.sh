@@ -310,6 +310,27 @@ has "RED HIMMEL-10845: a never-remote refusal says it can never be approved from
 has "RED HIMMEL-10845: a never-remote refusal says the worker must take another route and its chief is told" "the worker must take another route; its chief is told" "$BOX"
 has "RED HIMMEL-10845: the current chief's bridge inbox gets the line" "(chief chief-B)" "$(inbox chief-B)"
 check "RED HIMMEL-10845: the launching chief's inbox gets nothing" "" "$(inbox chief-A)"
+lacks "RED HIMMEL-12092 negative control: a refused non-billed call keeps its old text, no go-code route" "go code" "$BOX"
+lacks "RED HIMMEL-12092 negative control: a refused non-billed call names no queue helper" "billed-bypass-req.sh" "$BOX"
+
+run Bash 'HIMMEL_BILLED_OK=1 bash scripts/eval/review-panel/run.sh --sweep SECRETWORD' "$TMP/marks" "[Safety Bypass Flag] sets a guard-off flag"
+quiet "a refused billed call"
+has "RED HIMMEL-12092: a refused billed call keeps the never-remote reason" "rule guards-off covers it, so it can never be approved from the phone" "$BOX"
+has "RED HIMMEL-12092: a refused billed call names the go-code route" "go code from the bypass queue" "$BOX"
+has "RED HIMMEL-12092: it names the chief-kit helper that files the request" "billed-bypass-req.sh" "$BOX"
+has "RED HIMMEL-12092: it names the flags field" "flags, the billed flag" "$BOX"
+has "RED HIMMEL-12092: it names the decision field" "decision=" "$BOX"
+has "RED HIMMEL-12092: it names the api_account field" "api_account=" "$BOX"
+has "RED HIMMEL-12092: it tells the worker to wrap with a resume brief" "wrap at once with a resume brief" "$BOX"
+has "RED HIMMEL-12092: it says the operator gets one go code, never a paste line" "never a paste line" "$BOX"
+lacks "RED HIMMEL-12092: a refused billed call never carries the command's arguments" "SECRETWORD" "$BOX"
+has "RED HIMMEL-12092: the current chief's inbox line names the route" "go code from the bypass queue" "$(inbox chief-B)"
+check "RED HIMMEL-12092: a refused billed call still sends no direct Telegram call" "" "$SENT"
+
+run Bash 'HIMMEL_API_ACCOUNT=A bash scripts/lanes/run-api-worker.sh SECRETWORD' "$TMP/marks" "[Safety Bypass Flag] sets an API-lane account"
+quiet "a refused API-lane call"
+has "RED HIMMEL-12092: a refused API-lane call names the go-code route" "go code from the bypass queue" "$BOX"
+lacks "RED HIMMEL-12092: a refused API-lane call never carries the command's arguments" "SECRETWORD" "$BOX"
 
 pending
 run Bash "$CMD"
