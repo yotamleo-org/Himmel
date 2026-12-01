@@ -153,6 +153,21 @@ if [ "$resolved_systemctl" != "$suite_systemctl_dir/systemctl" ]; then
 fi
 echo "ok: sentinel — systemctl resolves to the suite stub"
 
+cat > "$suite_systemctl_dir/ps" <<'EOF'
+#!/bin/sh
+[ -n "${PS_STUB_FAIL:-}" ] && exit 1
+[ -n "${PS_STUB_FILE:-}" ] || exit 0
+cat "$PS_STUB_FILE"
+[ -n "${PS_STUB_DRAIN:-}" ] && : > "$PS_STUB_FILE"
+exit 0
+EOF
+chmod +x "$suite_systemctl_dir/ps"
+if [ "$(command -v ps)" != "$suite_systemctl_dir/ps" ]; then
+  echo "FAIL: sentinel — ps resolved to '$(command -v ps)', not the suite stub"
+  echo "FAILED"
+  exit 1
+fi
+
 # HERMES_HOME is the install ROOT; the git checkout is its hermes-agent/ subdir.
 
 # Case 1: install root with no hermes-agent checkout → "not installed" skip.
@@ -690,6 +705,86 @@ check "mixed shapes: restarted $GW1" "restarted $GW1" "$out"
 restarts21=$(grep -c -- '--user restart' "$stub21/systemctl.log" 2>/dev/null) || true
 restarts21=${restarts21:-0}
 if [ "$restarts21" -eq 2 ]; then echo "ok: mixed shapes -> exactly two restart calls"; else echo "FAIL: expected 2 restart calls, stub log shows $restarts21"; cat "$stub21/systemctl.log" 2>/dev/null; fail=1; fi
+
+sleepstub="$tmp/sleepstub"; mkdir -p "$sleepstub"
+printf '#!/bin/sh\necho "$*" >> "%s/sleep.log"\nexit 0\n' "$sleepstub" > "$sleepstub/sleep"
+chmod +x "$sleepstub/sleep"
+
+mk_moved_checkout() {
+  local bare="$tmp/bare-$1/NousResearch/hermes-agent.git" seed="$tmp/seed-$1" branch
+  mkdir -p "$bare"; git init -q --bare "$bare"
+  git clone -q "$bare" "$seed"
+  git -C "$seed" config user.email "test@test.test"; git -C "$seed" config user.name "Test"
+  printf 'v1\n' > "$seed/f.txt"; git -C "$seed" add f.txt; git -C "$seed" commit --quiet -m v1
+  branch=$(git -C "$seed" rev-parse --abbrev-ref HEAD)
+  git -C "$seed" push --quiet origin "HEAD:$branch"
+  git clone -q "$bare" "$tmp/$1/hermes-agent"
+  printf 'v2\n' > "$seed/f.txt"; git -C "$seed" add f.txt; git -C "$seed" commit --quiet -m v2
+  git -C "$seed" push --quiet origin "HEAD:$branch"
+}
+
+run_gw_case() {
+  local name="$1" wait_secs="$2"; shift 2
+  mk_moved_checkout "$name"
+  mk_systemctl_stub "$tmp/stub-$name" "$GW3"
+  : > "$tmp/ps-$name.txt"
+  [ "$#" -gt 0 ] && printf '%s\n' "$@" > "$tmp/ps-$name.txt"
+  : > "$sleepstub/sleep.log"
+  rc=0
+  out=$(PATH="$tmp/stub-$name:$sleepstub:$PATH" HERMES_HOME="$tmp/$name" PS_STUB_FILE="$tmp/ps-$name.txt" \
+    HIMMEL_UPDATE_GATEWAY_WAIT_SECS="$wait_secs" update_hermes apply 2>&1) || rc=$?
+  restarts=$(grep -c -- '--user restart' "$tmp/stub-$name/systemctl.log" 2>/dev/null) || true
+  restarts=${restarts:-0}
+}
+
+expect_restarts() {
+  if [ "$restarts" -eq "$2" ] && [ "$rc" -eq 0 ]; then
+    echo "ok: $1"
+  else
+    echo "FAIL: $1 (restart calls $restarts, expected $2; rc $rc)"; printf '%s\n' "$out" | sed 's/^/    /'
+    fail=1
+  fi
+}
+
+run_gw_case panel22 0 " 4242 bash /w/x/scripts/cr/critic-panel.sh --head 0123abc --branch feat/x --base main"
+expect_restarts "panel in flight -> no restart, update not aborted" 0
+last22=$(printf '%s\n' "$out" | tail -n 1)
+check "pending restart is the last line" "pending: hermes-gateway restart NOT done" "$last22"
+check "pending restart names the review it waited for" "pid 4242 critic-panel\\.sh --head 0123abc --branch feat/x" "$last22"
+check "pending restart gives the by-hand command" "systemctl --user restart $GW3" "$last22"
+if grepq "$out" -F "skip:"; then echo "FAIL: pending output carries 'skip:' (run_hermes_step would report the whole hermes update skipped)"; fail=1; else echo "ok: pending output does not read as a skipped update"; fi
+
+run_gw_case panel23a 0 " 4300 /usr/bin/bash scripts/cr/panel-first-pass.sh --branch feat/y"
+expect_restarts "panel-first-pass.sh in flight -> no restart" 0
+run_gw_case panel23b 0 " 4301 bash /w/y/scripts/cr/critic-first-pass.sh --model m"
+expect_restarts "critic-first-pass.sh in flight -> no restart" 0
+
+run_gw_case idle24 600 \
+  " 5001 vim scripts/cr/critic-panel.sh" \
+  " 5002 grep -n x scripts/cr/panel-first-pass.sh" \
+  " 5003 claude --model m run bash scripts/cr/critic-panel.sh and report" \
+  " 5004 bash /w/scripts/cr/test-critic-panel.sh" \
+  " 5005 bash -c cd /w && ls scripts/cr/critic-panel.sh"
+expect_restarts "no panel in flight -> restart happens (control)" 1
+if [ ! -s "$sleepstub/sleep.log" ]; then echo "ok: no panel in flight -> no wait"; else echo "FAIL: waited with no panel in flight"; fail=1; fi
+
+export PS_STUB_DRAIN=1
+run_gw_case ends25 600 " 4400 bash /w/scripts/cr/critic-panel.sh --branch feat/z"
+unset PS_STUB_DRAIN
+expect_restarts "panel ends inside the bound -> restart after the wait" 1
+check "the wait names the review" "waiting .*pid 4400 critic-panel\\.sh --branch feat/z" "$out"
+if [ -s "$sleepstub/sleep.log" ]; then echo "ok: it waited before restarting"; else echo "FAIL: restarted without waiting"; fail=1; fi
+
+run_gw_case stuck26 30 " 4500 bash /w/scripts/cr/critic-panel.sh --branch feat/s"
+expect_restarts "panel still running at the bound -> no restart" 0
+slept26=$(awk '{s+=$1} END {print s+0}' "$sleepstub/sleep.log")
+if [ "$slept26" -eq 30 ]; then echo "ok: slept exactly the 30s bound"; else echo "FAIL: slept ${slept26}s, expected the 30s bound"; fail=1; fi
+
+export PS_STUB_FAIL=1
+run_gw_case psfail27 0
+unset PS_STUB_FAIL
+expect_restarts "process list unreadable -> no restart" 0
+check "unreadable process list is named in the pending step" "pending: hermes-gateway restart NOT done.*could not read the process list" "$out"
 
 # ── report_cadence_stale() — stale cadence runner nudge ─────
 # Same lib seams; *_BAT_DIR point at fixture runner dirs.

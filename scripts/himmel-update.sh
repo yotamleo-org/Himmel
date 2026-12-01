@@ -434,6 +434,45 @@ update_hermes() {
 # since `hermes-gateway-*` alone does not match the bare unit name. No-op when
 # the checkout did not actually move; never aborts the update chain on a
 # restart failure (a stale-but-running gateway beats an aborted update).
+
+review_panels_in_flight() {
+    local rows
+    rows=$(ps -ww -eo pid=,args= 2>/dev/null) || return 1
+    awk '
+        $2 !~ /(^|\/)(ba)?sh$/ { next }
+        { i = 3; while (i <= NF && $i ~ /^-/ && $i !~ /^-[a-z]*c/) i++ }
+        $i !~ /(^|\/)(critic-panel|panel-first-pass|critic-first-pass)\.sh$/ { next }
+        {
+            n = split($i, part, "/"); line = "pid " $1 " " part[n]
+            for (j = i + 1; j < NF; j++)
+                if ($j == "--branch" || $j == "--head") line = line " " $j " " $(j + 1)
+            print line
+        }
+    ' <<< "$rows"
+}
+
+wait_for_review_panels() {
+    local bound="${HIMMEL_UPDATE_GATEWAY_WAIT_SECS:-300}" waited=0 step panels
+    case "$bound" in ''|*[!0-9]*) bound=300 ;; esac
+    bound=$((10#$bound))
+    while :; do
+        if ! panels=$(review_panels_in_flight); then
+            GATEWAY_HELD_FOR="could not read the process list, so a running review cannot be ruled out"
+            return 1
+        fi
+        [ -z "$panels" ] && return 0
+        panels=${panels//$'\n'/; }
+        if [ "$waited" -ge "$bound" ]; then
+            GATEWAY_HELD_FOR="waited ${waited}s for the review panel still running: $panels"
+            return 1
+        fi
+        [ "$waited" -eq 0 ] && echo "    waiting up to ${bound}s for a running review panel before the gateway restart: $panels"
+        step=$((bound - waited)); [ "$step" -gt 10 ] && step=10
+        sleep "$step"
+        waited=$((waited + step))
+    done
+}
+
 restart_hermes_gateways() {
     local old_head="$1" new_head="$2"
     [ "$old_head" = "$new_head" ] && return 0
@@ -453,6 +492,10 @@ restart_hermes_gateways() {
     [ -n "$errfile" ] && rm -f "$errfile"
     units=$(printf '%s\n' "$units" | awk '{print $1}')
     [ -z "$units" ] && return 0
+    if ! wait_for_review_panels; then
+        echo "    pending: hermes-gateway restart NOT done (units still run pre-pull code) — $GATEWAY_HELD_FOR — after that review ends, run: systemctl --user restart ${units//$'\n'/ }"
+        return 0
+    fi
     echo "    hermes checkout moved — restarting running hermes-gateway units..."
     while IFS= read -r unit; do
         [ -z "$unit" ] && continue
