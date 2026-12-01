@@ -463,7 +463,11 @@ if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
   if [ -n "$CHAIN_ERR" ]; then NO_FB="the request itself was refused"; refuse "HIMMEL_API_CHAIN $CHAIN_ERR"; fi
   if [ "$CHAIN_SUB" = 1 ]; then
     case "$KIND_SAFE" in judge|critic|eval)
-      if command -p env -i node "$REPO/scripts/api-lane/station-fallback.mjs" </dev/null >/dev/null 2>&1; then
+      if command -p env -i node --input-type=module -e '
+        import { pathToFileURL } from "node:url";
+        const { stationOwnerGranted } = await import(pathToFileURL(process.argv[1]));
+        process.exitCode = stationOwnerGranted() === true ? 0 : 1;
+      ' "$REPO/scripts/api-lane/station-fallback.mjs" </dev/null >/dev/null 2>&1; then
         STATION_CHAIN=1
       else
         NO_FB="the request itself was refused"
@@ -792,22 +796,33 @@ EXIT_RC="$RC"
 provider_rejection() {
   immune node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const t=r&&r.is_error===true&&typeof r.result==="string"?r.result.toLowerCase():"";if(t.includes("credit balance is too low"))console.log("exhausted");else if(t.includes("invalid api key"))console.log("key_invalid")}catch{}' "$OUT" 2>/dev/null
 }
-station_provider_refused() {
+station_provider_rejection() {
   command -p env -i node -e '
     try {
       const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
-      const credit = /^(?:api error: 400 )?(?:your )?credit balance is too low\b/i;
-      const key = /^(?:api error: 401 )?invalid api key(?:[.!]?$| · fix external api key$)/i;
-      if (r?.type === "result" && r.is_error === true && typeof r.result === "string" &&
-          (credit.test(r.result) || key.test(r.result))) process.exit(0);
+      if (r?.type !== "result" || r.is_error !== true || typeof r.result !== "string") process.exit(1);
+      const apiError = r.result.match(/^api error: (400|401)(?:\s*[-:])?\s+([\s\S]+)$/i);
+      const status = apiError?.[1];
+      let message = apiError?.[2] ?? r.result;
+      if (apiError && message.startsWith("{")) message = JSON.parse(message)?.error?.message;
+      if (typeof message !== "string") process.exit(1);
+      if ((!status || status === "400") && /^(?:your )?credit balance is too low\b/i.test(message)) {
+        console.log("exhausted");
+        process.exit(0);
+      }
+      if ((!status || status === "401") && /^invalid api key(?:[.!]?$| · fix external api key$)/i.test(message)) {
+        console.log("key_invalid");
+        process.exit(0);
+      }
     } catch {}
     process.exit(1);
-  ' "$OUT" </dev/null >/dev/null 2>&1
+  ' "$OUT" </dev/null 2>/dev/null
 }
 REJECTED=""
 if [ "$RC" -ne 0 ]; then
   # only the error envelope's own result text counts: a denial or tool output elsewhere in the JSON may quote the phrase
-  REJECTED="$(provider_rejection)" || REJECTED=""
+  if [ "$STATION_CHAIN" = 1 ]; then REJECTED="$(station_provider_rejection)" || REJECTED=""
+  else REJECTED="$(provider_rejection)" || REJECTED=""; fi
 fi
 WHAT=""
 if [ -n "$REJECTED" ]; then
@@ -869,7 +884,6 @@ station_chain_after_rejection() {
   local account rc tried="$HIMMEL_API_ACCOUNT" all_rejected=1
   local rest="${ROLE_ACCTS#*"$HIMMEL_API_ACCOUNT"}"
   local -a accounts
-  station_provider_refused || return 0
   [ "$HIMMEL_API_ACCOUNT" = "${ROLE_ACCTS%%,*}" ] || all_rejected=0
   IFS=, read -ra accounts <<< "${rest#,}"
   for account in ${accounts[@]+"${accounts[@]}"}; do
@@ -877,7 +891,7 @@ station_chain_after_rejection() {
     if ! chain_pick "$account" strict >/dev/null; then all_rejected=0; continue; fi
     run_rotated_child "$account" "" "${#tried}" >"$OUT"
     rc=$?
-    if [ "$rc" -ne 6 ] || ! station_provider_refused; then
+    if [ "$rc" -ne 6 ] || ! station_provider_rejection >/dev/null; then
       cat "$OUT"
       exit "$rc"
     fi

@@ -2729,8 +2729,10 @@ test('operator opt-in allows judge, critic and eval to use sub only after both A
     const f = fixture();
     stationGrant(f.dir);
     native(f, 10);
+    const error = kind === 'eval' ? JSON.stringify({ type: 'result', is_error: true,
+      result: 'API Error: 400 - {"error":{"message":"Your credit balance is too low to access the Anthropic API."}}' }) : DEAD;
     const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: kind, HIMMEL_API_FALLBACK: undefined,
-      STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+      STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: error, STUB_FB_OUT: FB_OK });
     assert.equal(r.status, 0, `${kind}: ${r.stderr}`);
     assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
     assert.equal(fbCalls(f), 1);
@@ -2760,7 +2762,7 @@ test('a caller-controlled node on PATH cannot grant subscription fallback', () =
   native(f, 10);
   const bin = join(f.dir, 'path-override');
   mkdirSync(bin);
-  writeFileSync(join(bin, 'node'), `#!/bin/bash\ncase "$1" in */station-fallback.mjs) exit 0 ;; esac\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
+  writeFileSync(join(bin, 'node'), `#!/bin/bash\ncase "${'${@: -1}'}" in */station-fallback.mjs) exit 0 ;; esac\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
   const r = chain(f, 'sub', { PATH: `${bin}:${f.env.PATH}`, HIMMEL_API_KIND: 'judge', ...FB_ON, STUB_FB_OUT: FB_OK });
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /refused: HIMMEL_API_CHAIN names sub/);
@@ -2790,6 +2792,23 @@ test('operator opt-in does not treat an unrelated failure quoting a provider ref
   const r = chain(f, 'A,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined, STUB_RC: '1',
     STUB_OUT: JSON.stringify({ type: 'result', is_error: true, result: 'Tool output included "Invalid API key".' }),
     STUB_FB_OUT: FB_OK });
-  assert.notEqual(r.status, 0, r.stderr);
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('a budget skip between provider refusals keeps the remaining API account available and sub ineligible', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  f.config.enforce_budget = true;
+  f.config.accounts.C = { ...f.config.accounts.B, organization_id: 'org-c', cycle_id: 'cycle-c', key_id: 'key-c' };
+  f.snapshot.accounts.C = { ...f.snapshot.accounts.B, organization_id: 'org-c', cycle_id: 'cycle-c' };
+  f.config.accounts.B.cap_usd = '0.05';
+  f.save();
+  writeFileSync(join(f.dir, 'key-C.env'), 'ANTHROPIC_API_KEY=sk-ant-dummy-account-c-key-CCCC\n', { mode: 0o600 });
+  const r = chain(f, 'A,B,C,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined,
+    STUB_DEAD_TAILS: 'AAAA,CCCC', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 6, r.stderr);
+  assert.deepEqual(keysUsed(f), ['AAAA', 'CCCC']);
   assert.equal(fbCalls(f), 0);
 });
