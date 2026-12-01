@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "What each harness loads at turn 0, probed with canary strings in the scratch repo files and the Claude project memory file. A row whose note says no canary rests on the harness's own report or listing, and the other user-level rows rest on the harness naming the file. A row's class is repo (a tracked path), station (user-scope or auto-memory) or injected (station facts by id; none exist yet). Paths under sub/ stand for any directory below the launch directory.",
+  "about": "What each harness loads at turn 0, probed with canary strings in the scratch repo files, the Claude project memory file and the two rules files of the scratch Gemini home that stand for the ~/.gemini rows. A row whose note says no canary rests on the harness's own report or listing, and the other user-level rows rest on the harness naming the file. A row's class is repo (a tracked path), station (user-scope or auto-memory) or injected (station facts by id; none exist yet). Paths under sub/ stand for any directory below the launch directory.",
   "harnesses": {
     "claude": {
       "probes": [
