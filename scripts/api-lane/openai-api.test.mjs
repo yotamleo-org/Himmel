@@ -253,6 +253,42 @@ test('a 500 that echoes the key is redacted, one line, and leaves the reservatio
   assert.equal(onlyJob(f.readLedger()).status, 'unknown');
 }));
 
+const G_KEY = ['AIza', 'Sy', 'x'.repeat(33)].join('');
+const G_TOKEN = ['ya29', 'z'.repeat(20), 'z_z-z'].join('.');
+test('a 500 that echoes a Google key or OAuth token is redacted', () => withFixture({
+  responder: () => [500, { error: { message: `boom ${G_KEY} and ${G_TOKEN} end` } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] and \[redacted\] end; /);
+  assert.ok(!r.stderr.includes(G_KEY) && !r.stderr.includes(G_TOKEN));
+}));
+
+const G_KEY_SK = ['AIza', 'q'.repeat(8), 'sk-', 'q'.repeat(24)].join('');
+test('a Google key holding an sk- run is redacted whole', () => withFixture({
+  responder: () => [500, { error: { message: `boom ${G_KEY_SK} end` } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] end; /);
+}));
+
+const SK_KEY_G = ['sk-', 'abc', 'AIza', 'q'.repeat(24)].join('');
+test('an sk- key holding a Google-shaped run is redacted whole', () => withFixture({
+  responder: () => [500, { error: { message: `boom ${SK_KEY_G} end` } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] end; /);
+}));
+
+for (const [label, head] of [['sk-', ['sk-', 'q'.repeat(12)].join('')], ['AIza', ['AIza', 'q'.repeat(24)].join('')]]) {
+  test(`an OAuth token glued after an ${label} run is redacted whole`, () => withFixture({
+    responder: () => [500, { error: { message: `boom ${head}${G_TOKEN} end` } }],
+  }, async (f) => {
+    const r = await f.run(args());
+    assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] end; /);
+  }));
+}
+
 test('a 400 is settled at zero', () => withFixture({
   responder: () => [400, { error: { message: 'bad request' } }],
 }, async (f) => {
