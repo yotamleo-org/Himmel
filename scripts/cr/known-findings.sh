@@ -234,7 +234,8 @@ const git = (...a) => require("child_process").spawnSync("git", a, { cwd: ROOT, 
 let revs = null;
 const existsAtDiffTip = (p) => {
   revs = revs || git("rev-parse", process.env.RANGE).stdout.trim().split("\n");
-  return revs.length > 1 ? git("cat-file", "-e", `${revs[0]}:${p}`).status === 0 : fs.existsSync(path.join(ROOT, p));
+  const tip = revs.some((r) => r.startsWith("^")) ? revs[0] : revs[1];
+  return tip ? git("cat-file", "-e", `${tip}:${p}`).status === 0 : fs.existsSync(path.join(ROOT, p));
 };
 const isPrefixedTestScript = (f) => /(^|\/)test[-_][^/]*\.(sh|ps1|py|mjs|js|ts)$/.test(f);
 const isLibraryWithOwnSuite = (f) => existsAtDiffTip(f.replace(/\.([^./]+)$/, ".test.$1"));
