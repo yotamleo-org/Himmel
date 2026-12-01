@@ -1975,6 +1975,7 @@ underfill_wake() {
         fi
         printf '%s\n' "$sum" > "$pool_sig_file" 2>/dev/null
     fi
+    if ride_enabled && [ -f "$housekeeping_file" ]; then ride_buffer_set "$ride_kind_awk" -v k=pool-unresolved && ride_since_fix; fi
     pool_block_print "$blk"
 }
 pool_shown_file="$inbox.wait.pool-shown"; pool_block_file="$inbox.wait.pool-block"

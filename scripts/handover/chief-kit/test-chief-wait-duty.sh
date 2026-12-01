@@ -985,6 +985,20 @@ if want RD2; then
     pool_off
 fi
 
+if want RD10; then
+    pool_on
+    reset 'RD10 a pool block that wakes drops the queued capacity=ok line'; lists ""
+    printf 'pool-unresolved capacity=ok pool=1/0/0/1 queued-before\n' > "$inbox.wait.housekeeping"
+    printf 'seen\n' > "$inbox.wait.poolhk"
+    rt | sed 's/capacity=ok/capacity=UNDERFILLED:1/' > "$STUB/tick.line"
+    start
+    if finish 150; then
+        contains 'RD10 the pool block wakes' "$OUT" 'WAKE pool-unresolved capacity=UNDERFILLED:1'
+        lacks 'RD10 the queued capacity=ok line is not carried beside it' "$OUT" 'queued-before'
+    else fail 'RD10 no pool wake'; fi
+    pool_off
+fi
+
 if want RD3; then
     reset 'RD3 a Telegram line'; lists ""; rt > "$STUB/tick.line"
     start; settle || fail 'RD3 telegram: the first pass did not end'
@@ -1109,7 +1123,8 @@ if want RD6; then
     unset CHIEF_WAIT_ARM_SEC
     reset 'RD6 an underfilled pool line stays after poolhk goes'; lists ""; rt > "$STUB/tick.line"
     printf 'pool-unresolved capacity=UNDERFILLED:1 pool=0/7 x\n' > "$inbox.wait.housekeeping"; date +%s > "$inbox.wait.housekeeping.since"
-    start; tick_wait 2 || true
+    start; tick_wait 2 || fail 'RD6 an underfilled pool line: the second sample did not end'
+    check 'RD6 an underfilled pool line: the waiter is still waiting' yes "$(alive)"
     contains 'RD6 an underfilled pool line stays after poolhk goes' "$(hk)" 'pool-unresolved capacity=UNDERFILLED:1'
     stop
     unset CHIEF_WAIT_STREAM_SERVICE
