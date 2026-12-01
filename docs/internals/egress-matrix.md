@@ -67,7 +67,7 @@ Semantics.)*
   Batch and eval are ways of running inference on the same public code:
   callers evaluate those operations with purpose `inference`. They are not
   new purpose IDs, and the evaluator does not translate literal `batch` or
-  `eval` inputs. Those unknown purpose strings are denied. Training and
+  `eval` inputs. Those unknown purpose strings are denied. Extraction, training and
   fine-tuning are not inference and stay closed on all four routes.
   Each allow is followed by a same-provider, `himmel-code`-only fallback deny
   before the existing public-code wildcard. Every other or unknown purpose
