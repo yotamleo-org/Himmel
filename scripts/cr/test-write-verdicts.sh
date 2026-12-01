@@ -286,7 +286,7 @@ absent 'SWEEP \[' "$tmp/err22b.txt" || { echo "FAIL: T22b a covered finding was 
 ( cd "$repo" && printf 'VERDICT [t22-2] = agreed\n' | bash "$SCRIPT" prior-blocking --branch feat/t22 ) 2>"$tmp/err22c.txt"
 absent 'SWEEP \[' "$tmp/err22c.txt" || { echo "FAIL: T22c prior-blocking named a sweep (only the step-4 aggregate write does)"; fail=1; }
 
-vb_files() { for d in cr-prior-blocking cr-aggregate-verdicts cr-class-sweeps; do if [ -f "$git_dir/$d/$1" ]; then sha256sum < "$git_dir/$d/$1"; else echo "missing $d"; fi; done; }
+vb_files() { for d in cr-prior-blocking cr-aggregate-verdicts cr-class-sweeps; do if [ -f "$git_dir/$d/$1" ]; then sha256sum < "$git_dir/$d/$1" || echo "failed $d"; else echo "missing $d"; fi; done; }
 ( cd "$repo" \
   && printf 'VERDICT [codex-1] = agreed\nVERDICT [codex-2] = disproved\n' | bash "$SCRIPT" prior-blocking --branch feat/t23a \
   && printf 'SWEEP [codex-1@abc1234] class=x :: sites=a.sh:1, b.sh:4\nSWEEP [codex-2@abc1234] class=y :: single-site search=git grep -n y\n' | bash "$SCRIPT" sweep --branch feat/t23a \
@@ -306,8 +306,8 @@ B23
 ( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23b --from-file "$tmp/batch23.txt" ) 2>"$tmp/err23.txt"
 check "$?" "0" "T23 batch rc"
 check "$(vb_files feat/t23b)" "$(vb_files feat/t23a)" "T23 batch files are byte-identical to the separate calls"
-absent 'missing' <(vb_files feat/t23a) || { echo "FAIL: T23 the separate-call baseline is missing a file"; fail=1; }
-absent 'missing' <(vb_files feat/t23b) || { echo "FAIL: T23 the batch is missing a file"; fail=1; }
+absent 'missing\|failed' <(vb_files feat/t23a) || { echo "FAIL: T23 the separate-call baseline is missing a file"; fail=1; }
+absent 'missing\|failed' <(vb_files feat/t23b) || { echo "FAIL: T23 the batch is missing a file"; fail=1; }
 check "$(wc -l <"$git_dir/cr-class-sweeps/feat/t23b" | tr -d ' ')" "2" "T23 both sweep lines landed"
 
 printf '@prior-blocking\n@aggregate\n' >"$tmp/batch23b.txt"
@@ -340,5 +340,11 @@ check "$?" "2" "T23d a nested batch section is refused"
 ( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23e ) 2>/dev/null </dev/null
 check "$?" "2" "T23d a batch with no input and no sections is refused"
 [ ! -e "$git_dir/cr-prior-blocking/feat/t23e" ] || { echo "FAIL: T23d a refused batch wrote a file"; fail=1; }
+git -C "$repo" checkout -q --detach
+printf '@prior-blocking\nVERDICT [x-1] = agreed\n' >"$tmp/batch23g.txt"
+( cd "$repo" && bash "$SCRIPT" batch --from-file "$tmp/batch23g.txt" ) 2>/dev/null
+check "$?" "2" "T23e a batch on a detached HEAD without --branch is refused"
+git -C "$repo" checkout -q main
+[ -z "$(find "$git_dir/cr-prior-blocking" -newer "$tmp/batch23g.txt" -type f 2>/dev/null)" ] || { echo "FAIL: T23e a detached batch wrote a file"; fail=1; }
 
 [ "$fail" -eq 0 ] && echo "PASS test-write-verdicts" || exit 1

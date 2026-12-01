@@ -2020,6 +2020,12 @@ check "an unknown kind leaves the ledger untouched, rows before it included" "$(
 printf '%s\n' '["","--head","FBH1"]' > "$OPSB"
 CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>"$tmp/batch-kind.err"
 check "a batch row with an empty kind is refused" "$?" "2"
+bash "$LA" 'amend rekey' --head FBH1 2>/dev/null
+check "a kind that joins two valid kinds is refused as a call" "$?" "2"
+bash "$LA" '' --head FBH1 2>/dev/null
+check "an empty kind is refused as a call" "$?" "2"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file 2>/dev/null
+check "--ops-file with no value is the usage error" "$?" "2"
 check "the empty-kind refusal names the line of the bad row" "$(grep -c 'malformed batch row at line 1' "$tmp/batch-kind.err")" "1"
 printf '%s\n' '["batch","--ops-file","x"]' > "$OPSB"
 CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>/dev/null

@@ -16,6 +16,11 @@
 #
 # Usage:
 #   bash scripts/cr/write-verdicts.sh <prior-blocking|aggregate|sweep> [--branch <branch>] [--from-file <path>]
+#   bash scripts/cr/write-verdicts.sh batch [--branch <branch>] [--from-file <path>] [--check]
+#     The input is the same lines under @prior-blocking, @aggregate and @sweep
+#     header lines. Each section is written as its single call writes it, in
+#     file order, after every section passed the check; --check validates
+#     without writing.
 #   Verdict lines come from STDIN by default, or from --from-file <path> when
 #   given (the guard's regex-matched inline heredoc/`<`
 #   redirect shapes were cut after repeated real bypasses — see

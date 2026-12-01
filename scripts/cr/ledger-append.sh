@@ -113,7 +113,8 @@ while [ $# -gt 0 ]; do case "$1" in
   --hit) hit_pairs="$hit_pairs$2"$'\n'; shift 2;;
   --attempt) attempt_num="$2"; shift 2;; --duration-secs) duration_secs="$2"; shift 2;;
   --batch-file) batch_file="$2"; shift 2;;
-  --ops-file) ops_file="$2"; shift 2;;
+  --ops-file) [ $# -ge 2 ] || { echo "ledger-append.sh: --ops-file requires a path" >&2; exit 2; }
+    ops_file="$2"; shift 2;;
   --target-head) target_head="$2"; shift 2;; --disposition) disposition="$2"; shift 2;;
   --source) source="$2"; shift 2;; --attest) attest="$2"; shift 2;;
   --pr) pr="$2"; shift 2;; --mac) mac="$2"; shift 2;;
