@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test, spyOn } from "bun:test";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, symlinkSync, unlinkSync, renameSync, statSync, cpSync, utimesSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, symlinkSync, unlinkSync, renameSync, statSync, linkSync, cpSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename, resolve } from "node:path";
 import { classify } from "./router";
@@ -4200,6 +4200,35 @@ test("S2 round-six refusal followed by a critic-only round allows a fold of reop
   expect((await overrideOf(t.specs, "M2")).code).toBe(0);
 });
 
+test("S2 restore replaces a tracked symlink and removes a new one without following their target", async () => {
+  const t = await roundTree(MAJOR, []);
+  const original = readFileSync(t.a, "utf8");
+  const target = join(t.r, "outside-scope");
+  writeFileSync(target, "untouched\n");
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  unlinkSync(t.a);
+  symlinkSync(target, t.a);
+  const added = join(t.dir, `${CAP_KEY}-extra.md`);
+  symlinkSync(target, added);
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(lstatSync(t.a).isFile()).toBe(true);
+  expect(readFileSync(t.a, "utf8")).toBe(original);
+  expect(existsSync(added)).toBe(false);
+  expect(readFileSync(target, "utf8")).toBe("untouched\n");
+});
+
+test("S2 restore retains unchanged hard links and the mode of a changed file", async () => {
+  const t = await roundTree(MAJOR, []);
+  const alias = join(t.r, "plan-alias");
+  linkSync(t.plan, alias);
+  chmodSync(t.a, 0o600);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  s2Append(t.a, 1);
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(statSync(t.plan).ino).toBe(statSync(alias).ino);
+  expect(statSync(t.a).mode.toString(8)).toBe("100600");
+});
+
 test("S2 shared critical opener leaves each closure pack with its own named findings", async () => {
   const t = await roundTree(["- **S1** (minor; operator-critical: spend-grant) spec finding"], ["- **P1** (minor) plan finding"]);
   decide(t.specs, 7376, `${CAP_KEY} operator: ${SPEND}\n`);
@@ -4212,6 +4241,10 @@ test("S2 shared critical opener leaves each closure pack with its own named find
     return [...new Set([...pack.out.matchAll(/^- \*\*(\w+)\*\*/gm)].map(match => match[1]))];
   };
   expect([await ids("spec"), await ids("plan")]).toEqual([["S1"], ["P1"]]);
+  const writer = await s2Pack(t, "--writer");
+  expect(writer.err).toBe("");
+  expect(writer.out).toContain("- **S1** (minor; operator-critical: spend-grant) spec finding");
+  expect(writer.out).toContain(SPEND);
 });
 
 test("R-pack-sha: closure-pack prints the marker, the open blocking findings, the sha of the md and the html round 5 sealed, and the diff of each against its snapshot; a clean round 5 gives T1", async () => {

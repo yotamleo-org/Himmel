@@ -13,7 +13,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { hostname, homedir } from "node:os";
 import { briefTextCounted, protectedRanges } from "./key-brief";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
-import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, rename, rm, rmdir, realpath, appendFile } from "node:fs/promises";
+import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, chmod, rename, rm, rmdir, realpath, appendFile } from "node:fs/promises";
 import { appendIfExists, atomicWrite, defaultRoot } from "./bus";
 import { loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
@@ -885,19 +885,27 @@ function foldReclass(rows: LedgerRow[]): { rows: LedgerRow[]; invalid: string[] 
 // while the first still awaits its own file work would otherwise never let the first finish.
 let ledgerTurn: Promise<unknown> = Promise.resolve();
 function withLedgerLock<T>(specs: string, key: string, fn: () => Promise<T>): Promise<T> {
-  const run = ledgerTurn.then(() => flockedLedger(specs, key, fn));
+  return queueLedgerLock(() => flockedLedger(specs, key, fn));
+}
+function queueLedgerLock<T>(fn: () => Promise<T>): Promise<T> {
+  const run = ledgerTurn.then(fn);
   ledgerTurn = run.catch(() => {});
   return run;
 }
 async function flockedLedger<T>(specs: string, key: string, fn: () => Promise<T>): Promise<T> {
   await mkdir(ledgerDirOf(specs), { recursive: true });
+  return flockLedgerPath(join(ledgerDirOf(specs), ledgerEntryNames(key).lock), "a", key, fn);
+}
+async function flockLedgerPath<T>(path: string, mode: "a" | "r", key: string, fn: () => Promise<T>): Promise<T> {
   const { dlopen } = await import("bun:ffi");
   const libc = dlopen(process.platform === "darwin" ? "libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });
-  const lock = await open(join(ledgerDirOf(specs), ledgerEntryNames(key).lock), "a");
   try {
-    if (libc.symbols.flock(lock.fd, 2) !== 0) throw new Error(`${key}: cannot lock its round ledger`);
-    return await fn();
-  } finally { await lock.close(); libc.close(); }
+    const lock = await open(path, mode);
+    try {
+      if (libc.symbols.flock(lock.fd, 2) !== 0) throw new Error(`${key}: cannot lock its round ledger`);
+      return await fn();
+    } finally { await lock.close(); }
+  } finally { libc.close(); }
 }
 
 async function createNew(path: string, data: string | Uint8Array, made: string[]): Promise<boolean> {
@@ -2202,7 +2210,7 @@ function closureRound(key: string, rows: Rows, kind: Kind): number {
   return r;
 }
 
-async function closureFiles(specs: string, key: string): Promise<string[]> {
+async function closureFiles(specs: string, key: string, restoring = false): Promise<string[]> {
   const files: string[] = [];
   for (const dir of closureSourceDirs(specs)) {
     const names = await listDir(dir);
@@ -2211,7 +2219,7 @@ async function closureFiles(specs: string, key: string): Promise<string[]> {
       const path = join(dir, name);
       const info = await lstat(path);
       if (info.isDirectory()) continue;
-      if (!info.isFile()) throw new Error(`closure-pack: ${path} is not a regular file`);
+      if (!info.isFile() && !(restoring && info.isSymbolicLink())) throw new Error(`closure-pack: ${path} is not a regular file`);
       files.push(path);
     }
   }
@@ -2272,6 +2280,31 @@ function closureWriterPaths(specs: string, files: string[], rows: Rows, kinds: K
   return { editable: [...editable], verdicts: [...verdicts] };
 }
 
+function openerFinding(rows: Rows, id: string, sha: unknown, kinds: Kind[]) {
+  const hit = findingsNamed(rows, id).find(f => kinds.includes(f.kind) && f.return_sha === sha);
+  return hit && { id, severity: String(hit.f.severity), verdict_path: hit.verdict_path, return_sha: hit.return_sha };
+}
+
+async function closureWriterBlock(key: string, kind: Kind, rows: Rows, kinds: Kind[], round: number, editable: string[]): Promise<string> {
+  const out = [`CLOSURE-FIX ${key} ${kind} r${round}`, "", "## open blocking findings"];
+  const findings = openBlocking(rows).filter(b => kinds.includes(b.kind));
+  const decisions = rows.checked.openers.filter(o => o.round === round && o.kinds.some(k => kinds.includes(k)));
+  const blocks = new Map<string, Parameters<typeof sealedBlock>[0]>(findings.map(f => [`${f.id}@${f.return_sha}`, f]));
+  for (const { row } of decisions) {
+    const refs = Array.isArray(row.findings) ? row.findings : [row];
+    for (const ref of refs) {
+      const finding = openerFinding(rows, String(ref.id), ref.return_sha, kinds);
+      if (finding) blocks.set(`${finding.id}@${finding.return_sha}`, finding);
+    }
+  }
+  for (const finding of blocks.values()) out.push(await sealedBlock(finding));
+  for (const { row } of decisions) {
+    if (typeof row.quote === "string") out.push(`Decision ${row.decision}: ${row.quote}`);
+  }
+  out.push("", "## editable paths", ...editable);
+  return `${out.join("\n")}\n`;
+}
+
 async function closureWriter(specs: string, key: string, kind: Kind): Promise<string> {
   const dir = ledgerDirOf(specs);
   if (await realpath(dir) !== dir) throw new Error(`closure-pack: ${dir} is not canonical`);
@@ -2286,12 +2319,7 @@ async function closureWriter(specs: string, key: string, kind: Kind): Promise<st
   const sealed = distinctFiles(sameRound.flatMap(k => roundBefore(rows, k, round).sealed));
   await closureBaseline(specs, key, files, sealed, round);
   const { editable, verdicts } = closureWriterPaths(specs, files, rows, kinds, round);
-  const out = [`CLOSURE-FIX ${key} ${kind} r${round}`, "", "## open blocking findings"];
-  for (const finding of openBlocking(rows).filter(b => kinds.includes(b.kind))) out.push(await sealedBlock(finding));
-  for (const { row } of rows.checked.openers.filter(o => o.round === round && o.kinds.some(k => kinds.includes(k)))) {
-    if (typeof row.quote === "string") out.push(`Decision ${row.decision}: ${row.quote}`);
-  }
-  out.push("", "## editable paths", ...editable);
+  const block = await closureWriterBlock(key, kind, rows, kinds, round, editable);
   const preimage: ClosureHashes = {};
   for (const path of files) {
     const bytes = await readFile(path);
@@ -2303,7 +2331,7 @@ async function closureWriter(specs: string, key: string, kind: Kind): Promise<st
   }
   const scope: ClosureScope = { key, round, editable, verdicts, preimage, counted: null };
   await atomicWrite(closureScopePath(specs, key), `${JSON.stringify(scope)}\n`);
-  return `${out.join("\n")}\n`;
+  return block;
 }
 
 const changedClosurePaths = (before: ClosureHashes, after: ClosureHashes) =>
@@ -2344,7 +2372,7 @@ async function countClosure(specs: string, scope: ClosureScope): Promise<Closure
 }
 
 async function restoreClosure(specs: string, scope: ClosureScope): Promise<void> {
-  const files = await closureFiles(specs, scope.key);
+  const files = await closureFiles(specs, scope.key, true);
   const originals = new Map<string, Uint8Array>();
   for (const [path, sum] of Object.entries(scope.preimage)) {
     if (await realpath(dirname(path)) !== dirname(path)) throw new Error(`closure-pack: ${dirname(path)} is not canonical`);
@@ -2352,17 +2380,25 @@ async function restoreClosure(specs: string, scope: ClosureScope): Promise<void>
     if (sha256(bytes) !== sum) throw new Error(`snapshot ${sum} was edited`);
     originals.set(path, bytes);
   }
-  for (const [path, bytes] of originals) {
-    const tmp = `${path}.${randomUUID()}.tmp`;
-    const made: string[] = [];
-    try {
-      if (!await createNew(tmp, bytes, made)) throw new Error(`closure-pack: ${tmp} already exists`);
-      await rename(tmp, path);
-    } finally {
-      for (const p of made) await rm(p, { force: true });
-    }
-  }
+  for (const [path, bytes] of originals) await restoreClosureFile(path, bytes);
   for (const path of files.filter(p => !originals.has(p))) await unlink(path);
+}
+
+async function restoreClosureFile(path: string, bytes: Uint8Array): Promise<void> {
+  const info = await lstat(path).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  });
+  if (info?.isFile() && (await readFile(path)).equals(bytes)) return;
+  const tmp = `${path}.${randomUUID()}.tmp`;
+  const made: string[] = [];
+  try {
+    if (!await createNew(tmp, bytes, made)) throw new Error(`closure-pack: ${tmp} already exists`);
+    if (info?.isFile()) await chmod(tmp, info.mode);
+    await rename(tmp, path);
+  } finally {
+    for (const p of made) await rm(p, { force: true });
+  }
 }
 
 async function buildClosurePack(specs: string, key: string, kind: Kind, rows: Rows, r: number): Promise<string> {
@@ -2372,8 +2408,8 @@ async function buildClosurePack(specs: string, key: string, kind: Kind, rows: Ro
   const named = new Set<string>();
   for (const b of openBlocking(rows).filter(b => b.kind === kind)) { named.add(b.id); out.push(await sealedBlock(b)); }
   for (const c of rows.checked.openers.filter(o => o.round === r && o.kinds.includes(kind) && o.row.row === "critical").map(o => o.row)) {
-    const f = findingsNamed(rows, String(c.id)).find(h => h.kind === kind && h.return_sha === c.return_sha);
-    if (!named.has(String(c.id)) && f) out.push(await sealedBlock({ id: String(c.id), severity: String(f.f.severity), verdict_path: f.verdict_path, return_sha: f.return_sha }));
+    const f = openerFinding(rows, String(c.id), c.return_sha, [kind]);
+    if (f && !named.has(f.id)) out.push(await sealedBlock(f));
   }
   for (const x of owedOf(rows).filter(x => x.kind === kind && Number(x.row.opens) === r)) {
     const f = findingsNamed(rows, String(x.row.id)).find(h => h.return_sha === x.row.return_sha);
@@ -2393,15 +2429,11 @@ async function buildClosurePack(specs: string, key: string, kind: Kind, rows: Ro
 }
 
 export async function closurePack(specs: string, key: string, kind: Kind, mode?: string): Promise<string> {
-  if (!mode && !await readClosureScope(specs, key)) {
-    const rows = await loadLedger(specs, key);
-    return buildClosurePack(specs, key, kind, rows, closureRound(key, rows, kind));
-  }
-  return withLedgerLock(specs, ".closure-scope", async () => {
+  return queueLedgerLock(() => flockLedgerPath(ledgerDirOf(specs), "r", key, async () => {
     if (mode === "--writer") return closureWriter(specs, key, kind);
     const scope = await readClosureScope(specs, key);
-    if (!scope) throw new Error(`closure-pack: ${key} has no live closure scope`);
     if (mode === "--restore" || mode === "--after-check") {
+      if (!scope) throw new Error(`closure-pack: ${key} has no live closure scope`);
       if (mode === "--restore") await restoreClosure(specs, scope);
       else verifyClosureHashes(scope, await closureHashes(specs, key), scope.verdicts);
       await unlink(closureScopePath(specs, key));
@@ -2409,13 +2441,14 @@ export async function closurePack(specs: string, key: string, kind: Kind, mode?:
     }
     const rows = await loadLedger(specs, key);
     const round = closureRound(key, rows, kind);
+    if (!scope) return buildClosurePack(specs, key, kind, rows, round);
     if (scope.round !== round) throw new Error(`closure-pack: live scope is for round ${scope.round}, not ${round}; use --restore`);
     const counted = await countClosure(specs, scope);
     const pack = await buildClosurePack(specs, key, kind, rows, round);
     verifyClosureHashes({ ...scope, counted }, await closureHashes(specs, key), []);
     if (!scope.counted) await atomicWrite(closureScopePath(specs, key), `${JSON.stringify({ ...scope, counted })}\n`);
     return pack;
-  });
+  }));
 }
 
 export async function foldList(specArg: string, specsArg?: string): Promise<string[]> {
