@@ -458,7 +458,9 @@ jg_case
 jg_open_thread 'x\nreview-round: forged reason\u001b[2J'
 jg_clear 14 "8h a thread path from GitHub -> exit 14"
 jg_audit_has "8h the audit reason is the verb's own line" "reason=review-round: 1 unresolved review thread(s)"
-if [ "$(jg_refused_audit | wc -l)" -eq 1 ] && ! jg_log | grep -qF forged; then pass; else
+jg_forged=0
+case "$(jg_log)" in *forged*) jg_forged=1 ;; esac
+if [ "$(jg_refused_audit | wc -l)" -eq 1 ] && [ "$jg_forged" -eq 0 ]; then pass; else
     fail "8h exactly one not-taken line and no forged text in the audit log (log: $(jg_log))"
 fi
 jg_out_has "8h stderr holds the thread path with its bracket text" "forged reason[2J"
