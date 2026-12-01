@@ -375,6 +375,14 @@ sfx_run() { # <case dir> <model> -> the dry-run argv line
 }
 contains     "suffix: claude-opus-4-6 gets [1m]"                "$(sfx_run opus46 claude-opus-4-6)" "claude-opus-4-6[1m]"
 contains     "suffix: claude-sonnet-4-6 gets [1m]"              "$(sfx_run sonnet46 claude-sonnet-4-6)" "claude-sonnet-4-6[1m]"
+eff_run() {
+  local d="$tmp/eff-$1"; mk_stub "$d" 1 alive
+  env -u WORKER_SESSION_EFFORT_FLAG ${2:+WORKER_SESSION_EFFORT_FLAG="$2"} KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_LOCK_DIR="$d/locks" HEADED_ARM_PROC="$d/proc" \
+    bash "$SCRIPT" --dry-run "HIMMEL-eff-$1" "doc.md" "$d/signal-never" "$PAST" "$d/log" claude-sonnet-5-5 1m 2>&1
+}
+contains     "effort flag: WORKER_SESSION_EFFORT_FLAG=high puts --effort high on the argv" "$(eff_run on high)" "--effort high"
+not_contains "effort flag: with it unset the argv carries no --effort"                    "$(eff_run off '')" "--effort"
+contains     "effort flag: with it unset the argv is the one built today"                 "$(eff_run off2 '')" "claude-sonnet-5-5"
 # A bare launch must prove the launcher ran (argv carries --autocompact auto),
 # else an early failure with no model argv would pass as "suffix omitted".
 bare_launch() { # <label> <case> <model>
@@ -1845,7 +1853,7 @@ wait_record "$d36f" || true
 if [ "$(sed 's/session\.[A-Za-z0-9]*/session.X/' "$d36f/record.unset")" = "$(sed 's/session\.[A-Za-z0-9]*/session.X/' "$d36f/record")" ] && [ -s "$d36f/record" ]; then echo "ok - 36f LINES unset vs '': terminal argv byte-identical"
 else echo "FAIL - 36f LINES unset vs '': terminal argv differs"; fails=$((fails+1)); fi
 not_contains "36f LINES '': no empty argv element" "$(grep -Fx "''" "$d36f/record" 2>/dev/null || true)" "''"
-check "36f LINES '': argv element count includes launch-context scrub and the subagent caps" "$(wc -l < "$d36f/record" | tr -d ' ')" "49"
+check "36f LINES '': argv element count includes launch-context scrub and the subagent caps" "$(wc -l < "$d36f/record" | tr -d ' ')" "51"
 
 # 36e: the spaced value reaches the terminal argv as ONE element.
 d36e="$tmp/c36e"; mk_lines_stub "$d36e" "HIMMEL-lines36e"

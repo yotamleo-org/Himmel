@@ -305,7 +305,36 @@ contains "W14 the refusal names the account variable" "$out" "WORKER_SESSION_API
 rc=0; out="$(WORKER_SESSION_API_LANE=on WORKER_SESSION_API_ACCOUNT=E dry)" || rc=$?
 check "W14 an account outside A-D and auto refuses (exit 2)" "$rc" "2"
 
+rc=0; out="$(WORKER_SESSION_EFFORT=high dry)" || rc=$?
+check "W16 a native launch with an asked effort: exit 0" "$rc" "0"
+contains "W16 the effort flag reaches the worker" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
+contains "W16 the effort field fact reaches the worker" "$out" "HIMMEL_ROUTE_EFFORT_FIELD=1"
+not_contains "W16 the worker environment has no CLAUDE_CODE_EFFORT_LEVEL" "$out" "CLAUDE_CODE_EFFORT_LEVEL="
+out="$(CLAUDE_CODE_EFFORT_LEVEL=xhigh WORKER_SESSION_EFFORT=high dry)"
+contains "W16 a parent shell's effort variable is the value propagated as the flag" "$out" "WORKER_SESSION_EFFORT_FLAG=xhigh"
+not_contains "W16 ... and it does not reach the worker as a variable" "$out" "CLAUDE_CODE_EFFORT_LEVEL="
+out="$(HEADED_ARM_LAUNCHER_ENV='CLAUDE_CODE_EFFORT_LEVEL=medium' WORKER_SESSION_EFFORT=high dry)"
+contains "W16 a preset launcher token's value is the one propagated as the flag" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
+not_contains "W16 ... and the preset token is dropped" "$out" "CLAUDE_CODE_EFFORT_LEVEL="
+out="$(WORKER_SESSION_LANE=claudex dry)"
+contains "W16 a claudex launch still exports the variable at xhigh" "$out" "CLAUDE_CODE_EFFORT_LEVEL=xhigh"
+not_contains "W16 ... and propagates no effort flag" "$out" "WORKER_SESSION_EFFORT_FLAG="
+out="$(WORKER_SESSION_EFFORT_FLAG=stale HIMMEL_ROUTE_EFFORT_FIELD=stale HIMMEL_ROUTE_TRUST=stale HIMMEL_ROUTE_CLASS=stale HIMMEL_ROUTE_TICKET=stale HIMMEL_ROUTE_LEG=stale WORKER_SESSION_EFFORT=high dry)"
+contains "W16 a stale flag inherited from a worker is replaced by the fresh one" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
+not_contains "W16 ... and no stale value survives" "$out" "=stale"
+rc=0; out="$(WORKER_SESSION_EFFORT=medium HOME="$HOME" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-worker some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1)" || rc=$?
+contains "W16 a profiled launch also propagates the flag" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
+printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"high"}}\n' >"$HOME/.claude/settings.json"
+out="$(WORKER_SESSION_EFFORT=medium bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-worker some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1)"
+contains "W16 a user env pin under a profiled launch is reported as overridden by the empty key" "$out" "overrides that pin"
+out="$(WORKER_SESSION_EFFORT=medium dry)"
+contains "W16 a --no-profile launch keeps today's pin warning" "$out" "overrides the asked effort=medium"
+rm -f "$HOME/.claude/settings.json"
+
 names="$(bash -c '. "$1"; chief_context_worker_env_unset_names' _ "$HERE/../../lib/chief-context.sh")"
+for v in WORKER_SESSION_EFFORT_FLAG HIMMEL_ROUTE_EFFORT_FIELD HIMMEL_ROUTE_TRUST HIMMEL_ROUTE_CLASS HIMMEL_ROUTE_TICKET HIMMEL_ROUTE_LEG; do
+    check "W16 $v is on the scrub list" "$(printf '%s\n' "$names" | grep -cx "$v")" "1"
+done
 for v in HIMMEL_WORKER_CONTRACT HIMMEL_WORKER_CONTRACT_SHA256 HIMMEL_WORKER_RESTORE_DIR HIMMEL_WORKER_RESTORE_GATE; do
     check "W15 $v is stripped from a child launch" "$(printf '%s\n' "$names" | grep -cx "$v")" "1"
 done

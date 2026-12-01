@@ -124,7 +124,7 @@ exec "$HEADED_ARM" "\$@"
 SHIM_EOF
 chmod 755 "$d29/headed-arm-leak.sh"
 rc=0
-HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' HIMMEL_API_TOKEN=abc HIMMEL_MQTT_PASS=p1 HIMMEL_GITHUB_PAT=p2 \
+HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' WORKER_SESSION_EFFORT=medium HIMMEL_API_TOKEN=abc HIMMEL_MQTT_PASS=p1 HIMMEL_GITHUB_PAT=p2 \
   HIMMEL_PAT_RO=p3 HIMMEL_X_AUTH=p4 HIMMEL_SSH_KEY=p5 HIMMEL_DB_URL=p6 HIMMEL_EXAMPLE_BYPASS_OK=1 JIRA_PROJECT_KEY=HIMMEL \
   HEADED_ARM="$d29/headed-arm-leak.sh" \
   run_headless "$d29" "$tmp/repo29" "PROJ-3403-hl" --headless --profile worker-impl >/dev/null 2>&1 || rc=$?
@@ -137,6 +137,8 @@ contains "29c --headless: argv declares --permission-mode auto" "$rec29" "--perm
 contains "29d --headless: autocompact pin kept (worker-impl on Sonnet is 850000)" "$rec29" "--autocompact 850000"
 contains "29e --headless: session name kept" "$rec29" "-n PROJ-3403-hl"
 contains "29f --headless: profile settings still injected" "$rec29" "--settings $set29"
+contains "29f2 --headless: the asked effort rides the argv as --effort medium" "$rec29" "--effort medium"
+check "29f3 --headless: the leg settings file holds the empty effort key" "$(jq -r '(.env | has("CLAUDE_CODE_EFFORT_LEVEL")) and .env.CLAUDE_CODE_EFFORT_LEVEL == ""' "$set29" 2>/dev/null)" "true"
 check "29g --headless: konsole never called" "$([ -e "$d29/konsole-called" ] && echo called || echo none)" "none"
 # 29g2: the launching session's identity must not reach the background session. The child
 # env capture must exist before the negated grep means anything.
@@ -179,7 +181,7 @@ check "29y settings file: profile keys preserved" "$(jq -r 'keys | length > 1' "
 # hands the worker "1". Every other launch writes "" (29r above).
 d29z="$tmp/c29z"; mk_headless_stubs "$d29z" "PROJ-3403-hlz"; mkdir -p "$tmp/repo29z"
 rc=0
-HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 run_headless "$d29z" "$tmp/repo29z" "PROJ-3403-hlz" --headless --profile worker-impl >/dev/null 2>&1 || rc=$?
+HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 HIMMEL_MAINTAINER_ACTION='' run_headless "$d29z" "$tmp/repo29z" "PROJ-3403-hlz" --headless --profile worker-impl >/dev/null 2>&1 || rc=$?
 check "29z bypass-launched headless: exit 0" "$rc" "0"
 check "29z bypass-launched headless: bypass written as 1" "$(jq -r '.env.HIMMEL_HOOK_INTEGRITY_BYPASS_OK' "$tmp/c29z/PROJ-3403-hlz.leg-settings.json" 2>/dev/null)" "1"
 
@@ -508,19 +510,19 @@ LANES_JSON_EOF
 # 34a. A model matching a claude-tier row exports the registry's effort.
 out34a="$(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34a some/doc.md /tmp/nosig 99999999999 "$tmp/leg34a.log" claude-sonnet-5 2>&1)"
 lenv34a="$(printf '%s\n' "$out34a" | grep '^headed-arm-worker: lane=')"
-contains "34a a model with a tier row exports CLAUDE_CODE_EFFORT_LEVEL=medium" "$lenv34a" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "34a a model with a tier row exports WORKER_SESSION_EFFORT_FLAG=medium" "$lenv34a" "WORKER_SESSION_EFFORT_FLAG=medium"
 
 # 34b. A model matching no claude-tier row leaves it unset.
 out34b="$(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34b some/doc.md /tmp/nosig 99999999999 "$tmp/leg34b.log" gpt-6.1-sol 2>&1)"
 lenv34b="$(printf '%s\n' "$out34b" | grep '^headed-arm-worker: lane=')"
-not_contains "34b a model with no tier row leaves CLAUDE_CODE_EFFORT_LEVEL unset" "$lenv34b" "CLAUDE_CODE_EFFORT_LEVEL"
+not_contains "34b a model with no tier row leaves the effort flag unset" "$lenv34b" "WORKER_SESSION_EFFORT_FLAG"
 
 # 34c. An explicit CLAUDE_CODE_EFFORT_LEVEL already set in the launching
 # shell wins over the registry lookup - never silently overwritten.
 out34c="$(env -u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME WORKER_SESSION_REPO="$guarded_repo" HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL=xhigh bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34c some/doc.md /tmp/nosig 99999999999 "$tmp/leg34c.log" claude-sonnet-5 2>&1)"
 lenv34c="$(printf '%s\n' "$out34c" | grep '^headed-arm-worker: lane=')"
-contains "34c an ambient CLAUDE_CODE_EFFORT_LEVEL=xhigh survives the registry lookup" "$lenv34c" "CLAUDE_CODE_EFFORT_LEVEL=xhigh"
-not_contains "34c the registry's medium never overwrites the ambient value" "$lenv34c" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "34c an ambient CLAUDE_CODE_EFFORT_LEVEL=xhigh survives the registry lookup" "$lenv34c" "WORKER_SESSION_EFFORT_FLAG=xhigh"
+not_contains "34c the registry's medium never overwrites the ambient value" "$lenv34c" "WORKER_SESSION_EFFORT_FLAG=medium"
 
 # 34d. --lane claudex is untouched by this resolver: it keeps its own
 # WORKER_SESSION_EFFORT-sourced default, never lanes.json's per-model row.
@@ -540,21 +542,21 @@ rc34e=0
 out34e="$(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" WORKER_SESSION_EFFORT=high CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34e "$doc_tier_opus" /tmp/nosig 99999999999 "$tmp/leg34e.log" claude-opus-5-5 2>&1)" || rc34e=$?
 lenv34e="$(printf '%s\n' "$out34e" | grep '^headed-arm-worker: lane=')"
 check "34e dry run exits 0" "$rc34e" "0"
-contains "34e native WORKER_SESSION_EFFORT=high beats the registry's medium" "$lenv34e" "CLAUDE_CODE_EFFORT_LEVEL=high"
-not_contains "34e the registry's medium is not what propagates" "$lenv34e" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "34e native WORKER_SESSION_EFFORT=high beats the registry's medium" "$lenv34e" "WORKER_SESSION_EFFORT_FLAG=high"
+not_contains "34e the registry's medium is not what propagates" "$lenv34e" "WORKER_SESSION_EFFORT_FLAG=medium"
 
 rc34f=0
 out34f="$(env -u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME WORKER_SESSION_REPO="$guarded_repo" HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" WORKER_SESSION_EFFORT=high CLAUDE_CODE_EFFORT_LEVEL=xhigh bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34f "$doc_tier_opus" /tmp/nosig 99999999999 "$tmp/leg34f.log" claude-opus-5-5 2>&1)" || rc34f=$?
 lenv34f="$(printf '%s\n' "$out34f" | grep '^headed-arm-worker: lane=')"
 check "34f dry run exits 0" "$rc34f" "0"
-contains "34f an explicit CLAUDE_CODE_EFFORT_LEVEL=xhigh beats WORKER_SESSION_EFFORT=high" "$lenv34f" "CLAUDE_CODE_EFFORT_LEVEL=xhigh"
-not_contains "34f WORKER_SESSION_EFFORT does not displace the explicit value" "$lenv34f" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "34f an explicit CLAUDE_CODE_EFFORT_LEVEL=xhigh beats WORKER_SESSION_EFFORT=high" "$lenv34f" "WORKER_SESSION_EFFORT_FLAG=xhigh"
+not_contains "34f WORKER_SESSION_EFFORT does not displace the explicit value" "$lenv34f" "WORKER_SESSION_EFFORT_FLAG=high"
 
 rc34g=0
 out34g="$(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" WORKER_SESSION_EFFORT=bogus CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34g "$doc_tier_opus" /tmp/nosig 99999999999 "$tmp/leg34g.log" claude-opus-5-5 2>&1)" || rc34g=$?
 lenv34g="$(printf '%s\n' "$out34g" | grep '^headed-arm-worker: lane=')"
 check "34g dry run exits 0" "$rc34g" "0"
-contains "34g an unrecognised WORKER_SESSION_EFFORT falls through to the registry" "$lenv34g" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "34g an unrecognised WORKER_SESSION_EFFORT falls through to the registry" "$lenv34g" "WORKER_SESSION_EFFORT_FLAG=medium"
 
 # 34g1. An omitted model resolves the registry effort for the default model headed-arm.sh launches.
 lanes_fixture_default_high="$tmp/lanes-fixture-default-high.json"
@@ -583,7 +585,8 @@ WORKER_SESSION_EFFORT=high run_worker "$d34i" "$tmp/repo34i" "PROJ-9999-worker-3
 wait_record "$d34i" || true
 env34i="$(cat "$d34i/env-record" 2>/dev/null || true)"
 check "34i full native launch, WORKER_SESSION_EFFORT=high: exit 0" "$rc" "0"
-contains "34i full native launch, WORKER_SESSION_EFFORT=high: the armed process env carries high" "$env34i" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "34i full native launch, WORKER_SESSION_EFFORT=high: the armed argv carries --effort high" "$(cat "$d34i/record" 2>/dev/null || true)" "--effort high"
+not_contains "34i full native launch, WORKER_SESSION_EFFORT=high: the armed process env no longer carries the effort token" "$env34i" "CLAUDE_CODE_EFFORT_LEVEL=high"
 contains "launch identity: native prompt carries resolved effort and model" \
   "$(cat "$d34i/PROJ-9999-worker-34i.worker-preface.md" 2>/dev/null || true)" \
   "Worker launch: effort=high model=claude-sonnet-5"
@@ -614,7 +617,7 @@ mutate_launcher() {
 # so the registry's medium wins): the launch is refused, naming both values.
 mut6507="$tmp/revert-6507"; mk_launcher_tree "$mut6507"
 # shellcheck disable=SC2016  # the sed patterns hold a literal $.
-mutate_launcher "$mut6507" -e 's|^\( *\)EFFORT_SOURCE="WORKER_SESSION_EFFORT"$|\1:|' -e 's|^\( *\)worker_propagate_env CLAUDE_CODE_EFFORT_LEVEL "\$WORKER_SESSION_EFFORT"$|\1:|'
+mutate_launcher "$mut6507" -e 's|^\( *\)EFFORT_SOURCE="WORKER_SESSION_EFFORT"$|\1:|' -e 's|^\( *\)NATIVE_EFFORT_FLAG="\$WORKER_SESSION_EFFORT"$|\1:|'
 mut6507_script="$mut6507/scripts/handover/chief-kit/headed-arm-worker.sh"
 check "34k control: the reverted launcher differs from the real one in exactly the two resolver lines" "$(diff "$SCRIPT" "$mut6507_script" | grep -c '^>')" "2"
 rc34k=0
@@ -684,7 +687,7 @@ e2e_seen() {
   done
   echo "<no launch: $(tr '\n' ' ' < "$1/worker-out" 2>/dev/null | cut -c1-400)>"
 }
-e2e_effort() { e2e_seen "$1" claude-env "${2:-300}" | sed -n -e 's/^CLAUDE_CODE_EFFORT_LEVEL=//p' -e '/^<no launch/p'; }
+e2e_effort() { e2e_seen "$1" claude-argv "${2:-300}" | sed -n -e 's/.* --effort \([^ ]*\).*/\1/p' -e '/^<no launch/p'; }
 
 d34n="$tmp/c34n-worker"; mk_exec_stubs "$d34n" "PROJ-9999-worker-34n-worker"
 rc34n=0

@@ -35,7 +35,7 @@ ROW SCHEMA (v 1) -- one JSON object per eval RUN (not per case):
   meta        free descriptive fields NOT hashed into confighash (index path,
               base/head specs, backfill provenance); make_row adds
               cli_version (the claude CLI on PATH) and effort
-              ($CLAUDE_CODE_EFFORT_LEVEL) of the session writing the row unless
+              ($CLAUDE_CODE_EFFORT_LEVEL, else $WORKER_SESSION_EFFORT_FLAG) of the session writing the row unless
               the caller sets them: an eval that calls a model records the
               model's own effort in config
 
@@ -160,7 +160,7 @@ def make_row(eval_id, source, config, metrics, n=None, model=None, lane=None, st
         "cases": cases,
         "artifact": artifact,
         "meta": dict({"cli_version": cli_version(),
-                      "effort": os.environ.get("CLAUDE_CODE_EFFORT_LEVEL") or None}, **(meta or {})),
+                      "effort": os.environ.get("CLAUDE_CODE_EFFORT_LEVEL") or os.environ.get("WORKER_SESSION_EFFORT_FLAG") or None}, **(meta or {})),
     }
 
 
