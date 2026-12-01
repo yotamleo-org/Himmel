@@ -462,9 +462,12 @@ entrypoint has no adapter shape).
 
 **Session notes on Linux and macOS.** Claude Code captures assistant text and
 Bash or PowerShell commands from its JSONL transcript once per `SessionEnd`.
-Codex captures assistant messages and native shell-tool calls from its rollout
+Codex captures assistant messages, literal commands in recorded
+`tools.exec_command` calls, and older structured shell calls from its rollout
 on each `Stop`. The Antigravity adapter forwards `Stop` and captures model
-planner replies and `run_command` calls from the conversation transcript.
+planner replies from the conversation transcript. The live transcripts sampled
+during vault-capture review contained no `run_command` rows. A fixture covers
+the expected `args.CommandLine` shape.
 Both Stop paths refresh one raw note in place per session and leave
 crystallization to a separate run. They use `python3` to serialize captures
 for the same session.

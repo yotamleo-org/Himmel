@@ -57,9 +57,27 @@ for _, record in codex_rows(sys.argv[2]):
                     printf '%s\n' 'session-transcript: Codex assistant extraction failed' >&2
                 fi
                 COMMANDS="$(jq -Rr '
+                    def exec_input_commands:
+                        "\"(?:[^\"\\\\]|\\\\.)*\"" as $double
+                        | "\\x27(?:[^\\x27\\\\]|\\\\.)*\\x27" as $single
+                        | "(?:" + $double + "|" + $single + ")" as $quoted
+                        | "(?:(?:[A-Za-z_$][\\w$]*|" + $quoted + ")\\s*:\\s*(?:" + $quoted + "|[\\w.+-]+)\\s*,\\s*)*" as $properties
+                        | .input | strings
+                        | scan(
+                            "\\btools\\s*\\.\\s*exec_command\\s*\\(\\s*\\{\\s*" + $properties
+                            + "(?:cmd|\"cmd\"|\\x27cmd\\x27)\\s*:\\s*(" + $quoted + ")\\s*[,}]"
+                            + "|" + $quoted
+                            + "|\\x60(?:[^\\x60\\\\]|\\\\.)*\\x60|//[^\\n]*|/\\*(?s:.*?)\\*/"
+                        )
+                        | .[0] | strings | select(length > 0)
+                        | if startswith("\"") then fromjson?
+                          elif contains("\\") then empty else .[1:-1] end;
                     fromjson? | objects | select(.type == "response_item") | .payload
-                    | select(.type == "function_call" and (.name == "exec_command" or .name == "shell_command"))
-                    | (.arguments | fromjson?) | (.cmd // .command) | strings
+                    | if .type == "custom_tool_call" and .name == "exec" then
+                        exec_input_commands
+                      elif .type == "function_call" and (.name == "exec_command" or .name == "shell_command") then
+                        (.arguments | fromjson?) | (.cmd // .command) | strings
+                      else empty end
                 ' "$transcript_path" 2>/dev/null)"
                 [ -z "$LAST_ASSISTANT$COMMANDS" ] || HAS_CONTENT=1
                 return 0
