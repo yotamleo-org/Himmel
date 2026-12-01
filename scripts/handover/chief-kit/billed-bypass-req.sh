@@ -35,7 +35,8 @@ while [ "$#" -gt 0 ]; do
             case "$1" in
                 --bucket) bucket=$2 ;; --brief) brief=$2 ;; --chief) chief=$2 ;; --model) model=$2 ;;
                 --decision) decision=$2 ;; --line) line=$2 ;; --effort) effort=$2 ;; --blocks) blocks=$2 ;;
-                --recommend) recommend=$2 ;; --api-account) api_account=$2 ;;
+                --recommend) recommend=$2 ;;
+                --api-account) [ -z "$api_account" ] || { echo "billed-bypass-req: --api-account given twice" >&2; exit 2; }; api_account=$2 ;;
             esac
             shift 2 ;;
         *) echo "billed-bypass-req: unknown argument $1" >&2; exit 2 ;;

@@ -75,7 +75,7 @@ fi
 
 mv "$REQ" "$REQ.moved"
 run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --effort high --blocks '#5700 #5699' --api-account B \
-    --line 'HIMMEL_API_ACCOUNT=B HIMMEL_BILLED_OK=1 bash scripts/eval/review-panel/run.sh'
+    --line 'HIMMEL_API_ACCOUNT=A HIMMEL_BILLED_OK=1 bash scripts/eval/review-panel/run.sh'
 check "an API-lane line: exit 0" "0" "$RC"
 has "an API-lane line: api_account is the one the chief named" "api_account=B" "$(cat "$REQ" 2>/dev/null)"
 has "an API-lane line: effort passes through" "effort=high" "$(cat "$REQ" 2>/dev/null)"
@@ -97,6 +97,9 @@ check "an API-lane line with no --api-account: no .req" "0" "$(reqs)"
 run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --api-account A-prod --line 'HIMMEL_API_LANE=on HIMMEL_BILLED_OK=1 bash run.sh'
 check "RED an account that is not A, B, C, D or auto: exit 2" "2" "$RC"
 check "an account that is not A, B, C, D or auto: no .req" "0" "$(reqs)"
+run --brief "$GOOD" --chief chief-A --model claude-sonnet-5-5 --decision 921 --api-account A --api-account B --line "$LINE"
+check "RED a repeated --api-account: exit 2, never the last one silently" "2" "$RC"
+check "a repeated --api-account: no .req" "0" "$(reqs)"
 (cd "$B" && BILLED_BYPASS_BRIEF_LINT="$TMP/lint.sh" BILLED_BYPASS_ADMIT="$TMP/admit-free.sh" \
     bash "$HELPER" --bucket . --brief ./TEST-7-N7-eval-sweep.md --chief chief-A --model claude-sonnet-5-5 --decision 921 --line "$LINE" > "$TMP/rel.out" 2>&1)
 check "RED a relative bucket and brief: exit 2, the request names absolute paths only" "2" "$?"
