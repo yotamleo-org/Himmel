@@ -282,10 +282,10 @@ if python3 -I - "$CI_YML" "$T" <<'PY'
 import collections, os, re, subprocess, sys
 from pathlib import Path
 from types import SimpleNamespace
+import yaml
 
 text = Path(sys.argv[1]).read_text()
-block = re.search(r"^  bun-suites:\n(.*?)(?=^  [\w-]+:|\Z)", text, re.M | re.S).group(1)
-steps = re.findall(r"^      - .*?(?=^      - |\Z)", block, re.M | re.S)
+steps = yaml.safe_load(text)["jobs"]["bun-suites"]["steps"]
 expected = {
     "telegram": {"scripts/telegram", "scripts/peer-bridge"},
     "config-ui": {"scripts/luna-vitals", "scripts/vault/tests", "scripts/config-ui",
@@ -298,9 +298,10 @@ def check(condition, message):
     if not condition: errors.append(message)
 
 def enabled(step, part):
-    cond = re.search(r"^        if: (.*)$", step, re.M)
-    if not cond: return True
-    expr = cond.group(1).removeprefix("${{").removesuffix("}}").strip()
+    cond = step.get("if")
+    if cond is None: return True
+    if isinstance(cond, bool): return cond
+    expr = cond.removeprefix("${{").removesuffix("}}").strip()
     expr = re.sub(r"!(?!=)", " not ", expr.replace("&&", " and ").replace("||", " or "))
     return bool(eval(expr, {"__builtins__": {}}, {
         "matrix": SimpleNamespace(pkg=part, os="ubuntu-latest"), "cancelled": lambda: False,
@@ -308,28 +309,45 @@ def enabled(step, part):
     }))
 
 def command(step):
-    match = re.search(r"^      - run: (.*)$|^        run: (.*)$", step, re.M)
-    if not match: return ""
-    value = match.group(1) or match.group(2)
-    if value != "|": return value
-    lines = []
-    for line in step[match.end():].splitlines()[1:]:
-        if line and not line.startswith("          "): break
-        lines.append(line[10:])
-    return "\n".join(lines)
+    return str(step.get("run", "")).strip()
 
 def is_witness(step):
     expected_command = ('bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run '
                         '--label bun-suites/root-vitest-sandbox -- bash ' + witness)
-    return (command(step) == expected_command and 'HIMMEL_REQUIRE_BUN_TEST: "1"' in step
-            and not re.search(r"^        continue-on-error:", step, re.M))
+    env = step.get("env") or {}
+    return (command(step) == expected_command and str(env.get("HIMMEL_REQUIRE_BUN_TEST")) == "1"
+            and step.get("continue-on-error", False) is False)
 
-witness_step = next(step for step in steps if witness in command(step))
-check(is_witness(witness_step), "the real sandbox witness is not recognized")
-check(not is_witness(witness_step.replace("run: bash ", "run: echo bash ", 1)),
-      "an echo of the witness command counts as a safety witness")
-check(not is_witness(witness_step + "        continue-on-error: true\n"),
-      "a witness step that ignores failure counts as a safety witness")
+def find_witness(step_list):
+    return next((step for step in step_list if witness in command(step)), None)
+
+try:
+    check(find_witness([]) is None, "missing witness must return a value for an explicit failure diagnostic")
+except StopIteration:
+    check(False, "missing witness raises StopIteration instead of reporting the missing guard")
+
+witness_step = find_witness(steps)
+check(witness_step is not None, "missing sandbox safety witness")
+if witness_step is not None:
+    check(is_witness(witness_step), "the real sandbox witness is not recognized")
+    check(not is_witness({**witness_step, "run": "echo " + command(witness_step)}),
+          "an echo of the witness command counts as a safety witness")
+    for key in ("continue-on-error", '"continue-on-error"', "'continue-on-error'"):
+        check(not is_witness({**witness_step, **yaml.safe_load(key + ": true")}),
+              f"a {key} field that ignores failure counts as a safety witness")
+    commented_env = yaml.safe_load('env:\n  # HIMMEL_REQUIRE_BUN_TEST: "1"\n')
+    check(not is_witness({**witness_step, **commented_env}),
+          "a commented require-Bun flag counts as a real environment field")
+
+def manifest_reports(args):
+    return [(args[i + 1], args[i + 2], args[i + 3]) for i, a in enumerate(args) if a == "--report"]
+
+check(manifest_reports(["--report", "bun", "report.xml", "."]) !=
+      manifest_reports(["--report", "vitest", "report.xml", "."]),
+      "manifest report comparison ignores the reporter type")
+startup = Path(sys.argv[2]) / "probe-bash-env.sh"
+startup.write_text("exit 79\n")
+os.environ["BASH_ENV"] = str(startup)
 
 seen = collections.Counter()
 for part, suites in expected.items():
@@ -356,15 +374,15 @@ for part, suites in expected.items():
     check(len(writers) == 1, f"{part}: expected one manifest writer")
     if len(writers) != 1: continue
     args_file = Path(sys.argv[2]) / f"{part}.args"
-    env = dict(os.environ, RUNNER_TEMP=sys.argv[2], MANIFEST_ARGS=str(args_file))
+    env = {"PATH": os.defpath, "RUNNER_TEMP": sys.argv[2], "MANIFEST_ARGS": str(args_file)}
     rendered = writers[0].replace("${{ matrix.pkg }}", part)
     stub = 'bun() { printf "%s\\0" "$@" > "$MANIFEST_ARGS"; };\n'
     result = subprocess.run(["bash", "-e", "-c", stub + rendered], env=env, capture_output=True, text=True)
     check(result.returncode == 0 and args_file.exists(), f"{part}: manifest shell failed: {result.stderr}")
     if not args_file.exists(): continue
     args = args_file.read_bytes().decode().rstrip("\0").split("\0")
-    reports = [(args[i + 2], args[i + 3]) for i, a in enumerate(args) if a == "--report"]
-    want = [(p.replace("$RUNNER_TEMP", sys.argv[2]), cwd) for p, cwd in destinations]
+    reports = manifest_reports(args)
+    want = [("bun", p.replace("$RUNNER_TEMP", sys.argv[2]), cwd) for p, cwd in destinations]
     check(collections.Counter(reports) == collections.Counter(want), f"{part}: manifest reports differ from executed suites")
     out = args[args.index("--out") + 1] if "--out" in args else ""
     check(out == f"js-suite-manifest/manifest-js-bun-suites-{part}.txt", f"{part}: manifest does not name its producing matrix part")

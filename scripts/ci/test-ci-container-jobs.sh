@@ -82,8 +82,19 @@ PY
 }
 
 bun="$(job_block bun-suites)"
-for line in '        pkg: [telegram, config-ui]' \
-  "      group: bun-suites-\${{ matrix.pkg }}-\${{ matrix.os }}-\${{ github.ref }}" \
+matrix_parts_match() {
+  python3 -c 'import collections, sys, yaml
+parts = yaml.safe_load(sys.stdin)["bun-suites"]["strategy"]["matrix"]["pkg"]
+sys.exit(collections.Counter(parts) != collections.Counter(["telegram", "config-ui"]))'
+}
+if matrix_parts_match <<< "$bun"; then ok "K8 Bun parts are telegram and config-ui exactly once"
+else bad "K8 Bun part selection differs from telegram and config-ui"; fi
+for key in pkg '"pkg"' "'pkg'"; do
+  if printf '  bun-suites:\n    strategy:\n      matrix:\n        %s: ["telegram", "config-ui"]\n' "$key" | matrix_parts_match; then
+    ok "K8 equivalent quoted values and $key key are accepted"
+  else bad "K8 equivalent quoted values and $key key are rejected"; fi
+done
+for line in "      group: bun-suites-\${{ matrix.pkg }}-\${{ matrix.os }}-\${{ github.ref }}" \
   "          name: bun-suite-flakes-\${{ matrix.pkg }}-\${{ matrix.os }}-attempt\${{ github.run_attempt }}"; do
   if grep -qxF "$line" <<< "$bun"; then ok "K8 Bun parts: $line"
   else bad "K8 Bun parts missing $line"; fi
