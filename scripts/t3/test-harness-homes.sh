@@ -9,13 +9,19 @@ validate() {
     jq -e '
         def nonempty: type == "string" and length > 0;
         def names: type == "array" and all(.[]; nonempty);
+        def skill_sources:
+            type == "object" and keys == [
+                ".agents/skills", ".claude/skills", "~/.agents/skills",
+                "~/.codex/skills", "~/.cursor", "~/.gemini/antigravity-cli/skills",
+                "~/.gemini/config/skills"
+            ] and all(.[]; . == "reported" or . == "not visible");
         def probe:
             (.date | nonempty) and (.sessionId | nonempty)
             and if .status == "reported" then
                 (.stationCliVersion | nonempty) and (.results |
                     (.skills | names) and (.mcpServers | names)
                     and (.rules | names) and (.duplicateSkillNames | nonempty)
-                    and (.skillSources | type == "object"))
+                    and (.skillSources | skill_sources))
             elif .status == "not run" then
                 (.failure | nonempty) and (has("results") | not)
             else false end;
@@ -25,7 +31,7 @@ validate() {
             (.home | nonempty)
             and has("rulesHome") and (.rulesHome == null or (.rulesHome | nonempty))
             and (.skills | type == "array" and all(.[]; (.link | nonempty) and (.target | nonempty)))
-            and ((.skillConfiguration // []) | names)
+            and (if has("skillConfiguration") then (.skillConfiguration | names) else true end)
             and (.mcp | type == "array" and all(.[]; (.path | nonempty) and (.note | nonempty)))
             and (.probe | probe))
     ' "$@" >/dev/null
@@ -75,3 +81,9 @@ empty_results=$(jq '.harnesses[0].probe += {
     status: "reported", stationCliVersion: "fixture CLI", results: {}
 }' "$registry") || exit 1
 expect_invalid 'rejects empty results on a reported probe' "$empty_results"
+
+invalid_config=$(jq '.harnesses[0].skillConfiguration = false' "$registry") || exit 1
+expect_invalid 'rejects a boolean skill configuration' "$invalid_config"
+
+invalid_sources=$(jq '.harnesses[0].probe.results.skillSources = {}' "$registry") || exit 1
+expect_invalid 'rejects an empty skill-source map' "$invalid_sources"
