@@ -16,6 +16,8 @@ MATRIX="$REPO_ROOT/scripts/guardrails/egress-matrix.json"
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/mcp-policy.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
+export HOME="$TMP/home" T3CODE_HOME="$TMP/t3home"
+mkdir -p "$HOME" "$T3CODE_HOME"
 export MCP_POLICY_AUDIT_LOG="$TMP/audit.jsonl"
 unset MCP_POLICY_REGISTRY MCP_POLICY_EGRESS_MATRIX
 
@@ -57,6 +59,17 @@ case "$ERR" in *allow_destructive*) ok "shipped: destructive deny names allow_de
 for t in playwright__browser_run_code_unsafe playwright__browser_evaluate plugin_playwright_playwright__browser_run_code_unsafe; do
     run_hook "$(call "mcp__$t")"
     expect "shipped: mcp__$t denied by the policy alone" 2 destructive deny
+done
+for srv in t3-code t3_code t3_code_direct; do
+    run_hook "$(call "mcp__${srv}__t3_mcp_server_update")"
+    expect "shipped: mcp__${srv}__t3_mcp_server_update denied by the policy alone" 2 destructive deny
+    if [ "$(field mode)" = enforce ]; then
+        ok "shipped: $srv MCP server update is enforced"
+    else
+        bad "shipped: $srv MCP server update mode=$(field mode), want enforce"
+    fi
+    run_hook "$(call "mcp__${srv}__t3_mcp_servers_read")"
+    expect "shipped: mcp__${srv}__t3_mcp_servers_read allowed in observe mode" 0 unlisted-tool deny
 done
 for t in playwright__browser_snapshot shadcn__get_audit_checklist context7__query-docs; do
     run_hook "$(call "mcp__$t")"
