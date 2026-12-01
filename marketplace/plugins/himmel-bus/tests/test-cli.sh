@@ -8,6 +8,7 @@
 #
 # Usage: bash marketplace/plugins/himmel-bus/tests/test-cli.sh
 set -uo pipefail
+unset HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_CONSOLE_JUDGE MILESTONE_MESSAGE_OK
 
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -306,6 +307,54 @@ kill "$live_pid" 2>/dev/null; wait "$live_pid" 2>/dev/null
 if [ "$rc" -eq 0 ] && [ "$out" = "sent #2 to cR" ]; then pass "a chief's record to its predecessor is never redirected"; else fail "chief to predecessor (rc=$rc): $out"; fi
 elif [ "$HAVE_PROC" = 1 ]; then skip_section "send redirect along a successor stamp" "$NOFLOCK_WHY"
 else skip_section "send redirect along a successor stamp" "$NOPROC_WHY"; fi
+
+echo "== a worker's milestone is a bullet, never a message =="
+if [ "$HAVE_PROC" = 1 ] && [ "$HAVE_FLOCK" = 1 ]; then
+"$BUS" register mC --role chief >/dev/null 2>&1
+"$BUS" register mW --role worker --chief mC >/dev/null 2>&1
+"$BUS" register mW2 --role worker --chief mC >/dev/null 2>&1
+APPEND_SH='scripts/handover/chief-kit/append-results.sh'
+msend() { local from="$1" to="$2" file="$3" kv; shift 3; ( for kv in "$@"; do export "${kv?}"; done; as "$from" send "$to" "$file" 2>&1 ); }
+refused() {
+  local label="$1" file="$2" t0 t1 out rc; shift 2
+  t0=$("$BUS" tip mC 2>&1); out=$(msend mW mC "$file" "$@"); rc=$?; t1=$("$BUS" tip mC 2>&1)
+  if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -qF "$APPEND_SH" && ! printf '%s' "$out" | grep -q MILESTONE_MESSAGE_OK && [ "$t0" = "$t1" ]; then pass "$label"; else fail "$label (rc=$rc, tip $t0 -> $t1): $out"; fi
+}
+sent() {
+  local label="$1" file="$2" t0 t1 out rc; shift 2
+  t0=$("$BUS" tip mC 2>&1); out=$(msend mW mC "$file" "$@"); rc=$?; t1=$("$BUS" tip mC 2>&1)
+  if [ "$rc" -eq 0 ] && [ "$t1" = $((t0 + 1)) ]; then pass "$label"; else fail "$label (rc=$rc, tip $t0 -> $t1): $out"; fi
+}
+printf 'READY 5929 abc GREEN\n' > "$tmp/m-quoted"
+m=READY; printf '%s 5929 abc GREEN\n' "$m" > "$tmp/m-expanded"
+printf 'FINDING a question\n' > "$tmp/m-finding"
+printf 'READY-TO-SIGN spec=x\n' > "$tmp/m-sign"
+printf 'READY v1.1.3 abc TAG-READY /p/doc.md\n' > "$tmp/m-rm"
+printf 'LIVE — started\n' > "$tmp/m-live"
+refused "C1 a worker's quoted READY body is refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1
+refused "C2 a worker's expanded READY body is refused" "$tmp/m-expanded" HIMMEL_CONSOLE_LEG=1
+refused "C3 control: worker READY refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1
+out=$(msend mC mW "$tmp/m-quoted"); rc=$?
+if [ "$rc" -eq 0 ]; then pass "C3 a chief (marker unset) sends the same body"; else fail "C3 (rc=$rc): $out"; fi
+refused "C4 control: worker READY refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1
+sent "C4 a worker's FINDING is sent" "$tmp/m-finding" HIMMEL_CONSOLE_LEG=1
+refused "C5 control: worker READY refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1
+sent "C5 the off switch lets a worker's READY through" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1 MILESTONE_MESSAGE_OK=1
+refused "C6 control: worker READY refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1
+sent "C6 READY-TO-SIGN is sent" "$tmp/m-sign" HIMMEL_CONSOLE_LEG=1
+refused "C7 control: worker READY refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1
+sent "C7 a release manager's READY is sent" "$tmp/m-rm" HIMMEL_CONSOLE_LEG=1 HIMMEL_RELEASE_MANAGER=1
+sent "C7 a judge's LIVE is sent" "$tmp/m-live" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1
+refused "C7 a judge's READY is refused" "$tmp/m-quoted" HIMMEL_CONSOLE_LEG=1 HIMMEL_CONSOLE_JUDGE=1
+printf 'rule\n' > "$tmp/m-rule"
+as mC send mW2 "$tmp/m-rule" >/dev/null 2>&1
+ackfile="$XDG_STATE_HOME/himmel/bus/ack/mW2.jsonl"
+ackhash() { cat "$ackfile" 2>/dev/null | cksum; }
+a0=$(ackhash); t0=$("$BUS" tip mC 2>&1)
+out=$( export HIMMEL_CONSOLE_LEG=1; as mW2 send mC "$tmp/m-quoted" --re 1 2>&1 ); rc=$?
+a1=$(ackhash); t1=$("$BUS" tip mC 2>&1)
+if [ "$rc" -eq 1 ] && [ "$t0" = "$t1" ] && [ "$a0" = "$a1" ] && ! grep -q '"re"' "$ackfile" 2>/dev/null; then pass "C8 a refused --re reply writes neither a record nor an ack"; else fail "C8 (rc=$rc, tip $t0 -> $t1, ack $a0 -> $a1): $out"; fi
+else skip_section "the milestone refusal" "$NOPROC_WHY $NOFLOCK_WHY"; fi
 
 [ "$failures" -eq 0 ] || { echo "FAILED: $failures"; exit 1; }
 echo "all passed"
