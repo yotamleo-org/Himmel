@@ -340,11 +340,13 @@ check "$?" "2" "T23d a nested batch section is refused"
 ( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23e ) 2>/dev/null </dev/null
 check "$?" "2" "T23d a batch with no input and no sections is refused"
 [ ! -e "$git_dir/cr-prior-blocking/feat/t23e" ] || { echo "FAIL: T23d a refused batch wrote a file"; fail=1; }
-git -C "$repo" checkout -q --detach
-printf '@prior-blocking\nVERDICT [x-1] = agreed\n' >"$tmp/batch23g.txt"
+printf '@prior-blocking\nVERDICT [x-1] = agreed\n' >"$tmp/batch23g.txt" || { echo "FAIL: T23e fixture write"; fail=1; }
+snap_before="$(cd "$git_dir" && find cr-prior-blocking cr-aggregate-verdicts cr-class-sweeps -type f | sort)" || { echo "FAIL: T23e snapshot"; fail=1; }
+git -C "$repo" checkout -q --detach || { echo "FAIL: T23e could not detach HEAD"; fail=1; }
 ( cd "$repo" && bash "$SCRIPT" batch --from-file "$tmp/batch23g.txt" ) 2>/dev/null
 check "$?" "2" "T23e a batch on a detached HEAD without --branch is refused"
-git -C "$repo" checkout -q main
-[ -z "$(find "$git_dir/cr-prior-blocking" -newer "$tmp/batch23g.txt" -type f 2>/dev/null)" ] || { echo "FAIL: T23e a detached batch wrote a file"; fail=1; }
+git -C "$repo" checkout -q main || { echo "FAIL: T23e could not return to main"; fail=1; }
+snap_after="$(cd "$git_dir" && find cr-prior-blocking cr-aggregate-verdicts cr-class-sweeps -type f | sort)" || { echo "FAIL: T23e snapshot"; fail=1; }
+check "$snap_after" "$snap_before" "T23e a detached batch wrote no file"
 
 [ "$fail" -eq 0 ] && echo "PASS test-write-verdicts" || exit 1
