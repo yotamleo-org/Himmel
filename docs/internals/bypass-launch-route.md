@@ -76,6 +76,37 @@ removed (decisions 1251 and 1252, `scripts/eval/review-panel/README.md`). A
 paid sweep runs only on an operator decision, and its go code authorises the
 flag for that one launch.
 
+## Approving one route step
+
+Queue `<bucket>/bypass-queue/<id>.req` with a unique request ID and these lines:
+
+```text
+kind=route-step
+ticket=<ticket key>
+leg=<worker leg>
+rule=<routing table row ID>
+rung=<class:effort from the routing ladder>
+reason=<one-line reason for the step>
+chief=<chief session name>
+```
+
+For a helper, replace `leg=` with `session=<session ID>`. Supply exactly one
+scope. The daemon asks with the ticket, scope, rule, rung, and reason.
+This request skips launch preflight and needs no brief, model, or recommendation.
+
+On `go <code>`, the daemon appends a grant using the values in the ask:
+
+```text
+STEP-GRANT <id> ticket=<key> leg=<leg> rule=<row> rung=<rung> go=<code>
+```
+
+Helper grants carry `session=<session ID>` in the same position. The grant
+file is `$HOME/.himmel/state/bypass-service/route-grants.log`. Use
+`operator:<id>` as the router authority for `+1`. The queue's `daemon.log`
+keeps a human-readable `GRANT` entry. A grant authorizes a route step without
+starting a worker. A denial, timeout, or restart during the ask leaves no
+grant. A stale daemon holds queued requests until it restarts.
+
 ## How the flag list is built
 
 The list of hook flags is `scripts/himmelctl/lib/bypass-flags.json`, the
