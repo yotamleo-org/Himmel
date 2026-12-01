@@ -152,7 +152,7 @@ watch_gate() {
 }
 
 watch_wait() {
-    local route="$1" bucket="$2" reset="${3:-}" seconds=60 now token=main secret="" retry_after=""
+    local route="$1" bucket="$2" reset="${3:-}" seconds=60 now token=main secret="" retry_after="" retry_deadline
     if [ "${WATCH_DISPOSITION:-0}" = 1 ]; then
         [ ! -f "$TMP/disposition-waited" ] || return 1
         : > "$TMP/disposition-waited"
@@ -163,7 +163,12 @@ watch_wait() {
     elif [ "$bucket" = search ]; then
         reset=$(awk -F': *' '/^HTTP\// {r=""; split($0, status, " "); refused=(status[2] >= 400)} refused && tolower($1)=="x-ratelimit-reset" {gsub(/\r/, "", $2); r=$2} END {print r}' "$TMP/read.out")
         retry_after=$(awk 'NR == 1 || $1 > max { max = $1 + 0 } END { if (NR) print max }' "$search_retry_file")
-        [ -z "$retry_after" ] || reset=$((now + retry_after))
+        if [ -n "$retry_after" ]; then
+            retry_deadline=$((now + retry_after))
+            if ! ghb_reset_sane "$reset" || [ "$reset" -lt "$retry_deadline" ]; then
+                reset="$retry_deadline"
+            fi
+        fi
     else
         if [ "$route" != main ]; then
             [ -z "$_GHR_TOK" ] || token="read"

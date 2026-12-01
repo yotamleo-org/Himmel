@@ -95,6 +95,10 @@ rate_limit() {
       case "$lane" in
         main) printf 'Retry-After: 120\n' ;;
         read) [ ! -f "$state/pool_longer_retry" ] || printf 'Retry-After: 180\n' ;;
+        read2)
+          if [ -f "$state/pool_later_reset" ]; then
+            printf 'X-RateLimit-Reset: %s\n' "$(( $(date +%s) + 600 ))"
+          fi ;;
       esac
       printf '\n{}\n'
     elif [ -f "$state/missing_reset" ]; then
@@ -448,13 +452,21 @@ for retry_case in headerless_pool pool_longer_retry; do
   fi
   out=$(run_watch "$state" 2>&1); rc=$?
   assert_eq 10 "$rc" "$retry_case: report completes"
-  waited=$(cat "$state/waits" 2>/dev/null)
-  if [ "${waited:-0}" -ge "$minimum" ] 2>/dev/null; then
-    pass "$retry_case: longest refusal controls the wait"
-  else
-    fail "$retry_case: waited ${waited:-nothing}s, expected at least ${minimum}s"
-  fi
+  assert_eq "$((minimum + 2))" "$(cat "$state/waits" 2>/dev/null)" "$retry_case: longest refusal controls the wait, including the buffer"
 done
+
+echo "== test: later pool quota reset wins over main Retry-After =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+touch "$state/refuse_reads_once" "$state/lane_retry_after" "$state/pool_later_reset"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "mixed headers: report completes"
+waited=$(cat "$state/waits" 2>/dev/null)
+if [ "${waited:-0}" -ge 590 ] 2>/dev/null && [ "$waited" -le 602 ]; then
+  pass "mixed headers: waits for the later quota reset"
+else
+  fail "mixed headers: waited ${waited:-nothing}s, expected the later quota reset (about 600s)"
+fi
 
 for header_case in retry_after_zero missing_reset; do
   echo "== test: refused response header $header_case =="
