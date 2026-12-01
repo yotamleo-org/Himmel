@@ -2883,7 +2883,7 @@ s17_carry() {
     [ -s "$d/unproven" ] || return 0
 
     budget=$(s17_bound 30)
-    carry_deadline=$((SECONDS + budget))
+    carry_deadline=$((SECONDS + 10#$budget))
     # shellcheck disable=SC2016  # jq program text, expanded by jq
     s17_carry_run jq -Rn -r --arg b "$branch" --arg h "$SHA" --argjson p "$PR" '
         [inputs | fromjson? | select(type == "object" and .kind == "impacted" and .status == "ok"

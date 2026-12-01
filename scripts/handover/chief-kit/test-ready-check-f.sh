@@ -227,6 +227,11 @@ S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json
 S17_REAL="$S17_CARRY_SELECTOR" s17_at "$S17_H3"
 check "19 B6f: one stalled ancestor spends the shared carry budget" "$(wc -l < "$S17_CARRY_CALLS" | tr -d ' ')" 1
 contains "19 B6f: after carry times out CI proof still counts" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
+
+s17_clear; READY_CHECK_ITEM19_BOUND=08; S17_ROLLUP='[]'; S17_LP="[\"$S17_B\"]"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json)
+s17_at "$S17_H3"
+contains "19 B6g: an item 19 bound with a leading zero permits carry" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 0 from CI run -, 2 local"
 git -C "$S17R" checkout -q "$S17_H1"
 
 # shellcheck source=scripts/lib/timeout-bin.sh
