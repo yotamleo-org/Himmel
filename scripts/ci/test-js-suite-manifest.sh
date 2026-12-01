@@ -318,6 +318,19 @@ def command(step):
         lines.append(line[10:])
     return "\n".join(lines)
 
+def is_witness(step):
+    expected_command = ('bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run '
+                        '--label bun-suites/root-vitest-sandbox -- bash ' + witness)
+    return (command(step) == expected_command and 'HIMMEL_REQUIRE_BUN_TEST: "1"' in step
+            and not re.search(r"^        continue-on-error:", step, re.M))
+
+witness_step = next(step for step in steps if witness in command(step))
+check(is_witness(witness_step), "the real sandbox witness is not recognized")
+check(not is_witness(witness_step.replace("run: bash ", "run: echo bash ", 1)),
+      "an echo of the witness command counts as a safety witness")
+check(not is_witness(witness_step + "        continue-on-error: true\n"),
+      "a witness step that ignores failure counts as a safety witness")
+
 seen = collections.Counter()
 for part, suites in expected.items():
     active = [step for step in steps if enabled(step, part)]
@@ -334,10 +347,8 @@ for part, suites in expected.items():
             if report:
                 cwd = re.match(r"cd (\S+) &&", cmd)
                 destinations.append((report.group(1), cwd.group(1) if cwd else "."))
-        if witness in cmd:
+        if is_witness(step):
             witnesses += 1
-            check('HIMMEL_REQUIRE_BUN_TEST: "1"' in step and "live-witness.sh" in cmd,
-                  f"{part}: sandbox witness lost its required Bun guard")
         if "scripts/ci/js-suite-manifest.mjs" in cmd: writers.append(cmd)
     check(witnesses == 1, f"{part}: expected one sandbox safety witness before the functional suites")
     check(collections.Counter(ran) == collections.Counter(suites), f"{part}: suite partition differs: {ran}")

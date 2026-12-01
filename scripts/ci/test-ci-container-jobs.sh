@@ -88,9 +88,18 @@ for line in '        pkg: [telegram, config-ui]' \
   if grep -qxF "$line" <<< "$bun"; then ok "K8 Bun parts: $line"
   else bad "K8 Bun parts missing $line"; fi
 done
-first_axis="$(awk '/^      matrix:/ { m = 1; next } m && /^        [A-Za-z0-9_-]+:/ { print $1; exit }' <<< "$bun")"
-if [ "$first_axis" = pkg: ]; then ok "K8 pkg is the first Bun matrix axis, matching artifact consumers"
+matrix_first_axis() {
+  awk '/^      matrix:/ { m = 1; next }
+       m && /^        [^[:space:]#]/ { sub(/^        /, ""); print; exit }'
+}
+first_axis="$(matrix_first_axis <<< "$bun")"
+if grep -qE "^(pkg|\"pkg\"|'pkg')[[:space:]]*:" <<< "$first_axis"; then ok "K8 pkg is the first Bun matrix axis, matching artifact consumers"
 else bad "K8 first Bun matrix axis is '$first_axis', not pkg"; fi
+for key in '"runner"' "'runner'"; do
+  quoted_axis="$(printf '      matrix:\n        %s: [linux]\n        pkg: [telegram, config-ui]\n' "$key" | matrix_first_axis)"
+  if [ "$quoted_axis" = "$key: [linux]" ]; then ok "K8 first-axis scanner reads $key before pkg"
+  else bad "K8 first-axis scanner skipped $key and read '$quoted_axis'"; fi
+done
 
 refs=""
 for j in $JOBS; do
