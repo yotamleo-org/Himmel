@@ -124,8 +124,6 @@ def parse_panel_markdown(md_path):
             if not bm:
                 continue
             slug, num, body, fpath, line_tok = bm.groups()
-            if slug == "citation-guard":
-                continue
             first_line = int(line_tok.split("-")[0])
             rows.append(
                 {

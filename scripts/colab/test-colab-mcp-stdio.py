@@ -583,11 +583,78 @@ class TestRoundOneFixes(unittest.TestCase):
         self.assertNotIn("SECRET-PROXY-TOK", out)
 
     def test_list_runtimes_rejects_unrecognized_payload(self):
-        client = type("C", (), {"call_tool": lambda s, n, a=None: {"result": {"content": [{"type": "text", "text": "{\"oops\": 1}"}]}}})()
+        client = type("C", (), {"call_tool": lambda s, n, a=None: {"content": [{"type": "text", "text": "{\"oops\": 1}"}]}})()
         sess = self.bridge.ColabRuntimeSession.__new__(self.bridge.ColabRuntimeSession)
         sess.client = client
         with self.assertRaises(self.bridge.ColabMcpError):
             sess.list_runtimes()
+
+    def _fake_session(self, inventory, state_entries):
+        bridge = self.bridge
+        deleted = []
+
+        class FakeClient:
+            def call_tool(self, name, arguments=None, on_notification=None):
+                if name == "delete_runtime":
+                    deleted.append(arguments["name"])
+                    inventory[:] = [r for r in inventory if r["name"] != arguments["name"]]
+                    return {}
+                if name == "create_runtime":
+                    return {"content": [{"type": "text", "text": "{}"}]}
+                payload = {"runtimes": [dict(r) for r in inventory]}
+                return {"content": [{"type": "text", "text": json.dumps(payload)}]}
+
+            def list_tools(self):
+                return []
+
+            def ensure_initialized(self):
+                return None
+
+        tmp = tempfile.mkdtemp()
+        state_file = os.path.join(tmp, "state.json")
+        with open(state_file, "w", encoding="utf-8") as fh:
+            json.dump({"entries": state_entries}, fh)
+        sess = bridge.ColabRuntimeSession(
+            FakeClient(), state_file=state_file, reconcile_on_enter=False, retry_delay_s=0.01
+        )
+        return sess, deleted, state_file
+
+    def test_teardown_deletes_only_own_runtime_and_names_unknown_ones(self):
+        sess, deleted, _ = self._fake_session(
+            [{"name": "runtimes/rt-own"}, {"name": "runtimes/rt-someone-else"}], []
+        )
+        sess.runtime_id = "runtimes/rt-own"
+        with self.assertRaises(self.bridge.ColabRuntimeLeakError) as cm:
+            sess.close()
+        self.assertEqual(deleted, ["runtimes/rt-own"])
+        self.assertIn("rt-someone-else", str(cm.exception))
+
+    def test_teardown_without_own_runtime_deletes_nothing(self):
+        sess, deleted, _ = self._fake_session([{"name": "runtimes/rt-someone-else"}], [])
+        sess.close()
+        self.assertEqual(deleted, [])
+
+    def test_dead_entry_without_runtime_id_is_reported_not_reaped(self):
+        entry = {"pid": 99999999, "request_id": "r1", "runtime_name": "", "status": "creating"}
+        sess, deleted, state_file = self._fake_session([{"name": "runtimes/rt-someone-else"}], [entry])
+        err = io.StringIO()
+        real_stderr = self.bridge.sys.stderr
+        self.bridge.sys.stderr = err
+        try:
+            sess.reconcile_orphaned_runtimes()
+        finally:
+            self.bridge.sys.stderr = real_stderr
+        self.assertEqual(deleted, [])
+        self.assertIn("no runtime id", err.getvalue())
+        with open(state_file, encoding="utf-8") as fh:
+            self.assertEqual(len(json.load(fh)["entries"]), 1)
+
+    def test_create_without_runtime_id_raises(self):
+        sess, deleted, _ = self._fake_session([{"name": "runtimes/rt-other"}], [])
+        with self.assertRaises(self.bridge.ColabMcpError):
+            with sess:
+                pass
+        self.assertEqual(deleted, [])
 
     def test_redirects_are_refused(self):
         import urllib.error

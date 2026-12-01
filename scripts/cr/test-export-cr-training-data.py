@@ -356,6 +356,16 @@ class TestExportCrTrainingData(unittest.TestCase):
             self.assertNotIn("branch", crow)
             self.assertTrue(crow["file_path"].startswith("scripts/"))
 
+    def test_allowlist_rejects_doubly_prefixed_path(self):
+        self.assertTrue(self.mod.is_allowed_himmel_code_path("scripts/foo.sh"))
+        self.assertFalse(self.mod.is_allowed_himmel_code_path("a/scripts/foo.sh"))
+
+    def test_resolve_commits_accepts_head_and_fails_closed_on_git_error(self):
+        head = run_git(self.repo, "rev-parse", "HEAD")
+        self.assertEqual(self.mod.batch_resolve_commits(self.repo, ["HEAD"]).get("HEAD"), head)
+        with self.assertRaises(self.mod.ExportError):
+            self.mod.batch_resolve_commits(os.path.join(self.root, "no-such-repo"), ["HEAD"])
+
 
 if __name__ == "__main__":
     unittest.main()

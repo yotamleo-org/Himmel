@@ -147,7 +147,7 @@ def normalize_file_anchor(path):
 def is_allowed_himmel_code_path(path):
     """Return True only if path belongs strictly to the public himmel-code tree."""
     norm = normalize_file_anchor(path)
-    if not norm or norm.startswith("/") or ".." in norm.split("/"):
+    if not norm or norm != str(path) or norm.startswith("/") or ".." in norm.split("/"):
         return False
     low = norm.lower()
     for bad in FORBIDDEN_PATH_SEGMENTS:
@@ -299,7 +299,13 @@ class GitBatchReader:
 
 def batch_resolve_commits(repo, candidates):
     """Return dict mapping candidate commit refs to verified 40-char commit SHAs."""
-    clean = sorted({c.strip() for c in candidates if isinstance(c, str) and len(c.strip()) >= 7})
+    clean = sorted(
+        {
+            c.strip()
+            for c in candidates
+            if isinstance(c, str) and c.strip() and not c.strip().startswith("-") and not re.search(r"\s", c.strip())
+        }
+    )
     if not clean:
         return {}
     proc = subprocess.run(
@@ -310,6 +316,8 @@ def batch_resolve_commits(repo, candidates):
         check=False,
         env=clean_git_env(),
     )
+    if proc.returncode != 0:
+        raise ExportError(f"git cat-file --batch-check failed (rc={proc.returncode})")
     out = {}
     for req_ref, resp_line in zip(clean, proc.stdout.splitlines()):
         parts = resp_line.split()
@@ -859,6 +867,10 @@ def export_dataset(
 
     os.makedirs(out_dir, exist_ok=True)
     colab_dir = os.path.join(out_dir, "colab_export")
+    stale_manifest = os.path.join(out_dir, "manifest.json")
+    if os.path.isfile(stale_manifest):
+        os.unlink(stale_manifest)
+    shutil.rmtree(colab_dir, ignore_errors=True)
     os.makedirs(colab_dir, exist_ok=True)
 
     split_counts = {"train": 0, "val": 0, "test_pr": 0}
@@ -902,7 +914,11 @@ def export_dataset(
             fh.close()
 
     if run_gitleaks:
-        run_gitleaks_check(colab_dir)
+        try:
+            run_gitleaks_check(colab_dir)
+        except ExportError:
+            shutil.rmtree(colab_dir, ignore_errors=True)
+            raise
 
     manifest = {
         "total_findings_scanned": stats["total_findings"],

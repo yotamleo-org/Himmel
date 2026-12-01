@@ -19,8 +19,9 @@ The lane separates offline GPU model training from zero-network, zero-VRAM local
   - During European daytime (`08:00–15:00 CET`, off-peak US Pacific), `G4` (96 GB Blackwell) and `A100` (`SHAPE_STANDARD` / `SHAPE_HIGHMEM`) runtimes allocate reliably with minimal contention.
   - During European night (`00:00–07:00 CET`, US peak), `G4` and standard `A100` pools frequently return `Precondition check failed.`; `ColabRuntimeSession` automatically falls back across `L4`, `T4`, and `SHAPE_HIGHMEM` pools.
 - **Zero-Bleed Runtime Teardown:**
-  - Always wrap remote GPU work in `ColabRuntimeSession`, which journals active runtime IDs under `~/.himmel/state/colab-active-runtimes.json`, reaps dead-PID orphans before provisioning, and verifies `0` active runtimes remain in `finally:`.
-  - Post-job verification command:
+  - Always wrap remote GPU work in `ColabRuntimeSession`, which journals active runtime IDs under `~/.himmel/state/colab-active-runtimes.json`, reaps dead-PID orphans it journaled before provisioning, and in `finally:` deletes its own runtime and fails if any other runtime is still active.
+  - Teardown and orphan reaping delete only runtime ids recorded in the lane's own journal. If other runtimes remain active, teardown fails and names each id without deleting it; a dead journal entry that never recorded a runtime id is reported on stderr and kept, never reaped by guess.
+  - Post-job verification (`--delete-all-runtimes` is an explicit, operator-only, destructive recovery command that removes every runtime on the account, including ones this lane did not create; never part of routine verification):
 
 ```bash
 python3 scripts/colab/colab-mcp-stdio.py --list-runtimes

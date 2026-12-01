@@ -652,34 +652,24 @@ class ColabRuntimeSession:
             return []
 
         reclaimed = []
-        active = []
-        try:
-            active = self.list_runtimes()
-        except ColabMcpError:
-            active = []
-        active_ids = {extract_runtime_identifier(r) for r in active if extract_runtime_identifier(r)}
-        live_owned = {
-            e.get("runtime_name") for e in still_live if e.get("runtime_name")
-        }
-
-        targets = set()
+        kept = list(still_live)
         for entry in dead_entries:
             rname = entry.get("runtime_name")
-            if rname:
-                targets.add(rname)
-            else:
-                for aid in active_ids:
-                    if aid not in live_owned:
-                        targets.add(aid)
-
-        for target in sorted(targets):
-            try:
-                self.client.call_tool("delete_runtime", self._build_delete_arguments(target))
-                reclaimed.append(target)
-            except ColabMcpError:
+            if not rname:
+                sys.stderr.write(
+                    "colab-mcp-stdio: dead journal entry "
+                    f"request_id={entry.get('request_id')!r} pid={entry.get('pid')!r} has no runtime id; "
+                    "not reaped, check the Colab account by hand\n"
+                )
+                kept.append(entry)
                 continue
+            try:
+                self.client.call_tool("delete_runtime", self._build_delete_arguments(rname))
+                reclaimed.append(rname)
+            except ColabMcpError:
+                kept.append(entry)
 
-        _save_state_entries(self.state_file, still_live)
+        _save_state_entries(self.state_file, kept)
         return reclaimed
 
     def _install_signal_handlers(self):
@@ -954,17 +944,7 @@ class ColabRuntimeSession:
         self._closed = True
         teardown_err = None
         try:
-            targets = []
-            if self.runtime_id:
-                targets.append(self.runtime_id)
-            else:
-                try:
-                    for rec in self.list_runtimes():
-                        rid = extract_runtime_identifier(rec)
-                        if rid:
-                            targets.append(rid)
-                except ColabMcpError:
-                    targets = []
+            targets = [self.runtime_id] if self.runtime_id else []
 
             for rid in targets:
                 del_args = self._build_delete_arguments(rid)
@@ -978,23 +958,17 @@ class ColabRuntimeSession:
                         else:
                             time.sleep(max(0.01, min(1.0, self.retry_delay_s)))
 
-            if self.runtime_id or targets:
+            if targets:
                 remaining = self.list_runtimes()
-                remaining_ids = [extract_runtime_identifier(r) for r in remaining]
-                if self.verify_zero_active and remaining:
-                    for rid in [x for x in remaining_ids if x]:
-                        try:
-                            self.client.call_tool("delete_runtime", self._build_delete_arguments(rid))
-                        except ColabMcpError:
-                            pass
-                    remaining = self.list_runtimes()
-                    if remaining:
-                        raise ColabRuntimeLeakError(
-                            f"Active Colab runtimes remain after delete_runtime: {len(remaining)}"
-                        )
-                elif self.runtime_id and self.runtime_id in remaining_ids:
+                remaining_ids = [x for x in (extract_runtime_identifier(r) for r in remaining) if x]
+                if self.runtime_id in remaining_ids:
                     raise ColabRuntimeLeakError(
                         f"Colab runtime {self.runtime_id} still active after delete_runtime"
+                    )
+                if self.verify_zero_active and remaining_ids:
+                    raise ColabRuntimeLeakError(
+                        "Colab runtimes this lane did not create remain active and were NOT deleted: "
+                        + ", ".join(remaining_ids)
                     )
             self._record_state("deleted")
             if teardown_err is not None:
@@ -1032,8 +1006,23 @@ def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):
             continue
 
         req_id = req_obj.get("id") if isinstance(req_obj, dict) else None
+        answered = []
+
+        def emit_tracked(obj, _rid=req_id, _answered=answered):
+            if isinstance(obj, dict) and _rid is not None and obj.get("id") == _rid and "method" not in obj:
+                _answered.append(True)
+            emit(obj)
+
         try:
-            client.send_raw_payload(req_obj, on_message=emit)
+            client.send_raw_payload(req_obj, on_message=emit_tracked)
+            if req_id is not None and not answered:
+                emit(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "error": {"code": -32603, "message": "stream ended without a response for this request"},
+                    }
+                )
         except ColabMcpHttpError as exc:
             safe_msg = redact_secrets(exc)
             err_stream.write(f"colab-mcp-stdio: {safe_msg}\n")
