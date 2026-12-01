@@ -184,20 +184,31 @@ cat > "$tmp/stepb-5digit.json" <<'JSON'
   "updated": "2026-12-01",
   "family_defaults": { "gpt": "gpt-6.2-astra" },
   "models": [
-    { "id": "gpt-6.2-astra",   "family": "gpt", "line": "gpt:astra", "version": "6.2",    "status": "current" },
-    { "id": "gpt-5.1001-sol",  "family": "gpt", "line": "gpt:sol",   "version": "5.1001", "status": "selectable" },
-    { "id": "gpt-6.1-sol",     "family": "gpt", "line": "gpt:sol",   "version": "6.1",    "status": "selectable" }
+    { "id": "gpt-6.2-astra",    "family": "gpt", "line": "gpt:astra", "version": "6.2",     "status": "current" },
+    { "id": "gpt-5.10001-sol",  "family": "gpt", "line": "gpt:sol",   "version": "5.10001", "status": "selectable" },
+    { "id": "gpt-6.1-sol",      "family": "gpt", "line": "gpt:sol",   "version": "6.1",     "status": "selectable" }
   ]
 }
 JSON
-out="$(SUPPORTED_MODELS_FILE="$tmp/stepb-5digit.json" bash "$SH_READER" nearest --model gpt-5.1000-sol 2>&1)"; rc=$?
+out="$(SUPPORTED_MODELS_FILE="$tmp/stepb-5digit.json" bash "$SH_READER" nearest --model gpt-5.10000-sol 2>&1)"; rc=$?
 expect_rc "Step B 5-digit minor exits 0" 0
-expect_eq "Step B 5-digit minor prefers 5.1001 over 6.1" "gpt-5.1001-sol"
+expect_eq "Step B 5-digit minor prefers 5.10001 over 6.1" "gpt-5.10001-sol"
+
+cat > "$tmp/proto-id.json" <<'JSON'
+{
+  "version": 1,
+  "updated": "2026-12-01",
+  "family_defaults": { "constructor": "constructor" },
+  "models": [
+    { "id": "constructor", "family": "constructor", "line": "constructor:base", "version": null, "status": "current", "priced": false }
+  ]
+}
+JSON
+out="$(SUPPORTED_MODELS_FILE="$tmp/proto-id.json" bash "$SH_READER" resolve --model constructor 2>&1)"; rc=$?
+expect_rc "canonical constructor id resolves cleanly" 0
+expect_eq "canonical constructor id not shadowed by Object.prototype" "constructor"
 
 echo "== Case B: unknown family =="
-run_sh check --model constructor
-expect_rc "Object prototype key constructor refuses exit 3" 3
-expect_contains "constructor not shadowed by Object.prototype" "(no supported model in family constructor)"
 run_sh check --model grok-4.7
 expect_rc "Case B unknown family exits 3" 3
 expect_contains "Case B names family grok" "(no supported model in family grok)"

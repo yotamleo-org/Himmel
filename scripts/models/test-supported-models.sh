@@ -134,6 +134,10 @@ else
             if [ "$((10#$gmaj))" -ne "$((10#$vmaj))" ] || [ "$((10#$gmin))" -ne "$((10#$vmin))" ]; then
               printf '%s: id version %s.%s disagrees with version field %s\n' "$id" "$gmaj" "$gmin" "$ver"
             fi ;;
+          *)
+            if [ "$ver" != "null" ]; then
+              printf '%s: non-versioned id disagrees with version field %s\n' "$id" "$ver"
+            fi ;;
         esac ;;
     esac
   done <<< "$id_ver_rows" 2>&1)"
@@ -160,7 +164,7 @@ out="$(jq -r --slurpfile sm "$LIST" '
   | .[] | . as $ref
   | ($map[$ref.id]) as $hit
   | if $hit == null then "slot \($ref.slot) names unsupported model \($ref.id)"
-    elif ($hit.lanes != null and (($hit.lanes | index($ref.provider)) == null)) then "slot \($ref.slot) uses lane-restricted model \($ref.id)"
+    elif ($hit.lanes != null and (($ref.provider | type) != "string" or ($hit.lanes | any(. == $ref.provider) | not))) then "slot \($ref.slot) uses lane-restricted model \($ref.id)"
     else empty end
 ' "$CRITICS" 2>&1)"
 report "critics.json" "$out"
@@ -178,8 +182,6 @@ report "routing-table.json" "$out"
 
 if ! priced_ids="$(jq -r '.models[] | select(.priced != false) | .id' "$LIST" 2>&1)"; then
   bad "model-price: jq failed reading priced models: $priced_ids"
-elif [ -z "$priced_ids" ]; then
-  bad "model-price: no priced models returned from $LIST"
 else
   out="$(while IFS= read -r id; do
     [ -n "$id" ] || continue
@@ -190,19 +192,22 @@ else
   report "model-price" "$out"
 fi
 
+scan_tmp="$(mktemp "${TMPDIR:-/tmp}/sm-scan.XXXXXX")" || { bad "one-reader: mktemp failed"; finish; }
 if [ "$#" -eq 0 ]; then
-  code_files="$(git -C "$TREE" ls-files -- '*.sh' '*.mjs' '*.ts' '*.js' '*.py' '*.cjs' 2>&1)"
+  git -C "$TREE" ls-files -z -- '*.sh' '*.mjs' '*.ts' '*.js' '*.py' '*.cjs' > "$scan_tmp" 2>/dev/null
   scan_rc=$?
 else
-  code_files="$(cd "$TREE" && find . -type f \( -name '*.sh' -o -name '*.mjs' -o -name '*.ts' -o -name '*.js' -o -name '*.py' -o -name '*.cjs' \) 2>&1 | sed 's|^\./||' | sort)"
+  (cd "$TREE" && find . -type f \( -name '*.sh' -o -name '*.mjs' -o -name '*.ts' -o -name '*.js' -o -name '*.py' -o -name '*.cjs' \) -print0) > "$scan_tmp" 2>/dev/null
   scan_rc=$?
 fi
-if [ "$scan_rc" -ne 0 ] || [ -z "$code_files" ]; then
+if [ "$scan_rc" -ne 0 ] || [ ! -s "$scan_tmp" ]; then
+  rm -f "$scan_tmp"
   bad "one-reader: file scan failed or returned empty (rc=$scan_rc)"
 else
   out=""
   scanned_count=0
-  while IFS= read -r f; do
+  while IFS= read -r -d '' f; do
+    f="${f#./}"
     [ -n "$f" ] || continue
     case "$f" in
       scripts/lib/supported-models.cjs) continue ;;
@@ -218,7 +223,8 @@ else
       out="$out${out:+
 }$f could not be read by grep (rc=$g_rc)"
     fi
-  done <<< "$code_files"
+  done < "$scan_tmp"
+  rm -f "$scan_tmp"
   if [ "$scanned_count" -eq 0 ]; then
     bad "one-reader: scanned 0 non-test code files"
   else

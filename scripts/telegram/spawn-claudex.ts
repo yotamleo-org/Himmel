@@ -383,7 +383,7 @@ export function checkClaudexModel(
   const reader = opts && "reader" in opts
     ? opts.reader
     : (opts?.readerPath ? loadSupportedModelsReader(opts.readerPath) : supportedModelsReader);
-  if (!reader || typeof reader.check !== "function") {
+  if (!reader || typeof reader.check !== "function" || typeof reader.list !== "function") {
     const rp = opts?.readerPath ?? SUPPORTED_MODELS_READER_PATH;
     return {
       ok: false,
@@ -393,6 +393,13 @@ export function checkClaudexModel(
   const res = reader.check(model, { lane: "claudex" });
   if (!res.ok) {
     return { ok: false, error: res.message ?? `supported-models: refused: ${model} is not a supported model.` };
+  }
+  const supported = reader.list({ lane: "claudex" });
+  if (!supported.ok || !supported.ids) {
+    return {
+      ok: false,
+      error: supported.message ?? `supported-models: refused: cannot verify ${model}: supported model list cannot be read. Fix the list, or start the launching shell with SUPPORTED_MODEL_OK=1 to run it anyway.`,
+    };
   }
   const lanesPath = opts?.lanesPath ?? LANES_JSON_PATH;
   const laneModels = loadCodexModels(reader, lanesPath);
