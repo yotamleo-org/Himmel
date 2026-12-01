@@ -140,7 +140,7 @@ test('a budget too small for the prompt refuses', () => withFixture({}, async (f
 test('a budget over the account cap refuses and leaves nothing reserved', () => withFixture({ cap: '0.010000' }, async (f) => {
   const r = await f.run(['-p', 'hi', '--model', MODEL, '--max-budget-usd', '1', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /^gemini-api: refused: /);
+  assert.match(r.stderr, /^gemini-api: refused: ledger: (over-cap|insufficient-headroom)/);
   assert.equal(f.requests.length, 0);
   if (existsSync(f.ledger)) {
     const job = onlyJob(f.readLedger());
@@ -442,6 +442,7 @@ test('batch: an empty or malformed requests file and a stray flag refuse', async
 test('batch: a budget over the account cap refuses and leaves nothing reserved', () => withBatch({ cap: '0.010000' }, ['x'], async (f, file) => {
   const r = await f.batch(['--requests-file', file, '--model', MODEL, '--max-budget-usd', '1', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(r.code, 2);
+  assert.match(r.stderr, /^gemini-batch: refused: ledger: (over-cap|insufficient-headroom)/);
   assert.equal(f.requests.length, 0);
   if (existsSync(f.ledger)) assert.equal(onlyJob(f.readLedger()).actual_usd, '0.000000');
 }));
@@ -633,6 +634,24 @@ test('a salus-corpus payload refuses even with --corpus himmel-code before any r
   assert.equal(r5.code, 2, r5.stderr);
   assert.match(r5.stderr, /refused: egress/);
 
+  const spacedSalus = join(f.dir, 'my clinic');
+  mkdirSync(spacedSalus, { recursive: true });
+  writeFileSync(join(spacedSalus, '.salus'), '');
+  const spacedNote = join(spacedSalus, 'chart 1.md');
+  writeFileSync(spacedNote, 'private');
+  const r6 = await f.run(['-p', `check "${spacedNote}" now`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r6.code, 2, r6.stderr);
+  assert.match(r6.stderr, /refused: egress/);
+
+  const salusSub = join(salusDir, 'nested');
+  mkdirSync(salusSub, { recursive: true });
+  const pubDir = join(f.dir, 'public');
+  mkdirSync(pubDir, { recursive: true });
+  symlinkSync(salusSub, join(pubDir, 'jump'));
+  const r7 = await f.run(args(['--append-system-prompt-file', `${pubDir}/jump/../patient.md`]));
+  assert.equal(r7.code, 2, r7.stderr);
+  assert.match(r7.stderr, /refused: egress/);
+
   assert.equal(f.requests.length, 0);
   assert.equal(existsSync(f.ledger), false);
 }));
@@ -691,6 +710,16 @@ test('Google roster requires enforce_budget true and cap_usd at or under 75.0000
     const r = await f.run(args());
     assert.equal(r.code, 0, r.stderr);
   });
+  await withFixture({ enforceBudget: false }, async (f) => {
+    const cfgPath = join(f.dir, 'config.json');
+    const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+    cfg.accounts.A.enforce_budget = true;
+    writeFileSync(cfgPath, JSON.stringify(cfg));
+    const r = await f.run(args());
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: roster: enforce_budget must be true/);
+    assert.equal(f.requests.length, 0);
+  });
 });
 
 test('batch: reserves as batch kind with intent, persists provider batch name on create, and blocks duplicate unsettled intent', async () => {
@@ -729,7 +758,7 @@ test('batch: reserves as batch kind with intent, persists provider batch name on
     assert.equal(first.code, 124);
     assert.equal(onlyJob(f.readLedger()).operation_id, 'batches/b-stuck');
     const beforeCount = f.requests.length;
-    const second = await f.batch(bargs(file));
+    const second = await f.batch(['--requests-file', file, '--model', MODEL, '--max-budget-usd', '0.02', '--corpus', 'himmel-code', '--purpose', 'inference']);
     assert.equal(second.code, 2, second.stderr);
     assert.match(second.stderr, /refused: ledger: duplicate-intent/);
     assert.equal(f.requests.length, beforeCount);
@@ -776,6 +805,7 @@ test('batch: deletes any files/ reference in a response in finally and reports a
       if (req.method === 'GET' && req.url === '/v1beta/batches/b-file-fail') {
         const done = inlined(1);
         done.response.responsesFile = 'files/out-fail-1';
+        done.metadata.inputConfig = { fileName: 'files/unowned-input-1' };
         return [200, done];
       }
       if (req.method === 'DELETE' && req.url === '/v1beta/files/out-fail-1') return [500, { error: { message: `cannot delete ${KEY}` } }];
@@ -785,7 +815,25 @@ test('batch: deletes any files/ reference in a response in finally and reports a
     const r = await f.batch(bargs(file));
     assert.equal(r.code, 0, r.stderr);
     assert.ok(f.requests.some((q) => q.method === 'DELETE' && q.url === '/v1beta/files/out-fail-1'));
+    assert.ok(!f.requests.some((q) => q.method === 'DELETE' && q.url === '/v1beta/files/unowned-input-1'));
     assert.match(r.stderr, /gemini-batch: warning: failed to delete Gemini file files\/out-fail-1 \(HTTP 500\)/);
     assert.ok(!r.stderr.includes(KEY));
+  });
+
+  await withBatch({
+    responder: (req) => {
+      if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) return [200, { name: 'batches/b-file-unsettled' }];
+      if (req.method === 'GET' && req.url === '/v1beta/batches/b-file-unsettled') {
+        return [200, { name: 'batches/b-file-unsettled', done: true, metadata: { state: 'BATCH_STATE_SUCCEEDED' },
+          response: { responsesFile: 'files/keep-for-reconcile' } }];
+      }
+      return [404, { error: { message: 'not found' } }];
+    },
+  }, ['one'], async (f, file) => {
+    const r = await f.batch(bargs(file));
+    assert.equal(r.code, 1, r.stderr);
+    assert.ok(!f.requests.some((q) => q.method === 'DELETE'));
+    assert.match(r.stderr, /keeping Gemini file files\/keep-for-reconcile for reconciliation/);
+    assert.equal(onlyJob(f.readLedger()).status, 'unknown');
   });
 });

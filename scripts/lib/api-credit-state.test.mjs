@@ -1379,4 +1379,28 @@ test('explicit monthly rollover refuses unsettled or discrepant accounts and adv
   const disc = d.call('rollover', ['--cycle', '2026-12']);
   assert.equal(disc.verdict, 'BANK-UNKNOWN');
   assert.equal(disc.reason, 'unverified-or-discrepant');
+
+  f.config.accounts.A.cycle_id = 'cycle-a';
+  f.snapshot.accounts.A.cycle_id = 'cycle-a';
+  f.save();
+  const reopen = f.call('rollover', ['--cycle', 'cycle-a']);
+  assert.equal(reopen.verdict, 'BANK-UNKNOWN');
+  assert.equal(reopen.reason, 'cycle-already-closed');
+
+  const m = fixture();
+  assert.equal(m.call('reserve', ['--id', 'ma', '--usd', '0.10']).verdict, 'PROCEED');
+  assert.equal(m.call('settle', ['--id', 'ma', '--usd', '0.05', '--completion', 'verified']).verdict, 'PROCEED');
+  const bEnv = { ...m.env, HIMMEL_API_ACCOUNT: 'B' };
+  const callB = (cmd, extra = []) => JSON.parse(spawnSync(process.execPath, m.args(cmd, extra), { env: bEnv, encoding: 'utf8' }).stdout);
+  assert.equal(callB('reserve', ['--id', 'mb', '--usd', '0.20']).verdict, 'PROCEED');
+  assert.equal(callB('settle', ['--id', 'mb', '--usd', '0.10', '--completion', 'verified']).verdict, 'PROCEED');
+  m.config.accounts.A.cycle_id = '2026-12';
+  m.config.accounts.B.cycle_id = '2026-12';
+  m.snapshot.accounts.A.cycle_id = '2026-12';
+  m.snapshot.accounts.B.cycle_id = '2026-12';
+  m.save();
+  assert.equal(m.call('rollover', ['--cycle', '2026-12']).rollover, 'completed');
+  assert.equal(callB('rollover', ['--cycle', '2026-12']).rollover, 'completed');
+  assert.equal(m.call().verdict, 'PROCEED');
+  assert.equal(callB('status').verdict, 'PROCEED');
 });

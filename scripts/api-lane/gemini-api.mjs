@@ -111,7 +111,10 @@ async function readStdin() {
 
 function readKey(dir, letter) {
   const path = join(dir, `key-${letter}.env`);
-  const flags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
+  if (typeof fsConstants.O_NOFOLLOW !== 'number' || fsConstants.O_NOFOLLOW === 0) {
+    refuse('O_NOFOLLOW is required to open key files without following symlinks');
+  }
+  const flags = fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW | (fsConstants.O_NONBLOCK ?? 0);
   let fd;
   try { fd = openSync(path, flags); } catch (e) {
     if (e?.code === 'ELOOP') refuse(`key file for account ${letter} is a symlink`);
@@ -159,24 +162,33 @@ export function redact(text, key) {
 }
 export const oneLine = (text, key) => redact(text, key).replace(/\s+/g, ' ').trim().slice(0, 200);
 
-function normPath(raw) {
+function stripTrailingSlash(raw) {
+  const s = String(raw).replace(/\/+$/, '');
+  return s || '/';
+}
+function normListEntry(raw) {
   const folded = String(raw).trim().replace(/\\/g, '/').replace(/\/+$/, '');
   return folded || '/';
 }
+const nativeRealpath = (p) => (realpathSync.native ? realpathSync.native(p) : realpathSync(p));
 function canonPath(p) {
-  let cur = normPath(p);
+  try { return stripTrailingSlash(nativeRealpath(p)); } catch { }
+  let cur = stripTrailingSlash(p);
   const rest = [];
   while (cur) {
     try {
-      const real = realpathSync(cur);
-      return rest.length ? normPath(join(real, ...rest)) : normPath(real);
+      const real = nativeRealpath(cur);
+      return rest.length ? stripTrailingSlash(join(real, ...rest)) : stripTrailingSlash(real);
     } catch { }
     const up = dirname(cur);
     if (up === cur) break;
     rest.unshift(cur.slice(up.length).replace(/^\/+/, ''));
     cur = up;
   }
-  return normPath(p);
+  return stripTrailingSlash(p);
+}
+export function resolveInputFile(file, flagName) {
+  try { return nativeRealpath(file); } catch { refuse(`${flagName} is unreadable`); }
 }
 const pathUnder = (p, root) => root === '/' || p === root || p.startsWith(`${root}/`);
 
@@ -203,7 +215,7 @@ function collectPhiRoots(env) {
         const line = rawLine.trim();
         if (!line || line.startsWith('#')) continue;
         const expanded = line.startsWith('~/') && env.HOME ? join(env.HOME, line.slice(2)) : line;
-        const n = normPath(expanded);
+        const n = normListEntry(expanded);
         roots.add(n);
         roots.add(canonPath(n));
       }
@@ -214,7 +226,7 @@ function collectPhiRoots(env) {
 
 function rootPair(raw) {
   if (!raw) return null;
-  const n = normPath(raw);
+  const n = stripTrailingSlash(raw);
   return { raw: n, real: canonPath(n) };
 }
 
@@ -238,8 +250,8 @@ export function checkEgress({ corpus, purpose, provider, texts, files = [], env 
   const handover = rootPair(env.HANDOVER_DIR);
   const classify = (raw) => {
     const expanded = raw.startsWith('~/') && env.HOME ? join(env.HOME, raw.slice(2)) : raw;
-    const n = normPath(expanded);
-    const c = canonPath(n);
+    const n = stripTrailingSlash(expanded);
+    const c = canonPath(expanded);
     if (hasSalusMarker(c) || (n !== c && hasSalusMarker(n))) return 'salus';
     for (const r of phiRoots) {
       if (pathUnder(n, r) || pathUnder(c, r) || pathUnder(r, n) || pathUnder(r, c)) return 'salus';
@@ -255,14 +267,26 @@ export function checkEgress({ corpus, purpose, provider, texts, files = [], env 
   if (cwdCorpus) checkCell(cwdCorpus, 'working directory');
   for (const f of files) {
     if (!f) continue;
-    const fc = classify(resolve(f));
+    const fc = classify(f);
     if (fc) checkCell(fc, 'input file');
+    const lex = resolve(f);
+    if (lex !== f) {
+      const lc = classify(lex);
+      if (lc) checkCell(lc, 'input file');
+    }
   }
 
   const seenPaths = new Set();
   const pathRe = /(?:^|[\s"'`(,=])((?:~\/|\/)[A-Za-z0-9._@+-][^\s"'`<>|),;]*)/g;
+  const quotedPathRe = /(["'`])((?:~\/|\/)[^"'`\n\r]+)\1/g;
   const salusTagRe = /(?:^|\n)\s*(?:repo|corpus)\s*:\s*["']?salus["']?(?:\s|$)/i;
   const salusSegRe = /(?:^|[\s"'`(,=])[^\s"'`<>|]*\/\.salus(?:\/|$|[\s"'`),:;])/m;
+  const checkCandidate = (cand) => {
+    if (!cand || seenPaths.has(cand)) return;
+    seenPaths.add(cand);
+    const pc = classify(cand);
+    if (pc) checkCell(pc, 'payload path');
+  };
   for (const text of texts) {
     if (!text) continue;
     if (salusTagRe.test(text)) checkCell('salus', 'payload marker');
@@ -278,15 +302,11 @@ export function checkEgress({ corpus, purpose, provider, texts, files = [], env 
     if (handover && handover.raw !== '/' && (text.includes(handover.raw) || text.includes(handover.real))) {
       checkCell('handover-state', 'payload handover root');
     }
-    pathRe.lastIndex = 0;
+    quotedPathRe.lastIndex = 0;
     let m;
-    while ((m = pathRe.exec(text)) !== null) {
-      const cand = m[1].replace(/[.:;)]+$/, '');
-      if (!cand || seenPaths.has(cand)) continue;
-      seenPaths.add(cand);
-      const pc = classify(cand);
-      if (pc) checkCell(pc, 'payload path');
-    }
+    while ((m = quotedPathRe.exec(text)) !== null) checkCandidate(m[2]);
+    pathRe.lastIndex = 0;
+    while ((m = pathRe.exec(text)) !== null) checkCandidate(m[1].replace(/[.:;)]+$/, ''));
   }
 }
 
@@ -334,8 +354,12 @@ export function reserve(ledgerEnv, jobId, budgetMicro, extra = {}) {
     refuse('ledger: insufficient-headroom');
   }
 }
+export function warnLedger(tool, op, r) {
+  if (r.verdict !== 'PROCEED') process.stderr.write(`${tool}: warning: ledger ${op} returned ${r.verdict} (${r.reason ?? 'no reason'})\n`);
+  return r.verdict === 'PROCEED';
+}
 export function warnSettle(tool, r) {
-  if (r.verdict !== 'PROCEED') process.stderr.write(`${tool}: warning: ledger settle returned ${r.verdict} (${r.reason ?? 'no reason'})\n`);
+  return warnLedger(tool, 'settle', r);
 }
 export const keyRejected = (status, data) => status === 401 || status === 403
   || (status === 400 && JSON.stringify(data?.error?.details ?? '').includes('API_KEY_INVALID'));
@@ -358,13 +382,15 @@ async function main() {
   if (Buffer.byteLength(prompt) > MAX_PROMPT) refuse('prompt over 8 MiB');
   if (!prompt.trim()) refuse('the prompt is empty');
   let system = '';
+  let sysReal = '';
   if (o.sysFile) {
-    try { system = readFileSync(o.sysFile, 'utf8'); } catch { refuse('--append-system-prompt-file is unreadable'); }
+    sysReal = resolveInputFile(o.sysFile, '--append-system-prompt-file');
+    try { system = readFileSync(sysReal, 'utf8'); } catch { refuse('--append-system-prompt-file is unreadable'); }
   }
 
   checkEgress({
     corpus: o.corpus, purpose: o.purpose, provider: 'google-gemini-api',
-    texts: [system, prompt], files: o.sysFile ? [o.sysFile] : [], env,
+    texts: [system, prompt], files: o.sysFile ? [o.sysFile, sysReal] : [], env,
   });
 
   const { ledgerEnv, key, price } = ctx.load();
@@ -397,7 +423,7 @@ async function main() {
     status = res.status;
     text = await res.text();
   } catch (e) {
-    creditState('unknown', { id: jobId }, ledgerEnv);
+    warnLedger('gemini-api', 'unknown', creditState('unknown', { id: jobId }, ledgerEnv));
     if (timedOut) {
       process.stderr.write(`gemini-api: call timed out after ${timeoutS}s; its cost is unknown and the reservation is marked unknown\n`);
       return 124;
@@ -411,13 +437,13 @@ async function main() {
 
   if (status < 200 || status >= 300) {
     if (status >= 500) {
-      creditState('unknown', { id: jobId }, ledgerEnv);
+      warnLedger('gemini-api', 'unknown', creditState('unknown', { id: jobId }, ledgerEnv));
       process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}; its cost is unknown and the reservation is marked unknown\n`);
       return 1;
     }
     warnSettle('gemini-api', creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
     if (keyRejected(status, data)) {
-      creditState('key-rejected', {}, ledgerEnv);
+      warnLedger('gemini-api', 'key-rejected', creditState('key-rejected', {}, ledgerEnv));
       process.stderr.write(`gemini-api: account ${letter} rejected the key\n`);
       return 6;
     }
@@ -427,7 +453,7 @@ async function main() {
 
   const t = data && typeof data === 'object' ? usageOf(data.usageMetadata) : null;
   if (!t) {
-    creditState('unknown', { id: jobId }, ledgerEnv);
+    warnLedger('gemini-api', 'unknown', creditState('unknown', { id: jobId }, ledgerEnv));
     process.stderr.write('gemini-api: the response carried no usable usage; its cost is unknown and the reservation is marked unknown\n');
     return 1;
   }

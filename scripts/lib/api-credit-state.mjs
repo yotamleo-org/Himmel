@@ -200,10 +200,13 @@ function ledgerCheck(state) {
     id(a.organization_id); id(a.cycle_id);
     if (own(a, 'prior_cycles')) {
       if (!Array.isArray(a.prior_cycles)) refuse('invalid-ledger');
+      const closed = new Set();
       for (const p of a.prior_cycles) {
         if (!object(p) || !Number.isSafeInteger(p.closed_at) || p.closed_at < 0
           || !Number.isSafeInteger(p.job_count) || p.job_count < 0) refuse('invalid-ledger');
         id(p.cycle_id); money(p.settled_usd);
+        if (p.cycle_id === a.cycle_id || closed.has(p.cycle_id)) refuse('invalid-ledger');
+        closed.add(p.cycle_id);
       }
     }
     for (const [job, j] of Object.entries(a.jobs)) {
@@ -347,7 +350,7 @@ export function configuredAccount(env = process.env) {
     const config = read(configPathFor(env));
     configs(config);
     if (!own(config.accounts, account)) refuse('account-not-configured');
-    return { account, ledger_path: config.ledger_path, enforce_budget: enforcing(config), ...config.accounts[account] };
+    return { account, ledger_path: config.ledger_path, ...config.accounts[account], enforce_budget: enforcing(config) };
   } catch (e) {
     return { verdict: e.verdict || 'BANK-UNKNOWN', reason: e.verdict ? e.message : 'state-io-failure' };
   }
@@ -398,7 +401,7 @@ export function creditState(command, options = {}, env = process.env) {
     // Rollover is explicit operator reconciliation, never a calendar reset.
     for (const [name, acc] of Object.entries(state.accounts)) {
       if (!own(config.accounts, name)) refuse('unconfigured-ledger-account');
-      if (command === 'rollover' && name === account) {
+      if (command === 'rollover') {
         if (acc.organization_id !== config.accounts[name].organization_id) refuse('identity-or-cycle-mismatch');
         continue;
       }
@@ -411,6 +414,7 @@ export function creditState(command, options = {}, env = process.env) {
       if (!a) return { verdict: 'PROCEED', account, cycle_id: c.cycle_id, rollover: 'none' };
       if (a.discrepancy) refuse('unverified-or-discrepant');
       if (a.cycle_id === c.cycle_id) return { verdict: 'PROCEED', account, cycle_id: c.cycle_id, rollover: 'already-current' };
+      if (Array.isArray(a.prior_cycles) && a.prior_cycles.some((p) => p.cycle_id === targetCycle)) refuse('cycle-already-closed');
       const unsettled = Object.entries(a.jobs).filter(([, j]) => j.status !== 'settled').map(([jobId]) => jobId);
       if (unsettled.length > 0) refuse('unsettled-jobs', 'BANK-UNKNOWN', unsettled.slice(0, 5).join(','));
       const { spent } = totals(a);
