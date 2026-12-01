@@ -4029,6 +4029,16 @@ test("R7 (control), R6b: a tag outside the four classes opens nothing (T7); a mi
   expect(ledgerRows(u.specs, CAP_KEY).at(-1)).toMatchObject({ row: "round", round: 6, mode: "closure" });
 }, S1B);
 
+test("S2 marker-parse reads the writer and critic markers for the same closure round", async () => {
+  const t = await roundTree(MAJOR, []);
+  for (const marker of [markerFor(t.specs, CAP_KEY, "spec", 6), `CLOSURE-FIX ${CAP_KEY} spec r6`]) {
+    const result = await verb(false, "marker-parse", marker);
+    expect(result.err).toBe("");
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.out)).toEqual({ key: CAP_KEY, kind: "spec", round: 6 });
+  }
+});
+
 test("R-pack-sha: closure-pack prints the marker, the open blocking findings, the sha of the md and the html round 5 sealed, and the diff of each against its snapshot; a clean round 5 gives T1", async () => {
   const t = await roundTree(MAJOR, [], true);
   const mdText = front(CAP_KEY, "# A\n"); const htmlText = "<h1>A</h1>\n";

@@ -1337,6 +1337,13 @@ export function roundBefore(rows: LedgerRow[], kind: Kind, r: number): { returns
   return { returns, sealed: distinctFiles([...own, ...later]) };
 }
 export const closureMarker = (key: string, kind: Kind, r: number, returnSha: string) => `CLOSURE-CHECK ${key} ${kind} r${r - 1} ${returnSha.slice(0, 12)}`;
+function parseClosureMarker(line: string): { key: string; kind: string; round: number } {
+  const check = /^CLOSURE-CHECK (\S+) (spec|plan) r([1-9]\d*) [a-f0-9]{12}$/.exec(line);
+  const marker = check ?? /^CLOSURE-FIX (\S+) (spec|plan) r([1-9]\d*)$/.exec(line);
+  const round = Number(marker?.[3]) + (check ? 1 : 0);
+  if (!marker || !KEY_FOLDER.test(marker[1]) || !Number.isSafeInteger(round)) throw new Error("marker-parse: invalid closure marker");
+  return { key: marker[1], kind: marker[2], round };
+}
 
 async function snapshotsOf(specs: string, key: string, sealed: SealedFile[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
@@ -3129,6 +3136,9 @@ if (import.meta.main) {
       if (queued.group) console.log(`sent to the ${queued.group} group`);
     }
     catch (e) { console.error(`[chief-route] send-file refused: ${e instanceof Error ? e.message : e}`); process.exit(1); }
+  } else if (verb === "marker-parse" && args.length === 1) {
+    try { console.log(JSON.stringify(parseClosureMarker(args[0]))); }
+    catch (e) { console.error(e instanceof Error ? e.message : e); process.exit(1); }
   } else if (verb === "critic-round-check" && args.length === 2) {
     try { await sealRound(args[0], args[1]); }
     catch (e) { console.error(e instanceof Error ? e.message : e); process.exit(1); }
