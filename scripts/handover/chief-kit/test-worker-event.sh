@@ -1039,6 +1039,9 @@ check "21k a proof worker by its brief header writes no wrap step" "$(owed21 'ma
 doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — proof HIMMEL-21 verdict=KEEP'
 run21 "WRAPPED N6021"
 check "21k a proof worker by its wrap tail writes no wrap step" "$(owed21 'map(select(.kind == "step")) | length' | sed 's/^none$/0/')" 0
+doc21 no '- 10:10 WRAPPED — proof HIMMEL-21 verdict=KEEP' '- 10:12 LIVE — the chief read the WRAPPED bullet'
+run21 "WRAPPED N6021"
+check "21k a later note that only quotes the wrap does not hide the proof tail" "$(owed21 'map(select(.kind == "step")) | length' | sed 's/^none$/0/')" 0
 doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — the proof HIMMEL-21 asked for is owed'
 run21 "WRAPPED N6021"
 check "21k control: prose that mentions a proof still writes the step" "$(owed21 'map(select(.kind == "step")) | length')" 1
@@ -1048,8 +1051,12 @@ check "21k control: a quoted proof tail inside an ordinary wrap still writes the
 
 doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
 printf '%s\n' 'WRAPPED N6021' > "$W/msg"
-PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21" flock -o "$D21" timeout 5 bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" >/dev/null 2>&1
-check "21l while another wrap holds the bucket, this one checks and writes nothing" "$(owed21 'length')" none
+PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21" flock -o "$D21" timeout 5 bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" >/dev/null 2>&1; rc=$?
+check "21l while another wrap holds the bucket, this one waits and writes nothing" "$rc/$(owed21 'length')" "124/none"
+doc21 yes '- 10:00 LIVE — x' '- 10:10 WRAPPED — done'
+PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21" flock -o "$D21" timeout 5 bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" >/dev/null 2>&1; rc=$?
+check "21l a wrap that owes no step never waits for the bucket" "$rc/$(owed21 'length')" "0/none"
+doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
 run21 "WRAPPED N6021"
 check "21l once the bucket is free it writes the step" "$rc/$(owed21 'length')" "0/1"
 
