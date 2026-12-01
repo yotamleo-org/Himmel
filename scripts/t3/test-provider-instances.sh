@@ -64,7 +64,8 @@ expect_eq "an explicit codex entry is printed once" "$(grep -cx 'codex' <<<"$out
 
 BI="$T/builtins.json"
 printf '{"providerInstances":{}}' > "$BI"
-out="$(bash "$GEN" --settings-file "$BI" 2>&1)"
+out="$(bash "$GEN" --settings-file "$BI" 2>&1)"; rc=$?
+expect_eq "dry-run on empty providerInstances exits 0" "$rc" 0
 for id in codex claudeAgent; do
     expect_eq "empty providerInstances prints the built-in $id once" "$(grep -cx "$id" <<<"$out")" 1
 done
@@ -75,9 +76,9 @@ for id in codex claudeAgent; do
     other=codex; [ "$id" = codex ] && other=claudeAgent
     for shape in '"enabled":false' '"enabled":false,"config":{"enabled":true}' '"enabled":true,"config":{"enabled":false}' '"config":{"enabled":false}'; do
         printf '{"providerInstances":{"%s":{"driver":"%s",%s}}}' "$id" "$id" "$shape" > "$BI"
-        out="$(bash "$GEN" --settings-file "$BI" 2>&1)"
+        out="$(bash "$GEN" --settings-file "$BI" 2>&1)"; rc=$?
         expect_eq "disabled built-in $id ($shape) is off the list, $other stays on it" \
-            "$(grep -cx "$id" <<<"$out")|$(grep -cx "$other" <<<"$out")" "0|1"
+            "$rc|$(grep -cx "$id" <<<"$out")|$(grep -cx "$other" <<<"$out")" "0|0|1"
     done
 done
 
