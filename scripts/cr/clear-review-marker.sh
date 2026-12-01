@@ -150,8 +150,8 @@
 #   14  no critic responded at that SHA — no evidence /pr-check ran; refused.
 #       Also: CR_REQUIRE_CROSS_MODEL set but no NON-claude critic responded (3b)
 #       AND (CR_FLOOR_FALLBACK is unset, or the non-Claude lane(s) are not all
-#       verified-exhausted — see 3b above), or a stale docs-audit marker must
-#       be reminted before lane selection.
+#       verified-exhausted — see 3b above), a stale docs-audit marker, or a family
+#       policy, cutover, module, lineage or reviewer-evidence refusal.
 #       Also (4b): a finding at that SHA has no recorded verdict
 #       (agree/disprove/defer it, then re-run).
 #       Also (4d): an agreed-and-fixed finding on this branch has

@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# cr/set-impl-family.sh — record which model family implemented a branch, so
-# clear-review-marker.sh gate 3c can require a responder of ANOTHER family.
-#
 # Usage: set-impl-family.sh <family> [<branch>]
-#   family  claude | codex | ... the underlying model that wrote the change (the
-#           first token of a critic's model slug), not a harness name like hermes
-#   branch  defaults to the current branch
-#
-# Writes <git-common-dir>/cr-impl-family/<branch>. No record = gate 3c is off.
-# git-env-ok: the only git calls are rev-parse for the branch and --git-common-dir; a caller's GIT_DIR is the intended repo
+#        set-impl-family.sh --model <id> --source <s> --actor <a> --worktree <path>
+#        set-impl-family.sh --author none --source <s> --actor chief --worktree <path>
+#        set-impl-family.sh --void <source> --model <id> --actor chief --worktree <path>
+# The positional form writes the legacy record and defaults to the current branch.
+# Exit: 0 success, 2 invalid flags, 10 invalid legacy family or unmappable model
+# (stamped unknown), 11 detached/default branch, 12 bad path/repository or legacy
+# record, 13 failed verification, 14 no readable signing key.
+# git-env-ok: the positional form uses the caller's repository; --worktree clears repo selectors before resolving its own.
 set -uo pipefail
 
 if [[ "${1:-}" == --* ]]; then

@@ -1485,6 +1485,9 @@ whose merge-base with the remote default branch has a committer date on or
 after the cutoff. An older unstamped branch stays in legacy mode. An invalid
 date or a missing merge-base for an unstamped branch is `uncomputable` and
 holds the marker. Merging the default branch forward can move the merge-base.
+The gate exits 14 for uncomputable policy, missing or unverified lineage,
+unknown author models, an unavailable family module, or missing qualifying
+review evidence.
 
 The ledger writer signs lineage with the GO key and binds the `actor`
 (`launcher`, `sweep` or `chief`), branch, source and model in the MAC. The
@@ -1493,6 +1496,9 @@ chief can stamp a model with `--model`, mark a human or bot branch with
 `--void`. These forms take `--worktree`. Unknown sources and unverified rows
 hold the gate. A branch without active verified lineage reports
 `no-impl-family`. A signed void retires earlier rows for that source and model.
+The signed writer exits 10 after stamping an unmappable model, 11 for a
+detached or default branch, 12 for a missing path or non-repository, 13 for
+failed read-back verification, and 14 when the signing key is unreadable.
 
 The `accepted` predicate in `scripts/lib/model-family.cjs` requires an OK
 slot member at the reviewed head whose `responding_model` maps to a known
