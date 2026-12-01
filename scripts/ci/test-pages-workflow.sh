@@ -258,6 +258,10 @@ else
     if [ "$gate_rc" -ne 0 ] && grep -qF 'dead route /Himmel/no-such/' <<< "$gate_out"; then ok "an unreadable base still builds and checks links (fail closed)"; else bad "an unreadable base: rc=$gate_rc out: $gate_out"; fi
     gate_run nobase docs/page.html "$dead_link" ""
     if [ "$gate_rc" -ne 0 ] && grep -qF 'dead route /Himmel/no-such/' <<< "$gate_out"; then ok "a run with no PR base (cron, dispatch) builds and checks links"; else bad "a no-base run: rc=$gate_rc out: $gate_out"; fi
+    for b in 0000000000000000000000000000000000000000 ""; do
+        gate_run fallback scripts/other.sh x "$b"
+        if [ "$gate_rc" -eq 0 ] && grep -qx 'run build' "$ctmp/npm.log"; then ok "an unrelated diff with base '$b' still builds"; else bad "an unrelated diff with base '$b': rc=$gate_rc out: $gate_out"; fi
+    done
     gate_run buildfail docs/page.html x "$base_sha" 1
     if [ "$gate_rc" -eq 7 ]; then ok "a failing site build fails the gate with npm's status"; else bad "a failing build: rc=$gate_rc out: $gate_out"; fi
 fi
