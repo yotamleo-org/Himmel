@@ -140,7 +140,7 @@ fi
 
 echo ""
 echo "Case 8: missing state repo derived from broken HANDOVER_DIR prints WARN without placeholder"
-SWEEP_TMP=$(mktemp -d "${TMPDIR:-/tmp}/test-sweep.XXXXXX") || exit 1
+SWEEP_TMP=$(mktemp -d -t test-sweep.XXXXXX) || exit 1
 trap 'rm -rf "$SWEEP_TMP"' EXIT
 mkdir -p "$SWEEP_TMP/bin" "$SWEEP_TMP/home" "$SWEEP_TMP/conf" "$SWEEP_TMP/cache"
 cat > "$SWEEP_TMP/bin/gh" <<'STUB'
