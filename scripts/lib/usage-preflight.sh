@@ -102,6 +102,7 @@ is_int() { case "$1" in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 lift=false
 lift_followed=false
 emit() {
+  local burst_json=""
   [ -d "$LEDGER_DIR" ] || mkdir -p "$LEDGER_DIR" 2>/dev/null
   degraded=false; [ "$usable" -eq 1 ] && degraded=true
   [ "$usable" -eq 0 ] && [ "$1" = BANK-UNKNOWN ] && degraded=true
@@ -116,8 +117,11 @@ emit() {
   _fh_json="${fh:-}"; is_num "$_fh_json" || _fh_json=""
   _sd_json="${sd:-}"; is_num "$_sd_json" || _sd_json=""
   _age_json="${age:-}"; is_int "${_age_json#-}" || _age_json=""
-  printf '{"ts":"%s","worker":"%s","verdict":"%s","five_hour":"%s","seven_day":"%s","age":"%s","degraded":%s,"lift":%s,"lift_followed":%s}\n' \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_worker_json" "$1" "$_fh_json" "$_sd_json" "$_age_json" "$degraded" "${lift:-false}" "${lift_followed:-false}" \
+  if [[ ${2:-} =~ ^0*((0|[123456789][0123456789]*)([.][0123456789]+)?)$ ]]; then
+    printf -v burst_json ',"burst_base":%s' "${BASH_REMATCH[1]}"
+  fi
+  printf '{"ts":"%s","worker":"%s","verdict":"%s","five_hour":"%s","seven_day":"%s","age":"%s","degraded":%s,"lift":%s,"lift_followed":%s%s}\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$_worker_json" "$1" "$_fh_json" "$_sd_json" "$_age_json" "$degraded" "${lift:-false}" "${lift_followed:-false}" "$burst_json" \
     >> "$LEDGER" 2>/dev/null
   printf '%s\n' "$1"
   exit 0
@@ -1557,7 +1561,7 @@ if is_num "$sd"; then
   if ! is_num "$fh" && [ -n "$_burst_base" ] &&
      awk -v a="$sd" -v b="$_burst_base" -v c="$_burst_cap" 'BEGIN{exit !(a-b>c)}'; then
     echo "bank-preflight: seven_day rose ${_burst_base}% to ${sd}% within the hour with no five_hour reading, over the CADENCE_USAGE_BURST_CAP of ${_burst_cap} points — skipping worker=$WORKER" >&2
-    emit SKIPPED-BANK
+    emit SKIPPED-BANK "$_burst_base"
   fi
 fi
 emit PROCEED

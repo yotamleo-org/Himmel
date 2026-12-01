@@ -16,7 +16,7 @@
     "critic": "spec",
     "round": 7,
     "epoch": 0,
-    "return_sha": "3682e17dd25dd737c4645a14b15d4bbc2cb102387cdc4c914c0aba6df261f325",
+    "return_sha": "9cf029cfa50112d876d12c8a4962d964e6c5bdba2c0ef1acf991e6ad36d513d7",
     "verdict_path": "<root>/specs/designs/HIMMEL-9711-a.md.critic-spec-r7.md",
     "read_path": "<root>/specs/designs/HIMMEL-9711-a.md",
     "read_sha": "3f6a34861f03aab85d17cfacd6baae56c41aeb4f000d671db63955ce1bf1695f",
@@ -36,7 +36,11 @@
       "class": "reopens"
      }
     ],
-    "unrated_ids": []
+    "unrated_ids": [],
+    "named_fixed": [
+     "F3@53e91dd160f3",
+     "F4@53e91dd160f3"
+    ]
    },
    "plan": {
     "v": 1,
@@ -46,20 +50,24 @@
     "critic": "plan",
     "round": 6,
     "epoch": 0,
-    "return_sha": "625270e8bf6a49181cacf3140cdc1f9b2ebb07d542f2ff3c7db07882751bad37",
+    "return_sha": "e8794310cae840fffad09a715530d1920de126ed4e1e76882dc5ab424e45659c",
     "verdict_path": "<root>/specs/designs/HIMMEL-9711-a.md.critic-plan-r6.md",
     "read_path": "<root>/specs/plans/HIMMEL-9711-a.md",
     "read_sha": "5294858c0041245af0cdfdf854ffd1adfdcdb0e020f044c8933de64a9d7fdce9",
     "verdict": "PLAN CLEAN",
     "mode": "closure",
     "findings": [],
-    "unrated_ids": []
+    "unrated_ids": [],
+    "named_fixed": [
+     "P1@077da275339e"
+    ]
    }
   },
   "overrideUsed": false,
   "invalid": [],
   "cap": 5,
   "critical_open": [],
+  "changed_since_seal": [],
   "unsealed": [],
   "unread": []
  },

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# selector: tree-scan
 # shellcheck disable=SC2015
 # scripts/handover/chief-kit/test-chief-doc-one-read.sh — a chief doc written
 # by `chief.sh next` reads in one Read (under the 25,000-token limit), and no binding
@@ -391,8 +392,8 @@ run_fixture() { # <name> <queue segments> <ruling groups>
     # queue: the newest segment only, the older ones kept byte for byte in the dated file
     q="$(live_line "$docB" queue)"
     check "$b: the queue line holds the newest segment only (no earlier chief's marker left)" "$(printf '%s' "$q" | grep -c ' || ([A-Z][A-Z]) ')" "0"
-    hist="$(printf '%s' "$q" | sed -n 's/.*older segments of this line: //p')"
-    check "$b: the queue line names a history file that exists" "$([ -n "$hist" ] && [ -f "$root/tester/$b/$hist" ] && echo yes || echo no)" yes
+    hist="specs/decisions/$(basename "$(find "$root/tester/$b/specs/decisions" -name 'chief-history-*.md' | head -n 1)")"
+    check "$b: the queue line carries the overflow pointer, and the dated history file exists" "$(grep -q 'chief.sh next queue overflow: older [1-9][0-9]*, ' <<< "$q" && [ -f "$root/tester/$b/$hist" ] && echo yes || echo no)" yes
     oldq="$(live_line "$src.src" queue | sed 's/^queue: //')"
     check "$b: the history file holds the older queue segments byte for byte" "$(grep -cF -- "${oldq#*|| }" "$root/tester/$b/$hist" 2>/dev/null)" 1
     check "$b: the last GO line is the last GO only" "$(live_line "$docB" 'last GO' | grep -o '; `' | wc -l | tr -d ' ')" "0"

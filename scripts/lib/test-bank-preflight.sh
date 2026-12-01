@@ -1213,25 +1213,50 @@ check "CADENCE_USAGE_LANE=claudex with CADENCE_USAGE_STATUS_CMD parks on the cod
 bash "$LIFT" set --standing "$W/lc.json" >/dev/null 2>&1
 # shellcheck disable=SC2031
 check "burst: the standing lift is installed" true "$(jq -r '.standing' "$USAGE_LIFT_FILE")"
+burst_decide() {
+  CADENCE_USAGE_CACHE="$1/c.json" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_LEDGER="$W/burst-ledger.jsonl" \
+    CADENCE_USAGE_WORKER=testleg FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/err.log"
+}
 burst_verdict() {
   local d now; now=$(date +%s); d="$(mktemp -d "$W/burst.XXXXXX")" || return 1; printf '%s' "$d" > "$W/burst-last"
   printf '{"account":"%s","five_hour":{"utilization":%s},"seven_day":{"utilization":%s,"resets_at":"%s"},"primaries_refreshed_at":%s}' \
     "$ACCT" "$1" "$2" "$RESET_ISO" "$now" > "$d/c.json"
   [ "$3" = - ] || printf '%s %s\n' "$((now - ${4:-3420}))" "$3" > "$d/usage-burst-history.tsv"
   [ -z "${5:-}" ] || printf '%s %s\n' "$((now - 1200))" "$5" >> "$d/usage-burst-history.tsv"
-  CADENCE_USAGE_CACHE="$d/c.json" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_LEDGER="$W/ledger.jsonl" \
-    CADENCE_USAGE_WORKER=testleg FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>"$W/err.log"
+  [ -z "${6:-}" ] || printf '%s %s\n' "$((now - 600))" "$6" >> "$d/usage-burst-history.tsv"
+  burst_decide "$d"
 }
 check "burst: degraded, +10 in 57 min, standing lift valid -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 10)"
 check "burst: refusal names the cap variable" 1 "$(grep -c 'CADENCE_USAGE_BURST_CAP of 3 points' "$W/err.log")"
+burst_rows() { wc -l < "$W/burst-ledger.jsonl" | tr -d ' '; }
+burst_rows_before="$(burst_rows)"
 check "burst: fresh five_hour, same +10 -> PROCEED" PROCEED "$(burst_verdict 10 20 10)"
+check "burst: fresh five_hour decision appended a row" 1 "$(( $(burst_rows) - burst_rows_before ))"
+check "burst: fresh five_hour omits the baseline" false \
+  "$(tail -1 "$W/burst-ledger.jsonl" | jq 'has("burst_base")')"
+burst_rows_before="$(burst_rows)"
 check "burst: degraded, +1 under the cap -> PROCEED" PROCEED "$(burst_verdict null 11 10)"
+check "burst: quiet degraded decision appended a row" 1 "$(( $(burst_rows) - burst_rows_before ))"
+check "burst: quiet degraded decision omits the baseline" false \
+  "$(tail -1 "$W/burst-ledger.jsonl" | jq 'has("burst_base")')"
 check "burst: degraded, first run with no prior reading -> PROCEED" PROCEED "$(burst_verdict null 20 -)"
 burst_verdict null 20 - >/dev/null
 check "burst: first run records a reading" 1 "$(wc -l < "$(cat "$W/burst-last")/usage-burst-history.tsv" | tr -d ' ')"
 check "burst: reading older than the hour is no baseline -> PROCEED" PROCEED "$(burst_verdict null 20 10 4000)"
 check "burst: malformed history row is skipped -> PROCEED" PROCEED "$(burst_verdict null 20 junk)"
-check "burst: a high pre-reset reading does not hide a post-reset rise -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 95 3000 5)"
+check "burst: a high pre-reset reading does not hide a post-reset rise -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 95 3000 08.50 30)"
+check "burst: refusal records the numeric minimum, not the newest sample" true \
+  "$(tail -1 "$W/burst-ledger.jsonl" | jq '.verdict == "SKIPPED-BANK" and .burst_base == 8.5')"
+burst_receipt_line="$(wc -l < "$W/burst-ledger.jsonl" | tr -d ' ')"
+burst_dir="$(cat "$W/burst-last")"
+printf '%s 19\n' "$(date +%s)" > "$burst_dir/usage-burst-history.tsv"
+check "burst: later history changes the next verdict -> PROCEED" PROCEED "$(burst_decide "$burst_dir")"
+check "burst: later history leaves the original baseline in the receipt" true \
+  "$(sed -n "${burst_receipt_line}p" "$W/burst-ledger.jsonl" | jq '.burst_base == 8.5')"
 check "burst: cap from the environment is honoured -> PROCEED" PROCEED "$(CADENCE_USAGE_BURST_CAP=12 burst_verdict null 20 10)"
+
+check "burst: unrelated ceiling refusal -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 100 10)"
+check "burst: unrelated ceiling refusal omits the baseline" false \
+  "$(tail -1 "$W/burst-ledger.jsonl" | jq 'has("burst_base")')"
 
 echo "passed=$PASS failed=$FAIL"; [ "$FAIL" -eq 0 ]

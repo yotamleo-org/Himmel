@@ -1,4 +1,4 @@
-import { expect, test, spyOn } from "bun:test";
+import { beforeAll, describe, expect, test, spyOn } from "bun:test";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, symlinkSync, unlinkSync, renameSync, statSync, cpSync, utimesSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename, resolve } from "node:path";
@@ -2435,7 +2435,7 @@ const specsOf = (r: string) => join(r, "specs");
 
 test("DoD 1: round 5 left findings open, so round 6 seals once by the ledger count; round 7 needs a record (T5), and an operator-round file opens nothing", async () => {
   const r = root(); const b = fiveRounds(r); await seedIfNeeded(specsOf(r));
-  const r6 = `${b.spec}.critic-spec-r6.md`; unsealedReturn(r6, D_TEXT, "SPEC FINDINGS 1", markerFor(specsOf(r), "HIMMEL-1", "spec", 6));
+  const r6 = `${b.spec}.critic-spec-r6.md`; unsealedReturn(r6, D_TEXT, "SPEC FINDINGS 1", ...closureLines(specsOf(r), "HIMMEL-1", "spec", 6));
   expect((await seal(r6, b.spec, sha(D_TEXT))).err).toBe("");
   const r7 = `${b.spec}.critic-spec-r7.md`; unsealedReturn(r7, D_TEXT, "SPEC CLEAN");
   grant(r, b.spec, 7);
@@ -2455,9 +2455,9 @@ test("readCriticBudget reads the kind's rounds from the ledger and whether the n
   const plan = await readCriticBudget(b.spec, "plan");
   expect(plan).toMatchObject({ count: 1, requestedRound: 2, allowed: true });
   expect(plan.rounds.map(f => [f.round, basename(f.path)])).toEqual([[1, "HIMMEL-1-design.md.critic-plan-r1.md"]]);
-  const r6 = `${b.spec}.critic-spec-r6.md`; unsealedReturn(r6, D_TEXT, "SPEC FINDINGS 1", markerFor(specsOf(r), "HIMMEL-1", "spec", 6));
+  const r6 = `${b.spec}.critic-spec-r6.md`; unsealedReturn(r6, D_TEXT, "SPEC FINDINGS 1", ...closureLines(specsOf(r), "HIMMEL-1", "spec", 6));
   expect((await seal(r6, b.spec, sha(D_TEXT))).err).toBe("");
-  expect(await readCriticBudget(b.spec, "spec")).toMatchObject({ count: 6, requestedRound: 7, allowed: false, why: "HIMMEL-1 writer round 7 needs a round-critical record with the operator's words (--decision and --quote; under decision 1418 a chief decision file quotes them and gives its reason)" });
+  expect(await readCriticBudget(b.spec, "spec")).toMatchObject({ count: 6, requestedRound: 7, allowed: false, why: expect.stringMatching(/^HIMMEL-1 writer round 7 needs a round-critical record with the operator's words \(--decision and --quote; under decision 1418 a chief decision file quotes them and gives its reason\); if its bytes changed after the seal, open it with round-critical HIMMEL-1 --closure /) });
 });
 
 const seededAtThree = (r: string) => {
@@ -2476,7 +2476,7 @@ test("cap 5: rounds 4 and 5 seal as free full rounds, round 6 is a closure check
   }
   expect(await readCriticBudget(b.spec, "spec")).toMatchObject({ count: 5, requestedRound: 6, allowed: true, cap: 5 });
   expect((await roundState(specsOf(r), "HIMMEL-1")).why).toContain("spec round 6: closure");
-  unsealedReturn(at(6), D_TEXT, "SPEC FINDINGS 1", markerFor(specsOf(r), "HIMMEL-1", "spec", 6), "**F1.** still open");
+  unsealedReturn(at(6), D_TEXT, "SPEC FINDINGS 1", ...closureLines(specsOf(r), "HIMMEL-1", "spec", 6), "**F1.** still open");
   expect((await seal(at(6), b.spec, sha(D_TEXT))).err).toBe("");
   unsealedReturn(at(7), D_TEXT, "SPEC CLEAN");
   expect((await seal(at(7), b.spec, sha(D_TEXT))).err).toContain("HIMMEL-1 writer round 7 needs a round-critical record");
@@ -2708,7 +2708,7 @@ test("planted: a spec named like a judge file is counted as critic rounds, not s
   const spec = join(b.dir, "HIMMEL-2-judge-design.md"); writeFileSync(spec, D_TEXT);
   for (const n of [1, 2, 3, 4, 5]) critic(spec, "spec", n, "SPEC FINDINGS 1", { text: D_TEXT, file: "HIMMEL-2-judge-design.md" });
   await seedIfNeeded(specsOf(r));
-  const r6 = `${spec}.critic-spec-r6.md`; unsealedReturn(r6, D_TEXT, "SPEC FINDINGS 1", markerFor(specsOf(r), "HIMMEL-2", "spec", 6));
+  const r6 = `${spec}.critic-spec-r6.md`; unsealedReturn(r6, D_TEXT, "SPEC FINDINGS 1", ...closureLines(specsOf(r), "HIMMEL-2", "spec", 6));
   expect((await seal(r6, spec, sha(D_TEXT))).err).toBe("");
   expect(ledgerRows(specsOf(r), "HIMMEL-2").at(-1)).toMatchObject({ row: "round", critic: "spec", round: 6, verdict_path: r6 });
 });
@@ -3214,7 +3214,7 @@ test("R1: a return named for another spec file of the ticket is refused at round
   expect(ledgerRows(t.specs, CAP_KEY).filter((r) => r.row === "round").length).toBe(10);
   const m = await roundTree(["- **M1** (major) still open"], []);
   const r6 = `${m.a}.critic-spec-r6.md`;
-  const four = await sealOn(r6, [m.a], "SPEC FINDINGS 1", markerFor(m.specs, CAP_KEY, "spec", 6), "- **M2** (major; reopens M1) still open");
+  const four = await sealOn(r6, [m.a], "SPEC FINDINGS 1", ...closureLines(m.specs, CAP_KEY, "spec", 6), "- **M2** (major; reopens M1) still open");
   expect(four.err).toBe("");
   expect(ledgerRows(m.specs, CAP_KEY).at(-1)).toMatchObject({ row: "round", critic: "spec", round: 6, verdict_path: r6 });
   const five = await sealOn(`${m.a}.critic-spec-r7.md`, [m.a], "SPEC CLEAN");
@@ -3237,7 +3237,7 @@ test("R10: deleting every critic file does not lower the count: the next seal re
     const t = await roundTree(["- **M1** (major) still open"], []);
     if (del) for (const n of readdirSync(t.dir)) if (n.includes(".critic-")) unlinkSync(join(t.dir, n));
     const v = `${t.a}.critic-spec-r${del ? 1 : 4}.md`;
-    const res = await sealOn(v, [t.a], "SPEC FINDINGS 1", markerFor(t.specs, CAP_KEY, "spec", 6), "- **n1** (minor) a new return, not round 1's bytes again");
+    const res = await sealOn(v, [t.a], "SPEC FINDINGS 1", ...closureLines(t.specs, CAP_KEY, "spec", 6), "- **n1** (minor) a new return, not round 1's bytes again");
     expect(res.err, del ? "files deleted" : "files kept").toBe("");
     expect(ledgerRows(t.specs, CAP_KEY).at(-1)).toMatchObject({ row: "round", critic: "spec", round: 6, verdict_path: v });
   }
@@ -3364,7 +3364,7 @@ test("R15 (control): returns sealed before the seed send and verify as mode seed
   expect((await routeCli("ledger-verify", s3, "--spec", t.a)).out.trim()).toBe(`${CAP_KEY} spec round 5 seed`);
   expect((await sendFile(t.r, "1", t.a)).lines.length).toBe(2);
   const p4 = `${t.a}.critic-plan-r6.md`;
-  expect((await sealOn(p4, [t.plan], "PLAN CLEAN", markerFor(t.specs, CAP_KEY, "plan", 6))).err).toBe("");
+  expect((await sealOn(p4, [t.plan], "PLAN CLEAN", ...closureLines(t.specs, CAP_KEY, "plan", 6))).err).toBe("");
   const stale = await routeCli("ledger-verify", p3, "--spec", t.a);
   expect(stale.err).toContain(`${p3} is not ${CAP_KEY}'s latest plan round (round 6 is ${p4})`);
   expect(stale.code).not.toBe(0);
@@ -3428,9 +3428,20 @@ const verb = async (console: boolean, ...rawArgs: string[]) => {
 const T2 = (kind: string, r: number) => `${CAP_KEY} ${kind} round ${r} is a closure check of round ${r - 1}; build its input with closure-pack`;
 const T3 = (kind: string, r: number, paths: string) => `${CAP_KEY} ${kind} round ${r} is a closure check of the files round ${r - 1} read: ${paths}`;
 const T5 = (r: number) => `${CAP_KEY} writer round ${r} needs a round-critical record with the operator's words (--decision and --quote; under decision 1418 a chief decision file quotes them and gives its reason)`;
+const ROUTE = (list = "", prefixOnly = false) => `; if its bytes changed after the seal, open it with round-critical ${CAP_KEY} --closure${prefixOnly ? "" : `${list ? ` --finding ${list}` : ""} --decision <d> --quote <q>`}`;
+const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const T7 = (cls: string) => `round-critical: '${cls}' is not an operator-critical class (spend-grant, account-or-terms, public-policy, reverses-ruling)`;
-const closeOn = (t: { a: string; specs: string }, kind: "spec" | "plan", r: number, reads: string[], verdict: string, ...lines: string[]) =>
+const answersFor = (specs: string, key: string, kind: "spec" | "plan", r: number) => {
+  const rows = ledgerRows(specs, key);
+  const row = rows.filter((x) => x.row === "round" && x.critic === kind && x.round === r - 1).at(-1);
+  const returns = row ? [row] : rows.find((x) => x.row === "seed")?.latest?.[kind] ?? [];
+  return returns.flatMap((x: any) => [...x.findings.map((f: any) => f.id), ...x.unrated_ids].map((id: string) => `NAMED-FIXED ${id} ${x.return_sha.slice(0, 12)}`));
+};
+const closureLines = (specs: string, key: string, kind: "spec" | "plan", r: number) => [markerFor(specs, key, kind, r), ...answersFor(specs, key, kind, r)];
+const closeBare = (t: { a: string; specs: string }, kind: "spec" | "plan", r: number, reads: string[], verdict: string, ...lines: string[]) =>
   sealOn(`${t.a}.critic-${kind}-r${r}.md`, reads, verdict, markerFor(t.specs, CAP_KEY, kind, r), ...lines);
+const closeOn = (t: { a: string; specs: string }, kind: "spec" | "plan", r: number, reads: string[], verdict: string, ...lines: string[]) =>
+  closeBare(t, kind, r, reads, verdict, ...lines, ...(r > 5 && !lines.some((l) => l.startsWith("NAMED-")) ? answersFor(t.specs, CAP_KEY, kind, r) : []));
 const decide = (specs: string, d: number, text: string, older = false) => {
   mkdirSync(join(specs, "decisions"), { recursive: true });
   const f = join(specs, "decisions", `verbatim-decision-${d}-operator.txt`); writeFileSync(f, text);
@@ -3902,10 +3913,10 @@ test("round-critical --closure is refused below the cap, next to --finding, and 
   const low = await verb(true, "round-critical", CAP_KEY, "--decision", "1351", "--quote", SPEND, "--closure", "--specs", t.specs);
   expect(low.err).toContain(`round-critical: ${CAP_KEY} writer round 6 needs no record; --closure is for a refused round only`); expect(low.code).not.toBe(0);
   const both = await critical(true, t.specs, "C1", 1351, SPEND, "--closure");
-  expect(both.err).toContain("round-critical: --closure opens a round on the decision alone; drop --finding"); expect(both.code).not.toBe(0);
+  expect(both.err).toContain("round-critical: --closure --finding takes kind-qualified ids, spec:<id> or plan:<id>, not 'C1'"); expect(both.code).not.toBe(0);
   expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **C2** (major; reopens C1) still grants it")).err).toBe("");
   expect((await critical(true, t.specs, "C1", 1351, SPEND, "--no-round")).code).toBe(0);
-  const spent = await verb(true, "round-critical", CAP_KEY, "--decision", "1351", "--quote", SPEND, "--closure", "--specs", t.specs);
+  const spent = await verb(true, "round-critical", CAP_KEY, "--decision", "1351", "--quote", SPEND, "--closure", "--finding", "spec:C2", "--specs", t.specs);
   expect(spent.err).toContain(`round-critical: decision 1351 was already used for ${CAP_KEY}`); expect(spent.code).not.toBe(0);
   expect(rowsOf(t.specs, "critical").length).toBe(1);
 });
@@ -3914,7 +3925,7 @@ test("a decision a --closure round spent is never reused as a finding ruling: th
   const t = await roundTree(["- **C1** (major; operator-critical: spend-grant) the spec grants a spend"], []);
   expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **C2** (major; reopens C1) still grants it")).err).toBe("");
   const d = decide(t.specs, 1352, `${CAP_KEY} operator: ${SPEND}\n`);
-  expect((await verb(true, "round-critical", CAP_KEY, "--decision", "1352", "--quote", SPEND, "--closure", "--specs", t.specs)).code).toBe(0);
+  expect((await verb(true, "round-critical", CAP_KEY, "--decision", "1352", "--quote", SPEND, "--closure", "--finding", "spec:C2", "--specs", t.specs)).code).toBe(0);
   const reuse = await critical(true, t.specs, "C1", 1352, SPEND, "--no-round");
   expect(reuse.err).toContain(`round-critical: decision 1352 was already used for ${CAP_KEY}`); expect(reuse.code).not.toBe(0);
   expect(rowsOf(t.specs, "critical").length).toBe(1);
@@ -4021,7 +4032,8 @@ test("R13-fold, R13b-fold: fold-list keeps round 5's minors after a closure roun
   const before = await fold(t.a);
   expect(before.err).toBe("");
   expect(before.out.trim().split("\n")).toEqual([`- m-a (minor) spec r5 ${r5}`, `- m-b (medium) spec r5 ${r5}`, `- M-c (major) spec r5 ${r5}`]);
-  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **c1** (minor) a note on unchanged text")).err).toBe("");
+  const tk = namedTokenOf(t.specs, "spec", 5);
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **c1** (minor) a note on unchanged text", `NAMED-OPEN m-a ${tk} -> c1`, `NAMED-OPEN m-b ${tk} -> c1`, `NAMED-FIXED M-c ${tk}`)).err).toBe("");
   const key2 = "HIMMEL-9712"; const y = join(t.dir, `${key2}-y.md`); writeFileSync(y, front(key2, "# Y\n"));
   expect((await sealOn(`${y}.critic-spec-r1.md`, [y], "SPEC FINDINGS 1", "- **m-z** (minor) elsewhere")).err).toBe("");
   expect((await fold(t.a)).out.trim().split("\n")).toEqual([`- m-a (minor) spec r5 ${r5}`, `- m-b (medium) spec r5 ${r5}`, `- c1 (minor; out-of-closure) spec r6 ${r6}`]);
@@ -4030,7 +4042,8 @@ test("R13-fold, R13b-fold: fold-list keeps round 5's minors after a closure roun
 
 test("fold-list kind scoped collisions preserve first-added provenance within each kind", async () => {
   const t = await roundTree(["- **F1** (minor) original spec note", "- **M1** (major) close this"], ["- **F1** (medium) plan note"]);
-  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 2", "- **F1** (medium) repeated note", "- **F2** (minor) later note")).err).toBe("");
+  const tk = namedTokenOf(t.specs, "spec", 5);
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 2", "- **F1** (medium) repeated note", "- **F2** (minor) later note", `NAMED-OPEN F1 ${tk} -> F1`, `NAMED-FIXED M1 ${tk}`)).err).toBe("");
   const folded = await verb(false, "fold-list", "--spec", t.a, "--specs", t.specs);
   expect(folded.code).toBe(0);
   expect(folded.out.trim().split("\n")).toEqual([
@@ -4396,7 +4409,7 @@ test("round-extension: a kind that lags the writer round gets its own next refus
     findings: [{ id: "R1", severity: "major", critic: "plan", return_sha: p5.return_sha }, { id: "R2", severity: "major", critic: "plan", return_sha: p5.return_sha }], returns: { spec: [s6.return_sha], plan: [p5.return_sha] } });
   expect(ok.out).toContain("plan round 8 opens as a closure check of R1, R2");
   expect(await status(t.specs)).toMatchObject({ spec: 8, plan: 7, invalid: [] });
-  expect((await status(t.specs)).why).toContain(`spec round 9: ${T5(9)}; plan round 8: closure`);
+  expect((await status(t.specs)).why).toContain(`spec round 9: ${T5(9)}${ROUTE()}; plan round 8: closure`);
   expect((await closeOn(t, "spec", 9, [t.a], "SPEC CLEAN")).err).toContain(T5(9));
   const pack = await verb(false, "closure-pack", CAP_KEY, "plan", "--specs", t.specs);
   expect(pack.err).toBe(""); expect(pack.out.split("\n")[0]).toBe(markerFor(t.specs, CAP_KEY, "plan", 8));
@@ -4405,7 +4418,7 @@ test("round-extension: a kind that lags the writer round gets its own next refus
   expect(sealed.err).toBe("");
   expect(ledgerRows(t.specs, CAP_KEY).at(-1)).toMatchObject({ row: "round", critic: "plan", round: 8, mode: "closure" });
   expect(await status(t.specs)).toMatchObject({ spec: 8, plan: 8, invalid: [] });
-  expect((await status(t.specs)).why).toContain(`spec round 9: ${T5(9)}; plan round 9: ${T5(9)}`);
+  expect((await status(t.specs)).why).toContain(`spec round 9: ${T5(9)}${ROUTE("plan:R3")}; plan round 9: ${T5(9)}${ROUTE("plan:R3")}`);
   expect((await closeOn(t, "plan", 9, [t.plan], "PLAN CLEAN")).err).toContain(T5(9));
   expect((await closeOn(t, "spec", 9, [t.a], "SPEC CLEAN")).err).toContain(T5(9));
   const again = await lagExtend(t, { findings: "R3" }); expect(again.err).toContain("was already used"); expect(again.code).not.toBe(0);
@@ -5321,7 +5334,7 @@ test("capped fold still verifies a ledger whose latest closure round was opened 
     const header = lines.slice(0, lines.findLastIndex(l => l.startsWith("READ-SHA256 ")) + 1).map(l => l.replace(/^Fixture: spec round \d+$/, `Fixture: spec round ${round}`));
     const next = previous.replace(/r\d+\.md$/, `r${round}.md`);
     const seals = lines.filter(l => l.startsWith("CONTENT-SHA256 "));
-    writeFileSync(next, [...header, markerFor(f.specsRoot, cappedKey, "spec", round), ...body, ...seals, `SPEC FINDINGS ${body.filter(l => l.startsWith("- **")).length}`, ""].join("\n"));
+    writeFileSync(next, [...header, ...closureLines(f.specsRoot, cappedKey, "spec", round), ...body, ...seals, `SPEC FINDINGS ${body.filter(l => l.startsWith("- **")).length}`, ""].join("\n"));
     for (const s of seals) await sealRound(next, resolve(dirname(next), s.split(" ").slice(2).join(" ")));
     f.args.specReturn = next;
   };
@@ -5348,7 +5361,7 @@ test("CQ7: a capped carry still verifies a ledger whose round 6 was re-classed a
     const header = lines.slice(0, lines.findLastIndex(l => l.startsWith("READ-SHA256 ")) + 1).map(l => l.replace(/^Fixture: spec round \d+$/, `Fixture: spec round ${round}`));
     const next = previous.replace(/r\d+\.md$/, `r${round}.md`);
     const seals = lines.filter(l => l.startsWith("CONTENT-SHA256 "));
-    writeFileSync(next, [...header, markerFor(f.specsRoot, cappedKey, "spec", round), ...body, ...seals, `SPEC FINDINGS ${body.filter(l => l.startsWith("- **")).length}`, ""].join("\n"));
+    writeFileSync(next, [...header, ...closureLines(f.specsRoot, cappedKey, "spec", round), ...body, ...seals, `SPEC FINDINGS ${body.filter(l => l.startsWith("- **")).length}`, ""].join("\n"));
     for (const s of seals) await sealRound(next, resolve(dirname(next), s.split(" ").slice(2).join(" ")));
     f.args.specReturn = next;
   };
@@ -6484,7 +6497,7 @@ test("P1 a closure round opened by a valid operator extension is accepted with i
     const header = lines.slice(0, lines.findLastIndex(l => l.startsWith("READ-SHA256 ")) + 1).map(l => l.replace(/^Fixture: spec round \d+$/, `Fixture: spec round ${round}`));
     const next = previous.replace(/r\d+\.md$/, `r${round}.md`);
     const seals = lines.filter(l => l.startsWith("CONTENT-SHA256 "));
-    writeFileSync(next, [...header, markerFor(f.specsRoot, cappedKey, "spec", round), ...body, ...seals, `SPEC FINDINGS ${body.filter(l => l.startsWith("- **")).length}`, ""].join("\n"));
+    writeFileSync(next, [...header, ...closureLines(f.specsRoot, cappedKey, "spec", round), ...body, ...seals, `SPEC FINDINGS ${body.filter(l => l.startsWith("- **")).length}`, ""].join("\n"));
     for (const s of seals) await sealRound(next, resolve(dirname(next), s.split(" ").slice(2).join(" ")));
     f.args.specReturn = next;
   };
@@ -8317,15 +8330,15 @@ test("R3, R8 parse: rulings come from the finding's own block; an answer line at
 
 test("R13 characterization: round-status and the seal give the same cap answers before and after roundNeedsRecord", async () => {
   const c = await roundTree([], []);
-  expect(await status(c.specs)).toMatchObject({ next: "none", why: `spec round 6: ${T1("spec")}; plan round 6: ${T1("plan")}` });
+  expect(await status(c.specs)).toMatchObject({ next: "none", why: `spec round 6: ${T1("spec")}${ROUTE()}; plan round 6: ${T1("plan")}${ROUTE()}` });
   expect((await closeOn(c, "plan", 6, [c.plan], "PLAN CLEAN")).err).toContain(T1("plan"));
   const t = await roundTree(MAJOR, []);
   expect(await status(t.specs)).toMatchObject({ next: "closure", why: "spec round 6: closure; plan round 6: closure" });
   expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
-  expect(await status(t.specs)).toMatchObject({ next: "closure", why: `spec round 7: ${T5(7)}; plan round 6: closure` });
+  expect(await status(t.specs)).toMatchObject({ next: "closure", why: `spec round 7: ${T5(7)}${ROUTE("spec:M2")}; plan round 6: closure` });
   expect((await closeOn(t, "spec", 7, [t.a], "SPEC CLEAN")).err).toContain(T5(7));
   const e = await extTree();
-  expect(await status(e.specs)).toMatchObject({ next: "closure", why: `spec round 8: ${T5(8)}; plan round 6: closure` });
+  expect(await status(e.specs)).toMatchObject({ next: "closure", why: expect.stringMatching(new RegExp(`^spec round 8: ${esc(T5(8))}${esc(ROUTE("", true))}.*; plan round 6: closure$`)) });
   decide(e.specs, 986, `${CAP_KEY} operator: ${APPROVE}\n`);
   expect((await extend(true, e)).err).toBe("");
   expect(await status(e.specs)).toMatchObject({ next: "closure", why: `spec round 8: closure; plan round 6: closure` });
@@ -9098,7 +9111,7 @@ test("HIMMEL-11321 3b --round refusals", async () => {
     expect(x.code, more.join(" ")).not.toBe(0);
   }
   const named = await verb(true, "round-critical", CAP_KEY, "--finding", "C1", "--decision", "1409", "--quote", SPEND, "--closure", "--round", "spec:7", "--specs", t.specs);
-  expect(named.err).toContain("drop --finding"); expect(named.code).not.toBe(0);
+  expect(named.err).toContain("round-critical: --closure --finding takes kind-qualified ids"); expect(named.code).not.toBe(0);
   expect(readFileSync(file, "utf8")).toBe(before);
   const ok = await closureVerb(t.specs, 1409, "--round", "spec:7");
   expect(ok.err).toBe(""); expect(ok.code).toBe(0);
@@ -9118,7 +9131,7 @@ test("HIMMEL-11321 3c critics validation", async () => {
 
 test("HIMMEL-11321 4a reset CLI refuses", async () => {
   const t = await m2Tree(); decide(t.specs, 1349, OP(1349));
-  expect((await closureVerb(t.specs, 1349)).err).toBe("");
+  expect((await closureVerb(t.specs, 1349, "--finding", "spec:M2")).err).toBe("");
   const x = await resetVerb(t.specs, 1349);
   expect(x.code).not.toBe(0); expect(rowsOf(t.specs, "reset")).toEqual([]);
   const u = await m2Tree(); decide(u.specs, 1350, OP(1350));
@@ -9129,7 +9142,7 @@ test("HIMMEL-11321 4a reset CLI refuses", async () => {
 
 test("HIMMEL-11321 4b reset replay invalid", async () => {
   const t = await m2Tree(); const path = decide(t.specs, 1349, OP(1349));
-  expect((await closureVerb(t.specs, 1349)).err).toBe("");
+  expect((await closureVerb(t.specs, 1349, "--finding", "spec:M2")).err).toBe("");
   appendFileSync(ledgerFile(t.specs), `${JSON.stringify({ v: 1, ts: Date.now(), key: CAP_KEY, row: "reset", epoch: 1, decision: "1349", quote: SPEND, decision_path: path, decision_sha: sha(readFileSync(path, "utf8")) })}\n`);
   const s = await status(t.specs);
   expect(s.invalid).toEqual(["reset 1349"]); expect(s.epoch).toBe(0);
@@ -9193,9 +9206,10 @@ test("HIMMEL-11321 7a refusal suffix", async () => {
   const lagging = (kind: string, n: number) => `${kind} lags the writer round: open it with round-critical --closure --round ${kind}:${n}`;
   const a = await lagClosureTree(); const whyA = (await status(a.specs)).why;
   expect(whyA).toContain(`spec round 7: ${T5(7)} (${lagging("spec", 7)})`);
-  expect(whyA.endsWith(`plan round 10: ${T5(10)}`)).toBe(true);
+  expect(whyA).toContain(`plan round 10: ${T5(10)}${ROUTE('', true)}`);
+  expect(whyA).toContain(`(${lagging("spec", 7)})${ROUTE("", true)} --round spec:7 --decision <d> --quote <q>`);
   const b = await lag3Tree(); const whyB = (await status(b.specs)).why;
-  expect(whyB).toContain(`spec round 8: ${T5(8)}; plan round 7: ${T5(7)} (${lagging("plan", 7)} or round-extension)`);
+  expect(whyB).toContain(`spec round 8: ${T5(8)}${ROUTE("", true)}`); expect(whyB).toContain(`; plan round 7: ${T5(7)} (${lagging("plan", 7)} or round-extension)${ROUTE("", true)}`);
   const c = await lag3Tree(true); const whyC = (await status(c.specs)).why;
   expect(whyC).toContain(`plan round 7: ${T5(7)} (${lagging("plan", 7)})`); expect(whyC).not.toContain("round-extension");
 });
@@ -9224,7 +9238,7 @@ test("HIMMEL-11321 7c empty override", async () => {
   expect(s.invalid).toEqual([]); expect(s.why).toContain(`spec round 8: ${T5(8)}`);
   expect((await overrideOf(t.specs, "R1,R2")).err).toContain("already used its one override");
   decide(t.specs, 1409, OP(1409));
-  expect((await closureVerb(t.specs, 1409, "--round", "plan:7")).err).toBe("");
+  expect((await closureVerb(t.specs, 1409, "--round", "plan:7", "--finding", "plan:R1,plan:R2")).err).toBe("");
   expect((await closeOn(t, "plan", 7, [t.plan], "PLAN FINDINGS 1", "- **R3** (major; reopens R1) still broken")).err).toBe("");
   const after = await status(t.specs);
   expect(after.invalid).toEqual([]); expect(after.why).toContain(`plan round 8: ${T5(8)}`);
@@ -10368,4 +10382,132 @@ test("K4: an ask with no command, a numbered list and a reply with a fence but n
   expect(await askParts("chief-reply", numbered)).toEqual([numbered]);
   const noAsk = "Done. The fix is:\n\n```\nbash /home/u/fix.sh\n```";
   expect(await askParts("chief-reply", noAsk)).toEqual([noAsk]);
+});
+
+const ORDER = "fix the two placement findings now before you sign it";
+const R5_SPEC = ["- **F40** (medium) the tests are not hermetic", "- **F41** (medium) the placement wording contradicts itself", "- **F42** (minor) a wording note"];
+const R5_PLAN = ["- **P31** (minor) a plan note", "- **P32** (minor) another plan note"];
+const ALL = "spec:F40,spec:F41,spec:F42,plan:P31,plan:P32";
+const ordered = (specs: string, ids: string | null, d: number, ...more: string[]) =>
+  verb(true, "round-critical", CAP_KEY, ...(ids === null ? [] : ["--finding", ids]), "--decision", String(d), "--quote", ORDER, "--closure", ...more, "--specs", specs);
+const namedTokenOf = (specs: string, kind: string, round: number) => rowsOf(specs, "round").find((x) => x.critic === kind && x.round === round).return_sha.slice(0, 12);
+const ledgerText = (specs: string) => readFileSync(join(roundsDir(specs), `${CAP_KEY}.jsonl`), "utf8");
+const handClosure = (specs: string, d: number, more: Record<string, unknown> = {}) => {
+  const f = join(specs, "decisions", `verbatim-decision-${d}-operator.txt`);
+  appendFileSync(join(roundsDir(specs), `${CAP_KEY}.jsonl`), `${JSON.stringify({ v: 1, ts: Date.now(), key: CAP_KEY, row: "critical", closure: true, epoch: 0, opens: 6, critics: ["spec", "plan"], decision: String(d), quote: ORDER, decision_path: f, decision_sha: sha(readFileSync(f, "utf8")), ...more })}\n`);
+};
+
+test("R1, R2, R19: past the cap the refusals name the closure route with every kind-qualified finding, round-extension agrees that round 6 is refused, and round-status names the changed file", async () => {
+  const t = await roundTree(R5_SPEC, R5_PLAN);
+  const route = `; if its bytes changed after the seal, open it with round-critical ${CAP_KEY} --closure --finding ${ALL} --decision <d> --quote <q>`;
+  const pack = await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", t.specs);
+  expect(pack.code).not.toBe(0); expect(pack.err).toContain(`${T1("spec")}${route}`);
+  decide(t.specs, 986, `${CAP_KEY} operator: ${APPROVE}\n`);
+  const x = await extend(true, t, { findings: "F40" });
+  expect(x.code).not.toBe(0); expect(x.err).toContain(`round-extension: ${CAP_KEY} writer round 6 opens only on a closure record: round-critical ${CAP_KEY} --closure --finding ${ALL}`);
+  expect(rowsOf(t.specs, "extension")).toEqual([]);
+  const plain = await critical(true, t.specs, "F40", 986, APPROVE);
+  expect(plain.err).toContain("round-critical: F40 carries no operator-critical class; to open a round on a ruling that orders it fixed, use --closure --finding");
+  expect(await status(t.specs)).toMatchObject({ next: "none", changed_since_seal: [] });
+  writeFileSync(t.a, front(CAP_KEY, "# A\n\nthe ordered fixes\n"));
+  expect(await status(t.specs)).toMatchObject({ next: "none", changed_since_seal: [t.a] });
+  expect((await routeCli("round-status", CAP_KEY, "--specs", t.specs)).out).toContain(`\nchanged-since-seal: ${t.a}`);
+});
+
+describe("--closure --finding over findings a ruling ordered fixed", () => {
+  let t: Awaited<ReturnType<typeof roundTree>>;
+  beforeAll(async () => {
+    t = await roundTree(R5_SPEC, R5_PLAN);
+    writeFileSync(t.a, front(CAP_KEY, "# A\n\nthe ordered fixes\n"));
+    decide(t.specs, 1361, `${CAP_KEY} operator: ${ORDER}\n`);
+  });
+
+test("R3-R9: --closure --finding names every finding of the opened kinds, kind-qualified, once each, and anything else writes nothing", async () => {
+  const before = ledgerText(t.specs);
+  const bare = await ordered(t.specs, "F40", 1361);
+  expect(bare.err).toContain("round-critical: --closure --finding takes kind-qualified ids, spec:<id> or plan:<id>, not 'F40'");
+  expect((await ordered(t.specs, "spec:F40,spec:F40", 1361)).err).toContain("round-critical: spec:F40 is named twice");
+  expect((await ordered(t.specs, `${ALL},spec:F99`, 1361)).err).toContain(`round-critical: spec:F99 is not a finding of ${CAP_KEY}'s latest spec or plan return; name every finding: ${ALL}`);
+  expect((await ordered(t.specs, ALL.replace("spec:F41,", ""), 1361)).err).toContain(`name every finding: ${ALL}; also open: spec:F41`);
+  const none = await ordered(t.specs, null, 1361);
+  expect(none.code).not.toBe(0); expect(none.err).toContain(`also open: ${ALL}`);
+  for (const flag of ["--restores", "--no-round"]) expect((await ordered(t.specs, ALL, 1361, flag)).err).toContain("round-critical: --closure takes no --no-round or --restores");
+  expect(ledgerText(t.specs)).toBe(before);
+  const ok = await ordered(t.specs, ALL, 1361);
+  expect(ok.err).toBe(""); expect(ok.code).toBe(0);
+  const s5 = rowsOf(t.specs, "round").find((x) => x.critic === "spec" && x.round === 5).return_sha; const p5 = rowsOf(t.specs, "round").find((x) => x.critic === "plan" && x.round === 5).return_sha;
+  expect(rowsOf(t.specs, "critical")).toEqual([expect.objectContaining({ closure: true, opens: 6, critics: ["spec", "plan"], findings: [
+    { critic: "spec", id: "F40", return_sha: s5 }, { critic: "spec", id: "F41", return_sha: s5 }, { critic: "spec", id: "F42", return_sha: s5 },
+    { critic: "plan", id: "P31", return_sha: p5 }, { critic: "plan", id: "P32", return_sha: p5 }] })]);
+  expect(await status(t.specs)).toMatchObject({ invalid: [] });
+});
+
+test("R13: closure-pack hands every finding of the kind's latest return to the critic with a NAMED-CHECK token, after the diff", async () => {
+  const spec = (await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", t.specs)).out; const tok = namedTokenOf(t.specs, "spec", 5);
+  expect(spec.indexOf("## findings the round must answer")).toBeGreaterThan(spec.indexOf("## diff against the round 5 snapshots"));
+  for (const line of [`- **F40** (medium) the tests are not hermetic\nNAMED-CHECK F40 ${tok}`, `NAMED-CHECK F41 ${tok}`, `- **F42** (minor) a wording note\nNAMED-CHECK F42 ${tok}`]) expect(spec).toContain(line);
+  expect(spec).not.toContain("P31");
+  expect((await verb(false, "closure-pack", CAP_KEY, "plan", "--specs", t.specs)).out).toContain(`- **P31** (minor) a plan note\nNAMED-CHECK P31 ${namedTokenOf(t.specs, "plan", 5)}`);
+});
+
+test("R14-R18: the seal refuses a return that misses, repeats or mis-tokens an answer, answers outside the set or points NAMED-OPEN at no heading, and stores the answers it seals", async () => {
+  const tok = namedTokenOf(t.specs, "spec", 5);
+  const seal = (...lines: string[]) => closeBare(t, "spec", 6, [t.a], lines.some((l) => l.startsWith("- **C1**")) ? "SPEC FINDINGS 1" : "SPEC CLEAN", ...lines);
+  expect((await seal()).err).toContain(`${CAP_KEY} spec round 6 answers F40 nowhere: its return needs exactly one NAMED-FIXED or NAMED-OPEN line for F40 with token ${tok}`);
+  expect((await seal(`NAMED-FIXED F40 ${tok}`)).err).toContain("answers F41 nowhere");
+  expect((await seal(`NAMED-FIXED F40 ${"0".repeat(12)}`, `NAMED-FIXED F41 ${tok}`, `NAMED-FIXED F42 ${tok}`)).err).toContain(`answers F40 with token ${"0".repeat(12)}`);
+  expect((await seal(`NAMED-FIXED F40 ${tok}`, `NAMED-FIXED F40 ${tok}`, `NAMED-FIXED F41 ${tok}`, `NAMED-FIXED F42 ${tok}`)).err).toContain("answers F40 more than once");
+  expect((await seal(`NAMED-OPEN F40 ${tok} -> C1`, `NAMED-FIXED F41 ${tok}`, `NAMED-FIXED F42 ${tok}`)).err).toContain("NAMED-OPEN F40 points at C1, which is not a finding heading of this return");
+  expect((await seal(`NAMED-FIXED F40 ${tok}`, `NAMED-FIXED F41 ${tok}`, `NAMED-FIXED F42 ${tok}`, `NAMED-FIXED P31 ${tok}`)).err).toContain("answers P31, which is not a finding the round must answer");
+  expect((await seal(`NAMED-FIXED F40 ${tok}`, `NAMED-FIXED F41 ${tok}`, `NAMED-FIXED F42 ${tok}`, "NAMED-FIXED F40 not-a-token")).err).toContain("'NAMED-FIXED F40 not-a-token' is not NAMED-FIXED <id> <token> or NAMED-OPEN <id> <token> -> <new id>");
+  expect(rowsOf(t.specs, "round").filter((x) => x.round === 6)).toEqual([]);
+  expect((await seal("- **C1** (minor) the placement fix leaves one wording gap", `NAMED-FIXED F40 ${tok}`, `NAMED-OPEN F41 ${tok} -> C1`, `NAMED-FIXED F42 ${tok}`)).err).toBe("");
+  expect(rowsOf(t.specs, "round").find((x) => x.critic === "spec" && x.round === 6)).toMatchObject({ mode: "closure", named_fixed: [`F40@${tok}`, `F42@${tok}`], named_open: [`F41@${tok}->C1`] });
+  const fold = (await routeCli("fold-list", "--spec", t.a, "--specs", t.specs)).out;
+  for (const id of ["F41", "C1", "P31", "P32"]) expect(fold).toContain(`- ${id} (`);
+  for (const id of ["F40", "F42"]) expect(fold).not.toContain(`- ${id} (`);
+});
+});
+
+test("R10: a finding id both kinds use is named once per kind, and the bare id is refused", async () => {
+  const t = await roundTree(["- **F1** (medium) the spec note"], ["- **F1** (minor) the plan note"]);
+  decide(t.specs, 1362, `${CAP_KEY} operator: ${ORDER}\n`);
+  expect((await ordered(t.specs, "F1", 1362)).err).toContain("not 'F1'");
+  const ok = await ordered(t.specs, "spec:F1,plan:F1", 1362);
+  expect(ok.err).toBe(""); expect(rowsOf(t.specs, "critical")[0].findings.map((f: any) => `${f.critic}:${f.id}`)).toEqual(["spec:F1", "plan:F1"]);
+});
+
+test("R11, R12, R18c: a bare legacy closure row still replays valid and its round still answers every finding at seal; a findings row with a dropped id replays invalid", async () => {
+  const t = await roundTree(R5_SPEC, []);
+  decide(t.specs, 1363, `${CAP_KEY} operator: ${ORDER}\n`);
+  handClosure(t.specs, 1363);
+  expect(await status(t.specs)).toMatchObject({ invalid: [], next: "closure" });
+  const tok = namedTokenOf(t.specs, "spec", 5);
+  expect((await closeBare(t, "spec", 6, [t.a], "SPEC CLEAN")).err).toContain(`${CAP_KEY} spec round 6 answers F40 nowhere`);
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC CLEAN", `NAMED-FIXED F40 ${tok}`, `NAMED-FIXED F41 ${tok}`, `NAMED-FIXED F42 ${tok}`)).err).toBe("");
+  const u = await roundTree(R5_SPEC, []);
+  decide(u.specs, 1364, `${CAP_KEY} operator: ${ORDER}\n`);
+  const s5 = rowsOf(u.specs, "round").find((x) => x.critic === "spec" && x.round === 5).return_sha;
+  handClosure(u.specs, 1364, { findings: [{ critic: "spec", id: "F40", return_sha: s5 }, { critic: "spec", id: "F41", return_sha: s5 }] });
+  expect((await status(u.specs)).invalid).toEqual(["critical 1364"]);
+});
+
+test("R18a, R18b: a round opened by round-extension or by an operator-critical ruling answers every finding of its kind's latest return at seal", async () => {
+  const t = await roundTree(MAJOR, []);
+  const t5 = namedTokenOf(t.specs, "spec", 5);
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 2", "- **M2** (major; reopens M1) still open", "- **m6** (minor) a closure note", `NAMED-OPEN M1 ${t5} -> M2`)).err).toBe("");
+  decide(t.specs, 986, `${CAP_KEY} operator: ${APPROVE}\n`);
+  expect((await extend(true, t, { findings: "M2" })).out).toContain("opens as a closure check of M2");
+  const t6 = namedTokenOf(t.specs, "spec", 6);
+  const pack = (await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", t.specs)).out;
+  expect(pack).toContain(`NAMED-CHECK M2 ${t6}`); expect(pack).toContain(`- **m6** (minor) a closure note\nNAMED-CHECK m6 ${t6}`);
+  expect((await closeOn(t, "spec", 7, [t.a], "SPEC CLEAN", `NAMED-FIXED M2 ${t6}`)).err).toContain(`${CAP_KEY} spec round 7 answers m6 nowhere`);
+  expect((await closeOn(t, "spec", 7, [t.a], "SPEC CLEAN", `NAMED-FIXED M2 ${t6}`, `NAMED-FIXED m6 ${t6}`)).err).toBe("");
+  const c = await roundTree(["- **C1** (medium; operator-critical: spend-grant) the spec grants a spend", "- **m1** (minor) a note"], []);
+  decide(c.specs, 1365, `${CAP_KEY} operator: ${SPEND}\n`);
+  expect((await critical(true, c.specs, "C1", 1365, SPEND)).err).toBe("");
+  const c5 = namedTokenOf(c.specs, "spec", 5);
+  expect((await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", c.specs)).out).toContain(`NAMED-CHECK m1 ${c5}`);
+  expect((await closeOn(c, "spec", 6, [c.a], "SPEC CLEAN", `NAMED-FIXED C1 ${c5}`)).err).toContain("answers m1 nowhere");
+  expect((await closeOn(c, "spec", 6, [c.a], "SPEC CLEAN", `NAMED-FIXED C1 ${c5}`, `NAMED-FIXED m1 ${c5}`)).err).toBe("");
 });

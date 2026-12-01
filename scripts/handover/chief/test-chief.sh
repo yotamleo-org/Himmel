@@ -50,13 +50,13 @@ check "2 doc has no surviving placeholder" "$(grep -c '{{' "$docA" 2>/dev/null)"
 check "2b doc has no BRIDGE_ROOT expansion" "$(grep -c 'BRIDGE_ROOT' "$docA" 2>/dev/null)" "0"
 # shellcheck disable=SC2016  # literal, unexpanded on purpose
 check "2b step-10/11 commands carry no \${ expansion" "$(grep -E 'chief-wait.sh|`: >> ' "$docA" 2>/dev/null | grep -cF '${')" "0"
-check "2b doc names the BRIDGE_ROOT override inbox literally" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md" "$docA" 2>/dev/null)" "3"
+check "2b doc names the BRIDGE_ROOT override inbox literally" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-chief.md" "$docA" 2>/dev/null)" "2"
 docInboxDefault="$root/tester/inboxdefault/DEMO-nextleg-${today}A-chief.md"
 outInbox="$( unset BRIDGE_ROOT; HOME="$tmp/inboxhome" chief new --bucket inboxdefault 2>&1 )"
 tokenInbox="$(token_of "$outInbox")"
 # Release now: a held lock's owner files carry the host name (case 8 leak scan).
 HANDOVER_DIR="$root" bash "$QL" release "$docInboxDefault" "$tokenInbox" >/dev/null 2>&1
-check "2c unset BRIDGE_ROOT renders the HOME default inbox literally" "$(grep -cF "$tmp/inboxhome/.claude/handover/bridge/consoles/DEMO-nextleg-${today}A-chief.md" "$docInboxDefault" 2>/dev/null)" "3"
+check "2c unset BRIDGE_ROOT renders the HOME default inbox literally" "$(grep -cF "$tmp/inboxhome/.claude/handover/bridge/consoles/DEMO-nextleg-${today}A-chief.md" "$docInboxDefault" 2>/dev/null)" "2"
 
 check "3 new prints release-token" "$(printf '%s\n' "$out1" | grep -c '^release-token: ')" "1"
 token1="$(token_of "$out1")"
@@ -248,7 +248,7 @@ check "6 next writes predecessor HANDOFF" "$([ -f "$handoff6A" ] && echo yes)" "
 check "6 successor stub names the predecessor" "$(grep -c "DEMO-nextleg-${today}A-chief.md" "$doc6B")" "1"
 check "6 successor has no surviving placeholder" "$(grep -c '{{' "$doc6B" 2>/dev/null)" "0"
 check "6 successor has no BRIDGE_ROOT expansion" "$(grep -c 'BRIDGE_ROOT' "$doc6B" 2>/dev/null)" "0"
-check "6 successor names its inbox literally" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-chief.md" "$doc6B" 2>/dev/null)" "3"
+check "6 successor names its inbox literally" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-chief.md" "$doc6B" 2>/dev/null)" "2"
 check "6 handoff has no surviving placeholder" "$(grep -c '{{' "$handoff6A" 2>/dev/null)" "0"
 # The mechanical fields are pre-filled by handoff-facts.sh (the
 # bank and PR commands are stubbed above), so the chief writes only judgement
@@ -2590,5 +2590,154 @@ check "78 refusal writes nothing" "$(find "$root" -type f -not -path "$root/.loc
 rc78ok=0; out78ok="$(chief new --bucket nosuffix78 --name roadmap-chief 2>&1)" || rc78ok=$?
 check "78 new --name roadmap-chief is accepted" "$rc78ok" "0"
 HANDOVER_DIR="$root" bash "$QL" release "$root/tester/nosuffix78/DEMO-nextleg-${today}A-roadmap-chief.md" "$(token_of "$out78ok")" >/dev/null 2>&1
+
+fx120="$tmp/fx11658"; mkdir -p "$fx120"
+sid120="0a1b2c3d-4e5f-4a6b-8c7d-000000011658"
+FIXB="$REPO_REAL/scripts/handover/chief/fixtures/doc-budget/build-fixture.py"
+next120() {
+    # shellcheck disable=SC2016
+    env HIMMEL_TEST_FIXTURE=1 CHIEF_OPEN_NOTES="$fx120/open-notes.sh" CHIEF_MUST_RESUME_ROWS="$fx120/resume-rows.sh" NEXT_DISPATCH_MIRROR="$fx120/mirror" \
+        ORPHAN_PR_CHECK_PRS="$fx120/prs.json" ORPHAN_PR_CHECK_PRS_ALL="$fx120/prs.json" HANDOFF_FACTS_PRS="$fx120/facts-prs.sh" \
+        ACTION_ZERO_SCRIPT="$fx120/az-stub.sh" CLAUDE_CONFIG_DIR="$fx120/cfg" CLAUDE_CODE_SESSION_ID="$sid120" \
+        bash -c 'cd "$1" && HANDOVER_DIR="$2" USER_SLUG=tester JIRA_PROJECT_KEY=DEMO CHIEF_WORK_DIR="$3" bash "$4" next --bucket "$5" ${6:+--doc "$6"}' _ "$fixture_repo" "$root" "$tmp/work120" "$C" "$1" "${2:-}"
+}
+doc_outside() { LC_ALL=C awk '{ b = length($0) + 1; w += b } $0 == "## Current direction" { d = 1; db += b; next } d && /^## / { d = 0 } d { db += b } END { print w - db }' "$1"; }
+doc_whole() { wc -c "$1" | awk '{ print $1 }'; }
+section_of() { awk -v h="## $2" '$0 == h { f = 1; next } f && /^## / { exit } f' "$1"; }
+seg_of() { printf '%s\n' "$1" | sed -n 's/^queue: //p' | tr '|' '\n' | grep -F -- "$2" | head -n 1 | sed 's/^ *//; s/ *$//'; }
+
+out120="$(chief new --bucket b120)"
+docA120="$root/tester/b120/DEMO-nextleg-${today}A-chief.md"
+docB120="$root/tester/b120/DEMO-nextleg-${today}B-chief.md"
+docC120="$root/tester/b120/DEMO-nextleg-${today}C-chief.md"
+python3 -I "$FIXB" "$docA120" "$fx120" "$root" "$sid120"
+predq120="$(grep '^queue:' "$docA120")"
+rc120=0; next120 b120 >"$tmp/next120.out" 2>"$tmp/next120.err" || rc120=$?
+check "120 next on the 28 November shape writes the successor" "$rc120" "0"
+outside120="$(doc_outside "$docB120")"; whole120="$(doc_whole "$docB120")"
+echo "# 120 measure: predecessor=$(doc_whole "$docA120") successor=$whole120 outside-direction=$outside120"
+check "120 T1 the bytes outside ## Current direction are at most 26000" "$([ "$outside120" -le 26000 ] && echo yes)" "yes"
+check "120 T1 the block names the full ACTION ZERO output file beside the doc" "$(grep -cF "DEMO-nextleg-${today}B-chief.action-zero.txt" "$docB120")" "1"
+check "120 T1 the full output file holds the raw lock rows the doc leaves out" "$(grep -c '^slug=sl' "${docB120%.md}.action-zero.txt")" "26"
+check "120 T1 no raw lock or process row is in the doc" "$(grep -c -e '^slug=' -e '^[0-9]* claude N' "$docB120")" "0"
+
+check "120 T2 doc_budget_check is a function of chief.sh" "$(grep -c '^doc_budget_check() {' "$C")" "1"
+check "120 T2 26000 outside and 30720 whole pass" "$( eval "$(sed -n '/^doc_budget_check() {/,/^}/p' "$C")"; doc_budget_check 30720 26000 && echo pass || echo fail )" "pass"
+check "120 T2 26001 outside fails" "$( eval "$(sed -n '/^doc_budget_check() {/,/^}/p' "$C")"; doc_budget_check 30000 26001 && echo pass || echo fail )" "fail"
+check "120 T2 30721 whole fails" "$( eval "$(sed -n '/^doc_budget_check() {/,/^}/p' "$C")"; doc_budget_check 30721 20000 && echo pass || echo fail )" "fail"
+check "120 T2 CHIEF_DOC_OUTSIDE_BYTES moves the outside bound" "$( eval "$(sed -n '/^doc_budget_check() {/,/^}/p' "$C")"; CHIEF_DOC_OUTSIDE_BYTES=100 doc_budget_check 200 101 && echo pass || echo fail )" "fail"
+
+out120n="$(chief new --bucket b120n)"
+mkdir -p "$tmp/fresh-mirror120"; echo '{"lastSync":"x"}' > "$tmp/fresh-mirror120/.cursor.json"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$tmp/no-prs120.sh"
+rc120n=0; CHIEF_DOC_BUDGET_BYTES=1000 CHIEF_DOC_OUTSIDE_BYTES=1000 NEXT_DISPATCH_MIRROR="$tmp/fresh-mirror120" HANDOFF_FACTS_PRS="$tmp/no-prs120.sh" chief next --bucket b120n >/dev/null 2>"$tmp/t3.err" || rc120n=$?
+docN120="$root/tester/b120n/DEMO-nextleg-${today}B-chief.md"
+check "120 T3 over budget, next still exits 0 and writes the doc" "$rc120n:$([ -f "$docN120" ] && echo yes)" "0:yes"
+check "120 T3 the stderr line names both bounds and three parts" "$(grep -cE '^chief.sh: doc-over-budget [0-9]+/1000 outside-direction [0-9]+/1000: .+ [0-9]+, .+ [0-9]+, .+ [0-9]+$' "$tmp/t3.err")" "1"
+check "120 T3 with no other Must row the section is created, with the row" "$(section_of "$docN120" 'Must disposition' | grep -c '^- doc over budget: ')" "1"
+rep120="$(sed -n 's#^chief.sh: doc-over-budget \([0-9]*\)/1000 .*#\1#p' "$tmp/t3.err")"
+check "120 T3 the reported size is the doc's size after the row is inserted" "$rep120" "$(doc_whole "$docN120")"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/b120n/DEMO-nextleg-${today}A-chief.md" "$(token_of "$out120n")" >/dev/null 2>&1
+
+hist120="$(find "$root/tester/b120/specs/decisions" -name 'chief-history-*.md' | head -n 1)"
+q120="$(grep '^queue:' "$docB120")"
+ovf120="$(chief overflow --doc "$docB120")"
+nshort="$(grep -c '^shortened: ' "$hist120")"; nmoved="$(grep -c '^moved: ' "$hist120")"
+check "120 T4 the line carries one overflow pointer with the counts the history file holds" "$(printf '%s' "$q120" | grep -c "chief.sh next queue overflow: older 0, shortened $nshort, moved $nmoved; list: chief.sh overflow --doc $docB120\$")" "1"
+check "120 T4 something was shortened and something moved" "$([ "$nshort" -gt 0 ] && [ "$nmoved" -gt 0 ] && echo yes)" "yes"
+check "120 T4 every shortened or moved segment is byte for byte in chief.sh overflow" \
+    "$(diff <(grep -E '^(shortened|moved): ' "$hist120" | sort -u) <(printf '%s\n' "$ovf120" | grep -E '^(shortened|moved): ' | sort -u) >/dev/null && echo same)" "same"
+for k120 in DEMO-7500 DEMO-7501 DEMO-7502 DEMO-7503; do
+    s120="$(seg_of "$predq120" "$k120")"
+    check "120 T4 the $k120 segment (owed, unbalanced or already short) is on the line unchanged" "$(printf '%s' "$q120" | grep -cF -- "$s120")" "1"
+done
+check "120 T4 the printed overflow names the older history file section" "$(printf '%s\n' "$ovf120" | grep -c '^## queue: segments shortened or moved by chief.sh next from ')" "1"
+rc120c=0; next120 b120 "$docB120" >"$tmp/next120c.out" 2>"$tmp/next120c.err" || rc120c=$?
+check "120 T4 a second next on the successor exits 0" "$rc120c" "0"
+qc120="$(grep '^queue:' "$docC120")"
+check "120 T4 the second successor has exactly one overflow pointer" "$(printf '%s' "$qc120" | grep -o 'chief.sh next queue overflow:' | wc -l | tr -d ' ')" "1"
+check "120 T4 the second next re-shortens nothing" "$(printf '%s' "$qc120" | grep -o 'shortened [0-9]*, moved [0-9]*')" "shortened $nshort, moved $nmoved"
+check "120 T4 a pointer written for another bucket is kept as earlier:" "$( eval "$(sed -n '/^capq_awk() {/,/^CAPQ_AWK_END$/p' "$C"; echo '}')"; printf '%s\n' 'a HELD x || chief.sh next queue overflow: older 0, shortened 2, moved 1; list: chief.sh overflow --doc /old/bucket/DOC.md' | QSEG=160 QOTH=400 QOLDER=0 QDOC=/new/bucket/DOC2.md QHIST=/dev/null QCNT=/dev/null awk -f <(capq_awk) | grep -o 'earlier: chief.sh overflow --doc [^ ;]*' )" "earlier: chief.sh overflow --doc /old/bucket/DOC.md"
+check "120 T4 a second move keeps both earlier buckets" "$( eval "$(sed -n '/^capq_awk() {/,/^CAPQ_AWK_END$/p' "$C"; echo '}')"; printf '%s\n' 'a HELD x || chief.sh next queue overflow: older 0, shortened 2, moved 1; list: chief.sh overflow --doc /b/DOC.md; earlier: chief.sh overflow --doc /a/DOC.md' | QSEG=160 QOTH=400 QOLDER=0 QDOC=/c/DOC2.md QHIST=/dev/null QCNT=/dev/null awk -f <(capq_awk) | grep -o 'earlier: chief.sh overflow --doc [^ ;]*' | tr '\n' ' ' )" "earlier: chief.sh overflow --doc /a/DOC.md earlier: chief.sh overflow --doc /b/DOC.md "
+check "120 T4 a pointer written for this bucket gets no earlier:" "$( eval "$(sed -n '/^capq_awk() {/,/^CAPQ_AWK_END$/p' "$C"; echo '}')"; printf '%s\n' 'a HELD x || chief.sh next queue overflow: older 0, shortened 2, moved 1; list: chief.sh overflow --doc /new/bucket/DOC.md' | QSEG=160 QOTH=400 QOLDER=0 QDOC=/new/bucket/DOC2.md QHIST=/dev/null QCNT=/dev/null awk -f <(capq_awk) | grep -c 'earlier:' )" "0"
+HANDOVER_DIR="$root" bash "$QL" release "$docA120" "$(token_of "$out120")" >/dev/null 2>&1
+
+held_cols() { bash "$fixture_repo/scripts/handover/chief-kit/orphan-pr-check.sh" --held --doc "$1" | awk -F'\t' '{ print $1 "\t" $2 "\t" $3 "\t" $4 }'; }
+check "120 T6 the held segments of the successor read the same subject, trigger, resume and names as the predecessor's" "$(diff <(held_cols "$docA120") <(held_cols "$docB120") >/dev/null && echo same)" "same"
+check "120 T6 the three PR-owning held segments are on the successor's head" "$(held_cols "$docB120" | grep -cE '^(#4101|FIX-4102|4103)	')" "3"
+
+check "120 T7a every never-capped Live-state field is byte for byte the predecessor's" "$(while IFS= read -r l; do grep -Fxq -- "$l" "$docB120" || echo "missing: $l"; done < "$fx120/expected-live.txt" | wc -l | tr -d ' ')" "0"
+mut120="$tmp/mut120.md"; grep -v '^epics:' "$docB120" > "$mut120"
+check "120 T7a control: a doc that lost epics: fails the same check" "$(while IFS= read -r l; do grep -Fxq -- "$l" "$mut120" || echo "missing: $l"; done < "$fx120/expected-live.txt" | wc -l | tr -d ' ')" "1"
+prio120="$(grep '^priority:' "$docB120")"
+check "120 T7b a key named only past the Must cap is not added to priority:" "$(printf '%s' "$prio120" | grep -cw 'DEMO-20300')" "0"
+check "120 T7b a key created after the predecessor's date is added" "$(printf '%s' "$prio120" | grep -cw 'DEMO-29999')" "1"
+check "120 T7b the keys of the operator-directed rows next prints are added" "$(printf '%s' "$prio120" | grep -cw 'DEMO-20000')" "1"
+check "120 T7c the closed-priority Must row reads 120/400" "$(section_of "$docB120" 'Must disposition' | grep -c '^- priority: 120/400 keys closed; prune with an operator OK: bash .*priority-prune.sh --doc "<this file>" --apply$')" "1"
+
+must120="${docB120%.md}.must.txt"
+cp "$must120" "$tmp/must120.first"; cp "$docB120" "$tmp/docB120.first"
+rm -f "$docB120" "${docB120%.md}".must.txt "${docB120%.md}".action-zero.txt "${docB120%.md}".fleet.json "$root/tester/b120/specs/decisions/"chief-history-*.md
+rc120s=0; CHIEF_MUST_CAP=100000 CHIEF_MUST_CUT=0 next120 b120 "$docA120" >/dev/null 2>"$tmp/next120s.err" || rc120s=$?
+check "120 T5 the second run with the cap and the cut off exits 0" "$rc120s" "0"
+trimblank() { awk 'NF { for (i = 0; i < n; i++) print ""; n = 0; print; started = 1; next } started { n++ }'; }
+check "120 T5 <stem>.must.txt is byte for byte the section of a run with the cap and the cut off" \
+    "$(diff <(section_of "$docB120" 'Must disposition' | grep -v -e '^- doc over budget: ' -e '^- priority: ' | trimblank) <(sed '1d' "$tmp/must120.first" | trimblank) >/dev/null && echo same || echo differs)" "same"
+check "120 T5 the second run wrote the same .must.txt" "$(cmp -s "$tmp/must120.first" "${docB120%.md}.must.txt" && echo same || echo differs)" "same"
+check "120 T5 the lead line says where every row is" "$(grep -c '^Rule on each row (relaunch, GO, park or close) before dispatching. Every row, uncut, beside this doc: DEMO-nextleg-.*-chief.must.txt$' "$tmp/must120.first")" "1"
+cut120=0; bad120=0
+while IFS= read -r l; do
+    case "$l" in *" …") cut120=$((cut120 + 1)); pre="${l% …}"; grep -qF -- "$pre" "$tmp/must120.first" || bad120=$((bad120 + 1)) ;; esac
+done < <(section_of "$tmp/docB120.first" 'Must disposition')
+check "120 T5 rows were cut, and each cut row's prefix starts a .must.txt row" "$([ "$cut120" -gt 0 ] && [ "$bad120" -eq 0 ] && echo yes)" "yes"
+check "120 T5 the unavailable row is never cut" "$(section_of "$tmp/docB120.first" 'Must disposition' | grep -c 'DEMO-9200 In Progress, no worker, unavailable: re-run: bash next-dispatchable.sh --resume-only check it: .*[a-z]$')" "1"
+check "120 T5 a row past the cap is one +n more line per kind" "$(section_of "$tmp/docB120.first" 'Must disposition' | grep -c '^- +[0-9]* more .* rows (.must.txt)$')" "3"
+
+cp "$tmp/docB120.first" "$docB120"; cp "$tmp/must120.first" "${docB120%.md}.must.txt"
+
+na_check() {
+    local doc="$1" repo="$2" line id rest kind val when
+    while IFS= read -r line; do
+        id="${line%% | *}"; rest="${line#* | }"; kind="${rest%% | *}"; val="${rest#* | }"; when=""
+        case "$val" in *" | when: "*) when="${val##* | when: }"; val="${val%% | when: *}" ;; esac
+        case "$when" in
+            moved) grep -q 'chief.sh overflow --doc ' "$doc" || continue ;;
+            over) grep -q '^- doc over budget: ' "$doc" || continue ;;
+            closed) grep -q '^- priority: ' "$doc" || continue ;;
+        esac
+        case "$kind" in
+            doc-fixed) grep -qF -- "$val" "$doc" || echo "$id" ;;
+            doc-pattern) grep -qE -- "$val" "$doc" || echo "$id" ;;
+            section) { [ -f "$repo/$val" ] && grep -qF -- "${val#docs/handover/}" "$doc"; } || echo "$id" ;;
+            doc-file) { [ -f "${doc%.md}$val" ] && grep -qF -- "$val" "$doc"; } || echo "$id" ;;
+        esac
+    done < <(sed -n '/^<!-- needed-to-act$/,/^-->$/p' "$REPO_REAL/docs/handover/chief-template.md" | sed '1d;$d')
+}
+na_ids="$(sed -n '/^<!-- needed-to-act$/,/^-->$/p' "$REPO_REAL/docs/handover/chief-template.md" | sed '1d;$d' | sed 's/ |.*//' | tr '\n' ' ')"
+check "120 T9 the list has exactly the 32 act ids, 1 to 11 and 13 to 33" "$na_ids" "$(seq 1 33 | grep -vx 12 | tr '\n' ' ')"
+check "120 T9 every row holds on the successor doc" "$(na_check "$docB120" "$REPO_REAL" | tr '\n' ' ')" ""
+check "120 T9 the block itself is not in the doc" "$(grep -c 'needed-to-act' "$docB120")" "0"
+cp "$docB120" "$tmp/mut-fixed.md"; cp "${docB120%.md}.must.txt" "${tmp}/mut-fixed.must.txt"; cp "${docB120%.md}.action-zero.txt" "${tmp}/mut-fixed.action-zero.txt"
+grep -vF '**No board step.**' "$docB120" > "$tmp/mut-fixed.md"
+check "120 T9 a doc without one doc-fixed string fails its row" "$(na_check "$tmp/mut-fixed.md" "$REPO_REAL")" "19"
+mkdir -p "$tmp/mut-repo/docs/handover/chief-sections"; cp "$REPO_REAL"/docs/handover/chief-sections/*.md "$tmp/mut-repo/docs/handover/chief-sections/"; rm "$tmp/mut-repo/docs/handover/chief-sections/dispatch.md"
+check "120 T9 a missing section file fails its row" "$(na_check "$docB120" "$tmp/mut-repo")" "29"
+mv "${docB120%.md}.must.txt" "${docB120%.md}.must.txt.gone"
+check "120 T9 a missing .must.txt fails its row" "$(na_check "$docB120" "$REPO_REAL")" "23"
+mv "${docB120%.md}.must.txt.gone" "${docB120%.md}.must.txt"
+
+sect120="$REPO_REAL/docs/handover/chief-sections"
+check "120 T10 the rule-tag lint is clean on the template and the new section files" "$(bash "$REPO_REAL/scripts/lint/check-rule-tags.sh" "$REPO_REAL/docs/handover/chief-template.md" "$sect120/action-zero.md" "$sect120/dispatch.md" "$sect120/merge-go.md" "$sect120/handing-over.md" >/dev/null 2>&1; echo $?)" "0"
+check "120 T11 the doc's headings are in the order the readers parse" "$(grep '^## ' "$docB120" | tr '\n' '|')" "## ACTION ZERO — before anything else|## Live state|## Must disposition|## Current direction|## Compact instructions|## On demand|## Rulings — the RETASK channel|## Standing rules|## Results (newest at the bottom)|"
+check "120 T11 the card keeps the step numbers the readers parse, in order" "$(grep -oE '^(1|2|8|9|10|11|12|13)\. \*\*' "$docB120" | tr '\n' ' ')" "1. ** 2. ** 8. ** 9. ** 10. ** 11. ** 12. ** 13. ** "
+out120c="$(chief new --bucket b120card)"
+check "120 T11b a new doc's step-1 call carries --acquire --render-workers --summary" "$(grep -c 'action-zero.sh" --doc "<this document>" .* --acquire --render-workers --summary ".*chief.action-zero.txt"' "$root/tester/b120card/DEMO-nextleg-${today}A-chief.md")" "1"
+check "120 T11b a next doc's step-1 call carries --acquire --lock-only" "$(grep -c 'action-zero.sh" --doc "<this document>" .* --acquire --lock-only' "$docB120")" "1"
+HANDOVER_DIR="$root" bash "$QL" release "$root/tester/b120card/DEMO-nextleg-${today}A-chief.md" "$(token_of "$out120c")" >/dev/null 2>&1
+dir120="$(section_of "$docB120" 'Current direction' | sed '/./,$!d' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
+check "120 T13 the Current direction is byte for byte the predecessor's" "$(printf '%s\n' "$dir120" | cmp -s - "$fx120/expected-direction.txt" && echo same || echo differs)" "same"
+prose120="$(LC_ALL=C awk 'NR == FNR { if ($0 != "" && index($0, "{{") == 0) s[$0] = 1; next } $0 != "" && ($0 in s) { n += length($0) + 1 } END { print n + 0 }' "$REPO_REAL/docs/handover/chief-template.md" "$docB120")"
+echo "# 120 T14 measure: template prose $prose120 of $(doc_whole "$docB120") bytes; line share against the predecessor: $(comm -12 <(sort -u "$tmp/docB120.first") <(sort -u "$docA120") | grep -c .) of $(grep -c . "$tmp/docB120.first") non-blank lines"
+check "120 T14 template prose is within its bound" "$([ "$prose120" -le 7200 ] && [ $((prose120 * 100 / $(doc_whole "$docB120"))) -le 20 ] && echo yes)" "yes"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

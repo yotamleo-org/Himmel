@@ -1,6 +1,24 @@
 # Chief section — monitors in full
 
-Read on demand from `chief-template.md` `## Monitors`. `<kit>` is the kit path in step 7. Moved verbatim from the template.
+Read on demand from the chief doc's `## On demand` (a monitor other than the waiter). `<kit>` is the kit path in step 7; `<state dir>` is the bucket path and `<inbox>` the Telegram inbox path, both named in the doc. The first section moved here from the chief doc, verbatim.
+
+## The five monitors
+
+Five, and no more — every event wakes a full-context turn.
+
+| Monitor | Cadence | What it is |
+|---|---|---|
+| tick | 180 s, wakes on change | **Runs inside the step-10 waiter, not here.** `tick.sh` args: `--doc "<this file>" --token <your token> --workers "<state dir>/<leg1>.md <state dir>/<leg2>.md"` (absolute: a bare doc name resolves against the handover ROOT, `NOTFOUND`). One batched line; states and fields: `chief-sections/monitors.md` |
+| usage | 300 s | poll `usage-preflight.sh`, emit on a state-word change |
+| CI | 600 s | poll `gh run list -R <owner/repo> --limit 20 --json databaseId,status`, emit newly-completed runs |
+| notes repo | 300 s | the vault is the tick's `vault=`; only a second state repo needs a loop |
+| telegram | 1 s, event-driven | **Runs inside the step-10 waiter.** The waiter drains `<inbox>` with `inbox-follow.sh --once` and wakes you with `WAKE telegram` (step 11) |
+
+`scripts/context-fill.sh --percent` **fails inside a Monitor**: run it in Bash.
+A ticket filed on operator request gets label `operator-directed` and the
+bullet `OPERATOR: <ask>. Filed HIMMEL-n`.
+
+Decision 850: only `ciguard=OVER:concurrent-jobs` holds a dispatch (`monitors.md`).
 
 ## Monitors
 

@@ -1,6 +1,6 @@
 # Chief section — trust-path PRs and cutting a pre-release tag
 
-Read on demand from `chief-template.md` `## Merges`. Moved verbatim from the template.
+Read on demand after `merge-go.md` (the first `READY`). Moved verbatim from the template.
 
 **Review threads a worker could not resolve.** A worker resolves each answered
 thread itself with
