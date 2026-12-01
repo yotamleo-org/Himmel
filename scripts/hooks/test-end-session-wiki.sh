@@ -70,8 +70,8 @@ make_sandbox() {
 run_hook() {
     local sb="$1"
     local payload
-    payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' \
-        "$sb/transcript.jsonl" "$sb/proj")
+    payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other","hook_event_name":"%s"}' \
+        "$sb/transcript.jsonl" "$sb/proj" "${2:-SessionEnd}")
     # OSTYPE/OS are forced to a non-Windows value so the .sh platform guard
     # (which makes this script a deliberate no-op under a Windows shell)
     # doesn't short-circuit the logic we're exercising. On a
@@ -84,6 +84,150 @@ run_hook() {
         bash "$HOOK"
     echo "$?"
 }
+
+test_harness_fixture() {
+    local name="$1" fixture="$2" event="$3" reply="$4" sb note log
+    sb="$(make_sandbox)"
+    { printf '\npartial record\n'; cat "$(dirname "$HOOK")/testdata/transcripts/$fixture"; } > "$sb/transcript.jsonl"
+    if (
+        . "$(dirname "$HOOK")/../lib/session-transcript.sh"
+        parse_session_transcript "$sb/transcript.jsonl"
+        [ "$LAST_ASSISTANT" = "$reply" ] && [ "$COMMANDS" = "git status --short" ] &&
+            [ "$FIRST_TS" = "2026-06-17T00:00:00Z" ] &&
+            [ "$TRANSCRIPT_READABLE" -eq 1 ] && [ "$HAS_CONTENT" -eq 1 ]
+    ); then
+        pass "$name parser returns assistant text, shell command, and start time"
+    else
+        fail "$name parser did not return assistant text, shell command, and start time"
+    fi
+    run_hook "$sb" "$event" >/dev/null
+    note="$(find "$sb/vault" -name '*.md' -print)"
+    if [ -f "$note" ] && grep -Fq "$reply" "$note" && grep -Fxq 'git status --short' "$note"; then
+        pass "$name transcript reaches the vault note"
+    else
+        log="$(log_path_for "$sb/home" "$sb/proj")"
+        fail "$name transcript did not reach the vault note"
+        grep -F 'skipped: husk (no content)' "$log" || true
+    fi
+    rm -rf "$sb"
+}
+
+if (
+    . "$(dirname "$HOOK")/../lib/session-transcript.sh"
+    parse_session_transcript "$(dirname "$HOOK")/testdata/transcripts/thinking-tool-only.jsonl"
+    [ -z "$LAST_ASSISTANT" ] && [ "$COMMANDS" = "git status" ] && [ "$HAS_CONTENT" -eq 1 ]
+); then
+    pass "Claude control still captures tool-only content"
+else
+    fail "Claude control lost tool-only content"
+fi
+
+test_harness_fixture Codex codex-rollout.jsonl Stop 'Codex fixture reply.'
+test_harness_fixture Antigravity antigravity-steps.jsonl Stop 'Antigravity fixture reply.'
+
+SB="$(make_sandbox)"
+cp "$(dirname "$HOOK")/testdata/transcripts/codex-rollout.jsonl" "$SB/transcript.jsonl"
+run_hook "$SB" Stop >/dev/null
+NOTE="$(find "$SB/vault" -name '*.md' -print)"
+printf '%s\n' '{"timestamp":"2026-06-17T00:00:03Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Second turn fixture reply."}],"phase":"final_answer"}}' >> "$SB/transcript.jsonl"
+run_hook "$SB" Stop >/dev/null
+if [ -f "$NOTE" ] && [ "$(find "$SB/vault" -name '*.md' -print)" = "$NOTE" ] &&
+    grep -Fq 'Second turn fixture reply.' "$NOTE"; then
+    pass "two Codex Stop events update one note in place"
+else
+    fail "second Codex Stop did not update the first note in place"
+    grep -F 'skipped: session t already captured' "$(log_path_for "$SB/home" "$SB/proj")" || true
+fi
+if [ -f "$NOTE" ]; then
+    STOP_PATH_RECORD="$(find "$SB/home/.claude/logs/end-session-wiki/updating" -name '*.path' -print)"
+    if [ "$(id -u)" -eq 0 ]; then
+        printf '%s\n' 'SKIP: unreadable saved note check requires a non-root user'
+    else
+        saved_path="$(cat "$STOP_PATH_RECORD")"
+        chmod 000 "$NOTE"
+        run_hook "$SB" Stop >/dev/null
+        chmod 600 "$NOTE"
+        if [ "$(find "$SB/vault" -name '*.md' -print)" = "$NOTE" ] &&
+            [ "$(cat "$STOP_PATH_RECORD")" = "$saved_path" ] &&
+            grep -Fq 'ERROR: could not read saved note for session t' "$(log_path_for "$SB/home" "$SB/proj")"; then
+            pass "Stop preserves its path when the saved note cannot be read"
+        else
+            fail "Stop did not preserve its path on a saved note read failure"
+        fi
+    fi
+    printf '%s' 'damaged fixture path' > "$STOP_PATH_RECORD"
+    printf '%s\n' '{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Reply after damage."}]}}' >> "$SB/transcript.jsonl"
+    run_hook "$SB" Stop >/dev/null
+    if [ "$(find "$SB/vault" -name '*.md' -print)" = "$NOTE" ] && grep -Fq 'Reply after damage.' "$NOTE"; then
+        pass "Stop recovers its existing note from a malformed saved path"
+    else
+        fail "Stop failed to recover its existing note from a malformed saved path"
+    fi
+    printf '%s\n' '---' 'session_id: other-session' '---' 'Other session content.' > "$NOTE"
+    run_hook "$SB" Stop >/dev/null
+    other_count="$(find "$SB/vault" -name '*.md' -print | wc -l | tr -d ' ')"
+    if [ "$other_count" = 2 ] && grep -Fxq 'Other session content.' "$NOTE"; then
+        pass "Stop allocates a different path when its saved path belongs to another session"
+    else
+        fail "Stop reused another session's note at its saved path"
+    fi
+fi
+rm -rf "$SB"
+
+SB="$(make_sandbox)"
+if python3 -B - "$HOOK" "$SB" <<'PY'
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+hook, sandbox = sys.argv[1], Path(sys.argv[2])
+home, vault = sandbox / "home", sandbox / "vault"
+transcript = sandbox / "transcript.jsonl"
+project = sandbox / "proj"
+env = dict(os.environ, HOME=str(home), LUNA_VAULT_PATH=str(vault),
+           OBSIDIAN_API_KEY="", CLAUDE_PROJECT_DIR=str(project))
+sid = "overlap"
+checksum = subprocess.check_output(["cksum"], input=sid.encode()).split()[0].decode()
+lock = home / ".claude/logs/end-session-wiki/updating" / f"{sid}-{checksum}.lock"
+lock.parent.mkdir(parents=True)
+payload = json.dumps(dict(hook_event_name="Stop", cwd=str(project), session_id=sid,
+                          transcript_path=str(transcript))).encode()
+captures = []
+try:
+    with lock.open("a") as owner:
+        fcntl.flock(owner, fcntl.LOCK_EX)
+        for _ in range(2):
+            capture = subprocess.Popen(["bash", hook], stdin=subprocess.PIPE, env=env)
+            captures.append(capture)
+            capture.stdin.write(payload)
+            capture.stdin.close()
+        try:
+            captures[0].wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+        else:
+            raise AssertionError("Stop exited while the session lock was held")
+        with transcript.open("a") as out:
+            out.write('{"role":"assistant","content":"Latest reply after overlap."}\n')
+    for capture in captures:
+        assert capture.wait(timeout=15) == 0
+    notes = list(vault.rglob("*.md"))
+    assert len(notes) == 1 and "Latest reply after overlap." in notes[0].read_text()
+finally:
+    for capture in captures:
+        if capture.poll() is None:
+            capture.kill()
+            capture.wait()
+PY
+then
+    pass "overlapping Stops wait and capture the latest reply in one note"
+else
+    fail "overlapping Stops failed to capture the latest reply in one note"
+fi
+rm -rf "$SB"
 
 run_hook_putfail() {
     # Like run_hook, but a key IS present so the hook attempts the REST PUT,

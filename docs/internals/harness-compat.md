@@ -460,17 +460,25 @@ gated off) and `session-run-hook.ts` (the session-runs census is Claude-scoped,
 and the adapter resolves `scripts/hooks/<name>.sh` only — a `bun` `.ts`
 entrypoint has no adapter shape).
 
-**Caveats (do not overclaim).** (1) `end-session-wiki.sh` self-guards out on
-`msys*/cygwin*/Windows_NT`, so
-under Codex on **Windows it captures nothing** —
-only `refresh-where-are-we-on-end` + `jira-nudge-on-end` (no platform guard) fire
-there (2/3). end-session-wiki capture works on **Linux/macOS/VM Codex**. (2) Even
-where it fires, its config path (`$CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json`)
+**Session notes on Linux and macOS.** Claude Code captures assistant text and
+shell commands from its JSONL transcript once per `SessionEnd`.
+Codex captures assistant messages, literal commands in recorded
+`tools.exec_command` calls, and older structured shell calls from its rollout
+on each `Stop`. The Antigravity adapter forwards `Stop` and captures model
+planner replies from the conversation transcript. The live transcripts sampled
+during vault-capture review contained no `run_command` rows. A fixture covers
+the expected `args.CommandLine` shape.
+Both Stop paths refresh one raw note in place per session and leave
+crystallization to a separate run. They use `python3` to serialize captures
+for the same session.
+
+**Caveats.** (1) The capture config path
+(`$CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json`)
 may be Codex-blind (the Codex setup writes elsewhere), so it can capture to a
-default/possibly-wrong vault rather than the configured one (separate gap). (3)
+default/possibly-wrong vault rather than the configured one (separate gap). (2)
 Side effects need a `workspace-write` sandbox (Codex suppresses hook writes under
-`-s read-only`). (4) `end-session-wiki` runs synchronously (transcript scan + a
-`curl` with no `-m` timeout) and can block teardown to its `timeout: 30`. (5)
+`-s read-only`). (3) `end-session-wiki` runs synchronously (transcript scan + a
+`curl` with no `-m` timeout) and can block teardown to its `timeout: 30`. (4)
 **Probed 2026-08-21 (codex-cli 0.149.0, `codex exec`):** `Stop` DOES fire at the
 end of the exec turn, followed by `SessionEnd` — see the event matrix below. Keep
 the Stop wiring (SessionEnd's 1–3s cap cannot carry `end-session-wiki`).

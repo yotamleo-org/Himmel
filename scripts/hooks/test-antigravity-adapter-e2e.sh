@@ -532,6 +532,22 @@ if [ "$dd_pre_rc" -eq 0 ]; then ok "a repeated PreToolUse is not deduped and sti
 run_adapter "$(cat "$FIX/stop.json")" >"$TMP/last.out"; rc_stop=$?
 if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "Stop exits 0 cleanly"; else bad "Stop (rc=$rc_stop out=<$(cat "$TMP/last.out")>)"; fi
 
+mkdir -p "$TMP/stop-vault"
+stop_payload="$(jq -c --arg cwd "$WT_REPO" --arg tr "$HOOKS/testdata/transcripts/antigravity-steps.jsonl" \
+    '.cwd = $cwd | .transcriptPath = $tr' "$FIX/stop.json")"
+run_adapter "$stop_payload" LUNA_VAULT_PATH="$TMP/stop-vault" OBSIDIAN_API_KEY="" \
+    HIMMEL_API_LANE=off CLAUDE_END_SESSION_WIKI=1 >"$TMP/last.out"; rc_stop=$?
+stop_note="$(find "$TMP/stop-vault" -name '*.md' -print)"
+if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ] && [ -f "$stop_note" ] &&
+    grep -Fq 'Antigravity fixture reply.' "$stop_note" &&
+    grep -Fxq 'git status --short' "$stop_note" &&
+    grep -Fxq "worktree: $WT_REPO" "$stop_note" &&
+    grep -Fxq "session_id: $(jq -r '.conversationId' "$FIX/stop.json")" "$stop_note"; then
+    ok "Stop forwards conversation ID, cwd and transcript to the vault capture"
+else
+    bad "Stop did not forward the capture payload (rc=$rc_stop)"
+fi
+
 echo "== 7. S2b read fence, graphify-fence, and T3 MCP parity with the Claude lane =="
 assert_deny "read_file on T3 provider config/hooks.json denied by read fence" "provider home" \
     "$(make_pre read_file "$(jq -cn --arg p "$T3CODE_HOME/userdata/providers/antigravity/$BARE_HEX/config/hooks.json" '{Path:$p}')")"
