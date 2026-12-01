@@ -124,7 +124,7 @@ exec "$HEADED_ARM" "\$@"
 SHIM_EOF
 chmod 755 "$d29/headed-arm-leak.sh"
 rc=0
-HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' HIMMEL_API_TOKEN=abc HIMMEL_MQTT_PASS=p1 HIMMEL_GITHUB_PAT=p2 \
+HIMMEL_HOOK_INTEGRITY_BYPASS_OK='' WORKER_SESSION_EFFORT=medium HIMMEL_API_TOKEN=abc HIMMEL_MQTT_PASS=p1 HIMMEL_GITHUB_PAT=p2 \
   HIMMEL_PAT_RO=p3 HIMMEL_X_AUTH=p4 HIMMEL_SSH_KEY=p5 HIMMEL_DB_URL=p6 HIMMEL_EXAMPLE_BYPASS_OK=1 JIRA_PROJECT_KEY=HIMMEL \
   HEADED_ARM="$d29/headed-arm-leak.sh" \
   run_headless "$d29" "$tmp/repo29" "PROJ-3403-hl" --headless --profile worker-impl >/dev/null 2>&1 || rc=$?
@@ -137,6 +137,8 @@ contains "29c --headless: argv declares --permission-mode auto" "$rec29" "--perm
 contains "29d --headless: autocompact pin kept (worker-impl on Sonnet is 850000)" "$rec29" "--autocompact 850000"
 contains "29e --headless: session name kept" "$rec29" "-n PROJ-3403-hl"
 contains "29f --headless: profile settings still injected" "$rec29" "--settings $set29"
+contains "29f2 --headless: the asked effort rides the argv as --effort medium" "$rec29" "--effort medium"
+check "29f3 --headless: the leg settings file holds the empty effort key" "$(jq -c '.env' "$set29" 2>/dev/null)" '{"CLAUDE_CODE_EFFORT_LEVEL":""}'
 check "29g --headless: konsole never called" "$([ -e "$d29/konsole-called" ] && echo called || echo none)" "none"
 # 29g2: the launching session's identity must not reach the background session. The child
 # env capture must exist before the negated grep means anything.

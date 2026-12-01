@@ -111,6 +111,14 @@ else
   fail "removing ROUTE_GUARD_OK from the list was not caught: '$reads_dropped'"
 fi
 
+echo "== Case 4c: the worker scrub list names the six route and effort names =="
+names4c=$(bash -c '. "$1/scripts/lib/chief-context.sh"; chief_context_worker_env_unset_names' _ "$REPO" | tr '\n' ' ')
+missing4c=""
+for v in WORKER_SESSION_EFFORT_FLAG HIMMEL_ROUTE_EFFORT_FIELD HIMMEL_ROUTE_TRUST HIMMEL_ROUTE_CLASS HIMMEL_ROUTE_TICKET HIMMEL_ROUTE_LEG; do
+  case " $names4c " in *" $v "*) ;; *) missing4c="$missing4c $v" ;; esac
+done
+if [ -z "$missing4c" ]; then pass "all six names are on the scrub list"; else fail "scrub list lacks:$missing4c"; fi
+
 echo "== Case 5: RED control -- a new FOO_BAR_OK read in a scratch hook copy is caught =="
 sb5=$(mktemp -d "${TMPDIR:-/tmp}/override-env-c5.XXXXXX") || sb5=""
 if [ -z "$sb5" ]; then
