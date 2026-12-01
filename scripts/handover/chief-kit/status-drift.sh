@@ -588,6 +588,7 @@ DELIVERED_MAX="${DELIVERED_MAX:-10}"
 case "$DELIVERED_MAX" in ''|*[!0-9]*) DELIVERED_MAX=10 ;; esac
 DV_BUDGET="${TICKET_STATUS_DRIFT_DELIVERED_BUDGET:-20}"
 case "$DV_BUDGET" in ''|*[!0-9]*) DV_BUDGET=20 ;; esac
+DELIVERED_MAX=$((10#$DELIVERED_MAX)) DV_BUDGET=$((10#$DV_BUDGET))
 dv_completes="" DV_TMP="" dv_unk="" dv_nunk=0
 dv_health() { add HEALTH - "delivered: $1" - "$2"; }
 dv_default_bucket() {
@@ -643,7 +644,6 @@ dv_run() {
     printf '%s\n' "${mergeout:-}" > "$DV_TMP/log.jsonl"
     pk=$(printf '%s' "$pr_keys" | cut -f1 | tr '\n' ' ')
     rk=$(printf '%s' "$rec_live" | tr '\n' ' ')
-    # swallow-ok: a jq that fails leaves no survivor and no count, so the class names nothing rather than a wrong key
     jq -nr --rawfile cands "$DV_TMP/cands.tsv" --rawfile mir "$DV_TMP/mir.tsv" --rawfile log "$DV_TMP/log.jsonl" --arg prk "$pk" --arg rck "$rk" "$VD_EP"'
         def tsv: split("\n") | map(select(length > 0) | split("\t"));
         def tryep: try ep catch null;
@@ -664,7 +664,7 @@ dv_run() {
               elif $held[$k] == true then .
               elif has_in($pk; $k) or has_in($rk; $k) then .
               else .s += [[$k, (if $r[3] == "yes" then "completes" else "owed-closed" end), $r[1], $r[2], ($mt | tostring)]] end)
-        | (.s[] | @tsv), "#bad\t\(.bad)"' > "$DV_TMP/s1.tsv" 2>/dev/null
+        | (.s[] | @tsv), "#bad\t\(.bad)"' > "$DV_TMP/s1.tsv" 2>/dev/null || { dv_health "the candidates could not be checked; the class did not run" "rerun this check"; return 0; }
     nbad=$(sed -n 's/^#bad.//p' "$DV_TMP/s1.tsv")
     case "$nbad" in ''|*[!0-9]*) nbad=0 ;; esac
     [ "$nbad" -eq 0 ] || dv_health "$nbad candidates have no readable mirror file, status, update time or comments section; not checked" "run jira mirror, then rerun this check"
@@ -678,11 +678,12 @@ dv_run() {
     # swallow-ok: a list that fails is the unreadable ledger the next line reports, never an empty one
     bounded 30 bash "$HERE/owe.sh" list --bucket "$bucket" --all --json > "$DV_TMP/ledger.json" 2>/dev/null || { dv_health "the owed ledger $bucket/owed.jsonl is unreadable; the class did not run" "check $bucket/owed.jsonl"; return 0; }
     spool="$STATE/owe-spool.jsonl"
-    if [ -e "$spool" ] && [ ! -r "$spool" ]; then
-        spbad=1
-        if grep -q $'\towed-closed\t' "$DV_TMP/surv.tsv"; then dv_health "the owed spool $spool is unreadable; owed-closed tickets were not checked" "check $spool"; fi
-    elif [ -r "$spool" ]; then
-        cp "$spool" "$DV_TMP/spool.jsonl" 2>/dev/null || spbad=1 # swallow-ok: an unreadable copy is the unreadable spool, handled as spbad
+    if [ -e "$spool" ]; then
+        # swallow-ok: a jq that fails finds no unreadable line; the copy and the read below are the checks that matter
+        if ! cp "$spool" "$DV_TMP/spool.jsonl" 2>/dev/null || [ -n "$(jq -R 'select(length > 0 and ((try fromjson catch null) | type) != "object")' "$DV_TMP/spool.jsonl" 2>/dev/null | head -n 1)" ]; then
+            spbad=1
+            if grep -q $'\towed-closed\t' "$DV_TMP/surv.tsv"; then dv_health "the owed spool $spool is unreadable or has an unreadable line; owed-closed tickets were not checked" "check $spool"; fi
+        fi
     fi
     [ -f "$DV_TMP/spool.jsonl" ] || : > "$DV_TMP/spool.jsonl"
     # swallow-ok: a jq that fails lists no wrap step, so every owed row names the key and blocks it
@@ -708,10 +709,9 @@ for line in sys.stdin:
         text = open(doc, encoding="utf-8", errors="replace").read()
     except OSError:
         continue
-    if re.search(r"^- .*READY #?" + re.escape(pr) + " ", text, re.M):
+    if re.search(r"^- (?:.*[^A-Za-z0-9])?READY #?" + re.escape(pr) + " ", text, re.M):
         print(k + "\t" + rid)' < "$DV_TMP/wrap.tsv" > "$DV_TMP/wrapok.tsv" 2>/dev/null || : > "$DV_TMP/wrapok.tsv"
     fi
-    # swallow-ok: a jq that fails leaves no survivor, so the class names nothing rather than a wrong key
     jq -nr --slurpfile led "$DV_TMP/ledger.json" --rawfile surv "$DV_TMP/surv.tsv" --rawfile sp "$DV_TMP/spool.jsonl" --rawfile wok "$DV_TMP/wrapok.tsv" --argjson spbad "$spbad" '
         def tsv: split("\n") | map(select(length > 0) | split("\t"));
         ($surv | tsv) as $s | ($wok | tsv) as $w | $led[0] as $L
@@ -725,12 +725,13 @@ for line in sys.stdin:
         | ([$spool[] | select(.key == $k and (.pr | tostring) == $pr)]) as $sr
         | (($r[1] == "completes") or ($spbad == 0 and ($sr | length) > 0 and all($sr[]; .identity as $i | any($closed[]; . == $i)))) as $g5
         | select($g4 and $g5)
-        | @tsv' > "$DV_TMP/surv2.tsv" 2>/dev/null
+        | @tsv' > "$DV_TMP/surv2.tsv" 2>/dev/null || { dv_health "the owed ledger could not be matched; the class did not run" "rerun this check"; return 0; }
     sort -t $'\t' -k5,5n -k1,1 "$DV_TMP/surv2.tsv" > "$DV_TMP/surv3.tsv"
     dv_end=-1 dv_rn=0
     while IFS=$'\t' read -r k reason ts pr m; do
         [ -n "$k" ] || continue
-        dcom=$(sed -n '/^## Comments/,$p' "$MIRROR_DIR/$k.md" 2>/dev/null) # swallow-ok: gate 1 read this file, an unreadable one now leaves no proof and no URL
+        dcom=$(sed -n '/^## Comments/,$p' "$MIRROR_DIR/$k.md" 2>/dev/null) # swallow-ok: an empty read is the file that vanished since gate 1, and the next line leaves the key unnamed
+        [ -n "$dcom" ] || continue
         proof=$(dv_proof "$k" "$m")
         case "$proof" in OK*) ;; *) continue ;; esac
         earlier=${proof##*$'\t'}

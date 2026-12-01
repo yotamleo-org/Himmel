@@ -55,7 +55,7 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
 - **A delivered ticket is a `DELIVERED` drift row.** `status-drift.sh` raises `DELIVERED <KEY> completes|owed-closed`
   when the ticket's newest merge row says the last PR completes it (`completes`), or left only owed steps that
   are all closed in the ledger (`owed-closed`), and nothing open names it: no PR, no owed row other than the
-  wrap pair of the worker that shipped that PR, no hold, no live owner, no `FAIL` proof since the merge. The row
+  wrap pair of the worker that shipped that PR, no hold, no live owner, no unresolved `FAIL` proof since the merge (a later `PASS` of the same proof row clears it). The row
   reaches focus-state as `delivered=<n>:<KEY>,...` beside `stale=`. It is a wake, never a close: after a `PROOF
   ... PASS` (or a `PROOF VERDICT CLOSE`) since the merge, close the ticket (rule 26a); with none, the row names
   the proof to run first. To keep the ticket open, add an owed row naming it or hold it. The pass runs in the

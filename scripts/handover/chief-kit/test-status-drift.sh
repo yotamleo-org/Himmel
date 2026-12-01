@@ -1957,6 +1957,10 @@ check "DV15 nine keys name eight and the rest" "$(fst delivered)" "9:HIMMEL-1,HI
 printf '{"unknown":true,"stale":false,"unowned":[],"delivered":[],"deliveredPartial":false}\n' > "$FX/dsum.out"
 fr
 check "DV15 an unknown run is partial for delivered too" "$(fst delivered)" "partial:0:"
+printf '{"unknown":false,"stale":false,"unowned":[],"delivered":["HIMMEL-2"],"deliveredPartial":false}\n' > "$FX/dsum.out"
+echo drift-none > "$FX/fr.fail"; fr
+check "DV15c a run whose drift pass printed no report of its own reads delivered= unknown, never the older file's list" "$(fst delivered)" "unknown"
+rm -f "$FX/fr.fail"
 
 fr_reset
 fr
@@ -2591,6 +2595,7 @@ unset STATUS_DRIFT_T3_LIST
 
 NOW=1794139200
 export TICKET_STATUS_NOW=$NOW
+unset DELIVERED_MAX TICKET_STATUS_DRIFT_DELIVERED_BUDGET TICKET_STATUS_DRIFT_BUDGET
 export TICK_TRACKER_MIRROR_DIR="$tmp/dvmirror"
 export HANDOVER_DIR="$tmp/hroot"
 DVREPO=$(basename "$(dirname "$(git -C "$HERE" rev-parse --path-format=absolute --git-common-dir)")")
@@ -2686,6 +2691,8 @@ dv_base owed; printf 'not json\n' > "$DVB/owed.jsonl"; dv_drift
 check "DV13 an unreadable ledger: no DELIVERED row and one HEALTH row" "$(dcount DELIVERED)/$(drows HEALTH | grep -c 'delivered: ')" 0/1
 dv_base owed; rm -f "$DVSPOOL"; dv_drift
 check "DV13b no spool file: an owed-closed key has no row" "$(dcount DELIVERED)/$(dcount HEALTH)" 0/0
+dv_base owed; printf 'not json\n' >> "$DVSPOOL"; dv_drift
+check "DV13d a spool line that is not a row: no owed-closed row and one HEALTH row" "$(dcount DELIVERED)/$(drows HEALTH | grep -c 'delivered: ')" 0/1
 dv_base owed; chmod 000 "$DVSPOOL"; dv_drift; chmod 600 "$DVSPOOL"
 if [ "$(id -u)" != 0 ]; then
     check "DV13c an unreadable spool: one HEALTH row and no owed-closed row" "$(dcount DELIVERED)/$(drows HEALTH | grep -c 'delivered: ')" 0/1
@@ -2699,6 +2706,11 @@ printf 'OPEN\n' > "$FX/xpr.state"; printf '[%s] other repo\n' "$K" > "$FX/xpr.ti
 TICKET_STATUS_DRIFT_BUDGET=90 dv_drift
 dv_none "DV4b a key with a cited open PR in another repo has no DELIVERED row"
 check "DV17 and the remote read ran once" "$(grep -c '^gh pr view http' "$STUB_LOG")" 1
+dv_base completes; dv_comment "$K" "$(dv_after)" 'PR is https://github.com/acme/other/pull/9 for this'
+printf 'OPEN\n' > "$FX/xpr.state"; printf '[%s] other repo\n' "$K" > "$FX/xpr.title"
+TICKET_STATUS_DRIFT_DELIVERED_BUDGET=08 DELIVERED_MAX=010 dv_drift
+dv_none "DV17f zero-led budget and cap values are decimal: the read runs and ends the key"
+check "DV17f and the remote read ran once" "$(grep -c '^gh pr view http' "$STUB_LOG")" 1
 dv_base completes; dv_comment "$K" "$(dv_after)" 'PR is https://github.com/acme/other/pull/9 for this'
 printf 'OPEN\n' > "$FX/xpr.state"; printf '[%s] other repo\n' "$K" > "$FX/xpr.title"
 TICKET_STATUS_DRIFT_BUDGET=40 dv_drift
@@ -2733,6 +2745,8 @@ dv_base owed; rm -rf "$DVB"; mkdir -p "$DVB"; dv_owed closed; dv_wrap "- 10:00 R
 dv_none "DV5e2 a wrap doc whose READY names another PR blocks"
 dv_base owed; rm -rf "$DVB"; mkdir -p "$DVB"; dv_owed closed; dv_wrap "- 10:00 READY #$DVPR deadbeef GREEN"; dv_drift
 dv_one "DV5f a wrap doc writing READY #<n> matches"
+dv_base owed; rm -rf "$DVB"; mkdir -p "$DVB"; dv_owed closed; dv_wrap "- 10:00 NOTREADY $DVPR deadbeef"; dv_drift
+dv_none "DV5g a bullet whose word merely ends in READY is not the READY marker"
 
 dv_base owed; dv_comment "$K" "$(dv_iso_off $((DV_M - 5400)) +0100)" 'PROOF o7 FAIL 2026-11-08 b.log'; dv_drift
 dv_none "DV6 a FAIL after M blocks"

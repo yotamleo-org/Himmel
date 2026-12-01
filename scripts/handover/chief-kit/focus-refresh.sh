@@ -50,8 +50,9 @@
 #             partial = the summary's unknown or stale flag is true; unknown = no drift file, or the summary failed
 #             or printed nothing parseable. Never a FAILED stage and never a WARN. The same run writes focus-state's
 #             delivered= line from the summary's `delivered` list, in the same form (also partial when the summary says
-#             the delivered class did not check every candidate); a summary with no such list reads delivered=unknown
-#             and leaves stale= alone.
+#             the delivered class did not check every candidate); a summary with no such list, or a run whose drift pass
+#             printed no report of its own (so the summary read an older file), reads delivered=unknown and leaves
+#             stale= alone.
 #   render    tracker.py --version --stale-file <stage>/stale.tsv, staged
 #   publish   the page and its fingerprint (.vfp) replace the old ones unless the page on
 #             disk already carries `<meta name="himmel-focus" content="<version> <fp>">`
@@ -446,6 +447,7 @@ else:
         S_DELIVERED_NEW=${stale_line#*$'\n'}
     fi
 fi
+[ -n "$DRIFT_PUBLISH" ] || S_DELIVERED_NEW=unknown
 
 plan=$(sed -n 's/^focus-plan:[[:space:]]*//p' "$DOC" | head -n 1)
 case "$plan" in none*) plan="" ;; esac
