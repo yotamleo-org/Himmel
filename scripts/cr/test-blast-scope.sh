@@ -3,7 +3,10 @@ set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TRUST="$DIR/../ci/ci-trust-paths.txt"
-trust_patterns=$(grep -Ev '^[[:space:]]*(#|$)' "$TRUST") || exit "$?"
+trust_patterns=$(grep -Ev '^[[:space:]]*(#|$)' "$TRUST") || {
+  printf 'FAIL B1: cannot load active trust patterns from %s\n' "$TRUST" >&2
+  exit 1
+}
 passed=0
 failed=0
 
