@@ -7,6 +7,7 @@
       "id": "claude",
       "home": "~/.claude",
       "rulesHome": "~/.claude",
+      "skillConfiguration": ["~/.claude/settings.json"],
       "skills": [
         {
           "link": "~/.claude/skills",
@@ -42,7 +43,7 @@
       "probe": {
         "date": "2026-12-01",
         "sessionId": "mcp:db238cda-317d-4b78-8152-b9b13408f9ae",
-        "harnessVersion": "Claude Code 2.1.333",
+        "stationCliVersion": "Claude Code 2.1.333",
         "status": "reported",
         "results": {
           "modelSessionId": "f8a48916-e141-4846-bb16-eb6afc118af2",
@@ -187,7 +188,7 @@
       "probe": {
         "date": "2026-12-01",
         "sessionId": "mcp:8057bf8d-ee06-4d60-a266-cd04b581135d",
-        "harnessVersion": "codex-cli 0.172.0",
+        "stationCliVersion": "codex-cli 0.172.0",
         "status": "reported",
         "results": {
           "skills": [
@@ -397,7 +398,7 @@
       "probe": {
         "date": "2026-12-01",
         "sessionId": "mcp:d5ffe672-c847-43a8-b6b2-1155fd72e15e",
-        "harnessVersion": "grok 2.0.6 (build 945b2101f8a1)",
+        "stationCliVersion": "grok 2.0.6 (build 945b2101f8a1)",
         "status": "reported",
         "results": {
           "skills": [
@@ -415,6 +416,7 @@
             "handover-pr-open",
             "luna-backfill",
             "pipeline-cadence",
+            "pr-check",
             "pr-check",
             "quiet-run",
             "retitle",
@@ -518,7 +520,12 @@
       "id": "antigravity",
       "home": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>",
       "rulesHome": "~/.gemini",
+      "skillConfiguration": ["${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>/config/skills.json"],
       "skills": [
+        {
+          "link": "~/.agents/skills",
+          "target": "~/.agents/skills"
+        },
         {
           "link": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>/config/skills",
           "target": "~/.gemini/config/skills"
@@ -545,7 +552,7 @@
       "probe": {
         "date": "2026-12-01",
         "sessionId": "mcp:87e98a0c-374c-4090-8fca-7186a14821d6",
-        "harnessVersion": "agy 1.5.21",
+        "stationCliVersion": "agy 1.5.21",
         "status": "reported",
         "results": {
           "modelSessionId": "f9a11d98-3bf9-4ae1-847c-cd6444df636e",

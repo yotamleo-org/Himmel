@@ -8,22 +8,37 @@ doc="$here/../../docs/internals/harness-compat.md"
 validate() {
     jq -e '
         def nonempty: type == "string" and length > 0;
+        def names: type == "array" and all(.[]; nonempty);
         def probe:
             (.date | nonempty) and (.sessionId | nonempty)
             and if .status == "reported" then
-                (.harnessVersion | nonempty) and (.results | type == "object")
+                (.stationCliVersion | nonempty) and (.results |
+                    (.skills | names) and (.mcpServers | names)
+                    and (.rules | names) and (.duplicateSkillNames | nonempty)
+                    and (.skillSources | type == "object"))
             elif .status == "not run" then
                 (.failure | nonempty) and (has("results") | not)
             else false end;
-        (.harnesses | map(.id) | sort) ==
+        .version == 1 and (.harnesses | map(.id) | sort) ==
             ["antigravity", "claude", "codex", "grok", "grok-build"]
         and all(.harnesses[];
             (.home | nonempty)
             and has("rulesHome") and (.rulesHome == null or (.rulesHome | nonempty))
             and (.skills | type == "array" and all(.[]; (.link | nonempty) and (.target | nonempty)))
+            and ((.skillConfiguration // []) | names)
             and (.mcp | type == "array" and all(.[]; (.path | nonempty) and (.note | nonempty)))
             and (.probe | probe))
     ' "$@" >/dev/null
+}
+
+expect_invalid() {
+    local label="$1" fixture="$2" rc=0
+    validate <<< "$fixture" || rc=$?
+    if [[ "$rc" -ne 1 ]]; then
+        echo "FAIL: $label (expected jq false, got exit $rc)" >&2
+        exit 1
+    fi
+    echo "PASS: $label"
 }
 
 missing=0
@@ -44,15 +59,19 @@ fi
 echo 'PASS: harness inventory and documentation section'
 
 without_probe=$(jq 'del(.harnesses[0].probe)' "$registry") || exit 1
-if validate <<< "$without_probe"; then
-    echo 'FAIL: row without a probe passed' >&2
-    exit 1
-fi
-echo 'PASS: rejects a row without a probe'
+expect_invalid 'rejects a row without a probe' "$without_probe"
 
-with_results=$(jq '(.harnesses[] | select(.probe.status == "not run") | .probe.results) = {}' "$registry") || exit 1
-if validate <<< "$with_results"; then
-    echo 'FAIL: not-run probe with results passed' >&2
+not_run=$(jq '.harnesses[0].probe |= {
+    date, sessionId, status: "not run", failure: "fixture launch failed"
+}' "$registry") || exit 1
+if ! validate <<< "$not_run"; then
+    echo 'FAIL: rejects a valid not-run probe fixture' >&2
     exit 1
 fi
-echo 'PASS: rejects results on a not-run probe'
+with_results=$(jq '.harnesses[0].probe.results = {}' <<< "$not_run") || exit 1
+expect_invalid 'rejects results on a not-run probe' "$with_results"
+
+empty_results=$(jq '.harnesses[0].probe += {
+    status: "reported", stationCliVersion: "fixture CLI", results: {}
+}' "$registry") || exit 1
+expect_invalid 'rejects empty results on a reported probe' "$empty_results"
