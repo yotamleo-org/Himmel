@@ -1,0 +1,15 @@
+diff --git a/scripts/tools/clamp.py b/scripts/tools/clamp.py
+new file mode 100644
+--- /dev/null
++++ b/scripts/tools/clamp.py
+@@ -0,0 +1,10 @@
++"""Clamp a number into a closed range."""
++
++
++def clamp(value, low, high):
++    """Return value limited to [low, high]; low must not exceed high."""
++    if low > high:
++        raise ValueError("low must not exceed high")
++    if value < low:
++        return low
++    return min(value, high)
