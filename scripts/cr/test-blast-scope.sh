@@ -3,13 +3,14 @@ set -uo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TRUST="$DIR/../ci/ci-trust-paths.txt"
+trust_patterns=$(grep -Ev '^[[:space:]]*(#|$)' "$TRUST") || exit "$?"
 passed=0
 failed=0
 
 check() {
   local path="$1" want_blast="$2" want_trust="$3" blast trust rc
   blast=$(node -e 'console.log(require(process.argv[1]).inScope(process.argv[2]))' "$DIR/blast-scope.cjs" "$path") || exit "$?"
-  if printf '%s\n' "$path" | grep -E -f <(grep -Ev '^[[:space:]]*(#|$)' "$TRUST") >/dev/null; then
+  if printf '%s\n' "$path" | grep -E -f <(printf '%s\n' "$trust_patterns") >/dev/null; then
     trust=true
   else
     rc=$?
