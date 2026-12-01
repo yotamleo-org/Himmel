@@ -485,6 +485,7 @@ test('a redirect is never followed, so the key and the prompt go nowhere else', 
 }, async (f) => {
   const r = await f.run(args());
   assert.equal(r.code, 1);
+  assert.equal(f.requests.length, 1);
   assert.deepEqual(hits, []);
   assert.equal(onlyJob(f.readLedger()).status, 'unknown');
 })));
@@ -494,6 +495,7 @@ test('batch: a redirect is never followed', () => withRedirect((hits, redirect) 
 }, ['x'], async (f, file) => {
   const r = await f.batch(bargs(file));
   assert.equal(r.code, 1);
+  assert.equal(f.requests.length, 1);
   assert.deepEqual(hits, []);
   assert.equal(onlyJob(f.readLedger()).status, 'unknown');
 })));
@@ -513,6 +515,26 @@ test('batch: a batch that answers fewer requests than were sent leaves the reser
   assert.match(r.stderr, /gemini-batch: the batch answered 1 of 2 requests, not one per key; its cost is unknown/);
   assert.equal(r.stdout, '');
   assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+}));
+
+test('batch: an answer with neither a response nor an error leaves the reservation unknown', () => withBatch({
+  responder: batchResponder({ ...inlined(1), response: { inlinedResponses: { inlinedResponses: [{ metadata: { key: 'k1' } }] } } }),
+}, ['a'], async (f, file) => {
+  const r = await f.batch(bargs(file));
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /the answer for k1 carried neither a response nor an error; its cost is unknown/);
+  assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+}));
+
+test('batch: a cancel the API refuses is reported', () => withBatch({
+  responder: (req) => (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')
+    ? [200, { name: 'batches/b1' }]
+    : req.url.endsWith(':cancel') ? [403, { error: { message: 'denied' } }]
+      : [200, { name: 'batches/b1', done: false, metadata: { state: 'BATCH_STATE_RUNNING' } }]),
+}, ['x'], async (f, file) => {
+  const r = await f.batch(bargs(file), { extraEnv: { HIMMEL_API_CALL_TIMEOUT_S: '1' } });
+  assert.equal(r.code, 124);
+  assert.match(r.stderr, /the cancel request was refused \(HTTP 403\)/);
 }));
 
 test('batch: an inherited property name is not a flag', () => withBatch({}, ['x'], async (f, file) => {

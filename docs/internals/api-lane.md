@@ -527,7 +527,7 @@ record row. A caller names one account, and a failure shows only as the exit cod
 
 `scripts/api-lane/gemini-api.mjs` is the OpenAI launcher's twin for the Gemini Developer API
 (`generateContent`): the same flags (`--effort` takes `minimal|low|medium|high` and is sent as the thinking
-level), the same cap / reserve / settle ledger, exit codes and `-p` rules, on its own roster so a Google, an
+level; a model the price table marks `effort: false` takes a thinking budget instead, and the launcher refuses an effort for it), the same cap / reserve / settle ledger, exit codes and `-p` rules, on its own roster so a Google, an
 OpenAI and an Anthropic account never share a ledger. It is OFF unless the launching shell sets `HIMMEL_API_LANE=on`.
 
 | Env | Meaning |

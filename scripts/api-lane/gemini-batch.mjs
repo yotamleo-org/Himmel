@@ -143,9 +143,13 @@ async function main() {
     await sleep(Math.min(pollMs, Math.max(0, deadline - Date.now())));
   }
   if (!done) {
-    try { await fetch(`${baseUrl(env)}/${name}:cancel`, { method: 'POST', headers, body: '{}', redirect: 'error', signal: AbortSignal.timeout(5000) }); } catch { process.stderr.write('gemini-batch: the cancel request failed\n'); }
+    let cancel = 'the cancel request failed';
+    try {
+      const c = await fetch(`${baseUrl(env)}/${name}:cancel`, { method: 'POST', headers, body: '{}', redirect: 'error', signal: AbortSignal.timeout(5000) });
+      cancel = c.ok ? 'cancel requested' : `the cancel request was refused (HTTP ${c.status})`;
+    } catch (e) { cancel = `the cancel request failed (${oneLine(e?.cause?.code || e?.name || 'network error', key)})`; }
     creditState('unknown', { id: jobId }, ledgerEnv);
-    process.stderr.write(`gemini-batch: batch ${name} still running after ${timeoutS}s; cancel requested; its cost is unknown and the reservation is marked unknown\n`);
+    process.stderr.write(`gemini-batch: batch ${name} still running after ${timeoutS}s; ${cancel}; its cost is unknown and the reservation is marked unknown\n`);
     return 124;
   }
   const state = done.metadata?.state;
@@ -170,9 +174,9 @@ async function main() {
       const reason = r.response.candidates?.[0]?.finishReason;
       if (reason === 'STOP') { okCount += 1; lines.push({ key: it.key, ok: true, result: textOf(r.response) }); }
       else lines.push({ key: it.key, ok: false, result: textOf(r.response), error: `incomplete: ${oneLine(r.response.promptFeedback?.blockReason ?? reason ?? 'unknown', key)}` });
-    } else {
-      lines.push({ key: it.key, ok: false, error: oneLine(r?.error?.message ?? 'no response', key) });
-    }
+    } else if (r.error) {
+      lines.push({ key: it.key, ok: false, error: oneLine(r.error.message ?? 'request failed', key) });
+    } else return unknown(`the answer for ${it.key} carried neither a response nor an error`);
   }
   const costMicro = (nano + 999n) / 1000n;
   warnSettle('gemini-batch', creditState('settle', { id: jobId, usd: microText(costMicro), completion: 'verified' }, ledgerEnv));
