@@ -2032,23 +2032,30 @@ check "an empty kind is refused as a call" "$?" "2"
 CR_LEDGER="$BM" bash "$LA" batch --ops-file 2>/dev/null
 check "--ops-file with no value is the usage error" "$?" "2"
 check "the empty-kind refusal names the line of the bad row" "$(grep -c 'malformed batch row at line 1' "$tmp/batch-kind.err")" "1"
-printf '%s\n' '["batch","--ops-file","x"]' > "$OPSB"
+OPSV="$tmp/ops-valid"
+printf '%s\n' '["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","r"]' > "$OPSV"
+printf '["batch","--ops-file","%s"]\n' "$OPSV" > "$OPSB"
 CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>/dev/null
 check "a batch row naming batch is refused" "$?" "2"
+check "a nested batch leaves the ledger untouched" "$(sha256sum < "$BM")" "$BM_SUM"
 printf '%s\n' '["amend","--head","FBH1","--id",7]' > "$OPSB"
 CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>/dev/null
 check "a batch row with a non-string argument is refused" "$?" "2"
 CR_LEDGER="$BM" bash "$LA" batch --ops-file "$tmp/no-such-ops" 2>/dev/null
 check "a missing --ops-file is refused" "$?" "2"
-ln -s "$OPSB" "$tmp/ops-link"
+ln -s "$OPSV" "$tmp/ops-link"
+check "the symlink fixture is a symlink" "$([ -L "$tmp/ops-link" ] && echo link)" "link"
 CR_LEDGER="$BM" bash "$LA" batch --ops-file "$tmp/ops-link" 2>/dev/null
 check "a symlinked --ops-file is refused" "$?" "2"
+check "a symlinked --ops-file leaves the ledger untouched" "$(sha256sum < "$BM")" "$BM_SUM"
 : > "$tmp/ops-empty"
 CR_LEDGER="$BM" bash "$LA" batch --ops-file "$tmp/ops-empty" 2>"$tmp/ops-empty.err"
 check "an --ops-file holding no rows is refused" "$?" "2"
 check "the no-rows refusal says nothing was written" "$(grep -c 'holds no rows' "$tmp/ops-empty.err")" "1"
 CR_LEDGER="$BM" bash "$LA" avail --branch fb --head FBH1 --model codex --status ok --ops-file "$OPSB" 2>/dev/null
 check "--ops-file on a kind other than batch is refused" "$?" "2"
+CR_LEDGER="$BM" bash "$LA" avail --branch fb --head FBH1 --model codex --status ok --ops-file "" 2>/dev/null
+check "an empty --ops-file on a kind other than batch is refused" "$?" "2"
 check "the refused calls left the ledger untouched" "$(sha256sum < "$BM")" "$BM_SUM"
 CR_LEDGER="$BM" bash "$LA" batch 2>/dev/null
 check "batch without --ops-file is refused" "$?" "2"
