@@ -217,8 +217,8 @@ cat > "$ctmp/bin/npm" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "$NPM_LOG"
 if [ "$*" = "run build" ]; then
-    [ -z "${NPM_BUILD_FAILS:-}" ] || exit 1
     mkdir -p dist && cp ../docs/page.html dist/index.html
+    [ -z "${NPM_BUILD_FAILS:-}" ] || exit 7
 fi
 STUB
 chmod +x "$ctmp/bin/npm"
@@ -254,12 +254,12 @@ else
     done
     gate_run other scripts/other.sh x "$base_sha"
     if [ "$gate_rc" -eq 0 ] && [ ! -s "$ctmp/npm.log" ]; then ok "a diff with no docs, site or docs-site path skips the build"; else bad "an unrelated diff: rc=$gate_rc npm: $(cat "$ctmp/npm.log") out: $gate_out"; fi
-    gate_run unreadable scripts/other.sh x 0000000000000000000000000000000000000000
-    if [ "$gate_rc" -eq 0 ] && grep -qx 'run build' "$ctmp/npm.log"; then ok "an unreadable base builds (fail closed)"; else bad "an unreadable base: rc=$gate_rc out: $gate_out"; fi
-    gate_run nobase scripts/other.sh x ""
-    if [ "$gate_rc" -eq 0 ] && grep -qx 'run build' "$ctmp/npm.log"; then ok "a run with no PR base (cron, dispatch) builds"; else bad "a no-base run: rc=$gate_rc out: $gate_out"; fi
+    gate_run unreadable docs/page.html "$dead_link" 0000000000000000000000000000000000000000
+    if [ "$gate_rc" -ne 0 ] && grep -qF 'dead route /Himmel/no-such/' <<< "$gate_out"; then ok "an unreadable base still builds and checks links (fail closed)"; else bad "an unreadable base: rc=$gate_rc out: $gate_out"; fi
+    gate_run nobase docs/page.html "$dead_link" ""
+    if [ "$gate_rc" -ne 0 ] && grep -qF 'dead route /Himmel/no-such/' <<< "$gate_out"; then ok "a run with no PR base (cron, dispatch) builds and checks links"; else bad "a no-base run: rc=$gate_rc out: $gate_out"; fi
     gate_run buildfail docs/page.html x "$base_sha" 1
-    if [ "$gate_rc" -ne 0 ]; then ok "a failing site build fails the gate"; else bad "a failing build passed the gate: $gate_out"; fi
+    if [ "$gate_rc" -eq 7 ]; then ok "a failing site build fails the gate with npm's status"; else bad "a failing build: rc=$gate_rc out: $gate_out"; fi
 fi
 
 [ "$fails" -eq 0 ] && { echo "all passed"; exit 0; }
