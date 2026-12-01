@@ -54,16 +54,24 @@ fleet_cache="$TICK_STATE_DIR/tick-fleet-rt-$fleet_cache_id"
 bash "$SUT" --workers-from "$fleet_manifest" > /dev/null 2>&1
 read -r fleet_key fleet_born fleet_value < "$fleet_cache"
 same 'fleet runtime caches the empty answer' "$fleet_value" '-'
-touch -d '180 seconds ago' "$fleet_cache"
-touch -r "$fleet_cache" "$W/fleet-old-stamp"
-bash "$SUT" --workers-from "$fleet_manifest" > /dev/null 2>&1
+fleet_born=$((fleet_born - 180))
+printf '%s %s 35 7\n' "$fleet_key" "$fleet_born" > "$fleet_cache"
+touch -d '180 seconds ago' "$fleet_cache" || exit 1
+touch -r "$fleet_cache" "$W/fleet-old-stamp" || exit 1
+ln "$fleet_cache" "$W/fleet-old-answer" || exit 1
+bash "$SUT" --workers-from "$fleet_manifest" > /dev/null 2>&1 || exit 1
 if [ "$fleet_cache" -nt "$W/fleet-old-stamp" ]; then
     pass 'fleet runtime cache hit slides the stamp at waiter spacing'
 else
     fail 'fleet runtime cache hit slides the stamp at waiter spacing'
 fi
+if [ "$fleet_cache" -ef "$W/fleet-old-answer" ]; then
+    pass 'a hit refreshes the stamp without replacing the cache record'
+else
+    fail 'a hit refreshes the stamp without replacing the cache record'
+fi
 read -r fleet_hit_key fleet_hit_born fleet_hit_value < "$fleet_cache"
-same 'the hit preserves the probe time and answer' "$fleet_hit_key $fleet_hit_born $fleet_hit_value" "$fleet_key $fleet_born -"
+same 'the hit preserves the probe time and answer' "$fleet_hit_key $fleet_hit_born $fleet_hit_value" "$fleet_key $fleet_born 35 7"
 printf '%s %s 35 7\n' "$fleet_key" "$((fleet_born - 900))" > "$fleet_cache"
 bash "$SUT" --workers-from "$fleet_manifest" > /dev/null 2>&1
 read -r fleet_hard_key fleet_hard_born fleet_hard_value < "$fleet_cache"

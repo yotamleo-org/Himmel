@@ -5357,7 +5357,9 @@ try:
 except (fr.Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
     print("? ?")
 ' "$HERE/../../lib/fleet_runtime.py" "$WORKERS_FROM" 2>/dev/null)" || fleet_rt="? ?"  # gnu-ok: Linux-only kit; swallow-ok: an unreadable control reads ?, never a clean 0
-    if [ "$fleet_rt" != "? ?" ]; then
+    if [ "$fleet_rt_hit" = 1 ]; then
+        touch -c -h -m "$fleet_rt_file" 2>/dev/null || true  # swallow-ok: a cache stamp that cannot be renewed ages out on its previous time
+    elif [ "$fleet_rt" != "? ?" ]; then
         { printf '%s %s %s\n' "$fleet_rt_key" "$fleet_rt_born" "${fleet_rt:--}" > "$fleet_rt_file.$$" && mv -f "$fleet_rt_file.$$" "$fleet_rt_file"; } 2>/dev/null || true  # swallow-ok: a cache that cannot be written is a miss next tick, never a failed tick
     fi
     if [ -n "$fleet_rt" ]; then
