@@ -460,12 +460,18 @@ gated off) and `session-run-hook.ts` (the session-runs census is Claude-scoped,
 and the adapter resolves `scripts/hooks/<name>.sh` only — a `bun` `.ts`
 entrypoint has no adapter shape).
 
-**Caveats (do not overclaim).** (1) `end-session-wiki.sh` self-guards out on
-`msys*/cygwin*/Windows_NT`, so
-under Codex on **Windows it captures nothing** —
-only `refresh-where-are-we-on-end` + `jira-nudge-on-end` (no platform guard) fire
-there (2/3). end-session-wiki capture works on **Linux/macOS/VM Codex**. (2) Even
-where it fires, its config path (`$CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json`)
+**Session notes on Linux and macOS.** Claude Code captures assistant text and
+Bash or PowerShell commands from its JSONL transcript once per `SessionEnd`.
+Codex captures assistant messages and native shell-tool calls from its rollout
+on each `Stop`. The Antigravity adapter forwards `Stop` and captures model
+planner replies and `run_command` calls from the conversation transcript.
+Both Stop paths refresh one raw note in place per session and leave
+crystallization to a separate run.
+
+**Caveats.** (1) `end-session-wiki.sh` self-guards out on
+`msys*/cygwin*/Windows_NT`. Codex on Windows still runs
+`refresh-where-are-we-on-end` and `jira-nudge-on-end`. (2) The capture config
+path (`$CLAUDE_PROJECT_DIR/.claude/end-session-wiki.json`)
 may be Codex-blind (the Codex setup writes elsewhere), so it can capture to a
 default/possibly-wrong vault rather than the configured one (separate gap). (3)
 Side effects need a `workspace-write` sandbox (Codex suppresses hook writes under

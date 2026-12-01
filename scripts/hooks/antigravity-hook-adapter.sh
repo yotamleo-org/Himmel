@@ -404,6 +404,15 @@ run_post_markers() {
 
 case "$HOOK_EVENT" in
     Stop)
+        # shellcheck disable=SC2016
+        STOP_PAYLOAD="$(printf '%s' "$INPUT" | jq -cn '
+            input as $in | {
+                hook_event_name: "Stop",
+                session_id: ($in.conversationId // ""),
+                cwd: ($in.cwd // ""),
+                transcript_path: ($in.transcriptPath // "")
+            }')" || exit 0
+        run_chain_with_payload lifecycle "$STOP_PAYLOAD" end-session-wiki.sh
         exit 0
         ;;
     SessionStart)

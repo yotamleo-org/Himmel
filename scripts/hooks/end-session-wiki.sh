@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# end-session-wiki.sh — Claude Code SessionEnd hook (Linux/macOS bash)
+# end-session-wiki.sh — session note capture (Linux/macOS bash)
 #
 # Epic #7 — end-session-wiki-hook, tasks #26 (vault-write-integration) +
 # #27 (opt-out-and-failure-handling).
 #
-# Reads SessionEnd JSON payload from stdin, gathers session metadata + a
+# Reads a SessionEnd or Stop JSON payload from stdin, gathers session metadata + a
 # verbatim slice of the transcript, renders a Markdown note matching the
 # schema in docs/luna/end-session-wiki-schema.md, and PUTs it into the
 # Luna Obsidian vault via the Local REST API.
@@ -127,9 +127,16 @@ flag_degraded_fallback() {
 # Obsidian picks up on-disk changes automatically, so a direct write produces
 # the same note without depending on the plugin being running.
 write_note_to_file() {
-    local path="$1" content="$2" dir
+    local path="$1" content="$2" dir prim_lib
     dir="$(dirname "$path")"
     mkdir -p "$dir" 2>/dev/null || return 1
+    if [ -n "${STOP_NOTE_RECORD:-}" ]; then
+        prim_lib="$(dirname "${BASH_SOURCE[0]}")/../lib/prim.sh"
+        # shellcheck source=/dev/null
+        { [ -r "$prim_lib" ] && . "$prim_lib"; } 2>/dev/null || return 1
+        printf '%s' "$content" | atomic_write "$path"
+        return $?
+    fi
     printf '%s' "$content" > "$path" 2>/dev/null || return 1
     return 0
 }
@@ -164,7 +171,9 @@ claim_capture() {
     # catches it; anything else (e.g. CAPTURED_DIR itself could not be
     # created) must fall through and let the note write proceed uncaptured,
     # best-effort, as main did.
-    [ -e "$slot" ] && return 1
+    if [ -e "$slot" ] || [ -n "${STOP_NOTE_RECORD:-}" ]; then
+        return 1
+    fi
     return 0
 }
 
@@ -195,6 +204,7 @@ _esw_release_early() {
 # fully detaches crystallize-note.sh so it outlives this hook's process-group
 # teardown. Fire-and-forget: never blocks, never affects the hook's exit.
 spawn_crystallizer() {
+    [ -n "${STOP_NOTE_RECORD:-}" ] && return 0
     [ "${CFG_CRYSTALLIZE:-true}" = "false" ] && return 0
     # Guarantee on-disk even on the REST-PUT path (idempotent — same content).
     write_note_to_file "$ABS_PATH" "$MARKDOWN" 2>/dev/null || return 0
@@ -266,7 +276,9 @@ __on_exit() {
         # AND set HOOK_OK=1 before exit to avoid double-logging.
         log_msg "FAILED with exit $rc (unhandled - see prior log lines)"
     fi
-    [ "$CLAIMED" -eq 1 ] && [ "$WROTE" -eq 0 ] && release_capture "${SESSION_ID:-}"
+    if [ "$CLAIMED" -eq 1 ] && { [ "$WROTE" -eq 0 ] || [ -n "${STOP_NOTE_RECORD:-}" ]; }; then
+        release_capture "${SESSION_ID:-}"
+    fi
     # Override the actual exit code: hook MUST NEVER exit non-zero.
     exit 0
 }
@@ -355,8 +367,6 @@ if [ "$CFG_ENABLED" = "false" ]; then
     exit 0
 fi
 
-# ---------- 1. Read SessionEnd payload from stdin ----------------------------
-
 PAYLOAD="$(cat)"
 if [ -z "$PAYLOAD" ]; then
     log_msg "ERROR: empty stdin payload"
@@ -378,13 +388,25 @@ SESSION_CWD="$(echo "$PAYLOAD"     | jq -r '.cwd // empty')"
 SESSION_ID="$(echo "$PAYLOAD"      | jq -r '.session_id // empty')"
 # shellcheck disable=SC2034
 REASON="$(echo "$PAYLOAD"          | jq -r '.reason // "other"')"
+HOOK_EVENT="$(echo "$PAYLOAD"      | jq -r '.hook_event_name // "SessionEnd"')"
 
 # ---------- Dedup guard ----------------------------------------
 # A pre-signal capture (close-wrapped-worker.sh) and this hook's own normal
 # SessionEnd run can both fire for the same session_id; skip the second one
 # rather than writing or PUTting the note twice.
+STOP_NOTE_RECORD=""
+if [ "$HOOK_EVENT" = "Stop" ] && [ -n "$SESSION_ID" ]; then
+    SESSION_SLUG="$(_esw_sid_slug "$SESSION_ID")"
+    LEGACY_CAPTURE_SLOT="$CAPTURED_DIR/$SESSION_SLUG"
+    CAPTURED_DIR="$LOG_DIR/updating"
+    STOP_NOTE_RECORD="$CAPTURED_DIR/$SESSION_SLUG.path"
+fi
 if ! claim_capture "$SESSION_ID"; then
-    log_msg "skipped: session $SESSION_ID already captured"
+    if [ -n "$STOP_NOTE_RECORD" ]; then
+        log_msg "skipped: session $SESSION_ID update already in progress or could not be claimed"
+    else
+        log_msg "skipped: session $SESSION_ID already captured"
+    fi
     HOOK_OK=1
     exit 0
 fi
@@ -659,8 +681,28 @@ BASE_NAME="${DATE_STR}-${HHMM}-${RAW_SLUG}"
 REL_PATH="${REL_DIR}/${BASE_NAME}.md"
 ABS_PATH="${VAULT_ROOT}/${REL_PATH}"
 
+STOP_NOTE_PATH=""
+if [ -n "$STOP_NOTE_RECORD" ] && [ "$CFG_DRY_RUN" != "true" ]; then
+    if [ -r "$STOP_NOTE_RECORD" ]; then
+        STOP_NOTE_PATH="$(cat "$STOP_NOTE_RECORD")"
+    elif [ -e "$LEGACY_CAPTURE_SLOT" ]; then
+        while IFS= read -r -d '' candidate; do
+            if sed -n '1{/^---$/!q;d;}; /^---$/q; p' "$candidate" | grep -Fxq -- "session_id: $SESSION_ID"; then
+                STOP_NOTE_PATH="${candidate#"$VAULT_ROOT"/}"
+                break
+            fi
+        done < <(find "${VAULT_ROOT}/sessions" -type f -name '*.md' -print0 2>/dev/null)
+    fi
+    if [[ ! "$STOP_NOTE_PATH" =~ ^sessions/[0-9]{4}/[0-9]{2}/[0-9-]+[a-z0-9-]*\.md$ ]]; then
+        STOP_NOTE_PATH=""
+    fi
+fi
+
 # Collision -> -2, -3, ...  (skip in dry-run; we don't actually write to vault)
-if [ "$CFG_DRY_RUN" != "true" ]; then
+if [ -n "$STOP_NOTE_PATH" ]; then
+    REL_PATH="$STOP_NOTE_PATH"
+    ABS_PATH="${VAULT_ROOT}/${REL_PATH}"
+elif [ "$CFG_DRY_RUN" != "true" ]; then
     SUFFIX=2
     while [ -e "$ABS_PATH" ]; do
         SUFFIX_STR="-${SUFFIX}"
@@ -681,6 +723,15 @@ if [ "$CFG_DRY_RUN" != "true" ]; then
         SUFFIX=$((SUFFIX + 1))
         [ "$SUFFIX" -gt 100 ] && break
     done
+fi
+if [ -n "$STOP_NOTE_RECORD" ] && [ "$CFG_DRY_RUN" != "true" ] &&
+    { [ "$REL_PATH" != "$STOP_NOTE_PATH" ] || [ ! -e "$STOP_NOTE_RECORD" ]; }; then
+    if ! write_note_to_file "$STOP_NOTE_RECORD" "$REL_PATH"; then
+        log_msg "ERROR: could not reserve note path for session $SESSION_ID"
+        _esw_release_early "$SESSION_ID"
+        HOOK_OK=1
+        exit 0
+    fi
 fi
 
 # ---------- 5. Render markdown ----------------------------------------------

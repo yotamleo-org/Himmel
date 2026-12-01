@@ -70,8 +70,8 @@ make_sandbox() {
 run_hook() {
     local sb="$1"
     local payload
-    payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other"}' \
-        "$sb/transcript.jsonl" "$sb/proj")
+    payload=$(printf '{"transcript_path":"%s","cwd":"%s","session_id":"t","reason":"other","hook_event_name":"%s"}' \
+        "$sb/transcript.jsonl" "$sb/proj" "${2:-SessionEnd}")
     # OSTYPE/OS are forced to a non-Windows value so the .sh platform guard
     # (which makes this script a deliberate no-op under a Windows shell)
     # doesn't short-circuit the logic we're exercising. On a
@@ -84,6 +84,59 @@ run_hook() {
         bash "$HOOK"
     echo "$?"
 }
+
+test_harness_fixture() {
+    local name="$1" fixture="$2" event="$3" reply="$4" sb note log
+    sb="$(make_sandbox)"
+    cp "$(dirname "$HOOK")/testdata/transcripts/$fixture" "$sb/transcript.jsonl"
+    if (
+        . "$(dirname "$HOOK")/../lib/session-transcript.sh"
+        parse_session_transcript "$sb/transcript.jsonl"
+        [ "$LAST_ASSISTANT" = "$reply" ] && [ "$COMMANDS" = "git status --short" ] &&
+            [ "$FIRST_TS" = "2026-06-17T00:00:00Z" ] && [ "$HAS_CONTENT" -eq 1 ]
+    ); then
+        pass "$name parser returns assistant text, shell command, and start time"
+    else
+        fail "$name parser did not return assistant text, shell command, and start time"
+    fi
+    run_hook "$sb" "$event" >/dev/null
+    note="$(find "$sb/vault" -name '*.md' -print)"
+    if [ -f "$note" ] && grep -Fq "$reply" "$note" && grep -Fxq 'git status --short' "$note"; then
+        pass "$name transcript reaches the vault note"
+    else
+        log="$(log_path_for "$sb/home" "$sb/proj")"
+        fail "$name transcript did not reach the vault note"
+        grep -F 'skipped: husk (no content)' "$log" || true
+    fi
+    rm -rf "$sb"
+}
+
+if (
+    . "$(dirname "$HOOK")/../lib/session-transcript.sh"
+    parse_session_transcript "$(dirname "$HOOK")/testdata/transcripts/thinking-tool-only.jsonl"
+    [ -z "$LAST_ASSISTANT" ] && [ "$COMMANDS" = "git status" ] && [ "$HAS_CONTENT" -eq 1 ]
+); then
+    pass "Claude control still captures tool-only content"
+else
+    fail "Claude control lost tool-only content"
+fi
+
+test_harness_fixture Codex codex-rollout.jsonl Stop 'Codex fixture reply.'
+test_harness_fixture Antigravity antigravity-steps.jsonl Stop 'Antigravity fixture reply.'
+
+SB="$(make_sandbox)"
+run_hook "$SB" Stop >/dev/null
+NOTE="$(find "$SB/vault" -name '*.md' -print)"
+printf '%s\n' '{"timestamp":"2026-06-17T00:00:02Z","role":"assistant","content":"Second turn fixture reply."}' >> "$SB/transcript.jsonl"
+run_hook "$SB" Stop >/dev/null
+if [ -f "$NOTE" ] && [ "$(find "$SB/vault" -name '*.md' -print)" = "$NOTE" ] &&
+    grep -Fq 'Second turn fixture reply.' "$NOTE"; then
+    pass "two Codex Stop events update one note in place"
+else
+    fail "second Codex Stop did not update the first note in place"
+    grep -F 'skipped: session t already captured' "$(log_path_for "$SB/home" "$SB/proj")" || true
+fi
+rm -rf "$SB"
 
 run_hook_putfail() {
     # Like run_hook, but a key IS present so the hook attempts the REST PUT,

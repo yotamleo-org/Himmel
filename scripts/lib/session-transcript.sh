@@ -22,6 +22,7 @@
 # TRANSCRIPT_READABLE is set to 1 on success, 0 if file unreadable.
 parse_session_transcript() {
     local transcript_path="$1"
+    local format timestamp_key=timestamp lib_dir
 
     FIRST_TS=""
     LAST_TS=""
@@ -31,10 +32,48 @@ parse_session_transcript() {
     HAS_CONTENT=0
 
     if [ -n "$transcript_path" ] && [ -r "$transcript_path" ]; then
-        # First timestamp (earliest line with .timestamp)
-        FIRST_TS="$(jq -r 'select(.timestamp) | .timestamp' "$transcript_path" 2>/dev/null | head -n1)"
-        # Last timestamp (latest line with .timestamp) — used by backfill for duration
-        LAST_TS="$(jq -r 'select(.timestamp) | .timestamp' "$transcript_path" 2>/dev/null | tail -n1)"
+        format="$(head -n1 -- "$transcript_path" | jq -r '
+            if .type == "session_meta" and (.payload | type) == "object" then "codex"
+            elif (.step_index | type) == "number" and (.created_at | type) == "string" then "antigravity"
+            else "claude" end
+        ' 2>/dev/null)"
+        [ "$format" != antigravity ] || timestamp_key=created_at
+        FIRST_TS="$(jq -r --arg key "$timestamp_key" '.[$key] // empty' "$transcript_path" 2>/dev/null | head -n1)"
+        LAST_TS="$(jq -r --arg key "$timestamp_key" '.[$key] // empty' "$transcript_path" 2>/dev/null | tail -n1)"
+
+        case "$format" in
+            codex)
+                lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+                LAST_ASSISTANT="$(python3 -B -c '
+import sys
+sys.path.insert(0, sys.argv[1])
+from transcript_adapters import codex_rows
+for _, record in codex_rows(sys.argv[2]):
+    if record["type"] == "assistant":
+        print(record["message"]["content"][0]["text"])
+                ' "$lib_dir" "$transcript_path" 2>/dev/null | tail -n 200)"
+                COMMANDS="$(jq -r '
+                    select(.type == "response_item") | .payload
+                    | select(.type == "function_call" and (.name == "exec_command" or .name == "shell_command"))
+                    | (.arguments | fromjson?) | (.cmd // .command) | strings
+                ' "$transcript_path" 2>/dev/null)"
+                [ -z "$LAST_ASSISTANT$COMMANDS" ] || HAS_CONTENT=1
+                return 0
+                ;;
+            antigravity)
+                LAST_ASSISTANT="$(jq -r '
+                    select(.type == "PLANNER_RESPONSE" and .source == "MODEL" and .status == "DONE")
+                    | .content | strings | select(length > 0)
+                ' "$transcript_path" 2>/dev/null | tail -n 200)"
+                COMMANDS="$(jq -r '
+                    select(.type == "PLANNER_RESPONSE" and .source == "MODEL" and .status == "DONE")
+                    | .tool_calls[]? | select(.name == "run_command") | .args.CommandLine | strings
+                ' "$transcript_path" 2>/dev/null)"
+                [ -z "$LAST_ASSISTANT$COMMANDS" ] || HAS_CONTENT=1
+                return 0
+                ;;
+        esac
+
         # Last assistant turn text (concat text blocks). Supports both top-level
         # role/content and nested message.role/message.content shapes.
         LAST_ASSISTANT="$(
