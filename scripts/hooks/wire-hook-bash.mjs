@@ -164,6 +164,7 @@ export const EXPECTED_SCRIPT_ORDER = Object.freeze([
   // chief-spawned worker (HIMMEL_CONSOLE_LEG=1) from self-scheduling a polling
   // wakeup — each wake re-reads the worker's whole context to find "not yet".
   'guard-worker-wakeup.sh',
+  'guard-worker-milestone-message.sh',
   // PreToolUse `Agent` — its own matcher: denies model: fable (and
   // a console-judge override off its opus tier) unless the prompt carries an
   // `ESCALATION: <reason>` line — the Opus judge default, made
