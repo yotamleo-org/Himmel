@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,7 +16,11 @@ const LAUNCH = join(HERE, 'claude-api.sh');
 const STRIP = join(HERE, 'strip-env.sh');
 const MEASURE = join(HERE, 'measure-credit.sh');
 const STATE = join(HERE, '..', 'lib', 'api-credit-state.mjs');
-const T = mkdtempSync(join(tmpdir(), 'claude-api-'));
+const guardAcceptedScratchDir = (prefix) => {
+  try { const root = join(userInfo().homedir, 'himmel_tmp'); mkdirSync(root, { recursive: true, mode: 0o700 }); return mkdtempSync(join(root, `run.${prefix}`)); }
+  catch { return mkdtempSync(join(tmpdir(), prefix)); }
+};
+const T = guardAcceptedScratchDir('claude-api-');
 process.on('exit', () => rmSync(T, { recursive: true, force: true }));
 const DUMMY = 'sk-ant-dummy-not-a-real-key-0000';
 
@@ -490,7 +494,7 @@ test('a failed call alerts once and falls back; a failing fallback returns its o
 });
 
 const BUDGET_CAP = JSON.stringify({ type: 'result', is_error: true, subtype: 'error_max_budget_usd', result: 'budget' });
-const BRIDGES_TOP = mkdtempSync(join(tmpdir(), 'claude-api-bridges-'));
+const BRIDGES_TOP = guardAcceptedScratchDir('claude-api-bridges-');
 const BRIDGES = join(BRIDGES_TOP, '.claude', 'worktrees', 'bridges');
 mkdirSync(BRIDGES, { recursive: true });
 process.on('exit', () => rmSync(BRIDGES_TOP, { recursive: true, force: true }));
@@ -630,6 +634,14 @@ test('every account out of credit still pages the operator, chief inbox present'
   assert.equal(alerts(f).length, 1);
   assert.match(alertText(f), /rejected/);
   assert.equal(inboxText(root, 'test-chief'), '', 'an all-accounts-exhausted alert reached the chief inbox');
+});
+
+test('the alert-routing tests give the same answer when the caller TMPDIR is outside the guard scratch', () => {
+  const home = userInfo().homedir;
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=spec', '--test-name-pattern=^(a budget-capped judge call alerts|a stale named chief hands)', join(HERE, 'claude-api.test.mjs')], {
+    env: { PATH: process.env.PATH, HOME: home, TMPDIR: home }, encoding: 'utf8' });
+  assert.equal(r.status, 0, `${r.error ?? ''}${r.stderr ?? ''}${(r.stdout ?? '').slice(-2000)}`);
+  assert.match(r.stdout, /ℹ pass 2\b/);
 });
 
 test('a call granted Edit, Write or Bash re-runs only after a refusal before any request; a run that started is never replayed', () => {
