@@ -601,10 +601,6 @@ GUEOF
     panel_rc=$?
     panel_avail_lines=$(cat "$panel_tmp"); rm -f "$panel_tmp"
     if [ "$panel_rc" -eq 7 ]; then
-        # the checkout moved since step 1, or a pin is not on the
-        # base's history. Every later step is keyed to the captured
-        # branch/SHA/base, so continuing would certify a review of code
-        # nobody reviewed. ABORT the whole run; do NOT degrade to claude-only.
         cat >&2 <<'PINABORT'
 /pr-check ABORT - critic-panel.sh exit 7: the checkout moved since step 1, or the
 captured diff base is not on the base branch's history (--pr: is not its merge base

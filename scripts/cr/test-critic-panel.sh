@@ -1258,13 +1258,6 @@ check_contains "PIN5: refusal names the branch mismatch" "$(cat "$tmp/pin5-err")
 check "PIN5: NO ledger rows stamped on a refused run" "$(wc -l < "$PIN5_LEDGER" | tr -d ' ')" "0"
 git -C "$WT_REPO" checkout -q main
 
-# ── --base-sha pins the OTHER end of the reviewed range ─────────
-# --head froze the tip, but the BASE was still resolved LIVE at review time, so
-# the caller captured one base commit and the panel could review against
-# another. PIN6 = a matching base pin runs and the critic sees the PINNED range.
-# PIN7/PIN8 = a base that advanced past the pin still runs, against the pinned
-# base, in the --worktree and the stdin lane. PIN9 = a revision expression is not
-# a pin. PIN12/PIN13 = a pin off the base's history REFUSES (exit 7).
 git -C "$WT_REPO" checkout -q feature
 pin_base="$(git -C "$WT_REPO" rev-parse main)"
 PIN6_LEDGER="$tmp/pin6-ledger.jsonl"
@@ -1281,8 +1274,6 @@ check "PIN6: --base-sha matching the live base runs" "$pin6_rc" "0"
 check "PIN6: the critic saw the diff of the PINNED base range" \
     "$(cat "$PIN6_DUMP" 2>/dev/null)" "$(git -C "$WT_REPO" diff "$pin_base...$wt_moved_head")"
 
-# The base branch moves on past the captured SHA, taking in the branch's first
-# commit: the live merge base moves, so a diff against the live main would differ.
 git -C "$WT_REPO" checkout -q main
 git -C "$WT_REPO" merge -q --no-ff -m "base moved" "$wt_head"
 git -C "$WT_REPO" checkout -q feature

@@ -704,14 +704,6 @@ _resolve_base_ref() {
     cr_resolve_base_ref "$1" "$_rb"
 }
 
-# --base-sha input pinning, the other end of the reviewed range.
-# --head froze the tip, but the BASE was still resolved live here: the caller
-# captured one base commit and this run could review against another. The diff
-# is taken from the pin, so a base ref that only advanced is accepted: the pin
-# must be on its history. With --pin-ref the pin is a merge base and must equal
-# the live one. Same refusal semantics and exit code as --head: BEFORE the diff
-# and before any critic runs, so a wrong-input run costs nothing and stamps
-# nothing. $1 = resolved repository root ("" when there is none).
 _verify_base_pin() {
     [ -n "$BASE_PIN" ] || return 0
     if [ -z "$1" ]; then
@@ -849,8 +841,6 @@ else
     # /pr-check, the fact that the caller computed that diff against this same
     # SHA. A pin with no worktree to verify against refuses.
     _verify_head_pin "$REVIEW_ROOT" "$_head"
-    # The stdin diff is already frozen; the base pin still refuses a SHA that is
-    # not on the base's history, a wrong input, before any critic runs.
     _verify_base_pin "$REVIEW_ROOT"
     if [ -z "$REVIEW_ROOT" ]; then
         # Back-compat: the stdin path used to work anywhere; it
