@@ -47,7 +47,10 @@ chmod +x "$W/claude"
 printf '#!/usr/bin/env bash\necho PROCEED\n' > "$W/pf-ok"
 printf '#!/usr/bin/env bash\necho REFUSE\nexit 1\n' > "$W/pf-no"
 OUT="$W/out"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$#" "$@" >> "%s/seed.args"\n' "$W" > "$W/seed-stub"
+export GRAPHIFY_AB_SEED="$W/seed-stub"
 CLAUDE_BIN="$W/claude" BANK_PREFLIGHT="$W/pf-ok" bash "$HERE/run.sh" run --reps 2 --tasks t5-qmd-only-profiles --out "$OUT" > "$W/run.log" 2>&1
+eq "seed: the sweep seeds its checkout from the repo" "2|$(cd "$HERE/../../.." && pwd)|$(cd "$OUT" && pwd)/checkout" "$(head -3 "$W/seed.args" 2>/dev/null | paste -sd'|' -)"
 eq "stub sweep wrote 4 raw runs" "4" "$(find "$OUT/raw" -name '*.json' 2>/dev/null | wc -l | tr -d ' ')"
 eq "stub sweep: arm B correct, arm A wrong" "A:False,B:True" "$(py -c '
 import json,sys

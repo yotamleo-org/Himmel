@@ -133,6 +133,9 @@ run() {
 }
 
 post_create() {
+    bash "$SCRIPT_DIR/lib/seed-worktree-local.sh" "$PRIMARY_WORKTREE" "$WORKTREE_PATH" >>"$LOG" 2>&1 ||
+        echo "WARN new-worktree: the himmel local keys were not seeded into $WORKTREE_PATH (log: $LOG)" >&2
+
     # Jira is CLI-first, so the atlassian MCP plugin should not load. A
     # session started here without a plugin profile inherits an ancestor's
     # `atlassian: true` (the primary's hand-kept local override) and Claude

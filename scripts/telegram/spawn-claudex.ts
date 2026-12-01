@@ -1180,6 +1180,11 @@ export async function executeClaudexRun(deps: {
   }
 }
 
+export function seedWorktreeLocal(primary: string, worktree: string): void {
+  const r = Bun.spawnSync([BASH_BIN, join(REPO_ROOT, "scripts", "lib", "seed-worktree-local.sh"), primary, worktree], { stdout: "pipe", stderr: "pipe" });
+  if (r.exitCode !== 0) console.error(`spawn-claudex: WARN the himmel local keys were not seeded into ${worktree}: ${r.stderr.toString().trim()}`);
+}
+
 // ── shared-branch dispatch (twin of spawn-glm's runSharedDispatch) ─────────
 //
 // Twinned rather than imported: spawn-glm's runSharedDispatch hardcodes
@@ -1486,6 +1491,7 @@ async function main(): Promise<void> {
   let code: number;
   if (!sharedMode) {
     g(["worktree", "add", worktree, "-b", branch]);
+    seedWorktreeLocal(absCwd, worktree);
     ensureWorkspaceTrust(worktree);
     // this dispatch MINTED both the worktree and the branch (-b), so
     // it owns them until the worker starts. Teardown is passed ONLY here, shared
@@ -1498,7 +1504,7 @@ async function main(): Promise<void> {
     const lockScript = join(REPO_ROOT, "scripts", "lib", "shared-branch-lock.sh");
     const shared = await runClaudexSharedDispatch({
       repoDir: absCwd, worktree, branch, needsWorktreeAdd, lockScript,
-      gitAdd: () => g(["worktree", "add", worktree, branch]), runBody,
+      gitAdd: () => { g(["worktree", "add", worktree, branch]); seedWorktreeLocal(absCwd, worktree); }, runBody,
       // codex-adv CR: re-resolve the REUSED worktree's identity + cleanliness
       // under the lock (branch could be switched/dirtied since the plan).
       revalidateClean: () => revalidateSharedWorktree({
