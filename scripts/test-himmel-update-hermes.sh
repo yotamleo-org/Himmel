@@ -790,8 +790,10 @@ mk_proc_argv 5007 bash /opt/deploy scripts/cr/critic-panel.sh
 mk_proc_argv 4305 bash "./My Work/scripts/cr/critic-panel.sh" --branch feat/rel
 run_gw_case rel23f 0 " 4305 bash ./My Work/scripts/cr/critic-panel.sh --branch feat/rel"
 expect_restarts "relative script path with a space (exact argv) -> no restart" 0
+check "the exact-argv panel is named in the pending step" "pending: .*pid 4305 critic-panel\\.sh --branch feat/rel" "$out"
 run_gw_case rel23g 0 " 4306 bash ./My Work/scripts/cr/critic-panel.sh --branch feat/nop"
 expect_restarts "relative script path with a space, argv unreadable -> no restart" 0
+check "the unreadable-argv panel is named in the pending step" "pending: .*pid 4306 critic-panel\\.sh --branch feat/nop" "$out"
 run_gw_case idle24 600 \
   " 5007 bash /opt/deploy scripts/cr/critic-panel.sh" \
   " 5001 vim scripts/cr/critic-panel.sh" \
