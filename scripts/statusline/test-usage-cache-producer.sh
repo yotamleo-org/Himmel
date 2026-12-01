@@ -871,6 +871,45 @@ run_test "(25e) proof: a seven_day of 24 with no five_hour, through either branc
   done;
 '
 
+run_test "(26a) HIMMEL-11695: USAGE_PRODUCER_KEYS_OUT holds key paths only, no value and no token string" '
+  W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-26a.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  export CLAUDE_USAGE_CACHE="$W/cache.json"; export HUD_USAGE_SNAPSHOT="$W/hud.json"; export USAGE_FORCE_REFRESH=1;
+  stub="$W/stub.sh";
+  printf "%s\n" "#!/usr/bin/env bash" "cat <<JSON" "{\"five_hour\":{\"utilization\":11,\"resets_at\":\"VALUE-RESET-5H\"},\"seven_day\":{\"utilization\":22,\"resets_at\":\"VALUE-RESET-7D\"},\"seven_day_fable\":null,\"extra_usage\":{\"is_enabled\":true,\"used_credits\":987654}}" "JSON" > "$stub";
+  chmod +x "$stub"; export USAGE_OAUTH_CMD="$stub"; export CLAUDE_CODE_OAUTH_TOKEN="TOKEN-SECRET-26a";
+  export USAGE_PRODUCER_KEYS_OUT="$W/keys.json";
+  printf "{}" | bash "$PRODUCER" || exit 1;
+  [ -f "$USAGE_PRODUCER_KEYS_OUT" ] || { echo "no keys file" >&2; exit 1; };
+  for p in five_hour.utilization five_hour.resets_at seven_day.utilization seven_day.resets_at seven_day_fable extra_usage.is_enabled extra_usage.used_credits; do
+    jq -e --arg p "$p" "index(\$p) != null" "$USAGE_PRODUCER_KEYS_OUT" >/dev/null || { echo "missing path $p" >&2; exit 1; };
+  done;
+  [ "$(jq -r "length" "$USAGE_PRODUCER_KEYS_OUT")" = "7" ] || { echo "unexpected path count" >&2; exit 1; };
+  export USAGE_PRODUCER_KEYS_OUT="$W/keys-stdin.json"; export CLAUDE_USAGE_CACHE="$W/cache2.json";
+  printf "%s" "{\"rate_limits\":{\"five_hour\":{\"utilization\":7777,\"resets_at\":\"VALUE-STDIN\"}}}" | bash "$PRODUCER" || exit 1;
+  [ "$(jq -c "." "$USAGE_PRODUCER_KEYS_OUT")" = "[\"rate_limits.five_hour.utilization\",\"rate_limits.five_hour.resets_at\"]" ] || { echo "stdin paths wrong" >&2; exit 1; };
+  for v in VALUE- TOKEN-SECRET 987654 7777; do
+    grep -q "$v" "$W/keys.json" "$W/keys-stdin.json" && { echo "value leaked: $v" >&2; exit 1; };
+  done;
+  exit 0;
+'
+
+run_test "(26b) HIMMEL-11695: with the seam unset no keys file is written and the cache bytes equal the seam-set run" '
+  W=$(mktemp -d "${TMPDIR:-/tmp}/usage-cache-producer-26b.XXXXXX") || exit 1; export HOME="$W/home"; mkdir -p "$HOME";
+  export HUD_USAGE_SNAPSHOT="$W/hud.json"; export USAGE_FORCE_REFRESH=1;
+  stub="$W/stub.sh";
+  printf "%s\n" "#!/usr/bin/env bash" "cat <<JSON" "{\"five_hour\":{\"utilization\":11,\"resets_at\":\"R5\"},\"seven_day\":{\"utilization\":22,\"resets_at\":\"R7\"},\"extra_usage\":{\"used_credits\":5}}" "JSON" > "$stub";
+  chmod +x "$stub"; export USAGE_OAUTH_CMD="$stub"; seed="{\"five_hour\":{\"utilization\":1},\"seven_day\":{\"utilization\":2},\"extra_usage\":{}}";
+  norm="del(.derived_at, .oauth_checked_at, .primaries_refreshed_at, .produced_by)";
+  export CLAUDE_USAGE_CACHE="$W/unset.json"; printf "%s" "$seed" > "$CLAUDE_USAGE_CACHE";
+  unset USAGE_PRODUCER_KEYS_OUT; printf "{}" | bash "$PRODUCER" || exit 1;
+  [ ! -e "$W/keys.json" ] || exit 1;
+  export CLAUDE_USAGE_CACHE="$W/set.json"; printf "%s" "$seed" > "$CLAUDE_USAGE_CACHE";
+  export USAGE_PRODUCER_KEYS_OUT="$W/keys.json"; printf "{}" | bash "$PRODUCER" || exit 1;
+  [ -f "$W/keys.json" ] || { echo "seam set wrote no keys file" >&2; exit 1; };
+  [ "$(jq -S "$norm" "$W/unset.json")" = "$(jq -S "$norm" "$W/set.json")" ] || { echo "cache differs with the seam set" >&2; exit 1; };
+  exit 0;
+'
+
 # --- summary ------------------------------------------------------------------
 if [ "$_failures" -eq 0 ]; then
   echo "OK: all cases passed"
