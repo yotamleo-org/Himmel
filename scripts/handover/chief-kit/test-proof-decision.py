@@ -184,7 +184,7 @@ class ChiefDecision(unittest.TestCase):
         def step(text):
             return subprocess.check_output(['bash', str(HERE / 'owe.sh'), 'add', '--bucket', str(self.b),
                 '--chief', 'chief', '--kind', 'step', '--key', 'HIMMEL-9848', '--text', text,
-                '--metadata', '{"actor":"proof","action":"next-step"}'], text=True,
+                '--metadata', '{"actor":"proof","action":"next-step","due":"2026-11-20"}'], text=True,
                 env={**os.environ, 'OWE_NOW_EPOCH': '1794860000'}).strip()
         before = step('proof already dispatched')
         self.run_record(env={'OWE_NOW_EPOCH': '1794860000'})
@@ -1454,7 +1454,7 @@ class ChiefDecision(unittest.TestCase):
         self.partial(77, self.SEAM_BODY)
         lib = HERE.parent.parent / 'lib'
         scripts = self.b / 'kit' / 'scripts'
-        for source, folder in ((HERE / 'proof-validate.py', 'handover/chief-kit'), (HERE / 'holds.py', 'handover/chief-kit'),
+        for source, folder in ((HERE / 'proof-validate.py', 'handover/chief-kit'), (HERE / 'holds.py', 'handover/chief-kit'), (HERE / 'proof_wake.py', 'handover/chief-kit'),
                                (lib / 'status_marker.py', 'lib'), (lib / 'pr_remainder.py', 'lib'), (lib / 'merge-rows-effective.py', 'lib')):
             (scripts / folder).mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, scripts / folder / source.name)

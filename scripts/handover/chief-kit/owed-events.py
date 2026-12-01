@@ -36,7 +36,6 @@ import time
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from proof_wake import is_proof_row  # noqa: E402
 SPOOL_FIELDS = dict(owed=('ts', 'key', 'pr', 'repo', 'who', 'due', 'ask', 'text', 'identity', 'metadata'),
                     unread=('ts', 'key', 'pr', 'repo', 'identity'), claim=('ts', 'identity', 'bucket'))
 UNREAD_TEXT = 'the owed lines of this partial merge could not be read: read the PR body and add a row per owed line'
@@ -319,6 +318,8 @@ def drain(owe, bucket, spool, project, chief, handover_root, key=None, pr=None, 
 
 
 def run(bucket, now, readiness, stale_seconds=14400, spool=None, project=None, chief=None, handover_root=None):
+    from proof_wake import is_proof_row
+
     def owe(*args, metadata=None):
         p = subprocess.run(['bash', str(HERE / 'owe.sh'), *args, '--bucket', bucket],
                            input=json.dumps(metadata) if metadata is not None else None,

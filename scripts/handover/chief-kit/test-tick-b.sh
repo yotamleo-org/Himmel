@@ -903,7 +903,7 @@ ow_m="$W/ow-mirror/HIMMEL"; mkdir -p "$ow_m" "$W/ow-tmp" "$W/ow-dir"
 ow_doc="$W/ow-dir/ow-chief.md"
 printf '%s\n' '# OW — CHIEF' '' '## Live state' '' '## Results' > "$ow_doc"
 ow_tick() { NEXT_DISPATCH_MIRROR="$ow_m" TMPDIR="$W/ow-tmp" TOKEN='' bash "$SUT" "$@" --doc "$ow_doc" 2>/dev/null; }
-ow_add() { OWE_NOW_EPOCH="$(( $(date +%s) - $1 ))" bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind "$2" --text "$3" > /dev/null; }
+ow_add() { local meta='{}'; [ "$2" != proof ] || meta='{"due":"2099-01-01"}'; OWE_NOW_EPOCH="$(( $(date +%s) - $1 ))" bash "$HERE/owe.sh" add --bucket "$W/ow-dir" --chief OW --kind "$2" --text "$3" --metadata "$meta" > /dev/null; }
 not_contains '(10006) no owed ledger prints no owed=' "$(ow_tick)" ' owed='
 ow_add 3600 ticket 'file the fold bug'
 ow_add 1800 proof 'run the live succession'
