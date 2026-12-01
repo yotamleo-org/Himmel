@@ -158,7 +158,7 @@ cat > "$suite_systemctl_dir/ps" <<'EOF'
 #!/bin/sh
 [ -n "${PS_STUB_FAIL:-}" ] && exit 1
 [ -n "${PS_STUB_FILE:-}" ] || exit 0
-cat "$PS_STUB_FILE"
+cat "$PS_STUB_FILE" # read-sink-ok: a test stub reads the fixture file its suite names
 [ -n "${PS_STUB_DRAIN:-}" ] && : > "$PS_STUB_FILE"
 exit 0
 EOF

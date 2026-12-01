@@ -427,14 +427,6 @@ update_hermes() {
     return 0
 }
 
-# restart_hermes_gateways <old_head> <new_head> — a
-# running hermes-gateway unit keeps stale modules in memory until restarted.
-# Stations run either the per-profile shape (hermes-gateway-<profile>.service)
-# or the multiplexed shape (bare hermes-gateway.service) — list BOTH patterns,
-# since `hermes-gateway-*` alone does not match the bare unit name. No-op when
-# the checkout did not actually move; never aborts the update chain on a
-# restart failure (a stale-but-running gateway beats an aborted update).
-
 review_panels_in_flight() {
     local rows pid args word exact i script line proc="${HIMMEL_UPDATE_PROC_ROOT:-/proc}"
     local -a argv
@@ -489,6 +481,13 @@ wait_for_review_panels() {
     done
 }
 
+# restart_hermes_gateways <old_head> <new_head> — a
+# running hermes-gateway unit keeps stale modules in memory until restarted.
+# Stations run either the per-profile shape (hermes-gateway-<profile>.service)
+# or the multiplexed shape (bare hermes-gateway.service) — list BOTH patterns,
+# since `hermes-gateway-*` alone does not match the bare unit name. No-op when
+# the checkout did not actually move; never aborts the update chain on a
+# restart failure (a stale-but-running gateway beats an aborted update).
 restart_hermes_gateways() {
     local old_head="$1" new_head="$2"
     [ "$old_head" = "$new_head" ] && return 0
