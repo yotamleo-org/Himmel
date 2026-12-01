@@ -51,7 +51,7 @@
 #       When the fallback ran, its own exit code replaces any of these.
 set -u
 
-REPO="$(CDPATH='' builtin cd -- "$(command -p dirname "${BASH_SOURCE[0]}")/../.." && builtin pwd -P)"
+REPO="$(CDPATH='' builtin cd -- "$(builtin command -p dirname "${BASH_SOURCE[0]}")/../.." && builtin pwd -P)"
 CLAUDE_BIN="${HIMMEL_API_CLAUDE_BIN:-claude}"
 # shellcheck source=scripts/lib/llm-backend.sh
 . "$REPO/scripts/lib/llm-backend.sh" || { echo "claude-api: cannot load scripts/lib/llm-backend.sh -- refusing" >&2; exit 2; }
@@ -449,6 +449,16 @@ case "${HIMMEL_API_JOB_ID:-x}" in *[!A-Za-z0-9._:-]*) BAD_REQ=1 ;; esac
 [ -z "$BAD_REQ" ] || NO_FB="the request itself was refused"
 
 CHAIN_ERR=""
+station_node() {
+  local node_bin
+  for node_bin in /usr/local/bin/node /usr/bin/node /opt/homebrew/bin/node; do
+    [ -f "$node_bin" ] && [ -x "$node_bin" ] || continue
+    /usr/bin/env -i "$node_bin" "$@"
+    return $?
+  done
+  return 127
+}
+
 if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
   case "$HIMMEL_API_CHAIN" in *[!A-Za-z,]*) CHAIN_ERR="may hold only letters and commas" ;; ,*|*,|*,,*) CHAIN_ERR="has an empty entry" ;; esac
   IFS=, read -ra _chain_parts <<< "$HIMMEL_API_CHAIN"
@@ -463,7 +473,7 @@ if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
   if [ -n "$CHAIN_ERR" ]; then NO_FB="the request itself was refused"; refuse "HIMMEL_API_CHAIN $CHAIN_ERR"; fi
   if [ "$CHAIN_SUB" = 1 ]; then
     case "$KIND_SAFE" in judge|critic|eval)
-      if command -p env -i node --input-type=module -e '
+      if station_node --input-type=module -e '
         import { pathToFileURL } from "node:url";
         const { stationOwnerGranted } = await import(pathToFileURL(process.argv[1]));
         process.exitCode = stationOwnerGranted() === true ? 0 : 1;
@@ -498,6 +508,7 @@ chain_pick() {
   for l in ${list//,/ }; do
     p="$(node "$REPO/scripts/lib/api-credit-state.mjs" pick --usd "$BUDGET" --only "$l" 2>/dev/null)"
     case "$p" in *'"verdict":"PROCEED"'*) ;; *) continue ;; esac
+    if [ "$STATION_CHAIN" = 1 ]; then printf '%s' "$p"; return 0; fi
     case "$p" in *'"exhausted_at"'*) [ -n "$marked" ] || marked="$p"; continue ;; esac
     printf '%s' "$p"; return 0
   done
@@ -797,7 +808,7 @@ provider_rejection() {
   immune node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const t=r&&r.is_error===true&&typeof r.result==="string"?r.result.toLowerCase():"";if(t.includes("credit balance is too low"))console.log("exhausted");else if(t.includes("invalid api key"))console.log("key_invalid")}catch{}' "$OUT" 2>/dev/null
 }
 station_provider_rejection() {
-  command -p env -i node -e '
+  station_node -e '
     try {
       const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
       if (r?.type !== "result" || r.is_error !== true || typeof r.result !== "string") process.exit(1);
@@ -888,7 +899,7 @@ station_chain_after_rejection() {
   IFS=, read -ra accounts <<< "${rest#,}"
   for account in ${accounts[@]+"${accounts[@]}"}; do
     [ "$STOPPED" = 0 ] || exit 143
-    if ! chain_pick "$account" strict >/dev/null; then all_rejected=0; continue; fi
+    if ! chain_pick "$account" >/dev/null; then all_rejected=0; continue; fi
     run_rotated_child "$account,sub" "" "${#tried}" off >"$OUT"
     rc=$?
     if [ "$rc" -ne 6 ] || ! station_provider_rejection >/dev/null; then

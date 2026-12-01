@@ -208,7 +208,10 @@ letters, optionally ending in `sub`:
 - **Judge, critic and eval chains require the operator's grant for `sub`.** The fixed station config in the
   account's home must set `api_lane.judge_subscription_fallback_ok` to the JSON boolean `true` (decision 1821).
   An absent, malformed, linked or unreadable config leaves the existing refusal in effect, even with
-  `HIMMEL_API_FALLBACK=on`. The reader uses the system Node executable. With the grant, `sub` alone works without an API account. A mixed chain reaches
+  `HIMMEL_API_FALLBACK=on`. The station grant and provider-refusal checks use the first executable Node at
+  `/usr/local/bin/node`, `/usr/bin/node`, or `/opt/homebrew/bin/node`, through `/usr/bin/env -i`.
+  If none is available, the grant cannot be verified and the call uses the existing refusal.
+  With the grant, `sub` alone works without an API account. A mixed chain reaches
   `sub` only after every named account returns a provider credit or key refusal in order. A local refusal
   such as a missing API key file ends that chain. An account skipped for budget can leave later API accounts available,
   but a skipped account makes the subscription ineligible. The launch record identifies a subscription answer as
@@ -220,8 +223,9 @@ letters, optionally ending in `sub`:
   lane-quality run do) never gets the subscription from an ambient chain: for a kind that may name `sub`, it is
   dropped from the chain, and a chain of `sub` alone is refused. Judge, critic and eval chains without the
   station grant are refused before this check.
-- **Order is the list's order**, not the credit grant's expiry. An account marked exhausted or with no room for the
-  budget is passed over, and a marked one is taken only when no other account has room. Each account reads its own
+- **Order is the list's order**, not the credit grant's expiry. A granted station chain ending in `sub` attempts
+  every account with room in order, even while an exhaustion mark holds. Other chains prefer unmarked accounts
+  and only take a marked account when no unmarked account has room. Each account reads its own
   key file: a caller's `ANTHROPIC_API_KEY` cannot follow the walk, so with a chain that names an account it is
   refused before any request, and the subscription does not run for that refusal. A chain of `sub` alone makes no
   API call: its subscription run has every API key variable removed, the caller's included.

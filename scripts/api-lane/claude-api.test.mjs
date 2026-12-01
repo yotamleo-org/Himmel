@@ -2772,6 +2772,41 @@ test('a caller-controlled node on PATH cannot grant subscription fallback', () =
   assert.equal(fbCalls(f), 0);
 });
 
+test('an exported command function cannot grant station fallback', () => {
+  const f = fixture();
+  native(f, 10);
+  const r = chain(f, 'sub', { HIMMEL_API_KIND: 'judge', ...FB_ON, STUB_FB_OUT: FB_OK,
+    'BASH_FUNC_command%%': '() { if [[ "$1 $2" == "-p env" ]]; then return 0; fi; builtin command "$@"; }' });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /refused: HIMMEL_API_CHAIN names sub/);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('a granted A,B,sub chain retries both marked accounts on the next call', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  for (const job of ['job-chain-first', 'job-chain-second']) {
+    const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined, HIMMEL_API_JOB_ID: job,
+      STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /from-sub/);
+  }
+  assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB', 'AAAA', 'BBBB']);
+  assert.equal(fbCalls(f), 2);
+});
+
+test('explicit fallback off wins over a granted chain ending in sub', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: 'off',
+    STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 6, r.stderr);
+  assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
+  assert.equal(fbCalls(f), 0);
+});
+
 test('operator opt-in keeps later API accounts available when an earlier account has no budget room', () => {
   for (const rejected of [false, true]) {
     const f = fixture();
