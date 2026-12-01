@@ -414,6 +414,7 @@ record never taints them.
 | `guard:guard-t3-thread-tools.sh` | has | has | has |
 | `guard:guard-worker-context-handoff.sh` | has | has | structural: keys on the headed-arm --autocompact ceiling, which an Antigravity T3 thread does not carry |
 | `guard:guard-worker-wakeup.sh` | has | structural: ScheduleWakeup is a Claude tool the other lanes do not have | structural: ScheduleWakeup is a Claude tool; the adapter denies an unlisted tool |
+| `guard:guard-worker-milestone-message.sh` | has | structural: SendMessage and the himmel-bus MCP tool are Claude-session tools the other lanes do not have; a bus send there meets bin/bus's own refusal | structural: SendMessage and the himmel-bus MCP tool are Claude-session tools; the adapter denies an unlisted tool |
 | `guard:inject-minerva-critic.sh` | has | structural: fires on the Claude Skill tool, which the other lanes do not have | structural: fires on the Claude Skill tool, which the other lanes do not have |
 | `guard:mcp-policy.sh` | has | has | has |
 | `guard:orchestrator-inline-guard.sh` | has | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs | structural: a Claude-session role (chief, judge, readiness, orchestrator or in-process subagent) that no CLI lane other than Claude Code runs |

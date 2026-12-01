@@ -135,6 +135,7 @@ scripts/hooks/guard-subagent-model.sh	pending	-	-
 scripts/hooks/guard-t3-thread-tools.sh	pending	-	-
 scripts/hooks/guard-worker-cache-ttl.sh	pending	-	-
 scripts/hooks/guard-worker-context-handoff.sh	pending	-	-
+scripts/hooks/guard-worker-milestone-message.sh	pending	-	-
 scripts/hooks/guard-worker-wakeup.sh	pending	-	-
 scripts/hooks/inject-initiative.sh	pending	-	-
 scripts/hooks/inject-where-are-we.sh	pending	-	-
