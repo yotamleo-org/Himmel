@@ -633,6 +633,9 @@ make_repo "$TMP/r-gone"; rm -f "$TMP/r-gone/scripts/lanes/route.mjs"; rm -f "$TM
 RC=$(run_copy gone "$TMP/r-gone" "$CALL")
 assert_rc "a router that is missing allows the call" 0 "$RC"
 assert_contains "the stderr line says the check could not run" "route check could not run" "$(cat "$TMP/err-gone")"
+RC=$(run_copy gone-bypass "$TMP/r-gone" "$CALL" ROUTE_GUARD_OK=1)
+assert_rc "ROUTE_GUARD_OK=1 with a router that is missing allows the call" 0 "$RC"
+assert_contains "the bypass says its row could not be recorded" "could not be recorded" "$(cat "$TMP/err-gone-bypass")"
 assert_contains "one unchecked row carries the tool_use_id" "toolu_test sess-test" "$(unchecked_row gone)"
 make_repo "$TMP/r-syn"; printf '\nthis is not javascript(\n' >> "$TMP/r-syn/scripts/lanes/route.mjs"; rm -f "$TMP/led-syn.jsonl"
 RC=$(run_copy syn "$TMP/r-syn" "$CALL")

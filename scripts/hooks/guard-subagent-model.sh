@@ -178,6 +178,7 @@ route_check() {
         [ -z "$session_id" ] || args+=(--session "$session_id")
         [ -z "$tool_use_id" ] || args+=(--tool-use-id "$tool_use_id")
         run_router "${args[@]}"
+        [ "$route_rc" = "0" ] || warn "ROUTE_GUARD_OK=1 — the bypass row could not be recorded (router exit $route_rc)"
         return 0
     fi
 
