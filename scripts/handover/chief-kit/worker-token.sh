@@ -183,8 +183,10 @@ if ! absent "$rec"; then
             | (.value | try fromjson catch null) as $o
             | if ($o | okrow) | not then "torn \($n)"
               elif $o.stem != $s then empty
-              elif $o.event == "mint" then "mint \($o.gen) \($o.kind) \($o.prefix) \($o.to) \($o.keyid) \($o.v)"
-              else "\($o.event) \($o.gen) - \(if ($o.prefix | name) then $o.prefix else "-" end) - \($o.keyid) \($o.v)" end')" || bad=1
+              else (if $o.v == 1 then 1 else 2 end) as $v
+                | if $o.event == "mint" then "mint \($o.gen) \($o.kind) \($o.prefix) \($o.to) \($o.keyid) \($v)"
+                  else "\($o.event) \($o.gen) - \(if ($o.prefix | name) then $o.prefix else "-" end) - \($o.keyid) \($v)" end
+              end')" || bad=1
     else
         bad=1
     fi

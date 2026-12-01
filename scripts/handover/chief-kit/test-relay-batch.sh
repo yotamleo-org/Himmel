@@ -434,7 +434,8 @@ check "--fresh: and relayed as with no --fresh" "1" "$(cnt "$o" '^BUS-RELAY N1 o
 rbfix claudex tok-stale; t1="$(recmint)"
 o="$(rbrun "$RBC" --fresh N1)"
 t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
-check "--fresh: the claudex inbox relay quotes the current and the fresh token" "1" "$(grep -- "--token $t1 " "$WORK/send.log" | grep -c "$t2")"
+check "--fresh: the claudex offer has a nonempty fresh token" yes "$([ -n "$t2" ] && echo yes)"
+check "--fresh: the claudex inbox relay quotes the current and the fresh token" "1" "$(grep -- "--token $t1 " "$WORK/send.log" | grep -cF "Your fresh token \`$t2\`:")"
 check "--fresh: no bus record carries a token" "0" "$(grep -c 'A-N1-' "$WORK/bus.body")"
 check "--fresh: the claudex bus notice says the inbox relay carries a fresh token to read first" "1" "$(grep -c 'fresh token: read it before you write your quote-back' "$WORK/bus.body")"
 rbfix claudex tok-stale; recmint >/dev/null
@@ -813,13 +814,14 @@ for lane11 in native claudex; do
         expected11="$t1"; current11="$t1"
         if [ "$fresh11" = yes ]; then
             current11="$(HANDOVER_DIR="$OTHER11" bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+            check "RB11: $lane11 offers a nonempty fresh token" yes "$([ -n "$current11" ] && echo yes)"
             expected11="$t1 $current11"
         fi
         if [ "$lane11" = native ]; then
             check "RB11: native fresh=$fresh11 quotes held and offered tokens" "$expected11" "$(quoted "$o")"
         else
             check "RB11: claudex fresh=$fresh11 authenticates with held token" 1 "$(grep -c -- "--token $t1 --doc $RLEG" "$WORK/send.log")"
-            [ "$fresh11" = no ] || check "RB11: claudex includes offered token" 1 "$(grep -cF -- "$current11" "$WORK/send.log")"
+            [ "$fresh11" = no ] || check "RB11: claudex includes offered token" 1 "$(grep -cF -- "Your fresh token \`$current11\`:" "$WORK/send.log")"
         fi
         printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
         for root11 in "$ROOT11" "$OTHER11"; do check "RB11: $lane11 fresh=$fresh11 quote-back equals current under $root11" "$current11" "$(HANDOVER_DIR="$root11" bash "$WT" current "$RLEG" 2>/dev/null)"; done
@@ -833,8 +835,12 @@ for lane11 in native claudex; do
     brief_doc "$t1"
     o="$(HANDOVER_DIR="$OTHER11" rbrun "" --fresh N1)"
     t2="$(HANDOVER_DIR="$OTHER11" bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+    check "RB11: healed $lane11 offers a nonempty fresh token" yes "$([ -n "$t2" ] && echo yes)"
     if [ "$lane11" = native ]; then check "RB11: v1 held_unknown quotes held and fresh" "$t1 $t2" "$(quoted "$o")"
-    else check "RB11: v1 claudex held_unknown authenticates with held token" 1 "$(grep -c -- "--token $t1 --doc $RLEG" "$WORK/send.log")"; fi
+    else
+        check "RB11: v1 claudex held_unknown authenticates with held token" 1 "$(grep -c -- "--token $t1 --doc $RLEG" "$WORK/send.log")"
+        check "RB11: v1 claudex inbox carries the fresh token" 1 "$(grep -cF -- "Your fresh token \`$t2\`:" "$WORK/send.log")"
+    fi
     printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
     for root11 in "$ROOT11" "$OTHER11"; do check "RB11: healed $lane11 current under $root11" "$t2" "$(HANDOVER_DIR="$root11" bash "$WT" current "$RLEG" 2>/dev/null)"; done
     check "RB11: healed $lane11 unset current" "$t2" "$(unset HANDOVER_DIR; bash "$WT" current "$RLEG" 2>/dev/null)"

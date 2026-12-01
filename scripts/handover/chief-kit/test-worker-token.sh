@@ -493,5 +493,16 @@ for readform in "$ROOT20" unset; do
     eq "WT27b: v1 repeat writes nothing" "$(cksum "$REC")" "$before"
 done
 
+bucket; v1row 1 dispatch - | jq -c '.v=1.0' > "$REC"
+eq "WT22d: numeric v1 spelling preserves the legacy token" "$(wt current "$D")" "$(legacy "$ROOT20" 1)"
+before="$(cksum "$REC")"
+eq "WT22d: numeric v1 spelling permits the existing repeat" "$(wt mint "$D" Y-N1)" "$(legacy "$ROOT20" 1)"
+eq "WT22d: numeric v1 repeat writes nothing" "$(cksum "$REC")" "$before"
+bucket; wt mint "$D" Y-N1 >/dev/null
+jq -c 'if .event=="mint" then .v=2.0 else .v=1.0 end' "$REC" > "$WORK/numeric-versions"
+cp "$WORK/numeric-versions" "$REC"; before="$(cksum "$REC")"
+eq "WT27c: numeric fence and mint versions repeat" "$(wt mint "$D" Y-N1)" "$(physical 1)"
+eq "WT27c: numeric repeat writes nothing" "$(cksum "$REC")" "$before"
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
