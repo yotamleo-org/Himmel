@@ -518,7 +518,7 @@ v1row4() {
     jq -cn --arg s "${D45##*/}" --arg k "${k:0:8}" \
         '{v:1,stem:($s|rtrimstr(".md")),gen:1,event:"mint",kind:"dispatch",prefix:"CJ-N45",to:"-",keyid:$k}'
 }
-v1row4 > "$(find "$ROOT45/b4" -name '*.jsonl')"
+v1row4 > "${D45%/*}/worker-tokens.jsonl"
 legacy45="$(go_msg_mac himmel-retask-v1 'b4/wk-9245-N45-root-2026-11-25|1')"; legacy45="CJ-N45-${legacy45:0:8}"
 GB4=$( . "$HERE/go-deliver.sh" || exit 9; HANDOVER_DIR="$ROOT45/b4" gd_worker_token "$tmp/chief-rec.md" N45 "$D45" "$ROOT45" )
 GB4c=$( . "$HERE/go-deliver.sh" || exit 9; HANDOVER_DIR="$ROOT45/b4" gd_worker_token "$tmp/chief-rec.md" N45 "$D45" )
