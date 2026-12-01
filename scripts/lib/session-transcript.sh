@@ -32,28 +32,32 @@ parse_session_transcript() {
     HAS_CONTENT=0
 
     if [ -n "$transcript_path" ] && [ -r "$transcript_path" ]; then
-        format="$(head -n1 -- "$transcript_path" | jq -r '
-            if .type == "session_meta" and (.payload | type) == "object" then "codex"
+        format="$(jq -Rnrc '
+            first(inputs | fromjson? | objects)
+            | if .type == "session_meta" and (.payload | type) == "object" then "codex"
             elif (.step_index | type) == "number" and (.created_at | type) == "string" then "antigravity"
             else "claude" end
-        ' 2>/dev/null)"
+        ' "$transcript_path" 2>/dev/null)"
         [ "$format" != antigravity ] || timestamp_key=created_at
-        FIRST_TS="$(jq -r --arg key "$timestamp_key" '.[$key] // empty' "$transcript_path" 2>/dev/null | head -n1)"
-        LAST_TS="$(jq -r --arg key "$timestamp_key" '.[$key] // empty' "$transcript_path" 2>/dev/null | tail -n1)"
+        FIRST_TS="$(jq -Rr --arg key "$timestamp_key" 'fromjson? | objects | .[$key] // empty' "$transcript_path" 2>/dev/null | head -n1)"
+        LAST_TS="$(jq -Rr --arg key "$timestamp_key" 'fromjson? | objects | .[$key] // empty' "$transcript_path" 2>/dev/null | tail -n1)"
 
         case "$format" in
             codex)
                 lib_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-                LAST_ASSISTANT="$(python3 -B -c '
+                if ! LAST_ASSISTANT="$(set -o pipefail
+                    python3 -B -c '
 import sys
 sys.path.insert(0, sys.argv[1])
 from transcript_adapters import codex_rows
 for _, record in codex_rows(sys.argv[2]):
     if record["type"] == "assistant":
         print(record["message"]["content"][0]["text"])
-                ' "$lib_dir" "$transcript_path" 2>/dev/null | tail -n 200)"
-                COMMANDS="$(jq -r '
-                    select(.type == "response_item") | .payload
+                    ' "$lib_dir" "$transcript_path" 2>/dev/null | tail -n 200)"; then
+                    printf '%s\n' 'session-transcript: Codex assistant extraction failed' >&2
+                fi
+                COMMANDS="$(jq -Rr '
+                    fromjson? | objects | select(.type == "response_item") | .payload
                     | select(.type == "function_call" and (.name == "exec_command" or .name == "shell_command"))
                     | (.arguments | fromjson?) | (.cmd // .command) | strings
                 ' "$transcript_path" 2>/dev/null)"
@@ -61,12 +65,12 @@ for _, record in codex_rows(sys.argv[2]):
                 return 0
                 ;;
             antigravity)
-                LAST_ASSISTANT="$(jq -r '
-                    select(.type == "PLANNER_RESPONSE" and .source == "MODEL" and .status == "DONE")
+                LAST_ASSISTANT="$(jq -Rr '
+                    fromjson? | objects | select(.type == "PLANNER_RESPONSE" and .source == "MODEL" and .status == "DONE")
                     | .content | strings | select(length > 0)
                 ' "$transcript_path" 2>/dev/null | tail -n 200)"
-                COMMANDS="$(jq -r '
-                    select(.type == "PLANNER_RESPONSE" and .source == "MODEL" and .status == "DONE")
+                COMMANDS="$(jq -Rr '
+                    fromjson? | objects | select(.type == "PLANNER_RESPONSE" and .source == "MODEL" and .status == "DONE")
                     | .tool_calls[]? | select(.name == "run_command") | .args.CommandLine | strings
                 ' "$transcript_path" 2>/dev/null)"
                 [ -z "$LAST_ASSISTANT$COMMANDS" ] || HAS_CONTENT=1

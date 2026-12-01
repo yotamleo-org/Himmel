@@ -88,12 +88,13 @@ run_hook() {
 test_harness_fixture() {
     local name="$1" fixture="$2" event="$3" reply="$4" sb note log
     sb="$(make_sandbox)"
-    cp "$(dirname "$HOOK")/testdata/transcripts/$fixture" "$sb/transcript.jsonl"
+    { printf '\npartial record\n'; cat "$(dirname "$HOOK")/testdata/transcripts/$fixture"; } > "$sb/transcript.jsonl"
     if (
         . "$(dirname "$HOOK")/../lib/session-transcript.sh"
         parse_session_transcript "$sb/transcript.jsonl"
         [ "$LAST_ASSISTANT" = "$reply" ] && [ "$COMMANDS" = "git status --short" ] &&
-            [ "$FIRST_TS" = "2026-06-17T00:00:00Z" ] && [ "$HAS_CONTENT" -eq 1 ]
+            [ "$FIRST_TS" = "2026-06-17T00:00:00Z" ] &&
+            [ "$TRANSCRIPT_READABLE" -eq 1 ] && [ "$HAS_CONTENT" -eq 1 ]
     ); then
         pass "$name parser returns assistant text, shell command, and start time"
     else
@@ -125,9 +126,10 @@ test_harness_fixture Codex codex-rollout.jsonl Stop 'Codex fixture reply.'
 test_harness_fixture Antigravity antigravity-steps.jsonl Stop 'Antigravity fixture reply.'
 
 SB="$(make_sandbox)"
+cp "$(dirname "$HOOK")/testdata/transcripts/codex-rollout.jsonl" "$SB/transcript.jsonl"
 run_hook "$SB" Stop >/dev/null
 NOTE="$(find "$SB/vault" -name '*.md' -print)"
-printf '%s\n' '{"timestamp":"2026-06-17T00:00:02Z","role":"assistant","content":"Second turn fixture reply."}' >> "$SB/transcript.jsonl"
+printf '%s\n' '{"timestamp":"2026-06-17T00:00:03Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Second turn fixture reply."}],"phase":"final_answer"}}' >> "$SB/transcript.jsonl"
 run_hook "$SB" Stop >/dev/null
 if [ -f "$NOTE" ] && [ "$(find "$SB/vault" -name '*.md' -print)" = "$NOTE" ] &&
     grep -Fq 'Second turn fixture reply.' "$NOTE"; then
@@ -135,6 +137,16 @@ if [ -f "$NOTE" ] && [ "$(find "$SB/vault" -name '*.md' -print)" = "$NOTE" ] &&
 else
     fail "second Codex Stop did not update the first note in place"
     grep -F 'skipped: session t already captured' "$(log_path_for "$SB/home" "$SB/proj")" || true
+fi
+if [ -f "$NOTE" ]; then
+    printf '%s\n' '---' 'session_id: other-session' '---' 'Other session content.' > "$NOTE"
+    run_hook "$SB" Stop >/dev/null
+    other_count="$(find "$SB/vault" -name '*.md' -print | wc -l | tr -d ' ')"
+    if [ "$other_count" = 2 ] && grep -Fxq 'Other session content.' "$NOTE"; then
+        pass "Stop allocates a different path when its saved path belongs to another session"
+    else
+        fail "Stop reused another session's note at its saved path"
+    fi
 fi
 rm -rf "$SB"
 

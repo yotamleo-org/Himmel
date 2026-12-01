@@ -171,9 +171,7 @@ claim_capture() {
     # catches it; anything else (e.g. CAPTURED_DIR itself could not be
     # created) must fall through and let the note write proceed uncaptured,
     # best-effort, as main did.
-    if [ -e "$slot" ] || [ -n "${STOP_NOTE_RECORD:-}" ]; then
-        return 1
-    fi
+    [ -e "$slot" ] && return 1
     return 0
 }
 
@@ -276,9 +274,7 @@ __on_exit() {
         # AND set HOOK_OK=1 before exit to avoid double-logging.
         log_msg "FAILED with exit $rc (unhandled - see prior log lines)"
     fi
-    if [ "$CLAIMED" -eq 1 ] && { [ "$WROTE" -eq 0 ] || [ -n "${STOP_NOTE_RECORD:-}" ]; }; then
-        release_capture "${SESSION_ID:-}"
-    fi
+    [ "$CLAIMED" -eq 1 ] && [ "$WROTE" -eq 0 ] && release_capture "${SESSION_ID:-}"
     # Override the actual exit code: hook MUST NEVER exit non-zero.
     exit 0
 }
@@ -395,22 +391,39 @@ HOOK_EVENT="$(echo "$PAYLOAD"      | jq -r '.hook_event_name // "SessionEnd"')"
 # SessionEnd run can both fire for the same session_id; skip the second one
 # rather than writing or PUTting the note twice.
 STOP_NOTE_RECORD=""
+STOP_SUFFIX=""
 if [ "$HOOK_EVENT" = "Stop" ] && [ -n "$SESSION_ID" ]; then
     SESSION_SLUG="$(_esw_sid_slug "$SESSION_ID")"
     LEGACY_CAPTURE_SLOT="$CAPTURED_DIR/$SESSION_SLUG"
-    CAPTURED_DIR="$LOG_DIR/updating"
-    STOP_NOTE_RECORD="$CAPTURED_DIR/$SESSION_SLUG.path"
-fi
-if ! claim_capture "$SESSION_ID"; then
-    if [ -n "$STOP_NOTE_RECORD" ]; then
-        log_msg "skipped: session $SESSION_ID update already in progress or could not be claimed"
-    else
-        log_msg "skipped: session $SESSION_ID already captured"
+    STOP_STATE="$LOG_DIR/updating"
+    STOP_NOTE_RECORD="$STOP_STATE/$SESSION_SLUG.path"
+    if [ "${1:-}" != "--locked-stop" ]; then
+        if ! mkdir -p "$STOP_STATE" ||
+            ! printf '%s' "$PAYLOAD" | python3 -B -c '
+import fcntl
+import hashlib
+import os
+import sys
+
+with open(sys.argv[1], "a", encoding="utf-8") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    os.set_inheritable(lock.fileno(), True)
+    digest = hashlib.sha256(sys.argv[3].encode()).hexdigest()[:20]
+    os.execvp("bash", ["bash", sys.argv[2], "--locked-stop", digest])
+            ' "$STOP_STATE/$SESSION_SLUG.lock" "${BASH_SOURCE[0]}" "$SESSION_ID"; then
+            log_msg "ERROR: could not lock Stop capture for session $SESSION_ID"
+        fi
+        HOOK_OK=1
+        exit 0
     fi
+    STOP_SUFFIX="-$2"
+elif claim_capture "$SESSION_ID"; then
+    CLAIMED=1
+else
+    log_msg "skipped: session $SESSION_ID already captured"
     HOOK_OK=1
     exit 0
 fi
-CLAIMED=1
 
 if [ -z "$SESSION_CWD" ]; then
     log_msg "ERROR: payload missing 'cwd'"
@@ -637,10 +650,11 @@ slugify() {
 
 RAW_SLUG="$(slugify "${REPO_NAME}-${BRANCH}")"
 # Cap at 80, prefer dash boundary
-if [ "${#RAW_SLUG}" -gt 80 ]; then
-    CUT="${RAW_SLUG:0:80}"
+MAX_RAW_SLUG=$(( 80 - ${#STOP_SUFFIX} ))
+if [ "${#RAW_SLUG}" -gt "$MAX_RAW_SLUG" ]; then
+    CUT="${RAW_SLUG:0:$MAX_RAW_SLUG}"
     LAST_DASH="${CUT%-*}"
-    if [ -n "$LAST_DASH" ] && [ "${#LAST_DASH}" -gt 0 ] && [ "${#LAST_DASH}" -lt 80 ]; then
+    if [ -n "$LAST_DASH" ] && [ "${#LAST_DASH}" -gt 0 ] && [ "${#LAST_DASH}" -lt "$MAX_RAW_SLUG" ]; then
         RAW_SLUG="$LAST_DASH"
     else
         RAW_SLUG="$CUT"
@@ -677,24 +691,36 @@ fi
 case "$VAULT_ROOT" in "~/"*) VAULT_ROOT="$HOME/${VAULT_ROOT#\~/}" ;; esac
 
 REL_DIR="sessions/${YEAR}/${MONTH}"
-BASE_NAME="${DATE_STR}-${HHMM}-${RAW_SLUG}"
+BASE_NAME="${DATE_STR}-${HHMM}-${RAW_SLUG}${STOP_SUFFIX}"
 REL_PATH="${REL_DIR}/${BASE_NAME}.md"
 ABS_PATH="${VAULT_ROOT}/${REL_PATH}"
 
+note_matches_session() {
+    sed -n '1{/^---$/!q;d;}; /^---$/q; p' "$1" | grep -Fx -- "session_id: $SESSION_ID" >/dev/null
+}
+
 STOP_NOTE_PATH=""
 if [ -n "$STOP_NOTE_RECORD" ] && [ "$CFG_DRY_RUN" != "true" ]; then
-    if [ -r "$STOP_NOTE_RECORD" ]; then
-        STOP_NOTE_PATH="$(cat "$STOP_NOTE_RECORD")"
+    NOTE_PATH_PATTERN='^sessions/[0-9]{4}/[0-9]{2}/[0-9-]+[a-z0-9-]*\.md$'
+    if [ -e "$STOP_NOTE_RECORD" ]; then
+        if ! STOP_NOTE_PATH="$(cat "$STOP_NOTE_RECORD")" ||
+            [[ ! "$STOP_NOTE_PATH" =~ $NOTE_PATH_PATTERN ]]; then
+            log_msg "ERROR: could not read note path for session $SESSION_ID"
+            HOOK_OK=1
+            exit 0
+        fi
+        if [ -e "$VAULT_ROOT/$STOP_NOTE_PATH" ] &&
+            ! note_matches_session "$VAULT_ROOT/$STOP_NOTE_PATH"; then
+            STOP_NOTE_PATH=""
+        fi
     elif [ -e "$LEGACY_CAPTURE_SLOT" ]; then
         while IFS= read -r -d '' candidate; do
-            if sed -n '1{/^---$/!q;d;}; /^---$/q; p' "$candidate" | grep -Fxq -- "session_id: $SESSION_ID"; then
-                STOP_NOTE_PATH="${candidate#"$VAULT_ROOT"/}"
-                break
-            fi
+            candidate_path="${candidate#"$VAULT_ROOT"/}"
+            [[ "$candidate_path" =~ $NOTE_PATH_PATTERN ]] || continue
+            note_matches_session "$candidate" || continue
+            STOP_NOTE_PATH="$candidate_path"
+            break
         done < <(find "${VAULT_ROOT}/sessions" -type f -name '*.md' -print0 2>/dev/null)
-    fi
-    if [[ ! "$STOP_NOTE_PATH" =~ ^sessions/[0-9]{4}/[0-9]{2}/[0-9-]+[a-z0-9-]*\.md$ ]]; then
-        STOP_NOTE_PATH=""
     fi
 fi
 
@@ -706,7 +732,7 @@ elif [ "$CFG_DRY_RUN" != "true" ]; then
     SUFFIX=2
     while [ -e "$ABS_PATH" ]; do
         SUFFIX_STR="-${SUFFIX}"
-        MAX_SLUG=$(( 80 - ${#SUFFIX_STR} ))
+        MAX_SLUG=$(( MAX_RAW_SLUG - ${#SUFFIX_STR} ))
         SLUG_C="$RAW_SLUG"
         if [ "${#SLUG_C}" -gt "$MAX_SLUG" ]; then
             CUT="${SLUG_C:0:$MAX_SLUG}"
@@ -717,7 +743,7 @@ elif [ "$CFG_DRY_RUN" != "true" ]; then
                 SLUG_C="$CUT"
             fi
         fi
-        BASE_NAME="${DATE_STR}-${HHMM}-${SLUG_C}${SUFFIX_STR}"
+        BASE_NAME="${DATE_STR}-${HHMM}-${SLUG_C}${STOP_SUFFIX}${SUFFIX_STR}"
         REL_PATH="${REL_DIR}/${BASE_NAME}.md"
         ABS_PATH="${VAULT_ROOT}/${REL_PATH}"
         SUFFIX=$((SUFFIX + 1))

@@ -466,7 +466,8 @@ Codex captures assistant messages and native shell-tool calls from its rollout
 on each `Stop`. The Antigravity adapter forwards `Stop` and captures model
 planner replies and `run_command` calls from the conversation transcript.
 Both Stop paths refresh one raw note in place per session and leave
-crystallization to a separate run.
+crystallization to a separate run. They use `python3` to serialize captures
+for the same session.
 
 **Caveats.** (1) `end-session-wiki.sh` self-guards out on
 `msys*/cygwin*/Windows_NT`. Codex on Windows still runs

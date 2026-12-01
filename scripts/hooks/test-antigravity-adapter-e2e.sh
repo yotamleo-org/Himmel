@@ -533,14 +533,14 @@ run_adapter "$(cat "$FIX/stop.json")" >"$TMP/last.out"; rc_stop=$?
 if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ]; then ok "Stop exits 0 cleanly"; else bad "Stop (rc=$rc_stop out=<$(cat "$TMP/last.out")>)"; fi
 
 mkdir -p "$TMP/stop-vault"
-printf '%s\n' '{"timestamp":"2026-06-17T00:00:00Z","role":"assistant","content":"Adapter Stop fixture reply."}' > "$TMP/stop-transcript.jsonl"
-stop_payload="$(jq -c --arg cwd "$WT_REPO" --arg tr "$TMP/stop-transcript.jsonl" \
+stop_payload="$(jq -c --arg cwd "$WT_REPO" --arg tr "$HOOKS/testdata/transcripts/antigravity-steps.jsonl" \
     '.cwd = $cwd | .transcriptPath = $tr' "$FIX/stop.json")"
 run_adapter "$stop_payload" LUNA_VAULT_PATH="$TMP/stop-vault" OBSIDIAN_API_KEY="" \
     HIMMEL_API_LANE=off CLAUDE_END_SESSION_WIKI=1 >"$TMP/last.out"; rc_stop=$?
 stop_note="$(find "$TMP/stop-vault" -name '*.md' -print)"
 if [ "$rc_stop" -eq 0 ] && [ ! -s "$TMP/last.out" ] && [ -f "$stop_note" ] &&
-    grep -Fq 'Adapter Stop fixture reply.' "$stop_note" &&
+    grep -Fq 'Antigravity fixture reply.' "$stop_note" &&
+    grep -Fxq 'git status --short' "$stop_note" &&
     grep -Fxq "worktree: $WT_REPO" "$stop_note" &&
     grep -Fxq "session_id: $(jq -r '.conversationId' "$FIX/stop.json")" "$stop_note"; then
     ok "Stop forwards conversation ID, cwd and transcript to the vault capture"
