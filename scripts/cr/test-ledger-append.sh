@@ -1980,7 +1980,9 @@ seed_review() {
   CR_LEDGER="$1" bash "$LA" finding --branch fb --head FBH1 --model codex --id codex-2 --severity imp --file b.sh --line 9 --verdict ""
   CR_LEDGER="$1" bash "$LA" finding --branch fb --head FBH1 --model codex --id codex-3 --severity sug --file c.sh --line 1 --verdict ""
 }
-BA="$tmp/batch-old.jsonl"; BB="$tmp/batch-new.jsonl"; : > "$BA"; : > "$BB"
+BA="$tmp/batch-old.jsonl"
+BB="$tmp/batch-new.jsonl"
+: > "$BA"; : > "$BB"
 seed_review "$BA" 2>/dev/null; seed_review "$BB" 2>/dev/null
 RSN='adjudicated by /pr-check step 4.5'
 CR_LEDGER="$BA" bash "$LA" amend --head FBH1 --id codex-1 --set verdict=agreed --reason "$RSN"
@@ -2038,6 +2040,16 @@ CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>/dev/null
 check "a batch row with a non-string argument is refused" "$?" "2"
 CR_LEDGER="$BM" bash "$LA" batch --ops-file "$tmp/no-such-ops" 2>/dev/null
 check "a missing --ops-file is refused" "$?" "2"
+ln -s "$OPSB" "$tmp/ops-link"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$tmp/ops-link" 2>/dev/null
+check "a symlinked --ops-file is refused" "$?" "2"
+: > "$tmp/ops-empty"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$tmp/ops-empty" 2>"$tmp/ops-empty.err"
+check "an --ops-file holding no rows is refused" "$?" "2"
+check "the no-rows refusal says nothing was written" "$(grep -c 'holds no rows' "$tmp/ops-empty.err")" "1"
+CR_LEDGER="$BM" bash "$LA" avail --branch fb --head FBH1 --model codex --status ok --ops-file "$OPSB" 2>/dev/null
+check "--ops-file on a kind other than batch is refused" "$?" "2"
+check "the refused calls left the ledger untouched" "$(sha256sum < "$BM")" "$BM_SUM"
 CR_LEDGER="$BM" bash "$LA" batch 2>/dev/null
 check "batch without --ops-file is refused" "$?" "2"
 

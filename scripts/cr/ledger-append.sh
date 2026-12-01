@@ -168,6 +168,8 @@ JS
   exit $?
 fi
 
+[ -z "$ops_file" ] || { echo "ledger-append.sh: --ops-file is only supported for the batch kind" >&2; exit 2; }
+
 if [ "$kind" = "rekey" ]; then
   rekey_usage="usage: ledger-append.sh rekey --head <sha> --id <finding-id> --line <token> [--file <path>] --reason <text> [--branch <b>]"
   [ -n "$head" ] || { echo "ledger-append.sh: rekey requires --head (the head the finding row is recorded at). $rekey_usage" >&2; exit 2; }
