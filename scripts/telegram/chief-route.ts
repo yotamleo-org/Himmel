@@ -2190,9 +2190,9 @@ export async function closurePack(specs: string, key: string, kind: Kind): Promi
   const snaps = await snapshotsOf(specs, key, prev.sealed);
   const out = [closureMarker(key, kind, r, prev.returns[0].return_sha), "", "## open blocking findings"];
   const named = new Set<string>();
-  for (const b of openBlocking(rows)) { named.add(b.id); out.push(await sealedBlock(b)); }
+  for (const b of openBlocking(rows).filter(b => b.kind === kind)) { named.add(b.id); out.push(await sealedBlock(b)); }
   for (const c of rows.checked.openers.filter(o => o.round === r && o.kinds.includes(kind) && o.row.row === "critical").map(o => o.row)) {
-    const f = findingsNamed(rows, String(c.id)).find(h => h.return_sha === c.return_sha);
+    const f = findingsNamed(rows, String(c.id)).find(h => h.kind === kind && h.return_sha === c.return_sha);
     if (!named.has(String(c.id)) && f) out.push(await sealedBlock({ id: String(c.id), severity: String(f.f.severity), verdict_path: f.verdict_path, return_sha: f.return_sha }));
   }
   for (const x of owedOf(rows).filter(x => x.kind === kind && Number(x.row.opens) === r)) {

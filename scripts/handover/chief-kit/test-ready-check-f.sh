@@ -112,6 +112,17 @@ contains "19 T6: PASS with the CI count and run" "$out" "[PASS] 19. suite eviden
 contains "19 T21: check 9 has no plugin files" "$out" "[PASS] 9. no plugin files touched"
 contains "19 T6: the manifests of the head's run are downloaded" "$(gh_log)" "run download 555"
 notcontains "19 T6: never lists runs" "$(gh_log)" "run list"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
+S17_EXPIRED_SHARD=shell-unit-manifest-ubuntu-latest-shard0
+mkdir -p "$S17_MAN_AB/$S17_EXPIRED_SHARD"
+STUB_EXPIRED_ARTIFACT="$S17_EXPIRED_SHARD" s17_at "$S17_H1"
+contains "19 expired shard adds no requirement while a current shard proves both suites" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
+notcontains "19 expired shard is never downloaded" "$(gh_log)" "-n $S17_EXPIRED_SHARD"
+rmdir "$S17_MAN_AB/$S17_EXPIRED_SHARD"
+
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; READY_CHECK_ITEM19_BOUND=08
+s17_at "$S17_H1"
+contains "19 a zero-padded bound is decimal: PASS" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
 
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_ASKIPB"
 s17_at "$S17_H1"
@@ -480,7 +491,7 @@ s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 s17_t0=$SECONDS; s17_at "$S17_H1"; s17_base=$((SECONDS - s17_t0))
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_DL_SLEEP=10; READY_CHECK_ITEM19_BOUND=2
 s17_t0=$SECONDS; s17_at "$S17_H1"; s17_dt=$((SECONDS - s17_t0))
-contains "19 T17 a stalled download: names the read" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 timed out after 2s"
+contains "19 T17 a stalled download: names the read and shared budget" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 (shell-unit-manifest-ubuntu-latest-shard1): 2s manifest download budget exhausted"
 check "19 T17: bounded (${s17_dt}s, an unstalled run took ${s17_base}s)" "$((s17_dt < s17_base + 6))" "1"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_RUN_SLEEP=10; READY_CHECK_ITEM19_BOUND=2
 s17_at "$S17_H1"
@@ -491,7 +502,7 @@ check "19 a higher bound override is ignored: exit 0" "$rc" "0"
 # a zero bound would reach timeout as "no limit": it is ignored, so the 30 s default still ends a stalled read
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_DL_SLEEP=40; READY_CHECK_ITEM19_BOUND=0
 s17_at "$S17_H1"
-contains "19 a zero bound override is ignored: the default bound ends a stalled read" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 timed out after 30s"
+contains "19 a zero bound override is ignored: the default bound ends a stalled read" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 (shell-unit-manifest-ubuntu-latest-shard1): 30s manifest download budget exhausted"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 PATH="$tmp/no-timeout:$PATH" s17_at "$S17_H1"
 contains "19 T18 no timeout binary: FAIL" "$(line17 "$out")" "[FAIL] 19. suite evidence: no timeout binary"
@@ -713,6 +724,16 @@ S17_MAN_CS_ONLYA="$tmp/s17-man-cs-onlya"; s17_man "$S17_MAN_CS_ONLYA" "skip $S17
 S17_MAN_CS_77="$tmp/s17-man-cs-77"; s17_man "$S17_MAN_CS_77" "ran 0 $S17_A" "skip $S17_B"; s17_man_cs "$S17_MAN_CS_77" "ran 77 $S17_B"
 S17_MAN_CS_BOTH="$tmp/s17-man-cs-both"; s17_man "$S17_MAN_CS_BOTH" "ran 0 $S17_A" "ran 0 $S17_B"; s17_man_cs "$S17_MAN_CS_BOTH" "ran 77 $S17_B"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_CS_OK"
+S17_RETRY_SHARD=shell-unit-manifest-ubuntu-latest-shard1
+STUB_DL_SHARD="$S17_RETRY_SHARD" STUB_DL_ONCE="$tmp/s17-dl-once" s17_at "$S17_H1"
+contains "19 retry: a transient shard 503 recovers" "$(line17 "$out")" "[PASS] 19."
+check "19 retry: one pattern attempt" "$(grep -cF -- '-p shell-unit-manifest-ubuntu-latest-shard* ' "$GH_LOG")" "1"
+check "19 retry: only the failed shard is fetched again" "$(grep -cF -- "-n $S17_RETRY_SHARD " "$GH_LOG")" "1"
+notcontains "19 retry: the completed startup shard is never fetched by name" "$(gh_log)" "-n shell-unit-manifest-ubuntu-latest-shard-claude-startup "
+STUB_DL_SHARD="$S17_RETRY_SHARD" s17_at "$S17_H1"
+contains "19 retry: a persistent 503 fails closed" "$(line17 "$out")" "[FAIL] 19."
+contains "19 retry: a persistent 503 names the shard" "$(line17 "$out")" "$S17_RETRY_SHARD"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_CS_OK"
 s17_at "$S17_H1"
 check "19 T26 the shard skipped B, the published file ran it: exit 0" "$rc" "0"
 contains "19 T26: both suites proven from CI" "$out" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
@@ -742,6 +763,13 @@ S17_JSM_556="$tmp/s17-jsm-556"; s17_js_man "$S17_JSM_556" 556 bun-suites "ran 0 
 S17_JSM_NONE="$tmp/s17-jsm-none"; s17_js_man "$S17_JSM_NONE" 555 bun-suites "ran 0 scripts/lib/other.test.mjs"
 S17_JSM_RED="$tmp/s17-jsm-red"; s17_js_man "$S17_JSM_RED" 555 bun-suites "ran 0 $S17_JS"; s17_js_man "$S17_JSM_RED" 555 lanes-and-trust-suites "ran 1 $S17_JS"
 S17_JSM_SKIP="$tmp/s17-jsm-skip"; s17_js_man "$S17_JSM_SKIP" 555 bun-suites "skip $S17_JS"
+S17_JSM_MIXEMPTY="$tmp/s17-jsm-mixempty"
+s17_js_man "$S17_JSM_MIXEMPTY" 555 bun-suites "ran 0 $S17_JS"
+s17_js_man "$S17_JSM_MIXEMPTY" 555 lanes-and-trust-suites
+: > "$S17_JSM_MIXEMPTY/555/js-suite-manifest-lanes-and-trust-suites/manifest-js-lanes-and-trust-suites.txt"
+s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_JS_MANIFEST_DIR="$S17_JSM_MIXEMPTY"
+s17_at "$S17_HJS"
+contains "19 an empty JS manifest supplies no proof and the other JS proof stands" "$(line17 "$out")" "[PASS] 19. suite evidence: 1 impacted, 1 from CI run 555, 0 local"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_JS_MANIFEST_DIR="$S17_JSM_OK"
 s17_at "$S17_HJS"
 check "19 T-JS1 an unchanged JS suite with ran 0 in the run's JS manifest: exit 0" "$rc" "0"
@@ -780,7 +808,7 @@ contains "19 T-JS8 control: the run is at another head: FAIL" "$(line17 "$out")"
 notcontains "19 T-JS8 control: no JS download" "$(gh_log)" "js-suite-manifest"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"; STUB_JS_MANIFEST_DIR="$S17_JSM_OK"; STUB_JS_DL_FAIL=1
 s17_at "$S17_HJS"
-contains "19 T-JS9 a failed JS download: FAIL naming it" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 (JS manifests) failed (rc 1: HTTP 502)"
+contains "19 T-JS9 a failed JS download: FAIL naming it" "$(line17 "$out")" "[FAIL] 19. suite evidence: gh run download 555 (js-suite-manifest-bun-suites) failed (rc 1: HTTP 502)"
 s17_clear; STUB_MANIFEST_DIR="$S17_MAN_AB"
 s17_at "$S17_HJS"
 contains "19 T-JS9 control: no JS artifact at all reads as no proof" "$(line17 "$out")" "1 suite(s) proven nowhere: $S17_JS (no ran-0 row in run 555)"

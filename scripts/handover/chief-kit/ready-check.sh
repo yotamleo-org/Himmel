@@ -2742,6 +2742,69 @@ s17_run() {
     esac
     return 1
 }
+s17_manifest_usable() {
+    [ -f "$1" ] && [ ! -L "$1" ] && { [ -s "$1" ] || [[ "$2" == manifest-js-* ]]; }
+}
+s17_bulk_manifests() {
+    local run="$1" pattern="$2" stage="$3" bound="$4"
+    if s17_run "gh run download $run" "$bound" "$stage/bulk-log" \
+        "$GH" run download "$run" -R "$owner/$repo" -p "$pattern" -D "$stage/bulk"; then
+        : > "$stage/bulk-ok"
+    fi
+}
+s17_download_settled_manifests() {
+    local dest="$1" run="$2" pattern="$3" file_pattern="$4"
+    local bound deadline left name file attempt
+    local stage="$1.stage" bulk_pid bulk_state=incomplete failed_name="" source attempt_dir inventory_ok=no
+    bound=$(s17_bound 30)
+    deadline=$((SECONDS + 10#$bound))
+    mkdir "$stage" || { s17_why="run $run: cannot stage manifest downloads"; return 1; }
+    s17_bulk_manifests "$run" "$pattern" "$stage" "$bound" &
+    bulk_pid=$!
+    if s17_run "gh api actions/runs/$run/artifacts" "$bound" "$dest/artifacts" \
+        "$GH" api --paginate "repos/$owner/$repo/actions/runs/$run/artifacts?per_page=100" \
+        --jq '.artifacts[] | select(.expired != true) | [.name] | @tsv'; then
+        inventory_ok=yes
+    fi
+    wait "$bulk_pid" || :  # swallow-ok: bulk output is evaluated against the inventory
+    [ "$inventory_ok" = yes ] || return 1
+    if [ -f "$stage/bulk-ok" ]; then
+        bulk_state=complete
+    elif IFS= read -r failed_name < "$stage/bulk-log.err" && [[ "$failed_name" == 'error downloading '*:* ]]; then
+        failed_name="${failed_name#error downloading }"
+        failed_name="${failed_name%%:*}"
+        # shellcheck disable=SC2254
+        case "$failed_name" in $pattern) bulk_state=partial ;; esac
+    fi
+    while IFS= read -r name; do
+        # shellcheck disable=SC2254
+        case "$name" in $pattern) ;; *) continue ;; esac
+        s17_why="run $run: invalid or duplicate manifest artifact ($name)"
+        [[ "$name" =~ ^[a-zA-Z0-9._-]+$ ]] || return 1
+        mkdir "$dest/$name" || return 1
+        file="${file_pattern%\*.txt}${name#"${pattern%\*}"}.txt"
+        source="$stage/bulk/$name/$file"
+        if [ "$bulk_state" = incomplete ] || [ "$name" = "$failed_name" ] \
+            || [ -L "$stage/bulk/$name" ] || ! s17_manifest_usable "$source" "$file_pattern"; then
+            for attempt in 1 2; do
+                left=$((deadline - SECONDS))
+                [ "$left" -gt 0 ] || { s17_why="gh run download $run ($name): ${bound}s manifest download budget exhausted"; return 1; }
+                attempt_dir="$stage/$name-$attempt"
+                mkdir "$attempt_dir" || { s17_why="run $run: cannot stage $name"; return 1; }
+                source="$attempt_dir/$file"
+                if s17_run "gh run download $run ($name)" "$left" "$attempt_dir/download" \
+                    "$GH" run download "$run" -R "$owner/$repo" -n "$name" -D "$attempt_dir"; then
+                    s17_manifest_usable "$source" "$file_pattern" && break
+                    s17_why="run $run: $name did not contain $file"
+                fi
+                [ "$attempt" -lt 2 ] && [ "$((deadline - SECONDS))" -gt 1 ] || return 1
+                sleep 1
+            done
+        fi
+        mv "$source" "$dest/$name/$file" || { s17_why="run $run: cannot retain $name"; return 1; }
+    done < "$dest/artifacts"
+    return 0
+}
 # The CI failure ledger: station state, append-only, report-only.
 # A `fail` row is a suite left to CI that failed there at a PR head; a `round` row
 # says that PR moved on to a new head after a failure (an extra round). The rows
@@ -2772,7 +2835,7 @@ s17_fl_failures() {  # <dir> <run id>: one `fail` row per suite in <dir>/need wi
     s17_run "gh api actions/runs/$run" "$(s17_bound 15)" "$d/fhs" "$GH" api "repos/$owner/$repo/actions/runs/$run" --jq .head_sha || return 0
     [ "$(tr -d '[:space:]' < "$d/fhs")" = "$SHA" ] || return 0
     mkdir "$d/fm" 2>/dev/null || return 0  # swallow-ok: advisory
-    s17_run "gh run download $run" "$(s17_bound 30)" "$d/fdl" "$GH" run download "$run" -R "$owner/$repo" -p 'shell-unit-manifest-ubuntu-latest-shard*' -D "$d/fm" || return 0
+    s17_download_settled_manifests "$d/fm" "$run" 'shell-unit-manifest-ubuntu-latest-shard*' 'manifest-shard*.txt' || return 0
     find "$d/fm" -type f -name 'manifest-shard*.txt' -exec cat {} + 2>/dev/null | tr -d '\r' \
         | awk '$1 == "ran" && $2 ~ /^[0-9]+$/ && $2 != "0" && NF == 3 { print $2, $3 }' > "$d/fred" || return 0  # swallow-ok: advisory
     while read -r rc s; do
@@ -2787,7 +2850,6 @@ s17_fl_failures() {  # <dir> <run id>: one `fail` row per suite in <dir>/need wi
     done < "$d/fred"
     [ "$n" -eq 0 ] || echo "       note: CI failure ledger +$n row(s) for run $run ($f)"
 }
-S17_JS_ART='js-suite-manifest-*'
 S17_JS_FILE='manifest-js-*.txt'
 s17_artifact_jobs_all_succeeded() {
     tr -d '\r' | awk -F '\t' -v x="$1" '
@@ -2802,8 +2864,7 @@ s17_artifact_jobs_all_succeeded() {
 s17_js_read() {
     local d="$1" run="$2" f job ok
     mkdir "$d/js" || { s17_fail "mkdir failed"; return 1; }
-    if ! s17_run "gh run download $run (JS manifests)" "$(s17_bound 30)" "$d/jdl" "$GH" run download "$run" -R "$owner/$repo" -p "$S17_JS_ART" -D "$d/js"; then
-        case "$s17_why" in *"timed out"*) ;; *) ! grep -qF 'no valid artifacts found' "$d/jdl.err" || return 0 ;; esac
+    if ! s17_download_settled_manifests "$d/js" "$run" 'js-suite-manifest-*' 'manifest-js-*.txt'; then
         s17_fail "$s17_why"
         return 1
     fi
@@ -3075,10 +3136,7 @@ s17_body() {
         fi
         if [ -n "$run_id" ]; then
             mkdir "$d/m" || { s17_fail "mkdir failed"; return 0; }
-            # A run whose plan left every shard out uploads no manifest: gh says so and
-            # exits 1, and no shell suite is CI-proven. Any other failure is a FAIL.
-            if ! s17_run "gh run download $run_id" "$(s17_bound 30)" "$d/dl" "$GH" run download "$run_id" -R "$owner/$repo" -p 'shell-unit-manifest-ubuntu-latest-shard*' -D "$d/m" \
-                && ! { case "$s17_why" in *"timed out"*) false ;; esac && grep -qF 'no valid artifacts found' "$d/dl.err"; }; then
+            if ! s17_download_settled_manifests "$d/m" "$run_id" 'shell-unit-manifest-ubuntu-latest-shard*' 'manifest-shard*.txt'; then
                 s17_fail "$s17_why"
                 return 0
             fi

@@ -253,12 +253,13 @@ na=$(w2_glob "$rc_f" manifest-js-); nc=$(w2_glob "$fr_f" manifest-js-)
 if [ "$(grep -c . <<< "$pa")" = 1 ] && [ "$pa" = "$pc" ] && [ "$(grep -c . <<< "$na")" = 1 ] && [ "$na" = "$nc" ]; then
   ok "W2: ready-check.sh and ci-fail-record.sh read one artifact glob ($pa) and one file glob ($na)"
 else bad "W2: the readers' JS globs differ or are not one each: ready-check [$pa] [$na], ci-fail-record [$pc] [$nc]"; fi
-for jf in "$rc_f" "$fr_f"; do
-  for kv in "-p:$pa" "-name:$na"; do
-    v=$(grep -F -- "='${kv#*:}'" "$jf" | sed -nE 's/^[[:space:]]*([A-Za-z0-9_]+)=.*/\1/p' | head -n 1)
-    if [ -n "$v" ] && grep -qF -- "${kv%%:*} \"\$$v\"" "$jf"; then ok "W2 ${jf##*/}: ${kv%%:*} reads \$$v"
-    else bad "W2 ${jf##*/}: no ${kv%%:*} \"\$<var>\" read of the glob ${kv#*:}"; fi
-  done
+if grep -E 's17_download_settled_manifests .* ' "$rc_f" | grep -qF -- "'$pa' '$na'"; then
+  ok 'W2 ready-check.sh passes the JS artifact and filename patterns to the settled-run reader'
+else bad 'W2 ready-check.sh does not pass the JS artifact and filename patterns to the settled-run reader'; fi
+for kv in "-p:$pc" "-name:$nc"; do
+  v=$(grep -F -- "='${kv#*:}'" "$fr_f" | sed -nE 's/^[[:space:]]*([A-Za-z0-9_]+)=.*/\1/p' | head -n 1)
+  if [ -n "$v" ] && grep -qF -- "${kv%%:*} \"\$$v\"" "$fr_f"; then ok "W2 ${fr_f##*/}: ${kv%%:*} reads \$$v"
+  else bad "W2 ${fr_f##*/}: no ${kv%%:*} \"\$<var>\" read of the glob ${kv#*:}"; fi
 done
 w2_n=0
 for job in lanes-and-trust-suites bun-suites node-suites; do

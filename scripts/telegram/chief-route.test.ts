@@ -4044,6 +4044,17 @@ test("R-pack-sha: closure-pack prints the marker, the open blocking findings, th
   expect(clean.err).toContain(T1("spec")); expect(clean.code).not.toBe(0);
 }, S1B);
 
+test("each closure pack lists only its own kind's finding IDs", async () => {
+  const t = await roundTree(["- **S1** (major) spec finding"], ["- **P1** (major) plan finding"]);
+  const findingIds = async (kind: "spec" | "plan") => {
+    const pack = await verb(false, "closure-pack", CAP_KEY, kind, "--specs", t.specs);
+    expect(pack.err).toBe("");
+    expect(pack.code).toBe(0);
+    return [...new Set([...pack.out.matchAll(/^- \*\*(\w+)\*\*/gm)].map((match) => match[1]))];
+  };
+  expect({ spec: await findingIds("spec"), plan: await findingIds("plan") }).toEqual({ spec: ["S1"], plan: ["P1"] });
+});
+
 test("R13-fold, R13b-fold: fold-list keeps round 5's minors after a closure round, drops the blocking id that round closed, and reads only its own ticket", async () => {
   const t = await roundTree(["- **m-a** (minor) one", "- **m-b** (medium) two", "- **M-c** (major) three"], []);
   const r5 = `${t.a}.critic-spec-r5.md`; const r6 = `${t.a}.critic-spec-r6.md`;
