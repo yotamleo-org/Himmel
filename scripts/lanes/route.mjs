@@ -421,8 +421,16 @@ function findRuling(id, bucket, deps) {
   return r.status === 0 && r.stdout.trim() !== '';
 }
 
+let warnedGrantOverride = false;
+
 function openGrant(pointer) {
-  const path = process.env.HIMMEL_ROUTE_GRANTS ?? join(homedir(), '.himmel', 'state', 'bypass-service', 'route-grants.log');
+  const override = process.env.HIMMEL_ROUTE_GRANTS;
+  const fixture = process.env.HIMMEL_TEST_FIXTURE === '1';
+  if (present(override) && !fixture && !warnedGrantOverride) {
+    fail('ignoring HIMMEL_ROUTE_GRANTS without HIMMEL_TEST_FIXTURE=1');
+    warnedGrantOverride = true;
+  }
+  const path = (fixture && override) || join(homedir(), '.himmel', 'state', 'bypass-service', 'route-grants.log');
   try {
     for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
       const grant = line.match(/^STEP-GRANT (\S+) ticket=(\S+) (leg|session)=(\S+) rule=(\S+) rung=(\S+) go=[A-Z2-9]{6}$/);
@@ -965,6 +973,18 @@ export function routeLines(table = loadTable()) {
   });
 }
 
+function canonicalBrief(path) {
+  const parent = dirname(path);
+  let directory;
+  try {
+    directory = realpathSync(parent);
+  } catch (error) {
+    if (error.code !== 'ENOENT' || dirname(parent) === parent) throw error;
+    directory = canonicalBrief(parent);
+  }
+  return join(directory, basename(path));
+}
+
 export function main(argv) {
   const { pos, flags } = parseArgs(argv);
   const [command, argument] = pos;
@@ -972,7 +992,7 @@ export function main(argv) {
     const table = loadTable(flags.table ?? TABLE_PATH);
     const path = ledgerPath();
     const toolUse = present(flags['tool-use-id']) ? flags['tool-use-id'] : '';
-    const key = toolUse || (present(flags.brief) ? join(realpathSync(dirname(flags.brief)), basename(flags.brief)) : '');
+    const key = toolUse || (present(flags.brief) ? canonicalBrief(flags.brief) : '');
     const who = { session: flags.session, tool_use_id: toolUse, key };
     let used = [];
     let ledgerUnreadable = false;

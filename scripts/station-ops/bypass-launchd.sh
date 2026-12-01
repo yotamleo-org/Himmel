@@ -297,12 +297,20 @@ preflight() {
     return 1
 }
 
+route_grant_exists() {
+    [ -f "$ROUTE_GRANTS" ] && awk -v id="grant:$1" '
+        $1 == "STEP-GRANT" && ("grant:" $2) == id && NF == 7 && $7 ~ /^go=[A-Z2-9]+$/ && length($7) == 9 { found=1; exit }
+        END { exit !found }
+    ' "$ROUTE_GRANTS"
+}
+
 check_route_step() {
     local leg session field_name
     ticket=$(field ticket); leg=$(field leg); session=$(field session)
     rule=$(field rule); rung=$(field rung); reason=$(field reason); chief=$(field chief)
     base=${1##*/}; base=${base%.req}
     if ! [[ "$base" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$ ]]; then field_name=request-id
+    elif route_grant_exists "$base"; then REASON="route-step grant ID already issued"; return 1
     elif ! [[ "$ticket" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]]; then field_name=ticket
     elif ! [[ "$rule" =~ ^[A-Z][0-9]+$ ]]; then field_name=rule
     elif ! gitd cat-file blob "$HEAD_SHA:scripts/lanes/routing-table.json" |
@@ -492,8 +500,13 @@ for pend in "$Q"/*.req.pending; do
         mv "$pend" "$req.refused"; log "REFUSED ${req##*/} (the pending entry is not a regular file)"
         continue
     fi
-    if grep -qx 'kind=route-step' "$pend" 2>/dev/null; then
-        mv "$pend" "$req.failed"; log "INTERRUPTED ${req##*/} (route-step request in flight at restart; file a new request)"
+    if req_load "$pend" && [ "$(field kind)" = route-step ]; then
+        route_id=${req##*/}; route_id=${route_id%.req}
+        if route_grant_exists "$route_id"; then
+            mv "$pend" "$req.done"; log "RECOVERED ${req##*/} (route-step grant already recorded)"
+        else
+            mv "$pend" "$req.failed"; log "INTERRUPTED ${req##*/} (route-step request in flight at restart; file a new request)"
+        fi
     elif grep -q '^granted_at=' "$pend" 2>/dev/null; then
         mv "$pend" "$req.failed"; log "INTERRUPTED ${req##*/} (a go was granted before the restart and the launch may have run; file a new request)"
         send bypass-failed "bypass request ${req##*/}: the daemon restarted after your go, the launch may have run. It was not re-run; check the fleet and file a new request if needed." # t13b-ok: the long-running bypass daemon is this ticket's deliverable; this line names or manages it
@@ -513,6 +526,10 @@ after_route_go() {
         mv "$req.pending" "$req"; log "STALE after go $base: go not used, re-queued"
         send bypass-result "Route step $base: your go was not used. The request waits for a restart."
         hold; return 3
+    fi
+    if route_grant_exists "$base"; then
+        mv "$req.pending" "$req.refused"; log "REFUSED after go $base (route-step grant ID already issued)"
+        send bypass-result "Route step $base: grant ID already issued."; return 0
     fi
     if ! (umask 077; mkdir -p "$(dirname "$ROUTE_GRANTS")" &&
         printf 'STEP-GRANT %s ticket=%s %s rule=%s rung=%s go=%s\n' "$base" "$ticket" "$scope" "$rule" "$rung" "$code" >>"$ROUTE_GRANTS"); then

@@ -1581,8 +1581,24 @@ wait_for "$Q/daemon.log" "GRANT step"
 assert_eq "route-step go is asked once" 1 "$(n_lines bypass-ask "$D/kinds")"
 assert_eq "route-step go preserves the asked values in one grant" "STEP-GRANT step ticket=HIMMEL-11704 leg=N1 rule=W5 rung=top:medium go=$CODE" "$(cat "$D/route-grants.log" 2>/dev/null)"
 assert_eq "route-step go does not run either launcher path" no "$([ -e "$D/dry.args" ] || [ -e "$D/launch.args" ] && echo yes || echo no)"
-out=$(HIMMEL_ROUTE_GRANTS="$D/route-grants.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket HIMMEL-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
+out=$(HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket HIMMEL-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
 assert_eq "the router accepts the daemon grant" top:medium "$(jq -r '.step.to' <<<"$out")"
+route_request leg=N2 top:medium "reuse the request ID"
+wait_for "$Q/daemon.log" "REFUSED route-step grant ID already issued"
+assert_eq "a previously granted ID is set aside before a second ask" yes "$([ -f "$Q/step.req.refused" ] && echo yes || echo no)"
+assert_eq "a previously granted ID leaves one grant line" 1 "$(n_lines 'STEP-GRANT step ' "$D/route-grants.log")"
+assert_eq "a previously granted ID is not asked again" 1 "$(n_lines bypass-ask "$D/kinds")"
+stop
+
+setup_repo step-recover
+route_request leg=N1 top:medium "recover an issued grant"
+mv "$Q/step.req" "$Q/step.req.pending"
+printf '%s\n' 'STEP-GRANT step ticket=HIMMEL-11704 leg=N1 rule=W5 rung=top:medium go=ABC234' > "$D/route-grants.log"
+start HIMMEL_ROUTE_GRANTS="$D/route-grants.log"
+wait_for "$Q/daemon.log" "RECOVERED step.req"
+assert_eq "restart archives an already issued route-step as done" yes "$([ -f "$Q/step.req.done" ] && echo yes || echo no)"
+assert_eq "restart leaves the issued grant intact" 1 "$(n_lines 'STEP-GRANT step ' "$D/route-grants.log")"
+assert_eq "restart does not ask again for an already issued grant" 0 "$(n_lines bypass-ask "$D/kinds")"
 stop
 
 for outcome in no expired restart; do

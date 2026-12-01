@@ -380,16 +380,41 @@ function grantFixture() {
   const grants = join(dir, 'route-grants.log');
   const ledger = join(dir, 'route-ledger.jsonl');
   const env = {
-    ...process.env, HIMMEL_ROUTE_GRANTS: grants, HIMMEL_ROUTE_LEDGER: ledger,
+    ...process.env, HOME: dir, USERPROFILE: dir, HIMMEL_TEST_FIXTURE: '1',
+    HIMMEL_ROUTE_GRANTS: grants, HIMMEL_ROUTE_LEDGER: ledger,
     PATH: `${shimBin(dir, `printf '${FULL_STATUS}'`)}:${process.env.PATH}`,
   };
-  const run = (args) => spawnSync(process.execPath, [ROUTE, ...args], { encoding: 'utf8', cwd: REPO, env, timeout: 30000 });
-  const ask = (path, authority = 'operator:worker') => run([
+  const run = (args, overrides) => spawnSync(process.execPath, [ROUTE, ...args], { encoding: 'utf8', cwd: REPO, env: { ...env, ...overrides }, timeout: 30000 });
+  const ask = (path, authority = 'operator:worker', overrides) => run([
     'ask', '--no-lanes', '--kind', 'design', '--ticket', 'PROJ-77', '--leg', 'N2',
     '--step', '+1', '--authority', authority, '--brief', path,
-  ]);
+  ], overrides);
   return { dir, grants, ledger, run, ask };
 }
+
+test('operator grant override needs the test fixture flag', () => {
+  const { dir, grants, ask } = grantFixture();
+  writeFileSync(grants, 'STEP-GRANT worker ticket=PROJ-77 leg=N2 rule=W5 rung=top:medium go=ABC234\n');
+  const refused = ask(join(dir, 'brief.md'), 'operator:worker', { HIMMEL_TEST_FIXTURE: '' });
+  assert.equal(refused.status, 3, refused.stdout);
+  assert.equal(out(refused).refusal, 'no-authority');
+  assert.match(refused.stderr.trim(), /^route: ignoring HIMMEL_ROUTE_GRANTS without HIMMEL_TEST_FIXTURE=1$/);
+});
+
+test('a brief can key the route before its parent directory exists', () => {
+  const { dir, grants, ask, run } = grantFixture();
+  const alias = join(dir, 'alias');
+  symlinkSync(dir, alias, 'junction');
+  const parent = join(dir, 'new');
+  const path = join(parent, 'brief.md');
+  assert.equal(run(['ask', '--no-lanes', '--kind', 'design', '--brief', path]).status, 0);
+  writeFileSync(grants, 'STEP-GRANT worker ticket=PROJ-77 leg=N2 rule=W5 rung=top:medium go=ABC234\n');
+  assert.equal(ask(join(alias, 'new', 'brief.md')).status, 0);
+  mkdirSync(parent);
+  writeFileSync(path, 'Route-step: +1 operator:worker\n');
+  const checked = run(['verify', '--brief', path, '--kind', 'design', '--ticket', 'PROJ-77', '--leg', 'N2']);
+  assert.equal(checked.status, 0, checked.stdout);
+});
 
 test('operator grant steps W5 past its top rung and binds both spellings of a brief to one key', () => {
   const { dir, grants, ledger, run, ask } = grantFixture();

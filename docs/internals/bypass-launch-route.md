@@ -103,9 +103,11 @@ STEP-GRANT <id> ticket=<key> leg=<leg> rule=<row> rung=<rung> go=<code>
 Helper grants carry `session=<session ID>` in the same position. The grant
 file is `$HOME/.himmel/state/bypass-service/route-grants.log`. Use
 `operator:<id>` as the router authority for `+1`. The queue's `daemon.log`
-keeps a human-readable `GRANT` entry. A grant authorizes a route step without
-starting a worker. A denial, timeout, or restart during the ask leaves no
-grant. A stale daemon holds queued requests until it restarts.
+keeps a human-readable `GRANT` entry. An issued ID cannot be submitted again.
+A grant authorizes a route step without starting a worker. A denial, timeout,
+or restart during the ask leaves no grant. If the daemon restarts after
+writing the grant, it uses the grant log to archive the pending request as
+done. A stale daemon holds queued requests until it restarts.
 
 ## How the flag list is built
 
