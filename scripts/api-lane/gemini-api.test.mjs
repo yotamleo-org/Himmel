@@ -248,6 +248,14 @@ test('a 500 that echoes the key is redacted, one line, and leaves the reservatio
   assert.equal(onlyJob(f.readLedger()).status, 'unknown');
 }));
 
+const GLUED = ['AIza', 'q'.repeat(24), 'ya29', '.', 'z'.repeat(20)].join('');
+test('an OAuth token glued after an AIza run is redacted whole', () => withFixture({
+  responder: () => [500, { error: { message: `boom ${GLUED} end` } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.match(r.stderr, /^gemini-api: call failed \(HTTP 500\): boom \[redacted\] end; /);
+}));
+
 test('a 429 is settled at zero and does not mark the account exhausted', () => withFixture({
   responder: () => [429, { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'slow down' } }],
 }, async (f) => {
