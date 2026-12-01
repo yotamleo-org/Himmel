@@ -2334,7 +2334,7 @@ assert_rc "12142 cd then cat credentials.db refuses"   2 "$(cc_rc "$(j_bash "cd 
 assert_rc "12142 cd then cat access_tokens.db refuses" 2 "$(cc_rc "$(j_bash "cd $CC_GC && cat access_tokens.db")")"
 assert_rc "12142 cd then cat a *.db glob refuses"      2 "$(cc_rc "$(j_bash "cd $CC_GC && cat *.db")")"
 printf 'fixture\n' >"$CC_STATE/api-credit/key-B.env"
-for _cc_g in 'key-[b-d].env' 'key-[!a].env' 'key-?.env' 'key-B.*'; do
+for _cc_g in 'key-[b-d].env' 'key-[!a].env' 'key-?.env' 'key-B.*' 'key-[[:upper:]].env'; do
     assert_rc "12142 cd then cat $_cc_g refuses"       2 "$(cc_rc "$(j_bash "cd $CC_STATE/api-credit && cat $_cc_g")")"
 done
 assert_rc "12142 gcloud auth print-access-token"       2 "$(cc_rc "$(j_bash 'gcloud auth print-access-token')")"

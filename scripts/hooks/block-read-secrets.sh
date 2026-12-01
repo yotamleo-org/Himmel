@@ -698,7 +698,7 @@ RS_SECRET_PROBES='.env .env.local .envrc id_rsa id_ed25519 credentials.json secr
 rs_glob_could_be_secret() {
     local p=${1##*/} n
     case "$p" in *'{'*) return 0 ;; esac
-    for n in $RS_SECRET_PROBES key-{a..z}.env; do
+    for n in $RS_SECRET_PROBES key-{a..z}.env key-{A..Z}.env; do
         case "$n" in .*) case "$p" in .*) ;; *) continue ;; esac ;; esac
         # shellcheck disable=SC2053 # $p is the glob pattern on purpose
         if [[ $n == $p ]]; then return 0; fi

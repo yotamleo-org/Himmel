@@ -272,6 +272,14 @@ test('a Google key holding an sk- run is redacted whole', () => withFixture({
   assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] end; /);
 }));
 
+const SK_KEY_G = ['sk-', 'abc', 'AIza', 'q'.repeat(24)].join('');
+test('an sk- key holding a Google-shaped run is redacted whole', () => withFixture({
+  responder: () => [500, { error: { message: `boom ${SK_KEY_G} end` } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] end; /);
+}));
+
 test('a 400 is settled at zero', () => withFixture({
   responder: () => [400, { error: { message: 'bad request' } }],
 }, async (f) => {
