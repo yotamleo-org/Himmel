@@ -2085,4 +2085,29 @@ if [ "$lineage_rc" -eq 0 ]; then
   ' "$HERE/ledger-amend-auth.js" "$lineage")" true
 fi
 
+rr_head=abcdef0123456789abcdef0123456789abcdef01
+awk '/^ledger_query\(\) \{/ { grab = 1 } grab { print } grab && /^\047$/ { print "}"; exit }' "$HERE/review-round.sh" > "$tmp/ledger-query.sh"
+mkdir -p "$tmp/rr-plain" "$tmp/rr-lineage"
+for rr_dir in rr-plain rr-lineage; do
+  if [ "$rr_dir" = rr-lineage ]; then
+    CR_LEDGER="$tmp/$rr_dir/cr-critic-scores.jsonl" bash "$LA" lineage --branch feat/x --kind-of model --family google \
+      --model gemini-4-neon --source t3:fixture --actor launcher
+  fi
+  CR_LEDGER="$tmp/$rr_dir/cr-critic-scores.jsonl" bash "$LA" avail --branch feat/x --head "$rr_head" --model codex --status ok
+  CR_LEDGER="$tmp/$rr_dir/cr-critic-scores.jsonl" bash "$LA" finding --branch feat/x --head "$rr_head" --model codex \
+    --id codex-1 --severity critical --file a.sh --line 1 --verdict agreed
+done
+rr_queries() {
+  (
+    export git_dir="$tmp/$1" branch=feat/x pr="" SCRIPT_DIR="$HERE"
+    . "$tmp/ledger-query.sh"
+    for mode in avail finding row seen findfiles allfixed open-blocking; do
+      printf '%s=%s\n' "$mode" "$(ledger_query "$mode" "$rr_head")"
+    done
+  )
+}
+rr_plain="$(rr_queries rr-plain)"
+check 'X1 the plain ledger answers the avail and finding modes' "$(printf '%s\n' "$rr_plain" | grep -cE '^(avail=ok|finding=finding)$')" 2
+check 'X1 a lineage row changes no ledger_query answer' "$(rr_queries rr-lineage)" "$rr_plain"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

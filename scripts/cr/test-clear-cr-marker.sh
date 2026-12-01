@@ -4922,6 +4922,299 @@ for legacy_slot in codex coderabbit; do
     rm -rf "$tmp"
 done
 
+family_repo() {
+    make_repo || return 1
+    local lib="$SCRIPT_DIR/../lib" policy=""
+    mkdir -p "$tmp/scripts/guardrails" "$tmp/home/.himmel" "$tmp/home/.config/himmel" || return 1
+    cp "$lib/model-family.cjs" "$lib/critics-config.sh" "$lib/resolve-node.sh" "$lib/load-dotenv.sh" "$tmp/scripts/lib/" || return 1
+    cp "$SCRIPT_DIR/../guardrails/lib.sh" "$tmp/scripts/guardrails/lib.sh" || return 1
+    printf '{"panel":[{"slug":"codex","provider":"openai-codex","mode":"hard"}],"standby":[{"slug":"gemini","provider":"google"}]}\n' \
+        > "$tmp/scripts/cr/critics.json"
+    printf '%064d\n' 1 > "$tmp/home/.config/himmel/go-hmac.key"
+    [ -z "${1:-}" ] || policy="\"CR_IMPL_FAMILY_SINCE\":\"$1\""
+    [ -z "${2:-}" ] || policy="$policy${policy:+,}\"CR_REQUIRE_CROSS_MODEL\":\"$2\""
+    [ -z "${3:-}" ] || policy="$policy${policy:+,}\"CR_FLOOR_FALLBACK\":\"$3\""
+    printf '{"policy":{%s}}\n' "$policy" > "$tmp/home/.himmel/config.json"
+    write_marker "$tmp" "$sha"
+    stub_gh "$tmp" ""; stub_check_ci "$tmp" 0
+}
+family_row() {
+    local fam
+    fam=$(node "$tmp/scripts/lib/model-family.cjs" family "$4" 2>/dev/null) || fam=unknown
+    HOME="$tmp/home" CR_LEDGER="$tmp/.git/cr-critic-scores.jsonl" bash "$tmp/scripts/cr/ledger-append.sh" lineage \
+        --branch feat/x --kind-of "$1" --family "$fam" --model "$4" --source "$2" --actor "$3" >/dev/null \
+        || fail "family_row $1 $2 $4 did not append"
+}
+family_stamp() { family_row model "$1" launcher "$2"; }
+family_void() { family_row void "$1" chief "$2"; }
+family_slot() { printf '{"kind":"avail","head":"%s","model":"%s","status":"ok","responding_model":"%s"}' "$sha" "$1" "$2"; }
+family_clear() { local t="$1"; shift; HOME="$t/home" run_clear "$t" "$@"; }
+family_refuses() {
+    family_clear "$1" 14 "$2"
+    if marker_exists "$1" && grepq "$LAST_CLEAR_OUT" -F "$3"; then pass; else fail "$2: marker must remain with [$3]"; fi
+}
+family_clears() {
+    family_clear "$1" 0 "$2"
+    if marker_exists "$1"; then fail "$2: marker should be gone"; elif grepq "$LAST_CLEAR_OUT" -F "$3"; then pass; else fail "$2: output lacks [$3]"; fi
+}
+gate_text() {
+    printf '%s\n' "$1" | sed -E "s/[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:?[0-9]{2})/<TS>/g; s#$tmp#<TMP>#g; s/$sha/<SHA>/g; s/${sha:0:8}/<SHA8>/g"
+}
+golden_check() {
+    local name="$1" want="$2" got
+    got=$(gate_text "$LAST_CLEAR_OUT")
+    if [ "$got" = "$want" ]; then pass; else fail "$name differs from the base text"; printf 'want:\n%s\ngot:\n%s\n' "$want" "$got" >&2; fi
+}
+golden_for() {
+    local cleared='<TS> clear-cr-marker CLEARED branch=feat/x sha=<SHA> responders=1
+clear-cr-marker: CR clean — marker cleared for feat/x (<SHA8>). Safe to gh pr create.'
+    case "$1" in
+        codex|coderabbit) printf '%s' "$cleared" ;;
+        hermes-refused) printf '%s' "clear-cr-marker: implementer family 'hermes' is recorded for feat/x but no 'avail ... ok' responder of another family exists at <SHA8> — run a cross-family critic (hermes/codex work routes to a Claude critic), then re-run.
+<TS> clear-cr-marker REFUSED reason=no-cross-family branch=feat/x sha=<SHA> impl_family=hermes responders=1" ;;
+        hermes-codex) printf '%s' '<TS> clear-cr-marker CLEARED branch=feat/x sha=<SHA> responders=1
+clear-cr-marker: CR clean — marker cleared for feat/x (<SHA8>). Safe to gh pr create.' ;;
+    esac
+}
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gemini-4-carbon)"
+family_stamp t3:fixture gemini-4-neon
+family_refuses "$tmp" "C1 google author, google responder" "reason=no-cross-model author=google"
+rm -rf "$tmp"
+
+for flag in 1 ""; do
+    family_repo 2020-01-01 "$flag" || exit 1
+    write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+    family_stamp t3:fixture gpt-6.2-sol
+    family_clears "$tmp" "C2 openai author, gemini slot responder (flag=${flag:-unset})" "responder=google"
+    rm -rf "$tmp"
+done
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+family_stamp t3:fixture gpt-6.2-sol
+family_refuses "$tmp" "C3 openai author, openai responder" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
+for slot in codex coderabbit; do
+    family_repo "" || exit 1
+    write_ledger "$tmp" "$(avail_reason "$sha" "$slot" ok)"
+    family_stamp t3:fixture gemini-4-neon
+    family_clear "$tmp" 0 "C4 key unset, google lineage, $slot-only head"
+    if marker_exists "$tmp"; then fail "C4 $slot-only head: marker should be gone"; else pass; fi
+    golden_check "C4 $slot-only head" "$(golden_for "$slot")"
+    rm -rf "$tmp"
+done
+
+family_set() { HOME="$tmp/home" bash "$tmp/scripts/cr/set-impl-family.sh" "$@" --worktree "$tmp" >/dev/null 2>&1; }
+forge_last() {
+    sed -E "\$ s/\"actor\":\"[a-z]+\"/\"actor\":\"$1\"/" "$tmp/.git/cr-critic-scores.jsonl" > "$tmp/forged.jsonl" \
+        && mv "$tmp/forged.jsonl" "$tmp/.git/cr-critic-scores.jsonl"
+}
+
+family_repo 2020-01-01 || exit 1
+git -C "$tmp" push -q origin main
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_refuses "$tmp" "C5 key before the merge-base, no lineage" "reason=no-impl-family"
+if grepq "$LAST_CLEAR_OUT" -F -- "--author none"; then pass; else fail "C5 refusal must name the chief act"; fi
+rm -rf "$tmp"
+
+family_repo 2099-12-31 || exit 1
+git -C "$tmp" push -q origin main
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_clear "$tmp" 0 "C5 key after the merge-base, no lineage"
+if grepq "$LAST_CLEAR_OUT" -F "mode=family"; then fail "C5 a legacy branch must not clear in family mode"; else pass; fi
+rm -rf "$tmp"
+
+family_repo 2020-01-01 || exit 1
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_refuses "$tmp" "C5 no origin default branch" "reason=cut-date-unknown"
+rm -rf "$tmp"
+
+family_repo 2026-12-1 || exit 1
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_refuses "$tmp" "C5 malformed key" "reason=cutover-key-invalid"
+rm -rf "$tmp"
+
+family_repo 2030-01-01 || exit 1
+git -C "$tmp" push -q origin main
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_clear "$tmp" 0 "C5c legacy branch before the merge-forward" --dry-run
+git -C "$tmp" checkout -q main
+GIT_AUTHOR_DATE=2031-01-01T00:00:00Z GIT_COMMITTER_DATE=2031-01-01T00:00:00Z git -C "$tmp" commit -q --allow-empty -m later
+git -C "$tmp" push -q origin main
+git -C "$tmp" checkout -q feat/x
+git -C "$tmp" merge -q --no-edit main
+git -C "$tmp" push -q origin feat/x
+sha=$(git -C "$tmp" rev-parse HEAD)
+write_marker "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_refuses "$tmp" "C5c merged-forward past the key" "reason=no-impl-family"
+rm -rf "$tmp"
+
+for c6 in codex floor gemini; do
+    family_repo 2020-01-01 1 || exit 1
+    case "$c6" in
+        codex) write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)" ;;
+        floor) write_ledger "$tmp" "$(avail_ok_floor "$sha")" ;;
+        gemini) write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)" ;;
+    esac
+    family_stamp t3:a claude-opus-5-5
+    family_stamp t3:b gpt-6.2-sol
+    if [ "$c6" = gemini ]; then
+        family_clears "$tmp" "C6 anthropic and openai authors, gemini slot" "responder=google"
+    else
+        family_refuses "$tmp" "C6 anthropic and openai authors, $c6 only" "reason=no-cross-model author=anthropic,openai"
+    fi
+    rm -rf "$tmp"
+done
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:good gpt-6.2-sol
+family_stamp t3:forged claude-opus-5-5
+forge_last chief2
+family_refuses "$tmp" "C7 forged row beside a valid one" "reason=impl-family-unverified"
+family_void t3:forged claude-opus-5-5
+family_clears "$tmp" "C7 a void of the forged source and model releases the branch" "responder=google"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:forged gpt-6.2-sol
+forge_last chief2
+family_refuses "$tmp" "C7 a forged row alone holds the branch" "reason=impl-family-unverified"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini gemini-4-carbon)"
+family_stamp t3:good gpt-6.2-sol
+family_stamp t3:forged claude-opus-5-5
+forge_last chief2
+family_void t3:forged claude-opus-5-5
+forge_last sweep
+family_refuses "$tmp" "C7b a void whose mac fails retires nothing" "reason=impl-family-unverified"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+rc=0; family_set --model auto --source t3:x --actor launcher || rc=$?
+if [ "$rc" -eq 10 ]; then pass; else fail "C8 --model auto must exit 10, got $rc"; fi
+family_refuses "$tmp" "C8 an unknown author model" "reason=impl-family-unknown"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+ledger_file="$tmp/.git/cr-critic-scores.jsonl"
+family_set --model gemini-4-neon --source t3:x --actor launcher
+rc=0; family_set --model auto --source t3:x --actor launcher || rc=$?
+earlier_rows=$(grep '"kind":"lineage"' "$ledger_file")
+family_set --model gemini-4-neon --source t3:x --actor launcher
+family_set --model gemini-4-neon --source t3:x --actor launcher
+if [ "$(grep -c '"kind":"lineage"' "$ledger_file")" -eq 3 ]; then pass; else fail "C8 Y, auto, Y must leave three rows and a repeat none"; fi
+if [ "$(grep '"kind":"lineage"' "$ledger_file" | head -n 2)" = "$earlier_rows" ]; then pass; else fail "C8 earlier rows must stay byte-identical"; fi
+family_clears "$tmp" "C8 Y, auto, Y clears" "responder=openai"
+rm -rf "$tmp"
+
+for author in claude-opus-5-5 gpt-6.2-sol; do
+    family_repo 2020-01-01 1 claude-only || exit 1
+    write_floor_artifact "$tmp" "$sha"
+    write_ledger "$tmp" "$(avail_ok_floor "${sha:0:8}")" "$(avail_reason "${sha:0:8}" codex unavailable quota-5h)"
+    family_stamp t3:x "$author"
+    if [ "$author" = claude-opus-5-5 ]; then
+        family_clears "$tmp" "C9 anthropic author, codex quota, valid floor" "responder=floor"
+    else
+        family_refuses "$tmp" "C9 openai author, same fixture" "reason=no-cross-family"
+    fi
+    rm -rf "$tmp"
+done
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" \
+    '{"kind":"avail","head":"'"$sha"'","model":"claude","status":"ok","responding_model":"claude-opus-5-5"}' \
+    '{"kind":"avail","head":"'"$sha"'","model":"claude","status":"ok","responding_model":"claude-opus-5-5","detail":"trivial-descendant of reviewed head '"$sha"' (carried by clear-cr-marker)"}'
+family_stamp t3:x gpt-6.2-sol
+family_refuses "$tmp" "C10 openai author, worker claude ok and a carry row" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
+family_repo "" || exit 1
+write_impl_family "$tmp" hermes
+write_ledger "$tmp" "$(avail_reason "$sha" hermes-x ok)"
+family_clear "$tmp" 14 "C11 key unset, hermes record, hermes-x responder"
+golden_check "C11 hermes-x refusal" "$(golden_for hermes-refused)"
+rm -rf "$tmp"
+
+family_repo "" || exit 1
+write_impl_family "$tmp" hermes
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+family_clear "$tmp" 0 "C11 key unset, hermes record, codex responder"
+golden_check "C11 codex clear" "$(golden_for hermes-codex)"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 claude-only || exit 1
+write_floor_artifact "$tmp" "$sha" "" unsigned
+write_ledger "$tmp" "$(avail_ok_floor "${sha:0:8}")" "$(avail_reason "${sha:0:8}" codex unavailable quota-5h)"
+family_stamp t3:x claude-opus-5-5
+family_refuses "$tmp" "C12a anthropic author, floor without provenance" "no valid provenance"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 claude-only || exit 1
+write_floor_artifact "$tmp" "$sha"
+write_ledger "$tmp" "$(avail_ok_floor "${sha:0:8}")" "$(avail_reason "${sha:0:8}" codex unavailable quota-5h)"
+family_stamp t3:x gpt-6.2-sol
+family_refuses "$tmp" "C12b openai author, floor with provenance" "reason=no-cross-family"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+family_set --author none --source t3:x --actor chief
+family_clears "$tmp" "C13 --author none and a codex slot row" "author=none"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+family_stamp t3:x gpt-6.2-sol
+family_stamp t3:x gemini-4-neon
+family_void t3:x gemini-4-neon
+family_refuses "$tmp" "C13 a void of the google model leaves openai" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+family_stamp t3:x gpt-6.2-sol
+family_void t3:x gpt-6.2-sol
+family_refuses "$tmp" "C13b a void alone leaves no author" "reason=no-impl-family"
+family_stamp t3:x gpt-6.2-sol
+family_refuses "$tmp" "C13b a re-stamp after the void counts" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_impl_family "$tmp" codex
+write_ledger "$tmp" "$(family_slot codex gpt-6.2-sol)"
+family_stamp t3:x claude-opus-5-5
+family_refuses "$tmp" "C14 record codex plus lineage anthropic" "reason=no-cross-model author=anthropic,openai"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+rm "$tmp/scripts/lib/model-family.cjs"
+family_refuses "$tmp" "C15 key set, module missing" "reason=family-module"
+rm -rf "$tmp"
+
+family_repo "" || exit 1
+write_ledger "$tmp" "$(avail_reason "$sha" codex ok)"
+rm "$tmp/scripts/lib/model-family.cjs"
+family_clear "$tmp" 0 "C15 key unset, module missing"
+golden_check "C15 key unset" "$(golden_for codex)"
+rm -rf "$tmp"
+
+family_repo 2020-01-01 1 || exit 1
+write_ledger "$tmp" "$(family_slot gemini-advisory gemini-4-carbon)"
+family_stamp t3:x gpt-6.2-sol
+family_refuses "$tmp" "C16 cross-family responder from a non-slot row" "reason=no-cross-model author=openai"
+rm -rf "$tmp"
+
 echo
 echo "clear-cr-marker: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]
