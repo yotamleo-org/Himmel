@@ -146,8 +146,8 @@ export LQ_CLAUDE_BIN="$TMP/bin/claude" LQ_PREFLIGHT="$TMP/bin/preflight" LQ_REPO
   LQ_FAKE_LOG="$TMP/fake.log" LQ_FAKE_RUN="$RUN"
 
 echo "2. run end to end (fake agent + fake judge)"
+mkdir -p "$TMP/repo/.git/info" "$TMP/repo/.claude"
 echo '.claude/settings.local.json' >>"$TMP/repo/.git/info/exclude"
-mkdir -p "$TMP/repo/.claude"
 jq -n '{enabledPlugins:{"p@x":true},hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"node \"/a/scripts/hooks/guardrail-skip-in-himmel.js\" \"/a/scripts/hooks/block-read-secrets.sh\""}]}]}}' >"$TMP/repo/.claude/settings.local.json"
 bash "$RUN" run --lane native --model claude-haiku-4-5 --tasks shell-red-green,finding-verify --out "$TMP/out1" >"$TMP/run1.log" 2>&1
 rc=$?
