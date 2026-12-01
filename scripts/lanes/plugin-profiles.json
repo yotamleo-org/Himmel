@@ -670,6 +670,17 @@
       "contextMode": "standard",
       "autocompact": 200000,
       "_comment_contextBudget": "Audit 2026-10-02: n=0 attributable merged workers in PR bodies (#643-#1604, merged 2026-09-12 to 2026-10-02 UTC); keep contextBudget under n<3. Existing observations and source PRs, if any, are recorded in the registry-level _comment_contextBudget and docs/internals/lane-calibration.md."
+    },
+    "signer": {
+      "_comment": "a slim signer session (headed-arm.sh --role signer): signs one spec. Floor plugins only, no MCP server, no gateAllow and no chiefAllow. Edit and Agent are in TOOL_TRIM_PROTECTED, so headed-arm.sh passes --disallowedTools Edit Agent on the argv itself. Not a worker profile.",
+      "enable": [],
+      "drop": ["lean-skills@himmel"],
+      "mcpServers": [],
+      "denyTools": ["NotebookEdit", "DesignSync", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "ReportFindings", "RemoteTrigger", "Artifact", "AskUserQuestion", "SendFeedback", "WebFetch", "WebSearch"],
+      "disableWorkflows": true,
+      "contextBudget": 45000,
+      "contextMode": "standard",
+      "autocompact": 200000
     }
   }
 }

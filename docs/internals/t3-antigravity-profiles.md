@@ -14,6 +14,15 @@ Optional registry fields per profile:
 
 - `excludePlugins`: plugin ids dropped from the profile's resolved plugin list (a list of strings,
   else rc 2), so a profile can inherit `fromProfiles` and leave one plugin out.
+- `skillAllow`: a list of skill names (letters, digits, `. _ -`, else rc 2). Only plugin skills with these
+  names stay; a name that matches nothing is noted on stderr. Pinned and local skills are not filtered.
+- `excludeSkills`: a list of skill names dropped from the plugin skills (applied after `skillAllow`, so a
+  name in both is dropped). Both exist because agy lists a limited number of skills per thread: the
+  manifest test `scripts/t3/test-antigravity-design-manifest.sh` holds every profile at 22 or fewer.
+- `localSkills`: `[{"path": "<repo-relative dir>", "include": ["<skill>", ...]}]`: skills that live in this
+  repo, resolved against the checkout that runs the script (no `..`, no absolute path; each skill needs a
+  `SKILL.md`, else rc 2). Re-run `--apply` from the primary checkout after a merge, because a skill path
+  written from a worktree goes stale when that worktree is removed.
 - `mcpServers`: a map of MCP server definitions written to the home's `config/mcp_config.json`
   (`{"mcpServers":{...}}`, mode 600), checked and rewritten like `skills.json`. Write each entry in
   the shape `agy mcp add` itself writes: `command` and `args` for a stdio server, `serverUrl` for an
@@ -28,9 +37,42 @@ Optional registry fields per profile:
   catalog entry of the same name.
 - `mcpEnv`: `{"<server>": {"<VARIABLE>": "<string>"}}`, merged into the `env` of that server's generated
   entry (a catalog server too, since `mcpCatalog` refuses literal `env` values). A name with no
-  generated entry adds nothing; any other shape exits 2. The `design` profile sets `TMPDIR=/tmp` for
-  `playwright`: T3's long `TMPDIR` pushes Chrome's `SingletonSocket` path past Linux's 108-byte socket
-  limit, and Chrome aborts with `Socket path too long`.
+  generated entry adds nothing; any other shape exits 2. The token `@HIMMEL_TMP@` in a value becomes `himmel_tmp_root` (a disk-backed
+  path, never `/tmp`; the generator exits 2 when none is usable, or when the resulting Chrome socket path
+  would pass 107 bytes) and `--apply` creates `<root>/pw` (mode 700) in one step, refusing a symlink. The
+  token counts only under a server the profile enables. The `design` and `creative` profiles set `TMPDIR=@HIMMEL_TMP@/pw` for `playwright`:
+  T3's long `TMPDIR` pushes Chrome's `SingletonSocket` path past Linux's 108-byte socket limit, and
+  Chrome aborts with `Socket path too long`; the short path keeps it near 75 bytes.
+
+## Profiles
+
+| Profile | Instance | For | Skills |
+|---|---|---|---|
+| `design` | `antigravity_design` | UI, web, slides, copy | design core, `design-imagegen`, `design-diagram` (`diagram-design`), `design-slides` (`frontend-slides`), `gemini-frontend-design`, `gemini-prompting`; `banner-design`, `brand` and `slides` of `ui-ux-pro-max` are dropped to stay at 22 |
+| `creative` | `antigravity_creative` | art director: video, 3D, motion, slides, diagrams | a curated 21 (`skillAllow`): taste, impeccable, frontend-design, unslop; Higgsfield generate, faceless-video, video-explainer; motion-lexicon, motion-design, emil-design-eng, gsap-core, gsap-timeline; threejs fundamentals, react-three-fiber, animation; diagram-design, frontend-slides; pinned `gemini-frontend-design`, `remotion-create`, `remotion-render`; local `gemini-prompting` |
+
+`gemini-prompting` is `scripts/t3/agy-skills/skills/gemini-prompting/SKILL.md` (`scripts/t3/agy-skills` is a minimal plugin so the unwired-file gate accepts it; it is not in the marketplace): how to prompt Gemini in an agy thread
+(direct instructions, data first and the ask last, explicit plans) and the Higgsfield codec rule
+(`grok_video_v15` plays as H.264 in Linux Chromium; `seedance_2_5` is HEVC and needs
+`ffmpeg -c:v libx264 -pix_fmt yuv420p`).
+
+External pins on `creative`, each scanned with NVIDIA SkillSpector (static, `--no-llm`) before pinning:
+
+| Pin | Commit | Scan |
+|---|---|---|
+| `remotion-dev/skills` (`remotion-create`, `remotion-render`) | `10b5cd07` | LOW (10 and 12). `remotion-best-practices` and `remotion-markup` scored CRITICAL on lines that tell the agent to "load" a reference file and on "Mapbox access token" wording; they are not pinned. The repo has no license file; Remotion itself needs a company license above its free tier. |
+
+The bar for a pin is nothing above LOW. Not pinned, both scanned CRITICAL / DO_NOT_INSTALL:
+
+- `watch@claude-video`: it runs scripts that read API keys and upload a video's frames and audio to a
+  transcription API. A Gemini model reads video natively.
+- `kajisho5/ffmpeg-skill` at `6337b6e0`: its `scripts/` scored 100 from 13 HIGH rows (`os.environ` copied into an
+  ffmpeg subprocess; no network imports found). The reading may be right, but it is above the bar, so a vetted
+  local-ffmpeg skill is a separate follow-up ticket and the `gemini-prompting` guide carries the one transcode
+  recipe a thread needs.
+
+Start a creative thread the same way as a design one: `antigravity_creative` with `gemini-4-neon`. Provision
+with `bash scripts/t3/antigravity-profiles.sh --apply --profile creative`, then `--smoke --profile creative`.
 
 ## What it writes
 
@@ -218,7 +260,7 @@ off; a follow-up ticket removes it at publish, and it expires 2026-12-10). Turn 
 - Off: one line, `Antigravity profiles: skipped (flag agy_design_profile is off)`; nothing is written.
   A bad flag value is a `failed` row, not a silent off.
 - On: `antigravity-profiles.sh --apply` for every registry profile (so each home passes `--check` before
-  `t3_providers` adds its instance), then the `.t3.instance_allowlist` lines to paste into
+  `t3_providers` adds its instance), then the `.t3.instance_narrow` lines to paste into
   `~/.himmel/config.json`, for the profiles whose `--check` passes. The step never writes T3's settings
   or `~/.himmel/config.json`; skipped without T3's settings file or `jq`. A failed apply is a `failed` row.
 - The flag is read through `antigravity-profiles.sh --flag-on`, because a gate script reaches
@@ -258,7 +300,7 @@ link a thread needs and exits 0 only when every line is `PASS`:
 | `skills` | every `skills.json` entry's skill has a `SKILL.md` |
 | `mcp` | every server in `config/mcp_config.json` has its command on PATH, or its URL answers (none configured is a pass: T3 serves its own `t3-code` server to each thread) |
 | `instance` | T3's settings has an enabled `antigravity_<profile>` |
-| `allowlist` | `.t3.instance_allowlist` in `~/.himmel/config.json` names it |
+| `allowlist` | `.t3.instance_narrow` in `~/.himmel/config.json` names it |
 
 A server from `optionalMcpServers` whose command is not on PATH (or whose URL does not answer) is an `INFO mcp` line, not a `FAIL`; a server from `mcpServers` still fails.
 With registry MCP servers, `mcp` also fails when `config/mcp_config.json` is missing or differs from the

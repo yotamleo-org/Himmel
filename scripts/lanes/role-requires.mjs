@@ -40,4 +40,5 @@ export const ROLE_REQUIRES = {
   bare: [], 'chief-relay': ['himmel-ops@himmel'], 't3-relay': ['himmel-ops@himmel'], 'console-judge': ['himmel-ops@himmel'],
   'release-manager': ['himmel-ops@himmel'],
   readiness: ['himmel-ops@himmel'],
+  signer: ['himmel-ops@himmel'],
 };

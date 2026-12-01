@@ -501,5 +501,219 @@ RC=0; printf '%s\n' "$DIFF" | CRITICS_BASE_JSON="$REPO/scripts/cr/critics.json" 
 check "14f the floor run reviews" 0 "$RC"
 check "14f an overlay floor effort reaches --effort" high "$(effort_of)"
 
+BASE_REV=4a8c98b5aaee40fa3ae1420146595db3a672d220
+unset FAKE_REFUSE FAKE_REFUSE_RC FAKE_FAIL FAKE_RC5 FAKE_POLICY FAKE_SUBFALLBACK CR_CLAUDE_CRITIC_EFFORT CRITICS_JSON CRITIC_LAUNCH_RECEIPTS
+BASE_TREE="$W/base-tree"; mkdir -p "$BASE_TREE"
+base_ok=no
+if env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$REPO" cat-file -e "$BASE_REV^{commit}" 2>/dev/null; then
+    env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$REPO" archive "$BASE_REV" -- scripts | tar -x -C "$BASE_TREE" && base_ok=yes
+fi
+check "receipt rows: this clone holds the base commit $BASE_REV" yes "$base_ok"
+BASE_CFP="$BASE_TREE/scripts/cr/critic-first-pass.sh"
+RFAKE="$W/rcpt-claude.sh"
+cat > "$RFAKE" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$REC/calls"
+if [ "${1:-}" = --version ]; then echo "9.9.9 (Claude Code)"; exit 0; fi
+printf '%s\n' "$@" > "$REC/argv"
+echo cli > "$REC/who"
+cat > "$REC/stdin"
+cat "${RF_OUT:-$ENVELOPE}"
+exit "${RF_RC:-0}"
+EOF
+RLAUNCH="$W/rcpt-claude-api.sh"
+cat > "$RLAUNCH" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$REC/argv"
+echo api > "$REC/who"
+cat > "$REC/stdin"
+printf '%s\n' "${HIMMEL_API_JOB_ID:-}" > "$REC/job"
+[ -z "${RL_SUB:-}" ] || echo "claude-api: fallback: running on the subscription (preflight PROCEED)" >&2
+[ -z "${RL_REFUSE:-}" ] || echo "claude-api: refused: $RL_REFUSE" >&2
+[ -z "${RL_BOOM:-}" ] || echo "boom" >&2
+[ -n "${RL_NOOUT:-}" ] || cat "${RL_OUT:-$ENVELOPE}"
+exit "${RL_RC:-0}"
+EOF
+VAPI="$W/rcpt-api-bin.sh"
+cat > "$VAPI" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$VAPI_CALLS"
+[ "${1:-}" = --version ] && echo "8.8.8 (Claude Code)"
+EOF
+chmod +x "$RFAKE" "$RLAUNCH" "$VAPI"
+export VAPI_CALLS="$W/vapi.calls"
+printf '%s' 'plain text, no result envelope' > "$W/plain.txt"
+BASE_DIFFS=""; COMPARED=0
+rrun() {
+    local tag="$1" p="$2" which script; shift 2
+    RD="$W/rcpt.$tag"; rm -rf "$RD"; mkdir -p "$RD"
+    for which in base new; do
+        fresh_rec "r$tag"
+        script="$CFP"; [ "$which" = new ] || script="$BASE_CFP"
+        RC=0
+        printf '%s\n' "$DIFF" | CRITIC_LAUNCH_RECEIPTS="$RD" HIMMEL_CLAUDE_BIN="${R_BIN-$RFAKE}" CFP_CLAUDE_API_LAUNCHER="$RLAUNCH" HIMMEL_API_CLAUDE_BIN="${R_APIBIN-$VAPI}" \
+            bash "$script" --model claude-opus-5-5 --slug claude ${p:+--provider "$p"} "$@" >"$W/out.$which" 2>"$W/err.$which" || RC=$?
+        printf '%s\n' "$RC" > "$W/rc.$which"
+    done
+    cp "$W/out.new" "$W/out"; cp "$W/err.new" "$W/err"
+    if ! cmp -s "$W/out.base" "$W/out.new" || ! cmp -s "$W/rc.base" "$W/rc.new" \
+        || [ "$(grep 'cost_usd=' "$W/err.base")" != "$(grep 'cost_usd=' "$W/err.new")" ]; then
+        BASE_DIFFS="$BASE_DIFFS $tag"
+    fi
+    COMPARED=$((COMPARED + 1))
+}
+lsd() { find "$1" ! -path "$1" -prune 2>/dev/null | sed 's|.*/||'; }
+rfile() {
+    local n; n="$(lsd "$RD" | grep "^claude\.[0-9]*\.${1:-1}\.json$" | head -n 1)"
+    [ -z "$n" ] || printf '%s\n' "$RD/$n"
+}
+rpid() { lsd "$RD" | sed -n 's/^claude\.\([0-9][0-9]*\)\.1\.begin$/\1/p' | head -n 1; }
+rj() {
+    local f; f="$(rfile)"
+    [ -n "$f" ] || { printf 'no-receipt'; return 0; }
+    node -e 'const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(JSON.stringify(eval(process.argv[2])))' "$f" "$1" 2>/dev/null
+}
+rnames() { lsd "$RD" | sed 's/^claude\.[0-9][0-9]*\./claude.P./' | LC_ALL=C sort | tr '\n' ' '; }
+ONE_LAUNCH="claude.P.1.begin claude.P.1.json claude.P.1.launch.json "
+NO_LAUNCH="claude.P.1.begin claude.P.1.json "
+NULL_USAGE='{"input_tokens":null,"output_tokens":null,"reasoning_tokens":null,"cache_read_tokens":null,"total_tokens":null,"total_including_auxiliary":null,"cost_usd":null,"cost_status":null}'
+mk_envelope() {
+    node -e 'const fs=require("fs");const e=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));const o=eval("("+process.argv[3]+")");
+      for (const k of Object.keys(o)) { if (o[k]===undefined) delete e[k]; else e[k]=o[k]; }
+      fs.writeFileSync(process.argv[2],JSON.stringify(e))' "$W/envelope.json" "$1" "$2"
+}
+
+bank 10; rrun cli claude-subscription
+check "receipt: claude-cli records the passed effort and model, reported.model null, tokens and cost from the replayed result, and tool_version_source binary" \
+    "0|$ONE_LAUNCH|[1,\"claude\",\"claude-cli\",true,\"9.9.9 (Claude Code)\",\"binary\",\"claude-subscription\",{\"model\":\"claude-opus-5-5\",\"provider\":\"claude-subscription\",\"profile\":null},{\"model\":\"claude-opus-5-5\",\"provider\":\"claude-subscription\",\"effort\":\"medium\",\"profile\":null},{\"model\":null,\"provider\":null,\"effort\":null,\"model_usage_keys\":null,\"session_id\":null},{\"input_tokens\":1000,\"output_tokens\":200,\"reasoning_tokens\":null,\"cache_read_tokens\":null,\"total_tokens\":null,\"total_including_auxiliary\":null,\"cost_usd\":0.1234,\"cost_status\":null},null,0]" \
+    "$RC|$(rnames)|$(rj '[d.v,d.slug,d.path,d.spawned,d.tool_version,d.tool_version_source,d.handed_provider,d.asked,d.passed,d.reported,d.usage,d.lane_job_id,d.rc]')"
+check "receipt: the claude-cli receipt has the fourteen keys of its kind and its own attempt name" \
+    "[\"v\",\"slug\",\"attempt\",\"path\",\"spawned\",\"tool_version\",\"tool_version_source\",\"handed_provider\",\"asked\",\"passed\",\"reported\",\"usage\",\"lane_job_id\",\"rc\"]\"claude.$(rpid).1\"" \
+    "$(rj 'Object.keys(d)')$(rj 'd.attempt')"
+check "receipt: a result envelope without modelUsage gives reported.model_usage_keys null" '[true,null]' "$(rj '[d.spawned,d.reported.model_usage_keys]')"
+
+mk_envelope "$W/env-mu.json" '{modelUsage:{"zeta-model":{inputTokens:5},"alpha-model":{inputTokens:6}}}'
+bank 10; ENVELOPE="$W/env-mu.json" rrun mu claude-subscription
+check "receipt: a result envelope with modelUsage gives its key names in reported.model_usage_keys, in the result's order, and reported.model null" \
+    '[["zeta-model","alpha-model"],null]' "$(rj '[d.reported.model_usage_keys,d.reported.model]')"
+
+mk_envelope "$W/env-nousage.json" '{usage:undefined,total_cost_usd:undefined}'
+bank 10; ENVELOPE="$W/env-nousage.json" rrun nousage claude-subscription
+check "receipt: a result envelope with no usage gives null counts, never 0, and a null cost, never the word unknown" \
+    "0|[true,$NULL_USAGE]" "$RC|$(rj '[d.spawned,d.usage]')"
+
+bank 10; RF_RC=7 rrun rc7 claude-subscription
+check "receipt: a non-zero exit that carries a result envelope keeps its counts and its rc" \
+    '1|[true,1000,200,0.1234,7]' "$RC|$(rj '[d.spawned,d.usage.input_tokens,d.usage.output_tokens,d.usage.cost_usd,d.rc]')"
+
+bank 10
+RF_OUT="$W/plain.txt" rrun notjson claude-subscription
+check "receipt: stdout that is not JSON gives usage null" '1|[true,null,null]' "$RC|$(rj '[d.spawned,d.usage,d.reported.model_usage_keys]')"
+
+rrun api claude-api
+check "receipt: claude-api records what was handed to the launcher stand-in and lane_job_id cr-claude-critic-<pid>" \
+    "0|$ONE_LAUNCH|[\"claude-api\",true,\"8.8.8 (Claude Code)\",\"binary\",{\"model\":\"claude-opus-5-5\",\"provider\":\"claude-api\",\"effort\":\"medium\",\"profile\":null},\"cr-claude-critic-$(rpid)\",1000,0]|cr-claude-critic-$(rpid)|medium|claude-opus-5-5" \
+    "$RC|$(rnames)|$(rj '[d.path,d.spawned,d.tool_version,d.tool_version_source,d.passed,d.lane_job_id,d.usage.input_tokens,d.rc]')|$(cat "$REC/job" 2>/dev/null)|$(effort_of)|$(awk 'p{print;exit} $0=="--model"{p=1}' "$REC/argv" 2>/dev/null)"
+
+HIMMEL_API_LANE=off rrun laneoff claude-api
+check "receipt: the lane off leaves a begin mark and a receipt with spawned false and no launch file" \
+    "5|$NO_LAUNCH|[false,null,null,null,null,\"binary\",5]" "$RC|$(rnames)|$(rj '[d.spawned,d.passed,d.reported,d.usage,d.tool_version,d.tool_version_source,d.rc]')"
+
+bank 100; rrun bankskip claude-subscription
+check "receipt: a bank preflight skip leaves a begin mark and a receipt with spawned false and no launch file" \
+    "5|$NO_LAUNCH|[false,null,null,5]" "$RC|$(rnames)|$(rj '[d.spawned,d.passed,d.tool_version,d.rc]')"
+
+printf 'readonly ANTHROPIC_TEST_PIN=fixture\n' > "$W/readonly-pin.sh"
+bank 10; BASH_ENV="$W/readonly-pin.sh" rrun pinskip claude-subscription
+check "receipt: the auth pin skip leaves a begin mark and a receipt with spawned false and no launch file" \
+    "5|$NO_LAUNCH|[false,null,null,5]|no" "$RC|$(rnames)|$(rj '[d.spawned,d.passed,d.tool_version,d.rc]')|$([ -e "$REC/calls" ] && echo yes || echo no)"
+
+RL_REFUSE="api lane is OFF (set HIMMEL_API_LANE=on)" RL_NOOUT=1 RL_RC=2 rrun refused claude-api
+check "receipt: the launcher stand-in exiting 2 with a refused: line gives a launch file and a receipt with spawned false" \
+    "5|$ONE_LAUNCH|[false,null,null,\"medium\",\"8.8.8 (Claude Code)\",5]" "$RC|$(rnames)|$(rj '[d.spawned,d.reported,d.usage,d.passed.effort,d.tool_version,d.rc]')"
+
+RL_BOOM=1 RL_NOOUT=1 RL_RC=2 rrun rc2 claude-api
+check "receipt: the launcher stand-in exiting 2 with no refused: line gives spawned null" '1|[null,null,2]' "$RC|$(rj '[d.spawned,d.usage,d.rc]')"
+
+RL_BOOM=1 RL_NOOUT=1 RL_RC=10 rrun rc10 claude-api
+check "receipt: the launcher stand-in exiting 10 gives spawned null, the receipt is on file and the script still exits 10" \
+    "10|$ONE_LAUNCH|[null,null,10]" "$RC|$(rnames)|$(rj '[d.spawned,d.usage,d.rc]')"
+
+RL_OUT="$W/plain.txt" rrun noenv claude-api
+check "receipt: a launcher return with exit 0 and no result envelope gives spawned null" '1|[null,null]' "$RC|$(rj '[d.spawned,d.usage]')"
+
+reset_alerts; RL_SUB=1 rrun sub claude-api
+check "receipt: the launcher stand-in running on the subscription gives spawned true and reported.provider claude-subscription" \
+    "1|$ONE_LAUNCH|[true,\"claude-subscription\",1000,1]" "$RC|$(rnames)|$(rj '[d.spawned,d.reported.provider,d.usage.input_tokens,d.rc]')"
+
+reset_alerts; RL_SUB=1 RL_OUT="$W/plain.txt" rrun subnoenv claude-api
+check "receipt: the launcher stand-in on the subscription with no result envelope gives spawned true and usage null" \
+    '1|[true,null,"claude-subscription"]' "$RC|$(rj '[d.spawned,d.usage,d.reported.provider]')"
+
+RL_REFUSE="api lane is OFF (set HIMMEL_API_LANE=on)" RL_RC=2 rrun refusedenv claude-api
+check "receipt: the launcher stand-in exiting 2 with a refused: line and a result envelope on stdout gives spawned true" \
+    '5|[true,1000,5]' "$RC|$(rj '[d.spawned,d.usage.input_tokens,d.rc]')"
+reset_alerts
+
+check "receipt: for each row above the review text on stdout and the cost_usd= line on stderr equal what the base commit's critic-first-pass.sh prints for the same stand-in" \
+    "16:" "$COMPARED:$BASE_DIFFS"
+
+i6_run() {
+    fresh_rec "i6$1"; mkdir -p "$W/i6-tmp"
+    printf '%s\n' "$DIFF" | TMPDIR="$W/i6-tmp" HIMMEL_CLAUDE_BIN="$RFAKE" CFP_CLAUDE_API_LAUNCHER="$RLAUNCH" HIMMEL_API_CLAUDE_BIN="$VAPI" \
+        bash "$3" --model claude-opus-5-5 --slug claude --provider "$2" >/dev/null 2>&1
+    cp "$REC/argv" "$W/i6.$1.argv" 2>/dev/null
+}
+rm -f "$VAPI_CALLS"
+bank 10
+i6_run cli-base claude-subscription "$BASE_CFP"; i6_run api-base claude-api "$BASE_CFP"
+i6_run cli-new claude-subscription "$CFP"; cli_calls="$(grep -c . "$REC/calls" 2>/dev/null)"
+i6_run api-new claude-api "$CFP"
+check "I6 Test: with CRITIC_LAUNCH_RECEIPTS unset, on claude-cli and on claude-api, the command line the stand-in binary and the stand-in launcher receive is byte-equal to the base commit's and no file is written" \
+    "same:same:1:no:" \
+    "$([ -s "$W/i6.cli-new.argv" ] && cmp -s "$W/i6.cli-new.argv" "$W/i6.cli-base.argv" && echo same || echo differs):$([ -s "$W/i6.api-new.argv" ] && cmp -s "$W/i6.api-new.argv" "$W/i6.api-base.argv" && echo same || echo differs):$cli_calls:$([ -e "$VAPI_CALLS" ] && echo yes || echo no):$(lsd "$W/i6-tmp" | tr '\n' ' ')"
+
+sed 's/off-by-one in loop bound/CANARY-RESULT-4e1f off-by-one/' "$W/review.txt" > "$W/review-canary.txt"
+node -e 'const fs=require("fs");const e=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));e.result=fs.readFileSync(process.argv[2],"utf8");fs.writeFileSync(process.argv[3],JSON.stringify(e))' \
+    "$W/envelope.json" "$W/review-canary.txt" "$W/env-canary.json"
+bank 10; ENVELOPE="$W/env-canary.json" R_BIN="$FAKE" rrun canarycli claude-subscription
+i7="$RC:$(grep -c 'CANARY-RESULT-4e1f' "$W/out"):$(rnames):$(rj '[d.spawned,d.usage.input_tokens,d.tool_version]'):$(grep -r -l 'CANARY' "$RD" 2>/dev/null | wc -l | tr -d '[:space:]')"
+ENVELOPE="$W/env-canary.json" R_APIBIN="$FAKE" rrun canaryapi claude-api
+i7="$i7|$RC:$(grep -c 'CANARY-RESULT-4e1f' "$W/out"):$(rnames):$(rj '[d.spawned,d.usage.input_tokens,d.tool_version]'):$(grep -r -l 'CANARY' "$RD" 2>/dev/null | wc -l | tr -d '[:space:]')"
+check "I7 Test: a canary placed in the result text of the replayed envelope is in no file of the directory" \
+    "0:1:$ONE_LAUNCH:[true,1000,null]:0|0:1:$ONE_LAUNCH:[true,1000,null]:0" "$i7"
+
+RD="$W/rcpt.noprovider"; rm -rf "$RD"; mkdir -p "$RD"; fresh_rec rnoprovider
+RC=0; printf '%s\n' "$DIFF" | CRITIC_LAUNCH_RECEIPTS="$RD" HIMMEL_CLAUDE_BIN="$RFAKE" CFP_CLAUDE_API_LAUNCHER="$RLAUNCH" CRITICS_BASE_JSON="$REPO/scripts/cr/critics.json" CRITICS_LOCAL_JSON="$W/none14.json" \
+    bash "$CFP" --model claude-opus-5-5 --slug claude >"$W/out" 2>"$W/err" || RC=$?
+check "receipt: a Claude row with no provider (exit 5 before the loop) leaves the directory empty" "5::no" "$RC:$(rnames):$([ -e "$REC/argv" ] && echo yes || echo no)"
+
+pl() {
+    local p="$1"; shift
+    PLRC=0; fresh_rec pl
+    PL="$(env "$@" HIMMEL_CLAUDE_BIN="$RFAKE" CFP_CLAUDE_API_LAUNCHER="$RLAUNCH" HIMMEL_API_CLAUDE_BIN="$VAPI" \
+        bash "$CFP" --print-launch --model claude-opus-5-5 --slug claude --provider "$p" <&- 2>"$W/pl.err")" || PLRC=$?
+    [ ! -e "$REC/argv" ] || PL="$PL (a stand-in ran)"
+}
+pl api; pl_api="$PLRC:$PL"
+pl subscription; pl_sub="$PLRC:$PL"
+pl claude-api CR_CLAUDE_CRITIC_EFFORT=extreme; pl_coerced="$PLRC:$PL"
+pl claude-api CR_CLAUDE_CRITIC_EFFORT=xhigh HIMMEL_API_LANE=off; pl_named="$PLRC:$PL"
+check "print-launch: provider api prints claude-api and path claude-api; provider subscription prints claude-subscription and path claude-cli; a level the script coerces prints the coerced level" \
+    '0:{"path":"claude-api","provider":"claude-api","profile":null,"effort":"medium"}|0:{"path":"claude-cli","provider":"claude-subscription","profile":null,"effort":"medium"}|0:{"path":"claude-api","provider":"claude-api","profile":null,"effort":"medium"}|0:{"path":"claude-api","provider":"claude-api","profile":null,"effort":"xhigh"}' \
+    "$pl_api|$pl_sub|$pl_coerced|$pl_named"
+
+pick() { node -e 'const d=JSON.parse(process.argv[1]);process.stdout.write(JSON.stringify([d.path,d.provider,d.effort]))' "$1" 2>/dev/null; }
+pl claude-subscription CR_CLAUDE_CRITIC_EFFORT=high; ans_cli="$PL"
+bank 10; CR_CLAUDE_CRITIC_EFFORT=high rrun i9cli claude-subscription
+i9="$(rj '[d.path,d.asked.provider,d.passed.effort]')|$(effort_of)|$(cat "$REC/who" 2>/dev/null)"
+pl claude-api CR_CLAUDE_CRITIC_EFFORT=low; ans_api="$PL"
+CR_CLAUDE_CRITIC_EFFORT=low rrun i9api claude-api
+i9="$i9|$(rj '[d.path,d.asked.provider,d.passed.effort]')|$(effort_of)|$(cat "$REC/who" 2>/dev/null)"
+check "I9 Test: for a claude-cli row and a claude-api row the --print-launch answer equals path, asked.provider and passed.effort of the receipt a stand-in launch of the same row leaves" \
+    "$(pick "$ans_cli")|high|cli|$(pick "$ans_api")|low|api" "$i9"
+check "I9 Test: the two answers compared above name the two Claude paths" \
+    '["claude-cli","claude-subscription","high"]["claude-api","claude-api","low"]' "$(pick "$ans_cli")$(pick "$ans_api")"
+
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

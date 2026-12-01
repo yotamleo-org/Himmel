@@ -399,6 +399,15 @@
       "remedy": "MERGED_PR_COMMIT_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
     },
     {
+      "name": "MILESTONE_MESSAGE_OK",
+      "hooks": [
+        "scripts/hooks/guard-worker-milestone-message.sh",
+        "marketplace/plugins/himmel-bus/bin/bus"
+      ],
+      "bypasses": "Skips the worker milestone-message refusal (scripts/hooks/guard-worker-milestone-message.sh and the bus send check in marketplace/plugins/himmel-bus/bin/bus).",
+      "remedy": "MILESTONE_MESSAGE_OK=1 claude   # set in the launching shell; a per-call prefix does not reach the hook"
+    },
+    {
       "name": "ORCH_GUARD_DISABLE",
       "hooks": [
         "scripts/hooks/orchestrator-inline-guard.sh"

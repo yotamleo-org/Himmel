@@ -4,7 +4,10 @@
 #
 # Usage: provider-instances.sh [--dry-run | --apply] --settings-file <path>
 #   --dry-run  (default) print a diff of providerInstances against <path>, then the
-#              allowlist ids to add to .t3.instance_allowlist in ~/.himmel/config.json.
+#              ids to add to .t3.instance_narrow in ~/.himmel/config.json:
+#              each claudeAgent_<profile> the settings carry, each _relay copy, and every other enabled
+#              non-claudeAgent instance the settings carry (guard-t3-thread-tools.sh
+#              refuses an id missing from that list once it exists).
 #   --apply    back <path> up to <path>.bak.<UTC stamp>, then replace it atomically.
 # rc 0 ok; rc 2 usage / unreadable or malformed settings file / resolver failure;
 # rc 3 an instance environment entry names a himmel guard bypass flag, or an instance's
@@ -230,7 +233,7 @@ else
 fi
 
 echo ""
-echo "# add to .t3.instance_allowlist in ~/.himmel/config.json (operator-only):"
+echo "# add to .t3.instance_narrow in ~/.himmel/config.json (operator-only):"
 for p in $(printf '%s' "$GEN" | jq -r 'keys_unsorted[]'); do
     id="claudeAgent_$p"
     printf '%s' "$NEW" | jq -e --arg id "$id" '.providerInstances | has($id)' >/dev/null 2>&1 && echo "$id"
@@ -238,6 +241,10 @@ done
 for rid in $(printf '%s' "$COPIES" | jq -r '.[]'); do
     echo "${rid}_relay"
 done
+printf '%s' "$NEW" | jq -r --argjson copies "$COPIES" '
+  (.providerInstances // {}) | to_entries[]
+  | select(.value | type == "object" and .driver != "claudeAgent" and .enabled != false)
+  | .key | select(. as $k | $copies | map(. + "_relay") | index($k) | not)'
 
 if [ "$MODE" = apply ] && ! cmp -s "$WORK/before.json" "$WORK/after.json"; then
     [ "$(cksum < "$FILE")" = "$SUM_READ" ] || die 2 "$FILE changed while the profiles were resolved; nothing written, re-run"

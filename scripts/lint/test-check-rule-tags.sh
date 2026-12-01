@@ -74,6 +74,7 @@ put fence.md '# t
 
 ```text
 - an example bullet in a fence
+A fenced paragraph. [enforced: no-such-hook]
 ```'
 run "$T/fence.md"
 if [ "$RC" -eq 0 ]; then pass "fenced bullets ignored -> 0"; else fail "fence exit $RC: $OUT"; fi
@@ -85,6 +86,8 @@ put graphify.md '## rules
 ## graphify
 
 - upstream owned, untagged
+
+Upstream paragraph. [enforced: no-such-hook]
 
 ## after
 
@@ -100,11 +103,42 @@ put empty.md '- Rule. [enforced: ]'
 run "$T/empty.md"
 if [ "$RC" -eq 1 ]; then pass "empty tag name -> 1"; else fail "empty tag exit $RC: $OUT"; fi
 
+put para-bad.md '# t
+
+A paragraph rule that no bullet carries. [enforced: no-such-hook]'
+run "$T/para-bad.md"
+if [ "$RC" -eq 1 ] && has "para-bad.md:3" && has "no-such-hook"; then pass "paragraph rule, unknown hook -> 1"; else fail "paragraph unknown exit $RC: $OUT"; fi
+
+put para-ok.md '# t
+
+A paragraph rule naming a real hook. [enforced: block-alpha]'
+run "$T/para-ok.md"
+if [ "$RC" -eq 0 ]; then pass "paragraph rule, real hook -> 0"; else fail "paragraph real exit $RC: $OUT"; fi
+
+put mid-bad.md '- A bullet that names a hook mid-line [enforced: no-such-hook] and then ends tagged. [prose]'
+run "$T/mid-bad.md"
+if [ "$RC" -eq 1 ] && has "no-such-hook"; then pass "mid-line unknown tag in a bullet -> 1"; else fail "mid-line exit $RC: $OUT"; fi
+
 run "$T/nope.md"
 if [ "$RC" -eq 2 ]; then pass "missing file -> 2"; else fail "missing file exit $RC"; fi
 
 OUT="$(bash "$LINT" 2>&1)"; RC=$?
 if [ "$RC" -eq 0 ]; then pass "real tagged files pass"; else fail "real files exit $RC: $OUT"; fi
+
+CONFIG="$SELF_DIR/../../.pre-commit-config.yaml"
+wired() {
+    local block
+    block="$(awk '/^      - id: check-rule-tags$/{f=1;print;next} f && /^      - id:/{f=0} f' "$1")"
+    [ -n "$block" ] || return 1
+    grep -q '^        entry: bash scripts/lint/check-rule-tags\.sh$' <<<"$block" || return 1
+    grep -q '^        stages: \[pre-commit\]$' <<<"$block" || return 1
+    grep -q '^        always_run: true$' <<<"$block"
+}
+if wired "$CONFIG"; then pass "check-rule-tags hook registered with always_run in .pre-commit-config.yaml"; else fail "check-rule-tags hook (entry + always_run) missing from .pre-commit-config.yaml"; fi
+sed 's/- id: check-rule-tags$/- id: check-rule-tags-gone/' "$CONFIG" > "$T/no-entry.yaml"
+if wired "$T/no-entry.yaml"; then fail "wiring check missed a removed check-rule-tags entry"; else pass "removed check-rule-tags entry -> wiring check fails"; fi
+grep -v '^        always_run: true$' "$CONFIG" > "$T/no-always-run.yaml"
+if wired "$T/no-always-run.yaml"; then fail "wiring check missed a removed always_run line"; else pass "removed always_run line -> wiring check fails"; fi
 
 echo "check-rule-tags: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

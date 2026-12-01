@@ -1,0 +1,37 @@
+{
+  "estimated_cost_usd": 0.0,
+  "cost_status": "included",
+  "cost_source": "",
+  "input_tokens": 7865,
+  "output_tokens": 102,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "reasoning_tokens": 0,
+  "total_tokens": 7967,
+  "api_calls": 1,
+  "model": "gpt-6.2-sol",
+  "provider": "openai-codex",
+  "session_id": "",
+  "completed": true,
+  "partial": false,
+  "interrupted": false,
+  "turn_exit_reason": "",
+  "failed": false,
+  "service_tier": null,
+  "auxiliary": {
+    "api_calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "cache_read_tokens": 0,
+    "cache_write_tokens": 0,
+    "reasoning_tokens": 0,
+    "estimated_cost_usd": 0,
+    "total_tokens": 0,
+    "by_task": {}
+  },
+  "total_including_auxiliary": {
+    "estimated_cost_usd": 0.0,
+    "total_tokens": 7967,
+    "api_calls": 1
+  }
+}

@@ -4753,6 +4753,55 @@ on missing `jq`, malformed, or empty stdin. Claude lane only —
 `ScheduleWakeup` is a Claude Code tool, so `.codex/hooks.json` carries no twin.
 Suite: `scripts/hooks/test-guard-worker-wakeup.sh`.
 
+### `guard-worker-milestone-message.sh` — chief-spawned worker milestone-as-message deny
+
+PreToolUse, matcher `SendMessage|mcp__himmel-bus__send|mcp__plugin_himmel-bus_himmel-bus__send`
+(the bus tool under both of its names), keyed on `HIMMEL_CONSOLE_LEG=1` like the
+two worker guards above. A worker's `READY`, `MERGED`, `WRAPPED`, `LIVE`, `RESOLVED`
+or `CHECKPOINT` is a Results bullet: the chief's waiter already wakes the chief on
+the bullet, so the same text sent as a message costs the chief a second turn.
+The text read is `tool_input.message` for `SendMessage` and `tool_input.b` for the
+bus tool; a text that is absent or not a string passes. It is refused when its
+first word, after leading whitespace, is exactly one of the six markers (case
+sensitive; `READY-TO-SIGN`, `ready`, and a pasted bullet `- 21:30 READY …` pass).
+The deny names `scripts/handover/chief-kit/append-results.sh` and names no bypass.
+`FINDING`, `BLOCKED`, `MAIN-RED`, `ORPHAN`, `CONSULT` and `JUDGE-REQUEST` still go
+by message.
+
+Exempt although they carry the marker: a release manager (`HIMMEL_RELEASE_MANAGER=1`,
+all six markers) and a judge (`HIMMEL_CONSOLE_JUDGE=1`, `LIVE` and `WRAPPED` only),
+the two kinds whose own preface sends those by message. Not a worker, any other
+`tool_name`, or an exempt kind → exit 0 with **no output at all**. Workflow nudge,
+not a security fence: fails open on missing `jq`, malformed or empty stdin.
+
+Off switch: `MILESTONE_MESSAGE_OK=1` in the launching shell (a per-call prefix
+does not reach the hook process).
+
+**The Bash path.** `bus send <to> <body-file>` is refused by
+`marketplace/plugins/himmel-bus/bin/bus` itself, which reads the body file's bytes
+after the shell is done with them, so no quoting or expansion shape reaches it
+unparsed. It uses the same six markers, exemptions, off switch and refusal text, and
+a refused send appends no record and no ack. No Bash-matcher entry runs the hook.
+
+**Limits.**
+- The bus half is accident prevention: both halves read the caller's environment,
+  so a per-call change to it (`env -u HIMMEL_CONSOLE_LEG bus send …`) or a direct
+  write of the bus record passes. A ceilings-ledger row records it.
+- T3 workers do not carry `HIMMEL_CONSOLE_LEG` and are not covered.
+- A bus body over 1500 bytes is delivered as its summary `s`, which is not checked.
+- `HIMMEL_CONSOLE_JUDGE` is not in the launcher's `WORKER_SESSION_ENV_SCRUB`, so a
+  session launched from a judge's shell keeps the judge's `LIVE` / `WRAPPED`
+  exemption.
+- A marker that is not the first word passes.
+- Eight older refusal texts still tell a worker to "send READY to your chief"
+  (`go-gate.sh`, `merge-on-green.sh`, `go.sh`, `merge-fork-pr.sh`,
+  `guard-t3-thread-tools.sh`); a worker that obeys one is refused once and the
+  refusal text corrects it.
+
+Claude lane only: `SendMessage` and the himmel-bus MCP tool are Claude-session
+tools. Suites: `scripts/hooks/test-guard-worker-milestone-message.sh` and
+`marketplace/plugins/himmel-bus/tests/test-cli.sh`.
+
 ### `redirect-webfetch-walled-hosts.sh` — WebFetch redirect for walled hosts
 
 PreToolUse, matcher `WebFetch`. A URL whose host (or a subdomain of it) is a

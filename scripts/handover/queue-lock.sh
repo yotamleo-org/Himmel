@@ -259,7 +259,8 @@ Usage: queue-lock.sh acquire   <handover-path> [session-id]
        queue-lock.sh status    <handover-path>
        queue-lock.sh status --sweep [<handover-dir>]
        queue-lock.sh preflight <handover-path> [file...]
-       queue-lock.sh adopt     <handover-path> <session-token>
+       queue-lock.sh slugs     <root> <path>...
+       queue-lock.sh adopt    <handover-path> <session-token>
        queue-lock.sh self-heartbeat   (PostToolUse hook; reads hook JSON on stdin)
 
 adopt binds a lock that was acquired ON BEHALF of this session
@@ -268,6 +269,11 @@ calling session, after proving the token against owner.json, so this session's
 self-heartbeat keeps it fresh. rc 2 and nothing registered for a token that is
 not the holder's or a caller with no session scope; rc 1 if the registration
 could not be written.
+
+slugs is read-only: it prints `<slug><TAB><path>` for each path, the slug being
+the one acquire names its lock dir with under <root>, so a caller can map docs to
+the dirs `status --sweep` lists without its own copy of the slug rule. rc 1 on a
+usage error.
 
 preflight is read-only: it prints `COLLISION file=<f> slug=<s>
 session=<id>` for each file you declare (or have changed) that another live
@@ -3063,6 +3069,19 @@ EOF
     return 0
 }
 
+queue_lock_slugs() {
+    local root="${1:-}" p
+    if [ -z "$root" ] || [ $# -lt 2 ]; then
+        echo "queue-lock: slugs needs <root> and at least one <path>" >&2
+        return 1
+    fi
+    shift
+    root="${root%/}"
+    for p in "$@"; do
+        printf '%s\t%s\n' "$(_ql_slug_for_root "$p" "$root")" "$p"
+    done
+}
+
 _ql_main() {
     local verb="${1:-}"
     if [ -n "$verb" ]; then
@@ -3075,6 +3094,7 @@ _ql_main() {
         release)   queue_lock_release "$@" ;;
         status)    queue_lock_status "$@" ;;
         preflight) queue_lock_preflight "$@" ;;
+        slugs)     queue_lock_slugs "$@" ;;
         self-heartbeat) queue_lock_self_heartbeat 2>/dev/null; return 0 ;;
         *)
             _ql_usage >&2
