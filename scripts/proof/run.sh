@@ -105,20 +105,21 @@ record_pass() {
 }
 
 run_ticket() {
-    local key="$1" tmp rc
+    local key="$1" entry blob tmp rc
     shift
-    git_clean -C "$ROOT" cat-file -e "$COMMIT:$CHECKS/$key.sh" 2>/dev/null || return 0
+    entry="$(git_clean -C "$ROOT" ls-tree "$COMMIT" -- "$CHECKS/$key.sh")" || return 1
+    [ -n "$entry" ] || return 0
+    read -r _ _ blob _ <<< "$entry"
     tmp="$(TMPDIR="$STATE" tmpdir)" || return 1
-    run_check "$key" "$tmp" "$@"
+    run_check "$key" "$blob" "$tmp" "$@"
     rc=$?
     rm -rf "$tmp"
     return "$rc"
 }
 
 run_check() {
-    local key="$1" tmp="$2" file="$2/check.sh" latest="$STATE/runs/$1-latest.log" blob expires needs rc art id
-    shift 2
-    blob="$(git_clean -C "$ROOT" rev-parse -q --verify "$COMMIT:$CHECKS/$key.sh")" || return 1
+    local key="$1" blob="$2" tmp="$3" file="$3/check.sh" latest="$STATE/runs/$1-latest.log" expires needs rc art id
+    shift 3
     git_clean -C "$ROOT" cat-file blob "$blob" > "$file" || return 1
     expires="$(header "$file" expires)"
     needs="$(header "$file" needs)"

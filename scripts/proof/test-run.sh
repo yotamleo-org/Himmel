@@ -153,11 +153,7 @@ run_proofs
 check "a second run exits 0" 0 "$?"
 check "a second run leaves the ledger as it was" "$before" "$(cksum < "$BUCKET/owed.jsonl")"
 check "a second FAIL posts no second line" 1 "$(lines_n PRJ-2 '^PROOF ')"
-OWE_NOW_EPOCH=$((OWE_NOW_EPOCH + 86400))
-run_proofs
-check "a FAIL on the next day posts and wakes nothing more" "1 1" "$(lines_n PRJ-2 '^PROOF ') $(chief_n PRJ-2)"
-check "a check that expired since then puts its line on the chief's list" 1 "$(chief_n PRJ-3)"
-check "an older expired check keeps its one line" 1 "$(chief_n PRJ-4)"
+check "the committed copy of an edited check is the one that ran" committed "$(cat "$HOME/.himmel/state/proof/runs/PRJ-9-latest.log")"
 
 add_proof PRJ-12
 LATEST="$HOME/.himmel/state/proof/runs/PRJ-12-latest.log"
@@ -169,7 +165,13 @@ check "... closes nothing" 1 "$(open_n PRJ-12)"
 check "... and is never a FAIL" 0 "$(lines_n PRJ-12 ' FAIL ')"
 rmdir "$LATEST"
 run_proofs
-check "a later PASS keeps its own output file" 2 "$(sed -n 's/^PROOF .* //p' "$JIRA_DIR/PRJ-12" | sort -u | grep -c .)"
+check "a later PASS on the same day keeps its own output file" 2 "$(sed -n 's/^PROOF .* //p' "$JIRA_DIR/PRJ-12" | sort -u | grep -c .)"
+
+OWE_NOW_EPOCH=$((OWE_NOW_EPOCH + 86400))
+run_proofs
+check "a FAIL on the next day posts and wakes nothing more" "1 1" "$(lines_n PRJ-2 '^PROOF ') $(chief_n PRJ-2)"
+check "a check that expired since then puts its line on the chief's list" 1 "$(chief_n PRJ-3)"
+check "an older expired check keeps its one line" 1 "$(chief_n PRJ-4)"
 
 add_step PRJ-11 proof
 add_step PRJ-11 proof
