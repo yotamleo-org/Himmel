@@ -182,7 +182,7 @@
 #      unreadable PR file list FAILs. A suite on a PR-body
 #      `Local suites: <path>` line needs local proof. Every subprocess and network
 #      read is bounded (the reads of local files are not); an unreadable impacted
-#      list, an unresolvable range, no timeout binary or a timed-out read FAILs. Not part
+#      list, an unresolvable range, no timeout binary or a timed-out required read FAILs. Not part
 #      of `--only 7`. The list is the one step 3.6 recorded for the head (the row's
 #      `suites_blob` file) when its four conditions hold, else the live read; a note
 #      names the first failed condition, and a failed or timed-out merge-base or
@@ -2870,14 +2870,22 @@ s17_recorded() {
     fi
     mv "$d/imp.rec" "$d/imp.raw" || { s17_cond="list file missing or altered"; return 1; }
 }
+s17_carry_run() {
+    local remaining=$((carry_deadline - SECONDS))
+    [ "$remaining" -gt 0 ] || return 1
+    "$_TIMEOUT_BIN" -k 5 "$remaining" "$@" < /dev/null
+}
 s17_carry() {
-    local d="$1" anchor="$2" branch="$3" ledger="$4" old passes s s17_why
+    local d="$1" anchor="$2" branch="$3" ledger="$4" old passes s budget carry_deadline
     [ -n "$branch" ] && [ -n "${common_dir:-}" ] && [ -r "$ledger" ] || return 0
     sort -u "$d/lp" "$d/rs" > "$d/proved" || return 0
     comm -23 "$d/imp" "$d/proved" > "$d/unproven" || return 0
     [ -s "$d/unproven" ] || return 0
 
-    jq -Rn -r --arg b "$branch" --arg h "$SHA" --argjson p "$PR" '
+    budget=$(s17_bound 30)
+    carry_deadline=$((SECONDS + budget))
+    # shellcheck disable=SC2016  # jq program text, expanded by jq
+    s17_carry_run jq -Rn -r --arg b "$branch" --arg h "$SHA" --argjson p "$PR" '
         [inputs | fromjson? | select(type == "object" and .kind == "impacted" and .status == "ok"
             and .branch == $b and (.pr == null or .pr == $p) and .head != $h)
         | select(.head | strings | test("^[0-9a-f]{40}([0-9a-f]{24})?\\z"))
@@ -2886,16 +2894,16 @@ s17_carry() {
         | group_by(.head)[]
         | [.[0].head, (map(.passes[]) | unique | tojson)] | join("\t")' "$ledger" > "$d/ancestors" 2>/dev/null || return 0
     while IFS=$'\t' read -r old passes; do
+        [ "$SECONDS" -lt "$carry_deadline" ] || break
         printf '%s\n' "$passes" | jq -r '.[]' | sort -u > "$d/old-pass" || continue
         comm -12 "$d/unproven" "$d/old-pass" > "$d/candidates" || continue
         [ -s "$d/candidates" ] || continue
-        pr_mb_git merge-base --is-ancestor "$old" "$SHA" 2>/dev/null || continue
-        s17_run "impacted-suites.sh (${old:0:8}..${SHA:0:8})" "$(s17_bound 30)" "$d/delta" \
-            bash "$anchor/scripts/cr/impacted-suites.sh" "$old..$SHA" || continue
+        s17_carry_run git merge-base --is-ancestor "$old" "$SHA" 2>/dev/null || continue
+        s17_carry_run bash "$anchor/scripts/cr/impacted-suites.sh" "$old..$SHA" > "$d/delta" 2>/dev/null || continue
         grep -Fvx -f "$d/delta" "$d/candidates" > "$d/unchanged" || continue
         : > "$d/carried" || return 0
         while IFS= read -r s; do
-            GIT_LITERAL_PATHSPECS=1 pr_mb_git diff --quiet --no-ext-diff "$old" "$SHA" -- "$s" 2>/dev/null || continue
+            GIT_LITERAL_PATHSPECS=1 s17_carry_run git diff --quiet --no-ext-diff "$old" "$SHA" -- "$s" 2>/dev/null || continue
             printf '%s\n' "$s" >> "$d/carried" || return 0
         done < "$d/unchanged"
         [ -s "$d/carried" ] || continue

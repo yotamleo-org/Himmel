@@ -205,11 +205,28 @@ s17_at "$S17_H3"
 contains "19 B6c: a ruled SKIP cannot carry" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
 
 S17_OMIT="$tmp/s17-omit.sh"
-printf "#!/usr/bin/env bash\n[ \"\$1\" != %q ] || exit 0\nexec bash %q \"\$@\"\n" "$S17_H3..$S17_H4" "$S17_REAL" > "$S17_OMIT"
+S17_OMITTED="$tmp/s17-omitted"
+printf "#!/usr/bin/env bash\nif [ \"\$1\" = %q ]; then : > %q; exit 0; fi\nexec bash %q \"\$@\"\n" \
+    "$S17_H3..$S17_H4" "$S17_OMITTED" "$S17_REAL" > "$S17_OMIT"
 s17_clear; S17_ROLLUP='[]'; S17_LP="[\"$S17_A\"]"
 S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H3" S17_LP="[\"$S17_B\"]" s17_row_json)
 S17_REAL="$S17_OMIT" s17_at "$S17_H4"
+check "19 B6d: the delta selector returned an empty list for the expected range" "$([ -f "$S17_OMITTED" ] && printf yes)" yes
 contains "19 B6d: a changed suite cannot carry even if the delta selector omits it" "$(line17 "$out")" "[FAIL] 19. suite evidence: 1 suite(s) proven nowhere: $S17_B"
+
+S17_CARRY_SELECTOR="$tmp/s17-carry-selector.sh"
+S17_CARRY_CALLS="$tmp/s17-carry-calls"
+S17_CARRY_FIFO="$tmp/s17-carry-wait"
+: > "$S17_CARRY_CALLS"
+mkfifo "$S17_CARRY_FIFO"
+printf "#!/usr/bin/env bash\ncase \"\$1\" in %q|%q) printf '%%s\\n' \"\$1\" >> %q; read -r unused < %q;; esac\nexec bash %q \"\$@\"\n" \
+    "$S17_H1..$S17_H3" "$S17_H2..$S17_H3" "$S17_CARRY_CALLS" "$S17_CARRY_FIFO" "$S17_REAL" > "$S17_CARRY_SELECTOR"
+s17_clear; READY_CHECK_ITEM19_BOUND=3; STUB_MANIFEST_DIR="$S17_MAN_AB"
+S17_ROWS_PRE=$(S17_ROW_HEAD="$S17_H1" S17_LP="[\"$S17_A\"]" s17_row_json
+               S17_ROW_HEAD="$S17_H2" S17_LP="[\"$S17_B\"]" s17_row_json)
+S17_REAL="$S17_CARRY_SELECTOR" s17_at "$S17_H3"
+check "19 B6f: one stalled ancestor spends the shared carry budget" "$(wc -l < "$S17_CARRY_CALLS" | tr -d ' ')" 1
+contains "19 B6f: after carry times out CI proof still counts" "$(line17 "$out")" "[PASS] 19. suite evidence: 2 impacted, 2 from CI run 555, 0 local"
 git -C "$S17R" checkout -q "$S17_H1"
 
 # shellcheck source=scripts/lib/timeout-bin.sh
