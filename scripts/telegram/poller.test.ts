@@ -4583,7 +4583,7 @@ import type { ClipRun } from "./reply-chat";
 
 function clipRoute(takeCode: boolean) {
   const calls: string[] = []; const gated: string[] = [];
-  const root = mkdtempSync(join(tmpdir(), "clip-afk-"));
+  const root = join(tmpdir(), "clip-afk-no-such-root");
   const clip: ClipRun = async (_a, text) => { calls.push(text); return { code: 0, out: "", title: "t" }; };
   const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: (m) => { gated.push(m.text); return takeCode && m.text === "123456"; } };
   const gate = { authorize: () => true, reply: async () => {} };
@@ -4597,8 +4597,9 @@ function clipRoute(takeCode: boolean) {
 }
 
 test("an away-sudo code typed into the clippings chat is consumed by the gate and not saved as a clipping", async () => {
-  const { route, msg, calls } = clipRoute(true);
+  const { route, msg, calls, gated } = clipRoute(true);
   expect(await route(msg("123456"))).toBe(true);
+  expect(gated).toEqual(["123456"]);
   expect(calls).toEqual([]);
 });
 
