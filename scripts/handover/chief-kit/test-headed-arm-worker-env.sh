@@ -338,10 +338,10 @@ not_contains "W16 ... and propagates no effort flag" "$out" "WORKER_SESSION_EFFO
 out="$(WORKER_SESSION_EFFORT_FLAG=stale HIMMEL_ROUTE_EFFORT_FIELD=stale HIMMEL_ROUTE_TRUST=stale HIMMEL_ROUTE_CLASS=stale HIMMEL_ROUTE_TICKET=stale HIMMEL_ROUTE_LEG=stale WORKER_SESSION_EFFORT=high dry)"
 contains "W16 a stale flag inherited from a worker is replaced by the fresh one" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
 not_contains "W16 ... and no stale value survives" "$out" "=stale"
-rc=0; out="$(WORKER_SESSION_EFFORT=medium HOME="$HOME" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-worker some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1)" || rc=$?
+rc=0; out="$(WORKER_SESSION_EFFORT=medium HOME="$HOME" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-worker some/doc.md "$T/nosig" 99999999999 "$T/worker.log" claude-sonnet-5-5 2>&1)" || rc=$?
 contains "W16 a profiled launch also propagates the flag" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
 printf '{"env":{"CLAUDE_CODE_EFFORT_LEVEL":"high"}}\n' >"$HOME/.claude/settings.json"
-out="$(WORKER_SESSION_EFFORT=medium bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-worker some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5-5 2>&1)"
+out="$(WORKER_SESSION_EFFORT=medium bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-worker some/doc.md "$T/nosig" 99999999999 "$T/worker.log" claude-sonnet-5-5 2>&1)"
 contains "W16 a user env pin under a profiled launch is reported as overridden by the empty key" "$out" "overrides that pin"
 out="$(WORKER_SESSION_EFFORT=medium dry)"
 contains "W16 a --no-profile launch keeps today's pin warning" "$out" "overrides the asked effort=medium"
