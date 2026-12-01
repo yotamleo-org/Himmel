@@ -72,6 +72,7 @@ eval "$(sed -n '/^tick_read_text() {$/,/^}$/p' "$SUT")"
 root="$W/handover"
 printf '7\n\n' > "$W/handover/inbox/.cursor/T1"
 printf 'outside\n' > "$W/outside.txt"
+printf 'outside\n' > "$W/handover/outside.txt"
 tick_read_text got "$W/handover/inbox/.cursor/T1"; rc_in=$?
 same 'tick_read_text reads a file under the inbox without its trailing newlines' "$rc_in:$got" '0:7'
 tick_read_text got2 "$W/outside.txt"; rc_out=$?
