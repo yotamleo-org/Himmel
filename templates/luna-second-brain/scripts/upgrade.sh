@@ -591,6 +591,12 @@ has_local_edit() {
     return 1
 }
 
+own_root_claude() {
+    [ "$1" = CLAUDE.md ] && [ -f "$2" ] || return 1
+    ! snapshot_sha "$1" >/dev/null || return 1
+    ! grep -q -- '-m pre_commit install' "$2"
+}
+
 # ---------------------------------------------------------------------------
 # Per-file classification. Returns one of:
 #   overwrite | jsonmerge | skipexists | threeway | report | skip
@@ -1196,6 +1202,9 @@ process() {
                         # of keeping it silently forever.
                         plan_row KEEP-MINE "$rel" " (kept — not overwritten; decision recorded)"
                         [ "$execute" = 1 ] && record_kept "$rel" "$src_sha"
+                    elif own_root_claude "$rel" "$dst"; then
+                        plan_row LOCAL-EDIT "$rel" " (your own root CLAUDE.md — NOT overwritten; move its rules to _CLAUDE.md and copy the template's CLAUDE.md over it, or re-run with --keep CLAUDE.md)"
+                        n_local_edit=$((n_local_edit+1))
                     elif has_local_edit "$rel" "$dst" "$((1 - execute))" || [ -n "$prior_kept" ]; then
                         if [ -n "$prior_kept" ] && [ "$execute" = 0 ]; then
                             echo "  kept previously against $prior_kept, but the template now ships $src_sha — re-run with --keep $rel to renew the keep, or take the template's update"

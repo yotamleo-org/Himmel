@@ -106,6 +106,38 @@ EOF
   return 0
 }
 
+_unstage_pr_lane() {
+  local hook="$REPO_ROOT/scripts/hooks/check-pr-lane-staged.sh" lane churn list p names="" rc=0
+  local -a held=()
+  [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || return 0
+  [ -f "$hook" ] && grep -q 'id: pr-lane-isolation' "$REPO_ROOT/.pre-commit-config.yaml" 2>/dev/null || return 0
+  ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || return 0
+  ! git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1 || return 0
+  lane="$(sed -n "s/^lane='\(.*\)'\$/\1/p" "$hook")"
+  churn="$(sed -n "s/^churn='\(.*\)'\$/\1/p" "$hook")"
+  [ -n "$lane" ] && [ -n "$churn" ] || return 0
+  list="$(mktemp "${TMPDIR:-/tmp}/vault-lane.XXXXXX")" || return 1
+  git diff --cached --name-only --no-renames -z >"$list" || { rm -f "$list"; return 1; }
+  while IFS= read -r -d '' p; do
+    if [[ "$p" =~ $lane ]] && ! [[ "$p" =~ $churn ]]; then
+      held+=("$p")
+      case "$p" in *[[:cntrl:]]*) p="$(printf '%q' "$p")" ;; esac
+      names="${names:+$names, }$p"
+    fi
+  done <"$list"
+  if [ -n "$names" ]; then
+    printf '%s\0' "${held[@]}" >"$list" &&
+      git --literal-pathspecs reset -q --pathspec-from-file="$list" --pathspec-file-nul || rc=1
+    [ "$rc" -ne 0 ] || log "left unstaged on main (PR lane, commit these on a branch): $names" >&2
+  fi
+  rm -f "$list"
+  return "$rc"
+}
+_stage_all() { git add -A && _unstage_pr_lane; }
+_nothing_staged() {
+  git diff --cached --quiet && ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1
+}
+
 # Called with the refused commit's captured output. Records the episode's start,
 # and once it is older than the threshold alerts through LUNA_VAULT_ALERT_CMD.
 _stall_note() {
@@ -196,9 +228,14 @@ if [ ! -f "$REPO_ROOT/.single-writer" ]; then
 fi
 
 # Stage the whole vault — its content is the product.
-if ! git add -A; then
-  log "git add -A failed — NOT committing or pushing." >&2
+if ! _stage_all; then
+  log "staging failed — NOT committing or pushing." >&2
   exit 1
+fi
+if _nothing_staged; then
+  _stall_clear
+  log "nothing to commit outside the PR lane — no-op."
+  exit 0
 fi
 
 # Commit THROUGH pre-commit (NEVER --no-verify): the gitleaks/secret hooks are
@@ -227,9 +264,12 @@ if ! _commit; then
     exit 0
   fi
   # A hook auto-fixed files — re-stage and retry once.
-  git add -A
+  if ! _stage_all; then
+    log "staging failed — NOT committing or pushing." >&2
+    exit 1
+  fi
   if ! _commit; then
-    if [ -z "$(git status --porcelain)" ]; then
+    if _nothing_staged; then
       _stall_clear
       log "nothing to commit after retry — no-op."
       exit 0
@@ -237,7 +277,7 @@ if ! _commit; then
     # Tool state only (a browser profile)? Quarantine it and commit the rest, once.
     _blocked=1
     if _heal_tool_state "$_commit_out"; then
-      if [ -z "$(git status --porcelain)" ]; then
+      if _nothing_staged; then
         _stall_clear
         log "nothing left to commit after the quarantine — no-op."
         exit 0

@@ -185,6 +185,12 @@ out="$(HIMMEL_DOCTOR_C3_NOW=$(( $(date +%s) + 7200 )) c3_run "$t")"
 if grepq "$out" 'WARN C3-luna' && grepq "$out" -F 'commit it' && ! grepq "$out" -F 'do not hand-commit' && ! grepq "$out" -F 'sync is stuck'; then pass "C3 local-only -> commit it"; else fail "C3 local-only -> $(printf '%s' "$out" | grep -A2 C3)"; fi
 rm -rf "$t"
 
+echo "== C3: the local-only remedy sends a PR-lane path to a branch, never add -A =="
+t="$(mktemp -d "${TMPDIR:-/tmp}/doctor-c3.XXXXXX")" || exit 1; c3_vault "$t"; echo dirty > "$v/note.md"
+out="$(HIMMEL_DOCTOR_C3_NOW=$(( $(date +%s) + 7200 )) c3_run "$t")"
+if grepq "$out" -F 'PR-lane' && grepq "$out" -F 'git switch -c' && ! grepq "$out" -F 'git add -A'; then pass "C3 local-only remedy -> branch for PR-lane paths"; else fail "C3 local-only branch remedy -> $(printf '%s' "$out" | grep -A2 C3)"; fi
+rm -rf "$t"
+
 echo "== C3: the local-only remedy names the opt-in key and the real arm command =="
 t="$(mktemp -d "${TMPDIR:-/tmp}/doctor-c3.XXXXXX")" || exit 1; c3_vault "$t"; echo dirty > "$v/note.md"
 out="$(HIMMEL_DOCTOR_C3_NOW=$(( $(date +%s) + 7200 )) c3_run "$t")"

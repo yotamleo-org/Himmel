@@ -75,6 +75,8 @@ make_vault() {
   cp "$TEMPLATE_ROOT/README.md" "$TEMPLATE_ROOT/_CLAUDE.md" \
     "$TEMPLATE_ROOT/index.md" "$TEMPLATE_ROOT/log.md" "$TEMPLATE_ROOT/Welcome.md" "$v/"
   cp -r "$TEMPLATE_ROOT/scripts" "$v/scripts"
+  cp -r "$TEMPLATE_ROOT/.obsidian" "$TEMPLATE_ROOT/docs" "$v/"
+  cp "$TEMPLATE_ROOT/CLAUDE.md" "$TEMPLATE_ROOT/AGENTS.md" "$v/"
   mkdir -p "$v"/00-Inbox "$v"/10-Projects "$v"/20-Areas "$v"/30-Resources \
     "$v"/40-Archive "$v"/50-Journal "$v"/60-Maps "$v"/_Templates
 }
@@ -563,6 +565,80 @@ UNEXCLUDED_FIXTURE
     (cd "$VG" && git ls-files --error-unmatch -- "00-Inbox/$heb") >/dev/null 2>&1
     assert_ok "H4 Hebrew .txt is tracked in the committed tree" "$?"
   fi
+fi
+
+VI="$TMP/lane"
+make_vault "$VI"
+run_setup "$VI"
+autosync_in() { (cd "$1" && LUNA_VAULT_AUTOSYNC=1 bash "$1/scripts/vault-autosync.sh") 2>&1; }
+if [ ! -f "$VI/.git/hooks/pre-commit" ]; then
+  echo "SKIP I — .git/hooks/pre-commit absent (Precondition B)"
+else
+  assert_eq "I1 the scaffold commit leaves no PR-lane path untracked (plugin data.json aside)" "" \
+    "$(git_in "$VI" status --porcelain -uall -- .obsidian docs _Templates CLAUDE.md _CLAUDE.md .gitignore | grep -v '/data\.json$')"
+  BARE_I="$TMP/lane-bare.git"
+  git init --bare -b main "$BARE_I" >/dev/null 2>&1
+  git_in "$VI" remote add origin "$BARE_I"
+  printf 'first note\n' >"$VI/00-Inbox/i1.md"
+  i_out=$(autosync_in "$VI"); i_rc=$?
+  assert_ok "I2 a freshly scaffolded vault autosyncs" "$i_rc"
+  assert_eq "I2b its note is committed" "1" "$(git_in "$VI" ls-files -- 00-Inbox/i1.md | grep -c i1)"
+
+  printf 'local edit\n' >>"$VI/docs/contributing.md"
+  printf '[]\n' >"$VI/.obsidian/community-plugins.json"
+  printf 'probe\n' >"$VI/docs/probe new.md"
+  printf 'second note\n' >"$VI/00-Inbox/i2.md"
+  i_out=$(autosync_in "$VI"); i_rc=$?
+  assert_ok "I3 dirty PR-lane paths do not stall autosync" "$i_rc"
+  assert_eq "I3b the commit holds the note and no PR-lane path" "00-Inbox/i2.md" "$(git_in "$VI" show --name-only --format= HEAD)"
+  for i_p in docs/contributing.md "docs/probe new.md" .obsidian/community-plugins.json; do
+    case "$i_out" in *"PR lane"*"$i_p"*) pass "I3c the run names $i_p" ;; *) fail "I3c the run names $i_p" "got: $i_out" ;; esac
+  done
+  assert_eq "I3d the lane edits stay on disk, unstaged" "3" \
+    "$(git_in "$VI" status --porcelain -- docs .obsidian/community-plugins.json | grep -c '^[ ?][M?] ')"
+  assert_eq "I3e the content commit was pushed" "$(git_in "$VI" rev-parse HEAD)" "$(git_in "$BARE_I" rev-parse main 2>/dev/null)"
+
+  i_before=$(git_in "$VI" rev-parse HEAD)
+  i_out=$(autosync_in "$VI"); i_rc=$?
+  assert_ok "I4 only PR-lane paths dirty: exit 0" "$i_rc"
+  assert_eq "I4b only PR-lane paths dirty: no commit" "$i_before" "$(git_in "$VI" rev-parse HEAD)"
+  assert_eq "I4c only PR-lane paths dirty: no stall episode" "no" "$(yn "$([ -f "$VI/.git/vault-autosync-stall" ] && echo 0 || echo 1)")"
+  case "$i_out" in *"PR lane"*docs/contributing.md*) pass "I4d only PR-lane paths dirty: they are named" ;; *) fail "I4d only PR-lane paths dirty: they are named" "got: $i_out" ;; esac
+
+  git_in "$VI" checkout -q -- docs .obsidian
+  rm -f "$VI/docs/probe new.md"
+  git_in "$VI" switch -q -c side
+  printf 'from side\n' >"$VI/docs/side.md"
+  git_in "$VI" add docs/side.md && git_in "$VI" commit -q -m "chore: side docs"
+  git_in "$VI" switch -q main
+  git_in "$VI" merge -q --no-ff --no-commit side >/dev/null 2>&1
+  autosync_in "$VI" >/dev/null; i_rc=$?
+  assert_nz "I5 a merge in progress is left to the hook" "$i_rc"
+  assert_eq "I5b the merged PR-lane change stays staged" "docs/side.md" "$(git_in "$VI" diff --cached --name-only)"
+  git_in "$VI" merge --abort
+fi
+
+VR="$TMP/recover"
+make_vault "$VR"
+printf '[user]\n\tuseConfigOnly = true\n' >"$TMP/gitconfig-noident"
+r_out=$( (cd "$VR" && env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL -u EMAIL \
+  GIT_CONFIG_GLOBAL="$TMP/gitconfig-noident" HANDOVER_DIR="$VR/handovers" bash "$VR/scripts/setup.sh") 2>&1 )
+if [ ! -f "$VR/.git/hooks/pre-commit" ]; then
+  echo "SKIP I6 — .git/hooks/pre-commit absent (Precondition B)"
+else
+  r_cmd=$(printf '%s\n' "$r_out" | sed -n "s/^      Then run: //p")
+  case "$r_cmd" in *"git commit"*) pass "I6a setup prints a recovery command" ;; *) fail "I6a setup prints a recovery command" "got: $r_out" ;; esac
+  (cd "$VR" && eval "${r_cmd:-false}") >/dev/null 2>&1
+  assert_ok "I6b the printed recovery commits the scaffold through the hooks" "$?"
+  git_in "$VR" rev-parse --verify -q HEAD >/dev/null
+  assert_ok "I6c HEAD exists after the recovery" "$?"
+fi
+
+SKILL_MD="$TEMPLATE_ROOT/../../marketplace/plugins/obsidian-triage/skills/luna-upgrade/SKILL.md"
+if [ -f "$SKILL_MD" ]; then
+  step7=$(sed -n '/^## Step 7/,/^## Exit codes/p' "$SKILL_MD")
+  case "$step7" in *"add -A"*"&&"*commit*) fail "I7a the runbook's commit step never runs add -A then commit" "it does" ;; *) pass "I7a the runbook's commit step never runs add -A then commit" ;; esac
+  case "$step7" in *"switch -c"*) pass "I7b the runbook commits on a branch" ;; *) fail "I7b the runbook commits on a branch" "no 'switch -c' in Step 7" ;; esac
 fi
 
 echo ""

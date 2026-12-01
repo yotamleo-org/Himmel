@@ -155,11 +155,27 @@ that gap:
 [ -f "$VAULT/.single-writer" ] && [ -n "$(git -C "$VAULT" status --porcelain)" ] && echo offer
 ```
 
-If both hold, OFFER to commit (operator confirms — do not auto-commit):
+If both hold, OFFER to commit (operator confirms — do not auto-commit). The
+upgrade writes PR-lane files (`CLAUDE.md`, `_CLAUDE.md`, `docs/`, `.gitignore`,
+`.obsidian/`), which the vault's `pr-lane-isolation` hook refuses on `main`, so
+commit on a branch. Stage only the paths the plan wrote or merged, plus
+`.vault-template.json`, each named: never the whole tree, so unsaved notes stay
+on `main`.
 
 ```bash
-git -C "$VAULT" add -A && git -C "$VAULT" commit -m "chore: luna vault upgrade → template vX.Y.Z"
+git -C "$VAULT" switch -c chore/luna-upgrade-vX.Y.Z \
+  && git -C "$VAULT" add -- .vault-template.json <each path the plan wrote or merged> \
+  && git -C "$VAULT" commit -m "chore: luna vault upgrade → template vX.Y.Z"
 ```
+
+Run it in one go: the autosync commits whatever branch is checked out. On Linux
+with the sweeper armed, run it under
+`flock "$(git -C "$VAULT" rev-parse --absolute-git-dir)/vault-writer.lock"`.
+
+`main` shows the old files until the branch is merged, so finish now:
+- **No remote:** `git -C "$VAULT" switch main && git -C "$VAULT" merge --no-ff chore/luna-upgrade-vX.Y.Z`
+- **With a remote:** push the branch, open a PR, then switch back to `main` and
+  pull once it merges.
 
 If the vault is not single-writer (no `.single-writer`), do NOT offer — those
 vaults gate vault writes through a PR lane; just tell the operator the upgrade

@@ -8,6 +8,13 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.131] — 2026-12-01
+
+### Fixed
+- On `main`, the autosync leaves the paths `pr-lane-isolation` refuses unstaged, names them in its log and commits the rest, so one of them no longer holds back every note. A merge in progress is left alone.
+- `setup.sh` commits `.obsidian/` (plugin `data.json` aside) in the scaffold, so a fresh vault can autosync, and the recovery it prints after a failed scaffold commit now passes the hooks.
+- An upgrade no longer overwrites a root `CLAUDE.md` you wrote yourself: one with no template record and without the old scaffold's installer command is withheld, to be moved into `_CLAUDE.md` or kept with `--keep CLAUDE.md`.
+
 ## [0.4.130] — 2026-12-01
 
 ### Fixed
