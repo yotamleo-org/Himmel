@@ -4552,8 +4552,8 @@ unparseable payload.
 
 ### Lane capability grants
 
-`scripts/hooks/block-terminal-write-fence.sh` (the Codex Bash chain) denies a
-push, a PR and a network fetch. The operator can lift **one exact command
+`scripts/hooks/block-terminal-write-fence.sh` (the Codex Bash chain and the
+Antigravity `run_command` chain) denies a push, a PR and a network fetch. The operator can lift **one exact command
 shape** of each for a non-Claude lane. Default off: with no `lane_grants` key a
 lane is denied exactly what it was denied before. The operator edits the file by
 hand; there is no `himmelctl config set` verb.
@@ -4571,10 +4571,22 @@ the same file, the file and its directory are not symlinks, are owned by you and
 are not group- or world-writable, and the file is one JSON object of the right
 types. `git-push-branch` and `gh-pr-create` also need `lane_grants_origin`.
 
-**The Codex lane only, so far.** `.codex/codex-hook-adapter.sh` writes
-`himmel_lane: "codex"` into the payload, over whatever it held. No environment
+**The Codex and Antigravity lanes.** `.codex/codex-hook-adapter.sh` writes
+`himmel_lane: "codex"` into the payload, over whatever it held.
+`scripts/hooks/antigravity-hook-adapter.sh` writes `himmel_lane: "antigravity"`
+into its `run_command` payload and denies the call if it cannot. It names the
+lane only when the call's arguments are within `CommandLine`,
+`WaitMsBeforeAsync` and `toolSummary`; any other argument (a per-call directory
+would be one) leaves the lane unnamed, so no grant applies. No environment
 variable names a lane, and a Claude payload never carries the key. The
-`antigravity` name is read but nothing sets it yet. A grant lifts the hook, not a
+Antigravity chain also runs `check-cr-marker-on-pr-create.sh` and
+`block-fork-sync-pr.sh`, so a granted `gh pr create` meets the same review marker
+and fork-sync checks as on Codex. In a salus (patient-data) scope
+`block-agy-salus-egress.sh` refuses a push and a `gh pr create`, however many
+blanks or tabs separate the words, whatever the grant says. Naming the
+lane also makes `net-read` grantable on Antigravity: default off, the operator's
+own switch, the same one shape and host lists as on Codex. The T3 PR tools stay
+refused; a grant opens only the shell shape. A grant lifts the hook, not a
 sandbox. On the Codex **exec lane** the `workspace-write` sandbox keeps the
 network off and the checkout's git directory read-only, so a granted push or
 fetch still fails there. A full-access T3 Codex thread runs `dangerFullAccess`,
@@ -4595,7 +4607,8 @@ naming the pinned repo, no `remote.origin.push` and no mirror mode.
 
 **Scope.** A grant acts only on work inside the checkout the adapter resolves:
 the checkout holding `.codex` for Codex (the himmel checkout, or a
-himmel-adopter project). The payload cwd and `CLAUDE_PROJECT_DIR` must resolve
+himmel-adopter project), and the himmel primary checkout the Antigravity adapter
+resolves. The payload cwd and `CLAUDE_PROJECT_DIR` must resolve
 to the same primary checkout.
 
 **Fetch host lists** narrow `net-read` for one lane:

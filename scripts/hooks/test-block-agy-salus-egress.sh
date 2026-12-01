@@ -158,6 +158,43 @@ for cmd in "curly x" "scpx y" "git remotes"; do
     if [ "$rc" -eq 0 ]; then ok "U1 near miss '$cmd': the vault floor allows"; else bad "U1 near miss '$cmd': the vault floor gave rc=$rc"; fi
 done
 
+echo "== U8 every spelling the push and PR grants accept is refused in a salus scope =="
+G="$TMP/grant"; GHOME="$G/home"
+mkdir -p "$GHOME/.himmel"; chmod 700 "$GHOME/.himmel"
+git init -q -b main "$G/primary"
+git -C "$G/primary" -c user.email=t@t -c user.name=t commit -q --allow-empty -m init
+git -C "$G/primary" remote add origin 'https://github.com/acme/fixture.git'
+git -C "$G/primary" worktree add -q -b feat/x "$G/wt"
+printf '%s\n' '{"lane_grants":{"antigravity":["git-push-branch","gh-pr-create"]},"lane_grants_origin":"github.com/acme/fixture"}' > "$GHOME/.himmel/config.json"
+chmod 600 "$GHOME/.himmel/config.json"
+# shellcheck disable=SC2016
+granted_as() {
+    jq -cn --arg c "$1" --arg d "$G/wt" '{tool_name:"Bash",tool_input:{command:$c},cwd:$d,himmel_lane:"antigravity"}' |
+        env HOME="$GHOME" XDG_CONFIG_HOME="$GHOME/.config" HIMMEL_POLICY_FOLLOWS_HOME=1 CLAUDE_PROJECT_DIR="$G/primary" \
+            bash -c '. "$1/load-dotenv.sh"; . "$1/nwo.sh"; . "$1/../guardrails/lib.sh"; . "$1/lane-grants.sh"; lane_grant_shape "$(cat)"' _ "$HOOKS/../lib"
+}
+u8() {
+    local label="$1" cap="$2" cmd="$3" got
+    got="$(granted_as "$cmd")" || got=""
+    if [ "$got" = "$cap" ]; then ok "U8 $label: the grant accepts it"; else bad "U8 $label: the grant gave '$got', want $cap"; fi
+    expect_rc "U8 $label: refused, salus cwd" 2 "$HOOK" "$(hook_payload Bash "$cmd" "$SALUS_VAULT")"
+    expect_rc "U8 $label: refused, salus workspace path" 2 "$HOOK" "$(hook_payload Bash "$cmd" "$PLAIN_DIR" "[\"$SALUS_VAULT\"]")"
+}
+TAB="$(printf '\t')"
+for sep in one:' ' two:'  ' tab:"$TAB" mixed:" $TAB "; do
+    n="${sep%%:*}"; s="${sep#*:}"
+    u8 "push, $n blank" git-push-branch "git${s}push origin feat/x"
+    u8 "push -u, $n blank" git-push-branch "git${s}push -u origin feat/x"
+    u8 "push --set-upstream, $n blank" git-push-branch "git${s}push --set-upstream origin feat/x"
+    u8 "pr create, $n blank after gh" gh-pr-create "gh${s}pr create --head feat/x --title T"
+    u8 "pr create, $n blank after pr" gh-pr-create "gh pr${s}create --head feat/x --title T"
+done
+u8 "push, leading blanks" git-push-branch " $TAB git push origin feat/x"
+u8 "pr create, leading blanks" gh-pr-create " $TAB gh pr create --head feat/x --title T"
+u8 "pr create, short flags and a body" gh-pr-create "gh pr create -H feat/x -t T -b B"
+expect_rc "U8 control: gh pr view is allowed in a salus cwd" 0 "$HOOK" "$(hook_payload Bash 'gh pr view 1' "$SALUS_VAULT")"
+expect_rc "U8 control: gh pr create in a plain cwd is allowed" 0 "$HOOK" "$(hook_payload Bash 'gh  pr create --head feat/x --title T' "$PLAIN_DIR")"
+
 echo "== U2b the egress matrix still rules salus x google-antigravity (I11) =="
 u2b_check() {
     node --input-type=module -e '
