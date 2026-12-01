@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export context-enriched, leak-free code-review training and evaluation splits."""
+"""Write local CR datasets; refuse remote export of unproven ledger claim prose."""
 
 import argparse
 import collections
@@ -654,7 +654,7 @@ def export_dataset(
     out_dir,
     run_gitleaks=True,
 ):
-    """Export PR-clustered, context-aware CR datasets and sanitized Colab JSONL splits."""
+    """Write enriched local splits, then reject claims without proven egress authorization."""
     if not os.path.isfile(ledger_path):
         raise ExportError(f"CR ledger not found: {ledger_path}")
 
@@ -875,18 +875,12 @@ def export_dataset(
         os.unlink(stale_manifest)
     if os.path.isdir(final_colab_dir):
         shutil.rmtree(final_colab_dir)
-    colab_dir = tempfile.mkdtemp(prefix=".colab_export.", dir=out_dir)
-
     split_counts = {"train": 0, "val": 0, "test_pr": 0}
     rationale_split_counts = {"train": 0, "val": 0, "test_pr": 0}
     tier_counts = collections.Counter()
 
     local_handles = {
         sp: open(os.path.join(out_dir, f"{sp}.jsonl"), "w", encoding="utf-8")
-        for sp in ("train", "val", "test_pr")
-    }
-    colab_handles = {
-        sp: open(os.path.join(colab_dir, f"{sp}.jsonl"), "w", encoding="utf-8")
         for sp in ("train", "val", "test_pr")
     }
     try:
@@ -898,29 +892,22 @@ def export_dataset(
             tier_counts[rec["label_tier"]] += 1
             local_handles[sp].write(json.dumps(rec, ensure_ascii=False) + "\n")
 
-            sanitized_colab_row = {
-                "row_id": rec["row_id"],
-                "split": sp,
-                "group_id": rec["group_id"],
-                "file_path": rec["file_path"],
-                "line": rec["line"],
-                "claim_text": rec["claim_text"],
-                "diff_hunk": rec["diff_hunk"],
-                "surrounding_context": rec["surrounding_context"],
-                "label": rec["label"],
-                "strict_defect_label": rec["strict_defect_label"],
-                "label_tier": rec["label_tier"],
-                "rationale_backed": rec["rationale_backed"],
-            }
-            colab_handles[sp].write(json.dumps(sanitized_colab_row, ensure_ascii=False) + "\n")
-    except BaseException:
-        shutil.rmtree(colab_dir, ignore_errors=True)
-        raise
     finally:
-        for fh in list(local_handles.values()) + list(colab_handles.values()):
+        for fh in local_handles.values():
             fh.close()
 
+    if exported:
+        raise ExportError(
+            "Colab export refused: unproven claim prose in the private ledger; "
+            "local enriched splits were written and must stay local. "
+            "An allowed citation path and a secret scan do not authorize claim egress."
+        )
+
+    colab_dir = tempfile.mkdtemp(prefix=".colab_export.", dir=out_dir)
     try:
+        for sp in ("train", "val", "test_pr"):
+            with open(os.path.join(colab_dir, f"{sp}.jsonl"), "w", encoding="utf-8"):
+                pass
         if run_gitleaks:
             run_gitleaks_check(colab_dir)
         os.replace(colab_dir, final_colab_dir)
