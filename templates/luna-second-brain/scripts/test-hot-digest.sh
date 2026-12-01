@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Tests for scripts/hot-digest.sh: the clip pipeline rewrites ONLY the
-# "## Pipeline Digest" section of hot.md; the agent-owned "## Active Context"
-# section stays byte-identical.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

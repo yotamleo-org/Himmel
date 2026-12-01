@@ -8,7 +8,7 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.129] — 2026-12-01
+## [0.4.130] — 2026-12-01
 
 ### Fixed
 - A vault's root `CLAUDE.md` is now a short pointer the template owns, so `/luna-upgrade` replaces a stale one that told agents to run the stock pre-commit installer. That installer's stash rolls back other sessions' unsaved work; the pointer names `scripts/hooks/install-nostash-hooks.sh` instead.

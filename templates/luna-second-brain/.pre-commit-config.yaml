@@ -109,10 +109,6 @@ repos:
         always_run: true
         stages: [pre-commit]
 
-      # PR-lane paths stay refused on main even with a .single-writer marker,
-      # which only exempts worktree-isolation above. The wrapper reads the
-      # staged diff itself so deletions and moves are checked, and vault
-      # content paths never match, so they keep committing to main.
       - id: pr-lane-isolation
         name: PR-lane isolation (refuse PR-lane paths on main)
         language: system

@@ -1,28 +1,4 @@
 #!/usr/bin/env bash
-# Pre-commit gate: refuse commits on `main` that touch PR-lane paths.
-#
-# Portable export of himmel's worktree-isolation posture for two-lane repos
-# like luna (isolation is structurally enforced in himmel;
-# other repos relied on prose). Consumed via pre-commit's remote-repo
-# mechanism: the consuming repo references himmel in .pre-commit-config.yaml
-# and scopes this hook with a `files:` regex listing its PR-lane paths.
-# pre-commit then invokes this script ONLY when a staged file matches,
-# passing the matched filenames as args:
-#   - on a feature branch         -> allow (lane rule satisfied via PR flow)
-#   - on main, PR-lane file(s)    -> block (structural change needs a PR)
-#   - on main, no matching files  -> hook not invoked at all (vault-content /
-#     plugin-lane commits to main pass untouched)
-# With no `files:` filter in the consuming config, every staged file matches
-# and the gate degrades to full isolation (block all commits on main, with
-# the offending paths listed).
-#
-# Predicate sourced from scripts/guardrails/lib.sh, same as the sibling
-# check-worktree-isolation.sh. This works when consumed remotely because
-# pre-commit clones the ENTIRE hook repo into its cache, so SCRIPT_DIR-
-# relative paths resolve inside that clone while CWD stays the consuming
-# repo's root (which is the git state `is_on_main` reads).
-#
-# Consumer snippet + luna's concrete PR-lane regex: docs/luna/pr-lane-guard.md.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
