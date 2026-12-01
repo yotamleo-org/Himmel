@@ -12,6 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 SEP = "\x1f"
 
@@ -867,16 +868,14 @@ def export_dataset(
 
     os.makedirs(out_dir, exist_ok=True)
     final_colab_dir = os.path.join(out_dir, "colab_export")
-    colab_dir = os.path.join(out_dir, ".colab_export.staging")
     stale_manifest = os.path.join(out_dir, "manifest.json")
+    if os.path.islink(final_colab_dir):
+        raise ExportError(f"refusing symlinked export directory: {final_colab_dir}")
     if os.path.isfile(stale_manifest):
         os.unlink(stale_manifest)
-    for stale_dir in (final_colab_dir, colab_dir):
-        if os.path.islink(stale_dir):
-            raise ExportError(f"refusing symlinked export directory: {stale_dir}")
-        if os.path.isdir(stale_dir):
-            shutil.rmtree(stale_dir)
-    os.makedirs(colab_dir)
+    if os.path.isdir(final_colab_dir):
+        shutil.rmtree(final_colab_dir)
+    colab_dir = tempfile.mkdtemp(prefix=".colab_export.", dir=out_dir)
 
     split_counts = {"train": 0, "val": 0, "test_pr": 0}
     rationale_split_counts = {"train": 0, "val": 0, "test_pr": 0}
@@ -914,6 +913,9 @@ def export_dataset(
                 "rationale_backed": rec["rationale_backed"],
             }
             colab_handles[sp].write(json.dumps(sanitized_colab_row, ensure_ascii=False) + "\n")
+    except BaseException:
+        shutil.rmtree(colab_dir, ignore_errors=True)
+        raise
     finally:
         for fh in list(local_handles.values()) + list(colab_handles.values()):
             fh.close()

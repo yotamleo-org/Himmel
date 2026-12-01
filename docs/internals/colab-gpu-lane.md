@@ -20,7 +20,7 @@ The lane separates offline GPU model training from zero-network, zero-VRAM local
   - During European night (`00:00–07:00 CET`, US peak), `G4` and standard `A100` pools frequently return `Precondition check failed.`; `ColabRuntimeSession` automatically falls back across `L4`, `T4`, and `SHAPE_HIGHMEM` pools.
 - **Zero-Bleed Runtime Teardown:**
   - Always wrap remote GPU work in `ColabRuntimeSession`, which journals active runtime IDs under `~/.himmel/state/colab-active-runtimes.json`, reaps dead-PID orphans it journaled before provisioning, and in `finally:` deletes its own runtime and fails if any other runtime is still active.
-  - Orphan reaping deletes only runtime ids recorded in the lane's own journal. Normal teardown deletes the session's own in-memory runtime id (recorded in the journal once create returns it). If other runtimes remain active, teardown fails and names each id without deleting it; a dead journal entry that never recorded a runtime id is reported on stderr and kept, never reaped by guess.
+  - Orphan reaping deletes only runtime ids recorded in the lane's own journal. Normal teardown deletes the session's own in-memory runtime id (recorded in the journal once create returns it). If the session acquired a runtime id and other runtimes remain active (with `verify_zero_active` on, the default), teardown fails and names each id without deleting it; a dead journal entry that never recorded a runtime id is reported on stderr and kept, never reaped by guess.
   - Post-job verification:
 
 ```bash

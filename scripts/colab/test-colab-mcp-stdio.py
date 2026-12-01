@@ -589,7 +589,7 @@ class TestRoundOneFixes(unittest.TestCase):
         with self.assertRaises(self.bridge.ColabMcpError):
             sess.list_runtimes()
 
-    def _fake_session(self, inventory, state_entries):
+    def _fake_session(self, inventory, state_entries, delete_noop=False, create_error=None):
         bridge = self.bridge
         deleted = []
 
@@ -597,9 +597,12 @@ class TestRoundOneFixes(unittest.TestCase):
             def call_tool(self, name, arguments=None, on_notification=None):
                 if name == "delete_runtime":
                     deleted.append(arguments["name"])
-                    inventory[:] = [r for r in inventory if r["name"] != arguments["name"]]
+                    if not delete_noop:
+                        inventory[:] = [r for r in inventory if r["name"] != arguments["name"]]
                     return {}
                 if name == "create_runtime":
+                    if create_error is not None:
+                        raise create_error
                     return {"content": [{"type": "text", "text": "{}"}]}
                 payload = {"runtimes": [dict(r) for r in inventory]}
                 return {"content": [{"type": "text", "text": json.dumps(payload)}]}
@@ -688,6 +691,30 @@ class TestRoundOneFixes(unittest.TestCase):
             sess.close()
         with open(state_file, encoding="utf-8") as fh:
             self.assertEqual(json.load(fh)["entries"], [])
+
+    def test_own_runtime_listed_under_resource_name_is_not_foreign(self):
+        sess, _, state_file = self._fake_session(
+            [{"name": "runtimes/rt-1"}],
+            [{"pid": os.getpid(), "request_id": "r1", "runtime_name": "rt-1", "status": "active"}],
+            delete_noop=True,
+        )
+        sess.request_id = "r1"
+        sess.runtime_id = "rt-1"
+        with self.assertRaises(self.bridge.ColabRuntimeLeakError) as cm:
+            sess.close()
+        self.assertIn("still active", str(cm.exception))
+        with open(state_file, encoding="utf-8") as fh:
+            self.assertEqual(len(json.load(fh)["entries"]), 1)
+
+    def test_gateway_timeout_on_create_keeps_journal_entry(self):
+        err = self.bridge.ColabMcpHttpError(504, "gateway timeout")
+        sess, _, state_file = self._fake_session([], [], create_error=err)
+        with self.assertRaises(self.bridge.ColabMcpError):
+            with sess:
+                pass
+        with open(state_file, encoding="utf-8") as fh:
+            entries = json.load(fh)["entries"]
+        self.assertEqual([e["status"] for e in entries], ["create-unresolved"])
 
     def test_redirects_are_refused(self):
         import urllib.error

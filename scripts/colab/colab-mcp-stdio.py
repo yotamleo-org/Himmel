@@ -734,7 +734,11 @@ class ColabRuntimeSession:
                         last_err = exc
                         err_s = str(exc)
                         if "FAILED_PRECONDITION" in err_s or "Precondition check failed" in err_s:
+                            self._create_unresolved = False
                             break
+                        if not self._create_unresolved:
+                            self._create_unresolved = True
+                            self._record_state("create-unresolved")
                         if attempt + 1 < self.create_retries:
                             time.sleep(self.retry_delay_s)
             raise last_err
@@ -970,7 +974,8 @@ class ColabRuntimeSession:
             if targets:
                 remaining = self.list_runtimes()
                 remaining_ids = [x for x in (extract_runtime_identifier(r) for r in remaining) if x]
-                if self.runtime_id in remaining_ids:
+                own_name = _normalize_runtime_resource_name(self.runtime_id)
+                if any(_normalize_runtime_resource_name(x) == own_name for x in remaining_ids):
                     raise ColabRuntimeLeakError(
                         f"Colab runtime {self.runtime_id} still active after delete_runtime"
                     )
@@ -1021,13 +1026,9 @@ def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):
         answered = []
 
         def emit_tracked(obj, _rid=req_id, _answered=answered):
-            if (
-                isinstance(obj, dict)
-                and _rid is not None
-                and obj.get("id") == _rid
-                and "method" not in obj
-                and ("result" in obj or "error" in obj)
-            ):
+            if isinstance(obj, dict) and _rid is not None and obj.get("id") == _rid and "method" not in obj:
+                if "result" not in obj and "error" not in obj:
+                    return
                 _answered.append(True)
             emit(obj)
 
