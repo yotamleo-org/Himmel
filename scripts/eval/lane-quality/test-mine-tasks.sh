@@ -241,6 +241,7 @@ TREE="$TMP/tree"; mkdir -p "$TREE/scripts/eval" "$TREE/scripts/lib" "$TREE/scrip
 cp -R "$HERE" "$TREE/scripts/eval/lane-quality"
 cp -R "$HERE/../lib" "$TREE/scripts/eval/lib"
 cp "$HERE/../../lib/native-auth-pin.sh" "$TREE/scripts/lib/native-auth-pin.sh"
+cp "$HERE/../../lib/seed-worktree-local.sh" "$TREE/scripts/lib/seed-worktree-local.sh"
 cp "$HERE/../../api-lane/strip-env.sh" "$TREE/scripts/api-lane/strip-env.sh"
 cp -R "$T1" "$TREE/scripts/eval/lane-quality/tasks/"
 RT="$TREE/scripts/eval/lane-quality/run.sh"
