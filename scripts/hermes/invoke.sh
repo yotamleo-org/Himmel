@@ -102,6 +102,10 @@ Usage: invoke.sh [--model <name>] [--profile <name>] [--toolsets <list>]
                      harmless — hermes one-shot auto-approves tool calls).
   --prompt-file <p>  Read the prompt from this file (large packs / diffs).
   --log <path>       Tee stdout + stderr to this log file.
+  --receipt-file <p> Write a launch record to this file: before hermes starts,
+                     the hermes version and the model, provider, effort and
+                     profile put on its command line; after it returns, what
+                     hermes reported about the run and its token counts.
 
 Environment:
   HERMES_PY          Override the python interpreter used to run hermes
@@ -118,6 +122,7 @@ reasoning=""
 toolsets="todo"
 prompt_file=""
 log=""
+receipt_file=""
 prompt=""
 prompt_set=0
 
@@ -148,6 +153,9 @@ while [ $# -gt 0 ]; do
         --log)
             [ $# -ge 2 ] || { echo "invoke.sh: --log requires a value" >&2; exit 2; }
             log="$2"; shift 2 ;;
+        --receipt-file)
+            [ $# -ge 2 ] || { echo "invoke.sh: --receipt-file requires a value" >&2; exit 2; }
+            receipt_file="$2"; shift 2 ;;
         -h|--help)
             usage; exit 0 ;;
         -)
@@ -173,9 +181,11 @@ watch_pid=""
 timeout_flag=""
 state_dir=""
 scratch_log=""
+usage_tmp=""
 # shellcheck disable=SC2317,SC2329  # invoked indirectly via the EXIT trap (SC2329 = the renamed "function never invoked" check)
 cleanup() {
     [ -n "$tmp_prompt" ] && rm -f "$tmp_prompt"
+    [ -n "$usage_tmp" ] && rm -f "$usage_tmp"
     [ -n "$snapdir" ] && rm -rf "$snapdir"
     if [ -n "$watch_pid" ]; then
         kill -TERM -"$watch_pid" 2>/dev/null || kill -TERM "$watch_pid" 2>/dev/null
@@ -358,13 +368,94 @@ if [ -n "$profile" ]; then
     fi
 fi
 
+write_receipt() {
+    HERMES_RECEIPT_STEP="$1" HERMES_RECEIPT_FILE="$receipt_file" HERMES_RECEIPT_USAGE="$usage_tmp" \
+    HERMES_ONESHOT_MODEL="$model" HERMES_ONESHOT_PROVIDER="$provider" HERMES_ONESHOT_PROFILE="$profile_arg" HERMES_ONESHOT_REASONING="$reasoning" HIMMEL_HERMES_SRC="$hermes_src" \
+    "$py" -I -c '
+import importlib.util, json, os, subprocess, sys
+env = os.environ
+path = env["HERMES_RECEIPT_FILE"]
+
+def tool_version():
+    src = env.get("HIMMEL_HERMES_SRC", "")
+    if src and importlib.util.find_spec("hermes_cli") is None and os.path.isdir(os.path.join(src, "hermes_cli")):
+        sys.path.insert(0, src)
+    try:
+        import hermes_bootstrap
+    except ImportError:
+        pass
+    try:
+        import hermes_cli
+        version = getattr(hermes_cli, "__version__", None)
+        root = os.path.dirname(os.path.dirname(os.path.abspath(hermes_cli.__file__)))
+    except Exception:
+        return None
+    if not isinstance(version, str) or not version:
+        return None
+    if os.path.exists(os.path.join(root, ".git")):
+        clean = {k: v for k, v in env.items() if not k.startswith("GIT_")}
+        try:
+            commit = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "HEAD"], env=clean, capture_output=True, text=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            commit = ""
+        if commit:
+            return "%s (%s)" % (version, commit)
+    return version
+
+def word(value):
+    return value if isinstance(value, str) and value else None
+
+def count(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+if env["HERMES_RECEIPT_STEP"] == "begin":
+    record = {"v": 1, "tool_version": tool_version(), "tool_version_source": "checkout", "passed": {
+        "model": word(env.get("HERMES_ONESHOT_MODEL")), "provider": word(env.get("HERMES_ONESHOT_PROVIDER")),
+        "effort": word(env.get("HERMES_ONESHOT_REASONING")), "profile": env.get("HERMES_ONESHOT_PROFILE") or "default"}}
+else:
+    with open(path, encoding="utf-8") as fh:
+        record = json.load(fh)
+    report = None
+    try:
+        with open(env["HERMES_RECEIPT_USAGE"], encoding="utf-8") as fh:
+            report = json.load(fh)
+    except (OSError, ValueError):
+        pass
+    if not isinstance(report, dict):
+        report = None
+    got = report or {}
+    record["spawned"] = True
+    record["reported"] = {"model": word(got.get("model")), "provider": word(got.get("provider")), "effort": None,
+                          "model_usage_keys": None, "session_id": word(got.get("session_id"))}
+    with_aux = got.get("total_including_auxiliary")
+    record["usage"] = None if report is None else {
+        "input_tokens": count(got.get("input_tokens")), "output_tokens": count(got.get("output_tokens")),
+        "reasoning_tokens": count(got.get("reasoning_tokens")), "cache_read_tokens": count(got.get("cache_read_tokens")),
+        "total_tokens": count(got.get("total_tokens")),
+        "total_including_auxiliary": count(with_aux.get("total_tokens")) if isinstance(with_aux, dict) else None,
+        "cost_usd": count(got.get("estimated_cost_usd")), "cost_status": word(got.get("cost_status"))}
+with open(path + ".tmp", "w", encoding="utf-8") as fh:
+    json.dump(record, fh)
+    fh.write("\n")
+os.replace(path + ".tmp", path)
+' >/dev/null 2>&1
+}
+if [ -n "$receipt_file" ]; then
+    usage_tmp="$(mktemp -t hermes-usage.XXXXXX 2>/dev/null)" || usage_tmp=""
+    if ! write_receipt begin; then
+        rm -f "$receipt_file.tmp" 2>/dev/null
+        echo "invoke.sh: cannot write $receipt_file" >&2
+        exit 2
+    fi
+fi
+
 # -I (isolated mode, as upstream's own launcher runs it): the caller cwd and
 # PYTHON* env never reach sys.path, so a module planted in the checkout a
 # reviewer is started from cannot shadow hermes. Imports resolve
 # from the interpreter's own site-packages (legacy venv) or the trusted
 # checkout inserted below (PM-managed); neither found fails visibly.
 run_hermes() {
-    HERMES_PROMPT_FILE="$pf_native" HERMES_ONESHOT_MODEL="$model" HERMES_ONESHOT_PROVIDER="$provider" HERMES_ONESHOT_PROFILE="$profile_arg" HERMES_ONESHOT_TOOLSETS="$toolsets" HERMES_ONESHOT_REASONING="$reasoning" HIMMEL_HERMES_SRC="$hermes_src" \
+    HERMES_ONESHOT_USAGE_FILE="$usage_tmp" HERMES_PROMPT_FILE="$pf_native" HERMES_ONESHOT_MODEL="$model" HERMES_ONESHOT_PROVIDER="$provider" HERMES_ONESHOT_PROFILE="$profile_arg" HERMES_ONESHOT_TOOLSETS="$toolsets" HERMES_ONESHOT_REASONING="$reasoning" HIMMEL_HERMES_SRC="$hermes_src" \
     "$py" -I -c '
 import os, sys, io
 with io.open(os.environ["HERMES_PROMPT_FILE"], encoding="utf-8") as fh:
@@ -408,6 +499,9 @@ if reasoning:
     argv += ["--reasoning", reasoning]
 if toolsets:
     argv += ["-t", toolsets]
+usage_file = os.environ.get("HERMES_ONESHOT_USAGE_FILE", "")
+if usage_file:
+    argv += ["--usage-file", usage_file]
 argv += ["-z", prompt]
 sys.argv = argv
 from hermes_cli.main import main
@@ -499,6 +593,13 @@ watch_pid=""
 # reaped by this point, so a bare `wait` here can only be waiting on that
 # tee (if one is open), before the budget scan below reads the file.
 wait 2>/dev/null
+
+if [ -n "$receipt_file" ]; then
+    if ! write_receipt "done"; then
+        rm -f "$receipt_file.tmp" 2>/dev/null
+        echo "invoke.sh: cannot write $receipt_file" >&2
+    fi
+fi
 
 flag_reason="$(cat "$timeout_flag" 2>/dev/null || true)"
 case "$flag_reason" in

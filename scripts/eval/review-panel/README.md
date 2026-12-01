@@ -143,6 +143,11 @@ at once"). The recipe ships at K = 2 and the proof run sets the K it keeps.
   side; use 3 or more). A head-minus-base difference that lies inside the
   spread of the repeats of either side is noise: report it as no
   measured difference. `score.py compare-paired` reads the repeats per arm.
+- **A snapshot older than the launch receipts.** Each side runs its own tree's
+  `run.sh`, so a snapshot from before the commit that added the receipts writes
+  a version 1 manifest on that side and no launch files. Its row says
+  `config.status: unrecorded` and is otherwise treated as before (see
+  "Execution provenance"). `--path` is refused with `--paired`.
 - A snapshot behind main is fine: the sweep never reads main's tip, only the
   snapshot and the head, so a critic file main changes after the snapshot
   cannot reach either side.
@@ -601,10 +606,11 @@ the panel reports (a `dir/` prefix or a glob at the same `/` depth).
    the running one.
 
 **Execution provenance.** `run.sh`'s first `stamp` also writes
-`<outputs>/run-manifest.json` (v1): a stable `execution_id`, `started_at`, the
+`<outputs>/run-manifest.json` (version 2; `read_manifest()` reads version 1
+too): a stable `execution_id`, `started_at`, the
 `code_under_test_sha` and `cbs_hash` of the swept tree, `corpus_sha256`, the
-requested and the effective (tier-filtered) roster, each critic's provider,
-requested and resolved model and effort, the protocol (tiers, `--only`,
+requested and the effective (tier-filtered) roster, each critic's request
+(below), the protocol (tiers, `--only`,
 context mode, known-findings and triviality settings, the runner digest and the
 recorded panel overrides `CRITIC_TIMEOUT_SECS`,
 `CRITIC_PANEL_TOTAL_TIMEOUT_SECS`, `CRITIC_KILL_GRACE_SECS`, `CRITIC_PARALLEL`,
@@ -622,13 +628,161 @@ cannot be checked against, when no `critics.run.json` exists): `--model` labels
 the run, it cannot relabel it. The score row never records the scoring
 session's own model, effort or CLI version as the critic's.
 
+**The request.** A critic row of the manifest is `{"slug", "tier", "requested":
+{"model", "provider", "handed_provider", "effort", "path"},
+"responding_models"}`. The request is the critic's row in the run roster
+`critics.run.json`: its `model` and its `effort`. `requested.handed_provider` is
+what `run.sh` hands the launcher, the row's `route_provider` or empty, which is
+what the panel hands a launch. `requested.provider` is the provider the launcher
+answered for it. `requested.path` is null unless `--path` was typed.
+`responding_models` says who answered, for participation; no rule below reads
+it except to tell in which cases a critic answered.
+
+**The pre-flight.** Before the first panel call `run.sh` asks the launcher what
+it would launch for each roster row:
+`critic-first-pass.sh --print-launch --model <m> --provider <p> --slug <s>`
+prints one JSON line, `{"path", "provider", "profile", "effort"}`, and makes no
+call. The file asked is the `critic-first-pass.sh` beside the panel `run.sh`
+calls, so a panel named by `REVIEW_PANEL_CMD` needs a `critic-first-pass.sh`
+beside it. The sweep stops with exit 2, before any panel call, when that file is
+missing (the message names the path it looked for), when a row has no effort,
+when the launcher would run another effort than the row names, or when it gives
+no answer. A sweep with `CR_CRITIC_PROFILE` set is refused by the stamp, as one
+with `CR_CLAUDE_CRITIC_EFFORT` set is.
+
+`--path <slug>=<name>` (repeatable) pins the launch path of one critic. It
+changes no setting: the sweep stops before any panel call when the pre-flight
+answers another path or the slug is not in the roster, and afterwards every
+attempt is checked against it. The paths this build knows are `hermes`,
+`claude-cli` and `claude-api`. Without `--path` the path is recorded and not
+checked. `--path` is refused together with `--paired`: a paired run starts each
+side's own runner, and an older one does not know the flag.
+
+**Launch files.** `run.sh` gives each panel call its own directory through
+`CRITIC_LAUNCH_RECEIPTS=<outputs>/<case>.launches/<n>`: `1` for the first call
+of a case, `2` for the call after an admission refusal. A value the caller
+exported never reaches a launch. A launch attempt is one pass of the retry loop
+of `critic-first-pass.sh`, named `<slug>.<pid>.<n>`, and it leaves up to three
+files, each written under a `.tmp` name and renamed:
+
+- `<attempt>.begin`, before the launch: `slug`, `attempt`, `path`,
+  `handed_provider` (the `--provider` argument as the script received it) and
+  `asked` (the model, provider and profile it then asks the launcher for).
+- `<attempt>.launch.json`, written by the process that builds the tool's
+  command line, just before it starts the tool: `tool_version`,
+  `tool_version_source` and `passed` (the model, provider, effort and profile
+  put on the command line). When the tool returns, the same process writes the
+  file again with `spawned`, `reported` and `usage`.
+- `<attempt>.json`, the receipt, written as soon as the launch returns, whatever
+  its exit code: the two files above joined, with `lane_job_id` and `rc`.
+
+So four things are kept apart. **Handed** is the provider the panel gave the
+launcher. **Asked** is what the launcher asked for after its own provider
+default, aliases and profile rule. **Passed** is what reached the tool's command
+line. **Reported** is what the tool said about its own run; a value the tool does
+not report is null and is never filled from `passed` or from the request. A
+launch with no profile is written `default` on both sides, so a fall of
+`scripts/hermes/invoke.sh` from a missing profile to the default one shows as
+`passed.profile` `default` against the name that was asked. On `claude-api`,
+`passed` is what `critic-first-pass.sh` handed the lane launcher; what that
+launcher finally typed is not observed. Outside the eval the variable is unset
+and neither script writes a file or changes a command line. No file holds prompt
+text, finding text or a credential.
+
+`spawned` has three values. `true`: the tool's command was reached (on
+`claude-api`: the lane launcher's output holds a result envelope, or its own
+line that it ran on the subscription). It does not mean the tool did work.
+`false`: there is no launch file, or the lane launcher refused; nothing ran and
+nothing was spent. `null`, on `claude-api` only: the lane launcher returned and
+it cannot be told whether the tool started. Grades, counts and sums treat `null`
+as not spawned, and the number of such attempts is given beside them.
+
+`tool_version` names the install on the launcher's side, and
+`tool_version_source` says which kind: `checkout` for hermes (the package
+version of the checkout `invoke.sh` resolved and ran, with its commit when it is
+a git checkout), `binary` for the two Claude paths (`claude --version` of the
+binary the launch uses). It does not name the process that served the call:
+hermes may serve a one-shot call from a longer-lived gateway process, which can
+be older than the checkout. `testdata/receipts/README.md` records such a
+gateway as it was seen around the probe call.
+
+**The fold.** `stamp --recheck` reads each case's `.launches` directories once
+and writes them into the manifest under `cases.<id>.launches`: one entry per
+panel call, with its `attempts` (name, state, and the content of its files) and
+its `unreadable` list (name and sha256 of every file that is not valid JSON of
+its kind). An attempt is `finished` (a receipt), `started` (a begin mark and a
+launch file, no receipt) or `begun` (a begin mark only). The verdict is computed
+from the manifest alone: a bundle moved without its `.launches` directories
+scores the same, and `bundle_sha256_v2` covers every byte the verdict reads.
+
+**The config block.** `run_config()` derives it from the manifest at every
+call; no copy is stored. A row and the `score --json` output carry it as
+`config`. Per critic it has `settings` (the distinct passed model, provider,
+effort and profile, the path, the reported model, provider and effort, the tool
+version, and a grade for model and for effort) and `facts` (attempts per state,
+spawned and spawn-unknown counts, launches that reported zero reasoning tokens,
+the `model_usage_keys` lists of a Claude critic, and the usage sums). The grade
+is `reported` when every spawned launch reported the value, `passed` when at
+least one did not, and `unobserved` when no launch of that critic was spawned.
+Grade `passed` says what was put on the command line and no more. It does not
+catch a tool that takes an effort level and ignores it: no path of this build
+reports the effort it applied, so the effort grade is `passed` on all three. On
+the two Claude paths the model is not reported either, so a Claude launch that
+answered from another model than was passed is not caught.
+
+**Reasons.** For a version 2 manifest each of these makes a row not
+decision-eligible and is listed in `ineligibility_reasons`:
+
+| Reason | When |
+|---|---|
+| `launch-receipt-missing:<slug>` | a case in which the critic answered (the case's `responding_models` names it) has, in its last panel call, no receipt of that slug with `spawned` true and `rc` 0 |
+| `launch-receipt-unreadable` | a call's `unreadable` list is not empty |
+| `launch-unrequested:<slug>` | an attempt names a slug that is not on the effective roster |
+| `effort-unrequested:<slug>` | a critic with attempts has no effort on its roster row |
+| `config-mismatch:<slug>:model` | an attempt asked for, passed or reported another model than the row names (a fallback model under the same slug gives this) |
+| `config-mismatch:<slug>:provider` | an attempt was handed another provider than `run.sh` handed the pre-flight, or asked for, passed or reported another one than the pre-flight answered |
+| `config-mismatch:<slug>:effort` | a launch passed or reported another effort than the row asks |
+| `config-mismatch:<slug>:profile` | `passed.profile` differs from `asked.profile` |
+| `config-mismatch:<slug>:path` | `--path` was typed for the slug and an attempt names another path |
+| `tool-version-mixed:<slug>` | the spawned launches of one run name more than one tool version |
+| `tool-version-unknown:<slug>` | a finished attempt with `spawned` true has no tool version |
+
+Comparison is exact. A reported value that is null is not a mismatch; it lowers
+the grade to `passed`. A `started` or `begun` attempt does not fail the run by
+itself; its settings are checked as far as its files give them.
+
+**Tokens.** The unit is tokens: a codex call on the subscription has no dollar
+price (`cost_usd` is 0 or null and `cost_status` says why). `config` gives the sums
+per critic for the run, and `score --json` gives `usage_by_case`, the same sums
+per case and critic. Each of `input_tokens`, `output_tokens`,
+`reasoning_tokens`, `cache_read_tokens`, `total_tokens`,
+`total_including_auxiliary` (the billing figure: it includes the calls hermes
+makes beside the main one) and `cost_usd` is `{"sum", "launches"}`: the sum and
+the number of launches it covers. The sums cover finished receipts with
+`spawned` true only. A sum is exact when `launches` equals the spawned count and
+the critic has no `started`, `begun` or spawn-unknown attempt; otherwise it is a
+lower bound, and the counts beside it say by how much it may be short. A missing
+count is null, never zero.
+
+**Version 1 bundles and the sweeps already on file.** A version 1 or absent
+manifest gains none of these reasons and scores as before; its row says
+`config: {"status": "unrecorded"}`. The codex sweeps behind the rows of
+`results.jsonl` that carry no `config` ran codex through hermes with
+no effort passed, which on this station meant the hermes profile's medium. That
+is inferred from the profile and from PR 6384; it is not recorded in any bundle.
+The eligibility of those rows was about the code under test and never said
+anything about effort.
+
 `outputs_sha256` keeps its legacy formula over the case md/err/rc files.
 `bundle_sha256_v2` covers those files plus `critics.run.json` and
 `run-manifest.json`, so an edited roster or manifest is a different bundle.
 export-row also writes `execution_id`, `code_under_test_sha` (the swept tree,
 kept on a later re-score; `scorer_gitsha` is the scoring tree), `scored_at`,
 `provenance_status` (`recorded`, `reconstructed`, `missing` or `unreadable`),
-`decision_eligible` and `ineligibility_reasons`. A row is eligible only when
+`decision_eligible`, `ineligibility_reasons` and `config`. `verify-row` derives
+`config` again from the bundle, so a row cannot claim a grade its bundle does not
+give; a row may lack it only when its bundle's manifest is version 1 or absent.
+A row is eligible only when
 its execution is a recorded, finished one with a recorded roster and no
 anomaly, its status is `ok`, every critic's participation is consistent and
 known, and its scorer identity is clean. `sweep_roster` reads only the rows in
