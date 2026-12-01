@@ -126,7 +126,7 @@ Keep this too.
 
 ````text
 ```
-### Graphify
+### graphify
 ```
 ### Subagent policy
 ````
@@ -138,7 +138,7 @@ Run graphify things.
 EOF2
 SAVED_SRC="$SRC"; SAVED_TGT="$TGT"; SRC="$OMT"; TGT="$TGTOMT"
 run 0 "omission fixture write succeeds" -- --write
-if grep -qE 'claude -p|Fable|Opus|haiku|Send each search|graphify' "$TGT"; then bad "Claude-only sections and lines are omitted"
+if grep -qE 'claude -p|Fable|Opus|haiku|Send each search|Run graphify things' "$TGT"; then bad "Claude-only sections and lines are omitted"
 else ok "Claude-only sections and lines are omitted"; fi
 if grep -q 'Keep this line.' "$TGT" && grep -q 'Keep this too.' "$TGT"; then ok "neighbouring lines survive the omission"
 else bad "neighbouring lines survive the omission"; fi
