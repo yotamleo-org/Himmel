@@ -130,7 +130,8 @@ wired() {
     local block
     block="$(awk '/^      - id: check-rule-tags$/{f=1;print;next} f && /^      - id:/{f=0} f' "$1")"
     [ -n "$block" ] || return 1
-    grep -q 'entry: bash scripts/lint/check-rule-tags.sh$' <<<"$block" || return 1
+    grep -q '^        entry: bash scripts/lint/check-rule-tags\.sh$' <<<"$block" || return 1
+    grep -q '^        stages: \[pre-commit\]$' <<<"$block" || return 1
     grep -q '^        always_run: true$' <<<"$block"
 }
 if wired "$CONFIG"; then pass "check-rule-tags hook registered with always_run in .pre-commit-config.yaml"; else fail "check-rule-tags hook (entry + always_run) missing from .pre-commit-config.yaml"; fi
