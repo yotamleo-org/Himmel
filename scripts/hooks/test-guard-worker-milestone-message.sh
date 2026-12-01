@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# Suite for scripts/hooks/guard-worker-milestone-message.sh: a chief-spawned
-# worker (HIMMEL_CONSOLE_LEG=1) that sends READY, MERGED, WRAPPED, LIVE,
-# RESOLVED or CHECKPOINT as a message (SendMessage, or the himmel-bus send tool)
-# is denied, and the deny names scripts/handover/chief-kit/append-results.sh.
-#
-# Every case runs the hook under `env -u` for all four markers first, so a
-# worker running this suite cannot skew a row. Every allow row except the chief
-# legs of M4 sets HIMMEL_CONSOLE_LEG=1 and sits in a block with a deny control
-# (the M1 payload under the plain worker environment), so an allow is never just
-# an early exit.
-#
-# SETTINGS_FILE (default: the repo's .claude/settings.json) is the file M9 reads,
-# so a mutation check can point it at a scratch copy.
-#
-# bash 3.2-safe. Platform guard: plain env vars + jq, no git/path work.
 set -uo pipefail
 
 HOOKS="$(cd "$(dirname "$0")" && pwd)"
@@ -144,8 +129,8 @@ allow "M8 READY_2 -> allow" "$(sm 'READY_2 x')" HIMMEL_CONSOLE_LEG=1
 echo "== M9: the wiring =="
 if jq -e '[.hooks.PreToolUse[] | select(any(.hooks[]?; (.command // "") | contains("guard-worker-milestone-message.sh")))
          | .matcher | split("|")] | any(index("SendMessage") != null and index("mcp__himmel-bus__send") != null and index("mcp__plugin_himmel-bus_himmel-bus__send") != null)' \
-    "$SETTINGS_FILE" >/dev/null 2>&1; then ok "M9 a matcher names SendMessage and $BUS"; else
-    bad "M9 no PreToolUse entry running the hook names SendMessage and $BUS"; fi
+    "$SETTINGS_FILE" >/dev/null 2>&1; then ok "M9 a matcher names SendMessage, $BUS and $BUSP"; else
+    bad "M9 no PreToolUse entry running the hook names SendMessage, $BUS and $BUSP"; fi
 if jq -e '[.hooks.PreToolUse[] | select(any(.hooks[]?; (.command // "") | contains("guard-worker-milestone-message.sh")))
          | .matcher | split("|")] | length > 0 and all(index("Bash") == null)' \
     "$SETTINGS_FILE" >/dev/null 2>&1; then ok "M9 no Bash matcher runs the hook"; else
