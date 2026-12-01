@@ -13,6 +13,8 @@
 # Needs `npm ci` in site/ (network); without site/node_modules it skips loudly.
 set -u
 repo=$(cd "$(dirname "$0")/../.." && pwd) || exit 1
+# shellcheck source=scripts/lib/git-clean.sh
+. "$repo/scripts/lib/git-clean.sh" && git_env_scrub || exit 1
 here="$repo/site"
 pass=0
 fail=0

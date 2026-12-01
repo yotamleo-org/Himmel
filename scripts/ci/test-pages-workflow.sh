@@ -24,6 +24,8 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# shellcheck source=scripts/lib/git-clean.sh
+. "$ROOT/scripts/lib/git-clean.sh" && git_env_scrub || exit 1
 WF="${PAGES_YML:-$ROOT/.github/workflows/pages.yml}"
 fails=0
 ok()  { echo "ok - $1"; }
@@ -244,7 +246,7 @@ else
     if [ "$(tr '\n' ';' < "$ctmp/npm.log")" = "ci --ignore-scripts;run build;" ]; then ok "the gate installs without lifecycle scripts, then builds"; else bad "npm calls: $(tr '\n' ';' < "$ctmp/npm.log")"; fi
     gate_run live docs/page.html '<a href="/Himmel/">again</a>' "$base_sha"
     if [ "$gate_rc" -eq 0 ] && [ -s "$ctmp/npm.log" ]; then ok "a docs PR with live links builds and passes"; else bad "a clean docs PR: rc=$gate_rc out: $gate_out"; fi
-    for p in site/x.mjs scripts/docs-site/x.mjs; do
+    for p in site/x.mjs scripts/docs-site/x.mjs $'docs/caf\xc3\xa9.md'; do
         gate_run in-scope "$p" x "$base_sha"
         if [ "$gate_rc" -eq 0 ] && [ -s "$ctmp/npm.log" ]; then ok "a diff of $p builds"; else bad "a diff of $p: rc=$gate_rc out: $gate_out"; fi
     done

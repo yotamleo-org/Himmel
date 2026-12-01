@@ -891,8 +891,7 @@ jobs:
         env:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ -n "$PR_BASE_SHA" ] && changed=$(git diff --name-only --no-renames "$PR_BASE_SHA" HEAD) &&
-            ! grep -qE '^(docs|site|scripts/docs-site)/' <<< "$changed"; then
+          if [ -n "$PR_BASE_SHA" ] && git diff --quiet --no-renames "$PR_BASE_SHA" HEAD -- docs site scripts/docs-site; then
             echo "no docs, site or docs-site path in the diff: nothing to build"
             exit 0
           fi
