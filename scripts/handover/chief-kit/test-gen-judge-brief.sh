@@ -275,7 +275,7 @@ jf() { printf '%s' "$dj_out" | python3 -I -c 'import json,sys; d=json.load(sys.s
 guards() { # <payload json>: "<agent-model rc> <subagent-model rc> <agent-model stdout bytes>"
     local o1 r1 r2
     o1="$(printf '%s' "$1" | bash "$HOOKS_DIR/guard-agent-model.sh" 2>/dev/null)"; r1=$?
-    printf '%s' "$1" | env -u SUBAGENT_MODEL_OK bash "$HOOKS_DIR/guard-subagent-model.sh" >/dev/null 2>&1; r2=$?
+    printf '%s' "$1" | env -u SUBAGENT_MODEL_OK -u HIMMEL_ROUTE_EFFORT_FIELD -u HIMMEL_ROUTE_TRUST -u HIMMEL_ROUTE_CLASS -u HIMMEL_ROUTE_TICKET -u HIMMEL_ROUTE_LEG bash "$HOOKS_DIR/guard-subagent-model.sh" >/dev/null 2>&1; r2=$?
     printf '%s %s %s' "$r1" "$r2" "${#o1}"
 }
 as_call() { printf '%s' "$1" | python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Agent","tool_input":json.load(sys.stdin)}))'; }
