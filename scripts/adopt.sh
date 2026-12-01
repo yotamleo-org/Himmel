@@ -175,6 +175,7 @@ PORTABLE_FILES=(
   scripts/hooks/lib/shell-tokenize.sh
   scripts/lib/guard-empty-expansion.sh
   scripts/lib/bash-ast.sh
+  scripts/hooks/lib/hook-jq.sh
   scripts/harnesses/registry.jq
   scripts/harnesses/harness.schema.json
   scripts/harnesses/claude.json
