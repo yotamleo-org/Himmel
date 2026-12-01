@@ -88,7 +88,7 @@ for line in '        pkg: [telegram, config-ui]' \
   if grep -qxF "$line" <<< "$bun"; then ok "K8 Bun parts: $line"
   else bad "K8 Bun parts missing $line"; fi
 done
-first_axis="$(awk '/^      matrix:/ { m = 1; next } m && /^        [a-z]+:/ { print $1; exit }' <<< "$bun")"
+first_axis="$(awk '/^      matrix:/ { m = 1; next } m && /^        [A-Za-z0-9_-]+:/ { print $1; exit }' <<< "$bun")"
 if [ "$first_axis" = pkg: ]; then ok "K8 pkg is the first Bun matrix axis, matching artifact consumers"
 else bad "K8 first Bun matrix axis is '$first_axis', not pkg"; fi
 

@@ -259,6 +259,8 @@ for g in pr_events:
         if ctx.startswith(("codeowner-review-gate", "pr-title-lint")):
             continue
         if ctx == "bun-suites (ubuntu-latest)":
+            if not runs("bun-suites", g):
+                bad4.append("%r: matrix job bun-suites does not run" % ctx)
             if names.get(ctx) != ["bun-suites-result"]:
                 bad4.append("%r is written by %r" % (ctx, names.get(ctx)))
             continue

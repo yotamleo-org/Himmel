@@ -292,6 +292,7 @@ expected = {
                   "marketplace/plugins/luna-correlate", "marketplace/plugins/telegram-himmel",
                   "scripts/observability"},
 }
+witness = "scripts/ci/test-root-vitest-sandbox.sh"
 errors = []
 def check(condition, message):
     if not condition: errors.append(message)
@@ -321,21 +322,24 @@ seen = collections.Counter()
 for part, suites in expected.items():
     active = [step for step in steps if enabled(step, part)]
     ran, destinations, writers = [], [], []
+    witnesses = 0
     for step in active:
         cmd = command(step)
         suite = re.search(r"run-bun-tests\.sh (\S+)", cmd)
         if suite:
+            check(witnesses == 1, f"{part}: functional suite starts without exactly one preceding sandbox witness")
             ran.append(suite.group(1))
             report = re.search(r'--reporter-outfile="([^"]+)"', cmd)
             check(report is not None, f"{part}: suite has no report destination")
             if report:
                 cwd = re.match(r"cd (\S+) &&", cmd)
                 destinations.append((report.group(1), cwd.group(1) if cwd else "."))
-        if "test-root-vitest-sandbox.sh" in cmd:
-            seen["root-vitest-sandbox"] += 1
+        if witness in cmd:
+            witnesses += 1
             check('HIMMEL_REQUIRE_BUN_TEST: "1"' in step and "live-witness.sh" in cmd,
                   f"{part}: sandbox witness lost its required Bun guard")
         if "scripts/ci/js-suite-manifest.mjs" in cmd: writers.append(cmd)
+    check(witnesses == 1, f"{part}: expected one sandbox safety witness before the functional suites")
     check(collections.Counter(ran) == collections.Counter(suites), f"{part}: suite partition differs: {ran}")
     seen.update(ran)
     check(len(writers) == 1, f"{part}: expected one manifest writer")
@@ -354,11 +358,11 @@ for part, suites in expected.items():
     out = args[args.index("--out") + 1] if "--out" in args else ""
     check(out == f"js-suite-manifest/manifest-js-bun-suites-{part}.txt", f"{part}: manifest does not name its producing matrix part")
 
-check(seen == collections.Counter(set.union(*expected.values()) | {"root-vitest-sandbox"}),
-      f"suite coverage is not exactly once across both parts: {dict(seen)}")
+check(seen == collections.Counter(set.union(*expected.values())),
+      f"functional suite coverage is not exactly once across both parts: {dict(seen)}")
 for error in errors: print("FAIL - W4 " + error, file=sys.stderr)
 if errors: sys.exit(1)
-print("ok - W4 both Bun parts run every original suite exactly once and write only their own manifest reports")
+print(f"ok - W4 eight functional suites run exactly once; only {witness} repeats, once before each part; manifests match")
 PY
 then ok "W4 Bun split coverage and manifest execution"
 else bad "W4 Bun split coverage or manifest execution failed"; fi
