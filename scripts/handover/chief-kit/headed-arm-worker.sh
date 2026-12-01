@@ -2396,9 +2396,14 @@ if [ "$LANE" = "native" ]; then
     done
     set +f
     NATIVE_EFFORT_FLAG=""
-    if [ -n "${CLAUDE_CODE_EFFORT_LEVEL:-}" ]; then
+    _explicit_effort="${CLAUDE_CODE_EFFORT_LEVEL:-}"
+    case "$_explicit_effort" in
+        '' | low | medium | high | xhigh | max) ;;
+        *) echo "headed-arm-worker: WARNING: CLAUDE_CODE_EFFORT_LEVEL='$_explicit_effort' is not low, medium, high, xhigh or max; it is ignored" >&2; _explicit_effort="" ;;
+    esac
+    if [ -n "$_explicit_effort" ]; then
         EFFORT_SOURCE="CLAUDE_CODE_EFFORT_LEVEL"
-        NATIVE_EFFORT_FLAG="$CLAUDE_CODE_EFFORT_LEVEL"
+        NATIVE_EFFORT_FLAG="$_explicit_effort"
     else
         case "${WORKER_SESSION_EFFORT:-}" in
             low | medium | high | xhigh | max)

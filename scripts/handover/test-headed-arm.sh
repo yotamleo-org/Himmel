@@ -384,6 +384,14 @@ contains     "effort flag: WORKER_SESSION_EFFORT_FLAG=high puts --effort high on
 out_eff_off="$(eff_run off '')"
 contains     "effort flag: the unset run built a launch argv" "$out_eff_off" "--autocompact"
 not_contains "effort flag: with it unset the argv carries no --effort"                    "$out_eff_off" "--effort"
+eff_run_chief() {
+  local d="$tmp/eff-chief-$1"; mk_stub "$d" 1 alive
+  env -u WORKER_SESSION_EFFORT_FLAG WORKER_SESSION_EFFORT_FLAG="$2" KONSOLE_CMD="$d/konsole" PGREP_CMD="$d/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_LOCK_DIR="$d/locks" HEADED_ARM_PROC="$d/proc" \
+    bash "$SCRIPT" --dry-run --role chief "HIMMEL-eff-chief-$1" "doc.md" "$d/signal-never" "$PAST" "$d/log" claude-sonnet-5-5 1m 2>&1
+}
+out_eff_chief="$(eff_run_chief c high)"
+contains     "effort flag: a chief arm builds an argv" "$out_eff_chief" "--autocompact"
+not_contains "effort flag: a chief arm never takes an inherited effort flag" "$out_eff_chief" "--effort"
 out_eff_bad="$(eff_run bad banana)"
 contains     "effort flag: an unknown value builds an argv" "$out_eff_bad" "--autocompact"
 not_contains "effort flag: an unknown value puts no --effort on the argv" "$out_eff_bad" "--effort"
