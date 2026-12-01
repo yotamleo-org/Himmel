@@ -330,10 +330,11 @@ wt rotate "$D" --to 'a b' >/dev/null; eq "a chief name with a space is a usage e
 wt mint "$D" 'x"y' >/dev/null; eq "a prefix with a quote is a usage error (rc 2)" "$?" 2
 wt set "$D" 01 >/dev/null; eq "a malformed generation is a usage error (rc 2)" "$?" 2
 
-# shellcheck source=scripts/lib/go-gate.sh
-. "$REPO/scripts/lib/go-gate.sh"
-mac8() { local h; h="$(go_msg_mac himmel-retask-v1 "$1")" || return 1; printf '%s' "${h:0:8}"; }
-kid_of() { local h; h="$(go_msg_mac himmel-retask-keyid-v1 -)" || return 1; printf '%s' "${h:0:8}"; }
+fixture_mac() {
+    bash -c '. "$1"; go_msg_mac "$2" "$3"' _ "$REPO/scripts/lib/go-gate.sh" "$@"
+}
+mac8() { local h; h="$(fixture_mac himmel-retask-v1 "$1")" || return 1; printf '%s' "${h:0:8}"; }
+kid_of() { local h; h="$(fixture_mac himmel-retask-keyid-v1 -)" || return 1; printf '%s' "${h:0:8}"; }
 v1row() {
     jq -cn --arg s "${D##*/}" --arg k "$(kid_of)" --argjson g "$1" --arg kind "$2" --arg to "$3" \
         '{v:1,stem:($s|rtrimstr(".md")),gen:$g,event:"mint",kind:$kind,prefix:"Y-N1",to:$to,keyid:$k}'
@@ -350,8 +351,11 @@ forms=(unset "$ROOT20" "$ROOT20/u" bucket "$WORK/unrelated" "$WORK/root-link")
 form() (
     local root="$1"; shift
     cd "$WORK/inline" || exit 1
-    case "$root" in unset) unset HANDOVER_DIR ;; bucket) export HANDOVER_DIR="$B" ;; *) export HANDOVER_DIR="$root" ;; esac
-    wt "$@"
+    case "$root" in
+        unset) env -u HANDOVER_DIR bash "$SUT" "$@" 2>"$WORK/err" ;;
+        bucket) HANDOVER_DIR="$B" wt "$@" ;;
+        *) HANDOVER_DIR="$root" wt "$@" ;;
+    esac
 )
 legacy() {
     local root="$1" key="$B" stem="${D##*/}"
