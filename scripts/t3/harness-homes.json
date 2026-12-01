@@ -1,0 +1,374 @@
+{
+  "version": 1,
+  "about": "Paths describe candidate homes and configuration sources. Identical link and target paths denote direct discovery. The results are model self-reports from T3. The version strings identify station CLI binaries on 2026-12-01. The live harness versions were not visible. A source marked not visible has no reported skill from that folder. Named results are limited to allowlisted Himmel skills and managed MCP servers. Counts include all other reported entries.",
+  "antigravityFence": "Owed: in an Antigravity profile thread, open a linked SKILL.md and run a linked skill script using a scratch Gemini-shaped home.",
+  "harnesses": [
+    {
+      "id": "claude",
+      "home": "~/.claude",
+      "rulesHome": "~/.claude",
+      "skillConfiguration": [
+        "~/.claude/settings.json"
+      ],
+      "skills": [
+        {
+          "link": "~/.claude/skills",
+          "target": "~/.claude/skills"
+        },
+        {
+          "link": ".claude/skills",
+          "target": ".claude/skills"
+        },
+        {
+          "link": ".claude/commands",
+          "target": ".claude/commands"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "~/.claude.json",
+          "note": "User configuration."
+        },
+        {
+          "path": "<plugin>/.mcp.json",
+          "note": "Enabled plugin configuration."
+        },
+        {
+          "path": "--mcp-config <profile-file>",
+          "note": "With --strict-mcp-config, the profile uses its own list."
+        },
+        {
+          "path": "T3-injected t3-code",
+          "note": "Server supplied by T3."
+        }
+      ],
+      "probe": {
+        "date": "2026-12-01",
+        "stationCliVersion": "Claude Code 2.1.333",
+        "status": "reported",
+        "results": {
+          "skills": [
+            "cr-scores",
+            "handover-flush",
+            "handover-link",
+            "pr-check",
+            "quiet-run",
+            "retitle",
+            "shell-lint",
+            "skill-find",
+            "worktree",
+            "handover:handover",
+            "himmel-ops:docs-reviewer",
+            "himmel-ops:effort-assess",
+            "himmel-ops:memory-compound",
+            "himmel-ops:minerva",
+            "himmel-ops:pr-check",
+            "himmel-ops:release-manager",
+            "himmel-ops:stuck-playbook",
+            "himmel-ops:ticket-standard",
+            "himmel-ops:vm"
+          ],
+          "mcpServers": [
+            "obsidian-vault",
+            "qmd",
+            "t3-code"
+          ],
+          "rules": [
+            "CLAUDE.md",
+            "~/.claude/CLAUDE.md",
+            "~/.claude/RTK.md",
+            "~/.claude/projects/<project>/memory/MEMORY.md"
+          ],
+          "skillSources": {
+            "~/.agents/skills": "not visible",
+            "~/.gemini/config/skills": "not visible",
+            "~/.gemini/antigravity-cli/skills": "not visible",
+            "~/.codex/skills": "not visible",
+            "~/.cursor": "not visible",
+            ".agents/skills": "not visible",
+            ".claude/skills": "not visible"
+          },
+          "reportedDuplicateSkillNames": 3,
+          "otherSkills": 65,
+          "otherMcpServers": 0
+        }
+      }
+    },
+    {
+      "id": "codex",
+      "home": "~/.codex",
+      "rulesHome": "~/.codex",
+      "skills": [
+        {
+          "link": ".agents/skills",
+          "target": ".agents/skills"
+        },
+        {
+          "link": "~/.agents/skills",
+          "target": "~/.agents/skills"
+        },
+        {
+          "link": "~/.codex/skills",
+          "target": "~/.codex/skills"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "~/.codex/config.toml",
+          "note": "[mcp_servers.*] user configuration."
+        },
+        {
+          "path": "T3-injected t3-code",
+          "note": "Server supplied by T3."
+        }
+      ],
+      "probe": {
+        "date": "2026-12-01",
+        "stationCliVersion": "codex-cli 0.172.0",
+        "status": "reported",
+        "results": {
+          "skills": [
+            "clean",
+            "clean-garden",
+            "context-hop",
+            "cr-scores",
+            "handover-arm-resume",
+            "handover-commit",
+            "handover-flush",
+            "handover-link",
+            "handover-pr-merge",
+            "handover-pr-open",
+            "luna-backfill",
+            "pipeline-cadence",
+            "pr-check",
+            "quiet-run",
+            "retitle",
+            "shell-lint",
+            "skill-find",
+            "worktree",
+            "handover:handover",
+            "himmel-ops:docs-reviewer",
+            "himmel-ops:effort-assess",
+            "himmel-ops:memory-compound",
+            "himmel-ops:minerva",
+            "himmel-ops:pr-check",
+            "himmel-ops:release-manager",
+            "himmel-ops:stuck-playbook",
+            "himmel-ops:ticket-standard",
+            "himmel-ops:vm"
+          ],
+          "mcpServers": [
+            "obsidian-vault",
+            "qmd",
+            "t3-code"
+          ],
+          "rules": [
+            "AGENTS.md"
+          ],
+          "skillSources": {
+            "~/.agents/skills": "not visible",
+            "~/.gemini/config/skills": "not visible",
+            "~/.gemini/antigravity-cli/skills": "not visible",
+            "~/.codex/skills": "reported",
+            "~/.cursor": "not visible",
+            ".agents/skills": "reported",
+            ".claude/skills": "not visible"
+          },
+          "reportedDuplicateSkillNames": 1,
+          "otherSkills": 74,
+          "otherMcpServers": 20
+        }
+      }
+    },
+    {
+      "id": "grok-build",
+      "home": "~/.cursor",
+      "rulesHome": null,
+      "skills": [
+        {
+          "link": "~/.cursor",
+          "target": "~/.cursor"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "~/.cursor/mcp.json",
+          "note": "Cursor SDK configuration path from the design inventory."
+        },
+        {
+          "path": "T3-injected t3-code",
+          "note": "Server supplied by T3."
+        }
+      ],
+      "probe": {
+        "date": "2026-12-01",
+        "status": "not run",
+        "failure": "Cursor Agent SDK worker.register failed"
+      }
+    },
+    {
+      "id": "grok",
+      "home": "~/.grok",
+      "rulesHome": null,
+      "skills": [
+        {
+          "link": "~/.agents/skills",
+          "target": "~/.agents/skills"
+        },
+        {
+          "link": ".agents/skills",
+          "target": ".agents/skills"
+        },
+        {
+          "link": ".claude/skills",
+          "target": ".claude/skills"
+        },
+        {
+          "link": "~/.grok/bundled/skills",
+          "target": "~/.grok/bundled/skills"
+        },
+        {
+          "link": "~/.grok/managed-skills",
+          "target": "~/.grok/managed-skills"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "T3-injected t3-code",
+          "note": "Server supplied by T3."
+        }
+      ],
+      "probe": {
+        "date": "2026-12-01",
+        "stationCliVersion": "grok 2.0.6 (build 945b2101f8a1)",
+        "status": "reported",
+        "results": {
+          "skills": [
+            "clean-garden",
+            "clean",
+            "context-hop",
+            "cr-scores",
+            "handover-arm-resume",
+            "handover-commit",
+            "handover-flush",
+            "handover-link",
+            "handover-pr-merge",
+            "handover-pr-open",
+            "luna-backfill",
+            "pipeline-cadence",
+            "pr-check",
+            "pr-check",
+            "quiet-run",
+            "retitle",
+            "shell-lint",
+            "skill-find",
+            "worktree"
+          ],
+          "mcpServers": [
+            "qmd",
+            "obsidian-vault",
+            "context7",
+            "t3-code"
+          ],
+          "rules": [
+            "CLAUDE.md",
+            "AGENTS.md"
+          ],
+          "skillSources": {
+            "~/.agents/skills": "reported",
+            "~/.gemini/config/skills": "not visible",
+            "~/.gemini/antigravity-cli/skills": "not visible",
+            "~/.codex/skills": "not visible",
+            "~/.cursor": "not visible",
+            ".agents/skills": "reported",
+            ".claude/skills": "reported"
+          },
+          "reportedDuplicateSkillNames": 2,
+          "otherSkills": 57,
+          "otherMcpServers": 14
+        }
+      }
+    },
+    {
+      "id": "antigravity",
+      "home": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>",
+      "rulesHome": "~/.gemini",
+      "skillConfiguration": [
+        "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>/config/skills.json"
+      ],
+      "skills": [
+        {
+          "link": "~/.agents/skills",
+          "target": "~/.agents/skills"
+        },
+        {
+          "link": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>/config/skills",
+          "target": "~/.gemini/config/skills"
+        },
+        {
+          "link": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>/antigravity-cli/skills",
+          "target": "~/.gemini/antigravity-cli/skills"
+        },
+        {
+          "link": ".agents/skills",
+          "target": ".agents/skills"
+        }
+      ],
+      "mcp": [
+        {
+          "path": "${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/<sha256(instance-id)>/config/mcp_config.json",
+          "note": "Profile configuration written by himmel-update."
+        },
+        {
+          "path": "T3-injected t3-code",
+          "note": "Server supplied by T3."
+        }
+      ],
+      "probe": {
+        "date": "2026-12-01",
+        "stationCliVersion": "agy 1.5.21",
+        "status": "reported",
+        "results": {
+          "skills": [
+            "clean",
+            "clean-garden",
+            "context-hop",
+            "cr-scores",
+            "handover-arm-resume",
+            "handover-commit",
+            "handover-flush",
+            "handover-link",
+            "handover-pr-merge",
+            "handover-pr-open",
+            "luna-backfill",
+            "pipeline-cadence",
+            "quiet-run",
+            "retitle",
+            "shell-lint",
+            "skill-find",
+            "worktree"
+          ],
+          "mcpServers": [
+            "t3-code"
+          ],
+          "rules": [
+            "AGENTS.md",
+            ".agents/rules/himmel-lane.md"
+          ],
+          "skillSources": {
+            "~/.agents/skills": "reported",
+            "~/.gemini/config/skills": "not visible",
+            "~/.gemini/antigravity-cli/skills": "not visible",
+            "~/.codex/skills": "not visible",
+            "~/.cursor": "not visible",
+            ".agents/skills": "reported",
+            ".claude/skills": "not visible"
+          },
+          "reportedDuplicateSkillNames": 0,
+          "otherSkills": 7,
+          "otherMcpServers": 0
+        }
+      }
+    }
+  ]
+}

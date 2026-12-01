@@ -103,6 +103,32 @@ loaded by any harness.
 | **turn-0 load: Grok** (folder trusted) | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/*.md`, `AGENTS.md`, `AGENT.md`, `.grok/rules/*.md`; `~/.claude/CLAUDE.md` (no canary: from `grok inspect` and the session's own report); its two `~/.grok/memory-v2/` `MEMORY.md` indexes (no canary: the session's own report) | `GEMINI.md`, `.agents/rules/*.md` | **Unproven**: both hooks fired and their `additionalContext` did not reach the model; a top-level `systemMessage`, the only field Grok's hook guide says it reads on SessionStart, was not probed | session `a87a3261-67ae-4f25-93fe-5731e09f2f23`, grok 2.0.6 |
 | **turn-0 load: Antigravity** | In a checkout and in a T3-shaped home: `AGENTS.md`, `GEMINI.md`, `.agents/rules/*.md` (`trigger: always_on`). The T3-shaped home also loads its own `AGENTS.md` and `GEMINI.md`, which T3 links from `~/.gemini` | Every `CLAUDE.md` form, `.claude/rules/*.md`, `AGENT.md`, `.grok/rules/*.md` | Yes, as `{"injectSteps":[{"ephemeralMessage":"..."}]}` (proven in the ACP session). A `hookSpecificOutput` reply is refused (seen in the checkout session) | checkout: conversation `34cef91e-e93a-459e-af88-148767f98adc`, agy 1.5.20; T3-shaped home (T3's `agy acp` spawn shape, not a live T3 thread): session `77f459ec-97ae-44dd-86dc-ea986850eab6`, ACP server 1.5.21 |
 
+## Where each T3 harness reads skills and MCP servers
+
+The [harness home inventory](../../scripts/t3/harness-homes.json) pairs configuration
+paths with what the models reported seeing in T3 on 2026-12-01. The versions are
+from the installed station CLIs. The live T3 harness versions were `not visible`.
+A skill folder marked `not visible` had no attributable entry in the report.
+The inventory names allowlisted Himmel skills and managed MCP servers. All other
+reported entries contribute to `otherSkills` or `otherMcpServers`.
+
+| T3 harness | Skill configuration paths and reported sources | MCP configuration paths | Station CLI version |
+|---|---|---|---|
+| Claude | Checkout `.claude/commands`, `.claude/skills`, user `~/.claude/skills`, and plugin settings in `~/.claude/settings.json`. The report could not attribute skills to folders. It reported three shared base names and no exact duplicates. | Plugin `.mcp.json`, `~/.claude.json`, and T3 servers. A profile using `--mcp-config --strict-mcp-config` uses its own list. | Claude Code 2.1.333 |
+| Codex | Checkout `.agents/skills`, `~/.agents/skills`, `~/.codex/skills`, and Codex plugins. The report identified the checkout folder and `~/.codex/skills` and called out one shared base name. | `~/.codex/config.toml` under `[mcp_servers.*]`, plus servers supplied through T3 and plugins. | codex-cli 0.172.0 |
+| Grok Build (Cursor SDK) | Candidate SDK home `~/.cursor`. | Candidate `~/.cursor/mcp.json` and T3 servers. | **FINDING: not run.** Cursor Agent SDK worker.register failed. Version and live inventory are missing. |
+| Grok provider | The report identified `~/.agents/skills`, checkout `.agents/skills` and `.claude/skills`, and plugin, bundled and managed skill paths. It reported two duplicated skill names. | The reported server list includes `qmd`, `obsidian-vault`, `context7` and `t3-code`. Configuration paths were `not visible`. | grok 2.0.6 |
+| Antigravity | Checkout `.agents/skills`; T3 links `~/.gemini/config/skills` and `~/.gemini/antigravity-cli/skills` into the instance home. Himmel writes profile `config/skills.json`. The report identified the checkout and `~/.agents/skills`. The linked Gemini folders were `not visible`. No duplicate names were reported. | Profile `config/mcp_config.json` and T3's `t3-code`, the sole reported server. | agy 1.5.21 |
+
+T3's Antigravity instance homes are under
+`${T3CODE_HOME:-$HOME/.t3}/userdata/providers/antigravity/`. T3 also links
+`AGENTS.md` and `GEMINI.md` from `~/.gemini` when present. See the turn-0 load
+map above for canary evidence about those rules files.
+
+The Antigravity fence check is owed in a profile thread. It must open a linked
+`SKILL.md` and run a linked skill script from a scratch Gemini-shaped home.
+The inventory leaves `antigravitySkillsReadable` unset pending that check.
+
 ## Hook-chain smoke demo — run after any hook/runner change
 
 `scripts/codex/hook-smoke-demo.sh` is the end-to-end proof that
