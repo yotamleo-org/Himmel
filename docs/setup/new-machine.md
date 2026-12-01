@@ -535,7 +535,7 @@ carries its own inline guidance.
 
 ## 2. Global Claude Config
 
-These files live at `~/.claude/` and must be copied on every new machine.
+`~/.claude/CLAUDE.md` must be copied from this repo on every new machine.
 
 ```bash
 # Create dir if missing
@@ -543,12 +543,14 @@ mkdir -p ~/.claude
 
 # Copy from this repo
 cp docs/setup/global-claude-md.md ~/.claude/CLAUDE.md
-cp docs/setup/rtk-md.md ~/.claude/RTK.md
 ```
 
-Source of truth: [`docs/setup/global-claude-md.md`](global-claude-md.md) and [`docs/setup/rtk-md.md`](rtk-md.md).
+Source of truth: [`docs/setup/global-claude-md.md`](global-claude-md.md).
 
-> `CLAUDE.md` uses `@RTK.md`; both files must be present in `~/.claude/`.
+> `CLAUDE.md` imports `@RTK.md`. `~/.claude/RTK.md` belongs to the upstream
+> rtk tool: `rtk init -g` writes it, and himmel's
+> `scripts/lib/reconcile-rtk-hook.sh` then routes rtk's hook through the guard
+> ([§3](#3-rtk-rust-token-killer)). Never copy or hand-edit it.
 
 ### The `model` key carries no `[1m]` suffix
 
@@ -626,7 +628,8 @@ rtk --version
 rtk gain
 ```
 
-⚠️ Name collision risk: see [`docs/setup/rtk-md.md`](rtk-md.md).
+⚠️ Name collision: if `rtk gain` fails, you may have reachingforthejack/rtk
+(Rust Type Kit) installed instead.
 
 ### 3a. Expected post-setup state: "No hook installed" banner
 
