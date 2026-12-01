@@ -2,7 +2,10 @@
 # shellcheck disable=SC2015  # A && B || C intentional in check() and final assert
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; LA="$HERE/ledger-append.sh"
-tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT; L="$tmp/ledger.jsonl"
+tmp="$(mktemp -d -t cr-ledger-fixture.XXXXXX)" || exit 1
+trap 'rm -rf "$tmp"' EXIT; L="$tmp/ledger.jsonl"
+export HOME="$tmp/home"
+mkdir -p "$HOME"
 fails=0; check(){ [ "$2" = "$3" ] && echo "ok - $1" || { echo "FAIL - $1: [$2]!=[$3]"; fails=$((fails+1)); }; }
 
 CR_LEDGER="$L" bash "$LA" finding --branch b --head H1 --model m --id m-1 --severity critical --file f --line 3 --verdict agreed
@@ -2066,5 +2069,46 @@ CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>"$tmp/batch-fail.err" || b
 check "a failing batch row makes the batch exit non-zero" "$([ "$batch_fail_rc" -ne 0 ] && echo nonzero)" "nonzero"
 check "the failing row is named by number" "$(grep -c 'batch row 1' "$tmp/batch-fail.err")" "1"
 check "a row after a failing row is still written" "$(grep -c '"finding_id":"codex-1".*"verdict":"agreed"' "$BM")" "1"
+
+lineage="$tmp/lineage.jsonl"
+mkdir -p "$HOME/.config/himmel"
+printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key"
+lineage_rc=0
+CR_LEDGER="$lineage" bash "$LA" lineage --branch feat/x --kind-of model --family google \
+  --model gemini-4-neon --source t3:fixture --actor launcher || lineage_rc=$?
+check 'E1 appends a signed lineage row' "$lineage_rc" 0
+if [ "$lineage_rc" -eq 0 ]; then
+  check 'E1 actor and MAC bind the whole row' "$(node -e '
+    const r = JSON.parse(require("fs").readFileSync(process.argv[2], "utf8"));
+    const { verifyLineage } = require(process.argv[1]);
+    console.log(r.actor === "launcher" && verifyLineage(r) &&
+      Object.keys(r).every(key => !verifyLineage({ ...r, [key]: r[key] + "x" })));
+  ' "$HERE/ledger-amend-auth.js" "$lineage")" true
+fi
+
+rr_head=abcdef0123456789abcdef0123456789abcdef01
+awk '/^ledger_query\(\) \{/ { grab = 1 } grab { print } grab && /^\047$/ { print "}"; exit }' "$HERE/review-round.sh" > "$tmp/ledger-query.sh"
+mkdir -p "$tmp/rr-plain" "$tmp/rr-lineage"
+for rr_dir in rr-plain rr-lineage; do
+  if [ "$rr_dir" = rr-lineage ]; then
+    CR_LEDGER="$tmp/$rr_dir/cr-critic-scores.jsonl" bash "$LA" lineage --branch feat/x --kind-of model --family google \
+      --model gemini-4-neon --source t3:fixture --actor launcher || exit 1
+  fi
+  CR_LEDGER="$tmp/$rr_dir/cr-critic-scores.jsonl" bash "$LA" avail --branch feat/x --head "$rr_head" --model codex --status ok
+  CR_LEDGER="$tmp/$rr_dir/cr-critic-scores.jsonl" bash "$LA" finding --branch feat/x --head "$rr_head" --model codex \
+    --id codex-1 --severity critical --file a.sh --line 1 --verdict agreed
+done
+rr_queries() {
+  (
+    export git_dir="$tmp/$1" branch=feat/x pr="" SCRIPT_DIR="$HERE"
+    . "$tmp/ledger-query.sh"
+    for mode in avail finding row seen findfiles allfixed open-blocking; do
+      printf '%s=%s\n' "$mode" "$(ledger_query "$mode" "$rr_head")"
+    done
+  )
+}
+rr_plain="$(rr_queries rr-plain)"
+check 'X1 the plain ledger answers the avail and finding modes' "$(printf '%s\n' "$rr_plain" | grep -cE '^(avail=ok|finding=finding)$')" 2
+check 'X1 a lineage row changes no ledger_query answer' "$(rr_queries rr-lineage)" "$rr_plain"
 
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

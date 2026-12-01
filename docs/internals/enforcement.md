@@ -1476,6 +1476,46 @@ Spec: `scripts/cr/test-ledger-amend-auth.sh`, plus the authenticated-adjudicatio
 `test-clear-cr-marker.sh`, `test-pr-check-rounds.sh` and
 `chief-kit/test-cr-disposition.sh`.
 
+### Cross-family review and signed lineage
+
+`CR_IMPL_FAMILY_SINCE` is an operator policy date in `YYYY-MM-DD` format,
+interpreted at midnight UTC. The gate uses legacy mode while the key is unset.
+With a valid date, it uses family mode on a branch with any lineage row or
+whose merge-base with the remote default branch has a committer date on or
+after the cutoff. An older unstamped branch stays in legacy mode. An invalid
+date or a missing merge-base for an unstamped branch is `uncomputable` and
+holds the marker. Merging the default branch forward can move the merge-base.
+The gate exits 14 for uncomputable policy, missing or unverified lineage,
+unknown author models, an unavailable family module, or missing qualifying
+review evidence.
+
+The ledger writer signs lineage with the GO key and binds the `actor`
+(`launcher`, `sweep` or `chief`), branch, source, model and a generated row ID
+in the MAC. The reducer uses the first occurrence of each authenticated row,
+so a duplicate does not change lineage history. The
+chief can stamp a model with `--model`, mark a human or bot branch with
+`--author none`, or retire earlier rows for one source and model with
+`--void`. These forms take `--worktree`. Unmapped author models and unverified rows
+hold the gate. A branch without active verified lineage reports
+`no-impl-family`. A signed void retires earlier rows for that source and model.
+The signed writer exits 10 after stamping an unmappable model, 11 for a
+detached or default branch, 12 for a missing path or non-repository, 13 for
+failed read-back verification, and 14 when the signing key is unreadable.
+
+The `accepted` predicate in `scripts/lib/model-family.cjs` requires an OK
+slot member at the reviewed head whose `responding_model` maps to a known
+family outside the branch’s author set. Hard dispatched critics precede
+standby critics. The Claude floor still requires verified provenance and
+exhaustion evidence, and family mode permits it only for an all-Anthropic
+author set.
+
+`familyOf` groups Claude, Opus, Sonnet, Haiku and Fable under Anthropic.
+GPT, Codex, o1, o3 and o4 map to OpenAI. Gemini and Gemma map to Google.
+Grok and Composer map to xAI. In the [model-family table](../../scripts/lib/model-family.cjs), entries from DeepSeek through Mistral map
+to DeepSeek, Alibaba, Zhipu, Moonshot, Meta and Mistral, respectively.
+To add a model, update the owner’s alias or token table when the existing
+tokens cannot identify it, and add a mapping case to `test-model-family.sh`.
+
 ### Core gate bypasses — the signature is waived, never the spec
 
 `jira release core-check` decides, per key, whether a change is core. A core

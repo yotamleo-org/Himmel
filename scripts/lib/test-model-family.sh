@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+set -uo pipefail
+LIB="$(cd "$(dirname "$0")" && pwd)"
+WORK=$(mktemp -d -t model-family.XXXXXX) || exit 1
+trap 'rm -rf "$WORK"' EXIT
+export HOME="$WORK/home"
+mkdir -p "$HOME/.config/himmel" || exit 1
+printf '%064d\n' 1 > "$HOME/.config/himmel/go-hmac.key" || exit 1
+
+node - "$LIB" <<'JS' || exit 1
+const assert = require("node:assert/strict");
+const dir = process.argv[2];
+const { familyOf, sourceState, authors, mode, accepted, floorEligible } = require(dir + "/model-family.cjs");
+const { signLineage } = require(dir + "/../cr/ledger-amend-auth.js");
+const names = [
+  ["anthropic", "claude", "claude-floor", "claude-opus-5-5", " Opus[1m] ", "claude-opus-5[1m]", "sonnet", "haiku", "fable", "anthropic/claude-opus-5-5"],
+  ["openai", "codex", "gpt-oss-120b", "openai/whatever", "o1", "o3", "o4"],
+  ["google", "gemini", "gemini-api", "gemma", "google/whatever"],
+  ["xai", "grok", "composer-2", "x-ai/whatever"],
+  ["deepseek", "deepseek-r1"], ["alibaba", "qwen3"], ["zhipu", "glm-5"],
+  ["moonshot", "kimi"], ["meta", "llama3"], ["mistral", "mistral-small"],
+  [null, "pro1-model", "o1x", "claude-gpt-distill", "coderabbit", "default", "auto", ""],
+];
+for (const [family, ...models] of names) {
+  for (const model of models) assert.equal(familyOf(model), family, model);
+}
+const branch = "feat/fixture";
+const row = (model, family, source = "t3:one", kind_of = "model") =>
+  signLineage({ kind: "lineage", branch, kind_of, family, model, source, actor: kind_of === "void" ? "chief" : "launcher" });
+const gemini = row("gemini-4-neon", "google");
+const restampedGemini = row(gemini.model, gemini.family);
+const gpt = row("gpt-6.2-sol", "openai");
+const unknown = row("auto", "unknown");
+const voidGemini = row(gemini.model, gemini.family, gemini.source, "void");
+const forgedVoid = { ...voidGemini, lineage_mac: "0".repeat(64) };
+assert.deepEqual(authors([gemini, gpt], branch), { families: ["google", "openai"], unknown: [], unverified: false, ready: true });
+assert.deepEqual(authors([gemini, unknown], branch).unknown, ["t3:one"]);
+assert.equal(authors([gemini, unknown, restampedGemini], branch).ready, true);
+assert.deepEqual(Object.keys(sourceState([gemini, voidGemini], branch)), []);
+assert.deepEqual(authors([gemini, forgedVoid], branch), { families: ["google"], unknown: [], unverified: true, ready: false }, "M17");
+assert.deepEqual(authors([gemini, forgedVoid, voidGemini, restampedGemini], branch).families, ["google"], "M18");
+assert.deepEqual(authors([gemini, voidGemini, restampedGemini, voidGemini], branch).families, ["google"], "duplicate void cannot retire a later stamp");
+assert.equal(floorEligible(["anthropic"]), true);
+assert.equal(floorEligible(["anthropic", "openai"]), false);
+const answer = { kind: "avail", model: "codex", status: "ok", head: "h", responding_model: "gpt-6.2-sol" };
+assert.equal(accepted(answer, ["google"], ["codex"], { head: "h" }), true);
+assert.equal(accepted(answer, ["openai"], ["codex"], { head: "h" }), false);
+assert.equal(accepted(answer, ["google"], ["codex"], { head: "other" }), false);
+assert.equal(accepted(answer, ["google"], ["std-a"], { head: "h" }), false);
+assert.deepEqual(mode({ branch, rows: [gemini] }), { mode: "legacy", reason: "" });
+assert.deepEqual(mode({ key: "2026-02-30", branch, rows: [gemini] }), { mode: "uncomputable", reason: "cutover-key-invalid" });
+assert.deepEqual(mode({ key: "2026-01-01", branch, rows: [forgedVoid] }), { mode: "family", reason: "" });
+assert.deepEqual(mode({ key: "2026-01-01", branch, rows: [] }), { mode: "uncomputable", reason: "cut-date-unknown" });
+console.log("M1–M18 family, lineage, mode and acceptance");
+JS
+
+module="$LIB/model-family.cjs"
+unset CR_IMPL_FAMILY_SINCE
+export CR_LEDGER="$WORK/missing-ledger"
+repo="$WORK/repo"
+git init -q -b main "$repo" || exit 1
+test "$(node "$module" family 'opus[1m]')" = anthropic || exit 1
+rc=0
+test -z "$(node "$module" family o1x)" || exit 1
+node "$module" family o1x || rc=$?
+test "$rc" -eq 3 || exit 1
+test "$(cd "$repo" && node "$module" authors feat/fixture)" = '{"families":[],"unknown":[],"unverified":false,"ready":false}' || exit 1
+test "$(node "$module" mode feat/fixture HEAD --default main)" = '{"mode":"legacy","reason":""}' || exit 1
+test "$(node "$module" source-state feat/fixture)" = '{}' || exit 1
+
+export CRITICS_JSON="$WORK/critics.json"
+printf '%s\n' '{"panel":[{"slug":"codex","provider":"openai-codex"},{"slug":"coderabbit","provider":"github-app"}],"standby":[{"slug":"std-a","origin_nwo":"org/repo"}]}' > "$CRITICS_JSON" || exit 1
+. "$LIB/critics-config.sh" || exit 1
+test "$(critics_config_slot "$LIB/../cr")" = "$(printf 'codex\thard\nstd-a\tstandby')" || exit 1
+test "$(critics_config_resolve | node -pe 'JSON.parse(require("fs").readFileSync(0)).standby[0].origin_nwo')" = org/repo || exit 1
+echo "S1row slot ordering and standby metadata"
+
+git -C "$repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m base || exit 1
+git -C "$repo" update-ref refs/remotes/origin/main HEAD || exit 1
+writer="$LIB/../cr/set-impl-family.sh"
+rc=0
+bash "$writer" --model gpt-6.2-sol --source t3:fixture --actor launcher --worktree "$repo" || rc=$?
+test "$rc" -eq 11 || exit 1
+git -C "$repo" checkout -qb feat/fixture || exit 1
+test "$(cd "$repo" && CR_IMPL_FAMILY_SINCE=2000-01-01 node "$module" mode feat/fixture HEAD --default main)" = '{"mode":"family","reason":""}' || exit 1
+test "$(cd "$repo" && CR_IMPL_FAMILY_SINCE=2999-01-01 node "$module" mode feat/fixture HEAD --default main)" = '{"mode":"legacy","reason":""}' || exit 1
+rc=0
+bash "$writer" --model gpt-6.2-sol --source t3:fixture --actor launcher || rc=$?
+test "$rc" -eq 12 || exit 1
+rc=0
+bash "$writer" --model gpt-6.2-sol --source t3:fixture --actor launcher --worktree "$WORK/missing" || rc=$?
+test "$rc" -eq 12 || exit 1
+mkdir -p "$WORK/no-key" || exit 1
+rc=0
+HOME="$WORK/no-key" bash "$writer" --model gpt-6.2-sol --source t3:fixture --actor launcher --worktree "$repo" || rc=$?
+test "$rc" -eq 14 || exit 1
+test ! -e "$repo/.git/cr-critic-scores.jsonl" || exit 1
+test ! -e "$CR_LEDGER" || exit 1
+
+stamp() {
+  bash "$writer" --model "$1" --source t3:fixture --actor launcher --worktree "$repo"
+}
+stamp gpt-6.2-sol || exit 1
+test ! -e "$CR_LEDGER" || exit 1
+export CR_LEDGER="$repo/.git/cr-critic-scores.jsonl"
+first_row=$(head -n 1 "$CR_LEDGER") || exit 1
+rc=0
+stamp auto || rc=$?
+test "$rc" -eq 10 || exit 1
+stamp gpt-6.2-sol || exit 1
+stamp gpt-6.2-sol || exit 1
+test "$(wc -l < "$CR_LEDGER" | tr -d ' ')" -eq 3 || exit 1
+test "$(head -n 1 "$CR_LEDGER")" = "$first_row" || exit 1
+bash "$writer" --void t3:fixture --model gpt-6.2-sol --actor chief --worktree "$repo" || exit 1
+test "$(node "$module" source-state feat/fixture | node -pe 'JSON.parse(require("fs").readFileSync(0))["t3:fixture"].family')" = unknown || exit 1
+stamp gpt-6.2-sol || exit 1
+test "$(node "$module" authors feat/fixture)" = '{"families":["openai"],"unknown":[],"unverified":false,"ready":true}' || exit 1
+bash "$writer" --author none --source human:fixture --actor chief --worktree "$repo" || exit 1
+test "$(node "$module" source-state feat/fixture | node -pe 'JSON.parse(require("fs").readFileSync(0))["human:fixture"].kind_of')" = none || exit 1
+echo "E1, C8 and C13 writer paths"
