@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Prepare and verify a local resume artifact for a checkpointed T3 worker.
+# Linux-only for Antigravity exports, which require memfd and /proc/self/fd.
 # hop-brief exit codes pass through. Wrapper refusals: 10 opt-out, 11 worker doc,
 # 12 worktree/checkpoint, 13 transcript adapter. Input or setup errors use 2.
 set -uo pipefail
@@ -210,7 +211,12 @@ def prepare(handover, root, args):
 
     packing = args.upto is not None
     out = doc.with_name(doc.stem + ("-PACK.md" if packing else "-RESUME.md"))
-    pack_args = ["--upto", str(args.upto), "--chiefs", args.chiefs] if packing else []
+    pack_writer = None
+    pack_args = []
+    if packing:
+        pack_writer = runpy.run_path(str(handover / "hop-brief.py"))
+        chiefs = pack_writer["chief_set"](args.chiefs, doc.read_text())
+        pack_args = ["--upto", str(args.upto), "--chiefs", ",".join(chiefs)]
     with ExitStack() as stack:
         temp = stack.enter_context(tempfile.TemporaryDirectory(prefix=".prepare-t3-resume-", dir=doc.parent))
         staged = Path(temp) / out.name
@@ -235,7 +241,6 @@ def prepare(handover, root, args):
         hop(handover, ["pack" if packing else "write", *common, "--doc", str(doc),
                        "--worktree", worktree, "--out", str(staged), *pack_args], descriptors)
         if descriptors:
-            pack_writer = runpy.run_path(str(handover / "hop-brief.py")) if packing else None
             record_export(staged, read_from, tr, pin, pack_writer)
         verify_args = pack_args if packing else ["--fresh", "--worktree", worktree]
         hop(handover, ["verify", "--pack" if packing else "--brief", str(staged), *common, *verify_args], descriptors)

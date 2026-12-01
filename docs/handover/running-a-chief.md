@@ -1669,6 +1669,10 @@ its subagent children too.
 
 ### Checkpoint a T3 worker over its context limit
 
+For an Antigravity worker, prepare the artifact on Linux with Python's
+`os.memfd_create` and `/proc/self/fd` available. Check the host before asking
+the worker to pause.
+
 On `WAKE t3-ctx <ticket> <threadId> ...`, ask the worker to commit its
 work, leave the worktree clean, and write `CHECKPOINT <40-hex-HEAD> pushed`
 or `CHECKPOINT <40-hex-HEAD> clean` on its own line in the worker handover
