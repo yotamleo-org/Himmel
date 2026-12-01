@@ -39,6 +39,7 @@ set -uo pipefail
 
 input=$(cat)
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-lesson-enforcement-writes.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 # Active + jq missing OR malformed JSON -> DENY (strict; see header point 1).
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-lesson-enforcement-writes: jq not found on PATH while HIMMEL_LESSON_LOOP=1 is active; refusing (fail-closed)." >&2

@@ -152,8 +152,9 @@ GDESC="$(printf 'w%.0s' $(seq 1 180)) $H_TOK"
 run Bash "$CMD"
 lacks "RED HIMMEL-9945 H4: a token crossing character 200 leaves no 8-character run on the argv" "Q7XRk3m4" "$CALLS"
 lacks "RED HIMMEL-9945 H4: nor on the card" "Q7XRk3m4" "$SENT"
-H8="$TMP/h8"; mkdir -p "$H8/hooks" "$H8/lib"
+H8="$TMP/h8"; mkdir -p "$H8/hooks/lib" "$H8/lib"
 cp "$(dirname "$HOOK")/approval-grant-request.sh" "$H8/hooks/"
+cp "$(dirname "$HOOK")/lib/hook-jq.sh" "$H8/hooks/lib/"
 for f in detach.sh session-name.sh afk-sudo-request merge-block-alert.sh; do cp "$(dirname "$HOOK")/../lib/$f" "$H8/lib/"; done
 GDESC='Secret words that must not travel'
 HOOK_RUN="$H8/hooks/approval-grant-request.sh" run Bash "$CMD"
