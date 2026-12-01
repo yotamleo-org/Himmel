@@ -119,7 +119,7 @@ grep -q 'planted-newer-8401' "$CFG" 2>/dev/null && pass "the refused restore lea
 NOW=$((T0+11100))
 out="$(printf '%s\n' "$(code_at "$NOW")" | cr restore "$bid" --from "$OP" --chat "$OP" --yes)"; rc=$?
 [ "$rc" -eq 0 ] && has "with --yes it restores" "result=restored id=$bid" "$out" || fail "drop with --yes rc=$rc" "$out"
-grep -q 'planted-newer-8401' "$CFG" 2>/dev/null && fail "the newer key stayed after --yes" || pass "the newer key is gone after --yes"
+grep -q 'planted-value-8401' "$CFG" 2>/dev/null && ! grep -q 'planted-newer-8401' "$CFG" && pass "the newer key is gone after --yes" || fail "the newer key stayed after --yes, or config.json is unreadable"
 
 echo
 if [ "$FAIL" -eq 0 ]; then echo "OK: $PASS cases passed"; exit 0; fi

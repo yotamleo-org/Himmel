@@ -19,10 +19,10 @@
 #   config-audit.sh restore <id> [--file NAME] [--key NAME] [--yes] [--script NAME]
 #                                                    put a backup's set back, one file of it, or one
 #                                                    key (a dotted name in JSON; --file picks one when
-#                                                    two files hold it); audited, backed up. Prints the
-#                                                    key names it removes and changes before it writes,
-#                                                    and without --yes writes nothing when it would
-#                                                    remove any
+#                                                    two files hold it); audited, backed up. Its output
+#                                                    lists the key names it removes and changes ahead of
+#                                                    the result, and without --yes it writes nothing when
+#                                                    it would remove any
 #   config-audit.sh watch                            alert on a deleted, truncated or key-losing file, once a
 #                                                    re-read agrees on the same loss;
 #                                                    on a healthy read keep a value backup of the config files;
@@ -146,7 +146,7 @@ function keys(name, buf) {
     if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
     const walk = (o, pre) => {
       for (const k of Object.keys(o)) {
-        const v = o[k], p = pre ? pre + "." + k : k;
+        const v = o[k], p = (pre ? pre + "." + k : k).replace(/[\x00-\x1f\x7f]/g, "?");
         if (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length) walk(v, p);
         else out.set(p, sha(JSON.stringify(v)));
       }
@@ -455,6 +455,7 @@ const parseObject = (buf) => { try { const d = JSON.parse(buf.toString("utf8"));
 // a leaf or a whole sub-object. Two results mean a dot inside a key.
 function jsonPaths(o, name, segs = [], out = []) {
   for (const k of Object.keys(o)) {
+    if (k === "__proto__") continue;
     const s = segs.concat(k);
     if (s.join(".") === name) out.push(s);
     if (isObject(o[k])) jsonPaths(o[k], name, s, out);
@@ -491,10 +492,17 @@ function withKey(n, live, copy, key) {
   return Buffer.from(JSON.stringify(doc, null, 2) + "\n");
 }
 
+// A number that JSON.parse and JSON.stringify would not write back as it was.
+const inexact = (v) => typeof v === "number" ? !Number.isFinite(v) || (Number.isInteger(v) && !Number.isSafeInteger(v))
+  : Boolean(v && typeof v === "object" && Object.values(v).some(inexact));
+// _ca_restore reads a line starting "restored " as a written file, so a key name
+// holding a newline must never start a line.
+const say = (line) => console.log(line.replace(/[\x00-\x1f\x7f]/g, "?"));
+
 function restore(id, key, file, yes) {
   const x = manifests().find((m) => m.id === id);
-  if (!ID.test(id) || !x) { console.log(`result=no-backup id=${id}`); process.exit(1); }
-  const stop = (line) => { console.log(line); process.exit(1); };
+  const stop = (line) => { say(line); process.exit(1); };
+  if (!ID.test(id) || !x) stop(`result=no-backup id=${id}`);
   // Every member is checked before the first file is written.
   let todo = [];
   for (const [n, p] of Object.entries(SET)) {
@@ -511,7 +519,10 @@ function restore(id, key, file, yes) {
     if (todo.length > 1) stop(`result=ambiguous-key id=${id} key=${key} files=${todo.map((t) => t[0]).join(",")} (nothing was written; pass --file)`);
     const [n, p, b] = todo[0];
     if (n.endsWith(".json") && jsonPaths(parseObject(b), key).length > 1) stop(`result=ambiguous-key id=${id} key=${key} files=${n} (nothing was written; the name matches two places; pass --file alone)`);
-    const merged = withKey(n, read(p), b, key);
+    const current = read(p);
+    if (n.endsWith(".json") && [b, current].some((buf) => buf !== null && inexact(parseObject(buf))))
+      stop(`result=inexact-number id=${id} file=${n} (rewriting it for one key would round a large number; nothing was written; pass --file alone)`);
+    const merged = withKey(n, current, b, key);
     if (merged === null) stop(`result=unparseable id=${id} file=${n} (the live file cannot be parsed, so one key cannot be put into it; nothing was written)`);
     todo = [[n, p, merged]];
   }
@@ -522,9 +533,9 @@ function restore(id, key, file, yes) {
   todo = todo.map(([n, p, b]) => [n, p, b, read(p)]).filter(([, , b, live]) => live === null || !live.equals(b));
   for (const [n, , b, live] of todo) {
     const was = keys(n, live), d = diff(was, keys(n, b));
-    if (was === null && live.length) { drops = true; console.log(`plan ${n} remove: unknown (the live file cannot be parsed)`); }
-    if (d.keys_removed.length) { drops = true; console.log(`plan ${n} remove: ${d.keys_removed.join(",")}`); }
-    if (d.keys_changed.length) console.log(`plan ${n} change: ${d.keys_changed.join(",")}`);
+    if (was === null && live.length) { drops = true; say(`plan ${n} remove: unknown (the live file cannot be parsed)`); }
+    if (d.keys_removed.length) { drops = true; say(`plan ${n} remove: ${d.keys_removed.join(",")}`); }
+    if (d.keys_changed.length) say(`plan ${n} change: ${d.keys_changed.join(",")}`);
   }
   if (drops && !yes) stop(`result=refused-removes-keys id=${id} (nothing was written; to remove them run it again with --yes, or from Telegram send the next code followed by the word yes)`);
   const out = [];
@@ -537,12 +548,18 @@ function restore(id, key, file, yes) {
     const tmp = real + ".config-restore.tmp-" + process.pid;
     writeFile600(tmp, b);
     fs.chmodSync(tmp, mode);
+    // The plan was made from <live>: a file edited since is left alone.
+    const latest = read(p);
+    if (latest === null ? live !== null : live === null || !latest.equals(live)) {
+      fs.rmSync(tmp, { force: true });
+      stop(`result=live-changed id=${id} file=${n} (it changed after the plan was made; it is left as it is, run the restore again)`);
+    }
     fs.renameSync(tmp, real);
     const d = diff(keys(n, live), keys(n, b));
     out.push(n + (d.keys_added.length ? ` +${d.keys_added.join(",")}` : "") + (d.keys_removed.length ? ` -${d.keys_removed.join(",")}` : ""));
     console.log(`restored ${n} ${p}`);
   }
-  console.log(`result=restored id=${id} ${out.length ? out.join("; ") : "nothing differed"}`);
+  say(`result=restored id=${id} ${out.length ? out.join("; ") : "nothing differed"}`);
 }
 
 // Drops the lines of the names in <drop> from the .env copy of every backup, then
@@ -778,10 +795,9 @@ _ca_restore() {
         f="${n#restored * }"
         _ca_node post "$bid" "$f" restore --script "$script" --pid "$$" || echo "config-audit: WARN: no audit row for $f" >&2
         case "$n" in "restored .env "*)
-            if [ -z "$key" ]; then _ca_map_forward
-            else case "$(_himmel_key_class "$key")" in config|policy)
-                echo "restore: $key is a behaviour or gate key and is back in .env only; migrate-env.sh was not run, because it moves other keys too" ;;
-            esac; fi ;;
+            if [ -z "$key$file" ]; then _ca_map_forward
+            else echo "restore: migrate-env.sh was not run, because it writes other files and keys; a behaviour or gate key put back into .env stays there"
+            fi ;;
         esac
     done <<EOF
 $out

@@ -221,9 +221,9 @@ config loud and recoverable:
   `restore <id> --file NAME` puts back one file of the set and
   `restore <id> --key NAME` puts back one key (a dotted name in `config.json`;
   add `--file` when two files hold the key). Both are backed up and logged like
-  a whole restore, and a `--key` restore never runs `migrate-env.sh`. Every
-  restore prints the key names it removes and changes before it writes. When it
-  would remove any, or replace a `config.json` it cannot parse, it writes
+  a whole restore, and neither runs `migrate-env.sh`. A restore's output lists
+  the key names it removes and changes, ahead of the result. When it would
+  remove any, or replace a non-empty `config.json` it cannot parse, it writes
   nothing without `--yes`. From Telegram that is
   `/config restore <id> <code> yes`, with a fresh code. The phone route has no
   `--key` or `--file`: it restores the whole set.

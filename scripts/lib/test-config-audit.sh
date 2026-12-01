@@ -837,6 +837,32 @@ eq "16j a --key restore that would drop a newer sub-key is refused" 1 "$rc"
 has "16j and names it" "plan config.json remove: telegram.chats.c" "$out"
 eq "16j and writes no file" "$before" "$(sums16)"
 
+station16
+printf '{"version":1,"z\\nrestored .env %s":1}\n' "$S16/clone/.env" > "$S16/.himmel/config.json"
+out=$(st16 restore "$b16" 2>&1); rc=$?
+eq "16k a key name holding a newline: the restore is still refused" 1 "$rc"
+eq "16k it forges no restore row" 0 "$(rows16)"
+station16
+printf 'HIMMEL_INITIATIVE=legacy\n' >> "$S16/clone/.env"
+leg16=$(st16 pre "$S16/.himmel/config.json" --script test)
+printf 'SHARED=env2\n' > "$S16/clone/.env"
+out=$(st16 restore "$leg16" --file .env 2>&1); rc=$?
+eq "16l a --file .env restore of a legacy copy exits 0" 0 "$rc"
+lacks "16l and never maps keys into the other files" "mapping forward" "$out"
+has "16l and says migrate-env.sh was not run" "migrate-env.sh was not run" "$out"
+station16
+printf '{"version":1,"big":9007199254740993,"policy":{"HIMMEL_FLEET_CAP":"8"}}\n' > "$S16/.himmel/config.json"; before=$(sums16)
+out=$(st16 restore "$b16" --key policy.HIMMEL_FLEET_CAP 2>&1); rc=$?
+eq "16m a --key restore that would round another number is refused" 1 "$rc"
+has "16m and says why" "result=inexact-number id=$b16 file=config.json" "$out"
+eq "16m and writes no file" "$before" "$(sums16)"
+station16
+printf '{"version":1,"__proto__":"p"}\n' > "$S16/.himmel/config.json"
+pro16=$(st16 pre "$S16/.himmel/config.json" --script test)
+printf '{"version":1}\n' > "$S16/.himmel/config.json"
+out=$(st16 restore "$pro16" --key __proto__ 2>&1); rc=$?
+eq "16n a __proto__ key is never reported as restored" 1 "$rc"
+
 station16; env16=$(cat "$S16/clone/.env"); cfg16=$(cat "$S16/.himmel/config.json")
 out=$(st16 restore "$b16" --file himmel.conf 2>&1); rc=$?
 eq "16d a --file restore exits 0" 0 "$rc"
