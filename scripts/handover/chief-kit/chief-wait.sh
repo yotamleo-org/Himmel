@@ -13,10 +13,7 @@
 # happens and exits, printing one WAKE block, on an urgent event or when the
 # housekeeping window ends. HOUSEKEEPING_DIGEST_SECS defaults to 900; 0 keeps
 # the original unbatched output. Board changes, status sweeps and informational
-# LIVE/ACK/WRAPPED/MERGED marker changes share a persisted housekeeping buffer, with
-# the ride kinds (station, rm-queue, doctor, pool-unresolved at capacity=ok, look-only
-# tick), which show on the next wake exit instead of waking (CHIEF_WAIT_ARM_SEC, default 7200,
-# is the arm length that bounds how long a buffer of them waits).
+# LIVE/ACK/WRAPPED/MERGED marker changes share a persisted housekeeping buffer.
 # Telegram, actionable worker events, succession and handover-budget stay urgent.
 # Exit-on-WAKE and re-arming remain; this does not provide persistent delivery.
 #
@@ -639,24 +636,16 @@
 # the streak and the start time live in <inbox>.wait.station-heal. CHIEF_WAIT_STATION replaces
 # station-sync.sh (tests).
 #
-# A pool-unresolved block at exactly capacity=ok is a ride line (see below). At any other capacity
-# it joins the housekeeping digest unless its value changed since the last one: the capacity, the
-# dispatchable keys or the unresolved lines (marker <inbox>.wait.poolhk, cleared when the pool
-# resolves). First sight and any change wake at once.
+# A pool-unresolved wake joins the housekeeping digest unless its value changed since the last
+# one: the capacity, the dispatchable keys or the unresolved lines (marker <inbox>.wait.poolhk,
+# cleared when the pool resolves). First sight and any change wake at once.
 #
 # Look-only kinds (8934) never wake the chief on their own: an unowned-prs sight, a tick-fail
 # streak and a tick whose change is prs/tails-routine/acts only join the housekeeping buffer.
-# Ride kinds (the `ride` rows of wake-rules.tsv, 10956) join it too: station, rm-queue, doctor,
-# pool-unresolved at capacity=ok and look-only tick. A level kind (station, rm-queue, pool-unresolved)
-# keeps one line, replaced by a newer one and dropped once its source marker is gone. A ride line
-# starts no window clock.
 # The next real wake (Telegram, a worker event, succession, ...) ends with a `look-only since last
-# wake:` block carrying the whole buffer, after the chief-duty list, and empties it; otherwise the
-# window's own `WAKE housekeeping` prints it, and a buffer of ride lines alone is printed once, as
-# `WAKE housekeeping at=arm-end`, 10 minutes before the 2-hour arm ends (CHIEF_WAIT_ARM_SEC, 7200).
-# READY, BLOCKED, FINDING, Telegram, succession, GO and rulings are never look-only.
-# HOUSEKEEPING_DIGEST_SECS=0 keeps every look-only and ride wake unbatched, and the stream service
-# keeps today's output.
+# wake:` block carrying those lines and empties them from the buffer; otherwise the window's own
+# `WAKE housekeeping` prints them. READY, BLOCKED, FINDING, Telegram, succession, GO and rulings
+# are never look-only. HOUSEKEEPING_DIGEST_SECS=0 keeps every look-only wake unbatched.
 #
 #
 # PLATFORM GUARD: the chief kit is Linux-only.
@@ -903,7 +892,7 @@ ride_drop_cleared() {
     while read -r kind mode clears; do
         [ "$mode" = replace ] || continue
         [ ! -e "$inbox.wait.$clears" ] || continue
-        grep -q "^$kind " "$housekeeping_file" || continue  # swallow-ok: no line of the kind reads as nothing to drop
+        grep -q "^$kind " "$housekeeping_file" || continue
         ride_buffer_set "$ride_kind_awk" -v k="$kind" || continue
         [ -s "$housekeeping_file" ] || break
     done <<EOF
@@ -945,15 +934,13 @@ housekeeping_flush() {
     rm -f "$housekeeping_file" "$housekeeping_file.since"
     return 0
 }
-# lookonly_carry (8934): the next real wake ends with the buffered lines (the whole buffer under
-# ride_enabled, else the three look-only kinds) and takes them out of the buffer.
 lookonly_carry() {
     local carried keep
     case "$exit_reason" in wake-housekeeping) return 0 ;; wake-*) ;; *) return 0 ;; esac
     if ride_enabled; then
         ride_drop_cleared; ride_doctor_filter
         [ -s "$housekeeping_file" ] || return 0
-        carried="$(sed 's/ TICK .*//' "$housekeeping_file" | awk '!seen[$0]++')"  # swallow-ok: an unreadable buffer reads empty, nothing to carry
+        carried="$(sed 's/ TICK .*//' "$housekeeping_file" | awk '!seen[$0]++')"
         [ -n "$carried" ] || return 0
         printf 'look-only since last wake:\n%s\n' "$carried" || return 1
         rm -f "$housekeeping_file" "$housekeeping_file.since"
@@ -1948,9 +1935,8 @@ ghpaused_wake() {
     cat "$ghpaused_rows_file"
     printf '# stale-gh rows are read from the Jira mirror while GitHub is paused: a hint, not a launch order; with prs=none no open PR was checked\n'
 }
-# underfill_wake: prints the WAKE block for the pool pool_probe just read and succeeds. At exactly
-# capacity=ok a pool-unresolved block rides the next wake exit (one replaced line) and the call fails.
-# At any other capacity a block whose unresolved lines match the last one woken (or digested) is
+# underfill_wake: prints the WAKE block for the pool pool_probe just read and succeeds. A
+# pool-unresolved block whose unresolved lines match the last one woken (or digested) is
 # housekeeping: it joins the digest as one line and the call fails; the first sight and any
 # change wake at once. HOUSEKEEPING_DIGEST_SECS=0 keeps every block.
 pool_sig_file="$inbox.wait.poolhk"
