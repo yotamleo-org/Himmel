@@ -128,7 +128,7 @@ launcher whose session model is Haiku passes `--disallowedTools Agent`.
 [enforced: guard-subagent-model] **Single-writer** — many readers,
 ONE writer, never fan parallel writes at one shared artifact. **salus dev/impl
 work may route to the six harnesses operator decision 1375 (R2) approved —
-Gemini (antigravity-t3), Cursor, xAI/Grok, Copilot, Anthropic (Claude tiers) and
+Gemini (antigravity-t3), Cursor (now Grok Build, provider `cursor`), xAI/Grok, Copilot, Anthropic (Claude tiers) and
 OpenAI (Codex lanes); never GLM** — a routing invariant distinct from salus PHI
 **egress**, which `scripts/guardrails/egress-matrix.json` governs authoritatively
 per corpus, so the sentence is not "dispatch Grok to salus today".
