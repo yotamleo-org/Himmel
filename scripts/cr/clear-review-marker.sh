@@ -57,6 +57,8 @@
 #      tip stands in for the panel (review-round.sh judge-go), a crit|imp at
 #      the reviewed head whose verdict is exactly `fixed` is the delta that GO
 #      rules on and does not block; the clear is audited FIXED-UNDER-JUDGE-GO.
+#      A stand-in that was not taken is audited JUDGE-GO-NOT-TAKEN with the
+#      verb's refusal line; the clear never passes --open-threads-ok.
 #   4b. The ledger records NO finding at that SHA with an EMPTY/missing verdict
 #      — including `sug`, which gate 4 never blocks on. `amend`
 #      records are applied first, same as gate 4. A cleared head must carry a
@@ -299,6 +301,18 @@ audit() {
     logf=$(git rev-parse --git-common-dir 2>/dev/null || true)
     [ -n "$logf" ] && printf '%s\n' "$line" >>"$logf/clear-cr-marker.log" 2>/dev/null
     return 0
+}
+
+judge_go_refused() {
+    local why="not captured"
+    [ "$check_findings" -eq 0 ] && [ -z "$check_sweeps" ] || return 0
+    echo "clear-cr-marker: the judge-GO stand-in for ${tip:0:8} was not taken, the gates run at the tip (review-round.sh judge-go exit $_jg_rc; the clear passes no --open-threads-ok):" >&2
+    if [ -n "$_jg_err" ]; then
+        LC_ALL=C tr -d '\000-\010\013-\037\177' < "$_jg_err" | awk 1 >&2
+        why=$(awk '/^review-round: WARNING/ { next } /^review-round: / { print; exit }' "$_jg_err" | LC_ALL=C tr -d '[:cntrl:]' | cut -c1-300)
+        [ -n "$why" ] || why="unparsed"
+    fi
+    audit "JUDGE-GO-NOT-TAKEN branch=$branch sha=$tip rc=$_jg_rc reason=$why"
 }
 
 # Tell the operator ONCE that a head cleared on the Claude-only floor
@@ -652,9 +666,22 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
     # review-round.sh judge-go re-verifies the record, the cap and
     # the descent, so the gates below run at the head a critic did review.
     # --assume-go (--check-findings only) counts the lookup as accepted: the chief's GO is not written yet.
+    _jg_rc=1
+    _jg_hit=""
     if [ "$review_head" = "$tip" ] && [ "${#_rr_head}" -ge 40 ] && [ "$_rr_head" != "$tip" ] \
-        && git cat-file -e "$_rr_head^{commit}" 2>/dev/null \
-        && { { [ "$assume_go" -eq 1 ] && _jg_hit="assumed-go"; } || _jg_hit=$(bash "$SCRIPT_DIR/review-round.sh" judge-go --branch "$branch" --head "$tip" 2>/dev/null); }; then # swallow-ok: a failing verb is the no-GO case, the gates below refuse at the tip
+        && git cat-file -e "$_rr_head^{commit}" 2>/dev/null; then
+        if [ "$assume_go" -eq 1 ]; then
+            _jg_hit="assumed-go"
+            _jg_rc=0
+        else
+            _jg_err=$(mktemp 2>/dev/null || true) # swallow-ok: no temp file only loses the reason text, never the verdict
+            _jg_rc=0
+            _jg_hit=$(bash "$SCRIPT_DIR/review-round.sh" judge-go --branch "$branch" --head "$tip" 2>"${_jg_err:-/dev/null}") || _jg_rc=$? # swallow-ok: a failing verb is the no-GO case, the gates below refuse at the tip
+            [ "$_jg_rc" -eq 0 ] || judge_go_refused
+            [ -z "$_jg_err" ] || rm -f "$_jg_err"
+        fi
+    fi
+    if [ "$_jg_rc" -eq 0 ]; then
         review_head="$_rr_head"
         jg_fixed_ok=1
         echo "clear-cr-marker: ${tip:0:8} has no review round of its own but a signed judge GO ($_jg_hit) rules on it - gating on the reviewed head ${review_head:0:8}." >&2
