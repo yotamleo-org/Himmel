@@ -139,27 +139,27 @@ ledger.
 
 ## Model Selection
 
+**In a himmel session the router's route sets the model and effort.** An implementer's prompt opens `ROUTE: implement` and runs on `sonnet` at medium effort. A reviewer's prompt, the final whole-branch review included, opens `ROUTE: review` and runs on `sonnet` at high effort. Pass the effort on the call where the Agent tool offers it. The advice below stays for sessions with no router.
+
 Use the least powerful model that can handle each role to conserve cost and increase speed.
 
 **Mechanical implementation tasks** (isolated functions, clear specs, 1-2 files): use a fast, cheap model. Most implementation tasks are mechanical when the plan is well-specified.
 
 **Integration and judgment tasks** (multi-file coordination, pattern matching, debugging): use a standard model.
 
-**Architecture and design tasks**: use the most capable available model.
-The final whole-branch review is one of these — dispatch it on the most
-capable available model, not the session default.
+**Architecture and design tasks**: use the most capable available model (in a himmel session the router's route applies).
+The final whole-branch review is one of these: with no router, dispatch it on the most capable available model, not the session default; in a himmel session the router's route applies: `ROUTE: review` on `sonnet` at high effort.
 
 **Review tasks**: choose the model with the same judgment, scaled to the
 diff's size, complexity, and risk. A small mechanical diff does not need the
-most capable model; a subtle concurrency change does. Scoped re-reviews of
-small fix diffs take a cheap-to-mid tier.
+top tier; a subtle concurrency change does. Scoped re-reviews of
+small fix diffs take a cheap-to-mid tier. (In a himmel session the router's route applies: `ROUTE: review` on `sonnet` at high effort.)
 
-**Fix-loop escalation (rounds 4-5)**: use a model at least one tier above
-the implementer that got stuck.
+**Fix-loop escalation (rounds 4-5)**: with no router, use a model at least one tier above the implementer that got stuck; in a himmel session the router's route applies.
 
 **Always specify the model explicitly when dispatching a subagent.** An
-omitted model inherits your session's model — often the most capable and
-most expensive — which silently defeats this section.
+omitted model inherits your session's model — often the top tier and
+the most expensive — which silently defeats this section.
 
 **Turn count beats token price.** Wall-clock and context cost scale with how
 many turns a subagent takes, and the cheapest models routinely take 2-3× the
@@ -172,7 +172,7 @@ that implementer. Single-file mechanical fixes also take the cheapest tier.
 **Task complexity signals (implementation tasks):**
 - Touches 1-2 files with a complete spec → cheap model
 - Touches multiple files with integration concerns → standard model
-- Requires design judgment or broad codebase understanding → most capable model
+- Requires design judgment or broad codebase understanding → most capable model (in a himmel session the router's route applies)
 
 ## The Task Loop
 

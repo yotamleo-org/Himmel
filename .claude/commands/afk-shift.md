@@ -146,7 +146,9 @@ router, jira CLI and breadcrumb writer stay in the himmel clone at `$HIMMEL_REPO
    - `model`: the `model` `fanout-plan.mjs` resolved for this ticket's item id.
    - `isolation`: `worktree` (each subagent gets its own copy of the
      repo on the target branch).
-   - `prompt`: The subagent prompt from the plan + the standard
+   - `prompt`: Opens with the line `ROUTE: implement` (that route is `sonnet` at
+     medium effort: pass `effort: medium` where the Agent tool offers it), then
+     the subagent prompt from the plan + the standard
      loop-step contract from the resume file (worktree → impl + tests
      → commit + push → PR → audit → merge → prune).
 
