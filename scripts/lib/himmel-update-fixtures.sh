@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# scripts/lib/himmel-update-fixtures.sh — shared mock-repo fixtures for
-# scripts/test-himmel-update-check.sh (hermetic) and scripts/test-himmel-update.sh
-# (the one residual non-hermetic case), split so the two
-# suites don't copy-paste the channel-tag fixture machinery between them.
-#
 # Sourced, never executed directly. The caller must already have `TMP` (its
 # own scratch dir) and `SCRIPT` (path to the real himmel-update.sh under
 # test) set before sourcing this file.
