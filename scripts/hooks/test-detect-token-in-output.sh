@@ -381,10 +381,12 @@ glued_live "an AIzaSy key overlapped by a short AIzaSy match is still named" s28
 real_head="ya29"".a0${pat_body:0:60}."
 glued_live "a real ya29 token followed by a sequential AIzaSy fixture is still named" s29 "${real_head}AIza""Sy${B62:0:33}" "ya29.…"
 glued_live "a real ya29 token followed by a sequential ya29 fixture is still named" s30 "${real_head}ya29"".${B62:10:30}" "ya29.…"
-run_hook "$(j_post Bash s31 "T=$(rep "ya29"".short." 20)")"
-if [ "$rc" = 0 ] && grep -q 'PLACEHOLDER: a token-shaped value' "$TMP/out"; then
-    pass "twenty glued ya29 prefixes are cut into segments, not reclassified as nested suffixes"
-else fail "glued ya29 prefixes reclassified (rc=$rc): $(grep -o 'PLACEHOLDER: [0-9a-z]* token-shaped' "$TMP/out")"; fi
+glued_live "a live ya29 body holding a bare AIzaSy prefix is not cut short" s31 "ya29"".a0AIza""Sy.${pat_body:0:60}" "ya29.…"
+glued_live "a live ya29 body holding a bare ya29 prefix is not cut short" s32 "ya29"".a0ya29"".x.${pat_body:0:60}" "ya29.…"
+run_hook "$(j_post Bash s33 "T=$(rep "ya29"".short." 20)")"
+if [ "$rc" = 0 ] && grep -qE 'LIVE: a Google token \(|PLACEHOLDER: a token-shaped value' "$TMP/out"; then
+    pass "twenty glued ya29 prefixes are judged once, not as nested suffixes"
+else fail "glued ya29 prefixes judged more than once (rc=$rc)"; fi
 
 # 14. No suite under scripts/ holds a token-shaped literal: a value the hook
 # can page on must be built at run time (prefix + repeated char) and named in

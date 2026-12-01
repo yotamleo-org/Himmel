@@ -102,11 +102,10 @@ while [[ $rest =~ $scan_re ]]; do
     m="${BASH_REMATCH[0]}"
     t=$m
     rest="${rest#*"$m"}"
-    case "$m" in
-        ya29.*)
-            seg="${m#ya29.}"; seg="${seg%%ya29.*}"; t="ya29.${seg%%AIzaSy*}"
-            rest="${m#"$t"}$rest" ;;
-    esac
+    if [[ $m == ya29.* && ${m:5} =~ (ya29\.[A-Za-z0-9_-]{20}|AIzaSy[A-Za-z0-9_-]{33}) ]]; then
+        seg="${m:5}"; t="ya29.${seg%%"${BASH_REMATCH[1]}"*}"
+        rest="${m#"$t"}$rest"
+    fi
     tail="${m#ghp_HIMMELFIXTURE}"
     [ "$tail" = "$m" ] || rest="$tail$rest"
     long=0
