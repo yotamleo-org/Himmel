@@ -514,6 +514,30 @@ lane_patterns() {
     LANE_RE="$lane" CHURN_RE="$churn"
 }
 
+is_lane() { [ -n "$LANE_RE" ] && [[ "$1" =~ $LANE_RE ]] && ! [[ "$1" =~ $CHURN_RE ]]; }
+
+lane_moves() {
+    local vault="$1" gitdir="$2" out="$3" idx st p q rc=0
+    idx="$out.idx"
+    : >"$out"
+    cp "$gitdir/index" "$idx" || return 1
+    { GIT_INDEX_FILE="$idx" git -C "$vault" add -A >/dev/null 2>&1 \
+        && GIT_INDEX_FILE="$idx" git -C "$vault" diff --cached --name-status -M -z >"$idx.diff"; } || rc=1
+    if [ "$rc" -eq 0 ]; then
+        while IFS= read -r -d '' st && IFS= read -r -d '' p; do
+            case "$st" in R*) IFS= read -r -d '' q ;; *) continue ;; esac
+            if is_lane "$p" || is_lane "$q"; then printf '%s\0%s\0' "$p" "$q" >>"$out"; fi
+        done <"$idx.diff"
+    fi
+    rm -f "$idx" "$idx.diff"
+    return "$rc"
+}
+in_list() {
+    local x
+    while IFS= read -r -d '' x; do [ "$x" != "$1" ] || return 0; done <"$2"
+    return 1
+}
+
 autocommit_vault() {
     local vault="$1" gitdir="$2" dry="$3" thr="$4" now="$5" last="$6"
     local paths mtimes p m n=0 changed held="" shown
@@ -521,10 +545,16 @@ autocommit_vault() {
     paths="$(mktemp "${TMPDIR:-/tmp}/vault-ac.XXXXXX")" || return 0
     mtimes="$paths.m"; changed="$paths.c"
     : >"$mtimes"; : >"$changed"
+    local moves="$paths.mv"
+    : >"$moves"
+    if [ -n "$LANE_RE" ] && ! lane_moves "$vault" "$gitdir" "$moves"; then
+        echo "vault-stall: cannot check for moves into or out of the PR lane; auto-commit skipped"
+        rm -f "$paths" "$mtimes" "$changed" "$moves"; return 0
+    fi
     while IFS= read -r -d '' p; do
         case "$p" in handovers/*) continue ;; esac
         [[ "$p" =~ $FOCUS_STAGE_RE ]] && continue
-        if [ -n "$LANE_RE" ] && [[ "$p" =~ $LANE_RE ]] && ! [[ "$p" =~ $CHURN_RE ]]; then
+        if is_lane "$p" || in_list "$p" "$moves"; then
             shown="$p"
             case "$p" in *[[:cntrl:]]*) shown="$(printf '%q' "$p")" ;; esac
             held="${held:+$held, }$shown"
@@ -541,6 +571,7 @@ autocommit_vault() {
         printf '%s\0' "$p" >>"$paths"; printf '%s\n' "$m" >>"$mtimes"
         n=$((n + 1))
     done < <(git -C "$vault" ls-files -m -o --exclude-standard -z)
+    rm -f "$moves"
     [ -z "$held" ] || echo "vault-stall: left unstaged on main (PR lane, commit these on a branch): $held"
     if [ "$n" -eq 0 ]; then rm -f "$paths" "$mtimes" "$changed"; return 0; fi
     if [ "$dry" -eq 1 ]; then echo "vault-stall: would auto-commit $n note(s)"; rm -f "$paths" "$mtimes" "$changed"; return 0; fi

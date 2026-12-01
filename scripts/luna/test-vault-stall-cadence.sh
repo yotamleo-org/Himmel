@@ -1098,6 +1098,16 @@ before="$(head_sha)"; out="$(run_ac)"
 assert_eq "T66b only PR-lane paths dirty: no commit" "$before" "$(head_sha)"
 assert_has "T66b they are still named" "docs/probe new.md" "$out"
 lane_vault
+printf 'one\ntwo\nthree\n' >"$V/moved.md"; git -C "$V" add moved.md
+printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/allow-hook"
+cp "$V/.git/hooks/pre-commit" "$TMP/lane-hook"; cp "$TMP/allow-hook" "$V/.git/hooks/pre-commit"
+GIT_COMMITTER_DATE="@$(($(date +%s) - 7200)) +0000" git -C "$V" commit -q -m moved
+cp "$TMP/lane-hook" "$V/.git/hooks/pre-commit"
+mv "$V/moved.md" "$V/docs/moved.md"; echo "a note" >"$V/other.md"; backdate "$V/docs/moved.md" "$V/other.md"
+run_ac >/dev/null
+assert_eq "T66d a note moved into the PR lane: only the other note is committed" "other.md " "$(head_files)"
+assert_eq "T66d the moved note is still tracked" "moved.md" "$(git -C "$V" ls-tree -r HEAD --name-only | grep '^moved\.md$')"
+lane_vault
 git -C "$V" switch -q -c side
 echo d >"$V/docs/probe.md"; backdate "$V/docs/probe.md"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$V/.git/hooks/pre-commit"

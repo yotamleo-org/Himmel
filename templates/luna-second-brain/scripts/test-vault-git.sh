@@ -607,14 +607,26 @@ else
 
   git_in "$VI" checkout -q -- docs .obsidian
   rm -f "$VI/docs/probe new.md"
+
+  mv "$VI/00-Inbox/i1.md" "$VI/docs/i1-moved.md"
+  printf 'third note\n' >"$VI/00-Inbox/i3.md"
+  i_out=$(autosync_in "$VI"); i_rc=$?
+  assert_ok "I8 a note moved into the PR lane: exit 0" "$i_rc"
+  assert_eq "I8b its deletion is not committed" "00-Inbox/i3.md" "$(git_in "$VI" show --name-only --no-renames --format= HEAD)"
+  assert_eq "I8c the note is still in the pushed tree" "1" "$(git_in "$BARE_I" ls-tree -r main --name-only | grep -c '^00-Inbox/i1\.md$')"
+  case "$i_out" in *"PR lane"*00-Inbox/i1.md*) pass "I8d the held source is named" ;; *) fail "I8d the held source is named" "got: $i_out" ;; esac
+  mv "$VI/docs/i1-moved.md" "$VI/00-Inbox/i1.md"
+
   git_in "$VI" switch -q -c side
   printf 'from side\n' >"$VI/docs/side.md"
   git_in "$VI" add docs/side.md && git_in "$VI" commit -q -m "chore: side docs"
   git_in "$VI" switch -q main
   git_in "$VI" merge -q --no-ff --no-commit side >/dev/null 2>&1
+  printf 'unrelated\n' >"$VI/00-Inbox/mid-merge.md"
   autosync_in "$VI" >/dev/null; i_rc=$?
   assert_nz "I5 a merge in progress is left to the hook" "$i_rc"
   assert_eq "I5b the merged PR-lane change stays staged" "docs/side.md" "$(git_in "$VI" diff --cached --name-only)"
+  assert_eq "I5c mid-merge nothing else is staged" "?? 00-Inbox/mid-merge.md" "$(git_in "$VI" status --porcelain -- 00-Inbox/mid-merge.md)"
   git_in "$VI" merge --abort
 fi
 

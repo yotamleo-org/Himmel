@@ -106,24 +106,26 @@ EOF
   return 0
 }
 
+_is_lane() { [[ "$1" =~ $lane ]] && ! [[ "$1" =~ $churn ]]; }
 _unstage_pr_lane() {
-  local hook="$REPO_ROOT/scripts/hooks/check-pr-lane-staged.sh" lane churn list p names="" rc=0
+  local hook="$REPO_ROOT/scripts/hooks/check-pr-lane-staged.sh" lane churn list st p q names="" rc=0
   local -a held=()
   [ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || return 0
   [ -f "$hook" ] && grep -q 'id: pr-lane-isolation' "$REPO_ROOT/.pre-commit-config.yaml" 2>/dev/null || return 0
-  ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 || return 0
-  ! git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1 || return 0
   lane="$(sed -n "s/^lane='\(.*\)'\$/\1/p" "$hook")"
   churn="$(sed -n "s/^churn='\(.*\)'\$/\1/p" "$hook")"
   [ -n "$lane" ] && [ -n "$churn" ] || return 0
   list="$(mktemp "${TMPDIR:-/tmp}/vault-lane.XXXXXX")" || return 1
-  git diff --cached --name-only --no-renames -z >"$list" || { rm -f "$list"; return 1; }
-  while IFS= read -r -d '' p; do
-    if [[ "$p" =~ $lane ]] && ! [[ "$p" =~ $churn ]]; then
+  git diff --cached --name-status -M -z >"$list" || { rm -f "$list"; return 1; }
+  while IFS= read -r -d '' st && IFS= read -r -d '' p; do
+    q=""
+    case "$st" in R*) IFS= read -r -d '' q ;; esac
+    _is_lane "$p" || { [ -n "$q" ] && _is_lane "$q"; } || continue
+    for p in "$p" ${q:+"$q"}; do
       held+=("$p")
       case "$p" in *[[:cntrl:]]*) p="$(printf '%q' "$p")" ;; esac
       names="${names:+$names, }$p"
-    fi
+    done
   done <"$list"
   if [ -n "$names" ]; then
     printf '%s\0' "${held[@]}" >"$list" &&
@@ -134,8 +136,11 @@ _unstage_pr_lane() {
   return "$rc"
 }
 _stage_all() { git add -A && _unstage_pr_lane; }
-_nothing_staged() {
-  git diff --cached --quiet && ! git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1
+_nothing_staged() { git diff --cached --quiet; }
+_operation_in_progress() {
+  [ -n "$(git ls-files -u)" ] ||
+    git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1 ||
+    git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1
 }
 
 # Called with the refused commit's captured output. Records the episode's start,
@@ -225,6 +230,14 @@ fi
 if [ ! -f "$REPO_ROOT/.single-writer" ]; then
   touch "$REPO_ROOT/.single-writer"
   log "created .single-writer (autosync commits to main; the flag is your opt-in)."
+fi
+
+if _operation_in_progress; then
+  _msg="error: a merge or cherry-pick is in progress - nothing staged, committed or pushed."
+  log "$_msg" >&2
+  _stall_reason "$_msg"
+  _stall_note "$_msg"
+  exit 1
 fi
 
 # Stage the whole vault — its content is the product.

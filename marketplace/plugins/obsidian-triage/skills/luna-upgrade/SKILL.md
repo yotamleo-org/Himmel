@@ -163,19 +163,26 @@ commit on a branch. Stage only the paths the plan wrote or merged, plus
 on `main`.
 
 ```bash
-git -C "$VAULT" switch -c chore/luna-upgrade-vX.Y.Z \
+git -C "$VAULT" diff --cached --quiet \
+  && git -C "$VAULT" switch -c chore/luna-upgrade-vX.Y.Z \
   && git -C "$VAULT" add -- .vault-template.json <each path the plan wrote or merged> \
-  && git -C "$VAULT" commit -m "chore: luna vault upgrade → template vX.Y.Z"
+  && git -C "$VAULT" commit -m "chore: luna vault upgrade → template vX.Y.Z" \
+  && git -C "$VAULT" switch main
 ```
 
-Run it in one go: the autosync commits whatever branch is checked out. On Linux
-with the sweeper armed, run it under
+A non-zero first command means something is already staged and would join this
+commit: stop and tell the operator. If a later command fails, switch back to
+`main` before anything else.
+
+Run it in one go: the autosync commits whatever branch is checked out, so the
+vault returns to `main` in the same command. On Linux with the sweeper armed,
+run it under
 `flock "$(git -C "$VAULT" rev-parse --absolute-git-dir)/vault-writer.lock"`.
 
 `main` shows the old files until the branch is merged, so finish now:
-- **No remote:** `git -C "$VAULT" switch main && git -C "$VAULT" merge --no-ff chore/luna-upgrade-vX.Y.Z`
-- **With a remote:** push the branch, open a PR, then switch back to `main` and
-  pull once it merges.
+- **No remote:** `git -C "$VAULT" merge --no-ff chore/luna-upgrade-vX.Y.Z`
+- **With a remote:** `git -C "$VAULT" push -u origin chore/luna-upgrade-vX.Y.Z`,
+  open a PR, and pull `main` once it merges.
 
 If the vault is not single-writer (no `.single-writer`), do NOT offer — those
 vaults gate vault writes through a PR lane; just tell the operator the upgrade
