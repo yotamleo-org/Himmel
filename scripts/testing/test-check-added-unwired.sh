@@ -158,6 +158,40 @@ rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD scripts/
 { [ "$rc" -eq 2 ] && grep -q 'no test row' <<<"$out"; } \
   && ok "H6 a rule list without the test row cannot evaluate (exit 2)" || no "H6 (rc=$rc): $out"
 
+echo "== P proof runner wiring =="
+R="$T/proof-wiring"; mkrepo "$R" ""
+proof=scripts/proof/checks
+ticket=AB9-42
+ordinary=scripts/ordinary.sh
+mkdir -p "$R/$proof/nested" || exit 1
+for path in "$proof/$ticket.sh" "$proof/other.sh" "$proof/nested/$ticket.sh" "$proof/$ticket.mjs" "$ordinary"; do
+  printf '\n' > "$R/$path" || exit 1
+done
+git -C "$R" add -A && git -C "$R" commit -qm "feat: add proof cases" || exit 1
+without_runner=$(git -C "$R" rev-parse HEAD) || exit 1
+printf '%s\n' 'CHECKS=scripts/another-directory' > "$R/scripts/proof/run.sh" || exit 1
+git -C "$R" add -A && git -C "$R" commit -qm "feat: add runner for another directory" || exit 1
+wrong_directory=$(git -C "$R" rev-parse HEAD) || exit 1
+printf 'CHECKS=%s\n' "$proof" > "$R/scripts/proof/run.sh" || exit 1
+git -C "$R" add -A && git -C "$R" commit -qm "fix: point runner at proof checks" || exit 1
+
+rc=0; out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh HEAD "$proof/$ticket.sh" 2>&1) || rc=$?
+{ [ "$rc" -eq 0 ] && grep -qx 'ADDED-UNWIRED OK' <<<"$out"; } \
+  && ok "P1 the runner discovers an exact ticket-key check" || no "P1 (rc=$rc): $out"
+
+unwired_proof_case() {
+  local ref="$1" path="$2" label="$3" rc=0 out
+  out=$(cd "$R" && bash scripts/testing/check-added-unwired.sh "$ref" "$path" 2>&1) || rc=$?
+  { [ "$rc" -eq 1 ] && grep -qF "UNWIRED $path (script)" <<<"$out"; } \
+    && ok "$label" || no "$label (rc=$rc): $out"
+}
+unwired_proof_case HEAD "$proof/other.sh" "P2 a non-ticket name is still UNWIRED"
+unwired_proof_case HEAD "$proof/nested/$ticket.sh" "P3 a nested check is still UNWIRED"
+unwired_proof_case HEAD "$proof/$ticket.mjs" "P4 a non-shell script is still UNWIRED"
+unwired_proof_case "$without_runner" "$proof/$ticket.sh" "P5 a check without a runner at the ref is still UNWIRED"
+unwired_proof_case HEAD "$ordinary" "P6 an ordinary unwired script is still UNWIRED"
+unwired_proof_case "$wrong_directory" "$proof/$ticket.sh" "P7 a runner for a different directory leaves the check UNWIRED"
+
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
