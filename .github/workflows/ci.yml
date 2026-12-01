@@ -994,9 +994,7 @@ jobs:
   # never reach the public repo: catches anything that slipped past the pre-commit
   # hook (a --no-verify commit, a merge, a stale clone). Main and the crons
   # re-scan the whole tracked tree; a PR scans the files it changed
-  # only, to keep PR runs short. Public CI has no station-local denylist file, so the
-  # hostname class self-skips here (see leak-classes.sh header) — the other
-  # 4 classes still run.
+  # only, to keep PR runs short.
   leak-classes:
     name: leak-classes
     runs-on: ubuntu-24.04

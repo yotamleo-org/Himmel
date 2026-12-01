@@ -1296,6 +1296,16 @@ else
             else
                 fail "T10b real pre-commit hook did not pass on a clean file (rc=$clean_rc out=$clean_out)"
             fi
+
+            printf 'mcp__codex_apps__invented_moon_ledger__read\n' > "$pc_repo/mcp-inventory.txt"
+            git -C "$pc_repo" add mcp-inventory.txt
+            connector_out=$(cd "$pc_repo" && GIT_CONFIG_GLOBAL="$WS/gitconfig-empty" GIT_CONFIG_SYSTEM="$WS/gitconfig-empty" HIMMEL_LEAK_DENYLIST="$WS/no-such-denylist.txt" pre-commit run leak-classes --files mcp-inventory.txt 2>&1)
+            connector_rc=$?
+            if [ "$connector_rc" -eq 1 ] && grepq "$connector_out" -F 'app-connector mcp-inventory.txt:1:'; then
+                pass "T10c real pre-commit hook rejects the connector inventory line"
+            else
+                fail "T10c real pre-commit hook missed the connector inventory line (rc=$connector_rc out=$connector_out)"
+            fi
         fi
     fi
 fi
@@ -1775,6 +1785,66 @@ if [ "$SCAN_RC" -eq 2 ] && ! grepq "$SCAN_OUT" -F "inner.txt:1"; then
     pass "F6 --files: a directory operand is not expanded"
 else
     fail "F6 --files: a directory operand is not expanded (rc=$SCAN_RC) out=$SCAN_OUT"
+fi
+
+r=$(new_repo)
+mkdir -p "$r/scripts/guardrails"
+cp "$SCRIPT" "$r/scripts/guardrails/leak-classes.sh"
+git -C "$r" config user.email t@t
+git -C "$r" config user.name t
+git -C "$r" config commit.gpgsign false
+git -C "$r" add scripts/guardrails/leak-classes.sh
+git -C "$r" commit -qm base
+base_branch=$(git -C "$r" symbolic-ref --short HEAD)
+git -C "$r" checkout -qb connector-fixture
+printf '%s\n' \
+    'mcp__codex_apps__invented_moon_ledger__read' \
+    '- user-InventedMoonLedger' \
+    'app-fedcba9876543210fedcba9876543210:invented-moon-ledger' > "$r/mcp-inventory.txt"
+git -C "$r" add mcp-inventory.txt
+scan "$r" --staged
+if [ "$SCAN_RC" -eq 1 ] && grepq "$SCAN_OUT" -F 'app-connector mcp-inventory.txt:1:'; then
+    pass "connector inventory is rejected in the index"
+else
+    fail "connector inventory passed the index scan (rc=$SCAN_RC out=$SCAN_OUT)"
+fi
+git -C "$r" commit -qm fixture
+git -C "$r" checkout -q "$base_branch"
+git -C "$r" merge -q --no-ff -m merge connector-fixture
+awk '
+    /^      - name: leak-classes \(PR changed files\)$/ { step = 1 }
+    step && /^        run: \|$/ { body = 1; next }
+    body && !/^          / { exit }
+    body { print substr($0, 11) }
+' "$REPO_ROOT/.github/workflows/ci.yml" > "$WS/leak-pr-step.sh"
+ci_out=$(cd "$r" && RUNNER_TEMP="$WS" HIMMEL_LEAK_DENYLIST="$WS/no-such-denylist.txt" bash "$WS/leak-pr-step.sh" 2>&1)
+ci_rc=$?
+if [ "$ci_rc" -eq 1 ] && grepq "$ci_out" -Fx 'leak-classes scope: files' &&
+    grepq "$ci_out" -F 'app-connector mcp-inventory.txt:1:' &&
+    grepq "$ci_out" -F 'app-connector mcp-inventory.txt:2:' &&
+    grepq "$ci_out" -F 'app-connector mcp-inventory.txt:3:' &&
+    ! grepq "$ci_out" -i 'invented[_-]*moon'; then
+    pass "CI PR range rejects and names all three connector inventory lines"
+    grep '^app-connector ' <<< "$ci_out"
+else
+    fail "CI PR range did not reject and redact the three connector inventory lines (rc=$ci_rc out=$ci_out)"
+fi
+
+run_class_red_control "RED-app-connector" "app-connector" \
+    '&& check_app_connector "$file" "$content"; then' \
+    '&& false; then' "$r"
+
+r=$(new_repo)
+printf '%s\n' \
+    '["mcp__codex_apps__qmd__query", "mcp__codex_apps__obsidian-vault__read"]' \
+    '["user-t3-code", "user-context7"]' > "$r/mcp-inventory.jsonl"
+printf 'Prose mentioning user-InventedMoonLedger and mcp__codex_apps__invented_moon_ledger.\n' > "$r/README.md"
+git -C "$r" add mcp-inventory.jsonl README.md
+scan "$r" --staged
+if [ "$SCAN_RC" -eq 0 ]; then
+    pass "owned connector names and ordinary prose pass"
+else
+    fail "owned connector names or ordinary prose were flagged (rc=$SCAN_RC out=$SCAN_OUT)"
 fi
 
 echo

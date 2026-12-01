@@ -12,7 +12,7 @@
 # Platform guard: both callers (the pre-commit hook and the public CI job)
 # invoke this as `bash scripts/guardrails/leak-classes.sh`; POSIX bash 3.2+.
 #
-# Five classes, each ANCHORED so a documentation-range value stays usable
+# Classes, each ANCHORED so a documentation-range value stays usable
 # (mirrors the existing gitleaks convention of anchored regexes to avoid
 # false positives on fixture/example data):
 #   home-path            /home/<name>/, /Users/<name>/, C:\Users\<name>\,
@@ -148,7 +148,7 @@
 # unstaged local edit can never suppress a leak in the commit being made.
 # --tree reads it off disk, matching what --tree itself scans.
 #
-# Path-name scanning: the same five detectors above also run
+# Path-name scanning: the path-capable detectors above also run
 # against a file's PATH itself, via scan_path() (reports at line 0, so a
 # finding reads "<file>:0 <class> ..." and a reader knows the name is what
 # triggered it, not content) — a leak-shaped hostname, home path, MAC, LAN IP
@@ -627,6 +627,36 @@ check_hostname_hits() {
     return 0
 }
 
+check_app_connector() {
+    local file="${1##*/}" remaining="$2" patterns="" token name
+    local connector='mcp__codex_apps__[[:alnum:]_-]+'
+    local plugin='app-[[:xdigit:]]{32}:[[:alnum:]_-]+'
+    local server='user-[[:alnum:]_-]+'
+    case "$file" in
+        *.json|*.jsonl|*.yaml|*.yml|*.toml|*inventory*.txt|*inventory*.md|*inventory*.log|*inventory*.tsv|*probe*.txt|*probe*.md|*probe*.log|*probe*.tsv|mcp-servers.*|mcp-tools.*)
+            patterns="$connector|$plugin" ;;
+        *) return 1 ;;
+    esac
+    case "$file" in
+        *inventory*|mcp-servers.*|mcp-tools.*) patterns="$patterns|$server" ;;
+    esac
+    local re="(^|[^[:alnum:]_-])($patterns)"
+    while [[ "$remaining" =~ $re ]]; do
+        token="${BASH_REMATCH[2]}"
+        remaining="${remaining#*"${BASH_REMATCH[0]}"}"
+        case "$token" in
+            mcp__codex_apps__*) name="${token#mcp__codex_apps__}"; name="${name%%__*}" ;;
+            user-*) name="${token#user-}" ;;
+            *) return 0 ;;
+        esac
+        case "$name" in
+            qmd|obsidian-vault|t3-code|context7) ;;
+            *) return 0 ;;
+        esac
+    done
+    return 1
+}
+
 # scan_line collects every class hit on the line first, then redacts ALL of
 # them into one shared display string before printing any report line — a
 # line with, say, both a home path and a MAC must not leak the MAC while
@@ -634,7 +664,7 @@ check_hostname_hits() {
 scan_line() {
     local file="$1" lineno="$2" content="$3"
     local -a hit_classes=() hit_matches=()
-    local m
+    local m connector_hit=0
 
     if check_home_path "$content" && ! line_allows "$content" home-path; then
         for m in "${MATCHES[@]}"; do hit_classes+=("home-path"); hit_matches+=("$m"); done
@@ -655,11 +685,19 @@ scan_line() {
             hit_classes+=("hostname"); hit_matches+=("$tok")
         done
     fi
+    if [ "$lineno" -gt 0 ] && check_app_connector "$file" "$content"; then
+        hit_classes+=("app-connector")
+        connector_hit=1
+    fi
 
     [ "${#hit_classes[@]}" -eq 0 ] && return 0
 
     local redacted i
-    redacted="$(redact_spans "$content" "${hit_matches[@]}")"
+    if [ "$connector_hit" -eq 1 ]; then
+        redacted="[connector inventory entry redacted]"
+    else
+        redacted="$(redact_spans "$content" "${hit_matches[@]}")"
+    fi
     for i in "${!hit_classes[@]}"; do
         printf '%s %s:%s: %s\n' "${hit_classes[$i]}" "$file" "$lineno" "$redacted"
     done
