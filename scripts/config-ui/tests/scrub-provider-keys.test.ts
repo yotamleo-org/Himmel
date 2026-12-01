@@ -8,6 +8,18 @@ test("scrubProviderKeys removes every known provider key from the env map", () =
   expect(env.PATH).toBe("/usr/bin");
 });
 
+test("scrub removes the Google credential-file pointer and the gcloud access token", () => {
+  const env: Record<string, string> = {
+    GOOGLE_APPLICATION_CREDENTIALS: "fixture-path",
+    CLOUDSDK_AUTH_ACCESS_TOKEN: "fixture",
+    PATH: "/usr/bin",
+  };
+  scrubProviderKeys(env);
+  expect(env.GOOGLE_APPLICATION_CREDENTIALS).toBeUndefined();
+  expect(env.CLOUDSDK_AUTH_ACCESS_TOKEN).toBeUndefined();
+  expect(env.PATH).toBe("/usr/bin");
+});
+
 test("scrub removes each newly-covered provider key including xai/perplexity/dashscope/nvidia/openrouter/deepseek (finding 7)", () => {
   const env: Record<string, string | undefined> = {};
   for (const k of PROVIDER_KEY_NAMES) env[k] = "secret";

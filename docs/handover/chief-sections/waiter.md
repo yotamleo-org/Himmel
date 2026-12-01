@@ -135,9 +135,9 @@ with `HOUSEKEEPING_DIGEST_SECS=0`). It is look-only: read the tick's
 ticket only if nothing remains.
 
 The detailed one-shot behavior below remains the default without `--stream`.
-In one-shot mode a printed `WAKE owed-actions` also leaves its notification
-open: after receipt the chief acknowledges with `owe.sh close --bucket <bucket>
---id <id> --key <delivery-reference>`.
+In one-shot mode a printed `WAKE owed-actions` closes nothing: only an
+`action=notify` row is closed as received (`owe.sh close --bucket <bucket>
+--id <id> --key <delivery-reference>`); a source debt row closes only on its proof or evidence.
 The persisted notification observation marker suppresses immediate re-arms;
 new notification ids wake immediately and pending debt reminds after 60 minutes
 (`CHIEF_WAIT_NOTIFY_REWAKE_MIN`). Stream notifications use the same reminder
@@ -220,7 +220,7 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     `ACTION dispatch-stall <run> <worker> (<branch>): <reasons>` line per run; look with
     `gh run view <run>`, cancel it or tell the worker. Elapsed time, job counts and `stale-head` never
     wake, and a run leaving the set does not), `owed=` (the `ACTION owed-stale=<n>:<ids>` count of keyless
-    ticket rows of the owed ledger past 4 h and keyed steps past their due date until the step-due wake is delivered: the wake is `WAKE tick changed=owed` when that count rises;
+    ticket rows of the owed ledger past 4 h and keyed steps past their due date while they stay open: the wake is `WAKE tick changed=owed` when that count rises;
     the age, an open row that is not stale and a row closed with a key never wake, and `owed=?` keeps
     the saved count; see `owed.md`), and the
     `usage-preflight.sh` verdict word. `board=` is in no key: it never wakes a chief. Heartbeat, procs, fill, fleet, gql and

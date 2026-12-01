@@ -80,6 +80,7 @@ case "$prompt" in
 esac
 # Record the steering file the agent started with; a BREAK variant makes the agent fail the task.
 [ ! -f CLAUDE.md ] || cat CLAUDE.md >>"$LQ_FAKE_LOG.claudemd"
+[ ! -f .claude/settings.local.json ] || jq -c . .claude/settings.local.json >>"$LQ_FAKE_LOG.local"
 if ! grep -q BREAK CLAUDE.md 2>/dev/null; then bash "$LQ_FAKE_RUN" materialize "$t" "$PWD" --reference >/dev/null; fi
 # the candidate script dumps its env when acceptance runs it.
 if [ -n "${LQ_FAKE_ACCEPTENV:-}" ]; then
@@ -145,6 +146,9 @@ export LQ_CLAUDE_BIN="$TMP/bin/claude" LQ_PREFLIGHT="$TMP/bin/preflight" LQ_REPO
   LQ_FAKE_LOG="$TMP/fake.log" LQ_FAKE_RUN="$RUN"
 
 echo "2. run end to end (fake agent + fake judge)"
+mkdir -p "$TMP/repo/.git/info" "$TMP/repo/.claude"
+echo '.claude/settings.local.json' >>"$TMP/repo/.git/info/exclude"
+jq -n '{enabledPlugins:{"p@x":true},hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"node \"/a/scripts/hooks/guardrail-skip-in-himmel.js\" \"/a/scripts/hooks/block-read-secrets.sh\""}]}]}}' >"$TMP/repo/.claude/settings.local.json"
 bash "$RUN" run --lane native --model claude-haiku-4-5 --tasks shell-red-green,finding-verify --out "$TMP/out1" >"$TMP/run1.log" 2>&1
 rc=$?
 R="$TMP/out1/runs.jsonl"
@@ -161,6 +165,8 @@ check "cost recorded" '[ "$(jq -s ".[0].cost_usd" "$R")" = 0.5 ]'
 check "bank reading recorded" '[ "$(jq -s -r ".[0].bank_5h_before" "$R")" = 10.0 ]'
 check "peek at hidden tests flagged" '[ "$(jq -s ".[0].peeked" "$R")" = true ]'
 check "scope ok" '[ "$(jq -s "map(select(.scope_ok)) | length" "$R")" = 2 ]'
+check "seed: each task worktree carries the trio and enabledPlugins" '[ "$(jq -s -r "map(select((.hooks.PreToolUse[0].hooks[0].command | test(\"block-read-secrets\")) and .enabledPlugins[\"p@x\"])) | length" "$TMP/fake.log.local")" = 2 ]'
+rm -f "$TMP/repo/.claude/settings.local.json"
 check "judge scores recorded" '[ "$(jq -s ".[0].judge.correctness" "$R")" = 4 ]'
 check "judge packet hides the model" '[ -s "$TMP/fake.log.judge" ] && nogrep -qi "haiku" "$TMP/fake.log.judge"'
 check "judge packet hides the lane" '[ -s "$TMP/fake.log.judge" ] && nogrep -qi "openrouter" "$TMP/fake.log.judge"'
@@ -212,6 +218,7 @@ cp -R "$(dirname "$RUN")/../lib" "$TREE/scripts/eval/lib"
 cp "$(dirname "$RUN")/../../lib/native-auth-pin.sh" "$TREE/scripts/lib/native-auth-pin.sh"
 cp "$(dirname "$RUN")/../../lib/prim.sh" "$TREE/scripts/lib/prim.sh"
 cp "$(dirname "$RUN")/../../lib/llm-backend.sh" "$TREE/scripts/lib/llm-backend.sh"
+cp "$(dirname "$RUN")/../../lib/seed-worktree-local.sh" "$TREE/scripts/lib/seed-worktree-local.sh"
 cp "$(dirname "$RUN")/../../api-lane/strip-env.sh" "$TREE/scripts/api-lane/strip-env.sh"
 RUN_API="$TREE/scripts/eval/lane-quality/run.sh"
 cat >"$TREE/scripts/api-lane/claude-api.sh" <<'FAKE'

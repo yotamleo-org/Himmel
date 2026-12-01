@@ -45,6 +45,7 @@ import {
   detectNonPrimaryCwd,
   refuseNonPrimaryCwd,
   CODEX_MODELS,
+  seedWorktreeLocal,
 } from "./spawn-claudex";
 import { BASH_BIN } from "./run";
 import { resolveFailfastWindowMs, resolveProfileSettings, transcriptDirFor } from "./spawn-common";
@@ -2366,4 +2367,29 @@ test("the claudex model list is the model list of the claudex lane in the lane l
   const lanes = JSON.parse(readFileSync(join(import.meta.dir, "..", "lanes", "lanes.json"), "utf8")).lanes;
   const held = lanes.find((l: { id: string }) => l.id === "claudex").models.map((m: { id: string }) => m.id);
   expect([...CODEX_MODELS]).toEqual(held);
+});
+
+test("seedWorktreeLocal: after the worktree step the local file carries the primary's trio and enabledPlugins", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "cx-seed-")));
+  try {
+    const primary = join(dir, "primary");
+    const wt = join(dir, "wt");
+    const localOf = (root: string) => join(root, ".claude", ["settings", "local", "json"].join("."));
+    mkdirSync(join(primary, ".claude"), { recursive: true });
+    mkdirSync(wt);
+    const command = 'node "/a/scripts/hooks/guardrail-skip-in-himmel.js" "/a/scripts/hooks/block-read-secrets.sh"';
+    writeFileSync(localOf(primary), JSON.stringify({ enabledPlugins: { "p@x": true }, hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command }] }] } }));
+    seedWorktreeLocal(primary, wt);
+    const got = JSON.parse(readFileSync(localOf(wt), "utf8"));
+    expect(got.hooks.PreToolUse[0].hooks[0].command).toBe(command);
+    expect(got.enabledPlugins["p@x"]).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("both worktree adds in spawn-claudex are followed by the seed call with (primary, worktree)", () => {
+  const src = readFileSync("scripts/telegram/spawn-claudex.ts", "utf8");
+  expect(src).toContain('g(["worktree", "add", worktree, "-b", branch]);\n    seedWorktreeLocal(absCwd, worktree);');
+  expect(src).toContain('g(["worktree", "add", worktree, branch]); seedWorktreeLocal(absCwd, worktree); }');
 });

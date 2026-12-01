@@ -476,8 +476,7 @@ if ! . "$HERE/../../lib/gate-repo-resolver.sh"; then
 fi
 GATE_DIR=$(gate_repo_dir go "; no GO written" " - no GO written") || exit 1
 if ! ROOT=$(go_resolve_root "$ANCHOR"); then
-    # shellcheck disable=SC2031  # go_resolve_root scopes HANDOVER_DIR in a subshell on purpose; this reads the caller's own value
-    echo "go: cannot resolve the handover root merge-on-green reads (HANDOVER_DIR='${HANDOVER_DIR:-}', or the HANDOVER_DIR in $ANCHOR/.env is not a directory) - no GO written" >&2
+    echo "go: cannot resolve the handover root merge-on-green reads (HANDOVER_DIR, or the HANDOVER_DIR in $ANCHOR/.env, is not a directory) - no GO written" >&2
     exit 1
 fi
 if _go_in_harness "$ROOT" "$ANCHOR"; then

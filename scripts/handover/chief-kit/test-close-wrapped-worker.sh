@@ -1761,6 +1761,34 @@ reset_calls
 rc=0; out=$(lsa_run "$DOC" 2>&1) || rc=$?
 check "subagents: worker child finished -> rc 0" "$rc" "0"
 exact_count "subagents: worker child finished -> TERM sent" "$(cat "$CALLS")" "kill -TERM 240" "1"
+
+UNPROBED_BUCKET="$W/unprobed"
+UNPROBED_FLEET="$UNPROBED_BUCKET/chief.fleet.json"
+mkdir -p "$UNPROBED_BUCKET"
+jq -n --arg d "$DOC" '{schema:1,workers:[{doc:$d,label:"N1"}]}' > "$UNPROBED_FLEET"
+for unprobed in 2.1.333 2.1.999; do
+    printf '{"type":"assistant","timestamp":"2000-01-01T00:05:02.658Z","version":"%s","message":{"content":[{"type":"tool_use","id":"toolu_SYN001","name":"Agent","input":{"run_in_background":"true"}}]}}\n' "$unprobed" > "$LSA_PROJ/-fake/$LSA_SID.jsonl"
+    printf '{"agentType":"brief-drafter","isBuiltIn":false,"description":"<text>","toolUseId":"toolu_SYN001","spawnDepth":1,"requestShape":"background","requestNonInteractive":true,"model":"sonnet","pickedEffortModel":"claude-opus-5-5","finished":true}\n' > "$LSA_SUB/agent-agentSYN001.meta.json"
+    printf '{"type":"user","isSidechain":true,"agentId":"agentSYN001","timestamp":"2000-01-01T00:06:53.431Z","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_SYN004","content":[{"type":"text","text":"<text>"}]}]},"toolUseResult":{"success":true,"message":"<text>"}}\n' > "$LSA_SUB/agent-agentSYN001.jsonl"
+    cat >> "$LSA_PROJ/-fake/$LSA_SID.jsonl" <<'EOF'
+{"type":"queue-operation","operation":"enqueue","timestamp":"2000-01-01T00:06:53.521Z","content":"<task-notification>\n<task-id>agentSYN001</task-id>\n<tool-use-id>toolu_SYN001</tool-use-id>\n<output-file>T</output-file>\n<status>completed</status>\n<summary>T</summary>\n<note>T</note>\n<result>T</result>\n<usage><subagent_tokens>84469</subagent_tokens><tool_uses>17</tool_uses><duration_ms>109694</duration_ms></usage>\n</task-notification>"}
+EOF
+    reset_calls
+    rc=0; out=$(lsa_run --check --fleet "$UNPROBED_FLEET" "$DOC" 2>&1) || rc=$?
+    check "unprobed $unprobed --check reports the non-retryable refusal" "$rc" "11"
+    not_contains "unprobed $unprobed --check never signals" "$(cat "$CALLS")" "kill"
+    for attempt in first repeat; do
+        rc=0; out=$(lsa_run --fleet "$UNPROBED_FLEET" "$DOC" 2>"$W/unprobed.err") || rc=$?
+        check "unprobed $unprobed $attempt close reports the non-retryable refusal" "$rc" "11"
+        contains "unprobed $unprobed $attempt first stderr line names the cause for the waiter" "$(head -n 1 "$W/unprobed.err")" "unprobed-version=$unprobed"
+        contains "unprobed $unprobed $attempt first stderr line names the required action" "$(head -n 1 "$W/unprobed.err")" "live transcript probe"
+    done
+    check "unprobed $unprobed close preserves the worker's fleet entry" "$(jq '.workers | length' "$UNPROBED_FLEET")" "1"
+    not_contains "unprobed $unprobed closes never signal" "$(cat "$CALLS")" "kill"
+    check "unprobed $unprobed closes queue no close record" "$(rec_json)" ""
+done
+check "unprobed close writes no owed ledger" "$([ -e "$UNPROBED_BUCKET/owed.jsonl" ] && echo present || echo absent)" "absent"
+
 rm -f "$W/sessions/230.json" "$W/sessions/240.json"
 
 # --- 25c. a claudex worker's config dir ---------------------------
@@ -2873,10 +2901,16 @@ check "no-leak: this suite left no handovers/ dir behind in the repo root" "$pos
 echo "----"
 PKEY=HIMMEL-9848
 PDOC="$W/$PKEY-N990-proof.md"; PFLEET="$W/proof-fleet.json"
-printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s verdict=KEEP evidence=%s\n' "$PKEY" "$W/absent-proof.md" > "$PDOC"
 jq -n --arg d "$PDOC" '{schema:1,workers:[{doc:$d,label:"N990"}]}' > "$PFLEET"
 pgrep_x_stub
 export PROOF_MIRROR_DIR="$W/absent-mirror"
+printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s verdict=KEEP evidence=%s\n' "$PKEY" "$W/absent-proof.md" > "$PDOC"
+before_proof="$(cat "$W/owed.jsonl" 2>/dev/null)"
+out=$(run --fleet "$PFLEET" "$PDOC" 2>&1); rc=$?
+check "9848 a KEEP wrap retires" "$rc/$(jq '.workers | length' "$PFLEET")" 0/0
+check "9848 a KEEP wrap writes no ledger row" "$(cat "$W/owed.jsonl" 2>/dev/null)" "$before_proof"
+printf '# proof\n## Results\n- 10:00 WRAPPED — proof %s verdict=CLOSE evidence=%s\n' "$PKEY" "$W/absent-proof.md" > "$PDOC"
+jq -n --arg d "$PDOC" '{schema:1,workers:[{doc:$d,label:"N990"}]}' > "$PFLEET"
 before_proof="$(cat "$W/owed.jsonl" 2>/dev/null)"
 out=$(run --check --fleet "$PFLEET" "$PDOC" 2>&1); rc=$?
 check "9848 check rc" "$rc" 0

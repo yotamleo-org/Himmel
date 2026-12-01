@@ -330,6 +330,64 @@ for k in 20 21 22; do
     if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$(masked "$TOK_GHP")" "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then pass "a real token glued into a short fixture ($k) is still named and paged"; else fail "short fixture $k swallowed the real token (count=$(sent_count), before=$before)"; fi
 done
 
+g_key="AIza""Sy${pat_body:0:33}"
+g_oauth="ya29"".a0${pat_body:0:60}-_.${pat_body:5:20}"
+g_masked() { case "$1" in AIzaSy*) printf 'AIzaSy…%s' "${1:${#1}-4}" ;; *) printf 'ya29.…%s' "${1:${#1}-4}" ;; esac; }
+n=0
+for real in "$g_key" "$g_oauth"; do
+    n=$((n + 1)); before=$(sent_count)
+    run_hook "$(j_post Bash "s19-$n" "GOOGLE_VALUE=$real")"
+    if grep -q 'TOKEN-IN-OUTPUT LIVE: a Google token' "$TMP/out" && grep -qF "$(g_masked "$real")" "$TMP/out" \
+        && grep -q 'variable GOOGLE_VALUE' "$TMP/out" && no_value "$TMP/out" "$real" && ! grep -qF "${real:${#real}-5}" "$TMP/out" \
+        && no_value "$TMP/sent.log" "$real" && [ "$(sent_count)" = "$((before + 1))" ]; then
+        pass "Google token $n pages as LIVE with its prefix and last four only"
+    else fail "Google token $n (rc=$rc, count=$(sent_count), before=$before)"; fi
+done
+before=$(sent_count)
+n=0
+for fx in "AIza""Sy$(rep A 33)" "ya29"".$(rep B 40)" "ya29"".short"; do
+    n=$((n + 1))
+    run_hook "$(j_post Bash s20 "T=$fx")"
+    if [ "$rc" = 0 ] && ! grep -q 'LIVE' "$TMP/out" && grep -q 'TOKEN-IN-OUTPUT PLACEHOLDER' "$TMP/out" \
+        && no_value "$TMP/out" "$fx" && [ "$(sent_count)" = "$before" ]; then
+        pass "Google-shaped fixture $n is a PLACEHOLDER, not paged"
+    else fail "Google fixture $n (rc=$rc): $(head -c 120 "$TMP/err")"; fi
+done
+run_hook "$(j_post Bash s21 "x=AIza""Sy$(rep A 32) y=ya29""\\.[A-Z] z=ya29"".*")"
+if [ "$rc" = 0 ] && [ ! -s "$TMP/out" ]; then pass "a 32-char AIzaSy near miss and the written pattern are silent"; else fail "Google near miss fired"; fi
+before=$(sent_count)
+run_hook "$(j_post Bash s22 "A=$TOK_GHP B=$g_key")"
+if grep -q 'TOKEN-IN-OUTPUT LIVE: 2 tokens' "$TMP/out" && grep -qF "$(masked "$TOK_GHP")" "$TMP/out" \
+    && grep -qF "$(g_masked "$g_key")" "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then
+    pass "a GitHub and a Google token together are both named"
+else fail "mixed GitHub + Google (count=$(sent_count), before=$before)"; fi
+glued_live() {
+    local label="$1" session="$2" payload="$3" want="$4"
+    before=$(sent_count)
+    run_hook "$(j_post Bash "$session" "T=$payload")"
+    if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$want" "$TMP/out" && no_value "$TMP/out" "$payload" \
+        && [ "$(sent_count)" = "$((before + 1))" ]; then
+        pass "$label"
+    else fail "$label (count=$(sent_count), before=$before)"; fi
+}
+gh_want=$(masked "$TOK_GHP")
+glued_live "a GitHub token after a sequential ya29 run and an underscore still pages and is named" s23 "ya29"".${B62:10:10}_$TOK_GHP" "$gh_want"
+glued_live "a GitHub token after a sequential ya29 run and a dot still pages and is named" s24 "ya29"".${B62:10:10}.$TOK_GHP" "$gh_want"
+glued_live "a GitHub token overlapped by a short AIzaSy match still pages and is named" s25 "AIza""Sy$(rep A 29)$TOK_GHP" "$gh_want"
+glued_live "a GitHub token inside a varied ya29 run is named beside the Google one" s26 "ya29"".a0${pat_body:0:60}.$TOK_GHP" "$gh_want"
+if grep -qF 'ya29.…' "$TMP/out"; then pass "the Google token of that run is named too"; else fail "Google token of the glued run not named"; fi
+glued_live "an AIzaSy key after a sequential ya29 run is still named" s27 "ya29"".${B62:10:10}.$g_key" "$(g_masked "$g_key")"
+glued_live "an AIzaSy key overlapped by a short AIzaSy match is still named" s28 "AIza""Sy$(rep A 20)$g_key" "$(g_masked "$g_key")"
+real_head="ya29"".a0${pat_body:0:60}."
+glued_live "a real ya29 token followed by a sequential AIzaSy fixture is still named" s29 "${real_head}AIza""Sy${B62:0:33}" "ya29.…"
+glued_live "a real ya29 token followed by a sequential ya29 fixture is still named" s30 "${real_head}ya29"".${B62:10:30}" "ya29.…"
+glued_live "a live ya29 body holding a bare AIzaSy prefix is not cut short" s31 "ya29"".a0AIza""Sy.${pat_body:0:60}" "ya29.…"
+glued_live "a live ya29 body holding a bare ya29 prefix is not cut short" s32 "ya29"".a0ya29"".x.${pat_body:0:60}" "ya29.…"
+run_hook "$(j_post Bash s33 "T=$(rep "ya29"".short." 20)")"
+if [ "$rc" = 0 ] && grep -qE 'LIVE: a Google token \(|PLACEHOLDER: a token-shaped value' "$TMP/out"; then
+    pass "twenty glued ya29 prefixes are judged once, not as nested suffixes"
+else fail "glued ya29 prefixes judged more than once (rc=$rc)"; fi
+
 # 14. No suite under scripts/ holds a token-shaped literal: a value the hook
 # can page on must be built at run time (prefix + repeated char) and named in
 # labels, never printed. git grep exits 1 on a clean "no match".
@@ -338,7 +396,7 @@ if ! git -C "$ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     pass "token-literal scan skipped (not a git checkout)"
 else
     g=0
-    lit=$(git -C "$ROOT" grep -lE '(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82})' -- ':(glob)scripts/**/test-*' ':(glob)scripts/**/*.test.*' 2>/dev/null) || g=$?
+    lit=$(git -C "$ROOT" grep -lE '(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]{20,})' -- ':(glob)scripts/**/test-*' ':(glob)scripts/**/*.test.*' 2>/dev/null) || g=$?
     if [ "$g" = 1 ]; then pass "no suite under scripts/ holds a token-shaped literal"
     elif [ "$g" = 0 ]; then fail "token-shaped literal in: $lit"
     else fail "token-literal scan errored (git grep rc=$g)"; fi

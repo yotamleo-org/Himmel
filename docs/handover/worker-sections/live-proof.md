@@ -11,7 +11,7 @@ A proof is owed past `WRAPPED` only in one of two shapes:
 
 - `owed → proof by YYYY-MM-DD`, for a real window (a 5-day count, the next
   nightly). Its owed row wakes a proof worker on that date: `owed-events.py`
-  writes a read-only proof brief and a `proof-wake` notification for the chief.
+  writes a read-only proof brief and names the row on the tick's `owed-notify=` line.
 - `owed → operator`, `owed → Mac` or `owed → VM`, for an outside actor.
 
 The wrap gate (`wrap-subtree-check.sh --queue-doc <doc>`) refuses any other

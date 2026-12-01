@@ -8,6 +8,11 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
+## [0.4.137] — 2026-12-01
+
+### Fixed
+- An invalid `HANDOVER_DIR` now reports that the setting is not a directory without printing its value.
+
 ## [0.4.136] — 2026-12-01
 
 ### Fixed

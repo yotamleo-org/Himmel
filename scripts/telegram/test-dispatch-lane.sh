@@ -630,5 +630,13 @@ else
   [ -z "$WORKER_PID" ] || kill -KILL "$WORKER_PID" 2>/dev/null || true
 fi
 
+echo '.claude/settings.local.json' >> "$REPO/.git/info/exclude"
+mkdir -p "$REPO/.claude"
+jq -n '{enabledPlugins:{"p@x":true},hooks:{PreToolUse:[{matcher:"Bash",hooks:[{type:"command",command:"node \"/a/scripts/hooks/guardrail-skip-in-himmel.js\" \"/a/scripts/hooks/block-read-secrets.sh\""}]}]}}' > "$REPO/.claude/settings.local.json"
+run bash "$DISPATCH" --lane stub --brief-file "$BRIEF" --name seedcase --cwd "$REPO"
+SEEDED="$(jq -r '"\(.hooks.PreToolUse[0].hooks[0].command | test("block-read-secrets")) \(.enabledPlugins["p@x"])"' "$REPO/.claude/worktrees/stub+seedcase/.claude/settings.local.json" 2>&1)"
+if [ "$RC" -eq 0 ] && [ "$SEEDED" = "true true" ]; then ok "seed: the dispatch worktree carries the trio and enabledPlugins"; else bad "seed (rc=$RC got=$SEEDED out=$OUT)"; fi
+rm -f "$REPO/.claude/settings.local.json"
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
