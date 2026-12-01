@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { grantFixtureHome } from './gemini-station-test-helper.mjs';
+import { grantFixtureHome } from './testlib-gemini-station.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SUT = join(HERE, 'gemini-api.mjs');
