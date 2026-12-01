@@ -1784,11 +1784,10 @@ jobs:
       - if: ${{ needs.ci-quick.outputs.guardrail-matrices != 'pass' }}
         run: exit 1
 
-  # Single-entry os matrix, not a bare job: the matrix is what
-  # names the required check-run context `bun-suites (ubuntu-latest)`. This
-  # suite spawns the luna-vitals CLI and connectors/pull-cadence.sh as
-  # subprocesses, so its result depends on the host. Windows is dropped
-  # and macOS is left out: GitHub bills those runners 10x.
+  # Separate telegram/peer-bridge from config-ui and the smaller suites so
+  # neither part spends its 15-minute budget waiting for the other. The
+  # aggregate below preserves the required bun-suites (ubuntu-latest) context.
+  # These suites spawn POSIX subprocesses, so both parts run on Ubuntu.
   #
   # `shell: bash` because the run lines below chain with `&&`.
   bun-suites:
@@ -1797,15 +1796,16 @@ jobs:
     permissions:
       contents: read
       packages: read
-    # matrix.os keeps per-PR/per-ref runs from queuing on each other (each PR
-    # branch gets its own group, via github.ref).
+    # Each part has its own group so the split runs in parallel on a ref.
     concurrency:
-      group: bun-suites-${{ matrix.os }}-${{ github.ref }}
+      group: bun-suites-${{ matrix.pkg }}-${{ matrix.os }}-${{ github.ref }}
       cancel-in-progress: false
     strategy:
       # A PR stops at its first red matrix entry.
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
+        # Manifest consumers match the first matrix axis to the artifact suffix.
+        pkg: [telegram, config-ui]
         os: [ubuntu-latest]
     # matrix.os is only the check-run context label; the host is pinned.
     # Every runs-on in this file names ubuntu-24.04, never the floating ubuntu-latest:
@@ -1821,7 +1821,7 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ github.token }}
       options: --init --user 1001
-    timeout-minutes: 15 # p95 269s (4.5m); 2x = 9m, kept 15
+    timeout-minutes: 15
     # The image sets no locale (POSIX counts bytes); C.UTF-8 is the host runner's.
     env:
       LANG: C.UTF-8
@@ -1844,58 +1844,66 @@ jobs:
       # The root bunfig.toml preload keeps every bun test below off the real HOME; this guard
       # proves it, and with the require flag a missing bun is a FAIL, never a vacuous SKIP.
       - run: bash "$GITHUB_WORKSPACE/scripts/ci/live-witness.sh" run --label bun-suites/root-vitest-sandbox -- bash scripts/ci/test-root-vitest-sandbox.sh
+        if: ${{ matrix.pkg == 'config-ui' }}
         env:
           HIMMEL_REQUIRE_BUN_TEST: "1"
       - run: cd scripts/luna-vitals && bun install --frozen-lockfile --ignore-scripts && bash ../ci/run-bun-tests.sh scripts/luna-vitals --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-luna-vitals.xml"
+        if: ${{ matrix.pkg == 'config-ui' }}
       # Must run from the repo root, not scripts/telegram/ — these suites pin
       # their fixtures repo-root-relative, so running them from their own
       # directory fails every wired case (docs/internals/environment-gotchas.md,
       # "The bun test cwd is per-suite"). No `bun install` needed: scripts/telegram
       # has no package.json of its own and the suites run against the repo tree.
-      # It runs on every matrix entry because three of its cases are
-      # platform-sensitive by construction.
       - run: bash scripts/ci/run-bun-tests.sh scripts/telegram scripts/telegram --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-telegram.xml"
+        if: ${{ matrix.pkg == 'telegram' }}
       # The peer-bridge channel suites. Repo-root cwd like the telegram suite
       # above: the suites import ../telegram and the root bunfig preloads.
       - run: bash scripts/ci/run-bun-tests.sh scripts/peer-bridge scripts/peer-bridge --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-peer-bridge.xml"
+        if: ${{ matrix.pkg == 'telegram' }}
       # The luna source-identity suites (source-identity + backfill) gate
       # scripts/vault/**. Runs from the repo root like the
       # telegram suite (fixtures are repo-relative). Hermetic: a stub `gh` and a
       # preloaded fetch stub, no network, no live vault.
-      # A step in this job (not a new job) rides the already-required
-      # `bun-suites (ubuntu-latest)` context: no branch-protection change.
+      # Both parts feed the already-required aggregate context.
       - name: Vault tests (ubuntu only)
-        if: ${{ matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
         run: bash scripts/ci/run-bun-tests.sh scripts/vault/tests scripts/vault/tests --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-vault.xml"
       # The read-only config UI (auth/Host/redaction, idle exit,
       # render, the real `himmelctl ui` verb). Repo-root cwd like the suites
       # above; hermetic (stub feed via CONFIG_UI_HIMMELCTL, loopback only).
       # Ubuntu only: it spawns node/bun children with POSIX signal semantics.
       - name: Config UI tests (ubuntu only)
-        if: ${{ matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
         run: bash scripts/ci/run-bun-tests.sh scripts/config-ui scripts/config-ui --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-config-ui.xml"
       # --frozen-lockfile fails if bun.lock has drifted from package.json. Catches
       # the class of bug where a dep range is bumped in package.json but the
       # lockfile is never regenerated.
       - run: cd marketplace/plugins/luna-correlate && bun install --frozen-lockfile --ignore-scripts && bash ../../../scripts/ci/run-bun-tests.sh marketplace/plugins/luna-correlate --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-luna-correlate.xml"
+        if: ${{ matrix.pkg == 'config-ui' }}
       # telegram-himmel's own suite (tests/poller-gate-shape.test.ts)
       # had no CI step. Ubuntu only, like the vault step: its fixtures are
       # POSIX-shaped, so a Windows run would be red and file a spurious issue.
       - name: telegram-himmel plugin tests (ubuntu only)
-        if: ${{ matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
         run: cd marketplace/plugins/telegram-himmel && bun install --frozen-lockfile --ignore-scripts && bash ../../../scripts/ci/run-bun-tests.sh marketplace/plugins/telegram-himmel --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-telegram-himmel.xml"
       # Repo-root cwd; ubuntu only (POSIX fixtures, spawned servers).
       - name: observability tests (ubuntu only)
-        if: ${{ matrix.os == 'ubuntu-latest' }}
+        if: ${{ matrix.pkg == 'config-ui' && matrix.os == 'ubuntu-latest' }}
         run: ls scripts/observability/*.test.ts && bash scripts/ci/run-bun-tests.sh scripts/observability scripts/observability --path-ignore-patterns='scripts/observability/*.test.mjs' --dots --reporter=junit --reporter-outfile="$RUNNER_TEMP/js-suite-report/bun-observability.xml"
       - name: JS suite manifest
         if: ${{ !cancelled() }}
-        run: bun scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-bun-suites.txt --report bun "$RUNNER_TEMP/js-suite-report/bun-luna-vitals.xml" scripts/luna-vitals --report bun "$RUNNER_TEMP/js-suite-report/bun-telegram.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-peer-bridge.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-vault.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-config-ui.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-luna-correlate.xml" marketplace/plugins/luna-correlate --report bun "$RUNNER_TEMP/js-suite-report/bun-telegram-himmel.xml" marketplace/plugins/telegram-himmel --report bun "$RUNNER_TEMP/js-suite-report/bun-observability.xml" . || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
+        run: |
+          if [ '${{ matrix.pkg }}' = telegram ]; then
+            reports=(--report bun "$RUNNER_TEMP/js-suite-report/bun-telegram.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-peer-bridge.xml" .)
+          else
+            reports=(--report bun "$RUNNER_TEMP/js-suite-report/bun-luna-vitals.xml" scripts/luna-vitals --report bun "$RUNNER_TEMP/js-suite-report/bun-vault.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-config-ui.xml" . --report bun "$RUNNER_TEMP/js-suite-report/bun-luna-correlate.xml" marketplace/plugins/luna-correlate --report bun "$RUNNER_TEMP/js-suite-report/bun-telegram-himmel.xml" marketplace/plugins/telegram-himmel --report bun "$RUNNER_TEMP/js-suite-report/bun-observability.xml" .)
+          fi
+          bun scripts/ci/js-suite-manifest.mjs --out js-suite-manifest/manifest-js-bun-suites-${{ matrix.pkg }}.txt "${reports[@]}" || echo "::warning title=js-suite-manifest::the writer failed, so these suites go local"
       - name: Upload JS suite manifest
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: js-suite-manifest-bun-suites
+          name: js-suite-manifest-bun-suites-${{ matrix.pkg }}
           path: js-suite-manifest/
           if-no-files-found: ignore
           retention-days: 14
@@ -1904,11 +1912,28 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: bun-suite-flakes-${{ matrix.os }}-attempt${{ github.run_attempt }}
+          name: bun-suite-flakes-${{ matrix.pkg }}-${{ matrix.os }}-attempt${{ github.run_attempt }}
           path: ~/.himmel/suite-flake-ledger.jsonl
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 30
+
+  bun-suites-result:
+    name: bun-suites (ubuntu-latest)
+    needs: bun-suites
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every Bun suite part must have passed
+        env:
+          SHARDS_RESULT: ${{ needs.bun-suites.result }}
+        run: |
+          if [ "$SHARDS_RESULT" != success ]; then
+            echo "Bun suite parts did not all succeed: $SHARDS_RESULT" >&2
+            exit 1
+          fi
 
   # CLAUDE.md-derived content invariants. The local pre-commit
   # copies of these gates judge the STAGED source, but they execute the repo's

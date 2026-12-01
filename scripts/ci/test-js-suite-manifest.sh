@@ -278,6 +278,91 @@ for job in lanes-and-trust-suites bun-suites node-suites; do
 done
 [ "$w2_n" = 3 ] || bad "W2: $w2_n of 3 JS jobs checked"
 
+if python3 -I - "$CI_YML" "$T" <<'PY'
+import collections, os, re, subprocess, sys
+from pathlib import Path
+from types import SimpleNamespace
+
+text = Path(sys.argv[1]).read_text()
+block = re.search(r"^  bun-suites:\n(.*?)(?=^  [\w-]+:|\Z)", text, re.M | re.S).group(1)
+steps = re.findall(r"^      - .*?(?=^      - |\Z)", block, re.M | re.S)
+expected = {
+    "telegram": {"scripts/telegram", "scripts/peer-bridge"},
+    "config-ui": {"scripts/luna-vitals", "scripts/vault/tests", "scripts/config-ui",
+                  "marketplace/plugins/luna-correlate", "marketplace/plugins/telegram-himmel",
+                  "scripts/observability"},
+}
+errors = []
+def check(condition, message):
+    if not condition: errors.append(message)
+
+def enabled(step, part):
+    cond = re.search(r"^        if: (.*)$", step, re.M)
+    if not cond: return True
+    expr = cond.group(1).removeprefix("${{").removesuffix("}}").strip()
+    expr = re.sub(r"!(?!=)", " not ", expr.replace("&&", " and ").replace("||", " or "))
+    return bool(eval(expr, {"__builtins__": {}}, {
+        "matrix": SimpleNamespace(pkg=part, os="ubuntu-latest"), "cancelled": lambda: False,
+        "always": lambda: True, "job": SimpleNamespace(container=SimpleNamespace(id="")),
+    }))
+
+def command(step):
+    match = re.search(r"^      - run: (.*)$|^        run: (.*)$", step, re.M)
+    if not match: return ""
+    value = match.group(1) or match.group(2)
+    if value != "|": return value
+    lines = []
+    for line in step[match.end():].splitlines()[1:]:
+        if line and not line.startswith("          "): break
+        lines.append(line[10:])
+    return "\n".join(lines)
+
+seen = collections.Counter()
+for part, suites in expected.items():
+    active = [step for step in steps if enabled(step, part)]
+    ran, destinations, writers = [], [], []
+    for step in active:
+        cmd = command(step)
+        suite = re.search(r"run-bun-tests\.sh (\S+)", cmd)
+        if suite:
+            ran.append(suite.group(1))
+            report = re.search(r'--reporter-outfile="([^"]+)"', cmd)
+            check(report is not None, f"{part}: suite has no report destination")
+            if report:
+                cwd = re.match(r"cd (\S+) &&", cmd)
+                destinations.append((report.group(1), cwd.group(1) if cwd else "."))
+        if "test-root-vitest-sandbox.sh" in cmd:
+            seen["root-vitest-sandbox"] += 1
+            check('HIMMEL_REQUIRE_BUN_TEST: "1"' in step and "live-witness.sh" in cmd,
+                  f"{part}: sandbox witness lost its required Bun guard")
+        if "scripts/ci/js-suite-manifest.mjs" in cmd: writers.append(cmd)
+    check(collections.Counter(ran) == collections.Counter(suites), f"{part}: suite partition differs: {ran}")
+    seen.update(ran)
+    check(len(writers) == 1, f"{part}: expected one manifest writer")
+    if len(writers) != 1: continue
+    args_file = Path(sys.argv[2]) / f"{part}.args"
+    env = dict(os.environ, RUNNER_TEMP=sys.argv[2], MANIFEST_ARGS=str(args_file))
+    rendered = writers[0].replace("${{ matrix.pkg }}", part)
+    stub = 'bun() { printf "%s\\0" "$@" > "$MANIFEST_ARGS"; };\n'
+    result = subprocess.run(["bash", "-e", "-c", stub + rendered], env=env, capture_output=True, text=True)
+    check(result.returncode == 0 and args_file.exists(), f"{part}: manifest shell failed: {result.stderr}")
+    if not args_file.exists(): continue
+    args = args_file.read_bytes().decode().rstrip("\0").split("\0")
+    reports = [(args[i + 2], args[i + 3]) for i, a in enumerate(args) if a == "--report"]
+    want = [(p.replace("$RUNNER_TEMP", sys.argv[2]), cwd) for p, cwd in destinations]
+    check(collections.Counter(reports) == collections.Counter(want), f"{part}: manifest reports differ from executed suites")
+    out = args[args.index("--out") + 1] if "--out" in args else ""
+    check(out == f"js-suite-manifest/manifest-js-bun-suites-{part}.txt", f"{part}: manifest does not name its producing matrix part")
+
+check(seen == collections.Counter(set.union(*expected.values()) | {"root-vitest-sandbox"}),
+      f"suite coverage is not exactly once across both parts: {dict(seen)}")
+for error in errors: print("FAIL - W4 " + error, file=sys.stderr)
+if errors: sys.exit(1)
+print("ok - W4 both Bun parts run every original suite exactly once and write only their own manifest reports")
+PY
+then ok "W4 Bun split coverage and manifest execution"
+else bad "W4 Bun split coverage or manifest execution failed"; fi
+
 trust_re=$(grep -vE '^[[:space:]]*(#|$)' "$ROOT/scripts/ci/ci-trust-paths.txt")
 if grep -qE -f <(printf '%s\n' "$trust_re") <<< "scripts/hooks/check-hook-lib-suites.sh"; then
   ok "W3: scripts/hooks/check-hook-lib-suites.sh matches scripts/ci/ci-trust-paths.txt"

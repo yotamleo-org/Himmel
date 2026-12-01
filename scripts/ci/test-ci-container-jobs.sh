@@ -81,6 +81,17 @@ print(eval(body, {"__builtins__": {}}, dict(ctx)))
 PY
 }
 
+bun="$(job_block bun-suites)"
+for line in '        pkg: [telegram, config-ui]' \
+  "      group: bun-suites-\${{ matrix.pkg }}-\${{ matrix.os }}-\${{ github.ref }}" \
+  "          name: bun-suite-flakes-\${{ matrix.pkg }}-\${{ matrix.os }}-attempt\${{ github.run_attempt }}"; do
+  if grep -qxF "$line" <<< "$bun"; then ok "K8 Bun parts: $line"
+  else bad "K8 Bun parts missing $line"; fi
+done
+first_axis="$(awk '/^      matrix:/ { m = 1; next } m && /^        [a-z]+:/ { print $1; exit }' <<< "$bun")"
+if [ "$first_axis" = pkg: ]; then ok "K8 pkg is the first Bun matrix axis, matching artifact consumers"
+else bad "K8 first Bun matrix axis is '$first_axis', not pkg"; fi
+
 refs=""
 for j in $JOBS; do
   b="$(job_block "$j")"
