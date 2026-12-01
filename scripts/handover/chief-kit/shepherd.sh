@@ -132,7 +132,7 @@ else
     # delete those): any other tree is left for worktree.sh prune to checkpoint.
     # shellcheck disable=SC2329 # invoked from the EXIT trap below
     remove_clean_wt() {
-        st=$(git -C "$WT" status --porcelain --ignored=matching 2>&1) || return 0
+        st=$(git -C "$WT" status --porcelain --ignored --untracked-files=all 2>&1) || return 0
         st=$(printf '%s\n' "$st" | grep -vxF '!! .claude/settings.local.json')
         [ -z "$st" ] && git worktree remove "$WT" >/dev/null 2>&1
     }

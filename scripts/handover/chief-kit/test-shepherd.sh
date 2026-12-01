@@ -249,11 +249,18 @@ jq -n '{enabledPlugins:{"p@x":true},hooks:{PreToolUse:[{matcher:"Bash",hooks:[{t
 cp "$WORK/ready-stub" "$WORK/ready-stub.orig"
 printf '#!/bin/sh\ncp "%s/.claude/settings.local.json" "%s/seeded-copy" 2>/dev/null\nexec sh "%s/ready-stub.orig" "$@"\n' \
     "$WORK/repo/.claude/worktrees/shepherd-7" "$WORK" "$WORK" > "$WORK/ready-stub"
-run >/dev/null
+run >/dev/null; seed_rc=$?
+check "seed: the seeded run exits 0" 0 "$seed_rc"
 check "seed: the worktree carried the trio and enabledPlugins" "true true" \
     "$(jq -r '"\(.hooks.PreToolUse[0].hooks[0].command | test("block-read-secrets")) \(.enabledPlugins["p@x"])"' "$WORK/seeded-copy" 2>&1)"
 check "seed: the seeded file alone does not keep the clean tree" "" "$([ -d "$WORK/repo/.claude/worktrees/shepherd-7" ] && echo yes)"
 cp "$WORK/ready-stub.orig" "$WORK/ready-stub"
+setup yes ok 0
+echo '.claude/' > "$WORK/excludes"
+mkdir -p "$WORK/repo/.claude"
+cp "$WORK/seeded-copy" "$WORK/repo/.claude/settings.local.json"
+run >/dev/null
+check "seed: an ignored .claude folder holding only the seeded file does not keep the tree" "" "$([ -d "$WORK/repo/.claude/worktrees/shepherd-7" ] && echo yes)"
 
 printf '\n%s failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

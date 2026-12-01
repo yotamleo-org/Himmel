@@ -45,6 +45,11 @@ dry_shape() {
   [ "$(grep '^vmsdk' "$log" | cut -d' ' -f2 | paste -sd' ' -)" = "restore up push restore down" ] \
     && pass "restore, up, push, then restore and power off" || fail "vm lifecycle order" "$(cat "$log")"
   [ "$(grep -c 'HIMMEL_WT_SEED_GUEST=1' "$log")" = 1 ] && pass "the guest part runs once" || fail "guest part" "$(cat "$log")"
+  : > "$log"
+  printf '#!/usr/bin/env bash\necho SKIPPED-BANK\n' > "$work/pf"
+  HIMMEL_WT_SEED_VMSDK="$work/vmsdk" HIMMEL_WT_SEED_GUEST_EXEC="$work/gx" HIMMEL_WT_SEED_PREFLIGHT="$work/pf" \
+    HIMMEL_VM_LOCK_DIR="$work/locks" bash "$SELF" --billed himmel-ci-1 > "$work/out" 2>&1; rc=$?
+  [ "$rc" = 3 ] && [ ! -s "$log" ] && pass "a preflight that exits 0 without PROCEED stops the run before any VM step" || fail "preflight verdict" "rc=$rc $(cat "$log")"
   echo "fails=$fails"
   [ "$fails" = 0 ]
 }
@@ -145,7 +150,9 @@ trap cleanup EXIT
 
 vm_lock_acquire_waiting "$VM" || { echo "test-worktree-seed-vm: vm-lock for $VM is held; refusing" >&2; exit 3; }
 LOCKED=1
-bash "${HIMMEL_WT_SEED_PREFLIGHT:-$REPO/scripts/lib/usage-preflight.sh}" || { echo "test-worktree-seed-vm: usage preflight did not say PROCEED" >&2; exit 3; }
+verdict=$(bash "${HIMMEL_WT_SEED_PREFLIGHT:-$REPO/scripts/lib/usage-preflight.sh}") || { echo "test-worktree-seed-vm: usage preflight failed" >&2; exit 3; }
+printf '%s\n' "$verdict"
+grep -qx PROCEED <<<"$verdict" || { echo "test-worktree-seed-vm: usage preflight did not say PROCEED" >&2; exit 3; }
 
 echo "==> worktree-seed stage: $VM @ $SNAPSHOT (worktree: $REPO)"
 BOOTED=1

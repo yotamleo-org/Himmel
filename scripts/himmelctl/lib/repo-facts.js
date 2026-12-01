@@ -4,12 +4,13 @@
 'use strict';
 const path = require('path');
 const { execFileSync } = require('child_process');
+const { resolveBash } = require('./helpers');
 
 const GUARDRAILS_LIB = path.join(__dirname, '..', '..', 'guardrails', 'lib.sh');
 const QUIET = { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] };
 
 function defaultBranchRef(dir) {
-  const name = execFileSync('bash', ['-c', '. "$1" && default_branch "$2"', '_', GUARDRAILS_LIB, dir], QUIET).trim();
+  const name = execFileSync(resolveBash(), ['-c', '. "$1" && default_branch "$2"', '_', GUARDRAILS_LIB, dir], QUIET).trim();
   try {
     execFileSync('git', ['-C', dir, 'fetch', '--quiet', 'origin', name], {
       ...QUIET, timeout: 120000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
