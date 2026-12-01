@@ -71,7 +71,7 @@ fi
 # --- failure path state: set before any refusal can fire ---
 KEY="" STATE_DIR="" WORKER_SESSION_NAME="" OUT="" FB_OUT="" PROMPT_FILE="" NO_FB="" POLICY_REPO="" FAILING_OVER=0 STOPPED=0
 CHAIN_ON=0 CHAIN_ACCTS="" CHAIN_SUB=0 CHAIN_SUB_ONLY=0
-STATION_CHAIN=0 STATION_CHAIN_REJECTED=0
+STATION_CHAIN=0 STATION_STRICT_REJECTION=0 STATION_CHAIN_REJECTED=0
 KIND_SAFE="${HIMMEL_API_KIND:-other}"
 case "$KIND_SAFE" in ""|*[!A-Za-z0-9._-]*) KIND_SAFE=other ;; esac
 JOB_SAFE="${HIMMEL_API_JOB_ID:-}"
@@ -468,7 +468,7 @@ if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
         const { stationOwnerGranted } = await import(pathToFileURL(process.argv[1]));
         process.exitCode = stationOwnerGranted() === true ? 0 : 1;
       ' "$REPO/scripts/api-lane/station-fallback.mjs" </dev/null >/dev/null 2>&1; then
-        STATION_CHAIN=1
+        STATION_CHAIN=1 STATION_STRICT_REJECTION=1
       else
         NO_FB="the request itself was refused"
         refuse "HIMMEL_API_CHAIN names sub, which a $KIND_SAFE call never takes"
@@ -810,7 +810,7 @@ station_provider_rejection() {
         console.log("exhausted");
         process.exit(0);
       }
-      if ((!status || status === "401") && /^invalid api key(?:[.!]?$| · fix external api key$)/i.test(message)) {
+      if ((!status || status === "401") && /^invalid (?:api key|x-api-key)(?:[.!]?$| · fix external api key$)/i.test(message)) {
         console.log("key_invalid");
         process.exit(0);
       }
@@ -821,7 +821,7 @@ station_provider_rejection() {
 REJECTED=""
 if [ "$RC" -ne 0 ]; then
   # only the error envelope's own result text counts: a denial or tool output elsewhere in the JSON may quote the phrase
-  if [ "$STATION_CHAIN" = 1 ]; then REJECTED="$(station_provider_rejection)" || REJECTED=""
+  if [ "$STATION_STRICT_REJECTION" = 1 ]; then REJECTED="$(station_provider_rejection)" || REJECTED=""
   else REJECTED="$(provider_rejection)" || REJECTED=""; fi
 fi
 WHAT=""
@@ -863,11 +863,11 @@ rotation_allowed() {
     { ! [[ ",$ALLOWED_TOOLS," =~ ,(Edit|Write|Bash), ]] || first_request_refused; } && { [ "$HAS_PROMPT" = 1 ] || [ -n "$PROMPT_FILE" ]; }
 }
 run_rotated_child() {
-  local chain="$1" tried="$2" job_suffix="$3" rot_pid rc
+  local chain="$1" tried="$2" job_suffix="$3" fallback="${4:-${HIMMEL_API_FALLBACK:-}}" rot_pid rc
   release_slot
   rotate_child() {
     exec env -u ANTHROPIC_API_KEY HIMMEL_API_ACCOUNT="$REQ_ACCOUNT" HIMMEL_API_CHAIN="$chain" \
-      HIMMEL_API_ROTATE_TRIED="$tried" HIMMEL_API_JOB_ID="$JOB_ID.r$job_suffix" \
+      HIMMEL_API_FALLBACK="$fallback" HIMMEL_API_ROTATE_TRIED="$tried" HIMMEL_API_JOB_ID="$JOB_ID.r$job_suffix" \
       bash "$REPO/scripts/api-lane/claude-api.sh" "${ORIG_ARGS[@]}"
   }
   if [ -n "$PROMPT_FILE" ]; then rotate_child <"$PROMPT_FILE" 3<&- &
@@ -889,7 +889,7 @@ station_chain_after_rejection() {
   for account in ${accounts[@]+"${accounts[@]}"}; do
     [ "$STOPPED" = 0 ] || exit 143
     if ! chain_pick "$account" strict >/dev/null; then all_rejected=0; continue; fi
-    run_rotated_child "$account" "" "${#tried}" >"$OUT"
+    run_rotated_child "$account,sub" "" "${#tried}" off >"$OUT"
     rc=$?
     if [ "$rc" -ne 6 ] || ! station_provider_rejection >/dev/null; then
       cat "$OUT"

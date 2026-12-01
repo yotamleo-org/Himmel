@@ -2729,8 +2729,11 @@ test('operator opt-in allows judge, critic and eval to use sub only after both A
     const f = fixture();
     stationGrant(f.dir);
     native(f, 10);
-    const error = kind === 'eval' ? JSON.stringify({ type: 'result', is_error: true,
-      result: 'API Error: 400 - {"error":{"message":"Your credit balance is too low to access the Anthropic API."}}' }) : DEAD;
+    const body = {
+      critic: 'API Error: 401 - {"error":{"message":"invalid x-api-key"}}',
+      eval: 'API Error: 400 - {"error":{"message":"Your credit balance is too low to access the Anthropic API."}}',
+    }[kind];
+    const error = body ? JSON.stringify({ type: 'result', is_error: true, result: body }) : DEAD;
     const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: kind, HIMMEL_API_FALLBACK: undefined,
       STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: error, STUB_FB_OUT: FB_OK });
     assert.equal(r.status, 0, `${kind}: ${r.stderr}`);
@@ -2810,5 +2813,18 @@ test('a budget skip between provider refusals keeps the remaining API account av
     STUB_DEAD_TAILS: 'AAAA,CCCC', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
   assert.equal(r.status, 6, r.stderr);
   assert.deepEqual(keysUsed(f), ['AAAA', 'CCCC']);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('a later attempted account does not record exhaustion for an unrelated error quoting a provider refusal', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined, STUB_RC: '1',
+    STUB_DEAD_TAILS: 'AAAA', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK,
+    STUB_OUT: JSON.stringify({ type: 'result', is_error: true, result: 'Tool output included "credit balance is too low".' }) });
+  assert.equal(r.status, 1, r.stderr);
+  assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
+  assert.equal(f.status('B').exhausted_at, null);
   assert.equal(fbCalls(f), 0);
 });
