@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Exit: 0 ok, 2 invalid arguments or unreadable inputs/cache, 3 no SQLite or database,
+# 4 chief document outside the T3 project bucket.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 2
 project="$(bash "$HERE/thread-list.sh" --project)" || exit 2

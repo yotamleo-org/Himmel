@@ -24,7 +24,7 @@ touch "$inbox" "$work/chief.md" || exit 1
 printf 'HIMMEL-1\tt1\tp1\tcodex/model\tcodex_worker\t260000\t250000\t10\n' > "$work/rows" || exit 1
 sample() {
     local rc=0
-    CHIEF_WAIT_NOW="$1" timeout -k 1 4 bash "$HERE/chief-wait.sh" "$inbox" --doc "$work/chief.md" > "$work/out" || rc=$?
+    CHIEF_WAIT_NOW="$1" timeout -k 1 4 bash "$HERE/chief-wait.sh" "$inbox" --doc "$work/chief.md" > "$work/out" || rc=$?  # gnu-ok: Linux-only chief waiter
     if [[ "$rc" != 0 && "$rc" != 124 && "$rc" != 137 ]]; then
         cat "$work/out" >&2
         return "$rc"
@@ -45,3 +45,18 @@ grep -Fx 'WAKE t3-ctx skipped=timeout timeout_s=1 rc=124' "$work/out" || exit 1
 touch "$work/.context-defaults-off" || exit 1
 sample 3100 || exit 1
 if grep '^WAKE t3-ctx' "$work/out"; then exit 1; fi
+
+printf '%s\n' '{"workers":[{"label":"N1","lockless":true,"lane":"t3","doc":"fixture.md"}]}' > "$work/chief.fleet.json" || exit 1
+export BRIDGE_ROOT="$work/bridge" RELAY_BATCH_CENSUS="$work/no-op" RELAY_BATCH_T3_WAITING="$work/no-op"
+export RELAY_BATCH_T3_CTX="$work/ctx" RELAY_BATCH_T3_CTX_TIMEOUT=1
+relay() {
+    bash "$HERE/relay-batch.sh" "$work/chief.md" --successor fixture-chief > "$work/relay.out"
+}
+relay || exit 1
+if grep '^T3-CTX' "$work/relay.out"; then exit 1; fi
+rm "$work/.context-defaults-off" || exit 1
+relay || exit 1
+grep -Fx 'T3-CTX-SKIPPED rc=124' "$work/relay.out" || exit 1
+rm "$work/slow" || exit 1
+relay || exit 1
+grep -Fx $'T3-CTX HIMMEL-1\tt1\tp2\tcodex/model\tcodex_worker\t260000\t250000\t10' "$work/relay.out"
