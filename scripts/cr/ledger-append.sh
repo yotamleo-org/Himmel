@@ -131,19 +131,20 @@ esac; done
 if [ "$kind" = "batch" ]; then
   [ -n "$ops_file" ] || { echo "ledger-append.sh: batch requires --ops-file <path> (one JSON array of argv strings per line)" >&2; exit 2; }
   [ -f "$ops_file" ] && [ ! -L "$ops_file" ] || { echo "ledger-append.sh: --ops-file '$ops_file' is not a regular file" >&2; exit 2; }
-  OPS_FILE="$ops_file" SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")" node - <<'JS'
+  OPS_KINDS="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit" OPS_FILE="$ops_file" SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")" node - <<'JS'
 const fs = require("fs"), cp = require("child_process"), e = process.env;
 let text;
 try { text = fs.readFileSync(e.OPS_FILE, "utf8"); } catch (_) {
   console.error("ledger-append.sh: --ops-file '" + e.OPS_FILE + "' is not readable"); process.exit(2);
 }
 const rows = [];
+const kinds = new Set(e.OPS_KINDS.split(" "));
 text.split("\n").forEach((ln, i) => {
   if (!ln.trim()) return;
   let a = null;
   try { a = JSON.parse(ln); } catch (_) { a = null; }
-  if (!Array.isArray(a) || a.length < 1 || !a.every((x) => typeof x === "string" && !x.includes("\0")) || a[0] === "batch" || a[0].startsWith("-")) {
-    console.error("ledger-append.sh: malformed batch row at line " + (i + 1) + " (want a JSON array of strings that starts with the kind and is not batch) - NOTHING was written");
+  if (!Array.isArray(a) || a.length < 1 || !a.every((x) => typeof x === "string" && !x.includes("\0")) || !kinds.has(a[0])) {
+    console.error("ledger-append.sh: malformed batch row at line " + (i + 1) + " (want a JSON array of strings that starts with a ledger kind other than batch) - NOTHING was written");
     process.exit(2);
   }
   rows.push({ n: i + 1, a });

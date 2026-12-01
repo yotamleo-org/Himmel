@@ -2012,6 +2012,13 @@ check "a malformed batch line exits 2" "$?" "2"
 check "a malformed batch line leaves the ledger untouched" "$(wc -l < "$BM" | tr -d ' ')" "3"
 check "the malformed-line diagnostic names the line number" "$(grep -c 'line 2' "$tmp/batch-bad.err")" "1"
 check "the malformed-line diagnostic never echoes the line" "$(grep -c 'SECRET-TOKEN' "$tmp/batch-bad.err")" "0"
+printf '%s\n' '["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","r"]' '["amnd","--head","FBH1"]' > "$OPSB"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>/dev/null
+check "a batch row with an unknown kind refuses the whole batch" "$?" "2"
+check "an unknown kind leaves the ledger untouched, rows before it included" "$(wc -l < "$BM" | tr -d ' ')" "3"
+printf '%s\n' '["","--head","FBH1"]' > "$OPSB"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>/dev/null
+check "a batch row with an empty kind is refused" "$?" "2"
 printf '%s\n' '["batch","--ops-file","x"]' > "$OPSB"
 CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>/dev/null
 check "a batch row naming batch is refused" "$?" "2"

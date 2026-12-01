@@ -16,11 +16,6 @@
 #
 # Usage:
 #   bash scripts/cr/write-verdicts.sh <prior-blocking|aggregate|sweep> [--branch <branch>] [--from-file <path>]
-#   bash scripts/cr/write-verdicts.sh batch [--branch <branch>] [--from-file <path>]
-#     (one call for a step's several files: the input is the same lines under
-#     `@prior-blocking`, `@aggregate` and `@sweep` header lines, each section
-#     written exactly as its single call writes it, in file order; see the
-#     batch block below.)
 #   Verdict lines come from STDIN by default, or from --from-file <path> when
 #   given (the guard's regex-matched inline heredoc/`<`
 #   redirect shapes were cut after repeated real bypasses — see
@@ -146,27 +141,29 @@ if [ "$mode" = batch ]; then
   _bt_self="$_bt_self/${BASH_SOURCE[0]##*/}"
   _bt=$(mktemp -d "${TMPDIR:-/tmp}/write-verdicts-batch.XXXXXX") || { echo "write-verdicts.sh: cannot create a scratch directory" >&2; exit 2; }  # prim-ok: this script sources no prim.sh (the sweep check below makes its scratch file the same way)
   trap 'rm -rf "$_bt"' EXIT
+  _bt_put() { printf '%s\n' "$1" >> "$_cur" || { echo "write-verdicts.sh: cannot stage a batch section — nothing written" >&2; exit 2; }; }
   _n=0; _cur=""; nr=0; _modes=()
   while IFS= read -r line || [ -n "$line" ]; do
     nr=$((nr + 1))
     case "$line" in
       @prior-blocking|@aggregate|@sweep)
-        _n=$((_n + 1)); _modes[_n]="${line#@}"; _cur="$_bt/$_n"; : > "$_cur"
-        _k=1; while [ "$_k" -lt "$nr" ]; do printf '\n' >> "$_cur"; _k=$((_k + 1)); done
-        printf '\n' >> "$_cur"
+        _n=$((_n + 1)); _modes[_n]="${line#@}"; _cur="$_bt/$_n"; : > "$_cur" || exit 2
+        _k=1; while [ "$_k" -le "$nr" ]; do _bt_put ""; _k=$((_k + 1)); done
         continue ;;
       @*) echo "write-verdicts.sh: unknown section header at line $nr (want @prior-blocking, @aggregate or @sweep) — refusing the whole write" >&2; exit 2 ;;
     esac
-    case "$line" in *[![:space:]]*) ;; *) [ -z "$_cur" ] || printf '\n' >> "$_cur"; continue ;; esac
+    case "$line" in *[![:space:]]*) ;; *) [ -z "$_cur" ] || _bt_put ""; continue ;; esac
     [ -n "$_cur" ] || { echo "write-verdicts.sh: batch line $nr comes before any @prior-blocking, @aggregate or @sweep header — refusing the whole write" >&2; exit 2; }
-    printf '%s\n' "$line" >> "$_cur"
+    _bt_put "$line"
   done
   [ "$_n" -gt 0 ] || { echo "write-verdicts.sh: batch input holds no @prior-blocking, @aggregate or @sweep section — nothing written" >&2; exit 2; }
+  [ -n "$branch" ] || branch=$(git branch --show-current) || branch=""
   _bt_i=1
   while [ "$_bt_i" -le "$_n" ]; do
     bash "$_bt_self" "${_modes[_bt_i]}" ${branch:+--branch "$branch"} --from-file "$_bt/$_bt_i" --check || exit $?
     _bt_i=$((_bt_i + 1))
   done
+  [ "$check_only" -eq 0 ] || exit 0
   _bt_i=1
   while [ "$_bt_i" -le "$_n" ]; do
     bash "$_bt_self" "${_modes[_bt_i]}" ${branch:+--branch "$branch"} --from-file "$_bt/$_bt_i" || exit $?

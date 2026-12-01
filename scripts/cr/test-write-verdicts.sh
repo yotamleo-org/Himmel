@@ -286,7 +286,7 @@ absent 'SWEEP \[' "$tmp/err22b.txt" || { echo "FAIL: T22b a covered finding was 
 ( cd "$repo" && printf 'VERDICT [t22-2] = agreed\n' | bash "$SCRIPT" prior-blocking --branch feat/t22 ) 2>"$tmp/err22c.txt"
 absent 'SWEEP \[' "$tmp/err22c.txt" || { echo "FAIL: T22c prior-blocking named a sweep (only the step-4 aggregate write does)"; fail=1; }
 
-vb_files() { cat "$git_dir/cr-prior-blocking/$1" "$git_dir/cr-aggregate-verdicts/$1" "$git_dir/cr-class-sweeps/$1" 2>/dev/null | sha256sum | cut -d' ' -f1; }
+vb_files() { for d in cr-prior-blocking cr-aggregate-verdicts cr-class-sweeps; do if [ -f "$git_dir/$d/$1" ]; then sha256sum < "$git_dir/$d/$1"; else echo "missing $d"; fi; done; }
 ( cd "$repo" \
   && printf 'VERDICT [codex-1] = agreed\nVERDICT [codex-2] = disproved\n' | bash "$SCRIPT" prior-blocking --branch feat/t23a \
   && printf 'SWEEP [codex-1@abc1234] class=x :: sites=a.sh:1, b.sh:4\nSWEEP [codex-2@abc1234] class=y :: single-site search=git grep -n y\n' | bash "$SCRIPT" sweep --branch feat/t23a \
@@ -312,7 +312,10 @@ printf '@prior-blocking\n@aggregate\n' >"$tmp/batch23b.txt"
 mkdir -p "$git_dir/cr-prior-blocking/feat" && printf 'VERDICT [z-1] = agreed\n' >"$git_dir/cr-prior-blocking/feat/t23c"
 ( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23c --from-file "$tmp/batch23b.txt" )
 check "$?" "0" "T23b rc"
-[ -f "$git_dir/cr-aggregate-verdicts/feat/t23c" ] && [ ! -s "$git_dir/cr-prior-blocking/feat/t23c" ] || { echo "FAIL: T23b an empty section did not write an empty file"; fail=1; }
+[ -f "$git_dir/cr-aggregate-verdicts/feat/t23c" ] && [ ! -s "$git_dir/cr-aggregate-verdicts/feat/t23c" ] && [ -f "$git_dir/cr-prior-blocking/feat/t23c" ] && [ ! -s "$git_dir/cr-prior-blocking/feat/t23c" ] || { echo "FAIL: T23b an empty section did not write an empty file"; fail=1; }
+( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23g --check --from-file "$tmp/batch23.txt" )
+check "$?" "0" "T23b batch --check rc"
+[ ! -e "$git_dir/cr-prior-blocking/feat/t23g" ] && [ ! -e "$git_dir/cr-aggregate-verdicts/feat/t23g" ] && [ ! -e "$git_dir/cr-class-sweeps/feat/t23g" ] || { echo "FAIL: T23b batch --check wrote a file"; fail=1; }
 
 mkdir -p "$git_dir/cr-prior-blocking/feat" && printf 'SENTINEL' >"$git_dir/cr-prior-blocking/feat/t23d"
 printf '@prior-blocking\nVERDICT [x-1] = agreed\n@aggregate\nVERDICT SECRET-TOKEN\n' >"$tmp/batch23c.txt"
