@@ -511,7 +511,9 @@ has "11532-owed-stale-proof-hint: a stale proof row's hint names the PROOF close
 has "11532-owed-stale-proof-hint: and the rewake" "owe.sh rewake --bucket" "$OUT"
 hasnt "11532-owed-stale-proof-hint: and no bare-key close" "o1 --key <the ticket, sha or decision" "$OUT"
 id_tk=$(OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind ticket --text "file the old bug" --key HIMMEL-9100)
+OWE_NOW_EPOCH=$((NOW - 20000)) bash "$OWE" add --bucket "$B" --chief c --kind proof --text "a proof with a hostile key" --key 'HIMMEL-9;touch-x' --metadata '{"due":"2026-12-31"}' >/dev/null
 sweep
+has "11532-owed-stale-proof-hint: a key with a shell metacharacter is quoted in the printed command" "--key HIMMEL-9\\;touch-x" "$OUT"
 has "11532-owed-stale-proof-hint: a stale ticket row keeps the generic close hint" "$id_tk --key <the ticket, sha or decision" "$OUT"
 
 FIX="$HERE/fixtures/chief-duty-sweep"

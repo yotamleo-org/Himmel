@@ -711,11 +711,11 @@ if [ -s "$bucket/owed.jsonl" ]; then
             [ -n "$oid" ] || continue
             case "$oepoch" in ''|*[!0-9]*) continue ;; esac
             [ $(( now - oepoch )) -ge "$stale_secs" ] || continue
-            case "$okey" in [A-Za-z]*-[0-9]*) ;; *) okey="" ;; esac
+            case "$okey" in [A-Za-z]*-[0-9]*) okey_arg="$(q "$okey")" ;; *) okey_arg="<KEY>" ;; esac
             case "$proof_ids" in
                 *" $oid "*)
                     add "$(printf 'DUTY owed-stale %s :: %s row open %sh: %s :: next: run it: bash %s/owe.sh close --bucket %s --id %s --key %s --proof-result PASS|FAIL --proof-artifact <path|doc:line> --ticket %s; or name what it waits on: bash %s/owe.sh rewake --bucket %s --id %s --wake date:<YYYY-MM-DD> --reason <why it cannot run now> --since-sha <merge sha> --since-ts <merge time>' \
-                        "$oid" "$okind" "$(( (now - oepoch) / 3600 ))" "$otext" "$(q "$kit")" "$(q "$bucket")" "$oid" "${okey:-<KEY>}" "${okey:-<KEY>}" "$(q "$kit")" "$(q "$bucket")" "$oid")" ;;
+                        "$oid" "$okind" "$(( (now - oepoch) / 3600 ))" "$otext" "$(q "$kit")" "$(q "$bucket")" "$oid" "$okey_arg" "$okey_arg" "$(q "$kit")" "$(q "$bucket")" "$oid")" ;;
                 *)
                     add "$(printf 'DUTY owed-stale %s :: %s row open %sh: %s :: next: bash %s/owe.sh close --bucket %s --id %s --key <the ticket, sha or decision that settles it>' "$oid" "$okind" "$(( (now - oepoch) / 3600 ))" "$otext" "$(q "$kit")" "$(q "$bucket")" "$oid")" ;;
             esac

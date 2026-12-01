@@ -89,6 +89,8 @@ merged_commit_of() {
 
 cf_bounded() {
     local bound="${CLOSE_FACTS_GH_TIMEOUT:-30}"
+    bound="${bound%s}"
+    case "$bound" in ''|*[!0-9.]*) bound=30 ;; esac
     if [ -z "${CLOSE_FACTS_NO_TIMEOUT:-}" ] && command -v timeout >/dev/null 2>&1; then
         timeout -k 5 "$bound" "$@"
         return

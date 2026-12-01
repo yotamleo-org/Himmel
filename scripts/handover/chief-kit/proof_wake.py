@@ -108,8 +108,11 @@ def replaced_ids(rows):
     return {r['rewake_of'] for r in rows if r.get('rewake_of') and is_proof_row(r) and isinstance(r.get('proof_wake'), dict)}
 
 
+LEDGER_PREFIX = re.compile(r'^[A-Za-z][A-Za-z0-9]*-[0-9]+ PR #[0-9]+: ')
+
+
 def holds_line(row_text, line):
-    return row_text == line or re.search(r'(^|[:\s])' + re.escape(line) + r'$', row_text) is not None
+    return row_text == line or LEDGER_PREFIX.sub('', row_text, count=1) == line
 
 
 def owned(rows, pr, label=None):
@@ -145,7 +148,7 @@ def bounded(cmd, timeout, stdin=None, env=None):
 
 def gh_bound():
     try:
-        return float(os.environ.get('PROOF_WAKE_GH_TIMEOUT', '30'))
+        return float(os.environ.get('PROOF_WAKE_GH_TIMEOUT', '30').removesuffix('s'))
     except ValueError:
         return 30.0
 
@@ -323,12 +326,14 @@ def check(bucket, doc, prs, spool, repo, bullet_text='', pull_label='', backstop
             sha, ts = merges.get(row.get('source_pr'), (sha0, ts0))
             out.append('BLOCKING %s %s %s' % (row['id'], row.get('key', ''), row.get('text', '')))
             out.append('  run it: owe.sh close --bucket %s --id %s --key %s --proof-result PASS|FAIL --proof-artifact <path|doc:line> --ticket %s'
-                       % (shlex.quote(bucket), row['id'], key, key))
+                       % (shlex.quote(bucket), shlex.quote(row['id']), shlex.quote(key), shlex.quote(key)))
             out.append('  or name what it waits on: owe.sh rewake --bucket %s --id %s --wake date:%s --reason %s --since-sha %s --since-ts %s'
-                       % (shlex.quote(bucket), row['id'], today + datetime.timedelta(days=7), shlex.quote('why it cannot run now'), sha, ts))
+                       % (shlex.quote(bucket), shlex.quote(row['id']), today + datetime.timedelta(days=7), shlex.quote('why it cannot run now'),
+                          shlex.quote(sha), shlex.quote(ts)))
+        superseded = replaced_ids(rows)
         for row in rows:
             if is_proof_row(row) and not row.get('closed') and row['id'] not in seen and str(row.get('key', '')).upper() == key.upper() \
-                    and row['id'] not in replaced_ids(rows):
+                    and row['id'] not in superseded:
                 out.append('ALSO-OPEN %s %s %s' % (row['id'], row.get('key', ''), row.get('text', '')))
         for pr, _, _ in prs:
             have = [r.get('text', '') for r in owned(rows, pr, label)]
@@ -417,7 +422,7 @@ def rewake_plan(adds, closes, old_id, wake, reason, now, since_sha='', since_ts=
     if not since and (since_sha or since_ts):
         try:
             datetime.datetime.strptime(since_ts, '%Y-%m-%dT%H:%M:%SZ')
-            valid_since = bool(SHA40.match(since_sha))
+            valid_since = bool(SHA40.match(since_sha)) and bool(ISO_TS.match(since_ts))
         except ValueError:
             valid_since = False
         if not valid_since:
@@ -493,7 +498,9 @@ def main(argv=None):
             row = json.load(sys.stdin)
         except ValueError:
             return 2
-        return 0 if isinstance(row, dict) and is_proof_row(row) else 1
+        answer = isinstance(row, dict) and is_proof_row(row)
+        print('proof' if answer else 'not-proof')
+        return 0 if answer else 1
     if opt.verb == 'proof-row-ids':
         try:
             rows = json.load(sys.stdin)

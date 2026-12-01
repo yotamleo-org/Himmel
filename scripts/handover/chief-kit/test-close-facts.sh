@@ -232,6 +232,7 @@ out=$(CLOSE_FACTS_NO_TIMEOUT=1 CLOSE_FACTS_GH_TIMEOUT=1 pr_merged_commit "$R" 10
 t1=$(date +%s)
 check "pr_merged_commit: with no timeout binary a hung gh is still rc 1" "$out:$rc" ":1"
 if [ $((t1 - t0)) -lt 20 ]; then ok "pr_merged_commit: with no timeout binary a hung gh is still cut off"; else bad "pr_merged_commit: with no timeout binary a hung gh is still cut off" "took $((t1 - t0))s"; fi
+check "pr_merged_commit: a bound with a unit suffix (30s) is read as 30 seconds" "$(CLOSE_FACTS_NO_TIMEOUT=1 CLOSE_FACTS_GH_TIMEOUT=30s pr_merged_commit "$R" 101)" "$SHA1 2026-12-01T10:00:00Z $HEAD1"
 check "pr_merged_commit: with no timeout binary a healthy gh still answers" "$(CLOSE_FACTS_NO_TIMEOUT=1 pr_merged_commit "$R" 101)" "$SHA1 2026-12-01T10:00:00Z $HEAD1"
 unset CLOSE_FACTS_GH
 export CLOSE_WRAPPED_WORKER_GH="$W/gh-stub"

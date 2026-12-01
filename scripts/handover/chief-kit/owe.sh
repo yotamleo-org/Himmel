@@ -199,11 +199,11 @@ case "$CMD" in
                 elif (["evidence_hash","requirements_digest","original_requirements_digest","decision_hash"] | index($e.key)) then ($e.value | type == "string" and test("^[0-9a-f]{64}$"))
                 else false end))' >/dev/null 2>&1 || { echo "owe: refused metadata field or value" >&2; exit 2; }
         new_row="$(printf '%s' "$METADATA" | jq -c --arg kind "$KIND" '. + {kind: $kind}')" || { echo "owe: cannot read the metadata" >&2; exit 2; }
-        printf '%s' "$new_row" | "${PROOF_WAKE_PYTHON:-python3}" "$KIT/proof_wake.py" is-proof-row; prc=$?
-        case "$prc" in
-            0) printf '%s' "$METADATA" | jq -e '(.due // "") != ""' >/dev/null 2>&1 \
+        answer="$(printf '%s' "$new_row" | "${PROOF_WAKE_PYTHON:-python3}" "$KIT/proof_wake.py" is-proof-row)"; prc=$?
+        case "$prc:$answer" in
+            0:proof) printf '%s' "$METADATA" | jq -e '(.due // "") != ""' >/dev/null 2>&1 \
                    || { echo "owe: a proof row needs a due until the launcher exists: --metadata '{\"due\":\"YYYY-MM-DD\"}'" >&2; exit 2; } ;;
-            1) ;;
+            1:not-proof) ;;
             *) echo "owe: cannot decide whether this is a proof row (proof_wake.py exit $prc); nothing written" >&2; exit 4 ;;
         esac
         lock_ledger
@@ -287,10 +287,10 @@ case "$CMD" in
         fi
         if [ -n "$prow" ]; then
             pkey="$(printf '%s' "$prow" | jq -r '.key // ""')"
-            printf '%s' "$prow" | "${PROOF_WAKE_PYTHON:-python3}" "$KIT/proof_wake.py" is-proof-row; prc=$?
-            case "$prc" in
-                0) is_proof=1 ;;
-                1) ;;
+            answer="$(printf '%s' "$prow" | "${PROOF_WAKE_PYTHON:-python3}" "$KIT/proof_wake.py" is-proof-row)"; prc=$?
+            case "$prc:$answer" in
+                0:proof) is_proof=1 ;;
+                1:not-proof) ;;
                 *) echo "owe: cannot decide whether row $ID is a proof row (proof_wake.py exit $prc); nothing written" >&2; exit 4 ;;
             esac
             needs=0

@@ -270,6 +270,17 @@ class Check(Fixture):
         self.assertEqual(r.returncode, 12)
         self.assertIn('owed line not in the ledger: run the live proof', r.stderr)
 
+    def test_a_body_line_with_a_negating_prefix_is_not_the_row(self):
+        self.body(9001, '## Ticket coverage\n- run the live proof: owed \u2192 proof by 2026-12-05\n')
+        rid = self.row(text='HIMMEL-9101 PR #9001: do not run the live proof: owed \u2192 proof by 2026-12-05')
+        self.close_pass(rid)
+        self.assertEqual(self.check().returncode, 12)
+
+    def test_is_proof_row_prints_its_answer_beside_the_exit_code(self):
+        for row, word, rc in (({'kind': 'proof'}, 'proof', 0), ({'kind': 'ticket'}, 'not-proof', 1)):
+            r = subprocess.run(['python3', str(HERE / 'proof_wake.py'), 'is-proof-row'], input=json.dumps(row), text=True, capture_output=True)
+            self.assertEqual((r.returncode, r.stdout.strip()), (rc, word))
+
     def test_check_passes_with_no_rows(self):
         self.body(9001, '')
         self.assertEqual(self.check().returncode, 0)

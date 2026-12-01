@@ -581,6 +581,15 @@ check "11532-add-predicate-crash: an add whose proof-row check crashes exits 4, 
 check "11532-add-predicate-crash: and writes nothing" "$(cat "$F2")" "$before"
 printf '{"actor":"proof","action":"next-step","proof_rows":["%s"]}' "$(head -c 150000 /dev/zero | tr '\0' x)" | bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key "$PK" --text big --metadata-stdin >/dev/null 2>&1; rc=$?
 check "11532-add-big-metadata-needs-due: an undated proof row with 150 KB of metadata on stdin is refused (exit 2)" "$rc" "2"
+printf '{"actor":"proof","action":"next-step","proof_rows":["%s"]}' "$(head -c 150000 /dev/zero | tr '\0' x)" | bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key "$PK" --text big --metadata-stdin 2>&1 | grep -q "needs a due"; rc=$?
+check "11532-add-big-metadata-needs-due: and the refusal is the missing-due one" "$rc" "0"
+printf '#!/bin/sh\nexit 1\n' > "$WORK/py-exit1"; chmod +x "$WORK/py-exit1"
+before="$(cat "$F2")"
+PROOF_WAKE_PYTHON="$WORK/py-exit1" bash "$OWE" close --bucket "$NB2" --id o1 --key "$PK" >/dev/null 2>&1; rc=$?
+check "11532-close-predicate-exit-1: a check that exits 1 with no answer is no proof of not-a-proof-row (exit 4)" "$rc" "4"
+PROOF_WAKE_PYTHON="$WORK/py-exit1" bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key "$PK" --text undated --metadata '{"actor":"proof"}' >/dev/null 2>&1; rc=$?
+check "11532-add-predicate-exit-1: and so is an add (exit 4)" "$rc" "4"
+check "11532-predicate-exit-1: nothing is written" "$(cat "$F2")" "$before"
 rewake --id o1 --wake date:2026-12-05 --reason r --since-sha "$SHA40" --since-ts 2026-02-30T10:00:00Z >/dev/null 2>&1; rc=$?
 check "11532-rewake-since-ts-calendar: an impossible first since-ts exits 2" "$rc" "2"
 newb; proofstep >/dev/null
