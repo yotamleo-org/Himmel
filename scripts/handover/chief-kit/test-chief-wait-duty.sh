@@ -865,6 +865,7 @@ fi
 RT_BASE='TICK 03:00 hb=1m workers=N1:FREE livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:? inbox=none tick=UNKNOWN fleet=3/15 capacity=ok gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip'
 rt() { printf '%s%s\n' "$RT_BASE" "${1:+ $1}"; }
 export CHIEF_WAIT_STATION="$STUB/off.sh" CHIEF_WAIT_PAGE_CMD="$STUB/off.sh" CHIEF_WAIT_ORPHAN="$STUB/off.sh" HIMMEL_CORE_CHECK_BATCH=off CHIEF_WAIT_REPOOL_TIMEOUT=10
+export HOME="$WORK/home"; mkdir -p "$HOME"
 export HIMMEL_RELEASE_STATE_DIR="$WORK/no-release-declared" TICK_RMRUN_MIN_SECS=600
 mkdir -p "$WORK/stub-jira"
 cat > "$WORK/stub-jira/index.js" <<'STUBEOF'
