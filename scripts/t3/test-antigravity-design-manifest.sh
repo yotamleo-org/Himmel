@@ -59,7 +59,8 @@ CREATIVE_PLUGINS="$(jq -r --slurpfile pp "$PLUGIN_PROFILES" '[.profiles.creative
 for id in emilkowalski-skills@himmel gsap-skills@himmel lottie-motion-design@himmel motion-lexicon@himmel threejs-skills@himmel; do
     if printf '%s\n' "$CREATIVE_PLUGINS" | grep -qx "$id"; then ok "creative draws on $id"; else bad "creative lost $id"; fi
 done
-expect_eq "creative pins remotion and ffmpeg skills at full shas" "$(jq -r '[.profiles.creative.pinnedSkills[] | select(.repo | test("remotion-dev/skills|kajisho5/ffmpeg-skill")) | .commit | test("^[0-9a-f]{40}$")] | [length, all] | @csv' "$REGISTRY")" "2,true"
+expect_eq "creative pins the remotion skills at a full sha" "$(jq -r '[.profiles.creative.pinnedSkills[] | select(.repo | test("remotion-dev/skills")) | .commit | test("^[0-9a-f]{40}$")] | [length, all] | @csv' "$REGISTRY")" "1,true"
+expect_eq "creative does not pin ffmpeg-skill (its static scan said CRITICAL / DO_NOT_INSTALL, above the ticket's LOW bar)" "$(jq -r '[.profiles.creative.pinnedSkills[].repo | select(test("ffmpeg-skill"))] | length' "$REGISTRY")" 0
 expect_eq "creative does not pin watch (its static scan said DO_NOT_INSTALL: it uploads video and reads API keys)" "$(jq -r '[.profiles.creative.pinnedSkills[].repo | select(test("claude-video"))] | length' "$REGISTRY")" 0
 expect_eq "the guide states the Higgsfield codec rule" "$(grep -c 'grok_video_v15\|libx264 -pix_fmt yuv420p' "$HERE/agy-skills/skills/gemini-prompting/SKILL.md")" 2
 

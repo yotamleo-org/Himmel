@@ -47,6 +47,6 @@ that points at it shows only its poster image.
 - For a clip that plays straight from its URL, generate with `grok_video_v15` (H.264).
 - For a `seedance_2_5` clip, transcode it first:
   `ffmpeg -i raw.mp4 -c:v libx264 -pix_fmt yuv420p -an -movflags +faststart out.mp4`
-  (the `ffmpeg-skill` skill covers local cutting, looping and frame extraction).
+  (a silent-video recipe: `-an` drops the audio track).
 - In a slide deck, set `muted = true` and call `play()` on `canplay`, so a remote clip does not
   stall on first view.

@@ -692,6 +692,10 @@ expect_eq "41 the token resolves under himmel_tmp_root" "$(jq -r '.mcpServers.pl
 expect_ok "41 apply creates the TMPDIR directory" test -d "$HT/pw"
 env HIMMEL_TMP_ROOT="$HT" HIMMEL_TMP_FSTYPE_UNKNOWN=1 T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --dry-run --profile design >/dev/null 2>&1; rc=$?
 expect_eq "41 a RAM-backed himmel_tmp root exits 2" "$rc" 2
+HT2="$(himmel_tmp_mkdir t3ap-sym)" && ln -s "$T" "$HT2/pw"
+env HIMMEL_TMP_ROOT="$HT2" T3_AP_REGISTRY="$T/registry-sock.json" T3_AP_PLUGIN_PROFILES="$T/plugin-profiles-mcp.json" bash "$GEN" --apply --profile design >/dev/null 2>&1; rc=$?
+expect_eq "41 a symlinked <root>/pw exits 2" "$rc" 2
+rm -rf "$HT2"
 sock_tmp="$(jq -r --arg inherited "$T3_LONG_TMPDIR" '.mcpServers.playwright.env.TMPDIR // $inherited' "$(home_of)/config/mcp_config.json")"
 expect_eq "41 the generated config yields a TMPDIR to measure" "$([ -n "$sock_tmp" ] && echo yes || echo no)" yes
 sock_len="$(chrome_sock_len "$sock_tmp")"

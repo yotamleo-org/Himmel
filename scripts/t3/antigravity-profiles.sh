@@ -358,6 +358,7 @@ build_mcp_json() {
         # shellcheck source=../lib/himmel-tmp.sh
         . "$HERE/../lib/himmel-tmp.sh" || die 2 "cannot load himmel-tmp.sh"
         tmp_root="$(himmel_tmp_root)" || die 2 "profile '$p': mcpEnv uses @HIMMEL_TMP@ but himmel_tmp_root is not a usable disk-backed path"
+        [ ! -L "$tmp_root/pw" ] || die 2 "$tmp_root/pw is a symlink; refusing to use it as a TMPDIR"
         [ "$MODE" != "apply" ] || { mkdir -p "$tmp_root/pw" && chmod 700 "$tmp_root/pw"; } || die 2 "cannot create $tmp_root/pw"
     fi
     jq -S --arg p "$p" --arg tmp "$tmp_root" --slurpfile pp "$PLUGIN_PROFILES" '

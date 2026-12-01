@@ -81,13 +81,6 @@
           "path": "skills",
           "include": ["remotion-create", "remotion-render"],
           "license": "none declared; Remotion itself is under the Remotion License"
-        },
-        {
-          "repo": "https://github.com/kajisho5/ffmpeg-skill.git",
-          "commit": "6337b6e05274b99398f1fc12e6775323bbd527cf",
-          "path": "skills",
-          "include": ["ffmpeg-skill"],
-          "license": "MIT"
         }
       ]
     }
