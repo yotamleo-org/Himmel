@@ -452,6 +452,9 @@ case "$LAST_CLEAR_OUT" in *stand-in*) fail "8g --check-findings must print no st
 jg_clear 0 "8g --check-sweeps runs to its end" --check-sweeps "$jg_home/sweeps" feat/x
 case "$LAST_CLEAR_OUT" in *stand-in*) fail "8g --check-sweeps must print no stand-in line (got: $LAST_CLEAR_OUT)" ;; *) pass ;; esac
 if [ -z "$(jg_refused_audit)" ]; then pass; else fail "8g a read mode must write no JUDGE-GO-NOT-TAKEN line"; fi
+JG_TMPDIR="$jg_home/no-such-dir"
+jg_clear 0 "8g --check-sweeps with no temp dir runs to its end" --check-sweeps "$jg_home/sweeps" feat/x
+case "$LAST_CLEAR_OUT" in *mktemp*) fail "8g a read mode must print no temp-file error (got: $LAST_CLEAR_OUT)" ;; *) pass ;; esac
 rm -rf "$tmp"
 
 jg_case
