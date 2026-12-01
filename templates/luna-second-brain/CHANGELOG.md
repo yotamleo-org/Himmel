@@ -8,7 +8,7 @@ Version history for the luna-second-brain vault template (published as
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
-## [0.4.135] — 2026-12-01
+## [0.4.136] — 2026-12-01
 
 ### Fixed
 - A push that fails on two autosync runs in a row now alerts through `LUNA_VAULT_ALERT_CMD`, once per episode, saying to pull the remote branch and then push. Until that branch pushes, a run with nothing new to commit still retries it.

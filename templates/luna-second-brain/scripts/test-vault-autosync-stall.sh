@@ -382,6 +382,36 @@ git -C "$V" branch -q -D gone
 run_sync
 assert_eq "S17g a deleted branch's episode is dropped" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
 
+git -C "$V" branch -q 01
+git -C "$OTHER" push -q origin "$(git -C "$OTHER" commit-tree -m unrelated 'HEAD^{tree}'):refs/heads/01"
+printf '1 2026-01-01T00:00:00Z 1\n01 2026-01-02T00:00:00Z 1 alerted\n' >"$PSTATE"
+run_sync
+assert_eq "S19 dropping branch 1 keeps the record of branch 01" "01 2026-01-02T00:00:00Z 2 alerted" "$(cat "$PSTATE" 2>/dev/null)"
+
+printf 'other 2026-01-03T00:00:00Z 1\n' >"$PSTATE"
+chmod 000 "$PSTATE"
+if [ -r "$PSTATE" ]; then
+  echo "SKIP S20 — this user reads a mode-000 file"
+else
+  remote_moves other-six
+  printf 'mine\n' >"$V/mine-six.md"
+  run_sync
+  chmod 644 "$PSTATE"
+  assert_eq "S20 an unreadable record file is left as it was" "other 2026-01-03T00:00:00Z 1" "$(cat "$PSTATE" 2>/dev/null)"
+  git -C "$V" pull -q --no-rebase --no-edit origin main
+fi
+rm -f "$PSTATE"
+git -C "$V" branch -q -D 01
+run_sync
+
+git -C "$V" config pull.ff only
+remote_moves other-seven
+printf 'mine\n' >"$V/mine-seven.md"
+run_sync
+assert_eq "S21 the alert's pull command works where pull.ff is only" "0" "$(git -C "$V" pull -q --no-rebase --ff --no-edit origin main >/dev/null 2>&1; echo $?)"
+git -C "$V" config --unset pull.ff
+run_sync
+
 # --- S13: the template .gitignore hides tool state, not ordinary notes -------
 G="$TMP/gi"
 git init -q -b main "$G"

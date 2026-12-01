@@ -193,14 +193,18 @@ _send_alert() {
 }
 
 _push_state() {
-  awk -v b="$1" '$1 == b { print $2, $3, $4 }' "$_push_file" 2>/dev/null
+  awk -v b="$1" '$1 "" == b "" { print $2, $3, $4 }' "$_push_file" 2>/dev/null
 }
 
 _push_record() {
-  local b="$1"
+  local b="$1" kept=""
   shift
+  if [ -e "$_push_file" ] && ! kept="$(awk -v b="$b" '$1 "" != b ""' "$_push_file")"; then
+    log "cannot read $_push_file - left as it is." >&2
+    return 1
+  fi
   {
-    awk -v b="$b" '$1 != b' "$_push_file" 2>/dev/null
+    [ -z "$kept" ] || printf '%s\n' "$kept"
     [ "$#" -eq 0 ] || echo "$b $*"
   } >"$_push_file.tmp"
   if [ -s "$_push_file.tmp" ]; then
