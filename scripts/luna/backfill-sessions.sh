@@ -624,14 +624,7 @@ _norm_path() {
             printf '%s' "$1" | awk '{gsub(/\\/, "/"); print}'
             ;;
         *)
-            case "$(uname -s 2>/dev/null || true)" in
-                MINGW*|MSYS*|CYGWIN*)
-                    printf '%s' "$1" | awk '{gsub(/\\/, "/"); print}'
-                    ;;
-                *)
-                    printf '%s' "$1"
-                    ;;
-            esac
+            printf '%s' "$1"
             ;;
     esac
 }
