@@ -671,14 +671,50 @@ function verifyHelper(table, flags, deps) {
   return { ask, result: outcome(table, collect(ask, { lanes: false, deps }), ask, { model: flags.model, effort: flags.effort }) };
 }
 
+export const stripFrontmatter = (text) => text.replace(/^---\r?\n(?:---|[\s\S]*?\r?\n---)[ \t]*(?:\r?\n|$)/, '');
+
 export function lintInputs() {
   const dir = join(REPO_ROOT, '.claude', 'agents');
-  const agents = readdirSync(dir).filter((n) => n.endsWith('.md')).sort().map((file) => ({ file, ...parseFrontmatter(join(dir, file)) }));
+  const read = (root, file, prefix = '') => {
+    const path = join(root, file);
+    const fm = parseFrontmatter(path);
+    const body = stripFrontmatter(readFileSync(path, 'utf8'));
+    return { file, path, ...fm, name: `${prefix}${fm.name ?? file.replace(/\.md$/, '')}`, body };
+  };
+  const plugin = join(REPO_ROOT, 'marketplace', 'plugins', 'himmel-ops', 'agents');
+  const agents = [
+    ...readdirSync(dir).filter((n) => n.endsWith('.md')).sort().map((file) => read(dir, file)),
+    ...readdirSync(plugin).filter((n) => n.endsWith('.md')).sort().map((file) => read(plugin, file, 'himmel-ops:')),
+  ];
   return {
     registry: JSON.parse(readFileSync(join(HERE, 'lanes.json'), 'utf8')),
     agents,
+    paragraphs: readParagraphs(readFileSync(join(HERE, 'haiku-paragraphs.md'), 'utf8')),
     policy: JSON.parse(readFileSync(join(REPO_ROOT, 'scripts', 'guardrails', 'agent-model-policy.json'), 'utf8')),
   };
+}
+
+const squash = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
+
+function readParagraphs(markdown) {
+  const between = (name) => squash(markdown.match(new RegExp(`<!-- ${name}:start -->([\\s\\S]*?)<!-- ${name}:end -->`))?.[1]);
+  return { keep: between('keep-working'), check: between('real-check') };
+}
+
+const EDIT_TOOLS = ['Edit', 'Write', 'NotebookEdit', 'MultiEdit'];
+
+function lintParagraphs(row, byName, paragraphs) {
+  const gaps = [];
+  const live = row.proposed.class === 'leaf' && !row.pending?.class && row.proposed.agent_type;
+  if (!live) return gaps;
+  const agent = byName.get(row.proposed.agent_type);
+  if (!agent || !paragraphs) return gaps;
+  const body = squash(agent.body);
+  const removed = Array.isArray(agent.disallowedTools) ? agent.disallowedTools : [];
+  const edits = EDIT_TOOLS.some((t) => !removed.includes(t) && (!Array.isArray(agent.tools) || agent.tools.includes(t)));
+  if (!paragraphs.keep || !body.includes(paragraphs.keep)) gaps.push(`${row.id} is a Haiku row but agent file ${agent.name} lacks the keep-working paragraph of scripts/lanes/haiku-paragraphs.md`);
+  if (edits && (!paragraphs.check || !body.includes(paragraphs.check))) gaps.push(`${row.id} is a Haiku row and agent file ${agent.name} can edit, but it lacks the real-check paragraph of scripts/lanes/haiku-paragraphs.md`);
+  return gaps;
 }
 
 const SPAWN_TOOLS = ['Agent', 'Task'];
@@ -795,14 +831,14 @@ function lintPins(table, agents, registry) {
   return gaps;
 }
 
-export function lintTable(table, { registry, agents, policy }) {
+export function lintTable(table, { registry, agents, policy, paragraphs }) {
   const kinds = new Set(table.rows.flatMap((r) => r.kinds));
   const byName = new Map(agents.map((a) => [a.name, a]));
   const gaps = Object.entries(table.agent_types ?? {})
     .filter(([, kind]) => kind && !kinds.has(kind))
     .map(([type, kind]) => `agent type ${type} names kind ${kind}, which has no row`);
   gaps.push(...lintLanes(table, registry));
-  for (const row of table.rows) gaps.push(...lintFields({ ...row, ladder: table.ladder }), ...lintAgentTypes(row, byName));
+  for (const row of table.rows) gaps.push(...lintFields({ ...row, ladder: table.ladder }), ...lintAgentTypes(row, byName), ...lintParagraphs(row, byName, paragraphs));
   gaps.push(...lintPins(table, agents, registry));
   for (const [key, value] of Object.entries(table.reason_rules ?? {})) {
     if (JSON.stringify(value) !== JSON.stringify(policy[key])) gaps.push(`reason_rules.${key} differs from scripts/guardrails/agent-model-policy.json`);

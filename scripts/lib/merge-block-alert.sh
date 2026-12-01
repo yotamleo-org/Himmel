@@ -324,6 +324,10 @@ merge_block_alert() {
 # shellcheck source=./go-gate.sh
 # shellcheck disable=SC1091
 . "$_MBA_LIB_DIR/go-gate.sh" 2>/dev/null || chief_worker() {
+    case "$(printf '%s' "${HIMMEL_SIGNER:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
+        ''|0|false|off|no) ;;
+        *) return 0 ;;
+    esac
     case "$(printf '%s' "${HIMMEL_CONSOLE_LEG:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" in
         ''|0|false|off|no) return 1 ;;
         *) return 0 ;;

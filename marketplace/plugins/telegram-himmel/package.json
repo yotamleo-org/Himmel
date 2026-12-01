@@ -8,7 +8,7 @@
     "start": "bun install --frozen-lockfile --no-summary >&2 && bun server.ts"
   },
   "dependencies": {
-    "grammy": "^1.46.0",
+    "grammy": "^1.48.0",
     "@modelcontextprotocol/server": "2.4.0"
   }
 }

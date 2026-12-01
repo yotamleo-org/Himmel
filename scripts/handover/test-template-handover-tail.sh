@@ -5,7 +5,7 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
-TEMPLATE="$ROOT/docs/handover/chief-template.md"
+TEMPLATE="$ROOT/docs/handover/chief-sections/handing-over.md"
 
 pass=0
 fail=0
