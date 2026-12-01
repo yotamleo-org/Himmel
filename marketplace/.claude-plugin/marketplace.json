@@ -267,7 +267,7 @@
         "url": "https://github.com/Leonxlnx/taste-skill.git",
         "sha": "952435f63acece7d2fcb4b4d3c1786c1c43603e0"
       },
-      "description": "[Leonxlnx/taste-skill, MIT, vendor + attribution only, no carried delta] Taste Skill: all 13 upstream skills (taste-skill, redesign-skill, output-skill, soft/minimalist/brutalist, imagegen and image-to-code sets, brandkit, stitch). strict:true because upstream ships a plugin.json: with strict:false plus a marketplace skills list Claude Code reports a manifest conflict and loads nothing, and the upstream default skills/ directory always loads in full, so a skills subset never restricted anything. Explicit HTTPS git url, pinned to a full sha 6c0b5c78f5d3 per himmel supply-chain policy. Design kit, design profile.",
+      "description": "[Leonxlnx/taste-skill, MIT, vendor + attribution only, no carried delta] Taste Skill: all 13 upstream skills (taste-skill, redesign-skill, output-skill, soft/minimalist/brutalist, imagegen and image-to-code sets, brandkit, stitch). strict:true because upstream ships a plugin.json: with strict:false plus a marketplace skills list Claude Code reports a manifest conflict and loads nothing, and the upstream default skills/ directory always loads in full, so a skills subset never restricted anything. Explicit HTTPS git url, pinned to a full sha 952435f63ace per himmel supply-chain policy. Design kit, design profile.",
       "strict": true,
       "author": {
         "name": "Leonxlnx",
@@ -330,7 +330,7 @@
         "url": "https://github.com/Ryan-yang125/motion-lexicon.git",
         "ref": "v8.2.0"
       },
-      "description": "[Ryan-yang125/motion-lexicon, MIT, vendor + attribution only, no carried delta] Motion vocabulary skill (feeling to recipe); complements the emil skills. Explicit HTTPS git url, pinned to a release tag v6.0.0 per himmel supply-chain policy. Design kit, design-motion profile.",
+      "description": "[Ryan-yang125/motion-lexicon, MIT, vendor + attribution only, no carried delta] Motion vocabulary skill (feeling to recipe); complements the emil skills. Explicit HTTPS git url, pinned to a release tag v8.2.0 per himmel supply-chain policy. Design kit, design-motion profile.",
       "strict": false,
       "author": {
         "name": "Ryan-yang125",
@@ -407,7 +407,7 @@
         "url": "https://github.com/BuilderIO/skills.git",
         "sha": "69fa115f5841d4b55a102b4fd746dbca5cbabc6b"
       },
-      "description": "[BuilderIO/skills, MIT, vendor + attribution only, no carried delta] Builder.io skills: all upstream skills load, including visual-plan and visual-recap. strict:true because upstream ships a plugin.json: strict:false plus a marketplace skills list is a manifest conflict that loads nothing. Explicit HTTPS git url, pinned to a full sha 06bc56e9f2af per himmel supply-chain policy. Design kit, design-diagram profile.",
+      "description": "[BuilderIO/skills, MIT, vendor + attribution only, no carried delta] Builder.io skills: all upstream skills load, including visual-plan and visual-recap. strict:true because upstream ships a plugin.json: strict:false plus a marketplace skills list is a manifest conflict that loads nothing. Explicit HTTPS git url, pinned to a full sha 69fa115f5841 per himmel supply-chain policy. Design kit, design-diagram profile.",
       "strict": true,
       "author": {
         "name": "BuilderIO",
