@@ -260,7 +260,7 @@ off; a follow-up ticket removes it at publish, and it expires 2026-12-10). Turn 
 - Off: one line, `Antigravity profiles: skipped (flag agy_design_profile is off)`; nothing is written.
   A bad flag value is a `failed` row, not a silent off.
 - On: `antigravity-profiles.sh --apply` for every registry profile (so each home passes `--check` before
-  `t3_providers` adds its instance), then the `.t3.instance_allowlist` lines to paste into
+  `t3_providers` adds its instance), then the `.t3.instance_narrow` lines to paste into
   `~/.himmel/config.json`, for the profiles whose `--check` passes. The step never writes T3's settings
   or `~/.himmel/config.json`; skipped without T3's settings file or `jq`. A failed apply is a `failed` row.
 - The flag is read through `antigravity-profiles.sh --flag-on`, because a gate script reaches
@@ -300,7 +300,7 @@ link a thread needs and exits 0 only when every line is `PASS`:
 | `skills` | every `skills.json` entry's skill has a `SKILL.md` |
 | `mcp` | every server in `config/mcp_config.json` has its command on PATH, or its URL answers (none configured is a pass: T3 serves its own `t3-code` server to each thread) |
 | `instance` | T3's settings has an enabled `antigravity_<profile>` |
-| `allowlist` | `.t3.instance_allowlist` in `~/.himmel/config.json` names it |
+| `allowlist` | `.t3.instance_narrow` in `~/.himmel/config.json` names it |
 
 A server from `optionalMcpServers` whose command is not on PATH (or whose URL does not answer) is an `INFO mcp` line, not a `FAIL`; a server from `mcpServers` still fails.
 With registry MCP servers, `mcp` also fails when `config/mcp_config.json` is missing or differs from the

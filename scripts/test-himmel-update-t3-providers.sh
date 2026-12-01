@@ -197,7 +197,7 @@ RC=0
 (cd "$CLONE" && T3_AP_REGISTRY="$AGY_REG" T3_AP_BACKSTOP="$AGY_BACKSTOP" bash scripts/t3/antigravity-profiles.sh --check --profile design >/dev/null 2>&1) || RC=$?
 check_eq  "antigravity-profiles --check --profile design is rc 0" 0 "$RC"
 check_has "the allowlist line is printed ready to paste" '"antigravity_design"' "$OUT"
-check_has "the allowlist is the operator's to paste" "instance_allowlist" "$OUT"
+check_has "the narrow list is the operator's to paste" "instance_narrow" "$OUT"
 check_has "status row reads updated" "agy_profiles *updated" "$OUT"
 check_eq  "the T3 settings file is not written by this step" "$before" "$(cksum < "$T3S")"
 

@@ -161,6 +161,10 @@ classifier. For an enforced rule the file keeps a one-line pointer; the detail
 lives in the hook's own header.
 
 - `bash scripts/lint/list-enforced-rules.sh` prints the enforced-rule table
-  (name, event, matcher) generated from the hook config and `.pre-commit-config.yaml`.
+  (name, event, matcher) generated from the project hook config
+  (`.claude/settings.json`), the plugin hook config
+  (`marketplace/plugins/himmel-ops/hooks/hooks.json`) and `.pre-commit-config.yaml`.
 - `bash scripts/lint/check-rule-tags.sh` fails on an untagged rule line or an
-  `[enforced: X]` whose X is not a row of that table. Not yet in pre-commit.
+  `[enforced: X]` token, anywhere outside a code fence and the `## graphify`
+  section, whose X is not a row of that table. The `check-rule-tags` pre-commit
+  hook runs it on every commit.
