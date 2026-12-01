@@ -198,10 +198,14 @@ case "$CMD" in
                 elif $e.key == "binding" then (["matched","unknown","mismatch"] | index($e.value)) != null
                 elif (["evidence_hash","requirements_digest","original_requirements_digest","decision_hash"] | index($e.key)) then ($e.value | type == "string" and test("^[0-9a-f]{64}$"))
                 else false end))' >/dev/null 2>&1 || { echo "owe: refused metadata field or value" >&2; exit 2; }
-        if jq -nc --arg kind "$KIND" --argjson m "$METADATA" '$m + {kind: $kind}' | python3 "$KIT/proof_wake.py" is-proof-row; then
-            printf '%s' "$METADATA" | jq -e '(.due // "") != ""' >/dev/null 2>&1 \
-                || { echo "owe: a proof row needs a due until the launcher exists: --metadata '{\"due\":\"YYYY-MM-DD\"}'" >&2; exit 2; }
-        fi
+        new_row="$(printf '%s' "$METADATA" | jq -c --arg kind "$KIND" '. + {kind: $kind}')" || { echo "owe: cannot read the metadata" >&2; exit 2; }
+        printf '%s' "$new_row" | "${PROOF_WAKE_PYTHON:-python3}" "$KIT/proof_wake.py" is-proof-row; prc=$?
+        case "$prc" in
+            0) printf '%s' "$METADATA" | jq -e '(.due // "") != ""' >/dev/null 2>&1 \
+                   || { echo "owe: a proof row needs a due until the launcher exists: --metadata '{\"due\":\"YYYY-MM-DD\"}'" >&2; exit 2; } ;;
+            1) ;;
+            *) echo "owe: cannot decide whether this is a proof row (proof_wake.py exit $prc); nothing written" >&2; exit 4 ;;
+        esac
         lock_ledger
         ledger_ok || { echo "owe: $F is unreadable" >&2; exit 4; }
         if [ -n "$IDENTITY" ]; then
@@ -283,7 +287,12 @@ case "$CMD" in
         fi
         if [ -n "$prow" ]; then
             pkey="$(printf '%s' "$prow" | jq -r '.key // ""')"
-            if printf '%s' "$prow" | python3 "$KIT/proof_wake.py" is-proof-row; then is_proof=1; fi
+            printf '%s' "$prow" | "${PROOF_WAKE_PYTHON:-python3}" "$KIT/proof_wake.py" is-proof-row; prc=$?
+            case "$prc" in
+                0) is_proof=1 ;;
+                1) ;;
+                *) echo "owe: cannot decide whether row $ID is a proof row (proof_wake.py exit $prc); nothing written" >&2; exit 4 ;;
+            esac
             needs=0
             if [ "$is_proof" -eq 1 ]; then
                 if printf '%s' "$METADATA" | jq -e 'has("outcome")' >/dev/null 2>&1; then
@@ -311,6 +320,8 @@ case "$CMD" in
         open="$(jq -s --arg id "$ID" '([.[] | select(.op == "close") | .ref]) as $c | [.[] | select(.op == "add" and .id == $id and ($c | index($id) | not))] | length' "$F")"
         [ "$open" = 1 ] || { echo "owe: no open row '$ID'" >&2; exit 1; }
         if [ "$is_proof" -eq 1 ]; then
+            succ="$(jq -rs --arg id "$ID" '[.[] | select(.op == "add" and .rewake_of == $id and (.proof_wake | type == "object"))] | .[0].id // ""' "$F")" || exit 4
+            [ -z "$succ" ] || { echo "owe: row $ID already has the rewake successor $succ; settle that row instead" >&2; exit 1; }
             case "$KEY" in
                 validated:o[1-9]*)
                     jq -e -s --arg vid "${KEY#validated:}" --arg id "$ID" '[.[] | select(.op == "add" and .id == $vid and .action == "validate-proof" and ((.owed_refs // []) | index($id)))] | length == 1' "$F" >/dev/null \

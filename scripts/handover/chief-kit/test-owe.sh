@@ -329,6 +329,7 @@ check "11774 control: an upper-case real commit id still closes" "$rc" "0"
 T="$WORK/tree"; mkdir -p "$T/scripts/handover/chief-kit"
 ln -s "$HERE/../../lib" "$T/scripts/lib"
 cp "$OWE" "$T/scripts/handover/chief-kit/owe.sh"
+cp "$HERE/proof_wake.py" "$T/scripts/handover/chief-kit/proof_wake.py"
 git_t() { git -C "$T" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c tag.gpgsign=false "$@"; }
 git_t init -q . && git_t commit -q --allow-empty -m one && git_t commit -q --allow-empty -m two
 C1="$(git_t rev-parse HEAD~1)"; C2="$(git_t rev-parse HEAD)"
@@ -569,6 +570,25 @@ for ev in proof-staged proof-wake-expired proof-launch-failed proof-wake-read-fa
 done
 bash "$OWE" add --bucket "$NB2" --chief Z --kind ruling --text "ev" --metadata '{"actor":"chief","action":"notify","event":"proof-bogus"}' >/dev/null 2>&1; rc=$?
 check "11532-event-other: an unknown event is refused" "$rc" "2"
+newb; proofstep >/dev/null
+printf '#!/bin/sh\nexit 7\n' > "$WORK/py-crash"; chmod +x "$WORK/py-crash"
+before="$(cat "$F2")"
+PROOF_WAKE_PYTHON="$WORK/py-crash" bash "$OWE" close --bucket "$NB2" --id o1 --key "$PK" >/dev/null 2>&1; rc=$?
+check "11532-close-predicate-crash: a close whose proof-row check crashes exits 4, never a bare close" "$rc" "4"
+check "11532-close-predicate-crash: and writes nothing" "$(cat "$F2")" "$before"
+PROOF_WAKE_PYTHON="$WORK/py-crash" bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key "$PK" --text undated --metadata '{"actor":"proof"}' >/dev/null 2>&1; rc=$?
+check "11532-add-predicate-crash: an add whose proof-row check crashes exits 4, never an undated proof row" "$rc" "4"
+check "11532-add-predicate-crash: and writes nothing" "$(cat "$F2")" "$before"
+printf '{"actor":"proof","action":"next-step","proof_rows":["%s"]}' "$(head -c 150000 /dev/zero | tr '\0' x)" | bash "$OWE" add --bucket "$NB2" --chief Z --kind step --key "$PK" --text big --metadata-stdin >/dev/null 2>&1; rc=$?
+check "11532-add-big-metadata-needs-due: an undated proof row with 150 KB of metadata on stdin is refused (exit 2)" "$rc" "2"
+rewake --id o1 --wake date:2026-12-05 --reason r --since-sha "$SHA40" --since-ts 2026-02-30T10:00:00Z >/dev/null 2>&1; rc=$?
+check "11532-rewake-since-ts-calendar: an impossible first since-ts exits 2" "$rc" "2"
+newb; proofstep >/dev/null
+rewake --id o1 --wake date:2026-12-05 --reason r "${SINCE[@]}" >/dev/null
+head -n 2 "$F2" > "$F2.half"; mv "$F2.half" "$F2"
+bash "$OWE" close --bucket "$NB2" --id o1 --key "$PK" --proof-result PASS --proof-artifact doc:1 >"$WORK/cl.out" 2>&1; rc=$?
+check "11532-close-after-half-rewake: closing the predecessor of a half rewake exits 1" "$rc" "1"
+contains "11532-close-after-half-rewake: and names the successor" "$(cat "$WORK/cl.out")" "o2"
 unset OWE_JIRA_CLI STUB_DIR OWE_NOW_EPOCH
 export OWE_NOW_EPOCH=$NOW
 

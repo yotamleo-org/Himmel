@@ -103,12 +103,21 @@ def _owner(row, label):
     return None
 
 
+def replaced_ids(rows):
+    """The ids a later rewake replaced: only a row that carries a proof_wake, which owe.sh rewake alone writes, replaces another."""
+    return {r['rewake_of'] for r in rows if r.get('rewake_of') and is_proof_row(r) and isinstance(r.get('proof_wake'), dict)}
+
+
+def holds_line(row_text, line):
+    return row_text == line or re.search(r'(^|[:\s])' + re.escape(line) + r'$', row_text) is not None
+
+
 def owned(rows, pr, label=None):
     """The proof rows, open and closed, that the wrap of PR `pr` owns, each followed to the newest generation of its
     rewake chain (a row a later rewake replaced is dropped). `rows` is `owe.sh list --all --json`. The first rule that applies to a row
     decides it: its source_pr; else a legacy wake text naming the PR; else, for a legacy row with neither, the doc's label."""
     proof = [r for r in rows if is_proof_row(r)]
-    replaced = {r['rewake_of'] for r in rows if r.get('rewake_of')}
+    replaced = replaced_ids(rows)
     mine = []
     for row in proof:
         owner = _owner(row, label)
@@ -210,7 +219,7 @@ def pull(bucket, key, pr, label, spool, chief='', rebuild=False, repo=''):
         except GhUnreadable as exc:
             raise Unreadable(str(exc)) from None
         have = [r['text'] for r in owned(json.loads(owe('list', '--all', '--json')), pr, label)]
-        missing = [f for f in lines if not any(f[3] in text for text in have)]
+        missing = [f for f in lines if not any(holds_line(text, f[3]) for text in have)]
         if missing:
             rc, _ = bounded(['python3', '-I', str(HERE / 'owed-events.py'), 'spool', '--spool', spool, '--key', key, '--pr', str(pr),
                              '--repo', repo], 30, stdin=''.join('\t'.join(f) + '\n' for f in missing))
@@ -319,12 +328,12 @@ def check(bucket, doc, prs, spool, repo, bullet_text='', pull_label='', backstop
                        % (shlex.quote(bucket), row['id'], today + datetime.timedelta(days=7), shlex.quote('why it cannot run now'), sha, ts))
         for row in rows:
             if is_proof_row(row) and not row.get('closed') and row['id'] not in seen and str(row.get('key', '')).upper() == key.upper() \
-                    and row['id'] not in {r['id'] for r in rows if r.get('rewake_of')}:
+                    and row['id'] not in replaced_ids(rows):
                 out.append('ALSO-OPEN %s %s %s' % (row['id'], row.get('key', ''), row.get('text', '')))
         for pr, _, _ in prs:
             have = [r.get('text', '') for r in owned(rows, pr, label)]
             for _, _, _, text in proof_owed_lines(pr_body(repo, pr), key):
-                if not any(text in t for t in have):
+                if not any(holds_line(t, text) for t in have):
                     out.append('BLOCKING owed line not in the ledger: %s' % text)
                     out.append('  rebuild it: proof_wake.py pull --rebuild-from-body --bucket %s --key %s --pr %s --label %s --repo %s --spool %s'
                                % (shlex.quote(bucket), key, pr, label, repo, shlex.quote(spool)))
@@ -383,7 +392,7 @@ def rewake_plan(adds, closes, old_id, wake, reason, now, since_sha='', since_ts=
     if not is_proof_row(old):
         raise Refused(2, "row %s is not a proof row; only a proof row has a wake" % old_id)
     identity = hashlib.sha256('\n'.join([old_id, kind, arg]).encode()).hexdigest()
-    successors = [r for r in adds if r.get('rewake_of') == old_id]
+    successors = [r for r in adds if r.get('rewake_of') == old_id and isinstance(r.get('proof_wake'), dict)]
     same = next((r for r in successors if r.get('identity') == identity), None)
     closed = closes.get(old_id)
     if same is not None:
@@ -406,8 +415,13 @@ def rewake_plan(adds, closes, old_id, wake, reason, now, since_sha='', since_ts=
         raise Refused(2, 'row %s is at rewake attempt %d: the most is %d' % (old_id, attempt - 1, MAX_ATTEMPT))
     since = prior.get('since')
     if not since and (since_sha or since_ts):
-        if not (SHA40.match(since_sha) and ISO_TS.match(since_ts)):
-            raise Refused(2, '--since-sha is a 40-hex sha and --since-ts a UTC ISO time (YYYY-MM-DDTHH:MM:SSZ)')
+        try:
+            datetime.datetime.strptime(since_ts, '%Y-%m-%dT%H:%M:%SZ')
+            valid_since = bool(SHA40.match(since_sha))
+        except ValueError:
+            valid_since = False
+        if not valid_since:
+            raise Refused(2, '--since-sha is a 40-hex sha and --since-ts a real UTC time (YYYY-MM-DDTHH:MM:SSZ)')
         since = {'sha': since_sha, 'ts': since_ts}
     if kind != 'now' and not since:
         raise Refused(2, 'rewake %s needs --since-sha and --since-ts on a first wake' % kind)
@@ -501,7 +515,7 @@ def main(argv=None):
     if opt.verb == 'pull':
         try:
             ids = pull(opt.bucket, opt.key, opt.pr, opt.label, opt.spool, opt.chief, opt.rebuild_from_body, opt.repo)
-        except (Unreadable, ValueError, OSError) as exc:
+        except (Unreadable, GhUnreadable, ValueError, OSError) as exc:
             print('proof_wake pull: %s' % exc, file=sys.stderr)
             return 13
         if ids:

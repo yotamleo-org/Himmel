@@ -88,11 +88,18 @@ merged_commit_of() {
 }
 
 cf_bounded() {
-    if command -v timeout >/dev/null 2>&1; then
-        timeout -k 5 "${CLOSE_FACTS_GH_TIMEOUT:-30}" "$@"
-    else
-        "$@"
+    local bound="${CLOSE_FACTS_GH_TIMEOUT:-30}"
+    if [ -z "${CLOSE_FACTS_NO_TIMEOUT:-}" ] && command -v timeout >/dev/null 2>&1; then
+        timeout -k 5 "$bound" "$@"
+        return
     fi
+    python3 -c 'import os, signal, subprocess, sys
+p = subprocess.Popen(sys.argv[2:], start_new_session=True)
+try:
+    sys.exit(p.wait(timeout=float(sys.argv[1])))
+except subprocess.TimeoutExpired:
+    os.killpg(p.pid, signal.SIGKILL)
+    sys.exit(124)' "$bound" "$@"
 }
 
 pr_merged_commit() {

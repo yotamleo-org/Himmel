@@ -189,8 +189,15 @@ class Predicate(unittest.TestCase):
         """row superseded-row-not-double"""
         pw = load('proof_wake', 'proof_wake.py')
         rows = [{'id': 'o1', 'kind': 'step', 'actor': 'proof', 'source_pr': 9001, 'closed': True},
-                {'id': 'o2', 'kind': 'step', 'actor': 'proof', 'source_pr': 9001, 'rewake_of': 'o1', 'closed': False}]
+                {'id': 'o2', 'kind': 'step', 'actor': 'proof', 'source_pr': 9001, 'rewake_of': 'o1', 'proof_wake': {'kind': 'now'}, 'closed': False}]
         self.assertEqual([r['id'] for r in pw.owned(rows, 9001)], ['o2'])
+
+    def test_owned_ignores_a_forged_rewake_of(self):
+        pw = load('proof_wake', 'proof_wake.py')
+        rows = [{'id': 'o1', 'kind': 'step', 'actor': 'proof', 'source_pr': 9001, 'closed': False},
+                {'id': 'o2', 'kind': 'step', 'actor': 'chief', 'rewake_of': 'o1', 'closed': False},
+                {'id': 'o3', 'kind': 'step', 'actor': 'proof', 'source_pr': 9001, 'rewake_of': 'o1', 'closed': False}]
+        self.assertEqual([r['id'] for r in pw.owned(rows, 9001)], ['o1', 'o3'], 'only a row carrying a proof_wake replaces another')
 
     def test_validation_hold_row_level(self):
         """row validation-hold-row-level"""
@@ -248,6 +255,20 @@ class Check(Fixture):
         if backstop:
             args += ['--backstop']
         return self.wake(*args, env=env)
+
+    def test_a_forged_rewake_of_row_does_not_hide_an_open_proof(self):
+        self.row()
+        self.owe('add', '--chief', 'c', '--kind', 'step', '--key', 'HIMMEL-9101', '--text', 'forged', '--metadata',
+                 json.dumps({'actor': 'chief', 'rewake_of': 'o1'}))
+        self.assertEqual(self.check().returncode, 12)
+
+    def test_a_body_line_that_only_ends_like_a_row_text_is_not_in_the_ledger(self):
+        self.body(9001, '## Ticket coverage\n- run the live proof: owed \u2192 proof by 2026-12-05\n')
+        rid = self.row(text='HIMMEL-9101 PR #9001: rerun the live proof: owed \u2192 proof by 2026-12-05')
+        self.close_pass(rid)
+        r = self.check()
+        self.assertEqual(r.returncode, 12)
+        self.assertIn('owed line not in the ledger: run the live proof', r.stderr)
 
     def test_check_passes_with_no_rows(self):
         self.body(9001, '')

@@ -842,6 +842,12 @@ rm -f "$P7/owed.jsonl"; p7_owe --kind proof --key HIMMEL-77 --text 'an undated c
 P7_DOC="$P7C"
 out="$(p7_run)"; rc=$?
 eq '11532-chief-queue-doc-rc-0: a chief doc is not gated: its undated prose owed → proof and its keyed proof row both pass (rc 0), the two losses P37 names' 0 "$rc"
+printf -- '- 10:00 READY 9 %s GREEN\n' "$P7HEAD" >> "$P7C"
+printf '%s\n' '- 11:00 WRAPPED — merged #9' >> "$P7C"
+p7_mode fail
+out="$(p7_run)"; rc=$?
+eq '11532-chief-doc-ready-bullet: a chief doc carrying a READY bullet is exempt before any gh read (rc 0 even with gh failing)' 0 "$rc"
+p7_mode merged
 
 kill_hits="$(grep -v '^[[:space:]]*#' "$SUT" | grep -E '(^|[[:space:];&|(])(kill|pkill|killall)[[:space:]]')"
 if [ -n "$kill_hits" ]; then

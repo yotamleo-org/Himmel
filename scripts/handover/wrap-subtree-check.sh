@@ -316,7 +316,8 @@ if [ "$count" -eq 0 ] && [ -n "$qdoc" ]; then
             kit="$(dirname "${BASH_SOURCE[0]}")/chief-kit"
             # shellcheck source=chief-kit/close-facts.sh
             . "$kit/close-facts.sh" || { printf 'WITHHELD: cannot load close-facts.sh — not declaring CLOSABLE\n'; exit 2; }
-            if [ -n "$(doc_ready_prs "$qdoc")" ]; then
+            olabel="$(worker_label "$qdoc")"
+            if [[ $olabel =~ ^N[0-9]+[a-z]*$ ]] && [ -n "$(doc_ready_prs "$qdoc")" ]; then
                 orepo="$(doc_repo "$qdoc")"
                 [ -n "$orepo" ] || { printf 'WITHHELD: cannot resolve the repo of %s — not declaring CLOSABLE\n' "$qdoc"; exit 2; }
                 omerged="$(doc_merged_prs "$orepo" "$qdoc")" || { printf 'WITHHELD: cannot read the merge state of the PRs in %s — not declaring CLOSABLE\n' "$qdoc"; exit 2; }
@@ -325,7 +326,8 @@ if [ "$count" -eq 0 ] && [ -n "$qdoc" ]; then
                     ospool="$(. "$(dirname "${BASH_SOURCE[0]}")/../lib/ticket-status.sh" && ts_state_dir)/owe-spool.jsonl" \
                         || { printf 'WITHHELD: cannot resolve the spool path — not declaring CLOSABLE\n'; exit 2; }
                     obullet="$(mktemp "${TMPDIR:-/tmp}/wrap-subtree-bullet.XXXXXX")" || { printf 'WITHHELD: cannot write a temp file — not declaring CLOSABLE\n'; exit 2; }
-                    printf '%s\n' "$newest" | sed -E 's/^- [0-9]{2}:[0-9]{2} //' > "$obullet"
+                    printf '%s\n' "$newest" | sed -E 's/^- [0-9]{2}:[0-9]{2} //' > "$obullet" \
+                        || { rm -f "$obullet"; printf 'WITHHELD: cannot write a temp file — not declaring CLOSABLE\n'; exit 2; }
                     opr=()
                     while read -r on osha ots; do
                         [ -n "$on" ] || continue

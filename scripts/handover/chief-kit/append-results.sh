@@ -204,7 +204,7 @@ wrap_gate() {
     nwo="$(origin_nwo "$repo")" || { echo "append-results: '$repo' has no GitHub origin; send BLOCKED to your chief - nothing written" >&2; exit 13; }
     spool="$(. "$kit/../../lib/ticket-status.sh" && ts_state_dir)/owe-spool.jsonl" || { echo "append-results: cannot resolve the spool path; send BLOCKED to your chief - nothing written" >&2; exit 13; }
     bullet_file="$(mktemp "${TMPDIR:-/tmp}/append-results-wrap.XXXXXX")" || { echo "append-results: cannot write a temp file; send BLOCKED to your chief - nothing written" >&2; exit 13; }
-    printf '%s\n' "$TEXT" > "$bullet_file"
+    printf '%s\n' "$TEXT" > "$bullet_file" || { rm -f "$bullet_file"; echo "append-results: cannot write a temp file; send BLOCKED to your chief - nothing written" >&2; exit 13; }
     pr_args=()
     while read -r pr sha ts; do
         [ -n "$pr" ] || continue
