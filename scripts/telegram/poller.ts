@@ -8,7 +8,7 @@ import { appendLine, appendOutboxLine, atomicWrite, bridgeRoot, ensureSession, r
 import { classify, isTicketKey, type Route } from "./router";
 import { groupChat } from "./routes";
 import { routeToConsole, routeFleetCommand, routeApprove, staleConsoleCommand, consoleReplyTarget, consoleInboxPath, rememberSent, indexOwedReceipt, sentSince, owedSendReceipt, owedReceiptSnapshot, withOwedOutboxLock, makeChiefTap, kindChat, copyToAlerts, readRoutes, loadClassTable, type OwedReceipt, type ConsoleRouteGate, type ConsoleReplyFn } from "./chief-route";
-import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ReplyChatDeps } from "./reply-chat";
+import { dispatchReplyChat, dispatchChiefInbox, dispatchClip, refuseProfile, replyGroupOf, spawnClip, toDefaultChief, type ClipRun, type ReplyChatDeps } from "./reply-chat";
 import { archiveOldContext, capNote, contextBlock, forwardPath, loadProfiles, profileFor, recordTurns, takeForwards, type Profile, type Turn } from "./profiles";
 import { dispatchAutoAction, describeEnabledOps, KNOWN_OPS, CONFIRM_OPS, BREAK_GLASS_OPS, appendAuditLine, type RunScriptFn, type AuditFields } from "./auto-action";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -511,6 +511,19 @@ export async function routeInbound(msg: DeliveredMsg, chatRoutes: ChatRoutes, in
   if (await chatRoutes.reply(msg)) return;
   if (await chatRoutes.noModel?.(msg)) return;
   await inbound(msg);
+}
+
+export type NoModelRouteDeps = { root: string; auto: AutoGate; consoleRoute: ConsoleRouteGate; replyDeps: ReplyChatDeps; profileOf: (chat: number) => Profile | null; vaultOf: (chat: number) => string | null; clip: ClipRun };
+export function makeNoModelRoute(d: NoModelRouteDeps): (msg: DeliveredMsg) => Promise<boolean> {
+  return async (msg) => {
+    const p = d.profileOf(msg.chat_id);
+    if (!p || p.handler === "run") return false;
+    if (await takenBeforeRouting(d.root, d.auto, msg, d.consoleRoute)) return true;
+    if (p.handler === "chief-inbox") await dispatchChiefInbox(d.replyDeps, msg);
+    else if (p.handler === "clip") await dispatchClip(d.replyDeps, msg, d.vaultOf(msg.chat_id), d.clip);
+    else await refuseProfile(d.replyDeps, msg, p.name);
+    return true;
+  };
 }
 
 // requireMention: does THIS chat's access.json group entry opt into
@@ -2877,14 +2890,7 @@ export async function main(): Promise<void> {
       await dispatchReplyChat(replyDeps, msg, group);
       return true;
     },
-    noModel: async (msg) => {
-      const p = profileOf(msg.chat_id);
-      if (!p || p.handler === "run") return false;
-      if (p.handler === "chief-inbox") await dispatchChiefInbox(replyDeps, msg);
-      else if (p.handler === "clip") await dispatchClip(replyDeps, msg, vaultForChat(access, msg.chat_id), spawnClip);
-      else await refuseProfile(replyDeps, msg, p.name);
-      return true;
-    },
+    noModel: makeNoModelRoute({ root, auto: autoGate, consoleRoute: consoleGate, replyDeps, profileOf, vaultOf: (chat) => vaultForChat(access, chat), clip: spawnClip }),
   };
   // "Send to chief" / "Choose chief" buttons: same authorize as a typed /chief.
   const chiefTap = makeChiefTap({

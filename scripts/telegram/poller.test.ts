@@ -4577,3 +4577,34 @@ test("kind groups K12: the heartbeat, dispatch-failure and monitor-down notices 
     } finally { for (const [k, v] of saved) { if (v === undefined) Reflect.deleteProperty(process.env, k); else process.env[k] = v; } }
   }
 });
+
+import { makeNoModelRoute, type AutoGate } from "./poller";
+import type { ClipRun } from "./reply-chat";
+
+function clipRoute(takeCode: boolean) {
+  const calls: string[] = []; const gated: string[] = [];
+  const root = mkdtempSync(join(tmpdir(), "clip-afk-"));
+  const clip: ClipRun = async (_a, text) => { calls.push(text); return { code: 0, out: "", title: "t" }; };
+  const auto: AutoGate = { enabledOps: new Set(), authorize: () => true, fire: () => {}, afkSudo: (m) => { gated.push(m.text); return takeCode && m.text === "123456"; } };
+  const gate = { authorize: () => true, reply: async () => {} };
+  const route = makeNoModelRoute({
+    root, auto, consoleRoute: gate as any,
+    replyDeps: { root, access: () => ({ allowFrom: ["1"] }) as any, routes: () => [], gate: gate as any, locked: () => false, log: () => {} } as any,
+    profileOf: () => ({ name: "clips", handler: "clip" }) as any, vaultOf: () => null, clip,
+  });
+  const msg = (text: string) => ({ from: 1, chat_id: -100, text, ts: 1, caption: false, forwarded: false, message_id: 7 }) as any;
+  return { route, msg, calls, gated };
+}
+
+test("an away-sudo code typed into the clippings chat is consumed by the gate and not saved as a clipping", async () => {
+  const { route, msg, calls } = clipRoute(true);
+  expect(await route(msg("123456"))).toBe(true);
+  expect(calls).toEqual([]);
+});
+
+test("ordinary text in the clippings chat is still saved after the afk-sudo gate declines it", async () => {
+  const { route, msg, calls, gated } = clipRoute(true);
+  expect(await route(msg("https://example.com/post"))).toBe(true);
+  expect(gated).toEqual(["https://example.com/post"]);
+  expect(calls).toEqual(["https://example.com/post"]);
+});
