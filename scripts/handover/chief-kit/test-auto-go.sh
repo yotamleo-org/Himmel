@@ -1247,6 +1247,7 @@ for mint5 in other unset legacy; do
         # shellcheck disable=SC2016
         printf '# worker\n\n> **Completes ticket:** no\n> **RETASK:** your nonce is `%s`.\n\n## Results\n' "$held5" > "$WORKER"
         relay5="$(HANDOVER_DIR="$tmp/ag5-unrelated" HIMMEL_BUS_NAME='' RELAY_BATCH_CENSUS="$tmp/census" bash "$HERE/relay-batch.sh" "$CHIEF" --successor AG5-successor --fresh N1 2>&1)"
+        check "AG5: the relay already recorded its pending rotation" "$(bash "$WT" gen "$WORKER" 2>/dev/null)" "current=1 pending=2:AG5-successor state=ok"
         REC5="$(HANDOVER_DIR="$tmp/ag5-unrelated" bash "$WT" rotate "$WORKER" --to AG5-successor 2>/dev/null)"
         contains "AG5: legacy relay quotes held token" "$relay5" "$held5"
         contains "AG5: legacy relay offers fresh token" "$relay5" "$REC5"

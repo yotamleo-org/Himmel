@@ -371,6 +371,9 @@ sm() { printf '%s\n' "$1" | grep '^SENDMESSAGE '; }
 cnt() { printf '%s\n' "$1" | grep -c -- "$2"; }
 # shellcheck disable=SC2016  # the backticks are literal token delimiters
 quoted() { sm "$1" | grep -o '`[^`]*`' | tr -d '`' | tr '\n' ' ' | sed 's/ $//'; }
+pending_check() {
+    check "$1: offered rotation is already recorded" "current=$2 pending=$3:$SUCC state=ok" "$(bash "$WT" gen "$RLEG" 2>/dev/null)"
+}
 otherkey() { cp "$HOME/.config/himmel/go-hmac.key" "$WORK/key.keep"; printf 'f%.0s' $(seq 1 64) > "$HOME/.config/himmel/go-hmac.key"; }
 samekey() { cp "$WORK/key.keep" "$HOME/.config/himmel/go-hmac.key"; }
 
@@ -415,6 +418,7 @@ chmod 600 "$RDIR"/*.jsonl
 rbfix native tok-span; t1="$(recmint)"
 o="$(rbrun "$RBC" --fresh N1)"; rcf=$?
 check "--fresh: the run succeeds" "0" "$rcf"
+pending_check RB2 1 2
 t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
 check "RB2: --fresh quotes the current and the fresh token" "$t1 $t2" "$(quoted "$o")"
 check "RB2: the fresh token keeps the dispatch prefix" "1" "$(printf '%s\n' "$t2" | grep -cxE 'A-N1-[0-9a-f]{8}')"
@@ -433,6 +437,7 @@ check "--fresh: a worker with no record is FRESH-REFUSED" "1" "$(cnt "$o" '^FRES
 check "--fresh: and relayed as with no --fresh" "1" "$(cnt "$o" '^BUS-RELAY N1 ok$')"
 rbfix claudex tok-stale; t1="$(recmint)"
 o="$(rbrun "$RBC" --fresh N1)"
+pending_check 'Claudex --fresh' 1 2
 t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
 check "--fresh: the claudex offer has a nonempty fresh token" yes "$([ -n "$t2" ] && echo yes)"
 check "--fresh: the claudex inbox relay quotes the current and the fresh token" "1" "$(grep -- "--token $t1 " "$WORK/send.log" | grep -cF "Your fresh token \`$t2\`:")"
@@ -445,6 +450,7 @@ check "--fresh: a claudex notice with no fresh token says nothing about one" "0"
 rbfix native tok-span; t1="$(recmint)"
 printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
 o="$(rbrun "$RBC" --fresh N1)"
+pending_check 'off-Live-state --fresh' 1 2
 t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
 check "--fresh: an off-Live-state worker is sent current and fresh by SendMessage" "$t1 $t2" "$(quoted "$o")"
 check "--fresh: and no bus record" "" "$(cat "$WORK/bus.log")"
@@ -473,6 +479,7 @@ export RACE_WT="$WT"
 rbfix native tok-span; recmint >/dev/null
 tmid="$(bash "$WT" rotate "$RLEG" --to DEMO-mid-chief 2>/dev/null)"
 o="$(RACE_BULLET="- 10:06 SUCCESSION accepted: DEMO-mid-chief replaces $RBC" HIMMEL_BUS_NAME="" bash "$RACE/handover/chief-kit/relay-batch.sh" "$RDOC" --successor "$SUCC" --fresh N1 2>&1)"
+pending_check RB6 2 3
 tnew="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
 check "RB6: a handshake landing before the rotate is re-read: the quoted current is the confirmed one" "$tmid $tnew" "$(quoted "$o")"
 
@@ -531,6 +538,7 @@ HELD=B-N1-6e1025de
 rbfix native tok-span; recmint >/dev/null; brief_doc "$HELD"
 printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
 o="$(rbrun "$RBC")"
+pending_check RB10 1 2
 t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
 check "RB10: GA to GB, off Live state, brief token unknown to the record: the SendMessage quotes the held token and a fresh one" "$HELD $t2" "$(quoted "$o")"
 check "RB10: no token-free bus record is sent" "" "$(cat "$WORK/bus.log")"
@@ -539,13 +547,15 @@ printf -- '- 10:07 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RL
 check "RB10: after the quote-back the record's current token is the one the worker adopted" "$t2" "$(bash "$WT" current "$RLEG" 2>/dev/null)"
 rbfix native tok-span; recmint >/dev/null; brief_doc "$HELD"
 o="$(rbrun "")"
+pending_check RB10b 1 2
 t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
 check "RB10b: in Live state, brief token unknown to the record: held and fresh are quoted" "$HELD $t2" "$(quoted "$o")"
 rbfix claudex tok-span; recmint >/dev/null; brief_doc "$HELD"
 o="$(rbrun "")"
+pending_check RB10c 1 2
 t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
 check "RB10c: a claudex worker's inbox relay carries the held token" "1" "$(grep -c -- "--token $HELD --doc $RLEG" "$WORK/send.log")"
-check "RB10c: and the fresh token, minted for the successor" "1 A-N1" "$(grep -c -- "$t2" "$WORK/send.log") $(printf '%s\n' "$t2" | cut -d- -f1,2)"
+check "RB10c: and the fresh token, minted for the successor" "1 A-N1" "$(grep -F -- "--token $HELD --doc $RLEG" "$WORK/send.log" | grep -cF -- "Your fresh token \`$t2\`:") $(printf '%s\n' "$t2" | cut -d- -f1,2)"
 rbfix native tok-span; recmint >/dev/null; brief_doc "$HELD"
 printf -- '- 10:03 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
 o="$(rbrun "$RBC")"
@@ -565,6 +575,7 @@ check "RB10j: a claudex worker off Live state whose --fresh offer is refused sti
 rbfix native tok-span; recmint >/dev/null; brief_doc "$HELD"
 printf '# chief\n\n## Live state\n\nworkers: none\nqueue: none\n\n## Results\n' > "$RDOC"
 o="$(rbrun "$RBC" --fresh N1)"
+pending_check RB10h 1 2
 t2="$(bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
 check "RB10h: off Live state with --fresh, brief token unknown to the record: held and fresh are quoted" "$HELD $t2" "$(quoted "$o")"
 rbfix native tok-span; recmint >/dev/null; brief_doc "$HELD"
@@ -813,6 +824,7 @@ for lane11 in native claudex; do
         check "RB11: $lane11 fresh=$fresh11 relay succeeds under another root" 0 "$rc"
         expected11="$t1"; current11="$t1"
         if [ "$fresh11" = yes ]; then
+            pending_check "RB11 $lane11" 1 2
             current11="$(HANDOVER_DIR="$OTHER11" bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
             check "RB11: $lane11 offers a nonempty fresh token" yes "$([ -n "$current11" ] && echo yes)"
             expected11="$t1 $current11"
@@ -821,7 +833,7 @@ for lane11 in native claudex; do
             check "RB11: native fresh=$fresh11 quotes held and offered tokens" "$expected11" "$(quoted "$o")"
         else
             check "RB11: claudex fresh=$fresh11 authenticates with held token" 1 "$(grep -c -- "--token $t1 --doc $RLEG" "$WORK/send.log")"
-            [ "$fresh11" = no ] || check "RB11: claudex includes offered token" 1 "$(grep -cF -- "Your fresh token \`$current11\`:" "$WORK/send.log")"
+            [ "$fresh11" = no ] || check "RB11: claudex includes offered token in the authenticated send" 1 "$(grep -F -- "--token $t1 --doc $RLEG" "$WORK/send.log" | grep -cF -- "Your fresh token \`$current11\`:")"
         fi
         printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
         for root11 in "$ROOT11" "$OTHER11"; do check "RB11: $lane11 fresh=$fresh11 quote-back equals current under $root11" "$current11" "$(HANDOVER_DIR="$root11" bash "$WT" current "$RLEG" 2>/dev/null)"; done
@@ -834,12 +846,13 @@ for lane11 in native claudex; do
     h11="$(go_msg_mac himmel-retask-v1 "${RDIR#"$ROOT11"/}/$RSTEM|1")"; t1="A-N1-${h11:0:8}"
     brief_doc "$t1"
     o="$(HANDOVER_DIR="$OTHER11" rbrun "" --fresh N1)"
+    pending_check "RB11 healed $lane11" 1 2
     t2="$(HANDOVER_DIR="$OTHER11" bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
     check "RB11: healed $lane11 offers a nonempty fresh token" yes "$([ -n "$t2" ] && echo yes)"
     if [ "$lane11" = native ]; then check "RB11: v1 held_unknown quotes held and fresh" "$t1 $t2" "$(quoted "$o")"
     else
         check "RB11: v1 claudex held_unknown authenticates with held token" 1 "$(grep -c -- "--token $t1 --doc $RLEG" "$WORK/send.log")"
-        check "RB11: v1 claudex inbox carries the fresh token" 1 "$(grep -cF -- "Your fresh token \`$t2\`:" "$WORK/send.log")"
+        check "RB11: v1 claudex authenticated inbox send carries the fresh token" 1 "$(grep -F -- "--token $t1 --doc $RLEG" "$WORK/send.log" | grep -cF -- "Your fresh token \`$t2\`:")"
     fi
     printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
     for root11 in "$ROOT11" "$OTHER11"; do check "RB11: healed $lane11 current under $root11" "$t2" "$(HANDOVER_DIR="$root11" bash "$WT" current "$RLEG" 2>/dev/null)"; done
@@ -853,6 +866,7 @@ for console11 in "$ROOT11" "$OTHER11"; do
     brief_doc "$held11"
     printf -- '- 10:00 SUCCESSION accepted: previous-chief replaces X\n' >> "$RLEG"
     o="$(HANDOVER_DIR="$console11" rbrun "" --fresh N1)"
+    pending_check 'RB11 legacy generation 2' 2 3
     quoted11="$(quoted "$o")"; auth11="${quoted11%% *}"
     if [ "$console11" = "$ROOT11" ]; then
         check "RB11: v1 gen2 issuing form quotes held token" "$held11" "$auth11"
