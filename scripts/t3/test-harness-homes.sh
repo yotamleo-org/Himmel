@@ -6,12 +6,13 @@ registry="$here/harness-homes.json"
 doc="$here/../../docs/internals/harness-compat.md"
 
 validate() {
-    jq -e '
+    jq -es '
         def nonempty: type == "string" and length > 0;
         def names: type == "array" and all(.[]; nonempty);
         def count: type == "number" and . >= 0 and . == floor;
         def public_names($allowed):
-            type == "array" and all(.[]; . as $name | $allowed | index($name) != null);
+            type == "array" and all(.[]; type == "string" and
+                (. as $name | $allowed | index($name) != null));
         def public_skills: public_names([
             "clean",
             "clean-garden",
@@ -63,7 +64,8 @@ validate() {
             elif .status == "not run" then
                 keys == ["date", "failure", "status"] and (.failure | nonempty)
             else false end;
-        .version == 1 and (.harnesses | map(.id) | sort) ==
+        def inventory:
+            .version == 1 and (.harnesses | map(.id) | sort) ==
             ["antigravity", "claude", "codex", "grok", "grok-build"]
         and all(.harnesses[];
             (.home | nonempty)
@@ -71,7 +73,8 @@ validate() {
             and (.skills | type == "array" and all(.[]; (.link | nonempty) and (.target | nonempty)))
             and (if has("skillConfiguration") then (.skillConfiguration | names) else true end)
             and (.mcp | type == "array" and all(.[]; (.path | nonempty) and (.note | nonempty)))
-            and (.probe | probe))
+            and (.probe | probe));
+        length == 1 and (.[0] | inventory)
     ' "$@" >/dev/null
 }
 
@@ -131,3 +134,9 @@ expect_invalid 'rejects a skill name outside the public allowlist' "$unlisted_sk
 
 unlisted_mcp=$(jq '(.harnesses[] | select(.id == "codex") | .probe.results.mcpServers) += ["unlisted-fixture"]' "$registry") || exit 1
 expect_invalid 'rejects an MCP server name outside the public allowlist' "$unlisted_mcp"
+
+nested_skill=$(jq '(.harnesses[] | select(.id == "codex") | .probe.results.skills) += [["pr-check"]]' "$registry") || exit 1
+expect_invalid 'rejects a nested array in the skill names' "$nested_skill"
+
+multiple_documents=$(jq -c '.,.' "$registry") || exit 1
+expect_invalid 'rejects multiple inventory documents' "$multiple_documents"

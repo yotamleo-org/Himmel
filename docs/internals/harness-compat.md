@@ -109,6 +109,10 @@ The [harness home inventory](../../scripts/t3/harness-homes.json) pairs configur
 paths with what the models reported seeing in T3 on 2026-12-01. The versions are
 from the installed station CLIs. The live T3 harness versions were `not visible`.
 A skill folder marked `not visible` had no attributable entry in the report.
+The visibility map covers the seven folders queried in the probe, while the
+configuration columns also list sources outside that query. The Codex probe
+provided no plugin configuration paths, so the registry lists its known
+filesystem paths and counts unlisted plugin entries with the other results.
 The inventory names allowlisted Himmel skills and managed MCP servers. All other
 reported entries contribute to `otherSkills` or `otherMcpServers`.
 
