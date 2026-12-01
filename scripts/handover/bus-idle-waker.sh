@@ -15,6 +15,7 @@
 # --compact-dir, --compact-doc and --compact-worktree bind the optional
 # checkpoint route to a single worker launch. After its compaction, the fixed
 # sentence starts a turn if no background task will notify the worker.
+# A refused checkpoint directory or a lock error is logged and mail polling continues.
 # One wake per streak, again every --rewake seconds while mail stays unread, at most
 # --max-wakes (default 5) per unread set: a worker that cannot read its mail (over
 # the context fill line, finished) would otherwise be re-woken every --rewake seconds
@@ -404,29 +405,45 @@ compact_step() {
     at_prompt && context_defaults_enabled || return 5
     mkdir -- "$claim" || return 5
     type_line "$line"
-    : > "$claim/sent"
+    : > "$claim/sent" || return 5
 }
 
-since=0 last=0 polls=0 wakes=0 prev_n=-1 cap_tip=""
+compact_step_result() {
+    local step_rc=0
+    (compact_step) >&2 || step_rc=$?
+    printf '%s\n' "$step_rc"
+}
+
+since=0 last=0 polls=0 wakes=0 prev_n=-1 cap_tip="" compact_warning=""
 while :; do
     polls=$((polls + 1))
     if [ -n "$PID" ] && ! kill -0 "$PID" 2>/dev/null; then
         echo "bus-idle-waker: konsole pid $PID gone, stopping: $NAME" >&2
         exit 0
     fi
-    if [ -n "$COMPACT_DIR" ] && { [ -f "$COMPACT_DIR/request.json" ] || [ -L "$COMPACT_DIR/request.json" ]; } &&
-        context_compact_dir_ok "$COMPACT_DIR"; then
-        compact_rc=0
-        with_lock "$COMPACT_DIR/lock" compact_step || compact_rc=$?
-        case "$compact_rc" in
-            0)
-                [ "$MAX" -gt 0 ] && [ "$polls" -ge "$MAX" ] && exit 0
-                sleep "$POLL"
-                continue ;;
-            5) ;;
-            *) exit "$compact_rc" ;;
-        esac
+    compact_error=""
+    if [ -n "$COMPACT_DIR" ] && { [ -f "$COMPACT_DIR/request.json" ] || [ -L "$COMPACT_DIR/request.json" ]; }; then
+        if ! context_compact_dir_ok "$COMPACT_DIR"; then
+            compact_error="checkpoint runtime directory refused"
+        elif compact_rc="$(with_lock "$COMPACT_DIR/lock" compact_step_result)"; then
+            case "$compact_rc" in
+                0)
+                    compact_warning=""
+                    [ "$MAX" -gt 0 ] && [ "$polls" -ge "$MAX" ] && exit 0
+                    sleep "$POLL"
+                    continue ;;
+                1|3|4) exit "$compact_rc" ;;
+                5) ;;
+                *) compact_error="unexpected checkpoint step status" ;;
+            esac
+        else
+            compact_error="checkpoint lock failed (status $?)"
+        fi
     fi
+    if [ -n "$compact_error" ] && [ "$compact_error" != "$compact_warning" ]; then
+        printf 'bus-idle-waker: %s for %s; continuing ordinary mail polling\n' "$compact_error" "$NAME" >&2
+    fi
+    compact_warning="$compact_error"
     unread
     n="$UNREAD_N"
     now="${EPOCHREALTIME:-}"

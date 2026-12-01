@@ -75,7 +75,7 @@ run() { # run <polls> <grace> [extra args]; env BUS_N / inbox decide the count
   : > "$QLOG"; rm -f "$QLOG.pid" "$QLOG.screen" "$QLOG.busn" "$QLOG.tipn"
   BUS_WAKER_QDBUS="$tmp/qdbus" BUS_WAKER_BUS="$tmp/bus" \
     bash "$WAKER" --name legX --service org.kde.konsole-1 --session /Sessions/3 \
-    --poll 0.2 --grace "$grace" --rewake 100 --max-polls "$polls" "$@" >/dev/null 2>&1
+    --poll 0.2 --grace "$grace" --rewake 100 --max-polls "$polls" "$@" >/dev/null 2>"$QLOG.err"
   RUN_RC=$?
 }
 
@@ -598,7 +598,7 @@ request() {
     printf '## Results\n\n## Chief Rulings\n- 10:11 LIVE — CHECKPOINT %s clean\n\n## Token and console\nTOKEN_SHOULD_STAY_IN_DOC\n' "$compact_head" > "$compact_doc"
 }
 compact_run() {
-    CLAUDE_CONFIG_DIR="$compact_cfg" BUS_N=0 run 1 0 --compact-dir "$compact_dir" \
+    CLAUDE_CONFIG_DIR="$compact_cfg" BUS_N="${BUS_N:-0}" run 1 0 --compact-dir "$compact_dir" \
         --compact-doc "$compact_doc" --compact-worktree "$compact_repo"
 }
 compact_sent() {
@@ -682,6 +682,33 @@ new_compact_head() {
     printf '%s\n' '{"type":"user","version":"2.1.332"}' > "$compact_tr"
     request
 }
+for failure in wide-runtime lock; do
+    new_compact_head "$failure"
+    case "$failure" in
+        wide-runtime)
+            chmod 755 "$compact_dir"
+            diagnostic='checkpoint runtime directory refused'
+            ;;
+        lock)
+            rm -f -- "$compact_dir/lock"
+            mkdir "$compact_dir/lock"
+            diagnostic='checkpoint lock failed'
+            ;;
+    esac
+    BUS_N=1 compact_run
+    [ "$RUN_RC" -eq 0 ] && [ "$(wc -l < "$QLOG")" -eq 2 ] && grep -qFx "$SEND $FIXED" "$QLOG" &&
+        ! grep -qF "$SEND /compact " "$QLOG" &&
+        pass "$failure: ordinary mail wakes while compaction stays off" || fail "$failure: ordinary mail wake was lost"
+    grep -qF "$diagnostic" "$QLOG.err" &&
+        pass "$failure: the checkpoint refusal is logged" || fail "$failure: missing checkpoint diagnostic"
+    case "$failure" in
+        wide-runtime) chmod 700 "$compact_dir" ;;
+        lock) rmdir "$compact_dir/lock" ;;
+    esac
+    compact_run
+    compact_sent && pass "$failure control sends after correcting only the bad state" || fail "$failure control did not send"
+done
+
 new_compact_head ambiguous
 QFAIL_COMPACT=1 compact_run
 [ "$RUN_RC" -eq 1 ] && [ "$(wc -l < "$QLOG")" -eq 1 ] && pass "failed send attempts only the line" || fail "failed send shape"
