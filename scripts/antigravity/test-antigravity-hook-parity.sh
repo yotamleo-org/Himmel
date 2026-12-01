@@ -72,8 +72,6 @@ const claudeBashExempt = {
   "allow-thread-resolve.sh": "Claude permission auto-approver; Antigravity forbids emitting allow",
   "approval-grant-check.sh": "Claude permission-grant helper, not a deny guard",
   "auto-arm-on-cap.sh": "Claude subscription usage-cap auto-arm (Claude-only)",
-  "check-cr-marker-on-pr-create.sh": "Subsumed by block-terminal-write-fence.sh (denies gh pr create)",
-  "block-fork-sync-pr.sh": "Subsumed by block-terminal-write-fence.sh (denies gh pr mutations)",
   "block-unresolved-cr-merge.sh": "Subsumed by block-terminal-write-fence.sh (denies gh pr merge)",
   "guard-worker-context-handoff.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
   "block-worker-write-fence.sh": "Worker role only; no Antigravity worker role is wired yet (Decision 1306: one shared trust model; the role guards land with that role)",
