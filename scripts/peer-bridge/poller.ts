@@ -67,6 +67,7 @@ type ReadJob = { rec: PeerMsgRec; kind: ReaderKind; transition: Transition; held
 const kindLine = (k: string) => (k === "question" ? "ask:question" : k);
 const PERMANENT = [400, 403, 404];
 const SENT_PRUNE_MS = 7 * 86_400_000;
+const GROUP_HINT_GAP_MS = 6 * 3_600_000;
 const MAX_CARDS_PER_DAY = 3;
 const PAIR_TAP_RE = /^pair:(ok|no):([a-z0-9][a-z0-9-]{0,31}):([0-9a-f]{8})$/;
 const CLOSING_RULES = ["unknown-peer", "already-paired", "name", "host", "key-shape", "already-trusted", "two-keys", "name-differs", "killed"];
@@ -369,6 +370,12 @@ export class Poller {
     this.dailyChecked.set(peer, today);
   }
 
+  private async noteGroupHint(peer: string): Promise<void> {
+    const file = notifyFile(this.deps.stateDir), now = this.now();
+    if ((readChain(file) as unknown as NotifyRec[]).some(r => r.type === "group-hint" && r.peer === peer && now - r.ts < GROUP_HINT_GAP_MS)) return;
+    await appendNotify(this.chain, file, { kind: "notify", type: "group-hint", peer, ts: now });
+  }
+
   private heldFor(peer: string, job: JobRec, thread: ThreadRec): WakeEvent {
     const label: WakeLabel = job.transition === "opened" ? `new ${thread.msgKind}` as WakeLabel : job.transition === "answered-now" ? "answer" : thread.deadline === null ? "message on a closed thread" : "peer message";
     return { peer, root: job.root, dir: job.dir, label, ...(job.transition === "opened" && thread.deadline ? { replyBy: thread.deadline } : {}) };
@@ -408,6 +415,7 @@ export class Poller {
         if (!r.ok) {
           this.log(r.log);
           if (r.unknownChat) appendUnknownChat(join(this.deps.stateDir, "unknown-chats.jsonl"), r.unknownChat);
+          if (r.rule === 4 && r.peer && u.message?.from?.id === this.cfg.operatorChatId) await this.noteGroupHint(r.peer);
           continue;
         }
         await this.chain.append(this.file(r.peer, "inbox.jsonl"), r.rec);
