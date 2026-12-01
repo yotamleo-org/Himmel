@@ -175,5 +175,38 @@ else
   fail "the adopted sandbox's worktree.sh runs" "$(tail -5 "$work/wtsh.log")"
 fi
 
+every="$work/every"; mkdir -p "$every"; git -C "$every" init -q; git -C "$every" commit -q --allow-empty -m init
+git -C "$every" worktree add -q "$work/every-wt" -b old >/dev/null 2>&1 || die "all-profile worktree"
+( cd "$every" && PATH="$nd:$core_bin:$rest" env -u CLAUDECODE bash "$W/scripts/adopt.sh" --scope project --target "$every" --profile all --luna-target "$work/vault" --skip-hooks ) >"$work/all.log" 2>&1 \
+  || { cat "$work/all.log" >&2; die "adopt --profile all failed"; }
+sessionend_n() { jq '[.hooks.SessionEnd[]?.hooks[].command | select(test("end-session-wiki"))] | length' "$(lf "$1")" 2>/dev/null; }
+[ "$(sessionend_n "$every")" = 1 ] || die "control: a --profile all adopt left no SessionEnd hook in the primary"
+[ "$(sessionend_n "$work/every-wt")" = 1 ] && pass "a first --profile all adopt gives an existing worktree the SessionEnd hook" \
+  || fail "a first --profile all adopt gives an existing worktree the SessionEnd hook" "$(jq -c .hooks "$(lf "$work/every-wt")" 2>&1 | head -c 300)"
+
+tree="$work/himtree"; mkdir -p "$tree"
+git -C "$W" ls-files -z --cached | while IFS= read -r -d '' f; do [ -L "$W/$f" ] || printf '%s\0' "$f"; done \
+  | tar -C "$W" --null -cf - -T - | tar -C "$tree" -xf - || die "copy the himmel tree"
+cp "$W/scripts/adopt.sh" "$tree/scripts/adopt.sh"; cp "$SEED" "$tree/scripts/lib/seed-worktree-local.sh"
+git -C "$tree" init -q; git -C "$tree" add -A; git -C "$tree" commit -q --no-verify -m tree
+git -C "$tree" worktree add -q "$work/himtree-wt" -b old >/dev/null 2>&1 || die "himmel tree worktree"
+( cd "$tree" && PATH="$nd:$core_bin:$rest" env -u CLAUDECODE bash "$tree/scripts/adopt.sh" --scope project --target "$tree" --profile core --skip-hooks ) >"$work/tree.log" 2>&1 \
+  || { cat "$work/tree.log" >&2; die "adopt of the himmel tree failed"; }
+jq -e '.statusLine.command | test("claude-hud")' "$(lf "$work/himtree-wt")" >/dev/null 2>&1 \
+  && pass "adopting the himmel tree re-seeds its existing worktrees" || fail "adopting the himmel tree re-seeds its existing worktrees" "$(tail -5 "$work/tree.log")"
+
+wt=$(new_wt wt-race)
+printf '{"env":{"MINE":"1"}}\n' > "$(lf "$wt")"
+shim="$work/shim"; mkdir -p "$shim"
+real_mktemp=$(command -v mktemp)
+# shellcheck disable=SC2016  # the shim's body, written literally
+printf '#!/usr/bin/env bash\ncase "$1" in *.seed.XXXXXX) printf %s > "${1%%.seed.XXXXXX}" ;; esac\nexec %s "$@"\n' \
+  "'{\"env\":{\"MINE\":\"2\"}}'" "$real_mktemp" > "$shim/mktemp"; chmod +x "$shim/mktemp"
+PATH="$shim:$PATH" bash "$SEED" "$primary" "$wt" >"$work/o" 2>&1; rc=$?
+[ "$rc" != 0 ] && grep -qF 'changed while seeding' "$work/o" && [ "$(jq -c . "$(lf "$wt")")" = '{"env":{"MINE":"2"}}' ] \
+  && [ -z "$(find "$wt/.claude" -name '*.seed.*')" ] \
+  && pass "a file changed between the read and the write is refused and keeps the change" \
+  || fail "a file changed between the read and the write is refused" "rc=$rc $(cat "$work/o") $(cat "$(lf "$wt")")"
+
 echo "fails=$fails"
 [ "$fails" = 0 ]

@@ -554,7 +554,7 @@ git_common_dir() {
 }
 
 reseed_worktrees() {
-  [[ -e "$TARGET/.git" && ! "$TARGET" -ef "$HIMMEL_ROOT" ]] || return 0
+  [[ -e "$TARGET/.git" ]] || return 0
   if [[ $DRY_RUN -eq 1 ]]; then
     echo "DRY: seed the local keys into each worktree of $TARGET"
     return 0
@@ -1872,7 +1872,6 @@ do_core() {
     ensure_worktreeinclude
     strip_shared_station_items || echo "  WARNING: the shared settings strip did not complete; re-run adopt" >&2
     strip_mcp_json_graphify || echo "  WARNING: the .mcp.json graphify strip did not complete; re-run adopt" >&2
-    reseed_worktrees
     commit_install
     given_items_from_files
     record_given_project
@@ -1944,5 +1943,6 @@ case "$PROFILE" in
   luna) if [[ $LUNA_TARGET_SET -eq 1 ]]; then do_luna "$LUNA_TARGET"; else do_luna "$TARGET"; fi ;;
   all)  do_core; do_luna "$LUNA_TARGET" ;;
 esac
+[[ "$SCOPE" != project ]] || reseed_worktrees
 copy_refused_exit
 echo "──── Done ────"
