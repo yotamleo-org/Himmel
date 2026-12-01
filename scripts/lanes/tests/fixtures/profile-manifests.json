@@ -296,5 +296,13 @@
       "qmd@himmel"
     ],
     "contextBudget": 45000
+  },
+  "signer": {
+    "enabled": [
+      "handover@himmel",
+      "himmel-ops@himmel",
+      "qmd@himmel"
+    ],
+    "contextBudget": 45000
   }
 }

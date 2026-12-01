@@ -679,7 +679,7 @@ out90a="$(chief new --bucket az90)"
 token90a="$(token_of "$out90a")"
 doc90A="$root/tester/az90/DEMO-nextleg-${today}A-chief.md"
 doc90B="$root/tester/az90/DEMO-nextleg-${today}B-chief.md"
-ACTION_ZERO_SCRIPT="$fixture_repo/scripts/handover/chief-kit/action-zero.sh" ACTION_ZERO_BANK="$tmp/az-bank.sh" ACTION_ZERO_DOCTOR="$tmp/az-doctor.sh" \
+CHIEF_AZ_SUMMARY=0 ACTION_ZERO_SCRIPT="$fixture_repo/scripts/handover/chief-kit/action-zero.sh" ACTION_ZERO_BANK="$tmp/az-bank.sh" ACTION_ZERO_DOCTOR="$tmp/az-doctor.sh" \
     chief next --bucket az90 >/dev/null
 block90="$(awk '/^### Pre-computed by chief.sh next/ {s = 1} s && /^## / {exit} s' "$doc90B")"
 check "90 next writes the pre-computed block" "$(printf '%s\n' "$block90" | grep -c '^### Pre-computed by chief.sh next at ')" "1"
@@ -839,7 +839,8 @@ for _q in q3:"$q_old3" q24:"$q_old24"; do
     mkq "$_b" "$q_new$_old"; run91 "$_b"
     check "9838 $_b: next over the queue line exits 0" "$rc91" "0"
     _seeded="$(sed -n 's/^queue: //p' "$root/tester/$_b/DEMO-nextleg-${today}C-chief.md")"
-    check "9838 $_b: the seeded queue: line is the newest segment and a pointer to the history file" "$_seeded" "$q_new || older segments of this line: specs/decisions/chief-history-$today.md"
+    _older=2; [ "$_b" = q24 ] && _older=23
+    check "9838 $_b: the seeded queue: line is the newest segment and a pointer that counts the older segments" "$_seeded" "$q_new || chief.sh next queue overflow: older $_older, shortened 0, moved 0; list: chief.sh overflow --doc $root/tester/$_b/DEMO-nextleg-${today}C-chief.md"
     printf '## queue: older segments, trimmed by chief.sh next from DEMO-nextleg-%sB-chief\n\n%s\n\n' "$today" "$_old" > "$tmp/$_b.want-hist"
     check "9838 $_b: the history file holds every older segment byte for byte" "$(cmp -s "$tmp/$_b.want-hist" "$root/tester/$_b/specs/decisions/chief-history-$today.md" && echo same || echo differs)" "same"
     check "9838 $_b: the HANDOFF's held queue is the seeded line, without the older segments" \
@@ -992,7 +993,7 @@ stub_doc predecessor > "$root/tester/chief92b/DEMO-nextleg-${today}A-roadmap-con
 chief next --bucket chief92b --name roadmap-console >/dev/null 2>&1
 doc92bB="$root/tester/chief92b/DEMO-nextleg-${today}B-roadmap-chief.md"
 check "92 next from a console-named predecessor arms a chief-named successor" "$([ -f "$doc92bB" ] && echo yes)" "yes"
-check "92 the successor's inbox carries the chief name" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-roadmap-chief.md" "$doc92bB" 2>/dev/null)" "3"
+check "92 the successor's inbox carries the chief name" "$(grep -cF "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}B-roadmap-chief.md" "$doc92bB" 2>/dev/null)" "2"
 check "92 the console-named predecessor's inbox still gets the handover marker" "$(cat "$BRIDGE_ROOT/consoles/DEMO-nextleg-${today}A-roadmap-console.md.handover" 2>/dev/null)" "DEMO-nextleg-${today}B-roadmap-chief"
 mkdir -p "$root/tester/chief92c"
 stub_doc predecessor > "$root/tester/chief92c/DEMO-nextleg-${today}A-console.md"

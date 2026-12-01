@@ -52,6 +52,17 @@ at a handover; the ledger is carried by the tick, the HANDOFF and the queue fold
   `launch the next slice`) and one chief notification row, so the waiter prints `WAKE owed-actions`. Do the
   step, then close the row. A started ticket with no worker, no open PR, no open row and no `queue:` entry is
   named in the tick's `unowned=<n>:<KEY>,...` field, which wakes the waiter.
+- **A delivered ticket is a `DELIVERED` drift row.** `status-drift.sh` raises `DELIVERED <KEY> completes|owed-closed`
+  when the ticket's newest merge row says the last PR completes it (`completes`), or left only owed steps that
+  are all closed in the ledger (`owed-closed`), and nothing open names it: no PR, no owed row other than the
+  wrap pair of the worker that shipped that PR, no hold, no live owner, no unresolved `FAIL` proof since the merge (a later `PASS` of the same proof row clears it). The row
+  reaches focus-state as `delivered=<n>:<KEY>,...` beside `stale=`. It is a wake, never a close: after a `PROOF
+  ... PASS` (or a `PROOF VERDICT CLOSE`) since the merge, close the ticket (rule 26a); with none, the row names
+  the proof to run first. To keep the ticket open, add an owed row naming it or hold it. The pass runs in the
+  FOCUS refresh and shows on the Board and in `sdrift=`; the tick's `delivered=` wake follows once the tick
+  reads that line. A hand run reads the ledger under
+  `<handover root>/<slug>/<repo>`, or the directory `--owed-bucket <dir>` names (the refresh passes the chief
+  doc's). A missing or unreadable ledger is a `HEALTH` row, never an empty ledger.
 - **The handover keeps it.** `chief.sh next` refuses (exit 9) while a `ticket` row has no key
   after one shift (`OWED_SHIFT_SECS`, default 21600 = 6 h, the queue lock's TTL), naming each row.
   File the ticket and close the row, then retry. The HANDOFF gets an `## Owed` section listing

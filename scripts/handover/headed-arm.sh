@@ -279,7 +279,7 @@
 set -u
 
 usage() {
-    echo "usage: headed-arm.sh [--dry-run] [--role chief] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model] [context: 1m|standard]" >&2
+    echo "usage: headed-arm.sh [--dry-run] [--role chief|signer] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model] [context: 1m|standard]" >&2
 }
 
 ROLE=""
@@ -294,10 +294,10 @@ while :; do
             fi
             ROLE="$2"
             case "$ROLE" in
-                chief) : ;;
+                chief|signer) : ;;
                 *)
                     usage
-                    echo "headed-arm.sh: --role must be chief, got: $ROLE" >&2
+                    echo "headed-arm.sh: --role must be chief, got: $ROLE (signer is the only other role)" >&2
                     exit 2
                     ;;
             esac
@@ -336,6 +336,7 @@ fi
 # The chief parent defaults to Opus (default parent tier);
 # Fable is the escalation target, reached only via an explicit [model].
 NAME="$1"; DOC="$2"; SIGNAL="$3"; DEADLINE="$4"; LOG="$5"; MODEL="${6:-claude-opus-5-5}"
+[ "$ROLE" != "signer" ] || [ -n "${6:-}" ] || MODEL="claude-sonnet-5-5"
 # --context resolution (shared via scripts/lib/chief-context.sh), arming-time
 # only (see the header comment above). Direct chiefs default to 1m/auto;
 # non-chief wrapper profiles retain their configured mode. A positional
@@ -349,6 +350,7 @@ NAME="$1"; DOC="$2"; SIGNAL="$3"; DEADLINE="$4"; LOG="$5"; MODEL="${6:-claude-op
 # The profile is validated before any wait/claim/launch. Workers
 # supply their selected profile; a direct chief arm resolves chief.
 _context_profile="chief"
+[ "$ROLE" != "signer" ] || _context_profile="signer"
 _context_profiles="$(dirname "$0")/../lanes/plugin-profiles.mjs"
 # The worker wrapper execs this renderer in the same process. An inherited marker
 # belongs to a different PID, so ambient profile/resolver variables cannot opt
@@ -646,6 +648,81 @@ if [ "$ROLE" = "chief" ]; then
         *) CHIEF_ENV+=("HIMMEL_CHIEF_PREDECESSOR=$HIMMEL_CHIEF_PREDECESSOR") ;;
     esac
 fi
+SIGNER_ENV=()
+if [ "$ROLE" = "signer" ]; then
+    SIGNER_SCRUB=(HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER HIMMEL_BRIDGE_SESSION HIMMEL_CONSOLE HIMMEL_CONSOLE_DOC HIMMEL_CONSOLE_WORKDIR HIMMEL_CHIEF_PREDECESSOR HIMMEL_CONSOLE_RELAY HIMMEL_CONSOLE_NAME)
+    for _n in "${SIGNER_SCRUB[@]}"; do ROLE_ENV_UNSET="${ROLE_ENV_UNSET:+$ROLE_ENV_UNSET }-u $_n"; done
+    unset -v HIMMEL_HOLD_KEY HIMMEL_HOLD_DOC HIMMEL_HOLD_LABEL WRITE_HOLD_OK "${SIGNER_SCRUB[@]}"
+
+    if [ "${LAUNCHER##*/}" != "claude" ]; then
+        echo "headed-arm.sh: --role signer needs the native claude launcher, got: $LAUNCHER" >&2
+        exit 2
+    fi
+    if [ "$HEADLESS" = "1" ]; then
+        echo "headed-arm.sh: --role signer is a headed session; refusing a headless launch" >&2
+        exit 2
+    fi
+    case "$DOC" in
+        /*) _signer_doc="$DOC" ;;
+        *)  _signer_doc="$REPO/$DOC" ;;
+    esac
+    [ -r "$_signer_doc" ] || { echo "headed-arm.sh: signer doc $_signer_doc is not readable" >&2; exit 2; }
+    for _h in key release spec plan spec-return plan-return lock-token; do
+        _v=""
+        _hit=0
+        while IFS= read -r _line; do
+            case "$_line" in
+                "sign-$_h:"*)
+                    _v="${_line#"sign-$_h:"}"
+                    _v="${_v#"${_v%%[![:space:]]*}"}"
+                    _v="${_v%"${_v##*[![:space:]]}"}"
+                    _hit=1
+                    break
+                    ;;
+            esac
+        done < <(head -n 30 "$_signer_doc")
+        if [ "$_hit" != 1 ] || [ -z "$_v" ]; then
+            echo "headed-arm.sh: signer doc $_signer_doc lacks a non-empty sign-$_h: header line in its first 30 lines" >&2
+            exit 2
+        fi
+        [ "$_h" = "lock-token" ] && continue
+        _en="${_h//-/_}"
+        SIGNER_ENV+=("HIMMEL_SIGN_$(printf '%s' "$_en" | tr '[:lower:]' '[:upper:]')=$_v")
+    done
+    SIGNER_ENV+=("HIMMEL_SIGNER=1" "HIMMEL_SIGNER_DOC=$_signer_doc" "CLAUDE_CODE_EFFORT_LEVEL=medium" "WORKER_SESSION_JIRA_STATUS=0")
+    [ -z "${JIRA_PROJECT_KEY:-}" ] || SIGNER_ENV+=("JIRA_PROJECT_KEY=$JIRA_PROJECT_KEY")
+    [ -z "${HANDOVER_DIR:-}" ] || SIGNER_ENV+=("HANDOVER_DIR=$HANDOVER_DIR")
+    SIGNER_DROP=("${SIGNER_SCRUB[@]}")
+    for _kv in "${SIGNER_ENV[@]}"; do SIGNER_DROP+=("${_kv%%=*}"); done
+    _kept_env=""
+    set -f
+    for _tok in $LAUNCHER_ENV; do
+        _drop=0
+        for _n in "${SIGNER_DROP[@]}"; do [ "${_tok%%=*}" = "$_n" ] && _drop=1; done
+        [ "$_drop" = 1 ] || _kept_env="${_kept_env:+$_kept_env }$_tok"
+    done
+    set +f
+    LAUNCHER_ENV="$_kept_env"
+    _kept_lines=()
+    for _l in ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"}; do
+        _drop=0
+        for _n in "${SIGNER_DROP[@]}"; do [ "${_l%%=*}" = "$_n" ] && _drop=1; done
+        [ "$_drop" = 1 ] || _kept_lines+=("$_l")
+    done
+    LAUNCHER_ENV_LINES=(${_kept_lines[@]+"${_kept_lines[@]}"})
+
+    _signer_root="${SIGNER_PLUGIN_ROOT:-}"
+    if [ -z "$_signer_root" ]; then
+        _installed_json="${HIMMEL_INSTALLED_PLUGINS_JSON:-$HOME/.claude/plugins/installed_plugins.json}"
+        # shellcheck disable=SC2016  # $k is a jq --arg
+        _signer_root="$(jq -r --arg k 'himmel-ops@himmel' '(.plugins[$k] // []) | (map(select(.scope == "user"))[0] // .[0]) | .installPath // empty' "$_installed_json" 2>/dev/null)" || _signer_root=""  # swallow-ok: an unreadable installed-plugins state means no plugin; the refusal below names it
+    fi
+    if [ -z "$_signer_root" ] || ! grep -v '^[[:space:]]*#' "$_signer_root/hooks/guard-rm-writes.sh" 2>/dev/null | grep -q 'HIMMEL_SIGNER' \
+        || ! jq -e '[.hooks.PreToolUse[]? | .hooks[]? | .command? | strings | select(contains("guard-rm-writes.sh"))] | length > 0' "$_signer_root/hooks/hooks.json" >/dev/null 2>&1; then
+        echo "headed-arm.sh: the installed himmel-ops plugin (${_signer_root:-not found}) lacks guard-rm-writes mode 3 (HIMMEL_SIGNER); run himmel-update first" >&2
+        exit 2
+    fi
+fi
 # This argv carries --autocompact and an Opus 5.5 id, which a CLI
 # below the floor rejects at parse time -- refuse here, naming the version,
 # instead of arming a session that never starts.
@@ -683,6 +760,21 @@ if [ "$ROLE" = "chief" ]; then
             *) LAUNCH_ARGV=("$LAUNCHER" --remote-control "$NAME" "${LAUNCH_ARGV[@]:1}") ;;
         esac
     fi
+fi
+if [ "$ROLE" = "signer" ]; then
+    _signer_settings=$(bash "$(dirname "$0")/../lanes/profile-settings.sh" signer) || {
+        echo "headed-arm.sh: the signer plugin profile did not resolve; refusing to launch a signer with the full plugin set" >&2
+        exit 2
+    }
+    _signer_mcp=$(bash "$(dirname "$0")/../lanes/profile-settings.sh" signer --mcp-config) || {
+        echo "headed-arm.sh: the signer MCP allowlist did not resolve; refusing to launch a signer with every user-level MCP server" >&2
+        exit 2
+    }
+    [ -n "$_signer_mcp" ] || {
+        echo "headed-arm.sh: the signer profile resolved no MCP allowlist; refusing to launch a signer with every user-level MCP server" >&2
+        exit 2
+    }
+    LAUNCH_ARGV=("$LAUNCHER" --settings "$_signer_settings" --mcp-config "$_signer_mcp" --strict-mcp-config --disallowedTools Edit Agent --permission-mode auto "${LAUNCH_ARGV[@]:1}")
 fi
 if [ "$HEADLESS" = "1" ]; then
     # auto is what a headed worker runs in (defaultMode=auto in the operator's
@@ -844,8 +936,8 @@ unset UNGUARDED_LAUNCH_OK HIMMEL_LAUNCH_GUARD_WARNED
 # claim lock, and konsole itself.
 if [ "$DRY_RUN" -eq 1 ]; then
     printf 'headed-arm: would exec: %s\n' "$(printf '%q ' "${LAUNCH_ARGV[@]}")"
-    printf 'headed-arm: env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR%s CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE=%s ARMAUTOMERGE=1%s%s%s\n' \
-        "${ROLE_ENV_UNSET:+ $ROLE_ENV_UNSET}" "$INIT" "${CHIEF_ENV[0]:+ ${CHIEF_ENV[*]}}" "${LAUNCHER_ENV:+ $LAUNCHER_ENV}" "${SUBAGENT_CAPS_ENV[0]:+ ${SUBAGENT_CAPS_ENV[*]}}"
+    printf 'headed-arm: env -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR%s CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE=%s ARMAUTOMERGE=1%s%s%s%s\n' \
+        "${ROLE_ENV_UNSET:+ $ROLE_ENV_UNSET}" "$INIT" "${CHIEF_ENV[0]:+ ${CHIEF_ENV[*]}}" "${SIGNER_ENV[0]:+ ${SIGNER_ENV[*]}}" "${LAUNCHER_ENV:+ $LAUNCHER_ENV}" "${SUBAGENT_CAPS_ENV[0]:+ ${SUBAGENT_CAPS_ENV[*]}}"
     for _l in ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"}; do
         printf 'launcher-env-line: %s\n' "$_l"
     done
@@ -1659,7 +1751,7 @@ fi
 # because a seed fault must never stop a launch (a SyntaxError in holds.py also exits 1, with no `holds:` line).
 # WRITE_HOLD_OK=1 (exactly 1) in the launching shell turns a refusal into a warning. repoint and seed share one 60 s deadline,
 # under the 120 s claim window (STALE_LOCK_SECS).
-if [ -n "${HIMMEL_HOLD_KEY:-}" ] && [ -n "${HIMMEL_HOLD_DOC:-}" ] && [ "$ROLE" != chief ]; then
+if [ -n "${HIMMEL_HOLD_KEY:-}" ] && [ -n "${HIMMEL_HOLD_DOC:-}" ] && [ "$ROLE" != chief ] && [ "$ROLE" != signer ]; then
     _holds_py="${HEADED_ARM_HOLDS_PY:-$(cd "$(dirname "$0")" && pwd)/chief-kit/holds.py}"
     _holds_deadline=$(( $(date +%s) + 60 ))
     _holds_label="${HIMMEL_HOLD_LABEL:-$NAME}"
@@ -1802,13 +1894,13 @@ if [ "$RECORDER" = "1" ]; then
     # same file. -a is load-bearing: without it, `script -f` TRUNCATES $LOG on
     # open, discarding whatever the outer >> already wrote there.
     TERM_ARGV=(env -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR $ROLE_ENV_UNSET
-        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} SHELL="$BASH_BIN" $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} PATH="$DEDUPED_PATH"
+        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} ${SIGNER_ENV[@]+"${SIGNER_ENV[@]}"} SHELL="$BASH_BIN" $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} PATH="$DEDUPED_PATH"
         script -q -a -f "$LOG" -c "$LAUNCH_CMD")
 else
     # shellcheck disable=SC2206  # LAUNCHER_ENV and ROLE_ENV_UNSET
     # word-split, same contract as the recorder branch above.
     TERM_ARGV=(env -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_NAME -u FLEET_LAUNCH_MANIFEST -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_LANE -u CLAUDE_CODE_CHILD_SESSION -u CLAUDE_PID -u CLAUDE_CODE_SESSION_ID -u CLAUDE_CODE_MESSAGING_SOCKET -u CLAUDE_CODE_MESSAGING_TOKEN -u CLAUDE_JOB_DIR -u NO_COLOR $ROLE_ENV_UNSET
-        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} PATH="$DEDUPED_PATH"
+        CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 HIMMEL_INITIATIVE="$INIT" ARMAUTOMERGE=1 ${CHIEF_ENV[@]+"${CHIEF_ENV[@]}"} ${SIGNER_ENV[@]+"${SIGNER_ENV[@]}"} $LAUNCHER_ENV ${LAUNCHER_ENV_LINES[@]+"${LAUNCHER_ENV_LINES[@]}"} ${SUBAGENT_CAPS_ENV[@]+"${SUBAGENT_CAPS_ENV[@]}"} PATH="$DEDUPED_PATH"
         "${LAUNCH_ARGV[@]}")
 fi
 
@@ -1878,7 +1970,7 @@ tab_chain_window() {
 tab_launch() {
     local wpid sid tab_sh kv pred record=1
     case "${HIMMEL_WORKER_SESSION_TABS:-0}" in 1) ;; join) record=0 ;; *) return 1 ;; esac
-    [ "$ROLE" != "chief" ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] || return 1
+    [ "$ROLE" != "chief" ] && [ "$ROLE" != "signer" ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] || return 1
     case "${HIMMEL_CONSOLE_NAME:-}" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
     TAB_WINDOW_FILE="$LOCKDIR/tabs-$HIMMEL_CONSOLE_NAME.window"
     wpid=""

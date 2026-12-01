@@ -3231,7 +3231,7 @@ lr_form="$(sed -n '/^setsid nohup bash scripts\/handover\/chief-kit\/headed-arm-
 contains "29e the documented launch form passes --fleet" "$lr_form" "--fleet"
 not_contains "29e the documented launch form no longer sends stderr to /dev/null" "$lr_form" ">/dev/null 2>&1"
 contains "29e the documented launch form logs stderr" "$lr_form" "2>&1 &"
-lr_tpl="$(sed -n '/^4\. Launch:/,/^5\. /p' "$HERE/../../../docs/handover/chief-template.md")"
+lr_tpl="$(sed -n '/^4\. Launch:/,/^5\. /p' "$HERE/../../../docs/handover/chief-sections/dispatch.md")"
 contains "29e the chief template's launch line passes --fleet" "$lr_tpl" "--fleet"
 contains "29e the chief template's launch line runs launch-confirm.sh" "$lr_tpl" "launch-confirm.sh"
 not_contains "29e the chief template's launch line no longer sends stderr to /dev/null" "$lr_tpl" ">/dev/null 2>&1"
@@ -3382,6 +3382,11 @@ if command -v flock >/dev/null 2>&1; then
   check 'live worker: the fleet rows pass under a simulated worker session environment' 0 "$rc"
   not_contains 'live worker: no fleet row fails under a simulated worker session environment' "$out" 'FAIL - fleet'
 fi
+prefacecontent55="$(cat "$preface17b" 2>/dev/null || true)"
+contains "55 R3 the composed preface says to search with Grep/Glob when the tools list them" "$prefacecontent55" \
+  "when your tools list them, else \`git grep\`/\`git ls-files\`"
+not_contains "55 R3 the composed preface no longer bans Grep/Glob" "$prefacecontent55" "no Grep/Glob"
+not_contains "55 R4 the composed preface no longer says to probe context fill" "$prefacecontent55" "Probe context fill"
 echo "---"
 if [ "$fails" -eq 0 ]; then
   echo "PASS - test-headed-arm-worker.sh"

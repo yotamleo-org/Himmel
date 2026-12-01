@@ -67,8 +67,8 @@ truth for presence; named profiles can still opt in. Full detail:
 | `plannotator-effective-html` | HTML design/UI artifact kit (design-artifact, html, html-diagram/-plan/-prototype/-wireframe) | ON-DEMAND — `design` profile only: measured 1 invocation in 1628 transcripts against ~630 tok/session cost, so it opts in per-dispatch instead of riding the ALWAYS tier |
 | `frontend-design` | Anthropic's frontend-design skill (official marketplace, local-path entry) | ON-DEMAND — `design` profile only; already cached; activation remains per profile |
 | `ui-ux-pro-max` | UI/UX design intelligence (7 skills), himmel entry pinned to upstream tag `v2.15.0` over HTTPS (replaces the old `ui-ux-pro-max@ui-ux-pro-max-skill` install; the operator script removes it) | ON-DEMAND, `design` core; catalog id `ui-ux-pro-max@himmel` |
-| `impeccable` | Design fluency skill (23 commands, 4 agents), himmel marketplace entry pinned to upstream tag `skill-v4.10.0` over HTTPS as a `git-subdir` source on `plugin/` (same pattern as the earlier plugin entries; a `url`+`path` source caches the whole repo and loses the agents/hooks) | ON-DEMAND — `design` profile only; replaces the user-scope `~/.claude/skills/impeccable` copy |
-| `find-docs` | `/find-docs`: current library, framework and API documentation lookup through the Context7 CLI (MIT, upstash/context7 `skills/find-docs`). himmel marketplace git-subdir entry pinned to upstream commit `be7f5c3075dde929a59f130a5b6e2d33926ab027` over HTTPS (replaces the user-scope `~/.claude/skills/find-docs` copy, which ignored `enabledPlugins` and loaded in every session). Install: `claude plugin install find-docs@himmel` | ON-DEMAND — `user` profile (plus the operator profile); off in every other profile; catalog id `find-docs@himmel` |
+| `impeccable` | Design fluency skill (23 commands, 4 agents), himmel marketplace entry pinned to upstream tag `skill-v4.11.1` over HTTPS as a `git-subdir` source on `plugin/` (same pattern as the earlier plugin entries; a `url`+`path` source caches the whole repo and loses the agents/hooks) | ON-DEMAND — `design` profile only; replaces the user-scope `~/.claude/skills/impeccable` copy |
+| `find-docs` | `/find-docs`: current library, framework and API documentation lookup through the Context7 CLI (MIT, upstash/context7 `skills/find-docs`). himmel marketplace git-subdir entry pinned to upstream commit `2c58674c313d45194ec7333f8ee3c6e811d742fa` over HTTPS (replaces the user-scope `~/.claude/skills/find-docs` copy, which ignored `enabledPlugins` and loaded in every session). Install: `claude plugin install find-docs@himmel` | ON-DEMAND — `user` profile (plus the operator profile); off in every other profile; catalog id `find-docs@himmel` |
 | `emilkowalski-skills` | Emil Kowalski's design-engineering/animation skills: all 15 upstream skills load, including animation-performance (a marketplace `skills` list never restricts anything, so animate-expo, mobile-native and write-swift cannot be excluded without a fork). MIT, sha-pinned, `strict:false`, no skills list | ON-DEMAND, `design-motion` profile; catalog id `@himmel` |
 | `taste-skill-core` | Leonxlnx/taste-skill, all 13 upstream skills in ONE plugin (sha-pinned, `strict:true`; the former imagegen and styles split never restricted anything) | ON-DEMAND, `design` core |
 | `shadcn-mcp` | himmel wrapper plugin for the shadcn/ui registry MCP (`npx shadcn@4.21.0 mcp`, no API key; upstream ships no plugin) | ON-DEMAND, `design` core |
@@ -125,8 +125,8 @@ drift report; no marketplace install source or live setting is changed.
 | Plugin ID | Availability / default | Candidate profile | Refreshed target pin |
 |-----------|------------------------|-------------------|----------------------|
 | `superpowers@claude-plugins-official` | Available, off by default | `workflow-full` — upstream workflow kit, alternative to lean-skills | `obra/superpowers` `v7.0.2` (`22f0b463e7a5e579904dd6211a520321035526f7`) |
-| `mattpocock-skills@claude-plugins-official` | Available, off by default | `typescript-coach` — TypeScript/workflow coaching | `mattpocock/skills` HEAD `d65391149dbb5fe76478e76fa8d5122b2aa5a70e` |
-| `coderabbit@claude-plugins-official` | Available, off by default | `review-coderabbit` — optional keyed review skills; credential decision remains open | `coderabbitai/skills` HEAD `4baf5ada0b20ca2fd014660a84c43ae589ff346e` |
+| `mattpocock-skills@claude-plugins-official` | Available, off by default | `typescript-coach` — TypeScript/workflow coaching | `mattpocock/skills` HEAD `bbadaa631c37af594e5a05c9cefacd9956136b18` |
+| `coderabbit@claude-plugins-official` | Available, off by default | `review-coderabbit` — optional keyed review skills; credential decision remains open | `coderabbitai/skills` HEAD `f0c27e8b1c8f0bf9e51dd30d55ae4d1effef5071` |
 
 `scroll-world@scroll-world` also remains installed and off by default.
 
@@ -1554,20 +1554,23 @@ signalled it. Same runner/scheduler split as the graphify pair above.
   It also ignores the librarian's cold trees (`handovers/**/archive/**`, `sessions/_archive/**`)
   in `luna` and adds the `luna-archive` qmd collection over them, so `qmd -c luna-archive`
   still finds an archived doc.
-- `scripts/handover/librarian.sh` — archives finished handover docs, old session notes and
-  one-shot `auto-arm-status-*.md` notes. A bucket-root doc is finished when no queue lock
-  covers it or its siblings, its newest marker is WRAPPED or HALTED (or its ticket is Done
-  in the Jira mirror) and the group is older than `--days` (30). The doc, its `-RESUME*`,
-  `-HANDOFF*`, `-judge-*` and `<stem>.*` siblings `git mv` into `<bucket>/archive/YYYY-MM/`
-  with one `_index.md` line each; relative links are rewritten in the same pass. Chief
-  docs, the `specs/` tree and the ledgers are never read. Sessions older than 30 days go to
+- `scripts/handover/librarian.sh` — keeps the bucket top level short. A group of top-level
+  files (a chief doc with its manifest, sidecars and lock files; a worker doc with its
+  `-RESUME*`, `-HANDOFF*`, `-judge-*`, `<stem>.*` siblings and label-joined launcher; or
+  one file) moves into `<bucket>/archive/YYYY-MM/` with one `_index.md` line each when no
+  member is pinned (K1 to K12: a held queue lock, a pending arm, a live process, a live
+  chief's manifest, an open T3 binding, a 30 minute grace, a fixed-path reader in himmel,
+  a ledger in use, a held flock, a doc a live session names, a recent cloud route). The
+  dry run prints `KEEP <pins> <file>` or `MOVE <file> -> <dir>/` per file and the
+  `top-level: now= projected=` counts. Relative links are rewritten in a moved doc, never
+  in one that stays. The `specs/` tree and other folders are never read. Sessions older than 30 days go to
   `sessions/_archive/YYYY-MM/`, auto-arm notes older than 7 days to
   `<root>/archive/auto-arm-status/YYYY-MM/`. Moves only, never a delete or an overwrite; an
-  untracked file or an existing destination is skipped with a `SKIP` line. Dry run unless
+  untracked bucket file moves by rename; a clash takes a `.dup-<n>` name. Dry run unless
   `--apply`: `bash scripts/handover/librarian.sh` prints the move list. The first live
   `--apply` needs the luna auto-committer and Obsidian sync paused. Test `test-librarian.sh`.
 - `scripts/handover/librarian-cadence.sh arm|status|disarm` — the cron schedule around the
-  librarian (daily 04:23; `--every-days N` to change it), with a flow-run row per fire and a
+  librarian (every 15 minutes; `--every-days N` for daily 04:23 every N days), with a flow-run row per fire and a
   cadence alert on failure. The runner is a dry run unless armed with `--apply`. Arming is an
   operator act. Test `test-librarian-cadence.sh`.
 - `scripts/handover/librarian.sh --require-cited DIR` — the opt-in compounding gate (off by

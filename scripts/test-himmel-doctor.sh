@@ -2866,6 +2866,10 @@ mv "$t/mirror" "$t/mirror.gone"
 out="$(c105_run)"
 if grepq "$out" -F 'WARN C105-memory-truth: 1 memory note finding(s)' && grepq "$out" -F 'the waited-on tickets were not checked'; then pass "C105 a dead path with no mirror -> WARN that names the unchecked tickets"; else fail "C105 no mirror -> $out"; fi
 mv "$t/mirror.gone" "$t/mirror"
+mkdir -p "$t/mem-model"
+printf -- '---\nname: model\n---\n\nUse claude-fable-5-1 for this.\n' > "$t/mem-model/model.md"
+out="$(c105_run "$t/mem-model")"
+if grepq "$out" -F 'WARN C105-memory-truth: 1 memory note finding(s)' && ! grepq "$out" -F 'WARN C105-memory-truth: 0 '; then pass "C105 a stale model name -> WARN counting 1, never 0"; else fail "C105 stale model -> $out"; fi
 out="$(c105_run "$t/no-store")"
 if grepq "$out" 'INFO C105-memory-truth: check not run' && ! grepq "$out" 'OK   C105'; then pass "C105 no memory store -> INFO, not OK"; else fail "C105 no store -> $out"; fi
 rm -rf "$t"

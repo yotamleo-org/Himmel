@@ -76,7 +76,7 @@ A `PROBE <g>` quoting your token: bullet `LIVE — PROBE <g> ok`; else ignore.
 - **Writing another holder's file, or a free trust path, is denied; the deny says
   how to ask.** A free file outside `Writes` is claimed: list it on
   `outside-writes:`. [prose]
-- **Search with Bash** (`git grep`, `git ls-files`), no Grep/Glob. Structure:
+- **Search** with `Grep`/`Glob` when your tools list them, else `git grep`/`git ls-files`. Structure:
   `bash scripts/graphify/worker-graph.sh <explain "<symbol>" | path "<a>" "<b>">`;
   `query` on a sentence is noise. One search per response.
   Pasted x.com/instagram.com links: `scripts/web/fetch-url.sh '<url>'`. [prose]
@@ -185,8 +185,7 @@ is on** (off by default; on in Sonnet 5.5 worker-impl/eval, Opus 5.5 worker-*;
 reference `docs/internals/worker-context-guard.md`): **`compact`:** commit,
 push, then append `LIVE — CHECKPOINT <full sha of HEAD> pushed` with
 `append-results.sh`. **`handoff`:** write `<your doc name, N<k> as N<k>b>` (keep
-`description:` double-quoted, on one line), message the chief, stop. Unlock: `worker-sections/context-guard.md`. Probe context fill after
-**every** step.
+`description:` double-quoted, on one line), message the chief, stop. Unlock: `worker-sections/context-guard.md`.
 
 ## How your turns end
 

@@ -1,0 +1,17 @@
+== LOCKS (swept at the root)
+sweep: read only <WORK>/goldenroot (explicit root operand; locks under other handover roots are not listed -- omit the operand for a sweep of every known root)
+sweep: no held locks
+== HEAD
+<SHA>
+== BANK
+bank ok 12%
+== PROCS
+none
+== C29
+C29 WARN CHILD_SESSION inherited
+== LOAD
+<LOAD>
+== DOC
+DOC unavailable
+== LOCK (this document)
+free
