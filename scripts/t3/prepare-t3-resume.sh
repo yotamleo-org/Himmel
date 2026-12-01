@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# Prepare and verify a local resume artifact for a checkpointed T3 worker.
+# hop-brief exit codes pass through. Wrapper refusals: 10 opt-out, 11 worker doc,
+# 12 worktree/checkpoint, 13 transcript adapter. Input or setup errors use 2.
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+# shellcheck source=../lib/context-defaults-switch.sh
+. "$here/../lib/context-defaults-switch.sh"
+if context_defaults_off; then
+    echo "prepare-t3-resume: context defaults are off" >&2
+    exit 10
+fi
+# shellcheck source=../lib/load-dotenv.sh
+. "$here/../lib/load-dotenv.sh"
+load_dotenv HANDOVER_DIR || exit 2
+# shellcheck source=../lib/handover-path.sh
+. "$here/../lib/handover-path.sh"
+root="$(handover_root)" || exit 11
+command -v python3 >/dev/null 2>&1 || {
+    echo "prepare-t3-resume: python3 is required" >&2
+    exit 2
+}
+exec python3 -I - "$here/../handover" "$root" "$@" <<'PY'
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+
+def refuse(code, message):
+    print(f"prepare-t3-resume: {message}", file=sys.stderr)
+    raise SystemExit(code)
+
+
+def worker_doc(chief, thread, root):
+    fleet = json.loads(chief.with_suffix(".fleet.json").read_text())
+    workers = fleet.get("workers")
+    if workers is None:
+        workers = fleet.get("legs", [])
+    matches = [row.get("doc") for row in workers if row.get("t3_thread") == thread]
+    if len(matches) != 1 or not isinstance(matches[0], str):
+        refuse(11, "expected one worker doc in the chief fleet")
+    doc = Path(matches[0])
+    if not doc.is_absolute():
+        refuse(11, "worker doc is outside the handover root")
+    doc = doc.resolve()
+    if not doc.is_relative_to(root):
+        refuse(11, "worker doc is outside the handover root")
+    if not doc.is_file() or doc.suffix != ".md":
+        refuse(11, "worker doc is not a Markdown file")
+    return doc
+
+
+def thread_details(thread):
+    db = os.environ.get("T3_CTX_DB", str(Path(os.environ.get("T3CODE_HOME", Path.home() / ".t3"))
+                                          / "userdata/statev2.sqlite"))
+    sql = f"""
+SELECT t.payload_json ->> '$.worktreePath' AS worktree,
+       COALESCE(pth.driver, pth.provider) AS driver,
+       pth.payload_json ->> '$.nativeThreadRef.nativeId' AS native_id
+FROM orchestration_v2_projection_threads t
+JOIN orchestration_v2_projection_provider_threads pth
+  ON pth.provider_thread_id = t.active_provider_thread_id
+WHERE t.thread_id = CAST(X'{thread.encode().hex()}' AS TEXT)
+  AND t.deleted_at IS NULL AND t.thread_id NOT LIKE 'import:%'
+"""
+    read = subprocess.run([os.environ.get("T3_CTX_SQLITE3", "sqlite3"), "-readonly",
+                           "-cmd", ".timeout 2000", "-json", db, sql],
+                          capture_output=True, text=True, check=True)
+    rows = json.loads(read.stdout or "[]")
+    if len(rows) != 1:
+        refuse(2, "expected one active T3 provider thread")
+    return rows[0]
+
+
+def checkpoint(doc, worktree):
+    if not worktree or not Path(worktree).is_absolute():
+        refuse(12, "worker worktree is missing")
+    git = ["git", "--no-optional-locks", "-C", worktree]
+    head = subprocess.run([*git, "rev-parse", "--verify", "HEAD"], capture_output=True, text=True)
+    status = subprocess.run([*git, "status", "--porcelain", "--untracked-files=all"],
+                            capture_output=True, text=True)
+    sha = head.stdout.strip()
+    if head.returncode or status.returncode or status.stdout or not re.fullmatch(r"[a-f0-9]{40}", sha):
+        refuse(12, "worker worktree is dirty or cannot be checked")
+    if not re.search(rf"^(?:- )?CHECKPOINT {sha} (?:pushed|clean)$", doc.read_text(), re.M):
+        refuse(12, "worker doc has no checkpoint for its current HEAD")
+    return sha
+
+
+def transcript(driver, native_id, items):
+    if driver == "antigravity":
+        if items is None:
+            refuse(13, "Antigravity requires --t3-items")
+        return items.resolve()
+    if driver not in ("claudeAgent", "codex"):
+        refuse(13, "no transcript adapter")
+    if not isinstance(native_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", native_id):
+        refuse(13, "no usable native transcript ID")
+    home = Path.home()
+    if driver == "claudeAgent":
+        paths = home.glob(f".claude/projects/*/{native_id}.jsonl")
+    else:
+        paths = home.glob(f".codex/sessions/*/*/*/rollout-*-{native_id}.jsonl")
+    matches = [path for path in paths if path.is_file()]
+    if len(matches) != 1:
+        refuse(13, "expected one matching native transcript")
+    return matches[0]
+
+
+def hop(handover, args):
+    # Adapter diagnostics can contain fields from the input record. Keep both
+    # streams private and relay only the operation and exit code on failure.
+    result = subprocess.run([sys.executable, "-I", str(handover / "hop-brief.py"), *args],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if result.returncode:
+        refuse(result.returncode, f"hop-brief {args[0]} failed (rc={result.returncode})")
+
+
+def prepare(handover, root, args):
+    doc = worker_doc(args.doc, args.thread, root)
+    row = thread_details(args.thread)
+    worktree = row["worktree"]
+    sha = checkpoint(doc, worktree)
+    tr = transcript(row["driver"], row["native_id"], args.t3_items)
+    gen = subprocess.run(["bash", str(handover / "chief-kit/worker-token.sh"), "gen", str(doc)],
+                         capture_output=True, text=True)
+    generation = re.match(r"current=(\d+|-) ", gen.stdout)
+    if gen.returncode not in (0, 1) or generation is None:
+        refuse(2, "cannot read worker generation")
+
+    packing = args.upto is not None
+    out = doc.with_name(doc.stem + ("-PACK.md" if packing else "-RESUME.md"))
+    common = ["--transcript", str(tr), "--deadline", args.deadline]
+    pack_args = ["--upto", str(args.upto), "--chiefs", args.chiefs] if packing else []
+    with tempfile.TemporaryDirectory(prefix=".prepare-t3-resume-", dir=doc.parent) as temp:
+        staged = str(Path(temp) / out.name)
+        hop(handover, ["pack" if packing else "write", *common, "--doc", str(doc),
+                       "--worktree", worktree, "--out", staged, *pack_args])
+        verify_args = pack_args if packing else ["--fresh", "--worktree", worktree]
+        hop(handover, ["verify", "--pack" if packing else "--brief", staged, *common, *verify_args])
+        if checkpoint(doc, worktree) != sha:
+            refuse(12, "worker HEAD moved while preparing the artifact")
+        os.replace(staged, out)
+    print("hop-brief: ok")
+    print(f"RESUME {out} generation={generation[1]}")
+
+
+parser = argparse.ArgumentParser(description="Prepare a verified T3 resume brief or pack")
+parser.add_argument("--doc", type=Path, required=True)
+parser.add_argument("--thread", required=True)
+parser.add_argument("--t3-items", type=Path)
+parser.add_argument("--upto", type=int)
+parser.add_argument("--chiefs")
+parser.add_argument("--deadline", default="30")
+args = parser.parse_args(sys.argv[3:])
+if (args.upto is None) != (args.chiefs is None):
+    parser.error("--upto and --chiefs must be supplied together")
+try:
+    prepare(Path(sys.argv[1]), Path(sys.argv[2]).resolve(), args)
+except (OSError, ValueError, TypeError, AttributeError, RuntimeError, subprocess.SubprocessError):
+    refuse(2, "cannot prepare artifact from the supplied inputs")
+PY

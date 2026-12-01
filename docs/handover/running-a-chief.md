@@ -1667,6 +1667,23 @@ its subagent children too.
   Run it by hand or from a chief duty; the retired `keepalive.sh` ran it with `--wake`
   every 15 polls (about 5 minutes) while it was armed.
 
+### Checkpoint a T3 worker over its context limit
+
+On `WAKE t3-ctx <ticket> <threadId> ...`, ask the worker to commit its
+work, leave the worktree clean, and write `CHECKPOINT <40-hex-HEAD> pushed`
+or `CHECKPOINT <40-hex-HEAD> clean` on its own line in the worker handover
+doc. Send the request with `scripts/t3/t3-send.sh` or
+`mcp__t3-code__t3_thread_send`. That costs one large-context turn.
+
+Wait one interval of at most 300 seconds, then run
+`bash scripts/t3/prepare-t3-resume.sh --doc <chief-doc> --thread <threadId>`.
+For Antigravity, add `--t3-items <json>` with the complete activity view from
+`t3_thread_read`. Add `--upto <row> --chiefs <csv>` when preparing a pack.
+Use the artifact path printed on the `RESUME` line after verification.
+If the worker misses the checkpoint or leaves a dirty tree, the script refuses
+with exit 12. The shared `<handover-root>/.context-defaults-off` switch mutes
+the wake and makes the script exit 10.
+
 ### A worker in a T3 thread reaches the chief: no relay thread
 
 A worker in a T3 thread reaches the chief through the channel every non-native worker

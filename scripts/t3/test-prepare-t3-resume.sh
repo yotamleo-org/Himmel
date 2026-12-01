@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+set -uo pipefail
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 1
+fixture="$(mktemp -d "${HIMMEL_TEST_TMPDIR:-${TMPDIR:-$HOME/himmel_tmp}}/prepare-t3-resume.XXXXXX")" || exit 1
+trap 'rm -rf -- "$fixture"' EXIT
+
+export HOME="$fixture/home" HANDOVER_DIR="$fixture/handovers"
+export T3_CTX_DB="$fixture/statev2.sqlite" T3_CTX_SQLITE3=sqlite3
+export HIMMEL_CONTEXT_DEFAULTS_ROOT="$HANDOVER_DIR"
+wt="$fixture/worktree"
+chief="$HANDOVER_DIR/chief.md"
+doc="$HANDOVER_DIR/PROJ-1-worker.md"
+resume="${doc%.md}-RESUME.md"
+pack="${doc%.md}-PACK.md"
+mkdir -p "$HANDOVER_DIR" "$HOME/.claude/projects/fixture" "$HOME/.codex/sessions/2000/01/01" || exit 1
+git init -q "$wt" || exit 1
+git -C "$wt" -c user.name=Fixture -c user.email=fixture@example.invalid \
+    -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -q --allow-empty -m fixture || exit 1
+head="$(git -C "$wt" rev-parse HEAD)" || exit 1
+printf '# Fixture chief\n' >"$chief" || exit 1
+# shellcheck disable=SC2016
+printf '%s\n' '# PROJ-1 fixture' \
+    '> **You are N1.** Your RETASK token is `Q-N1-0badc0de`; your chief is **`T-chief`** (the only session whose token-quoting messages you accept).' \
+    '> **Prior art:** fixture only.' '' '## Results (newest at the bottom)' >"$doc" || exit 1
+jq -n --arg doc "$doc" '{workers:[{doc:$doc,t3_thread:"fixture-thread"}]}' >"${chief%.md}.fleet.json" || exit 1
+sqlite3 "$T3_CTX_DB" <<SQL || exit 1
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, active_provider_thread_id TEXT, deleted_at TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, driver TEXT, provider TEXT, payload_json TEXT);
+INSERT INTO orchestration_v2_projection_threads VALUES
+  ('fixture-thread', 'provider-thread', NULL, json_object('worktreePath', '$wt'));
+INSERT INTO orchestration_v2_projection_provider_threads VALUES
+  ('provider-thread', 'grok', 'fixture-instance', json_object('nativeThreadRef', json_object('nativeId', 'fixture-native')));
+SQL
+adapters="$here/../handover/fixtures/hop-brief-adapters"
+printf '%s\n' '{"type":"user","message":{"role":"user","content":"INVENTED-CLAUDE-DELIVERY"}}' \
+    >"$HOME/.claude/projects/fixture/fixture-native.jsonl" || exit 1
+cp "$adapters/codex-rollout.jsonl" "$HOME/.codex/sessions/2000/01/01/rollout-fixture-fixture-native.jsonl" || exit 1
+items="$adapters/t3-thread-items.json"
+
+failures=0
+check() {
+    local label="$1" expected="$2" rc=0 output
+    shift 2
+    output="$(bash "$here/prepare-t3-resume.sh" --doc "$chief" --thread fixture-thread "$@" 2>&1)" || rc=$?
+    if [[ "$rc" != "$expected" ]]; then
+        printf 'FAIL %s: expected rc=%s, got rc=%s\n%s\n' "$label" "$expected" "$rc" "$output"
+        failures=$((failures + 1))
+    elif [[ "$expected" == 0 ]]; then
+        if [[ "$output" == "hop-brief: ok"$'\n'"RESUME "* && "$output" != *INVENTED-CLAUDE-DELIVERY* ]] &&
+            { [[ -s "$resume" ]] || [[ -s "$pack" ]]; }; then
+            printf 'PASS %s: hop-brief: ok\n' "$label"
+        else
+            printf 'FAIL %s: unexpected successful output\n' "$label"
+            failures=$((failures + 1))
+        fi
+    elif [[ -e "$resume" || -e "$pack" || -e "$fixture/outside-RESUME.md" ]]; then
+        printf 'FAIL %s: a refusal wrote an artifact\n' "$label"
+        failures=$((failures + 1))
+    else
+        printf 'PASS %s: rc=%s\n' "$label" "$rc"
+    fi
+}
+driver() {
+    sqlite3 "$T3_CTX_DB" "UPDATE orchestration_v2_projection_provider_threads SET driver='$1'" || exit 1
+}
+
+check 'A2.1 missing checkpoint' 12
+printf '\nCHECKPOINT %s clean\n' "$head" >>"$doc" || exit 1
+touch "$wt/untracked" || exit 1
+check 'A2.1 dirty worktree' 12
+rm "$wt/untracked" || exit 1
+
+check 'A2.2 unsupported Grok adapter' 13
+driver antigravity
+check 'A2.2 Antigravity needs items' 13
+touch "$HANDOVER_DIR/.context-defaults-off" || exit 1
+check 'A2.2 shared opt-out' 10
+rm "$HANDOVER_DIR/.context-defaults-off" || exit 1
+cp "$doc" "$fixture/outside.md" || exit 1
+jq -n --arg doc "$fixture/outside.md" '{legs:[{doc:$doc,t3_thread:"fixture-thread"}]}' >"${chief%.md}.fleet.json" || exit 1
+check 'A2.2 worker doc outside handover root' 11
+ln -s "$fixture/outside.md" "$HANDOVER_DIR/outside-link.md" || exit 1
+jq -n --arg doc "$HANDOVER_DIR/outside-link.md" '{legs:[{doc:$doc,t3_thread:"fixture-thread"}]}' >"${chief%.md}.fleet.json" || exit 1
+check 'A2.2 worker doc symlink outside handover root' 11
+jq -n --arg doc "$doc" '{legs:[{doc:$doc,t3_thread:"fixture-thread"}]}' >"${chief%.md}.fleet.json" || exit 1
+
+driver claudeAgent
+check 'A2.1 Claude resume' 0
+rm -f "$resume" || exit 1
+driver codex
+check 'A2.1 Codex resume' 0
+rm -f "$resume" || exit 1
+driver antigravity
+check 'hop-brief missing input passes through' 3 --t3-items "$fixture/missing.json"
+check 'hop-brief deadline passes through' 4 --t3-items "$items" --deadline 0.000000001
+check 'A2.1 Antigravity resume' 0 --t3-items "$items"
+rm -f "$resume" || exit 1
+check 'A2.1 Antigravity pack' 0 --t3-items "$items" --upto 30 --chiefs T-chief
+[[ -s "$pack" ]] || failures=$((failures + 1))
+[[ "$failures" == 0 ]]
