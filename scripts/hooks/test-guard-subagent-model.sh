@@ -69,40 +69,46 @@ assert_empty() {
 }
 
 payload() {
-    # payload <subagent_type> <model>  (either may be empty string)
-    jq -nc --arg st "$1" --arg m "$2" \
-        '{tool_name:"Agent",session_id:"sess-test",tool_input:{subagent_type:$st,description:"d",prompt:"p",model:$m}}'
+    # payload <subagent_type> <model> [prompt]  (type and model may be empty strings)
+    jq -nc --arg st "$1" --arg m "$2" --arg p "${3:-p}" \
+        '{tool_name:"Agent",session_id:"sess-test",tool_use_id:"toolu_test",tool_input:{subagent_type:$st,description:"d",prompt:$p,model:$m}}'
 }
 
 payload_no_model_field() {
-    jq -nc --arg st "$1" \
-        '{tool_name:"Agent",session_id:"sess-test",tool_input:{subagent_type:$st,description:"d",prompt:"p"}}'
+    jq -nc --arg st "$1" --arg p "${2:-p}" \
+        '{tool_name:"Agent",session_id:"sess-test",tool_use_id:"toolu_test",tool_input:{subagent_type:$st,description:"d",prompt:$p}}'
 }
 
 payload_no_subagent_field() {
-    jq -nc --arg m "$1" \
-        '{tool_name:"Agent",session_id:"sess-test",tool_input:{description:"d",prompt:"p",model:$m}}'
+    jq -nc --arg m "$1" --arg p "${2:-p}" \
+        '{tool_name:"Agent",session_id:"sess-test",tool_use_id:"toolu_test",tool_input:{description:"d",prompt:$p,model:$m}}'
 }
 
 payload_model_null() {
-    # payload_model_null <subagent_type> — model is a genuine JSON null
-    jq -nc --arg st "$1" \
-        '{tool_name:"Agent",session_id:"sess-test",tool_input:{subagent_type:$st,description:"d",prompt:"p",model:null}}'
+    # payload_model_null <subagent_type> [prompt] — model is a genuine JSON null
+    jq -nc --arg st "$1" --arg p "${2:-p}" \
+        '{tool_name:"Agent",session_id:"sess-test",tool_use_id:"toolu_test",tool_input:{subagent_type:$st,description:"d",prompt:$p,model:null}}'
 }
 
 payload_subagent_null() {
-    # payload_subagent_null <model> — subagent_type is a genuine JSON null
-    jq -nc --arg m "$1" \
-        '{tool_name:"Agent",session_id:"sess-test",tool_input:{subagent_type:null,description:"d",prompt:"p",model:$m}}'
+    # payload_subagent_null <model> [prompt] — subagent_type is a genuine JSON null
+    jq -nc --arg m "$1" --arg p "${2:-p}" \
+        '{tool_name:"Agent",session_id:"sess-test",tool_use_id:"toolu_test",tool_input:{subagent_type:null,description:"d",prompt:$p,model:$m}}'
+}
+
+payload_full() {
+    jq -nc --arg st "$1" --arg m "$2" --arg e "$3" --arg p "$4" --arg c "${5:-}" \
+        '{tool_name:"Agent",session_id:"sess-test",tool_use_id:"toolu_test",tool_input:({description:"d",prompt:$p}
+          + (if $st != "" then {subagent_type:$st} else {} end) + (if $m != "" then {model:$m} else {} end)
+          + (if $e != "" then {effort:$e} else {} end))} + (if $c != "" then {cwd:$c} else {} end)'
 }
 
 run_hook() {
     local name="$1" json="$2"; shift 2
-    # env without -i inherits the operator's ambient environment.
-    # Pin the knob the hook reads to its off baseline BEFORE "$@" so an
-    # operator's exported SUBAGENT_MODEL_OK=1 can never leak into a case that doesn't ask for it -- env applies
-    # repeated assignments in order, so a call-site override in "$@" still wins.
-    printf '%s' "$json" | env SUBAGENT_MODEL_OK=0 "$@" "$BASH_ABS" "$HOOK" >"$TMP/out-$name" 2>"$TMP/err-$name"
+    # env without -i inherits the operator's ambient environment. Pin every knob
+    # the hook reads to its off baseline BEFORE "$@" so an exported value can never
+    # leak into a case that doesn't ask for it; a later assignment in "$@" wins.
+    printf '%s' "$json" | env -u ROUTE_GUARD_OK -u HIMMEL_ROUTE_EFFORT_FIELD -u HIMMEL_ROUTE_TRUST -u HIMMEL_ROUTE_CLASS -u HIMMEL_ROUTE_TICKET -u HIMMEL_ROUTE_LEG -u HIMMEL_USAGE_STORE -u CLAUDE_CODE_EFFORT_LEVEL HIMMEL_ROUTE_LEDGER="$TMP/ledger.jsonl" SUBAGENT_MODEL_OK=0 "$@" "$BASH_ABS" "$HOOK" >"$TMP/out-$name" 2>"$TMP/err-$name"
     echo "$?"
 }
 
@@ -168,21 +174,21 @@ RC1M=$(run_hook fork-model-null "$(payload_model_null fork)")
 assert_rc "fork with model null is allowed (rc=0)" 0 "$RC1M"
 assert_empty "fork with model null: no output" "$(combined_output fork-model-null)"
 
-RC1N=$(run_hook gp-model-null-override "$(payload_model_null general-purpose)" SUBAGENT_MODEL_OK=1)
+RC1N=$(run_hook gp-model-null-override "$(payload_model_null general-purpose $'ROUTE: research\nx')" SUBAGENT_MODEL_OK=1)
 assert_rc "SUBAGENT_MODEL_OK=1 lets a model-null dispatch through (rc=0)" 0 "$RC1N"
 
-RC1O=$(run_hook subagent-null-with-model "$(payload_subagent_null sonnet)")
+RC1O=$(run_hook subagent-null-with-model "$(payload_subagent_null sonnet $'ROUTE: research\nx')")
 assert_rc "subagent_type null WITH a model is silent (rc=0)" 0 "$RC1O"
 assert_empty "subagent_type null with model: no output" "$(combined_output subagent-null-with-model)"
 
 echo ""
 echo "=== no-deny cases ==="
 
-RC3=$(run_hook gp-with-model "$(payload general-purpose sonnet)")
+RC3=$(run_hook gp-with-model "$(payload general-purpose sonnet $'ROUTE: research\nx')")
 assert_rc "general-purpose WITH a model is silent (rc=0)" 0 "$RC3"
 assert_empty "general-purpose with model: no output" "$(combined_output gp-with-model)"
 
-RC4=$(run_hook specialist-with-model "$(payload Explore haiku)")
+RC4=$(run_hook specialist-with-model "$(payload Explore sonnet)")
 assert_rc "typed agent WITH a model is silent (rc=0)" 0 "$RC4"
 assert_empty "typed agent with model: no output" "$(combined_output specialist-with-model)"
 
@@ -240,10 +246,10 @@ assert_empty "edit-runner + haiku: no output" "$(combined_output edit-runner-hai
 RC28=$(run_hook fork-haiku "$(payload fork haiku)")
 assert_rc "fork + haiku is allowed (fork ignores model) (rc=0)" 0 "$RC28"
 
-RC29=$(run_hook gp-sonnet-leaf "$(payload general-purpose sonnet)")
+RC29=$(run_hook gp-sonnet-leaf "$(payload general-purpose sonnet $'ROUTE: research\nx')")
 assert_rc "general-purpose + sonnet stays allowed (rc=0)" 0 "$RC29"
 
-RC30=$(run_hook gp-haiku-override "$(payload general-purpose haiku)" SUBAGENT_MODEL_OK=1)
+RC30=$(run_hook gp-haiku-override "$(payload general-purpose haiku $'ROUTE: extract\nx')" SUBAGENT_MODEL_OK=1)
 assert_rc "SUBAGENT_MODEL_OK=1 lets general-purpose + haiku through (rc=0)" 0 "$RC30"
 
 PROJ="$TMP/proj"; UHOME="$TMP/uhome"
@@ -356,7 +362,7 @@ assert_rc "general-purpose + a dated id claude-3-5-haiku-20241022 is DENIED (rc=
 echo ""
 echo "=== escape hatch ==="
 
-RC5=$(run_hook override "$(payload general-purpose '')" SUBAGENT_MODEL_OK=1)
+RC5=$(run_hook override "$(payload general-purpose '' $'ROUTE: research\nx')" SUBAGENT_MODEL_OK=1)
 assert_rc "SUBAGENT_MODEL_OK=1 lets an unnamed-model dispatch through (rc=0)" 0 "$RC5"
 assert_empty "override: no stdout" "$(cat "$TMP/out-override")"
 assert_contains "override warns about the override itself" "SUBAGENT_MODEL_OK=1" "$(cat "$TMP/err-override")"
@@ -456,6 +462,254 @@ RC52=$(run_hook repo-ticket-auditor "$(payload_no_model_field ticket-auditor)" "
 assert_rc "the repo ticket-auditor with no model is allowed (rc=0)" 0 "$RC52"
 RC53=$(run_hook repo-edit-runner "$(payload_no_model_field edit-runner)" "${REPO_DEFS[@]}")
 assert_rc "the repo edit-runner with no model is allowed (rc=0)" 0 "$RC53"
+
+echo ""
+echo "=== route check: a helper call must match its route ==="
+RP() { printf 'ROUTE: %s\nx' "$1"; }
+errof() { cat "$TMP/err-$1"; }
+rows_in() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
+EF=(HIMMEL_ROUTE_EFFORT_FIELD=1 CLAUDE_CODE_EFFORT_LEVEL=)
+NOVAULT=(LUNA_VAULT_PATH= LUNA_VAULT=)
+
+RC=$(run_hook rt-opus-draft "$(payload_full '' opus medium "$(RP draft)")")
+assert_rc "an untyped Opus call opening ROUTE: draft is DENIED" 2 "$RC"
+assert_contains "the deny names the Sonnet replacement" "model: sonnet" "$(errof rt-opus-draft)"
+RC=$(run_hook rt-sonnet-draft "$(payload_full '' sonnet medium "$(RP draft)")")
+assert_rc "the same call on sonnet at medium is allowed (negative control)" 0 "$RC"
+assert_empty "the allowed call is silent" "$(combined_output rt-sonnet-draft)"
+RC=$(run_hook rt-bd "$(payload_full brief-drafter opus '' x)" "${REPO_DEFS[@]}")
+assert_rc "a typed brief-drafter call on opus is DENIED" 2 "$RC"
+assert_contains "the typed deny names model: sonnet" "model: sonnet" "$(errof rt-bd)"
+
+RC=$(run_hook rt-noroute "$(payload_full '' sonnet medium x)")
+assert_rc "an untyped call with no ROUTE line is DENIED" 2 "$RC"
+for k in research audit critic-plan implement review; do assert_contains "the no-route deny lists the kind $k" "$k" "$(errof rt-noroute)"; done
+RC=$(run_hook rt-gp-noroute "$(payload_full general-purpose sonnet medium x)")
+assert_rc "a general-purpose call with no ROUTE line is DENIED" 2 "$RC"
+RC=$(run_hook rt-second-line "$(payload_full '' sonnet medium $'x\nROUTE: research')")
+assert_rc "a ROUTE line on the second line does not count" 2 "$RC"
+RC=$(run_hook rt-tier-line "$(payload_full '' opus medium $'x\nTIER: one verdict-grade call, needs Opus')")
+assert_rc "an untyped Opus call with a TIER line and no ROUTE line is DENIED" 2 "$RC"
+RC=$(run_hook rt-gp-markers "$(payload_full general-purpose sonnet medium $'x\nESCALATION: one hard call needs taste\nDELTA-JUDGE: 0123abcd')")
+assert_rc "ESCALATION and DELTA-JUDGE lines do not route a general-purpose call" 2 "$RC"
+RC=$(run_hook rt-implement "$(payload_full '' sonnet medium "$(RP implement)")")
+assert_rc "an untyped call opening ROUTE: implement on sonnet at medium is allowed" 0 "$RC"
+RC=$(run_hook rt-review "$(payload_full '' sonnet high "$(RP review)")")
+assert_rc "an untyped call opening ROUTE: review on sonnet at high is allowed" 0 "$RC"
+for m in sonnet opus; do
+    RC=$(run_hook rt-critic-$m "$(payload_full '' $m high "$(RP critic-spec)")")
+    assert_rc "a ROUTE: critic-spec call at high passes on $m" 0 "$RC"
+done
+RC=$(run_hook rt-critic-haiku "$(payload_full '' haiku high "$(RP critic-spec)")")
+assert_rc "a ROUTE: critic-spec call on haiku is DENIED" 2 "$RC"
+
+echo "--- fork, unmapped types and the markers leave no row"
+for case_name in fork:fork unmapped:some-plugin:agent; do
+    n="${case_name%%:*}"; t="${case_name#*:}"; rm -f "$TMP/led-$n.jsonl"
+    RC=$(run_hook "rt-$n" "$(payload_full "$t" sonnet medium x)" HIMMEL_ROUTE_LEDGER="$TMP/led-$n.jsonl")
+    assert_rc "a $n call with no ROUTE line is allowed" 0 "$RC"
+    assert_empty "a $n call leaves no ask row" "$(rows_in "$TMP/led-$n.jsonl" | grep -v '^0$')"
+done
+rm -f "$TMP/led-esc.jsonl"
+RC=$(run_hook rt-esc "$(payload_full judge opus high $'x\nESCALATION: one hard call needs taste')" HIMMEL_ROUTE_LEDGER="$TMP/led-esc.jsonl")
+assert_rc "a judge with an ESCALATION line and no ROUTE line is allowed" 0 "$RC"
+assert_empty "an ESCALATION judge leaves no row" "$(rows_in "$TMP/led-esc.jsonl" | grep -v '^0$')"
+rm -f "$TMP/led-cj.jsonl"
+RC=$(run_hook rt-cj "$(payload_full console-judge opus high x)" HIMMEL_ROUTE_LEDGER="$TMP/led-cj.jsonl")
+assert_rc "a console-judge call with no ROUTE line is allowed" 0 "$RC"
+assert_empty "a console-judge call leaves no row" "$(rows_in "$TMP/led-cj.jsonl" | grep -v '^0$')"
+
+echo "--- judge and hard-call routes"
+RC=$(run_hook rt-j3 "$(payload_full '' opus medium $'ROUTE: judge first non-trust abc1234\nx')" "${EF[@]}")
+assert_rc "a first non-trust judge opening the J3 line passes on opus at medium" 0 "$RC"
+RC=$(run_hook rt-j3-high "$(payload_full '' opus high $'ROUTE: judge first non-trust abc1234\nx')" "${EF[@]}")
+assert_rc "the same J3 line at high is DENIED" 2 "$RC"
+RC=$(run_hook rt-j1 "$(payload_full judge opus high x)" "${EF[@]}")
+assert_rc "a typed judge with no ROUTE line passes at high" 0 "$RC"
+RC=$(run_hook rt-j1-med "$(payload_full judge opus medium x)" "${EF[@]}")
+assert_rc "a typed judge with no ROUTE line is DENIED at medium" 2 "$RC"
+RC=$(run_hook rt-j-pin "$(payload_full judge opus '' x)" "${EF[@]}" "${REPO_DEFS[@]}")
+assert_rc "a typed judge with no effort is allowed from its file's pin" 0 "$RC"
+RC=$(run_hook rt-delta "$(payload_full judge-ro sonnet high $'x\nDELTA-JUDGE: 0123abcd')")
+assert_rc "a judge carrying a DELTA-JUDGE line on sonnet passes" 0 "$RC"
+HC=$'ROUTE: hard-call tier-line:operator-ruling: one hard call, needs taste\nESCALATION: one hard call, needs taste'
+RC=$(run_hook rt-hard "$(payload_full '' fable high "$HC")")
+assert_rc "a ROUTE: hard-call call on fable passes" 0 "$RC"
+RC=$(run_hook rt-hard-no "$(payload_full '' fable high $'x\nESCALATION: one hard call, needs taste')")
+assert_rc "the same fable call with no ROUTE line is DENIED" 2 "$RC"
+
+echo "--- the effort field"
+RC=$(run_hook rt-noeff "$(payload_full '' sonnet '' "$(RP research)")" "${EF[@]}")
+assert_rc "with the effort field offered, an untyped call with no effort is DENIED" 2 "$RC"
+assert_contains "the no-effort deny names the route effort" "effort: medium" "$(errof rt-noeff)"
+RC=$(run_hook rt-eff-level "$(payload_full '' sonnet '' "$(RP research)")" HIMMEL_ROUTE_EFFORT_FIELD=1 CLAUDE_CODE_EFFORT_LEVEL=high)
+assert_rc "the same call with CLAUDE_CODE_EFFORT_LEVEL set is allowed" 0 "$RC"
+RC=$(run_hook rt-eff-off "$(payload_full '' sonnet '' "$(RP research)")")
+assert_rc "outside a launcher session a call with no effort is allowed" 0 "$RC"
+RC=$(run_hook rt-eff-wrong "$(payload_full '' sonnet high "$(RP research)")")
+assert_rc "a given effort that differs from the route is DENIED even with no effort field" 2 "$RC"
+
+echo "--- the deny texts"
+assert_contains "the off-route deny names ROUTE_GUARD_OK" "ROUTE_GUARD_OK" "$(errof rt-opus-draft)"
+assert_contains "the off-route deny names the exact effort" "effort: medium" "$(errof rt-opus-draft)"
+assert_contains "the no-route deny names ROUTE_GUARD_OK" "ROUTE_GUARD_OK" "$(errof rt-noroute)"
+assert_contains "the no-effort deny names ROUTE_GUARD_OK" "ROUTE_GUARD_OK" "$(errof rt-noeff)"
+RC=$(run_hook rt-leaf "$(payload_full edit-runner haiku medium x)" HIMMEL_ROUTE_TRUST=yes "${REPO_DEFS[@]}")
+assert_rc "an H2 call with HIMMEL_ROUTE_TRUST=yes is DENIED" 2 "$RC"
+assert_contains "the leaf-refusal deny names the Sonnet replacement" "research (Sonnet at medium)" "$(errof rt-leaf)"
+assert_contains "the leaf-refusal deny names ROUTE_GUARD_OK" "ROUTE_GUARD_OK" "$(errof rt-leaf)"
+RC=$(run_hook rt-leaf-no "$(payload_full edit-runner haiku medium x)" HIMMEL_ROUTE_TRUST=no "${REPO_DEFS[@]}")
+assert_rc "an H2 call with HIMMEL_ROUTE_TRUST=no is allowed" 0 "$RC"
+RC=$(run_hook rt-leaf-unk "$(payload_full edit-runner haiku medium x "$REPO_ROOT")" "${REPO_DEFS[@]}")
+assert_rc "with no HIMMEL_ROUTE_TRUST an H2 call in a himmel worktree is allowed: trust is unknown there" 0 "$RC"
+all_err="$(cat "$TMP"/err-rt-*)"
+for phrase in "cheaper Claude tier" "cheaper tier" "pick a tier"; do
+    case "$all_err" in *"$phrase"*) echo "FAIL a route deny text contains '$phrase'"; fail=$((fail + 1)) ;; *) echo "ok   no route deny text contains '$phrase'"; pass=$((pass + 1)) ;; esac
+done
+RC=$(run_hook rt-step "$(payload_full '' opus medium "$(RP research)")" HIMMEL_ROUTE_TICKET=PROJ-1 HIMMEL_ROUTE_LEG=N1)
+assert_contains "with ticket and leg set the off-route deny offers the step form" "ROUTE: research +1 evidence:" "$(errof rt-step)"
+RC=$(run_hook rt-nostep "$(payload_full '' opus medium "$(RP research)")")
+case "$(errof rt-nostep)" in *"+1"*) echo "FAIL the step form is offered with no ticket and leg"; fail=$((fail + 1)) ;; *) echo "ok   no step form without ticket and leg"; pass=$((pass + 1)) ;; esac
+RC=$(run_hook rt-step-judge "$(payload_full judge sonnet high x)" HIMMEL_ROUTE_TICKET=PROJ-1 HIMMEL_ROUTE_LEG=N1)
+RC2=$(run_hook rt-step-hard "$(payload_full '' opus high "$HC")" HIMMEL_ROUTE_TICKET=PROJ-1 HIMMEL_ROUTE_LEG=N1)
+case "$(errof rt-step-judge)$(errof rt-step-hard)" in *"+1"*) echo "FAIL a judge or hard-call deny offers the step form"; fail=$((fail + 1)) ;; *) echo "ok   a judge or hard-call deny offers no step form"; pass=$((pass + 1)) ;; esac
+assert_rc "the judge off-route call is DENIED" 2 "$RC"
+assert_rc "the hard-call off-route call is DENIED" 2 "$RC2"
+case "$(cat "$TMP"/out-rt-*)" in *updatedInput*) echo "FAIL a hook output carries updatedInput"; fail=$((fail + 1)) ;; *) echo "ok   the hook never rewrites a call: no updatedInput in any output"; pass=$((pass + 1)) ;; esac
+
+echo "--- the bypasses"
+RC=$(run_hook rt-sm-ok "$(payload_full '' '' '' "$(RP research)")" SUBAGENT_MODEL_OK=1)
+assert_rc "SUBAGENT_MODEL_OK=1 with a call that names no model is allowed" 0 "$RC"
+RC=$(run_hook rt-sm-off "$(payload_full '' opus medium "$(RP draft)")" SUBAGENT_MODEL_OK=1)
+assert_rc "SUBAGENT_MODEL_OK=1 with an off-route call is still DENIED by the route check" 2 "$RC"
+rm -f "$TMP/led-by.jsonl"
+RC=$(run_hook rt-bypass "$(payload_full '' opus medium "$(RP audit)")" ROUTE_GUARD_OK=1 HIMMEL_ROUTE_LEDGER="$TMP/led-by.jsonl")
+assert_rc "ROUTE_GUARD_OK=1 allows an off-route call" 0 "$RC"
+assert_rc "ROUTE_GUARD_OK=1 leaves one bypass row" 1 "$(rows_in "$TMP/led-by.jsonl")"
+assert_contains "the bypass row names the kind, session and tool_use_id" "audit sess-test toolu_test" "$(jq -r '[.asked.kind, .session, .tool_use_id] | join(" ")' "$TMP/led-by.jsonl")"
+RC=$(run_hook rt-bypass-nomodel "$(payload_full '' '' '' "$(RP research)")" ROUTE_GUARD_OK=1)
+assert_rc "ROUTE_GUARD_OK=1 with no model is still DENIED" 2 "$RC"
+
+echo "--- the record"
+rm -f "$TMP/led-ask.jsonl"
+RC=$(run_hook rt-ask "$(payload_full '' sonnet medium "$(RP research)")" HIMMEL_ROUTE_LEDGER="$TMP/led-ask.jsonl")
+assert_rc "an allowed call leaves one ask row" 1 "$(rows_in "$TMP/led-ask.jsonl")"
+assert_contains "the ask row carries the session id and tool_use_id" "ask sess-test toolu_test" "$(jq -r '[.event, .session, .tool_use_id] | join(" ")' "$TMP/led-ask.jsonl")"
+printf '%s' "$(payload_full '' sonnet medium "$(RP research)")" | HIMMEL_ROUTE_LEDGER="$TMP/led-ask.jsonl" bash "$SCRIPT_DIR/guard-agent-model.sh" >/dev/null 2>&1
+assert_rc "guard-agent-model.sh run on the same call writes no row" 1 "$(rows_in "$TMP/led-ask.jsonl")"
+assert_rc "the hook script holds no kind name of the table (critic-plan)" 0 "$(grep -c 'critic-plan' "$HOOK")"
+
+echo "--- the class: walk-up and exported"
+mkdir -p "$TMP/vault/.obsidian" "$TMP/vault/notes"
+RC=$(run_hook rt-vault "$(payload_full edit-runner haiku medium x "$TMP/vault/notes")" HIMMEL_ROUTE_CLASS= "${NOVAULT[@]}" "${REPO_DEFS[@]}")
+assert_rc "with HIMMEL_ROUTE_CLASS set but empty, a Haiku edit-list call below an .obsidian folder is DENIED" 2 "$RC"
+assert_contains "the vault deny names the Sonnet replacement" "research (Sonnet at medium)" "$(errof rt-vault)"
+RC=$(run_hook rt-tree "$(payload_full edit-runner haiku medium x "$REPO_ROOT")" HIMMEL_ROUTE_CLASS= "${NOVAULT[@]}" "${REPO_DEFS[@]}")
+assert_rc "the same call in a himmel worktree is allowed" 0 "$RC"
+RC=$(run_hook rt-phi "$(payload_full edit-runner haiku medium x "$REPO_ROOT")" HIMMEL_ROUTE_CLASS=salus "${REPO_DEFS[@]}")
+assert_rc "an exported PHI class denies the Haiku edit-list call" 2 "$RC"
+
+echo "--- the router cannot run, or hangs"
+make_repo() {
+    mkdir -p "$1/scripts/hooks" "$1/scripts/guardrails"
+    cp "$HOOK" "$1/scripts/hooks/"
+    cp "$REPO_ROOT"/scripts/hooks/*.js "$1/scripts/hooks/"
+    [ ! -d "$REPO_ROOT/scripts/hooks/lib" ] || cp -R "$REPO_ROOT/scripts/hooks/lib" "$1/scripts/hooks/lib"
+    cp -R "$REPO_ROOT/scripts/lanes" "$1/scripts/lanes"
+    rm -rf "$1/scripts/lanes/bench" "$1/scripts/lanes/tests" "$1/scripts/lanes/srt-poc"
+    cp "$REPO_ROOT"/scripts/guardrails/egress-matrix-eval.mjs "$REPO_ROOT"/scripts/guardrails/egress-matrix.json "$REPO_ROOT"/scripts/guardrails/agent-model-policy.json "$1/scripts/guardrails/"
+}
+run_copy() {
+    local name="$1" repo="$2" json="$3"; shift 3
+    printf '%s' "$json" | env -u ROUTE_GUARD_OK -u HIMMEL_ROUTE_EFFORT_FIELD HIMMEL_ROUTE_LEDGER="$TMP/led-$name.jsonl" "$@" "$BASH_ABS" "$repo/scripts/hooks/guard-subagent-model.sh" >"$TMP/out-$name" 2>"$TMP/err-$name"
+    echo "$?"
+}
+unchecked_row() { jq -r 'select(.event == "unchecked") | [.tool_use_id, .session] | join(" ")' "$TMP/led-$1.jsonl" 2>/dev/null; }
+CALL="$(payload_full '' sonnet medium "$(RP research)")"
+make_repo "$TMP/r-gone"; rm -f "$TMP/r-gone/scripts/lanes/route.mjs"; rm -f "$TMP/led-gone.jsonl"
+RC=$(run_copy gone "$TMP/r-gone" "$CALL")
+assert_rc "a router that is missing allows the call" 0 "$RC"
+assert_contains "the stderr line says the check could not run" "route check could not run" "$(cat "$TMP/err-gone")"
+assert_contains "one unchecked row carries the tool_use_id" "toolu_test sess-test" "$(unchecked_row gone)"
+make_repo "$TMP/r-syn"; printf '\nthis is not javascript(\n' >> "$TMP/r-syn/scripts/lanes/route.mjs"; rm -f "$TMP/led-syn.jsonl"
+RC=$(run_copy syn "$TMP/r-syn" "$CALL")
+assert_rc "a router with a syntax error allows the call" 0 "$RC"
+assert_contains "the syntax-error call leaves an unchecked row" "toolu_test sess-test" "$(unchecked_row syn)"
+mkdir -p "$TMP/nonode"
+for tool in jq cat date mkdir mktemp dirname sed head grep tr sleep kill rm find awk basename wc; do ln -sf "$(command -v $tool)" "$TMP/nonode/$tool"; done
+rm -f "$TMP/led-nonode.jsonl"
+RC=$(run_copy nonode "$REPO_ROOT" "$CALL" PATH="$TMP/nonode")
+assert_rc "node absent from PATH allows the call" 0 "$RC"
+assert_contains "the no-node call leaves an unchecked row" "toolu_test sess-test" "$(unchecked_row nonode)"
+make_repo "$TMP/r-hang"; printf '#!/bin/sh\nsleep 30\n' > "$TMP/r-hang/scripts/guardrails/graphify-fence.sh"; chmod +x "$TMP/r-hang/scripts/guardrails/graphify-fence.sh"; rm -f "$TMP/led-hang.jsonl"
+t0=$(date +%s)
+RC=$(run_copy hang "$TMP/r-hang" "$(payload_full edit-runner haiku medium x "$TMP")" "${REPO_DEFS[@]}")
+t1=$(date +%s)
+assert_rc "a router call that hangs is stopped and the call is allowed" 0 "$RC"
+assert_rc "the hung call is stopped after about 10 s, not 30" 1 "$([ $((t1 - t0)) -ge 9 ] && [ $((t1 - t0)) -lt 25 ] && echo 1 || echo 0)"
+assert_contains "the hung call leaves one unchecked row" "toolu_test sess-test" "$(unchecked_row hang)"
+for lookup in A B C; do
+    make_repo "$TMP/r-ledger-$lookup"; rm -f "$TMP/r-ledger-$lookup/scripts/lanes/route.mjs"
+done
+want_a="$TMP/lk-a/route-ledger.jsonl"; rm -rf "$TMP/lk-a" "$TMP/lk-b" "$TMP/lk-c"
+RC=$(run_copy lk-a "$TMP/r-ledger-A" "$CALL" HIMMEL_ROUTE_LEDGER="$want_a")
+assert_rc "the HIMMEL_ROUTE_LEDGER lookup writes where route.mjs ledgerPath says" 1 "$(rows_in "$want_a")"
+RC=$(run_copy lk-b "$TMP/r-ledger-B" "$CALL" HIMMEL_ROUTE_LEDGER= HIMMEL_USAGE_STORE="$TMP/lk-b")
+assert_rc "the HIMMEL_USAGE_STORE lookup writes route-ledger.jsonl in the store" 1 "$(rows_in "$TMP/lk-b/route-ledger.jsonl")"
+RC=$(run_copy lk-c "$TMP/r-ledger-C" "$CALL" HIMMEL_ROUTE_LEDGER= HIMMEL_USAGE_STORE= HOME="$TMP/lk-c")
+assert_rc "the HOME lookup writes under .himmel/state/usage" 1 "$(rows_in "$TMP/lk-c/.himmel/state/usage/route-ledger.jsonl")"
+want_real=$(env HIMMEL_ROUTE_LEDGER= HIMMEL_USAGE_STORE= HOME="$TMP/lk-c" node --input-type=module -e "import('file://$REPO_ROOT/scripts/lanes/route.mjs').then((m) => console.log(m.ledgerPath()))")
+assert_contains "route.mjs ledgerPath agrees with the hook's HOME lookup" "$TMP/lk-c/.himmel/state/usage/route-ledger.jsonl" "$want_real"
+
+echo "--- the time row: no bank probe, a large ledger"
+mkdir -p "$TMP/slowbin"; printf '#!/bin/sh\ntouch "%s/bun-ran"\nsleep 12\n' "$TMP" > "$TMP/slowbin/bun"; chmod +x "$TMP/slowbin/bun"
+awk 'BEGIN { for (i = 0; i < 50000; i++) printf "{\"event\":\"ask\",\"key\":\"k%d\",\"route_id\":\"r%d\",\"rule\":\"H3\"}\n", i, i }' > "$TMP/led-big.jsonl"
+t0=$(date +%s)
+RC=$(run_hook rt-big "$(payload_full '' sonnet medium "$(RP research)")" HIMMEL_ROUTE_LEDGER="$TMP/led-big.jsonl" PATH="$TMP/slowbin:$PATH")
+t1=$(date +%s)
+assert_rc "with a 50,000-row ledger the hook allows the call" 0 "$RC"
+assert_rc "the hook answers in under 3 s" 1 "$([ $((t1 - t0)) -lt 3 ] && echo 1 || echo 0)"
+assert_rc "the bank probe stub never runs" 0 "$([ -e "$TMP/bun-ran" ] && echo 1 || echo 0)"
+
+echo "--- the hook and route.mjs find the same agent file"
+FF="$TMP/ff"; mkdir -p "$FF/proj/.claude/agents/sub" "$FF/home/.claude/agents"
+printf -- '---\nname: deep-agent\neffort: medium\n---\nbody\n' > "$FF/proj/.claude/agents/sub/deep-agent.md"
+printf -- '---\nname: renamed-agent\neffort: medium\n---\nbody\n' > "$FF/proj/.claude/agents/file-name.md"
+printf -- '---\neffort: medium\n---\nbody\n' > "$FF/home/.claude/agents/homey.md"
+for t in deep-agent renamed-agent homey; do
+    RC=$(run_hook ff-$t "$(payload_full "$t" haiku medium x)" CLAUDE_PROJECT_DIR="$FF/proj" HOME="$FF/home")
+    router_rc=0
+    env CLAUDE_PROJECT_DIR="$FF/proj" HOME="$FF/home" HIMMEL_ROUTE_LEDGER="$TMP/led-ff.jsonl" node "$REPO_ROOT/scripts/lanes/route.mjs" verify --helper --agent-type "$t" --route-line 'ROUTE: draft' --model sonnet --need-effort >/dev/null 2>&1 || router_rc=$?
+    assert_rc "the hook (a Haiku deny names the file's type) and route.mjs (a pin) both find $t" "2 0" "$RC $router_rc"
+done
+
+echo "--- the two hooks read the same marker lines"
+AGENT_GUARD="$SCRIPT_DIR/guard-agent-model.sh"
+marker_case() {
+    local label="$1" which="$2" want="$3" prompt="$4" got_a got_s out
+    rm -f "$TMP/led-mk.jsonl"
+    if [ "$which" = E ]; then
+        out=$(printf '%s' "$(payload_full judge fable high "$prompt")" | bash "$AGENT_GUARD" 2>&1)
+        case "$out" in *"without an escalation marker"*) got_a=0 ;; *) got_a=1 ;; esac
+        run_hook mk-e "$(payload_full judge opus high "$prompt")" HIMMEL_ROUTE_LEDGER="$TMP/led-mk.jsonl" >/dev/null
+        if [ "$(rows_in "$TMP/led-mk.jsonl")" = 0 ]; then got_s=1; else got_s=0; fi
+    else
+        if printf '%s' "$(payload_full judge-ro sonnet high "$prompt")" | bash "$AGENT_GUARD" >/dev/null 2>&1; then got_a=1; else got_a=0; fi
+        RC=$(run_hook mk-d "$(payload_full judge-ro sonnet high "$prompt")" HIMMEL_ROUTE_LEDGER="$TMP/led-mk.jsonl")
+        if [ "$RC" = 0 ]; then got_s=1; else got_s=0; fi
+    fi
+    assert_rc "$label: guard-agent-model.sh and guard-subagent-model.sh both count it as $want" "$want $want" "$got_a $got_s"
+}
+marker_case "a plain ESCALATION line" E 1 $'x\nESCALATION: one hard call needs taste'
+marker_case "an indented ESCALATION line" E 1 $'x\n   ESCALATION: indented reason here'
+marker_case "an ESCALATION line with a carriage return" E 1 $'x\nESCALATION: carriage return reason\r'
+marker_case "an ESCALATION mid-sentence" E 0 $'see ESCALATION: mid sentence'
+marker_case "an ESCALATION with an empty reason" E 1 $'x\nESCALATION:'
+marker_case "a plain DELTA-JUDGE line" D 1 $'x\nDELTA-JUDGE: 0123abcd'
+marker_case "an indented DELTA-JUDGE line" D 1 $'x\n  DELTA-JUDGE: 0123abcd'
+marker_case "a DELTA-JUDGE line with a carriage return" D 0 $'x\nDELTA-JUDGE: 0123abcd\r'
+marker_case "a DELTA-JUDGE mid-sentence" D 0 $'note DELTA-JUDGE: 0123abcd is fine'
+marker_case "a DELTA-JUDGE with a 6-hex head" D 0 $'x\nDELTA-JUDGE: 0123ab'
 
 echo ""
 echo "Results: $pass passed, $fail failed"

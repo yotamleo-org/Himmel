@@ -738,7 +738,10 @@ function verifyHelper(table, flags, deps) {
   if (need && result.ok && !present(given.effort)) {
     result = refused(table, 'no-effort', `this session offers the effort field; pass effort: ${result.route.effort}`, result.route.rule);
   }
-  return { ask, result };
+  const route = result.route;
+  const at = route.refusal ? -1 : table.ladder.indexOf(`${route.class}:${route.effort}`);
+  const nextRung = at >= 0 && at + 1 <= table.ladder.indexOf(route.top_rung) ? table.ladder[at + 1] : null;
+  return { ask, result: { ...result, kind: ask.kind, ...(nextRung ? { next_rung: nextRung } : {}) } };
 }
 
 export const stripFrontmatter = (text) => text.replace(/^---\r?\n(?:---|[\s\S]*?\r?\n---)[ \t]*(?:\r?\n|$)/, '');

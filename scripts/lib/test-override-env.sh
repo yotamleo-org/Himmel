@@ -93,6 +93,24 @@ EOF
   fi
 fi
 
+echo "== Case 4b: the route check's ROUTE_GUARD_OK is declared, and removing it from the list fails the row =="
+route_hook="$REPO/scripts/hooks/guard-subagent-model.sh"
+reads_declared=$(override_env_undeclared "$route_hook")
+if [ -z "$reads_declared" ] && grep -q 'ROUTE_GUARD_OK' "$route_hook"; then
+  pass "the helper hook reads ROUTE_GUARD_OK and every read is declared"
+else
+  fail "the helper hook's override reads are not all declared: '$reads_declared'"
+fi
+saved_list="$HIMMEL_OVERRIDE_ENV_OK_VARS"
+HIMMEL_OVERRIDE_ENV_OK_VARS="${HIMMEL_OVERRIDE_ENV_OK_VARS//ROUTE_GUARD_OK/}"
+reads_dropped=$(override_env_undeclared "$route_hook")
+HIMMEL_OVERRIDE_ENV_OK_VARS="$saved_list"
+if [ "$reads_dropped" = "ROUTE_GUARD_OK" ]; then
+  pass "removing ROUTE_GUARD_OK from the list makes the hook's read undeclared"
+else
+  fail "removing ROUTE_GUARD_OK from the list was not caught: '$reads_dropped'"
+fi
+
 echo "== Case 5: RED control -- a new FOO_BAR_OK read in a scratch hook copy is caught =="
 sb5=$(mktemp -d "${TMPDIR:-/tmp}/override-env-c5.XXXXXX") || sb5=""
 if [ -z "$sb5" ]; then
