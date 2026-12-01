@@ -90,7 +90,14 @@ echo "$lane $*" >> "$state/routes"
 fail_call() { echo "fake gh: simulated failure for $1" >&2; exit 1; }
 rate_limit() {
   case " $* " in *' --include '*)
-    if [ -f "$state/missing_reset" ]; then
+    if [ -f "$state/lane_retry_after" ]; then
+      printf 'HTTP/2 403\n'
+      case "$lane" in
+        main) printf 'Retry-After: 120\n' ;;
+        read) [ ! -f "$state/pool_longer_retry" ] || printf 'Retry-After: 180\n' ;;
+      esac
+      printf '\n{}\n'
+    elif [ -f "$state/missing_reset" ]; then
       printf 'HTTP/2 200\nx-ratelimit-reset: %s\n\n{}\nHTTP/2 403\n\n{}\n' "$(( $(date +%s) + 100 ))"
     else
       printf 'HTTP/2 403\nx-ratelimit-resource: search\nx-ratelimit-reset: %s\n' "$(( $(date +%s) + 2 ))"
@@ -142,6 +149,7 @@ if [ "$1" = api ]; then
   case "$2" in search/issues\?*)
     kind=issues
     case "$2" in *is%3Apr*) kind=prs ;; esac
+    if [ "$lane" = main ] && [ -f "$state/refuse_main_$kind" ]; then rate_limit "$@"; fi
     [ ! -f "$state/fail_search_$kind" ] || fail_call "search $kind"
     if [ "$lane" != main ] && [ -f "$state/pool_stall" ]; then echo 'pool read timed out' >&2; exit 124; fi
     slurp=0; filter=0; paginate=false; public=false; shared=false; include=false
@@ -396,6 +404,22 @@ out=$(run_watch "$state" 2>&1); rc=$?
 assert_eq 0 "$rc" "partial fallback does not invent a vanished item"
 assert_eq 2 "$(jq '.items | length' "$state/himmel-state/last_seen.json")" "partial fallback preserves the private baseline item"
 
+for visibility_case in other_kind main_retry; do
+  echo "== test: complete PR search reports a closure after $visibility_case =="
+  state=$(new_scratch)
+  base_world > "$state/world.json"
+  seed_baseline "$state"
+  base_world | jq '.prs = [] | .dispositions["acme/widget#12"] = {state:"MERGED", mergedAt:"2026-08-05T00:00:00Z"}' > "$state/world.json"
+  case "$visibility_case" in
+    other_kind) touch "$state/refuse_main_issues" ;;
+    main_retry) touch "$state/refuse_reads_once" ;;
+  esac
+  out=$(run_watch "$state" 2>&1); rc=$?
+  assert_eq 10 "$rc" "$visibility_case: report changed"
+  assert_has "$(cat "$(report_path "$state")" 2>/dev/null)" '(merged)' "$visibility_case: PR closure reported"
+  assert_eq 1 "$(jq '.items | length' "$state/himmel-state/last_seen.json")" "$visibility_case: closed PR removed from baseline"
+done
+
 echo "== test: pool fallback explicitly excludes pool-visible private items =="
 state=$(new_scratch)
 base_world | jq '.prs[0].private = true | .pr_views["acme/widget#12"].private = true' > "$state/world.json"
@@ -411,6 +435,26 @@ touch "$state/refuse_main_once" "$state/pool_stall"
 out=$(run_watch "$state" 2>&1); rc=$?
 assert_eq 10 "$rc" "main retry survives unrelated pool failure"
 assert_eq 1 "$(cat "$state/waits" 2>/dev/null | wc -l | tr -d ' ')" "main refusal still waits once"
+
+for retry_case in headerless_pool pool_longer_retry; do
+  echo "== test: longest refused lane Retry-After survives $retry_case =="
+  state=$(new_scratch)
+  base_world > "$state/world.json"
+  touch "$state/refuse_reads_once" "$state/lane_retry_after"
+  minimum=120
+  if [ "$retry_case" = pool_longer_retry ]; then
+    touch "$state/pool_longer_retry"
+    minimum=180
+  fi
+  out=$(run_watch "$state" 2>&1); rc=$?
+  assert_eq 10 "$rc" "$retry_case: report completes"
+  waited=$(cat "$state/waits" 2>/dev/null)
+  if [ "${waited:-0}" -ge "$minimum" ] 2>/dev/null; then
+    pass "$retry_case: longest refusal controls the wait"
+  else
+    fail "$retry_case: waited ${waited:-nothing}s, expected at least ${minimum}s"
+  fi
+done
 
 for header_case in retry_after_zero missing_reset; do
   echo "== test: refused response header $header_case =="

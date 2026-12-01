@@ -103,13 +103,33 @@ STATE_FILE="$STATE_DIR/last_seen.json"
 export GHQ_GH_CMD="$GH_BIN"
 
 _ghr_run() {
-    local t="${GH_READ_TIMEOUT:-120}"
+    local t="${GH_READ_TIMEOUT:-120}" rc=0
+    local -a command=("$GH_BIN" "$@")
     case "$t" in ''|*[!0-9]*) t=120 ;; esac
     if [ "$t" -gt 0 ] && [ -n "${_TIMEOUT_BIN:-}" ]; then
-        "$_TIMEOUT_BIN" --foreground "$t" "$GH_BIN" "$@"
-    else
-        "$GH_BIN" "$@"
+        command=("$_TIMEOUT_BIN" --foreground "$t" "${command[@]}")
     fi
+    if [ -z "${search_retry_file:-}" ]; then
+        "${command[@]}"
+        return $?
+    fi
+
+    "${command[@]}" >"$TMP/search-response" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        awk '
+            /^HTTP\// { delay = -1; headers = ($2 >= 400); next }
+            /^\r?$/ { headers = 0 }
+            headers && tolower($0) ~ /^retry-after:/ {
+                sub(/^[^:]*:[ \t]*/, "")
+                sub(/[[:space:]]+$/, "")
+                if ($0 ~ /^[0-9]+$/ && $0 + 0 <= 3700 && $0 + 0 > delay)
+                    delay = $0 + 0
+            }
+            END { if (delay >= 0 && delay != "") print delay }
+        ' "$TMP/search-response" >>"$search_retry_file"
+    fi
+    cat "$TMP/search-response"
+    return "$rc"
 }
 gh_read_init
 
@@ -142,8 +162,8 @@ watch_wait() {
         :
     elif [ "$bucket" = search ]; then
         reset=$(awk -F': *' '/^HTTP\// {r=""; split($0, status, " "); refused=(status[2] >= 400)} refused && tolower($1)=="x-ratelimit-reset" {gsub(/\r/, "", $2); r=$2} END {print r}' "$TMP/read.out")
-        retry_after=$(awk -F': *' '/^HTTP\// {r=""; split($0, status, " "); refused=(status[2] >= 400)} refused && tolower($1)=="retry-after" {gsub(/\r/, "", $2); r=$2} END {print r}' "$TMP/read.out")
-        case "$retry_after" in ''|*[!0-9]*) ;; *) reset=$((now + 10#$retry_after)) ;; esac
+        retry_after=$(awk 'NR == 1 || $1 > max { max = $1 + 0 } END { if (NR) print max }' "$search_retry_file")
+        [ -z "$retry_after" ] || reset=$((now + retry_after))
     else
         if [ "$route" != main ]; then
             [ -z "$_GHR_TOK" ] || token="read"
@@ -163,8 +183,13 @@ watch_wait() {
 
 watch_gh() {
     local route="$1" bucket="$2" rc=0 attempt gate_bucket="$2" GH_READ_USED_FILE="$TMP/read.used" main_rc
+    local search_retry_file=""
     shift 2
     : > "$GH_READ_USED_FILE"
+    if [ "$route" = search ]; then
+        search_retry_file="$TMP/search-retry-after"
+        : > "$search_retry_file"
+    fi
     for attempt in 1 2; do
         rc=0
         if [ "$attempt" -eq 1 ] && ! watch_gate "$route" "$bucket"; then
@@ -182,12 +207,15 @@ watch_gh() {
             cp "$TMP/read.out" "$TMP/search-main.out" || return 1
             cp "$TMP/read.err" "$TMP/search-main.err" || return 1
             main_rc="$rc"
-            if [ ! -f "$TMP/public-only" ]; then
-                echo 'WARN upstream-watch: main search refused; falling back to a public-only upstream list' >&2
-                : > "$TMP/public-only"
-            fi
             rc=0
             GH_READ_NO_MAIN_FALLBACK=1 gh_read "$1" "${2}%20is%3Apublic" "${@:3}" >"$TMP/read.out" 2>"$TMP/read.err" || rc=$?
+            if [ "$rc" -eq 0 ]; then
+                : > "$TMP/public-only-$WATCH_SEARCH_KIND"
+                if [ ! -f "$TMP/public-only-warned" ]; then
+                    echo 'WARN upstream-watch: main search refused; falling back to a public-only upstream list' >&2
+                    : > "$TMP/public-only-warned"
+                fi
+            fi
             if [ "$rc" -ne 0 ] && ghq_is_rate_limited "$(cat "$TMP/search-main.err")" \
                 && ! ghq_is_rate_limited "$(cat "$TMP/read.err")"; then
                 cat "$TMP/read.err" >&2
@@ -247,7 +275,7 @@ run_gh_search() {
     err="$TMP/search-$kind.err"
     [ "$kind" != prs ] || type="pr"
     query=$(jq -rn --arg q "author:$ME is:open is:$type" '$q | @uri')
-    if ! out=$(watch_gh search search api "search/issues?per_page=100&q=$query" --paginate --include 2>"$err"); then
+    if ! out=$(WATCH_SEARCH_KIND="$kind" watch_gh search search api "search/issues?per_page=100&q=$query" --paginate --include 2>"$err"); then
         echo "ERR upstream-watch: gh search $kind failed — instrument failure:" >&2
         cat "$err" >&2
         exit 2
@@ -414,9 +442,12 @@ if [ -s "$CURRENT_JSONL" ]; then
 else
     CURRENT_SNAPSHOT="{}"
 fi
-if [ -f "$TMP/public-only" ]; then
-    CURRENT_SNAPSHOT=$(jq -n --argjson old "$OLD_ITEMS" --argjson cur "$CURRENT_SNAPSHOT" '$old + $cur')
-fi
+for search_kind in pr issue; do
+    if [ -f "$TMP/public-only-${search_kind}s" ]; then
+        CURRENT_SNAPSHOT=$(jq -n --arg kind "$search_kind" --argjson old "$OLD_ITEMS" --argjson cur "$CURRENT_SNAPSHOT" \
+            '($old | with_entries(select(.value.kind == $kind))) + $cur')
+    fi
+done
 
 # --- delta detection -----------------------------------------------------------
 DELTA_INFO=$(jq -n --argjson cur "$CURRENT_SNAPSHOT" --argjson old "$OLD_ITEMS" '
