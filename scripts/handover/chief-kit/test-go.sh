@@ -363,7 +363,7 @@ rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/h
 [ "$rc" -ne 0 ] && echo "ok - 3572: configured root missing -> non-zero ($rc)" || { echo "FAIL - 3572: configured root missing -> rc=0 (GO written where the gate cannot see it)"; fails=$((fails+1)); }
 check "3572: configured root missing -> nothing under the repo stub" "$(find "$S10/handovers" -type f | wc -l | tr -d ' ')" "0"
 
-printf 'HANDOVER_DIR=%s\n' "$tmp/PLACEHOLDER-NOT-A-DIR" > "$S10/.env"
+printf 'HANDOVER_DIR=%s\n' "$tmp/PLACEHOLDER-NOT-A-DIR" > "$S10/.env" || { echo "FAIL: invalid configured root fixture" >&2; exit 1; }
 rc=0; out=$(cd "$S10" && env -u HANDOVER_DIR -u HIMMEL_REPO bash "$S10/scripts/handover/chief-kit/go.sh" --contract yes 77 "$SHA" 2>&1) || rc=$?
 check "invalid configured root: exit 1" "$rc" "1"
 contains "invalid configured root: resolver names the key" "$out" "HANDOVER_DIR is set but is not a directory"
