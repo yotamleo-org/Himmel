@@ -5,6 +5,7 @@ REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 SUT="$REPO/scripts/lib/usage-preflight.sh"
 PASS=0; FAIL=0
 W="$(mktemp -d -t bank-preflight.XXXXXX)"; trap 'rm -rf "$W"' EXIT
+cd "$W" || exit 1
 unset FLEET_LAUNCH_WORKER_INTENT FLEET_LAUNCH_ATTEMPT FLEET_LAUNCH_DOC FLEET_LAUNCH_MANIFEST \
   HIMMEL_CONSOLE_LEG WORKER_SESSION_PROFILE WORKER_SESSION_DOC WORKER_SESSION_ATTEMPT_ID \
   CLAUDE_ACCOUNT_CONFIG CLAUDE_CONFIG_DIR CADENCE_USAGE_BURST_CAP
@@ -20,6 +21,7 @@ export CADENCE_USAGE_MAX_PCT=85 CADENCE_USAGE_MAX_AGE=600
 # these cases test) — the fleet cap gets its own dedicated cases further
 # down, with a real stub feeding FLEET_PS_CMD.
 NO_FLEET="$W/no-fleet-ps.sh"; printf '%s\n' '#!/usr/bin/env bash' 'true' > "$NO_FLEET"; chmod +x "$NO_FLEET"
+export CADENCE_USAGE_STATUS_CMD="$NO_FLEET"
 
 # hermetic identity so every fixture below can stamp the SAME
 # matching account hash -- this suite is about verdict logic, not identity,
@@ -143,7 +145,7 @@ check "explicit CLAUDE_ACCOUNT_CONFIG wins over CLAUDE_CONFIG_DIR -> PROCEED" PR
 check "explicit CLAUDE_ACCOUNT_CONFIG wins over a matching CLAUDE_CONFIG_DIR -> BANK-UNKNOWN" BANK-UNKNOWN \
  "$(CLAUDE_ACCOUNT_CONFIG="$W/cfg-b/.claude.json" CLAUDE_CONFIG_DIR="$W/cfg-a" cfg_verdict)"
 
-home_unset_out=$(env -u HOME -u CADENCE_USAGE_LEDGER CADENCE_USAGE_CACHE="$W/gone-home.json" \
+home_unset_out=$(env -u HOME CADENCE_USAGE_LEDGER="$W/ledger.jsonl" CADENCE_USAGE_CACHE="$W/gone-home.json" \
   CADENCE_USAGE_SKIP_REFRESH=1 FLEET_PS_CMD="$NO_FLEET" bash "$SUT" </dev/null 2>/dev/null)
 home_unset_rc=$?
 case "$home_unset_out" in
@@ -1254,8 +1256,15 @@ check "burst: later history changes the next verdict -> PROCEED" PROCEED "$(burs
 check "burst: later history leaves the original baseline in the receipt" true \
   "$(sed -n "${burst_receipt_line}p" "$W/burst-ledger.jsonl" | jq '.burst_base == 8.5')"
 check "burst: cap from the environment is honoured -> PROCEED" PROCEED "$(CADENCE_USAGE_BURST_CAP=12 burst_verdict null 20 10)"
+check "burst: explicit off lets a degraded burst through -> PROCEED" PROCEED \
+  "$(CADENCE_USAGE_BURST_CAP=off burst_verdict null 20 10)"
+check "burst: invalid cap keeps the default brake -> SKIPPED-BANK" SKIPPED-BANK \
+  "$(CADENCE_USAGE_BURST_CAP=-1 burst_verdict null 20 10)"
+check "burst: invalid cap warns with the value and default" 1 \
+  "$(grep -cF 'warning: invalid CADENCE_USAGE_BURST_CAP=-1, using default 3' "$W/err.log")"
 
-check "burst: unrelated ceiling refusal -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 100 10)"
+check "burst: off still enforces the weekly ceiling -> SKIPPED-BANK" SKIPPED-BANK \
+  "$(CADENCE_USAGE_BURST_CAP=off burst_verdict null 100 10)"
 check "burst: unrelated ceiling refusal omits the baseline" false \
   "$(tail -1 "$W/burst-ledger.jsonl" | jq 'has("burst_base")')"
 
