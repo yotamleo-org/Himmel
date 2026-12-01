@@ -164,31 +164,48 @@ case "$args" in
         for dir in "${STUB_MANIFEST_DIR:-/nonexistent}"/shell-unit-manifest-* "${STUB_JS_MANIFEST_DIR:-/nonexistent}/$id"/js-suite-manifest-*; do
             [ -d "$dir" ] || continue
             n=$((n + 1))
-            printf '%s\t%s\n' "$n" "${dir##*/}"
-        done
-        exit 0 ;;
+            jq -nc --argjson id "$n" --arg name "${dir##*/}" --arg expired "${STUB_EXPIRED_ARTIFACT:-}" \
+                '{id:$id,name:$name,expired:($name == $expired)}'
+        done | jq -s '{artifacts:.}' | jq -r "${args#*--jq }" ;;
     "run download "*)
         [ -z "${STUB_DL_STARTED:-}" ] || : > "$STUB_DL_STARTED"
         [ -z "${STUB_DL_SLEEP:-}" ] || sleep "$STUB_DL_SLEEP"
         d="${args#* -D }"; d="${d%% *}"
         case "$args" in
-            *" -n js-suite-manifest-"*)
-                [ -z "${STUB_JS_DL_FAIL:-}" ] || { echo "HTTP 502" >&2; exit 1; }
-                id="${args#run download }"; id="${id%% *}"
-                name="${args#* -n }"; name="${name%% *}"
-                cp -R "$STUB_JS_MANIFEST_DIR/$id/$name"/. "$d"/ ;;
-            *)
-                [ -z "${STUB_DL_FAIL:-}" ] || { echo "HTTP 500" >&2; exit 1; }
-                name="${args#* -n }"; name="${name%% *}"
-                if [ "$name" = "${STUB_DL_SHARD:-}" ]; then
-                    if [ ! -e "$STUB_DL_ONCE" ]; then
-                        [ -z "$STUB_DL_ONCE" ] || touch "$STUB_DL_ONCE"
-                        echo 'HTTP 503: Egress is over the account limit' >&2
-                        exit 1
-                    fi
+            *" -p "*) pattern="${args#* -p }"; bulk=yes ;;
+            *) pattern="${args#* -n }"; bulk=no ;;
+        esac
+        pattern="${pattern%% *}"
+        id="${args#run download }"; id="${id%% *}"
+        case "$pattern" in
+            js-suite-manifest-*) root="${STUB_JS_MANIFEST_DIR:-/nonexistent}/$id"; fail="${STUB_JS_DL_FAIL:-}"; err='HTTP 502' ;;
+            *) root="${STUB_MANIFEST_DIR:-/nonexistent}"; fail="${STUB_DL_FAIL:-}"; err='HTTP 500' ;;
+        esac
+        found=no
+        for dir in "$root"/$pattern; do
+            [ -d "$dir" ] || continue
+            name="${dir##*/}"
+            [ "$name" != "${STUB_EXPIRED_ARTIFACT:-}" ] || continue
+            found=yes
+            target="$d"
+            [ "$bulk" = no ] || target="$d/$name"
+            if [ -n "$fail" ]; then
+                [ "$bulk" = no ] || printf 'error downloading %s: ' "$name" >&2
+                echo "$err" >&2
+                exit 1
+            fi
+            if [ "$name" = "${STUB_DL_SHARD:-}" ] && [ ! -e "$STUB_DL_ONCE" ]; then
+                [ -z "$STUB_DL_ONCE" ] || touch "$STUB_DL_ONCE"
+                if [ "$bulk" = yes ]; then
+                    mkdir -p "$target" && cp -R "$dir"/. "$target"/ || exit 1
+                    printf 'error downloading %s: ' "$name" >&2
                 fi
-                cp -R "$STUB_MANIFEST_DIR/$name"/. "$d"/ ;;
-        esac ;;
+                echo 'HTTP 503: Egress is over the account limit' >&2
+                exit 1
+            fi
+            mkdir -p "$target" && cp -R "$dir"/. "$target"/ || exit 1
+        done
+        [ "$found" = yes ] || { echo 'no valid artifacts found' >&2; exit 1; } ;;
     "api --paginate repos/"*"/actions/runs/"*"/jobs"*)
         [ -z "${STUB_JOBS_FAIL:-}" ] || { echo "HTTP 502" >&2; exit 1; }
         printf '%s\n' "${STUB_JOBS:-success|lanes-and-trust-suites
@@ -450,7 +467,7 @@ run() {
         *) set -- ${RUN_FLAGS:-} "$PR" "$SHA" ;;
     esac
     (cd "${RUN_CWD:-$REPO}" && env -u TICKET_ID_PATTERN \
-        JIRA_PROJECT_KEY=HIMMEL HOME="${RUN_HOME:-$HOME}" HIMMELCTL_CACHE_DIR="${RUN_LAUNCH_CACHE:-$tmp/launch-cache}" \
+        JIRA_PROJECT_KEY=HIMMEL HOME="${RUN_HOME-$HOME}" HIMMELCTL_CACHE_DIR="${RUN_LAUNCH_CACHE:-$tmp/launch-cache}" \
         HIMMEL_REPO="${RUN_HIMMEL_REPO-$REPO}" STUB_NWO_BY_CWD="${STUB_NWO_BY_CWD:-}" \
         STUB_NWO="$NWO" \
         STUB_HEAD="${STUB_HEAD:-$SHA}" STUB_MSS="${STUB_MSS:-CLEAN}" \
@@ -471,8 +488,8 @@ run() {
         STUB_DEFAULT_BRANCH_FAIL="${STUB_DEFAULT_BRANCH_FAIL:-}" \
         STUB_GH_RL="${STUB_GH_RL:-}" HIMMEL_QUOTA_DIR="${RUN_QUOTA_DIR:-$tmp/quota}" \
         STUB_MANIFEST_DIR="${STUB_MANIFEST_DIR:-}" STUB_DL_FAIL="${STUB_DL_FAIL:-}" STUB_DL_SLEEP="${STUB_DL_SLEEP:-}" STUB_DL_STARTED="${STUB_DL_STARTED:-}" \
-        STUB_DL_SHARD="${STUB_DL_SHARD:-}" STUB_DL_ONCE="${STUB_DL_ONCE:-}" \
-        READY_CHECK_MANIFEST_CACHE_DIR="${READY_CHECK_MANIFEST_CACHE_DIR:-$tmp/manifest-cache-$BASHPID}" \
+        STUB_DL_SHARD="${STUB_DL_SHARD:-}" STUB_DL_ONCE="${STUB_DL_ONCE:-}" STUB_EXPIRED_ARTIFACT="${STUB_EXPIRED_ARTIFACT:-}" \
+        READY_CHECK_MANIFEST_CACHE_DIR="${s17_fixture_cache:-$tmp/manifest-cache-$BASHPID}" \
         STUB_JS_MANIFEST_DIR="${STUB_JS_MANIFEST_DIR:-}" STUB_JS_DL_FAIL="${STUB_JS_DL_FAIL:-}" STUB_JOBS="${STUB_JOBS:-}" STUB_JOBS_FAIL="${STUB_JOBS_FAIL:-}" \
         STUB_RUN_SLEEP="${STUB_RUN_SLEEP:-}" STUB_RUN_HEAD_SHA="${STUB_RUN_HEAD_SHA:-}" STUB_RUN_CONC="${STUB_RUN_CONC:-}" \
         READY_CHECK_ITEM19_BOUND="${READY_CHECK_ITEM19_BOUND:-}" \

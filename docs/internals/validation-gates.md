@@ -429,17 +429,24 @@ The JS manifests are downloaded only when some suite still needs CI proof after 
 and then the run's jobs are read (`gh api .../actions/runs/<run>/jobs`). A JS artifact
 `js-suite-manifest-<job>` belongs to the job whose name is `<job>` or `<job> (<matrix values>)`, or, for a matrix
 artifact `js-suite-manifest-<job>-<value>`, `<job> (<value>[, ...])`. A manifest whose job is not `success`, or
-is not in the list, proves nothing, and its suites read `CI job <job> did not succeed`. A JS
-download that fails for any reason other than `no valid artifacts found`, or a jobs list that cannot be read,
-FAILs item 19. Under the verdict, PASS or FAIL, `note: from JS manifests: <paths>` names every suite a JS
-manifest proved.
+is not in the list, proves nothing, and its suites read `CI job <job> did not succeed`.
+An empty JS manifest supplies no suite evidence. An unreadable jobs list fails item 19.
+Under the verdict, `note: from JS manifests: <paths>` names every suite a JS manifest proved.
 
-Who can fake a CI line: item 19 reads one only from the artifacts of the run it picked, and takes the head
-from the run through the API, never from the file.
+Each download phase shares the existing 30-second budget between the artifact inventory, one pattern
+download, and named retries for missing or incomplete eligible artifacts. A cold download overlaps
+the inventory read with the pattern download. Expired artifacts supply no evidence. An eligible
+manifest that is still missing after retry fails item 19 and names the artifact.
+
+Item 19 checks the selected run's head through the API. It can reuse a local manifest keyed by
+repository, run ID, head SHA, artifact ID, and expected filename. The cache is disabled when
+`HOME` is unset or empty. The reader rejects symlinked directories and directories owned by another
+user within the cache's local ownership boundary.
 
 | Route | Result |
 |---|---|
-| A worker uploads an artifact or writes a local file | Not read: an upload needs a running job's token, and item 19 reads CI proof only from the run's artifacts |
+| A worker uploads an artifact outside the selected run or writes a file outside an eligible cache entry | An upload requires a running job's token. Item 19 considers the selected run's current artifact inventory and the matching cache entries |
+| A process running under the station account forges a matching manifest cache entry | **Open**, ceiling row C-1385. Item 19 does not compare the cached bytes to GitHub's artifact digest |
 | A manifest from an older head | That run's `head_sha` differs, so item 19 refuses it |
 | A `workflow_dispatch` run on the branch | Its aggregator is `shell-unit (dispatch verify) (...)`, which the pick never selects |
 | A PR edits `ci.yml`, a CI script, the JS reporter or writer, `check-hook-lib-suites.sh` or the reader | Trust paths (`scripts/ci/ci-trust-paths.txt`, read from main): the merge needs a trust-reviewed GO |
