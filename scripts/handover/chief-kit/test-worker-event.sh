@@ -1042,6 +1042,16 @@ check "21k a proof worker by its wrap tail writes no wrap step" "$(owed21 'map(s
 doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — the proof HIMMEL-21 asked for is owed'
 run21 "WRAPPED N6021"
 check "21k control: prose that mentions a proof still writes the step" "$(owed21 'map(select(.kind == "step")) | length')" 1
+doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — design leg; the sibling doc reads WRAPPED — proof HIMMEL-21'
+run21 "WRAPPED N6021"
+check "21k control: a quoted proof tail inside an ordinary wrap still writes the step" "$(owed21 'map(select(.kind == "step")) | length')" 1
+
+doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
+printf '%s\n' 'WRAPPED N6021' > "$W/msg"
+PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21" flock -o "$D21" timeout 5 bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" >/dev/null 2>&1
+check "21l while another wrap holds the bucket, this one checks and writes nothing" "$(owed21 'length')" none
+run21 "WRAPPED N6021"
+check "21l once the bucket is free it writes the step" "$rc/$(owed21 'length')" "0/1"
 
 doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: spec sha256 abcdef0123456789, the operator signs this one' '- 10:10 WRAPPED — design leg'
 run21 "WRAPPED N6021"

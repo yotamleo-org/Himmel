@@ -222,8 +222,10 @@ acknowledgement: it is the debt. The waiter prints `WAKE owed-actions` for them;
 `<inbox>.wait.notify` file is the only re-wake clock (a new id wakes at once, an
 unchanged list again after `CHIEF_WAIT_NOTIFY_REWAKE_MIN`, default 60 minutes). A
 proof wake still writes its brief, `<bucket>/proof-wakes/<KEY>-<row-id>.md`. The
-stream service reads ledger rows, not this line, so a stream chief learns of a
-past-due step from the `owed=` rise.
+stream service reads ledger rows, not this line: a stream chief learns of a past-due
+step when the `ACTION owed-stale` count rises (`WAKE tick changed=owed`), and gets no
+wake yet for a step with a missing or invalid date or for a `kind: proof` row reaching
+its window date, so stream mode stays unactivated until it does.
 
 Readiness and operator reminders are still notification rows: `kind=ruling`,
 `action=notify`, with `actor`, `event` (`readiness-d24h`, `operator-digest`),

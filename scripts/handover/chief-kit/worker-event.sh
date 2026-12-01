@@ -311,7 +311,7 @@ owe_next_step() {
     results="$(awk '/^## Results/ { r = 1; next } r && /^- /' "$worker")"
     [ -z "$(sed -n '/^## Results/q; /^> \*\*Proof leg:\*\* ./p' < "$worker")" ] || return 0
     { grep -F 'WRAPPED' <<< "$results" | tail -n 1; printf '%s\n' "$line"; } \
-        | grep -E 'WRAPPED(\*\*)?[[:space:]]*(—|-|:)?[[:space:]]*proof[[:space:]]+[A-Z][A-Z0-9]*-[0-9]+' >/dev/null && return 0
+        | grep -E '^(-[[:space:]]+([0-9]{1,2}:[0-9]{2}[[:space:]]+)?)?((N[0-9]+[a-z]*|[A-Z][A-Z0-9]*-[0-9]+)[[:space:]]+)*(\*\*)?WRAPPED(\*\*)?[[:space:]]*(—|-|:)?[[:space:]]*proof[[:space:]]+[A-Z][A-Z0-9]*-[0-9]+' >/dev/null && return 0
     local mirror="${PROOF_MIRROR_DIR:-$HOME/.himmel/state/jira-mirror/${key%%-*}}/$key.md"
     if [ -r "$mirror" ] && awk '/^---$/ { if (++n == 2) exit; next } n == 1 && /^status(Category)?: "Done"$/ { f = 1 } END { exit !f }' "$mirror"; then
         return 0
@@ -340,7 +340,7 @@ owe_next_step() {
         || { printf '%s' "$out"; return 1; }
 }
 if [ "$marker" = WRAPPED ] && [ -r "$worker" ]; then
-    owe_out="$(owe_next_step)" || escalate "next-step-owe-failed $(printf '%s' "$owe_out" | tr '\n' ' ')"
+    owe_out="$(exec 9< "$(dirname "$DOC")" && { flock -w 30 9 || { echo 'bucket lock busy'; exit 1; }; } && owe_next_step)" || escalate "next-step-owe-failed $(printf '%s' "$owe_out" | tr '\n' ' ')"  # prim-ok: flock on the bucket directory leaves no lock file in the state bucket; this kit script is Linux-only
 fi
 
 if [ "$marker" = WRAPPED ] && [ -r "$worker" ] \
