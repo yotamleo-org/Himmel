@@ -483,6 +483,22 @@ EOF
     3|4) ;;
     *) echo "T3-WAITING-UNREAD rc=$t3w_rc" ;;
 esac
+. "$HERE/../../lib/context-defaults-switch.sh"
+if ! context_defaults_off; then
+    t3ctx_tmo="${RELAY_BATCH_T3_CTX_TIMEOUT:-5}"
+    case "$t3ctx_tmo" in ''|*[!0-9]*) t3ctx_tmo=5 ;; esac
+    [ "$t3ctx_tmo" -gt 0 ] || t3ctx_tmo=5
+    t3ctx_rc=0
+    t3ctx_out="$(timeout -k 2 "$t3ctx_tmo" bash "${RELAY_BATCH_T3_CTX:-$HERE/../../t3/thread-context-table.sh}" --doc "$doc" --over-limit </dev/null)" || t3ctx_rc=$?  # gnu-ok: Linux-only kit
+    case "$t3ctx_rc" in
+        0)
+            while IFS= read -r row; do
+                [ -z "$row" ] || printf 'T3-CTX %s\n' "$row"
+            done <<< "$t3ctx_out"
+            ;;
+        124|137|2) printf 'T3-CTX-SKIPPED rc=%s\n' "$t3ctx_rc" ;;
+    esac
+fi
 if [ -n "$t3w_suffix" ]; then
     echo "RELAYED $sent of $total t3-waiting=$t3w_suffix"
 else

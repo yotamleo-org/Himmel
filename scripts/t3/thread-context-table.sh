@@ -1,0 +1,236 @@
+#!/usr/bin/env bash
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 2
+project="$(bash "$HERE/thread-list.sh" --project)" || exit 2
+exec python3 - "$HERE/../lanes/plugin-profiles.json" "$project" "$@" <<'PY'
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+THREADS = "orchestration_v2_projection_threads"
+PROVIDERS = "orchestration_v2_projection_provider_threads"
+TURNS = "orchestration_v2_projection_provider_turns"
+VISIBLE = "t.deleted_at IS NULL AND t.thread_id NOT LIKE 'import:%'"
+WORKER_PROFILES = {
+    "worker-impl", "worker-eval", "worker-docs", "worker-bus", "worker-vm", "worker-e2e",
+}
+ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9:._-]{0,127}")
+TICKET = re.compile(r"(?<!\w)[A-Z][A-Z0-9_]*-[0-9]+(?!\w)")
+FIELDS = ("ticket", "thread_id", "provider_thread_id", "driver", "instance_id",
+          "model", "role", "used_tokens", "limit", "threshold", "turns", "reread_tokens", "settled")
+
+
+def literal(value):
+    return "CAST(X'" + value.encode().hex() + "' AS TEXT)"
+
+
+def ids(values):
+    return ", ".join(map(literal, values))
+
+
+def query(sql):
+    result = subprocess.run(
+        [sqlite, "-readonly", "-cmd", ".timeout 2000", "-json", str(db), sql],
+        capture_output=True, text=True, check=True,
+    )
+    return json.loads(result.stdout or "[]")
+
+
+def details(where):
+    return query(f"""
+WITH selected AS (
+  SELECT t.* FROM {THREADS} t WHERE {VISIBLE} AND ({where})
+), totals AS (
+  SELECT pt.provider_thread_id, MAX(pt.ordinal) AS last_ordinal, COUNT(pt.provider_turn_id) AS turns,
+         SUM(COALESCE(pt.payload_json ->> '$.turnTokenUsage.cachedInputTokens', 0)) AS reread,
+         SUM(CASE WHEN pt.payload_json ->> '$.turnTokenUsage.usageStatus' = 'unavailable'
+                  THEN 1 ELSE 0 END) AS unavailable
+  FROM (SELECT DISTINCT active_provider_thread_id FROM selected) t
+  JOIN {TURNS} pt ON pt.provider_thread_id = t.active_provider_thread_id
+  GROUP BY pt.provider_thread_id
+)
+SELECT t.thread_id, t.title, t.updated_at, t.active_provider_thread_id AS provider_thread_id,
+       COALESCE(pth.driver, pth.provider) AS driver,
+       COALESCE(pth.provider_instance_id, t.payload_json ->> '$.providerInstanceId', pth.provider) AS instance_id,
+       CASE WHEN t.archived_at IS NOT NULL OR t.payload_json ->> '$.settledOverride' = 'settled'
+                 OR (t.payload_json ->> '$.settledOverride' IS NULL
+                     AND t.payload_json ->> '$.settledAt' IS NOT NULL)
+            THEN 1 ELSE 0 END AS settled,
+       COALESCE(last.payload_json ->> '$.tokenUsage.usedTokens',
+                pth.payload_json ->> '$.contextUsage.usedTokens', 0) AS used_tokens,
+       last.payload_json ->> '$.tokenUsage.autoCompactThreshold' AS threshold,
+       COALESCE(last.payload_json ->> '$.model', t.payload_json ->> '$.modelSelection.model', 'unknown') AS model,
+       COALESCE(totals.turns, 0) AS turns,
+       CASE WHEN totals.turns = totals.unavailable THEN 'unavailable' ELSE COALESCE(totals.reread, 0) END AS reread_tokens
+FROM selected t
+LEFT JOIN {PROVIDERS} pth ON pth.provider_thread_id = t.active_provider_thread_id
+LEFT JOIN totals ON totals.provider_thread_id = t.active_provider_thread_id
+LEFT JOIN {TURNS} last ON last.provider_thread_id = totals.provider_thread_id AND last.ordinal = totals.last_ordinal
+ORDER BY t.updated_at DESC, t.thread_id
+""")
+
+
+def fleet_ids(doc):
+    manifest = doc.with_suffix(".fleet.json")
+    if not manifest.exists():
+        return set()
+    fleet = json.loads(manifest.read_text())
+    workers = fleet.get("workers")
+    if workers is None:
+        workers = fleet.get("legs", [])
+    return {thread for row in workers if isinstance(thread := row.get("t3_thread"), str)
+            and thread != "pending" and ID.fullmatch(thread)}
+
+
+def role_for(row, profiles, chief_titles, owned):
+    title = row["title"].strip()
+    instance = row["instance_id"] or ""
+    driver = row["driver"]
+    profile = instance.removeprefix("claudeAgent_") if instance.startswith("claudeAgent_") else ""
+    if profile not in profiles:
+        profile = ""
+    if re.search(r"-(chief|console)$", title, re.I) or title in chief_titles or profile == "chief":
+        return "chief"
+    if re.search(r"(^|[^a-z0-9])coordinator([^a-z0-9]|$)", title, re.I):
+        return "coordinator"
+    if instance == "antigravity_design" or profile == "design":
+        return "design"
+    if driver == "claudeAgent":
+        if not row["model"].startswith("claude-haiku-") and (
+            profile in WORKER_PROFILES or (instance == "claudeAgent" and row["thread_id"] in owned)
+        ):
+            return "claude_worker"
+        return "claude_standard"
+    return {"codex": "codex_worker", "antigravity": "antigravity_worker", "grok": "grok_worker"}.get(driver, "default")
+
+
+def save_cache(path, rows):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as handle:
+        temp = Path(handle.name)
+    try:
+        temp.write_text(json.dumps({"db": str(db.resolve()), "rows": rows}))
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def project_rows(project):
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    cache = Path(os.environ.get("T3_CTX_CACHE") or state / "himmel/t3-context-cache.json")
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    scope = f"""t.project_id IN (
+      SELECT project_id FROM projection_projects
+      WHERE deleted_at IS NULL AND workspace_root = {literal(str(project))}
+    )"""
+    with cache.with_name(cache.name + ".lock").open("a") as lock:
+        subprocess.run(["flock", "-w", "2", str(lock.fileno())], pass_fds=(lock.fileno(),), check=True)
+        try:
+            data = json.loads(cache.read_text())
+            cached = data["rows"] if data["db"] == str(db.resolve()) else {}
+        except (FileNotFoundError, ValueError, KeyError, TypeError):
+            cached = {}
+        catalog = query(f"""SELECT t.thread_id, t.updated_at, t.active_provider_thread_id AS provider_thread_id
+                           FROM {THREADS} t WHERE {VISIBLE} AND {scope}
+                           ORDER BY t.updated_at DESC, t.thread_id""")
+        current_ids = {row["thread_id"] for row in catalog}
+        cached = {key: value for key, value in cached.items() if key in current_ids}
+        scanned = 0
+        hits = 0
+        for offset in range(0, len(catalog), 50):
+            changed = []
+            for entry in catalog[offset:offset + 50]:
+                key = entry["thread_id"]
+                if key in cached and all(cached[key].get(field) == value for field, value in entry.items()):
+                    hits += 1
+                else:
+                    changed.append(key)
+                    cached.pop(key, None)
+            if changed:
+                batch = details(f"{scope} AND t.thread_id IN ({ids(changed)})")
+                cached.update((row["thread_id"], row) for row in batch)
+                scanned += len(batch)
+                save_cache(cache, cached)
+        rows = [cached[key] for entry in catalog if (key := entry["thread_id"]) in cached]
+    return rows, scanned, hits
+
+
+def render(rows, args, registry, owned):
+    titles = os.environ.get("HIMMEL_T3_CHIEF_TITLES", "Manage T3 Code Sync")
+    chief_titles = {title.strip() for title in titles.splitlines() if title.strip()}
+    for row in rows:
+        role = role_for(row, registry["profiles"], chief_titles, owned)
+        match = TICKET.search(row.pop("title"))
+        row.update(ticket=match[0] if match else None, role=role, limit=registry["t3RoleLimits"][role],
+                   settled=bool(row["settled"]))
+    if args.over_limit:
+        for row in rows:
+            pth = row["provider_thread_id"]
+            if (row["settled"] or row["role"] == "chief" or row["used_tokens"] <= row["limit"]
+                    or not row["ticket"] or not pth or not ID.fullmatch(pth)):
+                continue
+            model = f'{row["driver"]}/{row["model"]}'
+            if not re.fullmatch(r"[A-Za-z0-9:/._+@%-]+", model):
+                continue
+            fields = (row["ticket"], row["thread_id"], pth, model, row["role"],
+                      row["used_tokens"], row["limit"], row["reread_tokens"])
+            print(*fields, sep="\t")
+    elif args.json:
+        print(json.dumps(rows))
+    else:
+        print(*FIELDS, sep="\t")
+        for row in rows:
+            print(*(json.dumps(row[field], ensure_ascii=False) if isinstance(row[field], str)
+                    and any(c in row[field] for c in "\t\r\n") else
+                    "-" if row[field] is None else row[field] for field in FIELDS), sep="\t")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="thread-context-table.sh")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--table", action="store_true")
+    mode.add_argument("--json", action="store_true")
+    parser.add_argument("--doc", type=Path)
+    parser.add_argument("--over-limit", action="store_true")
+    parser.add_argument("--stats", action="store_true")
+    args = parser.parse_args(sys.argv[3:])
+    if args.over_limit and (not args.doc or args.table or args.json):
+        parser.error("--over-limit requires --doc and emits wake rows")
+    project = Path(sys.argv[2])
+    if args.doc:
+        if not args.doc.is_file():
+            parser.error("--doc must name a chief document")
+        bucket = args.doc.parent.resolve().name
+        if bucket.lower() != project.name.lower():
+            print(f"off bucket={bucket} project={project.name}")
+            return 4
+    if not shutil.which(sqlite) or not db.is_file():
+        return 3
+    registry = json.loads(Path(sys.argv[1]).read_text())
+    owned = fleet_ids(args.doc) if args.doc else set()
+    if args.doc:
+        rows = details(f"t.thread_id IN ({ids(sorted(owned))})") if owned else []
+        scanned, hits = len(rows), 0
+    else:
+        rows, scanned, hits = project_rows(project)
+    render(rows, args, registry, owned)
+    if args.stats:
+        print(f"scanned_threads={scanned} cached_threads={hits}", file=sys.stderr)
+    return 0
+
+
+sqlite = os.environ.get("T3_CTX_SQLITE3") or "sqlite3"
+home = Path(os.environ.get("T3CODE_HOME") or Path.home() / ".t3")
+db = Path(os.environ.get("T3_CTX_DB") or home / "userdata/statev2.sqlite")
+try:
+    sys.exit(main())
+except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError) as error:
+    print(f"thread-context-table: {error}", file=sys.stderr)
+    sys.exit(2)
+PY

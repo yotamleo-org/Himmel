@@ -553,6 +553,7 @@ function validatePreviewBrowserTools(errors, tools) {
 // resolveProfile so a resolve stays cheap and a validator can gate the JSON.
 export function validateRegistry(registry) {
   const errors = [];
+  validateT3RoleLimits(errors, registry?.t3RoleLimits);
   validateGateAllow(errors, registry?.gateAllow);
   validateVmLaunchAllow(errors, registry?.vmLaunchAllow);
   validateChiefAllow(errors, registry?.chiefAllow);
@@ -583,6 +584,23 @@ export function validateRegistry(registry) {
   validateMcpAllow(errors, registry?.mcpAllow, registry?.mcpCatalog);
   if (profilesOk) validateProfiles(errors, registry, profiles, catalogSet, floorSet);
   return errors;
+}
+
+function validateT3RoleLimits(errors, limits) {
+  if (limits === undefined) return;
+  if (limits === null || typeof limits !== 'object' || Array.isArray(limits)) {
+    errors.push('t3RoleLimits must be an object');
+    return;
+  }
+  const roles = [
+    'chief', 'coordinator', 'design', 'claude_worker', 'claude_standard',
+    'codex_worker', 'antigravity_worker', 'grok_worker', 'default',
+  ];
+  for (const role of new Set([...roles, ...Object.keys(limits)])) {
+    if (!Number.isSafeInteger(limits[role]) || limits[role] <= 0) {
+      errors.push(`t3RoleLimits.${role} must be a positive integer`);
+    }
+  }
 }
 
 // Resolve a profile into a settings object, or null for the operator sentinel

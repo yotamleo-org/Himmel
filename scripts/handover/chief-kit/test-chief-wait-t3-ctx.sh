@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -uo pipefail
+[ "$(uname -s)" = Linux ] || exit 0
+HERE="$(cd "$(dirname "$0")" && pwd)" || exit 1
+work="$(mktemp -d "${HIMMEL_TEST_TMPDIR:-${TMPDIR:-${HOME}/himmel_tmp}}/chief-wait-t3-ctx.XXXXXX")" || exit 1
+trap 'rm -rf "$work"' EXIT
+export WORK="$work" HIMMEL_TEST_FIXTURE=1 HIMMEL_CONTEXT_DEFAULTS_ROOT="$work"
+export CHIEF_WAIT_TICK="$work/tick" CHIEF_WAIT_USAGE="$work/bank"
+export CHIEF_WAIT_T3_CTX="$work/ctx" CHIEF_WAIT_T3_CTX_TIMEOUT=1
+export CHIEF_WAIT_INTERVAL=1 CHIEF_WAIT_POLL_SEC=0.1
+export CHIEF_WAIT_BUDGET="$work/no-op" WAIT_SWEEP_CMD="$work/no-op" WAIT_FOCUS_CMD="$work/no-op"
+printf '#!/usr/bin/env bash\necho "TICK 00:00 capacity=ok"\n' > "$work/tick" || exit 1
+printf '#!/usr/bin/env bash\necho PROCEED\n' > "$work/bank" || exit 1
+printf '#!/usr/bin/env bash\nexit 0\n' > "$work/no-op" || exit 1
+cat > "$work/ctx" <<'EOF' || exit 1
+#!/usr/bin/env bash
+[ ! -e "$WORK/slow" ] || exec sleep 3
+cat "$WORK/rows"
+EOF
+chmod +x "$work/tick" "$work/bank" "$work/no-op" "$work/ctx" || exit 1
+mkdir "$work/consoles" || exit 1
+inbox="$work/consoles/chief.md"
+touch "$inbox" "$work/chief.md" || exit 1
+printf 'HIMMEL-1\tt1\tp1\tcodex/model\tcodex_worker\t260000\t250000\t10\n' > "$work/rows" || exit 1
+sample() {
+    local rc=0
+    CHIEF_WAIT_NOW="$1" timeout -k 1 4 bash "$HERE/chief-wait.sh" "$inbox" --doc "$work/chief.md" > "$work/out" || rc=$?
+    if [[ "$rc" != 0 && "$rc" != 124 && "$rc" != 137 ]]; then
+        cat "$work/out" >&2
+        return "$rc"
+    fi
+}
+sample 1000 || exit 1
+grep -Fx 'WAKE t3-ctx HIMMEL-1 t1 pth=p1 model=codex/model role=codex_worker used=260000 limit=250000 reread=10' "$work/out" || exit 127
+sample 1300 || exit 1
+if grep '^WAKE t3-ctx' "$work/out"; then exit 1; fi
+sample 1901 || exit 1
+grep -q '^WAKE t3-ctx HIMMEL-1 t1 ' "$work/out" || exit 1
+printf 'HIMMEL-1\tt1\tp2\tcodex/model\tcodex_worker\t260000\t250000\t10\n' > "$work/rows" || exit 1
+sample 2000 || exit 1
+if grep '^WAKE t3-ctx' "$work/out"; then exit 1; fi
+touch "$work/slow" || exit 1
+sample 2100 || exit 1
+grep -Fx 'WAKE t3-ctx skipped=timeout timeout_s=1 rc=124' "$work/out" || exit 1
+touch "$work/.context-defaults-off" || exit 1
+sample 3100 || exit 1
+if grep '^WAKE t3-ctx' "$work/out"; then exit 1; fi

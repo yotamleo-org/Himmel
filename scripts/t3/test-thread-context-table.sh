@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)" || exit 1
+work="$(mktemp -d "${HIMMEL_TEST_TMPDIR:-${TMPDIR:-${HOME}/himmel_tmp}}/thread-context-table.XXXXXX")" || exit 1
+trap 'rm -rf "$work"' EXIT
+export T3_CTX_DB="$work/fixture.db" T3_CTX_CACHE="$work/cache.json" T3_SEND_PROJECT="$work/himmel"
+mkdir "$T3_SEND_PROJECT" || exit 1
+sqlite3 "$T3_CTX_DB" <<'SQL' || exit 1
+CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, workspace_root TEXT, deleted_at TEXT);
+INSERT INTO projection_projects VALUES ('project', '', NULL);
+CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, project_id TEXT, title TEXT, active_provider_thread_id TEXT, updated_at TEXT, archived_at TEXT, deleted_at TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_threads (provider_thread_id TEXT PRIMARY KEY, provider TEXT, driver TEXT, provider_instance_id TEXT, payload_json TEXT);
+CREATE TABLE orchestration_v2_projection_provider_turns (provider_turn_id TEXT PRIMARY KEY, provider_thread_id TEXT, ordinal INTEGER, payload_json TEXT);
+INSERT INTO orchestration_v2_projection_provider_threads VALUES
+  ('1','claudeAgent_worker-docs','claudeAgent','claudeAgent_worker-docs','{}'),
+  ('2','claudeAgent_claude_design','claudeAgent','claudeAgent_claude_design','{}'),
+  ('3','codex','codex',NULL,'{}'),('4','antigravity','antigravity',NULL,'{}'),
+  ('5','grok','grok',NULL,'{}'),('6','codex','codex',NULL,'{}'),('7','codex','codex',NULL,'{}');
+INSERT INTO orchestration_v2_projection_threads
+  SELECT 't'||provider_thread_id,'project','HIMMEL-1 sample',provider_thread_id,'2026-12-01',
+    NULL,NULL,'{"worktreePath":"/shared","modelSelection":{"model":"fixture"}}'
+  FROM orchestration_v2_projection_provider_threads;
+INSERT INTO orchestration_v2_projection_provider_turns
+  SELECT provider_thread_id,provider_thread_id,1,
+    json_object('tokenUsage',json_object('usedTokens',250000 + CAST(provider_thread_id AS INTEGER)),
+                'turnTokenUsage',json_object('usageStatus',CASE WHEN driver='grok' THEN 'unavailable' ELSE 'available' END))
+  FROM orchestration_v2_projection_provider_threads;
+SQL
+sqlite3 "$T3_CTX_DB" "UPDATE projection_projects SET workspace_root = CAST(X'$(printf '%s' "$T3_SEND_PROJECT" | od -An -v -tx1 | tr -d ' \n')' AS TEXT)" || exit 1
+for expected in 'scanned_threads=7 cached_threads=0' 'scanned_threads=0 cached_threads=7'; do
+    bash "$HERE/thread-context-table.sh" --json --stats > "$work/rows" 2> "$work/stats" || {
+        rc=$?
+        cat "$work/stats" >&2
+        exit "$rc"
+    }
+    grep -Fx "$expected" "$work/stats" || exit 1
+done
+jq -e 'length == 7 and
+    any(.[]; .thread_id == "t1" and .limit == 400000) and
+    any(.[]; .instance_id == "claudeAgent_claude_design" and .limit == 200000) and
+    any(.[]; .driver == "grok" and .reread_tokens == "unavailable") and
+    ([.[].used_tokens] | unique | length) == 7' "$work/rows" || exit 1
+touch "$T3_SEND_PROJECT/chief.md" || exit 1
+printf '%s\n' '{"workers":[{"t3_thread":"t2"}]}' > "$T3_SEND_PROJECT/chief.fleet.json" || exit 1
+rows=$(bash "$HERE/thread-context-table.sh" --doc "$T3_SEND_PROJECT/chief.md" --over-limit) || exit 1
+[[ "$rows" == $'HIMMEL-1\tt2\t2\tclaudeAgent/fixture\tclaude_standard\t250002\t200000\t0' ]]
