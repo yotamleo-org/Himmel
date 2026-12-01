@@ -11,7 +11,7 @@
 #
 # Usage: billed-bypass-req.sh [--bucket <absolute dir>] --brief <absolute brief, directly in the bucket>
 #            --chief <name> --model <claude-(opus|sonnet|haiku)-5-5> --decision <operator decision number>
-#            --line "<the refused line>" [--api-account A|B|C|D|auto] [--effort low|medium|high|xhigh]
+#            --line "<the refused line>" [--api-account <account>] [--effort low|medium|high|xhigh]
 #            [--blocks "#<n> #<n>"] [--recommend go|no|no:<reason>]
 #
 # --bucket defaults to handover_root. Prints the .req path. Exit 0 filed; 2 usage or a field the daemon
