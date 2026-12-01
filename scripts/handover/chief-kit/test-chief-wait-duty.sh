@@ -990,6 +990,8 @@ if want RD10; then
     reset 'RD10 a pool block that wakes drops the queued capacity=ok line'; lists ""
     printf 'pool-unresolved capacity=ok pool=1/0/0/1 queued-before\n' > "$inbox.wait.housekeeping"
     printf 'seen\n' > "$inbox.wait.poolhk"
+    contains 'RD10 setup: the queued line is in the buffer' "$(hk)" 'queued-before'
+    check 'RD10 setup: the poolhk marker is seeded' present "$(present "$inbox.wait.poolhk")"
     rt | sed 's/capacity=ok/capacity=UNDERFILLED:1/' > "$STUB/tick.line"
     start
     if finish 150; then
@@ -1125,7 +1127,7 @@ if want RD6; then
     printf 'pool-unresolved capacity=UNDERFILLED:1 pool=0/7 x\n' > "$inbox.wait.housekeeping"; date +%s > "$inbox.wait.housekeeping.since"
     start; tick_wait 2 || fail 'RD6 an underfilled pool line: the second sample did not end'
     check 'RD6 an underfilled pool line: the waiter is still waiting' yes "$(alive)"
-    contains 'RD6 an underfilled pool line stays after poolhk goes' "$(hk)" 'pool-unresolved capacity=UNDERFILLED:1'
+    contains 'RD6 under the stream service an underfilled pool line stays with no poolhk marker' "$(hk)" 'pool-unresolved capacity=UNDERFILLED:1'
     stop
     unset CHIEF_WAIT_STREAM_SERVICE
 fi

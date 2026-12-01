@@ -396,13 +396,15 @@ Retained wake rows/blocks still govern replay and `GAP` reconciliation.
     (default **900 seconds**, timed from that line, never from a ride line); when it ends, one
     `WAKE housekeeping kinds=<sorted kinds>` block carries the buffered `<kind> <detail>`
     lines, so `quota-back`, `board-stale`, `status-sweep`, `t3-relay`, `unowned-prs` and
-    `tick-fail` still wake after 900 seconds with no other wake exit. A buffer that no wake exit
+    `tick-fail` still wake after 900 seconds with no other wake exit, or sooner at the arm-end
+    flush. A buffer that no wake exit
     has emptied, ride lines alone included, is flushed once, as
     `WAKE housekeeping at=arm-end kinds=<kinds>`, 10 minutes before the
     2-hour arm would be killed (`CHIEF_WAIT_ARM_SEC`, default 7200, the `timeout: 7200000` of the
     arm line above). `HOUSEKEEPING_DIGEST_SECS=0` disables
     batching and preserves the original wake lines, and the stream service keeps today's
-    output, where an urgent wake leaves the
+    output, where an urgent wake carries only the look-only kinds (`tick`, `tick-fail`,
+    `unowned-prs`) and leaves the rest of the
     buffer and its original deadline intact for the next arm. A due digest can
     still emit when a tick fails. Handover mode mutes the digest with the tick.
     **Telegram, actionable worker events (including READY, FINDING and BLOCKED),
