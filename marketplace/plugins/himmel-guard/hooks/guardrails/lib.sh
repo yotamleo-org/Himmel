@@ -579,9 +579,9 @@ guard_is_long_abbrev() {
 }
 
 # is_secret_basename PATH_OR_TOKEN
-# True iff PATH_OR_TOKEN's basename matches a secret-file pattern (.env,
-# .envrc, id_rsa, id_ed25519, credentials.json, secrets.y[a]ml, *.pem, *.key,
-# *.p12, *.pfx). Basename match only (path-prefix agnostic); globs, no regex.
+# True iff PATH_OR_TOKEN's basename matches a secret-file pattern (.env, .envrc,
+# id_rsa, id_ed25519, key-<letter>.env, *credentials.json/.db, access_tokens.db,
+# secrets.y[a]ml, *.pem/key/p12/pfx). Basename match only; globs, no regex.
 # Non-secret env TEMPLATES (.env.example, .env.sample, .env.template,
 # .env.dist — committed, scrubbed placeholders) are carved out BEFORE the
 # .env.* arm (first-match-wins) so reading them is allowed.
@@ -634,6 +634,8 @@ is_secret_basename() {
     case "$base" in
         .env.example|.env.sample|.env.template|.env.dist) return 1 ;;
         .env|.env.*|.envrc|id_rsa|id_ed25519|credentials.json|secrets.yaml|secrets.yml)
+            return 0 ;;
+        key-[a-z].env|application_default_credentials.json|credentials.db|access_tokens.db)
             return 0 ;;
         *.pem|*.key|*.p12|*.pfx)
             return 0 ;;

@@ -330,6 +330,38 @@ for k in 20 21 22; do
     if grep -q 'TOKEN-IN-OUTPUT LIVE' "$TMP/out" && grep -qF "$(masked "$TOK_GHP")" "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then pass "a real token glued into a short fixture ($k) is still named and paged"; else fail "short fixture $k swallowed the real token (count=$(sent_count), before=$before)"; fi
 done
 
+g_key="AIza""Sy${pat_body:0:33}"
+g_oauth="ya29"".a0${pat_body:0:60}-_.${pat_body:5:20}"
+g_masked() { case "$1" in AIzaSy*) printf 'AIzaSy…%s' "${1:${#1}-4}" ;; *) printf 'ya29.…%s' "${1:${#1}-4}" ;; esac; }
+n=0
+for real in "$g_key" "$g_oauth"; do
+    n=$((n + 1)); before=$(sent_count)
+    run_hook "$(j_post Bash "s19-$n" "GOOGLE_VALUE=$real")"
+    if grep -q 'TOKEN-IN-OUTPUT LIVE: a Google token' "$TMP/out" && grep -qF "$(g_masked "$real")" "$TMP/out" \
+        && grep -q 'variable GOOGLE_VALUE' "$TMP/out" && no_value "$TMP/out" "$real" && ! grep -qF "${real:${#real}-5}" "$TMP/out" \
+        && no_value "$TMP/sent.log" "$real" && [ "$(sent_count)" = "$((before + 1))" ]; then
+        pass "Google token $n pages as LIVE with its prefix and last four only"
+    else fail "Google token $n (rc=$rc, count=$(sent_count), before=$before)"; fi
+done
+before=$(sent_count)
+n=0
+for fx in "AIza""Sy$(rep A 33)" "ya29"".$(rep B 40)" "ya29"".short"; do
+    n=$((n + 1))
+    run_hook "$(j_post Bash s20 "T=$fx")"
+    if [ "$rc" = 0 ] && ! grep -q 'LIVE' "$TMP/out" && grep -q 'TOKEN-IN-OUTPUT PLACEHOLDER' "$TMP/out" \
+        && no_value "$TMP/out" "$fx" && [ "$(sent_count)" = "$before" ]; then
+        pass "Google-shaped fixture $n is a PLACEHOLDER, not paged"
+    else fail "Google fixture $n (rc=$rc): $(head -c 120 "$TMP/err")"; fi
+done
+run_hook "$(j_post Bash s21 "x=AIza""Sy$(rep A 32) y=ya29""\\.[A-Z] z=ya29"".*")"
+if [ "$rc" = 0 ] && [ ! -s "$TMP/out" ]; then pass "a 32-char AIzaSy near miss and the written pattern are silent"; else fail "Google near miss fired"; fi
+before=$(sent_count)
+run_hook "$(j_post Bash s22 "A=$TOK_GHP B=$g_key")"
+if grep -q 'TOKEN-IN-OUTPUT LIVE: 2 tokens' "$TMP/out" && grep -qF "$(masked "$TOK_GHP")" "$TMP/out" \
+    && grep -qF "$(g_masked "$g_key")" "$TMP/out" && [ "$(sent_count)" = "$((before + 1))" ]; then
+    pass "a GitHub and a Google token together are both named"
+else fail "mixed GitHub + Google (count=$(sent_count), before=$before)"; fi
+
 # 14. No suite under scripts/ holds a token-shaped literal: a value the hook
 # can page on must be built at run time (prefix + repeated char) and named in
 # labels, never printed. git grep exits 1 on a clean "no match".

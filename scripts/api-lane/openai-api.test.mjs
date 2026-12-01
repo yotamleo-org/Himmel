@@ -253,6 +253,17 @@ test('a 500 that echoes the key is redacted, one line, and leaves the reservatio
   assert.equal(onlyJob(f.readLedger()).status, 'unknown');
 }));
 
+const G_KEY = ['AIza', 'Sy', 'x'.repeat(33)].join('');
+const G_TOKEN = ['ya29', 'z'.repeat(20), 'z_z-z'].join('.');
+test('a 500 that echoes a Google key or OAuth token is redacted', () => withFixture({
+  responder: () => [500, { error: { message: `boom ${G_KEY} and ${G_TOKEN} end` } }],
+}, async (f) => {
+  const r = await f.run(args());
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /^openai-api: call failed \(HTTP 500\): boom \[redacted\] and \[redacted\] end; /);
+  assert.ok(!r.stderr.includes(G_KEY) && !r.stderr.includes(G_TOKEN));
+}));
+
 test('a 400 is settled at zero', () => withFixture({
   responder: () => [400, { error: { message: 'bad request' } }],
 }, async (f) => {
