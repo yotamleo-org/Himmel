@@ -230,25 +230,26 @@ done
 [ "$SRC_EXPLICIT" = "true" ] || SRC_CLAUDE=true
 
 _resolve_abs_preserve_link() {
-    local p="$1" d b
+    local p="$1"
     case "$p" in
-        /*) printf '%s' "$p"; return 0 ;;
+        *$'\n'*|*$'\r'*)
+            printf 'backfill: invalid path containing newline\n' >&2
+            exit 1
+            ;;
+        /*)
+            printf '%s' "$p"
+            return 0
+            ;;
     esac
-    if [ -L "$p" ]; then
-        printf '%s/%s' "$PWD" "${p#./}"
-        return 0
-    fi
-    if [ -d "$p" ]; then
-        (cd -P "$p" 2>/dev/null && pwd -P) || printf '%s/%s' "$PWD" "${p#./}"
-    else
-        d="$(dirname "$p")"
-        b="$(basename "$p")"
-        if [ -d "$d" ]; then
-            printf '%s/%s' "$( (cd -P "$d" 2>/dev/null && pwd -P) || printf '%s' "$PWD" )" "$b"
-        else
-            printf '%s/%s' "$PWD" "${p#./}"
-        fi
-    fi
+    case "/$p/" in
+        */../*)
+            if printf '%s' "$p" | awk '{ s = tolower($0); if (s ~ /(^|[\/\\._-])(salus|phi)($|[\/\\._-])/) exit 0; exit 1 }'; then
+                printf '%s/%s' "${PWD%/}" "$p"
+                return 0
+            fi
+            ;;
+    esac
+    python3 -I -c 'import os, sys; print(os.path.normpath(os.path.join(sys.argv[1], sys.argv[2])), end="")' "$PWD" "$p" || exit 1
 }
 
 PROJECTS_DIR="$(_resolve_abs_preserve_link "$PROJECTS_DIR")"
@@ -318,8 +319,11 @@ _jsonl_in_dir() {
     fi
     local f
     for f in "$pd"/*.jsonl; do
-        [ -f "$f" ] && printf 'claude|%s\0' "$f"
+        if [ -f "$f" ]; then
+            printf 'claude|%s\0' "$f" || return 1
+        fi
     done
+    return 0
 }
 
 # ---------------------------------------------------------------------------
@@ -364,6 +368,7 @@ EOF
                 "$slug" >&2
         fi
     fi
+    return 0
 }
 
 _collect_codex_paths() {
@@ -385,6 +390,7 @@ _collect_codex_paths() {
         }
     fi
     rm -f "$tmp_raw" 2>/dev/null || true
+    return 0
 }
 
 _collect_antigravity_paths() {
@@ -420,6 +426,10 @@ _collect_antigravity_paths() {
             fi
             sysgen="$conv/.system_generated"
             [ -d "$sysgen" ] && [ ! -L "$sysgen" ] || continue
+            if [ ! -r "$sysgen" ] || [ ! -x "$sysgen" ]; then
+                printf 'backfill: ERROR: unreadable antigravity system dir: %s\n' "$sysgen" >&2
+                return 1
+            fi
             logs="$sysgen/logs"
             [ -d "$logs" ] && [ ! -L "$logs" ] || continue
             if [ ! -r "$logs" ] || [ ! -x "$logs" ]; then
@@ -433,9 +443,10 @@ _collect_antigravity_paths() {
             else
                 continue
             fi
-            printf 'antigravity|%s\0' "$pick"
+            printf 'antigravity|%s\0' "$pick" || return 1
         done
     done
+    return 0
 }
 
 _collect_all_entries() {
@@ -661,7 +672,7 @@ _folder_is_allowed() {
     command -v python3 >/dev/null 2>&1 || return 1
     if [ -d "$p" ]; then
         local git_out="" git_rc=0
-        git_out="$(git -C "$p" rev-parse --git-common-dir 2>&1)" || git_rc=$?
+        git_out="$(LC_ALL=C git -C "$p" rev-parse --git-common-dir 2>&1)" || git_rc=$?
         if [ "$git_rc" -eq 0 ] && [ -n "$git_out" ]; then
             case "$git_out" in
                 /*) common_git="$git_out" ;;
@@ -709,7 +720,7 @@ _load_agy_profiles() {
     local names bare_h p h
     names="$(jq -r '
         if (type == "object") and (.profiles | type == "object") then
-            if ([.profiles | keys[] | test("[\\n\\r]")] | any) then error("invalid")
+            if ([.profiles | keys[] | (contains("\u0000") or test("[\\n\\r]"))] | any) then error("invalid")
             else .profiles | keys[] end
         else error("invalid") end
     ' "$ANTIGRAVITY_PROFILES_JSON" 2>/dev/null)" || return 1
@@ -756,10 +767,15 @@ ${phex}:"*) ;;
 }
 
 _canon_dir() {
-    local p="$1"
+    local p="$1" target="$1"
     [ -n "$p" ] || return 0
-    if [ -d "$p" ]; then
-        (cd -P "$p" 2>/dev/null && pwd -P) || printf '%s' "${p%/}"
+    case "$p" in
+        *$'\n'*|*$'\r'*) return 1 ;;
+        /*) ;;
+        *) target="./$p" ;;
+    esac
+    if [ -d "$target" ]; then
+        (CDPATH='' cd -P -- "$target" 2>/dev/null && pwd -P) || printf '%s' "${p%/}"
     else
         printf '%s' "${p%/}"
     fi
@@ -769,10 +785,22 @@ _path_within_target() {
     local p="$1" t="$2"
     [ "$p" = "$t" ] && return 0
     case "$t" in
-        /) case "$p" in /*) return 0 ;; esac ;;
-        *) case "$p" in "$t"/*) return 0 ;; esac ;;
+        /) case "$p" in /*) ;; *) return 1 ;; esac ;;
+        *) case "$p" in "$t"/*) ;; *) return 1 ;; esac ;;
     esac
-    return 1
+    if [ -d "$p" ]; then
+        local p_top="" t_top="" p_top_c="" t_top_c=""
+        p_top="$(LC_ALL=C git -C "$p" rev-parse --show-toplevel 2>/dev/null || true)"
+        if [ -n "$p_top" ]; then
+            p_top_c="$(_canon_dir "$p_top")"
+            if [ "$p_top_c" != "$t" ]; then
+                t_top="$(LC_ALL=C git -C "$t" rev-parse --show-toplevel 2>/dev/null || true)"
+                t_top_c="$(_canon_dir "$t_top")"
+                [ -n "$t_top_c" ] && [ "$p_top_c" = "$t_top_c" ] || return 1
+            fi
+        fi
+    fi
+    return 0
 }
 
 _matches_project_scope() {
@@ -799,23 +827,81 @@ EOF
 }
 
 _snapshot_transcript() {
-    local src="$1" dst="$2"
+    local root_dir="$1" src="$2" dst="$3" expected_parent="$4"
     python3 -I -c '
-import os, shutil, stat, sys
-src, dst = sys.argv[1], sys.argv[2]
-flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-fd = os.open(src, flags)
+import errno, os, shutil, stat, sys
+root, src, dst, exp_parent = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
+for v in (root, src):
+    if "\x00" in v or "\n" in v or "\r" in v:
+        sys.exit(2)
+prefix = "/" if root == "/" else root.rstrip("/") + "/"
+if not src.startswith(prefix):
+    sys.exit(2)
+rel = src[len(prefix):]
+parts = rel.split("/")
+if not parts or any(p in ("", ".", "..") for p in parts):
+    sys.exit(2)
+o_dir = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+o_leaf = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+policy_errnos = {errno.ELOOP, errno.ENOTDIR, errno.ENOENT, errno.EISDIR, errno.EACCES, errno.EPERM}
+if hasattr(errno, "ENXIO"):
+    policy_errnos.add(errno.ENXIO)
+def check_markers(dfd):
+    for m in (".salus", ".salus-profile"):
+        try:
+            os.lstat(m, dir_fd=dfd)
+            sys.exit(2)
+        except OSError as e:
+            if e.errno != errno.ENOENT:
+                sys.exit(2)
+cur_fd = -1
+leaf_fd = -1
 try:
-    st = os.fstat(fd)
-    if not stat.S_ISREG(st.st_mode):
+    try:
+        cur_fd = os.open(root, o_dir)
+    except OSError as e:
+        if e.errno in policy_errnos:
+            sys.exit(2)
+        sys.stderr.write(f"backfill: ERROR: snapshot open root failed: {e}\n")
         sys.exit(1)
-    with os.fdopen(fd, "rb") as fin, open(dst, "wb") as fout:
-        fd = -1
-        shutil.copyfileobj(fin, fout)
+    check_markers(cur_fd)
+    for part in parts[:-1]:
+        try:
+            nxt = os.open(part, o_dir, dir_fd=cur_fd)
+        except OSError as e:
+            if e.errno in policy_errnos:
+                sys.exit(2)
+            sys.stderr.write(f"backfill: ERROR: snapshot open dir failed: {e}\n")
+            sys.exit(1)
+        os.close(cur_fd)
+        cur_fd = nxt
+        check_markers(cur_fd)
+    st_parent = os.fstat(cur_fd)
+    if f"{st_parent.st_dev}:{st_parent.st_ino}" != exp_parent:
+        sys.exit(2)
+    try:
+        leaf_fd = os.open(parts[-1], o_leaf, dir_fd=cur_fd)
+    except OSError as e:
+        if e.errno in policy_errnos:
+            sys.exit(2)
+        sys.stderr.write(f"backfill: ERROR: snapshot open file failed: {e}\n")
+        sys.exit(1)
+    st_leaf = os.fstat(leaf_fd)
+    if not stat.S_ISREG(st_leaf.st_mode):
+        sys.exit(2)
+    try:
+        with os.fdopen(leaf_fd, "rb") as fin, open(dst, "wb") as fout:
+            leaf_fd = -1
+            shutil.copyfileobj(fin, fout)
+    except OSError as e:
+        sys.stderr.write(f"backfill: ERROR: snapshot copy failed: {e}\n")
+        sys.exit(1)
 finally:
-    if fd >= 0:
-        os.close(fd)
-' "$src" "$dst" 2>/dev/null
+    if leaf_fd >= 0:
+        os.close(leaf_fd)
+    if cur_fd >= 0:
+        os.close(cur_fd)
+' "$root_dir" "$src" "$dst" "$expected_parent"
 }
 
 _cwd_is_opted_out() {
@@ -855,7 +941,7 @@ _extract_session_meta() {
                 | (try fromjson catch "__BAD_JSON__")
                 | if type != "object" then "__BAD_CWD__"
                   elif has("cwd") and .cwd != null and .cwd != "" then
-                      (if (.cwd | type) == "string" and (.cwd | test("[\\n\\r]") | not) then .cwd else "__BAD_CWD__" end)
+                      (if (.cwd | type) == "string" and ((.cwd | contains("\u0000") or test("[\\n\\r]")) | not) then .cwd else "__BAD_CWD__" end)
                   else empty end
             ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
                 META_ALL_CWDS="__BAD_CWD__"
@@ -867,24 +953,31 @@ _extract_session_meta() {
                     inputs | select(test("^\\s*$") | not)
                     | (try fromjson catch empty) | objects
                     | select(.type == "session_meta" and (.payload | type) == "object")
-                    | (.payload.id // .payload.session_id) | strings
-                    | select(length > 0 and (test("[\\n\\r]") | not))
+                    | if (.payload | has("id")) and .payload.id != null and .payload.id != "" then
+                          (if (.payload.id | type) == "string" and ((.payload.id | contains("\u0000") or test("[\\n\\r]")) | not) then .payload.id else "__BAD_SESSION_ID__" end)
+                      elif (.payload | has("session_id")) and .payload.session_id != null and .payload.session_id != "" then
+                          (if (.payload.session_id | type) == "string" and ((.payload.session_id | contains("\u0000") or test("[\\n\\r]")) | not) then .payload.session_id else "__BAD_SESSION_ID__" end)
+                      else empty end
                 ) // empty
             ' "$snap_jl" 2>/dev/null || true)"
-            [ -n "$META_SESSION_ID" ] || META_SESSION_ID="$(basename "$orig_jl" .jsonl)"
-            case "$META_SESSION_ID" in
-                *$'\n'*|*$'\r'*) META_SESSION_ID="" ;;
-            esac
+            if [ "$META_SESSION_ID" = "__BAD_SESSION_ID__" ]; then
+                META_SESSION_ID=""
+            else
+                [ -n "$META_SESSION_ID" ] || META_SESSION_ID="$(basename "$orig_jl" .jsonl)"
+                case "$META_SESSION_ID" in
+                    *$'\n'*|*$'\r'*) META_SESSION_ID="" ;;
+                esac
+            fi
             if ! META_ALL_PROFILES="$(jq -Rr '
                 select(test("^\\s*$") | not)
                 | (try fromjson catch "__BAD_JSON__")
                 | if type != "object" then "__BAD_PROFILE__"
                   else
                     (if (.payload | type) == "object" and (.payload | has("profile")) and .payload.profile != null and .payload.profile != "" then
-                        (if (.payload.profile | type) == "string" and (.payload.profile | test("[\\n\\r]") | not) then .payload.profile else "__BAD_PROFILE__" end)
+                        (if (.payload.profile | type) == "string" and ((.payload.profile | contains("\u0000") or test("[\\n\\r]")) | not) then .payload.profile else "__BAD_PROFILE__" end)
                      else empty end),
                     (if has("profile") and .profile != null and .profile != "" then
-                        (if (.profile | type) == "string" and (.profile | test("[\\n\\r]") | not) then .profile else "__BAD_PROFILE__" end)
+                        (if (.profile | type) == "string" and ((.profile | contains("\u0000") or test("[\\n\\r]")) | not) then .profile else "__BAD_PROFILE__" end)
                      else empty end)
                   end
             ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
@@ -896,10 +989,10 @@ _extract_session_meta() {
                 | if type != "object" then "__BAD_CWD__"
                   else
                     (if (.payload | type) == "object" and (.payload | has("cwd")) and .payload.cwd != null and .payload.cwd != "" then
-                        (if (.payload.cwd | type) == "string" and (.payload.cwd | test("[\\n\\r]") | not) then .payload.cwd else "__BAD_CWD__" end)
+                        (if (.payload.cwd | type) == "string" and ((.payload.cwd | contains("\u0000") or test("[\\n\\r]")) | not) then .payload.cwd else "__BAD_CWD__" end)
                      else empty end),
                     (if has("cwd") and .cwd != null and .cwd != "" then
-                        (if (.cwd | type) == "string" and (.cwd | test("[\\n\\r]") | not) then .cwd else "__BAD_CWD__" end)
+                        (if (.cwd | type) == "string" and ((.cwd | contains("\u0000") or test("[\\n\\r]")) | not) then .cwd else "__BAD_CWD__" end)
                      else empty end)
                   end
             ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
@@ -918,13 +1011,13 @@ _extract_session_meta() {
                 | if type != "object" then "__BAD_PROFILE__"
                   else
                     (if has("profile") and .profile != null and .profile != "" then
-                        (if (.profile | type) == "string" and (.profile | test("[\\n\\r]") | not) then .profile else "__BAD_PROFILE__" end)
+                        (if (.profile | type) == "string" and ((.profile | contains("\u0000") or test("[\\n\\r]")) | not) then .profile else "__BAD_PROFILE__" end)
                      else empty end),
                     (if (.metadata | type) == "object" and (.metadata | has("profile")) and .metadata.profile != null and .metadata.profile != "" then
-                        (if (.metadata.profile | type) == "string" and (.metadata.profile | test("[\\n\\r]") | not) then .metadata.profile else "__BAD_PROFILE__" end)
+                        (if (.metadata.profile | type) == "string" and ((.metadata.profile | contains("\u0000") or test("[\\n\\r]")) | not) then .metadata.profile else "__BAD_PROFILE__" end)
                      else empty end),
                     (if (.payload | type) == "object" and (.payload | has("profile")) and .payload.profile != null and .payload.profile != "" then
-                        (if (.payload.profile | type) == "string" and (.payload.profile | test("[\\n\\r]") | not) then .payload.profile else "__BAD_PROFILE__" end)
+                        (if (.payload.profile | type) == "string" and ((.payload.profile | contains("\u0000") or test("[\\n\\r]")) | not) then .payload.profile else "__BAD_PROFILE__" end)
                      else empty end)
                   end
             ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
@@ -936,22 +1029,22 @@ _extract_session_meta() {
                 | if type != "object" then "__BAD_CWD__"
                   else
                     (if has("cwd") and .cwd != null and .cwd != "" then
-                        (if (.cwd | type) == "string" and (.cwd | test("[\\n\\r]") | not) then .cwd else "__BAD_CWD__" end)
+                        (if (.cwd | type) == "string" and ((.cwd | contains("\u0000") or test("[\\n\\r]")) | not) then .cwd else "__BAD_CWD__" end)
                      else empty end),
                     (if (.metadata | type) == "object" and (.metadata | has("cwd")) and .metadata.cwd != null and .metadata.cwd != "" then
-                        (if (.metadata.cwd | type) == "string" and (.metadata.cwd | test("[\\n\\r]") | not) then .metadata.cwd else "__BAD_CWD__" end)
+                        (if (.metadata.cwd | type) == "string" and ((.metadata.cwd | contains("\u0000") or test("[\\n\\r]")) | not) then .metadata.cwd else "__BAD_CWD__" end)
                      else empty end),
                     (if (.payload | type) == "object" and (.payload | has("cwd")) and .payload.cwd != null and .payload.cwd != "" then
-                        (if (.payload.cwd | type) == "string" and (.payload.cwd | test("[\\n\\r]") | not) then .payload.cwd else "__BAD_CWD__" end)
+                        (if (.payload.cwd | type) == "string" and ((.payload.cwd | contains("\u0000") or test("[\\n\\r]")) | not) then .payload.cwd else "__BAD_CWD__" end)
                      else empty end),
                     (if has("workspacePaths") and .workspacePaths != null then
                         (if (.workspacePaths | type) == "array" then
-                            (.workspacePaths[] | if type == "string" and length > 0 and (test("[\\n\\r]") | not) then . else "__BAD_CWD__" end)
+                            (.workspacePaths[] | if type == "string" and length > 0 and ((contains("\u0000") or test("[\\n\\r]")) | not) then . else "__BAD_CWD__" end)
                          else "__BAD_CWD__" end)
                      else empty end),
                     (if has("workspace_paths") and .workspace_paths != null then
                         (if (.workspace_paths | type) == "array" then
-                            (.workspace_paths[] | if type == "string" and length > 0 and (test("[\\n\\r]") | not) then . else "__BAD_CWD__" end)
+                            (.workspace_paths[] | if type == "string" and length > 0 and ((contains("\u0000") or test("[\\n\\r]")) | not) then . else "__BAD_CWD__" end)
                          else "__BAD_CWD__" end)
                      else empty end)
                   end
@@ -1046,14 +1139,36 @@ _bump_counter() {
 # Process one JSONL file (called from main shell loop — counters propagate)
 # ---------------------------------------------------------------------------
 _process_one() {
-    local harness="$1" jl="$2"
+    local harness="$1" jl="$2" root_dir="" jl_dir="" parent_id=""
+
+    if ! _path_is_valid_abs "$jl"; then
+        _bump_counter "$harness" scope 1
+        return 0
+    fi
 
     if [ -L "$jl" ] || [ ! -f "$jl" ] || [ ! -r "$jl" ]; then
         _bump_counter "$harness" scope 1
         return 0
     fi
 
-    if ! _folder_is_allowed "$(dirname "$jl")"; then
+    case "$harness" in
+        claude)      root_dir="$PROJECTS_DIR" ;;
+        codex)       root_dir="$CODEX_SESSIONS_DIR" ;;
+        antigravity) root_dir="$ANTIGRAVITY_DIR" ;;
+    esac
+
+    jl_dir="${jl%/*}"
+    [ -n "$jl_dir" ] || jl_dir="/"
+    parent_id="$(python3 -I -c 'import os, stat, sys
+st = os.lstat(sys.argv[1])
+if not stat.S_ISDIR(st.st_mode):
+    sys.exit(1)
+print(f"{st.st_dev}:{st.st_ino}")' "$jl_dir" 2>/dev/null)" || {
+        _bump_counter "$harness" scope 1
+        return 0
+    }
+
+    if ! _folder_is_allowed "$jl_dir"; then
         _bump_counter "$harness" scope 1
         return 0
     fi
@@ -1065,12 +1180,16 @@ _process_one() {
         fi
     fi
 
-    local snap="$TMP_VAULTSETS_DIR/snap.jsonl"
+    local snap="$TMP_VAULTSETS_DIR/snap.jsonl" snap_rc=0
     rm -f "$snap" 2>/dev/null || true
-    if ! _snapshot_transcript "$jl" "$snap"; then
+    _snapshot_transcript "$root_dir" "$jl" "$snap" "$parent_id" || snap_rc=$?
+    if [ "$snap_rc" -eq 2 ]; then
         rm -f "$snap" 2>/dev/null || true
         _bump_counter "$harness" scope 1
         return 0
+    elif [ "$snap_rc" -ne 0 ]; then
+        rm -f "$snap" 2>/dev/null || true
+        exit 1
     fi
 
     _extract_session_meta "$harness" "$jl" "$snap"

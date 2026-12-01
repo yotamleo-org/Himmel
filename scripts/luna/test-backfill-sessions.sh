@@ -2326,19 +2326,22 @@ else
 fi
 
 echo ""
-echo "Case 40: scope hardening (newline cwd, multi-profile, malformed JSON, POSIX backslash, subdirs, relative dirs, conv marker, secondary opt-out, unreadable subtree)"
+echo "Case 40: scope hardening (newline/NUL cwd, multi-profile, malformed JSON, POSIX backslash, subdirs/nested-repo, relative/lexical-salus dirs, empty claude dir, conv marker, secondary opt-out, unreadable subtree)"
 
 SB="$TMP_ROOT/case40"
 HOME40="$SB/home"; VAULT40="$SB/vault"; STATE40="$SB/state.json"
 REPO40="$SB/repo-main"; REPO40_SUB="$REPO40/packages/app"
+REPO40_NESTED="$REPO40/submodules/child-repo"
 REPO40_OPTOUT="$SB/repo-optout"
 BS_CLEAN="$SB/foo/bar"
 BS_SALUS="$SB/foo\\bar"
-CODEX40="$SB/codex"; AGY40="$SB/agy"
-mkdir -p "$HOME40" "$VAULT40" "$REPO40/.claude" "$REPO40_SUB" "$REPO40_OPTOUT/.claude" \
-    "$BS_CLEAN/.claude" "$BS_SALUS/.claude" "$CODEX40/2026/06/20" "$AGY40"
+CODEX40="$SB/codex"; AGY40="$SB/agy"; PROJ40_EMPTY="$SB/projects-empty"
+mkdir -p "$HOME40" "$VAULT40" "$REPO40/.claude" "$REPO40_SUB" "$REPO40_NESTED/.claude" "$REPO40_OPTOUT/.claude" \
+    "$BS_CLEAN/.claude" "$BS_SALUS/.claude" "$CODEX40/2026/06/20" "$AGY40" "$PROJ40_EMPTY/empty-slug"
 git -C "$REPO40" init -q -b main
+git -C "$REPO40_NESTED" init -q -b main
 printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$REPO40/.claude/end-session-wiki.json"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$REPO40_NESTED/.claude/end-session-wiki.json"
 printf '{"enabled":false,"vault_path":"%s"}\n' "$VAULT40" > "$REPO40_OPTOUT/.claude/end-session-wiki.json"
 printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$BS_CLEAN/.claude/end-session-wiki.json"
 printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40" > "$BS_SALUS/.claude/end-session-wiki.json"
@@ -2347,6 +2350,9 @@ touch "$BS_SALUS/.salus"
 jq -cn --arg c "${REPO40}
 " '{timestamp:"2026-06-20T09:00:00Z",type:"session_meta",payload:{id:"c40-nl-cwd",cwd:$c}}' > "$CODEX40/2026/06/20/rollout-nl.jsonl"
 jq -cn '{timestamp:"2026-06-20T09:05:00Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:"Newline cwd text."}]}}' >> "$CODEX40/2026/06/20/rollout-nl.jsonl"
+
+printf '{"timestamp":"2026-06-20T09:00:00Z","type":"session_meta","payload":{"id":"c40-nul-cwd","cwd":"%s\\u0000suffix"}}\n' "$REPO40" > "$CODEX40/2026/06/20/rollout-nul.jsonl"
+jq -cn '{timestamp:"2026-06-20T09:05:00Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:"NUL cwd text."}]}}' >> "$CODEX40/2026/06/20/rollout-nul.jsonl"
 
 jq -cn --arg c "$REPO40" '{timestamp:"2026-06-20T09:00:00Z",type:"session_meta",payload:{id:"c40-prof2",cwd:$c,profile:"default"}}' > "$CODEX40/2026/06/20/rollout-prof2.jsonl"
 jq -cn --arg c "$REPO40" '{timestamp:"2026-06-20T09:02:00Z",type:"session_meta",payload:{id:"c40-prof2",cwd:$c,profile:"salus"}}' >> "$CODEX40/2026/06/20/rollout-prof2.jsonl"
@@ -2360,25 +2366,28 @@ write_codex_rollout "$CODEX40/2026/06/20/rollout-bs.jsonl" "c40-bs" "$BS_SALUS" 
 write_codex_rollout "$CODEX40/2026/06/20/rollout-optout2.jsonl" "c40-opt2" "$REPO40" "Mixed optout text." "git status" "$REPO40_OPTOUT"
 
 BARE40="$(_sha256_str "antigravity")"
-CONV40_SALUS="$AGY40/$BARE40/antigravity-acp/brain/c40-conv-salus"
-write_agy_transcript "$CONV40_SALUS/.system_generated/logs/transcript_full.jsonl" "$REPO40" "Conv salus marker reply."
-touch "$CONV40_SALUS/.salus"
+CONV40_MARKED="$AGY40/$BARE40/antigravity-acp/brain/c40-conv-marked"
+write_agy_transcript "$CONV40_MARKED/.system_generated/logs/transcript_full.jsonl" "$REPO40" "Conv marker reply."
+touch "$CONV40_MARKED/.salus"
 
 rc40_neg=0
 out40_neg=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKFILL" \
-    --source codex,antigravity --all \
+    --source all --all \
+    --projects-dir "$PROJ40_EMPTY" \
     --codex-sessions-dir "$CODEX40" \
     --antigravity-dir "$AGY40" \
     --state-file "$STATE40" \
     --vault-registry /dev/null 2>&1) || rc40_neg=$?
-if [ "$rc40_neg" -eq 0 ]; then pass "hardening(neg): exits 0"; else fail "hardening(neg): exited $rc40_neg" "$out40_neg"; fi
-assert_contains "hardening(neg): codex 4 scope-skip + 1 opt-out-skip" "backfill[codex]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=1 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=4" "$out40_neg"
+if [ "$rc40_neg" -eq 0 ]; then pass "hardening(neg+empty-claude): exits 0"; else fail "hardening(neg+empty-claude): exited $rc40_neg" "$out40_neg"; fi
+assert_contains "hardening(neg): codex 5 scope-skip + 1 opt-out-skip" "backfill[codex]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=1 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=5" "$out40_neg"
 assert_contains "hardening(neg): antigravity conv marker scope-skip=1" "backfill[antigravity]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out40_neg"
+assert_contains "hardening(empty-claude): empty project dir succeeds with new=0" "backfill[claude]: new=0" "$out40_neg"
 
 CODEX40_POS="$SB/codex-pos"; AGY40_POS="$SB/agy-pos"; VAULT40_POS="$SB/vault-pos"
 mkdir -p "$CODEX40_POS" "$AGY40_POS" "$VAULT40_POS"
 printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT40_POS" > "$REPO40/.claude/end-session-wiki.json"
 write_codex_rollout "$CODEX40_POS/2026/06/20/rollout-sub.jsonl" "c40-sub-codex" "$REPO40_SUB" "Subdir codex reply."
+write_codex_rollout "$CODEX40_POS/2026/06/20/rollout-nested.jsonl" "c40-nested-codex" "$REPO40_NESTED" "Nested repo codex reply."
 write_agy_transcript "$AGY40_POS/$BARE40/antigravity-acp/brain/c40-sub-agy/.system_generated/logs/transcript_full.jsonl" "$REPO40_SUB" "Subdir agy reply."
 
 rc40_sub=0
@@ -2388,9 +2397,33 @@ out40_sub=$(cd "$SB" && env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKF
     --antigravity-dir "./agy-pos" \
     --state-file "$SB/state-pos.json" \
     --vault-registry /dev/null 2>&1) || rc40_sub=$?
-if [ "$rc40_sub" -eq 0 ]; then pass "hardening(sub+rel): exits 0"; else fail "hardening(sub+rel): exited $rc40_sub" "$out40_sub"; fi
-assert_contains "hardening(sub+rel): codex subdir + relative dir imported" "backfill[codex]: new=1" "$out40_sub"
-assert_contains "hardening(sub+rel): antigravity subdir + relative dir imported" "backfill[antigravity]: new=1" "$out40_sub"
+if [ "$rc40_sub" -eq 0 ]; then pass "hardening(sub+rel+nested): exits 0"; else fail "hardening(sub+rel+nested): exited $rc40_sub" "$out40_sub"; fi
+assert_contains "hardening(sub+rel+nested): codex imports subdir only (skips nested repo)" "backfill[codex]: new=1" "$out40_sub"
+assert_contains "hardening(sub+rel+nested): antigravity subdir + relative dir imported" "backfill[antigravity]: new=1" "$out40_sub"
+CNT40_POS="$(find "$VAULT40_POS/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$CNT40_POS" = "2" ]; then
+    pass "hardening(sub+rel+nested): both notes landed in git-root vault"
+else
+    fail "hardening(sub+rel+nested): expected 2 notes in git-root vault, got $CNT40_POS" "$out40_sub"
+fi
+ALL40_POS="$(cat "$VAULT40_POS"/sessions/*/*/*.md 2>/dev/null || true)"
+assert_contains "hardening(sub+rel+nested): subdir codex note in vault" "session_id: c40-sub-codex" "$ALL40_POS"
+assert_contains "hardening(sub+rel+nested): subdir agy note in vault" "session_id: c40-sub-agy" "$ALL40_POS"
+assert_not_contains "hardening(sub+rel+nested): nested repo note excluded" "c40-nested-codex" "$ALL40_POS"
+
+mkdir -p "$SB/salus-wrap"
+ln -s "$CODEX40_POS" "$SB/salus-wrap/sessions"
+rc40_lex=0
+out40_lex=$(cd "$SB" && env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKFILL" \
+    --source codex --all --dry-run \
+    --codex-sessions-dir "./salus-wrap/sessions" \
+    --state-file "$SB/state-lex.json" \
+    --vault-registry /dev/null 2>&1) || rc40_lex=$?
+if [ "$rc40_lex" -ne 0 ]; then
+    pass "hardening(lexical-salus-link): symlinked relative root under salus rejected"
+else
+    fail "hardening(lexical-salus-link): symlinked relative root under salus accepted" "$out40_lex"
+fi
 
 if [ "$(id -u)" -ne 0 ]; then
     CODEX40_LOCK="$SB/codex-locked"
@@ -2409,6 +2442,7 @@ if [ "$(id -u)" -ne 0 ]; then
     else
         fail "hardening(unreadable-subtree): silently exited 0 on unreadable codex subtree" "$out40_lock"
     fi
+    assert_contains "hardening(unreadable-subtree): emits scan-failure diagnostic" "failed scanning codex sessions dir" "$out40_lock"
 fi
 
 # ============================================================================
