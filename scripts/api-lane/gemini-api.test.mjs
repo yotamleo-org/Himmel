@@ -1084,3 +1084,174 @@ test('batch: create HTTP 408 and 409 keep the reservation unknown instead of set
     });
   }
 });
+
+test('F3: luna cwd refused (classify luna loop)', () => withFixture({}, async (f) => {
+  const luna = join(f.dir, 'f3-luna-cwd');
+  const clean = join(f.dir, 'f3-clean-cwd');
+  mkdirSync(luna, { recursive: true });
+  mkdirSync(clean, { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `LUNA_VAULT_PATH=${luna}\n`);
+
+  const hit = await f.run(args(), { cwd: luna });
+  assert.equal(hit.code, 2, hit.stderr);
+  assert.match(hit.stderr, /refused: egress denied \(working directory\): luna-personal/);
+
+  const ctrl = await f.run(args(), { cwd: clean });
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: luna --append-system-prompt-file and --requests-file refused (classify luna loop)', () => withFixture({}, async (f) => {
+  const luna = join(f.dir, 'f3-luna-files');
+  const clean = join(f.dir, 'f3-clean-files');
+  mkdirSync(luna, { recursive: true });
+  mkdirSync(clean, { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `LUNA_VAULT_PATH=${luna}\n`);
+
+  const lunaSys = join(luna, 'sys.txt');
+  writeFileSync(lunaSys, 'be brief\n');
+  const hitSys = await f.run(args(['--append-system-prompt-file', lunaSys]));
+  assert.equal(hitSys.code, 2, hitSys.stderr);
+  assert.match(hitSys.stderr, /refused: egress denied \(input file\): luna-personal/);
+
+  const lunaReq = join(luna, 'req.jsonl');
+  writeFileSync(lunaReq, lines('one'));
+  const hitBatch = await f.batch(bargs(lunaReq));
+  assert.equal(hitBatch.code, 2, hitBatch.stderr);
+  assert.match(hitBatch.stderr, /refused: egress denied \(input file\): luna-personal/);
+
+  const cleanSys = join(clean, 'sys.txt');
+  writeFileSync(cleanSys, 'be brief\n');
+  const ctrl = await f.run(args(['--append-system-prompt-file', cleanSys]));
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: luna ~/ and symlink prompt spellings refused (classify luna loop)', () => withFixture({}, async (f) => {
+  const luna = join(f.dir, 'f3-luna-alias');
+  const link = join(f.dir, 'f3-pub-link');
+  mkdirSync(luna, { recursive: true });
+  symlinkSync(luna, link);
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `LUNA_VAULT_PATH=${luna}\n`);
+
+  const hitTilde = await f.run(['-p', 'open ~/f3-luna-alias/note.md', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(hitTilde.code, 2, hitTilde.stderr);
+  assert.match(hitTilde.stderr, /refused: egress denied \(payload path\): luna-personal/);
+
+  const hitLink = await f.run(['-p', `open ${join(link, 'note.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(hitLink.code, 2, hitLink.stderr);
+  assert.match(hitLink.stderr, /refused: egress denied \(payload path\): luna-personal/);
+
+  const ctrl = await f.run(args());
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: handover cwd and input files refused (classify handover loop)', () => withFixture({}, async (f) => {
+  const hand = join(f.dir, 'f3-handover');
+  const clean = join(f.dir, 'f3-clean-hand');
+  mkdirSync(hand, { recursive: true });
+  mkdirSync(clean, { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `HANDOVER_DIR=${hand}\n`);
+
+  const hitCwd = await f.run(args(), { cwd: hand });
+  assert.equal(hitCwd.code, 2, hitCwd.stderr);
+  assert.match(hitCwd.stderr, /refused: egress denied \(working directory\): handover-state/);
+
+  const handSys = join(hand, 'sys.txt');
+  writeFileSync(handSys, 'be brief\n');
+  const hitSys = await f.run(args(['--append-system-prompt-file', handSys]));
+  assert.equal(hitSys.code, 2, hitSys.stderr);
+  assert.match(hitSys.stderr, /refused: egress denied \(input file\): handover-state/);
+
+  const handReq = join(hand, 'req.jsonl');
+  writeFileSync(handReq, lines('one'));
+  const hitBatch = await f.batch(bargs(handReq));
+  assert.equal(hitBatch.code, 2, hitBatch.stderr);
+  assert.match(hitBatch.stderr, /refused: egress denied \(input file\): handover-state/);
+
+  const ctrl = await f.run(args(), { cwd: clean });
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: literal absolute luna and handover prompt roots refused (survives classify deletion)', () => withFixture({}, async (f) => {
+  const luna = join(f.dir, 'f3-lit-luna');
+  const hand = join(f.dir, 'f3-lit-hand');
+  mkdirSync(luna, { recursive: true });
+  mkdirSync(hand, { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `LUNA_VAULT_PATH=${luna}\nHANDOVER_DIR=${hand}\n`);
+
+  const litLuna = await f.run(['-p', `open ${luna}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(litLuna.code, 2, litLuna.stderr);
+  assert.match(litLuna.stderr, /refused: egress/);
+
+  const litHand = await f.run(['-p', `open ${hand}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(litHand.code, 2, litHand.stderr);
+  assert.match(litHand.stderr, /refused: egress/);
+
+  const ctrl = await f.run(args());
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: substring-only luna prompt root refused (substring check 503-509)', () => withFixture({}, async (f) => {
+  const luna = join(f.dir, 'f3-sub-luna');
+  mkdirSync(luna, { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `LUNA_VAULT_PATH=${luna}\n`);
+
+  const subOnlyLuna = await f.run(['-p', `prefix${luna}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(subOnlyLuna.code, 2, subOnlyLuna.stderr);
+  assert.match(subOnlyLuna.stderr, /refused: egress/);
+
+  const ctrl = await f.run(args());
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: substring-only handover prompt root refused (substring check 510-514)', () => withFixture({}, async (f) => {
+  const hand = join(f.dir, 'f3-sub-hand');
+  mkdirSync(hand, { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `HANDOVER_DIR=${hand}\n`);
+
+  const subOnlyHand = await f.run(['-p', `prefix${hand}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(subOnlyHand.code, 2, subOnlyHand.stderr);
+  assert.match(subOnlyHand.stderr, /refused: egress/);
+
+  const ctrl = await f.run(args());
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: unreadable dotenv file refused with exit 13 reason', (t) => {
+  if (typeof process.getuid === 'function' && process.getuid() === 0) {
+    t.skip('chmod 000 is readable by root');
+    return;
+  }
+  return withFixture({}, async (f) => {
+    const envFile = join(f.dir, '.claude', 'himmel', '.env');
+    chmodSync(envFile, 0o000);
+    try {
+      const hit = await f.run(args());
+      assert.equal(hit.code, 2, hit.stderr);
+      assert.match(hit.stderr, /refused: egress: dotenv is unreadable/);
+    } finally {
+      chmodSync(envFile, 0o600);
+    }
+    const ctrl = await f.run(args());
+    assert.equal(ctrl.code, 0, ctrl.stderr);
+  });
+});
+
+test('F3: marker root followed by backslash-n escape refused', () => withFixture({}, async (f) => {
+  const salusRoot = join(f.dir, 'f3-salus-root');
+  const profRoot = join(f.dir, 'f3-prof-root');
+  mkdirSync(salusRoot, { recursive: true });
+  mkdirSync(profRoot, { recursive: true });
+  writeFileSync(join(salusRoot, '.salus'), '');
+  writeFileSync(join(profRoot, '.salus-profile'), '');
+
+  const hitSalus = await f.run(['-p', `see ${salusRoot}\\nfoo`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(hitSalus.code, 2, hitSalus.stderr);
+  assert.match(hitSalus.stderr, /refused: egress denied \(payload path\): salus/);
+
+  const hitProf = await f.run(['-p', `see ${profRoot}\\nfoo`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(hitProf.code, 2, hitProf.stderr);
+  assert.match(hitProf.stderr, /refused: egress denied \(payload path\): salus/);
+
+  const ctrl = await f.run(args());
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
