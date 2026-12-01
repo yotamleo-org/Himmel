@@ -2426,7 +2426,7 @@ if [ "$LANE" = "native" ]; then
     if [ "$PRESET_EFFORT_SET" -eq 1 ]; then
         EFFORT_SOURCE="HEADED_ARM_LAUNCHER_ENV"
         EFFORT_SHOWN="$PRESET_EFFORT"
-        [ -z "$PRESET_EFFORT" ] || NATIVE_EFFORT_FLAG="$PRESET_EFFORT"
+        NATIVE_EFFORT_FLAG="$PRESET_EFFORT"
     else
         EFFORT_SHOWN="$NATIVE_EFFORT_FLAG"
     fi

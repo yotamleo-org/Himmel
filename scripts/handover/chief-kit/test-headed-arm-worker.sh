@@ -585,16 +585,16 @@ check "dry-run --judge: exit 0" "$rc" "0"
 contains "dry-run --judge: reports HIMMEL_CONSOLE_LEG=1" "$out" "HIMMEL_CONSOLE_LEG=1"
 contains "dry-run --judge: forces profile=console-judge" "$out" "profile=console-judge"
 contains "dry-run --judge: defaults the model to claude-opus-5-5" "$out" "claude-opus-5-5"
-contains "dry-run --judge: defaults the effort to medium" "$out" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "dry-run --judge: defaults the effort to medium" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
 not_contains "dry-run --judge: no Effort exception line, so no high" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
 doc_judge_exc="$tmp/tier-doc-judge-exc.md"
 fx_brief '# fixture brief' '> **Tier:** opus — design: judge adjudication' '> **Effort exception:** high — trust-path judge' > "$doc_judge_exc"
 rc=0; out_jx="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_judge_exc" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "dry-run --judge, Effort exception line: exit 0" "$rc" "0"
-contains "dry-run --judge, Effort exception line: effort high" "$out_jx" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "dry-run --judge, Effort exception line: effort high" "$out_jx" "WORKER_SESSION_EFFORT_FLAG=high"
 rc=0; out_jh="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_CONSOLE_JUDGE_EFFORT=high bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "dry-run --judge, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: exit 0" "$rc" "0"
-contains "dry-run --judge, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: the explicit high wins" "$out_jh" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "dry-run --judge, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: the explicit high wins" "$out_jh" "WORKER_SESSION_EFFORT_FLAG=high"
 contains "dry-run --judge: withholds IMPL_GUARD_OK" "$out" "IMPL_GUARD_OK=<unset>"
 contains "dry-run --judge: withholds INLINE_IMPL_OK" "$out" "INLINE_IMPL_OK=<unset>"
 contains "dry-run --judge: raises the read-clamp line limit" "$out" "read-clamp-lines=4000"
@@ -677,7 +677,7 @@ contains "dry-run release-manager: READONLY_ROLE=1" "$out" "readonly-role=1"
 contains "dry-run release-manager: withholds IMPL_GUARD_OK" "$out" "IMPL_GUARD_OK=<unset>"
 contains "dry-run release-manager: withholds INLINE_IMPL_OK" "$out" "INLINE_IMPL_OK=<unset>"
 contains "dry-run release-manager: defaults the model to claude-opus-5-5" "$out" "claude-opus-5-5"
-contains "dry-run release-manager: defaults the effort to medium" "$out" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "dry-run release-manager: defaults the effort to medium" "$out" "WORKER_SESSION_EFFORT_FLAG=medium"
 not_contains "dry-run release-manager: no default high" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
 contains "dry-run release-manager: raises the read-clamp line limit" "$out" "read-clamp-lines=4000"
 contains "dry-run release-manager: preface source is rm-preface.md" "$out" "docs/handover/rm-preface.md"
@@ -686,10 +686,10 @@ contains "dry-run release-manager: the marker rides the launcher env" "$out" "HI
 
 rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_RM_EFFORT=max bash "$SCRIPT" --dry-run --profile release-manager --rm-release v1.1.3 PROJ-9999-rm "$doc_tier_rm" /tmp/nosig 99999999999 /tmp/worker.log 2>&1)" || rc=$?
 check "dry-run release-manager, HIMMEL_RM_EFFORT=max: exit 0" "$rc" "0"
-contains "dry-run release-manager, HIMMEL_RM_EFFORT=max: overrides the effort" "$out" "CLAUDE_CODE_EFFORT_LEVEL=max"
+contains "dry-run release-manager, HIMMEL_RM_EFFORT=max: overrides the effort" "$out" "WORKER_SESSION_EFFORT_FLAG=max"
 rc=0; out="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HIMMEL_RM_EFFORT=high bash "$SCRIPT" --dry-run --profile release-manager --rm-release v1.1.3 PROJ-9999-rm "$doc_tier_rm" "$tmp/nosig" 99999999999 "$tmp/worker.log" 2>&1)" || rc=$?
 check "dry-run release-manager, HIMMEL_RM_EFFORT=high: exit 0" "$rc" "0"
-contains "dry-run release-manager, HIMMEL_RM_EFFORT=high: the explicit high wins" "$out" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "dry-run release-manager, HIMMEL_RM_EFFORT=high: the explicit high wins" "$out" "WORKER_SESSION_EFFORT_FLAG=high"
 
 # An ambient marker from a launching shell is never inherited by an ordinary worker.
 rc=0; out="$(HIMMEL_RELEASE_MANAGER=1 HIMMEL_RM_RELEASE=v1.1.3 bash "$SCRIPT" --dry-run --no-profile PROJ-9999-leg some/doc.md /tmp/nosig 99999999999 /tmp/worker.log claude-sonnet-5 2>&1)" || rc=$?
@@ -3013,7 +3013,7 @@ WORKER_SESSION_CLAUDE_BIN=/tmp/stale-claude-codex-bin \
 wait_record "$d28e" || true
 env28e="$(cat "$d28e/env-record" 2>/dev/null || true)"
 check "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: exit 0" "$rc" "0"
-contains "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: env-record was actually produced (judge still gets its medium default)" "$env28e" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: env-record was actually produced (judge still gets its medium default)" "$(cat "$d28e/record" 2>/dev/null || true)" "--effort medium"
 not_contains "full --judge launch, ambient WORKER_SESSION_CLAUDE_BIN: does not reach the armed process env" "$env28e" "WORKER_SESSION_CLAUDE_BIN=/tmp/stale-claude-codex-bin"
 contains "full --judge launch exports HIMMEL_CONSOLE_JUDGE=1 (guard-judge-writes.sh marker)" "$env28e" "HIMMEL_CONSOLE_JUDGE=1"
 # the judge guard is bound to THIS judge's doc and qid. A doc
@@ -3062,7 +3062,7 @@ CLAUDE_CODE_EFFORT_LEVEL=low HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
 wait_record "$d28g" || true
 env28g="$(cat "$d28g/env-record" 2>/dev/null || true)"
 check "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: exit 0" "$rc" "0"
-contains "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: judge still gets medium" "$env28g" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: judge still gets medium" "$(cat "$d28g/record" 2>/dev/null || true)" "--effort medium"
 not_contains "full --judge launch, ambient CLAUDE_CODE_EFFORT_LEVEL=low: ambient low never reaches the armed process" "$env28g" "CLAUDE_CODE_EFFORT_LEVEL=low"
 
 # Control: a chief's DELIBERATE override (HIMMEL_CONSOLE_JUDGE_EFFORT) still
@@ -3073,18 +3073,16 @@ rc=0
 HIMMEL_CONSOLE_JUDGE_EFFORT=low \
   RUN_WORKER_ARGS='--judge' run_worker "$d28h" "$tmp/repo28h" "PROJ-3795-N4-effortoverride" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 wait_record "$d28h" || true
-env28h="$(cat "$d28h/env-record" 2>/dev/null || true)"
 check "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: exit 0" "$rc" "0"
-contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the override wins" "$env28h" "CLAUDE_CODE_EFFORT_LEVEL=low"
-not_contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the medium default is not also present" "$env28h" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the override wins" "$(cat "$d28h/record" 2>/dev/null || true)" "--effort low"
+not_contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT: the medium default is not also present" "$(cat "$d28h/record" 2>/dev/null || true)" "--effort medium"
 d28hi="$tmp/c28hi"; mk_launch_stubs "$d28hi" "PROJ-3795-N4-effortoverridehigh"; mkdir -p "$tmp/repo28hi"
 rc=0
 HIMMEL_CONSOLE_JUDGE_EFFORT=high \
   RUN_WORKER_ARGS='--judge' run_worker "$d28hi" "$tmp/repo28hi" "PROJ-3795-N4-effortoverridehigh" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
 wait_record "$d28hi" || true
-env28hi="$(cat "$d28hi/env-record" 2>/dev/null || true)"
 check "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: exit 0" "$rc" "0"
-contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: the explicit high wins" "$env28hi" "CLAUDE_CODE_EFFORT_LEVEL=high"
+contains "full --judge launch, explicit HIMMEL_CONSOLE_JUDGE_EFFORT=high: the explicit high wins" "$(cat "$d28hi/record" 2>/dev/null || true)" "--effort high"
 
 # The chief marker a chief session carries must never reach a worker it arms;
 # admission authority is the chief's alone.
@@ -3112,7 +3110,7 @@ wait_record "$d28i" || true
 env28i="$(cat "$d28i/env-record" 2>/dev/null || true)"
 check "full --judge launch, both seams set: exit 0" "$rc" "0"
 contains "full --judge launch, both seams set: WORKER_SESSION_CLAUDE_BIN takes the seam's value" "$env28i" "WORKER_SESSION_CLAUDE_BIN=/tmp/test-claude-stub"
-contains "full --judge launch, both seams set: effort override applied" "$env28i" "CLAUDE_CODE_EFFORT_LEVEL=medium"
+contains "full --judge launch, both seams set: effort override applied" "$(cat "$d28i/record" 2>/dev/null || true)" "--effort medium"
 not_contains "full --judge launch, both seams set: HEADED_ARM_WORKER_CLAUDE_BIN itself never reaches the armed process (cannot leak into a nested arm)" "$env28i" "HEADED_ARM_WORKER_CLAUDE_BIN="
 not_contains "full --judge launch, both seams set: HIMMEL_CONSOLE_JUDGE_EFFORT itself never reaches the armed process (cannot leak into a nested arm)" "$env28i" "HIMMEL_CONSOLE_JUDGE_EFFORT="
 
