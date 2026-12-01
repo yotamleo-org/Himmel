@@ -3222,7 +3222,7 @@ split_pool_lines() {
     fi
     if grep -qE '[[:space:]]wake=[^[:space:]]*pr[:-][0-9]' <<< "$lines"; then
         if [ -n "${ORPHAN_PR_CHECK_PRS_ALL:-}" ]; then
-            json="$(cat "$ORPHAN_PR_CHECK_PRS_ALL")" || json=""
+            json="$(cat "$ORPHAN_PR_CHECK_PRS_ALL")" || json=""  # read-sink-ok: a test seam for the gh output, parsed as JSON and never used as a prompt
         elif [ -z "${ORPHAN_PR_CHECK_PRS:-}" ]; then
             tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh")"
             json="$(cd "${project_dir:-$repo}" && GH_READ_NO_MAIN_FALLBACK=1 ${tb:+"$tb" -k 2 30} "$HERE/../../lib/gh-read.sh" pr list --state merged --limit 1000 --json number,state)" || json=""
