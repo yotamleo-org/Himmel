@@ -1,0 +1,576 @@
+#!/usr/bin/env python3
+"""Unit tests for scripts/colab/colab-mcp-stdio.py."""
+
+import importlib.util
+import io
+import json
+import os
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MOD_PATH = os.path.join(HERE, "colab-mcp-stdio.py")
+
+
+def load_bridge_module():
+    if not os.path.isfile(MOD_PATH):
+        raise FileNotFoundError(f"Missing implementation: {MOD_PATH}")
+    spec = importlib.util.spec_from_file_location("colab_mcp_stdio", MOD_PATH)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class MockColabServer:
+    """Local HTTP server simulating colaboratory.googleapis.com/mcp."""
+
+    def __init__(self):
+        self.requests = []
+        self.routes = []
+        self._lock = threading.Lock()
+        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), self._make_handler())
+        self.port = self._httpd.server_address[1]
+        self.url = f"http://127.0.0.1:{self.port}/mcp"
+        self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
+
+    def _make_handler(self):
+        parent = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                return
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length).decode("utf-8", errors="replace")
+                try:
+                    parsed = json.loads(raw)
+                except ValueError:
+                    parsed = None
+                rec = {
+                    "path": self.path,
+                    "headers": {k.lower(): v for k, v in self.headers.items()},
+                    "raw": raw,
+                    "json": parsed,
+                }
+                with parent._lock:
+                    parent.requests.append(rec)
+                    responder = parent.routes.pop(0) if parent.routes else None
+                if responder is None:
+                    self.send_response(500)
+                    self.send_header("Content-Type", "text/plain")
+                    self.end_headers()
+                    self.wfile.write(b"unmocked request")
+                    return
+                status, headers, body = responder(rec)
+                self.send_response(status)
+                for hk, hv in headers.items():
+                    self.send_header(hk, hv)
+                self.end_headers()
+                if isinstance(body, str):
+                    body = body.encode("utf-8")
+                self.wfile.write(body)
+
+        return Handler
+
+    def enqueue(self, fn):
+        with self._lock:
+            self.routes.append(fn)
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self._httpd.shutdown()
+        self._httpd.server_close()
+        self._thread.join(timeout=5)
+
+
+class TestColabMcpStdio(unittest.TestCase):
+    def setUp(self):
+        self.mod = load_bridge_module()
+        self.fake_token = "ya29.a0AfH6SM_FAKE_SECRET_TOKEN_VALUE_998877"
+        self.fake_proxy_token = "colab_proxy_secret_tok_1122334455"
+        self.quota_project = "demo-quota-project-123"
+        self._tmpdir = tempfile.TemporaryDirectory(prefix="colab-mcp-test.")
+        self.state_file = os.path.join(self._tmpdir.name, "active-runtimes.json")
+
+    def tearDown(self):
+        self._tmpdir.cleanup()
+
+    def test_json_response_and_headers(self):
+        with MockColabServer() as srv:
+            srv.enqueue(
+                lambda req: (
+                    200,
+                    {
+                        "Content-Type": "application/json",
+                        "Mcp-Session-Id": "sess-abc-123",
+                    },
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 1,
+                            "result": {"protocolVersion": "2025-03-26", "tools": []},
+                        }
+                    ),
+                )
+            )
+            srv.enqueue(
+                lambda req: (
+                    200,
+                    {"Content-Type": "application/json"},
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 2,
+                            "result": {"tools": [{"name": "list_runtimes"}]},
+                        }
+                    ),
+                )
+            )
+            client = self.mod.ColabMcpClient(
+                url=srv.url,
+                quota_project=self.quota_project,
+                token_provider=lambda: self.fake_token,
+            )
+            res1 = client.request("initialize", {"clientInfo": {"name": "test"}}, req_id=1)
+            self.assertEqual(res1["result"]["protocolVersion"], "2025-03-26")
+            res2 = client.request("tools/list", {}, req_id=2)
+            self.assertEqual(res2["result"]["tools"][0]["name"], "list_runtimes")
+
+            self.assertEqual(len(srv.requests), 2)
+            self.assertEqual(
+                srv.requests[0]["headers"]["authorization"],
+                f"Bearer {self.fake_token}",
+            )
+            self.assertEqual(
+                srv.requests[0]["headers"]["x-goog-user-project"],
+                self.quota_project,
+            )
+            self.assertEqual(
+                srv.requests[1]["headers"].get("mcp-session-id"),
+                "sess-abc-123",
+            )
+
+    def test_sse_event_stream_parsing_for_execute_code(self):
+        sse_payload = (
+            ": keepalive comment\n"
+            "event: message\n"
+            'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"step":1}}\n'
+            "\n"
+            "event: message\n"
+            'data: {"jsonrpc":"2.0","id":42,\n'
+            'data: "result":{"content":[{"type":"text","text":"GPU_OK"}]}}\n'
+            "\n"
+        )
+        msgs = self.mod.parse_sse_messages(sse_payload)
+        self.assertEqual(len(msgs), 2)
+        self.assertEqual(msgs[0]["method"], "notifications/progress")
+        self.assertEqual(msgs[1]["id"], 42)
+        self.assertEqual(msgs[1]["result"]["content"][0]["text"], "GPU_OK")
+
+        with MockColabServer() as srv:
+            srv.enqueue(
+                lambda req: (
+                    200,
+                    {"Content-Type": "text/event-stream; charset=utf-8"},
+                    sse_payload,
+                )
+            )
+            client = self.mod.ColabMcpClient(
+                url=srv.url,
+                quota_project=self.quota_project,
+                token_provider=lambda: self.fake_token,
+            )
+            resp = client.request(
+                "tools/call",
+                {"name": "execute_code", "arguments": {"code": "print('GPU_OK')"}},
+                req_id=42,
+            )
+            self.assertEqual(resp["result"]["content"][0]["text"], "GPU_OK")
+
+    def test_http_error_framing_and_token_non_disclosure(self):
+        with MockColabServer() as srv:
+            srv.enqueue(
+                lambda req: (
+                    403,
+                    {"Content-Type": "application/json"},
+                    json.dumps(
+                        {
+                            "error": {
+                                "message": (
+                                    f"Denied for Authorization: Bearer {self.fake_token} "
+                                    f"and X-Colab-Runtime-Proxy-Token: {self.fake_proxy_token}"
+                                )
+                            }
+                        }
+                    ),
+                )
+            )
+            client = self.mod.ColabMcpClient(
+                url=srv.url,
+                quota_project=self.quota_project,
+                token_provider=lambda: self.fake_token,
+            )
+            with self.assertRaises(self.mod.ColabMcpError) as ctx:
+                client.request("tools/list", {}, req_id=7)
+            err_text = str(ctx.exception)
+            self.assertIn("403", err_text)
+            self.assertNotIn(self.fake_token, err_text)
+            self.assertNotIn("FAKE_SECRET_TOKEN", err_text)
+            self.assertNotIn(self.fake_proxy_token, err_text)
+            self.assertNotIn(self.fake_token, repr(client))
+
+            sanitized = self.mod.sanitize_runtime_payload(
+                {
+                    "runtimes": [
+                        {
+                            "name": "runtimes/rt-1",
+                            "connectionInfo": {
+                                "url": "https://example.colab.googleusercontent.com",
+                                "token": self.fake_proxy_token,
+                                "expireTime": "2026-12-01T05:00:00Z",
+                            },
+                        }
+                    ]
+                }
+            )
+            self.assertNotIn(self.fake_proxy_token, json.dumps(sanitized))
+
+    def test_stdio_bridge_forwards_json_and_sse_and_frames_http_errors(self):
+        sse_payload = (
+            "event: message\n"
+            'data: {"jsonrpc":"2.0","method":"notifications/message","params":{"info":"running"}}\n\n'
+            "event: message\n"
+            'data: {"jsonrpc":"2.0","id":2,"result":{"ok":true}}\n\n'
+        )
+        with MockColabServer() as srv:
+            srv.enqueue(
+                lambda req: (
+                    200,
+                    {"Content-Type": "application/json"},
+                    json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"init": True}}),
+                )
+            )
+            srv.enqueue(lambda req: (202, {}, ""))
+            srv.enqueue(
+                lambda req: (
+                    200,
+                    {"Content-Type": "text/event-stream"},
+                    sse_payload,
+                )
+            )
+            srv.enqueue(
+                lambda req: (
+                    502,
+                    {"Content-Type": "text/plain"},
+                    f"upstream gateway failed with {self.fake_token}",
+                )
+            )
+            client = self.mod.ColabMcpClient(
+                url=srv.url,
+                quota_project=self.quota_project,
+                token_provider=lambda: self.fake_token,
+            )
+            stdin_lines = "\n".join(
+                [
+                    json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}),
+                    json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+                    json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call"}),
+                    json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/call"}),
+                ]
+            ) + "\n"
+            in_buf = io.StringIO(stdin_lines)
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            rc = self.mod.run_stdio_loop(client, stdin=in_buf, stdout=out_buf, stderr=err_buf)
+            self.assertEqual(rc, 0)
+            out_msgs = [json.loads(ln) for ln in out_buf.getvalue().splitlines() if ln.strip()]
+            self.assertEqual(len(out_msgs), 4)
+            self.assertEqual(out_msgs[0]["id"], 1)
+            self.assertEqual(out_msgs[1]["method"], "notifications/message")
+            self.assertEqual(out_msgs[2]["id"], 2)
+            self.assertEqual(out_msgs[3]["id"], 3)
+            self.assertIn("error", out_msgs[3])
+            self.assertNotIn(self.fake_token, json.dumps(out_msgs))
+            self.assertNotIn(self.fake_token, err_buf.getvalue())
+
+    def test_runtime_session_reconciles_interrupted_orphan_reuses_request_id_and_tears_down(self):
+        active_runtimes = [
+            {
+                "name": "runtimes/rt-orphaned-dead-pid",
+                "runtimeSpec": {
+                    "variant": "VARIANT_GPU",
+                    "accelerator": "T4",
+                    "shape": "SHAPE_STANDARD",
+                },
+            }
+        ]
+        with open(self.state_file, "w", encoding="utf-8") as fh:
+            json.dump(
+                {
+                    "entries": [
+                        {
+                            "pid": 99999999,
+                            "request_id": "old-crashed-req",
+                            "runtime_name": "runtimes/rt-orphaned-dead-pid",
+                            "status": "active",
+                        }
+                    ]
+                },
+                fh,
+            )
+
+        seen_create_args = []
+        delete_calls = []
+
+        def handle_rpc(req):
+            body = req["json"]
+            method = body.get("method")
+            req_id = body.get("id")
+            if method == "initialize":
+                return (
+                    200,
+                    {"Content-Type": "application/json"},
+                    json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2025-03-26"}}),
+                )
+            if method == "notifications/initialized":
+                return (202, {}, "")
+            if method == "tools/list":
+                return (
+                    200,
+                    {"Content-Type": "application/json"},
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "result": {
+                                "tools": [
+                                    {
+                                        "name": "create_runtime",
+                                        "inputSchema": {
+                                            "properties": {"requestId": {}, "runtime": {}, "runtimeId": {}}
+                                        },
+                                    },
+                                    {
+                                        "name": "delete_runtime",
+                                        "inputSchema": {"properties": {"name": {}, "allowMissing": {}}},
+                                    },
+                                    {"name": "list_runtimes", "inputSchema": {"properties": {}}},
+                                    {
+                                        "name": "execute_code",
+                                        "inputSchema": {
+                                            "properties": {"code": {}, "session": {}, "runtime": {}, "executionId": {}}
+                                        },
+                                    },
+                                ]
+                            },
+                        }
+                    ),
+                )
+            if method == "tools/call":
+                params = body.get("params") or {}
+                tname = params.get("name")
+                args = params.get("arguments") or {}
+                if tname == "create_runtime":
+                    seen_create_args.append(args)
+                    if len(seen_create_args) == 1:
+                        return (503, {"Content-Type": "text/plain"}, "DEADLINE_EXCEEDED transient")
+                    rt = {
+                        "name": "runtimes/rt-gpu-001",
+                        "runtimeSpec": args["runtime"]["runtimeSpec"],
+                        "connectionInfo": {
+                            "url": "https://example.colab.googleusercontent.com",
+                            "token": self.fake_proxy_token,
+                            "expireTime": "2026-12-01T06:00:00Z",
+                        },
+                    }
+                    active_runtimes.append(rt)
+                    return (
+                        200,
+                        {"Content-Type": "application/json"},
+                        json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": rt}}),
+                    )
+                if tname == "delete_runtime":
+                    delete_calls.append(args)
+                    target = args.get("name")
+                    active_runtimes[:] = [r for r in active_runtimes if r.get("name") != target]
+                    return (
+                        200,
+                        {"Content-Type": "application/json"},
+                        json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": {}}}),
+                    )
+                if tname == "list_runtimes":
+                    return (
+                        200,
+                        {"Content-Type": "application/json"},
+                        json.dumps(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": req_id,
+                                "result": {"structuredContent": {"runtimes": list(active_runtimes)}},
+                            }
+                        ),
+                    )
+            return (400, {"Content-Type": "text/plain"}, "unexpected rpc")
+
+        with MockColabServer() as srv:
+            for _ in range(16):
+                srv.enqueue(handle_rpc)
+            client = self.mod.ColabMcpClient(
+                url=srv.url,
+                quota_project=self.quota_project,
+                token_provider=lambda: self.fake_token,
+            )
+            with self.assertRaisesRegex(RuntimeError, "simulated training failure"):
+                with self.mod.ColabRuntimeSession(
+                    client,
+                    accelerator="T4",
+                    create_retries=2,
+                    retry_delay_s=0.01,
+                    state_file=self.state_file,
+                ) as session:
+                    self.assertEqual(session.runtime_id, "runtimes/rt-gpu-001")
+                    raise RuntimeError("simulated training failure")
+
+            self.assertEqual(len(seen_create_args), 2)
+            self.assertEqual(seen_create_args[0]["requestId"], seen_create_args[1]["requestId"])
+            self.assertEqual(
+                seen_create_args[0]["runtime"]["runtimeSpec"],
+                {"variant": "VARIANT_GPU", "accelerator": "T4", "shape": "SHAPE_STANDARD"},
+            )
+            deleted_names = [d.get("name") for d in delete_calls]
+            self.assertIn("runtimes/rt-orphaned-dead-pid", deleted_names)
+            self.assertIn("runtimes/rt-gpu-001", deleted_names)
+            self.assertEqual(len(active_runtimes), 0)
+            with open(self.state_file, encoding="utf-8") as fh:
+                final_state = json.load(fh)
+            self.assertEqual(final_state.get("entries"), [])
+
+    def test_sse_premature_close_triggers_execute_code_reattach_with_same_execution_id(self):
+        active_runtimes = []
+        seen_exec_args = []
+
+        def handle_rpc(req):
+            body = req["json"]
+            method = body.get("method")
+            req_id = body.get("id")
+            if method == "initialize":
+                return (
+                    200,
+                    {"Content-Type": "application/json"},
+                    json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2025-03-26"}}),
+                )
+            if method == "notifications/initialized":
+                return (202, {}, "")
+            if method == "tools/list":
+                return (
+                    200,
+                    {"Content-Type": "application/json"},
+                    json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": req_id,
+                            "result": {
+                                "tools": [
+                                    {"name": "create_runtime", "inputSchema": {"properties": {"requestId": {}, "runtime": {}}}},
+                                    {"name": "create_session", "inputSchema": {"properties": {"parent": {}, "sessionId": {}}}},
+                                    {"name": "execute_code", "inputSchema": {"properties": {"code": {}, "session": {}, "executionId": {}}}},
+                                    {"name": "delete_runtime", "inputSchema": {"properties": {"name": {}, "allowMissing": {}}}},
+                                    {"name": "list_runtimes", "inputSchema": {"properties": {}}},
+                                ]
+                            },
+                        }
+                    ),
+                )
+            if method == "tools/call":
+                params = body.get("params") or {}
+                tname = params.get("name")
+                args = params.get("arguments") or {}
+                if tname == "create_runtime":
+                    rt = {"name": "runtimes/rt-reattach"}
+                    active_runtimes.append(rt)
+                    return (
+                        200,
+                        {"Content-Type": "application/json"},
+                        json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": rt}}),
+                    )
+                if tname == "create_session":
+                    return (
+                        200,
+                        {"Content-Type": "application/json"},
+                        json.dumps(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": req_id,
+                                "result": {"structuredContent": {"name": "runtimes/rt-reattach/sessions/main"}},
+                            }
+                        ),
+                    )
+                if tname == "execute_code":
+                    seen_exec_args.append(args)
+                    if len(seen_exec_args) == 1:
+                        truncated_sse = (
+                            "event: message\n"
+                            'data: {"jsonrpc":"2.0","method":"notifications/progress","params":{"pct":50}}\n\n'
+                        )
+                        return (200, {"Content-Type": "text/event-stream"}, truncated_sse)
+                    if len(seen_exec_args) == 2:
+                        return (502, {"Content-Type": "text/html"}, "Error 502 GFE timeout")
+                    done_sse = (
+                        "event: message\ndata: "
+                        + json.dumps(
+                            {
+                                "jsonrpc": "2.0",
+                                "id": req_id,
+                                "result": {"structuredContent": {"stdout": "REATTACH_OK\n"}},
+                            }
+                        )
+                        + "\n\n"
+                    )
+                    return (200, {"Content-Type": "text/event-stream"}, done_sse)
+                if tname == "delete_runtime":
+                    active_runtimes.clear()
+                    return (
+                        200,
+                        {"Content-Type": "application/json"},
+                        json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": {}}}),
+                    )
+                if tname == "list_runtimes":
+                    return (
+                        200,
+                        {"Content-Type": "application/json"},
+                        json.dumps({"jsonrpc": "2.0", "id": req_id, "result": {"structuredContent": {"runtimes": list(active_runtimes)}}}),
+                    )
+            return (400, {"Content-Type": "text/plain"}, "unexpected")
+
+        with MockColabServer() as srv:
+            for _ in range(12):
+                srv.enqueue(handle_rpc)
+            client = self.mod.ColabMcpClient(
+                url=srv.url,
+                quota_project=self.quota_project,
+                token_provider=lambda: self.fake_token,
+            )
+            with self.mod.ColabRuntimeSession(
+                client,
+                accelerator="L4",
+                state_file=self.state_file,
+                retry_delay_s=0.01,
+            ) as session:
+                res = self.mod.extract_json_content(session.execute_code("print('REATTACH_OK')", reattach_retries=3))
+                self.assertEqual(res.get("stdout"), "REATTACH_OK\n")
+
+            self.assertEqual(len(seen_exec_args), 3)
+            self.assertEqual(seen_exec_args[0]["executionId"], seen_exec_args[1]["executionId"])
+            self.assertEqual(seen_exec_args[1]["executionId"], seen_exec_args[2]["executionId"])
+            self.assertEqual(seen_exec_args[0]["session"], "runtimes/rt-reattach/sessions/main")
+            self.assertEqual(len(active_runtimes), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
