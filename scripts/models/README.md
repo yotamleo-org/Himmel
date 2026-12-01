@@ -94,10 +94,10 @@ A version is `<major>` or `<major>.<minor>`. A family with no entry makes no cla
 2. a file a `scan` glob matches is in no row, `copies` or `untuned` list, or in two;
 3. a row's `checked` is not the newest guide `wording-sites.json` cites for that
    family, or it cites none;
-4. a row's `tuned_for` is not the newest guide the sites in that file cite for the
-   family, a row's family has no such site, or a guide-cited site is in a scanned
+4. a row's `tuned_for` is not the newest guide the sites in that file and its copies
+   cite for the family, a row's family has no such site, or a guide-cited site is in a scanned
    file that has no row for its family;
-5. the alias table's id for a family is older than a row's `tuned_for`, or a copy's
+5. the alias table has no id for a row's Claude family or an id older than its `tuned_for`, or a copy's
    `model:` line is not a family of its row;
 6. a `sent_by` script is gone or does not name `prompt-target.sh`.
 

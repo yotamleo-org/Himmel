@@ -190,12 +190,22 @@ expect "a malformed checked" 2
 printf '{"surfaces":{}}\n' > "$tmp/targets.json"
 run claude-opus-5-5 "$ROOT/$A"
 expect "surfaces is not a list" 2
+printf '{"surfaces":[]}\n' > "$tmp/targets.json"
+run claude-opus-5-5 "$ROOT/$A"
+expect "surfaces is empty" 2
+write_record
+jq '.surfaces[0].targets = {opsu: {tuned_for: "5.5", checked: "5.5"}}' "$tmp/targets.json" > "$tmp/t2" && mv "$tmp/t2" "$tmp/targets.json"
+run claude-opus-5 "$ROOT/$A"
+expect "a misspelled family" 2
 rm -f "$tmp/targets.json"
 run claude-opus-5-5 "$ROOT/$A"
 expect "a missing record" 2
 write_record
 out="$(PROMPT_TARGETS_ALIASES="$tmp/absent.json" bash "$READER" check --model opus "$ROOT/$A" 2>&1)"; rc=$?
 expect "a missing alias table for an alias" 2
+out="$(PROMPT_TARGETS_ALIASES="$tmp/absent.json" bash "$READER" check --model opus "$ROOT/$N" 2>&1)"; rc=$?
+expect "a missing alias table for an alias and a file with no row" 0
+silent "a missing alias table for an alias and a file with no row"
 out="$(PROMPT_TARGETS_ALIASES="$tmp/absent.json" bash "$READER" check --model claude-opus-5-5 "$ROOT/$A" 2>&1)"; rc=$?
 expect "a full id needs no alias table" 0
 mkdir -p "$tmp/bin"

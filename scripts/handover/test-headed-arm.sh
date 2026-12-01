@@ -3289,8 +3289,8 @@ dgo="$tmp/go"; mk_stub "$dgo" 1 alive "PROJ-9026-go"
 cat > "$dgo/konsole" <<KONSOLE_EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >> "$dgo/record"
-printf '%s|%s\n' "\${UNGUARDED_LAUNCH_OK-absent}" "\${HIMMEL_LAUNCH_GUARD_WARNED-absent}" > "$dgo/childenv"
 printf '%s\n' "\${PROMPT_TARGET_OK-absent}" > "$dgo/childenv-target"
+printf '%s|%s\n' "\${UNGUARDED_LAUNCH_OK-absent}" "\${HIMMEL_LAUNCH_GUARD_WARNED-absent}" > "$dgo/childenv"
 : > "$dgo/confirmable"
 sleep 5
 KONSOLE_EOF

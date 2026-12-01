@@ -77,9 +77,10 @@ prompt-target: refused: docs/handover/afk-mode.md is written for Fable 5.2 and t
 | `answer-ab.py` | 2, before the first call |
 
 **Off switch.** Set `PROMPT_TARGET_OK=1` in the shell that starts the session. The
-launch then goes ahead and prints what would have been refused. A running session
-cannot set it for its own launches, and an interactive session a launcher starts does
-not inherit it. For one `answer-ab.py` run, set it on that command line.
+launch then goes ahead and prints what would have been refused. The three shell
+launchers refuse a value that a running session set for itself, and an interactive
+session they start does not inherit it. `answer-ab.py` has no such guard: for one run,
+set it on that command line.
 
 To see a prompt's record, run `bash scripts/lib/prompt-target.sh read <file>`. It prints
 one line per family: the family, the version the prompt was written for, and

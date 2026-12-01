@@ -90,8 +90,8 @@ report "rule 3" "$out"
 
 out="$(jq -r --slurpfile w "$SITES" --arg scanned "$scanned" "$JQ"'
   $w[0].sites as $s | . as $rec
-  | (.surfaces[] | .file as $file | .targets | to_entries[] | .key as $fam | .value.tuned_for as $t
-     | newest([$s[] | select(.file == $file)]; $fam) as $n
+  | (.surfaces[] | .file as $file | ([.file] + (.copies // [])) as $files | .targets | to_entries[] | .key as $fam | .value.tuned_for as $t
+     | newest([$s[] | select(.file as $f | $files | index([$f]) != null)]; $fam) as $n
      | if $n == null then "\($file): no site in it cites a \($fam) guide"
        elif ($t | v) != ($n | v) then "\($file): tuned_for \($fam) \($t), the newest guide its sites cite is \($n)"
        else empty end),
@@ -109,6 +109,9 @@ out="$(jq -r '.alias | to_entries[] | "\(.key) \(.value)"' "$ALIASES" | while re
     .surfaces[] | .file as $f | .targets[$fam] // empty | .tuned_for as $t
     | if ($ver | v) < ($t | v) then "\($f): tuned_for \($fam) \($t), the alias table has \($id)" else empty end' "$RECORD"
 done 2>&1)"
+report "rule 5" "$out"
+out="$(jq -r --slurpfile t "$RECORD" '.alias as $a | [$t[0].surfaces[].targets | keys[]] | unique[]
+  | select(IN("haiku", "sonnet", "opus", "fable")) | select(($a[.] // "") == "") | "the alias table has no \(.) id"' "$ALIASES" 2>&1)"
 report "rule 5" "$out"
 out="$(jq -r '.surfaces[] | (.targets | keys | join(",")) as $fams | (.copies // [])[] | "\($fams) \(.)"' "$RECORD" | while read -r fams file; do
   model="$(awk '/^model:/ { print $2; exit }' "$TREE/$file")"
@@ -203,6 +206,16 @@ rejects "a row whose file has no guide-cited site fails" "rule 4: scripts/cr/flo
 fresh
 edit $WS '.sites += [{id: "x", file: "docs/handover/judge-preface.md", families: ["opus"], guide: "opus 5.5"}]'
 rejects "a guide-cited site in an untuned file fails" "rule 4: docs/handover/judge-preface.md: site x cites a opus guide"
+
+fresh
+edit $WS '.sites += [{id: "x", file: ".claude/agents/edit-runner.md", families: ["haiku"], guide: "haiku 5.6"}]'
+edit $REC '(.surfaces[].targets.haiku | select(. != null) | .checked) = "5.6"'
+edit $RT '.alias.haiku = "claude-haiku-5-6"'
+rejects "a newer guide cited in a copies file fails until tuned_for says it" "rule 4: scripts/lanes/haiku-paragraphs.md: tuned_for haiku 5.5, the newest guide its sites cite is 5.6"
+
+fresh
+edit $RT 'del(.alias.opus)'
+rejects "an alias table with no id for a row's family fails" "rule 5: the alias table has no opus id"
 
 fresh
 edit $RT '.alias.fable = "claude-fable-5-1"'

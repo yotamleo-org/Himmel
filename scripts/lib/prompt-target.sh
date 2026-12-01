@@ -26,10 +26,10 @@ need_record() {
     [ -r "$RECORD" ] || stop "cannot compare: $RECORD cannot be read"
     jq -e '
         def version: type == "string" and test("^[0-9]{1,5}([.][0-9]{1,5})?$");
-        (.surfaces | type == "array") and all(.surfaces[];
+        (.surfaces | type == "array" and length > 0) and all(.surfaces[];
             (.file | type == "string" and . != "")
             and ((.copies // []) | type == "array" and all(.[]; type == "string"))
-            and (.targets | type == "object" and length > 0)
+            and (.targets | type == "object" and length > 0 and all(keys[]; IN("haiku", "sonnet", "opus", "fable", "gpt", "gemini")))
             and all(.targets[]; type == "object" and (.tuned_for | version) and (.checked | version)))
     ' "$RECORD" > /dev/null 2>&1 || stop "cannot compare: $RECORD is malformed"
 }
@@ -81,26 +81,28 @@ cmd_read() {
 }
 
 cmd_check() {
-    local model="$1" value parsed id="" family="" version="" rc=0 f rel found fam tuned checked suggest sid sid_version text
+    local model="$1" value="" parsed id="" family="" version="" rc=0 f rel found fam tuned checked suggest sid sid_version text
     shift
     need_record
     # shellcheck source=scripts/lib/current-models.sh
     . "$HERE/current-models.sh" || stop "cannot compare: current-models.sh cannot be loaded"
-    value="$(printf '%s' "$model" | tr '[:upper:]' '[:lower:]')"
-    value="${value%\[1m\]}"
-    value="${value##*/}"
-    case "$value" in
-        opus|sonnet|haiku|fable)
-            value="$(alias_id "$value")"
-            [ -n "$value" ] || stop "cannot compare: $ALIASES gives no id for $model" ;;
-    esac
-    parsed="$(id_family_version "$value")" || stop "cannot compare: the version of $model cannot be read"
-    read -r id family version <<< "$parsed"
     for f in "$@"; do
         rel="$(rel_path "$f")"
         [ -n "$rel" ] || continue
         found="$(rows "$rel")" || stop "cannot compare: $RECORD cannot be read"
         [ -n "$found" ] || continue
+        if [ -z "$value" ]; then
+            value="$(printf '%s' "${model:-none}" | tr '[:upper:]' '[:lower:]')"
+            value="${value%\[1m\]}"
+            value="${value##*/}"
+            case "$value" in
+                opus|sonnet|haiku|fable)
+                    value="$(alias_id "$value")"
+                    [ -n "$value" ] || stop "cannot compare: $ALIASES gives no id for $model" ;;
+            esac
+            parsed="$(id_family_version "$value")" || stop "cannot compare: the version of $model cannot be read"
+            read -r id family version <<< "$parsed"
+        fi
         if [ -z "$version" ]; then
             if [ -z "$model" ]; then text="no model was named"; else text="$model names no model version"; fi
             printf 'prompt-target: note: %s has a target version and nothing was compared: %s.\n' "$rel" "$text"
