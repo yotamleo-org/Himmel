@@ -2351,7 +2351,7 @@ jq -cn --arg c "${REPO40}
 " '{timestamp:"2026-06-20T09:00:00Z",type:"session_meta",payload:{id:"c40-nl-cwd",cwd:$c}}' > "$CODEX40/2026/06/20/rollout-nl.jsonl"
 jq -cn '{timestamp:"2026-06-20T09:05:00Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:"Newline cwd text."}]}}' >> "$CODEX40/2026/06/20/rollout-nl.jsonl"
 
-printf '{"timestamp":"2026-06-20T09:00:00Z","type":"session_meta","payload":{"id":"c40-nul-cwd","cwd":"%s\\u0000suffix"}}\n' "$REPO40" > "$CODEX40/2026/06/20/rollout-nul.jsonl"
+jq -cn --arg c "$REPO40" '{timestamp:"2026-06-20T09:00:00Z",type:"session_meta",payload:{id:"c40-nul-cwd",cwd:($c + "\u0000suffix")}}' > "$CODEX40/2026/06/20/rollout-nul.jsonl"
 jq -cn '{timestamp:"2026-06-20T09:05:00Z",type:"response_item",payload:{type:"message",role:"assistant",content:[{type:"output_text",text:"NUL cwd text."}]}}' >> "$CODEX40/2026/06/20/rollout-nul.jsonl"
 
 jq -cn --arg c "$REPO40" '{timestamp:"2026-06-20T09:00:00Z",type:"session_meta",payload:{id:"c40-prof2",cwd:$c,profile:"default"}}' > "$CODEX40/2026/06/20/rollout-prof2.jsonl"
@@ -2411,19 +2411,21 @@ assert_contains "hardening(sub+rel+nested): subdir codex note in vault" "session
 assert_contains "hardening(sub+rel+nested): subdir agy note in vault" "session_id: c40-sub-agy" "$ALL40_POS"
 assert_not_contains "hardening(sub+rel+nested): nested repo note excluded" "c40-nested-codex" "$ALL40_POS"
 
-mkdir -p "$SB/salus-wrap"
-ln -s "$CODEX40_POS" "$SB/salus-wrap/sessions"
+mkdir -p "$SB/clean-wrap/sessions"
+write_codex_rollout "$SB/clean-wrap/sessions/2026/06/20/rollout-lex.jsonl" "c40-lex" "$REPO40" "Lexical salus text."
+ln -s "$SB/clean-wrap" "$SB/salus-wrap"
 rc40_lex=0
 out40_lex=$(cd "$SB" && env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME40" bash "$BACKFILL" \
     --source codex --all --dry-run \
     --codex-sessions-dir "./salus-wrap/sessions" \
     --state-file "$SB/state-lex.json" \
     --vault-registry /dev/null 2>&1) || rc40_lex=$?
-if [ "$rc40_lex" -ne 0 ]; then
-    pass "hardening(lexical-salus-link): symlinked relative root under salus rejected"
+if [ "$rc40_lex" -eq 0 ]; then
+    pass "hardening(lexical-salus-link): intermediate symlink root exits 0"
 else
-    fail "hardening(lexical-salus-link): symlinked relative root under salus accepted" "$out40_lex"
+    fail "hardening(lexical-salus-link): exited $rc40_lex" "$out40_lex"
 fi
+assert_contains "hardening(lexical-salus-link): lexical salus preserved and scope-skipped" "backfill[codex]: new=0 already-in-ledger=0 already-in-vault=0 opt-out-skip=0 orphaned-skip=0 under-min=0 husk-skip=0 scope-skip=1" "$out40_lex"
 
 if [ "$(id -u)" -ne 0 ]; then
     CODEX40_LOCK="$SB/codex-locked"
@@ -2444,6 +2446,77 @@ if [ "$(id -u)" -ne 0 ]; then
     fi
     assert_contains "hardening(unreadable-subtree): emits scan-failure diagnostic" "failed scanning codex sessions dir" "$out40_lock"
 fi
+
+echo ""
+echo "Case 41: delta-round fixes (jq 1.6 NUL safety, resolver exit propagation, symlink dotdot, trailing slash root, dir_fd guard, nested bare repo)"
+
+SB="$TMP_ROOT/case41"
+HOME41="$SB/home"; VAULT41="$SB/vault"; REPO41="$SB/repo-main"
+PROJ41="$SB/projects"; CODEX41="$SB/codex"; STATE41="$SB/state.json"
+BARE_NESTED="$REPO41/nested-bare.git"
+mkdir -p "$HOME41" "$VAULT41" "$REPO41/.claude" "$PROJ41" "$CODEX41/2026/06/20" "$BARE_NESTED"
+git -C "$REPO41" init -q -b main
+git -C "$BARE_NESTED" init -q --bare
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT41" > "$REPO41/.claude/end-session-wiki.json"
+setup_projects_dir "$PROJ41" "$REPO41" "$VAULT41"
+
+if ! grep -q 'contains("\\u0000")' "$BACKFILL"; then
+    pass "delta(codex-1): backfill-sessions.sh avoids jq 1.6 contains(\\u0000) bug"
+else
+    fail "delta(codex-1): backfill-sessions.sh still calls contains(\\u0000)" ""
+fi
+
+rc41_nl=0
+out41_nl=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source codex --all --dry-run \
+    --codex-sessions-dir "${CODEX41}
+" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null 2>&1) || rc41_nl=$?
+if [ "$rc41_nl" -ne 0 ]; then
+    pass "delta(codex-2): newline in source root exits non-zero"
+else
+    fail "delta(codex-2): newline in source root exited 0" "$out41_nl"
+fi
+
+mkdir -p "$SB/real-parent/real-child" "$SB/real-parent/target-sessions"
+ln -s "$SB/real-parent/real-child" "$SB/link-dir"
+rc41_dd=0
+out41_dd=$(cd "$SB" && env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source codex --all --dry-run \
+    --codex-sessions-dir "link-dir/../target-sessions" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null 2>&1) || rc41_dd=$?
+if [ "$rc41_dd" -ne 0 ]; then
+    pass "delta(codex-3): relative .. across symlink exits non-zero"
+else
+    fail "delta(codex-3): relative .. across symlink silently accepted" "$out41_dd"
+fi
+
+rc41_ts=0
+out41_ts=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source claude --all --dry-run \
+    --projects-dir "${PROJ41}/" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null 2>&1) || rc41_ts=$?
+if [ "$rc41_ts" -eq 0 ]; then pass "delta(codex-4): trailing slash projects-dir exits 0"; else fail "delta(codex-4): exited $rc41_ts" "$out41_ts"; fi
+assert_contains "delta(codex-4): trailing slash projects-dir imports session" "backfill[claude]: new=1" "$out41_ts"
+
+if grep -q 'supports_dir_fd' "$BACKFILL"; then
+    pass "delta(codex-5): snapshot guards dir_fd with supports_dir_fd"
+else
+    fail "delta(codex-5): snapshot lacks supports_dir_fd fallback" ""
+fi
+
+write_codex_rollout "$CODEX41/2026/06/20/rollout-bare.jsonl" "c41-bare" "$BARE_NESTED" "Nested bare repo reply."
+rc41_bare=0
+out41_bare=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source codex --project "$REPO41" --dry-run \
+    --codex-sessions-dir "$CODEX41" \
+    --state-file "$STATE41" \
+    --vault-registry /dev/null 2>&1) || rc41_bare=$?
+if [ "$rc41_bare" -eq 0 ]; then pass "delta(codex-6): bare nested check exits 0"; else fail "delta(codex-6): exited $rc41_bare" "$out41_bare"; fi
+assert_contains "delta(codex-6): nested bare repo excluded from outer --project" "backfill[codex]: new=0" "$out41_bare"
 
 # ============================================================================
 # Summary

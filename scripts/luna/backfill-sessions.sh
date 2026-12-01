@@ -234,27 +234,44 @@ _resolve_abs_preserve_link() {
     case "$p" in
         *$'\n'*|*$'\r'*)
             printf 'backfill: invalid path containing newline\n' >&2
-            exit 1
-            ;;
-        /*)
-            printf '%s' "$p"
-            return 0
+            return 1
             ;;
     esac
-    case "/$p/" in
-        */../*)
-            if printf '%s' "$p" | awk '{ s = tolower($0); if (s ~ /(^|[\/\\._-])(salus|phi)($|[\/\\._-])/) exit 0; exit 1 }'; then
-                printf '%s/%s' "${PWD%/}" "$p"
-                return 0
-            fi
-            ;;
-    esac
-    python3 -I -c 'import os, sys; print(os.path.normpath(os.path.join(sys.argv[1], sys.argv[2])), end="")' "$PWD" "$p" || exit 1
+    python3 -I -c '
+import os, re, sys
+pwd, raw = sys.argv[1], sys.argv[2]
+if "\x00" in raw or "\n" in raw or "\r" in raw:
+    sys.stderr.write("backfill: invalid path\n")
+    sys.exit(1)
+if raw.startswith("/"):
+    acc = []
+    segs = raw.split("/")
+else:
+    acc = [c for c in pwd.split("/") if c]
+    segs = raw.split("/")
+for c in segs:
+    if c in ("", "."):
+        continue
+    if c == "..":
+        if not acc:
+            continue
+        cur = "/" + "/".join(acc)
+        if os.path.islink(cur):
+            sys.stderr.write(f"backfill: ERROR: cannot collapse .. across symlink: {raw}\n")
+            sys.exit(1)
+        if re.search(r"(^|[/.\\_-])(salus|phi)($|[/.\\_-])", acc[-1], re.I):
+            sys.stderr.write(f"backfill: ERROR: cannot collapse .. across restricted path component: {raw}\n")
+            sys.exit(1)
+        acc.pop()
+    else:
+        acc.append(c)
+print("/" + "/".join(acc), end="")
+' "$PWD" "$p"
 }
 
-PROJECTS_DIR="$(_resolve_abs_preserve_link "$PROJECTS_DIR")"
-CODEX_SESSIONS_DIR="$(_resolve_abs_preserve_link "$CODEX_SESSIONS_DIR")"
-ANTIGRAVITY_DIR="$(_resolve_abs_preserve_link "$ANTIGRAVITY_DIR")"
+PROJECTS_DIR="$(_resolve_abs_preserve_link "$PROJECTS_DIR")" || exit 1
+CODEX_SESSIONS_DIR="$(_resolve_abs_preserve_link "$CODEX_SESSIONS_DIR")" || exit 1
+ANTIGRAVITY_DIR="$(_resolve_abs_preserve_link "$ANTIGRAVITY_DIR")" || exit 1
 
 # --refresh is a recrystallize-only modifier (re-consolidate already-crystallized
 # notes); it is meaningless without --recrystallize.
@@ -335,7 +352,7 @@ _collect_jsonl_paths() {
         while IFS= read -r repo_path; do
             [ -n "$repo_path" ] || continue
             slug="$(_path_to_slug "$repo_path")"
-            pdir="$PROJECTS_DIR/$slug"
+            pdir="${PROJECTS_DIR%/}/$slug"
             if [ -d "$pdir" ]; then
                 _jsonl_in_dir "$pdir" || return 1
             else
@@ -720,7 +737,7 @@ _load_agy_profiles() {
     local names bare_h p h
     names="$(jq -r '
         if (type == "object") and (.profiles | type == "object") then
-            if ([.profiles | keys[] | (contains("\u0000") or test("[\\n\\r]"))] | any) then error("invalid")
+            if ([.profiles | keys[] | ((explode | index(0) != null) or test("[\\n\\r]"))] | any) then error("invalid")
             else .profiles | keys[] end
         else error("invalid") end
     ' "$ANTIGRAVITY_PROFILES_JSON" 2>/dev/null)" || return 1
@@ -791,6 +808,9 @@ _path_within_target() {
     if [ -d "$p" ]; then
         local p_top="" t_top="" p_top_c="" t_top_c=""
         p_top="$(LC_ALL=C git -C "$p" rev-parse --show-toplevel 2>/dev/null || true)"
+        if [ -z "$p_top" ] && [ "$(LC_ALL=C git -C "$p" rev-parse --is-bare-repository 2>/dev/null || true)" = "true" ]; then
+            return 1
+        fi
         if [ -n "$p_top" ]; then
             p_top_c="$(_canon_dir "$p_top")"
             if [ "$p_top_c" != "$t" ]; then
@@ -842,11 +862,11 @@ parts = rel.split("/")
 if not parts or any(p in ("", ".", "..") for p in parts):
     sys.exit(2)
 o_dir = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-o_leaf = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+o_leaf = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
 policy_errnos = {errno.ELOOP, errno.ENOTDIR, errno.ENOENT, errno.EISDIR, errno.EACCES, errno.EPERM}
 if hasattr(errno, "ENXIO"):
     policy_errnos.add(errno.ENXIO)
-def check_markers(dfd):
+def check_markers_fd(dfd):
     for m in (".salus", ".salus-profile"):
         try:
             os.lstat(m, dir_fd=dfd)
@@ -854,41 +874,93 @@ def check_markers(dfd):
         except OSError as e:
             if e.errno != errno.ENOENT:
                 sys.exit(2)
+def check_markers_path(dpath):
+    for m in (".salus", ".salus-profile"):
+        try:
+            os.lstat(os.path.join(dpath, m))
+            sys.exit(2)
+        except OSError as e:
+            if e.errno != errno.ENOENT:
+                sys.exit(2)
+use_dir_fd = (os.open in getattr(os, "supports_dir_fd", set())) and (os.lstat in getattr(os, "supports_dir_fd", set()))
 cur_fd = -1
 leaf_fd = -1
 try:
-    try:
-        cur_fd = os.open(root, o_dir)
-    except OSError as e:
-        if e.errno in policy_errnos:
-            sys.exit(2)
-        sys.stderr.write(f"backfill: ERROR: snapshot open root failed: {e}\n")
-        sys.exit(1)
-    check_markers(cur_fd)
-    for part in parts[:-1]:
+    if use_dir_fd:
         try:
-            nxt = os.open(part, o_dir, dir_fd=cur_fd)
+            cur_fd = os.open(root, o_dir)
         except OSError as e:
             if e.errno in policy_errnos:
                 sys.exit(2)
-            sys.stderr.write(f"backfill: ERROR: snapshot open dir failed: {e}\n")
+            sys.stderr.write(f"backfill: ERROR: snapshot open root failed: {e}\n")
             sys.exit(1)
-        os.close(cur_fd)
-        cur_fd = nxt
-        check_markers(cur_fd)
-    st_parent = os.fstat(cur_fd)
-    if f"{st_parent.st_dev}:{st_parent.st_ino}" != exp_parent:
-        sys.exit(2)
-    try:
-        leaf_fd = os.open(parts[-1], o_leaf, dir_fd=cur_fd)
-    except OSError as e:
-        if e.errno in policy_errnos:
+        check_markers_fd(cur_fd)
+        for part in parts[:-1]:
+            try:
+                nxt = os.open(part, o_dir, dir_fd=cur_fd)
+            except OSError as e:
+                if e.errno in policy_errnos:
+                    sys.exit(2)
+                sys.stderr.write(f"backfill: ERROR: snapshot open dir failed: {e}\n")
+                sys.exit(1)
+            os.close(cur_fd)
+            cur_fd = nxt
+            check_markers_fd(cur_fd)
+        st_parent = os.fstat(cur_fd)
+        if f"{st_parent.st_dev}:{st_parent.st_ino}" != exp_parent:
             sys.exit(2)
-        sys.stderr.write(f"backfill: ERROR: snapshot open file failed: {e}\n")
-        sys.exit(1)
-    st_leaf = os.fstat(leaf_fd)
-    if not stat.S_ISREG(st_leaf.st_mode):
-        sys.exit(2)
+        try:
+            leaf_fd = os.open(parts[-1], o_leaf, dir_fd=cur_fd)
+        except OSError as e:
+            if e.errno in policy_errnos:
+                sys.exit(2)
+            sys.stderr.write(f"backfill: ERROR: snapshot open file failed: {e}\n")
+            sys.exit(1)
+        st_leaf = os.fstat(leaf_fd)
+        if not stat.S_ISREG(st_leaf.st_mode):
+            sys.exit(2)
+    else:
+        cur = root
+        try:
+            st_cur = os.lstat(cur)
+            if not stat.S_ISDIR(st_cur.st_mode):
+                sys.exit(2)
+        except OSError as e:
+            if e.errno in policy_errnos:
+                sys.exit(2)
+            sys.stderr.write(f"backfill: ERROR: snapshot stat root failed: {e}\n")
+            sys.exit(1)
+        check_markers_path(cur)
+        for part in parts[:-1]:
+            cur = os.path.join(cur, part)
+            try:
+                st_cur = os.lstat(cur)
+                if not stat.S_ISDIR(st_cur.st_mode):
+                    sys.exit(2)
+            except OSError as e:
+                if e.errno in policy_errnos:
+                    sys.exit(2)
+                sys.stderr.write(f"backfill: ERROR: snapshot stat dir failed: {e}\n")
+                sys.exit(1)
+            check_markers_path(cur)
+        if f"{st_cur.st_dev}:{st_cur.st_ino}" != exp_parent:
+            sys.exit(2)
+        leaf_path = os.path.join(cur, parts[-1])
+        try:
+            st_pre = os.lstat(leaf_path)
+            if not stat.S_ISREG(st_pre.st_mode):
+                sys.exit(2)
+            leaf_fd = os.open(leaf_path, o_leaf)
+        except OSError as e:
+            if e.errno in policy_errnos:
+                sys.exit(2)
+            sys.stderr.write(f"backfill: ERROR: snapshot open file failed: {e}\n")
+            sys.exit(1)
+        st_leaf = os.fstat(leaf_fd)
+        if not stat.S_ISREG(st_leaf.st_mode):
+            sys.exit(2)
+        if st_pre.st_ino and (st_leaf.st_dev != st_pre.st_dev or st_leaf.st_ino != st_pre.st_ino):
+            sys.exit(2)
     try:
         with os.fdopen(leaf_fd, "rb") as fin, open(dst, "wb") as fout:
             leaf_fd = -1
@@ -941,7 +1013,7 @@ _extract_session_meta() {
                 | (try fromjson catch "__BAD_JSON__")
                 | if type != "object" then "__BAD_CWD__"
                   elif has("cwd") and .cwd != null and .cwd != "" then
-                      (if (.cwd | type) == "string" and ((.cwd | contains("\u0000") or test("[\\n\\r]")) | not) then .cwd else "__BAD_CWD__" end)
+                      (if (.cwd | type) == "string" and ((.cwd | (explode | index(0) != null) or test("[\\n\\r]")) | not) then .cwd else "__BAD_CWD__" end)
                   else empty end
             ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
                 META_ALL_CWDS="__BAD_CWD__"
@@ -954,9 +1026,9 @@ _extract_session_meta() {
                     | (try fromjson catch empty) | objects
                     | select(.type == "session_meta" and (.payload | type) == "object")
                     | if (.payload | has("id")) and .payload.id != null and .payload.id != "" then
-                          (if (.payload.id | type) == "string" and ((.payload.id | contains("\u0000") or test("[\\n\\r]")) | not) then .payload.id else "__BAD_SESSION_ID__" end)
+                          (if (.payload.id | type) == "string" and ((.payload.id | (explode | index(0) != null) or test("[\\n\\r]")) | not) then .payload.id else "__BAD_SESSION_ID__" end)
                       elif (.payload | has("session_id")) and .payload.session_id != null and .payload.session_id != "" then
-                          (if (.payload.session_id | type) == "string" and ((.payload.session_id | contains("\u0000") or test("[\\n\\r]")) | not) then .payload.session_id else "__BAD_SESSION_ID__" end)
+                          (if (.payload.session_id | type) == "string" and ((.payload.session_id | (explode | index(0) != null) or test("[\\n\\r]")) | not) then .payload.session_id else "__BAD_SESSION_ID__" end)
                       else empty end
                 ) // empty
             ' "$snap_jl" 2>/dev/null || true)"
@@ -974,10 +1046,10 @@ _extract_session_meta() {
                 | if type != "object" then "__BAD_PROFILE__"
                   else
                     (if (.payload | type) == "object" and (.payload | has("profile")) and .payload.profile != null and .payload.profile != "" then
-                        (if (.payload.profile | type) == "string" and ((.payload.profile | contains("\u0000") or test("[\\n\\r]")) | not) then .payload.profile else "__BAD_PROFILE__" end)
+                        (if (.payload.profile | type) == "string" and ((.payload.profile | (explode | index(0) != null) or test("[\\n\\r]")) | not) then .payload.profile else "__BAD_PROFILE__" end)
                      else empty end),
                     (if has("profile") and .profile != null and .profile != "" then
-                        (if (.profile | type) == "string" and ((.profile | contains("\u0000") or test("[\\n\\r]")) | not) then .profile else "__BAD_PROFILE__" end)
+                        (if (.profile | type) == "string" and ((.profile | (explode | index(0) != null) or test("[\\n\\r]")) | not) then .profile else "__BAD_PROFILE__" end)
                      else empty end)
                   end
             ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
@@ -989,10 +1061,10 @@ _extract_session_meta() {
                 | if type != "object" then "__BAD_CWD__"
                   else
                     (if (.payload | type) == "object" and (.payload | has("cwd")) and .payload.cwd != null and .payload.cwd != "" then
-                        (if (.payload.cwd | type) == "string" and ((.payload.cwd | contains("\u0000") or test("[\\n\\r]")) | not) then .payload.cwd else "__BAD_CWD__" end)
+                        (if (.payload.cwd | type) == "string" and ((.payload.cwd | (explode | index(0) != null) or test("[\\n\\r]")) | not) then .payload.cwd else "__BAD_CWD__" end)
                      else empty end),
                     (if has("cwd") and .cwd != null and .cwd != "" then
-                        (if (.cwd | type) == "string" and ((.cwd | contains("\u0000") or test("[\\n\\r]")) | not) then .cwd else "__BAD_CWD__" end)
+                        (if (.cwd | type) == "string" and ((.cwd | (explode | index(0) != null) or test("[\\n\\r]")) | not) then .cwd else "__BAD_CWD__" end)
                      else empty end)
                   end
             ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
@@ -1011,13 +1083,13 @@ _extract_session_meta() {
                 | if type != "object" then "__BAD_PROFILE__"
                   else
                     (if has("profile") and .profile != null and .profile != "" then
-                        (if (.profile | type) == "string" and ((.profile | contains("\u0000") or test("[\\n\\r]")) | not) then .profile else "__BAD_PROFILE__" end)
+                        (if (.profile | type) == "string" and ((.profile | (explode | index(0) != null) or test("[\\n\\r]")) | not) then .profile else "__BAD_PROFILE__" end)
                      else empty end),
                     (if (.metadata | type) == "object" and (.metadata | has("profile")) and .metadata.profile != null and .metadata.profile != "" then
-                        (if (.metadata.profile | type) == "string" and ((.metadata.profile | contains("\u0000") or test("[\\n\\r]")) | not) then .metadata.profile else "__BAD_PROFILE__" end)
+                        (if (.metadata.profile | type) == "string" and ((.metadata.profile | (explode | index(0) != null) or test("[\\n\\r]")) | not) then .metadata.profile else "__BAD_PROFILE__" end)
                      else empty end),
                     (if (.payload | type) == "object" and (.payload | has("profile")) and .payload.profile != null and .payload.profile != "" then
-                        (if (.payload.profile | type) == "string" and ((.payload.profile | contains("\u0000") or test("[\\n\\r]")) | not) then .payload.profile else "__BAD_PROFILE__" end)
+                        (if (.payload.profile | type) == "string" and ((.payload.profile | (explode | index(0) != null) or test("[\\n\\r]")) | not) then .payload.profile else "__BAD_PROFILE__" end)
                      else empty end)
                   end
             ' "$snap_jl" 2>/dev/null | awk '!seen[$0]++')"; then
@@ -1029,22 +1101,22 @@ _extract_session_meta() {
                 | if type != "object" then "__BAD_CWD__"
                   else
                     (if has("cwd") and .cwd != null and .cwd != "" then
-                        (if (.cwd | type) == "string" and ((.cwd | contains("\u0000") or test("[\\n\\r]")) | not) then .cwd else "__BAD_CWD__" end)
+                        (if (.cwd | type) == "string" and ((.cwd | (explode | index(0) != null) or test("[\\n\\r]")) | not) then .cwd else "__BAD_CWD__" end)
                      else empty end),
                     (if (.metadata | type) == "object" and (.metadata | has("cwd")) and .metadata.cwd != null and .metadata.cwd != "" then
-                        (if (.metadata.cwd | type) == "string" and ((.metadata.cwd | contains("\u0000") or test("[\\n\\r]")) | not) then .metadata.cwd else "__BAD_CWD__" end)
+                        (if (.metadata.cwd | type) == "string" and ((.metadata.cwd | (explode | index(0) != null) or test("[\\n\\r]")) | not) then .metadata.cwd else "__BAD_CWD__" end)
                      else empty end),
                     (if (.payload | type) == "object" and (.payload | has("cwd")) and .payload.cwd != null and .payload.cwd != "" then
-                        (if (.payload.cwd | type) == "string" and ((.payload.cwd | contains("\u0000") or test("[\\n\\r]")) | not) then .payload.cwd else "__BAD_CWD__" end)
+                        (if (.payload.cwd | type) == "string" and ((.payload.cwd | (explode | index(0) != null) or test("[\\n\\r]")) | not) then .payload.cwd else "__BAD_CWD__" end)
                      else empty end),
                     (if has("workspacePaths") and .workspacePaths != null then
                         (if (.workspacePaths | type) == "array" then
-                            (.workspacePaths[] | if type == "string" and length > 0 and ((contains("\u0000") or test("[\\n\\r]")) | not) then . else "__BAD_CWD__" end)
+                            (.workspacePaths[] | if type == "string" and length > 0 and (((explode | index(0) != null) or test("[\\n\\r]")) | not) then . else "__BAD_CWD__" end)
                          else "__BAD_CWD__" end)
                      else empty end),
                     (if has("workspace_paths") and .workspace_paths != null then
                         (if (.workspace_paths | type) == "array" then
-                            (.workspace_paths[] | if type == "string" and length > 0 and ((contains("\u0000") or test("[\\n\\r]")) | not) then . else "__BAD_CWD__" end)
+                            (.workspace_paths[] | if type == "string" and length > 0 and (((explode | index(0) != null) or test("[\\n\\r]")) | not) then . else "__BAD_CWD__" end)
                          else "__BAD_CWD__" end)
                      else empty end)
                   end
