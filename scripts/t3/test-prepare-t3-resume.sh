@@ -37,6 +37,8 @@ printf '%s\n' '{"type":"user","message":{"role":"user","content":"INVENTED-CLAUD
 cp "$adapters/codex-rollout.jsonl" "$HOME/.codex/sessions/2000/01/01/rollout-fixture-fixture-native.jsonl" || exit 1
 items="$fixture/items.json"
 jq '.thread.threadId = "fixture-thread"' "$adapters/t3-thread-items.json" >"$items" || exit 1
+wrong_items="$fixture/wrong-items.json"
+jq '.thread.threadId = "other-fixture-thread"' "$items" >"$wrong_items" || exit 1
 
 failures=0
 check() {
@@ -78,7 +80,7 @@ sqlite3 "$T3_CTX_DB" "UPDATE orchestration_v2_projection_threads SET payload_jso
 check 'A2.2 unsupported Grok adapter' 13
 driver antigravity
 check 'A2.2 Antigravity needs items' 13
-check 'A2.2 Antigravity rejects another thread export' 13 --t3-items "$adapters/t3-thread-items.json"
+check 'A2.2 Antigravity rejects another thread export' 13 --t3-items "$wrong_items"
 touch "$HANDOVER_DIR/.context-defaults-off" || exit 1
 check 'A2.2 shared opt-out' 10
 rm "$HANDOVER_DIR/.context-defaults-off" || exit 1
@@ -97,10 +99,14 @@ driver codex
 check 'A2.1 Codex resume' 0
 rm -f "$resume" || exit 1
 driver antigravity
-check 'hop-brief missing input passes through' 3 --t3-items "$fixture/missing.json"
+check 'Antigravity missing export exits 3' 3 --t3-items "$fixture/missing.json"
+partial_items="$fixture/partial-items.json"
+jq '.hasMore = true' "$items" >"$partial_items" || exit 1
+check 'hop-brief partial input exits 3' 3 --t3-items "$partial_items"
 check 'hop-brief deadline passes through' 4 --t3-items "$items" --deadline 0.000000001
 check 'A2.1 Antigravity resume' 0 --t3-items "$items"
+grep -qF "transcript $items " "$resume" || failures=$((failures + 1))
 rm -f "$resume" || exit 1
 check 'A2.1 Antigravity pack' 0 --t3-items "$items" --upto 30 --chiefs T-chief
-[[ -s "$pack" ]] || failures=$((failures + 1))
+grep -qF "transcript $items " "$pack" || failures=$((failures + 1))
 [[ "$failures" == 0 ]]

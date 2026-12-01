@@ -26,6 +26,8 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
+import stat
 import subprocess
 import sys
 import tempfile
@@ -95,18 +97,10 @@ def checkpoint(doc, worktree):
     return sha
 
 
-def transcript(driver, native_id, items, thread):
+def transcript(driver, native_id, items):
     if driver == "antigravity":
         if items is None:
             refuse(13, "Antigravity requires --t3-items")
-        try:
-            exported = json.loads(items.read_text())
-        except (OSError, ValueError):
-            refuse(3, "cannot read Antigravity transcript JSON")
-        if not isinstance(exported, dict) or not isinstance(exported.get("thread"), dict):
-            refuse(13, "Antigravity transcript has no thread metadata")
-        if exported["thread"].get("threadId") != thread:
-            refuse(13, "Antigravity transcript belongs to a different thread")
         return items.resolve()
     if driver not in ("claudeAgent", "codex"):
         refuse(13, "no transcript adapter")
@@ -121,6 +115,41 @@ def transcript(driver, native_id, items, thread):
     if len(matches) != 1:
         refuse(13, "expected one matching native transcript")
     return matches[0]
+
+
+def snapshot_items(source, snapshot, thread):
+    try:
+        fd = os.open(source, os.O_RDONLY | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as handle:
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                refuse(3, "Antigravity transcript must be a regular file")
+            data = handle.read()
+        exported = json.loads(data)
+    except (OSError, ValueError):
+        refuse(3, "cannot read Antigravity transcript JSON")
+    if not isinstance(exported, dict) or not isinstance(exported.get("thread"), dict):
+        refuse(13, "Antigravity transcript has no thread metadata")
+    if exported["thread"].get("threadId") != thread:
+        refuse(13, "Antigravity transcript belongs to a different thread")
+    snapshot.write_bytes(data)
+
+
+def restore_source(artifact, snapshot, source, pack_writer=None):
+    # Keep the caller's export path in metadata for later hop-brief read/verify.
+    # Only metadata lines can start with these prefixes.
+    content = artifact.read_text()
+    if pack_writer:
+        content = pack_writer["unfold"](content)
+    content = "".join(
+        line.replace(f"transcript {snapshot} ", f"transcript {source} ", 1)
+        if line.startswith(("source: ", "read: ")) else line for line in content.splitlines(keepends=True)
+    )
+    if pack_writer:
+        try:
+            content = pack_writer["fold_and_cap"](content)
+        except pack_writer["Stop"] as error:
+            refuse(error.code, "hop-brief pack no longer fits after restoring the source path")
+    artifact.write_text(content)
 
 
 def hop(handover, args):
@@ -146,23 +175,32 @@ def prepare(handover, root, args):
     row = thread_details(args.thread)
     worktree = row["worktree"]
     sha = checkpoint(doc, worktree)
-    tr = transcript(row["driver"], row["native_id"], args.t3_items, args.thread)
+    tr = transcript(row["driver"], row["native_id"], args.t3_items)
     generation = worker_generation(handover, doc)
 
     packing = args.upto is not None
     out = doc.with_name(doc.stem + ("-PACK.md" if packing else "-RESUME.md"))
-    common = ["--transcript", str(tr), "--deadline", args.deadline]
     pack_args = ["--upto", str(args.upto), "--chiefs", args.chiefs] if packing else []
     with tempfile.TemporaryDirectory(prefix=".prepare-t3-resume-", dir=doc.parent) as temp:
-        staged = str(Path(temp) / out.name)
+        staged = Path(temp) / out.name
+        read_from = tr
+        if row["driver"] == "antigravity":
+            snapshot_dir = Path(temp) / "input"
+            snapshot_dir.mkdir()
+            read_from = snapshot_dir / tr.name
+            snapshot_items(tr, read_from, args.thread)
+        common = ["--transcript", str(read_from), "--deadline", args.deadline]
         hop(handover, ["pack" if packing else "write", *common, "--doc", str(doc),
-                       "--worktree", worktree, "--out", staged, *pack_args])
+                       "--worktree", worktree, "--out", str(staged), *pack_args])
         verify_args = pack_args if packing else ["--fresh", "--worktree", worktree]
-        hop(handover, ["verify", "--pack" if packing else "--brief", staged, *common, *verify_args])
-        if worker_generation(handover, doc) != generation:
-            refuse(12, "worker generation changed while preparing the artifact")
+        hop(handover, ["verify", "--pack" if packing else "--brief", str(staged), *common, *verify_args])
+        if read_from != tr:
+            pack_writer = runpy.run_path(str(handover / "hop-brief.py")) if packing else None
+            restore_source(staged, read_from, tr, pack_writer)
         if checkpoint(doc, worktree) != sha:
             refuse(12, "worker HEAD moved while preparing the artifact")
+        if worker_generation(handover, doc) != generation:
+            refuse(12, "worker generation changed while preparing the artifact")
         os.replace(staged, out)
     print("hop-brief: ok")
     print(f"RESUME {out} generation={generation}")

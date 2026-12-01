@@ -1683,8 +1683,9 @@ line in response to that request, then run
 For Antigravity, add `--t3-items <json>` with the complete activity view from
 `t3_thread_read`. Add `--upto <row> --chiefs <csv>` when preparing a pack.
 Use the artifact path printed on the `RESUME` line after verification.
-The script exits 12 when the doc has no checkpoint for the current HEAD or
-the tree is dirty. The shared `<handover-root>/.context-defaults-off` switch mutes
+The script exits 12 if it cannot confirm the recorded Git worktree root, a clean
+tree, a checkpoint for the current HEAD, and a stable worker generation.
+The shared `<handover-root>/.context-defaults-off` switch mutes
 the wake and makes the script exit 10.
 
 ### A worker in a T3 thread reaches the chief: no relay thread
