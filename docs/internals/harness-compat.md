@@ -503,7 +503,11 @@ already-in-vault `session_id` dedup, and the same ledger (`source:` is
 | **Claude Code** | `~/.claude/projects/<slug>/*.jsonl` (`--projects-dir`) | `<basename>` | assistant text, shell commands |
 | **Codex** | `${CODEX_HOME:-~/.codex}/sessions/**/rollout-*.jsonl` (`--codex-sessions-dir`) | `session_meta.payload.id` | assistant messages, `tools.exec_command` and legacy shell calls |
 | **Antigravity** | `${T3CODE_HOME:-~/.t3}/userdata/providers/antigravity/<hash>/antigravity-acp/brain/<conv-id>/.system_generated/logs/{transcript_full.jsonl,transcript.jsonl}` (`--antigravity-dir`, prefers `transcript_full.jsonl`) | `<conv-id>` | model `PLANNER_RESPONSE` replies, `run_command` `args.CommandLine`; real step transcripts carry no folder field (workspace lives in the profile SQLite/T3 store), so `--source antigravity` fails closed (`scope-skip`) until folder lookup is wired in a follow-up |
-| **Hermes** | per-profile SQLite `<profile-dir>/state.db` (`~/.hermes/state.db` for `default`, `~/.hermes/profiles/<profile>/state.db` for named profiles) | not yet wired | live capture and backfill pending follow-up |
+| **Hermes** | per-profile SQLite `<profile-dir>/state.db` (`~/.hermes/state.db` for `default`, `~/.hermes/profiles/<profile>/state.db` for named profiles) | `on_session_finalize` capture available for operator wiring | `--source hermes` reads ended sessions from explicitly allowed profiles |
+
+Set the finalize shell-hook command to `bash /path/to/himmel/scripts/luna/backfill-sessions.sh --hermes-finalize --hermes-profile himmel_agent` for an approved `himmel_agent` profile. Use `--hermes-dir` for a non-default store root and provide the normal Luna vault configuration. The adapter checks the event's profile against Hermes' routed `HERMES_HOME` and uses the stored session folder for scope checks. On CLI `/new`, Hermes can fire finalize before flushing an interrupted turn, so capture uses the latest eligible reply it has already persisted.
+
+For past sessions, run `bash scripts/luna/backfill-sessions.sh --source hermes --all --hermes-profile himmel_agent --dry-run` with the approved profile names. Repeat `--hermes-profile` for each approved profile. The Hermes summary counts a refused store once without opening it and counts refused rows in allowed stores individually. Sessions missing trustworthy owner or folder metadata are refused. Both routes use the shared note writer and ledger and produce mechanical notes.
 
 The scope check runs first and fails closed (`scope-skip`): any session whose
 folder (including linked git worktree primaries, symlinks, `turn_context.cwd`,
@@ -621,7 +625,7 @@ What is wired now, and what is deliberately not:
 | `telegram-session-end.sh` | **wired** (`on_session_finalize`) | the operator-reaching relay; the same script Claude `SessionEnd` runs. `on_session_end` would relay every turn — see below |
 | `refresh-where-are-we-on-end.sh` | **wired** (`on_session_finalize`) | leaves the next session's ledger current; gated on `HIMMEL_WHERE_ARE_WE` as everywhere else |
 | `jira-nudge-on-end.sh` | NA by choice | its window is *a Claude session's* commits + breadcrumb; nothing under hermes writes those |
-| `end-session-wiki.sh` | NA by choice | self-guards off on Windows and its config path is Claude-scoped (see the Codex caveats above) |
+| Vault session notes | available for operator wiring (`on_session_finalize`) | the Hermes adapter looks up the session ID in the routed profile store and writes through the shared Luna note path |
 | `session-run-hook.ts` | NA by choice | the session-runs census is Claude-scoped |
 | `speak-reply.sh` | NA by choice | cosmetic TTS, gated off by default |
 | `shadow-ledger.mjs notify`, `telegram-notification.sh` | NA — runtime | hermes has no notification event in `VALID_HOOKS` |
