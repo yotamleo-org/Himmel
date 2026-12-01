@@ -2,6 +2,8 @@
 
 pstack skills use Cursor names. In Claude Code, read this file once per session, then map each Cursor name in a skill with the tables below. `<pstack>` means the folder that holds `skills/` and `docs/`. If a Cursor field has no row, drop it and say so. Never pass a field or value the tool schema rejects.
 
+In a himmel session the model hooks read every `Agent` call, and their rules come before the tables below. An untyped or `general-purpose` call opens its prompt with `ROUTE: <kind>` on the first line and carries that kind's model and effort (`docs/handover/running-a-chief.md`, The route line). On an Opus model it also carries a `TIER: <reason>` line and, at high effort or above, an `EFFORT: <reason>` line. `Explore` runs on `sonnet` at medium effort.
+
 ## Tools
 
 | Cursor | Claude Code |

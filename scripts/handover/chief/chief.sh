@@ -3198,6 +3198,70 @@ cap_queue_line() {
     fi
 }
 
+POOL_KEPT=""
+POOL_DROPPED=""
+split_pool_lines() {
+    local lines="$1" probe="$2.pools" keys done_keys="" merged="" json="" tb split us
+    us="$(printf '\037')"
+    POOL_KEPT="$lines"; POOL_DROPPED=""
+    [ -n "$lines" ] || return 0
+    keys="$(printf '%s\n' "$lines" | awk '{
+        s = $0; sub(/^pool-disposition:[ \t]*/, "done:", s)
+        while (match(s, /done:[A-Z][A-Z0-9_]*-[0-9]+/)) {
+            k = substr(s, RSTART + 5, RLENGTH - 5); if (!seen[k]++) print k
+            s = substr(s, RSTART + RLENGTH)
+        } }')"
+    if [ -n "$keys" ]; then
+        if { echo '## Live state'; printf '%s\n' "$keys" | sed 's/.*/pool-disposition: & hold probe/'; } > "$probe" &&
+            done_keys="$(bash "$HERE/../chief-kit/orphan-pr-check.sh" --stale-report --doc "$probe")"; then
+            done_keys="$(printf '%s\n' "$done_keys" | awk -F'\t' '$1 == "DONE-POOL" { print $2 }' | tr '\n' ' ')"
+        else
+            done_keys=""; err "warning: the Done keys could not be read; no pool-disposition: line is dropped as Done"
+        fi
+        rm -f "$probe"
+    fi
+    if grep -qE '[[:space:]]wake=[^[:space:]]*pr[:-][0-9]' <<< "$lines"; then
+        if [ -n "${ORPHAN_PR_CHECK_PRS_ALL:-}" ]; then
+            json="$(cat "$ORPHAN_PR_CHECK_PRS_ALL")" || json=""  # read-sink-ok: a test seam for the gh output, parsed as JSON and never used as a prompt
+        elif [ -z "${ORPHAN_PR_CHECK_PRS:-}" ]; then
+            tb="$(bash -c '. "$1" >/dev/null 2>&1; printf %s "$_TIMEOUT_BIN"' _ "$HERE/../../lib/timeout-bin.sh")"
+            json="$(cd "${project_dir:-$repo}" && GH_READ_NO_MAIN_FALLBACK=1 ${tb:+"$tb" -k 2 30} "$HERE/../../lib/gh-read.sh" pr list --state merged --limit 1000 --json number,state)" || json=""
+        fi
+        if [ -z "$json" ] || ! merged="$(jq -r '.[] | select(.state == "MERGED") | .number' <<< "$json")"; then
+            merged=""; err "warning: the merged PRs could not be read; no pool-disposition: line is dropped on a wake=pr:"
+        fi
+        merged="$(printf '%s\n' "$merged" | tr '\n' ' ')"
+    fi
+    if ! split="$(printf '%s\n' "$lines" | PL_DONE="$done_keys" PL_MERGED="$merged" awk '
+        BEGIN {
+            n = split(ENVIRON["PL_DONE"], t, " "); for (i = 1; i <= n; i++) isdone[t[i]] = 1
+            n = split(ENVIRON["PL_MERGED"], t, " "); for (i = 1; i <= n; i++) ismerged[t[i]] = 1
+        }
+        {
+            v = $0; sub(/^pool-disposition:[ \t]*/, "", v)
+            n = split(v, a, /[ \t]+/); why = ""
+            if (n >= 3 && a[2] ~ /^(slice|close|question|hold|park)$/) {
+                if (a[1] in isdone) why = a[1] " is Done"
+                for (i = 3; i <= n && why == ""; i++) {
+                    if (a[i] !~ /^wake=/) continue
+                    m = split(substr(a[i], 6), e, ",")
+                    for (j = 1; j <= m && why == ""; j++) {
+                        pr = ""
+                        if (e[j] ~ /^pr:[0-9]+$/) pr = substr(e[j], 4)
+                        else if (e[j] ~ /^pr-[0-9]+-merge$/) { pr = e[j]; gsub(/[^0-9]/, "", pr) }
+                        if ((pr != "" && (pr in ismerged)) || (e[j] ~ /^done:/ && (substr(e[j], 6) in isdone))) why = "wake=" e[j] " fired"
+                    }
+                }
+            }
+            if (why == "") print "K\037" $0; else print "D\037" a[1] "\037" why "\037" $0
+        }')"; then
+        err "warning: could not sort the pool-disposition: lines; carried them all"
+        return 0
+    fi
+    POOL_KEPT="$(printf '%s\n' "$split" | sed -n "s/^K$us//p")"
+    POOL_DROPPED="$(printf '%s\n' "$split" | sed -n "s/^D$us//p")"
+}
+
 # seed_live_fields <doc> <predecessor live state> <predecessor stem> [<predecessor doc>]: replace each
 # `<field>: <...>` placeholder line in the doc's `## Live state` with the
 # predecessor's value, verbatim; a field the predecessor lacks keeps its
@@ -3237,6 +3301,27 @@ seed_live_fields() {
         LIVE_WORKER_ROWS="$(live_worker_rows "$4" "$(dirname "$4")")"
         new_legs="$(carry_live_workers "$new_legs" "$LIVE_WORKER_ROWS" "$workers" "${6:-}")"
     fi
+    local pools key why line
+    pools="$(printf '%s\n' "$live" | sed -n '/^pool-disposition:/p')"
+    split_pool_lines "$pools" "$doc"
+    if [ -n "$POOL_DROPPED" ]; then
+        hdir="$(dirname "$doc")/specs/history"
+        hfile="$hdir/chief-live-state-$stem.md"
+        sep=""; [ ! -s "$hfile" ] || sep=$'\n'
+        if mkdir -p "$hdir" && { { printf '%s# Live state trimmed by chief.sh next from %s at %s\n\npool-disposition lines dropped:\n' "$sep" "$stem" "$(date -u +%Y-%m-%dT%H:%MZ)"
+                printf '%s\n' "$POOL_DROPPED" | awk -F'\037' '{ print $3 }'; } >> "$hfile"; } 2>/dev/null; then
+            LS_HISTORY_REF="$hfile"
+            while IFS=$'\037' read -r key why line; do
+                printf 'next: dropped pool-disposition line of %s (%s): %s\n' "$key" "$why" "$line" >&2
+            done <<< "$POOL_DROPPED"
+        else
+            err "warning: could not write the Live state history to $hfile; carried every pool-disposition: line"
+            POOL_KEPT="$pools"
+        fi
+    fi
+    if [ -n "$pools" ]; then
+        new_legs="$(printf '%s\n' "$new_legs" | sed '/^pool-disposition:/d')"
+    fi
     # queue: only the newest segment (queue_newest_segment names the markers of an earlier chief's);
     # the older ones are kept byte for byte in the dated history file and the line points at it.
     local queue newest seg moved kept
@@ -3270,13 +3355,15 @@ seed_live_fields() {
                 print (out == "" ? "none" : out)
             }' <<< "$queue")"
     fi
-    SL_workers="$new_legs" SL_queue="$queue" \
+    SL_workers="$new_legs" SL_queue="$queue" SL_pools="$POOL_KEPT" \
     SL_last_GO="$new_go" SL_acked="$(seeded_live_field "$live" acked)" awk '
         $0 == "## Live state" { f = 1; print; next }
         f && /^## / { f = 0 }
         f && /^(workers|legs|queue|last GO|acked): </ {
             name = substr($0, 1, index($0, ":") - 1); v = ENVIRON["SL_" (name == "last GO" ? "last_GO" : (name == "legs" ? "workers" : name))]
-            if (v != "") { print name ": " v; next }
+            if (v != "") print name ": " v; else print
+            if ((name == "workers" || name == "legs") && ENVIRON["SL_pools"] != "") print ENVIRON["SL_pools"]
+            next
         }
         { print }' "$doc" > "$doc.seed" || { rm -f "$doc.seed"; err "could not seed the Live state into $doc"; exit 1; }
     mv "$doc.seed" "$doc"
@@ -3361,9 +3448,11 @@ doc_budget_report() {
         /^## / { flush(); name = substr($0, 4); sub(/ —.*/, "", name); n = 0 }
         { n += length($0) + 1 }
         END { flush() }' "$doc" | sort -rn | sed -n '1,3p' | awk -F'\t' '{ printf "%s%s %s", (NR > 1 ? ", " : ""), $2, $1 }')"
+    local pool_note
+    pool_note="$(LC_ALL=C awk '/^## / { live = ($0 == "## Live state") } live && index($0, "pool-disposition:") == 1 { n++; b += length($0) + 1 } END { if (n) printf "; carried pool-disposition lines: %d, %d bytes", n, b }' "$doc")"
     while [ "$i" -lt 3 ]; do
         i=$((i + 1))
-        row="- doc over budget: $whole/$budget bytes, $outside/$limit outside Current direction; largest: $parts. Shrink it before the next hand-over."
+        row="- doc over budget: $whole/$budget bytes, $outside/$limit outside Current direction; largest: $parts$pool_note. Shrink it before the next hand-over."
         if ! DB_ROW="$row" awk '
                 function put() { if (!done) { print ENVIRON["DB_ROW"]; done = 1 } }
                 /^## / && !/^## Must disposition/ { inm = 0 }

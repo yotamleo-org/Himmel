@@ -148,9 +148,10 @@ traps, harness gotchas, operator conventions, project status, … — so each
 reader gets a coherent batch.
 
 ### 2. Mine (READ-ONLY fan-out)
-Dispatch one **read-only** reader subagent per theme group. Its brief lists the
-**explicit file paths** it reads (never "the memory dir" or a glob), because a
-reader told to find the files drifts to the wrong store. A section is a unit; a
+Dispatch one **read-only** reader subagent per theme group (`general-purpose`,
+`sonnet`, medium, first line `ROUTE: research`). Its brief lists the
+**explicit file paths** it reads (never "the memory dir" or a glob): a
+reader told to find files drifts to the wrong store. A section is a unit; a
 unit over about 2 KB splits at paragraph or bullet boundaries. Each reader
 reads its topic files and returns, per file, a structured verdict:
 
@@ -162,7 +163,7 @@ reads its topic files and returns, per file, a structured verdict:
   synthesis.)
 - **mixed** — durable core + status chrome; return only the durable core.
 
-Readers do not write anything. The parent owns synthesis across all of them.
+Readers write nothing.
 
 ### 3. Propagation review + Land (single-writer synthesis)
 You (the one writer) append each durable learning to the matching reference
