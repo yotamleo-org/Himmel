@@ -524,7 +524,7 @@ run_task() { # $1 task, $2 repeat -> appends a row to runs.jsonl, prints the tas
   # Staged against the fixture commit, so a file the agent committed counts too.
   git -C "$wt" add -A
   for stub in .env.development .env.development.local .env.local .env.production .env.production.local .env.test .env.test.local \
-    .gitmodules .npmrc .yarnrc .yarnrc.yml package-lock.json package.json pnpm-lock.yaml yarn.lock; do
+    .gitmodules .npmrc .yarnrc .yarnrc.yml bunfig.toml package-lock.json package.json pnpm-lock.yaml yarn.lock; do
     if [ -f "$wt/$stub" ] && [ ! -s "$wt/$stub" ] && ! git -C "$wt" cat-file -e "$fix:$stub" 2>/dev/null; then
       git -C "$wt" rm -q --cached --ignore-unmatch -- "$stub" || die "$task: cannot unstage the sandbox stub $stub"
     fi
