@@ -3198,6 +3198,26 @@ if [ "$LANE" = "native" ] && [ -n "$ASKED_MODEL" ] && [ "$MODEL" != "$ASKED_MODE
     exit 2
 fi
 
+PROMPT_TARGET_NOTES=""
+if [ "$READINESS" -eq 0 ]; then
+    _pt_files=()
+    [ -z "$PROFILE" ] || _pt_files+=("$WORKER_SESSION_PREFACE")
+    [ "$LANE_CHANNEL" != file ] || _pt_files+=("$CLAUDEX_PREFACE")
+    if [ "${#_pt_files[@]}" -gt 0 ]; then
+        _pt_model="$MODEL"
+        case "$LANE" in
+            openrouter) _pt_model="$OR_MODEL" ;;
+            deepseek) _pt_model=deepseek ;;
+        esac
+        if ! PROMPT_TARGET_NOTES="$(bash "$HERE/../../lib/prompt-target.sh" check --model "$_pt_model" "${_pt_files[@]}" 2>&1)"; then
+            printf 'headed-arm-worker: refusing launch: %s\n' "${PROMPT_TARGET_NOTES:-prompt-target.sh gave no answer}" >&2
+            exit 2
+        fi
+        [ -z "$PROMPT_TARGET_NOTES" ] || printf '%s\n' "$PROMPT_TARGET_NOTES" >&2
+    fi
+    unset -v _pt_files _pt_model
+fi
+
 if [ -n "$PROFILE" ]; then
     _prompt_effort="${CLAUDE_CODE_EFFORT_LEVEL:-<unset>}"
     [ "$LANE" != native ] || _prompt_effort="${NATIVE_EFFORT_FLAG:-<unset>}"
@@ -3594,6 +3614,10 @@ fi
 
 if [ "$NO_PROFILE" -eq 1 ]; then
     echo "$(date +%F_%T) headed-arm-worker: WARN --no-profile: docs/handover/worker-preface.md NOT injected and no plugin profile applied (the brief must carry the preface)" >> "$LOG"
+fi
+
+if [ -n "$PROMPT_TARGET_NOTES" ]; then
+    echo "$(date +%F_%T) headed-arm-worker: $PROMPT_TARGET_NOTES" >> "$LOG"
 fi
 
 # this wrapper execs into headed-arm.sh below, so its own

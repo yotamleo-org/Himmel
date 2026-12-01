@@ -929,11 +929,11 @@ contains "opus ceiling: Sonnet on the same profile keeps 850000" "$sa_rec" "--au
 check "opus ceiling: Sonnet on the same profile keeps share 73" "$(printf '%s\n' "$sa_env" | grep '^HIMMEL_WORKER_SESSION_CONTEXT_SHARE=')" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=73"
 for ol in "or-opus:claude-opus-5-5:--lane openrouter" \
           "ds-opus:claude-opus-5-5:--lane deepseek" \
-          "o4-opus:claude-opus-4-8:" \
+          "o4-opus:claude-opus-4-8::1" \
           "bare-opus:opus:" \
           "fable-opus:claude-fable-5-1:"; do
-  IFS=: read -r ol_tag ol_model ol_args <<< "$ol"
-  sonnet_launch "$ol_tag" worker-impl "$ol_model" "$ol_args"
+  IFS=: read -r ol_tag ol_model ol_args ol_ok <<< "$ol"
+  PROMPT_TARGET_OK="$ol_ok" sonnet_launch "$ol_tag" worker-impl "$ol_model" "$ol_args"
   check "opus ceiling: $ol_tag launches (exit 0)" "$sa_rc" "0"
   contains "opus ceiling: $ol_tag keeps --autocompact 200000" "$sa_rec" "--autocompact 200000"
   not_contains "opus ceiling: $ol_tag has no 850000" "$sa_rec" "850000"
@@ -965,6 +965,60 @@ check "opus ceiling: A/B control arm on Opus: exit 0" "$rc" "0"
 contains "opus ceiling: A/B control arm keeps 200000" "$out" "HIMMEL_WORKER_SESSION_AUTOCOMPACT=200000"
 contains "opus ceiling: A/B control arm sets no guard" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_MODE=<unset>"
 contains "opus ceiling: A/B control arm sets no share" "$out" "HIMMEL_WORKER_SESSION_CONTEXT_SHARE=<unset>"
+
+pt_dry() {
+  local pt_model="$1" pt_doc="$2"
+  shift 2
+  rc=0
+  out="$(WORKER_SESSION_CONTEXT='' WORKER_SESSION_REPO='' bash "$SCRIPT" --dry-run "$@" pt-dry-leg "$pt_doc" "$tmp/nosig" 99999999999 "$tmp/worker.log" "$pt_model" 2>&1)" || rc=$?
+}
+pt_dry claude-opus-5 "$sa_opus_doc" --profile worker-impl
+check "prompt target: a profiled worker on claude-opus-5 is refused" "$rc" "2"
+contains "prompt target: the refusal names Opus 5.5 and Opus 5" "$out" "prompt-target: refused: docs/handover/worker-preface.md is written for Opus 5.5 and this launch runs claude-opus-5 (Opus 5)."
+PROMPT_TARGET_OK=1 pt_dry claude-opus-5 "$sa_opus_doc" --profile worker-impl
+check "prompt target: the same with PROMPT_TARGET_OK=1 launches" "$rc" "0"
+contains "prompt target: the same with PROMPT_TARGET_OK=1 says off" "$out" "prompt-target: off (PROMPT_TARGET_OK=1):"
+pt_dry claude-opus-5-5 "$sa_opus_doc" --profile worker-impl
+check "prompt target: claude-opus-5-5 launches" "$rc" "0"
+not_contains "prompt target: claude-opus-5-5 prints nothing" "$out" "prompt-target:"
+pt_dry claude-sonnet-5 "$some_doc" --profile worker-impl
+check "prompt target: claude-sonnet-5 with the worker preface launches" "$rc" "0"
+not_contains "prompt target: claude-sonnet-5 prints nothing" "$out" "prompt-target:"
+pt_dry claude-fable-5-1 "$sa_fable_doc" --profile worker-impl
+check "prompt target: claude-fable-5-1 with the worker preface launches" "$rc" "0"
+not_contains "prompt target: claude-fable-5-1 prints nothing" "$out" "prompt-target:"
+pt_dry claude-opus-4-8 "$doc_tier_judge" --judge
+check "prompt target: a judge on claude-opus-4-8 launches" "$rc" "0"
+not_contains "prompt target: the judge preface has no row" "$out" "prompt-target:"
+pt_dry gpt-6.1-sol "$some_doc" --profile worker-impl --lane claudex
+check "prompt target: a claudex launch on gpt-6.1-sol launches" "$rc" "0"
+not_contains "prompt target: a claudex launch prints nothing" "$out" "prompt-target:"
+printf '%s\n' '{"alias":{"opus":"claude-opus-5"}}' > "$tmp/pt-aliases.json"
+PROMPT_TARGETS_ALIASES="$tmp/pt-aliases.json" pt_dry claude-opus-5-5 "$sa_opus_doc" --profile worker-impl --lane openrouter
+check "prompt target: openrouter compares OR_MODEL, not the alias" "$rc" "0"
+not_contains "prompt target: openrouter prints nothing" "$out" "prompt-target:"
+PROMPT_TARGETS_ALIASES="$tmp/pt-aliases.json" pt_dry opus "$sa_opus_doc" --profile worker-impl
+check "prompt target: a native alias is compared as the table's id" "$rc" "2"
+pt_dry claude-sonnet-5-5 "$some_doc" --profile worker-impl --lane deepseek
+check "prompt target: a deepseek launch launches" "$rc" "0"
+contains "prompt target: a deepseek launch says nothing was compared" "$out" "nothing was compared: deepseek names no model version."
+PROMPT_TARGETS_FILE="$tmp/pt-absent.json" pt_dry claude-opus-5 "$sa_opus_doc" --no-profile
+check "prompt target: --no-profile native compares nothing" "$rc" "0"
+not_contains "prompt target: --no-profile native prints nothing" "$out" "prompt-target:"
+PROMPT_TARGETS_FILE="$tmp/pt-absent.json" pt_dry claude-opus-5-5 "$sa_opus_doc" --profile worker-impl
+check "prompt target: a record that cannot be read refuses the launch" "$rc" "2"
+contains "prompt target: the refusal says the record cannot be read" "$out" "pt-absent.json cannot be read"
+PROMPT_TARGETS_FILE="$tmp/pt-absent.json" pt_dry gpt-6.2-sol "$some_doc" --no-profile --lane claudex
+check "prompt target: --no-profile on a file-channel lane checks the lane preface" "$rc" "2"
+sa_reg="$opus_reg"
+sonnet_launch pt-opus6 worker-impl claude-opus-6
+check "prompt target: claude-opus-6 launches" "$sa_rc" "0"
+contains "prompt target: claude-opus-6 leaves a note in the log" "$(cat "$tmp/c-sa-pt-opus6/log" 2>/dev/null || true)" "prompt-target: note: docs/handover/worker-preface.md was checked up to Opus 5.5 and this launch runs claude-opus-6 (Opus 6)."
+sonnet_launch pt-alias worker-impl opus
+check "prompt target: the alias opus launches" "$sa_rc" "0"
+contains "prompt target: the alias opus is carried" "$sa_rec" "--model opus "
+contains "prompt target: the alias opus keeps the 200000 ceiling" "$sa_rec" "--autocompact 200000"
+sa_reg=""
 
 # The guard denies at its threshold: the env the launch above delivered, fed to the real
 # hook. The HUD fixture is a real claude-hud snapshot from the station (2026-11-07), with
@@ -2527,7 +2581,7 @@ rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_
 check "tier gate: fable without a Tier line is refused with exit 2" "$rc" "2"
 contains "tier gate: fable refusal names the CLAUDE.md sentence" "$out" "raise effort before tier"
 
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(PROMPT_TARGET_OK=1 bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
 check "tier gate: opus with a design: Tier line proceeds (dry-run exit 0)" "$rc" "0"
 contains "tier gate: dry-run report carries tier-category=design for opus" "$out" "tier-category=design"
 contains "tier gate: dry-run report carries tier-reason= for opus" "$out" "tier-reason=multi-step design"
@@ -2564,13 +2618,13 @@ contains "tier gate (a): refusal names the three category tags" "$out" "design|u
 
 doc_tier_opus_finding="$tmp/tier-doc-opus-finding.md"
 fx_brief '# fixture brief' '> **Tier:** opus — unverified-finding: a memory leak the chief could not repro at Sonnet' > "$doc_tier_opus_finding"
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_finding" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(PROMPT_TARGET_OK=1 bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_finding" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
 check "tier gate (c): unverified-finding: Tier line proceeds (dry-run exit 0)" "$rc" "0"
 contains "tier gate (c): dry-run report carries tier-category=unverified-finding" "$out" "tier-category=unverified-finding"
 
 doc_tier_opus_return="$tmp/tier-doc-opus-return.md"
 fx_brief '# fixture brief' '> **Tier:** opus — tier-return: a Sonnet worker returned the work as above its tier' > "$doc_tier_opus_return"
-rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_return" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(PROMPT_TARGET_OK=1 bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_return" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
 check "tier gate (d): tier-return: Tier line proceeds (dry-run exit 0)" "$rc" "0"
 contains "tier gate (d): dry-run report carries tier-category=tier-return" "$out" "tier-category=tier-return"
 
