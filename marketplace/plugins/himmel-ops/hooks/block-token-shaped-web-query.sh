@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# PreToolUse hook (WebSearch, WebFetch): refuse a call whose query or URL holds a GitHub-token-shaped string.
+# PreToolUse hook (WebSearch, WebFetch): refuse a call whose query or URL holds a GitHub- or Google-token-shaped string.
 # A web query leaves the station, so a token-shaped string typed into one is out of the machine at once, real
 # or invented (a judge once pasted an invented ghr_ string into a search). The built-in regex below is the
-# gitleaks GitHub rules and always applies; the regex in the checkout's detect-token-in-output.sh is read as
+# gitleaks GitHub rules plus two Google shapes and always applies; the regex in the checkout's detect-token-in-output.sh is read as
 # extra coverage only, so a checkout can widen the guard and never narrow it (a suite row pins the built-in
 # regex to the detector). A checkout regex that can match the empty string is ignored: its leftmost match is
 # empty wherever the text does not start with a hit, so it cannot be applied soundly. No checksum or entropy test: an invented token is refused too.
@@ -15,7 +15,7 @@ set -uo pipefail
 
 [ "${WEB_TOKEN_QUERY_OK:-0}" = "1" ] && exit 0
 
-default_re='(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82})'
+default_re='(gh[opusr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{82}|AIzaSy[A-Za-z0-9_-]{33}|ya29\.[A-Za-z0-9._-]+)'
 extra_re=""
 detector="${CLAUDE_PROJECT_DIR:-.}/scripts/hooks/detect-token-in-output.sh"
 if [ -r "$detector" ]; then
@@ -68,9 +68,11 @@ fi
 found=""
 match_token "$scan" || match_token "$(percent_decode "$scan")" || exit 0
 
-kind="token"
+kind="token" vendor="GitHub"
 case "$found" in
     github_pat_*) kind="github_pat_" ;;
     gh[opusr]_*) kind="${found:0:4}" ;;
+    AIzaSy*) kind="AIzaSy" vendor="Google" ;;
+    ya29.*) kind="ya29." vendor="Google" ;;
 esac
-deny "holds a GitHub-token-shaped string (${kind}…)"
+deny "holds a ${vendor}-token-shaped string (${kind}…)"
