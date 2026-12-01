@@ -309,7 +309,7 @@ judge_go_refused() {
     echo "clear-cr-marker: the judge-GO stand-in for ${tip:0:8} was not taken, the gates run at the tip (review-round.sh judge-go exit $_jg_rc; the clear passes no --open-threads-ok):" >&2
     if [ -n "$_jg_err" ]; then
         LC_ALL=C tr -d '\000-\010\013-\037\177' < "$_jg_err" | awk 1 >&2
-        why=$(awk '/^review-round: WARNING/ { next } /^review-round: / { print; exit }' "$_jg_err" | LC_ALL=C tr -d '[:cntrl:]' | cut -c1-300)
+        why=$(awk '/^review-round: WARNING/ { next } /^review-round: / { print; exit }' < "$_jg_err" | LC_ALL=C tr -d '[:cntrl:]' | cut -c1-300)
         [ -n "$why" ] || why="unparsed"
     fi
     audit "JUDGE-GO-NOT-TAKEN branch=$branch sha=$tip rc=$_jg_rc reason=$why"
@@ -678,7 +678,7 @@ if [ -f "$_rr_head_file" ] && [ ! -L "$_rr_head_file" ]; then
             _jg_rc=0
             _jg_hit=$(bash "$SCRIPT_DIR/review-round.sh" judge-go --branch "$branch" --head "$tip" 2>"${_jg_err:-/dev/null}") || _jg_rc=$?
             [ "$_jg_rc" -eq 0 ] || judge_go_refused
-            [ -z "$_jg_err" ] || rm -f "$_jg_err"
+            [ -z "$_jg_err" ] || rm -f -- "$_jg_err"
         fi
     fi
     if [ "$_jg_rc" -eq 0 ]; then
