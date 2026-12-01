@@ -44,7 +44,7 @@ failures=0
 check() {
     local label="$1" expected="$2" rc=0 output
     shift 2
-    output="$(bash "$here/prepare-t3-resume.sh" --doc "$chief" --thread fixture-thread "$@" 2>&1)" || rc=$?
+    output="$(bash "${fixture_wrapper:-$here/prepare-t3-resume.sh}" --doc "$chief" --thread fixture-thread "$@" 2>&1)" || rc=$?
     if [[ "$rc" != "$expected" ]]; then
         printf 'FAIL %s: expected rc=%s, got rc=%s\n%s\n' "$label" "$expected" "$rc" "$output"
         failures=$((failures + 1))
@@ -104,9 +104,43 @@ partial_items="$fixture/partial-items.json"
 jq '.hasMore = true' "$items" >"$partial_items" || exit 1
 check 'hop-brief partial input exits 3' 3 --t3-items "$partial_items"
 check 'hop-brief deadline passes through' 4 --t3-items "$items" --deadline 0.000000001
+fixture_scripts="$fixture/scripts"
+mkdir -p "$fixture_scripts/t3" "$fixture_scripts/handover" || exit 1
+cp "$here/prepare-t3-resume.sh" "$fixture_scripts/t3/" || exit 1
+ln -s "$here/../lib" "$fixture_scripts/lib" || exit 1
+ln -s "$here/../handover/chief-kit" "$fixture_scripts/handover/chief-kit" || exit 1
+export FIXTURE_HOP_REAL="$here/../handover/hop-brief.py"
+export FIXTURE_CHANGED_EXPORT="$fixture/changed-items.json"
+cp "$items" "$FIXTURE_CHANGED_EXPORT" || exit 1
+cat >"$fixture_scripts/handover/hop-brief.py" <<'PY' || exit 1
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+source = sys.argv[sys.argv.index("--transcript") + 1]
+fds = (int(Path(source).name),) if source.startswith("/proc/self/fd/") else ()
+result = subprocess.run([sys.executable, "-I", os.environ["FIXTURE_HOP_REAL"], *sys.argv[1:]], pass_fds=fds)
+if result.returncode == 0 and sys.argv[1] == "write":
+    with Path(os.environ["FIXTURE_CHANGED_EXPORT"]).open("ab") as export:
+        export.write(b"\n")
+sys.exit(result.returncode)
+PY
+fixture_wrapper="$fixture_scripts/t3/prepare-t3-resume.sh" \
+    check 'Antigravity verify refuses changed export after write' 1 --t3-items "$FIXTURE_CHANGED_EXPORT"
+[[ "$(wc -c <"$FIXTURE_CHANGED_EXPORT")" -gt "$(wc -c <"$items")" ]] || exit 1
+rm -f "$resume" || exit 1
 check 'A2.1 Antigravity resume' 0 --t3-items "$items"
 grep -qF "transcript $items " "$resume" || failures=$((failures + 1))
+hash="$(sha256sum "$items")" || exit 1
+size="$(wc -c <"$items")" || exit 1
+grep -qxF "export-sha256: ${hash%% *}" "$resume" || failures=$((failures + 1))
+grep -qxF "export-size-bytes: $size" "$resume" || failures=$((failures + 1))
+python3 -I "$FIXTURE_HOP_REAL" verify --brief "$resume" --transcript "$items" --fresh --worktree "$wt" ||
+    failures=$((failures + 1))
 rm -f "$resume" || exit 1
 check 'A2.1 Antigravity pack' 0 --t3-items "$items" --upto 30 --chiefs T-chief
 grep -qF "transcript $items " "$pack" || failures=$((failures + 1))
+grep -qxF "export-sha256: ${hash%% *}" "$pack" || failures=$((failures + 1))
+grep -qxF "export-size-bytes: $size" "$pack" || failures=$((failures + 1))
 [[ "$failures" == 0 ]]

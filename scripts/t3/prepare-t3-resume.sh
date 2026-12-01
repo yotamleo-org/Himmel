@@ -22,6 +22,8 @@ command -v python3 >/dev/null 2>&1 || {
 }
 exec python3 -I - "$here/../handover" "$root" "$@" <<'PY'
 import argparse
+from contextlib import ExitStack
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -117,33 +119,48 @@ def transcript(driver, native_id, items):
     return matches[0]
 
 
-def snapshot_items(source, snapshot, thread):
+def read_export(source):
     try:
         fd = os.open(source, os.O_RDONLY | os.O_NONBLOCK)
         with os.fdopen(fd, "rb") as handle:
             if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
                 refuse(3, "Antigravity transcript must be a regular file")
-            data = handle.read()
+            return handle.read()
+    except OSError:
+        refuse(3, "cannot read Antigravity export")
+
+
+def export_pin(data):
+    return hashlib.sha256(data).hexdigest(), len(data)
+
+
+def validate_items(data, thread):
+    try:
         exported = json.loads(data)
-    except (OSError, ValueError):
+    except ValueError:
         refuse(3, "cannot read Antigravity transcript JSON")
     if not isinstance(exported, dict) or not isinstance(exported.get("thread"), dict):
         refuse(13, "Antigravity transcript has no thread metadata")
     if exported["thread"].get("threadId") != thread:
         refuse(13, "Antigravity transcript belongs to a different thread")
-    snapshot.write_bytes(data)
 
 
-def restore_source(artifact, snapshot, source, pack_writer=None):
+def record_export(artifact, snapshot, source, pin, pack_writer=None):
     # Keep the caller's export path in metadata for later hop-brief read/verify.
     # Only metadata lines can start with these prefixes.
     content = artifact.read_text()
     if pack_writer:
         content = pack_writer["unfold"](content)
-    content = "".join(
-        line.replace(f"transcript {snapshot} ", f"transcript {source} ", 1)
-        if line.startswith(("source: ", "read: ")) else line for line in content.splitlines(keepends=True)
-    )
+    lines = []
+    for line in content.splitlines(keepends=True):
+        if line.startswith("source: "):
+            line = line.replace(f"session {snapshot.name} ", f"session {pin[0]} ", 1)
+            line = line.replace(f"transcript {snapshot} ", f"transcript {source} ", 1)
+            line += f"export-sha256: {pin[0]}\nexport-size-bytes: {pin[1]}\n"
+        elif line.startswith("read: "):
+            line = line.replace(f"transcript {snapshot} ", f"transcript {source} ", 1)
+        lines.append(line)
+    content = "".join(lines)
     if pack_writer:
         try:
             content = pack_writer["fold_and_cap"](content)
@@ -152,11 +169,11 @@ def restore_source(artifact, snapshot, source, pack_writer=None):
     artifact.write_text(content)
 
 
-def hop(handover, args):
+def hop(handover, args, descriptors):
     # Adapter diagnostics can contain fields from the input record. Keep both
     # streams private and relay only the operation and exit code on failure.
     result = subprocess.run([sys.executable, "-I", str(handover / "hop-brief.py"), *args],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, pass_fds=descriptors)
     if result.returncode:
         refuse(result.returncode, f"hop-brief {args[0]} failed (rc={result.returncode})")
 
@@ -181,26 +198,36 @@ def prepare(handover, root, args):
     packing = args.upto is not None
     out = doc.with_name(doc.stem + ("-PACK.md" if packing else "-RESUME.md"))
     pack_args = ["--upto", str(args.upto), "--chiefs", args.chiefs] if packing else []
-    with tempfile.TemporaryDirectory(prefix=".prepare-t3-resume-", dir=doc.parent) as temp:
+    with ExitStack() as stack:
+        temp = stack.enter_context(tempfile.TemporaryDirectory(prefix=".prepare-t3-resume-", dir=doc.parent))
         staged = Path(temp) / out.name
         read_from = tr
+        descriptors = ()
         if row["driver"] == "antigravity":
-            snapshot_dir = Path(temp) / "input"
-            snapshot_dir.mkdir()
-            read_from = snapshot_dir / tr.name
-            snapshot_items(tr, read_from, args.thread)
+            if len(str(tr).splitlines()) != 1:
+                refuse(3, "Antigravity export path must fit on one line")
+            data = read_export(tr)
+            validate_items(data, args.thread)
+            pin = export_pin(data)
+            buffer = stack.enter_context(os.fdopen(os.memfd_create("t3-items"), "wb"))
+            buffer.write(data)
+            buffer.flush()
+            descriptors = (buffer.fileno(),)
+            read_from = Path(f"/proc/self/fd/{buffer.fileno()}")
         common = ["--transcript", str(read_from), "--deadline", args.deadline]
         hop(handover, ["pack" if packing else "write", *common, "--doc", str(doc),
-                       "--worktree", worktree, "--out", str(staged), *pack_args])
+                       "--worktree", worktree, "--out", str(staged), *pack_args], descriptors)
         verify_args = pack_args if packing else ["--fresh", "--worktree", worktree]
-        hop(handover, ["verify", "--pack" if packing else "--brief", str(staged), *common, *verify_args])
-        if read_from != tr:
+        hop(handover, ["verify", "--pack" if packing else "--brief", str(staged), *common, *verify_args], descriptors)
+        if descriptors:
             pack_writer = runpy.run_path(str(handover / "hop-brief.py")) if packing else None
-            restore_source(staged, read_from, tr, pack_writer)
+            record_export(staged, read_from, tr, pin, pack_writer)
         if checkpoint(doc, worktree) != sha:
             refuse(12, "worker HEAD moved while preparing the artifact")
         if worker_generation(handover, doc) != generation:
             refuse(12, "worker generation changed while preparing the artifact")
+        if descriptors and export_pin(read_export(tr)) != pin:
+            refuse(1, "Antigravity export changed since the artifact was written")
         os.replace(staged, out)
     print("hop-brief: ok")
     print(f"RESUME {out} generation={generation}")

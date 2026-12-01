@@ -1681,7 +1681,9 @@ Wait one interval of at most 300 seconds. Confirm the worker added a checkpoint
 line in response to that request, then run
 `bash scripts/t3/prepare-t3-resume.sh --doc <chief-doc> --thread <threadId>`.
 For Antigravity, add `--t3-items <json>` with the complete activity view from
-`t3_thread_read`. Add `--upto <row> --chiefs <csv>` when preparing a pack.
+`t3_thread_read`. The artifact records the export's SHA-256 and byte count.
+Verification refuses publication if those bytes change during preparation.
+Add `--upto <row> --chiefs <csv>` when preparing a pack.
 Use the artifact path printed on the `RESUME` line after verification.
 The script exits 12 if it cannot confirm the recorded Git worktree root, a clean
 tree, a checkpoint for the current HEAD, and a stable worker generation.
