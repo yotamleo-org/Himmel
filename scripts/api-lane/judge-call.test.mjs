@@ -10,6 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fixtureNodePath, stationGrant } from './station-fallback.test.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'judge-call.sh');
@@ -70,7 +71,7 @@ function fixture() {
   const root = join(dir, 'root');
   mkdirSync(root);
   const pr = nextPr++;
-  const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_TMP_ROOT: DISK, USER_SLUG: 'tuser', HANDOVER_DIR: root,
+  const env = { PATH: fixtureNodePath(dir), HOME: dir, TMPDIR: dir, HIMMEL_TMP_ROOT: DISK, USER_SLUG: 'tuser', HANDOVER_DIR: root,
     HIMMEL_API_CREDIT_CONFIG: p.config, HIMMEL_API_CREDIT_SNAPSHOT: p.snapshot,
     HIMMEL_API_CREDIT_STATE: state, HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'A',
     HIMMEL_API_KEY_ID: 'key-a', ANTHROPIC_API_KEY: DUMMY, HIMMEL_API_CLAUDE_BIN: p.stub,
@@ -319,6 +320,23 @@ test('a chain without sub never runs the judge on the subscription, even with HI
   assert.equal(r.status, 3, r.stderr);
   assert.equal(r.art.status, 'REFUSED');
   assert.ok(!existsSync(f.p.log), 'the subscription ran');
+});
+
+test('an operator-granted sub-only chain records a judge verdict with no API lane, account, or key', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  rmSync(f.p.config);
+  rmSync(f.p.snapshot);
+  const r = f.run(f.args, { HIMMEL_API_CHAIN: 'sub', HIMMEL_API_LANE: '', HIMMEL_API_ACCOUNT: '',
+    HIMMEL_API_KEY_ID: '', ANTHROPIC_API_KEY: '' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.art.status, 'RECORDED');
+  assert.equal(r.art.verdict, 'GO');
+  assert.equal(readFileSync(f.p.log, 'utf8'), 'called\n');
+  assert.match(readFileSync(f.p.env, 'utf8'), /^key_present=0$/m);
+  const launch = JSON.parse(readFileSync(join(f.dir, '.himmel', 'state', 'api-credit', 'launches.jsonl'), 'utf8'));
+  assert.equal(launch.kind, 'judge');
+  assert.equal(launch.outcome, 'sub-fallback');
 });
 
 test('a chain walks the accounts in its order: the call goes to B first and A is never reserved', () => {

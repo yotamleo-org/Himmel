@@ -10,6 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { fixtureNodePath, stationGrant } from './station-fallback.test.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LAUNCH = join(HERE, 'claude-api.sh');
@@ -94,7 +95,7 @@ function fixture() {
   writeFileSync(paths.alert, `#!/bin/bash\n{ echo "type=$TG_NOTIFICATION_TYPE"; echo "msg=$TG_MESSAGE"; echo "repo=$TG_REPO_NAME"; echo "args=$*"; } >> '${paths.alertLog}'\nenv >> '${paths.alertLog}.env'\n[ -z "\${ALERT_TERM_PARENT:-}" ] || kill -TERM "$PPID"\nexit "\${ALERT_RC:-0}"\n`, { mode: 0o700 });
   writeFileSync(paths.ps, '#!/bin/bash\nexit 0\n', { mode: 0o700 });
   const ok = JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 0.012345, result: 'hi' });
-  const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir,
+  const env = { PATH: fixtureNodePath(dir), HOME: dir, TMPDIR: dir,
     HIMMEL_API_CREDIT_CONFIG: paths.config, HIMMEL_API_CREDIT_SNAPSHOT: paths.snapshot,
     HIMMEL_API_CREDIT_STATE: state, HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'A',
     HIMMEL_API_KEY_ID: 'key-a', ANTHROPIC_API_KEY: DUMMY, HIMMEL_API_CLAUDE_BIN: paths.stub,
@@ -2710,11 +2711,42 @@ test('a chain naming sub is refused for a judge, critic or eval call, whatever e
     for (const value of ['A,sub', 'sub']) {
       const f = fixture();
       native(f, 10);
-      const r = chain(f, value, { HIMMEL_API_KIND: kind, HIMMEL_API_FALLBACK: undefined, STUB_FB_OUT: FB_OK });
+      const r = chain(f, value, { HIMMEL_API_KIND: kind, ...FB_ON, STUB_FB_OUT: FB_OK });
       assert.equal(r.status, 2, `${kind} ${value}: ${r.stderr}`);
       assert.match(r.stderr, /refused: HIMMEL_API_CHAIN names sub/, `${kind} ${value}`);
       assert.deepEqual(keysUsed(f), [], `${kind} ${value}`);
       assert.equal(fbCalls(f), 0, `${kind} ${value}`);
     }
+  }
+});
+
+test('operator opt-in allows judge, critic and eval to use sub only after both API providers refuse', () => {
+  for (const kind of ['judge', 'critic', 'eval']) {
+    const f = fixture();
+    stationGrant(f.dir);
+    native(f, 10);
+    const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: kind, HIMMEL_API_FALLBACK: undefined,
+      STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, 0, `${kind}: ${r.stderr}`);
+    assert.deepEqual(keysUsed(f), ['AAAA', 'BBBB']);
+    assert.equal(fbCalls(f), 1);
+    assert.match(r.stdout, /from-sub/);
+    assert.equal(rows(f).at(-1).outcome, 'sub-fallback');
+  }
+});
+
+test('operator opt-in does not let a mixed chain reach sub on a local refusal', () => {
+  for (const missing of ['A', 'B']) {
+    const f = fixture();
+    stationGrant(f.dir);
+    native(f, 10);
+    const env = keyFiles(f);
+    rmSync(join(f.dir, `key-${missing}.env`));
+    const r = launch(env, { HIMMEL_API_CHAIN: 'A,B,sub', HIMMEL_API_KIND: 'judge',
+      HIMMEL_API_FALLBACK: undefined, STUB_DEAD_TAILS: 'AAAA,BBBB', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /no key file for account/);
+    assert.deepEqual(keysUsed(f), missing === 'A' ? [] : ['AAAA']);
+    assert.equal(fbCalls(f), 0);
   }
 });
