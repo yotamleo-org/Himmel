@@ -3,6 +3,7 @@
 set -uo pipefail
 
 W=$(cd "$(dirname "$0")/../../.." && pwd) || exit 1
+. "$W/scripts/himmelctl/test/_hermetic-home.sh"
 RF="$W/scripts/himmelctl/lib/repo-facts.js"
 fails=0
 pass() { echo "ok - $1"; }
