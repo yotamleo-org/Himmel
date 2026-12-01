@@ -2124,6 +2124,12 @@ mkdir -p "$c87_x/handovers/himmel"; : > "$c87_x/handovers/himmel/new.md"
 out="$(c87_run)"
 if grepq "$out" -F 'INFO C87-stub-handover-state' && ! grepq "$out" -F 'WARN C87'; then pass "C87 no split root -> INFO"; else fail "C87 no split root -> $(printf '%s' "$out" | head -4)"; fi
 
+echo "== C87: a glued .env line (a token line run into HANDOVER_DIR) is reported without its value =="
+c87_reset
+printf 'HANDOVER_DIR=himmel_github_token_vm=PLACEHOLDER-C87-VALUE\n' > "$c87_x/.env"
+out="$(c87_run)"
+if grepq "$out" -F 'INFO C87-stub-handover-state: HANDOVER_DIR is set but is not a directory' && ! grepq "$out" -F 'PLACEHOLDER-C87-VALUE' && ! grepq "$out" -F 'himmel_github_token_vm'; then pass "C87 not-a-directory row names the key, never the value"; else fail "C87 not-a-directory row -> $(printf '%s' "$out" | sed 's/PLACEHOLDER-C87-VALUE/<the placeholder value>/g' | head -4)"; fi
+
 echo "== C87: .env configures a root elsewhere and a stub file older than that .env is still reported (no baseline marker) =="
 c87_reset
 printf 'HANDOVER_DIR=%s\n' "$c87_t/root" > "$c87_x/.env"
@@ -3035,7 +3041,7 @@ c102_want "no config -> INFO none" 'INFO C102-lane-grants: no lane grants'
 c102_cfg '{}'; out="$(c102_run)"
 c102_want "no key -> INFO none" 'INFO C102-lane-grants: no lane grants'
 c102_cfg "{\"lane_grants\":{\"codex\":[\"git-push-branch\",\"net-read\"],\"antigravity\":[\"manage-task-own\"]},$c102_pin}"; out="$(c102_run)"
-c102_want "grants -> INFO list with each lane's wiring state" 'INFO C102-lane-grants: antigravity: manage-task-own (not wired until S2); codex: git-push-branch, net-read (hook only; the exec-lane sandbox blocks network and the git dir, a full-access T3 thread has no sandbox)'
+c102_want "grants -> INFO list with each lane's wiring state" 'INFO C102-lane-grants: antigravity: manage-task-own (hook only; the adapter names the lane on run_command); codex: git-push-branch, net-read (hook only; the exec-lane sandbox blocks network and the git dir, a full-access T3 thread has no sandbox)'
 c102_lacks "clean grants -> no WARN" 'WARN C102'
 c102_cfg '{"lane_grants":'; out="$(c102_run)"
 c102_want "malformed -> WARN" 'WARN C102-lane-grants: config.json cannot be read as one JSON object'

@@ -1,7 +1,7 @@
 // scripts/lanes/tests/route.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -441,7 +441,8 @@ test('verify --helper exits non-zero with the exact difference, and applies the 
   const stepped = cli(['verify', '--helper', '--route-line', 'ROUTE: research +1 tier-line:design: x', '--model', 'sonnet', '--effort', 'high']);
   assert.equal(stepped.status, 1);
   const noLine = cli(['verify', '--helper', '--route-line', 'no route here', '--model', 'sonnet', '--effort', 'high']);
-  assert.equal(noLine.status, 2);
+  assert.equal(noLine.status, 1, 'a call with no route line and no type is a no-route refusal');
+  assert.equal(out(noLine).route.refusal, 'no-route');
 });
 
 test('record --bypass writes nothing and exits 0; explain prints a kind row', () => {
@@ -459,7 +460,6 @@ const rsnap = (o = {}) => ({ trust: 'no', class: 'himmel-code', session_trust: '
 const route = (ask, o) => decide(REAL, rsnap(o), ask);
 
 const STANDING = [
-  ['critic-spec routes to Opus at high', { kind: 'critic-spec' }, ['H7', 'opus', 'high']],
   ['a judge with delta class finding routes to Sonnet at high', { kind: 'judge', phase: 're-judge', delta_class: 'finding' }, ['J2', 'sonnet', 'high']],
   ['the first judge verdict routes to Opus at high', { kind: 'judge', phase: 'first' }, ['J1', 'opus', 'high']],
   ['a re-judge of trust class routes to Opus at high', { kind: 'judge', phase: 're-judge', delta_class: 'trust' }, ['J1', 'opus', 'high']],
@@ -520,7 +520,8 @@ test('P1: a build whose estimate is refused by its own pass mark is plan first',
 });
 
 const PENDING = [
-  ['H1 extract returns Haiku at medium until the leaf type lands', { kind: 'extract' }, ['H1', 'haiku', 'medium'], { class: 'ticket 7746', agent_type: 'ticket 7746' }],
+  ['H7 critic-spec returns Opus at high with its class waiting on the critic eval', { kind: 'critic-spec' }, ['H7', 'opus', 'high'], { class: 'ticket 11866' }],
+  ['H1 extract returns Haiku at medium until the leaf type lands',{ kind: 'extract' }, ['H1', 'haiku', 'medium'], { class: 'ticket 7746', agent_type: 'ticket 7746' }],
   ['W1 waits on the eval for its class', { kind: 'build', estimate: est(['XS', 'S']) }, ['W1', 'sonnet', 'medium'], { class: 'ticket 11710 (Ask 1)' }],
   ['W2 waits on the eval for its class', { kind: 'build' }, ['W2', 'sonnet', 'high'], { class: 'ticket 11710 (Ask 1)' }],
   ['W3 waits on the eval for its class and on Ask 1 for its review', { kind: 'build', estimate: est(['M', 'L']) }, ['W3', 'sonnet', 'high'], { class: 'ticket 11710 (Ask 1)', review: 'Ask 1' }],
@@ -577,6 +578,7 @@ function factsOf(row) {
     W3: { ask: { estimate: est(['M', 'L']) } },
     W1: { ask: { estimate: est(['XS', 'S']) } },
     J1: { ask: { phase: 'first' } },
+    J3: { ask: { phase: 'first', delta_class: 'non-trust' } },
     J2: { ask: { phase: 're-judge', delta_class: 'finding' } },
     H9: { ask: { step: { authority: 'tier-line', pointer: 'design: the one hard call' } } },
   }[row.id] ?? {};
@@ -1025,7 +1027,8 @@ test('a name that is an inherited property is never read as a table entry', () =
 
 test('verify --helper reads the agent-type map by own property only', () => {
   const r = cli(['verify', '--helper', '--route-line', 'no route here', '--agent-type', 'constructor', '--model', 'sonnet', '--effort', 'medium']);
-  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.deepEqual(out(r), { ok: true, route: null, unmapped: 'constructor' });
 });
 
 test('an estimate that is false, zero or empty is an unusable record, never no estimate', () => {
@@ -1092,4 +1095,261 @@ test('a brief whose effort record is false, zero or empty is refused as an unusa
     assert.equal(r.status, 1, `${text}: ${r.stdout}${r.stderr}`);
     assert.equal(out(r).differences[0].field, 'refusal', text);
   }
+});
+
+const NO_VAULT = { LUNA_VAULT_PATH: '', LUNA_VAULT: '' };
+const rcli = (args, env = {}) => spawnSync(process.execPath, [ROUTE, ...args], { encoding: 'utf8', cwd: REPO, env: { ...process.env, HIMMEL_ROUTE_LEDGER: LEDGER, CLAUDE_PROJECT_DIR: REPO, ...env }, timeout: 30000 });
+const helperCli = (args, env) => rcli(['verify', '--helper', ...args], env);
+const ledgerOf = (dir) => join(dir, 'route-ledger.jsonl');
+const rowsOf = (dir) => (existsSync(ledgerOf(dir)) ? readFileSync(ledgerOf(dir), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+
+function repoCopy(fenceBody) {
+  const dir = makeTmpDir('route-copy-');
+  cpSync(join(REPO, 'scripts', 'lanes'), join(dir, 'scripts', 'lanes'), { recursive: true, filter: (s) => !/\/(bench|srt-poc|tests)$/.test(s) });
+  mkdirSync(join(dir, 'scripts', 'guardrails'), { recursive: true });
+  for (const f of ['egress-matrix-eval.mjs', 'egress-matrix.json', 'agent-model-policy.json']) cpSync(join(REPO, 'scripts', 'guardrails', f), join(dir, 'scripts', 'guardrails', f));
+  cpSync(join(REPO, 'scripts', 'hooks'), join(dir, 'scripts', 'hooks'), { recursive: true, filter: (s) => !/test-|\.sh$|\.json$/.test(s.split('/').at(-1)) });
+  if (fenceBody !== undefined) {
+    writeFileSync(join(dir, 'scripts', 'guardrails', 'graphify-fence.sh'), fenceBody, { mode: 0o755 });
+    chmodSync(join(dir, 'scripts', 'guardrails', 'graphify-fence.sh'), 0o755);
+  }
+  return dir;
+}
+
+test('critic-spec routes by the caller model while its class waits on ticket 11866', () => {
+  const at = (caller_model) => route({ kind: 'critic-spec', caller_model });
+  assert.deepEqual([at(undefined).alias, at(undefined).effort, at(undefined).pending], ['opus', 'high', { class: 'ticket 11866' }]);
+  assert.deepEqual([at('sonnet').alias, at('sonnet').effort], ['sonnet', 'high']);
+  assert.deepEqual([at('opus').alias, at('opus').effort], ['opus', 'high']);
+  assert.equal(at('haiku').refusal, 'no-authority');
+});
+
+test('J3: a first judge with no trust path routes Opus at medium; trust or no class routes J1; a finding re-judge stays J2', () => {
+  const j3 = route({ kind: 'judge', phase: 'first', delta_class: 'non-trust' });
+  assert.deepEqual([j3.rule, j3.alias, j3.effort, j3.top_rung], ['J3', 'opus', 'medium', 'top:xhigh']);
+  for (const delta_class of ['trust', undefined, 'garbage']) {
+    const r = route({ kind: 'judge', phase: 'first', delta_class });
+    assert.deepEqual([r.rule, r.alias, r.effort], ['J1', 'opus', 'high'], String(delta_class));
+  }
+  assert.equal(route({ kind: 'judge', phase: 're-judge', delta_class: 'finding' }).rule, 'J2');
+  assert.equal(route({ kind: 'judge', phase: 're-judge', delta_class: 'non-trust' }).rule, 'J1');
+});
+
+test('implement routes H12 to Sonnet at medium, review routes H13 to Sonnet at high', () => {
+  const imp = route({ kind: 'implement' });
+  const rev = route({ kind: 'review' });
+  assert.deepEqual([imp.rule, imp.alias, imp.effort, imp.top_rung], ['H12', 'sonnet', 'medium', 'deep:high']);
+  assert.deepEqual([rev.rule, rev.alias, rev.effort, rev.top_rung], ['H13', 'sonnet', 'high', 'deep:high']);
+  assert.match(REAL.rows.find((r) => r.id === 'H13').why, /standing rule 15/);
+});
+
+test('one step gives H12 Sonnet at high and H13 Opus at medium; H7 gives Opus at medium only from a Sonnet caller; a second +1 in one line is not read', () => {
+  const step = { rung: '+1', authority: 'evidence', pointer: '/p' };
+  const openings = OPEN_EVIDENCE;
+  const imp = route({ kind: 'implement', step }, { openings });
+  const rev = route({ kind: 'review', step }, { openings });
+  assert.deepEqual([imp.alias, imp.effort], ['sonnet', 'high']);
+  assert.deepEqual([rev.alias, rev.effort], ['opus', 'medium']);
+  const fromSonnet = route({ kind: 'critic-spec', caller_model: 'sonnet', step }, { openings });
+  assert.deepEqual([fromSonnet.alias, fromSonnet.effort], ['opus', 'medium']);
+  const parsed = parseRouteLine('ROUTE: implement +1 evidence:/p +1 evidence:/q');
+  assert.equal(route({ kind: 'implement', step: parsed.step }, { openings }).refusal, 'no-authority', 'the pointer carries the whole rest of the line, so it opens nothing');
+});
+
+test('an Opus-caller critic-spec +1 is refused no-authority, and so is one with no caller model', () => {
+  const step = { rung: '+1', authority: 'evidence', pointer: '/p' };
+  for (const caller_model of ['opus', undefined]) {
+    assert.equal(route({ kind: 'critic-spec', caller_model, step }, { openings: OPEN_EVIDENCE }).refusal, 'no-authority', String(caller_model));
+  }
+});
+
+test('I1: verify --helper refuses no-route for no type and for general-purpose, and answers unmapped with exit 0 and no row for an unknown type', () => {
+  const dir = makeTmpDir('route-i1-');
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
+  for (const args of [[], ['--agent-type', 'general-purpose'], ['--agent-type', 'claude']]) {
+    const r = helperCli([...args, '--model', 'opus'], env);
+    assert.equal(r.status, 1, `${args}: ${r.stdout}${r.stderr}`);
+    assert.equal(out(r).route.refusal, 'no-route');
+    for (const kind of ['research', 'audit', 'critic-plan', 'implement', 'review']) assert.match(out(r).route.next, new RegExp(kind), `${args} next step lists ${kind}`);
+  }
+  assert.equal(rowsOf(dir).length, 3, 'each refusal leaves one row');
+  const unmapped = helperCli(['--agent-type', 'some-plugin:thing', '--model', 'opus'], env);
+  assert.equal(unmapped.status, 0, unmapped.stdout + unmapped.stderr);
+  assert.deepEqual(out(unmapped), { ok: true, route: null, unmapped: 'some-plugin:thing' });
+  assert.equal(rowsOf(dir).length, 3, 'an unmapped type leaves no row');
+  const lined = helperCli(['--agent-type', 'general-purpose', '--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium'], env);
+  assert.equal(lined.status, 0, lined.stdout + lined.stderr);
+});
+
+test('a typed ticket-auditor with ROUTE: audit is refused as kind-mismatch', () => {
+  const r = helperCli(['--agent-type', 'ticket-auditor', '--route-line', 'ROUTE: audit', '--model', 'opus', '--effort', 'high']);
+  assert.equal(r.status, 1);
+  assert.equal(out(r).route.refusal, 'kind-mismatch');
+});
+
+test('a leaf type opening ROUTE: research runs the research route on Sonnet; other kinds and other types stay mismatched', () => {
+  for (const type of ['ticket-auditor', 'himmel-ops:comment-review', 'edit-runner', 'haiku-worker', 'web-fetch']) {
+    const r = helperCli(['--agent-type', type, '--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium', '--session-trust', 'yes']);
+    assert.equal(r.status, 0, `${type}: ${r.stdout}${r.stderr}`);
+    assert.equal(out(r).route.rule, 'H3', type);
+  }
+  assert.equal(helperCli(['--agent-type', 'ticket-auditor', '--route-line', 'ROUTE: draft', '--model', 'sonnet', '--effort', 'medium']).status, 1);
+  const notLeaf = helperCli(['--agent-type', 'brief-drafter', '--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium']);
+  assert.equal(out(notLeaf).route.refusal, 'kind-mismatch');
+});
+
+test('with --need-effort a closure-writer call with no effort takes its file pin, with or without a model', () => {
+  for (const model of [['--model', 'sonnet'], []]) {
+    const r = helperCli(['--agent-type', 'closure-writer', ...model, '--need-effort'], { CLAUDE_PROJECT_DIR: REPO });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(out(r).route.effort, 'medium');
+  }
+});
+
+test('I5: an H2 route is returned with --cwd in a himmel worktree and refused below an .obsidian folder, with class unreadable, and with a class given', () => {
+  const edit = ['--route-line', 'ROUTE: edit-list', '--model', 'haiku', '--effort', 'medium'];
+  const ok = helperCli([...edit, '--cwd', REPO], NO_VAULT);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.equal(out(ok).route.rule, 'H2');
+  const vault = join(makeTmpDir('route-i5-'), 'vault');
+  mkdirSync(join(vault, '.obsidian'), { recursive: true });
+  mkdirSync(join(vault, 'notes'), { recursive: true });
+  const below = helperCli([...edit, '--cwd', join(vault, 'notes')], NO_VAULT);
+  assert.equal(below.status, 1, below.stdout + below.stderr);
+  assert.match(out(below).route.next, /ask kind research/);
+  assert.equal(helperCli([...edit, '--class', 'unreadable']).status, 1);
+  assert.equal(helperCli([...edit, '--class', 'luna-personal', '--cwd', REPO], NO_VAULT).status, 1, 'a given class is not replaced by the walk-up');
+});
+
+test('verify --helper runs the fence only for a leaf answer; a missing fence and a fence that exits 2 give class unreadable', () => {
+  const dir = repoCopy('#!/bin/sh\necho "$@" >> "$FENCE_LOG"\necho himmel-code\n');
+  const log = join(dir, 'fence.log');
+  const run = (copy, args) => spawnSync(process.execPath, [join(copy, 'scripts', 'lanes', 'route.mjs'), 'verify', '--helper', ...args], { encoding: 'utf8', cwd: copy, env: { ...process.env, HIMMEL_ROUTE_LEDGER: ledgerOf(copy), FENCE_LOG: log }, timeout: 30000 });
+  const extract = run(dir, ['--route-line', 'ROUTE: edit-list', '--model', 'haiku', '--effort', 'medium', '--cwd', dir]);
+  assert.equal(extract.status, 0, extract.stdout + extract.stderr);
+  assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, 1, 'one fence call for the extract call');
+  assert.match(readFileSync(log, 'utf8'), /--classify-walkup/);
+  const research = run(dir, ['--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium', '--cwd', dir]);
+  assert.equal(research.status, 0, research.stdout + research.stderr);
+  assert.equal(readFileSync(log, 'utf8').trim().split('\n').length, 1, 'no fence call for the research call');
+  const failing = repoCopy('#!/bin/sh\nexit 2\n');
+  const exit2 = run(failing, ['--route-line', 'ROUTE: edit-list', '--model', 'haiku', '--effort', 'medium', '--cwd', failing]);
+  assert.equal(exit2.status, 1, exit2.stdout + exit2.stderr);
+  assert.match(out(exit2).route.next, /ask kind research/);
+  const research2 = run(failing, ['--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium', '--cwd', failing]);
+  assert.equal(research2.status, 0, 'the Sonnet replacement passes');
+  const missing = repoCopy();
+  assert.equal(run(missing, ['--route-line', 'ROUTE: edit-list', '--model', 'haiku', '--effort', 'medium', '--cwd', missing]).status, 1);
+});
+
+test('facts prints trust yes for a file on the real trust-path list and no for a doc, with the class of the repo', () => {
+  const trusted = rcli(['facts', '--files', 'scripts/hooks/guard-agent-model.sh', '--repo', REPO], NO_VAULT);
+  assert.equal(trusted.status, 0, trusted.stdout + trusted.stderr);
+  assert.deepEqual(JSON.parse(trusted.stdout), { trust: 'yes', class: 'himmel-code' });
+  const doc = rcli(['facts', '--files', 'docs/glossary.md', '--repo', REPO], NO_VAULT);
+  assert.deepEqual(JSON.parse(doc.stdout), { trust: 'no', class: 'himmel-code' });
+});
+
+test('with --need-effort a typed pin counts as named, and an untyped call with no effort is refused no-effort naming the route effort', () => {
+  const need = (args, env) => helperCli([...args, '--need-effort'], env);
+  assert.equal(need(['--agent-type', 'judge', '--model', 'opus']).status, 0, 'judge.md pins high');
+  assert.equal(need(['--agent-type', 'himmel-ops:comment-review', '--model', 'haiku']).status, 0, 'the plugin file pins medium');
+  const bare = need(['--route-line', 'ROUTE: draft', '--model', 'sonnet']);
+  assert.equal(bare.status, 1);
+  assert.equal(out(bare).route.refusal, 'no-effort');
+  assert.match(out(bare).route.next, /medium/);
+  assert.equal(need(['--route-line', 'ROUTE: draft', '--model', 'sonnet', '--effort', 'medium']).status, 0);
+});
+
+test('with --need-effort and a ROUTE line, the types ../x and a:b:c are looked up nowhere; with no line they are unmapped', () => {
+  for (const type of ['../x', 'a:b:c']) {
+    const lined = helperCli(['--agent-type', type, '--route-line', 'ROUTE: draft', '--model', 'sonnet', '--need-effort']);
+    assert.equal(lined.status, 1, type);
+    assert.equal(out(lined).route.refusal, 'no-effort', type);
+    const bare = helperCli(['--agent-type', type, '--model', 'sonnet', '--need-effort']);
+    assert.equal(bare.status, 0, type);
+    assert.equal(out(bare).unmapped, type);
+  }
+});
+
+test('with --need-effort a mapped built-in type with no agent file (Explore) and no effort is refused no-effort, and passes with --effort medium', () => {
+  const r = helperCli(['--agent-type', 'Explore', '--model', 'sonnet', '--need-effort']);
+  assert.equal(r.status, 1);
+  assert.equal(out(r).route.refusal, 'no-effort');
+  assert.match(out(r).route.next, /medium/);
+  assert.equal(helperCli(['--agent-type', 'Explore', '--model', 'sonnet', '--effort', 'medium', '--need-effort']).status, 0);
+});
+
+test('with --need-effort a pin is found in a subfolder of .claude/agents, for a name that differs from its file name, and under HOME', () => {
+  const root = makeTmpDir('route-pins-');
+  const project = join(root, 'project');
+  const home = join(root, 'home');
+  mkdirSync(join(project, '.claude', 'agents', 'nested'), { recursive: true });
+  mkdirSync(join(home, '.claude', 'agents'), { recursive: true });
+  writeFileSync(join(project, '.claude', 'agents', 'nested', 'deep-agent.md'), '---\nname: deep-agent\neffort: medium\n---\nbody\n');
+  writeFileSync(join(project, '.claude', 'agents', 'file-name.md'), '---\nname: renamed-agent\neffort: medium\n---\nbody\n');
+  writeFileSync(join(home, '.claude', 'agents', 'homey.md'), '---\neffort: high\n---\nbody\n');
+  const env = { CLAUDE_PROJECT_DIR: project, HOME: home };
+  const call = (type) => helperCli(['--agent-type', type, '--route-line', 'ROUTE: draft', '--model', 'sonnet', '--need-effort'], env);
+  assert.equal(call('deep-agent').status, 0, 'a subfolder agent');
+  assert.equal(call('renamed-agent').status, 0, 'name differs from the file name');
+  const home1 = call('homey');
+  assert.equal(home1.status, 1, 'the HOME agent pins high, which differs from the draft route');
+  assert.deepEqual(out(home1).differences.map((d) => [d.field, d.route, d.given]), [['effort', 'medium', 'high']]);
+  assert.equal(call('file-name').status, 1, 'the file name is not the type when the file has a name');
+});
+
+test('without --need-effort a given effort that differs is refused, and no effort is not refused', () => {
+  const dir = makeTmpDir('route-needoff-');
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
+  const wrong = helperCli(['--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'high'], env);
+  assert.equal(wrong.status, 1);
+  assert.deepEqual(out(wrong).differences.map((d) => d.field), ['effort']);
+  assert.equal(helperCli(['--route-line', 'ROUTE: research', '--model', 'sonnet'], env).status, 0);
+});
+
+test('an ask row of verify --helper carries need_effort, true with the flag and false without', () => {
+  const dir = makeTmpDir('route-needrow-');
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
+  helperCli(['--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium', '--tool-use-id', 'tu-1'], env);
+  helperCli(['--route-line', 'ROUTE: research', '--model', 'sonnet', '--effort', 'medium', '--need-effort', '--tool-use-id', 'tu-2'], env);
+  const asks = rowsOf(dir).filter((r) => r.event === 'ask');
+  assert.deepEqual(asks.map((r) => r.asked.need_effort), [false, true]);
+});
+
+test('--delta-judge on a judge-ro call routes J2; --escalation on a judge call answers escalation with no row; both on general-purpose are ignored; console-judge is unmapped', () => {
+  const dir = makeTmpDir('route-judge-');
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
+  const delta = helperCli(['--agent-type', 'judge-ro', '--delta-judge', 'abc1234', '--model', 'sonnet', '--effort', 'high'], env);
+  assert.equal(delta.status, 0, delta.stdout + delta.stderr);
+  assert.equal(out(delta).route.rule, 'J2');
+  const before = rowsOf(dir).length;
+  const escalation = helperCli(['--agent-type', 'judge', '--escalation', '--model', 'opus', '--effort', 'high'], env);
+  assert.equal(escalation.status, 0);
+  assert.deepEqual(out(escalation), { ok: true, route: null, escalation: true });
+  assert.equal(rowsOf(dir).length, before, 'an escalation leaves no row');
+  const ignored = helperCli(['--agent-type', 'general-purpose', '--delta-judge', 'abc1234', '--escalation', '--model', 'sonnet', '--effort', 'high'], env);
+  assert.equal(ignored.status, 1);
+  assert.equal(out(ignored).route.refusal, 'no-route');
+  const unmapped = helperCli(['--agent-type', 'console-judge', '--model', 'opus'], env);
+  assert.equal(unmapped.status, 0);
+  assert.equal(out(unmapped).unmapped, 'console-judge');
+});
+
+test('record --bypass --route-line writes one bypass row with the kind parsed from the line, and with an empty line one with no kind', () => {
+  const dir = makeTmpDir('route-bypass-');
+  const env = { HIMMEL_ROUTE_LEDGER: ledgerOf(dir) };
+  assert.equal(rcli(['record', '--bypass', '--route-line', 'ROUTE: audit', '--session', 's1', '--tool-use-id', 'tu-1'], env).status, 0);
+  assert.equal(rcli(['record', '--bypass', '--route-line', '', '--session', 's1', '--tool-use-id', 'tu-2'], env).status, 0);
+  const rows = rowsOf(dir);
+  assert.deepEqual(rows.map((r) => [r.event, r.asked.kind, r.tool_use_id]), [['bypass', 'audit', 'tu-1'], ['bypass', undefined, 'tu-2']]);
+});
+
+test('with --ticket and --leg, a +1 evidence step on a check output of this ticket and leg opens, and one of another leg is refused', () => {
+  const dir = makeTmpDir('route-checkout-');
+  const check = join(dir, 'check.txt');
+  writeFileSync(check, 'ticket: PROJ-77\nleg: N2\nFAIL: a check\n');
+  const call = (leg) => helperCli(['--route-line', `ROUTE: research +1 evidence:${check}`, '--model', 'sonnet', '--effort', 'high', '--ticket', 'PROJ-77', '--leg', leg], { HIMMEL_ROUTE_LEDGER: ledgerOf(makeTmpDir('route-checkout-l-')) });
+  assert.equal(call('N2').status, 0);
+  assert.equal(call('N3').status, 1);
 });

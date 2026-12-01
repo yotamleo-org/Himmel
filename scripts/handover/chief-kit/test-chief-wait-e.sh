@@ -628,12 +628,12 @@ doctor_line() { sed -e 's/ doctor=[^ ]*//' ${1:+-e "s/\$/ doctor=$1/"} "$STUB/ti
 reset_stub
 doctor_line "C16-hooks,C77-bridge-stale"
 I="$(new_inbox w7849)"
-start "$I" "$WORK/w7849.out" --workers "N1.md"
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/w7849.out" --workers "N1.md"
 wait_exit "$WPID"
 check "(7849) a new doctor WARN set wakes on first sight" "0" "$rc"
 check "(7849) the wake names the doctor ids" "WAKE doctor C16-hooks,C77-bridge-stale" "$(head -n1 "$WORK/w7849.out")"
 
-start "$I" "$WORK/w7849b.out" --workers "N1.md"
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/w7849b.out" --workers "N1.md"
 wait_hb "$I" || fail "(7849-2) no baseline heartbeat"
 wait_exit "$WPID"
 check "(7849-2) the same set does not wake again" "running" "$rc"
@@ -645,7 +645,7 @@ wait_exit "$WPID"
 check "(7849-3) a set gaining a member wakes naming only the new id" "WAKE doctor C35-other" "$(head -n1 "$WORK/w7849b.out")"
 
 doctor_line "C35-other"
-start "$I" "$WORK/w7849c.out" --workers "N1.md"
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/w7849c.out" --workers "N1.md"
 wait_hb "$I" || fail "(7849-4) no baseline heartbeat"
 wait_exit "$WPID"
 check "(7849-4) a set that only shrinks wakes nothing" "running" "$rc"
@@ -654,7 +654,7 @@ wait_exit "$WPID"
 check "(7849-4) an id that left and rejoins is new again" "WAKE doctor C16-hooks" "$(head -n1 "$WORK/w7849c.out")"
 
 doctor_line "?"
-start "$I" "$WORK/w7849d.out" --workers "N1.md"
+HOUSEKEEPING_DIGEST_SECS=0 start "$I" "$WORK/w7849d.out" --workers "N1.md"
 wait_hb "$I" || fail "(7849-5) no baseline heartbeat"
 sleep 2
 check "(7849-5) doctor=? keeps the marker" "present" "$([ -e "$I.wait.doctor" ] && echo present)"

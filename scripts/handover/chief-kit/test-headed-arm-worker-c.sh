@@ -1705,6 +1705,20 @@ for override in "--tools Bash" "--tools=Bash" "--allowedTools Bash" "--allowed-t
   # shellcheck disable=SC2086 # the spelling splits into flag and value on purpose
   rl_refuse "a caller override ($override)" -- --model claude-sonnet-5-5 $override "load doc"
 done
+for eff_arg in "--effort medium" "--effort=high"; do
+  rm -f "$rl_rec"; rc=0
+  read -r -a eff_words <<< "$eff_arg"
+  rl_run -- --model claude-sonnet-5-5 "${eff_words[@]}" --autocompact 200000 -n PROJ-9999-readiness "load doc and continue" >/dev/null 2>&1 || rc=$?
+  check "readiness accepts '$eff_arg' (exit 0)" "$rc" "0"
+  want_eff="[--effort][${eff_arg#--effort }]"; case "$eff_arg" in *=*) want_eff="[--effort=${eff_arg#*=}]" ;; esac
+  check "readiness keeps the caller's '$eff_arg' in place" "$(cat "$rl_rec" 2>/dev/null || true)" "${rl_pre}[--model][claude-sonnet-5-5]${want_eff}[--autocompact][200000][-n][PROJ-9999-readiness][load doc and continue]"
+done
+for bad_eff in "--effort max" "--effort=max" "--effort=" "--effort xhighest"; do
+  read -r -a eff_words <<< "$bad_eff"
+  rl_refuse "a bad effort ($bad_eff)" -- --model claude-sonnet-5-5 "${eff_words[@]}" "load doc"
+done
+rl_refuse "an --effort with no value" -- --model claude-sonnet-5-5 --effort
+rl_refuse "an --effort followed by the prompt" -- --model claude-sonnet-5-5 --effort "load doc"
 rl_refuse "lane claudex" WORKER_SESSION_LANE=claudex
 rl_refuse "lane openrouter" WORKER_SESSION_LANE=openrouter
 printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$RL/other/claude-codex"; chmod 755 "$RL/other/claude-codex"

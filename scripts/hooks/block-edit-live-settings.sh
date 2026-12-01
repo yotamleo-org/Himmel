@@ -614,6 +614,7 @@ _st_sed_script() { # one sed script at word $1 with text $2, in st_sed_args's sc
 }
 # <<< END shell-tokenize <<<
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "block-edit-live-settings.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 # --- Capability checks (fail CLOSED on missing deps; security boundary) ---
 if ! command -v jq >/dev/null 2>&1; then
     echo "block-edit-live-settings: jq not on PATH — refusing to evaluate; install jq or comment the hook in .claude/settings.json" >&2

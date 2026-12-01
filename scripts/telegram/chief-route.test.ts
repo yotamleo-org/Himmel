@@ -994,6 +994,7 @@ test("R1.12 a CLI reply with a sandbox BRIDGE_ROOT and HOME writes route.log und
 const cliStub = (name: string, body: string): string => { const f = join(mkdtempSync(join(tmpdir(), "chief-route-cli-")), name); writeFileSync(f, body); return f; };
 const DEAD_CLI = cliStub("dead.js", `process.stderr.write("jira: 401\\n"); process.exit(1);`);
 const HANG_CLI = cliStub("hang.js", `setInterval(() => {}, 1000);`);
+const MIXED_CLI = cliStub("mixed.js", `if (process.argv[3] === "HIMMEL-7002") process.exit(1); setInterval(() => {}, 1000);`);
 const reports = (r: string) => spool(r).filter((m) => m.kind === "title-unresolved");
 
 test("HIMMEL-10583 a line whose ticket title cannot be read goes out with the bare key and one title-unresolved report names the key", async () => {
@@ -1031,6 +1032,24 @@ test("HIMMEL-10583 controls: resolved keys report nothing, two unresolved keys m
   expect(bad.code).toBe(0); expect(bad.out.trim()).toBe("escalate");
   expect(operatorOutbox(r).map((m) => m.text)).toEqual(["HIMMEL-7002 is stuck"]);
   expect(routeLog(r).some((l) => / title-unresolved report-failed /.test(l))).toBe(true);
+});
+
+test("a CLI error asks for a mirror and login check, a lookup that ran out of time says so and goes to the monitor only", async () => {
+  const failed = await route(["operator", "HIMMEL-7002 is stuck"], { env: { HIMMEL_JIRA_CLI: DEAD_CLI } });
+  expect(reports(failed.r)[0].text).toContain("check the Jira mirror sync and the Jira CLI login");
+  expect(reports(failed.r)[0].text).not.toContain("ran out of time");
+
+  const slow = await route(["operator", "HIMMEL-7002 is stuck"], { env: { HIMMEL_JIRA_CLI: HANG_CLI } });
+  expect(reports(slow.r)).toHaveLength(1);
+  expect(reports(slow.r)[0].text).toContain("HIMMEL-7002");
+  expect(reports(slow.r)[0].text).toContain("ran out of time");
+  expect(reports(slow.r)[0].text).not.toMatch(/mirror sync|login/);
+  expect(operatorOutbox(slow.r).map((m) => m.text)).toEqual(["HIMMEL-7002 is stuck"]);
+
+  const both = await route(["operator", "HIMMEL-7002 and HIMMEL-7003 are stuck"], { env: { HIMMEL_JIRA_CLI: MIXED_CLI } });
+  expect(reports(both.r)).toHaveLength(1);
+  expect(reports(both.r)[0].text).toContain("check the Jira mirror sync and the Jira CLI login");
+  expect(reports(both.r)[0].text).toContain("the lookup ran out of time for HIMMEL-7003,");
 });
 
 test("HIMMEL-10583 a report that names a salus key goes to the operator chat, never the monitoring group", async () => {

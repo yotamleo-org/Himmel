@@ -24,7 +24,8 @@ export type UnpairedNotify = Base & { type: "unpaired"; missing: (typeof UNPAIRE
 export type PairOfferNotify = Base & { type: "pair-offer"; offer: string; station: string; key: string; exp: number };
 export type PairResultNotify = Base & { type: "pair-result"; offer: string; state: "APPROVED" | "REJECTED" | "EXPIRED" | "REFUSED"; key: string; rule?: string };
 export type PairAlertNotify = Base & { type: "pair-alert" };
-export type NotifyRec = WakeNotify | EscalateNotify | DraftNotify | ResultNotify | DailyNotify | BudgetNotify | AlertNotify | UnpairedNotify | PairOfferNotify | PairResultNotify | PairAlertNotify;
+export type GroupHintNotify = Base & { type: "group-hint" };
+export type NotifyRec = WakeNotify | EscalateNotify | DraftNotify | ResultNotify | DailyNotify | BudgetNotify | AlertNotify | UnpairedNotify | PairOfferNotify | PairResultNotify | PairAlertNotify | GroupHintNotify;
 export type Keyboard = { prefix: "peer" | "pair"; peer: string; id: string };
 
 export const notifyFile = (stateDir: string) => join(stateDir, "notify", "notify.jsonl");
@@ -135,6 +136,8 @@ export function renderNotify(rec: NotifyRec, himmelRoot: string): { text: string
     }
     case "pair-alert":
       return { text: `peer ${rec.peer} · two different keys were offered for ${rec.peer} within 30 minutes; nothing was trusted; pair at the terminal with the fingerprint their operator reads to you` };
+    case "group-hint":
+      return { text: "this group is bot-only; talk to your operator bot instead" };
     default:
       throw new Error("notify: unknown type");
   }

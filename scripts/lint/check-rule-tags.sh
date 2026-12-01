@@ -61,14 +61,20 @@ for f in "${FILES[@]}"; do
             }
             start = 0
         }
-        function tokens(line,   rest, tag, name) {
+        function tokens(line,   rest, tag, body, n, parts, i, name, pos, len) {
             rest = line
             while (match(rest, /\[enforced:[^]]*\]/)) {
-                tag = substr(rest, RSTART, RLENGTH); name = tag
-                sub(/^\[enforced:[[:space:]]*/, "", name); sub(/[[:space:]]*\]$/, "", name)
-                if (name == "") { printf "%s:%d: empty [enforced: ] tag\n", file, NR; bad = 1 }
-                else if (!(name in known)) { printf "%s:%d: [enforced: %s] is not a row of the enforced-rule table\n", file, NR, name; bad = 1 }
-                rest = substr(rest, RSTART + RLENGTH)
+                pos = RSTART; len = RLENGTH
+                tag = substr(rest, pos, len); body = tag
+                sub(/^\[enforced:[[:space:]]*/, "", body); sub(/[[:space:]]*\]$/, "", body)
+                if (body == "") { printf "%s:%d: empty [enforced: ] tag\n", file, NR; bad = 1 }
+                n = split(body, parts, ",")
+                for (i = 1; i <= n; i++) {
+                    name = parts[i]; sub(/^[[:space:]]+/, "", name); sub(/[[:space:]]+$/, "", name)
+                    if (name == "") { printf "%s:%d: empty name in %s\n", file, NR, tag; bad = 1 }
+                    else if (!(name in known)) { printf "%s:%d: [enforced: %s] is not a row of the enforced-rule table\n", file, NR, name; bad = 1 }
+                }
+                rest = substr(rest, pos + len)
             }
         }
         /^```/ { check(); fence = !fence; next }

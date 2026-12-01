@@ -402,6 +402,12 @@ else
     for id in $(jq -r '.providerInstances | to_entries[] | select(.value.driver == "claudeAgent") | .key' "$PIS"); do
         run "S8: the emitted $id: allowed" 0 - "$(from_to codex "$id")" T3CODE_HOME="$TMP/pi"
     done
+    sed -n '/^# add to \.t3\.instance_narrow /,$p' "$TMP/pi.out" | grep -x '[A-Za-z0-9._-]*' \
+        | jq -R . | jq -sc '{t3: {instance_narrow: .}}' > "$HOME/.himmel/config.json"
+    for id in codex claudeAgent; do
+        run "S8: narrowed to the printed list, delegate_task to the built-in $id: allowed" 0 - \
+            '{"tool_name":"'"$T"'delegate_task","tool_input":{"task":"x","target":{"providerInstanceId":"'"$id"'"}}}' T3CODE_HOME="$TMP/pi"
+    done
 fi
 
 printf '{"t3":{"relay_instances":[]}}\n' > "$HOME/.himmel/config.json"

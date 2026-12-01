@@ -1,0 +1,15 @@
+{
+ "jobs": [
+  {
+   "name": "shell-unit-shard (3)",
+   "conclusion": "failure"
+  },
+  {
+   "name": "fail-fast-shell-unit-shard",
+   "conclusion": "cancelled"
+  }
+ ],
+ "failed_suites": [
+  "scripts/shared/test-shared.sh"
+ ]
+}

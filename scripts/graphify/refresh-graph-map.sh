@@ -544,19 +544,7 @@ if [ "$DO_EXTRACT" -eq 1 ]; then
     # to the CLI default (graphify passes no --model for an empty value).
     GRAPHIFY_CLAUDE_CLI_MODEL="${GRAPHIFY_CLAUDE_CLI_MODEL-sonnet}"
     export GRAPHIFY_CLAUDE_CLI_MODEL
-    # Effort pin (same rationale as the model pin): an unpinned
-    # spawn inherits the operator's interactive effort default — which may be
-    # xhigh, pure burn for schema-constrained extraction. The CLI reads
-    # CLAUDE_CODE_EFFORT_LEVEL from the environment (the documented env channel
-    # for --effort; verified present in the installed claude binary 2026-08-12);
-    # levels: low|medium|high|xhigh|max. Effort-vs-tier research (luna
-    # 30-Resources/Concepts/"Effort-vs-Tier Tradeoff") called extraction a
-    # low-reasoning workload, but `low` drew ~1 fact per doc against 4-18 before
-    # (a 14-doc sample at high with an 8000-token chunk drew 45.6 per doc),
-    # so `high` is the default. `-high` (unset-only): an operator
-    # override wins; an explicitly-empty value falls back to the CLI's own
-    # default (the CLI ignores an empty/unknown value with a warning).
-    _GRAPHIFY_ENV=(CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL-high}")
+    _GRAPHIFY_ENV=(CLAUDE_CODE_EFFORT_LEVEL="${CLAUDE_CODE_EFFORT_LEVEL:-high}")
     # Chunk cap: graphify packs 60000 tokens of docs into one
     # call by default, and one call over a whole directory returns a few facts
     # for it. `-8000` (unset-only); an explicitly-empty value passes no

@@ -2450,6 +2450,19 @@ if [ "${1:-}" = "--classify" ]; then
     exit 0
 fi
 
+if [ "${1:-}" = "--classify-walkup" ]; then
+    [ "$#" -eq 2 ] || deny "--classify-walkup: expected exactly one operand <abs-path>, got $(($# - 1)) (fail-closed)"
+    _is_abs_target "$2" || deny "--classify-walkup: path must be an absolute path (fail-closed)"
+    wk_out="$(classify "$2")"
+    case "$wk_out" in
+        __cross_drive__$'\t'*|__unreadable__|__marker_unreadable__*|__marker_bad__*) wk_out=unreadable ;;
+        *) wk_out="${wk_out%%@declared*}"
+           if _dir_marked "$(_abs "$2")" .obsidian; then wk_out="$(_strongest "$wk_out" luna-personal)"; fi ;;
+    esac
+    [ -z "$wk_out" ] || printf '%s\n' "$wk_out"
+    exit 0
+fi
+
 # --- main: split into clauses, evaluate every graphify command-position clause -
 # Separators ;  |  &  (and && / ||, which collapse) and newlines become clause
 # boundaries. Any denied clause exits 2 immediately; reaching the end = allow.

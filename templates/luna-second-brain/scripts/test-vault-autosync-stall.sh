@@ -299,6 +299,119 @@ assert_has "S12g the alert names pre-commit's exit code as the reason" "reason: 
 rm -f "$V/notes/silent-x.md"
 run_sync
 
+PSTATE="$V/.git/vault-autosync-push-stall"
+OTHER="$TMP/other"
+git clone -q "$BARE" "$OTHER"
+remote_moves() {
+  git -C "$OTHER" pull -q --no-rebase origin main
+  printf '%s\n' "$1" >"$OTHER/$1.md"
+  git -C "$OTHER" add -A
+  git -C "$OTHER" commit -q -m "$1" --no-verify
+  git -C "$OTHER" push -q origin main
+}
+base="$(alert_count)"
+remote_moves other-one
+printf 'mine\n' >"$V/mine-one.md"
+run_sync
+assert_eq "S14 first refused push: no alert yet" "$base" "$(alert_count)"
+run_sync
+assert_eq "S14b second refused push in a row: one alert" "$((base + 1))" "$(alert_count)"
+pmsg="$(tail -n 1 "$ALERTS")"
+assert_has "S14c alert says the push failed" "push to origin/main failed" "$pmsg"
+assert_has "S14d alert says what to do, with a pull that works on diverged branches" "check out main, pull the remote main (git pull --no-rebase --ff origin main), then push" "$pmsg"
+assert_has "S14e alert dates the episode, so a later one is not the same finding" "since 20" "$pmsg"
+run_sync
+assert_eq "S14f third refused push: no second alert" "$((base + 1))" "$(alert_count)"
+
+git -C "$V" pull -q --no-rebase --no-edit origin main
+run_sync
+assert_eq "S15 the pending commits reach the remote" "$(git -C "$V" rev-parse HEAD)" "$(git -C "$BARE" rev-parse main)"
+assert_eq "S15b push-stall state cleared" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+
+remote_moves other-two
+printf 'mine\n' >"$V/mine-two.md"
+run_sync
+printf 'more\n' >"$V/mine-three.md"
+SINK_OVERRIDE="$TMP/failing-sink.sh" run_sync
+assert_eq "S16 failing sink: nothing delivered" "$((base + 1))" "$(alert_count)"
+run_sync
+assert_eq "S16b the next run delivers the new episode's alert" "$((base + 2))" "$(alert_count)"
+git -C "$V" pull -q --no-rebase --no-edit origin main
+run_sync
+assert_eq "S16c recovery clears the state again" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+
+on_remote() { if git -C "$BARE" show-ref -q --verify "refs/heads/$1"; then echo yes; else echo no; fi; }
+remote_moves other-three
+printf 'mine\n' >"$V/mine-four.md"
+run_sync
+git -C "$V" checkout -q -b side
+before="$(alert_count)"
+run_sync
+assert_eq "S17a the stalled branch is still retried from another branch" "$((before + 1))" "$(alert_count)"
+assert_eq "S17 a retry on another branch does not publish that branch" "no" "$(on_remote side)"
+assert_eq "S17b the stall stays recorded" "yes" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+printf 'side\n' >"$V/side-note.md"
+run_sync
+assert_eq "S17c a commit on the other branch pushes as before" "yes" "$(on_remote side)"
+assert_eq "S17d and leaves the stalled branch's episode open" "yes" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+git -C "$V" checkout -q main
+git -C "$V" pull -q --no-rebase --no-edit origin main
+run_sync
+assert_eq "S17e the stalled branch then pushes and clears" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+
+remote_moves other-four
+git -C "$V" checkout -q -b gone
+git -C "$V" push -q origin gone
+git -C "$OTHER" fetch -q origin
+git -C "$OTHER" push -q origin "$(git -C "$OTHER" commit-tree -p origin/gone -m diverge 'origin/gone^{tree}'):refs/heads/gone"
+printf 'g\n' >"$V/gone-note.md"
+run_sync
+assert_eq "S17f control: the push on that branch is recorded as stalled" "yes" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+git -C "$V" checkout -q main
+main_alerts() { grep -c 'push to origin/main failed' "$ALERTS"; }
+before_main="$(main_alerts)"
+remote_moves other-five
+printf 'mine\n' >"$V/mine-five.md"
+run_sync
+run_sync
+assert_eq "S18 another branch's open stall does not hide a stall on main" "$((before_main + 1))" "$(main_alerts)"
+git -C "$V" pull -q --no-rebase --no-edit origin main
+run_sync
+assert_eq "S18b main recovers and the other branch's stall stays" "gone" "$(cut -d' ' -f1 "$PSTATE" 2>/dev/null)"
+git -C "$V" branch -q -D gone
+run_sync
+assert_eq "S17g a deleted branch's episode is dropped" "no" "$([ -e "$PSTATE" ] && echo yes || echo no)"
+
+git -C "$V" branch -q 01
+git -C "$OTHER" push -q origin "$(git -C "$OTHER" commit-tree -m unrelated 'HEAD^{tree}'):refs/heads/01"
+printf '1 2026-01-01T00:00:00Z 1\n01 2026-01-02T00:00:00Z 1 alerted\n' >"$PSTATE"
+run_sync
+assert_eq "S19 dropping branch 1 keeps the record of branch 01" "01 2026-01-02T00:00:00Z 2 alerted" "$(cat "$PSTATE" 2>/dev/null)"
+
+printf 'other 2026-01-03T00:00:00Z 1\n' >"$PSTATE"
+chmod 000 "$PSTATE"
+if [ -r "$PSTATE" ]; then
+  echo "SKIP S20 — this user reads a mode-000 file"
+else
+  remote_moves other-six
+  printf 'mine\n' >"$V/mine-six.md"
+  run_sync
+  chmod 644 "$PSTATE"
+  assert_eq "S20 an unreadable record file is left as it was" "other 2026-01-03T00:00:00Z 1" "$(cat "$PSTATE" 2>/dev/null)"
+  git -C "$V" pull -q --no-rebase --no-edit origin main
+fi
+rm -f "$PSTATE"
+git -C "$V" branch -q -D 01
+run_sync
+
+git -C "$V" config pull.ff only
+remote_moves other-seven
+printf 'mine\n' >"$V/mine-seven.md"
+run_sync
+assert_eq "S21 the alert's pull command works where pull.ff is only" "0" "$(git -C "$V" pull -q --no-rebase --ff --no-edit origin main >/dev/null 2>&1; echo $?)"
+git -C "$V" config --unset pull.ff
+run_sync
+
 # --- S13: the template .gitignore hides tool state, not ordinary notes -------
 G="$TMP/gi"
 git init -q -b main "$G"

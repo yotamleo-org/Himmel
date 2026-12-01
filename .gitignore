@@ -1,6 +1,7 @@
 /.claude/worktrees
 .env
-.env.migrate.*
+.env.*
+!.env.example
 scripts/jira/dist/
 # where-are-we ledger L2: regenerated-from-live-sources cache, not
 # source of truth — never commit it.

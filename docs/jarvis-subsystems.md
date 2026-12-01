@@ -38,7 +38,7 @@ steer the fleet by messaging the chief.
   renders the fleet size against the cap, each worker's phase, and what waits
   on whom. The Fleet page shows the same board, read-only, at
   `/agui/#t=<token>&console=<chief doc name>`. Detail:
-  [ui.md](ui.md#the-chiefs-board-and-roadmap-tracker).
+  [ui.md](ui.md#the-chief-board-and-roadmap-tracker).
 - **Telegram.** `cd scripts/telegram && bun supervisor.ts` runs the bridge.
   `/chiefs` lists the live chiefs, and `/chief <text>` sends a message to the
   live chief. Detail: [telegram-bridge.md](telegram-bridge.md).

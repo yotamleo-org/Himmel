@@ -141,6 +141,39 @@ else
     assert_fail "renamed-names: --apply left this install's own script unrenamed ($(cat "$own_settings"))"
 fi
 
+masked_env="$TMP/masked.env"
+old_name="$(awk -F'\t' '$2 == "CHIEF_CONTEXT" && $3 == "env" { print $1; exit }' "$ROOT/scripts/lib/rename-aliases.tsv")"
+printf '%s\n' 'himmel_github_token_vm=PLACEHOLDER-CONTEXT-ONE' "export $old_name=PLACEHOLDER-CHANGED" 'PLACEHOLDER-BARE-LINE' \
+    'himmel_github_token_vm2: PLACEHOLDER-COLON' >"$masked_env"
+masked_rc=0
+preview="$(python3 -I "$migrator" --dry-run "$masked_env" 2>&1)" || masked_rc=$?
+assert_eq 'renamed-names: env preview succeeds' 0 "$masked_rc"
+if [ -n "$old_name" ] && grep -Fxq -- "-export $old_name=<masked>" <<< "$preview" && grep -Fxq '+export CHIEF_CONTEXT=<masked>' <<< "$preview"; then
+    assert_pass 'renamed-names: env preview shows both names, values masked'
+else
+    assert_fail 'renamed-names: env preview does not show the masked rename'
+fi
+leaked="$(grep -oE 'PLACEHOLDER-(CONTEXT-ONE|CHANGED|BARE-LINE|COLON)' <<< "$preview" | sort -u | tr '\n' ' ')"
+assert_eq 'renamed-names: env preview prints no value' '' "$leaked"
+masked_settings="$TMP/masked-settings.json"
+jq -c '. + {env: {himmel_github_token_vm: "PLACEHOLDER-SETTINGS"}}' "$SETTINGS" >"$masked_settings"
+preview="$(python3 -I "$migrator" --dry-run "$masked_settings" 2>&1)" || preview="preview failed"
+if grep -Eq '^[+].*guard-chief-foreground' <<< "$preview"; then
+    assert_pass 'renamed-names: settings preview shows the renamed hook'
+else
+    assert_fail 'renamed-names: settings preview does not show the renamed hook'
+fi
+leaked="$(grep -oF 'PLACEHOLDER-SETTINGS' <<< "$preview" | sort -u)"
+assert_eq 'renamed-names: settings preview prints no env value' '' "$leaked"
+apply_rc=0
+python3 -I "$migrator" --apply "$masked_env" >/dev/null 2>&1 || apply_rc=$?
+if [ "$apply_rc" = 0 ] && grep -Fxq 'export CHIEF_CONTEXT=PLACEHOLDER-CHANGED' "$masked_env" \
+    && grep -Fxq 'himmel_github_token_vm=PLACEHOLDER-CONTEXT-ONE' "$masked_env"; then
+    assert_pass 'renamed-names: --apply keeps every value unmasked in the file'
+else
+    assert_fail "renamed-names: --apply lost a value (rc $apply_rc)"
+fi
+
 # The printed commands must actually target these installs, even with spaces.
 if [ "$fail" -eq 0 ]; then
     while IFS= read -r line; do
@@ -193,6 +226,19 @@ rc=0
 out="$(unset HANDOVER_DIR LUNA_VAULT_PATH; bash "$ROOT/scripts/himmel-update.sh" --check 2>&1)" || rc=$?
 assert_eq 'unset inputs: updater succeeds' 0 "$rc"
 if grep -q 'migration needed' <<< "$out"; then assert_fail 'unset inputs: silent'; else assert_pass 'unset inputs: silent'; fi
+
+printf '%s=glued_name=PLACEHOLDER-GLUED-%s\n' HANDOVER_DIR ONE LUNA_VAULT_PATH TWO HIMMEL_UPDATE_AUTOSTASH THREE > "$HIMMELCTL_CACHE_DIR/.env"
+rc=0
+out="$(unset HANDOVER_DIR LUNA_VAULT_PATH HIMMEL_UPDATE_AUTOSTASH; bash "$ROOT/scripts/himmel-update.sh" --check 2>&1)" || rc=$?
+rm -f "$HIMMELCTL_CACHE_DIR/.env"
+assert_eq 'glued env lines: updater succeeds' 0 "$rc"
+if grep -Fq 'LUNA_VAULT_PATH is set but is not a directory' <<< "$out"; then
+    assert_pass 'glued env lines: the vault row names the key'
+else
+    assert_fail 'glued env lines: no vault row naming the key'
+fi
+leaked="$(grep -oE 'PLACEHOLDER-GLUED-(ONE|TWO|THREE)' <<< "$out" | sort -u | tr '\n' ' ')"
+assert_eq 'glued env lines: --check prints no value' '' "$leaked"
 
 # Both engines failing must remain an advisory-only no-op, not an update failure.
 printf '#!/usr/bin/env bash\nexit 2\n' > "$ROOT/marketplace/plugins/handover/scripts/migrate-v1-to-v2.sh"

@@ -1974,4 +1974,97 @@ CR_LEDGER="$LB" bash "$LA" finding --branch b --head "$SHA40" --model codex --id
 check "a commit head still reads back whole from the stored row" "$(jq -r 'select(.finding_id=="r1-codex-2").head' "$LB")" "$SHA40"
 check "a 40-hex head is still shortened to 8 in the confirmation" "$(sed -n 's/^ledger-append.sh: appended finding r1-codex-2 at \([^ ]*\) .*/\1/p' "$tmp/sha.err")" "01234567"
 
+mask_ts() { sed 's/"ts":"[^"]*"/"ts":"T"/' "$1"; }
+seed_review() {
+  CR_LEDGER="$1" bash "$LA" finding --branch fb --head FBH1 --model codex --id codex-1 --severity crit --file a.sh --line 3 --verdict ""
+  CR_LEDGER="$1" bash "$LA" finding --branch fb --head FBH1 --model codex --id codex-2 --severity imp --file b.sh --line 9 --verdict ""
+  CR_LEDGER="$1" bash "$LA" finding --branch fb --head FBH1 --model codex --id codex-3 --severity sug --file c.sh --line 1 --verdict ""
+}
+BA="$tmp/batch-old.jsonl"
+BB="$tmp/batch-new.jsonl"
+: > "$BA"; : > "$BB"
+seed_review "$BA" 2>/dev/null; seed_review "$BB" 2>/dev/null
+RSN='adjudicated by /pr-check step 4.5'
+CR_LEDGER="$BA" bash "$LA" amend --head FBH1 --id codex-1 --set verdict=agreed --reason "$RSN"
+CR_LEDGER="$BA" bash "$LA" amend --head FBH1 --id codex-2 --set verdict=disproved --reason "$RSN"
+CR_LEDGER="$BA" bash "$LA" amend --head FBH1 --id codex-3 --set verdict=deferred --set deferred_to=HIMMEL-1 --set fu_class=polish --set class=new:fixture-class --set "reason=it's out of scope" --reason 'deferred by /pr-check step 4.5'
+CR_LEDGER="$BA" bash "$LA" avail --branch fb --head FBH1 --model codex --status ok
+CR_LEDGER="$BA" bash "$LA" avail --branch fb --head FBH1 --model glm --status unavailable --reason quota-5h
+CR_LEDGER="$BA" bash "$LA" comments --branch fb --head FBH1 --count 2 --status ok
+OPS="$tmp/batch-ops.jsonl"
+cat > "$OPS" <<'OPSEOF'
+["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","adjudicated by /pr-check step 4.5"]
+["amend","--head","FBH1","--id","codex-2","--set","verdict=disproved","--reason","adjudicated by /pr-check step 4.5"]
+
+["amend","--head","FBH1","--id","codex-3","--set","verdict=deferred","--set","deferred_to=HIMMEL-1","--set","fu_class=polish","--set","class=new:fixture-class","--set","reason=it's out of scope","--reason","deferred by /pr-check step 4.5"]
+["avail","--branch","fb","--head","FBH1","--model","codex","--status","ok"]
+["avail","--branch","fb","--head","FBH1","--model","glm","--status","unavailable","--reason","quota-5h"]
+["comments","--branch","fb","--head","FBH1","--count","2","--status","ok"]
+OPSEOF
+CR_LEDGER="$BB" bash "$LA" batch --ops-file "$OPS" 2>"$tmp/batch.err"
+check "batch of a fixture review exits 0" "$?" "0"
+check "batch rows are byte-identical to the separate calls (ts masked)" "$(mask_ts "$BB" | sha256sum | cut -d' ' -f1)" "$(mask_ts "$BA" | sha256sum | cut -d' ' -f1)"
+check "the equivalence digests are not empty" "$([ -n "$(mask_ts "$BB" | sha256sum | cut -d' ' -f1)" ] && [ "$(wc -c < "$BB")" -gt 0 ] && echo yes)" "yes"
+check "batch left the three seeded and six appended rows" "$(wc -l < "$BB" | tr -d ' ')" "9"
+
+BM="$tmp/batch-bad.jsonl"; : > "$BM"; seed_review "$BM" 2>/dev/null
+BM_SUM="$(sha256sum < "$BM")"
+check "the seeded ledger has a digest to compare against" "$([ -n "$BM_SUM" ] && echo yes)" "yes"
+OPSB="$tmp/batch-bad-ops.jsonl"
+printf '%s\n' '["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","r"]' 'not json SECRET-TOKEN' > "$OPSB"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>"$tmp/batch-bad.err"
+check "a malformed batch line exits 2" "$?" "2"
+check "a malformed batch line leaves the ledger untouched" "$(sha256sum < "$BM")" "$BM_SUM"
+check "the malformed-line diagnostic names the line number" "$(grep -c 'line 2' "$tmp/batch-bad.err")" "1"
+check "the malformed-line diagnostic never echoes the line" "$(grep -c 'SECRET-TOKEN' "$tmp/batch-bad.err")" "0"
+printf '%s\n' '["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","r"]' '["amnd","--head","FBH1"]' > "$OPSB"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>"$tmp/batch-kind.err"
+check "a batch row with an unknown kind refuses the whole batch" "$?" "2"
+check "the unknown-kind refusal names the line of the bad row" "$(grep -c 'malformed batch row at line 2' "$tmp/batch-kind.err")" "1"
+check "an unknown kind leaves the ledger untouched, rows before it included" "$(sha256sum < "$BM")" "$BM_SUM"
+printf '%s\n' '["","--head","FBH1"]' > "$OPSB"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>"$tmp/batch-kind.err"
+check "a batch row with an empty kind is refused" "$?" "2"
+bash "$LA" 'amend rekey' --head FBH1 2>/dev/null
+check "a kind that joins two valid kinds is refused as a call" "$?" "2"
+bash "$LA" '' --head FBH1 2>/dev/null
+check "an empty kind is refused as a call" "$?" "2"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file 2>/dev/null
+check "--ops-file with no value is the usage error" "$?" "2"
+check "the empty-kind refusal names the line of the bad row" "$(grep -c 'malformed batch row at line 1' "$tmp/batch-kind.err")" "1"
+OPSV="$tmp/ops-valid"
+printf '%s\n' '["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","r"]' > "$OPSV"
+printf '["batch","--ops-file","%s"]\n' "$OPSV" > "$OPSB"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>/dev/null
+check "a batch row naming batch is refused" "$?" "2"
+check "a nested batch leaves the ledger untouched" "$(sha256sum < "$BM")" "$BM_SUM"
+printf '%s\n' '["amend","--head","FBH1","--id",7]' > "$OPSB"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>/dev/null
+check "a batch row with a non-string argument is refused" "$?" "2"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$tmp/no-such-ops" 2>/dev/null
+check "a missing --ops-file is refused" "$?" "2"
+ln -s "$OPSV" "$tmp/ops-link"
+check "the symlink fixture is a symlink" "$([ -L "$tmp/ops-link" ] && echo link)" "link"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$tmp/ops-link" 2>/dev/null
+check "a symlinked --ops-file is refused" "$?" "2"
+check "a symlinked --ops-file leaves the ledger untouched" "$(sha256sum < "$BM")" "$BM_SUM"
+: > "$tmp/ops-empty"
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$tmp/ops-empty" 2>"$tmp/ops-empty.err"
+check "an --ops-file holding no rows is refused" "$?" "2"
+check "the no-rows refusal says nothing was written" "$(grep -c 'holds no rows' "$tmp/ops-empty.err")" "1"
+CR_LEDGER="$BM" bash "$LA" avail --branch fb --head FBH1 --model codex --status ok --ops-file "$OPSB" 2>/dev/null
+check "--ops-file on a kind other than batch is refused" "$?" "2"
+CR_LEDGER="$BM" bash "$LA" avail --branch fb --head FBH1 --model codex --status ok --ops-file "" 2>/dev/null
+check "an empty --ops-file on a kind other than batch is refused" "$?" "2"
+check "the refused calls left the ledger untouched" "$(sha256sum < "$BM")" "$BM_SUM"
+CR_LEDGER="$BM" bash "$LA" batch 2>/dev/null
+check "batch without --ops-file is refused" "$?" "2"
+
+printf '%s\n' '["amend","--head","NOSUCHHEAD","--id","codex-9","--set","verdict=agreed","--reason","r"]' '["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","r"]' > "$OPSB"
+batch_fail_rc=0
+CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>"$tmp/batch-fail.err" || batch_fail_rc=$?
+check "a failing batch row makes the batch exit non-zero" "$([ "$batch_fail_rc" -ne 0 ] && echo nonzero)" "nonzero"
+check "the failing row is named by number" "$(grep -c 'batch row 1' "$tmp/batch-fail.err")" "1"
+check "a row after a failing row is still written" "$(grep -c '"finding_id":"codex-1".*"verdict":"agreed"' "$BM")" "1"
+
 [ "$fails" -eq 0 ] && echo "ALL PASS" || { echo "$fails FAILED"; exit 1; }

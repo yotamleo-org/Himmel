@@ -2753,8 +2753,8 @@ function replyParts(kind: string | undefined, text: string): string[] {
 function briefReply(kind: string | undefined, text: string, refWord: string): ReturnType<typeof briefTextCounted> {
   const segs = isAskKind(kind) ? splitAskSegments(text) : null;
   if (!segs) return briefTextCounted(text, mirrorRoot(), refWord);
-  const done = segs.map((s) => s.code ? { text: s.t, keys: 0, unresolved: [] as string[] } : briefTextCounted(s.t, mirrorRoot(), refWord));
-  return { text: done.map((d) => d.text).join("\n\n"), keys: done.reduce((n, d) => n + d.keys, 0), unresolved: done.flatMap((d) => d.unresolved) };
+  const done = segs.map((s) => s.code ? { text: s.t, keys: 0, unresolved: [] as string[], timedOut: [] as string[] } : briefTextCounted(s.t, mirrorRoot(), refWord));
+  return { text: done.map((d) => d.text).join("\n\n"), keys: done.reduce((n, d) => n + d.keys, 0), unresolved: done.flatMap((d) => d.unresolved), timedOut: done.flatMap((d) => d.timedOut) };
 }
 
 export function splitParts(text: string, limit = TELEGRAM_PART_LIMIT): string[] {
@@ -2817,7 +2817,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
   }
   const { replyViaOutbox } = await import("./poller");
   let cls: MsgClass = "escalate"; let logClass: string = "escalate"; let sent = text; let capState = "ok"; let keys = 0; let queued = 0;
-  let unresolved: string[] = [];
+  let unresolved: string[] = []; let timedOut: string[] = [];
   let table: ClassTable | null = null; let groupDest: string | null = null;
   try {
     table = await loadClassTable();
@@ -2825,7 +2825,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     cls = row?.class ?? "escalate";
     if (cls !== "silent") {
       const b = routed.briefed ?? briefReply(kind, text, row?.["ref-word"] ?? "PR");
-      sent = b.text; keys = b.keys; unresolved = b.unresolved;
+      sent = b.text; keys = b.keys; unresolved = b.unresolved; timedOut = b.timedOut;
     }
     if (cls === "monitor" && /salus/i.test(sent)) cls = "escalate";
     if (cls === "escalate" && row && row.cap !== "none" && sent.length > table!.cap) capState = "over-cap-uncut";
@@ -2860,7 +2860,7 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
     queued = parts.length;
     if ((kind === "chief-reply" || kind === "chief-ask") && !o.receiptOnly) for (const part of parts) await recordAsk(root, chatId, part, o.consoleName, askGroup);
   }
-  if (unresolved.length) await reportUnresolved(root, chatId, unresolved, o.consoleName, replyViaOutbox);
+  if (unresolved.length) await reportUnresolved(root, chatId, unresolved, timedOut, o.consoleName, replyViaOutbox);
   if (o.receiptOnly) return { cls, parts: queued, requests, owedChat: owedTo };
   const dest = cls === "escalate" ? groupDest ?? o.dest : cls === "monitor" ? "monitor" : "none";
   try {
@@ -2870,9 +2870,15 @@ export async function routeReply(root: string, chatId: number, text: string, o: 
   return { cls, parts: queued, requests, owedChat: owedTo };
 }
 
-async function reportUnresolved(root: string, chatId: number, unresolved: string[], consoleName: string | undefined, replyViaOutbox: (root: string, chat: number, text: string, consoleName?: string) => Promise<unknown>): Promise<void> {
-  const named = unresolved.slice(0, 10).join(", ") + (unresolved.length > 10 ? ` and ${unresolved.length - 10} more` : "");
-  const text = `A Telegram line went out with ticket ${unresolved.length > 1 ? "keys" : "key"} ${named} and no title: the title could not be read from the Jira mirror or the Jira CLI on the station, so the line was sent with the bare ${unresolved.length > 1 ? "keys" : "key"}. Blocks: nothing. Do: check the Jira mirror sync and the Jira CLI login on the station`;
+async function reportUnresolved(root: string, chatId: number, unresolved: string[], timedOut: string[], consoleName: string | undefined, replyViaOutbox: (root: string, chat: number, text: string, consoleName?: string) => Promise<unknown>): Promise<void> {
+  const names = (keys: string[]) => keys.slice(0, 10).join(", ") + (keys.length > 10 ? ` and ${keys.length - 10} more` : "");
+  const named = names(unresolved);
+  const word = unresolved.length > 1 ? "keys" : "key";
+  const outOfTime = unresolved.every((k) => timedOut.includes(k));
+  const slow = timedOut.length ? ` (the lookup ran out of time for ${names(timedOut)}, the rest failed)` : "";
+  const why = outOfTime ? "the title lookup ran out of time on the station" : `the title could not be read from the Jira mirror or the Jira CLI on the station${slow}`;
+  const step = outOfTime ? "nothing, unless this report repeats" : "check the Jira mirror sync and the Jira CLI login on the station";
+  const text = `A Telegram line went out with ticket ${word} ${named} and no title: ${why}, so the line was sent with the bare ${word}. Blocks: nothing. Do: ${step}`;
   try {
     if (/salus/i.test(text)) { await replyViaOutbox(root, chatId, text, consoleName); return; }
     await spoolMonitor(root, text, "title-unresolved");

@@ -16,6 +16,7 @@ for _v in $(compgen -e); do
 done
 unset _v
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/lib/hook-jq.sh"; } 2>/dev/null; then echo "antigravity-hook-adapter.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
 emit_deny() {
     local r="$1"
     if command -v jq >/dev/null 2>&1; then
@@ -813,9 +814,14 @@ case "$RAW_TOOL" in
         CMD_LINE="$(printf '%s' "$INPUT" | jq -r '.toolCall.args.CommandLine // empty')" || emit_deny "antigravity-hook-adapter: failed to parse CommandLine — fail closed"
         check_self_protect_cmd "$CMD_LINE"
         PAYLOAD="$(build_claude_payload Bash bash)" || emit_deny "antigravity-hook-adapter: failed to translate run_command payload"
+        if printf '%s' "$INPUT" | jq -e '.toolCall.args | type == "object" and (keys - ["CommandLine", "WaitMsBeforeAsync", "toolSummary"] == [])' >/dev/null 2>&1; then
+            PAYLOAD="$(printf '%s' "$PAYLOAD" | jq -c '. + {himmel_lane: "antigravity"}')" && [ -n "$PAYLOAD" ] || emit_deny "antigravity-hook-adapter: failed to name the lane on the run_command payload — fail closed"
+        fi
         run_chain_with_payload gate "$PAYLOAD" \
             guard-identical-denied-retry.sh \
             guard-merge-compound.sh \
+            check-cr-marker-on-pr-create.sh \
+            block-fork-sync-pr.sh \
             block-jira-compound-write.sh \
             block-tail-pipe-on-gates.sh \
             block-antigravity-read-fence.sh \

@@ -60,6 +60,10 @@ PATH="$TMP/cli/bin:$PATH" CLAUDE_CODE_EFFORT_LEVEL=high python3 "$LIB" append --
 eq "append: a caller's own effort wins" "$(field "$LE" 1 meta.effort)" "max"
 eq "append: a caller's own CLI version wins" "$(field "$LE" 1 meta.cli_version)" "1.0.0"
 
+PATH="$TMP/cli/bin:$PATH" CLAUDE_CODE_EFFORT_LEVEL='' WORKER_SESSION_EFFORT_FLAG=medium python3 "$LIB" append --ledger "$LE" --eval demo --source s \
+  --config-json '{}' --metrics-json '{"s":1}' >/dev/null 2>&1
+eq "append: an empty effort variable records the launch flag's effort" "$(field "$LE" 2 meta.effort)" "medium"
+
 # --- writer: refusals append nothing ------------------------------------------
 L2="$TMP/bad.jsonl"
 python3 "$LIB" append --ledger "$L2" --eval demo --source s --config-json '{}' --metrics-json '{"score":"high"}' >/dev/null 2>&1; rc=$?

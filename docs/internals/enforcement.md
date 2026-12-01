@@ -2162,7 +2162,15 @@ Bypass:
 Fires on Bash/PowerShell/Read/Grep. Refuses any tool call that would
 print or grep the contents of a secret file (`.env`, `.env.*`,
 `.envrc`, `id_rsa`, `id_ed25519`, `*.pem`, `*.key`, `*.p12`, `*.pfx`,
-`credentials.json`, `secrets.y[a]ml`). Bypass: `READ_SECRETS_OK=1`.
+`credentials.json`, `secrets.y[a]ml`, the API-credit account files
+`key-<letter>.env`, and gcloud's `adc.json`,
+`application_default_credentials.json`, `credentials.db` and
+`access_tokens.db`). It also refuses everything under `~/.config/gcloud`, any
+`legacy_credentials/` directory wherever it sits, `api-credit*/key-*.env` and
+the three API-credit state directories themselves (their json files stay
+readable by name), and the gcloud commands that print a token
+(`print-access-token`, `print-identity-token`, `config config-helper`).
+Bypass: `READ_SECRETS_OK=1`.
 
 **Environment dumps.** Two GitHub tokens
 reached 33 and 29 transcripts through shapes this guard did not know. It now
@@ -4552,8 +4560,8 @@ unparseable payload.
 
 ### Lane capability grants
 
-`scripts/hooks/block-terminal-write-fence.sh` (the Codex Bash chain) denies a
-push, a PR and a network fetch. The operator can lift **one exact command
+`scripts/hooks/block-terminal-write-fence.sh` (the Codex Bash chain and the
+Antigravity `run_command` chain) denies a push, a PR and a network fetch. The operator can lift **one exact command
 shape** of each for a non-Claude lane. Default off: with no `lane_grants` key a
 lane is denied exactly what it was denied before. The operator edits the file by
 hand; there is no `himmelctl config set` verb.
@@ -4571,10 +4579,22 @@ the same file, the file and its directory are not symlinks, are owned by you and
 are not group- or world-writable, and the file is one JSON object of the right
 types. `git-push-branch` and `gh-pr-create` also need `lane_grants_origin`.
 
-**The Codex lane only, so far.** `.codex/codex-hook-adapter.sh` writes
-`himmel_lane: "codex"` into the payload, over whatever it held. No environment
+**The Codex and Antigravity lanes.** `.codex/codex-hook-adapter.sh` writes
+`himmel_lane: "codex"` into the payload, over whatever it held.
+`scripts/hooks/antigravity-hook-adapter.sh` writes `himmel_lane: "antigravity"`
+into its `run_command` payload and denies the call if it cannot. It names the
+lane only when the call's arguments are within `CommandLine`,
+`WaitMsBeforeAsync` and `toolSummary`; any other argument (a per-call directory
+would be one) leaves the lane unnamed, so no grant applies. No environment
 variable names a lane, and a Claude payload never carries the key. The
-`antigravity` name is read but nothing sets it yet. A grant lifts the hook, not a
+Antigravity chain also runs `check-cr-marker-on-pr-create.sh` and
+`block-fork-sync-pr.sh`, so a granted `gh pr create` meets the same review marker
+and fork-sync checks as on Codex. In a salus (patient-data) scope
+`block-agy-salus-egress.sh` refuses a push and a `gh pr create`, however many
+blanks or tabs separate the words, whatever the grant says. Naming the
+lane also makes `net-read` grantable on Antigravity: default off, the operator's
+own switch, the same one shape and host lists as on Codex. The T3 PR tools stay
+refused; a grant opens only the shell shape. A grant lifts the hook, not a
 sandbox. On the Codex **exec lane** the `workspace-write` sandbox keeps the
 network off and the checkout's git directory read-only, so a granted push or
 fetch still fails there. A full-access T3 Codex thread runs `dangerFullAccess`,
@@ -4595,7 +4615,8 @@ naming the pinned repo, no `remote.origin.push` and no mirror mode.
 
 **Scope.** A grant acts only on work inside the checkout the adapter resolves:
 the checkout holding `.codex` for Codex (the himmel checkout, or a
-himmel-adopter project). The payload cwd and `CLAUDE_PROJECT_DIR` must resolve
+himmel-adopter project), and the himmel primary checkout the Antigravity adapter
+resolves. The payload cwd and `CLAUDE_PROJECT_DIR` must resolve
 to the same primary checkout.
 
 **Fetch host lists** narrow `net-read` for one lane:
@@ -5601,16 +5622,21 @@ path).
 
 Spec: `scripts/hooks/test-detect-dirty-primary.sh`.
 
-### `detect-token-in-output.sh` — GitHub token in a tool call or result
+### `detect-token-in-output.sh` — GitHub or Google token in a tool call or result
 
 PostToolUse and PostToolUseFailure on every tool (`*` here; PostToolUse `.*`
 in `.codex/hooks.json`, which has no failure event), so a failed call's
 error text is scanned too. The
-DETECTION half of the GitHub-token pair; `block-read-secrets.sh` is the
+DETECTION half of the token pair; `block-read-secrets.sh` is the
 PREVENTION half. It scans the whole hook input as text for the gitleaks GitHub
 shapes (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` + 36 alphanumerics, `github_pat_` +
-82), so a token in `tool_input` (a Write body) counts as much as one in the
-result. On a hit it emits `systemMessage` plus `additionalContext` and sends
+82), Google API keys (`AIzaSy` + 33) and Google OAuth access tokens (the
+`ya29` dot prefix), so a token in `tool_input` (a Write body) counts as much as
+one in the result. The GitHub shapes get their own pass over the whole input
+and each Google shape gets another: an `AIzaSy` pass rescans the inside of its
+matches, and an OAuth match ends where a second complete Google token starts.
+So a GitHub token or a Google token glued after a Google-shaped run is still
+found. On a hit it emits `systemMessage` plus `additionalContext` and sends
 one Telegram DM through `merge-block-alert.sh`'s sender, naming the tool, the
 token kind and the variable it was assigned to when the text shows one, never
 the value. The alert says LIVE or PLACEHOLDER and shows only the prefix and the
@@ -5618,7 +5644,15 @@ last four characters: a 40-char `ghp_`-family value that fails the GitHub CRC32
 checksum, a longer one (an 80-char `ghr_`) with fewer than 8 distinct
 characters, or a `github_pat_` body with fewer than 8 distinct characters or a
 run of 8 consecutive alphabet characters, is a PLACEHOLDER (a test fixture) and
-gets one `systemMessage` line, no agent report and no DM; only LIVE pages.
+gets one `systemMessage` line, no agent report and no DM; only LIVE pages. A
+Google match carries no checksum: it is a PLACEHOLDER when its body after the
+prefix is shorter than 20 characters, has fewer than 8 distinct ones or holds
+such a run. The `himmel-ops` WebSearch/WebFetch guard refuses the same shapes,
+real or not.
+**Writing a fixture:** start a made-up token with `ghp_HIMMELFIXTURE`. A match
+that starts with that prefix is a PLACEHOLDER whatever its checksum or length.
+The exemption applies only at the start of a `ghp_` body, not to the other kinds
+or to a token printed beside or after the fixture.
 One DM per (session, token); the sentinel under
 `~/.himmel/state/token-in-output` is a sha256 prefix, never the token, and a
 failed send removes it so a later call retries; a sent DM writes `sent` into

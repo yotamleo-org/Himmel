@@ -262,6 +262,7 @@ if [ -z "$versions" ]; then
 fi
 while IFS= read -r v; do
     if ! ver_in_range "$v"; then
+        printf 'live-subagents-unprobed-version=%s\n' "$v" >&2
         echo "live-subagents: unknown - session $SID has no subagent record and its transcript is Claude Code $v, not a version this check was probed on ($KNOWN_MIN to $KNOWN_MAX) - cannot decide" >&2
         exit 2
     fi

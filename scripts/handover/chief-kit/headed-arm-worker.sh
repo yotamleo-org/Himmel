@@ -2374,13 +2374,6 @@ export HEADED_ARM_REQUIRED_AUTOCOMPACT="$RESOLVED_AUTOCOMPACT"
 # a direct dependency of this file (the --profile settings merge below).
 # Precedence: an explicit CLAUDE_CODE_EFFORT_LEVEL, then a valid WORKER_SESSION_EFFORT,
 # then the registry row; the winner and its source print as one stderr line.
-# An explicit CLAUDE_CODE_EFFORT_LEVEL from the LAUNCHING shell always wins
-# over the registry - checked here, before the lookup, because
-# worker_propagate_env's own `export` would otherwise silently overwrite it with
-# the registry's value. It still needs the SAME worker_propagate_env call as the
-# registry path (re-propagating a value already in the environment is a
-# no-op), so it reaches HEADED_ARM_LAUNCHER_ENV's token list and shows up in
-# the dry-run report the same way a registry-resolved value does.
 if [ "$LANE" = "native" ]; then
     EFFORT_SOURCE=""
     # A caller-preset launcher token wins over worker_propagate_env, so the print
@@ -2395,14 +2388,20 @@ if [ "$LANE" = "native" ]; then
         esac
     done
     set +f
-    if [ -n "${CLAUDE_CODE_EFFORT_LEVEL:-}" ]; then
+    NATIVE_EFFORT_FLAG=""
+    _explicit_effort="${CLAUDE_CODE_EFFORT_LEVEL:-}"
+    case "$_explicit_effort" in
+        '' | low | medium | high | xhigh | max) ;;
+        *) echo "headed-arm-worker: WARNING: CLAUDE_CODE_EFFORT_LEVEL='$_explicit_effort' is not low, medium, high, xhigh or max; it is ignored" >&2; _explicit_effort=""; unset CLAUDE_CODE_EFFORT_LEVEL; worker_env_drop_token CLAUDE_CODE_EFFORT_LEVEL ;;
+    esac
+    if [ -n "$_explicit_effort" ]; then
         EFFORT_SOURCE="CLAUDE_CODE_EFFORT_LEVEL"
-        worker_propagate_env CLAUDE_CODE_EFFORT_LEVEL "$CLAUDE_CODE_EFFORT_LEVEL"
+        NATIVE_EFFORT_FLAG="$_explicit_effort"
     else
         case "${WORKER_SESSION_EFFORT:-}" in
             low | medium | high | xhigh | max)
                 EFFORT_SOURCE="WORKER_SESSION_EFFORT"
-                worker_propagate_env CLAUDE_CODE_EFFORT_LEVEL "$WORKER_SESSION_EFFORT"
+                NATIVE_EFFORT_FLAG="$WORKER_SESSION_EFFORT"
                 ;;
         esac
     fi
@@ -2417,7 +2416,7 @@ if [ "$LANE" = "native" ]; then
             case "$NATIVE_EFFORT" in
                 low | medium | high | xhigh | max)
                     EFFORT_SOURCE="lanes.json"
-                    worker_propagate_env CLAUDE_CODE_EFFORT_LEVEL "$NATIVE_EFFORT"
+                    NATIVE_EFFORT_FLAG="$NATIVE_EFFORT"
                     ;;
             esac
         fi
@@ -2425,26 +2424,20 @@ if [ "$LANE" = "native" ]; then
     if [ "$PRESET_EFFORT_SET" -eq 1 ]; then
         EFFORT_SOURCE="HEADED_ARM_LAUNCHER_ENV"
         EFFORT_SHOWN="$PRESET_EFFORT"
+        NATIVE_EFFORT_FLAG="$PRESET_EFFORT"
     else
-        EFFORT_SHOWN="${CLAUDE_CODE_EFFORT_LEVEL:-}"
+        EFFORT_SHOWN="$NATIVE_EFFORT_FLAG"
     fi
     [ -z "$EFFORT_SOURCE" ] || echo "headed-arm-worker: effort=$EFFORT_SHOWN source=$EFFORT_SOURCE" >&2
-    # Asked equals effective: a valid WORKER_SESSION_EFFORT is what the worker must run at
-    # unless an explicit CLAUDE_CODE_EFFORT_LEVEL or launcher token names the
-    # override (the line above prints that source). Effective is read back from
-    # the final token list, last token wins, as `env` applies it.
     EFFORT_ASKED=""
     case "${WORKER_SESSION_EFFORT:-}" in
         low | medium | high | xhigh | max) EFFORT_ASKED="$WORKER_SESSION_EFFORT" ;;
     esac
-    EFFORT_EFFECTIVE="${CLAUDE_CODE_EFFORT_LEVEL:-}"
-    set -f
-    for _effort_tok in ${HEADED_ARM_LAUNCHER_ENV:-}; do
-        case "$_effort_tok" in
-            CLAUDE_CODE_EFFORT_LEVEL=*) EFFORT_EFFECTIVE="${_effort_tok#*=}" ;;
-        esac
-    done
-    set +f
+    case "$NATIVE_EFFORT_FLAG" in
+        '' | low | medium | high | xhigh | max) ;;
+        *) echo "headed-arm-worker: WARNING: effort '$NATIVE_EFFORT_FLAG' is not low, medium, high, xhigh or max; the launch passes no --effort flag" >&2; NATIVE_EFFORT_FLAG="" ;;
+    esac
+    EFFORT_EFFECTIVE="$NATIVE_EFFORT_FLAG"
     if [ -n "$EFFORT_ASKED" ] && [ "$EFFORT_SOURCE" != "CLAUDE_CODE_EFFORT_LEVEL" ] && [ "$EFFORT_SOURCE" != "HEADED_ARM_LAUNCHER_ENV" ] && [ "$EFFORT_EFFECTIVE" != "$EFFORT_ASKED" ]; then
         echo "headed-arm-worker: refusing launch: asked effort=$EFFORT_ASKED (WORKER_SESSION_EFFORT) but the worker would run effort=$EFFORT_EFFECTIVE (source=${EFFORT_SOURCE:-none}); set CLAUDE_CODE_EFFORT_LEVEL explicitly if that is intended" >&2
         exit 2
@@ -2462,7 +2455,43 @@ if [ "$LANE" = "native" ]; then
             if [ -n "$_pin_v" ]; then _pin_win_f="$_pin_f"; _pin_win_v="$_pin_v"; fi
         done
         if [ -n "$_pin_win_v" ] && [ "$_pin_win_v" != "$EFFORT_EFFECTIVE" ]; then
-            echo "headed-arm-worker: WARNING: $_pin_win_f pins $_pin_win_v in its env block (CLAUDE_CODE_EFFORT_LEVEL), which overrides the asked effort=$EFFORT_EFFECTIVE; the worker will run at $_pin_win_v (remove the pin; doctor C90 reports it)" >&2
+            if [ -n "$PROFILE" ] && [ "$NO_PROFILE" -eq 0 ]; then
+                echo "headed-arm-worker: WARNING: $_pin_win_f pins $_pin_win_v in its env block (CLAUDE_CODE_EFFORT_LEVEL); the leg settings file's empty key overrides that pin, so the worker runs at the asked effort=$EFFORT_EFFECTIVE (remove the pin; doctor C90 reports it)" >&2
+            else
+                echo "headed-arm-worker: WARNING: $_pin_win_f pins $_pin_win_v in its env block (CLAUDE_CODE_EFFORT_LEVEL), which overrides the asked effort=$EFFORT_EFFECTIVE; the worker will run at $_pin_win_v (remove the pin; doctor C90 reports it)" >&2
+            fi
+        fi
+    fi
+    if [ -n "$NATIVE_EFFORT_FLAG" ]; then
+        unset CLAUDE_CODE_EFFORT_LEVEL
+        worker_env_drop_token CLAUDE_CODE_EFFORT_LEVEL
+        worker_propagate_env WORKER_SESSION_EFFORT_FLAG "$NATIVE_EFFORT_FLAG"
+        worker_propagate_env HIMMEL_ROUTE_EFFORT_FIELD 1
+        if [ "$JUDGE" -eq 1 ] || [ "$RM" -eq 1 ]; then worker_propagate_env HIMMEL_VERDICT_EFFORT "$NATIVE_EFFORT_FLAG"; fi
+    fi
+    _route_ticket=""
+    [[ "$NAME" =~ ^([A-Za-z][A-Za-z0-9]*-[0-9]+) ]] && _route_ticket="${BASH_REMATCH[1]}"
+    if [ -n "$_route_ticket" ]; then
+        _route_leg="${NAME#"$_route_ticket"-}"
+        worker_propagate_env HIMMEL_ROUTE_TICKET "$_route_ticket"
+        [ "$_route_leg" = "$NAME" ] || worker_propagate_env HIMMEL_ROUTE_LEG "${_route_leg%%-*}"
+    fi
+    _route_files=""
+    if [ -f "$DOC" ]; then
+        _route_files="$(awk '
+            /^> \*\*Writes:\*\*/ { sub(/^> \*\*Writes:\*\*/, ""); printf "%s ", $0; on = 1; next }
+            on && /^> / && !/^> \*\*/ { sub(/^> /, ""); printf "%s ", $0; next }
+            on { exit }
+        ' "$DOC" | tr -s ' ,`\t' '\n' | grep -v '^$' | paste -sd, - || true)"
+    fi
+    if [ -n "$_route_files" ] && [ "$_route_files" != "none,named" ]; then
+        if _route_facts="$(node "$HERE/../../lanes/route.mjs" facts --files "$_route_files" --repo "${HEADED_ARM_REPO:-$HERE/../../..}")" \
+            && _route_trust="$(printf '%s' "$_route_facts" | jq -er '.trust')" \
+            && _route_class="$(printf '%s' "$_route_facts" | jq -er '.class // ""')"; then
+            worker_propagate_env HIMMEL_ROUTE_TRUST "$_route_trust"
+            [ -z "$_route_class" ] || worker_propagate_env HIMMEL_ROUTE_CLASS "$_route_class"
+        else
+            echo "headed-arm-worker: WARNING: route facts failed; the launch goes on with no HIMMEL_ROUTE_TRUST or HIMMEL_ROUTE_CLASS" >&2
         fi
     fi
 fi
@@ -2997,6 +3026,10 @@ EOF_CS_FILES
                 exit 2
             fi
         fi
+        if [ -n "$NATIVE_EFFORT_FLAG" ] && ! PROFILE_JSON="$(printf '%s' "$PROFILE_JSON" | jq '.env = ((.env // {}) + {CLAUDE_CODE_EFFORT_LEVEL: ""})')"; then
+            echo "headed-arm-worker: --profile $PROFILE: cannot add the empty effort key to settings JSON" >&2
+            exit 2
+        fi
     fi
     if [ "$READINESS" -eq 1 ]; then
         PROFILE_JSON="$READINESS_RESOLVED_JSON"
@@ -3167,6 +3200,7 @@ fi
 
 if [ -n "$PROFILE" ]; then
     _prompt_effort="${CLAUDE_CODE_EFFORT_LEVEL:-<unset>}"
+    [ "$LANE" != native ] || _prompt_effort="${NATIVE_EFFORT_FLAG:-<unset>}"
     set -f
     for _prompt_tok in ${HEADED_ARM_LAUNCHER_ENV:-}; do
         case "$_prompt_tok" in CLAUDE_CODE_EFFORT_LEVEL=*) _prompt_effort="${_prompt_tok#*=}" ;; esac

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { PeerTelegram } from "./telegram";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -64,7 +65,7 @@ function makeTg() {
 }
 
 type Env = Awaited<ReturnType<typeof setup>>;
-async function setup(over: { readerRun?: PollerDeps["readerRun"]; matrix?: PollerDeps["matrix"]; peerOver?: Record<string, unknown>; stateDir?: string; configDir?: string; operatorDm?: boolean; stationName?: string } = {}) {
+async function setup(over: { readerRun?: PollerDeps["readerRun"]; matrix?: PollerDeps["matrix"]; peerOver?: Record<string, unknown>; stateDir?: string; configDir?: string; operatorDm?: boolean; stationName?: string; tg?: TgLike } = {}) {
   const stateDir = over.stateDir ?? tmp("peer-poller-state-");
   const configDir = over.configDir ?? tmp("peer-poller-conf-");
   writeFileSync(join(configDir, "hmac.key"), "k".repeat(32), { mode: 0o600 });
@@ -83,7 +84,7 @@ async function setup(over: { readerRun?: PollerDeps["readerRun"]; matrix?: Polle
   const t = makeTg();
   const reads: { text: string; kind: string }[] = [];
   const readerRun = over.readerRun ?? (async (text: string, kind: string) => { reads.push({ text, kind }); return { summary: "a digest", asks: ["x?"] }; });
-  const deps: PollerDeps = { cfg, tg: t.tg, ourBotId: OUR_ID, stateDir, configDir, peersPath, reloadConfig: () => readPeersFile(peersPath), clock: c.now, matrix: over.matrix, hostname: "testbox", readerRun: readerRun as any, log: () => {} };
+  const deps: PollerDeps = { cfg, tg: over.tg ?? t.tg, ourBotId: OUR_ID, stateDir, configDir, peersPath, reloadConfig: () => readPeersFile(peersPath), clock: c.now, matrix: over.matrix, hostname: "testbox", readerRun: readerRun as any, log: () => {} };
   const poller = await Poller.create(deps);
   await poller.recover();
   return { poller, deps, cfg, c, ...t, reads, stateDir, configDir, peerDir, key: Buffer.from("k".repeat(32)) };
@@ -2170,4 +2171,73 @@ test("a replayed card takes no rate charge from another message", async () => {
   const charged = (e.poller as any).gate.rate.get("example").length;
   await e.poller.processBatch([u]);
   expect([(e.poller as any).gate.rate.get("example").length, offersOf(e).length]).toEqual([charged, 1]);
+});
+
+const HINT = "this group is bot-only; talk to your operator bot instead";
+const operatorPost = (from = Number(OP)) => rootUpdate("hello there", { from: { id: from, is_bot: false } });
+const groupHints = (e: Env) => (readChain(notifyFile(e.stateDir)) as any[]).filter(r => r.type === "group-hint");
+
+test("group_hint_once_per_6h: one record per peer per 6 hours, counted across a restart", async () => {
+  const e = await setup({ operatorDm: true });
+  await e.poller.processBatch([operatorPost(), operatorPost()]);
+  expect(groupHints(e)).toHaveLength(1);
+  expect(groupHints(e)[0]).toMatchObject({ kind: "notify", type: "group-hint", peer: "example", ts: T0 });
+  const again = await setup({ operatorDm: true, stateDir: e.stateDir, configDir: e.configDir });
+  again.c.t = T0 + 6 * 3_600_000 - 1;
+  await again.poller.processBatch([operatorPost()]);
+  expect(groupHints(again)).toHaveLength(1);
+  again.c.t = T0 + 6 * 3_600_000;
+  await again.poller.processBatch([operatorPost()]);
+  expect(groupHints(again)).toHaveLength(2);
+});
+
+test("other_sender_no_hint: a rule-4 drop from anyone but the operator writes no record", async () => {
+  const e = await setup({ operatorDm: true });
+  await e.poller.processBatch([operatorPost(777)]);
+  expect(groupHints(e)).toHaveLength(0);
+  await e.poller.processBatch([rootUpdate("hello", { from: { id: Number(OP), is_bot: false }, chat: { id: CHAT - 1, type: "supergroup" } })]);
+  expect(groupHints(e)).toHaveLength(0);
+  await e.poller.processBatch([operatorPost()]);
+  expect(groupHints(e)).toHaveLength(1);
+});
+
+test("group_hint_zero_group_sends: the hint sends nothing to the group", async () => {
+  const e = await setup({ operatorDm: true });
+  await e.poller.processBatch([operatorPost()]);
+  await e.poller.tick();
+  expect(e.sent.map(s => s.text)).toContain(HINT);
+  expect(e.sent.filter(s => s.chat === CHAT)).toEqual([]);
+});
+
+test("hint_to_operator_chat_only: one fixed DM, to the operator chat, with nothing of the post in it", async () => {
+  const e = await setup({ operatorDm: true });
+  await e.poller.processBatch([operatorPost()]);
+  await e.poller.tick();
+  expect(e.sent).toEqual([{ chat: Number(OP), text: HINT, replyTo: undefined }]);
+  expect(readFileSync(notifyFile(e.stateDir), "utf8")).not.toContain("hello there");
+});
+
+test("group_hint_by_peer_bot: the hint is sent with the peer bot's token, never as the operator bot", async () => {
+  const calls: { bot: string; method: string; chat?: number; text?: string }[] = [];
+  const f = (async (url: string, init: RequestInit) => {
+    const [, bot, method] = /\/bot(\d+):[^/]+\/(\w+)$/.exec(url)!;
+    const body = JSON.parse(String(init.body));
+    calls.push({ bot, method, chat: body.chat_id, text: body.text });
+    return new Response(JSON.stringify({ ok: true, result: method === "getChatMember" ? { user: { username: OUR_NAME } } : { message_id: 1 } }));
+  }) as unknown as typeof fetch;
+  const e = await setup({ operatorDm: true, tg: new PeerTelegram(`${OUR_ID}:test`, f) });
+  await e.poller.processBatch([operatorPost()]);
+  await e.poller.tick();
+  expect(OUR_ID).not.toBe(e.cfg.operatorBotId);
+  expect(calls.filter(c => c.method === "sendMessage")).toEqual([{ bot: OUR_ID, method: "sendMessage", chat: Number(OP), text: HINT }]);
+  expect(calls.filter(c => c.bot === e.cfg.operatorBotId)).toEqual([]);
+});
+
+test("group_hint_rule_4_only: an operator post dropped by a later rule writes no record", async () => {
+  const logs: string[] = [];
+  const e = await setup({ operatorDm: true, peerOver: { allowFrom: [PEER_ID, OP] } });
+  const poller = await Poller.create({ ...e.deps, log: l => logs.push(l) });
+  await poller.processBatch([operatorPost()]);
+  expect(logs.some(l => l.startsWith("drop rule=6 "))).toBe(true);
+  expect(groupHints(e)).toHaveLength(0);
 });
