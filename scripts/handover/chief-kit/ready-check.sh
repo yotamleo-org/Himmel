@@ -2742,21 +2742,6 @@ s17_run() {
     esac
     return 1
 }
-s17_cache_dir_safe() {
-    local dir="$1" boundary="$2"
-    case "$dir/" in *//*|*/../*|*/./*) return 1 ;; esac
-    [[ "$dir" == /* && "$boundary" == /* ]] || return 1
-    while [ -n "$dir" ]; do
-        [ ! -L "$dir" ] || return 1
-        if [ -e "$dir" ]; then
-            [ -d "$dir" ] || return 1
-            if [[ "$dir" == "$boundary" || "$dir" == "$boundary/"* ]]; then
-                [ -O "$dir" ] || return 1
-            fi
-        fi
-        dir="${dir%/*}"
-    done
-}
 s17_manifest_usable() {
     [ -f "$1" ] && [ ! -L "$1" ] && { [ -s "$1" ] || [[ "$2" == manifest-js-* ]]; }
 }
@@ -2769,57 +2754,35 @@ s17_bulk_manifests() {
 }
 s17_download_settled_manifests() {
     local dest="$1" run="$2" pattern="$3" file_pattern="$4"
-    local bound deadline left id name file cache="" cache_root boundary="" attempt saved
-    local stage="$1.stage" bulk_pid="" bulk_state="" failed_name="" source attempt_dir
+    local bound deadline left name file attempt
+    local stage="$1.stage" bulk_pid bulk_state=incomplete failed_name="" source attempt_dir inventory_ok=no
     bound=$(s17_bound 30)
     deadline=$((SECONDS + 10#$bound))
     mkdir "$stage" || { s17_why="run $run: cannot stage manifest downloads"; return 1; }
-    if [ -n "${HOME:-}" ]; then
-        cache_root="${READY_CHECK_MANIFEST_CACHE_DIR:-${HOME%/}/.himmel/state/suite-evidence/manifests}"
-        boundary="${HOME%/}"
-        [[ "$cache_root" == "$boundary/"* ]] || boundary="${cache_root%/*}"
-        cache="$cache_root/$owner/$repo/$run/$SHA"
-        s17_cache_dir_safe "$cache" "$boundary" || cache=""
-    fi
-    if [ ! -d "$cache" ]; then
-        s17_bulk_manifests "$run" "$pattern" "$stage" "$bound" &
-        bulk_pid=$!
-    fi
-    local inventory_ok=no
+    s17_bulk_manifests "$run" "$pattern" "$stage" "$bound" &
+    bulk_pid=$!
     if s17_run "gh api actions/runs/$run/artifacts" "$bound" "$dest/artifacts" \
         "$GH" api --paginate "repos/$owner/$repo/actions/runs/$run/artifacts?per_page=100" \
-        --jq '.artifacts[] | select(.expired != true) | [.id, .name] | @tsv'; then
+        --jq '.artifacts[] | select(.expired != true) | [.name] | @tsv'; then
         inventory_ok=yes
     fi
-    [ -z "$bulk_pid" ] || wait "$bulk_pid" || :  # swallow-ok: bulk output is evaluated against the inventory
+    wait "$bulk_pid" || :  # swallow-ok: bulk output is evaluated against the inventory
     [ "$inventory_ok" = yes ] || return 1
-    while IFS=$'\t' read -r id name; do
+    if [ -f "$stage/bulk-ok" ]; then
+        bulk_state=complete
+    elif IFS= read -r failed_name < "$stage/bulk-log.err" && [[ "$failed_name" == 'error downloading '*:* ]]; then
+        failed_name="${failed_name#error downloading }"
+        failed_name="${failed_name%%:*}"
+        # shellcheck disable=SC2254
+        case "$failed_name" in $pattern) bulk_state=partial ;; esac
+    fi
+    while IFS= read -r name; do
         # shellcheck disable=SC2254
         case "$name" in $pattern) ;; *) continue ;; esac
         s17_why="run $run: invalid or duplicate manifest artifact ($name)"
-        [[ "$id" =~ ^[0-9]+$ && "$name" =~ ^[a-zA-Z0-9._-]+$ ]] || return 1
+        [[ "$name" =~ ^[a-zA-Z0-9._-]+$ ]] || return 1
         mkdir "$dest/$name" || return 1
         file="${file_pattern%\*.txt}${name#"${pattern%\*}"}.txt"
-        if [ -n "$cache" ] && s17_cache_dir_safe "$cache/$id" "$boundary" \
-            && [ -O "$cache/$id/$file" ] && s17_manifest_usable "$cache/$id/$file" "$file_pattern" \
-            && cp "$cache/$id/$file" "$dest/$name/$file"; then
-            continue
-        fi
-        if [ -z "$bulk_state" ]; then
-            left=$((deadline - SECONDS))
-            if [ -z "$bulk_pid" ] && [ "$left" -gt 0 ]; then
-                s17_bulk_manifests "$run" "$pattern" "$stage" "$left"
-            fi
-            bulk_state=incomplete
-            if [ -f "$stage/bulk-ok" ]; then
-                bulk_state=complete
-            elif IFS= read -r failed_name < "$stage/bulk-log.err" && [[ "$failed_name" == 'error downloading '*:* ]]; then
-                failed_name="${failed_name#error downloading }"
-                failed_name="${failed_name%%:*}"
-                # shellcheck disable=SC2254
-                case "$failed_name" in $pattern) bulk_state=partial ;; esac
-            fi
-        fi
         source="$stage/bulk/$name/$file"
         if [ "$bulk_state" = incomplete ] || [ "$name" = "$failed_name" ] \
             || [ -L "$stage/bulk/$name" ] || ! s17_manifest_usable "$source" "$file_pattern"; then
@@ -2839,15 +2802,6 @@ s17_download_settled_manifests() {
             done
         fi
         mv "$source" "$dest/$name/$file" || { s17_why="run $run: cannot retain $name"; return 1; }
-        if [ -n "$cache" ] && s17_cache_dir_safe "$cache/$id" "$boundary" \
-            && [ ! -L "$cache/$id/$file" ] && [ ! -d "$cache/$id/$file" ]; then
-            (
-                umask 077
-                mkdir -p "$cache/$id" && saved=$(mktemp "$cache/$id/.manifest.XXXXXX") || exit 1
-                cp "$dest/$name/$file" "$saved" && mv -f "$saved" "$cache/$id/$file" && exit 0
-                rm -f "$saved"
-            ) 2>/dev/null || :  # swallow-ok: the download already supplied the proof
-        fi
     done < "$dest/artifacts"
     return 0
 }

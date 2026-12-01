@@ -438,15 +438,12 @@ download, and named retries for missing or incomplete eligible artifacts. A cold
 the inventory read with the pattern download. Expired artifacts supply no evidence. An eligible
 manifest that is still missing after retry fails item 19 and names the artifact.
 
-Item 19 checks the selected run's head through the API. It can reuse a local manifest keyed by
-repository, run ID, head SHA, artifact ID, and expected filename. The cache is disabled when
-`HOME` is unset or empty. The reader rejects symlinked directories and directories owned by another
-user within the cache's local ownership boundary.
+Item 19 checks the selected run's head through the API and reads only the expected files downloaded
+for that run.
 
 | Route | Result |
 |---|---|
-| A worker uploads an artifact outside the selected run or writes a file outside an eligible cache entry | An upload requires a running job's token. Item 19 considers the selected run's current artifact inventory and the matching cache entries |
-| A process running under the station account forges a matching manifest cache entry | **Open**, ceiling row C-1385. Item 19 does not compare the cached bytes to GitHub's artifact digest |
+| A worker uploads an artifact outside the selected run or writes an unrelated local file | An upload requires a running job's token. Item 19 reads the selected run's artifacts from its own temporary download directory |
 | A manifest from an older head | That run's `head_sha` differs, so item 19 refuses it |
 | A `workflow_dispatch` run on the branch | Its aggregator is `shell-unit (dispatch verify) (...)`, which the pick never selects |
 | A PR edits `ci.yml`, a CI script, the JS reporter or writer, `check-hook-lib-suites.sh` or the reader | Trust paths (`scripts/ci/ci-trust-paths.txt`, read from main): the merge needs a trust-reviewed GO |
