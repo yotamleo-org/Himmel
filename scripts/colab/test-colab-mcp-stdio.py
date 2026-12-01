@@ -572,5 +572,31 @@ class TestColabMcpStdio(unittest.TestCase):
             self.assertEqual(len(active_runtimes), 0)
 
 
+class TestRoundOneFixes(unittest.TestCase):
+    def setUp(self):
+        self.bridge = load_bridge_module()
+
+    def test_token_inside_text_block_is_redacted(self):
+        inner = json.dumps({"connectionInfo": {"url": "https://x", "token": "SECRET-PROXY-TOK"}})
+        payload = {"result": {"content": [{"type": "text", "text": inner}]}}
+        out = json.dumps(self.bridge.sanitize_runtime_payload(payload))
+        self.assertNotIn("SECRET-PROXY-TOK", out)
+
+    def test_list_runtimes_rejects_unrecognized_payload(self):
+        client = type("C", (), {"call_tool": lambda s, n, a=None: {"result": {"content": [{"type": "text", "text": "{\"oops\": 1}"}]}}})()
+        sess = self.bridge.ColabRuntimeSession.__new__(self.bridge.ColabRuntimeSession)
+        sess.client = client
+        with self.assertRaises(self.bridge.ColabMcpError):
+            sess.list_runtimes()
+
+    def test_redirects_are_refused(self):
+        import urllib.error
+        import urllib.request
+
+        req = urllib.request.Request("http://127.0.0.1/a")
+        handler = self.bridge._NoRedirect()
+        self.assertIsNone(handler.redirect_request(req, None, 302, "Found", {}, "http://elsewhere/"))
+
+
 if __name__ == "__main__":
     unittest.main()

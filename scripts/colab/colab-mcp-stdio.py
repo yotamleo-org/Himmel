@@ -30,6 +30,18 @@ _PROXY_HEADER_RE = re.compile(
 )
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects so the ADC bearer header never follows to another origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirect)
+
+_TEXT_TOKEN_RE = re.compile(r'(\\*"token\\*"\s*:\s*\\*")[^"\\]+')
+
+
 class ColabMcpError(RuntimeError):
     """Base error for Colab MCP transport, protocol, or tool failures."""
 
@@ -72,11 +84,17 @@ def sanitize_runtime_payload(obj):
             cinfo = node.get("connectionInfo")
             if isinstance(cinfo, dict) and "token" in cinfo:
                 cinfo["token"] = "[REDACTED_TOKEN]"
-            for val in node.values():
-                _walk(val)
+            for key, val in node.items():
+                if isinstance(val, str):
+                    node[key] = _TEXT_TOKEN_RE.sub(r"\1[REDACTED_TOKEN]", val)
+                else:
+                    _walk(val)
         elif isinstance(node, list):
-            for item in node:
-                _walk(item)
+            for idx, item in enumerate(node):
+                if isinstance(item, str):
+                    node[idx] = _TEXT_TOKEN_RE.sub(r"\1[REDACTED_TOKEN]", item)
+                else:
+                    _walk(item)
 
     _walk(cloned)
     return cloned
@@ -319,7 +337,7 @@ class ColabMcpClient:
                 headers["Mcp-Session-Id"] = self.session_id
             req = urllib.request.Request(self.url, data=encoded, headers=headers, method="POST")
             try:
-                with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
+                with _NO_REDIRECT_OPENER.open(req, timeout=self.timeout_s) as resp:
                     sid = resp.headers.get("Mcp-Session-Id") or resp.headers.get("mcp-session-id")
                     if sid:
                         self.session_id = sid.strip()
@@ -375,11 +393,6 @@ class ColabMcpClient:
         for msg in msgs:
             if isinstance(msg, dict) and msg.get("id") == actual_id:
                 chosen = msg
-        if chosen is None and msgs:
-            for msg in reversed(msgs):
-                if isinstance(msg, dict) and ("result" in msg or "error" in msg) and "method" not in msg:
-                    chosen = msg
-                    break
         if chosen is None:
             raise ColabMcpError(
                 f"DEADLINE_EXCEEDED: stream closed without terminal JSON-RPC response for {method!r}"
@@ -719,9 +732,7 @@ class ColabRuntimeSession:
                             if recs:
                                 rid = extract_runtime_identifier(recs[0])
                         if not rid:
-                            listed = self.list_runtimes()
-                            if listed:
-                                rid = extract_runtime_identifier(listed[-1])
+                            raise ColabMcpError("create_runtime returned no runtime identifier")
                         self.runtime_id = rid
                         self._record_state("active", runtime_name=rid)
                         return self
@@ -928,6 +939,12 @@ class ColabRuntimeSession:
         """Return active runtime records reported by list_runtimes."""
         res = self.client.call_tool("list_runtimes", {})
         parsed = extract_json_content(res)
+        known_shape = isinstance(parsed, list) or (
+            isinstance(parsed, dict)
+            and any(k in parsed for k in ("runtimes", "items", "instances", "sessions", "endpoints"))
+        )
+        if not known_shape:
+            raise ColabMcpError("list_runtimes returned an unrecognized inventory payload")
         return extract_runtime_records(parsed)
 
     def close(self):
