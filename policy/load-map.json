@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "about": "What each harness loads at turn 0, probed with canary strings. A row's class is repo (a tracked path), station (user-scope or auto-memory) or injected (station facts by id; none exist yet). Paths under sub/ stand for any directory below the launch directory.",
+  "about": "What each harness loads at turn 0, probed with canary strings in the scratch repo files and the Claude project memory file. A row whose note says no canary rests on the harness's own report or listing, and the other user-level rows rest on the harness naming the file. A row's class is repo (a tracked path), station (user-scope or auto-memory) or injected (station facts by id; none exist yet). Paths under sub/ stand for any directory below the launch directory.",
   "harnesses": {
     "claude": {
       "probes": [
@@ -20,7 +20,9 @@
         "AGENT.md",
         "GEMINI.md",
         "sub/CLAUDE.md",
-        "sub/AGENTS.md"
+        "sub/AGENTS.md",
+        ".grok/rules/*.md",
+        ".agents/rules/*.md"
       ]
     },
     "codex": {
@@ -45,7 +47,9 @@
         "GEMINI.md",
         ".agents/rules/*.md",
         "sub/AGENTS.md",
-        "~/.codex/RTK.md"
+        "~/.codex/RTK.md",
+        ".grok/rules/*.md",
+        "sub/CLAUDE.md"
       ]
     },
     "grok": {
@@ -58,8 +62,8 @@
       ],
       "method": "one headless `grok -p` session after a --trust folder grant",
       "session_start_context": {
-        "status": "not-delivered",
-        "note": "both SessionStart hooks fired and neither canary reached the model; Grok documents SessionStart as observe-only"
+        "status": "unproven",
+        "note": "both SessionStart hooks fired and their additionalContext did not reach the model; a top-level systemMessage, the only field Grok's hook guide says it reads on SessionStart, was not probed"
       },
       "not_loaded": [
         "GEMINI.md",
@@ -93,7 +97,8 @@
         ".claude/rules/*.md",
         "AGENT.md",
         ".grok/rules/*.md",
-        "sub/AGENTS.md"
+        "sub/AGENTS.md",
+        "sub/CLAUDE.md"
       ]
     }
   },
@@ -241,7 +246,8 @@
       "path": "~/.grok/memory-v2/global/MEMORY.md",
       "probe": "session:a87a3261-67ae-4f25-93fe-5731e09f2f23",
       "probe_date": "2026-12-01",
-      "harness_version": "grok 2.0.6"
+      "harness_version": "grok 2.0.6",
+      "note": "the session's own report; no canary in this file"
     },
     {
       "harness": "grok",
@@ -249,7 +255,8 @@
       "path": "~/.grok/memory-v2/workspaces/<workspace>/MEMORY.md",
       "probe": "session:a87a3261-67ae-4f25-93fe-5731e09f2f23",
       "probe_date": "2026-12-01",
-      "harness_version": "grok 2.0.6"
+      "harness_version": "grok 2.0.6",
+      "note": "the session's own report; no canary in this file"
     },
     {
       "harness": "antigravity",
