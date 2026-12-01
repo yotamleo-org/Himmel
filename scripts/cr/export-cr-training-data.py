@@ -866,12 +866,17 @@ def export_dataset(
     verify_zero_cluster_leakage(exported)
 
     os.makedirs(out_dir, exist_ok=True)
-    colab_dir = os.path.join(out_dir, "colab_export")
+    final_colab_dir = os.path.join(out_dir, "colab_export")
+    colab_dir = os.path.join(out_dir, ".colab_export.staging")
     stale_manifest = os.path.join(out_dir, "manifest.json")
     if os.path.isfile(stale_manifest):
         os.unlink(stale_manifest)
-    shutil.rmtree(colab_dir, ignore_errors=True)
-    os.makedirs(colab_dir, exist_ok=True)
+    for stale_dir in (final_colab_dir, colab_dir):
+        if os.path.islink(stale_dir):
+            raise ExportError(f"refusing symlinked export directory: {stale_dir}")
+        if os.path.isdir(stale_dir):
+            shutil.rmtree(stale_dir)
+    os.makedirs(colab_dir)
 
     split_counts = {"train": 0, "val": 0, "test_pr": 0}
     rationale_split_counts = {"train": 0, "val": 0, "test_pr": 0}
@@ -913,12 +918,13 @@ def export_dataset(
         for fh in list(local_handles.values()) + list(colab_handles.values()):
             fh.close()
 
-    if run_gitleaks:
-        try:
+    try:
+        if run_gitleaks:
             run_gitleaks_check(colab_dir)
-        except ExportError:
-            shutil.rmtree(colab_dir, ignore_errors=True)
-            raise
+        os.replace(colab_dir, final_colab_dir)
+    except BaseException:
+        shutil.rmtree(colab_dir, ignore_errors=True)
+        raise
 
     manifest = {
         "total_findings_scanned": stats["total_findings"],

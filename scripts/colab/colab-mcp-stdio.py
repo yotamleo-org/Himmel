@@ -567,6 +567,7 @@ class ColabRuntimeSession:
         self.runtime_info = None
         self.kernel_session = None
         self._closed = False
+        self._create_unresolved = False
         self._prev_signals = {}
         self._tool_schemas = {}
 
@@ -722,7 +723,10 @@ class ColabRuntimeSession:
                             if recs:
                                 rid = extract_runtime_identifier(recs[0])
                         if not rid:
+                            self._create_unresolved = True
+                            self._record_state("create-unresolved")
                             raise ColabMcpError("create_runtime returned no runtime identifier")
+                        self._create_unresolved = False
                         self.runtime_id = rid
                         self._record_state("active", runtime_name=rid)
                         return self
@@ -929,13 +933,17 @@ class ColabRuntimeSession:
         """Return active runtime records reported by list_runtimes."""
         res = self.client.call_tool("list_runtimes", {})
         parsed = extract_json_content(res)
-        known_shape = isinstance(parsed, list) or (
-            isinstance(parsed, dict)
-            and any(k in parsed for k in ("runtimes", "items", "instances", "sessions", "endpoints"))
-        )
-        if not known_shape:
+        if isinstance(parsed, dict):
+            for key in ("runtimes", "items", "instances", "sessions", "endpoints"):
+                if key in parsed:
+                    parsed = parsed[key]
+                    break
+        if not isinstance(parsed, list):
             raise ColabMcpError("list_runtimes returned an unrecognized inventory payload")
-        return extract_runtime_records(parsed)
+        records = extract_runtime_records(parsed)
+        if len(records) != len(parsed) or any(not extract_runtime_identifier(r) for r in records):
+            raise ColabMcpError("list_runtimes returned a runtime record without an identifier")
+        return records
 
     def close(self):
         """Idempotently delete the active runtime, reconcile state, and verify zero runtimes remain."""
@@ -958,6 +966,7 @@ class ColabRuntimeSession:
                         else:
                             time.sleep(max(0.01, min(1.0, self.retry_delay_s)))
 
+            foreign_err = None
             if targets:
                 remaining = self.list_runtimes()
                 remaining_ids = [x for x in (extract_runtime_identifier(r) for r in remaining) if x]
@@ -966,11 +975,14 @@ class ColabRuntimeSession:
                         f"Colab runtime {self.runtime_id} still active after delete_runtime"
                     )
                 if self.verify_zero_active and remaining_ids:
-                    raise ColabRuntimeLeakError(
+                    foreign_err = ColabRuntimeLeakError(
                         "Colab runtimes this lane did not create remain active and were NOT deleted: "
                         + ", ".join(remaining_ids)
                     )
-            self._record_state("deleted")
+            if not self._create_unresolved:
+                self._record_state("deleted")
+            if foreign_err is not None:
+                raise foreign_err
             if teardown_err is not None:
                 raise teardown_err
         finally:
@@ -1009,7 +1021,13 @@ def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):
         answered = []
 
         def emit_tracked(obj, _rid=req_id, _answered=answered):
-            if isinstance(obj, dict) and _rid is not None and obj.get("id") == _rid and "method" not in obj:
+            if (
+                isinstance(obj, dict)
+                and _rid is not None
+                and obj.get("id") == _rid
+                and "method" not in obj
+                and ("result" in obj or "error" in obj)
+            ):
                 _answered.append(True)
             emit(obj)
 

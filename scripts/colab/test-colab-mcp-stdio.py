@@ -656,6 +656,39 @@ class TestRoundOneFixes(unittest.TestCase):
                 pass
         self.assertEqual(deleted, [])
 
+    def test_inventory_rejects_null_list_and_idless_records(self):
+        for payload in ({"runtimes": None}, {"runtimes": [{"state": "RUNNING"}]}):
+            client = type(
+                "C",
+                (),
+                {"call_tool": lambda s, n, a=None, _p=payload: {"content": [{"type": "text", "text": json.dumps(_p)}]}},
+            )()
+            sess = self.bridge.ColabRuntimeSession.__new__(self.bridge.ColabRuntimeSession)
+            sess.client = client
+            with self.assertRaises(self.bridge.ColabMcpError):
+                sess.list_runtimes()
+
+    def test_unresolved_create_keeps_its_journal_entry(self):
+        sess, _, state_file = self._fake_session([], [])
+        with self.assertRaises(self.bridge.ColabMcpError):
+            with sess:
+                pass
+        with open(state_file, encoding="utf-8") as fh:
+            entries = json.load(fh)["entries"]
+        self.assertEqual([e["status"] for e in entries], ["create-unresolved"])
+
+    def test_foreign_runtime_still_clears_own_journal_entry(self):
+        sess, _, state_file = self._fake_session(
+            [{"name": "runtimes/rt-own"}, {"name": "runtimes/rt-other"}],
+            [{"pid": os.getpid(), "request_id": "r-own", "runtime_name": "runtimes/rt-own", "status": "active"}],
+        )
+        sess.request_id = "r-own"
+        sess.runtime_id = "runtimes/rt-own"
+        with self.assertRaises(self.bridge.ColabRuntimeLeakError):
+            sess.close()
+        with open(state_file, encoding="utf-8") as fh:
+            self.assertEqual(json.load(fh)["entries"], [])
+
     def test_redirects_are_refused(self):
         import urllib.error
         import urllib.request
