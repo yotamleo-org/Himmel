@@ -318,7 +318,7 @@ msend() { local from="$1" to="$2" file="$3" kv; shift 3; ( for kv in "$@"; do ex
 refused() {
   local label="$1" file="$2" t0 t1 out rc; shift 2
   t0=$("$BUS" tip mC 2>&1); out=$(msend mW mC "$file" "$@"); rc=$?; t1=$("$BUS" tip mC 2>&1)
-  if [ "$rc" -eq 1 ] && printf '%s' "$out" | grep -qF "$APPEND_SH" && ! printf '%s' "$out" | grep -q MILESTONE_MESSAGE_OK && [ "$t0" = "$t1" ]; then pass "$label"; else fail "$label (rc=$rc, tip $t0 -> $t1): $out"; fi
+  if [ "$rc" -eq 1 ] && grep -qF "$APPEND_SH" <<< "$out" && ! grep -q MILESTONE_MESSAGE_OK <<< "$out" &&[ "$t0" = "$t1" ]; then pass "$label"; else fail "$label (rc=$rc, tip $t0 -> $t1): $out"; fi
 }
 sent() {
   local label="$1" file="$2" t0 t1 out rc; shift 2
