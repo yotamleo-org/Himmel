@@ -4062,27 +4062,100 @@ test("J11676 accepts a differently named sealed plan and excludes its own page",
   expect(pack.out).toContain("+added");
 });
 
-test("J11676 a plan-only round refuses a spec edit", async () => {
+test("J11676 a plan-only round that sealed only the plan refuses the unsealed spec edit", async () => {
   const t = await roundTree([], MAJOR, false, [], "# A\n", true);
   expect((await s2Pack(t, "--writer", "plan")).err).toBe("");
   s2Append(t.a, 1);
   expect((await s2Pack(t, undefined, "plan")).err).toContain(`${t.a}: 1 changed lines`);
 });
 
-test("J11676 restore leaves a sealed return intact and points to after-check", async () => {
+test("J11676 a missing counted pack names restore, which keeps the sealed return", async () => {
   const t = await roundTree(MAJOR, MAJOR);
   expect((await s2Pack(t, "--writer")).err).toBe("");
-  expect((await s2Pack(t)).err).toBe("");
   expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
   const verdict = `${t.a}.critic-spec-r6.md`;
   const sealed = readFileSync(verdict, "utf8");
-  for (const result of [await s2Pack(t, "--restore", "plan"), await s2Pack(t, "--writer"), await s2Pack(t)]) {
+  for (const result of [await s2Pack(t, "--after-check"), await s2Pack(t, "--writer"), await s2Pack(t)]) {
     expect(result.code).toBe(1);
-    expect(result.err).toContain("--after-check");
-    expect(result.err).not.toContain("--restore");
+    expect(result.err).toContain("--restore");
   }
+  expect((await s2Pack(t, "--restore", "plan")).err).toBe("");
   expect(readFileSync(verdict, "utf8")).toBe(sealed);
-  expect((await s2Pack(t, "--after-check")).err).toBe("");
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+const s2LaggingPlan = async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
+  expect((await overrideOf(t.specs, "M2")).code).toBe(0);
+  expect((await closeOn(t, "spec", 7, [t.a], "SPEC CLEAN")).err).toBe("");
+  expect(await status(t.specs)).toMatchObject({ spec: 7, plan: 5 });
+  expect((await s2Pack(t, "--writer", "plan")).err).toBe("");
+  return t;
+};
+
+test("J11676 lagging plan over budget can restore every pre-image hash", async () => {
+  const t = await s2LaggingPlan();
+  const scope = JSON.parse(readFileSync(s2Scope(t), "utf8"));
+  expect(scope.round).toBe(6);
+  s2Append(t.plan, 41);
+  const pack = await s2Pack(t, undefined, "plan");
+  expect(pack.err).toContain(`${t.plan}: 41 changed lines`);
+  expect(pack.err).toContain("--restore");
+  expect((await s2Pack(t, "--writer", "plan", "HIMMEL-1")).err).toContain("--restore");
+  expect((await s2Pack(t, "--restore", "plan")).err).toBe("");
+  for (const [path, hash] of Object.entries(scope.preimage)) expect(sha(readFileSync(path, "utf8"))).toBe(hash);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("J11676 failed after-check of a lagging plan can restore", async () => {
+  const t = await s2LaggingPlan();
+  const before = readFileSync(t.plan, "utf8");
+  expect((await s2Pack(t, undefined, "plan")).err).toBe("");
+  s2Append(t.plan, 1);
+  const check = await s2Pack(t, "--after-check", "plan");
+  expect(check.err).toContain(`changed since the pack was counted: ${t.plan}`);
+  expect(check.err).toContain("--restore");
+  expect((await s2Pack(t, "--restore", "plan")).err).toBe("");
+  expect(readFileSync(t.plan, "utf8")).toBe(before);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("J11676 restore leaves the sealed kind's sources and restores the other kind", async () => {
+  const t = await roundTree(MAJOR, MAJOR, true);
+  const oldPlan = readFileSync(t.plan, "utf8");
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  s2Append(t.a, 1);
+  s2Append(t.html, 1);
+  s2Append(t.plan, 1);
+  expect((await s2Pack(t)).err).toBe("");
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
+  const verdict = `${t.a}.critic-spec-r6.md`;
+  s2Append(t.a, 1);
+  const kept = [t.a, t.html, verdict].map(path => readFileSync(path, "utf8"));
+  expect((await s2Pack(t, "--after-check")).err).toContain("--restore");
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect([t.a, t.html, verdict].map(path => readFileSync(path, "utf8"))).toEqual(kept);
+  expect(readFileSync(t.plan, "utf8")).toBe(oldPlan);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test("J11676 restore keeps a sealed return from before a reset", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  expect((await closeOn(t, "spec", 6, [t.a], "SPEC FINDINGS 1", "- **M2** (major; reopens M1) still open")).err).toBe("");
+  const verdict = `${t.a}.critic-spec-r6.md`;
+  const sealed = readFileSync(verdict, "utf8");
+  const copy = `${t.a}.critic-spec-r8.md`;
+  writeFileSync(copy, sealed);
+  const quote = "start this ticket over from scratch";
+  decide(t.specs, 906, `${CAP_KEY} operator: ${quote}\n`);
+  expect((await verb(true, "round-reset", CAP_KEY, "--decision", "906", "--quote", quote, "--specs", t.specs)).err).toBe("");
+  expect(await status(t.specs)).toMatchObject({ epoch: 1 });
+  expect((await s2Pack(t, "--restore")).err).toBe("");
+  expect(readFileSync(verdict, "utf8")).toBe(sealed);
+  expect(readFileSync(copy, "utf8")).toBe(sealed);
+  expect(existsSync(s2Scope(t))).toBe(false);
 });
 
 test("J11676 reprints a pack after the other critic writes its allowed return", async () => {
