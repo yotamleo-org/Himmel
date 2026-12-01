@@ -1223,14 +1223,20 @@ burst_verdict() {
     "$ACCT" "$1" "$2" "$RESET_ISO" "$now" > "$d/c.json"
   [ "$3" = - ] || printf '%s %s\n' "$((now - ${4:-3420}))" "$3" > "$d/usage-burst-history.tsv"
   [ -z "${5:-}" ] || printf '%s %s\n' "$((now - 1200))" "$5" >> "$d/usage-burst-history.tsv"
+  [ -z "${6:-}" ] || printf '%s %s\n' "$((now - 600))" "$6" >> "$d/usage-burst-history.tsv"
   burst_decide "$d"
 }
 check "burst: degraded, +10 in 57 min, standing lift valid -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 10)"
 check "burst: refusal names the cap variable" 1 "$(grep -c 'CADENCE_USAGE_BURST_CAP of 3 points' "$W/err.log")"
+burst_rows() { wc -l < "$W/burst-ledger.jsonl" | tr -d ' '; }
+burst_rows_before="$(burst_rows)"
 check "burst: fresh five_hour, same +10 -> PROCEED" PROCEED "$(burst_verdict 10 20 10)"
+check "burst: fresh five_hour decision appended a row" 1 "$(( $(burst_rows) - burst_rows_before ))"
 check "burst: fresh five_hour omits the baseline" false \
   "$(tail -1 "$W/burst-ledger.jsonl" | jq 'has("burst_base")')"
+burst_rows_before="$(burst_rows)"
 check "burst: degraded, +1 under the cap -> PROCEED" PROCEED "$(burst_verdict null 11 10)"
+check "burst: quiet degraded decision appended a row" 1 "$(( $(burst_rows) - burst_rows_before ))"
 check "burst: quiet degraded decision omits the baseline" false \
   "$(tail -1 "$W/burst-ledger.jsonl" | jq 'has("burst_base")')"
 check "burst: degraded, first run with no prior reading -> PROCEED" PROCEED "$(burst_verdict null 20 -)"
@@ -1238,8 +1244,8 @@ burst_verdict null 20 - >/dev/null
 check "burst: first run records a reading" 1 "$(wc -l < "$(cat "$W/burst-last")/usage-burst-history.tsv" | tr -d ' ')"
 check "burst: reading older than the hour is no baseline -> PROCEED" PROCEED "$(burst_verdict null 20 10 4000)"
 check "burst: malformed history row is skipped -> PROCEED" PROCEED "$(burst_verdict null 20 junk)"
-check "burst: a high pre-reset reading does not hide a post-reset rise -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 95 3000 08.50)"
-check "burst: refusal records the numeric minimum used" true \
+check "burst: a high pre-reset reading does not hide a post-reset rise -> SKIPPED-BANK" SKIPPED-BANK "$(burst_verdict null 20 95 3000 08.50 30)"
+check "burst: refusal records the numeric minimum, not the newest sample" true \
   "$(tail -1 "$W/burst-ledger.jsonl" | jq '.verdict == "SKIPPED-BANK" and .burst_base == 8.5')"
 burst_receipt_line="$(wc -l < "$W/burst-ledger.jsonl" | tr -d ' ')"
 burst_dir="$(cat "$W/burst-last")"
