@@ -51,7 +51,7 @@
 # BUS_WAKER_PROC (default /proc; <pid>/cmdline and <pid>/task/*/children are read),
 # BUS_WAKER_BUS_ROOT (default ${XDG_STATE_HOME:-~/.local/state}/himmel/bus, the CLI's root).
 # Node starts per poll cost 0.15 CPU-s each, so `bus unread` runs only when a shell
-# stat (size, mtime, names) of the live log, the cursor and the closed segments differs from
+# stat (size, mtime, names) of the live log, the cursor, the read-by-hand marks (seen/<name>) and the closed segments differs from
 # the stamp of the last numeric answer; that answer is reused while the stamp holds. A
 # missing root or a failed stat means changed: node runs every poll, as before.
 set -uo pipefail
@@ -122,7 +122,7 @@ scan() {
     BUS_STAMP="" INBOX_SIZE=""
     if [ -d "$BUS_ROOT/log" ] && [ -d "$BUS_ROOT/cur" ]; then
         bus_ok=1
-        for f in "$BUS_ROOT/log/$NAME.jsonl" "$BUS_ROOT/log/$NAME".*.jsonl* "$BUS_ROOT/cur/$NAME"; do
+        for f in "$BUS_ROOT/log/$NAME.jsonl" "$BUS_ROOT/log/$NAME".*.jsonl* "$BUS_ROOT/cur/$NAME" "$BUS_ROOT/seen/$NAME"; do
             [ -e "$f" ] && files+=("$f")
         done
         nbus="${#files[@]}"
