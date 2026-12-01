@@ -102,6 +102,11 @@ while [[ $rest =~ $scan_re ]]; do
     m="${BASH_REMATCH[0]}"
     t=$m
     rest="${rest#*"$m"}"
+    case "$m" in
+        ya29.*)
+            seg="${m#ya29.}"; seg="${seg%%ya29.*}"; t="ya29.${seg%%AIzaSy*}"
+            rest="${m#"$t"}$rest" ;;
+    esac
     tail="${m#ghp_HIMMELFIXTURE}"
     [ "$tail" = "$m" ] || rest="$tail$rest"
     long=0
@@ -116,10 +121,7 @@ while [[ $rest =~ $scan_re ]]; do
                case " ${fakes[*]-} " in *" $t "*) ;; *) fakes+=("$t") ;; esac
            fi ;;
     esac
-    case "$m" in
-        AIzaSy*) rest="${m#AIzaSy}$rest" ;;
-        ya29.*) rest="${m#ya29.}$rest" ;;
-    esac
+    case "$m" in AIzaSy*) rest="${m#AIzaSy}$rest" ;; esac
 done
 done
 

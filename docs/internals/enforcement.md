@@ -5619,9 +5619,10 @@ PREVENTION half. It scans the whole hook input as text for the gitleaks GitHub
 shapes (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_` + 36 alphanumerics, `github_pat_` +
 82), Google API keys (`AIzaSy` + 33) and Google OAuth access tokens (the
 `ya29` dot prefix), so a token in `tool_input` (a Write body) counts as much as
-one in the result. The GitHub shapes get their own pass over the whole input,
-and each Google shape rescans the inside of its own matches, so a token glued
-after or inside a Google-shaped run is still found. On a hit it emits `systemMessage` plus `additionalContext` and sends
+one in the result. The GitHub shapes get their own pass over the whole input
+and each Google shape gets another: an `AIzaSy` pass rescans the inside of its
+matches, and an OAuth match ends at the next Google prefix. So a GitHub token
+or a Google token glued after a Google-shaped run is still found. On a hit it emits `systemMessage` plus `additionalContext` and sends
 one Telegram DM through `merge-block-alert.sh`'s sender, naming the tool, the
 token kind and the variable it was assigned to when the text shows one, never
 the value. The alert says LIVE or PLACEHOLDER and shows only the prefix and the
