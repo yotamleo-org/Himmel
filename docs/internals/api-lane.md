@@ -208,9 +208,10 @@ letters, optionally ending in `sub`:
 - **Judge, critic and eval chains require the operator's grant for `sub`.** The fixed station config in the
   account's home must set `api_lane.judge_subscription_fallback_ok` to the JSON boolean `true` (decision 1821).
   An absent, malformed, linked or unreadable config leaves the existing refusal in effect, even with
-  `HIMMEL_API_FALLBACK=on`. With the grant, `sub` alone works without an API account. A mixed chain reaches
+  `HIMMEL_API_FALLBACK=on`. The reader uses the system Node executable. With the grant, `sub` alone works without an API account. A mixed chain reaches
   `sub` only after every named account returns a provider credit or key refusal in order. A local refusal
-  such as a missing API key file ends that chain. The launch record identifies a subscription answer as
+  such as a missing API key file ends that chain. An account skipped for budget can leave later API accounts available,
+  but a skipped account makes the subscription ineligible. The launch record identifies a subscription answer as
   `sub-fallback`. Other kinds may still end their chains in `sub`.
 - **It owns the call's account.** `HIMMEL_API_ACCOUNT` is ignored for the call. Without `sub` the subscription never
   runs, even with `HIMMEL_API_FALLBACK=on` (the alert says `fallback: off (HIMMEL_API_CHAIN allows no subscription
@@ -225,8 +226,8 @@ letters, optionally ending in `sub`:
   refused before any request, and the subscription does not run for that refusal. A chain of `sub` alone makes no
   API call: its subscription run has every API key variable removed, the caller's included.
 - **The walk stops at the first account that answers**, including with an error that is not about credit: the call
-  failed on its own account, not the account's credit, so the next account would fail the same way. Only the end of
-  the chain (every account out of credit or rejected, or a failed call) reaches `sub`.
+  failed on its own account, not the account's credit, so the next account would fail the same way. For other
+  call kinds the end of the chain or a failed call can reach `sub`.
 - **The gates of the failure path still hold.** A critic call requires a chain and station grant to use the
   subscription. A call granted `Edit`, `Write` or `Bash` never replays a run that started. The native usage preflight still
   decides the `sub` step; a lane that is off refuses a chain that names an account (a chain of `sub` alone needs no

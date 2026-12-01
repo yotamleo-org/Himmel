@@ -51,7 +51,7 @@
 #       When the fallback ran, its own exit code replaces any of these.
 set -u
 
-REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+REPO="$(CDPATH='' builtin cd -- "$(command -p dirname "${BASH_SOURCE[0]}")/../.." && builtin pwd -P)"
 CLAUDE_BIN="${HIMMEL_API_CLAUDE_BIN:-claude}"
 # shellcheck source=scripts/lib/llm-backend.sh
 . "$REPO/scripts/lib/llm-backend.sh" || { echo "claude-api: cannot load scripts/lib/llm-backend.sh -- refusing" >&2; exit 2; }
@@ -463,7 +463,7 @@ if [ -n "${HIMMEL_API_CHAIN:-}" ]; then
   if [ -n "$CHAIN_ERR" ]; then NO_FB="the request itself was refused"; refuse "HIMMEL_API_CHAIN $CHAIN_ERR"; fi
   if [ "$CHAIN_SUB" = 1 ]; then
     case "$KIND_SAFE" in judge|critic|eval)
-      if env -u NODE_OPTIONS -u NODE_PATH node "$REPO/scripts/api-lane/station-fallback.mjs" </dev/null >/dev/null 2>&1; then
+      if command -p env -i node "$REPO/scripts/api-lane/station-fallback.mjs" </dev/null >/dev/null 2>&1; then
         STATION_CHAIN=1
       else
         NO_FB="the request itself was refused"
@@ -555,8 +555,7 @@ if [ "$STATION_CHAIN" = 0 ] && [ "$HIMMEL_API_ACCOUNT" = auto ] && llm_backend_a
 fi
 if [ "$HIMMEL_API_ACCOUNT" = auto ]; then
   AUTO_ROUTED=1 REQ_ACCOUNT="$HIMMEL_API_ACCOUNT"
-  if [ "$STATION_CHAIN" = 1 ]; then PICK="$(chain_pick "${ROLE_ACCTS%%,*}")" || PICK="the first configured account has no room"
-  elif [ "$CHAIN_ON" = 1 ]; then PICK="$(chain_pick "$ROLE_ACCTS")" || PICK="the chain has no account with room"
+  if [ "$CHAIN_ON" = 1 ]; then PICK="$(chain_pick "$ROLE_ACCTS")" || PICK="the chain has no account with room"
   else PICK="$(node "$REPO/scripts/lib/api-credit-state.mjs" pick --usd "$BUDGET" ${ROLE_ACCTS:+--only "$ROLE_ACCTS"})"
   fi
   case "$PICK" in *'"verdict":"PROCEED"'*) ;; *) refuse "auto routing: no account has room for the budget ($PICK)" ;; esac
@@ -793,6 +792,18 @@ EXIT_RC="$RC"
 provider_rejection() {
   immune node -e 'try{const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const t=r&&r.is_error===true&&typeof r.result==="string"?r.result.toLowerCase():"";if(t.includes("credit balance is too low"))console.log("exhausted");else if(t.includes("invalid api key"))console.log("key_invalid")}catch{}' "$OUT" 2>/dev/null
 }
+station_provider_refused() {
+  command -p env -i node -e '
+    try {
+      const r = JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"));
+      const credit = /^(?:api error: 400 )?(?:your )?credit balance is too low\b/i;
+      const key = /^(?:api error: 401 )?invalid api key(?:[.!]?$| · fix external api key$)/i;
+      if (r?.type === "result" && r.is_error === true && typeof r.result === "string" &&
+          (credit.test(r.result) || key.test(r.result))) process.exit(0);
+    } catch {}
+    process.exit(1);
+  ' "$OUT" </dev/null >/dev/null 2>&1
+}
 REJECTED=""
 if [ "$RC" -ne 0 ]; then
   # only the error envelope's own result text counts: a denial or tool output elsewhere in the JSON may quote the phrase
@@ -855,21 +866,25 @@ run_rotated_child() {
 }
 
 station_chain_after_rejection() {
-  local account rc tried="$HIMMEL_API_ACCOUNT"
+  local account rc tried="$HIMMEL_API_ACCOUNT" all_rejected=1
+  local rest="${ROLE_ACCTS#*"$HIMMEL_API_ACCOUNT"}"
   local -a accounts
-  IFS=, read -ra accounts <<< "$ROLE_ACCTS"
-  for account in "${accounts[@]:1}"; do
+  station_provider_refused || return 0
+  [ "$HIMMEL_API_ACCOUNT" = "${ROLE_ACCTS%%,*}" ] || all_rejected=0
+  IFS=, read -ra accounts <<< "${rest#,}"
+  for account in ${accounts[@]+"${accounts[@]}"}; do
     [ "$STOPPED" = 0 ] || exit 143
+    if ! chain_pick "$account" strict >/dev/null; then all_rejected=0; continue; fi
     run_rotated_child "$account" "" "${#tried}" >"$OUT"
     rc=$?
-    if [ "$rc" -ne 6 ] || [ -z "$(provider_rejection)" ]; then
+    if [ "$rc" -ne 6 ] || ! station_provider_refused; then
       cat "$OUT"
       exit "$rc"
     fi
     [[ ! ",$ALLOWED_TOOLS," =~ ,(Edit|Write|Bash), ]] || first_request_refused || { cat "$OUT"; exit "$rc"; }
     tried="$tried,$account"
   done
-  STATION_CHAIN_REJECTED=1
+  STATION_CHAIN_REJECTED="$all_rejected"
 }
 
 rotate_to_next_account() {

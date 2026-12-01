@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fixtureNodePath, stationGrant } from './station-fallback.test.mjs';
+import { chainNamesSub, fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const BRIDGE = join(HERE, 'judge-call.sh');
@@ -71,7 +71,7 @@ function fixture() {
   const root = join(dir, 'root');
   mkdirSync(root);
   const pr = nextPr++;
-  const env = { PATH: fixtureNodePath(dir), HOME: dir, TMPDIR: dir, HIMMEL_TMP_ROOT: DISK, USER_SLUG: 'tuser', HANDOVER_DIR: root,
+  const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_TMP_ROOT: DISK, USER_SLUG: 'tuser', HANDOVER_DIR: root,
     HIMMEL_API_CREDIT_CONFIG: p.config, HIMMEL_API_CREDIT_SNAPSHOT: p.snapshot,
     HIMMEL_API_CREDIT_STATE: state, HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'A',
     HIMMEL_API_KEY_ID: 'key-a', ANTHROPIC_API_KEY: DUMMY, HIMMEL_API_CLAUDE_BIN: p.stub,
@@ -85,7 +85,8 @@ function fixture() {
   const args = ['--qid', `q${pr}`, '--pr', String(pr), '--head', HEAD, '--question-file', p.q,
     '--model', 'claude-opus-5-5', '--max-budget-usd', '0.10'];
   const run = (over = args, extra = {}) => {
-    const r = spawnSync('bash', [BRIDGE, ...over], { env: { ...env, ...extra }, encoding: 'utf8' });
+    const entrypoint = chainNamesSub(extra.HIMMEL_API_CHAIN) ? fixtureEntrypoint(dir, 'judge-call.sh') : BRIDGE;
+    const r = spawnSync('bash', [entrypoint, ...over], { env: { ...env, ...extra }, encoding: 'utf8' });
     made.push(join(SCRATCH, `j${pr}`));
     const out = r.stdout.trim();
     return { ...r, art: out && existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : null, artPath: out };

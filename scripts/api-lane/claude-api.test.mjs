@@ -10,7 +10,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { fixtureNodePath, stationGrant } from './station-fallback.test.mjs';
+import { chainNamesSub, fixtureEntrypoint, stationGrant } from './station-fallback.test.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LAUNCH = join(HERE, 'claude-api.sh');
@@ -95,7 +95,7 @@ function fixture() {
   writeFileSync(paths.alert, `#!/bin/bash\n{ echo "type=$TG_NOTIFICATION_TYPE"; echo "msg=$TG_MESSAGE"; echo "repo=$TG_REPO_NAME"; echo "args=$*"; } >> '${paths.alertLog}'\nenv >> '${paths.alertLog}.env'\n[ -z "\${ALERT_TERM_PARENT:-}" ] || kill -TERM "$PPID"\nexit "\${ALERT_RC:-0}"\n`, { mode: 0o700 });
   writeFileSync(paths.ps, '#!/bin/bash\nexit 0\n', { mode: 0o700 });
   const ok = JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 0.012345, result: 'hi' });
-  const env = { PATH: fixtureNodePath(dir), HOME: dir, TMPDIR: dir,
+  const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir,
     HIMMEL_API_CREDIT_CONFIG: paths.config, HIMMEL_API_CREDIT_SNAPSHOT: paths.snapshot,
     HIMMEL_API_CREDIT_STATE: state, HIMMEL_API_LANE: 'on', HIMMEL_API_ACCOUNT: 'A',
     HIMMEL_API_KEY_ID: 'key-a', ANTHROPIC_API_KEY: DUMMY, HIMMEL_API_CLAUDE_BIN: paths.stub,
@@ -1439,8 +1439,12 @@ function keyFiles(f, mode = 0o600) {
   delete env.ANTHROPIC_API_KEY; delete env.HIMMEL_API_KEY_ID;
   return env;
 }
-const launch = (env, extra = {}) => spawnSync('bash', [LAUNCH, '-p', 'say hi', '--model', 'claude-haiku-5-5',
-  '--permission-mode', 'plan', '--max-budget-usd', '0.10'], { env: { ...env, ...extra }, encoding: 'utf8', cwd: HIMMEL_REPO });
+const launch = (env, extra = {}) => {
+  const stationChain = ['judge', 'critic', 'eval'].includes(extra.HIMMEL_API_KIND) && chainNamesSub(extra.HIMMEL_API_CHAIN);
+  const entrypoint = stationChain ? fixtureEntrypoint(env.HOME, 'claude-api.sh') : LAUNCH;
+  return spawnSync('bash', [entrypoint, '-p', 'say hi', '--model', 'claude-haiku-5-5',
+    '--permission-mode', 'plan', '--max-budget-usd', '0.10'], { env: { ...env, ...extra }, encoding: 'utf8', cwd: HIMMEL_REPO });
+};
 
 test('with no key in the caller env the launcher reads key-<account>.env beside the ledger, child env only', () => {
   const f = fixture();
@@ -2749,4 +2753,43 @@ test('operator opt-in does not let a mixed chain reach sub on a local refusal', 
     assert.deepEqual(keysUsed(f), missing === 'A' ? [] : ['AAAA']);
     assert.equal(fbCalls(f), 0);
   }
+});
+
+test('a caller-controlled node on PATH cannot grant subscription fallback', () => {
+  const f = fixture();
+  native(f, 10);
+  const bin = join(f.dir, 'path-override');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'node'), `#!/bin/bash\ncase "$1" in */station-fallback.mjs) exit 0 ;; esac\nexec "${process.execPath}" "$@"\n`, { mode: 0o700 });
+  const r = chain(f, 'sub', { PATH: `${bin}:${f.env.PATH}`, HIMMEL_API_KIND: 'judge', ...FB_ON, STUB_FB_OUT: FB_OK });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /refused: HIMMEL_API_CHAIN names sub/);
+  assert.equal(fbCalls(f), 0);
+});
+
+test('operator opt-in keeps later API accounts available when an earlier account has no budget room', () => {
+  for (const rejected of [false, true]) {
+    const f = fixture();
+    stationGrant(f.dir);
+    native(f, 10);
+    f.config.enforce_budget = true;
+    f.config.accounts.A.cap_usd = '0.05';
+    f.save();
+    const r = chain(f, 'A,B,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined,
+      STUB_DEAD_TAILS: rejected ? 'BBBB' : '', STUB_DEAD_OUT: DEAD, STUB_FB_OUT: FB_OK });
+    assert.equal(r.status, rejected ? 6 : 0, r.stderr);
+    assert.deepEqual(keysUsed(f), ['BBBB']);
+    assert.equal(fbCalls(f), 0);
+  }
+});
+
+test('operator opt-in does not treat an unrelated failure quoting a provider refusal as a rejection', () => {
+  const f = fixture();
+  stationGrant(f.dir);
+  native(f, 10);
+  const r = chain(f, 'A,sub', { HIMMEL_API_KIND: 'judge', HIMMEL_API_FALLBACK: undefined, STUB_RC: '1',
+    STUB_OUT: JSON.stringify({ type: 'result', is_error: true, result: 'Tool output included "Invalid API key".' }),
+    STUB_FB_OUT: FB_OK });
+  assert.notEqual(r.status, 0, r.stderr);
+  assert.equal(fbCalls(f), 0);
 });

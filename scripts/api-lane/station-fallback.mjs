@@ -1,23 +1,23 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from 'node:fs';
 import { userInfo } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const STATION_CONFIG = '.himmel/config.json';
 const MAX_CONFIG_BYTES = 4 * 1024 * 1024;
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const sameFile = (a, b) => a.dev === b.dev && a.ino === b.ino;
 
-function stationGranted() {
+export function stationGranted(home, uid) {
   let fd;
   try {
-    const home = userInfo().homedir;
     if (!isAbsolute(home)) return false;
     const config = join(home, STATION_CONFIG);
     const dir = dirname(config);
     const dirStat = lstatSync(dir);
-    if (!dirStat.isDirectory()) return false;
+    if (!dirStat.isDirectory() || dirStat.uid !== uid || (dirStat.mode & 0o022) !== 0) return false;
     const fileStat = lstatSync(config);
-    if (!fileStat.isFile() || fileStat.nlink !== 1) return false;
+    if (!fileStat.isFile() || fileStat.nlink !== 1 || fileStat.uid !== uid || (fileStat.mode & 0o022) !== 0) return false;
     fd = openSync(config, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     const opened = fstatSync(fd);
     if (!opened.isFile() || opened.nlink !== 1 || !sameFile(fileStat, opened) || opened.size > MAX_CONFIG_BYTES) {
@@ -45,4 +45,12 @@ function stationGranted() {
   }
 }
 
-process.exitCode = stationGranted() ? 0 : 1;
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exitCode = 1;
+  try {
+    const { homedir, uid } = userInfo();
+    if (stationGranted(homedir, uid)) process.exitCode = 0;
+  } catch {
+    process.exitCode = 1;
+  }
+}
