@@ -401,7 +401,10 @@ mkdir -p "$WORK/handovers-ambient" "$WORK/handovers-x"
 GB2D="$WORK/handovers-x/u/gbr2"
 t="$(HANDOVER_DIR="$WORK/handovers-ambient" gbrgo "$WORK/gbr.json" "$GB2D" "$WORK/handovers-x")"; rc=$?
 g2="$(brief_tok "$GB2D/$GBRS")"
-{ [ "$rc" = 0 ] && [ -n "$g2" ] && [ "$(rec_of "$WORK/handovers-x" current "$GB2D/$GBRS")" = "$g2" ]; } && pass "GBR2: the mint reads --handover-root, not the ambient HANDOVER_DIR" || fail "GBR2: rc=$rc brief='$g2': $t"
+for gbrroot in "$WORK/handovers-x" "$WORK/handovers-ambient"; do
+    { [ "$rc" = 0 ] && [ -n "$g2" ] && [ "$(rec_of "$gbrroot" current "$GB2D/$GBRS")" = "$g2" ]; } && pass "GBR2: brief equals current under $gbrroot" || fail "GBR2: root=$gbrroot rc=$rc brief='$g2': $t"
+done
+{ [ -n "$g2" ] && [ "$(unset HANDOVER_DIR; bash "$HERE/worker-token.sh" current "$GB2D/$GBRS" 2>/dev/null)" = "$g2" ]; } && pass "GBR2: brief equals current with root unset" || fail "GBR2: unset root differs from brief"
 GB3D="$WORK/gbr3-outside"
 t="$(gbrgo "$WORK/gbr.json" "$GB3D" "$WORK/handovers")"; rc=$?
 g3="$(brief_tok "$GB3D/$GBRS")"

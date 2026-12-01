@@ -795,4 +795,67 @@ WAITING_THREADS_PROJECT='echo /x/himmel' T3_SEND_BIN="$WORK/sentinel/t3" bash "$
 check "(R6 control) a bucket named like the project reaches the T3 call" "yes" "$([ -e "$WORK/sentinel/called" ] && echo yes || echo no)"
 unset RELAY_BATCH_T3_TIMEOUT
 
+ROOT11="$HANDOVER_DIR"
+OTHER11="$WORK/other-root"; mkdir -p "$OTHER11"
+# shellcheck source=scripts/lib/go-gate.sh
+. "$HERE/../../lib/go-gate.sh"
+v1row11() {
+    local k; k="$(go_msg_mac himmel-retask-keyid-v1 -)" || return 1
+    jq -cn --arg s "$RSTEM" --arg k "${k:0:8}" --argjson g "$1" --arg kind "$2" --arg to "$3" \
+        '{v:1,stem:$s,gen:$g,event:"mint",kind:$kind,prefix:"A-N1",to:$to,keyid:$k}'
+}
+for lane11 in native claudex; do
+    for fresh11 in no yes; do
+        rbfix "$lane11" @record; t1="$(recmint)"
+        args11=(); [ "$fresh11" = no ] || args11=(--fresh N1)
+        o="$(HANDOVER_DIR="$OTHER11" rbrun "" "${args11[@]}")"; rc=$?
+        check "RB11: $lane11 fresh=$fresh11 relay succeeds under another root" 0 "$rc"
+        expected11="$t1"; current11="$t1"
+        if [ "$fresh11" = yes ]; then
+            current11="$(HANDOVER_DIR="$OTHER11" bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+            expected11="$t1 $current11"
+        fi
+        if [ "$lane11" = native ]; then
+            check "RB11: native fresh=$fresh11 quotes held and offered tokens" "$expected11" "$(quoted "$o")"
+        else
+            check "RB11: claudex fresh=$fresh11 authenticates with held token" 1 "$(grep -c -- "--token $t1 --doc $RLEG" "$WORK/send.log")"
+            [ "$fresh11" = no ] || check "RB11: claudex includes offered token" 1 "$(grep -cF -- "$current11" "$WORK/send.log")"
+        fi
+        printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
+        for root11 in "$ROOT11" "$OTHER11"; do check "RB11: $lane11 fresh=$fresh11 quote-back equals current under $root11" "$current11" "$(HANDOVER_DIR="$root11" bash "$WT" current "$RLEG" 2>/dev/null)"; done
+        check "RB11: $lane11 fresh=$fresh11 quote-back equals unset current" "$current11" "$(unset HANDOVER_DIR; bash "$WT" current "$RLEG" 2>/dev/null)"
+    done
+done
+for lane11 in native claudex; do
+    rbfix "$lane11" @record; recmint >/dev/null
+    v1row11 1 dispatch - > "$(find "$RDIR" -name '*.jsonl')"
+    h11="$(go_msg_mac himmel-retask-v1 "${RDIR#"$ROOT11"/}/$RSTEM|1")"; t1="A-N1-${h11:0:8}"
+    brief_doc "$t1"
+    o="$(HANDOVER_DIR="$OTHER11" rbrun "" --fresh N1)"
+    t2="$(HANDOVER_DIR="$OTHER11" bash "$WT" rotate "$RLEG" --to "$SUCC" 2>/dev/null)"
+    if [ "$lane11" = native ]; then check "RB11: v1 held_unknown quotes held and fresh" "$t1 $t2" "$(quoted "$o")"
+    else check "RB11: v1 claudex held_unknown authenticates with held token" 1 "$(grep -c -- "--token $t1 --doc $RLEG" "$WORK/send.log")"; fi
+    printf -- '- 10:05 SUCCESSION accepted: %s replaces %s\n' "$SUCC" "$RBC" >> "$RLEG"
+    for root11 in "$ROOT11" "$OTHER11"; do check "RB11: healed $lane11 current under $root11" "$t2" "$(HANDOVER_DIR="$root11" bash "$WT" current "$RLEG" 2>/dev/null)"; done
+    check "RB11: healed $lane11 unset current" "$t2" "$(unset HANDOVER_DIR; bash "$WT" current "$RLEG" 2>/dev/null)"
+done
+for console11 in "$ROOT11" "$OTHER11"; do
+    rbfix native @record; recmint >/dev/null
+    v1row11 1 dispatch - > "$(find "$RDIR" -name '*.jsonl')"
+    v1row11 2 rotate previous-chief >> "$(find "$RDIR" -name '*.jsonl')"
+    h11="$(go_msg_mac himmel-retask-v1 "${RDIR#"$ROOT11"/}/$RSTEM|2")"; held11="A-N1-${h11:0:8}"
+    brief_doc "$held11"
+    printf -- '- 10:00 SUCCESSION accepted: previous-chief replaces X\n' >> "$RLEG"
+    o="$(HANDOVER_DIR="$console11" rbrun "" --fresh N1)"
+    quoted11="$(quoted "$o")"; auth11="${quoted11%% *}"
+    if [ "$console11" = "$ROOT11" ]; then
+        check "RB11: v1 gen2 issuing form quotes held token" "$held11" "$auth11"
+        fresh11="${quoted11##* }"
+        printf -- '- 10:05 SUCCESSION accepted: %s replaces previous-chief\n' "$SUCC" >> "$RLEG"
+        check "RB11: v1 gen2 heals after authenticated relay" "$fresh11" "$(HANDOVER_DIR="$OTHER11" bash "$WT" current "$RLEG" 2>/dev/null)"
+    else
+        check "RB11: v1 gen2 under another form still differs from held token" yes "$([ -n "$auth11" ] && [ "$auth11" != "$held11" ] && echo yes)"
+    fi
+done
+
 if [ "$fails" -eq 0 ]; then echo "ALL PASS"; else echo "$fails FAILED"; exit 1; fi

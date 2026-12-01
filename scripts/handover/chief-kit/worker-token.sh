@@ -4,12 +4,12 @@
 # being the worker doc's directory. The record holds generations only, never a token
 # or a digest of one: the token of generation g is <dispatch prefix>-<8 hex of
 # go_msg_mac himmel-retask-v1 "<bucket key>/<doc stem>|<g>"> under the chief's GO key.
-# The bucket key is the bucket's path under the handover root ($HANDOVER_DIR as the
-# caller passes it), or its absolute path when it is outside the root.
+# A v:2 generation uses the bucket's physical absolute path, independent of
+# HANDOVER_DIR. A v:1 generation keeps the caller-root-relative key until rotation.
 #
 #   mint <doc> <prefix>   gen 1, current at once (the brief delivers it). Repeats the
-#                         token, writing nothing, while that row is the stem's only one
-#                         and the doc does not exist yet; any other history is refused
+#                         token while only its dispatch (with its v:2 fence) exists
+#                         and the doc is absent; completes a matching lone fence
 #   rotate <doc> --to <S> the next generation, pending until the worker's handshake
 #                         bullet names chief S; prints its token
 #   current <doc>         the current token
@@ -23,7 +23,8 @@
 # (lib/succession-bullet.sh succession_names). One flock covers each read and append.
 # State: ok, none (no rows), keymismatch (minted under another key, or no key; only
 # mint ever creates one), bad (the record, the key, the worker doc or the tools cannot
-# be read; only a provably absent directory, key or doc reads as absent).
+# be read, a generation has mixed mint versions, or a confirm has no mint;
+# only a provably absent directory, key or doc reads as absent).
 #
 # Exit: 0 ok; 1 none or keymismatch; 2 usage; 3 refused in a worker or relay;
 # 4 refused transition; 6 bad; 96 the chokepoint seam guard refused or is missing.
@@ -100,13 +101,16 @@ if [ -z "$bucket" ]; then
         *) die 1 "no record for $stem (its directory does not exist)" ;;
     esac
 fi
-root="$(handover_root)" || die 6 "cannot resolve the handover root"
-root="$(cd "$root" 2>/dev/null && pwd -P)" || die 6 "cannot enter the handover root"  # swallow-ok: a failed cd exits 6 with its own line
-case "$bucket" in
-    "$root") bkey=. ;;
-    "$root"/*) bkey="${bucket#"$root"/}" ;;
-    *) bkey="$bucket" ;;
-esac
+legacy_key() {
+    local root
+    root="$(handover_root)" || die 6 "cannot resolve the handover root"
+    root="$(cd "$root" 2>/dev/null && pwd -P)" || die 6 "cannot enter the handover root"  # swallow-ok: a failed cd exits 6 with its own line
+    case "$bucket" in
+        "$root") printf '.' ;;
+        "$root"/*) printf '%s' "${bucket#"$root"/}" ;;
+        *) printf '%s' "$bucket" ;;
+    esac
+}
 rec="$bucket/worker-tokens.jsonl"
 
 REC_IO='
@@ -141,8 +145,15 @@ key_id() {
     h="$(go_msg_mac himmel-retask-keyid-v1 "-")" || return 1
     printf '%s' "${h:0:8}"
 }
+version() {
+    case " $v2 " in *" $1 "*) printf 2; return ;; esac
+    case " $v1 " in *" $1 "*) printf 1; return ;; esac
+    return 1
+}
 token() {
-    local h
+    local h v bkey="$bucket"
+    v="$(version "$1")" || return 1
+    if [ "$v" = 1 ]; then bkey="$(legacy_key)" || return 1; fi
     h="$(go_msg_mac himmel-retask-v1 "$bkey/$stem|$1")" || return 1
     printf '%s-%s\n' "$2" "${h:0:8}"
 }
@@ -154,13 +165,14 @@ fi
 kid="$(key_id)" || kid=""
 
 nrows=0; cur=""; pend=""; pto=""; maxg=0; dprefix=""; mkid=""; first=""; rotations=""; minted=""; bad=0
+v1=""; v2=""; second=""; fenced=0
 parsed=""
 if ! absent "$rec"; then
     if body="$(rec_io read "$rec")"; then
         # shellcheck disable=SC2016  # a jq program, not shell
         parsed="$(printf '%s' "${body:+$body$'\n'}" | jq -Rrn --arg s "$stem" '
             def name: type == "string" and test("^[A-Za-z0-9_.-]+$");
-            def okrow: type == "object" and .v == 1 and (.stem | type) == "string"
+            def okrow: type == "object" and (.v == 1 or .v == 2) and (.stem | type) == "string"
                 and (.gen | type) == "number" and .gen >= 1 and .gen == (.gen | floor)
                 and (.keyid | type) == "string" and (.keyid | test("^[0-9a-f]{8}$"))
                 and (.event == "confirm" or .event == "set"
@@ -171,21 +183,31 @@ if ! absent "$rec"; then
             | (.value | try fromjson catch null) as $o
             | if ($o | okrow) | not then "torn \($n)"
               elif $o.stem != $s then empty
-              elif $o.event == "mint" then "mint \($o.gen) \($o.kind) \($o.prefix) \($o.to) \($o.keyid)"
-              else "\($o.event) \($o.gen) - - - \($o.keyid)" end')" || bad=1
+              elif $o.event == "mint" then "mint \($o.gen) \($o.kind) \($o.prefix) \($o.to) \($o.keyid) \($o.v)"
+              else "\($o.event) \($o.gen) - \(if ($o.prefix | name) then $o.prefix else "-" end) - \($o.keyid) \($o.v)" end')" || bad=1
     else
         bad=1
     fi
 fi
-while read -r ev g kind pfx rto rkid; do
+while read -r ev g kind pfx rto rkid v; do
     case "$ev" in
         '') continue ;;
         torn) echo "worker-token: skipping line $g of $rec: it does not parse" >&2; continue ;;
     esac
     nrows=$((nrows + 1))
-    [ -n "$first" ] || first="$ev $g $kind $pfx $rkid"
+    if [ "$nrows" -eq 1 ]; then
+        first="$ev $g $kind $pfx $rkid $v"
+        if [ "$ev" = confirm ] && [ "$g" = 1 ] && [ "$v" = 1 ] && [ "$pfx" != - ]; then fenced=1; fi
+    elif [ "$nrows" -eq 2 ]; then second="$ev $g $kind $pfx $rkid $v"; fi
     case "$ev" in
         mint)
+            if [ "$v" = 1 ]; then
+                case " $v2 " in *" $g "*) bad=1 ;; esac
+                v1="$v1 $g"
+            else
+                case " $v1 " in *" $g "*) bad=1 ;; esac
+                v2="$v2 $g"
+            fi
             mkid="$rkid"
             [ "$g" -le "$maxg" ] || maxg="$g"
             minted="$minted$g $pfx $rkid
@@ -224,15 +246,30 @@ append() {
 }
 
 if [ "$sub" = mint ]; then
+    if [ "$bad" -eq 0 ] && [ "$fenced" -eq 1 ] && [ -z "$minted" ]; then
+        if [ "$nrows" -eq 1 ] && [ "$first" = "confirm 1 - $prefix $kid 1" ] && absent "$doc"; then
+            v2="1"
+            out="$(print_token 1 "$prefix")" || exit 6
+            # shellcheck disable=SC2016
+            append '{v:2, stem:$s, gen:1, event:"mint", kind:"dispatch", prefix:$p, to:"-", keyid:$k, at:$at}' --arg p "$prefix"
+            printf '%s\n' "$out"
+            exit 0
+        fi
+        die 4 "$stem has an incomplete dispatch that does not match this mint"
+    fi
     [ "$state" != bad ] || die 6 "the record is unreadable: $rec"
     if [ "$nrows" -eq 0 ]; then
+        v2="1"
         out="$(print_token 1 "$prefix")" || exit 6
         # shellcheck disable=SC2016
-        append '{v:1, stem:$s, gen:1, event:"mint", kind:"dispatch", prefix:$p, to:"-", keyid:$k, at:$at}' --arg p "$prefix"
+        append '{v:1, stem:$s, gen:1, event:"confirm", prefix:$p, keyid:$k, at:$at},
+                {v:2, stem:$s, gen:1, event:"mint", kind:"dispatch", prefix:$p, to:"-", keyid:$k, at:$at}' --arg p "$prefix"
         printf '%s\n' "$out"
         exit 0
     fi
-    if [ "$nrows" -eq 1 ] && [ "$first" = "mint 1 dispatch $prefix $kid" ] && absent "$doc"; then
+    if { { [ "$nrows" -eq 1 ] && [ "$first" = "mint 1 dispatch $prefix $kid 1" ]; } \
+        || { [ "$nrows" -eq 2 ] && [ "$first" = "confirm 1 - $prefix $kid 1" ] \
+            && [ "$second" = "mint 1 dispatch $prefix $kid 2" ]; }; } && absent "$doc"; then
         print_token 1 "$prefix"
         exit 0
     fi
@@ -257,7 +294,7 @@ $rotations
 EOF
     if [ -n "$pick" ]; then
         # shellcheck disable=SC2016
-        append '{v:1, stem:$s, gen:$g, event:"confirm", keyid:$k, at:$at}' --argjson g "$pick"
+        append '{v:$v, stem:$s, gen:$g, event:"confirm", keyid:$k, at:$at}' --argjson g "$pick" --argjson v "$(version "$pick")"
         cur="$pick"
         if [ "$pend" = "$pick" ]; then pend=""; pto=""; fi
     fi
@@ -294,9 +331,10 @@ EOF
             exit 0
         fi
         next=$((maxg + 1))
+        v2="$v2 $next"
         out="$(print_token "$next" "$dprefix")" || exit 6
         # shellcheck disable=SC2016
-        append '{v:1, stem:$s, gen:$g, event:"mint", kind:"rotate", prefix:$p, to:$t, keyid:$k, at:$at}' \
+        append '{v:2, stem:$s, gen:$g, event:"mint", kind:"rotate", prefix:$p, to:$t, keyid:$k, at:$at}' \
             --argjson g "$next" --arg p "$dprefix" --arg t "$to"
         printf '%s\n' "$out" ;;
     set)
@@ -309,6 +347,6 @@ $minted
 EOF
         [ "$found" -eq 1 ] || die 4 "generation $want of $stem was never minted under the present key"
         # shellcheck disable=SC2016
-        append '{v:1, stem:$s, gen:$g, event:"set", by:$by, keyid:$k, at:$at}' \
-            --argjson g "$want" --arg by "${HIMMEL_BUS_NAME:--}" ;;
+        append '{v:$v, stem:$s, gen:$g, event:"set", by:$by, keyid:$k, at:$at}' \
+            --argjson g "$want" --argjson v "$(version "$want")" --arg by "${HIMMEL_BUS_NAME:--}" ;;
 esac

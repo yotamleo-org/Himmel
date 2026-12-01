@@ -511,8 +511,19 @@ printf '# t\n\n> %s\n\n## Results\n' "$(RETASK CJ-N45-stale)" > "$D45"
 ROOT45="$HANDOVER_DIR"
 GB4=$( . "$HERE/go-deliver.sh" || exit 9; HANDOVER_DIR="$ROOT45/b4" gd_worker_token "$tmp/chief-rec.md" N45 "$D45" "$ROOT45" )
 GB4c=$( . "$HERE/go-deliver.sh" || exit 9; HANDOVER_DIR="$ROOT45/b4" gd_worker_token "$tmp/chief-rec.md" N45 "$D45" )
-check "11407 GB4 the caller's root, not an inherited HANDOVER_DIR, keys the record token" "$GB4|$([ -n "$REC45" ] && echo minted)" "$REC45|minted"
-check "11407 GB4c control: under another inherited root the same record derives another token" "$([ -n "$GB4c" ] && [ "$GB4c" != "$REC45" ] && echo differs)" "differs"
+check "GB4: the record token equals the dispatch token" "$GB4|$([ -n "$REC45" ] && echo minted)" "$REC45|minted"
+check "GB4d: a new dispatch has one token with and without the caller root" "$GB4|$GB4c" "$REC45|$REC45"
+v1row4() {
+    local k; k="$(go_msg_mac himmel-retask-keyid-v1 -)" || return 1
+    jq -cn --arg s "${D45##*/}" --arg k "${k:0:8}" \
+        '{v:1,stem:($s|rtrimstr(".md")),gen:1,event:"mint",kind:"dispatch",prefix:"CJ-N45",to:"-",keyid:$k}'
+}
+v1row4 > "$(find "$ROOT45/b4" -name '*.jsonl')"
+legacy45="$(go_msg_mac himmel-retask-v1 'b4/wk-9245-N45-root-2026-11-25|1')"; legacy45="CJ-N45-${legacy45:0:8}"
+GB4=$( . "$HERE/go-deliver.sh" || exit 9; HANDOVER_DIR="$ROOT45/b4" gd_worker_token "$tmp/chief-rec.md" N45 "$D45" "$ROOT45" )
+GB4c=$( . "$HERE/go-deliver.sh" || exit 9; HANDOVER_DIR="$ROOT45/b4" gd_worker_token "$tmp/chief-rec.md" N45 "$D45" )
+check "GB4c: v1 still uses the caller's root" "$GB4" "$legacy45"
+check "GB4c: v1 under another inherited root still differs" "$([ -n "$GB4c" ] && [ "$GB4c" != "$legacy45" ] && echo differs)" differs
 SPY5="$tmp/m5/scripts/handover/chief-kit"
 mkdir -p "$SPY5"; ln -s "$HERE/../../lib" "$tmp/m5/scripts/lib"; ln -s "$HERE/../../cr" "$tmp/m5/scripts/cr"
 for f in "$HERE"/*.sh; do [ "$(basename "$f")" = go-deliver.sh ] || ln -s "$f" "$SPY5/$(basename "$f")"; done
