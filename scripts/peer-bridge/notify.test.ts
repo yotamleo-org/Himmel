@@ -156,6 +156,6 @@ test("pair-result and pair-alert render their lines", () => {
 
 test("a group-hint renders the one fixed line, and a bad peer does not render", () => {
   const rec = { kind: "notify", type: "group-hint", peer: "example", ts: 1 } as NotifyRec;
-  expect(renderNotify(rec, ROOT)).toEqual({ text: "this group is bot-only; talk to me here" });
+  expect(renderNotify(rec, ROOT)).toEqual({ text: "this group is bot-only; talk to your operator bot instead" });
   expect(() => renderNotify({ ...rec, peer: "Evil Peer" }, ROOT)).toThrow();
 });

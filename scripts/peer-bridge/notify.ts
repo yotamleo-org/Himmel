@@ -137,7 +137,7 @@ export function renderNotify(rec: NotifyRec, himmelRoot: string): { text: string
     case "pair-alert":
       return { text: `peer ${rec.peer} · two different keys were offered for ${rec.peer} within 30 minutes; nothing was trusted; pair at the terminal with the fingerprint their operator reads to you` };
     case "group-hint":
-      return { text: "this group is bot-only; talk to me here" };
+      return { text: "this group is bot-only; talk to your operator bot instead" };
     default:
       throw new Error("notify: unknown type");
   }
