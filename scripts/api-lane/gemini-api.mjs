@@ -22,9 +22,10 @@
 // The spend is bounded before the request: maxOutputTokens (thinking tokens count toward it) is derived from the
 //        budget, the model's output price and an upper bound of the input size, so a call cannot cost more than
 //        --max-budget-usd. Cached input (implicit caching) is billed at the cached rate, thinking tokens as output.
-// Exit:  0 the response completed; 1 the call failed or the response was incomplete (cost settled where known);
-//        2 a refusal before any request; 6 the account's key was rejected;
-//        124 the call timed out (cost unknown, the reservation is marked unknown).
+// Exit:  0 the response completed; 1 the call failed, the response was incomplete, or ledger settlement failed after
+//        printing the result (cost settled where known); 2 a refusal before any request; 6 the account's key was
+//        rejected; 124 the call timed out (cost unknown, the reservation is marked unknown).
+import { execFileSync } from 'node:child_process';
 import { closeSync, constants as fsConstants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, readlinkSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
@@ -177,15 +178,23 @@ export function redact(text, key) {
 export const oneLine = (text, key) => redact(text, key).replace(/\s+/g, ' ').trim().slice(0, 200);
 
 function stripTrailingSlash(raw) {
-  const s = String(raw).replace(/\/+$/, '');
-  return s || '/';
+  const s = String(raw);
+  if (!s) return '/';
+  let end = s.length;
+  while (end > 1 && s.charCodeAt(end - 1) === 47) end -= 1;
+  return end === s.length ? s : s.slice(0, end);
 }
 function normListEntry(raw) {
-  const folded = String(raw).trim().replace(/\\/g, '/').replace(/\/+$/, '');
-  return folded || '/';
+  return stripTrailingSlash(String(raw).trim().replace(/\\/g, '/'));
 }
-function expandTilde(raw, env) {
-  return raw.startsWith('~/') && env.HOME ? `${stripTrailingSlash(env.HOME)}/${raw.slice(2)}` : raw;
+function expandHome(raw, env) {
+  const home = env.HOME ? stripTrailingSlash(env.HOME) : '';
+  if (!home) return raw;
+  if (raw.startsWith('@~/')) return `${home}/${raw.slice(3)}`;
+  if (raw.startsWith('~/')) return `${home}/${raw.slice(2)}`;
+  if (raw.startsWith('$HOME/')) return `${home}/${raw.slice(6)}`;
+  if (raw.startsWith('${HOME}/')) return `${home}/${raw.slice(8)}`;
+  return raw;
 }
 const nativeRealpath = (p) => (realpathSync.native ? realpathSync.native(p) : realpathSync(p));
 function canonPath(p) {
@@ -253,11 +262,74 @@ const pathUnder = (p, root) => root === '/' || p === root || p.startsWith(`${roo
 function hasSalusMarker(p) {
   let d = p;
   for (;;) {
-    if (existsSync(join(d, '.salus'))) return true;
+    if (existsSync(join(d, '.salus')) || existsSync(join(d, '.salus-profile'))) return true;
     const up = dirname(d);
     if (up === d) return false;
     d = up;
   }
+}
+
+function hasSalusTag(text) {
+  const len = text.length;
+  let i = 0;
+  while (i < len) {
+    while (i < len) {
+      const c = text.charCodeAt(i);
+      if (c === 32 || c === 9 || c === 13 || c === 11 || c === 12) i += 1;
+      else break;
+    }
+    const rem = len - i;
+    let keyLen = 0;
+    if (rem >= 4 && text.slice(i, i + 4).toLowerCase() === 'repo') keyLen = 4;
+    else if (rem >= 6 && text.slice(i, i + 6).toLowerCase() === 'corpus') keyLen = 6;
+    if (keyLen > 0) {
+      let k = i + keyLen;
+      while (k < len && (text.charCodeAt(k) === 32 || text.charCodeAt(k) === 9)) k += 1;
+      if (k < len && text.charCodeAt(k) === 58) {
+        k += 1;
+        while (k < len && (text.charCodeAt(k) === 32 || text.charCodeAt(k) === 9)) k += 1;
+        if (k < len && (text.charCodeAt(k) === 34 || text.charCodeAt(k) === 39)) k += 1;
+        if (len - k >= 5 && text.slice(k, k + 5).toLowerCase() === 'salus') {
+          k += 5;
+          if (k < len && (text.charCodeAt(k) === 34 || text.charCodeAt(k) === 39)) k += 1;
+          if (k === len) return true;
+          const nc = text.charCodeAt(k);
+          if (nc === 10 || nc === 13 || nc === 32 || nc === 9 || nc === 11 || nc === 12) return true;
+        }
+      }
+    }
+    const nl = text.indexOf('\n', i);
+    if (nl < 0) break;
+    i = nl + 1;
+  }
+  return false;
+}
+
+function hasSalusSegment(text) {
+  let pos = 0;
+  for (;;) {
+    const idx = text.indexOf('/.salus', pos);
+    if (idx < 0) return false;
+    const end = text.startsWith('-profile', idx + 7) ? idx + 15 : idx + 7;
+    if (end === text.length) return true;
+    const c = text.charCodeAt(end);
+    if (c === 47 || c === 32 || c === 9 || c === 10 || c === 13 || c === 34 || c === 39 || c === 96
+      || c === 41 || c === 44 || c === 58 || c === 59 || c === 93 || c === 125
+      || (c === 92 && end + 1 < text.length && (text.charCodeAt(end + 1) === 110 || text.charCodeAt(end + 1) === 116 || text.charCodeAt(end + 1) === 114))) {
+      return true;
+    }
+    pos = idx + 7;
+  }
+}
+
+function trimTrailingPunct(s) {
+  let end = s.length;
+  while (end > 0) {
+    const c = s.charCodeAt(end - 1);
+    if (c === 46 || c === 58 || c === 59 || c === 41) end -= 1;
+    else break;
+  }
+  return end === s.length ? s : s.slice(0, end);
 }
 
 function collectPhiRoots(env) {
@@ -272,7 +344,7 @@ function collectPhiRoots(env) {
       for (const rawLine of content.split('\n')) {
         const line = rawLine.trim();
         if (!line || line.startsWith('#')) continue;
-        const expanded = expandTilde(line, env);
+        const expanded = expandHome(line, env);
         const rawEntry = stripTrailingSlash(expanded);
         const foldedEntry = normListEntry(expanded);
         roots.add(rawEntry);
@@ -285,10 +357,57 @@ function collectPhiRoots(env) {
   return [...roots];
 }
 
-function rootPair(raw) {
-  if (!raw) return null;
-  const n = stripTrailingSlash(raw);
-  return { raw: n, real: canonPath(n) };
+function resolveGuardRoots(env) {
+  const libDir = resolve(HERE, '../lib');
+  const script = [
+    'set -u',
+    'cd "$1" || exit 11',
+    '. ./load-dotenv.sh || exit 12',
+    'dotenv_file="$(_load_dotenv_envfile)"',
+    'if [ -n "$dotenv_file" ] && [ -e "$dotenv_file" ] && [ ! -r "$dotenv_file" ]; then echo "dotenv is unreadable" >&2; exit 13; fi',
+    'load_dotenv LUNA_VAULT LUNA_VAULT_PATH HANDOVER_DIR >/dev/null 2>&1 || exit 14',
+    '. ./handover-path.sh || exit 15',
+    '. ./vault-resolve.sh || exit 16',
+    'hd=""',
+    'if [ -n "${HANDOVER_DIR:-}" ]; then hd="$(handover_root 2>/dev/null)" || { echo "handover root cannot be resolved" >&2; exit 21; }; else hd="$(handover_root 2>/dev/null || true)"; fi',
+    'if [ -n "$hd" ]; then hreal="$(cd -P "$hd" 2>/dev/null && pwd -P)" || { echo "handover root cannot be resolved" >&2; exit 21; }; printf "H\\t%s\\t%s\\n" "$hd" "$hreal"; fi',
+    'for v in "${LUNA_VAULT:-}" "${LUNA_VAULT_PATH:-}"; do',
+    '  [ -n "$v" ] || continue',
+    '  case "$v" in "~/"*) [ -n "${HOME:-}" ] && v="${HOME%/}/${v#~/}" ;; esac',
+    '  lreal="$(cd -P "$v" 2>/dev/null && pwd -P)" || { echo "luna root cannot be resolved" >&2; exit 22; }',
+    '  printf "L\\t%s\\t%s\\n" "$v" "$lreal"',
+    'done',
+    'vdef="$(LUNA_VAULT_PATH="" resolve_vault_root "" "${HOME:-}/.claude/luna-vaults.json" 2>/dev/null)" || { echo "luna root cannot be resolved" >&2; exit 22; }',
+    'if [ -n "$vdef" ]; then',
+    '  case "$vdef" in "~/"*) [ -n "${HOME:-}" ] && vdef="${HOME%/}/${vdef#~/}" ;; esac',
+    '  vreal="$(cd -P "$vdef" 2>/dev/null && pwd -P)" || { echo "luna root cannot be resolved" >&2; exit 22; }',
+    '  printf "L\\t%s\\t%s\\n" "$vdef" "$vreal"',
+    'fi',
+  ].join('\n');
+  let outText;
+  try {
+    outText = execFileSync('bash', ['-c', script, 'gemini-roots', libDir], {
+      env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  } catch (e) {
+    const msg = String(e?.stderr ?? '').trim().split('\n')[0] || 'cannot resolve luna/handover roots';
+    refuse(`egress: ${msg}`);
+  }
+  const seen = new Set();
+  const lunaRoots = [];
+  const handoverRoots = [];
+  for (const line of outText.split('\n')) {
+    if (!line) continue;
+    const [kind, raw, real] = line.split('\t');
+    if (!raw || !real) continue;
+    const pair = { raw: stripTrailingSlash(raw), real: stripTrailingSlash(real) };
+    const key = `${kind}\0${pair.raw}\0${pair.real}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (kind === 'L') lunaRoots.push(pair);
+    else if (kind === 'H') handoverRoots.push(pair);
+  }
+  return { lunaRoots, handoverRoots };
 }
 
 export function checkEgress({ corpus, purpose, provider, texts, files = [], env = process.env }) {
@@ -307,12 +426,13 @@ export function checkEgress({ corpus, purpose, provider, texts, files = [], env 
   checkCell(corpus);
 
   const phiRoots = collectPhiRoots(env);
-  const luna = rootPair(env.LUNA_VAULT || env.LUNA_VAULT_PATH);
-  const handover = rootPair(env.HANDOVER_DIR);
-  const classify = (raw) => {
-    const expanded = expandTilde(raw, env);
+  const { lunaRoots, handoverRoots } = resolveGuardRoots(env);
+  const homeRaw = env.HOME ? stripTrailingSlash(env.HOME) : '';
+  const homeReal = homeRaw ? canonPath(homeRaw) : '';
+  const classify = (raw, preCanon) => {
+    const expanded = expandHome(raw, env);
     const n = stripTrailingSlash(expanded);
-    const c = canonPath(expanded);
+    const c = preCanon ?? canonPath(expanded);
     const nf = stripTrailingSlash(expanded.replace(/\\/g, '/'));
     const cf = stripTrailingSlash(c.replace(/\\/g, '/'));
     if (hasSalusMarker(c) || (n !== c && hasSalusMarker(n))) return 'salus';
@@ -320,10 +440,14 @@ export function checkEgress({ corpus, purpose, provider, texts, files = [], env 
       if (pathUnder(n, r) || pathUnder(c, r) || pathUnder(r, n) || pathUnder(r, c)
         || pathUnder(nf, r) || pathUnder(cf, r)) return 'salus';
     }
-    if (luna && (pathUnder(n, luna.raw) || pathUnder(c, luna.real))) {
-      return (pathUnder(n, `${luna.raw}/Clippings`) || pathUnder(c, `${luna.real}/Clippings`)) ? 'luna-clippings' : 'luna-personal';
+    for (const luna of lunaRoots) {
+      if (pathUnder(n, luna.raw) || pathUnder(c, luna.real)) {
+        return (pathUnder(n, `${luna.raw}/Clippings`) || pathUnder(c, `${luna.real}/Clippings`)) ? 'luna-clippings' : 'luna-personal';
+      }
     }
-    if (handover && (pathUnder(n, handover.raw) || pathUnder(c, handover.real))) return 'handover-state';
+    for (const handover of handoverRoots) {
+      if (pathUnder(n, handover.raw) || pathUnder(c, handover.real)) return 'handover-state';
+    }
     return null;
   };
 
@@ -343,50 +467,83 @@ export function checkEgress({ corpus, purpose, provider, texts, files = [], env 
   const MAX_EGRESS_CANDIDATES = 20000;
   const MAX_PATH_SCAN_LEN = 4096;
   const MAX_PATH_PREFIXES = 32;
-  const isPathIdentChar = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
-    || c === 46 || c === 95 || c === 64 || c === 43 || c === 47 || c === 45;
+  const isAlphaNum = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+  const isPathWordChar = (c) => isAlphaNum(c) || c === 46 || c === 95 || c === 47;
   const isHorizSpace = (c) => c === 32 || c === 9 || c === 11 || c === 12;
   const isPrefixBreak = (c) => isHorizSpace(c) || c === 34 || c === 39 || c === 96
     || c === 60 || c === 62 || c === 124 || c === 41 || c === 44 || c === 59 || c === 93 || c === 125;
-  const seenPaths = new Set();
-  const salusTagRe = /(?:^|\n)\s*(?:repo|corpus)\s*:\s*["']?salus["']?(?:\s|$)/i;
-  const salusSegRe = /(?:^|[\s"'`(,=])[^\s"'`<>|]*\/\.salus(?:\/|$|[\s"'`),:;])/m;
+  let candidateAttempts = 0;
+  const seenRaw = new Set();
+  const seenTrimmed = new Set();
   const checkCandidate = (rawCand) => {
-    const cand = rawCand.replace(/[.:;)]+$/, '');
-    if (!cand || seenPaths.has(cand)) return;
-    if (seenPaths.size >= MAX_EGRESS_CANDIDATES) {
+    candidateAttempts += 1;
+    if (candidateAttempts > MAX_EGRESS_CANDIDATES) {
       refuse(`egress: too many path candidates in payload (>${MAX_EGRESS_CANDIDATES})`);
     }
-    seenPaths.add(cand);
-    const pc = classify(cand);
+    if (!rawCand || seenRaw.has(rawCand)) return;
+    seenRaw.add(rawCand);
+    const cand = trimTrailingPunct(rawCand);
+    if (!cand || seenTrimmed.has(cand)) return;
+    seenTrimmed.add(cand);
+    const expanded = expandHome(cand, env);
+    const n = stripTrailingSlash(expanded);
+    if (n === '/' || (homeRaw && n === homeRaw)) return;
+    const real = canonPath(expanded);
+    if (real === '/' || (homeReal && real === homeReal)) return;
+    const pc = classify(expanded, real);
     if (pc) checkCell(pc, 'payload path');
   };
   for (const text of texts) {
     if (!text) continue;
-    if (salusTagRe.test(text)) checkCell('salus', 'payload marker');
-    if (salusSegRe.test(text)) checkCell('salus', 'payload .salus path');
+    if (hasSalusTag(text)) checkCell('salus', 'payload marker');
+    if (hasSalusSegment(text)) checkCell('salus', 'payload .salus path');
     for (const r of phiRoots) {
       if (r !== '/' && text.includes(r)) checkCell('salus', 'payload PHI root');
     }
-    if (luna && luna.raw !== '/' && (text.includes(luna.raw) || text.includes(luna.real))) {
-      const onlyClippings = !text.replaceAll(`${luna.raw}/Clippings`, '').includes(luna.raw)
-        && !text.replaceAll(`${luna.real}/Clippings`, '').includes(luna.real);
-      checkCell(onlyClippings ? 'luna-clippings' : 'luna-personal', 'payload luna root');
+    for (const luna of lunaRoots) {
+      if (luna.raw !== '/' && (text.includes(luna.raw) || text.includes(luna.real))) {
+        const onlyClippings = !text.replaceAll(`${luna.raw}/Clippings`, '').includes(luna.raw)
+          && !text.replaceAll(`${luna.real}/Clippings`, '').includes(luna.real);
+        checkCell(onlyClippings ? 'luna-clippings' : 'luna-personal', 'payload luna root');
+      }
     }
-    if (handover && handover.raw !== '/' && (text.includes(handover.raw) || text.includes(handover.real))) {
-      checkCell('handover-state', 'payload handover root');
+    for (const handover of handoverRoots) {
+      if (handover.raw !== '/' && (text.includes(handover.raw) || text.includes(handover.real))) {
+        checkCell('handover-state', 'payload handover root');
+      }
     }
+    const hasSepBefore = (idx) => idx === 0
+      || !isPathWordChar(text.charCodeAt(idx - 1))
+      || (idx >= 2 && text.charCodeAt(idx - 2) === 92 && (text.charCodeAt(idx - 1) === 110 || text.charCodeAt(idx - 1) === 116 || text.charCodeAt(idx - 1) === 114));
+    const hasFlagOrSepBefore = (idx) => hasSepBefore(idx)
+      || (idx >= 2 && text.charCodeAt(idx - 2) === 45 && isAlphaNum(text.charCodeAt(idx - 1)) && hasSepBefore(idx - 2));
     for (let i = 0; i < text.length; i += 1) {
       const ch = text.charCodeAt(i);
-      const isStart = (ch === 47 || (ch === 126 && text.charCodeAt(i + 1) === 47))
-        && (i === 0 || !isPathIdentChar(text.charCodeAt(i - 1)));
-      if (!isStart) continue;
+      let startLen = 0;
+      if (ch === 47) {
+        if (hasFlagOrSepBefore(i)) startLen = 1;
+      } else if (ch === 126 && text.charCodeAt(i + 1) === 47) {
+        if (hasFlagOrSepBefore(i)) startLen = 2;
+      } else if (ch === 36) {
+        if (text.startsWith('$HOME/', i) && hasFlagOrSepBefore(i)) startLen = 6;
+        else if (text.startsWith('${HOME}/', i) && hasFlagOrSepBefore(i)) startLen = 8;
+      }
+      if (!startLen) continue;
       const cap = Math.min(text.length, i + MAX_PATH_SCAN_LEN);
       let lineEnd = i;
       while (lineEnd < cap && text.charCodeAt(lineEnd) !== 10 && text.charCodeAt(lineEnd) !== 13) lineEnd += 1;
       let prefixes = 0;
-      for (let j = i + (ch === 126 ? 2 : 1); j < lineEnd && prefixes < MAX_PATH_PREFIXES; j += 1) {
+      for (let j = i + startLen; j < lineEnd && prefixes < MAX_PATH_PREFIXES; j += 1) {
         const c = text.charCodeAt(j);
+        if (c === 92 && j + 1 < lineEnd) {
+          const nc = text.charCodeAt(j + 1);
+          if (nc === 110 || nc === 116 || nc === 114) {
+            checkCandidate(text.slice(i, j));
+            prefixes += 1;
+            j += 1;
+            continue;
+          }
+        }
         if (!isPrefixBreak(c)) continue;
         checkCandidate(text.slice(i, j));
         prefixes += 1;
@@ -443,7 +600,7 @@ export function reserve(ledgerEnv, jobId, budgetMicro, extra = {}) {
   const reserved = creditState('reserve', { id: jobId, usd: microText(budgetMicro), ...extra }, ledgerEnv);
   if (reserved.verdict !== 'PROCEED') refuse(`ledger: ${reserved.reason ?? reserved.verdict}${reserved.detail ? ` (${reserved.detail})` : ''}`);
   if (reserved.over_estimate) {
-    creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv);
+    warnSettle('gemini-api', creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
     refuse('ledger: insufficient-headroom');
   }
 }
@@ -541,13 +698,13 @@ async function main() {
       process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}; ${note}\n`);
       return 1;
     }
-    warnSettle('gemini-api', creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
+    const settled = warnSettle('gemini-api', creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
     if (keyRejected(status, data)) {
       const rejOk = warnLedger('gemini-api', 'key-rejected', creditState('key-rejected', {}, ledgerEnv));
-      process.stderr.write(`gemini-api: account ${letter} rejected the key${rejOk ? '' : ' (failed to mark key rejected)'}\n`);
+      process.stderr.write(`gemini-api: account ${letter} rejected the key${rejOk ? '' : ' (failed to mark key rejected)'}${settled ? '' : ` (warning: ledger settlement failed for reservation ${jobId})`}\n`);
       return 6;
     }
-    process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}\n`);
+    process.stderr.write(`gemini-api: call failed (HTTP ${status}): ${oneLine(data?.error?.message ?? text, key)}${settled ? '' : ` (warning: ledger settlement failed for reservation ${jobId})`}\n`);
     return 1;
   }
 
@@ -559,7 +716,7 @@ async function main() {
   }
   const nanoCost = BigInt(t.prompt - t.cached) * price.input + BigInt(t.cached) * price.cached + BigInt(t.answer + t.thinking) * price.output;
   const costMicro = (nanoCost + 999n) / 1000n;
-  warnSettle('gemini-api', creditState('settle', { id: jobId, usd: microText(costMicro), completion: 'verified' }, ledgerEnv));
+  const settled = warnSettle('gemini-api', creditState('settle', { id: jobId, usd: microText(costMicro), completion: 'verified' }, ledgerEnv));
   creditState('key-ok', {}, ledgerEnv);
 
   const result = textOf(data);
@@ -573,6 +730,10 @@ async function main() {
       response_id: data.responseId ?? null, account: letter,
     })}\n`);
   } else if (result) await out(process.stdout, result.endsWith('\n') ? result : `${result}\n`);
+  if (!settled) {
+    process.stderr.write(`gemini-api: warning: ledger settlement failed for reservation ${jobId}\n`);
+    return 1;
+  }
   if (ok) return 0;
   process.stderr.write(data.promptFeedback?.blockReason
     ? `gemini-api: blocked: ${oneLine(data.promptFeedback.blockReason, key)}\n`

@@ -19,7 +19,7 @@
 //        batch output price and an upper bound of all the inputs. A cached input token is billed at the batch input
 //        rate (the price page states no batch cache rate), so the cost is never understated.
 // Exit:  0 the batch succeeded (a request may still be ok false); 1 the batch failed or its usage is unusable (cost
-//        unknown, the reservation is marked unknown; a create the API refused with a non-key 4xx settles at zero),
+//        unknown, the reservation is marked unknown; a create refused with non-key 4xx except 408/409 settles at 0),
 //        or ledger settlement failed after emitting priced results (reported on stderr for reconciliation);
 //        2 a refusal before any request; 6 the key was rejected (on create or poll);
 //        124 the wait timed out.
@@ -148,7 +148,9 @@ async function main() {
     }
     if (created.status < 200 || created.status >= 300) {
       const message = oneLine(created.data?.error?.message ?? created.text, key);
-      if (created.status >= 500) return unknown(`create failed (HTTP ${created.status}): ${message}`);
+      if (created.status >= 500 || created.status === 408 || created.status === 409) {
+        return unknown(`create failed (HTTP ${created.status}): ${message}`);
+      }
       settled = warnSettle('gemini-batch', creditState('settle', { id: jobId, usd: '0', completion: 'verified' }, ledgerEnv));
       if (keyRejected(created.status, created.data)) {
         const rejOk = warnLedger('gemini-batch', 'key-rejected', creditState('key-rejected', {}, ledgerEnv));

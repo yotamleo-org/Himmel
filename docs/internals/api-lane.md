@@ -557,7 +557,7 @@ node scripts/api-lane/gemini-api.mjs -p [prompt] --model M --max-budget-usd N --
 | `HIMMEL_GEMINI_POLL_MS` | the batch runner's poll interval, default 30000 |
 
 Before reading the key file or reserving credit, both launchers evaluate `--corpus` and `--purpose` and scan the full
-outbound payload (plus any input file path and the working directory for `.salus`, PHI roots, luna vault and handover
+outbound payload (plus any input file path and the working directory for `.salus`/`.salus-profile`, PHI roots, luna vault and handover
 paths) through `scripts/guardrails/egress-matrix-eval.mjs` against `google-gemini-api` or `google-gemini-batch`. Only
 cells with verdict `allow` proceed (today `himmel-code` x `inference`); any other corpus, purpose or detected private
 payload refuses with exit 2 and leaves no reservation.

@@ -21,6 +21,8 @@ process.on('exit', () => rmSync(T, { recursive: true, force: true }));
 
 async function fixture({ cap = '1.000000', enforceBudget = true, key = true, keyMode = 0o600, keyText, responder } = {}) {
   const dir = mkdtempSync(join(T, 'case-'));
+  mkdirSync(join(dir, '.claude', 'himmel'), { recursive: true });
+  writeFileSync(join(dir, '.claude', 'himmel', '.env'), '');
   const ledger = join(dir, 'ledger.json');
   const config = join(dir, 'config.json');
   const cfg = { version: 1, ledger_path: ledger,
@@ -47,10 +49,10 @@ async function fixture({ cap = '1.000000', enforceBudget = true, key = true, key
   const base = `http://127.0.0.1:${server.address().port}/v1beta`;
   const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_API_LANE: 'on', HIMMEL_GEMINI_ACCOUNT: 'A',
     HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: base, HIMMEL_GEMINI_POLL_MS: '20' };
-  const run = (script, args, { stdin = '', extraEnv = {}, dropEnv = [], timeout } = {}) => new Promise((resolve) => {
+  const run = (script, args, { stdin = '', extraEnv = {}, dropEnv = [], timeout, cwd } = {}) => new Promise((resolve) => {
     const e = { ...env, ...extraEnv };
     for (const k of dropEnv) delete e[k];
-    const child = spawn(process.execPath, [script, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'], ...(timeout ? { timeout } : {}) });
+    const child = spawn(process.execPath, [script, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'], ...(timeout ? { timeout } : {}), ...(cwd ? { cwd } : {}) });
     let stdout = '', stderr = '';
     child.stdout.on('data', (c) => { stdout += c; });
     child.stderr.on('data', (c) => { stderr += c; });
@@ -946,3 +948,139 @@ test('egress bounded path scan handles nested quotes, 8 MiB spaces, candidate ca
   assert.equal(rPlain.stdout, 'hello from the stub\n');
   assert.equal(f.requests[0].body.systemInstruction.parts[0].text, '\uFEFFbe brief');
 }));
+
+test('egress F1-F5: delimiters, home expansions, .salus-profile, dotenv/default roots, cwd, positive control, and 2 MiB linear timing', () => withFixture({}, async (f) => {
+  const salusProf = join(f.dir, 'prof-vault');
+  mkdirSync(salusProf, { recursive: true });
+  writeFileSync(join(salusProf, '.salus-profile'), '');
+  const profNote = join(salusProf, 'record.md');
+  writeFileSync(profNote, 'private');
+
+  for (const prompt of [
+    `check ${profNote}`,
+    `-I${profNote}`,
+    `foo\\n${profNote}`,
+    `foo\\t${profNote}`,
+    `user@${profNote}`,
+    `x+${profNote}`,
+    `x-${profNote}`,
+    `key:${profNote}`,
+    `fn())${profNote}`,
+    '$HOME/prof-vault/record.md',
+    '${HOME}/prof-vault/record.md',
+    '@~/prof-vault/record.md',
+    `see ${f.dir}/.salus-profile`,
+  ]) {
+    const r = await f.run(['-p', prompt, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+    assert.equal(r.code, 2, `${prompt}: ${r.stderr}`);
+    assert.match(r.stderr, /refused: egress/, prompt);
+  }
+
+  const phiConf = join(f.dir, '.config', 'himmel', 'phi');
+  mkdirSync(phiConf, { recursive: true });
+  const phiVault = join(f.dir, 'phi-root-f3');
+  mkdirSync(phiVault, { recursive: true });
+  writeFileSync(join(phiConf, 'phi-roots'), `${phiVault}\n`);
+
+  const rPhiHit = await f.run(['-p', `read ${join(phiVault, 'x.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rPhiHit.code, 2, rPhiHit.stderr);
+  assert.match(rPhiHit.stderr, /refused: egress/);
+
+  const rCodeCtrl = await f.run(['-p', 'a / b\n// comment\n*/\n~/', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rCodeCtrl.code, 0, rCodeCtrl.stderr);
+  assert.equal(f.requests.length, 1);
+
+  const rCwdHit = await f.run(args(), { cwd: salusProf });
+  assert.equal(rCwdHit.code, 2, rCwdHit.stderr);
+  assert.match(rCwdHit.stderr, /refused: egress/);
+  const cleanCwd = join(f.dir, 'clean-cwd');
+  mkdirSync(cleanCwd, { recursive: true });
+  const rCwdCtrl = await f.run(args(), { cwd: cleanCwd });
+  assert.equal(rCwdCtrl.code, 0, rCwdCtrl.stderr);
+
+  const defaultLuna = join(f.dir, 'Documents', 'luna');
+  mkdirSync(join(defaultLuna, '.obsidian'), { recursive: true });
+  const rLunaDef = await f.run(['-p', `open ${join(defaultLuna, 'journal.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rLunaDef.code, 2, rLunaDef.stderr);
+  assert.match(rLunaDef.stderr, /refused: egress/);
+
+  const envFile = join(f.dir, '.claude', 'himmel', '.env');
+  const dotLuna = join(f.dir, 'dotenv-luna');
+  const dotHand = join(f.dir, 'dotenv-handover');
+  mkdirSync(dotLuna, { recursive: true });
+  mkdirSync(dotHand, { recursive: true });
+  writeFileSync(envFile, `LUNA_VAULT_PATH=${dotLuna}\nHANDOVER_DIR=${dotHand}\n`);
+
+  const rDotLuna = await f.run(['-p', `open ${join(dotLuna, 'note.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rDotLuna.code, 2, rDotLuna.stderr);
+  assert.match(rDotLuna.stderr, /refused: egress/);
+
+  const rDotHand = await f.run(['-p', `open ${join(dotHand, 'state.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rDotHand.code, 2, rDotHand.stderr);
+  assert.match(rDotHand.stderr, /refused: egress/);
+
+  const rRootsCtrl = await f.run(args());
+  assert.equal(rRootsCtrl.code, 0, rRootsCtrl.stderr);
+
+  const rBadLuna = await f.run(args(), { extraEnv: { LUNA_VAULT_PATH: join(f.dir, 'missing-luna') } });
+  assert.equal(rBadLuna.code, 2, rBadLuna.stderr);
+  assert.match(rBadLuna.stderr, /refused: egress: luna root/);
+
+  const rBadHand = await f.run(args(), { extraEnv: { HANDOVER_DIR: join(f.dir, 'missing-handover') } });
+  assert.equal(rBadHand.code, 2, rBadHand.stderr);
+  assert.match(rBadHand.stderr, /refused: egress: handover root/);
+
+  writeFileSync(envFile, '');
+  const dupFlood = '/a '.repeat(20005);
+  const rDupCap = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: dupFlood });
+  assert.equal(rDupCap.code, 2, rDupCap.stderr);
+  assert.match(rDupCap.stderr, /refused: egress: too many path candidates/);
+
+  for (const [label, body] of [
+    ['2MiB-tag', `repo${' '.repeat(2 * 1024 * 1024)}`],
+    ['2MiB-seg', 'a/'.repeat(1024 * 1024)],
+    ['2MiB-punct', `/tmp/ok${'.'.repeat(2 * 1024 * 1024)}`],
+  ]) {
+    const t0 = Date.now();
+    const r = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: body, timeout: 5000 });
+    const ms = Date.now() - t0;
+    assert.equal(r.code, 2, `${label}: ${r.stderr}`);
+    assert.match(r.stderr, /budget too small/, label);
+    assert.ok(ms < 5000, `${label} took ${ms}ms`);
+  }
+}));
+
+test('gemini-api exits 1 and keeps reservation held when settle fails after printing paid result (text and json)', async () => {
+  for (const fmt of ['text', 'json']) {
+    let cfgPath;
+    await withFixture({
+      responder: () => {
+        const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+        cfg.accounts.A.cycle_id = 'mutated-mid-call';
+        writeFileSync(cfgPath, JSON.stringify(cfg));
+        return [200, answer('paid output')];
+      },
+    }, async (f) => {
+      cfgPath = join(f.dir, 'config.json');
+      const r = await f.run(args(['--output-format', fmt]));
+      assert.equal(r.code, 1, `${fmt}: ${r.stderr}`);
+      assert.match(r.stderr, /ledger settle returned|ledger settlement failed/);
+      if (fmt === 'json') assert.equal(JSON.parse(r.stdout).result, 'paid output');
+      else assert.equal(r.stdout, 'paid output\n');
+      assert.equal(onlyJob(f.readLedger()).status, 'reserved');
+    });
+  }
+});
+
+test('batch: create HTTP 408 and 409 keep the reservation unknown instead of settling at zero', async () => {
+  for (const code of [408, 409]) {
+    await withBatch({
+      responder: () => [code, { error: { code, message: `status ${code}` } }],
+    }, ['one'], async (f, file) => {
+      const r = await f.batch(bargs(file));
+      assert.equal(r.code, 1, `${code}: ${r.stderr}`);
+      assert.match(r.stderr, /unknown/);
+      assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+    });
+  }
+});
