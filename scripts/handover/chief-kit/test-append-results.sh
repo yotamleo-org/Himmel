@@ -455,7 +455,8 @@ fi
 unset OWE_JIRA_CLI STUB_DIR
 
 G="$tmp/gate"; mkdir -p "$G/handovers"
-GSHA="$(printf 'a%.0s' $(seq 1 40))"; GHEAD="$(printf 'b%.0s' $(seq 1 40))"cat > "$G/gh" <<'STUB'
+GSHA="$(printf 'a%.0s' $(seq 1 40))"; GHEAD="$(printf 'b%.0s' $(seq 1 40))"
+cat > "$G/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >> "$GATE_LOG"
 pr="$3"
