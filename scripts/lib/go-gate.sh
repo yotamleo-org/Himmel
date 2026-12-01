@@ -335,6 +335,9 @@ go_trust_verdict() {
             printf 'the verdict in %s is for repo '"'"'%s'"'"', not '"'"'%s'"'"' (empty: the harness repo itself) - the judge writes it with write-verdict.sh --repo <owner/name> for an adopted repo, without it otherwise.\n' "$f" "$vrepo" "$nwo"
             return 2
         fi
+        if ! go_check_verdict_route "$snap" "$anchor" "$sha"; then
+            return 2
+        fi
         go=1
     done
     if [ "$go" -ne 1 ]; then
@@ -424,6 +427,38 @@ go_header_lines() {
     local h
     h=$(awk '{ gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ && !p { p = 1; next } p == 1 && NF { p = 2; next } p == 2 { if (NF) exit; p = 3; next } p == 3 { if (!NF) exit; print }' "$1" 2>/dev/null) || return 2
     [ -z "$h" ] || printf '%s\n' "$h"
+}
+
+go_verdict_route_id() {
+    local header ids
+    header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 1
+    ids=$(printf '%s\n' "$header" | sed -n '/^route_id:/p') || return 1
+    case "$ids" in
+        ''|'route_id: none') printf 'none\n' ;;
+        *) [[ $ids =~ ^route_id:\ [0-9a-f]{12}$ ]] || return 1
+           printf '%s\n' "${ids#route_id: }" ;;
+    esac
+}
+
+go_check_verdict_route() {
+    local route header session today
+    if ! route=$(go_verdict_route_id "$1"); then
+        printf 'the signed verdict route id is malformed or ambiguous.\n'
+        return 2
+    fi
+    if [ "$route" = none ]; then
+        header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
+        if printf '%s\n' "$header" | grep -qx 'delta: no-op'; then return 0; fi
+        if today=$(date -u +%F) && [[ $today < 2026-12-15 ]]; then return 0; fi
+        printf 'a real trust verdict needs a route id after the 2026-12-15 UTC cutover.\n'
+        return 2
+    fi
+    session=$(printf '%s' "$1" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
+    header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
+    if printf '%s\n' "$header" | grep -q '^bound-from: '; then
+        session=$(printf '%s\n' "$header" | sed -n 's/^route-session: //p')
+    fi
+    node "$2/scripts/lib/verify-judge-route.mjs" "$route" "$3" "$session" 2>&1
 }
 
 go_record_sha256() {

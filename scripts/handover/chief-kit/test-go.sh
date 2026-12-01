@@ -136,6 +136,48 @@ contains "write: by= is the chief session name" "$body" "by=chief-x"
 grepq "$body" -Ex 'at=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' \
   && echo "ok - write: at= is ISO-8601 UTC" || { echo "FAIL - write: at= not ISO-8601 UTC: [$body]"; fails=$((fails+1)); }
 
+I6_ROOT="$tmp/i6-root"; mkdir -p "$I6_ROOT" "$HOME/.claude/projects/i6"
+export HIMMEL_ROUTE_LEDGER="$tmp/i6-route-ledger.jsonl"
+I6_SID=11111111-1111-4111-8111-111111111111
+I6_ROUTE=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$SHA" --no-lanes --record | jq -er .route_id) || exit 1
+bash "$HERE/../launch-record.sh" i6 native native judge "$I6_SID" opus "$I6_ROUTE" high || exit 1
+I6_FILE="$I6_ROOT/$VSCOPE/verdicts/i6/judge.md"
+mkdir -p "$(dirname "$I6_FILE")"
+printf "# VERDICT i6 - judge\n\nwriter-session: %s\n\n## Verdict\n\n**GO** for head \`%s\`.\n\npr: 77\nmodel: opus\neffort: high\nroute_id: %s\n\nreason\n" \
+  "$I6_SID" "$SHA" "$I6_ROUTE" > "$I6_FILE"
+vsign i6 "$I6_FILE" || exit 1
+I6_TRANSCRIPT="$HOME/.claude/projects/i6/$I6_SID.jsonl"
+i6_go() { HANDOVER_DIR="$I6_ROOT" bash "$SCRIPT" --no-deliver --contract yes --trust-reviewed i6 77 "$SHA"; }
+printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$I6_TRANSCRIPT"
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "I6: a trust verdict run on Sonnet is refused" "$rc" 5
+contains "I6: the refusal identifies the effective model" "$out" "sonnet"
+rm -f "$I6_TRANSCRIPT"
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "I6: an unreadable judge run is refused" "$rc" 5
+printf '{"type":"assistant","message":{"model":"opus"}}\n' > "$I6_TRANSCRIPT"
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "I6 control: the same trust verdict run on Opus passes" "$rc" 0
+I6_OTHER=22222222-2222-4222-8222-222222222222
+bash "$HERE/../launch-record.sh" i6-other native native judge "$I6_OTHER" opus "$I6_ROUTE" high || exit 1
+printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$HOME/.claude/projects/i6/$I6_OTHER.jsonl"
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "I6: a second run under the same route also has to pass" "$rc" 5
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/i6-other.log"
+mkdir -p "$tmp/i6-date"
+cat > "$tmp/i6-date/date" <<'STUB'
+#!/usr/bin/env bash
+if [ "$*" = '-u +%F' ]; then printf '%s\n' "$I6_DATE"; else exec "$I6_REAL_DATE" "$@"; fi
+STUB
+chmod +x "$tmp/i6-date/date"
+I6_REAL_DATE=$(command -v date)
+VPR=77 verdict "$I6_ROOT" i6 "**GO** for head \`$SHA\`." judge.md
+rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-14 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
+check "I6 cutover: legacy verdict retains its handling before the cutover" "$rc" 0
+rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
+check "I6 cutover: legacy verdict is refused from the cutover day" "$rc" 5
+contains "I6 cutover: the refusal names the cutover" "$out" "2026-12-15 UTC cutover"
+
 # --- 2a. CHIEF_SESSION_NAME is the by= name; the retired console session-name variable is ignored
 ROOT2A="$tmp/root2a"; mkdir -p "$ROOT2A"
 rc=0; HANDOVER_DIR="$ROOT2A" CHIEF_SESSION_NAME=chief-x CONSOLE_SESSION_NAME=console-y bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$? # old-term-ok

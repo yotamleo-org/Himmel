@@ -40,6 +40,8 @@
 # refused (exit 2). A flag wins, else HIMMEL_VERDICT_MODEL / HIMMEL_VERDICT_EFFORT
 # (effort also CLAUDE_CODE_EFFORT_LEVEL). An in-process judge call sees no model
 # env, so it passes the flags.
+# --route-id or HIMMEL_ROUTE_ID supplies the signed route_id header. A
+# synthetic delta carry records none and relies on its real judged root.
 #
 # Writes <root>/<user>/<bucket>/verdicts/<qid>/<name>.md (name defaults to
 # `judge`; <name>-<head>.md beside a NO-GO for another head), where <root>
@@ -206,7 +208,7 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
 
 usage() {
-    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--lane] [--cause <ci|outside-code|defect>] [--supersedes <qid>/<name>:<sha256> ...]
+    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--route-id <id>] [--lane] [--cause <ci|outside-code|defect>] [--supersedes <qid>/<name>:<sha256> ...]
        write-verdict.sh <qid> GO <head> --bind --pr <n> [--repo <owner/name>]" >&2
     exit 2
 }
@@ -221,6 +223,7 @@ case "$QID" in
 esac
 shift 3
 LANE=0 EVIDENCE="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0
+ROUTE_ID=none ROUTE_SET=0 ROUTE_SESSION=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --bind) PRBIND=1; shift ;;
@@ -228,6 +231,7 @@ while [ "$#" -gt 0 ]; do
         --open-threads-ok) [ "$#" -ge 2 ] || usage; THREADS_OK=$2; THREADS_OK_SET=1; shift 2 ;;
         --model) [ "$#" -ge 2 ] || usage; MODEL=$2; shift 2 ;;
         --effort) [ "$#" -ge 2 ] || usage; EFFORT=$2; shift 2 ;;
+        --route-id) [ "$#" -ge 2 ] || usage; ROUTE_ID=$2; ROUTE_SET=1; shift 2 ;;
         --bind-reviewed)
             [ "$#" -ge 2 ] || usage
             [ -n "$2" ] || { echo "write-verdict: --bind-reviewed needs the full 40-char lowercase hex sha (got an empty value)" >&2; exit 2; }
@@ -334,6 +338,7 @@ if [ "$THREADS_OK_SET" -eq 1 ]; then
     esac
 fi
 if [ "$PRBIND" -eq 1 ]; then
+    [ "$ROUTE_SET" -eq 0 ] || { echo "write-verdict: --bind inherits the source verdict's route id" >&2; exit 2; }
     if [ "$ANSWER" != GO ] || [ -n "$EVIDENCE" ] || [ -n "$BRANCH" ] || [ -n "$BIND" ] || [ -n "$DNOOP" ] || [ -n "$PRIOR" ] \
             || [ -n "$RESIDUAL_OF" ] || [ -n "$MODEL" ] || [ -n "$EFFORT" ] || [ "$NAME_SET" -eq 1 ] || [ "$THREADS_OK_SET" -eq 1 ]; then
         echo "write-verdict: --bind records a GO from an existing branch GO only: pass <qid> GO <head> --bind --pr <n> [--repo <owner/name>], with no --evidence-file, --judge, --branch, --model, --effort, --prior, --residual-of, --bind-reviewed, --delta-noop or --open-threads-ok" >&2
@@ -341,6 +346,15 @@ if [ "$PRBIND" -eq 1 ]; then
     fi
     NAME="bind-pr$PR-$HEAD"
     [ -n "$PR" ] || { echo "write-verdict: --bind needs --pr <n>" >&2; exit 2; }
+fi
+if [ -n "$DNOOP" ]; then
+    [ "$ROUTE_ID" = none ] || { echo "write-verdict: --delta-noop has no judge run of its own" >&2; exit 2; }
+elif [ "$PRBIND" -eq 0 ] && [ "$ROUTE_SET" -eq 0 ]; then
+    ROUTE_ID=${HIMMEL_ROUTE_ID:-none}
+fi
+if [ "$ROUTE_ID" != none ] && ! [[ $ROUTE_ID =~ ^[0-9a-f]{12}$ ]]; then
+    echo "write-verdict: --route-id must be 12 lowercase hexadecimal characters or none" >&2
+    exit 2
 fi
 if [ "$PRBIND" -eq 0 ]; then
 [ -n "$EVIDENCE" ] || { echo "write-verdict: --evidence-file <path> is required" >&2; exit 2; }
@@ -490,6 +504,10 @@ if grep -Eq '^\*\*(GO|NO-GO)\*\*' "$EVIDENCE"; then
 fi
 if grep -Eq '^(model|effort):' "$EVIDENCE"; then
     echo "write-verdict: the evidence carries a model: or effort: line; pass --model / --effort and the writer records them" >&2
+    exit 2
+fi
+if grep -Eq '^(route_id|route-session):' "$EVIDENCE"; then
+    echo "write-verdict: the evidence carries a route field; pass --route-id and the writer records it" >&2
     exit 2
 fi
 if grep -Eq '^delta(-judged|-class)?:' "$EVIDENCE"; then
@@ -662,6 +680,13 @@ if [ "$PRBIND" -eq 1 ]; then
     if [ -z "$BIND_SHA" ] || [ -z "$MODEL" ] || [ -z "$EFFORT" ]; then
         echo "write-verdict: --bind refused - the source $BIND_FROM carries no model, effort or readable bytes; nothing written" >&2
         exit 2
+    fi
+    ROUTE_ID=$(go_verdict_route_id "$bsnap") || { echo "write-verdict: --bind refused - the source route id is unreadable" >&2; exit 2; }
+    if [ "$ROUTE_ID" != none ]; then
+        ROUTE_SESSION=$(printf '%s' "$bsnap" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
+        if ! [[ $ROUTE_SESSION =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
+            echo "write-verdict: --bind refused - the source judge session is unreadable" >&2; exit 2
+        fi
     fi
     bindbody=$(mktemp "${TMPDIR:-/tmp}/write-verdict-bind.XXXXXX") || { echo "write-verdict: cannot create a temp file" >&2; exit 5; }
     trap 'rm -f "$bindbody"' EXIT
@@ -867,6 +892,12 @@ for f in "$dir"/*.md; do
         echo "write-verdict: refusing - '$f' already rules NO-GO for head $HEAD; a GO never overrides a veto" >&2
         exit 4
     fi
+    if [ "$head" = "$HEAD" ] && [ "$f" = "$TARGET" ] && [ "$ROUTE_ID" = none ]; then
+        if ! go_verdict_snapshot "$f" || ! old_route=$(go_verdict_route_id "$GO_VERDICT_SNAP") || [ "$old_route" != none ]; then
+            echo "write-verdict: refusing to replace the existing route evidence for head $HEAD with an unrouted GO" >&2
+            exit 4
+        fi
+    fi
 done
 
 sup_refuse() {
@@ -929,6 +960,8 @@ if ! {
     { [ "$CAUSE_SET" -eq 0 ] || printf 'nogo-cause: %s\n' "$CAUSE"; } &&
     { [ -z "$SUP_LINES" ] || printf '%s' "$SUP_LINES"; } &&
     printf 'model: %s\neffort: %s\n' "$MODEL" "$EFFORT" &&
+    printf 'route_id: %s\n' "$ROUTE_ID" &&
+    { [ -z "$ROUTE_SESSION" ] || printf 'route-session: %s\n' "$ROUTE_SESSION"; } &&
     { [ "$LANE" -eq 0 ] || printf 'lane-rubric: R1-R4\n'; } &&
     { [ -z "$BIND_FROM" ] || printf 'bound-from: %s\nbound-source-sha256: %s\nbound-pr-head: %s\nbound-by: write-verdict --bind; no new judgement\n' "$BIND_FROM" "$BIND_SHA" "$BIND_PRHEAD"; } &&
     { [ -z "$DNOOP" ] || printf 'delta: no-op\ndelta-judged: %s\ndelta-class: none\n' "$DNOOP"; } &&
