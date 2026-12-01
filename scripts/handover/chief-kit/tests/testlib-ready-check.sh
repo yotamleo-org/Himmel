@@ -158,20 +158,36 @@ case "$args" in
         conc=success
         for kv in ${STUB_RUN_CONC:-}; do [ "${kv%%=*}" = "$id" ] && conc="${kv#*=}"; done
         jq -n --argjson id "$id" --arg h "${STUB_RUN_HEAD_SHA:-$STUB_HEAD}" --arg c "$conc" '{id:$id,head_sha:$h,status:"completed",conclusion:$c}' | jq -r "${args#*--jq }" ;;
+    "api --paginate repos/"*"/actions/runs/"*"/artifacts?per_page=100 --jq "*)
+        id="${args#*/actions/runs/}"; id="${id%%/*}"
+        n=0
+        for dir in "${STUB_MANIFEST_DIR:-/nonexistent}"/shell-unit-manifest-* "${STUB_JS_MANIFEST_DIR:-/nonexistent}/$id"/js-suite-manifest-*; do
+            [ -d "$dir" ] || continue
+            n=$((n + 1))
+            printf '%s\t%s\n' "$n" "${dir##*/}"
+        done
+        exit 0 ;;
     "run download "*)
         [ -z "${STUB_DL_STARTED:-}" ] || : > "$STUB_DL_STARTED"
         [ -z "${STUB_DL_SLEEP:-}" ] || sleep "$STUB_DL_SLEEP"
         d="${args#* -D }"; d="${d%% *}"
         case "$args" in
-            *" -p js-suite-manifest-"*)
+            *" -n js-suite-manifest-"*)
                 [ -z "${STUB_JS_DL_FAIL:-}" ] || { echo "HTTP 502" >&2; exit 1; }
                 id="${args#run download }"; id="${id%% *}"
-                [ -d "${STUB_JS_MANIFEST_DIR:-/nonexistent}/$id" ] || { echo "no valid artifacts found to download" >&2; exit 1; }
-                cp -R "$STUB_JS_MANIFEST_DIR/$id"/. "$d"/ ;;
+                name="${args#* -n }"; name="${name%% *}"
+                cp -R "$STUB_JS_MANIFEST_DIR/$id/$name"/. "$d"/ ;;
             *)
                 [ -z "${STUB_DL_FAIL:-}" ] || { echo "HTTP 500" >&2; exit 1; }
-                [ -d "${STUB_MANIFEST_DIR:-/nonexistent}" ] || { echo "no valid artifacts found to download" >&2; exit 1; }
-                cp -R "$STUB_MANIFEST_DIR"/. "$d"/ ;;
+                name="${args#* -n }"; name="${name%% *}"
+                if [ "$name" = "${STUB_DL_SHARD:-}" ]; then
+                    if [ ! -e "$STUB_DL_ONCE" ]; then
+                        [ -z "$STUB_DL_ONCE" ] || touch "$STUB_DL_ONCE"
+                        echo 'HTTP 503: Egress is over the account limit' >&2
+                        exit 1
+                    fi
+                fi
+                cp -R "$STUB_MANIFEST_DIR/$name"/. "$d"/ ;;
         esac ;;
     "api --paginate repos/"*"/actions/runs/"*"/jobs"*)
         [ -z "${STUB_JOBS_FAIL:-}" ] || { echo "HTTP 502" >&2; exit 1; }
@@ -455,6 +471,8 @@ run() {
         STUB_DEFAULT_BRANCH_FAIL="${STUB_DEFAULT_BRANCH_FAIL:-}" \
         STUB_GH_RL="${STUB_GH_RL:-}" HIMMEL_QUOTA_DIR="${RUN_QUOTA_DIR:-$tmp/quota}" \
         STUB_MANIFEST_DIR="${STUB_MANIFEST_DIR:-}" STUB_DL_FAIL="${STUB_DL_FAIL:-}" STUB_DL_SLEEP="${STUB_DL_SLEEP:-}" STUB_DL_STARTED="${STUB_DL_STARTED:-}" \
+        STUB_DL_SHARD="${STUB_DL_SHARD:-}" STUB_DL_ONCE="${STUB_DL_ONCE:-}" \
+        READY_CHECK_MANIFEST_CACHE_DIR="${READY_CHECK_MANIFEST_CACHE_DIR:-$tmp/manifest-cache-$BASHPID}" \
         STUB_JS_MANIFEST_DIR="${STUB_JS_MANIFEST_DIR:-}" STUB_JS_DL_FAIL="${STUB_JS_DL_FAIL:-}" STUB_JOBS="${STUB_JOBS:-}" STUB_JOBS_FAIL="${STUB_JOBS_FAIL:-}" \
         STUB_RUN_SLEEP="${STUB_RUN_SLEEP:-}" STUB_RUN_HEAD_SHA="${STUB_RUN_HEAD_SHA:-}" STUB_RUN_CONC="${STUB_RUN_CONC:-}" \
         READY_CHECK_ITEM19_BOUND="${READY_CHECK_ITEM19_BOUND:-}" \

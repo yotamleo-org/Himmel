@@ -2740,6 +2740,50 @@ s17_run() {
     esac
     return 1
 }
+s17_download_settled_manifests() {
+    local dest="$1" run="$2" prefix="$3" file_prefix="$4"
+    local bound deadline left id name file cache attempt stage saved
+    bound=$(s17_bound 30)
+    deadline=$((SECONDS + bound))
+    cache="${READY_CHECK_MANIFEST_CACHE_DIR:-${HOME:-/tmp}/.himmel/state/suite-evidence/manifests}/$owner/$repo/$run/$SHA"
+    s17_run "gh api actions/runs/$run/artifacts" "$bound" "$dest/artifacts" \
+        "$GH" api --paginate "repos/$owner/$repo/actions/runs/$run/artifacts?per_page=100" \
+        --jq '.artifacts[] | [.id, .name] | @tsv' || return 1
+    while IFS=$'\t' read -r id name; do
+        [[ "$name" == "$prefix"* ]] || continue
+        s17_why="run $run: invalid or duplicate manifest artifact ($name)"
+        [[ "$id" =~ ^[0-9]+$ && "$name" =~ ^[a-zA-Z0-9._-]+$ ]] || return 1
+        mkdir -p "$dest.stage/$name" && mkdir "$dest/$name" || return 1
+        file="$file_prefix${name#"$prefix"}.txt"
+        if [ -f "$cache/$id/$file" ] && [ ! -L "$cache/$id/$file" ] && [ -s "$cache/$id/$file" ] \
+            && cp "$cache/$id/$file" "$dest/$name/$file"; then
+            continue
+        fi
+        for attempt in 1 2 3; do
+            left=$((deadline - SECONDS))
+            [ "$left" -gt 0 ] || { s17_why="gh run download $run ($name): ${bound}s manifest download budget exhausted"; return 1; }
+            stage="$dest.stage/$name/$attempt"
+            mkdir "$stage" || { s17_why="run $run: cannot stage $name"; return 1; }
+            if s17_run "gh run download $run ($name)" "$left" "$stage/download" \
+                "$GH" run download "$run" -R "$owner/$repo" -n "$name" -D "$stage"; then
+                if [ -f "$stage/$file" ] && [ ! -L "$stage/$file" ] && [ -s "$stage/$file" ]; then
+                    mv "$stage/$file" "$dest/$name/$file" || { s17_why="run $run: cannot retain $name"; return 1; }
+                    break
+                fi
+                s17_why="run $run: $name did not contain $file"
+            fi
+            [ "$attempt" -lt 3 ] && [ "$((deadline - SECONDS))" -gt 1 ] || return 1
+            sleep 1
+        done
+        (
+            umask 077
+            mkdir -p "$cache/$id" && saved=$(mktemp "$cache/$id/.manifest.XXXXXX") || exit 1
+            cp "$dest/$name/$file" "$saved" && mv -f "$saved" "$cache/$id/$file" && exit 0
+            rm -f "$saved"
+        ) 2>/dev/null || :  # swallow-ok: the download already supplied the proof
+    done < "$dest/artifacts"
+    return 0
+}
 # The CI failure ledger: station state, append-only, report-only.
 # A `fail` row is a suite left to CI that failed there at a PR head; a `round` row
 # says that PR moved on to a new head after a failure (an extra round). The rows
@@ -2770,7 +2814,7 @@ s17_fl_failures() {  # <dir> <run id>: one `fail` row per suite in <dir>/need wi
     s17_run "gh api actions/runs/$run" "$(s17_bound 15)" "$d/fhs" "$GH" api "repos/$owner/$repo/actions/runs/$run" --jq .head_sha || return 0
     [ "$(tr -d '[:space:]' < "$d/fhs")" = "$SHA" ] || return 0
     mkdir "$d/fm" 2>/dev/null || return 0  # swallow-ok: advisory
-    s17_run "gh run download $run" "$(s17_bound 30)" "$d/fdl" "$GH" run download "$run" -R "$owner/$repo" -p 'shell-unit-manifest-ubuntu-latest-shard*' -D "$d/fm" || return 0
+    s17_download_settled_manifests "$d/fm" "$run" shell-unit-manifest-ubuntu-latest-shard manifest-shard || return 0
     find "$d/fm" -type f -name 'manifest-shard*.txt' -exec cat {} + 2>/dev/null | tr -d '\r' \
         | awk '$1 == "ran" && $2 ~ /^[0-9]+$/ && $2 != "0" && NF == 3 { print $2, $3 }' > "$d/fred" || return 0  # swallow-ok: advisory
     while read -r rc s; do
@@ -2785,7 +2829,6 @@ s17_fl_failures() {  # <dir> <run id>: one `fail` row per suite in <dir>/need wi
     done < "$d/fred"
     [ "$n" -eq 0 ] || echo "       note: CI failure ledger +$n row(s) for run $run ($f)"
 }
-S17_JS_ART='js-suite-manifest-*'
 S17_JS_FILE='manifest-js-*.txt'
 s17_artifact_jobs_all_succeeded() {
     tr -d '\r' | awk -F '\t' -v x="$1" '
@@ -2800,8 +2843,7 @@ s17_artifact_jobs_all_succeeded() {
 s17_js_read() {
     local d="$1" run="$2" f job ok
     mkdir "$d/js" || { s17_fail "mkdir failed"; return 1; }
-    if ! s17_run "gh run download $run (JS manifests)" "$(s17_bound 30)" "$d/jdl" "$GH" run download "$run" -R "$owner/$repo" -p "$S17_JS_ART" -D "$d/js"; then
-        case "$s17_why" in *"timed out"*) ;; *) ! grep -qF 'no valid artifacts found' "$d/jdl.err" || return 0 ;; esac
+    if ! s17_download_settled_manifests "$d/js" "$run" js-suite-manifest- manifest-js-; then
         s17_fail "$s17_why"
         return 1
     fi
@@ -3021,10 +3063,7 @@ s17_body() {
         fi
         if [ -n "$run_id" ]; then
             mkdir "$d/m" || { s17_fail "mkdir failed"; return 0; }
-            # A run whose plan left every shard out uploads no manifest: gh says so and
-            # exits 1, and no shell suite is CI-proven. Any other failure is a FAIL.
-            if ! s17_run "gh run download $run_id" "$(s17_bound 30)" "$d/dl" "$GH" run download "$run_id" -R "$owner/$repo" -p 'shell-unit-manifest-ubuntu-latest-shard*' -D "$d/m" \
-                && ! { case "$s17_why" in *"timed out"*) false ;; esac && grep -qF 'no valid artifacts found' "$d/dl.err"; }; then
+            if ! s17_download_settled_manifests "$d/m" "$run_id" shell-unit-manifest-ubuntu-latest-shard manifest-shard; then
                 s17_fail "$s17_why"
                 return 0
             fi
