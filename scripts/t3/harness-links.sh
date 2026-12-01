@@ -90,7 +90,11 @@ ensure_real_dir_or_absent() {
 }
 
 is_rules_basename() {
-    case "${1##*/}" in
+    local p="$1"
+    while [ "$p" != "/" ] && [ "${p%/}" != "$p" ]; do
+        p="${p%/}"
+    done
+    case "${p##*/}" in
         AGENTS.md|GEMINI.md|CLAUDE.md) return 0 ;;
     esac
     return 1
@@ -194,6 +198,9 @@ case "$PRIMARY_ROOT" in
     /*) [ "$PRIMARY_ROOT" != "/" ] || die 2 "refusing / as primary root" ;;
     *) die 2 "failed to resolve primary root" ;;
 esac
+case "$HOME$T3_HOME$PRIMARY_ROOT" in
+    *[$'\n\r']*) die 2 "refusing newline in environment path" ;;
+esac
 
 is_worktree_path() {
     local q="$1" cur="$1"
@@ -230,17 +237,18 @@ validate_target() {
     die 2 "refusing link target outside primary checkout and ~/.agents/skills: $raw"
 }
 
+EXP_PATH=""
 expand_reg_path() {
     local p="$1"
     # shellcheck disable=SC2016
     case "$p" in
-        \~) printf '%s' "$HOME" ;;
-        \~/*) printf '%s/%s' "$HOME" "${p#\~/}" ;;
-        '${T3CODE_HOME:-$HOME/.t3}') printf '%s' "${T3_HOME%/}" ;;
-        '${T3CODE_HOME:-$HOME/.t3}/'*) printf '%s/%s' "${T3_HOME%/}" "${p#\$\{T3CODE_HOME:-\$HOME/.t3\}/}" ;;
-        /*) printf '%s' "$p" ;;
-        ./*) printf '%s/%s' "$PRIMARY_ROOT" "${p#./}" ;;
-        *) printf '%s/%s' "$PRIMARY_ROOT" "$p" ;;
+        \~) EXP_PATH="$HOME" ;;
+        \~/*) EXP_PATH="$HOME/${p#\~/}" ;;
+        '${T3CODE_HOME:-$HOME/.t3}') EXP_PATH="${T3_HOME%/}" ;;
+        '${T3CODE_HOME:-$HOME/.t3}/'*) EXP_PATH="${T3_HOME%/}/${p#\$\{T3CODE_HOME:-\$HOME/.t3\}/}" ;;
+        /*) EXP_PATH="$p" ;;
+        ./*) EXP_PATH="$PRIMARY_ROOT/${p#./}" ;;
+        *) EXP_PATH="$PRIMARY_ROOT/$p" ;;
     esac
 }
 
@@ -256,7 +264,7 @@ pretty_path() {
 [ -f "$REGISTRY" ] && [ -r "$REGISTRY" ] || die 2 "registry not readable: $REGISTRY"
 REGISTRY_JSON="$(cat "$REGISTRY")" || die 2 "cannot read registry: $REGISTRY"
 jq -es '
-    def path: type == "string" and length > 0;
+    def path: type == "string" and length > 0 and ((contains("\u0000") or contains("\r") or contains("\n")) | not);
     length == 1 and (.[0] |
         type == "object"
         and keys == ["harnesses", "version"]
@@ -323,14 +331,19 @@ fi
 HR_ID=()
 HR_HOME=()
 HR_RULES=()
+hr_done=0
 while IFS= read -r -d '' hid && IFS= read -r -d '' hhome && IFS= read -r -d '' hrules; do
+    if [ "$hid" = "__END__" ]; then
+        hr_done=1
+        break
+    fi
     [ -n "$hid" ] || continue
     HR_ID+=("$hid")
     HR_HOME+=("$hhome")
     HR_RULES+=("$hrules")
-done < <(jq -j '.harnesses[] | .id, "\u0000", .home, "\u0000", (.rulesHome // ""), "\u0000"' <<< "$REGISTRY_JSON")
+done < <(jq -j '(.harnesses[] | .id, "\u0000", .home, "\u0000", (.rulesHome // ""), "\u0000"), "__END__\u0000\u0000\u0000"' <<< "$REGISTRY_JSON")
 
-[ "${#HR_ID[@]}" -gt 0 ] || die 2 "cannot read harnesses"
+[ "$hr_done" -eq 1 ] && [ "${#HR_ID[@]}" -gt 0 ] || die 2 "cannot read harnesses"
 
 for idx in "${!HR_ID[@]}"; do
     hid="${HR_ID[$idx]}"
@@ -345,12 +358,14 @@ for idx in "${!HR_ID[@]}"; do
             fi
             ;;
         *)
-            exp_home="$(expand_reg_path "$hhome")"
+            expand_reg_path "$hhome"
+            exp_home="$EXP_PATH"
             ensure_real_dir_or_absent "$exp_home"
             ;;
     esac
     if [ -n "$hrules" ]; then
-        exp_rules="$(expand_reg_path "$hrules")"
+        expand_reg_path "$hrules"
+        exp_rules="$EXP_PATH"
         ensure_real_dir_or_absent "$exp_rules"
     fi
     if [ "$hid" = "antigravity" ]; then
@@ -364,7 +379,12 @@ done
 VP_HID=()
 VP_LINK=()
 VP_TARGET=()
+vp_done=0
 while IFS= read -r -d '' phid && IFS= read -r -d '' slink && IFS= read -r -d '' starget; do
+    if [ "$phid" = "__END__" ]; then
+        vp_done=1
+        break
+    fi
     [ -n "$phid" ] || continue
     if is_rules_basename "$slink" || is_rules_basename "$starget"; then
         die 2 "refusing rules file link in $phid: $slink -> $starget"
@@ -379,14 +399,18 @@ while IFS= read -r -d '' phid && IFS= read -r -d '' slink && IFS= read -r -d '' 
         esac
     fi
     case "$slink$starget" in *'<'*|*'>'*) die 2 "unresolved placeholder in skill link for $phid: $slink -> $starget" ;; esac
-    exp_link="$(expand_reg_path "$slink")"
-    exp_target="$(expand_reg_path "$starget")"
+    expand_reg_path "$slink"
+    exp_link="$EXP_PATH"
+    expand_reg_path "$starget"
+    exp_target="$EXP_PATH"
     validate_link_dest "$exp_link"
     validate_target "$exp_target"
     VP_HID+=("$phid")
     VP_LINK+=("$exp_link")
     VP_TARGET+=("$exp_target")
-done < <(jq -j '.harnesses[] | .id as $id | .skills[] | $id, "\u0000", .link, "\u0000", .target, "\u0000"' <<< "$REGISTRY_JSON")
+done < <(jq -j '(.harnesses[] | .id as $id | .skills[] | $id, "\u0000", .link, "\u0000", .target, "\u0000"), "__END__\u0000\u0000\u0000"' <<< "$REGISTRY_JSON")
+
+[ "$vp_done" -eq 1 ] || die 2 "cannot read skill pairs"
 
 CHANGED=0
 CHECK_RC=0
@@ -395,25 +419,27 @@ LINK_STATE=""
 atomic_symlink() {
     node -e '
         const fs = require("fs");
+        const cp = require("child_process");
         const home = process.argv[1], target = process.argv[2], linkPath = process.argv[3];
-        if (!linkPath.startsWith(home + "/")) process.exit(2);
-        const rel = linkPath.slice(home.length + 1);
-        const parts = rel.split("/");
-        const leaf = parts.pop();
-        if (!leaf || parts.some((p) => !p || p === "." || p === "..")) process.exit(2);
+        if (!home.startsWith("/") || home === "/" || !linkPath.startsWith(home + "/")) process.exit(2);
+        const homeParts = home.slice(1).split("/");
+        const allParts = linkPath.slice(1).split("/");
+        const leaf = allParts.pop();
+        if (!leaf || homeParts.some((p) => !p || p === "." || p === "..") || allParts.some((p) => !p || p === "." || p === "..")) process.exit(2);
+        if (allParts.length < homeParts.length || homeParts.some((hp, i) => allParts[i] !== hp)) process.exit(2);
         const flags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW;
-        const hasProcFd = fs.existsSync("/proc/self/fd");
-        if (hasProcFd) {
+        if (fs.existsSync("/proc/self/fd")) {
             let dfd = -1;
             try {
-                dfd = fs.openSync(home, flags);
-                for (const seg of parts) {
+                dfd = fs.openSync("/", flags);
+                for (let i = 0; i < allParts.length; i++) {
+                    const seg = allParts[i];
                     const segPath = "/proc/self/fd/" + dfd + "/" + seg;
                     let nextFd = -1;
                     try {
                         nextFd = fs.openSync(segPath, flags);
                     } catch (e) {
-                        if (e && e.code === "ENOENT") {
+                        if (i >= homeParts.length && e && e.code === "ENOENT") {
                             try {
                                 fs.mkdirSync(segPath, 0o755);
                             } catch (me) {
@@ -451,41 +477,41 @@ atomic_symlink() {
                 }
             }
         } else {
-            try {
-                let cur = home;
-                if (fs.lstatSync(cur).isSymbolicLink()) process.exit(2);
-                for (const seg of parts) {
-                    cur = cur + "/" + seg;
-                    try {
-                        const st = fs.lstatSync(cur);
-                        if (st.isSymbolicLink() || !st.isDirectory()) process.exit(2);
-                    } catch (e) {
-                        if (e && e.code === "ENOENT") {
-                            fs.mkdirSync(cur, 0o755);
-                        } else {
-                            process.exit(2);
-                        }
-                    }
-                }
-                if (fs.realpathSync(cur) !== cur) process.exit(2);
-                try {
-                    fs.symlinkSync(target, linkPath);
-                    process.stdout.write("linked");
-                } catch (e) {
-                    if (e && e.code === "EEXIST") {
-                        const st = fs.lstatSync(linkPath);
-                        if (st.isSymbolicLink() && fs.readlinkSync(linkPath) === target) {
-                            process.stdout.write("unchanged");
-                        } else {
-                            process.stdout.write("kept");
-                        }
-                    } else {
-                        process.exit(2);
-                    }
-                }
-            } catch {
-                process.exit(2);
-            }
+            const py = [
+                "import errno, os, stat, sys",
+                "home, target, link_path = sys.argv[1], sys.argv[2], sys.argv[3]",
+                "hp = home[1:].split(\"/\")",
+                "ap = link_path[1:].split(\"/\")",
+                "leaf = ap.pop()",
+                "flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW",
+                "dfd = os.open(\"/\", flags)",
+                "try:",
+                "    for i, seg in enumerate(ap):",
+                "        try:",
+                "            nfd = os.open(seg, flags, dir_fd=dfd)",
+                "        except FileNotFoundError:",
+                "            if i < len(hp): sys.exit(2)",
+                "            try: os.mkdir(seg, 0o755, dir_fd=dfd)",
+                "            except FileExistsError: pass",
+                "            nfd = os.open(seg, flags, dir_fd=dfd)",
+                "        os.close(dfd); dfd = nfd",
+                "    try:",
+                "        os.symlink(target, leaf, dir_fd=dfd)",
+                "        sys.stdout.write(\"linked\")",
+                "    except FileExistsError:",
+                "        st = os.lstat(leaf, dir_fd=dfd)",
+                "        if stat.S_ISLNK(st.st_mode) and os.readlink(leaf, dir_fd=dfd) == target:",
+                "            sys.stdout.write(\"unchanged\")",
+                "        else:",
+                "            sys.stdout.write(\"kept\")",
+                "except Exception:",
+                "    sys.exit(2)",
+                "finally:",
+                "    os.close(dfd)"
+            ].join("\n");
+            const r = cp.spawnSync("python3", ["-c", py, home, target, linkPath], { encoding: "utf8" });
+            if (r.error || r.status !== 0) process.exit(2);
+            process.stdout.write(r.stdout);
         }
     ' "$HOME" "$1" "$2"
 }
@@ -542,7 +568,10 @@ for idx in "${!HR_ID[@]}"; do
     exp_home=""
     case "$hhome" in
         *'<'*|*'>'*) ;;
-        *) exp_home="$(expand_reg_path "$hhome")" ;;
+        *)
+            expand_reg_path "$hhome"
+            exp_home="$EXP_PATH"
+            ;;
     esac
 
     if ! harness_setup "$hid" "$exp_home"; then

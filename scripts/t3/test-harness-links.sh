@@ -504,7 +504,9 @@ SHIM
 chmod +x "$T/pnodebin/node"
 R2C_RC=0
 PATH="$T/pnodebin" bash "$HL" --apply >/dev/null 2>"$T/r2c.err" || R2C_RC=$?
+expect_eq "R2-3 shim swapped parent to symlink" "$([ -L "$HOME/.gemini" ] && echo swapped || echo no)" "swapped"
 expect_eq "R2-3 parent swapped to symlink after preflight refused rc 2" "$R2C_RC" 2
+expect_has "R2-3 stderr names symlink failure for antigravity path" ".gemini/config/skills" "$(cat "$T/r2c.err")"
 expect_eq "R2-3 symlink never created inside swapped outside directory" "$([ -e "$T/outside-gem/config/skills" ] || [ -L "$T/outside-gem/config/skills" ] && echo leaked || echo clean)" "clean"
 
 fresh_sandbox
@@ -518,6 +520,7 @@ fresh_sandbox
 mkdir -p "$HOME/.claude/skills" "$HOME/.agents/skills"
 ln -s "$HOME/.agents/skills/synced"$'\n' "$HOME/.claude/skills/synced"
 run_hl --apply
+expect_eq "R2-5 --apply exits 0" "$HL_RC" 0
 expect_eq "R2-5 foreign symlink target with trailing newline is preserved" "$([ -L "$HOME/.claude/skills/synced" ] && echo kept || echo deleted)" "kept"
 
 fresh_sandbox
@@ -539,7 +542,70 @@ exit 2
 SHIM
 chmod +x "$T/mixed-hl.sh"
 DOC_MIX_OUT="$(PATH="$CLEANBIN" HIMMEL_DOCTOR_HARNESS_LINKS="$T/mixed-hl.sh" CLAUDE_DIR="$HOME/.claude" bash "$DOC" --no-color --only C123 --root "$REPO_ROOT" 2>&1)"
+expect_has "R2-9 C123 emits WARN C123-harness-sources" "WARN C123-harness-sources" "$DOC_MIX_OUT"
+expect_has "R2-9 C123 includes rc=2" "rc=2" "$DOC_MIX_OUT"
 expect_has "R2-9 C123 reports helper stderr rather than earlier stdout line" "fatal boom on stderr" "$DOC_MIX_OUT"
+
+echo "== R3 regressions: JSON NUL/LF, process-sub jq status, rc=1 stderr, trailing-slash rules =="
+fresh_sandbox
+mkdir -p "$HOME/.cursor" "$HOME/.agents/skills"
+cat > "$T/reg-nul.json" <<'JSON'
+{"version":1,"harnesses":[{"id":"grok-build","home":"~/.cursor","rulesHome":null,"skills":[{"link":"~/.cursor/good\u0000bad","target":"~/.agents/skills"}],"mcp":[]}]}
+JSON
+R3A_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-nul.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>"$T/r3a.err" || R3A_RC=$?
+expect_eq "R3-1 JSON NUL in registry path refused rc 2" "$R3A_RC" 2
+expect_eq "R3-1 truncated link path never created" "$([ -e "$HOME/.cursor/good" ] || [ -L "$HOME/.cursor/good" ] && echo created || echo clean)" "clean"
+
+fresh_sandbox
+mkdir -p "$HOME/.cursor" "$HOME/.agents/skills"
+cat > "$T/reg-lf.json" <<'JSON'
+{"version":1,"harnesses":[{"id":"grok-build","home":"~/.cursor","rulesHome":null,"skills":[{"link":"~/.cursor/skills\n","target":"~/.agents/skills"}],"mcp":[]}]}
+JSON
+R3B_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-lf.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>"$T/r3b.err" || R3B_RC=$?
+expect_eq "R3-2 trailing LF in registry path refused rc 2" "$R3B_RC" 2
+expect_eq "R3-2 stripped link path never created" "$([ -e "$HOME/.cursor/skills" ] || [ -L "$HOME/.cursor/skills" ] && echo created || echo clean)" "clean"
+
+fresh_sandbox
+mkdir -p "$HOME/.cursor" "$HOME/.agents/skills" "$T/jqfailbin"
+for f in "$CLEANBIN"/*; do ln -sf "$f" "$T/jqfailbin/$(basename "$f")"; done
+rm -f "$T/jqfailbin/jq"
+printf '0\n' > "$T/jqf-count"
+cat > "$T/jqfailbin/jq" <<SHIM
+#!/usr/bin/env bash
+n=\$(( \$("$CLEANBIN/cat" "$T/jqf-count") + 1 ))
+printf '%s\n' "\$n" > "$T/jqf-count"
+if [ "\$n" -eq 5 ]; then
+    exit 5
+fi
+exec "$CLEANBIN/jq" "\$@"
+SHIM
+chmod +x "$T/jqfailbin/jq"
+R3C_RC=0
+PATH="$T/jqfailbin" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-tab.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>"$T/r3c.err" || R3C_RC=$?
+expect_eq "R3-3 failed jq pair extraction aborts with rc 2 instead of spoofing OK" "$R3C_RC" 2
+
+fresh_sandbox
+cat > "$T/rc1-stderr-hl.sh" <<'SHIM'
+#!/usr/bin/env bash
+echo "harness-links: check failed with stderr only" >&2
+exit 1
+SHIM
+chmod +x "$T/rc1-stderr-hl.sh"
+DOC_RC1_OUT="$(PATH="$CLEANBIN" HIMMEL_DOCTOR_HARNESS_LINKS="$T/rc1-stderr-hl.sh" CLAUDE_DIR="$HOME/.claude" bash "$DOC" --no-color --only C123 --root "$REPO_ROOT" 2>&1)"
+expect_has "R3-6 C123 emits WARN when helper exits 1 with stderr only" "WARN C123-harness-sources" "$DOC_RC1_OUT"
+expect_has "R3-6 C123 includes stderr diagnostic on silent-stdout rc=1" "check failed with stderr only" "$DOC_RC1_OUT"
+
+fresh_sandbox
+mkdir -p "$HOME/.cursor"
+cat > "$T/reg-rules-slash.json" <<JSON
+{"version":1,"harnesses":[{"id":"grok-build","home":"~/.cursor","rulesHome":null,"skills":[{"link":"~/.cursor/skills","target":"$T/primary/AGENTS.md/"}],"mcp":[]}]}
+JSON
+R3G_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-rules-slash.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>"$T/r3g.err" || R3G_RC=$?
+expect_eq "R3-7 trailing slash on AGENTS.md/ refused rc 2" "$R3G_RC" 2
+expect_has "R3-7 stderr names rules file" "rules file" "$(cat "$T/r3g.err")"
 
 echo "== S-LIST and S-GATE: chokepoint seams for harness-links.sh =="
 CHOKEPOINTS="$REPO_ROOT/scripts/chokepoints.json"

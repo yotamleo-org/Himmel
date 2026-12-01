@@ -6826,7 +6826,7 @@ EOF
 
 check_c123_harness_sources() {
     local prog="${HIMMEL_DOCTOR_HARNESS_LINKS:-$REPO_ROOT/scripts/t3/harness-links.sh}"
-    local out err err_line rc=0 line sev rest remedy
+    local out body err err_line="" rc=0 emitted_warn=0 line sev rest remedy
     if [ ! -f "$prog" ]; then
         emit INFO C123-harness-sources "check not run: $prog is missing"
         return 0
@@ -6835,15 +6835,19 @@ check_c123_harness_sources() {
         {
             err="$(bash "$prog" --check 2>&1 1>&3)"
             rc=$?
-            if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+            if [ "$rc" -ne 0 ]; then
                 printf '\037%s' "${err%%$'\n'*}" >&3
             fi
             exit "$rc"
         } 3>&1
     )" || rc=$?
+    body="$out"
+    if [ "$rc" -ne 0 ]; then
+        body="${out%%$'\037'*}"
+        err_line="${out#*$'\037'}"
+    fi
     if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
-        err_line="${out##*$'\037'}"
-        emit WARN C123-harness-sources "harness-links.sh --check exited rc=$rc: $err_line" "run: bash $prog --check"
+        emit WARN C123-harness-sources "harness-links.sh --check exited rc=$rc: ${err_line:-no diagnostic emitted}" "run: bash $prog --check"
         return 0
     fi
     while IFS= read -r line; do
@@ -6854,6 +6858,7 @@ check_c123_harness_sources() {
             OK) emit OK C123-harness-sources "$rest" ;;
             INFO) emit INFO C123-harness-sources "$rest" ;;
             WARN)
+                emitted_warn=1
                 case "$rest" in
                     *NEEDS-APPROVAL*) remedy="add approved skill names to scripts/lib/approved-user-scope.json in a PR, or remove unvetted skills from ~/.agents/skills" ;;
                     *"SPARE="*) remedy="keep ~/.agents/skills at or below the SPARE skill slot limit, then run bash scripts/himmel-update.sh --only harness_links" ;;
@@ -6861,11 +6866,17 @@ check_c123_harness_sources() {
                 esac
                 emit WARN C123-harness-sources "$rest" "$remedy"
                 ;;
-            *) emit WARN C123-harness-sources "$line" "run: bash $prog --check" ;;
+            *)
+                emitted_warn=1
+                emit WARN C123-harness-sources "$line" "run: bash $prog --check"
+                ;;
         esac
     done <<EOF
-$out
+$body
 EOF
+    if [ "$rc" -eq 1 ] && [ "$emitted_warn" -eq 0 ]; then
+        emit WARN C123-harness-sources "harness-links.sh --check exited rc=1: ${err_line:-no WARN row emitted}" "run: bash $prog --check"
+    fi
 }
 
 # --- check dispatch: --only selector + bounded parallel heavy checks ---
