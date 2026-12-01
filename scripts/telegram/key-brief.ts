@@ -47,11 +47,12 @@ const next = () => {
   if (!keys.length || left <= 0) return;
   const key = keys.shift();
   const env = { ...process.env, JIRA_PROJECT_KEY: key.slice(0, key.lastIndexOf("-")) };
-  execFile(process.execPath, [cli, "get", key, "--short"], { timeout: left, killSignal: "SIGKILL", maxBuffer: 1 << 16, env }, (err, out) => {
+  const call = execFile(process.execPath, [cli, "get", key, "--short"], { timeout: left, killSignal: "SIGKILL", maxBuffer: 1 << 16, env }, (err, out) => {
     const late = Boolean(err && err.killed && Date.now() >= Number(deadline));
     process.stdout.write(JSON.stringify([key, err ? "" : out.split(String.fromCharCode(10))[0], late]) + String.fromCharCode(10));
     next();
   });
+  call.stdin.end();
 };
 for (let i = 0; i < Number(width); i++) next();
 `;
@@ -67,7 +68,7 @@ function trackerTitles(keys: string[], deadline: number): { titles: Map<string, 
     encoding: "utf8", timeout: left + TRACKER_REAP_MS, killSignal: "SIGKILL", maxBuffer: 1 << 20, stdio: ["ignore", "pipe", "ignore"],
   });
   const answered = new Set<string>();
-  for (const line of (r.stdout ?? "").split("\n").slice(0, -1)) {
+  for (const line of (r.stdout ?? "").split("\n").slice(0, -1).filter((l) => l.startsWith('["'))) {
     const [key, header, late] = JSON.parse(line) as [string, string, boolean];
     answered.add(key);
     if (late) timedOut.add(key);
@@ -101,7 +102,8 @@ export function briefTextCounted(text: string, mirrorRoot: string, refWord: stri
   const unresolved: string[] = [];
   const deadline = Date.now() + trackerBudgetMs;
 
-  const seen = new Set([...text.matchAll(KEY)].map((m) => m[0]).filter((key) => knownProject(mirrorRoot, key.slice(0, key.lastIndexOf("-")))));
+  const named = new Set([...text.matchAll(KEY)].map((m) => m[0]));
+  const seen = new Set([...named].filter((key) => knownProject(mirrorRoot, key.slice(0, key.lastIndexOf("-")))));
   const mirrored = new Map([...seen].map((key) => [key, mirrorSummary(mirrorRoot, key)]));
   const tracker = trackerTitles([...seen].filter((key) => mirrored.get(key) === null), deadline);
 

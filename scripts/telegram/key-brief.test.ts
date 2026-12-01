@@ -190,6 +190,11 @@ test("nine keys the mirror lacks all get their titles inside the default budget"
   expect(readFileSync(SLOW_CALLS, "utf8").split("\n").filter(Boolean).sort()).toEqual(keys.map((k) => `${k} --short`));
 });
 
+test("a tracker call gets end of input at once", () => {
+  const reads = stub("reads-stdin.js", `require("node:fs").readFileSync(0); console.log("HIMMEL-7001\\tTask\\tTo Do\\tRead to the end");`);
+  expect(withCli(reads, () => briefTextCounted("HIMMEL-7001 is filed", MIRROR, "PR")).unresolved).toEqual([]);
+});
+
 test("a key the budget ran out on is told apart from a key the tracker failed on", () => {
   expect(withCli(DEAD, () => briefTextCounted("HIMMEL-7002 is stuck", MIRROR, "PR")).timedOut).toEqual([]);
   expect(withCli(WRONG_KEY, () => briefTextCounted("HIMMEL-7007 is stuck", MIRROR, "PR")).timedOut).toEqual([]);
