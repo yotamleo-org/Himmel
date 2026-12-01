@@ -47,6 +47,20 @@ expect_ok "dry-run diff names claudeAgent_alpha" grep -q 'claudeAgent_alpha' <<<
 expect_ok "prints allowlist id claudeAgent_alpha" grep -q '^claudeAgent_alpha$' <<<"$out"
 expect_fail "no allowlist id for a profile already covered" grep -q '^claudeAgent_chief$' <<<"$out"
 
+expect_ok "dry-run names .t3.instance_narrow" grep -q 'add to \.t3\.instance_narrow in ' <<<"$out"
+expect_fail "dry-run never names the dead .t3.instance_allowlist key" grep -q 'instance_allowlist' <<<"$out"
+expect_ok "dry-run prints an enabled non-Claude instance (mine)" grep -q '^mine$' <<<"$out"
+N="$T/narrow.json"
+cat > "$N" <<'JSON'
+{"providerInstances":{"grok":{"driver":"grok","enabled":true},"cursor":{"driver":"cursor","enabled":true},"antigravity":{"driver":"antigravity","enabled":true},"antigravity_design":{"driver":"antigravity","enabled":true},"acpRegistry_github_copilot":{"driver":"acpRegistry","enabled":true},"codex":{"driver":"codex"},"offprov":{"driver":"cursor","enabled":false},"claudeAgent_old":{"driver":"claudeAgent","enabled":true}}}
+JSON
+out="$(bash "$GEN" --settings-file "$N" 2>&1)"
+for id in grok cursor antigravity antigravity_design acpRegistry_github_copilot codex; do
+    expect_ok "dry-run prints enabled instance $id" grep -qx "$id" <<<"$out"
+done
+expect_fail "control: a disabled instance is not printed" grep -qx 'offprov' <<<"$out"
+expect_fail "control: a claudeAgent instance already in the file is not re-printed" grep -qx 'claudeAgent_old' <<<"$out"
+
 expect_ok "apply exits 0" bash "$GEN" --apply --settings-file "$S"
 expect_eq "alpha launchArgs has settings and mcp" "$(launch_args "$S" claudeAgent_alpha)" "--settings /stable/h1/alpha.json --mcp-config /stable/mcp-aaa/alpha.mcp.json --strict-mcp-config"
 expect_eq "beta launchArgs has settings only" "$(launch_args "$S" claudeAgent_beta)" "--settings /stable/h1/beta.json"
@@ -155,6 +169,10 @@ out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --s
 expect_eq "relay dry-run exits 0" "$rc" 0
 expect_ok "relay dry-run proposes claudeAgent_alpha_relay" grep -q 'claudeAgent_alpha_relay' <<<"$out"
 expect_ok "relay dry-run prints the _relay allowlist id" grep -q '^claudeAgent_alpha_relay$' <<<"$out"
+set_cfg '{"t3":{"relay_instances":["mine"]}}'
+out="$(env T3_PI_RESOLVER="$T/resolver2.sh" T3_PI_PROFILES=alpha bash "$GEN" --settings-file "$T/orig.json" 2>&1)"
+expect_eq "control: a non-Claude relay copy is printed once" "$(grep -cx 'mine_relay' <<<"$out")" 1
+set_cfg '{"t3":{"relay_instances":["claudeAgent_alpha"]}}'
 
 R3="$T/relay3.json"
 printf '{"providerInstances":{}}' > "$R3"

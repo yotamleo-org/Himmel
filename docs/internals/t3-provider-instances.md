@@ -144,8 +144,10 @@ bash scripts/t3/provider-instances.sh --apply --settings-file ~/.t3/userdata/set
 ```
 
 The default `--dry-run` prints a diff and the ids to add to
-`.t3.instance_allowlist` in `~/.himmel/config.json` (the script never writes that
-file; `guard-t3-thread-tools.sh` no longer reads that key: it refuses bypass instances, ids off the optional
+`.t3.instance_narrow` in `~/.himmel/config.json`: each new `claudeAgent_<profile>`,
+each `_relay` copy, and every other enabled non-`claudeAgent` instance in the proposed
+settings (the script never writes that
+file; `guard-t3-thread-tools.sh` refuses bypass instances, ids off the optional
 `.t3.instance_narrow`, and every id when its config,
 T3's settings or the harness registry cannot be read; see `docs/internals/enforcement.md`).
 `--apply` first copies the file to `<file>.bak.<UTC stamp>`, then replaces it
