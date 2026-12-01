@@ -606,6 +606,8 @@ def positions($home; $s0; $tags; $scope; $p0):
   | _w($s0; $tags; $env) | .pos;
 BASH_AST_POS_EOF
 
+if ! { [ -r "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh" ] && . "${BASH_SOURCE[0]%/*}/../hooks/lib/hook-jq.sh"; } 2>/dev/null; then echo "bash-ast.sh: lib/hook-jq.sh missing; jq loads the user library" >&2; fi
+
 _bash_ast_timed_out() { # _bash_ast_timed_out CMD SECS: say so and log the command, owner-only
     local log="${XDG_STATE_HOME:-${HOME:-}/.local/state}/himmel/bash-ast-timeouts.log"
     echo "bash-ast: the command model timed out after ${2}s, so the guard fails closed." >&2
@@ -657,8 +659,9 @@ bash_ast_positions() {
         _bash_ast_timed_out "$cmd" "$secs"
         return 5
     fi
+    local _ba_home=${HOME:-}
     # shellcheck disable=SC2016  # the jq program's $names are jq variables
-    pos=$(printf '%s' "$tree" | ${_ba_tmo:+"$_ba_tmo"} ${_ba_flags[@]+"${_ba_flags[@]}"} ${_ba_tmo:+"$secs"} jq -c --arg home "${HOME:-}" --argjson s0 "$s0" --argjson tags "$tags" \
+    pos=$(printf '%s' "$tree" | HOME=/dev/null ${_ba_tmo:+"$_ba_tmo"} ${_ba_flags[@]+"${_ba_flags[@]}"} ${_ba_tmo:+"$secs"} jq -c --arg home "$_ba_home" --argjson s0 "$s0" --argjson tags "$tags" \
         --arg scope "$scope" --argjson p0 "$p0" \
         "$_BASH_AST_JQ$_BASH_AST_POS_JQ"'positions($home; $s0; $tags; $scope; $p0)' 2>/dev/null) || {
         rc=$?
