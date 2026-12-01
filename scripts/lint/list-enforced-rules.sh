@@ -46,7 +46,7 @@ hook_rows_of() {
     jq -r --arg re "$2" '
         (.hooks // {}) | to_entries[] | .key as $ev
         | .value[] | (.matcher // "*") as $m
-        | .hooks[].command
+        | .hooks[] | (.command // "")
         | [scan($re)]
         | map(select(test("(run-node\\.sh|run-hook-with-bash\\.js)$") | not))
         | .[]

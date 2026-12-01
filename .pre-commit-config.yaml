@@ -661,7 +661,7 @@ repos:
         name: rule tags - every rule line is tagged and every enforced tag names a table row
         entry: bash scripts/lint/check-rule-tags.sh
         language: system
-        files: ^(CLAUDE\.md|docs/handover/(worker-preface|chief-template)\.md|scripts/lint/(check-rule-tags|list-enforced-rules)\.sh)$
+        files: ^(CLAUDE\.md|docs/handover/(worker-preface|chief-template)\.md|scripts/lint/(check-rule-tags|list-enforced-rules)\.sh|\.claude/settings\.json|marketplace/plugins/himmel-ops/hooks/hooks\.json|\.pre-commit-config\.yaml)$
         pass_filenames: false
         stages: [pre-commit]
 

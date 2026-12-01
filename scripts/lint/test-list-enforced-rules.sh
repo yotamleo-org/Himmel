@@ -98,6 +98,10 @@ if [ "$RC" -eq 2 ]; then pass "malformed settings fails closed (exit 2)"; else f
 OUT="$(bash "$GEN" --settings "$T/hooks.json" --plugin-hooks "$T/bad.json" --precommit "$T/precommit.yaml" 2>&1)"; RC=$?
 if [ "$RC" -eq 2 ]; then pass "malformed plugin hooks fails closed (exit 2)"; else fail "malformed plugin hooks exit $RC"; fi
 
+echo '{"hooks":{"PreToolUse":[{"hooks":[{"type":"prompt","prompt":"p"}]}]}}' > "$T/prompt-hook.json"
+OUT="$(bash "$GEN" --settings "$T/hooks.json" --plugin-hooks "$T/prompt-hook.json" --precommit "$T/precommit.yaml" 2>&1)"; RC=$?
+if [ "$RC" -eq 0 ]; then pass "a hook without a command is not a parse error"; else fail "prompt hook exit $RC: $OUT"; fi
+
 OUT="$(bash "$GEN" --names 2>&1 | grep -x guard-subagent-model)"
 if [ "$OUT" = "guard-subagent-model" ]; then pass "real names list the plugin-only guard-subagent-model"; else fail "guard-subagent-model missing from the real names"; fi
 
