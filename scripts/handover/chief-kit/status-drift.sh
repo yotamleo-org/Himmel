@@ -750,7 +750,7 @@ for line in sys.stdin:
             fi
             dv_rn=$((dv_rn + 1))
             if [ "$dv_end" -lt 0 ]; then
-                left=$((BUDGET - SECONDS - 40))
+                left=$((10#$BUDGET - SECONDS - 40))
                 [ "$left" -le "$DV_BUDGET" ] || left=$DV_BUDGET
                 [ "$left" -ge 0 ] || left=0
                 dv_end=$((SECONDS + left))
