@@ -23,8 +23,8 @@ NODE_TARBALL_SHA256="5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143
 NODE_BIN_SHA256="d931c649850ffa7155b8ceffb400dc916ef325866e509cc52ae36e33e8fbb9a9"
 
 # uv — GHSA-hq85-5cpj-mr62 is fixed from 0.13.4.
-UV_VERSION="0.13.9"
-UV_SHA256="a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5"
+UV_VERSION="0.13.10"
+UV_SHA256="bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
 
 # Claude Code — the native binary, checksum from the release manifest.
 CLAUDE_VERSION="2.1.330"
