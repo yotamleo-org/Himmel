@@ -19,6 +19,7 @@ agem() { local m="$1"; shift; setage "$((m * 60))" "$@"; }
 setat() { python3 -I -c 'import os, sys, time; t = time.mktime(time.strptime(sys.argv[1], "%Y-%m-%d")); [os.utime(p, (t, t)) for p in sys.argv[2:]]' "$@"; }
 ym() { python3 -I -c 'import sys,time; print(time.strftime("%Y-%m", time.localtime(time.time()-int(sys.argv[1])*86400)))' "$1"; }
 here() { [ -e "$1" ] && echo yes || echo no; }
+count_top() { python3 -I -c 'import os, sys; print(len(os.listdir(sys.argv[1])))' "$1"; }
 YM8="$(python3 -I -c 'import time; print(time.strftime("%Y-%m", time.localtime(time.time() - 8 * 3600)))')"
 yn() { "$@" && echo yes || echo no; }
 export HIMMELCTL_CACHE_DIR="$W/dotenv-cache" HIMMEL_CONFIG_DIR="$W/himmel-config" XDG_RUNTIME_DIR="$W/xdg" HANDOVER_REGISTRY="$W/no-registry.json"
@@ -214,7 +215,7 @@ run --apply >/dev/null 2>&1
 check "an untracked doc moved" yes "$(here "$A/PROJ-1-untracked-2026-01-01.md")"
 check "an ignored side file moved with it" yes "$(here "$A/PROJ-1-untracked-2026-01-01.ignored.log")"
 check "the untracked move is a plain rename, not a staged one" 0 "$(git -C "$R" status --porcelain | grep -c 'PROJ-1-untracked.*->')"
-check "and the index row says untracked" yes "$(grep 'PROJ-1-untracked-2026-01-01.md |' "$IDX" | grep -q 'untracked' && echo yes || echo no)"
+check "and the index row says untracked" yes "$(grep -c 'PROJ-1-untracked-2026-01-01.md | .*untracked' "$IDX" | sed 's/[1-9][0-9]*/yes/;s/^0$/no/')"
 
 # --- the opt-in cited-key gate --------------------------------------------------
 worker PROJ-31-cited-2026-01-01.md WRAPPED 60
@@ -541,7 +542,7 @@ fresh; mkd "$D" 8h; mkd PROJ-5-b-2026-01-01.md 8h; mkd PROJ-5-c-2026-01-01.md 10
 out="$(lib)"
 check "dry run prints top-level: now=N projected=M (3 files + keepdir = 4 now; 2 moves, +3 new folders = 5)" "top-level: now=4 projected=5" "$(grep '^top-level: now=' <<< "$out")"
 out="$(lib --apply)"
-AFTER="$(find "$FB" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')"
+AFTER="$(count_top "$FB")"
 check "--apply prints top-level: after= equal to a fresh count" "top-level: after=$AFTER" "$(grep '^top-level: after=' <<< "$out")"
 check "and after equals the dry run's projection" 5 "$AFTER"
 
@@ -597,7 +598,7 @@ echo "timing: dry run of 3,000 files took $((T1 - T0))s"
 T0="$SECONDS"; lib --apply >/dev/null; T1="$SECONDS"
 check "a 3,000-file seeded bucket with 2,000 movable groups applies within 10 minutes" yes "$([ $((T1 - T0)) -lt 600 ] && echo yes || echo no)"
 echo "timing: apply of 3,000 files took $((T1 - T0))s"
-check "and the bucket top level shrank" yes "$([ "$(find "$FB" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')" -lt 10 ] && echo yes || echo no)"
+check "and the bucket top level shrank" yes "$([ "$(count_top "$FB")" -lt 10 ] && echo yes || echo no)"
 
 echo "pass=$PASS fail=$FAIL"
 [ "$FAIL" -eq 0 ]

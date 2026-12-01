@@ -4025,14 +4025,16 @@ SL_D3="$SL_ROOT/u/himmel/HIMMEL-1-x-2026-01-01.fleet.json"
 : > "$SL_D1"; : > "$SL_D2"; : > "$SL_D3"
 SL_OUT="$(HANDOVER_DIR="$SL_ROOT" bash "$LIB" slugs "$SL_ROOT" "$SL_D1" "$SL_D2" "$SL_D3" 2>&1)"; SL_RC=$?
 HANDOVER_DIR="$SL_ROOT" bash "$LIB" acquire "$SL_D1" >/dev/null 2>&1
-SL_LOCKS_AFTER_ONE="$(find "$SL_ROOT/.locks/queue" -maxdepth 1 -name '*.lock' -exec basename {} .lock \; 2>/dev/null | head -1)"
+SL_LOCKS_AFTER_ONE=""
+for _d in "$SL_ROOT/.locks/queue"/*.lock; do [ -d "$_d" ] && { SL_LOCKS_AFTER_ONE="$(basename "$_d" .lock)"; break; }; done
 if [ "$SL_RC" -eq 0 ] && [ "$(printf '%s\n' "$SL_OUT" | sed -n 1p | cut -f1)" = "$SL_LOCKS_AFTER_ONE" ] && [ -n "$SL_LOCKS_AFTER_ONE" ]; then
     pass "S1.1b: slugs prints the slug acquire uses for the same doc"
 else
     fail "S1.1b: slugs vs acquire (rc=$SL_RC out='$SL_OUT' lockdir='$SL_LOCKS_AFTER_ONE')"
 fi
 HANDOVER_DIR="$SL_ROOT" bash "$LIB" acquire "$SL_D2" >/dev/null 2>&1
-SL_DIRS="$(find "$SL_ROOT/.locks/queue" -maxdepth 1 -name '*.lock' -exec basename {} .lock \; 2>/dev/null | sort | tr '\n' ' ')"
+SL_DIRS=""
+for _d in "$SL_ROOT/.locks/queue"/*.lock; do [ -d "$_d" ] && SL_DIRS="$SL_DIRS$(basename "$_d" .lock) "; done
 SL_SLUGS="$(printf '%s\n' "$SL_OUT" | sed -n '1,2p' | cut -f1 | sort | tr '\n' ' ')"
 if [ -n "$SL_DIRS" ] && [ "$SL_DIRS" = "$SL_SLUGS" ]; then
     pass "S1.1b: slugs of a nested, spaced and dotted path match their lock dirs"
