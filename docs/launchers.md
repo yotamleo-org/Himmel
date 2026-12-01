@@ -66,7 +66,7 @@ that cannot be read refuses the launch.
 A refusal names both versions:
 
 ```text
-prompt-target: refused: docs/handover/afk-mode.md is written for Fable 5.2 and this launch runs claude-fable-5-1 (Fable 5.1). Launch claude-fable-5-2, or start the launching shell with PROMPT_TARGET_OK=1 to run it anyway.
+prompt-target: refused: docs/handover/afk-mode.md is written for Fable 5.2 and this launch runs <model id> (<its version>). Launch claude-fable-5-2, or start the launching shell with PROMPT_TARGET_OK=1 to run it anyway.
 ```
 
 | Launcher | Exit code of a refusal |
