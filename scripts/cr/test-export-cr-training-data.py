@@ -2,6 +2,7 @@
 """Unit tests for scripts/cr/export-cr-training-data.py."""
 
 import contextlib
+import errno
 import importlib.util
 import io
 import json
@@ -385,7 +386,7 @@ class TestExportCrTrainingData(unittest.TestCase):
                 stdout, stderr = io.StringIO(), io.StringIO()
                 with mock.patch.object(self.mod, "run_gitleaks_check", scan_staging), \
                         contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-                    try:
+                    with self.assertRaisesRegex(self.mod.ExportError, "unproven claim prose") as refusal:
                         self.mod.export_dataset(
                             repo=self.repo,
                             ledger_path=ledger_path,
@@ -394,9 +395,9 @@ class TestExportCrTrainingData(unittest.TestCase):
                             out_dir=out_dir,
                             run_gitleaks=scan,
                         )
-                    except self.mod.ExportError as exc:
-                        remote_artifacts.append(str(exc))
+                    remote_artifacts.append(str(refusal.exception))
                 remote_artifacts.extend((stdout.getvalue(), stderr.getvalue()))
+                self.assertEqual(sorted(os.listdir(out_dir)), sorted(local_names))
 
                 local_rows = []
                 for name in sorted(local_names):
@@ -460,6 +461,86 @@ class TestExportCrTrainingData(unittest.TestCase):
         for split in ("train", "val", "test_pr"):
             with open(os.path.join(out_dir, "colab_export", f"{split}.jsonl"), encoding="utf-8") as fh:
                 self.assertEqual(fh.read(), "")
+
+    def test_input_failures_remove_stale_final_artifacts_only(self):
+        for failure in ("missing-ledger", "malformed-seeds"):
+            with self.subTest(failure=failure):
+                out_dir = os.path.join(self.root, failure)
+                os.makedirs(os.path.join(out_dir, "colab_export"))
+                for path in ("manifest.json", "colab_export/train.jsonl"):
+                    with open(os.path.join(out_dir, path), "w", encoding="utf-8") as fh:
+                        fh.write('{"claim_text": "Old amber heron fixture prose."}\n')
+                other_staging = os.path.join(out_dir, ".colab_export.other-run")
+                os.makedirs(other_staging)
+                other_file = os.path.join(other_staging, "train.jsonl")
+                with open(other_file, "w", encoding="utf-8") as fh:
+                    fh.write("other run fixture\n")
+                ledger_path = os.path.join(self.root, f"{failure}.jsonl")
+                seeds_path = self.seeds_path
+                expected_error = self.mod.ExportError
+                if failure == "malformed-seeds":
+                    with open(ledger_path, "w", encoding="utf-8"):
+                        pass
+                    seeds_path = os.path.join(self.root, "invalid-seeds.json")
+                    with open(seeds_path, "w", encoding="utf-8") as fh:
+                        fh.write("{")
+                    expected_error = json.JSONDecodeError
+                with self.assertRaises(expected_error):
+                    self.mod.export_dataset(self.repo, ledger_path, seeds_path,
+                                            self.kf_path, out_dir, run_gitleaks=False)
+                self.assertEqual(os.listdir(out_dir), [".colab_export.other-run"])
+                with open(other_file, encoding="utf-8") as fh:
+                    self.assertEqual(fh.read(), "other run fixture\n")
+
+    def test_scan_failure_and_interrupt_clean_only_own_staging(self):
+        ledger_path = os.path.join(self.root, "empty-ledger.jsonl")
+        with open(ledger_path, "w", encoding="utf-8"):
+            pass
+        for error in (self.mod.ExportError, KeyboardInterrupt, SystemExit):
+            with self.subTest(error=error.__name__):
+                out_dir = os.path.join(self.root, error.__name__)
+                other_staging = os.path.join(out_dir, ".colab_export.other-run")
+                os.makedirs(other_staging)
+                with mock.patch.object(self.mod, "run_gitleaks_check", side_effect=error("fixture stop")):
+                    with self.assertRaises(error):
+                        self.mod.export_dataset(self.repo, ledger_path, self.seeds_path,
+                                                self.kf_path, out_dir)
+                self.assertEqual(sorted(os.listdir(out_dir)),
+                                 [".colab_export.other-run", "test_pr.jsonl", "train.jsonl", "val.jsonl"])
+
+    def test_unsafe_final_bundle_refusal_invalidates_success_manifest(self):
+        out_dir = os.path.join(self.root, "linked-out")
+        target = os.path.join(self.root, "other-output")
+        os.makedirs(out_dir)
+        os.makedirs(target)
+        os.symlink(target, os.path.join(out_dir, "colab_export"))
+        manifest_path = os.path.join(out_dir, "manifest.json")
+        with open(manifest_path, "w", encoding="utf-8") as fh:
+            fh.write('{"gitleaks_verified": true}\n')
+        with self.assertRaisesRegex(self.mod.ExportError, "symlinked export directory"):
+            self.mod.export_dataset(self.repo, os.path.join(self.root, "missing-ledger"),
+                                    self.seeds_path, self.kf_path, out_dir)
+        self.assertFalse(os.path.exists(manifest_path))
+        self.assertTrue(os.path.isdir(target))
+        self.assertTrue(os.path.islink(os.path.join(out_dir, "colab_export")))
+
+    def test_staging_cleanup_error_is_not_silenced(self):
+        ledger_path = os.path.join(self.root, "empty-ledger.jsonl")
+        with open(ledger_path, "w", encoding="utf-8"):
+            pass
+        out_dir = os.path.join(self.root, "cleanup-error")
+        caught = None
+        with mock.patch.object(self.mod, "run_gitleaks_check", side_effect=self.mod.ExportError("fixture stop")), \
+                mock.patch.object(self.mod.os, "unlink", side_effect=PermissionError(errno.EACCES, "fixture cleanup denied")):
+            try:
+                self.mod.export_dataset(self.repo, ledger_path, self.seeds_path,
+                                        self.kf_path, out_dir)
+            except BaseException as exc:
+                caught = exc
+        self.assertIsInstance(caught, PermissionError)
+        self.assertIn("fixture cleanup denied", str(caught))
+        self.assertFalse(os.path.exists(os.path.join(out_dir, "manifest.json")))
+        self.assertFalse(os.path.exists(os.path.join(out_dir, "colab_export")))
 
     @unittest.skipUnless(shutil.which("gitleaks"), "gitleaks not on PATH")
     def test_gitleaks_scan_ignores_inline_allow_comment(self):

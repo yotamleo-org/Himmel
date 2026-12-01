@@ -655,6 +655,16 @@ def export_dataset(
     run_gitleaks=True,
 ):
     """Write enriched local splits, then reject claims without proven egress authorization."""
+    os.makedirs(out_dir, exist_ok=True)
+    final_colab_dir = os.path.join(out_dir, "colab_export")
+    stale_manifest = os.path.join(out_dir, "manifest.json")
+    if os.path.isfile(stale_manifest):
+        os.unlink(stale_manifest)
+    if os.path.islink(final_colab_dir):
+        raise ExportError(f"refusing symlinked export directory: {final_colab_dir}")
+    if os.path.isdir(final_colab_dir):
+        shutil.rmtree(final_colab_dir)
+
     if not os.path.isfile(ledger_path):
         raise ExportError(f"CR ledger not found: {ledger_path}")
 
@@ -866,15 +876,6 @@ def export_dataset(
     assign_chronological_clusters(exported)
     verify_zero_cluster_leakage(exported)
 
-    os.makedirs(out_dir, exist_ok=True)
-    final_colab_dir = os.path.join(out_dir, "colab_export")
-    stale_manifest = os.path.join(out_dir, "manifest.json")
-    if os.path.islink(final_colab_dir):
-        raise ExportError(f"refusing symlinked export directory: {final_colab_dir}")
-    if os.path.isfile(stale_manifest):
-        os.unlink(stale_manifest)
-    if os.path.isdir(final_colab_dir):
-        shutil.rmtree(final_colab_dir)
     split_counts = {"train": 0, "val": 0, "test_pr": 0}
     rationale_split_counts = {"train": 0, "val": 0, "test_pr": 0}
     tier_counts = collections.Counter()
@@ -911,9 +912,9 @@ def export_dataset(
         if run_gitleaks:
             run_gitleaks_check(colab_dir)
         os.replace(colab_dir, final_colab_dir)
-    except BaseException:
-        shutil.rmtree(colab_dir, ignore_errors=True)
-        raise
+    finally:
+        if os.path.lexists(colab_dir):
+            shutil.rmtree(colab_dir)
 
     manifest = {
         "total_findings_scanned": stats["total_findings"],
