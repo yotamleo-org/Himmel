@@ -441,7 +441,7 @@ os.replace(path + ".tmp", path)
 ' >/dev/null 2>&1
 }
 if [ -n "$receipt_file" ]; then
-    usage_tmp="$(mktemp "${TMPDIR:-/tmp}/hermes-usage.XXXXXX" 2>/dev/null)" || usage_tmp=""
+    usage_tmp="$(mktemp -t hermes-usage.XXXXXX 2>/dev/null)" || usage_tmp=""
     if ! write_receipt begin; then
         rm -f "$receipt_file.tmp" 2>/dev/null
         echo "invoke.sh: cannot write $receipt_file" >&2
