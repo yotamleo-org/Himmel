@@ -1655,7 +1655,14 @@ sync_harness_links() {
     fi
     case "$out" in
         *"(no change)"*)
-            STATUS_harness_links="up-to-date"; DETAIL_harness_links="every set-up harness home already linked" ;;
+            STATUS_harness_links="up-to-date"
+            case "$out" in
+                *WARN*|*NEEDS-APPROVAL*)
+                    DETAIL_harness_links="no links changed; see warnings above" ;;
+                *)
+                    DETAIL_harness_links="every set-up harness home already linked" ;;
+            esac
+            ;;
         *)
             STATUS_harness_links="updated"; DETAIL_harness_links="linked skills into set-up harness homes" ;;
     esac

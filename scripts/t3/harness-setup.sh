@@ -10,9 +10,7 @@ harness_setup() {
     case "$id" in
         antigravity)
             [ -d "$t3_home/userdata/providers/antigravity" ] \
-                || [ -L "$t3_home/userdata/providers/antigravity" ] \
                 || [ -d "${HOME:-}/.gemini" ] \
-                || [ -L "${HOME:-}/.gemini" ] \
                 || command -v agy >/dev/null 2>&1
             ;;
         *)
@@ -25,7 +23,7 @@ harness_setup() {
                     *) return 1 ;;
                 esac
             fi
-            [ -d "$home_dir" ] || [ -L "$home_dir" ] || [ -e "$home_dir" ]
+            [ -d "$home_dir" ]
             ;;
     esac
 }

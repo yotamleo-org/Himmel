@@ -4,6 +4,7 @@
 # Rows L1 through L8c plus S-LIST and S-GATE; uses a mktemp sandbox for HOME and T3CODE_HOME,
 # never touching the live home.
 set -u
+unset T3_HL_REGISTRY T3_HL_MANIFEST T3_HL_APPROVED_SCOPE HIMMEL_PRIMARY_ROOT HIMMEL_DOCTOR_HARNESS_LINKS
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd -P)"
@@ -12,8 +13,10 @@ HS="$HERE/harness-setup.sh"
 UPD="$REPO_ROOT/scripts/himmel-update.sh"
 DOC="$REPO_ROOT/scripts/himmel-doctor.sh"
 
-T="$(mktemp -d "${TMPDIR:-/tmp}/t3hl.XXXXXX")" || exit 1
-T="$(cd "$T" && pwd -P)"
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$REPO_ROOT/scripts/lib/himmel-tmp.sh" || exit 1
+T="$(himmel_tmp_mkdir t3hl)" || exit 1
+T="$(cd "$T" && pwd -P)" || exit 1
 trap 'rm -rf "$T"' EXIT
 
 PASS=0
@@ -36,15 +39,16 @@ expect_has() {
 }
 
 CLEANBIN="$T/cleanbin"
-mkdir -p "$CLEANBIN"
+mkdir -p "$CLEANBIN" || exit 1
 for tool in bash sh git jq node sed awk grep sort tr wc cut head tail cat date mktemp mkdir dirname basename uname cp rm mv chmod ln readlink cksum sha256sum shasum find env id; do
     tp="$(command -v "$tool" 2>/dev/null || true)"
     [ -n "$tp" ] && ln -sf "$tp" "$CLEANBIN/$tool" 2>/dev/null
 done
 
 fresh_sandbox() {
+    unset T3_HL_REGISTRY T3_HL_MANIFEST T3_HL_APPROVED_SCOPE HIMMEL_PRIMARY_ROOT HIMMEL_DOCTOR_HARNESS_LINKS
     rm -rf "${T:?}/home" "${T:?}/t3" "${T:?}/cache"
-    mkdir -p "$T/home" "$T/t3" "$T/cache"
+    mkdir -p "$T/home" "$T/t3" "$T/cache" || exit 1
     export HOME="$T/home"
     export T3CODE_HOME="$T/t3"
     export HIMMELCTL_CACHE_DIR="$T/cache"
@@ -52,8 +56,8 @@ fresh_sandbox() {
 }
 
 mkskill() {
-    mkdir -p "$1"
-    printf '# skill\n' > "$1/SKILL.md"
+    mkdir -p "$1" || exit 1
+    printf '# skill\n' > "$1/SKILL.md" || exit 1
 }
 
 run_hl() {
@@ -81,24 +85,24 @@ run_c123() {
 make_clone() {
     local dst="$1"
     rm -rf "$dst"
-    mkdir -p "$dst/scripts/t3" "$dst/scripts/lib" "$dst/scripts/antigravity" "$dst/scripts/hooks"
-    git init --quiet "$dst"
-    git -C "$dst" config user.email "test@example.invalid"
-    git -C "$dst" config user.name "Test"
-    if [ -f "$HL" ]; then cp "$HL" "$dst/scripts/t3/harness-links.sh"; fi
-    if [ -f "$HS" ]; then cp "$HS" "$dst/scripts/t3/harness-setup.sh"; fi
-    cp "$HERE/harness-homes.json" "$dst/scripts/t3/harness-homes.json"
-    cp "$HERE/test-antigravity-design-manifest.sh" "$dst/scripts/t3/test-antigravity-design-manifest.sh"
-    cp "$REPO_ROOT/scripts/lib/approved-user-scope.json" "$dst/scripts/lib/approved-user-scope.json"
-    cp "$REPO_ROOT/scripts/lib/chokepoint-seam-guard.sh" "$dst/scripts/lib/chokepoint-seam-guard.sh"
-    cp "$REPO_ROOT/scripts/lib/prim.sh" "$dst/scripts/lib/prim.sh"
-    cp "$REPO_ROOT/scripts/lib/canon-path.sh" "$dst/scripts/lib/canon-path.sh"
-    cp "$REPO_ROOT/scripts/chokepoints.json" "$dst/scripts/chokepoints.json"
-    cp "$REPO_ROOT/scripts/antigravity/install-antigravity-backstop.sh" "$dst/scripts/antigravity/install-antigravity-backstop.sh"
-    printf '#!/usr/bin/env bash\nexit 0\n' > "$dst/scripts/hooks/antigravity-hook-adapter.sh"
-    chmod +x "$dst/scripts/hooks/antigravity-hook-adapter.sh"
-    git -C "$dst" add .
-    git -C "$dst" commit --quiet -m "init"
+    mkdir -p "$dst/scripts/t3" "$dst/scripts/lib" "$dst/scripts/antigravity" "$dst/scripts/hooks" || exit 1
+    git init --quiet "$dst" || exit 1
+    git -C "$dst" config user.email "test@example.invalid" || exit 1
+    git -C "$dst" config user.name "Test" || exit 1
+    cp "$HL" "$dst/scripts/t3/harness-links.sh" || exit 1
+    cp "$HS" "$dst/scripts/t3/harness-setup.sh" || exit 1
+    cp "$HERE/harness-homes.json" "$dst/scripts/t3/harness-homes.json" || exit 1
+    cp "$HERE/test-antigravity-design-manifest.sh" "$dst/scripts/t3/test-antigravity-design-manifest.sh" || exit 1
+    cp "$REPO_ROOT/scripts/lib/approved-user-scope.json" "$dst/scripts/lib/approved-user-scope.json" || exit 1
+    cp "$REPO_ROOT/scripts/lib/chokepoint-seam-guard.sh" "$dst/scripts/lib/chokepoint-seam-guard.sh" || exit 1
+    cp "$REPO_ROOT/scripts/lib/prim.sh" "$dst/scripts/lib/prim.sh" || exit 1
+    cp "$REPO_ROOT/scripts/lib/canon-path.sh" "$dst/scripts/lib/canon-path.sh" || exit 1
+    cp "$REPO_ROOT/scripts/chokepoints.json" "$dst/scripts/chokepoints.json" || exit 1
+    cp "$REPO_ROOT/scripts/antigravity/install-antigravity-backstop.sh" "$dst/scripts/antigravity/install-antigravity-backstop.sh" || exit 1
+    printf '#!/usr/bin/env bash\nexit 0\n' > "$dst/scripts/hooks/antigravity-hook-adapter.sh" || exit 1
+    chmod +x "$dst/scripts/hooks/antigravity-hook-adapter.sh" || exit 1
+    git -C "$dst" add . || exit 1
+    git -C "$dst" commit --quiet -m "init" || exit 1
 }
 
 echo "== L1: update --only harness_links links every set-up home =="
@@ -236,6 +240,7 @@ JSON
 L6_RC=0
 PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-wt-ext.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>"$T/l6.err" || L6_RC=$?
 expect_eq "L6 external worktree target refused with rc 2" "$L6_RC" 2
+expect_has "L6 external worktree stderr names worktree" "worktree" "$(cat "$T/l6.err")"
 expect_eq "L6 external worktree created no link" "$([ -e "$HOME/.cursor/skills" ] || [ -L "$HOME/.cursor/skills" ] && echo present || echo absent)" "absent"
 
 cat > "$T/reg-wt-in.json" <<JSON
@@ -244,6 +249,7 @@ JSON
 L6B_RC=0
 PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-wt-in.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>"$T/l6b.err" || L6B_RC=$?
 expect_eq "L6 in-tree .claude/worktrees target refused with rc 2" "$L6B_RC" 2
+expect_has "L6 in-tree worktree stderr names worktree" "worktree" "$(cat "$T/l6b.err")"
 expect_eq "L6 in-tree worktree created no link" "$([ -e "$HOME/.cursor/skills" ] || [ -L "$HOME/.cursor/skills" ] && echo present || echo absent)" "absent"
 
 cat > "$T/reg-out.json" <<JSON
@@ -252,6 +258,7 @@ JSON
 L6C_RC=0
 PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-out.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>"$T/l6c.err" || L6C_RC=$?
 expect_eq "L6 target outside primary checkout and ~/.agents/skills refused with rc 2" "$L6C_RC" 2
+expect_has "L6 outside target stderr names outside primary checkout" "outside primary checkout" "$(cat "$T/l6c.err")"
 
 echo "== L7: --check rc 1 on a missing link, and the doctor WARNs =="
 fresh_sandbox
@@ -335,8 +342,135 @@ cat > "$T/reg-rules.json" <<JSON
 JSON
 printf '# rules\n' > "$T/primary/AGENTS.md"
 L8C_RC=0
-PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-rules.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>&1 || L8C_RC=$?
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-rules.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>"$T/l8c.err" || L8C_RC=$?
 expect_eq "L8c registry attempting to link AGENTS.md refused with rc 2" "$L8C_RC" 2
+expect_has "L8c stderr names rules file" "rules file" "$(cat "$T/l8c.err")"
+
+echo "== R1 regressions: boundary containment, symlink targets, races, and diagnostics =="
+fresh_sandbox
+mkdir -p "$HOME/.cursor"
+R1A_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/wt-ext" T3_HL_REGISTRY="$T/reg-out.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>"$T/r1a.err" || R1A_RC=$?
+expect_eq "R1-1 invalid worktree HIMMEL_PRIMARY_ROOT aborts with rc 2" "$R1A_RC" 2
+expect_eq "R1-1 invalid HIMMEL_PRIMARY_ROOT never links outside target" "$([ -e "$HOME/.cursor/skills" ] || [ -L "$HOME/.cursor/skills" ] && echo present || echo absent)" "absent"
+
+fresh_sandbox
+mkdir -p "$HOME/.claude" "$HOME/.agents/skills" "$T/outside-skills"
+ln -s "$T/outside-skills" "$HOME/.agents/skills/synced"
+run_hl --apply
+expect_eq "R1-2 symlink under shared skills pointing outside permitted roots refused rc 2" "$HL_RC" 2
+expect_has "R1-2 stderr names outside primary checkout" "outside primary checkout" "$HL_ERR"
+
+fresh_sandbox
+mkdir -p "$HOME/.cursor" "$HOME/.agents/skills"
+cat > "$T/reg-dotdot.json" <<JSON
+{"version":1,"harnesses":[{"id":"grok-build","home":"~/.cursor","rulesHome":null,"skills":[{"link":"~/.cursor/../../escape-link","target":"~/.agents/skills"}],"mcp":[]}]}
+JSON
+R1C_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-dotdot.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>"$T/r1c.err" || R1C_RC=$?
+expect_eq "R1-3 parent traversal link escaping HOME refused rc 2" "$R1C_RC" 2
+expect_eq "R1-3 nothing written outside HOME" "$([ -e "$T/escape-link" ] || [ -L "$T/escape-link" ] && echo present || echo absent)" "absent"
+
+fresh_sandbox
+mkdir -p "$HOME/.claude" "$HOME/.agents/skills"
+ln -s "$T/primary/AGENTS.md" "$HOME/.agents/skills/synced"
+R1D_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>"$T/r1d.err" || R1D_RC=$?
+expect_eq "R1-4 ordinary skill name resolving to AGENTS.md refused rc 2" "$R1D_RC" 2
+expect_has "R1-4 stderr names rules file" "rules file" "$(cat "$T/r1d.err")"
+
+fresh_sandbox
+mkdir -p "$HOME/.gemini" "$HOME/.agents/skills" "$T/racebin"
+for f in "$CLEANBIN"/*; do ln -sf "$f" "$T/racebin/$(basename "$f")"; done
+rm -f "$T/racebin/mkdir"
+cat > "$T/racebin/mkdir" <<SHIM
+#!/usr/bin/env bash
+"$CLEANBIN/mkdir" "\$@" || exit \$?
+for arg in "\$@"; do
+    if [ "\$arg" = "$HOME/.gemini/config" ]; then
+        "$CLEANBIN/mkdir" -p "$HOME/.gemini/config/skills"
+    fi
+done
+SHIM
+chmod +x "$T/racebin/mkdir"
+R1E_RC=0
+R1E_OUT="$(PATH="$T/racebin" bash "$HL" --apply 2>&1)" || R1E_RC=$?
+expect_eq "R1-5 concurrent directory at link destination exits 0" "$R1E_RC" 0
+expect_has "R1-5 concurrent directory at destination is KEPT" "KEPT" "$R1E_OUT"
+expect_eq "R1-5 symlink never created inside concurrent directory" "$([ -L "$HOME/.gemini/config/skills/skills" ] && echo inside || echo clean)" "clean"
+
+fresh_sandbox
+mkdir -p "$HOME/.cursor" "$HOME/.agents/skills" "$T/jqracebin"
+for f in "$CLEANBIN"/*; do ln -sf "$f" "$T/jqracebin/$(basename "$f")"; done
+rm -f "$T/jqracebin/jq"
+cat > "$T/reg-mut.json" <<JSON
+{"version":1,"harnesses":[{"id":"grok-build","home":"~/.cursor","rulesHome":null,"skills":[{"link":"~/.cursor/skills","target":"~/.agents/skills"}],"mcp":[]}]}
+JSON
+printf '0\n' > "$T/jq-count"
+cat > "$T/jqracebin/jq" <<SHIM
+#!/usr/bin/env bash
+n=\$(( \$("$CLEANBIN/cat" "$T/jq-count") + 1 ))
+printf '%s\n' "\$n" > "$T/jq-count"
+if [ "\$n" -ge 4 ]; then
+    printf 'corrupt-json\n' > "$T/reg-mut.json"
+fi
+exec "$CLEANBIN/jq" "\$@"
+SHIM
+chmod +x "$T/jqracebin/jq"
+R1G_RC=0
+R1G_OUT="$(PATH="$T/jqracebin" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-mut.json" bash "$T/primary/scripts/t3/harness-links.sh" --check 2>&1)" || R1G_RC=$?
+expect_eq "R1-7 registry mutated after initial read cannot spoof native paths OK" "$R1G_RC" 1
+expect_has "R1-7 preflight-captured pair still reports missing skills link" "WARN grok-build:" "$R1G_OUT"
+
+fresh_sandbox
+mkdir -p "$HOME/.claude/skills" "$HOME/.agents/skills"
+mkskill "$HOME/.agents/skills/synced"
+run_hl --apply
+rm -rf "$HOME/.agents/skills/synced"
+run_hl --check
+expect_eq "R1-9 dangling managed claude link fails --check with rc 1" "$HL_RC" 1
+run_hl --apply
+expect_eq "R1-9 --apply removes dangling managed claude link" "$([ -L "$HOME/.claude/skills/synced" ] && echo dangling || echo removed)" "removed"
+
+fresh_sandbox
+mkdir -p "$HOME/.claude/skills" "$HOME/.agents/skills"
+mkskill "$HOME/.agents/skills/unvetted-skill"
+ln -s "$HOME/.agents/skills/unvetted-skill" "$HOME/.claude/skills/unvetted-skill"
+run_hl --dry-run
+expect_has "R1-10 --dry-run shows WOULD-REMOVE for unapproved managed claude link" "WOULD-REMOVE" "$HL_OUT"
+
+fresh_sandbox
+printf '%s\n%s\n' '{"skills":["synced"]}' '{"skills":["extra"]}' > "$T/stream-scope.json"
+R1S_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_APPROVED_SCOPE="$T/stream-scope.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>&1 || R1S_RC=$?
+expect_eq "R1-13 multi-object JSON stream in approved scope refused rc 2" "$R1S_RC" 2
+
+fresh_sandbox
+printf 'SPARE=99999999999999999999\n' > "$T/huge-manifest.sh"
+R1M_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_MANIFEST="$T/huge-manifest.sh" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>&1 || R1M_RC=$?
+expect_eq "R1-14 oversized SPARE integer refused rc 2" "$R1M_RC" 2
+
+fresh_sandbox
+mkdir -p "$HOME/.claude"
+mkskill "$HOME/.agents/skills/unvetted-skill"
+run_upd --only harness_links
+expect_eq "R1-15 updater does not claim all linked when NEEDS-APPROVAL warning fired" "$(grep -qF 'every set-up harness home already linked' <<< "$UPD_OUT" && echo bad || echo clean)" "clean"
+
+fresh_sandbox
+DOC_MISS_OUT="$(PATH="$CLEANBIN" HIMMEL_DOCTOR_HARNESS_LINKS="$T/no-such-helper.sh" CLAUDE_DIR="$HOME/.claude" bash "$DOC" --no-color --only C123 --root "$REPO_ROOT" 2>&1)"
+expect_has "R1-16 missing helper emits INFO C123-harness-sources" "INFO C123-harness-sources" "$DOC_MISS_OUT"
+
+fresh_sandbox
+ln -s "$T/no-such-gemini" "$HOME/.gemini"
+b_dang="$(backstop_probe)"
+expect_eq "R1-20 dangling ~/.gemini symlink does not trigger updater backstop" "$(grep -qF 'antigravity user-scope hook backstop' <<< "$b_dang" && echo fired || echo skipped)" "skipped"
+
+fresh_sandbox
+ln -s "$T/home" "$T/sym-home-slash"
+HOME="$T/sym-home-slash/" run_hl --apply
+expect_eq "R1-21 trailing-slash symlinked HOME refused rc 2" "$HL_RC" 2
+rm -f "$T/sym-home-slash"
 
 echo "== S-LIST and S-GATE: chokepoint seams for harness-links.sh =="
 CHOKEPOINTS="$REPO_ROOT/scripts/chokepoints.json"
