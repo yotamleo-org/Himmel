@@ -306,6 +306,8 @@ B23
 ( cd "$repo" && bash "$SCRIPT" batch --branch feat/t23b --from-file "$tmp/batch23.txt" ) 2>"$tmp/err23.txt"
 check "$?" "0" "T23 batch rc"
 check "$(vb_files feat/t23b)" "$(vb_files feat/t23a)" "T23 batch files are byte-identical to the separate calls"
+absent 'missing' <(vb_files feat/t23a) || { echo "FAIL: T23 the separate-call baseline is missing a file"; fail=1; }
+absent 'missing' <(vb_files feat/t23b) || { echo "FAIL: T23 the batch is missing a file"; fail=1; }
 check "$(wc -l <"$git_dir/cr-class-sweeps/feat/t23b" | tr -d ' ')" "2" "T23 both sweep lines landed"
 
 printf '@prior-blocking\n@aggregate\n' >"$tmp/batch23b.txt"

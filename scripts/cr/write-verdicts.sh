@@ -158,6 +158,7 @@ if [ "$mode" = batch ]; then
   done
   [ "$_n" -gt 0 ] || { echo "write-verdicts.sh: batch input holds no @prior-blocking, @aggregate or @sweep section — nothing written" >&2; exit 2; }
   [ -n "$branch" ] || branch=$(git branch --show-current) || branch=""
+  [ -n "$branch" ] || { echo "write-verdicts.sh: cannot resolve the branch (detached HEAD?) — pass --branch explicitly." >&2; exit 2; }
   _bt_i=1
   while [ "$_bt_i" -le "$_n" ]; do
     bash "$_bt_self" "${_modes[_bt_i]}" ${branch:+--branch "$branch"} --from-file "$_bt/$_bt_i" --check || exit $?

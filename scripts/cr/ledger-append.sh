@@ -74,9 +74,11 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/anchor-handoff.sh" || exit 2
 _kf_default="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/known-findings.json"
 kind="${1:-}"; shift || true
-case "$kind" in
-  finding|avail|usage|amend|rekey|attempt|delegation|score|ci-red-unlock|preflight|blast|comments|disposition|dependabot-go|round-scope|impacted|security-audit|batch) ;;
-  *) echo "ledger-append.sh: kind must be finding|avail|usage|amend|rekey|attempt|delegation|score|ci-red-unlock|preflight|blast|comments|disposition|dependabot-go|round-scope|impacted|security-audit|batch" >&2; exit 2;;
+la_kinds="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit"
+case "$kind" in *[!a-z-]*) _kind_chk="" ;; *) _kind_chk="$kind" ;; esac
+case " $la_kinds batch " in
+  *" $_kind_chk "*) ;;
+  *) echo "ledger-append.sh: kind must be ${la_kinds// /|}|batch" >&2; exit 2;;
 esac
 
 branch="" caller_branch="" head="" model="" responding_model="" id="" severity="" file="" line="" verdict="" status="" artifact="diff" perspective="off"
@@ -131,7 +133,7 @@ esac; done
 if [ "$kind" = "batch" ]; then
   [ -n "$ops_file" ] || { echo "ledger-append.sh: batch requires --ops-file <path> (one JSON array of argv strings per line)" >&2; exit 2; }
   [ -f "$ops_file" ] && [ ! -L "$ops_file" ] || { echo "ledger-append.sh: --ops-file '$ops_file' is not a regular file" >&2; exit 2; }
-  OPS_KINDS="finding avail usage amend rekey attempt delegation score ci-red-unlock preflight blast comments disposition dependabot-go round-scope impacted security-audit" OPS_FILE="$ops_file" SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")" node - <<'JS'
+  OPS_KINDS="$la_kinds" OPS_FILE="$ops_file" SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")" node - <<'JS'
 const fs = require("fs"), cp = require("child_process"), e = process.env;
 let text;
 try { text = fs.readFileSync(e.OPS_FILE, "utf8"); } catch (_) {
