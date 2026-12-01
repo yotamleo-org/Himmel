@@ -134,6 +134,11 @@ const read = (p) => { try { return fs.readFileSync(p); } catch { return null; } 
 const opt = (name, dflt) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : dflt; };
 const mkdir = (d) => { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); };
 const now = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
+// For printing only, never for comparing names. The shell reads these lines
+// (a line starting "restored " is a written file), so a key name holding a
+// newline must never start one.
+const clean = (s) => String(s).replace(/[\x00-\x1f\x7f]/g, "?");
+const say = (line) => console.log(clean(line));
 
 // Key names of one file, with a per-key value digest kept in memory only.
 // JSON: dotted leaf paths through objects (an array is a leaf). null = unparseable.
@@ -146,7 +151,7 @@ function keys(name, buf) {
     if (!doc || typeof doc !== "object" || Array.isArray(doc)) return null;
     const walk = (o, pre) => {
       for (const k of Object.keys(o)) {
-        const v = o[k], p = (pre ? pre + "." + k : k).replace(/[\x00-\x1f\x7f]/g, "?");
+        const v = o[k], p = pre ? pre + "." + k : k;
         if (v && typeof v === "object" && !Array.isArray(v) && Object.keys(v).length) walk(v, p);
         else out.set(p, sha(JSON.stringify(v)));
       }
@@ -422,7 +427,7 @@ function list() {
     }
     rows.push(`${x.id} ${x.ts} ${x.script || "-"} :: ${parts.length ? parts.join("; ") : "same as live"}`);
   }
-  console.log(rows.length ? rows.join("\n") : "no config backups");
+  console.log(rows.length ? rows.map(clean).join("\n") : "no config backups");
 }
 
 // What check adds to the loss rows: BACKUP <id> <age> for the newest backup that holds a file, and
@@ -493,11 +498,8 @@ function withKey(n, live, copy, key) {
 }
 
 // A number that JSON.parse and JSON.stringify would not write back as it was.
-const inexact = (v) => typeof v === "number" ? !Number.isFinite(v) || (Number.isInteger(v) && !Number.isSafeInteger(v))
+const inexact = (v) => typeof v === "number" ? !Number.isFinite(v) || Object.is(v, -0) || (Number.isInteger(v) && !Number.isSafeInteger(v))
   : Boolean(v && typeof v === "object" && Object.values(v).some(inexact));
-// _ca_restore reads a line starting "restored " as a written file, so a key name
-// holding a newline must never start a line.
-const say = (line) => console.log(line.replace(/[\x00-\x1f\x7f]/g, "?"));
 
 function restore(id, key, file, yes) {
   const x = manifests().find((m) => m.id === id);
@@ -524,13 +526,14 @@ function restore(id, key, file, yes) {
       stop(`result=inexact-number id=${id} file=${n} (rewriting it for one key would round a large number; nothing was written; pass --file alone)`);
     const merged = withKey(n, current, b, key);
     if (merged === null) stop(`result=unparseable id=${id} file=${n} (the live file cannot be parsed, so one key cannot be put into it; nothing was written)`);
-    todo = [[n, p, merged]];
+    // The one read the file was built from is also the one planned against.
+    todo = [[n, p, merged, current]];
   }
   // The key names this restore removes and changes, printed before the first write.
   // A restore that would remove any key, or replace a file whose keys cannot be
   // read, needs --yes.
   let drops = false;
-  todo = todo.map(([n, p, b]) => [n, p, b, read(p)]).filter(([, , b, live]) => live === null || !live.equals(b));
+  todo = todo.map(([n, p, b, live]) => [n, p, b, live === undefined ? read(p) : live]).filter(([, , b, live]) => live === null || !live.equals(b));
   for (const [n, , b, live] of todo) {
     const was = keys(n, live), d = diff(was, keys(n, b));
     if (was === null && live.length) { drops = true; say(`plan ${n} remove: unknown (the live file cannot be parsed)`); }
@@ -613,7 +616,7 @@ function watch(readOnly) {
   if (!ps.length) {
     saveWatch(keepEnv(live, snap)); keepHealthy(); try { fs.unlinkSync(path.join(STATE, "alerted")); } catch {}
     const rn = all.filter((p) => p.kind === "renamed");
-    if (rn.length) console.log("INFO\tℹ️ himmel station config: " + rn.map((p) => `${p.path} renamed: ${renamed(p)}`).join("; ") + " (same values, nothing lost)");
+    if (rn.length) console.log("INFO\tℹ️ himmel station config: " + clean(rn.map((p) => `${p.path} renamed: ${renamed(p)}`).join("; ")) + " (same values, nothing lost)");
     return [];
   }
   for (const p of ps) p.backup = goodBackup(p);
@@ -625,7 +628,7 @@ function watch(readOnly) {
   if (was === fp) return [];
   if (!rereadAgrees(snap, ps)) return [];
   appendRow(path.join(STATE, "alerts.jsonl"), { ts: now(), problems: ps, text });
-  console.log("ALERT\t" + fp + "\t" + text);
+  console.log("ALERT\t" + fp + "\t" + clean(text));
   return ps;
 }
 
@@ -659,8 +662,8 @@ try {
     saveWatch(live); keepHealthy(); try { fs.unlinkSync(path.join(STATE, "alerted")); } catch {} console.log("result=accepted"); }
   else if (verb === "check") {
     const found = watch(true);
-    for (const p of found.filter(isLoss)) { p.backup = goodBackup(p); console.log(`LOSS\t${p.file}\t${p.kind}\t${p.lost.join(",") || "-"}\t${p.backup || "-"}\t${p.path}`); }
-    for (const p of found) for (const [from, to] of p.renames || []) console.log(`RENAME\t${p.file}\t${from}\t${to}\t${p.path}`);
+    for (const p of found.filter(isLoss)) { p.backup = goodBackup(p); console.log(`LOSS\t${p.file}\t${p.kind}\t${clean(p.lost.join(",")) || "-"}\t${p.backup || "-"}\t${p.path}`); }
+    for (const p of found) for (const [from, to] of p.renames || []) console.log(`RENAME\t${p.file}\t${clean(from)}\t${clean(to)}\t${p.path}`);
     for (const p of found.filter((x) => x.kind === "unknown")) console.log(`UNKNOWN\t${p.file}\t${p.why}\t${p.path}`);
     for (const r of backupRows()) console.log(r);
   }

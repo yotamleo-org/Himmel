@@ -843,6 +843,18 @@ out=$(st16 restore "$b16" 2>&1); rc=$?
 eq "16k a key name holding a newline: the restore is still refused" 1 "$rc"
 eq "16k it forges no restore row" 0 "$(rows16)"
 station16
+printf '{"version":1,"a?b":1}\n' > "$S16/.himmel/config.json"
+q16=$(st16 pre "$S16/.himmel/config.json" --script test)
+printf '{"version":1,"a\\nb":1}\n' > "$S16/.himmel/config.json"; before=$(sums16)
+out=$(st16 restore "$q16" 2>&1); rc=$?
+eq "16k2 two key names that differ only by a control character stay two keys" 1 "$rc"
+eq "16k2 and the live one is not deleted" "$before" "$(sums16)"
+station16
+printf '{"version":1,"neg":-0,"policy":{"HIMMEL_FLEET_CAP":"8"}}\n' > "$S16/.himmel/config.json"; before=$(sums16)
+out=$(st16 restore "$b16" --key policy.HIMMEL_FLEET_CAP 2>&1); rc=$?
+eq "16m2 a --key restore that would rewrite -0 is refused" 1 "$rc"
+eq "16m2 and writes no file" "$before" "$(sums16)"
+station16
 printf 'HIMMEL_INITIATIVE=legacy\n' >> "$S16/clone/.env"
 leg16=$(st16 pre "$S16/.himmel/config.json" --script test)
 printf 'SHARED=env2\n' > "$S16/clone/.env"
