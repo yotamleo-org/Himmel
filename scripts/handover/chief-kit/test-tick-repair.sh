@@ -61,7 +61,7 @@ unset HIMMEL_CONSOLE_LEG HIMMEL_RELEASE_MANAGER  # a worker session sets the fen
 export PATH="$W/bin:$PATH"
 export HOME="$W/home"
 export HANDOVER_DIR="$W/handover" REPO="$W/repo" TICK_TMPDIR="$W" PS_FIXTURE="$W/ps-none.txt"
-export TICK_BANK_CACHE_FILE="$W/bank.json" TICK_STATE_DIR="$W/state" CLAUDE_SESSIONS_PROC="$W/proc"
+export TICK_BANK_CACHE_FILE="$W/bank.json" TICK_STATE_DIR="$W/state" CLAUDE_SESSIONS_PROC="$W/proc" TICK_FLEET_CENSUS_TTL=0
 export TICK_LAUNCH_DIR="$W/chief-work" TICK_PROJECTS_DIR="$W/projects"
 export TOKEN=t WORKERS=''
 export HIMMEL_RELEASE_STATE_DIR="$W/releases" USER_SLUG=tester
