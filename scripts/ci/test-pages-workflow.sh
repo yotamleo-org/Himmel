@@ -168,7 +168,7 @@ check_ci() {
     local f="$1" s quick gstep on_block g_line st_line
     [ -f "$f" ] || { echo "ci-workflow-missing"; return; }
     s=$(strip_comments "$f")
-    on_block=$(awk '/^on:/{f=1;next} /^[^[:space:]]/{f=0} f' <<< "$s") # pipefail-ok: small input
+    on_block=$(awk '/^on:/{f=1;next} /^[^[:space:]]/{f=0} f' <<< "$s")
     grep -qE '^  pull_request:' <<< "$on_block" || echo "ci-no-pull-request"
     grep -qE '^[[:space:]]+paths(-ignore)?:' <<< "$on_block" && echo "ci-trigger-path-filter"
     quick=$(job_of ci-quick <<< "$s")
@@ -179,14 +179,14 @@ check_ci() {
     grep -qE 'continue-on-error' <<< "$gstep" && echo "docs-links-step-soft"
     grep -qE '^          PR_BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \}\}$' <<< "$gstep" || echo "docs-links-no-base"
     grep -qE "contains\\(fromJSON\\('\\[\"success\",\"skipped\"\\]'\\), steps\\.$GATE\\.outcome\\)" <<< "$(grep -E '^      doc-invariants: ' <<< "$quick")" || echo "docs-links-not-in-group-output"
-    g_line=$(grep -nE "id: $GATE\$" <<< "$quick" | head -1 | cut -d: -f1) # pipefail-ok: small input
-    st_line=$(grep -nE 'id: doc-invariants__stage$' <<< "$quick" | head -1 | cut -d: -f1) # pipefail-ok: small input
+    g_line=$(grep -nE "id: $GATE\$" <<< "$quick" | head -1 | cut -d: -f1)
+    st_line=$(grep -nE 'id: doc-invariants__stage$' <<< "$quick" | head -1 | cut -d: -f1)
     if [ -z "$st_line" ] || [ "$g_line" -gt "$st_line" ]; then echo "docs-links-after-orphan-checkout"; fi
 }
 
 gate_script() {
     job_of ci-quick < "$1" | step_of "id: $GATE\\n" |
-        awk '/^        run: \|$/ { r = 1; next } r && /^          / { print substr($0, 11); next } r && /^[[:space:]]*$/ { print ""; next } { r = 0 }' # pipefail-ok: small input
+        awk '/^        run: \|$/ { r = 1; next } r && /^          / { print substr($0, 11); next } r && /^[[:space:]]*$/ { print ""; next } { r = 0 }'
 }
 
 got=$(check_ci "$CI_WF")
