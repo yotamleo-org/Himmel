@@ -495,6 +495,15 @@ rm -rf "$tmp"
 
 jg_case
 jg_open_thread
+mkdir "$tmp/-scratch"
+JG_TMPDIR="-scratch"
+jg_clear 14 "8n a temp dir whose name starts with a dash -> exit 14"
+jg_audit_has "8n the audit line still names the verb's refusal" "rc=8 reason=review-round: 1 unresolved review thread(s)"
+if [ -z "$(ls -A "$tmp/-scratch")" ]; then pass; else fail "8n the clear must leave no temp file (left: $(ls -A "$tmp/-scratch"))"; fi
+rm -rf "$tmp"
+
+jg_case
+jg_open_thread
 jg_hand --open-threads-ok "chief ruled it answered"
 if [ "$jg_rc" -eq 0 ] && [ "$jg_out" = "j8/judge" ]; then pass; else fail "8m the hand run with the override accepts (rc=$jg_rc out=$jg_out)"; fi
 jg_clear 14 "8m the clear passes no override -> exit 14"
