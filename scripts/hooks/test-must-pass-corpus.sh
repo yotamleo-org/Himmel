@@ -108,7 +108,6 @@ fi
 WORKTREE="$(cd "$WORKTREE" && pwd -P)"
 
 cat > "$TMP/payload.mjs" <<'EOF'
-// payload.mjs <command> <cwd> <PRIMARY> <WORKTREE> <SCRATCH> <out> — a tsv command to a PreToolUse payload.
 import { writeFileSync } from 'node:fs';
 const [raw, cwd, primary, worktree, scratch, out] = process.argv.slice(2);
 const esc = { n: '\n', t: '\t', '\\': '\\' };
@@ -120,7 +119,6 @@ const command = raw
 writeFileSync(out, JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd }));
 EOF
 cat > "$TMP/judge.mjs" <<'EOF'
-// judge.mjs <probe-json-file> — prints `<VERDICT> <deny hooks, comma-joined>`, or `ERROR <hooks>` when a hook errored (an errored guard decided nothing, so no verdict stands).
 import { readFileSync } from 'node:fs';
 const j = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const errored = j.hooks.filter((h) => h.decision === 'error').map((h) => h.hook);
@@ -128,7 +126,6 @@ const denied = j.hooks.filter((h) => h.decision === 'deny').map((h) => h.hook);
 process.stdout.write(errored.length ? `ERROR ${errored.join(',')}\n` : `${j.verdict} ${denied.join(',')}\n`);
 EOF
 cat > "$TMP/wiring.mjs" <<'EOF'
-// wiring.mjs <settings> <order-file> <repo> — W0: each name is in exactly one Bash handler member list.
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -146,7 +143,6 @@ if (names.length === 0) problems.push('the order file names no guard');
 process.stdout.write(problems.length ? `FAIL ${problems.join('; ')}\n` : `ok ${names.length} names\n`);
 EOF
 cat > "$TMP/isolation.mjs" <<'EOF'
-// isolation.mjs <settings> <repo> — how many wired Bash handlers carry an `if` field.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 const [settingsPath, repo] = process.argv.slice(2);
