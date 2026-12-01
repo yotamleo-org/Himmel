@@ -392,9 +392,26 @@ function grantFixture() {
   return { dir, grants, ledger, run, ask };
 }
 
+const GRANT_ENVELOPE = ' v=1 ts=2026-12-01T22:40:29Z host=fixture.local source=bypass-service kind=step-grant';
+const WORKER_GRANT = 'STEP-GRANT worker ticket=PROJ-77 leg=N2 rule=W5 rung=top:medium go=ABC234';
+
+for (const [label, line] of [
+  ['without an envelope', WORKER_GRANT],
+  ['with a duplicate field', WORKER_GRANT + GRANT_ENVELOPE.replace('v=1', 'v=1 v=1')],
+  ['with trailing text', WORKER_GRANT + GRANT_ENVELOPE + ' extra'],
+]) {
+  test(`operator grant ${label} is refused`, () => {
+    const { dir, grants, ask } = grantFixture();
+    writeFileSync(grants, `${line}\n`);
+    const refused = ask(join(dir, 'brief.md'));
+    assert.equal(refused.status, 3, refused.stdout);
+    assert.equal(out(refused).refusal, 'no-authority');
+  });
+}
+
 test('operator grant override needs the test fixture flag', () => {
   const { dir, grants, ask } = grantFixture();
-  writeFileSync(grants, 'STEP-GRANT worker ticket=PROJ-77 leg=N2 rule=W5 rung=top:medium go=ABC234\n');
+  writeFileSync(grants, `${WORKER_GRANT}${GRANT_ENVELOPE}\n`);
   const refused = ask(join(dir, 'brief.md'), 'operator:worker', { HIMMEL_TEST_FIXTURE: '' });
   assert.equal(refused.status, 3, refused.stdout);
   assert.equal(out(refused).refusal, 'no-authority');
@@ -416,7 +433,7 @@ test('a brief can key the route before its parent directory exists', () => {
   const parent = join(dir, 'new');
   const path = join(parent, 'brief.md');
   assert.equal(run(['ask', '--no-lanes', '--kind', 'design', '--brief', path]).status, 0);
-  writeFileSync(grants, 'STEP-GRANT worker ticket=PROJ-77 leg=N2 rule=W5 rung=top:medium go=ABC234\n');
+  writeFileSync(grants, `${WORKER_GRANT}${GRANT_ENVELOPE}\n`);
   assert.equal(ask(join(alias, 'new', 'brief.md')).status, 0);
   mkdirSync(parent);
   writeFileSync(path, 'Route-step: +1 operator:worker\n');
@@ -428,7 +445,7 @@ test('operator grant steps W5 past its top rung and binds both spellings of a br
   const { dir, grants, ledger, run, ask } = grantFixture();
   const path = join(dir, 'brief.md');
   const alias = join(dir, 'alias');
-  writeFileSync(grants, 'STEP-GRANT worker ticket=PROJ-77 leg=N2 rule=W5 rung=top:medium go=ABC234\n');
+  writeFileSync(grants, `${WORKER_GRANT}${GRANT_ENVELOPE}\n`);
   const asked = ask(relative(REPO, path));
   assert.equal(asked.status, 0, asked.stdout);
   assert.deepEqual(out(asked).step, { from: 'deep:high', to: 'top:medium', authority: 'operator', pointer: 'worker' });
@@ -447,7 +464,7 @@ test('operator grant steps W5 past its top rung and binds both spellings of a br
 test('operator grant refuses mismatched fields, absent grants, bucket logs and chief rulings', () => {
   const { dir, grants, ask } = grantFixture();
   const path = join(dir, 'brief.md');
-  const line = 'STEP-GRANT worker ticket=PROJ-77 leg=N2 rule=W5 rung=top:medium go=ABC234\n';
+  const line = `${WORKER_GRANT}${GRANT_ENVELOPE}\n`;
   writeFileSync(join(dir, 'daemon.log'), line);
   assert.equal(out(ask(path)).refusal, 'no-authority');
   for (const [field, from, to] of [
@@ -465,7 +482,7 @@ test('operator grant refuses mismatched fields, absent grants, bucket logs and c
 
 test('operator grant opens a helper step only in its session', () => {
   const { grants, run } = grantFixture();
-  writeFileSync(grants, 'STEP-GRANT helper ticket=PROJ-77 session=s1 rule=H3 rung=standard:high go=ABC234\n');
+  writeFileSync(grants, `STEP-GRANT helper ticket=PROJ-77 session=s1 rule=H3 rung=standard:high go=ABC234${GRANT_ENVELOPE}\n`);
   const verifySession = (session) => run(['verify', '--helper', '--route-line', 'ROUTE: research +1 operator:helper',
     '--session', session, '--tool-use-id', 't1', '--model', 'sonnet', '--effort', 'high']);
   const ok = verifySession('s1');

@@ -1582,7 +1582,7 @@ printf '%s\n' kind=route-step ticket=HIMMEL-11705 leg=N2 rule=W6 rung=top:high r
 reply "$OPERATOR" "$OPERATOR" "go $CODE"
 wait_for "$Q/daemon.log" "GRANT step"
 assert_eq "route-step go is asked once" 1 "$(n_lines bypass-ask "$D/kinds")"
-assert_eq "route-step go preserves the asked values in one grant" "STEP-GRANT step ticket=HIMMEL-11704 leg=N1 rule=W5 rung=top:medium go=$CODE" "$(cat "$D/route-grants.log" 2>/dev/null)"
+assert_contains "route-step go preserves the asked values in one grant" "STEP-GRANT step ticket=HIMMEL-11704 leg=N1 rule=W5 rung=top:medium go=$CODE v=1 ts=" "$(cat "$D/route-grants.log" 2>/dev/null)"
 assert_eq "route-step go does not run either launcher path" no "$([ -e "$D/dry.args" ] || [ -e "$D/launch.args" ] && echo yes || echo no)"
 out=$(HIMMEL_TEST_FIXTURE=1 HIMMEL_ROUTE_GRANTS="$D/route-grants.log" node "$REPO_ROOT/scripts/lanes/route.mjs" ask --kind design --ticket HIMMEL-11704 --leg N1 --step +1 --authority operator:step --no-lanes)
 assert_eq "the router accepts the daemon grant" top:medium "$(jq -r '.step.to' <<<"$out")"
@@ -1596,7 +1596,7 @@ stop
 setup_repo step-recover
 route_request leg=N1 top:medium "recover an issued grant"
 mv "$Q/step.req" "$Q/step.req.pending"
-printf '%s\n' 'STEP-GRANT step ticket=HIMMEL-11704 leg=N1 rule=W5 rung=top:medium go=ABC234' > "$D/route-grants.log"
+printf '%s\n' 'STEP-GRANT step ticket=HIMMEL-11704 leg=N1 rule=W5 rung=top:medium go=ABC234 v=1 ts=2026-12-01T22:40:29Z host=fixture.local source=bypass-service kind=step-grant' > "$D/route-grants.log"
 start_route
 wait_for "$Q/daemon.log" "RECOVERED step.req"
 assert_eq "restart archives an already issued route-step as done" yes "$([ -f "$Q/step.req.done" ] && echo yes || echo no)"

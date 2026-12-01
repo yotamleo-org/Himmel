@@ -438,6 +438,20 @@
       "envelope": ["v", "ts", "host", "source", "kind"],
       "grandfathered": false,
       "_note": "One row per router answer that is recorded (ask, step, refusal, bypass), and one unchecked row the helper hook appends when the router cannot answer. kind repeats event. HIMMEL_USAGE_STORE moves the default folder."
+    },
+    {
+      "id": "route-grants",
+      "default_path": "~/.himmel/state/bypass-service/route-grants.log",
+      "override_env": "HIMMEL_ROUTE_GRANTS",
+      "writer": "scripts/station-ops/bypass-launchd.sh",
+      "readers": ["scripts/station-ops/bypass-launchd.sh", "scripts/lanes/route.mjs"],
+      "format": "text",
+      "rotation": "none",
+      "retention": "unbounded",
+      "schema_version": 1,
+      "envelope": ["v", "ts", "host", "source", "kind"],
+      "grandfathered": false,
+      "_note": "One STEP-GRANT line per operator-approved route step. The v1 envelope follows the go code. HIMMEL_ROUTE_GRANTS is accepted only with HIMMEL_TEST_FIXTURE=1."
     }
   ]
 }

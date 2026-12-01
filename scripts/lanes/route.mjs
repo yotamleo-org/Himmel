@@ -433,7 +433,7 @@ function openGrant(pointer) {
   const path = (fixture && override) || join(homedir(), '.himmel', 'state', 'bypass-service', 'route-grants.log');
   try {
     for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
-      const grant = line.match(/^STEP-GRANT (\S+) ticket=(\S+) (leg|session)=(\S+) rule=(\S+) rung=(\S+) go=[A-Z2-9]{6}$/);
+      const grant = line.match(/^STEP-GRANT (\S+) ticket=(\S+) (leg|session)=(\S+) rule=(\S+) rung=(\S+) go=[A-Z2-9]{6} v=1 ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z host=[A-Za-z0-9._-]+ source=bypass-service kind=step-grant(?![\s\S])/);
       if (!grant || grant[1] !== pointer) continue;
       const [, , ticket, scope, value, rule, rung] = grant;
       return { open: true, ticket, [scope]: value, rule, rung };

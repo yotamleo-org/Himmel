@@ -97,7 +97,7 @@ This request skips launch preflight and needs no brief, model, or recommendation
 On `go <code>`, the daemon appends a grant using the values in the ask:
 
 ```text
-STEP-GRANT <id> ticket=<key> leg=<leg> rule=<row> rung=<rung> go=<code>
+STEP-GRANT <id> ticket=<key> leg=<leg> rule=<row> rung=<rung> go=<code> v=1 ts=<UTC ISO> host=<host> source=bypass-service kind=step-grant
 ```
 
 Helper grants carry `session=<session ID>` in the same position. The grant

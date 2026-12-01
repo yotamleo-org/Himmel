@@ -313,14 +313,15 @@ try:
     with open(sys.argv[1], "rb", opener=lambda path, flags: os.open(path, flags | os.O_NONBLOCK)) as grants:
         if not stat.S_ISREG(os.fstat(grants.fileno()).st_mode):
             raise OSError(errno.EINVAL, "grant log must be a regular file")
-        lines = grants.read().splitlines()
+        lines = grants.read().replace(b"\r\n", b"\n").split(b"\n")
 except FileNotFoundError:
     sys.exit(3)
 except OSError as error:
     print(errno.errorcode.get(error.errno, type(error).__name__))
     sys.exit(2)
 
-record = re.compile(rb"STEP-GRANT (\S+) ticket=\S+ (?:leg|session)=\S+ rule=\S+ rung=\S+ go=[A-Z2-9]{6}")
+record = re.compile(rb"STEP-GRANT (\S+) ticket=\S+ (?:leg|session)=\S+ rule=\S+ rung=\S+ go=[A-Z2-9]{6}"
+                    rb" v=1 ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z host=[A-Za-z0-9._-]+ source=bypass-service kind=step-grant")
 grant_id = os.fsencode(sys.argv[2])
 for line in lines:
     match = record.fullmatch(line)
@@ -562,7 +563,7 @@ done
 
 US=$'\037' HELD=()
 after_route_go() {
-    local req=$1 code=$2
+    local req=$1 code=$2 stamp grant_host
     if ! live; then
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base (stop or expiry)"
         send bypass-result "Route step $base: refused after your go because the queue stopped."; return 0
@@ -576,8 +577,10 @@ after_route_go() {
         mv "$req.pending" "$req.refused"; log "REFUSED after go $base ($REASON)"
         send bypass-result "Route step $base: $REASON."; return 0
     fi
-    if ! (umask 077; mkdir -p "$(dirname "$ROUTE_GRANTS")" &&
-        printf 'STEP-GRANT %s ticket=%s %s rule=%s rung=%s go=%s\n' "$base" "$ticket" "$scope" "$rule" "$rung" "$code" >>"$ROUTE_GRANTS"); then
+    if ! stamp=$(date -u +%FT%TZ) || ! grant_host=$(hostname) || ! [[ "$grant_host" =~ ^[A-Za-z0-9._-]+$ ]] ||
+        ! (umask 077; mkdir -p "$(dirname "$ROUTE_GRANTS")" &&
+        printf 'STEP-GRANT %s ticket=%s %s rule=%s rung=%s go=%s v=1 ts=%s host=%s source=bypass-service kind=step-grant\n' \
+            "$base" "$ticket" "$scope" "$rule" "$rung" "$code" "$stamp" "$grant_host" >>"$ROUTE_GRANTS"); then
         mv "$req.pending" "$req.failed"; log "GRANT-NOT-RECORDED $base"
         send bypass-failed "Route step $base: your go could not be recorded. File a new request."; return 0
     fi
