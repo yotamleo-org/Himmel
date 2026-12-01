@@ -981,7 +981,8 @@ doc21() {
     printf '# chief\n\n## Results\n' > "$chief21"
     { printf '# worker\n\n> **Completes ticket:** %s\n\n## Results (newest at the bottom)\n' "$flag"; printf '%s\n' "$@"; } > "$w21"
 }
-run21() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(LE_LIST="$W/list21" bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; }
+mkdir -p "$D21/mirror"
+run21() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' "$1" > "$W/msg"; out="$(PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21" bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; }
 owed21() {
     if [ -f "$D21/owed.jsonl" ]; then jq -rs "[.[] | select(.op == \"add\")] | $1" "$D21/owed.jsonl"; else echo none; fi
 }
@@ -993,9 +994,9 @@ check "21a design wrap: still handled" "$rc/${out%% *}" "0/HANDLED"
 check "21a design wrap: one owed step row for the ticket, a chief sign" "$(owed21 "$step21 | .key + \"/\" + .actor + \"/\" + .chief")" "HIMMEL-21/chief/chief-ZZ"
 contains "21a the row names the sign step and the spec" "$(owed21 "$step21 | .text")" "sign the design (last spec hash named: 260e1fdf724e) if it is not signed yet"
 check "21a the row carries a due date" "$(owed21 "$step21 | .due | test(\"^[0-9]{4}-[0-9]{2}-[0-9]{2}\$\")")" true
-check "21a one chief notification row points at it (the wake)" "$(owed21 'map(select(.kind == "ruling")) | length')/$(owed21 'map(select(.kind == "ruling")) | .[0] | .action + "/" + .event + "/" + .source_id')" "1/notify/step-due/o1"
+check "21a the step is the only row: no notice row points at it" "$(owed21 'length')" 1
 run21 "WRAPPED N6021"
-check "21b a replayed wrap adds no second row" "$(owed21 'length')" 2
+check "21b a replayed wrap adds no second row" "$(owed21 'length')" 1
 
 doc21 no '- 10:00 LIVE — READY 77 abc' '- 10:10 WRAPPED — PR #77 partial merge, ticket stays open'
 run21 "WRAPPED N6021"
@@ -1004,7 +1005,43 @@ lacks "21c and asks for no signature" "$(owed21 "$step21 | .text")" "sign the de
 check "WE1 the step row's identity is sha256 of 'worker-event-next-step <stem>'" "$(owed21 "$step21 | .identity")" "$(printf '%s' "worker-event-next-step ${w21##*/}" | sed 's/\.md$//' | python3 -I -c 'import hashlib, sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
 contains "WE1 the step row's text holds the full phrase" "$(owed21 "$step21 | .text")" "HIMMEL-21 next step: launch the next slice, or close HIMMEL-21 by hand when nothing remains"
 check "WE1 the step row carries its source doc and the worker label" "$(owed21 "$step21 | .source_doc + \"|\" + .source_label")" "$w21|N6021"
-check "WE1 the ruling row is a notify step-due row whose source_id is the step row" "$(owed21 'map(select(.kind == "ruling")) | .[0] | .action + "/" + .event + "/" + .source_id')" "notify/step-due/$(owed21 "$step21 | .id")"
+
+w21two="$D21/HIMMEL-21-N6022-second-slice-2026-11-28.md"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" %s\n' "$w21two" > "$W/list21two"
+chmod +x "$W/list21two"
+printf '%s\n' '# worker' '' '> **Completes ticket:** no' '' '## Results (newest at the bottom)' '- 11:00 WRAPPED — second slice' > "$w21two"
+run21two() { : > "$LE_CALLS"; : > "$LE_LIVE_CALLS"; printf '%s\n' 'WRAPPED N6022' > "$W/msg"; out="$(PROOF_MIRROR_DIR="$D21/mirror" LE_LIST="$W/list21two" bash "$SCRIPT" --doc "$chief21" --fleet "$D21/chief.fleet.json" "$W/msg" 2>/dev/null)"; rc=$?; }
+openrows21() { bash "$HERE/owe.sh" list --bucket "$D21" --json | jq 'length'; }
+run21two
+check "21h two workers wrap on one ticket: both handled, one open row" "$rc/${out%% *}/$(openrows21)" "0/HANDLED/1"
+bash "$HERE/owe.sh" close --bucket "$D21" --id o1 --key HIMMEL-21 >/dev/null
+run21 "WRAPPED N6021"
+check "21i a replayed wrap whose step was closed adds none" "$rc/$(openrows21)" "0/0"
+run21two
+check "21i after the close, a later worker's wrap writes a new step" "$rc/$(openrows21)/$(owed21 'map(select(.kind == "step")) | length')" "0/1/2"
+
+for state21 in 'status: "Done"' 'statusCategory: "Done"'; do
+    doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
+    printf '%s\n' '---' "$state21" '---' '# t' > "$D21/mirror/HIMMEL-21.md"
+    run21 "WRAPPED N6021"
+    check "21j a ticket already Done ($state21) gets no wrap step" "$rc/$(owed21 'length')" "0/none"
+done
+printf '%s\n' '---' 'status: "In Progress"' '---' '# t' 'status: "Done"' > "$D21/mirror/HIMMEL-21.md"
+doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
+run21 "WRAPPED N6021"
+check "21j control: an open ticket whose body says Done still gets the step" "$rc/$(owed21 'length')" "0/1"
+rm -f "$D21/mirror/HIMMEL-21.md"
+
+doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — lock released'
+sed -i 's/^> \*\*Completes ticket:\*\* no$/&\n> **Proof leg:** HIMMEL-21/' "$w21" # gnu-ok: the chief kit is Linux-only
+run21 "WRAPPED N6021"
+check "21k a proof worker by its brief header writes no wrap step" "$(owed21 'map(select(.kind == "step")) | length' | sed 's/^none$/0/')" 0
+doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — proof HIMMEL-21 verdict=KEEP'
+run21 "WRAPPED N6021"
+check "21k a proof worker by its wrap tail writes no wrap step" "$(owed21 'map(select(.kind == "step")) | length' | sed 's/^none$/0/')" 0
+doc21 no '- 10:00 LIVE — x' '- 10:10 WRAPPED — the proof HIMMEL-21 asked for is owed'
+run21 "WRAPPED N6021"
+check "21k control: prose that mentions a proof still writes the step" "$(owed21 'map(select(.kind == "step")) | length')" 1
 
 doc21 no '- 10:00 LIVE — READY-TO-SIGN sent: spec sha256 abcdef0123456789, the operator signs this one' '- 10:10 WRAPPED — design leg'
 run21 "WRAPPED N6021"

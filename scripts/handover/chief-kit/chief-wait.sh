@@ -2409,8 +2409,6 @@ notification_wake() {
         rm -f "$notify_file"
         return 1
     fi
-    # Observation is only the reminder clock. Debt stays in the owed ledger
-    # until a real receipt or an explicit chief acknowledgment closes it.
     set_wake "$(printf '%s\n' "$owed_notifications" | tr ',' '\n')" "$notify_file" "${CHIEF_WAIT_NOTIFY_REWAKE_MIN:-60}"
 }
 owed_wake() {
@@ -4610,9 +4608,6 @@ while :; do
             fi
             if [ -n "$console_doc" ] && [ "${CHIEF_WAIT_STREAM_SERVICE:-0}" != 1 ] && notification_wake; then
                 printf 'WAKE owed-actions %s\n%s\n' "$owed_notifications" "$(tick_emit)"
-                # A printed wake is not a delivery receipt. Stream mode closes
-                # only these notification actions through its explicit ack route;
-                # proof and source step obligations remain open for the chief.
                 exit_reason='wake-owed-actions'; exit 0
             fi
             if rmlease_new="$(rmlease_wake)"; then
