@@ -38,7 +38,6 @@ export function parseConfigLine(text: string): ConfigLine | null {
   if (m[1].toLowerCase() === "backups") return { verb: "backups" };
   const [id = "", ...rest] = m[2].trim().split(/\s+/);
   // The id is <stamp>Z-<hex>: an uppercase stamp, a lowercase suffix, whatever was typed.
-  // After the id: the code (the helper refuses one that is not six digits), then an optional "yes".
   const yes = /^yes$/i.test(rest[rest.length - 1] ?? "");
   if (yes) rest.pop();
   return { verb: "restore", id: id.slice(0, 16).toUpperCase() + id.slice(16).toLowerCase(), code: rest.join(""), ...(yes ? { yes: true as const } : {}) };

@@ -134,9 +134,6 @@ const read = (p) => { try { return fs.readFileSync(p); } catch { return null; } 
 const opt = (name, dflt) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : dflt; };
 const mkdir = (d) => { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); };
 const now = () => new Date().toISOString().replace(/\.\d+Z$/, "Z");
-// For printing only, never for comparing names. The shell reads these lines
-// (a line starting "restored " is a written file), so a key name holding a
-// newline must never start one.
 const clean = (s) => String(s).replace(/[\x00-\x1f\x7f]/g, "?");
 const say = (line) => console.log(clean(line));
 
@@ -447,7 +444,6 @@ function backupRows() {
   return rows;
 }
 
-// The key a line of an env-style file sets ("" for a comment or a bare line).
 function keyOf(line) {
   const l = line.replace(/\r$/, "");
   if (/^\s*#/.test(l)) return "";
@@ -456,8 +452,6 @@ function keyOf(line) {
 }
 const isObject = (v) => Boolean(v && typeof v === "object" && !Array.isArray(v));
 const parseObject = (buf) => { try { const d = JSON.parse(buf.toString("utf8")); return isObject(d) ? d : null; } catch { return null; } };
-// The path segments of every node of a JSON object whose dotted name is <name>:
-// a leaf or a whole sub-object. Two results mean a dot inside a key.
 function jsonPaths(o, name, segs = [], out = []) {
   for (const k of Object.keys(o)) {
     if (k === "__proto__") continue;
@@ -472,8 +466,6 @@ const hasKey = (n, buf, key) => {
   const d = parseObject(buf);
   return Boolean(d && jsonPaths(d, key).length);
 };
-// The live file with only <key> taken from the backup copy. null = the live JSON
-// cannot be parsed, so one key cannot be put into it.
 function withKey(n, live, copy, key) {
   if (!n.endsWith(".json")) {
     const mine = copy.toString("latin1").split("\n").filter((l) => keyOf(l) === key);
@@ -497,7 +489,6 @@ function withKey(n, live, copy, key) {
   return Buffer.from(JSON.stringify(doc, null, 2) + "\n");
 }
 
-// A number that JSON.parse and JSON.stringify would not write back as it was.
 const inexact = (v) => typeof v === "number" ? !Number.isFinite(v) || Object.is(v, -0) || (Number.isInteger(v) && !Number.isSafeInteger(v))
   : Boolean(v && typeof v === "object" && Object.values(v).some(inexact));
 
@@ -526,12 +517,8 @@ function restore(id, key, file, yes) {
       stop(`result=inexact-number id=${id} file=${n} (rewriting it for one key would round a large number; nothing was written; pass --file alone)`);
     const merged = withKey(n, current, b, key);
     if (merged === null) stop(`result=unparseable id=${id} file=${n} (the live file cannot be parsed, so one key cannot be put into it; nothing was written)`);
-    // The one read the file was built from is also the one planned against.
     todo = [[n, p, merged, current]];
   }
-  // The key names this restore removes and changes, printed before the first write.
-  // A restore that would remove any key, or replace a file whose keys cannot be
-  // read, needs --yes.
   let drops = false;
   todo = todo.map(([n, p, b, live]) => [n, p, b, live === undefined ? read(p) : live]).filter(([, , b, live]) => live === null || !live.equals(b));
   for (const [n, , b, live] of todo) {
@@ -551,7 +538,6 @@ function restore(id, key, file, yes) {
     const tmp = real + ".config-restore.tmp-" + process.pid;
     writeFile600(tmp, b);
     fs.chmodSync(tmp, mode);
-    // The plan was made from <live>: a file edited since is left alone.
     const latest = read(p);
     if (latest === null ? live !== null : live === null || !latest.equals(live)) {
       fs.rmSync(tmp, { force: true });
