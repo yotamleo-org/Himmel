@@ -2,7 +2,7 @@
   "version": 1,
   "as_of": "2026-12-01",
   "source": "https://aistudio.google.com/docs/pricing",
-  "note": "Paid tier, Standard and Batch, text input and text output, USD per 1M tokens, copied from the page on as_of (https://ai.google.dev/gemini-api/docs/pricing redirects to it). Models whose price changes on a later date, tiered by prompt size, or billed per modality are left out so no listed price is a guess. This is a dated snapshot: refresh it when the provider changes a rate. A model marked effort false takes a thinking budget, not a thinking level, so the launcher refuses an effort for it.",
+  "note": "Paid tier, Standard and Batch, text input and text output, USD per 1M tokens, copied from the page on as_of (https://ai.google.dev/gemini-api/docs/pricing redirects to it). Only text rates are listed (the launchers send text only); models whose text price changes on a later date or is tiered by prompt size are left out so no listed price is a guess. This is a dated snapshot: refresh it when the provider changes a rate. A model marked effort false takes a thinking budget, not a thinking level, so the launcher refuses an effort for it.",
   "unit": "usd_per_1m_tokens",
   "models": {
     "gemini-4-carbon": { "input": 4, "cached_input": 0.20, "output": 20, "batch_input": 2, "batch_output": 10 },
