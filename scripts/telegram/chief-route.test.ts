@@ -4229,6 +4229,19 @@ test("S2 restore retains unchanged hard links and the mode of a changed file", a
   expect(statSync(t.a).mode.toString(8)).toBe("100600");
 });
 
+test("S2 restore replaces an unreadable tracked file from its snapshot", async () => {
+  const t = await roundTree(MAJOR, []);
+  const original = readFileSync(t.a, "utf8");
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  s2Append(t.a, 1);
+  chmodSync(t.a, 0);
+  const restored = await s2Pack(t, "--restore");
+  chmodSync(t.a, 0o600);
+  expect(restored.err).toBe("");
+  expect(readFileSync(t.a, "utf8")).toBe(original);
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
 test("S2 shared critical opener leaves each closure pack with its own named findings", async () => {
   const t = await roundTree(["- **S1** (minor; operator-critical: spend-grant) spec finding"], ["- **P1** (minor) plan finding"]);
   decide(t.specs, 7376, `${CAP_KEY} operator: ${SPEND}\n`);

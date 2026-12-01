@@ -14,6 +14,7 @@ import { hostname, homedir } from "node:os";
 import { briefTextCounted, protectedRanges } from "./key-brief";
 import { killTree, SPAWN_OWN_GROUP } from "../lib/kill-tree.mjs";
 import { readdir, readFile, stat, lstat, mkdir, open, unlink, copyFile, chmod, rename, rm, rmdir, realpath, appendFile } from "node:fs/promises";
+import { constants } from "node:fs";
 import { appendIfExists, atomicWrite, defaultRoot } from "./bus";
 import { loadAccess, operatorChatId, type Access } from "./gate";
 import { groupChat, isRouteGroup, readKindGroupKeys, readRoutes, routeRows, showText, type GroupState, type RouteGroup, type Routes } from "./routes";
@@ -2389,7 +2390,7 @@ async function restoreClosureFile(path: string, bytes: Uint8Array): Promise<void
     if (e.code === "ENOENT") return null;
     throw e;
   });
-  if (info?.isFile() && (await readFile(path)).equals(bytes)) return;
+  if (info?.isFile() && await matchesClosureSnapshot(path, bytes)) return;
   const tmp = `${path}.${randomUUID()}.tmp`;
   const made: string[] = [];
   try {
@@ -2398,6 +2399,21 @@ async function restoreClosureFile(path: string, bytes: Uint8Array): Promise<void
     await rename(tmp, path);
   } finally {
     for (const p of made) await rm(p, { force: true });
+  }
+}
+
+async function matchesClosureSnapshot(path: string, bytes: Uint8Array): Promise<boolean> {
+  try {
+    const file = await open(path, constants.O_RDONLY + constants.O_NOFOLLOW + constants.O_NONBLOCK);
+    try {
+      const read = await file.stat();
+      if (!read.isFile() || !(await file.readFile()).equals(bytes)) return false;
+      const current = await lstat(path);
+      return current.isFile() && current.dev === read.dev && current.ino === read.ino;
+    } finally { await file.close(); }
+  } catch (e) {
+    if (["EACCES", "EPERM", "ELOOP", "ENOENT", "ENXIO"].includes((e as NodeJS.ErrnoException).code ?? "")) return false;
+    throw e;
   }
 }
 
