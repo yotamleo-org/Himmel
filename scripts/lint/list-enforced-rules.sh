@@ -8,7 +8,7 @@
 # harness enforces and the prose carries only the rules it does not.
 #
 # A hook "name" is the basename, without extension, of each script under scripts/
-# that a hook command runs; the dispatchers and node launcher are plumbing, not rules.
+# that a hook command runs; the dispatcher and node launcher are plumbing, not rules.
 # The plugin hook config (marketplace/plugins/himmel-ops/hooks/hooks.json) also runs
 # plugin-local scripts as ${CLAUDE_PLUGIN_ROOT}/hooks/<name>.sh, so there a script
 # under hooks/ counts too.

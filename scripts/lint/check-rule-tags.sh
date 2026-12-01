@@ -9,8 +9,6 @@
 #   [enforced: <name>]   <name> is a row of the generated table
 #                        (scripts/lint/list-enforced-rules.sh --names)
 #   [prose]              nothing enforces it: the escalation backlog
-# Beyond the bullets: every `[enforced: <name>]` token anywhere else outside a code fence
-# and the `## graphify` section (a paragraph rule, a table cell) must also name a row.
 # Why: an agent cannot tell a hard rule from a soft one, and an operator cannot prune
 # prose safely; the tag makes both answers a grep. Doctrine: docs/internals/context-architecture.md.
 #

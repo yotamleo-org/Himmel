@@ -12,8 +12,6 @@
 #   8. empty tag name [enforced: ]                              -> exit 1
 #   9. missing file                                             -> exit 2
 #  10. the real tagged files pass
-#  11. a paragraph rule tagged with an unknown hook -> 1; with a real hook -> 0 (control)
-#  12. an unknown tag mid-line in a bullet -> 1; fenced or graphify paragraph tags stay ignored (cases 5, 6)
 #
 # Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
@@ -109,7 +107,7 @@ put para-bad.md '# t
 
 A paragraph rule that no bullet carries. [enforced: no-such-hook]'
 run "$T/para-bad.md"
-if [ "$RC" -eq 1 ] && has "para-bad.md:3"&& has "no-such-hook"; then pass "paragraph rule, unknown hook -> 1"; else fail "paragraph unknown exit $RC: $OUT"; fi
+if [ "$RC" -eq 1 ] && has "para-bad.md:3" && has "no-such-hook"; then pass "paragraph rule, unknown hook -> 1"; else fail "paragraph unknown exit $RC: $OUT"; fi
 
 put para-ok.md '# t
 
