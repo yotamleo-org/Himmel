@@ -2581,7 +2581,7 @@ rc=0; out="$(bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_
 check "tier gate: fable without a Tier line is refused with exit 2" "$rc" "2"
 contains "tier gate: fable refusal names the CLAUDE.md sentence" "$out" "raise effort before tier"
 
-rc=0; out="$(PROMPT_TARGET_OK=1 bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(PROMPT_TARGET_OK=1 bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5 2>&1)" || rc=$?
 check "tier gate: opus with a design: Tier line proceeds (dry-run exit 0)" "$rc" "0"
 contains "tier gate: dry-run report carries tier-category=design for opus" "$out" "tier-category=design"
 contains "tier gate: dry-run report carries tier-reason= for opus" "$out" "tier-reason=multi-step design"
@@ -2618,13 +2618,13 @@ contains "tier gate (a): refusal names the three category tags" "$out" "design|u
 
 doc_tier_opus_finding="$tmp/tier-doc-opus-finding.md"
 fx_brief '# fixture brief' '> **Tier:** opus — unverified-finding: a memory leak the chief could not repro at Sonnet' > "$doc_tier_opus_finding"
-rc=0; out="$(PROMPT_TARGET_OK=1 bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_finding" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(PROMPT_TARGET_OK=1 bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_finding" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5 2>&1)" || rc=$?
 check "tier gate (c): unverified-finding: Tier line proceeds (dry-run exit 0)" "$rc" "0"
 contains "tier gate (c): dry-run report carries tier-category=unverified-finding" "$out" "tier-category=unverified-finding"
 
 doc_tier_opus_return="$tmp/tier-doc-opus-return.md"
 fx_brief '# fixture brief' '> **Tier:** opus — tier-return: a Sonnet worker returned the work as above its tier' > "$doc_tier_opus_return"
-rc=0; out="$(PROMPT_TARGET_OK=1 bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_return" /tmp/nosig 99999999999 /tmp/worker.log claude-opus-5 2>&1)" || rc=$?
+rc=0; out="$(PROMPT_TARGET_OK=1 bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-leg "$doc_tier_opus_return" "$tmp/nosig" 99999999999 "$tmp/worker.log" claude-opus-5 2>&1)" || rc=$?
 check "tier gate (d): tier-return: Tier line proceeds (dry-run exit 0)" "$rc" "0"
 contains "tier gate (d): dry-run report carries tier-category=tier-return" "$out" "tier-category=tier-return"
 

@@ -144,7 +144,9 @@ report "one reader" "$out"
 
 [ "$#" -eq 0 ] || finish
 
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/prompt-targets-test.XXXXXX")" || exit 1
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$HERE/../lib/himmel-tmp.sh" || exit 1
+tmp="$(himmel_tmp_mkdir prompt-targets-test)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 base="$tmp/base"
 while IFS= read -r f; do

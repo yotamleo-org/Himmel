@@ -12,7 +12,9 @@ ok() { echo "ok - $1"; }
 bad() { echo "FAIL - $1"; fails=$((fails + 1)); }
 
 unset PROMPT_TARGET_OK PROMPT_TARGETS_FILE PROMPT_TARGETS_ALIASES
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/prompt-target-test.XXXXXX")" || exit 1
+# shellcheck source=scripts/lib/himmel-tmp.sh
+. "$HERE/himmel-tmp.sh" || exit 1
+tmp="$(himmel_tmp_mkdir prompt-target-test)" || exit 1
 trap 'rm -rf "$tmp"' EXIT
 
 A="docs/handover/worker-preface.md"

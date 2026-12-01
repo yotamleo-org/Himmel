@@ -76,7 +76,9 @@ while [ "$i" -lt "$n" ]; do
 done
 
 if [ "$#" -eq 0 ]; then
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/wording-sites-test.XXXXXX") || exit 1
+  # shellcheck source=scripts/lib/himmel-tmp.sh
+  . "$ROOT/scripts/lib/himmel-tmp.sh" || exit 1
+  tmp=$(himmel_tmp_mkdir wording-sites-test) || exit 1
   trap 'rm -rf "$tmp"' EXIT
   rejects() {
     local out
