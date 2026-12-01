@@ -204,8 +204,11 @@ for (const p of ["google-gemini-api", "google-gemini-batch", "openai-api", "goog
     }
   }
   for (const u of [...purposes.filter(u => u !== "inference"), ...unregisteredPurposes]) {
-    assert(evaluatePolicy(m, "himmel-code", p, u).verdict === "deny",
-      `himmel-code x ${p} x ${u} must deny an unapproved purpose`);
+    const denied = evaluate("himmel-code", p, u);
+    assert(denied.effective === "deny" && denied.rule?.verdict === "deny" &&
+      denied.rule.corpus === "himmel-code" && denied.rule.provider === p && denied.rule.purpose === "*" &&
+      evaluatePolicy(m, "himmel-code", p, u).verdict === "deny",
+      `himmel-code x ${p} x ${u} must use its OWN explicit fallback deny row`);
   }
   assert(evaluatePolicy(m, "unknown-corpus", p, "inference").verdict === "deny",
     `unknown corpus x ${p} x inference must fail closed`);
