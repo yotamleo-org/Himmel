@@ -2002,10 +2002,12 @@ OPSEOF
 CR_LEDGER="$BB" bash "$LA" batch --ops-file "$OPS" 2>"$tmp/batch.err"
 check "batch of a fixture review exits 0" "$?" "0"
 check "batch rows are byte-identical to the separate calls (ts masked)" "$(mask_ts "$BB" | sha256sum | cut -d' ' -f1)" "$(mask_ts "$BA" | sha256sum | cut -d' ' -f1)"
+check "the equivalence digests are not empty" "$([ -n "$(mask_ts "$BB" | sha256sum | cut -d' ' -f1)" ] && [ "$(wc -c < "$BB")" -gt 0 ] && echo yes)" "yes"
 check "batch left the three seeded and six appended rows" "$(wc -l < "$BB" | tr -d ' ')" "9"
 
 BM="$tmp/batch-bad.jsonl"; : > "$BM"; seed_review "$BM" 2>/dev/null
 BM_SUM="$(sha256sum < "$BM")"
+check "the seeded ledger has a digest to compare against" "$([ -n "$BM_SUM" ] && echo yes)" "yes"
 OPSB="$tmp/batch-bad-ops.jsonl"
 printf '%s\n' '["amend","--head","FBH1","--id","codex-1","--set","verdict=agreed","--reason","r"]' 'not json SECRET-TOKEN' > "$OPSB"
 CR_LEDGER="$BM" bash "$LA" batch --ops-file "$OPSB" 2>"$tmp/batch-bad.err"
