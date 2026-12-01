@@ -36,6 +36,7 @@
 # Test seams (used by test-upstream-watch.sh):
 #   UPSTREAM_WATCH_GH           gh binary override (default: gh)
 #   UPSTREAM_WATCH_ME           skip `gh api user`; use this login directly
+#   UPSTREAM_WATCH_SLEEP        sleep command for rate-limit retries
 #   UPSTREAM_WATCH_STATE_DIR    overrides the whole .himmel/upstream-watch dir
 #   UPSTREAM_WATCH_HIMMEL_ROOT  overrides the resolved primary checkout, used
 #                                as the path matched against the handover
@@ -95,6 +96,82 @@ trap 'rm -rf "$TMP"' EXIT
 STATE_DIR="${UPSTREAM_WATCH_STATE_DIR:-$(cadence_user_home)/.himmel/upstream-watch}"
 STATE_FILE="$STATE_DIR/last_seen.json"
 
+# shellcheck source=../lib/gh-read.sh
+. "$SCRIPT_DIR/../lib/gh-read.sh"
+# shellcheck source=../lib/gh-quota.sh
+. "$SCRIPT_DIR/../lib/gh-quota.sh"
+export GHQ_GH_CMD="$GH_BIN"
+
+_ghr_run() {
+    local t="${GH_READ_TIMEOUT:-120}"
+    case "$t" in ''|*[!0-9]*) t=120 ;; esac
+    if [ "$t" -gt 0 ] && [ -n "${_TIMEOUT_BIN:-}" ]; then
+        "$_TIMEOUT_BIN" --foreground "$t" "$GH_BIN" "$@"
+    else
+        "$GH_BIN" "$@"
+    fi
+}
+gh_read_init
+
+watch_gate() {
+    local route="$1" bucket="$2" token tokens=main
+    [ "$bucket" != search ] || bucket=core
+    if [ "$route" = read ]; then
+        [ -z "$_GHR_TOK" ] || tokens="read $tokens"
+        [ -z "$_GHR_TOK2" ] || tokens="read2 $tokens"
+    fi
+    for token in $tokens; do
+        if ghq_scan_gate "$token" "$bucket" upstream-watch.sh >"$TMP/gate.err"; then return 0; fi
+    done
+    cat "$TMP/gate.err" >&2
+    return 75
+}
+
+watch_wait() {
+    local route="$1" bucket="$2" reset="" best="" seconds=60 now token secret tokens=main
+    if [ "$route" = read ]; then
+        [ -z "$_GHR_TOK" ] || tokens="read $tokens"
+        [ -z "$_GHR_TOK2" ] || tokens="read2 $tokens"
+    fi
+    for token in $tokens; do
+        secret=""
+        case "$token" in read) secret="$_GHR_TOK" ;; read2) secret="$_GHR_TOK2" ;; esac
+        export -n secret
+        reset=$(_ghb_bounded 10 "$secret" api rate_limit --jq ".resources.$bucket.reset" 2>/dev/null) || reset=""
+        if ghb_reset_sane "$reset" && { [ -z "$best" ] || [ "$reset" -lt "$best" ]; }; then best="$reset"; fi
+    done
+    now=$(date +%s)
+    if [ -n "$best" ] && [ "$best" -gt "$now" ]; then seconds=$((best - now + 2)); fi
+    echo "upstream-watch: rate limit ($bucket); waiting ${seconds}s before one retry" >&2
+    "${UPSTREAM_WATCH_SLEEP:-sleep}" "$seconds"
+}
+
+watch_gh() {
+    local route="$1" bucket="$2" rc=0 attempt
+    shift 2
+    for attempt in 1 2; do
+        rc=0
+        if [ "$attempt" -eq 1 ] && ! watch_gate "$route" "$bucket"; then
+            watch_wait "$route" "$bucket" || return 1
+            continue
+        fi
+        if [ "$route" = main ]; then
+            _ghr_run "$@" >"$TMP/read.out" 2>"$TMP/read.err" || rc=$?
+        else
+            gh_read "$@" >"$TMP/read.out" 2>"$TMP/read.err" || rc=$?
+        fi
+        if [ "$rc" -eq 0 ]; then
+            cat "$TMP/read.out"
+            cat "$TMP/read.err" >&2
+            return 0
+        fi
+        cat "$TMP/read.err" >&2
+        if [ "$attempt" -eq 2 ]; then return "$rc"; fi
+        if [ "$rc" -ne 75 ] && ! ghq_is_rate_limited "$(cat "$TMP/read.err")"; then return "$rc"; fi
+        watch_wait "$route" "$bucket" || return 1
+    done
+}
+
 # resolve_himmel_root — same approach as drift-fix-cadence.sh: --git-common-dir
 # resolves to the PRIMARY checkout even from a linked worktree, so the .env
 # lookup below (Telegram creds) never misses just because this ran from a
@@ -120,7 +197,7 @@ resolve_himmel_root() {
 if [ -n "${UPSTREAM_WATCH_ME:-}" ]; then
     ME="$UPSTREAM_WATCH_ME"
 else
-    if ! ME=$("$GH_BIN" api user --jq .login 2>"$TMP/me.err") || [ -z "$ME" ]; then
+    if ! ME=$(watch_gh main core api user --jq .login 2>"$TMP/me.err") || [ -z "$ME" ]; then
         echo "ERR upstream-watch: could not resolve identity via 'gh api user' — never guessing:" >&2
         cat "$TMP/me.err" >&2 2>/dev/null || true
         exit 2
@@ -128,14 +205,14 @@ else
 fi
 
 # --- inventory ---------------------------------------------------------------
-# run_gh_search <prs|issues> — one gh search call, validated as a JSON array.
-# `gh search issues` already excludes PRs by default (confirmed via
-# `gh search issues --help`) — no extra flag needed.
+# run_gh_search <prs|issues> — paginated REST search, normalized to the inventory shape.
 run_gh_search() {
-    local kind="$1" out err
+    local kind="$1" out err query type=issue
     err="$TMP/search-$kind.err"
-    if ! out=$("$GH_BIN" search "$kind" --author "$ME" --state open \
-            --json repository,number,title,url,updatedAt,state --limit 1000 2>"$err"); then
+    [ "$kind" != prs ] || type="pr"
+    query=$(jq -rn --arg q "author:$ME is:open is:$type" '$q | @uri')
+    if ! out=$(watch_gh read search api "search/issues?q=$query&per_page=100" --paginate --slurp \
+            --jq '[.[].items[] | {repository:{nameWithOwner:(.repository_url | split("/repos/")[1])}, number,title,url:.html_url,updatedAt:.updated_at,state}]' 2>"$err"); then
         echo "ERR upstream-watch: gh search $kind failed — instrument failure:" >&2
         cat "$err" >&2
         exit 2
@@ -212,7 +289,7 @@ while IFS= read -r item; do
     key="$nwo#$num"
 
     if [ "$kind" = "pr" ]; then
-        if ! pr_json=$("$GH_BIN" pr view "$num" --repo "$nwo" \
+        if ! pr_json=$(watch_gh read graphql pr view "$num" --repo "$nwo" \
                 --json headRefOid,mergeable,mergeStateStatus,reviews,comments,state,updatedAt,title,url 2>"$TMP/pv.err") \
            || ! printf '%s' "$pr_json" | jq -e . >/dev/null 2>&1; then
             echo "ERR upstream-watch: gh pr view $nwo $num failed — instrument failure:" >&2
@@ -220,7 +297,7 @@ while IFS= read -r item; do
             exit 2
         fi
         head_sha=$(printf '%s' "$pr_json" | jq -r '.headRefOid')
-        if ! ci_raw=$("$GH_BIN" api --paginate "repos/$nwo/commits/$head_sha/check-runs" \
+        if ! ci_raw=$(watch_gh read core api --paginate "repos/$nwo/commits/$head_sha/check-runs" \
                 --jq '.check_runs[] | {name, status, conclusion}' 2>"$TMP/ci.err"); then
             echo "ERR upstream-watch: gh api check-runs for $nwo@$head_sha failed — instrument failure:" >&2
             cat "$TMP/ci.err" >&2 2>/dev/null || true
@@ -228,7 +305,7 @@ while IFS= read -r item; do
         fi
         # Classic Status API contexts never appear as check-runs; fold them in
         # as synthetic runs so a PR gated on one cannot read as none/success.
-        if ! status_raw=$("$GH_BIN" api --paginate "repos/$nwo/commits/$head_sha/status" \
+        if ! status_raw=$(watch_gh read core api --paginate "repos/$nwo/commits/$head_sha/status" \
                 --jq '.statuses[] | {name: .context, status: (if .state == "pending" then "in_progress" else "completed" end), conclusion: (if .state == "success" then "success" elif .state == "pending" then null else "failure" end)}' 2>"$TMP/ci.err"); then
             echo "ERR upstream-watch: gh api commit status for $nwo@$head_sha failed — instrument failure:" >&2
             cat "$TMP/ci.err" >&2 2>/dev/null || true
@@ -258,7 +335,7 @@ while IFS= read -r item; do
                 title: .title
             }')
     else
-        if ! issue_json=$("$GH_BIN" issue view "$num" --repo "$nwo" \
+        if ! issue_json=$(watch_gh read graphql issue view "$num" --repo "$nwo" \
                 --json comments,state,updatedAt,closedAt,title,url 2>"$TMP/iv.err") \
            || ! printf '%s' "$issue_json" | jq -e . >/dev/null 2>&1; then
             echo "ERR upstream-watch: gh issue view $nwo $num failed — instrument failure:" >&2
@@ -337,14 +414,14 @@ while IFS= read -r vkey; do
     disp_state="UNKNOWN"
     disp_merged=""
     if [ "$vkind" = "pr" ]; then
-        if disp_json=$("$GH_BIN" pr view "$num" --repo "$nwo" --json state,mergedAt,closedAt 2>"$TMP/dv.err"); then
+        if disp_json=$(watch_gh read graphql pr view "$num" --repo "$nwo" --json state,mergedAt,closedAt 2>"$TMP/dv.err"); then
             disp_state=$(printf '%s' "$disp_json" | jq -r '.state // "UNKNOWN"')
             disp_merged=$(printf '%s' "$disp_json" | jq -r '.mergedAt // ""')
         fi
     else
         # issues have no mergedAt field (gh issue view --json rejects it) —
         # closed/state alone is enough to label a vanished issue.
-        if disp_json=$("$GH_BIN" issue view "$num" --repo "$nwo" --json state,closedAt 2>"$TMP/dv.err"); then
+        if disp_json=$(watch_gh read graphql issue view "$num" --repo "$nwo" --json state,closedAt 2>"$TMP/dv.err"); then
             disp_state=$(printf '%s' "$disp_json" | jq -r '.state // "UNKNOWN"')
         fi
     fi

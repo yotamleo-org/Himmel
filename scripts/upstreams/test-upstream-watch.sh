@@ -17,6 +17,23 @@ set -uo pipefail
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 WATCH="$SCRIPT_DIR/upstream-watch.sh"
 
+fixture=$(mktemp -d "${TMPDIR:-/tmp}/upstream-watch-code.XXXXXX") || exit 1
+trap 'rm -rf "$fixture"' EXIT
+mkdir -p "$fixture/upstreams" "$fixture/lib"
+cp "$WATCH" "$fixture/upstreams/upstream-watch.sh"
+for lib in "$SCRIPT_DIR"/../lib/*.sh; do
+  ln -s "$lib" "$fixture/lib/${lib##*/}"
+done
+rm "$fixture/lib/gh-read.sh"
+printf '. %q\n' "$SCRIPT_DIR/../lib/gh-read.sh" > "$fixture/lib/gh-read.sh"
+cat >> "$fixture/lib/gh-read.sh" <<'LOADER'
+_ghr_fetch() {
+  printf 'fixture_read\nfixture_read2\nend'
+}
+LOADER
+WATCH="$fixture/upstreams/upstream-watch.sh"
+export HIMMEL_QUOTA_DIR="$fixture/quota" GH_TOKEN=fixture_main GITHUB_TOKEN=fixture_main
+
 fails=0
 pass() { echo "  ok   — $1"; }
 fail() { echo "  FAIL — $1"; fails=$((fails + 1)); }
@@ -66,13 +83,53 @@ set -uo pipefail
 state="$(cd "$(dirname "$0")" && pwd)"
 world="$state/world.json"
 echo "$*" >> "$state/calls"
+lane=main
+case "${GH_TOKEN:-}" in fixture_read) lane=read ;; fixture_read2) lane=read2 ;; esac
+echo "$lane $*" >> "$state/routes"
 
 fail_call() { echo "fake gh: simulated failure for $1" >&2; exit 1; }
+rate_limit() { echo 'API rate limit exceeded' >&2; exit 1; }
+
+if [ "$1 $2" = 'api rate_limit' ]; then
+  echo "$*" >> "$state/rate_queries"
+  extra=0
+  [ ! -f "$state/refuse_reads_once" ] || extra=100
+  jq -n --argjson reset "$(( $(date +%s) + 2 ))" --argjson extra "$extra" \
+    '{resources:{core:{reset:($reset+$extra)},search:{reset:$reset},graphql:{reset:$reset}}}' | jq -r "${4}"
+  exit 0
+fi
+if [ "$1 $2" = 'api -i' ]; then
+  remaining=5000
+  if [ -f "$state/gate_low" ] && [ ! -f "$state/slept" ]; then remaining=0; fi
+  if [ "$lane" = main ] && [ -f "$state/main_gate_low" ]; then remaining=0; fi
+  printf 'HTTP/2 200\nx-ratelimit-remaining: %s\nx-ratelimit-limit: 5000\nx-ratelimit-reset: %s\n\n{}\n' \
+    "$remaining" "$(( $(date +%s) + 2 ))"
+  exit 0
+fi
 
 if [ "$1" = "api" ] && [ "$2" = "user" ]; then
+  [ "$lane" = main ] || { echo pool-account; exit 0; }
+  if [ -f "$state/refuse_identity_once" ] && [ ! -f "$state/slept" ]; then rate_limit; fi
   [ -f "$state/fail_user" ] && fail_call user
   jq -r '.me' "$world"
   exit 0
+fi
+
+[ ! -f "$state/refuse_all" ] || rate_limit
+if [ "$lane" = main ] && [ -f "$state/refuse_main" ]; then rate_limit; fi
+if [ "$lane" = read ] && [ -f "$state/refuse_read" ]; then rate_limit; fi
+if [ -f "$state/refuse_reads_once" ] && [ ! -f "$state/slept" ]; then rate_limit; fi
+
+if [ "$1" = api ]; then
+  case "$2" in search/issues\?*)
+    kind=issues
+    case "$2" in *is%3Apr*) kind=prs ;; esac
+    [ ! -f "$state/fail_search_$kind" ] || fail_call "search $kind"
+    expr=""; prev=""
+    for a in "$@"; do [ "$prev" != --jq ] || expr="$a"; prev="$a"; done
+    jq -c --arg k "$kind" '[{items: [.[$k][] | {repository_url:("https://api.github.com/repos/" + .repository.nameWithOwner),number,title,html_url:.url,updated_at:.updatedAt,state}]}]' "$world" | jq -c "$expr"
+    exit 0 ;;
+  esac
 fi
 
 if [ "$1" = "search" ]; then
@@ -214,6 +271,10 @@ run_watch() {
     HANDOVER_REGISTRY="$state/registry.json" \
     HOME="$state/home" \
     HIMMEL_CONFIG_DIR="$state/home/.himmel" \
+    HIMMEL_QUOTA_DIR="$state/quota" \
+    UPSTREAM_WATCH_SLEEP="$state/stubbin/sleep" \
+    GH_TOKEN=fixture_main \
+    GITHUB_TOKEN=fixture_main \
     CREDENTIALS_DIRECTORY="" \
     PATH="$state/stubbin:$PATH" \
     bash "$WATCH" "$@"
@@ -242,6 +303,9 @@ new_scratch() {
   chmod +x "$state/stubbin/bun"
   printf '#!/bin/sh\nexit 1\n' > "$state/stubbin/secret-tool"
   chmod +x "$state/stubbin/curl" "$state/stubbin/secret-tool"
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\necho "$1" >> "%s/waits"\ntouch "%s/slept"\nrm -f "%s/quota/quota.tsv"\n' "$state" "$state" "$state" > "$state/stubbin/sleep"
+  chmod +x "$state/stubbin/sleep"
   jq -n --arg path "$state/empty-root" \
     '{repos: {himmel: {path: $path, user: "testuser", bucket_name: "himmel"}}}' \
     > "$state/registry.json"
@@ -271,6 +335,82 @@ exec "\$real_date" "\$@"
 STUB
   chmod +x "$dir/date"
 }
+
+echo "== test: main refused, read pool still reports =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+touch "$state/refuse_main"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "main refused: pool completes the report"
+assert_has "$(cat "$(report_path "$state")" 2>/dev/null)" "fix thing" "pool report has the upstream item"
+assert_has "$(cat "$state/routes")" 'main api user --jq .login' "identity uses main with pool configured"
+assert_not_has "$(cat "$state/routes")" 'read api user --jq .login' "pool does not supply identity"
+assert_not_has "$(cat "$state/routes")" 'read2 api user --jq .login' "second pool token does not supply identity"
+
+echo "== test: first read token refused, second read token reports =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+touch "$state/refuse_main" "$state/refuse_read"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "second read token: report completes"
+assert_has "$(cat "$state/routes")" 'read2 pr view' "second read token handles enrichment"
+
+echo "== test: main identity rate limit waits and retries =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+touch "$state/refuse_identity_once"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "identity rate limit: completes after reset"
+assert_eq 2 "$(grep -c '^main api user --jq .login$' "$state/routes")" "identity retries only on main"
+assert_has "$(cat "$state/rate_queries" 2>/dev/null)" '.resources.core.reset' "identity wait reads core reset"
+
+echo "== test: recorded login skips identity even when refused =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+touch "$state/fail_user"
+out=$(UPSTREAM_WATCH_ME=me run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "recorded login: report completes"
+assert_not_has "$(cat "$state/routes")" 'api user --jq .login' "recorded login: no identity lookup"
+
+echo "== test: search rate limit waits on search, not core =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+touch "$state/refuse_reads_once"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "search rate limit: completes after reset"
+assert_has "$(cat "$state/rate_queries" 2>/dev/null)" '.resources.search.reset' "search waits on its own bucket"
+waited=$(cat "$state/waits" 2>/dev/null)
+if [ "${waited:-999}" -le 5 ] 2>/dev/null; then pass "search does not wait for core's later reset"; else fail "search waited ${waited:-nothing}"; fi
+
+echo "== test: all tokens refused fails loud and preserves state =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+seed_baseline "$state"
+before=$(cat "$state/himmel-state/last_seen.json")
+touch "$state/refuse_all"
+out=$(run_watch "$state" 2>&1); rc=$?
+assert_eq 2 "$rc" "all tokens refused: exit code"
+assert_has "$out" 'rate limit' "all tokens refused: diagnostic"
+assert_eq "$before" "$(cat "$state/himmel-state/last_seen.json")" "all tokens refused: state untouched"
+assert_eq 1 "$(cat "$state/waits" 2>/dev/null | wc -l | tr -d ' ')" "all tokens refused: one bounded retry"
+
+echo "== test: refused pool and parked main still wait once =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+touch "$state/refuse_all" "$state/main_gate_low"
+out=$(UPSTREAM_WATCH_ME=me run_watch "$state" 2>&1); rc=$?
+assert_eq 2 "$rc" "parked main with refused pool: fails loud"
+assert_eq 1 "$(cat "$state/waits" 2>/dev/null | wc -l | tr -d ' ')" "parked main with refused pool: one reset wait"
+
+echo "== test: quota gate waits before reads =="
+state=$(new_scratch)
+base_world > "$state/world.json"
+touch "$state/gate_low"
+out=$(UPSTREAM_WATCH_ME=me run_watch "$state" 2>&1); rc=$?
+assert_eq 10 "$rc" "quota gate: completes after reset"
+if [ -f "$state/slept" ]; then pass "quota gate: waited"; else fail "quota gate: did not wait"; fi
+waited=$(cat "$state/waits" 2>/dev/null)
+if [ "${waited:-999}" -le 5 ] 2>/dev/null; then pass "quota gate: uses actual reset while core reads are parked"; else fail "quota gate: waited ${waited:-nothing} instead of the reset"; fi
 
 echo "== test: first-run delta =="
 state=$(new_scratch)
