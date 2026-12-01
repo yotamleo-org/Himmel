@@ -239,7 +239,7 @@ export TICK_BANK_CACHE_FILE="$W/bank.json"
 export NEXT_DISPATCH_MIRROR="$W/no-default-mirror"
 export HIMMEL_RELEASE_STATE_DIR="$W/no-release-root"
 # ciq= keeps the last tick's waiting state under here; never the real ~/.himmel.
-export TICK_STATE_DIR="$W/state"
+export TICK_STATE_DIR="$W/state" TICK_FLEET_CENSUS_TTL=0
 # ciguard= runs this probe; the default is a missing one (ciguard=unknown), never a live fetch.
 export TICK_CIGUARD_PROBE="$W/no-ciguard-probe"
 export TICK_REDMAIN_PROBE="$W/no-redmain-probe"

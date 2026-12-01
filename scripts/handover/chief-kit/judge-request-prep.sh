@@ -44,6 +44,13 @@ case "$HEAD_SHA" in *[!0-9a-f]*|'') die "head '$HEAD_SHA' is not a full 40-hex s
 [ -n "$CHIEF" ] || die "no chief session: pass --chief <your session> (HIMMEL_BUS_NAME is unset)" 2
 command -v jq >/dev/null 2>&1 || die "jq is not on PATH" 2
 
+. "$ANCHOR/scripts/lib/git-clean.sh" || die "cannot load git environment helper"
+git_env_scrub
+unset GH_REPO
+case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
+case "$BUCKET" in ''|/*) ;; *) BUCKET="$PWD/$BUCKET" ;; esac
+cd "$ANCHOR" || die "cannot enter the judge checkout"
+
 if [ -z "$BUCKET" ]; then
     BUCKET="$(bash -c '. "$1/scripts/lib/go-gate.sh" && . "$1/scripts/lib/handover-path.sh" && r=$(go_resolve_root "$1") && s=$(go_verdict_scope "$1" "") && printf "%s/%s" "$r" "$s"' _ "$ANCHOR")"
     case "$BUCKET" in /*) ;; *) die "cannot resolve the handover bucket; pass --bucket <dir>" 2 ;; esac

@@ -2,8 +2,15 @@
   "laneMcpServers": ["t3-code", "graphify"],
   "profiles": {
     "design": {
-      "fromProfiles": ["design", "design-imagegen"],
+      "fromProfiles": ["design", "design-imagegen", "design-diagram", "design-slides"],
       "excludePlugins": ["builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel"],
+      "excludeSkills": ["banner-design", "brand", "slides"],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": ["gemini-prompting"]
+        }
+      ],
       "mcpServers": {
         "context7": {
           "serverUrl": "https://mcp.context7.com/mcp"
@@ -16,7 +23,7 @@
       "optionalMcpServers": ["playwright"],
       "mcpEnv": {
         "playwright": {
-          "TMPDIR": "/tmp"
+          "TMPDIR": "@HIMMEL_TMP@/pw"
         }
       },
       "pinnedSkills": [
@@ -26,6 +33,54 @@
           "path": "skills",
           "include": ["gemini-frontend-design"],
           "license": "Apache-2.0"
+        }
+      ]
+    },
+    "creative": {
+      "fromProfiles": ["design", "design-imagegen", "design-motion", "design-3d", "design-diagram", "design-slides"],
+      "excludePlugins": ["builder-visual@himmel", "plannotator-effective-html@himmel", "domain-modeling@himmel"],
+      "skillAllow": [
+        "taste-skill", "impeccable", "frontend-design", "unslop",
+        "higgsfield-generate", "higgsfield-faceless-video", "higgsfield-video-explainer",
+        "motion-lexicon", "motion-design", "emil-design-eng", "gsap-core", "gsap-timeline",
+        "threejs-fundamentals", "threejs-react-three-fiber", "threejs-animation",
+        "diagram-design", "frontend-slides"
+      ],
+      "localSkills": [
+        {
+          "path": "scripts/t3/agy-skills/skills",
+          "include": ["gemini-prompting"]
+        }
+      ],
+      "mcpServers": {
+        "context7": {
+          "serverUrl": "https://mcp.context7.com/mcp"
+        },
+        "shadcn": {
+          "command": "npx",
+          "args": ["-y", "shadcn@4.21.0", "mcp"]
+        }
+      },
+      "optionalMcpServers": ["playwright"],
+      "mcpEnv": {
+        "playwright": {
+          "TMPDIR": "@HIMMEL_TMP@/pw"
+        }
+      },
+      "pinnedSkills": [
+        {
+          "repo": "https://github.com/google-gemini/demolab.git",
+          "commit": "cd0c1f8540c0186ec9592af972a0700fa20909d4",
+          "path": "skills",
+          "include": ["gemini-frontend-design"],
+          "license": "Apache-2.0"
+        },
+        {
+          "repo": "https://github.com/remotion-dev/skills.git",
+          "commit": "10b5cd071dbddba63e0cf14f651a0dea529eae53",
+          "path": "skills",
+          "include": ["remotion-create", "remotion-render"],
+          "license": "none declared; Remotion itself is under the Remotion License"
         }
       ]
     }

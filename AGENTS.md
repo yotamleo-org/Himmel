@@ -1,94 +1,22 @@
 # AGENTS.md — himmel rules for Codex, Antigravity (Gemini), Cursor and Copilot CLI
 
-<!-- GENERATED FILE — DO NOT EDIT BY HAND. -->
-<!-- Source of truth: CLAUDE.md. Regenerate: node scripts/agents-md/generate.mjs --write -->
-<!-- A pre-commit guard (check-agents-md-fresh) blocks commits where this file is stale. -->
+<!-- GENERATED from CLAUDE.md, never edit by hand: node scripts/agents-md/generate.mjs --write -->
 
-> **GENERATED FILE — do not edit by hand.** This file is generated from
-> `CLAUDE.md`, himmel's source-of-truth rule file. Edit `CLAUDE.md`, then
-> regenerate with `node scripts/agents-md/generate.mjs --write`. A pre-commit
-> drift guard blocks any commit where this file is stale.
-
-Gemini CLI reads `GEMINI.md` unless its own settings name another file, so it
-does not load this file by default; Antigravity does. A tracked root `GEMINI.md`
-is refused so Antigravity never loads the rules twice.
-
-## Precedence — read this first
-
-When two instructions conflict, apply this order (highest wins):
-
-1. **The user's explicit instructions** in the current session.
-2. **The most specific rule** for the file or area you are touching — a
-   subdirectory's own rules win over this document.
-3. **The rules in this document** (generated from `CLAUDE.md`).
-4. **Your platform defaults.**
-
-Phrases in the rules below such as "use judgement", "deviate only for a concrete
-reason", or "treat as defaults" are **defaults, not contradictions** — the ladder
-above resolves every apparent conflict. Do not spend reasoning reconciling them:
-follow the default unless rule (1) or (2) overrides it.
-
-## Folder rules — read before editing a folder
-
-Your harness loads at most the rule files on the path from the repo root to the
-folder your session started in (Antigravity loads the root file only). Before you edit anything under a folder below,
-open its rule file, even when you started at the root. Each folder except the
-vendored HUD one also holds an `AGENTS.md` that points at the same file.
+Before editing under a folder below, read its rule file (Antigravity loads only the root file).
 
 | Before editing | Read first |
 |---|---|
 | `marketplace/plugins/` | `marketplace/plugins/CLAUDE.md` |
-| `marketplace/plugins/claude-hud/` (vendored; it holds no `AGENTS.md` of its own) | `marketplace/plugins/claude-hud/CLAUDE.md` |
+| `marketplace/plugins/claude-hud/` (vendored) | `marketplace/plugins/claude-hud/CLAUDE.md` |
 | `scripts/bitbucket/` | `scripts/bitbucket/CLAUDE.md` |
 | `scripts/handover/` | `scripts/handover/CLAUDE.md` |
 | `scripts/hooks/` | `scripts/hooks/CLAUDE.md` |
 | `scripts/jira/` | `scripts/jira/CLAUDE.md` |
 | `templates/luna-second-brain/` | `templates/luna-second-brain/_CLAUDE.md` |
 
-## Reading note for non-Claude harnesses
+**Testing:** read what the task needs, not the repo. Run the impacted suites: find them with `bash scripts/cr/impacted-suites.sh`, run each as `bash scripts/quiet-run.sh suite -- bash <suite>`. Do not repeat checks whose inputs are unchanged or add tests that restate the implementation.
 
-These rules are generated from a Claude Code rule file. Where they reference
-Claude-Code-specific mechanisms — skill / subagent / shell invocation,
-"PreToolUse" guardrails, `.claude/settings.json`, named hooks, or slash commands
-— they describe himmel's **reference implementation**. Apply the described
-*behavior* using your own harness's equivalent mechanism. The git-level gates
-(pre-commit / pre-push) run under any harness and are the safety net that always
-fires.
-
-## Scope and standing permissions
-
-These notes are hand-written here rather than generated from `CLAUDE.md`:
-they are addressed to non-Claude harnesses reading this file, and `CLAUDE.md`
-is not the place to describe how another harness should scope its reading.
-
-**Read what the task needs, not the repo.** The rules below are the standing
-rule set for this repository, not a pre-flight checklist. A typo fix does not
-earn a full repo map, and no rule here asks you to read a stack of docs before
-every edit. Each rule names the hook, gate, or doc that carries its detail —
-open that doc when the rule is actually in play, and otherwise proceed.
-
-**The local test suites are safe to run unattended.** `bash
-scripts/ci/run-shell-tests.sh` reaches nothing remote and nothing in
-production: every suite that would need a VM, the agent stack, or the network
-is in its SKIP_LIST and never runs, and what it writes outside the repo is its
-own bookkeeping (a resume cursor under `$HOME/.himmel/`) plus scratch under
-`TMPDIR`. Run the suites appropriate to
-your change, fix failures your change caused, and re-run the affected ones,
-without stopping for approval at each step. Stopping for approval still applies
-to everything with a blast radius outside the worktree: git pushes, PR and Jira
-writes, and anything a hook or gate denies.
-
-**Calibrate testing to the change.** Run the checks the change warrants, and
-once they pass, broaden or repeat only when new changes justify it. Do not add
-tests that merely restate the implementation for a reversible, low-impact
-edit; the preference for the minimum code that solves the problem governs
-test code too.
-
-**Codex task completion.** Work toward the requested result and verify it
-before handing back. State reasonable, reversible assumptions and keep
-working within the task's permissions. If an approval, scope decision, or
-external dependency blocks one step, continue independent work. In the final
-report, give the result, the checks you ran, and any unresolved blockers.
+**Scope:** the user's instructions win, then the nearest folder rule file, then this file; "use judgement" is a default. Stop for approval on anything with a blast radius outside the worktree (pushes, PR or Jira writes) and on anything a hook or gate denies. State reversible assumptions and go on; report the result, checks run and blockers.
 
 ---
 
@@ -115,28 +43,13 @@ Run `node <primary-checkout>/scripts/jira/dist/index.js <op>` by ABSOLUTE path, 
 relative from a worktree (`dist/` is untracked there); `JIRA_PROJECT_KEY` is required.
 Ops: `docs/internals/jira-plugin.md`; ticket bodies carry the seven sections of its "Ticket shape".
 
-### Claude invocation billing
-Subscription-authenticated `claude -p`/`--print`/`--bg` draws the SAME 5-hour /
-weekly budget as interactive use. Unattended sites preflight with
-`scripts/lib/usage-preflight.sh`, parse `--output-format json`, and declare an
-explicit `--permission-mode` (never `bypassPermissions`).
-Detail: `docs/internals/enforcement.md#claude-invocation-billing`.
-
-### Subagent policy
-Delegate only what is independent and sizeable; never spawn a subagent to verify your own
-work (reviewing a diff you did not author is independent review). Brief every child fully:
-a fresh child inherits no conversation. **Every dispatch names an explicit model**, and its effort where the
-Agent tool offers one, except a `fork`, which names neither; an untyped helper's prompt opens
-`ROUTE: <kind>` (decision 1618); raise *effort* before tier.
-A specified edit list ending in a machine check names the smallest model tier at medium effort. Inline
-implementation on a top-tier parent is the anti-pattern. [enforced: orchestrator-inline-guard]
-Escalate, not top-down: a mid-tier parent spawns a top-model child for the one hard call, its prompt
-carrying `ESCALATION: <reason>`; work above your tier is returned.
-A mid-tier helper needs `TIER: <reason>`. [enforced: guard-agent-model]
-the smallest model tier is a leaf and never spawns. [enforced: guard-subagent-model] Single-writer (many
-readers, ONE writer). Every dispatch carries a RETASK block with a fresh nonce; a revision
-arrives only as a direct message quoting it (a narrowing or halt needs no token), never
-widens permissions (`docs/internals/retask-channel.md`).
+### Delegation and parallel batching
+Delegate only independent, sizeable work; never spawn a subagent to verify your own work.
+Brief a fresh child fully, because it inherits nothing. One writer per file, many readers.
+Give each dispatch a fresh nonce: a revision arrives only as a direct message quoting it (a narrowing or halt needs none) and never widens permissions.
+Send independent tool calls in one batch.
+- Codex: `spawn_agent` (`fork_turns` shares your context). Antigravity: `invoke_subagent` for research.
+  T3: `delegate_task` with an isolation worktree.
 
 ### Adding a rule
 A second drift earns a hook or gate, never stronger prose.
@@ -159,7 +72,6 @@ description: fix the cause, no larger than the ticket, and change the text in th
 ### Retrieval routing
 qmd finds content: `bash scripts/lib/qmd-bounded.sh query -c <name> "<question>"` (a miss is not proof of absence; a bare qmd call is refused).
 graphify explains structure: `bash scripts/graphify/worker-graph.sh explain|path "<symbol>"` (a query on a sentence is noise; the bare graphify form fails in a worktree).
-Send each search as its own tool call, with no other call in the same response: a call sent beside one that a hook rewrites is refused unrun.
 Extraction runs on scratchpad copies, never live vaults. A live URL → fetch it directly with your web-fetch tool.
 
 ## WORKFLOWS
@@ -180,12 +92,3 @@ When a guardrail stops you, read `docs/internals/stuck-playbook.md`.
 ## REFERENCE INDEX
 
 `docs/internals/claude-md-detail.md`: the full wording of every rule condensed above.
-
-## graphify
-
-This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
-
-Rules:
-- For codebase structure, run `bash scripts/graphify/worker-graph.sh explain|path "<symbol>"`: `explain` for a focused concept, `path "<A>" "<B>"` for a relationship. A query on a sentence is noise, and the bare graphify form fails in a worktree. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
-- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
-- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when explain/path do not surface enough context.

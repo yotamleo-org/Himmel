@@ -210,6 +210,10 @@ case "$result" in
             '') why="the approval helper did not answer" ;;
             *) why="the approval helper refused it ($result)" ;;
         esac
+        case "$(jq -r '.tool_input.command' <<<"$input" 2>/dev/null)" in  # swallow-ok: an unreadable command reads as not billed, so the old text stands
+            *HIMMEL_BILLED_O[K]*)
+                why="$why. A billed run goes by a go code from the bypass queue, never a paste line: the worker must wrap at once with a resume brief and report its path; the chief then files the request with scripts/handover/chief-kit/billed-bypass-req.sh (.req fields: flags, the billed flag; decision=N, api_account=A, B, C, D or auto for an API-lane run, recommend=go; docs/internals/bypass-launch-route.md), and the operator answers one go code" ;;
+        esac
         notify "AFK grant refused, no ask was sent and nothing ran: session $who (chief $chief) had \`$head\` refused by the classifier as [$category]; $why" "$chief"
         ;;
 esac

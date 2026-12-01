@@ -79,9 +79,7 @@ One Edit replaces this block.>
 <!-- digest-template: everything below renders the -DIGEST.md, never the HANDOFF -->
 # {{PREDECESSOR_LETTER}} → {{LETTER}} successor digest
 
-> Bounded: `chief.sh next` caps this file (`DIGEST_BUDGET_BYTES`, default 8000) and a
-> capped list ends in a `+N more` pointer. Read it instead of the predecessor's doc; the
-> HANDOFF's hand-filled sections are read before your first dispatch (named at the end).
+> Read this digest at startup. Budget: `DIGEST_BUDGET_BYTES` (default 8000).
 
 **Head:** {{HEAD_LINE}}
 **Usage at write:** {{BANK_LINE}}
@@ -103,15 +101,14 @@ One Edit replaces this block.>
 **Rulings:** in `{{SUCCESSOR_DOC}}` `## Current direction` (read the files it names).
 **Chain order:** {{CHAIN_ORDER}}
 
-**READ BEFORE YOUR FIRST DISPATCH.** Each part is a HANDOFF section you act on; a list here is capped and `{{HANDOFF_REF}}` holds the rest.
+**READ BEFORE YOUR FIRST DISPATCH.** Follow the section pointers below.
 
 Wrapped with open PR (disposition each: relaunch, GO or close):
 
 {{WRAPPED_PRS}}
 
-Owed (open `owed.jsonl` rows):
-
-{{OWED}}
+For current open obligations, run `python3 scripts/handover/chief-kit/successor-owed.py "{{SUCCESSOR_DOC}}"`.
+For a bare filename outside the chief session, pass the absolute path to the incoming doc.
 
 Start, plan and design in flight (open an item only when you act on it):
 
