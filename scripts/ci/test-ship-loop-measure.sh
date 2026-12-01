@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# scripts/ci/test-ship-loop-measure.sh — rows M1-M23 for scripts/ci/ship-loop-measure.py (slice S0 of the ship-loop gate graph).
+# scripts/ci/test-ship-loop-measure.sh — rows M1-M33 for scripts/ci/ship-loop-measure.py (slice S0 of the ship-loop gate graph).
 #
-# Every row runs the script with --bundle over scripts/ci/fixtures/ship-loop-measure/bundle
+# Rows M1-M23 run the script with --bundle over scripts/ci/fixtures/ship-loop-measure/bundle
 # (PRs 9001-9006) with a `gh` stub first on PATH that records a call and exits 99, so
-# row M18 can assert the bundle path never reached GitHub. SLM_SCRIPT points the suite at
-# a scratch copy of the script (the negative-control run).
+# row M18 can assert the bundle path never reached GitHub. Rows M24-M33 are live-mode
+# probes beside the bundle. SLM_SCRIPT points the suite at a scratch copy of the script
+# (the negative-control run).
 #
 #   M1   9001: two strict NO-GO-then-CI round trips            M13  9005: a merge-forward head is no round trip
 #   M2   9003: 2 red and 1 superseded                          M14  cancellations 89 s / 91 s apart: superseded / red
@@ -124,6 +125,16 @@ has "M25 the live verdict bucket is <root>/<user>/<repo bucket>" "$WORK/bucket.o
 mkdir -p "$WORK/jobcache"
 PATH="$STUB:$PATH" python3 -I "$FIX/../cache_probe.py" "$SCRIPT" "$WORK/jobcache" > "$WORK/cache.out" 2>&1
 has "M26 a cancelled run's job rows come from the --cache dir, not gh" "$WORK/cache.out" '^CACHE-OK$'
+
+mkdir -p "$WORK/live"
+PATH="$STUB:$PATH" SLM_GH_RETRY_SLEEP=0 python3 -I "$FIX/../live_probe.py" "$SCRIPT" "$WORK/live" > "$WORK/live.out" 2>&1
+has "M27 live heavy-job minutes read a successful run's job rows" "$WORK/live.out" '^M27-OK$'
+has "M28 catch rate: a red run whose suites were not read is unknown, not caught" "$WORK/live.out" '^M28-OK$'
+has "M29 a job log gh cannot read is unread, not 'no failed suites'" "$WORK/live.out" '^M29-OK$'
+has "M30 unread lines skip the paths only main changed after the judged head" "$WORK/live.out" '^M30-OK$'
+has "M31 a compare cut at 300 files is unknown" "$WORK/live.out" '^M31-OK$'
+has "M32 an unresolvable git common dir is fatal, not an empty ledger" "$WORK/live.out" '^M32-OK$'
+has "M33 a PR search past 1000 results is fatal, not truncated" "$WORK/live.out" '^M33-OK$'
 
 if [ ! -e "$GHLOG" ]; then ok "M18 the gh stub was never called"; else fail "M18 the gh stub was never called" "gh called: $(head -c 200 "$GHLOG")"; fi
 

@@ -123,6 +123,9 @@ class Bundle(object):
             return o, []
         return o.get("jobs"), o.get("failed_suites") or []
 
+    def job_times(self, run):
+        return self.jobs(run)[0]
+
     def verdict_texts(self):
         for f in sorted(glob.glob(os.path.join(self.d, "verdicts", "*", "*.md"))):
             with open(f, errors="replace") as h:
@@ -179,6 +182,7 @@ class Live(object):
     PR_QUERY = """
 query($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 40, after: $after) {
+    issueCount
     pageInfo { hasNextPage endCursor }
     nodes { ... on PullRequest {
       number title createdAt mergedAt headRefName headRefOid baseRefOid
@@ -198,6 +202,8 @@ query($q: String!, $after: String) {
             if after:
                 args += ["-f", "after=" + after]
             d = json.loads(self.gh(*args))["data"]["search"]
+            if d.get("issueCount", 0) > 1000:
+                raise SystemExit("PR search matches %d, past GitHub's 1000 results: narrow the window" % d["issueCount"])
             out += [n for n in d["nodes"] if n]
             if not d["pageInfo"]["hasNextPage"]:
                 return out
@@ -224,40 +230,48 @@ query($q: String!, $after: String) {
                 uniq.append(r)
         return uniq
 
-    def jobs(self, run):
-        """Job rows are read for cancelled runs (red is read from jobs) and, for a sample of red runs, their failed suites."""
+    def _job_rows(self, rid):
+        """One completed run's job rows, from the --cache dir when it has them."""
+        cp = os.path.join(self.cache, "%s.json" % rid) if self.cache else None
+        if cp and os.path.exists(cp):
+            with open(cp) as f:
+                return json.load(f)
+        rows = json.loads(self.gh("run", "view", str(rid), "--repo", self.repo, "--json", "jobs"))["jobs"]
+        if cp:
+            os.makedirs(self.cache, exist_ok=True)
+            with open(cp + ".tmp", "w") as f:
+                json.dump(rows, f)
+            os.replace(cp + ".tmp", cp)
+        return rows
+
+    def job_times(self, run):
+        """Job rows of any completed run, for heavy-job minutes."""
         rid = run["databaseId"]
         if rid not in self._jobs:
-            rows = None
-            if run.get("conclusion") == "cancelled":
-                cp = os.path.join(self.cache, "%s.json" % rid) if self.cache else None
-                if cp and os.path.exists(cp):
-                    with open(cp) as f:
-                        rows = json.load(f)
-                else:
-                    rows = json.loads(self.gh("run", "view", str(rid), "--repo", self.repo, "--json", "jobs"))["jobs"]
-                    if cp:
-                        with open(cp, "w") as f:
-                            json.dump(rows, f)
-            self._jobs[rid] = (rows, [])
+            self._jobs[rid] = self._job_rows(rid) if run.get("conclusion") else None
         return self._jobs[rid]
 
+    def jobs(self, run):
+        """Red is read from job rows for cancelled runs only. Failed suites stay unread (None) until sampled."""
+        rows = self.job_times(run) if run.get("conclusion") == "cancelled" else None
+        return rows, None
+
     def failed_suites(self, run, rows, red_ids):
-        """The [FAIL] suites in the failed shard jobs of a sampled red run."""
+        """The [FAIL] suites in the failed shard jobs of a sampled red run; None when they were not read."""
         if self._sample is None:
             ids = sorted(red_ids)
             random.Random(11957).shuffle(ids)
             self._sample = set(ids[:self.suite_sample])
-        if run["databaseId"] not in self._sample:
-            return []
-        if rows is None:
-            rows = json.loads(self.gh("run", "view", str(run["databaseId"]), "--repo", self.repo, "--json", "jobs"))["jobs"]
+        if run["databaseId"] not in self._sample or rows is None:
+            return None
         suites = set()
         for j in rows:
             if j.get("conclusion") == "failure" and j.get("name", "").startswith("shell-unit-shard") and j.get("databaseId"):
-                log = subprocess.run(["gh", "api", "--allow-escape-sequences",
-                                      "repos/%s/actions/jobs/%s/logs" % (self.repo, j["databaseId"])],
-                                     capture_output=True, text=True).stdout
+                try:
+                    log = self.gh("api", "--allow-escape-sequences",
+                                  "repos/%s/actions/jobs/%s/logs" % (self.repo, j["databaseId"]))
+                except SystemExit:
+                    return None
                 suites.update(re.findall(r"\[FAIL\] (\S+)", log))
         return sorted(suites)
 
@@ -289,8 +303,11 @@ query($q: String!, $after: String) {
                 pass
 
     def ledger(self):
-        common = subprocess.run(["git", "-C", self.root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                                capture_output=True, text=True).stdout.strip()
+        r = subprocess.run(["git", "-C", self.root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True, text=True)
+        common = r.stdout.strip()
+        if r.returncode or not common:
+            raise SystemExit("ledger: no git common dir: %s" % r.stderr.strip()[:200])
         p = os.path.join(common, "cr-critic-scores.jsonl")
         if os.path.exists(p):
             with open(p) as f:
@@ -300,13 +317,24 @@ query($q: String!, $after: String) {
                     except ValueError:
                         pass
 
-    def compare(self, pr, frm):
-        base = pr.get("baseRefOid") if frm == "base" else frm
+    def _compare_files(self, pr, base):
         try:
             o = json.loads(self.gh("api", "repos/%s/compare/%s...%s" % (self.repo, base, pr["headRefOid"])))
         except SystemExit:
             return None
-        return o.get("files", [])
+        files = o.get("files", [])
+        return None if len(files) >= 300 else files
+
+    def compare(self, pr, frm):
+        """The files changed since frm, kept to the PR-authored paths so a merge-forward adds no main-only path."""
+        own = self._compare_files(pr, pr.get("baseRefOid"))
+        if frm == "base" or own is None:
+            return own
+        since = self._compare_files(pr, frm)
+        if since is None:
+            return None
+        paths = {f.get("filename") for f in own}
+        return [f for f in since if f.get("filename") in paths]
 
     def after_time(self, sha):
         c = json.loads(self.gh("api", "repos/%s/commits/%s" % (self.repo, sha)))
@@ -481,6 +509,7 @@ def analyse(pr, runs, src, verdicts, ready, requests, red_ids):
     for r in runs:
         rows, suites = src.jobs(r)
         info.append({"r": r, "id": r["databaseId"], "sha": r["headSha"], "jobs": rows, "suites": suites,
+                     "times": src.job_times(r),
                      "sup": is_superseded(r, runs), "red": is_red(r, rows), "wall": run_wall_s(r)})
         if r["headSha"] not in heads:
             heads.append(r["headSha"])
@@ -559,22 +588,29 @@ def adoption(ledger, branches, until):
 
 def catch_rate(adopted, results):
     """Catch rate: the share of adoption pushes whose CI then had no red in a suite the local run passed
-    (only pushes with a CI run at that head count)."""
-    failed_at = {}
+    (only pushes with a CI run at that head count). Without a miss, a push with a red run whose suites were not
+    read is unknown. Returns seen, missed, unknown."""
+    failed_at, unread = {}, set()
     for p in results:
         for i in p["runs"]:
             if i["red"]:
-                failed_at.setdefault((p["pr"]["headRefName"], i["sha"]), set()).update(i["suites"])
+                key = (p["pr"]["headRefName"], i["sha"])
+                failed_at.setdefault(key, set()).update(i["suites"] or [])
+                if i["suites"] is None:
+                    unread.add(key)
     have_ci = {(p["pr"]["headRefName"], i["sha"]) for p in results for i in p["runs"]}
-    seen = missed = 0
+    seen = missed = unknown = 0
     for o in adopted:
         key = (o["branch"], o.get("head"))
         if key not in have_ci:
             continue
-        seen += 1
         if set(o.get("local_pass") or []) & failed_at.get(key, set()):
             missed += 1
-    return seen, missed
+        elif key in unread:
+            unknown += 1
+            continue
+        seen += 1
+    return seen, missed, unknown
 
 
 def shared_red(results):
@@ -601,7 +637,7 @@ def heavy_minutes(results):
     for p in results:
         for i in p["runs"]:
             used = False
-            for j in i["jobs"] or []:
+            for j in i["times"] or []:
                 if not (j.get("startedAt") and j.get("completedAt")):
                     continue
                 m = (parse_ts(j["completedAt"]) - parse_ts(j["startedAt"])).total_seconds() / 60.0
@@ -709,8 +745,9 @@ def report(results, src, args, cut, until, requests):
             " ".join(summ(rounds).split(" ")[1:3]) if rounds else "median=0.00 p90=0.00"))
     reaching, adopted = adoption(src.ledger(), branches, until)
     emit("D10 adoption reaching=%d adopted=%d share_pct=%s" % (len(reaching), len(adopted), pct(len(adopted), len(reaching))))
-    seen, missed = catch_rate(adopted, results)
-    emit("D10 catch_rate adopted=%d missed=%d caught=%d share_pct=%s" % (seen, missed, seen - missed, pct(seen - missed, seen)))
+    seen, missed, unread_n = catch_rate(adopted, results)
+    emit("D10 catch_rate adopted=%d missed=%d caught=%d share_pct=%s%s" % (
+        seen, missed, seen - missed, pct(seen - missed, seen), " unknown=%d" % unread_n if unread_n else ""))
 
     unread, unknown = [], 0
     for p in results:
@@ -800,7 +837,7 @@ def main(argv):
         for p in results:
             for i in p["runs"]:
                 if i["red"]:
-                    i["suites"] = src.failed_suites(i["r"], i["jobs"], red_ids)
+                    i["suites"] = src.failed_suites(i["r"], i["times"], red_ids)
 
     sys.stdout.write("\n".join(report(results, src, args, cut, until, requests)) + "\n")
     if args.tsv:
