@@ -878,13 +878,18 @@ if hasattr(errno, "ENXIO"):
 def check_markers_fd(dfd):
     for m in (".salus", ".salus-profile"):
         try:
-            os.lstat(m, dir_fd=dfd)
+            os.stat(m, dir_fd=dfd, follow_symlinks=False)
             sys.exit(2)
         except OSError as e:
             if e.errno != errno.ENOENT:
                 sys.exit(2)
-use_dir_fd = (os.open in getattr(os, "supports_dir_fd", set())) and (os.lstat in getattr(os, "supports_dir_fd", set()))
+use_dir_fd = (
+    os.open in getattr(os, "supports_dir_fd", set())
+    and os.stat in getattr(os, "supports_dir_fd", set())
+    and os.stat in getattr(os, "supports_follow_symlinks", set())
+)
 if not use_dir_fd:
+    sys.stderr.write("backfill: scope-skip: python3 lacks dir_fd/follow_symlinks support for safe transcript snapshot\n")
     sys.exit(2)
 cur_fd = -1
 leaf_fd = -1

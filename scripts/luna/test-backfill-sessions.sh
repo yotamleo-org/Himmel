@@ -2502,11 +2502,49 @@ out41_ts=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
 if [ "$rc41_ts" -eq 0 ]; then pass "delta(codex-4): trailing slash projects-dir exits 0"; else fail "delta(codex-4): exited $rc41_ts" "$out41_ts"; fi
 assert_contains "delta(codex-4): trailing slash projects-dir imports session" "backfill[claude]: new=1" "$out41_ts"
 
-if grep -q 'supports_dir_fd' "$BACKFILL"; then
-    pass "delta(codex-5): snapshot guards dir_fd with supports_dir_fd"
+CODEX41_DFD="$SB/codex-dirfd"; VAULT41_DFD="$SB/vault-dirfd"
+mkdir -p "$CODEX41_DFD/2026/06/20" "$VAULT41_DFD"
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT41_DFD" > "$REPO41/.claude/end-session-wiki.json"
+write_codex_rollout "$CODEX41_DFD/2026/06/20/rollout-dirfd.jsonl" "c41-dirfd-1" "$REPO41" "Dir-fd behavioral reply."
+rc41_dfd=0
+out41_dfd=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" bash "$BACKFILL" \
+    --source codex --all \
+    --codex-sessions-dir "$CODEX41_DFD" \
+    --state-file "$SB/state-dfd.json" \
+    --vault-registry /dev/null 2>&1) || rc41_dfd=$?
+if [ "$rc41_dfd" -eq 0 ]; then pass "judge(J1): dir_fd snapshot behavioral import exits 0"; else fail "judge(J1): exited $rc41_dfd" "$out41_dfd"; fi
+assert_contains "judge(J1): dir_fd snapshot imports note (new=1)" "backfill[codex]: new=1" "$out41_dfd"
+if [ "$(find "$VAULT41_DFD/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')" = "1" ]; then
+    pass "judge(J1): wrote 1 note via dir_fd snapshot"
 else
-    fail "delta(codex-5): snapshot lacks supports_dir_fd fallback" ""
+    fail "judge(J1): expected 1 note in vault" "$out41_dfd"
 fi
+PY312_BIN=""
+for _p in "${HOME:-}"/.local/share/uv/python/cpython-3.12*/bin/python3; do
+    if [ -x "$_p" ]; then
+        PY312_BIN="$(dirname "$_p")"
+        break
+    fi
+done
+if [ -n "$PY312_BIN" ]; then
+    VAULT41_PY312="$SB/vault-py312"
+    mkdir -p "$VAULT41_PY312"
+    printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT41_PY312" > "$REPO41/.claude/end-session-wiki.json"
+    rc41_312=0
+    out41_312=$(env -u CLAUDE_GLM_CONFIG_DIR HOME="$HOME41" PATH="$PY312_BIN:$PATH" bash "$BACKFILL" \
+        --source codex --all \
+        --codex-sessions-dir "$CODEX41_DFD" \
+        --state-file "$SB/state-py312.json" \
+        --vault-registry /dev/null 2>&1) || rc41_312=$?
+    if [ "$rc41_312" -eq 0 ]; then pass "judge(J1-py312): exits 0 under Python 3.12"; else fail "judge(J1-py312): exited $rc41_312" "$out41_312"; fi
+    assert_contains "judge(J1-py312): imports note under Python 3.12 (new=1)" "backfill[codex]: new=1" "$out41_312"
+    if [ "$(find "$VAULT41_PY312/sessions" -type f -name '*.md' 2>/dev/null | wc -l | tr -d ' ')" = "1" ]; then
+        pass "judge(J1-py312): wrote 1 note under Python 3.12"
+    else
+        fail "judge(J1-py312): expected 1 note under Python 3.12" "$out41_312"
+    fi
+fi
+printf '{"enabled":true,"vault_path":"%s"}\n' "$VAULT41" > "$REPO41/.claude/end-session-wiki.json"
 
 write_codex_rollout "$CODEX41/2026/06/20/rollout-bare.jsonl" "c41-bare" "$BARE_NESTED" "Nested bare repo reply."
 rc41_bare=0
