@@ -20,7 +20,7 @@
 // Usage: node egress-matrix-eval.mjs <corpus> <provider> <purpose>
 // Prints ONE line to stdout: "<verdict>\t<note>". Exit 0 on a clean
 // evaluation, 2 on bad args / unreadable matrix (caller fails closed).
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync } from "node:fs";
 import os from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -92,6 +92,21 @@ export function evaluate(m, c, p, u) {
   return { verdict, note };
 }
 
+function readBoundedUtf8(fd) {
+  const cap = MAX_CONFIG_BYTES + 1;
+  const buf = Buffer.allocUnsafe(65536);
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const n = readSync(fd, buf, 0, Math.min(buf.length, cap - total), total);
+    if (n <= 0) break;
+    chunks.push(Buffer.from(buf.subarray(0, n)));
+    total += n;
+    if (total > MAX_CONFIG_BYTES) return null;
+  }
+  return Buffer.concat(chunks, total).toString("utf8");
+}
+
 function checkGooglePrivateGrant(home) {
   if (typeof home !== "string" || home.length === 0 || !isAbsolute(home) || home.includes("\0")) {
     return { granted: false, note: `station grant ${GOOGLE_PRIVATE_GRANT} denied: invalid home path` };
@@ -113,7 +128,11 @@ function checkGooglePrivateGrant(home) {
     if (!openStat.isFile() || openStat.size > MAX_CONFIG_BYTES) {
       return { granted: false, note: `station grant ${GOOGLE_PRIVATE_GRANT} denied in ${cfgPath}` };
     }
-    const parsed = JSON.parse(readFileSync(fd, "utf8"));
+    const raw = readBoundedUtf8(fd);
+    if (raw === null) {
+      return { granted: false, note: `station grant ${GOOGLE_PRIVATE_GRANT} denied in ${cfgPath}` };
+    }
+    const parsed = JSON.parse(raw);
     if (
       isPlainObject(parsed) &&
       hasOwn(parsed, "egress") &&
@@ -139,7 +158,7 @@ export function evaluateOnStation(m, c, p, u, home) {
     return { verdict, note };
   }
   if (rule.grant !== GOOGLE_PRIVATE_GRANT) {
-    return { verdict: "deny", note: `unrecognized station grant ${String(rule.grant)}` };
+    return { verdict: "deny", note: "unrecognized station grant" };
   }
   const resolvedHome = home === undefined ? defaultPasswdHome() : home;
   const res = checkGooglePrivateGrant(resolvedHome);

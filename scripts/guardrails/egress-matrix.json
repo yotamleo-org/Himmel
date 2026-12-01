@@ -243,7 +243,7 @@
     {
       "corpus": "voice-audio", "provider": "*", "purpose": "*",
       "verdict": "deny", "hard": true,
-      "why": "The salus PHI deny keys on FILE PATHS, and speech has none — a mic streaming to a cloud API bypasses the PHI perimeter entirely, because there is no path for the guard to inspect. Audio cannot be classified before it is heard, so ALL captured audio is held at the salus tier: only local-speech and the eight decision 1866 station-granted Google stt and inference rows above open specific cells, and every other cell stays on this hard deny"
+      "why": "The salus PHI deny keys on FILE PATHS, and speech has none — a mic streaming to a cloud API bypasses the PHI perimeter entirely, because there is no path for the guard to inspect. Audio cannot be classified before it is heard, so ALL captured audio is held at the salus tier: only local-speech and the eight decision 1866 station-granted Google stt and inference rows above open specific cells, openrouter keeps its configurable non-hard deny above, and every other cell stays on this hard deny"
     },
     {
       "corpus": "*", "provider": "google-gemini", "purpose": "*",

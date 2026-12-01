@@ -431,11 +431,17 @@ or `false` denies all 15 cells):
   `evaluateOnStation(matrix, corpus, provider, purpose, home?)` defaults `home`
   to the account's user-database home (`os.userInfo().homedir`), with **no**
   `HOME` or `HIMMEL_CONFIG_DIR` environment override. The grant holds only when
-  `home` is a non-empty absolute path, neither `<home>/.himmel` nor
-  `<home>/.himmel/config.json` is a symlink, `config.json` is a regular readable
-  file that parses as a JSON object, and `egress.google_private_corpora_ok` is
-  the JSON literal `true`; then `evaluateOnStation` returns `allow+log`, and
-  anything else returns `deny` naming the config path. Any other `grant` value
+  `home` is a non-empty absolute path without NUL bytes, neither
+  `<home>/.himmel` nor `<home>/.himmel/config.json` is a symlink, `config.json`
+  is a regular readable file of at most 4 MiB (`MAX_CONFIG_BYTES`) that parses
+  as a JSON object, and `egress.google_private_corpora_ok` is the JSON literal
+  `true`; then `evaluateOnStation` returns `allow+log`, and anything else
+  returns `deny` (naming `<home>/.himmel/config.json` whenever `home` is a
+  non-empty absolute path without NUL bytes, or an invalid-home note when no
+  config path can be formed). Keeping `<passwd-home>`, `.himmel` and
+  `config.json` non-writable by other users is an OS file-permission
+  prerequisite (matching `_salus_ollama_cloud_optin`: the evaluator does not
+  inspect ownership or mode bits). Any other `grant` value
   on a conditional row returns `deny`. `stationHome(env, baseUrl, passwdHome?)`
   returns `env.HOME` only when `baseUrl` matches the anchored loopback test
   seam `http://127.0.0.1:<port>` with a plain path (no userinfo, query or
@@ -445,9 +451,11 @@ or `false` denies all 15 cells):
 - **Ledger duty.** On `allow+log`, a sender that permits on the grant must
   append one JSONL ledger line before sending (or refuse if the append fails),
   and that line omits file paths and carries no prompt or corpus content.
-- **Retention.** Turning `egress.google_private_corpora_ok` off stops the next
-  send immediately; it cannot recall content Google already holds, and provider
-  retention follows each Google account's own terms, which himmel does not read.
+- **Retention.** Turning `egress.google_private_corpora_ok` off makes
+  subsequent `evaluateOnStation` calls return `deny` (stopping subsequent
+  sends, without aborting a send already past evaluation); it cannot recall
+  content Google already holds, and provider retention follows each Google
+  account's own terms, which himmel does not read.
 - **Per-account pre-switch step (Q1).** Before setting
   `egress.google_private_corpora_ok` to `true` on a station, inspect each Google
   account himmel uses on that station by hand and turn off "use my data to
@@ -507,7 +515,8 @@ review, not a code edit.
   cells (`gmail × inference`, `voice-audio × stt`, `voice-audio × inference`
   behind `egress.google_private_corpora_ok`, alongside `google-gemini-api`,
   `google-gemini-batch` and `google-colab`); `voice-audio` stays hard-denied for
-  the other five T3 harnesses and every other non-local provider;
+  the other five T3 harnesses and every other non-local provider except
+  `openrouter`, which keeps its own configurable non-hard `deny` row;
   API-key/hermes `google-gemini` stays hard-denied everywhere (keys stay
   unset); there are now **zero `pending-operator` cells** (the five
   Alibaba embedding/rerank cells were demoted to explicit `deny`); **DeepSeek +

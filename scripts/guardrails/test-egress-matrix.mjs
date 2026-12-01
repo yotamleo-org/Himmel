@@ -1246,11 +1246,15 @@ for (const p of providers) {
 
     const synUnknownGrant = {
       default: "deny",
-      rules: [{ corpus: "salus", provider: "google-gemini-api", purpose: "inference", verdict: "conditional", condition: "c", grant: "x" }],
+      rules: [
+        { corpus: "salus", provider: "google-gemini-api", purpose: "inference", verdict: "conditional", condition: "c", grant: "x" },
+        { corpus: "salus", provider: "google-gemini-batch", purpose: "inference", verdict: "conditional", condition: "c", grant: Object.create(null) },
+      ],
     };
     assert(ev.evaluateOnStation?.(synUnknownGrant, "salus", "google-gemini-api", "inference", goodHome)?.verdict === "deny" &&
-      ev.evaluateOnStation?.(synUnknownGrant, "salus", "google-gemini-api", "inference", noFileHome)?.verdict === "deny",
-      'synthetic: conditional row with grant "x" must deny');
+      ev.evaluateOnStation?.(synUnknownGrant, "salus", "google-gemini-api", "inference", noFileHome)?.verdict === "deny" &&
+      ev.evaluateOnStation?.(synUnknownGrant, "salus", "google-gemini-batch", "inference", goodHome)?.verdict === "deny",
+      'synthetic: conditional row with unknown or non-coercible grant must deny');
     const synAllowGrant = {
       default: "deny",
       rules: [

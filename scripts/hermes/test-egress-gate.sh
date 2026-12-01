@@ -109,9 +109,11 @@ check "salus x ollama (conditional opt-in) refused — gate cannot verify the op
 GOOD_GOOGLE_HOME="$TMP/good-google-home"
 mkdir -p "$GOOD_GOOGLE_HOME/.himmel"
 printf '{"egress":{"google_private_corpora_ok":true}}\n' > "$GOOD_GOOGLE_HOME/.himmel/config.json"
+check "control: GOOD_GOOGLE_HOME holds a regular config with google_private_corpora_ok=true" "true" "$(node -e 'const fs=require("fs"),p=process.argv[1];const st=fs.lstatSync(p);process.stdout.write(String(st.isFile()&&!st.isSymbolicLink()&&JSON.parse(fs.readFileSync(p,"utf8"))?.egress?.google_private_corpora_ok===true));' "$GOOD_GOOGLE_HOME/.himmel/config.json")"
 : > "$HIMMEL_HERMES_EGRESS_LEDGER"
 err="$(HOME="$GOOD_GOOGLE_HOME" HIMMEL_CONFIG_DIR="$GOOD_GOOGLE_HOME/.himmel" bash "$GATE" --prompt-file "$TMP/salusproj/p.md" --provider google-gemini-api 2>&1)"; rc=$?
 check "salus x google-gemini-api with good HOME refused rc 4" 4 "$rc"
+check_contains "salus x google-gemini-api refusal names conditional" "conditional" "$err"
 check "salus x google-gemini-api refusal writes no ledger line" 0 "$(wc -c < "$HIMMEL_HERMES_EGRESS_LEDGER" | tr -d ' ')"
 
 # ── classification cannot be dodged ─────────────────────────────────────────
