@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-11-30",
+  "updated": "2026-12-01",
   "doc": "docs/internals/egress-matrix.md",
   "semantics": {
     "evaluation": "first-match-wins over `rules`, then `default`. '*' matches any value.",
@@ -45,6 +45,10 @@
     "openrouter": { "region": "US", "note": "OpenRouter metered aggregation (scripts/claude-openrouter — Claude 1M tier on the metered path). Declared as its OWN provider, same capability slot as the other cloud engines but a DIFFERENT provider and trust boundary: content transits OpenRouter before the model vendor, so reaching a Claude model through it is NOT covered by the anthropic cell. The launcher consults this matrix as a HARD gate (no --force bypass) and requires an EXPLICIT provider:\"openrouter\" rule — a wildcard allow does not authorize the lane" },
     "alibaba": { "region": "CN-account, ap-southeast-1 endpoint", "note": "DE-LISTED 2026-07-22: not pursuing the Alibaba pilot — bad results. Vault/handover cells demoted to explicit deny; himmel-code wildcard unaffected (public code)." },
     "google-gemini": { "region": "US", "note": "DE-LISTED; keys deliberately unset" },
+    "google-gemini-api": { "region": "US", "note": "Dedicated Gemini API route; decision 1865 permits himmel-code inference only. Distinct from the hard-denied legacy google-gemini provider and the interactive google-antigravity harness." },
+    "google-gemini-batch": { "region": "US", "note": "Dedicated Gemini Batch API route; decision 1865 permits himmel-code inference only. Batch is an execution mode, not a separate purpose or permission for private content." },
+    "openai-api": { "region": "US", "note": "Dedicated OpenAI API route; decision 1865 permits himmel-code inference only. Separate from openai-codex and openai-chatgpt; their corpus permissions do not carry over." },
+    "google-colab": { "region": "Google-hosted", "note": "Google Colab runtime; decision 1865 permits himmel-code inference only. Running a model inside Colab is hosted content egress, not the local-ollama zero-egress route." },
     "google-antigravity": { "region": "US", "note": "Interactive Antigravity / agy via Google trusted route (T3 Code and CLI). Distinct from API-key/hermes google-gemini, which stays de-listed and hard-denied (Decisions 1246 & 1259). Operator ruling 2026-11-28: the same verdict as anthropic on every corpus and purpose (salus stays inference only, voice-audio and gmail stay denied, adopter-repo extraction stays denied pending reviewer confirmation)" },
     "firecrawl": { "region": "US", "note": "Web scrape/search API (api.firecrawl.dev, or a self-hosted FIRECRAWL_BASE_URL). Receives the URL (scrape) or the search query. Metered free plan; every call is ledgered in ~/.himmel/state/firecrawl-ledger.jsonl" },
     "jina-reader": { "region": "US", "note": "Keyless Jina Reader scrape (r.jina.ai/<url>). Receives the URL being fetched; no key, no metering" },
@@ -501,6 +505,46 @@
       "corpus": "skill-index", "provider": "xai-grokbot", "purpose": "luna-mcp-read",
       "verdict": "allow+log",
       "why": "Operator-ratified read policy: Grokbot (xai-grokbot) may search and read skill-index through the audited qmd MCP read service, scoped per key by the service's allowed collections. Full result text leaves the machine, so the executing service MUST append a ledger line per call. Read only: no write purpose is declared. Every other purpose stays default-deny."
+    },
+    {
+      "corpus": "himmel-code", "provider": "google-gemini-api", "purpose": "inference",
+      "verdict": "allow",
+      "why": "Decision 1865: public himmel-code inference only. Batch and eval calls evaluate as inference; neither is a separate purpose. Training and fine-tuning are not inference and stay closed. No private corpus is authorized."
+    },
+    {
+      "corpus": "himmel-code", "provider": "google-gemini-api", "purpose": "*",
+      "verdict": "deny",
+      "why": "Only the preceding inference cell is authorized: batch and eval calls evaluate as inference. This provider-specific fallback denies every other or unknown purpose, including training and fine-tuning, before the public-code wildcard can allow it."
+    },
+    {
+      "corpus": "himmel-code", "provider": "google-gemini-batch", "purpose": "inference",
+      "verdict": "allow",
+      "why": "Decision 1865: public himmel-code inference only. Batch and eval calls evaluate as inference; neither is a separate purpose. Training and fine-tuning are not inference and stay closed. No private corpus is authorized."
+    },
+    {
+      "corpus": "himmel-code", "provider": "google-gemini-batch", "purpose": "*",
+      "verdict": "deny",
+      "why": "Only the preceding inference cell is authorized: batch and eval calls evaluate as inference. This provider-specific fallback denies every other or unknown purpose, including training and fine-tuning, before the public-code wildcard can allow it."
+    },
+    {
+      "corpus": "himmel-code", "provider": "openai-api", "purpose": "inference",
+      "verdict": "allow",
+      "why": "Decision 1865: public himmel-code inference only. Batch and eval calls evaluate as inference; neither is a separate purpose. Training and fine-tuning are not inference and stay closed. No private corpus is authorized."
+    },
+    {
+      "corpus": "himmel-code", "provider": "openai-api", "purpose": "*",
+      "verdict": "deny",
+      "why": "Only the preceding inference cell is authorized: batch and eval calls evaluate as inference. This provider-specific fallback denies every other or unknown purpose, including training and fine-tuning, before the public-code wildcard can allow it."
+    },
+    {
+      "corpus": "himmel-code", "provider": "google-colab", "purpose": "inference",
+      "verdict": "allow",
+      "why": "Decision 1865: public himmel-code inference only. Batch and eval calls evaluate as inference; neither is a separate purpose. Training and fine-tuning are not inference and stay closed. No private corpus is authorized."
+    },
+    {
+      "corpus": "himmel-code", "provider": "google-colab", "purpose": "*",
+      "verdict": "deny",
+      "why": "Only the preceding inference cell is authorized: batch and eval calls evaluate as inference. This provider-specific fallback denies every other or unknown purpose, including training and fine-tuning, before the public-code wildcard can allow it."
     },
     {
       "corpus": "himmel-code", "provider": "*", "purpose": "*",

@@ -15,6 +15,7 @@ import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { evaluate as evaluatePolicy } from "./egress-matrix-eval.mjs";
 
 const matrixPath = join(dirname(fileURLToPath(import.meta.url)), "egress-matrix.json");
 const m = JSON.parse(readFileSync(matrixPath, "utf8"));
@@ -182,6 +183,36 @@ for (const c of corpora) for (const u of purposes) {
   const { effective, rule } = evaluate(c, "google-gemini", u);
   assert(effective === "deny", `gemini must be denied for ${c} x ${u}`);
   assert(rule && rule.hard === true, `gemini deny for ${c} x ${u} must come from the hard rule`);
+}
+
+const unregisteredPurposes = ["batch", "eval", "training", "fine-tuning", "unknown-purpose", ""];
+for (const p of ["google-gemini-api", "google-gemini-batch", "openai-api", "google-colab"]) {
+  const { effective, rule } = evaluate("himmel-code", p, "inference");
+  assert(providers.includes(p) && effective === "allow" &&
+    rule?.corpus === "himmel-code" && rule.provider === p && rule.purpose === "inference" &&
+    evaluatePolicy(m, "himmel-code", p, "inference").verdict === "allow",
+    `himmel-code x ${p} x inference requires a declared provider and its OWN explicit allow row`);
+
+  for (const c of corpora.filter(c => c !== "himmel-code")) {
+    for (const u of [...purposes, ...unregisteredPurposes]) {
+      const denied = evaluate(c, p, u);
+      assert(denied.effective === "deny" && evaluatePolicy(m, c, p, u).verdict === "deny",
+        `${c} x ${p} x ${u} must stay deny (only himmel-code is authorized)`);
+      if (c === "salus" || c === "voice-audio") {
+        assert(denied.rule?.hard === true, `${c} x ${p} x ${u} deny must stay hard`);
+      }
+    }
+  }
+  for (const u of [...purposes.filter(u => u !== "inference"), ...unregisteredPurposes]) {
+    assert(evaluatePolicy(m, "himmel-code", p, u).verdict === "deny",
+      `himmel-code x ${p} x ${u} must deny an unapproved purpose`);
+  }
+  assert(evaluatePolicy(m, "unknown-corpus", p, "inference").verdict === "deny",
+    `unknown corpus x ${p} x inference must fail closed`);
+}
+for (const c of ["salus", "voice-audio", "gmail", "adopter-repo", "unknown-corpus"]) {
+  assert(evaluatePolicy(m, c, "unknown-provider", "inference").verdict === "deny",
+    `${c} x unknown provider x inference must fail closed`);
 }
 
 // 5. EVERY pending-operator cell evaluates as deny — programmatic enumeration,
