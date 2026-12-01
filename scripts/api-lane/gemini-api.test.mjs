@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -19,12 +19,16 @@ const MODEL = 'gemini-3.1-flash-lite';
 const T = mkdtempSync(join(tmpdir(), 'gemini-api-'));
 process.on('exit', () => rmSync(T, { recursive: true, force: true }));
 
-async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, keyText, responder } = {}) {
+async function fixture({ cap = '1.000000', enforceBudget = true, key = true, keyMode = 0o600, keyText, responder } = {}) {
   const dir = mkdtempSync(join(T, 'case-'));
+  mkdirSync(join(dir, '.claude', 'himmel'), { recursive: true });
+  writeFileSync(join(dir, '.claude', 'himmel', '.env'), '');
   const ledger = join(dir, 'ledger.json');
   const config = join(dir, 'config.json');
-  writeFileSync(config, JSON.stringify({ version: 1, ledger_path: ledger,
-    accounts: { A: { organization_id: 'org-test', cycle_id: 'c1', cap_usd: cap } } }));
+  const cfg = { version: 1, ledger_path: ledger,
+    accounts: { A: { organization_id: 'org-test', cycle_id: 'c1', cap_usd: cap } } };
+  if (enforceBudget !== null) cfg.enforce_budget = enforceBudget;
+  writeFileSync(config, JSON.stringify(cfg));
   if (key) {
     const keyFile = join(dir, 'key-A.env');
     writeFileSync(keyFile, keyText ?? `GEMINI_API_KEY=${KEY}\n`);
@@ -45,10 +49,10 @@ async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, keyText,
   const base = `http://127.0.0.1:${server.address().port}/v1beta`;
   const env = { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, HIMMEL_API_LANE: 'on', HIMMEL_GEMINI_ACCOUNT: 'A',
     HIMMEL_GEMINI_CREDIT_CONFIG: config, HIMMEL_GEMINI_BASE_URL: base, HIMMEL_GEMINI_POLL_MS: '20' };
-  const run = (script, args, { stdin = '', extraEnv = {}, dropEnv = [] } = {}) => new Promise((resolve) => {
+  const run = (script, args, { stdin = '', extraEnv = {}, dropEnv = [], timeout, cwd } = {}) => new Promise((resolve) => {
     const e = { ...env, ...extraEnv };
     for (const k of dropEnv) delete e[k];
-    const child = spawn(process.execPath, [script, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [script, ...args], { env: e, stdio: ['pipe', 'pipe', 'pipe'], ...(timeout ? { timeout } : {}), ...(cwd ? { cwd } : {}) });
     let stdout = '', stderr = '';
     child.stdout.on('data', (c) => { stdout += c; });
     child.stderr.on('data', (c) => { stderr += c; });
@@ -56,7 +60,7 @@ async function fixture({ cap = '1.000000', key = true, keyMode = 0o600, keyText,
     child.stdin.end(stdin);
   });
   const readLedger = () => JSON.parse(readFileSync(ledger, 'utf8'));
-  return { dir, run: (a, o) => run(SUT, a, o), batch: (a, o) => run(BATCH, a, o), requests, readLedger, close: () => server.close() };
+  return { dir, ledger, run: (a, o) => run(SUT, a, o), batch: (a, o) => run(BATCH, a, o), requests, readLedger, close: () => server.close() };
 }
 
 const USAGE = { promptTokenCount: 1000, cachedContentTokenCount: 200, candidatesTokenCount: 400, thoughtsTokenCount: 100, totalTokenCount: 1500 };
@@ -72,7 +76,7 @@ const NANO = { input: PRICES.input * 1000, cached: PRICES.cached_input * 1000, o
 const micro = (nano) => `0.${String(Math.ceil(nano / 1000)).padStart(6, '0')}`;
 const COST = micro(800 * NANO.input + 200 * NANO.cached + 500 * NANO.output);
 
-const args = (extra = [], model = MODEL) => ['-p', 'say hello', '--model', model, '--max-budget-usd', '0.01', ...extra];
+const args = (extra = [], model = MODEL) => ['-p', 'say hello', '--model', model, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference', ...extra];
 
 async function withFixture(opts, fn) {
   const f = await fixture(opts);
@@ -116,33 +120,35 @@ test('a key file that is not one GEMINI_API_KEY line refuses', () => withFixture
 }));
 
 test('an unpriced model refuses', () => withFixture({}, async (f) => {
-  const r = await f.run(['-p', 'hi', '--model', 'gemini-nope', '--max-budget-usd', '0.01']);
+  const r = await f.run(['-p', 'hi', '--model', 'gemini-nope', '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(r.code, 2);
   assert.match(r.stderr, /refused: no price for model gemini-nope/);
   assert.equal(f.requests.length, 0);
 }));
 
 test('a model id with a bad shape refuses', () => withFixture({}, async (f) => {
-  const r = await f.run(['-p', 'hi', '--model', 'gemini 3/x', '--max-budget-usd', '0.01']);
+  const r = await f.run(['-p', 'hi', '--model', 'gemini 3/x', '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(r.code, 2);
   assert.equal(f.requests.length, 0);
 }));
 
 test('a budget too small for the prompt refuses', () => withFixture({}, async (f) => {
-  const r = await f.run(['-p', 'hi', '--model', MODEL, '--max-budget-usd', '0.00001']);
+  const r = await f.run(['-p', 'hi', '--model', MODEL, '--max-budget-usd', '0.00001', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(r.code, 2);
   assert.match(r.stderr, /refused: budget too small/);
   assert.equal(f.requests.length, 0);
 }));
 
 test('a budget over the account cap refuses and leaves nothing reserved', () => withFixture({ cap: '0.010000' }, async (f) => {
-  const r = await f.run(['-p', 'hi', '--model', MODEL, '--max-budget-usd', '1']);
+  const r = await f.run(['-p', 'hi', '--model', MODEL, '--max-budget-usd', '1', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(r.code, 2);
-  assert.match(r.stderr, /^gemini-api: refused: /);
+  assert.match(r.stderr, /^gemini-api: refused: ledger: (over-cap|insufficient-headroom)/);
   assert.equal(f.requests.length, 0);
-  const job = onlyJob(f.readLedger());
-  assert.equal(job.status, 'settled');
-  assert.equal(job.actual_usd, '0.000000');
+  if (existsSync(f.ledger)) {
+    const job = onlyJob(f.readLedger());
+    assert.equal(job.status, 'settled');
+    assert.equal(job.actual_usd, '0.000000');
+  }
 }));
 
 test('a stray flag refuses', () => withFixture({}, async (f) => {
@@ -207,7 +213,7 @@ test('json output carries the result, the cost and the usage', () => withFixture
 }));
 
 test('a prompt on stdin is sent', () => withFixture({}, async (f) => {
-  const r = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01'], { stdin: 'from stdin' });
+  const r = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: 'from stdin' });
   assert.equal(r.code, 0, r.stderr);
   assert.equal(f.requests[0].body.contents[0].parts[0].text, 'from stdin');
 }));
@@ -339,7 +345,7 @@ function batchResponder(final) {
     return [404, { error: { message: 'not found' } }];
   };
 }
-const bargs = (file, extra = []) => ['--requests-file', file, '--model', MODEL, '--max-budget-usd', '0.01', ...extra];
+const bargs = (file, extra = []) => ['--requests-file', file, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference', ...extra];
 async function withBatch(opts, prompts, fn) {
   await withFixture(opts, async (f) => {
     const file = join(f.dir, 'in.jsonl');
@@ -411,7 +417,7 @@ test('batch: lane off, a missing key, a mode 644 key and an unpriced model refus
     });
   }
   await withBatch({}, ['x'], async (f, file) => {
-    const r = await f.batch(['--requests-file', file, '--model', 'gemini-nope', '--max-budget-usd', '0.01']);
+    const r = await f.batch(['--requests-file', file, '--model', 'gemini-nope', '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
     assert.equal(r.code, 2);
     assert.match(r.stderr, /no price for model gemini-nope/);
     assert.equal(f.requests.length, 0);
@@ -436,10 +442,11 @@ test('batch: an empty or malformed requests file and a stray flag refuse', async
 });
 
 test('batch: a budget over the account cap refuses and leaves nothing reserved', () => withBatch({ cap: '0.010000' }, ['x'], async (f, file) => {
-  const r = await f.batch(['--requests-file', file, '--model', MODEL, '--max-budget-usd', '1']);
+  const r = await f.batch(['--requests-file', file, '--model', MODEL, '--max-budget-usd', '1', '--corpus', 'himmel-code', '--purpose', 'inference']);
   assert.equal(r.code, 2);
+  assert.match(r.stderr, /^gemini-batch: refused: ledger: (over-cap|insufficient-headroom)/);
   assert.equal(f.requests.length, 0);
-  assert.equal(onlyJob(f.readLedger()).actual_usd, '0.000000');
+  if (existsSync(f.ledger)) assert.equal(onlyJob(f.readLedger()).actual_usd, '0.000000');
 }));
 
 test('batch: a failed batch leaves the reservation unknown and exits 1', () => withBatch({
@@ -550,4 +557,701 @@ test('batch: an inherited property name is not a flag', () => withBatch({}, ['x'
   assert.equal(r.code, 2);
   assert.match(r.stderr, /refused: unsupported flag constructor/);
   assert.equal(f.requests.length, 0);
+}));
+
+test('price table note states only text rates are listed', () => {
+  const table = JSON.parse(readFileSync(join(HERE, 'gemini-prices.json'), 'utf8'));
+  assert.match(table.note, /only text rates are listed/i);
+  assert.doesNotMatch(table.note, /billed per modality are left out/i);
+});
+
+test('missing --corpus or --purpose refuses before any reservation or request', () => withBatch({}, ['x'], async (f, file) => {
+  for (const argv of [
+    ['-p', 'hi', '--model', MODEL, '--max-budget-usd', '0.01', '--purpose', 'inference'],
+    ['-p', 'hi', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code'],
+  ]) {
+    const r = await f.run(argv);
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: --(corpus|purpose) is required/);
+  }
+  for (const argv of [
+    ['--requests-file', file, '--model', MODEL, '--max-budget-usd', '0.01', '--purpose', 'inference'],
+    ['--requests-file', file, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code'],
+  ]) {
+    const r = await f.batch(argv);
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: --(corpus|purpose) is required/);
+  }
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+}));
+
+test('denied corpus or purpose refuses via egress matrix before any reservation', () => withBatch({}, ['x'], async (f, file) => {
+  for (const [corpus, purpose] of [
+    ['salus', 'inference'], ['luna-personal', 'inference'], ['voice-audio', 'inference'], ['gmail', 'inference'],
+    ['himmel-code', 'extraction'], ['unknown-corpus', 'inference'], ['*', 'inference'], ['himmel-code', '*'],
+  ]) {
+    const r = await f.run(['-p', 'hi', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', corpus, '--purpose', purpose]);
+    assert.equal(r.code, 2, `${corpus} x ${purpose}`);
+    assert.match(r.stderr, /refused: egress/);
+    const b = await f.batch(['--requests-file', file, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', corpus, '--purpose', purpose]);
+    assert.equal(b.code, 2, `batch ${corpus} x ${purpose}`);
+    assert.match(b.stderr, /refused: egress/);
+  }
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+}));
+
+test('a salus-corpus payload refuses even with --corpus himmel-code before any reservation', () => withFixture({}, async (f) => {
+  const salusDir = join(f.dir, 'clinic');
+  mkdirSync(salusDir, { recursive: true });
+  writeFileSync(join(salusDir, '.salus'), '');
+  const salusNote = join(salusDir, 'patient.md');
+  writeFileSync(salusNote, 'private chart');
+  const phiConf = join(f.dir, '.config', 'himmel', 'phi');
+  mkdirSync(phiConf, { recursive: true });
+  const phiRoot = join(f.dir, 'phi-vault');
+  mkdirSync(phiRoot, { recursive: true });
+  writeFileSync(join(phiConf, 'phi-roots'), `${phiRoot}\n`);
+
+  const r1 = await f.run(['-p', `summarize ${salusNote}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r1.code, 2, r1.stderr);
+  assert.match(r1.stderr, /refused: egress/);
+
+  const r2 = await f.run(['-p', `read ${join(phiRoot, 'note.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r2.code, 2, r2.stderr);
+  assert.match(r2.stderr, /refused: egress/);
+
+  const r3 = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: '---\nrepo: salus\n---\nbody' });
+  assert.equal(r3.code, 2, r3.stderr);
+  assert.match(r3.stderr, /refused: egress/);
+
+  const r4 = await f.run(args(['--append-system-prompt-file', salusNote]));
+  assert.equal(r4.code, 2, r4.stderr);
+  assert.match(r4.stderr, /refused: egress/);
+
+  const batchFile = join(f.dir, 'salus-batch.jsonl');
+  writeFileSync(batchFile, lines(`see ${salusNote}`));
+  const r5 = await f.batch(bargs(batchFile));
+  assert.equal(r5.code, 2, r5.stderr);
+  assert.match(r5.stderr, /refused: egress/);
+
+  const spacedSalus = join(f.dir, 'my clinic');
+  mkdirSync(spacedSalus, { recursive: true });
+  writeFileSync(join(spacedSalus, '.salus'), '');
+  const spacedNote = join(spacedSalus, 'chart 1.md');
+  writeFileSync(spacedNote, 'private');
+  const r6 = await f.run(['-p', `check "${spacedNote}" now`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r6.code, 2, r6.stderr);
+  assert.match(r6.stderr, /refused: egress/);
+
+  const salusSub = join(salusDir, 'nested');
+  mkdirSync(salusSub, { recursive: true });
+  const pubDir = join(f.dir, 'public');
+  mkdirSync(pubDir, { recursive: true });
+  symlinkSync(salusSub, join(pubDir, 'jump'));
+  const r7 = await f.run(args(['--append-system-prompt-file', `${pubDir}/jump/../patient.md`]));
+  assert.equal(r7.code, 2, r7.stderr);
+  assert.match(r7.stderr, /refused: egress/);
+
+  const aposSalus = join(f.dir, "O'Brien clinic");
+  mkdirSync(aposSalus, { recursive: true });
+  writeFileSync(join(aposSalus, '.salus'), '');
+  const aposNote = join(aposSalus, 'chart.md');
+  writeFileSync(aposNote, 'private');
+  const r8 = await f.run(['-p', `check "${aposNote}" now`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r8.code, 2, r8.stderr);
+  assert.match(r8.stderr, /refused: egress/);
+
+  const r8b = await f.run(['-p', `say "don't" then '${spacedNote}'`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r8b.code, 2, r8b.stderr);
+  assert.match(r8b.stderr, /refused: egress/);
+
+  const r8c = await f.run(['-p', `don't read "${aposNote}"`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(r8c.code, 2, r8c.stderr);
+  assert.match(r8c.stderr, /refused: egress/);
+
+  const bsPhi = join(f.dir, 'phi\\vault');
+  mkdirSync(bsPhi, { recursive: true });
+  writeFileSync(join(phiConf, 'phi-roots'), `${phiRoot}\n${bsPhi}\n`);
+  const bsNote = join(bsPhi, 'record.md');
+  writeFileSync(bsNote, 'private');
+  const r9 = await f.run(args(['--append-system-prompt-file', bsNote]));
+  assert.equal(r9.code, 2, r9.stderr);
+  assert.match(r9.stderr, /refused: egress/);
+
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+}));
+
+test('HIMMEL_GEMINI_BASE_URL refuses non-loopback hosts, userinfo, and query strings before any reservation', () => withBatch({}, ['x'], async (f, file) => {
+  for (const bad of [
+    'https://evil.example/v1beta',
+    'http://127.0.0.1@evil.example/v1beta',
+    'http://127.0.0.1:1234/v1beta?key=x',
+    'ftp://127.0.0.1/v1beta',
+    'not a url',
+  ]) {
+    const r = await f.run(args(), { extraEnv: { HIMMEL_GEMINI_BASE_URL: bad } });
+    assert.equal(r.code, 2, bad);
+    assert.match(r.stderr, /refused: HIMMEL_GEMINI_BASE_URL/);
+    const b = await f.batch(bargs(file), { extraEnv: { HIMMEL_GEMINI_BASE_URL: bad } });
+    assert.equal(b.code, 2, `batch ${bad}`);
+    assert.match(b.stderr, /refused: HIMMEL_GEMINI_BASE_URL/);
+  }
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+}));
+
+test('a symlinked key file is refused without following the symlink', () => withFixture({ key: false }, async (f) => {
+  const realKey = join(f.dir, 'real-key.env');
+  writeFileSync(realKey, `GEMINI_API_KEY=${KEY}\n`);
+  chmodSync(realKey, 0o600);
+  symlinkSync(realKey, join(f.dir, 'key-A.env'));
+  const r = await f.run(args());
+  assert.equal(r.code, 2);
+  assert.match(r.stderr, /refused: key file for account A is a symlink|not a regular file/);
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+
+  const dirPath = join(f.dir, 'not-a-file');
+  mkdirSync(dirPath, { recursive: true });
+  const rSys = await f.run([...args(), '--append-system-prompt-file', dirPath]);
+  assert.equal(rSys.code, 2);
+  assert.match(rSys.stderr, /refused: --append-system-prompt-file is not a regular file/);
+
+  const rBatch = await f.batch(bargs(dirPath));
+  assert.equal(rBatch.code, 2);
+  assert.match(rBatch.stderr, /refused: --requests-file is not a regular file/);
+
+  const badUtf8 = join(f.dir, 'bad-utf8.txt');
+  writeFileSync(badUtf8, Buffer.from([0xff, 0xfe, 0xfd]));
+  const rBadUtf8 = await f.run([...args(), '--append-system-prompt-file', badUtf8]);
+  assert.equal(rBadUtf8.code, 2);
+  assert.match(rBadUtf8.stderr, /refused: --append-system-prompt-file is not valid UTF-8/);
+}));
+
+test('Google roster requires enforce_budget true and cap_usd at or under 75.000000', async () => {
+  await withFixture({ enforceBudget: false }, async (f) => {
+    const r = await f.run(args());
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: roster: enforce_budget must be true/);
+    assert.equal(f.requests.length, 0);
+  });
+  await withFixture({ enforceBudget: null }, async (f) => {
+    const r = await f.run(args());
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: roster: enforce_budget must be true/);
+    assert.equal(f.requests.length, 0);
+  });
+  await withFixture({ cap: '75.000001', enforceBudget: true }, async (f) => {
+    const r = await f.run(args());
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: roster: cap_usd must be at most 75\.000000/);
+    assert.equal(f.requests.length, 0);
+  });
+  await withFixture({ cap: '75.000000', enforceBudget: true }, async (f) => {
+    const r = await f.run(args());
+    assert.equal(r.code, 0, r.stderr);
+  });
+  await withFixture({ enforceBudget: false }, async (f) => {
+    const cfgPath = join(f.dir, 'config.json');
+    const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+    cfg.accounts.A.enforce_budget = true;
+    writeFileSync(cfgPath, JSON.stringify(cfg));
+    const r = await f.run(args());
+    assert.equal(r.code, 2);
+    assert.match(r.stderr, /refused: roster: enforce_budget must be true/);
+    assert.equal(f.requests.length, 0);
+  });
+});
+
+test('batch: reserves as batch kind with intent, persists provider batch name on create, and blocks duplicate unsettled intent', async () => {
+  let midJob = null;
+  let fRef;
+  await withBatch({
+    responder: (req) => {
+      if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) {
+        const pre = onlyJob(fRef.readLedger());
+        assert.equal(pre.kind, 'batch');
+        assert.ok(typeof pre.intent === 'string' && pre.intent.length > 0);
+        assert.equal(pre.operation_id, undefined);
+        return [200, { name: 'batches/b-persist-1', metadata: { state: 'BATCH_STATE_PENDING' } }];
+      }
+      if (req.method === 'GET' && req.url === '/v1beta/batches/b-persist-1') {
+        midJob = onlyJob(fRef.readLedger());
+        return [200, { ...inlined(1), name: 'batches/b-persist-1' }];
+      }
+      return [404, { error: { message: 'not found' } }];
+    },
+  }, ['one'], async (f, file) => {
+    fRef = f;
+    const r = await f.batch(bargs(file));
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(midJob.kind, 'batch');
+    assert.equal(midJob.operation_id, 'batches/b-persist-1');
+    assert.equal(onlyJob(f.readLedger()).operation_id, 'batches/b-persist-1');
+  });
+
+  await withBatch({
+    responder: (req) => (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')
+      ? [200, { name: 'batches/b-stuck' }]
+      : [200, { name: 'batches/b-stuck', done: false, metadata: { state: 'BATCH_STATE_RUNNING' } }]),
+  }, ['dup-prompt'], async (f, file) => {
+    const first = await f.batch(bargs(file), { extraEnv: { HIMMEL_API_CALL_TIMEOUT_S: '1' } });
+    assert.equal(first.code, 124);
+    assert.equal(onlyJob(f.readLedger()).operation_id, 'batches/b-stuck');
+    const beforeCount = f.requests.length;
+    const second = await f.batch(['--requests-file', file, '--model', MODEL, '--max-budget-usd', '0.02', '--corpus', 'himmel-code', '--purpose', 'inference']);
+    assert.equal(second.code, 2, second.stderr);
+    assert.match(second.stderr, /refused: ledger: duplicate-intent/);
+    assert.equal(f.requests.length, beforeCount);
+  });
+});
+
+test('batch: a rejected key during polling marks key-rejected, keeps reservation unknown, and exits 6', () => withBatch({
+  responder: (req) => {
+    if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) return [200, { name: 'batches/b-poll-key' }];
+    return [403, { error: { code: 403, message: 'denied on poll' } }];
+  },
+}, ['x'], async (f, file) => {
+  const r = await f.batch(bargs(file));
+  assert.equal(r.code, 6, r.stderr);
+  assert.match(r.stderr, /gemini-batch: account A rejected the key/);
+  const ledger = f.readLedger();
+  assert.ok(Number.isInteger(ledger.accounts.A.key_rejected_at));
+  assert.equal(onlyJob(ledger).status, 'unknown');
+  assert.equal(onlyJob(ledger).operation_id, 'batches/b-poll-key');
+}));
+
+test('batch: deletes any files/ reference in a response in finally and reports a failed DELETE on stderr', async () => {
+  await withBatch({
+    responder: (req) => {
+      if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) return [200, { name: 'batches/b-file-ok' }];
+      if (req.method === 'GET' && req.url === '/v1beta/batches/b-file-ok') {
+        const done = inlined(1);
+        done.response.responsesFile = 'files/out-ok-1';
+        return [200, done];
+      }
+      if (req.method === 'DELETE' && req.url === '/v1beta/files/out-ok-1') return [200, {}];
+      return [404, { error: { message: 'not found' } }];
+    },
+  }, ['one'], async (f, file) => {
+    const r = await f.batch(bargs(file));
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(f.requests.some((q) => q.method === 'DELETE' && q.url === '/v1beta/files/out-ok-1' && q.headers['x-goog-api-key'] === KEY));
+    assert.doesNotMatch(r.stderr, /failed to delete Gemini file/);
+  });
+
+  await withBatch({
+    responder: (req) => {
+      if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) return [200, { name: 'batches/b-file-fail' }];
+      if (req.method === 'GET' && req.url === '/v1beta/batches/b-file-fail') {
+        const done = inlined(1);
+        done.response.responsesFile = 'files/out-fail-1';
+        done.metadata.inputConfig = { fileName: 'files/unowned-input-1' };
+        return [200, done];
+      }
+      if (req.method === 'DELETE' && req.url === '/v1beta/files/out-fail-1') return [500, { error: { message: `cannot delete ${KEY}` } }];
+      return [404, { error: { message: 'not found' } }];
+    },
+  }, ['one'], async (f, file) => {
+    const r = await f.batch(bargs(file));
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(f.requests.some((q) => q.method === 'DELETE' && q.url === '/v1beta/files/out-fail-1'));
+    assert.ok(!f.requests.some((q) => q.method === 'DELETE' && q.url === '/v1beta/files/unowned-input-1'));
+    assert.match(r.stderr, /gemini-batch: warning: failed to delete Gemini file files\/out-fail-1 \(HTTP 500\)/);
+    assert.ok(!r.stderr.includes(KEY));
+  });
+
+  await withBatch({
+    responder: (req) => {
+      if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) return [200, { name: 'batches/b-file-unsettled' }];
+      if (req.method === 'GET' && req.url === '/v1beta/batches/b-file-unsettled') {
+        return [200, { name: 'batches/b-file-unsettled', done: true, metadata: { state: 'BATCH_STATE_SUCCEEDED' },
+          response: { responsesFile: 'files/keep-for-reconcile' } }];
+      }
+      return [404, { error: { message: 'not found' } }];
+    },
+  }, ['one'], async (f, file) => {
+    const r = await f.batch(bargs(file));
+    assert.equal(r.code, 1, r.stderr);
+    assert.ok(!f.requests.some((q) => q.method === 'DELETE'));
+    assert.match(r.stderr, /keeping Gemini file files\/keep-for-reconcile for reconciliation/);
+    assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+  });
+
+  await withBatch({
+    responder: (req) => {
+      if (req.method === 'POST' && req.url.endsWith(':batchGenerateContent')) {
+        return [400, { error: { code: 400, message: 'bad request' }, response: { responsesFile: 'files/not-ours-400' } }];
+      }
+      return [404, { error: { message: 'not found' } }];
+    },
+  }, ['one'], async (f, file) => {
+    const r = await f.batch(bargs(file));
+    assert.equal(r.code, 1, r.stderr);
+    assert.ok(!f.requests.some((q) => q.method === 'DELETE'));
+    assert.equal(onlyJob(f.readLedger()).status, 'settled');
+  });
+});
+
+test('egress bounded path scan handles nested quotes, 8 MiB spaces, candidate cap, BOM preservation, and plain prompts', () => withFixture({}, async (f) => {
+  const spacedDir = join(f.dir, 'my clinic');
+  mkdirSync(spacedDir, { recursive: true });
+  writeFileSync(join(spacedDir, '.salus'), '');
+  const spacedNote = join(spacedDir, 'chart 1.md');
+  writeFileSync(spacedNote, 'private');
+
+  const aposDir = join(f.dir, "O'Brien clinic");
+  mkdirSync(aposDir, { recursive: true });
+  writeFileSync(join(aposDir, '.salus'), '');
+  const aposNote = join(aposDir, 'chart.md');
+  writeFileSync(aposNote, 'private');
+
+  const rSpaced = await f.run(['-p', `check ${spacedNote} please`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rSpaced.code, 2, rSpaced.stderr);
+  assert.match(rSpaced.stderr, /refused: egress/);
+
+  const rNestedDouble = await f.run(['-p', `say 'outer "${aposNote}" suffix'`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rNestedDouble.code, 2, rNestedDouble.stderr);
+  assert.match(rNestedDouble.stderr, /refused: egress/);
+
+  const rOuterOpen = await f.run(['-p', `say 'outer "open' "${aposNote}"`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rOuterOpen.code, 2, rOuterOpen.stderr);
+  assert.match(rOuterOpen.stderr, /refused: egress/);
+
+  const rInsideSingle = await f.run(['-p', `say "don't" then '${aposNote}'`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rInsideSingle.code, 2, rInsideSingle.stderr);
+  assert.match(rInsideSingle.stderr, /refused: egress/);
+
+  const manyPaths = Array.from({ length: 20005 }, (_, i) => `/p/${i}`).join('\n');
+  const rCap = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: manyPaths });
+  assert.equal(rCap.code, 2, rCap.stderr);
+  assert.match(rCap.stderr, /refused: egress: too many path candidates/);
+
+  const t0 = Date.now();
+  const spacesPrompt = `/opt/ok${' '.repeat(8 * 1024 * 1024 - 16)}`;
+  const rSpaces = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: spacesPrompt, timeout: 5000 });
+  const elapsedMs = Date.now() - t0;
+  assert.equal(rSpaces.code, 2, rSpaces.stderr);
+  assert.match(rSpaces.stderr, /budget too small/);
+  assert.ok(elapsedMs < 5000, `8 MiB spaces took ${elapsedMs}ms`);
+
+  assert.equal(f.requests.length, 0);
+  assert.equal(existsSync(f.ledger), false);
+
+  const bomFile = join(f.dir, 'bom-sys.txt');
+  writeFileSync(bomFile, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('be brief')]));
+  const rPlain = await f.run(['-p', 'hello plain prompt with no paths', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference', '--append-system-prompt-file', bomFile]);
+  assert.equal(rPlain.code, 0, rPlain.stderr);
+  assert.equal(rPlain.stdout, 'hello from the stub\n');
+  assert.equal(f.requests[0].body.systemInstruction.parts[0].text, '\uFEFFbe brief');
+}));
+
+test('egress F1-F5: delimiters, home expansions, .salus-profile, dotenv/default roots, cwd, positive control, and 2 MiB linear timing', () => withFixture({}, async (f) => {
+  const salusProf = join(f.dir, 'prof-vault');
+  mkdirSync(salusProf, { recursive: true });
+  writeFileSync(join(salusProf, '.salus-profile'), '');
+  const profNote = join(salusProf, 'record.md');
+  writeFileSync(profNote, 'private');
+
+  for (const prompt of [
+    `check ${profNote}`,
+    `-I${profNote}`,
+    `foo\\n${profNote}`,
+    `foo\\t${profNote}`,
+    `user@${profNote}`,
+    `x+${profNote}`,
+    `x-${profNote}`,
+    `key:${profNote}`,
+    `fn())${profNote}`,
+    '$HOME/prof-vault/record.md',
+    '${HOME}/prof-vault/record.md',
+    '@~/prof-vault/record.md',
+    `see ${f.dir}/.salus-profile`,
+  ]) {
+    const r = await f.run(['-p', prompt, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+    assert.equal(r.code, 2, `${prompt}: ${r.stderr}`);
+    assert.match(r.stderr, /refused: egress/, prompt);
+  }
+
+  const phiConf = join(f.dir, '.config', 'himmel', 'phi');
+  mkdirSync(phiConf, { recursive: true });
+  const phiVault = join(f.dir, 'phi-root-f3');
+  mkdirSync(phiVault, { recursive: true });
+  writeFileSync(join(phiConf, 'phi-roots'), `${phiVault}\n`);
+
+  const rPhiHit = await f.run(['-p', `read ${join(phiVault, 'x.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rPhiHit.code, 2, rPhiHit.stderr);
+  assert.match(rPhiHit.stderr, /refused: egress/);
+
+  const rCodeCtrl = await f.run(['-p', 'a / b\n// comment\n*/\n~/', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rCodeCtrl.code, 0, rCodeCtrl.stderr);
+  assert.equal(f.requests.length, 1);
+
+  const rCwdHit = await f.run(args(), { cwd: salusProf });
+  assert.equal(rCwdHit.code, 2, rCwdHit.stderr);
+  assert.match(rCwdHit.stderr, /refused: egress/);
+  const cleanCwd = join(f.dir, 'clean-cwd');
+  mkdirSync(cleanCwd, { recursive: true });
+  const rCwdCtrl = await f.run(args(), { cwd: cleanCwd });
+  assert.equal(rCwdCtrl.code, 0, rCwdCtrl.stderr);
+
+  const defaultLuna = join(f.dir, 'Documents', 'luna');
+  mkdirSync(join(defaultLuna, '.obsidian'), { recursive: true });
+  const rLunaDef = await f.run(['-p', `open ${join(defaultLuna, 'journal.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rLunaDef.code, 2, rLunaDef.stderr);
+  assert.match(rLunaDef.stderr, /refused: egress/);
+
+  const envFile = join(f.dir, '.claude', 'himmel', '.env');
+  const dotLuna = join(f.dir, 'dotenv-luna');
+  const dotHand = join(f.dir, 'dotenv-handover');
+  mkdirSync(dotLuna, { recursive: true });
+  mkdirSync(dotHand, { recursive: true });
+  writeFileSync(envFile, `LUNA_VAULT_PATH=${dotLuna}\nHANDOVER_DIR=${dotHand}\n`);
+
+  const rDotLuna = await f.run(['-p', `open ${join(dotLuna, 'note.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rDotLuna.code, 2, rDotLuna.stderr);
+  assert.match(rDotLuna.stderr, /refused: egress/);
+
+  const rDotHand = await f.run(['-p', `open ${join(dotHand, 'state.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(rDotHand.code, 2, rDotHand.stderr);
+  assert.match(rDotHand.stderr, /refused: egress/);
+
+  const rRootsCtrl = await f.run(args());
+  assert.equal(rRootsCtrl.code, 0, rRootsCtrl.stderr);
+
+  const rBadLuna = await f.run(args(), { extraEnv: { LUNA_VAULT_PATH: join(f.dir, 'missing-luna') } });
+  assert.equal(rBadLuna.code, 2, rBadLuna.stderr);
+  assert.match(rBadLuna.stderr, /refused: egress: luna root/);
+
+  const rBadHand = await f.run(args(), { extraEnv: { HANDOVER_DIR: join(f.dir, 'missing-handover') } });
+  assert.equal(rBadHand.code, 2, rBadHand.stderr);
+  assert.match(rBadHand.stderr, /refused: egress: handover root/);
+
+  writeFileSync(envFile, '');
+  const dupFlood = '/a '.repeat(20005);
+  const rDupCap = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: dupFlood });
+  assert.equal(rDupCap.code, 2, rDupCap.stderr);
+  assert.match(rDupCap.stderr, /refused: egress: too many path candidates/);
+
+  for (const [label, body] of [
+    ['2MiB-tag', `repo${' '.repeat(2 * 1024 * 1024)}`],
+    ['2MiB-seg', 'a/'.repeat(1024 * 1024)],
+    ['2MiB-punct', `/opt/ok${'.'.repeat(2 * 1024 * 1024)}`],
+  ]) {
+    const t0 = Date.now();
+    const r = await f.run(['-p', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference'], { stdin: body, timeout: 5000 });
+    const ms = Date.now() - t0;
+    assert.equal(r.code, 2, `${label}: ${r.stderr}`);
+    assert.match(r.stderr, /budget too small/, label);
+    assert.ok(ms < 5000, `${label} took ${ms}ms`);
+  }
+}));
+
+test('gemini-api exits 1 and keeps reservation held when settle fails after printing paid result (text and json)', async () => {
+  for (const fmt of ['text', 'json']) {
+    let cfgPath;
+    await withFixture({
+      responder: () => {
+        const cfg = JSON.parse(readFileSync(cfgPath, 'utf8'));
+        cfg.accounts.A.cycle_id = 'mutated-mid-call';
+        writeFileSync(cfgPath, JSON.stringify(cfg));
+        return [200, answer('paid output')];
+      },
+    }, async (f) => {
+      cfgPath = join(f.dir, 'config.json');
+      const r = await f.run(args(['--output-format', fmt]));
+      assert.equal(r.code, 1, `${fmt}: ${r.stderr}`);
+      assert.match(r.stderr, /ledger settle returned|ledger settlement failed/);
+      if (fmt === 'json') assert.equal(JSON.parse(r.stdout).result, 'paid output');
+      else assert.equal(r.stdout, 'paid output\n');
+      assert.equal(onlyJob(f.readLedger()).status, 'reserved');
+    });
+  }
+});
+
+test('batch: create HTTP 408 and 409 keep the reservation unknown instead of settling at zero', async () => {
+  for (const code of [408, 409]) {
+    await withBatch({
+      responder: () => [code, { error: { code, message: `status ${code}` } }],
+    }, ['one'], async (f, file) => {
+      const r = await f.batch(bargs(file));
+      assert.equal(r.code, 1, `${code}: ${r.stderr}`);
+      assert.match(r.stderr, /unknown/);
+      assert.equal(onlyJob(f.readLedger()).status, 'unknown');
+    });
+  }
+});
+
+test('F3: luna cwd refused (classify luna loop)', () => withFixture({}, async (f) => {
+  const luna = join(f.dir, 'f3-luna-cwd');
+  const clean = join(f.dir, 'f3-clean-cwd');
+  mkdirSync(luna, { recursive: true });
+  mkdirSync(clean, { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `LUNA_VAULT_PATH=${luna}\n`);
+
+  const hit = await f.run(args(), { cwd: luna });
+  assert.equal(hit.code, 2, hit.stderr);
+  assert.match(hit.stderr, /refused: egress denied \(working directory\): luna-personal/);
+
+  const ctrl = await f.run(args(), { cwd: clean });
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: luna --append-system-prompt-file and --requests-file refused (classify luna loop)', () => withFixture({}, async (f) => {
+  const luna = join(f.dir, 'f3-luna-files');
+  const clean = join(f.dir, 'f3-clean-files');
+  mkdirSync(luna, { recursive: true });
+  mkdirSync(clean, { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `LUNA_VAULT_PATH=${luna}\n`);
+
+  const lunaSys = join(luna, 'sys.txt');
+  writeFileSync(lunaSys, 'be brief\n');
+  const hitSys = await f.run(args(['--append-system-prompt-file', lunaSys]));
+  assert.equal(hitSys.code, 2, hitSys.stderr);
+  assert.match(hitSys.stderr, /refused: egress denied \(input file\): luna-personal/);
+
+  const lunaReq = join(luna, 'req.jsonl');
+  writeFileSync(lunaReq, lines('one'));
+  const hitBatch = await f.batch(bargs(lunaReq));
+  assert.equal(hitBatch.code, 2, hitBatch.stderr);
+  assert.match(hitBatch.stderr, /refused: egress denied \(input file\): luna-personal/);
+
+  const cleanSys = join(clean, 'sys.txt');
+  writeFileSync(cleanSys, 'be brief\n');
+  const ctrl = await f.run(args(['--append-system-prompt-file', cleanSys]));
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: luna ~/ and symlink prompt spellings refused (classify luna loop)', () => withFixture({}, async (f) => {
+  const luna = join(f.dir, 'f3-luna-alias');
+  const link = join(f.dir, 'f3-pub-link');
+  mkdirSync(luna, { recursive: true });
+  symlinkSync(luna, link);
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `LUNA_VAULT_PATH=${luna}\n`);
+
+  const hitTilde = await f.run(['-p', 'open ~/f3-luna-alias/note.md', '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(hitTilde.code, 2, hitTilde.stderr);
+  assert.match(hitTilde.stderr, /refused: egress denied \(payload path\): luna-personal/);
+
+  const hitLink = await f.run(['-p', `open ${join(link, 'note.md')}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(hitLink.code, 2, hitLink.stderr);
+  assert.match(hitLink.stderr, /refused: egress denied \(payload path\): luna-personal/);
+
+  const ctrl = await f.run(args());
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: handover cwd and input files refused (classify handover loop)', () => withFixture({}, async (f) => {
+  const hand = join(f.dir, 'f3-handover');
+  const clean = join(f.dir, 'f3-clean-hand');
+  mkdirSync(hand, { recursive: true });
+  mkdirSync(clean, { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `HANDOVER_DIR=${hand}\n`);
+
+  const hitCwd = await f.run(args(), { cwd: hand });
+  assert.equal(hitCwd.code, 2, hitCwd.stderr);
+  assert.match(hitCwd.stderr, /refused: egress denied \(working directory\): handover-state/);
+
+  const handSys = join(hand, 'sys.txt');
+  writeFileSync(handSys, 'be brief\n');
+  const hitSys = await f.run(args(['--append-system-prompt-file', handSys]));
+  assert.equal(hitSys.code, 2, hitSys.stderr);
+  assert.match(hitSys.stderr, /refused: egress denied \(input file\): handover-state/);
+
+  const handReq = join(hand, 'req.jsonl');
+  writeFileSync(handReq, lines('one'));
+  const hitBatch = await f.batch(bargs(handReq));
+  assert.equal(hitBatch.code, 2, hitBatch.stderr);
+  assert.match(hitBatch.stderr, /refused: egress denied \(input file\): handover-state/);
+
+  const ctrl = await f.run(args(), { cwd: clean });
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: literal absolute luna and handover prompt roots refused (survives classify deletion)', () => withFixture({}, async (f) => {
+  const luna = join(f.dir, 'f3-lit-luna');
+  const hand = join(f.dir, 'f3-lit-hand');
+  mkdirSync(luna, { recursive: true });
+  mkdirSync(hand, { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `LUNA_VAULT_PATH=${luna}\nHANDOVER_DIR=${hand}\n`);
+
+  const litLuna = await f.run(['-p', `open ${luna}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(litLuna.code, 2, litLuna.stderr);
+  assert.match(litLuna.stderr, /refused: egress/);
+
+  const litHand = await f.run(['-p', `open ${hand}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(litHand.code, 2, litHand.stderr);
+  assert.match(litHand.stderr, /refused: egress/);
+
+  const ctrl = await f.run(args());
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: substring-only luna prompt root refused (substring check 503-509)', () => withFixture({}, async (f) => {
+  const luna = join(f.dir, 'f3-sub-luna');
+  mkdirSync(luna, { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `LUNA_VAULT_PATH=${luna}\n`);
+
+  const subOnlyLuna = await f.run(['-p', `prefix${luna}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(subOnlyLuna.code, 2, subOnlyLuna.stderr);
+  assert.match(subOnlyLuna.stderr, /refused: egress/);
+
+  const ctrl = await f.run(args());
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: substring-only handover prompt root refused (substring check 510-514)', () => withFixture({}, async (f) => {
+  const hand = join(f.dir, 'f3-sub-hand');
+  mkdirSync(hand, { recursive: true });
+  writeFileSync(join(f.dir, '.claude', 'himmel', '.env'), `HANDOVER_DIR=${hand}\n`);
+
+  const subOnlyHand = await f.run(['-p', `prefix${hand}`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(subOnlyHand.code, 2, subOnlyHand.stderr);
+  assert.match(subOnlyHand.stderr, /refused: egress/);
+
+  const ctrl = await f.run(args());
+  assert.equal(ctrl.code, 0, ctrl.stderr);
+}));
+
+test('F3: unreadable dotenv file refused with exit 13 reason', (t) => {
+  if (typeof process.getuid === 'function' && process.getuid() === 0) {
+    t.skip('chmod 000 is readable by root');
+    return;
+  }
+  return withFixture({}, async (f) => {
+    const envFile = join(f.dir, '.claude', 'himmel', '.env');
+    chmodSync(envFile, 0o000);
+    try {
+      const hit = await f.run(args());
+      assert.equal(hit.code, 2, hit.stderr);
+      assert.match(hit.stderr, /refused: egress: dotenv is unreadable/);
+    } finally {
+      chmodSync(envFile, 0o600);
+    }
+    const ctrl = await f.run(args());
+    assert.equal(ctrl.code, 0, ctrl.stderr);
+  });
+});
+
+test('F3: marker root followed by backslash-n escape refused', () => withFixture({}, async (f) => {
+  const salusRoot = join(f.dir, 'f3-salus-root');
+  const profRoot = join(f.dir, 'f3-prof-root');
+  mkdirSync(salusRoot, { recursive: true });
+  mkdirSync(profRoot, { recursive: true });
+  writeFileSync(join(salusRoot, '.salus'), '');
+  writeFileSync(join(profRoot, '.salus-profile'), '');
+
+  const hitSalus = await f.run(['-p', `see ${salusRoot}\\nfoo`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(hitSalus.code, 2, hitSalus.stderr);
+  assert.match(hitSalus.stderr, /refused: egress denied \(payload path\): salus/);
+
+  const hitProf = await f.run(['-p', `see ${profRoot}\\nfoo`, '--model', MODEL, '--max-budget-usd', '0.01', '--corpus', 'himmel-code', '--purpose', 'inference']);
+  assert.equal(hitProf.code, 2, hitProf.stderr);
+  assert.match(hitProf.stderr, /refused: egress denied \(payload path\): salus/);
+
+  const ctrl = await f.run(args());
+  assert.equal(ctrl.code, 0, ctrl.stderr);
 }));
