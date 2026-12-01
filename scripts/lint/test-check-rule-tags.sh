@@ -129,7 +129,7 @@ if [ "$RC" -eq 1 ] && has "no-such"; then pass "comma list with an unknown name 
 
 put multi-empty.md '- Trailing comma. [enforced: block-alpha, ]'
 run "$T/multi-empty.md"
-if [ "$RC" -eq 1 ]; then pass "comma list with an empty name -> 1"; else fail "multi-empty exit $RC: $OUT"; fi
+if [ "$RC" -eq 1 ] && has "empty name"; then pass "comma list with an empty name -> 1"; else fail "multi-empty exit $RC: $OUT"; fi
 
 run "$T/nope.md"
 if [ "$RC" -eq 2 ]; then pass "missing file -> 2"; else fail "missing file exit $RC"; fi
