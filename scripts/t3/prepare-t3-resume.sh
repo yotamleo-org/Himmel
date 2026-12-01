@@ -150,21 +150,30 @@ def validate_items(data, thread):
 
 
 def record_export(artifact, snapshot, source, pin, pack_writer=None):
-    # Keep the caller's export path in metadata for later hop-brief read/verify.
-    # Only metadata lines can start with these prefixes.
+    # Match the writer's records in LF-delimited lines. Carried message text
+    # can contain other Unicode separators and must remain in its original line.
     content = artifact.read_text()
     if pack_writer:
         content = pack_writer["unfold"](content)
-    lines = []
-    for line in content.splitlines(keepends=True):
-        if line.startswith("source: "):
-            line = line.replace(f"session {snapshot.name} ", f"session {pin[0]} ", 1)
-            line = line.replace(f"transcript {snapshot} ", f"transcript {source} ", 1)
-            line += f"export-sha256: {pin[0]}\nexport-size-bytes: {pin[1]}\n"
-        elif line.startswith("read: "):
-            line = line.replace(f"transcript {snapshot} ", f"transcript {source} ", 1)
-        lines.append(line)
-    content = "".join(lines)
+    lines = content.split("\n")
+    old_transcript = f"transcript {snapshot} "
+    new_transcript = f"transcript {source} "
+    source_prefix = (f"source: pack {old_transcript}row " if pack_writer else
+                     f"source: session {snapshot.name} {old_transcript}head ")
+    source_index = next((index for index, line in enumerate(lines) if line.startswith(source_prefix)), None)
+    if source_index is None:
+        refuse(1, "hop-brief artifact has no matching source record")
+    source_record = lines[source_index].replace(old_transcript, new_transcript, 1)
+    if not pack_writer:
+        source_record = source_record.replace(f"session {snapshot.name} ", f"session {pin[0]} ", 1)
+        read_index = next((index for index, line in enumerate(lines)
+                           if line.startswith("read: python3 -I ") and
+                           line.endswith(f"--{old_transcript}--id <item id>")), None)
+        if read_index is None:
+            refuse(1, "hop-brief artifact has no matching read record")
+        lines[read_index] = lines[read_index].replace(old_transcript, new_transcript, 1)
+    lines[source_index] = f"{source_record}\nexport-sha256: {pin[0]}\nexport-size-bytes: {pin[1]}"
+    content = "\n".join(lines)
     if pack_writer:
         try:
             content = pack_writer["fold_and_cap"](content)
@@ -225,11 +234,11 @@ def prepare(handover, root, args):
         common = ["--transcript", str(read_from), "--deadline", args.deadline]
         hop(handover, ["pack" if packing else "write", *common, "--doc", str(doc),
                        "--worktree", worktree, "--out", str(staged), *pack_args], descriptors)
-        verify_args = pack_args if packing else ["--fresh", "--worktree", worktree]
-        hop(handover, ["verify", "--pack" if packing else "--brief", str(staged), *common, *verify_args], descriptors)
         if descriptors:
             pack_writer = runpy.run_path(str(handover / "hop-brief.py")) if packing else None
             record_export(staged, read_from, tr, pin, pack_writer)
+        verify_args = pack_args if packing else ["--fresh", "--worktree", worktree]
+        hop(handover, ["verify", "--pack" if packing else "--brief", str(staged), *common, *verify_args], descriptors)
         if checkpoint(doc, worktree) != sha:
             refuse(12, "worker HEAD moved while preparing the artifact")
         if worker_generation(handover, doc) != generation:
