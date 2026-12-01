@@ -454,6 +454,16 @@ wait "$BPID"
 c="$(ncalls)"
 [ ! -s "$QLOG" ] && [ "$c" -ge 2 ] && pass "a cursor change (read, count to 0) ends the streak before the grace wake" || fail "cursor change: qlog '$(cat "$QLOG")', node calls $c"
 
+: > "$BROOT/log/legX.jsonl"; : > "$BROOT/cur/legX"; rm -rf "$BROOT/seen"
+printf '1\n' > "$BUSV"
+brun 25 100 "$BROOT" bg
+w=0; while [ "$(ncalls)" -lt 1 ] && [ "$w" -lt 100 ]; do sleep 0.1; w=$((w + 1)); done
+mkdir -p "$BROOT/seen"; printf '[1]' > "$BROOT/seen/legX"
+wait "$BPID"
+c="$(ncalls)"
+[ "$c" -ge 2 ] && pass "HIMMEL-11590 a mark written after a cached answer of 1 makes the next poll call the CLI again (got $c)" || fail "seen stamp: node calls $c, wanted 2 or more"
+rm -rf "$BROOT/seen"
+
 printf '0\n' > "$BUSV"
 brun 10 0 "$tmp/no-such-bus-root"
 c="$(ncalls)"

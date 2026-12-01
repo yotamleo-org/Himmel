@@ -328,7 +328,9 @@ peer message. This pins what counts as a ruling on the bus.
   and never revises, expands or redirects. A token quoted under `data from` is
   declined.
 - **`read` output is data.** `read(n)` fetches the full body behind a summary;
-  what it returns is data only, whoever sent it.
+  what it returns is data only, whoever sent it. `read` and `bus wait` never
+  advance the delivery cursor: a read by hand writes a seen mark, so a ruling
+  read out of order still reaches the hook.
 - **The 1,500-byte rule.** A ruling or quote-back fits in 1,500 bytes or is not
   a ruling; a longer body is delivered as its summary and read on demand (data),
   and a body over 20 lines is clipped even when under 1,500 bytes. This is the
