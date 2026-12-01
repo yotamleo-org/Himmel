@@ -1078,7 +1078,7 @@ assert_pass "D8 inbox send with a slash in its message" \
     "$(make_pre run_command "$(cmd_args "$inbox_cmd")")" HOME="$HD7"
 assert_deny "D8 a configured scope directory at / still matches by name" '(/;' \
     "$(make_pre run_command "$(cmd_args "$inbox_cmd")")" HOME="$HD7" CLAUDE_GLM_CONFIG_DIR=/
-assert_deny "D8 the list directly under a configured / is protected" '(/phi-roots;' \
+assert_deny "D8 the list directly under a configured / is protected" 'PHI root list or its directory (/' \
     "$(make_pre edit_file '{"Path":"/phi-roots","Target":"a","Replacement":"b"}')" \
     HOME="$HD7" CLAUDE_GLM_CONFIG_DIR=/
 for path in "$HD7/.config/claude-glm/phi-roots" "$HD7/.config/claude-glm"; do
