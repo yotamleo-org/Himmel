@@ -165,6 +165,20 @@ run
 check "I3 a changed file exits 2" "$RC" 2
 check "I3 the changed file is not rewritten" "$(jq -S . "$H/.claude/settings.json")" "$(jq -S . "$T/claude-before.json")"
 check "I3 no later file is rewritten" "$(jq -r '.permissions.allow | index("Bash(kill:*)") != null' "$H/.claude-codex/settings.json")" true
+
+echo "== I3: a file swapped for a symlink between read and write is refused =="
+plant
+cp "$H/.claude/settings.json" "$T/swap-target.json" || exit 1
+swap_before="$(cksum < "$T/swap-target.json")" || exit 1
+: > "$T/swap-once"
+# shellcheck disable=SC2016 # the shim's own $@ and $rc expand when the shim runs
+printf '#!/usr/bin/env bash\n%q "$@"; rc=$?\nif [ -f %q ]; then rm -f %q %q; ln -s %q %q; fi\nexit $rc\n' \
+    "$real_jq" "$T/swap-once" "$T/swap-once" "$H/.claude/settings.json" "$T/swap-target.json" "$H/.claude/settings.json" > "$SHIM/jq"
+chmod +x "$SHIM/jq"
+run
+check "I3 a file swapped for a symlink exits 2" "$RC" 2
+check "I3 the swapped-in symlink is not replaced" "$(readlink "$H/.claude/settings.json")" "$T/swap-target.json"
+check "I3 the symlink's target is not rewritten" "$(cksum < "$T/swap-target.json")" "$swap_before"
 SHIM=""
 
 echo "== I4: refusals change nothing =="
