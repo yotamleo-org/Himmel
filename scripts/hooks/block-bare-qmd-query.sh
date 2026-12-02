@@ -2040,7 +2040,7 @@ DENY
         cat >&2 <<DENY
 block-bare-qmd-query: a word in this command's program position is a command substitution, a glob, a variable bound at run time or a function, so the guard cannot rule out that it runs a qmd search; it is refused (it is not necessarily a bare qmd call).
 
-Run the substituted command in its own call, then write its printed values into the next command literally. A real qmd search runs under the group deadline:
+Spell the program out in the command: run a substitution in its own call and write its printed value in, or write the literal name a glob, a variable or a function stands for. A real qmd search runs under the group deadline:
     bash $bounded query -c <collection> "<question>"
 
 Bypass (deliberate, session-sticky): launch with QMD_UNBOUNDED_OK=1.
