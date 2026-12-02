@@ -16,7 +16,7 @@ for k in $(seq 1 "$PARTS"); do
   CLAUDE_API_TEST_PART="$k/$PARTS" node --test "$REPO/scripts/api-lane/claude-api.test.mjs" >"$LOGS/part$k.log" 2>&1 &
   pids+=("$!")
 done
-node --test "$REPO/scripts/api-lane/judge-call.test.mjs" "$REPO/scripts/api-lane/station-fallback.test.mjs" "$REPO/scripts/api-lane/bulk-call.test.mjs" "$REPO/scripts/api-lane/shift-spend.test.mjs" "$REPO/scripts/api-lane/openai-api.test.mjs" "$REPO/scripts/api-lane/gemini-api.test.mjs" >"$LOGS/rest.log" 2>&1 &
+node --test --test-concurrency=2 "$REPO/scripts/api-lane/judge-call.test.mjs" "$REPO/scripts/api-lane/station-fallback.test.mjs" "$REPO/scripts/api-lane/bulk-call.test.mjs" "$REPO/scripts/api-lane/shift-spend.test.mjs" "$REPO/scripts/api-lane/openai-api.test.mjs" "$REPO/scripts/api-lane/gemini-api.test.mjs" >"$LOGS/rest.log" 2>&1 &
 pids+=("$!")
 show() {
   for k in $(seq 1 "$PARTS"); do echo "== claude-api.test.mjs part $k/$PARTS"; cat "$LOGS/part$k.log"; done
