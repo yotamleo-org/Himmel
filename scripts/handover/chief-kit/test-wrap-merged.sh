@@ -497,6 +497,25 @@ printf 'focus-version: v1.1.3\n' >> "$CHIEF"
 WM_FOCUS="$W/bin/focus-hang" WM_FOCUS_TIMEOUT=1 run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
 check "26b: a hung focus refresh never fails the wrap" "$rc" 0
 contains "26b: it is cut at the timeout" "$out" "focus=FAILED:timeout"
+cat > "$W/bin/focus-tmo" <<'EOS'
+#!/usr/bin/env bash
+tr '\0' ' ' < "/proc/$PPID/cmdline" | awk '{print $4}' > "$WM_TMO_OUT"
+echo focus=ok
+EOS
+chmod +x "$W/bin/focus-tmo"
+focus_default="$(sed -n 's/^BUDGET="${FOCUS_REFRESH_BUDGET:-\([0-9][0-9]*\)}"$/\1/p' "$HERE/focus-refresh.sh")"
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+WM_TMO_OUT="$W/tmo-default" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b2: the outer timeout default is the refresh's own budget plus 30 s" "$(cat "$W/tmo-default")" "$((focus_default + 30))"
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+FOCUS_REFRESH_BUDGET=100 WM_TMO_OUT="$W/tmo-budget" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b2: a set FOCUS_REFRESH_BUDGET moves the outer timeout with it" "$(cat "$W/tmo-budget")" 130
+fixture
+printf 'focus-version: v1.1.3\n' >> "$CHIEF"
+FOCUS_REFRESH_BUDGET=100 WM_FOCUS_TIMEOUT=77 WM_TMO_OUT="$W/tmo-over" WM_FOCUS="$W/bin/focus-tmo" run --doc "$CHIEF" --fleet "$MANIFEST" "$WORKER"
+check "26b2: WM_FOCUS_TIMEOUT still overrides" "$(cat "$W/tmo-over")" 77
 # 26c. focus-version: auto, or no line beside a release: line, hands the page to focus-refresh
 for opt in 'focus-version: auto' ''; do
     fixture
