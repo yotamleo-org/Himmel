@@ -146,7 +146,7 @@
 #    own, or a symlink) and every lock operation would then happen inside a
 #    directory this process does not control. It prefers $XDG_RUNTIME_DIR
 #    (per-user 0700 on systemd hosts already) and otherwise falls back to a
-#    uid-qualified path under ${TMPDIR:-/tmp}, created 0700; the resulting
+#    uid-qualified path under the himmel home locks folder, created 0700; the resulting
 #    root - and an explicit HEADED_ARM_LOCK_DIR override, identically - is
 #    then VALIDATED (not a symlink, owned by this user, not group/world-
 #    writable) before anything is claimed inside it. See the validation block
@@ -215,7 +215,7 @@
 # name so a suite can shim them on PATH; HEADED_ARM_REPO overrides the repo
 # root this otherwise derives from its own location; HEADED_ARM_LOCK_DIR
 # overrides the durable per-name claim-lock root (default: $XDG_RUNTIME_DIR
-# if set, else a uid-qualified path under ${TMPDIR:-/tmp} - see the lock-root
+# if set, else a uid-qualified path under the himmel home locks folder - see the lock-root
 # note above) so a suite can point it at a throwaway directory - the override
 # is validated exactly like the default is, never a way around that check;
 # HEADED_ARM_STALE_HOOK (a no-op by default) is invoked right after a lock
@@ -1389,7 +1389,7 @@ STALE_LOCK_SECS=120
 #
 # Fixed: prefer $XDG_RUNTIME_DIR (already a per-user 0700 directory on
 # systemd hosts - exactly the property wanted) when it is set; otherwise
-# fall back to a uid-qualified path under ${TMPDIR:-/tmp}, created 0700.
+# fall back to a uid-qualified path under the himmel home locks folder, created 0700.
 # HEADED_ARM_LOCK_DIR stays an explicit override, but the SAME validation
 # below applies to it too, so a test seam cannot become the one
 # unvalidated path.
@@ -1398,7 +1398,13 @@ if [ -n "${HEADED_ARM_LOCK_DIR:-}" ]; then
 elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then
     LOCKDIR="$XDG_RUNTIME_DIR/himmel-headed-arm-locks"
 else
-    LOCKDIR="${TMPDIR:-/tmp}/himmel-headed-arm-locks.$(id -u)"
+    _lock_tmp_lib="$(cd "$(dirname "$0")" && pwd)/../lib/himmel-tmp.sh"
+    # shellcheck source=../lib/himmel-tmp.sh
+    if ! { [ -r "$_lock_tmp_lib" ] && . "$_lock_tmp_lib" && _lock_home="$(himmel_tmp_home_root)"; }; then
+        echo "headed-arm: cannot resolve the claim-lock root (XDG_RUNTIME_DIR is unset and $_lock_tmp_lib gave no home folder) - refusing to silently skip a launch that was never actually claimed" >&2
+        exit 5
+    fi
+    LOCKDIR="$_lock_home/locks/himmel-headed-arm-locks.$(id -u)"
 fi
 # Resolved to absolute the SAME way $LOG was above ($_here
 # prefix, no `cd`) and for the same reason - the post-launch `rm -rf
