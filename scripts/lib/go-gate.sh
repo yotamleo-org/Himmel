@@ -444,9 +444,9 @@ go_verdict_route_id() {
 go_check_verdict_route() {
     local route header session
     header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
-    case "$4" in
-        lane-pr[1-9]*) if grep -qx 'lane-rubric: R1-R4' <<< "$header"; then return 0; fi ;;
-    esac
+    if [[ $4 =~ ^lane-pr[1-9][0-9]*$ ]] && grep -qx 'lane-rubric: R1-R4' <<< "$header"; then
+        return 0
+    fi
     if ! route=$(go_verdict_route_id "$1"); then
         printf 'the signed verdict route id is malformed or ambiguous.\n'
         return 2

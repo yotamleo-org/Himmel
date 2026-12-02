@@ -207,6 +207,11 @@ vsign j77 "$LANE_ROOT/$VSCOPE/verdicts/j77/lane.md" || exit 1
 rc=0; out=$(lane_trust j77 2>&1) || rc=$?
 check "lane record control: the same record under a judge qid still has its route checked" "$rc" 2
 contains "lane record control: the refusal is the route check" "$out" "judge route refused"
+mkdir -p "$LANE_ROOT/$VSCOPE/verdicts/lane-pr77x"
+sed '/^mac: /d; s/^# VERDICT lane-pr77 - lane$/# VERDICT lane-pr77x - lane/' "$LANE_DIR/lane.md" > "$LANE_ROOT/$VSCOPE/verdicts/lane-pr77x/lane.md"
+vsign lane-pr77x "$LANE_ROOT/$VSCOPE/verdicts/lane-pr77x/lane.md" || exit 1
+rc=0; out=$(lane_trust lane-pr77x 2>&1) || rc=$?
+check "lane record control: a lane-pr qid with a non-digit suffix still has its route checked" "$rc" 2
 
 # --- 2a. CHIEF_SESSION_NAME is the by= name; the retired console session-name variable is ignored
 ROOT2A="$tmp/root2a"; mkdir -p "$ROOT2A"
