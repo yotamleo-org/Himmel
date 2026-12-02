@@ -164,6 +164,9 @@ wt_finish() {
 wt_alive() { if kill -0 "$wp" 2>/dev/null; then echo yes; else echo no; fi; }
 wt_has() { case "$3" in *"$2"*) pass "$1" ;; *) fail "$1 (no '$2' in '$3')" ;; esac; }
 wt_lacks() { case "$3" in *"$2"*) fail "$1 ('$2' in '$3')" ;; *) pass "$1" ;; esac; }
+wt_after() {
+    if printf '%s\n' "$4" | awk -v h="$2" -v l="$3" '$0 == h { seen = 1; next } seen && index($0, l) == 1 { ok = 1 } END { exit !ok }'; then pass "$1"; else fail "$1 ('$3' not after the line '$2' in '$4')"; fi
+}
 DIGEST_ROW=$'HIMMEL-1\tR1-1\tno operator needed\t0\t\t'
 ASK_ROW=$'HIMMEL-2\tR1-2\toperator must decide\t1\tground\tremedy'
 DIGEST_LINE='rm-refused-digest 1 new: HIMMEL-1@R1-1'
@@ -174,8 +177,7 @@ check 'RR1 a digest-only refusal does not wake the waiter' yes "$(wt_alive)"
 wt_has 'RR1 the digest line is in the ride buffer' "$DIGEST_LINE" "$(cat "$WTI.wait.housekeeping" 2>/dev/null)"
 printf 'telegram line\n' >> "$WTI"
 if wt_finish; then
-    wt_has 'RR2 the next real wake carries the digest in the look-only block' 'look-only since last wake:' "$WT_OUT"
-    wt_has 'RR2 the digest line rides it' "$DIGEST_LINE" "$WT_OUT"
+    wt_after 'RR2 the next real wake carries the digest under the look-only header' 'look-only since last wake:' "$DIGEST_LINE" "$WT_OUT"
     wt_lacks 'RR2 no WAKE rm-refused-digest line of its own' 'WAKE rm-refused-digest' "$WT_OUT"
 else fail 'RR2: no wake after the telegram line'; fi
 
@@ -183,7 +185,7 @@ wt_reset; printf '%s\n%s\n' "$ASK_ROW" "$DIGEST_ROW" > "$WT/state/rm-refused-chi
 wt_start
 if wt_finish; then
     wt_has 'RR3 control: an operator-asked refusal still wakes at once' 'WAKE rm-refused HIMMEL-2@R1-2' "$WT_OUT"
-    wt_has 'RR3 control: the digest rides that wake in the look-only block' "$DIGEST_LINE" "$WT_OUT"
+    wt_after 'RR3 control: the digest rides that wake under the look-only header' 'look-only since last wake:' "$DIGEST_LINE" "$WT_OUT"
     wt_lacks 'RR3 control: the digest has no wake line of its own' 'WAKE rm-refused-digest' "$WT_OUT"
 else fail 'RR3 control: no wake for an operator-asked refusal'; fi
 
