@@ -1532,10 +1532,12 @@ else
 fi
 chmod 755 "$pdir"
 rm -rf "$pdir"; mkdir -p "$pdir"; printf 'qid: w4b\npr: 501\nhead: %s\ndispatched-at: soon\ndispatched-epoch: 1\nspec: /s.json\n' "$SHA_A" > "$pdir/501.$SHA_A.w4b"
-wv w4b GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
+rc=0; wv w4b GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+check "W4: the w4b verdict is written" "$rc" 0
 check "W4: a marker with no valid dispatched-at is never taken as answered" "$(mark "501.$SHA_A.w4b")" kept
 rm -rf "$pdir"; mkdir -p "$pdir"; printf 'qid: w4c\npr: 501\nhead: %s\ndispatched-at: \ndispatched-epoch: 1\nspec: /s.json\n' "$SHA_A" > "$pdir/501.$SHA_A.w4c"
-wv w4c GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1
+rc=0; wv w4c GO "$SHA_A" --evidence-file "$ev" >/dev/null 2>&1 || rc=$?
+check "W4b: the w4c verdict is written" "$rc" 0
 check "W4b: a marker with an empty dispatched-at is never taken as answered" "$(mark "501.$SHA_A.w4c")" kept
 rm -rf "$pdir"; wpend lane-pr502 502 "$SHA_A"; wpend w5r 501 "$SHA_A"
 rc=0; WV_NOPR="--pr 502" wv lane-pr502 GO "$SHA_A" --evidence-file "$ev" --lane >/dev/null 2>&1 || rc=$?

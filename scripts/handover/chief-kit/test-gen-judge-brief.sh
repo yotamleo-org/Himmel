@@ -728,7 +728,9 @@ else fail "marker G1 rc=$dj_rc at=$gat epoch=$gep ls=$(ls -A "$GPEND" 2>&1): $gm
 has "marker G1: stderr names the marker it wrote" "$(cat "$WORK/dj.err")" "pending marker $GMARK written"
 mutate zpr 'd["pr"] = "02599"'
 rm -rf "$GPEND"; dj zpr
-[ "$dj_rc" = 0 ] && [ -f "$GMARK" ] && pass "marker G1: a zero-prefixed pr is marked under its canonical number" || fail "marker G1 zero-prefixed pr rc=$dj_rc: $(ls -A "$GPEND" 2>&1)"
+gm="$(cat "$GMARK" 2>/dev/null)"  # read-sink-ok: the marker this suite's own generator run wrote under its $WORK sandbox
+if [ "$dj_rc" = 0 ] && printf '%s\n' "$gm" | grep -qx 'pr: 2599'; then pass "marker G1: a zero-prefixed pr is marked under its canonical number, name and body"
+else fail "marker G1 zero-prefixed pr rc=$dj_rc: $gm $(ls -A "$GPEND" 2>&1)"; fi
 rm -rf "$GPEND"; djnp spec
 [ "$dj_rc" = 0 ] && [ ! -e "$GPEND" ] && pass "marker G2: --no-persist writes no marker" || fail "marker G2 no-persist rc=$dj_rc: $(ls -A "$GPEND" 2>&1)"
 dj nohead
