@@ -396,6 +396,9 @@ glued_live "a service-account ya29 token after a sequential ya29 fixture and a d
 glued_live "a service-account ya29 token glued after a sequential AIzaSy fixture is named" s36 "AIza""Sy${B62:0:33}$g_sa" "$(g_masked "$g_sa")"
 glued_live "a real ya29 token followed by a sequential GitHub fixture is named" s37 "$g_real$seq_gh" "$(g_masked "$g_real")"
 glued_live "a service-account ya29 token followed by a sequential GitHub fixture is named" s38 "$g_sa$seq_gh" "$(g_masked "$g_sa")"
+glued_live "a real ya29 token followed by a GitHub fine-grained fixture is named" s41 "$g_real""github""_pat_$(rep A 82)" "$(g_masked "$g_real")"
+inner_gh="ya29"".a0x""ghp""_${pat_body:0:36}-${pat_body:0:60}"
+glued_live "a real ya29 body holding a GitHub-shaped run in its first 20 chars is not cut short" s42 "$inner_gh" "$(g_masked "$inner_gh")"
 n=0
 for sep in "" '"' ' ' '=' $'\n'; do
     n=$((n + 1))
