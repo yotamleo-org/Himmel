@@ -662,10 +662,11 @@ eq "request: --path with --paired exits 2 with a message naming both flags and t
   "$rc:$(grep -c -E -- '--path.*--paired' "$TMP/rq-pathpaired.txt"):$(called)" "2:1:never"
 fixed_launcher pfmiss "{\"path\":\"hermes\",\"provider\":\"$CODEX_PROVIDER\",\"profile\":\"himmel_agent\",\"profile_passed\":\"default\",\"effort\":\"$CODEX_EFFORT\"}"
 prun pfmiss rq-pfmiss --critics codex; rc=$?
+pf_called="$(called)"
 fixed_launcher pfhold "{\"path\":\"hermes\",\"provider\":\"$CODEX_PROVIDER\",\"profile\":\"himmel_agent\",\"profile_passed\":\"himmel_agent\",\"effort\":\"$CODEX_EFFORT\"}"
 prun pfhold rq-pfhold --critics codex; rc2=$?
 eq "request: HIMMEL-12100 an answer that asks profile himmel_agent and passes default exits 2 with 'no panel call made' and the stub panel is never called; one that passes the asked profile is accepted" \
-  "$rc:$(grep -c -E 'himmel_agent.*pass default.*no panel call made' "$TMP/rq-pfmiss.txt"):$rc2" "2:1:0"
+  "$rc:$(grep -c -E 'himmel_agent.*pass default.*no panel call made' "$TMP/rq-pfmiss.txt"):$pf_called:$rc2" "2:1:never:0"
 mkdir -p "$TMP/hh-none" "$TMP/hh-has/profiles/himmel_agent"
 HERMES_HOME="$TMP/hh-none" prun realcfp rq-pfreal-miss --critics codex; rc=$?
 eq "request: HIMMEL-12100 the real launcher with the himmel_agent profile absent from the hermes home is refused with exit 2 before the stub panel is called" \
