@@ -12,7 +12,6 @@
 #   - the verdict file or the read file is missing, or the verdict file's last line is no verdict;
 #   - the verdict file holds a `<task-notification>` block lacking a `<tool-use-id>` or an `<output-file>`
 #     (a pasted completion notice, not the critic's return; the refusal names the cause);
-#   - the verdict file holds a malformed READ line (the refusal names the file, the line number and the line);
 #   - the verdict file does not itself quote the sha (the critic's return is the proof of what it read);
 #   - the read file on disk no longer hashes to the quoted sha (it changed since the critic read it);
 #   - the verdict file already seals that same file. A critic that read several files (the spec and its
