@@ -28,6 +28,10 @@ WORK="$(cd "$WORK" && pwd -P)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 export HOME="$WORK/home-top"; mkdir -p "$HOME" "$WORK/handovers" "$WORK/h" "$WORK/hr"
 unset HIMMEL_CONSOLE_LEG HIMMEL_CONSOLE_RELAY
+mf() {
+    [ -e "$1" ] || [ -L "$1" ] || { mkdir -p "$(dirname "$1")" && bash "$HERE/fleet-manifest.sh" control init "$1" --target 4 >/dev/null 2>&1; }
+    printf '%s' "$1"
+}
 arm_manifest() {
     local m="$1/chief.fleet.json"
     [ -f "$m" ] || { bash "$HERE/fleet-manifest.sh" control init "$m" --target 4 && bash "$HERE/fleet-manifest.sh" control set "$m" --mode active --expect-gen 1; } >/dev/null 2>&1
@@ -141,7 +145,7 @@ EOF
 
 run() { python3 "$SUT" "$WORK/workers.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$BUCKET" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$WORK/w" --deadline 1791475000 "$@"; }
 
-out="$(run --manifest "$BUCKET/fleet.json" 2>&1)"; rc=$?
+out="$(run --manifest "$(mf "$BUCKET/fleet.json")" 2>&1)"; rc=$?
 [ "$rc" = 0 ] && pass "a valid workers file generates (rc 0)" || fail "rc=$rc: $out"
 D1="$BUCKET/HIMMEL-9001-N901-plain-fix-2026-10-08.md"
 D2="$BUCKET/HIMMEL-9002-N902-hook-fix-2026-10-08.md"
@@ -318,7 +322,7 @@ cp -R "$REPO_ROOT/scripts/lib" "$R7811/scripts/lib"
 cp "$HERE/fleet-manifest.sh" "$R7811/scripts/handover/chief-kit/fleet-manifest.sh"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$WORK/arm7811.log" > "$R7811/scripts/handover/chief-kit/headed-arm-worker.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$WORK/bin7811/sleep"; chmod +x "$WORK/bin7811/sleep"
-python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b7811" --repo "$R7811" --handover-root "$WORK/h" --no-worktree --manifest "$WORK/b7811/f7811.fleet.json" >/dev/null 2>&1
+python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b7811" --repo "$R7811" --handover-root "$WORK/h" --no-worktree --manifest "$(mf "$WORK/b7811/f7811.fleet.json")" >/dev/null 2>&1
 PATH="$WORK/bin7811:$PATH" bash "$WORK/b7811/launch-N901.sh" >/dev/null 2>&1; rc7811=$?
 [ "$rc7811" -eq 0 ] && pass "the generated launcher exits 0" || fail "the generated launcher exited $rc7811"
 d7811="$(find "$WORK/b7811" -maxdepth 1 -name "$KP-9001-N901-plain-fix-*.md" 2>/dev/null | head -n1)"
@@ -334,7 +338,7 @@ R7811f="$WORK/repo7811f"; mkdir -p "$R7811f/scripts/handover/chief-kit"
 cp -R "$REPO_ROOT/scripts/lib" "$R7811f/scripts/lib"
 printf '#!/usr/bin/env bash\nexit 1\n' > "$R7811f/scripts/handover/chief-kit/fleet-manifest.sh"
 printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s"\n' "$WORK/arm7811f.log" > "$R7811f/scripts/handover/chief-kit/headed-arm-worker.sh"
-python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b7811f" --repo "$R7811f" --handover-root "$WORK/h" --no-worktree --manifest "$WORK/b7811f/f7811f.fleet.json" >/dev/null 2>&1
+python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b7811f" --repo "$R7811f" --handover-root "$WORK/h" --no-worktree --manifest "$(mf "$WORK/b7811f/f7811f.fleet.json")" >/dev/null 2>&1
 has "the launcher for the failed-add check carries the manifest add" "$(cat "$WORK/b7811f/launch-N901.sh" 2>/dev/null)" "fleet-manifest.sh"
 PATH="$WORK/bin7811:$PATH" bash "$WORK/b7811f/launch-N901.sh" >/dev/null 2>&1; rc7811f=$?
 [ "$rc7811f" -ne 0 ] && pass "a failed manifest add makes the launcher exit non-zero" || fail "launcher exited 0 after a failed manifest add"
@@ -429,12 +433,12 @@ python3 "$SUT" "$WORK/lbl6.json" --base 4ccb59d --chief BZ --bucket "$WORK/bt-lb
 
 # A per-worker lane key is carried through and validated.
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["lane"]="claudex"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/lane-ok.json"
-lout="$(python3 "$SUT" "$WORK/lane-ok.json" --base 4ccb59d --chief BZ --bucket "$WORK/b5" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --manifest "$WORK/b5/f5.json" 2>&1)"
+lout="$(python3 "$SUT" "$WORK/lane-ok.json" --base 4ccb59d --chief BZ --bucket "$WORK/b5" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --manifest "$(mf "$WORK/b5/f5.json")" 2>&1)"
 has "a worker's lane key is printed as --lane" "$lout" "--lane claudex"
 # The launcher itself carries the lane, so a claudex worker needs no hand edit that breaks the sidecar sha.
 has "a claudex worker's launcher passes --lane claudex" "$(cat "$WORK/b5/launch-N901.sh")" "--lane claudex "
 has "and its sidecar sha matches the launcher bytes" "$(cat "$WORK/b5/f5.launchers.sha256" 2>/dev/null)" "$(sha_of "$WORK/b5/launch-N901.sh")  $WORK/b5/launch-N901.sh"
-python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b5n" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --manifest "$WORK/b5n/f5n.json" >/dev/null 2>&1; rc5n=$?
+python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket "$WORK/b5n" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --manifest "$(mf "$WORK/b5n/f5n.json")" >/dev/null 2>&1; rc5n=$?
 [ "$rc5n" -eq 0 ] && pass "a native worker's generation succeeds" || fail "native worker generation exited $rc5n"
 has "a native worker's launcher has an arm line to check" "$(grep 'headed-arm-worker.sh' "$WORK/b5n/launch-N901.sh" 2>/dev/null)" "headed-arm-worker.sh"
 lacks "a native worker's arm line has no --lane (its manifest add line carries --lane native)" "$(grep 'headed-arm-worker.sh' "$WORK/b5n/launch-N901.sh")" "--lane"
@@ -454,7 +458,7 @@ python3 "$SUT" "$WORK/lane-nl.json" --base 4ccb59d --chief BZ --bucket "$WORK/b8
 # an ab_arm key writes the brief ruling line, exports WORKER_SESSION_AUTOCOMPACT_AB in the launcher
 # and passes --arm on the printed manifest add line; a bad value is refused; no key changes nothing.
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["ab_arm"]="400k"; l[0]["profile"]="worker-docs"; json.dump(l[:1],open(sys.argv[2],"w"))' "$WORK/workers.json" "$WORK/ab-ok.json"
-about="$(python3 "$SUT" "$WORK/ab-ok.json" --base 4ccb59d --chief BZ --bucket "$WORK/b9" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --manifest "$WORK/b9/f9.json" 2>&1)"
+about="$(python3 "$SUT" "$WORK/ab-ok.json" --base 4ccb59d --chief BZ --bucket "$WORK/b9" --repo "$REPO" --handover-root "$WORK/h" --no-worktree --manifest "$(mf "$WORK/b9/f9.json")" 2>&1)"
 abdoc="$(cat "$WORK/b9/$KP-9001-N901-plain-fix-"*.md 2>/dev/null)"
 has "ab_arm 400k: the brief carries the ruling line" "$abdoc" "> **Context:** ab-400k — operator-ruling: the operator sanctioned this A/B arm"
 has "ab_arm 400k: the launcher exports WORKER_SESSION_AUTOCOMPACT_AB=400000" "$(cat "$WORK/b9/launch-N901.sh" 2>/dev/null)" "export WORKER_SESSION_AUTOCOMPACT_AB=400000"
@@ -946,7 +950,7 @@ launch_preface="$(sed -n 's#.*PREFACE:-\$HERE/../../../\(docs/handover/[a-z-]*\.
 # (the rows above stub the worktree step, so they skip the existing-worktree check)
 mkdir -p "$WORK/hr/tester" "$WORK/gitcwd"
 git -C "$WORK/gitcwd" init -q 2>/dev/null
-rc=0; (cd "$WORK/gitcwd" && USER_SLUG=tester python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket himmel --repo "$REPO" --handover-root "$WORK/hr" --no-worktree --manifest "$WORK/hr/tester/himmel/fb.json" >"$WORK/bb.out" 2>"$WORK/bb.err") || rc=$?
+rc=0; (cd "$WORK/gitcwd" && USER_SLUG=tester python3 "$SUT" "$WORK/workers.json" --base 4ccb59d --chief BZ --bucket himmel --repo "$REPO" --handover-root "$WORK/hr" --no-worktree --manifest "$(mf "$WORK/hr/tester/himmel/fb.json")" >"$WORK/bb.out" 2>"$WORK/bb.err") || rc=$?
 [ "$rc" = 0 ] && [ -f "$WORK/hr/tester/himmel/launch-N901.sh" ] && pass "a bare --bucket resolves to <handover-root>/<user>/<bucket>" || fail "bare bucket rc=$rc: $(cat "$WORK/bb.err")"
 [ ! -e "$WORK/gitcwd/himmel" ] && pass "and writes no stray dir under the cwd" || fail "stray himmel/ dir under the cwd"
 grep -q -- "$WORK/hr/tester/himmel/HIMMEL-9001-N901" "$WORK/hr/tester/himmel/launch-N901.sh" 2>/dev/null && pass "the launcher passes an absolute doc path" || fail "launcher doc path not absolute"
@@ -995,7 +999,7 @@ git worktree add -q "$PWD/.claude/worktrees/${1//\//+}" -b "$1"
 EOF
 ADP="$WORK/adapter"; git init -q "$ADP" && git -C "$ADP" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
 ADPBASE="$(git -C "$ADP" rev-parse HEAD)"
-rc=0; env -u GEN_BRIEFS_WORKTREE_CMD python3 "$KIT/scripts/handover/chief-kit/gen-briefs.py" "$WORK/workers.json" --base "$ADPBASE" --chief BZ --bucket "$WORK/hr/tester/adp" --repo "$ADP" --handover-root "$WORK/hr" --work-dir "$WORK/w" --deadline 1791475000 --manifest "$WORK/hr/tester/adp/adp.fleet.json" >"$WORK/adp.out" 2>"$WORK/adp.err" || rc=$?
+rc=0; env -u GEN_BRIEFS_WORKTREE_CMD python3 "$KIT/scripts/handover/chief-kit/gen-briefs.py" "$WORK/workers.json" --base "$ADPBASE" --chief BZ --bucket "$WORK/hr/tester/adp" --repo "$ADP" --handover-root "$WORK/hr" --work-dir "$WORK/w" --deadline 1791475000 --manifest "$(mf "$WORK/hr/tester/adp/adp.fleet.json")" >"$WORK/adp.out" 2>"$WORK/adp.err" || rc=$?
 [ "$rc" = 0 ] && pass "an adopted repo generates (rc 0)" || fail "adopted repo rc=$rc: $(cat "$WORK/adp.err") $(cat "$WORK/adp.out")"
 has "the adopter worktree is made by himmel's _new-worktree.sh run inside the adopter, without the install step" "$(cat "$WORK/adp-wt.log" 2>/dev/null)" "$ADP|fix/himmel-9001-plain-fix|--no-install"
 has "and so is the second worker's" "$(cat "$WORK/adp-wt.log" 2>/dev/null)" "$ADP|fix/himmel-9002-hook-fix|--no-install"
@@ -1091,7 +1095,7 @@ rc=0; python3 "$SUT" "$WORK/rm-ab.json" --base 4ccb59d --chief BZ --bucket "$WOR
 python3 -I -c 'import json,sys; l=json.load(open(sys.argv[1])); l[0]["release"]="r"*120; l[0]["state_dir"]=sys.argv[3]+"/"+"r"*120; json.dump(l,open(sys.argv[2],"w"))' "$WORK/rm.json" "$WORK/rm-long.json" "$WORK/hr/tester/himmel/release"
 rc=0; python3 "$SUT" "$WORK/rm-long.json" --base 4ccb59d --chief BZ --bucket "$WORK/rmb-long" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/hr" --work-dir "$WORK/w" --deadline 1791475000 >/dev/null 2>"$WORK/rm-long.err" || rc=$?
 [ "$rc" = 1 ] && grep -q '128' "$WORK/rm-long.err" && [ ! -e "$WORK/rmb-long/launch-N910.sh" ] && pass "9537 e: an rm worker whose name is over the bus limit is refused naming 128, nothing written" || fail "9537 e: rm over-limit rc=$rc: $(cat "$WORK/rm-long.err")"
-rmout="$(python3 "$SUT" "$WORK/rm.json" --base 4ccb59d --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/rmb" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/hr" --work-dir "$WORK/w" --deadline 1791475000 --manifest "$WORK/rmb/rmf.json" 2>&1)"; rc=$?
+rmout="$(python3 "$SUT" "$WORK/rm.json" --base 4ccb59d --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/rmb" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/hr" --work-dir "$WORK/w" --deadline 1791475000 --manifest "$(mf "$WORK/rmb/rmf.json")" 2>&1)"; rc=$?
 [ "$rc" = 0 ] && pass "an rm worker generates (rc 0)" || fail "rm rc=$rc: $rmout"
 RMD="$WORK/rmb/HIMMEL-9010-N910-rm-R1-2026-10-08.md"
 [ -f "$RMD" ] && [ -f "$WORK/rmb/launch-N910.sh" ] && pass "an rm worker writes <KEY>-<label>-rm-<R>-<date>.md and its launcher" || fail "rm files missing in $WORK/rmb"
@@ -1690,7 +1694,7 @@ mfo="$(HIMMEL_FLAG_STACKED_SERIES=1 python3 "$SUT" "$WORK/sr-mfout.json" --base 
 has "G5: the series refusal keeps the series reason" "$mfo" "series ledgers"
 [ -z "$(find "$WORK/sr-b-mfout" -type f -print -quit 2>/dev/null)" ] && pass "S2a: the manifest refusal writes no brief, launcher or ledger" || fail "S2a: the manifest refusal wrote $(find "$WORK/sr-b-mfout" -type f)"
 srmut mfin 'pass'
-mfi="$(HIMMEL_FLAG_STACKED_SERIES=1 python3 "$SUT" "$WORK/sr-mfin.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/sr-b-mfin" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$WORK/srw-mfin" --deadline 1791475000 --manifest "$WORK/sr-b-mfin/x.fleet.json" 2>&1)"; rc=$?
+mfi="$(HIMMEL_FLAG_STACKED_SERIES=1 python3 "$SUT" "$WORK/sr-mfin.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-10-08BZ-roadmap-chief --bucket "$WORK/sr-b-mfin" --date 2026-10-08 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$WORK/srw-mfin" --deadline 1791475000 --manifest "$(mf "$WORK/sr-b-mfin/x.fleet.json")" 2>&1)"; rc=$?
 [ "$rc" = 0 ] && [ -f "$WORK/sr-b-mfin/series/HIMMEL-9301-N931.json" ] && pass "S2a: a manifest in the bucket writes the ledger beside it (rc 0)" || fail "S2a: manifest in the bucket rc=$rc: $mfi"
 
 # a ledger that already exists is exit 4 from the verb: a refusal, not a traceback, and no brief
@@ -2141,7 +2145,7 @@ MIRROR_LOG="$WORK/mirror98.log" gen98 "$WORK/b98ok.json" "$WORK/bb98ok"; rc=$?
 { [ "$rc" = 0 ] && [ ! -s "$WORK/mirror98.log" ]; } && pass "9598 b: a ticket whose mirror row is complete runs no refresh" || fail "9598 b: rc=$rc, refresh log [$(cat "$WORK/mirror98.log")]"
 
 mk98 'w["keys"]=["HIMMEL-9801"]; w["slug"]="-".join(["wordy"]*30)' "$WORK/c101.json"
-gen98 "$WORK/c101.json" "$WORK/bc101" --manifest "$WORK/bc101/c101-fleet.json"; rc=$?
+gen98 "$WORK/c101.json" "$WORK/bc101" --manifest "$(mf "$WORK/bc101/c101-fleet.json")"; rc=$?
 [ "$rc" = 0 ] && pass "9537 a: a slug too long for the bus is trimmed, not refused" || fail "9537 a: rc=$rc: $(cat "$WORK/g98.err")"
 C101="$(find "$WORK/bc101" -name '*-N901-*.md' -print -quit 2>/dev/null)"; C101="$(basename "$C101" .md)"
 [ -n "$C101" ] && [ "${#C101}" -le 120 ] && pass "9537 a: the trimmed name and its -RESUME form fit the bus limit (${#C101} + 8 of 128)" || fail "9537 a: name [$C101] is ${#C101} characters"
@@ -2157,7 +2161,7 @@ C102="$(basename "$(find "$WORK/bc102" -name '*-N901-*.md' -print -quit 2>/dev/n
 BUSMAX_GB="$(sed -n 's/^BUS_NAME_MAX = \([0-9]*\)$/\1/p' "$SUT")"
 BUSMAX_STORE="$(sed -n 's/^export const SESSION_NAME = .*{0,\([0-9]*\)}\$\/;$/\1/p' "$HERE/../../../marketplace/plugins/himmel-bus/lib/store.mjs" | awk '{print $1+1}')"
 [ -n "$BUSMAX_GB" ] && [ "$BUSMAX_GB" = "$BUSMAX_STORE" ] && pass "9537 d: BUS_NAME_MAX is the bus validator's limit ($BUSMAX_STORE)" || fail "9537 d: BUS_NAME_MAX [$BUSMAX_GB] != store.mjs [$BUSMAX_STORE]"
-gen98 "$WORK/a98.json" "$WORK/bc104" --manifest "$WORK/bc104/c104-fleet.json"; rc=$?
+gen98 "$WORK/a98.json" "$WORK/bc104" --manifest "$(mf "$WORK/bc104/c104-fleet.json")"; rc=$?
 C104="$WORK/bc104/HIMMEL-9801-N901-plain-fix-2026-10-08.md"
 { [ "$rc" = 0 ] && [ -f "$C104" ]; } && pass "9537 c: a short slug keeps its name byte for byte" || fail "9537 c: rc=$rc"
 lacks "9537 c: a short slug prints no trim" "$(cat "$WORK/g98.out")" "trimmed"
@@ -2903,11 +2907,11 @@ g_run g1 "$WORK/gbr.json" "$G/b1" "$G/x.fleet.json" --no-worktree; g1rc=$?
 has "G1: the refusal says the manifest is not in the bucket" "$(cat "$G/g1.err")" "not in the bucket"
 has "G1: the refusal names the fleet runtime" "$(cat "$G/g1.err")" "fleet runtime"
 lacks "G1: the refusal does not call it a symlink" "$(cat "$G/g1.err")" "is a symlink"
-g_run g1c "$WORK/gbr.json" "$G/b1c" "$G/b1c/x.fleet.json" --no-worktree; g1crc=$?
+g_run g1c "$WORK/gbr.json" "$G/b1c" "$(mf "$G/b1c/x.fleet.json")" --no-worktree; g1crc=$?
 { [ "$g1crc" = 0 ] && grep -Fq -- "--fleet $G/b1c/x.fleet.json" "$G/b1c/launch-N901.sh" 2>/dev/null; } && pass "G1c: a manifest in the bucket generates and the launcher passes it" || fail "G1c: rc=$g1crc: $(cat "$G/g1c.err")"
 g_run g2 "$WORK/rm.json" "$G/b2" "$G/x2.fleet.json"; rc=$?
 { [ "$rc" = 1 ] && g_none g2 "$G/b2" "$G/x2.fleet.json" && grep -q 'not in the bucket' "$G/g2.err"; } && pass "G2: a release-manager worker's manifest outside the bucket is refused (rc 1), nothing written" || fail "G2: rc=$rc: $(cat "$G/g2.err")"
-g_run g2c "$WORK/rm.json" "$G/b2c" "$G/b2c/x.fleet.json"; rc=$?
+g_run g2c "$WORK/rm.json" "$G/b2c" "$(mf "$G/b2c/x.fleet.json")"; rc=$?
 { [ "$rc" = 0 ] && [ -f "$G/b2c/launch-N910.sh" ]; } && pass "G2c: a release-manager worker with its manifest in the bucket generates" || fail "G2c: rc=$rc: $(cat "$G/g2c.err")"
 mkdir -p "$G/b3" "$G/b3c"; printf '{"schema":1,"legs":[]}\n' > "$G/real3.fleet.json"
 ln -s "$G/real3.fleet.json" "$G/b3/x.fleet.json"; cp "$G/real3.fleet.json" "$G/b3c/x.fleet.json"
@@ -2922,7 +2926,7 @@ r="$(fr_resolve "$G/b1/$GS.md" "$G/x.fleet.json")"
 r="$(fr_resolve "$G/b3/$GS.md" "$G/b3/x.fleet.json")"
 { [ "$g3rc" = 1 ] && [ "$r" = "Refused symlink state" ]; } && pass "G4: the generator and the fleet runtime both refuse the G3 manifest" || fail "G4: G3 generator rc=$g3rc, runtime [$r]"
 r="$(fr_resolve "$G/b1c/$GS.md" "$G/b1c/x.fleet.json")"
-{ [ "$g1crc" = 0 ] && [ "$r" = "FileNotFoundError" ]; } && pass "G4c: the fleet runtime does not refuse the G1c manifest (it reads fleet-control.json next)" || fail "G4c: G1c generator rc=$g1crc, runtime [$r]"
+{ [ "$g1crc" = 0 ] && [ "$r" = "ok" ]; } && pass "G4c: the fleet runtime resolves the G1c manifest" || fail "G4c: G1c generator rc=$g1crc, runtime [$r]"
 
 REAL_SLEEP="$(command -v sleep)"
 LB="$WORK/l-bin"; LBR="$WORK/l-bin-setsid"; LST="$WORK/l-stubs"; mkdir -p "$LB" "$LBR" "$LST"
@@ -3108,7 +3112,7 @@ g9() {
     unset IFS
     o9="$(GEN_BRIEFS_NO_WT_CHECK=1 GEN_BRIEFS_MIRROR="${M9:-$P9/mirror}" TICKET_STATUS_STATE_DIR="${S9:-$P9/state}" GEN_BRIEFS_GIT_DIR="${GD9:-$P9/repo}" GEN_BRIEFS_MAIN_REF="${MR9:-origin/main}" \
         GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" GEN_BRIEFS_JIRA_CLI="$P9/jira.js" python3 "${SUT9:-$SUT}" "$c/w.json" --base "${BASE9:-4ccb59dd6de2eba962c75f136096cd7b721ae312}" \
-        --chief HIMMEL-nextleg-2026-11-29FU-recovery-chief --bucket "$c/b" --date 2026-11-29 --repo "${R9:-$REPO}" --handover-root "$WORK/handovers" --work-dir "$c/w" --deadline 1791475000 --no-worktree ${X9:+--manifest} ${X9:+"$X9"} 2>&1)"
+        --chief HIMMEL-nextleg-2026-11-29FU-recovery-chief --bucket "$c/b" --date 2026-11-29 --repo "${R9:-$REPO}" --handover-root "$WORK/handovers" --work-dir "$c/w" --deadline 1791475000 --no-worktree ${X9:+--manifest} ${X9:+"$(mf "$X9")"} 2>&1)"
     rc9=$?
 }
 ba() { printf '"brief_anyway":{"HIMMEL-%s":"%s"}' "$1" "$2"; }
@@ -3693,7 +3697,7 @@ lacks "9722 R15 grep: gen-briefs.py holds no ANSWER_KINDS and no hold-release fo
 
 mkdir -p "$P9/r10b/b/specs/plans"; printf '[%s,%s]\n' "$(w9 N7075 9662 "$CFG")" "$(w9 N7076 99107 "$CFG")" > "$P9/r10b.json"
 : > "$WORK/wt.log"; o9="$(cd "$REPO" && GEN_BRIEFS_MIRROR="$P9/mirror" TICKET_STATUS_STATE_DIR="$P9/state" GEN_BRIEFS_GIT_DIR="$P9/repo" GEN_BRIEFS_GH_CMD="$P9/gh.sh" MERGE_ROWS_GH="$P9/gh.sh" GEN_BRIEFS_JIRA_CLI="$P9/jira.js" \
-    python3 "$SUT" "$P9/r10b.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-11-29FU-recovery-chief --bucket "$P9/r10b/b" --date 2026-11-29 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$P9/r10b/w" --deadline 1791475000 --manifest "$P9/r10b/b/chief.fleet.json" 2>&1)"
+    python3 "$SUT" "$P9/r10b.json" --base 4ccb59dd6de2eba962c75f136096cd7b721ae312 --chief HIMMEL-nextleg-2026-11-29FU-recovery-chief --bucket "$P9/r10b/b" --date 2026-11-29 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$P9/r10b/w" --deadline 1791475000 --manifest "$(mf "$P9/r10b/b/chief.fleet.json")" 2>&1)"
 has "9722 R10b: the mixed run briefs the other worker" "$(ls "$P9/r10b/b")" "launch-N7076.sh"
 has "9722 R10b: the surviving worker reaches the worktree stub" "$(cat "$WORK/wt.log")" "feat/s-n7076"
 has "9722 R10b: its sha line is written" "$(cat "$P9"/r10b/b/*.launchers.sha256 2>/dev/null)" "launch-N7076.sh"
@@ -3913,6 +3917,94 @@ cg_workers ho9 HIMMEL-9457 "$WS/designs/HIMMEL-9457-x.md" ''
 cgo="$(cgrun ho9)"; rc=$?
 HB="$(cat "$(cg_brief ho9)" 2>/dev/null)"
 [ "$rc" = 0 ] && has "W2: a seeded return gives the sealed sha from its seals" "$HB" "sha256sum $WS/designs/HIMMEL-9457-x.md (sealed at ${HO_SHA})" || fail "W2 ho9 rc=$rc: $cgo"
+
+L9="$WORK/l12249"; mkdir -p "$L9/docs"
+cat > "$L9/ql.sh" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = status ] || exit 2
+[ ! -f "$L9Q/fault" ] || exit 99
+if [ -s "$L9Q/held" ]; then sed 's/^/slug=/; s/$/ status=HELD/' "$L9Q/held"; else echo 'sweep: no held locks'; fi
+EOF
+chmod +x "$L9/ql.sh"
+l9doc() {
+    local f="$L9/docs/HIMMEL-$2-$1-live-2026-12-01.md"
+    { printf '# %s\n\n' "$1"; [ -z "$3" ] || printf '> **Writes:** %s\n\n' "$3"; printf '## Results\n\n%s\n' "$4"; } > "$f"
+    touch -t 202001010000 "$f"
+    [ "${5:-}" != held ] || basename "$f" .md >> "$L9/held"
+    printf '%s' "$f"
+}
+D800="$(l9doc N800 800 scripts/y/b.sh '- 10:00 LIVE — x' held)"
+D801="$(l9doc N801 801 '' '- 10:00 LIVE — x' held)"
+D802="$L9/docs/HIMMEL-802-N802-live-2026-12-01.md"
+D803="$(l9doc N803 803 scripts/y/b.sh '- 10:00 LIVE — x')"
+D804="$(l9doc N804 9500 scripts/y/b.sh '- 10:00 LIVE — x' held)"
+D805="$(l9doc N805 11707 scripts/y/b.sh '- 10:00 LIVE — x' held)"
+D806="$(l9doc N806 806 scripts/y/b.sh "$(printf -- '- 10:00 WRAPPED — x\n- 11:00 LIVE — y')" held)"
+l9man() {
+    mkdir -p "$1"; printf '{"schema":1,"workers":[%s]}\n' "$2" > "$1/chief.fleet.json"; printf '%s' "$1/chief.fleet.json"
+}
+l9row() { printf '{"doc":"%s","label":"%s"}' "$1" "$2"; }
+M1ROWS="$(l9row "$D800" N800),$(l9row "$D801" N801),$(l9row "$D802" N802),$(l9row "$D803" N803),$(l9row "$D804" N804)"
+l9w() {
+    printf '{"label":"%s","completes":"yes","keys":["HIMMEL-%s"],"slug":"live-%s","branch":"fix/himmel-%s-live","title":"t","desc":"d","why":"w","prior":"none found (qmd jira-himmel live)","writes":"%s","scope":"%s","scope_short":"%s","commit":"fix(x): [HIMMEL-%s] t"%s}' "$1" "$2" "$2" "$2" "$3" "$3" "$3" "$2" "${4:-}"
+}
+l9run() {
+    local n="$1" m="$2"; shift 2
+    local IFS=,; printf '[%s]\n' "$*" > "$L9/$n.json"; unset IFS
+    mkdir -p "$L9/$n/b"; : > "$WT_LOG"
+    rc=0; L9Q="$L9" HOLDS_QUEUE_LOCK="$L9/ql.sh" python3 "$SUT" "$L9/$n.json" --base 4ccb59d --chief BZ --bucket "$L9/$n/b" --date 2026-12-02 --repo "$REPO" --handover-root "$WORK/handovers" --work-dir "$L9/$n/w" --deadline 1791475000 ${m:+--manifest} ${m:+"$m"} >"$L9/$n.out" 2>"$L9/$n.err" || rc=$?
+    L9O="$(cat "$L9/$n.out")"; L9E="$(cat "$L9/$n.err")"; L9B="$(cat "$L9/$n/b"/HIMMEL-*.md 2>/dev/null)"
+}
+l9others() { printf '%s' "$L9B" | grep -o 'Other live workers and their files: .*'; }
+l9both() {
+    case "$2" in *"$3"*) case "$2" in *"$4"*) fail "$1 (found '$4')" ;; *) pass "$1" ;; esac ;; *) fail "$1 (missing '$3')" ;; esac
+}
+
+l9run l1 "$(l9man "$L9/l1/b" "$M1ROWS")" "$(l9w N950 9500 scripts/z/c.sh)"
+o9l="$(l9others)"
+has "12249 L1: a brief beside live N800 lists it with its files" "$o9l" "N800 (scripts/y/b.sh)"
+has "12249 L3: a live doc with no Writes line is named" "$o9l" "N801 (no Writes paths)"
+has "12249 L3: a manifest row whose doc is missing is named" "$o9l" "N802 (doc unreadable)"
+l9both "12249 L6a: N803, judged dead, is absent while N800 is listed" "$o9l" "N800 (" "N803"
+l9both "12249 L6b: N804, the worker's own key, is absent while N800 is listed" "$o9l" "N800 (" "N804"
+lacks "12249 L9 (control): the new brief's Writes parse to its own paths only" "$(printf '%s' "$L9B" | python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import holds; print(holds.parse_text(sys.stdin.read(), sys.argv[2]))' "$HERE" "$REPO")" "scripts/y/b.sh"
+
+l9run l2 "$(l9man "$L9/l2/b" "$M1ROWS")" "$(l9w N950 9500 scripts/y/b.sh)"
+[ "$rc" = 1 ] && [ -z "$L9B" ] && [ ! -s "$WT_LOG" ] && [ ! -e "$L9/l2/b/launch-N950.sh" ] && l9both "12249 L2: a Writes overlap with live N800 is refused naming it and the path, nothing written" "$L9E" "N800" "N804" || fail "12249 L2: rc=$rc brief=${L9B:+yes} wt=$(cat "$WT_LOG") err=$L9E"
+has "12249 L2: the refusal names the shared path" "$L9E" "scripts/y/b.sh"
+
+l9run l4 "$(l9man "$L9/l4/b" "$M1ROWS")" "$(l9w N950 9500 scripts/y/b.sh ',"overlap_ok":{"N800":"r"}')"
+[ "$rc" = 0 ] && has "12249 L4: a ruled overlap is briefed with the ruling on its Overlaps line" "$L9B" "live worker N800 also writes scripts/y/b.sh (ruled: r)" || fail "12249 L4: rc=$rc $L9E"
+has "12249 L4: stdout carries the grant the launch barrier still needs" "$L9O" "holds.py grant --key HIMMEL-9500"
+
+for v in 'a|"r"|must be an object' 'b|{"N800":" "}|single-line' 'c|{"N800":"r","N999":"r"}|stale ruling' 'd|null|must be an object' 'e|{"N800":"r\n"}|single-line'; do
+    n="${v%%|*}"; j="${v#*|}"; why="${j#*|}"; j="${j%%|*}"
+    l9run "l5$n" "$(l9man "$L9/l5$n/b" "$M1ROWS")" "$(l9w N950 9500 scripts/y/b.sh ",\"overlap_ok\":$j")"
+    [ "$rc" = 1 ] && [ -z "$L9B" ] && has "12249 L5$n: a bad overlap_ok $j is refused ($why), nothing written" "$L9E" "$why" || fail "12249 L5$n: rc=$rc brief=${L9B:+yes} $L9E"
+done
+
+l9run l6c "$(l9man "$L9/l6c/b" "$(l9row "$D805" N805)")" "$(l9w N951 117 scripts/y/b.sh)"
+[ "$rc" = 1 ] && has "12249 L6c: key HIMMEL-117 beside live HIMMEL-11707 is refused" "$L9E" "N805" || fail "12249 L6c: rc=$rc $L9E"
+l9run l6d "$(l9man "$L9/l6d/b" "$(l9row "$D806" N806)")" "$(l9w N950 9500 scripts/y/b.sh)"
+[ "$rc" = 1 ] && has "12249 L6d: a doc WRAPPED then LIVE again is live and refused" "$L9E" "N806" || fail "12249 L6d: rc=$rc $L9E"
+
+for v in 'a:' 'b:not json' 'c:[]' 'd:{"workers":[{"label":"N800"}]}' 'e:{"workers":[{"doc":"x.md"}]}' 'g:{"workers":{}}'; do
+    n="l7${v%%:*}"; mkdir -p "$L9/$n/b"
+    [ "$n" = l7a ] || printf '%s\n' "${v#*:}" > "$L9/$n/b/chief.fleet.json"
+    l9run "$n" "$L9/$n/b/chief.fleet.json" "$(l9w N950 9500 scripts/z/c.sh)"
+    [ "$rc" = 1 ] && [ -z "$L9B" ] && has "12249 L7${v%%:*}: a bad manifest (${v#*:}) is refused naming the manifest" "$L9E" "chief.fleet.json" || fail "12249 L7${v%%:*}: rc=$rc brief=${L9B:+yes} $L9E"
+done
+has "12249 L7a: the missing-manifest refusal names the init remedy" "$(cat "$L9/l7a.err")" "fleet-manifest.sh control init"
+l9run l7f '' "$(l9w N950 9500 scripts/z/c.sh)"
+has "12249 L7f: with no --manifest the line says the fleet was not read" "$(l9others)" "live fleet not read (no --manifest)"
+
+l9run l8 "$(l9man "$L9/l8/b" "$M1ROWS")" '{"kind":"rm","label":"N952","keys":["HIMMEL-9520"],"slug":"rm","release":"R9","versions":"v1, current v1","epoch":3,"state_dir":"'"$WORK"'/hr/tester/himmel/release/R9","mode":"observe","writes":"scripts/y/b.sh"}' "$(l9w N950 9500 scripts/z/c.sh)"
+[ "$rc" = 0 ] && has "12249 L8: an rm worker writing a live worker's file is never refused, and its wave lists N800" "$(l9others)" "N800 (scripts/y/b.sh)" || fail "12249 L8: rc=$rc $L9E"
+
+: > "$L9/fault"
+l9run l10 "$(l9man "$L9/l10/b" "$(l9row "$D800" N800)")" "$(l9w N950 9500 scripts/y/b.sh)"
+[ "$rc" = 0 ] && has "12249 L10: a sweep fault lists N800 as liveness unknown and refuses nothing" "$(l9others)" "N800 (liveness unknown)" || fail "12249 L10: rc=$rc $L9E"
+rm -f "$L9/fault"
 
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]

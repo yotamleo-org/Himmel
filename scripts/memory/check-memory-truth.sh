@@ -114,10 +114,9 @@ if [ "${#notes[@]}" -gt 0 ]; then
 fi
 if [ "${#notes[@]}" -gt 0 ]; then
     mkdir "$TMP/reg" "$TMP/body" || exit 2
-    for reg in scripts/lanes/lanes.json scripts/cr/critics.json scripts/lanes/lib/model-prices.tsv; do
-        git -C "$REPO" show "$REF:$reg" > "$TMP/reg/${reg##*/}" 2>/dev/null && [ -s "$TMP/reg/${reg##*/}" ] \
-            || { printf 'memory-truth: cannot read the model registry %s at %s in %s\n' "$reg" "$REF" "$REPO" >&2; exit 2; }
-    done
+    reg="$(bash "$HERE/../lib/supported-models.sh" path)" || exit 2
+    git -C "$REPO" show "$REF:$reg" > "$TMP/reg/models.json" 2>/dev/null && [ -s "$TMP/reg/models.json" ] \
+        || { printf 'memory-truth: cannot read the model registry %s at %s in %s\n' "$reg" "$REF" "$REPO" >&2; exit 2; }
     awk -v dir="$TMP/body" '
     FNR == 1 { if (out != "") close(out); fm = ($0 == "---"); name = FILENAME; sub(/.*\//, "", name); out = dir "/" name }
     fm { print "" > out; if (FNR > 1 && $0 == "---") fm = 0; next }
@@ -128,8 +127,7 @@ if [ "${#notes[@]}" -gt 0 ]; then
     bodies=("$TMP/body"/*.md)
     : > "$TMP/stale"
     if [ -e "${bodies[0]}" ]; then
-        CURRENT_MODELS_LANES="$TMP/reg/lanes.json" CURRENT_MODELS_CRITICS="$TMP/reg/critics.json" \
-            CURRENT_MODELS_PRICES="$TMP/reg/model-prices.tsv" current_models_stale "${bodies[@]}" > "$TMP/stale" \
+        SUPPORTED_MODELS_FILE="$TMP/reg/models.json" current_models_stale "${bodies[@]}" > "$TMP/stale" \
             || { echo 'memory-truth: the stale-model scan could not run' >&2; exit 2; }
     fi
     awk -F '\t' '{ name = $1; sub(/.*\//, "", name); printf "M\t%s\t%d\t%s\n", name, $2, $3 }' "$TMP/stale" >> "$TMP/raw" \
