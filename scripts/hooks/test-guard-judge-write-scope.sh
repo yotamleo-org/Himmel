@@ -14,7 +14,7 @@ JUDGE_DIR_SH="$REPO/scripts/judge-dir.sh"
 WRITE_VERDICT="$REPO/scripts/handover/chief-kit/write-verdict.sh"
 HEAD40=0123456789abcdef0123456789abcdef01234567
 
-for t in jq node git; do
+for t in jq node git bun; do
     command -v "$t" >/dev/null 2>&1 || { echo "FATAL: $t not on PATH"; exit 1; }
 done
 
@@ -466,6 +466,78 @@ case "$RC:$wv_out" in
     2:*'must be an absolute path under'*) ok "R11-write-verdict-other-uid-root-evidence (another uid's disk-root evidence is refused)" ;;
     *) bad "R11-write-verdict-other-uid-root-evidence: want exit 2 naming the root rule, got rc=$RC: $wv_out" ;;
 esac
+
+echo "=== C: closure-writer edits only its key's editable paths, closure-critic writes only its key's verdict paths (closure-scope.json from the real closure-pack --writer)"
+ROUTE_TS="$REPO/scripts/telegram/chief-route.ts"
+SEAL_SH="$REPO/scripts/handover/chief-kit/critic-seal.sh"
+CK=HIMMEL-9711
+mkdir -p "$T/state/specs/designs" "$T/state/specs/plans"
+SPECS=$(cd -P "$T/state/specs" && pwd -P)
+CA="$SPECS/designs/$CK-a.md"
+CPLAN="$SPECS/plans/$CK-a.md"
+OB="$SPECS/designs/HIMMEL-9712-b.md"
+CV="$CA.critic-spec-r6.md"
+CVP="$CA.critic-plan-r6.md"
+SCOPE="$SPECS/ledgers/spec-rounds/$CK/closure-scope.json"
+route() { env -u HIMMEL_CONSOLE bun "$ROUTE_TS" "$@" > "$T/route.out" 2> "$T/route.err" || { echo "FATAL: chief-route.ts $1 failed: $(head -c 400 "$T/route.err")"; exit 1; }; }
+sha_of() { { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; } | cut -d' ' -f1; }
+seal_on() {
+    local v=$1 verdict=$2 finding=$3 p=$4 s
+    s=$(sha_of "$p")
+    { printf 'critic return\n%s read %s\n' "${v##*/}" "$s"; [ -z "$finding" ] || printf '%s\n' "$finding"; printf '%s\n' "$verdict"; } > "$v"
+    bash "$SEAL_SH" "$v" "$p" "$s" > /dev/null 2> "$T/seal.err" || { echo "FATAL: critic-seal.sh refused $v: $(head -c 300 "$T/seal.err")"; exit 1; }
+}
+route round-seed --all "$SPECS"
+printf -- '---\ntickets: %s\n---\n# A\n' "$CK" > "$CA"
+printf '# A plan\n' > "$CPLAN"
+printf -- '---\ntickets: HIMMEL-9712\n---\n# B\n' > "$OB"
+for n in 1 2 3 4; do
+    seal_on "$CA.critic-spec-r$n.md" "SPEC CLEAN" "" "$CA"
+    seal_on "$CA.critic-plan-r$n.md" "PLAN CLEAN" "" "$CPLAN"
+done
+seal_on "$CA.critic-spec-r5.md" "SPEC FINDINGS 1" "- **M1** (major) still open" "$CA"
+seal_on "$CA.critic-plan-r5.md" "PLAN FINDINGS 1" "- **P1** (major) still open" "$CPLAN"
+route closure-pack "$CK" spec --specs "$SPECS" --writer
+jq -e --arg a "$CA" --arg p "$CPLAN" --arg v "$CV" --arg w "$CVP" \
+    '(.editable | index($a) and index($p)) and (.verdicts | index($v) and index($w))' "$SCOPE" > /dev/null \
+    || { echo "FATAL: closure-pack --writer wrote no scope record listing the fixture paths: $(head -c 400 "$SCOPE" 2>/dev/null)"; exit 1; }
+
+fence_denies C1-writer-other-key-spec "$(wpayload closure-writer aw1 Edit "$OB")"
+chain_allows C1-b-writer-own-spec "$(wpayload closure-writer aw1 Edit "$CA")"
+fence_denies C1-c-plugin-scoped-writer-other-key-spec "$(wpayload himmel-ops:closure-writer aw1 Edit "$OB")"
+chain_allows C2-writer-own-plan "$(wpayload closure-writer aw1 Edit "$CPLAN")"
+fence_denies C3-writer-own-verdict-path "$(wpayload closure-writer aw1 Edit "$CV")"
+fence_denies C4-critic-own-spec "$(wpayload closure-critic ac1 Write "$CA")"
+chain_allows C4-b-critic-own-verdict "$(wpayload closure-critic ac1 Write "$CV")"
+fence_denies C5-critic-other-key-path "$(wpayload closure-critic ac1 Write "$OB.critic-spec-r6.md")"
+fence_denies C5-b-critic-unlisted-round "$(wpayload closure-critic ac1 Write "$CA.critic-spec-r7.md")"
+ln -s "$SPECS" "$T/alias-specs"
+fence_denies C6-writer-own-spec-through-symlinked-dir "$(wpayload closure-writer aw1 Edit "$T/alias-specs/designs/$CK-a.md")"
+ln "$CA" "$T/outside-hl-spec.md" || { echo "FATAL: cannot hard-link the fixture spec"; exit 1; }
+fence_denies C7-writer-own-spec-hard-link "$(wpayload closure-writer aw1 Edit "$CA")"
+rm -f "$T/outside-hl-spec.md"
+fence_silent C7-b-writer-own-spec-link-count-back-to-one "$(wpayload closure-writer aw1 Edit "$CA")"
+printf 'x\n' > "$T/elsewhere-verdict.md"
+ln -s "$T/elsewhere-verdict.md" "$CVP"
+fence_denies C8-critic-verdict-path-is-symlink "$(wpayload closure-critic ac1 Write "$CVP")"
+rm -f "$CVP"
+fence_silent C8-b-critic-verdict-path-regular "$(wpayload closure-critic ac1 Write "$CVP")"
+cp "$SCOPE" "$T/scope.keep"
+printf '{\n' > "$SCOPE"
+fence_denies C9-unparseable-scope-record "$(wpayload closure-writer aw1 Edit "$CA")"
+cp "$T/scope.keep" "$SCOPE"
+route closure-pack "$CK" spec --specs "$SPECS" --restore
+fence_denies C10-critic-verdict-after-restore "$(wpayload closure-critic ac1 Write "$CV")"
+route closure-pack "$CK" spec --specs "$SPECS" --writer
+chain_allows C10-b-critic-verdict-after-restore-and-fresh-writer "$(wpayload closure-critic ac1 Write "$CV")"
+printf '%s' "$(wpayload closure-writer aw1 Edit "$CA")" \
+    | env -u JUDGE_WRITE_SCOPE_OK PATH="$T/nojq" FX_UID="$FXU" "$BASH" "$HOOK" > "$T/out-C11" 2> "$T/err-C11"
+RC=$?
+if [ "$RC" = 2 ] && grep -q '"permissionDecision":"deny"' "$T/out-C11"; then
+    ok "C11-no-jq-closure-writer (the fence alone: exit 2 with a deny decision)"
+else
+    bad "C11-no-jq-closure-writer: want exit 2 with a deny decision, got rc=$RC: $(head -c 300 "$T/err-C11")"
+fi
 
 printf 'test-guard-judge-write-scope: %d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
