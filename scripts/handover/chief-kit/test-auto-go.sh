@@ -567,7 +567,7 @@ check "auto-go.sh is a trust path" "$(printf 'scripts/handover/chief-kit/auto-go
 GOF="$HANDOVER_DIR/.locks/go/77.$SHA"
 JLINE='This touches a guard/gate, so the chief runs an opus judge before GO.'
 # gofresh: fresh fixtures, no GO files, verdicts, audit rows or bus traffic
-gofresh() { rm -rf "$HANDOVER_DIR/.locks" "$VDIR"; rm -f "$AUDIT" "$tmp/busdir/to" "$tmp/busdir/body"; reset; }
+gofresh() { rm -rf "$HANDOVER_DIR/.locks" "$VDIR" "$HANDOVER_DIR/u/$VBUCKET/judge-pending"; rm -f "$AUDIT" "$tmp/busdir/to" "$tmp/busdir/body"; reset; }
 gofile() { [ -f "${1:-$GOF}" ] && echo yes || echo no; }
 bust()   { cat "$tmp/busdir/to" 2>/dev/null || echo none; }
 q() { last_row | jq -r "$1"; }
@@ -1260,6 +1260,92 @@ for mint5 in other unset legacy; do
     contains "AG5: $mint5 GO quotes the held token across roots" "$(cat "$tmp/busdir/body" 2>/dev/null)" "Your token \`$REC5\`."
 done
 WORKER="$WORKER_KEEP"
+
+pending() {
+    local d="${4:-$HANDOVER_DIR/u/$VBUCKET/judge-pending}" pr="${PENDING_PR:-77}"
+    mkdir -p "$d"
+    printf 'qid: %s\npr: %s\nhead: %s\ndispatched-at: %s\ndispatched-epoch: %s\nspec: %s\n' \
+        "$1" "$pr" "$2" "$(date -u -d "@$3" +%Y-%m-%dT%H:%M:%SZ)" "$3" "$tmp/spec-$1.json" > "$d/$pr.$2.$1"
+}
+PNOW=$(date +%s)
+gofresh; pending qp "$SHA" "$((PNOW - 60))"; run 77 "$SHA"
+esc      "11785-R1 an open marker at the head, no verdict" 5
+contains "11785-R1 the refusal is judge-pending" "$OUT" "ESCALATE auto-go 5 judge-pending: judge qp was dispatched for head ${SHA:0:8}"
+check    "11785-R1 nothing sent on the bus" "$(bust)" "none"
+PAT() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+PDIR="$HANDOVER_DIR/u/$VBUCKET/judge-pending"
+gofresh; pending qp "$SHA" "$((PNOW - 120))"; vat qp "**GO** for head \`$SHA\`." "$(PAT "$((PNOW - 60))")"; run 77 "$SHA"
+sent     "11785-R2 a GO of the qid at the head, written after the dispatch, answers the marker" "$SHA" none
+gofresh; pending qp "$SHA" "$((PNOW - 120))"; vat qp "**NO-GO** for head \`$SHA\`." "$(PAT "$((PNOW - 60))")"; run 77 "$SHA"
+esc      "11785-R3 a NO-GO of the qid at the head answers the marker" 5
+contains "11785-R3 the refusal names the NO-GO" "$OUT" "NO-GO"
+contains "11785-R3 the refusal names the qid" "$OUT" "qp"
+lacks    "11785-R3 the refusal is not judge-pending" "$OUT" "judge-pending"
+gofresh; pending qp "$MISS" "$((PNOW - 60))"; run 77 "$SHA"
+sent     "11785-R4 a marker at another head of the PR does not hold this head" "$SHA" none
+gofresh; pending qp "$SHA" "$((PNOW - 60))"; vat qp "**GO** for head \`$SHA\`." "$(PAT "$((PNOW - 120))")"; run 77 "$SHA"
+esc      "11785-R5 a GO written before the dispatch (a re-dispatch) does not answer" 5
+contains "11785-R5 the refusal is judge-pending" "$OUT" "ESCALATE auto-go 5 judge-pending: judge qp"
+gofresh; rm -rf "$tmp/land"; pending qp "$SHA" "$((PNOW - 60))" "$tmp/land"
+STUB_LAND_FROM="$tmp/land" STUB_LAND_TO="$PDIR" run 77 "$SHA"
+esc      "11785-R6 a marker landing after check 5" 5
+contains "11785-R6 the second read refuses" "$OUT" "ESCALATE auto-go 5 judge-pending: judge qp was marked for head ${SHA:0:8} after check 5; no GO written"
+check    "11785-R6 nothing sent on the bus" "$(bust)" "none"
+gofresh; verdict qj "**GO** for head \`$JUDGED\`."; rm -rf "$tmp/land"; pending qp "$NDOC" "$((PNOW - 60))" "$tmp/land"
+STUB_LAND_FROM="$tmp/land" STUB_LAND_TO="$PDIR" STUB_FILE=scripts/ci/x.sh STUB_PR_HEAD=$NDOC READY_STUB_HEAD=$NDOC run 77 "$NDOC"
+contains "11785-R6 a carry: the second read refuses" "$OUT" "was marked for head ${NDOC:0:8} after check 5; no GO written"
+check    "11785-R6 a carry: no no-op record is written" "$([ -e "$VDIR/qj/delta-noop-$NDOC.md" ] && echo yes || echo no)" "no"
+gofresh; pending qp "$SHA" "$((PNOW - 60))"; grep -v '^spec: ' "$PDIR/77.$SHA.qp" > "$tmp/cut"; mv "$tmp/cut" "$PDIR/77.$SHA.qp"; run 77 "$SHA"
+esc      "11785-R7 a malformed marker" 5
+contains "11785-R7 the refusal says the markers cannot be read" "$OUT" "ESCALATE auto-go 5 cannot read the judge-pending markers: "
+gofresh; PENDING_PR=78 pending qp "$SHA" "$((PNOW - 60))"; run 77 "$SHA"
+sent     "11785-R8 a marker of another PR does not hold this PR" "$SHA" none
+gofresh; pending qp "$SHA" "$((PNOW - 3601))"; run 77 "$SHA"
+esc      "11785-R9 a marker past the bound" 5
+contains "11785-R9 the refusal carries the stale suffix" "$OUT" "and has no verdict yet; stale past 60 min, see the duty sweep"
+run --dry-run 77 "$SHA"
+esc      "11785-R9 --dry-run refuses on the marker too" 5
+contains "11785-R9 --dry-run: the stale suffix" "$OUT" "; stale past 60 min, see the duty sweep"
+REAL_DATE="$(command -v date)"; mkdir -p "$tmp/dateshim"
+printf '#!/usr/bin/env bash\n[ "$*" = "+%%s" ] && { printf "%%s\\n" "$DATE_SHIM_NOW"; exit 0; }\nexec %s "$@"\n' "$REAL_DATE" > "$tmp/dateshim/date"
+chmod +x "$tmp/dateshim/date"
+PE=$((PNOW - 10000))
+gofresh; pending qp "$SHA" "$((PE - 3600))"; PATH="$tmp/dateshim:$PATH" DATE_SHIM_NOW=$PE run --dry-run 77 "$SHA"
+contains "11785-R9 exactly 3600 s old carries the stale suffix" "$OUT" "; stale past 60 min, see the duty sweep"
+gofresh; pending qp "$SHA" "$((PE - 3599))"; PATH="$tmp/dateshim:$PATH" DATE_SHIM_NOW=$PE run --dry-run 77 "$SHA"
+contains "11785-R9 3599 s old refuses" "$OUT" "ESCALATE auto-go 5 judge-pending: judge qp"
+lacks    "11785-R9 3599 s old carries no stale suffix" "$OUT" "stale past"
+gofresh; pending qa "$SHA" "$((PNOW - 60))"; pending qz "$SHA" "$((PNOW - 3601))"; run --dry-run 77 "$SHA"
+contains "11785-R9 with two open markers the oldest one speaks" "$OUT" "judge-pending: judge qz was dispatched for head ${SHA:0:8}"
+contains "11785-R9 and it carries the stale suffix" "$OUT" "; stale past 60 min, see the duty sweep"
+gofresh; pending qp "$SHA" "$((PNOW - 3500))"; run --dry-run 77 "$SHA"
+contains "11785-R9 3500 s old refuses" "$OUT" "ESCALATE auto-go 5 judge-pending: judge qp"
+lacks    "11785-R9 3500 s old carries no stale suffix" "$OUT" "stale past"
+case "$HANDOVER_DIR" in "$tmp"/*) echo "ok - 11785-E1 sandbox: the handover root the generator gets lies under this suite's temp dir" ;;
+    *) echo "FAIL - 11785-E1 sandbox: HANDOVER_DIR $HANDOVER_DIR escapes $tmp"; exit 1 ;; esac
+gofresh
+jq -n --arg h "$SHA" '{qid: "je77a", ticket: "HIMMEL-1", pr: 77, head: $h, question: "Is PR 77 ready to merge?",
+    reason: "the E1 end-to-end row", prior: "ticket HIMMEL-1 read", tier: {category: "operator-ruling", reason: "a fixture"}}' > "$tmp/e1spec.json"
+E1OUT=$(python3 "$HERE/gen-judge-brief.py" "$tmp/e1spec.json" --chief HIMMEL-nextleg-2026-10-31Z-test-chief --dispatch-json 2>"$tmp/e1.err"); E1RC=$?
+check    "11785-E1 the generator dispatches" "$E1RC:$(printf '%s' "$E1OUT" | jq -r .subagent_type 2>/dev/null)" "0:judge-ro"
+check    "11785-E1 the generator wrote the marker" "$([ -f "$PDIR/77.$SHA.je77a" ] && echo yes || echo no)" "yes"
+cp "$PDIR/77.$SHA.je77a" "$tmp/e1marker"
+run 77 "$SHA"
+esc      "11785-E1 auto-go refuses while the judge runs" 5
+contains "11785-E1 the refusal names the generator's qid" "$OUT" "judge-pending: judge je77a was dispatched for head ${SHA:0:8}"
+E1SCR="$(. "$HERE/../../lib/himmel-tmp.sh" && himmel_judge_scratch_root)" || { echo "FAIL: no judge scratch root" >&2; exit 1; }
+[ -d "$E1SCR" ] || (umask 077; mkdir -p "$E1SCR") || { echo "FAIL: cannot create $E1SCR" >&2; exit 1; }
+E1EV="$(mktemp -d "$E1SCR/auto-go-e1.XXXXXX")" || { echo "FAIL: mktemp -d in $E1SCR failed" >&2; exit 1; }
+printf 'the E1 judge read the PR\n' > "$E1EV/evidence.md"
+bash "$HERE/write-verdict.sh" je77a GO "$SHA" --pr 77 --evidence-file "$E1EV/evidence.md" --model m --effort e >/dev/null 2>"$tmp/e1wv.err"; E1RC=$?
+rm -rf "$E1EV"
+check    "11785-E1 the real writer records the GO" "$E1RC" "0"
+check    "11785-E1 the writer removed the marker" "$([ -e "$PDIR/77.$SHA.je77a" ] && echo kept || echo removed)" "removed"
+run 77 "$SHA"
+sent     "11785-E1 auto-go sends the GO once the verdict landed" "$SHA" none
+cp "$tmp/e1marker" "$PDIR/77.$SHA.je77a"
+run --dry-run 77 "$SHA"
+would    "11785-E1 a leftover marker the real record answers holds nothing" "$SHA"
 
 if [ "$fails" -eq 0 ]; then echo "test-auto-go.sh: all rows passed"; exit 0; fi
 echo "test-auto-go.sh: $fails row(s) failed: $failrows" >&2

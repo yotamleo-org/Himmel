@@ -50,7 +50,13 @@
 #      go_noop_carry accepts) rules at a head Y, X a strict ancestor of Y and Y the current head or
 #      an ancestor of it; any git answer but yes leaves it standing. The refusal names the newest
 #      standing NO-GO's qid and head.
-#      Anything else needs no verdict (an ordinary GO)
+#      Anything else needs no verdict (an ordinary GO).
+#      Before those paths split, a --dry-run included, a judge dispatched for this head with no
+#      verdict yet refuses: an open judge-pending marker (go-gate.sh's go_judge_pending, written by
+#      gen-judge-brief.py --dispatch-json, answered only by that qid's verdict at this head written
+#      at or after the dispatch) gives `judge-pending:`, with a stale suffix once the marker is
+#      GO_JUDGE_PENDING_STALE_SECS old; time never clears it. The GO act reads the markers again
+#      under the exact-head lock, before it writes anything
 #   6. cr-disposition.sh check is clean
 #   7. the chain plan: with --graph that lists the PR, chain-plan-core.sh --go-check <pr> must print
 #      GO-CHECK OK; no --graph records `no-graph` and a graph without the PR records `not-in-plan`,
@@ -150,14 +156,15 @@ GH_READ_BIN="$HERE/../../lib/gh-read.sh"
 GH_BIN="${GH_CMD:-$GH_READ_BIN}"
 
 # a function inherited from the environment must not stand in for the shared go-gate helpers
-unset -f chief_worker go_resolve_root go_verdict_scope go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry 2>/dev/null || true
+unset -f chief_worker go_resolve_root go_verdict_scope go_trust_verdict go_verdict_line go_pr_qids go_noop_chain go_nogo_after go_noop_carry go_judge_pending 2>/dev/null || true
 # shellcheck source=scripts/lib/go-gate.sh
 # shellcheck disable=SC1091
 if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/dev/null 2>&1 \
         || ! declare -F go_resolve_root >/dev/null 2>&1 || ! declare -F go_verdict_scope >/dev/null 2>&1 \
         || ! declare -F go_trust_verdict >/dev/null 2>&1 || ! declare -F go_verdict_line >/dev/null 2>&1 \
         || ! declare -F go_pr_qids >/dev/null 2>&1 || ! declare -F go_noop_chain >/dev/null 2>&1 \
-        || ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_noop_carry >/dev/null 2>&1; then
+        || ! declare -F go_nogo_after >/dev/null 2>&1 || ! declare -F go_noop_carry >/dev/null 2>&1 \
+        || ! declare -F go_judge_pending >/dev/null 2>&1; then
     echo "auto-go: cannot load scripts/lib/go-gate.sh - refusing (the chief-worker check must fail closed)" >&2
     exit 1
 fi
@@ -446,6 +453,17 @@ VERDICTS="$ROOT/$SCOPE/verdicts"
 LAST_DC=""
 # every qid whose verdict names this PR or this head (go-gate.sh's go_pr_qids)
 QIDS=$(go_pr_qids "$VERDICTS" "$PR" "$SHA") || fail 5 "$QIDS"
+pending_check() {
+    local p prc=0 pq pat page stale=""
+    p=$(go_judge_pending "$ROOT/$SCOPE" "$PR" "$SHA" "$(date +%s)") || prc=$?
+    [ "$prc" -eq 0 ] || fail 5 "cannot read the judge-pending markers: $p"
+    [ -n "$p" ] || return 0
+    read -r pq pat page _ <<< "$(printf '%s\n' "$p" | sort -k3,3nr | head -n 1)"
+    [ "$1" != second ] || fail 5 "judge-pending: judge $pq was marked for head ${SHA:0:8} after check 5; no GO written"
+    [ "$page" -lt "$GO_JUDGE_PENDING_STALE_SECS" ] || stale="; stale past 60 min, see the duty sweep"
+    fail 5 "judge-pending: judge $pq was dispatched for head ${SHA:0:8} at $pat and has no verdict yet$stale"
+}
+pending_check first
 # real_go <qid> <head>: rc 0 when a verdict of <qid> that is not a delta no-op record rules GO for
 # <head> (its go_verdict_line); a read that fails refuses (fail 5)
 real_go() {
@@ -659,6 +677,7 @@ if [ -e "$ROOT/.locks/go/$PR.$SHA" ]; then
     fi
     fail 9 "GO already exists at $ROOT/.locks/go/$PR.$SHA; reconcile its worker delivery receipt before any resend"
 fi
+pending_check second
 first_line() { printf '%s\n' "$1" | awk 'NF { print; exit }'; }
 # a. a GO carried from an earlier head is recorded for this head before go.sh reads it
 if [ -n "$CARRY_FROM" ]; then

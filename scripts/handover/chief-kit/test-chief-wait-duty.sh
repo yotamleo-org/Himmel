@@ -231,6 +231,11 @@ DUTY-RAN ci-masked 14@1234567 rerun 9 rc=0" "$C"
     j='DUTY judge-running 13@1234567 :: x :: next: x'
     lists "$j" "$j"; aged judge-running 13@1234567 -
     quiet 2 'judge-running never wakes'
+    reset D8
+    j='DUTY judge-stale 13@1234567 :: x :: next: x'
+    lists "$j" "$j"
+    woke 2 'judge-stale wakes on its second list, with no minimum age'
+    contains 'D8 the judge-stale wake names its id' "$OUT" 'WAKE chief-duty 1 new=judge-stale:13@1234567'
 fi
 
 if want D9; then

@@ -75,7 +75,7 @@ set_lane() { printf '{"schema":1,"legs":[{"doc":"%s","label":"N1","lane":"%s"}]}
 sweep_env() {
     local rlog="${REFUSALS_AT:-$WORK/w/refusals.jsonl}"
     [ "$rlog" != default ] || rlog=""
-    HIMMEL_GUARD_REFUSALS_LOG="$rlog" CHIEF_DUTY_STALL_SECS="${STALL_SECS:-3600}" CHIEF_DUTY_SWEEP_NOW="${SWEEP_AT:-$NOW}" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" CHIEF_DUTY_SWEEP_RUNS="$WORK/w/runs.json" \
+    USER_SLUG=u HIMMEL_GUARD_REFUSALS_LOG="$rlog" CHIEF_DUTY_STALL_SECS="${STALL_SECS:-3600}" CHIEF_DUTY_SWEEP_NOW="${SWEEP_AT:-$NOW}" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" CHIEF_DUTY_SWEEP_RUNS="$WORK/w/runs.json" \
         CHIEF_DUTY_SWEEP_GO_ROOT="$WORK/w/go" CHIEF_DUTY_SWEEP_MIRROR="$WORK/w/mirror" \
         CHIEF_DUTY_SWEEP_DISPOSITIONS="$WORK/w/dispositions.txt" CHIEF_DUTY_SWEEP_RESUME_NOTES="$WORK/w/notes.txt" CHIEF_DUTY_SWEEP_GH="$STUB/seam-gh" \
         CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="$WORK/w/pace" \
@@ -258,7 +258,10 @@ has "judge-owed: a verdict at an older head, delta finding" "DUTY judge-owed 101
 SPEC="$WORK/w/state/chief-duty-judge/101-$H7_1.json"
 if [ -s "$SPEC" ]; then pass "judge-owed: spec written"; else fail "judge-owed: spec written ($SPEC)"; fi
 has "judge-owed: the next names gen-judge-brief" "gen-judge-brief.py" "$OUT"
-GEN_JUDGE_BRIEF_GH=/bin/false HANDOVER_DIR="$WORK/w/handovers" USER_SLUG=u python3 -I "$JUDGE" "$SPEC" --chief test-chief --dispatch-json >"$WORK/w/spec.out" 2>"$WORK/w/spec.err"
+GEN_HD="$WORK/w/handovers"; mkdir -p "$GEN_HD"
+case "$GEN_HD" in "$WORK"/*) pass "sandbox: the handover root the generator gets lies under this suite's work dir" ;;
+    *) fail "sandbox: $GEN_HD escapes $WORK; a dispatch would mark the real bucket"; exit 1 ;; esac
+GEN_JUDGE_BRIEF_GH=/bin/false HANDOVER_DIR="$GEN_HD" USER_SLUG=u python3 -I "$JUDGE" "$SPEC" --chief test-chief --dispatch-json >"$WORK/w/spec.out" 2>"$WORK/w/spec.err"
 check "judge-owed: gen-judge-brief accepts the spec" 0 "$?"
 touch -d '2 hours ago' "$SPEC"
 sum1=$(sha256sum "$SPEC" | cut -d' ' -f1)
@@ -730,7 +733,7 @@ sweep
 hasnt "ds-r5: a one-digit READY id is dropped" "go-owed" "$OUT"
 world; set_tail "- 10:05 READY 101 $H1 GREEN"; mkdir -p "$WORK/w/hd/.locks/go"
 touch -d "@$((NOW - 660))" "$WORK/w/hd/.locks/go/101.$H1"
-OUT=$(HANDOVER_DIR="$WORK/w/hd" CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" CHIEF_DUTY_SWEEP_RUNS="$WORK/w/runs.json" \
+OUT=$(USER_SLUG=u HANDOVER_DIR="$WORK/w/hd" CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_PRS="$WORK/w/prs.json" CHIEF_DUTY_SWEEP_RUNS="$WORK/w/runs.json" \
     CHIEF_DUTY_SWEEP_MIRROR="$WORK/w/mirror" CHIEF_DUTY_SWEEP_DISPOSITIONS="$WORK/w/dispositions.txt" CHIEF_DUTY_SWEEP_GH="$STUB/seam-gh" \
     CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="$WORK/w/pace" HIMMEL_GUARD_REFUSALS_LOG="$WORK/w/refusals.jsonl" \
     bash "$SWEEP" --doc "$CHIEF" --workers-from "$WORK/w/fleet.json" --bucket "$B" 2>"$WORK/w/err")
@@ -773,7 +776,7 @@ pworld() {
 for_project() { printf '# chief\n\nThe project this console is FOR is **`%s`**.\n' "$1" > "$CHIEF"; }
 set_origin() { git -C "$WORK/w/repoB" remote set-url origin "$1" || fail "origin setup failed for $1"; }
 psweep() {
-    OUT=$(GH_REPO=ambient/other GH_HOST=ambient.example.com HIMMEL_GUARD_REFUSALS_LOG="$WORK/w/refusals.jsonl" CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_RUNS="${RUNS_SEAM-$WORK/w/runs.json}" \
+    OUT=$(USER_SLUG=u GH_REPO=ambient/other GH_HOST=ambient.example.com HIMMEL_GUARD_REFUSALS_LOG="$WORK/w/refusals.jsonl" CHIEF_DUTY_SWEEP_NOW="$NOW" CHIEF_DUTY_SWEEP_RUNS="${RUNS_SEAM-$WORK/w/runs.json}" \
         CHIEF_DUTY_SWEEP_GO_ROOT="$WORK/w/go" CHIEF_DUTY_SWEEP_MIRROR="$WORK/w/mirror" \
         CHIEF_DUTY_SWEEP_DISPOSITIONS="$WORK/w/dispositions.txt" CHIEF_DUTY_SWEEP_GH="$STUB/proj-gh" \
         CHIEF_DUTY_SWEEP_DELTA="$STUB/delta" TICK_STATE_DIR="$WORK/w/state" CANCEL_RUNS_PACE_STATE="${PACE_SEAM-$WORK/w/pace}" \
@@ -922,6 +925,66 @@ SX_OUT="$(bash "$SWEEP" --silent-only --doc "$CHIEF" 2>&1)"; SX_RC=$?
 check "silent-owed: --silent-only prints nothing once the act is recorded" "0/" "$SX_RC/$SX_OUT"
 SX_OUT="$(bash "$SWEEP" --silent-only --doc "$WORK/w/no-such-chief.md" 2>&1)"; SX_RC=$?
 check "silent-owed: --silent-only on an unreadable doc says unread and exits 0" "0/DUTY? chief-doc unread" "$SX_RC/$SX_OUT"
+
+SW_SCOPE="$(USER_SLUG=u bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_scope "$1" ""' _ "$(cd "$HERE/../../.." && pwd)")"
+sweep_pending() {
+    local d="$WORK/w/go/$SW_SCOPE/judge-pending"
+    mkdir -p "$d"
+    printf 'qid: %s\npr: %s\nhead: %s\ndispatched-at: %s\ndispatched-epoch: %s\nspec: %s\n' \
+        "$1" "$2" "$3" "$(date -u -d "@$4" +%Y-%m-%dT%H:%M:%SZ)" "$4" "$WORK/w/spec-$1.json" > "$d/$2.$3.$1"
+}
+sweep_vat() {
+    mkdir -p "$WORK/w/go/$SW_SCOPE/verdicts/$1"
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+    printf '# VERDICT %s - judge\nwritten-at: %s\n\n## Verdict\n\n**%s** for head `%s`.\n\npr: %s\n\nreason\n' "$1" "$5" "$4" "$3" "$2" > "$WORK/w/go/$SW_SCOPE/verdicts/$1/judge.md"
+}
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3601))"
+sweep
+has "S1: an open marker 3601 s old is judge-stale" "DUTY judge-stale 101@$H7_1 :: judge jp1 was dispatched 60m ago and has no verdict at $H7_1; auto-go refuses this head until it has one :: next: " "$OUT"
+has "S1: judge-stale names the marker's spec" "$WORK/w/spec-jp1.json --chief <your session> --dispatch-json" "$OUT"
+hasnt "S1: no go-owed beside judge-stale" "go-owed" "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3600))"
+sweep
+has "S1: exactly 3600 s old is judge-stale" "DUTY judge-stale 101@$H7_1 :: " "$OUT"
+hasnt "S1: and not judge-running" "judge-running" "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 3599))"
+sweep
+has "S2: 3599 s old is judge-running" "DUTY judge-running 101@$H7_1 :: judge jp1 was dispatched 59m ago :: next: wait for its verdict at this head" "$OUT"
+hasnt "S2: no go-owed beside judge-running" "go-owed" "$OUT"
+hasnt "S2: no judge-stale beside judge-running" "judge-stale" "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending ja 101 "$H1" "$((NOW - 60))"; sweep_pending jz 101 "$H1" "$((NOW - 3601))"
+sweep
+has "S2: with two open markers the oldest one speaks" "DUTY judge-stale 101@$H7_1 :: judge jz was dispatched 60m ago" "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 120))"
+sweep_vat jp1 101 "$H1" GO "$(date -u -d "@$((NOW - 60))" +%Y-%m-%dT%H:%M:%SZ)"
+sweep
+hasnt "S3: an answered marker prints no judge-running" "judge-running" "$OUT"
+hasnt "S3: nor judge-stale" "judge-stale" "$OUT"
+has "S3: and go-owed returns" "DUTY go-owed 101@$H7_1 :: " "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H2" "$((NOW - 3601))"; sweep_pending jp1 202 "$H1" "$((NOW - 3601))"
+sweep
+hasnt "S4: a marker at an old head or of a PR not open prints no judge-stale" "judge-stale" "$OUT"
+hasnt "S4: nor judge-running" "judge-running" "$OUT"
+has "S4: the READY head's go-owed stands" "DUTY go-owed 101@$H7_1 :: " "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; sweep_pending jp1 101 "$H1" "$((NOW - 60))"
+grep -v '^spec: ' "$WORK/w/go/$SW_SCOPE/judge-pending/101.$H1.jp1" > "$WORK/w/cut"; mv "$WORK/w/cut" "$WORK/w/go/$SW_SCOPE/judge-pending/101.$H1.jp1"
+sweep
+check "S5: a malformed marker prints judge-pending unread once" "1" "$(printf '%s\n' "$OUT" | grep -c '^DUTY? judge-pending unread$')"
+has "S5: and still prints the PR's go-owed" "DUTY go-owed 101@$H7_1 :: " "$OUT"
+world; set_tail "- 10:05 READY 101 $H1 GREEN"; verdict j101a 101 "$H2" GO; printf 'finding\n' > "$STUB/delta.out"
+sweep_pending jp1 101 "$H1" "$((NOW - 60))"
+sweep
+has "S6: a judge-owed shape with an open marker prints judge-running" "DUTY judge-running 101@$H7_1 :: judge jp1 was dispatched 1m ago" "$OUT"
+hasnt "S6: and no judge-owed" "judge-owed" "$OUT"
+sweep_pending jp1 101 "$H1" "$((NOW - 3601))"
+sweep
+has "S6: at 3601 s it prints judge-stale" "DUTY judge-stale 101@$H7_1 :: " "$OUT"
+hasnt "S6: still no judge-owed" "judge-owed" "$OUT"
+rm -rf "$WORK/w/go/$SW_SCOPE/judge-pending"; mkdir -p "$WORK/w/state/chief-duty-judge"; : > "$WORK/w/state/chief-duty-judge/101-$H7_1.json.dispatched"
+sweep
+hasnt "S6: a receipt with no marker no longer prints judge-running" "judge-running" "$OUT"
+has "S6: it prints judge-owed" "DUTY judge-owed 101@$H7_1 :: " "$OUT"
+hasnt "S6: judge-owed's next no longer touches a receipt" ".dispatched" "$OUT"
 
 check "no gh call outside the seam" "" "$(cat "$STUB/path-gh-calls")"
 

@@ -280,6 +280,8 @@ guards() { # <payload json>: "<agent-model rc> <subagent-model rc> <agent-model 
 }
 as_call() { printf '%s' "$1" | python3 -I -c 'import json,sys; print(json.dumps({"tool_name":"Agent","tool_input":json.load(sys.stdin)}))'; }
 
+case "$HANDOVER_DIR" in "$WORK"/*) pass "sandbox: the handover root the generator gets lies under this suite's work dir" ;;
+    *) fail "sandbox: HANDOVER_DIR $HANDOVER_DIR escapes $WORK; a dispatch would mark the real bucket"; exit 1 ;; esac
 dj spec
 [ "$dj_rc" = 0 ] && pass "dispatch: a first judge spec emits (rc 0)" || fail "dispatch rc=$dj_rc: $(cat "$WORK/dj.err")"
 keys="$(printf '%s' "$dj_out" | python3 -I -c 'import json,sys; print(",".join(sorted(json.load(sys.stdin))))' 2>/dev/null)"
@@ -709,6 +711,54 @@ fi
 vrec NO-GO jx301 judge "$HEAD40" 301
 sspec s11 '["jk301"]'; srun s11
 if [ "$s_rc" = 1 ] && [ -z "$s_out" ] && grep -q 'jx301' "$WORK/s.err"; then pass "supersedes: a NO-GO of a qid the spec does not name still refuses the same head"; else fail "supersedes s11 rc=$s_rc: $(cat "$WORK/s.err")"; fi
+
+GSCOPE="$(bash -c '. "$1/scripts/lib/go-gate.sh" && go_verdict_scope "$1" ""' _ "$(cd "$HERE/../../.." && pwd)")"
+GPEND="$HANDOVER_DIR/$GSCOPE/judge-pending"; GMARK="$GPEND/2599.$HEAD40.j2599a"
+mutate nohead 'del d["pr"]; del d["head"]; d["completion"] = "Rule GO or NO-GO."'
+rm -rf "$GPEND"; dj spec
+gm="$(cat "$GMARK" 2>/dev/null)"  # read-sink-ok: the marker this suite's own generator run wrote under its $WORK sandbox
+gat="$(printf '%s\n' "$gm" | sed -n 's/^dispatched-at: //p')"; gep="$(printf '%s\n' "$gm" | sed -n 's/^dispatched-epoch: //p')"
+gconv="$(python3 -I -c 'import sys,time; print(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(int(sys.argv[1]))))' "${gep:-x}" 2>/dev/null)"
+if [ "$dj_rc" = 0 ] && [ "$(printf '%s\n' "$gm" | sed -n '1p;2p;3p;6p')" = "qid: j2599a
+pr: 2599
+head: $HEAD40
+spec: $WORK/spec.json" ] && [ -n "$gat" ] && [ "$gat" = "$gconv" ] && [ "$(ls -A "$GPEND")" = "2599.$HEAD40.j2599a" ]; then
+    pass "marker G1: a dispatch with pr and head writes the six-line marker, both stamps one second, no temp file left"
+else fail "marker G1 rc=$dj_rc at=$gat epoch=$gep ls=$(ls -A "$GPEND" 2>&1): $gm"; fi
+has "marker G1: stderr names the marker it wrote" "$(cat "$WORK/dj.err")" "pending marker $GMARK written"
+mutate zpr 'd["pr"] = "02599"'
+rm -rf "$GPEND"; dj zpr
+gm="$(cat "$GMARK" 2>/dev/null)"  # read-sink-ok: the marker this suite's own generator run wrote under its $WORK sandbox
+if [ "$dj_rc" = 0 ] && printf '%s\n' "$gm" | grep -qx 'pr: 2599'; then pass "marker G1: a zero-prefixed pr is marked under its canonical number, name and body"
+else fail "marker G1 zero-prefixed pr rc=$dj_rc: $gm $(ls -A "$GPEND" 2>&1)"; fi
+rm -rf "$GPEND"; djnp spec
+[ "$dj_rc" = 0 ] && [ ! -e "$GPEND" ] && pass "marker G2: --no-persist writes no marker" || fail "marker G2 no-persist rc=$dj_rc: $(ls -A "$GPEND" 2>&1)"
+dj nohead
+[ "$dj_rc" = 0 ] && [ ! -e "$GPEND" ] && pass "marker G2: a spec with no head writes no marker" || fail "marker G2 no head rc=$dj_rc: $(ls -A "$GPEND" 2>&1)"
+mkdir -p "$GPEND"; printf 'qid: j2599a\npr: 2599\nhead: %s\ndispatched-at: 2000-01-01T00:00:00Z\ndispatched-epoch: 946684800\nspec: %s\n' "$HEAD40" "$WORK/spec.json" > "$GMARK"
+dj spec
+gm="$(cat "$GMARK" 2>/dev/null)"  # read-sink-ok: the marker this suite's own generator run wrote under its $WORK sandbox
+gat="$(printf '%s\n' "$gm" | sed -n 's/^dispatched-at: //p')"
+if [ "$dj_rc" = 0 ] && [[ $gat =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && [ "$gat" != 2000-01-01T00:00:00Z ]; then
+    pass "marker G3: a rerun replaces the old dispatched-at"
+else fail "marker G3 rc=$dj_rc: $gm"; fi
+for g4 in "HANDOVER_DIR=$WORK/no-such-root" "USER_SLUG=bad/slug"; do
+    dj_out="$(env "$g4" HOME="$WORK/g4home" python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?
+    if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && grep -q 'never hand-build the judge call' "$WORK/dj.err"; then pass "marker G4: $g4 refuses a dispatch that must mark (rc 1, nothing on stdout)"
+    else fail "marker G4 $g4 rc=$dj_rc out=$dj_out err: $(cat "$WORK/dj.err")"; fi
+done
+dj_out="$(env HANDOVER_DIR="$WORK/no-such-root" HOME="$WORK/g4home" python3 "$SUT" "$WORK/nohead.json" --chief "$CHIEF" --dispatch-json 2>"$WORK/dj.err")"; dj_rc=$?
+[ "$dj_rc" = 0 ] && [ "$(jf subagent_type)" = judge-ro ] && pass "marker G5: a spec with no head still dispatches with no scope" || fail "marker G5 rc=$dj_rc: $(cat "$WORK/dj.err")"
+rm -rf "$GPEND"; mkdir -p "$WORK/g6real"; ln -s "$WORK/g6real" "$GPEND"; dj spec
+if [ "$dj_rc" = 1 ] && [ -z "$dj_out" ] && [ -z "$(ls -A "$WORK/g6real")" ]; then pass "marker G6: a symlinked judge-pending/ refuses (rc 1, nothing on stdout)"
+else fail "marker G6 rc=$dj_rc out=$dj_out: $(cat "$WORK/dj.err")"; fi
+rm -f "$GPEND"
+python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --bucket "$WORK/g7bucket" --date 2026-10-13 --handover-root "$WORK/handovers" \
+    --scratch-root "$WORK/g7verdicts" >/dev/null 2>"$WORK/g7.err"; rc=$?
+if [ "$rc" = 0 ] && ls "$WORK"/g7bucket/*-RESUME.md >/dev/null 2>&1 && [ ! -e "$GPEND" ]; then pass "marker G7: a headed run with pr and head writes its RESUME brief and no marker"
+else fail "marker G7 rc=$rc: $(cat "$WORK/g7.err")"; fi
+dj_out="$(python3 "$SUT" "$WORK/spec.json" --chief "$CHIEF" --dispatch-json --letter abc 2>"$WORK/dj.err")"; dj_rc=$?
+[ "$dj_rc" = 1 ] && [ ! -e "$GPEND" ] && pass "marker G8: a dispatch refused after validate() writes no marker" || fail "marker G8 rc=$dj_rc: $(ls -A "$GPEND" 2>&1)"
 
 python3 "$SUT" >/dev/null 2>&1; rc=$?
 [ "$rc" = 2 ] && pass "no arguments is a usage error (rc 2)" || fail "usage rc=$rc"

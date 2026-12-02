@@ -430,6 +430,80 @@ go_header_lines() {
     [ -z "$h" ] || printf '%s\n' "$h"
 }
 
+# shellcheck disable=SC2034  # read by auto-go.sh and chief-duty-sweep.sh, which source this file
+GO_JUDGE_PENDING_STALE_SECS=3600
+
+go_judge_pending_file() {
+    printf '%s/judge-pending/%s.%s.%s\n' "$1" "$2" "$3" "$4"
+}
+
+# shellcheck disable=SC2016  # the backticks are the verdict line's literal text
+go_judge_pending() {
+    local LC_ALL=C
+    local dir="$1/judge-pending" pr="$2" head="$3" now="$4"
+    local m body mq mp mh mat mep mspec f hl vl wa answered re
+    case "$pr" in ''|0*|*[!0-9]*) printf 'go_judge_pending: no PR number (got %s)\n' "'$pr'"; return 2 ;; esac
+    [[ $head =~ ^[0-9a-f]{40}$ ]] || { printf 'go_judge_pending: no 40-hex head (got %s)\n' "'$head'"; return 2; }
+    case "$now" in ''|*[!0-9]*) printf 'go_judge_pending: no epoch now (got %s)\n' "'$now'"; return 2 ;; esac
+    re='^\*\*(GO|NO-GO)\*\* for head `'"$head"'`\.?$'
+    if [ -L "$dir" ]; then
+        printf 'the judge-pending directory %s is a symlink\n' "$dir"
+        return 2
+    fi
+    if [ ! -e "$dir" ]; then
+        m=$dir
+        while [ ! -e "$m" ] && [ "$m" != "${m%/*}" ] && [ -n "${m%/*}" ]; do m=${m%/*}; done
+        [ -x "$m" ] && return 0
+        printf 'cannot search %s, so whether %s holds a judge-pending marker is unknown\n' "$m" "$dir"
+        return 2
+    fi
+    if [ ! -d "$dir" ] || [ ! -r "$dir" ] || [ ! -x "$dir" ]; then
+        printf 'cannot read the judge-pending directory %s\n' "$dir"
+        return 2
+    fi
+    for m in "$dir/$pr.$head".*; do
+        [ -e "$m" ] || [ -L "$m" ] || continue
+        if [ -L "$m" ] || [ ! -f "$m" ]; then
+            printf 'the judge-pending marker %s is a symlink or not a file\n' "$m"
+            return 2
+        fi
+        if ! body=$(cat "$m" 2>/dev/null); then
+            printf 'cannot read the judge-pending marker %s\n' "$m"
+            return 2
+        fi
+        mq=$(printf '%s\n' "$body" | sed -n 's/^qid: //p')
+        mp=$(printf '%s\n' "$body" | sed -n 's/^pr: //p')
+        mh=$(printf '%s\n' "$body" | sed -n 's/^head: //p')
+        mat=$(printf '%s\n' "$body" | sed -n 's/^dispatched-at: //p')
+        mep=$(printf '%s\n' "$body" | sed -n 's/^dispatched-epoch: //p')
+        mspec=$(printf '%s\n' "$body" | sed -n 's/^spec: //p')
+        if ! [[ $mq =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [ "$mp" != "$pr" ] || [ "$mh" != "$head" ] \
+                || [ "${m##*/}" != "$pr.$head.$mq" ] \
+                || ! [[ $mat =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] \
+                || ! [[ $mep =~ ^[0-9]{1,12}$ ]] || [ -z "$mspec" ]; then
+            printf 'the judge-pending marker %s does not parse or disagrees with its name\n' "$m"
+            return 2
+        fi
+        answered=0
+        for f in "$1/verdicts/$mq"/*.md; do
+            [ -f "$f" ] || continue
+            go_verdict_snapshot "$f" || continue
+            hl=$(printf '%s' "$GO_VERDICT_SNAP" | go_header_lines /dev/stdin) || continue
+            ! grep -qx 'delta: no-op' <<< "$hl" || continue
+            grep -qxF "pr: $pr" <<< "$hl" || continue
+            vl=$(printf '%s' "$GO_VERDICT_SNAP" | go_verdict_line /dev/stdin) || continue
+            [[ $vl =~ $re ]] || continue
+            wa=$(printf '%s' "$GO_VERDICT_SNAP" | go_written_at /dev/stdin) || continue
+            [ -n "$wa" ] || continue
+            [[ $wa < $mat ]] && continue
+            answered=1
+            break
+        done
+        [ "$answered" -eq 1 ] || printf '%s %s %s %s\n' "$mq" "$mat" "$((now - 10#$mep))" "$mspec"
+    done
+    return 0
+}
+
 go_verdict_route_id() {
     local header ids
     header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 1
