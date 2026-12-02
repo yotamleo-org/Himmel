@@ -1240,7 +1240,23 @@ OUT="$(env CODEX_BIN="$TMP/shimlink/codex" "PATH=$TMP/shimlink:$TMP/wrapbin:$PAT
     bash "$DISPATCH" --worktree "$WT" do-it 2>&1)"
 RC=$?
 set -e
-if grep -q '^codex$' "$LOG" 2>/dev/null; then fail "17g3 a CODEX_BIN naming the shim launched the wrapper behind it (rc=$RC out=$OUT)"; else pass "17g3 a CODEX_BIN naming the shim launches nothing"; fi
+assert_rc 2 "17g3 a CODEX_BIN naming the shim exits 2" "17g3 rc=$RC out=$OUT"
+case "$OUT" in *"is the shim itself"*) pass "17g3 the shim names the refusal" ;; *) fail "17g3 no shim refusal text: $OUT" ;; esac
+GREP_RC=0
+grep -qx codex "$LOG" || GREP_RC=$?
+if [ "$GREP_RC" -eq 1 ]; then pass "17g3 a CODEX_BIN naming the shim launches nothing"; else fail "17g3 the wrapper behind the shim ran or the log is unreadable (grep rc=$GREP_RC)"; fi
+mkdir -p "$TMP/stubbin"
+cp "$CODEX_STUB" "$TMP/stubbin/codex"
+: > "$LOG"
+rm -f "$TMP/codex.marker"
+set +e
+OUT="$(env -u CODEX_BIN "PATH=$TMP/shimlink:$TMP/stubbin:$PATH" SBL_HELPER="$LOCK_LIB" \
+    CODEX_JOBS_DIR="$JOBS_DIR" CODEX_REAP_HELPER="$REAP_STUB" HIMMEL_FLOW_RUNS_LEDGER="$LEDGER" \
+    bash "$DISPATCH" --worktree "$WT" do-it 2>&1)"
+RC=$?
+set -e
+assert_rc 0 "17g4 a normal dispatch through the shim exits 0" "17g4 rc=$RC out=$OUT"
+if grep -qx codex "$LOG" && [ "$(cat "$TMP/codex.marker" 2>/dev/null)" = unset ]; then pass "17g4 the shim routes a normal dispatch to the real codex and strips the marker"; else fail "17g4 real codex not reached or marker leaked (marker=$(cat "$TMP/codex.marker" 2>/dev/null))"; fi
 
 # 17h: CODEX_BIN and the trust-check override are registered chokepoint seams,
 # so an env-prefixed call of the dispatch is denied by block-chokepoint-env-prefix.
