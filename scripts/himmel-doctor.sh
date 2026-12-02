@@ -6057,7 +6057,14 @@ check_c80_status_drift() {
     checkers="$(jq -r '.checkers | join(", ")' <<< "$s")"
     local refresh="re-run the focus refresh: bash scripts/handover/chief-kit/focus-refresh.sh --doc <chief doc>"
     if [ "$(jq -r '.unknown' <<< "$s")" = true ]; then
-        emit WARN C80-status-drift "sdrift=unknown: the check could not read Jira or the PRs" "$refresh"
+        local why fix
+        why="$(jq -r '[.real[] | select(.class == "HEALTH") | .line | sub("^HEALTH +[^ ]+ +"; "") | split(" | ")[0]] | join("; ")' <<< "$s")"
+        fix="$(jq -r '[.real[] | select(.class == "HEALTH") | .line | split(" | ")[] | select(startswith("fix=")) | ltrimstr("fix=") | select(. != "-" and . != "")][0] // ""' <<< "$s")"
+        if [ -n "$why" ]; then
+            emit WARN C80-status-drift "sdrift=unknown: the drift pass did not finish: $why" "${fix:-$refresh}"
+        else
+            emit WARN C80-status-drift "sdrift=unknown: the check could not read Jira or the PRs" "$refresh"
+        fi
         return 0
     fi
     if [ "$(jq -r '.stale' <<< "$s")" = true ]; then
