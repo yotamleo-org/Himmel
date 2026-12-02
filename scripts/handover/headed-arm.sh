@@ -1941,7 +1941,7 @@ else
         "${LAUNCH_ARGV[@]}")
 fi
 
-# tab_launch - unless worker tabs are off: open this worker as a new tab in its
+# tab_launch - open this worker as a new tab in its
 # chief's host window (a konsole D-Bus newSession) instead of a
 # --separate window of its own, and point KPID at that window. The tab's
 # process is the worker itself (runCommand execs it over the tab's shell),
@@ -2063,7 +2063,8 @@ tab_open_host() {
 tab_launch() {
     local wpid sid tab_sh kv pred record=1 adopt_record=0 f
     for f in "${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/himmel.conf.local" "${HIMMEL_CONFIG_DIR:-$HOME/.himmel}/himmel.conf"; do
-        case "$(sed -n 's/^worker_tabs=//p' "$f" 2>/dev/null | head -n 1)" in off) return 1 ;; '') ;; *) break ;; esac  # swallow-ok: an unreadable config holds no off key
+        [ -r "$f" ] || continue
+        case "$(sed -n 's/^worker_tabs=//p' "$f" | head -n 1)" in off) return 1 ;; '') ;; *) break ;; esac
     done
     case "${HIMMEL_WORKER_SESSION_TABS:-}" in 0) return 1 ;; join) record=0 ;; esac
     [ "$ROLE" != "chief" ] && [ "$ROLE" != "signer" ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] || return 1

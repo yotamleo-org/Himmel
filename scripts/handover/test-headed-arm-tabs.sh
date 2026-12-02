@@ -197,7 +197,6 @@ host_ok() { case "$(argv_of "$1")" in *"tabtitle=HIMMEL-tabs-$2 "*) echo host ;;
 # with no procfs, macOS, cannot adopt: the tab rows that adopt a window skip there.
 HAVE_PROC=0; [ -r "/proc/$$/comm" ] && HAVE_PROC=1
 
-# --- 1. off: HIMMEL_WORKER_SESSION_TABS=0 gives one --separate window per launch, qdbus never touched.
 d1="$tmp/c1"; mk_env "$d1"
 arm "$d1" PROJ-1-N1-a HIMMEL_WORKER_SESSION_TABS=0 HIMMEL_CONSOLE_NAME=CHIEF-A; rc1a=$?
 arm "$d1" PROJ-1-N2-b HIMMEL_WORKER_SESSION_TABS=0 HIMMEL_CONSOLE_NAME=CHIEF-A; rc1b=$?
