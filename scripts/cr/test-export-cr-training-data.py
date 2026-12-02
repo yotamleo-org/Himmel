@@ -9,7 +9,6 @@ import os
 import shutil
 import subprocess
 import sys
-import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 import unittest
@@ -51,7 +50,7 @@ def run_git(repo, *args):
     for k in GIT_ENV_SCRUB_VARS:
         env.pop(k, None)
     proc = subprocess.run(
-        ["git", "-C", repo, "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", *args],
+        ["git", "-C", repo, "-c", "core.hooksPath=/dev/null", "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", *args],
         capture_output=True,
         text=True,
         check=True,
@@ -63,8 +62,10 @@ def run_git(repo, *args):
 class TestExportCrTrainingData(unittest.TestCase):
     def setUp(self):
         self.mod = load_exporter()
-        self._tmp = tempfile.TemporaryDirectory(prefix="cr-export-test.")
-        self.root = self._tmp.name
+        self.root = subprocess.check_output(
+            ["bash", "-c", 'source "$1"; himmel_tmp_mkdir cr-export-test', "bash",
+             os.path.join(HERE, "../lib/himmel-tmp.sh")], text=True
+        ).strip()
         self.repo = os.path.join(self.root, "repo")
         os.makedirs(os.path.join(self.repo, "scripts", "hooks"), exist_ok=True)
         run_git(self.repo, "init", "-q", "-b", "main")
@@ -163,7 +164,109 @@ class TestExportCrTrainingData(unittest.TestCase):
             )
 
     def tearDown(self):
-        self._tmp.cleanup()
+        shutil.rmtree(self.root)
+
+    def test_missing_benchmark_key_refuses_even_empty_ledger(self):
+        ledger = os.path.join(self.root, "empty.jsonl")
+        open(ledger, "w").close()
+        with self.assertRaisesRegex(self.mod.ExportError, "benchmark"):
+            self.mod.export_dataset(self.repo, ledger, self.seeds_path + ".missing",
+                                    self.kf_path, os.path.join(self.root, "out"), False)
+
+    def test_frozen_fixture_in_context_is_excluded(self):
+        fixture = os.path.join(self.bench_dir, "fixtures", "context.patch")
+        with open(fixture, "w") as fh:
+            fh.write('+"""Guard demo module: fail-closed policy checker."""\n')
+        ledger = os.path.join(self.root, "ledger.jsonl")
+        row = {"kind": "finding", "head": self.commits[0][0], "finding_id": "test-1",
+               "model": "test", "file": "scripts/hooks/guard_demo.py", "line": 7,
+               "verdict": "agreed", "text": "Synthetic finding", "reason": "Technical rationale"}
+        with open(ledger, "w") as fh:
+            fh.write(json.dumps(row) + "\n")
+        result = self.mod.export_dataset(self.repo, ledger, self.seeds_path,
+                                         self.kf_path, os.path.join(self.root, "out"), False)
+        self.assertEqual(result["excluded_benchmark_overlap"], 1)
+
+    def test_chronological_splits_reserve_validation_before_test(self):
+        records = [{"row_id": str(i), "pr": 1 if i < 20 else i,
+                    "ts": f"2026-01-{i+1:02}T00:00:00Z", "rationale_backed": True}
+                   for i in range(24)]
+        self.mod.assign_chronological_clusters(records)
+        order = {"train": 0, "val": 1, "test_pr": 2}
+        splits = [order[r["split"]] for r in records]
+        self.assertEqual(splits, sorted(splits))
+        self.assertEqual(set(splits), {0, 1, 2})
+        records = [{"row_id": str(i), "pr": i if i < 2 else 2,
+                    "ts": f"2026-01-{i+1:02}T00:00:00Z", "rationale_backed": True}
+                   for i in range(24)]
+        self.mod.assign_chronological_clusters(records)
+        self.assertEqual({r["split"] for r in records}, {"train", "val", "test_pr"})
+
+    def test_default_paths_follow_selected_repo(self):
+        with mock.patch.dict(os.environ, {"CR_LEDGER": ""}):
+            repo, ledger, seeds, known = self.mod.default_paths(self.repo)
+        self.assertEqual(repo, self.repo)
+        self.assertEqual(ledger, os.path.join(self.repo, ".git", "cr-critic-scores.jsonl"))
+        self.assertTrue(seeds.startswith(self.repo + os.sep))
+        self.assertTrue(known.startswith(self.repo + os.sep))
+
+    def test_newline_paths_rejected_at_batch_boundary(self):
+        with self.mod.GitBatchReader(self.repo) as reader:
+            with self.assertRaises(self.mod.ExportError):
+                reader.read_text_blob(self.base_sha, "scripts/hooks/a\nb.py")
+            self.assertIn("POLICY_MODE", reader.read_text_blob(self.base_sha, "scripts/hooks/guard_demo.py"))
+
+    def test_historical_blob_reads_ignore_replace_refs(self):
+        run_git(self.repo, "replace", self.base_sha, self.commits[0][0])
+        with self.mod.GitBatchReader(self.repo) as reader:
+            self.assertNotIn("audit_tag", reader.read_text_blob(self.base_sha, "scripts/hooks/guard_demo.py"))
+
+    def test_context_budget_keeps_reviewed_line(self):
+        source = "\n".join(["long prologue " * 100] * 40 + ["reviewed_line = True"] + ["tail"] * 20)
+        context = self.mod.extract_surrounding_context(source, 41, max_chars=200)
+        self.assertIn("41: reviewed_line = True", context)
+        self.assertLessEqual(len(context), 200)
+
+    def test_later_scope_does_not_change_earlier_finding_base(self):
+        head = self.commits[0][0]
+        ledger = os.path.join(self.root, "ledger.jsonl")
+        rows = [
+            {"kind": "round-scope", "branch": "demo", "head": head, "base_sha": self.base_sha},
+            {"kind": "finding", "branch": "demo", "head": head, "finding_id": "test-1",
+             "model": "test", "file": "scripts/hooks/guard_demo.py", "line": 7,
+             "verdict": "agreed", "text": "Synthetic finding", "reason": "Technical rationale"},
+            {"kind": "round-scope", "branch": "demo", "head": head, "base_sha": head},
+        ]
+        with open(ledger, "w") as fh:
+            for row in rows:
+                fh.write(json.dumps(row) + "\n")
+        out = os.path.join(self.root, "out")
+        with self.assertRaisesRegex(self.mod.ExportError, "unproven claim prose"):
+            self.mod.export_dataset(self.repo, ledger, self.seeds_path, self.kf_path, out, False)
+        with open(os.path.join(out, "train.jsonl")) as fh:
+            self.assertIn("+    audit_tag", json.load(fh)["diff_hunk"])
+
+    def test_changed_verdict_does_not_reuse_prior_label_reason(self):
+        head = self.commits[0][0]
+        ledger = os.path.join(self.root, "ledger.jsonl")
+        rows = [
+            {"kind": "finding", "head": head, "finding_id": "test-1",
+             "model": "test", "file": "scripts/hooks/guard_demo.py", "line": 7,
+             "verdict": "agreed", "text": "Synthetic finding", "reason": "Prior positive rationale supported the original label"},
+            {"kind": "amend", "target_head": head, "finding_id": "test-1",
+             "set": {"verdict": "disproved", "reason": "Adjudicated by /pr-check"}},
+        ]
+        with open(ledger, "w") as fh:
+            for row in rows:
+                fh.write(json.dumps(row) + "\n")
+        out = os.path.join(self.root, "out")
+        with self.assertRaisesRegex(self.mod.ExportError, "validation split is empty"):
+            self.mod.export_dataset(self.repo, ledger, self.seeds_path, self.kf_path, out, False)
+        with open(os.path.join(out, "train.jsonl")) as fh:
+            row = json.load(fh)
+        self.assertEqual(row["label"], 0)
+        self.assertFalse(row["rationale_backed"])
+        self.assertNotIn("Prior positive rationale", row["reason"])
 
     def test_context_reconstruction_no_future_fix_leak_and_rationale_tiers(self):
         ledger_path = os.path.join(self.root, "ledger.jsonl")
@@ -640,7 +743,9 @@ class TestExportCrTrainingData(unittest.TestCase):
         ledger = os.path.join(parent_dir, "colab_export-ledger.jsonl")
         seeds = os.path.join(parent_dir, "train.jsonl.seeds")
         known = os.path.join(parent_dir, "manifest.json.rules")
-        contents = {ledger: "\n\n", seeds: '{"cases": {}}', known: '{"classes": []}'}
+        with open(self.seeds_path) as fh:
+            benchmark_key = fh.read()
+        contents = {ledger: "\n\n", seeds: benchmark_key, known: '{"classes": []}'}
         for path, content in contents.items():
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write(content)

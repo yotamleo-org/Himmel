@@ -42,7 +42,7 @@ PANEL_BULLET_RE = re.compile(
 
 
 def block_outbound_network():
-    """Block all outbound socket connections to enforce strict zero-network execution."""
+    """Disable Python's socket.create_connection helper; not an OS network sandbox."""
 
     def _denied(*_args, **_kwargs):
         raise OSError("prefilter-rerank: outbound network access is forbidden at runtime")
@@ -282,12 +282,12 @@ def is_escape_protected(row):
             return True
         if isinstance(val, str) and val.strip():
             return True
-    tags = row.get("tags") or row.get("labels") or []
-    if isinstance(tags, list):
-        for t in tags:
-            s = str(t).lower()
-            if "escape" in s or s.startswith("class-"):
-                return True
+    for tags in (row.get("tags"), row.get("labels")):
+        if isinstance(tags, list):
+            for t in tags:
+                s = str(t).lower()
+                if "escape" in s or s.startswith("class-"):
+                    return True
     return False
 
 
@@ -343,7 +343,8 @@ def main(argv=None):
     model_dir = args.model_dir or default_model_dir()
     onnx_file = os.path.join(model_dir, "model_int8.onnx")
     tok_file = os.path.join(model_dir, "tokenizer.json")
-    if args.backend in ("auto", "onnx") and os.path.isfile(onnx_file) and os.path.isfile(tok_file):
+    cal_file = os.path.join(model_dir, "calibration.json")
+    if args.backend in ("auto", "onnx") and all(os.path.isfile(p) for p in (onnx_file, tok_file, cal_file)):
         maybe_reexec_into_model_venv(model_dir)
 
     block_outbound_network()
@@ -387,7 +388,9 @@ def main(argv=None):
         backend_status = "active_stub"
     elif args.backend in ("auto", "onnx"):
         if os.path.isfile(onnx_file) and os.path.isfile(tok_file):
-            if (
+            if not os.path.isfile(cal_file):
+                backend_status = "noop_uncalibrated"
+            elif (
                 importlib.util.find_spec("onnxruntime") is not None
                 and importlib.util.find_spec("tokenizers") is not None
             ):
@@ -408,8 +411,8 @@ def main(argv=None):
 
     for row in rows:
         out_row = dict(row)
-        raw_sev = str(row.get("severity") or "sug").lower()
-        sev = SEVERITY_MAP.get(raw_sev, "sug")
+        raw_sev = str(row.get("severity") or "").lower()
+        sev = SEVERITY_MAP.get(raw_sev, "unknown")
         out_row["severity"] = sev
         fpath = row.get("file_path") or row.get("file") or ""
         ctext = row.get("claim_text") or row.get("text") or ""
@@ -417,7 +420,7 @@ def main(argv=None):
         esc_flag = is_escape_protected(row)
 
         score = None
-        if backend is not None:
+        if backend is not None and sev != "unknown":
             t0 = time.perf_counter()
             score = round(float(backend.score_one(row)), 6)
             latencies_ms.append((time.perf_counter() - t0) * 1000.0)

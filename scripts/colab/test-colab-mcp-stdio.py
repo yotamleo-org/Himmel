@@ -5,7 +5,10 @@ import importlib.util
 import io
 import json
 import os
-import tempfile
+import shutil
+import subprocess
+import http.client
+import signal
 import threading
 import unittest
 from unittest import mock
@@ -13,6 +16,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MOD_PATH = os.path.join(HERE, "colab-mcp-stdio.py")
+
+def make_scratch():
+    return subprocess.check_output(
+        ["bash", "-c", 'source "$1"; himmel_tmp_mkdir colab-test', "bash",
+         os.path.join(HERE, "../lib/himmel-tmp.sh")], text=True
+    ).strip()
 
 
 def load_bridge_module():
@@ -96,11 +105,301 @@ class TestColabMcpStdio(unittest.TestCase):
         self.fake_token = ".".join(["ya29", "a0AfH6SM_FAKE_SECRET_TOKEN_VALUE_998877"])
         self.fake_proxy_token = "colab_proxy_secret_tok_1122334455"
         self.quota_project = "demo-quota-project-123"
-        self._tmpdir = tempfile.TemporaryDirectory(prefix="colab-mcp-test.")
-        self.state_file = os.path.join(self._tmpdir.name, "active-runtimes.json")
+        self._tmpdir = make_scratch()
+        self.state_file = os.path.join(self._tmpdir, "active-runtimes.json")
+        self.ledger = os.path.join(self._tmpdir, "egress.jsonl")
+        patch = mock.patch.object(self.mod, "default_egress_ledger", return_value=self.ledger, create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        env = mock.patch.dict(os.environ, {"COLAB_MCP_TIMEOUT_S": "5", "COLAB_MCP_URL": self.mod.DEFAULT_COLAB_MCP_URL,
+                                         "no_proxy": "127.0.0.1,localhost",
+                                         "NO_PROXY": "127.0.0.1,localhost"})
+        env.start()
+        self.addCleanup(env.stop)
 
     def tearDown(self):
-        self._tmpdir.cleanup()
+        shutil.rmtree(self._tmpdir)
+
+    def test_declared_corpus_checked_before_token_or_transport(self):
+        for corpus, purpose in ((None, "inference"), ("unknown", "inference"),
+                                ("salus", "inference"), ("voice-audio", "inference"),
+                                ("luna-personal", "inference"), ("gmail", "inference"),
+                                ("mail", "inference"), ("himmel-code", "training")):
+            with self.subTest(corpus=corpus, purpose=purpose):
+                provider = mock.Mock(return_value=self.fake_token)
+                client = self.mod.ColabMcpClient(quota_project=self.quota_project, token_provider=provider)
+                client.corpus, client.purpose = corpus, purpose
+                with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open") as transport:
+                    transport.return_value.__enter__.return_value.read.return_value = b""
+                    with self.assertRaises(self.mod.ColabMcpError):
+                        client.send_raw_payload({"method": "tools/call", "params": {"code": "synthetic"}})
+                    transport.assert_not_called()
+                    provider.assert_not_called()
+
+    def test_refused_session_never_creates_runtime_or_journal(self):
+        client = self.mod.ColabMcpClient(quota_project=self.quota_project,
+            token_provider=mock.Mock(return_value=self.fake_token), corpus="salus", purpose="inference")
+        with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open") as transport:
+            with self.assertRaises(self.mod.ColabMcpError):
+                with self.mod.ColabRuntimeSession(client, state_file=self.state_file):
+                    self.fail("Refused session entered")
+            transport.assert_not_called()
+            client._token_provider.assert_not_called()
+        self.assertFalse(os.path.exists(self.state_file))
+
+    def test_redirect_refusal_through_transport(self):
+        with MockColabServer() as srv:
+            srv.enqueue(lambda req: (302, {"Location": srv.url + "/other"}, ""))
+            client = self.mod.ColabMcpClient(url=srv.url, allow_loopback_http=True,
+                quota_project=self.quota_project, token_provider=lambda: self.fake_token,
+                corpus="himmel-code", purpose="inference")
+            with self.assertRaises(self.mod.ColabMcpHttpError):
+                client.request("tools/list")
+            self.assertEqual(len(srv.requests), 1)
+
+    def test_public_inference_checks_matrix_and_logs_without_payload(self):
+        with MockColabServer() as srv:
+            srv.enqueue(lambda req: (200, {"Content-Type": "application/json"},
+                                     '{"jsonrpc":"2.0","id":1,"result":{}}'))
+            client = self.mod.ColabMcpClient(url=srv.url, allow_loopback_http=True,
+                quota_project=self.quota_project, token_provider=lambda: self.fake_token)
+            client.corpus, client.purpose = "himmel-code", "inference"
+            client.send_raw_payload({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                     "params": {"code": "synthetic public prompt"}})
+            self.assertEqual(len(srv.requests), 1)
+            self.assertTrue(os.path.isfile(self.ledger))
+            with open(self.ledger) as fh:
+                rows = [json.loads(line) for line in fh]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["corpus"], "himmel-code")
+            self.assertNotIn("synthetic public prompt", json.dumps(rows))
+            self.assertNotIn(self.fake_token, json.dumps(rows))
+
+    def test_matrix_or_receipt_failure_never_reaches_transport(self):
+        client = self.mod.ColabMcpClient(quota_project=self.quota_project,
+            token_provider=mock.Mock(return_value=self.fake_token), corpus="himmel-code", purpose="inference")
+        with mock.patch.object(self.mod.subprocess, "run",
+                               return_value=subprocess.CompletedProcess([], 0, stdout="deny\n")), \
+             mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open") as transport:
+            with self.assertRaises(self.mod.ColabMcpError):
+                client.send_raw_payload({"id": 1})
+            transport.assert_not_called()
+            client._token_provider.assert_not_called()
+        with mock.patch.object(self.mod, "default_egress_ledger", return_value=self._tmpdir), \
+             mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open") as transport:
+            with self.assertRaises(self.mod.ColabMcpError):
+                client.send_raw_payload({"id": 1})
+            transport.assert_not_called()
+            client._token_provider.assert_not_called()
+
+    def test_private_proxy_transfer_is_refused_even_with_cached_connection(self):
+        client = self.mod.ColabMcpClient(quota_project=self.quota_project,
+            token_provider=mock.Mock(return_value=self.fake_token), corpus="salus", purpose="inference")
+        sess = self.mod.ColabRuntimeSession(client, state_file=self.state_file)
+        sess.runtime_info = {"connectionInfo": {"url": "https://example.invalid", "token": self.fake_proxy_token}}
+        with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open") as transport:
+            with self.assertRaises(self.mod.ColabMcpError):
+                sess.upload_bytes("synthetic.txt", b"synthetic")
+            with self.assertRaises(self.mod.ColabMcpError):
+                sess.download_bytes("synthetic.txt")
+            transport.assert_not_called()
+
+    def test_sse_read_error_is_framed_without_credentials(self):
+        client = self.mod.ColabMcpClient(quota_project=self.quota_project,
+                                        token_provider=lambda: self.fake_token)
+        client.corpus, client.purpose = "himmel-code", "inference"
+        response = mock.MagicMock()
+        response.__enter__.return_value = response
+        response.headers = {"Content-Type": "text/event-stream"}
+        response.readline.side_effect = http.client.IncompleteRead(b"synthetic")
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open", return_value=response):
+            self.mod.run_stdio_loop(client, io.StringIO('{"id":1,"method":"tools/list"}\n'), out, err)
+        self.assertEqual(json.loads(out.getvalue())["id"], 1)
+        self.assertIn("error", json.loads(out.getvalue()))
+        self.assertNotIn(self.fake_token, out.getvalue() + err.getvalue())
+
+    def test_terminal_sse_response_does_not_wait_for_stream_close(self):
+        client = self.mod.ColabMcpClient(quota_project=self.quota_project, token_provider=lambda: self.fake_token,
+                                         corpus="himmel-code", purpose="inference")
+        response = mock.MagicMock()
+        response.__enter__.return_value = response
+        response.headers = {"Content-Type": "text/event-stream"}
+        response.readline.side_effect = [
+            b'data: {"jsonrpc":"2.0","id":1,"result":{}}\n', b'\n', TimeoutError("still open")]
+        with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open", return_value=response):
+            self.assertEqual(client.request("tools/list", req_id=1)["result"], {})
+
+    def test_response_buffer_limit_for_sse_and_json(self):
+        client = self.mod.ColabMcpClient(quota_project=self.quota_project, token_provider=lambda: self.fake_token,
+                                         corpus="himmel-code", purpose="inference")
+        payload = json.dumps({"id": 1, "result": "x" * 200}).encode()
+        for mime, body in (("application/json", payload), ("text/event-stream", b"data: " + payload + b"\n\n")):
+            with self.subTest(mime=mime):
+                response = mock.MagicMock()
+                response.__enter__.return_value = response
+                response.headers = {"Content-Type": mime}
+                stream = io.BytesIO(body)
+                response.read.side_effect = stream.read
+                response.readline.side_effect = stream.readline
+                with mock.patch.object(self.mod, "MAX_RESPONSE_BYTES", 64, create=True), \
+                     mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open", return_value=response):
+                    with self.assertRaisesRegex(self.mod.ColabMcpError, "limit"):
+                        client.request("tools/list", req_id=1)
+
+    def test_session_expiry_invalidates_previous_handshake(self):
+        with MockColabServer() as srv:
+            srv.enqueue(lambda req: (404, {}, "expired"))
+            client = self.mod.ColabMcpClient(url=srv.url, allow_loopback_http=True,
+                quota_project=self.quota_project, token_provider=lambda: self.fake_token,
+                corpus="himmel-code", purpose="inference")
+            client.session_id = "expired-session"
+            client._initialized = True
+            with self.assertRaises(self.mod.ColabMcpHttpError):
+                client.request("tools/list")
+            self.assertIsNone(client.session_id)
+            self.assertFalse(client._initialized)
+
+    def test_proxy_refreshes_expiring_token(self):
+        client = self.mod.ColabMcpClient(quota_project=self.quota_project, token_provider=lambda: self.fake_token,
+                                         corpus="himmel-code", purpose="inference")
+        sess = self.mod.ColabRuntimeSession(client, state_file=self.state_file)
+        sess.runtime_info = {"connectionInfo": {"url": "https://example.invalid", "token": "expired",
+                                                 "expireTime": "2000-01-01T00:00:00Z"}}
+        with mock.patch.object(sess, "refresh_connection_info", return_value={
+            "url": "https://example.invalid", "token": self.fake_proxy_token}) as refresh:
+            self.assertEqual(sess._get_proxy_connection()[1], self.fake_proxy_token)
+            refresh.assert_called_once()
+
+    def test_signal_handler_unwinds_before_cleanup(self):
+        sess = self.mod.ColabRuntimeSession(mock.Mock(), state_file=self.state_file)
+        with mock.patch.object(sess, "close") as close:
+            sess._install_signal_handlers()
+            try:
+                with self.assertRaises(SystemExit):
+                    signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+                close.assert_not_called()
+            finally:
+                sess._restore_signal_handlers()
+
+    def test_create_timeout_then_precondition_keeps_uncertain_journal(self):
+        sess = self.mod.ColabRuntimeSession(mock.Mock(), state_file=self.state_file,
+                                           reconcile_on_enter=False, retry_delay_s=0)
+        sess.client.list_tools.return_value = []
+        sess.client.call_tool.side_effect = [
+            self.mod.ColabMcpError("UNAVAILABLE"),
+            self.mod.ColabMcpError("FAILED_PRECONDITION"),
+        ]
+        with self.assertRaises(self.mod.ColabMcpError):
+            with sess:
+                pass
+        self.assertEqual(len(self.mod._load_state_entries(self.state_file)), 1)
+
+    def test_definitive_failed_fallback_does_not_leave_stale_entry(self):
+        sess = self.mod.ColabRuntimeSession(mock.Mock(), state_file=self.state_file,
+            accelerators=["T4", "L4"], reconcile_on_enter=False, retry_delay_s=0)
+        sess.client.list_tools.return_value = []
+        sess.client.call_tool.side_effect = [
+            self.mod.ColabMcpError("FAILED_PRECONDITION"),
+            {"structuredContent": {"name": "runtimes/own"}}, {},
+            {"structuredContent": {"runtimes": []}},
+        ]
+        with sess:
+            self.assertEqual(sess.runtime_id, "runtimes/own")
+        self.assertEqual(self.mod._load_state_entries(self.state_file), [])
+
+    def test_create_request_id_cannot_be_overridden(self):
+        sess = self.mod.ColabRuntimeSession(mock.Mock(), state_file=self.state_file,
+            create_args={"requestId": "unrelated"})
+        self.assertEqual(sess._build_create_arguments("T4", "owned")["requestId"], "owned")
+
+    def test_reconciliation_failure_restores_signal_handlers(self):
+        sess = self.mod.ColabRuntimeSession(mock.Mock(), state_file=self.state_file)
+        sess.client.list_tools.return_value = []
+        before = signal.getsignal(signal.SIGTERM)
+        with mock.patch.object(sess, "reconcile_orphaned_runtimes", side_effect=self.mod.ColabMcpError("unavailable")):
+            with self.assertRaises(self.mod.ColabMcpError):
+                with sess:
+                    pass
+        self.assertIs(signal.getsignal(signal.SIGTERM), before)
+
+    def test_create_interruption_keeps_journal(self):
+        sess = self.mod.ColabRuntimeSession(mock.Mock(), state_file=self.state_file,
+                                           reconcile_on_enter=False)
+        sess.client.list_tools.return_value = []
+        sess.client.call_tool.side_effect = lambda *a: signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+        with self.assertRaises(SystemExit):
+            with sess:
+                pass
+        self.assertEqual(len(self.mod._load_state_entries(self.state_file)), 1)
+
+    def test_jupyter_paths_encoded(self):
+        client = self.mod.ColabMcpClient(quota_project=self.quota_project,
+                                        token_provider=lambda: self.fake_token)
+        client.corpus, client.purpose = "himmel-code", "inference"
+        sess = self.mod.ColabRuntimeSession(client, state_file=self.state_file)
+        sess.runtime_info = {"connectionInfo": {"url": "https://example.invalid", "token": self.fake_proxy_token}}
+        with mock.patch.object(self.mod._NO_REDIRECT_OPENER, "open") as transport:
+            sess.upload_bytes("folder name/a#b?.txt", b"synthetic")
+            self.assertEqual([call.args[0].full_url for call in transport.call_args_list],
+                ["https://example.invalid/api/contents/folder%20name",
+                 "https://example.invalid/api/contents/folder%20name/a%23b%3F.txt"])
+            transport.reset_mock()
+            transport.return_value.__enter__.return_value.read.return_value = b""
+            sess.download_bytes("folder name/a#b?.txt")
+            self.assertEqual(transport.call_args.args[0].full_url,
+                             "https://example.invalid/files/folder%20name/a%23b%3F.txt")
+
+    def test_journal_does_not_reap_different_endpoint(self):
+        client = self.mod.ColabMcpClient(quota_project=self.quota_project,
+            token_provider=lambda: self.fake_token, corpus="himmel-code", purpose="inference")
+        sess = self.mod.ColabRuntimeSession(client, state_file=self.state_file)
+        entry = {"pid": 99999999, "request_id": "r1", "runtime_name": "runtimes/old",
+                 "status": "active", "endpoint": "https://elsewhere.invalid/mcp",
+                 "quota_project": self.quota_project}
+        self.mod._save_state_entries(self.state_file, [entry])
+        with mock.patch.object(client, "call_tool") as call:
+            sess.reconcile_orphaned_runtimes()
+            call.assert_not_called()
+        self.assertEqual(self.mod._load_state_entries(self.state_file), [entry])
+
+    def test_legacy_named_runtime_without_scope_is_not_deleted(self):
+        client = self.mod.ColabMcpClient(quota_project=self.quota_project,
+            token_provider=lambda: self.fake_token, corpus="himmel-code", purpose="inference")
+        sess = self.mod.ColabRuntimeSession(client, state_file=self.state_file)
+        entry = {"pid": 99999999, "request_id": "r1", "runtime_name": "runtimes/old", "status": "active"}
+        self.mod._save_state_entries(self.state_file, [entry])
+        with mock.patch.object(client, "call_tool") as call:
+            sess.reconcile_orphaned_runtimes()
+            call.assert_not_called()
+        self.assertEqual(self.mod._load_state_entries(self.state_file), [entry])
+
+    def test_concurrent_journal_records_are_not_lost(self):
+        sessions = [self.mod.ColabRuntimeSession(mock.Mock(), state_file=self.state_file)
+                    for _ in range(2)]
+        original = self.mod._load_state_entries
+        first_read = threading.Event()
+        release = threading.Event()
+
+        def delayed(path):
+            entries = original(path)
+            if threading.current_thread().name == "first":
+                first_read.set()
+                release.wait(3)
+            return entries
+
+        with mock.patch.object(self.mod, "_load_state_entries", side_effect=delayed):
+            first = threading.Thread(target=sessions[0]._record_state, args=("active",), name="first")
+            second = threading.Thread(target=sessions[1]._record_state, args=("active",))
+            first.start()
+            self.assertTrue(first_read.wait(2))
+            second.start()
+            second.join(0.3)
+            release.set()
+            first.join(3)
+            second.join(3)
+        self.assertEqual({e["request_id"] for e in original(self.state_file)},
+                         {sess.request_id for sess in sessions})
 
     def test_plaintext_endpoint_is_refused_before_any_bearer(self):
         calls = []
@@ -118,6 +417,13 @@ class TestColabMcpStdio(unittest.TestCase):
             with self.assertRaises(self.mod.ColabMcpError):
                 self.mod.ColabMcpClient(quota_project=self.quota_project, token_provider=provider)
         self.assertEqual(calls, [])
+
+    def test_non_colab_https_origin_refused_before_bearer(self):
+        provider = mock.Mock(return_value=self.fake_token)
+        with self.assertRaises(self.mod.ColabMcpError):
+            self.mod.ColabMcpClient(url="https://example.invalid/mcp", quota_project=self.quota_project,
+                                    token_provider=provider, corpus="himmel-code", purpose="inference")
+        provider.assert_not_called()
 
     def test_json_response_and_headers(self):
         with MockColabServer() as srv:
@@ -153,6 +459,7 @@ class TestColabMcpStdio(unittest.TestCase):
             client = self.mod.ColabMcpClient(
                 url=srv.url,
                 allow_loopback_http=True,
+                corpus="himmel-code", purpose="inference",
                 quota_project=self.quota_project,
                 token_provider=lambda: self.fake_token,
             )
@@ -203,6 +510,7 @@ class TestColabMcpStdio(unittest.TestCase):
             client = self.mod.ColabMcpClient(
                 url=srv.url,
                 allow_loopback_http=True,
+                corpus="himmel-code", purpose="inference",
                 quota_project=self.quota_project,
                 token_provider=lambda: self.fake_token,
             )
@@ -234,6 +542,7 @@ class TestColabMcpStdio(unittest.TestCase):
             client = self.mod.ColabMcpClient(
                 url=srv.url,
                 allow_loopback_http=True,
+                corpus="himmel-code", purpose="inference",
                 quota_project=self.quota_project,
                 token_provider=lambda: self.fake_token,
             )
@@ -295,6 +604,7 @@ class TestColabMcpStdio(unittest.TestCase):
             client = self.mod.ColabMcpClient(
                 url=srv.url,
                 allow_loopback_http=True,
+                corpus="himmel-code", purpose="inference",
                 quota_project=self.quota_project,
                 token_provider=lambda: self.fake_token,
             )
@@ -443,9 +753,13 @@ class TestColabMcpStdio(unittest.TestCase):
         with MockColabServer() as srv:
             for _ in range(16):
                 srv.enqueue(handle_rpc)
+            entries = self.mod._load_state_entries(self.state_file)
+            entries[0].update(endpoint=srv.url, quota_project=self.quota_project)
+            self.mod._save_state_entries(self.state_file, entries)
             client = self.mod.ColabMcpClient(
                 url=srv.url,
                 allow_loopback_http=True,
+                corpus="himmel-code", purpose="inference",
                 quota_project=self.quota_project,
                 token_provider=lambda: self.fake_token,
             )
@@ -577,6 +891,7 @@ class TestColabMcpStdio(unittest.TestCase):
             client = self.mod.ColabMcpClient(
                 url=srv.url,
                 allow_loopback_http=True,
+                corpus="himmel-code", purpose="inference",
                 quota_project=self.quota_project,
                 token_provider=lambda: self.fake_token,
             )
@@ -637,7 +952,8 @@ class TestRoundOneFixes(unittest.TestCase):
             def ensure_initialized(self):
                 return None
 
-        tmp = tempfile.mkdtemp()
+        tmp = make_scratch()
+        self.addCleanup(shutil.rmtree, tmp)
         state_file = os.path.join(tmp, "state.json")
         with open(state_file, "w", encoding="utf-8") as fh:
             json.dump({"entries": state_entries}, fh)
@@ -675,6 +991,46 @@ class TestRoundOneFixes(unittest.TestCase):
         self.assertIn("no runtime id", err.getvalue())
         with open(state_file, encoding="utf-8") as fh:
             self.assertEqual(len(json.load(fh)["entries"]), 1)
+
+    def test_dead_idless_entry_cleared_only_after_empty_inventory(self):
+        entry = {"pid": 99999999, "request_id": "r1", "runtime_name": "", "status": "creating"}
+        sess, deleted, state_file = self._fake_session([], [entry])
+        sess.reconcile_orphaned_runtimes()
+        self.assertEqual(deleted, [])
+        self.assertEqual(self.bridge._load_state_entries(state_file), [])
+        sess, _, state_file = self._fake_session([], [entry])
+        with mock.patch.object(sess, "list_runtimes", side_effect=self.bridge.ColabMcpError("unavailable")):
+            sess.reconcile_orphaned_runtimes()
+        self.assertEqual(self.bridge._load_state_entries(state_file), [entry])
+
+    def test_failed_orphan_delete_retains_journal(self):
+        entry = {"pid": 99999999, "request_id": "r1", "runtime_name": "runtimes/old", "status": "active"}
+        sess, _, state_file = self._fake_session([{"name": "runtimes/old"}], [entry])
+        with mock.patch.object(sess.client, "call_tool", side_effect=self.bridge.ColabMcpError("unavailable")):
+            sess.reconcile_orphaned_runtimes()
+        self.assertEqual(self.bridge._load_state_entries(state_file), [entry])
+
+    def test_orphan_delete_without_inventory_confirmation_retains_journal(self):
+        entry = {"pid": 99999999, "request_id": "r1", "runtime_name": "runtimes/old", "status": "active"}
+        sess, deleted, state_file = self._fake_session([{"name": "runtimes/old"}], [entry], delete_noop=True)
+        self.assertEqual(sess.reconcile_orphaned_runtimes(), [])
+        self.assertEqual(deleted, ["runtimes/old"])
+        self.assertEqual(self.bridge._load_state_entries(state_file), [entry])
+
+    def test_token_in_structured_error_is_redacted(self):
+        token = "synthetic-proxy-secret"
+        self.assertNotIn(token, self.bridge.redact_secrets(json.dumps({"connectionInfo": {"token": token}})))
+
+    def test_failed_teardown_can_be_retried(self):
+        inventory = [{"name": "runtimes/own"}]
+        sess, _, state_file = self._fake_session(inventory, [], delete_noop=True)
+        sess.runtime_id = "runtimes/own"
+        sess._record_state("active")
+        with self.assertRaises(self.bridge.ColabRuntimeLeakError):
+            sess.close()
+        inventory.clear()
+        sess.close()
+        self.assertEqual(self.bridge._load_state_entries(state_file), [])
 
     def test_create_without_runtime_id_raises(self):
         sess, deleted, _ = self._fake_session([{"name": "runtimes/rt-other"}], [])

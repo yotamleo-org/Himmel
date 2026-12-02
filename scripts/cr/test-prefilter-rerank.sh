@@ -11,7 +11,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SCORER="$SCRIPT_DIR/prefilter-rerank.py"
 
-WORK="$(mktemp -d "${TMPDIR:-.}/test-prefilter-rerank.XXXXXX")" || exit 1
+source "$SCRIPT_DIR/../lib/himmel-tmp.sh"
+WORK="$(himmel_tmp_mkdir test-prefilter-rerank)" || exit 1
 trap 'rm -rf "$WORK"' EXIT
 
 pass_cnt=0
@@ -94,13 +95,44 @@ rows = {r["finding_id"]: r for r in (json.loads(ln) for ln in open(sys.argv[1], 
 assert rows["codex-1"]["shadow_action"] == "keep_blocking"
 assert rows["codex-2"]["shadow_action"] == "keep_blocking"
 assert rows["codex-3"]["shadow_action"] == "keep_protected"
-assert rows["codex-4"]["shadow_action"] in ("shadow_demote_sug", "shadow_suppress_reraise")
+assert rows["codex-4"]["shadow_action"] == "shadow_suppress_reraise"
 assert rows["codex-5"]["shadow_action"] == "keep_sug"
 PY
 then
     ok "crit, imp, and escape-class findings are never suppressed while noisy sug is shadow-flagged"
 else
     fail "crit, imp, and escape-class findings protection invariant failed"
+fi
+
+printf '%s\n' '{"finding_id":"unknown","severity":"unexpected","claim_text":"style preference"}' \
+  '{"finding_id":"protected","severity":"sug","tags":["ordinary"],"labels":["escape-class"],"claim_text":"style preference"}' > "$WORK/unknown.jsonl"
+if python3 "$SCORER" --backend stub --model-dir "$STUB_MODEL_DIR" --input-jsonl "$WORK/unknown.jsonl" --output-jsonl "$WORK/unknown-out.jsonl" >/dev/null &&
+    python3 - "$WORK/unknown-out.jsonl" <<'PY'
+import json, sys
+row, protected = [json.loads(line) for line in open(sys.argv[1])]
+assert row["shadow_action"] == "keep_unscored"
+assert row["confidence_score"] is None
+assert protected["shadow_action"] == "keep_protected"
+PY
+then
+    ok "unknown severity remains unscored"
+else
+    fail "unknown severity remains unscored"
+fi
+
+mkdir "$WORK/uncalibrated"
+touch "$WORK/uncalibrated/model_int8.onnx" "$WORK/uncalibrated/tokenizer.json"
+if python3 "$SCORER" --model-dir "$WORK/uncalibrated" --input-jsonl "$WORK/findings.jsonl" --output-jsonl "$WORK/uncalibrated-out.jsonl" >/dev/null &&
+    python3 - "$WORK/uncalibrated-out.jsonl" <<'PY'
+import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1])]
+assert all(row["backend_status"] == "noop_uncalibrated" for row in rows)
+assert all(row["confidence_score"] is None for row in rows)
+PY
+then
+    ok "uncalibrated weights remain unscored"
+else
+    fail "uncalibrated weights remain unscored"
 fi
 
 cat > "$WORK/panel.md" <<'EOF'

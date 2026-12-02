@@ -5,6 +5,8 @@ import argparse
 import base64
 import copy
 import datetime
+import fcntl
+import http.client
 import json
 import os
 import re
@@ -18,10 +20,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from contextlib import contextmanager
+from pathlib import Path
 
 DEFAULT_COLAB_MCP_URL = "https://colaboratory.googleapis.com/mcp"
 DEFAULT_PROTOCOL_VERSION = "2025-03-26"
 TOKEN_TTL_SECONDS = 2400
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 
 _OAUTH_TOKEN_RE = re.compile(r"ya29\.[A-Za-z0-9._-]+")
 _BEARER_HEADER_RE = re.compile(r"(Authorization\s*:\s*Bearer\s+)\S+", re.IGNORECASE)
@@ -73,6 +78,7 @@ def redact_secrets(text, token=None, extra_tokens=()):
     cleaned = _BEARER_HEADER_RE.sub(r"\1[REDACTED_TOKEN]", cleaned)
     cleaned = _PROXY_HEADER_RE.sub(r"\1[REDACTED_TOKEN]", cleaned)
     cleaned = _OAUTH_TOKEN_RE.sub("[REDACTED_TOKEN]", cleaned)
+    cleaned = _TEXT_TOKEN_RE.sub(r"\1[REDACTED_TOKEN]", cleaned)
     return cleaned
 
 
@@ -108,6 +114,46 @@ def default_state_file():
         return override
     home = os.path.expanduser("~")
     return os.path.join(home, ".himmel", "state", "colab-active-runtimes.json")
+
+def default_egress_ledger():
+    return os.path.join(os.path.expanduser("~"), ".himmel", "state", "colab-egress.jsonl")
+
+
+def check_egress(corpus, purpose):
+    if (corpus, purpose) != ("himmel-code", "inference"):
+        raise ColabMcpError("Colab egress refused: public himmel-code inference must be declared")
+    evaluator = Path(__file__).resolve().parent.parent / "guardrails" / "egress-matrix-eval.mjs"
+    try:
+        proc = subprocess.run(
+            ["node", "--input-type=module", "-e",
+             "const m = await import(process.argv[1]); "
+             "console.log(m.evaluateOnStation(m.loadMatrix(), process.argv[2], 'google-colab', process.argv[3]).verdict);",
+             evaluator.as_uri(), corpus, purpose],
+            capture_output=True, text=True, timeout=10, check=True,
+        )
+        if proc.stdout.strip() not in ("allow", "allow+log"):
+            raise ColabMcpError("Colab egress refused by matrix")
+        path = default_egress_ledger()
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        row = {"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+               "corpus": corpus, "provider": "google-colab", "purpose": purpose,
+               "tool": "colab-mcp-stdio"}
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row) + "\n")
+    except (OSError, subprocess.SubprocessError):
+        raise ColabMcpError("Colab egress refused: matrix or ledger unavailable") from None
+
+
+@contextmanager
+def _journal_lock(state_file):
+    if not state_file:
+        yield
+        return
+    os.makedirs(os.path.dirname(os.path.abspath(state_file)), exist_ok=True)
+    with open(state_file + ".lock", "a", encoding="utf-8") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def _pid_is_alive(pid):
@@ -257,10 +303,13 @@ def parse_sse_messages(raw_text):
     return messages
 
 
-def stream_sse_messages(byte_stream, on_message=None):
+def stream_sse_messages(byte_stream, on_message=None, pending_ids=()):
     """Read an HTTP response byte stream line-by-line as SSE events."""
     messages = []
     data_lines = []
+    pending = list(pending_ids)
+    stop_on_response = bool(pending)
+    received_bytes = 0
 
     def flush_event():
         if not data_lines:
@@ -275,11 +324,21 @@ def stream_sse_messages(byte_stream, on_message=None):
             messages.append(item)
             if on_message is not None:
                 on_message(item)
+            if isinstance(item, dict) and "method" not in item and ("result" in item or "error" in item):
+                pending[:] = [rid for rid in pending if rid != item.get("id")]
 
-    for raw_line in iter(byte_stream.readline, b""):
+    while True:
+        raw_line = byte_stream.readline(MAX_RESPONSE_BYTES - received_bytes + 1)
+        if not raw_line:
+            break
+        received_bytes += len(raw_line)
+        if received_bytes > MAX_RESPONSE_BYTES:
+            raise ColabMcpError("Colab SSE response exceeds byte limit")
         line = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
         if line == "":
             flush_event()
+            if stop_on_response and not pending:
+                return messages
             continue
         if line.startswith(":"):
             continue
@@ -302,12 +361,23 @@ class ColabMcpClient:
         token_provider=None,
         timeout_s=900,
         allow_loopback_http=False,
+        corpus=None,
+        purpose=None,
     ):
         self.url = (url or os.environ.get("COLAB_MCP_URL") or DEFAULT_COLAB_MCP_URL).strip()
-        parts = urllib.parse.urlsplit(self.url)
-        loopback_http = parts.scheme == "http" and parts.hostname in ("127.0.0.1", "::1", "localhost")
+        try:
+            parts = urllib.parse.urlsplit(self.url)
+            port = parts.port
+        except ValueError:
+            raise ColabMcpError("Invalid Colab MCP endpoint URL") from None
+        loopback_http = (parts.scheme == "http" and parts.hostname in ("127.0.0.1", "::1", "localhost")
+                         and token_provider is not None)
         if parts.scheme != "https" and not (allow_loopback_http and loopback_http):
             raise ColabMcpError("Colab MCP endpoint must use https; refusing to send a bearer in cleartext")
+        if parts.username or parts.password or parts.query or parts.fragment:
+            raise ColabMcpError("Colab MCP endpoint must not include credentials, query or fragment")
+        if not (allow_loopback_http and loopback_http) and (parts.hostname != "colaboratory.googleapis.com" or port not in (None, 443)):
+            raise ColabMcpError("Colab MCP endpoint must use the Google Colab origin")
         self.quota_project = resolve_quota_project(quota_project)
         self._token_provider = token_provider or AdcTokenProvider()
         self.timeout_s = float(os.environ.get("COLAB_MCP_TIMEOUT_S", timeout_s))
@@ -315,6 +385,8 @@ class ColabMcpClient:
         self._next_id = 1
         self._id_lock = threading.Lock()
         self._initialized = False
+        self.corpus = corpus
+        self.purpose = purpose
 
     def __repr__(self):
         return f"<ColabMcpClient url={self.url!r} quota_project={self.quota_project!r} token=[REDACTED]>"
@@ -327,6 +399,7 @@ class ColabMcpClient:
 
     def send_raw_payload(self, payload_obj, on_message=None):
         """POST one JSON-RPC object and return a list of decoded JSON-RPC response objects."""
+        check_egress(self.corpus, self.purpose)
         encoded = json.dumps(payload_obj, separators=(",", ":")).encode("utf-8")
         for attempt in range(2):
             token = self._token_provider()
@@ -346,8 +419,13 @@ class ColabMcpClient:
                         self.session_id = sid.strip()
                     ctype = (resp.headers.get("Content-Type") or "").lower()
                     if "text/event-stream" in ctype:
-                        return stream_sse_messages(resp, on_message=on_message)
-                    raw_body = resp.read().decode("utf-8", errors="replace").strip()
+                        requests = payload_obj if isinstance(payload_obj, list) else [payload_obj]
+                        ids = [r["id"] for r in requests if isinstance(r, dict) and "id" in r]
+                        return stream_sse_messages(resp, on_message=on_message, pending_ids=ids)
+                    raw = resp.read(MAX_RESPONSE_BYTES + 1)
+                    if len(raw) > MAX_RESPONSE_BYTES:
+                        raise ColabMcpError("Colab JSON response exceeds byte limit")
+                    raw_body = raw.decode("utf-8", errors="replace").strip()
                     if not raw_body:
                         return []
                     parsed = json.loads(raw_body)
@@ -360,7 +438,7 @@ class ColabMcpClient:
                 err_body = ""
                 try:
                     err_body = exc.read(16384).decode("utf-8", errors="replace")
-                except OSError:
+                except (OSError, http.client.HTTPException):
                     err_body = ""
                 finally:
                     try:
@@ -370,11 +448,16 @@ class ColabMcpClient:
                 if exc.code == 401 and attempt == 0 and hasattr(self._token_provider, "invalidate"):
                     self._token_provider.invalidate()
                     continue
+                if exc.code == 404 and self.session_id:
+                    self.session_id = None
+                    self._initialized = False
                 safe_detail = redact_secrets(err_body or exc.reason, token=token)
                 raise ColabMcpHttpError(exc.code, safe_detail) from None
             except urllib.error.URLError as exc:
                 safe_reason = redact_secrets(exc.reason, token=token)
                 raise ColabMcpError(f"Network error contacting Colab MCP: {safe_reason}") from None
+            except (OSError, http.client.HTTPException):
+                raise ColabMcpError("UNAVAILABLE: Colab MCP transport interrupted") from None
             except ValueError as exc:
                 safe_parse = redact_secrets(exc, token=token)
                 raise ColabMcpError(f"Invalid JSON from Colab MCP: {safe_parse}") from None
@@ -601,6 +684,7 @@ class ColabRuntimeSession:
         else:
             args = {"requestId": req_id, "accelerator": accel}
         args.update(self.extra_create_args)
+        args["requestId"] = req_id
         return args
 
     def _build_delete_arguments(self, runtime_id):
@@ -620,6 +704,10 @@ class ColabRuntimeSession:
     def _record_state(self, status, runtime_name=None):
         if not self.state_file:
             return
+        with _journal_lock(self.state_file):
+            self._record_state_locked(status, runtime_name)
+
+    def _record_state_locked(self, status, runtime_name):
         entries = [
             e
             for e in _load_state_entries(self.state_file)
@@ -633,15 +721,25 @@ class ColabRuntimeSession:
                     "runtime_name": runtime_name or self.runtime_id or "",
                     "accelerator": self.accelerator,
                     "status": status,
+                    **self._journal_scope(),
                     "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 }
             )
         _save_state_entries(self.state_file, entries)
 
+    def _journal_scope(self):
+        if isinstance(self.client, ColabMcpClient):
+            return {"endpoint": self.client.url, "quota_project": self.client.quota_project}
+        return {}
+
     def reconcile_orphaned_runtimes(self):
         """Delete runtimes left behind by crashed or interrupted prior runs."""
         if not self.state_file:
             return []
+        with _journal_lock(self.state_file):
+            return self._reconcile_locked()
+
+    def _reconcile_locked(self):
         entries = _load_state_entries(self.state_file)
         if not entries:
             return []
@@ -657,9 +755,22 @@ class ColabRuntimeSession:
 
         reclaimed = []
         kept = list(still_live)
+        scope = self._journal_scope()
         for entry in dead_entries:
+            if any(entry.get(key) and entry[key] != value for key, value in scope.items()):
+                kept.append(entry)
+                continue
             rname = entry.get("runtime_name")
+            if rname and any(not entry.get(key) for key in scope):
+                kept.append(entry)
+                sys.stderr.write("colab-mcp-stdio: named orphan lacks endpoint/project scope; kept for manual recovery\n")
+                continue
             if not rname:
+                try:
+                    if not self.list_runtimes():
+                        continue
+                except ColabMcpError:
+                    pass
                 sys.stderr.write(
                     "colab-mcp-stdio: dead journal entry "
                     f"request_id={entry.get('request_id')!r} pid={entry.get('pid')!r} has no runtime id; "
@@ -669,7 +780,12 @@ class ColabRuntimeSession:
                 continue
             try:
                 self.client.call_tool("delete_runtime", self._build_delete_arguments(rname))
-                reclaimed.append(rname)
+                remaining = self.list_runtimes()
+                if any(_normalize_runtime_resource_name(extract_runtime_identifier(r)) ==
+                       _normalize_runtime_resource_name(rname) for r in remaining):
+                    kept.append(entry)
+                else:
+                    reclaimed.append(rname)
             except ColabMcpError:
                 kept.append(entry)
 
@@ -681,8 +797,8 @@ class ColabRuntimeSession:
             return
 
         def _handle_sig(signum, _frame):
-            self.close()
-            raise SystemExit(128 + signum)
+            if not self._closed:
+                raise SystemExit(128 + signum)
 
         for sig in (signal.SIGINT, signal.SIGTERM):
             try:
@@ -702,18 +818,19 @@ class ColabRuntimeSession:
     def __enter__(self):
         self.client.ensure_initialized()
         self._discover_tool_schemas()
-        self._install_signal_handlers()
-        if self.reconcile_on_enter:
-            self.reconcile_orphaned_runtimes()
-
         last_err = None
         try:
+            self._install_signal_handlers()
+            if self.reconcile_on_enter:
+                self.reconcile_orphaned_runtimes()
             for idx, accel in enumerate(self.accelerators):
                 self.accelerator = accel
                 spec_req_id = self.request_id if idx == 0 else str(uuid.uuid4())
                 if idx > 0:
                     self.request_id = spec_req_id
                 self._record_state("creating")
+                self._create_unresolved = True
+                ambiguous_attempt = False
                 create_args = self._build_create_arguments(accel, spec_req_id)
                 for attempt in range(self.create_retries):
                     try:
@@ -729,21 +846,27 @@ class ColabRuntimeSession:
                             self._create_unresolved = True
                             self._record_state("create-unresolved")
                             raise ColabMcpError("create_runtime returned no runtime identifier")
-                        self._create_unresolved = False
                         self.runtime_id = rid
+                        self._create_unresolved = False
                         self._record_state("active", runtime_name=rid)
                         return self
                     except ColabMcpError as exc:
                         last_err = exc
                         err_s = str(exc)
                         if "FAILED_PRECONDITION" in err_s or "Precondition check failed" in err_s:
-                            self._create_unresolved = False
+                            if not ambiguous_attempt:
+                                self._record_state("deleted")
+                                self._create_unresolved = False
+                            else:
+                                raise
                             break
-                        if not self._create_unresolved:
-                            self._create_unresolved = True
-                            self._record_state("create-unresolved")
+                        ambiguous_attempt = True
+                        self._create_unresolved = True
+                        self._record_state("create-unresolved")
                         if attempt + 1 < self.create_retries:
                             time.sleep(self.retry_delay_s)
+                if self._create_unresolved:
+                    raise last_err
             raise last_err
         except BaseException:
             self.close()
@@ -817,16 +940,27 @@ class ColabRuntimeSession:
         return self.runtime_info.get("connectionInfo") or {}
 
     def _get_proxy_connection(self):
+        check_egress(self.client.corpus, self.client.purpose)
         cinfo = (self.runtime_info or {}).get("connectionInfo") or {}
-        if not cinfo.get("url") or not cinfo.get("token"):
+        expires = cinfo.get("expireTime")
+        expiring = False
+        if expires:
+            try:
+                expiring = datetime.datetime.fromisoformat(expires.replace("Z", "+00:00")) <= (
+                    datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=60))
+            except (ValueError, TypeError, AttributeError):
+                expiring = True
+        if not cinfo.get("url") or not cinfo.get("token") or expiring:
             cinfo = self.refresh_connection_info()
         if not cinfo.get("url") or not cinfo.get("token"):
             raise ColabMcpError("Runtime connectionInfo missing url or proxy token")
+        if urllib.parse.urlsplit(cinfo["url"]).scheme != "https":
+            raise ColabMcpError("Runtime proxy must use https")
         return cinfo["url"].rstrip("/"), cinfo["token"]
 
     def upload_bytes(self, remote_rel_path, data_bytes, timeout_s=300):
         """Upload bytes to /<remote_rel_path> on the Colab runtime via Jupyter Contents REST API."""
-        rel = remote_rel_path.lstrip("/")
+        rel = urllib.parse.quote(remote_rel_path.lstrip("/"), safe="/")
         base_url, proxy_tok = self._get_proxy_connection()
         parts = rel.split("/")
         for depth in range(1, len(parts)):
@@ -910,7 +1044,7 @@ class ColabRuntimeSession:
 
     def download_bytes(self, remote_rel_path, timeout_s=600):
         """Download raw bytes from /<remote_rel_path> on the Colab runtime."""
-        rel = remote_rel_path.lstrip("/")
+        rel = urllib.parse.quote(remote_rel_path.lstrip("/"), safe="/")
         base_url, proxy_tok = self._get_proxy_connection()
         req = urllib.request.Request(
             f"{base_url}/files/{rel}",
@@ -951,6 +1085,7 @@ class ColabRuntimeSession:
         if self._closed:
             return
         self._closed = True
+        own_verified = False
         teardown_err = None
         try:
             targets = [self.runtime_id] if self.runtime_id else []
@@ -983,19 +1118,23 @@ class ColabRuntimeSession:
                     )
             if not self._create_unresolved:
                 self._record_state("deleted")
+            own_verified = True
             if foreign_err is not None:
                 raise foreign_err
             if teardown_err is not None:
                 raise teardown_err
         finally:
+            self._closed = own_verified
             self._restore_signal_handlers()
 
     def __exit__(self, exc_type, exc, tb):
         try:
             self.close()
-        except ColabMcpError:
+        except ColabMcpError as cleanup_error:
             if exc is None:
                 raise
+            sys.stderr.write("colab-mcp-stdio: runtime cleanup incomplete: "
+                             + redact_secrets(cleanup_error) + "\n")
 
 
 def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):
@@ -1043,7 +1182,7 @@ def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):
             safe_msg = redact_secrets(exc)
             err_stream.write(f"colab-mcp-stdio: {safe_msg}\n")
             err_stream.flush()
-            if req_id is not None:
+            if req_id is not None and not answered:
                 emit(
                     {
                         "jsonrpc": "2.0",
@@ -1055,7 +1194,7 @@ def run_stdio_loop(client, stdin=None, stdout=None, stderr=None):
             safe_msg = redact_secrets(exc)
             err_stream.write(f"colab-mcp-stdio: {safe_msg}\n")
             err_stream.flush()
-            if req_id is not None:
+            if req_id is not None and not answered:
                 emit(
                     {
                         "jsonrpc": "2.0",
@@ -1082,13 +1221,19 @@ def delete_all_runtimes(client, state_file=None):
     if remaining:
         raise ColabRuntimeLeakError(f"Failed to clear all runtimes; {len(remaining)} still active")
     if session.state_file:
-        _save_state_entries(session.state_file, [])
+        with _journal_lock(session.state_file):
+            entries = _load_state_entries(session.state_file)
+            _save_state_entries(session.state_file, [
+                e for e in entries if e.get("runtime_name") not in deleted
+            ])
     return {"deleted": deleted, "active_remaining": 0}
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Google Colab MCP stdio bridge and runtime helper.")
-    parser.add_argument("--url", default=None, help="Override Colab MCP endpoint URL.")
+    parser.add_argument("--url", default=None, help="Override HTTPS path on the Google Colab MCP origin.")
+    parser.add_argument("--corpus", required=True, help="Declared data corpus (public himmel-code only).")
+    parser.add_argument("--purpose", required=True, help="Declared egress purpose (inference only).")
     parser.add_argument("--quota-project", default=None, help="Override GCP quota project ID.")
     parser.add_argument("--timeout", type=float, default=900.0, help="HTTP request timeout in seconds.")
     parser.add_argument("--stdio", action="store_true", help="Run JSON-RPC stdio bridge (default mode).")
@@ -1107,6 +1252,8 @@ def main(argv=None):
             url=args.url,
             quota_project=args.quota_project,
             timeout_s=args.timeout,
+            corpus=args.corpus,
+            purpose=args.purpose,
         )
         if args.list_tools:
             print(json.dumps(client.list_tools(), indent=2))

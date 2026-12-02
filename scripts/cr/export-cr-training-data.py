@@ -38,6 +38,7 @@ def clean_git_env():
     env = dict(os.environ)
     for k in GIT_ENV_SCRUB_VARS:
         env.pop(k, None)
+    env["GIT_NO_REPLACE_OBJECTS"] = "1"
     return env
 
 ALLOWED_HIMMEL_CODE_PREFIXES = (
@@ -147,7 +148,7 @@ def normalize_file_anchor(path):
 def is_allowed_himmel_code_path(path):
     """Return True only if path belongs strictly to the public himmel-code tree."""
     norm = normalize_file_anchor(path)
-    if not norm or norm != str(path) or norm.startswith("/") or ".." in norm.split("/"):
+    if not norm or norm != str(path) or norm.startswith("/") or ".." in norm.split("/") or any(c in norm for c in "\r\n\0"):
         return False
     low = norm.lower()
     for bad in FORBIDDEN_PATH_SEGMENTS:
@@ -253,6 +254,8 @@ class GitBatchReader:
 
     def read_object(self, spec):
         """Return (obj_type, data_bytes) or (None, None) when missing."""
+        if any(c in spec for c in "\r\n\0"):
+            raise ExportError("Invalid git batch object specification")
         if spec in self._cache:
             return self._cache[spec]
         self._proc.stdin.write((spec + "\n").encode("utf-8"))
@@ -357,7 +360,13 @@ def extract_surrounding_context(file_text, target_line, max_chars=4200):
 
     joined = scrub_text("\n".join(blocks))
     if len(joined) > max_chars:
-        return joined[:max_chars]
+        marker = f"{line_no}: "
+        start = 0 if joined.startswith(marker) else joined.index("\n" + marker) + 1
+        end = joined.find("\n", start)
+        if end < 0:
+            end = len(joined)
+        offset = min(start, max(0, end - max_chars))
+        return joined[offset:offset + max_chars]
     return joined
 
 
@@ -418,10 +427,15 @@ def load_benchmark_exclusions(seeds_key_path):
     forbidden_added_lines = set()
     canary = ""
     if not seeds_key_path or not os.path.isfile(seeds_key_path):
-        return canary, forbidden_shas, forbidden_added_lines
+        raise ExportError("Frozen benchmark key unavailable")
 
-    with open(seeds_key_path, encoding="utf-8") as fh:
-        doc = json.load(fh)
+    try:
+        with open(seeds_key_path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError):
+        raise ExportError("Frozen benchmark key unreadable") from None
+    if not isinstance(doc, dict) or not isinstance(doc.get("cases"), dict) or not doc["cases"] or not doc.get("canary"):
+        raise ExportError("Frozen benchmark key is incomplete")
     canary = str(doc.get("canary") or "").strip()
     for case_obj in (doc.get("cases") or {}).values():
         if not isinstance(case_obj, dict):
@@ -562,18 +576,18 @@ def assign_chronological_clusters(records, train_frac=0.70, val_frac=0.15):
     num_clusters = len(ordered_clusters)
 
     cum_weight = 0
+    validation_started = False
     for c_idx, (_, gid, member_indices, weight) in enumerate(ordered_clusters):
         if num_clusters >= 3:
             if c_idx == num_clusters - 1:
                 split = "test_pr"
-            elif c_idx == num_clusters - 2 and cum_weight >= total_weight * train_frac * 0.6:
-                split = "val"
             else:
                 frac = cum_weight / total_weight if total_weight else 0.0
-                if frac < train_frac:
+                if not validation_started and (frac < train_frac and c_idx < num_clusters - 2):
                     split = "train"
-                elif frac < train_frac + val_frac:
+                elif not validation_started or frac < train_frac + val_frac:
                     split = "val"
+                    validation_started = True
                 else:
                     split = "test_pr"
         elif num_clusters == 2:
@@ -618,11 +632,11 @@ def run_gitleaks_check(target_dir):
         )
 
 
-def default_paths():
+def default_paths(repo=None):
     """Resolve repository root, default CR ledger, seeds key, and known-findings paths."""
     git_env = clean_git_env()
     top = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"],
+        ["git", "-C", repo or ".", "rev-parse", "--show-toplevel"],
         capture_output=True,
         text=True,
         check=True,
@@ -679,7 +693,7 @@ def export_dataset(
                 raw_rows.append(obj)
 
     amends = {}
-    substantive_reasons = collections.defaultdict(list)
+    amend_events = collections.defaultdict(list)
     responding = {}
     round_scopes = {}
 
@@ -688,11 +702,10 @@ def export_dataset(
         if kind == "amend" and isinstance(r.get("set"), dict):
             k = _ledger_key(r.get("target_head"), r.get("finding_id"), r.get("artifact"), r.get("perspective"))
             merged = amends.setdefault(k, {})
+            amend_events[k].append(r)
             for r_candidate in (r.get("reason"), r["set"].get("reason")):
                 if isinstance(r_candidate, str) and r_candidate.strip():
                     merged["reason"] = r_candidate.strip()
-                    if is_substantive_reason(r_candidate):
-                        substantive_reasons[k].append(r_candidate.strip())
             for sk, sv in r["set"].items():
                 if sk != "reason":
                     merged[sk] = sv
@@ -700,8 +713,6 @@ def export_dataset(
             responding[(r.get("branch"), r.get("head"), r.get("model"), r.get("artifact") or "diff")] = (
                 r["responding_model"]
             )
-        elif kind == "round-scope" and r.get("head"):
-            round_scopes[(r.get("branch") or "", r["head"])] = r
 
     candidate_refs = set()
     for r in raw_rows:
@@ -719,6 +730,8 @@ def export_dataset(
 
     with GitBatchReader(repo) as git_reader:
         for r in raw_rows:
+            if r.get("kind") == "round-scope" and r.get("head"):
+                round_scopes[(r.get("branch") or "", r["head"])] = r
             if r.get("kind") != "finding":
                 continue
             stats["total_findings"] += 1
@@ -800,17 +813,22 @@ def export_dataset(
             if canary and (canary in diff_hunk or canary in surrounding_context):
                 stats["excluded_benchmark_overlap"] += 1
                 continue
-            if forbidden_added_lines and any(fl in diff_hunk for fl in forbidden_added_lines):
+            if forbidden_added_lines and any(fl in diff_hunk or fl in surrounding_context for fl in forbidden_added_lines):
                 stats["excluded_benchmark_overlap"] += 1
                 continue
 
             own_reason = str(r.get("reason") or "").strip()
-            sub_reasons = list(substantive_reasons.get(k, []))
-            if is_substantive_reason(own_reason) and own_reason not in sub_reasons:
-                sub_reasons.insert(0, own_reason)
+            sub_reasons = [own_reason] if is_substantive_reason(own_reason) else []
+            prior_verdict = str(r.get("verdict") or "").lower()
+            for amend in amend_events[k]:
+                next_verdict = str(amend["set"].get("verdict", prior_verdict)).lower()
+                if (prior_verdict == "disproved") != (next_verdict == "disproved"):
+                    sub_reasons.clear()
+                prior_verdict = next_verdict
+                for reason in (amend.get("reason"), amend["set"].get("reason")):
+                    if is_substantive_reason(reason):
+                        sub_reasons.append(reason.strip())
             eff_reason = str(eff.get("reason") or "").strip()
-            if is_substantive_reason(eff_reason) and eff_reason not in sub_reasons:
-                sub_reasons.append(eff_reason)
 
             rationale_backed = len(sub_reasons) > 0
             best_reason = scrub_text(sub_reasons[-1] if rationale_backed else eff_reason)
@@ -888,10 +906,12 @@ def export_dataset(
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
     if exported:
+        validation_note = " The validation split is empty." if not split_counts["val"] else ""
         raise ExportError(
             "Colab export refused: unproven claim prose in the private ledger; "
             "local enriched splits were written and must stay local. "
             "An allowed citation path and a secret scan do not authorize claim egress."
+            + validation_note
         )
 
     colab_dir = os.path.join(out_dir, "colab_export")
@@ -932,7 +952,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     try:
-        def_repo, def_ledger, def_seeds, def_kf = default_paths()
+        def_repo, def_ledger, def_seeds, def_kf = default_paths(args.repo)
         manifest = export_dataset(
             repo=args.repo or def_repo,
             ledger_path=args.ledger or def_ledger,
