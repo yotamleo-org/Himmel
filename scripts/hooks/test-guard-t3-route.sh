@@ -8,7 +8,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HOOK="$HERE/guard-t3-route.sh"
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/guard-t3-route.XXXXXX") || { echo "ERR mktemp failed" >&2; exit 1; }
+TMP=$(mktemp -d -t guard-t3-route.XXXXXX) || { echo "ERR mktemp failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT
 export HIMMEL_ROUTE_LEDGER="$TMP/route-ledger.jsonl"
 export HOME="$TMP/home"
