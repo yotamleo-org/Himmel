@@ -194,7 +194,11 @@ if [ -n "$SERVICE" ]; then
     elif [ -n "${XDG_RUNTIME_DIR:-}" ]; then CHILD_BASE+=(XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR"); fi
     pinned_handover=$(sed -n 's/^handover_dir=//p' "$HOMEDIR/.himmel/state/bypass-service/config" 2>/dev/null | head -n 1)
     [[ "$pinned_handover" =~ ^/[A-Za-z0-9._/@+-]+$ ]] && CHILD_BASE+=(HANDOVER_DIR="$pinned_handover")
-    [ "$(sed -n 's/^worker_tabs=//p' "$HOMEDIR/.himmel/state/bypass-service/config" 2>/dev/null | head -n 1)" = 1 ] && CHILD_BASE+=(HIMMEL_WORKER_SESSION_TABS=1)
+    if [ "$(sed -n 's/^worker_tabs=//p' "$HOMEDIR/.himmel/state/bypass-service/config" 2>/dev/null | head -n 1)" = 1 ]; then
+        CHILD_BASE+=(HIMMEL_WORKER_SESSION_TABS=1)
+    else
+        CHILD_BASE+=(HIMMEL_WORKER_SESSION_TABS=0)
+    fi
     CHILD_BASE+=(TELEGRAM_ACCESS_PATH="$ACCESS" BRIDGE_ROOT="${INBOUND%/inbound.jsonl}")
     if [ -z "$MANAGED" ]; then
         for pass_n in ${BYPASSD_CHILD_PASS:-}; do
@@ -239,7 +243,9 @@ launch_env() {
         ${tmo[@]+"${tmo[@]}"} env -i "${kid_env[@]}" ${SESS[@]+"${SESS[@]}"} "${envs[@]}" "$@"
         return
     fi
-    [ -z "${names:-}" ] || [ "${HIMMEL_WORKER_SESSION_TABS:-}" != 1 ] || tabs_join=(HIMMEL_WORKER_SESSION_TABS=join)
+    if [ -n "${names:-}" ]; then
+        case "${HIMMEL_WORKER_SESSION_TABS:-}" in 0|join) ;; *) tabs_join=(HIMMEL_WORKER_SESSION_TABS=join) ;; esac
+    fi
     env "${strip[@]}" -u WORKER_SESSION_EFFORT -u CLAUDE_CODE_EFFORT_LEVEL -u WORKER_SESSION_API_LANE -u WORKER_SESSION_API_ACCOUNT \
         -u HEADED_ARM_LAUNCHER_ENV -u HEADED_ARM_LAUNCHER_ENV_LINES ${tabs_join[@]+"${tabs_join[@]}"} "${envs[@]}" "$@"
 }
