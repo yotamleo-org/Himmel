@@ -263,6 +263,9 @@
 #      preamble of docs/handover/afk-mode.md is written for, or the record of
 #      target versions cannot be read. Launch the model the message names, or
 #      set PROMPT_TARGET_OK=1 in the launching shell to arm it anyway.
+#   26 no route — no --model was given and scripts/lanes/route.mjs gave no
+#      route for the resume's kind (node missing, the router failed or
+#      refused). Pass --model <name> to arm on a named model.
 #   77 test-run refused — a test on the station tried to install a real crontab
 #      entry or at job, or (hard removal only) to remove a superseded one
 #      (scripts/lib/test-run-guard, exit 77); nothing was scheduled or removed.
@@ -293,6 +296,7 @@ CHANNELS=""
 MODEL=""
 PROFILE=""
 FABLE_OK=""
+SHIP_ONLY=0
 # the relaunched claude runs under a role-matched plugin profile
 # (--settings <file>), never the operator's full plugin set. --profile wins;
 # else the role is read from the handover doc (role-profile.sh). Resolved at
@@ -357,7 +361,7 @@ _epoch_hhmm() { py_armor_capture -c 'import sys,datetime; print(datetime.datetim
 
 usage() {
     cat <<'EOF'
-Usage: arm-resume.sh --handover <path> [--time <HH:MM|smart|auto>] [--force] [--long-gap] [--dedup-any] [--source-key <tag>] [--limit-reset <tag>] [--dry-run] [--automerge] [--no-automerge] [--safety-child] [--model <name>] [--fable-ok <reason>] [--context <1m|standard>] [--tier worker] [--provisional-base-ok]
+Usage: arm-resume.sh --handover <path> [--time <HH:MM|smart|auto>] [--force] [--long-gap] [--dedup-any] [--source-key <tag>] [--limit-reset <tag>] [--dry-run] [--automerge] [--no-automerge] [--safety-child] [--model <name>] [--ship-only] [--fable-ok <reason>] [--context <1m|standard>] [--tier worker] [--provisional-base-ok]
 
 Arms the OS scheduler to relaunch claude at the given time with a
 resume prompt referencing the given handover file. Dedup-guarded
@@ -416,16 +420,25 @@ Optional:
   --model <name>     Pass --model <name> to the relaunched claude (e.g.
                      opus, sonnet, haiku, or a full model id). Passed
                      through verbatim — no validation against a model
-                     list. Omitted defaults to opus for an ordinary
-                     (non-chief) arm; a
-                     *-chief.md handover keeps the operator's default
-                     model instead and may pin a Fable-family model.
+                     list. Omitted, the model and effort are the route
+                     scripts/lanes/route.mjs gives the resume's kind: a
+                     *-chief.md or *-console.md handover is kind chief, a
+                     ship-only resume (--ship-only) is kind
+                     ship-only-resume, a handover with a Proof leg line
+                     is kind proof-run, else its Leg kind line (design or
+                     build; build when it has none). With no route the
+                     arm is refused (rc=26). The relaunch carries the
+                     route's --effort, and its launch record the route id
+                     and that effort. A *-chief.md handover may pin a
+                     Fable-family model.
                      A Fable-family value (matched by
                      substring, e.g. fable, claude-fable-5) on a
                      non-chief arm is refused (rc=20) unless paired
                      with --fable-ok. Not part of the dedup identity:
                      the same handover still dedupes regardless of
                      --model.
+  --ship-only        The resume only ships (push, PR, CI, merge): it is
+                     routed as kind ship-only-resume. Ignored on a chief.
   --fable-ok <reason>
                      Justify an explicit Fable-family --model pin on a
                      non-chief arm. Free
@@ -701,6 +714,10 @@ while [ $# -gt 0 ]; do
             TIER="$(_arm_tier "${1#--tier=}")" || exit 2
             shift
             ;;
+        --ship-only)   SHIP_ONLY=1; shift ;;
+        --ship-only=*)
+            echo "ERR arm-resume: --ship-only takes no value" >&2
+            exit 2 ;;
         --fable-ok)
             # justifies an explicit Fable-family --model pin on
             # a non-chief arm (ruling 30). Same missing/empty/option-value
@@ -947,16 +964,40 @@ fi
 #
 # Ruling 25 exempts the CHIEF lane, which may legitimately pin Fable: a
 # chief arm (handover basename *-chief.md or *-console.md, case-insensitive) must stay
-# ceremony-free -- neither defaulted to opus nor required to justify a Fable
-# pin. An UNPINNED chief arm passes no --model at all, so the launched
-# claude uses the operator's own default; chief.sh / headed-arm.sh default
-# their chief parent to Opus (#836) but arm-resume does not
-# choose one. Computed from the raw --handover path as typed; the file-existence
+# ceremony-free -- never required to justify a Fable pin. Computed from the
+# raw --handover path as typed; the file-existence
 # check happens later, so no canonicalization dependency is needed here.
 _arm_is_chief=0
 case "$(basename -- "$HANDOVER_PATH" | tr '[:upper:]' '[:lower:]')" in
     *-console.md|*-chief.md) _arm_is_chief=1 ;;
 esac
+if [ "$_arm_is_chief" -eq 1 ]; then
+    _arm_route_kind=chief
+elif [ "$SHIP_ONLY" -eq 1 ]; then
+    _arm_route_kind=ship-only-resume
+elif [ -f "$HANDOVER_PATH" ] && grep -q '^> \*\*Proof leg:\*\*' "$HANDOVER_PATH"; then
+    _arm_route_kind=proof-run
+elif [ -f "$HANDOVER_PATH" ] && grep -q '^> \*\*Leg kind:\*\* design[[:space:]]*$' "$HANDOVER_PATH"; then
+    _arm_route_kind=design
+else
+    _arm_route_kind=build
+fi
+ROUTE_ID="" ROUTE_EFFORT="" _arm_route_model="" _arm_route_rule=""
+_arm_route_json="$(node "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lanes/route.mjs" ask --kind "$_arm_route_kind" --no-lanes 2>/dev/null)" || _arm_route_json=""  # swallow-ok: no answer is no route, which refuses an unpinned arm below
+if [ -n "$_arm_route_json" ] && _arm_route_fields="$(printf '%s' "$_arm_route_json" | jq -er 'select(.refusal == null and (.route_id | type) == "string" and (.model | type) == "string" and (.effort | type) == "string") | [.route_id, .rule, .model, .effort] | join(" ")' 2>/dev/null)"; then
+    read -r ROUTE_ID _arm_route_rule _arm_route_model ROUTE_EFFORT <<<"$_arm_route_fields"
+fi
+if [ -z "$ROUTE_ID" ] && [ -z "$MODEL" ]; then
+    echo "ERR arm-resume: scripts/lanes/route.mjs gave no route for kind $_arm_route_kind, so this resume has no model. Fix the router, or pass --model <name> to arm on a named model." >&2
+    exit 26
+fi
+_arm_route_note=""
+[ -z "$ROUTE_ID" ] || _arm_route_note="route $_arm_route_rule for kind $_arm_route_kind, effort $ROUTE_EFFORT, route id $ROUTE_ID"
+_arm_routed=0
+if [ -z "$MODEL" ]; then
+    MODEL="$_arm_route_model"
+    _arm_routed=1
+fi
 
 # Fable-FAMILY match, not a literal string -- fable, fable-5, claude-fable-5,
 # Claude-Fable-5 all match. A plain `case` glob on a lowercased form, same
@@ -970,21 +1011,21 @@ MODEL_REASON=""
 if [ -n "$MODEL" ] && [ "$_arm_model_is_fable" -eq 1 ] && [ "$_arm_is_chief" -eq 0 ] && [ -z "$FABLE_OK" ]; then
     # rc 0-19 are already taken by this script (see the Exit codes table
     # near the top of the file) -- 20 is the first free code.
-    echo "ERR arm-resume: --model $MODEL is Fable-family, and a non-chief arm may not pin it without a reason. Pass --fable-ok \"<reason>\" to arm it anyway, or drop --model to get the opus default. *-chief.md handovers are exempt: a chief arm may pin Fable." >&2
+    echo "ERR arm-resume: --model $MODEL is Fable-family, and a non-chief arm may not pin it without a reason. Pass --fable-ok \"<reason>\" to arm it anyway, or drop --model to take the route. *-chief.md handovers are exempt: a chief arm may pin Fable." >&2
     exit 20
-elif [ -n "$MODEL" ] && [ "$_arm_model_is_fable" -eq 1 ] && [ "$_arm_is_chief" -eq 1 ]; then
+elif [ "$_arm_routed" -eq 1 ]; then
+    MODEL_REASON="model=$MODEL (no --model given; $_arm_route_note)"
+elif [ "$_arm_model_is_fable" -eq 1 ] && [ "$_arm_is_chief" -eq 1 ]; then
     MODEL_REASON="model=$MODEL (fable pinned; chief arm, exempt from --fable-ok)"
-elif [ -n "$MODEL" ] && [ "$_arm_model_is_fable" -eq 1 ]; then
+elif [ "$_arm_model_is_fable" -eq 1 ]; then
     MODEL_REASON="model=$MODEL (fable pinned; reason: $FABLE_OK)"
-elif [ -z "$MODEL" ] && [ "$_arm_is_chief" -eq 0 ]; then
-    MODEL="opus"
-    MODEL_REASON="model=opus (no --model given; non-chief arms default to opus)"
-elif [ -z "$MODEL" ] && [ "$_arm_is_chief" -eq 1 ]; then
-    MODEL_REASON="model=<operator default> (chief arm, unpinned -- no model flag passed, so the launched claude uses the operator's own default; arm-resume never forces Fable)"
 else
     # Explicit non-Fable pin (or a harmless --fable-ok on a non-Fable/absent
     # pin, which is belt-and-braces and needs no warning here).
     MODEL_REASON="model=$MODEL (explicitly pinned)"
+fi
+if [ "$_arm_routed" -eq 0 ] && [ -n "$ROUTE_ID" ]; then
+    MODEL_REASON="$MODEL_REASON; route $_arm_route_rule for kind $_arm_route_kind says $_arm_route_model at $ROUTE_EFFORT (route id $ROUTE_ID)"
 fi
 # Printed at guard time, not only in the closing banner (REQUIRED: --dry-run
 # exits before the banner, and the tests inspect the dry-run output). stdout,
@@ -4574,6 +4615,7 @@ _crontab_schedule() {
     # same %q-quote shape as q_model, since this is the actual cost-driving
     # lever and a skipped site here is a silent no-op on this platform.
     q_autocompact="--autocompact $(printf '%q' "$AUTOCOMPACT") "
+    [ -z "$ROUTE_EFFORT" ] || q_autocompact="${q_autocompact}--effort $(printf '%q' "$ROUTE_EFFORT") "
     # role-matched plugin profile, appended after the autocompact arg.
     q_autocompact="$q_autocompact$(_arm_profile_settings_flag)" || exit 2
     # resolve claude ABSOLUTELY at arm time (see the function
@@ -5050,6 +5092,7 @@ schedule_arm() {
                 # --autocompact passthrough, same %q-quote shape
                 # as q_model above; always non-empty by the time this runs.
                 q_autocompact="--autocompact $(printf '%q' "$AUTOCOMPACT") "
+                [ -z "$ROUTE_EFFORT" ] || q_autocompact="${q_autocompact}--effort $(printf '%q' "$ROUTE_EFFORT") "
                 # role-matched plugin profile (--settings <file>),
                 # appended after the autocompact arg; fails closed.
                 q_autocompact="$q_autocompact$(_arm_profile_settings_flag)" || exit 2
@@ -5431,7 +5474,7 @@ fi
 # and same rule as the chief row: after the verify, best-effort (the helper warns and exits 0, a bad name is refused).
 if [ "$_arm_is_chief" -eq 0 ]; then
     _arm_rec_profile="${PROFILE:-$(bash "$SCRIPT_DIR/../lanes/role-profile.sh" "$HANDOVER_PATH" 2>/dev/null)}"
-    bash "$SCRIPT_DIR/launch-record.sh" "$SESSION_NAME" "${_arm_rec_profile:-user}" native resume "" "${MODEL:-default}" || true
+    bash "$SCRIPT_DIR/launch-record.sh" "$SESSION_NAME" "${_arm_rec_profile:-user}" native resume "" "${MODEL:-default}" "${ROUTE_ID:-none}" "$ROUTE_EFFORT" || true
     unset _arm_rec_profile
 fi
 

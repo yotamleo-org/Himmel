@@ -59,7 +59,15 @@ export function renderCost(model, view = {}) {
   const missLine = miss?.asks > 0
     ? `<p class="sub">Haiku misses: ${esc(tok(miss.stepped))} of ${esc(tok(miss.asks))} Haiku ask${miss.asks === 1 ? "" : "s"} stepped up to a higher class (${pct(miss.rate * 100)})</p>`
     : "";
-  const routes = unrankedLine || missLine ? `<section class="card"><h2>Routing</h2>${unrankedLine}${missLine}</section>` : "";
+  const t3Opus = model?.route?.t3Opus || [];
+  const t3NoRoute = model?.route?.t3NoRoute || 0;
+  const t3NoRouteLine = t3NoRoute > 0 ? `<p class="sub">${esc(tok(t3NoRoute))} T3 launch${t3NoRoute === 1 ? "" : "es"} with no route</p>` : "";
+  const t3OpusTable = t3Opus.length
+    ? `<h3>Opus T3 threads</h3><div class="tw"><table class="tbl" aria-label="Opus T3 threads by stated kind and launching session"><thead><tr><th>Kind</th><th>Launched by</th><th class="n">threads</th></tr></thead><tbody>` +
+      t3Opus.map((l) => `<tr><td>${esc(l.kind)}</td><td>${esc(l.session)}</td><td class="n">${esc(tok(l.threads))}</td></tr>`).join("") + `</tbody></table></div>`
+    : "";
+  const routeBody = unrankedLine + missLine + t3NoRouteLine + t3OpusTable;
+  const routes = routeBody ? `<section class="card"><h2>Routing</h2>${routeBody}</section>` : "";
   return renderCostPhases(model, view) + routes + (model ? renderT3(model.t3) : "");
 }
 
