@@ -234,7 +234,7 @@ BACKSTOPS="$(sed -n 's/^ *"\(CLAUDE_CODE_SUBAGENT_\(MODEL\|EFFORT\)=[^"]*\)"$/\1
 NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" '
   reduce ((.providerInstances // {}) | to_entries[] | select((.value | type) == "object" and .value.driver == "claudeAgent") | .key) as $id (.;
     .providerInstances[$id].environment = (
-      (.providerInstances[$id].environment // []) as $env
+      (.providerInstances[$id] | if has("environment") and .environment != null then .environment else [] end) as $env
       | ($env | if type == "array" then [.[] | objects | .name] else [] end) as $have
       | if ($env | type) != "array" then $env
         else $env + [$caps[] | select(.name as $n | $have | index($n) | not)] end))')" \

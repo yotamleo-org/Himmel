@@ -84,6 +84,8 @@ run "named lane: a codex thread passes on the model it names" 0 - "$(launch 'ROU
 run "named lane: a codex thread with no ROUTE line is still refused" 2 "has no route" "$(launch 'Do the work' gpt-6-astra high codex)"
 run "named lane: a codex thread with no model is refused" 2 "names no model" \
     '{"tool_name":"'$T't3_thread_launch","tool_input":{"message":"ROUTE: build","modelSelection":{"instanceId":"codex"}}}'
+run "named lane: a codex thread naming a kind the table does not have is refused" 2 "which the routing table does not have" "$(launch 'ROUTE: nonsense' gpt-6-astra high codex)"
+run "a chief-shaped kind the table does not have is refused, not exempted" 2 "unknown-kind" "$(launch 'ROUTE: chief-anything' claude-fable-5-2 high)"
 run "1802: a chief thread on Fable passes" 0 - "$(launch 'ROUTE: chief' claude-fable-5-2 high)"
 run "1802: a chief thread on codex passes" 0 - "$(launch 'ROUTE: chief' gpt-6.2-sol high codex)"
 
@@ -99,8 +101,11 @@ run "N4 control: kind audit with role review passes" 0 - \
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: audit","role":"review","target":{"model":"claude-opus-5-5","options":{"effort":"high"}}}}'
 run "N4 control: a role with no kind rule (research) is not cross-checked" 0 - \
     '{"tool_name":"'$T'delegate_task","tool_input":{"task":"ROUTE: research","role":"research","target":{"model":"claude-sonnet-5-5","options":{"effort":"medium"}}}}'
+: >"$HIMMEL_ROUTE_LEDGER"
 run "create_threads: one off-route thread among routed ones is refused, by its number" 2 "thread 2" \
     '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","message":"ROUTE: build","target":{"model":"claude-sonnet-5-5","options":{"effort":"high"}}},{"title":"b","message":"ROUTE: build","target":{"model":"claude-opus-5-5","options":{"effort":"high"}}}]}}'
+expect "create_threads: a refused call records none of its threads as started" [ "$(rows '.event == "t3-launch" and .outcome != "refused"')" = 0 ]
+expect "create_threads: both threads of the refused call are recorded" [ "$(rows '.event == "t3-launch"')" = 2 ]
 run "create_threads control: every thread routed passes" 0 - \
     '{"tool_name":"'$T'create_threads","tool_input":{"threads":[{"title":"a","message":"ROUTE: build","target":{"model":"claude-sonnet-5-5","options":{"effort":"high"}}},{"title":"b","message":"ROUTE: design","target":{"model":"claude-opus-5-5","options":{"effort":"high"}}}]}}'
 run "the Codex-spelled prefix is checked too" 2 "rule W2" \

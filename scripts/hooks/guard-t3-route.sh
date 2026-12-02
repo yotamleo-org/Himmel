@@ -24,7 +24,8 @@
 # (the T3 instance), with the model the caller named, so its model and effort
 # are not compared; it is recorded. A chief kind (chief, chief-coordination,
 # chief-judgement, chief-operator) is not compared either: decision 1802 lets a
-# chief run on Fable, or under T3 on codex or agy.
+# chief run on Fable, or under T3 on codex or agy. Both still need a kind the
+# routing table has (route.mjs explain).
 #
 # It never rewrites a call. A refusal exits 2 with a JSON deny, names the exact
 # replacement and the bypass. It allows the call when the check itself cannot
@@ -36,7 +37,8 @@
 # (HIMMEL_ROUTE_LEDGER, else $HIMMEL_USAGE_STORE/route-ledger.jsonl, else
 # ~/.himmel/state/usage/route-ledger.jsonl): the stated kind, the model, the
 # effort, the instance, the role, the launching session and the outcome
-# (allowed, refused, bypass, unchecked). No prompt text.
+# (allowed, refused, bypass, unchecked). When any thread of a call is refused
+# the whole call is, so every row of that call says refused. No prompt text.
 #
 # Bypass: ROUTE_GUARD_OK=1 in the launching shell allows and runs
 # `route.mjs record --bypass` per thread.
@@ -95,16 +97,33 @@ ledger_file() {
     fi
 }
 
+launch_rows=""
 record_launch() {
-    local path now
-    path=$(ledger_file)
-    mkdir -p "$(dirname "$path")" 2>/dev/null || return 0  # swallow-ok: the row is a trace, a failed append never changes the answer
+    local now row
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-    jq -nc --arg t "$now" --arg h "${HOSTNAME:-}" --arg s "$session_id" --arg u "$tool_use_id" --arg key "$2" --arg tool "$tool" \
+    row=$(jq -nc --arg t "$now" --arg h "${HOSTNAME:-}" --arg s "$session_id" --arg u "$tool_use_id" --arg key "$2" --arg tool "$tool" \
         --arg o "$1" --arg k "$3" --arg m "$4" --arg e "$5" --arg i "$6" --arg r "$7" --arg why "${8:-}" '
         {v:1, ts:$t, host:$h, source:"guard-t3-route", kind:"t3-launch", event:"t3-launch", time:$t, session:$s, tool_use_id:$u, key:$key,
          tool:$tool, outcome:$o, asked:({kind:$k, model:$m, effort:$e} | with_entries(select(.value != ""))), instance:$i, role:$r}
-        + (if $why == "" then {} else {reason:$why} end)' >>"$path" 2>/dev/null || return 0  # swallow-ok: the row is a trace, a failed append never changes the answer
+        + (if $why == "" then {} else {reason:$why} end)' 2>/dev/null) || return 0  # swallow-ok: the row is a trace, a failed build never changes the answer
+    launch_rows="$launch_rows$row"$'\n'
+}
+
+flush_launches() {
+    local path rows="$launch_rows"
+    [ -n "$rows" ] || return 0
+    if [ -n "$denials" ]; then
+        rows=$(printf '%s' "$rows" | jq -c 'if .outcome == "allowed" or .outcome == "unchecked" then .outcome = "refused" | .reason = "another thread of the call was refused" else . end' 2>/dev/null) || return 0  # swallow-ok: the rows are a trace, a failed rewrite never changes the answer
+    fi
+    path=$(ledger_file)
+    mkdir -p "$(dirname "$path")" 2>/dev/null || return 0  # swallow-ok: the rows are a trace, a failed append never changes the answer
+    printf '%s\n' "$rows" >>"$path" 2>/dev/null || return 0  # swallow-ok: the rows are a trace, a failed append never changes the answer
+}
+
+kind_known() {
+    command -v node >/dev/null 2>&1 || return 0
+    run_router explain "$1"
+    [ "$route_rc" != 1 ]
 }
 
 run_router() {
@@ -164,13 +183,18 @@ while IFS=$'\037' read -r route_line model effort instance role; do
         record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" role-mismatch
         continue
     fi
+    unrouted=""
     case "$kind" in
-        chief | chief-*)
-            record_launch allowed "$key" "$kind" "$model" "$effort" "$instance" "$role" chief-kind
-            continue ;;
+        chief | chief-coordination | chief-judgement | chief-operator) unrouted=chief-kind ;;
+        *) is_claude_model "$model" || unrouted=named-lane ;;
     esac
-    if ! is_claude_model "$model"; then
-        record_launch allowed "$key" "$kind" "$model" "$effort" "$instance" "$role" named-lane
+    if [ -n "$unrouted" ]; then
+        if ! kind_known "$kind"; then
+            denials="$denials- $label states kind $kind, which the routing table does not have: open the first message with ROUTE: <kind> (node scripts/lanes/route.mjs routes lists the kinds)."$'\n'
+            record_launch refused "$key" "$kind" "$model" "$effort" "$instance" "$role" unknown-kind
+            continue
+        fi
+        record_launch allowed "$key" "$kind" "$model" "$effort" "$instance" "$role" "$unrouted"
         continue
     fi
     if [ -z "$effort" ]; then
@@ -223,6 +247,7 @@ done <<EOF
 $launches
 EOF
 
+flush_launches
 [ -n "$denials" ] || exit 0
 msg="guard-t3-route: T3 launch DENIED ($tool):
 ${denials}Routes: node scripts/lanes/route.mjs routes. $over"
