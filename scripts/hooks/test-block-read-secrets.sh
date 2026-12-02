@@ -2395,6 +2395,13 @@ assert_rc "12070 jq filter naming .key over a workers json allowed" 0 "$(run_cas
 assert_rc "12070 ctl jq . server.key refuses"                       2 "$(run_case "$(j_bash 'jq . server.key')")"
 assert_rc "12070 ctl cat id.key refuses"                            2 "$(run_case "$(j_bash 'cat id.key')")"
 assert_rc "12070 ctl the same filter over a real .key file refuses" 2 "$(run_case "$(j_bash "jq -c '$JQ12070_FILTER' /home/u/server.key")")"
+assert_rc "12070 xargs can append -f, so the quoted word is a file" 2 "$(run_case "$(j_bash "echo -f | xargs jq -n 'server.key'")")"
+assert_rc "12070 xargs through a wrapper can append -f too"          2 "$(run_case "$(j_bash "echo -f | xargs env jq -n 'server.key'")")"
+assert_rc "12070 a find -exec body can be handed a -f path"          2 "$(run_case "$(j_bash "find . -exec jq -n 'server.key' {} +")")"
+assert_rc "12070 a glob word after the program can expand to -f"    2 "$(run_case "$(j_bash "jq -n 'server.key' -?")")"
+assert_rc "12070 a trailing -f makes the quoted word a file"         2 "$(run_case "$(j_bash "jq 'server.key' -f")")"
+assert_rc "12070 a trailing --from-file makes the quoted word a file" 2 "$(run_case "$(j_bash "jq 'server.key' --from-file")")"
+assert_rc "12070 a value-taking option before the quoted word keeps the scan" 2 "$(run_case "$(j_bash "jq -L lib 'server.key'")")"
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then
