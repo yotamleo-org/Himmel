@@ -12,9 +12,7 @@
 //
 // Cutover: rows ABOVE the first row carrying an amend_mac predate signing and
 // are honoured unsigned. File position, not the row ts, decides: an appended
-// row cannot backdate itself. A station with no GO key file has nothing to
-// verify against, so every row is honoured, as before. A key file that exists
-// but cannot be read or parsed throws, so no row is honoured on a damaged key.
+// row cannot backdate itself.
 //
 // Readers: filterLines(lines) / filterRows(rows) before collecting amends.
 // Writer: sign(rec) just before the row is appended.
