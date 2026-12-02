@@ -4278,6 +4278,38 @@ test("R5N11676 restore refuses a source edited after a seal made while the scope
   expect(existsSync(s2Scope(t))).toBe(true);
 });
 
+test("J6665 a hand-edited scope record naming a path outside the two folders is refused", async () => {
+  const t = await roundTree(MAJOR, []);
+  expect((await s2Pack(t, "--writer")).err).toBe("");
+  const scope = JSON.parse(readFileSync(s2Scope(t), "utf8"));
+  const outside = join(t.specs, `${CAP_KEY}-outside.md`);
+  writeFileSync(s2Scope(t), `${JSON.stringify({ ...scope, editable: [...scope.editable, outside] })}\n`);
+  const result = await s2Pack(t);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain(`closure-pack: invalid scope record ${s2Scope(t)}`);
+});
+
+test("J6665 a spec pack while a plan scope for another round is live is refused", async () => {
+  const t = await s2LaggingPlan();
+  const result = await s2Pack(t);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("closure-pack: live scope is for round 6, not 8");
+});
+
+test("J6665 closure-pack refuses two mode flags", async () => {
+  const t = await roundTree(MAJOR, []);
+  const result = await verb(false, "closure-pack", CAP_KEY, "spec", "--specs", t.specs, "--writer", "--restore");
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("closure-pack: use only one of --writer, --after-check or --restore");
+  expect(existsSync(s2Scope(t))).toBe(false);
+});
+
+test.each(["CLOSURE-FIX not-a-key spec r6", "CLOSURE-CHECK HIMMEL-9711 spec r5 abc", "CLOSURE-FIX HIMMEL-9711 build r6"])("J6665 marker-parse refuses %s", async (marker) => {
+  const result = await verb(false, "marker-parse", marker);
+  expect(result.code).toBe(1);
+  expect(result.err).toContain("marker-parse: invalid closure marker");
+});
+
 test("R4N11676 holds the ticket's ledger lock while building the pack", async () => {
   const t = await roundTree(MAJOR, []);
   expect((await s2Pack(t, "--writer")).err).toBe("");
