@@ -3,7 +3,7 @@
 # test-station-keys-from-conf.sh - given scopes, slice S3: the station keys (HIMMEL_REPO,
 # LUNA_VAULT_PATH, HANDOVER_DIR) come from himmel.conf and a project adopt copies them into the
 # project's gitignored local file, never into the shared one. HOME, the Claude config dir and
-# himmel.conf live under mktemp -d; the claude CLI is a stub.
+# himmel.conf live under a temp dir; the claude CLI is a stub.
 set -uo pipefail
 
 W=$(cd "$(dirname "$0")/../.." && pwd) || exit 1

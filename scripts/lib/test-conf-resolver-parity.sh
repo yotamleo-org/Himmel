@@ -2,7 +2,7 @@
 # shellcheck disable=SC2015
 # test-conf-resolver-parity.sh - given scopes, slice S3: the shell reader (load_dotenv --no-env) and
 # the config UI's reader (conf-layers.ts, through behaviour-config.js) give the same answer for the
-# same himmel.conf layers. HOME and the config dir live under mktemp -d.
+# same himmel.conf layers. HOME and the config dir live under a temp dir.
 set -uo pipefail
 
 W=$(cd "$(dirname "$0")/../.." && pwd) || exit 1
