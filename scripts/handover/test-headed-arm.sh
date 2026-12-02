@@ -1810,6 +1810,48 @@ wait_record "$d36d3" || true
 check "36d3 flags: exit 0" "$rc36d3" "0"
 check "36d3 flags: the session sees none of HEADED_ARM_HEADLESS, _LAUNCH_RECORD, _WAKER" "$(cat "$d36d3/flags-env" 2>/dev/null || echo MISSING)" "UNSET|UNSET|UNSET"
 
+if command -v setsid >/dev/null 2>&1; then
+  for binding in paired stale; do
+    compact_fixture="$tmp/compact-$binding"
+    compact_name="PROJ-9999-compact-$binding"
+    mk_stub "$compact_fixture" 1 alive "$compact_name"
+    mkdir -m 700 "$compact_fixture/request"
+    mkdir "$compact_fixture/waker"
+    compact_doc="$compact_fixture/$compact_name.md"
+    touch "$compact_doc"
+    cat > "$compact_fixture/waker/stub" <<'WAKER_EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" "config=${CLAUDE_CONFIG_DIR:-}" > "$(dirname "$0")/record"
+WAKER_EOF
+    compact_rc=0
+    KONSOLE_CMD="$compact_fixture/konsole" PGREP_CMD="$compact_fixture/pgrep" \
+      HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$compact_fixture/proc" HEADED_ARM_LOCK_DIR="$compact_fixture/locks" \
+      HEADED_ARM_WAKER="$compact_fixture/waker/stub" HEADED_ARM_COMPACT_DIR="$compact_fixture/request" \
+      HEADED_ARM_LAUNCHER_ENV_LINES="CLAUDE_CONFIG_DIR=$compact_fixture/claude-config" \
+      HEADED_ARM_TEST_BINDING="$binding" bash -c '
+        HEADED_ARM_CONTEXT_PID=1
+        if [ "$HEADED_ARM_TEST_BINDING" = paired ]; then HEADED_ARM_CONTEXT_PID=$$; fi
+        export HEADED_ARM_CONTEXT_PID HEADED_ARM_CONTEXT_PROFILE=worker-impl
+        exec bash "$@"
+      ' bash "$SCRIPT" "$compact_name" "$compact_doc" "$compact_fixture/signal-never" "$PAST" "$compact_fixture/log" >/dev/null 2>&1 || compact_rc=$?
+    wait_record "$compact_fixture/waker" || true
+    check "checkpoint $binding: launcher exits 0" "$compact_rc" "0"
+    compact_argv="$(cat "$compact_fixture/waker/record")"
+    compact_pid="$(sed -n '8p' <<< "$compact_argv")"
+    check "checkpoint $binding: waker PID is numeric" "$(if [[ $compact_pid =~ ^[1-9][0-9]*$ ]]; then printf valid; fi)" "valid"
+    check "checkpoint $binding: regular terminal arguments" "$(sed -n '1,8p' <<< "$compact_argv")" \
+      "$(printf '%s\n' --name "$compact_name" --service "org.kde.konsole-$compact_pid" --session /Sessions/1 --pid "$compact_pid")"
+    if [ "$binding" = paired ]; then
+      contains "checkpoint paired: sends private directory to waker" "$compact_argv" $'--compact-dir\n'"$compact_fixture/request"
+      contains "checkpoint paired: sends doc to waker" "$compact_argv" $'--compact-doc\n'"$compact_doc"
+      contains "checkpoint paired: sends worktree to waker" "$compact_argv" $'--compact-worktree\n'"$REPO"
+      contains "checkpoint paired: waker uses worker transcript root" "$compact_argv" "config=$compact_fixture/claude-config"
+    else
+      not_contains "checkpoint stale: no compact binding to waker" "$compact_argv" "--compact-dir"
+    fi
+  done
+fi
+
 d36b="$tmp/c36b"; mk_stub "$d36b" 1 alive "HIMMEL-launcher2"
 rc36b=0
 KONSOLE_CMD="$d36b/konsole" PGREP_CMD="$d36b/pgrep" HEADED_ARM_REPO="$REPO" HEADED_ARM_PROC="$d36b/proc" \
