@@ -1361,10 +1361,10 @@ if [ "$LANE" = openrouter ]; then
   emit PROCEED
 fi
 
-if [ "$LANE" = antigravity-t3 ]; then
+if [ "$LANE" = antigravity-t3 ] || [ "$LANE" = antigravity-t3-design ]; then
   _agy_bank=""
   if command -v jq >/dev/null 2>&1; then
-    _agy_bank="$(jq -r --arg m "${CADENCE_USAGE_MODEL:-}" '.lanes[] | select(.id == "antigravity-t3") | .models[]? | select(.id == $m) | .quota.bank // empty' "$REPO/scripts/lanes/lanes.json" 2>/dev/null)"
+    _agy_bank="$(jq -r --arg m "${CADENCE_USAGE_MODEL:-}" '.lanes[] | select(.id == "antigravity-t3") | .models[]? | select(.id == $m) | .quota.bank // empty' "$REPO/scripts/lanes/lanes.json" 2>/dev/null)" || _agy_bank=""
   fi
   case "$_agy_bank" in
     antigravity-gemini) _agy_group="Gemini Models" ;;
@@ -1376,7 +1376,7 @@ if [ "$LANE" = antigravity-t3 ]; then
   esac
   _agy_out="$(GEMINI_QUOTA_GROUP="$_agy_group" bash "$PREFLIGHT_LIB/gemini-quota-probe.sh" 2>/dev/null)"
   _agy_rc=$?
-  echo "bank-preflight: antigravity-t3 pool=$_agy_bank model=$CADENCE_USAGE_MODEL: $(printf '%s\n' "$_agy_out" | tail -n 1) — worker=$WORKER" >&2
+  echo "bank-preflight: $LANE pool=$_agy_bank model=$CADENCE_USAGE_MODEL: $(printf '%s\n' "$_agy_out" | tail -n 1) — worker=$WORKER" >&2
   case "$_agy_rc" in
     0) emit PROCEED ;;
     1) emit SKIPPED-BANK ;;

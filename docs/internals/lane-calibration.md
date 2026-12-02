@@ -553,7 +553,8 @@ the Gemini pool by default, the Claude pool with
 is empty, 2 when it cannot tell. With `--record "<line>"` it parses the pool's output
 line ("Individual quota reached ... Resets in" for Gemini, "Third-party quota
 reached ... Resets in" for Claude) and marks the pool empty until the reset.
-`scripts/lib/usage-preflight.sh` with `CADENCE_USAGE_LANE=antigravity-t3` and
+`scripts/lib/usage-preflight.sh` with `CADENCE_USAGE_LANE=antigravity-t3` (or
+`antigravity-t3-design`, which draws the same pools) and
 `CADENCE_USAGE_MODEL=<model>` picks the model's pool from `lanes.json` and prints
 SKIPPED-BANK for an empty pool, PROCEED for a funded one, and BANK-UNKNOWN when the
 pool cannot be read or the lane does not list the model.

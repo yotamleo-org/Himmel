@@ -187,17 +187,18 @@ printf '{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models"
 stub_json agy-gem-empty "$W/gem-empty-3p-full.json"
 probe3p "$W/agy-gem-empty"
 check "an empty Gemini group does not block the Claude pool" 0 "$RC"
-rm -f "$W/state3p"
+rm -f "$W/state3p.third-party"
 probe3p "$W/agy-3p-full" --record "⚠ Third-party quota reached. Please switch to Gemini models or upgrade your subscription to increase your limits. Resets in 4h48m18s."
 check "--record of the Third-party line → exit 0" 0 "$RC"
-check "Claude state file holds now + 4h48m18s" "$((NOW + 4*3600 + 48*60 + 18))" "$(cat "$W/state3p" 2>/dev/null)"
+check "Claude state file holds now + 4h48m18s" "$((NOW + 4*3600 + 48*60 + 18))" "$(cat "$W/state3p.third-party" 2>/dev/null)"
+check "the Claude record leaves the Gemini state untouched" "no" "$([ -e "$W/state3p" ] && echo yes || echo no)"
 probe3p "$W/agy-3p-full"
 check "a recorded Third-party cap marks the Claude pool empty although /usage reads full → exit 1" 1 "$RC"
 probe3p "$W/agy-3p-full" --record "Individual quota reached. Resets in 1h"
 check "the Gemini line is not the Claude pool's line → exit 2" 2 "$RC"
 OUT="$(GEMINI_QUOTA_GROUP="Nope" GEMINI_QUOTA_AGY="$W/agy-3p-full" GEMINI_QUOTA_NOW="$NOW" bash "$SUT" 2>/dev/null)"; RC=$?
 check "an unknown group → exit 2" 2 "$RC"
-rm -f "$W/state3p"
+rm -f "$W/state3p.third-party"
 
 echo "== 8. the lane preflight refuses a dispatch onto an empty pool =="
 PF="$REPO/scripts/lib/usage-preflight.sh"
@@ -213,9 +214,9 @@ pf() {
   PFOUT="$(env -u FLEET_LAUNCH_WORKER_INTENT -u FLEET_LAUNCH_ATTEMPT -u FLEET_LAUNCH_DOC -u FLEET_LAUNCH_MANIFEST -u CADENCE_USAGE_LAUNCH \
     HOME="$PFH" HIMMEL_POLICY_FOLLOWS_HOME=1 HIMMEL_FLEET_SLOTS="$W/pf-slots" FLEET_PS_CMD="$W/no-fleet-ps.sh" \
     CADENCE_USAGE_CACHE="$W/pf-cache.json" CADENCE_USAGE_SKIP_REFRESH=1 CADENCE_USAGE_LEDGER="$W/pf-ledger.jsonl" CADENCE_USAGE_WORKER=pooltest \
-    CADENCE_USAGE_LANE=antigravity-t3 CADENCE_USAGE_MODEL="$1" CADENCE_USAGE_STATUS_CMD="$W/no-fleet-ps.sh" \
-    GEMINI_QUOTA_AGY="$2" GEMINI_QUOTA_NOW="${3:-$NOW}" GEMINI_QUOTA_STATE_FILE="$W/pf-state" \
-    bash "$PF" </dev/null 2>"$W/pf-err.log")"
+    CADENCE_USAGE_MODEL="$1" CADENCE_USAGE_STATUS_CMD="$W/no-fleet-ps.sh" \
+    GEMINI_QUOTA_AGY="$2" GEMINI_QUOTA_NOW="${3:-$NOW}" GEMINI_QUOTA_STATE_FILE="$W/pf-state" GEMINI_QUOTA_FLOOR=0.02 GEMINI_QUOTA_TIMEOUT=20 \
+    CADENCE_USAGE_LANE="${PF_LANE:-antigravity-t3}" bash "$PF" </dev/null 2>"$W/pf-err.log")"
 }
 rm -f "$W/pf-state"
 pf gemini-4-neon "$W/agy-empty5h"
@@ -243,6 +244,15 @@ pf gemini-4-neon "$W/no-such-agy"
 check "pool state unreadable → BANK-UNKNOWN, never PROCEED silently" BANK-UNKNOWN "$PFOUT"
 pf no-such-model "$W/agy-full"
 check "a model the lane does not list → BANK-UNKNOWN" BANK-UNKNOWN "$PFOUT"
+PF_LANE=antigravity-t3-design pf claude-opus-5-5 "$W/agy-3p-empty"
+check "the design lane draws the same pools → SKIPPED-BANK" SKIPPED-BANK "$PFOUT"
+rm -f "$W/pf-state" "$W/pf-state.third-party"
+GEMINI_QUOTA_AGY="$W/agy-full" GEMINI_QUOTA_NOW="$NOW" GEMINI_QUOTA_STATE_FILE="$W/pf-state" bash "$SUT" --record "Individual quota reached. Resets in 2h" >/dev/null 2>&1
+pf gemini-4-neon "$W/agy-3p-full"
+check "a recorded Gemini cap refuses a Gemini model" SKIPPED-BANK "$PFOUT"
+pf claude-opus-5-5 "$W/agy-3p-full"
+check "a recorded Gemini cap does not refuse a Claude model sharing the state setting" PROCEED "$PFOUT"
+rm -f "$W/pf-state" "$W/pf-state.third-party"
 
 echo "== $PASS passed, $FAIL failed =="
 [ "$FAIL" -eq 0 ]

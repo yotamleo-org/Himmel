@@ -31,8 +31,8 @@
 # Env: GEMINI_QUOTA_AGY (agy binary, default agy), GEMINI_QUOTA_TIMEOUT (seconds,
 # default 20), GEMINI_QUOTA_FLOOR, GEMINI_QUOTA_GROUP ("Gemini Models" default, or
 # "Claude and GPT models"), GEMINI_QUOTA_STATE_FILE (backstop; default
-# ~/.himmel/gemini-quota-empty-until, or third-party-quota-empty-until for the
-# Claude and GPT group), GEMINI_QUOTA_NOW (epoch, tests only).
+# ~/.himmel/gemini-quota-empty-until; the Claude and GPT group appends
+# .third-party), GEMINI_QUOTA_NOW (epoch, tests only).
 set -uo pipefail
 
 AGY="${GEMINI_QUOTA_AGY:-agy}"
@@ -40,11 +40,11 @@ TMO="${GEMINI_QUOTA_TIMEOUT:-20}"
 FLOOR="${GEMINI_QUOTA_FLOOR:-0.02}"
 GROUP="${GEMINI_QUOTA_GROUP:-Gemini Models}"
 case "$GROUP" in
-    "Gemini Models") P=GEMINI; QUOTA_LINE='Individual quota reached'; STATE_NAME=gemini-quota-empty-until ;;
-    "Claude and GPT models") P=THIRD-PARTY; QUOTA_LINE='Third-party quota reached'; STATE_NAME=third-party-quota-empty-until ;;
+    "Gemini Models") P=GEMINI; QUOTA_LINE='Individual quota reached'; STATE_SUFFIX= ;;
+    "Claude and GPT models") P=THIRD-PARTY; QUOTA_LINE='Third-party quota reached'; STATE_SUFFIX=.third-party ;;
     *) echo "GEMINI-UNKNOWN reason=bad-group"; exit 2 ;;
 esac
-STATE="${GEMINI_QUOTA_STATE_FILE:-$HOME/.himmel/$STATE_NAME}"
+STATE="${GEMINI_QUOTA_STATE_FILE:-$HOME/.himmel/gemini-quota-empty-until}$STATE_SUFFIX"
 NOW="${GEMINI_QUOTA_NOW:-$(date +%s)}"
 
 unknown() { echo "$P-UNKNOWN reason=$1"; exit 2; }
