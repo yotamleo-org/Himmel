@@ -414,7 +414,7 @@ def main(argv=None):
         raw_sev = str(row.get("severity") or "").lower()
         sev = SEVERITY_MAP.get(raw_sev, "unknown")
         if sev == "unknown" and "severity" in row:
-            out_row["severity_raw"] = row["severity"]
+            out_row.setdefault("severity_raw", row["severity"])
         out_row["severity"] = sev
         fpath = row.get("file_path") or row.get("file") or ""
         ctext = row.get("claim_text") or row.get("text") or ""

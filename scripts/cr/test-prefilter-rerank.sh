@@ -121,6 +121,19 @@ else
     fail "unknown severity remains unscored"
 fi
 
+if python3 "$SCORER" --backend stub --model-dir "$STUB_MODEL_DIR" --input-jsonl "$WORK/unknown-out.jsonl" --output-jsonl "$WORK/unknown-reprocessed.jsonl" >/dev/null &&
+    python3 - "$WORK/unknown-reprocessed.jsonl" <<'PY'
+import json, sys
+row = json.loads(open(sys.argv[1]).readline())
+assert row["severity"] == "unknown" and row["severity_raw"] == "Unexpected"
+assert row["confidence_score"] is None
+PY
+then
+    ok "reprocessing preserves original unknown severity"
+else
+    fail "reprocessing preserves original unknown severity"
+fi
+
 mkdir "$WORK/uncalibrated"
 touch "$WORK/uncalibrated/model_int8.onnx" "$WORK/uncalibrated/tokenizer.json"
 if python3 "$SCORER" --model-dir "$WORK/uncalibrated" --input-jsonl "$WORK/findings.jsonl" --output-jsonl "$WORK/uncalibrated-out.jsonl" >/dev/null &&

@@ -726,10 +726,14 @@ class ColabRuntimeSession:
             self._record_state_locked(status, runtime_name)
 
     def _record_state_locked(self, status, runtime_name):
+        scope = self._journal_scope()
         entries = [
             e
             for e in _load_state_entries(self.state_file)
-            if e.get("request_id") != self.request_id
+            if not (
+                e.get("request_id") == self.request_id
+                and all(e.get(key) == scope.get(key) for key in ("endpoint", "quota_project"))
+            )
         ]
         if status != "deleted":
             entries.append(
@@ -739,7 +743,7 @@ class ColabRuntimeSession:
                     "runtime_name": runtime_name or self.runtime_id or "",
                     "accelerator": self.accelerator,
                     "status": status,
-                    **self._journal_scope(),
+                    **scope,
                     "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 }
             )

@@ -438,7 +438,8 @@ def load_benchmark_exclusions(seeds_key_path):
             or not isinstance(doc.get("canary"), str) or not doc["canary"].strip()):
         raise ExportError("Frozen benchmark key is incomplete")
     canary = doc["canary"].strip()
-    for case_obj in doc["cases"].values():
+    needs_fixture = set()
+    for case_id, case_obj in doc["cases"].items():
         if (not isinstance(case_obj, dict)
                 or case_obj.get("kind") not in ("clean", "seeded")
                 or not isinstance(case_obj.get("pair"), str) or not case_obj["pair"].strip()
@@ -446,12 +447,19 @@ def load_benchmark_exclusions(seeds_key_path):
                 or not isinstance(case_obj.get("defects"), list)
                 or any(not isinstance(defect, dict) for defect in case_obj["defects"])):
             raise ExportError("Frozen benchmark case is malformed")
+        if case_obj["kind"] == "seeded" and not case_obj["defects"]:
+            raise ExportError("Frozen benchmark seeded case has no defects")
+        has_commit = False
         for sha_field in ("base", "fix", "head"):
             if sha_field in case_obj:
                 val = case_obj[sha_field]
                 if not isinstance(val, str) or not re.fullmatch(r"[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", val):
                     raise ExportError("Frozen benchmark commit is malformed")
                 forbidden_shas.add(val.lower())
+                has_commit = True
+        if case_obj["kind"] == "seeded" and not has_commit:
+            suffix = ".delta.patch" if case_obj.get("delta") is True else ".patch"
+            needs_fixture.add(case_id + suffix)
 
     fixtures_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(seeds_key_path))), "fixtures")
     if os.path.isdir(fixtures_dir):
@@ -467,6 +475,9 @@ def load_benchmark_exclusions(seeds_key_path):
                         stripped = ln[1:].strip()
                         if len(stripped) >= 28:
                             forbidden_added_lines.add(stripped)
+                            needs_fixture.discard(name)
+    if needs_fixture:
+        raise ExportError("Frozen benchmark seeded case lacks usable exclusion evidence")
     return canary, forbidden_shas, forbidden_added_lines
 
 

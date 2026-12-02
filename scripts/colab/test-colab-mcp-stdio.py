@@ -325,6 +325,26 @@ class TestColabMcpStdio(unittest.TestCase):
             self.mod.delete_all_runtimes(client, state_file=self.state_file)
         self.assertEqual(self.mod._load_state_entries(self.state_file), [foreign, foreign_endpoint, legacy])
 
+    def test_ordinary_journal_updates_preserve_other_scopes(self):
+        client = self.mod.ColabMcpClient(quota_project=self.quota_project,
+            token_provider=lambda: self.fake_token, corpus="himmel-code", purpose="inference")
+        sess = self.mod.ColabRuntimeSession(client, state_file=self.state_file, request_id="shared-id")
+        own = {"request_id": "shared-id", "runtime_name": "old", "status": "creating",
+               "endpoint": client.url, "quota_project": client.quota_project}
+        foreign = dict(own, quota_project="foreign-project")
+        foreign_endpoint = dict(own, endpoint="https://example.invalid/mcp")
+        legacy = {"request_id": "shared-id", "runtime_name": "legacy"}
+        unrelated = dict(own, request_id="another-id")
+        preserved = [foreign, foreign_endpoint, legacy, unrelated]
+        self.mod._save_state_entries(self.state_file, [own] + preserved)
+        sess._record_state("active", runtime_name="runtimes/own")
+        entries = self.mod._load_state_entries(self.state_file)
+        self.assertEqual(entries[:-1], preserved)
+        self.assertEqual(entries[-1]["runtime_name"], "runtimes/own")
+        self.assertEqual(entries[-1]["status"], "active")
+        sess._record_state("deleted")
+        self.assertEqual(self.mod._load_state_entries(self.state_file), preserved)
+
     def test_import_without_fcntl_preserves_stdio_and_refuses_managed_lock(self):
         with mock.patch.dict(sys.modules, {"fcntl": None}):
             mod = load_bridge_module()
@@ -1050,15 +1070,22 @@ class TestRoundOneFixes(unittest.TestCase):
         with open(state_file, encoding="utf-8") as fh:
             self.assertEqual(len(json.load(fh)["entries"]), 1)
 
-    def test_dead_idless_creating_entry_remains_uncertain_even_after_empty_inventory(self):
+    def test_dead_idless_creating_entry_retained_without_inventory_lookup(self):
         entry = {"pid": 99999999, "request_id": "r1", "runtime_name": "", "status": "creating"}
         sess, deleted, state_file = self._fake_session([], [entry])
-        sess.reconcile_orphaned_runtimes()
+        with mock.patch.object(sess, "list_runtimes", side_effect=self.bridge.ColabMcpError("unavailable")) as lookup:
+            sess.reconcile_orphaned_runtimes()
+        lookup.assert_not_called()
         self.assertEqual(deleted, [])
         self.assertEqual(self.bridge._load_state_entries(state_file), [entry])
-        sess, _, state_file = self._fake_session([], [entry])
-        with mock.patch.object(sess, "list_runtimes", side_effect=self.bridge.ColabMcpError("unavailable")):
+
+    def test_named_orphan_inventory_failure_retains_journal(self):
+        entry = {"pid": 99999999, "request_id": "r1", "runtime_name": "runtimes/old", "status": "active"}
+        sess, deleted, state_file = self._fake_session([{"name": "runtimes/old"}], [entry])
+        with mock.patch.object(sess, "list_runtimes", side_effect=self.bridge.ColabMcpError("unavailable")) as lookup:
             sess.reconcile_orphaned_runtimes()
+        lookup.assert_called_once()
+        self.assertEqual(deleted, ["runtimes/old"])
         self.assertEqual(self.bridge._load_state_entries(state_file), [entry])
 
     def test_empty_inventory_does_not_disprove_pending_allocation(self):

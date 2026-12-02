@@ -194,6 +194,40 @@ class TestExportCrTrainingData(unittest.TestCase):
                     self.mod.export_dataset(self.repo, ledger, self.seeds_path,
                         self.kf_path, os.path.join(self.root, f"out-{idx}"), False)
 
+    def test_seeded_cases_require_usable_exclusion_evidence(self):
+        ledger = os.path.join(self.root, "empty.jsonl")
+        open(ledger, "w").close()
+        seed = {"kind": "seeded", "pair": "demo", "split": "sealed",
+                "defects": [{"id": "d1", "class": "logic", "file": "scripts/hooks/demo.py", "line": 1}]}
+        with open(os.path.join(self.bench_dir, "fixtures", "short.patch"), "w") as fh:
+            fh.write("+short\n")
+        with open(os.path.join(self.bench_dir, "fixtures", "delta.delta.patch"), "w") as fh:
+            fh.write("+SYNTHETIC_DELTA_FINGERPRINT = 123456789\n")
+        invalid = [
+            {"case-01": dict(seed, defects=[])},
+            {"case-01": dict(seed, defects=[], base=self.frozen_sha)},
+            {"missing": seed},
+            {"short": seed},
+            {"case-01": seed, "missing": seed},
+            {"case-01": dict(seed, delta=True)},
+        ]
+        for idx, cases in enumerate(invalid):
+            with self.subTest(idx=idx):
+                with open(self.seeds_path, "w") as fh:
+                    json.dump({"canary": "synthetic", "cases": cases}, fh)
+                with self.assertRaisesRegex(self.mod.ExportError, "benchmark"):
+                    self.mod.export_dataset(self.repo, ledger, self.seeds_path,
+                        self.kf_path, os.path.join(self.root, f"invalid-{idx}"), False)
+
+        for idx, cases in enumerate(({"case-01": seed}, {"missing": dict(seed, base=self.frozen_sha)},
+                                     {"delta": dict(seed, delta=True)})):
+            with self.subTest(valid=idx):
+                with open(self.seeds_path, "w") as fh:
+                    json.dump({"canary": "synthetic", "cases": cases}, fh)
+                result = self.mod.export_dataset(self.repo, ledger, self.seeds_path,
+                    self.kf_path, os.path.join(self.root, f"valid-{idx}"), False)
+                self.assertEqual(result["exported_total"], 0)
+
     def test_frozen_fixture_in_context_is_excluded(self):
         fixture = os.path.join(self.bench_dir, "fixtures", "context.patch")
         with open(fixture, "w") as fh:
