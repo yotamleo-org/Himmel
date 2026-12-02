@@ -1941,12 +1941,12 @@ else
 fi
 
 # tab_launch - HIMMEL_WORKER_SESSION_TABS=1: open this worker as a new tab in its
-# chief's one window (konsole's D-Bus /Windows/1 newSession) instead of a
+# chief's host window (konsole's D-Bus /Windows/1 newSession) instead of a
 # --separate window of its own, and point KPID at that window. The tab's
 # process is the worker itself (runCommand execs it over the tab's shell),
 # so closing a worker - close-wrapped-worker TERMs its claude pid - closes only
 # its tab, and a crashed worker leaves only its own tab dead.
-# The tab's shell inherits the WINDOW's environment (the first worker's), not
+# The tab's shell inherits the WINDOW's environment (the launch that opened it), not
 # this arm's, so the tab runs a one-shot script that rebuilds this arm's env
 # with `env -i`, keeping only the tab's own terminal variables. That script
 # holds this env (secrets included) for the second it takes the tab to start:
@@ -1976,14 +1976,22 @@ tab_predecessor_name() {
     fi
     printf '%s%s%s\n' "${BASH_REMATCH[1]}" "$letters" "${BASH_REMATCH[3]}"
 }
+tab_host_window() {
+    local a
+    case "$1" in ''|*[!0-9]*|0|1) return 1 ;; esac
+    kill -0 "$1" 2>/dev/null || return 1  # swallow-ok: a pid that cannot be signalled is dead or not ours, so it is not adopted
+    case "$(cat "/proc/$1/comm" 2>/dev/null)" in konsole*) ;; *) return 1 ;; esac  # swallow-ok: a pid with no readable comm is dead or not ours, so it is not adopted
+    while IFS= read -r -d '' a; do
+        case "$a" in tabtitle=HIMMEL-tabs-*) return 0 ;; esac
+    done 2>/dev/null < "/proc/$1/cmdline"  # swallow-ok: an unreadable argv is not a host window
+    return 1
+}
 # tab_live_window <chief name> - print the pid recorded for that chief's tab
-# window when it is a live konsole. Returns 1 for no record, a bad pid, or a
-# pid that is not a konsole.
+# window when it is a live host window. Returns 1 for no record or any other pid.
 tab_live_window() {
     local w
     w="$(cat "$LOCKDIR/tabs-$1.window" 2>/dev/null)"  # swallow-ok: no readable record means no window to adopt
-    case "$w" in ''|*[!0-9]*|0|1) return 1 ;; esac
-    case "$(cat "/proc/$w/comm" 2>/dev/null)" in konsole*) ;; *) return 1 ;; esac  # swallow-ok: a pid with no readable comm is dead or not ours, so it is not adopted
+    tab_host_window "$w" || return 1
     printf '%s\n' "$w"
 }
 # tab_chain_window <chief name> - print the newest live konsole window recorded
@@ -2003,21 +2011,57 @@ tab_chain_window() {
     done < <(ls -1t -- "$LOCKDIR"/tabs-*.window 2>/dev/null)
     return 1
 }
+TAB_HOST=""
+tab_open_host() {
+    local hl="$LOCKDIR/tabs-$HIMMEL_CONSOLE_NAME.host.lock" crc=0 n=0 h end
+    local hold="${HEADED_ARM_TAB_HOST_HOLD:-60}" polls="${HEADED_ARM_TAB_HOST_POLLS:-40}"
+    local psleep="${HEADED_ARM_TAB_HOST_POLL_SLEEP:-0.25}" wait_s="${HEADED_ARM_TAB_HOST_WAIT:-15}"
+    TAB_HOST=""
+    if [ -n "${HEADED_ARM_TAB_HOST_CLAIM_HOOK:-}" ]; then "$HEADED_ARM_TAB_HOST_CLAIM_HOOK"; fi
+    ( LOCK="$hl" claim_lock "$hl" ) || crc=$?
+    if [ "$crc" = 1 ]; then
+        end=$((SECONDS + wait_s))
+        while [ "$SECONDS" -lt "$end" ]; do
+            if h="$(tab_live_window "$HIMMEL_CONSOLE_NAME")"; then TAB_HOST="$h"; return 0; fi
+            sleep "$psleep"
+        done
+        echo "$(date +%F_%T) WARN: tab host for $HIMMEL_CONSOLE_NAME busy - opening its own window" >> "$LOG"
+        return 1
+    elif [ "$crc" != 0 ]; then
+        echo "$(date +%F_%T) WARN: tab host claim for $HIMMEL_CONSOLE_NAME failed (rc $crc) - opening its own window" >> "$LOG"
+        return 1
+    fi
+    if h="$(tab_live_window "$HIMMEL_CONSOLE_NAME")"; then
+        rm -rf "$hl"
+        TAB_HOST="$h"; return 0
+    fi
+    "$KONSOLE" --separate --workdir "$REPO" -p "tabtitle=HIMMEL-tabs-$HIMMEL_CONSOLE_NAME" -e sleep "$hold" >> "$LOG" 2>&1 &
+    h=$!
+    until "$QDBUS" "org.kde.konsole-$h" /Windows/1 > /dev/null 2>&1; do  # swallow-ok: the poll only asks whether the window is up yet; a window that never answers is logged below
+        n=$((n + 1))
+        if [ "$n" -ge "$polls" ]; then
+            rm -rf "$hl"
+            echo "$(date +%F_%T) WARN: tab host window for $HIMMEL_CONSOLE_NAME did not come up - opening its own window" >> "$LOG"
+            return 1
+        fi
+        sleep "$psleep"
+    done
+    if ! ( umask 077; printf '%s\n' "$h" > "$TAB_WINDOW_FILE.$$" && mv -f "$TAB_WINDOW_FILE.$$" "$TAB_WINDOW_FILE" ) 2>>"$LOG"; then
+        rm -f "$TAB_WINDOW_FILE.$$"
+        echo "$(date +%F_%T) WARN: tab host window for $HIMMEL_CONSOLE_NAME not recorded - its next worker opens another host" >> "$LOG"
+    fi
+    rm -rf "$hl"
+    echo "$(date +%F_%T) tab host window pid=$h opened for $HIMMEL_CONSOLE_NAME" >> "$LOG"
+    TAB_HOST="$h"
+}
 tab_launch() {
-    local wpid sid tab_sh kv pred record=1
+    local wpid sid tab_sh kv pred record=1 adopt_record=0
     case "${HIMMEL_WORKER_SESSION_TABS:-0}" in 1) ;; join) record=0 ;; *) return 1 ;; esac
     [ "$ROLE" != "chief" ] && [ "$ROLE" != "signer" ] && [ "$KONSOLE_IS_MACOS_SHIM" != "1" ] || return 1
     case "${HIMMEL_CONSOLE_NAME:-}" in ''|*[!A-Za-z0-9._-]*) return 1 ;; esac
     TAB_WINDOW_FILE="$LOCKDIR/tabs-$HIMMEL_CONSOLE_NAME.window"
-    wpid=""
-    if [ "$record" = 0 ]; then
-        wpid="$(tab_live_window "$HIMMEL_CONSOLE_NAME")" || wpid=""
-    elif [ -r "$TAB_WINDOW_FILE" ]; then
-        wpid="$(cat "$TAB_WINDOW_FILE")"
-        case "$wpid" in ''|*[!0-9]*|0|1) wpid="" ;; esac
-    fi
-    if [ -z "$wpid" ] || ! kill -0 "$wpid" 2>/dev/null; then
-        TAB_RECORD=$record; wpid=""
+    wpid="$(tab_live_window "$HIMMEL_CONSOLE_NAME")" || wpid=""
+    if [ -z "$wpid" ]; then
         case "${HIMMEL_CHIEF_PREDECESSOR:-}" in
             ''|*[!A-Za-z0-9._-]*) ;;
             *) wpid="$(tab_live_window "$HIMMEL_CHIEF_PREDECESSOR")" || wpid="" ;;
@@ -2026,7 +2070,13 @@ tab_launch() {
             wpid="$(tab_live_window "$pred")" || wpid=""
         fi
         [ -n "$wpid" ] || wpid="$(tab_chain_window "$HIMMEL_CONSOLE_NAME")" || wpid=""
-        [ -n "$wpid" ] || return 1
+        if [ -n "$wpid" ]; then
+            adopt_record=$record
+        else
+            [ "$record" = 1 ] || return 1
+            tab_open_host || return 1
+            wpid="$TAB_HOST"
+        fi
     fi
     tab_sh="$LOCK/tab.sh"
     case "$tab_sh" in
@@ -2063,6 +2113,7 @@ tab_launch() {
         # launch unconfirmed (exit 7), which a managed attempt records as unknown and never retries blindly.
         echo "$(date +%F_%T) WARN: tab launch for $NAME is ambiguous (runCommand on /Sessions/$sid failed after the tab opened) - not opening a second window" >> "$LOG"
     fi
+    TAB_RECORD=$adopt_record
     KPID="$wpid"
     TAB_SESSION="$sid"
 }

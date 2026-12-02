@@ -98,6 +98,11 @@ EOF
 d="$(dirname "$0")"
 printf '%s\n' "$*" >> "$d/qdbus-record"
 [ -e "$d/qdbus-fail" ] && { echo "Error: org.freedesktop.DBus.Error.ServiceUnknown" ; exit 2; }
+if [ "$#" -eq 2 ]; then
+  hp="${1#org.kde.konsole-}"
+  [ ! -e "$d/qdbus-host-fail" ] && kill -0 "$hp" 2>/dev/null && [ -e "$d/window-env.$hp" ] && exit 0
+  echo "Error: org.freedesktop.DBus.Error.ServiceUnknown"; exit 2
+fi
 svc="$1"; obj="$2"; method="$3"; shift 3
 [ -e "$d/runcommand-fail" ] && [ "$method" = runCommand ] && { echo "Error: org.freedesktop.DBus.Error.NoReply"; exit 2; }
 if [ -e "$d/runcommand-late" ] && [ "$method" = runCommand ]; then
@@ -172,6 +177,22 @@ konsole_count() { if [ -f "$1/konsole-record" ]; then wc -l < "$1/konsole-record
 # window_of <dir> <name> - the window pid the arm log names for <name>.
 window_of() { grep -E "konsole launched pid=[0-9]+ for $2( |\$)" "$1/log" | tail -n 1 | sed -E 's/.*pid=([0-9]+) .*/\1/'; }
 pid_of() { cat "$1/pid.$2" 2>/dev/null; }
+start_window() {
+  local d="$1" p n=0
+  "$d/konsole" --separate -p "tabtitle=$2" -e sleep 30 > /dev/null 2>&1 &
+  p=$!
+  while [ ! -e "$d/window-env.$p" ] && [ "$n" -lt 100 ]; do sleep 0.05; n=$((n+1)); done
+  echo "$p"
+}
+start_host() {
+  [ -d "$1/locks" ] || mkdir -m 0700 "$1/locks"
+  start_window "$1" "HIMMEL-tabs-$2" > "$1/locks/tabs-$2.window"
+}
+argv_of() { pid_ok "$1" && tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null; }
+host_ok() { case "$(argv_of "$1")" in *"tabtitle=HIMMEL-tabs-$2 "*) echo host ;; *) echo "not-host[$1]" ;; esac; }
+# Adoption reads a window's /proc/<pid>/comm and argv (konsole is a Linux terminal), so a host
+# with no procfs, macOS, cannot adopt: the tab rows that adopt a window skip there.
+HAVE_PROC=0; [ -r "/proc/$$/comm" ] && HAVE_PROC=1
 
 # --- 1. control: the default (no HIMMEL_WORKER_SESSION_TABS) is unchanged - one --separate
 # window per launch, qdbus never touched.
@@ -184,7 +205,8 @@ check "1c default: one window per launch" "$(konsole_count "$d1")" 2
 contains "1d default: windows are --separate" "$(cat "$d1/konsole-record")" "--separate"
 check "1e default: qdbus never called" "$([ -e "$d1/qdbus-record" ] && echo called || echo none)" none
 
-# --- 2. tab mode: three launches under one chief land in ONE window.
+if [ "$HAVE_PROC" = 1 ]; then
+# --- 2. tab mode: three launches under one chief land in ONE window, the chief's host.
 d2="$tmp/c2"; mk_env "$d2"
 export CLAUDE_CODE_CHILD_SESSION=1
 arm "$d2" PROJ-2-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A ONLY_A=1; rc2a=$?
@@ -200,9 +222,9 @@ check "2e tabs: launch 2 is tracked in launch 1's window" "${w2b:-none}" "${w2a:
 check "2f tabs: launch 3 is tracked in launch 1's window" "${w2c:-none}" "${w2a:-unset}"
 qrec2="$(cat "$d2/qdbus-record" 2>/dev/null)"
 contains "2g tabs: tab 2 opened with newSession on the window's service" "$qrec2" "org.kde.konsole-${w2a:-x} /Windows/1 newSession"
-contains "2h tabs: tab 2 titled with its session name" "$qrec2" "/Sessions/2 setTabTitleFormat 0 PROJ-2-N2-b"
-contains "2i tabs: tab 3 titled with its session name" "$qrec2" "/Sessions/3 setTabTitleFormat 0 PROJ-2-N3-c"
-contains "2j tabs: the log names each tab's session" "$(cat "$d2/log")" "for PROJ-2-N3-c tab=/Sessions/3"
+contains "2h tabs: tab 2 titled with its session name (the host's placeholder is session 1)" "$qrec2" "/Sessions/3 setTabTitleFormat 0 PROJ-2-N2-b"
+contains "2i tabs: tab 3 titled with its session name" "$qrec2" "/Sessions/4 setTabTitleFormat 0 PROJ-2-N3-c"
+contains "2j tabs: the log names each tab's session" "$(cat "$d2/log")" "for PROJ-2-N3-c tab=/Sessions/4"
 # The tab's env is its OWN launch's, not the window's (launch 1's).
 envb="$(cat "$d2/env.PROJ-2-N2-b" 2>/dev/null)"
 contains "2k tabs: tab carries its own launch env" "$envb" "ONLY_B=1"
@@ -297,17 +319,17 @@ arm "$d9" PROJ-9-N2-b HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A H
 n=0; while [ "$(wc -l < "$d9/waker-record" 2>/dev/null || echo 0)" -lt 2 ] && [ "$n" -lt 40 ]; do sleep 0.05; n=$((n+1)); done
 w9="$(window_of "$d9" PROJ-9-N1-a)"
 contains "9a waker: tab 2 gets its own session" "$(cat "$d9/waker-record" 2>/dev/null)" \
-  "--name PROJ-9-N2-b --service org.kde.konsole-$w9 --session /Sessions/2 --pid $(pid_of "$d9" PROJ-9-N2-b)"
-contains "9b waker: the window's first tab keeps /Sessions/1, bound to its worker" "$(cat "$d9/waker-record" 2>/dev/null)" \
-  "--name PROJ-9-N1-a --service org.kde.konsole-$w9 --session /Sessions/1 --pid $(pid_of "$d9" PROJ-9-N1-a)"
+  "--name PROJ-9-N2-b --service org.kde.konsole-$w9 --session /Sessions/3 --pid $(pid_of "$d9" PROJ-9-N2-b)"
+contains "9b waker: the first worker is the host's second tab, bound to its worker" "$(cat "$d9/waker-record" 2>/dev/null)" \
+  "--name PROJ-9-N1-a --service org.kde.konsole-$w9 --session /Sessions/2 --pid $(pid_of "$d9" PROJ-9-N1-a)"
+else
+  echo "  SKIP 2-9 tab windows: no /proc/<pid>/comm on this host (konsole windows are Linux-only)"
+fi
 
 # --- 10. a successor chief (no window record of its own) adopts its predecessor's
 # live konsole window: its first worker is a tab there, never a second window.
 # The predecessor is the previous letter of the chief name's -nextleg-<date><LETTERS> part.
 NL=HIMMEL-nextleg-2026-10-25
-# Adoption reads the predecessor window's /proc/<pid>/comm (konsole is a Linux
-# terminal), so a host with no procfs, macOS, cannot adopt: rows 10 and 13 skip there.
-HAVE_PROC=0; [ -r "/proc/$$/comm" ] && HAVE_PROC=1
 if [ "$HAVE_PROC" = 1 ]; then
 d10="$tmp/c10"; mk_env "$d10"
 arm "$d10" PROJ-10-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=${NL}FX-roadmap-chief
@@ -318,7 +340,7 @@ check "10a successor: first worker exit 0" "$rc10" 0
 check "10b successor: no second window is opened" "$(konsole_count "$d10")" 1
 check "10c successor: its first worker is tracked in the predecessor's window" "$(window_of "$d10" PROJ-10-N2-b)" "${w10a:-unset}"
 contains "10d successor: newSession on the predecessor's window" "$(cat "$d10/qdbus-record" 2>/dev/null)" "org.kde.konsole-${w10a:-x} /Windows/1 newSession"
-check "10e successor: the window is recorded as the successor's own" "$(cat "$d10/locks/tabs-${NL}FY-roadmap-chief.window" 2>/dev/null)" "${w10a:-unset}"
+check "10e successor: the predecessor's host is recorded as the successor's" "$(cat "$d10/locks/tabs-${NL}FY-roadmap-chief.window" 2>/dev/null) $(host_ok "$w10a" "${NL}FX-roadmap-chief")" "${w10a:-unset} host"
 check "10f successor: its next worker is tracked in the same window" "$(window_of "$d10" PROJ-10-N3-c)" "${w10a:-unset}"
 else
   echo "  SKIP 10 successor adoption: no /proc/<pid>/comm on this host (konsole windows are Linux-only)"
@@ -339,7 +361,7 @@ printf '%s\n' "$p12" > "$d12/locks/tabs-${NL}FX-roadmap-chief.window"
 arm "$d12" PROJ-12-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=${NL}FY-roadmap-chief; rc12=$?
 check "12a non-konsole predecessor pid: exit 0" "$rc12" 0
 check "12b non-konsole predecessor pid: successor opens its own window" "$(konsole_count "$d12")" 1
-check "12c non-konsole predecessor pid: qdbus never called" "$([ -e "$d12/qdbus-record" ] && echo called || echo none)" none
+lacks "12c non-konsole predecessor pid: qdbus is called only for the host, never for that pid" "$(cat "$d12/qdbus-record" 2>/dev/null)" "org.kde.konsole-$p12 "
 
 # --- 13. the letter roll: AA's predecessor is Z, A has none.
 if [ "$HAVE_PROC" = 1 ]; then
@@ -370,7 +392,7 @@ w14="$(window_of "$d14" PROJ-14-N1-a)"
 check "14a date crossing: exit 0" "$rc14" 0
 check "14b date crossing: no second window" "$(konsole_count "$d14")" 1
 check "14c date crossing: tracked in the previous day's window" "$(window_of "$d14" PROJ-14-N2-b)" "${w14:-unset}"
-check "14d date crossing: recorded as the successor's own window" "$(cat "$d14/locks/tabs-${D28}ID-roadmap-chief.window" 2>/dev/null)" "${w14:-unset}"
+check "14d date crossing: the previous day's host is recorded as the successor's" "$(cat "$d14/locks/tabs-${D28}ID-roadmap-chief.window" 2>/dev/null) $(host_ok "$w14" "${D27}IC-roadmap-chief")" "${w14:-unset} host"
 
 # 15. the direct predecessor never armed a worker: IC has no record, IB's window lives.
 d15="$tmp/c15"; mk_env "$d15"
@@ -429,11 +451,15 @@ check "20b the seed's row is in the dedicated holds root" "$(find "$HOLDS_FAKE/.
 check "20c no row or register of this suite reached the real holds register" "$(grep -rlF "$tmp" "$REAL_HOME/.himmel/state/holds" 2>/dev/null | grep -c . || true)" 0
 check "20d no register directory named for this suite reached the real holds register" "$(find "$REAL_HOME/.himmel/state/holds" -maxdepth 1 -name "*$(basename "$tmp")*" 2>/dev/null | grep -c . || true)" 0
 
+if [ "$HAVE_PROC" = 1 ]; then
 d21="$tmp/c21"; mk_env "$d21"
 arm "$d21" PROJ-21-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A IMPL_GUARD_OK=1 INLINE_IMPL_OK=1; rc21a=$?
 arm "$d21" PROJ-21-N2-b HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-A IMPL_GUARD_OK=1 INLINE_IMPL_OK=1; rc21b=$?
 check "21a both implementing-worker launches exit 0" "$rc21a$rc21b" 00
 check "21b an implementing worker's own IMPL_GUARD_OK and INLINE_IMPL_OK do not stop it joining the shared window" "$(konsole_count "$d21")" 1
+else
+  echo "  SKIP 21 shared window: no /proc/<pid>/comm on this host (konsole windows are Linux-only)"
+fi
 
 if [ "$HAVE_PROC" = 1 ]; then
 d22="$tmp/c22"; mk_env "$d22"
@@ -461,6 +487,7 @@ else
   echo "  SKIP 22-23 join with a window: no /proc/<pid>/comm on this host (konsole windows are Linux-only)"
 fi
 
+if [ "$HAVE_PROC" = 1 ]; then
 d24="$tmp/c24"; mk_env "$d24"
 arm "$d24" PROJ-24-N1-a HIMMEL_WORKER_SESSION_TABS=join HIMMEL_CONSOLE_NAME=${NL}FX-roadmap-chief DESTRUCTIVE_OK=1; rc24=$?
 check "24a join, no window: exit 0" "$rc24" 0
@@ -470,9 +497,118 @@ rc24f=0; found24="$(find "$d24/locks" -name 'tabs-*.window')" || rc24f=$?
 check "24d join, no window: no window record is written" "${rc24f}[$found24]" "0[]"
 arm "$d24" PROJ-24-N2-b HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=${NL}FY-roadmap-chief; rc24b=$?
 w24b="$(window_of "$d24" PROJ-24-N2-b)"
-check "24e next successor launch: opens a window of its own, not the bypass one" "$rc24b $(konsole_count "$d24")" "0 2"
-check "24f next successor launch: records its own window" "$(cat "$d24/locks/tabs-${NL}FY-roadmap-chief.window" 2>/dev/null)" "${w24b:-unset}"
+check "24e next successor launch: opens its host window, not the bypass one" "$rc24b $(konsole_count "$d24")" "0 2"
+check "24f next successor launch: records its host window" "$(cat "$d24/locks/tabs-${NL}FY-roadmap-chief.window" 2>/dev/null) $(host_ok "$w24b" "${NL}FY-roadmap-chief")" "${w24b:-unset} host"
 contains "24g next successor launch: its window env was captured" "$(cat "$d24/window-env.${w24b:-x}" 2>/dev/null)" "HIMMEL_CONSOLE_NAME="
 lacks "24h next successor launch: its window env holds no granted flag" "$(cat "$d24/window-env.${w24b:-x}" 2>/dev/null)" "DESTRUCTIVE_OK"
+else
+  echo "  SKIP 24 join then record: no /proc/<pid>/comm on this host (konsole windows are Linux-only)"
+fi
+
+if [ "$HAVE_PROC" = 1 ]; then
+export HEADED_ARM_TAB_HOST_HOLD=3 HEADED_ARM_TAB_HOST_POLLS=4 HEADED_ARM_TAB_HOST_POLL_SLEEP=0.1 HEADED_ARM_TAB_HOST_WAIT=2
+TD27=HIMMEL-nextleg-2026-10-27; TD28=HIMMEL-nextleg-2026-10-28
+fresh_claim() { [ -d "$1/locks" ] || mkdir -m 0700 "$1/locks"; mkdir "$1/locks/tabs-$2.host.lock"; echo "$3" > "$1/locks/tabs-$2.host.lock/acquired"; }
+
+dT1="$tmp/t1"; mk_env "$dT1"
+arm "$dT1" PROJ-31-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-T1; rcT1=$?
+hT1="$(cat "$dT1/locks/tabs-CHIEF-T1.window" 2>/dev/null)"
+check "T1a host: the first launch exits 0" "$rcT1" 0
+check "T1b host: the launch opens one window" "$(konsole_count "$dT1")" 1
+contains "T1c host: that window is titled HIMMEL-tabs-<chief>" "$(cat "$dT1/konsole-record" 2>/dev/null)" "tabtitle=HIMMEL-tabs-CHIEF-T1"
+contains "T1d host: that window runs only the placeholder sleep" "$(cat "$dT1/konsole-record" 2>/dev/null)" "-e sleep 3"
+check "T1e host: the record names the host window" "$(host_ok "$hT1" CHIEF-T1)" host
+check "T1f host: the worker is tracked in the host window" "$(window_of "$dT1" PROJ-31-N1-a)" "${hT1:-unset}"
+contains "T1g host: the worker is a newSession tab of the host" "$(cat "$dT1/qdbus-record" 2>/dev/null)" "org.kde.konsole-${hT1:-x} /Windows/1 newSession"
+contains "T1h host: the log names the worker's tab" "$(cat "$dT1/log")" "for PROJ-31-N1-a tab=/Sessions/"
+
+arm "$dT1" PROJ-32-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-T1
+check "T2 second launch tabs into the same window, no new window (regression guard, passes on the base)" "$(konsole_count "$dT1") $(window_of "$dT1" PROJ-32-N1-a)" "1 $(window_of "$dT1" PROJ-31-N1-a)"
+
+dT3="$tmp/t3"; mk_env "$dT3"; mkdir -m 0700 "$dT3/locks"
+wT3="$(start_window "$dT3" PROJ-33-N0-z)"; echo "$wT3" > "$dT3/locks/tabs-CHIEF-T3.window"
+arm "$dT3" PROJ-33-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-T3; rcT3=$?
+check "T3a own record naming a worker's window: exit 0" "$rcT3" 0
+check "T3b own record naming a worker's window: not tabbed into it" "$([ "$(window_of "$dT3" PROJ-33-N1-a)" = "$wT3" ] && echo adopted || echo not)" not
+check "T3c own record naming a worker's window: a host is opened and recorded" "$(konsole_count "$dT3") $(host_ok "$(cat "$dT3/locks/tabs-CHIEF-T3.window")" CHIEF-T3)" "2 host"
+
+dT4="$tmp/t4"; mk_env "$dT4"
+start_host "$dT4" "${NL}GA-tabs-chief"; hT4="$(cat "$dT4/locks/tabs-${NL}GA-tabs-chief.window")"
+arm "$dT4" PROJ-34-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=${NL}GB-tabs-chief
+check "T4a successor adopts the predecessor's live host window (passes on the base too)" "$(konsole_count "$dT4") $(window_of "$dT4" PROJ-34-N1-a)" "1 ${hT4:-unset}"
+dT4b="$tmp/t4b"; mk_env "$dT4b"; mkdir -m 0700 "$dT4b/locks"
+wT4b="$(start_window "$dT4b" PROJ-34-N0-z)"; echo "$wT4b" > "$dT4b/locks/tabs-${NL}GA-tabs-chief.window"
+arm "$dT4b" PROJ-34-N2-b HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=${NL}GB-tabs-chief
+check "T4b successor never adopts a predecessor record naming a worker's window" "$([ "$(window_of "$dT4b" PROJ-34-N2-b)" = "$wT4b" ] && echo adopted || echo not) $(host_ok "$(cat "$dT4b/locks/tabs-${NL}GB-tabs-chief.window" 2>/dev/null)" "${NL}GB-tabs-chief")" "not host"
+
+dT5="$tmp/t5"; mk_env "$dT5"; : > "$dT5/qdbus-host-fail"
+arm "$dT5" PROJ-35-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-T5; rcT5=$?
+check "T5a host never answers: exit 0" "$rcT5" 0
+contains "T5b host never answers: the worker is in its own window" "$(argv_of "$(window_of "$dT5" PROJ-35-N1-a)")" "tabtitle=PROJ-35-N1-a "
+contains "T5c host never answers: the fallback is logged" "$(cat "$dT5/log")" "WARN: tab host window for CHIEF-T5 did not come up"
+check "T5d host never answers: no record, no claim left" "$([ -e "$dT5/locks/tabs-CHIEF-T5.window" ] && echo record)$([ -e "$dT5/locks/tabs-CHIEF-T5.host.lock" ] && echo claim)" ""
+
+dT6="$tmp/t6"; mk_env "$dT6"
+arm "$dT6" PROJ-36-N1-a HIMMEL_WORKER_SESSION_TABS=join HIMMEL_CONSOLE_NAME=CHIEF-T6; rcT6=$?
+check "T6 join with no host: own window, no record (regression guard, passes on the base)" "$rcT6 $(konsole_count "$dT6") $([ -e "$dT6/locks/tabs-CHIEF-T6.window" ] && echo record || echo none)" "0 1 none"
+
+dT7="$tmp/t7"; mk_env "$dT7"; mkdir -m 0700 "$dT7/locks"
+arm "$dT7" PROJ-37-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-T7 & pT7a=$!
+arm "$dT7" PROJ-38-N1-b HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-T7 & pT7b=$!
+wait "$pT7a"; rcT7a=$?; wait "$pT7b"; rcT7b=$?
+hT7="$(cat "$dT7/locks/tabs-CHIEF-T7.window" 2>/dev/null)"
+check "T7a two launches together: both exit 0" "$rcT7a$rcT7b" 00
+check "T7b two launches together: exactly one host window" "$(grep -c "tabtitle=HIMMEL-tabs-CHIEF-T7" "$dT7/konsole-record" 2>/dev/null)" 1
+check "T7c two launches together: both are tracked in the host" "$(window_of "$dT7" PROJ-37-N1-a) $(window_of "$dT7" PROJ-38-N1-b)" "${hT7:-unset} ${hT7:-unset}"
+check "T7d two launches together: a newSession on the host for each" "$(grep -c "org.kde.konsole-${hT7:-x} /Windows/1 newSession" "$dT7/qdbus-record" 2>/dev/null)" 2
+check "T7e two launches together: one record file" "$(find "$dT7/locks" -name 'tabs-*.window' | grep -c .)" 1
+
+dT8="$tmp/t8"; mk_env "$dT8"; mkdir -m 0700 "$dT8/locks"
+wT8="$(start_window "$dT8" PROJ-39-N0-z)"; echo "$wT8" > "$dT8/locks/tabs-CHIEF-T8.window"
+arm "$dT8" PROJ-39-N1-a HIMMEL_WORKER_SESSION_TABS=join HIMMEL_CONSOLE_NAME=CHIEF-T8; rcT8=$?
+check "T8 join, record naming a worker's window: not adopted, own window, record unchanged" "$rcT8 $(konsole_count "$dT8") $([ "$(window_of "$dT8" PROJ-39-N1-a)" = "$wT8" ] && echo adopted || echo not) $(cat "$dT8/locks/tabs-CHIEF-T8.window")" "0 2 not $wT8"
+
+dT9="$tmp/t9"; mk_env "$dT9"; mkdir -m 0700 "$dT9/locks"
+wT9="$(start_window "$dT9" PROJ-40-N0-z)"; echo "$wT9" > "$dT9/locks/tabs-${TD27}XA-roadmap-chief.window"
+arm "$dT9" PROJ-40-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=${TD28}XC-roadmap-chief
+check "T9 chain record naming a worker's window: not adopted, a host is opened" "$([ "$(window_of "$dT9" PROJ-40-N1-a)" = "$wT9" ] && echo adopted || echo not) $(host_ok "$(cat "$dT9/locks/tabs-${TD28}XC-roadmap-chief.window" 2>/dev/null)" "${TD28}XC-roadmap-chief")" "not host"
+
+dT10="$tmp/t10"; mk_env "$dT10"; fresh_claim "$dT10" CHIEF-T10 "$(date +%s)"
+arm "$dT10" PROJ-41-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-T10; rcT10=$?
+check "T10a busy claim, no host appears: own window" "$rcT10 $(konsole_count "$dT10")" "0 1"
+contains "T10b busy claim, no host appears: the fallback is logged" "$(cat "$dT10/log")" "WARN: tab host for CHIEF-T10 busy"
+check "T10c busy claim, no host appears: no record is written" "$([ -e "$dT10/locks/tabs-CHIEF-T10.window" ] && echo record || echo none)" none
+
+dT11="$tmp/t11"; mk_env "$dT11"; fresh_claim "$dT11" CHIEF-T11 "$(date +%s)"
+( sleep 0.5; start_host "$dT11" CHIEF-T11 ) & pT11=$!
+arm "$dT11" PROJ-42-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-T11; rcT11=$?
+wait "$pT11"
+check "T11 busy claim, a host is recorded during the wait: adopted, no second host" "$rcT11 $(konsole_count "$dT11") $(window_of "$dT11" PROJ-42-N1-a)" "0 1 $(cat "$dT11/locks/tabs-CHIEF-T11.window" 2>/dev/null)"
+
+dT12="$tmp/t12"; mk_env "$dT12"; fresh_claim "$dT12" CHIEF-T12 "$(( $(date +%s) - 1000 ))"
+arm "$dT12" PROJ-43-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-T12; rcT12=$?
+check "T12a stale claim: stolen, a host is opened and recorded" "$rcT12 $(konsole_count "$dT12") $(host_ok "$(cat "$dT12/locks/tabs-CHIEF-T12.window" 2>/dev/null)" CHIEF-T12)" "0 1 host"
+check "T12b stale claim: no claim or stale dir is left" "$(find "$dT12/locks" -name '*host.lock*' | grep -c .)" 0
+dT12c="$tmp/t12c"; mk_env "$dT12c"; fresh_claim "$dT12c" CHIEF-T12 "$(( $(date +%s) - 1000 ))"
+printf '#!%s\ndate +%%s > %q\n' "$BASH" "$dT12c/locks/tabs-CHIEF-T12.host.lock/acquired" > "$dT12c/refresh-claim"; chmod 755 "$dT12c/refresh-claim"
+arm "$dT12c" PROJ-44-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-T12 HEADED_ARM_STALE_HOOK="$dT12c/refresh-claim"; rcT12c=$?
+check "T12c claim refreshed before the steal: put back, busy, no host opened" "$rcT12c $([ -d "$dT12c/locks/tabs-CHIEF-T12.host.lock" ] && echo kept || echo gone) $(grep -c 'tabtitle=HIMMEL-tabs-' "$dT12c/konsole-record" 2>/dev/null)" "0 kept 0"
+contains "T12d claim refreshed before the steal: the busy fallback is logged" "$(cat "$dT12c/log")" "WARN: tab host for CHIEF-T12 busy"
+
+dT13="$tmp/t13"; mk_env "$dT13"; mkdir -m 0700 "$dT13/locks"
+# shellcheck disable=SC2016  # the hook script expands its own $ lines
+printf '#!%s\nd=%q\n"$d/konsole" --separate -p tabtitle=HIMMEL-tabs-CHIEF-T13 -e sleep 30 > /dev/null 2>&1 &\np=$!; n=0\nwhile [ ! -e "$d/window-env.$p" ] && [ "$n" -lt 100 ]; do sleep 0.05; n=$((n+1)); done\necho "$p" > "$d/locks/tabs-CHIEF-T13.window"\n' "$BASH" "$dT13" > "$dT13/claim-hook"; chmod 755 "$dT13/claim-hook"
+arm "$dT13" PROJ-45-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=CHIEF-T13 HEADED_ARM_TAB_HOST_CLAIM_HOOK="$dT13/claim-hook"; rcT13=$?
+hT13="$(cat "$dT13/locks/tabs-CHIEF-T13.window" 2>/dev/null)"
+check "T13 a host recorded between the lookup and the claim: adopted, none opened" "$rcT13 $(konsole_count "$dT13") $(host_ok "$hT13" CHIEF-T13) $(window_of "$dT13" PROJ-45-N1-a)" "0 1 host ${hT13:-unset}"
+
+dT14="$tmp/t14"; mk_env "$dT14"
+start_host "$dT14" "${NL}HA-tabs-chief"; : > "$dT14/qdbus-fail"
+arm "$dT14" PROJ-46-N1-a HIMMEL_WORKER_SESSION_TABS=1 HIMMEL_CONSOLE_NAME=${NL}HB-tabs-chief; rcT14=$?
+check "T14 adopted predecessor host, newSession fails: own window, never recorded" "$rcT14 $(konsole_count "$dT14") $([ -e "$dT14/locks/tabs-${NL}HB-tabs-chief.window" ] && echo recorded || echo none)" "0 2 none"
+unset HEADED_ARM_TAB_HOST_HOLD HEADED_ARM_TAB_HOST_POLLS HEADED_ARM_TAB_HOST_POLL_SLEEP HEADED_ARM_TAB_HOST_WAIT
+else
+  echo "  SKIP T1-T14 host windows: no /proc/<pid>/comm on this host (konsole windows are Linux-only)"
+fi
 
 [ "$fails" -eq 0 ] && { echo "ALL PASS"; exit 0; } || { echo "$fails FAILED"; exit 1; }

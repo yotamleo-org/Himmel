@@ -901,32 +901,45 @@ before treating it as a lane defect.
 
 **Worker tabs** (off by default): launch the chief with `HIMMEL_WORKER_SESSION_TABS=1`
 in its environment, for example `HIMMEL_WORKER_SESSION_TABS=1 claude`, and every worker
-session it dispatches opens as a tab in one Konsole window per chief instead
+session it dispatches opens as a tab in one Konsole host window per chief instead
 of a separate window each. The switch passes to successor chiefs through the
 environment. Unset, every launch is unchanged.
 
-- The first worker opens the window. `headed-arm.sh` records that window's pid
-  in its lock directory as `tabs-<chief name>.window`. Each later
-  worker opens as a new tab in it over Konsole's D-Bus (`qdbus6`
-  `/Windows/1 newSession`), titled with the worker's session name.
+- The first launch opens an empty host window titled `HIMMEL-tabs-<chief name>`.
+  Its first tab runs only a short `sleep`, so the window belongs to no worker.
+  `headed-arm.sh` records the host's pid in its lock directory as
+  `tabs-<chief name>.window`. Every worker, the first one included, opens as a
+  new tab in it over Konsole's D-Bus (`qdbus6` `/Windows/1 newSession`), titled
+  with the worker's session name. Its launch log line reads
+  `konsole launched pid=<host> for <name> tab=/Sessions/<n>`.
+- A successor chief adopts its predecessor's (or its chain's) live host window.
+  A recorded pid is adopted only when it is a live konsole titled
+  `HIMMEL-tabs-`, so an older worker's own window is never adopted. The next
+  launch opens a host window instead, and its record replaces the old pid.
+- Two launches with no host take turns through a claim,
+  `tabs-<chief name>.host.lock`, with the same stale rule as a launch's own claim.
+  One opens the host; the other waits for it and tabs into it.
 - The tab's process is the worker itself, so closing a worker
   (`close-wrapped-worker.sh` stops its claude process) closes only its tab. A
   crashed worker leaves only its own tab dead. The window and the other tabs
-  stay up either way.
-- A worker falls back to a window of its own, never lost, when the recorded
-  window is gone (that new window becomes the chief's window), when D-Bus
-  fails (a `WARN: tab launch` line in its launch log), on macOS, for chief
-  arms, and when `HIMMEL_CONSOLE_NAME` is unset.
+  stay up either way, and the window closes by itself with its last worker.
+- A window is reaped only with `close-wrapped-worker.sh --reap-window <pid>`,
+  which refuses while anything still runs in it. A bare `kill` of a window pid
+  ends every worker tab in it.
+- A worker falls back to a window of its own, never lost and never recorded,
+  when the host window does not come up (`WARN: tab host window ... did not come
+  up`), when another launch holds the host claim past the wait
+  (`WARN: tab host for <chief> busy`), when D-Bus fails (`WARN: tab launch`), on
+  macOS, for chief arms, and when `HIMMEL_CONSOLE_NAME` is unset.
 - A bypass-granted launch from the bypass launch service (or its hand-started
-  daemon) joins an existing shared workers window as a tab, with the granted
+  daemon) joins an existing host window as a tab, with the granted
   flags only in that tab's command (`HIMMEL_WORKER_SESSION_TABS=join`). It never
-  creates the shared window: with none open it opens a window of its own, which
+  creates the host window: with none open it opens a window of its own, which
   is never recorded and never adopted by a later launch or chief.
-- The window keeps the first worker's `HIMMEL-` tab title, so the KWin rule
-  that places new `HIMMEL-` windows still matches it.
-- Limits: two workers dispatched at the same instant before any window exists
-  can open two windows. The tick's dead-window sweep closes a window only when
-  nothing runs in it, so a dead tab beside live ones stays until you close it.
+- The host's `HIMMEL-tabs-` title keeps the KWin rule that places new
+  `HIMMEL-` windows matching it.
+- Limits: the tick's dead-window sweep does not close a host window. A host
+  left holding only dead tabs is reaped with `--reap-window`.
 
 ## Claudex workers: the inbox is the only channel
 
