@@ -294,6 +294,7 @@ DRY_RUN=0
 RESUME_CWD_OVERRIDE=""
 CHANNELS=""
 MODEL=""
+EFFORT=""
 PROFILE=""
 FABLE_OK=""
 SHIP_ONLY=0
@@ -361,7 +362,7 @@ _epoch_hhmm() { py_armor_capture -c 'import sys,datetime; print(datetime.datetim
 
 usage() {
     cat <<'EOF'
-Usage: arm-resume.sh --handover <path> [--time <HH:MM|smart|auto>] [--force] [--long-gap] [--dedup-any] [--source-key <tag>] [--limit-reset <tag>] [--dry-run] [--automerge] [--no-automerge] [--safety-child] [--model <name>] [--ship-only] [--fable-ok <reason>] [--context <1m|standard>] [--tier worker] [--provisional-base-ok]
+Usage: arm-resume.sh --handover <path> [--time <HH:MM|smart|auto>] [--force] [--long-gap] [--dedup-any] [--source-key <tag>] [--limit-reset <tag>] [--dry-run] [--automerge] [--no-automerge] [--safety-child] [--model <name>] [--effort <level>] [--ship-only] [--fable-ok <reason>] [--context <1m|standard>] [--tier worker] [--provisional-base-ok]
 
 Arms the OS scheduler to relaunch claude at the given time with a
 resume prompt referencing the given handover file. Dedup-guarded
@@ -437,6 +438,10 @@ Optional:
                      with --fable-ok. Not part of the dedup identity:
                      the same handover still dedupes regardless of
                      --model.
+  --effort <level>   Pass --effort <level> to the relaunched claude; one
+                     of the efforts in scripts/lanes/routing-table.json.
+                     It wins over the route's effort, with or without
+                     --model, and is the effort the launch record keeps.
   --ship-only        The resume only ships (push, PR, CI, merge): it is
                      routed as kind ship-only-resume. Ignored on a chief.
   --fable-ok <reason>
@@ -676,6 +681,19 @@ while [ $# -gt 0 ]; do
             esac
             shift
             ;;
+        --effort)
+            if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#-}" != "$2" ]; then
+                echo "ERR arm-resume: --effort requires a value" >&2
+                exit 2
+            fi
+            EFFORT="$2"; shift 2 ;;
+        --effort=*)
+            EFFORT="${1#--effort=}"
+            if [ -z "$EFFORT" ]; then
+                echo "ERR arm-resume: --effort requires a value" >&2
+                exit 2
+            fi
+            shift ;;
         --context)
             # same missing/empty/option-value trap as --model
             # above -- `--context --dry-run` must error, not silently
@@ -982,6 +1000,20 @@ elif [ -f "$HANDOVER_PATH" ] && grep -q '^> \*\*Leg kind:\*\* design[[:space:]]*
 else
     _arm_route_kind=build
 fi
+if [ -n "$EFFORT" ]; then
+    if ! _arm_efforts="$(jq -r '.efforts | join(" ")' "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lanes/routing-table.json")"; then
+        echo "ERR arm-resume: --effort cannot be checked: scripts/lanes/routing-table.json has no readable efforts list" >&2
+        exit 2
+    fi
+    _arm_effort_ok=0
+    for _arm_e in $_arm_efforts; do
+        if [ "$_arm_e" = "$EFFORT" ]; then _arm_effort_ok=1; fi
+    done
+    if [ "$_arm_effort_ok" -eq 0 ]; then
+        echo "ERR arm-resume: --effort must be one of: $_arm_efforts" >&2
+        exit 2
+    fi
+fi
 ROUTE_ID="" ROUTE_EFFORT="" _arm_route_model="" _arm_route_rule=""
 _arm_route_json="$(node "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../lanes/route.mjs" ask --kind "$_arm_route_kind" --no-lanes 2>/dev/null)" || _arm_route_json=""  # swallow-ok: no answer is no route, which refuses an unpinned arm below
 if [ -n "$_arm_route_json" ] && _arm_route_fields="$(printf '%s' "$_arm_route_json" | jq -er 'select(.refusal == null and (.route_id | type) == "string" and (.model | type) == "string" and (.effort | type) == "string") | [.route_id, .rule, .model, .effort] | join(" ")' 2>/dev/null)"; then
@@ -1026,6 +1058,10 @@ else
 fi
 if [ "$_arm_routed" -eq 0 ] && [ -n "$ROUTE_ID" ]; then
     MODEL_REASON="$MODEL_REASON; route $_arm_route_rule for kind $_arm_route_kind says $_arm_route_model at $ROUTE_EFFORT (route id $ROUTE_ID)"
+fi
+if [ -n "$EFFORT" ]; then
+    MODEL_REASON="$MODEL_REASON; effort $EFFORT (explicit --effort, over the route's ${ROUTE_EFFORT:-none})"
+    ROUTE_EFFORT="$EFFORT"
 fi
 # Printed at guard time, not only in the closing banner (REQUIRED: --dry-run
 # exits before the banner, and the tests inspect the dry-run output). stdout,

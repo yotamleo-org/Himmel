@@ -448,6 +448,37 @@ out=$(run_arm --time "$(future_time)" --handover "$HO_G6" --dry-run --ship-only=
 rc=$?
 assert_rc "g6: --ship-only takes no value" 2 "$rc"
 
+HO_H1=$(make_handover)
+out=$(run_arm --time "$(future_time)" --handover "$HO_H1" --effort low --dry-run 2>&1)
+rc=$?
+assert_rc "h1: --effort low arms an unpinned resume" 0 "$rc"
+assert_contains "h1: the guard line names the explicit effort" "effort low (explicit --effort, over the route's high)" "$out"
+assert_contains "h1: the relaunch carries the explicit effort" "--effort low " "$out"
+assert_not_contains "h1: and not the route's" "--effort high " "$out"
+HO_H2=$(make_handover)
+out=$(run_arm --time "$(future_time)" --handover "$HO_H2" --model opus --effort xhigh --dry-run 2>&1)
+rc=$?
+assert_rc "h2: --effort xhigh arms a pinned resume" 0 "$rc"
+assert_contains "h2: the guard line names the explicit effort" "effort xhigh (explicit --effort, over the route's high)" "$out"
+assert_contains "h2: the relaunch carries the explicit effort" "--effort xhigh " "$out"
+assert_not_contains "h2: and not the route's" "--effort high " "$out"
+HO_H3=$(make_handover)
+out=$(run_arm --time "$(future_time)" --handover "$HO_H3" --effort=medium --dry-run 2>&1)
+rc=$?
+assert_rc "h3: --effort=medium is accepted" 0 "$rc"
+assert_contains "h3: the relaunch carries it" "--effort medium " "$out"
+HO_H4=$(make_handover)
+out=$(run_arm --time "$(future_time)" --handover "$HO_H4" --effort banana --dry-run 2>&1)
+rc=$?
+assert_rc "h4: an unknown effort is refused" 2 "$rc"
+assert_contains "h4: the refusal names --effort and the known levels" "--effort must be one of: low medium high xhigh" "$out"
+out=$(run_arm --time "$(future_time)" --handover "$HO_H4" --dry-run --effort 2>&1)
+rc=$?
+assert_rc "h5: --effort with no value is refused" 2 "$rc"
+assert_contains "h5: the refusal names --effort" "--effort requires a value" "$out"
+out=$(run_arm --help 2>&1)
+assert_contains "h6: --help documents --effort" "--effort <level>" "$out"
+
 NONODE="$TMP/nonode"
 mkdir -p "$NONODE"
 printf '#!/usr/bin/env bash\ncase "$*" in *route.mjs*) exit 127 ;; esac\nexec %q "$@"\n' "$(command -v node)" > "$NONODE/node"
