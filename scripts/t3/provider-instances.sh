@@ -23,6 +23,10 @@
 # false when it carries none (null counts as none); a T3 Code that reads the key then skips the
 # usage-limits probe and shows no limits row for it, and an older one ignores it. An explicit
 # value is kept, and the built-in "claudeAgent" instance is left alone.
+# Every Claude instance (driver claudeAgent, the built-in, the hand-made and the _relay copies included)
+# gets the two helper backstops of scripts/lib/subagent-caps.sh, CLAUDE_CODE_SUBAGENT_MODEL and
+# CLAUDE_CODE_SUBAGENT_EFFORT, in its environment list when it carries no entry of that name; an
+# entry the operator set is kept, and an environment that is not a list is left alone.
 # A profile the resolver refuses with rc 4 (a maintainer grant) is skipped with one stderr line.
 # Env seams (tests): T3_PI_RESOLVER (resolver script), T3_PI_PROFILES (comma list),
 # T3_PI_EMPTY_OK (comma list of profiles that resolve to no settings; default "operator"; each
@@ -221,6 +225,20 @@ NEW="$(printf '%s' "$NEW" | jq --argjson ids "$COPIES" '
     .providerInstances[$id + "_relay"] =
       ((.providerInstances[$id] // {"driver": $id}) | .enabled = true | .displayName = ((.displayName // $id) + " + chief relay")))')" \
     || die 2 "relay merge failed"
+
+CAPS="$HERE/../lib/subagent-caps.sh"
+BACKSTOPS="$(sed -n 's/^ *"\(CLAUDE_CODE_SUBAGENT_\(MODEL\|EFFORT\)=[^"]*\)"$/\1/p' "$CAPS" 2>/dev/null \
+    | jq -Rsc 'split("\n") | map(select(. != "") | split("=") | {name: .[0], value: (.[1:] | join("="))})')" \
+    || die 2 "cannot read the helper backstops from $CAPS"
+[ "$(printf '%s' "$BACKSTOPS" | jq 'length')" = 2 ] || die 2 "$CAPS does not carry CLAUDE_CODE_SUBAGENT_MODEL and CLAUDE_CODE_SUBAGENT_EFFORT"
+NEW="$(printf '%s' "$NEW" | jq --argjson caps "$BACKSTOPS" '
+  reduce ((.providerInstances // {}) | to_entries[] | select((.value | type) == "object" and .value.driver == "claudeAgent") | .key) as $id (.;
+    .providerInstances[$id].environment = (
+      (.providerInstances[$id].environment // []) as $env
+      | ($env | if type == "array" then [.[] | objects | .name] else [] end) as $have
+      | if ($env | type) != "array" then $env
+        else $env + [$caps[] | select(.name as $n | $have | index($n) | not)] end))')" \
+    || die 2 "backstop merge failed"
 
 BAD="$(printf '%s' "$NEW" | jq -r "$BYPASS_JQ")" || die 2 "bypass-flag check could not run (left untouched)"
 if [ -n "$BAD" ]; then

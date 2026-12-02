@@ -99,6 +99,24 @@ expect_eq "existing covering profile instance has the limits switch off" "$(limi
 expect_eq "built-in claudeAgent keeps its limits row (no switch written)" "$(limits_of "$S" claudeAgent)" null
 expect_eq "non-claude instance gets no limits switch" "$(jq -c '.providerInstances.mine.config.usageLimits' "$S")" null
 
+env_of() { jq -r --arg id "$2" --arg n "$3" '[.providerInstances[$id].environment // [] | .[] | select(.name == $n) | .value] | if length == 0 then "none" else join(",") end' "$1"; }
+CAPS="$HERE/../lib/subagent-caps.sh"
+want_model="$(sed -n 's/^ *"CLAUDE_CODE_SUBAGENT_MODEL=\([^"]*\)"$/\1/p' "$CAPS")"
+want_effort="$(sed -n 's/^ *"CLAUDE_CODE_SUBAGENT_EFFORT=\([^"]*\)"$/\1/p' "$CAPS")"
+expect_eq "the backstop values are read from subagent-caps.sh" "$want_model/$want_effort" "sonnet/medium"
+for id in claudeAgent_alpha claudeAgent_beta claudeAgent_claude_chief claudeAgent; do
+    expect_eq "Claude instance $id carries the helper model backstop" "$(env_of "$S" "$id" CLAUDE_CODE_SUBAGENT_MODEL)" "$want_model"
+    expect_eq "Claude instance $id carries the helper effort backstop" "$(env_of "$S" "$id" CLAUDE_CODE_SUBAGENT_EFFORT)" "$want_effort"
+done
+expect_eq "a non-Claude instance gets no backstop" "$(env_of "$S" mine CLAUDE_CODE_SUBAGENT_MODEL)" none
+expect_eq "no backstop names the forcing variable" "$(jq '[.providerInstances[] | .environment // [] | .[] | select(.name == "CLAUDE_CODE_SUBAGENT_MODEL_FORCE")] | length' "$S")" 0
+E1="$T/env1.json"
+printf '{"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","enabled":true,"environment":[{"name":"CLAUDE_CODE_SUBAGENT_MODEL","value":"opus"},{"name":"KEEP","value":"1"}],"config":{"launchArgs":"--settings /stable/h1/alpha.json --mcp-config /stable/mcp-aaa/alpha.mcp.json --strict-mcp-config"}}}}' > "$E1"
+expect_ok "an instance with its own environment: apply" env T3_PI_PROFILES=alpha bash "$GEN" --apply --settings-file "$E1"
+expect_eq "an explicit operator backstop value is kept" "$(env_of "$E1" claudeAgent_alpha CLAUDE_CODE_SUBAGENT_MODEL)" opus
+expect_eq "the missing backstop is added beside it" "$(env_of "$E1" claudeAgent_alpha CLAUDE_CODE_SUBAGENT_EFFORT)" "$want_effort"
+expect_eq "an unrelated environment entry is kept" "$(env_of "$E1" claudeAgent_alpha KEEP)" 1
+
 L1="$T/limits1.json"
 cat > "$L1" <<'JSON'
 {"providerInstances":{"claudeAgent_alpha":{"driver":"claudeAgent","displayName":"Claude (alpha)","enabled":true,"config":{"launchArgs":"--settings /old/alpha.json","usageLimits":true}}}}
