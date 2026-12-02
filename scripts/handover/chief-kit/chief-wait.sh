@@ -1364,7 +1364,14 @@ sample() {
     bank_word || { fail_step=usage-read; tick_state=fail; return; }
     bank="$bank_val"
     tick_state=ok
-    tick_render "$tick_line"
+    if [ -n "$budget_fill" ]; then
+        case "$tick_line" in
+            *" fill="*) tick_render "$(printf '%s\n' "$tick_line" | sed "s/ fill=[^ ]*/ fill=$budget_fill/")" ;;
+            *) tick_render "$tick_line fill=$budget_fill" ;;
+        esac
+    else
+        tick_render "$tick_line"
+    fi
     cap_val="$(field capacity "$tick_line")"
     # shellcheck disable=SC2013  # table field names are single words, never paths or free text
     for f in $(awk -F'\t' '$0 !~ /^#/ && $5 == "key" && $1 != "usage" { print $1 }' "$HERE/wake-rules.tsv"); do
@@ -2864,9 +2871,10 @@ budget_timeout="${CHIEF_WAIT_BUDGET_TIMEOUT:-30}"
 budget_repeat_min="${CHIEF_WAIT_BUDGET_REPEAT_MIN:-30}"
 case "$budget_repeat_min" in ''|*[!0-9]*|???????*) budget_repeat_min=30 ;; *) budget_repeat_min=$((10#$budget_repeat_min)) ;; esac  # 7+ digits would overflow the *60 below
 [ "$budget_repeat_min" -gt 0 ] || budget_repeat_min=30
-budget_transcript=""; budget_resolved=""
+budget_transcript=""; budget_resolved=""; budget_fill=""
 budget_wake() {
     local out rc title kind=""
+    budget_fill=""
     [ -n "$console_doc" ] || return 1
     title="$(basename "$console_doc" .md)"
     if [ -z "$budget_resolved" ]; then
@@ -2875,7 +2883,9 @@ budget_wake() {
         [ -n "$budget_transcript" ] || echo "chief-wait: budget not measured: cannot resolve the transcript of $title (no recent session carries that customTitle)" >&2
     fi
     [ -n "$budget_transcript" ] || return 1
-    out="$(CONTEXT_FILL_TRANSCRIPT="$budget_transcript" timeout -k 2 "$budget_timeout" bash "$budget_cmd" --title "$title" 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code below decides, only exit 3 reads the output
+    out="$(CONTEXT_FILL_TRANSCRIPT="$budget_transcript" timeout -k 2 "$budget_timeout" bash "$budget_cmd" --title "$title" 2>/dev/null 9>&-)"; rc=$?  # gnu-ok: Linux-only kit; swallow-ok: the exit code below decides; exit 0 and 3 read the fill, only exit 3 wakes
+    case "$rc:$out" in [03]:*" fill="[0-9]*%*) budget_fill="${out#* fill=}"; budget_fill="${budget_fill%%%*}" ;; esac
+    case "$budget_fill" in *[!0-9]*) budget_fill="" ;; esac
     if [ "$rc" -ne 3 ]; then
         case "$out" in *" fill="*) [ "$rc" -ne 0 ] || rm -f "$budget_file" ;; esac  # an OK with no fill= is an unmeasured fill: it must not reset the repeat
         return 1
@@ -4520,6 +4530,7 @@ while :; do
         fi
     fi
     if [ -z "$handover_live" ] && [ "$(date +%s)" -ge "$next_tick" ]; then
+        if budget_wake; then exit_reason='wake-handover-budget'; exit 0; fi
         if t3ctx_out="$(t3_context_step)"; then
             printf '%s\n' "$t3ctx_out"
             exit_reason='wake-t3-ctx'; exit 0
@@ -4756,7 +4767,6 @@ while :; do
                 printf 'WAKE tracker-stale tracker=%s\n%s\n' "$(field tracker "$tick_line")" "$(tick_emit)"
                 exit_reason='wake-tracker-stale'; exit 0
             fi
-            if budget_wake; then exit_reason='wake-handover-budget'; exit 0; fi
             if sweep_out="$(sweep_wake)"; then
                 printf '%s\n' "$sweep_out"
                 case "$sweep_out" in
