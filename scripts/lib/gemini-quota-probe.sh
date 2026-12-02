@@ -32,8 +32,13 @@
 # default 20), GEMINI_QUOTA_FLOOR, GEMINI_QUOTA_GROUP ("Gemini Models" default, or
 # "Claude and GPT models"), GEMINI_QUOTA_STATE_FILE (backstop; default
 # ~/.himmel/gemini-quota-empty-until; the Claude and GPT group appends
-# .third-party), GEMINI_QUOTA_NOW (epoch, tests only).
+# .third-party). Test seam: GEMINI_QUOTA_NOW (the clock, epoch seconds), honoured
+# only when GEMINI_QUOTA_TEST_MODE=1; without the marker the real clock is used.
 set -uo pipefail
+
+if [ "${GEMINI_QUOTA_TEST_MODE:-}" != 1 ]; then
+    unset GEMINI_QUOTA_NOW
+fi
 
 AGY="${GEMINI_QUOTA_AGY:-agy}"
 TMO="${GEMINI_QUOTA_TIMEOUT:-20}"
