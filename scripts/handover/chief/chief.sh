@@ -1258,8 +1258,6 @@ if [ "$DATE_GIVEN" -eq 1 ]; then
     esac
 fi
 state_dir="$root/$slug/$bucket"
-# The chief model is the router's route for kind chief unless --model or
-# CHIEF_MODEL names one (Fable, codex or agy included); no route refuses.
 if [ -n "${MODEL:-}" ]; then
     model="$MODEL"
 elif [ -n "${CHIEF_MODEL:-}" ]; then

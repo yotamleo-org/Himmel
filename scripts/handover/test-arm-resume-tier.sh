@@ -238,10 +238,6 @@ run_arm() {
     SCHTASKS_CMD="$SCHED_STUB/schtasks" PATH="$SCHED_STUB:$PATH" bash "$ARM" "$@"
 }
 
-# ---------------------------------------------------------------------------
-# (a) unpinned NON-chief arm -> the router's route for its leg kind (a
-#     handover with no Leg kind line is a build: rule W2), no fable token.
-# ---------------------------------------------------------------------------
 HO_A=$(make_handover)
 out=$(run_arm --time "$(future_time)" --handover "$HO_A" --dry-run 2>&1)
 rc=$?
@@ -321,11 +317,6 @@ assert_rc "c2: --fable-ok= spelling exits 0" 0 "$rc"
 # already keeps this from matching inside "--model claude-fable-5 ".
 assert_model_flag "c2: relaunch command carries the fable model" fable "$out"
 
-# ---------------------------------------------------------------------------
-# (d) *-chief.md handover: unpinned -> kind chief, rule C1, Opus at medium
-#     (a chief with no model named stays on Opus).
-#     Fable-pinned + no --fable-ok -> exempt, rc=0 (ruling 25).
-# ---------------------------------------------------------------------------
 HO_D1=$(make_handover "arm-guard-chief.md")
 out=$(run_arm --time "$(future_time)" --handover "$HO_D1" --dry-run 2>&1)
 rc=$?
@@ -428,9 +419,6 @@ rc=$?
 assert_rc "f6: a chief arm with no --model arms" 0 "$rc"
 assert_not_contains "f6: the routed Opus is not refused by the prompt target" "prompt-target: refused" "$out"
 
-# ---------------------------------------------------------------------------
-# (g) the resume asks the router by the role of the handover it resumes.
-# ---------------------------------------------------------------------------
 HO_G1=$(make_handover "" '> **Leg kind:** design')
 out=$(run_arm --time "$(future_time)" --handover "$HO_G1" --dry-run 2>&1)
 rc=$?

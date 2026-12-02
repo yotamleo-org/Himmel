@@ -964,11 +964,8 @@ fi
 #
 # Ruling 25 exempts the CHIEF lane, which may legitimately pin Fable: a
 # chief arm (handover basename *-chief.md or *-console.md, case-insensitive) must stay
-# ceremony-free -- never required to justify a Fable pin. An UNPINNED arm,
-# chief or not, takes the model and effort the router gives the resume's
-# kind (a chief is kind chief); no --model and no route refuses (rc 26).
-# An explicit --model is kept and the reason line names the route it differs
-# from. Computed from the raw --handover path as typed; the file-existence
+# ceremony-free -- never required to justify a Fable pin. Computed from the
+# raw --handover path as typed; the file-existence
 # check happens later, so no canonicalization dependency is needed here.
 _arm_is_chief=0
 case "$(basename -- "$HANDOVER_PATH" | tr '[:upper:]' '[:lower:]')" in

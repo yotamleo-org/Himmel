@@ -19,12 +19,12 @@
 #     the ROUTE line;
 #   - a delegate_task whose role does not match the stated kind: design, spec,
 #     audit, docs and docs-leg take role design or review; build takes role
-#     implementation (finding N4).
+#     implementation.
 # A launch on a model that is not Claude runs on the lane the caller named
 # (the T3 instance), with the model the caller named, so its model and effort
 # are not compared; it is recorded. A chief kind (chief, chief-coordination,
-# chief-judgement, chief-operator) is not compared either: decision 1802 lets a
-# chief run on Fable, or under T3 on codex or agy. Both still need a kind the
+# chief-judgement, chief-operator) is not compared either: a chief may run on
+# Fable, or under T3 on codex or agy. Both still need a kind the
 # routing table has (route.mjs explain).
 #
 # It never rewrites a call. A refusal exits 2 with a JSON deny, names the exact

@@ -2,8 +2,8 @@
 # test-guard-t3-route.sh — the T3 route check (guard-t3-route.sh): an off-route
 # or no-model T3 launch is refused (invariant I1), the routed launch passes, the
 # check never rewrites a call and allows when it cannot run (I8), the bypass is
-# recorded, and a delegate_task role is cross-checked with the stated kind
-# (finding N4). Every row runs against a temporary route ledger.
+# recorded, and a delegate_task role is cross-checked with the stated kind.
+# Every row runs against a temporary route ledger.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
