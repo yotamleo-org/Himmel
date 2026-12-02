@@ -34,7 +34,7 @@ function readKey() {
   try {
     first = fs.readFileSync(file, "utf8").split("\n")[0];
   } catch (err) {
-    if (err.code === "ENOENT") return null;
+    if (err.code === "ENOENT" && !fs.lstatSync(file, { throwIfNoEntry: false })) return null;
     throw new Error("amend key " + file + " exists but cannot be read (" + err.code + "): refusing to honour amends");
   }
   if (!/^[0-9a-f]{64}$/.test(first)) {
