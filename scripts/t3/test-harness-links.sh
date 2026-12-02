@@ -850,10 +850,17 @@ spare_sandbox_with_own_link() {
     ln -s "$HOME/.agents/skills" "$HOME/.gemini/config/skills"
 }
 quarantine_left() {
-    find "$HOME/.gemini/config" -maxdepth 1 -name '.himmel-unlink-*' 2>/dev/null | wc -l | tr -d ' '
+    local n=0 f
+    for f in "$HOME/.gemini/config"/.himmel-unlink-*; do
+        if [ -e "$f" ] || [ -L "$f" ]; then n=$((n + 1)); fi
+    done
+    echo "$n"
 }
 quarantine_content() {
-    find "$HOME/.gemini/config" -maxdepth 1 -name '.himmel-unlink-*' -type f -exec cat {} + 2>/dev/null
+    local f
+    for f in "$HOME/.gemini/config"/.himmel-unlink-*; do
+        if [ -f "$f" ] && [ ! -L "$f" ]; then cat "$f"; fi
+    done
 }
 third_writer_rows() {
     local tag="$1" no_proc="$2"
