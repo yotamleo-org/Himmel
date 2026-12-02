@@ -673,6 +673,10 @@ mutrole_script="$mutrole/scripts/handover/chief-kit/headed-arm-worker.sh"
 check "34q R1e control: the mutant drops the role exemption in exactly one line" "$(diff "$SCRIPT" "$mutrole_script" | grep -c '^>')" "1"
 rc=0; out34q="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL='' WORKER_SESSION_EFFORT=high bash "$mutrole_script" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" /tmp/nosig 99999999999 "$tmp/leg34q-mut.log" 2>&1)" || rc=$?
 check "34q R1e control: without the role exemption a --judge launch with WORKER_SESSION_EFFORT=high is refused (exit 2)" "$rc" "2"
+contains "34q R1e control: the refusal is the asked-versus-effective one" "$out34q" "refusing launch: asked effort=high (WORKER_SESSION_EFFORT) but the worker would run effort=medium (source=judge)"
+rc=0; out34q="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HEADED_ARM_LAUNCHER_ENV=CLAUDE_CODE_EFFORT_LEVEL= HIMMEL_CONSOLE_JUDGE_EFFORT=banana CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" /tmp/nosig 99999999999 "$tmp/leg34q-badrole.log" 2>&1)" || rc=$?
+check "34q an invalid role override with an empty launcher token: dry run exits 0" "$rc" "0"
+contains "34q an invalid role override keeps the caller-preset empty token for the worker" "$(printf '%s\n' "$out34q" | grep '^headed-arm-worker: lane=')" "CLAUDE_CODE_EFFORT_LEVEL= "
 
 # 34l. An explicit override names its own reason, so asked != effective is not refused.
 contains "34l a launcher token over an inherited value and the lane row still launches (R1d)" "$out34q4" "headed-arm-worker: effort=high source=HEADED_ARM_LAUNCHER_ENV"

@@ -2397,7 +2397,7 @@ if [ "$LANE" = "native" ]; then
     [ -z "$EFFORT_ROLE_SOURCE" ] || _role_effort="${CLAUDE_CODE_EFFORT_LEVEL:-}"
     case "$_role_effort" in
         '' | low | medium | high | xhigh | max) ;;
-        *) echo "headed-arm-worker: WARNING: $EFFORT_ROLE_SOURCE effort '$_role_effort' is not low, medium, high, xhigh or max; it is ignored" >&2; _role_effort=""; unset CLAUDE_CODE_EFFORT_LEVEL; worker_env_drop_token CLAUDE_CODE_EFFORT_LEVEL ;;
+        *) echo "headed-arm-worker: WARNING: $EFFORT_ROLE_SOURCE effort '$_role_effort' is not low, medium, high, xhigh or max; it is ignored" >&2; _role_effort=""; unset CLAUDE_CODE_EFFORT_LEVEL ;;
     esac
     if [ -n "$_role_effort" ]; then
         EFFORT_SOURCE="$EFFORT_ROLE_SOURCE"

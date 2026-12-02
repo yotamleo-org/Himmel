@@ -736,7 +736,7 @@ dispatch surfaces, both keyed off the same `lanes.json` `effort` field
   judge, release manager), then `WORKER_SESSION_EFFORT`, then the row read with
   `jq` from `lanes.json`. A `CLAUDE_CODE_EFFORT_LEVEL` inherited from the
   launching shell is never a source: the launcher reports it on stderr and
-  unsets it. The launcher does not export the variable: it passes the value
+  unsets it (on a role launch the role default overwrites it, unreported). The launcher does not export the variable: it passes the value
   as `claude --effort`, clears the variable, and propagates
   `WORKER_SESSION_EFFORT_FLAG` and `HIMMEL_ROUTE_EFFORT_FIELD=1` (a judge or
   release manager also gets `HIMMEL_VERDICT_EFFORT`). The rows are in
