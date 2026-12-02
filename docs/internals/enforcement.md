@@ -5084,6 +5084,28 @@ wrong-typed `model` / `subagent_type`. Not covered: a `Workflow` script's
 `agent()` dispatches (same seam gap as above).
 Suite: `scripts/hooks/test-guard-subagent-model.sh`.
 
+### `guard-retask-channel.sh` — a subagent call carries a RETASK block with a fresh nonce
+
+Fires on `Agent` and `mcp__t3-code__delegate_task`, at PreToolUse and PostToolUse
+(plugin-delivered, once per event, `marketplace/plugins/himmel-ops/hooks/hooks.json`,
+`--optional`; never in `.claude/settings.json`). PreToolUse reads `tool_input.prompt`
+(Agent) or `tool_input.task` (delegate_task) and denies (exit 2, structured
+`permissionDecision: deny`) a brief with no RETASK block line, a block with no valid
+token (a label, a hyphen, then at least 8 hex characters), or any token this session
+already used or another caller has claimed. The deny prints the
+`docs/internals/retask-channel.md` section 3 block with a fresh nonce. An allowed call
+writes one claim row per token; PostToolUse writes a used row once the call ran (an
+Agent status of `completed` or `async_launched`, or any delegate_task return). The
+record is `$HOME/.himmel/state/retask-nonces/<session_id>.jsonl`: sha256 digests only,
+never a token, in a directory and file that must be owned, private and not a symlink.
+It fails open on its own errors (no `jq`, a bad payload, an unusable record, a failed
+append) and logs each class once per session to `$HOME/.himmel/state/retask-guard.log`;
+the block check still runs when only the record is broken. Bypass: `RETASK_GUARD_OK=1`
+in the launching shell (no row is written). Not covered, owned by a follow-up ticket: the
+Codex and Antigravity T3 chains, `t3_thread_launch` and `t3_thread_send`, Hermes,
+`brief-lint.sh` and the skill templates.
+Suite: `scripts/hooks/test-guard-retask-channel.sh`.
+
 ### `read-clamp.sh` — read-clamp PreToolUse hook
 
 Fires on `Read`/`Grep` and `Bash`, keyed on `HIMMEL_CONSOLE_LEG=1` (same gate as
