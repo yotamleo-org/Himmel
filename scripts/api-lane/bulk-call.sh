@@ -235,7 +235,7 @@ if [ "$KIND" = batch ] && [ "$CANCELLED" -eq 0 ] && [ "$RC" -eq 0 ]; then
     const byKey = new Map();
     for (const l of fs.readFileSync(outFile, "utf8").split("\n")) {
       if (!l.trim()) continue;
-      try { const o = JSON.parse(l); byKey.set(o.key, o); } catch { /* an unreadable line leaves its request unanswered */ }
+      try { const o = JSON.parse(l); byKey.set(o.key, o); } catch { continue; }
     }
     const emit = (error, text) => { fs.writeFileSync(rawOut, JSON.stringify({ type: "result", subtype: error ? "error_batch_request" : "success",
       is_error: error, total_cost_usd: cost === "" ? null : Number(cost), permission_denials: [], result: text })); process.exit(0); };
