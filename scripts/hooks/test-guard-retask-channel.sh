@@ -339,6 +339,7 @@ case_new
 printf 'not json {{' >"$IN"; run_hook
 allow "R14 stdin not JSON: allowed"
 eq "R14 one bad-payload line (stdin not JSON)" 1 "$(logn bad-payload)"
+if jq -e '.v == 1 and .source == "guard-retask-channel" and .kind == "bad-payload" and .session == "-" and (.ts | type == "string") and (.host | type == "string")' "$HIMMEL_RETASK_GUARD_LOG" >/dev/null 2>&1; then ok "R14 the log line is a JSON envelope with v, ts, host, source, kind, session"; else bad "R14 the log line is a JSON envelope with v, ts, host, source, kind, session"; fi
 case_new
 run_json '{"hook_event_name":"PreToolUse","tool_name":7,"session_id":"s1","tool_input":{"prompt":"x"}}'
 allow "R14 tool_name a number: allowed"
