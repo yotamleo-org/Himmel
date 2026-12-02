@@ -229,9 +229,9 @@ done
 # A cache this user does not own: the same file seen from another uid.
 : > "$FINDLOG"
 OUT=$(SANDBOX_RUN_MASK_LIST="$ML" STUB_FIND_LOG="$FINDLOG" PATH="$STUBBIN:$PATH" \
-    bwrap "${OUTER[@]}" --ro-bind /etc /etc --ro-bind "$ROOT" "$ROOT" --bind "$TMP" "$TMP" \
+    bwrap "${OUTER[@]}" --tmpfs /tmp --ro-bind /etc /etc --ro-bind "$ROOT" "$ROOT" --bind "$TMP" "$TMP" \
     --unshare-all --unshare-user --uid 4242 --gid 4242 --die-with-parent --proc /proc --dev /dev \
-    --tmpfs /tmp --chdir "$ROOT" -- bash "$RUNNER" -- /usr/bin/true 2>&1); RC=$?
+    --chdir "$ROOT" -- bash "$RUNNER" -- /usr/bin/true 2>&1); RC=$?
 if [ "$RC" = 0 ] && [ "$(walks)" = 1 ]; then ok 'mask list owned by another uid rejected, full walk ran'; else bad "foreign-owner mask list: rc=$RC walks=$(walks) $OUT"; fi
 # Nodes present at build time are masked from the cache; nodes created after
 # it (shallow or deep) change a fingerprinted directory and force a walk.
@@ -250,9 +250,9 @@ python3 -I -c 'import socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(sys.ar
 SANDBOX_RUN_MASK_LIST="$ML" bash "$R" -- bash -c "$(declare -f masked); masked late.sock"
 LATE
 : > "$FINDLOG"
-OUT=$(STUB_FIND_LOG="$FINDLOG" PATH="$STUBBIN:$PATH" bwrap "${OUTER[@]}" --bind "$TMP/rt2" /etc \
+OUT=$(STUB_FIND_LOG="$FINDLOG" PATH="$STUBBIN:$PATH" bwrap "${OUTER[@]}" --tmpfs /tmp --bind "$TMP/rt2" /etc \
     --ro-bind "$ROOT" "$ROOT" --bind "$TMP" "$TMP" --unshare-all --unshare-user --die-with-parent \
-    --proc /proc --dev /dev --tmpfs /tmp --chdir "$ROOT" -- bash "$TMP/outer-late.sh" "$RUNNER" "$TMP/ml.late" 2>&1); RC=$?
+    --proc /proc --dev /dev --chdir "$ROOT" -- bash "$TMP/outer-late.sh" "$RUNNER" "$TMP/ml.late" 2>&1); RC=$?
 if [ "$RC" = 0 ] && [[ "$OUT" == *'MASKED early.sock'* ]] && [[ "$OUT" == *'WALKS-AFTER-CLEAN-CACHE 1'* ]]; then
     ok 'node present at cache build is masked from the cache without a second walk'
 else bad "cached mask of pre-existing socket: rc=$RC $OUT"; fi
