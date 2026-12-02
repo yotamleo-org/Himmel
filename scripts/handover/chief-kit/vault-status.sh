@@ -28,6 +28,9 @@ want_path=0
 [ "${1:-}" = "--path" ] && want_path=1
 
 vault="${TICK_VAULT_DIR:-}"
+if [ -z "$vault" ] && [ -z "${HANDOVER_DIR:-}" ] && . "$HERE/../../lib/load-dotenv.sh" 2>/dev/null; then
+    load_dotenv --no-env HANDOVER_DIR || true
+fi
 if [ -z "$vault" ] && [ -n "${HANDOVER_DIR:-}" ]; then
     vault="$(cd "$HANDOVER_DIR/.." 2>/dev/null && pwd)" || vault=""
 fi
