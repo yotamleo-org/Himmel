@@ -1576,5 +1576,46 @@ touch -d '35 minutes ago' "$du_file"; du_arm "$WORK/du-h2.out" 6  # gnu-ok: Linu
 check '(10775 aged) the same file at 35 min does not wake again (H5: a stable reason)' '124:0' "$(du_wakes "$WORK/du-h2.out")"
 rm -f "$STUB/dispositions"
 
+FW="$WORK/fw12097"; mkdir -p "$FW/mirror/HIMMEL"
+mkfw() {
+    printf -- '---\nkey: "%s"\ntype: "Task"\nstatus: "%s"\nstatusCategory: "x"\npriority: "Medium"\nlabels: []\nfixVersions: ["v1.0.1"]\nparent: null\nlinks:\n  blocks: []\n  blocked_by: []\n  relates: []\n---\n\n# %s: %s\n\n## Description\n\nEdit scripts/lib/fw12097-%s.sh only.\n\nDoD\n- the row is green\n\nProof\n- a RED row that fails before the change\n' \
+        "$1" "$2" "$1" "$3" "$1" > "$FW/mirror/HIMMEL/$1.md"
+}
+mkfw HIMMEL-9301 "To Do" "parked to do"
+mkfw HIMMEL-9302 "In Progress" "parked in progress nobody holds"
+mkfw HIMMEL-9303 "To Do" "record free"
+mkfw HIMMEL-9304 "To Do" "outside the record"
+printf 'v1.0.1\tfalse\t\n' > "$FW/mirror/HIMMEL.versions.tsv"
+python3 -I - "$FW/record.jsonl" <<'PYEOF'
+import hashlib, json, sys
+cand = {'plan': {'buckets': [
+    {'id': 'go', 'title': 'Go', 'waves': [['HIMMEL-9303']]},
+    {'id': 'held', 'title': 'Held', 'hold': 'operator', 'waves': [['HIMMEL-9301', 'HIMMEL-9302']]}]}, 'overlay': None}
+canon = json.dumps(cand, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+row = {'rev': 1, 'prev': '', 'confirm': hashlib.sha256(('0\n' + canon).encode()).hexdigest()[:12], 'at': '2026-12-02T00:00:00Z', 'by': 'fixture',
+       'decision': 1001, 'words': 'fixture words', 'yes': 'fixture yes', 'plan': cand['plan'], 'overlay': None}
+open(sys.argv[1], 'w').write(json.dumps(row, separators=(',', ':'), ensure_ascii=False) + '\n')
+PYEOF
+printf '# chief\n\n## Live state\n\n- priority: \nfill-order: %s r1\n' "$FW/record.jsonl" > "$FW/chief.md"
+printf 'TICK 03:00 hb=1m workers=N1:FRESH livestate=ok procs=2 models=x ceiling=ok atq=0 suites=0alive/0dead prs=#10 bank=5h8/wk15/codex=? fill=40 tails=N1:LIVE inbox=none tick=UNKNOWN fleet=3/15 capacity=UNDERFILLED:7 gql=4000/04:00 orphans=none nonces=ok legset=ok board=ok denials=none or=skip fails=none\n' > "$STUB/tick.line"
+rm -f "$STUB/pool.rows" "$STUB/pool.paused" "$STUB/dispositions"
+I="$(new_inbox fw12097)"
+NEXT_DISPATCH_MIRROR="$FW/mirror/HIMMEL" CHIEF_WAIT_DISPATCH="$HERE/next-dispatchable.sh" timeout 20 bash "$WAIT" "$I" --doc "$FW/chief.md" --workers-from "$WORK/fleet.json" > "$FW/wake.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+check "12097 fill-order-header: the waiter wakes (rc 0)" "0" "$rc"
+check "12097 fill-order-header: the wake text carries the record's header once" "1" "$(grep -c "^# fill-order r1 $FW/record.jsonl overlay=none\$" "$FW/wake.out")"
+fw_k1=HIMMEL-9301; fw_k2=HIMMEL-9302
+check "12097 fill-order-header: a parked To Do key adds no unresolved line" "0" "$(grep -c "^# pool-unresolved .* $fw_k1 " "$FW/wake.out")"
+check "12097 fill-order-header: a parked unowned In Progress key adds no unresolved line" "0" "$(grep -c "^# pool-unresolved .* $fw_k2 " "$FW/wake.out")"
+check "12097 fill-order-header: the parked To Do key carries the held-by-fill-order disposition" "1" "$(grep -c "^# disposition HIMMEL-9301 held by fill-order r1: bucket held (waits on operator)\$" "$FW/wake.out")"
+printf '%s\n' '# quota-pause QUOTA-PAUSE github graphql token=main remaining=0 floor=500 reset=unknown caller=next-dispatchable nothing-was-judged' > "$STUB/pool.paused"
+I="$(new_inbox fw12097-pause)"
+CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC=0 timeout 4 bash "$WAIT" "$I" --workers N1.md --doc "$FW/chief.md" > "$FW/pause.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+check "12097 fill-order-header control: a # quota-pause on line 1 still pauses the pool (rc 124, no wake)" "124:pool=paused" "$rc:$(cat "$I.wait.poolpaused" 2>/dev/null)"
+st_paused 9301 9303
+I="$(new_inbox fw12097-stale)"
+CHIEF_WAIT_DISPATCH="$STUB/dispatch.sh" CHIEF_WAIT_UNDERFILL_REPOOL_SEC=1800 CHIEF_WAIT_PAUSED_REPROBE_SEC=300 timeout 15 bash "$WAIT" "$I" --workers N1.md --doc "$FW/chief.md" > "$FW/stale.out" 2>/dev/null; rc=$?  # gnu-ok: Linux-only kit; pipefail-ok: none set
+check "12097 fill-order-header control: the stale-gh line 2 is still read with a record doc" "0:WAKE underfilled capacity=UNDERFILLED:7 stale-gh rows=2 prs=none keys=HIMMEL-9301,HIMMEL-9303" "$rc:$(sed -n 1p "$FW/stale.out")"
+rm -f "$STUB/pool.paused"
+
 printf '\n%d failure(s)\n' "$fails"
 [ "$fails" -eq 0 ]
