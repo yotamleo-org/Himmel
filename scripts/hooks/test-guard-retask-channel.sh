@@ -137,7 +137,7 @@ text() {
 
 used_state() { printf '%s' "$(jq -r --arg s "$1" --arg d "$(sha "$2")" 'select(.s == $s and .d == $d) | .d' "$LEDGER" 2>/dev/null | wc -l | tr -d ' ')"; }
 rows() { if [ -f "$LEDGER" ]; then wc -l <"$LEDGER" | tr -d ' '; else echo 0; fi; }
-logn() { local n; n="$(grep -c " $1\$" "$HIMMEL_RETASK_GUARD_LOG" 2>/dev/null)"; printf '%s' "${n:-0}"; }
+logn() { local n; n="$(grep -c "\"kind\":\"$1\"" "$HIMMEL_RETASK_GUARD_LOG" 2>/dev/null)"; printf '%s' "${n:-0}"; }
 ledger_files() { if [ -d "$HIMMEL_RETASK_LEDGER_DIR" ]; then find "$HIMMEL_RETASK_LEDGER_DIR" -type f | wc -l | tr -d ' '; else echo 0; fi; }
 
 allow() {
@@ -298,7 +298,7 @@ mkdir -p "$HIMMEL_RETASK_LEDGER_DIR"; chmod 755 "$HIMMEL_RETASK_LEDGER_DIR"
 t="$CASE/h/t"; text N "" "$t"
 pre Agent "$t"; deny "R6 block-less call denied with an unsafe record dir" "RETASK block"
 pre Agent "$t"; deny "R6 second block-less call denied" "RETASK block"
-eq "R6 one ledger-unsafe line for the session" 1 "$(grep -c "$SID ledger-unsafe\$" "$HIMMEL_RETASK_GUARD_LOG" 2>/dev/null)"
+eq "R6 one ledger-unsafe line for the session" 1 "$(grep -c "\"kind\":\"ledger-unsafe\",\"session\":\"$SID\"" "$HIMMEL_RETASK_GUARD_LOG" 2>/dev/null)"
 TRACK=0
 
 TRACK=1; case_new

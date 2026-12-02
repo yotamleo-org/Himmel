@@ -5100,6 +5100,7 @@ record is `$HOME/.himmel/state/retask-nonces/<session_id>.jsonl`: sha256 digests
 never a token, in a directory and file that must be owned, private and not a symlink.
 It fails open on its own errors (no `jq`, a bad payload, an unusable record, a failed
 append) and logs each class once per session to `$HOME/.himmel/state/retask-guard.log`
+as one JSON envelope line (`v`, `ts`, `host`, `source`, `kind`, `session`)
 (once per UTC day for the three classes with no usable session id: no `jq`, a bad
 payload, a bad session id). A broken record never blocks a call that carries a valid
 block: the block check still runs and only the reuse check is skipped. Bypass:

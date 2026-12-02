@@ -67,10 +67,14 @@ EOF
 today() { date -u +%Y-%m-%d; }
 
 log_once() {
-    local class=$1 key=$2 ldir marker line who
+    local class=$1 key=$2 ldir marker line who now host json
     who=$sid
     [ "$sid_ok" = 1 ] || who="-"
-    line="$(date -u +%Y-%m-%dT%H:%M:%SZ) $who $class"
+    now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    host=${HOSTNAME:-unknown}
+    case "$host" in *[!A-Za-z0-9._-]*) host=unknown ;; esac
+    line="$now $who $class"
+    json=$(printf '{"v":1,"ts":"%s","host":"%s","source":"guard-retask-channel","kind":"%s","session":"%s"}' "$now" "$host" "$class" "$who")
     ldir=$(dirname "$LOG")
     marker="$ldir/retask-guard-once/$key.$class"
     if ! (umask 077; mkdir -p "$ldir/retask-guard-once") 2>/dev/null; then
@@ -82,7 +86,7 @@ log_once() {
         printf 'guard-retask-channel: %s\n' "$line" >&2
         return 0
     fi
-    { (umask 077; printf '%s\n' "$line" >>"$LOG"); } 2>/dev/null  # fail-open-ok: the line below reaches stderr when the log cannot be written
+    { (umask 077; printf '%s\n' "$json" >>"$LOG"); } 2>/dev/null  # fail-open-ok: the line below reaches stderr when the log cannot be written
     printf 'guard-retask-channel: %s\n' "$line" >&2
     return 0
 }
