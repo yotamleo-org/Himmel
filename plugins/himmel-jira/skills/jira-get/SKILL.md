@@ -1,6 +1,6 @@
 ---
 name: jira-get
-description: Show one Jira issue by key. Use when a request names a Jira key such as PROJ-46 ("show me PROJ-46"). Needs a key [A-Z]+-\d+. Not PR numbers.
+description: Show one Jira issue by key. Use when asked to show or read a Jira issue such as PROJ-46 ("show me PROJ-46"). Needs a key [A-Z]+-\d+. Not PR numbers, comments or transitions.
 ---
 
 Run this block with the exact key the user mentioned in place of `"$1"`:
