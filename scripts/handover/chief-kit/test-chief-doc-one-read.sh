@@ -318,6 +318,7 @@ dir_block() { awk '$0 == "## Current direction" { f = 1; next } f && /^## / { ex
 
 bytes_at_bound_root() {
     local n c LC_ALL=C
+    case "$1" in "$tmp"/*) ;; *) return 1 ;; esac
     n="$(wc -c < "$1" | tr -d ' ')" || return 1
     c="$(grep -oF -- "$2" "$1" | wc -l | tr -d ' ')"
     echo "$((n - c * (${#2} - BOUND_ROOT_BYTES)))"
