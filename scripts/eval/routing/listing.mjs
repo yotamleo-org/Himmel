@@ -1,6 +1,8 @@
 // scripts/eval/routing/listing.mjs - render the routing listing the eval shows a model:
 // every skill, command, agent and MCP tool named in inventory.json with its description, read
-// from the working tree, plus the frozen entries of external.json.
+// from the working tree, plus the frozen entries of external.json. Two optional inventory keys:
+// "roots" (plugin roots outside marketplace/plugins, listed with their plugin prefix) and
+// "listed_only": true (leave out entries with disable-model-invocation, as Claude Code does).
 //
 //   node listing.mjs [--repo DIR] [--inventory FILE] [--seed-broken A,B] [--json]
 //
@@ -27,7 +29,10 @@ const listDir = (dir) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: tr
 function fromMarkdown(kind, path, fallback, prefix, repo) {
   const fm = readSkillFrontmatter(readFileSync(path, 'utf8'));
   const description = [fm.description, fm.whenToUse].filter(Boolean).join(' ');
-  return { kind, name: prefix + (fm.name || fallback), description, owned: true, source: path.slice(repo.length + 1) };
+  return {
+    kind, name: prefix + (fm.name || fallback), description, owned: true, source: path.slice(repo.length + 1),
+    manual: fm.disableModelInvocation,
+  };
 }
 
 function scanTree(root, prefix, repo) {
@@ -57,8 +62,9 @@ function scanMcp(server, path, repo) {
 export function renderEntries({ repo, inventory }) {
   const inv = JSON.parse(readFileSync(inventory, 'utf8'));
   const entries = scanTree(join(repo, '.claude'), '', repo);
-  for (const p of inv.plugins) {
-    const root = join(repo, 'marketplace', 'plugins', p);
+  const roots = [...inv.plugins.map((p) => join('marketplace', 'plugins', p)), ...(inv.roots ?? [])];
+  for (const r of roots) {
+    const root = join(repo, r);
     const name = JSON.parse(readFileSync(join(root, '.claude-plugin', 'plugin.json'), 'utf8')).name;
     entries.push(...scanTree(root, `${name}:`, repo));
   }
@@ -71,7 +77,9 @@ export function renderEntries({ repo, inventory }) {
   }
   // a plugin skill and its command twin list once: the skill, scanned first, wins
   const seen = new Set();
-  return entries.filter((e) => (seen.has(`${e.kind}:${e.name}`) ? false : seen.add(`${e.kind}:${e.name}`)));
+  const listed = entries.filter((e) => (seen.has(`${e.kind}:${e.name}`) ? false : seen.add(`${e.kind}:${e.name}`)));
+  const kept = inv.listed_only === true ? listed.filter((e) => !e.manual) : listed;
+  return kept.map(({ manual, ...e }) => e);
 }
 
 export function seedBroken(entries, a, b) {

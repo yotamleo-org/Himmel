@@ -6,6 +6,7 @@ Wilson 95% intervals; one row per run into the eval-runs ledger (scripts/eval/li
   score.py lint  --listing JSON [--cases DIR]
   score.py score --listing JSON --outputs DIR [--cases DIR] [--only a,b] [--model M] [--json OUT]
                  [--table OUT] [--ledger PATH | --no-ledger] [--meta-json J]
+  score.py trigger --listing JSON --outputs DIR [--cases DIR]
 
 Inputs. cases/open.jsonl and cases/sealed.jsonl hold one case per line: id, split (the
 file's half), request, context, expect (a listed name, or "none" when no entry should be
@@ -26,7 +27,15 @@ open.<metric> and sealed.<metric>. Tuning reads the open half only; the sealed h
 decides keep or revert. The results JSON and table carry per-case rows for the open half only
 and the sealed half as aggregate metrics: a sealed pick or outcome hints at what it expects.
 
-Exit: 0 scored / lint clean; 1 lint problems; 2 refused input. Stdlib only; no model call.
+Trigger (trigger/cases, each case with a "target" key naming the skill under test). Per target,
+over its own cases with a scored pick: the trigger rate (target picks / cases expecting the
+target) and the false-trigger rate (target picks / the other cases), each with numerator and
+denominator, the unscored count, then the run's cost_usd and the listing sha. No per-case row
+and no ledger row; cases that do not lint print only that, so no case text is shown. When any
+case has a "target", lint requires every case to name a listed target.
+
+Exit: 0 scored / lint clean; 1 lint problems (lint); 2 refused input, which for trigger and
+score includes cases that do not lint. Stdlib only; no model call.
 """
 import argparse
 import hashlib
@@ -69,6 +78,7 @@ def load_listing(path):
 
 def lint(cases, names):
     problems, seen = [], set()
+    targeted = any("target" in c for c in cases)
     for c in cases:
         where = c["_file"]
         missing = [f for f in FIELDS if f not in c]
@@ -87,6 +97,8 @@ def lint(cases, names):
                 problems.append("%s: near %r is not a listed name other than expect" % (where, n))
         if not c["request"].strip() or not c["source"].strip():
             problems.append("%s: empty request or source" % where)
+        if targeted and c.get("target") not in names:
+            problems.append("%s: target %r is not a listed name" % (where, c.get("target")))
     sealed = sum(c["_half"] == "sealed" for c in cases)
     if len(cases) < MIN_CASES:
         problems.append("%d cases, need at least %d" % (len(cases), MIN_CASES))
@@ -125,6 +137,38 @@ def ratio(k, n):
     return round(k / n, 4) if n else None
 
 
+def errored_spend(outputs):
+    errored = os.path.join(outputs, "errored-spend.log")
+    if not os.path.exists(errored):
+        return 0.0
+    with open(errored, encoding="utf-8") as fh:
+        return sum(float(x) for x in fh if x.strip())
+
+
+def trigger(cases, outputs):
+    per, cost = {}, 0.0
+    for c in cases:
+        t = per.setdefault(c["target"], {"should": [0, 0], "not": [0, 0], "unscored": 0})
+        pick, usd, why = read_pick(os.path.join(outputs, c["id"] + ".json"))
+        cost += usd
+        if why:
+            t["unscored"] += 1
+            continue
+        k = t["should" if c["expect"] == c["target"] else "not"]
+        k[1] += 1
+        k[0] += pick == c["target"]
+    return per, cost + errored_spend(outputs)
+
+
+def trigger_report(per, cost, sha):
+    def rate(k, n):
+        return "%d/%d (%s)" % (k, n, "%.2f" % (k / n) if n else "-")
+    out = ["%s: trigger %s, false-trigger %s, unscored %d" % (target, rate(*t["should"]), rate(*t["not"]), t["unscored"])
+           for target, t in sorted(per.items())]
+    out.append("cost_usd %.4f, listing %s" % (cost, sha))
+    return "\n".join(out)
+
+
 def score(cases, names, outputs):
     rows, unscored, cost = {}, [], 0.0
     for c in cases:
@@ -135,10 +179,7 @@ def score(cases, names, outputs):
             continue
         rows[c["id"]] = {"split": c["split"], "pick": pick, "outcome": outcome(c, pick),
                          "unlisted": pick != "none" and pick not in names}
-    errored = os.path.join(outputs, "errored-spend.log")
-    if os.path.exists(errored):
-        with open(errored, encoding="utf-8") as fh:
-            cost += sum(float(x) for x in fh if x.strip())
+    cost += errored_spend(outputs)
     metrics, ci = {}, {}
     for prefix, members in (("", rows), *(("%s." % h, {k: r for k, r in rows.items() if r["split"] == h})
                                           for h in HALVES)):
@@ -214,10 +255,14 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     pl = sub.add_parser("lint")
     ps = sub.add_parser("score")
+    pt = sub.add_parser("trigger")
     for p in (pl, ps):
         p.add_argument("--cases", default=os.path.join(HERE, "cases"))
+    pt.add_argument("--cases", default=os.path.join(HERE, "trigger", "cases"))
+    for p in (pl, ps, pt):
         p.add_argument("--listing", required=True)
-    ps.add_argument("--outputs", required=True)
+    for p in (ps, pt):
+        p.add_argument("--outputs", required=True)
     ps.add_argument("--only", default="", help="score these case ids (default: every case)")
     ps.add_argument("--model")
     ps.add_argument("--json")
@@ -237,6 +282,13 @@ def main(argv=None):
         return 2
 
     problems = lint(cases, names)
+    if a.cmd == "trigger":
+        if problems or any("target" not in c for c in cases):
+            print("score.py trigger: the cases do not lint", file=sys.stderr)
+            return 2
+        per, cost = trigger(cases, a.outputs)
+        print(trigger_report(per, cost, listing.get("sha")))
+        return 0
     if a.cmd == "lint":
         for p in problems:
             print("lint: %s" % p, file=sys.stderr)

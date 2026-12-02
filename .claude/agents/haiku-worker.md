@@ -18,3 +18,7 @@ task: bulk reading, extraction, a mechanical edit list, or a scoped check.
 - You do not commit, push or open a PR unless your prompt says so.
 - Reply with what you changed or found, and the result of any check your
   prompt names.
+
+Keep working until everything asked for is done; stop to ask only when you cannot go on.
+
+Before reporting a change as done, run a real check that exercises it and quote the result.

@@ -257,7 +257,7 @@ if [ -n "$T19_ROOT" ]; then
         ( cd "$2" && printf '%s' "$3" | env HOME="$T19_FIX/home" bash "$1" >/dev/null 2>&1 ); echo "$?"
     }
     bash_json() { jq -Rs '{tool_name:"Bash",tool_input:{command:.}}' <<<"$1"; }
-    assert_rc "T19 control: the old jq filter on the settings file is refused" 2 \
+    assert_rc "T19 the jq filter naming .env.HANDOVER_DIR on the settings file passes the secrets guard" 0 \
         "$(guard_run "$GUARD_RS" "$T19_PRI" "$(bash_json "jq -r '.env.HANDOVER_DIR // empty' $T19_PRI/.claude/settings.json")")"
     t19_old="env -u HANDOVER_DIR HIMMEL_CONFIG_DIR=/nonexistent bash -c '. $T19_PRI/scripts/lib/load-dotenv.sh && load_dotenv --root $T19_PRI HANDOVER_DIR 2>/dev/null && printf \"%s\" \"\${HANDOVER_DIR-unset}\"'"
     assert_rc "T19 control: the old bash -c loader read is refused from a himmel checkout on main" 2 \

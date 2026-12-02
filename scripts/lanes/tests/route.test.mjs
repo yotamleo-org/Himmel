@@ -636,12 +636,10 @@ test('P1: a build whose estimate is refused by its own pass mark is plan first',
 
 const PENDING = [
   ['H7 critic-spec returns Opus at high with its class waiting on the critic eval', { kind: 'critic-spec' }, ['H7', 'opus', 'high'], { class: 'ticket 11866' }],
-  ['H1 extract returns Haiku at medium until the leaf type lands',{ kind: 'extract' }, ['H1', 'haiku', 'medium'], { class: 'ticket 7746', agent_type: 'ticket 7746' }],
   ['W1 waits on the eval for its class', { kind: 'build', estimate: est(['XS', 'S']) }, ['W1', 'sonnet', 'medium'], { class: 'ticket 11710 (Ask 1)' }],
   ['W2 waits on the eval for its class', { kind: 'build' }, ['W2', 'sonnet', 'high'], { class: 'ticket 11710 (Ask 1)' }],
   ['W3 waits on the eval for its class and on Ask 1 for its review', { kind: 'build', estimate: est(['M', 'L']) }, ['W3', 'sonnet', 'high'], { class: 'ticket 11710 (Ask 1)', review: 'Ask 1' }],
   ['W7 closure round returns Opus at high until the closure design rules', { kind: 'closure-round' }, ['W7', 'opus', 'high'], { class: 'ticket 11643', effort: 'ticket 11643' }],
-  ['W9 relay returns Sonnet until the relay profile lands', { kind: 'relay' }, ['W9', 'sonnet', null], { class: 'ticket 11705', effort: 'ticket 11705' }],
   ['C2 chief coordination stays on Opus until the chief split', { kind: 'chief-coordination' }, ['C2', 'opus', 'medium'], { class: 'ticket 11258', top_rung: 'ticket 11258' }],
   ['C3 chief judgement stays on Opus until the chief split', { kind: 'chief-judgement' }, ['C3', 'opus', 'medium'], { class: 'ticket 11258' }],
   ['C3 chief operator stays on Opus until the chief split', { kind: 'chief-operator' }, ['C3', 'opus', 'medium'], { class: 'ticket 11258' }],
@@ -652,6 +650,13 @@ for (const [name, ask, [rule, alias, effort], pending] of PENDING) {
     assert.deepEqual([r.rule, r.alias, r.effort, r.pending], [rule, alias, effort, pending]);
   });
 }
+
+test('H1 and W9 are live: extract is Haiku at medium on the leaf helper type, the relay is Haiku at low, and neither waits on anything', () => {
+  const h1 = route({ kind: 'extract' });
+  assert.deepEqual([h1.rule, h1.alias, h1.effort, h1.agent_type, h1.pending], ['H1', 'haiku', 'medium', 'haiku-worker', {}]);
+  const w9 = route({ kind: 'relay' });
+  assert.deepEqual([w9.rule, w9.alias, w9.effort, w9.pending], ['W9', 'haiku', 'low', {}]);
+});
 
 test('H9: the hard call is Fable at high on a Tier line, its authority waiting on the eval', () => {
   assert.equal(route({ kind: 'hard-call' }).refusal, 'no-authority');
@@ -983,6 +988,37 @@ test('table lint: a leaf row whose agent file can spawn is reported; a file that
   assert.match(withAgent('tools-task.md')[0], /H2.*fixture.*spawn/);
   assert.deepEqual(withAgent('disallowed-agent.md'), []);
   assert.match(lintOf((t) => { rowOf(t, 'H2').proposed.agent_type = 'missing-file'; rowOf(t, 'H2').today.agent_type = 'missing-file'; })[0], /H2.*missing-file.*no agent file/);
+});
+
+const GUARD = join(REPO, 'scripts', 'hooks', 'guard-subagent-model.sh');
+const guardOnHaiku = (type, { project = REPO } = {}) => {
+  const env = { ...process.env, CLAUDE_PROJECT_DIR: project, HOME: makeTmpDir('route-i5-home-'), ROUTE_GUARD_OK: '1', HIMMEL_ROUTE_LEDGER: join(makeTmpDir('route-i5-ledger-'), 'ledger.jsonl') };
+  delete env.SUBAGENT_MODEL_OK;
+  const input = JSON.stringify({ tool_name: 'Agent', tool_input: { model: 'haiku', subagent_type: type, prompt: 'read the page' } });
+  return spawnSync(BASH_BIN, [GUARD], { input, encoding: 'utf8', env, timeout: 30000 }).status;
+};
+const lintSaysSpawns = (file) => lintOf((t) => { rowOf(t, 'H2').proposed.agent_type = 'fixture'; rowOf(t, 'H2').today.agent_type = 'fixture'; t.agent_types.fixture = 'edit-list'; }, { ...INPUTS, agents: [...INPUTS.agents, { ...fixtureAgent(file), name: 'fixture', body: `${INPUTS.paragraphs.keep} ${INPUTS.paragraphs.check}` }] }).some((g) => /fixture.*spawn/.test(g));
+
+test('I5: the leaf type of every Haiku helper row is allowed on Haiku by guard-subagent-model.sh, as the table lint says', () => {
+  const leaves = REAL.rows.filter((r) => r.family === 'helper' && r.proposed.class === 'leaf');
+  assert.deepEqual(leaves.map((r) => r.id).sort(), ['H1', 'H10', 'H11', 'H2']);
+  assert.deepEqual(lintTable(REAL, INPUTS).filter((g) => /spawn/.test(g)), []);
+  for (const row of leaves) {
+    const type = route({ kind: row.kinds[0] }).agent_type;
+    assert.ok(type, `${row.id} names no agent type, so a Haiku call on it could land on a type that spawns`);
+    assert.equal(guardOnHaiku(type), 0, `${row.id}: a Haiku call on ${type} is refused`);
+  }
+});
+
+test('I5: a Haiku call on a type that can spawn is refused by the guard exactly where the table lint reports it', () => {
+  for (const [file, spawns] of [['no-tools.md', true], ['tools-task.md', true], ['disallowed-agent.md', false]]) {
+    const project = makeTmpDir('route-i5-project-');
+    mkdirSync(join(project, '.claude', 'agents'), { recursive: true });
+    cpSync(join(HERE, 'fixtures/route/lint', file), join(project, '.claude', 'agents', file));
+    const type = fixtureAgent(file).name;
+    assert.equal(lintSaysSpawns(file), spawns, `${file}: lint`);
+    assert.equal(guardOnHaiku(type, { project }), spawns ? 2 : 0, `${file}: guard`);
+  }
 });
 
 test('table lint: the reason rules equal agent-model-policy.json', () => {

@@ -6824,6 +6824,62 @@ EOF
     emit OK C122-user-scope "user-scope hooks, allow rules, env and skills are all on scripts/lib/approved-user-scope.json"
 }
 
+check_c123_harness_sources() {
+    local prog="${HIMMEL_DOCTOR_HARNESS_LINKS:-$REPO_ROOT/scripts/t3/harness-links.sh}"
+    local out body err err_line="" rc=0 emitted_warn=0 line sev rest remedy
+    if [ ! -f "$prog" ]; then
+        emit INFO C123-harness-sources "check not run: $prog is missing"
+        return 0
+    fi
+    out="$(
+        {
+            err="$(bash "$prog" --check 2>&1 1>&3)"
+            rc=$?
+            if [ "$rc" -ne 0 ]; then
+                printf '\037%s' "${err%%$'\n'*}" >&3
+            fi
+            exit "$rc"
+        } 3>&1
+    )" || rc=$?
+    body="$out"
+    if [ "$rc" -ne 0 ]; then
+        body="${out%%$'\037'*}"
+        err_line="${out#*$'\037'}"
+    fi
+    if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+        emit WARN C123-harness-sources "harness-links.sh --check exited rc=$rc: ${err_line:-no diagnostic emitted}" "run: bash $prog --check"
+        return 0
+    fi
+    while IFS= read -r line; do
+        [ -n "$line" ] || continue
+        sev="${line%% *}"
+        rest="${line#* }"
+        case "$sev" in
+            OK) emit OK C123-harness-sources "$rest" ;;
+            INFO) emit INFO C123-harness-sources "$rest" ;;
+            WARN)
+                emitted_warn=1
+                case "$rest" in
+                    *NEEDS-APPROVAL*) remedy="add approved skill names to scripts/lib/approved-user-scope.json in a PR, or remove unvetted skills from ~/.agents/skills" ;;
+                    *"SPARE="*) remedy="keep ~/.agents/skills at or below the SPARE skill slot limit, then run bash scripts/himmel-update.sh --only harness_links" ;;
+                    *dangling*|*"target missing"*|*"missing skills target"*) remedy="restore the missing skill target or remove the broken symlink (or run bash scripts/himmel-update.sh --only harness_links for registry-owned links)" ;;
+                    *) remedy="bash scripts/himmel-update.sh --only harness_links (or /himmel-ops:himmel-update)" ;;
+                esac
+                emit WARN C123-harness-sources "$rest" "$remedy"
+                ;;
+            *)
+                emitted_warn=1
+                emit WARN C123-harness-sources "$line" "run: bash $prog --check"
+                ;;
+        esac
+    done <<EOF
+$body
+EOF
+    if [ "$rc" -eq 1 ] && [ "$emitted_warn" -eq 0 ]; then
+        emit WARN C123-harness-sources "harness-links.sh --check exited rc=1: ${err_line:-no WARN row emitted}" "run: bash $prog --check"
+    fi
+}
+
 # --- check dispatch: --only selector + bounded parallel heavy checks ---
 # Profile (OVERLORD8, 2026-10-14, full cold run 189 s): C42 67 s, C23 60 s, C40 27 s,
 # C7 19 s; the other ~60 checks 8 s together. C42/C23 delegate to scripts that fork
@@ -7005,6 +7061,7 @@ run_check C119 check_c119_unsigned_ready
 run_check C120 check_c120_build_unsigned
 run_check C121 check_c121_reviewer_effort
 run_check C122 check_c122_user_scope
+run_check C123 check_c123_harness_sources
 heavy_join
 echo
 printf 'Summary: %s%d FAIL%s  %s%d WARN%s  %s%d INFO%s\n' "$C_RED" "$n_fail" "$C_0" "$C_YEL" "$n_warn" "$C_0" "$C_DIM" "$n_info" "$C_0"

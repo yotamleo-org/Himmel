@@ -1,6 +1,6 @@
 id	cwd	state	command	source	owner	denier	note
 A1	PRIMARY	pass	echo hooks; jq -r '.hooks | to_entries[] | .value | length' .claude/settings.json | wc -l; echo done	audit-row-1	this-ticket	-
-A1k	PRIMARY	pending	echo hooks; jq -r '.hooks | to_entries[] | .key' .claude/settings.json | wc -l; echo done	design-leg	guard-internal	block-read-secrets.sh
+A1k	PRIMARY	pass	echo hooks; jq -r '.hooks | to_entries[] | .key' .claude/settings.json | wc -l; echo done	design-leg	this-ticket	-
 A2	PRIMARY	pass	cd {SCRATCH}/memory && cat MEMORY.md a.md b.md | cut -c1-1500; ls {SCRATCH}/specs/designs | tail; ls -d {SCRATCH}/specs/*/	audit-row-2	this-ticket	-
 A3	PRIMARY	pending	wc -l scripts/handover/chief-kit/tick.sh scripts/handover/chief-kit/go.sh; ls scripts/handover/chief-kit/*.sh | grep -v test- | xargs wc -l	audit-row-3	guard-internal	guard-pr-check-literal.sh
 A4	PRIMARY	pass	J="node scripts/jira/dist/index.js list --limit 6 --jql"; for q in 'status = "To Do"' 'labels = core'; do $J "project = HIMMEL AND $q"; done	audit-row-4	this-ticket	-

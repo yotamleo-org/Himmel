@@ -1278,14 +1278,14 @@ SI_HOLD="$hold" CRITIC_LAUNCH_RECEIPTS="$d" HERMES_PY="$RPY" HERMES_HOME="$RH" C
     bash "$CFP" "${CODEX_ARGS[@]}" <<< "$DIFF" >/dev/null 2>&1 &
 kpid=$!
 started() { ls "$hold".started.* >/dev/null 2>&1; }
-wait_for 20 started
+wait_for 20 started && kill_started=yes || kill_started=no
 kill -9 "$kpid" 2>/dev/null; wait "$kpid" 2>/dev/null
 at_kill="$(names "$d")"
 rm -f "$hold"
 has_spawned() { [ "$(jv "$d/codex.$kpid.1.launch.json" '"spawned" in d')" = true ]; }
-wait_for 10 has_spawned
+wait_for 10 has_spawned && kill_spawned=yes || kill_spawned=no
 check "receipt: a launch killed while the stand-in sleeps leaves a begin mark and a launch file and no receipt" \
-    "$at_kill|$(names "$d")" "codex.$kpid.1.begin codex.$kpid.1.launch.json |codex.$kpid.1.begin codex.$kpid.1.launch.json "
+    "$kill_started:$kill_spawned:$at_kill|$(names "$d")" "yes:yes:codex.$kpid.1.begin codex.$kpid.1.launch.json |codex.$kpid.1.begin codex.$kpid.1.launch.json "
 
 d="$tmp/rcpt-4"; mkdir -p "$d"; hold="$tmp/hold-4"; : > "$hold"
 SI_HOLD="$hold" CRITIC_LAUNCH_RECEIPTS="$d" HERMES_PY="$RPY" HERMES_HOME="$RH" CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" \
@@ -1390,7 +1390,7 @@ check "I6 Test: the review text is the base commit's too" "$([ -s "$tmp/i6-new.o
 pl() {
     local _reg="$1"; shift
     pl_rc=0
-    pl_out="$(CRITICS_JSON="$_reg" CFP_SHIPPED_REGISTRY="${PL_SHIPPED-$EFF_REG}" HERMES_PY="$RPY" HERMES_HOME="$RH" SI_RUNS="$tmp/si-runs-pl" \
+    pl_out="$(CRITICS_JSON="$_reg" CFP_SHIPPED_REGISTRY="${PL_SHIPPED-$EFF_REG}" HERMES_PY="$RPY" HERMES_HOME="${PL_HOME-$RH}" SI_RUNS="$tmp/si-runs-pl" \
         bash "$CFP" --print-launch "$@" <&- 2>"$tmp/pl.err")" || pl_rc=$?
 }
 rm -f "$tmp/si-runs-pl"
@@ -1398,7 +1398,12 @@ pl "$EFF_REG" "${CODEX_ARGS[@]}"
 codex_answer="$pl_out"
 check "print-launch: a codex row prints path hermes with the row's effort, provider and profile, with stdin closed, and the stand-in is never run" \
     "$pl_rc:$(printf '%s\n' "$pl_out" | grep -c .):$(jl "$pl_out" '[Object.keys(d),d.path,d.provider,d.profile,d.effort]'):$([ -e "$tmp/si-runs-pl" ] && echo ran || echo clean)" \
-    '0:1:[["path","provider","profile","effort"],"hermes","openai-codex","himmel_agent","high"]:clean'
+    '0:1:[["path","provider","profile","profile_passed","effort"],"hermes","openai-codex","himmel_agent","high"]:clean'
+check "print-launch: HIMMEL-12100 the profile passed is the asked one when the hermes home holds it" "$(jl "$pl_out" 'd.profile_passed')" '"himmel_agent"'
+PL_HOME="$tmp/no-hermes-home" pl "$EFF_REG" "${CODEX_ARGS[@]}"
+check "print-launch: HIMMEL-12100 a hermes home with no himmel_agent profile answers profile himmel_agent and profile_passed default" \
+    "$pl_rc:$(jl "$pl_out" '[d.profile,d.profile_passed]')" '0:["himmel_agent","default"]'
+pl "$EFF_REG" "${CODEX_ARGS[@]}"
 
 pl "$EFF_REG" --model claude-opus-5-5 --slug claude
 closed="$pl_rc:$pl_out:$(grep -c 'claude critic SKIPPED' "$tmp/pl.err")"
@@ -1414,6 +1419,11 @@ wait "$pl5_pid" 2>/dev/null
 check "print-launch: a Claude model with no provider exits 5 with stdin closed, prints no answer on stdout, and does not wait on an open stdin" \
     "$closed|$(cat "$tmp/pl5.rc" 2>/dev/null):$(cat "$tmp/pl5.out" 2>/dev/null)" "5::1|5:"
 
+pl_pair_rc=0
+pl_pair_out="$(CRITICS_JSON="$EFF_REG" CFP_SHIPPED_REGISTRY="$EFF_REG" bash "$CFP" --print-launch --print-prompt --model claude-opus-5-5 --slug claude <&- 2>"$tmp/pl-pair.err")" || pl_pair_rc=$?
+check "print-launch: with --print-prompt it exits 2 naming both flags and prints no answer" \
+    "$pl_pair_rc:$pl_pair_out:$(grep -c -E -- '--print-launch.*--print-prompt' "$tmp/pl-pair.err")" "2::1"
+
 pl "$EFF_REG" --model gpt-6.2-sol --slug codex --provider ""
 check "print-launch: an empty --provider prints the registry row's provider" "$pl_rc:$(jl "$pl_out" 'd.provider')" '0:"openai-codex"'
 
@@ -1427,6 +1437,9 @@ check "print-launch: the refusal line compared above is the launch's own, not an
 
 pl "$EFF_REG" --model who/knows --slug whoknows --provider openai-codex
 check "print-launch: a slug and model with no registry row prints effort null" "$pl_rc:$(jl "$pl_out" '[d.path,d.provider,d.profile,d.effort]')" '0:["hermes","openai-codex","default",null]'
+
+pl "$EFF_REG" --model claude-opus-5-5 --slug claude --provider claude-subscription
+check "print-launch: HIMMEL-12100 a Claude launch answers no profile_passed key" "$pl_rc:$(jl "$pl_out" '"profile_passed" in d')" '0:false'
 
 d="$tmp/rcpt-i9"; mkdir -p "$d"; rm -f "$tmp/si-runs-i9"
 SI_RUNS="$tmp/si-runs-i9" rcpt_run "$d" "${CODEX_ARGS[@]}"

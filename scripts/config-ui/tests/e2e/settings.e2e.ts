@@ -100,6 +100,16 @@ test("J3. the Project scope categories fold, and expand on a click (proof shots 
     await open(page, "jira", "scope");
     const cats = page.locator("#tile-scope details.cat");
     await expect(cats).toHaveCount(6, SETUP_WAIT);
+    await expect.poll(() => page.evaluate(() => {
+      const scope = document.querySelector("#tile-scope");
+      const secrets = document.querySelector('button.tile[data-tile="secrets"] .tval')?.textContent ?? "";
+      return !!scope
+        && !scope.textContent?.includes("loading")
+        && !!document.querySelector('button.tile[data-tile="review"] .tval')?.textContent
+        && secrets.split(" · ").length >= 3
+        && !!document.querySelector("#login-state");
+    }), SETUP_WAIT).toBe(true);
+    await page.waitForLoadState("networkidle");
     await expect(cats.first()).toHaveAttribute("open", "");
     await expect(page.locator("#tile-scope details.cat[open]")).toHaveCount(1);
     for (const scheme of ["light", "dark"] as const) {

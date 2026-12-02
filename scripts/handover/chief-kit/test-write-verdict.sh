@@ -1420,6 +1420,42 @@ refused34 "a named record with no cause line" q34rn GO "$evd/g-mn.md" --supersed
 printf 'class: other\nclass-reason: green\n\nthe earlier judge q34kx ruled on CI alone\n' > "$evd/g-nok.md"
 refused34 "evidence that does not name K as a whole word" q34ne GO "$evd/g-nok.md" --supersedes "q34k/judge:$KSHA34"
 
+printf 'class: shell-parsing\n\n## Evidence checked\n\n- no ruling authorises removing the deny\n' > "$evd/a-auth.md"
+rc=0; wv q34a NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: --cause authority on a NO-GO with a non-other class writes rc 0" "$rc" 0
+check "34: ...its header carries nogo-cause: authority, not lowered" "$(hdr34 "$scope_dir/q34a/judge.md" | grep '^nogo-cause:')" "nogo-cause: authority"
+check "34: ...and go_nogo_cause reads authority" "$(cause34 q34a judge)" authority
+lowered34 "--cause authority with a finding: line" q34af "$evd/c-find.md" authority
+rc=0; wv q34au NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>&1 || rc=$?
+check "34: the first authority NO-GO of a ci re-ruling pair writes rc 0" "$rc" 0
+check "34: ...and records authority" "$(cause34 q34au judge)" authority
+lowered34 "a ci re-ruling into the same file as an authority NO-GO" q34au "$evd/c-ci.md" ci
+check "34: ...the re-ruled record reads defect, not a ruling-free ci" "$(cause34 q34au judge)" defect
+rc=0; wv q34ax NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>&1 || rc=$?
+check "34: the first authority NO-GO of an authority re-ruling pair writes rc 0" "$rc" 0
+check "34: ...and records authority" "$(cause34 q34ax judge)" authority
+rc=0; wv q34ax NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: an authority re-ruling into the same file as an authority NO-GO writes rc 0" "$rc" 0
+check "34: ...and stays authority" "$(cause34 q34ax judge)" authority
+ASHA34=$(sha34 "$scope_dir/q34a/judge.md")
+printf 'class: other\nclass-reason: ruled\n\nq34a ruled NO-GO for want of an authority ruling; decision 1797 now rules it\n' > "$evd/g-a.md"
+refused34 "a GO naming an authority NO-GO with no --ruling" q34ar0 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34"
+refused34 "a GO naming an authority NO-GO with a ruling the ledger lacks" q34ar1 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797
+mkdir -p "$scope_dir/../specs/decisions"
+LEDG34="$scope_dir/../specs/decisions/rulings-in-force.jsonl"
+printf '{"id": 1797, "date": "2026-11-30", "line": "reserved by next-id; no ruling recorded yet", "status": "done", "path": "specs/decisions/verbatim-decision-1797-reserved.txt", "reserved": true}\n' > "$LEDG34"
+refused34 "a ruling the ledger holds only as a reserved placeholder" q34ar2 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797
+printf '{"id": 1797, "date": "2026-11-30", "line": "Operator: ruled yes", "status": "in-force", "path": "specs/decisions/verbatim-decision-1797-x.txt"}\n' >> "$LEDG34"
+refused34 "a --ruling that is not a decision id" q34ar3 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 17x
+refused34 "a --ruling with no --supersedes" q34ar4 GO "$evd/g-a.md" --ruling 1797
+refused34 "a --ruling beside a ci NO-GO only" q34ar5 GO "$evd/g.md" --supersedes "q34k/judge:$KSHA34" --ruling 1797
+printf 'class: other\nclass-reason: x\nruling: 1797\n\nq34a\n' > "$evd/e-ruling.md"
+refused34 "evidence carrying ruling:" q34ar6 GO "$evd/e-ruling.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797
+rc=0; wv q34aj GO "$SHA_A" --evidence-file "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34" --ruling 1797 >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: a GO naming the authority NO-GO with a ledger-held ruling writes rc 0" "$rc" 0
+check "34: ...the header carries the supersedes: and ruling: lines" "$(hdr34 "$scope_dir/q34aj/judge.md" | grep -E '^(supersedes|ruling):')" "supersedes: q34a/judge:$ASHA34"$'\n'"ruling: 1797"
+check "34: ...go_supersede_of reads the ruling row" "$(gg34 go_supersede_of "$scope_dir/q34aj" "$SHA_A" "$scope" | sed -n 3p)" "ruling 1797"
+
 CARRY35="census-reset-1@$SHA_A follow-up:HIMMEL-6352 attest:ci-green,no-data-loss,no-weakened-guard"
 block35() { tr -d '\r' | awk '/^## / { if (!seen && /^## Verdict[[:space:]]*$/) { p = 1; seen = 1; next } p = 0 } p'; }
 refused35() {

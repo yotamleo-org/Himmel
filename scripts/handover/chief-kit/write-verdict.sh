@@ -7,7 +7,7 @@
 # generates that line itself; the judge's prose comes from a file it wrote to
 # its scratch, so the command a judge types names nothing the guards key on.
 #
-# Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|defect>] [--supersedes <qid>/<name>:<sha256> ...]
+# Usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--prior <GO|NO-GO>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--delta-noop <judged-head>] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
 #
 # `write-verdict.sh <qid> GO <head> --bind --pr <n>` attaches this qid's signed
 # branch GO (written with --branch and no --pr) for <head> to PR <n>, with no new
@@ -63,6 +63,7 @@
 #     flipped: <y|n>            (with prior: y when it differs from the answer)
 #     nogo-cause: <cause>       (a NO-GO written with --cause)
 #     supersedes: <qid>/<name>:<sha256>   (one per --supersedes entry of a GO)
+#     ruling: <decision id>     (a GO naming an authority NO-GO, from --ruling)
 #
 #     CEILINGS: <header>        (a --pr verdict without --delta-noop: the
 #     <id>\t<file>\t<anchor>\t<ticket> ...   ceilings ledger rows open for the
@@ -160,24 +161,30 @@
 # A `layer-decision:` evidence line without its text|os|classifier|accept
 # keyword draws a stderr warning (review-round.sh would silently ignore it).
 #
-# `--cause <ci|outside-code|defect>` records why a NO-GO stands, as the signed header
+# `--cause <ci|outside-code|authority|defect>` records why a NO-GO stands, as the signed header
 # line `nogo-cause:`: ci when the only blocker is CI not finished or not green at that
-# head, outside-code when it lies outside the diff, defect for anything in the diff.
-# Only a ci or outside-code NO-GO can ever be superseded at its head. The asked cause is
-# lowered to defect, with a stderr note and never a refusal (a refused NO-GO drops a
-# veto), for an unknown value, a class set other than exactly `other`, a `finding:`
-# line, or a same-head NO-GO this one replaces in the same file whose own cause
-# (go_nogo_cause) is not ci or outside-code. On a GO the option is ignored with a note.
+# head, outside-code when it lies outside the diff, authority when the only blocker is a
+# ruling only the operator can give (any class), defect for anything in the diff.
+# Only a ci, outside-code or authority NO-GO can ever be superseded at its head. The asked
+# cause is lowered to defect, with a stderr note and never a refusal (a refused NO-GO drops a
+# veto), for an unknown value, a class set other than exactly `other` (authority is exempt), a
+# `finding:` line, or a same-head NO-GO this one replaces in the same file whose own cause
+# (go_nogo_cause) is not ci, outside-code or authority, or is authority while the asked cause
+# is ci or outside-code. On a GO the option is ignored with a note.
+# `--ruling <decision id>` (a GO with --supersedes only) is required when a named NO-GO has
+# cause authority, and is refused when none does: the id must be a recorded (not reserved)
+# row of the bucket's rulings ledger (go_ruling_held), and is signed in as `ruling: <id>`.
+# The merge gate (go_nogo_after) lifts an authority NO-GO only on that line and the ledger.
 # `--supersedes <qid>/<name>:<sha256>` (repeatable; a GO with --pr only, never with
 # --delta-noop or --bind) names a same-head NO-GO of another qid that this GO
 # replaces, as gen-judge-brief.py's `supersedes` key rendered it. Each entry must pass
 # go_supersede_entry_ok, name no go-pr- qid and not this qid, name a record that
 # go_nogo_records lists as a NO-GO for <head> on this PR, hash (go_record_sha256) to the
-# named sha and carry a ci or outside-code cause; every NO-GO of a named qid at <head>
-# must be named, and the evidence must name each qid as a whole word. Any failure exits
+# named sha and carry a ci, outside-code or authority cause; every NO-GO of a named qid
+# at <head> must be named, and the evidence must name each qid as a whole word. Any failure exits
 # 2 and writes nothing. Each entry is signed into the header as `supersedes:`. On a
 # NO-GO the option is ignored with a note and checks nothing. Evidence carrying a
-# `nogo-cause:` or `supersedes:` line exits 2.
+# `nogo-cause:`, `supersedes:` or `ruling:` line exits 2.
 #
 # Exit codes:
 #   0  written (the path on stdout)
@@ -206,7 +213,7 @@ case "${BASH_SOURCE[0]}" in */*) _ah_d="${BASH_SOURCE[0]%/*}" ;; *) _ah_d=. ;; e
 . "$_ah_d/../../cr/anchor-handoff.sh" || exit 2
 
 usage() {
-    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--lane] [--cause <ci|outside-code|defect>] [--supersedes <qid>/<name>:<sha256> ...]
+    echo "usage: write-verdict.sh <qid> <GO|NO-GO> <head> --pr <n> --evidence-file <path> [--judge <name>] [--branch <name>] [--bind-reviewed <sha>] [--delta-noop <judged-head> [--open-threads-ok <reason>]] [--prior <GO|NO-GO>] [--residual-of <KEY>] [--repo <owner/name>] [--model <id>] [--effort <level>] [--lane] [--cause <ci|outside-code|authority|defect>] [--supersedes <qid>/<name>:<sha256> ...] [--ruling <decision id>]
        write-verdict.sh <qid> GO <head> --bind --pr <n> [--repo <owner/name>]" >&2
     exit 2
 }
@@ -220,7 +227,7 @@ case "$QID" in
     dsk[0-9]*) echo "write-verdict: refusing - dsk qids are the judge desk's and are never written" >&2; exit 3 ;;
 esac
 shift 3
-LANE=0 EVIDENCE="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0
+LANE=0 EVIDENCE="" NAME=judge NAME_SET=0 PR="" BRANCH="" BIND="" DNOOP="" PRIOR="" RESIDUAL_OF="" MODEL="" EFFORT="" VREPO="" VREPO_SET=0 THREADS_OK="" THREADS_OK_SET=0 THREADS_NOTE="" PRBIND=0 BIND_FROM="" BIND_SHA="" BIND_PRHEAD="" bindbody="" CAUSE="" CAUSE_SET=0 SUPERSEDES="" SUP_LINES="" SUP_EMPTY=0 RULING="" RULING_SET=0
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --bind) PRBIND=1; shift ;;
@@ -244,6 +251,7 @@ while [ "$#" -gt 0 ]; do
         --evidence-file) [ "$#" -ge 2 ] || usage; EVIDENCE=$2; shift 2 ;;
         --judge) [ "$#" -ge 2 ] || usage; NAME=$2; NAME_SET=1; shift 2 ;;
         --cause) [ "$#" -ge 2 ] || usage; CAUSE=$2; CAUSE_SET=1; shift 2 ;;
+        --ruling) [ "$#" -ge 2 ] || usage; RULING=$2; RULING_SET=1; shift 2 ;;
         --supersedes) [ "$#" -ge 2 ] || usage; [ -n "$2" ] || SUP_EMPTY=1; SUPERSEDES="$SUPERSEDES$2"$'\n'; shift 2 ;;
         *) usage ;;
     esac
@@ -265,6 +273,17 @@ fi
 if [ "$ANSWER" = NO-GO ] && [ -n "$SUPERSEDES" ]; then
     echo "write-verdict: --supersedes ignored on a NO-GO" >&2
     SUPERSEDES="" SUP_EMPTY=0
+fi
+if [ "$ANSWER" = NO-GO ] && [ "$RULING_SET" -eq 1 ]; then
+    echo "write-verdict: --ruling ignored on a NO-GO" >&2
+    RULING="" RULING_SET=0
+fi
+if [ "$RULING_SET" -eq 1 ]; then
+    case "$RULING" in ''|0*|*[!0-9]*) echo "write-verdict: --ruling needs a decision id (a decimal number, no leading zero; got '$RULING')" >&2; exit 2 ;; esac
+    if [ -z "$SUPERSEDES" ]; then
+        echo "write-verdict: --ruling needs --supersedes: it backs the NO-GO the GO replaces" >&2
+        exit 2
+    fi
 fi
 if [ -n "$SUPERSEDES" ]; then
     if [ "$SUP_EMPTY" -eq 1 ]; then
@@ -505,7 +524,11 @@ if grep -Eq '^(flipped|prior):' "$EVIDENCE"; then
     exit 2
 fi
 if grep -Eq '^nogo-cause:' "$EVIDENCE"; then
-    echo "write-verdict: the evidence carries a nogo-cause: line; pass --cause <ci|outside-code|defect> and the writer records it" >&2
+    echo "write-verdict: the evidence carries a nogo-cause: line; pass --cause <ci|outside-code|authority|defect> and the writer records it" >&2
+    exit 2
+fi
+if grep -Eq '^ruling:' "$EVIDENCE"; then
+    echo "write-verdict: the evidence carries a ruling: line; pass --ruling <decision id> and the writer checks and records it" >&2
     exit 2
 fi
 if grep -Eq '^supersedes:' "$EVIDENCE"; then
@@ -557,7 +580,7 @@ if ! . "$HERE/../../lib/go-gate.sh" 2>/dev/null || ! declare -F chief_worker >/d
         || ! declare -F go_verdict_mac >/dev/null 2>&1 || ! declare -F go_key_file >/dev/null 2>&1 \
         || ! declare -F go_nogo_records >/dev/null 2>&1 || ! declare -F go_nogo_cause >/dev/null 2>&1 \
         || ! declare -F go_record_sha256 >/dev/null 2>&1 || ! declare -F go_supersede_entry_ok >/dev/null 2>&1 \
-        || ! declare -F go_verdict_snapshot >/dev/null 2>&1; then
+        || ! declare -F go_verdict_snapshot >/dev/null 2>&1 || ! declare -F go_ruling_held >/dev/null 2>&1; then
     echo "write-verdict: cannot load scripts/lib/go-gate.sh - refusing" >&2
     exit 3
 fi
@@ -826,9 +849,9 @@ fi
 if [ "$CAUSE_SET" -eq 1 ]; then
     cause_why=""
     case "$CAUSE" in
-        ci|outside-code)
+        ci|outside-code|authority)
             # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
-            if [ "$(printf '%s' "$classes" | tr -d '[:blank:]')" != other ]; then
+            if [ "$CAUSE" != authority ] && [ "$(printf '%s' "$classes" | tr -d '[:blank:]')" != other ]; then
                 cause_why="the class set is not exactly other"
             elif tr -d '\r' < "$EVIDENCE" | grep -q '^finding:'; then
                 cause_why="the evidence carries a finding: line"
@@ -837,11 +860,12 @@ if [ "$CAUSE_SET" -eq 1 ]; then
                 old_cause=$(go_nogo_cause "$SCOPE" "$QID" "$NAME" < "$TARGET")
                 case "$old_cause" in
                     ci|outside-code) ;;
-                    *) cause_why="it replaces a same-head NO-GO in $TARGET whose cause is not ci or outside-code" ;;
+                    authority) [ "$CAUSE" = authority ] || cause_why="it replaces a same-head authority NO-GO in $TARGET, which needs an operator ruling to lift" ;;
+                    *) cause_why="it replaces a same-head NO-GO in $TARGET whose cause is not ci, outside-code or authority" ;;
                 esac
             fi ;;
         defect) ;;
-        *) cause_why="not one of ci, outside-code, defect" ;;
+        *) cause_why="not one of ci, outside-code, authority, defect" ;;
     esac
     if [ -n "$cause_why" ]; then
         echo "write-verdict: --cause $CAUSE recorded as defect ($cause_why)" >&2
@@ -874,7 +898,7 @@ sup_refuse() {
     exit 2
 }
 if [ -n "$SUPERSEDES" ]; then
-    sup_vd="$ROOT/$SCOPE/verdicts" sup_named="" sup_qids=""
+    sup_vd="$ROOT/$SCOPE/verdicts" sup_named="" sup_qids="" sup_auth=0
     while IFS= read -r sup_e; do
         [ -n "$sup_e" ] || continue
         sup_q=${sup_e%%/*}; sup_rest=${sup_e#*/}; sup_n=${sup_rest%%:*}; sup_s=${sup_rest#*:}
@@ -893,12 +917,21 @@ if [ -n "$SUPERSEDES" ]; then
         sup_c=$(printf '%s' "$sup_snap" | go_nogo_cause "$SCOPE" "$sup_q" "$sup_n")
         case "$sup_c" in
             ci|outside-code) ;;
-            *) sup_refuse "$sup_f has cause $sup_c: only a ci or outside-code NO-GO can be superseded" ;;
+            authority) sup_auth=1 ;;
+            *) sup_refuse "$sup_f has cause $sup_c: only a ci, outside-code or authority NO-GO can be superseded" ;;
         esac
         sup_named="$sup_named$sup_q $sup_n"$'\n'
         sup_qids="$sup_qids$sup_q"$'\n'
         SUP_LINES="${SUP_LINES}supersedes: $sup_e"$'\n'
     done <<< "$SUPERSEDES"
+    if [ "$sup_auth" -eq 1 ]; then
+        [ "$RULING_SET" -eq 1 ] || sup_refuse "a named NO-GO has cause authority: pass --ruling <decision id> of the operator ruling that settles it"
+        go_ruling_held "$ROOT/$SCOPE/specs/decisions/rulings-in-force.jsonl" "$RULING" \
+            || sup_refuse "decision $RULING is not a recorded ruling in the rulings ledger of $ROOT/$SCOPE"
+        SUP_LINES="${SUP_LINES}ruling: $RULING"$'\n'
+    elif [ "$RULING_SET" -eq 1 ]; then
+        sup_refuse "--ruling backs an authority NO-GO and none of the named NO-GOs has that cause"
+    fi
     sup_uq=$(printf '%s' "$sup_qids" | LC_ALL=C sort -u) || sup_refuse "cannot list the named qids"
     [ -n "$sup_uq" ] || sup_refuse "no entry names a qid"
     while IFS= read -r sup_q; do

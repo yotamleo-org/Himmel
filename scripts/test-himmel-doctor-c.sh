@@ -3427,4 +3427,88 @@ out="$(c122_run)"
 if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F '.claude-codex' && grepq "$out" -F 'Bash(rtk *)'; then pass "C122 lane profile allow -> WARN names the profile"; else fail "C122 profile -> $(printf '%s' "$out" | head -4)"; fi
 rm -rf "$c122_t"
 
+c123_t="$(mktemp -d "$SUITE_HOME/c123.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+c123_bin="$c123_t/bin"; mkdir -p "$c123_bin"
+for _c123_tool in bash sh git jq node sed awk grep sort tr wc cut head tail cat date mktemp mkdir dirname basename uname cp rm mv chmod ln readlink env id; do
+    _c123_p="$(command -v "$_c123_tool" 2>/dev/null || true)"
+    [ -n "$_c123_p" ] && ln -sf "$_c123_p" "$c123_bin/$_c123_tool" 2>/dev/null
+done
+c123_fresh() {
+    rm -rf "${c123_t:?}/home" "${c123_t:?}/t3"
+    mkdir -p "$c123_t/home" "$c123_t/t3"
+}
+c123_run() {
+    PATH="$c123_bin" HOME="$c123_t/home" T3CODE_HOME="$c123_t/t3" CLAUDE_DIR="$c123_t/home/.claude" \
+        bash "$DOC" --root "$REPO_ROOT" --no-color --only C123 2>&1
+}
+echo "== C123: no harness set up -> INFO only, no WARN =="
+c123_fresh
+out="$(c123_run)"
+if grepq "$out" -F 'INFO C123-harness-sources: antigravity:' && grepq "$out" -F 'INFO C123-harness-sources: claude:' && ! grepq "$out" -E 'WARN C123'; then
+    pass "C123 no harness set up -> INFO"
+else
+    fail "C123 not set up -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C123: set-up home lacks skills link -> WARN =="
+c123_fresh
+mkdir -p "$c123_t/home/.gemini" "$c123_t/home/.claude" "$c123_t/home/.agents/skills/synced"
+out="$(c123_run)"
+if grepq "$out" -F 'WARN C123-harness-sources: antigravity:' && grepq "$out" -F 'WARN C123-harness-sources: claude:' && ! grepq "$out" -E 'OK   C123-harness-sources: (antigravity|claude):'; then
+    pass "C123 missing skills links -> WARN"
+else
+    fail "C123 missing links -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C123: set-up homes linked -> OK, no WARN =="
+ln -s "$c123_t/home/.agents/skills" "$c123_t/home/.gemini/config-tmp" 2>/dev/null || true
+rm -f "$c123_t/home/.gemini/config-tmp"
+mkdir -p "$c123_t/home/.gemini/config" "$c123_t/home/.claude/skills"
+ln -s "$c123_t/home/.agents/skills" "$c123_t/home/.gemini/config/skills"
+ln -s "$c123_t/home/.agents/skills/synced" "$c123_t/home/.claude/skills/synced"
+out="$(c123_run)"
+if grepq "$out" -F 'OK   C123-harness-sources: antigravity:' && grepq "$out" -F 'OK   C123-harness-sources: claude:' && ! grepq "$out" -E 'WARN C123'; then
+    pass "C123 linked homes -> OK"
+else
+    fail "C123 linked -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C123: NEEDS-APPROVAL skill -> WARN =="
+mkdir -p "$c123_t/home/.agents/skills/unvetted"
+out="$(c123_run)"
+if grepq "$out" -F 'WARN C123-harness-sources: claude:' && grepq "$out" -F 'NEEDS-APPROVAL' && grepq "$out" -F 'unvetted'; then
+    pass "C123 NEEDS-APPROVAL -> WARN"
+else
+    fail "C123 NEEDS-APPROVAL -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C123: dangling own link or kept foreign link -> WARN =="
+c123_fresh
+mkdir -p "$c123_t/home/.gemini/config"
+ln -s "$c123_t/home/.agents/skills" "$c123_t/home/.gemini/config/skills"
+out="$(c123_run)"
+if grepq "$out" -F 'WARN C123-harness-sources: antigravity:' && ! grepq "$out" -F 'OK   C123-harness-sources: antigravity:'; then
+    pass "C123 dangling own link -> WARN"
+else
+    fail "C123 dangling own link -> $(printf '%s' "$out" | head -6)"
+fi
+rm -f "$c123_t/home/.gemini/config/skills"
+ln -s "$c123_t/missing-foreign" "$c123_t/home/.gemini/config/skills"
+out="$(c123_run)"
+if grepq "$out" -F 'WARN C123-harness-sources: antigravity: KEPT' && ! grepq "$out" -F 'OK   C123-harness-sources: antigravity:'; then
+    pass "C123 dangling kept foreign link -> WARN"
+else
+    fail "C123 dangling kept foreign link -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C123: helper non-0/1 exit -> WARN naming rc and stderr =="
+cat > "$c123_t/bad-hl.sh" <<'STUB'
+#!/bin/sh
+echo "harness-links: symlinked home refused" >&2
+exit 2
+STUB
+chmod +x "$c123_t/bad-hl.sh"
+out="$(HIMMEL_DOCTOR_HARNESS_LINKS="$c123_t/bad-hl.sh" c123_run)"
+if grepq "$out" -F 'WARN C123-harness-sources' && grepq "$out" -F 'rc=2' && grepq "$out" -F 'symlinked home refused'; then
+    pass "C123 helper rc=2 -> WARN naming rc and stderr"
+else
+    fail "C123 helper rc=2 -> $(printf '%s' "$out" | head -6)"
+fi
+rm -rf "$c123_t"
+
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

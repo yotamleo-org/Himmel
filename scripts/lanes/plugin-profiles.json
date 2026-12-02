@@ -633,6 +633,7 @@
       "enable": [],
       "drop": ["lean-skills@himmel"],
       "mcpServers": ["himmel-bus"],
+      "denyTools": ["Agent", "Task"],
       "contextBudget": 45000,
       "contextMode": "standard",
       "autocompact": 200000

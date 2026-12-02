@@ -39,10 +39,13 @@ the `delta: no-op` write was refused; usually left out, see below), escalation_r
 Fable judge's one-call reason, --dispatch-json only), supersedes (a list of qids whose NO-GOs for
 the PR at the head this re-judge reads; --dispatch-json only, never --no-persist; pr and head
 required). Each named qid's NO-GO records are listed, hashed and their cause read through
-go-gate.sh (one bash child); the spec is refused unless every one carries a ci or outside-code
-cause, and each renders as `--supersedes <qid>/<name>:<sha256>` on the judge's write-verdict.sh
-line, with the record's absolute path to read. Every rendered write line carries
-`--cause <ci|outside-code|defect>` with the sentence saying when each applies.
+go-gate.sh (one bash child); the spec is refused unless every one carries a ci, outside-code or
+authority cause, and each renders as `--supersedes <qid>/<name>:<sha256>` on the judge's
+write-verdict.sh line, with the record's absolute path to read. When one has cause authority the
+spec also carries ruling (a positive whole number: the decision id of the operator ruling that settles
+it, as the rulings ledger holds it), rendered as `--ruling <id>`; ruling with no authority NO-GO is
+refused. Every rendered write line carries `--cause <ci|outside-code|authority|defect>` with the
+sentence saying when each applies.
 
 A spec with pr and head is refused when the head is not the PR's live head (`gh pr view <pr> --json
 headRefOid`, run in this checkout; GEN_JUDGE_BRIEF_GH names another gh; an unreadable answer is noted on stderr and
@@ -90,7 +93,7 @@ DELTA_MODEL = 'claude-sonnet-5-5'
 REQUIRED = ['qid', 'ticket', 'question', 'reason', 'prior', 'tier']
 KNOWN = set(REQUIRED) | {'pr', 'head', 'tickets', 'author_doc', 'attack', 'evidence', 'completion',
                          'description', 'model', 'do_not', 'delta_class', 'escalation_reason', 'supersedes',
-                         'rejudge_reason'}
+                         'rejudge_reason', 'ruling'}
 BLIND = ('conclusion', 'verdict', 'disposition', 'recommendation', 'recommended', 'finding_status')
 AGENT_ALIASES = {'claude-opus-5-5': 'opus', 'opus': 'opus', 'claude-sonnet-5-5': 'sonnet', 'sonnet': 'sonnet',
                  'claude-fable-5-2': 'fable', 'fable': 'fable'}
@@ -178,6 +181,11 @@ def validate(s):
                 die('supersedes qid %r is not a judge qid ([A-Za-z0-9][A-Za-z0-9._-]*, never go-pr-*)' % (q,))
             if q == s['qid']:
                 die('supersedes names the spec\'s own qid %r: a re-judge meant to supersede takes a fresh qid' % q)
+    if 'ruling' in s:
+        if not isinstance(s['ruling'], int) or isinstance(s['ruling'], bool) or s['ruling'] < 1:
+            die('ruling must be a decision id (a positive whole number): the operator ruling that settles an authority NO-GO')
+        if 'supersedes' not in s:
+            die('ruling needs supersedes: it backs the authority NO-GO the re-judge replaces')
     for k in ('description', 'completion', 'do_not', 'model', 'rejudge_reason'):
         if s.get(k) is not None and (not isinstance(s[k], str) or not s[k].strip()):
             die('%s must be non-blank text when given' % k)
@@ -450,7 +458,8 @@ done
 
 def resolve_supersedes(s):
     """The records the re-judge supersedes: [(qid, path, name, sha256)], refusing unless each named qid holds a
-    NO-GO for the PR at the head and every one of them carries a ci or outside-code cause."""
+    NO-GO for the PR at the head and every one of them carries a ci, outside-code or authority cause; an authority
+    one needs the spec's ruling (a decision id), which a spec with no authority NO-GO may not carry."""
     try:
         r = subprocess.run(['bash', '-c', SUPERSEDE_CHILD, '_', ANCHOR, str(s['pr']), s['head']] + list(s['supersedes']),
                            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -463,21 +472,29 @@ def resolve_supersedes(s):
     if any(len(x) != 5 or not x[1].startswith('/') for x in rows):
         die('supersedes: the go-gate.sh child printed a line that is not <qid> <absolute path> <name> <sha256> <cause>')
     out = []
+    auth = False
     for q in s['supersedes']:
         mine = [x for x in rows if x[0] == q]
         if not mine:
             die('supersedes: %s holds no NO-GO for head %s on PR %s, so there is nothing to supersede'
                 % (q, s['head'], s['pr']))
         for _, path, name, sha, cause in mine:
-            if cause not in ('ci', 'outside-code'):
-                die('supersedes: the NO-GO of %s in %s has cause %s: only a ci or outside-code NO-GO can be '
+            if cause not in ('ci', 'outside-code', 'authority'):
+                die('supersedes: the NO-GO of %s in %s has cause %s: only a ci, outside-code or authority NO-GO can be '
                     'superseded, a defect (or no cause line) stands until a new head' % (q, path, cause))
+            auth = auth or cause == 'authority'
             out.append((q, path, name, sha))
+    if auth and 'ruling' not in s:
+        die('supersedes: a named NO-GO has cause authority: the spec needs ruling (the decision id of the operator '
+            'ruling that settles it)')
+    if not auth and 'ruling' in s:
+        die('ruling: none of the named NO-GOs has cause authority, so there is no ruling to cite')
     return out
 
 
 CAUSE_TEXT = ('On a NO-GO, pass `--cause ci` when the only blocker is CI at this head, `outside-code` when it lies '
-              'outside the diff, else `defect`.')
+              'outside the diff, `authority` when the only blocker is a ruling only the operator can give, else '
+              '`defect`.')
 
 
 def persist_text(s, no_persist):
@@ -493,13 +510,14 @@ def persist_text(s, no_persist):
             'tool (a heredoc, printf or tee in Bash is refused by the Bash text guards) with the '
             'verdict line left out, then run '
             '`bash <primary checkout>/scripts/handover/chief-kit/write-verdict.sh %s <GO|NO-GO> %s --pr %s '
-            '--evidence-file <your evidence file> --model %s --effort %s --cause <ci|outside-code|defect>%s` and put '
+            '--evidence-file <your evidence file> --model %s --effort %s --cause <ci|outside-code|authority|defect>%s%s` and put '
             'the path it prints in your reply. '
             '`<primary checkout>` is the directory holding the `.git` that '
             '`git rev-parse --path-format=absolute --git-common-dir` prints. A refused write is reported in your '
             'reply under your GUARD RULE, never re-spelled. %s'
             % (s['qid'], s['pr'], s['qid'], s['head'], s['pr'], model_of(s), s['_effort'],
-               ''.join(' --supersedes %s/%s:%s' % (q, name, sha) for q, _, name, sha in sup), CAUSE_TEXT))
+               ''.join(' --supersedes %s/%s:%s' % (q, name, sha) for q, _, name, sha in sup),
+               ' --ruling %d' % s['ruling'] if 'ruling' in s else '', CAUSE_TEXT))
     for q, path, _, _ in sup:
         text += (' Read `%s` before you rule. If you rule GO, your evidence names `%s` and says why its NO-GO no '
                  'longer holds at this head.' % (path, q))

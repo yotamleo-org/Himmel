@@ -165,9 +165,12 @@ Read on demand from `chief-template.md` `## Standing rules`. Moved verbatim from
   read.
   **A re-judge at the SAME head, meant to supersede a NO-GO there**, goes through `--dispatch-json`
   with the NO-GO's qid in the spec's `supersedes` list and a **fresh qid** of its own (a qid never
-  flips its own NO-GO). It works only when that NO-GO was written with `--cause ci` or
-  `--cause outside-code`; a `defect` NO-GO, or one with no cause, stands until a new head, and the
-  generator refuses the key. The generator pins each named record by its sha256 in the judge's
+  flips its own NO-GO). It works only when that NO-GO was written with `--cause ci`,
+  `--cause outside-code` or `--cause authority`; a `defect` NO-GO, or one with no cause, stands until a new head, and the
+  generator refuses the key. For an `authority` NO-GO (its only blocker was a ruling the operator has since given), the
+  spec also carries `ruling`: the decision id, as a whole number, of a row `rulings-in-force.jsonl` holds; the generator
+  renders it as `--ruling <id>` and the GO's evidence says why that ruling settles the blocker. A `ruling` with no
+  authority NO-GO, or an authority NO-GO with no `ruling`, is refused. The generator pins each named record by its sha256 in the judge's
   `write-verdict.sh` line (`--supersedes <qid>/<name>:<sha256>`); never hash or type that line by
   hand. Rules: `docs/internals/validation-gates.md` ("A judge GO over a NO-GO at the same head").
 - **A worker's `JUDGE-REQUEST <pr> <head>` is prepared in ONE call**:
