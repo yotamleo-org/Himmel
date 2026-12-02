@@ -88,6 +88,15 @@
 # wrapper is a separate process that must settle that decision before it
 # ever execs into headed-arm.sh.
 #
+# --brake-off: lift the hourly spending brake for this one launch, the bypass daemon's go-code route
+# (docs/internals/bypass-launch-route.md). Only its bank preflight calls run with CADENCE_USAGE_BURST_CAP=off
+# (fleet_brake_lift_env in scripts/lib/fleet-launch.sh); the worker never inherits it. Refused with exit 2 unless the
+# launch is headed, native-lane, --profile worker-impl, with no --judge, --consult or --relay, and the launching
+# environment (/proc/$$/environ, read by the seam guard's _csg_has_marker) is readable and carries no Claude Code marker.
+#
+# Exit 96: the seam guard refused - this launcher's own guard, or the bank preflight's (a preflight exit 96 refuses
+# the launch; BANK-STALE and BANK-UNKNOWN still fall through).
+#
 # Exit 10: the fleet-size cap refused the launch - see the
 # preflight call below - or managed fleet control refused it: fleet-launch.sh
 # cannot be loaded, fleet_launch_prepare refused (the fleet-paused refusal
@@ -320,7 +329,7 @@ _lr_json() {
 _lr_phase() {
     case "$1" in
         brief-lint|chief-mismatch|denial-unacked|handover-root|unguarded-checkout|worktree-missing) echo brief-validation ;;
-        bank-exhausted|fleet-admission|fleet-cap|fleet-duplicate|fleet-paused) echo usage-preflight ;;
+        bank-exhausted|fleet-admission|fleet-cap|fleet-duplicate|fleet-paused|seam-guard) echo usage-preflight ;;
         bus-register|bus-name-too-long) echo bus-registration ;;
         headed-arm|dedup-indeterminate|konsole-up-claude-unseen|signal|start-signal) echo handoff ;;
         manifest) echo manifest ;;
@@ -403,10 +412,11 @@ HEADED_ARM_UNAME="${HEADED_ARM_UNAME:-$(uname -s 2>/dev/null)}"
 export HEADED_ARM_UNAME
 
 usage() {
-    echo "usage: headed-arm-worker.sh [--dry-run] [--headless] [--code-mode] [--fleet <manifest>] [--ignore-denials] [--no-prior-art-check] [--lane native|claudex|openrouter|deepseek] (--profile <name[,name...]> | --no-profile) [--relay] [--judge] [--consult] [--rm-release <R>] [--chief <name>] [--rewrite-chief] [--context-guard compact|handoff|none] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model]" >&2
+    echo "usage: headed-arm-worker.sh [--dry-run] [--headless] [--code-mode] [--brake-off] [--fleet <manifest>] [--ignore-denials] [--no-prior-art-check] [--lane native|claudex|openrouter|deepseek] (--profile <name[,name...]> | --no-profile) [--relay] [--judge] [--consult] [--rm-release <R>] [--chief <name>] [--rewrite-chief] [--context-guard compact|handoff|none] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model]" >&2
     echo "  --rewrite-chief: a brief that names another chief than --chief / HIMMEL_CONSOLE_NAME is refused; with this flag an unrun brief's chief name and RETASK nonce are rewritten in place to the launching chief instead" >&2
     echo "  --code-mode: opt this one worker into Claude Code's experimental Code Mode (CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 for its claude only); a plain native --profile worker only, and it runs without Remote Control, which Code Mode cannot share a session with" >&2
     echo "  --context-guard: the worker context guard (default none = off, except a Sonnet launch on a profile that sets one: worker-impl hands off, worker-eval compacts); see docs/internals/worker-context-guard.md" >&2
+    echo "  --brake-off: the bypass daemon's go-code lift of the hourly spending brake for this one launch; a headed, native-lane --profile worker-impl launch from an environment with no Claude Code marker only" >&2
 }
 
 # _worker_line_has NAME - true when HEADED_ARM_LAUNCHER_ENV_LINES already carries a NAME= line.
@@ -579,9 +589,13 @@ CHIEF_FLAG=""
 # (the flag wins), or a profile sets one for a native-lane claude-sonnet-5 launch.
 CONTEXT_GUARD="${HIMMEL_WORKER_SESSION_CONTEXT_MODE:-}"
 FLEET_MANIFEST=""
+BRAKE_OFF=0
+unset HEADED_ARM_BRAKE_OFF
+worker_env_drop_token HEADED_ARM_BRAKE_OFF
 while :; do
     case "${1:-}" in
         --dry-run) DRY_RUN=1; shift ;;
+        --brake-off) BRAKE_OFF=1; shift ;;
         --relay) RELAY=1; shift ;;
         --rewrite-chief) REWRITE_CHIEF=1; shift ;;
         --judge) JUDGE=1; shift ;;
@@ -645,6 +659,25 @@ while :; do
         *) break ;;
     esac
 done
+
+if [ "$BRAKE_OFF" -eq 1 ]; then
+    _bo_why=''
+    if [ "$JUDGE" -ne 0 ]; then _bo_why='--judge'
+    elif [ "$CONSULT" -ne 0 ]; then _bo_why='--consult'
+    elif [ "$RELAY" -ne 0 ]; then _bo_why='--relay'
+    elif [ "$HEADLESS" -ne 0 ]; then _bo_why='--headless'
+    elif [ "$LANE" != native ]; then _bo_why="the lane is $LANE, not native"
+    elif [ "$NO_PROFILE" -ne 0 ] || [ "$PROFILE" != worker-impl ]; then _bo_why="the profile is ${PROFILE:-<none>}, not worker-impl"
+    elif [ ! -r "/proc/$$/environ" ]; then _bo_why="cannot read /proc/$$/environ"
+    elif _csg_has_marker "/proc/$$/environ"; then _bo_why='the launching environment carries a Claude Code marker'
+    fi
+    if [ -n "$_bo_why" ]; then
+        echo "headed-arm-worker: brake-off refused: $_bo_why (the hourly-brake lift is the bypass daemon's headed, native-lane --profile worker-impl launch only)" >&2
+        _launch_refusal_note brake-off "brake-off refused: $_bo_why"
+        exit 2
+    fi
+    unset -v _bo_why
+fi
 
 # --relay: forces the chief-relay plugin profile - a relay is
 # plugin-less by design, so any other --profile (flag or WORKER_SESSION_PROFILE) is a
@@ -3338,6 +3371,9 @@ EOF_WORKER_DRY_LINES
         printf 'headed-arm-worker: headless=1 launch=%s --bg --permission-mode auto (env merged into %s at launch)\n' \
             "$HEADED_ARM_LAUNCHER" "$PROFILE_SETTINGS"
     fi
+    if [ "$BRAKE_OFF" -eq 1 ]; then
+        printf 'headed-arm-worker: brake=off\n'
+    fi
     exit 0
 fi
 
@@ -3535,9 +3571,17 @@ if [ -f "$BANK_PREFLIGHT" ]; then
     # The preflight's stderr is read once (a duplicate-reservation refusal is worded apart from the fleet cap below),
     # then appended to the log as before.
     _pf_err="$(mktemp "${TMPDIR:-/tmp}/headed-arm-worker-pf.XXXXXX" 2>/dev/null)" || _pf_err=""  # swallow-ok: without it the stderr goes to the log and a duplicate reads as the cap, as before
-    preflight_token="$(CADENCE_USAGE_WORKER="$NAME" CADENCE_USAGE_LANE="$LANE_BANK_GATE" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_CALLER_PID="$$" FLEET_RESERVE_TTL="$_arm_fleet_ttl" bash "$BANK_PREFLIGHT" 2>>"${_pf_err:-$LOG}")"
-    _pf_dup=0 _pf_why="" _pf_paused=0
+    _pf_lift=(env)
+    if [ "$BRAKE_OFF" -eq 1 ]; then
+        fleet_brake_lift_env
+        _pf_lift=("${FLEET_BRAKE_LIFT_ENV[@]}")
+        echo "$(date +%F_%T) headed-arm-worker: hourly spending brake off for this launch ($NAME, go-code route)" >> "$LOG"
+    fi
+    preflight_token="$("${_pf_lift[@]}" CADENCE_USAGE_WORKER="$NAME" CADENCE_USAGE_LANE="$LANE_BANK_GATE" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_CALLER_PID="$$" FLEET_RESERVE_TTL="$_arm_fleet_ttl" bash "$BANK_PREFLIGHT" 2>>"${_pf_err:-$LOG}")"
+    _pf_rc=$?
+    _pf_dup=0 _pf_why="" _pf_paused=0 _pf_last=""
     if [ -n "$_pf_err" ]; then
+        _pf_last="$(tail -n 1 "$_pf_err" 2>/dev/null)"  # swallow-ok: an unread line leaves the refusal its generic text
         cat "$_pf_err" >> "$LOG" 2>/dev/null  # swallow-ok: a log that cannot be appended to is not a reason to stop the launch
         grep -q 'refusing as a duplicate declared launch' "$_pf_err" 2>/dev/null && _pf_dup=1
         grep -Eq '^fleet-runtime: fleet-paused: fleet-paused( |$)' "$_pf_err" 2>/dev/null && _pf_paused=1
@@ -3545,6 +3589,12 @@ if [ -f "$BANK_PREFLIGHT" ]; then
             _pf_why="$(grep -E '^fleet-runtime: fleet-paused:|^bank-preflight: .*(refusing|fleet-paused|could not acquire)' "$_pf_err" | awk '{ printf "%s%s", sep, $0; sep = "; " }')"
         fi
         rm -f "$_pf_err"
+    fi
+    if [ "$_pf_rc" -eq 96 ]; then
+        _release_fleet_reservation
+        _launch_refusal_note seam-guard "${_pf_last:-the seam guard refused the bank preflight (exit 96)}"
+        echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - the seam guard refused the bank preflight (exit 96), so no fleet admission or bank check ran" >> "$LOG"
+        exit 96
     fi
     if [ "$preflight_token" = SKIPPED-FLEET ]; then
         # NOT a reservation release here — usage-preflight.sh
@@ -3568,7 +3618,7 @@ if [ -f "$BANK_PREFLIGHT" ]; then
             echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - fleet admission refused, not the fleet cap: $_pf_why" >> "$LOG"
         else
             _launch_refusal_note fleet-cap
-            echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - fleet-size cap reached (bypass: FLEET_CAP_OK=1 in the LAUNCHING shell)" >> "$LOG"
+            echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - fleet-size cap reached (bypass: start the chief's claude session with FLEET_CAP_OK=1; from a plain shell outside any claude session the seam guard refuses it with exit 96)" >> "$LOG"
         fi
         exit 10
     fi
@@ -4068,7 +4118,9 @@ fi
 # A signal that landed before the child exists ends a readiness launch here, before the child starts.
 # The EXIT trap releases the lease.
 if [ "$READINESS" -eq 1 ] && [ "$_ha_sig_early" -eq 1 ]; then _launch_refusal_note signal; exit 143; fi
-"${HA_SH[@]}" -c 'export HEADED_ARM_CONTEXT_PID="$$"; exec "$@"' bash \
+_ha_env=()
+[ "$BRAKE_OFF" -ne 1 ] || _ha_env=(env HEADED_ARM_BRAKE_OFF=1)
+${_ha_env[@]+"${_ha_env[@]}"} "${HA_SH[@]}" -c 'export HEADED_ARM_CONTEXT_PID="$$"; exec "$@"' bash \
     "${HA_RUN[@]}" "$NAME" "$DOC" "$SIGNAL" "$DEADLINE" "$LOG" "$MODEL" "$CONTEXT" <&0 &
 _ha_child=$!
 # The child's status and typed word now govern lease cleanup. A signal that landed between the

@@ -28,11 +28,37 @@ fleet_launch_prepare() {
     fleet_launch_op check >/dev/null
 }
 
+FLEET_BRAKE_LIFT_OWN_MARKER=HIMMEL_CONSOLE_LEG
+
+fleet_brake_lift_env() {
+    FLEET_BRAKE_LIFT_ENV=(env -u "$FLEET_BRAKE_LIFT_OWN_MARKER" CADENCE_USAGE_BURST_CAP=off)
+}
+
+fleet_brake_hop_clean() {
+    local kv seen=1
+    local -a copy=()
+    declare -F _csg_has_marker >/dev/null && [ -n "${FLEET_BRAKE_LIFT_OWN_MARKER:-}" ] && [ -r "$1" ] || return 1
+    while IFS= read -r -d '' kv; do
+        case "$kv" in
+            "$FLEET_BRAKE_LIFT_OWN_MARKER"=*) ;;
+            *) copy+=("$kv"); [ "$kv" != HEADED_ARM_BRAKE_OFF=1 ] || seen=0 ;;
+        esac
+    done < "$1"
+    [ "$seen" -eq 0 ] || return 1
+    ! _csg_has_marker <(printf '%s\0' "${copy[@]}")
+}
+
 fleet_launch_commit() {
     [ "${FLEET_LAUNCH_MANAGED:-false}" = true ] || return 0
     local token
+    if [ "${1:-}" = --brake-off ]; then
+        fleet_brake_lift_env
+        token=$("${FLEET_BRAKE_LIFT_ENV[@]}" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_WORKER="$FLEET_LAUNCH_NAME" CADENCE_USAGE_CALLER_PID="$$" \
+            CADENCE_USAGE_RECHECK_ATTEMPT="$FLEET_LAUNCH_ATTEMPT" bash "$_FLEET_LAUNCH_LIB/usage-preflight.sh") || return 10
+    else
     token=$(CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_WORKER="$FLEET_LAUNCH_NAME" CADENCE_USAGE_CALLER_PID="$$" \
         CADENCE_USAGE_RECHECK_ATTEMPT="$FLEET_LAUNCH_ATTEMPT" bash "$_FLEET_LAUNCH_LIB/usage-preflight.sh") || return 10
+    fi
     case "$token" in PROCEED|BANK-STALE|BANK-UNKNOWN) ;; *) return 10 ;; esac
     fleet_launch_op commit >/dev/null
 }
