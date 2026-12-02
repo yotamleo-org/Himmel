@@ -28,12 +28,13 @@
 #      [desc-yaml-unchecked]); every row runs with CI unset except Y6.
 #  C1-C6 [ref-no-contents]: a reference file over 100 lines with no contents
 #      heading in its first 30 lines gets the advisory; allowlisted ones do not.
-#  P1-P6 [mo-no-codex-policy]: a folder under .agents/skills is manual-only
+#  P1-P8 [mo-no-codex-policy]: a folder under .agents/skills is manual-only
 #      when its own SKILL.md carries disable-model-invocation: true (P6: a copy
 #      shared under another name, unslop as unslop-prose) or an in-scope
 #      SKILL.md of its name does; it fails without its agents/openai.yaml and
 #      passes with it; a skill without the switch, or with no shared copy, is
-#      not flagged; the real tree is clean.
+#      not flagged; the real tree is clean. P7: a policy file that allows
+#      implicit invocation fails; P8: a one-file lint still reads the mirror.
 #
 # Exit: 0 all passed, 1 any failed. bash 3.2-safe.
 
@@ -1034,7 +1035,7 @@ assert_not_contains "C5: an allowlisted vendored reference is silent" "[ref-no-c
 
 assert_not_contains "C6: the real tree prints no [ref-no-contents]" "[ref-no-contents]" "$OUT9"
 
-printf '\nRows P1-P6: [mo-no-codex-policy]\n'
+printf '\nRows P1-P8: [mo-no-codex-policy]\n'
 
 PR="$TMP_ROOT/policyrepo"
 mkdir -p "$PR/.claude/skills/manual" "$PR/.claude/skills/auto" "$PR/.claude/skills/solo" \
@@ -1062,6 +1063,14 @@ printf 'policy:\n  allow_implicit_invocation: false\n' > "$PR/.agents/skills/uns
 OUTP4="$(cd "$PR" && bash "$LINT" 2>&1)"; ECP4=$?
 assert_not_contains "P4: shared copies with their policy files pass" "[mo-no-codex-policy]" "$OUTP4"
 if [ "$ECP4" -eq 0 ]; then pass "P4: exits 0"; else fail "P4: expected exit 0, got $ECP4" "$OUTP4"; fi
+
+printf 'policy:\n  allow_implicit_invocation: true\n' > "$PR/.agents/skills/unslop-prose/agents/openai.yaml"
+OUTP7="$(cd "$PR" && bash "$LINT" 2>&1)"; ECP7=$?
+assert_contains "P7: a policy file that allows implicit invocation is flagged" "[mo-no-codex-policy] .agents/skills/unslop-prose " "$OUTP7"
+if [ "$ECP7" -eq 1 ]; then pass "P7: exits 1"; else fail "P7: expected exit 1, got $ECP7" "$OUTP7"; fi
+OUTP8="$(cd "$PR" && bash "$LINT" .claude/skills/auto/SKILL.md 2>&1)"; ECP8=$?
+assert_contains "P8: a lint of one unrelated file still reads the copy's own switch" "[mo-no-codex-policy] .agents/skills/unslop-prose " "$OUTP8"
+if [ "$ECP8" -eq 1 ]; then pass "P8: exits 1"; else fail "P8: expected exit 1, got $ECP8" "$OUTP8"; fi
 
 assert_not_contains "P5: the real tree prints no [mo-no-codex-policy]" "[mo-no-codex-policy]" "$OUT9"
 

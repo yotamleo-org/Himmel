@@ -25,7 +25,7 @@
 # mirror), the bench-scorecard test fixture, and any externally-sourced
 # marketplace skill not vendored in this repo. The [mo-no-codex-policy] row
 # alone reads the mirror: its folder names, each folder's SKILL.md
-# frontmatter switch, and whether its agents/openai.yaml exists.
+# frontmatter switch, and its agents/openai.yaml policy line.
 #
 # Usage:
 #   bash scripts/lint/skill-lint.sh              # scan the full in-scope tree
@@ -57,12 +57,13 @@
 #                     to its own name. Exit 1.
 #   [mo-no-codex-policy]
 #                     a folder under .agents/skills is a manual-only skill's
-#                     shared copy (an in-scope SKILL.md of its name carries
-#                     `disable-model-invocation: true`, or, on a full-tree
-#                     scan, the copy's own SKILL.md does) and has no
-#                     agents/openai.yaml. That switch is Claude Code's alone;
-#                     Codex needs `policy: allow_implicit_invocation: false`
-#                     in that file or it may start the skill itself. Exit 1.
+#                     shared copy (a scanned SKILL.md of its name carries
+#                     `disable-model-invocation: true`, or the copy's own
+#                     SKILL.md does) and has no agents/openai.yaml setting
+#                     `allow_implicit_invocation: false` under `policy:`.
+#                     Every mode reads every mirror folder. The Claude
+#                     switch works only in Claude Code; without the policy
+#                     file Codex may start the skill itself. Exit 1.
 #
 #   [desc-truncated]  a plain `description:` reads shorter as YAML than it is
 #                     written (a ` #` starts a YAML comment, so the model sees
@@ -220,6 +221,15 @@ _is_manual_only() {
         NR==1 && /^---[[:space:]]*$/ { in_fm=1; next }
         in_fm && /^---[[:space:]]*$/ { exit }
         in_fm && /^disable-model-invocation:[[:space:]]*["'"'"']?true["'"'"']?[[:space:]]*$/ { found=1; exit }
+        END { exit !found }
+    ' "$1"
+}
+
+_policy_off() {
+    awk '
+        /^policy:[[:space:]]*$/ { in_p=1; next }
+        /^[^[:space:]#]/ { in_p=0 }
+        in_p && /^[[:space:]]+allow_implicit_invocation:[[:space:]]*false[[:space:]]*$/ { found=1 }
         END { exit !found }
     ' "$1"
 }
@@ -524,13 +534,12 @@ for _md in "$_root"/.agents/skills/*/; do
     _mn="$(basename "$_md")"
     _mo=0
     case "$MO_NAMES" in *$'\n'"$_mn"$'\n'*) _mo=1 ;; esac
-    if [ "$_mo" -eq 0 ] && [ "$STAGED" -eq 0 ] && [ "$EXPLICIT" -eq 0 ] && [ -z "$CHANGED" ] \
-        && [ -f "$_md/SKILL.md" ] && _is_manual_only "$_md/SKILL.md"; then
+    if [ "$_mo" -eq 0 ] && [ -f "$_md/SKILL.md" ] && _is_manual_only "$_md/SKILL.md"; then
         _mo=1
     fi
     [ "$_mo" -eq 1 ] || continue
-    [ -f "$_md/agents/openai.yaml" ] && continue
-    printf 'skill-lint: [mo-no-codex-policy] .agents/skills/%s has no agents/openai.yaml — add one holding policy: allow_implicit_invocation: false, so Codex runs it only on request\n' "$_mn"
+    [ -f "$_md/agents/openai.yaml" ] && _policy_off "$_md/agents/openai.yaml" && continue
+    printf 'skill-lint: [mo-no-codex-policy] .agents/skills/%s has no agents/openai.yaml setting policy: allow_implicit_invocation: false — add it, so Codex runs it only on request\n' "$_mn"
     ISSUE_FILES=$((ISSUE_FILES + 1))
 done
 
