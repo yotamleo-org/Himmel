@@ -626,38 +626,38 @@ contains "34k the refusal names the asked effort" "$out34k" "asked effort=high"
 contains "34k the refusal names the effective effort" "$out34k" "would run effort=medium"
 
 dry_inherited() { env -u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME WORKER_SESSION_REPO="$guarded_repo" "$@" 2>&1; }
-rc=0; out34q="$(dry_inherited HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" CLAUDE_CODE_EFFORT_LEVEL=high bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34q1 "$doc_tier_opus" /tmp/nosig 99999999999 "$tmp/leg34q1.log" claude-opus-5-5)" || rc=$?
+rc=0; out34q="$(dry_inherited HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" CLAUDE_CODE_EFFORT_LEVEL=high bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34q1 "$doc_tier_opus" "$tmp/nosig" 99999999999 "$tmp/leg34q1.log" claude-opus-5-5)" || rc=$?
 check "34q R1 inherited high, lane opus medium: dry run exits 0" "$rc" "0"
 contains "34q R1 inherited high, lane opus medium: the flag is the lane's medium" "$(printf '%s\n' "$out34q" | grep '^headed-arm-worker: lane=')" "WORKER_SESSION_EFFORT_FLAG=medium"
 contains "34q R1 inherited high, lane opus medium: the source is the lane row" "$out34q" "headed-arm-worker: effort=medium source=lanes.json"
 contains "34q R1 inherited high: the dropped value is reported" "$out34q" "headed-arm-worker: ignored an inherited effort (CLAUDE_CODE_EFFORT_LEVEL, value high); effort=medium source=lanes.json"
-rc=0; out34q="$(dry_inherited HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" CLAUDE_CODE_EFFORT_LEVEL=medium WORKER_SESSION_EFFORT=high bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34q2 "$doc_tier_opus" /tmp/nosig 99999999999 "$tmp/leg34q2.log" claude-opus-5-5)" || rc=$?
+rc=0; out34q="$(dry_inherited HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" CLAUDE_CODE_EFFORT_LEVEL=medium WORKER_SESSION_EFFORT=high bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34q2 "$doc_tier_opus" "$tmp/nosig" 99999999999 "$tmp/leg34q2.log" claude-opus-5-5)" || rc=$?
 check "34q R1b inherited medium, WORKER_SESSION_EFFORT=high: dry run exits 0" "$rc" "0"
 contains "34q R1b inherited medium, WORKER_SESSION_EFFORT=high: the flag is high" "$(printf '%s\n' "$out34q" | grep '^headed-arm-worker: lane=')" "WORKER_SESSION_EFFORT_FLAG=high"
 contains "34q R1b ... and the effort line names WORKER_SESSION_EFFORT" "$out34q" "headed-arm-worker: effort=high source=WORKER_SESSION_EFFORT"
 for role34q in judge consult rm; do
   case "$role34q" in
-    judge) flags34q=(--judge); doc34q="$doc_tier_judge"; repo34q="$guarded_repo"; pre34q=(-u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME); over34q="HIMMEL_CONSOLE_JUDGE_EFFORT=high"; want34q=high; src34q=judge ;;
-    consult) flags34q=(--consult --profile design-motion --chief PROJ-4014-chief); doc34q="$some_doc"; repo34q="$tmp/repo41c"; pre34q=(-u HIMMEL_POLICY_FOLLOWS_HOME); over34q="HIMMEL_CONSOLE_JUDGE_EFFORT=high"; want34q=high; src34q=consult ;;
-    rm) flags34q=(--profile release-manager --rm-release v1.1.3); doc34q="$doc_tier_rm"; repo34q="$guarded_repo"; pre34q=(-u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME); over34q="HIMMEL_RM_EFFORT=max"; want34q=max; src34q=release-manager ;;
+    judge) flags34q=(--judge); doc34q="$doc_tier_judge"; repo34q="$guarded_repo"; pre34q=(-u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME); env34q=(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture"); over34q="HIMMEL_CONSOLE_JUDGE_EFFORT=high"; want34q=high; src34q=judge ;;
+    consult) flags34q=(--consult --profile design-motion --chief PROJ-4014-chief); doc34q="$some_doc"; repo34q="$tmp/repo41c"; pre34q=(-u HIMMEL_POLICY_FOLLOWS_HOME); env34q=(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CONSULT_BWRAP_BIN=true CONSULT_SOCAT_BIN=true CONSULT_SETTINGS_HOME="$tmp/home34q" CONSULT_MANAGED_SETTINGS="$tmp/home34q/managed-none.json" CLAUDE_CONFIG_DIR="$tmp/home34q/config"); over34q="HIMMEL_CONSOLE_JUDGE_EFFORT=high"; want34q=high; src34q=consult ;;
+    rm) flags34q=(--profile release-manager --rm-release v1.1.3); doc34q="$doc_tier_rm"; repo34q="$guarded_repo"; pre34q=(-u UNGUARDED_LAUNCH_OK -u HIMMEL_POLICY_FOLLOWS_HOME); env34q=(HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture"); over34q="HIMMEL_RM_EFFORT=max"; want34q=max; src34q=release-manager ;;
   esac
-  mkdir -p "$tmp/repo41c"
+  mkdir -p "$tmp/repo41c" "$tmp/home34q"
   rc=0
-  out34q="$(env "${pre34q[@]}" -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT -u HIMMEL_RM_EFFORT WORKER_SESSION_REPO="$repo34q" HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL=low bash "$SCRIPT" --dry-run "${flags34q[@]}" PROJ-9999-leg "$doc34q" /tmp/nosig 99999999999 "$tmp/leg34q-$role34q.log" 2>&1)" || rc=$?
+  out34q="$(env "${pre34q[@]}" -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT -u HIMMEL_RM_EFFORT WORKER_SESSION_REPO="$repo34q" "${env34q[@]}" CLAUDE_CODE_EFFORT_LEVEL=low bash "$SCRIPT" --dry-run "${flags34q[@]}" PROJ-9999-leg "$doc34q" "$tmp/nosig" 99999999999 "$tmp/leg34q-$role34q.log" 2>&1)" || rc=$?
   check "34q R1c --$role34q, inherited low: dry run exits 0" "$rc" "0"
   contains "34q R1c --$role34q, inherited low: the role default medium wins" "$(printf '%s\n' "$out34q" | grep '^headed-arm-worker: lane=')" "WORKER_SESSION_EFFORT_FLAG=medium"
   contains "34q R1c --$role34q, inherited low: the source is the role" "$out34q" "headed-arm-worker: effort=medium source=$src34q"
   not_contains "34q R1c --$role34q, inherited low: a role launch reports no dropped value" "$out34q" "ignored an inherited effort"
   rc=0
-  out34q="$(env "${pre34q[@]}" -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT -u HIMMEL_RM_EFFORT WORKER_SESSION_REPO="$repo34q" HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL=low "$over34q" bash "$SCRIPT" --dry-run "${flags34q[@]}" PROJ-9999-leg "$doc34q" /tmp/nosig 99999999999 "$tmp/leg34q-$role34q.log" 2>&1)" || rc=$?
+  out34q="$(env "${pre34q[@]}" -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT -u HIMMEL_RM_EFFORT WORKER_SESSION_REPO="$repo34q" "${env34q[@]}" CLAUDE_CODE_EFFORT_LEVEL=low "$over34q" bash "$SCRIPT" --dry-run "${flags34q[@]}" PROJ-9999-leg "$doc34q" "$tmp/nosig" 99999999999 "$tmp/leg34q-$role34q.log" 2>&1)" || rc=$?
   check "34q R1c --$role34q, inherited low, $over34q: dry run exits 0" "$rc" "0"
   contains "34q R1c --$role34q, $over34q: the role override wins over the lane row" "$out34q" "headed-arm-worker: effort=$want34q source=$src34q"
   rc=0
-  out34q="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT -u HIMMEL_RM_EFFORT WORKER_SESSION_REPO="$repo34q" HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL='' WORKER_SESSION_EFFORT=high bash "$SCRIPT" --dry-run "${flags34q[@]}" PROJ-9999-leg "$doc34q" /tmp/nosig 99999999999 "$tmp/leg34q-$role34q.log" 2>&1)" || rc=$?
+  out34q="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT -u HIMMEL_RM_EFFORT WORKER_SESSION_REPO="$repo34q" "${env34q[@]}" CLAUDE_CODE_EFFORT_LEVEL='' WORKER_SESSION_EFFORT=high bash "$SCRIPT" --dry-run "${flags34q[@]}" PROJ-9999-leg "$doc34q" "$tmp/nosig" 99999999999 "$tmp/leg34q-$role34q.log" 2>&1)" || rc=$?
   check "34q R1e --$role34q, WORKER_SESSION_EFFORT=high: not refused (exit 0)" "$rc" "0"
   contains "34q R1e --$role34q, WORKER_SESSION_EFFORT=high: runs at the role effort" "$out34q" "headed-arm-worker: effort=medium"
 done
-rc=0; out34q="$(dry_inherited HEADED_ARM_LAUNCHER_ENV=CLAUDE_CODE_EFFORT_LEVEL=high HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" CLAUDE_CODE_EFFORT_LEVEL=low bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34q4 "$doc_tier_opus" /tmp/nosig 99999999999 "$tmp/leg34q4.log" claude-opus-5-5)" || rc=$?
+rc=0; out34q="$(dry_inherited HEADED_ARM_LAUNCHER_ENV=CLAUDE_CODE_EFFORT_LEVEL=high HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture_med" CLAUDE_CODE_EFFORT_LEVEL=low bash "$SCRIPT" --dry-run --no-profile PROJ-9999-worker-34q4 "$doc_tier_opus" "$tmp/nosig" 99999999999 "$tmp/leg34q4.log" claude-opus-5-5)" || rc=$?
 rc34q4="$rc"; out34q4="$out34q"
 check "34q R1d launcher token high, inherited low: dry run exits 0" "$rc34q4" "0"
 contains "34q R1d launcher token high, inherited low: the token wins" "$out34q4" "headed-arm-worker: effort=high source=HEADED_ARM_LAUNCHER_ENV"
@@ -666,10 +666,10 @@ mutrole="$tmp/mutate-role"; mk_launcher_tree "$mutrole"
 mutate_launcher "$mutrole" -e 's/ && \[ "\$EFFORT_SOURCE" != "consult" \] && \[ "\$EFFORT_SOURCE" != "judge" \] && \[ "\$EFFORT_SOURCE" != "release-manager" \]//'
 mutrole_script="$mutrole/scripts/handover/chief-kit/headed-arm-worker.sh"
 check "34q R1e control: the mutant drops the role exemption in exactly one line" "$(diff "$SCRIPT" "$mutrole_script" | grep -c '^>')" "1"
-rc=0; out34q="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL='' WORKER_SESSION_EFFORT=high bash "$mutrole_script" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" /tmp/nosig 99999999999 "$tmp/leg34q-mut.log" 2>&1)" || rc=$?
+rc=0; out34q="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK -u HIMMEL_CONSOLE_JUDGE_EFFORT HEADED_ARM_WORKER_LANES_JSON="$lanes_fixture" CLAUDE_CODE_EFFORT_LEVEL='' WORKER_SESSION_EFFORT=high bash "$mutrole_script" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/leg34q-mut.log" 2>&1)" || rc=$?
 check "34q R1e control: without the role exemption a --judge launch with WORKER_SESSION_EFFORT=high is refused (exit 2)" "$rc" "2"
 contains "34q R1e control: the refusal is the asked-versus-effective one" "$out34q" "refusing launch: asked effort=high (WORKER_SESSION_EFFORT) but the worker would run effort=medium (source=judge)"
-rc=0; out34q="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HEADED_ARM_LAUNCHER_ENV=CLAUDE_CODE_EFFORT_LEVEL= HIMMEL_CONSOLE_JUDGE_EFFORT=banana CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" /tmp/nosig 99999999999 "$tmp/leg34q-badrole.log" 2>&1)" || rc=$?
+rc=0; out34q="$(env -u IMPL_GUARD_OK -u INLINE_IMPL_OK HEADED_ARM_LAUNCHER_ENV=CLAUDE_CODE_EFFORT_LEVEL= HIMMEL_CONSOLE_JUDGE_EFFORT=banana CLAUDE_CODE_EFFORT_LEVEL='' bash "$SCRIPT" --dry-run --judge PROJ-9999-leg "$doc_tier_judge" "$tmp/nosig" 99999999999 "$tmp/leg34q-badrole.log" 2>&1)" || rc=$?
 check "34q an invalid role override with an empty launcher token: dry run exits 0" "$rc" "0"
 contains "34q an invalid role override keeps the caller-preset empty token for the worker" "$(printf '%s\n' "$out34q" | grep '^headed-arm-worker: lane=')" "CLAUDE_CODE_EFFORT_LEVEL= "
 
