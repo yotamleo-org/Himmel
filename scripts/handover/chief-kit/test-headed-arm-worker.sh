@@ -2267,11 +2267,14 @@ HEADED_ARM_WORKER_TARGET="$HEADED_ARM" \
 HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
 KONSOLE_CMD="$d17root/konsole" PGREP_CMD="$d17root/pgrep" \
 WORKER_SESSION_REPO="$tmp/repo17root" HEADED_ARM_LOCK_DIR="$d17root/locks" HEADED_ARM_PROC="$d17root/proc" \
-  bash "$SCRIPT" --profile worker-impl "PROJ-3333-atroot" "$root_doc" "$d17root/signal-never" "$PAST" "$d17root/log" "claude-sonnet-5" >/dev/null 2>&1 || rc=$?
+  bash "$SCRIPT" --profile worker-impl "PROJ-3333-atroot" "$root_doc" "$d17root/signal-never" "$PAST" "$d17root/log" "claude-sonnet-5" >/dev/null 2>"$d17root/stderr" || rc=$?
 wait_record "$d17root" || true
 check "full launch --profile (doc directly at handover root): exit 0, no longer refused" "$rc" "0"
 check "full launch --profile (doc directly at handover root): additionalDirectories not granted" \
   "$(jq -c '.permissions.additionalDirectories // "none"' "$d17root/PROJ-3333-atroot.leg-settings.json" 2>/dev/null)" '"none"'
+err17root="$(cat "$d17root/stderr" 2>/dev/null)"
+contains "full launch --profile (doc directly at handover root): the skip line is printed" "$err17root" "skipping additionalDirectories grant"
+not_contains "full launch --profile (doc directly at handover root): the skip line quotes no HANDOVER_DIR value" "$err17root" "HANDOVER_DIR='"
 
 # a doc directory that is a
 # strict ANCESTOR of the handover root (not merely equal to it) must also
@@ -2391,6 +2394,48 @@ wait_record "$d17nohandover" || true
 check "full launch --profile (HANDOVER_DIR unset): exit 0, launch still succeeds" "$rc" "0"
 check "full launch --profile (HANDOVER_DIR unset): additionalDirectories not granted" \
   "$(jq -c '.permissions.additionalDirectories // "none"' "$d17nohandover/PROJ-3333-nohandover.leg-settings.json" 2>/dev/null)" '"none"'
+
+ph17="PLACEHOLDER-NOT-A-DIR"
+rc=0; out17ph="$(HANDOVER_DIR="$tmp/$ph17" bash "$SCRIPT" --dry-run --profile worker-impl PROJ-9999-ph17a some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17a.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--profile, HANDOVER_DIR not a directory: exit 2" "$rc" "2"
+contains "--profile, HANDOVER_DIR not a directory: names the key" "$out17ph" "HANDOVER_DIR is set but is not a directory"
+not_contains "--profile, HANDOVER_DIR not a directory: prints no value" "$out17ph" "$ph17"
+
+rc=0; out17ph="$(HANDOVER_DIR="$tmp/$ph17" bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17c some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17c.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--dry-run, HANDOVER_DIR not a directory: exit 0" "$rc" "0"
+contains "--dry-run, HANDOVER_DIR not a directory: the env line shows the stand-in" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: env ')" "HANDOVER_DIR=<not-a-directory>"
+contains "--dry-run, HANDOVER_DIR not a directory: launcher-env= shows the stand-in" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: lane=')" "HANDOVER_DIR=<not-a-directory>"
+not_contains "--dry-run, HANDOVER_DIR not a directory: prints no value" "$out17ph" "$ph17"
+
+rc=0; out17ph="$(HANDOVER_DIR="$tmp/$ph17 x" HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17d some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17d.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--dry-run Darwin, spaced HANDOVER_DIR not a directory: exit 0" "$rc" "0"
+contains "--dry-run Darwin, spaced HANDOVER_DIR not a directory: launcher-env-line shows the stand-in" "$out17ph" "launcher-env-line: HANDOVER_DIR=<not-a-directory>"
+not_contains "--dry-run Darwin, spaced HANDOVER_DIR not a directory: prints no value" "$out17ph" "$ph17"
+
+rc=0; out17ph="$(HEADED_ARM_LAUNCHER_ENV="HANDOVER_DIR=$tmp/$ph17" bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17e some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17e.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--dry-run, caller token HANDOVER_DIR not a directory: exit 0" "$rc" "0"
+contains "--dry-run, caller token HANDOVER_DIR not a directory: launcher-env= shows the stand-in" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: lane=')" "HANDOVER_DIR=<not-a-directory>"
+not_contains "--dry-run, caller token HANDOVER_DIR not a directory: prints no value" "$out17ph" "$ph17"
+stub17e="$tmp/stub17e.sh"
+# shellcheck disable=SC2016
+printf '%s\n' '#!/usr/bin/env bash' 'printf "%s" "${HEADED_ARM_LAUNCHER_ENV-UNSET}" > "$STUB17E_OUT"' 'exit 0' > "$stub17e"
+chmod 755 "$stub17e"
+rc=0
+HEADED_ARM_LAUNCHER_ENV="HANDOVER_DIR=$tmp/$ph17" STUB17E_OUT="$tmp/out17e" HEADED_ARM_WORKER_TARGET="$stub17e" \
+HEADED_ARM_WORKER_PREFLIGHT="$PROCEED_PREFLIGHT" \
+  bash "$SCRIPT" --no-profile PROJ-9999-ph17e "$some_doc" "$tmp/sig17e" 99999999999 "$tmp/ph17e.log" claude-sonnet-5 >/dev/null 2>&1 || rc=$?
+check "launch, caller token HANDOVER_DIR not a directory: exit 0" "$rc" "0"
+contains "launch, caller token HANDOVER_DIR not a directory: the exported list keeps the token" "$(cat "$tmp/out17e" 2>/dev/null)" "HANDOVER_DIR=$tmp/$ph17"
+
+rc=0; out17ph="$(HANDOVER_DIR="$tmp/$ph17"$'\t'x HEADED_ARM_UNAME=Darwin bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17f some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17f.log" claude-sonnet-5 2>&1)" || rc=$?
+check "Darwin, HANDOVER_DIR with a tab: exit 12" "$rc" "12"
+contains "Darwin, HANDOVER_DIR with a tab: names the key" "$out17ph" "refusing to propagate HANDOVER_DIR"
+not_contains "Darwin, HANDOVER_DIR with a tab: prints no value" "$out17ph" "$ph17"
+
+rc=0; out17ph="$(bash "$SCRIPT" --dry-run --no-profile PROJ-9999-ph17g some/doc.md "$tmp/nosig" 99999999999 "$tmp/ph17g.log" claude-sonnet-5 2>&1)" || rc=$?
+check "--dry-run, good HANDOVER_DIR: exit 0" "$rc" "0"
+contains "--dry-run, good HANDOVER_DIR: the env line shows the root" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: env ')" "HANDOVER_DIR=$HANDOVER_DIR "
+contains "--dry-run, good HANDOVER_DIR: launcher-env= shows the root" "$(printf '%s\n' "$out17ph" | grep '^headed-arm-worker: lane=')" "HANDOVER_DIR=$HANDOVER_DIR"
 
 # The relay half of a split chief is not a worker that works in a worktree:
 # its settings get no deny.
