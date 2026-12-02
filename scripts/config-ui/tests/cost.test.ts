@@ -476,6 +476,32 @@ test("cost route: launches older than the ledger are baseline and show the pin a
   expect(buildRouteSection(runs, [], old).lines[0]).toMatchObject({ id: "baseline:brief-drafter", baseline: true });
 });
 
+test("cost route: Opus T3 threads are counted per stated kind and per launching session, and a T3 launch with no route is counted (N4)", () => {
+  const t3 = (o: Partial<LedgerRow>): LedgerRow => lrow({
+    event: "t3-launch", route_id: undefined, rule: undefined, session: "chief-a", outcome: "allowed", asked: { kind: "design", model: "claude-opus-5-5", effort: "high" }, ...o,
+  });
+  const ledger = [
+    ...LEDGER, t3({}), t3({}), t3({ session: "chief-b" }), t3({ asked: { kind: "audit", model: "claude-opus-5-5" } }),
+    t3({ asked: { kind: "build", model: "claude-sonnet-5-5" } }), t3({ outcome: "refused" }),
+    t3({ outcome: "bypass", asked: { kind: "build", model: "claude-opus-5-5" } }), t3({ outcome: "unchecked", asked: { model: "opus" } }),
+    t3({ time: "2026-10-01T10:00:00.000Z" }),
+  ];
+  const s = buildRouteSection([call({})], ledger, DAY);
+  expect(s.t3Opus).toEqual([
+    { kind: "design", session: "chief-a", threads: 2 },
+    { kind: "audit", session: "chief-a", threads: 1 },
+    { kind: "build", session: "chief-a", threads: 1 },
+    { kind: "design", session: "chief-b", threads: 1 },
+    { kind: "none", session: "chief-a", threads: 1 },
+  ]);
+  expect(s.t3NoRoute).toBe(2);
+  expect(buildRouteSection([call({})], LEDGER, DAY)).toMatchObject({ t3Opus: [], t3NoRoute: 0 });
+  const html = renderCost({ ...buildCostModel([], DAY), route: s } as never, { open: [] });
+  expect(html).toContain("Opus T3 threads");
+  expect(html).toMatch(/<td>design<\/td><td>chief-a<\/td><td class="n">2<\/td>/);
+  expect(html).toContain("2 T3 launches with no route");
+});
+
 test("cost route: a day with no route rows is nodata", () => {
   expect(buildRouteSection([call({})], LEDGER, "2026-10-01")).toMatchObject({ state: "nodata", lines: [], launches: 0 });
 });
