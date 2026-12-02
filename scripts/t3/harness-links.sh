@@ -7,6 +7,8 @@
 #              foreign files/links (KEPT), removing own Antigravity link when skill count exceeds
 #              SPARE or own registry-target Claude link when dangling, and leaving unapproved
 #              Claude user skills untouched with NEEDS-APPROVAL (C122-user-scope warns if linked).
+#              A name on the list's agentsOnlySkills reaches only the harnesses that link the whole
+#              ~/.agents/skills dir; Claude neither links it nor reports it.
 #              Prints "(no change)" when nothing changed.
 #   --check    print OK, INFO (not set up) or WARN lines per harness; exit 0 when every set-up
 #              harness is linked, KEPT (non-dangling) or has no ~/.agents/skills source, 1 when a
@@ -307,9 +309,19 @@ jq -es '
     length == 1 and (.[0] |
         type == "object"
         and (.skills | type == "array")
-        and all(.skills[]; type == "string" and ((explode | any(. < 32 or . == 127)) | not) and test("\\A[A-Za-z0-9._-]+\\z")))
+        and all(.skills[]; type == "string" and ((explode | any(. < 32 or . == 127)) | not) and test("\\A[A-Za-z0-9._-]+\\z"))
+        and ((has("agentsOnlySkills") | not) or (.agentsOnlySkills | type == "array"))
+        and all((.agentsOnlySkills // [])[]; type == "string" and ((explode | any(. < 32 or . == 127)) | not) and test("\\A[A-Za-z0-9._-]+\\z")))
 ' <<< "$APPROVED_JSON" >/dev/null 2>&1 || die 2 "malformed approved user scope file: $APPROVED_SCOPE"
 APPROVED_SKILLS="$(jq -r '.skills[]' <<< "$APPROVED_JSON")" || die 2 "cannot parse approved skills: $APPROVED_SCOPE"
+AGENTS_ONLY_SKILLS="$(jq -r '(.agentsOnlySkills // [])[]' <<< "$APPROVED_JSON")" || die 2 "cannot parse agents-only skills: $APPROVED_SCOPE"
+
+is_agents_only_skill() {
+    case $'\n'"$AGENTS_ONLY_SKILLS"$'\n' in
+        *$'\n'"$1"$'\n'*) return 0 ;;
+    esac
+    return 1
+}
 
 is_approved_skill() {
     case $'\n'"$APPROVED_SKILLS"$'\n' in
@@ -929,6 +941,7 @@ for idx in "${!HR_ID[@]}"; do
                 "$HOME/.claude/skills/"*)
                     cl_rel="${exp_link#"$HOME/.claude/skills/"}"
                     cl_top="${cl_rel%%/*}"
+                    is_agents_only_skill "$cl_top" && continue
                     if ! is_approved_skill "$cl_top"; then
                         case "$cl_seen_unapproved" in
                             *$'\n'"$cl_top"$'\n'*) ;;
@@ -966,6 +979,7 @@ for idx in "${!HR_ID[@]}"; do
         done
         if [ "${#SHARED_SKILL_ARR[@]}" -gt 0 ]; then
             for sname in "${SHARED_SKILL_ARR[@]}"; do
+                is_agents_only_skill "$sname" && continue
                 cl_link="$HOME/.claude/skills/$sname"
                 cl_target="$AGENTS_SKILLS/$sname"
                 if is_approved_skill "$sname"; then

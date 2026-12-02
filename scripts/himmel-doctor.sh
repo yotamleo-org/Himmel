@@ -6849,7 +6849,9 @@ check_c122_user_scope() {
         if [ "$dir" = "$CLAUDE_DIR_R" ]; then
             out="$(node "$filter" check "$dir/settings.json" "$REPO_ROOT" --skills "$dir/skills" 2>&1)" || { emit WARN C122-user-scope "$dir/settings.json could not be read: ${out%%$'\n'*}" "repair or remove the file"; return 0; }
         else
-            out="$(node "$filter" check "$dir/settings.json" "$REPO_ROOT" --no-hooks 2>&1)" || { emit WARN C122-user-scope "$dir/settings.json could not be read: ${out%%$'\n'*}" "re-run the lane launcher to reseed the profile"; return 0; }
+            local skills=()
+            [ "$dir" = "$home_r/.claude-graphify" ] || skills=(--skills "$dir/skills")
+            out="$(node "$filter" check "$dir/settings.json" "$REPO_ROOT" --no-hooks ${skills[@]+"${skills[@]}"} 2>&1)" || { emit WARN C122-user-scope "$dir/settings.json could not be read: ${out%%$'\n'*}" "re-run the lane launcher to reseed the profile"; return 0; }
         fi
         where="${dir/#$home_r/\~}"
         while IFS=$'\t' read -r kind item; do
@@ -6863,7 +6865,7 @@ EOF
     if [ "$n" -gt 0 ]; then
         [ "$n" -le 6 ] || bad="$bad; and $((n - 6)) more"
         emit WARN C122-user-scope "$n user-scope item(s) are not on scripts/lib/approved-user-scope.json: $bad" \
-            "remove each item from that settings.json or skills dir (a lane profile heals on the next launch of its launcher), or add it to scripts/lib/approved-user-scope.json in a PR if it is meant to stay"
+            "run bash $REPO_ROOT/scripts/setup/remove-user-scope-wide-rules.sh (it backs up first) for the wide rules decision 1912 removed; remove any other item from that settings.json or skills dir (a lane profile heals on the next launch of its launcher), or add it to scripts/lib/approved-user-scope.json in a PR if it is meant to stay"
         return 0
     fi
     emit OK C122-user-scope "user-scope hooks, allow rules, env and skills are all on scripts/lib/approved-user-scope.json"

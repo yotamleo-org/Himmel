@@ -3425,6 +3425,12 @@ mkdir -p "$c122_t/home/.claude-codex"
 printf '%s' '{"permissions":{"allow":["Bash(rtk *)"]}}' > "$c122_t/home/.claude-codex/settings.json"
 out="$(c122_run)"
 if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F '.claude-codex' && grepq "$out" -F 'Bash(rtk *)'; then pass "C122 lane profile allow -> WARN names the profile"; else fail "C122 profile -> $(printf '%s' "$out" | head -4)"; fi
+echo "== C122: a find-skills link in a lane profile skills dir -> WARN naming the profile =="
+printf '%s' '{}' > "$c122_t/home/.claude-codex/settings.json"
+mkdir -p "$c122_t/home/.agents/skills/find-skills" "$c122_t/home/.claude-codex/skills"
+ln -s "$c122_t/home/.agents/skills/find-skills" "$c122_t/home/.claude-codex/skills/find-skills"
+out="$(c122_run)"
+if grepq "$out" -F 'WARN C122-user-scope' && grepq "$out" -F '.claude-codex skill' && grepq "$out" -F 'find-skills'; then pass "C122 lane find-skills link -> WARN names the profile"; else fail "C122 lane skill -> $(printf '%s' "$out" | head -4)"; fi
 rm -rf "$c122_t"
 
 c123_t="$(mktemp -d "$SUITE_HOME/c123.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
