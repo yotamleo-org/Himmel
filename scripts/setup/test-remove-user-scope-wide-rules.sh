@@ -213,7 +213,8 @@ mkdir -p "$T/outside-codex" || exit 1
 mv "$H/.claude-codex/settings.json" "$T/outside-codex/settings.json" || exit 1
 mv "$H/.claude-codex" "$T/codex-moved" || exit 1
 ln -s "$T/outside-codex" "$H/.claude-codex" || exit 1
-outside_before="$(cksum < "$T/outside-codex/settings.json")"
+outside_before="$(cksum < "$T/outside-codex/settings.json")" || exit 1
+[ -n "$outside_before" ] || exit 1
 before="$(snapshot)"
 run
 check "I4 a settings file that resolves outside HOME exits 2" "$RC" 2

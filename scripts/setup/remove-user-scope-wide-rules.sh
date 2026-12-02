@@ -20,6 +20,7 @@ set -u
 die() { printf 'remove-user-scope-wide-rules: %s\n' "$2" >&2; exit "$1"; }
 hash_of() {
     local real
+    [ ! -L "$1" ] || { printf 'remove-user-scope-wide-rules: %s is a symlink\n' "$1" >&2; return 1; }
     real="$(cd "${1%/*}" 2>/dev/null && pwd -P)/${1##*/}" || return 1
     case "$real" in "$H_REAL"/*) ;; *) printf 'remove-user-scope-wide-rules: %s resolves outside %s\n' "$1" "$H" >&2; return 1 ;; esac
     if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$real"; else shasum -a 256 < "$real"; fi
