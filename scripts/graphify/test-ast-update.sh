@@ -938,10 +938,10 @@ PY
 STUB
 chmod +x "$BIN31/graphify"
 out31=$( PATH="$BIN31:$PATH" bash "$SCRIPT" "$CORPUS31" 2>&1 ); rc31=$?
-nodes31=$(python3 -c 'import json,sys;g=json.load(open(sys.argv[1]));print(" ".join("%s:%s:%s" % (n["id"], n.get("_origin"), "stamped" if n.get("_restored") else "plain") for n in sorted(g["nodes"], key=lambda n: n["id"])), len(g["links"]))' "$OUT31/graph.json")
+nodes31=$(python3 -c 'import json,sys;g=json.load(open(sys.argv[1]));print(" ".join("%s:%s:%s" % (n["id"], n.get("_origin"), "stamped" if n.get("_restored") else "plain") for n in sorted(g["nodes"], key=lambda n: n["id"])), " ".join("%s>%s:%s:%s" % (e["source"], e["target"], e.get("_origin"), e.get("relation")) for e in g["links"]))' "$OUT31/graph.json")
 [ "$rc31" -eq 0 ] && ! grep -q "provenance field" <<<"$out31" \
   && pass "T31 the run exits 0 and graphify does not refuse" || fail "T31 (rc=$rc31): $out31"
-[ "$nodes31" = "a1:ast:plain docs_setup_codex_hooks:ast:plain ref_other:semantic:stamped s_kept:semantic:plain 1" ] \
+[ "$nodes31" = "a1:ast:plain docs_setup_codex_hooks:ast:plain ref_other:semantic:stamped s_kept:semantic:plain a1>docs_setup_codex_hooks:semantic:references" ] \
   && pass "T31 the AST twin stands with the stub's edge, the other stub comes back stamped, the plain semantic node is untouched" \
   || fail "T31 graph: $nodes31"
 grep -qF "set aside 0 restored semantic node(s) and 2 reference stub(s)" <<<"$out31" \
