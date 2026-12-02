@@ -157,7 +157,9 @@ wt_finish() {
     while [ "$i" -lt 150 ] && kill -0 "$wp" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
     if kill -0 "$wp" 2>/dev/null; then kill "$wp" 2>/dev/null; wait "$wp" 2>/dev/null; WT_OUT="$(cat "$WT/out")"; return 1; fi
     wait "$wp" 2>/dev/null
+    local rc=$?
     WT_OUT="$(cat "$WT/out")"
+    return "$rc"
 }
 wt_alive() { if kill -0 "$wp" 2>/dev/null; then echo yes; else echo no; fi; }
 wt_has() { case "$3" in *"$2"*) pass "$1" ;; *) fail "$1 (no '$2' in '$3')" ;; esac; }
@@ -184,6 +186,13 @@ if wt_finish; then
     wt_has 'RR3 control: the digest rides that wake in the look-only block' "$DIGEST_LINE" "$WT_OUT"
     wt_lacks 'RR3 control: the digest has no wake line of its own' 'WAKE rm-refused-digest' "$WT_OUT"
 else fail 'RR3 control: no wake for an operator-asked refusal'; fi
+
+wt_reset; printf '%s\n' "$DIGEST_ROW" > "$WT/state/rm-refused-chief.tsv"; printf '%s rm-refused=1:HIMMEL-1\n' "$WT_BASE" > "$WT/tick.line"
+mkdir "$WTI.wait.housekeeping"
+wt_start
+if wt_finish; then wt_has 'RR5 an unwritable ride buffer wakes with the digest line, never loses it' 'WAKE rm-refused-digest 1 new: HIMMEL-1@R1-1' "$WT_OUT"
+else fail 'RR5: an unwritable ride buffer did not wake'; fi
+rmdir "$WTI.wait.housekeeping"
 
 JL=HIMMEL-9999-PIN-2026-12-02
 printf '# worker\n\n## Results\n- 19:00 LIVE — started\n' > "$WT/$JL.md"
