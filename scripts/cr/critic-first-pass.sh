@@ -81,8 +81,8 @@ prompt is adapted to the model FAMILY: gpt/codex, open, claude.
 invoking hermes (tests/debug).
 --print-launch prints one JSON line, {"path","provider","profile","profile_passed",
 "effort"}: the launch this --model / --provider / --slug would get. profile is the
-one asked for; profile_passed is the one invoke.sh would pass (default when the
-profile is not found under the hermes home). It makes no call and
+one asked for; profile_passed, present for a hermes launch only, is the one invoke.sh
+would pass (default when the profile is not found under the hermes home). It makes no call and
 reads no stdin; exit 5 for a Claude model with no provider, 2 for a registry
 row with no usable effort.
 CRITIC_LAUNCH_RECEIPTS=<dir>: every launch attempt leaves <slug>.<pid>.<n>.begin,
@@ -403,8 +403,10 @@ if [ "$print_launch" -eq 1 ]; then
     fi
     CFP_PL_PATH="$_cfp_path" CFP_PL_PROVIDER="$provider" CFP_PL_PROFILE="$_cfp_profile" CFP_PL_PASSED="$_cfp_profile_passed" CFP_PL_EFFORT="$_cfp_effort" node -e '
       const e = process.env;
-      console.log(JSON.stringify({ path: e.CFP_PL_PATH, provider: e.CFP_PL_PROVIDER || null,
-        profile: e.CFP_PL_PROFILE || null, profile_passed: e.CFP_PL_PASSED || null, effort: e.CFP_PL_EFFORT || null }));' || exit 2
+      const out = { path: e.CFP_PL_PATH, provider: e.CFP_PL_PROVIDER || null, profile: e.CFP_PL_PROFILE || null };
+      if (e.CFP_PL_PASSED) out.profile_passed = e.CFP_PL_PASSED;
+      out.effort = e.CFP_PL_EFFORT || null;
+      console.log(JSON.stringify(out));' || exit 2
     exit 0
 fi
 

@@ -1439,7 +1439,7 @@ pl "$EFF_REG" --model who/knows --slug whoknows --provider openai-codex
 check "print-launch: a slug and model with no registry row prints effort null" "$pl_rc:$(jl "$pl_out" '[d.path,d.provider,d.profile,d.effort]')" '0:["hermes","openai-codex","default",null]'
 
 pl "$EFF_REG" --model claude-opus-5-5 --slug claude --provider claude-subscription
-check "print-launch: HIMMEL-12100 a Claude launch answers profile_passed null" "$pl_rc:$(jl "$pl_out" 'd.profile_passed')" '0:null'
+check "print-launch: HIMMEL-12100 a Claude launch answers no profile_passed key" "$pl_rc:$(jl "$pl_out" '"profile_passed" in d')" '0:false'
 
 d="$tmp/rcpt-i9"; mkdir -p "$d"; rm -f "$tmp/si-runs-i9"
 SI_RUNS="$tmp/si-runs-i9" rcpt_run "$d" "${CODEX_ARGS[@]}"
