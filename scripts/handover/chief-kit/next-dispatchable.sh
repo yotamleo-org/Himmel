@@ -1319,8 +1319,9 @@ def read_fill_order_line(path):
 fo_path = os.environ.get('ND_FILL_ORDER', '') or read_fill_order_line(os.environ.get('ND_DOC', ''))
 fo, fo_rank, fo_parked = None, {}, {}
 if fo_path:
-    sys.path.insert(0, os.path.join(repo, 'scripts', 'handover', 'chief-kit'))
-    import fill_order
+    fo_spec = importlib.util.spec_from_file_location('fill_order', os.path.join(repo, 'scripts', 'handover', 'chief-kit', 'fill_order.py'))
+    fill_order = importlib.util.module_from_spec(fo_spec)
+    fo_spec.loader.exec_module(fill_order)
     fo = fill_order.load(fo_path, done_key)
     fo_rank, fo_parked = fo.rank, fo.parked
 parked_why = {}
