@@ -572,7 +572,7 @@ go_supersede_of() {
 # go_nogo_after <verdicts-dir> <pr> <anchor> <head> [<supersede-set> <scope>] — rc 1 on a
 # NO-GO for <pr> at <head> or a descendant (go_nogo_records), rc 2 on a read failure. A NO-GO at
 # <head> is skipped only when go_supersede_of's <supersede-set> names it, one snapshot of it
-# hashes to that sha, its cause is ci, outside-code or authority (a `ruling <id>` row go_ruling_held finds) and its stamp is strictly older than the
+# hashes to that sha, its cause is ci, outside-code or authority and its stamp is strictly older than the
 # set's line 1; each skip prints `superseded <qid> <name> <head> <go-written-at>`.
 go_nogo_after() {
     local LC_ALL=C qids q recs rl nf nh name want ksnap ksha kc kt kr st="" sup="" grc
