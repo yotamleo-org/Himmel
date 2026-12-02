@@ -205,7 +205,7 @@ def check_line(text, n, prev_hash):
     """(error, record): the first reason this line is no valid revision n after prev_hash, or the parsed record."""
     try:
         return parse_line(text, n, prev_hash)
-    except (TypeError, ValueError, KeyError, AttributeError):
+    except (TypeError, ValueError, KeyError, AttributeError, RecursionError):
         return 'malformed line', None
 
 

@@ -6437,7 +6437,7 @@ lacks "12097 fill-order-parked control: a key an open PR owns is not gated" "$fp
 lacks "12097 fill-order-parked control: an owned key keeps its owner as the disposition" "$fp" "# disposition HIMMEL-9111 held by fill-order"
 lacks "12097 fill-order-parked control: a PR-owned key keeps its owner as the disposition" "$fp" "# disposition HIMMEL-9112 held by fill-order"
 fp_k3=HIMMEL-9113
-has "12097 fill-order-parked: a parked To Do key an open PR owns reads held by fill-order, the first-statement placement" "$fp" "# disposition $fp_k3 $WHY1"
+lacks "12097 fill-order-parked control: a parked To Do key an open PR owns keeps its owner as the disposition" "$fp" "# disposition $fp_k3 held by fill-order"
 has "12097 fill-order-parked control: the outside To Do key is listed" "$fp" "LOCAL${TAB}HIMMEL-9120${TAB}"
 fp_ro="$(fo_run "$FP" --doc "$FOD/doc-fp.md" --owners "$KP-9111" --resume-only)"
 has "12097 fill-order-parked: plain --resume-only gates the unowned In Progress key too" "$fp_ro" "# pool-gated HIMMEL-9101 $WHY1"

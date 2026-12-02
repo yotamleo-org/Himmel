@@ -240,6 +240,7 @@ check "chain: a last line whose bucket id is no string leaves r3 in force and st
 lacks "chain: and the report holds no traceback" "$(bash "$SUT" show 2>&1)" "Traceback"
 cp "$WORK/chain.good" "$CH"; printf '\377\376 not utf-8\n' >> "$CH"
 check "chain: a last line that is no UTF-8 leaves r3 in force and stale" "fill-order: $CH r3 stale" "$(bash "$SUT" show --line)"
+has "chain: the report names the decoding" "$(bash "$SUT" show 2>&1)" "line 4: not UTF-8"
 printf 'garbage only\n' > "$CH"
 check "chain: a file with no valid line is unreadable" "fill-order: $CH r? unreadable" "$(bash "$SUT" show --line)"
 bash "$SUT" propose --from "$WORK/c1.json" > /dev/null 2>&1; check "chain: propose on an unreadable record exits 5" "5" "$?"

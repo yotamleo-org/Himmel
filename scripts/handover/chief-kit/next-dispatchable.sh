@@ -2811,15 +2811,15 @@ def stackable_on(i):
 stackable_rows = []
 free = []
 for i in cands:
-    if i['key'] in fo_parked:  # first, so a parked key never reaches the design, no-scope, stackable or proof branches
-        parked_why[i['key']] = fo_reason(i['key'])
-        drop(i, parked_why[i['key']])
-        continue
     if i.get('owed_wait'):
         drop(i, 'owned next step: ' + i['owed_wait']['actor'])
         continue
     if i['key'] in worker_keys or i['key'] in pr_keys:  # a live worker or an open PR already owns the ticket
         drop(i, 'owned by ' + owner.get(i['key'], 'a live worker'))
+        continue
+    if i['key'] in fo_parked:  # after the owner check, as in the resume loop, and before the design, no-scope, stackable and proof branches
+        parked_why[i['key']] = fo_reason(i['key'])
+        drop(i, parked_why[i['key']])
         continue
     if gh_stale and i['key'] in stale_withheld:
         drop(i, 'unconfirmed merge (pre-merge row, GitHub unread)')
