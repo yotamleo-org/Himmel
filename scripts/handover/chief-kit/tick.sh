@@ -5666,7 +5666,6 @@ vmorphan_summary="?"
 vmlease_dir="${HOME:-/tmp}/.himmel/vm/leases"
 if [ "$tick_fast" != 1 ]; then
     # shellcheck disable=SC2016  # the inner script expands its own positional argument
-    # swallow-ok: a failed refresh leaves the cache to age, and past 10 minutes it reads vmorphan=?
     tick_section_refresh "${TICK_STATE_DIR:-${HOME:-/tmp}/.himmel/state}/tick-vmlease-refresh" 120 'timeout 330 bash "$1" tick >/dev/null 2>&1' _ "${HIMMEL_VMLEASE_PROBE:-$REPO/scripts/vm/vm-lease.sh}"  # gnu-ok: chief kit is Linux-only
 fi
 vmlease_at="" vmlease_a="" vmlease_b=""

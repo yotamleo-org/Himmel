@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# test-tick-vmorphan.sh — the tick's vms= and vmorphan= fields from scripts/vm/vm-lease.sh.
-# R0 drives the real probe through the real tick_section_refresh: a stub VBoxManage lists a
-# running registered VM with no lease whose VBox.log names a live `sleep`; two ticks.
-# Hermetic: the sourced tick fixture (temp HOME, stub probes), a temp HIMMEL_VM_LOCK_DIR and
-# stub VBoxManage, systemctl, ss and ps; no row touches a VM.
-#
 # PLATFORM GUARD: The chief kit is Linux-only.
 # shellcheck disable=SC2154  # fails, W, SUT, HERE come from the sourced tick-test-fixture.sh
 set -uo pipefail
@@ -25,7 +19,7 @@ field() {
 
 ROOT="$HERE/../../.."
 mkdir -p "$W/repo/scripts/vm" "$W/vbin" "$W/vst/vb" "$W/vmlock"
-for f in scripts/vm/vm-lease.sh scripts/vm/vm-lock.sh scripts/lib/proc-tree.sh scripts/lib/session-name.sh scripts/lib/vms.json; do
+for f in scripts/vm/vm-lease.sh scripts/vm/vm-lock.sh scripts/lib/prim.sh scripts/lib/proc-tree.sh scripts/lib/session-name.sh scripts/lib/vms.json; do
     [ -f "$ROOT/$f" ] && cp "$ROOT/$f" "$W/repo/$f"
 done
 VST="$W/vst"

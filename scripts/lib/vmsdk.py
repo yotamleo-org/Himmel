@@ -459,8 +459,6 @@ class VM:
         self._lease("drop")
 
     def _lease(self, verb):
-        """Add (take) or remove (drop) this process's holder on the VM; never raises.
-        A failure prints one `vm-lease:` line and the verb goes on."""
         try:
             r = subprocess.run(["bash", str(_LEASE_SH), verb, self.name], stdin=subprocess.DEVNULL,
                                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,

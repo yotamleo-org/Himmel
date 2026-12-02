@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# vm-lease.sh — who owns each running test VM, and which ones nobody owns.
-#
 # Platform guard (linux-only): it reads /proc, the station's VirtualBox and
 # systemd user units; with no VBoxManage or no /proc it exits 5 (skipped).
 #
@@ -11,18 +9,6 @@
 #   vm-lease.sh port <vm>                            prints the VM's SSH forward port, or nothing
 #   vm-lease.sh status                               exit 0 | 4 unreadable | 5 skipped
 #   vm-lease.sh tick                                 exit 0 | 4 unreadable | 5 skipped
-#
-# A lease is $HOME/.himmel/vm/leases/<vm>/: `boot` (pid and identity of the VM's
-# own process, read from the `Process ID:` line of its VBox.log) and one holder
-# file per user, h-<pid> or h-operator, with the keys kind, pid, identity, name,
-# taken, renewed and expires. A holder from another boot never counts.
-#
-# A running VM is owned by an active CI runner unit (himmel-ci-<i>), a live
-# vm-lock holder, or a live, unexpired holder from the current boot. A failed
-# read makes it `unknown`, never `orphan`. An orphan with an established
-# connection on its SSH forward reads `ssh-only`. `status` writes nothing and
-# never changes a VM; `tick` writes the stamps and the cache the chief tick
-# reads, and changes no VM.
 #
 # Status lines:
 #   <vm> owned <ci|vmlock|lease|booting> <who> <age>m
@@ -44,6 +30,8 @@ CI_UNIT_PREFIX=himmel-ci-runner
 PEERJOB_PREFIX=himmel-peerjob-
 PEER_GOLDEN=himmel-peer-golden
 
+# shellcheck source=../lib/prim.sh
+. "$HERE/../lib/prim.sh"
 # shellcheck source=../lib/proc-tree.sh
 . "$HERE/../lib/proc-tree.sh"
 # shellcheck source=../lib/session-name.sh
@@ -327,13 +315,9 @@ holder_self() {
 }
 
 write_kv() {
-    local f="$1" tmp
+    local f="$1"
     shift
-    tmp="$f.tmp.$$"
-    # prim-ok: a same-directory tmp then rename with the rc checked, under the lease dir lock
-    printf '%s\n' "$@" >"$tmp" 2>/dev/null && mv -f "$tmp" "$f" 2>/dev/null && return 0
-    rm -f "$tmp" 2>/dev/null
-    return 1
+    printf '%s\n' "$@" | atomic_write "$f" 2>/dev/null
 }
 
 lock_dir() {
@@ -424,11 +408,7 @@ cmd_status() {
 }
 
 cache_write() {
-    local tmp="$LEASES/.tick.last.$$"
-    # prim-ok: a same-directory tmp then rename with the rc checked, under the tick lock
-    { date +%s; printf '%s\n' "$@"; } >"$tmp" 2>/dev/null && mv -f "$tmp" "$LEASES/.tick.last" && return 0
-    rm -f "$tmp" 2>/dev/null
-    return 1
+    { date +%s; printf '%s\n' "$@"; } | atomic_write "$LEASES/.tick.last" 2>/dev/null
 }
 
 cmd_tick() {

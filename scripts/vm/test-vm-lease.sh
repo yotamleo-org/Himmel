@@ -1,15 +1,5 @@
 #!/usr/bin/env bash
-# test-vm-lease.sh — hermetic coverage for scripts/vm/vm-lease.sh.
-#
 # Platform guard (linux-only): vm-lease.sh reads /proc and the process table.
-# No row touches a VM: the script runs from a copy of the repo layout in a temp
-# tree, HOME and HIMMEL_VM_LOCK_DIR are temp dirs, and stub VBoxManage,
-# systemctl, ps and ss come first on PATH. The ps stub runs the real ps (fixed
-# lstart for a fixture VM process, a failure while a flag file exists); real
-# `sleep` children stand in for VM processes and holders. T21 alone runs the
-# real ss, against a loopback listener of its own.
-#
-# Usage: bash scripts/vm/test-vm-lease.sh
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -32,7 +22,7 @@ check() {
 
 T="$W/repo"
 mkdir -p "$T/scripts/vm" "$T/scripts/lib" "$W/bin" "$W/bin-realss"
-for f in scripts/vm/vm-lease.sh scripts/vm/vm-lock.sh scripts/lib/proc-tree.sh scripts/lib/session-name.sh scripts/lib/vms.json; do
+for f in scripts/vm/vm-lease.sh scripts/vm/vm-lock.sh scripts/lib/prim.sh scripts/lib/proc-tree.sh scripts/lib/session-name.sh scripts/lib/vms.json; do
     [ -f "$REPO_ROOT/$f" ] && cp "$REPO_ROOT/$f" "$T/$f"
 done
 LEASE="$T/scripts/vm/vm-lease.sh"

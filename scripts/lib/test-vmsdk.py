@@ -308,10 +308,6 @@ class TestLifecycleExec(unittest.TestCase):
 
 
 class TestVmLease(unittest.TestCase):
-    """up, ensure_up when it boots and the first ssh() per process take a holder through
-    vm-lease.sh; down drops it; restore and a station take nothing; a failing call never
-    fails the verb."""
-
     def setUp(self):
         import tempfile
         home = tempfile.mkdtemp()
@@ -433,9 +429,6 @@ class TestVmLease(unittest.TestCase):
 
 
 class TestLeaseScopePin(unittest.TestCase):
-    """vm-lease.sh scope is save exactly when the VM constructor builds a non-station VM,
-    and the port vm-lease.sh reads is VM(name).port."""
-
     SHOWVMINFO = 'name="{n}"\nForwarding(0)="ssh,tcp,127.0.0.1,2233,,22"\n'
 
     def test_scope_and_port_match_the_constructor(self):
