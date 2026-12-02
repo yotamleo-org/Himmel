@@ -111,8 +111,11 @@
 #      find the original session) - nothing to signal; the manifest entry is retired.
 #      Not for --chief: a predecessor chief with 0 sessions still exits 5.
 #   1  a plumbing failure (census, library load, doc listing, fleet manifest), or the
-#      TERM signal itself failed; never the housekeeping, which the sweep reports
-#   2  usage (missing/unreadable doc)
+#      TERM signal itself failed; never the housekeeping, which the sweep reports.
+#      With --reap-window: the process table or the claude census cannot be read, a library
+#      fails to load, or the window TERM fails; nothing was signalled in the first cases
+#   2  usage (missing/unreadable doc). With --reap-window: no pid, a pid that is not decimal or is
+#      0 or 1, or the mode combined with --finished, --sweep, --chief or --fleet
 #   3  refused - the queue lock is not free (with --finished: held while no live session matched): on the doc, or on a sibling other
 #      than its explicitly named hand-off successor. A legacy resumed-window
 #      fallback still requires the successor's lock to be free.

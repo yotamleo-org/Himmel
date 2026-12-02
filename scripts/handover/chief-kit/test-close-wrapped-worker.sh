@@ -3092,9 +3092,11 @@ check "R5 reap-window: --check on an empty window -> rc 0" "$rc" "0"
 contains "R5 reap-window: --check prints SAFE-TO-REAP" "$out" "SAFE-TO-REAP 5100"
 check "R5 reap-window: --check signals nothing" "$(cat "$CALLS")" ""
 rw_proc 5103 bash S 5100 503 bash
+rw_proc 5104 'we(ird) x' S 5100 504
 rc=0; out=$(run_reap --check --reap-window 5100 2>&1) || rc=$?
 check "R5 reap-window: --check with a live bash child -> rc 12" "$rc" "12"
 contains "R5 reap-window: --check names the non-claude child" "$out" "pid=5103 cmd=bash"
+contains "R5 reap-window: a comm holding spaces and parentheses is read whole" "$out" "pid=5104 cmd=we(ird) x"
 rc=0; out=$(run_reap --reap-window 5100 2>&1) || rc=$?
 check "R5 reap-window: the real form with a live bash child -> rc 12" "$rc" "12"
 contains "R5 reap-window: the real form names the non-claude child" "$out" "pid=5103 cmd=bash"
