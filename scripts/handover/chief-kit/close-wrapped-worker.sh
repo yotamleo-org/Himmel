@@ -22,7 +22,8 @@
 # found and exits 12 if any lives; --check stops there and prints SAFE-TO-REAP <pid>. It then reads
 # again, and a changed start time (a recycled pid) is exit 13, a new descendant exit 12, before the
 # one TERM and `REAPED <pid>`. No close record, no manifest change, no sweep. A tab opened after the
-# second read is not seen: that gap is one kill call long.
+# second read's descendant scan is not seen: that gap is the rest of the read (a few lines of
+# formatting, the claude census is taken before the scan) and one kill call.
 # --sweep runs this script on every doc in the fleet manifest and closes each one
 # that is finished (lock free, tail WRAPPED or a BLOCKED hand-off naming its successor);
 # an unfinished doc is skipped, a
@@ -248,14 +249,14 @@ if [ "${1:-}" = --reap-window ]; then
             echo "close-wrapped-worker: refusing --reap-window - pid $REAP_PID is not a himmel konsole window" >&2
             return 13
         fi
-        desc=$(proc_descendants_live "$REAP_PID"); rc=$?
-        if [ "$rc" -ne 0 ]; then
-            echo "close-wrapped-worker: cannot read the process table under $REAP_PROC (rc=$rc) - nothing signalled" >&2
-            return 1
-        fi
         sessions=$(claude_sessions); rc=$?
         if [ "$rc" -ne 0 ]; then
             echo "close-wrapped-worker: cannot read the live claude sessions (rc=$rc) - nothing signalled" >&2
+            return 1
+        fi
+        desc=$(proc_descendants_live "$REAP_PID"); rc=$?
+        if [ "$rc" -ne 0 ]; then
+            echo "close-wrapped-worker: cannot read the process table under $REAP_PROC (rc=$rc) - nothing signalled" >&2
             return 1
         fi
         list=$(printf '%s\t%s\n' "$REAP_PID" "$comm"; printf '%s\n' "$desc")

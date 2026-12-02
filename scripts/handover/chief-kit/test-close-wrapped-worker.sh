@@ -3149,6 +3149,10 @@ check "R8 reap-window: a claude that appears between the reads -> rc 12" "$rc" "
 contains "R8 reap-window: the late claude is named" "$out" "claude pid=5102 session=HIMMEL-1-N2-late"
 check "R8 reap-window: nothing was signalled" "$(cat "$CALLS")" ""
 
+mkdir -p "$W/empty-proc"
+lib_rc=0; (. "$HERE/../../lib/proc-descendants.sh"; CLAUDE_SESSIONS_PROC="$W/empty-proc" proc_descendants_live 5100) >/dev/null 2>&1 || lib_rc=$?
+check "R6 reap-window: a process table that does not list the pid reads as unreadable, not as empty -> rc 2" "$lib_rc" "2"
+
 if [ "$fails" -eq 0 ]; then
     echo "ALL OK"
     exit 0

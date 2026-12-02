@@ -7,12 +7,13 @@
 #       from one pass over <root>/[0-9]*/stat, walking ppid links. The comm is the text
 #       between the first "(" and the last ")" of the stat line, so a comm holding spaces
 #       or ")" cannot shift the fields. rc 0 on a complete scan; rc 2 when a listed stat
-#       entry exists but cannot be read or parsed (it could be a descendant), with nothing
-#       printed. An entry that is gone by the time it is read exited, and is skipped.
+#       entry exists but cannot be read or parsed (it could be a descendant), or when the
+#       listing does not hold <pid> itself (an unlistable root reads as empty, never as
+#       "no descendants"), with nothing printed. An entry that is gone by the time it is read exited, and is skipped.
 #       <root> is ${CLAUDE_SESSIONS_PROC:-/proc}, the seam claude_sessions reads.
 
 proc_descendants_live() {
-    local root="${CLAUDE_SESSIONS_PROC:-/proc}" target="${1-}" f pid line rest comm after state ppid table=""
+    local root="${CLAUDE_SESSIONS_PROC:-/proc}" target="${1-}" f pid line rest comm after state ppid table="" listed=0
     case "$target" in ''|*[!0-9]*) return 2 ;; esac
     for f in "$root"/[0-9]*/stat; do
         [ -e "$f" ] || continue
@@ -32,8 +33,10 @@ proc_descendants_live() {
         case "$ppid" in ''|*[!0-9]*) return 2 ;; esac
         [ -n "$state" ] || return 2
         comm="${comm//$'\t'/ }"
+        [ "$pid" = "$target" ] && listed=1
         table="$table$pid"$'\t'"$ppid"$'\t'"$state"$'\t'"$comm"$'\n'
     done
+    [ "$listed" -eq 1 ] || return 2
     printf '%s' "$table" | awk -F'\t' -v root="$target" '
         { pid[NR] = $1; st[NR] = $3; cm[NR] = $4; kids[$2] = kids[$2] " " NR }
         END {
