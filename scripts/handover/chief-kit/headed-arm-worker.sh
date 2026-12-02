@@ -221,7 +221,8 @@
 # --judge: launches a judge
 # session through this SAME launcher rather than a separate mechanism. Forces
 # --profile console-judge (a real --profile conflicts, exit 2, same shape as
-# --relay above); an empty MODEL defaults to claude-opus-5-5 at high effort
+# --relay above); an empty MODEL defaults to claude-opus-5-5 at medium effort
+# (high when the doc carries an Effort exception line of high or xhigh),
 # but only on the native lane. HIMMEL_CONSOLE_LEG=1 is
 # already exported for every worker, so Guard E (go.sh refuses under it,
 # merge-on-green.sh demands a chief GO) already covers a judge. A judge
@@ -1351,58 +1352,34 @@ if [ "$RELAY" -eq 1 ]; then
     export WORKER_SESSION_EFFORT
 fi
 
-# --judge defaults MODEL to the Opus tier at high effort, but ONLY on the
+# --judge defaults MODEL to the Opus tier, but ONLY on the
 # native lane - the tier gate below matches a claude-* prefix, so a claudex
 # judge would carry no cost gate at all under a borrowed default. --judge
 # --lane claudex is left to fall through to the claudex lane's own gpt-6.1-sol
 # default further down, unchanged: a known gap (design §3.2 P1), not this
 # ticket's to close. Fable is retired as the judge DEFAULT (Opus
 # 5.5 high measured ~2.7x cheaper per verdict than Fable 5.1 with comparable
-# wall time and zero missed findings in the measured dataset); the effort
-# default is set here, before the native-lane effort resolver below, so that
-# resolver's own "an explicit CLAUDE_CODE_EFFORT_LEVEL wins" check treats it
-# exactly like a caller-set value and never falls through to lanes.json's
-# opus row (medium) instead. An explicit model still wins over the MODEL
-# default; Fable stays available as an explicit, tier-gated choice.
-#
-# CLAUDE_CODE_EFFORT_LEVEL/WORKER_SESSION_EFFORT are deliberately kept as
-# ambient worker-process input further down (the scrub loop's exclusion list),
-# because a normal native worker's own effort resolver (below) needs a caller's
-# explicit value to win. But a judge is armed by a WORKER, not only by a
-# chief, and that worker's own shell can carry an inherited
-# CLAUDE_CODE_EFFORT_LEVEL=low from ITS OWN launch - textually
-# indistinguishable from a deliberate override, so the exclusion above let it
-# silently beat this judge's high default. A chief's actual deliberate
-# override therefore gets its own name, HIMMEL_CONSOLE_JUDGE_EFFORT, which
-# nothing else in this wrapper ever sets or reads - only a caller that means
-# to override a judge's effort would set it. Overwriting
-# CLAUDE_CODE_EFFORT_LEVEL here unconditionally (not just when unset) makes
-# this the last word for a native judge against ambient/inherited input -
-# this assignment, not the worker_propagate_env de-dupe below, is what a judge
-# brief means by "the effort channel". it is NOT the only
-# override channel left: a caller-preset HEADED_ARM_LAUNCHER_ENV token for
-# CLAUDE_CODE_EFFORT_LEVEL still wins downstream, because
-# worker_env_propagate's "caller-preset token wins" de-dupe (:242-249) leaves
-# an existing token alone rather than replacing it with this value. That is
-# a second, deliberate-only channel (a worker's own shell never reaches it -
-# headed-arm.sh unsets HEADED_ARM_LAUNCHER_ENV before a worker's own children
-# launch), unaffected by this ticket and not a bug to fix here.
+# wall time and zero missed findings in the measured dataset). An explicit
+# model still wins over the MODEL default; Fable stays available as an
+# explicit, tier-gated choice.
+EFFORT_ROLE_SOURCE=""
 if [ "$CONSULT" -eq 1 ] && [ "$LANE" = "native" ]; then
     # a consult is a short question, not a verdict - Sonnet at medium.
     [ -z "$MODEL" ] && MODEL=claude-sonnet-5-5
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-medium}"
+    EFFORT_ROLE_SOURCE=consult
 fi
 if [ "$JUDGE" -eq 1 ] && [ "$LANE" = "native" ]; then
     [ -z "$MODEL" ] && MODEL=claude-opus-5-5
     JUDGE_DEFAULT_EFFORT=medium
     grep -Eq '^> \*\*Effort exception:\*\* (high|xhigh) ' "$DOC" 2>/dev/null && JUDGE_DEFAULT_EFFORT=high
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-$JUDGE_DEFAULT_EFFORT}"
+    EFFORT_ROLE_SOURCE=judge
 fi
-# the release manager takes the judge's explicit-effort path under its own
-# override name, HIMMEL_RM_EFFORT.
 if [ "$RM" -eq 1 ]; then
     [ -z "$MODEL" ] && MODEL=claude-opus-5-5
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_RM_EFFORT:-medium}"
+    EFFORT_ROLE_SOURCE=release-manager
 fi
 [ "$LANE" != "native" ] || MODEL="${MODEL:-claude-sonnet-5-5}"
 # The model the chief asked for, defaults applied; the check before the exec
@@ -1827,7 +1804,8 @@ unset -v _ab_in
 # shell must not keep it exported: an armed judge that itself later arms a
 # nested judge would otherwise have its ambient (inherited, not deliberate)
 # HIMMEL_CONSOLE_JUDGE_EFFORT silently win again, the exact same "ambient
-# looks deliberate" failure this ticket closes for CLAUDE_CODE_EFFORT_LEVEL.
+# looks deliberate" failure the native effort resolver closes for an inherited
+# CLAUDE_CODE_EFFORT_LEVEL by never taking it as a source.
 # The release-manager marker, binding and effort override are the same class:
 # a release manager arming a worker must not hand that worker its mode-2 fence.
 WORKER_SESSION_ENV_SCRUB="CHIEF_CONTEXT HIMMEL_CONSOLE_JUDGE_EFFORT HIMMEL_CONSOLE_JUDGE_DOC HIMMEL_CONSOLE_JUDGE_QID HIMMEL_RELEASE_MANAGER HIMMEL_RM_DOC HIMMEL_RM_RELEASE HIMMEL_RM_EFFORT HIMMEL_CONSOLE HIMMEL_JIRA_LIVE_TEST"
@@ -1880,9 +1858,10 @@ unset -v _worker_env_scrub
 # (scripts/lib/chief-context.sh) is the single source of truth for this set
 # already - chief.sh's do_arm() blindly unsets the whole list before arming
 # headed-arm.sh directly, which is safe there because do_arm() never reads any
-# of these names as input. This wrapper DOES read six of them as deliberate,
-# tested ambient input (HANDOVER_DIR above; HIMMEL_CONSOLE_NAME,
-# CLAUDE_CODE_EFFORT_LEVEL, WORKER_SESSION_EFFORT and HEADED_ARM_UNAME further down;
+# of these names as input. This wrapper DOES read six of them as tested
+# ambient input (HANDOVER_DIR above; HIMMEL_CONSOLE_NAME, WORKER_SESSION_EFFORT
+# and HEADED_ARM_UNAME further down; CLAUDE_CODE_EFFORT_LEVEL, which the native
+# effort resolver reads only to report an inherited value before it unsets it;
 # HIMMEL_CONSOLE_LEG has a pinned caller-preset-wins override test, case 31b),
 # so scrubbing those here would destroy the exact feature they exist for -
 # they are excluded by name, not by re-deriving a second list. The three
@@ -2406,8 +2385,12 @@ export HEADED_ARM_REQUIRED_AUTOCOMPACT="$RESOLVED_AUTOCOMPACT"
 # instead of the registry's declared value. Mirrored rather than imported:
 # run.ts is TS/bun-only and off the worker's Do-not list to edit; jq is already
 # a direct dependency of this file (the --profile settings merge below).
-# Precedence: an explicit CLAUDE_CODE_EFFORT_LEVEL, then a valid WORKER_SESSION_EFFORT,
-# then the registry row; the winner and its source print as one stderr line.
+# Precedence: a caller-preset HEADED_ARM_LAUNCHER_ENV token, then a role default
+# (EFFORT_ROLE_SOURCE), then a valid WORKER_SESSION_EFFORT, then the registry row; with
+# none of these the launch passes no --effort and the worker runs at its settings. The
+# winner and its source print as one stderr line. A CLAUDE_CODE_EFFORT_LEVEL inherited
+# from the launching shell says what the parent runs at, never what this worker was
+# asked for: it is never a source, it is unset, and one more stderr line reports it.
 if [ "$LANE" = "native" ]; then
     EFFORT_SOURCE=""
     # A caller-preset launcher token wins over worker_propagate_env, so the print
@@ -2422,15 +2405,21 @@ if [ "$LANE" = "native" ]; then
         esac
     done
     set +f
+    AMBIENT_EFFORT=""
+    if [ -z "$EFFORT_ROLE_SOURCE" ]; then
+        AMBIENT_EFFORT="${CLAUDE_CODE_EFFORT_LEVEL:-}"
+        unset CLAUDE_CODE_EFFORT_LEVEL
+    fi
     NATIVE_EFFORT_FLAG=""
-    _explicit_effort="${CLAUDE_CODE_EFFORT_LEVEL:-}"
-    case "$_explicit_effort" in
+    _role_effort=""
+    [ -z "$EFFORT_ROLE_SOURCE" ] || _role_effort="${CLAUDE_CODE_EFFORT_LEVEL:-}"
+    case "$_role_effort" in
         '' | low | medium | high | xhigh | max) ;;
-        *) echo "headed-arm-worker: WARNING: CLAUDE_CODE_EFFORT_LEVEL='$_explicit_effort' is not low, medium, high, xhigh or max; it is ignored" >&2; _explicit_effort=""; unset CLAUDE_CODE_EFFORT_LEVEL; worker_env_drop_token CLAUDE_CODE_EFFORT_LEVEL ;;
+        *) echo "headed-arm-worker: WARNING: $EFFORT_ROLE_SOURCE effort '$_role_effort' is not low, medium, high, xhigh or max; it is ignored" >&2; _role_effort=""; unset CLAUDE_CODE_EFFORT_LEVEL ;;
     esac
-    if [ -n "$_explicit_effort" ]; then
-        EFFORT_SOURCE="CLAUDE_CODE_EFFORT_LEVEL"
-        NATIVE_EFFORT_FLAG="$_explicit_effort"
+    if [ -n "$_role_effort" ]; then
+        EFFORT_SOURCE="$EFFORT_ROLE_SOURCE"
+        NATIVE_EFFORT_FLAG="$_role_effort"
     else
         case "${WORKER_SESSION_EFFORT:-}" in
             low | medium | high | xhigh | max)
@@ -2463,6 +2452,13 @@ if [ "$LANE" = "native" ]; then
         EFFORT_SHOWN="$NATIVE_EFFORT_FLAG"
     fi
     [ -z "$EFFORT_SOURCE" ] || echo "headed-arm-worker: effort=$EFFORT_SHOWN source=$EFFORT_SOURCE" >&2
+    if [ -n "$AMBIENT_EFFORT" ]; then
+        if [ -n "$EFFORT_SOURCE" ]; then
+            echo "headed-arm-worker: ignored an inherited effort (CLAUDE_CODE_EFFORT_LEVEL, value $AMBIENT_EFFORT); effort=$EFFORT_SHOWN source=$EFFORT_SOURCE" >&2
+        else
+            echo "headed-arm-worker: ignored an inherited effort (CLAUDE_CODE_EFFORT_LEVEL, value $AMBIENT_EFFORT); effort=settings source=none" >&2
+        fi
+    fi
     EFFORT_ASKED=""
     case "${WORKER_SESSION_EFFORT:-}" in
         low | medium | high | xhigh | max) EFFORT_ASKED="$WORKER_SESSION_EFFORT" ;;
@@ -2472,8 +2468,8 @@ if [ "$LANE" = "native" ]; then
         *) echo "headed-arm-worker: WARNING: effort '$NATIVE_EFFORT_FLAG' is not low, medium, high, xhigh or max; the launch passes no --effort flag" >&2; NATIVE_EFFORT_FLAG="" ;;
     esac
     EFFORT_EFFECTIVE="$NATIVE_EFFORT_FLAG"
-    if [ -n "$EFFORT_ASKED" ] && [ "$EFFORT_SOURCE" != "CLAUDE_CODE_EFFORT_LEVEL" ] && [ "$EFFORT_SOURCE" != "HEADED_ARM_LAUNCHER_ENV" ] && [ "$EFFORT_EFFECTIVE" != "$EFFORT_ASKED" ]; then
-        echo "headed-arm-worker: refusing launch: asked effort=$EFFORT_ASKED (WORKER_SESSION_EFFORT) but the worker would run effort=$EFFORT_EFFECTIVE (source=${EFFORT_SOURCE:-none}); set CLAUDE_CODE_EFFORT_LEVEL explicitly if that is intended" >&2
+    if [ -n "$EFFORT_ASKED" ] && [ "$EFFORT_SOURCE" != "HEADED_ARM_LAUNCHER_ENV" ] && [ "$EFFORT_SOURCE" != "consult" ] && [ "$EFFORT_SOURCE" != "judge" ] && [ "$EFFORT_SOURCE" != "release-manager" ] && [ "$EFFORT_EFFECTIVE" != "$EFFORT_ASKED" ]; then
+        echo "headed-arm-worker: refusing launch: asked effort=$EFFORT_ASKED (WORKER_SESSION_EFFORT) but the worker would run effort=$EFFORT_EFFECTIVE (source=${EFFORT_SOURCE:-none}); set HEADED_ARM_LAUNCHER_ENV=CLAUDE_CODE_EFFORT_LEVEL=$EFFORT_EFFECTIVE if that is intended" >&2
         exit 2
     fi
     # A settings env block that pins CLAUDE_CODE_EFFORT_LEVEL beats this launcher's env export and
