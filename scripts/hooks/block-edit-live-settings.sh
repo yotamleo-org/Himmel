@@ -1304,6 +1304,10 @@ _agy_verb_ro() {
 
 _agy_seg_writes() {
     if _agy_seg_scan 0 "$@" || _agy_seg_scan 1 "$@"; then return 0; fi
+    case "${1%$'\001'}" in
+        '!'|then|else|do|nocorrect|noglob|-|if|elif|while|until|time|coproc|repeat|function|=?*|*'{'*|[a-z_]*=*) ;;
+        *) [ "${_AGY_QH:--1}" != -1 ] || return 1 ;;
+    esac
     _agy_head_words "$@" || return 0
     [ "${#_AGY_HW[@]}" -gt 0 ] || return 1
     _agy_seg_scan 0 "${_AGY_HW[@]}" || _agy_seg_scan 1 "${_AGY_HW[@]}"
@@ -1621,7 +1625,7 @@ agy_cli_writes() {
         while [ "$i" -lt "$ST_N" ] && [ "${ST_S[i]}" = "$s" ]; do
             if [ -n "${ST_RO[i]}" ]; then i=$((i + 1)); continue; fi
             if [ "$first" = 1 ] && [ "${ST_A[i]}" = 1 ]; then la=1; i=$((i + 1)); continue; fi
-            if [ "$first" = 1 ] && [ "$sub" = 0 ] && [ "${ST_Q[i]}" = 0 ] && _agy_subscript_asg "${ST_W[i]}"; then
+            if [ "$first" = 1 ] && [ "${ST_G[i]}" = 1 ] && [ "$sub" = 0 ] && [ "${ST_Q[i]}" = 0 ] && _agy_subscript_asg "${ST_W[i]}"; then
                 la=0 d7=1 i=$((i + 1))
                 continue
             fi
@@ -1668,7 +1672,11 @@ agy_cli_writes() {
             sw=() first=1 la=0 nested=0 shellc=0 prevw='' d7=0 sub=0 _AGY_QH=-1 cs=1
         else
             if [ "${#sw[@]}" -gt 0 ] && _agy_seg_writes "${sw[@]}"; then return 0; fi
-            if [ "$closer" = 1 ]; then gst=0; elif [ "$d" = 0 ] && _agy_group_step; then return 0; fi
+            if [ "$closer" = 1 ]; then
+                gst=0
+            elif [ "$d" = 0 ] && { [ "$gst" != 0 ] || [ "$sep" = '(' ]; } && _agy_group_step; then
+                return 0
+            fi
             sw=() first=1 la=0 nested=0 shellc=0 prevw='' d7=0 sub=0 _AGY_QH=-1
             case "$sep" in
                 '(') if [ "$gst" = 0 ]; then cs=1; else cs=0; fi ;;
