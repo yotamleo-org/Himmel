@@ -55,8 +55,7 @@
 #   DUTY? <source> unread
 # line and the kinds that depend on it are left out: an unread input never adds an item. The one
 # exception: judge-pending markers that cannot be read print `DUTY? judge-pending unread` once, and
-# the PR still lists the judge-owed or go-owed it would list without them (a native worker's
-# go-owed next, auto-go.sh --dry-run, reads the markers again itself).
+# the PR still lists the judge-owed or go-owed it would list without them.
 #
 # Two acts are done here, both reserved in a file before they happen so a kill never repeats one:
 #   DUTY-RAN ci-masked <pr>@<head7> rerun <run id> rc=<rc>
