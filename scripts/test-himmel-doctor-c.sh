@@ -3511,4 +3511,97 @@ else
 fi
 rm -rf "$c123_t"
 
+c124_t="$(mktemp -d "$SUITE_HOME/c124.XXXXXX")" || { echo "mktemp failed" >&2; exit 1; }
+c124_stub() {
+    local rc="$1"; shift
+    { printf '#!/bin/sh\necho "$*" >> "%s/args.log"\n' "$c124_t"; for l in "$@"; do printf '%s\n' "$l"; done; printf 'exit %s\n' "$rc"; } > "$c124_t/lease.sh"
+}
+c124_run() { HIMMEL_DOCTOR_VMLEASE="$c124_t/lease.sh" bash "$DOC" --root "$REPO_ROOT" --no-color --only C124 2>&1; }
+echo "== C124: an orphan -> WARN naming it, its reason and age, with the hold-or-stop fix =="
+c124_stub 0 "echo 'himmel-gui-1 orphan nolease 90m'" "echo 'ubuntu_new owned lease N51500 12m'"
+out="$(c124_run)"
+if grepq "$out" -F 'WARN C124-vm-orphan' && grepq "$out" -F 'himmel-gui-1 (nolease, 90m)' \
+    && grepq "$out" -F 'vm-lease.sh take <vm> --operator --ttl <min>' && grepq "$out" -F 'or stop it'; then
+    pass "C124 orphan -> WARN naming it"
+else
+    fail "C124 orphan -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: an unknown -> WARN naming why =="
+c124_stub 0 "echo 'himmel-gui-1 unknown vboxlog'"
+out="$(c124_run)"
+if grepq "$out" -F 'WARN C124-vm-orphan' && grepq "$out" -F 'himmel-gui-1 (unknown vboxlog)'; then
+    pass "C124 unknown -> WARN"
+else
+    fail "C124 unknown -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: every VM owned -> OK listing owner and age =="
+c124_stub 0 "echo 'ubuntu_new owned lease N51500 12m'" "echo 'himmel-ci-1 owned ci himmel-ci-runner@1.service 300m'"
+out="$(c124_run)"
+if grepq "$out" -F 'OK   C124-vm-orphan' && grepq "$out" -F 'ubuntu_new (N51500, 12m)' \
+    && grepq "$out" -F 'himmel-ci-1 (himmel-ci-runner@1.service, 300m)' && ! grepq "$out" -F 'WARN C124'; then
+    pass "C124 all owned -> OK listing them"
+else
+    fail "C124 all owned -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: no VM running -> OK =="
+c124_stub 0
+out="$(c124_run)"
+if grepq "$out" -F 'OK   C124-vm-orphan: no test VM running'; then
+    pass "C124 none running -> OK"
+else
+    fail "C124 none running -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: exit 4 -> WARN could not be read =="
+c124_stub 4 "echo '# unreadable'"
+out="$(c124_run)"
+if grepq "$out" -F 'WARN C124-vm-orphan: test VMs could not be read'; then
+    pass "C124 exit 4 -> WARN"
+else
+    fail "C124 exit 4 -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: exit 5 -> INFO not checked =="
+c124_stub 5 "echo '# skipped no VBoxManage'"
+out="$(c124_run)"
+if grepq "$out" -F 'INFO C124-vm-orphan: VM orphans not checked: no VBoxManage' && ! grepq "$out" -F 'WARN C124'; then
+    pass "C124 exit 5 -> INFO"
+else
+    fail "C124 exit 5 -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: a status that hangs -> WARN within the bound =="
+c124_stub 0 "exec sleep 300"
+t0="$(date +%s)"
+out="$(HIMMEL_DOCTOR_VMLEASE_TIMEOUT=2 c124_run)"
+t1="$(date +%s)"
+if grepq "$out" -F 'WARN C124-vm-orphan: test VMs could not be read' && [ $((t1 - t0)) -lt 30 ]; then
+    pass "C124 hang -> WARN in $((t1 - t0))s"
+else
+    fail "C124 hang -> $((t1 - t0))s $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: neither timeout nor gtimeout on PATH -> INFO, status never run =="
+c124_bin="$c124_t/bin"; mkdir -p "$c124_bin"
+for _c124_tool in bash sh git jq sed awk grep sort tr wc cut head tail cat date mktemp mkdir dirname basename uname cp rm mv chmod ln readlink env id; do
+    _c124_p="$(command -v "$_c124_tool" 2>/dev/null || true)"
+    [ -n "$_c124_p" ] && ln -sf "$_c124_p" "$c124_bin/$_c124_tool" 2>/dev/null
+done
+c124_stub 0 "echo 'himmel-gui-1 orphan nolease 90m'"
+: > "$c124_t/args.log"
+out="$(PATH="$c124_bin" c124_run)"
+if grepq "$out" -F 'INFO C124-vm-orphan: VM orphans not checked: no timeout or gtimeout' && [ ! -s "$c124_t/args.log" ]; then
+    pass "C124 no timeout binary -> INFO"
+else
+    fail "C124 no timeout binary -> $(printf '%s' "$out" | head -6)"
+fi
+echo "== C124: the doctor only ever calls status =="
+c124_stub 0
+: > "$c124_t/args.log"
+c124_run > /dev/null
+c124_stub 4; c124_run > /dev/null
+c124_stub 5; c124_run > /dev/null
+if [ "$(sort -u "$c124_t/args.log")" = "status" ]; then
+    pass "C124 the stub log holds only status"
+else
+    fail "C124 stub log -> $(sort -u "$c124_t/args.log" | head -4)"
+fi
+rm -rf "$c124_t"
+
 if [ "$failures" -eq 0 ]; then echo "ALL PASS"; exit 0; else echo "$failures FAILURE(S)"; exit 1; fi

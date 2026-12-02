@@ -52,6 +52,9 @@ OWNER_REPO = "yotamleo-org/Himmel"  # leak-allow: hostname the actual private re
 # First present wins; either key is a valid clone credential.
 PAT_ENVS = ("himmel_github_token_vm", "himmel_github_token_vm2")
 _REGISTRY = Path(__file__).resolve().parent / "vms.json"
+_LEASE_SH = Path(__file__).resolve().parent.parent / "vm" / "vm-lease.sh"
+_LEASE_BOUND = 15
+_LEASE_TAKEN = set()
 # the guest statusline's usage cache (the file scripts/lib/usage-preflight.sh reads on the
 # station) and how old its primaries stamp may be before the figure is not trusted
 GUEST_USAGE_CACHE = "/tmp/claude/statusline-usage-cache.json"
@@ -436,6 +439,7 @@ class VM:
         banner = vbox.wait_for_ssh(self.host, self.port)
         if self.name not in _running_vms():
             raise VMError(f"up readback: {self.name} is not in `list runningvms`")
+        self._lease("take")
         return banner
 
     def ensure_up(self):
@@ -452,6 +456,20 @@ class VM:
         self._invalidate()
         if self.name in _running_vms():
             raise VMError(f"down readback: {self.name} is still in `list runningvms`")
+        self._lease("drop")
+
+    def _lease(self, verb):
+        try:
+            r = subprocess.run(["bash", str(_LEASE_SH), verb, self.name], stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+                               timeout=_LEASE_BOUND)
+        except (OSError, subprocess.SubprocessError) as e:
+            print(f"vm-lease: {verb} {self.name}: {e}", file=sys.stderr)
+            return
+        if r.returncode not in (0, 5):
+            why = (r.stderr or "").strip().splitlines()
+            why = why[0].removeprefix("vm-lease: ") if why else f"exit {r.returncode}"
+            print(f"vm-lease: {verb} {self.name}: {why}", file=sys.stderr)
 
     def _known_hosts_file(self):
         """This VM's own known_hosts, apart from the station's ~/.ssh/known_hosts:
@@ -517,6 +535,9 @@ class VM:
                     f"ssh to {self.name} failed: password auth ({pw_err}); "
                     f"key auth ({key_err})") from key_err
         self._client = client
+        if self.name not in _LEASE_TAKEN:
+            _LEASE_TAKEN.add(self.name)
+            self._lease("take")
         return client
 
     def _live_test_cmd(self, cmd):
