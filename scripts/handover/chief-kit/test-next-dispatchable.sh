@@ -3280,6 +3280,9 @@ has "10222 stale-tick: the tick reads no counts from a stale output" "$(printf '
 q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only --dispositions
 q7_never stale-noresume
 check "10222 stale-noresume: the IN CI ticket is not listed" "$Q7_THREE" "$(q7keys)"
+q7run hung-after-probe NEXT_DISPATCH_GH_TIMEOUT=2 -- --priority-pool-only --queue
+q7_three "11191 QS stale-queue"
+lacks "11191 QS stale-queue: a stale pass prints no queue line" "$Q6_OUT" "# queue"
 q7run healthy Q_MERGED=HIMMEL-9816 -- --priority-pool-only
 has "10222 stale-noresume control: a healthy run calls it merged-not-closed" "$Q6_OUT" "MERGED-NOT-CLOSED	HIMMEL-9816"
 lacks "10222 stale-negative: a healthy run has no stale-gh" "$Q6_OUT" "stale-gh"
