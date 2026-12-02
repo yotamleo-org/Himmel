@@ -6862,7 +6862,7 @@ check_c123_harness_sources() {
                 case "$rest" in
                     *NEEDS-APPROVAL*) remedy="add approved skill names to scripts/lib/approved-user-scope.json in a PR, or remove unvetted skills from ~/.agents/skills" ;;
                     *"SPARE="*) remedy="keep ~/.agents/skills at or below the SPARE skill slot limit, then run bash scripts/himmel-update.sh --only harness_links" ;;
-                    *dangling*|*"missing skills target"*) remedy="restore the missing skill target or remove the broken symlink (or run bash scripts/himmel-update.sh --only harness_links for registry-owned links)" ;;
+                    *dangling*|*"target missing"*|*"missing skills target"*) remedy="restore the missing skill target or remove the broken symlink (or run bash scripts/himmel-update.sh --only harness_links for registry-owned links)" ;;
                     *) remedy="bash scripts/himmel-update.sh --only harness_links (or /himmel-ops:himmel-update)" ;;
                 esac
                 emit WARN C123-harness-sources "$rest" "$remedy"

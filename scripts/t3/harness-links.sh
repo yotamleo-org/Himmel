@@ -752,6 +752,8 @@ for idx in "${!HR_ID[@]}"; do
                             printf 'WARN antigravity: ~/.agents/skills has %s skills (> SPARE=%s); REMOVED own link ~/.gemini/config/skills\n' "$SKILL_COUNT" "$SPARE"
                         elif [ "$ures" = "kept" ]; then
                             printf 'WARN antigravity: ~/.agents/skills has %s skills (> SPARE=%s); KEPT ~/.gemini/config/skills\n' "$SKILL_COUNT" "$SPARE"
+                        else
+                            printf 'WARN antigravity: ~/.agents/skills has %s skills (> SPARE=%s); no link created\n' "$SKILL_COUNT" "$SPARE"
                         fi
                         ;;
                     dry-run)
@@ -850,6 +852,14 @@ for idx in "${!HR_ID[@]}"; do
             case "$cl_seen_dangling$cl_removed_own" in
                 *$'\n'"$exp_link"$'\n'*) continue ;;
             esac
+            if [ "${exp_link%/*}" = "$HOME/.claude/skills" ] && ! is_approved_skill "${exp_link##*/}"; then
+                if [ "$MODE" = "check" ]; then
+                    cl_unapproved="${cl_unapproved:+$cl_unapproved, }${exp_link##*/}"
+                else
+                    printf 'NEEDS-APPROVAL claude: %s (not in scripts/lib/approved-user-scope.json; C122-user-scope warns if linked)\n' "${exp_link##*/}"
+                fi
+                continue
+            fi
             handle_one_link "claude" "$exp_link" "$exp_target"
             case "$LINK_STATE" in
                 linked) cl_linked=$((10#$cl_linked + 1)) ;;
