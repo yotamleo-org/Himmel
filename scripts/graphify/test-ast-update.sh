@@ -905,47 +905,32 @@ out30=$( PATH="$BIN26:$PATH" bash "$SCRIPT" "$CORPUS30" 2>&1 ); rc30=$?
 [ "$rc30a" -eq 0 ] && [ "$rc30" -eq 0 ] && grep -qF "set aside 1 restored semantic node(s)" <<<"$out30" && grep -qF '"s_dropped"' "$OUT30/graph.json" \
   && pass "T30 the dropped node is back, stamped, and the next run is not refused" || fail "T30 (rc=$rc30a/$rc30): $out30"
 
-echo "T31: a semantic reference stub whose id the AST pass also mints is set aside, so graphify's provenance guard does not refuse"
+echo "T31: a failed rebuild keeps the graph it failed on as graph.refused.<UTC>.json, newest three only"
 CORPUS31="$WS/c31"; OUT31="$CORPUS31/graphify-out"; BIN31="$WS/bin31"; mkdir -p "$OUT31" "$BIN31"
 touch "$CORPUS31/a.sh" "$CORPUS31/doc.md"
 printf '%s\n' "$(date -u +%s)" > "$OUT31/.ast-forced-at"
-cat > "$OUT31/graph.json" <<'JSON'
-{"nodes":[
- {"id":"a1","_origin":"ast","source_file":"a.sh","community":0},
- {"id":"docs_setup_codex_hooks","label":".codex/hooks.json","_origin":"semantic","source_file":"doc.md","metadata":{"graphify_reference_stub":true}},
- {"id":"ref_other","label":"other.json","_origin":"semantic","source_file":"doc.md","metadata":{"graphify_reference_stub":true}},
- {"id":"s_kept","_origin":"semantic","source_file":"doc.md","community":0,"metadata":{"note":"real"}}],
- "links":[{"source":"a1","target":"docs_setup_codex_hooks","_origin":"semantic","relation":"references"}],
- "hyperedges":[]}
-JSON
+printf '%s\n' '{"nodes":[{"id":"a1","_origin":"ast","source_file":"a.sh","community":0},{"id":"s_back","_origin":"semantic","source_file":"doc.md","_restored":true}],"links":[]}' > "$OUT31/graph.json"
+cp "$OUT31/graph.json" "$WS/graph31.orig"
+for t in 20000101T000000Z 20000101T000001Z 20000101T000002Z; do printf 'old\n' > "$OUT31/graph.refused.$t.json"; done
 cat > "$BIN31/graphify" <<'STUB'
 #!/usr/bin/env bash
-python3 - "$2" <<'PY'
-import json, os, sys
-p = os.path.join(sys.argv[1], "graphify-out", "graph.json")
-g = json.load(open(p))
-fresh = {"id": "docs_setup_codex_hooks", "label": ".codex/hooks.json", "_origin": "ast", "source_file": ".codex/hooks.json", "community": 0}
-new = [n for n in g["nodes"] if n["id"] != fresh["id"]] + [fresh]
-by_id = {n["id"]: n for n in new}
-stripped = [o["id"] for o in g["nodes"] if o.get("_origin") == "semantic" and o.get("metadata")
-            and not by_id.get(o["id"], {"metadata": 1}).get("metadata")]
-if stripped:
-    print("[graphify] WARNING: Refusing to overwrite — saved semantic provenance field(s) stripped from %d node(s): %s." % (len(stripped), ", ".join(stripped)), file=sys.stderr)
-    sys.exit(1)
-g["nodes"] = new
-json.dump(g, open(p, "w"))
-PY
+echo "[graphify] WARNING: Refusing to overwrite — saved semantic provenance field(s) stripped from 1 node(s): s_x." >&2
+exit 1
 STUB
 chmod +x "$BIN31/graphify"
 out31=$( PATH="$BIN31:$PATH" bash "$SCRIPT" "$CORPUS31" 2>&1 ); rc31=$?
-nodes31=$(python3 -c 'import json,sys;g=json.load(open(sys.argv[1]));print(" ".join("%s:%s:%s" % (n["id"], n.get("_origin"), "stamped" if n.get("_restored") else "plain") for n in sorted(g["nodes"], key=lambda n: n["id"])), " ".join("%s>%s:%s:%s" % (e["source"], e["target"], e.get("_origin"), e.get("relation")) for e in g["links"]))' "$OUT31/graph.json")
-[ "$rc31" -eq 0 ] && ! grep -q "provenance field" <<<"$out31" \
-  && pass "T31 the run exits 0 and graphify does not refuse" || fail "T31 (rc=$rc31): $out31"
-[ "$nodes31" = "a1:ast:plain docs_setup_codex_hooks:ast:plain ref_other:semantic:stamped s_kept:semantic:plain a1>docs_setup_codex_hooks:semantic:references" ] \
-  && pass "T31 the AST twin stands with the stub's edge, the other stub comes back stamped, the plain semantic node is untouched" \
-  || fail "T31 graph: $nodes31"
-grep -qF "set aside 0 restored semantic node(s) and 2 reference stub(s)" <<<"$out31" \
-  && pass "T31 both reference stubs, and only they, are set aside" || fail "T31 set-aside: $out31"
+refused31=$(cd "$OUT31" && printf '%s ' graph.refused.*.json)
+newest31=$(cd "$OUT31" && for f in graph.refused.*.json; do :; done; printf '%s' "$f")
+[ "$rc31" -eq 5 ] && cmp -s "$OUT31/graph.json" "$WS/graph31.orig" \
+  && pass "T31 the failed rebuild still exits 5 with graph.json put back" || fail "T31 (rc=$rc31): $out31"
+[ -n "$newest31" ] && [ "$newest31" != graph.refused.20000101T000002Z.json ] && cmp -s "$OUT31/$newest31" "$WS/graph31.orig" \
+  && grep -qF "$OUT31/$newest31" <<<"$out31" \
+  && pass "T31 the graph graphify failed on is kept byte-equal under a UTC name, and stderr names it" \
+  || fail "T31 kept copy: newest=$newest31 files=$refused31 :: $out31"
+[ "$(wc -w <<<"$refused31")" -eq 3 ] && ! grep -q 20000101T000000Z <<<"$refused31" \
+  && pass "T31 only the newest three kept copies remain" || fail "T31 retention: $refused31"
+! compgen -G "$OUT16/graph.refused.*.json" >/dev/null \
+  && pass "T31 a successful rebuild keeps no copy" || fail "T31 T16's successful run left a copy"
 
 if [ "$FAILS" -ne 0 ]; then echo "$FAILS FAILURES"; exit 1; fi
 echo "ALL PASS"
