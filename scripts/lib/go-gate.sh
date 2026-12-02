@@ -481,9 +481,19 @@ go_nogo_cause() {
         fi
     fi
     case "$c" in
-        ci|outside-code) printf '%s\n' "$c" ;;
+        ci|outside-code|authority) printf '%s\n' "$c" ;;
         *) printf 'defect\n' ;;
     esac
+}
+
+go_ruling_held() {
+    local LC_ALL=C row
+    case "$2" in ''|0*|*[!0-9]*) return 1 ;; esac
+    [ -f "$1" ] && [ -r "$1" ] || return 1
+    row=$(grep -F -e "{\"id\": $2," "$1" 2>/dev/null | grep -E -e "^\{\"id\": $2," | tail -n 1) || return 1
+    [ -n "$row" ] || return 1
+    case "$row" in *'"reserved": true'*) return 1 ;; esac
+    return 0
 }
 
 # shellcheck disable=SC2016  # the backticks are the verdict line's literal text
@@ -548,16 +558,24 @@ go_supersede_of() {
         fi
         out="$out$q $n $s"$'\n'
     done <<< "$hl"
+    [ -z "$out" ] || while IFS= read -r l; do
+        case "$l" in ruling:*) ;; *) continue ;; esac
+        if [[ ! $l =~ ^ruling:\ [1-9][0-9]*$ ]]; then
+            printf 'the GO %s carries a malformed ruling: line (%s); it must be exactly ruling: <decision id>\n' "$f" "$l"
+            return 2
+        fi
+        out="${out}ruling ${l#ruling: }"$'\n'
+    done <<< "$hl"
     [ -z "$out" ] || printf '%s\n%s' "$t" "$out"
 }
 
 # go_nogo_after <verdicts-dir> <pr> <anchor> <head> [<supersede-set> <scope>] — rc 1 on a
 # NO-GO for <pr> at <head> or a descendant (go_nogo_records), rc 2 on a read failure. A NO-GO at
 # <head> is skipped only when go_supersede_of's <supersede-set> names it, one snapshot of it
-# hashes to that sha, its cause is ci or outside-code and its stamp is strictly older than the
+# hashes to that sha, its cause is ci, outside-code or authority (a `ruling <id>` row go_ruling_held finds) and its stamp is strictly older than the
 # set's line 1; each skip prints `superseded <qid> <name> <head> <go-written-at>`.
 go_nogo_after() {
-    local LC_ALL=C qids q recs rl nf nh name want ksnap ksha kc kt st="" sup="" grc
+    local LC_ALL=C qids q recs rl nf nh name want ksnap ksha kc kt kr st="" sup="" grc
     qids=$(go_pr_qids "$1" "$2" "$4") || { printf '%s\n' "$qids"; return 2; }
     if [ -n "${5:-}" ] && [ -n "${6:-}" ]; then
         st=${5%%$'\n'*}
@@ -582,8 +600,15 @@ go_nogo_after() {
                     if [ "$ksha" = "$want" ]; then
                         kc=$(printf '%s' "$ksnap" | go_nogo_cause "$6" "$q" "$name")
                         kt=$(printf '%s' "$ksnap" | go_written_at /dev/stdin) || { printf 'cannot read the stamp of the verdict %s\n' "$nf"; return 2; }
+                        if [ "$kc" = authority ]; then
+                            kc=defect
+                            while IFS= read -r kr; do
+                                [ -n "$kr" ] || continue
+                                if go_ruling_held "${1%/*}/specs/decisions/rulings-in-force.jsonl" "$kr"; then kc=authority; break; fi
+                            done <<< "$(printf '%s\n' "$5" | awk 'NR > 1 && NF == 2 && $1 == "ruling" { print $2 }')"
+                        fi
                         case "$kc" in
-                            ci|outside-code)
+                            ci|outside-code|authority)
                                 if [ -n "$kt" ] && [[ $st > $kt ]]; then
                                     sup="${sup}superseded $q $name $nh $st"$'\n'
                                     continue
