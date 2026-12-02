@@ -78,7 +78,7 @@ check "a bare family word refuses" "1|" "$(fam gpt)"
 check "an empty model refuses" "1|" "$(fam "")"
 check "the prefix is case sensitive" "1|" "$(fam GPT-6.2-sol)"
 
-SCRATCH_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/test-llm-backend.XXXXXX")" || { echo "FAIL - mktemp"; exit 1; }
+SCRATCH_ROOT="$(mktemp -d -t test-llm-backend.XXXXXX)" || { echo "FAIL - mktemp"; exit 1; }
 trap 'rm -rf "$SCRATCH_ROOT"' EXIT
 KEYVAL="sk-test-dummy-readiness-0000000000"
 mkroster() {
