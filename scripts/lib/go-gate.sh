@@ -260,6 +260,7 @@ go_trust_verdict() {
     # bracket ranges and case mapping must not follow the caller's locale
     local LC_ALL=C
     local root="$1" qid="$2" sha="$3" anchor="${4:-}" pr="${5:-}" nwo="${6:-}" f line word head go=0 scope vpr vrepo name snap
+    local route_result
     case "$qid" in
         [A-Za-z0-9]*) ;;
         *) qid="" ;;
@@ -335,12 +336,15 @@ go_trust_verdict() {
             printf 'the verdict in %s is for repo '"'"'%s'"'"', not '"'"'%s'"'"' (empty: the harness repo itself) - the judge writes it with write-verdict.sh --repo <owner/name> for an adopted repo, without it otherwise.\n' "$f" "$vrepo" "$nwo"
             return 2
         fi
+        if ! route_result=$(go_check_verdict_route "$snap" "$anchor" "$sha" "$qid"); then
+            printf '%s\n' "$route_result"
+            return 2
+        fi
         go=1
     done
-    if [ "$go" -ne 1 ]; then
-        printf 'no verdict under %s/%s/verdicts/%s/ rules **GO** for head `%s` — the judge writes that verdict before a trust-reviewed GO.\n' "$root" "$scope" "$qid" "$sha"
-        return 2
-    fi
+    [ "$go" -ne 1 ] || return 0
+    printf 'no verdict under %s/%s/verdicts/%s/ rules **GO** for head `%s` — the judge writes that verdict before a trust-reviewed GO.\n' "$root" "$scope" "$qid" "$sha"
+    return 2
 }
 
 # --- the no-op GO carry rule --------------------------------------------------
@@ -424,6 +428,35 @@ go_header_lines() {
     local h
     h=$(awk '{ gsub(/\r/, "") } /^## Verdict[[:space:]]*$/ && !p { p = 1; next } p == 1 && NF { p = 2; next } p == 2 { if (NF) exit; p = 3; next } p == 3 { if (!NF) exit; print }' "$1" 2>/dev/null) || return 2
     [ -z "$h" ] || printf '%s\n' "$h"
+}
+
+go_verdict_route_id() {
+    local header ids
+    header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 1
+    ids=$(printf '%s\n' "$header" | sed -n '/^route_id:/p') || return 1
+    case "$ids" in
+        ''|'route_id: none') printf 'none\n' ;;
+        *) [[ $ids =~ ^route_id:\ [0-9a-f]{12}$ ]] || return 1
+           printf '%s\n' "${ids#route_id: }" ;;
+    esac
+}
+
+go_check_verdict_route() {
+    local route header session
+    header=$(printf '%s' "$1" | go_header_lines /dev/stdin) || return 2
+    if [[ $4 =~ ^lane-pr[1-9][0-9]*$ ]] && grep -qx 'lane-rubric: R1-R4' <<< "$header"; then
+        return 0
+    fi
+    if ! route=$(go_verdict_route_id "$1"); then
+        printf 'the signed verdict route id is malformed or ambiguous.\n'
+        return 2
+    fi
+    [ "$route" != none ] || return 0
+    session=$(printf '%s' "$1" | awk '/^## Verdict[[:space:]]*$/ { exit } /^writer-session: / { print substr($0, 17) }')
+    if grep -q '^bound-from: ' <<< "$header"; then
+        session=$(printf '%s\n' "$header" | sed -n 's/^route-session: //p')
+    fi
+    node "$2/scripts/lib/verify-judge-route.mjs" "$route" "$3" "$session" 2>&1 || return 2
 }
 
 go_record_sha256() {

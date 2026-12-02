@@ -88,6 +88,15 @@
 # wrapper is a separate process that must settle that decision before it
 # ever execs into headed-arm.sh.
 #
+# --brake-off: lift the hourly spending brake for this one launch, the bypass daemon's go-code route
+# (docs/internals/bypass-launch-route.md). Only its bank preflight calls run with CADENCE_USAGE_BURST_CAP=off
+# (fleet_brake_lift_env in scripts/lib/fleet-launch.sh); the worker never inherits it. Refused with exit 2 unless the
+# launch is headed, native-lane, --profile worker-impl, with no --judge, --consult or --relay, and the launching
+# environment (/proc/$$/environ, read by the seam guard's _csg_has_marker) is readable and carries no Claude Code marker.
+#
+# Exit 96: the seam guard refused - this launcher's own guard, or the bank preflight's (a preflight exit 96 refuses
+# the launch; BANK-STALE and BANK-UNKNOWN still fall through).
+#
 # Exit 10: the fleet-size cap refused the launch - see the
 # preflight call below - or managed fleet control refused it: fleet-launch.sh
 # cannot be loaded, fleet_launch_prepare refused (the fleet-paused refusal
@@ -212,7 +221,8 @@
 # --judge: launches a judge
 # session through this SAME launcher rather than a separate mechanism. Forces
 # --profile console-judge (a real --profile conflicts, exit 2, same shape as
-# --relay above); an empty MODEL defaults to claude-opus-5-5 at high effort
+# --relay above); an empty MODEL defaults to claude-opus-5-5 at medium effort
+# (high when the doc carries an Effort exception line of high or xhigh),
 # but only on the native lane. HIMMEL_CONSOLE_LEG=1 is
 # already exported for every worker, so Guard E (go.sh refuses under it,
 # merge-on-green.sh demands a chief GO) already covers a judge. A judge
@@ -320,7 +330,7 @@ _lr_json() {
 _lr_phase() {
     case "$1" in
         brief-lint|chief-mismatch|denial-unacked|handover-root|unguarded-checkout|worktree-missing) echo brief-validation ;;
-        bank-exhausted|fleet-admission|fleet-cap|fleet-duplicate|fleet-paused) echo usage-preflight ;;
+        bank-exhausted|fleet-admission|fleet-cap|fleet-duplicate|fleet-paused|seam-guard) echo usage-preflight ;;
         bus-register|bus-name-too-long) echo bus-registration ;;
         headed-arm|dedup-indeterminate|konsole-up-claude-unseen|signal|start-signal) echo handoff ;;
         manifest) echo manifest ;;
@@ -403,10 +413,11 @@ HEADED_ARM_UNAME="${HEADED_ARM_UNAME:-$(uname -s 2>/dev/null)}"
 export HEADED_ARM_UNAME
 
 usage() {
-    echo "usage: headed-arm-worker.sh [--dry-run] [--headless] [--code-mode] [--fleet <manifest>] [--ignore-denials] [--no-prior-art-check] [--lane native|claudex|openrouter|deepseek] (--profile <name[,name...]> | --no-profile) [--relay] [--judge] [--consult] [--rm-release <R>] [--chief <name>] [--rewrite-chief] [--context-guard compact|handoff|none] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model]" >&2
+    echo "usage: headed-arm-worker.sh [--dry-run] [--headless] [--code-mode] [--brake-off] [--fleet <manifest>] [--ignore-denials] [--no-prior-art-check] [--lane native|claudex|openrouter|deepseek] (--profile <name[,name...]> | --no-profile) [--relay] [--judge] [--consult] [--rm-release <R>] [--chief <name>] [--rewrite-chief] [--context-guard compact|handoff|none] <session-name> <handover-doc> <signal-file> <deadline-epoch> <log> [model]" >&2
     echo "  --rewrite-chief: a brief that names another chief than --chief / HIMMEL_CONSOLE_NAME is refused; with this flag an unrun brief's chief name and RETASK nonce are rewritten in place to the launching chief instead" >&2
     echo "  --code-mode: opt this one worker into Claude Code's experimental Code Mode (CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 for its claude only); a plain native --profile worker only, and it runs without Remote Control, which Code Mode cannot share a session with" >&2
     echo "  --context-guard: the worker context guard (default none = off, except a Sonnet launch on a profile that sets one: worker-impl hands off, worker-eval compacts); see docs/internals/worker-context-guard.md" >&2
+    echo "  --brake-off: the go-code lift of the hourly spending brake for this one launch, from the bypass queue; a headed, native-lane --profile worker-impl launch from an environment with no Claude Code marker only" >&2
 }
 
 # _worker_line_has NAME - true when HEADED_ARM_LAUNCHER_ENV_LINES already carries a NAME= line.
@@ -452,7 +463,7 @@ _worker_propagate_one() {
                 _worker_prop_nospace="${_worker_prop_value// /}"
                 case "$_worker_prop_nospace" in
                     *[[:space:]]*)
-                        echo "headed-arm-worker: refusing to propagate $_worker_prop_name: value contains whitespace other than a space, which no launcher env channel can carry ($_worker_prop_name=$_worker_prop_value)" >&2
+                        echo "headed-arm-worker: refusing to propagate $_worker_prop_name: value contains whitespace other than a space, which no launcher env channel can carry" >&2
                         exit 12
                         ;;
                 esac
@@ -579,9 +590,13 @@ CHIEF_FLAG=""
 # (the flag wins), or a profile sets one for a native-lane claude-sonnet-5 launch.
 CONTEXT_GUARD="${HIMMEL_WORKER_SESSION_CONTEXT_MODE:-}"
 FLEET_MANIFEST=""
+BRAKE_OFF=0
+unset HEADED_ARM_BRAKE_OFF
+worker_env_drop_token HEADED_ARM_BRAKE_OFF
 while :; do
     case "${1:-}" in
         --dry-run) DRY_RUN=1; shift ;;
+        --brake-off) BRAKE_OFF=1; shift ;;
         --relay) RELAY=1; shift ;;
         --rewrite-chief) REWRITE_CHIEF=1; shift ;;
         --judge) JUDGE=1; shift ;;
@@ -645,6 +660,25 @@ while :; do
         *) break ;;
     esac
 done
+
+if [ "$BRAKE_OFF" -eq 1 ]; then
+    _bo_why=''
+    if [ "$JUDGE" -ne 0 ]; then _bo_why='--judge'
+    elif [ "$CONSULT" -ne 0 ]; then _bo_why='--consult'
+    elif [ "$RELAY" -ne 0 ]; then _bo_why='--relay'
+    elif [ "$HEADLESS" -ne 0 ]; then _bo_why='--headless'
+    elif [ "$LANE" != native ]; then _bo_why="the lane is $LANE, not native"
+    elif [ "$NO_PROFILE" -ne 0 ] || [ "$PROFILE" != worker-impl ]; then _bo_why="the profile is ${PROFILE:-<none>}, not worker-impl"
+    elif [ ! -r "/proc/$$/environ" ]; then _bo_why="cannot read /proc/$$/environ"
+    elif _csg_has_marker "/proc/$$/environ"; then _bo_why='the launching environment carries a Claude Code marker'
+    fi
+    if [ -n "$_bo_why" ]; then
+        echo "headed-arm-worker: brake-off refused: $_bo_why (the hourly-brake lift is for the bypass queue's headed, native-lane --profile worker-impl launch only)" >&2
+        _launch_refusal_note brake-off "brake-off refused: $_bo_why"
+        exit 2
+    fi
+    unset -v _bo_why
+fi
 
 # --relay: forces the chief-relay plugin profile - a relay is
 # plugin-less by design, so any other --profile (flag or WORKER_SESSION_PROFILE) is a
@@ -1318,58 +1352,34 @@ if [ "$RELAY" -eq 1 ]; then
     export WORKER_SESSION_EFFORT
 fi
 
-# --judge defaults MODEL to the Opus tier at high effort, but ONLY on the
+# --judge defaults MODEL to the Opus tier, but ONLY on the
 # native lane - the tier gate below matches a claude-* prefix, so a claudex
 # judge would carry no cost gate at all under a borrowed default. --judge
 # --lane claudex is left to fall through to the claudex lane's own gpt-6.1-sol
 # default further down, unchanged: a known gap (design §3.2 P1), not this
 # ticket's to close. Fable is retired as the judge DEFAULT (Opus
 # 5.5 high measured ~2.7x cheaper per verdict than Fable 5.1 with comparable
-# wall time and zero missed findings in the measured dataset); the effort
-# default is set here, before the native-lane effort resolver below, so that
-# resolver's own "an explicit CLAUDE_CODE_EFFORT_LEVEL wins" check treats it
-# exactly like a caller-set value and never falls through to lanes.json's
-# opus row (medium) instead. An explicit model still wins over the MODEL
-# default; Fable stays available as an explicit, tier-gated choice.
-#
-# CLAUDE_CODE_EFFORT_LEVEL/WORKER_SESSION_EFFORT are deliberately kept as
-# ambient worker-process input further down (the scrub loop's exclusion list),
-# because a normal native worker's own effort resolver (below) needs a caller's
-# explicit value to win. But a judge is armed by a WORKER, not only by a
-# chief, and that worker's own shell can carry an inherited
-# CLAUDE_CODE_EFFORT_LEVEL=low from ITS OWN launch - textually
-# indistinguishable from a deliberate override, so the exclusion above let it
-# silently beat this judge's high default. A chief's actual deliberate
-# override therefore gets its own name, HIMMEL_CONSOLE_JUDGE_EFFORT, which
-# nothing else in this wrapper ever sets or reads - only a caller that means
-# to override a judge's effort would set it. Overwriting
-# CLAUDE_CODE_EFFORT_LEVEL here unconditionally (not just when unset) makes
-# this the last word for a native judge against ambient/inherited input -
-# this assignment, not the worker_propagate_env de-dupe below, is what a judge
-# brief means by "the effort channel". it is NOT the only
-# override channel left: a caller-preset HEADED_ARM_LAUNCHER_ENV token for
-# CLAUDE_CODE_EFFORT_LEVEL still wins downstream, because
-# worker_env_propagate's "caller-preset token wins" de-dupe (:242-249) leaves
-# an existing token alone rather than replacing it with this value. That is
-# a second, deliberate-only channel (a worker's own shell never reaches it -
-# headed-arm.sh unsets HEADED_ARM_LAUNCHER_ENV before a worker's own children
-# launch), unaffected by this ticket and not a bug to fix here.
+# wall time and zero missed findings in the measured dataset). An explicit
+# model still wins over the MODEL default; Fable stays available as an
+# explicit, tier-gated choice.
+EFFORT_ROLE_SOURCE=""
 if [ "$CONSULT" -eq 1 ] && [ "$LANE" = "native" ]; then
     # a consult is a short question, not a verdict - Sonnet at medium.
     [ -z "$MODEL" ] && MODEL=claude-sonnet-5-5
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-medium}"
+    EFFORT_ROLE_SOURCE=consult
 fi
 if [ "$JUDGE" -eq 1 ] && [ "$LANE" = "native" ]; then
     [ -z "$MODEL" ] && MODEL=claude-opus-5-5
     JUDGE_DEFAULT_EFFORT=medium
     grep -Eq '^> \*\*Effort exception:\*\* (high|xhigh) ' "$DOC" 2>/dev/null && JUDGE_DEFAULT_EFFORT=high
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_CONSOLE_JUDGE_EFFORT:-$JUDGE_DEFAULT_EFFORT}"
+    EFFORT_ROLE_SOURCE=judge
 fi
-# the release manager takes the judge's explicit-effort path under its own
-# override name, HIMMEL_RM_EFFORT.
 if [ "$RM" -eq 1 ]; then
     [ -z "$MODEL" ] && MODEL=claude-opus-5-5
     CLAUDE_CODE_EFFORT_LEVEL="${HIMMEL_RM_EFFORT:-medium}"
+    EFFORT_ROLE_SOURCE=release-manager
 fi
 [ "$LANE" != "native" ] || MODEL="${MODEL:-claude-sonnet-5-5}"
 # The model the chief asked for, defaults applied; the check before the exec
@@ -1794,7 +1804,8 @@ unset -v _ab_in
 # shell must not keep it exported: an armed judge that itself later arms a
 # nested judge would otherwise have its ambient (inherited, not deliberate)
 # HIMMEL_CONSOLE_JUDGE_EFFORT silently win again, the exact same "ambient
-# looks deliberate" failure this ticket closes for CLAUDE_CODE_EFFORT_LEVEL.
+# looks deliberate" failure the native effort resolver closes for an inherited
+# CLAUDE_CODE_EFFORT_LEVEL by never taking it as a source.
 # The release-manager marker, binding and effort override are the same class:
 # a release manager arming a worker must not hand that worker its mode-2 fence.
 WORKER_SESSION_ENV_SCRUB="CHIEF_CONTEXT HIMMEL_CONSOLE_JUDGE_EFFORT HIMMEL_CONSOLE_JUDGE_DOC HIMMEL_CONSOLE_JUDGE_QID HIMMEL_RELEASE_MANAGER HIMMEL_RM_DOC HIMMEL_RM_RELEASE HIMMEL_RM_EFFORT HIMMEL_CONSOLE HIMMEL_JIRA_LIVE_TEST"
@@ -1847,9 +1858,10 @@ unset -v _worker_env_scrub
 # (scripts/lib/chief-context.sh) is the single source of truth for this set
 # already - chief.sh's do_arm() blindly unsets the whole list before arming
 # headed-arm.sh directly, which is safe there because do_arm() never reads any
-# of these names as input. This wrapper DOES read six of them as deliberate,
-# tested ambient input (HANDOVER_DIR above; HIMMEL_CONSOLE_NAME,
-# CLAUDE_CODE_EFFORT_LEVEL, WORKER_SESSION_EFFORT and HEADED_ARM_UNAME further down;
+# of these names as input. This wrapper DOES read six of them as tested
+# ambient input (HANDOVER_DIR above; HIMMEL_CONSOLE_NAME, WORKER_SESSION_EFFORT
+# and HEADED_ARM_UNAME further down; CLAUDE_CODE_EFFORT_LEVEL, which the native
+# effort resolver reads only to report an inherited value before it unsets it;
 # HIMMEL_CONSOLE_LEG has a pinned caller-preset-wins override test, case 31b),
 # so scrubbing those here would destroy the exact feature they exist for -
 # they are excluded by name, not by re-deriving a second list. The three
@@ -2373,8 +2385,12 @@ export HEADED_ARM_REQUIRED_AUTOCOMPACT="$RESOLVED_AUTOCOMPACT"
 # instead of the registry's declared value. Mirrored rather than imported:
 # run.ts is TS/bun-only and off the worker's Do-not list to edit; jq is already
 # a direct dependency of this file (the --profile settings merge below).
-# Precedence: an explicit CLAUDE_CODE_EFFORT_LEVEL, then a valid WORKER_SESSION_EFFORT,
-# then the registry row; the winner and its source print as one stderr line.
+# Precedence: a caller-preset HEADED_ARM_LAUNCHER_ENV token, then a role default
+# (EFFORT_ROLE_SOURCE), then a valid WORKER_SESSION_EFFORT, then the registry row; with
+# none of these the launch passes no --effort and the worker runs at its settings. The
+# winner and its source print as one stderr line. A CLAUDE_CODE_EFFORT_LEVEL inherited
+# from the launching shell says what the parent runs at, never what this worker was
+# asked for: it is never a source, it is unset, and one more stderr line reports it.
 if [ "$LANE" = "native" ]; then
     EFFORT_SOURCE=""
     # A caller-preset launcher token wins over worker_propagate_env, so the print
@@ -2389,15 +2405,21 @@ if [ "$LANE" = "native" ]; then
         esac
     done
     set +f
+    AMBIENT_EFFORT=""
+    if [ -z "$EFFORT_ROLE_SOURCE" ]; then
+        AMBIENT_EFFORT="${CLAUDE_CODE_EFFORT_LEVEL:-}"
+        unset CLAUDE_CODE_EFFORT_LEVEL
+    fi
     NATIVE_EFFORT_FLAG=""
-    _explicit_effort="${CLAUDE_CODE_EFFORT_LEVEL:-}"
-    case "$_explicit_effort" in
+    _role_effort=""
+    [ -z "$EFFORT_ROLE_SOURCE" ] || _role_effort="${CLAUDE_CODE_EFFORT_LEVEL:-}"
+    case "$_role_effort" in
         '' | low | medium | high | xhigh | max) ;;
-        *) echo "headed-arm-worker: WARNING: CLAUDE_CODE_EFFORT_LEVEL='$_explicit_effort' is not low, medium, high, xhigh or max; it is ignored" >&2; _explicit_effort=""; unset CLAUDE_CODE_EFFORT_LEVEL; worker_env_drop_token CLAUDE_CODE_EFFORT_LEVEL ;;
+        *) echo "headed-arm-worker: WARNING: $EFFORT_ROLE_SOURCE effort '$_role_effort' is not low, medium, high, xhigh or max; it is ignored" >&2; _role_effort=""; unset CLAUDE_CODE_EFFORT_LEVEL ;;
     esac
-    if [ -n "$_explicit_effort" ]; then
-        EFFORT_SOURCE="CLAUDE_CODE_EFFORT_LEVEL"
-        NATIVE_EFFORT_FLAG="$_explicit_effort"
+    if [ -n "$_role_effort" ]; then
+        EFFORT_SOURCE="$EFFORT_ROLE_SOURCE"
+        NATIVE_EFFORT_FLAG="$_role_effort"
     else
         case "${WORKER_SESSION_EFFORT:-}" in
             low | medium | high | xhigh | max)
@@ -2430,6 +2452,13 @@ if [ "$LANE" = "native" ]; then
         EFFORT_SHOWN="$NATIVE_EFFORT_FLAG"
     fi
     [ -z "$EFFORT_SOURCE" ] || echo "headed-arm-worker: effort=$EFFORT_SHOWN source=$EFFORT_SOURCE" >&2
+    if [ -n "$AMBIENT_EFFORT" ]; then
+        if [ -n "$EFFORT_SOURCE" ]; then
+            echo "headed-arm-worker: ignored an inherited effort (CLAUDE_CODE_EFFORT_LEVEL, value $AMBIENT_EFFORT); effort=$EFFORT_SHOWN source=$EFFORT_SOURCE" >&2
+        else
+            echo "headed-arm-worker: ignored an inherited effort (CLAUDE_CODE_EFFORT_LEVEL, value $AMBIENT_EFFORT); effort=settings source=none" >&2
+        fi
+    fi
     EFFORT_ASKED=""
     case "${WORKER_SESSION_EFFORT:-}" in
         low | medium | high | xhigh | max) EFFORT_ASKED="$WORKER_SESSION_EFFORT" ;;
@@ -2439,8 +2468,8 @@ if [ "$LANE" = "native" ]; then
         *) echo "headed-arm-worker: WARNING: effort '$NATIVE_EFFORT_FLAG' is not low, medium, high, xhigh or max; the launch passes no --effort flag" >&2; NATIVE_EFFORT_FLAG="" ;;
     esac
     EFFORT_EFFECTIVE="$NATIVE_EFFORT_FLAG"
-    if [ -n "$EFFORT_ASKED" ] && [ "$EFFORT_SOURCE" != "CLAUDE_CODE_EFFORT_LEVEL" ] && [ "$EFFORT_SOURCE" != "HEADED_ARM_LAUNCHER_ENV" ] && [ "$EFFORT_EFFECTIVE" != "$EFFORT_ASKED" ]; then
-        echo "headed-arm-worker: refusing launch: asked effort=$EFFORT_ASKED (WORKER_SESSION_EFFORT) but the worker would run effort=$EFFORT_EFFECTIVE (source=${EFFORT_SOURCE:-none}); set CLAUDE_CODE_EFFORT_LEVEL explicitly if that is intended" >&2
+    if [ -n "$EFFORT_ASKED" ] && [ "$EFFORT_SOURCE" != "HEADED_ARM_LAUNCHER_ENV" ] && [ "$EFFORT_SOURCE" != "consult" ] && [ "$EFFORT_SOURCE" != "judge" ] && [ "$EFFORT_SOURCE" != "release-manager" ] && [ "$EFFORT_EFFECTIVE" != "$EFFORT_ASKED" ]; then
+        echo "headed-arm-worker: refusing launch: asked effort=$EFFORT_ASKED (WORKER_SESSION_EFFORT) but the worker would run effort=$EFFORT_EFFECTIVE (source=${EFFORT_SOURCE:-none}); set HEADED_ARM_LAUNCHER_ENV=CLAUDE_CODE_EFFORT_LEVEL=$EFFORT_EFFECTIVE if that is intended" >&2
         exit 2
     fi
     # A settings env block that pins CLAUDE_CODE_EFFORT_LEVEL beats this launcher's env export and
@@ -2698,7 +2727,7 @@ if [ -n "$PROFILE" ]; then
     if [ -n "${HANDOVER_DIR:-}" ]; then
         _worker_handover_dir_norm="$(cd -P "$HANDOVER_DIR" 2>/dev/null && pwd -P)"
         if [ -z "$_worker_handover_dir_norm" ]; then
-            echo "headed-arm-worker: --profile $PROFILE: HANDOVER_DIR='$HANDOVER_DIR' is not a directory" >&2
+            echo "headed-arm-worker: --profile $PROFILE: HANDOVER_DIR is set but is not a directory" >&2
             exit 2
         fi
     fi
@@ -2747,7 +2776,7 @@ if [ -n "$PROFILE" ]; then
             esac
         fi
         if [ "$_worker_doc_is_root_or_ancestor" -eq 1 ]; then
-            echo "headed-arm-worker: --profile $PROFILE: worker doc directory ($_worker_doc_dir) is the handover root or an ancestor of it, or HANDOVER_DIR could not be resolved (HANDOVER_DIR='${HANDOVER_DIR:-}') - skipping additionalDirectories grant for it" >&2
+            echo "headed-arm-worker: --profile $PROFILE: worker doc directory ($_worker_doc_dir) is the handover root or an ancestor of it, or HANDOVER_DIR could not be resolved - skipping additionalDirectories grant for it" >&2
         elif [ "$CONSULT" -eq 1 ]; then
             # additionalDirectories become sandbox write roots: a consult's write set is its doc FILE only.
             :
@@ -3255,9 +3284,22 @@ if [ "$DRY_RUN" -eq 1 ]; then
     # three-source resolution above ran in THIS wrapper's own process, and
     # stays <unset> when no source yielded a well-formed name.
     # the context mode and ceiling the worker's context guard reads.
+    _worker_dry_hd="${HANDOVER_DIR:-<unset>}"
+    [ -z "${HANDOVER_DIR:-}" ] || [ -d "$HANDOVER_DIR" ] || _worker_dry_hd='<not-a-directory>'
+    _worker_dry_env="${HEADED_ARM_LAUNCHER_ENV:-<none>}"
+    _worker_dry_masked="" _worker_dry_mask=0
+    set -f
+    for _worker_dry_tok in ${HEADED_ARM_LAUNCHER_ENV:-}; do
+        case "$_worker_dry_tok" in
+            HANDOVER_DIR=*) [ -d "${_worker_dry_tok#HANDOVER_DIR=}" ] || { _worker_dry_tok='HANDOVER_DIR=<not-a-directory>'; _worker_dry_mask=1; } ;;
+        esac
+        _worker_dry_masked="${_worker_dry_masked:+$_worker_dry_masked }$_worker_dry_tok"
+    done
+    set +f
+    [ "$_worker_dry_mask" -eq 0 ] || _worker_dry_env="$_worker_dry_masked"
     printf 'headed-arm-worker: env IMPL_GUARD_OK=%s INLINE_IMPL_OK=%s HIMMEL_CONSOLE_LEG=%s HEADED_ARM_REPO=%s scrub=%s CHIEF_CONTEXT=%s CR_TRIGGER_SUPPRESS=%s HANDOVER_DIR=%s HIMMEL_CONSOLE_NAME=%s HIMMEL_API_LANE=%s HIMMEL_API_ACCOUNT=%s HIMMEL_WORKER_SESSION_CONTEXT_MODE=%s HIMMEL_WORKER_SESSION_AUTOCOMPACT=%s HIMMEL_WORKER_SESSION_CONTEXT_SHARE=%s HIMMEL_HOLD_KEY=%s HIMMEL_HOLD_DOC=%s HIMMEL_HOLD_LABEL=%s WRITE_HOLD_OK=%s\n' \
         "${IMPL_GUARD_OK:-<unset>}" "${INLINE_IMPL_OK:-<unset>}" "$HIMMEL_CONSOLE_LEG" "${HEADED_ARM_REPO:-<derived by headed-arm.sh>}" \
-        "$WORKER_SESSION_ENV_SCRUB" "${CHIEF_CONTEXT:-<unset>}" "${CR_TRIGGER_SUPPRESS:-<unset>}" "${HANDOVER_DIR:-<unset>}" "${HIMMEL_CONSOLE_NAME:-<unset>}" \
+        "$WORKER_SESSION_ENV_SCRUB" "${CHIEF_CONTEXT:-<unset>}" "${CR_TRIGGER_SUPPRESS:-<unset>}" "$_worker_dry_hd" "${HIMMEL_CONSOLE_NAME:-<unset>}" \
         "${HIMMEL_API_LANE:-<unset>}" "${HIMMEL_API_ACCOUNT:-<unset>}" \
         "${HIMMEL_WORKER_SESSION_CONTEXT_MODE:-<unset>}" "$HIMMEL_WORKER_SESSION_AUTOCOMPACT" "${HIMMEL_WORKER_SESSION_CONTEXT_SHARE:-<unset>}" \
         "${HIMMEL_HOLD_KEY:-<unset>}" "${HIMMEL_HOLD_DOC:-<unset>}" "${HIMMEL_HOLD_LABEL:-<unset>}" "${WRITE_HOLD_OK:-<unset>}"
@@ -3287,7 +3329,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
             "${HIMMEL_READ_CLAMP_LINES:-<unset>}" "$WORKER_SESSION_PREFACE"
     fi
     printf 'headed-arm-worker: lane=%s launcher=%s launcher-env=%s memory-max=%s scope=%s' \
-        "$LANE" "${HEADED_ARM_LAUNCHER:-claude (native default)}" "${HEADED_ARM_LAUNCHER_ENV:-<none>}" \
+        "$LANE" "${HEADED_ARM_LAUNCHER:-claude (native default)}" "$_worker_dry_env" \
         "$WORKER_SESSION_MEMORY_MAX" "$([ "${#WORKER_SESSION_SCOPE[@]}" -gt 0 ] && echo yes || echo no)"
     if [ "$LANE_CHANNEL" = "file" ]; then
         printf ' exec-target=%s preface=%s recorder=%s' "$WORKER_SESSION_CLAUDE_BIN" "$WORKER_SESSION_PROFILE_PREFACE" "$HEADED_ARM_RECORDER"
@@ -3295,6 +3337,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
     printf '\n'
     if [ -n "${HEADED_ARM_LAUNCHER_ENV_LINES:-}" ]; then
         while IFS= read -r _worker_dry_line; do
+            case "$_worker_dry_line" in
+                HANDOVER_DIR=*) [ -d "${_worker_dry_line#HANDOVER_DIR=}" ] || _worker_dry_line='HANDOVER_DIR=<not-a-directory>' ;;
+            esac
             printf 'headed-arm-worker: launcher-env-line: %s\n' "$_worker_dry_line"
         done <<EOF_WORKER_DRY_LINES
 $HEADED_ARM_LAUNCHER_ENV_LINES
@@ -3337,6 +3382,9 @@ EOF_WORKER_DRY_LINES
     if [ "$HEADLESS" -eq 1 ]; then
         printf 'headed-arm-worker: headless=1 launch=%s --bg --permission-mode auto (env merged into %s at launch)\n' \
             "$HEADED_ARM_LAUNCHER" "$PROFILE_SETTINGS"
+    fi
+    if [ "$BRAKE_OFF" -eq 1 ]; then
+        printf 'headed-arm-worker: brake=off\n'
     fi
     exit 0
 fi
@@ -3535,9 +3583,17 @@ if [ -f "$BANK_PREFLIGHT" ]; then
     # The preflight's stderr is read once (a duplicate-reservation refusal is worded apart from the fleet cap below),
     # then appended to the log as before.
     _pf_err="$(mktemp "${TMPDIR:-/tmp}/headed-arm-worker-pf.XXXXXX" 2>/dev/null)" || _pf_err=""  # swallow-ok: without it the stderr goes to the log and a duplicate reads as the cap, as before
-    preflight_token="$(CADENCE_USAGE_WORKER="$NAME" CADENCE_USAGE_LANE="$LANE_BANK_GATE" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_CALLER_PID="$$" FLEET_RESERVE_TTL="$_arm_fleet_ttl" bash "$BANK_PREFLIGHT" 2>>"${_pf_err:-$LOG}")"
-    _pf_dup=0 _pf_why="" _pf_paused=0
+    _pf_lift=(env)
+    if [ "$BRAKE_OFF" -eq 1 ]; then
+        fleet_brake_lift_env
+        _pf_lift=("${FLEET_BRAKE_LIFT_ENV[@]}")
+        echo "$(date +%F_%T) headed-arm-worker: hourly spending brake off for this launch ($NAME, go-code route)" >> "$LOG"
+    fi
+    preflight_token="$("${_pf_lift[@]}" CADENCE_USAGE_WORKER="$NAME" CADENCE_USAGE_LANE="$LANE_BANK_GATE" CADENCE_USAGE_LAUNCH=1 CADENCE_USAGE_CALLER_PID="$$" FLEET_RESERVE_TTL="$_arm_fleet_ttl" bash "$BANK_PREFLIGHT" 2>>"${_pf_err:-$LOG}")"
+    _pf_rc=$?
+    _pf_dup=0 _pf_why="" _pf_paused=0 _pf_last=""
     if [ -n "$_pf_err" ]; then
+        _pf_last="$(tail -n 1 "$_pf_err")"
         cat "$_pf_err" >> "$LOG" 2>/dev/null  # swallow-ok: a log that cannot be appended to is not a reason to stop the launch
         grep -q 'refusing as a duplicate declared launch' "$_pf_err" 2>/dev/null && _pf_dup=1
         grep -Eq '^fleet-runtime: fleet-paused: fleet-paused( |$)' "$_pf_err" 2>/dev/null && _pf_paused=1
@@ -3545,6 +3601,12 @@ if [ -f "$BANK_PREFLIGHT" ]; then
             _pf_why="$(grep -E '^fleet-runtime: fleet-paused:|^bank-preflight: .*(refusing|fleet-paused|could not acquire)' "$_pf_err" | awk '{ printf "%s%s", sep, $0; sep = "; " }')"
         fi
         rm -f "$_pf_err"
+    fi
+    if [ "$_pf_rc" -eq 96 ]; then
+        _release_fleet_reservation
+        _launch_refusal_note seam-guard "${_pf_last:-the seam guard refused the bank preflight (exit 96)}"
+        echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - the seam guard refused the bank preflight (exit 96), so no fleet admission or bank check ran" >> "$LOG"
+        exit 96
     fi
     if [ "$preflight_token" = SKIPPED-FLEET ]; then
         # NOT a reservation release here — usage-preflight.sh
@@ -3568,7 +3630,7 @@ if [ -f "$BANK_PREFLIGHT" ]; then
             echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - fleet admission refused, not the fleet cap: $_pf_why" >> "$LOG"
         else
             _launch_refusal_note fleet-cap
-            echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - fleet-size cap reached (bypass: FLEET_CAP_OK=1 in the LAUNCHING shell)" >> "$LOG"
+            echo "$(date +%F_%T) headed-arm-worker: refusing to launch $NAME - fleet-size cap reached (bypass: start the chief's claude session with FLEET_CAP_OK=1; from a plain shell outside any claude session the seam guard refuses it with exit 96)" >> "$LOG"
         fi
         exit 10
     fi
@@ -4068,7 +4130,9 @@ fi
 # A signal that landed before the child exists ends a readiness launch here, before the child starts.
 # The EXIT trap releases the lease.
 if [ "$READINESS" -eq 1 ] && [ "$_ha_sig_early" -eq 1 ]; then _launch_refusal_note signal; exit 143; fi
-"${HA_SH[@]}" -c 'export HEADED_ARM_CONTEXT_PID="$$"; exec "$@"' bash \
+_ha_env=()
+[ "$BRAKE_OFF" -ne 1 ] || _ha_env=(env HEADED_ARM_BRAKE_OFF=1)
+${_ha_env[@]+"${_ha_env[@]}"} "${HA_SH[@]}" -c 'export HEADED_ARM_CONTEXT_PID="$$"; exec "$@"' bash \
     "${HA_RUN[@]}" "$NAME" "$DOC" "$SIGNAL" "$DEADLINE" "$LOG" "$MODEL" "$CONTEXT" <&0 &
 _ha_child=$!
 # The child's status and typed word now govern lease cleanup. A signal that landed between the

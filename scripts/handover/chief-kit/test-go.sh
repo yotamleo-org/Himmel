@@ -136,6 +136,84 @@ contains "write: by= is the chief session name" "$body" "by=chief-x"
 grepq "$body" -Ex 'at=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' \
   && echo "ok - write: at= is ISO-8601 UTC" || { echo "FAIL - write: at= not ISO-8601 UTC: [$body]"; fails=$((fails+1)); }
 
+I6_ROOT="$tmp/i6-root"; mkdir -p "$I6_ROOT" "$HOME/.claude/projects/i6"
+export HIMMEL_ROUTE_LEDGER="$tmp/i6-route-ledger.jsonl"
+I6_SID=11111111-1111-4111-8111-111111111111
+I6_ROUTE=$(node "$HERE/../../lanes/route.mjs" ask --kind judge --phase first --delta-class trust --head "$SHA" --no-lanes --record | jq -er .route_id) || exit 1
+bash "$HERE/../launch-record.sh" i6 native native judge "$I6_SID" opus "$I6_ROUTE" high || exit 1
+I6_FILE="$I6_ROOT/$VSCOPE/verdicts/i6/judge.md"
+mkdir -p "$(dirname "$I6_FILE")"
+printf "# VERDICT i6 - judge\n\nwriter-session: %s\n\n## Verdict\n\n**GO** for head \`%s\`.\n\npr: 77\nmodel: opus\neffort: high\nroute_id: %s\n\nreason\n" \
+  "$I6_SID" "$SHA" "$I6_ROUTE" > "$I6_FILE"
+vsign i6 "$I6_FILE" || exit 1
+I6_TRANSCRIPT="$HOME/.claude/projects/i6/$I6_SID.jsonl"
+i6_go() { HANDOVER_DIR="$I6_ROOT" bash "$SCRIPT" --no-deliver --contract yes --trust-reviewed i6 77 "$SHA"; }
+printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$I6_TRANSCRIPT"
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "I6: a trust verdict run on Sonnet is refused" "$rc" 5
+contains "I6: the refusal identifies the effective model" "$out" "sonnet"
+rm -f "$I6_TRANSCRIPT"
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "I6: an unreadable judge run is refused" "$rc" 5
+printf '{"type":"assistant","message":{"model":"opus"}}\n' > "$I6_TRANSCRIPT"
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "I6 control: the same trust verdict run on Opus passes" "$rc" 0
+I6_OTHER=22222222-2222-4222-8222-222222222222
+bash "$HERE/../launch-record.sh" i6-other native native judge "$I6_OTHER" opus "$I6_ROUTE" high || exit 1
+printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$HOME/.claude/projects/i6/$I6_OTHER.jsonl"
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "I6: a second run under the same route also has to pass" "$rc" 5
+contains "I6: the additional run refused because its effective model is Sonnet" "$out" "effective model sonnet is below"
+rm -f "$HIMMELCTL_CACHE_DIR/launch-logs/i6-other.log"
+mkdir -p "$tmp/i6-date"
+cat > "$tmp/i6-date/date" <<'STUB'
+#!/usr/bin/env bash
+if [ "$*" = '-u +%F' ]; then printf '%s\n' "$I6_DATE"; else exec "$I6_REAL_DATE" "$@"; fi
+STUB
+chmod +x "$tmp/i6-date/date"
+I6_REAL_DATE=$(command -v date)
+cp "$I6_FILE" "$tmp/i6-routed-verdict"
+VPR=77 verdict "$I6_ROOT" i6 "**GO** for head \`$SHA\`." judge
+rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-14 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
+check "I6 unrouted: an unrouted GO verifies" "$rc" 0
+rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
+check "I6 unrouted: an unrouted GO still verifies on and after 2026-12-15 (no dated cutover)" "$rc" 0
+I6_NOOP="${I6_FILE%/*}/no-op.md"
+awk '/^mac: / { next } { print } /^pr: 77$/ { print "delta: no-op\ndelta-judged: " head }' head="$SHA" "$I6_FILE" > "$I6_NOOP"
+vsign i6 "$I6_NOOP" || exit 1
+rc=0; out=$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" i6_go 2>&1) || rc=$?
+check "I6 unrouted: a no-op beside an unrouted real GO verifies" "$rc" 0
+rm "$I6_NOOP" || exit 1
+sed '$d' "$tmp/i6-routed-verdict" > "${I6_FILE%/*}/z-routed.md"
+vsign i6 "${I6_FILE%/*}/z-routed.md" || exit 1
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "I6 unrouted: a routed GO beside an unrouted GO verifies" "$rc" 0
+printf '{"type":"assistant","message":{"model":"sonnet"}}\n' > "$I6_TRANSCRIPT"
+rc=0; out=$(i6_go 2>&1) || rc=$?
+check "I6 unrouted: a routed GO beside an unrouted GO must still verify its own route" "$rc" 5
+printf '{"type":"assistant","message":{"model":"opus"}}\n' > "$I6_TRANSCRIPT"
+
+LANE_ROOT="$tmp/i6-lane"
+LANE_DIR="$LANE_ROOT/$VSCOPE/verdicts/lane-pr77"; mkdir -p "$LANE_DIR"
+printf "# VERDICT lane-pr77 - lane\n\nwriter-session: %s\n\n## Verdict\n\n**GO** for head \`%s\`.\n\npr: 77\nmodel: opus\neffort: high\nroute_id: 0123456789ab\nlane-rubric: R1-R4\n\nreason\n" \
+  "$I6_SID" "$SHA" > "$LANE_DIR/lane.md"
+vsign lane-pr77 "$LANE_DIR/lane.md" || exit 1
+lane_trust() { bash -c '. "$1"; go_trust_verdict "$2" "$3" "$4" "$5" 77' _ "$HERE/../../lib/go-gate.sh" "$LANE_ROOT" "$1" "$SHA" "$(git -C "$HERE" rev-parse --show-toplevel)"; }
+rc=0; out=$(lane_trust lane-pr77 2>&1) || rc=$?
+check "lane record: a lane-pr record is exempt from the route check" "$rc" 0
+mkdir -p "$LANE_ROOT/$VSCOPE/verdicts/j77"
+sed '/^mac: /d; s/^# VERDICT lane-pr77 - lane$/# VERDICT j77 - lane/' "$LANE_DIR/lane.md" > "$LANE_ROOT/$VSCOPE/verdicts/j77/lane.md"
+vsign j77 "$LANE_ROOT/$VSCOPE/verdicts/j77/lane.md" || exit 1
+rc=0; out=$(lane_trust j77 2>&1) || rc=$?
+check "lane record control: the same record under a judge qid still has its route checked" "$rc" 2
+contains "lane record control: the refusal is the route check" "$out" "judge route refused"
+mkdir -p "$LANE_ROOT/$VSCOPE/verdicts/lane-pr77x"
+sed '/^mac: /d; s/^# VERDICT lane-pr77 - lane$/# VERDICT lane-pr77x - lane/' "$LANE_DIR/lane.md" > "$LANE_ROOT/$VSCOPE/verdicts/lane-pr77x/lane.md"
+vsign lane-pr77x "$LANE_ROOT/$VSCOPE/verdicts/lane-pr77x/lane.md" || exit 1
+rc=0; out=$(lane_trust lane-pr77x 2>&1) || rc=$?
+check "lane record control: a lane-pr qid with a non-digit suffix still has its route checked" "$rc" 2
+contains "lane record control: the suffixed qid's refusal is the route check" "$out" "judge route refused"
+
 # --- 2a. CHIEF_SESSION_NAME is the by= name; the retired console session-name variable is ignored
 ROOT2A="$tmp/root2a"; mkdir -p "$ROOT2A"
 rc=0; HANDOVER_DIR="$ROOT2A" CHIEF_SESSION_NAME=chief-x CONSOLE_SESSION_NAME=console-y bash "$SCRIPT" --contract yes 77 "$SHA" >/dev/null 2>&1 || rc=$? # old-term-ok
@@ -1076,6 +1154,15 @@ V29="$ROOT29/$VSCOPE/verdicts"
 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" J "**GO** for head \`$A29\`." HIMMEL-1-judge-J
 VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 check "8732-b0: the no-op GO at B with no NO-GO anywhere is written" "$(go29 "$B29")" "0:go"
+N29="$V29/J/delta-noop-$B29.md"
+VSIGN=0 verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
+awk '{ print } /^pr: 93$/ { print "delta: no-op\ndelta-judged: " root "\ndelta-class: none" }' root="$A29" "$N29" > "$tmp/n29" && mv "$tmp/n29" "$N29"
+vsign J "$N29" || exit 1
+check "I6 unrouted: a header no-op GO on an unrouted real GO carries" \
+  "$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-14 PATH="$tmp/i6-date:$PATH" go29 "$B29")" "0:go"
+check "I6 unrouted: a header no-op GO on an unrouted real GO still carries on and after 2026-12-15" \
+  "$(I6_REAL_DATE="$I6_REAL_DATE" I6_DATE=2026-12-15 PATH="$tmp/i6-date:$PATH" go29 "$B29")" "0:go"
+VEXTRA=$'delta: no-op\ndelta-judged: '"$A29"$'\ndelta-class: none\n' verdict "$ROOT29" J "**GO** for head \`$B29\`." "delta-noop-$B29"
 VEXTRA=$'finding: src/a.txt:3-4\n' verdict "$ROOT29" K "**NO-GO** for head \`$A29\`." HIMMEL-1-judge-K
 check "8732-a: a no-op GO at B after K's NO-GO at A is refused (exit 10, no GO)" "$(go29 "$B29")" "10:none"
 rm -f "$V29/K/HIMMEL-1-judge-K.md"

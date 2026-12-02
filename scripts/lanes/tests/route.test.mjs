@@ -225,6 +225,41 @@ test('a repo of no known class keeps native Claude and leaves the Antigravity la
   assert.equal(noProvider.lanes['antigravity-t3'].egress, 'deny', 'a lane with no known provider counts as deny');
 });
 
+const ALL_SPENT = 'opus spent measured weekly used=99% free=1%\nsonnet spent measured weekly used=99% free=1%\n';
+const ALL_OPEN = 'opus funded measured weekly used=10% free=90%\nsonnet funded measured weekly used=10% free=90%\n';
+const gemini = (claude, verdict, calls = []) => (cmd, args) => {
+  if (cmd === 'bun') return claude;
+  calls.push(args.join(' '));
+  return `bucket=weekly remaining_fraction=0.5 reset_time=2026-12-09T00:00:00Z state=ok\n${verdict}\n`;
+};
+
+test('Claude bank spent and a Gemini bank open moves a design thread to the Antigravity lane', () => {
+  const calls = [];
+  const s = collect({ kind: 'design', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: gemini(ALL_SPENT, 'GEMINI-ADMIT', calls) }) });
+  assert.ok(calls.some((c) => c.endsWith('scripts/lib/gemini-quota-probe.sh')), 'the bank reading comes from the Gemini quota probe');
+  assert.equal(s.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'open');
+  const r = decide(loadTable(), s, { kind: 'design', role: 't3' });
+  assert.equal(r.lane, 'antigravity-t3');
+  assert.equal(r.model, 'gemini-4-neon');
+  assert.equal(r.class, 'deep', 'the fallback keeps the class');
+  assert.equal(decide(loadTable(), s, { kind: 'build', role: 't3' }).lane, 'sonnet', 'a build stays on Claude');
+  assert.equal(decide(loadTable(), s, { kind: 'design' }).lane, 'opus', 'a worker session stays native');
+});
+
+test('Claude bank spent and the Gemini bank unknown or empty keeps a design thread on Claude', () => {
+  for (const verdict of ['GEMINI-UNKNOWN reason=agy-missing', 'GEMINI-EMPTY until=2026-12-09T00:00:00Z', '']) {
+    const s = collect({ kind: 'design', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: gemini(ALL_SPENT, verdict) }) });
+    assert.equal(decide(loadTable(), s, { kind: 'design', role: 't3' }).lane, 'opus', verdict || 'no verdict');
+  }
+});
+
+test('with the Claude bank open the Gemini probe is never run', () => {
+  const calls = [];
+  const s = collect({ kind: 'design', class: 'himmel-code' }, { deps: deps({ ctx: WITH_AGY, bankExec: gemini(ALL_OPEN, 'GEMINI-ADMIT', calls) }) });
+  assert.deepEqual(calls, []);
+  assert.equal(s.lanes['antigravity-t3'].models['gemini-4-neon'].bank, 'unknown');
+});
+
 test('every Antigravity model bank reads unknown until a probe reads it', () => {
   const s = collect({ kind: 'thinker' }, { deps: deps({ ctx: WITH_AGY }) });
   for (const m of Object.values(s.lanes['antigravity-t3'].models)) assert.equal(m.bank, 'unknown');

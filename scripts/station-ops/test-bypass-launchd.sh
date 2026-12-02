@@ -44,6 +44,10 @@ printf '%s\n' "$@" > "$BYPASSD_TEST_DIR/launch.args"
 env | sort > "$BYPASSD_TEST_DIR/launch.fullenv"
 ps -o sid= -p $$ 2>/dev/null | tr -d ' ' > "$BYPASSD_TEST_DIR/launch.sid"
 echo $$ > "$BYPASSD_TEST_DIR/launch.pid"
+printf '%s\n' "$*" >> "$BYPASSD_TEST_DIR/launches.log"
+if [ -e "$BYPASSD_TEST_DIR/brake.blocks" ]; then
+    case " $* " in *" --brake-off "*) ;; *) exit 11 ;; esac
+fi
 exit "${BYPASSD_TEST_RC:-0}"
 STUB
 chmod +x "$tmp/send" "$tmp/launcher"
@@ -112,7 +116,7 @@ launch_env_after_go() {
     wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
 }
 tier_problems() {
-    local tiers="$REPO_ROOT/$TIER_REL" reg ovr names n t s w extra out=""
+    local tiers="$REPO_ROOT/$TIER_REL" reg ovr names n t s w extra seams out=""
     [ -f "$tiers" ] || { echo "no tier file"; return; }
     reg=$(jq -r '.flags[].name' "$REPO_ROOT/$REG_REL" | sort)
     ovr=$(sed -n '/^HIMMEL_OVERRIDE_ENV_OK_VARS="/,/"$/p;/^HIMMEL_OVERRIDE_ENV_MARKERS="/,/"$/p' "$REPO_ROOT/scripts/lib/override-env.sh" \
@@ -131,6 +135,12 @@ tier_problems() {
                case "$t" in grant|decision) out+=" $n: a $t row needs source registry or eval" ;; esac ;;
         esac
     done < <(grep -v '^#' "$tiers")
+    seams=$(jq -er '."scripts/lib/usage-preflight.sh".seam_env_vars[]' "$REPO_ROOT/scripts/chokepoints.json") && [ -n "$seams" ] \
+        || out+=" chokepoints.json: no seam list for scripts/lib/usage-preflight.sh"
+    while IFS= read -r n; do
+        t=$(awk -F'\t' -v n="$n" '$1 == n { print $2; exit }' "$tiers")
+        case "$t" in grant|decision) out+=" $n: a seam of usage-preflight.sh is $t, not floor or none" ;; esac
+    done < <(printf '%s\n' "$seams" | grep -xF -f <(printf '%s\n' "$reg"))
     printf '%s' "$out"
 }
 
@@ -683,6 +693,118 @@ assert_contains "RED 10717 DoD4: the daemon refuses blocks=5700" "REFUSED malfor
 CODE=$(ask_code r "blocks=#5700 #5699")
 assert_contains "RED 10717 DoD4: the ask names the blocked PRs" "Blocks PRs: #5700 #5699" "$(cat "$D/sent" 2>/dev/null)"
 stop
+
+start_clean() {
+    env -i HOME="$HOME" PATH="$PATH" TMPDIR="$tmp" BYPASSD_TEST_DIR="$D" \
+        BYPASSD_SEND="$tmp/send" BYPASSD_LAUNCHER="$tmp/launcher" BYPASSD_POLL=0.1 BYPASSD_SETTLE=0.5 \
+        BRIDGE_ROOT="$D/bridge" TELEGRAM_ACCESS_PATH="$D/access.json" XDG_RUNTIME_DIR="$D/run" \
+        bash "$SUT" --bucket "$B" --until "$UNTIL" > "$D/daemon.out" 2>&1 &
+    DPID=$!
+}
+wait_count() { local _; for _ in $(seq 100); do [ "$(grep -cF -- "$2" "$1" 2>/dev/null)" -ge "$3" ] && return 0; sleep 0.1; done; return 1; }
+nth_code() { sed -n 's/^go \([A-Z2-9]\{6\}\) → launch · no [A-Z2-9]\{6\} → refuse$/\1/p' "$D/sent" | sed -n "${1}p"; }
+file_req() { printf '%s\n' "brief=$BRIEF" model=claude-sonnet-5-5 "chief=$CH" "$@" recommend=go > "$Q/$REQ_NAME.req"; }
+
+echo "== HIMMEL-12223 BB1 BB2 BB3 BB7: brake=off lifts the hourly brake for exactly one launch =="
+setup brake-one
+start_clean
+touch "$D/brake.blocks"
+REQ_NAME=r file_req brake=off
+wait_count "$D/sent" " → launch · no " 1
+CODE=$(nth_code 1)
+assert_contains "RED BB1: the ask's tags line names the lift" "HOURLY BRAKE OFF (this launch only)" "$(last_ask)"
+assert_contains "RED BB1: the dry-run before the ask gets --brake-off" "--brake-off" "$(cat "$D/dry.args" 2>/dev/null)"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+assert_eq "RED BB2: the brake=off launch past a blocking brake ends done" "r.req.done" "$(cd "$Q" && ls r.req.* 2>/dev/null)"
+assert_contains "RED BB2: the GRANT line names brake=off" "GRANT HIMMEL-1-N1-sweep-pr1 env=HIMMEL_HOOK_INTEGRITY_BYPASS_OK=1 decision=none go=$CODE brake=off" "$(cat "$Q/daemon.log")"
+assert_contains "RED BB2: the LAUNCHED line names the one-launch lift" "LAUNCHED HIMMEL-1-N1-sweep-pr1 (hourly brake off for this launch)" "$(cat "$Q/daemon.log")"
+assert_absent "RED BB2: no LAUNCH-FAILED rc=11" "LAUNCH-FAILED" "$(cat "$Q/daemon.log")"
+wait_for "$D/sent" "launched with"
+assert_contains "RED BB2: the result card names the lift" "hourly brake off for this launch (approved by your go code)" "$(cat "$D/sent" 2>/dev/null)"
+assert_absent "BB7 (regression guard): the launch environment holds no CADENCE_USAGE_BURST_CAP" "CADENCE_USAGE_BURST_CAP" "$(cat "$D/launch.fullenv" 2>/dev/null)"
+assert_absent "BB7 (regression guard): the launch environment holds no HEADED_ARM_BRAKE_OFF" "HEADED_ARM_BRAKE_OFF" "$(cat "$D/launch.fullenv" 2>/dev/null)"
+reply "$OPERATOR" "$OPERATOR" "go $CODE"
+sleep 1
+assert_eq "BB3: the same go code sent again launches nothing" "1" "$(grep -c . "$D/launches.log" 2>/dev/null)"
+REQ_NAME=r2 file_req brake=off
+wait_count "$D/sent" " → launch · no " 2
+CODE2=$(nth_code 2)
+assert_eq "BB3: a re-filed copy is asked with a different code" "differs" "$([ -n "$CODE2" ] && [ "$CODE2" != "$CODE" ] && echo differs || echo "same:$CODE2")"
+reply "$OPERATOR" "$OPERATOR" "no $CODE2"
+wait_for "$Q/daemon.log" "no HIMMEL-1-N1-sweep-pr1"
+assert_eq "BB3: no <new code> ends the re-filed copy .no" "r2.req.no" "$(cd "$Q" && ls r2.req.* 2>/dev/null)"
+rm -f "$D/brake.blocks"
+REQ_NAME=r3 file_req
+wait_count "$D/sent" " → launch · no " 3
+reply "$OPERATOR" "$OPERATOR" "go $(nth_code 3)"
+wait_count "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1" 2
+assert_absent "BB3: a request without brake= launches without --brake-off" "--brake-off" "$(cat "$D/launch.args" 2>/dev/null)"
+assert_eq "RED BB3: over the whole row, exactly one launch carried --brake-off" "1" "$(grep -c -- '--brake-off' "$D/launches.log" 2>/dev/null)"
+stop
+
+echo "== HIMMEL-12223 BB5: a brake value other than off is refused before any ask =="
+setup brake-bad
+start_clean
+for v in on 0 100 OFF; do
+    REQ_NAME="b$v" file_req "brake=$v"
+    wait_for "$Q/daemon.log" "REFUSED malformed: brake $Q/b$v.req"
+    assert_contains "RED BB5: brake=$v is refused malformed: brake" "REFUSED malformed: brake $Q/b$v.req" "$(cat "$Q/daemon.log" 2>/dev/null)"
+done
+assert_absent "RED BB5: no bad brake value is asked" " → launch · no " "$(cat "$D/sent" 2>/dev/null)"
+stop
+
+echo "== HIMMEL-12223 BB6 (regression guard): brake=off written after the ask lifts nothing =="
+setup brake-late
+start_clean
+REQ_NAME=r file_req
+wait_count "$D/sent" " → launch · no " 1
+printf 'brake=off\n' >> "$Q/r.req.pending"
+reply "$OPERATOR" "$OPERATOR" "go $(nth_code 1)"
+wait_for "$Q/daemon.log" "LAUNCHED HIMMEL-1-N1-sweep-pr1"
+assert_contains "BB6 (regression guard): the unheld go launches" "LAUNCHED HIMMEL-1-N1-sweep-pr1" "$(cat "$Q/daemon.log")"
+assert_absent "BB6 (regression guard): the unheld go launches without --brake-off" "--brake-off" "$(cat "$D/launches.log" 2>/dev/null)"
+stop
+setup brake-late-held
+start_clean
+REQ_NAME=r file_req
+wait_count "$D/sent" " → launch · no " 1
+echo 10 > "$D/dry.rc"; echo "fleet cap 18/18" > "$D/dry.msg"
+reply "$OPERATOR" "$OPERATOR" "go $(nth_code 1)"
+wait_for "$Q/daemon.log" "REFUSED-PREFLIGHT after go HIMMEL-1-N1-sweep-pr1"
+sleep 1
+rm -f "$D/dry.rc" "$D/dry.msg"
+printf 'brake=off\n' >> "$Q/r.req.pending"
+wait_for "$Q/daemon.log" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the request changed"
+assert_contains "BB6 (regression guard): a held go is refused once brake=off is written" "REFUSED after go HIMMEL-1-N1-sweep-pr1 (the request changed since the ask)" "$(cat "$Q/daemon.log")"
+assert_absent "BB6 (regression guard): nothing launched on the edited held request" "launched" "$([ -e "$D/launches.log" ] && echo launched)"
+stop
+
+echo "== HIMMEL-12223 BB8: the route doc names the brake field and its one-launch limit =="
+ROUTE_DOC="$REPO_ROOT/docs/internals/bypass-launch-route.md"
+assert_contains "RED BB8: the route doc names brake=off" "brake=off" "$(cat "$ROUTE_DOC")"
+assert_contains "RED BB8: the route doc says one launch" "one launch" "$(tr '\n' ' ' < "$ROUTE_DOC")"
+assert_contains "RED BB8: the route doc says the dry-run runs no bank preflight" "the dry-run runs no bank preflight" "$(tr '\n' ' ' < "$ROUTE_DOC" | tr -s ' ')"
+assert_contains "RED BB8: the route doc says a direct launcher run with FLEET_CAP_OK gets exit 96" "a direct launcher run with it gets exit 96" "$(tr '\n' ' ' < "$ROUTE_DOC" | tr -s ' ')"
+
+echo "== HIMMEL-12223 BB9: FLEET_CAP_OK is floor, with or without brake=off =="
+setup brake-fleetcap
+start_clean
+REQ_NAME=f1 file_req flags=FLEET_CAP_OK decision=1
+wait_for "$Q/daemon.log" "REFUSED flag FLEET_CAP_OK is floor: launch it from your own shell $Q/f1.req"
+assert_contains "RED BB9: FLEET_CAP_OK decision=1 is refused as floor" "REFUSED flag FLEET_CAP_OK is floor: launch it from your own shell $Q/f1.req" "$(cat "$Q/daemon.log" 2>/dev/null)"
+REQ_NAME=f2 file_req flags=FLEET_CAP_OK decision=1 brake=off
+wait_for "$Q/daemon.log" "REFUSED flag FLEET_CAP_OK is floor: launch it from your own shell $Q/f2.req"
+assert_contains "RED BB9: FLEET_CAP_OK beside brake=off is refused as floor" "REFUSED flag FLEET_CAP_OK is floor: launch it from your own shell $Q/f2.req" "$(cat "$Q/daemon.log" 2>/dev/null)"
+assert_absent "RED BB9: neither FLEET_CAP_OK request is asked" " → launch · no " "$(cat "$D/sent" 2>/dev/null)"
+stop
+floor_para=$(tr '\n' ' ' < "$ROUTE_DOC" | sed -n 's/.*\*\*Floor, never granted by a go code\*\*\(.*\)\*\*Decision, needs.*/\1/p')
+decision_para=$(tr '\n' ' ' < "$ROUTE_DOC" | sed -n 's/.*\*\*Decision, needs .decision=.:\*\*\(.*\)\*\*None, refused.*/\1/p')
+assert_contains "RED BB9: the route doc lists FLEET_CAP_OK under floor" "FLEET_CAP_OK" "$floor_para"
+assert_absent "RED BB9: the route doc no longer lists FLEET_CAP_OK under decision" "FLEET_CAP_OK" "$decision_para"
+
+echo "== HIMMEL-12223 BB10: no seam of the bank preflight is grantable by a go =="
+assert_absent "RED BB10: tier_problems reports no grant or decision seam of usage-preflight.sh" "a seam of usage-preflight.sh" "$(tier_problems)"
 
 if [ "$(uname -s)" = Darwin ]; then
     echo "SKIP: the BSD-like shim section simulates macOS on a GNU host"
