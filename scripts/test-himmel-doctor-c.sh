@@ -3478,6 +3478,24 @@ if grepq "$out" -F 'WARN C123-harness-sources: claude:' && grepq "$out" -F 'NEED
 else
     fail "C123 NEEDS-APPROVAL -> $(printf '%s' "$out" | head -6)"
 fi
+echo "== C123: dangling own link or kept foreign link -> WARN =="
+c123_fresh
+mkdir -p "$c123_t/home/.gemini/config"
+ln -s "$c123_t/home/.agents/skills" "$c123_t/home/.gemini/config/skills"
+out="$(c123_run)"
+if grepq "$out" -F 'WARN C123-harness-sources: antigravity:' && ! grepq "$out" -F 'OK   C123-harness-sources: antigravity:'; then
+    pass "C123 dangling own link -> WARN"
+else
+    fail "C123 dangling own link -> $(printf '%s' "$out" | head -6)"
+fi
+rm -f "$c123_t/home/.gemini/config/skills"
+ln -s "$c123_t/missing-foreign" "$c123_t/home/.gemini/config/skills"
+out="$(c123_run)"
+if grepq "$out" -F 'WARN C123-harness-sources: antigravity: KEPT' && ! grepq "$out" -F 'OK   C123-harness-sources: antigravity:'; then
+    pass "C123 dangling kept foreign link -> WARN"
+else
+    fail "C123 dangling kept foreign link -> $(printf '%s' "$out" | head -6)"
+fi
 echo "== C123: helper non-0/1 exit -> WARN naming rc and stderr =="
 cat > "$c123_t/bad-hl.sh" <<'STUB'
 #!/bin/sh

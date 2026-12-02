@@ -167,6 +167,7 @@ expect_has "L3c L3 sandbox: C123 reports INFO for antigravity" "INFO C123-harnes
 
 fresh_sandbox
 mkdir -p "$HOME/.gemini"
+mkskill "$HOME/.agents/skills/synced"
 b_l3b="$(backstop_probe)"
 run_c123
 c_l3b_before="$DOC_OUT"
@@ -424,17 +425,40 @@ mkdir -p "$HOME/.claude/skills" "$HOME/.agents/skills"
 mkskill "$HOME/.agents/skills/synced"
 run_hl --apply
 rm -rf "$HOME/.agents/skills/synced"
+ln -s "$HOME/.agents/skills/unvetted-gone" "$HOME/.claude/skills/unvetted-gone"
+ln -s "$T/missing-foreign-skill" "$HOME/.claude/skills/foreign-gone"
 run_hl --check
-expect_eq "R1-9 dangling managed claude link fails --check with rc 1" "$HL_RC" 1
+expect_eq "R1-9 dangling non-registry claude links fail --check with rc 1" "$HL_RC" 1
+expect_has "R1-9 --check reports synced dangling link" "synced" "$HL_OUT"
+expect_has "R1-9 --check reports unvetted dangling link" "unvetted-gone" "$HL_OUT"
+expect_has "R1-9 --check reports foreign dangling link" "foreign-gone" "$HL_OUT"
+run_hl --dry-run
+expect_eq "R1-9 --dry-run never proposes WOULD-REMOVE on non-registry claude links" "$(grep -qF 'WOULD-REMOVE' <<< "$HL_OUT" && echo bad || echo kept)" "kept"
+expect_has "R1-9 --dry-run reports WARN on non-registry dangling claude links" "WARN claude:" "$HL_OUT"
 run_hl --apply
-expect_eq "R1-9 --apply removes dangling managed claude link" "$([ -L "$HOME/.claude/skills/synced" ] && echo dangling || echo removed)" "removed"
+expect_eq "R1-9 --apply exits 0 on non-registry dangling claude links" "$HL_RC" 0
+expect_has "R1-9 --apply reports WARN on non-registry dangling claude links" "WARN claude:" "$HL_OUT"
+expect_eq "R1-9 --apply preserves non-registry approved dangling link" "$(readlink "$HOME/.claude/skills/synced" 2>/dev/null || echo removed)" "$HOME/.agents/skills/synced"
+expect_eq "R1-9 --apply preserves non-registry unapproved dangling link" "$(readlink "$HOME/.claude/skills/unvetted-gone" 2>/dev/null || echo removed)" "$HOME/.agents/skills/unvetted-gone"
+expect_eq "R1-9 --apply preserves foreign dangling link" "$(readlink "$HOME/.claude/skills/foreign-gone" 2>/dev/null || echo removed)" "$T/missing-foreign-skill"
 
 fresh_sandbox
 mkdir -p "$HOME/.claude/skills" "$HOME/.agents/skills"
 mkskill "$HOME/.agents/skills/unvetted-skill"
 ln -s "$HOME/.agents/skills/unvetted-skill" "$HOME/.claude/skills/unvetted-skill"
 run_hl --dry-run
-expect_has "R1-10 --dry-run shows WOULD-REMOVE for unapproved managed claude link" "WOULD-REMOVE" "$HL_OUT"
+expect_eq "R1-10 --dry-run exits 0 on unapproved claude link" "$HL_RC" 0
+expect_has "R1-10 --dry-run reports NEEDS-APPROVAL and C122 path" "C122-user-scope" "$HL_OUT"
+expect_eq "R1-10 --dry-run never proposes WOULD-REMOVE for unapproved claude link" "$(grep -qF 'WOULD-REMOVE' <<< "$HL_OUT" && echo bad || echo kept)" "kept"
+run_hl --apply
+expect_eq "R1-10 --apply exits 0 on unapproved claude link" "$HL_RC" 0
+expect_has "R1-10 --apply reports NEEDS-APPROVAL" "NEEDS-APPROVAL" "$HL_OUT"
+expect_has "R1-10 --apply names C122-user-scope" "C122-user-scope" "$HL_OUT"
+expect_eq "R1-10 --apply never prints REMOVED for unapproved claude link" "$(grep -qF 'REMOVED' <<< "$HL_OUT" && echo bad || echo kept)" "kept"
+expect_eq "R1-10 unapproved claude skill link survives --apply" "$(readlink "$HOME/.claude/skills/unvetted-skill" 2>/dev/null || echo gone)" "$HOME/.agents/skills/unvetted-skill"
+R110_DOC="$(PATH="$CLEANBIN" CLAUDE_DIR="$HOME/.claude" bash "$DOC" --no-color --only C122,C123 --root "$REPO_ROOT" 2>&1)"
+expect_has "R1-10 C122 WARNs on surviving unapproved claude skill link" "WARN C122-user-scope:" "$R110_DOC"
+expect_has "R1-10 C123 WARNs NEEDS-APPROVAL on unapproved skill" "WARN C123-harness-sources: claude: NEEDS-APPROVAL" "$R110_DOC"
 
 fresh_sandbox
 printf '%s\n%s\n' '{"skills":["synced"]}' '{"skills":["extra"]}' > "$T/stream-scope.json"
@@ -642,6 +666,79 @@ printf '%s\n' '{"skills":["synced\n"]}' > "$T/lf-scope.json"
 R5B_RC=0
 PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_APPROVED_SCOPE="$T/lf-scope.json" bash "$T/primary/scripts/t3/harness-links.sh" --check >/dev/null 2>"$T/r5b.err" || R5B_RC=$?
 expect_eq "R5-2 trailing LF in approved skill name refused rc 2" "$R5B_RC" 2
+
+echo "== R6 regressions: registry-target own links and missing targets on --apply, --check and C123 =="
+fresh_sandbox
+mkdir -p "$HOME/.claude/skills" "$T/primary/reg-skills"
+mkskill "$T/primary/reg-skills/reg-own"
+cat > "$T/reg-claude-own.json" <<JSON
+{"version":1,"harnesses":[{"id":"claude","home":"~/.claude","rulesHome":"~/.claude","skills":[{"link":"~/.claude/skills/reg-own","target":"$T/primary/reg-skills/reg-own"}],"mcp":[]}]}
+JSON
+R62A_RC=0
+PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-claude-own.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply >/dev/null 2>&1 || R62A_RC=$?
+expect_eq "R6-2a registry-declared claude link applies rc 0" "$R62A_RC" 0
+expect_eq "R6-2a registry-declared claude link points to registry target" "$(readlink "$HOME/.claude/skills/reg-own" 2>/dev/null || echo none)" "$T/primary/reg-skills/reg-own"
+rm -rf "$T/primary/reg-skills/reg-own"
+ln -s "$T/missing-other" "$HOME/.claude/skills/non-reg-dangling"
+R62B_RC=0
+R62B_OUT="$(PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-claude-own.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply 2>&1)" || R62B_RC=$?
+expect_eq "R6-2b dangling sweep with registry own link exits 0" "$R62B_RC" 0
+expect_has "R6-2b dangling sweep removes registry own link" "REMOVED claude: ~/.claude/skills/reg-own" "$R62B_OUT"
+expect_eq "R6-2b registry own dangling link removed from disk" "$([ -L "$HOME/.claude/skills/reg-own" ] && echo present || echo removed)" "removed"
+expect_has "R6-2b non-registry dangling link reported with WARN" "WARN claude: KEPT dangling skills link ~/.claude/skills/non-reg-dangling" "$R62B_OUT"
+expect_eq "R6-2b non-registry dangling link kept on disk" "$(readlink "$HOME/.claude/skills/non-reg-dangling" 2>/dev/null || echo removed)" "$T/missing-other"
+
+fresh_sandbox
+mkdir -p "$T3CODE_HOME/userdata/providers/antigravity"
+run_hl --apply
+expect_eq "R6-3a --apply with antigravity set up and no shared skills dir exits 0" "$HL_RC" 0
+expect_eq "R6-3a --apply creates neither ~/.gemini nor dangling skills link when target missing" "$([ -e "$HOME/.gemini" ] || [ -L "$HOME/.gemini" ] && echo created || echo absent)" "absent"
+run_hl --check
+expect_eq "R6-3a --check exits 0 when no link exists and ~/.agents/skills is absent" "$HL_RC" 0
+run_c123
+expect_has "R6-3a C123 reports OK when no link exists and ~/.agents/skills is absent" "OK   C123-harness-sources: antigravity:" "$DOC_OUT"
+
+fresh_sandbox
+mkdir -p "$HOME/.gemini/config"
+ln -s "$HOME/.agents/skills" "$HOME/.gemini/config/skills"
+run_hl --check
+expect_eq "R6-3b --check exits 1 when own antigravity link points at missing ~/.agents/skills" "$HL_RC" 1
+expect_has "R6-3b --check WARNs on dangling own antigravity link" "WARN antigravity:" "$HL_OUT"
+run_c123
+expect_has "R6-3b C123 WARNs on dangling own antigravity link" "WARN C123-harness-sources: antigravity:" "$DOC_OUT"
+run_hl --apply
+expect_eq "R6-3b --apply exits 0 and reports WARN on dangling own antigravity link" "$HL_RC" 0
+expect_has "R6-3b --apply WARNs on dangling own antigravity link" "WARN antigravity:" "$HL_OUT"
+expect_eq "R6-3b dangling own antigravity link is not deleted by --apply" "$(readlink "$HOME/.gemini/config/skills" 2>/dev/null || echo removed)" "$HOME/.agents/skills"
+
+fresh_sandbox
+mkdir -p "$HOME/.gemini/config"
+mkskill "$HOME/.agents/skills/synced"
+ln -s "$T/no-such-foreign-target" "$HOME/.gemini/config/skills"
+run_hl --check
+expect_eq "R6-3c --check exits 1 when kept foreign antigravity link points at missing target" "$HL_RC" 1
+expect_has "R6-3c --check WARNs on KEPT dangling foreign antigravity link" "WARN antigravity: KEPT" "$HL_OUT"
+run_c123
+expect_has "R6-3c C123 WARNs on KEPT dangling foreign antigravity link" "WARN C123-harness-sources: antigravity: KEPT" "$DOC_OUT"
+run_hl --apply
+expect_eq "R6-3c --apply keeps dangling foreign antigravity link and WARNs" "$HL_RC" 0
+expect_has "R6-3c --apply WARNs on KEPT dangling foreign antigravity link" "WARN antigravity: KEPT" "$HL_OUT"
+expect_eq "R6-3c dangling foreign antigravity link preserved" "$(readlink "$HOME/.gemini/config/skills" 2>/dev/null || echo removed)" "$T/no-such-foreign-target"
+
+fresh_sandbox
+mkdir -p "$HOME/.cursor"
+cat > "$T/reg-missing-tgt.json" <<JSON
+{"version":1,"harnesses":[{"id":"grok-build","home":"~/.cursor","rulesHome":null,"skills":[{"link":"~/.cursor/skills","target":"$T/primary/no-such-skills"}],"mcp":[]}]}
+JSON
+R63D_RC=0
+R63D_OUT="$(PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-missing-tgt.json" bash "$T/primary/scripts/t3/harness-links.sh" --apply 2>&1)" || R63D_RC=$?
+expect_eq "R6-3d other harness --apply exits 0 on missing registry target" "$R63D_RC" 0
+expect_eq "R6-3d other harness --apply does not create link to missing target" "$([ -e "$HOME/.cursor/skills" ] || [ -L "$HOME/.cursor/skills" ] && echo created || echo absent)" "absent"
+expect_has "R6-3d other harness --apply WARNs on missing registry target" "WARN grok-build:" "$R63D_OUT"
+R63E_RC=0
+R63E_OUT="$(PATH="$CLEANBIN" HIMMEL_PRIMARY_ROOT="$T/primary" T3_HL_REGISTRY="$T/reg-missing-tgt.json" bash "$T/primary/scripts/t3/harness-links.sh" --check 2>&1)" || R63E_RC=$?
+expect_eq "R6-3d other harness --check exits 1 on missing registry target" "$R63E_RC" 1
+expect_has "R6-3d other harness --check WARNs on missing registry target" "WARN grok-build:" "$R63E_OUT"
 
 echo "== S-LIST and S-GATE: chokepoint seams for harness-links.sh =="
 CHOKEPOINTS="$REPO_ROOT/scripts/chokepoints.json"

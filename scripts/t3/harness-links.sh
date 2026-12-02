@@ -3,14 +3,17 @@
 #
 # Usage: harness-links.sh [--dry-run | --apply | --check]
 #   --dry-run  (default) print planned link actions; create and remove nothing.
-#   --apply    link shared skills into set-up harness homes, keeping foreign files/links (KEPT),
-#              removing own Antigravity link when skill count exceeds SPARE, and skipping unapproved
-#              Claude user skills with NEEDS-APPROVAL. Prints "(no change)" when nothing changed.
+#   --apply    link shared skills into set-up harness homes when the target exists, keeping
+#              foreign files/links (KEPT), removing own Antigravity link when skill count exceeds
+#              SPARE or own registry-target Claude link when dangling, and leaving unapproved
+#              Claude user skills untouched with NEEDS-APPROVAL (C122-user-scope warns if linked).
+#              Prints "(no change)" when nothing changed.
 #   --check    print OK, INFO (not set up) or WARN lines per harness; exit 0 when every set-up
-#              harness is linked or KEPT, 1 when a link is missing, NEEDS-APPROVAL or blocked by SPARE.
+#              harness is linked, KEPT (non-dangling) or has no ~/.agents/skills source, 1 when a
+#              link is missing or dangling, a registry target is missing, NEEDS-APPROVAL or > SPARE.
 # Exit codes:
 #   0  ok (all linked or KEPT; --apply and --dry-run also exit 0 on WARN / NEEDS-APPROVAL)
-#   1  --check found a missing or dangling link, NEEDS-APPROVAL skill or SPARE count block
+#   1  --check found a missing or dangling link, missing registry target, NEEDS-APPROVAL or SPARE block
 #   2  usage, missing jq/node/python3, malformed registry/manifest/scope list, symlinked or unreadable home,
 #      rules file link, or link target in a worktree or outside primary checkout / ~/.agents/skills
 #   96 chokepoint seam guard refusal
@@ -326,7 +329,7 @@ if [ -d "$AGENTS_SKILLS" ]; then
         [ -e "$entry" ] || [ -L "$entry" ] || continue
         ename="${entry##*/}"
         case "$ename" in .*|*'/'*) continue ;; esac
-        case "$ename" in *[$'\n\r\t']*) die 2 "refusing control character in skill name" ;; esac
+        case "$ename" in *[$'\001'-$'\037'$'\177']*) die 2 "refusing control character in skill name" ;; esac
         validate_target "$entry"
         [ -e "$entry" ] || continue
         SHARED_SKILL_ARR+=("$ename")
@@ -514,19 +517,164 @@ atomic_symlink() {
     ' "$HOME" "$1" "$2"
 }
 
+atomic_unlink_own() {
+    node -e '
+        const fs = require("fs");
+        const cp = require("child_process");
+        const home = process.argv[1], expected = process.argv[2], linkPath = process.argv[3], danglingOnly = process.argv[4] === "1";
+        if (!home.startsWith("/") || home === "/" || !linkPath.startsWith(home + "/")) process.exit(2);
+        const homeParts = home.slice(1).split("/");
+        const allParts = linkPath.slice(1).split("/");
+        const leaf = allParts.pop();
+        if (!leaf || homeParts.some((p) => !p || p === "." || p === "..") || allParts.some((p) => !p || p === "." || p === "..")) process.exit(2);
+        if (allParts.length < homeParts.length || homeParts.some((hp, i) => allParts[i] !== hp)) process.exit(2);
+        const flags = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW;
+        if (fs.existsSync("/proc/self/fd")) {
+            let dfd = -1;
+            try {
+                dfd = fs.openSync("/", flags);
+                for (let i = 0; i < allParts.length; i++) {
+                    let nextFd = -1;
+                    try {
+                        nextFd = fs.openSync("/proc/self/fd/" + dfd + "/" + allParts[i], flags);
+                    } catch (e) {
+                        if (i >= homeParts.length && e && e.code === "ENOENT") {
+                            process.stdout.write("absent");
+                            process.exit(0);
+                        }
+                        process.exit(2);
+                    }
+                    fs.closeSync(dfd);
+                    dfd = nextFd;
+                }
+                const dstPath = "/proc/self/fd/" + dfd + "/" + leaf;
+                let st;
+                try {
+                    st = fs.lstatSync(dstPath);
+                } catch (e) {
+                    if (e && e.code === "ENOENT") { process.stdout.write("absent"); process.exit(0); }
+                    process.exit(2);
+                }
+                if (!st.isSymbolicLink() || fs.readlinkSync(dstPath) !== expected) {
+                    process.stdout.write("kept");
+                    process.exit(0);
+                }
+                if (danglingOnly) {
+                    let live = false;
+                    try {
+                        fs.statSync(dstPath);
+                        live = true;
+                    } catch (se) {
+                        if (!se || (se.code !== "ENOENT" && se.code !== "ELOOP" && se.code !== "ENOTDIR")) process.exit(2);
+                    }
+                    if (live) {
+                        process.stdout.write("live");
+                        process.exit(0);
+                    }
+                }
+                fs.unlinkSync(dstPath);
+                process.stdout.write("removed");
+            } catch {
+                process.exit(2);
+            } finally {
+                if (dfd >= 0) {
+                    try { fs.closeSync(dfd); } catch {}
+                }
+            }
+        } else {
+            const py = [
+                "import errno, os, stat, sys",
+                "home, expected, link_path, dangling_only = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4] == \"1\"",
+                "hp = home[1:].split(\"/\")",
+                "ap = link_path[1:].split(\"/\")",
+                "leaf = ap.pop()",
+                "flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW",
+                "dfd = os.open(\"/\", flags)",
+                "try:",
+                "    for i, seg in enumerate(ap):",
+                "        try:",
+                "            nfd = os.open(seg, flags, dir_fd=dfd)",
+                "        except FileNotFoundError:",
+                "            if i < len(hp): sys.exit(2)",
+                "            sys.stdout.write(\"absent\"); sys.exit(0)",
+                "        os.close(dfd); dfd = nfd",
+                "    try:",
+                "        st = os.lstat(leaf, dir_fd=dfd)",
+                "    except FileNotFoundError:",
+                "        sys.stdout.write(\"absent\"); sys.exit(0)",
+                "    if not stat.S_ISLNK(st.st_mode) or os.readlink(leaf, dir_fd=dfd) != expected:",
+                "        sys.stdout.write(\"kept\"); sys.exit(0)",
+                "    if dangling_only:",
+                "        live = False",
+                "        try:",
+                "            os.stat(leaf, dir_fd=dfd); live = True",
+                "        except OSError as oe:",
+                "            if oe.errno not in (errno.ENOENT, errno.ELOOP, errno.ENOTDIR): sys.exit(2)",
+                "        if live:",
+                "            sys.stdout.write(\"live\"); sys.exit(0)",
+                "    os.unlink(leaf, dir_fd=dfd)",
+                "    sys.stdout.write(\"removed\")",
+                "except SystemExit:",
+                "    raise",
+                "except Exception:",
+                "    sys.exit(2)",
+                "finally:",
+                "    os.close(dfd)"
+            ].join("\n");
+            const r = cp.spawnSync("python3", ["-c", py, home, expected, linkPath, danglingOnly ? "1" : "0"], { encoding: "utf8" });
+            if (r.error || r.status !== 0) process.exit(2);
+            process.stdout.write(r.stdout);
+        }
+    ' "$HOME" "$1" "$2" "$3"
+}
+
+REG_TARGET=""
+is_registry_own_link() {
+    local hid="$1" lpath="$2" pidx
+    REG_TARGET=""
+    for pidx in "${!VP_HID[@]}"; do
+        if [ "${VP_HID[$pidx]}" = "$hid" ] && [ "${VP_LINK[$pidx]}" = "$lpath" ] && symlink_points_to "$lpath" "${VP_TARGET[$pidx]}"; then
+            REG_TARGET="${VP_TARGET[$pidx]}"
+            return 0
+        fi
+    done
+    return 1
+}
+
 handle_one_link() {
     local hid="$1" lpath="$2" tpath="$3" dlink dtarget res
     dlink="$(pretty_path "$lpath")"
     dtarget="$(pretty_path "$tpath")"
     LINK_STATE=""
     if symlink_points_to "$lpath" "$tpath"; then
-        LINK_STATE="linked"
-        [ "$MODE" = "check" ] || printf 'UNCHANGED %s: %s -> %s\n' "$hid" "$dlink" "$dtarget"
+        if [ -e "$lpath" ]; then
+            LINK_STATE="linked"
+            [ "$MODE" = "check" ] || printf 'UNCHANGED %s: %s -> %s\n' "$hid" "$dlink" "$dtarget"
+        else
+            LINK_STATE="dangling_own"
+            [ "$MODE" = "check" ] || printf 'WARN %s: dangling skills link %s -> %s (target missing)\n' "$hid" "$dlink" "$dtarget"
+        fi
         return 0
     fi
-    if [ -e "$lpath" ] || [ -L "$lpath" ]; then
-        LINK_STATE="kept"
-        [ "$MODE" = "check" ] || printf 'KEPT %s: %s\n' "$hid" "$dlink"
+    if [ -L "$lpath" ] || [ -e "$lpath" ]; then
+        if [ -e "$lpath" ]; then
+            LINK_STATE="kept"
+            [ "$MODE" = "check" ] || printf 'KEPT %s: %s\n' "$hid" "$dlink"
+        else
+            LINK_STATE="dangling_kept"
+            [ "$MODE" = "check" ] || printf 'WARN %s: KEPT dangling skills link %s (target missing)\n' "$hid" "$dlink"
+        fi
+        return 0
+    fi
+    if [ ! -e "$tpath" ]; then
+        LINK_STATE="target_missing"
+        if [ "$MODE" != "check" ]; then
+            if [ "$tpath" = "$AGENTS_SKILLS" ]; then
+                printf 'SKIP %s: target %s missing; no link created\n' "$hid" "$dtarget"
+            else
+                printf 'WARN %s: target %s missing; no link created for %s\n' "$hid" "$dtarget" "$dlink"
+            fi
+        fi
         return 0
     fi
     LINK_STATE="missing"
@@ -543,12 +691,22 @@ handle_one_link() {
                     printf 'LINKED %s: %s -> %s\n' "$hid" "$dlink" "$dtarget"
                     ;;
                 unchanged)
-                    LINK_STATE="linked"
-                    printf 'UNCHANGED %s: %s -> %s\n' "$hid" "$dlink" "$dtarget"
+                    if [ -e "$lpath" ]; then
+                        LINK_STATE="linked"
+                        printf 'UNCHANGED %s: %s -> %s\n' "$hid" "$dlink" "$dtarget"
+                    else
+                        LINK_STATE="dangling_own"
+                        printf 'WARN %s: dangling skills link %s -> %s (target missing)\n' "$hid" "$dlink" "$dtarget"
+                    fi
                     ;;
                 kept)
-                    LINK_STATE="kept"
-                    printf 'KEPT %s: %s\n' "$hid" "$dlink"
+                    if [ -e "$lpath" ]; then
+                        LINK_STATE="kept"
+                        printf 'KEPT %s: %s\n' "$hid" "$dlink"
+                    else
+                        LINK_STATE="dangling_kept"
+                        printf 'WARN %s: KEPT dangling skills link %s (target missing)\n' "$hid" "$dlink"
+                    fi
                     ;;
                 *)
                     die 2 "unexpected symlink state for $lpath"
@@ -588,9 +746,13 @@ for idx in "${!HR_ID[@]}"; do
             if symlink_points_to "$agy_link" "$agy_target"; then
                 case "$MODE" in
                     apply)
-                        rm -f "$agy_link" || die 2 "cannot remove own link $agy_link"
-                        CHANGED=$((10#$CHANGED + 1))
-                        printf 'WARN antigravity: ~/.agents/skills has %s skills (> SPARE=%s); REMOVED own link ~/.gemini/config/skills\n' "$SKILL_COUNT" "$SPARE"
+                        ures="$(atomic_unlink_own "$agy_target" "$agy_link" 0)" || die 2 "cannot remove own link $agy_link"
+                        if [ "$ures" = "removed" ]; then
+                            CHANGED=$((10#$CHANGED + 1))
+                            printf 'WARN antigravity: ~/.agents/skills has %s skills (> SPARE=%s); REMOVED own link ~/.gemini/config/skills\n' "$SKILL_COUNT" "$SPARE"
+                        elif [ "$ures" = "kept" ]; then
+                            printf 'WARN antigravity: ~/.agents/skills has %s skills (> SPARE=%s); KEPT ~/.gemini/config/skills\n' "$SKILL_COUNT" "$SPARE"
+                        fi
                         ;;
                     dry-run)
                         printf 'WARN antigravity: ~/.agents/skills has %s skills (> SPARE=%s); WOULD-REMOVE own link ~/.gemini/config/skills\n' "$SKILL_COUNT" "$SPARE"
@@ -613,6 +775,15 @@ for idx in "${!HR_ID[@]}"; do
                 case "$LINK_STATE" in
                     linked) printf 'OK antigravity: ~/.gemini/config/skills -> ~/.agents/skills (%s/%s skills)\n' "$SKILL_COUNT" "$SPARE" ;;
                     kept) printf 'OK antigravity: KEPT ~/.gemini/config/skills\n' ;;
+                    target_missing) printf 'OK antigravity: ~/.agents/skills absent; no link needed\n' ;;
+                    dangling_own)
+                        printf 'WARN antigravity: dangling skills link ~/.gemini/config/skills -> ~/.agents/skills (target missing)\n'
+                        CHECK_RC=1
+                        ;;
+                    dangling_kept)
+                        printf 'WARN antigravity: KEPT dangling skills link ~/.gemini/config/skills (target missing)\n'
+                        CHECK_RC=1
+                        ;;
                     missing)
                         printf 'WARN antigravity: missing skills link ~/.gemini/config/skills -> ~/.agents/skills\n'
                         CHECK_RC=1
@@ -624,60 +795,101 @@ for idx in "${!HR_ID[@]}"; do
         cl_missing=""
         cl_unapproved=""
         cl_dangling=""
+        cl_seen_dangling=$'\n'
+        cl_removed_own=$'\n'
         cl_linked=0
         cl_kept=0
-        if [ "${#SHARED_SKILL_ARR[@]}" -gt 0 ]; then
-            for sname in "${SHARED_SKILL_ARR[@]}"; do
-                cl_link="$HOME/.claude/skills/$sname"
-                cl_target="$AGENTS_SKILLS/$sname"
-                if is_approved_skill "$sname"; then
-                    handle_one_link "claude" "$cl_link" "$cl_target"
-                    case "$LINK_STATE" in
-                        linked) cl_linked=$((cl_linked + 1)) ;;
-                        kept) cl_kept=$((cl_kept + 1)) ;;
-                        missing) cl_missing="${cl_missing:+$cl_missing, }$sname" ;;
-                    esac
-                else
-                    if symlink_points_to "$cl_link" "$cl_target"; then
-                        case "$MODE" in
-                            apply)
-                                rm -f "$cl_link" || die 2 "cannot remove unapproved own link $cl_link"
-                                CHANGED=$((10#$CHANGED + 1))
-                                printf 'REMOVED claude: %s\n' "$(pretty_path "$cl_link")"
-                                ;;
-                            dry-run)
-                                printf 'WOULD-REMOVE claude: %s\n' "$(pretty_path "$cl_link")"
-                                ;;
-                        esac
-                    fi
-                    if [ "$MODE" = "check" ]; then
-                        cl_unapproved="${cl_unapproved:+$cl_unapproved, }$sname"
-                    else
-                        printf 'NEEDS-APPROVAL claude: %s (not in scripts/lib/approved-user-scope.json)\n' "$sname"
-                    fi
-                fi
-            done
-        fi
         if [ -d "$HOME/.claude/skills" ]; then
-            for cl_entry in "$HOME/.claude/skills"/*; do
+            LC_COLLATE=C
+            for cl_entry in "$HOME/.claude/skills"/* "$HOME/.claude/skills"/.[!.]* "$HOME/.claude/skills"/..?*; do
                 [ -L "$cl_entry" ] || continue
+                [ ! -e "$cl_entry" ] || continue
                 cname="${cl_entry##*/}"
-                expected_src="$AGENTS_SKILLS/$cname"
-                symlink_points_to "$cl_entry" "$expected_src" || continue
-                if [ ! -e "$expected_src" ]; then
+                case "$cname" in
+                    *[$'\001'-$'\037'$'\177']*) die 2 "refusing control character in claude skill entry" ;;
+                esac
+                if is_registry_own_link "claude" "$cl_entry"; then
                     case "$MODE" in
                         apply)
-                            rm -f "$cl_entry" || die 2 "cannot remove dangling own link $cl_entry"
-                            CHANGED=$((10#$CHANGED + 1))
-                            printf 'REMOVED claude: %s (dangling)\n' "$(pretty_path "$cl_entry")"
+                            ures="$(atomic_unlink_own "$REG_TARGET" "$cl_entry" 1)" || die 2 "cannot remove dangling own link $cl_entry"
+                            if [ "$ures" = "removed" ]; then
+                                CHANGED=$((10#$CHANGED + 1))
+                                cl_removed_own="${cl_removed_own}${cl_entry}"$'\n'
+                                printf 'REMOVED claude: %s (dangling)\n' "$(pretty_path "$cl_entry")"
+                            elif [ "$ures" = "kept" ]; then
+                                cl_seen_dangling="${cl_seen_dangling}${cl_entry}"$'\n'
+                                printf 'WARN claude: KEPT dangling skills link %s\n' "$(pretty_path "$cl_entry")"
+                            fi
                             ;;
                         dry-run)
+                            cl_seen_dangling="${cl_seen_dangling}${cl_entry}"$'\n'
                             printf 'WOULD-REMOVE claude: %s (dangling)\n' "$(pretty_path "$cl_entry")"
+                            ;;
+                        check)
+                            cl_seen_dangling="${cl_seen_dangling}${cl_entry}"$'\n'
+                            cl_dangling="${cl_dangling:+$cl_dangling, }$cname"
+                            ;;
+                    esac
+                else
+                    cl_seen_dangling="${cl_seen_dangling}${cl_entry}"$'\n'
+                    case "$MODE" in
+                        apply|dry-run)
+                            printf 'WARN claude: KEPT dangling skills link %s\n' "$(pretty_path "$cl_entry")"
                             ;;
                         check)
                             cl_dangling="${cl_dangling:+$cl_dangling, }$cname"
                             ;;
                     esac
+                fi
+            done
+        fi
+        for pidx in "${!VP_HID[@]}"; do
+            [ "${VP_HID[$pidx]}" = "claude" ] || continue
+            exp_link="${VP_LINK[$pidx]}"
+            exp_target="${VP_TARGET[$pidx]}"
+            case "$cl_seen_dangling$cl_removed_own" in
+                *$'\n'"$exp_link"$'\n'*) continue ;;
+            esac
+            handle_one_link "claude" "$exp_link" "$exp_target"
+            case "$LINK_STATE" in
+                linked) cl_linked=$((10#$cl_linked + 1)) ;;
+                kept) cl_kept=$((10#$cl_kept + 1)) ;;
+                missing) cl_missing="${cl_missing:+$cl_missing, }$(pretty_path "$exp_link")" ;;
+                target_missing)
+                    if [ "$exp_target" != "$AGENTS_SKILLS" ]; then
+                        cl_missing="${cl_missing:+$cl_missing, }$(pretty_path "$exp_link") (target missing)"
+                    fi
+                    ;;
+                dangling_own|dangling_kept)
+                    cl_dangling="${cl_dangling:+$cl_dangling, }$(pretty_path "$exp_link")"
+                    cl_seen_dangling="${cl_seen_dangling}${exp_link}"$'\n'
+                    ;;
+            esac
+        done
+        if [ "${#SHARED_SKILL_ARR[@]}" -gt 0 ]; then
+            for sname in "${SHARED_SKILL_ARR[@]}"; do
+                cl_link="$HOME/.claude/skills/$sname"
+                cl_target="$AGENTS_SKILLS/$sname"
+                if is_approved_skill "$sname"; then
+                    case "$cl_seen_dangling" in
+                        *$'\n'"$cl_link"$'\n'*) continue ;;
+                    esac
+                    handle_one_link "claude" "$cl_link" "$cl_target"
+                    case "$LINK_STATE" in
+                        linked) cl_linked=$((10#$cl_linked + 1)) ;;
+                        kept) cl_kept=$((10#$cl_kept + 1)) ;;
+                        missing) cl_missing="${cl_missing:+$cl_missing, }$sname" ;;
+                        dangling_own|dangling_kept)
+                            cl_dangling="${cl_dangling:+$cl_dangling, }$sname"
+                            cl_seen_dangling="${cl_seen_dangling}${cl_link}"$'\n'
+                            ;;
+                    esac
+                else
+                    if [ "$MODE" = "check" ]; then
+                        cl_unapproved="${cl_unapproved:+$cl_unapproved, }$sname"
+                    else
+                        printf 'NEEDS-APPROVAL claude: %s (not in scripts/lib/approved-user-scope.json; C122-user-scope warns if linked)\n' "$sname"
+                    fi
                 fi
             done
         fi
@@ -700,17 +912,38 @@ for idx in "${!HR_ID[@]}"; do
         fi
     else
         other_found=0
-        other_missing=0
+        other_bad=0
         for pidx in "${!VP_HID[@]}"; do
             [ "${VP_HID[$pidx]}" = "$hid" ] || continue
             other_found=1
             exp_link="${VP_LINK[$pidx]}"
             exp_target="${VP_TARGET[$pidx]}"
             handle_one_link "$hid" "$exp_link" "$exp_target"
-            if [ "$MODE" = "check" ] && [ "$LINK_STATE" = "missing" ]; then
-                printf 'WARN %s: missing skills link %s -> %s\n' "$hid" "$(pretty_path "$exp_link")" "$(pretty_path "$exp_target")"
-                other_missing=1
-                CHECK_RC=1
+            if [ "$MODE" = "check" ]; then
+                case "$LINK_STATE" in
+                    missing)
+                        printf 'WARN %s: missing skills link %s -> %s\n' "$hid" "$(pretty_path "$exp_link")" "$(pretty_path "$exp_target")"
+                        other_bad=1
+                        CHECK_RC=1
+                        ;;
+                    dangling_own)
+                        printf 'WARN %s: dangling skills link %s -> %s (target missing)\n' "$hid" "$(pretty_path "$exp_link")" "$(pretty_path "$exp_target")"
+                        other_bad=1
+                        CHECK_RC=1
+                        ;;
+                    dangling_kept)
+                        printf 'WARN %s: KEPT dangling skills link %s (target missing)\n' "$hid" "$(pretty_path "$exp_link")"
+                        other_bad=1
+                        CHECK_RC=1
+                        ;;
+                    target_missing)
+                        if [ "$exp_target" != "$AGENTS_SKILLS" ]; then
+                            printf 'WARN %s: missing skills target %s for %s\n' "$hid" "$(pretty_path "$exp_target")" "$(pretty_path "$exp_link")"
+                            other_bad=1
+                            CHECK_RC=1
+                        fi
+                        ;;
+                esac
             fi
         done
         if [ "$other_found" -eq 0 ]; then
@@ -719,7 +952,7 @@ for idx in "${!HR_ID[@]}"; do
             else
                 printf 'UNCHANGED %s: native skills paths\n' "$hid"
             fi
-        elif [ "$MODE" = "check" ] && [ "$other_missing" -eq 0 ]; then
+        elif [ "$MODE" = "check" ] && [ "$other_bad" -eq 0 ]; then
             printf 'OK %s: skills links current\n' "$hid"
         fi
     fi

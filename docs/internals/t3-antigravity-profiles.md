@@ -278,15 +278,18 @@ off; a follow-up ticket removes it at publish, and it expires 2026-12-10). Turn 
 After `t3_providers`, the `harness_links` step (`bash scripts/himmel-update.sh --only harness_links`) runs
 `scripts/t3/harness-links.sh --apply` over `scripts/t3/harness-homes.json`. Set-up detection lives in one
 place, `harness_setup` in `scripts/t3/harness-setup.sh` (for `antigravity`: T3's Antigravity provider
-folder, `~/.gemini`, or `agy` on `PATH`; for other harnesses: their home directory). When Antigravity is
-set up and `~/.agents/skills` holds at most `SPARE` (8) skills (`scripts/t3/test-antigravity-design-manifest.sh`),
-the step links `~/.gemini/config/skills` to `~/.agents/skills` (which T3 relinks into every Antigravity
-home at launch); above `SPARE` it creates no link, removes its own link, keeps any operator file or
-foreign link (`KEPT`), and prints `WARN`. For Claude it links each skill in `~/.agents/skills` listed in
-`scripts/lib/approved-user-scope.json` (`skills`) into `~/.claude/skills/<name>`, printing `NEEDS-APPROVAL`
-for unlisted names. No rules file (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`) is linked, symlinked homes are
-refused (rc 2), and link targets outside the primary checkout and `~/.agents/skills` (including worktrees)
-are refused (rc 2).
+folder, `~/.gemini`, or `agy` on `PATH`; for other harnesses: their home directory). No link is created
+when its target is missing. When Antigravity is set up and `~/.agents/skills` exists and holds at most
+`SPARE` (8) skills (`scripts/t3/test-antigravity-design-manifest.sh`), the step links
+`~/.gemini/config/skills` to `~/.agents/skills` (which T3 relinks into every Antigravity home at launch);
+above `SPARE` it creates no link, removes its own link, keeps any operator file or foreign link (`KEPT`),
+and prints `WARN`. For Claude it links each skill in `~/.agents/skills` listed in
+`scripts/lib/approved-user-scope.json` (`skills`) into `~/.claude/skills/<name>`, reporting
+`NEEDS-APPROVAL` (and leaving any existing link in place for `C122-user-scope` to warn on) for unlisted
+names; only own links whose `readlink` equals an explicit registry target are ever removed when dangling,
+while other dangling links are reported and kept. No rules file (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`) is
+linked, symlinked homes are refused (rc 2), and link targets outside the primary checkout and
+`~/.agents/skills` (including worktrees) are refused (rc 2).
 
 ## Doctor
 
@@ -304,9 +307,10 @@ nothing; it says nothing about T3 registration (that is `--smoke`'s `instance` l
 Row C1 of the suite pins the `home missing` wording the INFO case reads.
 
 `himmel-doctor` row `C123-harness-sources` runs `scripts/t3/harness-links.sh --check` and emits `INFO`
-when a harness is not set up, `OK` when its shared skills links are present or `KEPT`, and `WARN` when a
-set-up home lacks a skills link, holds a `NEEDS-APPROVAL` skill, or exceeds `SPARE` (or when `--check`
-exits with any status other than 0 or 1).
+when a harness is not set up, `OK` when its shared skills links are present and live (or `KEPT` with an
+existing target, or `~/.agents/skills` is absent with no link), and `WARN` when a set-up home lacks a
+skills link, holds a dangling own or `KEPT` foreign link, misses an explicit registry target, holds a
+`NEEDS-APPROVAL` skill, or exceeds `SPARE` (or when `--check` exits with any status other than 0 or 1).
 
 ## Smoke
 
