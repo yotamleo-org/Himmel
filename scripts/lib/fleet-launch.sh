@@ -38,11 +38,10 @@ fleet_brake_hop_clean() {
     local kv seen=1
     local -a copy=()
     declare -F _csg_has_marker >/dev/null && [ -n "${FLEET_BRAKE_LIFT_OWN_MARKER:-}" ] && [ -r "$1" ] || return 1
+    case "$1" in /proc/[0-9]*/environ) ;; *) return 1 ;; esac
     while IFS= read -r -d '' kv; do
-        case "$kv" in
-            "$FLEET_BRAKE_LIFT_OWN_MARKER"=*) ;;
-            *) copy+=("$kv"); [ "$kv" != HEADED_ARM_BRAKE_OFF=1 ] || seen=0 ;;
-        esac
+        case "$kv" in "$FLEET_BRAKE_LIFT_OWN_MARKER"=*) continue ;; esac
+        copy+=("$kv"); [ "$kv" != HEADED_ARM_BRAKE_OFF=1 ] || seen=0
     done < "$1"
     [ "$seen" -eq 0 ] || return 1
     ! _csg_has_marker <(printf '%s\0' "${copy[@]}")

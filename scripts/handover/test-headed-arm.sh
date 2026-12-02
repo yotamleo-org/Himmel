@@ -3473,15 +3473,21 @@ bf_call "$bf1/lib" BF_STATE="$bf1" --
 check "BF1 the commit preflight: the off value and no launcher marker with --brake-off; neither without" \
   "$(printf '%s\n' 'cap=off leg=<unset>' 'cap=<unset> leg=1')" "$(cat "$bf1/rec" 2>/dev/null)"
 check "BF1 fleet-launch.sh names HIMMEL_CONSOLE_LEG on one line only" "$(grep -c HIMMEL_CONSOLE_LEG "$HERE/../lib/fleet-launch.sh")" 1
-printf 'PATH=/bin\0HIMMEL_CONSOLE_LEG=1\0HEADED_ARM_BRAKE_OFF=1\0' > "$bf1/environ"
-# shellcheck disable=SC2016  # $1 and $2 belong to the bash -c body
-bf1_own="$(bash -c '. "$1"; . "$2"; r() { if fleet_brake_hop_clean "$3"; then printf keep; else printf drop; fi; }
-  fleet_brake_lift_env; printf "%s " "${FLEET_BRAKE_LIFT_ENV[1]}" "${FLEET_BRAKE_LIFT_ENV[2]}"; r "$@"
-  FLEET_BRAKE_LIFT_OWN_MARKER=BF_OWN_MARKER
-  fleet_brake_lift_env; printf " %s %s " "${FLEET_BRAKE_LIFT_ENV[1]}" "${FLEET_BRAKE_LIFT_ENV[2]}"; r "$@"' \
-  _ "$HERE/../lib/chokepoint-seam-guard.sh" "$HERE/../lib/fleet-launch.sh" "$bf1/environ" 2>&1)"
-check "BF1 the recipe and the hop's filter both follow FLEET_BRAKE_LIFT_OWN_MARKER" \
-  "-u HIMMEL_CONSOLE_LEG keep -u BF_OWN_MARKER drop" "$bf1_own"
+if [ -r /proc/self/environ ]; then
+  # shellcheck disable=SC2016  # $1 and $$ belong to the bash -c body
+  bf1_own="$(env -i PATH="$PATH" HIMMEL_CONSOLE_LEG=1 HEADED_ARM_BRAKE_OFF=1 bash -c '. "$1/chokepoint-seam-guard.sh"; . "$1/fleet-launch.sh"
+    r() { if fleet_brake_hop_clean "/proc/$$/environ"; then printf keep; else printf drop; fi; }
+    fleet_brake_lift_env; printf "%s %s " "${FLEET_BRAKE_LIFT_ENV[1]}" "${FLEET_BRAKE_LIFT_ENV[2]}"; r
+    FLEET_BRAKE_LIFT_OWN_MARKER=BF_OWN_MARKER
+    fleet_brake_lift_env; printf " %s %s " "${FLEET_BRAKE_LIFT_ENV[1]}" "${FLEET_BRAKE_LIFT_ENV[2]}"; r' _ "$HERE/../lib" 2>&1)"
+  check "BF1 the recipe and the hop's filter both follow FLEET_BRAKE_LIFT_OWN_MARKER" \
+    "-u HIMMEL_CONSOLE_LEG keep -u BF_OWN_MARKER drop" "$bf1_own"
+  # shellcheck disable=SC2016  # $1 and $2 belong to the bash -c body
+  check "BF1 the hop's check refuses an environ file outside /proc" \
+    "drop" "$(bash -c '. "$1/chokepoint-seam-guard.sh"; . "$1/fleet-launch.sh"; printf "HEADED_ARM_BRAKE_OFF=1\0" > "$2"; if fleet_brake_hop_clean "$2"; then echo keep; else echo drop; fi' _ "$HERE/../lib" "$bf1/environ")"
+else
+  echo "SKIP - BF1 own-marker rows: the hop reads /proc, which this host does not have"
+fi
 if [ -r /proc/self/environ ]; then
   eval "$(sed -n '/^mk_guard_probe() {$/,/^}$/p' "$HERE/chief-kit/tests/testlib-headed-arm-worker.sh")"
   for bf2 in lift claudecode; do

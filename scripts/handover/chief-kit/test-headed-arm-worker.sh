@@ -1219,8 +1219,7 @@ bo_env() {
   shift
   env -i "${kv[@]}" "$@"
 }
-BO_GUARD="$HERE/../../lib/chokepoint-seam-guard.sh"
-BO_FLEET_LIB="$HERE/../../lib/fleet-launch.sh"
+BO_LIB="$(cd "$HERE/../../lib" && pwd)"
 bo="$tmp/bo"; mkdir -p "$bo"
 BO_BANK="$bo/bank-preflight.sh"
 # shellcheck disable=SC2016  # deliberately unexpanded: written literally, evaluated when the stub runs.
@@ -1228,7 +1227,7 @@ printf '%s\n' '#!/usr/bin/env bash' ': > "$BO_STATE/bank-ran"' \
   'if [ "${CADENCE_USAGE_BURST_CAP-}" = off ]; then echo PROCEED; else echo SKIPPED-BANK; fi' > "$BO_BANK"
 BO_REC="$bo/rec-preflight.sh"
 # shellcheck disable=SC2016
-printf '%s\n' '#!/usr/bin/env bash' '. "$BO_GUARD_LIB"' \
+printf '%s\n' '#!/usr/bin/env bash' '. "$BO_LIB_DIR/chokepoint-seam-guard.sh"' \
   'printf "cap=%s\n" "${CADENCE_USAGE_BURST_CAP-<unset>}" > "$BO_STATE/rec"' \
   'if _csg_has_marker "/proc/$$/environ"; then echo marker=yes; else echo marker=no; fi >> "$BO_STATE/rec"' \
   'echo PROCEED' > "$BO_REC"
@@ -1239,7 +1238,7 @@ BO_TARGET="$bo/target.sh"
 printf '%s\n' '#!/usr/bin/env bash' \
   '{ printf "brake=%s\n" "${HEADED_ARM_BRAKE_OFF-<unset>}"; printf "cap=%s\n" "${CADENCE_USAGE_BURST_CAP-<unset>}"' \
   '  printf "launcher-env=%s\n" "${HEADED_ARM_LAUNCHER_ENV-}"' \
-  '  if (. "$BO_GUARD_LIB" && . "$BO_FLEET_LIB" && fleet_brake_hop_clean "/proc/$$/environ") 2>/dev/null; then echo hop=keep; else echo hop=drop; fi' \
+  '  if (. "$BO_LIB_DIR/chokepoint-seam-guard.sh" && . "$BO_LIB_DIR/fleet-launch.sh" && fleet_brake_hop_clean "/proc/$$/environ") 2>/dev/null; then echo hop=keep; else echo hop=drop; fi' \
   '} > "$BO_STATE/target"' \
   '[ -z "${HEADED_ARM_OUTCOME_FILE:-}" ] || echo launched > "$HEADED_ARM_OUTCOME_FILE"' 'exit 0' > "$BO_TARGET"
 chmod 755 "$BO_BANK" "$BO_REC" "$BO_96" "$BO_TARGET"
@@ -1251,7 +1250,7 @@ bo_launch() {
   shift
   bo_d="$bo/$row"; rm -rf "$bo_d"; mkdir -p "$bo_d"
   bo_rc=0
-  bo_out="$(bo_env BO_STATE="$bo_d" BO_GUARD_LIB="$BO_GUARD" BO_FLEET_LIB="$BO_FLEET_LIB" WORKER_SESSION_EFFORT=high \
+  bo_out="$(bo_env BO_STATE="$bo_d" BO_LIB_DIR="$BO_LIB" WORKER_SESSION_EFFORT=high \
     HEADED_ARM_WORKER_TARGET="$BO_TARGET" HEADED_ARM_WORKER_PREFLIGHT="$pf" HIMMEL_FLEET_SLOTS="$bo_d/slots" \
     ${kv[@]+"${kv[@]}"} -- bash "${BO_TREE:-$HERE}/headed-arm-worker.sh" --profile worker-impl --chief bo-chief "$@" \
     "PROJ-12223-N1-$row" "$doc_tier_opus" "$bo_d/sig" "$PAST" "$bo_d/log" claude-opus-5-5 2>&1)" || bo_rc=$?
@@ -1316,13 +1315,13 @@ if [ -r /proc/self/environ ]; then
   bo_launch bo7b "$BO_REC" -- --dry-run
   check "BO7 (regression guard) a plain --dry-run exits 0" "$bo_rc" 0
   not_contains "BO7 (regression guard) a plain --dry-run reports no brake line" "$bo_out" "brake=off"
-  mk_guard_probe "$bo/probe8/probe.sh" "$bo/probe8" "$BO_GUARD" "$HERE/../../chokepoints.json"
+  mk_guard_probe "$bo/probe8/probe.sh" "$bo/probe8" "$BO_LIB/chokepoint-seam-guard.sh" "$HERE/../../chokepoints.json"
   bo_launch bo8 "$bo/probe8/probe.sh" -- --brake-off
   check "BO8 the real guard allows the --brake-off preflight call" "$(cat "$bo/probe8/verdict" 2>/dev/null)" 0
   check "BO8 ... and the launch exits 0" "$bo_rc" 0
   check "BO8 ... the probe's own environ held CADENCE_USAGE_BURST_CAP=off" "$(tr '\0' '\n' < "$bo/probe8/environ" 2>/dev/null | grep -cx 'CADENCE_USAGE_BURST_CAP=off')" 1
   check "BO8 ... and the control verdict (plus HIMMEL_CONSOLE_LEG) is 96" "$(cat "$bo/probe8/control" 2>/dev/null)" 96
-  mk_guard_probe "$bo/probe9/probe.sh" "$bo/probe9" "$BO_GUARD" "$HERE/../../chokepoints.json"
+  mk_guard_probe "$bo/probe9/probe.sh" "$bo/probe9" "$BO_LIB/chokepoint-seam-guard.sh" "$HERE/../../chokepoints.json"
   bo_launch bo9 "$bo/probe9/probe.sh" FLEET_CAP_OK=1 --
   check "BO9 the real guard refuses a go-granted FLEET_CAP_OK" "$(cat "$bo/probe9/verdict" 2>/dev/null)" 96
   check "BO9 ... and the launch exits 96" "$bo_rc" 96
