@@ -3,7 +3,7 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-W=$(mktemp -d "${TMPDIR:-/tmp}/test-vm-lease.XXXXXX") || exit 1
+W=$(mktemp -d "${TMPDIR:-$HOME}/test-vm-lease.XXXXXX") || exit 1
 PIDS=()
 cleanup() {
     local p
