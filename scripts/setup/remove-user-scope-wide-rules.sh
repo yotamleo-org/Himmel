@@ -12,13 +12,18 @@
 # <himmel_tmp_root>/user-scope-wide-rules/backup/<UTC stamp>/, keeping its path below $HOME.
 # A clean user scope prints "nothing to remove" and changes nothing.
 # Exit: 0 done or nothing to do; 2 refused with nothing more changed (root, HOME unset, not a dir or
-# not owned by the running user, a target file that is a symlink or not one valid JSON object, an
-# existing backup dir, or a file that changed while this ran).
+# not owned by the running user, a target file that is a symlink, resolves outside $HOME or is not
+# one valid JSON object, an existing backup dir, or a file that changed while this ran).
 # Platform: bash 3.2+, jq 1.6+, git.
 set -u
 
 die() { printf 'remove-user-scope-wide-rules: %s\n' "$2" >&2; exit "$1"; }
-hash_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi; } # read-sink-ok: every caller passes a fixed settings or lock path under $HOME
+hash_of() {
+    local real
+    real="$(cd "${1%/*}" 2>/dev/null && pwd -P)/${1##*/}" || return 1
+    case "$real" in "$H_REAL"/*) ;; *) printf 'remove-user-scope-wide-rules: %s resolves outside %s\n' "$1" "$H" >&2; return 1 ;; esac
+    if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$real"; else shasum -a 256 < "$real"; fi
+}
 
 [ "$(id -u)" != 0 ] || die 2 "refusing to run as root"
 [ -n "${HOME:-}" ] || die 2 "HOME is unset"
@@ -26,6 +31,7 @@ hash_of() { if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1"; else
 [ -O "$HOME" ] || die 2 "HOME is not owned by the running user: $HOME"
 command -v jq >/dev/null 2>&1 || die 2 "jq is required"
 H="${HOME%/}"
+H_REAL="$(cd "$H" && pwd -P)" || die 2 "cannot resolve HOME: $HOME"
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || die 2 "cannot resolve the script dir"
 common="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || die 2 "not inside a himmel checkout"

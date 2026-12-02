@@ -209,6 +209,20 @@ check "I4 a symlinked skill lock exits 2" "$RC" 2
 check "I4 a symlinked skill lock changes nothing" "$(snapshot)" "$before"
 rm -f "$H/.agents/.skill-lock.json" || exit 1
 cp "$T/lock-before.json" "$H/.agents/.skill-lock.json" || exit 1
+mkdir -p "$T/outside-codex" || exit 1
+mv "$H/.claude-codex/settings.json" "$T/outside-codex/settings.json" || exit 1
+mv "$H/.claude-codex" "$T/codex-moved" || exit 1
+ln -s "$T/outside-codex" "$H/.claude-codex" || exit 1
+outside_before="$(cksum < "$T/outside-codex/settings.json")"
+before="$(snapshot)"
+run
+check "I4 a settings file that resolves outside HOME exits 2" "$RC" 2
+has "I4 the refusal names the outside path" "resolves outside" "$OUT"
+check "I4 an outside settings file is not changed" "$(cksum < "$T/outside-codex/settings.json")" "$outside_before"
+check "I4 an outside settings file changes nothing in HOME" "$(snapshot)" "$before"
+rm -f "$H/.claude-codex" || exit 1
+mv "$T/codex-moved" "$H/.claude-codex" || exit 1
+mv "$T/outside-codex/settings.json" "$H/.claude-codex/settings.json" || exit 1
 check "I4 no backup dir is made" "$(backups)" 0
 rm -rf "$H/.claude-openrouter"
 run
