@@ -465,6 +465,8 @@ rm -f "$REGISTRY"
 cp "$(dirname "$FOCUS")/fixtures/queue-lines/expected.txt" "$FX/dispo.queue"
 refresh
 contains "F1 RED: with no chains registry the dispositions read still runs, with --queue" "$(grep '^dispo' "$FX/log")" "--dispositions --queue"
+check "F1: the dispositions read carries the argument set focus-args.txt records" "$(cat "$(dirname "$FOCUS")/fixtures/queue-lines/focus-args.txt")" \
+    "$(grep -m1 '^dispo ' "$FX/log" | sed "s|^dispo ||; s|$tmp/mir/HIMMEL|<mirror>|; s|$DOC|<doc>|")"
 check "F1: the tracker gets --queue-file <stage>/dispositions.txt" "$(grep -c -E -- '--queue-file [^ ]*/dispositions\.txt( |$)' "$FX/tracker-args" 2>/dev/null)" 1
 reset
 : > "$FX/dispo.fail"

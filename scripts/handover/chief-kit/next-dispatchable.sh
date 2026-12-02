@@ -3063,8 +3063,6 @@ def queue_text(text):
     return printable(('%s' % (text,)).replace('\t', ' '))
 
 def print_queue():
-    # --queue: the ranked queue, one number per open ticket of the earliest unreleased version (Epics and Sub-tasks
-    # left out) in ranked() order, the one order the dispatcher keeps; it reads no row, drop or disposition
     if os.environ.get('ND_QUEUE') != '1' or first_ver is None:
         return
     qs = sorted((i for i in issues.values() if first_ver in i['ver'] and i['type'] not in ('Epic', 'Sub-task') and not done_key(i['key'])), key=ranked)

@@ -1787,9 +1787,6 @@ def read_stale(path):
 
 
 def read_queue(path, unavailable, version):
-    """(valid, {ticket number: (n, priority)}, [version, N, doc, pline], reason): the ranked queue next-dispatchable.sh
-    --queue printed, copied, never re-sorted. Valid = one head, exactly N lines, n running 1..N, unique keys, the head's
-    version equal to `version`. The head's owners= and each line's state are ignored: every card with a line is numbered."""
     bad = lambda reason: (False, {}, None, reason)
     if unavailable:
         return bad(unavailable)

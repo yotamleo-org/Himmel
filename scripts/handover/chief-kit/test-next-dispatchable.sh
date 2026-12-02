@@ -6543,7 +6543,12 @@ for a in "${q10_words[@]}"; do
     case "$a" in '<doc>') q10_args+=("$QDOC") ;; '<keys>') q10_args+=("$QOWN") ;; *) q10_args+=("$a") ;; esac
 done
 q10t="$(qrun "$QM" "${q10_args[@]}")"
-q10f="$(qrun "$QM" --mirror "$QM" --doc "$QDOC" --dispositions --queue)"
+q10f_args=()
+read -r -a q10f_words < "$QF/focus-args.txt"
+for a in "${q10f_words[@]}"; do
+    case "$a" in '<doc>') q10f_args+=("$QDOC") ;; '<mirror>') q10f_args+=("$QM") ;; *) q10f_args+=("$a") ;; esac
+done
+q10f="$(qrun "$QM" "${q10f_args[@]}")"
 check "11191 Q10: the tick's and focus-refresh's reads name the same version, doc and pline" "$(qlines "$q10t" | head -n 1 | cut -f2,4,5)" "$(qlines "$q10f" | head -n 1 | cut -f2,4,5)"
 check "11191 Q10: the tick's and focus-refresh's reads print the same (n, key, priority)" "$(printf '%s\n' "$q10t" | grep "^# queue${TAB}" | cut -f2-4)" "$(printf '%s\n' "$q10f" | grep "^# queue${TAB}" | cut -f2-4)"
 check "11191 Q10: the tick's read covers all ten numbered tickets" "$Q_ORDER" "$(qkeys "$q10t")"
