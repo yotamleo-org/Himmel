@@ -1428,10 +1428,12 @@ check "34: ...and go_nogo_cause reads authority" "$(cause34 q34a judge)" authori
 lowered34 "--cause authority with a finding: line" q34af "$evd/c-find.md" authority
 rc=0; wv q34au NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>&1 || rc=$?
 check "34: the first authority NO-GO of a ci re-ruling pair writes rc 0" "$rc" 0
+check "34: ...and records authority" "$(cause34 q34au judge)" authority
 lowered34 "a ci re-ruling into the same file as an authority NO-GO" q34au "$evd/c-ci.md" ci
 check "34: ...the re-ruled record reads defect, not a ruling-free ci" "$(cause34 q34au judge)" defect
 rc=0; wv q34ax NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>&1 || rc=$?
 check "34: the first authority NO-GO of an authority re-ruling pair writes rc 0" "$rc" 0
+check "34: ...and records authority" "$(cause34 q34ax judge)" authority
 rc=0; wv q34ax NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>"$tmp/34.err" || rc=$?
 check "34: an authority re-ruling into the same file as an authority NO-GO writes rc 0" "$rc" 0
 check "34: ...and stays authority" "$(cause34 q34ax judge)" authority
