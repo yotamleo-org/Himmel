@@ -857,8 +857,9 @@ if [ "$CAUSE_SET" -eq 1 ]; then
                     | grep -qE '^\*\*NO-GO\*\* for head `'"$HEAD"'`\.?$'; then
                 old_cause=$(go_nogo_cause "$SCOPE" "$QID" "$NAME" < "$TARGET")
                 case "$old_cause" in
-                    ci|outside-code|authority) ;;
-                    *) cause_why="it replaces a same-head NO-GO in $TARGET whose cause is not ci or outside-code" ;;
+                    ci|outside-code) ;;
+                    authority) [ "$CAUSE" = authority ] || cause_why="it replaces a same-head authority NO-GO in $TARGET, which needs an operator ruling to lift" ;;
+                    *) cause_why="it replaces a same-head NO-GO in $TARGET whose cause is not ci, outside-code or authority" ;;
                 esac
             fi ;;
         defect) ;;

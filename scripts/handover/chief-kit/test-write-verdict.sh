@@ -1426,6 +1426,13 @@ check "34: --cause authority on a NO-GO with a non-other class writes rc 0" "$rc
 check "34: ...its header carries nogo-cause: authority, not lowered" "$(hdr34 "$scope_dir/q34a/judge.md" | grep '^nogo-cause:')" "nogo-cause: authority"
 check "34: ...and go_nogo_cause reads authority" "$(cause34 q34a judge)" authority
 lowered34 "--cause authority with a finding: line" q34af "$evd/c-find.md" authority
+wv q34au NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>&1
+lowered34 "a ci re-ruling into the same file as an authority NO-GO" q34au "$evd/c-ci.md" ci
+check "34: ...the re-ruled record reads defect, not a ruling-free ci" "$(cause34 q34au judge)" defect
+wv q34ax NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>&1
+rc=0; wv q34ax NO-GO "$SHA_A" --evidence-file "$evd/a-auth.md" --cause authority >/dev/null 2>"$tmp/34.err" || rc=$?
+check "34: an authority re-ruling into the same file as an authority NO-GO writes rc 0" "$rc" 0
+check "34: ...and stays authority" "$(cause34 q34ax judge)" authority
 ASHA34=$(sha34 "$scope_dir/q34a/judge.md")
 printf 'class: other\nclass-reason: ruled\n\nq34a ruled NO-GO for want of an authority ruling; decision 1797 now rules it\n' > "$evd/g-a.md"
 refused34 "a GO naming an authority NO-GO with no --ruling" q34ar0 GO "$evd/g-a.md" --supersedes "q34a/judge:$ASHA34"
